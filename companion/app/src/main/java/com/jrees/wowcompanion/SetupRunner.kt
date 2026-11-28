@@ -66,7 +66,10 @@ class SetupRunner(private val ctx: Context) {
         val out = File(dir, "addons")
         out.deleteRecursively()
         copyTree("companion/addons", out)
-        File(dir, "manifest.txt").writeBytes(want)      // last: a half-copied set is never taken for a whole one
+        // last: a half-copied set is never taken for a whole one; written to a temp copy, synced, then renamed (issues 598 / 626)
+        val tmp = File(dir, "manifest.txt${LauncherSetup.NEW}")
+        LauncherSetup.RealIo.write(tmp, want)
+        if (!tmp.renameTo(File(dir, "manifest.txt"))) { File(dir, "manifest.txt").delete(); tmp.renameTo(File(dir, "manifest.txt")) }
     }
 
     private fun copyTree(asset: String, to: File) {

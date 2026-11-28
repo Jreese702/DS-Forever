@@ -31,6 +31,9 @@ object StartupDiag {
 
     class Section(val title: String, val lines: List<String>)
 
+    /** the diagnostics block's add-on section (issues 598 / 626) */
+    const val ADDON_SECTION = "Add-ons (the last Play's check)"
+
     /**
      * issue #215 (review: the player's "just a background graphic" may describe the screen when the report was made, after Exit game,
      * not the download): what the bottom screen showed the moment the report page opened (CompanionHost, main thread, before it moves
@@ -85,6 +88,9 @@ object StartupDiag {
     /** every section, read now (off the main thread: it lists folders and reads the log); never throws */
     fun collect(ctx: Context, now: Long = System.currentTimeMillis()): List<Section> = listOf(
         sec("App") { app(ctx, now) },
+        // issues 598 / 626: the last Play's add-on check (the set, the files that differed and were repaired, each .toc's size and
+        // first line), its own section near the top: the log section's last lines can be all WCHARVEST, and the block is cut from the end
+        sec(ADDON_SECTION) { listOf(LauncherSetup.checkReport(ctx), LauncherSetup.reportLine(ctx)) },
         sec("Device") { device(ctx) },
         sec("GPU and container") { container(ctx) },
         sec("Game folder") { gameFolder(ctx) },

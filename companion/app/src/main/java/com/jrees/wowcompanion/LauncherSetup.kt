@@ -56,14 +56,46 @@ object LauncherSetup {
      * [ok] the game's AddOns hold the app's set now (verified); [line] the log / status line; [why] the terse reason when not ([problem]);
      * [action] "none" / "install" / "update"; [again] how many times in a row a set this app had verified was found removed or changed.
      */
-    data class Outcome(val ok: Boolean, val line: String, val why: String? = null, val action: String = "none", val again: Int = 0)
+    data class Outcome(val ok: Boolean, val line: String, val why: String? = null, val action: String = "none", val again: Int = 0,
+                       val check: String = "")
+
+    /** the storage the install writes through (the tests' fake cuts or empties a file) */
+    interface Io {
+        /** [b] into [f]; null = written and synced, else why the sync was refused (the bytes are written) */
+        fun write(f: File, b: ByteArray): String?
+        /** the folder's own entries synced after the renames into it; null = done, else why not */
+        fun syncDir(d: File): String?
+    }
+    /** one of our .toc files as found: [size] -1 = missing, [first] its first line (null = missing) */
+    data class Toc(val name: String, val size: Long, val first: String?)
+    /**
+     * The device's storage: written, flushed and fsynced (FileDescriptor.sync) before it is ever renamed into place; a folder synced by
+     * opening it read-only and forcing it (FileChannel.force: fsync on the folder's descriptor). Where the storage refuses either (a
+     * FUSE / emulated storage may), the bytes still stand and the refusal is said in the check line, never a failure.
+     */
+    object RealIo : Io {
+        override fun write(f: File, b: ByteArray): String? = java.io.FileOutputStream(f).use { o ->
+            o.write(b); o.flush()
+            try { o.fd.sync(); null } catch (e: java.io.SyncFailedException) { "SyncFailedException" }
+        }
+        override fun syncDir(d: File): String? = try {
+            java.nio.channels.FileChannel.open(d.toPath(), java.nio.file.StandardOpenOption.READ).use { it.force(true) }; null
+        } catch (t: Throwable) { t.javaClass.simpleName }
+    }
 
     fun run(ctx: Context, flavorRoot: File): String {
         val line = try { work(ctx, flavorRoot) } catch (t: Throwable) {
             Log.w(TAG, "launcher setup: ${t.message}")
-            val o = Outcome(false, "DS Forever setup failed: ${t.message}", "Add-ons not installed: ${reason(t)}")
+            val o = Outcome(false, "DS Forever setup failed: ${t.message}", "Add-ons not installed: ${reason(t)}",
+                check = "add-on check: not made (setup failed: ${reasonShort(t)})")
             last = o; runCatching { keep(File(ctx.filesDir, STATE), o, null, System.currentTimeMillis()) }
             o.line
+        }
+        // issues 598 / 626: the one check line per Play into the diag log the problem report carries (and its diagnostics block's own
+        // section, [checkReport]: never pushed out by the many WCHARVEST lines)
+        last?.check?.takeIf { it.isNotEmpty() }?.let { c ->
+            if (c.contains("FAILED") || !c.contains("repaired 0")) Log.w(TAG, c) else Log.i(TAG, c)
+            runCatching { DiagLog.event("addons", c) }
         }
         // the user's pick (2026-11-14): DS Forever's own add-ons switched off in the game's AddOns list go back on, with the game stopped
         val r = runCatching { reenable(File(flavorRoot, "WTF"), { DependencyAddons.gameRunning() }) }
@@ -114,11 +146,12 @@ object LauncherSetup {
                 val bytes = text.toByteArray(Charsets.ISO_8859_1)
                 val tmp = File(f.path + NEW)
                 try {
-                    tmp.writeBytes(bytes)
+                    RealIo.write(tmp, bytes)                                 // flushed and synced before the rename (issues 598 / 626)
                     check(tmp.readBytes().contentEquals(bytes)) { "did not read back" }
                     val moved = runCatching { java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING); true }.getOrElse { tmp.renameTo(f) }
                     check(moved) { "not replaced" }
+                    f.parentFile?.let { RealIo.syncDir(it) }                 // best effort: the storage may not allow a folder sync
                     written++; lines += n
                 } finally { if (tmp.exists()) tmp.delete() }
             } catch (t: Throwable) {
@@ -205,37 +238,58 @@ object LauncherSetup {
     }
 
     /**
-     * The install itself (pure java.io: dsforever's PauseDupTest runs it). [addons] the game's Interface/AddOns; [want] (md5,
-     * relative path) per file; [read] a file of the app's set; [state] the kept outcome; [backup] where the old folders are copied
-     * before an UPDATE (best effort: the old set is never deleted before the new one is whole, so a backup that fails stops nothing).
+     * The install itself (pure java.io: dsforever's PauseDupTest and LauncherSetupHardenTest run it). [addons] the game's
+     * Interface/AddOns; [want] (md5, relative path) per file; [read] a file of the app's set; [state] the kept outcome; [backup] where the
+     * old folders are copied before an UPDATE (best effort: the old set is never deleted before the new one is whole, so a backup that
+     * fails stops nothing); [io] the storage the new copies are written through ([RealIo]: written, flushed and fsynced).
+     *
+     * HARDENED (issues 598 / 626, 1.0.43: the game read a PadMap.lua cut at 180224 bytes and a .toc as "Incompatible" though every byte
+     * had verified: writeBytes then rename, nothing synced, so the check read the page cache and the storage could still lose the tail):
+     *  - DURABLE: every new copy is written, flushed and fsynced ([Io.write]) before the rename; the folders are synced after the renames
+     *    where the storage allows it (said in [Outcome.check] when it does not); the stamp LAST, only after every file verified, through
+     *    its own temp copy, synced, renamed, read back;
+     *  - REPAIR: the stamp says the app's set (or the stamp itself is damaged, or one of our .toc files is empty) but files do not match the
+     *    manifest (cut, emptied, missing): only those files are written again ("repair"). One attempt per Play (this call), never a loop:
+     *    a repair that fails says so ("repair FAILED") and waits for the next Play. A stamp NEWER than the app's (an owner's push ahead)
+     *    or none at all with every .toc whole is still left alone;
+     *  - DIAG: [Outcome.check], one short line per Play ([checkLine]) kept in [STATE] for the report's diagnostics block.
      */
     fun install(addons: File, want: List<Pair<String, String>>, appSet: Int?, state: File, now: Long,
-                backup: (() -> File)? = null, read: (String) -> ByteArray): Outcome {
+                backup: (() -> File)? = null, io: Io = RealIo, read: (String) -> ByteArray): Outcome {
         val folders = want.map { it.second.substringBefore('/') }.toSet()
         // a run stopped part-way (the app killed mid-copy) left new copies beside the old files: never read as the set, gone now
         for (f in folders) File(addons, f).takeIf { it.isDirectory }?.walkTopDown()?.filter { it.isFile && it.name.endsWith(NEW) }?.forEach { it.delete() }
         // a folder is MISSING without its .toc too (an empty folder left by anything: the game loads nothing from it)
         val tocs = want.map { it.second }.filter { it.endsWith(".toc", ignoreCase = true) }.groupBy { it.substringBefore('/') }
         val missing = folders.filter { f -> !File(addons, f).isDirectory || tocs[f].orEmpty().any { !File(addons, it).isFile } }
+        val stampFile = File(addons, "WowCompanion/$STAMP")
         val stamp = readStamp(addons)
+        val stampDamaged = stamp == null && stampFile.isFile                     // there, but empty or not a number: a cut write
+        val emptyToc = tocs.values.flatten().any { File(addons, it).let { f -> f.isFile && f.length() == 0L } }
         val differ = want.filter { (md5, rel) -> md5Of(File(addons, rel)) != md5 }
         val update = appSet != null && stamp != null && stamp < appSet && differ.isNotEmpty()
+        // files this app installed for THIS set that no longer match it (cut, emptied, missing): written again, only those
+        val repair = !update && appSet != null && differ.isNotEmpty() && (stamp == appSet || stampDamaged || emptyToc)
         val kept = runCatching { JSONObject(state.readText()) }.getOrNull()
-        if (missing.isEmpty() && !update) {
-            val o = Outcome(true, "DS Forever add-ons: set ${stamp ?: "none"}, app set $appSet, ${differ.size} differ")
+        fun check(repaired: Int, note: String? = null) = checkLine(stamp, appSet, differ.size, repaired, tocsOf(addons, want), note)
+        if (missing.isEmpty() && !update && !repair) {
+            val o = Outcome(true, "DS Forever add-ons: set ${stamp ?: "none"}, app set $appSet, ${differ.size} differ", check = check(0))
             // a verified set still in place: the re-install count starts again (a failure before stays the problem until it is whole)
-            if (kept == null || kept.optInt("set") != appSet || !kept.optBoolean("ok") || kept.optInt("again") != 0) keep(state, o, appSet, now, kept)
+            val reset = kept == null || kept.optInt("set") != appSet || !kept.optBoolean("ok") || kept.optInt("again") != 0
+            keep(state, o, appSet, now, kept, clock = reset)                   // the check line kept every Play; the loop's clock only on a reset
             return o
         }
-        val action = if (missing.isNotEmpty()) "install" else "update"
+        val action = when { missing.isNotEmpty() -> "install"; update -> "update"; else -> "repair" }
         // THE LOOP'S OWN EVIDENCE: this app installed and verified THIS set before, and it is missing / changed again now
         val gone = kept != null && kept.optBoolean("ok") && kept.optInt("set") == appSet && appSet != null && kept.optLong("at") > 0
         val again = if (gone) kept!!.optInt("again") + 1 else 0
         val since = if (gone) " (installed and checked ${GameLife.minutes((now - kept!!.optLong("at")).coerceAtLeast(0L))} ago; " +
             "${if (missing.isNotEmpty()) "missing now: ${missing.joinToString()}" else "${differ.size} files changed"}: removed by something else, time $again)" else ""
+        val done = mapOf("install" to "installed", "update" to "updated", "repair" to "repaired")
         fun fail(why: String, line: String, touched: Boolean = false): Outcome {
-            val o = Outcome(false, "DS Forever add-ons NOT ${if (action == "install") "installed" else "updated"} ($line)$since; " +
-                (if (touched) "tried again at the next Play" else "the files in the game folder were not touched"), why, action, again)
+            val o = Outcome(false, "DS Forever add-ons NOT ${done.getValue(action)} ($line)$since; " +
+                (if (touched) "tried again at the next Play" else "the files in the game folder were not touched"), why, action, again,
+                check(0, "$action FAILED (${line.take(80)}); tried again at the next Play, not before"))
             keep(state, o, appSet, now, kept); return o
         }
         // 1. the app's own files, checked against its own manifest (an APK whose set does not match: nothing goes in)
@@ -257,8 +311,9 @@ object LauncherSetup {
             val bak = backup().apply { mkdirs() }
             for (f in folders) File(addons, f).takeIf { it.isDirectory }?.copyRecursively(File(bak, "addons/$f"), overwrite = true)
         }
-        // 4. every new file beside the old one, read back and checked, BEFORE anything is replaced
+        // 4. every new file beside the old one - written, flushed, synced - read back and checked, BEFORE anything is replaced
         val staged = ArrayList<Pair<File, File>>()
+        val unsynced = LinkedHashSet<String>()
         // a failure: only the new copies go, and a folder this run made that holds nothing else (never an empty folder left behind:
         // it would read as installed at the next start)
         fun undo() {
@@ -270,14 +325,14 @@ object LauncherSetup {
                 val to = File(addons, rel); to.parentFile?.mkdirs()
                 val tmp = File(to.path + NEW)
                 staged += tmp to to                                         // before the write: a part-written copy goes too
-                tmp.writeBytes(bytes.getValue(rel))
+                io.write(tmp, bytes.getValue(rel))?.let { unsynced += it }
                 check(md5Of(tmp) == md5) { "$rel did not read back as written" }
             }
         } catch (t: Throwable) {
             undo()
             return fail("Add-ons not installed: ${reason(t)}.", "writing: ${t.message}")
         }
-        // 5. the swap; the set's leftovers go (inside its own folders only)
+        // 5. the swap; the set's leftovers go (inside its own folders only); the folders' entries synced
         for ((tmp, to) in staged) {
             if (!tmp.renameTo(to) && !(to.delete() && tmp.renameTo(to))) {
                 undo()
@@ -288,18 +343,68 @@ object LauncherSetup {
         for (f in folders) File(addons, f).walkTopDown().filter { it.isFile && it.name != STAMP }.forEach { file ->
             if (file.relativeTo(addons).path.replace('\\', '/') !in keep) file.delete()
         }
-        // 6. the whole set checked again, the stamp written and read back
+        val dirsNotSynced = LinkedHashSet<String>()
+        for (d in staged.mapNotNull { it.second.parentFile }.distinct()) io.syncDir(d)?.let { dirsNotSynced += it }
+        // 6. the whole set checked again; then, LAST, the stamp: its own temp copy, synced, renamed, read back
         val bad = want.count { (md5, rel) -> md5Of(File(addons, rel)) != md5 }
         if (bad > 0) return fail("Add-ons not installed: $bad files did not stay as written.", "$bad files do not match the set after the copy", touched = true)
         if (appSet != null) {
-            runCatching { File(addons, "WowCompanion/$STAMP").writeText("$appSet\n") }
-            if (readStamp(addons) != appSet) return fail("Add-ons not installed: the game folder can't be written.", "the set stamp did not read back", touched = true)
+            val text = "$appSet\n".toByteArray()
+            val tmp = File(stampFile.path + NEW)
+            val stamped = runCatching {
+                stampFile.parentFile?.mkdirs()
+                io.write(tmp, text)?.let { unsynced += it }
+                check(tmp.readBytes().contentEquals(text)) { "did not read back" }
+                check(tmp.renameTo(stampFile) || (stampFile.delete() && tmp.renameTo(stampFile))) { "not replaced" }
+                stampFile.parentFile?.let { d -> io.syncDir(d)?.let { dirsNotSynced += it } }
+            }.isSuccess
+            if (tmp.exists()) tmp.delete()
+            if (!stamped || readStamp(addons) != appSet) return fail("Add-ons not installed: the game folder can't be written.", "the set stamp did not read back", touched = true)
         }
-        val o = Outcome(true, "DS Forever add-ons ${if (action == "install") "installed" else "updated"}: set $appSet, ${want.size} files " +
-            "(${toWrite.size} written, checked)$since", if (again >= 2) "Add-ons keep disappearing from the game folder." else null, action, again)
+        val notes = listOfNotNull(
+            unsynced.takeIf { it.isNotEmpty() }?.let { "file sync refused (${it.joinToString()})" },
+            dirsNotSynced.takeIf { it.isNotEmpty() }?.let { "folder sync not allowed here (${it.joinToString()})" }).joinToString("; ").ifEmpty { null }
+        val o = Outcome(true, "DS Forever add-ons ${done.getValue(action)}: set $appSet, ${want.size} files " +
+            "(${toWrite.size} written, checked)$since", if (again >= 2) "Add-ons keep disappearing from the game folder." else null, action, again,
+            check(toWrite.size, notes))
         keep(state, o, appSet, now, kept)
         return o
     }
+
+    /** our .toc files as they are now (size, first line): the check line's evidence */
+    private fun tocsOf(addons: File, want: List<Pair<String, String>>): List<Toc> =
+        want.map { it.second }.filter { it.endsWith(".toc", ignoreCase = true) }.map { rel ->
+            val f = File(addons, rel)
+            val name = rel.substringBefore('/')
+            if (!f.isFile) Toc(name, -1, null) else {
+                val head = runCatching { f.inputStream().use { s -> val b = ByteArray(160); val n = s.read(b); if (n <= 0) "" else String(b, 0, n, Charsets.UTF_8) } }.getOrDefault("")
+                Toc(name, f.length(), head.substringBefore('\n'))
+            }
+        }
+
+    /**
+     * THE ONE DIAG LINE PER PLAY: "add-on check: set X, app set Y, N differ, repaired M[; note]; tocs "<first line most share>": Name size,
+     * Name 0 empty, Name missing, Name size "<another first line>"" (our folder names without "WowCompanion"; a first line at most
+     * [TOC_FIRST_MAX] characters, a BOM shown as <BOM>). Pure.
+     */
+    fun checkLine(stamp: Int?, appSet: Int?, differ: Int, repaired: Int, tocs: List<Toc>, note: String? = null): String {
+        fun short(n: String) = n.removePrefix("WowCompanion").ifEmpty { "WowCompanion" }
+        fun clean(s: String) = s.replace("﻿", "<BOM>").trimEnd('\r', '\n').replace('"', '\'').filter { it >= ' ' }
+            .let { if (it.length > TOC_FIRST_MAX) it.take(TOC_FIRST_MAX) + "…" else it }
+        val common = tocs.filter { it.size > 0 && !it.first.isNullOrEmpty() }.map { clean(it.first!!) }
+            .groupingBy { it }.eachCount().filter { it.value >= 2 }.maxByOrNull { it.value }?.key
+        val parts = tocs.map { t ->
+            when {
+                t.first == null || t.size < 0 -> "${short(t.name)} missing"
+                t.size == 0L -> "${short(t.name)} 0 empty"
+                clean(t.first) == common -> "${short(t.name)} ${t.size}"
+                else -> "${short(t.name)} ${t.size} \"${clean(t.first)}\""
+            }
+        }
+        return "add-on check: set ${stamp ?: "none"}, app set ${appSet ?: "none"}, $differ differ, repaired $repaired" +
+            (note?.let { "; $it" } ?: "") + "; tocs" + (common?.let { " \"$it\"" } ?: "") + ": " + parts.joinToString().ifEmpty { "none" }
+    }
+    private const val TOC_FIRST_MAX = 40
 
     /**
      * The one terse line while the add-ons are not right, from this run ([last]) or the kept state ([STATE]): an install that failed,
@@ -311,6 +416,13 @@ object LauncherSetup {
     }
     internal fun problemOf(kept: JSONObject?): String? = kept?.optString("why", "")?.ifEmpty { null }
 
+    /** the last Play's check line ([checkLine]), this run's or the kept one: the report's diagnostics block shows it in its own section */
+    fun checkReport(ctx: Context): String {
+        last?.check?.takeIf { it.isNotEmpty() }?.let { return it }
+        val kept = runCatching { JSONObject(File(ctx.filesDir, STATE).readText()) }.getOrNull() ?: return "add-on check: no Play yet"
+        return kept.optString("check").ifEmpty { "add-on check: none kept (kept by an older version)" }.let { "$it (an earlier start)" }
+    }
+
     /** the report's line: the kept outcome in words */
     fun reportLine(ctx: Context): String {
         val l = last
@@ -321,12 +433,14 @@ object LauncherSetup {
             (runCatching { JSONObject(File(ctx.filesDir, REENABLE_STATE).readText()).optString("line") }.getOrNull()?.ifEmpty { null } ?: "?")
     }
 
-    private fun keep(state: File, o: Outcome, appSet: Int?, now: Long, kept: JSONObject? = null) {
+    /** [clock] false: the kept "at" (the loop's clock) and "again" stay as they were, only this Play's line and check are new */
+    private fun keep(state: File, o: Outcome, appSet: Int?, now: Long, kept: JSONObject? = null, clock: Boolean = true) {
         runCatching {
-            val j = JSONObject().put("set", appSet ?: 0).put("ok", o.ok).put("line", o.line).put("action", o.action).put("again", o.again)
+            val j = JSONObject().put("set", appSet ?: 0).put("ok", o.ok).put("line", o.line).put("action", o.action)
+                .put("again", if (clock) o.again else kept?.optInt("again") ?: o.again).put("check", o.check)
             o.why?.let { j.put("why", it) }
             // [at] = when a set was last verified in place by this app (a failure keeps the earlier one: the loop's clock)
-            j.put("at", if (o.ok) now else kept?.optLong("at") ?: 0L)
+            j.put("at", if (o.ok && clock) now else kept?.optLong("at") ?: 0L)
             state.parentFile?.mkdirs(); state.writeText(j.toString())
         }
     }
