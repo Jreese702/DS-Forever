@@ -98,7 +98,7 @@ def boot(pre=""):
 
 def main():
     ab = open(tnb.AB, encoding="utf-8").read()
-    chk("0. ActionBar nbar25 and its note (nbar21, nbar18 kept)", 'local NB = { V = "nbar32"' in ab and "nbar25 HOLD TO CAST'S VISUALS, ROUND 1533" in ab
+    chk("0. ActionBar nbar25 and its note (nbar21, nbar18 kept)", 'local NB = { V = "nbar33"' in ab and "nbar25 HOLD TO CAST'S VISUALS, ROUND 1533" in ab
         and "nbar21 THE HOLD SPELL ON THE TOP SCREEN" in ab and "nbar18 HOLD TO CAST" in ab)
     chk("0. no beads any more", "HOLD_BEADS" not in ab and "hb.beads" not in ab)
     L, G = boot()
@@ -628,13 +628,34 @@ def ring_state(b):
             "c": b.hcharge, "full": bool(rg.full.shown)}
 
 
+def badge_m(b):
+    """the badge's own morph value (nbar33: b.hbV; nbar32: the takeover's)"""
+    v = b.hbV if b.hbV is not None else b.hmV
+    return float(v or 0)
+
+
+def badge_at(b):
+    """the badge's centre (bar units from the button's, y up), its scale and alpha"""
+    hp = b.hb.pts[1]
+    hs = float(b.hb.scale or 1)
+    return (float(hp[4]) * hs, float(hp[5]) * hs, hs, 1.0 if b.hb.alpha is None else float(b.hb.alpha))
+
+
+def fade(v):
+    """nbar33: the riding ring's alpha at the badge's morph [v] (before the face takes over: gone by 0.4)"""
+    x = max(0.0, min(1.0, v / 0.4))
+    return 1 - x * x * (3 - 2 * x)
+
+
 def the_charge_ring():
     """(8) fix/charge-ring (the user on test 1540, 2026-11-28: "So for some reason with the new hold to cast animation we removed the
     charge up circle?"): the ring is the HOLD's, not the morph's - (1) while a button is held it fills round the badge's CORNER (its own
     size, alpha 1: int/1539's look) from 0 to 100 %, also while that button's previous takeover still has the big face (chaining the
-    same hold: 1540's morph had scaled the ring into the face and faded it to 0, and the bar never showed it during a takeover); (2) at
-    the fill it rides the growing badge, in full until the checked face takes the look over (it turns into the gold casting ring);
-    (3) back home: no stray ring (hidden, alpha 1, its own size, on the badge)"""
+    same hold: 1540's morph had scaled the ring into the face and faded it to 0); (2) at the fill it rides the growing badge and FADES
+    OUT quickly - gone by NB.HOLD_RING_FADE (0.4) of the morph, the gold casting ring takes over (nbar33, the user's pick); (3) back
+    home: no stray ring (hidden, alpha 1, its own size, on the badge). nbar33 (the user's pick, "match the bottom"): the same button
+    held again while its takeover has the face - the badge back at its corner (its size, alpha 1) with its filling ring, the face kept;
+    at the fill the badge runs the morph into the face again (the ring riding and fading); let go before it: back into the face"""
     L, G = boot()
     NB = G.WowCompanion.nbar
     b = NB.f.btn[8]
@@ -662,24 +683,56 @@ def the_charge_ring():
         q = ring_state(b)
         hp = b.hb.pts[1]
         hs = float(b.hb.scale or 1)
-        m.append((float(b.hmV or 0), q, float(hp[4]) * hs, float(hp[5]) * hs, hs, float(b.hflash.alpha) if b.hflash.shown else 0.0))
+        m.append((badge_m(b), q, float(hp[4]) * hs, float(hp[5]) * hs, hs, float(b.hflash.alpha) if b.hflash.shown else 0.0))
     ride = all(q["on"] and q["full"] and abs(q["s"] - hs) < 1e-9 and abs(q["x"] - bx) < 1e-6 and abs(q["y"] - by) < 1e-6 for _, q, bx, by, hs, _ in m)
     chk("8. the fill: the full ring rides the growing badge (its centre, its scale)", ride, [(round(v, 2), q["s"], hs) for v, q, _, _, hs, _ in m])
-    early = [q["a"] for v, q, _, _, _, fa in m if fa == 0]
-    chk("8. ... in full until the checked face takes over, then handing its gold to the face's ring", early and min(early) == 1
-        and all(abs(q["a"] - (1 - fa)) < 1e-6 for _, q, _, _, _, fa in m), [(round(v, 2), round(q["a"], 2), round(fa, 2)) for v, q, _, _, _, fa in m])
+    chk("8. ... and FADES OUT quickly as it grows: alpha 1 - smooth(m / 0.4), gone by 0.4 of the morph (the casting ring takes over)",
+        any(0 < q["a"] < 1 for _, q, _, _, _, _ in m) and all(abs(q["a"] - fade(v)) < 1e-6 for v, q, _, _, _, _ in m)
+        and all(q["a"] == 0 for v, q, _, _, _, _ in m if v >= 0.4), [(round(v, 2), round(q["a"], 2)) for v, q, _, _, _, _ in m])
     # the router's release casts it (2 s); the button up
-    L.execute('HELD.PAD1 = nil; WC.holdFired(8, "bare"); WC.holdCast(8, "cast", 2.0); TICK(0.3)')
+    L.execute('HELD.PAD1 = nil; WC.holdFired(8, "bare"); WC.holdCast(8, "cast", 3.0); TICK(0.3)')
     q = ring_state(b)
-    chk("8. cast: the takeover has the face, no ring (the press is over)", b.hto is not None and float(b.hmV) == 1 and not q["on"], q)
-    # held once more while the cast's takeover has the face: as int/1539 on this screen - no ring while a fired takeover runs (the
-    # badge is the face; nbar25's gate), the takeover not touched
-    L.execute('HELD.PAD1 = true; TICK(0.3, 0.025)')
+    chk("8. cast (3 s): the takeover has the face, no ring (the press is over)", b.hto is not None and float(b.hmV) == 1 and not q["on"], q)
+    # nbar33 "match the bottom": held once more while the cast's takeover has the face - the badge back at its corner with its
+    # filling ring, the face kept
+    L.execute('HELD.PAD1 = true')
+    again = []
+    for _ in range(14):
+        L.execute('TICK(0.025, 0.025)')
+        q = ring_state(b)
+        if q["on"] and q["c"] != "charged":
+            again.append((q, badge_at(b), float(b.hflash.alpha) if b.hflash.shown else 0.0, float(b.hmV or 0)))
+    mid2 = [e for e in again if isinstance(e[0]["c"], float) and 0.3 <= e[0]["c"] <= 0.7]
+    chk("8. held again over the cast's takeover: the ring at 50 % round the corner (alpha 1, its own size), as Home's", bool(mid2)
+        and all(corner(e[0]) for e in mid2), [(e[0]["c"], round(e[0]["a"], 2), e[0]["s"]) for e in again])
+    chk("8. ... the badge back at its corner (its size, alpha 1) while it fills, the face kept in full", bool(again)
+        and all(abs(bx - cx) < 1e-6 and abs(by - cy) < 1e-6 and bs == 1 and ba == 1 and fa == 1 and hm == 1 for _, (bx, by, bs, ba), fa, hm in again),
+        [(round(bx, 1), round(by, 1), round(bs, 2), round(ba, 2), fa, hm) for _, (bx, by, bs, ba), fa, hm in again])
+    # its fill (still held): the badge runs the morph into the face again, the ring riding it and fading out
+    while ring_state(b)["c"] != "charged":
+        L.execute('TICK(0.025, 0.025)')
+    seq = []
+    for _ in range(14):
+        L.execute('TICK(%r, %r)' % (FPS, FPS))
+        seq.append((badge_m(b), ring_state(b), badge_at(b)))
+    bms = [v for v, _, _ in seq]
+    chk("8. ... its fill: the badge morphs into the face again (0 -> 1, smoothly, every frame)", bms[0] < 0.4 and bms[-1] == 1
+        and all(bms[i + 1] >= bms[i] for i in range(len(bms) - 1)), [round(v, 2) for v in bms])
+    chk("8. ... the ring riding it and fading out by 0.4 of it", all(abs(q["a"] - fade(v)) < 1e-6 and abs(q["s"] - at[2]) < 1e-9
+        for v, q, at in seq if q["on"]) and all(q["a"] == 0 or not q["on"] for v, q, _ in seq if v >= 0.4),
+        [(round(v, 2), round(q["a"], 2), q["on"]) for v, q, _ in seq])
+    L.execute('TICK(0.3, 0.025)')
     q = ring_state(b)
-    chk("8. held again over the cast's takeover: as int/1539 (no ring while the fired hold has the face), the face kept", not q["on"]
-        and float(b.hmV) == 1 and b.hto is not None, q)
+    chk("8. ... still held after it: no ring back at the corner (no stray ring)", not q["on"] or q["a"] == 0, q)
+    # held again, let go before its fill (a tap): the badge back into the face
+    L.execute('HELD.PAD1 = nil; TICK(0.1, 0.025); HELD.PAD1 = true; TICK(0.25, 0.025)')
+    pre = badge_at(b)
+    L.execute('HELD.PAD1 = nil; TICK(0.3, %r)' % FPS)
+    q = ring_state(b)
+    chk("8. held again and let go before the fill: the badge was at its corner, then back into the face, no ring",
+        abs(pre[0] - cx) < 1e-6 and pre[3] == 1 and badge_m(b) == 1 and badge_at(b)[3] == 0 and not q["on"], (pre, badge_m(b), badge_at(b), q))
     # (3) let go (a tap: no fire), the cast ends, home
-    L.execute('HELD.PAD1 = nil; TICK(2.6)')
+    L.execute('HELD.PAD1 = nil; TICK(3.6)')
     q = ring_state(b)
     chk("8. home: no stray ring (hidden; alpha 1, its own size, on the badge in its corner)", b.hto is None and float(b.hmV or 0) == 0
         and not q["on"] and q["a"] == 1 and q["s"] == 1 and abs(q["x"] - cx) < 1e-6 and abs(q["y"] - cy) < 1e-6, q)
@@ -723,6 +776,16 @@ def charge_shots(out):
     L.execute('TICK(0.3); HELD.PAD1 = nil; WC.holdFired(8, "bare"); WC.holdCast(8, "cast", 2.0); TICK(0.3)')
     r["frame"]("top_charge_takeover", [(b, 8, "the cast's takeover")], 1)
     press("again")
+    # nbar33: its fill, still held - the badge's morph into the face again (its 30 / 60 %)
+    for _ in range(10):                                                 # (an add-on before nbar33 has no badge morph: its fill)
+        if b.hbm is not None or b.hbmAt is not None:
+            break
+        L.execute('TICK(0.05, 0.05)')
+    t2 = float(b.hbm.at) if b.hbm is not None else float(G.NOW)
+    for v in (0.3, 0.6):
+        L.execute('NOW = %r; WowCompanion.nbar.acc = WowCompanion.nbar.POLL_S; WowCompanion.nbar.tick(0.001)'
+                  % (t2 + float(NB.HOLD_MORPH_IN) * (1 - (1 - v) ** (1 / 3.0))))
+        r["frame"]("top_charge_again_fill_m%03d" % int(v * 100), [(b, 8, "again: its fill, morph %d%%" % int(v * 100))], 1)
     L.execute('HELD.PAD1 = nil; TICK(2.6)')
     r["frame"]("top_charge_home", [(b, 8, "home")], 1)
     print("charge shots in", out)
