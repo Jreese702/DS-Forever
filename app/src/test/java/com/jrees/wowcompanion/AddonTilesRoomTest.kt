@@ -24,7 +24,8 @@ import java.io.File
 /**
  * SETTINGS > ADD-ONS AS PICTURE CARDS, off-device (the beautify pass, 2026-11-17; the user: "I REALLY REALLY love what you did with the
  * top screen settings menu with the pictures and want to do something similar to the other menus"): the room built as the host builds
- * it, the Add-ons tab's Import button over ONE row of standard tiles (Polestar, Spoken, Manners; QuestTrail only while a copy is there),
+ * it, the Add-ons tab's Import button over ONE row of standard tiles (Polestar, Spoken, Manners, What's Training; QuestTrail only while
+ * a copy is there),
  * the Top screen's geometry, Top's badges, the band under the row with the ONE action first, Uninstall twice, lines that cannot act not
  * drawn, the controller's walk (A opens, the cursor stays on the card, Down into the band, B back on the card, then the tab row).
  *
@@ -189,7 +190,7 @@ class AddonTilesRoomTest {
         assertEquals(View.VISIBLE, gb.box.visibility)
         assertEquals("no heading", View.GONE, gb.heading.visibility)
         assertTrue(SettingsTabs.Group.CARDS in r.open)
-        assertEquals(listOf("polestar", "spoken", "manners"), cards(r).cardIds())
+        assertEquals(listOf("polestar", "spoken", "manners", "whatstraining"), cards(r).cardIds())
         val boxes = cardBoxes(r).values.toList()
         for (b in boxes) { assertEquals(GameUiTiles.TILE_W, b.width(), 0.5f); assertEquals(GameUiTiles.TILE_H, b.height(), 0.01f) }
         assertEquals("one row", 1, boxes.map { it.top }.distinct().size)
@@ -206,7 +207,7 @@ class AddonTilesRoomTest {
     @Test fun badgesAreTopsSet() {
         assertNull(AddonCards.badge(ThirdPartyAddons.SPOKEN))
         assertTrue(AddonCards.dimmed(ThirdPartyAddons.SPOKEN))
-        assertEquals("70 MB", AddonCards.value(ThirdPartyAddons.SPOKEN))
+        assertEquals("73 MB", AddonCards.value(ThirdPartyAddons.SPOKEN))
         installed("spoken"); ThirdPartyAddons.setCore(ThirdPartyAddons.SPOKEN, true)
         assertEquals(GameUiTiles.Badge.ON, AddonCards.badge(ThirdPartyAddons.SPOKEN))
         assertFalse(AddonCards.dimmed(ThirdPartyAddons.SPOKEN))
@@ -249,15 +250,18 @@ class AddonTilesRoomTest {
         installed("spoken", "spoken/quests"); ThirdPartyAddons.setCore(ThirdPartyAddons.SPOKEN, true)
         ThirdPartyAddons.setModule(ThirdPartyAddons.SPOKEN, ThirdPartyAddons.SPOKEN.modules[0], true)
         ThirdPartyAddons.setModule(ThirdPartyAddons.SPOKEN, ThirdPartyAddons.SPOKEN.modules[1], true)
-        live(ThirdPartyAddons.SPOKEN, "zones", ThirdPartyAddons.Status(ThirdPartyAddons.Kind.DOWNLOADING, "Downloading", 37))
+        live(ThirdPartyAddons.SPOKEN, "places", ThirdPartyAddons.Status(ThirdPartyAddons.Kind.DOWNLOADING, "Downloading", 37))
         val r = room()
         open(r, "spoken")
-        assertEquals(listOf("core", "m.quests", "m.zones", "m.books", "o.stopClose", "o.stopAccept"), cards(r).bandKeys())
+        // Spoken 3.6+ (2026-11-27): Places (was Zones), Readables (was Books), Bosses
+        assertEquals(listOf("core", "m.quests", "m.places", "m.readables", "m.bosses", "o.stopClose", "o.stopAccept"), cards(r).bandKeys())
         // one short word per option, so every label can stay at Top's 25 px (it was "Stop on Accept", which shrank the band)
-        assertEquals(listOf("Version", "Quests", "Zones", "Books", "Stop on B", "On Accept"),
+        assertEquals(listOf("Version", "Quests", "Places", "Readables", "Bosses", "Stop on B", "On Accept"),
             AddonCards.lines(ThirdPartyAddons.SPOKEN, AddonCards.Env()).map { it.label })
-        val zones = AddonCards.lines(ThirdPartyAddons.SPOKEN, AddonCards.Env()).first { it.key == "m.zones" }
-        assertEquals("37%", zones.value)
+        // the Version is the one in the game (the pin's here)
+        assertEquals("3.13.2", AddonCards.lines(ThirdPartyAddons.SPOKEN, AddonCards.Env()).first().value)
+        val places = AddonCards.lines(ThirdPartyAddons.SPOKEN, AddonCards.Env()).first { it.key == "m.places" }
+        assertEquals("37%", places.value)
         shot(r, "add_04_band_spoken_installed")
         shot(r, "add_04b_band_spoken_installed_foot", scrollTo = 400f)
         // Uninstall: the first tap arms it ("Tap again"), the second does it
@@ -327,7 +331,7 @@ class AddonTilesRoomTest {
         installed("questtrail"); ThirdPartyAddons.setCore(ThirdPartyAddons.QUESTTRAIL, true)
         Settings.polestarGuide = PolestarGuide.ON; installed("polestar", "questtrail")
         val r = room()
-        assertEquals(listOf("polestar", "spoken", "manners", "questtrail"), cards(r).cardIds())
+        assertEquals(listOf("polestar", "spoken", "manners", "whatstraining", "questtrail"), cards(r).cardIds())
         open(r, "questtrail")
         assertEquals(listOf("core"), cards(r).bandKeys())
         shot(r, "add_08_band_questtrail")
@@ -469,13 +473,14 @@ class AddonTilesRoomTest {
         val nk = room(kit = false); shot(nk, "add_12_nokit")
         open(nk, "spoken"); shot(nk, "add_13_nokit_band")
         // the sheet: each picture at the band's 438 x 220, kit (top row) and no kit (bottom row)
-        installed("polestar", "spoken", "manners", "questtrail"); ThirdPartyAddons.setCore(ThirdPartyAddons.QUESTTRAIL, true)
-        val sheet = Bitmap.createBitmap(4 * 458 + 20, 2 * 260 + 20, Bitmap.Config.ARGB_8888)
+        installed("polestar", "spoken", "manners", "whatstraining", "questtrail"); ThirdPartyAddons.setCore(ThirdPartyAddons.QUESTTRAIL, true)
+        val sheet = Bitmap.createBitmap(5 * 458 + 20, 2 * 260 + 20, Bitmap.Config.ARGB_8888)
         val c = Canvas(sheet); c.drawColor(Theme.ink)
         val p = Paint().apply { color = android.graphics.Color.WHITE; textSize = 18f }
         for ((row, kit) in listOf(true, false).withIndex()) {
             if (kit) art() else art(null)
-            val adds = listOf(ThirdPartyAddons.POLESTAR, ThirdPartyAddons.SPOKEN, ThirdPartyAddons.MANNERS, ThirdPartyAddons.QUESTTRAIL)
+            val adds = listOf(ThirdPartyAddons.POLESTAR, ThirdPartyAddons.SPOKEN, ThirdPartyAddons.MANNERS, ThirdPartyAddons.WHATSTRAINING,
+                ThirdPartyAddons.QUESTTRAIL)
             repeat(2) {
                 for ((i, a) in adds.withIndex()) {
                     val r = RectF(20f + i * 458f, 30f + row * 260f, 20f + i * 458f + 438f, 30f + row * 260f + 220f)
@@ -488,4 +493,44 @@ class AddonTilesRoomTest {
         d.mkdirs()
         File(d, "add_pictures_sheet.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+
+    /** What's Training (2026-11-27): an optional card like Manners' (Install alone until it is in); kept up to date from GitHub, its
+     *  band's status line says an update's state ("Update to 11.4.12: next start"; "Update held: not compatible yet") while the card
+     *  stays Installed (ON, not dimmed: the version in works meanwhile) */
+    @Test fun whatsTrainingCardAndItsUpdateWords() {
+        assertFalse(ThirdPartyAddons.coreWanted(ThirdPartyAddons.WHATSTRAINING))
+        var r = room()
+        open(r, "whatstraining")
+        assertEquals(listOf("core"), cards(r).bandKeys())
+        assertEquals("Install", AddonCards.lines(ThirdPartyAddons.WHATSTRAINING, AddonCards.Env()).single().words.single())
+        shot(r, "add_19_band_whatstraining")
+        // installed, a newer release found and downloaded: still Installed, the update's word in the status line
+        val a = ThirdPartyAddons.WHATSTRAINING
+        ThirdPartyAddons.setCore(a, true)
+        val st = JSONObject().put("whatstraining/core", JSONObject().put("in", a.core.tag).put("folders", org.json.JSONArray().put("WhatsTraining")))
+            .put("whatstraining/core/latest", JSONObject().put("tag", "11.4.12").put("asset", "WhatsTraining-11.4.12.zip").put("bytes", 381_600L)
+                .put("sha256", "b".repeat(64)))
+        stateF.set(ThirdPartyAddons, st)
+        assertTrue(ThirdPartyAddons.coreInstalled(a)); assertTrue(ThirdPartyAddons.updateDue(a, "core"))
+        assertEquals(GameUiTiles.Badge.ON, AddonCards.badge(a))
+        assertFalse(AddonCards.dimmed(a))
+        assertEquals("Installed", AddonCards.value(a))
+        assertEquals("11.4.11", AddonCards.lines(a, AddonCards.Env()).first().value)
+        assertEquals("Update to 11.4.12: waiting", AddonCards.status(a, AddonCards.Env()))
+        assertEquals("the band keeps its Uninstall", "Uninstall", AddonCards.lines(a, AddonCards.Env()).first().words.single())
+        // held: the version in stays, the row says so; the words are translated
+        st.put("whatstraining/core/held", JSONObject().put("tag", "11.4.12").put("why", "WhatsTraining is made for another game version")
+            .put("sig", heldSig(a)))
+        assertFalse(ThirdPartyAddons.updateDue(a, "core"))
+        assertEquals("Update held: not compatible yet", AddonCards.status(a, AddonCards.Env()))
+        lang("es")
+        try { assertEquals("Actualización retenida: aún no es compatible", AddonCards.status(a, AddonCards.Env()) { Tr.t(it) }) }
+        finally { lang("en") }
+        r = room(); open(r, "whatstraining"); shot(r, "add_20_band_whatstraining_held")
+    }
+
+    /** the hold's own signature (ThirdPartyAddons.checkSig, private): the same checks as the registry's */
+    private fun heldSig(a: ThirdPartyAddons.Addon): String =
+        ThirdPartyAddons::class.java.getDeclaredMethod("checkSig", ThirdPartyAddons.Addon::class.java).apply { isAccessible = true }
+            .invoke(ThirdPartyAddons, a) as String
 }

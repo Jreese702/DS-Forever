@@ -36,12 +36,17 @@ class PcAddonsWantTest {
         assertEquals(ThirdPartyAddons.POLESTAR.core.tag, polestar.getString("tag"))
         assertEquals("", polestar.getString("url"))                          // a GitHub package goes by its tag, never a URL
         assertTrue(polestar.getBoolean("want"))
+        // Manners from its own GitHub releases since 2026-11-27 (Desktop's known source moved with it); QuestTrail still CurseForge's CDN
         val manners = rows.first { it.getString("id") == "manners" }
-        assertTrue(manners.getString("url").startsWith("https://mediafilez.forgecdn.net/files/"))
+        assertEquals("", manners.getString("url"))
+        assertEquals(ThirdPartyAddons.MANNERS.core.tag, manners.getString("tag"))
         assertFalse(manners.getBoolean("want"))
-        // Spoken's core and its three packs, each its own row
-        assertEquals(4, rows.count { it.getString("id") == "spoken" })
-        assertEquals(setOf("core", "quests", "zones", "books"), rows.filter { it.getString("id") == "spoken" }.map { it.getString("key") }.toSet())
+        val questtrail = rows.first { it.getString("id") == "questtrail" }
+        assertTrue(questtrail.getString("url").startsWith("https://mediafilez.forgecdn.net/files/"))
+        assertTrue(rows.any { it.getString("id") == "whatstraining" && it.getString("url") == "" })
+        // Spoken's core and its four packs, each its own row (the pins: a newer release the Thor took is its own, never sent)
+        assertEquals(5, rows.count { it.getString("id") == "spoken" })
+        assertEquals(setOf("core", "quests", "places", "readables", "bosses"), rows.filter { it.getString("id") == "spoken" }.map { it.getString("key") }.toSet())
     }
 
     @Test fun onAnywhereIsOnOffEverywhereIsOff() {

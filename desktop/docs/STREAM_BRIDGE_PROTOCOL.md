@@ -318,8 +318,9 @@ sees the PC there.
     connection) = Settings > Add-ons > Import's add-ons with each file's path, size and sha256; `enabled` = on / off in the Thor's
     AddOns.txt (on anywhere = on; off in every file naming it = off; not named = left out).
   - Desktop (PcAddons): QuestieDB from Questie/QuestieDB's latest release (GitHub digest / SHA256SUMS; every 6 h; reinstalled when
-    deleted), then each managed pin ONLY from its own source (`polestar` / `spoken`: that repo's release by the pinned tag, the asset's
-    size as pinned; `manners` / `questtrail`: `https://mediafilez.forgecdn.net/files/.../<asset>`; any other id or host refused), size +
+    deleted), then each managed pin ONLY from its own source (`polestar` / `spoken` / `manners` / `whatstraining`: that repo's release by
+    the pinned tag, the asset's size as pinned - Manners from github.com/fpsacha/Manners since 2026-11-27, it was CurseForge's CDN;
+    `questtrail`: `https://mediafilez.forgecdn.net/files/.../<asset>`; any other id or host refused), size +
     sha256 checked, resumed, licence files into every folder; `want` false = Desktop's own copy to `Interface/AddOns-backup-dsforever`.
     Then each enabled imported add-on, a part at a time: Desktop → `{"t":"addon_file_get","id","folder","p","off","len"}` (len ≤ 256 KB),
     Thor → `{"t":"addon_file","id","folder","p","off","data":"<base64>"}` or `{"t":"addon_file_err","id","why"}` (only a folder on its

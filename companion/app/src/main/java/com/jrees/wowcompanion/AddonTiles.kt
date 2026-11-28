@@ -15,9 +15,9 @@ import kotlin.math.abs
  * SETTINGS > ADD-ONS AS PICTURE CARDS (the beautify pass, 2026-11-17; the user: "I REALLY REALLY love what you did with the top screen
  * settings menu with the pictures and want to do something similar to the other menus"; the design's section 5, critic C2 / C3 / C10).
  *
- * The third-party add-ons are ONE row of standard tiles - Polestar, Spoken, Manners, and QuestTrail only while a copy is there (the
- * existing gate, SettingsTabs.shown) - in the Top screen tiles' language: the same 232 x 184 tile and 216 x 108 well ([GameUiTiles]'
- * geometry), the same ring edge, badge and words, ONE band under the row with the picture large and the lines. Select, then ONE action:
+ * The third-party add-ons are ONE row of standard tiles - Polestar, Spoken, Manners, What's Training, and QuestTrail only while a copy
+ * is there (the existing gate, SettingsTabs.shown) - in the Top screen tiles' language: the same 232 x 184 tile and 216 x 108 well
+ * ([GameUiTiles]' geometry), the same ring edge, badge and words, ONE band under the row with the picture large and the lines. Select, then ONE action:
  * a tap or A on a card opens its band (another card's closes), B closes it with the cursor back on the card.
  *
  *  - The badge is Top's set (C2): installed = ON; on its way in or out (waiting, downloading, downloaded, moving out) = SENT; a move
@@ -30,8 +30,10 @@ import kotlin.math.abs
  *    game while a change waits, then, only while installed and staying, the add-on's own lines (Polestar's Quest tracking Vanilla /
  *    Polestar and QoL switches - the design's section 5; Spoken's modules and stop rules). A line that cannot act now is not drawn (C10).
  *  - The labels are fitted one by one from Top's 25 px, as Top's band does (one short word per option, so none shrinks in English).
- *  - The status line says only state the value word does not (Restarting..., No Wi-Fi, No space), never what a setting does. No
- *    by-line (design section 5).
+ *  - The status line says only state the value word does not (Restarting..., No Wi-Fi, No space; an add-on kept up to date from
+ *    GitHub: its update's word, ThirdPartyAddons.updateWord - "Up to date", "Updated", "Update to 0.4.4: next start", "Update held:
+ *    not compatible yet"), never what a setting does. No by-line (design section 5). The Version under the label is the one in the
+ *    game (ThirdPartyAddons.versionNow: a newer one an update brought in, not the pin's).
  *
  * The writes are the old rows' own (ThirdPartyAddons.setCore / setModule / setOption / retry, PolestarGuide.set, PolestarQol.set, the
  * host's Restart and add-on settings): only where and how they are drawn changed. Voice models and Imported keep their compact rows
@@ -97,10 +99,10 @@ object AddonCards {
     /** Polestar's QoL switches (per character: PolestarQol), in the old rows' order */
     val PQ = listOf(PolestarQol.QUEST to "Auto quest", PolestarQol.VENDOR to "Auto vendor", PolestarQol.REPAIR to "Auto repair")
 
-    /** something of [a] is downloaded and waits for the game to start again */
+    /** something of [a] is downloaded and waits for the game to start again (an update of it too) */
     fun waitsForStart(a: ThirdPartyAddons.Addon): Boolean =
         a.pkgs().any { (k, _) -> ThirdPartyAddons.status(a, k).kind == ThirdPartyAddons.Kind.DOWNLOADED } ||
-            ThirdPartyAddons.status(a, "core").kind == ThirdPartyAddons.Kind.REMOVING
+            ThirdPartyAddons.status(a, "core").kind == ThirdPartyAddons.Kind.REMOVING || ThirdPartyAddons.updateReady(a)
 
     /**
      * The open card's band now, the SAME shape on every card:
@@ -122,7 +124,7 @@ object AddonCards {
         if (a.base) {
             // the quest guide's own On / Off (PolestarGuide; none lit while not asked yet); its download's % under the label
             val g = Settings.polestarGuide
-            out += Line("core", "Quest guide", if (pct >= 0) "$pct%" else a.version, listOf("On", "Off"),
+            out += Line("core", "Quest guide", if (pct >= 0) "$pct%" else ThirdPartyAddons.versionNow(a), listOf("On", "Off"),
                 when (g) { PolestarGuide.ON -> 0; PolestarGuide.OFF -> 1; else -> -1 })
             if (failed) out += Line("retry", "", null, listOf("Try again"), action = true)
         } else {
@@ -134,8 +136,9 @@ object AddonCards {
                 wanted -> "Cancel"                                                  // waiting / downloaded
                 else -> "Install"
             }
-            out += if (act != null) Line("core", "Version", a.version, listOf(act), action = true, armed = armedOut && installed && wanted)
-                   else Line("core", "Version", a.version, listOf(""), bar = pct)
+            val ver = ThirdPartyAddons.versionNow(a)
+            out += if (act != null) Line("core", "Version", ver, listOf(act), action = true, armed = armedOut && installed && wanted)
+                   else Line("core", "Version", ver, listOf(""), bar = pct)
         }
         if (env.gameRunning && !env.restarting && waitsForStart(a)) out += Line("restart", "", null, listOf("Restart game"), action = true)
         if (!installed || !wanted) return out
@@ -165,14 +168,15 @@ object AddonCards {
     }
 
     /** the band's one status line: state the card's value word does not already say, in two words at most (the terse rule, design
-     *  0.2: "used only for state, never for explanations"): Restarting..., No Wi-Fi, No space; otherwise empty (a download's % is the
-     *  card's value, its bar the first line's action place) */
+     *  0.2: "used only for state, never for explanations"): Restarting..., No Wi-Fi, No space; an add-on kept up to date from GitHub
+     *  (2026-11-27): its update's word (ThirdPartyAddons.updateWord); otherwise empty (a download's % is the card's value, its bar the
+     *  first line's action place) */
     fun status(a: ThirdPartyAddons.Addon, env: Env, tr: (String) -> String = { it }): String {
         if (env.restarting) return tr("Restarting...")
         return when (ThirdPartyAddons.status(a, "core").kind) {
             ThirdPartyAddons.Kind.WAITING_WIFI -> tr("No Wi-Fi")
             ThirdPartyAddons.Kind.NO_SPACE -> tr("No space")
-            else -> ""
+            else -> ThirdPartyAddons.updateWord(a)?.let(tr) ?: ""
         }
     }
 }

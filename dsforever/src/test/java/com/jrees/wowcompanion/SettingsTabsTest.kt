@@ -104,7 +104,7 @@ class SettingsTabsTest {
             G.SMART_Y to listOf("Smart Y"),
             G.COMBAT to listOf("Party mode", "Smart Res", "Start attack on hostile target", "Start the attack when a spell is cast", "Combat Auto Shot"),
             G.CARDS to ThirdPartyAddons.POLESTAR.rowWords() + "Quest tracking" + ThirdPartyAddons.SPOKEN.rowWords() +
-                ThirdPartyAddons.MANNERS.rowWords() + ThirdPartyAddons.QUESTTRAIL.rowWords(),
+                ThirdPartyAddons.MANNERS.rowWords() + ThirdPartyAddons.WHATSTRAINING.rowWords() + ThirdPartyAddons.QUESTTRAIL.rowWords(),
             G.VOICE to listOf("Voice: English · 60 MB", "Voice: English · 148 MB", "Voice: other languages · 60 MB", "Voice: other languages · 148 MB"),
             // the user, 2026-11-16: "maybe we just do an import addons button then?"; then "Import addons should be a single button at
             // the top of the list": the button is its own headless group, first; Imported keeps only the list (rows named by the add-ons)
@@ -200,7 +200,9 @@ class SettingsTabsTest {
             listOf("Pet happiness") +
             // party sizing (the user, 2026-11-23): Bottom screen > Party, the party list's picks (test 1523's two fight rows one row:
             // "just consolidate that into one setting")
-            listOf("Grows", "Size in fights")
+            listOf("Grows", "Size in fights") +
+            // a player, 2026-11-27: What's Training, an optional add-on of Settings > Add-ons (its GitHub releases)
+            ThirdPartyAddons.WHATSTRAINING.rowWords()
         val now = B.values().flatMap { it.rows }
         // split-hud (the user, 2026-11-17: "we need to split out the Buffs controller UI and XP bar"): one row is three
         val split = before - "Controller bars, buffs and XP" + listOf("Controller UI", "Buffs", "XP bar")
@@ -276,8 +278,8 @@ class SettingsTabsTest {
 
     /** 1.0.9 Add-ons: every third-party add-on has its group there, its rows its own (title, modules, options) */
     @Test fun addOnsHaveTheirOwnGroups() {
-        val cards = if (Settings.ROUTE_MODES_ON) listOf(B.ADDON_POLESTAR, B.QUEST_TRACKING, B.ADDON_SPOKEN, B.ADDON_MANNERS)
-            else listOf(B.QUEST_TRACKING, B.ADDON_SPOKEN, B.ADDON_MANNERS)
+        val cards = if (Settings.ROUTE_MODES_ON) listOf(B.ADDON_POLESTAR, B.QUEST_TRACKING, B.ADDON_SPOKEN, B.ADDON_MANNERS, B.ADDON_WHATSTRAINING)
+            else listOf(B.QUEST_TRACKING, B.ADDON_SPOKEN, B.ADDON_MANNERS, B.ADDON_WHATSTRAINING)
         val shown = listOf(B.IMPORT) +                         // "a single button at the top of the list" (2026-11-16)
             cards +                                            // the picture cards (the beautify pass, 2026-11-17)
             B.IMPORTED                                         // the player's own imports (2026-11-16), last
@@ -285,8 +287,10 @@ class SettingsTabsTest {
         assertEquals(listOf(B.IMPORT, B.IMPORTED), SettingsTabs.viewBlocks(T.ADDONS))
         for (b in cards) { assertEquals(G.CARDS, b.group); assertEquals(SettingsTabs.Drawer.ADDONS, b.drawer) }
         for (a in ThirdPartyAddons.ALL) assertTrue(a.title, SettingsTabs.Block.values().any { SettingsTabs.addonOf(it) == a })
-        assertEquals(listOf("Spoken", "Spoken: Quests", "Spoken: Zones", "Spoken: Books", "Stop speech on B, Decline or close",
+        // Spoken 3.6+ (2026-11-27): Zones is Places, Books is Readables, and Bosses
+        assertEquals(listOf("Spoken", "Spoken: Quests", "Spoken: Places", "Spoken: Readables", "Spoken: Bosses", "Stop speech on B, Decline or close",
             "Stop speech on Accept"), B.ADDON_SPOKEN.rows)
+        assertEquals(listOf("What's Training"), B.ADDON_WHATSTRAINING.rows)
     }
 
     /**
@@ -303,9 +307,9 @@ class SettingsTabsTest {
             assertTrue(B.ADDON_VOICE !in SettingsTabs.blocks(T.ADDONS))
             assertTrue(G.VOICE !in SettingsTabs.groups(T.ADDONS))
             VoiceModels.offered = { true }
-            // after Manners, before Imported (the player's own add-ons stay last: feat/addons-import)
+            // after the cards (What's Training the last one since 2026-11-27), before Imported (the player's own add-ons stay last)
             val bs = SettingsTabs.blocks(T.ADDONS)
-            assertEquals(listOf(B.ADDON_MANNERS, B.ADDON_VOICE, B.IMPORTED), bs.takeLast(3))
+            assertEquals(listOf(B.ADDON_WHATSTRAINING, B.ADDON_VOICE, B.IMPORTED), bs.takeLast(3))
             assertEquals(listOf(G.CARDS, G.VOICE, G.IMPORTED), SettingsTabs.groups(T.ADDONS).takeLast(3))
             // Import and the cards (headless, 2026-11-17) open, and the first group with a heading: Voice (the user's "first open" pick)
             assertEquals(setOf(G.IMPORT, G.CARDS, G.VOICE), SettingsTabs.openOnShow(T.ADDONS))
