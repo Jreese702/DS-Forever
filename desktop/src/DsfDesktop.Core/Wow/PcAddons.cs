@@ -22,8 +22,8 @@ namespace DsfDesktop.Wow
     ///  - QuestieDB (Questie/QuestieDB's latest GitHub release, its "QuestieDB[-x.y.z]-Forever.zip", GitHub's own sha256 digest or the
     ///    release's SHA256SUMS; the Thor's DependencyAddons rule, rechecked every 6 h) - always wanted, FIRST, and wanted even before any
     ///    Thor has connected;
-    ///  - the Thor's pinned packages (ThirdPartyAddons: Polestar, Manners, Spoken + its packs, QuestTrail), exactly the pins the Thor
-    ///    sends (tag, asset, size, sha256), each only from its own known source (<see cref="Sources"/>: the project's GitHub releases, or
+    ///  - the Thor's pinned packages (ThirdPartyAddons: Polestar, Manners, Spoken + its packs, What's Training, QuestTrail), exactly the
+    ///    pins the Thor sends (tag, asset, size, sha256), each only from its own known source (<see cref="Sources"/>: the project's GitHub releases, or
     ///    CurseForge's file CDN), each only while the Thor wants it (its choice / Install / module switch);
     ///  - the player's IMPORTED add-ons (Thor Settings > Add-ons > Import), file by file from the Thor over the bridge, each file's size
     ///    and sha256 checked, resumable.
@@ -58,12 +58,14 @@ namespace DsfDesktop.Wow
         public const string CdnPrefix = "https://mediafilez.forgecdn.net/files/";
 
         /// <summary>the add-ons Desktop takes from a Thor, and where each may come from: "gh:&lt;repo&gt;" (that repo's release by its pinned
-        /// tag) or "cdn" (CurseForge's file CDN, the pinned URL). Anything else the Thor names is refused</summary>
+        /// tag) or "cdn" (CurseForge's file CDN, the pinned URL). Anything else the Thor names is refused. 2026-11-27: Manners from its own
+        /// GitHub releases (the Thor's pin moved there from CurseForge's CDN), What's Training added (its own GitHub releases)</summary>
         public static readonly Dictionary<string, string> Sources = new Dictionary<string, string>
         {
             ["polestar"] = "gh:fitzforge/polestar",
             ["spoken"] = "gh:rusty-key/spoken-wow",
-            ["manners"] = "cdn",
+            ["manners"] = "gh:fpsacha/Manners",
+            ["whatstraining"] = "gh:fusionpit/WhatsTraining",
             ["questtrail"] = "cdn",
         };
 

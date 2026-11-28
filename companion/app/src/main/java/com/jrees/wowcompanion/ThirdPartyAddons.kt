@@ -18,8 +18,8 @@ import java.util.concurrent.Executors
  * make an addon section of our settings"; then "For the larger app like spoken I think we need an option here to install it in the
  * first place"). Unlike QuestieDB ([DependencyAddons]: needed, installed by itself), nothing here is downloaded until the player (or,
  * Map's Quest tracking picker, [install]) asks for it, every size is shown first, and every package is PINNED: its release tag, its
- * exact size and its sha256, read on the day it was added (an update is offered, never taken by itself). Never inside the APK: the
- * project's own GitHub releases.
+ * exact size and its sha256, read on the day it was added (a GitHub one then follows its own newer releases: KEPT UP TO DATE below).
+ * Never inside the APK: the project's own GitHub releases.
  *
  * THE WAY IN, the same rules as [DependencyAddons]:
  *  - Install (or a module switched on) DOWNLOADS at once, in the background, only on an unmetered network (Wi-Fi; a base add-on the
@@ -36,77 +36,157 @@ import java.util.concurrent.Executors
  * The shape is general (Map's Polestar is the second one): an [Addon] has its [Addon.core] package, its [Module]s (each its own
  * package, switched on alone, only once the core is installed) and its [Option]s (our own settings for it). One registry line each;
  * the Settings room draws every add-on as one block (SettingsView.drawAddon) and the tab test counts its rows.
+ *
+ * KEPT UP TO DATE FROM GITHUB (a player, 2026-11-27: the add-ons should keep themselves on the newest version "like it was
+ * CurseForge", then "maybe just ones available from github then"): a package with a [Follow] (its project publishes its releases on
+ * GitHub) follows them ([checkUpdates]: at most every [CHECK_MS] per repo, while it is wanted): the newest plain release on its own
+ * track above the pin, GitHub's own sha256 digest its check, downloaded on Wi-Fi only, in at a start with the game closed as any
+ * package. The pin stays the floor (what this DS Forever version was tested with; a newer one in is never taken back). Before it
+ * goes in, its unpacked copy is checked ([verify]): only the add-on's own folders, each made for WoW Forever, and every name DS
+ * Forever's own add-ons call in it ([Addon.needs]); one that fails is HELD (the version in stays; its row says so) until a newer
+ * release or a DS Forever update with other checks. A package from a host with no release API (CurseForge's CDN: QuestTrail) stays
+ * on its pin, as before.
  */
 object ThirdPartyAddons {
     /**
-     * one package on [Addon.repo]'s releases: its [tag], its [asset], its exact [bytes] and [sha256], the AddOns [folders] it brings.
-     * [url] set: a host with no release API (CurseForge's file CDN for QuestTrail): that file, our pinned size and hash the only check
-     * (the host publishes none), and no newer one is ever looked for (a new version = we test it and bump the pin)
+     * one package on [Addon.repo]'s releases: its [tag], its [asset], its exact [bytes] and [sha256], the AddOns [folders] it brings
+     * (the first one its main folder). [url] set: a host with no release API (CurseForge's file CDN for QuestTrail): that file, our
+     * pinned size and hash the only check (the host publishes none), and no newer one is ever looked for (a new version = we test it
+     * and bump the pin). [follow]: the newer releases it takes by itself (above). [former]: folders an OLDER version of it had and this
+     * one has not (Spoken 3.4's SpokenPlayer, Polestar 0.2's language packs): they go to the backup when it moves in, even when this
+     * install never recorded them (an app reinstalled, its records gone); only names listed here, never a guess.
      */
     data class Pkg(val tag: String, val asset: String, val bytes: Long, val sha256: String, val folders: List<String>,
-                   val url: String? = null) {
+                   val url: String? = null, val follow: Follow? = null, val former: List<String> = emptyList()) {
         val mb: Int get() = ((bytes + 999_999) / 1_000_000).toInt()
     }
+    /** a GitHub package's newer releases: their tags and their zip's name, each with ONE group, the version ([follow]) */
+    data class Follow(val tag: Regex, val asset: Regex)
     data class Module(val id: String, val title: String, val what: String, val pkg: Pkg)
     data class Option(val id: String, val title: String, val on: String, val off: String, val default: Boolean)
+    /** a name DS Forever's own add-ons call in an add-on (Map.lua, Hub.lua, Interact.lua, PadMap.lua), found in its Lua before a
+     *  version of it goes in ([verify]); [what] names it in the log and the row */
+    data class Need(val what: String, val rx: Regex)
     /**
      * [inUse] set: an add-on another setting USES (Add-ons > Polestar's Quest tracking for Polestar; [usedIn] names it). Display only:
      * it is installed from Add-ons like any (the user, test40: "Install from Add-ons"), and kept until its Uninstall. [version] = the
      * pinned release's version. [base] = PART OF THE BASE INSTALL (Polestar, the user 2026-11-12: "including this addon to the base
      * install like questie"): wanted by its own choice ([baseChoice], not Install / Uninstall), downloaded on any network like
-     * QuestieDB, fetched ahead while the player has not answered yet, and its zip freed on a No.
+     * QuestieDB, fetched ahead while the player has not answered yet, and its zip freed on a No. [renamed]: a module's old id -> its
+     * new one (Spoken 3.6: Zones became Places, Books Readables): the player's choice carries over, the old package goes out at the
+     * next start. [space]: the add-on's own folder names (a package bringing any other folder never goes in); [needs] / [scan]: the
+     * names DS Forever calls in it and the folders of its core package they are looked for in ([verify]).
      */
     data class Addon(val id: String, val title: String, val what: String, val by: String, val license: String, val repo: String,
                      val version: String, val core: Pkg, val modules: List<Module> = emptyList(), val options: List<Option> = emptyList(),
                      val inUse: (() -> Boolean)? = null, val usedIn: String? = null, val settings: String? = null,
-                     val base: Boolean = false) {
+                     val base: Boolean = false, val renamed: Map<String, String> = emptyMap(), val space: Regex? = null,
+                     val needs: List<Need> = emptyList(), val scan: List<String> = emptyList()) {
         /** the rows' words, as the Settings tabs count them (SettingsTabs.Block.rows) */
         fun rowWords(): List<String> = listOf(title) + modules.map { "$title: ${it.title}" } + options.map { it.title } + listOfNotNull(settings)
         fun pkgs(): List<Pair<String, Pkg>> = listOf("core" to core) + modules.map { it.id to it.pkg }
     }
 
+    /** the [Follow] of a GitHub package: tags "<prefix><version>" and zips "<asset prefix><version>.zip" (a prerelease's "-beta.1" never
+     *  matches: only plain numbered versions are followed) */
+    private fun follow(tagPrefix: String, assetPrefix: String): Follow {
+        val v = """(\d+(?:\.\d+)*)"""
+        return Follow(Regex(Regex.escape(tagPrefix) + v), Regex(Regex.escape(assetPrefix) + v + """\.zip"""))
+    }
+    /** "function <owner>.<name>" / "function <owner>:<name>", for each name */
+    private fun fns(owner: String, vararg names: String): List<Need> =
+        names.map { n -> Need("$owner.$n", Regex("""function\s+${Regex.escape(owner)}[.:]$n\b""")) }
+    /** a quoted string of the add-on's own (a message, a frame's name) */
+    private fun quoted(vararg words: String): List<Need> = words.map { w -> Need(w, Regex("""["']${Regex.escape(w)}["']""")) }
+    /** a plain word of the add-on's own (a setting's key) */
+    private fun words(vararg words: String): List<Need> = words.map { w -> Need(w, Regex("""\b${Regex.escape(w)}\b""")) }
+
     /**
-     * SPOKEN (rusty-key/spoken-wow, MIT, by rustykey): quest and NPC dialogue, zone lore and books read aloud in AI voices. 3.4.0 and its
-     * voice packs, read on 2026-10-17 (sizes and digests are GitHub's own; the folders are the zips' own top level). The user's rulings:
-     * an explicit Install, modules opt-in, its own sound CVar writes ALLOWED, its top-screen windows hidden, the stop rules ours.
+     * SPOKEN (rusty-key/spoken-wow, MIT, by rustykey): quest and NPC dialogue, zone lore, books and boss stories read aloud in AI
+     * voices. 3.13.2 and its voice packs' latest GitHub releases, read on 2026-11-27 (sizes and digests are GitHub's own, each download
+     * checked against them; the folders are the zips' own top level). Was 3.4.0: Spoken 3.6 renamed its packs (Zones -> Places, Books
+     * -> Readables) and added Bosses; the core lost SpokenPlayer, Spoken_Books and Spoken_Zones ([Pkg.former]). Its newer packs are on
+     * CurseForge only (four split Quests packs, 2.7.x): the GitHub ones are taken. What Interact.lua calls (Spoken:StopAll, SpokenEnv's
+     * settings, SpokenWelcomeFrame) is unchanged in 3.13.2 and checked in each newer one. The user's rulings: an explicit Install,
+     * modules opt-in, its own sound CVar writes ALLOWED, its top-screen windows hidden, the stop rules ours.
      */
     val SPOKEN = Addon(
         id = "spoken", title = "Spoken", what = "Reads quests, NPCs, zone lore and books aloud in AI voices", by = "rustykey",
-        license = "MIT", repo = "rusty-key/spoken-wow", version = "3.4.0",
-        core = Pkg("spoken/v3.4.0", "Spoken-3.4.0.zip", 69_960_237L, "97c07123a6aa39798147d1acdc942a540b1600b96441e08e9eab278d5e14e0ce",
-            listOf("Spoken", "SpokenContributions", "SpokenPlayer", "Spoken_Quests", "Spoken_Books", "Spoken_Zones")),
+        license = "MIT", repo = "rusty-key/spoken-wow", version = "3.13.2",
+        core = Pkg("spoken/v3.13.2", "Spoken-3.13.2.zip", 72_638_495L, "d3861be4c71648ed48de56e1bb62e127a3f140f4f7b275fa76c3182e398c4808",
+            listOf("Spoken", "SpokenContributions", "Spoken_Bosses", "Spoken_Places", "Spoken_Quests", "Spoken_Readables"),
+            follow = follow("spoken/v", "Spoken-"), former = listOf("SpokenPlayer", "Spoken_Books", "Spoken_Zones")),
         modules = listOf(
             Module("quests", "Quests", "Quest text and NPC greetings as you talk to them",
-                Pkg("quests-audio/v2.3.0", "SpokenQuestsAudioAll-2.3.0.zip", 1_539_981_077L,
-                    "93de708bd201a0423e77702a6302db95804d00434a0c72cd48cddd7da59727ed",
-                    listOf("SpokenQuestsAudioAlliance", "SpokenQuestsAudioHorde", "SpokenQuestsAudioShared", "SpokenQuestsAudioGossip"))),
-            Module("zones", "Zones", "Zone lore beside the world map",
-                Pkg("zones-audio/v2.0.1", "SpokenZonesAudio-2.0.1.zip", 469_311_051L,
-                    "7cb3bad8713b70e354e55708405d647ea2d703fde6f888531982c63c7a0c6959", listOf("SpokenZonesAudio"))),
-            Module("books", "Books", "Books and letters, page by page",
-                Pkg("books-audio/v2.1.2", "SpokenBooksAudio-2.1.2.zip", 468_876_729L,
-                    "4b443fc4d376fbb6d9a9b83041dcd96a1cadfffd72c1d928d373239e3e907924", listOf("SpokenBooksAudio")))),
+                Pkg("quests-audio/v2.5.0", "SpokenQuestsAudioAll-2.5.0.zip", 1_479_966_451L,
+                    "bbe702b71f00f8c3586b6fd1c7d74ba67581449513b558627dfdc9787b0eb790",
+                    listOf("SpokenQuestsAudioAlliance", "SpokenQuestsAudioGossip", "SpokenQuestsAudioHorde", "SpokenQuestsAudioShared"),
+                    follow = follow("quests-audio/v", "SpokenQuestsAudioAll-"))),
+            Module("places", "Places", "Zone and subzone lore on the world map",
+                Pkg("places-audio/v2.1.0", "SpokenPlacesAudio-2.1.0.zip", 456_216_109L,
+                    "dc61d74619f40d7f91fa2ab8e547046a43dadac82d6095e07dd82ea335196e4b", listOf("SpokenPlacesAudio"),
+                    follow = follow("places-audio/v", "SpokenPlacesAudio-"), former = listOf("SpokenZonesAudio"))),
+            Module("readables", "Readables", "Books, letters, notes and plaques, page by page",
+                Pkg("readables-audio/v2.3.0", "SpokenReadablesAudio-2.3.0.zip", 475_448_118L,
+                    "7ef8d681a54b8b36c3096763795d45ec85f086df1135a70668f9fe7695bebbfa", listOf("SpokenReadablesAudio"),
+                    follow = follow("readables-audio/v", "SpokenReadablesAudio-"), former = listOf("SpokenBooksAudio"))),
+            Module("bosses", "Bosses", "Every dungeon and raid boss and their stories",
+                Pkg("bosses-audio/v1.0.0", "SpokenBossesAudio-1.0.0.zip", 157_070_901L,
+                    "9d023d923bbf7894d0f92fec025ff99bbfb64cba42b86d1659874f422e1e71d6", listOf("SpokenBossesAudio"),
+                    follow = follow("bosses-audio/v", "SpokenBossesAudio-")))),
         options = listOf(
             Option("stopClose", "Stop speech on B, Decline or close", "A line stops when you leave the NPC.",
                 "A line keeps reading after you leave the NPC.", default = true),
             Option("stopAccept", "Stop speech on Accept", "Accepting a quest stops its line.",
-                "Accepting a quest lets its line finish.", default = false)))
+                "Accepting a quest lets its line finish.", default = false)),
+        renamed = mapOf("zones" to "places", "books" to "readables"),
+        space = Regex("""Spoken\w*"""), scan = listOf("Spoken"),
+        // Interact.lua's N.spk: Spoken:StopAll, SpokenEnv.Addon.db (profile.Frame.Style / HidePortrait, Minimap.LibDBIcon,
+        // global.Welcomed), the SpokenWelcomeFrame
+        needs = fns("Spoken", "StopAll") + Need("SpokenEnv", Regex("""\bSpokenEnv\s*=""")) + quoted("SpokenWelcomeFrame") +
+            words("HidePortrait", "Welcomed", "LibDBIcon"))
 
     /**
      * POLESTAR (fitzforge/polestar, GPL-3.0-only; Polestar_Nav's .toc GPL-3.0-or-later; Map's "Quest tracking: Polestar"): walking
      * routes to the quest goals (Shortest Path Forever's router). One package, every folder with a .toc at its top level in (Polestar,
-     * Polestar_Nav, the guides, the databases, the names); the recorder zip is not taken. v0.2.5, read 2026-10-17.
+     * Polestar_Nav, the guides, the databases, the languages); the recorder zip is not taken. v0.4.3.1, read 2026-11-27 (was 0.2.5;
+     * 0.3 / 0.4 split its guides, data and languages differently: 0.2's Polestar_Guides_* / Polestar_Names_* are [Pkg.former]; the same
+     * file as CurseForge's 0.4.3.1). Every name DS Forever calls in it (Map.lua's Nav API, route, step, skip and tab; Hub.lua's arrow and
+     * guide window hooks; the pqol setting keys; the frames Hub hides) is defined in 0.4.3.1 as in 0.2.5 (tools/test_polestar_tab.py's
+     * pin guard and [POLESTAR_NEEDS]), and is checked again in each newer release before it goes in.
      * BASE INSTALL since 2026-11-12 (the user: "Lets start including this addon to the base install like questie and give a prompt"):
      * [Addon.base], switched by [PolestarGuide] (the launcher's prompt, Settings > Add-ons, Quest tracking). Still downloaded from the
      * project's own release (pinned tag, size and sha256), NEVER inside our APK (GPL-3.0: we do not redistribute it); its licence and
      * notices go in with its folders ([keepNotices]).
      */
+    val POLESTAR_NEEDS: List<Need> =
+        fns("Engine", "ChooseRoute", "GetGuide", "GetGuideState", "GetLiveStep", "GetProgress", "GetRouteChoice", "GetStepCount",
+            "GetStepIndex", "GetStepView", "GetTabs", "GetWaypoint", "Goto", "Next", "PendingRouteChoice", "Prev", "ResetProgress",
+            "RouteChoiceFor", "SelectTab", "SetGuide", "Skip", "StartGate", "ToggleGoal", "Unskip") +
+        listOf("Get", "GuideMatches", "List", "Suggest", "Suggestions").map { n -> Need("Guides.$n", Regex("""function\s+Guides\.$n\b|Guides\.$n\s*=""")) } +
+        fns("ns", "On", "Get", "Set", "CharState", "FactionName") + fns("Compat", "GetPlayerInfo", "MapName") +
+        fns("Nav", "GetTarget", "LiveCoords", "GetRouteGeometry") + fns("API", "Navigate", "Cancel", "Active") +
+        listOf(Need("Nav.API", Regex("""Nav\.API\s*=""")), Need("Nav API version 1", Regex("""API\s*=\s*\{\s*version\s*=\s*1\s*\}""")),
+            Need("Nav.arrow", Regex("""Nav\.arrow\s*=""")), Need("Arrow:OnSettings", Regex("""function\s+Arrow:OnSettings\b""")),
+            Need("UI.GuideFrame", Regex("""UI\.GuideFrame\s*=""")), Need("GuideFrame.ApplyPosition", Regex("""function\s+[\w.:]*ApplyPosition\b""")),
+            Need("GuideFrame.ApplyScale", Regex("""function\s+[\w.:]*ApplyScale\b"""))) +
+        quoted("STEP_CHANGED", "STEP_UPDATED", "GUIDE_CHANGED", "TABS_CHANGED", "ROUTE_CHOICE", "ROUTE_CHOSEN", "GUIDE_COMPLETED",
+            "PLAYER_SKIPPED_STEP", "PACKS_CHANGED", "PolestarNavArrow", "PolestarGuideFrame") +
+        words("autoAccept", "autoTurnin", "sellJunk", "buyGoals", "autoRepair", "arrowPos")
     val POLESTAR = Addon(
         id = "polestar", title = "Polestar", what = "Walking routes to your quest goals (Shortest Path Forever's router)", by = "fitzforge",
-        license = "GPL-3.0-only", repo = "fitzforge/polestar", version = "0.2.5",
-        core = Pkg("v0.2.5", "Polestar-0.2.5.zip", 38_112_129L, "ff3ea16e3d83e7e3071416c6a89d14be557b7f56f1733caa6d3067248594ff60",
-            listOf("Polestar", "Polestar_Nav")),
-        inUse = { Settings.questTracking == "polestar" }, usedIn = "Add-ons › Polestar › Quest tracking", base = true)
+        license = "GPL-3.0-only", repo = "fitzforge/polestar", version = "0.4.3.1",
+        core = Pkg("v0.4.3.1", "Polestar-0.4.3.1.zip", 95_176_554L, "03931b56f86c6c31325ab7f4fa19b8ae482fdef6185c010b4341190dbe3863e1",
+            listOf("Polestar", "Polestar_Nav", "Polestar_Arcade", "Polestar_Codex", "Polestar_Guides", "Polestar_Guides_Alliance",
+                "Polestar_Guides_Horde", "Polestar_ItemDB", "Polestar_Nav_EK", "Polestar_Nav_Kalimdor", "Polestar_Options", "Polestar_QuestDB",
+                "Polestar_Skins", "Polestar_deDE", "Polestar_esES", "Polestar_esMX", "Polestar_frFR", "Polestar_koKR", "Polestar_ptBR",
+                "Polestar_ruRU", "Polestar_zhCN", "Polestar_zhTW"),
+            follow = follow("v", "Polestar-"),
+            // 0.2.x's guide and name packs per language (0.3 moved them into Polestar_deDE ...)
+            former = listOf("deDE", "esES", "esMX", "frFR", "koKR", "ptBR", "ruRU", "zhCN", "zhTW")
+                .flatMap { listOf("Polestar_Guides_$it", "Polestar_Names_$it") }),
+        inUse = { Settings.questTracking == "polestar" }, usedIn = "Add-ons › Polestar › Quest tracking", base = true,
+        space = Regex("""Polestar(_\w+)?"""), scan = listOf("Polestar"), needs = POLESTAR_NEEDS)
 
     /**
      * QUESTTRAIL (Krom, MIT; CurseForge project 1725624; Map's "Quest tracking: QuestTrail", the user: "Download it
@@ -129,21 +209,42 @@ object ThirdPartyAddons {
 
     /**
      * MANNERS (Sacha / fpsacha, MIT; CurseForge project 1705364; the user: "add this addon to the default smart Y stack ... one of
-     * the optional addon downloads"): buffs back whoever buffed you, and nearby players missing your buff. One folder, Manners (its
-     * .toc Manners_Camelot.toc, Interface 16001). v1.11.0 (file 9408996, 2026-11-02), CurseForge's file CDN, our pinned size and
-     * sha256. Its prompt is hidden and Smart Y presses it (PadMap m78): after your own food / water and buffs, with Manners' own
-     * pre- and post-click (its ledger and hand-back are its own). Its key binding, its bar macro and its options stay Manners'.
+     * the optional addon downloads"): buffs back whoever buffed you, and nearby players missing your buff. Its prompt is hidden and
+     * Smart Y presses it (PadMap m78): after your own food / water and buffs, with Manners' own pre- and post-click (its ledger and
+     * hand-back are its own). Its key binding, its bar macro and its options stay Manners'.
      * m127 (the user, 2026-11-11, Track Humanoids on Y): Manners also reminds you of your OWN buffs and tracking; on Smart Y it is a
      * row of the list (movable, removable) that only ever buffs OTHER players (PadMap's OV.mannersOk). Its own "Tracking: Don't remind
      * me" option is Manners' to set, never ours.
+     * FROM ITS OWN GITHUB RELEASES since 2026-11-27 (its .toc's X-Website, github.com/fpsacha/Manners; the same zip as CurseForge's, which
+     * was the pin's source at 1.11.0): v1.12.6, read 2026-11-27, kept up to date from there. 1.12 brings five optional modules beside
+     * Manners (Manners_Achievements, _Combat, _MyBuffs, _Pets, _Services; each .toc Interface 16001 in its _Camelot.toc). What PadMap
+     * reads (its MannersPrompt button, armed with a "macro" type and its "macrotext") is unchanged and checked in each newer one.
      */
     val MANNERS = Addon(
         id = "manners", title = "Manners", what = "On Smart Y: buffs other players back, and those missing your buff",
-        by = "Sacha", license = "MIT", repo = "", version = "1.11.0",
-        core = Pkg("1.11.0", "Manners-v1.11.0.zip", 3_654_185L, "20dc080b26687fd2de4a457283fd27f09c1096a6d45df2b41f8d290a1b6a03ef",
-            listOf("Manners"), url = "https://mediafilez.forgecdn.net/files/9408/996/Manners-v1.11.0.zip"))
+        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.12.6",
+        core = Pkg("v1.12.6", "Manners-v1.12.6.zip", 16_270_902L, "4b5e2845dbf53946b6092caf7461cd896fac192c0dd8e36b685d8300634bdaf6",
+            listOf("Manners", "Manners_Achievements", "Manners_Combat", "Manners_MyBuffs", "Manners_Pets", "Manners_Services"),
+            follow = follow("v", "Manners-v")),
+        space = Regex("""Manners(_\w+)?"""), scan = listOf("Manners"), needs = quoted("MannersPrompt", "macrotext"))
 
-    var ALL: List<Addon> = listOf(SPOKEN, POLESTAR, QUESTTRAIL, MANNERS)
+    /**
+     * WHAT'S TRAINING (Sveng / fusionpit, MIT; its own GitHub releases, github.com/fusionpit/WhatsTraining, the same zip as CurseForge
+     * project 324944's; a player, 2026-11-27: the add-on he runs on the PC, offered here): what your class trainer teaches now and at
+     * your next levels, with a Forever layout of its own. One folder, WhatsTraining (its .toc Interface 20506, 16001, 11509). 11.4.11,
+     * read 2026-11-27, kept up to date from GitHub. OPTIONAL (Install from Add-ons, off until then); nothing of DS Forever calls it.
+     */
+    val WHATSTRAINING = Addon(
+        id = "whatstraining", title = "What's Training", what = "What your class trainer teaches now and at your next levels",
+        by = "Sveng", license = "MIT", repo = "fusionpit/WhatsTraining", version = "11.4.11",
+        core = Pkg("11.4.11", "WhatsTraining-11.4.11.zip", 381_511L, "02d5576c70addc1954f8f611e6fb76213d6db93c28aa1e6be8b97970be3a5a87",
+            listOf("WhatsTraining"), follow = follow("", "WhatsTraining-")),
+        space = Regex("""WhatsTraining"""))
+
+    // AUTORANK (the player's PC add-on, asked for 2026-11-27) is not here: it is published on CurseForge only (no GitHub source of
+    // its author's), and the player's ruling was "maybe just ones available from github then"
+
+    var ALL: List<Addon> = listOf(SPOKEN, POLESTAR, QUESTTRAIL, MANNERS, WHATSTRAINING)
         internal set                                            // the off-device test swaps in its own
 
     /** "1.5 GB" / "447 MB" */
@@ -185,6 +286,11 @@ object ThirdPartyAddons {
         // review of 2026-11-12: a QuestTrail player moved to Polestar (Settings' one-time move) would run both quest guides: QuestTrail's
         // Install is undone once, so it goes out to the backup at the next start with the game closed (never deleted)
         if (takeQuestTrailRetire()) { prefs?.put("${QUESTTRAIL.id}.migrated", true); prefs?.put("${QUESTTRAIL.id}.core", false) }
+        // a renamed module (Spoken 3.6: Zones -> Places, Books -> Readables): the player's choice carries over; the old package itself
+        // goes out at the next start ([applyAtStart]'s orphans)
+        for (a in ALL) for ((old, new) in a.renamed) if (prefs?.get("${a.id}.$old", false) == true) {
+            prefs?.put("${a.id}.$new", true); prefs?.put("${a.id}.$old", false)
+        }
         // anything asked for and not here yet carries on downloading (a 1.5 GB pack outlives the app being closed)
         resume()
     }
@@ -230,12 +336,194 @@ object ThirdPartyAddons {
     /** a package is wanted: the core while [coreWanted]; a module while the core is wanted AND it is switched on */
     fun wanted(a: Addon, key: String): Boolean =
         coreWanted(a) && (key == "core" || a.modules.firstOrNull { it.id == key }?.let { moduleOn(a, it) } == true)
-    fun installed(a: Addon, key: String): Boolean = state(a, key).optString("in") == pkgOf(a, key)?.tag
+    /** the version in counts as installed: the pin, or a newer one on its track (one an update brought in: kept whatever comes later,
+     *  never a step back). A newer release waiting to go in ([updateDue]) leaves it installed: the add-on stays in use meanwhile */
+    fun installed(a: Addon, key: String): Boolean {
+        val tag = state(a, key).optString("in").ifEmpty { return false }
+        val pin = pinOf(a, key) ?: return false
+        return tag == pin.tag || (pin.follow != null && newer(pin, tag, pin.tag))
+    }
     fun coreInstalled(a: Addon): Boolean = installed(a, "core")
     /** the AddOns folders package [key] of [a] put in (its state's own list: Polestar's guides, databases and names too); empty = none */
     fun folders(a: Addon, key: String): List<String> =
         state(a, key).optJSONArray("folders")?.let { j -> (0 until j.length()).map { j.optString(it) }.filter { it.isNotEmpty() } } ?: emptyList()
-    private fun pkgOf(a: Addon, key: String): Pkg? = a.pkgs().firstOrNull { it.first == key }?.second
+    /** the package as this DS Forever version pins it */
+    private fun pinOf(a: Addon, key: String): Pkg? = a.pkgs().firstOrNull { it.first == key }?.second
+    /** the package that counts now: the newer release [checkUpdates] found (not held), else the pin */
+    private fun pkgOf(a: Addon, key: String): Pkg? = pinOf(a, key)?.let { latest(a, key, it) ?: it }
+    /** every package of [a] as it counts now */
+    private fun pkgsNow(a: Addon): List<Pair<String, Pkg>> = a.pkgs().map { (k, p) -> k to (latest(a, k, p) ?: p) }
+    /** [p] is a newer release found on GitHub, not package [key]'s pin */
+    private fun isUpdate(a: Addon, key: String, p: Pkg): Boolean = pinOf(a, key)?.let { it.tag != p.tag } ?: false
+
+    // ---------------------------------------------------------------- kept up to date from GitHub (Pkg.follow, 2026-11-27)
+    /** the version in a tag or a file name: its last run of numbers ("spoken/v3.13.2" -> "3.13.2", "v0.4.3.1" -> "0.4.3.1") */
+    internal fun versionOf(tag: String): String = Regex("""\d+(?:\.\d+)*""").findAll(tag).lastOrNull()?.value ?: tag
+    /** [tag] is on [p]'s own track (its tag pattern: not another package's of the same repo) and its version is above [than]'s */
+    private fun newer(p: Pkg, tag: String, than: String): Boolean =
+        p.follow?.tag?.matches(tag) == true && DependencyAddons.compare(versionOf(tag), versionOf(than)) > 0
+    private val SHA = Regex("[0-9a-f]{64}")
+    /** a newer release's size is believable: more than nothing, at most [GROW] times the pin's and never past [MAX_PKG] */
+    internal fun sane(p: Pkg, size: Long): Boolean = size in 1..minOf(p.bytes * GROW, MAX_PKG)
+    const val GROW = 4L
+    const val MAX_PKG = 4_000_000_000L
+    /** at most every [CHECK_MS] per repo (GitHub's unauthenticated API allows 60 calls an hour; QuestieDB's rhythm) */
+    const val CHECK_MS = DependencyAddons.RECHECK_MS
+    /** "Updated" stays on the row this long after a newer version went in */
+    const val UPDATED_MS = 24 * 60 * 60_000L
+
+    /** the newer release found for [pin]'s package (its version above the pin's, not held), else null */
+    private fun latest(a: Addon, key: String, pin: Pkg): Pkg? {
+        val fo = pin.follow ?: return null
+        if (pin.url != null) return null
+        val j = stateObj("${a.id}/$key/latest") ?: return null
+        val tag = j.optString("tag"); val asset = j.optString("asset"); val bytes = j.optLong("bytes"); val sha = j.optString("sha256")
+        val v = fo.tag.matchEntire(tag)?.groupValues?.get(1) ?: return null
+        if (fo.asset.matchEntire(asset)?.groupValues?.get(1) != v || !sha.matches(SHA) || !sane(pin, bytes)) return null
+        if (!newer(pin, tag, pin.tag) || heldTag(a, key) == tag) return null
+        return Pkg(tag, asset, bytes, sha, pin.folders.take(1), follow = fo, former = pin.former)
+    }
+    @Synchronized private fun stateObj(k: String): JSONObject? {
+        val f = dir?.let { File(it, "state.json") }
+        if (f != null && f.lastModified() != stateAt) loadState()
+        return stateJ.optJSONObject(k)
+    }
+    @Synchronized private fun putStateJ(k: String, j: JSONObject?) {
+        if (j == null) stateJ.remove(k) else stateJ.put(k, j)
+        runCatching {
+            val f = File(dir ?: return@runCatching, "state.json").apply { parentFile?.mkdirs() }
+            f.writeText(stateJ.toString()); stateAt = f.lastModified()
+        }
+    }
+
+    /** a newer release than the version in waits to go in (found, not held): it downloads (Wi-Fi) and goes in at a start */
+    fun updateDue(a: Addon, key: String): Boolean {
+        if (!installed(a, key)) return false
+        val p = pkgOf(a, key) ?: return false
+        return newer(p, p.tag, state(a, key).optString("in"))
+    }
+    /** package [key] has something to bring in: not installed, or an update waits */
+    private fun due(a: Addon, key: String): Boolean = !installed(a, key) || updateDue(a, key)
+    /** an update of [a] is downloaded and goes in when the game next starts */
+    fun updateReady(a: Addon): Boolean = a.pkgs().any { (k, _) ->
+        wanted(a, k) && updateDue(a, k) && pkgOf(a, k)?.let { p -> state(a, k).optString("zip") == p.tag && zipOf(p).length() == p.bytes } == true
+    }
+    /** the version in the game (the one in, else the one that would go in): the row's Version */
+    fun versionNow(a: Addon): String = versionOf(state(a, "core").optString("in").ifEmpty { pkgOf(a, "core")?.tag ?: a.core.tag })
+
+    /** the checks' own signature: a hold stands only while the checks are the same ([needs], [Addon.space], the game's interface); a DS
+     *  Forever update that changes them tries a held release again */
+    private fun checkSig(a: Addon): String =
+        (a.needs.map { it.rx.pattern } + listOfNotNull(a.space?.pattern) + ImportedAddons.GAME_INTERFACE.toString()).joinToString("\u0001").hashCode().toString()
+    /** the release held for package [key] (it failed [verify]), while the checks are the same; null = none */
+    private fun heldTag(a: Addon, key: String): String? =
+        stateObj("${a.id}/$key/held")?.takeIf { it.optString("sig") == checkSig(a) }?.optString("tag")?.ifEmpty { null }
+    /** why the newest release of package [key] is held and its version, while it is newer than the version in; null = none */
+    fun heldNow(a: Addon, key: String): Pair<String, String>? {
+        val h = stateObj("${a.id}/$key/held")?.takeIf { it.optString("sig") == checkSig(a) } ?: return null
+        val tag = h.optString("tag")
+        val inTag = state(a, key).optString("in")
+        if (tag.isEmpty() || (inTag.isNotEmpty() && DependencyAddons.compare(versionOf(tag), versionOf(inTag)) <= 0)) return null
+        return versionOf(tag) to h.optString("why")
+    }
+    private fun hold(a: Addon, key: String, p: Pkg, why: String) =
+        putStateJ("${a.id}/$key/held", JSONObject().put("tag", p.tag).put("why", why).put("sig", checkSig(a)).put("at", System.currentTimeMillis()))
+
+    /**
+     * THE VERSION PICK: among a repo's [rels] (GitHub's releases list), the newest plain release (no draft, no prerelease) on [p]'s own
+     * track ([Follow.tag]) above [p]'s version, whose asset is named for that same version ([Follow.asset]), with GitHub's own sha256
+     * digest and a believable size ([sane]); null = none
+     */
+    internal fun newest(rels: JSONArray, p: Pkg): JSONObject? {
+        val fo = p.follow ?: return null
+        var best: JSONObject? = null; var bestV = versionOf(p.tag)
+        for (i in 0 until rels.length()) {
+            val r = rels.optJSONObject(i) ?: continue
+            if (r.optBoolean("draft") || r.optBoolean("prerelease")) continue
+            val tag = r.optString("tag_name")
+            val v = fo.tag.matchEntire(tag)?.groupValues?.get(1) ?: continue
+            if (DependencyAddons.compare(v, bestV) <= 0) continue
+            val assets = r.optJSONArray("assets") ?: continue
+            val asset = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
+                .firstOrNull { fo.asset.matchEntire(it.optString("name"))?.groupValues?.get(1) == v } ?: continue
+            val sha = asset.optString("digest").removePrefix("sha256:").lowercase()
+            if (!sha.matches(SHA) || !sane(p, asset.optLong("size"))) continue
+            best = JSONObject().put("tag", tag).put("asset", asset.optString("name")).put("bytes", asset.optLong("size")).put("sha256", sha)
+            bestV = v
+        }
+        return best
+    }
+
+    /**
+     * Looks for newer releases of every followed package of an add-on that is wanted: one call per repo (its newest releases; at most
+     * every [CHECK_MS], [force] = now), the pick by [newest]. Found: kept as "<id>/<key>/latest" in the state file, and the usual
+     * machinery takes it (downloaded on Wi-Fi, checked, in at a start with the game closed, the old copy to the backup). Offline or any
+     * failure: nothing changes. True = something new.
+     */
+    internal fun checkUpdates(now: Long = System.currentTimeMillis(), force: Boolean = false): Boolean {
+        var found = false
+        val byRepo = HashMap<String, JSONArray?>()
+        for (a in ALL) {
+            if (a.repo.isEmpty() || !coreWanted(a)) continue
+            for ((key, pin) in a.pkgs()) {
+                if (pin.follow == null || pin.url != null || !wanted(a, key)) continue
+                if (!byRepo.containsKey(a.repo)) {
+                    val at = stateObj("check:${a.repo}")?.optLong("at") ?: 0L
+                    if (!force && now - at in 0 until CHECK_MS) continue
+                    // one call per repo per pass, a failed one too (offline: null, not asked again for the repo's next package)
+                    byRepo[a.repo] = runCatching {
+                        JSONArray(DependencyAddons.getText("${DependencyAddons.api}/repos/${a.repo}/releases?per_page=100"))
+                    }.getOrNull()
+                    putStateJ("check:${a.repo}", JSONObject().put("at", now).put("ok", byRepo[a.repo] != null))
+                }
+                val best = newest(byRepo[a.repo] ?: continue, pin) ?: continue
+                val had = stateObj("${a.id}/$key/latest")
+                if (best.optString("tag") == had?.optString("tag")) continue
+                // an older find never downloaded in full goes (its room back)
+                had?.optString("asset")?.takeIf { it.isNotEmpty() && it != best.optString("asset") && it != pin.asset }?.let { n ->
+                    File(dir ?: return@let, "dl/$n").let { z -> z.delete(); File(z.path + ".part").let { p -> p.delete(); synced(p).delete() } }
+                }
+                putStateJ("${a.id}/$key/latest", best.put("seen", now))
+                log("add-ons: ${a.title}${if (key == "core") "" else " $key"} ${versionOf(best.optString("tag"))} found on GitHub")
+                found = true
+            }
+        }
+        if (found) changed()
+        return found
+    }
+    /** a check is due: some followed package of a wanted add-on's repo was not looked at for [CHECK_MS] */
+    private fun checkDue(now: Long): Boolean = ALL.any { a ->
+        a.repo.isNotEmpty() && coreWanted(a) && a.pkgs().any { (k, p) -> p.follow != null && p.url == null && wanted(a, k) } &&
+            (stateObj("check:${a.repo}")?.optLong("at") ?: 0L).let { at -> now - at !in 0 until CHECK_MS }
+    }
+
+    /**
+     * The row's word on [a]'s updates (Settings > Add-ons, the band's status line; null = none): a newer release on its way in
+     * ("Update to 0.4.4: next start", "Updating: 42%"), one held ("Update held: not compatible yet"), "Updated" for a day after one went
+     * in, "Up to date" when GitHub was asked lately and had nothing newer. Only for an add-on that follows its releases, installed and
+     * staying. One value per line (the words' templates: Tr).
+     */
+    fun updateWord(a: Addon, now: Long = System.currentTimeMillis()): String? {
+        if (!coreInstalled(a) || !coreWanted(a) || a.pkgs().none { it.second.follow != null && it.second.url == null }) return null
+        val keys = a.pkgs().map { it.first }.filter { wanted(a, it) && present(a, it) }
+        for (k in keys) if (updateDue(a, k)) {
+            val p = pkgOf(a, k) ?: continue
+            val v = versionOf(p.tag)
+            val now0 = synchronized(live) { live["${a.id}/$k"] }
+            return when {
+                failedWhy(a, k) != null -> "Update to $v could not go in"
+                now0 != null && now0.kind == Kind.DOWNLOADING && now0.pct >= 0 -> "Updating: ${now0.pct}%"
+                now0 != null && now0.kind == Kind.WAITING_WIFI -> "Update to $v: waiting for Wi-Fi"
+                state(a, k).optString("zip") == p.tag && zipOf(p).length() == p.bytes -> "Update to $v: next start"
+                else -> "Update to $v: waiting"
+            }
+        }
+        if (keys.any { heldNow(a, it) != null }) return "Update held: not compatible yet"
+        if (keys.any { now - state(a, it).optLong("upd") in 0 until UPDATED_MS }) return "Updated"
+        val c = stateObj("check:${a.repo}")
+        if (c != null && c.optBoolean("ok") && now - c.optLong("at") in 0 until 2 * CHECK_MS) return "Up to date"
+        return null
+    }
 
     // ---------------------------------------------------------------- a move that failed (issues #135 #83 #117 #139, 2026-11-11)
     /**
@@ -251,8 +539,8 @@ object ThirdPartyAddons {
         val st = state(a, key)
         return if (st.optString("failed") == sig(p)) st.optString("why").ifEmpty { "it could not be moved in" } else null
     }
-    /** any package of [a] that failed to go in (its row's Try again) */
-    fun anyFailed(a: Addon): Boolean = a.pkgs().any { (k, _) -> wanted(a, k) && !installed(a, k) && failedWhy(a, k) != null }
+    /** any package of [a] that failed to go in (its row's Try again; an update's too) */
+    fun anyFailed(a: Addon): Boolean = a.pkgs().any { (k, _) -> wanted(a, k) && due(a, k) && failedWhy(a, k) != null }
     /** Settings > Add-ons' Try again: every failed package of [a] goes in again at the next start */
     fun retry(a: Addon) { for ((k, _) in a.pkgs()) clearFailed(a, k); changed() }
     private fun clearFailed(a: Addon, key: String) {
@@ -300,15 +588,17 @@ object ThirdPartyAddons {
         if (want && !inst) failedWhy(a, key)?.let { why ->
             return Status(Kind.FAILED, "Could not go in ($why): ${if (key == "core") "Try again" else "Try again on the ${a.title} row"}")
         }
-        synchronized(live) { live["${a.id}/$key"] }?.let { if (want && !inst) return if (older != null) it.copy(line = "Update to ${a.version}: ${it.line}") else it }
+        val ver = versionOf(p.tag)                                            // the version that counts now (a newer release too)
+        synchronized(live) { live["${a.id}/$key"] }?.let { if (want && !inst) return if (older != null) it.copy(line = "Update to $ver: ${it.line}") else it }
+        // installed with a newer release on its way in (updateDue): INSTALLED all along, the update's own word is updateWord's
         return when {
             (inst || older != null) && !want -> Status(Kind.REMOVING, "Moves out when the game next starts (kept in a backup)")
             inst && key == "core" && a.inUse != null ->
                 if (a.inUse.invoke()) Status(Kind.INSTALLED, "Installed: in use") else Status(Kind.INSTALLED, "Installed, not in use: choose it in ${a.usedIn}")
             inst -> Status(Kind.INSTALLED, "Installed")
             want && state(a, key).optString("zip") == p.tag && zipOf(p).length() == p.bytes ->
-                Status(Kind.DOWNLOADED, if (older != null) "Update to ${a.version} downloaded: goes in when the game next starts" else "Downloaded: goes in when the game next starts")
-            want && older != null -> Status(Kind.DOWNLOADING, "Update to ${a.version}: waiting to download", -1)
+                Status(Kind.DOWNLOADED, if (older != null) "Update to $ver downloaded: goes in when the game next starts" else "Downloaded: goes in when the game next starts")
+            want && older != null -> Status(Kind.DOWNLOADING, "Update to $ver: waiting to download", -1)
             want -> Status(Kind.DOWNLOADING, "Waiting to download", -1)
             else -> Status(Kind.NONE, "${size(p.mb)} download")
         }
@@ -330,8 +620,14 @@ object ThirdPartyAddons {
 
     fun resume() {
         if (dir == null || noFetch) return
-        for (a in ALL) for ((key, p) in a.pkgs()) {
-            if (!fetchWanted(a, key) || installed(a, key) || state(a, key).optString("zip") == p.tag) continue
+        // kept up to date: a due look at GitHub first, on the worker (so it runs before the downloads queued below); what it finds is
+        // queued by the resume() it ends with. A failed look never loops: it is tried again at the next resume() after CHECK_MS
+        if (checkDue(System.currentTimeMillis()) && synchronized(queued) { queued.add("check") }) worker.execute {
+            val found = try { runCatching { checkUpdates() }.getOrDefault(false) } finally { synchronized(queued) { queued.remove("check") } }
+            if (found) resume()
+        }
+        for (a in ALL) for ((key, p) in pkgsNow(a)) {
+            if (!fetchWanted(a, key) || !due(a, key) || state(a, key).optString("zip") == p.tag) continue
             val id = "${a.id}/$key"
             val fresh = synchronized(queued) { queued.add(id) }
             if (!fresh) continue
@@ -387,8 +683,9 @@ object ThirdPartyAddons {
                 return
             }
             // a base add-on the player said Yes to downloads on any network, as QuestieDB does (the user, 2026-11-12: "like questie";
-            // 38 MB); fetched AHEAD (not asked yet) only on Wi-Fi (review of 2026-11-12: no mobile data spent before the answer)
-            if ((!a.base || prefetch(a, key)) && !unmetered()) { setLive(a, key, Status(Kind.WAITING_WIFI, "Waiting for Wi-Fi to download ${size(p.mb)}")); return }
+            // 38 MB); fetched AHEAD (not asked yet) only on Wi-Fi (review of 2026-11-12: no mobile data spent before the answer); a newer
+            // release found on GitHub (2026-11-27) only on Wi-Fi too (the version in works meanwhile)
+            if ((!a.base || prefetch(a, key) || isUpdate(a, key, p)) && !unmetered()) { setLive(a, key, Status(Kind.WAITING_WIFI, "Waiting for Wi-Fi to download ${size(p.mb)}")); return }
             setLive(a, key, Status(Kind.DOWNLOADING, "Downloading ${size(p.mb)}", (have * 100 / p.bytes).toInt()))
             download(a.repo, p, part) { got ->
                 setLive(a, key, Status(Kind.DOWNLOADING, "Downloading: ${size((got / 1_000_000).toInt())} of ${size(p.mb)}",
@@ -509,10 +806,16 @@ object ThirdPartyAddons {
         // the user, 2026-11-18 ("part of the DS forever startup should be maintaining/updating enabled addons"): an installed package whose
         // folder (or its .toc) was deleted from AddOns is not installed any more: downloaded again (or its kept zip) and moved in below
         repairMissing(flavorRoot)
-        for (a in ALL) for ((key, p) in a.pkgs()) {
+        // a package this version no longer has (Spoken 3.6's renamed Zones / Books packs): out to the backup, its record dropped
+        for (a in ALL) for (key in orphans(a)) {
+            val name = "${a.title} ${key.replaceFirstChar { it.uppercase() }}"
+            try { moveOut(a, key, flavorRoot); putStateJ("${a.id}/$key", null); lines.add("$name (retired) moved to the backup"); log("add-ons: removed retired $name (to the backup)") }
+            catch (t: Throwable) { log("add-ons: retired $name not removed: ${t.javaClass.simpleName}: ${t.message}") }
+        }
+        for (a in ALL) for ((key, p) in pkgsNow(a)) {
             val name = if (key == "core") a.title else "${a.title} ${key.replaceFirstChar { it.uppercase() }}"
             try {
-                val want = wanted(a, key); val inst = installed(a, key)
+                val want = wanted(a, key); val inst = !due(a, key)
                 if (goesOut(a, key)) {
                     onStep("Removing add-ons: $name...")
                     moveOut(a, key, flavorRoot); lines.add("$name moved to the backup"); log("add-ons: removed $name (to the backup)"); continue
@@ -537,12 +840,14 @@ object ThirdPartyAddons {
                     continue
                 }
                 // a small one is fetched here, unless the worker is downloading it now (then it goes in when that is done: here at Play,
-                // or the next start), never a second writer on the same file
-                if (state(a, key).optString("zip") != p.tag && p.bytes <= SMALL && fetchSmall && !fetchingNow(a, key)) {
+                // or the next start), never a second writer on the same file; a newer release found on GitHub never (the background
+                // worker's, on Wi-Fi: the version in works meanwhile, Play is not held for it)
+                val update = isUpdate(a, key, p)
+                if (state(a, key).optString("zip") != p.tag && p.bytes <= SMALL && fetchSmall && !fetchingNow(a, key) && !update) {
                     onStep("Downloading add-ons: $name..."); fetch(a, key, p)
                 }
                 if (state(a, key).optString("zip") != p.tag || zipOf(p).length() != p.bytes) {
-                    resume(); lines.add("$name downloading")
+                    resume(); lines.add(if (update) "$name ${versionOf(p.tag)} downloading" else "$name downloading")
                     log("add-ons: $name not applied: not downloaded yet (${if (zipOf(p).isFile) "${zipOf(p).length()} of ${p.bytes} bytes" else "nothing yet"})")
                     continue
                 }
@@ -553,15 +858,23 @@ object ThirdPartyAddons {
                 // #412: a big pack (Spoken Quests: 1.5 GB, ~7 min on a Thor) says how far its unpack is (a line only when it changes)
                 var line = "Installing add-ons: $name..."
                 moveIn(a, key, p, flavorRoot) { pct -> installLine(name, pct).let { if (it != line) { line = it; onStep(it) } } }
-                val ver = a.version.takeIf { key == "core" } ?: p.tag.substringAfterLast('v')
+                val ver = versionOf(p.tag)
                 lines.add("$name $ver installed")
                 log("add-ons: applied $name $ver")
+            } catch (t: Held) {
+                // a newer release that failed the checks (2026-11-27): HELD, the version in stays; its download's room back; tried again
+                // only for a newer release, or by a DS Forever version with other checks (checkSig)
+                hold(a, key, p, t.why)
+                zipOf(p).delete(); putState(a, key, state(a, key).apply { remove("zip") })
+                lines.add("$name ${versionOf(p.tag)} held (${t.why})")
+                log("add-ons: $name ${versionOf(p.tag)} held, not compatible yet: ${t.why}; ${state(a, key).optString("in").ifEmpty { "nothing" }} kept")
+                changed()
             } catch (t: Throwable) {
                 val why = DependencyAddons.reasonOf(t)
                 lines.add("$name skipped ($why)")
                 log("add-ons: $name not applied: ${t.javaClass.simpleName}: ${t.message}")
                 // a move that failed: not again on every Play (#135); a "later" (the game started, no room) is tried at the next start
-                if (t !is Later && wanted(a, key) && !installed(a, key)) putState(a, key, state(a, key).put("failed", sig(p)).put("why", why))
+                if (t !is Later && wanted(a, key) && due(a, key)) putState(a, key, state(a, key).put("failed", sig(p)).put("why", why))
             }
         }
         // Settings > Add-ons > Import's replacements made while the game ran (the user's pick, 2026-11-16: "New now, replace next
@@ -594,6 +907,60 @@ object ThirdPartyAddons {
 
     /** not a failure of the package: it goes in at the next start (the game started meanwhile, not enough room) */
     private class Later(msg: String) : IOException(msg)
+    /** a newer release that failed [verify]: held, never a failure (the version in stays) */
+    private class Held(val why: String) : IOException(why)
+
+    /** the keys of [a] the state file still records as in that [a] no longer has (a retired or renamed module: Spoken's Zones, Books) */
+    @Synchronized private fun orphans(a: Addon): List<String> {
+        val f = dir?.let { File(it, "state.json") }
+        if (f != null && f.lastModified() != stateAt) loadState()
+        val keys = a.pkgs().map { it.first }.toSet()
+        return stateJ.keys().asSequence().filter { it.startsWith("${a.id}/") && it.count { c -> c == '/' } == 1 }
+            .map { it.substringAfter('/') }.filter { it !in keys && stateJ.optJSONObject("${a.id}/$it")?.optString("in").orEmpty().isNotEmpty() }
+            .toList()
+    }
+
+    /** WoW Forever's interface line: a .toc listing any 160xx (1.60.x: [ImportedAddons.GAME_INTERFACE]'s family) */
+    internal fun forForever(iface: List<Int>): Boolean = iface.any { it / 100 == ImportedAddons.GAME_INTERFACE / 100 }
+    /** a file of the add-on's code looked through for its [Addon.needs] (a data file past this size is not code) */
+    private const val SCAN_MAX = 8L * 1024 * 1024
+
+    /**
+     * THE CHECKS BEFORE A PACKAGE GOES IN (a player, 2026-11-27, add-ons that keep themselves up to date: "the zip holds exactly the
+     * add-on's expected folders with a .toc", "pick only files built for WoW Forever's flavor", and for the add-ons DS Forever calls into
+     * "verify the API names ... still exist before switching over"). The unpacked copy in [staging]: every folder that would go in
+     * (one with a .toc) is one of [a]'s own ([Addon.space]: never another add-on's, never ours); its main folder (the first of
+     * [Pkg.folders]) is there; no folder whose .toc files name only other games' Interface numbers (a retail or Classic Era build:
+     * a .toc with none says nothing either way); and, for its core, every [Addon.needs] is in the Lua of its [Addon.scan] folders.
+     * null = it may go in, else why not.
+     */
+    internal fun verify(a: Addon, key: String, p: Pkg, staging: File): String? {
+        val folders = staging.listFiles()?.filter { it.isDirectory && DependencyAddons.installedVersion(it) != null } ?: emptyList()
+        a.space?.let { sp -> folders.firstOrNull { !sp.matches(it.name) }?.let { return "it brings ${it.name}, not one of ${a.title}'s own folders" } }
+        p.folders.firstOrNull()?.let { main -> if (folders.none { it.name == main }) return "it has no $main" }
+        for (d in folders) {
+            val ifaces = d.listFiles()?.filter { it.isFile && it.name.endsWith(".toc", true) }
+                ?.map { runCatching { ImportedAddons.parseToc(it.readText()).iface }.getOrDefault(emptyList()) } ?: emptyList()
+            if (ifaces.any { it.isNotEmpty() } && ifaces.none { forForever(it) }) return "${d.name} is made for another game version"
+        }
+        if (key == "core") missingNeeds(a, staging).firstOrNull()?.let { return "$it is gone" }
+        return null
+    }
+
+    /** the [Addon.needs] not found in the Lua / XML of [a]'s [Addon.scan] folders under [root] */
+    internal fun missingNeeds(a: Addon, root: File): List<String> {
+        val left = a.needs.toMutableList()
+        if (left.isEmpty()) return emptyList()
+        for (d in a.scan.map { File(root, it) }.filter { it.isDirectory }) {
+            for (f in d.walkTopDown().filter { it.isFile && it.length() <= SCAN_MAX &&
+                    (it.name.endsWith(".lua", true) || it.name.endsWith(".xml", true)) }) {
+                if (left.isEmpty()) break
+                val t = runCatching { f.readText() }.getOrNull() ?: continue
+                left.removeAll { it.rx.containsMatchIn(t) }
+            }
+        }
+        return left.map { it.what }
+    }
 
     /** the staged copy's mark: written once the unpack is complete, the package's [sig] */
     private const val STAGED = ".dsf-staged"
@@ -612,11 +979,11 @@ object ThirdPartyAddons {
      * folder that is not a complete copy of a package still wanted, not in and not failed. Only our own names ("<addon>-<key>").
      */
     private fun sweepStaging(flavorRoot: File) {
-        for (a in ALL) for ((key, p) in a.pkgs()) {
+        for (a in ALL) for ((key, p) in pkgsNow(a)) {
             val st = stagingOf(flavorRoot, a, key)
             if (!st.exists()) continue
             // #556: an unpack cut short (the app closed or killed part-way) is kept too: the next start goes on where it stopped
-            val keep = wanted(a, key) && !installed(a, key) && failedWhy(a, key) == null &&
+            val keep = wanted(a, key) && due(a, key) && failedWhy(a, key) == null &&
                 (runCatching { File(st, STAGED).readText() }.getOrNull() == sig(p) || unpackCutShort(st, p))
             if (!keep) { st.deleteRecursively(); log("add-ons: cleared the leftover staging copy of ${a.id}-$key") }
         }
@@ -682,6 +1049,9 @@ object ThirdPartyAddons {
             } else log("add-ons: ${a.id}-$key: the staged copy is complete, not unpacked again")
             val folders = staging.listFiles()?.filter { d -> d.isDirectory && DependencyAddons.installedVersion(d) != null } ?: emptyList()
             require(folders.isNotEmpty()) { "the package has no add-on in it" }
+            // 2026-11-27: only its own folders, made for WoW Forever, with every name DS Forever calls in it; a newer release that is
+            // not is HELD (the version in stays), the pin itself failing is a failure (Try again)
+            verify(a, key, p, staging)?.let { why -> if (isUpdate(a, key, p)) throw Held(why) else throw IOException(why) }
             if (DependencyAddons.gameRunning()) { keep = true; throw Later("the game started: at the next start") }
             // (review, 2026-11-11) the mark goes BEFORE the first folder leaves staging: a move cut short (a low-memory kill, #99 #93)
             // leaves an unmarked copy that the next start clears and unpacks again, never a part of it taken as the whole package
@@ -695,8 +1065,23 @@ object ThirdPartyAddons {
                     done.add(target to old)
                     moveDir(d, target, "the new ${d.name} could not be moved in")
                 }
+                // 2026-11-27: each folder whole in AddOns (its .toc read there), else the old copies come back (ROLLED BACK)
+                done.firstOrNull { DependencyAddons.installedVersion(it.first) == null }?.let { throw IOException("the new ${it.first.name} is not whole in AddOns") }
             } catch (t: Throwable) { putBack(done); throw t }
-            putState(a, key, JSONObject().put("in", p.tag).put("folders", JSONArray(folders.map { it.name })))
+            // the old version's folders this one no longer brings (its record's, and the pin's [Pkg.former] for an install with no
+            // record: Spoken 3.6 dropped SpokenPlayer, Polestar 0.3 its language packs): to the backup as well, or the game would load
+            // them beside the new; never anything else. After the new one is in: a failure here costs nothing of it
+            val was = state(a, key)
+            val oldFolders = was.optJSONArray("folders")?.let { j -> (0 until j.length()).map { j.optString(it) } } ?: emptyList()
+            for (n in (oldFolders + p.former + pinOf(a, key)?.former.orEmpty()).distinct()) {
+                if (n.isEmpty() || folders.any { it.name.equals(n, true) }) continue
+                val f = File(addons, n)
+                if (f.exists()) runCatching { backup(iface, f, stamp) }.onSuccess { log("add-ons: ${a.id}-$key: $n (an older version's) moved to the backup") }
+                    .onFailure { log("add-ons: ${a.id}-$key: $n (an older version's) not moved to the backup: ${it.message}") }
+            }
+            val before = was.optString("in")
+            putState(a, key, JSONObject().put("in", p.tag).put("folders", JSONArray(folders.map { it.name }))
+                .also { j -> if (before.isNotEmpty() && before != p.tag) j.put("upd", System.currentTimeMillis()) })
             zipOf(p).delete()                                              // in: the download's room back
         } finally {
             // #139: never a staging copy left behind by a failure (only the complete copy the game's start interrupted is kept)

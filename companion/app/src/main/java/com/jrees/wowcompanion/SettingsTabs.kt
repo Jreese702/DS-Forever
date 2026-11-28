@@ -167,12 +167,13 @@ object SettingsTabs {
         // Import (a .zip through Android's picker): ONE full-width button first on the tab (so first in this enum's Add-ons part), its status line and confirm card under it
         // (the user, 2026-11-16: "Import addons should be a single button at the top of the list"; SettingsView.drawImport)
         IMPORT(Group.IMPORT, "Import add-ons", listOf("Import add-ons")),
-        // the cards (2026-11-17): Polestar, Spoken, Manners, then QuestTrail (only while a copy is there: last, so it never leaves a hole);
-        // Quest tracking is Polestar's card's guide line (the same PolestarGuide choice)
+        // the cards (2026-11-17): Polestar, Spoken, Manners, What's Training (2026-11-27, optional), then QuestTrail (only while a copy is
+        // there: last, so it never leaves a hole); Quest tracking is Polestar's card's guide line (the same PolestarGuide choice)
         ADDON_POLESTAR(Group.CARDS, "Polestar", ThirdPartyAddons.POLESTAR.rowWords(), Drawer.ADDONS),
         QUEST_TRACKING(Group.CARDS, "Quest tracking", listOf("Quest tracking"), Drawer.ADDONS),
         ADDON_SPOKEN(Group.CARDS, "Spoken", ThirdPartyAddons.SPOKEN.rowWords(), Drawer.ADDONS),
         ADDON_MANNERS(Group.CARDS, "Manners", ThirdPartyAddons.MANNERS.rowWords(), Drawer.ADDONS),
+        ADDON_WHATSTRAINING(Group.CARDS, "What's Training", ThirdPartyAddons.WHATSTRAINING.rowWords(), Drawer.ADDONS),
         ADDON_QUESTTRAIL(Group.CARDS, "QuestTrail", ThirdPartyAddons.QUESTTRAIL.rowWords(), Drawer.ADDONS),
         // offline voice (VoiceModels): English, and every other language in one file, each small and full ("Voice: English · 60 MB");
         // shown only in a build with libdsfwhisper.so
@@ -196,7 +197,8 @@ object SettingsTabs {
     /** the third-party add-on a block draws (Settings > Add-ons), or null */
     fun addonOf(b: Block): ThirdPartyAddons.Addon? = when (b) {
         Block.ADDON_SPOKEN -> ThirdPartyAddons.SPOKEN; Block.ADDON_POLESTAR -> ThirdPartyAddons.POLESTAR
-        Block.ADDON_QUESTTRAIL -> ThirdPartyAddons.QUESTTRAIL; Block.ADDON_MANNERS -> ThirdPartyAddons.MANNERS; else -> null }
+        Block.ADDON_QUESTTRAIL -> ThirdPartyAddons.QUESTTRAIL; Block.ADDON_MANNERS -> ThirdPartyAddons.MANNERS
+        Block.ADDON_WHATSTRAINING -> ThirdPartyAddons.WHATSTRAINING; else -> null }
 
     fun blocks(tab: Tab): List<Block> = Block.values().filter { it.tab == tab && shown(it) }
     fun blocks(g: Group): List<Block> = Block.values().filter { it.group == g && shown(it) }

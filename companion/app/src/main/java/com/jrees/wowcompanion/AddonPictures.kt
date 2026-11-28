@@ -26,6 +26,8 @@ import android.graphics.Shader
  *  - Spoken: the game's parchment page, ruled ink lines, a speaker with three sound arcs in the theme's gold.
  *  - Manners: three buffs (Power Word: Fortitude, Arcane Intellect, Mark of the Wild) over a party strip, a small heart.
  *  - QuestTrail: a dotted gold trail over a minimap tile, your arrow at its start, the quest's "!" at its end.
+ *  - What's Training (2026-11-27): a trainer's list on the game's parchment, three spells (the game's icons) each with the level it
+ *    comes at, the first one ready (gold).
  */
 object AddonPictures {
     const val W = TilePictures.W
@@ -34,6 +36,9 @@ object AddonPictures {
     /** the buffs Manners hands back (the game's icon fileDataIDs: Spell_Holy_WordFortitude, Spell_Holy_MagicalSentry,
      *  Spell_Nature_Regeneration) */
     val MANNERS_ICONS = listOf(135987, 135932, 136078)
+    /** What's Training's spells (the game's icon fileDataIDs, BottomPictures' sample spells) and the levels they come at */
+    val TRAINING_ICONS = listOf(136048, 136026, 136052)
+    val TRAINING_LEVELS = listOf("20", "22", "24")
     /** QuestTrail's map: a sample minimap tile (Eastern Kingdoms, Elwynn Forest round Goldshire); the drawn fields without it */
     const val MAP_CONT = 0
     const val MAP_COL = 32
@@ -61,6 +66,7 @@ object AddonPictures {
                 ThirdPartyAddons.SPOKEN.id -> spoken(c, kit)
                 ThirdPartyAddons.MANNERS.id -> manners(c, kit)
                 ThirdPartyAddons.QUESTTRAIL.id -> questTrail(c, kit, ready)
+                ThirdPartyAddons.WHATSTRAINING.id -> training(c, kit)
                 else -> glyph(c)
             }
         }
@@ -159,6 +165,49 @@ object AddonPictures {
             pF.color = Color.rgb(20, 40, 20); c.drawRect(bar, pF)
             pF.color = Color.rgb(40, 200, 60); c.drawRect(RectF(bar.left, bar.top, bar.left + bar.width() * listOf(0.9f, 0.7f, 1f, 0.55f)[i], bar.bottom), pF)
             pS.color = Color.argb(200, 120, 104, 80); pS.strokeWidth = 1f; c.drawRoundRect(m, 3f, 3f, pS)
+        }
+    }
+
+    // ---------------------------------------------------------------- What's Training
+
+    /** the game's parchment (drawn tan without the kit), three rows: a spell's icon, two ink lines of its name, the level it comes at
+     *  on the right; the first row's level in the theme's gold (ready now), the others in ink */
+    private fun training(c: Canvas, kit: Boolean) {
+        val page = RectF(30f, 8f, 186f, 100f)
+        pF.color = Color.argb(110, 0, 0, 0); c.drawRoundRect(RectF(page.left + 3f, page.top + 4f, page.right + 3f, page.bottom + 4f), 3f, 3f, pF)
+        val parch = if (kit) UiKit.tex("parchment") else null
+        if (parch != null) c.drawBitmap(parch, null, page, pB)
+        else {
+            pF.shader = LinearGradient(0f, page.top, 0f, page.bottom, Color.rgb(222, 196, 146), Color.rgb(196, 164, 112), Shader.TileMode.CLAMP)
+            c.drawRoundRect(page, 2f, 2f, pF); pF.shader = null
+            pS.color = Color.rgb(120, 90, 50); pS.strokeWidth = 1.2f; c.drawRoundRect(page, 2f, 2f, pS)
+        }
+        val fallback = listOf(Color.rgb(90, 140, 230), Color.rgb(230, 120, 60), Color.rgb(120, 200, 110))
+        for (i in 0..2) {
+            val y = page.top + 8f + i * 28f
+            val r = RectF(page.left + 8f, y, page.left + 30f, y + 22f)
+            val icon = if (kit) Icons.get(TRAINING_ICONS[i]) else null
+            if (icon != null) c.drawBitmap(icon, null, r, pB)
+            else {
+                pF.shader = LinearGradient(0f, r.top, 0f, r.bottom, fallback[i], Color.rgb(30, 30, 40), Shader.TileMode.CLAMP)
+                c.drawRect(r, pF); pF.shader = null
+                spark(c, r.centerX(), r.centerY(), 5f)
+            }
+            pS.color = Color.rgb(120, 90, 50); pS.strokeWidth = 1.2f; c.drawRect(r, pS)
+            // the spell's name and its rank: two ink lines
+            pS.color = Color.argb(210, 60, 40, 20); pS.strokeWidth = 2.6f
+            c.drawLine(r.right + 8f, y + 7f, r.right + 8f + listOf(62f, 54f, 70f)[i], y + 7f, pS)
+            pS.strokeWidth = 1.8f; pS.color = Color.argb(150, 60, 40, 20)
+            c.drawLine(r.right + 8f, y + 16f, r.right + 8f + listOf(34f, 40f, 28f)[i], y + 16f, pS)
+            // the level it comes at: a small round seal, gold for the one ready now
+            val cx = page.right - 18f; val cy = y + 11f
+            pF.color = if (i == 0) Theme.gold else Color.argb(170, 74, 46, 18)
+            c.drawCircle(cx, cy, 9f, pF)
+            pS.color = Color.argb(200, 40, 26, 10); pS.strokeWidth = 1.2f; c.drawCircle(cx, cy, 9f, pS)
+            pF.color = if (i == 0) Color.rgb(40, 26, 10) else Color.rgb(232, 214, 176)
+            pF.textSize = 10f; pF.textAlign = Paint.Align.CENTER
+            c.drawText(TRAINING_LEVELS[i], cx, cy + 3.6f, pF)
+            pF.textAlign = Paint.Align.LEFT
         }
     }
 

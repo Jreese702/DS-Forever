@@ -137,9 +137,10 @@ namespace DsfDesktop.Tests
             }
         }
 
+        // a CurseForge CDN pin (the source "cdn": QuestTrail's since Manners moved to its GitHub releases, 2026-11-27), Manners' own folder
         static PcPkg Manners(byte[] zip, string sha = null) => new PcPkg
         {
-            Id = "manners", Key = "core", Title = "Manners", Tag = "1.11.0", Asset = "Manners-v1.11.0.zip", Bytes = zip.Length, Sha256 = sha ?? Sha(zip),
+            Id = "questtrail", Key = "core", Title = "Manners", Tag = "1.11.0", Asset = "Manners-v1.11.0.zip", Bytes = zip.Length, Sha256 = sha ?? Sha(zip),
             Url = PcAddons.CdnPrefix + "9408/996/Manners-v1.11.0.zip", Folders = new List<string> { "Manners" }, Want = true, License = "MIT",
         };
 
@@ -265,7 +266,7 @@ namespace DsfDesktop.Tests
                 // a later Thor that no longer lists a package at all: ours goes out too
                 p.Want = true;
                 A.Eq("installed", pc.Run(fl, Thor(p), null).Of("Manners").State);
-                A.Eq("removed", pc.Run(fl, Thor(), null).Of("manners/core").State);
+                A.Eq("removed", pc.Run(fl, Thor(), null).Of("questtrail/core").State);
                 // with no Thor's list (Desktop's own start, nothing kept): nothing is moved out
                 p.Want = true; pc.Run(fl, Thor(p), null);
                 pc.Run(fl, PcWant.QuestieOnly().With(q => q.QuestieDb = false), null);
@@ -429,7 +430,7 @@ namespace DsfDesktop.Tests
             }));
             var w = PcWant.Parse(m, out _);
             A.True(w.FromThor && w.QuestieDb);
-            A.Eq(1, w.Managed.Count); A.Eq("manners", w.Managed[0].Id); A.True(w.Managed[0].Want);
+            A.Eq(1, w.Managed.Count); A.Eq("questtrail", w.Managed[0].Id); A.True(w.Managed[0].Want);
             A.Eq(3L, w.Imported[0].Bytes);
             A.Eq(1, w.Enabled.Count, "a bad name dropped");
             using (var t = new Tmp())
