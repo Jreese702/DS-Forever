@@ -255,15 +255,18 @@ class PauseDupTest {
     }
 
     @Test fun theOldRulesStay() {
-        // differing files with NO older stamp (an owner pushed ahead of the app): left alone
+        // differing files with NO older stamp (an owner pushed ahead of the app, with its newer set's stamp): left alone. Since the
+        // add-on install hardening (issues 598 / 626) a difference under the app's OWN stamp is a damaged file and is repaired
+        // (LauncherSetupHardenTest): a push ahead carries its own newer stamp
         assertTrue(LauncherSetup.install(addons, want(), 392, state, 1_000L, read = read()).ok)
         File(addons, "WowCompanion/Core.lua").writeText("-- pushed ahead")
+        File(addons, "WowCompanion/.companion_set").writeText("393\n")
         val o = LauncherSetup.install(addons, want(), 392, state, 2_000L, read = read())
         assertEquals("none", o.action); assertEquals("-- pushed ahead", File(addons, "WowCompanion/Core.lua").readText())
         // a stray new copy from a run killed part-way goes; a file the set no longer has goes at the next install
         File(addons, "WowCompanion/Old.lua").writeText("gone in 393")
         File(addons, "WowCompanion/Bags.lua${LauncherSetup.NEW}").writeText("half")
-        val up = LauncherSetup.install(addons, want(), 393, state, 3_000L, read = read())
+        val up = LauncherSetup.install(addons, want(), 394, state, 3_000L, read = read())
         assertTrue(up.ok); assertEquals("update", up.action)
         assertFalse(File(addons, "WowCompanion/Old.lua").exists()); assertFalse(File(addons, "WowCompanion/Bags.lua${LauncherSetup.NEW}").exists())
         assertEquals("-- core v2\n", File(addons, "WowCompanion/Core.lua").readText())

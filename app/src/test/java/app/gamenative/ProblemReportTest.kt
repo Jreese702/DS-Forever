@@ -367,4 +367,25 @@ class ProblemReportTest {
         val s = SetupFlow.screen(SetupFlow.Inputs(path = "/g", folderFound = true, art = SetupFlow.Art.READY, loginSaved = true))
         assertEquals(SetupFlow.Action.REPORT, s.report?.action)
     }
+
+    /**
+     * issues 598 / 626: the last Play's add-on check line has its own section near the top of the diagnostics block, so it is in the
+     * report however many WCHARVEST lines fill the log section (the block is cut from its end, the log section is its last).
+     */
+    @Test fun theLastPlaysAddonCheckHasItsOwnSectionNearTheTop() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val line = "add-on check: set 437, app set 437, 1 differ, repaired 1; tocs \"## Interface: 16001\": WowCompanion 416, Spells 0 empty"
+        com.jrees.wowcompanion.LauncherSetup.last = null
+        File(ctx.filesDir, com.jrees.wowcompanion.LauncherSetup.STATE).writeText(JSONObject().put("set", 437).put("ok", true)
+            .put("line", "DS Forever add-ons repaired").put("check", line).toString())
+        val text = com.jrees.wowcompanion.StartupDiag.text(ctx, emptyList())
+        val at = text.indexOf("=== Add-ons (the last Play's check) ===")
+        assertTrue(text, at in 0 until text.indexOf("=== Device"))
+        assertTrue(text, text.contains("$line (an earlier start)"))
+        // a log section of nothing but WCHARVEST lines, far over the cap: the check line stays
+        val sections = listOf(com.jrees.wowcompanion.StartupDiag.Section("App", listOf("DS Forever 1.0.43")),
+            com.jrees.wowcompanion.StartupDiag.Section("Add-ons (the last Play's check)", listOf(line)),
+            com.jrees.wowcompanion.StartupDiag.Section("Log", List(5_000) { "11-27 12:00:00.000  1  2 I WCHARVEST: fetched $it" }))
+        assertTrue(com.jrees.wowcompanion.StartupDiag.render(sections).contains(line))
+    }
 }
