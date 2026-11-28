@@ -729,4 +729,108 @@ class HoldCastShotsTest {
         assertTrue("the full morph: the gold checked ring round the big face", ringGold(ready, ins[4]) > 150)
         assertTrue("25 %: no checked ring yet (the moving badge, the tap shrinking)", ringGold(ready, ins[1]) < ringGold(ready, ins[4]))
     }
+
+    /**
+     * fix/charge-ring (the user on test 1540, 2026-11-28: "So for some reason with the new hold to cast animation we removed the charge up
+     * circle?"): the charge ring is the HOLD's, not the morph's. (1) While a button is held its ring fills round the badge's corner from
+     * 0 to 100 % in the casting gold, exactly as before the morph (int/1539) - also when the button's previous takeover still has the big
+     * face (1540 drew the ring inside the badge's fade: with the badge grown into the face, no ring at all); (2) at the fill the morph
+     * runs and the full ring rides the growing circle into the checked face's gold ring; (3) back home: no stray ring. With
+     * HOLD_SHOTS_DIR set, the frames (charge_*) are saved for the sheet.
+     */
+    @Test fun theChargeRingThroughTheMorph() {
+        lang("en")
+        val cast = CastView(app) { }
+        cast.layout = CastView.Layout.DIAMONDS
+        val ww = 1240; val hh = 354
+        cast.measure(View.MeasureSpec.makeMeasureSpec(ww, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(hh, View.MeasureSpec.EXACTLY))
+        cast.layout(0, 0, ww, hh)
+        val icons = listOf(136048, 136026, 135990, 136052, 135813, 136015, 135824, 136075)
+        fun layer() = JSONArray().apply { for (p in 1..8) put(JSONObject().put("p", p).put("k", "spell").put("id", 400 + p).put("i", icons[p - 1])) }
+        val hud = JSONObject().put("hud", JSONObject().put("ok", true).put("page", 1).put("pages", JSONArray().put(true).put(true).put(true))
+            .put("L", JSONObject().put("n", layer()).put("lt", layer()).put("rt", layer()).put("lr", layer())))
+        cast.update(hud)
+        for (i in 0 until 20) { Thread.sleep(25); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+        cast.update(hud)
+        cast.holdRefs = PadMapModel.holdRefs(PadMapModel.parse(padmap())!!)
+        CastView::class.java.getDeclaredMethod("onPad", Boolean::class.java, Boolean::class.java, Boolean::class.java, Boolean::class.java)
+            .apply { isAccessible = true }.invoke(cast, false, false, false, false)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
+        HoldCast.watch.reset(); HoldCast.watch.map = setOf(HoldCast.key(0, 8))
+        HoldCast.takeover.clear()
+        HoldCast.release.cn = 3; HoldCast.release.ft = 17
+        HoldCast.schedule = { }; HoldCast.later = { _, _ -> }; HoldCast.gates = { true }
+        val buttons = CastView::class.java.getDeclaredMethod("onButtons", Int::class.java).apply { isAccessible = true }
+        fun draw(): Bitmap { val b = Bitmap.createBitmap(ww, hh, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(Theme.ink); cast.draw(c); return b }
+        fun adv(ms: Long) { if (ms > 0) ShadowSystemClock.advanceBy(Duration.ofMillis(ms)) }
+        // A held and kept (the add-on's keep word, no mark: the ring is full at R, the hold fires at F)
+        fun press() {
+            buttons.invoke(cast, 1 shl PadInput.SLOT_FACE_BOTTOM)
+            HoldCast.padIn(1, false, false, false, false, SystemClock.uptimeMillis())
+            HoldCast.onFacecast(JSONObject().put("type", "facecast").put("pos", 8).put("hk", "keep").put("kind", "holdkeep")
+                .put("lay", "bare").put("key", "PAD1").put("need", 3))
+        }
+        fun letGo() { buttons.invoke(cast, 0); HoldCast.padIn(0, false, false, false, false, SystemClock.uptimeMillis()) }
+        val d0 = HoldCast.RING_DELAY_MS
+        val r = HoldRelease.ringMs(3, 17)
+        val f = HoldCast.fireMs(3, 17)
+        val pcs = listOf(0, 50, 100)
+        fun ringAt(pc: Int) = if (pc == 0) d0 + 1 else d0 + (r - d0) * pc / 100
+        val ready = draw()
+
+        // (1) a fresh press: 0 / 50 / 100 % - no takeover anywhere
+        press(); var held = 0L
+        val fresh = pcs.map { pc -> adv(ringAt(pc) - held); held = ringAt(pc); draw() }
+        // (2) the fill: the takeover starts (m206), the morph runs with the button still held; the frames at the morph's 30 / 60 % and in
+        HoldCast.fireNow(SystemClock.uptimeMillis())
+        assertTrue("the fill started the takeover", HoldCast.takeover.pos == 8)
+        val s0 = HoldCast.takeover.startedAt
+        fun inAt(v: Double) = Math.round(HoldMorph.IN_MS * (1.0 - Math.cbrt(1.0 - v)))
+        fun toBand(at: Long) { adv(at - SystemClock.elapsedRealtime()) }
+        val fill = listOf(0.3, 0.6).map { v -> toBand(s0 + inAt(v)); draw() } + listOf(run { toBand(s0 + HoldMorph.IN_MS + 40); draw() })
+        // its fire point: the hold casts (2 s), the button let go; the takeover has the big face
+        toBand(s0 + (f - r)); HoldCast.fireNow(SystemClock.uptimeMillis()); letGo()
+        HoldCast.onHoldCast(JSONObject().put("type", "holdcast").put("pos", 8).put("st", "cast").put("d", 2.0))
+        val c0 = SystemClock.elapsedRealtime()
+        adv(300)
+        val take = draw()
+        // (1) again: A held once more while the cast's takeover still has the face (chaining the same hold) - 0 / 50 / 100 %
+        press(); held = 0L
+        val again = pcs.map { pc -> adv(ringAt(pc) - held); held = ringAt(pc); draw() }
+        assertTrue("still the cast's takeover, in full", HoldCast.takeover.pos == 8 && HoldCast.takeover.morphAt(8, 0, SystemClock.elapsedRealtime()) == 1f)
+        // (3) let go before the fill would come (no fire: schedule is ours), the cast ends, the morph runs home
+        letGo()
+        toBand(c0 + 2000 + HoldCast.EASE_MS + 400)
+        val home = draw()
+        HoldCast.watch.reset(); HoldCast.watch.map = emptySet(); HoldCast.takeover.clear()
+
+        // the frames, cropped round the A
+        val box = android.graphics.Rect()
+        for (b in fresh + fill + listOf(take) + again) diffBox(ready, b)?.let { box.union(it) }
+        val pad = android.graphics.Rect(box.left - 24, box.top - 24, box.right + 24, box.bottom + 24)
+        pcs.forEachIndexed { i, pc -> save(crop(fresh[i], pad), "charge_fresh_%03d".format(pc)); save(crop(again[i], pad), "charge_again_%03d".format(pc)) }
+        listOf("charge_fill_m030", "charge_fill_m060", "charge_fill_in").forEachIndexed { i, n -> save(crop(fill[i], pad), n) }
+        save(crop(take, pad), "charge_takeover"); save(crop(home, pad), "charge_home"); save(crop(ready, pad), "charge_ready")
+
+        // the ring's own pixels: gold ones the frame drew over its base ([base]: no ring there)
+        fun ringPx(base: Bitmap, b: Bitmap): Int { var n = 0
+            for (y in pad.top.coerceAtLeast(0) until pad.bottom.coerceAtMost(hh)) for (x in pad.left.coerceAtLeast(0) until pad.right.coerceAtMost(ww)) {
+                val q = b.getPixel(x, y); if (q != base.getPixel(x, y) && isGoldPx(q)) n++ }
+            return n }
+        val f0 = ringPx(ready, fresh[0]); val f50 = ringPx(ready, fresh[1]); val f100 = ringPx(ready, fresh[2])
+        val a0 = ringPx(take, again[0]); val a50 = ringPx(take, again[1]); val a100 = ringPx(take, again[2])
+        println("charge ring px: fresh $f0 / $f50 / $f100, again (over the takeover) $a0 / $a50 / $a100")
+        assertTrue("(1) fresh: the ring fills - 50 % more gold than 0 %, 100 % more than 50 % ($f0 / $f50 / $f100)", f50 > f0 + 40 && f100 > f50 + 40)
+        assertTrue("(1) the cast's takeover has the face (its gold checked ring)", ringGold(ready, take) > 150)
+        assertTrue("(1) held again over the takeover: the ring at 50 % is drawn, as on a fresh press ($a50 vs $f50)", a50 * 10 >= f50 * 6)
+        assertTrue("(1) ... and fills to 100 % ($a100 vs $f100)", a100 * 10 >= f100 * 6 && a100 > a50)
+        // (2) the fill: the gold rides the growing circle into the checked face's ring - gold all the way (never a gap)
+        for ((i, v) in listOf(0.3, 0.6).withIndex()) {
+            val g = ringPx(ready, fill[i])
+            assertTrue("(2) the morph at $v: the gold ring rides it ($g px; the full ring $f100)", g * 10 >= f100 * 5)
+        }
+        assertTrue("(2) in: the checked face's gold ring", ringGold(ready, fill[2]) > 150)
+        // (3) home: nothing left over
+        assertFalse("(3) home: the very picture before the press - no stray ring", differs(ready, home))
+    }
 }

@@ -98,7 +98,7 @@ def boot(pre=""):
 
 def main():
     ab = open(tnb.AB, encoding="utf-8").read()
-    chk("0. ActionBar nbar25 and its note (nbar21, nbar18 kept)", 'local NB = { V = "nbar31"' in ab and "nbar25 HOLD TO CAST'S VISUALS, ROUND 1533" in ab
+    chk("0. ActionBar nbar25 and its note (nbar21, nbar18 kept)", 'local NB = { V = "nbar32"' in ab and "nbar25 HOLD TO CAST'S VISUALS, ROUND 1533" in ab
         and "nbar21 THE HOLD SPELL ON THE TOP SCREEN" in ab and "nbar18 HOLD TO CAST" in ab)
     chk("0. no beads any more", "HOLD_BEADS" not in ab and "hb.beads" not in ab)
     L, G = boot()
@@ -396,11 +396,14 @@ WC.gcdRun = nil; LT = nil; TICK(0.1); WC.holdFired(5, "lt"); TICK(0.1)''')
     face_follows_the_hold()
     the_morph()
     the_morph_in_combat()
+    the_charge_ring()
 
     if "--shots" in sys.argv:
         shots(sys.argv[sys.argv.index("--shots") + 1])
     if "--morph-shots" in sys.argv:
         morph_shots(sys.argv[sys.argv.index("--morph-shots") + 1])
+    if "--charge-shots" in sys.argv:
+        charge_shots(sys.argv[sys.argv.index("--charge-shots") + 1])
 
     print("\n%d failure(s)" % len(FAILS))
     return 1 if FAILS else 0
@@ -597,7 +600,7 @@ def the_morph():
     src = open(tnb.AB, encoding="utf-8").read()
     bad = []
     for name in ("NB.morphVal", "NB.morphMoving", "NB.morphTo", "NB.smooth", "NB.discCol", "NB.hbPlace", "NB.iconAlpha", "NB.tapMorph",
-                 "NB.morphApply", "NB.morphFrame", "NB.holdOver"):
+                 "NB.morphApply", "NB.morphFrame", "NB.holdOver", "NB.ringPlace"):
         m = re.search(r"\nfunction " + name.replace(".", r"\.") + r"\(.*?\nend", src.replace("\r\n", "\n"), re.S)
         if not m:
             bad.append(name + " missing")
@@ -609,6 +612,120 @@ def the_morph():
     chk("6. the morph's functions call nothing protected (no attribute / binding / CVar / macro / click / state driver)", not bad, bad)
     chk("6. ... and the tick drives it every frame, before the 0.05 s poll", "    if NB.morphs then pcall(NB.morphFrame) end" in src
         and src.index("    if NB.morphs then pcall(NB.morphFrame) end") < src.index("    if NB.acc < NB.POLL_S then return end"))
+
+
+def ring_state(b):
+    """the charge ring at [b] as the screen shows it: shown, its alpha, its scale, its centre (bar units from the button's centre, y up)"""
+    rg = b.hb.ring
+    pt = rg.pts[1]
+    rs = float(rg.scale or 1)
+    x, y = float(pt[4] or 0) * rs, float(pt[5] or 0) * rs
+    if pt[2] is not None and pt[2].disc is not None:                    # on the badge (its disc): its centre (its offset in its own scale)
+        hp = b.hb.pts[1]
+        hs = float(b.hb.scale or 1)
+        x, y = x + float(hp[4]) * hs, y + float(hp[5]) * hs
+    return {"on": bool(rg.shown), "a": 1.0 if rg.alpha is None else float(rg.alpha), "s": rs, "x": x, "y": y,
+            "c": b.hcharge, "full": bool(rg.full.shown)}
+
+
+def the_charge_ring():
+    """(8) fix/charge-ring (the user on test 1540, 2026-11-28: "So for some reason with the new hold to cast animation we removed the
+    charge up circle?"): the ring is the HOLD's, not the morph's - (1) while a button is held it fills round the badge's CORNER (its own
+    size, alpha 1: int/1539's look) from 0 to 100 %, also while that button's previous takeover still has the big face (chaining the
+    same hold: 1540's morph had scaled the ring into the face and faded it to 0, and the bar never showed it during a takeover); (2) at
+    the fill it rides the growing badge, in full until the checked face takes the look over (it turns into the gold casting ring);
+    (3) back home: no stray ring (hidden, alpha 1, its own size, on the badge)"""
+    L, G = boot()
+    NB = G.WowCompanion.nbar
+    b = NB.f.btn[8]
+    L.execute('WC = WowCompanion; WC.gcdRun = nil; SPELLS[370].nomana = nil; KEPT[8] = true')
+    cx, cy = float(b.hbx), float(b.hby)
+
+    def corner(q):
+        return q["on"] and abs(q["a"] - 1) < 1e-9 and abs(q["s"] - 1) < 1e-9 and abs(q["x"] - cx) < 1e-6 and abs(q["y"] - cy) < 1e-6
+
+    # (1) a fresh press: 0 / 50 / 100 % round the corner
+    L.execute('HELD.PAD1 = true')
+    fresh = []
+    while b.hto is None and len(fresh) < 40:
+        L.execute('TICK(0.025, 0.025)')
+        q = ring_state(b)
+        if q["on"]:
+            fresh.append(q)
+    mid = [q for q in fresh if isinstance(q["c"], float) and 0.3 <= q["c"] <= 0.7]
+    chk("8. fresh press: the ring fills round the badge's corner (alpha 1, its own size) from 0 to 100 %",
+        fresh and mid and all(corner(q) for q in fresh), [(q["c"], q["a"], q["s"]) for q in fresh])
+    # (2) the fill: nbar30's casting look starts the morph, the button still held - the full ring rides the growing badge
+    m = []
+    for _ in range(12):
+        L.execute('TICK(%r, %r)' % (FPS, FPS))
+        q = ring_state(b)
+        hp = b.hb.pts[1]
+        hs = float(b.hb.scale or 1)
+        m.append((float(b.hmV or 0), q, float(hp[4]) * hs, float(hp[5]) * hs, hs, float(b.hflash.alpha) if b.hflash.shown else 0.0))
+    ride = all(q["on"] and q["full"] and abs(q["s"] - hs) < 1e-9 and abs(q["x"] - bx) < 1e-6 and abs(q["y"] - by) < 1e-6 for _, q, bx, by, hs, _ in m)
+    chk("8. the fill: the full ring rides the growing badge (its centre, its scale)", ride, [(round(v, 2), q["s"], hs) for v, q, _, _, hs, _ in m])
+    early = [q["a"] for v, q, _, _, _, fa in m if fa == 0]
+    chk("8. ... in full until the checked face takes over, then handing its gold to the face's ring", early and min(early) == 1
+        and all(abs(q["a"] - (1 - fa)) < 1e-6 for _, q, _, _, _, fa in m), [(round(v, 2), round(q["a"], 2), round(fa, 2)) for v, q, _, _, _, fa in m])
+    # the router's release casts it (2 s); the button up
+    L.execute('HELD.PAD1 = nil; WC.holdFired(8, "bare"); WC.holdCast(8, "cast", 2.0); TICK(0.3)')
+    q = ring_state(b)
+    chk("8. cast: the takeover has the face, no ring (the press is over)", b.hto is not None and float(b.hmV) == 1 and not q["on"], q)
+    # held once more while the cast's takeover has the face: as int/1539 on this screen - no ring while a fired takeover runs (the
+    # badge is the face; nbar25's gate), the takeover not touched
+    L.execute('HELD.PAD1 = true; TICK(0.3, 0.025)')
+    q = ring_state(b)
+    chk("8. held again over the cast's takeover: as int/1539 (no ring while the fired hold has the face), the face kept", not q["on"]
+        and float(b.hmV) == 1 and b.hto is not None, q)
+    # (3) let go (a tap: no fire), the cast ends, home
+    L.execute('HELD.PAD1 = nil; TICK(2.6)')
+    q = ring_state(b)
+    chk("8. home: no stray ring (hidden; alpha 1, its own size, on the badge in its corner)", b.hto is None and float(b.hmV or 0) == 0
+        and not q["on"] and q["a"] == 1 and q["s"] == 1 and abs(q["x"] - cx) < 1e-6 and abs(q["y"] - cy) < 1e-6, q)
+    # a fresh press after it: the very ring of the first one
+    L.execute('HELD.PAD1 = true; TICK(0.25)')
+    q = ring_state(b)
+    chk("8. ... and the next press fills round the corner as ever", corner(q) and isinstance(q["c"], float) and 0 < q["c"] < 1, q)
+    L.execute('HELD.PAD1 = nil; TICK(0.5)')
+
+
+def charge_shots(out):
+    """fix/charge-ring: the top screen's charge ring at 0 / 50 / 100 % on a fresh press, and held again over the cast's takeover"""
+    os.makedirs(out, exist_ok=True)
+    r = renderer(out)
+    L, G = boot()
+    NB = G.WowCompanion.nbar
+    b = NB.f.btn[8]
+    L.execute('WC = WowCompanion; WC.gcdRun = nil; SPELLS[370].nomana = nil; KEPT[8] = true')
+    secs = float(G.SECS)
+    d = float(NB.HOLD_DELAY)
+    pcs = (0, 50, 100)
+
+    def press(tag):
+        L.execute('HELD.PAD1 = true; TICK(0.05, 0.05)')
+        t0 = float(b.hdAt)
+        for pc in pcs:
+            at = t0 + d + (secs - d) * pc / 100.0 + (0.001 if pc == 0 else -0.001 if pc == 100 else 0)
+            L.execute('NOW = %r; WowCompanion.nbar.acc = WowCompanion.nbar.POLL_S; WowCompanion.nbar.tick(0.001)' % at)   # (the poll now)
+            r["frame"]("top_charge_%s_%03d" % (tag, pc), [(b, 8, "%s %d%% (c %s)" % (tag, pc, b.hcharge if b.hcharge == "charged"
+                                                                                       else "%.2f" % float(b.hcharge or 0)))], 1)
+
+    press("fresh")
+    # the fill, still held: the morph runs (its 30 / 60 % frames)
+    while b.hm is None:
+        L.execute('TICK(0.05, 0.05)')
+    t1 = float(b.hm.at)
+    for v in (0.3, 0.6):
+        L.execute('NOW = %r; WowCompanion.nbar.tick(0.001)' % (t1 + float(NB.HOLD_MORPH_IN) * (1 - (1 - v) ** (1 / 3.0))))
+        r["frame"]("top_charge_fill_m%03d" % int(v * 100), [(b, 8, "the fill, morph %d%%" % int(v * 100))], 1)
+    # the cast: the takeover has the face
+    L.execute('TICK(0.3); HELD.PAD1 = nil; WC.holdFired(8, "bare"); WC.holdCast(8, "cast", 2.0); TICK(0.3)')
+    r["frame"]("top_charge_takeover", [(b, 8, "the cast's takeover")], 1)
+    press("again")
+    L.execute('HELD.PAD1 = nil; TICK(2.6)')
+    r["frame"]("top_charge_home", [(b, 8, "home")], 1)
+    print("charge shots in", out)
 
 
 def the_morph_in_combat():
@@ -793,6 +910,38 @@ def renderer(out):
         img.alpha_composite(g, (int(cx + 13.2 * SC["S"] - 7.5 * SC["S"]), int(cy - 13.2 * SC["S"] - 7.5 * SC["S"])))
         hb = bt.hb
         hba = 1.0 if hb is None or hb.alpha is None else float(hb.alpha)            # nbar25: faded out while the face has the hold
+        rg = hb.ring if hb is not None else None
+        if hb is not None and hb.shown and rg is not None and rg.shown:            # nbar25: the glowing ring (glow, track, gold, full)
+            # fix/charge-ring: the ring is its OWN frame (a child of the bar, not of the badge): its own points, scale and alpha - never
+            # the badge's alpha (the badge fades into the face; the ring does not go with it)
+            q = ring_state(bt)
+            rs = q["s"]
+            gx, gy = cx + q["x"] * SC["S"], cy - q["y"] * SC["S"]
+            before_ring = img.copy()                                                # nbar31: the ring's own alpha
+            rr = (17 + 7) / 2 * rs * SC["S"]
+            frac = 1.0 if bt.hcharge == "charged" else float(bt.hcharge or 0)
+            # nbar28: the glow's three gold discs of the circle mask beyond the track, under it (hard-edged textures, stacked)
+            gl = Image.new("RGBA", img.size, (0, 0, 0, 0))
+            gd = ImageDraw.Draw(gl)
+            for gi in (3, 2, 1):
+                g = rg.glows[gi]
+                gr = float(g.w) / 2 * rs * SC["S"]
+                gd.ellipse((gx - gr, gy - gr, gx + gr, gy + gr), fill=(246, 214, 56, int(255 * float(g.alpha))))
+                img.alpha_composite(gl); gl = Image.new("RGBA", img.size, (0, 0, 0, 0)); gd = ImageDraw.Draw(gl)
+            ov = Image.new("RGBA", img.size, (0, 0, 0, 0))
+            od = ImageDraw.Draw(ov)
+            od.ellipse((gx - rr, gy - rr, gx + rr, gy + rr), fill=(30, 22, 12, 115))
+            img.alpha_composite(ov)
+            ov = Image.new("RGBA", img.size, (0, 0, 0, 0))
+            od = ImageDraw.Draw(ov)
+            if rg.full.shown:
+                od.ellipse((gx - rr, gy - rr, gx + rr, gy + rr), fill=(255, 237, 128, 255))
+            elif frac > 0:
+                od.pieslice((gx - rr, gy - rr, gx + rr, gy + rr), -90, -90 + 360 * frac, fill=(246, 214, 56, 242))
+            img.alpha_composite(ov)
+            rga = q["a"]
+            if rga < 1:
+                img.paste(Image.blend(before_ring, img, max(0.0, rga)))
         if hb is not None and hb.shown and hba > 0:
             under = img.copy()
             pt = hb.pts[1]
@@ -800,35 +949,6 @@ def renderer(out):
             bx, by = cx + float(pt[4]) * hs * SC["S"], cy - float(pt[5]) * hs * SC["S"]
             R = 17 * hs * SC["S"] / 2
             dr = ImageDraw.Draw(img)
-            rg = hb.ring
-            if rg is not None and rg.shown:                                         # nbar25: the glowing ring (glow, track, gold, full)
-                from PIL import ImageFilter
-                before_ring = img.copy()                                            # nbar31: the ring's own alpha (it fades as it grows)
-                rr = (17 + 7) / 2 * hs * SC["S"]
-                frac = 1.0 if bt.hcharge == "charged" else float(bt.hcharge or 0)
-                # nbar28: the glow's three gold discs of the circle mask beyond the track, under it (hard-edged textures, stacked)
-                gl = Image.new("RGBA", img.size, (0, 0, 0, 0))
-                gd = ImageDraw.Draw(gl)
-                for gi in (3, 2, 1):
-                    g = rg.glows[gi]
-                    gr = float(g.w) / 2 * hs * SC["S"]
-                    gd.ellipse((bx - gr, by - gr, bx + gr, by + gr), fill=(246, 214, 56, int(255 * float(g.alpha))))
-                    img.alpha_composite(gl); gl = Image.new("RGBA", img.size, (0, 0, 0, 0)); gd = ImageDraw.Draw(gl)
-                ov = Image.new("RGBA", img.size, (0, 0, 0, 0))
-                od = ImageDraw.Draw(ov)
-                od.ellipse((bx - rr, by - rr, bx + rr, by + rr), fill=(30, 22, 12, 115))
-                img.alpha_composite(ov)
-                ov = Image.new("RGBA", img.size, (0, 0, 0, 0))
-                od = ImageDraw.Draw(ov)
-                if rg.full.shown:
-                    od.ellipse((bx - rr, by - rr, bx + rr, by + rr), fill=(255, 237, 128, 255))
-                elif frac > 0:
-                    od.pieslice((bx - rr, by - rr, bx + rr, by + rr), -90, -90 + 360 * frac, fill=(246, 214, 56, 242))
-                img.alpha_composite(ov)
-                rga = 1.0 if rg.alpha is None else float(rg.alpha)
-                if rga < 1:
-                    img.paste(Image.blend(before_ring, img, max(0.0, rga)))
-                dr = ImageDraw.Draw(img)
             col = tuple(int(float(v) * 255) for v in list(hb.disc.color.values())[:3])
             dr.ellipse((bx - R, by - R, bx + R, by + R), fill=col + (255,))
             hid = hb.icon.tex

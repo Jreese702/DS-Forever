@@ -213,8 +213,18 @@ class HoldMorphTest {
         val hold = cast.substringAfter("private fun drawHold(").substringBefore("\n    }\n")
         assertTrue("the badge is the moving circle: from its corner into the middle, growing to the face's size",
             hold.contains("val bx = cbx * (1f - tm)") && hold.contains("val by = cby * (1f - tm)") && hold.contains("val r = cr + (iconHalf - cr) * tm"))
-        assertTrue("its charge ring (gold, glowing) follows it, inside its fade",
-            hold.indexOf("HoldArt.chargeRing(c, bx, by, r, ch, charged)") in hold.indexOf("HoldArt.badge(c, bx, by, r") until hold.indexOf("if (bs >= 0) c.restoreToCount(bs)"))
+        // fix/charge-ring (the user on test 1540: "So for some reason with the new hold to cast animation we removed the charge up
+        // circle?"): the charge ring is the HOLD's - filling, round the badge's corner in full (int/1539's look), outside the badge's
+        // fade; from the fill it rides the moving circle, handing its gold to the checked face (the badge's own share)
+        val ring = hold.substringAfter("if (ch >= 0f) {")
+        assertTrue("filling: the ring round the corner at its own size, outside the badge's fade (never the morph's)",
+            hold.contains("if (!own) HoldArt.chargeRing(c, cbx, cby, cr, ch, charged)")
+                && hold.indexOf("if (!own) HoldArt.chargeRing(") > hold.indexOf("if (bs >= 0) c.restoreToCount(bs)"))
+        assertTrue("... until THIS press's fill started the takeover (not a previous one still on the face)",
+            hold.contains("val own = charged && t.pos == pos && t.startedAt >= now - (up - w.pressedAt(pos))"))
+        assertTrue("from the fill: on the moving circle, at the badge's share", ring.contains("HoldArt.chargeRing(c, bx, by, r, ch, true)")
+            && ring.contains("(255 * ba).toInt()"))
+        assertFalse("no morph-tied fade of the ring any more", cast.contains("ringAlpha") || kt("HoldMorph.kt").contains("RING_TO"))
         val take = cast.substringAfter("private fun drawTakeover(").substringBefore("\n    }\n")
         assertTrue("the checked face rides the same circle", take.contains("c.scale(ms, ms)") && take.contains("HoldMorph.faceShare(m)")
             && take.contains("t.ghostAt(src + 1, li)"))
