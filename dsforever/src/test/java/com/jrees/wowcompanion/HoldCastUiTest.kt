@@ -149,7 +149,9 @@ class HoldCastUiTest {
         val cast = kt("CastView.kt")
         assertTrue("Home's band draws the hold after each button", cast.contains("next = min(next, drawHold(c, pos, src, li, circle, b, now))"))
         assertFalse("m195: no arc on the big button (the charge ring is the badge's)", cast.contains("HoldArt.progress("))
-        assertTrue("m195: the charge ring round the badge", cast.contains("HoldArt.chargeRing(c, bx, by, r, ch, charged)"))
+        // fix/charge-ring: the ring is the hold's - round the badge's corner while the press fills, riding the circle once this press's takeover runs
+        assertTrue("m195: the charge ring round the badge", cast.contains("if (!own) HoldArt.chargeRing(c, cbx, cby, cr, ch, charged)")
+            && cast.contains("HoldArt.chargeRing(c, bx, by, r, ch, true)"))
         assertTrue("round 1533: the badge's state is ONE shade of its icon (HoldArt.stateFilter: grey, red range, blue mana), no red ring",
             cast.contains("HoldArt.badge(c, bx, by, r, icon, sw, lit = ch >= 0f, filter = hst?.let { HoldArt.stateFilter(it.u, it.m, it.r) })"))
         assertTrue("m195: the takeover before the badge", cast.contains("next = min(next, drawTakeover(c, pos, src, li, circle, now))"))
@@ -229,7 +231,7 @@ class HoldCastUiTest {
         assertFalse("no HoldArt.fired", take.contains("HoldArt.fired"))
         assertTrue("D3: a fired hold draws as the game has it (up)", cast.contains("((held and (1 shl src)) != 0 && !HoldCast.forced(src + 1))"))
         assertEquals("the takeover and the badge still drawn per button", true,
-            cast.contains("next = min(next, drawTakeover(c, pos, src, li, circle, now))") && cast.contains("HoldArt.chargeRing(c, bx, by, r, ch, charged)"))
+            cast.contains("next = min(next, drawTakeover(c, pos, src, li, circle, now))") && cast.contains("if (!own) HoldArt.chargeRing(c, cbx, cby, cr, ch, charged)"))
         // the hint: the fire point and that it casts when full (es / fr)
         assertEquals("%s, casts when full", PadTabPage.HOLD_POINT)
         assertEquals("casts when full", ControllerPictures.LET_GO)
