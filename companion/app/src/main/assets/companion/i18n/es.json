@@ -2437,7 +2437,10 @@
 "The auction house won't take this": "La casa de subastas no acepta esto",
 "Desktop's add-ons are older: update DS Forever Desktop": "Los accesorios de Desktop son más antiguos: actualiza DS Forever Desktop",
 "Pet happiness": "Felicidad de la mascota",
-"In the row under the clock, with a hunter's pet.": "En la fila bajo el reloj, con la mascota de un cazador."
+"In the row under the clock, with a hunter's pet.": "En la fila bajo el reloj, con la mascota de un cazador.",
+"Healing": "Sanación",
+"Meter": "Medidor",
+"No fight yet": "Aún sin combate"
 },
 "templates": {
 "The game has no key on %s now: check the game's controller keys": "El juego no tiene tecla en %s ahora: revisa las teclas del mando del juego",
@@ -2709,6 +2712,7 @@
 "The game closed as it started (%s). A problem report holds what it said: please send one.": "El juego se cerró al iniciarse (%s). Un informe de problema guarda lo que dijo: envía uno, por favor.",
 "Install failed: Blizzard's patch server did not answer: it sent back an error (HTTP %s). Try again later.": "Error de instalación: el servidor de parches de Blizzard no respondió: devolvió un error (HTTP %s). Inténtalo más tarde.",
 "Checking the latest build... (try %s of %s)": "Comprobando la última versión... (intento %s de %s)",
-"%s · %s can't sell": "%s · %s no se venden"
+"%s · %s can't sell": "%s · %s no se venden",
+"%s hidden": "%s ocultos"
 }
 }

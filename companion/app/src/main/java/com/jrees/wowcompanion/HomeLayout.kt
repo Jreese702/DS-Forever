@@ -97,6 +97,11 @@ data class HomeLayout(
      *  another tab's change made ("Fully separate": [withTab] keeps a following tab where it was) is not a pick: it folds back into
      *  following once it equals Out of combat's places again, as before. False with [partyTab] null; Reset Home to Classic clears it */
     val partyPicked: Boolean = false,
+    /** HOME'S DAMAGE METER (a player, 2026-11-08: "my DPS in a fight, the group's breakdown after it"; Settings > Bottom screen > Home's
+     *  "Damage meter" switches it, off by default): the foot of the chat's or the map's column (it names a module, so a swap carries
+     *  it); Under chat = where it first stood. A tab's own place, as the party list's. Its box is laid only while the switch is on and
+     *  the game's meter has something to show (HomeLayoutSolver.State.meter: 0 lays no module), so this field alone moves nothing */
+    val meter: MeterDock = MeterDock.UNDER_CHAT,
 ) {
     /**
      * A FIGHT TAB'S OWN PLACES (edit tabs, 2026-11-24): the page's places (chat side and width, the quest card, the tap-to-cast bar and
@@ -105,10 +110,10 @@ data class HomeLayout(
      */
     data class TabPlaces(val chatSide: Side = Side.LEFT, val chatShare: Share = Share.HALF, val card: CardDock = CardDock.ON_MAP,
                          val cast: CastDock = CastDock.OFF, val party: PartyDock = PartyDock.ABOVE_CHAT, val grow: Boolean = false,
-                         val badges: List<String>? = null) {
+                         val badges: List<String>? = null, val meter: MeterDock = MeterDock.UNDER_CHAT) {
         companion object {
             /** [l]'s Out of combat places as a fight tab's (a fresh copy: no Grow, the badges as Settings has them) */
-            fun of(l: HomeLayout): TabPlaces = TabPlaces(l.chatSide, l.chatShare, l.card, l.cast, l.party)
+            fun of(l: HomeLayout): TabPlaces = TabPlaces(l.chatSide, l.chatShare, l.card, l.cast, l.party, meter = l.meter)
         }
     }
 
@@ -130,7 +135,7 @@ data class HomeLayout(
     /** [t]'s own values set to [o] (raw: nothing else pinned; [withTab] is the editor's way) */
     fun withOwn(t: HomeTab, o: Own): HomeLayout = when (t) {
         HomeTab.OUT -> copy(chatSide = o.places.chatSide, chatShare = o.places.chatShare, card = o.places.card, cast = o.places.cast,
-            party = o.places.party)
+            party = o.places.party, meter = o.places.meter)
         HomeTab.COMBAT -> copy(combat = o.places, fight = o.fight ?: fight, fightCast = o.fightCast ?: fightCast)
         // "KEEP MY PICK" (the user's ruling, 2026-11-25): a Combat bars / Cast bar that still follows In combat (null) stays following
         // when [o] carries what it follows now (every road that writes the tab's places back reads it through [own]); anything else is
@@ -156,7 +161,7 @@ data class HomeLayout(
         val o = own(t)
         val p = o.places
         return copy(chatSide = p.chatSide, chatShare = p.chatShare, card = p.card, cast = p.cast, party = p.party, grow = p.grow,
-            fight = o.fight ?: fight, fightCast = o.fightCast ?: fightCast, partyBand = t == HomeTab.PARTY && o.fight == FightBand.GROW)
+            meter = p.meter, fight = o.fight ?: fight, fightCast = o.fightCast ?: fightCast, partyBand = t == HomeTab.PARTY && o.fight == FightBand.GROW)
     }
 
     /**
@@ -168,7 +173,7 @@ data class HomeLayout(
     fun withTab(t: HomeTab, page: HomeLayout): HomeLayout {
         val before = HomeTab.values().associateWith { own(it) }
         val mine = Own(TabPlaces(page.chatSide, page.chatShare, page.card, page.cast, page.party, page.grow && t != HomeTab.OUT,
-            (if (t == HomeTab.OUT) null else own(t).places.badges)),
+            (if (t == HomeTab.OUT) null else own(t).places.badges), page.meter),
             if (t == HomeTab.OUT) null else page.fight, if (t == HomeTab.OUT) null else page.fightCast)
         // RULING B (2026-11-25, "Keep my pick here too"): the Party mode tab's places changed on that tab are its pick ([partyPicked])
         val picked = partyPicked || (t == HomeTab.PARTY && mine.places != before.getValue(HomeTab.PARTY).places)
@@ -254,6 +259,16 @@ data class HomeLayout(
                 else (if (top) ABOVE_CHAT else UNDER_CHAT)
         }
     }
+    /** the damage meter's dock ([meter]): the foot of the chat's or the map's column */
+    enum class MeterDock {
+        UNDER_CHAT, UNDER_MAP;
+        /** the module whose column it sits in */
+        val column: HomeModule get() = if (this == UNDER_CHAT) HomeModule.CHAT else HomeModule.MAP
+        companion object {
+            /** the foot of [c]'s column (the chat's or the map's; the band: the chat's) */
+            fun of(c: HomeModule): MeterDock = if (c == HomeModule.MAP) UNDER_MAP else UNDER_CHAT
+        }
+    }
     enum class FightBand { GROW, SAME, TOP }
     /** "Cast bar in fights" (Top-screen fights only): the bottom screen's strip, or the top screen (the game's own bar) */
     enum class FightCast { BOTTOM, TOP }
@@ -297,7 +312,8 @@ data class HomeLayout(
             fight = if (fight == FightBand.TOP) FightBand.GROW else fight, xpBar = true, rooms = RoomBar.DEFAULT, hidden = emptyList(),
             party = PartyDock.ABOVE_CHAT, extras = ClockBand.DEFAULT, fightCast = FightCast.BOTTOM, partyGrow = PartyGrow.FIGHTS,
             partySize = PartySize.GROW, grow = false, combat = tab(combat), partyTab = tab(partyTab), partyFight = null, partyCast = null,
-            partyPicked = false)                                          // (ruling B: no pick after a reset - a tab equal to it follows)
+            partyPicked = false,                                          // (ruling B: no pick after a reset - a tab equal to it follows)
+            meter = MeterDock.UNDER_CHAT)                                 // (the damage meter back under the chat; its switch is Settings')
             .canonical()
     }
 
@@ -333,6 +349,8 @@ object HomeLayoutJson {
         .also { o -> RoomBar.hiddenOf(l.hidden).takeIf { it.isNotEmpty() }?.let { o.put("hide", org.json.JSONArray(it)) } }
         // after 1518: the party list's dock only when it is not above the chat (a Classic record's text is unchanged)
         .also { o -> if (l.party != HomeLayout.PartyDock.ABOVE_CHAT) o.put("party", l.party.name) }
+        // the damage meter's dock only when it is not under the chat (a Classic record's text is unchanged)
+        .also { o -> if (l.meter != HomeLayout.MeterDock.UNDER_CHAT) o.put("meter", l.meter.name) }
         // feat/extras-polish: the extras' order only when it is not today's (a Classic record's text is unchanged)
         .also { o -> if (!ClockBand.isDefault(l.extras)) o.put("extras", org.json.JSONArray(ClockBand.order(l.extras))) }
         // the cast bar's screen in a Top-screen fight only when it is not the bottom's (a Classic record's text is unchanged)
@@ -363,6 +381,7 @@ object HomeLayoutJson {
             if (all || own.card != base.card) o.put(pre + "card", own.card.name)
             if (all || own.cast != base.cast) o.put(pre + "cast", own.cast.name)
             if (all || own.party != base.party) o.put(pre + "party", own.party.name)
+            if (all || own.meter != base.meter) o.put(pre + "meter", own.meter.name)
             if (full || own.grow) o.put(pre + "grow", own.grow)
             own.badges?.let { b -> o.put(pre + "badges", org.json.JSONArray(b)) } ?: run { if (full) o.put(pre + "badges", "") }
         }
@@ -398,6 +417,7 @@ object HomeLayoutJson {
                 fightCast = en(HomeLayout.FightCast.values(), "fcast", d.fightCast),
                 partyGrow = en(HomeLayout.PartyGrow.values(), "pgrow", d.partyGrow),
                 partySize = partySizeOf(o),
+                meter = en(HomeLayout.MeterDock.values(), "meter", d.meter),
             ).let { base -> tabsOf(o, base) }
         } catch (e: Exception) { fallback }
     }
@@ -412,7 +432,8 @@ object HomeLayoutJson {
                 .filter { it in HomeEditModel.EXTRA_KEYS }.distinct() }
             return HomeLayout.TabPlaces(en(HomeLayout.Side.values(), pre + "chat", b.chatSide), en(HomeLayout.Share.values(), pre + "share", b.chatShare),
                 en(HomeLayout.CardDock.values(), pre + "card", b.card), en(HomeLayout.CastDock.values(), pre + "cast", b.cast),
-                en(HomeLayout.PartyDock.values(), pre + "party", b.party), o.optBoolean(pre + "grow", false), badges)
+                en(HomeLayout.PartyDock.values(), pre + "party", b.party), o.optBoolean(pre + "grow", false), badges,
+                en(HomeLayout.MeterDock.values(), pre + "meter", b.meter))
         }
         val pt = places("p.")
         return base.copy(combat = places("c."), partyTab = pt, partyPicked = pt != null && o.optBoolean("p.pick", false),

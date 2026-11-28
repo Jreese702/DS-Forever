@@ -1,6 +1,6 @@
 """GitHub #558 / #476 (the user's rulings 2026-11-19), off-device: the top screen's auras are the game's own aura containers (Trail.lua
 WC.abox ab1 / WC.prd prd20, Hub.lua uf26 / hub71, the tooltip shield tt6), and the bottom screen's auras are hidden in a fight
-(WowCompanionCharacter/Auras.lua a8).
+(WowCompanionCharacter/Auras.lua a9).
 
     python tools/test_aura_container.py
 
@@ -146,6 +146,11 @@ def boot(refuse=False):
 
 def lst(t):
     return [t[i] for i in range(1, len(t) + 1)] if t else []
+
+
+def auras(G):
+    """the buff list's documents sent, in order (a9: the damage meter's `dmeter` block at the end of Auras.lua sends on the same events)"""
+    return [d for d in lst(G.SENT) if d is not None and d.type == "auras"]
 
 
 def part1(chk):
@@ -413,18 +418,18 @@ def part2(chk):
     src = open(os.path.join(ADDONS, "WowCompanionCharacter", "Auras.lua"), encoding="utf-8").read()
     L.execute(src)
     W = G.WowCompanion.auras
-    chk("Auras.lua a8", W.version == "a8", W.version)
+    chk("Auras.lua a9", W.version == "a9", W.version)
     W.emit(True)
     d = G.LASTDOC
     chk("out of a fight: the lists as before (2 buffs, 1 debuff), read from the game", len(lst(d.b)) == 2 and len(lst(d.d)) == 1
         and d.hide is None and G.NREADS() > 0, (len(lst(d.b)), len(lst(d.d)), d.hide))
     r0 = G.NREADS()
-    n0 = len(lst(G.SENT))
+    n0 = len(auras(G))
     G.FIGHT = "event"
     G.EV("PLAYER_REGEN_DISABLED")
-    d = G.SENT[len(G.SENT)]
+    d = auras(G)[-1]
     chk("the fight's start (PLAYER_REGEN_DISABLED): a document at once, hide = true, every list empty",
-        len(lst(G.SENT)) == n0 + 1 and d.hide is True and d.combat is True and len(lst(d.b)) == 0 and len(lst(d.d)) == 0
+        len(auras(G)) == n0 + 1 and d.hide is True and d.combat is True and len(lst(d.b)) == 0 and len(lst(d.d)) == 0
         and len(lst(d.e)) == 0, dict(d))
     G.EV("UNIT_AURA", "player")
     G.ADV(1)
@@ -432,13 +437,13 @@ def part2(chk):
     G.EV("UNIT_AURA", "player")
     G.FLUSH()
     G.WowCompanion.snapshot("heartbeat")
-    dh = G.SENT[len(G.SENT)]
+    dh = auras(G)[-1]
     chk("in the fight: UNIT_AURA and the heartbeat read nothing (aura / tooltip / enchant reads %d)" % (G.NREADS() - r0),
         G.NREADS() == r0, dict(G.READS))
     chk("in the fight: the heartbeat's full document hides them too", dh.hide is True and dh.full is True and len(lst(dh.b)) == 0)
     G.FIGHT = False
     G.EV("PLAYER_REGEN_ENABLED")
-    d = G.SENT[len(G.SENT)]
+    d = auras(G)[-1]
     chk("the fight's end (PLAYER_REGEN_ENABLED): the lists back at once", d.hide is None and len(lst(d.b)) == 2 and len(lst(d.d)) == 1)
     # the game's own combat word without the event (a missed REGEN_DISABLED): hidden all the same
     for word in ("uac", "lock"):

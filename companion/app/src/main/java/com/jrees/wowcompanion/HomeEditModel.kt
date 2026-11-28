@@ -62,16 +62,21 @@ enum class EditStop {
      *  party list's own pencil, on its far corner from the Select tab (still, no wiggle: the top bar's pencils' look) - its speech
      *  bubble holds Grows, Size in fights and the preview (Rest / Fight; the page lays the list as Party mode
      *  does while the bubble is open: HomeView.editPartyLook). A stop while the party list is on Home, in the fight preview too */
-    PARTY_PEN;
+    PARTY_PEN,
+    /** HOME'S DAMAGE METER (a player, 2026-11-08): a widget like the party list - A lifts it, Left / Right carry it to the foot of the
+     *  chat's or the map's column (HomeLayout.meter, each tab's own), A drops, B puts it back; a finger drags it; X its menu (Place,
+     *  Folded, and Settings' own On / Off row). Never removed by the red X: its presence is Settings' switch (HomeSettings.damageMeter;
+     *  Edit Home lays it at one line at the least while it is on, so it can be placed before the game's meter has a fight in it) */
+    METER;
     /** one of the top bar's pieces (the band's own left-to-right walk: [HomeEditModel.BAND_ORDER]) */
     val band: Boolean get() = this == PAD_PEN || this == FACE_PEN || this == LOOK || this == EXTRAS || this == FIGHT_PEN
     /** a widget a finger or A can lift and dock elsewhere */
-    val movable: Boolean get() = this == CHAT || this == MAP || this == QUEST || this == CAST || this == PARTY
+    val movable: Boolean get() = this == CHAT || this == MAP || this == QUEST || this == CAST || this == PARTY || this == METER
     /** a widget with the red X chip (it can be taken off Home and brought back with "+") */
     val removable: Boolean get() = this == QUEST || this == CAST
     /** a widget with a menu (X; on the room bar X hides the room under the cursor instead) */
     val hasMenu: Boolean get() = this == CHAT || this == MAP || this == QUEST || this == CAST || this == PARTY || this == PAD_PEN ||
-        this == FACE_PEN || this == FIGHT_PEN || this == PARTY_PEN
+        this == FACE_PEN || this == FIGHT_PEN || this == PARTY_PEN || this == METER
     /** a pencil: its menu is a speech bubble popping out of its part (the band's pieces, the party list's) */
     val pencil: Boolean get() = this == PAD_PEN || this == FACE_PEN || this == FIGHT_PEN || this == PARTY_PEN
     /** its motion key (HomeEditMotion: spelled out, the keys 1518 gave each stop - the wiggle phases and paces stay as they were; the
@@ -82,10 +87,12 @@ enum class EditStop {
         FIGHT_PEN -> 1; PAD_PEN -> 9; FACE_PEN -> 11; LOOK -> 12; EXTRAS -> 14; FIGHT -> 15
         // the party list's pencil (2026-11-23): the one key left free under 16 (a pencil never wiggles)
         PARTY_PEN -> 0
+        // the damage meter: none was left under 16 - its own after the extras' (HomeEditMotion.METER)
+        METER -> HomeEditMotion.METER
     }
     /** the tag drawn on its dashed frame (terse: the widget's name; the bar's rooms none) */
     val tag: String get() = when (this) {
-        CHAT -> "Chat"; MAP -> "Map"; QUEST -> "Quest"; CAST -> "Tap-to-cast"; PARTY -> "Party"
+        CHAT -> "Chat"; MAP -> "Map"; QUEST -> "Quest"; CAST -> "Tap-to-cast"; PARTY -> "Party"; METER -> "Meter"
         else -> ""
     }
 }
@@ -660,7 +667,7 @@ class HomeEditModel(
 
     /** the dock a lifted widget goes to: Left / Right = the column on that side (chat and map swap; the bar keeps its edge); Up / Down =
      *  the next dock (the card On map <-> Above chat; the bar's ladder, no wrap: Above its column <-> Under it <-> Across <-> Split; the
-     *  party list the top <-> the foot of its column) */
+     *  party list the top <-> the foot of its column; the damage meter none: it has its column's foot only) */
     fun nextDock(s: EditStop, l: HomeLayout, d: Int, horizontal: Boolean): HomeLayout? {
         val side = if (d < 0) HomeLayout.Side.LEFT else HomeLayout.Side.RIGHT
         return when (s) {
@@ -682,6 +689,12 @@ class HomeEditModel(
             EditStop.PARTY -> {
                 val to = if (horizontal) l.party.withColumn(if (side == l.chatSide) HomeModule.CHAT else HomeModule.MAP) else l.party.withTop(d < 0)
                 if (to == l.party) null else l.copy(party = to)
+            }
+            // the damage meter: Left / Right the foot of the column on that side; Up / Down nothing (it has the foot only)
+            EditStop.METER -> {
+                if (!horizontal) return null
+                val to = HomeLayout.MeterDock.of(if (side == l.chatSide) HomeModule.CHAT else HomeModule.MAP)
+                if (to == l.meter) null else l.copy(meter = to)
             }
             else -> null
         }
@@ -828,6 +841,11 @@ class HomeEditModel(
             // the party list's column (its edge kept) and its edge in that column
             K_PARTY_PLACE -> change(l.copy(party = l.party.withColumn(if (k == 0) HomeModule.CHAT else HomeModule.MAP)), Motion.MODULE_OPEN)
             K_PARTY_EDGE -> change(l.copy(party = l.party.withTop(k == 0)), Motion.MODULE_OPEN)
+            // the damage meter's column (the foot of the chat's or the map's)
+            K_METER_PLACE -> change(l.copy(meter = HomeLayout.MeterDock.of(if (k == 0) HomeModule.CHAT else HomeModule.MAP)), Motion.MODULE_OPEN)
+            // its Off row (Settings' own switch): the widget goes with it - its menu closes and the cursor goes to the chat now, never left
+            // on a box the next lay takes away
+            BottomTiles.METER -> listOf(Fx.Press(r.key, k)).also { if (k == 1 && s == EditStop.METER) { menu = null; if (cursor == s) cursor = EditStop.CHAT } }
             // party sizing (2026-11-23): the record's picks (this character's; Discard puts them back), and the bubble's preview
             K_PARTY_GROW -> change(l.copy(partyGrow = HomeLayout.PartyGrow.values()[k]), Motion.MODULE_OPEN)
             K_PARTY_SIZE -> change(l.copy(partySize = HomeLayout.PartySize.values()[k]), Motion.MODULE_OPEN)
@@ -882,9 +900,9 @@ class HomeEditModel(
         if (menu == c) menu = null
         if (lifted == c) drop()                                           // 1518: every lift field (the view plops it: editCursorCheck)
         // the card and the bar to "+" when shown (and drawn), else the chat (the preview: the ribbon's Fight); the party list (QOL >
-        // Party mode off, the party gone) to the chat
+        // Party mode off, the party gone) and the damage meter (Settings' switch Off) to the chat
         cursor = when {
-            c != EditStop.PARTY && plusShown && EditStop.PLUS in stops -> EditStop.PLUS
+            c != EditStop.PARTY && c != EditStop.METER && plusShown && EditStop.PLUS in stops -> EditStop.PLUS
             EditStop.CHAT !in stops -> EditStop.FIGHT
             else -> EditStop.CHAT
         }
@@ -1198,6 +1216,11 @@ class HomeEditModel(
                 val up = when { d.cy < midY - HYSTERESIS_PX -> true; d.cy > midY + HYSTERESIS_PX -> false; else -> l.party.top }
                 l.copy(party = HomeLayout.PartyDock.of(if (to == l.chatSide) HomeModule.CHAT else HomeModule.MAP, up))
             }
+            // the damage meter: the foot of the column under its centre (past the divider by the hysteresis)
+            EditStop.METER -> {
+                val to = sideOver(if (l.meter.column == HomeModule.CHAT) l.chatSide else mapSide)
+                l.copy(meter = HomeLayout.MeterDock.of(if (to == l.chatSide) HomeModule.CHAT else HomeModule.MAP))
+            }
             EditStop.DIVIDER -> {
                 val gap = lc.first
                 val inner = geo.w - 2f * gap - HomeLayoutSolver.COLUMN_GAP
@@ -1285,7 +1308,7 @@ class HomeEditModel(
         const val K_FOLD = "fold"
         /** the stops whose box can go while edit mode is open (the cursor on one is moved by [cursorCheck]) */
         val GONE_CHECKED = setOf(EditStop.QUEST, EditStop.CAST, EditStop.PARTY, EditStop.PAD_PEN, EditStop.FACE_PEN, EditStop.LOOK,
-            EditStop.EXTRAS, EditStop.FIGHT_PEN, EditStop.PARTY_PEN)
+            EditStop.EXTRAS, EditStop.FIGHT_PEN, EditStop.PARTY_PEN, EditStop.METER)
         /** the top bar's pieces left to right (P1 - P4): at rest the D-pad's pencil, the Look chip, the extras, the ABXY's pencil; with the
          *  fight preview the D-pad's pencil, the fight pencil, the ABXY's pencil (the Thin row has no extras) */
         val BAND_ORDER = listOf(EditStop.PAD_PEN, EditStop.LOOK, EditStop.FIGHT_PEN, EditStop.EXTRAS, EditStop.FACE_PEN)
@@ -1296,6 +1319,9 @@ class HomeEditModel(
         /** the party list's menu rows: its column (Chat / Map) and its edge in it (Above / Below) */
         const val K_PARTY_PLACE = "partyplace"
         const val K_PARTY_EDGE = "partyedge"
+        /** the damage meter's menu rows: its column (Chat / Map) and its fold (the view's own setter, HomeSettings.meterMin) */
+        const val K_METER_PLACE = "meterplace"
+        const val K_METER_FOLD = "meterfold"
         /** the party list's pencil bubble (2026-11-23): Grows, Size in fights (one row since test 1523), the preview */
         const val K_PARTY_GROW = "partygrow"
         const val K_PARTY_SIZE = "partysize"
@@ -1370,6 +1396,8 @@ object HomeWidgetMenus {
         val folded: Boolean = false,
         val zoomOut: Int = 80, val zoomIn: Int = 60,
         val castShowInFight: Boolean = false, val castParty: Boolean = true,
+        /** the damage meter's switch (Settings' own: HomeSettings.damageMeter) and its fold (HomeSettings.meterMin) */
+        val meter: Boolean = false, val meterFolded: Boolean = false,
         /** the top bar's pieces (P1, P4): the DS WoW toolbar's switch (and whether the add-on can switch it), the resting look, the rank
          *  badges, In fights, the swing timer, the add-on's Wings word (`ct`, null = none: Top screen cannot be picked) */
         val toolbarOn: Boolean = false, val toolbarAvail: Boolean = false, val rest: HomeRest = HomeRest.DIAMONDS,
@@ -1432,6 +1460,12 @@ object HomeWidgetMenus {
         EditStop.PARTY -> listOf(
             MenuRow(HomeEditModel.K_PARTY_PLACE, "Place", PARTY_WORDS, if (l.party.column == HomeModule.CHAT) 0 else 1),
             MenuRow(HomeEditModel.K_PARTY_EDGE, if (l.party.column == HomeModule.CHAT) "Chat" else "Map", EDGE_WORDS, if (l.party.top) 0 else 1),
+        )
+        // the damage meter (a player, 2026-11-08): its column (the foot of the chat's or the map's), its fold, and Settings' On / Off
+        EditStop.METER -> listOf(
+            MenuRow(HomeEditModel.K_METER_PLACE, "Place", PARTY_WORDS, if (l.meter.column == HomeModule.CHAT) 0 else 1),
+            onOff(HomeEditModel.K_METER_FOLD, "Folded", v.meterFolded),
+            onOff(BottomTiles.METER, "Damage meter", v.meter),
         )
         // THE TOP BAR'S BUBBLES (P1, P4): Settings > Bottom screen's own rows (BottomTiles.press: one setter, so the two never disagree)
         EditStop.PAD_PEN -> buildList {
@@ -1510,7 +1544,7 @@ object HomeWidgetMenus {
     /** the menu's title */
     fun title(s: EditStop): String = when (s) {
         EditStop.CHAT -> "Chat"; EditStop.MAP -> "Map"
-        EditStop.QUEST -> "Quest card"; EditStop.CAST -> "Tap-to-cast bar"; EditStop.PARTY -> "Party"
+        EditStop.QUEST -> "Quest card"; EditStop.CAST -> "Tap-to-cast bar"; EditStop.PARTY -> "Party"; EditStop.METER -> "Damage meter"
         EditStop.PAD_PEN -> "D-pad"; EditStop.FACE_PEN -> "Buttons"; EditStop.FIGHT_PEN -> "Fight"; EditStop.PARTY_PEN -> "Party list"
         else -> ""
     }

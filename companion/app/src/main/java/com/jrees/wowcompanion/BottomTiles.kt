@@ -36,6 +36,9 @@ object BottomTiles {
     const val REST = "rest"
     const val COMBAT = "combat"
     const val SWING = "swing"
+    /** HOME'S DAMAGE METER (a player, 2026-11-08: their own DPS in a fight, the group's breakdown after it): On / Off (off by default,
+     *  HomeSettings.damageMeter, app-wide); where it stands is Edit Home's (its widget: HomeLayout.meter, each tab's own) */
+    const val METER = "meter"
     const val QUEST = "quest"
     const val CLOCK = "clock"
     const val TOOLBAR = "toolbar"
@@ -57,11 +60,12 @@ object BottomTiles {
     /** what the tiles read besides the settings: Spells' D-pad state (the DS WoW toolbar; null = an older add-on), the character */
     data class Env(val dpad: PadMapModel.Dpad?, val who: String?)
 
-    /** Home's 9 (critic C6; 2026-11-20: Spell rank badges; 1518: Reset Home last, the XP bar before it) and Map & chat's 3. EDIT TABS
+    /** Home's 10 (critic C6; 2026-11-20: Spell rank badges; 1518: Reset Home last, the XP bar before it; the damage meter after the rank
+     *  badges, the second row's: a player, 2026-11-08) and Map & chat's 3. EDIT TABS
      *  (2026-11-24, the proposal's decision 5 A): In fights, Focused quest and Tap-to-cast bar left Settings - they are each tab's own now,
      *  Edit Home is their one place (its In combat / Party mode tabs); the Party group's one tile (Party list) went the same way, so the
      *  group shows no more (a group with no tiles draws no heading) */
-    val HOME_TILES = listOf(LAYOUT, REST, SWING, CLOCK, TOOLBAR, TALK, RANK, XP, HOME_RESET)
+    val HOME_TILES = listOf(LAYOUT, REST, SWING, CLOCK, TOOLBAR, TALK, RANK, METER, XP, HOME_RESET)
     val MAP_TILES = listOf(ZOOM, WORLD, INPUT)
     val PARTY_TILES = emptyList<String>()
 
@@ -94,6 +98,7 @@ object BottomTiles {
 
     /** a tile's name (display words, Tr.t'd by the drawer) */
     val NAMES: Map<String, String> = mapOf(LAYOUT to "Edit Home", HOME_RESET to "Reset Home", REST to "Rest controller", COMBAT to "In fights", SWING to "Swing timer",
+        METER to "Damage meter",
         QUEST to "Focused quest", CLOCK to "Clock band", TOOLBAR to "DS WoW toolbar", TALK to "Hold to talk", CASTBAR to "Tap-to-cast bar",
         RANK to "Spell rank badges", XP to "XP bar", PARTY to "Party list", ZOOM to "Minimap zoom", WORLD to "World map", INPUT to "Message input")
 
@@ -135,6 +140,7 @@ object BottomTiles {
             if (HomeSettings.fightBand == HomeLayout.FightBand.TOP)
                 Line(FIGHT_CAST, "Cast bar", FIGHT_CAST_WORDS, HomeLayout.FightCast.values().indexOf(HomeSettings.fightCast)) else null)
         SWING -> listOf(onOff(SWING, HomeSettings.swingTimer))
+        METER -> listOf(onOff(METER, HomeSettings.damageMeter))
         RANK -> listOf(onOff(RANK, HomeSettings.rankBadges))
         XP -> listOf(Line(XP, null, SHOW_HIDE, if (HomeSettings.layout.xpBar) 0 else 1, listOf(UiMode.ON, UiMode.OFF)))
         // party sizing: the two picks, the party list's bubble's own rows (one wording)
@@ -184,6 +190,7 @@ object BottomTiles {
         REST -> if (HomeSettings.rest == HomeRest.DIAMONDS) "Diamonds" else "Thin row"
         COMBAT -> FIGHT_WORDS[HomeLayout.FightBand.values().indexOf(HomeSettings.fightBand)]
         SWING -> if (HomeSettings.swingTimer) "On" else "Off"
+        METER -> if (HomeSettings.damageMeter) "On" else "Off"
         RANK -> if (HomeSettings.rankBadges) "On" else "Off"
         XP -> if (HomeSettings.layout.xpBar) "Show" else "Hide"
         PARTY -> HomeWidgetMenus.PARTY_GROW_TILE[HomeSettings.layout.partyGrow.ordinal]
@@ -200,7 +207,7 @@ object BottomTiles {
 
     /** the 36 px badge: Top's eye for the On / Off tiles, none for the others (their value word says it) */
     fun badge(id: String, env: Env): GameUiTiles.Badge? = when (id) {
-        SWING, TOOLBAR, TALK, RANK -> if (value(id, env) == "On") GameUiTiles.Badge.ON else GameUiTiles.Badge.OFF
+        SWING, METER, TOOLBAR, TALK, RANK -> if (value(id, env) == "On") GameUiTiles.Badge.ON else GameUiTiles.Badge.OFF
         XP -> if (HomeSettings.layout.xpBar) GameUiTiles.Badge.ON else GameUiTiles.Badge.OFF
         else -> null
     }
@@ -208,6 +215,7 @@ object BottomTiles {
     /** the picture dimmed: the choice is Off (or the add-on cannot do it yet) */
     fun dimmed(id: String, env: Env): Boolean = when (id) {
         SWING -> !HomeSettings.swingTimer
+        METER -> !HomeSettings.damageMeter
         RANK -> !HomeSettings.rankBadges
         XP -> !HomeSettings.layout.xpBar
         TOOLBAR -> env.dpad?.want != true || env.dpad.colOn == null
@@ -269,6 +277,7 @@ object BottomTiles {
             COMBAT -> HomeLayout.FightBand.values().getOrNull(k)?.let { HomeSettings.fightBand = it }
             FIGHT_CAST -> HomeLayout.FightCast.values().getOrNull(k)?.let { HomeSettings.fightCast = it }
             SWING -> HomeSettings.swingTimer = k == 0
+            METER -> HomeSettings.damageMeter = k == 0
             RANK -> HomeSettings.rankBadges = k == 0
             XP -> HomeLayoutStore.update { it.copy(xpBar = k == 0) }
             // party sizing (2026-11-23): this character's record

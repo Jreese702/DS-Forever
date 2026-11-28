@@ -142,7 +142,8 @@ class BottomTilesRoomTest {
             assertEquals("$g not shown", View.GONE, r.groupBoxes.single { it.group == g }.box.visibility)
         // five columns of Top's 232 x 184 tiles on the 1240 px page
         val b = tileBoxes(r)
-        assertEquals(12, b.size)                                             // Home's 9 (Edit Home first, Reset Home last), Map & chat's 3
+        // (a player, 2026-11-08: the damage meter's tile, on the second row after Spell rank badges)
+        assertEquals(13, b.size)                                             // Home's 10 (Edit Home first, Reset Home last), Map & chat's 3
         for (t in b.values) { assertEquals(GameUiTiles.TILE_W, t.width(), 0.5f); assertEquals(GameUiTiles.TILE_H, t.height(), 0.01f) }
         assertEquals(16f, b.getValue(BottomTiles.LAYOUT).left, 0.5f)
         assertEquals(W - 16f, b.getValue(BottomTiles.TOOLBAR).right, 0.5f)

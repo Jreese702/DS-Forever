@@ -70,7 +70,9 @@ class HomeEditBandTest {
         assertEquals("the 1518 stops keep their keys", listOf(2, 3, 4, 5, 6, HomeEditMotion.PARTY, 7, 8, 13),
             EditStop.values().take(9).map { it.key })
         assertEquals(EditStop.values().size, EditStop.values().map { it.key }.toSet().size)
-        assertTrue("every key under the rooms'", EditStop.values().all { it.key < HomeEditMotion.roomKey(0) })
+        // (every key under the rooms' is taken: the damage meter's - a player, 2026-11-08 - is its own after the extras' "+")
+        assertTrue("every key under the rooms' but the damage meter's", EditStop.values().filter { it != EditStop.METER }.all { it.key < HomeEditMotion.roomKey(0) })
+        assertTrue("the damage meter's key is no room's and no extra's", HomeEditMotion.METER in (HomeEditMotion.PLUS_EXTRA + 1) until HomeEditMotion.KEYS)
         assertTrue("nothing on the band moves or is removed", band.none { it.movable || it.removable } && !EditStop.FIGHT.movable)
         // (party sizing, 2026-11-23: the party list's own pencil too - no band piece)
         assertEquals(setOf(EditStop.PAD_PEN, EditStop.FACE_PEN, EditStop.FIGHT_PEN, EditStop.PARTY_PEN), EditStop.values().filter { it.pencil }.toSet())

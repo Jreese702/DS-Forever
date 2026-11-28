@@ -2,6 +2,7 @@
 -- THE PLAYER'S BUFFS AND DEBUFFS, for Home's small map (the user's ask, 2026-09-29 ~17:30, via Home: buffs top left,
 -- debuffs bottom left, each group a button that opens a list to read an aura or remove it). Written by the character
 -- session at Home's request; Home draws it.
+-- (a9) At the END of this file, in its own block: Home's DAMAGE METER (the `dmeter` document, a player's ask of 2026-11-08).
 --
 -- READING is all this file does to the game, with ONE exception: REMOVING A BUFF (the user's pick, 2026-09-29 17:49,
 -- relayed by Home from the tracking session: "Out of combat only": select, then ONE Remove tap). Two tap-pad rows:
@@ -46,7 +47,8 @@ if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function
 local CALL, isPlain = WC.CALL, WC.isPlain
 local format = string.format
 
-local AV = "a8"     -- bump on every change; the app shows it, so a stale build is visible
+local AV = "a9"     -- bump on every change; the app shows it, so a stale build is visible
+-- a9 (2026-11-27): + Home's damage meter, the `dmeter` document, in its own block at the end of this file (nothing above it changed)
 -- a8 (#558 / #476, the user 2026-11-19: "Just remove them during fights"): IN A FIGHT the bottom screen's buffs / debuffs are hidden
 -- entirely, so nothing is read: the document says hide = true with empty lists (no aura read, no tooltip, no enchant read, the pad's
 -- aura slots kept as they were) and the app draws none of them - no frozen list, no estimate, no note. The fight: PLAYER_REGEN_DISABLED
@@ -479,3 +481,344 @@ if type(WC.snapshot) == "function" then
 end
 
 WC.auras = { version = AV, emit = emit, tips = tipCache, armed = function() return armed end, fight = inFight }     -- for tools/test_auras.py
+
+-- ================================================================ HOME'S DAMAGE METER (a9: the `dmeter` document)
+-- THE DAMAGE METER for Home's bottom screen (a player, 2026-11-08: on the PC they play with EllesmereUIDamageMeters; on the Thor they
+-- asked for (1) their own DPS live during a fight and (2) after it, the group's breakdown). Read straight from the game's own built-in
+-- meter, C_DamageMeter: no dependency on EllesmereUI or any other add-on. Home draws it (DamageMeterView.kt), where Edit Home puts it.
+--
+-- WHAT THIS CLIENT HAS (read 2026-11-08 in EllesmereUIDamageMeters 9.8.2, whose .toc lists Interface 16001, and in EllesmereUI
+-- MythicTimer's run summary; both are written against this client):
+--   * C_DamageMeter.GetCombatSessionFromType(Enum.DamageMeterSessionType.Current, Enum.DamageMeterType.DamageDone / .HealingDone)
+--     -> a session whose .combatSources is the meter's list, LARGEST FIRST (the engine's own order). One source = { name,
+--     sourceGUID, classFilename, isLocalPlayer, totalAmount, amountPerSecond, specIconID, ... }. "Current" is the fight going
+--     on, or the last one until the next pull rolls it (EUI_DamageMeters_Window.lua 2043-2048, _Appearance.lua 58).
+--   * C_DamageMeter.GetSessionDurationSeconds(sessionType): the fight's seconds (one argument: no meter type).
+--   * C_DamageMeter.IsDamageMeterAvailable(): asked first where it exists (MythicTimer's MeterReady).
+--   * events DAMAGE_METER_COMBAT_SESSION_UPDATED, DAMAGE_METER_CURRENT_SESSION_UPDATED (can fire continuously in a fight),
+--     DAMAGE_METER_RESET (EUI_DamageMeters_State.lua 524-526); ADDON_RESTRICTION_STATE_CHANGED fires AFTER a restriction lifts.
+--   * The game's own meter WINDOW may be off (Settings > Top screen's Damage meter row shows or hides it: Hub.lua); the API works
+--     either way. Nothing here touches the window.
+-- SECRECY (EllesmereUI's field notes, EUI_DamageMeters_Format.lua 250-300, 504, 553; MythicTimer 147-150):
+--   * IN A FIGHT every source's name, sourceGUID and amounts are SECRET, YOUR OWN ROW'S TOO (measured on a Thor, 1.60.1, 2026-11-28:
+--     isLocalPlayer and classFilename plain; name, totalAmount and amountPerSecond secret; GetSessionDurationSeconds plain). Only
+--     isLocalPlayer and classFilename are NeverSecret, so in a fight Lua learns WHICH row is yours, never its numbers (EllesmereUI
+--     shows them by handing the secret to a FontString, which this feed cannot: it has to read a value to send it). A client that
+--     ever reads your row plain still sends its numbers. specIconID is always secret on Forever (1.60.1), so it is never read.
+--   * The list's ORDER is the engine's rank and needs no amount read ("secret sessions use the API's existing rank order"), so
+--     "you are 2nd of 5" is known in a fight from isLocalPlayer alone: the rows are counted, never read.
+--   * OUT OF A FIGHT the whole list reads plain, but the declassification LAGS the regen event ("a post-combat snapshot banked only
+--     the own row"). So the after-fight read is tried again (RETRY) while any row is still hidden, and once more when the Combat
+--     restriction lifts (ADDON_RESTRICTION_STATE_CHANGED).
+--   * type() says "table" for a secret table too, and indexing one throws: every walk runs inside one pcall.
+-- Every game value is tested with WC.isPlain (type() first) before it is compared, rounded or stored; a secret row is counted
+-- (`hid`) and left out, never sent. Nothing is ever concatenated with a game value.
+--
+-- WHAT IT SENDS: {"type":"dmeter","v":DV,"st":...}
+--   st = "fight"  in a fight: `me` with your place (r, n; your numbers only where they read plain) and `dur`, at most once a TICK
+--                 and only when it changed
+--        "done"   out of a fight (the last one): `me`, `g` (damage), `h` (healing, when anyone healed), `dur`, `hid`
+--        "none"   nothing in the meter yet (a fresh login, or the meter was reset)
+--        "off"    the game has no meter here: `why` = "api" (no C_DamageMeter / its enums) or "unavailable"
+--   me  = { d = DPS, t = damage total, hd = HPS, ht = healing total, r = your place in the damage list, n = sources in it }
+--   g/h = at most MAX_ROWS rows, largest first, yours always among them:
+--         { r = place in the list, n = name, c = classFilename, d = per second, t = total, me = true on yours,
+--           s = share of the whole list in whole percent: only when nothing in that list is hidden }
+--   hid = rows left out because they still read secret (the app shows no shares while any is)
+-- THE THOR'S CPU: no OnUpdate. A TICK-second ticker runs only between PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED, reading two
+-- sessions (damage, healing) and only your own row's fields. Out of a fight the meter's events wake ONE coalesced read (SOON).
+-- A document goes out only when its JSON changed; the core heartbeat re-sends the last one inside its own flush (no push of its own).
+-- READ-ONLY: no frame shown, no key bound, no setting of the game's written, no slash command.
+--
+-- WHY HERE, AT THE END OF AURAS.LUA: the project's rule (PARTY_BUILD.md: "no new add-on file and no .toc edit"; a file added to
+-- a .toc list is, as far as we know, only read at a full client start, not at a /reload). Its own `do ... end` block, so it adds
+-- no top-level local (this file has 43 of Lua's 200) and none of its names meets the buff list's; it shares only WC, CALL,
+-- isPlain and RIDE from the top of this file.
+do
+    local DV = "d5"            -- bump on every change; the app logs it, so a stale build is visible
+                               -- d5 (2026-11-28, onto 1.0.43): in a fight your own row's numbers read secret too (the Thor), so the
+                               -- fight line carries your place (found by isLocalPlayer alone) and the fight's length (`dur`);
+                               -- d4 (2026-11-27, onto 1.0.42): a client with no meter says 'off' at a fight's start and runs no
+                               -- ticker; every event runs inside one pcall (nothing here can break the buff list's frames);
+                               -- d3: a stale session (6 h or longer) is no fight at all ('none': the module hides; the Thor showed
+                               -- "0  102  100%" of it); d2: a session over 6 h has no length (the Thor, 17:02: 4264597 s after a login)
+    local TICK = 1.0           -- seconds between in-fight reads of your own row
+    local MAX_ROWS = 10        -- rows per list after a fight: a party and its pets, a raid's top ten (and you)
+    local RETRY = { 0.5, 1.5, 3.5, 7.5 }    -- after a fight's end: read again at these seconds while any row still reads secret
+    local SOON = 1.0           -- out of a fight, the meter's events coalesce into one read this long after the first
+    local NAME_MAX = 40
+
+    -- ---------------------------------------------------------------- safe reads
+
+    -- a plain, finite number, else nil (type() first: it is the one operation measured safe on a secret)
+    local function num(v)
+        if type(v) ~= "number" or not isPlain(v) then return nil end
+        if v ~= v or v == math.huge or v == -math.huge then return nil end
+        return v
+    end
+    local function whole(v) v = num(v); if v then return math.floor(v + 0.5) end end
+    local function str(v)
+        if type(v) ~= "string" or not isPlain(v) or v == "" then return nil end
+        return v:sub(1, NAME_MAX)
+    end
+    -- the game hid it (present, not plain): such a row is counted, never read further
+    local function hidden(v) return type(v) ~= "nil" and not isPlain(v) end
+
+    -- the meter and its enums, or nil + why. Looked up on each call: a handful of table reads, all inside one pcall.
+    local function meter()
+        local ok, dm, cur, dmg, heal = pcall(function()
+            local E = Enum
+            return C_DamageMeter, E.DamageMeterSessionType.Current, E.DamageMeterType.DamageDone, E.DamageMeterType.HealingDone
+        end)
+        if not ok or type(dm) ~= "table" or type(dm.GetCombatSessionFromType) ~= "function"
+           or type(cur) == "nil" or type(dmg) == "nil" then
+            return nil, "api"
+        end
+        if type(dm.IsDamageMeterAvailable) == "function" then
+            local okA, avail = CALL(dm.IsDamageMeterAvailable)
+            if okA and isPlain(avail) and avail == false then return nil, "unavailable" end
+        end
+        return dm, cur, dmg, heal
+    end
+
+    -- One session's list, walked INSIDE the caller's pcall. ownOnly (in a fight): only your row's fields are read; every other row is
+    -- counted (its place is the engine's rank) and never touched.
+    local function walk(s, ownOnly)
+        local out = { n = 0, rows = {}, hid = 0, sum = 0 }
+        local srcs = s.combatSources
+        if type(srcs) ~= "table" then return out end
+        local n = #srcs
+        out.n = n
+        for i = 1, n do
+            local src = srcs[i]
+            if type(src) == "table" then
+                local own = src.isLocalPlayer
+                own = isPlain(own) and own == true
+                if own then out.mine = i end        -- d5: your place, known even while your row's numbers read secret
+                if own or not ownOnly then
+                    local name, t = src.name, src.totalAmount
+                    if hidden(name) or hidden(t) then
+                        out.hid = out.hid + 1
+                    else
+                        local row = { r = i, n = str(name), c = str(src.classFilename), t = whole(t), d = whole(src.amountPerSecond) }
+                        if own then row.me = true end
+                        out.rows[#out.rows + 1] = row
+                        out.sum = out.sum + (row.t or 0)        -- plain totals only: the share's whole
+                    end
+                end
+            end
+        end
+        return out
+    end
+
+    -- kind's Current session read and walked; nil when the game gave no session. A walk that threw (the whole list still secret
+    -- right after a fight) is ONE hidden row, so the after-fight read tries again.
+    local function read(dm, cur, kind, ownOnly)
+        if type(kind) == "nil" then return nil end
+        local ok, s = CALL(dm.GetCombatSessionFromType, cur, kind)
+        if not ok or type(s) ~= "table" then return nil end
+        local okW, r = pcall(walk, s, ownOnly)
+        if not okW then return { n = 0, rows = {}, hid = 1 } end
+        return r
+    end
+
+    local MAX_FIGHT_S = 6 * 3600
+    -- the game's own length of the session (nil when it does not say)
+    local function rawDuration(dm, cur)
+        if type(dm.GetSessionDurationSeconds) ~= "function" then return nil end
+        local ok, d = CALL(dm.GetSessionDurationSeconds, cur)
+        return ok and num(d) or nil
+    end
+    local function duration(dm, cur)
+        local d = rawDuration(dm, cur)
+        -- d2 (the first Thor run, 2026-11-08 17:02): after a login the game's "current" session said 4264597 s (49 days) - its
+        -- start is not this fight's; a fight is never 6 hours, so such a length is no length (the app draws no clock)
+        if d and d > 0 and d < MAX_FIGHT_S then return math.floor(d + 0.5) end
+    end
+
+    -- your own numbers from the two lists, or nil when you are in neither; d5: your place in the damage list even while your row's
+    -- numbers read secret (a fight on the Thor), so the fight line can say "2nd of 5"
+    local function mine(d, h)
+        local me, any = {}, false
+        if d then
+            me.n = d.n
+            if d.mine then me.r = d.mine; any = true end
+            for _, r in ipairs(d.rows) do
+                if r.me then me.d, me.t, me.r = r.d, r.t, r.r; any = true; break end
+            end
+        end
+        if h then
+            for _, r in ipairs(h.rows) do
+                if r.me and (r.t or 0) > 0 then me.hd, me.ht = r.d, r.t; any = true; break end
+            end
+        end
+        if any then return me end
+    end
+
+    -- a list for the app: rows with an amount (yours always), the first MAX_ROWS, yours in the last place when it ranks below them.
+    -- Each row's SHARE (s, a whole percent) of the WHOLE list, worked out here because only this side sees every row (the app gets the
+    -- first MAX_ROWS); and only when nothing in that list is hidden, so a share is never of a partial whole.
+    local function rowsOf(res)
+        local rows = {}
+        if not res then return rows end
+        local all = (res.hid == 0 and res.sum > 0) and res.sum or nil
+        for _, r in ipairs(res.rows) do
+            if r.me or (r.t or 0) > 0 then
+                if all then r.s = math.floor((r.t or 0) * 100 / all + 0.5) end
+                rows[#rows + 1] = r
+            end
+        end
+        if #rows <= MAX_ROWS then return rows end
+        local out = {}
+        for k = 1, MAX_ROWS do out[k] = rows[k] end
+        for k = MAX_ROWS + 1, #rows do
+            if rows[k].me then out[MAX_ROWS] = rows[k]; break end
+        end
+        return out
+    end
+
+    -- ---------------------------------------------------------------- the document
+
+    local lastJson = nil
+
+    -- sent (and pushed) only when it differs from the last one sent
+    local function dmEmit(doc)
+        doc.type, doc.v = "dmeter", DV
+        local json = WC.encode(doc)
+        if json == lastJson then return false end
+        lastJson = json
+        WC.send(json)
+        if type(WC.push) == "function" then WC.push() end
+        return true
+    end
+
+    local fighting = false
+    local ticker = nil
+    local gen = 0                  -- the fight's number: a retry scheduled for an earlier one does nothing
+    local soonQueued = false
+
+    -- IN A FIGHT: your own row (damage and healing), the others only counted
+    local function fightTick()
+        if not fighting then return end
+        local dm, cur, dmg, heal = meter()
+        if not dm then return dmEmit({ st = "off", why = cur }) end
+        local d = read(dm, cur, dmg, true)
+        local h = read(dm, cur, heal, true)
+        return dmEmit({ st = "fight", me = mine(d, h), dur = duration(dm, cur) })
+    end
+
+    -- OUT OF A FIGHT: the whole list. [try] = which RETRY this is (nil = no retries: a coalesced event read)
+    local function settle(try)
+        if fighting then return end
+        local dm, cur, dmg, heal = meter()
+        if not dm then return dmEmit({ st = "off", why = cur }) end
+        local d = read(dm, cur, dmg, false)
+        local h = read(dm, cur, heal, false)
+        local hid = (d and d.hid or 0) + (h and h.hid or 0)
+        local g, hl = rowsOf(d), rowsOf(h)
+        -- the healing list only when someone healed (a solo warrior's is empty)
+        local healed = false
+        for _, r in ipairs(hl) do if (r.t or 0) > 0 then healed = true; break end end
+        -- d3: a session the game says is 6 h or longer is not a fight of this play (the Thor after a login: 49 days, an old
+        -- fight's 102 damage at 0 a second): nothing to show until a real fight rolls the session over
+        local raw = rawDuration(dm, cur)
+        if (#g == 0 and not healed and hid == 0) or (raw and raw >= MAX_FIGHT_S) then
+            dmEmit({ st = "none" })
+        else
+            dmEmit({ st = "done", me = mine(d, h), g = g[1] and g or nil, h = healed and hl or nil, dur = duration(dm, cur),
+                   hid = hid > 0 and hid or nil })
+        end
+        -- the declassification lags the regen: while anything still reads secret, look again (a bounded few times)
+        if hid > 0 and try and try < #RETRY then
+            local mineGen = gen
+            C_Timer.After(RETRY[try + 1] - (RETRY[try] or 0), function()
+                if mineGen == gen and not fighting then pcall(settle, try + 1) end
+            end)
+        end
+    end
+
+    local function startFight()
+        gen = gen + 1
+        fighting = true
+        -- d4: a client with no meter says so at once and keeps no ticker for the fight
+        local dm, why = meter()
+        if not dm then return dmEmit({ st = "off", why = why }) end
+        -- no read on the edge itself: "Current" may not have rolled to the new fight yet (EllesmereUI's note on its timer), and the last
+        -- fight's numbers must not show as this one's. The app switches to the fight line at once; the ticker fills it a TICK later.
+        dmEmit({ st = "fight" })
+        if not ticker then ticker = C_Timer.NewTicker(TICK, function() pcall(fightTick) end) end
+    end
+
+    local function endFight()
+        fighting = false
+        if ticker then pcall(ticker.Cancel, ticker); ticker = nil end
+        gen = gen + 1
+        pcall(settle, 0)
+    end
+
+    -- the meter's data changed out of a fight (you died and the group fights on, a reset, a late session): one read SOON after the first
+    local function dmSoon()
+        if fighting or soonQueued then return end
+        soonQueued = true
+        C_Timer.After(SOON, function()
+            soonQueued = false
+            if not fighting then pcall(settle, nil) end
+        end)
+    end
+
+    local function inCombat()
+        local ok, c = CALL(InCombatLockdown)
+        return ok and isPlain(c) and c == true
+    end
+
+    -- the Combat restriction's own type, when the client names it (else every lift counts: a read out of a fight is cheap)
+    local function combatLift(rType)
+        local ok, want = pcall(function() return Enum.AddOnRestrictionType.Combat end)
+        if not ok or type(want) == "nil" then return true end
+        return isPlain(rType) and rType == want
+    end
+
+    local function onEvent(e, a1)
+        if e == "PLAYER_REGEN_DISABLED" then
+            if not fighting then startFight() end
+        elseif e == "PLAYER_REGEN_ENABLED" then
+            if fighting then endFight() else pcall(settle, 0) end
+        elseif e == "PLAYER_ENTERING_WORLD" then
+            -- a /reload or a zone-in in the middle of a fight: PLAYER_REGEN_DISABLED does not fire again
+            if inCombat() then
+                if not fighting then startFight() end
+            elseif fighting then
+                endFight()
+            else
+                pcall(settle, nil)
+            end
+        elseif e == "ADDON_RESTRICTION_STATE_CHANGED" then
+            -- the exact moment the list reads plain again (fired after the restriction lifts)
+            if not fighting and not inCombat() and combatLift(a1) then pcall(settle, nil) end
+        else
+            dmSoon()             -- DAMAGE_METER_*: ignored in a fight (the ticker reads), one coalesced read out of it
+        end
+    end
+    local dmFrame = CreateFrame("Frame")
+    dmFrame:SetScript("OnEvent", function(_, e, a1) pcall(onEvent, e, a1) end)
+
+    -- RegisterEvent RETURNS a boolean on this client: an event this build does not have is reported, not guessed (as Core does)
+    local WANT = { "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "DAMAGE_METER_COMBAT_SESSION_UPDATED",
+                   "DAMAGE_METER_CURRENT_SESSION_UPDATED", "DAMAGE_METER_RESET", "ADDON_RESTRICTION_STATE_CHANGED" }
+    local missing = {}
+    for _, e in ipairs(WANT) do
+        local ok, registered = pcall(function() return dmFrame:RegisterEvent(e) end)
+        if not ok or registered == false then missing[#missing + 1] = e end
+    end
+    if #missing > 0 then
+        pcall(function() WC.send(WC.encode({ type = "cap", dmeter = DV, missingEvents = missing })) end)
+    end
+
+    -- RIDE THE CORE HEARTBEAT (as the buff list above does): the last document again inside the snapshot's own flush, so the app gets it
+    -- back after the log rotates. Nothing is read for it.
+    if type(WC.snapshot) == "function" and type(hooksecurefunc) == "function" then
+        hooksecurefunc(WC, "snapshot", function(reason)
+            if RIDE[reason] and lastJson then pcall(WC.send, lastJson) end
+        end)
+    end
+end

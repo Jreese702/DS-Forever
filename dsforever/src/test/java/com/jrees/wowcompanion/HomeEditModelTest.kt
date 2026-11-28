@@ -518,14 +518,16 @@ class HomeEditModelTest {
      *  HomeEditBandTest) - none movable, none removable - and the 1518 stops keep the motion keys they had (their wiggle phases and paces) */
     @Test fun theBandHasNoMovingStopsAndTheKeysStay() {
         assertEquals(listOf("CHAT", "MAP", "QUEST", "DIVIDER", "CAST", "PARTY", "PLUS", "ROOMS", "DONE", "PAD_PEN", "FACE_PEN", "LOOK",
-            "EXTRAS", "FIGHT_PEN", "FIGHT", "PARTY_PEN"), EditStop.values().map { it.name })
+            "EXTRAS", "FIGHT_PEN", "FIGHT", "PARTY_PEN", "METER"), EditStop.values().map { it.name })
         // (party sizing, 2026-11-23: the party list's pencil on the one key left free under 16)
-        assertEquals("the party list keeps the key it wiggled on in 1518", listOf(2, 3, 4, 5, 6, HomeEditMotion.PARTY, 7, 8, 13, 9, 11, 12, 14, 1, 15, 0),
-            EditStop.values().map { it.key })
+        // (the damage meter, a player's 2026-11-08: none was left under 16 - its own after the extras')
+        assertEquals("the party list keeps the key it wiggled on in 1518", listOf(2, 3, 4, 5, 6, HomeEditMotion.PARTY, 7, 8, 13, 9, 11, 12, 14, 1, 15, 0,
+            HomeEditMotion.METER), EditStop.values().map { it.key })
         assertEquals(EditStop.values().size, EditStop.values().map { it.key }.toSet().size)
         assertTrue(HomeEditModel.GONE_CHECKED.containsAll(setOf(EditStop.QUEST, EditStop.CAST, EditStop.PARTY)))
         assertTrue("no band piece moves", EditStop.values().filter { it.band }.none { it.movable || it.removable })
-        assertTrue("no key is a room's", EditStop.values().none { it.key >= HomeEditMotion.roomKey(0) })
+        assertTrue("no key is a room's", EditStop.values().none { it.key in HomeEditMotion.roomKey(0)..HomeEditMotion.PLUS_ROOM })
+        assertTrue("no key is an extra's", EditStop.values().none { it.key in HomeEditMotion.extraKey(0)..HomeEditMotion.PLUS_EXTRA })
     }
 
     // ---------------------------------------------------------------- the party list (after 1518, the user's ruling 2026-11-22)
