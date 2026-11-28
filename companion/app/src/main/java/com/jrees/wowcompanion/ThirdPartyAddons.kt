@@ -367,6 +367,13 @@ object ThirdPartyAddons {
     internal fun sane(p: Pkg, size: Long): Boolean = size in 1..minOf(p.bytes * GROW, MAX_PKG)
     const val GROW = 4L
     const val MAX_PKG = 4_000_000_000L
+    /**
+     * The most package [p] may unpack to: its zip x1.5 + 50 MB (an audio pack barely compresses), or x[UNPACK_RATIO] for a package of
+     * text and uncompressed textures, never past [MAX_PKG]; more is refused as a zip bomb. The first rule alone refused Manners on the
+     * Thor (2026-11-28): its .tga textures unpack 5.5x (1.12.6: 16.3 MB -> 89.4 MB; 1.14.0: 17.5 MB -> 93.4 MB, both measured).
+     */
+    internal fun unpackMax(p: Pkg): Long = minOf(maxOf(p.bytes * 3 / 2 + 50_000_000L, p.bytes * UNPACK_RATIO), MAX_PKG)
+    const val UNPACK_RATIO = 8L
     /** at most every [CHECK_MS] per repo (GitHub's unauthenticated API allows 60 calls an hour; QuestieDB's rhythm) */
     const val CHECK_MS = DependencyAddons.RECHECK_MS
     /** "Updated" stays on the row this long after a newer version went in */
@@ -381,7 +388,13 @@ object ThirdPartyAddons {
         val v = fo.tag.matchEntire(tag)?.groupValues?.get(1) ?: return null
         if (fo.asset.matchEntire(asset)?.groupValues?.get(1) != v || !sha.matches(SHA) || !sane(pin, bytes)) return null
         if (!newer(pin, tag, pin.tag) || heldTag(a, key) == tag) return null
-        return Pkg(tag, asset, bytes, sha, pin.folders.take(1), follow = fo, former = pin.former)
+        val pkg = Pkg(tag, asset, bytes, sha, pin.folders.take(1), follow = fo, former = pin.former)
+        // nothing of ours in yet and this release could not go in (the Thor, 2026-11-28: Manners 1.14.0 failed to unpack, and its failure
+        // stood in front of the pin, so nothing went in at all): the PIN goes in first. Once it is in, this release is an update like
+        // any other: tried again, and if it fails again, "could not go in" with the row's Try again while the pin stays in use
+        val st = state(a, key)
+        if (st.optString("in").isEmpty() && st.optString("failed") == sig(pkg)) return null
+        return pkg
     }
     @Synchronized private fun stateObj(k: String): JSONObject? {
         val f = dir?.let { File(it, "state.json") }
@@ -1037,7 +1050,7 @@ object ThirdPartyAddons {
                 // the Settings row says how far it is (it read "Downloaded: goes in when the game next starts" through the whole unpack)
                 setLive(a, key, Status(Kind.DOWNLOADING, installRowLine(0), 0))
                 val pct0 = intArrayOf(-1)
-                val written = DependencyAddons.unpackResume(zipOf(p), staging, "", maxFiles = 40_000, maxBytes = p.bytes * 3 / 2 + 50_000_000,
+                val written = DependencyAddons.unpackResume(zipOf(p), staging, "", maxFiles = 40_000, maxBytes = unpackMax(p),
                     progress = { pct ->
                         progress?.invoke(pct)
                         if (pct != pct0[0]) { pct0[0] = pct; setLive(a, key, Status(Kind.DOWNLOADING, installRowLine(pct), pct)) }

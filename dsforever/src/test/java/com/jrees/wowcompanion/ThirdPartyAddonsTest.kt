@@ -424,6 +424,51 @@ class ThirdPartyAddonsTest {
         assertFalse("its download's room back", File(tmp, "private/dl/Test-1.1.zip").exists())
     }
 
+    /** THE UNPACK LIMIT (the Thor, 2026-11-28): Manners' .tga textures unpack 5.5x, past the old x1.5 + 50 MB alone, so neither its pin
+     *  nor its update could go in; an audio pack still fits; a zip that grows tenfold is still refused; nothing past MAX_PKG */
+    @Test fun theUnpackLimitFitsTexturesNotBombs() {
+        fun pkg(bytes: Long) = ThirdPartyAddons.Pkg("t/v1.0", "Test-1.0.zip", bytes, "a".repeat(64), listOf("TestA"))
+        assertTrue("Manners 1.12.6: 16.3 MB unpacks to 89.4 MB", ThirdPartyAddons.unpackMax(pkg(16_270_902)) >= 89_400_000)
+        assertTrue("Manners 1.14.0: 17.5 MB unpacks to 93.4 MB", ThirdPartyAddons.unpackMax(pkg(17_465_672)) >= 93_400_000)
+        assertTrue("Spoken Quests' 1.54 GB audio", ThirdPartyAddons.unpackMax(pkg(1_540_000_000)) >= 1_540_000_000)
+        assertTrue("tenfold is a bomb", ThirdPartyAddons.unpackMax(pkg(17_465_672)) < 17_465_672L * 10)
+        assertEquals(ThirdPartyAddons.MAX_PKG, ThirdPartyAddons.unpackMax(pkg(3_000_000_000)))
+    }
+
+    /** A NEWER RELEASE THAT CANNOT GO IN NEVER BLOCKS THE PIN (the Thor, 2026-11-28: Manners 1.14.0 failed to unpack on a fresh install
+     *  and its failure stood in front of the pin, so nothing went in): with nothing of ours in, the pin goes in first; then the newer
+     *  release is an update like any other, tried again at the next start */
+    @Test fun aNewerReleaseThatCannotGoInLetsThePinGoInFirst() {
+        val a = following(zipBytes); ThirdPartyAddons.ALL = listOf(a)
+        ThirdPartyAddons.noFetch = true
+        choices["t.core"] = true
+        val z = zip11
+        publish(rel("t/v1.1", "Test-1.1.zip", z) to z, rel("t/v1.0", "Test-1.0.zip", zipBytes) to null)
+        assertTrue("1.1 found before anything is in", ThirdPartyAddons.checkUpdates(force = true))
+        ThirdPartyAddons.fetchNow(a, "core")                                // the worker fetches the newest: 1.1
+        File(addons, "TestA").mkdirs(); File(addons, "TestA/TestA.toc").writeText("## Version: 0.9\n")
+        backupDir.parentFile.mkdirs(); backupDir.writeText("in the way")    // 1.1 cannot go in
+        ThirdPartyAddons.renameDir = { _, _ -> "refused" }
+        val first = ThirdPartyAddons.applyAtStart(game)
+        assertTrue(first, first.contains("Test skipped ("))
+        assertFalse("its failure does not stand in front of the pin", ThirdPartyAddons.anyFailed(a))
+        assertFalse("nothing of ours in", ThirdPartyAddons.coreInstalled(a))
+        // the obstacle gone: the pin is what counts now, fetched and in at the next start
+        backupDir.delete(); ThirdPartyAddons.renameDir = realRename
+        ThirdPartyAddons.fetchNow(a, "core")
+        val second = ThirdPartyAddons.applyAtStart(game)
+        assertTrue(second, second.contains("Test 1.0 installed"))
+        assertEquals("1.0", DependencyAddons.installedVersion(File(addons, "TestA")))
+        assertTrue(ThirdPartyAddons.coreInstalled(a))
+        // the pin in: 1.1 is an update again, tried at the next start (in now that nothing is in its way)
+        assertTrue(ThirdPartyAddons.updateDue(a, "core"))
+        ThirdPartyAddons.fetchNow(a, "core")
+        Thread.sleep(1100)                                                  // a new backup stamp
+        val third = ThirdPartyAddons.applyAtStart(game)
+        assertTrue(third, third.contains("Test 1.1 installed"))
+        assertEquals("1.1", DependencyAddons.installedVersion(File(addons, "TestA")))
+    }
+
     /** "Up to date": GitHub asked lately and nothing newer than the version in; a pinned-only add-on says nothing */
     @Test fun upToDateWhenNothingNewer() {
         val a = installed10()
