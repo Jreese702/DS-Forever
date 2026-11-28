@@ -288,6 +288,9 @@ object HoldCast {
             t0.getOrElse(pos) { -1L }.let { it >= 0L && now - it >= ring[pos] } && !firedNow(pos) &&
                 (pendAt.getOrElse(pos) { -1L } < 0L || waiting(pos, now))
 
+        /** fix/charge-ring: when the button held at [pos] went down (uptime ms), -1 when none */
+        fun pressedAt(pos: Int): Long = t0.getOrElse(pos) { -1L }
+
         /** the layer the held button at [pos] was pressed on, -1 when none */
         fun layerOf(pos: Int): Int = if (t0.getOrElse(pos) { -1L } >= 0L) lay[pos] else -1
 

@@ -799,14 +799,23 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         if (ba > 0.004f) {
             val bs = if (ba < 1f) c.saveLayerAlpha(bx - 2f * r, by - 2f * r, bx + 2f * r, by + 2f * r, (255 * ba).toInt()) else -1
             HoldArt.badge(c, bx, by, r, icon, sw, lit = ch >= 0f, filter = hst?.let { HoldArt.stateFilter(it.u, it.m, it.r) })
-            // its glowing ring rides with it, fading as it grows (the checked face's gold ring takes over)
-            val ra = HoldMorph.ringAlpha(tm)
-            if (ch >= 0f && ra > 0.004f) {
-                val rs = if (ra < 1f) c.saveLayerAlpha(bx - 2f * r, by - 2f * r, bx + 2f * r, by + 2f * r, (255 * ra).toInt()) else -1
-                HoldArt.chargeRing(c, bx, by, r, ch, charged)
+            if (bs >= 0) c.restoreToCount(bs)
+        }
+        // fix/charge-ring (the user on test 1540: "So for some reason with the new hold to cast animation we removed the charge up
+        // circle?"): THE CHARGE RING IS THE HOLD'S, not the morph's (1540 drew it inside the badge's fade and faded it by the morph: with
+        // the button's last takeover still on the big face the badge is that face - no ring at all while held again). While the press
+        // FILLS it is drawn round the badge's corner at its own size in full - int/1539's look, whatever the morph is doing; from the
+        // fill (charged, and the takeover THIS press's fill started: not a previous one still on the face) it rides the moving circle
+        // and hands its gold to the checked face's ring as that fades in (1 - its share, [HoldMorph.faceShare])
+        if (ch >= 0f) {
+            val t = HoldCast.takeover
+            val own = charged && t.pos == pos && t.startedAt >= now - (up - w.pressedAt(pos))
+            if (!own) HoldArt.chargeRing(c, cbx, cby, cr, ch, charged)
+            else if (ba > 0.004f) {
+                val rs = if (ba < 1f) c.saveLayerAlpha(bx - 2f * r, by - 2f * r, bx + 2f * r, by + 2f * r, (255 * ba).toInt()) else -1
+                HoldArt.chargeRing(c, bx, by, r, ch, true)
                 if (rs >= 0) c.restoreToCount(rs)
             }
-            if (bs >= 0) c.restoreToCount(bs)
         }
         if (sw > 0f) next = min(next, 33L)
         if (tm > 0f || HoldCast.takeover.morphing(now)) next = min(next, HoldCast.takeover.morphNextMs(now))

@@ -67,10 +67,6 @@ class HoldMorph(private val inMs: Long = IN_MS, private val outMs: Long = OUT_MS
         const val TAP_SHRINK = 0.4f
         /** the face's share of the moving circle's look at morph [m] (0 = all badge, 1 = all checked face) */
         fun faceShare(m: Float): Float = smooth(FACE_FROM, FACE_TO, m)
-        /** the charge ring rides the moving circle but fades as it grows (gone by this morph: its gold would be too heavy at the face's
-         *  size; the checked face's own gold ring takes over) */
-        const val RING_TO = 0.7f
-        fun ringAlpha(m: Float): Float = 1f - smooth(0f, RING_TO, m)
         /** the tap spell's scale and alpha at morph [m] */
         fun tapScale(m: Float): Float = 1f - TAP_SHRINK * m.coerceIn(0f, 1f)
         fun tapAlpha(m: Float): Float = 1f - m.coerceIn(0f, 1f)

@@ -2,6 +2,16 @@
 -- nbar1 (issue #195 "Adaptative layout for action bars port to main screen", the user 2026-11-12: a "Nintendo" choice next to On / Off /
 -- Dynamic for the top screen's action bar, DS Forever's Nintendo-layout bar REPLACING the stock one in the same spot, the live layer
 -- only, cooldown + charge sweeps by the duration-object route with a dim fallback): WC.nbar / WC.nbarSet, at "THE NINTENDO BAR" below.
+-- nbar33 THE USER'S PICKS ON nbar32 (2026-11-28): (1) "match the bottom" - the same button held again while its takeover has the face:
+-- the badge comes back to its corner (its size, alpha 1, brown) with its filling ring (b.hpeel; the face stays), and at the fill it
+-- runs the morph into the face again (b.hbm: the badge's own clock, the face untouched); (2) the ring FADES OUT quickly as it grows -
+-- gone by NB.HOLD_RING_FADE (0.4) of the badge's morph, the gold casting ring takes over.
+-- nbar32 THE CHARGE RING IS THE HOLD'S (fix/charge-ring, 2026-11-28; the user on test 1540: "So for some reason with the new hold to
+-- cast animation we removed the charge up circle?"): nbar31 had tied the ring (hb.ring) to the morph - scaled with the badge and its
+-- alpha (1 - the face's) x (1 - smooth(m / 0.7)), gone by 0.7 of the morph, so the full ring vanished as the fill started it. Now
+-- NB.ringPlace: while a press FILLS it stays round the badge's corner at its own size, alpha 1 (int/1539's look, whatever the morph);
+-- from the fill (charged) it rides the growing badge in full and hands its gold to the checked face's ring as that fades in (1 - the
+-- face's alpha); home: hidden, alpha 1, its own size. Only our plain frame's points / scale / alpha.
 -- nbar31 THE HOLD MORPH (feat/hold-morph, 2026-11-27; the user: "I want there to be a slick transition on a button hold, I want the
 -- button hold to transition that small circle into the big one and then back after the cast is complete or canceled"): when a hold's
 -- takeover starts (the fill, or the release) the small hold badge GROWS and MOVES from its corner into the big face (NB.HOLD_MORPH_IN
@@ -2635,7 +2645,7 @@ end
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar31", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar33", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -2689,7 +2699,7 @@ NB.HOLD_OUT = { [0] = { -1, -1 }, [1] = { -1, 1 }, [2] = { 1, 1 } }          -- 
 -- the tap's art this much smaller at the full morph
 NB.HOLD_MORPH_IN, NB.HOLD_MORPH_OUT, NB.HOLD_MORPH_FACE, NB.HOLD_TAP_SHRINK = 0.18, 0.2, 0.6, 0.4
 NB.HOLD_BROWN = { 110 / 255, 89 / 255, 66 / 255 }
-NB.HOLD_RING_TO = 0.7                                                   -- nbar31: the charge ring gone by this morph (Home's RING_TO)
+NB.HOLD_RING_FADE = 0.4                                                 -- nbar33: the riding charge ring gone by this much of the morph
 function NB.holdSpot(b, lay)
     local a = (lay == "swap" and NB.AT_SWAP[b.p]) or NB.AT[b.p]
     local k = (a[2] == 1 and 0) or (a[1] == 1 and 2) or 1                  -- top / up; right; left / bottom / down
@@ -2839,7 +2849,7 @@ function NB.holdShow(b, set, page)
     local hb = NB.holdBadge(b)
     local x, y = NB.holdSpot(b, NB.layout())
     b.hbx, b.hby, b.hbAt = x, y, nil                                    -- nbar31: its corner; the morph places it (NB.hbPlace)
-    NB.hbPlace(b, b.hmV or 0)
+    NB.hbPlace(b, b.hbV or b.hmV or 0)                                  -- (nbar33: the badge's own value)
     b.hold = e
     -- nbar25 (the user on test 1532: "... so its not confusing"): always the hold spell on its badge - while its takeover has the face the
     -- badge FADES OUT (NB.holdOver: 1 - the face's alpha), never the tap spell on it (nbar21's swap retired)
@@ -2873,7 +2883,7 @@ function NB.holdLook(b, e)
     hb.icon:SetVertexColor(sh[1], sh[2], sh[3])
     b.hlook = look
     b.hrange = r ~= 0
-    local dc = NB.discCol(b.hmV or 0)                                    -- nbar31: brown at rest, gold as it grows into the face
+    local dc = NB.discCol(b.hbV or b.hmV or 0)                                    -- nbar31: brown at rest, gold as it grows into the face
     pcall(hb.disc.SetColorTexture, hb.disc, dc[1], dc[2], dc[3], 1)
 end
 -- the router ran a hold spell at game position [pos] (PadMap's post-click on the kept press's release): THE TAKEOVER starts
@@ -2980,6 +2990,7 @@ end
 function NB.holdOver(b, now)
     local o = b.hto
     if not o then
+        b.hpeel, b.hbm, b.hbmAt = nil, nil, nil                                       -- nbar33: no takeover, no badge of its own
         if b.hm then b.hm = nil; NB.morphApply(b, 0) end                -- nbar31: a morph left over: home
         return
     end
@@ -2990,6 +3001,7 @@ function NB.holdOver(b, now)
     if a <= 0 then
         b.hto = nil
         b.hm = nil
+        b.hpeel, b.hbm, b.hbmAt = nil, nil, nil                                       -- nbar33
         NB.morphApply(b, 0)                                             -- nbar31: the badge home, the tap back in full
         NB.holdFace(b, false)
         if b.hb and b.hold then NB.paint(b.hb.icon, NB.holdIcon(b.hold)) end      -- the badge: the hold spell
@@ -3035,8 +3047,8 @@ function NB.discCol(m)
     local c0, c1 = NB.HOLD_BROWN, NB.HOLD_GOLD
     return { c0[1] + (c1[1] - c0[1]) * m, c0[2] + (c1[2] - c0[2]) * m, c0[3] + (c1[3] - c0[3]) * m }
 end
--- the badge (and its glowing ring, anchored to it) at morph [m]: from its corner (b.hbx / b.hby) into the middle, scaled from its own
--- size to the face's icon (SetScale on OUR plain frames; the point's offset is in the scaled frame's own units)
+-- the badge at morph [m]: from its corner (b.hbx / b.hby) into the middle, scaled from its own size to the face's icon (SetScale on
+-- OUR plain frames; the point's offset is in the scaled frame's own units). nbar32: its charge ring is placed by NB.ringPlace
 function NB.hbPlace(b, m)
     local hb = b.hb
     if not hb then return end
@@ -3044,12 +3056,37 @@ function NB.hbPlace(b, m)
     if b.hbS ~= s then
         b.hbS = s
         pcall(hb.SetScale, hb, s)
-        if hb.ring then pcall(hb.ring.SetScale, hb.ring, s) end
     end
-    if b.hbAt == m then return end
-    b.hbAt = m
-    pcall(hb.ClearAllPoints, hb)
-    hb:SetPoint("CENTER", b, "CENTER", (b.hbx or 0) * (1 - m) / s, (b.hby or 0) * (1 - m) / s)
+    if b.hbAt ~= m then
+        b.hbAt = m
+        pcall(hb.ClearAllPoints, hb)
+        hb:SetPoint("CENTER", b, "CENTER", (b.hbx or 0) * (1 - m) / s, (b.hby or 0) * (1 - m) / s)
+    end
+    NB.ringPlace(b)
+end
+-- nbar32 THE CHARGE RING IS THE HOLD'S (the user on test 1540: "... we removed the charge up circle?"): while a press FILLS the ring
+-- (hb.ring: our plain frame, a child of the bar, not of the badge) sits round the badge's CORNER at its own size and alpha 1 - int/1539's
+-- look, whatever the morph is doing; from the fill (charged) it rides the moving badge (its centre, its scale) in full and hands its
+-- gold to the checked face's ring as that fades in (b.hfa: the face's alpha); hidden, it waits on the badge at alpha 1. Set on a change
+function NB.ringPlace(b)
+    local hb = b.hb
+    local rg = hb and hb.ring
+    if not rg then return end
+    -- (riding only once THIS press's fill started the takeover - a previous one still easing on the face is not its)
+    -- nbar33: or the badge's own morph this press's fill started over a takeover still on the face (b.hbm)
+    local own = rg.charged and b.hdAt and ((b.hto and b.hto.t >= b.hdAt) or b.hbmAt == b.hdAt)
+    local fill = rg.on == true and not own
+    if rg.place ~= fill or (fill and (rg.px ~= b.hbx or rg.py ~= b.hby)) then
+        rg.place, rg.px, rg.py = fill, b.hbx, b.hby
+        pcall(rg.ClearAllPoints, rg)
+        if fill then rg:SetPoint("CENTER", b, "CENTER", b.hbx or 0, b.hby or 0)
+        else rg:SetPoint("CENTER", hb, "CENTER", 0, 0) end
+    end
+    local s = fill and 1 or (b.hbS or 1)
+    if rg.sc ~= s then rg.sc = s; pcall(rg.SetScale, rg, s) end
+    -- nbar33 (the user's pick: "FADE the charge ring out quickly as it grows"): gone by NB.HOLD_RING_FADE of the badge's morph
+    local a = (fill or not rg.on) and 1 or (1 - (b.hfa or 0)) * (1 - NB.smooth((b.hbV or 0) / NB.HOLD_RING_FADE))
+    if rg.al ~= a then rg.al = a; pcall(rg.SetAlpha, rg, a) end
 end
 -- the tap's icon at morph [m]: smaller (its box inset) and fading out; its cooldown sweeps follow it (anchored to it)
 function NB.iconAlpha(b) return (b.ia or 1) * (b.tapK or 1) end
@@ -3070,16 +3107,39 @@ function NB.morphApply(b, m)
     b.hmV = m
     local fa = (m <= NB.HOLD_MORPH_FACE) and 0 or NB.smooth((m - NB.HOLD_MORPH_FACE) / (1 - NB.HOLD_MORPH_FACE))
     if fa > 0 then NB.holdFace(b, true, fa) else NB.holdFace(b, false) end
+    -- nbar33: the BADGE's own value - at its corner while a press held again over the takeover fills (b.hpeel), then its own way
+    -- back into the face from that press's fill (b.hbm); never past the takeover's own (it goes home with it)
+    local mb = m
+    if b.hpeel then mb = 0
+    elseif b.hbm then
+        mb = math.min(m, NB.morphVal(b.hbm, SN(GetTime) or 0))
+        if not NB.morphMoving(b.hbm, SN(GetTime) or 0) then b.hbm = nil end
+    end
+    b.hbV = mb
+    local fb = (mb <= NB.HOLD_MORPH_FACE) and 0 or NB.smooth((mb - NB.HOLD_MORPH_FACE) / (1 - NB.HOLD_MORPH_FACE))
     local hb = b.hb
     if hb then
-        pcall(hb.SetAlpha, hb, 1 - fa)                                  -- the badge hands its look to the face as it lands
-        -- its glowing ring rides with it, fading as it grows (the checked face's gold ring takes over)
-        if hb.ring then pcall(hb.ring.SetAlpha, hb.ring, (1 - fa) * (1 - NB.smooth(m / NB.HOLD_RING_TO))) end
-        NB.hbPlace(b, m)
-        local dc = NB.discCol(m)
+        pcall(hb.SetAlpha, hb, 1 - fb)                                  -- the badge hands its look to the face as it lands
+        -- nbar32: its charge ring (NB.ringPlace, from NB.hbPlace) rides it from the fill (nbar33: fading out as it grows)
+        b.hfa = fb
+        NB.hbPlace(b, mb)
+        local dc = NB.discCol(mb)
         pcall(hb.disc.SetColorTexture, hb.disc, dc[1], dc[2], dc[3], 1)
     end
     NB.tapMorph(b, m)
+end
+-- nbar33 (the user's pick, "match the bottom"): the same button held again while its takeover has the face - its badge back at the
+-- corner with the filling ring while the press fills (the face stays), then the badge's own morph into the face from the fill (or
+-- from a release before it). [peel] = that press is filling now
+function NB.holdPeel(b, peel, now)
+    if peel and not b.hpeel then
+        b.hpeel, b.hbm = true, nil
+    elseif not peel and b.hpeel then
+        b.hpeel = nil
+        if b.hto then b.hbm, b.hbmAt = { from = 0, at = now, dir = 1 }, b.hdAt end
+    else return end
+    NB.morphs = true
+    if b.hto then NB.morphApply(b, b.hmV or 0) end
 end
 -- every frame while a takeover runs or a morph moves (NB.tick, before its 0.05 s poll): the morph at the frame's time
 function NB.morphFrame()
@@ -3118,13 +3178,17 @@ function NB.holdCharge(b, now, sure)
     local kept = type(WC.padMapKept) ~= "function" or WC.padMapKept(b.p) == true
     local frac, charged = nil, false
     -- (nbar22, the 1531 audit: only on the layer the press took - the router keeps that layer's press, its release runs that hold)
-    if b.hold and (not b.hto or b.hto.opt) and kept and t >= NB.HOLD_DELAY and hb:IsShown() and (b.hdSet == nil or b.hdSet == (NB.set or 1)) then
+    -- nbar33: or a press that came after the takeover started (the same button held again: its ring, as Home's)
+    local again = b.hto and not b.hto.opt and b.hdAt and b.hdAt > b.hto.t
+    if b.hold and (not b.hto or b.hto.opt or again) and kept and t >= NB.HOLD_DELAY and hb:IsShown() and (b.hdSet == nil or b.hdSet == (NB.set or 1)) then
         if b.hdReady or (t >= sure and not b.hdGame) then charged, frac = true, 1
         else frac = math.max(0, math.min(b.hdGame and NB.HOLD_GAME_MAX or 1, (t - NB.HOLD_DELAY) / math.max(0.01, sure - NB.HOLD_DELAY))) end
     end
     if not frac then
         if rg.on then rg.on = nil; rg.charged = nil; pcall(rg.cd.Clear, rg.cd); rg.full:Hide(); rg:Hide() end
         b.hcharge = 0
+        NB.holdPeel(b, false, now)                                      -- nbar33: a press held again let go before its fill
+        NB.ringPlace(b)                                                 -- nbar32: back on the badge, alpha 1
         return
     end
     if not rg.on then
@@ -3140,6 +3204,8 @@ function NB.holdCharge(b, now, sure)
         -- nbar30: the casting look at the fill, held (the takeover, opt: its own words follow it, a tap's word takes it back)
         if b.hdDown and not b.hto and type(WC.holdFired) == "function" then pcall(WC.holdFired, b.p, nil, true) end
     end
+    NB.holdPeel(b, again and not rg.charged or false, now)              -- nbar33: its badge at the corner while it fills
+    NB.ringPlace(b)                                                     -- nbar32: filling round the corner, from the fill on the badge
     local ga = charged and 0.95 or (0.25 + 0.55 * frac)
     -- nbar28: the glow's discs, the inner one at ga, the outer ones fainter (a soft edge)
     for i, g in ipairs(rg.glows or { rg.glow }) do pcall(g.SetAlpha, g, ga * (NB.HOLD_GLOW_A[i] or 1) * 0.6) end
