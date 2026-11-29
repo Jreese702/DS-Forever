@@ -31,7 +31,10 @@ import kotlin.math.abs
  *    Polestar and QoL switches - the design's section 5; Spoken's modules and stop rules). A line that cannot act now is not drawn (C10).
  *  - The labels are fitted one by one from Top's 25 px, as Top's band does (one short word per option, so none shrinks in English).
  *  - The status line says only state the value word does not (Restarting..., No Wi-Fi, No space), never what a setting does. No
- *    by-line (design section 5).
+ *    by-line (design section 5). NEWER VERSIONS (the user, 2026-11-29: "new version notices that can be updated from the apps addons"):
+ *    the status line carries ThirdPartyAddons.updateLine ("A newer version is out: Polestar 0.4.4 (you have 0.4.3.1)", "Polestar 0.4.4
+ *    is not tested by DS Forever", ...), and the band two lines of its own: "Not tested / by DS Forever" with Update (its size) while a
+ *    notice stands, "Tested version" with Go back once an Update was pressed. The Version under the label is the one in the game.
  *
  * The writes are the old rows' own (ThirdPartyAddons.setCore / setModule / setOption / retry, PolestarGuide.set, PolestarQol.set, the
  * host's Restart and add-on settings): only where and how they are drawn changed. Voice models and Imported keep their compact rows
@@ -97,7 +100,7 @@ object AddonCards {
     /** Polestar's QoL switches (per character: PolestarQol), in the old rows' order */
     val PQ = listOf(PolestarQol.QUEST to "Auto quest", PolestarQol.VENDOR to "Auto vendor", PolestarQol.REPAIR to "Auto repair")
 
-    /** something of [a] is downloaded and waits for the game to start again */
+    /** something of [a] is downloaded and waits for the game to start again (a pressed Update, a way back too) */
     fun waitsForStart(a: ThirdPartyAddons.Addon): Boolean =
         a.pkgs().any { (k, _) -> ThirdPartyAddons.status(a, k).kind == ThirdPartyAddons.Kind.DOWNLOADED } ||
             ThirdPartyAddons.status(a, "core").kind == ThirdPartyAddons.Kind.REMOVING
@@ -122,7 +125,7 @@ object AddonCards {
         if (a.base) {
             // the quest guide's own On / Off (PolestarGuide; none lit while not asked yet); its download's % under the label
             val g = Settings.polestarGuide
-            out += Line("core", "Quest guide", if (pct >= 0) "$pct%" else a.version, listOf("On", "Off"),
+            out += Line("core", "Quest guide", if (pct >= 0) "$pct%" else ThirdPartyAddons.versionNow(a), listOf("On", "Off"),
                 when (g) { PolestarGuide.ON -> 0; PolestarGuide.OFF -> 1; else -> -1 })
             if (failed) out += Line("retry", "", null, listOf("Try again"), action = true)
         } else {
@@ -134,8 +137,16 @@ object AddonCards {
                 wanted -> "Cancel"                                                  // waiting / downloaded
                 else -> "Install"
             }
-            out += if (act != null) Line("core", "Version", a.version, listOf(act), action = true, armed = armedOut && installed && wanted)
-                   else Line("core", "Version", a.version, listOf(""), bar = pct)
+            val ver = ThirdPartyAddons.versionNow(a)
+            out += if (act != null) Line("core", "Version", ver, listOf(act), action = true, armed = armedOut && installed && wanted)
+                   else Line("core", "Version", ver, listOf(""), bar = pct)
+        }
+        // newer versions (2026-11-29): the player's Update (marked not tested by DS Forever; only on the press does anything download),
+        // and once pressed, the way back to the version DS Forever tested
+        if (installed && wanted) {
+            if (ThirdPartyAddons.notices(a).isNotEmpty())
+                out += Line("update", "Not tested", "by DS Forever", listOf("Update (${ThirdPartyAddons.size(ThirdPartyAddons.updateMb(a))})"), action = true)
+            if (ThirdPartyAddons.updateTaken(a)) out += Line("goback", "Tested version", a.version, listOf("Go back"), action = true)
         }
         if (env.gameRunning && !env.restarting && waitsForStart(a)) out += Line("restart", "", null, listOf("Restart game"), action = true)
         if (!installed || !wanted) return out
@@ -172,7 +183,7 @@ object AddonCards {
         return when (ThirdPartyAddons.status(a, "core").kind) {
             ThirdPartyAddons.Kind.WAITING_WIFI -> tr("No Wi-Fi")
             ThirdPartyAddons.Kind.NO_SPACE -> tr("No space")
-            else -> ""
+            else -> ThirdPartyAddons.updateLine(a)?.let(tr) ?: ""
         }
     }
 }
@@ -326,6 +337,8 @@ class AddonTiles(context: Context, private val host: SettingsView) : View(contex
             line.key == "restart" -> { restartAt = now; host.onRestart(); postDelayed({ refresh() }, RESTART_MS + 50) }
             line.key == "settings" -> host.onAddonSettings(a)
             line.key == "retry" -> ThirdPartyAddons.retry(a)                                         // its Try again (#135)
+            line.key == "update" -> ThirdPartyAddons.takeUpdate(a)                                   // the ONLY way a newer version downloads
+            line.key == "goback" -> ThirdPartyAddons.goBack(a)                                       // "Go back to the tested version"
             line.key == "qt" -> PolestarGuide.set(Settings.QUEST_TRACKING.getOrNull(k) == "polestar")   // Vanilla / Polestar
             line.key.startsWith("pq.") -> PolestarQol.set(GameUi.character, line.key.removePrefix("pq.").toInt(), on)
             line.key.startsWith("m.") -> a.modules.firstOrNull { it.id == line.key.removePrefix("m.") }?.let { ThirdPartyAddons.setModule(a, it, on) }

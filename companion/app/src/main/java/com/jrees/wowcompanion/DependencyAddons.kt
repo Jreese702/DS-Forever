@@ -142,6 +142,10 @@ object DependencyAddons {
         // a package that does not unpack cleanly is not kept: the next check downloads it again; a game that started meanwhile keeps it
         try { install(dep, flavorRoot, zip, installed) }
         catch (_: GameStarted) { return deferred }
+        catch (h: Held) {
+            // PR 628: a release DS Forever's add-ons cannot read: the copy in stays; its zip is kept (the next check looks again)
+            return Result(dep, "${dep.folder} $latest held: not compatible yet (${h.why})${installed?.let { "; $it kept" } ?: ""}")
+        }
         catch (t: Throwable) { zip.delete(); throw t }
         // keep only this version's zip
         File(cache, "deps").listFiles()?.filter { it.name.startsWith("${dep.folder}-") && it != zip }?.forEach { it.delete() }
@@ -167,6 +171,7 @@ object DependencyAddons {
         if (staging.exists()) staging.deleteRecursively()          // our own leftover only (never AddOns, never the backup)
         unpack(zip, staging, dep.folder)
         require(installedVersion(staging) != null) { "the package has no ${dep.folder} .toc" }
+        if (dep.folder == "QuestieDB") contractWhy(staging)?.let { staging.deleteRecursively(); throw Held(it) }
         // Play may have been pressed while it unpacked: AddOns change only with the game closed (Track D's note)
         if (gameRunning()) throw GameStarted()
         val target = File(addons, dep.folder)
@@ -266,7 +271,8 @@ object DependencyAddons {
      * done (kept ones count), 0 - 100, each value once; [wrote] each entry written (the tests). The number of files written.
      */
     internal fun unpackResume(zip: File, to: File, folder: String, maxFiles: Int = MAX_FILES, maxBytes: Long = MAX_UNPACKED,
-                              progress: ((Int) -> Unit)? = null, wrote: ((String) -> Unit)? = null): Int {
+                              progress: ((Int) -> Unit)? = null, wrote: ((String) -> Unit)? = null,
+                              fsync: Boolean = false, synced: ((String) -> Unit)? = null): Int {
         to.mkdirs()
         val root = to.canonicalFile
         var files = 0; var bytes = 0L; var written = 0
@@ -292,18 +298,25 @@ object DependencyAddons {
                 require(++files <= maxFiles) { "the package has too many files" }
                 bytes += e.size.coerceAtLeast(0L)
                 require(bytes <= maxBytes) { "the package unpacks too large" }
-                if (e.size >= 0 && out.isFile && out.length() == e.size && crc32(out, buf) == e.crc) continue
+                if (e.size >= 0 && out.isFile && out.length() == e.size && crc32(out, buf) == e.crc) {
+                    // kept from an unpack cut short: synced now, as a new one is (fix/addon-install-harden's rule)
+                    if (fsync && syncFile(out)) synced?.invoke(name)
+                    continue
+                }
                 out.parentFile?.mkdirs()
                 val crc = java.util.zip.CRC32()
                 var n0 = 0L
                 z.getInputStream(e).use { i ->
-                    out.outputStream().use { o ->
+                    java.io.FileOutputStream(out).use { o ->
                         while (true) {
                             val n = i.read(buf); if (n < 0) break
                             n0 += n
                             require(n0 <= maxBytes) { "the package unpacks too large" }
                             crc.update(buf, 0, n); o.write(buf, 0, n)
                         }
+                        // ON THE DISK before it is ever renamed into AddOns (issues 598 / 626: a check that read the page cache passed a
+                        // file the storage later lost the tail of); a storage that refuses the sync keeps the bytes (never a failure)
+                        if (fsync) { o.flush(); if (runCatching { o.fd.sync() }.isSuccess) synced?.invoke(name) }
                     }
                 }
                 if ((e.crc >= 0 && crc.value != e.crc) || (e.size >= 0 && n0 != e.size)) {
@@ -318,7 +331,10 @@ object DependencyAddons {
         return written
     }
 
-    private fun crc32(f: File, buf: ByteArray): Long {
+    /** [f]'s bytes on the disk (fsync through a fresh descriptor); false = the storage refused it */
+    internal fun syncFile(f: File): Boolean = runCatching { java.io.RandomAccessFile(f, "rw").use { it.fd.sync() } }.isSuccess
+
+    internal fun crc32(f: File, buf: ByteArray = ByteArray(65536)): Long {
         val crc = java.util.zip.CRC32()
         f.inputStream().use { i -> while (true) { val n = i.read(buf); if (n < 0) break; crc.update(buf, 0, n) } }
         return crc.value
@@ -333,6 +349,27 @@ object DependencyAddons {
     }
 
     private class GameStarted : RuntimeException()
+
+    /** a release DS Forever's add-ons cannot read ([contractWhy]): not installed, never a failure (the copy in stays) */
+    private class Held(val why: String) : RuntimeException(why)
+
+    /** the QuestieDB contract DS Forever's add-ons are written against (Interact.lua / Quests.lua: LibQuestieDB.RequireContract(1)) */
+    const val QUESTIEDB_CONTRACT = 1
+    /**
+     * QUESTIEDB'S CONTRACT, BEFORE IT GOES IN (PR 628 by divinesitcom, 2026-11-27): QuestieDB says which consumers it serves in its own
+     * src/config.lua (contractVersion, and minSupportedContract, the oldest still honoured; its RequireContract answers by them at run
+     * time). A release that no longer honours [QUESTIEDB_CONTRACT] is held. null = it does, or it says nothing (an older layout: as
+     * before)
+     */
+    internal fun contractWhy(dir: File): String? {
+        val t = dir.walkTopDown().maxDepth(3).filter { it.isFile && it.name.equals("config.lua", true) && it.length() < 1_000_000 }
+            .mapNotNull { runCatching { it.readText() }.getOrNull() }.firstOrNull { it.contains("contractVersion") } ?: return null
+        val min = Regex("""\bminSupportedContract\s*=\s*(\d+)""").find(t)?.groupValues?.get(1)?.toIntOrNull()
+        val max = Regex("""\bcontractVersion\s*=\s*(\d+)""").find(t)?.groupValues?.get(1)?.toIntOrNull()
+        if (min != null && min > QUESTIEDB_CONTRACT) return "it serves contract $min and later; DS Forever reads $QUESTIEDB_CONTRACT"
+        if (max != null && max < QUESTIEDB_CONTRACT) return "it serves contract $max; DS Forever reads $QUESTIEDB_CONTRACT"
+        return null
+    }
 
     /** "## Version: x" from the folder's .toc files (any flavour's), or null when it is not installed */
     fun installedVersion(dir: File): String? = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".toc", true) }

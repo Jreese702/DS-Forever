@@ -1,5 +1,7 @@
 package com.jrees.wowcompanion
 
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,6 +29,8 @@ class ThirdPartyAddonsTest {
     private var apiCalls = 0
     private var served = 0L                                    // the bytes the asset route sent (a resume sends fewer)
     private var zipBytes = ByteArray(0)
+    /** more routes of the local "GitHub", looked at first (path prefix -> body): a repo's releases list, a newer release, its zip */
+    private val routes = java.util.concurrent.ConcurrentHashMap<String, () -> ByteArray>()
 
     private fun zipOf(vararg files: Pair<String, String>): ByteArray {
         val bo = ByteArrayOutputStream()
@@ -56,7 +60,9 @@ class ThirdPartyAddonsTest {
                     while (true) { val h = rd.readLine() ?: break; if (h.isEmpty()) break
                         Regex("""(?i)^Range:\s*bytes=(\d+)-""").find(h)?.let { range = it.groupValues[1].toInt() } }
                     if (path.startsWith("/repos/")) apiCalls++
+                    val extra = routes.entries.filter { path.startsWith(it.key) }.maxByOrNull { it.key.length }
                     val (code, body) = when {
+                        extra != null -> 200 to extra.value()
                         path.startsWith("/repos/o/r/releases/tags/") -> 200 to ("{\"tag_name\":\"t/v1.0\",\"assets\":[{\"name\":\"Test-1.0.zip\"," +
                             "\"size\":${zipBytes.size},\"browser_download_url\":\"${base()}/dl/Test-1.0.zip\"}]}").toByteArray()
                         path.startsWith("/dl/") -> { val f = range ?: 0; served += zipBytes.size - f
@@ -265,15 +271,162 @@ class ThirdPartyAddonsTest {
         assertEquals(0, apiCalls)
     }
 
+    /** the pins (2026-11-27, PR 628 by divinesitcom: the GitHub releases, each size and sha256 GitHub's own digest, rechecked 11-29) */
     @Test fun spokenAndPolestarArePinned() {
-        for (a in listOf(ThirdPartyAddons.SPOKEN, ThirdPartyAddons.POLESTAR, ThirdPartyAddons.QUESTTRAIL, ThirdPartyAddons.MANNERS)) for ((_, p) in a.pkgs()) {
+        for (a in ThirdPartyAddons.ALL) for ((_, p) in a.pkgs()) {
             assertTrue(p.asset, p.sha256.matches(Regex("[0-9a-f]{64}")) && p.bytes > 0 && p.folders.isNotEmpty())
+            assertTrue(p.asset, p.former.none { it in p.folders })
+            assertTrue(p.asset, a.space == null || p.folders.all { a.space.matches(it) })
         }
-        assertEquals(1540, ThirdPartyAddons.SPOKEN.modules.first { it.id == "quests" }.pkg.mb)
+        assertEquals(1480, ThirdPartyAddons.SPOKEN.modules.first { it.id == "quests" }.pkg.mb)
+        assertEquals("spoken/v3.13.2", ThirdPartyAddons.SPOKEN.core.tag)
+        assertEquals(listOf("quests", "places", "readables", "bosses"), ThirdPartyAddons.SPOKEN.modules.map { it.id })
+        assertTrue(ThirdPartyAddons.SPOKEN.core.former.containsAll(listOf("SpokenPlayer", "Spoken_Books", "Spoken_Zones")))
+        assertEquals("v0.4.3.1", ThirdPartyAddons.POLESTAR.core.tag)
+        // QuestTrail stays exactly as it was: CurseForge's CDN, its pin
         assertEquals("3.2.1", ThirdPartyAddons.QUESTTRAIL.core.tag)
         assertEquals(7_656_314L, ThirdPartyAddons.QUESTTRAIL.core.bytes)
-        assertEquals(listOf("Manners"), ThirdPartyAddons.MANNERS.core.folders)
-        assertEquals(3_654_185L, ThirdPartyAddons.MANNERS.core.bytes)
+        // Manners: its own GitHub releases now (fpsacha/Manners), its six folders
+        assertEquals("fpsacha/Manners", ThirdPartyAddons.MANNERS.repo)
+        assertEquals(null, ThirdPartyAddons.MANNERS.core.url)
+        assertEquals("Manners", ThirdPartyAddons.MANNERS.core.folders.first())
+        assertEquals(6, ThirdPartyAddons.MANNERS.core.folders.size)
+        assertEquals(16_270_902L, ThirdPartyAddons.MANNERS.core.bytes)
+        // the add-ons DS Forever calls into carry what it calls
+        assertTrue(ThirdPartyAddons.POLESTAR.needs.size > 40)
+        assertTrue(ThirdPartyAddons.SPOKEN.needs.any { it.what == "Spoken.StopAll" })
+        assertTrue(ThirdPartyAddons.MANNERS.needs.any { it.what == "MannersPrompt" })
+        assertTrue("What's Training is not offered (the user, 2026-11-29: not now)", ThirdPartyAddons.ALL.none { it.id == "whatstraining" })
+    }
+
+    /** ANDROID'S REGEX IS STRICTER THAN THE PC'S (PR 628 by divinesitcom, 2026-11-27: a lone "}" in the Polestar check's pattern passed
+     *  every JVM test and threw PatternSyntaxException in ThirdPartyAddons' class init on the Thor). ICU wants every "}" escaped unless
+     *  it closes a {n} / {n,m} count: each add-on's name checks and namespace keep to that */
+    @Test fun everyPatternKeepsToAndroidsStricterBraces() {
+        val pats = ThirdPartyAddons.ALL.flatMap { a -> a.needs.map { it.rx.pattern } + listOfNotNull(a.space?.pattern) }
+        assertTrue(pats.isNotEmpty())
+        for (p in pats) {
+            val closes = Regex("""(?<!\\)\}""").findAll(p).count()
+            val counts = Regex("""(?<!\\)\{\d+(,\d*)?\}""").findAll(p).count()
+            assertEquals("a bare } in: $p", counts, closes)
+        }
+    }
+
+    /** THE UNPACK LIMIT (PR 628, the Thor 2026-11-28): Manners' .tga textures unpack 5.5x, past the old x1.5 + 50 MB, so its pin could
+     *  not go in; an audio pack still fits; a zip that grows tenfold is still refused; nothing past MAX_PKG */
+    @Test fun theUnpackLimitFitsTexturesNotBombs() {
+        fun pkg(bytes: Long) = ThirdPartyAddons.Pkg("t/v1.0", "Test-1.0.zip", bytes, "a".repeat(64), listOf("TestA"))
+        assertTrue("Manners 1.12.6: 16.3 MB unpacks to 89.4 MB", ThirdPartyAddons.unpackMax(pkg(16_270_902)) >= 89_400_000)
+        assertTrue("Spoken Quests' 1.48 GB audio", ThirdPartyAddons.unpackMax(pkg(1_480_000_000)) >= 1_480_000_000)
+        assertTrue("tenfold is a bomb", ThirdPartyAddons.unpackMax(pkg(17_465_672)) < 17_465_672L * 10)
+        assertEquals(ThirdPartyAddons.MAX_PKG, ThirdPartyAddons.unpackMax(pkg(3_000_000_000)))
+    }
+
+    // ---------------------------------------------------------------- the checks before a package goes in (PR 628 by divinesitcom)
+    /** an add-on with its own folders (Test*), its main folder TestA, and [needs] looked for in TestA */
+    private fun checked(pin: ByteArray, needs: List<ThirdPartyAddons.Need> = emptyList()) = addon(pin).copy(
+        space = Regex("""Test\w*"""), needs = needs, scan = listOf("TestA"))
+    /** [z] as the pin: Install, then the start step refuses it (a failure with Try again; nothing of it in AddOns); its reason */
+    private fun refused(z: ByteArray, needs: List<ThirdPartyAddons.Need> = emptyList()): Pair<ThirdPartyAddons.Addon, String> {
+        zipBytes = z
+        val a = checked(z, needs); ThirdPartyAddons.ALL = listOf(a)
+        ThirdPartyAddons.noFetch = true
+        choices["t.core"] = true; ThirdPartyAddons.fetchNow(a, "core")
+        val line = ThirdPartyAddons.applyAtStart(game)
+        assertTrue(line, line.contains("Test skipped ("))
+        assertFalse(ThirdPartyAddons.coreInstalled(a))
+        assertTrue("Try again on the row", ThirdPartyAddons.anyFailed(a))
+        assertFalse("nothing of it moved in", File(addons, "TestA").exists())
+        assertFalse("no staging left behind", staging.exists())
+        return a to ThirdPartyAddons.failedWhy(a, "core")!!
+    }
+
+    /** a package built for another game only (its .toc's Interface Classic Era's): never in */
+    @Test fun aPackageForAnotherGameDoesNotGoIn() {
+        val (_, why) = refused(zipOf("TestA/TestA.toc" to "## Interface: 11509\n## Version: 1.1\n", "TestA/a.lua" to "x"))
+        assertTrue(why, why.contains("another game version"))
+        assertTrue(ThirdPartyAddons.forForever(listOf(11509, 16001)))
+        assertFalse(ThirdPartyAddons.forForever(listOf(11509, 20506)))
+    }
+
+    /** the zip holds only the add-on's own folders: one bringing another add-on's (ours here) never goes in */
+    @Test fun aPackageBringingAnotherFolderDoesNotGoIn() {
+        val (_, why) = refused(zipOf("TestA/TestA.toc" to "## Version: 1.1\n", "WowCompanion/WowCompanion.toc" to "## Version: 9\n"))
+        assertTrue(why, why.contains("WowCompanion"))
+        assertFalse(File(addons, "WowCompanion").exists())
+    }
+
+    /** DEEP INTEGRATION: a package without a name DS Forever's own add-ons call in it never goes in */
+    @Test fun aPackageWithoutANeededNameDoesNotGoIn() {
+        val need = listOf(ThirdPartyAddons.Need("Engine.Go", Regex("""function\s+Engine\.Go\b""")))
+        val (a, why) = refused(zipOf("TestA/TestA.toc" to "## Version: 1.1\n", "TestA/Core/e.lua" to "function Engine.Went() end"), need)
+        assertTrue(why, why.contains("Engine.Go is gone"))
+        // the checks themselves, on a copy as it is unpacked
+        val d = File(tmp, "chk"); File(d, "TestA/Core").mkdirs()
+        File(d, "TestA/TestA.toc").writeText("## Version: 1\n"); File(d, "TestA/Core/e.lua").writeText("local x\nfunction Engine.Go(a) end")
+        assertEquals(null, ThirdPartyAddons.verify(a, "core", a.core, d))
+        File(d, "TestA/Core/e.lua").writeText("x = 1")
+        assertEquals(listOf("Engine.Go"), ThirdPartyAddons.missingNeeds(a, d))
+        assertEquals("a module's package is not looked through for the core's names", null, ThirdPartyAddons.verify(a, "mod", a.core, d))
+        File(d, "TestA").renameTo(File(d, "TestZ"))
+        assertEquals("it has no TestA", ThirdPartyAddons.verify(a, "mod", a.core, d))
+    }
+
+    /** Spoken 3.6 renamed Zones -> Places: the player's choice carries over, and the old pack goes to the backup at the next start */
+    @Test fun aRenamedModuleCarriesTheChoiceAndTheOldPackGoes() {
+        val base = "http://127.0.0.1:${server.localPort}"
+        ThirdPartyAddons.noFetch = true
+        val modOld = ThirdPartyAddons.Module("zones", "Zones", "old", ThirdPartyAddons.Pkg("z1", "Test-1.0.zip", zipBytes.size.toLong(),
+            sha(zipBytes), listOf("TestA", "TestB"), url = "$base/dl/Test-1.0.zip"))
+        val core = ThirdPartyAddons.Pkg("c1", "Test-1.0.zip", zipBytes.size.toLong(), sha(zipBytes), listOf("TestA"), url = "$base/dl/Test-1.0.zip")
+        val v1 = ThirdPartyAddons.Addon("t", "Test", "a test", "us", "MIT", "", "1", core, modules = listOf(modOld))
+        ThirdPartyAddons.ALL = listOf(v1)
+        choices["t.core"] = true; choices["t.zones"] = true
+        ThirdPartyAddons.fetchNow(v1, "core"); ThirdPartyAddons.applyAtStart(game)
+        ThirdPartyAddons.fetchNow(v1, "zones"); ThirdPartyAddons.applyAtStart(game)
+        assertTrue(ThirdPartyAddons.installed(v1, "zones"))
+        val v2 = v1.copy(modules = listOf(modOld.copy(id = "places", title = "Places")), renamed = mapOf("zones" to "places"))
+        ThirdPartyAddons.ALL = listOf(v2)
+        ThirdPartyAddons.start(object : ThirdPartyAddons.Store {
+            override fun get(k: String, d: Boolean) = choices[k] ?: d
+            override fun put(k: String, v: Boolean) { choices[k] = v }
+        }, File(tmp, "private"))
+        assertTrue("the choice carried over", ThirdPartyAddons.moduleOn(v2, v2.modules.first()))
+        assertEquals(false, choices["t.zones"])
+        Thread.sleep(1100)
+        val line = ThirdPartyAddons.applyAtStart(game)
+        assertTrue(line, line.contains("Test Zones (retired) moved to the backup"))
+        assertTrue(backupDir.listFiles()!!.any { it.name.startsWith("TestB-") })
+    }
+
+    /** an older version installed by ANOTHER install (no record here) leaves folders the new one has not; the package's
+     *  [ThirdPartyAddons.Pkg.former] names them, and they go to the backup when it moves in; nothing else is touched */
+    @Test fun formerFoldersGoEvenWithoutOurRecord() {
+        val a = addon(zipBytes).let { it.copy(core = it.core.copy(former = listOf("OldPlayer", "NeverThere"))) }
+        ThirdPartyAddons.ALL = listOf(a)
+        File(addons, "OldPlayer").mkdirs(); File(addons, "OldPlayer/OldPlayer.toc").writeText("## Version: 0.9\n")
+        File(addons, "Unrelated").mkdirs(); File(addons, "Unrelated/Unrelated.toc").writeText("## Version: 1\n")
+        choices["t.core"] = true; ThirdPartyAddons.fetchNow(a, "core"); ThirdPartyAddons.applyAtStart(game)
+        assertTrue(ThirdPartyAddons.coreInstalled(a))
+        assertFalse("a former folder is retired", File(addons, "OldPlayer").exists())
+        assertTrue(backupDir.listFiles()!!.any { it.name.startsWith("OldPlayer-") })
+        assertTrue("anything not named stays", File(addons, "Unrelated/Unrelated.toc").isFile)
+    }
+
+    /**
+     * THE REAL PINS against their checks (PR 628; run with ADDON_PINS="polestar=<unpacked Polestar-0.4.3.1.zip>;spoken=...;manners=..."):
+     * every pin passes its own checks. Skipped without the variable (no zip is downloaded by the tests)
+     */
+    @Test fun theRealPinsPassTheirChecks() {
+        val env = System.getenv("ADDON_PINS") ?: return
+        val dirs = env.split(';').mapNotNull { e -> e.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to File(it[1]) } }
+        assertTrue(env, dirs.isNotEmpty())
+        for ((id, d) in dirs) {
+            val a = ThirdPartyAddons.ALL.first { it.id == id }
+            assertTrue(d.path, d.isDirectory)
+            assertEquals(id, emptyList<String>(), ThirdPartyAddons.missingNeeds(a, d))
+            assertEquals(id, null, ThirdPartyAddons.verify(a, "core", a.core, d))
+        }
     }
 
     // ---------------------------------------------------------------- issues #135 #83 #117 #139 (2026-11-11)
@@ -361,11 +514,13 @@ class ThirdPartyAddonsTest {
         assertTrue(line, line.contains("Test skipped (the game started"))
         assertFalse(ThirdPartyAddons.anyFailed(a))
         assertTrue("the staged copy kept", File(staging, "t-core/TestA/a.lua").isFile)
-        File(staging, "t-core/TestA/a.lua").writeText("staged")       // marks the staged copy: an unpack would write x=1 again
+        // an unpack would write its files again (the move now reads every file back against the zip, so the staged copy stays whole)
+        val wrote = ArrayList<String>(); ThirdPartyAddons.unpackWrote = { wrote += it }
         DependencyAddons.gameRunning = { false }
-        val next = ThirdPartyAddons.applyAtStart(game)
+        val next = try { ThirdPartyAddons.applyAtStart(game) } finally { ThirdPartyAddons.unpackWrote = null }
         assertTrue(next, next.contains("Test 1.0 installed"))
-        assertEquals("staged", File(addons, "TestA/a.lua").readText())
+        assertEquals("not unpacked again", emptyList<String>(), wrote)
+        assertEquals("x=1", File(addons, "TestA/a.lua").readText())
         assertFalse(staging.exists())
     }
 
@@ -632,5 +787,360 @@ class ThirdPartyAddonsTest {
         ThirdPartyAddons.applyAtStart(game)
         assertFalse(File(addons, "TestA").exists())
         assertEquals(before, served)
+    }
+
+    // ---------------------------------------------------------------- durable writes (fix/addon-install-harden's rule, 2026-11-29)
+    /** the storage as the fake sees it: every synced write (its name), every folder synced, and what a write may do instead */
+    private class FakeIo(val cut: (File) -> Boolean = { false }) : LauncherSetup.Io {
+        val writes = java.util.Collections.synchronizedList(ArrayList<String>())
+        val dirs = java.util.Collections.synchronizedList(ArrayList<String>())
+        override fun write(f: File, b: ByteArray): String? {
+            writes += f.name
+            // a cut write: half the bytes reach the file (a power loss before the sync)
+            if (cut(f)) { f.writeBytes(b.copyOf(b.size / 2)); return null }
+            return LauncherSetup.RealIo.write(f, b)
+        }
+        override fun syncDir(d: File): String? { dirs += d.name; return null }
+    }
+    private val realIo = ThirdPartyAddons.io
+
+    /** THE STATE FILE: written beside itself, synced, read back, renamed over the old one, its folder synced; never written in place */
+    @Test fun theStateFileIsWrittenSyncedAndRenamed() {
+        val io = FakeIo(); ThirdPartyAddons.io = io
+        try {
+            val a = addon(zipBytes); ThirdPartyAddons.ALL = listOf(a)
+            choices["t.core"] = true; ThirdPartyAddons.fetchNow(a, "core")
+            val line = ThirdPartyAddons.applyAtStart(game)
+            assertTrue(line, line.contains("Test 1.0 installed"))
+            assertTrue(io.writes.toString(), "state.json.new" in io.writes)
+            assertFalse("never written in place", "state.json" in io.writes)
+            assertTrue("its folder synced after the rename", "private" in io.dirs)
+            assertFalse("no temp copy left", File(tmp, "private/state.json.new").exists())
+            assertTrue(org.json.JSONObject(File(tmp, "private/state.json").readText()).getJSONObject("t/core").getString("in") == "t/v1.0")
+        } finally { ThirdPartyAddons.io = realIo }
+    }
+
+    /** a state write that does not read back as written (cut by the storage) never replaces the state file: the old records stand */
+    @Test fun aCutStateWriteLeavesTheOldStateWhole() {
+        val a = addon(zipBytes); ThirdPartyAddons.ALL = listOf(a)
+        choices["t.core"] = true; ThirdPartyAddons.fetchNow(a, "core"); ThirdPartyAddons.applyAtStart(game)
+        val before = File(tmp, "private/state.json").readText()
+        ThirdPartyAddons.io = FakeIo(cut = { it.name == "state.json.new" })
+        try {
+            choices["t.core"] = false
+            Thread.sleep(1100)
+            ThirdPartyAddons.applyAtStart(game)                           // its move out writes the state: cut
+            assertEquals("the old state file stands", before, File(tmp, "private/state.json").readText())
+            assertFalse(File(tmp, "private/state.json.new").exists())
+        } finally { ThirdPartyAddons.io = realIo }
+    }
+
+    /** every unpacked file is fsynced BEFORE the first folder is renamed into AddOns; AddOns is synced after; the state comes last */
+    @Test fun everyFileIsSyncedBeforeTheMoveAndTheStateLast() {
+        val io = FakeIo(); ThirdPartyAddons.io = io
+        val synced = java.util.Collections.synchronizedSet(HashSet<String>())
+        ThirdPartyAddons.unpackSynced = { n -> synced += n }
+        val atRename = ArrayList<Set<String>>()
+        ThirdPartyAddons.renameDir = { s, d -> synchronized(synced) { atRename += HashSet(synced) }; realRename(s, d) }
+        try {
+            val a = addon(zipBytes); ThirdPartyAddons.ALL = listOf(a)
+            choices["t.core"] = true; ThirdPartyAddons.fetchNow(a, "core")
+            val line = ThirdPartyAddons.applyAtStart(game)
+            assertTrue(line, line.contains("Test 1.0 installed"))
+            val all = setOf("TestA/TestA.toc", "TestA/a.lua", "TestB/TestB.toc")
+            assertTrue(synced.toString(), synced.containsAll(all))
+            assertTrue("synced before the first rename: $atRename", atRename.isNotEmpty() && atRename.first().containsAll(all))
+            assertTrue("AddOns synced after the moves: ${io.dirs}", "AddOns" in io.dirs)
+            assertTrue("the staged mark written synced", ".dsf-staged" in io.writes)
+            assertEquals("the state written last, once", "state.json.new", io.writes.last())
+        } finally { ThirdPartyAddons.io = realIo; ThirdPartyAddons.unpackSynced = null }
+    }
+
+    /** THE READ-BACK IS THE CONTENT: a file that is not whole in AddOns after the move (cut, its .toc still there) rolls the move back */
+    @Test fun aCutFileAfterTheMoveIsRolledBack() {
+        val a = addon(zipBytes); ThirdPartyAddons.ALL = listOf(a)
+        File(addons, "TestA").mkdirs(); File(addons, "TestA/TestA.toc").writeText("## Version: 0.9\n"); File(addons, "TestA/a.lua").writeText("old")
+        // the storage cuts a.lua as it moves in (its .toc whole: the old check, a .toc read, passed it)
+        var cut = false
+        ThirdPartyAddons.renameDir = { s, d -> val r = realRename(s, d)
+            if (r == null && d.name == "TestA" && !cut && s.path.contains("staging")) { cut = true; File(d, "a.lua").writeText("x") }; r }
+        choices["t.core"] = true; ThirdPartyAddons.fetchNow(a, "core")
+        val line = ThirdPartyAddons.applyAtStart(game)
+        assertTrue(line, line.contains("Test skipped (the new TestA is not whole in AddOns"))
+        assertEquals("the old copy back", "0.9", DependencyAddons.installedVersion(File(addons, "TestA")))
+        assertEquals("old", File(addons, "TestA/a.lua").readText())
+        assertFalse(File(addons, "TestB").exists())
+        assertFalse(ThirdPartyAddons.coreInstalled(a))
+        assertTrue("Try again on the row", ThirdPartyAddons.anyFailed(a))
+        // Try again with the storage fine: in, whole
+        ThirdPartyAddons.renameDir = realRename
+        ThirdPartyAddons.retry(a); ThirdPartyAddons.fetchNow(a, "core")
+        Thread.sleep(1100)
+        val again = ThirdPartyAddons.applyAtStart(game)
+        assertTrue(again, again.contains("Test 1.0 installed"))
+        assertEquals("x=1", File(addons, "TestA/a.lua").readText())
+    }
+
+    /** the file-by-file move (a refused folder rename on FUSE) copies through a synced write too, checked for its bytes */
+    @Test fun theFileByFileMoveIsSynced() {
+        val synced = java.util.Collections.synchronizedSet(HashSet<String>())
+        ThirdPartyAddons.copySynced = { n -> synced += n }
+        ThirdPartyAddons.renameDir = { _, _ -> "refused" }
+        ThirdPartyAddons.fileRename = { _, _ -> false }
+        try {
+            val a = addon(zipBytes); ThirdPartyAddons.ALL = listOf(a)
+            choices["t.core"] = true; ThirdPartyAddons.fetchNow(a, "core")
+            val line = ThirdPartyAddons.applyAtStart(game)
+            assertTrue(line, line.contains("Test 1.0 installed"))
+            assertTrue(synced.toString(), synced.containsAll(setOf("TestA.toc", "a.lua", "TestB.toc")))
+            assertEquals("x=1", File(addons, "TestA/a.lua").readText())
+        } finally { ThirdPartyAddons.copySynced = null }
+    }
+
+    // ---------------------------------------------------------------- newer versions: a notice, the player's Update, the way back
+    // (the user, 2026-11-29: "I want it to have new version notices that can be updated from the apps addons")
+    private val v = """(\d+(?:\.\d+)*)"""
+    /** an add-on whose package follows its GitHub releases (o/r: tags t/v<version>, zips Test-<version>.zip) */
+    private fun following(pin: ByteArray = zipBytes, needs: List<ThirdPartyAddons.Need> = emptyList()) = addon(pin).let {
+        it.copy(core = it.core.copy(follow = ThirdPartyAddons.Follow(Regex("t/v$v"), Regex("Test-$v\\.zip"))), space = Regex("""Test\w*"""),
+            needs = needs, scan = listOf("TestA"))
+    }
+    private fun rel(tag: String, asset: String, bytes: ByteArray?, pre: Boolean = false, size: Long? = null, digest: String? = null) =
+        JSONObject().put("tag_name", tag).put("prerelease", pre).put("assets", JSONArray().put(JSONObject()
+            .put("name", asset).put("size", size ?: bytes?.size?.toLong() ?: 1L).put("digest", digest ?: ("sha256:" + (bytes?.let { sha(it) } ?: "a".repeat(64))))))
+    /** the local "GitHub" serves [rels] as o/r's releases list, and each zip by its tag */
+    private fun publish(vararg rels: Pair<JSONObject, ByteArray?>) {
+        val base = "http://127.0.0.1:${server.localPort}"
+        routes["/repos/o/r/releases?"] = { JSONArray().apply { for ((r, _) in rels) put(r) }.toString().toByteArray() }
+        for ((r, b) in rels) {
+            b ?: continue
+            val tag = r.getString("tag_name"); val name = r.getJSONArray("assets").getJSONObject(0).getString("name")
+            routes["/repos/o/r/releases/tags/" + java.net.URLEncoder.encode(tag, "UTF-8")] = {
+                JSONObject().put("tag_name", tag).put("assets", JSONArray().put(JSONObject().put("name", name).put("size", b.size)
+                    .put("browser_download_url", "$base/dl/$name"))).toString().toByteArray()
+            }
+            routes["/dl/$name"] = { served += b.size; b }
+        }
+    }
+    /** a [following] add-on, its pin 1.0 installed by the start step */
+    private fun installed10(needs: List<ThirdPartyAddons.Need> = emptyList()): ThirdPartyAddons.Addon {
+        val a = following(zipBytes, needs); ThirdPartyAddons.ALL = listOf(a)
+        ThirdPartyAddons.noFetch = true                                     // no background worker: the test is the worker
+        choices["t.core"] = true; ThirdPartyAddons.fetchNow(a, "core"); ThirdPartyAddons.applyAtStart(game)
+        assertTrue(ThirdPartyAddons.coreInstalled(a))
+        return a
+    }
+    private val zip11 get() = zipOf("TestA/TestA.toc" to "## Interface: 16001\n## Version: 1.1\n", "TestA/a.lua" to "function Engine.Go() end",
+        "TestC/TestC.toc" to "## Interface: 11509, 16001\n## Version: 1.1\n", "LICENSE" to "MIT")
+    /** 1.0 in, 1.1 published and found by the check (metadata only) */
+    private fun noticed(z: ByteArray = zip11, needs: List<ThirdPartyAddons.Need> = emptyList()): ThirdPartyAddons.Addon {
+        val a = installed10(needs)
+        publish(rel("t/v1.1", "Test-1.1.zip", z) to z, rel("t/v1.0", "Test-1.0.zip", zipBytes) to null)
+        assertTrue("1.1 found", ThirdPartyAddons.checkUpdates(force = true))
+        return a
+    }
+
+    /** THE VERSION PICK (PR 628 by divinesitcom): the newest plain release on the package's own track, above the pin, its asset named
+     *  for that version, with GitHub's digest and a believable size; a prerelease, a draft, another track, a misnamed asset, no digest,
+     *  a huge file: never */
+    @Test fun theVersionPick() {
+        val p = following().core
+        val rels = JSONArray()
+            .put(rel("t/v2.0-beta.1", "Test-2.0-beta.1.zip", null, pre = true))
+            .put(rel("t/v1.9", "Test-1.9.zip", null).put("draft", true))
+            .put(rel("other/v9.0", "Other-9.0.zip", null))
+            .put(rel("t/v1.8", "Test-1.7.zip", null))                                 // its asset another version's
+            .put(rel("t/v1.6", "Test-1.6.zip", null, digest = ""))                     // no digest
+            .put(rel("t/v1.5", "Test-1.5.zip", null, size = p.bytes * 5))               // past GROW times the pin
+            .put(rel("t/v1.2", "Test-1.2.zip", null))
+            .put(rel("t/v1.10", "Test-1.10.zip", null))
+            .put(rel("t/v1.0", "Test-1.0.zip", zipBytes))
+        val best = ThirdPartyAddons.newest(rels, p)!!
+        assertEquals("1.10 is above 1.2 (numbers, not text)", "t/v1.10", best.getString("tag"))
+        assertEquals("Test-1.10.zip", best.getString("asset"))
+        assertEquals("a".repeat(64), best.getString("sha256"))
+        assertEquals(null, ThirdPartyAddons.newest(JSONArray().put(rel("t/v1.0", "Test-1.0.zip", zipBytes)), p))
+        assertEquals("0.4.3.1", ThirdPartyAddons.versionOf("v0.4.3.1"))
+        assertEquals("3.13.2", ThirdPartyAddons.versionOf("spoken/v3.13.2"))
+        // the real registry: every GitHub package follows its own track; the pin matches it, a prerelease never does
+        for (x in listOf(ThirdPartyAddons.SPOKEN, ThirdPartyAddons.POLESTAR, ThirdPartyAddons.MANNERS)) for ((_, q) in x.pkgs()) {
+            val fo = q.follow!!
+            assertTrue(q.tag, fo.tag.matches(q.tag)); assertTrue(q.asset, fo.asset.matches(q.asset))
+            assertFalse("a prerelease never matches", fo.tag.matches(q.tag + "-beta.1"))
+        }
+        assertEquals(null, ThirdPartyAddons.QUESTTRAIL.core.follow)
+        assertFalse("another track of the same repo", ThirdPartyAddons.POLESTAR.core.follow!!.tag.matches("client-v0.1.9"))
+        assertFalse(ThirdPartyAddons.SPOKEN.core.follow!!.tag.matches("quests-audio/v2.5.0"))
+    }
+
+    /** A NEWER RELEASE IS A NOTICE ONLY: the check reads GitHub's metadata (one call per repo, at most every 6 h), and NOTHING is
+     *  downloaded - not by the worker, not by the start step - until the player presses Update; the version in stays as it is */
+    @Test fun aNewerReleaseIsANoticeAndNothingDownloads() {
+        val a = installed10()
+        val z = zip11
+        publish(rel("t/v1.1", "Test-1.1.zip", z) to z, rel("t/v1.0", "Test-1.0.zip", zipBytes) to null)
+        val calls = apiCalls
+        assertTrue("1.1 found", ThirdPartyAddons.checkUpdates(force = true))
+        assertEquals("one call for the repo", calls + 1, apiCalls)
+        assertFalse("not again within 6 h", ThirdPartyAddons.checkUpdates())
+        assertEquals(calls + 1, apiCalls)
+        assertEquals("t/v1.1", ThirdPartyAddons.notice(a, "core")?.tag)
+        assertEquals("A newer version is out: Test 1.1 (you have 1.0)", ThirdPartyAddons.updateLine(a))
+        assertTrue(ThirdPartyAddons.coreInstalled(a))
+        assertEquals(ThirdPartyAddons.Kind.INSTALLED, ThirdPartyAddons.status(a, "core").kind)
+        // the background worker runs (resume) and the start step runs: neither takes it
+        val before = served
+        ThirdPartyAddons.noFetch = false
+        ThirdPartyAddons.resume(); Thread.sleep(600)
+        ThirdPartyAddons.noFetch = true
+        val line = ThirdPartyAddons.applyAtStart(game)
+        assertFalse(line, line.contains("1.1"))
+        assertEquals("nothing downloaded without a press", before, served)
+        assertFalse(File(tmp, "private/dl/Test-1.1.zip").exists() || File(tmp, "private/dl/Test-1.1.zip.part").exists())
+        assertEquals("1.0", DependencyAddons.installedVersion(File(addons, "TestA")))
+        assertEquals("1.0", ThirdPartyAddons.versionNow(a))
+    }
+
+    /** THE PLAYER'S UPDATE: the press downloads it (its size and GitHub's digest checked), the same checks run, it goes in at the next
+     *  start with the game closed, the old version to the backup; the row says it is not tested by DS Forever */
+    @Test fun updateDownloadsOnThePressAndGoesInAtTheNextStart() {
+        val a = noticed()
+        assertTrue(ThirdPartyAddons.takeUpdate(a))
+        assertEquals(null, ThirdPartyAddons.notice(a, "core"))
+        assertTrue("the version in stays in use meanwhile", ThirdPartyAddons.coreInstalled(a))
+        assertEquals("Update to Test 1.1: not tested by DS Forever", ThirdPartyAddons.updateLine(a))
+        ThirdPartyAddons.fetchNow(a, "core")                                // the worker's download, after the press
+        assertEquals(ThirdPartyAddons.Kind.DOWNLOADED, ThirdPartyAddons.status(a, "core").kind)
+        DependencyAddons.gameRunning = { true }
+        val running = ThirdPartyAddons.applyAtStart(game)
+        assertTrue("never with the game up: $running", running.contains("next start with the game closed"))
+        assertEquals("1.0", DependencyAddons.installedVersion(File(addons, "TestA")))
+        DependencyAddons.gameRunning = { false }
+        Thread.sleep(1100)                                                  // a new backup stamp
+        val line = ThirdPartyAddons.applyAtStart(game)
+        assertTrue(line, line.contains("Test 1.1 installed"))
+        assertEquals("1.1", DependencyAddons.installedVersion(File(addons, "TestA")))
+        assertTrue(File(addons, "TestC/TestC.toc").isFile)
+        assertFalse("a folder 1.1 no longer has goes to the backup", File(addons, "TestB").exists())
+        assertTrue("the old version kept", backupDir.listFiles()!!.any { it.name.startsWith("TestA-1.0-") } &&
+            backupDir.listFiles()!!.any { it.name.startsWith("TestB-1.0-") })
+        assertTrue(ThirdPartyAddons.coreInstalled(a)); assertTrue(ThirdPartyAddons.untested(a))
+        assertEquals("1.1", ThirdPartyAddons.versionNow(a))
+        assertEquals("Test 1.1 is not tested by DS Forever", ThirdPartyAddons.updateLine(a))
+        assertFalse("its download's room back", File(tmp, "private/dl/Test-1.1.zip").exists())
+    }
+
+    /** a download that is not what GitHub's digest says never goes in (nor is kept) */
+    @Test fun anUpdateWhoseDigestIsWrongNeverGoesIn() {
+        val a = installed10()
+        val z = zip11
+        publish(rel("t/v1.1", "Test-1.1.zip", z, digest = "sha256:" + "0".repeat(64)) to z)
+        assertTrue(ThirdPartyAddons.checkUpdates(force = true))
+        assertTrue(ThirdPartyAddons.takeUpdate(a))
+        ThirdPartyAddons.fetchNow(a, "core")
+        assertEquals(ThirdPartyAddons.Kind.FAILED, ThirdPartyAddons.status(a, "core").kind)
+        assertFalse(File(tmp, "private/dl/Test-1.1.zip").exists())
+        ThirdPartyAddons.applyAtStart(game)
+        assertEquals("1.0", DependencyAddons.installedVersion(File(addons, "TestA")))
+    }
+
+    /** GO BACK TO THE TESTED VERSION: the pinned version comes back from its backup at the next start (no download), the untested
+     *  copy to the backup; the notice stands again */
+    @Test fun goBackRestoresTheTestedVersionFromItsBackup() {
+        val a = noticed()
+        ThirdPartyAddons.takeUpdate(a); ThirdPartyAddons.fetchNow(a, "core")
+        Thread.sleep(1100); ThirdPartyAddons.applyAtStart(game)
+        assertEquals("1.1", DependencyAddons.installedVersion(File(addons, "TestA")))
+        val before = served
+        ThirdPartyAddons.goBack(a)
+        assertEquals("Going back to the tested version at the next start", ThirdPartyAddons.updateLine(a))
+        assertTrue("still installed meanwhile (1.1 works)", ThirdPartyAddons.coreInstalled(a))
+        ThirdPartyAddons.noFetch = false; ThirdPartyAddons.resume(); Thread.sleep(600); ThirdPartyAddons.noFetch = true
+        Thread.sleep(1100)
+        val line = ThirdPartyAddons.applyAtStart(game)
+        assertTrue(line, line.contains("Test back to the tested version 1.0"))
+        assertEquals("no download: the backup", before, served)
+        assertEquals("1.0", DependencyAddons.installedVersion(File(addons, "TestA")))
+        assertEquals("x=1", File(addons, "TestA/a.lua").readText())
+        assertTrue(File(addons, "TestB/TestB.toc").isFile)
+        assertFalse("1.1's own folder to the backup", File(addons, "TestC").exists())
+        assertTrue(backupDir.listFiles()!!.any { it.name.startsWith("TestA-1.1-") })
+        assertTrue(ThirdPartyAddons.coreInstalled(a)); assertFalse(ThirdPartyAddons.untested(a))
+        assertEquals("1.0", ThirdPartyAddons.versionNow(a))
+        assertEquals("the notice again", "A newer version is out: Test 1.1 (you have 1.0)", ThirdPartyAddons.updateLine(a))
+    }
+
+    /** the backup gone (capped, deleted by hand): the way back downloads the PIN, checked by its pinned sha256 */
+    @Test fun goBackWithoutTheBackupTakesThePin() {
+        val a = noticed()
+        ThirdPartyAddons.takeUpdate(a); ThirdPartyAddons.fetchNow(a, "core")
+        Thread.sleep(1100); ThirdPartyAddons.applyAtStart(game)
+        backupDir.deleteRecursively()
+        ThirdPartyAddons.goBack(a)
+        Thread.sleep(1100)
+        val line = ThirdPartyAddons.applyAtStart(game)                     // small: fetched in the start step, as an Install
+        assertTrue(line, line.contains("Test 1.0 installed"))
+        assertEquals("1.0", DependencyAddons.installedVersion(File(addons, "TestA")))
+        assertFalse(File(addons, "TestC").exists())
+        assertFalse(ThirdPartyAddons.untested(a))
+    }
+
+    /** Go back before the update went in: the press is undone, its download freed, nothing in AddOns changes */
+    @Test fun goBackBeforeTheUpdateWentInUndoesThePress() {
+        val a = noticed()
+        ThirdPartyAddons.takeUpdate(a); ThirdPartyAddons.fetchNow(a, "core")
+        assertTrue(File(tmp, "private/dl/Test-1.1.zip").exists())
+        ThirdPartyAddons.goBack(a)
+        assertFalse(File(tmp, "private/dl/Test-1.1.zip").exists())
+        assertEquals(ThirdPartyAddons.Kind.INSTALLED, ThirdPartyAddons.status(a, "core").kind)
+        val line = ThirdPartyAddons.applyAtStart(game)
+        assertFalse(line, line.contains("1.1"))
+        assertEquals("1.0", DependencyAddons.installedVersion(File(addons, "TestA")))
+    }
+
+    /** an update that fails the checks (a name DS Forever calls is gone) is HELD: the version in stays, no Try again, its row says so,
+     *  and the notice for that release goes */
+    @Test fun anUpdateFailingItsChecksIsHeld() {
+        val need = listOf(ThirdPartyAddons.Need("Engine.Go", Regex("""function\s+Engine\.Go\b""")))
+        zipBytes = zipOf("TestA/TestA.toc" to "## Version: 1.0\n", "TestA/e.lua" to "function Engine.Go() end", "TestB/TestB.toc" to "## Version: 1.0\n")
+        val a = noticed(zipOf("TestA/TestA.toc" to "## Version: 1.1\n", "TestA/e.lua" to "function Engine.Went() end"), need)
+        ThirdPartyAddons.takeUpdate(a); ThirdPartyAddons.fetchNow(a, "core")
+        val line = ThirdPartyAddons.applyAtStart(game)
+        assertTrue(line, line.contains("Test 1.1 held (Engine.Go is gone)"))
+        assertEquals("1.0", DependencyAddons.installedVersion(File(addons, "TestA")))
+        assertTrue(ThirdPartyAddons.coreInstalled(a)); assertFalse(ThirdPartyAddons.untested(a))
+        assertFalse(ThirdPartyAddons.anyFailed(a))
+        assertEquals("Update held: not compatible yet", ThirdPartyAddons.updateLine(a))
+        assertEquals(null, ThirdPartyAddons.notice(a, "core"))
+        assertFalse(File(tmp, "private/dl/Test-1.1.zip").exists())
+        assertFalse("no staging left behind", staging.exists())
+        assertFalse("never tried again", ThirdPartyAddons.applyAtStart(game).contains("1.1"))
+    }
+
+    /** switched off (Uninstall), nothing is looked for; a CurseForge file (no release API) is never looked up; nothing not in either */
+    @Test fun onlyInstalledGithubPackagesAreLookedFor() {
+        val a = installed10()
+        choices["t.core"] = false
+        val before = apiCalls
+        assertFalse(ThirdPartyAddons.checkUpdates(force = true))
+        assertEquals(before, apiCalls)
+        val base = "http://127.0.0.1:${server.localPort}"
+        val cdn = a.copy(repo = "", core = a.core.copy(url = "$base/dl/Test-1.0.zip"))
+        ThirdPartyAddons.ALL = listOf(cdn); choices["t.core"] = true
+        assertFalse(ThirdPartyAddons.checkUpdates(force = true))
+        assertEquals(before, apiCalls)
+        assertEquals(null, ThirdPartyAddons.updateLine(cdn))
+    }
+
+    /** THE PC STAYS ON THE TESTED PINS: what the Thor sends Desktop (PcAddonsWant) is the pin, whatever update the player took */
+    @Test fun thePcGetsThePinsOnly() {
+        val a = noticed()
+        ThirdPartyAddons.takeUpdate(a); ThirdPartyAddons.fetchNow(a, "core")
+        Thread.sleep(1100); ThirdPartyAddons.applyAtStart(game)
+        assertTrue(ThirdPartyAddons.untested(a))
+        val row = PcAddonsWant.managed(listOf(a)).getJSONObject(0)
+        assertEquals("t/v1.0", row.getString("tag"))
+        assertEquals(a.core.sha256, row.getString("sha256"))
+        assertEquals(a.core.bytes, row.getLong("bytes"))
     }
 }

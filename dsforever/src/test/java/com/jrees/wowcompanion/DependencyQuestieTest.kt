@@ -57,11 +57,12 @@ class DependencyQuestieTest {
         server = ServerSocket(0, 8, java.net.InetAddress.getByName("127.0.0.1"))
         val base = "http://127.0.0.1:${server.localPort}"
         val names = listOf("all", "Cata", "Forever", "Mists", "TBC", "Vanilla", "Wrath")
-        val assets = names.joinToString(",") { f ->
+        // the release as the zip is now (a test may change it)
+        val assets = { names.joinToString(",") { f ->
             val n = "QuestieDB-1.1.2-$f.zip"
             if (f == "Forever") "{\"name\":\"$n\",\"size\":${zipBytes.size},\"digest\":\"sha256:${sha(zipBytes)}\",\"browser_download_url\":\"$base/dl/$n\"}"
             else "{\"name\":\"$n\",\"size\":1,\"digest\":\"sha256:${"0".repeat(64)}\",\"browser_download_url\":\"$base/dl/$n\"}"
-        }
+        } }
         Thread {
             while (!server.isClosed) {
                 val sock = runCatching { server.accept() }.getOrNull() ?: break
@@ -70,7 +71,7 @@ class DependencyQuestieTest {
                     val path = rd.readLine()?.split(' ')?.getOrNull(1) ?: return@use
                     while (true) { val h = rd.readLine() ?: break; if (h.isEmpty()) break }
                     val (code, body) = when (path) {
-                        "/repos/Questie/QuestieDB/releases/latest" -> 200 to "{\"tag_name\":\"v1.1.2\",\"assets\":[$assets]}".toByteArray()
+                        "/repos/Questie/QuestieDB/releases/latest" -> 200 to "{\"tag_name\":\"v1.1.2\",\"assets\":[${assets()}]}".toByteArray()
                         "/dl/QuestieDB-1.1.2-Forever.zip" -> 200 to zipBytes
                         else -> 404 to ByteArray(0)
                     }
@@ -115,5 +116,26 @@ class DependencyQuestieTest {
         // this app's own line, a minute later: kept, no new check
         val again = DependencyAddons.run(game, File(tmp, "cache"), state, now + 60_000L)
         assertTrue(again, again.contains("QuestieDB 1.1.2 installed"))
+    }
+
+    /** a player, 2026-11-27 ("verify the ... data shapes DS Forever uses still exist before switching over"): a QuestieDB that no longer
+     *  honours the contract DS Forever's add-ons read (RequireContract(1)) is HELD: the copy in stays, nothing of it moves */
+    @Test fun aQuestieDbPastOurContractIsHeld() {
+        val game = File(tmp, "_forever_")
+        val addons = File(game, "Interface/AddOns")
+        File(addons, "QuestieDB").mkdirs(); File(addons, "QuestieDB/QuestieDB.toc").writeText("## Version: 1.1.0\n")
+        zipBytes = zipOf("QuestieDB/QuestieDB.toc" to "## Version: 1.1.2\n",
+            "QuestieDB/src/config.lua" to "config.contractVersion = 5\nconfig.minSupportedContract = 2\n")
+        val line = DependencyAddons.run(game, File(tmp, "cache"), File(tmp, "state.json"))
+        assertTrue(line, line.contains("QuestieDB 1.1.2 held: not compatible yet") && line.contains("1.1.0 kept"))
+        assertEquals("1.1.0", DependencyAddons.installedVersion(File(addons, "QuestieDB")))
+        assertTrue("nothing staged left", File(game, "Interface/${DependencyAddons.STAGING}/QuestieDB").let { !it.exists() })
+        // the contract read: as Questie's own config says it
+        val d = File(tmp, "q/src").apply { mkdirs() }
+        File(d, "config.lua").writeText("config.contractVersion = 4\n--- RequireContract passes [minSupportedContract, contractVersion]\nconfig.minSupportedContract = 1\n")
+        assertNull(DependencyAddons.contractWhy(File(tmp, "q")))
+        File(d, "config.lua").writeText("config.contractVersion = 4\nconfig.minSupportedContract = 3\n")
+        assertTrue(DependencyAddons.contractWhy(File(tmp, "q"))!!.contains("contract 3"))
+        assertNull("an older layout says nothing: as before", DependencyAddons.contractWhy(File(tmp, "none").apply { mkdirs() }))
     }
 }

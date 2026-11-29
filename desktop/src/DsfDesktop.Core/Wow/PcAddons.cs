@@ -58,12 +58,14 @@ namespace DsfDesktop.Wow
         public const string CdnPrefix = "https://mediafilez.forgecdn.net/files/";
 
         /// <summary>the add-ons Desktop takes from a Thor, and where each may come from: "gh:&lt;repo&gt;" (that repo's release by its pinned
-        /// tag) or "cdn" (CurseForge's file CDN, the pinned URL). Anything else the Thor names is refused</summary>
+        /// tag) or "cdn" (CurseForge's file CDN, the pinned URL). Anything else the Thor names is refused. 2026-11-29: Manners from its own
+        /// GitHub releases (the Thor's pin moved there from CurseForge's CDN; PR 628 by divinesitcom). The PC takes the PINS only: an update
+        /// a player took on the Thor (Settings > Add-ons > Update) is never sent, so the PC stays on the version DS Forever tested</summary>
         public static readonly Dictionary<string, string> Sources = new Dictionary<string, string>
         {
             ["polestar"] = "gh:fitzforge/polestar",
             ["spoken"] = "gh:rusty-key/spoken-wow",
-            ["manners"] = "cdn",
+            ["manners"] = "gh:fpsacha/Manners",
             ["questtrail"] = "cdn",
         };
 
