@@ -206,7 +206,7 @@ class AddonTilesRoomTest {
     @Test fun badgesAreTopsSet() {
         assertNull(AddonCards.badge(ThirdPartyAddons.SPOKEN))
         assertTrue(AddonCards.dimmed(ThirdPartyAddons.SPOKEN))
-        assertEquals("70 MB", AddonCards.value(ThirdPartyAddons.SPOKEN))
+        assertEquals("73 MB", AddonCards.value(ThirdPartyAddons.SPOKEN))
         installed("spoken"); ThirdPartyAddons.setCore(ThirdPartyAddons.SPOKEN, true)
         assertEquals(GameUiTiles.Badge.ON, AddonCards.badge(ThirdPartyAddons.SPOKEN))
         assertFalse(AddonCards.dimmed(ThirdPartyAddons.SPOKEN))
@@ -249,15 +249,17 @@ class AddonTilesRoomTest {
         installed("spoken", "spoken/quests"); ThirdPartyAddons.setCore(ThirdPartyAddons.SPOKEN, true)
         ThirdPartyAddons.setModule(ThirdPartyAddons.SPOKEN, ThirdPartyAddons.SPOKEN.modules[0], true)
         ThirdPartyAddons.setModule(ThirdPartyAddons.SPOKEN, ThirdPartyAddons.SPOKEN.modules[1], true)
-        live(ThirdPartyAddons.SPOKEN, "zones", ThirdPartyAddons.Status(ThirdPartyAddons.Kind.DOWNLOADING, "Downloading", 37))
+        live(ThirdPartyAddons.SPOKEN, "places", ThirdPartyAddons.Status(ThirdPartyAddons.Kind.DOWNLOADING, "Downloading", 37))
         val r = room()
         open(r, "spoken")
-        assertEquals(listOf("core", "m.quests", "m.zones", "m.books", "o.stopClose", "o.stopAccept"), cards(r).bandKeys())
+        // Spoken 3.6+ (2026-11-27, PR 628): Places (was Zones), Readables (was Books), Bosses
+        assertEquals(listOf("core", "m.quests", "m.places", "m.readables", "m.bosses", "o.stopClose", "o.stopAccept"), cards(r).bandKeys())
         // one short word per option, so every label can stay at Top's 25 px (it was "Stop on Accept", which shrank the band)
-        assertEquals(listOf("Version", "Quests", "Zones", "Books", "Stop on B", "On Accept"),
+        assertEquals(listOf("Version", "Quests", "Places", "Readables", "Bosses", "Stop on B", "On Accept"),
             AddonCards.lines(ThirdPartyAddons.SPOKEN, AddonCards.Env()).map { it.label })
-        val zones = AddonCards.lines(ThirdPartyAddons.SPOKEN, AddonCards.Env()).first { it.key == "m.zones" }
-        assertEquals("37%", zones.value)
+        assertEquals("3.13.2", AddonCards.lines(ThirdPartyAddons.SPOKEN, AddonCards.Env()).first().value)
+        val places = AddonCards.lines(ThirdPartyAddons.SPOKEN, AddonCards.Env()).first { it.key == "m.places" }
+        assertEquals("37%", places.value)
         shot(r, "add_04_band_spoken_installed")
         shot(r, "add_04b_band_spoken_installed_foot", scrollTo = 400f)
         // Uninstall: the first tap arms it ("Tap again"), the second does it

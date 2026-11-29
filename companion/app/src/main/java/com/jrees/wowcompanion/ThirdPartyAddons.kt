@@ -39,74 +39,133 @@ import java.util.concurrent.Executors
  */
 object ThirdPartyAddons {
     /**
-     * one package on [Addon.repo]'s releases: its [tag], its [asset], its exact [bytes] and [sha256], the AddOns [folders] it brings.
-     * [url] set: a host with no release API (CurseForge's file CDN for QuestTrail): that file, our pinned size and hash the only check
-     * (the host publishes none), and no newer one is ever looked for (a new version = we test it and bump the pin)
+     * one package on [Addon.repo]'s releases: its [tag], its [asset], its exact [bytes] and [sha256], the AddOns [folders] it brings
+     * (the first one its main folder). [url] set: a host with no release API (CurseForge's file CDN for QuestTrail): that file, our
+     * pinned size and hash the only check (the host publishes none), and no newer one is ever looked for (a new version = we test it
+     * and bump the pin). [former]: folders an OLDER version of it had and this one has not (Spoken 3.4's SpokenPlayer, Polestar 0.2's
+     * language packs): they go to the backup when it moves in, even when this install never recorded them (an app reinstalled, its
+     * records gone); only names listed here, never a guess (PR 628 by divinesitcom, 2026-11-27).
      */
     data class Pkg(val tag: String, val asset: String, val bytes: Long, val sha256: String, val folders: List<String>,
-                   val url: String? = null) {
+                   val url: String? = null, val former: List<String> = emptyList()) {
         val mb: Int get() = ((bytes + 999_999) / 1_000_000).toInt()
     }
     data class Module(val id: String, val title: String, val what: String, val pkg: Pkg)
     data class Option(val id: String, val title: String, val on: String, val off: String, val default: Boolean)
+    /** a name DS Forever's own add-ons call in an add-on (Map.lua, Hub.lua, Interact.lua, PadMap.lua), found in its Lua before a
+     *  version of it goes in ([verify]); [what] names it in the log and the row */
+    data class Need(val what: String, val rx: Regex)
     /**
      * [inUse] set: an add-on another setting USES (Add-ons > Polestar's Quest tracking for Polestar; [usedIn] names it). Display only:
      * it is installed from Add-ons like any (the user, test40: "Install from Add-ons"), and kept until its Uninstall. [version] = the
      * pinned release's version. [base] = PART OF THE BASE INSTALL (Polestar, the user 2026-11-12: "including this addon to the base
      * install like questie"): wanted by its own choice ([baseChoice], not Install / Uninstall), downloaded on any network like
-     * QuestieDB, fetched ahead while the player has not answered yet, and its zip freed on a No.
+     * QuestieDB, fetched ahead while the player has not answered yet, and its zip freed on a No. [renamed]: a module's old id -> its
+     * new one (Spoken 3.6: Zones became Places, Books Readables): the player's choice carries over, the old package goes out at the
+     * next start. [space]: the add-on's own folder names (a package bringing any other folder never goes in); [needs] / [scan]: the
+     * names DS Forever calls in it and the folders of its core package they are looked for in ([verify]).
      */
     data class Addon(val id: String, val title: String, val what: String, val by: String, val license: String, val repo: String,
                      val version: String, val core: Pkg, val modules: List<Module> = emptyList(), val options: List<Option> = emptyList(),
                      val inUse: (() -> Boolean)? = null, val usedIn: String? = null, val settings: String? = null,
-                     val base: Boolean = false) {
+                     val base: Boolean = false, val renamed: Map<String, String> = emptyMap(), val space: Regex? = null,
+                     val needs: List<Need> = emptyList(), val scan: List<String> = emptyList()) {
         /** the rows' words, as the Settings tabs count them (SettingsTabs.Block.rows) */
         fun rowWords(): List<String> = listOf(title) + modules.map { "$title: ${it.title}" } + options.map { it.title } + listOfNotNull(settings)
         fun pkgs(): List<Pair<String, Pkg>> = listOf("core" to core) + modules.map { it.id to it.pkg }
     }
 
+    /** "function <owner>.<name>" / "function <owner>:<name>", for each name */
+    private fun fns(owner: String, vararg names: String): List<Need> =
+        names.map { n -> Need("$owner.$n", Regex("""function\s+${Regex.escape(owner)}[.:]$n\b""")) }
+    /** a quoted string of the add-on's own (a message, a frame's name) */
+    private fun quoted(vararg words: String): List<Need> = words.map { w -> Need(w, Regex("""["']${Regex.escape(w)}["']""")) }
+    /** a plain word of the add-on's own (a setting's key) */
+    private fun words(vararg words: String): List<Need> = words.map { w -> Need(w, Regex("""\b${Regex.escape(w)}\b""")) }
+
     /**
-     * SPOKEN (rusty-key/spoken-wow, MIT, by rustykey): quest and NPC dialogue, zone lore and books read aloud in AI voices. 3.4.0 and its
-     * voice packs, read on 2026-10-17 (sizes and digests are GitHub's own; the folders are the zips' own top level). The user's rulings:
-     * an explicit Install, modules opt-in, its own sound CVar writes ALLOWED, its top-screen windows hidden, the stop rules ours.
+     * SPOKEN (rusty-key/spoken-wow, MIT, by rustykey): quest and NPC dialogue, zone lore, books and boss stories read aloud in AI
+     * voices. 3.13.2 and its voice packs' GitHub releases, read on 2026-11-27 (PR 628 by divinesitcom; sizes and digests are GitHub's
+     * own, rechecked 2026-11-29; the folders are the zips' own top level). Was 3.4.0: Spoken 3.6 renamed its packs (Zones -> Places,
+     * Books -> Readables) and added Bosses; the core lost SpokenPlayer, Spoken_Books and Spoken_Zones ([Pkg.former]). What
+     * Interact.lua calls (Spoken:StopAll, SpokenEnv's settings, SpokenWelcomeFrame) is checked in every package before it goes in. The
+     * user's rulings: an explicit Install, modules opt-in, its own sound CVar writes ALLOWED, its top-screen windows hidden, the stop
+     * rules ours.
      */
     val SPOKEN = Addon(
         id = "spoken", title = "Spoken", what = "Reads quests, NPCs, zone lore and books aloud in AI voices", by = "rustykey",
-        license = "MIT", repo = "rusty-key/spoken-wow", version = "3.4.0",
-        core = Pkg("spoken/v3.4.0", "Spoken-3.4.0.zip", 69_960_237L, "97c07123a6aa39798147d1acdc942a540b1600b96441e08e9eab278d5e14e0ce",
-            listOf("Spoken", "SpokenContributions", "SpokenPlayer", "Spoken_Quests", "Spoken_Books", "Spoken_Zones")),
+        license = "MIT", repo = "rusty-key/spoken-wow", version = "3.13.2",
+        core = Pkg("spoken/v3.13.2", "Spoken-3.13.2.zip", 72_638_495L, "d3861be4c71648ed48de56e1bb62e127a3f140f4f7b275fa76c3182e398c4808",
+            listOf("Spoken", "SpokenContributions", "Spoken_Bosses", "Spoken_Places", "Spoken_Quests", "Spoken_Readables"),
+            former = listOf("SpokenPlayer", "Spoken_Books", "Spoken_Zones")),
         modules = listOf(
             Module("quests", "Quests", "Quest text and NPC greetings as you talk to them",
-                Pkg("quests-audio/v2.3.0", "SpokenQuestsAudioAll-2.3.0.zip", 1_539_981_077L,
-                    "93de708bd201a0423e77702a6302db95804d00434a0c72cd48cddd7da59727ed",
-                    listOf("SpokenQuestsAudioAlliance", "SpokenQuestsAudioHorde", "SpokenQuestsAudioShared", "SpokenQuestsAudioGossip"))),
-            Module("zones", "Zones", "Zone lore beside the world map",
-                Pkg("zones-audio/v2.0.1", "SpokenZonesAudio-2.0.1.zip", 469_311_051L,
-                    "7cb3bad8713b70e354e55708405d647ea2d703fde6f888531982c63c7a0c6959", listOf("SpokenZonesAudio"))),
-            Module("books", "Books", "Books and letters, page by page",
-                Pkg("books-audio/v2.1.2", "SpokenBooksAudio-2.1.2.zip", 468_876_729L,
-                    "4b443fc4d376fbb6d9a9b83041dcd96a1cadfffd72c1d928d373239e3e907924", listOf("SpokenBooksAudio")))),
+                Pkg("quests-audio/v2.5.0", "SpokenQuestsAudioAll-2.5.0.zip", 1_479_966_451L,
+                    "bbe702b71f00f8c3586b6fd1c7d74ba67581449513b558627dfdc9787b0eb790",
+                    listOf("SpokenQuestsAudioAlliance", "SpokenQuestsAudioGossip", "SpokenQuestsAudioHorde", "SpokenQuestsAudioShared"))),
+            Module("places", "Places", "Zone and subzone lore on the world map",
+                Pkg("places-audio/v2.1.0", "SpokenPlacesAudio-2.1.0.zip", 456_216_109L,
+                    "dc61d74619f40d7f91fa2ab8e547046a43dadac82d6095e07dd82ea335196e4b", listOf("SpokenPlacesAudio"),
+                    former = listOf("SpokenZonesAudio"))),
+            Module("readables", "Readables", "Books, letters, notes and plaques, page by page",
+                Pkg("readables-audio/v2.3.0", "SpokenReadablesAudio-2.3.0.zip", 475_448_118L,
+                    "7ef8d681a54b8b36c3096763795d45ec85f086df1135a70668f9fe7695bebbfa", listOf("SpokenReadablesAudio"),
+                    former = listOf("SpokenBooksAudio"))),
+            Module("bosses", "Bosses", "Every dungeon and raid boss and their stories",
+                Pkg("bosses-audio/v1.0.0", "SpokenBossesAudio-1.0.0.zip", 157_070_901L,
+                    "9d023d923bbf7894d0f92fec025ff99bbfb64cba42b86d1659874f422e1e71d6", listOf("SpokenBossesAudio")))),
         options = listOf(
             Option("stopClose", "Stop speech on B, Decline or close", "A line stops when you leave the NPC.",
                 "A line keeps reading after you leave the NPC.", default = true),
             Option("stopAccept", "Stop speech on Accept", "Accepting a quest stops its line.",
-                "Accepting a quest lets its line finish.", default = false)))
+                "Accepting a quest lets its line finish.", default = false)),
+        renamed = mapOf("zones" to "places", "books" to "readables"),
+        space = Regex("""Spoken\w*"""), scan = listOf("Spoken"),
+        // Interact.lua's N.spk: Spoken:StopAll, SpokenEnv.Addon.db (profile.Frame.Style / HidePortrait, Minimap.LibDBIcon,
+        // global.Welcomed), the SpokenWelcomeFrame
+        needs = fns("Spoken", "StopAll") + Need("SpokenEnv", Regex("""\bSpokenEnv\s*=""")) + quoted("SpokenWelcomeFrame") +
+            words("HidePortrait", "Welcomed", "LibDBIcon"))
 
     /**
      * POLESTAR (fitzforge/polestar, GPL-3.0-only; Polestar_Nav's .toc GPL-3.0-or-later; Map's "Quest tracking: Polestar"): walking
      * routes to the quest goals (Shortest Path Forever's router). One package, every folder with a .toc at its top level in (Polestar,
-     * Polestar_Nav, the guides, the databases, the names); the recorder zip is not taken. v0.2.5, read 2026-10-17.
+     * Polestar_Nav, the guides, the databases, the languages); the recorder zip is not taken. v0.4.3.1, read 2026-11-27 (PR 628 by
+     * divinesitcom; was 0.2.5; 0.3 / 0.4 split its guides, data and languages differently: 0.2's Polestar_Guides_* / Polestar_Names_*
+     * are [Pkg.former]; the same file as CurseForge's 0.4.3.1). Every name DS Forever calls in it (Map.lua's Nav API, route, step, skip
+     * and tab; Hub.lua's arrow and guide window hooks; the pqol setting keys; the frames Hub hides) is defined in 0.4.3.1 as in 0.2.5
+     * (tools/test_polestar_tab.py's pin guard and [POLESTAR_NEEDS]), and is checked in every package before it goes in.
      * BASE INSTALL since 2026-11-12 (the user: "Lets start including this addon to the base install like questie and give a prompt"):
      * [Addon.base], switched by [PolestarGuide] (the launcher's prompt, Settings > Add-ons, Quest tracking). Still downloaded from the
      * project's own release (pinned tag, size and sha256), NEVER inside our APK (GPL-3.0: we do not redistribute it); its licence and
      * notices go in with its folders ([keepNotices]).
      */
+    val POLESTAR_NEEDS: List<Need> =
+        fns("Engine", "ChooseRoute", "GetGuide", "GetGuideState", "GetLiveStep", "GetProgress", "GetRouteChoice", "GetStepCount",
+            "GetStepIndex", "GetStepView", "GetTabs", "GetWaypoint", "Goto", "Next", "PendingRouteChoice", "Prev", "ResetProgress",
+            "RouteChoiceFor", "SelectTab", "SetGuide", "Skip", "StartGate", "ToggleGoal", "Unskip") +
+        listOf("Get", "GuideMatches", "List", "Suggest", "Suggestions").map { n -> Need("Guides.$n", Regex("""function\s+Guides\.$n\b|Guides\.$n\s*=""")) } +
+        fns("ns", "On", "Get", "Set", "CharState", "FactionName") + fns("Compat", "GetPlayerInfo", "MapName") +
+        fns("Nav", "GetTarget", "LiveCoords", "GetRouteGeometry") + fns("API", "Navigate", "Cancel", "Active") +
+        listOf(Need("Nav.API", Regex("""Nav\.API\s*=""")), Need("Nav API version 1", Regex("""API\s*=\s*\{\s*version\s*=\s*1\s*\}""")),
+            Need("Nav.arrow", Regex("""Nav\.arrow\s*=""")), Need("Arrow:OnSettings", Regex("""function\s+Arrow:OnSettings\b""")),
+            Need("UI.GuideFrame", Regex("""UI\.GuideFrame\s*=""")), Need("GuideFrame.ApplyPosition", Regex("""function\s+[\w.:]*ApplyPosition\b""")),
+            Need("GuideFrame.ApplyScale", Regex("""function\s+[\w.:]*ApplyScale\b"""))) +
+        quoted("STEP_CHANGED", "STEP_UPDATED", "GUIDE_CHANGED", "TABS_CHANGED", "ROUTE_CHOICE", "ROUTE_CHOSEN", "GUIDE_COMPLETED",
+            "PLAYER_SKIPPED_STEP", "PACKS_CHANGED", "PolestarNavArrow", "PolestarGuideFrame") +
+        words("autoAccept", "autoTurnin", "sellJunk", "buyGoals", "autoRepair", "arrowPos")
     val POLESTAR = Addon(
         id = "polestar", title = "Polestar", what = "Walking routes to your quest goals (Shortest Path Forever's router)", by = "fitzforge",
-        license = "GPL-3.0-only", repo = "fitzforge/polestar", version = "0.2.5",
-        core = Pkg("v0.2.5", "Polestar-0.2.5.zip", 38_112_129L, "ff3ea16e3d83e7e3071416c6a89d14be557b7f56f1733caa6d3067248594ff60",
-            listOf("Polestar", "Polestar_Nav")),
-        inUse = { Settings.questTracking == "polestar" }, usedIn = "Add-ons › Polestar › Quest tracking", base = true)
+        license = "GPL-3.0-only", repo = "fitzforge/polestar", version = "0.4.3.1",
+        core = Pkg("v0.4.3.1", "Polestar-0.4.3.1.zip", 95_176_554L, "03931b56f86c6c31325ab7f4fa19b8ae482fdef6185c010b4341190dbe3863e1",
+            listOf("Polestar", "Polestar_Nav", "Polestar_Arcade", "Polestar_Codex", "Polestar_Guides", "Polestar_Guides_Alliance",
+                "Polestar_Guides_Horde", "Polestar_ItemDB", "Polestar_Nav_EK", "Polestar_Nav_Kalimdor", "Polestar_Options", "Polestar_QuestDB",
+                "Polestar_Skins", "Polestar_deDE", "Polestar_esES", "Polestar_esMX", "Polestar_frFR", "Polestar_koKR", "Polestar_ptBR",
+                "Polestar_ruRU", "Polestar_zhCN", "Polestar_zhTW"),
+            // 0.2.x's guide and name packs per language (0.3 moved them into Polestar_deDE ...)
+            former = listOf("deDE", "esES", "esMX", "frFR", "koKR", "ptBR", "ruRU", "zhCN", "zhTW")
+                .flatMap { listOf("Polestar_Guides_$it", "Polestar_Names_$it") }),
+        inUse = { Settings.questTracking == "polestar" }, usedIn = "Add-ons › Polestar › Quest tracking", base = true,
+        space = Regex("""Polestar(_\w+)?"""), scan = listOf("Polestar"), needs = POLESTAR_NEEDS)
 
     /**
      * QUESTTRAIL (Krom, MIT; CurseForge project 1725624; Map's "Quest tracking: QuestTrail", the user: "Download it
@@ -129,19 +188,23 @@ object ThirdPartyAddons {
 
     /**
      * MANNERS (Sacha / fpsacha, MIT; CurseForge project 1705364; the user: "add this addon to the default smart Y stack ... one of
-     * the optional addon downloads"): buffs back whoever buffed you, and nearby players missing your buff. One folder, Manners (its
-     * .toc Manners_Camelot.toc, Interface 16001). v1.11.0 (file 9408996, 2026-11-02), CurseForge's file CDN, our pinned size and
-     * sha256. Its prompt is hidden and Smart Y presses it (PadMap m78): after your own food / water and buffs, with Manners' own
-     * pre- and post-click (its ledger and hand-back are its own). Its key binding, its bar macro and its options stay Manners'.
+     * the optional addon downloads"): buffs back whoever buffed you, and nearby players missing your buff. Its prompt is hidden and
+     * Smart Y presses it (PadMap m78): after your own food / water and buffs, with Manners' own pre- and post-click (its ledger and
+     * hand-back are its own). Its key binding, its bar macro and its options stay Manners'.
      * m127 (the user, 2026-11-11, Track Humanoids on Y): Manners also reminds you of your OWN buffs and tracking; on Smart Y it is a
      * row of the list (movable, removable) that only ever buffs OTHER players (PadMap's OV.mannersOk). Its own "Tracking: Don't remind
      * me" option is Manners' to set, never ours.
+     * FROM ITS OWN GITHUB RELEASES since 2026-11-27 (PR 628 by divinesitcom; its .toc's X-Website, github.com/fpsacha/Manners; GitHub's
+     * v1.11.0 digest is our old CurseForge pin's, so the same publisher): v1.12.6. 1.12 brings five optional modules beside Manners
+     * (Manners_Achievements, _Combat, _MyBuffs, _Pets, _Services; each .toc Interface 16001 in its _Camelot.toc). What PadMap reads
+     * (its MannersPrompt button, armed with a "macro" type and its "macrotext") is checked in every package before it goes in.
      */
     val MANNERS = Addon(
         id = "manners", title = "Manners", what = "On Smart Y: buffs other players back, and those missing your buff",
-        by = "Sacha", license = "MIT", repo = "", version = "1.11.0",
-        core = Pkg("1.11.0", "Manners-v1.11.0.zip", 3_654_185L, "20dc080b26687fd2de4a457283fd27f09c1096a6d45df2b41f8d290a1b6a03ef",
-            listOf("Manners"), url = "https://mediafilez.forgecdn.net/files/9408/996/Manners-v1.11.0.zip"))
+        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.12.6",
+        core = Pkg("v1.12.6", "Manners-v1.12.6.zip", 16_270_902L, "4b5e2845dbf53946b6092caf7461cd896fac192c0dd8e36b685d8300634bdaf6",
+            listOf("Manners", "Manners_Achievements", "Manners_Combat", "Manners_MyBuffs", "Manners_Pets", "Manners_Services")),
+        space = Regex("""Manners(_\w+)?"""), scan = listOf("Manners"), needs = quoted("MannersPrompt", "macrotext"))
 
     var ALL: List<Addon> = listOf(SPOKEN, POLESTAR, QUESTTRAIL, MANNERS)
         internal set                                            // the off-device test swaps in its own
@@ -185,6 +248,11 @@ object ThirdPartyAddons {
         // review of 2026-11-12: a QuestTrail player moved to Polestar (Settings' one-time move) would run both quest guides: QuestTrail's
         // Install is undone once, so it goes out to the backup at the next start with the game closed (never deleted)
         if (takeQuestTrailRetire()) { prefs?.put("${QUESTTRAIL.id}.migrated", true); prefs?.put("${QUESTTRAIL.id}.core", false) }
+        // a renamed module (Spoken 3.6: Zones -> Places, Books -> Readables; PR 628 by divinesitcom): the player's choice carries over;
+        // the old package itself goes out at the next start ([applyAtStart]'s orphans)
+        for (a in ALL) for ((old, new) in a.renamed) if (prefs?.get("${a.id}.$old", false) == true) {
+            prefs?.put("${a.id}.$new", true); prefs?.put("${a.id}.$old", false)
+        }
         // anything asked for and not here yet carries on downloading (a 1.5 GB pack outlives the app being closed)
         resume()
     }
@@ -237,6 +305,66 @@ object ThirdPartyAddons {
         state(a, key).optJSONArray("folders")?.let { j -> (0 until j.length()).map { j.optString(it) }.filter { it.isNotEmpty() } } ?: emptyList()
     private fun pkgOf(a: Addon, key: String): Pkg? = a.pkgs().firstOrNull { it.first == key }?.second
 
+    // ---------------------------------------------------------------- the checks before a package goes in (PR 628 by divinesitcom)
+    /**
+     * The most package [p] may unpack to: its zip x1.5 + 50 MB (an audio pack barely compresses), or x[UNPACK_RATIO] for a package of
+     * text and uncompressed textures, never past [MAX_PKG]; more is refused as a zip bomb. The first rule alone refused Manners on the
+     * Thor (PR 628, 2026-11-28): its .tga textures unpack 5.5x (1.12.6: 16.3 MB -> 89.4 MB).
+     */
+    internal fun unpackMax(p: Pkg): Long = minOf(maxOf(p.bytes * 3 / 2 + 50_000_000L, p.bytes * UNPACK_RATIO), MAX_PKG)
+    const val UNPACK_RATIO = 8L
+    const val MAX_PKG = 4_000_000_000L
+
+    /** WoW Forever's interface line: a .toc listing any 160xx (1.60.x: [ImportedAddons.GAME_INTERFACE]'s family) */
+    internal fun forForever(iface: List<Int>): Boolean = iface.any { it / 100 == ImportedAddons.GAME_INTERFACE / 100 }
+    /** a file of the add-on's code looked through for its [Addon.needs] (a data file past this size is not code) */
+    private const val SCAN_MAX = 8L * 1024 * 1024
+
+    /**
+     * THE CHECKS BEFORE A PACKAGE GOES IN (PR 628 by divinesitcom, 2026-11-27): the unpacked copy in [staging]: every folder that would
+     * go in (one with a .toc) is one of [a]'s own ([Addon.space]: never another add-on's, never ours); its main folder (the first of
+     * [Pkg.folders]) is there; no folder whose .toc files name only other games' Interface numbers (a retail or Classic Era build: a
+     * .toc with none says nothing either way); and, for its core, every [Addon.needs] is in the Lua / XML of its [Addon.scan] folders.
+     * null = it may go in, else why not. Run for EVERY package (a pin too: a wrong zip or flavour is caught before AddOns changes).
+     */
+    internal fun verify(a: Addon, key: String, p: Pkg, staging: File): String? {
+        val folders = staging.listFiles()?.filter { it.isDirectory && DependencyAddons.installedVersion(it) != null } ?: emptyList()
+        a.space?.let { sp -> folders.firstOrNull { !sp.matches(it.name) }?.let { return "it brings ${it.name}, not one of ${a.title}'s own folders" } }
+        p.folders.firstOrNull()?.let { main -> if (folders.none { it.name == main }) return "it has no $main" }
+        for (d in folders) {
+            val ifaces = d.listFiles()?.filter { it.isFile && it.name.endsWith(".toc", true) }
+                ?.map { runCatching { ImportedAddons.parseToc(it.readText()).iface }.getOrDefault(emptyList()) } ?: emptyList()
+            if (ifaces.any { it.isNotEmpty() } && ifaces.none { forForever(it) }) return "${d.name} is made for another game version"
+        }
+        if (key == "core") missingNeeds(a, staging).firstOrNull()?.let { return "$it is gone" }
+        return null
+    }
+
+    /** the [Addon.needs] not found in the Lua / XML of [a]'s [Addon.scan] folders under [root] */
+    internal fun missingNeeds(a: Addon, root: File): List<String> {
+        val left = a.needs.toMutableList()
+        if (left.isEmpty()) return emptyList()
+        for (d in a.scan.map { File(root, it) }.filter { it.isDirectory }) {
+            for (f in d.walkTopDown().filter { it.isFile && it.length() <= SCAN_MAX &&
+                    (it.name.endsWith(".lua", true) || it.name.endsWith(".xml", true)) }) {
+                if (left.isEmpty()) break
+                val t = runCatching { f.readText() }.getOrNull() ?: continue
+                left.removeAll { it.rx.containsMatchIn(t) }
+            }
+        }
+        return left.map { it.what }
+    }
+
+    /** the keys of [a] the state file still records as in that [a] no longer has (a retired or renamed module: Spoken's Zones, Books) */
+    @Synchronized private fun orphans(a: Addon): List<String> {
+        val f = dir?.let { File(it, "state.json") }
+        if (f != null && f.lastModified() != stateAt) loadState()
+        val keys = a.pkgs().map { it.first }.toSet()
+        return stateJ.keys().asSequence().filter { it.startsWith("${a.id}/") && it.count { c -> c == '/' } == 1 }
+            .map { it.substringAfter('/') }.filter { it !in keys && stateJ.optJSONObject("${a.id}/$it")?.optString("in").orEmpty().isNotEmpty() }
+            .toList()
+    }
+
     // ---------------------------------------------------------------- a move that failed (issues #135 #83 #117 #139, 2026-11-11)
     /**
      * A package whose move into AddOns failed at a start is NOT tried again on every Play (#135: the 1.54 GB Spoken Quests pack was
@@ -277,6 +405,14 @@ object ThirdPartyAddons {
     }
     @Synchronized private fun putState(a: Addon, key: String, j: JSONObject) {
         stateJ.put("${a.id}/$key", j)
+        runCatching {
+            val f = File(dir ?: return@runCatching, "state.json").apply { parentFile?.mkdirs() }
+            f.writeText(stateJ.toString()); stateAt = f.lastModified()
+        }
+    }
+    /** one record of the state file gone (a retired package's) */
+    @Synchronized private fun dropState(k: String) {
+        stateJ.remove(k)
         runCatching {
             val f = File(dir ?: return@runCatching, "state.json").apply { parentFile?.mkdirs() }
             f.writeText(stateJ.toString()); stateAt = f.lastModified()
@@ -509,6 +645,12 @@ object ThirdPartyAddons {
         // the user, 2026-11-18 ("part of the DS forever startup should be maintaining/updating enabled addons"): an installed package whose
         // folder (or its .toc) was deleted from AddOns is not installed any more: downloaded again (or its kept zip) and moved in below
         repairMissing(flavorRoot)
+        // a package this version no longer has (Spoken 3.6's renamed Zones / Books packs; PR 628): out to the backup, its record dropped
+        for (a in ALL) for (key in orphans(a)) {
+            val name = "${a.title} ${key.replaceFirstChar { it.uppercase() }}"
+            try { moveOut(a, key, flavorRoot); dropState("${a.id}/$key"); lines.add("$name (retired) moved to the backup"); log("add-ons: removed retired $name (to the backup)") }
+            catch (t: Throwable) { log("add-ons: retired $name not removed: ${t.javaClass.simpleName}: ${t.message}") }
+        }
         for (a in ALL) for ((key, p) in a.pkgs()) {
             val name = if (key == "core") a.title else "${a.title} ${key.replaceFirstChar { it.uppercase() }}"
             try {
@@ -670,7 +812,7 @@ object ThirdPartyAddons {
                 // the Settings row says how far it is (it read "Downloaded: goes in when the game next starts" through the whole unpack)
                 setLive(a, key, Status(Kind.DOWNLOADING, installRowLine(0), 0))
                 val pct0 = intArrayOf(-1)
-                val written = DependencyAddons.unpackResume(zipOf(p), staging, "", maxFiles = 40_000, maxBytes = p.bytes * 3 / 2 + 50_000_000,
+                val written = DependencyAddons.unpackResume(zipOf(p), staging, "", maxFiles = 40_000, maxBytes = unpackMax(p),
                     progress = { pct ->
                         progress?.invoke(pct)
                         if (pct != pct0[0]) { pct0[0] = pct; setLive(a, key, Status(Kind.DOWNLOADING, installRowLine(pct), pct)) }
@@ -682,6 +824,8 @@ object ThirdPartyAddons {
             } else log("add-ons: ${a.id}-$key: the staged copy is complete, not unpacked again")
             val folders = staging.listFiles()?.filter { d -> d.isDirectory && DependencyAddons.installedVersion(d) != null } ?: emptyList()
             require(folders.isNotEmpty()) { "the package has no add-on in it" }
+            // PR 628 by divinesitcom: only its own folders, made for WoW Forever, with every name DS Forever calls in it
+            verify(a, key, p, staging)?.let { why -> throw IOException(why) }
             if (DependencyAddons.gameRunning()) { keep = true; throw Later("the game started: at the next start") }
             // (review, 2026-11-11) the mark goes BEFORE the first folder leaves staging: a move cut short (a low-memory kill, #99 #93)
             // leaves an unmarked copy that the next start clears and unpacks again, never a part of it taken as the whole package
@@ -695,7 +839,20 @@ object ThirdPartyAddons {
                     done.add(target to old)
                     moveDir(d, target, "the new ${d.name} could not be moved in")
                 }
+                // PR 628: each folder whole in AddOns (its .toc read there), else the old copies come back (ROLLED BACK)
+                done.firstOrNull { DependencyAddons.installedVersion(it.first) == null }?.let { throw IOException("the new ${it.first.name} is not whole in AddOns") }
             } catch (t: Throwable) { putBack(done); throw t }
+            // the old version's folders this one no longer brings (its record's, and [Pkg.former] for an install with no record: Spoken
+            // 3.6 dropped SpokenPlayer, Polestar 0.3 its language packs; PR 628): to the backup as well, or the game would load them
+            // beside the new; never anything else. After the new one is in: a failure here costs nothing of it
+            val was = state(a, key)
+            val oldFolders = was.optJSONArray("folders")?.let { j -> (0 until j.length()).map { j.optString(it) } } ?: emptyList()
+            for (n in (oldFolders + p.former).distinct()) {
+                if (n.isEmpty() || folders.any { it.name.equals(n, true) }) continue
+                val f = File(addons, n)
+                if (f.exists()) runCatching { backup(iface, f, stamp) }.onSuccess { log("add-ons: ${a.id}-$key: $n (an older version's) moved to the backup") }
+                    .onFailure { log("add-ons: ${a.id}-$key: $n (an older version's) not moved to the backup: ${it.message}") }
+            }
             putState(a, key, JSONObject().put("in", p.tag).put("folders", JSONArray(folders.map { it.name })))
             zipOf(p).delete()                                              // in: the download's room back
         } finally {

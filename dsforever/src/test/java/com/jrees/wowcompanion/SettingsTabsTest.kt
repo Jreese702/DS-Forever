@@ -285,7 +285,8 @@ class SettingsTabsTest {
         assertEquals(listOf(B.IMPORT, B.IMPORTED), SettingsTabs.viewBlocks(T.ADDONS))
         for (b in cards) { assertEquals(G.CARDS, b.group); assertEquals(SettingsTabs.Drawer.ADDONS, b.drawer) }
         for (a in ThirdPartyAddons.ALL) assertTrue(a.title, SettingsTabs.Block.values().any { SettingsTabs.addonOf(it) == a })
-        assertEquals(listOf("Spoken", "Spoken: Quests", "Spoken: Zones", "Spoken: Books", "Stop speech on B, Decline or close",
+        // Spoken 3.6+ (2026-11-27, PR 628): Zones is Places, Books is Readables, and Bosses
+        assertEquals(listOf("Spoken", "Spoken: Quests", "Spoken: Places", "Spoken: Readables", "Spoken: Bosses", "Stop speech on B, Decline or close",
             "Stop speech on Accept"), B.ADDON_SPOKEN.rows)
     }
 
