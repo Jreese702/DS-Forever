@@ -187,7 +187,7 @@ clean(W3, "3")
 from wowstub import ADDONS, boot_world      # noqa: E402
 
 HUB = open(os.path.join(ADDONS, "WowCompanionHub", "Hub.lua"), encoding="utf-8").read()
-check(re.search(r'local HV = "hub79"', HUB) is not None and "hub78 THE GAME'S CAST BAR STAYS AS THE PLAYER SET IT" in HUB
+check(re.search(r'local HV = "hub80"', HUB) is not None and "hub78 THE GAME'S CAST BAR STAYS AS THE PLAYER SET IT" in HUB
       and "hub76 THE GAME'S CAST BAR BACK FOR A TOP-SCREEN FIGHT" in HUB and "hub75 THE GAME'S LATENCY" in HUB,
       "2. Hub hub78 and its note (hub76's / hub75's kept)")
 

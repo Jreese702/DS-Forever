@@ -38,11 +38,18 @@ def fire(G, ev):
             f.OnEvent(f, ev)
 
 
-def boot(db=None, name="Rutger", combat=False):
+SPLIT = r'''
+for _, n in ipairs({ "BuffFrame", "DebuffFrame" }) do _G[n] = setmetatable({ alpha = 1 }, getmetatable(PlayerFrame)) end
+WowCompanion.hudHide = function() WowCompanion.hudHidden = true end
+WowCompanion.hudShow = function() WowCompanion.hudHidden = false end
+'''
+
+
+def boot(db=None, name="Rutger", combat=False, split=False):
     """one 'login': a fresh Lua state, the saved table as the game would hand it over, PLAYER_LOGIN then PLAYER_ENTERING_WORLD
     (and every timer the load started): no restore tap yet"""
     L = tc.lupa.LuaRuntime()
-    L.execute(th.STUB + EXTRA + r'''
+    L.execute(th.STUB + EXTRA + (SPLIT if split else "") + r'''
         MADE = {}
         local base = CreateFrame
         function CreateFrame(...) local f = base(...); MADE[#MADE + 1] = f; return f end
@@ -75,6 +82,21 @@ def dump(L):
         end
         out[#out + 1] = "} }"
         return table.concat(out, " ")
+    end)()''')
+
+
+def dump_all(L):
+    """the whole WowCompanionDB as a Lua literal (strings, numbers, booleans, tables), as SavedVariables would write it"""
+    return L.eval(r'''(function()
+        local function ser(v)
+            if type(v) == "table" then
+                local out = {}
+                for k, x in pairs(v) do out[#out + 1] = "[" .. ser(k) .. "] = " .. ser(x) .. "," end
+                return "{ " .. table.concat(out, " ") .. " }"
+            elseif type(v) == "string" then return string.format("%q", v) end
+            return tostring(v)
+        end
+        return ser(WowCompanionDB or {})
     end)()''')
 
 
@@ -170,6 +192,58 @@ def main():
         chk("8: a non-table entry ignored (player alpha %s)" % G.PlayerFrame.alpha, G.PlayerFrame.alpha == 1)
     except Exception as e:  # noqa: BLE001
         chk("8: corrupt entries ignored (raised %s)" % e, False)
+
+    # 9 issue 629 (a 1.0.43 player: "Buffs and statuses dont show on the top screen after login until I open the top screen settings
+    # once"): with the Controller UI Off and Buffs On, the "hud" bit hides the controller bar and the buffs must hold their own word
+    # ("on", HS.words.b). That word went only on the layout editor's row "lay", which is on the pad only while the Settings room holds,
+    # and it was never kept (hub64), so every login hid the buffs with the bit until Settings was opened. Now it is kept per character
+    # with the layout (hubLy.hs) and put back by the app's ONE restore tap, like the mask and the switches
+    L, G = boot(split=True)
+    restore(G)
+    d = doc(L, G)
+    hb = [e.bit for e in (d.els[i] for i in range(1, len(d.els) + 1)) if e.id == "hud"]
+    chk("9: the hud element is registered (bit %s)" % hb, len(hb) == 1)
+    mask = 2 ** hb[0] if hb else 0
+    G.ROWS.ui(None, mask)                                       # the app's layout: the controller bar hidden (the bit)
+    chk("9: the bit alone hides the buffs (they ride it: alpha %s)" % G.BuffFrame.alpha, G.BuffFrame.alpha == 0)
+    G.WowCompanion.hub.hs.cell(G.WowCompanion.hub.hs.C.B_ON)  # Settings open: the app's word on "lay" - Buffs On
+    chk("9: B_ON: the buffs and debuffs shown while the bit holds (alpha %s / %s)" % (G.BuffFrame.alpha, G.DebuffFrame.alpha),
+        G.BuffFrame.alpha == 1 and G.DebuffFrame.alpha == 1)
+    saved = dump_all(L)
+    L, G = boot(saved, split=True)
+    d = doc(L, G)
+    chk("9: next login without the app's tap: nothing applied (buffs alpha %s, word %s)" % (G.BuffFrame.alpha, d.hs.b),
+        G.BuffFrame.alpha == 1 and d.hs.b is None and not G.WowCompanion.hudHidden)
+    restore(G)
+    d = doc(L, G)
+    chk("9: the restore tap: the controller bar hidden again (the kept mask: hudHidden %s)" % G.WowCompanion.hudHidden,
+        G.WowCompanion.hudHidden is True)
+    chk("9: ... and the buffs keep their own word: shown at once, no Settings visit (alpha %s / %s, word %s)"
+        % (G.BuffFrame.alpha, G.DebuffFrame.alpha, d.hs.b),
+        G.BuffFrame.alpha == 1 and G.DebuffFrame.alpha == 1 and d.hs.b == "on")
+    G.WowCompanion.hub.hs.cell(G.WowCompanion.hub.hs.C.B_RIDE)   # back to riding the bit: kept too
+    chk("9: B_RIDE after the restore: the buffs follow the bit again (alpha %s)" % G.BuffFrame.alpha, G.BuffFrame.alpha == 0)
+    L2, G2 = boot(dump_all(L), split=True)
+    restore(G2)
+    chk("9: ... and the next login's restore keeps riding (alpha %s, word %s)" % (G2.BuffFrame.alpha, doc(L2, G2).hs.b),
+        G2.BuffFrame.alpha == 0 and doc(L2, G2).hs.b is None)
+    L, G = boot(saved, name="Bank Dea", split=True)
+    restore(G)
+    chk("9: another character: no word replayed (%s)" % doc(L, G).hs.b, doc(L, G).hs.b is None)
+    L, G = boot(saved, split=True)
+    restore(G)
+    G.WowCompanion.hub.memReset()
+    d = doc(L, G)
+    chk("9: /wcui reset: the word gone and the buffs shown (word %s, alpha %s)" % (d.hs.b, G.BuffFrame.alpha),
+        d.hs.b is None and G.BuffFrame.alpha == 1)
+    try:
+        L, G = boot('{ hubLy = { ["Rutger-Mograine"] = { mask = %d, hs = { b = 7, c = "maybe", x = "off" } } } }' % mask, split=True)
+        restore(G)
+        d = doc(L, G)
+        chk("9: a corrupt kept word skipped, the good one applied (b %s, c %s, x %s)" % (d.hs.b, d.hs.c, d.hs.x),
+            d.hs.b is None and d.hs.c is None and d.hs.x == "off")
+    except Exception as e:  # noqa: BLE001
+        chk("9: a corrupt kept word ignored (raised %s)" % e, False)
 
     print("failed: %d" % len(fails))
     sys.exit(1 if fails else 0)
