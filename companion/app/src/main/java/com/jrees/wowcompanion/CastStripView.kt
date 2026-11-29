@@ -207,9 +207,10 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                         sweeping = true
                     }
                 }
-                cds[i]?.takeIf { s?.kind == CastStripModel.Kind.SPELL }?.let { cd ->
+                // cb17 (issues 602 / 630): castcd for every kind that casts a spell - a spell (a pet's too), a macro, a mount
+                cds[i]?.takeIf { s?.filled == true && s.kind != CastStripModel.Kind.ITEM }?.let { cd ->
                     val left = CastStripModel.sweepLeft(cd, cdAt, now)
-                    if (left > 0f && s?.id != null) {
+                    if (left > 0f) {
                         pSweep.color = Color.BLACK; pSweep.alpha = if (cd.gcd) 120 else 165
                         c.drawArc(r, -90f, -360f * left, true, pSweep)        // the game's sweep: the dark part shrinks clockwise
                         sweeping = true

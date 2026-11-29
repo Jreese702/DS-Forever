@@ -5154,6 +5154,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 "queued=${msg.optInt("q") == 1} ${msg.optString("why")}")
             // the fight faces' cooldowns (Spells' m12): current only - a replayed one would start a sweep that already ran out
             "facecd" -> if (current) PadMapModel.parseCd(msg)?.let { homeView.onFaceCd(it) }
+            // ActionBar tcd1 (issues 602 / 630): the ZL / ZR / ZL+ZR places' cooldowns and GCD, current only (as facecd)
+            "trigcd" -> if (current) PadMapModel.parseTrigCd(msg)?.let { homeView.onTrigCd(it) }
             // the fight flag also from Spells' facewatch (Tracking after test18): Home's D-pad picture follows the newest word
             "facewatch" -> if (current) homeView.onFightWord(msg.optBoolean("fight", false))
             // issues 580 / 539 (11-23): where each press went (the last 30 for the report; one WCLOG line for a press that did nothing),
