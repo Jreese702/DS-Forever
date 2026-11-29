@@ -405,19 +405,37 @@ object ThirdPartyAddons {
     }
     @Synchronized private fun putState(a: Addon, key: String, j: JSONObject) {
         stateJ.put("${a.id}/$key", j)
-        runCatching {
-            val f = File(dir ?: return@runCatching, "state.json").apply { parentFile?.mkdirs() }
-            f.writeText(stateJ.toString()); stateAt = f.lastModified()
-        }
+        saveState()
+    }
+    /**
+     * THE STATE FILE, DURABLY (fix/addon-install-harden's rule for our own add-ons, 2026-11-29: a cut or garbled state.json loses every
+     * record and downloads every package again, Spoken's 1.5 GB too): written beside itself ([io]: flushed and fsynced), read back
+     * through a fresh read and compared byte for byte, renamed over the old file, its folder synced. A write that does not read back
+     * never replaces the file: the old records stand. (Android gives an app no way past the page cache - no posix_fadvise, no
+     * O_DIRECT in android.system.Os - so the read-back is a fresh read after the fsync; the fsync is what makes the bytes stay.)
+     */
+    @Synchronized private fun saveState() {
+        val d = dir ?: return
+        val f = File(d, "state.json"); val tmp = File(d, "state.json.new")
+        try {
+            d.mkdirs()
+            val b = stateJ.toString().toByteArray(Charsets.UTF_8)
+            val refused = io.write(tmp, b)
+            if (!tmp.readBytes().contentEquals(b)) throw IOException("it did not read back as written")
+            val moved = runCatching {
+                java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING); true
+            }.getOrElse { tmp.renameTo(f) }
+            if (!moved) throw IOException("it could not replace the old one")
+            io.syncDir(d)?.let { log("add-ons: the state folder's sync was refused ($it)") }
+            refused?.let { log("add-ons: the state file's sync was refused ($it)") }
+            stateAt = f.lastModified()
+        } catch (t: Throwable) {
+            log("add-ons: the state file was not written (${t.message}): the last one stands")
+        } finally { if (tmp.exists()) tmp.delete() }
     }
     /** one record of the state file gone (a retired package's) */
-    @Synchronized private fun dropState(k: String) {
-        stateJ.remove(k)
-        runCatching {
-            val f = File(dir ?: return@runCatching, "state.json").apply { parentFile?.mkdirs() }
-            f.writeText(stateJ.toString()); stateAt = f.lastModified()
-        }
-    }
+    @Synchronized private fun dropState(k: String) { stateJ.remove(k); saveState() }
     @Synchronized private fun loadState() {
         val f = File(dir ?: return, "state.json")
         stateAt = f.lastModified()
@@ -807,19 +825,21 @@ object ThirdPartyAddons {
                 else {
                     if (staging.exists()) staging.deleteRecursively()             // our own leftover only
                     staging.mkdirs()
-                    File(staging, UNPACKING).writeText(sig(p))
+                    io.write(File(staging, UNPACKING), sig(p).toByteArray())
                 }
                 // the Settings row says how far it is (it read "Downloaded: goes in when the game next starts" through the whole unpack)
                 setLive(a, key, Status(Kind.DOWNLOADING, installRowLine(0), 0))
                 val pct0 = intArrayOf(-1)
+                val syncedN = intArrayOf(0)
                 val written = DependencyAddons.unpackResume(zipOf(p), staging, "", maxFiles = 40_000, maxBytes = unpackMax(p),
                     progress = { pct ->
                         progress?.invoke(pct)
                         if (pct != pct0[0]) { pct0[0] = pct; setLive(a, key, Status(Kind.DOWNLOADING, installRowLine(pct), pct)) }
-                    }, wrote = unpackWrote)
+                    }, wrote = unpackWrote, fsync = true, synced = { n -> syncedN[0]++; unpackSynced?.invoke(n) })
                 if (resume) log("add-ons: ${a.id}-$key: the unpack went on: $written files written now")
                 keepNotices(staging)
-                mark.writeText(sig(p))
+                log("add-ons: ${a.id}-$key: unpacked, ${syncedN[0]} files synced to the disk")
+                io.write(mark, sig(p).toByteArray())                       // synced, after every file is
                 File(staging, UNPACKING).delete()                          // after the mark: never a moment with neither
             } else log("add-ons: ${a.id}-$key: the staged copy is complete, not unpacked again")
             val folders = staging.listFiles()?.filter { d -> d.isDirectory && DependencyAddons.installedVersion(d) != null } ?: emptyList()
@@ -839,8 +859,12 @@ object ThirdPartyAddons {
                     done.add(target to old)
                     moveDir(d, target, "the new ${d.name} could not be moved in")
                 }
-                // PR 628: each folder whole in AddOns (its .toc read there), else the old copies come back (ROLLED BACK)
-                done.firstOrNull { DependencyAddons.installedVersion(it.first) == null }?.let { throw IOException("the new ${it.first.name} is not whole in AddOns") }
+                // the folders' entries on the disk (best effort: a storage may refuse a folder sync), then EVERY FILE READ BACK from
+                // AddOns against the zip (its size and CRC-32; PR 628's check read only a .toc, which passes a cut file): one that is not
+                // whole, and the old copies come back (ROLLED BACK)
+                io.syncDir(addons)
+                for ((t, _) in done) io.syncDir(t)
+                notWhole(zipOf(p), addons, done.map { it.first.name }.toSet())?.let { throw IOException(it) }
             } catch (t: Throwable) { putBack(done); throw t }
             // the old version's folders this one no longer brings (its record's, and [Pkg.former] for an install with no record: Spoken
             // 3.6 dropped SpokenPlayer, Polestar 0.3 its language packs; PR 628): to the backup as well, or the game would load them
@@ -977,7 +1001,7 @@ object ThirdPartyAddons {
             if (c.isDirectory) { moveFiles(c, t, moved, made); continue }
             if (t.exists()) throw IOException("${c.name} is already in ${dst.name}")
             if (fileRename(c, t)) { moved.add(c to t); continue }
-            try { c.copyTo(t) } catch (e: Exception) { t.delete(); throw IOException("${c.name} could not be copied (${e.message})", e) }
+            try { copyFileSynced(c, t) } catch (e: Exception) { t.delete(); throw IOException("${c.name} could not be copied (${e.message})", e) }
             if (t.length() != c.length()) { t.delete(); throw IOException("${c.name} could not be copied") }
             if (!c.delete()) { t.delete(); throw IOException("${c.name} could not be removed after its copy") }
             moved.add(c to t)
@@ -998,6 +1022,43 @@ object ThirdPartyAddons {
         for (d in made.asReversed()) d.delete()                           // only when empty
         if (left > 0) log("add-ons: $left file(s) could not be put back")
         return left
+    }
+
+    /** the storage the state file and the staged mark are written through (fix/addon-install-harden's; the tests' fake cuts a write) */
+    @Volatile internal var io: LauncherSetup.Io = LauncherSetup.RealIo
+    /** the tests: each unpacked file synced (its path in the package), each file-by-file copy synced (its name) */
+    @Volatile internal var unpackSynced: ((String) -> Unit)? = null
+    @Volatile internal var copySynced: ((String) -> Unit)? = null
+
+    /** a file copied for the file-by-file move: flushed and fsynced before its original goes (a storage refusing the sync keeps it) */
+    private fun copyFileSynced(c: File, t: File) {
+        c.inputStream().use { i -> java.io.FileOutputStream(t).use { o -> i.copyTo(o, 256 * 1024); o.flush(); runCatching { o.fd.sync() } } }
+        copySynced?.invoke(c.name)
+    }
+
+    /**
+     * THE READ-BACK AFTER THE MOVE: every file of the zip under the moved [names] read from [addons] (a fresh read after the syncs) and
+     * checked for its size and CRC-32. null = whole, else why not ("the new X is not whole in AddOns (x.lua is cut)")
+     */
+    internal fun notWhole(zip: File, addons: File, names: Set<String>): String? {
+        val buf = ByteArray(256 * 1024)
+        java.util.zip.ZipFile(zip).use { z ->
+            for (e in z.entries()) {
+                if (e.isDirectory) continue
+                val n = e.name.replace('\\', '/')
+                val top = n.substringBefore('/')
+                if (!n.contains('/') || top !in names) continue
+                val f = File(addons, n)
+                val why = when {
+                    !f.isFile -> "${n.substringAfter('/')} is missing"
+                    e.size >= 0 && f.length() != e.size -> "${n.substringAfter('/')} is cut"
+                    e.crc >= 0 && DependencyAddons.crc32(f, buf) != e.crc -> "${n.substringAfter('/')} did not read back as written"
+                    else -> null
+                }
+                if (why != null) return "the new $top is not whole in AddOns ($why)"
+            }
+        }
+        return null
     }
 
     /** one file's own rename (the off-device test makes the Nth fail) */

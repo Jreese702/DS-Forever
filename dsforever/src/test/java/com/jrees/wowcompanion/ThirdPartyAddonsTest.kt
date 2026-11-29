@@ -508,11 +508,13 @@ class ThirdPartyAddonsTest {
         assertTrue(line, line.contains("Test skipped (the game started"))
         assertFalse(ThirdPartyAddons.anyFailed(a))
         assertTrue("the staged copy kept", File(staging, "t-core/TestA/a.lua").isFile)
-        File(staging, "t-core/TestA/a.lua").writeText("staged")       // marks the staged copy: an unpack would write x=1 again
+        // an unpack would write its files again (the move now reads every file back against the zip, so the staged copy stays whole)
+        val wrote = ArrayList<String>(); ThirdPartyAddons.unpackWrote = { wrote += it }
         DependencyAddons.gameRunning = { false }
-        val next = ThirdPartyAddons.applyAtStart(game)
+        val next = try { ThirdPartyAddons.applyAtStart(game) } finally { ThirdPartyAddons.unpackWrote = null }
         assertTrue(next, next.contains("Test 1.0 installed"))
-        assertEquals("staged", File(addons, "TestA/a.lua").readText())
+        assertEquals("not unpacked again", emptyList<String>(), wrote)
+        assertEquals("x=1", File(addons, "TestA/a.lua").readText())
         assertFalse(staging.exists())
     }
 
@@ -779,5 +781,113 @@ class ThirdPartyAddonsTest {
         ThirdPartyAddons.applyAtStart(game)
         assertFalse(File(addons, "TestA").exists())
         assertEquals(before, served)
+    }
+
+    // ---------------------------------------------------------------- durable writes (fix/addon-install-harden's rule, 2026-11-29)
+    /** the storage as the fake sees it: every synced write (its name), every folder synced, and what a write may do instead */
+    private class FakeIo(val cut: (File) -> Boolean = { false }) : LauncherSetup.Io {
+        val writes = java.util.Collections.synchronizedList(ArrayList<String>())
+        val dirs = java.util.Collections.synchronizedList(ArrayList<String>())
+        override fun write(f: File, b: ByteArray): String? {
+            writes += f.name
+            // a cut write: half the bytes reach the file (a power loss before the sync)
+            if (cut(f)) { f.writeBytes(b.copyOf(b.size / 2)); return null }
+            return LauncherSetup.RealIo.write(f, b)
+        }
+        override fun syncDir(d: File): String? { dirs += d.name; return null }
+    }
+    private val realIo = ThirdPartyAddons.io
+
+    /** THE STATE FILE: written beside itself, synced, read back, renamed over the old one, its folder synced; never written in place */
+    @Test fun theStateFileIsWrittenSyncedAndRenamed() {
+        val io = FakeIo(); ThirdPartyAddons.io = io
+        try {
+            val a = addon(zipBytes); ThirdPartyAddons.ALL = listOf(a)
+            choices["t.core"] = true; ThirdPartyAddons.fetchNow(a, "core")
+            val line = ThirdPartyAddons.applyAtStart(game)
+            assertTrue(line, line.contains("Test 1.0 installed"))
+            assertTrue(io.writes.toString(), "state.json.new" in io.writes)
+            assertFalse("never written in place", "state.json" in io.writes)
+            assertTrue("its folder synced after the rename", "private" in io.dirs)
+            assertFalse("no temp copy left", File(tmp, "private/state.json.new").exists())
+            assertTrue(org.json.JSONObject(File(tmp, "private/state.json").readText()).getJSONObject("t/core").getString("in") == "t/v1.0")
+        } finally { ThirdPartyAddons.io = realIo }
+    }
+
+    /** a state write that does not read back as written (cut by the storage) never replaces the state file: the old records stand */
+    @Test fun aCutStateWriteLeavesTheOldStateWhole() {
+        val a = addon(zipBytes); ThirdPartyAddons.ALL = listOf(a)
+        choices["t.core"] = true; ThirdPartyAddons.fetchNow(a, "core"); ThirdPartyAddons.applyAtStart(game)
+        val before = File(tmp, "private/state.json").readText()
+        ThirdPartyAddons.io = FakeIo(cut = { it.name == "state.json.new" })
+        try {
+            choices["t.core"] = false
+            Thread.sleep(1100)
+            ThirdPartyAddons.applyAtStart(game)                           // its move out writes the state: cut
+            assertEquals("the old state file stands", before, File(tmp, "private/state.json").readText())
+            assertFalse(File(tmp, "private/state.json.new").exists())
+        } finally { ThirdPartyAddons.io = realIo }
+    }
+
+    /** every unpacked file is fsynced BEFORE the first folder is renamed into AddOns; AddOns is synced after; the state comes last */
+    @Test fun everyFileIsSyncedBeforeTheMoveAndTheStateLast() {
+        val io = FakeIo(); ThirdPartyAddons.io = io
+        val synced = java.util.Collections.synchronizedSet(HashSet<String>())
+        ThirdPartyAddons.unpackSynced = { n -> synced += n }
+        val atRename = ArrayList<Set<String>>()
+        ThirdPartyAddons.renameDir = { s, d -> synchronized(synced) { atRename += HashSet(synced) }; realRename(s, d) }
+        try {
+            val a = addon(zipBytes); ThirdPartyAddons.ALL = listOf(a)
+            choices["t.core"] = true; ThirdPartyAddons.fetchNow(a, "core")
+            val line = ThirdPartyAddons.applyAtStart(game)
+            assertTrue(line, line.contains("Test 1.0 installed"))
+            val all = setOf("TestA/TestA.toc", "TestA/a.lua", "TestB/TestB.toc")
+            assertTrue(synced.toString(), synced.containsAll(all))
+            assertTrue("synced before the first rename: $atRename", atRename.isNotEmpty() && atRename.first().containsAll(all))
+            assertTrue("AddOns synced after the moves: ${io.dirs}", "AddOns" in io.dirs)
+            assertTrue("the staged mark written synced", ".dsf-staged" in io.writes)
+            assertEquals("the state written last, once", "state.json.new", io.writes.last())
+        } finally { ThirdPartyAddons.io = realIo; ThirdPartyAddons.unpackSynced = null }
+    }
+
+    /** THE READ-BACK IS THE CONTENT: a file that is not whole in AddOns after the move (cut, its .toc still there) rolls the move back */
+    @Test fun aCutFileAfterTheMoveIsRolledBack() {
+        val a = addon(zipBytes); ThirdPartyAddons.ALL = listOf(a)
+        File(addons, "TestA").mkdirs(); File(addons, "TestA/TestA.toc").writeText("## Version: 0.9\n"); File(addons, "TestA/a.lua").writeText("old")
+        // the storage cuts a.lua as it moves in (its .toc whole: the old check, a .toc read, passed it)
+        var cut = false
+        ThirdPartyAddons.renameDir = { s, d -> val r = realRename(s, d)
+            if (r == null && d.name == "TestA" && !cut && s.path.contains("staging")) { cut = true; File(d, "a.lua").writeText("x") }; r }
+        choices["t.core"] = true; ThirdPartyAddons.fetchNow(a, "core")
+        val line = ThirdPartyAddons.applyAtStart(game)
+        assertTrue(line, line.contains("Test skipped (the new TestA is not whole in AddOns"))
+        assertEquals("the old copy back", "0.9", DependencyAddons.installedVersion(File(addons, "TestA")))
+        assertEquals("old", File(addons, "TestA/a.lua").readText())
+        assertFalse(File(addons, "TestB").exists())
+        assertFalse(ThirdPartyAddons.coreInstalled(a))
+        assertTrue("Try again on the row", ThirdPartyAddons.anyFailed(a))
+        // Try again with the storage fine: in, whole
+        ThirdPartyAddons.renameDir = realRename
+        ThirdPartyAddons.retry(a); ThirdPartyAddons.fetchNow(a, "core")
+        Thread.sleep(1100)
+        val again = ThirdPartyAddons.applyAtStart(game)
+        assertTrue(again, again.contains("Test 1.0 installed"))
+        assertEquals("x=1", File(addons, "TestA/a.lua").readText())
+    }
+
+    /** the file-by-file move (a refused folder rename on FUSE) copies through a synced write too, checked for its bytes */
+    @Test fun theFileByFileMoveIsSynced() {
+        val synced = java.util.Collections.synchronizedSet(HashSet<String>())
+        ThirdPartyAddons.copySynced = { n -> synced += n }
+        ThirdPartyAddons.renameDir = { _, _ -> "refused" }
+        ThirdPartyAddons.fileRename = { _, _ -> false }
+        try {
+            val a = addon(zipBytes); ThirdPartyAddons.ALL = listOf(a)
+            choices["t.core"] = true; ThirdPartyAddons.fetchNow(a, "core")
+            val line = ThirdPartyAddons.applyAtStart(game)
+            assertTrue(line, line.contains("Test 1.0 installed"))
+            assertTrue(synced.toString(), synced.containsAll(setOf("TestA.toc", "a.lua", "TestB.toc")))
+            assertEquals("x=1", File(addons, "TestA/a.lua").readText())
+        } finally { ThirdPartyAddons.copySynced = null }
     }
 }
