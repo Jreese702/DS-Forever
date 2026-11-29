@@ -117,6 +117,12 @@ Polestar, Spoken and Manners pins were brought up to date by PR 628 by divinesit
 Manners' GitHub v1.11.0 asset digest equals the old CurseForge pin's (20dc080b...), so the source move keeps the
 same publisher.
 
+Newer releases (2026-11-29): the app reads GitHub's release metadata for the installed Polestar, Spoken and
+Manners packages (at most every 6 hours, metadata only) and shows "A newer version is out" in Settings > Add-ons.
+A newer version is downloaded only when the player presses Update, is checked for GitHub's size and digest and
+the same install checks, is marked as not tested by DS Forever, and can be undone ("Go back" to the pinned,
+tested version). DS Forever Desktop always takes the pins above.
+
 ## Artwork And Publication Boundary
 
 The Blizzard promotional banners and Wine wallpaper were replaced with existing

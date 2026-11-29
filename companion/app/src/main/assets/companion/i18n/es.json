@@ -1,5 +1,11 @@
 {
 "plain": {
+"Going back to the tested version at the next start": "Vuelve a la versión probada en el próximo inicio",
+"Update held: not compatible yet": "Actualización retenida: aún no es compatible",
+"Go back": "Volver",
+"Tested version": "Versión probada",
+"by DS Forever": "por DS Forever",
+"Not tested": "Sin probar",
 "Bind hold": "Asignar al mantener",
 "Bind combat spell": "Asignar hechizo de combate",
 "Bind puts a spell from your book, or one of the game's commands, on this button.": "Asignar pone un hechizo de tu libro, o uno de los comandos del juego, en este botón.",
@@ -2442,6 +2448,15 @@
 "In the row under the clock, with a hunter's pet.": "En la fila bajo el reloj, con la mascota de un cazador."
 },
 "templates": {
+"Back to %s: waiting to download": "Vuelta a %s: esperando descarga",
+"Back to %s downloaded: goes in when the game next starts": "Vuelta a %s descargada: se instala al próximo inicio del juego",
+"Back to %s: %s": "Vuelta a %s: %s",
+"Back to %s when the game next starts": "Vuelta a %s al próximo inicio del juego",
+"Update to %s %s could not go in": "La actualización a %s %s no se pudo instalar",
+"Update to %s %s: not tested by DS Forever": "Actualización a %s %s: no probada por DS Forever",
+"%s %s is not tested by DS Forever": "%s %s no está probado por DS Forever",
+"A newer version is out: %s %s (you have %s)": "Hay una versión nueva: %s %s (tienes %s)",
+"Update (%s)": "Actualizar (%s)",
 "The game has no key on %s now: check the game's controller keys": "El juego no tiene tecla en %s ahora: revisa las teclas del mando del juego",
 "hold %s": "mantener %s",
 "%s, casts when full": "%s, se lanza al llenarse",

@@ -490,4 +490,54 @@ class AddonTilesRoomTest {
         d.mkdirs()
         File(d, "add_pictures_sheet.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+
+    /**
+     * NEWER VERSIONS ON THE CARD (the user, 2026-11-29: "new version notices that can be updated from the apps addons"): a newer GitHub
+     * release is a notice in the band's status line with its own line "Not tested / by DS Forever" and Update (its size); only the press
+     * takes it; then "Tested version" with Go back; an untested version in says so; Go back says when it happens. es / fr words.
+     */
+    @Test fun aNewerVersionIsANoticeWithUpdateThenGoBack() {
+        val a = ThirdPartyAddons.SPOKEN
+        installed("spoken"); ThirdPartyAddons.setCore(a, true)
+        val st = stateF.get(ThirdPartyAddons) as JSONObject
+        st.put("spoken/core/latest", JSONObject().put("tag", "spoken/v3.14.0").put("asset", "Spoken-3.14.0.zip").put("bytes", 73_000_000L)
+            .put("sha256", "b".repeat(64)))
+        var ls = AddonCards.lines(a, AddonCards.Env())
+        assertEquals(listOf("core", "update"), ls.map { it.key }.take(2))
+        ls.first { it.key == "update" }.let { u ->
+            assertEquals("Not tested", u.label); assertEquals("by DS Forever", u.value); assertEquals(listOf("Update (73 MB)"), u.words); assertTrue(u.action)
+        }
+        assertEquals("3.13.2", ls.first().value)
+        assertEquals("A newer version is out: Spoken 3.14.0 (you have 3.13.2)", AddonCards.status(a, AddonCards.Env()))
+        assertEquals(GameUiTiles.Badge.ON, AddonCards.badge(a))
+        lang("es")
+        try {
+            assertEquals("Hay una versión nueva: Spoken 3.14.0 (tienes 3.13.2)", AddonCards.status(a, AddonCards.Env()) { Tr.t(it) })
+            assertEquals("Actualizar (73 MB)", Tr.t("Update (73 MB)"))
+            assertEquals("Sin probar", Tr.t("Not tested"))
+        } finally { lang("en") }
+        var r = room(); open(r, "spoken"); shot(r, "add_21_band_update_notice")
+        // the press (the band's Update): the way back offered, the notice gone, the version in still in use
+        assertTrue(ThirdPartyAddons.takeUpdate(a))
+        ls = AddonCards.lines(a, AddonCards.Env())
+        assertFalse("update" in ls.map { it.key })
+        ls.first { it.key == "goback" }.let { g -> assertEquals("Tested version", g.label); assertEquals("3.13.2", g.value); assertEquals(listOf("Go back"), g.words) }
+        assertEquals("Update to Spoken 3.14.0: not tested by DS Forever", AddonCards.status(a, AddonCards.Env()))
+        assertTrue(ThirdPartyAddons.coreInstalled(a))
+        // in (the start step moved it): untested, said so; the Version is the one in the game
+        st.put("spoken/core", JSONObject().put("in", "spoken/v3.14.0").put("taken", "spoken/v3.14.0")
+            .put("prev", JSONObject().put("tag", "spoken/v3.13.2").put("dirs", JSONObject().put("Spoken", "Spoken-3.13.2-20261129-120000"))))
+        assertEquals("Spoken 3.14.0 is not tested by DS Forever", AddonCards.status(a, AddonCards.Env()))
+        assertEquals("3.14.0", AddonCards.lines(a, AddonCards.Env()).first().value)
+        assertEquals(GameUiTiles.Badge.ON, AddonCards.badge(a))
+        lang("fr")
+        try { assertEquals("Spoken 3.14.0 n'est pas testé par DS Forever", AddonCards.status(a, AddonCards.Env()) { Tr.t(it) }) }
+        finally { lang("en") }
+        r = room(); open(r, "spoken"); shot(r, "add_22_band_untested_goback")
+        // Go back: it happens at the next start, the line goes
+        ThirdPartyAddons.goBack(a)
+        assertEquals("Going back to the tested version at the next start", AddonCards.status(a, AddonCards.Env()))
+        assertFalse("goback" in AddonCards.lines(a, AddonCards.Env()).map { it.key })
+        assertTrue("Restart offered while the game runs", AddonCards.waitsForStart(a))
+    }
 }

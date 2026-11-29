@@ -1,5 +1,11 @@
 {
 "plain": {
+"Going back to the tested version at the next start": "Retour à la version testée au prochain lancement",
+"Update held: not compatible yet": "Mise à jour retenue : pas encore compatible",
+"Go back": "Revenir",
+"Tested version": "Version testée",
+"by DS Forever": "par DS Forever",
+"Not tested": "Non testé",
 "Bind hold": "Assigner le maintien",
 "Bind combat spell": "Assigner le sort de combat",
 "Bind puts a spell from your book, or one of the game's commands, on this button.": "Assigner place un sort de votre grimoire, ou une commande du jeu, sur ce bouton.",
@@ -2420,6 +2426,15 @@
 "In the row under the clock, with a hunter's pet.": "Dans la rangée sous l'horloge, avec le familier d'un chasseur."
 },
 "templates": {
+"Back to %s: waiting to download": "Retour à %s : en attente de téléchargement",
+"Back to %s downloaded: goes in when the game next starts": "Retour à %s téléchargé : installé au prochain lancement du jeu",
+"Back to %s: %s": "Retour à %s : %s",
+"Back to %s when the game next starts": "Retour à %s au prochain lancement du jeu",
+"Update to %s %s could not go in": "La mise à jour vers %s %s n'a pas pu être installée",
+"Update to %s %s: not tested by DS Forever": "Mise à jour vers %s %s : non testée par DS Forever",
+"%s %s is not tested by DS Forever": "%s %s n'est pas testé par DS Forever",
+"A newer version is out: %s %s (you have %s)": "Une nouvelle version est sortie : %s %s (vous avez %s)",
+"Update (%s)": "Mettre à jour (%s)",
 "The game has no key on %s now: check the game's controller keys": "Le jeu n'a pas de touche sur %s : vérifiez les touches de manette du jeu",
 "hold %s": "maintien %s",
 "%s, casts when full": "%s, se lance une fois plein",
