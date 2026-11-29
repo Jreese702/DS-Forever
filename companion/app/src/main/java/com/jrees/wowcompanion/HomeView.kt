@@ -1110,6 +1110,9 @@ class HomeView(
         castView.holdRefs = PadMapModel.holdRefs(map, combat = fightNow && map.faceCc != false).takeIf { map.holdOn != false && !partyOnHere() }
     }
 
+    /** every CURRENT `trigcd` (ActionBar tcd1, issues 602 / 630): the trigger layers' cooldowns and GCD onto the band's sweeps */
+    fun onTrigCd(cds: Map<Int, PadMapModel.FaceCd>) = castView.trigCooldowns(cds, android.os.SystemClock.elapsedRealtime())
+
     /** every CURRENT `holdcd` (PadMap m190): the hold spells' own cooldowns onto their badges */
     fun onHoldCd(cds: Map<Int, PadMapModel.FaceCd>) = castView.holdCooldowns(cds, android.os.SystemClock.elapsedRealtime())
 

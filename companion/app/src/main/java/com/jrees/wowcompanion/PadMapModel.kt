@@ -463,6 +463,27 @@ object PadMapModel {
         return out
     }
 
+    /**
+     * ActionBar tcd1 (GitHub issues 602 / 630, "Please make the ZL/ZR actions show cooldowns"): the `trigcd` message - each TRIGGER
+     * layer place's running cooldown or GCD ("<layer><pos>", layer lt / rt / lr, position 1-8) -> the band's key layer * 8 + position - 1
+     * (lt = 1, rt = 2, lr = 3: [HomeFightFace.cmdKey]'s); EMPTY = none runs. Null when it is not one. The whole state each time.
+     */
+    fun parseTrigCd(msg: JSONObject): kotlin.collections.Map<Int, FaceCd>? {
+        if (msg.optString("type") != "trigcd") return null
+        val k = msg.optJSONObject("k") ?: return emptyMap()
+        val out = HashMap<Int, FaceCd>()
+        for (place in k.keys()) {
+            val li = TRIG_LAYERS.indexOf(place.dropLast(1)) + 1
+            val pos = place.takeLast(1).toIntOrNull() ?: 0
+            if (li !in 1..3 || pos !in 1..8) continue
+            val o = k.optJSONObject(place) ?: continue
+            val d = o.optDouble("d", 0.0); val l = o.optDouble("l", 0.0)
+            if (d > 0 && l > 0 && l <= d + 0.001) out[li * 8 + pos - 1] = FaceCd(d, l, o.optBoolean("g", false), o.optBoolean("e", false))
+        }
+        return out
+    }
+    private val TRIG_LAYERS = listOf("lt", "rt", "lr")
+
     /** m190 (the user, 2026-11-24: "You should only be able to bind a hold on a button that has something already"): the button does
      *  something - its own spell / item / macro / command, an In combat entry, or a base face's game action (PadMap holdOk). m194: never
      *  a game binding there (Bind's "a binding on a button": its chord is the game's own command, the add-on's router never hears that

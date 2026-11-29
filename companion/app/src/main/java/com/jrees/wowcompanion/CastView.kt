@@ -740,6 +740,35 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         for ((key, cd) in cds) if (key in 0..31) { holdCdStart[key] = PadMapModel.cdStartMs(cd, arrivalMs); holdCdDur[key] = PadMapModel.cdDurMs(cd) }
         invalidate()
     }
+    /**
+     * ActionBar tcd1 (GitHub issues 602 / 630: "Please make the ZL/ZR actions show cooldowns"; "Please add the cooldown timers on L2/R2
+     * bars"): the trigger layers' places (key layer * 8 + position - 1, layers 1-3) - their In-combat spells and bar slots - with a
+     * cooldown or GCD running, as the add-on reads them in a fight (the learned length; the bar slots' own times are secret there).
+     * Drawn as the bare layer's fight faces are ([fightCd] in [drawSlot]: the same dark sweep, the GCD the same way)
+     */
+    private val trigCdStart = LongArray(32)
+    private val trigCdDur = LongArray(32)
+    /** every CURRENT `trigcd` (the whole state) on the app's clock */
+    fun trigCooldowns(cds: Map<Int, PadMapModel.FaceCd>, arrivalMs: Long) {
+        trigCdDur.fill(0L)
+        for ((key, cd) in cds) if (key in 8..31) { trigCdStart[key] = PadMapModel.cdStartMs(cd, arrivalMs); trigCdDur[key] = PadMapModel.cdDurMs(cd) }
+        invalidate()
+    }
+    /** remaining fraction of trigger place [key]'s cooldown, or -1 (none, or not a trigger layer's) */
+    private fun trigCdLeft(key: Int, now: Long): Float {
+        val d = trigCdDur.getOrNull(key) ?: return -1f
+        if (d <= 0L) return -1f
+        val left = trigCdStart[key] + d - now
+        return if (left > 0L) (left.toFloat() / d).coerceIn(0f, 1f) else -1f
+    }
+    /** tcd1: the fight-cooldown fraction for the slot drawn at layer [li], position [src] with override [fb]: the bare layer's fight
+     *  faces (facecd), else a trigger layer's own slot or In-combat spell (trigcd); nothing for a command / Party mode / toolbar picture */
+    private fun slotFightCd(li: Int, src: Int, fb: Btn?, now: Long): Float = when {
+        fb != null && fb.k == "spell" && !isTrigFight(fb) -> fightCdLeft(src, now)
+        li in 1 until STATE_LAYERS && (fb == null || isTrigFight(fb)) -> trigCdLeft(li * 8 + src, now)
+        else -> -1f
+    }
+
     private fun holdCdLeft(key: Int, now: Long): Float {
         val d = holdCdDur.getOrNull(key) ?: return -1f
         if (d <= 0L) {
@@ -2668,7 +2697,8 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
             val px = if (drawCollapsed) COL_POS_X[pos] else POS_X[pos]
             val py = if (drawCollapsed) COL_POS_Y[pos] else POS_Y[pos]
             next = min(next, drawSlot(c, pos, ox + px * k, oy - py * k, pos >= 4,
-                b, st, if (li < STATE_LAYERS) li * 8 + src else -1, now, pressed, flash, null))
+                b, st, if (li < STATE_LAYERS) li * 8 + src else -1, now, pressed, flash, null,
+                if (li in 1 until STATE_LAYERS) slotFightCd(li, src, fb, now) else -1f))      // tcd1: the trigger layers' cooldowns
         }
         if (trig) drawTriggers(c, li, now, false)
         drawLegend(c, h)
@@ -3686,7 +3716,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
             }
             next = min(next, drawSlot(c, pos, 0f, 0f, circle, b, stDraw,
                 if (li < STATE_LAYERS) li * 8 + src else -1, now, pressed, flash, null,
-                if (fb != null && fb.k == "spell" && !isTrigFight(fb)) fightCdLeft(src, now) else -1f))
+                slotFightCd(li, src, fb, now)))                               // tcd1: a trigger layer's own (trigcd) too
             if (tapSave >= 0) c.restoreToCount(tapSave)
             next = min(next, drawTakeover(c, pos, src, li, circle, now))     // m195: a fired hold has the big face until its GCD ends
             next = min(next, drawHold(c, pos, src, li, circle, b, now))         // m190 / m195: the hold spell's badge, its charge ring

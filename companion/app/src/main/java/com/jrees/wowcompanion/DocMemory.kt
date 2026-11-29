@@ -34,7 +34,7 @@ object DocMemory {
         "radialstick", "gamewheel", "pauseack", "gamemenu", "gmack", "radialpinack", "guestack", "questack", "auraack", "cappad",
         "barcmd", "interactack", "dialogack", "dialogpad", "padrx", "atkgo", "poi", "qg", "hello", "socialack", "socialpad",
         "gfcat", "gfack", "gfpad", "spellsctl", "spellsack", "profack", "profmade", "profpad", "calack", "macack", "macpad", "calpad",
-        "talentsctl", "talentsack", "castcd", "castbarack", "facecd", "facewatch", "facecast", "holdmap", "holdcast", "holdcd",
+        "talentsctl", "talentsack", "castcd", "castbarack", "facecd", "trigcd", "facewatch", "facecast", "holdmap", "holdcast", "holdcd",
         "faceswap", "smartyack", "padack", "svkeep", "dsfreset", "padclean", "padtabctl",
     )
 
