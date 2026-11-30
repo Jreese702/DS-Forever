@@ -317,7 +317,7 @@ def run():
     L.execute('tick(1)')
     d = last(L, "pguide", n0)
     chk("pguide (pg1) at the first second: the guide, its stamp, zone, levels, step 4 of 12, progress 3/12",
-        d is not None and d["v"] == "pg2" and d["have"] is True and d["gs"] == hstamp(ELW) and d["t"] == "Elwynn Forest"
+        d is not None and d["v"] == "pg3" and d["have"] is True and d["gs"] == hstamp(ELW) and d["t"] == "Elwynn Forest"
         and d["z"] == "Elwynn Forest" and d["zm"] == 1429 and d["lo"] == 1 and d["hi"] == 10 and d["s"] == 4 and d["l"] == 4
         and d["n"] == 12 and d["dn"] == 3 and d["tt"] == 12)
     chk("... closed: no statuses, no tabs, no list", "st" not in d and "tabs" not in d and not docs(L, n0, "pglist"))
@@ -708,6 +708,62 @@ def run():
     n0 = nsent(N)
     N.execute('tick(1); tick(1); NOW = NOW + 30; tick(1)')
     chk("... said once: no doc after that", docs(N, n0, "pguide") == [])
+
+    # ---- pg3 THE GUIDE THAT FITS NOW AFTER A FINISHED ONE (the user on test 1545, Polestar 0.2.5 -> 0.4.3.1: "after updating my
+    # polestar was stuck on a completed guied instead of shifting to the one that was fitting for me currently"): 0.4's
+    # behavior.guideEnd "ask" loads nothing at a guide's end and its own (hidden) windows offer the next one; the bridge now hands a
+    # finished or no longer matching guide on, by Polestar's own Engine.StartNext / SetGuide, out of combat, never a hand-picked one
+    CARRY = r"""
+        DONEG = {}
+        local E = Polestar.Engine
+        local state0 = E.GetGuideState
+        E.GetGuideState = function(id) if DONEG[id] then return "done", 1, 1 end; return state0(id) end
+        E.GuideEnded = function(id) return DONEG[id] == true end
+        E.NextGuide = function(id) local gd = GUIDES[id]; return gd and gd.next or nil end
+        E.StartNext = function(id)
+            local nx = E.NextGuide(id); if not nx then return false end
+            CALLS[#CALLS + 1] = "StartNext(" .. id .. ")"
+            TABS[ACTIVE] = { id = nx }; Polestar.Fire("GUIDE_CHANGED", nx); return true
+        end
+        function ACTIVEID() return TABS[ACTIVE].id end
+    """
+
+    def carry(pre, run_ticks=True):
+        L = fresh(CARRY + pre)
+        L.execute('CALLS = {}')
+        if run_ticks:
+            L.execute('tick(1); NOW = NOW + 1; tick(1)')
+        return L
+    L = carry('TABS = { { id = "%s" } }; ACTIVE = 1; DONEG["%s"] = true' % (WF, WF))
+    chk("pg3: a finished Westfall at login hands on to its next guide by Polestar's own StartNext (%s, now %s)" % (calls(L), L.eval('ACTIVEID()')),
+        "StartNext(%s)" % WF in calls(L) and L.eval('ACTIVEID()') == "forever/alliance/20-30/redridge")
+    d = last(L, "pguide", 0)
+    chk("pg3: ... and the summary says the new guide (%s)" % (d and d.get("t")), d is not None and d.get("t") == "Redridge" and d.get("v") == "pg3")
+    L = carry('TABS = { { id = "forever/alliance/20-30/redridge" } }; ACTIVE = 1; DONEG["forever/alliance/20-30/redridge"] = true')
+    chk("pg3: a finished guide with no next one: the guide Polestar suggests now, by SetGuide (%s)" % calls(L),
+        calls(L) == ["SetGuide(%s)" % ELW] and L.eval('ACTIVEID()') == ELW)
+    L = carry('TABS = { { id = "forever/horde/1-10/durotar" } }; ACTIVE = 1')
+    chk("pg3: an active guide that no longer matches the character (a Horde guide, an Alliance player): the suggested one (%s)" % calls(L),
+        calls(L) == ["SetGuide(%s)" % ELW])
+    L = carry('')
+    chk("pg3: a guide in progress (Elwynn, 3 of 12): left alone (%s)" % calls(L), calls(L) == [] and L.eval('ACTIVEID()') == ELW)
+    L = carry('TABS = { { id = "%s" } }; ACTIVE = 1; DONEG["%s"] = true; COMBAT = true' % (WF, WF))
+    chk("pg3: in a fight: nothing (%s)" % calls(L), calls(L) == [])
+    L.execute('COMBAT = false; NOW = NOW + 20; tick(1)')
+    chk("pg3: ... the fight over: handed on (%s)" % calls(L), "StartNext(%s)" % WF in calls(L))
+    L = carry('ROUTES = {}; DONE["%s"] = { }; for i = 1, 12 do DONE["%s"][i] = true end; DONEG["%s"] = true' % (ELW, ELW, ELW))
+    chk("pg3: a finished guide whose end is a path choice: the choice stays the player's (%s)" % calls(L), calls(L) == [])
+    L = carry('TABS = { { id = "%s" } }; ACTIVE = 1; DONEG["%s"] = true' % (WF, WF), run_ticks=False)
+    L.execute('pcall(WowCompanion.pg.picked, Polestar.Engine, "%s"); tick(1); NOW = NOW + 20; tick(1)' % WF)
+    chk("pg3: a finished guide the player chose by hand (a look back): never moved off (%s)" % calls(L), calls(L) == [])
+    L = carry('TABS = { { id = "forever/horde/1-10/durotar" } }; ACTIVE = 1', run_ticks=False)
+    L.execute('pcall(WowCompanion.pg.picked, Polestar.Engine, "forever/horde/1-10/durotar"); tick(1); NOW = NOW + 20; tick(1)')
+    chk("pg3: a guide chosen by hand and in progress: never overridden, even off-character (%s)" % calls(L), calls(L) == [])
+    L.execute('DONEG["forever/horde/1-10/durotar"] = true; NOW = NOW + 20; tick(1)')
+    chk("pg3: ... once it is finished: handed on (%s)" % calls(L), calls(L) == ["SetGuide(%s)" % ELW])
+    L.execute('CALLS = {}; TABS = { { id = "forever/horde/1-10/durotar" } }; NOW = NOW + 20; tick(1); NOW = NOW + 20; tick(1)')
+    chk("pg3: each guide tried once a session (%s)" % calls(L), calls(L) == [])
+    chk("pg3: never ns.Set (behavior.guideEnd stays the player's: %s)" % L.eval('#SETS'), L.eval('#SETS') == 0)
 
     # ---- THE PIN GUARD: every Engine / Guides / namespace name WC.pg calls is in the pinned source
     sec = SRC["maproom"]

@@ -30,6 +30,12 @@ check([p["key"] for p in sp["pkgs"]] == ["core", "quests", "places", "readables"
       % [p["key"] for p in sp["pkgs"]])
 check(sp["pkgs"][1]["follow"] == ("quests-audio/v", "SpokenQuestsAudioAll-"), "a pack's own track")
 check(pins["manners"]["repo"] == "fpsacha/Manners" and pins["manners"]["pkgs"][0]["follow"] == ("v", "Manners-v"), "Manners from its GitHub")
+fls = pins.get("foreverlootsparkles") or {"repo": None, "pkgs": [{}]}
+check(fls["repo"] == "svengabr/ForeverLootSparkles" and fls["pkgs"][0].get("tag") == "v2.1.0"
+      and fls["pkgs"][0].get("bytes") == 27113 and fls["pkgs"][0].get("follow") == ("v", "ForeverLootSparkles-v")
+      and fls["pkgs"][0].get("suffix") == "-forever.zip", "Forever Loot Sparkles from its GitHub, its zips' own suffix: %s" % fls["pkgs"])
+check(all(p.get("suffix") == ".zip" for a in pins.values() for p in a["pkgs"] if a["id"] != "foreverlootsparkles" and p["follow"]),
+      "every other track ends .zip")
 qt = pins["questtrail"]["pkgs"][0]
 check(qt["url"] and qt["follow"] is None, "QuestTrail: a CurseForge pin, no track")
 
@@ -55,6 +61,15 @@ RELS = {
     "/repos/rusty-key/spoken-wow/releases?per_page=100": [
         rel(p["tag"], p["asset"], size=p["bytes"], sha=(p["sha256"] if p["key"] != "core" else "d" * 64), by="rusty-key") for p in sp["pkgs"]],
     "/repos/fpsacha/Manners/releases?per_page=100": [],
+    # Forever Loot Sparkles: a newer 2.2.0 by its own zip name; a zip without the suffix and a prerelease are not its track
+    "/repos/svengabr/ForeverLootSparkles/releases?per_page=100": [
+        rel("v2.3.0", "ForeverLootSparkles-v2.3.0.zip", by="svengabr"),
+        rel("v2.2.1-beta.1", "ForeverLootSparkles-v2.2.1-beta.1-forever.zip", pre=True, by="svengabr"),
+        rel("v2.2.0", "ForeverLootSparkles-v2.2.0-forever.zip", size=28000, sha="e" * 64, by="svengabr"),
+        rel("v2.1.0", "ForeverLootSparkles-v2.1.0-forever.zip", size=27113,
+            sha="84feef6c7096fce387880bad14c3ba8ede5b8882e4d90de076bd2287629d06af", by="svengabr"),
+    ],
+    "/repos/svengabr/ForeverLootSparkles/license?ref=v2.2.0": {"license": {"spdx_id": "GPL-3.0"}, "path": "LICENSE"},
 }
 calls = []
 
@@ -82,9 +97,15 @@ check(s["pin_check"].startswith("CHANGED on GitHub"), "a pinned asset edited on 
 check(by[("spoken", "quests")]["pin_check"] == "ok", "a pack's pin checked against its own release")
 check(by[("manners", "core")]["state"] == "no release on the track", "nothing on GitHub: said")
 check(by[("questtrail", "core")]["state"].startswith("pinned only"), "QuestTrail: pinned only, never looked up")
-check(sum(1 for c in calls if c.endswith("releases?per_page=100")) == 3, "one releases call per repo: %s" % calls)
+f = by.get(("foreverlootsparkles", "core"), {})
+check(f.get("pin_check") == "ok" and f.get("state", "").startswith("NEWER: 2.2.0"), "Forever Loot Sparkles: its pin ok, 2.2.0 by its own "
+      "zip name (not 2.3.0's plain .zip, not the beta): %s / %s" % (f.get("pin_check"), f.get("state")))
+check(f.get("lines", [None])[0] == 'Pkg("v2.2.0", "ForeverLootSparkles-v2.2.0-forever.zip", 28_000L, "%s",' % ("e" * 64),
+      "its pin lines: %s" % f.get("lines"))
+check(f.get("license", "").startswith("GPL-3.0"), "its licence at the newest tag: %s" % f.get("license"))
+check(sum(1 for c in calls if c.endswith("releases?per_page=100")) == 4, "one releases call per repo: %s" % calls)
 check(all(c.startswith("/repos/") for c in calls), "only GitHub's read API paths")
 out = cap.report(rows)
-check("1 package(s) with a newer release" in out and "Polestar  pin v0.4.3.1" in out, "the report's lines")
+check("2 package(s) with a newer release" in out and "Polestar  pin v0.4.3.1" in out, "the report's lines")
 print("\n%d failure(s)" % len(FAILS))
 sys.exit(1 if FAILS else 0)

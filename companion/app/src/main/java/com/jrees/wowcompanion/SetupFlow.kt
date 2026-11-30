@@ -53,6 +53,8 @@ object SetupFlow {
         val addonsProblem: String? = null,
         /** the dependency add-ons' line (QuestieDB ...), null = not checked yet */
         val dependencies: String? = null,
+        /** a third-party add-on still on its way (ThirdPartyAddons.getting: Polestar, Spoken and its packs, Manners); null = all in */
+        val addonsGet: AddonsGet? = null,
         /** the optional interiors step's line, null = no such step registered (the release ships without it) */
         val indoor: String? = null,
         /** D1 (2026-11-23): the interiors step is finished (every building built or turned down by its rule): the row turns green */
@@ -140,6 +142,38 @@ object SetupFlow {
     data class Screen(val prompt: Prompt?, val play: Button?, val line: String, val report: Button? = null)
 
     enum class Mark { OK, WAIT, BAD, OPTIONAL }
+
+    /**
+     * A THIRD-PARTY ADD-ON ON ITS WAY, for the Add-ons row (the user on test 1545, 2026-11-29: "Why does the screen show addons complete
+     * while downloading addons? It should show a progress bar there"): [kind] most pressing first, [name] with its version ("Polestar
+     * 0.4.3.1"), a running download's real [got] / [total] bytes, [more] = the other packages still to come.
+     */
+    data class AddonsGet(val kind: Kind, val name: String, val got: Long = -1, val total: Long = -1, val more: Int = 0) {
+        enum class Kind { DOWNLOADING, QUEUED, WIFI, SPACE, FAILED, NEXT_START }
+        /** the name the row shows: "+2" for the others (no words to translate) */
+        val shown: String get() = if (more > 0) "$name +$more" else name
+    }
+
+    /** "42 of 95 MB" / "0.6 of 1.5 GB": a download's bytes so far and its size, in the size's own unit */
+    internal fun ofSize(got: Long, total: Long): String {
+        val g = got.coerceIn(0, total.coerceAtLeast(0)); val t = total.coerceAtLeast(0)
+        return if (t >= 1_000_000_000L) "%.1f of %.1f GB".format(java.util.Locale.ROOT, g / 1e9, t / 1e9)
+        else "${(g + 500_000) / 1_000_000} of ${(t + 500_000) / 1_000_000} MB"
+    }
+
+    /**
+     * The Add-ons row while a third-party add-on is on its way: never "installed" with a tick then. [playOpen] = Play can start now (the
+     * downloads never hold it): the row says it is STILL downloading, so a player who presses Play knows it goes on behind the game.
+     */
+    fun addonsGetRow(g: AddonsGet, playOpen: Boolean): String = when (g.kind) {
+        AddonsGet.Kind.DOWNLOADING ->
+            "Add-ons: ${if (playOpen) "still downloading" else "downloading"} ${g.shown}: ${ofSize(g.got, g.total)}"
+        AddonsGet.Kind.QUEUED -> "Add-ons: ${if (playOpen) "still to download" else "waiting to download"} ${g.shown}"
+        AddonsGet.Kind.WIFI -> "Add-ons: ${g.shown} waits for Wi-Fi"
+        AddonsGet.Kind.SPACE -> "Add-ons: ${g.shown} needs more free space"
+        AddonsGet.Kind.FAILED -> "Add-ons: ${g.shown} stopped (see Settings > Add-ons)"
+        AddonsGet.Kind.NEXT_START -> "Add-ons: ${g.shown} goes in with Play"
+    }
     /** [full] = the top box shows all its words, never only its name ([terse]) */
     data class Check(val label: String, val mark: Mark, val full: Boolean = false)
 
@@ -256,6 +290,16 @@ object SetupFlow {
         val l = c.label
         return when {
             l == "Game folder" -> i.installBar
+            // 1545: the Add-ons row's bar while a third-party package downloads (its real bytes) or waits its turn, and while a package
+            // unpacks in the background step ("Installing add-ons: Spoken Quests 42%...")
+            l.startsWith("Add-ons:") && c.mark == Mark.WAIT && i.addonsGet != null -> i.addonsGet.let { g ->
+                when (g.kind) {
+                    AddonsGet.Kind.DOWNLOADING -> if (g.total > 0) (g.got.toFloat() / g.total).coerceIn(0f, 1f) else BAR_MOVING
+                    AddonsGet.Kind.QUEUED -> BAR_MOVING
+                    else -> null
+                }
+            }
+            l.startsWith("Installing add-ons") -> fraction(l) ?: BAR_MOVING
             l.startsWith("Game art:") -> if (i.art == Art.RUNNING) (i.artPercent / 100f).coerceIn(0f, 1f) else null
             l.startsWith("Client build:") -> if (i.updating) fraction(i.busy) ?: BAR_MOVING else null
             l.startsWith("DS Forever") -> i.busy?.takeIf { it.startsWith("Downloading the update") }?.let { fraction(it) }
@@ -460,7 +504,13 @@ object SetupFlow {
         })
         // the user's pick, 2026-11-16: the maps' own row right under the game art (it never holds Play: optional while they build)
         i.maps?.let { add(if (it) Check(MAPS_READY, Mark.OK, full = true) else Check(MAPS_WAIT, Mark.OPTIONAL, full = true)) }
+        // 1545 (the user: "Why does the screen show addons complete while downloading addons?"): a package unpacking in the background
+        // step, or a third-party add-on still on its way, is the row (all its words, its bar under it, never the tick); "installed"
+        // only once every add-on wanted is in. The downloads never hold Play (canPlay / checksPass do not read them)
+        val installing = i.dependencies?.takeIf { it.startsWith("Installing add-ons") }
         add(i.addonsProblem?.let { Check(it + (i.dependencies?.let { d -> "; $d" } ?: ""), Mark.BAD) }
+            ?: installing?.let { Check(it, Mark.WAIT, full = true) }
+            ?: i.addonsGet?.let { Check(addonsGetRow(it, canPlay(i)), Mark.WAIT, full = true) }
             ?: Check("Add-ons: ${if (i.addonsInstalled) "installed" else "installed with the first Play"}" +
                 (i.dependencies?.let { "; $it" } ?: ""), if (i.addonsInstalled) Mark.OK else Mark.WAIT))
         // 2026-11-24 (the user: "show the bar and build on the first screen if people wait there"): it builds here now, so the row no

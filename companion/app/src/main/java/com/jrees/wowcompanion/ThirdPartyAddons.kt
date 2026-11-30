@@ -75,23 +75,25 @@ object ThirdPartyAddons {
      * QuestieDB, fetched ahead while the player has not answered yet, and its zip freed on a No. [renamed]: a module's old id -> its
      * new one (Spoken 3.6: Zones became Places, Books Readables): the player's choice carries over, the old package goes out at the
      * next start. [space]: the add-on's own folder names (a package bringing any other folder never goes in); [needs] / [scan]: the
-     * names DS Forever calls in it and the folders of its core package they are looked for in ([verify]).
+     * names DS Forever calls in it and the folders of its core package they are looked for in ([verify]). [note]: words its card's
+     * band shows in full under its lines, installed or not (Forever Loot Sparkles: the game setting it leaves on, and how to switch it
+     * back); null = none (every other add-on: the band's status line is state only).
      */
     data class Addon(val id: String, val title: String, val what: String, val by: String, val license: String, val repo: String,
                      val version: String, val core: Pkg, val modules: List<Module> = emptyList(), val options: List<Option> = emptyList(),
                      val inUse: (() -> Boolean)? = null, val usedIn: String? = null, val settings: String? = null,
                      val base: Boolean = false, val renamed: Map<String, String> = emptyMap(), val space: Regex? = null,
-                     val needs: List<Need> = emptyList(), val scan: List<String> = emptyList()) {
+                     val needs: List<Need> = emptyList(), val scan: List<String> = emptyList(), val note: String? = null) {
         /** the rows' words, as the Settings tabs count them (SettingsTabs.Block.rows) */
         fun rowWords(): List<String> = listOf(title) + modules.map { "$title: ${it.title}" } + options.map { it.title } + listOfNotNull(settings)
         fun pkgs(): List<Pair<String, Pkg>> = listOf("core" to core) + modules.map { it.id to it.pkg }
     }
 
-    /** the [Follow] of a GitHub package: tags "<prefix><version>" and zips "<asset prefix><version>.zip" (a prerelease's "-beta.1" never
-     *  matches: only plain numbered versions; PR 628 by divinesitcom) */
-    private fun follow(tagPrefix: String, assetPrefix: String): Follow {
+    /** the [Follow] of a GitHub package: tags "<prefix><version>" and zips "<asset prefix><version><suffix>" (".zip"; Forever Loot
+     *  Sparkles' "-forever.zip"); a prerelease's "-beta.1" never matches: only plain numbered versions (PR 628 by divinesitcom) */
+    private fun follow(tagPrefix: String, assetPrefix: String, assetSuffix: String = ".zip"): Follow {
         val v = """(\d+(?:\.\d+)*)"""
-        return Follow(Regex(Regex.escape(tagPrefix) + v), Regex(Regex.escape(assetPrefix) + v + """\.zip"""))
+        return Follow(Regex(Regex.escape(tagPrefix) + v), Regex(Regex.escape(assetPrefix) + v + Regex.escape(assetSuffix)))
     }
     /** "function <owner>.<name>" / "function <owner>:<name>", for each name */
     private fun fns(owner: String, vararg names: String): List<Need> =
@@ -227,7 +229,33 @@ object ThirdPartyAddons {
             follow = follow("v", "Manners-v")),
         space = Regex("""Manners(_\w+)?"""), scan = listOf("Manners"), needs = quoted("MannersPrompt", "macrotext"))
 
-    var ALL: List<Addon> = listOf(SPOKEN, POLESTAR, QUESTTRAIL, MANNERS)
+    /**
+     * FOREVER LOOT SPARKLES (svengabr/ForeverLootSparkles, GPL-3.0-or-later; by Sven, "conoar" on CurseForge, project 1729017; the
+     * user, 2026-11-30: "Add it, optional and off"): keeps the game's loot sparkle on quest items switched on. At login, and again when
+     * a graphics preset resets it, it sets the CVar outlineModeShowLootEffectWhenDisabled to 1 (only that one: 2.0 dropped 1.2 - 1.3.1's
+     * soft-target sparkles, which broke self-cast and the interact key, and on its first 2.x login puts back the SoftTarget settings
+     * those versions changed, only where they still hold its own values). The game keeps that setting after the add-on is removed: its
+     * own options' "Show quest item sparkles" off writes 0 (a restart shows it), or /console outlineModeShowLootEffectWhenDisabled 0 -
+     * its card says so ([Addon.note]). DS Forever writes no CVar for it and calls nothing in it (no [Addon.needs]). Its other file,
+     * CreatorTooltip.lua, adds a line to its author's own characters' tooltips (no add-on of ours reads GameTooltip's lines or hooks its unit tooltips).
+     * Optional and OFF: nothing downloads until the player's Install. v2.1.0 from its own GitHub release (GitHub's size and digest; the
+     * zip's one folder, ForeverLootSparkles, its .toc Interface 16001 and X-Curse-Project-ID 1729017); never inside our APK
+     * (GPL-3.0: we do not redistribute it; its LICENSE goes in with its folder).
+     */
+    val SPARKLES = Addon(
+        id = "foreverlootsparkles", title = "Loot Sparkles",
+        what = "Keeps the loot sparkle on quest items, even after a graphics preset turns it off",
+        by = "Sven (conoar)", license = "GPL-3.0-or-later", repo = "svengabr/ForeverLootSparkles", version = "2.1.0",
+        core = Pkg("v2.1.0", "ForeverLootSparkles-v2.1.0-forever.zip", 27_113L, "84feef6c7096fce387880bad14c3ba8ede5b8882e4d90de076bd2287629d06af",
+            listOf("ForeverLootSparkles"), follow = follow("v", "ForeverLootSparkles-v", "-forever.zip")),
+        space = Regex("""ForeverLootSparkles"""), scan = listOf("ForeverLootSparkles"),
+        note = "Keeps the loot sparkle on quest items, even after a graphics preset turns it off. It turns on a game setting (loot " +
+            "sparkle) that stays on if you remove it. To switch it back: untick it in the game's AddOns options and restart, or type " +
+            "/console outlineModeShowLootEffectWhenDisabled 0.")
+
+    /** the registry as it ships (the off-device tests put [ALL] back to it) */
+    internal val PINNED: List<Addon> = listOf(SPOKEN, POLESTAR, QUESTTRAIL, MANNERS, SPARKLES)
+    var ALL: List<Addon> = PINNED
         internal set                                            // the off-device test swaps in its own
 
     /** "1.5 GB" / "447 MB" */
@@ -617,7 +645,8 @@ object ThirdPartyAddons {
 
     // ---------------------------------------------------------------- what each package is doing (for its row)
     enum class Kind { NONE, WAITING_WIFI, NO_SPACE, DOWNLOADING, DOWNLOADED, INSTALLED, REMOVING, FAILED }
-    data class Status(val kind: Kind, val line: String, val pct: Int = -1)
+    /** [got] / [total]: a running download's bytes so far and its size (the start screen's bar); -1 = not told */
+    data class Status(val kind: Kind, val line: String, val pct: Int = -1, val got: Long = -1, val total: Long = -1)
 
     private val live = HashMap<String, Status>()           // "<addon>/<key>" -> what the worker is doing now
     private var dir: File? = null
@@ -701,6 +730,39 @@ object ThirdPartyAddons {
         }
     }
 
+    /**
+     * THE START SCREEN'S ADD-ONS ROW WHILE A THIRD-PARTY PACKAGE IS ON ITS WAY (the user on test 1545, 2026-11-29: "Why does the screen show
+     * addons complete while downloading addons? It should show a progress bar there"; the pins of 1545 - Polestar 0.4.3.1, Spoken 3.13.2
+     * and its packs, Manners 1.12.6 - downloaded after the update while the row said "Add-ons" with a tick, which counted only our own
+     * WowCompanion set). What is still to come, most pressing first: a download running now (its real bytes, from the worker's own
+     * progress), one waiting its turn on the worker, one waiting for Wi-Fi or room, one stopped, one downloaded and going in with the
+     * next start (Play's own step moves it in); null = every package wanted is in (or Add-ons has not started yet: nothing runs before
+     * [init]). A package fetched ahead (a base add-on not asked about yet) counts only while its download runs. [more] = the others.
+     */
+    fun getting(): SetupFlow.AddonsGet? {
+        if (dir == null) return null
+        val all = ArrayList<SetupFlow.AddonsGet>()
+        for (a in ALL) for ((key, p) in pkgsNow(a)) {
+            val want = wanted(a, key)
+            if (!due(a, key) || !(want || prefetch(a, key))) continue
+            val st = status(a, key)
+            val name = (if (key == "core") a.title else "${a.title} ${a.modules.firstOrNull { it.id == key }?.title ?: key}") + " " + versionOf(p.tag)
+            val g = when (st.kind) {
+                Kind.DOWNLOADING -> if (st.pct >= 0) SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.DOWNLOADING, name,
+                    st.got.takeIf { it >= 0 } ?: (p.bytes * st.pct / 100), st.total.takeIf { it > 0 } ?: p.bytes)
+                    else if (want) SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.QUEUED, name) else null
+                Kind.WAITING_WIFI -> if (want) SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.WIFI, name) else null
+                Kind.NO_SPACE -> if (want) SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.SPACE, name) else null
+                Kind.FAILED -> if (want) SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.FAILED, name) else null
+                Kind.DOWNLOADED -> if (want) SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.NEXT_START, name) else null
+                else -> null
+            }
+            if (g != null) all += g
+        }
+        val first = all.minByOrNull { it.kind.ordinal } ?: return null
+        return first.copy(more = all.size - 1)
+    }
+
     private fun setLive(a: Addon, key: String, s: Status?) {
         synchronized(live) { if (s == null) live.remove("${a.id}/$key") else live["${a.id}/$key"] = s }
         changed()
@@ -782,10 +844,10 @@ object ThirdPartyAddons {
             // a base add-on the player said Yes to downloads on any network, as QuestieDB does (the user, 2026-11-12: "like questie";
             // 38 MB); fetched AHEAD (not asked yet) only on Wi-Fi (review of 2026-11-12: no mobile data spent before the answer)
             if ((!a.base || prefetch(a, key)) && !unmetered()) { setLive(a, key, Status(Kind.WAITING_WIFI, "Waiting for Wi-Fi to download ${size(p.mb)}")); return }
-            setLive(a, key, Status(Kind.DOWNLOADING, "Downloading ${size(p.mb)}", (have * 100 / p.bytes).toInt()))
+            setLive(a, key, Status(Kind.DOWNLOADING, "Downloading ${size(p.mb)}", (have * 100 / p.bytes).toInt(), have, p.bytes))
             download(a.repo, p, part) { got ->
                 setLive(a, key, Status(Kind.DOWNLOADING, "Downloading: ${size((got / 1_000_000).toInt())} of ${size(p.mb)}",
-                    (got * 100 / p.bytes).toInt()))
+                    (got * 100 / p.bytes).toInt(), got, p.bytes))
                 fetchWanted(a, key)                          // switched off meanwhile: stop (the part is kept)
             } ?: return setLive(a, key, null)
             if (part.length() != p.bytes) throw IOException("the download is incomplete")
