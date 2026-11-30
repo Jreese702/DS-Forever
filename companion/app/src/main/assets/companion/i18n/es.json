@@ -1,5 +1,16 @@
 {
 "plain": {
+"There is room now": "Ahora hay sitio",
+"Quest log full": "Registro de misiones lleno",
+"To accept": "Para aceptar",
+"A new quest": "Una misión nueva",
+"Your quest log is full": "Tu registro de misiones está lleno",
+"Lowest level first": "Primero las de nivel más bajo",
+"The quest giver's window has closed": "La ventana del que da la misión se ha cerrado",
+"No quest here can be abandoned": "Ninguna de estas misiones se puede abandonar",
+"Its progress will be lost.": "Se perderá su progreso.",
+"Not in a fight: abandon it after the fight": "En combate no: abandónala después del combate",
+"Choose a quest to abandon to make room": "Elige una misión que abandonar para hacer sitio",
 "Going back to the tested version at the next start": "Vuelve a la versión probada en el próximo inicio",
 "Update held: not compatible yet": "Actualización retenida: aún no es compatible",
 "Go back": "Volver",
@@ -2448,6 +2459,15 @@
 "In the row under the clock, with a hunter's pet.": "En la fila bajo el reloj, con la mascota de un cazador."
 },
 "templates": {
+"%s of %s quests": "%s de %s misiones",
+"%s can't be abandoned": "%s no se pueden abandonar",
+"%s of %s objectives done": "%s de %s objetivos hechos",
+"Abandon %s?": "¿Abandonar %s?",
+"Abandoning %s...": "Abandonando %s...",
+"%s is still in your quest log": "%s sigue en tu registro de misiones",
+"Abandoned %s. Talk to %s again to accept %s": "%s abandonada. Habla de nuevo con %s para aceptar %s",
+"Abandoned %s. Talk to the quest giver again to accept the quest": "%s abandonada. Habla de nuevo con el que da la misión para aceptarla",
+"Abandoned %s.": "%s abandonada.",
 "Back to %s: waiting to download": "Vuelta a %s: esperando descarga",
 "Back to %s downloaded: goes in when the game next starts": "Vuelta a %s descargada: se instala al próximo inicio del juego",
 "Back to %s: %s": "Vuelta a %s: %s",

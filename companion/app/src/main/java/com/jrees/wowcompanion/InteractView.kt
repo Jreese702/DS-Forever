@@ -61,7 +61,7 @@ import kotlin.math.*
  */
 class InteractView(context: Context) : View(context) {
 
-    private enum class Kind { NONE, GOSSIP, QUEST, MERCHANT, TRAINER, STABLE, MAIL, AUCTION, TAXI, BANK, LOOT, PETITION, BOOK, QTSETUP, TRADE }
+    private enum class Kind { NONE, GOSSIP, QUEST, MERCHANT, TRAINER, STABLE, MAIL, AUCTION, TAXI, BANK, LOOT, PETITION, BOOK, QTSETUP, TRADE, QFULL }
     private enum class Tab { BUY, SELL, BACK }
 
     /** one tappable or selectable thing: the command is its identity and what a tap sends */
@@ -141,6 +141,7 @@ class InteractView(context: Context) : View(context) {
         val k = when {
             // the controller is LENT (Y at the trainer: the Spellbook room shows; addon i38 `lend`)
             msg.has("lend") -> Kind.NONE
+            msg.has("qfull") -> Kind.QFULL                 // Interact i175: the quest log full screen, over the offer (or alone)
             msg.has("trade") -> Kind.TRADE                 // i137: a trade (nothing else is open beside it)
             msg.has("quest") -> Kind.QUEST
             msg.has("merchant") -> Kind.MERCHANT
@@ -603,6 +604,7 @@ class InteractView(context: Context) : View(context) {
         }
         pendingCmd = null
         if (!msg.optBoolean("ok")) { note("Refused: " + msg.optString("why", "no reason given"), false); return }
+        if (cmd.startsWith("qf")) return            // Interact i175: the quest log screen's own state says what happened
         if (cmd.startsWith("buy ") && msg.has("n")) {
             // the addon says how many it bought: a lost count tap shows up here, not in the purse
             val n = msg.optInt("n")
@@ -629,6 +631,7 @@ class InteractView(context: Context) : View(context) {
     /** which window this is, so that X can dismiss THIS one and the next one still appears */
     private fun signature(d: JSONObject, k: Kind): String = when (k) {
         Kind.NONE -> ""
+        Kind.QFULL -> d.optJSONObject("qfull")!!.let { "qf|${it.optJSONObject("quest")?.optInt("id", 0)}|${it.optInt("k")}" }
         Kind.TRADE -> d.optJSONObject("trade")!!.let { "tr|${it.optString("who")}|${it.has("edit")}" }
         Kind.QUEST -> d.optJSONObject("quest")!!.let {
             "q|${it.optString("stage")}|${it.optInt("id", 0)}|${it.optJSONObject("npc")?.optInt("id", 0)}"
@@ -787,7 +790,7 @@ class InteractView(context: Context) : View(context) {
                     }
                 }
             }
-            Kind.NONE, Kind.PETITION, Kind.BOOK, Kind.QTSETUP, Kind.TRADE -> {}
+            Kind.NONE, Kind.PETITION, Kind.BOOK, Kind.QTSETUP, Kind.TRADE, Kind.QFULL -> {}
         }
         return out
     }
@@ -1380,12 +1383,16 @@ class InteractView(context: Context) : View(context) {
                 val lt = d.optJSONObject("loot") ?: return
                 lootWindow(c, r, lt, now)
             }
+            Kind.QFULL -> {
+                val qf = d.optJSONObject("qfull") ?: return
+                questFull(c, r, qf, now)
+            }
             Kind.NONE -> {}
         }
         // the close button is the frame's; its touch area is grown to the touch floor. Gossip, the quest-giver list
         // and a quest offer have no X (Goodbye / Decline close them), so no touch box either
         val q = d.optJSONObject("quest")
-        val noX = kind == Kind.GOSSIP || kind == Kind.LOOT || (kind == Kind.QUEST && (q?.optString("stage") == "greeting" || q?.optString("stage") == "detail"))
+        val noX = kind == Kind.GOSSIP || kind == Kind.LOOT || kind == Kind.QFULL || (kind == Kind.QUEST && (q?.optString("stage") == "greeting" || q?.optString("stage") == "detail"))
         if (!noX) hits.add(UiKit.windowClose(r) to "x")
         if (pendingCmd != null || (noteText != null && now - noteAt < NOTE_MS)) postInvalidateDelayed(250)
         typingLine(c, r, now)
@@ -4799,6 +4806,184 @@ class InteractView(context: Context) : View(context) {
             val rc = lootCells(bag)?.optInt("rare", -1) ?: -1
             if (rc >= 0) hits.add(yes to "lt:yes $bag $sl $rc")
             act?.let { slotOf(it, "no") }?.let { if (it >= 0) hits.add(no to "act:lootno|$it") }
+        }
+    }
+
+    // ---- QUEST LOG FULL (Interact i175; the user, 2026-11-29: "When accepting a quest and my questlog is full, I want to make a new
+    // screen that pops up similar to our delete Item screen that basically let's me choose a quest to abandon to make space, sorted by
+    // the quests that are low level"). MAKE SPACE'S WINDOW: the marble ground, the quest to accept on the left where Make Space names the
+    // quest, the list where its bags are (one column, the add-on's order: grey first, then by level), the strip's words and its two
+    // buttons, the red title; the Yes / No box of its rare delete for the confirm ("Abandon <quest>?"). A row is the game's quest line:
+    // the level and the name in the difficulty colour, the zone and a small progress hint under it. A finger's row = its pick (the add-on
+    // arms it and the box comes back); the controller's A on a row the same; the box's Abandon / Cancel on their cells (A / B).
+    private val QF_ROW = 88f
+    private val QF_GAP = 8f
+
+    private fun qfColour(t: QuestTier): Int = when (t) {
+        QuestTier.TRIVIAL -> Theme.questGrey
+        QuestTier.STANDARD -> Theme.questGreen
+        QuestTier.DIFFICULT -> Theme.questYellow
+        QuestTier.VERY_DIFFICULT -> Theme.questOrange
+        QuestTier.IMPOSSIBLE -> Theme.questRed
+        QuestTier.UNKNOWN -> Theme.gold
+    }
+
+    private fun questFull(c: Canvas, r: RectF, o: JSONObject, now: Long) {
+        val s = QuestFull.parse(o)
+        val inner = UiKit.windowGround(c, r, marble = true)
+        val top = r.top + 156f
+        val waiting = QuestFull.waiting(s)
+        val done = QuestFull.done(s)
+        // LEFT: the quest to accept (Make Space's "For the quest"), the giver, the count in the game's red, the order
+        val lw = 380f
+        c.drawText(Tr.t("To accept"), inner.left + 144f, top - 44f, UiKit.bodyPaint(22f, Theme.textDim))
+        val gold = UiKit.bodyPaint(26f, Theme.gold)
+        c.drawText(fit(gold, TipStack.strip(s.questTitle ?: "A new quest"), lw - 130f), inner.left + 144f, top - 12f, gold)
+        val x0 = inner.left + 20f
+        var ly = top + 40f
+        s.npc?.let { n -> val p = UiKit.bodyPaint(22f, Theme.textDim); c.drawText(fit(p, n, lw - 20f), x0, ly, p); ly += 50f }
+        val full = QuestFull.full(s)
+        c.drawText(Tr.t(QuestFull.countLine(s)), x0, ly, UiKit.bodyPaint(32f, if (full) Color.rgb(255, 32, 32) else Theme.gold))
+        ly += 40f
+        c.drawText(Tr.t(if (full) "Your quest log is full" else "There is room now"), x0, ly, UiKit.bodyPaint(22f, Theme.textDim))
+        ly += 56f
+        c.drawText(Tr.t("Lowest level first"), x0, ly, UiKit.bodyPaint(22f, Theme.textDim))
+        if (s.kept > 0) { ly += 34f; c.drawText(Tr.t("${s.kept} can't be abandoned"), x0, ly, UiKit.bodyPaint(20f, Theme.dim)) }
+        if (!s.windowOpen && s.questTitle != null) {
+            ly += 34f
+            c.drawText(fit(UiKit.bodyPaint(20f, Theme.dim), "The quest giver's window has closed", lw - 20f), x0, ly, UiKit.bodyPaint(20f, Theme.dim))
+        }
+        // RIGHT: the quests, one row each, the pane scrolling (Make Space's own scroll: the cursor's row kept in view, a finger drags it)
+        val gx = inner.left + lw + 24f
+        val paneTop = top - 34f
+        val paneBot = inner.bottom - UiKit.STRIP - 8f
+        val paneH = paneBot - paneTop
+        val curRow = if (s.askId != null) s.rows.indexOfFirst { it.id == s.askId } else QuestFull.rowOf(s, cur)
+        val contentH = s.rows.size * (QF_ROW + QF_GAP) + 8f
+        val maxScroll = max(0f, contentH - paneH)
+        val chosen = if (curRow >= 0) "qf ${s.rows[curRow].id}" else null
+        if (chosen != msFollowed && curRow >= 0) {
+            msFollowed = chosen
+            val c0 = curRow * (QF_ROW + QF_GAP) - MS_EDGE; val c1 = curRow * (QF_ROW + QF_GAP) + QF_ROW + MS_EDGE
+            if (c0 < msScrollTo) msScrollTo = c0 else if (c1 > msScrollTo + paneH) msScrollTo = c1 - paneH
+        }
+        msScrollTo = msScrollTo.coerceIn(0f, maxScroll)
+        val dtS = if (msScrollAt > 0L) (now - msScrollAt).coerceIn(0L, 100L) else 0L
+        msScrollAt = now
+        msScroll = if (abs(msScrollTo - msScroll) < 3f) msScrollTo
+            else msScroll + (msScrollTo - msScroll) * (1f - kotlin.math.exp(-dtS / MS_SCROLL_TAU_MS)).toFloat()
+        msScroll = msScroll.coerceIn(0f, maxScroll)
+        if (msScroll != msScrollTo) postInvalidateOnAnimation()
+        msPane = RectF(gx - 6f, paneTop, inner.right, paneBot); msPaneAt = System.currentTimeMillis()
+        val sc0 = c.save()
+        c.clipRect(msPane)
+        val ground = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(120, 0, 0, 0) }
+        var focusBox: RectF? = null
+        if (s.rows.isEmpty()) c.drawText(Tr.t("No quest here can be abandoned"), gx + 10f, paneTop + 50f, UiKit.bodyPaint(24f, Theme.textDim))
+        for ((k, row) in s.rows.withIndex()) {
+            val y = paneTop - msScroll + k * (QF_ROW + QF_GAP)
+            if (y > paneBot || y + QF_ROW < paneTop) continue
+            val box = RectF(gx, y, inner.right - 8f, y + QF_ROW)
+            c.drawRoundRect(box, 8f, 8f, ground)
+            val col = qfColour(row.tier)
+            // the level in its colour, then the name in its colour (the game's quest line)
+            val lvP = UiKit.bodyPaint(30f, col).apply { textAlign = Paint.Align.CENTER }
+            c.drawText(row.level?.toString() ?: "?", box.left + 42f, box.top + 54f, lvP)
+            val tx = box.left + 88f
+            val tw = box.right - 14f - tx
+            val nameP = UiKit.bodyPaint(26f, col)
+            c.drawText(fit(nameP, TipStack.strip(row.title), tw), tx, box.top + 36f, nameP)
+            // the zone, then the hint (green when it is ready to turn in, red when failed)
+            val zP = UiKit.bodyPaint(20f, Theme.textDim)
+            val zone = if (row.zone.isNotEmpty()) Tr.t(row.zone) else ""
+            var hx = tx
+            if (zone.isNotEmpty()) {
+                val zs = fit(zP, zone, tw * 0.45f)
+                c.drawText(zs, tx, box.top + 70f, zP)
+                hx = tx + zP.measureText(zs) + 14f
+            }
+            if (row.hint.isNotEmpty()) {
+                val hP = UiKit.bodyPaint(20f, when { row.ready -> Color.rgb(30, 255, 0); row.failed -> Theme.unusable; else -> Theme.text })
+                c.drawText(fit(hP, (if (zone.isNotEmpty()) "- " else "") + Tr.t(row.hint), box.right - 14f - hx), hx, box.top + 70f, hP)
+            }
+            if (!waiting && !done && s.askId == null) {
+                hits.add(RectF(box.left, max(box.top, msPane.top), box.right, min(box.bottom, msPane.bottom)) to
+                    (if (row.slot >= 0) "act:qfask ${row.id}|${row.slot}" else "why:The game gave this no tap cell"))
+            }
+            if (k == curRow) focusBox = box
+        }
+        focusBox?.let { if (!done) UiKit.focus(c, it) }
+        c.restoreToCount(sc0)
+        if (maxScroll > 1f) {
+            val sh = Paint()
+            if (msScroll > 1f) {
+                sh.shader = LinearGradient(0f, msPane.top, 0f, msPane.top + MS_EDGE - 4f, Color.argb(150, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+                c.drawRect(msPane.left, msPane.top, msPane.right, msPane.top + MS_EDGE - 4f, sh)
+                UiKit.moveArrowsUpDown(c, RectF(msPane.left, msPane.top + 4f, msPane.right, msPane.top + 30f), up = true, down = false,
+                    size = 18f, width = 26f, around = true)
+            }
+            if (msScroll < maxScroll - 1f) {
+                sh.shader = LinearGradient(0f, msPane.bottom - MS_EDGE + 4f, 0f, msPane.bottom, Color.TRANSPARENT, Color.argb(150, 0, 0, 0), Shader.TileMode.CLAMP)
+                c.drawRect(msPane.left, msPane.bottom - MS_EDGE + 4f, msPane.right, msPane.bottom, sh)
+                UiKit.moveArrowsUpDown(c, RectF(msPane.left, msPane.bottom - 30f, msPane.right, msPane.bottom - 4f), up = false, down = true,
+                    size = 18f, width = 26f, around = true)
+            }
+        }
+        // THE STRIP: the words; Abandon (A: the highlighted quest, the box asks) and Back (B); after an abandon that closed: Okay
+        val strip = UiKit.strip(c, inner)
+        val bw = 300f; val bh = strip.height() - 30f
+        val back = RectF(strip.right - 8f - bw, strip.centerY() - bh / 2f + 2f, strip.right - 8f, strip.centerY() + bh / 2f + 2f)
+        val ab = RectF(back.left - 16f - bw, back.top, back.left - 16f, back.bottom)
+        val backHit = if (s.back >= 0) "act:qfback|${s.back}" else "why:The game gave this no tap cell"
+        var wordsRight = ab.left - 20f
+        if (done) {
+            UiKit.button(c, back, "Okay", UiKit.okGlyph(), kitState("act:qfback"))
+            hits.add(back to backHit)
+            wordsRight = back.left - 20f
+        } else {
+            val row = if (curRow >= 0) s.rows[curRow] else null
+            val canPick = row != null && !waiting && s.askId == null && row.slot >= 0
+            UiKit.button(c, ab, "Abandon", UiKit.okGlyph(), if (canPick) kitState("act:qfask ") else UiKit.Button.DISABLED, waiting = waiting)
+            if (canPick) hits.add(ab to "act:qfask ${row!!.id}|${row.slot}")
+            UiKit.button(c, back, "Back", UiKit.backGlyph(), kitState("act:qfback"))
+            hits.add(back to backHit)
+        }
+        val words = QuestFull.stripLine(s)
+        if (!resultLine(c, strip.left + 20f, wordsRight, strip.centerY() + 2f, now)) {
+            val wp = UiKit.bodyPaint(24f, when { s.said == QuestFull.Said.STILL -> Theme.unusable; done -> Theme.gold; else -> Theme.textDim })
+            val l = layout(Tr.t(words), wp, (wordsRight - strip.left - 20f).toInt().coerceAtLeast(60), 2f)
+            if (l.lineCount <= 2) drawLayout(c, l, strip.left + 20f, strip.centerY() + 2f - l.height / 2f)
+            else c.drawText(fit(wp, words, wordsRight - strip.left - 20f), strip.left + 20f, strip.centerY() + 10f, wp)
+        }
+        UiKit.windowFrame(c, r, QuestFull.TITLE, UiKit.tex("portrait_quest"), Color.rgb(255, 32, 32), close = false)
+
+        // THE BOX (Make Space's rare box): "Abandon <quest>?", the progress lost, Abandon (A) / Cancel (B)
+        if (s.askId != null) {
+            hits.clear()
+            UiKit.cover(c, r)
+            val w = r.width()
+            val d = RectF((w - 1000f) / 2f, 270f, (w + 1000f) / 2f, 690f)
+            UiKit.dialog(c, d)
+            val row = s.rows.firstOrNull { it.id == s.askId }
+            row?.let { rw ->
+                val info = listOfNotNull(rw.level?.let { Tr.t("Level $it") }, rw.zone.ifEmpty { null }?.let { Tr.t(it) }).joinToString("  -  ")
+                if (info.isNotEmpty()) c.drawText(info, w / 2f, d.top + 92f, UiKit.bodyPaint(24f, Theme.textDim).apply { textAlign = Paint.Align.CENTER })
+            }
+            val qp = UiKit.bodyPaint(36f, qfColour(QuestFull.askTier(s))).apply { textAlign = Paint.Align.CENTER }
+            c.drawText(fit(qp, TipStack.strip(QuestFull.askLine(s)), d.width() - 80f), w / 2f, d.top + 150f, qp)
+            c.drawText(Tr.t("Its progress will be lost."), w / 2f, d.top + 198f, UiKit.bodyPaint(26f, Theme.dim).apply { textAlign = Paint.Align.CENTER })
+            if (s.combat) c.drawText(Tr.t("Not in a fight: abandon it after the fight"), w / 2f, d.top + 232f,
+                UiKit.bodyPaint(22f, Theme.unusable).apply { textAlign = Paint.Align.CENTER })
+            val yes = RectF(w / 2f - 14f - 380f, d.bottom - 72f - 111f, w / 2f - 14f, d.bottom - 72f)
+            val no = RectF(w / 2f + 14f, yes.top, w / 2f + 14f + 380f, yes.bottom)
+            UiKit.button(c, yes, "Abandon", UiKit.okGlyph(), if (s.combat) UiKit.Button.DISABLED else kitState("act:qfyes"))
+            UiKit.button(c, no, "Cancel", UiKit.backGlyph(), kitState("act:qfno"))
+            if (s.yes >= 0 && !s.combat) hits.add(yes to "act:qfyes|${s.yes}")
+            if (s.no >= 0) hits.add(no to "act:qfno|${s.no}")
+            // the answer to a refused Abandon (a fight, the game's no) under the buttons
+            if (noteText != null && !noteOk && now - noteAt < NOTE_MS)
+                c.drawText(fit(UiKit.bodyPaint(22f, Theme.unusable), noteText!!, d.width() - 60f), w / 2f, d.bottom - 30f,
+                    UiKit.bodyPaint(22f, Theme.unusable).apply { textAlign = Paint.Align.CENTER })
         }
     }
 
