@@ -22,7 +22,7 @@ class LbPartyHintsTest {
     private fun doc(s: String) = LbMap.update(JSONObject(s))
 
     @Test fun noPartyBindingUnderLbShowsNoDpadShortcuts() {
-        doc("""{"type":"lbmap","v":"m208","keys":{},"swap":false,"fb":"LB"}""")
+        doc("""{"type":"lbmap","v":"m209","keys":{},"swap":false,"fb":"LB"}""")
         for (k in listOf("PADDUP", "PADDRIGHT", "PADDDOWN", "PADDLEFT")) {
             assertNull(k, LbMap.unitOf(k))                              // a press lights no one: no such shortcut
             assertFalse(k, LbMap.slot(k).glyph)                        // and no direction glyph by the name
@@ -32,7 +32,7 @@ class LbPartyHintsTest {
     }
 
     @Test fun theMembersKeepTheirPlacesWithoutADirection() {
-        doc("""{"type":"lbmap","v":"m208","keys":{},"swap":false,"fb":"LB"}""")
+        doc("""{"type":"lbmap","v":"m209","keys":{},"swap":false,"fb":"LB"}""")
         assertEquals("party1", LbMap.slot("PADDUP").unit)
         assertEquals("party2", LbMap.slot("PADDRIGHT").unit)
         assertEquals("party3", LbMap.slot("PADDDOWN").unit)
@@ -40,13 +40,13 @@ class LbPartyHintsTest {
     }
 
     @Test fun youKeepAEvenWithNoBindingRead() {
-        doc("""{"type":"lbmap","v":"m208","keys":{},"swap":false,"fb":"LB"}""")
+        doc("""{"type":"lbmap","v":"m209","keys":{},"swap":false,"fb":"LB"}""")
         assertEquals("player", LbMap.unitOf("PAD1"))
         assertEquals("PAD1", LbMap.keyOf("player"))
     }
 
     @Test fun aRealBindingStillShowsItsGlyph() {
-        doc("""{"type":"lbmap","v":"m208","mod":"CTRL","self":"PAD1","p1":"PADDUP","p3":"PADDDOWN"}""")
+        doc("""{"type":"lbmap","v":"m209","mod":"CTRL","self":"PAD1","p1":"PADDUP","p3":"PADDDOWN"}""")
         assertTrue(LbMap.partyBound)
         assertEquals(LbMap.Slot("party1", true), LbMap.slot("PADDUP"))
         assertEquals(LbMap.Slot("party3", true), LbMap.slot("PADDDOWN"))
