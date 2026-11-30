@@ -61,10 +61,33 @@ object HomeFightFace {
     val FACE_POSITIONS: Set<Int> get() = PadMapModel.FACES.toSet()
 
 
-    fun icons(map: PadMapModel.Map): Map<Int, Int> =
-        PadMapModel.FACES.filter { it in map.faceArmed }.mapNotNull { pos ->
-            (formOwn(map)[pos]?.icon?.takeIf { it != 0 } ?: PadMapModel.slot(map, BASE_SET, pos)?.fight?.icon?.takeIf { it != 0 })?.let { pos to it }
+    /**
+     * Issue 636 (a Druid on 1.0.43: "Bare X: shows the game's default face action instead of Maul"): X / Y / A -> the picture of what the
+     * press casts in a fight. A face the caster has a fight spell for is the add-on's switched key ([PadMapModel.Map.faceKeys]): its
+     * picture only while ARMED (m9: never a spell picture on a button that would jump), the form's own over the caster's. A face with
+     * NONE of the caster's is not switched at all - the router CARRIES its key at the fight's start (PadMap routerBind: "faces without a
+     * fight spell") and its snippet casts the form's own text there (m55 "wc-ff-<form>-<pos>") - so a form's own entry shows on it
+     * while the router's fight switch holds it ([formFaceCarried]); before, the armed gate alone hid it and the game's Interact / Inspect
+     * / Jump showed.
+     */
+    fun icons(map: PadMapModel.Map): Map<Int, Int> {
+        val own = formOwn(map)
+        return PadMapModel.FACES.mapNotNull { pos ->
+            val r = own[pos]
+            when {
+                pos in map.faceArmed -> if (r != null) r.icon else PadMapModel.slot(map, BASE_SET, pos)?.fight?.icon
+                r != null && pos !in map.faceKeys && formFaceCarried(map) -> r.icon
+                else -> null
+            }?.takeIf { it != 0 }?.let { pos to it }
         }.toMap()
+    }
+
+    /** issue 636: the router holds the faces it carried at the fight's start and casts a form's own text on them - in the game's fight
+     *  (the carry is the fight start's: the attack's own start before it switches only the caster's chosen faces), on the router's switch
+     *  (the padmap's `fight`: nothing given back by B), with Combat controls on (m27: no fight text is armed off), the key changes taken
+     *  and no game window holding the pad (the Game Menu open at the pull keeps every key the game's) */
+    private fun formFaceCarried(map: PadMapModel.Map): Boolean =
+        map.fight && map.combat && map.faceCc != false && !map.faceRefused && map.dpad?.aside == null
 
     /**
      * THE D-PAD'S IN-COMBAT SPELLS (Track C, after test15): IN A FIGHT (the padmap's `combat`), base-set D-pad position 1..4 -> the icon
@@ -114,6 +137,9 @@ object HomeFightFace {
      */
     fun commandIcons(map: PadMapModel.Map): Map<Int, Int> =
         map.sets.flatMap { st ->
+            // issue 636 (ActionBar nbar35): in a fight in a form, the Stance Bar's layer is the form bar's own slots - the caster's
+            // command there does not run (the router's overlay is keyed by the live slot), so the form bar's slot shows, as on top
+            if (map.fight && map.faceCc != false && stanceLayer(map, st.set)) return@flatMap emptyList()
             st.slots.filter { it.kind == PadMapModel.Kind.COMMAND && st.set in 1..4 && it.pos in 1..8 }.mapNotNull { sl ->
                 // p35: Home Bar draws the bar's swirl ([CastView.HOME_SWIRL]), not its file icon
                 (if (sl.key == PadMapModel.HOME_KEY) CastView.HOME_SWIRL
@@ -130,14 +156,36 @@ object HomeFightFace {
      * still works though. Specifically happening on my left trigger abilities"): IN A FIGHT, an LT / RT / LT+RT button with an In-combat
      * spell (PadMap m43's overlay: a COMBAT slot with `ov`) is cast by the router, so the game's slot under it is what the player keeps
      * there (often empty). [cmdKey] -> (icon, spell id) for each; none out of a fight. The bare set's are [icons] / [dpadIcons].
+     * Issue 636: each place's [trigFight] - in a form its own entry first (PadMap m204), as the press casts it
      */
     fun trigFights(map: PadMapModel.Map, fight: Boolean = map.fight): Map<Int, Pair<Int, Int>> = if (!fight) emptyMap() else
-        map.sets.filter { it.set in 2..4 }.flatMap { st ->
-            st.slots.filter { it.kind == PadMapModel.Kind.COMBAT && it.ov && it.pos in 1..8 }.mapNotNull { sl ->
-                val r = sl.combat ?: return@mapNotNull null
-                r.icon.takeIf { it != 0 }?.let { cmdKey(st.set, sl.pos) to (it to (r.stateId ?: 0)) }       // m165: a macro's spell now
+        TRIG_SETS.flatMap { set ->
+            (1..8).mapNotNull { pos ->
+                val r = trigFight(map, set, pos) ?: return@mapNotNull null
+                r.icon.takeIf { it != 0 }?.let { cmdKey(set, pos) to (it to (r.stateId ?: 0)) }           // m165: a macro's spell now
             }
         }.toMap()
+
+    private val TRIG_SETS = 2..4
+
+    /**
+     * Issue 636 (a Druid on 1.0.43: "ZR+X and ZR+Up: show the Caster spells, or nothing. Pressing them still casts the Bear spells"):
+     * what a trigger set's press (ZL 2 / ZR 3 / ZL + ZR 4, position 1..8) casts in a fight, as the router takes it (PadMap m204): the
+     * active form's OWN entry for that set's place ("wc-ff-<form>-<set * 10 + pos>"), else the caster's In-combat entry there (a COMBAT
+     * slot with `ov`: the live slot's fight text) - except on the set the game's Stance Bar lies over ([stanceLayer]): in a form that
+     * layer IS the form bar, whose own slots have no fight text of the caster's, so the press there is the form bar's own button. null =
+     * the game's own slot. Before, the caster's alone (trigFights never read a form's own trigger entries).
+     */
+    fun trigFight(map: PadMapModel.Map, set: Int, pos: Int): PadMapModel.Ref? {
+        if (set !in TRIG_SETS || pos !in 1..8) return null
+        map.activeForm?.let { f -> PadMapModel.formFight(map, f.id, pos, set)?.let { return it } }
+        if (stanceLayer(map, set)) return null
+        return PadMapModel.slot(map, set, pos)?.takeIf { it.kind == PadMapModel.Kind.COMBAT && it.ov }?.combat
+    }
+
+    /** issue 636: trigger set [set] is the form bar now (the game's Stance Bar setting lays it over that layer: the padmap's `stance`, and
+     *  the character is in a form). The bare set's form bar is m53's own case: the bare set's rules (formOwn, then the caster's) */
+    fun stanceLayer(map: PadMapModel.Map, set: Int): Boolean = set in TRIG_SETS && map.activeForm != null && map.stance?.set == set
 
     /**
      * #471 THE RANK BADGES OF THE FIGHT PICTURES: game position 1..8 -> the SPELL id drawn there as a fight thing ([icons] / [dpadIcons]'s
@@ -154,15 +202,13 @@ object HomeFightFace {
         return out
     }
 
-    /** #471: [trigFights]'s buttons ([cmdKey]) -> the SPELL id drawn there, spells only (as [rankIds]) */
+    /** #471: [trigFights]'s buttons ([cmdKey]) -> the SPELL id drawn there, spells only (as [rankIds]); issue 636: [trigFight]'s */
     fun trigRankIds(map: PadMapModel.Map, fight: Boolean = map.fight): Map<Int, Int> = if (!fight) emptyMap() else
-        map.sets.filter { it.set in 2..4 }.flatMap { st ->
-            st.slots.filter { it.kind == PadMapModel.Kind.COMBAT && it.ov && it.pos in 1..8 }.mapNotNull { sl ->
-                sl.combat?.takeIf { it.icon != 0 }?.spellId?.let { cmdKey(st.set, sl.pos) to it }
-            }
+        TRIG_SETS.flatMap { set ->
+            (1..8).mapNotNull { pos -> trigFight(map, set, pos)?.takeIf { it.icon != 0 }?.spellId?.let { cmdKey(set, pos) to it } }   // issue 636
         }.toMap()
 
-    /** the pictures may show: proven, and at least one base face is armed with a fight spell */
+    /** the pictures may show: proven, and at least one base face is armed with a fight spell (issue 636: or carries a form's own) */
     fun on(map: PadMapModel.Map, proven: Boolean = PROVEN): Boolean = proven && icons(map).isNotEmpty()
 
     /**

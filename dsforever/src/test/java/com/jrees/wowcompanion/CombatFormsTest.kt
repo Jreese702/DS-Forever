@@ -24,7 +24,8 @@ class CombatFormsTest {
             PadMapModel.Slot(8, null, Kind.FIXED, null, "Jump", 0),
         )
         return PadMapModel.Map("m55", 1, 1, true, listOf(PadMapModel.PadSet(1, slots)), null, null, emptyList(),
-            faceArmedLayer = armed, fightSwitch = true,
+            // issue 636: the caster's chosen faces are the ones whose keys the add-on switches (face.keys); armed is always among them
+            faceKeys = mapOf(5 to "PAD3", 6 to "PAD4", 8 to "PAD1"), faceArmedLayer = armed, fightSwitch = true,
             forms = listOf(bear.copy(on = active == bear.id), cat.copy(on = active == cat.id)),
             formFights = listOf(PadMapModel.FormFight(5487, 1, maul), PadMapModel.FormFight(5487, 5, swipe)))
     }

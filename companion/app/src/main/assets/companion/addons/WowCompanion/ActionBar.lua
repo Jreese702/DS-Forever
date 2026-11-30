@@ -2,6 +2,11 @@
 -- nbar1 (issue #195 "Adaptative layout for action bars port to main screen", the user 2026-11-12: a "Nintendo" choice next to On / Off /
 -- Dynamic for the top screen's action bar, DS Forever's Nintendo-layout bar REPLACING the stock one in the same spot, the live layer
 -- only, cooldown + charge sweeps by the duration-object route with a dim fallback): WC.nbar / WC.nbarSet, at "THE NINTENDO BAR" below.
+-- nbar35 THE STANCE BAR'S LAYER IN A FORM (issue 636, a Druid on 1.0.43: "ZR+X and ZR+Up: show the Caster spells, or nothing"): in a
+-- fight in a form, a trigger layer the game's Stance Bar lies over (GamepadStanceBarOverride: the live layer's override "stance") shows
+-- the form's own entry for the place, else the form bar's own slot - never the caster's In-combat entry there, which the router does
+-- not cast on a form bar's slot (PadMap m204); trigcd resolves the same places, so that button's cooldown is the form bar slot's.
+-- Nothing else changed.
 -- nbar34 / cb17 / tcd1 COOLDOWNS ON THE TRIGGER LAYERS AND THE TAP-TO-CAST BAR (GitHub issues 602 and 630; the user: build it): the
 -- ZL / ZR / ZL+ZR places' running cooldowns and GCD in a fight as their own document `trigcd` (facecd's shape; at "tcd1 THE TRIGGER
 -- LAYERS' COOLDOWNS"), the top bar's trigger buttons on that estimate when the duration object is missing or refused (a pet action
@@ -2690,7 +2695,7 @@ end
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar34", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar35", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -3816,6 +3821,10 @@ function NB.resolve(set, p, lay, page, fight, dpadOn, hasTarget, form)
         -- nbar28 (PadMap m204): on every layer (the set's own place)
         local ok, e = pcall(pm.formFight, form, p, set)
         if ok and type(e) == "table" then return refEntry(e) end
+        -- nbar35 (issue 636): on the trigger layer the game's Stance Bar lies over (the live layer's override "stance"), the press is
+        -- the form bar's own button - the router's fallback is the live slot's fight text, and a form bar's slot has none of the
+        -- caster's - so its slot is the picture (and trigcd's place), never the caster's In-combat entry / command for that place
+        if set ~= 1 and type(lay) == "table" and lay.ov == "stance" then return slotEntry(d, hasTarget) end
     end
     if set == 1 and p <= 4 then
         -- the bare D-pad: the fight layer's In-combat spell in a fight, else DS Forever's toolbar while the router holds it

@@ -1,0 +1,2041 @@
+{
+ "bearFight": {
+  "casts": {
+   "1:1": 0,
+   "1:2": 33917,
+   "1:3": 0,
+   "1:4": 0,
+   "1:5": 6807,
+   "1:6": 5176,
+   "1:8": 0,
+   "2:1": 0,
+   "2:2": 0,
+   "2:3": 0,
+   "2:4": 0,
+   "2:5": 0,
+   "2:6": 0,
+   "2:8": 0,
+   "3:1": 0,
+   "3:2": 99,
+   "3:3": 0,
+   "3:4": 0,
+   "3:5": 779,
+   "3:6": 0,
+   "3:8": 8921,
+   "4:1": 0,
+   "4:2": 0,
+   "4:3": 0,
+   "4:4": 0,
+   "4:5": 0,
+   "4:6": 0,
+   "4:8": 0
+  },
+  "padmap": {
+   "m": {
+    "binds": [
+     {
+      "i": 135992,
+      "key": "JUMP",
+      "n": "Jump"
+     },
+     {
+      "i": 132938,
+      "key": "INTERACTTARGET",
+      "n": "Interact With Target"
+     },
+     {
+      "i": 132307,
+      "key": "TOGGLEAUTORUN",
+      "n": "Auto Run"
+     },
+     {
+      "i": 132539,
+      "key": "TOGGLERUN",
+      "n": "Walk / Run"
+     }
+    ],
+    "combat": true,
+    "commands": [
+     {
+      "b": "/click WowCompanionPadSpellRadial",
+      "i": 133741,
+      "key": "DSSRADIAL",
+      "made": true,
+      "n": "Spell Radial"
+     },
+     {
+      "b": "/click WowCompanionPadRadial",
+      "i": 134829,
+      "key": "DSRADIAL",
+      "made": true,
+      "n": "Consumables Radial"
+     },
+     {
+      "b": "/click WowCompanionPadMap",
+      "i": 134269,
+      "key": "DSMAP",
+      "made": true,
+      "n": "Open Map"
+     },
+     {
+      "b": "/click WowCompanionPadChat",
+      "i": 134332,
+      "key": "DSCHAT",
+      "made": true,
+      "n": "Open Chat"
+     },
+     {
+      "b": "/click WowCompanionPadHome",
+      "i": 134414,
+      "key": "DSHOME",
+      "made": true,
+      "n": "Home Bar"
+     },
+     {
+      "b": "/click WowCompanionPadPolestarNext",
+      "i": 450908,
+      "key": "DSPSNEXT",
+      "made": true,
+      "n": "Polestar: next step"
+     },
+     {
+      "b": "/click WowCompanionPadPolestarPrev",
+      "i": 450906,
+      "key": "DSPSPREV",
+      "made": true,
+      "n": "Polestar: previous step"
+     },
+     {
+      "b": "/click WowCompanionPadTalk",
+      "i": 134332,
+      "key": "DSPTT",
+      "made": true,
+      "n": "Push to talk (hold)"
+     },
+     {
+      "b": "/click WowCompanionPadPolestarMenu",
+      "i": 134269,
+      "key": "DSPSMENU",
+      "made": true,
+      "n": "Polestar menu"
+     },
+     {
+      "b": "/targetenemy",
+      "i": 132212,
+      "key": "TARGETNEARESTENEMY",
+      "made": true,
+      "n": "Target Nearest Enemy"
+     },
+     {
+      "b": "/targetfriend",
+      "i": 135966,
+      "key": "TARGETNEARESTFRIEND",
+      "made": true,
+      "n": "Target Nearest Friend"
+     },
+     {
+      "b": "/targetenemyplayer",
+      "i": 132212,
+      "key": "TARGETNEARESTENEMYPLAYER",
+      "made": true,
+      "n": "Target Nearest Enemy Player"
+     },
+     {
+      "b": "/targetfriendplayer",
+      "i": 135966,
+      "key": "TARGETNEARESTFRIENDPLAYER",
+      "made": true,
+      "n": "Target Nearest Friendly Player"
+     },
+     {
+      "b": "/targetlasttarget",
+      "i": 132212,
+      "key": "TARGETLASTTARGET",
+      "made": true,
+      "n": "Target Last Target"
+     },
+     {
+      "b": "/assist",
+      "i": 132333,
+      "key": "ASSISTTARGET",
+      "made": true,
+      "n": "Assist Target"
+     },
+     {
+      "b": "/focus",
+      "i": 132212,
+      "key": "FOCUSTARGET",
+      "made": true,
+      "n": "Focus Target"
+     },
+     {
+      "b": "/follow",
+      "i": 132307,
+      "key": "FOLLOWTARGET",
+      "made": true,
+      "n": "Follow Target"
+     },
+     {
+      "b": "/startattack",
+      "i": 135641,
+      "key": "STARTATTACK",
+      "made": true,
+      "n": "Start Attack"
+     },
+     {
+      "b": "/petattack",
+      "i": 132152,
+      "key": "PETATTACK",
+      "made": true,
+      "n": "Pet Attack"
+     },
+     {
+      "b": "/dismount",
+      "i": 132261,
+      "key": "DISMOUNT",
+      "made": true,
+      "n": "Dismount"
+     },
+     {
+      "b": "/click WowCompanionBarLeft",
+      "i": 450906,
+      "key": "DSBARLEFT",
+      "made": true,
+      "n": "Room Bar Left"
+     },
+     {
+      "b": "/click WowCompanionBarRight",
+      "i": 450908,
+      "key": "DSBARRIGHT",
+      "made": true,
+      "n": "Room Bar Right"
+     },
+     {
+      "b": "/click WowCompanionBarOpen",
+      "i": 450905,
+      "key": "DSBAROPEN",
+      "made": true,
+      "n": "Room Bar Open"
+     },
+     {
+      "b": "/cleartarget",
+      "i": 135768,
+      "key": "CLEARTARGET",
+      "made": true,
+      "n": "Clear Target"
+     },
+     {
+      "b": "/clearfocus",
+      "i": 236179,
+      "key": "CLEARFOCUS",
+      "made": true,
+      "n": "Clear Focus"
+     },
+     {
+      "b": "/stopattack",
+      "i": 132343,
+      "key": "STOPATTACK",
+      "made": true,
+      "n": "Stop Attack"
+     },
+     {
+      "b": "/stopcasting",
+      "i": 135856,
+      "key": "STOPCASTING",
+      "made": true,
+      "n": "Stop Casting"
+     },
+     {
+      "b": "/sit",
+      "i": 136090,
+      "key": "SIT",
+      "made": true,
+      "n": "Sit"
+     },
+     {
+      "b": "/cancelform",
+      "i": 136116,
+      "key": "CANCELFORM",
+      "made": true,
+      "n": "Cancel Form"
+     },
+     {
+      "b": "/run CameraZoomIn(2)",
+      "i": 134441,
+      "key": "CAMZOOMIN",
+      "made": true,
+      "n": "Camera Zoom In"
+     },
+     {
+      "b": "/run CameraZoomOut(2)",
+      "i": 132172,
+      "key": "CAMZOOMOUT",
+      "made": true,
+      "n": "Camera Zoom Out"
+     }
+    ],
+    "dpad": {
+     "cc": 0,
+     "cols": {
+      "off": 8,
+      "on": 7
+     },
+     "cs": 1,
+     "ct": 0,
+     "d": {
+      "1": "chat",
+      "2": "radial",
+      "3": "map",
+      "4": "home"
+     },
+     "m": 0,
+     "on": false,
+     "pv": 0,
+     "ss": 0,
+     "who": {
+      "ad": 1,
+      "c": "DRUID",
+      "gs": "new",
+      "ls": 10000,
+      "n": "Korvash",
+      "nc": 0,
+      "r": "Realm",
+      "rh": "none",
+      "rr": "reported",
+      "rs": "new",
+      "uc": 0
+     }
+    },
+    "face": {
+     "armed": {
+      "6": "r"
+     },
+     "cc": true,
+     "ccCols": {
+      "off": 11,
+      "on": 10
+     },
+     "gb": 2,
+     "gbFight": true,
+     "keys": {
+      "6": "PAD4"
+     },
+     "on": true,
+     "router": true
+    },
+    "ff": [
+     {
+      "f": 5487,
+      "i": 136807,
+      "id": 6807,
+      "n": "Maul",
+      "p": 5
+     },
+     {
+      "f": 5487,
+      "i": 163917,
+      "id": 33917,
+      "n": "Mangle",
+      "p": 2
+     },
+     {
+      "b": 3,
+      "f": 5487,
+      "i": 130779,
+      "id": 779,
+      "n": "Swipe",
+      "p": 5
+     },
+     {
+      "b": 3,
+      "f": 5487,
+      "i": 130099,
+      "id": 99,
+      "n": "Demoralizing Roar",
+      "p": 2
+     }
+    ],
+    "fight": true,
+    "forms": [
+     {
+      "i": 135487,
+      "id": 5487,
+      "n": "Bear Form",
+      "on": true,
+      "x": 1
+     },
+     {
+      "i": 132115,
+      "id": 768,
+      "n": "Cat Form",
+      "x": 2
+     }
+    ],
+    "hold": {
+     "cn": 3,
+     "hb": 0,
+     "lk": 1,
+     "n": 3,
+     "on": true
+    },
+    "items": [],
+    "macros": [],
+    "mounts": [],
+    "page": 1,
+    "pages": 3,
+    "pf": [],
+    "sa": {
+     "cols": {
+      "off": 4,
+      "on": 3
+     },
+     "n": 0,
+     "on": true
+    },
+    "sb": {
+     "icons": {
+      "drink": 0,
+      "fire": 1413391,
+      "food": 0,
+      "manners": 131126
+     },
+     "kinds": {
+      "drink": 9,
+      "fire": 11,
+      "food": 8,
+      "manners": 10
+     },
+     "list": [],
+     "max": 16,
+     "mn": true,
+     "offCol": 7,
+     "on": false,
+     "onCol": 6,
+     "ops": {
+      "add": 27,
+      "addor": 28,
+      "down": 26,
+      "out": 29,
+      "remove": 24,
+      "up": 25
+     },
+     "pad": false,
+     "row": "gamemenu",
+     "rows": [
+      {
+       "ids": [],
+       "k": "food"
+      },
+      {
+       "ids": [],
+       "k": "drink"
+      },
+      {
+       "ids": [],
+       "k": "manners"
+      },
+      {
+       "ids": [],
+       "k": "fire"
+      }
+     ],
+     "sel0": 8,
+     "v": 2
+    },
+    "sets": [
+     {
+      "set": 1,
+      "slots": [
+       {
+        "i": 135176,
+        "id": 5176,
+        "kind": "spell",
+        "n": "Wrath",
+        "pos": 1,
+        "s": 1
+       },
+       {
+        "base": "none",
+        "c": {
+         "i": 138921,
+         "id": 8921,
+         "n": "Moonfire"
+        },
+        "kind": "combat",
+        "ov": true,
+        "pos": 2,
+        "s": 2
+       },
+       {
+        "kind": "none",
+        "pos": 3,
+        "s": 3
+       },
+       {
+        "kind": "none",
+        "pos": 4,
+        "s": 4
+       },
+       {
+        "kind": "fixed",
+        "pos": 5
+       },
+       {
+        "cf": {
+         "i": 135176,
+         "id": 5176,
+         "n": "Wrath"
+        },
+        "kind": "fixed",
+        "pos": 6
+       },
+       {
+        "kind": "fixed",
+        "pos": 7
+       },
+       {
+        "kind": "fixed",
+        "pos": 8
+       }
+      ]
+     },
+     {
+      "set": 2,
+      "slots": [
+       {
+        "kind": "none",
+        "pos": 1,
+        "s": 13
+       },
+       {
+        "kind": "none",
+        "pos": 2,
+        "s": 14
+       },
+       {
+        "kind": "none",
+        "pos": 3,
+        "s": 15
+       },
+       {
+        "kind": "none",
+        "pos": 4,
+        "s": 16
+       },
+       {
+        "kind": "none",
+        "pos": 5,
+        "s": 17
+       },
+       {
+        "kind": "none",
+        "pos": 6,
+        "s": 18
+       },
+       {
+        "kind": "none",
+        "pos": 7,
+        "s": 19
+       },
+       {
+        "kind": "none",
+        "pos": 8,
+        "s": 20
+       }
+      ]
+     },
+     {
+      "set": 3,
+      "slots": [
+       {
+        "kind": "none",
+        "pos": 1,
+        "s": 25
+       },
+       {
+        "kind": "none",
+        "pos": 2,
+        "s": 26
+       },
+       {
+        "kind": "none",
+        "pos": 3,
+        "s": 27
+       },
+       {
+        "kind": "none",
+        "pos": 4,
+        "s": 28
+       },
+       {
+        "base": "none",
+        "c": {
+         "i": 135176,
+         "id": 5176,
+         "n": "Wrath"
+        },
+        "kind": "combat",
+        "ov": true,
+        "pos": 5,
+        "s": 29
+       },
+       {
+        "kind": "none",
+        "pos": 6,
+        "s": 30
+       },
+       {
+        "kind": "none",
+        "pos": 7,
+        "s": 31
+       },
+       {
+        "base": "none",
+        "c": {
+         "i": 138921,
+         "id": 8921,
+         "n": "Moonfire"
+        },
+        "kind": "combat",
+        "ov": true,
+        "pos": 8,
+        "s": 32
+       }
+      ]
+     },
+     {
+      "set": 4,
+      "slots": [
+       {
+        "kind": "none",
+        "pos": 1,
+        "s": 37
+       },
+       {
+        "kind": "none",
+        "pos": 2,
+        "s": 38
+       },
+       {
+        "kind": "none",
+        "pos": 3,
+        "s": 39
+       },
+       {
+        "kind": "none",
+        "pos": 4,
+        "s": 40
+       },
+       {
+        "kind": "none",
+        "pos": 5,
+        "s": 41
+       },
+       {
+        "kind": "none",
+        "pos": 6,
+        "s": 42
+       },
+       {
+        "kind": "none",
+        "pos": 7,
+        "s": 43
+       },
+       {
+        "kind": "none",
+        "pos": 8,
+        "s": 44
+       }
+      ]
+     }
+    ],
+    "srx": {
+     "p": 1
+    },
+    "start": {
+     "bound": "pause",
+     "key": "PADFORWARD"
+    },
+    "sticks": [
+     {
+      "kind": "none",
+      "pos": 9,
+      "set": 1,
+      "stick": "L3"
+     },
+     {
+      "kind": "none",
+      "pos": 10,
+      "set": 1,
+      "stick": "R3"
+     },
+     {
+      "kind": "none",
+      "pos": 9,
+      "set": 2,
+      "stick": "L3"
+     },
+     {
+      "kind": "none",
+      "pos": 10,
+      "set": 2,
+      "stick": "R3"
+     }
+    ]
+   },
+   "type": "padmap",
+   "v": "m208"
+  }
+ },
+ "bearRest": {
+  "padmap": {
+   "m": {
+    "binds": [
+     {
+      "i": 135992,
+      "key": "JUMP",
+      "n": "Jump"
+     },
+     {
+      "i": 132938,
+      "key": "INTERACTTARGET",
+      "n": "Interact With Target"
+     },
+     {
+      "i": 132307,
+      "key": "TOGGLEAUTORUN",
+      "n": "Auto Run"
+     },
+     {
+      "i": 132539,
+      "key": "TOGGLERUN",
+      "n": "Walk / Run"
+     }
+    ],
+    "commands": [
+     {
+      "b": "/click WowCompanionPadSpellRadial",
+      "i": 133741,
+      "key": "DSSRADIAL",
+      "made": true,
+      "n": "Spell Radial"
+     },
+     {
+      "b": "/click WowCompanionPadRadial",
+      "i": 134829,
+      "key": "DSRADIAL",
+      "made": true,
+      "n": "Consumables Radial"
+     },
+     {
+      "b": "/click WowCompanionPadMap",
+      "i": 134269,
+      "key": "DSMAP",
+      "made": true,
+      "n": "Open Map"
+     },
+     {
+      "b": "/click WowCompanionPadChat",
+      "i": 134332,
+      "key": "DSCHAT",
+      "made": true,
+      "n": "Open Chat"
+     },
+     {
+      "b": "/click WowCompanionPadHome",
+      "i": 134414,
+      "key": "DSHOME",
+      "made": true,
+      "n": "Home Bar"
+     },
+     {
+      "b": "/click WowCompanionPadPolestarNext",
+      "i": 450908,
+      "key": "DSPSNEXT",
+      "made": true,
+      "n": "Polestar: next step"
+     },
+     {
+      "b": "/click WowCompanionPadPolestarPrev",
+      "i": 450906,
+      "key": "DSPSPREV",
+      "made": true,
+      "n": "Polestar: previous step"
+     },
+     {
+      "b": "/click WowCompanionPadTalk",
+      "i": 134332,
+      "key": "DSPTT",
+      "made": true,
+      "n": "Push to talk (hold)"
+     },
+     {
+      "b": "/click WowCompanionPadPolestarMenu",
+      "i": 134269,
+      "key": "DSPSMENU",
+      "made": true,
+      "n": "Polestar menu"
+     },
+     {
+      "b": "/targetenemy",
+      "i": 132212,
+      "key": "TARGETNEARESTENEMY",
+      "made": true,
+      "n": "Target Nearest Enemy"
+     },
+     {
+      "b": "/targetfriend",
+      "i": 135966,
+      "key": "TARGETNEARESTFRIEND",
+      "made": true,
+      "n": "Target Nearest Friend"
+     },
+     {
+      "b": "/targetenemyplayer",
+      "i": 132212,
+      "key": "TARGETNEARESTENEMYPLAYER",
+      "made": true,
+      "n": "Target Nearest Enemy Player"
+     },
+     {
+      "b": "/targetfriendplayer",
+      "i": 135966,
+      "key": "TARGETNEARESTFRIENDPLAYER",
+      "made": true,
+      "n": "Target Nearest Friendly Player"
+     },
+     {
+      "b": "/targetlasttarget",
+      "i": 132212,
+      "key": "TARGETLASTTARGET",
+      "made": true,
+      "n": "Target Last Target"
+     },
+     {
+      "b": "/assist",
+      "i": 132333,
+      "key": "ASSISTTARGET",
+      "made": true,
+      "n": "Assist Target"
+     },
+     {
+      "b": "/focus",
+      "i": 132212,
+      "key": "FOCUSTARGET",
+      "made": true,
+      "n": "Focus Target"
+     },
+     {
+      "b": "/follow",
+      "i": 132307,
+      "key": "FOLLOWTARGET",
+      "made": true,
+      "n": "Follow Target"
+     },
+     {
+      "b": "/startattack",
+      "i": 135641,
+      "key": "STARTATTACK",
+      "made": true,
+      "n": "Start Attack"
+     },
+     {
+      "b": "/petattack",
+      "i": 132152,
+      "key": "PETATTACK",
+      "made": true,
+      "n": "Pet Attack"
+     },
+     {
+      "b": "/dismount",
+      "i": 132261,
+      "key": "DISMOUNT",
+      "made": true,
+      "n": "Dismount"
+     },
+     {
+      "b": "/click WowCompanionBarLeft",
+      "i": 450906,
+      "key": "DSBARLEFT",
+      "made": true,
+      "n": "Room Bar Left"
+     },
+     {
+      "b": "/click WowCompanionBarRight",
+      "i": 450908,
+      "key": "DSBARRIGHT",
+      "made": true,
+      "n": "Room Bar Right"
+     },
+     {
+      "b": "/click WowCompanionBarOpen",
+      "i": 450905,
+      "key": "DSBAROPEN",
+      "made": true,
+      "n": "Room Bar Open"
+     },
+     {
+      "b": "/cleartarget",
+      "i": 135768,
+      "key": "CLEARTARGET",
+      "made": true,
+      "n": "Clear Target"
+     },
+     {
+      "b": "/clearfocus",
+      "i": 236179,
+      "key": "CLEARFOCUS",
+      "made": true,
+      "n": "Clear Focus"
+     },
+     {
+      "b": "/stopattack",
+      "i": 132343,
+      "key": "STOPATTACK",
+      "made": true,
+      "n": "Stop Attack"
+     },
+     {
+      "b": "/stopcasting",
+      "i": 135856,
+      "key": "STOPCASTING",
+      "made": true,
+      "n": "Stop Casting"
+     },
+     {
+      "b": "/sit",
+      "i": 136090,
+      "key": "SIT",
+      "made": true,
+      "n": "Sit"
+     },
+     {
+      "b": "/cancelform",
+      "i": 136116,
+      "key": "CANCELFORM",
+      "made": true,
+      "n": "Cancel Form"
+     },
+     {
+      "b": "/run CameraZoomIn(2)",
+      "i": 134441,
+      "key": "CAMZOOMIN",
+      "made": true,
+      "n": "Camera Zoom In"
+     },
+     {
+      "b": "/run CameraZoomOut(2)",
+      "i": 132172,
+      "key": "CAMZOOMOUT",
+      "made": true,
+      "n": "Camera Zoom Out"
+     }
+    ],
+    "dpad": {
+     "cc": 0,
+     "cols": {
+      "off": 8,
+      "on": 7
+     },
+     "cs": 1,
+     "ct": 0,
+     "d": {
+      "1": "chat",
+      "2": "radial",
+      "3": "map",
+      "4": "home"
+     },
+     "m": 0,
+     "on": false,
+     "pv": 0,
+     "ss": 0,
+     "who": {
+      "ad": 1,
+      "c": "DRUID",
+      "gs": "new",
+      "ls": 10000,
+      "n": "Korvash",
+      "nc": 0,
+      "r": "Realm",
+      "rh": "none",
+      "rr": "reported",
+      "rs": "new",
+      "uc": 0
+     }
+    },
+    "face": {
+     "cc": true,
+     "ccCols": {
+      "off": 11,
+      "on": 10
+     },
+     "gb": 2,
+     "gbFight": true,
+     "keys": {
+      "6": "PAD4"
+     },
+     "on": true,
+     "router": true
+    },
+    "ff": [
+     {
+      "f": 5487,
+      "i": 136807,
+      "id": 6807,
+      "n": "Maul",
+      "p": 5
+     },
+     {
+      "f": 5487,
+      "i": 163917,
+      "id": 33917,
+      "n": "Mangle",
+      "p": 2
+     },
+     {
+      "b": 3,
+      "f": 5487,
+      "i": 130779,
+      "id": 779,
+      "n": "Swipe",
+      "p": 5
+     },
+     {
+      "b": 3,
+      "f": 5487,
+      "i": 130099,
+      "id": 99,
+      "n": "Demoralizing Roar",
+      "p": 2
+     }
+    ],
+    "forms": [
+     {
+      "i": 135487,
+      "id": 5487,
+      "n": "Bear Form",
+      "on": true,
+      "x": 1
+     },
+     {
+      "i": 132115,
+      "id": 768,
+      "n": "Cat Form",
+      "x": 2
+     }
+    ],
+    "hold": {
+     "cn": 3,
+     "hb": 0,
+     "lk": 1,
+     "n": 3,
+     "on": true
+    },
+    "items": [],
+    "macros": [],
+    "mounts": [],
+    "page": 1,
+    "pages": 3,
+    "pf": [],
+    "sa": {
+     "cols": {
+      "off": 4,
+      "on": 3
+     },
+     "n": 0,
+     "on": true
+    },
+    "sb": {
+     "icons": {
+      "drink": 0,
+      "fire": 1413391,
+      "food": 0,
+      "manners": 131126
+     },
+     "kinds": {
+      "drink": 9,
+      "fire": 11,
+      "food": 8,
+      "manners": 10
+     },
+     "list": [],
+     "max": 16,
+     "mn": true,
+     "offCol": 7,
+     "on": false,
+     "onCol": 6,
+     "ops": {
+      "add": 27,
+      "addor": 28,
+      "down": 26,
+      "out": 29,
+      "remove": 24,
+      "up": 25
+     },
+     "pad": false,
+     "row": "gamemenu",
+     "rows": [
+      {
+       "ids": [],
+       "k": "food"
+      },
+      {
+       "ids": [],
+       "k": "drink"
+      },
+      {
+       "ids": [],
+       "k": "manners"
+      },
+      {
+       "ids": [],
+       "k": "fire"
+      }
+     ],
+     "sel0": 8,
+     "v": 2
+    },
+    "sets": [
+     {
+      "set": 1,
+      "slots": [
+       {
+        "i": 135176,
+        "id": 5176,
+        "kind": "spell",
+        "n": "Wrath",
+        "pos": 1,
+        "s": 1
+       },
+       {
+        "base": "none",
+        "c": {
+         "i": 138921,
+         "id": 8921,
+         "n": "Moonfire"
+        },
+        "kind": "combat",
+        "ov": true,
+        "pos": 2,
+        "s": 2
+       },
+       {
+        "kind": "none",
+        "pos": 3,
+        "s": 3
+       },
+       {
+        "kind": "none",
+        "pos": 4,
+        "s": 4
+       },
+       {
+        "kind": "fixed",
+        "pos": 5
+       },
+       {
+        "cf": {
+         "i": 135176,
+         "id": 5176,
+         "n": "Wrath"
+        },
+        "kind": "fixed",
+        "pos": 6
+       },
+       {
+        "kind": "fixed",
+        "pos": 7
+       },
+       {
+        "kind": "fixed",
+        "pos": 8
+       }
+      ]
+     },
+     {
+      "set": 2,
+      "slots": [
+       {
+        "kind": "none",
+        "pos": 1,
+        "s": 13
+       },
+       {
+        "kind": "none",
+        "pos": 2,
+        "s": 14
+       },
+       {
+        "kind": "none",
+        "pos": 3,
+        "s": 15
+       },
+       {
+        "kind": "none",
+        "pos": 4,
+        "s": 16
+       },
+       {
+        "kind": "none",
+        "pos": 5,
+        "s": 17
+       },
+       {
+        "kind": "none",
+        "pos": 6,
+        "s": 18
+       },
+       {
+        "kind": "none",
+        "pos": 7,
+        "s": 19
+       },
+       {
+        "kind": "none",
+        "pos": 8,
+        "s": 20
+       }
+      ]
+     },
+     {
+      "set": 3,
+      "slots": [
+       {
+        "kind": "none",
+        "pos": 1,
+        "s": 25
+       },
+       {
+        "kind": "none",
+        "pos": 2,
+        "s": 26
+       },
+       {
+        "kind": "none",
+        "pos": 3,
+        "s": 27
+       },
+       {
+        "kind": "none",
+        "pos": 4,
+        "s": 28
+       },
+       {
+        "base": "none",
+        "c": {
+         "i": 135176,
+         "id": 5176,
+         "n": "Wrath"
+        },
+        "kind": "combat",
+        "ov": true,
+        "pos": 5,
+        "s": 29
+       },
+       {
+        "kind": "none",
+        "pos": 6,
+        "s": 30
+       },
+       {
+        "kind": "none",
+        "pos": 7,
+        "s": 31
+       },
+       {
+        "base": "none",
+        "c": {
+         "i": 138921,
+         "id": 8921,
+         "n": "Moonfire"
+        },
+        "kind": "combat",
+        "ov": true,
+        "pos": 8,
+        "s": 32
+       }
+      ]
+     },
+     {
+      "set": 4,
+      "slots": [
+       {
+        "kind": "none",
+        "pos": 1,
+        "s": 37
+       },
+       {
+        "kind": "none",
+        "pos": 2,
+        "s": 38
+       },
+       {
+        "kind": "none",
+        "pos": 3,
+        "s": 39
+       },
+       {
+        "kind": "none",
+        "pos": 4,
+        "s": 40
+       },
+       {
+        "kind": "none",
+        "pos": 5,
+        "s": 41
+       },
+       {
+        "kind": "none",
+        "pos": 6,
+        "s": 42
+       },
+       {
+        "kind": "none",
+        "pos": 7,
+        "s": 43
+       },
+       {
+        "kind": "none",
+        "pos": 8,
+        "s": 44
+       }
+      ]
+     }
+    ],
+    "srx": {
+     "p": 1
+    },
+    "start": {
+     "bound": "pause",
+     "key": "PADFORWARD"
+    },
+    "sticks": [
+     {
+      "kind": "none",
+      "pos": 9,
+      "set": 1,
+      "stick": "L3"
+     },
+     {
+      "kind": "none",
+      "pos": 10,
+      "set": 1,
+      "stick": "R3"
+     },
+     {
+      "kind": "none",
+      "pos": 9,
+      "set": 2,
+      "stick": "L3"
+     },
+     {
+      "kind": "none",
+      "pos": 10,
+      "set": 2,
+      "stick": "R3"
+     }
+    ]
+   },
+   "type": "padmap",
+   "v": "m208"
+  }
+ },
+ "casterFight": {
+  "casts": {
+   "1:1": 0,
+   "1:2": 8921,
+   "1:3": 0,
+   "1:4": 0,
+   "1:5": 0,
+   "1:6": 5176,
+   "1:8": 0,
+   "2:1": 0,
+   "2:2": 0,
+   "2:3": 0,
+   "2:4": 0,
+   "2:5": 0,
+   "2:6": 0,
+   "2:8": 0,
+   "3:1": 0,
+   "3:2": 0,
+   "3:3": 0,
+   "3:4": 0,
+   "3:5": 5176,
+   "3:6": 0,
+   "3:8": 8921,
+   "4:1": 0,
+   "4:2": 0,
+   "4:3": 0,
+   "4:4": 0,
+   "4:5": 0,
+   "4:6": 0,
+   "4:8": 0
+  },
+  "padmap": {
+   "m": {
+    "binds": [
+     {
+      "i": 135992,
+      "key": "JUMP",
+      "n": "Jump"
+     },
+     {
+      "i": 132938,
+      "key": "INTERACTTARGET",
+      "n": "Interact With Target"
+     },
+     {
+      "i": 132307,
+      "key": "TOGGLEAUTORUN",
+      "n": "Auto Run"
+     },
+     {
+      "i": 132539,
+      "key": "TOGGLERUN",
+      "n": "Walk / Run"
+     }
+    ],
+    "combat": true,
+    "commands": [
+     {
+      "b": "/click WowCompanionPadSpellRadial",
+      "i": 133741,
+      "key": "DSSRADIAL",
+      "made": true,
+      "n": "Spell Radial"
+     },
+     {
+      "b": "/click WowCompanionPadRadial",
+      "i": 134829,
+      "key": "DSRADIAL",
+      "made": true,
+      "n": "Consumables Radial"
+     },
+     {
+      "b": "/click WowCompanionPadMap",
+      "i": 134269,
+      "key": "DSMAP",
+      "made": true,
+      "n": "Open Map"
+     },
+     {
+      "b": "/click WowCompanionPadChat",
+      "i": 134332,
+      "key": "DSCHAT",
+      "made": true,
+      "n": "Open Chat"
+     },
+     {
+      "b": "/click WowCompanionPadHome",
+      "i": 134414,
+      "key": "DSHOME",
+      "made": true,
+      "n": "Home Bar"
+     },
+     {
+      "b": "/click WowCompanionPadPolestarNext",
+      "i": 450908,
+      "key": "DSPSNEXT",
+      "made": true,
+      "n": "Polestar: next step"
+     },
+     {
+      "b": "/click WowCompanionPadPolestarPrev",
+      "i": 450906,
+      "key": "DSPSPREV",
+      "made": true,
+      "n": "Polestar: previous step"
+     },
+     {
+      "b": "/click WowCompanionPadTalk",
+      "i": 134332,
+      "key": "DSPTT",
+      "made": true,
+      "n": "Push to talk (hold)"
+     },
+     {
+      "b": "/click WowCompanionPadPolestarMenu",
+      "i": 134269,
+      "key": "DSPSMENU",
+      "made": true,
+      "n": "Polestar menu"
+     },
+     {
+      "b": "/targetenemy",
+      "i": 132212,
+      "key": "TARGETNEARESTENEMY",
+      "made": true,
+      "n": "Target Nearest Enemy"
+     },
+     {
+      "b": "/targetfriend",
+      "i": 135966,
+      "key": "TARGETNEARESTFRIEND",
+      "made": true,
+      "n": "Target Nearest Friend"
+     },
+     {
+      "b": "/targetenemyplayer",
+      "i": 132212,
+      "key": "TARGETNEARESTENEMYPLAYER",
+      "made": true,
+      "n": "Target Nearest Enemy Player"
+     },
+     {
+      "b": "/targetfriendplayer",
+      "i": 135966,
+      "key": "TARGETNEARESTFRIENDPLAYER",
+      "made": true,
+      "n": "Target Nearest Friendly Player"
+     },
+     {
+      "b": "/targetlasttarget",
+      "i": 132212,
+      "key": "TARGETLASTTARGET",
+      "made": true,
+      "n": "Target Last Target"
+     },
+     {
+      "b": "/assist",
+      "i": 132333,
+      "key": "ASSISTTARGET",
+      "made": true,
+      "n": "Assist Target"
+     },
+     {
+      "b": "/focus",
+      "i": 132212,
+      "key": "FOCUSTARGET",
+      "made": true,
+      "n": "Focus Target"
+     },
+     {
+      "b": "/follow",
+      "i": 132307,
+      "key": "FOLLOWTARGET",
+      "made": true,
+      "n": "Follow Target"
+     },
+     {
+      "b": "/startattack",
+      "i": 135641,
+      "key": "STARTATTACK",
+      "made": true,
+      "n": "Start Attack"
+     },
+     {
+      "b": "/petattack",
+      "i": 132152,
+      "key": "PETATTACK",
+      "made": true,
+      "n": "Pet Attack"
+     },
+     {
+      "b": "/dismount",
+      "i": 132261,
+      "key": "DISMOUNT",
+      "made": true,
+      "n": "Dismount"
+     },
+     {
+      "b": "/click WowCompanionBarLeft",
+      "i": 450906,
+      "key": "DSBARLEFT",
+      "made": true,
+      "n": "Room Bar Left"
+     },
+     {
+      "b": "/click WowCompanionBarRight",
+      "i": 450908,
+      "key": "DSBARRIGHT",
+      "made": true,
+      "n": "Room Bar Right"
+     },
+     {
+      "b": "/click WowCompanionBarOpen",
+      "i": 450905,
+      "key": "DSBAROPEN",
+      "made": true,
+      "n": "Room Bar Open"
+     },
+     {
+      "b": "/cleartarget",
+      "i": 135768,
+      "key": "CLEARTARGET",
+      "made": true,
+      "n": "Clear Target"
+     },
+     {
+      "b": "/clearfocus",
+      "i": 236179,
+      "key": "CLEARFOCUS",
+      "made": true,
+      "n": "Clear Focus"
+     },
+     {
+      "b": "/stopattack",
+      "i": 132343,
+      "key": "STOPATTACK",
+      "made": true,
+      "n": "Stop Attack"
+     },
+     {
+      "b": "/stopcasting",
+      "i": 135856,
+      "key": "STOPCASTING",
+      "made": true,
+      "n": "Stop Casting"
+     },
+     {
+      "b": "/sit",
+      "i": 136090,
+      "key": "SIT",
+      "made": true,
+      "n": "Sit"
+     },
+     {
+      "b": "/cancelform",
+      "i": 136116,
+      "key": "CANCELFORM",
+      "made": true,
+      "n": "Cancel Form"
+     },
+     {
+      "b": "/run CameraZoomIn(2)",
+      "i": 134441,
+      "key": "CAMZOOMIN",
+      "made": true,
+      "n": "Camera Zoom In"
+     },
+     {
+      "b": "/run CameraZoomOut(2)",
+      "i": 132172,
+      "key": "CAMZOOMOUT",
+      "made": true,
+      "n": "Camera Zoom Out"
+     }
+    ],
+    "dpad": {
+     "cc": 0,
+     "cols": {
+      "off": 8,
+      "on": 7
+     },
+     "cs": 1,
+     "ct": 0,
+     "d": {
+      "1": "chat",
+      "2": "radial",
+      "3": "map",
+      "4": "home"
+     },
+     "m": 0,
+     "on": false,
+     "pv": 0,
+     "ss": 0,
+     "who": {
+      "ad": 1,
+      "c": "DRUID",
+      "gs": "new",
+      "ls": 10000,
+      "n": "Korvash",
+      "nc": 0,
+      "r": "Realm",
+      "rh": "none",
+      "rr": "reported",
+      "rs": "new",
+      "uc": 0
+     }
+    },
+    "face": {
+     "armed": {
+      "6": "r"
+     },
+     "cc": true,
+     "ccCols": {
+      "off": 11,
+      "on": 10
+     },
+     "gb": 2,
+     "gbFight": true,
+     "keys": {
+      "6": "PAD4"
+     },
+     "on": true,
+     "router": true
+    },
+    "ff": [
+     {
+      "f": 5487,
+      "i": 136807,
+      "id": 6807,
+      "n": "Maul",
+      "p": 5
+     },
+     {
+      "f": 5487,
+      "i": 163917,
+      "id": 33917,
+      "n": "Mangle",
+      "p": 2
+     },
+     {
+      "b": 3,
+      "f": 5487,
+      "i": 130779,
+      "id": 779,
+      "n": "Swipe",
+      "p": 5
+     },
+     {
+      "b": 3,
+      "f": 5487,
+      "i": 130099,
+      "id": 99,
+      "n": "Demoralizing Roar",
+      "p": 2
+     }
+    ],
+    "fight": true,
+    "forms": [
+     {
+      "i": 132276,
+      "id": 5487,
+      "n": "Bear Form",
+      "x": 1
+     },
+     {
+      "i": 132115,
+      "id": 768,
+      "n": "Cat Form",
+      "x": 2
+     }
+    ],
+    "hold": {
+     "cn": 3,
+     "hb": 0,
+     "lk": 1,
+     "n": 3,
+     "on": true
+    },
+    "items": [],
+    "macros": [],
+    "mounts": [],
+    "page": 1,
+    "pages": 3,
+    "pf": [],
+    "sa": {
+     "cols": {
+      "off": 4,
+      "on": 3
+     },
+     "n": 0,
+     "on": true
+    },
+    "sb": {
+     "icons": {
+      "drink": 0,
+      "fire": 1413391,
+      "food": 0,
+      "manners": 131126
+     },
+     "kinds": {
+      "drink": 9,
+      "fire": 11,
+      "food": 8,
+      "manners": 10
+     },
+     "list": [],
+     "max": 16,
+     "mn": true,
+     "offCol": 7,
+     "on": false,
+     "onCol": 6,
+     "ops": {
+      "add": 27,
+      "addor": 28,
+      "down": 26,
+      "out": 29,
+      "remove": 24,
+      "up": 25
+     },
+     "pad": false,
+     "row": "gamemenu",
+     "rows": [
+      {
+       "ids": [],
+       "k": "food"
+      },
+      {
+       "ids": [],
+       "k": "drink"
+      },
+      {
+       "ids": [],
+       "k": "manners"
+      },
+      {
+       "ids": [],
+       "k": "fire"
+      }
+     ],
+     "sel0": 8,
+     "v": 2
+    },
+    "sets": [
+     {
+      "set": 1,
+      "slots": [
+       {
+        "i": 135176,
+        "id": 5176,
+        "kind": "spell",
+        "n": "Wrath",
+        "pos": 1,
+        "s": 1
+       },
+       {
+        "base": "none",
+        "c": {
+         "i": 138921,
+         "id": 8921,
+         "n": "Moonfire"
+        },
+        "kind": "combat",
+        "ov": true,
+        "pos": 2,
+        "s": 2
+       },
+       {
+        "kind": "none",
+        "pos": 3,
+        "s": 3
+       },
+       {
+        "kind": "none",
+        "pos": 4,
+        "s": 4
+       },
+       {
+        "kind": "fixed",
+        "pos": 5
+       },
+       {
+        "cf": {
+         "i": 135176,
+         "id": 5176,
+         "n": "Wrath"
+        },
+        "kind": "fixed",
+        "pos": 6
+       },
+       {
+        "kind": "fixed",
+        "pos": 7
+       },
+       {
+        "kind": "fixed",
+        "pos": 8
+       }
+      ]
+     },
+     {
+      "set": 2,
+      "slots": [
+       {
+        "kind": "none",
+        "pos": 1,
+        "s": 13
+       },
+       {
+        "kind": "none",
+        "pos": 2,
+        "s": 14
+       },
+       {
+        "kind": "none",
+        "pos": 3,
+        "s": 15
+       },
+       {
+        "kind": "none",
+        "pos": 4,
+        "s": 16
+       },
+       {
+        "kind": "none",
+        "pos": 5,
+        "s": 17
+       },
+       {
+        "kind": "none",
+        "pos": 6,
+        "s": 18
+       },
+       {
+        "kind": "none",
+        "pos": 7,
+        "s": 19
+       },
+       {
+        "kind": "none",
+        "pos": 8,
+        "s": 20
+       }
+      ]
+     },
+     {
+      "set": 3,
+      "slots": [
+       {
+        "kind": "none",
+        "pos": 1,
+        "s": 25
+       },
+       {
+        "kind": "none",
+        "pos": 2,
+        "s": 26
+       },
+       {
+        "kind": "none",
+        "pos": 3,
+        "s": 27
+       },
+       {
+        "kind": "none",
+        "pos": 4,
+        "s": 28
+       },
+       {
+        "base": "none",
+        "c": {
+         "i": 135176,
+         "id": 5176,
+         "n": "Wrath"
+        },
+        "kind": "combat",
+        "ov": true,
+        "pos": 5,
+        "s": 29
+       },
+       {
+        "kind": "none",
+        "pos": 6,
+        "s": 30
+       },
+       {
+        "kind": "none",
+        "pos": 7,
+        "s": 31
+       },
+       {
+        "base": "none",
+        "c": {
+         "i": 138921,
+         "id": 8921,
+         "n": "Moonfire"
+        },
+        "kind": "combat",
+        "ov": true,
+        "pos": 8,
+        "s": 32
+       }
+      ]
+     },
+     {
+      "set": 4,
+      "slots": [
+       {
+        "kind": "none",
+        "pos": 1,
+        "s": 37
+       },
+       {
+        "kind": "none",
+        "pos": 2,
+        "s": 38
+       },
+       {
+        "kind": "none",
+        "pos": 3,
+        "s": 39
+       },
+       {
+        "kind": "none",
+        "pos": 4,
+        "s": 40
+       },
+       {
+        "kind": "none",
+        "pos": 5,
+        "s": 41
+       },
+       {
+        "kind": "none",
+        "pos": 6,
+        "s": 42
+       },
+       {
+        "kind": "none",
+        "pos": 7,
+        "s": 43
+       },
+       {
+        "kind": "none",
+        "pos": 8,
+        "s": 44
+       }
+      ]
+     }
+    ],
+    "srx": {
+     "p": 1
+    },
+    "start": {
+     "bound": "pause",
+     "key": "PADFORWARD"
+    },
+    "sticks": [
+     {
+      "kind": "none",
+      "pos": 9,
+      "set": 1,
+      "stick": "L3"
+     },
+     {
+      "kind": "none",
+      "pos": 10,
+      "set": 1,
+      "stick": "R3"
+     },
+     {
+      "kind": "none",
+      "pos": 9,
+      "set": 2,
+      "stick": "L3"
+     },
+     {
+      "kind": "none",
+      "pos": 10,
+      "set": 2,
+      "stick": "R3"
+     }
+    ]
+   },
+   "type": "padmap",
+   "v": "m208"
+  }
+ },
+ "ids": {
+  "Claw": 1082,
+  "Demoralizing Roar": 99,
+  "Mangle": 33917,
+  "Maul": 6807,
+  "Moonfire": 8921,
+  "Shred": 5221,
+  "Swipe": 779,
+  "Wrath": 5176
+ },
+ "why": "issue 636: the real add-on (PadMap m208) under tools/test_form_fight.py's world; written by tools/dump_form_fight_fixture.py. casts: set:pos -> the spell id the press casts (0 = the game's own button)"
+}
