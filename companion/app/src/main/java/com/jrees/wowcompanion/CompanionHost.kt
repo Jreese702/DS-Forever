@@ -950,7 +950,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         MemWatch.start(this)                                              // WCMEM: where the memory goes (the 1.0.17 low-memory kills); 1.0.28: Android's trims
         // the spell radials' own names / icons (RadialMeta): the bars and the Controller room show a change at once
         RadialMeta.init(this)
-        ends.add(RadialMeta.onChange(weakly(this) { h -> h.lastPadMap?.let { m -> h.homeView.onPadMap(m); h.controllerView.onPadMap(m); h.spellbookView.onPadMap(m) } }))
+        ends.add(RadialMeta.onChange(weakly(this) { h ->
+            h.lastPadMap?.let { m -> h.homeView.onPadMap(m); h.controllerView.onPadMap(m); h.spellbookView.onPadMap(m) }
+            h.radialIconCheck()                                           // q10: a new chosen icon goes to the add-on (the top bar)
+        }))
         // the user's pick 2026-11-13: Start over game windows - a change is told to the add-on at once (the next padmap confirms it)
         var pauseOverSeen = HomeSettings.pauseOverGame
         ends.add(HomeSettings.onChange(weakly(this) { h -> h.ui.post {
@@ -3047,6 +3050,36 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         }
     }
 
+    // ===== q10: A SPELL RADIAL'S CHOSEN ICON, TOLD TO THE ADD-ON =====
+    // The user: "My spell radials show books instead of the picked spell icon on the action bars and tap to cast" - the icon chosen for
+    // the radial in the Controller room. The top bar is the add-on's own, so each choice the add-on does not hold yet (the `sradial`
+    // list's `ic`, RadialMeta.iconsToTell) is tapped in: padtab page 4, code 15 + the radial, six digits (PadMapModel.radialIconCells,
+    // Book b91), spaced as single screen mode's. Out of combat only, one radial at a time, at most RICON_TRIES per value; the next list
+    // confirms it (display only on the add-on's side: our saved table).
+    private var riconSentAt: Long? = null
+    private val riconTold = HashMap<Pair<Int, Int>, Int>()           // (slot, icon) -> tries
+    private var riconLastAt = 0L
+    private val riconAgain = Runnable { radialIconCheck() }
+    private fun radialIconCheck() {
+        if (sendsGone()) return
+        ui.removeCallbacks(riconAgain)
+        val want = RadialMeta.iconsToTell().firstOrNull { (riconTold[it] ?: 0) < RICON_TRIES } ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (page3Busy(now, "ricon")) { ui.postDelayed(riconAgain, CAST_AFTER_TOP_MS); return }
+        if (now - riconLastAt < RICON_GAP_MS) { ui.postDelayed(riconAgain, RICON_GAP_MS - (now - riconLastAt)); return }
+        if (homeView.inFight() || lastBook?.combat == true || !GameInput.live(System.currentTimeMillis())) {
+            ui.postDelayed(riconAgain, SingleTop.RESEND_MS); return
+        }
+        val cells = PadMapModel.radialIconCells(want.first, want.second) ?: run { riconTold[want] = RICON_TRIES; return }
+        val sent = TapBridge.tapsSpaced(this, talentsPad ?: spellsPad, cells, SingleTop.GAP_MS)
+        Log.i(HomeView.TAG, "spell radial ${want.first}: its chosen icon ${want.second} ${if (sent) "sent" else "not sent"}")
+        riconLastAt = now
+        if (sent) { riconSentAt = now + cells.size * SingleTop.GAP_MS; riconTold[want] = (riconTold[want] ?: 0) + 1 }
+        ui.postDelayed(riconAgain, cells.size * SingleTop.GAP_MS + RICON_GAP_MS)
+    }
+    private val RICON_TRIES = 3
+    private val RICON_GAP_MS = 2_500L
+
     // ===== hub81: THE BREATH BAR =====
     // The user on test 1545: "The breath bar when underwater is showing on the top screen. It should show below the cast and swing bar and
     // flash the bottom screen red when below 25%". The add-on's "mirror" document (MirrorTimers.Live) drives three pictures: Home's layer
@@ -4740,8 +4773,12 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "mapack" -> if (current) worldMapRoom.onMapAck(msg)
             // an answer replayed from the log at start belongs to the OLD app instance's taps: only CURRENT answers act (batch 8)
             // the consumables radial (Spells' Radial.lua): its items (the latest, replays too) and the game's word that a use landed
-            // q9: a spell radial list also says the spell each radial's buttons wear (RadialMeta: the bars follow its change)
-            "radial", "sradial", "smartor" -> { RadialMeta.onSpellRadials(msg); radialView.onDoc(msg) }
+            // q10: a spell radial list also gives each radial's spells and the icon the add-on holds (RadialMeta: the bars follow;
+            // a chosen icon the add-on lacks is told to it, from a current list only)
+            "radial", "sradial", "smartor" -> {
+                RadialMeta.onSpellRadials(msg); radialView.onDoc(msg)
+                if (current && msg.optString("type") == "sradial") radialIconCheck()
+            }
             "radialuse", "sradialuse" -> if (current) radialView.onUse(msg)
             // q1b: one cast's cooldown for the spell radial (no sweep in the add-on: the app counts it down); a replayed one is stale
             "sradialcd" -> if (current) radialView.onCast(msg)
@@ -6903,7 +6940,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
      *  sender reads this one guard (1531: the mirror / top / cast / swing checks never waited for the hold time's batch) */
     private fun page3Busy(now: Long, mine: String): Boolean =
         listOf("mirror" to mirrorSentAt, "top" to topSentAt, "cast" to castSentAt, "swing" to swingSentAt, "pv" to pvSentAt, "hold" to holdSentAt,
-            "ss" to ssSentAt, "bump" to bumpSentAt)
+            "ss" to ssSentAt, "bump" to bumpSentAt, "ricon" to riconSentAt)
             .any { (k, t) -> k != mine && t != null && now - t < CAST_AFTER_TOP_MS }
 
     /** TopCombatBar.castWanted ("Cast bar in fights: Top screen" with In fights = Top screen) vs the add-on's `cc`: [topCheck]'s rules

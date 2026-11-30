@@ -558,9 +558,6 @@ class HomeRadialView(
     private fun useNow(d: RadialModel.Doc, a: RadialModel.Act.Use) {
         val sent = tapCell(d.row, a.col)
         if (sent) lastUseAt = SystemClock.uptimeMillis()
-        // q9: a spell cast from a spell radial's wheel is that radial's pick: its buttons wear it at once (RadialMeta; the add-on's list
-        // confirms it a moment later)
-        if (sent && source == "sradial") RadialMeta.picked(spellSlot, a.id, d.items.firstOrNull { it.id == a.id }?.icon ?: 0)
         Log.i(TAG, "radial: use ${a.id} (cell ${a.col}) ${if (sent) "tapped" else "NOT tapped"}")
         // the cell acts on the tap's RELEASE, which a fight's freelook re-centring can swallow (Quests): at RETRY_MS, ONE more tap -
         // but only when it surely did not happen (RadialModel.shouldRetry: no ack, the item untouched in the latest document)

@@ -1,7 +1,8 @@
-"""The top screen's Nintendo bar with a SPELL RADIAL's command on ZL + Down (Radial.lua q9, PadMap m210, ActionBar nbar37), BEFORE and
+"""The top screen's Nintendo bar with a SPELL RADIAL's command on ZL + Down (Radial.lua q10, PadMap m213, ActionBar nbar37), BEFORE and
 AFTER: the REAL ActionBar.lua under test_nintendo_bar's stub game, the bar ticked, each button's picture drawn with the real icons
-(icons.pak of CLOCK_ART_ROOT). BEFORE = the 1.0.44 ActionBar (git HEAD~ or RADIAL_BEFORE_ADDONS) fed the view the 1.0.44 PadMap sent
-(the command's book, no spell); AFTER = this tree's ActionBar fed the m210 view (the radial's shown spell `sid` and its icon).
+(icons.pak of CLOCK_ART_ROOT). BEFORE = the 1.0.44 ActionBar (RADIAL_BEFORE_ADDONS) fed the view the 1.0.44 PadMap sent (the command's
+book, no spell); AFTER = this tree's ActionBar fed the m213 views: no icon chosen (the first spell, Lightning Bolt: `sid` 403), the
+chosen icon one of its spells wears (Healing Wave's: `sid` 331), the chosen icon no spell of it wears (the question mark: no `sid`).
 
     python tools/render_radial_topbar.py OUT_DIR
 """
@@ -13,7 +14,7 @@ sys.path.insert(0, HERE)
 import test_nintendo_bar as tnb  # noqa: E402
 from test_hold_wings import Pak, ART  # noqa: E402
 
-BOOK, HW = 133741, 136052            # the command's own icon (inv_misc_book_09); Healing Wave, the radial's pick
+BOOK, HW, LB, QM = 133741, 136052, 136048, 134400   # the command's own icon (inv_misc_book_09); Healing Wave; Lightning Bolt; the question mark
 
 
 def bar_state(ab_path, view):
@@ -64,16 +65,19 @@ def main():
     before_ab = os.path.join(before_ab, "WowCompanion", "ActionBar.lua") if before_ab else None
     after_ab = os.path.join(tnb.ADDONS, "WowCompanion", "ActionBar.lua")
     old_view = '{ kind = "command", key = "DSSRADIAL", n = "Spell Radial", i = %d }' % BOOK
-    new_view = '{ kind = "command", key = "DSSRADIAL", n = "Spell Radial", i = %d, sid = 331 }' % HW
+    view = '{ kind = "command", key = "DSSRADIAL", n = "Spell Radial", i = %d%s }'
     paths = []
     if before_ab:
-        paths.append(draw(bar_state(before_ab, old_view), "Top bar, ZL held - BEFORE (1.0.44): radial 1 on ZL+Down shows the book",
+        paths.append(draw(bar_state(before_ab, view % (BOOK, "")), "Top bar, ZL held - BEFORE (1.0.44): radial 1 on ZL+Down shows the book",
                           os.path.join(out, "topbar_before.png"), pak))
-    s = bar_state(after_ab, new_view)
-    paths.append(draw(s, "Top bar, ZL held - AFTER: radial 1 on ZL+Down wears its picked spell (Healing Wave)",
-                      os.path.join(out, "topbar_after.png"), pak))
+    for name, v, title in (
+            ("topbar_no_choice_first_spell", view % (LB, ", sid = 403"), "AFTER, no icon chosen: its first spell (Lightning Bolt)"),
+            ("topbar_chosen_icon", view % (HW, ", sid = 331"), "AFTER, Healing Wave's icon chosen: that icon, its spell's state"),
+            ("topbar_chosen_icon_not_a_spell", view % (QM, ""), "AFTER, an icon no spell of it wears: the icon alone, no state")):
+        s = bar_state(after_ab, v)
+        paths.append(draw(s, "Top bar, ZL held - " + title, os.path.join(out, name + ".png"), pak))
+        print(name, "ZL+Down:", s[3])
     print("renders: " + ", ".join(paths))
-    print("ZL+Down after:", s[3])
 
 
 if __name__ == "__main__":

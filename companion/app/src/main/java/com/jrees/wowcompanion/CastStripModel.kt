@@ -671,7 +671,7 @@ object CastStripModel {
     fun radialFaced(s: Slot?, face: (String?) -> RadialMeta.Pick? = RadialMeta::face): Slot? {
         if (s == null || s.kind != Kind.COMMAND) return s
         val f = face(s.key) ?: return s
-        return s.copy(icon = f.icon.takeIf { it > 0 } ?: s.icon, castId = f.id)
+        return s.copy(icon = f.icon.takeIf { it > 0 } ?: s.icon, castId = f.id.takeIf { it > 0 })    // q10: an icon alone: no state
     }
 
     /** cb18: the shade a slot's icon wears: the Home hold badge's ([HoldCast.badgeShade]: grey not usable, red out of range, blue not

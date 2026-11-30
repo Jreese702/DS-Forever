@@ -24,12 +24,13 @@ import java.io.File
 import java.time.Duration
 
 /**
- * A SPELL RADIAL'S BUTTONS WEAR ITS PICKED SPELL (Radial.lua q9, PadMap m210, ActionBar cb19; the user: "My spell radials show books
- * instead of the picked spell icon on the action bars and tap to cast"), drawn by Robolectric's native graphics: Home's spell circle
- * (radial 1's command on the bare D-pad's Down) with its tap-to-cast bar (radial 1's command on slot 1), and the Controller room's
- * controller (the same button). BEFORE = no radial list read (as 1.0.44 drew it: the book), AFTER = the add-on's list with the pick
- * (Healing Wave), PICK = the app's own wheel cast of Lightning Bolt (every surface at once). The checks always run; the PNGs only when
- * RADIAL_SHOTS_DIR is set (RADIAL_ART_ROOT = an art root laid out like the app's: ui/kit, fonts, icons.pak).
+ * A SPELL RADIAL'S BUTTONS WEAR ITS CHOSEN ICON (Radial.lua q10, PadMap m213, Book b91; the user: "My spell radials show books
+ * instead of the picked spell icon on the action bars and tap to cast" - the icon chosen for the radial in the Controller room), drawn
+ * by Robolectric's native graphics: Home's spell circle (radial 1's command on the bare D-pad's Down) with its tap-to-cast bar (radial
+ * 1's command on slot 1), and the Controller room's controller (the same button). BEFORE = no radial list, no choice (as 1.0.44 drew it:
+ * the book), FIRST = the add-on's list, nothing chosen (its first spell, Lightning Bolt), CHOSEN = Healing Wave's icon chosen for the
+ * radial (every surface at once), OTHER = an icon none of its spells wears (the question mark: the icon alone). The checks always run;
+ * the PNGs only when RADIAL_SHOTS_DIR is set (RADIAL_ART_ROOT = an art root laid out like the app's: ui/kit, fonts, icons.pak).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -46,19 +47,23 @@ class RadialIconShotsTest {
         System.getenv("RADIAL_ART_ROOT")?.let { root ->
             ArtHarvest::class.java.getDeclaredField("rootDir").apply { isAccessible = true }.set(null, File(root)) }
         RadialMeta.init(app)
+        RadialMeta.who = "Korvash-Realm"
+        RadialMeta.setIcon(1, 0)
         RadialMeta.onSpellRadials(list())
     }
     @After fun down() {
+        RadialMeta.setIcon(1, 0)
         RadialMeta.onSpellRadials(list())
+        RadialMeta.who = null
         CastStripModel.Live.pos = 0f; CastStripModel.Live.side = null
         HomeSettings.init(app); HomeSettings.castBarSide = CastStripModel.Side.OFF
     }
 
     private fun item(id: Int, icon: Int) = JSONObject().put("id", id).put("i", icon).put("n", "s$id").put("col", id % 40)
     private fun list(vararg r: JSONObject) =
-        JSONObject().put("type", "sradial").put("v", "q9").put("r", JSONObject().put("list", JSONArray().apply { r.forEach { put(it) } }))
-    /** the add-on's list: radial 1 = Lightning Bolt, Healing Wave, Lightning Shield, Healing Wave last cast from its wheel */
-    private val picked = list(JSONObject().put("u", 1).put("p", 331)
+        JSONObject().put("type", "sradial").put("v", "q10").put("r", JSONObject().put("list", JSONArray().apply { r.forEach { put(it) } }))
+    /** the add-on's list: radial 1 = Lightning Bolt, Healing Wave, Lightning Shield (no icon chosen yet) */
+    private val picked = list(JSONObject().put("u", 1)
         .put("items", JSONArray().put(item(403, 136048)).put(item(331, 136052)).put(item(324, 136051))))
 
     private fun lay(v: View, w: Int, h: Int) {
@@ -146,24 +151,30 @@ class RadialIconShotsTest {
 
     // ---------------------------------------------------------------- the checks
 
-    @Test fun everySurfaceWearsThePickedSpellNotTheBook() {
+    @Test fun everySurfaceWearsTheChosenIconNotTheBook() {
         // settle the art (an earlier class may leave the kit loading off the main thread) before the reference shots
         var prev = homeShot(); controllerShot()
         for (i in 0 until 40) { settle(); val next = homeShot(); if (same(prev, next)) break; prev = next }
         val homeBefore = homeShot(); val ctlBefore = controllerShot()
-        RadialMeta.onSpellRadials(picked)
-        val homeAfter = homeShot(); val ctlAfter = controllerShot()
-        RadialMeta.picked(1, 403, 136048)                                   // the app's own wheel cast of Lightning Bolt
-        val homePick = homeShot(); val ctlPick = controllerShot()
-        save(homeBefore, "home_before.png"); save(homeAfter, "home_after.png"); save(homePick, "home_after_new_pick.png")
-        save(ctlBefore, "controller_before.png"); save(ctlAfter, "controller_after.png"); save(ctlPick, "controller_after_new_pick.png")
-        assertFalse("Home (the spell circle and the tap-to-cast bar) changes from the book to the pick", same(homeBefore, homeAfter))
-        assertFalse("Home follows a new pick at once", same(homeAfter, homePick))
-        assertFalse("the Controller room changes from the book to the pick", same(ctlBefore, ctlAfter))
-        assertFalse("the Controller room follows a new pick at once", same(ctlAfter, ctlPick))
+        RadialMeta.onSpellRadials(picked)                                    // nothing chosen: its first spell
+        val homeFirst = homeShot(); val ctlFirst = controllerShot()
+        RadialMeta.setIcon(1, 136052)                                       // Healing Wave's icon chosen in the Controller room
+        val homeChosen = homeShot(); val ctlChosen = controllerShot()
+        RadialMeta.setIcon(1, 134400)                                       // an icon none of its spells wears
+        val homeOther = homeShot(); val ctlOther = controllerShot()
+        save(homeBefore, "home_before.png"); save(homeFirst, "home_no_choice_first_spell.png")
+        save(homeChosen, "home_chosen_icon.png"); save(homeOther, "home_chosen_icon_not_a_spell.png")
+        save(ctlBefore, "controller_before.png"); save(ctlFirst, "controller_no_choice_first_spell.png")
+        save(ctlChosen, "controller_chosen_icon.png"); save(ctlOther, "controller_chosen_icon_not_a_spell.png")
+        assertFalse("Home (the circle and the tap-to-cast bar): the first spell, not the book", same(homeBefore, homeFirst))
+        assertFalse("Home wears the chosen icon at once", same(homeFirst, homeChosen))
+        assertFalse("Home: an icon that is no spell's", same(homeChosen, homeOther))
+        assertFalse("the Controller room: the first spell, not the book", same(ctlBefore, ctlFirst))
+        assertFalse("the Controller room wears the chosen icon at once", same(ctlFirst, ctlChosen))
+        assertFalse("the Controller room: an icon that is no spell's", same(ctlChosen, ctlOther))
     }
 
-    @Test fun theTapToCastBarAloneWearsThePick() {
+    @Test fun theTapToCastBarAloneWearsTheChosenIcon() {
         HomeSettings.castBarSide = CastStripModel.Side.LEFT
         val v = CastStripView(app) { }
         val bar = CastStripModel.parse(castDoc)!!
@@ -172,10 +183,14 @@ class RadialIconShotsTest {
         lay(v, 600, 120)
         val before = draw(v, 600, 120)
         RadialMeta.onSpellRadials(picked)
-        val after = draw(v, 600, 120)
-        save(before, "tap_to_cast_before.png"); save(after, "tap_to_cast_after.png")
-        assertFalse("the tap-to-cast slot changes from the book to the pick", same(before, after))
+        val first = draw(v, 600, 120)
+        RadialMeta.setIcon(1, 136052)
+        val chosen = draw(v, 600, 120)
+        save(before, "tap_to_cast_before.png"); save(first, "tap_to_cast_no_choice_first_spell.png"); save(chosen, "tap_to_cast_chosen_icon.png")
+        assertFalse("the tap-to-cast slot: the first spell, not the book", same(before, first))
+        assertFalse("the tap-to-cast slot wears the chosen icon", same(first, chosen))
         assertEquals(136052, CastStripModel.radialFaced(bar.slots[0])!!.icon)
+        assertEquals(331, CastStripModel.radialFaced(bar.slots[0])!!.stateId)
         assertTrue("the spell slots are untouched", CastStripModel.radialFaced(bar.slots[1]) == bar.slots[1])
     }
 }
