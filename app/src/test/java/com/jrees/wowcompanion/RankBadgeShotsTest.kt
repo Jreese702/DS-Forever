@@ -87,7 +87,18 @@ class RankBadgeShotsTest {
         v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
         v.layout(0, 0, w, h)
     }
-    private fun settle() { ShadowLooper.idleMainLooper(); Thread.sleep(150); ShadowLooper.idleMainLooper() }
+    /**
+     * The hud band's art and icons decode on CastView's ART_EXEC (one real background thread shared by every CastView in the JVM) and
+     * land through the main looper. A fixed 150 ms sleep was not enough once earlier classes in the batch had queued their own decodes
+     * (the 1546 suite: the reference Home drew the vector stand-ins, the next shot the icons). Drained as HomeEditShotsTest.drainArt:
+     * every task handed to the executor done (single-threaded: a no-op submitted after them runs last), its results posted and run,
+     * three times over (a landing may ask for more).
+     */
+    private fun settle() {
+        ShadowLooper.idleMainLooper()
+        val ex = CastView::class.java.getDeclaredField("ART_EXEC").apply { isAccessible = true }.get(null) as java.util.concurrent.ExecutorService
+        repeat(3) { ex.submit { }.get(10, java.util.concurrent.TimeUnit.SECONDS); ShadowLooper.idleMainLooper() }
+    }
     private fun draw(v: View, w: Int, h: Int): Bitmap {
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         for (pass in 0..1) { val c = Canvas(b); c.drawColor(Theme.ink); v.draw(c); if (pass == 0) settle() }
