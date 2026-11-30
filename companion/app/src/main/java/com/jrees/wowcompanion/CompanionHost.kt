@@ -816,7 +816,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         mapView.onTrackFocusQuest = { id -> mapView.psRelease(); homeView.trackAndFocus(id) { mapView.note(it) } }   // ps3: a pick
         mapView.onShareQuest = { id -> homeView.shareQuest(id) { mapView.note(it) } }
         mapView.onAbandonArm = { id -> homeView.armAbandon(id) { mapView.note(it) } }
-        mapView.onAbandonConfirm = { id -> homeView.confirmAbandon(id) { mapView.note(it) } }
+        // (its note callback carries the send's refusals only: the burn forgets the quest - QuestBurn)
+        mapView.onAbandonConfirm = { id -> homeView.confirmAbandon(id) { mapView.abandonRefused(id); mapView.note(it) } }
         mapView.onPlayerMenu = { homeView.playerMenu { mapView.note(it) } }
         mapView.onPlayerMenuRun = { id -> homeView.playerMenuRun(id) { mapView.note(it) } }
         mapView.onPlayerMenuSecure = { col -> homeView.playerMenuSecure(col) { mapView.note(it) } }

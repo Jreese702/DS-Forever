@@ -4389,6 +4389,7 @@ class MapView(context: Context) : View(context) {
             merged = PolestarMerge.listMerged(merged), psHead = psHeadOnly()) { z -> openTabs[z] == true }
         // the user, 2026-11-11 ("consolidate that into one"): a selection on the quest the light blue row now stands for moves onto it
         if (merged > 0) cursor.moved(merged, MapList.POLESTAR, listKeys())
+        burn.onList(items.map { it.key to questById[it.key] }, fxClock())      // the abandoned quest's row burns ([QuestBurn])
     }
 
     private fun toggleTab(key: Int) {
@@ -4577,6 +4578,16 @@ class MapView(context: Context) : View(context) {
     var onShareQuest: ((questId: Int) -> Unit)? = null
     var onAbandonArm: ((questId: Int) -> Unit)? = null
     var onAbandonConfirm: ((questId: Int) -> Unit)? = null
+    // THE BURN (the user, 2026-11-30: "When abandoning a quest do a little animation of the spot burning up and disappearing";
+    // [QuestBurn]): the panel's confirm names the quest; the first list without it burns its row where it stood (the rows under it
+    // held), then the gap closes. A refusal (the add-on's abandon answer, ok false) forgets it. Only drawing: nothing waits on it
+    private val burn = QuestBurn.Watch<Pair<Int, JSONObject?>> { it.first }
+    /** the burn's clock (System.currentTimeMillis on the device; the off-device renders set it) */
+    var fxClock: () -> Long = { System.currentTimeMillis() }
+    /** the panel's Abandon confirm went out for quest [id]: its row burns once the game's list drops it */
+    fun abandonSent(id: Int) { burn.expect(id, fxClock()) }
+    /** the confirm for quest [id] never went (refused before its taps, a failed send): nothing burns */
+    fun abandonRefused(id: Int) { burn.refused(id) }
     // ---- THE QUEST PANEL: the shared QuestPanel (also the Map room's: b-maproom-quests); these delegate to it
     private val qp = QuestPanel(object : QuestPanel.Host {
         override fun quest(id: Int): JSONObject? = questById[id]
@@ -4586,7 +4597,7 @@ class MapView(context: Context) : View(context) {
         override fun note(text: String) = this@MapView.note(text)
         override fun share(id: Int) { onShareQuest?.invoke(id) ?: this@MapView.note("Share is not on the tap pad yet") }
         override fun abandonArm(id: Int) { onAbandonArm?.invoke(id) ?: this@MapView.note("Abandon is not on the tap pad yet") }
-        override fun abandonConfirm(id: Int) { onAbandonConfirm?.invoke(id) }
+        override fun abandonConfirm(id: Int) { onAbandonConfirm?.let { abandonSent(id); it(id) } }
         override fun changed() { syncB(); invalidate() }
         override fun redrawIn(ms: Long) { postInvalidateDelayed(ms) }
         override fun track(id: Int, on: Boolean) = panelTrack(id, on)
@@ -4638,7 +4649,10 @@ class MapView(context: Context) : View(context) {
     private fun panelAct(act: String) = qp.act(act)
     private fun armedNow(): Boolean = qp.armedNow()
     /** {"type":"questack"}: Abandon's arm opens the question; a share / abandon answer is said */
-    fun onQuestAck(msg: JSONObject) = qp.onAck(msg)
+    fun onQuestAck(msg: JSONObject) {
+        if (msg.optString("op") == "abandon" && !msg.optBoolean("ok")) burn.refused()    // the game kept it: nothing burns
+        qp.onAck(msg)
+    }
     private fun drawPanel(c: Canvas, x: Float, y0: Float, yMax: Float, maxW: Float) = qp.draw(c, x, y0, yMax, maxW)
 
     // ---- THE CURSOR'S DOTTED LINE (the user, 2026-10-16: first "Opening the map module ... highlights a dotted line slowly moving
@@ -6962,7 +6976,20 @@ class MapView(context: Context) : View(context) {
         val n = list.size
         val at = FloatArray(n)
         var acc = 0f
-        for (i in 0 until n) { at[i] = acc; acc += need(list[i]) }
+        // a burning row keeps its place (its old index in the list) while it burns, then its height closes ([QuestBurn])
+        val bNow = fxClock()
+        val burning = burn.live(bNow)
+        val burnAt = HashMap<Int, Float>()
+        fun burnSpace(i: Int, last: Boolean) {
+            for (g in burning) {
+                if (g.index != i && !(last && g.index > i)) continue
+                val e = g.row.second ?: continue
+                burnAt[g.id] = acc
+                acc += (rowContentH(e) + gapC) * QuestBurn.heightFactor(bNow - g.at)
+            }
+        }
+        for (i in 0 until n) { burnSpace(i, false); at[i] = acc; acc += need(list[i]) }
+        burnSpace(n, true)
         // the furthest it may scroll: until its LAST row is in view (a list that fits never scrolls)
         var tail = 0f
         var maxFirst = n - 1
@@ -7101,6 +7128,14 @@ class MapView(context: Context) : View(context) {
             // the light blue row's ribbon last: over its card's edge, and over the selection's gold bar when it is selected
             if (it is MapList.Item.Polestar && psCard() != null) drawPsRibbon(c, row)
         }
+        // the burning rows, where they stood (never a touch)
+        for (g in burning) {
+            val e = g.row.second ?: continue
+            val top = winTop + (burnAt[g.id] ?: continue) - listScroll
+            val box = RectF(x, top, x + w, top + rowContentH(e))
+            if (box.bottom > winTop && box.top < winBot) QuestBurn.paint(c, box, bNow - g.at, g.id) { cc -> drawRow(cc, e, box) }
+        }
+        if (burning.isNotEmpty()) postInvalidateOnAnimation()
         c.restore()
         if (more > 0) c.drawText(Tr.t("$more more below"), x + ROW_PAD_X, y0 + gh - 10f, dp)
         if (moving) postInvalidateOnAnimation()
