@@ -813,7 +813,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // the game's player menu (Quests q38)
         mapView.onTrackQuest = { id -> homeView.watchQuest(id) { mapView.note(it) } }
         // the Untracked rows (the user, 2026-10-16): A tracks and focuses; Y's panel shares and abandons (Abandon asks first)
-        mapView.onTrackFocusQuest = { id -> mapView.psRelease(); homeView.trackAndFocus(id) { mapView.note(it) } }   // ps3: a pick
+        mapView.onTrackFocusQuest = { id -> mapView.psRelease(); mapView.pinRelease(); homeView.trackAndFocus(id) { mapView.note(it) } }   // ps3: a pick
         mapView.onShareQuest = { id -> homeView.shareQuest(id) { mapView.note(it) } }
         mapView.onAbandonArm = { id -> homeView.armAbandon(id) { mapView.note(it) } }
         mapView.onAbandonConfirm = { id -> homeView.confirmAbandon(id) { mapView.note(it) } }
@@ -852,13 +852,15 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         ends.add(Roads.files.onLoaded { mapView.postInvalidate() })
         mapView.onProbeOptions = { bits -> worldMapRoom.sendProbeOptions(bits) }   // Map: Sparkles to the add-on (Map.lua mp3)
         worldMapRoom.onLeave = { show(Room.HOME) }
-        worldMapRoom.onFocusQuest = { id -> mapView.psRelease(); homeView.focusQuest(id) { } }
+        worldMapRoom.onFocusQuest = { id -> mapView.psRelease(); mapView.pinRelease(); homeView.focusQuest(id) { } }
         worldMapRoom.onUntrackQuest = { id -> homeView.untrackQuest(id) { } }
         worldMapRoom.onUnfocusQuest = { id -> mapView.psRelease(); mapView.focusCleared(id); homeView.unfocusQuest(id) { } }
         // ps3 (the user, 2026-11-11): the World map's and the Quests room's own Focus / Remove Focus (QuestPad, sent by the rooms
         // themselves) are the player's picks too: the Polestar row lets go (on Remove Focus as well, or the sync would re-focus the
         // step quest), a cleared focus is not pushed back as the default
-        worldMapRoom.onFocusPicked = { id, on -> mapView.psRelease(); if (!on) mapView.focusCleared(id) }
+        worldMapRoom.onFocusPicked = { id, on -> mapView.psRelease(); if (on) mapView.pinRelease() else mapView.focusCleared(id) }
+        // the custom pin set / cleared / (un)focused in the Map room: Home's map and card take it in
+        worldMapRoom.onPinChanged = { mapView.postInvalidate() }
         // pk1: the Map room's Polestar row (its X Skip, Y Previous) shows and presses the Map's own Polestar step
         worldMapRoom.polestar = { mapView.polestarTitle()?.let { WorldMapRoomView.Ps(it, mapView.polestarWords(), mapView.polestarCanSkip(), mapView.polestarCanPrev(),
             choose = mapView.polestarChoose()) } }
@@ -868,7 +870,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // instance: one open state, one frame in flight)
         worldMapRoom.psMenu = questsView.psMenu
         questsView.psMenu.onPress = { psHandoff.playerPressed() }          // fix/desk-click-switch: the player's press ends the hand-off
-        questsView.onFocusPicked = { id, on -> mapView.psRelease(); if (!on) mapView.focusCleared(id) }
+        questsView.onFocusPicked = { id, on -> mapView.psRelease(); if (on) mapView.pinRelease() else mapView.focusCleared(id) }
         // pg1: the Polestar tab's X / Y (the one pnav Skip / Previous tap), its fight state, and Home's / the Map room's "Choose your
         // path" row (D4): the Quests room straight on the choice
         questsView.onPolestarSkip = { prev -> polestarSkipTap(prev) }
@@ -1226,6 +1228,13 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         LauncherHooks.cleanExit = { why, done -> ui.post { cleanExit(why, done) } }
         ends.own(LauncherHooks::cleanExit, null)
         QuestWatchKeep.init(this)
+        // the custom pin (CustomPin), kept per character across restarts
+        getSharedPreferences("custompin", MODE_PRIVATE).let { prefs ->
+            CustomPin.init(object : CustomPin.Store {
+                override fun get(k: String): String? = prefs.getString(k, null)
+                override fun put(k: String, v: String?) { prefs.edit().apply { if (v == null) remove(k) else putString(k, v) }.apply() }
+            })
+        }
         TaxiNet.init(this)                                // which known flight points connect, per character (b-route-unknown-taxi)                         // the watch list kept per character (the user's "Restore silently")
         AllIcons.busy = { homeView.inFight() }                            // the background icons wait while the player fights
         ends.own(AllIcons::busy, { false })
@@ -5173,6 +5182,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                     if (current && named) ItemCd.character(ck)
                     if (current && named) RadialMeta.who = ck     // the spell radials' own settings
                     if (current && named) QuestWatchKeep.character(ck)
+                    if (current && named) { CustomPin.character(ck); mapView.postInvalidate() }     // the character's own custom pin
                     if (ck != null || (current && named)) TaxiNet.character(ck)
                     if (current && named) GameUi.character = ck     // hub13: HUD mode per character
                     // issue 622: a switch to another character clears the chat (a missed bye); the new login's first lines stay

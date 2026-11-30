@@ -1,5 +1,12 @@
 {
 "plain": {
+"Custom pin": "Marcador personal",
+"Set pin": "Poner marcador",
+"Clear pin": "Quitar marcador",
+"Pin set": "Marcador puesto",
+"Pin reached": "Marcador alcanzado",
+"This map cannot hold a pin": "Este mapa no admite marcadores",
+"Other zone": "Otra zona",
 "Hold to abandon": "Mantén para abandonar",
 "Hold A to abandon": "Mantén A para abandonar",
 "There is room now": "Ahora hay sitio",

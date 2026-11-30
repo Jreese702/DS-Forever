@@ -180,6 +180,7 @@ class HomeView(
         // the card's CONTENT is the map's (its focus, its default focus): a change there re-lays Home when the card comes or goes
         // (p-card-invisible: it only redrew, and a pane laid without a card stayed GONE until a later quests document)
         mapView.onShownFocusChanged = { questPane.invalidate(); cardCheck("focus") }
+        mapView.onPinMoved = { questPane.postInvalidate() }           // the custom pin's card: its distance
         chatSlot.outlineProvider = object : android.view.ViewOutlineProvider() {
             override fun getOutline(v: View, o: android.graphics.Outline) {
                 val b = chatGlideBox
@@ -2039,7 +2040,7 @@ class HomeView(
     }
 
     // ps3 (the user, 2026-11-11): a quest picked on Home is the player's choice: the Polestar row lets go until the next login
-    private fun focus(id: Int) { mapView.psRelease(); focusQuest(id) { questPane.note(it) } }
+    private fun focus(id: Int) { mapView.psRelease(); mapView.pinRelease(); focusQuest(id) { questPane.note(it) } }
 
     /**
      * ONE FOCUS PATH for every room (Home's quest list; the Map room's numbered bubbles and its left list, LATER item 10): make quest

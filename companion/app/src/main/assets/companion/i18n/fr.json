@@ -1,5 +1,12 @@
 {
 "plain": {
+"Custom pin": "Repère personnel",
+"Set pin": "Placer un repère",
+"Clear pin": "Retirer le repère",
+"Pin set": "Repère placé",
+"Pin reached": "Repère atteint",
+"This map cannot hold a pin": "Cette carte ne peut pas recevoir de repère",
+"Other zone": "Autre zone",
 "Hold to abandon": "Maintenez pour abandonner",
 "Hold A to abandon": "Maintenez A pour abandonner",
 "There is room now": "Il y a de la place maintenant",

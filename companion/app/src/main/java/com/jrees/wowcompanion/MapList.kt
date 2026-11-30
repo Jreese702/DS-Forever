@@ -10,6 +10,7 @@ import kotlin.math.abs
  *   [Item.Me]         the player's portrait (highlighted: the map centres on the player; A: the game's own player menu)
  *   [Item.PsHead]     pg1 / D6: "Polestar · No guide" (or the guide's zone) while Polestar has no row - a header, not a cursor stop
  *   [Item.Polestar]   Polestar's objective, the light blue row (its own ribbon heads it: "Polestar · <zone>")
+ *   [Item.Pin]        the custom pin ([CustomPin]): "Custom pin", its zone and distance; A focus / unfocus, X clear
  *   [Item.Tracked]    the tracked quests, as before (their order is the view's: the focused one on top)
  *   [Item.Section]    the "Untracked" line (not a cursor stop)
  *   [Item.Group]      one tab per quest-log header (the game's own headers, as the quest book groups them), closed until opened
@@ -28,12 +29,16 @@ object MapList {
     /** pg1 (the user, 2026-11-16: "I need some kind of header in the quests menu of the homeroom map indicating that it is the polestar
      *  objective"; D6): the header alone, while Polestar is the tracker and has no row (no guide, or nothing to do now): never a stop */
     const val PS_HEAD = -2_000_000_001
+    /** the custom pin's row ([CustomPin]; the user, 2026-11-30: "add it to my tracker list kind of like the polestar objective") */
+    const val PIN = -2_000_000_002
 
     sealed class Item {
         abstract val key: Int
         object Me : Item() { override val key = ME }
         object Polestar : Item() { override val key = POLESTAR }
         object PsHead : Item() { override val key = PS_HEAD }
+        /** the custom pin ([CustomPin]): under Polestar's row, above the tracked quests */
+        object Pin : Item() { override val key = PIN }
         data class Tracked(val id: Int) : Item() { override val key get() = id }
         data class Section(val count: Int) : Item() { override val key get() = SECTION }
         data class Group(val zone: String, val count: Int, val open: Boolean) : Item() { override val key get() = groupKey(zone) }
@@ -47,7 +52,7 @@ object MapList {
     fun groupKey(zone: String): Int = -(3 + (zone.hashCode() and 0x3fffffff))
 
     /** a key that is a tab's */
-    fun isGroup(key: Int): Boolean = key <= -3 && key != POLESTAR && key != PS_HEAD
+    fun isGroup(key: Int): Boolean = key <= -3 && key != POLESTAR && key != PS_HEAD && key != PIN
 
     private fun gap(e: Entry, plv: Int?): Int = if (e.level == null || plv == null) Int.MAX_VALUE else abs(e.level - plv)
 
@@ -78,13 +83,14 @@ object MapList {
      * a tab - is left out (a tab it empties goes too): every key stays once.
      */
     fun items(me: Boolean, tracked: List<Int>, groups: List<Pair<String, List<Int>>>, polestar: Boolean = false,
-              merged: Int = 0, psHead: Boolean = false, isOpen: (String) -> Boolean): List<Item> {
+              merged: Int = 0, psHead: Boolean = false, pin: Boolean = false, isOpen: (String) -> Boolean): List<Item> {
         val out = ArrayList<Item>()
         val m = if (polestar) merged else 0
         val tabs = if (m > 0) groups.map { (z, ids) -> z to ids.filter { it != m } }.filter { it.second.isNotEmpty() } else groups
         if (me) out.add(Item.Me)
         if (polestar) out.add(Item.Polestar)            // above the tracked quests: Polestar's objective, the light blue row
         else if (psHead) out.add(Item.PsHead)           // pg1: no row, the header alone (never a stop)
+        if (pin) out.add(Item.Pin)                      // the custom pin (CustomPin): like Polestar's objective, above the quests
         for (id in tracked) if (m == 0 || id != m) out.add(Item.Tracked(id))
         if (tabs.isNotEmpty()) {
             out.add(Item.Section(tabs.sumOf { it.second.size }))

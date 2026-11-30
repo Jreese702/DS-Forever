@@ -41,6 +41,10 @@ class MapCursor {
         object PsMenu : Do()
         /** pm3: Y on Polestar's objective: the Next / Previous step choice ([PolestarStepChoice]) */
         object PsSteps : Do()
+        /** A on the custom pin's row ([CustomPin]): focus it / let its focus go */
+        object PinFocus : Do()
+        /** X on the custom pin's row: clear it (X removes a row, as it untracks a quest) */
+        object PinClear : Do()
         /** A on an untracked tab: open / close it */
         data class Toggle(val key: Int) : Do()
         /** A on an untracked quest: the game's tracker takes it, and the game's focus (the user, 2026-10-16: "A to track and Focus") */
@@ -197,6 +201,7 @@ class MapCursor {
                 !shown || !valid -> Do.Nothing
                 sel == MapList.ME -> Do.PlayerMenu
                 sel == MapList.POLESTAR -> Do.Polestar
+                sel == MapList.PIN -> Do.PinFocus
                 MapList.isGroup(sel) -> Do.Toggle(sel)
                 sel in untracked -> Do.Track(sel)
                 sel == focusId -> Do.Unfocus(sel)
@@ -205,6 +210,7 @@ class MapCursor {
             "PAD3" -> return when {
                 !shown || !valid -> Do.Nothing
                 sel == MapList.POLESTAR -> if (psMenu) Do.PsMenu else Do.Nothing
+                sel == MapList.PIN -> Do.PinClear
                 sel <= 0 -> Do.Nothing
                 sel in untracked -> Do.Watch(sel)
                 else -> Do.Untrack(sel)

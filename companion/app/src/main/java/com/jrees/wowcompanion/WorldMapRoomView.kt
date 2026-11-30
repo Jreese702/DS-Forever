@@ -1289,15 +1289,84 @@ class WorldMapRoomView(context: Context) : View(context) {
         return MapRoomKeys.Ctx(region, isZoneView() || hoverQuest != null, cursor, hoverQuest, selQuest.takeIf { it != 0 },
             hasParent = model.parentOf(shown) != null, listHasQuests = rows.isNotEmpty(),
             listHeader = header, hoverCity = hoverCity ?: hoverNear, hoverFocused = hoverQuest != null && hoverQuest == focusQid,
-            hoverTracked = hoverQuest?.let { q -> logEntry(q)?.let { trackedQ(it) } } ?: false, sideBarOn = sideBarOn(), sideBarHere = sideBarHere())
+            hoverTracked = hoverQuest?.let { q -> logEntry(q)?.let { trackedQ(it) } } ?: false, sideBarOn = sideBarOn(), sideBarHere = sideBarHere(),
+            hoverOther = region == MapRoomKeys.Region.MAP && (travelHover() != null || gossipUnder()), pinUnder = pinUnder(), pinCan = pinCan(),
+            listPin = region == MapRoomKeys.Region.LIST && rows.getOrNull(listIndex) == MapQuestBook.Row.Pin)
     }
+
+    // ---------------------------------------------------------------- THE CUSTOM PIN ([CustomPin]; the user, 2026-11-30: "On both maps I
+    // want to be able to press A in an empty space to set and focus a custom pin"): A on an empty spot of a map with a world rect (the art
+    // set's index.json rect) sets it at the cursor, focused; A on the pin clears it; a long press does the same with a finger (a tap moves
+    // the cursor). Its row under Polestar's in the list: A Focus / Unfocus, X Clear pin, a long press clears it. Nothing goes to the game.
+    private var pinAtPx: FloatArray? = null          // the pin's point on the screen this frame (null: not drawn)
+
+    /** the pin on the shown map's 0..1: through the map it was set on, else through the shown map's world rect; null when not here */
+    private fun pinShown(): FloatArray? {
+        val p = CustomPin.pin ?: return null
+        if (p.map != 0 && !p.x.isNaN() && !p.y.isNaN()) toShown(p.map, p.x.toFloat(), p.y.toFloat())?.let { return it }
+        val w = model.world(shown)?.takeIf { it.valid && it.continent == p.cont } ?: return null
+        return floatArrayOf(w.nx(p.wy).toFloat(), w.ny(p.wx).toFloat())
+    }
+    /** the shown map turns a spot into world yards */
+    private fun pinCan(): Boolean = model.world(shown)?.valid == true
+    /** the pin's point or head under the map cursor */
+    private fun pinUnder(): Boolean {
+        val a = pinAtPx ?: return false
+        if (region != MapRoomKeys.Region.MAP) return false
+        val cx = sx(curX); val cy = sy(curY)
+        return Math.hypot((a[0] - cx).toDouble(), (a[1] - cy).toDouble()) <= HOVER_PX ||
+            Math.hypot((a[0] - cx).toDouble(), (a[1] - PIN_PX * 0.68f - cy).toDouble()) <= HOVER_PX
+    }
+    /** the guard's flag under the map cursor (its tooltip shows: A leaves it alone) */
+    private fun gossipUnder(): Boolean = gossipAt?.let { g ->
+        Math.hypot((sx(curX) - g.second).toDouble(), (sy(curY) - g.third).toDouble()) <= max(HOVER_PX, GOSSIP_PX / 2f) } == true
+
+    /** the pin at the map cursor, focused (a new one replaces the old) */
+    private fun pinHere() {
+        val w = model.world(shown)?.takeIf { it.valid } ?: run { say(CustomPin.CANT_LINE); return }
+        val wx = w.wx(curY.toDouble()); val wy = w.wy(curX.toDouble())
+        val zone = (if (isZoneView()) model.name(shown) else null) ?: model.zoneAt(w.continent, wx, wy)?.name ?: ""
+        CustomPin.set(CustomPin.Pin(w.continent, wx, wy, shown, curX.toDouble(), curY.toDouble(), zone, System.currentTimeMillis()))
+        android.util.Log.i("WCMAP", "custom pin: set in the Map room at %.4f,%.4f of map %d".format(curX, curY, shown))
+        say(CustomPin.SET_LINE)
+        onPinChanged?.invoke()
+    }
+    private fun pinClear() {
+        if (CustomPin.pin == null) return
+        CustomPin.clear()
+        android.util.Log.i("WCMAP", "custom pin: cleared in the Map room")
+        if (region == MapRoomKeys.Region.LIST) setListCursor(follow = false)
+        onPinChanged?.invoke()
+    }
+    private fun pinToggle() {
+        if (CustomPin.pin == null) return
+        CustomPin.focus(!CustomPin.focused)
+        onPinChanged?.invoke()
+    }
+    /** the pin was set, cleared or (un)focused here: the host redraws Home (its map and card read the pin) */
+    var onPinChanged: (() -> Unit)? = null
+
+    private fun drawPin(c: Canvas) {
+        pinAtPx = null
+        val p = pinShown() ?: return
+        val x = sx(p[0]); val y = sy(p[1])
+        CustomPinArt.draw(c, x, y, PIN_PX, glow = CustomPin.focused)
+        pinAtPx = floatArrayOf(x, y)
+    }
+    /** yards from the player to the pin: the room's own player spot through its map's world rect, else Home's map's last word */
+    private fun pinYd(): Double? {
+        val w = if (px.isNaN() || playerMap == 0) null else model.world(playerMap)?.takeIf { it.valid }
+        return if (w != null) CustomPin.distanceYd(CustomPin.pin, w.continent, w.wx(py.toDouble()), w.wy(px.toDouble())) else CustomPin.distance()
+    }
+    /** the tests: the pin's point drawn last frame (null: none) */
+    fun pinDrawn(): FloatArray? = pinAtPx
 
     // ---------------------------------------------------------------- THE QUEST BOOK (the user after b104: every quest, by zone)
     private val book = MapQuestBook()
     private var listIndex = 0
     private var listScroll = 0f
     private fun entries() = questLog.map { MapQuestBook.Entry(it.optInt("id", 0), it.optString("zone", "")) }
-    private fun listRows() = book.rows(entries(), polestar = runCatching { polestar() }.getOrNull() != null)
+    private fun listRows() = book.rows(entries(), polestar = runCatching { polestar() }.getOrNull() != null, pin = CustomPin.pin != null)
 
     /** the shown map's headers first and open (its quests' headers, then its own name); the map's side only */
     private fun refreshTop() {
@@ -1733,6 +1802,7 @@ class WorldMapRoomView(context: Context) : View(context) {
         if (isZoneView()) drawZoneMarks(c) else { drawChildren(c); drawLayerQuests(c) }
         drawWaypoint(c)
         drawGossipPoi(c)
+        drawPin(c)
         drawTravel(c)
         drawGroup(c)
         drawPlayer(c)
@@ -2319,6 +2389,7 @@ class WorldMapRoomView(context: Context) : View(context) {
                 is MapQuestBook.Row.Header -> drawHeader(c, r, RectF(panelR.left + 8f, y, panelR.right - 8f, y + h), i)
                 is MapQuestBook.Row.Quest -> drawQuestRow(c, r.id, RectF(panelR.left + 8f, y, panelR.right - 8f, y + h), i, numbers)
                 MapQuestBook.Row.Polestar -> drawPolestarRow(c, RectF(panelR.left + 8f, y, panelR.right - 8f, y + h), i)
+                MapQuestBook.Row.Pin -> drawPinRow(c, RectF(panelR.left + 8f, y, panelR.right - 8f, y + h), i)
             }
             y += h + ROW_GAP
         }
@@ -2357,6 +2428,7 @@ class WorldMapRoomView(context: Context) : View(context) {
         is MapQuestBook.Row.Header -> HEAD_H
         is MapQuestBook.Row.Quest -> 12f + max(CHECK_PX, titleLayout(r.id, titleWFor(r.id)).height.toFloat()) + objLines(r.id) * 26f + 8f
         MapQuestBook.Row.Polestar -> 12f + 30f + (if (runCatching { polestar() }.getOrNull()?.words != null) 26f else 0f) + 8f
+        MapQuestBook.Row.Pin -> 12f + 30f + 26f + 8f
     }
 
     /** pg1 / D6: Polestar's header line ("Polestar · Westfall"): the star and the words in its light blue, a hairline under them */
@@ -2389,6 +2461,24 @@ class WorldMapRoomView(context: Context) : View(context) {
             val wp = UiKit.bodyPaint(20f, Theme.text)
             c.drawText(Tr.t(ellipsize(wp, "- $w", row.width() - 70f)), row.left + 60f, row.top + 34f + 26f, wp)
         }
+        rowHits.add(row to i)
+    }
+
+    /** the custom pin's row ([CustomPin]): its gold pin, "Custom pin" in gold (the gold bar at its left while it is the focus), the zone
+     *  and the distance under it */
+    private fun drawPinRow(c: Canvas, row: RectF, i: Int) {
+        val p = CustomPin.pin ?: return
+        if (region == MapRoomKeys.Region.LIST && i == listIndex && optQuest == 0 && confirmId == 0) UiKit.focus(c, row)
+        if (CustomPin.focused) {
+            pFill.color = Theme.gold
+            c.drawRoundRect(RectF(row.left + 5f, row.top + 8f, row.left + 10f, row.bottom - 8f), 2.5f, 2.5f, pFill)
+        }
+        CustomPinArt.draw(c, row.left + 34f, row.top + 44f, 38f, glow = false)
+        val tp = UiKit.bodyPaint(24f, CustomPin.GOLD)
+        c.drawText(Tr.t(ellipsize(tp, Tr.t(CustomPin.WORD), row.width() - 80f)), row.left + 60f, row.top + 34f, tp)
+        val line = listOf(p.zone, Tr.t(CustomPin.distanceLine(pinYd()))).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
+        val wp = UiKit.bodyPaint(20f, Theme.text)
+        c.drawText(ellipsize(wp, line, row.width() - 80f), row.left + 60f, row.top + 34f + 26f, wp)
         rowHits.add(row to i)
     }
 
@@ -2555,6 +2645,11 @@ class WorldMapRoomView(context: Context) : View(context) {
                     if (psMenuCan()) out += Prompt(listOf(glyph("x")), PolestarTab.TAB)
                     if (psSkipsCan()) out += Prompt(listOf(glyph("y")), SKIP_WORD)
                 }
+                // the custom pin's row: A Focus / Unfocus, X Clear pin
+                MapQuestBook.Row.Pin -> {
+                    out += Prompt(listOf(glyph("a")), if (CustomPin.focused) "Unfocus" else "Focus")
+                    out += Prompt(listOf(glyph("x")), CustomPin.CLEAR_WORD)
+                }
                 null -> {}
             }
             out += back
@@ -2577,6 +2672,8 @@ class WorldMapRoomView(context: Context) : View(context) {
         MapRoomKeys.Prompt.HIDE_QUESTS -> Prompt(listOf(glyph("x")), "Hide quests")
         MapRoomKeys.Prompt.MORE -> Prompt(listOf(glyph("y")), "More")
         MapRoomKeys.Prompt.ZOOM -> Prompt(listOf(MapRoomKeys.ZOOM_GLYPH), "Zoom")
+        MapRoomKeys.Prompt.SET_PIN -> Prompt(listOf(glyph("a")), CustomPin.SET_WORD)
+        MapRoomKeys.Prompt.CLEAR_PIN -> Prompt(listOf(glyph("a")), CustomPin.CLEAR_WORD)
     }
 
     /**
@@ -3041,6 +3138,10 @@ class WorldMapRoomView(context: Context) : View(context) {
             is MapRoomKeys.Do.TrackFocus -> trackFocus(d.quest)
             is MapRoomKeys.Do.ToggleTrack -> toggleTrack(d.quest)
             is MapRoomKeys.Do.ListMove -> moveQuest(d.d)
+            MapRoomKeys.Do.SetPin -> pinHere()
+            MapRoomKeys.Do.ClearPin -> pinClear()
+            MapRoomKeys.Do.PinFocus -> pinToggle()
+            MapRoomKeys.Do.PinClear -> pinClear()
             MapRoomKeys.Do.None -> {}
         }
         return false
@@ -3211,6 +3312,12 @@ class WorldMapRoomView(context: Context) : View(context) {
                     else if (sel) { if (psMenuCan()) openPsMenu() }
                     else setListCursor(follow = false)
                 }
+                // the custom pin's row: a touch selects it, a second one focuses / unfocuses it (A), a long press clears it (X)
+                MapQuestBook.Row.Pin -> {
+                    val sel = listIndex == i && region == MapRoomKeys.Region.LIST
+                    region = MapRoomKeys.Region.LIST; listIndex = i; setListCursor(follow = false)
+                    if (long) pinClear() else if (sel) pinToggle()
+                }
                 null -> {}
             }
             syncB(); invalidate(); return true
@@ -3222,6 +3329,12 @@ class WorldMapRoomView(context: Context) : View(context) {
             ccx = uxc(x).coerceIn(0f, 1f); ccy = uyc(y).coerceIn(0f, 1f)
             keepOffLegend()
             updateHover()
+            // a long press (a tap moves the cursor): on an empty spot the custom pin, on the pin its clearing; on a thing, as a tap
+            if (long) when (MapRoomKeys.pinPress(keyCtx())) {
+                CustomPin.Press.SET -> { pinHere(); syncB(); invalidate(); return true }
+                CustomPin.Press.CLEAR -> { pinClear(); syncB(); invalidate(); return true }
+                CustomPin.Press.PASS -> {}
+            }
             val hit = currentThing()
             // an untracked quest's grey disc opens at once in the list and the panel, as A does (the user, 2026-11-17: "when clicking on
             // one, it does not open to the quest in the left menu so its confusing on that its not tracked"), never tracking it
@@ -3267,6 +3380,8 @@ class WorldMapRoomView(context: Context) : View(context) {
         const val CRUMB_TEXT = 27f         // one label size for every row of it
         const val LINK_ALPHA = 170         // the hovered marker's row: the game's quest-log glow, softer than the list's gold box
         const val TIP_W = 420f             // the lit quest's tooltip (UI Art: ~420 px)
+        /** the custom pin's height on the map (CustomPinArt) */
+        const val PIN_PX = 56f
         const val GOSSIP_PX = GuardFlag.GAME_PX * 1.8f   // the guard's flag: the game's 16 px pin at our scale (UI Art: x1.8)
         const val HEAD_H = 56f            // a zone header (the game's ListHeaderVisualTemplate)
         const val HEAD_CAP = 30f / 56f    // its 3-slice ends
