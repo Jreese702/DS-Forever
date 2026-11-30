@@ -687,10 +687,12 @@ class HomeEditModel(
         }
     }
 
-    /** the bar's Up / Down ladder (no wrap): Above x <-> Under x <-> Across <-> Split; Up from Across goes back under the column it came
-     *  down from ([barColumn]; the chat's when it never sat in one), so every step undoes the last */
+    /** the bar's Up / Down ladder (no wrap): Across at the top <-> Above x <-> Under x <-> Across <-> Split (fix/cast-glow: the top's
+     *  full width above the columns' tops); Up from Across goes back under the column it came down from ([barColumn]; the chat's when it
+     *  never sat in one), Down from the top's Across above it, so every step undoes the last */
     private fun castLadder(c: HomeLayout.CastDock, up: Boolean): HomeLayout.CastDock? = when (c) {
-        HomeLayout.CastDock.ABOVE_CHAT, HomeLayout.CastDock.ABOVE_MAP -> if (up) null else c.withTop(false)
+        HomeLayout.CastDock.ACROSS_TOP -> if (up) null else HomeLayout.CastDock.ABOVE_CHAT.withColumn(barColumn)
+        HomeLayout.CastDock.ABOVE_CHAT, HomeLayout.CastDock.ABOVE_MAP -> if (up) HomeLayout.CastDock.ACROSS_TOP else c.withTop(false)
         HomeLayout.CastDock.UNDER_CHAT, HomeLayout.CastDock.UNDER_MAP -> if (up) c.withTop(true) else HomeLayout.CastDock.ACROSS
         HomeLayout.CastDock.ACROSS -> if (up) HomeLayout.CastDock.UNDER_CHAT.withColumn(barColumn) else HomeLayout.CastDock.SPLIT
         HomeLayout.CastDock.SPLIT -> if (up) HomeLayout.CastDock.ACROSS else null
@@ -821,8 +823,9 @@ class HomeEditModel(
             K_CHAT_WIDTH -> change(l.copy(chatShare = SHARES[k]), Motion.MODULE_OPEN)
             K_MAP_WIDTH -> change(l.copy(chatShare = SHARES[SHARES.size - 1 - k]), Motion.MODULE_OPEN)
             K_CARD -> change(l.copy(card = HomeWidgetMenus.CARD_DOCKS[k]), Motion.MODULE_OPEN).also { offed(s, EditStop.QUEST, page.card == HomeLayout.CardDock.OFF) }
-            // Chat / Map keep the bar's edge (above or under that column); Off, Across and Split lie at the foot
-            K_PLACE -> HomeWidgetMenus.CAST_DOCKS[k].let { c -> change(l.copy(cast = c.column?.let { l.cast.withColumn(it) } ?: c), Motion.MODULE_OPEN) }
+            // Chat / Map / Across keep the bar's edge (above or under that column, fix/cast-glow: Across too); Off and Split lie at the foot
+            K_PLACE -> HomeWidgetMenus.CAST_DOCKS[k].let { c -> change(l.copy(cast = c.column?.let { l.cast.withColumn(it) }
+                ?: if (c == HomeLayout.CastDock.ACROSS) c.withTop(l.cast.top) else c), Motion.MODULE_OPEN) }
                 .also { offed(s, EditStop.CAST, page.cast == HomeLayout.CastDock.OFF) }
             K_CAST_EDGE -> change(l.copy(cast = l.cast.withTop(k == 0)), Motion.MODULE_OPEN)
             // the party list's column (its edge kept) and its edge in that column
@@ -1180,11 +1183,10 @@ class HomeEditModel(
                     else -> if (cx < b1 - h) -1 else if (cx > b2 + h) 1 else 0
                 }
                 val dock = when (to) {
-                    // across (or split) only from the lower half: dragging along the top never drops the bar at the foot; an Across /
-                    // Split bar dragged straight up goes to the top of the column it last sat in (after 1518: "Why can't I move ... the
-                    // tap to cast to the top?" - it stayed Across and slid back)
-                    0 -> if (!up) d.midDock else if (l.cast.column != null) l.cast.withTop(true)
-                        else HomeLayout.CastDock.ABOVE_CHAT.withColumn(barColumn)
+                    // across (or split) at the foot only from the lower half: dragging along the top never drops the bar at the foot;
+                    // fix/cast-glow (the user on 1.0.44: "the tap to cast bar won't let me make it full sized on the top half of the
+                    // screen? Only half?"): the middle third of the UPPER half is Across at the top - full width over both columns
+                    0 -> if (!up) d.midDock else HomeLayout.CastDock.ACROSS_TOP
                     -1 -> (if (l.chatSide == HomeLayout.Side.LEFT) HomeLayout.CastDock.UNDER_CHAT else HomeLayout.CastDock.UNDER_MAP).withTop(up)
                     else -> (if (l.chatSide == HomeLayout.Side.RIGHT) HomeLayout.CastDock.UNDER_CHAT else HomeLayout.CastDock.UNDER_MAP).withTop(up)
                 }
@@ -1419,8 +1421,9 @@ object HomeWidgetMenus {
         )
         EditStop.CAST -> buildList {
             add(MenuRow(HomeEditModel.K_PLACE, "Place", CAST_WORDS, CAST_DOCKS.indexOf(l.cast.withTop(false))))
-            // a column's bar: above or below that column (Across and Split stay at the foot)
-            l.cast.column?.let { c -> add(MenuRow(HomeEditModel.K_CAST_EDGE, if (c == HomeModule.CHAT) "Chat" else "Map", EDGE_WORDS, if (l.cast.top) 0 else 1)) }
+            // a column's bar: above or below that column; fix/cast-glow: Across too (full width at the top or the foot; Split stays at the foot)
+            if (l.cast.hasEdge) add(MenuRow(HomeEditModel.K_CAST_EDGE, when (l.cast.column) { HomeModule.CHAT -> "Chat"; HomeModule.MAP -> "Map"; else -> "Across" },
+                EDGE_WORDS, if (l.cast.top) 0 else 1))
             // EDIT TABS (the user, 2026-11-24: "I dont like the sizes for the tap to cast bar ... but in party and combat mode I DO want an
             // option to gro those options to fill the space of the bar better"): no sizes; a fight tab's Slots (Y flips it). The old In
             // fights / Party mode Show / Hide rows are the fight tabs' own places now (Off is a place: Place's "Off" on that tab)

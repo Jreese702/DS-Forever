@@ -154,8 +154,9 @@ object BottomTiles {
             // movable Home: the place in words that follow the widgets (SPEC P4 "meaning follows the widget"), and its slot size
             val cast = HomeLayoutRules.shown(HomeSettings.layout).cast
             val out = arrayListOf(Line(CASTBAR, null, CAST_WORDS, CAST_DOCKS.indexOf(cast.withTop(false))))
-            // a column's bar: above or below that column (Across and Split stay at the foot)
-            cast.column?.let { c -> out += Line(CAST_EDGE, if (c == HomeModule.CHAT) "Chat" else "Map", HomeWidgetMenus.EDGE_WORDS, if (cast.top) 0 else 1) }
+            // a column's bar: above or below that column; fix/cast-glow: Across too (Split stays at the foot)
+            if (cast.hasEdge) out += Line(CAST_EDGE, when (cast.column) { HomeModule.CHAT -> "Chat"; HomeModule.MAP -> "Map"; else -> "Across" },
+                HomeWidgetMenus.EDGE_WORDS, if (cast.top) 0 else 1)
             if (HomeSettings.castBarSide != CastStripModel.Side.OFF) {
                 val m = CastStripModel.Combat.values()
                 // cb14 (D5b): the same setting as the Controller room's In combat > "Show tap-to-cast" check box (D4), its mirror here
@@ -232,7 +233,7 @@ object BottomTiles {
     fun castWord(c: HomeLayout.CastDock): String = when (c) {
         HomeLayout.CastDock.OFF -> "Off"; HomeLayout.CastDock.UNDER_CHAT -> "Under chat"; HomeLayout.CastDock.UNDER_MAP -> "Under map"
         HomeLayout.CastDock.ABOVE_CHAT -> "Above chat"; HomeLayout.CastDock.ABOVE_MAP -> "Above map"
-        HomeLayout.CastDock.ACROSS -> "Across"; HomeLayout.CastDock.SPLIT -> "Split"
+        HomeLayout.CastDock.ACROSS -> "Across"; HomeLayout.CastDock.SPLIT -> "Split"; HomeLayout.CastDock.ACROSS_TOP -> "Across, above"
     }
 
     /**
@@ -287,7 +288,8 @@ object BottomTiles {
             TALK -> env.who?.let { HomeSettings.setHoldTalk(it, k == 0) }
             "release" -> env.who?.let { HomeSettings.setTalkSendNow(it, k == 1) }
             // Chat / Map keep the bar's edge; the edge line moves it above / below its column
-            CASTBAR -> CAST_DOCKS.getOrNull(k)?.let { d -> HomeSettings.castDock = d.column?.let { HomeSettings.castDock.withColumn(it) } ?: d }
+            CASTBAR -> CAST_DOCKS.getOrNull(k)?.let { d -> HomeSettings.castDock = d.column?.let { HomeSettings.castDock.withColumn(it) }
+                ?: if (d == HomeLayout.CastDock.ACROSS) d.withTop(HomeSettings.castDock.top) else d }
             CAST_EDGE -> HomeSettings.castDock = HomeSettings.castDock.withTop(k == 0)
             "castcombat" -> HomeSettings.castBarCombat = CastStripModel.Combat.values()[k]
             "out" -> Settings.minimapYd = Settings.stepYd(Settings.minimapYd, if (k == 0) -1 else 1)

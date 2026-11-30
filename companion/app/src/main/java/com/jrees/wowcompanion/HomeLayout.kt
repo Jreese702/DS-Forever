@@ -216,9 +216,11 @@ data class HomeLayout(
     enum class Share(val num: Int, val den: Int) { THIRD(1, 3), HALF(1, 2), TWO_THIRDS(2, 3) }
     enum class CardDock { ON_MAP, ABOVE_CHAT, OFF }
     enum class CastDock {
-        OFF, UNDER_CHAT, UNDER_MAP, ABOVE_CHAT, ABOVE_MAP, ACROSS, SPLIT;
-        /** the bar at the TOP of its column (under the band), not the foot */
-        val top: Boolean get() = this == ABOVE_CHAT || this == ABOVE_MAP
+        /** fix/cast-glow (the user on 1.0.44: "the tap to cast bar won't let me make it full sized on the top half of the screen? Only
+         *  half?"): [ACROSS_TOP] = Across at the TOP (one bar over both columns, under the band); Across was the foot's alone */
+        OFF, UNDER_CHAT, UNDER_MAP, ABOVE_CHAT, ABOVE_MAP, ACROSS, SPLIT, ACROSS_TOP;
+        /** the bar at the TOP of its column(s) (under the band), not the foot */
+        val top: Boolean get() = this == ABOVE_CHAT || this == ABOVE_MAP || this == ACROSS_TOP
         /** the module whose column it sits in (null: off, across or split) */
         val column: HomeModule? get() = when (this) {
             UNDER_CHAT, ABOVE_CHAT -> HomeModule.CHAT
@@ -229,8 +231,10 @@ data class HomeLayout(
         fun withTop(b: Boolean): CastDock = when (column) {
             HomeModule.CHAT -> if (b) ABOVE_CHAT else UNDER_CHAT
             HomeModule.MAP -> if (b) ABOVE_MAP else UNDER_MAP
-            else -> this
+            else -> when (this) { ACROSS, ACROSS_TOP -> if (b) ACROSS_TOP else ACROSS; else -> this }
         }
+        /** the bar has an Above / Below edge to pick (a column's bar, or Across) */
+        val hasEdge: Boolean get() = column != null || this == ACROSS || this == ACROSS_TOP
         /** the bar in [c]'s column, keeping its edge (from Off, Across or Split: the foot) */
         fun withColumn(c: HomeModule): CastDock = when (c) {
             HomeModule.CHAT -> if (top) ABOVE_CHAT else UNDER_CHAT
@@ -268,7 +272,7 @@ data class HomeLayout(
         CastDock.OFF -> CastStripModel.Side.OFF
         CastDock.UNDER_CHAT, CastDock.ABOVE_CHAT -> if (chatSide == Side.LEFT) CastStripModel.Side.LEFT else CastStripModel.Side.RIGHT
         CastDock.UNDER_MAP, CastDock.ABOVE_MAP -> if (chatSide == Side.LEFT) CastStripModel.Side.RIGHT else CastStripModel.Side.LEFT
-        CastDock.ACROSS, CastDock.SPLIT -> CastStripModel.Side.BOTH
+        CastDock.ACROSS, CastDock.SPLIT, CastDock.ACROSS_TOP -> CastStripModel.Side.BOTH
     }
 
     /** the same placement fields (the legacy name ignored) */
@@ -306,13 +310,13 @@ data class HomeLayout(
         /** the legacy [name] a new and a migrated record carry (1517's Classic preset's; the JSON text of a Classic record unchanged) */
         const val LEGACY_CLASSIC = "Classic"
         /** a geometric side picked by an older route (Settings' old Left / Right, "Turn on" = Both) -> the dock it means NOW; [keepTop]
-         *  keeps a bar that was above its column above the new one */
+         *  keeps a bar that was above its column above the new one (a column's: Both stays Across at the foot, as it always meant) */
         fun dockOf(side: CastStripModel.Side, chatSide: Side, keepTop: Boolean = false): CastDock = when (side) {
             CastStripModel.Side.OFF -> CastDock.OFF
             CastStripModel.Side.BOTH -> CastDock.ACROSS
             CastStripModel.Side.LEFT -> if (chatSide == Side.LEFT) CastDock.UNDER_CHAT else CastDock.UNDER_MAP
             CastStripModel.Side.RIGHT -> if (chatSide == Side.LEFT) CastDock.UNDER_MAP else CastDock.UNDER_CHAT
-        }.withTop(keepTop)
+        }.let { if (it.column != null) it.withTop(keepTop) else it }
         /** EDIT TABS (the review): clock badge [key] shown on a tab whose own list is [mine] - exactly that list when it has one (Edit Home
          *  shows a fight tab's own list whatever Settings says, so the fight shows the same), else Settings' row ([settingsOn]: the Out
          *  of combat tab's badges) */

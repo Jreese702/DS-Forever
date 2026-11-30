@@ -2,6 +2,15 @@
 -- nbar1 (issue #195 "Adaptative layout for action bars port to main screen", the user 2026-11-12: a "Nintendo" choice next to On / Off /
 -- Dynamic for the top screen's action bar, DS Forever's Nintendo-layout bar REPLACING the stock one in the same spot, the live layer
 -- only, cooldown + charge sweeps by the duration-object route with a dim fallback): WC.nbar / WC.nbarSet, at "THE NINTENDO BAR" below.
+-- nbar37 THE CASTING OUTLINE, A THINNER CHARGE RING, A CAST NEVER CUT BY AUTO SHOT (fix/cast-glow; the user on 1.0.44: "on the not hold
+-- to cast buttons they don't glow at all when casting either and I want them to"; "Could we make the smaller hold to cast ring slightly
+-- thinner? It looks chunky"; the hunter: "when opening with my aimshot macro it also does an auto shot at the same time that it finishes
+-- his cast, but like it visually glitches and looks like it stops the cast when its still going"): (1) a Wings button whose spell (by
+-- id, else by icon) is being cast or channelled wears the takeover's gold checked ring (b.csel, NB.castMark) until the cast ends - set at
+-- once on the cast's own events, and the cast's spell id rides hudS.cs (`id`) for Home's buttons; (2) the charge ring's track
+-- NB.HOLD_RING_W (2.25) a side, was 3.5, its glow discs smaller in step; (3) noteCast ends the cast shown only on ITS OWN words: Auto
+-- Shot / Auto Attack / Shoot (the swing timer's) never, a word for another castGUID (or, with none, another spell) never - unless the
+-- shown cast is past its own end (never stuck). Plain textures of our own; nothing secure, no binding, no CVar.
 -- nbar36 THE 1546 MERGE OF fix/issue-636's nbar35 AND fix/castbar-feedback's cb18 (both changed this file): one tag above both;
 -- nbar35's Stance Bar trigger layer (NB.resolve, trigcd's places) and cb18's tap-to-cast feedback (castcd, castev, hudS.fs) kept
 -- as each branch had them - they share no function. Nothing else changed.
@@ -2447,7 +2456,13 @@ end
 -- UnitChannelInfo's 7th return, read through S() and compared after it), ce.h = 1 when a CHANNEL ended (its own finish).
 -- f-cast-name: cs.nm = the cast's name, cs.i = its icon (texture file ID), for the bar's centred name and its icon.
 local castNow, castEnd = nil, nil
+-- nbar37: the shown cast's castGUID (kept here, never on the wire: hudS.cs is castNow itself)
+local castGuid = nil
 WC.hudCastSeen, WC.hudCastDropped = 0, 0
+-- nbar37: the swing timer's spells - Auto Shot, Auto Attack, Shoot: their words never start or end the cast shown
+WC.autoShotIds = WC.autoShotIds or { [75] = true, [6603] = true, [5019] = true }
+WC.hudCastNow = function() return castNow end                      -- the off-device tests' handle (read only)
+WC.hudCastEnd = function() return castEnd end
 
 local function castTimes(fn)
     local st = SN(function() return select(4, fn("player")) end)
@@ -2455,8 +2470,11 @@ local function castTimes(fn)
     return st, en
 end
 
-local function noteCast(event)
+local function noteCast(event, guid, sid)
     local now = SN(GetTime) or 0
+    local g = realStr(SV(guid))
+    local id = SN(function() return sid end)
+    if id and WC.autoShotIds[id] then return end                      -- nbar37: the swing timer's, never the cast bar's
     if event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_DELAYED"
         or event == "UNIT_SPELLCAST_CHANNEL_START" or event == "UNIT_SPELLCAST_CHANNEL_UPDATE" then
         local ch = event:find("CHANNEL", 1, true) ~= nil
@@ -2485,8 +2503,16 @@ local function noteCast(event)
         if type(tx) == "string" then castNow.nm = realStr(tx)
         else castNow.nm = realStr(S(function() return (fn("player")) end)) end
         castNow.i = SN(function() return select(3, fn("player")) end)
+        -- nbar37: its spell (UnitCastingInfo's 9th / UnitChannelInfo's 8th return; plain for "player") for Home's casting outline, and
+        -- its castGUID (the event's) to tell its own words from another cast's
+        castNow.id = SN(function() return select(ch and 8 or 9, fn("player")) end)
+        castGuid = g
         castEnd = nil
     elseif not castNow then
+        return
+    elseif now < castNow.e + 0.5 and ((g and castGuid and g ~= castGuid) or (not (g and castGuid) and id and castNow.id and id ~= castNow.id)) then
+        -- nbar37 (the hunter's Aimed Shot opener with Auto Shot): a word for ANOTHER cast (its castGUID, or with none its spell) leaves
+        -- the one shown alone - while that one is still within its own time (past it, any word ends it: never stuck)
         return
     elseif event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED" then
         -- nbar18 (the top bar's review): a FAILED / INTERRUPTED of ANOTHER press while this cast runs (a spell pressed mid-cast: "Another
@@ -2866,7 +2892,7 @@ end
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar36", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar37", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -2914,7 +2940,10 @@ NB.HOLD_QCAP = 30
 -- nbar28: the game's checked gold (the casting ring's yellow), not nbar25's orange { 1, 0.78, 0.3 }
 NB.HOLD_GOLD, NB.HOLD_FULL, NB.HOLD_GLOW = { 0.965, 0.84, 0.22 }, { 1, 0.93, 0.5 }, { 0.965, 0.84, 0.22 }
 -- nbar28: the glow's three discs beyond the ring's track (units added to its size) and their share of the glow's alpha
-NB.HOLD_GLOW_ADD, NB.HOLD_GLOW_A = { 3, 6, 10 }, { 1, 0.55, 0.25 }
+NB.HOLD_GLOW_ADD, NB.HOLD_GLOW_A = { 2, 4, 6.5 }, { 1, 0.55, 0.25 }
+-- nbar37 (the user: "Could we make the smaller hold to cast ring slightly thinner? It looks chunky"): the ring's track a side (was 3.5:
+-- HOLD_R + 7 across), its glow discs above smaller in step (were + 3 / 6 / 10) and still starting at the track's edge
+NB.HOLD_RING_W = 2.25
 NB.HOLD_OUT = { [0] = { -1, -1 }, [1] = { -1, 1 }, [2] = { 1, 1 } }          -- by the drawn spot: up, left / down, right (y down)
 -- nbar31 THE HOLD MORPH: in / back (s; Home's HoldMorph.IN_MS / OUT_MS), the morph from which the checked face takes the look over,
 -- the tap's art this much smaller at the full morph
@@ -2959,7 +2988,7 @@ function NB.holdBadge(b)
     -- o'clock to the fire point (started once when it shows); the badge over its middle leaves a ring; "full" when charged
     local rg = CreateFrame("Frame", nil, b.top)
     pcall(rg.EnableMouse, rg, false)
-    rg:SetSize(NB.HOLD_R + 8, NB.HOLD_R + 8)
+    rg:SetSize(NB.HOLD_R + 2 * NB.HOLD_RING_W + 1, NB.HOLD_R + 2 * NB.HOLD_RING_W + 1)
     rg:SetPoint("CENTER", hb, "CENTER", 0, 0)
     pcall(function() rg:SetFrameLevel(b.top:GetFrameLevel() + 1) end)
     local function circled(t)
@@ -2975,7 +3004,7 @@ function NB.holdBadge(b)
     for i, add in ipairs(NB.HOLD_GLOW_ADD) do
         local g = rg:CreateTexture(nil, "BACKGROUND", nil, 1 - i)
         g:SetPoint("CENTER", rg, "CENTER", 0, 0)
-        g:SetSize(NB.HOLD_R + 7 + add, NB.HOLD_R + 7 + add)
+        g:SetSize(NB.HOLD_R + 2 * NB.HOLD_RING_W + add, NB.HOLD_R + 2 * NB.HOLD_RING_W + add)
         pcall(g.SetColorTexture, g, NB.HOLD_GLOW[1], NB.HOLD_GLOW[2], NB.HOLD_GLOW[3], 1)
         circled(g)
         rg.glows[i] = g
@@ -2983,7 +3012,7 @@ function NB.holdBadge(b)
     rg.glow = rg.glows[1]
     rg.trk = rg:CreateTexture(nil, "ARTWORK", nil, 0)
     rg.trk:SetPoint("CENTER", rg, "CENTER", 0, 0)
-    rg.trk:SetSize(NB.HOLD_R + 7, NB.HOLD_R + 7)
+    rg.trk:SetSize(NB.HOLD_R + 2 * NB.HOLD_RING_W, NB.HOLD_R + 2 * NB.HOLD_RING_W)
     pcall(rg.trk.SetColorTexture, rg.trk, 30 / 255, 22 / 255, 12 / 255, 0.45)
     circled(rg.trk)
     rg.cd = CreateFrame("Cooldown", nil, rg, "CooldownFrameTemplate")
@@ -3044,6 +3073,62 @@ function NB.holdBadge(b)
     hb:Hide()
     b.hb = hb
     return hb
+end
+-- nbar37 THE CASTING OUTLINE (the user: "on the not hold to cast buttons they don't glow at all when casting either and I want them
+-- to"): the button whose spell is the cast shown now (noteCast's castNow: by its spell id, else by its icon) wears the takeover's gold
+-- checked ring (the game's border-selected art at b.sz + 8; its fallbacks as b.hsel's) until the cast ends. A takeover's face keeps its
+-- own b.hsel (no second ring). Our own plain texture; shown / hidden only.
+function NB.castRing(b)
+    if b.csel then return b.csel end
+    local t = b.top:CreateTexture(nil, "OVERLAY", nil, 1)
+    t:SetPoint("CENTER", b, "CENTER", 0, 0)
+    t:SetSize(b.sz + 8, b.sz + 8)
+    if not NB.atlasOn(t, "gamepad-actionbar-" .. (b.circle and "circleslot" or "squareslot") .. "-border-selected") then
+        if NB.atlasOn(t, NB.ringAtlas(b.circle, "normal")) then
+            pcall(t.SetDesaturated, t, true)
+            pcall(t.SetVertexColor, t, 1, 0.86, 0.45)
+        else
+            -- a gold plate of the button's shape UNDER the well (the button's own BACKGROUND, below it): the gold shows only round it
+            t = b:CreateTexture(nil, "BACKGROUND", nil, -7)
+            t:SetPoint("CENTER", b, "CENTER", 0, 0)
+            t:SetSize(b.sz + 6, b.sz + 6)
+            pcall(t.SetColorTexture, t, 1, 0.86, 0.45, 0.9)
+            if b.circle then
+                local okM, m = pcall(function() return b:CreateMaskTexture() end)
+                if okM and type(m) == "table" then
+                    pcall(m.SetAllPoints, m, t)
+                    if pcall(m.SetTexture, m, NB.MASK_FILE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE") then pcall(t.AddMaskTexture, t, m) end
+                end
+            end
+        end
+    end
+    t:Hide()
+    b.csel = t
+    return t
+end
+-- the cast shown now is [sid]'s / [icon]'s
+function NB.castIs(sid, icon)
+    local c = castNow
+    if not c then return false end
+    local now = SN(GetTime) or 0
+    if c.e and now > c.e + 0.5 then return false end
+    if c.id and sid and c.id == sid then return true end
+    return c.i ~= nil and icon ~= nil and c.i == icon               -- (a macro's / an item's button; a talent's override: its picture)
+end
+function NB.castMark(b)
+    local on = b.kind ~= "empty" and b.kind ~= nil and NB.castIs(b.csid, b.cicon) and not (b.hto and NB.holdHere(b))
+    if on then
+        local t = NB.castRing(b)
+        if not t:IsShown() then t:Show() end
+        pcall(t.SetAlpha, t, 1)
+    elseif b.csel and b.csel:IsShown() then
+        b.csel:Hide()
+    end
+end
+function NB.castMarks()
+    local f = NB.f
+    if not (f and f.btn) then return end
+    for p = 1, 8 do pcall(NB.castMark, f.btn[p]) end
 end
 -- nbar25: the takeover's face and its golden ring shown / hidden together, at [a]
 function NB.holdFace(b, show, a)
@@ -4266,6 +4351,10 @@ function NB.refresh()
         -- glyph's red, b.range and the count as the spell the face shows (a takeover's: its hold spell's; NB.faceLook)
         pcall(NB.faceLook, b)
         b.kind = e.kind
+        -- nbar37: the spell the button casts now (its own, or a slot's) and its picture, for the casting outline
+        b.csid = (e.kind == "spell" and type(e.id) == "number" and e.id) or (e.kind == "slot" and e.d and spellIdOf(e.d)) or nil
+        b.cicon = (e.kind ~= "empty" and type(e.icon) == "number") and e.icon or nil
+        pcall(NB.castMark, b)
         NB.well(b, e.kind == "empty")                     -- nbar11: an empty slot wears its own art, its ring disabled
         NB.ring(b)
         if pic then if b.hb then b.hb:Hide() end b.hold = nil else pcall(NB.holdShow, b, set, page) end     -- nbar18: its hold spell
@@ -7012,7 +7101,7 @@ local function onLogin()
     requestState()
 end
 
-ev:SetScript("OnEvent", function(_, event, a1, a2)
+ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
     if event == "PLAYER_LOGIN" then
         onLogin()
     elseif event == "PLAYER_ENTERING_WORLD" then
@@ -7077,8 +7166,9 @@ ev:SetScript("OnEvent", function(_, event, a1, a2)
     elseif IS_UNIT[event] then
         if SV(a1) == "player" then
             local hadEnd = castEnd
-            local ok, err = pcall(noteCast, event)
+            local ok, err = pcall(noteCast, event, a2, a3)
             if not ok then noteError(err) end
+            if NB.built then pcall(NB.castMarks) end                    -- nbar37: the Wings' casting outline, at once
             if castNow and (event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START") then emitCastNow()
             else requestState() end
             -- the end mark (hudS.ce) lives 2 s: one more state doc then drops it

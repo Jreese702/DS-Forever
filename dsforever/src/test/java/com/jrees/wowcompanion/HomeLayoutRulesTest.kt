@@ -48,7 +48,7 @@ class HomeLayoutRulesTest {
 
     @Test fun everyLayoutIsValidInEveryState() {
         val all = HomeLayoutRules.all()
-        assertEquals("2 x 3 x 3 x 7 x 2 (Slots Grow / Same size) x 2 x 3 x 4", 6048, all.size)
+        assertEquals("2 x 3 x 3 x 8 (fix/cast-glow: Across at the top) x 2 (Slots Grow / Same size) x 2 x 3 x 4", 6912, all.size)
         val st = states()
         var n = 0
         val bad = ArrayList<String>()
@@ -506,7 +506,15 @@ class HomeLayoutRulesTest {
                 else { assertEquals(tag, 0f, party.l, 0.01f); assertEquals(tag, rightCol.r - 1f, party.r, 0.01f) }
                 assertEquals("$tag: its height as in its column", wellH, party.h, 0.01f)
                 val bare = S.places(l, HomeLayoutSolver.State()).boxes
-                if (dock.top) {
+                if (dock.top && cast == HomeLayout.CastDock.ACROSS_TOP) {
+                    // fix/cast-glow: Across at the top FIRST under the band (it goes up behind the band for a radial or a fight without
+                    // crossing the list), the list a gap under it, the columns under the list
+                    val bar = b.getValue(HomePart.STRIP)
+                    assertEquals("$tag: the bar under the band", 234f, bar.t, 0.01f)
+                    assertEquals("$tag: the list under the bar", bar.b + 8f, party.t, 0.01f)
+                    for (c in listOf(chat, map)) assertEquals("$tag: the columns under the list", party.b + PartyLayout.CHAT_GAP, c.t, 0.01f)
+                    for (pt in listOf(HomePart.CHAT, HomePart.MAP)) assertEquals("$tag: $pt's foot", bare.getValue(pt).b, b.getValue(pt).b, 0.01f)
+                } else if (dock.top) {
                     assertEquals("$tag: under the band", 234f, party.t, 0.01f)
                     for (c in listOf(chat, map)) assertTrue("$tag: the columns under it", c.t >= party.b + PartyLayout.CHAT_GAP - 0.01f)
                     if (!cast.top) { assertEquals(tag, party.b + PartyLayout.CHAT_GAP, chat.t, 0.01f); assertEquals(tag, party.b + PartyLayout.CHAT_GAP, map.t, 0.01f) }
@@ -530,7 +538,7 @@ class HomeLayoutRulesTest {
                 assertFalse(off.partyWide)
                 assertTrue(tag, off.boxes.getValue(HomePart.PARTY).w < 1240f * 0.75f)
             }
-        assertEquals(2 * 3 * 4 * 7, n)
+        assertEquals(2 * 3 * 4 * 8, n)
         // the takeover's rows (Party mode off in a fight) never span
         assertFalse(S.places(HomeLayout(), HomeLayoutSolver.State(takeover = true, party = HomeLayoutSolver.Party(PartyLayout.Mode.FIGHT_OFF, 3, false))).partyWide)
     }

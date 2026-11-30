@@ -222,6 +222,10 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     /** f-cast-name: the running cast's name (hudS.cs.nm, any player cast); kept through its finish. b-cast-bar-size (the user: "A
      *  except remove the icon from the bottom"): no spell icon anywhere, the name only */
     private var castName: String? = null
+    /** fix/cast-glow: the running cast's spell (hudS.cs.id, ActionBar nbar37; 0 = not said) and icon (hudS.cs.i; 0 = none): the
+     *  normal buttons' casting outline ([castOn]) */
+    private var castSpellId = 0
+    private var castIcon = 0
     /** the finish being played is a CHANNEL's (hudS.ce.h): the channel's full bar, glow and sparkles */
     private var finishChannel = false
     private var castEndSeen = Double.NaN
@@ -974,6 +978,22 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         return ref.stateId?.let { fightStates[it] } ?: neutralSt.also { it.reset() }
     }
     /** the game's checked ring round the slot at the canvas's centre (drawSlot's own, for the cache's face drawn over it) */
+    /** the game's checked ring (frame_*_selected, 4 units beyond the button) or its vector stand-in */
+    private fun checkedRing(c: Canvas, fr: FrameArt, cx: Float, cy: Float, sizeU: Float, half: Float, corner: Float, circle: Boolean) {
+        val sel = fr.selected
+        if (sel != null) drawCentered(c, sel, cx, cy, sizeU + 8f, sizeU + 8f)
+        else {
+            pStroke.color = RING_CHECKED; pStroke.strokeWidth = 1.5f * k
+            shape(c, cx, cy, half + 1.6f * k, corner * 1.2f, circle, pStroke)
+        }
+    }
+
+    /** fix/cast-glow: [b]'s spell is the cast running now (hudS.cs: its id, else its icon) */
+    private fun castOn(b: Btn, now: Long): Boolean {
+        if (castStartMs.isNaN() || now >= castEndMs + CAST_GRACE_MS) return false
+        return castMatch(if (b.k == "spell") b.id else 0, b.rk, b.icon, castSpellId, castIcon)
+    }
+
     private fun drawChecked(c: Canvas, circle: Boolean) {
         val fr = if (circle) ci else sq
         val sizeU = if (circle) 38f else 40f
@@ -1743,6 +1763,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
             castChannel = str(cs.opt("k")) == "h"; castStartMs = cs0 * 1000.0; castEndMs = cs1 * 1000.0
             castNi = ji(cs.opt("n"), 0) == 1
             castName = str(cs.opt("nm"))
+            castSpellId = ji(cs.opt("id"), 0); castIcon = ji(cs.opt("i"), 0)
             // b-cast-bar-late: the game's start lands; the predicted bar (if any) hands over; press -> real start, logged once
             val pressAt = predPressAt
             if (pressAt > 0L) {
@@ -2867,6 +2888,14 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
             drawMask(c, if (circle) maskCiWide else maskSqWide, cx, cy, Color.argb((pulse * 230f).toInt(), 255, 214, 60))
             next = 33L
         }
+        // fix/cast-glow (the user: "on the not hold to cast buttons they don't glow at all when casting either and I want them to"): the
+        // button whose spell is the cast running now wears hold to cast's casting gold - the checked ring (below) - over a steady soft
+        // gold glow behind it, until the cast ends
+        val castHere = !empty && b != null && castOn(b, now)
+        if (castHere) {
+            drawMask(c, if (circle) maskCiWide else maskSqWide, cx, cy, CAST_GLOW)
+            next = min(next, (castEndMs - now).toLong().coerceIn(16L, 1000L))
+        }
 
         // ---- well, or the empty slot's own art (SlotArt: D-pad arrow / face letter or shape)
         val slotArt = if (empty && hudPos) (if (pressed) aSlotP[pos] ?: aSlot[pos] else aSlot[pos]) else null
@@ -3052,14 +3081,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
                     shape(c, cx, cy, half - 1.8f * k, corner, circle, pStroke)
                 }
             }
-            if (st.chk == 1) {
-                val sel = fr.selected
-                if (sel != null) drawCentered(c, sel, cx, cy, sizeU + 8f, sizeU + 8f)
-                else {
-                    pStroke.color = RING_CHECKED; pStroke.strokeWidth = 1.5f * k
-                    shape(c, cx, cy, half + 1.6f * k, corner * 1.2f, circle, pStroke)
-                }
-            }
+            if (st.chk == 1 || castHere) checkedRing(c, fr, cx, cy, sizeU, half, corner, circle)
             if (glowing) {
                 val hv = fr.hover
                 if (hv != null) drawCentered(c, hv, cx, cy, sizeU, sizeU, (pulse * 255f).toInt())
@@ -4882,6 +4904,13 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     }
 
     companion object {
+        /** fix/cast-glow: a button casts the running cast - its spell (or its rank badge's override) is the cast's id, or (no id said, a
+         *  macro's / an item's button, a talent's override) its picture is the cast's icon */
+        fun castMatch(spell: Int, rk: Int, icon: Int, castId: Int, castIcon: Int): Boolean =
+            (castId > 0 && (spell == castId || rk == castId)) || (castIcon > 0 && icon == castIcon)
+        /** fix/cast-glow: the casting glow behind the button (the hold-to-cast casting gold, soft) and how long past the cast's end */
+        private val CAST_GLOW = Color.argb(150, 246, 214, 56)
+        private const val CAST_GRACE_MS = 150.0
         /** bright, unsaturated pixels -> red (by their brightness); everything else as it was */
         fun redLetter(src: Bitmap): Bitmap {
             val w = src.width; val h = src.height

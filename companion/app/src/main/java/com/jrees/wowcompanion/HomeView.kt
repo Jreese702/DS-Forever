@@ -529,8 +529,12 @@ class HomeView(
             val r = now[p] ?: continue
             if (halfOf(p, r, w) == half) col += v to r
         }
-        val parts = col.filter { it.first.visibility == View.VISIBLE }.map { (_, r) -> ClassSlot.Area(r.left, r.top, r.right, r.bottom) }
+        val parts0 = col.filter { it.first.visibility == View.VISIBLE }.map { (_, r) -> ClassSlot.Area(r.left, r.top, r.right, r.bottom) }
         val bb = barsBottom()                                                   // (feat/fight-castbar: under a Top-screen fight's strip)
+        // fix/cast-glow: Across at the top goes up behind the band (barLift): the column's area starts under the band, as with no bar
+        val lifts = views.mapNotNull { (p, v) -> barLift(p, now[p]).takeIf { it < 0f && v.visibility == View.VISIBLE }?.let { v to it } }
+        val parts = if (lifts.isEmpty() || parts0.isEmpty()) parts0
+            else parts0 + ClassSlot.Area(parts0.minOf { it.left }, bb + g, parts0.maxOf { it.right }, bb + g + 1f)
         // feat/radial-castbar: Across's bar (no column's) drops below the page when the wheel is smaller with it there - the wheel then
         // takes its column's own square, down to where the column ended (as with no bar); a wheel that fits above it leaves it be
         val across = acrossBox(now)
@@ -585,9 +589,9 @@ class HomeView(
         // drop (wheelPart) is left as it is
         val riding = col.map { it.first }
         // (fix/party-drop-wheels: the foot list over Across's bar with it, the same motion and distance)
-        val drops = if (!open || !classDrop) emptyList()
+        val drops = (if (!open || !classDrop) emptyList()
             else views.mapNotNull { (p, v) -> barDrop(p, now[p]).takeIf { it > 0f && v.visibility == View.VISIBLE && v !in riding }?.let { v to it } } +
-                listOfNotNull(pd.takeIf { it > 0f }?.let { partyView as View to it })
+                listOfNotNull(pd.takeIf { it > 0f }?.let { partyView as View to it })) + (if (open) lifts.filter { it.first !in riding } else emptyList())
         if (!open && barsBack) partyRiding = false
         val back = if (!barsBack) emptyList()
             else strips.filter { it !in riding && (it.translationY != 0f || it.translationX != 0f) }.map { it as View to 0f } +
@@ -651,7 +655,13 @@ class HomeView(
      *  it, a top bar (Above the chat / the map) UP behind the grown band, which a drop swept down across the page over the radial */
     private fun barDrop(p: Part, r: RectF?): Float =
         if (r == null || laidHidden || (p != Part.STRIP && p != Part.CAST2)) 0f
-        else HomeSlide.barDrop(true, halfOf(p, r, width.toFloat()), r.top, frameH)
+        else HomeSlide.barDrop(true, halfOf(p, r, width.toFloat()), r.top, frameH, laidAcrossTop)
+    /** fix/cast-glow: how far UP part [p] laid at [r] goes for an open radial (Across at the top: HomeSlide.barLift), 0 = none */
+    private fun barLift(p: Part, r: RectF?): Float =
+        if (r == null || laidHidden || (p != Part.STRIP && p != Part.CAST2)) 0f
+        else HomeSlide.barLift(true, halfOf(p, r, width.toFloat()), r.top, r.bottom, UiKit.MODULE_GAP, laidAcrossTop)
+    /** fix/cast-glow: the bar laid is Across at the top (one bar of no column, under the band) */
+    private val laidAcrossTop: Boolean get() = laidTop && laidSide == CastStripModel.Side.BOTH && !laidSplit
     /** feat/radial-castbar: the box of the bar of no column (Across) laid on the page as [places] has it - the one a radial may ask to
      *  drop ([barDrop]); null = none there (Off, a column's bar, Split's halves - but those under Party mode's full-width foot list,
      *  [laidSplitUnderList] - slid away for a fight) */
@@ -681,7 +691,8 @@ class HomeView(
     private fun barAwaySync(places: Map<Part, RectF> = now) {
         // (the pause wheel's / the target radial's full slide: Across's bar always drops, pauseSlide)
         val drop = wheelOpen && wheelDrop || classOpen && classDrop || pauseT > 0f && (pauseSide > 0f && lbDrop || pauseSide <= 0f)
-        for ((p, v) in views) if (v is CastStripView) v.away = drop && barDrop(p, places[p]) > 0f
+        val anyOpen = wheelOpen || classOpen || pauseT > 0f
+        for ((p, v) in views) if (v is CastStripView) v.away = drop && barDrop(p, places[p]) > 0f || anyOpen && barLift(p, places[p]) < 0f
     }
     /**
      * the middle wheel's square for the page laid as [places]: as tall as the space under the bars allows (the user on test18: "I want
@@ -799,7 +810,8 @@ class HomeView(
                 .setInterpolator(Motion.curve()).withLayer()
             // feat/radial-castbar: Across's bar (no column's) slides down out of the way on the same motion, back up on the close
             if (p == Part.STRIP || p == Part.CAST2) {
-                val dy = if (open && wheelDrop) barDrop(p, r) else 0f
+                val lf = barLift(p, r)                                      // fix/cast-glow: Across at the top: up behind the band
+                val dy = if (open && lf < 0f) lf else if (open && wheelDrop) barDrop(p, r) else 0f
                 val below = (now[p]?.top ?: v.top.toFloat()) + v.translationY >= frameH - 0.5f
                 // a bar coming back up from below the page (a fight's end: wheelRefit) under the open wheel stays below it
                 if (dy > 0f && below) v.translationY = dy
@@ -912,7 +924,8 @@ class HomeView(
             val v = views[p] ?: continue
             val r = now[p] ?: continue
             val below = r.top + v.translationY >= frameH - 0.5f
-            val y = if (drop) slideDrop(p, r) * ee else if (!settled && below) v.translationY.also { if (it > 0f) down = true } else 0f
+            val lf = barLift(p, r)                                          // fix/cast-glow: Across at the top: up behind the band
+            val y = if (lf < 0f) lf * ee else if (drop) slideDrop(p, r) * ee else if (!settled && below) v.translationY.also { if (it > 0f) down = true } else 0f
             val half = halfOf(p, r, w)
             val x = if (half == HomeSlide.Half.NONE) v.translationX else HomeSlide.dx(half, lbPushL, lbPushR)
             if (v.translationX != x || v.translationY != y) { v.animate().cancel(); v.translationX = x; v.translationY = y }
@@ -3366,7 +3379,9 @@ class HomeView(
                 // (a bar still on its way back from a wheel just closed - its animator - is stopped: this slide places it now)
                 if (t > 0f) v.animate().cancel()
                 val dy = slideDrop(p, r)
-                if (dy > 0f || r != null && laidSide == CastStripModel.Side.BOTH && !laidSplit) {
+                val lf = barLift(p, r)                                      // fix/cast-glow: Across at the top: up behind the band
+                if (lf < 0f) { v.translationX = 0f; v.translationY = if (t <= 0f) 0f else lf * pauseDropK }
+                else if (dy > 0f || r != null && laidSide == CastStripModel.Side.BOTH && !laidSplit) {
                     val to = dy * pauseDropK
                     val at = y0.coerceAtLeast(0f)
                     v.translationX = 0f
@@ -3399,7 +3414,7 @@ class HomeView(
                 // way on the sides' curve when the picture needs the room (lbFit), so it keeps its full size
                 // (a bar still on its way back from a wheel just closed - its animator - is stopped: this slide places it now)
                 if (bar && t > 0f) v.animate().cancel()
-                v.translationY = if (lbDrop) slideDrop(p, r) * ee else 0f
+                v.translationY = if (bar && barLift(p, r) < 0f) barLift(p, r) * ee else if (lbDrop) slideDrop(p, r) * ee else 0f
                 // fix/party-drop-wheels: the foot list over Across's bar ([pauseParty]) never sideways here: it stays with the bar when the
                 // picture fits over both, else goes straight down below the page with it on the sides' curve ([lbFit])
                 if (p == Part.PARTY && pauseParty) {
@@ -6655,7 +6670,13 @@ internal object HomeSlide {
      * (0 here: its side slide), one already below the page (hidden for a fight) stays. The radial then takes its size with no bar there
      * (the middle wheel, the LB picture: down to the page's foot; a class wheel: its column's own square). 0 for any other part.
      */
-    fun barDrop(strip: Boolean, half: Half, top: Float, h: Float): Float = if (strip && half == Half.NONE && top < h) h - top else 0f
+    fun barDrop(strip: Boolean, half: Half, top: Float, h: Float, atTop: Boolean = false): Float =
+        if (strip && !atTop && half == Half.NONE && top < h) h - top else 0f
+    /** fix/cast-glow (Across at the top, HomeLayout.CastDock.ACROSS_TOP: [atTop]): that bar of no column, laid [top] .. [bottom] right
+     *  under the band, goes UP behind the band for every radial (where Hide in combat lays it: CastStripModel.hiddenAbove, [gap] over the
+     *  columns' top) - the radials, which stand under the band, keep their full size; negative (up), 0 = not such a bar */
+    fun barLift(strip: Boolean, half: Half, top: Float, bottom: Float, gap: Float, atTop: Boolean): Float =
+        if (strip && atTop && half == Half.NONE && bottom > 0f) -(bottom - top + gap) else 0f
     /** the foot a radial may reach with Across's bar staying at [barTop] (a gap over it); none ([barTop] null) = the page's foot */
     fun stayFoot(barTop: Float?, h: Float, gap: Float): Float = if (barTop == null) h - gap else minOf(h - gap, barTop - gap)
     /**

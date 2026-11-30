@@ -82,12 +82,18 @@ class HomeMenusFitTest {
     /** the band and feat/fight-castbar's fight strip (its line): never a column's part, they stay put (HomeView.bandPart; the 1523 merge) */
     private fun band(p: HomePart) = p == HomePart.BARS || p == HomePart.FIGHT_CAST
     /** feat/radial-castbar: how far [part] drops for an open radial that asked for the room (Across's bar below the page), as HomeView.barDrop */
-    private fun drop(pg: Page, part: HomePart, b: HomeLayoutSolver.Box) = HomeSlide.barDrop(bar(part), pg.half(part, b), b.t, pg.s.h)
+    private fun drop(pg: Page, part: HomePart, b: HomeLayoutSolver.Box) =
+        HomeSlide.barDrop(bar(part), pg.half(part, b), b.t, pg.s.h, pg.l.cast == HomeLayout.CastDock.ACROSS_TOP)
     /** a part as drawn under an open radial: by its half ([pl] / [pr]) and, [dropped], its drop; a full-screen module keeps its own place */
     private fun drawn(pg: Page, part: HomePart, b: HomeLayoutSolver.Box, pl: Float, pr: Float, dropped: Boolean): HomeLayoutSolver.Box? {
         if (!bar(part) && HomeSlide.fullWidth(b.l, b.r, W, G)) return null
-        return moved(b, HomeSlide.dx(pg.half(part, b), pl, pr), if (dropped) drop(pg, part, b) else 0f)
+        return moved(b, HomeSlide.dx(pg.half(part, b), pl, pr), (if (dropped) drop(pg, part, b) else 0f) + lift(pg, part, b))
     }
+    /** fix/cast-glow: how far UP [part] goes for any open radial (Across at the top: up behind the band), as HomeView.barLift */
+    private fun lift(pg: Page, part: HomePart, b: HomeLayoutSolver.Box) =
+        if (pg.r.castHidden) 0f else HomeSlide.barLift(bar(part), pg.half(part, b), b.t, b.b, G, pg.l.cast == HomeLayout.CastDock.ACROSS_TOP)
+    /** fix/cast-glow: a top Across bar on the page lifts for the radials (the class wheel's column then starts under the band) */
+    private fun lifts(p: Page): Boolean = p.shown.any { (part, b) -> lift(p, part, b) < 0f }
     private fun overlap(a: HomeLayoutSolver.Box, b: HomeLayoutSolver.Box) =
         a.l < b.r - 0.5f && b.l < a.r - 0.5f && a.t < b.b - 0.5f && b.t < a.b - 0.5f
     /** the bar of no column (Across) on the page, the one a radial may ask to drop (HomeView.acrossBox) */
@@ -154,8 +160,10 @@ class HomeMenusFitTest {
     /** a class wheel's square as HomeView.classLayerShow takes it (its column's parts; down to Across's foot when that bar drops for it) */
     private fun classSlot(p: Page, left: Boolean): Pair<ClassSlot.Slot, Boolean> {
         val want = if (left) HomeSlide.Half.LEFT else HomeSlide.Half.RIGHT
-        val col = p.r.boxes.filter { (part, b) -> !band(part) && part != HomePart.AURAS && p.half(part, b) == want }
+        val col0 = p.r.boxes.filter { (part, b) -> !band(part) && part != HomePart.AURAS && p.half(part, b) == want }
             .values.map { ClassSlot.Area(it.l, it.t, it.r, it.b) }
+        // (fix/cast-glow, as HomeView.classLayerShow: Across at the top lifted, the column's area starts under the band)
+        val col = if (!lifts(p) || col0.isEmpty()) col0 else col0 + ClassSlot.Area(col0.minOf { it.left }, p.bb + G, col0.maxOf { it.right }, p.bb + G + 1f)
         val a = across(p)
         // (the 1523 merge, as HomeView.classLayerShow: a full-width party list cuts the column - its part under a top list, over a foot one)
         val pw = p.wide
@@ -228,7 +236,7 @@ class HomeMenusFitTest {
             val sq = HomeLayoutSolver.Box(sl.left, sl.top, sl.left + sl.side, sl.top + sl.side)
             for ((part, b) in p.shown) if (bar(part)) {
                 val away = if (p.half(part, b) == want) ClassSlot.away(left, b.l, b.r, W, G) else 0f
-                val mv = moved(b, away, if (dropped) drop(p, part, b) else 0f)
+                val mv = moved(b, away, (if (dropped) drop(p, part, b) else 0f) + lift(p, part, b))
                 if (overlap(mv, sq) && bad.size < 12) bad += "${p.l} / ${p.s} ${if (left) "LB+LT" else "RB+RT"}: $part $mv covers the wheel $sq"
             }
         }
@@ -402,11 +410,17 @@ class HomeMenusFitTest {
             val t = Page(p.l.copy(cast = p.l.cast.withTop(false)), p.s, S.places(p.l.copy(cast = p.l.cast.withTop(false)), p.s))
             val line = p.line()
             assertEquals("${p.l} / ${p.s} (${line})", lb(t).first, lb(p).first)
-            // the top bar goes with its column (shown), no column's when hidden
+            // the top bar goes with its column (shown), no column's when hidden; fix/cast-glow: Across at the top is no column's - it
+            // goes up behind the band for a radial
             val strip = p.r.boxes.getValue(HomePart.STRIP)
-            val col = p.r.boxes.getValue(if (p.l.cast.column == HomeModule.CHAT) HomePart.CHAT else HomePart.MAP)
-            if (!p.r.castHidden) assertEquals(p.half(HomePart.CHAT, col), p.half(HomePart.STRIP, strip))
-            else assertTrue(HomePart.STRIP !in p.shown)
+            if (p.r.castHidden) assertTrue(HomePart.STRIP !in p.shown)
+            else if (p.l.cast == HomeLayout.CastDock.ACROSS_TOP) {
+                assertEquals(HomeSlide.Half.NONE, p.half(HomePart.STRIP, strip))
+                assertEquals("${p.l}: up behind the band", -(strip.h + G), lift(p, HomePart.STRIP, strip), 0.01f)
+            } else {
+                val col = p.r.boxes.getValue(if (p.l.cast.column == HomeModule.CHAT) HomePart.CHAT else HomePart.MAP)
+                assertEquals(p.half(HomePart.CHAT, col), p.half(HomePart.STRIP, strip))
+            }
             n++
         }
         assertTrue(n > 600 * 5)

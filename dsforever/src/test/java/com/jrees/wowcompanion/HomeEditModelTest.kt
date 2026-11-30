@@ -226,8 +226,10 @@ class HomeEditModelTest {
                 val back = ArrayList<HomeLayout.CastDock>()
                 while (true) { back += b.draft.cast; if (b.press("PADDUP").isEmpty()) break }
                 assertEquals("$start $side: Up retraces Down", way.reversed(), back.dropLast(back.size - way.size))
+                // fix/cast-glow: the ladder's top is Across at the top (full width); Down from it: above the column it came up from
+                assertEquals("$start $side: up to Across at the top", HomeLayout.CastDock.ACROSS_TOP, b.draft.cast)
                 b.press("PADDDOWN")
-                assertEquals("$start $side: and Down again", start.withTop(false), b.draft.cast)
+                assertEquals("$start $side: and Down again", start.withTop(true), b.draft.cast)
             }
         // a bar that never sat in a column (saved Across): Up goes under the chat
         val a = model(saved = classic.copy(cast = HomeLayout.CastDock.ACROSS), start = EditStop.CAST)
@@ -248,14 +250,16 @@ class HomeEditModelTest {
         assertNull(m.lifted); assertEquals(EditStop.QUEST, m.cursor)
         val b = model(start = EditStop.CAST)
         b.press("PAD1")
-        // the bar's ladder, no wrap: Above x <-> Under x <-> Across <-> Split
+        // the bar's ladder, no wrap: Across at the top (fix/cast-glow) <-> Above x <-> Under x <-> Across <-> Split
         val seen = ArrayList<HomeLayout.CastDock>()
         repeat(3) { b.press("PADDDOWN"); seen += b.draft.cast }
         assertEquals(listOf(HomeLayout.CastDock.ACROSS, HomeLayout.CastDock.SPLIT, HomeLayout.CastDock.SPLIT), seen)
         assertEquals("the foot of the ladder: no move", emptyList<HomeEditModel.Fx>(), b.press("PADDDOWN"))
         seen.clear()
         repeat(4) { b.press("PADDUP"); seen += b.draft.cast }
-        assertEquals(listOf(HomeLayout.CastDock.ACROSS, HomeLayout.CastDock.UNDER_CHAT, HomeLayout.CastDock.ABOVE_CHAT, HomeLayout.CastDock.ABOVE_CHAT), seen)
+        assertEquals(listOf(HomeLayout.CastDock.ACROSS, HomeLayout.CastDock.UNDER_CHAT, HomeLayout.CastDock.ABOVE_CHAT, HomeLayout.CastDock.ACROSS_TOP), seen)
+        b.press("PADDDOWN")
+        assertEquals("Down from the top's Across: above the column it came up from", HomeLayout.CastDock.ABOVE_CHAT, b.draft.cast)
         b.press("PADDRIGHT")
         assertEquals("Right = the right column's dock (the map's), the edge kept", HomeLayout.CastDock.ABOVE_MAP, b.draft.cast)
         b.press("PADDDOWN")
@@ -263,7 +267,7 @@ class HomeEditModelTest {
         b.press("PADDUP"); b.press("PADDLEFT")
         assertEquals(HomeLayout.CastDock.ABOVE_CHAT, b.draft.cast)
         // the arrows show only real moves (nextDock null at the ladder's ends)
-        assertEquals(null, b.nextDock(EditStop.CAST, b.draft, -1, horizontal = false))
+        assertEquals(null, b.nextDock(EditStop.CAST, b.draft.copy(cast = HomeLayout.CastDock.ACROSS_TOP), -1, horizontal = false))
         assertEquals(null, b.nextDock(EditStop.CAST, b.draft.copy(cast = HomeLayout.CastDock.SPLIT), 1, horizontal = false))
         // across a swap the bar keeps its module and its edge (Above map stays above the map)
         val sw = b.draft.copy(cast = HomeLayout.CastDock.ABOVE_MAP).swapped()
@@ -289,10 +293,11 @@ class HomeEditModelTest {
         assertEquals(HomeLayout.CastDock.ABOVE_CHAT, m.draft.cast)
         rows = HomeWidgetMenus.rows(EditStop.CAST, m.draft, v)
         assertEquals("Chat", rows.first { it.key == HomeEditModel.K_CAST_EDGE }.label)
-        // Across: no edge row (Across and Split stay at the foot)
+        // Across keeps the edge (fix/cast-glow: Across at the top, full width); Split has no edge row (it stays at the foot)
         m.menuTouch(rows.indexOfFirst { it.key == HomeEditModel.K_PLACE }, HomeWidgetMenus.CAST_DOCKS.indexOf(HomeLayout.CastDock.ACROSS), rows)
-        assertEquals(HomeLayout.CastDock.ACROSS, m.draft.cast)
-        assertTrue(HomeWidgetMenus.rows(EditStop.CAST, m.draft, v).none { it.key == HomeEditModel.K_CAST_EDGE })
+        assertEquals(HomeLayout.CastDock.ACROSS_TOP, m.draft.cast)
+        assertEquals("Across", HomeWidgetMenus.rows(EditStop.CAST, m.draft, v).first { it.key == HomeEditModel.K_CAST_EDGE }.label)
+        assertTrue(HomeWidgetMenus.rows(EditStop.CAST, m.draft.copy(cast = HomeLayout.CastDock.SPLIT), v).none { it.key == HomeEditModel.K_CAST_EDGE })
         assertTrue(HomeWidgetMenus.rows(EditStop.CAST, m.draft.copy(cast = HomeLayout.CastDock.OFF), v).none { it.key == HomeEditModel.K_CAST_EDGE })
         // removed above the chat, "+" brings it back above the chat
         val r = model(saved = classic.copy(cast = HomeLayout.CastDock.ABOVE_CHAT), start = EditStop.CAST)
@@ -309,9 +314,9 @@ class HomeEditModelTest {
         // straight up the chat's column into its upper half: above the chat
         m.dragMove(bar.cx, 300f, 0L, geo); m.dragTick(100L)
         assertEquals(HomeLayout.CastDock.ABOVE_CHAT, m.draft.cast)
-        // along the top into the middle third: never Across (that is the foot's), the edge and the column kept
+        // along the top into the middle third: Across at the TOP (fix/cast-glow: full width on the top half), never the foot's
         m.dragMove(630f, 300f, 200L, geo); m.dragTick(300L)
-        assertEquals(HomeLayout.CastDock.ABOVE_CHAT, m.draft.cast)
+        assertEquals(HomeLayout.CastDock.ACROSS_TOP, m.draft.cast)
         // over the map, still high: above the map
         m.dragMove(1100f, 300f, 400L, geo); m.dragTick(500L)
         assertEquals(HomeLayout.CastDock.ABOVE_MAP, m.draft.cast)
@@ -321,21 +326,64 @@ class HomeEditModelTest {
         // the middle third of the lower half: Across
         m.dragMove(630f, 860f, 800L, geo); m.dragTick(900L)
         assertEquals(HomeLayout.CastDock.ACROSS, m.draft.cast)
-        // after 1518 ("Why can't I move ... the tap to cast to the top?"): from Across, straight up in the middle: the top of the column
-        // it last sat in (the map's here), never Across sliding back
+        // after 1518 ("Why can't I move ... the tap to cast to the top?"): from Across, straight up in the middle: the top - fix/cast-glow:
+        // full width there (Across at the top), never Across sliding back
         m.dragMove(630f, 300f, 1000L, geo); m.dragTick(1100L)
-        assertEquals(HomeLayout.CastDock.ABOVE_MAP, m.draft.cast)
+        assertEquals(HomeLayout.CastDock.ACROSS_TOP, m.draft.cast)
         m.dragEnd(630f, 300f, 1110L, geo)
         assertNull(m.lifted)
-        // a bar saved Across that never sat in a column: up in the middle = above the chat; Split's too
+        // a bar saved Across that never sat in a column: up in the middle = Across at the top (fix/cast-glow); Split's too
         for (from in listOf(HomeLayout.CastDock.ACROSS, HomeLayout.CastDock.SPLIT)) {
             val a = model(saved = classic.copy(cast = from), start = EditStop.CAST)
             val box = stops(a.draft).getValue(EditStop.CAST)
             a.dragStart(EditStop.CAST, 620f, (box.t + box.b) / 2f, box)
             a.dragMove(620f, 300f, 0L, geo)
             a.dragEnd(620f, 300f, 10L, geo)
-            assertEquals("$from dragged straight up", HomeLayout.CastDock.ABOVE_CHAT, a.draft.cast)
+            assertEquals("$from dragged straight up", HomeLayout.CastDock.ACROSS_TOP, a.draft.cast)
         }
+    }
+
+    /** fix/cast-glow (the user on 1.0.44: "the tap to cast bar won't let me make it full sized on the top half of the screen? Only half?"):
+     *  on the top half the bar lay only Above chat / Above map - one column wide; Across (full width) was the foot's alone. Now Across has
+     *  its Above / Below row as a column's bar has, and the drag's middle third of the upper half lays it full width at the top */
+    @Test fun theBarGoesFullWidthOnTheTopHalf() {
+        val v = HomeWidgetMenus.Values()
+        val m = model(saved = classic.copy(cast = HomeLayout.CastDock.ACROSS), start = EditStop.CAST)
+        val rows = HomeWidgetMenus.rows(EditStop.CAST, m.draft, v)
+        val edge = rows.indexOfFirst { it.key == HomeEditModel.K_CAST_EDGE }
+        assertTrue("Across has the Above / Below row", edge >= 0)
+        m.openMenu(EditStop.CAST)
+        m.menuTouch(edge, 0, rows)
+        fun fullOnTop(l: HomeLayout, what: String) {
+            val st = stops(l)
+            val bar = st.getValue(EditStop.CAST)
+            val chat = st.getValue(EditStop.CHAT); val map = st.getValue(EditStop.MAP)
+            assertEquals("$what: full width (gap to gap)", 1240f - 16f, bar.w, 0.5f)
+            assertTrue("$what: on the top half ($bar)", (bar.t + bar.b) / 2f < 467f)
+            assertTrue("$what: over both columns (chat ${chat.t}, map ${map.t}, bar ${bar.b})", chat.t >= bar.b && map.t >= bar.b)
+            assertTrue("$what: a valid page", HomeLayoutRules.valid(HomeLayoutRules.shown(l), HomeLayoutSolver.State(card = true, cardH = 118f)))
+        }
+        fullOnTop(m.draft, "Across, edge Above")
+        val again = HomeWidgetMenus.rows(EditStop.CAST, m.draft, v)
+        assertEquals("Place still says Across", HomeWidgetMenus.CAST_DOCKS.indexOf(HomeLayout.CastDock.ACROSS), again.first { it.key == HomeEditModel.K_PLACE }.picked)
+        assertEquals("the edge row says Above", 0, again.first { it.key == HomeEditModel.K_CAST_EDGE }.picked)
+        // the edge row's Below: back at the foot
+        m.menuTouch(again.indexOfFirst { it.key == HomeEditModel.K_CAST_EDGE }, 1, again)
+        assertEquals(HomeLayout.CastDock.ACROSS, m.draft.cast)
+        // dragged from under the chat into the middle third of the upper half: full width at the top
+        val d = model(start = EditStop.CAST)
+        val box = stops(classic).getValue(EditStop.CAST)
+        d.dragStart(EditStop.CAST, box.cx, (box.t + box.b) / 2f, box)
+        d.dragMove(630f, 300f, 0L, geo); d.dragTick(100L)
+        d.dragEnd(630f, 300f, 110L, geo)
+        fullOnTop(d.draft, "dragged to the top middle")
+        // and back over the chat's column, still high: above the chat (one column)
+        val e = model(saved = d.draft, start = EditStop.CAST)
+        val eb = stops(d.draft).getValue(EditStop.CAST)
+        e.dragStart(EditStop.CAST, 630f, (eb.t + eb.b) / 2f, eb)
+        e.dragMove(150f, 300f, 0L, geo); e.dragTick(100L)
+        e.dragEnd(150f, 300f, 110L, geo)
+        assertEquals(HomeLayout.CastDock.ABOVE_CHAT, e.draft.cast)
     }
 
     @Test fun ySizesTheSelectedWidget() {

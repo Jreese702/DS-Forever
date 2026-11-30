@@ -169,7 +169,7 @@ class CastBarFeedbackShotsTest {
         val f6 = count(st, r(6), 4f, red) - count(plain, r(6), 4f, red)
         chk("refused after the tap: a red flash (+$f6 red px)", f6 > 300)
         val o7 = count(st, r(7), 8f, gold) - count(plain, r(7), 8f, gold)
-        chk("gone off after the tap: a gold pulse (+$o7 gold px)", o7 > 250)
+        chk("gone off after the tap (an instant): its gold outline (+$o7 gold px)", o7 > 250)
         assertTrue("${bad.size} of 10 states unread:\n" + bad.joinToString("\n"), bad.isEmpty())
     }
 
@@ -192,11 +192,15 @@ class CastBarFeedbackShotsTest {
         assertTrue(fb.look(0, 2500L).casting)
         assertEquals(0.5f, fb.look(0, 2600L).castFrac, 0.02f)
         fb.note(ev("""{"type":"castev","e":"ok","s":[1]}"""), 4100L)
+        // fix/cast-glow (the user: "I didn't expect it to do a burst of gold when it casts"): the outline goes with the cast, no burst
         val l = fb.look(0, 4100L)
-        assertFalse(l.casting); assertEquals(1f, l.pulse, 0.01f)
-        assertEquals(0f, fb.look(0, 4100L + CastStripModel.PULSE_MS).pulse, 0.01f)
+        assertFalse(l.casting); assertFalse(l.blink); assertTrue(l.idle)
+        fb.tapped(0, 5000L)
+        fb.note(ev("""{"type":"castev","e":"ok","s":[1]}"""), 5050L)
+        assertTrue("an instant: its moment's outline", fb.look(0, 5060L).blink)
+        assertFalse(fb.look(0, 5050L + CastStripModel.INSTANT_MS).blink)
         fb.note(ev("""{"type":"castev","e":"ok","s":[1]}"""), 9000L)
-        assertEquals("a later cast from elsewhere: no pulse", 0f, fb.look(0, 9000L).pulse, 0.01f)
+        assertFalse("a later cast from elsewhere: nothing", fb.look(0, 9000L).blink)
     }
 
     @Test fun castIdsAndShades() {
