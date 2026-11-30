@@ -2515,6 +2515,9 @@ class HomeView(
     /** every CURRENT `castcd` (ActionBar cb1, the whole state): the slots' sweeps on the app's clock */
     fun onCastCd(m: Map<Int, PadMapModel.FaceCd>) { for (st in strips) st.onCd(m) }
 
+    /** cb18: every CURRENT `castev` (ActionBar cb18): the slots' cast feedback (the pulse, the refused flash, the casting ring) */
+    fun onCastEv(ev: CastStripModel.CastEv) { for (st in strips) st.onCastEv(ev) }
+
     /**
      * THE BAR IN A FIGHT (Settings > Tap-to-cast bar > In combat; the user 2026-11-13: "a settings toggle to make them Hide/stay in
      * combat", Hide the default): the fight is Home's own ([fightShown]: the takeover with Party mode off, the grow's fight with it on).

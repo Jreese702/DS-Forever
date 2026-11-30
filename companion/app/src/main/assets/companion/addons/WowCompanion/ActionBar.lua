@@ -2,6 +2,9 @@
 -- nbar1 (issue #195 "Adaptative layout for action bars port to main screen", the user 2026-11-12: a "Nintendo" choice next to On / Off /
 -- Dynamic for the top screen's action bar, DS Forever's Nintendo-layout bar REPLACING the stock one in the same spot, the live layer
 -- only, cooldown + charge sweeps by the duration-object route with a dim fallback): WC.nbar / WC.nbarSet, at "THE NINTENDO BAR" below.
+-- nbar36 THE 1546 MERGE OF fix/issue-636's nbar35 AND fix/castbar-feedback's cb18 (both changed this file): one tag above both;
+-- nbar35's Stance Bar trigger layer (NB.resolve, trigcd's places) and cb18's tap-to-cast feedback (castcd, castev, hudS.fs) kept
+-- as each branch had them - they share no function. Nothing else changed.
 -- nbar35 THE STANCE BAR'S LAYER IN A FORM (issue 636, a Druid on 1.0.43: "ZR+X and ZR+Up: show the Caster spells, or nothing"): in a
 -- fight in a form, a trigger layer the game's Stance Bar lies over (GamepadStanceBarOverride: the live layer's override "stance") shows
 -- the form's own entry for the place, else the form bar's own slot - never the caster's In-combat entry there, which the router does
@@ -13,6 +16,11 @@
 -- on its spell's duration object, an action slot falling back to its spell's), and `castcd` for every tap-to-cast kind that casts a
 -- spell - a macro (the spell it casts now), a mount (its summon spell), a pet's spell (the pet bar's plain read, its own cast) - at
 -- "cb17". Read-only reads; no attribute, binding, macro or CVar; no cooldown seconds in any secure row's key.
+-- cb18 THE TAP-TO-CAST BAR'S CAST FEEDBACK (the 1545 hunter: "After using rapid fire from my in combat tap to cast it did not show the
+-- cooldown, and it was not even obvious that the spell had been cast. For others there's no like low mana indicator or casting
+-- indicator"): castcd's length for a spell never cast out of a fight from its tooltip (read out of a fight, prefetched; trigcd's rules),
+-- a cast's override id matched, the document `castev` (the slots' start / ok / fail / cut / stop and the slots being cast now) and the
+-- bar's spells in hudS.fs (their usable / power / range by spell id). At "cb18" in THE TAP-TO-CAST BAR. Read only, nothing written.
 -- nbar33 THE USER'S PICKS ON nbar32 (2026-11-28): (1) "match the bottom" - the same button held again while its takeover has the face:
 -- the badge comes back to its corner (its size, alpha 1, brown) with its filling ring (b.hpeel; the face stays), and at the fill it
 -- runs the morph into the face again (b.hbm: the badge's own clock, the face untouched); (2) the ring FADES OUT quickly as it grows -
@@ -1140,7 +1148,7 @@ end
 -- party set is never armed and a party-layer edit is refused "cb-phidden"; the party slots are KEPT (the D5 rule). The document says
 -- `p` (the party slots, their cells 17-24 while built), `ps` = 1 while Bar in Party mode is on, `pl` = 1 (this add-on has the layer).
 do
-local CBV = "cb17"     -- cb17 EVERY KIND'S COOLDOWN (issues 602 / 630): castcd for a macro's spell, a mount's summon spell and a pet's spell (the pet bar's plain read; its cast landing on the pet's UNIT_SPELLCAST_SUCCEEDED) as for a spell; cb16 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() put castBar / castBarFight / castBarParty under "Name-?"): cbWho() is Safety k6's WC.charKey(), nil until the realm is known; cb15 THE PARTY MODE LAYER (header: castBarParty, 25 cells, the secure Party > In combat > own swap, unit = Party mode's pick, `p` / `ps` / `pl`); cb14 THE IN-COMBAT LAYER (header: castBarFight, 17 cells, the secure [combat] swap, `f` / `show`); cb13 A PLAYER'S MACRO (#553): { k = "macro", n } by name, its own text as our cell's macrotext (Book b69 puts it, WC.castBarMacro); cb12 PET RECALL ONLY (header: cb11's Smart pet casts removed, cb10's cells again); cb10 PET SPELLS (#234, the user: "build it"): a pet's spell on the bar (the Bind box's Cast bar tab, the Controller room's chooser) is cast by its NAME (CastSpellByName, the game's own /cast; WC.spellsPetName from Spells s10), never CastSpellByID
+local CBV = "cb18"     -- cb18 THE CAST FEEDBACK (the 1545 hunter: Rapid Fire showed no cooldown, no sign of a cast, no low mana): the tooltip's length (CB.tip, out of a fight, prefetched) in castcd's estimate as trigcd's; `castev` (start / ok / fail / cut / stop, the slots cast now); the bar's spells in hudS.fs (WC.castBarStateSpells); a macro slot's `ms`; cb17 EVERY KIND'S COOLDOWN (issues 602 / 630): castcd for a macro's spell, a mount's summon spell and a pet's spell (the pet bar's plain read; its cast landing on the pet's UNIT_SPELLCAST_SUCCEEDED) as for a spell; cb16 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() put castBar / castBarFight / castBarParty under "Name-?"): cbWho() is Safety k6's WC.charKey(), nil until the realm is known; cb15 THE PARTY MODE LAYER (header: castBarParty, 25 cells, the secure Party > In combat > own swap, unit = Party mode's pick, `p` / `ps` / `pl`); cb14 THE IN-COMBAT LAYER (header: castBarFight, 17 cells, the secure [combat] swap, `f` / `show`); cb13 A PLAYER'S MACRO (#553): { k = "macro", n } by name, its own text as our cell's macrotext (Book b69 puts it, WC.castBarMacro); cb12 PET RECALL ONLY (header: cb11's Smart pet casts removed, cb10's cells again); cb10 PET SPELLS (#234, the user: "build it"): a pet's spell on the bar (the Bind box's Cast bar tab, the Controller room's chooser) is cast by its NAME (CastSpellByName, the game's own /cast; WC.spellsPetName from Spells s10), never CastSpellByID
 local CB_PADTAB_PICK = { 39, 19 }        -- cb2: padtab 39 (the one-shot pick) then 19 (its cast bar code): Book b55 -> WC.castBarPick
 local CB_N, CB_PICK_COL, CB_PICK_S = 8, 8, 2   -- cb6: 8 slots (cells 0-7), the pick cell 8
 local CB_OLD_N = 12                      -- cb3: the slots a cb1 / cb2 store may hold (cb6: migrated to the first 8)
@@ -1537,6 +1545,7 @@ local function cbEntries(layer)
             elseif x.k == "macro" then                   -- cb13: by name; a gone (or empty) macro has no cell (`miss`)
                 local m = cbMacro(x.n)
                 r.k, r.n, r.i, r.miss = "macro", x.n, m and m.i or nil, (not m) and 1 or nil
+                if m then r.ms = CB.cdSpell(x) end       -- cb18: the spell it casts now (its state by spell id: hudS.fs)
             else
                 local c = cbCmd(x.key)
                 r.k, r.key, r.n, r.i = "command", x.key, c and type(c.n) == "string" and c.n or nil, c and cbId(c.i) and c.i or nil
@@ -1745,14 +1754,73 @@ WC.castBarSlots = CB_N
 function WC.castBarMacro(slot, name) return CB.put(slot, "macro", name) end
 
 -- ---------------------------------------------------------------- the cooldowns ("castcd": the spells' slots; an item's is `itemcd`)
+-- cb18 (the 1545 hunter: "After using rapid fire from my in combat tap to cast it did not show the cooldown"): a spell never cast out of a
+-- fight had NO length here (learned, else PadMap's faceCd only): in the fight its secret times left the GCD then nothing ("running,
+-- length unknown"). NOW trigcd's rules (tcd1): learned here, trigcd's learned, PadMap's learned table, the spell tooltip's own
+-- "N sec cooldown" (read OUT of a fight only, kept: CB.tips, every bar spell read before a fight by CB.prefetch), the GCD's 1.5 s
 local function cbLearned(id)
     local v = CB.learned[id]
     if v then return v end
+    local tc = rawget(WC, "trigCd")
+    local tl = type(tc) == "table" and type(tc.learned) == "table" and rawget(tc.learned, id) or nil
+    if type(tl) == "number" and tl > 0 then return tl end
     local n = cbStr(function() return cbSpellApi("GetSpellName")(id) end)
     local db = rawget(_G, "WowCompanionSpellsDB")
     local fc = type(db) == "table" and type(db.faceCd) == "table" and n and rawget(db.faceCd, n)   -- PadMap's learned lengths, read only
     if type(fc) == "number" and fc > 0 then return fc end
+    return CB.tip(id)
+end
+-- cb18: "%.3g sec cooldown" (the game's own words) -> a pattern catching the number (tcd1's TCD.pat)
+CB.tips, CB.tipAt, CB.tipReads, CB.gcd0 = {}, {}, 0, {}
+function CB.pat(g)
+    local f = rawget(_G, g)
+    if type(f) ~= "string" or f == "" or not WC.isPlain(f) then return nil end
+    local a, b = f:find("%%[%-%d%.]*[gfds]")
+    if not a then return nil end
+    local function esc(x) return (x:gsub("([%%%^%$%(%)%.%[%]%*%+%-%?])", "%%%1")) end
+    return "^" .. esc(f:sub(1, a - 1)) .. "([%d%.]+)" .. esc(f:sub(b + 1)) .. "$"
+end
+-- cb18: the spell tooltip's own cooldown (seconds) or nil: read out of a fight only, once per spell (a failed read again after 30 s)
+function CB.tip(id)
+    if not cbId(id) then return nil end
+    local v, now = CB.tips[id], cbNow()
+    if v ~= nil and (v ~= false or now - (CB.tipAt[id] or 0) < 30) then return (v and v > 0) and v or nil end
+    if S(InCombatLockdown) ~= false then return nil end
+    CB.tips[id], CB.tipAt[id] = false, now
+    local tt = rawget(_G, "C_TooltipInfo")
+    if type(tt) ~= "table" or type(tt.GetSpellByID) ~= "function" then return nil end
+    CB.tipReads = CB.tipReads + 1
+    local ok, data = pcall(tt.GetSpellByID, id)
+    local lines = ok and type(data) == "table" and S(function() return data.lines end) or nil
+    if type(lines) ~= "table" then return nil end
+    local ps, pm = CB.pat("SPELL_RECAST_TIME_SEC"), CB.pat("SPELL_RECAST_TIME_MIN")
+    CB.tips[id] = 0                                      -- read plainly: no cooldown line = none (not asked again until SPELLS_CHANGED)
+    for n = 1, 12 do
+        local line = S(function() return lines[n] end)
+        if type(line) ~= "table" then break end
+        for _, side in ipairs({ "rightText", "leftText" }) do
+            local s = cbStr(function() return line[side] end)
+            if s then
+                s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+                local x = ps and tonumber(s:match(ps) or "") or nil
+                if not x and pm then x = tonumber(s:match(pm) or ""); x = x and x * 60 or nil end
+                if x and x > 0 then CB.tips[id] = x; return x end
+            end
+        end
+    end
     return nil
+end
+-- cb18: every bar spell's tooltip length read while it still can be (out of a fight: the login, each edit's cooldown pass, the fight's
+-- first edge PLAYER_REGEN_DISABLED, before the lockdown): the bar's own slots, its In-combat and Party mode slots
+function CB.prefetch()
+    if S(InCombatLockdown) ~= false then return end
+    for _, layer in ipairs({ false, "f", "p" }) do
+        local v = cbView(layer or nil)
+        for i = 1, CB_N do
+            local id = CB.cdSpell(v[i])
+            if id and not CB.learned[id] then CB.tip(id) end
+        end
+    end
 end
 local function cbCdSend()
     if type(WC.encode) ~= "function" or type(WC.send) ~= "function" then return end
@@ -1802,6 +1870,7 @@ end
 -- SPELL_UPDATE_COOLDOWN: each slot's spell (cb17: every kind that casts one), its flags now
 function CB.cooldowns()
     local now, changed = cbNow(), false
+    CB.prefetch()                                        -- cb18: the tooltip lengths while out of a fight (cached: no read twice)
     local v = cbLiveView()                               -- cb14: a fight's set slot casts its fight spell
     local get = cbSpellApi("GetSpellCooldown")
     for i = 1, CB_N do
@@ -1828,6 +1897,10 @@ function CB.cooldowns()
                     local d = plain and dur or (gcd and (CB.learned["@gcd"] or 1.5) or cbLearned(id))
                     local t0 = (plain and st) or now
                     if not plain and not gcd and cur and cur.g and now - cur.t0 < cur.d then t0 = cur.t0 end
+                    -- cb18: the GCD that ran out just now (its entry dropped at its end, above): its own counted from that GCD's start
+                    local g0 = CB.gcd0[i]
+                    if not plain and not gcd and not cur and g0 and g0.id == id and now - g0.t0 <= g0.d + 0.35 then t0 = g0.t0 end
+                    if gcd then CB.gcd0[i] = { id = id, t0 = t0, d = d or 1.5 } end
                     if d and d > 0 then CB.cd[i] = { id = id, d = d, t0 = t0, g = gcd or nil, e = (not plain) or nil }
                     else CB.cd[i] = nil end                  -- running, length unknown: nothing drawn rather than a guess
                     changed = true
@@ -1846,12 +1919,93 @@ function CB.castLanded(spellID)
     local now, hit = cbNow(), false
     local v = cbLiveView()
     for i = 1, CB_N do
-        if CB.cdSpell(v[i]) == id then
-            local d = cbLearned(id)
-            if d and d > 1.5 then CB.cd[i] = { id = id, d = d, t0 = now, e = true, cast = true }; hit = true end
+        local sid = CB.cdSpell(v[i])
+        if CB.casts(sid, id) then                        -- cb18: its override too (a talent's replacement lands by its own id)
+            local d = cbLearned(id) or (sid ~= id and cbLearned(sid)) or nil
+            -- (cb18: kept under the slot's own spell, the id the cooldown pass reads: an override's entry is not dropped by it)
+            if d and d > 1.5 then CB.cd[i] = { id = sid, d = d, t0 = now, e = true, cast = true }; hit = true end
         end
     end
     if hit then cbCdSend() end
+end
+
+-- cb18: the slot's spell [sid] is the cast [id]: the same id, or the spell it is replaced by now (C_Spell.GetOverrideSpell, plain only)
+function CB.casts(sid, id)
+    if not (sid and id) then return false end
+    if sid == id then return true end
+    local ov = cbSpellApi("GetOverrideSpell")
+    return type(ov) == "function" and cbNum(function() return ov(sid) end) == id
+end
+-- cb18: the slots (1-8, in order) whose thing casts [id] now; nil = none
+function CB.slotsOf(id)
+    if not id then return nil end
+    local v, out = cbLiveView(), nil
+    for i = 1, CB_N do
+        if CB.casts(CB.cdSpell(v[i]), id) then out = out or {}; out[#out + 1] = i end
+    end
+    return out
+end
+-- cb18 THE CAST FEEDBACK (the 1545 hunter: "it was not even obvious that the spell had been cast. For others there's no like low mana
+-- indicator or casting indicator"): the player's own cast / channel now (UnitCastingInfo / UnitChannelInfo: plain for "player") ->
+-- its slots, its length and what is left (seconds, our plain numbers), 1 for a channel; nil = nothing of the bar's is being cast
+function CB.castingNow()
+    for _, ch in ipairs({ false, true }) do
+        local fn = rawget(_G, ch and "UnitChannelInfo" or "UnitCastingInfo")
+        if type(fn) == "function" then
+            local id = cbNum(function() return select(ch and 8 or 9, fn("player")) end)
+            if id then
+                local slots = CB.slotsOf(id)
+                if not slots then return nil end
+                local st = SN(function() return select(4, fn("player")) end)
+                local en = SN(function() return select(5, fn("player")) end)
+                local d, l = nil, nil
+                if st and en and en > st then
+                    d = math.floor(en - st + 0.5) / 1000
+                    l = math.max(0, math.floor(en - cbNow() * 1000 + 0.5) / 1000)
+                end
+                return slots, d, l, ch and 1 or nil
+            end
+        end
+    end
+    return nil
+end
+-- the game's word on a cast -> the document `castev`: e = "start" (a cast / channel began), "ok" (it went off: SUCCEEDED), "fail" (the
+-- game refused it: not enough mana, out of range, not ready), "cut" (interrupted), "stop" (it ended); s = the slots whose thing it is;
+-- c = the slots being cast NOW (d its length, l left, h = 1 a channel). Read only; no cooldown seconds in any secure row's key.
+local CB_EV = { UNIT_SPELLCAST_START = "start", UNIT_SPELLCAST_CHANNEL_START = "start", UNIT_SPELLCAST_EMPOWER_START = "start",
+                UNIT_SPELLCAST_SUCCEEDED = "ok", UNIT_SPELLCAST_FAILED = "fail", UNIT_SPELLCAST_INTERRUPTED = "cut",
+                UNIT_SPELLCAST_STOP = "stop", UNIT_SPELLCAST_CHANNEL_STOP = "stop", UNIT_SPELLCAST_EMPOWER_STOP = "stop" }
+CB.castSig = nil
+function CB.castEv(ev, unit, spellID)
+    local e = CB_EV[ev]
+    if not e or type(WC.encode) ~= "function" or type(WC.send) ~= "function" then return end
+    local u = cbStr(function() return unit end)
+    local slots = CB.slotsOf(cbNum(function() return spellID end))
+    if u ~= "player" then
+        if u ~= "pet" or e ~= "ok" then return end       -- a pet's spell: only its landing
+    end
+    local c, d, l, h = nil, nil, nil, nil
+    if u == "player" then c, d, l, h = CB.castingNow() end
+    local sig = c and (table.concat(c, ",") .. (h and "h" or "")) or ""
+    if not slots and sig == (CB.castSig or "") then return end   -- nothing of the bar's: no word
+    CB.castSig = sig
+    WC.send(WC.encode({ type = "castev", v = CBV, e = e, s = slots, c = c, d = c and d or nil, l = c and l or nil, h = c and h or nil }))
+    if type(WC.push) == "function" then WC.push() end
+end
+-- cb18 THE BAR'S STATES (usable / not enough power / in range): the spells the bar's slots cast, for ActionBar's hudS.fs (by spell id,
+-- the In-combat spells' own fields and range poll): the bar's own slots, its In-combat ones with Show on, its Party mode ones with that on
+function WC.castBarStateSpells()
+    local out, seen = {}, {}
+    for _, layer in ipairs({ false, "f", "p" }) do
+        if not layer or (layer == "f" and cbShow()) or (layer == "p" and cbPShow()) then
+            local v = cbView(layer or nil)
+            for i = 1, CB_N do
+                local id = CB.cdSpell(v[i])
+                if id and not seen[id] then seen[id] = true; out[#out + 1] = id end
+            end
+        end
+    end
+    return out
 end
 
 local cbF = CreateFrame("Frame")
@@ -1859,6 +2013,10 @@ for _, ev in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENA
                       "SPELL_UPDATE_COOLDOWN", "SPELLS_CHANGED", "BAG_UPDATE_DELAYED", "UPDATE_MACROS",
                       "PET_BAR_UPDATE_COOLDOWN" }) do pcall(cbF.RegisterEvent, cbF, ev) end      -- cb17: a pet's spell
 pcall(function() cbF:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "pet") end)   -- cb17: a pet's spell lands on the pet
+for _, ev in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_EMPOWER_START", "UNIT_SPELLCAST_FAILED",
+                      "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_EMPOWER_STOP" }) do
+    pcall(function() cbF:RegisterUnitEvent(ev, "player") end)                -- cb18: the cast feedback (`castev`)
+end
 cbF:SetScript("OnEvent", function(_, ev, a1, a2, a3)
     pcall(function()
         if ev == "PLAYER_LOGIN" or ev == "PLAYER_ENTERING_WORLD" then
@@ -1880,11 +2038,15 @@ cbF:SetScript("OnEvent", function(_, ev, a1, a2, a3)
             CB.cooldowns()
         elseif ev == "SPELLS_CHANGED" or ev == "UPDATE_MACROS" then   -- cb13: a macro edited / renamed / deleted: its cell again
             if not cbFight() then CB.sync() end
+            if ev == "SPELLS_CHANGED" and not cbFight() then CB.tips, CB.tipAt = {}, {} end   -- cb18: a talent may change a length
             CB.send()
         elseif ev == "BAG_UPDATE_DELAYED" then
             CB.send()                                    -- cb9: an item's count (a repeat of the same document is dropped)
         elseif ev == "UNIT_SPELLCAST_SUCCEEDED" then
             CB.castLanded(a3)
+            CB.castEv(ev, a1, a3)                        -- cb18: the slot's "it went off" pulse
+        elseif CB_EV[ev] then
+            CB.castEv(ev, a1, a3)                        -- cb18: casting / refused / ended
         end
     end)
 end)
@@ -2426,7 +2588,16 @@ local function buildState()
     -- game's per-slot state never covered them. hudS.fs = their state by spell id, the bars' own fields: u usable, m not enough mana
     -- (the blue tint), r in range (with a target), chk selected for casting (waiting for a target / auto-repeat / next swing)
     local okf, fspells = pcall(function() return type(WC.padMapFightSpells) == "function" and WC.padMapFightSpells() or nil end)
-    if okf and type(fspells) == "table" and #fspells > 0 then
+    if not (okf and type(fspells) == "table") then okf, fspells = true, {} end
+    -- cb18: the tap-to-cast bar's spells too (its slots' not enough power blue, out of range red, not usable dim; the range poll's)
+    local okc, cbs = pcall(function() return type(WC.castBarStateSpells) == "function" and WC.castBarStateSpells() or nil end)
+    if okc and type(cbs) == "table" and #cbs > 0 then
+        local seen, all = {}, {}
+        for _, id in ipairs(fspells) do if not seen[id] then seen[id] = true; all[#all + 1] = id end end
+        for _, id in ipairs(cbs) do if not seen[id] then seen[id] = true; all[#all + 1] = id end end
+        fspells = all
+    end
+    if #fspells > 0 then
         local fs = {}
         for _, id in ipairs(fspells) do fs[#fs + 1] = spellState(id, hasTarget) end
         st.fs = fs
@@ -2695,7 +2866,7 @@ end
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar35", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar36", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },

@@ -5150,6 +5150,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             // current only (as facecd); the edit's answer only logged (the next castbar document shows it)
             "castbar" -> CastStripModel.parse(msg)?.let { CastStripModel.Live.set(it); homeView.onCastBar(it); if (current) desktopOlderCheck() }
             "castcd" -> if (current) CastStripModel.parseCd(msg)?.let { homeView.onCastCd(it) }
+            // cb18: the game's word on a cast of a bar slot's thing (a replayed one is the past: never flashed)
+            "castev" -> if (current) CastStripModel.parseCastEv(msg)?.let { homeView.onCastEv(it) }
             "castbarack" -> if (current) Log.i(HomeView.TAG, "cast bar: ${msg.optString("op")} ok=${msg.optBoolean("ok")} slot=${msg.optInt("s")} " +
                 "queued=${msg.optInt("q") == 1} ${msg.optString("why")}")
             // the fight faces' cooldowns (Spells' m12): current only - a replayed one would start a sweep that already ran out

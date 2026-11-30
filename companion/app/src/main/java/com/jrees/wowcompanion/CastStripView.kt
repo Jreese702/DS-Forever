@@ -53,7 +53,17 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
     private var flingV = 0f
     private var flingAt = -1L
 
-    init { context.atHostEnd(ItemCd.onChange(weakly(this) { v -> v.postInvalidate() })) }   // cb9: an item slot's cooldown (weakly: [weakly])
+    init {
+        context.atHostEnd(ItemCd.onChange(weakly(this) { v -> v.postInvalidate() }))   // cb9: an item slot's cooldown (weakly: [weakly])
+        context.atHostEnd(CastStripModel.States.onChange(weakly(this) { v -> v.postInvalidate() }))   // cb18: the slots' states
+        context.atHostEnd(NoMana.onChange(weakly(this) { v -> v.postInvalidate() }))
+    }
+
+    /** cb18: the taps' and the game's words' clock (the press pulse, the refused flash, the casting ring) */
+    private val feedback = CastStripModel.Feedback()
+
+    /** cb18: a `castev` document (the add-on's word on a cast of a slot's thing) */
+    fun onCastEv(ev: CastStripModel.CastEv) { feedback.note(ev, SystemClock.elapsedRealtime()); invalidate() }
 
     /** the place Home laid the bar in (its slots in view and spread) */
     var side: CastStripModel.Side = CastStripModel.Side.LEFT
@@ -193,17 +203,26 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                 // the spell's icon from icons.pak ([Icons], as the Spellbook draws it); the kit's fid_ art only for what the pack lacks
                 val icon = if (s?.kind == CastStripModel.Kind.COMMAND && PadMapModel.kitArt(s.key) != null) UiKit.tex(PadMapModel.kitArt(s.key)!!)
                     else (s?.icon ?: MACRO_QMARK.takeIf { s?.kind == CastStripModel.Kind.MACRO })?.let { Icons.get(it) ?: UiKit.icon(it) }   // cb13: a macro without a picture: the game's question mark
+                val inset = r.width() * 0.07f
+                iconBox.set(r.left + inset, r.top + inset, r.right - inset, r.bottom - inset)
                 if (icon != null) {
-                    val inset = r.width() * 0.07f
                     pIcon.alpha = alpha
-                    c.drawBitmap(icon, null, RectF(r.left + inset, r.top + inset, r.right - inset, r.bottom - inset), pIcon)
+                    // cb18 THE STATES (the 1545 hunter: "there's no like low mana indicator"): the Home hold badge's one shade by the
+                    // add-on's hudS.fs (the bar's spells ride it): grey not usable, red out of range, the game's blue not enough power
+                    pIcon.colorFilter = when (CastStripModel.shadeOf(s, NoMana.has(s?.stateId))) {
+                        HoldCast.Shade.UNUSABLE -> HoldArt.cfUnusable
+                        HoldCast.Shade.RANGE -> HoldArt.cfRange
+                        HoldCast.Shade.MANA -> HoldArt.cfMana
+                        HoldCast.Shade.NONE -> null
+                    }
+                    c.drawBitmap(icon, null, iconBox, pIcon)
+                    pIcon.colorFilter = null
                     pIcon.alpha = 255
                 }
                 if (itemId != null) {                                   // cb9: an item's cooldown is the itemcd document's
                     val len = ItemCd.len(itemId); val l = ItemCd.left(itemId)
                     if (len > 0.0 && l > 0.0) {
-                        pSweep.color = Color.BLACK; pSweep.alpha = 165
-                        c.drawArc(r, -90f, -360f * (l / len).toFloat().coerceIn(0f, 1f), true, pSweep)
+                        sweep(c, iconBox, (l / len).toFloat().coerceIn(0f, 1f), if (len >= CastStripModel.CD_SECONDS_MIN) l else 0.0, alpha)
                         sweeping = true
                     }
                 }
@@ -211,8 +230,10 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                 cds[i]?.takeIf { s?.filled == true && s.kind != CastStripModel.Kind.ITEM }?.let { cd ->
                     val left = CastStripModel.sweepLeft(cd, cdAt, now)
                     if (left > 0f) {
-                        pSweep.color = Color.BLACK; pSweep.alpha = if (cd.gcd) 120 else 165
-                        c.drawArc(r, -90f, -360f * left, true, pSweep)        // the game's sweep: the dark part shrinks clockwise
+                        // cb18 (the 1545 hunter: Rapid Fire "did not show the cooldown"; the old one was a faint pie inside the square):
+                        // the main bar's sweep (its darkness, the whole square) and, for a cooldown of its own, its seconds
+                        val secs = if (!cd.gcd && cd.dur >= CastStripModel.CD_SECONDS_MIN) left * cd.dur else 0.0
+                        sweep(c, iconBox, left, secs, alpha)
                         sweeping = true
                     }
                 }
@@ -220,6 +241,9 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                     ringPath.reset(); ringPath.addRoundRect(r, 4f, 4f, Path.Direction.CW)
                     UiKit.ringEdge(c, ringPath, UiKit.RING_W, lit = down, alpha = alpha)
                 }
+                // cb18 THE CAST FEEDBACK: the gold casting ring, the gold "it went off" pulse, the red "refused" flash
+                val look = feedback.look(i, now)
+                if (!look.idle && s?.filled == true) { castLook(c, r, iconBox, look, now); sweeping = true }
                 s?.countShown?.let { n -> UiKit.stackCount(c, r, n) }
                 // #471: a ranked spell's badge, top left (a count is bottom right)
                 SpellRanks.of(s?.spellId)?.let { rb ->
@@ -232,6 +256,83 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
     }
 
     private val ringPath = Path()
+    private val iconBox = RectF()
+    private val sweepBox = RectF()
+    private val pFx = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pGlowFx = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
+    private val fxPath = Path()
+    private val fxSeg = Path()
+    private val fxMeasure = android.graphics.PathMeasure()
+    private val fxBox = RectF()
+    private var blur: android.graphics.MaskFilter? = null
+    private var blurW = -1f
+
+    /** cb18: a cooldown over the icon [box]: the main bar's dark sweep ([SWEEP], what is left clockwise from 12 o'clock, the whole square)
+     *  and, [secs] > 0, the seconds left in the middle ("Nm" past a minute), black-edged white as the game's */
+    private fun sweep(c: Canvas, box: RectF, left: Float, secs: Double, alpha: Int) {
+        val s = c.save()
+        c.clipRect(box)
+        val big = Math.hypot(box.width().toDouble(), box.height().toDouble()).toFloat() / 2f + 1f
+        sweepBox.set(box.centerX() - big, box.centerY() - big, box.centerX() + big, box.centerY() + big)
+        pSweep.color = SWEEP; pSweep.alpha = Color.alpha(SWEEP) * alpha / 255
+        c.drawArc(sweepBox, -90f + 360f * (1f - left), 360f * left, true, pSweep)
+        c.restoreToCount(s)
+        if (secs < 1.0) return
+        val t = if (secs >= 60.0) "${kotlin.math.ceil(secs / 60.0).toInt()}m" else kotlin.math.ceil(secs).toInt().toString()
+        val p = UiKit.numberPaint(box.height() * 0.46f, Color.WHITE, shadow = false).apply { textAlign = Paint.Align.CENTER }
+        val y = box.centerY() - (p.ascent() + p.descent()) / 2f
+        p.style = Paint.Style.STROKE; p.strokeWidth = box.height() * 0.07f; p.strokeJoin = Paint.Join.ROUND; p.color = Color.BLACK; p.alpha = alpha
+        c.drawText(t, box.centerX(), y, p)
+        p.style = Paint.Style.FILL; p.color = Color.WHITE; p.alpha = alpha
+        c.drawText(t, box.centerX(), y, p)
+    }
+
+    /** cb18: one slot's cast feedback over its ring: being cast = the hold-to-cast casting gold, glowing round the slot (brighter over the
+     *  part of the cast done when its time is known); gone off = a gold flash over the icon and a ring growing out of the slot; refused
+     *  = a red flash over the icon and a red edge */
+    private fun castLook(c: Canvas, r: RectF, icon: RectF, look: CastStripModel.Look, now: Long) {
+        val w = r.width() * 0.055f
+        if (look.casting) {
+            val breathe = 0.78f + 0.22f * kotlin.math.sin(now / 160.0).toFloat()
+            fxBox.set(r.left - w * 0.4f, r.top - w * 0.4f, r.right + w * 0.4f, r.bottom + w * 0.4f)
+            fxPath.reset(); fxPath.addRoundRect(fxBox, w * 1.4f, w * 1.4f, Path.Direction.CW)
+            if (blurW != w) { blurW = w; blur = android.graphics.BlurMaskFilter(w * 1.2f, android.graphics.BlurMaskFilter.Blur.NORMAL) }
+            pGlowFx.maskFilter = blur
+            pGlowFx.strokeWidth = w * 2.2f; pGlowFx.color = CAST_GOLD; pGlowFx.alpha = (170 * breathe).toInt()
+            c.drawPath(fxPath, pGlowFx)
+            pGlowFx.maskFilter = null
+            pGlowFx.strokeWidth = w; pGlowFx.color = CAST_GOLD; pGlowFx.alpha = if (look.castFrac >= 0f) 150 else 235
+            c.drawPath(fxPath, pGlowFx)
+            if (look.castFrac >= 0f) {
+                // the part done: from 12 o'clock clockwise (the path starts at the top left corner: a top-middle start by the offset)
+                fxMeasure.setPath(fxPath, true)
+                val len = fxMeasure.length
+                val from = fxBox.width() / 2f
+                val done = len * look.castFrac
+                fxSeg.reset()
+                if (from + done <= len) fxMeasure.getSegment(from, from + done, fxSeg, true)
+                else { fxMeasure.getSegment(from, len, fxSeg, true); fxMeasure.getSegment(0f, from + done - len, fxSeg, true) }
+                pGlowFx.strokeWidth = w * 1.3f; pGlowFx.color = CAST_GOLD_HI; pGlowFx.alpha = 255
+                c.drawPath(fxSeg, pGlowFx)
+            }
+        }
+        if (look.pulse > 0f) {
+            val k = look.pulse
+            pFx.style = Paint.Style.FILL; pFx.color = CAST_GOLD_HI; pFx.alpha = (150 * k).toInt()
+            c.drawRoundRect(icon, 4f, 4f, pFx)
+            val grow = (1f - k) * w * 3f
+            fxBox.set(r.left - grow, r.top - grow, r.right + grow, r.bottom + grow)
+            pGlowFx.strokeWidth = w * 1.2f; pGlowFx.color = CAST_GOLD; pGlowFx.alpha = (255 * k).toInt()
+            c.drawRoundRect(fxBox, w * 1.4f, w * 1.4f, pGlowFx)
+        }
+        if (look.fail > 0f) {
+            val k = look.fail
+            pFx.style = Paint.Style.FILL; pFx.color = FAIL_RED; pFx.alpha = (175 * k).toInt()
+            c.drawRoundRect(icon, 4f, 4f, pFx)
+            pGlowFx.strokeWidth = w * 1.2f; pGlowFx.color = FAIL_RED; pGlowFx.alpha = (255 * k).toInt()
+            c.drawRoundRect(r, w, w, pGlowFx)
+        }
+    }
 
     /** cb5: the edge where slots are hidden: the well darkens toward it and a small gold arrow points that way, at [k] (0..1) strength */
     private fun edge(c: Canvas, left: Boolean, k: Float, w: Float, h: Float) {
@@ -309,7 +410,10 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                     }
                 } else if (!caught) {
                     val i = CastStripModel.slotAt(side, ev.x, ev.y, w, height.toFloat(), scroll)
-                    if (i >= 0 && i == downAt && CastStripModel.tapCell(bar, i, fightNow, partyNow) != null) onTap(i)
+                    if (i >= 0 && i == downAt && CastStripModel.tapCell(bar, i, fightNow, partyNow) != null) {
+                        feedback.tapped(i, SystemClock.elapsedRealtime())                // cb18: the game's word on it flashes the slot
+                        onTap(i)
+                    }
                 }
                 downAt = -1; moved = false; caught = false
                 return true
@@ -331,6 +435,12 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
         const val MACRO_QMARK = 134400
         const val RING_SCALE = 0.75f
         const val PRESS_MS = 160L
+        /** cb18: the main bar's sweep (CastView's SWEEP: the game's own darkness), the hold-to-cast casting gold (HoldArt's CHARGE, the
+         *  game's checked glow) and its bright head, the refused red */
+        val SWEEP = Color.argb(185, 0, 0, 0)
+        val CAST_GOLD = Color.rgb(246, 214, 56)
+        val CAST_GOLD_HI = Color.rgb(255, 237, 128)
+        val FAIL_RED = Color.rgb(230, 40, 30)
         const val FRAME_MS = 16L
     }
 }

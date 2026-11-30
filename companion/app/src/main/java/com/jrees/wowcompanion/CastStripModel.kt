@@ -92,11 +92,15 @@ object CastStripModel {
     data class Slot(val index: Int, val id: Int?, val icon: Int?, val cell: Int?, val queued: Boolean, val kind: Kind = Kind.SPELL,
                     val key: String? = null, val name: String? = null, val count: Int? = null, val consumable: Boolean = false,
                     /** cb13: a macro slot whose macro is gone (or has no text): no cell, drawn dimmed */
-                    val missing: Boolean = false) {
+                    val missing: Boolean = false,
+                    /** cb18: the spell a mount / macro slot casts (the add-on's `sid` / `ms`), for its state by spell id */
+                    val castId: Int? = null) {
         /** something is on the slot (any kind; cb13: a macro by its [name]) */
         val filled: Boolean get() = id != null || key != null || (kind == Kind.MACRO && name != null)
         /** the slot's spell id (a spell slot only) */
         val spellId: Int? get() = if (kind == Kind.SPELL) id else null
+        /** cb18: the spell whose state (usable / power / range: hudS.fs) this slot wears - a spell's own, a mount's / macro's cast */
+        val stateId: Int? get() = when (kind) { Kind.SPELL -> id; Kind.MOUNT, Kind.MACRO -> castId; else -> null }
         /** cb9: the count drawn on the tile: a consumable's, or any item's past 1 (none for a single non-consumable: a Hearthstone) */
         val countShown: Int? get() = count?.takeIf { kind == Kind.ITEM && (consumable || it != 1) }
     }
@@ -175,7 +179,7 @@ object CastStripModel {
                 bySlot[s - 1] = Slot(s - 1, id, o.optInt("i", 0).takeIf { it > 0 }, cell.takeIf { filled }, o.optInt("q", 0) == 1,
                     if (filled) kind else Kind.SPELL, key, o.optString("n", "").takeIf { filled && it.isNotEmpty() },
                     if (kind == Kind.ITEM && o.has("ct")) o.optInt("ct", 0).coerceAtLeast(0) else null, kind == Kind.ITEM && o.optInt("cons", 0) == 1,
-                    missing)
+                    missing, when (kind) { Kind.MOUNT -> o.optInt("sid", 0); Kind.MACRO -> o.optInt("ms", 0); else -> 0 }.takeIf { it > 0 })
             }
         }
         return (0 until SLOTS).map { bySlot[it] ?: Slot(it, null, null, null, false) }
@@ -632,4 +636,109 @@ object CastStripModel {
             for (l in ls) l()
         }
     }
+
+    // ------------------------------------------------------------------ cb18 THE CAST FEEDBACK
+    // (the 1545 hunter: "After using rapid fire from my in combat tap to cast it did not show the cooldown, and it was not even obvious
+    // that the spell had been cast. For others there's no like low mana indicator or casting indicator")
+
+    /** cb18: one spell's state from the add-on's hudS.fs (u usable, m not enough power, r in range: 1 / 0 / -1 unknown) */
+    data class State(val u: Int, val m: Int, val r: Int)
+
+    /** cb18: the states by spell id (CastView feeds every hudS's `fs`: the add-on puts the bar's spells in it, WC.castBarStateSpells);
+     *  listeners hear each change. Main thread. */
+    object States {
+        @Volatile var by: Map<Int, State> = emptyMap()
+            private set
+        private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+        fun onChange(l: () -> Unit): () -> Unit { listeners.add(l); return { listeners.remove(l) } }   // its removal: HostEnds
+        fun of(id: Int?): State? = id?.let { by[it] }
+        fun put(m: Map<Int, State>) {
+            if (m == by) return
+            by = HashMap(m)
+            for (l in listeners) l()
+        }
+    }
+
+    /** cb18: the shade a slot's icon wears: the Home hold badge's ([HoldCast.badgeShade]: grey not usable, red out of range, blue not
+     *  enough power; NoMana's set counts as not enough power too) */
+    fun shadeOf(s: Slot?, nomana: Boolean = false): HoldCast.Shade {
+        if (s?.filled != true || s.kind == Kind.ITEM || s.kind == Kind.COMMAND) return HoldCast.Shade.NONE
+        val st = States.of(s.stateId)
+        return HoldCast.badgeShade(st?.u ?: 1, if (nomana) 1 else (st?.m ?: 0), st?.r ?: -1)
+    }
+
+    /** cb18: the add-on's `castev`: [e] start / ok / fail / cut / stop, [slots] its slots (0-based), [casting] the slots being cast now
+     *  (0-based; empty = none), [durS] / [leftS] the cast's length and what is left (NaN = unknown), [channel] */
+    data class CastEv(val e: String, val slots: List<Int>, val casting: List<Int>, val durS: Double, val leftS: Double, val channel: Boolean)
+
+    fun parseCastEv(msg: JSONObject): CastEv? {
+        if (msg.optString("type") != "castev") return null
+        fun list(k: String) = msg.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optInt(it, 0) - 1 }.filter { it in 0 until SLOTS } }
+            ?: emptyList()
+        return CastEv(msg.optString("e", ""), list("s"), list("c"), msg.optDouble("d", Double.NaN), msg.optDouble("l", Double.NaN),
+            msg.optInt("h", 0) == 1)
+    }
+
+    /** cb18: a slot's look now: [pulse] the "it went off" flash (1 -> 0), [fail] the refused red flash (1 -> 0), [casting] being cast,
+     *  [castFrac] how far (0..1; < 0 unknown) */
+    data class Look(val pulse: Float, val fail: Float, val casting: Boolean, val castFrac: Float) {
+        val idle: Boolean get() = pulse <= 0f && fail <= 0f && !casting
+    }
+
+    /**
+     * cb18: the cast feedback's clock per slot. A tap ([tapped]) opens the slot's window ([TAP_WINDOW_MS]): the game's word in it (or on
+     * a cast the tap started) flashes - "ok" the gold pulse, "fail" the red one. Being cast (the add-on's `c`) rings the slot gold
+     * whoever started it, until the next word says otherwise or its time is up. App clock (elapsedRealtime) ms.
+     */
+    class Feedback {
+        private val never = Long.MIN_VALUE / 2
+        private val tapAt = LongArray(SLOTS) { never }
+        private val okAt = LongArray(SLOTS) { never }
+        private val failAt = LongArray(SLOTS) { never }
+        /** the slot's cast now was started by its tap (its "ok" pulses however late it lands) */
+        private val byTap = BooleanArray(SLOTS)
+        private var casting: Set<Int> = emptySet()
+        private var castFrom = 0L
+        private var castTo = 0L
+        private var castKnown = false
+
+        fun tapped(i: Int, now: Long) { if (i in 0 until SLOTS) tapAt[i] = now }
+
+        private fun inWindow(i: Int, now: Long) = now - tapAt[i] in 0..TAP_WINDOW_MS
+
+        fun note(ev: CastEv, now: Long) {
+            for (i in ev.slots) {
+                when (ev.e) {
+                    "ok" -> if (inWindow(i, now) || byTap[i]) { okAt[i] = now; failAt[i] = never }
+                    "fail" -> if (inWindow(i, now) && i !in ev.casting) failAt[i] = now
+                    "start" -> if (inWindow(i, now)) byTap[i] = true
+                }
+            }
+            casting = ev.casting.toSet()
+            if (casting.isNotEmpty()) {
+                castKnown = !ev.durS.isNaN() && !ev.leftS.isNaN() && ev.durS > 0
+                if (castKnown) { castTo = now + (ev.leftS * 1000).toLong(); castFrom = castTo - (ev.durS * 1000).toLong() }
+                else { castFrom = now; castTo = now + CAST_GUESS_MS }
+            }
+            for (i in 0 until SLOTS) if (i !in casting && ev.e != "start") byTap[i] = false
+        }
+
+        fun look(i: Int, now: Long): Look {
+            if (i !in 0 until SLOTS) return Look(0f, 0f, false, -1f)
+            val p = if (now >= okAt[i]) (1f - (now - okAt[i]).toFloat() / PULSE_MS).coerceIn(0f, 1f) else 0f
+            val f = if (now >= failAt[i]) (1f - (now - failAt[i]).toFloat() / FAIL_MS).coerceIn(0f, 1f) else 0f
+            val c = i in casting && now < castTo + CAST_GRACE_MS
+            val frac = if (c && castKnown && castTo > castFrom) ((now - castFrom).toFloat() / (castTo - castFrom)).coerceIn(0f, 1f) else -1f
+            return Look(p, f, c, frac)
+        }
+    }
+
+    /** cb18: a tap's window for the game's word on it; the flashes' lengths; a cast with no time known rings at most this long */
+    const val TAP_WINDOW_MS = 1500L
+    const val PULSE_MS = 450L
+    const val FAIL_MS = 550L
+    const val CAST_GUESS_MS = 10_000L
+    const val CAST_GRACE_MS = 250L
+    /** cb18: a cooldown this long or more (not the GCD) shows its seconds */
+    const val CD_SECONDS_MIN = 2.0
 }
