@@ -155,6 +155,19 @@ fun WoWForeverScreen(
     var dependencies by remember { mutableStateOf<String?>(null) }
     /** #556: the background dependency step is running (its steps' lines may update [dependencies] until its result lands) */
     var depsRunning by remember { mutableStateOf(false) }
+    /**
+     * 1545 (the user: "Why does the screen show addons complete while downloading addons? It should show a progress bar there"): a
+     * third-party add-on still on its way (ThirdPartyAddons.getting: the worker's real bytes), for the Add-ons row; null = all in.
+     * Read off the main thread at each change the worker says (every 8 MB of a download), and after each step of ours that moves one
+     */
+    var addonsGet by remember { mutableStateOf<com.jrees.wowcompanion.SetupFlow.AddonsGet?>(null) }
+    DisposableEffect(Unit) {
+        val off = com.jrees.wowcompanion.ThirdPartyAddons.onChange {
+            val g = runCatching { com.jrees.wowcompanion.ThirdPartyAddons.getting() }.getOrNull()
+            scope.launch(Dispatchers.Main) { addonsGet = g }
+        }
+        onDispose { off() }
+    }
     var versionStatus by remember { mutableStateOf<WowClientDownloader.VersionCheckResult?>(null) }
     var isCheckingVersion by remember { mutableStateOf(false) }
     var isUpdating by remember { mutableStateOf(false) }
@@ -687,6 +700,11 @@ fun WoWForeverScreen(
         }
     }
 
+    // 1545: the Add-ons row again after the background step (its init starts the downloads; a package it moved in is in) and a launch
+    LaunchedEffect(dependencies, depsRunning, isLaunching) {
+        addonsGet = withContext(Dispatchers.IO) { runCatching { com.jrees.wowcompanion.ThirdPartyAddons.getting() }.getOrNull() }
+    }
+
     /** the setup's own log line (WCSETUP), also to the report's log when it is attached */
     fun setupLog(msg: String) {
         android.util.Log.i("WCSETUP", msg)
@@ -1019,6 +1037,7 @@ fun WoWForeverScreen(
         addonsInstalled = addonsInstalled,
         addonsProblem = addonsProblem,
         dependencies = dependencies,
+        addonsGet = addonsGet,
         indoor = interiors.label.substringAfter(": "),
         indoorDone = interiors.done,
         client = versionStatus?.let { if (it.isOutdated) "${it.localVersion} (${it.remoteVersion} needed)" else "${it.localVersion} (up to date)" },

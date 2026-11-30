@@ -66,8 +66,9 @@ class LoadingTopView(context: Context) : View(context) {
         val w = PANEL_W * k
         val rowP = UiKit.bodyPaint(32f * k, Theme.text)
         val textW = w - (ROW_X + 64f + 60f) * k
-        // each row's lines (a red row wraps; an OK / waiting row is one line)
-        val laid = rows.map { r -> r to if (r.mark == SetupFlow.Mark.BAD) SetupPanel.wrap(r.label, rowP, textW) else listOf(r.label) }
+        // each row's lines (a red row wraps, and a row that shows all its words: 1545's Add-ons download line; a terse row is one line).
+        // Translated whole before it wraps (issue 150: a wrapped piece never matches the es / fr words; Tr.t at the draw then leaves it)
+        val laid = rows.map { r -> r to if (r.mark == SetupFlow.Mark.BAD || r.full) SetupPanel.wrap(Tr.t(r.label), rowP, textW) else listOf(r.label) }
         // issue 150: the error is translated WHOLE before it wraps (a wrapped piece never matches the es / fr words)
         val errLines = err?.let { SetupPanel.wrap("Error: ${Tr.t(it)}", rowP, textW) } ?: emptyList()
         var h = TITLE_H * k + laid.sumOf { it.second.size } * ROW_H * k + 24f * k + bars.count { it != null } * BAR_ROW * k

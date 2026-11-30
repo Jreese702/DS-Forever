@@ -617,7 +617,8 @@ object ThirdPartyAddons {
 
     // ---------------------------------------------------------------- what each package is doing (for its row)
     enum class Kind { NONE, WAITING_WIFI, NO_SPACE, DOWNLOADING, DOWNLOADED, INSTALLED, REMOVING, FAILED }
-    data class Status(val kind: Kind, val line: String, val pct: Int = -1)
+    /** [got] / [total]: a running download's bytes so far and its size (the start screen's bar); -1 = not told */
+    data class Status(val kind: Kind, val line: String, val pct: Int = -1, val got: Long = -1, val total: Long = -1)
 
     private val live = HashMap<String, Status>()           // "<addon>/<key>" -> what the worker is doing now
     private var dir: File? = null
@@ -701,6 +702,39 @@ object ThirdPartyAddons {
         }
     }
 
+    /**
+     * THE START SCREEN'S ADD-ONS ROW WHILE A THIRD-PARTY PACKAGE IS ON ITS WAY (the user on test 1545, 2026-11-29: "Why does the screen show
+     * addons complete while downloading addons? It should show a progress bar there"; the pins of 1545 - Polestar 0.4.3.1, Spoken 3.13.2
+     * and its packs, Manners 1.12.6 - downloaded after the update while the row said "Add-ons" with a tick, which counted only our own
+     * WowCompanion set). What is still to come, most pressing first: a download running now (its real bytes, from the worker's own
+     * progress), one waiting its turn on the worker, one waiting for Wi-Fi or room, one stopped, one downloaded and going in with the
+     * next start (Play's own step moves it in); null = every package wanted is in (or Add-ons has not started yet: nothing runs before
+     * [init]). A package fetched ahead (a base add-on not asked about yet) counts only while its download runs. [more] = the others.
+     */
+    fun getting(): SetupFlow.AddonsGet? {
+        if (dir == null) return null
+        val all = ArrayList<SetupFlow.AddonsGet>()
+        for (a in ALL) for ((key, p) in pkgsNow(a)) {
+            val want = wanted(a, key)
+            if (!due(a, key) || !(want || prefetch(a, key))) continue
+            val st = status(a, key)
+            val name = (if (key == "core") a.title else "${a.title} ${a.modules.firstOrNull { it.id == key }?.title ?: key}") + " " + versionOf(p.tag)
+            val g = when (st.kind) {
+                Kind.DOWNLOADING -> if (st.pct >= 0) SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.DOWNLOADING, name,
+                    st.got.takeIf { it >= 0 } ?: (p.bytes * st.pct / 100), st.total.takeIf { it > 0 } ?: p.bytes)
+                    else if (want) SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.QUEUED, name) else null
+                Kind.WAITING_WIFI -> if (want) SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.WIFI, name) else null
+                Kind.NO_SPACE -> if (want) SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.SPACE, name) else null
+                Kind.FAILED -> if (want) SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.FAILED, name) else null
+                Kind.DOWNLOADED -> if (want) SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.NEXT_START, name) else null
+                else -> null
+            }
+            if (g != null) all += g
+        }
+        val first = all.minByOrNull { it.kind.ordinal } ?: return null
+        return first.copy(more = all.size - 1)
+    }
+
     private fun setLive(a: Addon, key: String, s: Status?) {
         synchronized(live) { if (s == null) live.remove("${a.id}/$key") else live["${a.id}/$key"] = s }
         changed()
@@ -782,10 +816,10 @@ object ThirdPartyAddons {
             // a base add-on the player said Yes to downloads on any network, as QuestieDB does (the user, 2026-11-12: "like questie";
             // 38 MB); fetched AHEAD (not asked yet) only on Wi-Fi (review of 2026-11-12: no mobile data spent before the answer)
             if ((!a.base || prefetch(a, key)) && !unmetered()) { setLive(a, key, Status(Kind.WAITING_WIFI, "Waiting for Wi-Fi to download ${size(p.mb)}")); return }
-            setLive(a, key, Status(Kind.DOWNLOADING, "Downloading ${size(p.mb)}", (have * 100 / p.bytes).toInt()))
+            setLive(a, key, Status(Kind.DOWNLOADING, "Downloading ${size(p.mb)}", (have * 100 / p.bytes).toInt(), have, p.bytes))
             download(a.repo, p, part) { got ->
                 setLive(a, key, Status(Kind.DOWNLOADING, "Downloading: ${size((got / 1_000_000).toInt())} of ${size(p.mb)}",
-                    (got * 100 / p.bytes).toInt()))
+                    (got * 100 / p.bytes).toInt(), got, p.bytes))
                 fetchWanted(a, key)                          // switched off meanwhile: stop (the part is kept)
             } ?: return setLive(a, key, null)
             if (part.length() != p.bytes) throw IOException("the download is incomplete")
