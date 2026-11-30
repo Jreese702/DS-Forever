@@ -277,6 +277,90 @@ class EditPreviewShotsTest {
         }
     }
 
+    /**
+     * EDIT HOME'S EMPTY BOX (the user, 2026-11-30: "Even when everything is moved up to the top screen in the combat tab of edit mode I
+     * still want a blank box so that its clear that I can use the pencil with it to change the things in that part of the screen"): on
+     * the real Home - Out of combat no box; In combat with everything on the top screen (Combat bars and Cast bar Top screen) the band's
+     * room kept empty at the top, the fight pencil inside it, the columns under it; a finger on the box opens the pencil's bubble (the
+     * same In fights bubble), whose Combat bars Bottom screen brings the band back (no box); Cast bar Bottom screen: the box with the
+     * fight strip under it; Party mode's tab with Top screen: the box; Done and a real Top fight: no box (play). Shots:
+     * 10_in_combat_all_top_empty_box (+ the zoom), 11_in_combat_cast_bottom_empty_box, 12_party_mode_empty_box, 13_in_combat_band_back
+     */
+    @Suppress("UNCHECKED_CAST")
+    private fun fightRows(p: Page): List<MenuRow> = (HomeView::class.java.getDeclaredMethod("editMenuRows", EditStop::class.java)
+        .apply { isAccessible = true }.invoke(p.home, EditStop.FIGHT_PEN) as List<*>).filterIsInstance<MenuRow>()
+    /** the fight pencil's bubble's row [key] set to choice [k] (opened if shut), the bubble closed after */
+    private fun pick(p: Page, key: String, k: Int) {
+        val m = model(p)
+        if (m.menu != EditStop.FIGHT_PEN) { p.home.editAct { it.pencilTap(EditStop.FIGHT_PEN) }; settle(20) }
+        val rows = fightRows(p)
+        p.home.editAct { it.menuTouch(rows.indexOfFirst { r -> r.key == key }, k, rows) }; settle(20)
+        p.home.editAct { it.closeMenu() }; settle(40)
+    }
+
+    @Test fun theEmptyBoxWhenTheBandIsOnTheTopScreen() {
+        val rec = REC.onTab(HomeTab.PARTY) { it.copy(fight = HomeLayout.FightBand.TOP, fightCast = HomeLayout.FightCast.TOP) }
+        val p = page(rec)
+        p.home.editOpen(EditStop.CHAT); settle(40)
+        val m = model(p)
+        assertEquals(HomeTab.OUT, m.tab)
+        assertEquals("Out of combat: no box", null, p.home.editChrome.emptyBox())
+        key(p, "PADRSHOULDER", 40)
+        assertEquals(HomeTab.COMBAT, m.tab)
+        val e = p.home.editChrome.emptyBox()
+        assertTrue("In combat, all on the top screen: the box", e != null); e!!
+        val b = boxes(p.home)
+        assertTrue("the band itself above the page", b.getValue("BARS").bottom < 0f)
+        assertEquals("the box: the band's rest room", HomeLayoutSolver.restBottom(m.page), e.bottom, 0.01f)
+        assertEquals(8f, e.top, 0.01f)
+        assertEquals("the chat a gap under the box", e.bottom + 8f, minOf(b.getValue("CHAT").top, b.getValue("MAP").top, b.getValue("PARTY").top), 0.01f)
+        val pen = p.home.editChrome.bandBox(EditStop.FIGHT_PEN)!!
+        assertTrue("the fight pencil inside the box ($pen in $e)", e.contains(pen))
+        assertTrue("its stop", EditStop.FIGHT_PEN in p.home.editChrome.stops())
+        shot(p, "10_in_combat_all_top_empty_box")
+        shot(p, "10b_in_combat_all_top_empty_box_zoom", zoomOn = RectF(e.left + 200f, e.top, e.right - 200f, e.bottom))
+        // a finger on the box (its left half, off the pencil): the In fights bubble
+        val pt = p.home.screenOf(e.left + e.width() * 0.25f, e.centerY())
+        tap(p, pt[0], pt[1])
+        assertEquals("a finger on the box: its pencil's bubble", EditStop.FIGHT_PEN, m.menu)
+        assertTrue("the bubble has Combat bars", fightRows(p).any { it.key == BottomTiles.COMBAT })
+        shot(p, "10c_in_combat_empty_box_bubble")
+        // Cast bar Bottom screen: the box, the fight strip a gap under it
+        pick(p, BottomTiles.FIGHT_CAST, HomeLayout.FightCast.BOTTOM.ordinal)
+        val e2 = p.home.editChrome.emptyBox()
+        assertTrue("Cast bar Bottom screen: the box still", e2 != null)
+        val strip = boxes(p.home).getValue("FIGHT_CAST")
+        assertEquals("the strip a gap under the box", e2!!.bottom + 8f, strip.top, 0.01f)
+        assertTrue("the fight pencil in the box, not on the strip", e2.contains(p.home.editChrome.bandBox(EditStop.FIGHT_PEN)!!))
+        shot(p, "11_in_combat_cast_bottom_empty_box")
+        // Party mode's tab with Combat bars Top screen: the box too
+        key(p, "PADRSHOULDER", 40)
+        assertEquals(HomeTab.PARTY, m.tab)
+        assertEquals("Party mode at rest (no Fight preview): the band on the page, no box", null, p.home.editChrome.emptyBox())
+        p.home.editAct { it.toggleFight() }; settle(40)
+        assertTrue(m.fightPreview)
+        assertTrue("Party mode's Fight preview, Top screen: the box", p.home.editChrome.emptyBox() != null)
+        shot(p, "12_party_mode_empty_box")
+        // back on In combat: Combat bars Bottom screen (Grow) brings the band back - no box
+        key(p, "PADLSHOULDER", 40)
+        assertEquals(HomeTab.COMBAT, m.tab)
+        pick(p, BottomTiles.COMBAT, HomeWidgetMenus.COMBAT_BARS.indexOf(HomeLayout.FightBand.GROW))
+        assertEquals("the band back: no box", null, p.home.editChrome.emptyBox())
+        assertTrue("the band on the page", boxes(p.home).getValue("BARS").bottom > 0f)
+        shot(p, "13_in_combat_band_back")
+        pick(p, BottomTiles.COMBAT, HomeWidgetMenus.COMBAT_BARS.indexOf(HomeLayout.FightBand.TOP))
+        assertTrue("Top screen again: the box", p.home.editChrome.emptyBox() != null)
+        // play: Done, then a real fight laid away - the columns grow up, no box
+        p.home.editDone(); settle(40)
+        assertEquals(null, p.home.editModel())
+        fightWord(p.home, p.cast, true); settle(60)
+        val f = boxes(p.home)
+        assertTrue("a real Top fight: the band away", f.getValue("BARS").bottom < 0f)
+        assertTrue("no room kept in play (the columns from near the top: ${f.getValue("CHAT").top})",
+            minOf(f.getValue("CHAT").top, f.getValue("MAP").top, f["PARTY"]?.top ?: Float.MAX_VALUE) < HomeLayoutSolver.restBottom(HomeSettings.layout))
+        fightWord(p.home, p.cast, false); settle(60)
+    }
+
     /** a finger 50 px off the fight pencil's centre (inside its 48 dp box, outside 1530's 48 px one) opens its bubble */
     @Test fun aFingerNearTheFightPencilOpensIt() {
         val p = page(REC)

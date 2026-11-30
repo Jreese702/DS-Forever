@@ -72,10 +72,13 @@ object BandEdit {
      * ([onStrip])
      */
     fun place(band: HomeLayoutSolver.Box, slots: List<HomeLayoutSolver.Box>, clock: HomeLayoutSolver.Box?, diamonds: Boolean,
-              grown: Boolean, preview: Boolean, away: Boolean = false, strip: HomeLayoutSolver.Box? = null): Pieces {
+              grown: Boolean, preview: Boolean, away: Boolean = false, strip: HomeLayoutSolver.Box? = null,
+              empty: HomeLayoutSolver.Box? = null): Pieces {
         val on = placeOn(band, slots, clock, diamonds, grown, preview)
         if (!(preview && away)) return on
         val s = (band.r - band.l) / CastBarPlace.FRAME_W
+        // Edit Home's empty box (the band's room kept on the page: HomeLayoutSolver.Result.emptyBand): the fight pencil in it
+        if (empty != null) return Pieces(on.padPen, on.facePen, null, inEmpty(empty, s))
         if (strip != null) return Pieces(on.padPen, on.facePen, null, onStrip(strip, s))
         val pp = PEN_FIGHT * s
         return Pieces(on.padPen, on.facePen, null, box((band.l + band.r) / 2f - pp / 2f, AWAY_TOP, pp, pp))
@@ -100,6 +103,19 @@ object BandEdit {
         val t = maxOf((strip.t + strip.b) / 2f - p / 2f, RING)
         return box(l, t, p, p)
     }
+
+    /**
+     * EDIT HOME'S EMPTY BOX (the user, 2026-11-30: "I still want a blank box so that its clear that I can use the pencil with it to change
+     * the things in that part of the screen"): with the band on the top screen, Edit Home keeps its room on the page as an empty box
+     * (HomeEditView.drawEmptyBand); the fight pencil - the band's own In fights bubble: Combat bars brings the band back - stands inside
+     * it at its right end, [PEN_FIGHT] square (as much as the box's height allows), centred on its height, [EMPTY_IN] in from its right
+     */
+    fun inEmpty(empty: HomeLayoutSolver.Box, s: Float = 1f): HomeLayoutSolver.Box {
+        val p = minOf(PEN_FIGHT * s, (empty.b - empty.t) - 2f * RING)
+        return box(empty.r - EMPTY_IN * s - p, (empty.t + empty.b) / 2f - p / 2f, p, p)
+    }
+    /** the fight pencil's inset from the empty box's right end (room for the cursor's ring inside the box) */
+    const val EMPTY_IN = 40f
 
     private fun placeOn(band: HomeLayoutSolver.Box, slots: List<HomeLayoutSolver.Box>, clock: HomeLayoutSolver.Box?, diamonds: Boolean,
                         grown: Boolean, preview: Boolean): Pieces {

@@ -2373,8 +2373,10 @@ class HomeView(
         // page as its fight does, the party list filling the strip (the 1519 integration)
         val r = HomeLayoutSolver.places(l, HomeLayoutSolver.State(w, h, UiKit.MODULE_GAP, full = s.full, takeover = s.takeover || previewTakeover(),
             card = homeCard() != null, cardH = laidCardH.coerceAtLeast(0f), auraOpen = auraPane.open != null, party = partyIn,
-            partyOn = partyLaidOn(), castHidden = !full && castHiddenNow(), partyFight = partyFightNow() || previewPartyFight()))
+            partyOn = partyLaidOn(), castHidden = !full && castHiddenNow(), partyFight = partyFightNow() || previewPartyFight(),
+            keepBand = editKeepBand()))
         placedAway = !full && r.away
+        placedEmptyBand = if (full) null else r.emptyBand
         laidPartyPen = editPartyLook()
         if (!full) laidPartyWide = r.partyWide
         // party sizing: the rows' height the picks laid when it is not the mode's own (a Top fight's fill: the view fills its box)
@@ -2416,6 +2418,13 @@ class HomeView(
      *  [placedAway] the last [places]' answer (chatPaneBox asks places too: only apply moves [laidAway]) */
     private var laidAway = false
     private var placedAway = false
+    /** EDIT HOME'S EMPTY BOX (the user, 2026-11-30): the band's rest room the page keeps empty while Edit Home lays a Top-screen page
+     *  (HomeLayoutSolver.Result.emptyBand) - [placedEmptyBand] the last [places]' answer, [laidEmptyBand] the page [apply] laid; null =
+     *  none (play, Edit Home parked or closed, the band on the page) */
+    private var placedEmptyBand: HomeLayoutSolver.Box? = null
+    private var laidEmptyBand: HomeLayoutSolver.Box? = null
+    /** Edit Home is open and live (not parked by a fight or another room): an away page keeps the band's room ([HomeLayoutSolver.State.keepBand]) */
+    private fun editKeepBand(): Boolean = edit?.let { !it.parked } == true
     /** feat/top-castbar: the record the last [places] laid (TopCombatBar.lineAt: where the band's cast line is) */
     private var placedRec: HomeLayout? = null
     /** the overall fraction (0..1) a Top-screen slide had reached when the next apply cancelled it, and its way; -1 = none */
@@ -2680,6 +2689,7 @@ class HomeView(
         val to = places(s, w, h)
         val laidRec = placedRec ?: layoutNow(s)
         laidAway = placedAway
+        laidEmptyBand = placedEmptyBand
         val away = laidAway
         // the fight strip (HomeLayoutSolver.hasFightStrip): this record has one; it carries the band's line while the page is away and
         // all through a slide (up from the band's foot into its place, back down with it), the band's own line left out meanwhile
@@ -3227,7 +3237,8 @@ class HomeView(
     private fun barsFoot(places: Map<Part, RectF>): Float {
         val b = (places[Part.BARS]?.bottom ?: 0f).coerceAtLeast(0f)
         val s = places[Part.FIGHT_CAST]?.takeIf { fightStrip.on && it.top >= -0.5f }?.bottom ?: 0f
-        return maxOf(b, s)
+        // (Edit Home's empty box: the band's room kept at the top of the page)
+        return maxOf(b, s, laidEmptyBand?.b ?: 0f)
     }
     /**
      * hub81: the cast and swing line's box as laid NOW (the breath bar hangs a gap under it): the fight strip while it carries the line
@@ -3689,7 +3700,8 @@ class HomeView(
             chip?.let { HomeLayoutSolver.Box(it.left, it.top, it.right, it.bottom) }, diamonds, grown, m.fightPreview,
             away = b.bottom <= 0f,                                        // Top screen's preview: the band above the page
             // (ruling D 2026-11-25: the strip pencil full size everywhere - the party list's pencil is at the list's right end)
-            strip = now[Part.FIGHT_CAST]?.takeIf { fightStrip.on && it.top >= -0.5f }?.let { HomeLayoutSolver.Box(it.left, it.top, it.right, it.bottom) })
+            strip = now[Part.FIGHT_CAST]?.takeIf { fightStrip.on && it.top >= -0.5f }?.let { HomeLayoutSolver.Box(it.left, it.top, it.right, it.bottom) },
+            empty = laidEmptyBand)
         fun rf(x: HomeLayoutSolver.Box) = RectF(x.l, x.t, x.r, x.b)
         // fix/fight-pencil-strip (the user's pick 2026-11-23, "Hold still until closed"): with the fight pencil's bubble open the pencil
         // stays where it was at the open (HomeEditModel.fightPenHold) - the strip laid or taken away by the bubble's Cast bar / Swing timer
@@ -3707,7 +3719,7 @@ class HomeView(
             }
         }
         return HomeEditView.BandGeo(RectF(b), pad, face, rf(pieces.padPen), rf(pieces.facePen), pieces.look?.let { rf(it) },
-            fightPen?.let { rf(it) }, extras, plus, diamonds, chip, keys)
+            fightPen?.let { rf(it) }, extras, plus, diamonds, chip, keys, empty = laidEmptyBand?.let { rf(it) })
     }
 
     /** P2: the extras now for edit mode's model (Settings' clock rows: on, hidden) - fed before every input reaches it */
@@ -3751,7 +3763,8 @@ class HomeView(
         // (edit tabs: the tab's own state - In combat's takeover, Party mode's fight preview - since its widgets are moved there too)
         return HomeLayoutSolver.State(width.toFloat(), frameH, UiKit.MODULE_GAP, takeover = flow.takeover || previewTakeover(),
             card = homeCard() != null, cardH = laidCardH.coerceAtLeast(0f), auraOpen = auraPane.open != null, party = partyIn,
-            partyOn = partyLaidOn(), castHidden = castHiddenNow(), partyFight = partyFightNow() || previewPartyFight())
+            partyOn = partyLaidOn(), castHidden = castHiddenNow(), partyFight = partyFightNow() || previewPartyFight(),
+            keepBand = editKeepBand())
     }
     private fun solveFor(l: HomeLayout): Map<HomePart, HomeLayoutSolver.Box> =
         HomeLayoutSolver.places(HomeLayoutRules.shown(l.copy(rest = flow.rest)), solveState(l)).boxes

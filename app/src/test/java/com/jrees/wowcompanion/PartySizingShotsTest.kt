@@ -429,7 +429,10 @@ class PartySizingShotsTest {
         val b = boxes(p.home)
         assertEquals(-HomeLayoutSolver.AWAY_PAST, b.getValue("BARS").bottom, 0.5f)
         assertEquals(PartyLayout.Mode.FIGHT_TOP, pv(p).mode)
-        assertTrue(rowH(p) > 88f)
+        // (2026-11-30: Edit Home keeps the band's room as its empty box - no freed strip to fill there, the Party fight's 88 px rows at
+        // the least; in play the list fills the strip as ever: HomePartyTopTest)
+        assertTrue(p.home.editChrome.emptyBox() != null)
+        assertTrue(rowH(p) >= 88f - 0.5f)
         render(p, "edit_party_bubble_fight_preview_top_grow")
         p.home.editAct { it.menuTouch(1, 1, rows(p)) }; settle(40)
         assertEquals(64f, rowH(p), 0.5f)
