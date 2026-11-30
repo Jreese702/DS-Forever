@@ -204,9 +204,11 @@ check(r.returncode == 0 and r.stdout.strip().endswith('ALL PASS'), "tools/test_s
 # 2026-11-11: no tracking on Y, Manners its own row for other players only, one ordered list with Food / Water movable) and for m128
 # (the same order rule: the model's eating / drinking rate and the why line from the step Y uses), and for m132 (the user, 2026-11-11:
 # "My current polestar objective does not give any direction on where to go": the picked Polestar step's starting item on Y, "bag")
+# Re-pinned for m212 (the user: "On smart y food and water i want to be able to adjust the % missing"): Or's cell on a Water row is
+# its "% missing" mode now, so the "Or on Water: refused" check expects that mode
 import hashlib
 smarty_sha = hashlib.sha256(open(os.path.join(ROOT, 'tools', 'test_smarty.py'), 'rb').read()).hexdigest()
-check(smarty_sha == "0d1ec55e6e24f915391a1d9583351be49acbb8124fe4e724581eaf9268423758", "tools/test_smarty.py is byte for byte the pinned contract (b187c3c1 + m78 Manners + m101 soft-interact + m127 Smart Y v2 + m128 rate per kind + m132 Polestar starter, nothing targeted)", smarty_sha[:12])
+check(smarty_sha == "d9b470158da698c79edb99263010d57f30d65464fbbb28cd876e4335c0979b66", "tools/test_smarty.py is byte for byte the pinned contract (b187c3c1 + m78 Manners + m101 soft-interact + m127 Smart Y v2 + m128 rate per kind + m132 Polestar starter, nothing targeted + m212 the % mode on Water)", smarty_sha[:12])
 
 # ================================================================ THE WORLD: the real Spells files (and TapPad) logged in
 ROUTER_NAME = {8: "WowCompanionCombatFace8", 7: "WowCompanionFaceB", 5: "WowCompanionCombatFace5", 6: "WowCompanionCombatFace6",
