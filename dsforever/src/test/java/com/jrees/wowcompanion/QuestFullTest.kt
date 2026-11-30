@@ -28,7 +28,7 @@ class QuestFullTest {
             .put(row(14, "Red Linen Goods", 18, "Westfall", 6).put("ready", true))
             .put(row(13, "The Defias Brotherhood", 22, "Westfall", 7).put("ob", JSONArray().put(1).put(2)))
             .put(row(17, "A Very Old Letter", null, "Stormwind City", 8).put("failed", true)))
-        .put("act", JSONObject().put("yes", 30).put("no", 31).put("back", 32))
+        .put("act", JSONObject().put("back", 32))
 
     @Test fun theRowsKeepTheAddOnsOrderWithTheGamesColours() {
         val s = QuestFull.parse(doc())
@@ -59,17 +59,23 @@ class QuestFullTest {
         assertEquals("Quest log full", QuestFull.TITLE)
         assertEquals("20 of 20 quests", QuestFull.countLine(s))
         assertEquals("Choose a quest to abandon to make room", QuestFull.stripLine(s))
-        assertNull(s.askId)
+        assertNull(s.holdId)
+        assertEquals(0, s.hint)
         assertFalse(QuestFull.done(s))
+        assertEquals(32, s.back)
     }
 
-    @Test fun theBoxNamesWhatTheAddOnArmed() {
-        val s = QuestFull.parse(doc().put("ask", JSONObject().put("id", 16).put("title", "Murloc Menace")))
-        assertEquals(16, s.askId)
-        assertEquals("Abandon Murloc Menace?", QuestFull.askLine(s))
-        assertEquals(30, s.yes); assertEquals(31, s.no); assertEquals(32, s.back)
-        // the box's colour is the armed quest's row's
-        assertEquals(QuestTier.STANDARD, QuestFull.askTier(s))
+    /** i176 (the user's pick: "Confirm like delete-item"): A held 1 s abandons; the add-on says which row the hold is on and counts the
+     *  short presses (the hint); the button's words are Make Space's "Hold to delete" made the quest's */
+    @Test fun theHoldAndTheHint() {
+        val s = QuestFull.parse(doc().put("hold", JSONObject().put("id", "qfdel 16")).put("hint", 3))
+        assertEquals(16, s.holdId)
+        assertEquals(3, s.hint)
+        assertEquals("Hold to abandon", QuestFull.HOLD)
+        assertEquals("Hold A to abandon", QuestFull.HINT)
+        assertEquals(1000L, QuestFull.HOLD_MS)
+        assertEquals("the row's own cell", 5, s.rows.first { it.id == 16 }.slot)
+        assertNull(QuestFull.parse(doc().put("hold", JSONObject().put("id", "bag 0 1 2"))).holdId)
     }
 
     private fun screen(o: JSONObject) = QuestFull.parse(o)
@@ -94,7 +100,7 @@ class QuestFullTest {
 
     @Test fun theCursorsRow() {
         val s = QuestFull.parse(doc())
-        assertEquals(2, QuestFull.rowOf(s, "qfask 14"))
+        assertEquals(2, QuestFull.rowOf(s, "qfdel 14"))
         assertEquals(-1, QuestFull.rowOf(s, "accept 902"))
         assertEquals(-1, QuestFull.rowOf(s, null))
     }
@@ -104,23 +110,21 @@ class QuestFullTest {
             .map { java.io.File(it) }.first { it.isDirectory }
         Tr.load("es", java.io.File(dir, "es.json").readText())
         Tr.load("fr", java.io.File(dir, "fr.json").readText())
-        val s = QuestFull.parse(doc().put("ask", JSONObject().put("id", 16).put("title", "Murloc Menace")))
+        val s = QuestFull.parse(doc())
         val gone = QuestFull.parse(doc().put("said", JSONObject().put("k", "gone").put("title", "Kobold Camp Cleanup")))
         for (lang in listOf("es", "fr")) {
             for (w in listOf(QuestFull.TITLE, "To accept", "A new quest", "Your quest log is full", "There is room now", "Lowest level first", "The quest giver's window has closed",
                     "No quest here can be abandoned", "Its progress will be lost.", "Not in a fight: abandon it after the fight",
-                    QuestFull.stripLine(QuestFull.parse(doc())), QuestFull.countLine(s), QuestFull.askLine(s), QuestFull.stripLine(gone),
-                    "1 can't be abandoned", "1 of 2 objectives done", "Abandon", "Cancel", "Back", "Okay", "Level 7"))
+                    QuestFull.stripLine(QuestFull.parse(doc())), QuestFull.countLine(s), QuestFull.stripLine(gone), QuestFull.HOLD, QuestFull.HINT,
+                    "1 can't be abandoned", "1 of 2 objectives done", "Back", "Okay"))
                 assertTrue("$lang: \"$w\"", Tr.t(w, lang) != w)
         }
-        assertEquals("¿Abandonar Murloc Menace?", Tr.t(QuestFull.askLine(s), "es"))
+        assertEquals("Mantén A para abandonar", Tr.t(QuestFull.HINT, "es"))
         assertEquals("Journal de quêtes plein", Tr.t(QuestFull.TITLE, "fr"))
     }
 
     @Test fun theTapRowsAndTheWindowKeys() {
-        assertEquals("ipick", InteractRows.of("qfask 11"))
-        assertEquals("iact", InteractRows.of("qfyes"))
-        assertEquals("iact", InteractRows.of("qfno"))
+        assertEquals("ipick", InteractRows.of("qfdel 11"))
         assertEquals("iact", InteractRows.of("qfback"))
         assertTrue("an npc hold over the screen alone is not an orphan", "qfull" in FightLeave.WINDOW_KEYS)
     }

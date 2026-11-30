@@ -1,6 +1,7 @@
 package com.jrees.wowcompanion
 
 import android.content.Context
+import android.os.SystemClock
 import android.graphics.*
 import android.text.Layout
 import android.text.StaticLayout
@@ -943,6 +944,7 @@ class InteractView(context: Context) : View(context) {
                     ltTouchHoldAt = System.currentTimeMillis(); ltTouchFired = false
                     removeCallbacks(ltTouchFire); postDelayed(ltTouchFire, 1000L)
                 }
+                if (kind == Kind.QFULL && (pressed.startsWith("qf:row ") || pressed == "qf:hold")) qfTouchDown(pressed)    // i176
                 petDrag = if (kind == Kind.STABLE && pressed.startsWith("sel:pet ")) pressed.substringAfter("sel:pet ").toIntOrNull() ?: -1 else -1
                 invalidate()
             }
@@ -953,7 +955,7 @@ class InteractView(context: Context) : View(context) {
                     invalidate()
                     return true
                 }
-                if (!dragging && abs(e.y - downY) > 18f) { dragging = true; pressed = "" }
+                if (!dragging && abs(e.y - downY) > 18f) { dragging = true; pressed = ""; qfTouchHoldAt = 0L; removeCallbacks(qfTouchFire) }
                 if (dragging) {
                     if (msDrag) { msScrollTo += lastY - e.y; msScroll = msScrollTo }
                     else if (dragB) scrollB += lastY - e.y else scrollA += lastY - e.y
@@ -964,6 +966,7 @@ class InteractView(context: Context) : View(context) {
             MotionEvent.ACTION_UP -> {
                 val was = pressed
                 if (was == "lt:hold") { pressed = ""; lootHoldEnd(); invalidate(); return true }
+                if (kind == Kind.QFULL && (was.startsWith("qf:row ") || was == "qf:hold")) { pressed = ""; qfTouchUp(was); return true }    // i176
                 pressed = ""
                 val from = petDrag; petDrag = -1
                 if (from > 0 && dragging) {
@@ -3852,6 +3855,8 @@ class InteractView(context: Context) : View(context) {
         val a = PadInput.isHeld(mask, PadInput.SLOT_FACE_BOTTOM)
         if (a == ltPadA) return
         ltPadA = a
+        // i176: the quest log full screen's hold, the same way (the add-on still decides the abandon)
+        qfPadHoldAt = if (a && kind == Kind.QFULL && QuestFull.idOf(cur) != null) System.currentTimeMillis() else 0L
         val sp = doc?.optJSONObject("loot")?.optJSONObject("space")
         val onItem = (bagKey(cur)?.third ?: 0) > 0
         ltPadHoldAt = if (a && sp != null && sp.optBoolean("delete") && onItem) System.currentTimeMillis() else 0L
@@ -4813,11 +4818,23 @@ class InteractView(context: Context) : View(context) {
     // screen that pops up similar to our delete Item screen that basically let's me choose a quest to abandon to make space, sorted by
     // the quests that are low level"). MAKE SPACE'S WINDOW: the marble ground, the quest to accept on the left where Make Space names the
     // quest, the list where its bags are (one column, the add-on's order: grey first, then by level), the strip's words and its two
-    // buttons, the red title; the Yes / No box of its rare delete for the confirm ("Abandon <quest>?"). A row is the game's quest line:
-    // the level and the name in the difficulty colour, the zone and a small progress hint under it. A finger's row = its pick (the add-on
-    // arms it and the box comes back); the controller's A on a row the same; the box's Abandon / Cancel on their cells (A / B).
+    // buttons, the red title. A row is the game's quest line: the level and the name in the difficulty colour, the zone and a small
+    // progress hint under it. i176 (the user's pick: "Confirm like delete-item"): MAKE SPACE'S HOLD - A held 1 s on a quest abandons it
+    // (the add-on's hold: its row and the cast-bar button fill), a short A only shows "Hold A to abandon"; a finger held 1 s on a row, or
+    // on Hold to abandon (for the row it chose), taps that row's abandon cell at the full second; a short tap only chooses and hints.
     private val QF_ROW = 88f
     private val QF_GAP = 8f
+    private var qfHoldSeen: Int? = null              // the add-on's hold (doc.qfull.hold) and since when the app saw it
+    private var qfHoldSeenAt = 0L
+    private var qfPadHoldAt = 0L                     // the controller's A held (Home's read-only reader), on a row
+    private var qfTouchHoldAt = 0L                   // (SystemClock.uptimeMillis) a finger on a row or on Hold to abandon: since when, and for which quest
+    private var qfTouchId = -1
+    private var qfTouchFired = false
+    private var qfFireAt = 0L                        // the full second: the button's completion glow
+    private var qfPick = -1                          // a finger's chosen row, while no controller press came after it
+    private var qfPickNav = -1
+    private var qfHintSeen = -1                      // the add-on's count of short A presses, as last seen
+    private var qfHintAt = 0L
 
     private fun qfColour(t: QuestTier): Int = when (t) {
         QuestTier.TRIVIAL -> Theme.questGrey
@@ -4828,12 +4845,59 @@ class InteractView(context: Context) : View(context) {
         QuestTier.UNKNOWN -> Theme.gold
     }
 
+    private fun qfScreen(): QuestFull.Screen? = doc?.optJSONObject("qfull")?.let { QuestFull.parse(it) }
+
+    /** the row the screen works on: a finger's choice (until the controller moves), else the controller's cursor */
+    private fun qfChosen(s: QuestFull.Screen): Int =
+        if (qfPick >= 0 && qfPickNav == navN && s.rows.any { it.id == qfPick }) qfPick else QuestFull.idOf(cur) ?: -1
+
+    /** a finger went down on a row ("qf:row <id>|<cell>") or on Hold to abandon: the hold starts */
+    private fun qfTouchDown(hit: String) {
+        val s = qfScreen() ?: return
+        if (QuestFull.waiting(s) || QuestFull.done(s)) return
+        qfTouchId = if (hit.startsWith("qf:row ")) hit.substring(7).substringBefore('|').toIntOrNull() ?: -1 else qfChosen(s)
+        qfTouchHoldAt = SystemClock.uptimeMillis(); qfTouchFired = false
+        removeCallbacks(qfTouchFire); postDelayed(qfTouchFire, QuestFull.HOLD_MS)
+    }
+
+    /** the finger let go: a full second already abandoned ([qfTouchFire]); shorter = a row chosen and the hint */
+    private fun qfTouchUp(hit: String) {
+        removeCallbacks(qfTouchFire)
+        val held = SystemClock.uptimeMillis() - qfTouchHoldAt
+        qfTouchHoldAt = 0L
+        if (!qfTouchFired && held >= QuestFull.HOLD_MS && qfTouchId >= 0) qfFire(qfTouchId)       // the timer was late
+        else if (!qfTouchFired) {
+            if (hit.startsWith("qf:row ") && qfTouchId >= 0) { qfPick = qfTouchId; qfPickNav = navN }
+            qfHintAt = System.currentTimeMillis()
+        }
+        qfTouchFired = false
+        invalidate()
+    }
+
+    private val qfTouchFire = Runnable {
+        if (!(pressed.startsWith("qf:row ") || pressed == "qf:hold") || qfTouchHoldAt <= 0L ||
+            SystemClock.uptimeMillis() - qfTouchHoldAt < QuestFull.HOLD_MS - 20L) return@Runnable
+        qfTouchFired = true
+        if (qfTouchId >= 0) qfFire(qfTouchId)
+        invalidate()
+    }
+
+    private fun qfFire(id: Int) {
+        val s = qfScreen() ?: return
+        val row = s.rows.firstOrNull { it.id == id } ?: run { note("Choose a quest first", false); return }
+        qfFireAt = System.currentTimeMillis()
+        send("qfdel ${row.id}", row.slot)
+    }
+
     private fun questFull(c: Canvas, r: RectF, o: JSONObject, now: Long) {
         val s = QuestFull.parse(o)
         val inner = UiKit.windowGround(c, r, marble = true)
         val top = r.top + 156f
         val waiting = QuestFull.waiting(s)
         val done = QuestFull.done(s)
+        // the add-on's hold and its short presses, as they arrive
+        if (s.holdId != qfHoldSeen) { qfHoldSeen = s.holdId; qfHoldSeenAt = now }
+        if (s.hint != qfHintSeen) { if (qfHintSeen >= 0 && s.hint > qfHintSeen) qfHintAt = now; qfHintSeen = s.hint }
         // LEFT: the quest to accept (Make Space's "For the quest"), the giver, the count in the game's red, the order
         val lw = 380f
         c.drawText(Tr.t("To accept"), inner.left + 144f, top - 44f, UiKit.bodyPaint(22f, Theme.textDim))
@@ -4848,17 +4912,28 @@ class InteractView(context: Context) : View(context) {
         c.drawText(Tr.t(if (full) "Your quest log is full" else "There is room now"), x0, ly, UiKit.bodyPaint(22f, Theme.textDim))
         ly += 56f
         c.drawText(Tr.t("Lowest level first"), x0, ly, UiKit.bodyPaint(22f, Theme.textDim))
+        ly += 34f
+        c.drawText(fit(UiKit.bodyPaint(20f, Theme.dim), "Its progress will be lost.", lw - 20f), x0, ly, UiKit.bodyPaint(20f, Theme.dim))
         if (s.kept > 0) { ly += 34f; c.drawText(Tr.t("${s.kept} can't be abandoned"), x0, ly, UiKit.bodyPaint(20f, Theme.dim)) }
         if (!s.windowOpen && s.questTitle != null) {
             ly += 34f
             c.drawText(fit(UiKit.bodyPaint(20f, Theme.dim), "The quest giver's window has closed", lw - 20f), x0, ly, UiKit.bodyPaint(20f, Theme.dim))
         }
-        // RIGHT: the quests, one row each, the pane scrolling (Make Space's own scroll: the cursor's row kept in view, a finger drags it)
+        // THE HOLD (Make Space's): the add-on's (A held, from when the app saw it), Home's reader (A down on a row), a finger's
+        val chosenId = qfChosen(s)
+        val ctlHeld = if (s.holdId != null) ((now - qfHoldSeenAt) / QuestFull.HOLD_MS.toFloat()).coerceIn(0f, 1f) else 0f
+        val padHeld = if (qfPadHoldAt > 0L) ((now - qfPadHoldAt) / QuestFull.HOLD_MS.toFloat()).coerceIn(0f, 1f) else 0f
+        val touchHeld = if (qfTouchHoldAt > 0L && (pressed.startsWith("qf:row ") || pressed == "qf:hold"))
+            ((SystemClock.uptimeMillis() - qfTouchHoldAt) / QuestFull.HOLD_MS.toFloat()).coerceIn(0f, 1f) else 0f
+        val heldId = when { touchHeld > 0f -> qfTouchId; s.holdId != null -> s.holdId; padHeld > 0f -> chosenId; else -> -1 }
+        val held = if (waiting || done || s.combat) 0f else max(max(ctlHeld, padHeld), touchHeld)
+        if (held in 0.001f..0.999f) postInvalidateOnAnimation()
+        // RIGHT: the quests, one row each, the pane scrolling (Make Space's own scroll: the chosen row kept in view, a finger drags it)
         val gx = inner.left + lw + 24f
         val paneTop = top - 34f
         val paneBot = inner.bottom - UiKit.STRIP - 8f
         val paneH = paneBot - paneTop
-        val curRow = if (s.askId != null) s.rows.indexOfFirst { it.id == s.askId } else QuestFull.rowOf(s, cur)
+        val curRow = s.rows.indexOfFirst { it.id == chosenId }
         val contentH = s.rows.size * (QF_ROW + QF_GAP) + 8f
         val maxScroll = max(0f, contentH - paneH)
         val chosen = if (curRow >= 0) "qf ${s.rows[curRow].id}" else null
@@ -4885,16 +4960,24 @@ class InteractView(context: Context) : View(context) {
             if (y > paneBot || y + QF_ROW < paneTop) continue
             val box = RectF(gx, y, inner.right - 8f, y + QF_ROW)
             c.drawRoundRect(box, 8f, 8f, ground)
+            // the hold fills the row left to right in the cast bar's gold, the row's words greying with it (Make Space's tile sinks)
+            val rowHeld = if (row.id == heldId) held else 0f
+            if (rowHeld > 0f) {
+                val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(box.left, 0f, box.right, 0f, Color.argb(150, 255, 190, 40), Color.argb(90, 255, 120, 0), Shader.TileMode.CLAMP) }
+                c.drawRoundRect(RectF(box.left, box.top, box.left + box.width() * rowHeld, box.bottom), 8f, 8f, fp)
+            }
             val col = qfColour(row.tier)
+            val fade = (255 * (1f - 0.5f * rowHeld)).toInt()
             // the level in its colour, then the name in its colour (the game's quest line)
-            val lvP = UiKit.bodyPaint(30f, col).apply { textAlign = Paint.Align.CENTER }
+            val lvP = UiKit.bodyPaint(30f, col).apply { textAlign = Paint.Align.CENTER; alpha = fade }
             c.drawText(row.level?.toString() ?: "?", box.left + 42f, box.top + 54f, lvP)
             val tx = box.left + 88f
             val tw = box.right - 14f - tx
-            val nameP = UiKit.bodyPaint(26f, col)
+            val nameP = UiKit.bodyPaint(26f, col).apply { alpha = fade }
             c.drawText(fit(nameP, TipStack.strip(row.title), tw), tx, box.top + 36f, nameP)
             // the zone, then the hint (green when it is ready to turn in, red when failed)
-            val zP = UiKit.bodyPaint(20f, Theme.textDim)
+            val zP = UiKit.bodyPaint(20f, Theme.textDim).apply { alpha = fade }
             val zone = if (row.zone.isNotEmpty()) Tr.t(row.zone) else ""
             var hx = tx
             if (zone.isNotEmpty()) {
@@ -4903,12 +4986,12 @@ class InteractView(context: Context) : View(context) {
                 hx = tx + zP.measureText(zs) + 14f
             }
             if (row.hint.isNotEmpty()) {
-                val hP = UiKit.bodyPaint(20f, when { row.ready -> Color.rgb(30, 255, 0); row.failed -> Theme.unusable; else -> Theme.text })
+                val hP = UiKit.bodyPaint(20f, when { row.ready -> Color.rgb(30, 255, 0); row.failed -> Theme.unusable; else -> Theme.text }).apply { alpha = fade }
                 c.drawText(fit(hP, (if (zone.isNotEmpty()) "- " else "") + Tr.t(row.hint), box.right - 14f - hx), hx, box.top + 70f, hP)
             }
-            if (!waiting && !done && s.askId == null) {
-                hits.add(RectF(box.left, max(box.top, msPane.top), box.right, min(box.bottom, msPane.bottom)) to
-                    (if (row.slot >= 0) "act:qfask ${row.id}|${row.slot}" else "why:The game gave this no tap cell"))
+            if (!waiting && !done) {
+                hits.add(RectF(box.left, max(box.top, msPane.top), box.right, min(box.bottom, msPane.bottom)) to "qf:row ${row.id}|${row.slot}")
+                ownPrefix.add("qf:row ")
             }
             if (k == curRow) focusBox = box
         }
@@ -4929,11 +5012,12 @@ class InteractView(context: Context) : View(context) {
                     size = 18f, width = 26f, around = true)
             }
         }
-        // THE STRIP: the words; Abandon (A: the highlighted quest, the box asks) and Back (B); after an abandon that closed: Okay
+        // THE STRIP: the words; Hold to abandon (A held: Make Space's cast-bar fill and its completion glow) and Back (B); after an
+        // abandon that closed: Okay
         val strip = UiKit.strip(c, inner)
         val bw = 300f; val bh = strip.height() - 30f
         val back = RectF(strip.right - 8f - bw, strip.centerY() - bh / 2f + 2f, strip.right - 8f, strip.centerY() + bh / 2f + 2f)
-        val ab = RectF(back.left - 16f - bw, back.top, back.left - 16f, back.bottom)
+        val ab = RectF(back.left - 16f - 340f, back.top, back.left - 16f, back.bottom)
         val backHit = if (s.back >= 0) "act:qfback|${s.back}" else "why:The game gave this no tap cell"
         var wordsRight = ab.left - 20f
         if (done) {
@@ -4941,50 +5025,36 @@ class InteractView(context: Context) : View(context) {
             hits.add(back to backHit)
             wordsRight = back.left - 20f
         } else {
-            val row = if (curRow >= 0) s.rows[curRow] else null
-            val canPick = row != null && !waiting && s.askId == null && row.slot >= 0
-            UiKit.button(c, ab, "Abandon", UiKit.okGlyph(), if (canPick) kitState("act:qfask ") else UiKit.Button.DISABLED, waiting = waiting)
-            if (canPick) hits.add(ab to "act:qfask ${row!!.id}|${row.slot}")
+            val canHold = curRow >= 0 && !waiting && !s.combat
+            val finishT = if (qfFireAt > 0L) now - qfFireAt else -1L
+            val finish = if (finishT in 0 until CAST_FINISH_MS) finishT.toFloat() / CAST_FINISH_MS else -1f
+            if (finish >= 0f) postInvalidateOnAnimation()
+            UiKit.buttonCastFill(c, ab, QuestFull.HOLD, UiKit.okGlyph(),
+                if (!canHold) UiKit.Button.DISABLED else if (held > 0f) UiKit.Button.DOWN else UiKit.Button.UP,
+                if (finish >= 0f) 1f else held, finish)
+            if (canHold) { hits.add(ab to "qf:hold"); ownPress.add("qf:hold") }
+            if (waiting) UiKit.waitOverlay(c, ab)
             UiKit.button(c, back, "Back", UiKit.backGlyph(), kitState("act:qfback"))
             hits.add(back to backHit)
         }
-        val words = QuestFull.stripLine(s)
-        if (!resultLine(c, strip.left + 20f, wordsRight, strip.centerY() + 2f, now)) {
-            val wp = UiKit.bodyPaint(24f, when { s.said == QuestFull.Said.STILL -> Theme.unusable; done -> Theme.gold; else -> Theme.textDim })
+        val hinting = !done && !waiting && qfHintAt > 0L && now - qfHintAt < QuestFull.HINT_MS
+        if (hinting) postInvalidateDelayed(250)
+        val words = when {
+            s.combat && !done -> "Not in a fight: abandon it after the fight"
+            hinting -> QuestFull.HINT
+            else -> QuestFull.stripLine(s)
+        }
+        if (hinting || !resultLine(c, strip.left + 20f, wordsRight, strip.centerY() + 2f, now)) {
+            val wp = UiKit.bodyPaint(if (hinting) 28f else 24f, when {
+                hinting -> Theme.gold
+                s.said == QuestFull.Said.STILL || s.combat -> Theme.unusable
+                done -> Theme.gold
+                else -> Theme.textDim })
             val l = layout(Tr.t(words), wp, (wordsRight - strip.left - 20f).toInt().coerceAtLeast(60), 2f)
             if (l.lineCount <= 2) drawLayout(c, l, strip.left + 20f, strip.centerY() + 2f - l.height / 2f)
             else c.drawText(fit(wp, words, wordsRight - strip.left - 20f), strip.left + 20f, strip.centerY() + 10f, wp)
         }
         UiKit.windowFrame(c, r, QuestFull.TITLE, UiKit.tex("portrait_quest"), Color.rgb(255, 32, 32), close = false)
-
-        // THE BOX (Make Space's rare box): "Abandon <quest>?", the progress lost, Abandon (A) / Cancel (B)
-        if (s.askId != null) {
-            hits.clear()
-            UiKit.cover(c, r)
-            val w = r.width()
-            val d = RectF((w - 1000f) / 2f, 270f, (w + 1000f) / 2f, 690f)
-            UiKit.dialog(c, d)
-            val row = s.rows.firstOrNull { it.id == s.askId }
-            row?.let { rw ->
-                val info = listOfNotNull(rw.level?.let { Tr.t("Level $it") }, rw.zone.ifEmpty { null }?.let { Tr.t(it) }).joinToString("  -  ")
-                if (info.isNotEmpty()) c.drawText(info, w / 2f, d.top + 92f, UiKit.bodyPaint(24f, Theme.textDim).apply { textAlign = Paint.Align.CENTER })
-            }
-            val qp = UiKit.bodyPaint(36f, qfColour(QuestFull.askTier(s))).apply { textAlign = Paint.Align.CENTER }
-            c.drawText(fit(qp, TipStack.strip(QuestFull.askLine(s)), d.width() - 80f), w / 2f, d.top + 150f, qp)
-            c.drawText(Tr.t("Its progress will be lost."), w / 2f, d.top + 198f, UiKit.bodyPaint(26f, Theme.dim).apply { textAlign = Paint.Align.CENTER })
-            if (s.combat) c.drawText(Tr.t("Not in a fight: abandon it after the fight"), w / 2f, d.top + 232f,
-                UiKit.bodyPaint(22f, Theme.unusable).apply { textAlign = Paint.Align.CENTER })
-            val yes = RectF(w / 2f - 14f - 380f, d.bottom - 72f - 111f, w / 2f - 14f, d.bottom - 72f)
-            val no = RectF(w / 2f + 14f, yes.top, w / 2f + 14f + 380f, yes.bottom)
-            UiKit.button(c, yes, "Abandon", UiKit.okGlyph(), if (s.combat) UiKit.Button.DISABLED else kitState("act:qfyes"))
-            UiKit.button(c, no, "Cancel", UiKit.backGlyph(), kitState("act:qfno"))
-            if (s.yes >= 0 && !s.combat) hits.add(yes to "act:qfyes|${s.yes}")
-            if (s.no >= 0) hits.add(no to "act:qfno|${s.no}")
-            // the answer to a refused Abandon (a fight, the game's no) under the buttons
-            if (noteText != null && !noteOk && now - noteAt < NOTE_MS)
-                c.drawText(fit(UiKit.bodyPaint(22f, Theme.unusable), noteText!!, d.width() - 60f), w / 2f, d.bottom - 30f,
-                    UiKit.bodyPaint(22f, Theme.unusable).apply { textAlign = Paint.Align.CENTER })
-        }
     }
 
     // ---- the BANK (UI Art's BANK_SPEC, art-kit d920870c; user, 2026-09-30: "Yes, build it"): the bank on the left (a page per
