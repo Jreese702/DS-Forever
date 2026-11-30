@@ -3336,6 +3336,8 @@ C_Timer.NewTicker(1, function() pcall(WC.pstep.tick) end)
 -- Never ns.Set (so Picker's / RouteChoice's ns.Set("ui.shown", true) is skipped on purpose: Polestar's window stays as the player set
 -- it), never a window message (SHOW_PICKER, TOGGLE_FRAME, ...), never OfferRouteChoice / UI.Show* / RC.Hide, no slash command, no
 -- Blizzard window call, nothing in WowCompanionDB. Combat: Load, Continue, Choose and Reset are refused (why = "combat"), never queued.
+-- pg3: ONE write not on a press - a finished (or no longer matching) active guide hands on to the guide that fits, by Polestar's own
+-- Engine.StartNext / Engine.SetGuide, out of combat (WC.pg.carryOn below: "pg3 THE GUIDE THAT FITS NOW").
 -- FRAMED COMMANDS on the "pnav" row: 38 then 12 = a frame follows (the old 38 then 0-11 untouched; an older add-on ignores 12+):
 --   38, 12, op, s1, s2, args..., k      op 13-35 (never 36-39), s1 s2 = the stamp (the guide id's hash, 432-1295: pguide gs, a tab's
 --                                       stamp, pgroute fs, or the list stamp ls for Load; op 13 / 14: 468, 469 = "still open"),
@@ -3352,7 +3354,7 @@ C_Timer.NewTicker(1, function() pcall(WC.pstep.tick) end)
 -- back onto the live step hands back to it). Stamped with the guide (pguide gs); no args; in a fight too (plain Lua, as Look). Answers
 -- pgop {ok, i = the step shown now}, or why = "nothing" when the shown step did not move (the first / the last step). Skip for good and
 -- "Undo my last skip" stay 38 then 10 / 11 (pk1).
-WC.pg = { V = "pg2", OPEN_S = 60, EVERY_S = 15, CHUNK = 40, PER_FRAME = 20, SUGGEST = 5, TAP_S = 2, OPEN_KEEP = 469,
+WC.pg = { V = "pg3", byHand = {}, carried = {}, OPEN_S = 60, EVERY_S = 15, CHUNK = 40, PER_FRAME = 20, SUGGEST = 5, TAP_S = 2, OPEN_KEEP = 469,
           -- op -> its args' count
           LEN = { [13] = 0, [14] = 0, [15] = 2, [16] = 0, [17] = 2, [18] = 1, [19] = 0, [20] = 1, [21] = 0, [22] = 2, [23] = 3, [24] = 0, [25] = 0 },
           -- ops refused in a fight (D3): Load guide, Continue, Choose route, Reset
@@ -3846,6 +3848,7 @@ function WC.pg.run(op, stamp, a)
         local k = a[1] * 36 + a[2]
         if WC.pg.ls == nil or stamp ~= WC.pg.ls or not (WC.pg.listIds and WC.pg.listIds[k]) then return WC.pg.say(op, false, "changed") end
         if type(E.SetGuide) ~= "function" then return WC.pg.say(op, false, "no Polestar") end
+        WC.pg.picked(E, WC.pg.listIds[k])                                -- pg3: a guide the player chose by hand
         local ok, r = pcall(E.SetGuide, WC.pg.listIds[k])
         if not ok or r == false then return WC.pg.say(op, false, "refused") end
         now(); return WC.pg.say(op, true, nil, k)
@@ -3856,6 +3859,7 @@ function WC.pg.run(op, stamp, a)
         local tab = okT and type(tabs) == "table" and tabs[t] or nil
         if type(tab) ~= "table" or WC.pg.hash(tab.guideId) ~= stamp then return WC.pg.say(op, false, "changed") end
         if type(E.SelectTab) ~= "function" then return WC.pg.say(op, false, "no Polestar") end
+        WC.pg.picked(E, tab.guideId)
         local ok = pcall(E.SelectTab, t)
         if not ok then return WC.pg.say(op, false, "refused") end
         now(); return WC.pg.say(op, true, nil, t)
@@ -3873,6 +3877,7 @@ function WC.pg.run(op, stamp, a)
         local okC, rc = pcall(E.GetRouteChoice, from)
         local o = okC and type(rc) == "table" and type(rc.options) == "table" and rc.options[a[1]] or nil
         if type(o) ~= "table" or o.id == nil then return WC.pg.say(op, false, "changed") end
+        WC.pg.picked(E, o.id)
         local ok, r = pcall(E.ChooseRoute, from, o.id)
         if not ok or r == false then return WC.pg.say(op, false, "refused") end
         now(); return WC.pg.say(op, true, nil, a[1])
@@ -3957,6 +3962,78 @@ function WC.pg.frameTap(fr)
     return true
 end
 
+-- pg3 THE GUIDE THAT FITS NOW AFTER A FINISHED ONE (the user on test 1545, 2026-11-29, Polestar 0.2.5 -> 0.4.3.1: "after updating my
+-- polestar was stuck on a completed guied instead of shifting to the one that was fitting for me currently"). 0.2.5's
+-- behavior.autoNextGuide (on) loaded the next guide by itself; 0.3.1 made it behavior.guideEnd, default "ask" (Core/Engine.lua: the
+-- migration drops the old key, every player starts on "ask"): at a leveling guide's end the Engine loads nothing and Polestar's own
+-- windows offer what comes next - the guide-end window (PolestarGuideEnd, UI/GuideEnd.lua) and the guide window's complete page and
+-- banner (UI/GuideFramePlayNext.lua, GuideFrameBanner.lua: Engine.StartNext). A guide brought back by a login already at its end is
+-- never asked about at all (Own.noteEnd: Own.endOpen). With Polestar's windows hidden on the top screen (Hub's switch, on by default)
+-- nothing offered it, and nothing of ours did: the active guide stayed the finished one. Now, once a second out of combat, when the
+-- active guide is DONE (Engine.GetGuideState "done", or its end recorded, Engine.GuideEnded, with no live step left) or no longer
+-- MATCHES this character (Guides.GuideMatches), the guide that fits is chosen the way Polestar's own buttons do it: Engine.StartNext
+-- (the next guide of its chain, in its tab) when Engine.NextGuide names one, else the guide Polestar suggests now (Guides.Suggest,
+-- Engine.SetGuide, as its outlevel banner does) when that one is not done itself. A path choice waiting (Engine.PendingRouteChoice)
+-- stays the player's (the tab's Choose your path). A guide the player chose by hand (the tab's Load / Continue / Choose) is never
+-- moved off while it is in progress, nor ever when it was already done at the pick (a look back); each guide is tried once a session.
+-- Only Polestar's own Engine calls, into its own per-character save; never ns.Set (behavior.guideEnd stays the player's).
+function WC.pg.isDone(E, id)
+    if type(E.GetGuideState) == "function" then
+        local ok, st = pcall(E.GetGuideState, id)
+        if ok and st == "done" then return true end
+    end
+    if type(E.GuideEnded) == "function" then
+        local ok, e = pcall(E.GuideEnded, id)
+        if ok and e == true then
+            local live = nil
+            if type(E.GetLiveStep) == "function" then local okL, l = pcall(E.GetLiveStep); live = okL and l or nil end
+            return live == nil
+        end
+    end
+    return false
+end
+-- a pick by hand: remembered with whether that guide was done then (a done one picked is a look back: never moved off)
+function WC.pg.picked(E, id)
+    if id == nil then return end
+    WC.pg.byHand[id] = WC.pg.isDone(E, id) and "done" or "open"
+end
+-- -> "next" / "suggest", the guide now chosen; nil = nothing done
+function WC.pg.carryOn()
+    if InCombatLockdown() then return nil end
+    local E, G, P = WC.pg.api()
+    if not E then return nil end
+    local id, g = WC.pg.active(E, G)
+    if id == nil or WC.pg.carried[id] or WC.pg.byHand[id] == "done" then return nil end
+    local done = WC.pg.isDone(E, id)
+    if not done then
+        if WC.pg.byHand[id] then return nil end                      -- chosen by hand and in progress: the player's
+        local info = WC.pg.player(P)
+        if not (info and type(G.GuideMatches) == "function") then return nil end
+        local okM, m = pcall(G.GuideMatches, g, info)
+        if not okM or m ~= false then return nil end
+    end
+    if type(E.PendingRouteChoice) == "function" then
+        local ok, f = pcall(E.PendingRouteChoice)
+        if ok and f ~= nil then return nil end                       -- the path is the player's to choose
+    end
+    WC.pg.carried[id] = true                                         -- once a session per guide
+    if done and type(E.NextGuide) == "function" and type(E.StartNext) == "function" then
+        local okN, nx = pcall(E.NextGuide, id)
+        if okN and nx ~= nil then
+            local ok, r = pcall(E.StartNext, id)
+            if ok and r ~= false then WC.pg.dirty(true); return "next", nx end
+        end
+    end
+    if type(G.Suggest) == "function" and type(E.SetGuide) == "function" then
+        local okS, to = pcall(G.Suggest)
+        if okS and to ~= nil and to ~= id and not WC.pg.isDone(E, to) then
+            local ok, r = pcall(E.SetGuide, to)
+            if ok and r ~= false then WC.pg.dirty(true); return "suggest", to end
+        end
+    end
+    return nil
+end
+
 do
     -- once a second: the summary when Polestar said something changed (or every EVERY_S), the step pass while the tab is open
     local f = CreateFrame("Frame")
@@ -3972,7 +4049,11 @@ do
         PG.gone = false
         pcall(PG.listen)
         if PG.stepsDirty and PG.isOpen() then PG.stepsDirty = false; pcall(PG.pass) end
-        if PG.dirtyAt ~= nil or GetTime() - PG.sentAt > PG.EVERY_S then PG.dirtyAt = nil; pcall(PG.flush) end
+        if PG.dirtyAt ~= nil or GetTime() - PG.sentAt > PG.EVERY_S then
+            PG.dirtyAt = nil
+            pcall(PG.carryOn)                                            -- pg3: a finished guide hands on to the one that fits
+            pcall(PG.flush)
+        end
     end)
 end
 
