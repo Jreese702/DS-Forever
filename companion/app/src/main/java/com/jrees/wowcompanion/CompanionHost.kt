@@ -4740,7 +4740,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "mapack" -> if (current) worldMapRoom.onMapAck(msg)
             // an answer replayed from the log at start belongs to the OLD app instance's taps: only CURRENT answers act (batch 8)
             // the consumables radial (Spells' Radial.lua): its items (the latest, replays too) and the game's word that a use landed
-            "radial", "sradial", "smartor" -> radialView.onDoc(msg)
+            // q9: a spell radial list also says the spell each radial's buttons wear (RadialMeta: the bars follow its change)
+            "radial", "sradial", "smartor" -> { RadialMeta.onSpellRadials(msg); radialView.onDoc(msg) }
             "radialuse", "sradialuse" -> if (current) radialView.onUse(msg)
             // q1b: one cast's cooldown for the spell radial (no sweep in the add-on: the app counts it down); a replayed one is stale
             "sradialcd" -> if (current) radialView.onCast(msg)

@@ -764,9 +764,20 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     /** tcd1: the fight-cooldown fraction for the slot drawn at layer [li], position [src] with override [fb]: the bare layer's fight
      *  faces (facecd), else a trigger layer's own slot or In-combat spell (trigcd); nothing for a command / Party mode / toolbar picture */
     private fun slotFightCd(li: Int, src: Int, fb: Btn?, now: Long): Float = when {
+        fb != null && isRadialCmd(fb) -> radialCmdCd(fb.id, li, src, now)
         fb != null && fb.k == "spell" && !isTrigFight(fb) -> fightCdLeft(src, now)
         li in 1 until STATE_LAYERS && (fb == null || isTrigFight(fb)) -> trigCdLeft(li * 8 + src, now)
         else -> -1f
+    }
+
+    /** q9: a command button wearing a spell radial's shown spell ([commandSpells]) */
+    private fun isRadialCmd(b: Btn) = b.k == "command" && b.id > 0
+    /** q9: a spell radial's button's cooldown: its spell's as the radial counts it ([RadialModel.Cd], the add-on's `sradialcd` after a
+     *  cast from the wheel), else a trigger layer's own (trigcd: ActionBar nbar37 resolves the place to the same spell) */
+    private fun radialCmdCd(id: Int, li: Int, src: Int, now: Long): Float {
+        val len = RadialModel.Cd.len(id)
+        if (len > 0.0) return (RadialModel.Cd.left(id) / len).toFloat().coerceIn(0f, 1f)
+        return if (li in 1 until STATE_LAYERS) trigCdLeft(li * 8 + src, now) else -1f
     }
 
     private fun holdCdLeft(key: Int, now: Long): Float {
@@ -1052,6 +1063,10 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     var commands: Map<Int, Int>? = null
         set(v) { if (field != v) { field = v; cmdBtns.fill(null); invalidate() } }
     private val cmdBtns = arrayOfNulls<Btn>(32)
+    /** q9 ([HomeFightFace.commandSpells]): a spell radial's command place -> the spell it wears (the button's [Btn.id]: its state by
+     *  spell id, its cooldown, its rank badge) */
+    var commandSpells: Map<Int, Int>? = null
+        set(v) { if (field != v) { field = v; cmdBtns.fill(null); invalidate() } }
 
     /**
      * PadMap m188 SHOW WHAT'S ON TOP (the tester, 2026-11-23: "couldn't use any macros on LT or RT with a face button"; the user's pick
@@ -1100,8 +1115,9 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
             return cached?.takeIf { it.kit == "home_stone_rough" } ?: Btn().apply { p = src + 1; k = "command"; e = true; kit = "home_stone_rough"; kitCut = true; kitScale = 0.95f }
                 .also { cmdBtns[at] = it }
         }
-        if (cached != null && cached.icon == icon) { if (cached.shader == null) resolve(cached, src >= 4); return cached }
-        val b = Btn().apply { p = src + 1; k = "command"; this.icon = icon; e = true }
+        val sid = commandSpells?.get(at) ?: 0                              // q9: a spell radial's shown spell
+        if (cached != null && cached.icon == icon && cached.id == sid) { if (cached.shader == null) resolve(cached, src >= 4); return cached }
+        val b = Btn().apply { p = src + 1; k = "command"; this.icon = icon; e = true; id = sid }
         classify(b)
         resolve(b, src >= 4)
         cmdBtns[at] = b
@@ -1128,6 +1144,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     private var fightStatesAt = Long.MIN_VALUE
     private val fightCt = HashMap<Int, Int>()
     private fun fightStateOf(fb: Btn?, src: Int): St? {
+        if (fb != null && isRadialCmd(fb)) return fightStates[fb.id]             // q9: a spell radial's command: its shown spell's
         if (fb == null || fb.k != "spell") return null
         val ti = trigBtns.indexOfFirst { it === fb }
         if (ti >= 0) return trigFights?.get(ti)?.second?.takeIf { it > 0 }?.let { fightStates[it] }
@@ -2700,7 +2717,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
             val py = if (drawCollapsed) COL_POS_Y[pos] else POS_Y[pos]
             next = min(next, drawSlot(c, pos, ox + px * k, oy - py * k, pos >= 4,
                 b, st, if (li < STATE_LAYERS) li * 8 + src else -1, now, pressed, flash, null,
-                if (li in 1 until STATE_LAYERS) slotFightCd(li, src, fb, now) else -1f))      // tcd1: the trigger layers' cooldowns
+                if (li in 1 until STATE_LAYERS || (fb != null && isRadialCmd(fb))) slotFightCd(li, src, fb, now) else -1f))      // tcd1: the trigger layers' cooldowns; q9 a radial's
         }
         if (trig) drawTriggers(c, li, now, false)
         drawLegend(c, h)
@@ -3094,7 +3111,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         if (over) UiKit.overMark(c, cx - iconHalf * 0.62f, cy + iconHalf * 0.62f, iconHalf * 0.36f)
         else if (b != null && b.ds) drawDsMark(c, cx - iconHalf * 0.62f, cy + iconHalf * 0.62f, iconHalf * 0.34f)
         // #471 the rank badge, top LEFT (the glyph is top right, a reagent count bottom right, the DS mark a macro's): a ranked spell only
-        if (b != null && !empty && b.k == "spell" && !(drawCollapsed && keyText == null)) SpellRanks.of(if (b.rk > 0) b.rk else b.id)?.let { rb ->
+        if (b != null && !empty && (b.k == "spell" || isRadialCmd(b)) && !(drawCollapsed && keyText == null)) SpellRanks.of(if (b.rk > 0) b.rk else b.id)?.let { rb ->
             rect.set(cx - iconHalf, cy - iconHalf, cx + iconHalf, cy + iconHalf)
             UiKit.spellRank(c, rect, rb)
         }

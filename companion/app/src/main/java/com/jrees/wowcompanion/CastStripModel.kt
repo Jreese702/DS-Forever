@@ -99,8 +99,11 @@ object CastStripModel {
         val filled: Boolean get() = id != null || key != null || (kind == Kind.MACRO && name != null)
         /** the slot's spell id (a spell slot only) */
         val spellId: Int? get() = if (kind == Kind.SPELL) id else null
-        /** cb18: the spell whose state (usable / power / range: hudS.fs) this slot wears - a spell's own, a mount's / macro's cast */
-        val stateId: Int? get() = when (kind) { Kind.SPELL -> id; Kind.MOUNT, Kind.MACRO -> castId; else -> null }
+        /** cb18: the spell whose state (usable / power / range: hudS.fs) this slot wears - a spell's own, a mount's / macro's cast;
+         *  q9 (ActionBar cb19): a spell radial's command's shown spell */
+        val stateId: Int? get() = when (kind) { Kind.SPELL -> id; Kind.MOUNT, Kind.MACRO, Kind.COMMAND -> castId; else -> null }
+        /** #471 / q9: the spell whose rank badge this slot wears - a spell's own, a spell radial's command's shown spell */
+        val rankId: Int? get() = if (kind == Kind.COMMAND) castId else spellId
         /** cb9: the count drawn on the tile: a consumable's, or any item's past 1 (none for a single non-consumable: a Hearthstone) */
         val countShown: Int? get() = count?.takeIf { kind == Kind.ITEM && (consumable || it != 1) }
     }
@@ -179,7 +182,7 @@ object CastStripModel {
                 bySlot[s - 1] = Slot(s - 1, id, o.optInt("i", 0).takeIf { it > 0 }, cell.takeIf { filled }, o.optInt("q", 0) == 1,
                     if (filled) kind else Kind.SPELL, key, o.optString("n", "").takeIf { filled && it.isNotEmpty() },
                     if (kind == Kind.ITEM && o.has("ct")) o.optInt("ct", 0).coerceAtLeast(0) else null, kind == Kind.ITEM && o.optInt("cons", 0) == 1,
-                    missing, when (kind) { Kind.MOUNT -> o.optInt("sid", 0); Kind.MACRO -> o.optInt("ms", 0); else -> 0 }.takeIf { it > 0 })
+                    missing, when (kind) { Kind.MOUNT -> o.optInt("sid", 0); Kind.MACRO, Kind.COMMAND -> o.optInt("ms", 0); else -> 0 }.takeIf { it > 0 })   // cb19: a radial's pick
             }
         }
         return (0 until SLOTS).map { bySlot[it] ?: Slot(it, null, null, null, false) }
@@ -659,10 +662,22 @@ object CastStripModel {
         }
     }
 
+    /**
+     * q9 THE PICKED SPELL (the user: "My spell radials show books instead of the picked spell icon on the action bars and tap to cast"):
+     * a slot holding a spell radial's command wears the spell that radial shows now ([RadialMeta.face]: the app's own wheel says a
+     * pick at once, the add-on's list confirms it) - its icon, its state ([Slot.stateId]) and rank badge ([Slot.rankId]); [face] is
+     * injectable for the tests. Any other slot, or a radial with no spell, is [s] as it came.
+     */
+    fun radialFaced(s: Slot?, face: (String?) -> RadialMeta.Pick? = RadialMeta::face): Slot? {
+        if (s == null || s.kind != Kind.COMMAND) return s
+        val f = face(s.key) ?: return s
+        return s.copy(icon = f.icon.takeIf { it > 0 } ?: s.icon, castId = f.id)
+    }
+
     /** cb18: the shade a slot's icon wears: the Home hold badge's ([HoldCast.badgeShade]: grey not usable, red out of range, blue not
      *  enough power; NoMana's set counts as not enough power too) */
     fun shadeOf(s: Slot?, nomana: Boolean = false): HoldCast.Shade {
-        if (s?.filled != true || s.kind == Kind.ITEM || s.kind == Kind.COMMAND) return HoldCast.Shade.NONE
+        if (s?.filled != true || s.kind == Kind.ITEM || (s.kind == Kind.COMMAND && s.castId == null)) return HoldCast.Shade.NONE
         val st = States.of(s.stateId)
         return HoldCast.badgeShade(st?.u ?: 1, if (nomana) 1 else (st?.m ?: 0), st?.r ?: -1)
     }
