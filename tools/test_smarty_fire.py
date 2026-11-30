@@ -38,7 +38,7 @@ def block(begin, end):
 
 
 # ---------------------------------------------------------------- 0. the tag
-check('local PV = "m209"' in SRC and 'm190 SIT BY THE FIRE' in SRC, "0. PadMap's tag m190 and its note")
+check('local PV = "m210"' in SRC and 'm190 SIT BY THE FIRE' in SRC, "0. PadMap's tag m190 and its note")
 
 # ---------------------------------------------------------------- 1. the snippet
 L = lupa.LuaRuntime(unpack_returned_tuples=True)
@@ -170,7 +170,7 @@ function kinds(e) local o = {}; for _, r in ipairs(e.rows) do o[#o + 1] = r.k or
 """)
 kinds = MG.eval('kinds')
 mig = MG.eval('function(e, mn) return OV.sbFire(OV.sbMigrate(e, mn), mn) end')   # as OV.sbdb runs them
-check(list(MG.eval('OV.SB_KINDS').values()) == ["food", "drink", "manners", "fire"], "3a. Add's kinds: Food, Water, Manners, Sit by the fire (sel0 + 3)", "")
+check(list(MG.eval('OV.SB_KINDS').values())[:4] == ["food", "drink", "manners", "fire"], "3a. Add's kinds: Food, Water, Manners, Sit by the fire (sel0 + 3; m210's pet kinds after it)", "")
 e = mig(MG.eval('function() return { rows = {} } end')(), False)
 check(kinds(e) == "food,drink,fire", "3b. a fresh character: Food, Water, then Sit by the fire", kinds(e))
 e = mig(MG.eval('function() return { rows = { { ids = { 1459 } } } } end')(), True)

@@ -150,6 +150,8 @@ class SettingsRoom(context: Context, private val view: SettingsView, padSource: 
             generals.firstOrNull { GeneralTiles.THEME in it.tileIds() }?.let { t -> pad.land(t) { t.tileBox(GeneralTiles.THEME) } } }
         pad.subPageBack = { closeSmartY(anchor = true) }
         smartYPage.onBack = { closeSmartY(anchor = true) }
+        // m210: an "Or" puts the cursor on its first choice (right under the row), a choice or Cancel puts it back on the row
+        smartYPage.list.onLand = { at -> pad.land(smartYPage.list, at) }
         page.addView(pad, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         page.addView(themeMaker, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         page.addView(streamHelp, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
