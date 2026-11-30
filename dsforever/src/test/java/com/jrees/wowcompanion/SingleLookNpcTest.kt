@@ -194,7 +194,7 @@ class SingleLookNpcTest {
     @Test fun homesLayersOnlyLeavesTwoScreensAsTheyWere() {
         val home = File(src, "HomeView.kt").readText()
         assertTrue(home.contains("override fun drawChild(c: Canvas, child: View, drawingTime: Long): Boolean = " +
-            "if (child === editView || (singleLayersOnly && child !== classLayer)) false else super.drawChild(c, child, drawingTime)"))
+            "if (child === editView || child === breathBar || (singleLayersOnly && child !== classLayer)) false else super.drawChild(c, child, drawingTime)"))
         assertTrue(home.substringAfter("override fun dispatchDraw(c: Canvas) {").substringBefore("\n    }").contains("if (singleLayersOnly) { singleLayersDraw(c); return }"))
         assertTrue(home.substringAfter("override fun dispatchTouchEvent(e: MotionEvent): Boolean {").substringBefore("\n    }")
             .contains("if (singleLayersOnly) return singleLayersTouch(e)"))
