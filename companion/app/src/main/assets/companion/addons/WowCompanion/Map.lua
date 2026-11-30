@@ -2731,7 +2731,7 @@ function WC.pnav.api()
 end
 function WC.pnav.say(op, ok, why)
     pcall(function()
-        WC.send(WC.encode({ type = "pnav", v = "pn8", op = op, ok = ok and true or false, why = why, have = WC.pnav.api() ~= nil }))
+        WC.send(WC.encode({ type = "pnav", v = "pn9", op = op, ok = ok and true or false, why = why, have = WC.pnav.api() ~= nil }))
         WC.push()
     end)
 end
@@ -2824,7 +2824,7 @@ function WC.pnav.diag(okG, raw)
     end
     local ps = S == nil and "nil" or (S.none and "none") or (S.nl and "nl") or (psLoc and "loc") or "?"
     pcall(function()
-        WC.send(WC.encode({ type = "cap", probe = "pnavt", v = "pn8", act = act, own = own, tm = tm, tx = tx, ty = ty, gm = gm,
+        WC.send(WC.encode({ type = "cap", probe = "pnavt", v = "pn9", act = act, own = own, tm = tm, tx = tx, ty = ty, gm = gm,
             a = P.active and true or false, gom = P.m, gox = P.x and math.floor(P.x * 10000 + 0.5) / 10000 or nil,
             goy = P.y and math.floor(P.y * 10000 + 0.5) / 10000 or nil, on = P.psOn(), said = P.psSaid == true,
             legs = type(P.legs) == "table" and #P.legs or 0, ps = ps, fr = type(S) == "table" and S.fr or nil,
@@ -2867,6 +2867,44 @@ function WC.pnav.route(full, raw)
     return out, table.concat(sig, "|")
 end
 
+-- ---------------------------------------------------------------- THE APP'S CUSTOM PIN ON THE COMPASS (cpin1, pnav docs pn9)
+-- The user (2026-11-30: "On both maps I want to be able to press A in an empty space to set and focus a custom pin", then for the top
+-- screen: "Yes, add it"): while DS Forever's own custom pin is the focus, the top-screen compass (Trail.lua C.targets) leads to it - its
+-- arrow and distance, our own frames only. Nothing of the game is touched: no user waypoint, no super-track, no CVar; only this state.
+-- The app taps the pad row "pnav" after 38 (CustomPinTell; 38's 0-12 unchanged, an older add-on ignores 13-15):
+--   38, 13, m1, m2, m3, x1, x2, x3, y1, y2, y3   the pin: its uiMapID (three base-36 digits) and its spot on that map, three each
+--                                                 ((d1 * 36 + d2) * 36 + d3) / 46655 * 3 - 1: -1..2, a spot past the map's edge too)
+--   38, 15                                       keep: still the focus (every 20 s; no word for KEEP_S: forgotten)
+--   38, 14                                       none: cleared, reached or unfocused
+-- each digit within TAP_S of the tap before it; a late or other tap drops a half-said pin (the pin before it stays).
+WC.cpin = { KEEP_S = 60, TAP_S = 2, N = 9 }
+function WC.cpin.start() WC.cpin.d, WC.cpin.dAt = {}, GetTime() end
+function WC.cpin.taking() return WC.cpin.d ~= nil end
+-- one tap while a pin is being said: true = it was the pin's digit
+function WC.cpin.tap(col)
+    local K = WC.cpin
+    local d = K.d
+    if not d then return false end
+    if type(col) ~= "number" or col > 35 or GetTime() - (K.dAt or 0) > K.TAP_S then K.d = nil; return false end
+    K.dAt = GetTime()
+    d[#d + 1] = col
+    if #d == K.N then
+        K.d = nil
+        local function v(i) return ((d[i] * 36 + d[i + 1]) * 36 + d[i + 2]) / 46655 * 3 - 1 end
+        K.m, K.x, K.y, K.at = (d[1] * 36 + d[2]) * 36 + d[3], v(4), v(7), GetTime()
+    end
+    return true
+end
+function WC.cpin.keep() if WC.cpin.m then WC.cpin.at = GetTime() end end
+function WC.cpin.clear() WC.cpin.m, WC.cpin.x, WC.cpin.y, WC.cpin.at, WC.cpin.d = nil, nil, nil, nil, nil end
+-- the pin the compass leads to: uiMapID, x, y on it; nothing when none (or no word from the app for KEEP_S)
+function WC.cpin.get()
+    local K = WC.cpin
+    if not K.m or not K.at then return end
+    if GetTime() - K.at > K.KEEP_S then K.clear(); return end
+    return K.m, K.x, K.y
+end
+
 if WC.pad and type(WC.pad.op) == "function" then
     WC.pad.op("pnav", "pnav", function(_, col)
         if type(col) ~= "number" then return end
@@ -2883,6 +2921,8 @@ if WC.pad and type(WC.pad.op) == "function" then
                 return
             end
         end
+        -- cpin1: the custom pin's digits (38, 13 then nine), each within TAP_S; anything else ends it unfinished and goes on below
+        if type(WC.cpin) == "table" and WC.cpin.taking() and WC.cpin.tap(col) then return end
         -- pq1: 38 = Polestar's automation mask follows (WC.pqol), the next tap 0-7 within 2 s is it
         if col == 38 then P.digits = nil; P.qolAt = GetTime(); return end
         if P.qolAt and col <= 7 and GetTime() - P.qolAt <= 2 then P.qolAt = nil; return pcall(WC.pqol.choose, col) end
@@ -2899,6 +2939,12 @@ if WC.pad and type(WC.pad.op) == "function" then
         if P.qolAt and col == 12 and GetTime() - P.qolAt <= 2 then                         -- pg1: a framed command follows (WC.pg)
             P.qolAt = nil
             if type(WC.pg) == "table" then P.fr = { at = GetTime(), d = {} } end
+            return
+        end
+        if P.qolAt and col >= 13 and col <= 15 and GetTime() - P.qolAt <= 2 then          -- cpin1: the custom pin / none / keep
+            P.qolAt = nil
+            if type(WC.cpin) ~= "table" then return end
+            if col == 13 then WC.cpin.start() elseif col == 14 then WC.cpin.clear() else WC.cpin.keep() end
             return
         end
         P.qolAt = nil
@@ -2943,7 +2989,7 @@ do
         if not okR or not legs then return end
         if sig ~= P.sig or GetTime() - P.sentAt > 10 then
             P.sig, P.sentAt = sig, GetTime()
-            pcall(function() WC.send(WC.encode({ type = "pnavroute", v = "pn8", legs = legs })); WC.push() end)
+            pcall(function() WC.send(WC.encode({ type = "pnavroute", v = "pn9", legs = legs })); WC.push() end)
         end
     end)
 end

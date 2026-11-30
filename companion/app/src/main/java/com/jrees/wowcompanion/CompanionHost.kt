@@ -7492,6 +7492,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
 
     // POLESTAR AS THE ROUTER (b-route-polestar): PolestarNav decides the taps of Map.lua's row "pnav" (only while the setting is Polestar;
     // switching away cancels its guidance)
+    /** cpin1: what the top-screen compass was told of the custom pin ([CustomPinTell]) */
+    private val pinTell = CustomPinTell()
     private fun polestarTick() {
         val pad = questsPad ?: return
         if (pad.optJSONObject("rows")?.has(PolestarNav.ROW) != true) return          // an older add-on: no Polestar bridge
@@ -7504,6 +7506,14 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             if (q.isNotEmpty()) {
                 Log.i("WCMAP", "polestar automation: tap $q")
                 TapBridge.tapsSpaced(this, pad, q.map { PolestarNav.ROW to it }, 120L) { why -> Log.i("WCMAP", "polestar automation: tap failed: $why") }
+                return
+            }
+            // cpin1 (the user, 2026-11-30: "Yes, add it"): the focused custom pin to the top-screen compass (Map.lua WC.cpin), on the
+            // same row, its own batch (never inside Polestar's digits); none once when it is cleared, reached or unfocused
+            val p = pinTell.tick(CustomPinTell.want(CustomPin.pin, CustomPin.focused), SystemClock.elapsedRealtime())
+            if (p.isNotEmpty()) {
+                Log.i("WCMAP", "custom pin: compass tap $p")
+                TapBridge.tapsSpaced(this, pad, p.map { PolestarNav.ROW to it }, 120L) { why -> pinTell.lost(); Log.i("WCMAP", "custom pin: tap failed: $why") }
             }
             return
         }
