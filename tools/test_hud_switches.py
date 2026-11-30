@@ -673,6 +673,30 @@ def main():
         G7.SEEN(G7.HEAD) and abs(G7.PIC.alpha - 0.45) < 1e-9)
     chk("hub81: never Show / Hide, nothing of Polestar's saved data (hide %d, targetButton %s)" % (G7.CALLS.hide, G7.PolestarDB.qol.targetButton),
         G7.CALLS.hide == 0 and G7.PolestarDB.qol.targetButton is True)
+    # hub83 THE TARGET LIST NEVER POPS UP (the user, 2026-11-30: "There is another polestar thing that sometimes pops up with a list of
+    # my current objectives and then it resides. It looks like it was near the same place as those portraits"): the target list's rows
+    # (PolestarTargetRow1.., each a name with its count) and its mark (PolestarTargetAnchor). A row is a secure button (no SetAlpha hook)
+    # that Polestar repaints at its own opacity (Buttons.lua paintLook -> applyAlpha, TL.paintLooks at every fight's start and end, a
+    # hover), and the rows / the mark are made when first needed: only the 5 s look put them back to 0, so the list showed up to 5 s
+    # and went. Now the 0.25 s look keeps every row and the mark at 0 too.
+    sw7(None, SW7.PS_HIDE)
+    q7(); m7(); s7()
+    L7.execute('ROW2 = CreateFrame("Button", "PolestarTargetRow2", UIParent); ROW2.prot = true; ROW2:SetAlpha(0.9)'
+               '; MARK = CreateFrame("Button", "PolestarTargetAnchor", UIParent); MARK:SetAlpha(1)')
+    q7()
+    chk("hub83: a row and the list's mark made later: at 0 by the next 0.25 s look (%s, %s)" % (G7.ROW2.alpha, G7.MARK.alpha),
+        G7.ROW2.alpha == 0 and G7.MARK.alpha == 0)
+    L7.execute("FIGHT = true; ROW:SetAlpha(1); ROW2:SetAlpha(1)")       # TL.paintLooks at the fight's start
+    q7()
+    chk("hub83: Polestar repaints the rows at a fight's start: back to 0 by the 0.25 s look (%s, %s)" % (G7.ROW.alpha, G7.ROW2.alpha),
+        G7.ROW.alpha == 0 and G7.ROW2.alpha == 0)
+    L7.execute("FIGHT = false; ROW2:SetAlpha(0.8); ROW2:Show()")
+    q7()
+    chk("hub83: shown again by Polestar: kept at 0 (%s)" % G7.ROW2.alpha, G7.ROW2.alpha == 0)
+    sw7(None, SW7.PS_SHOW)
+    chk("hub83: Off: the rows and the mark visible again (%s, %s, %s)" % (G7.ROW.alpha, G7.ROW2.alpha, G7.MARK.alpha),
+        G7.SEEN(G7.ROW) and G7.SEEN(G7.ROW2) and G7.SEEN(G7.MARK))
+    chk("hub83: never Show / Hide from us (hide %d)" % G7.CALLS.hide, G7.CALLS.hide == 0)
     # hub54 (issue #267, reopening #197: "Turning it on does hide your target health bar but does not bring og one back"): the game's
     # Target / Player / Pet frames have Edit Mode's UpdateSystemSettingOpacity, which sets NOTHING for a system without an Opacity setting
     # (EditModeUnitFrameSystemMixin: only when ShouldShowSetting(Opacity); the presets give it to the party / raid frames alone). The stub
