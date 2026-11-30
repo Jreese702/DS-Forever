@@ -111,7 +111,7 @@ Polestar, Spoken and Manners pins were brought up to date by PR 628 by divinesit
 | Spoken Places (was Zones) | places-audio/v2.1.0 | SpokenPlacesAudio-2.1.0.zip | 456,216,109 | dc61d74619f40d7f91fa2ab8e547046a43dadac82d6095e07dd82ea335196e4b | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
 | Spoken Readables (was Books) | readables-audio/v2.3.0 | SpokenReadablesAudio-2.3.0.zip | 475,448,118 | 7ef8d681a54b8b36c3096763795d45ec85f086df1135a70668f9fe7695bebbfa | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
 | Spoken Bosses (new, opt-in) | bosses-audio/v1.0.0 | SpokenBossesAudio-1.0.0.zip | 157,070,901 | 9d023d923bbf7894d0f92fec025ff99bbfb64cba42b86d1659874f422e1e71d6 | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
-| Manners | v1.12.6 | Manners-v1.12.6.zip | 16,270,902 | 4b5e2845dbf53946b6092caf7461cd896fac192c0dd8e36b685d8300634bdaf6 | github.com/fpsacha/Manners releases (was CurseForge's CDN) | MIT (Sacha); bundled Ace3, LibStub, LibDataBroker, LibDBIcon, LibRangeCheck, LibSharedMedia (LGPL-2.1), listed in its THIRD-PARTY-NOTICES.md |
+| Manners (was v1.12.6) | v1.15.6 | Manners-v1.15.6.zip | 17,697,931 | e5179ac5e59591aaccaaf58f6197326828d37fc2c27702850b83525fd82fcbd7 | github.com/fpsacha/Manners releases (was CurseForge's CDN) | MIT (Sacha); bundled Ace3, LibStub, LibDataBroker, LibDBIcon, LibRangeCheck, LibSharedMedia (LGPL-2.1), listed in its THIRD-PARTY-NOTICES.md |
 | Forever Loot Sparkles (new, optional, off) | v2.1.0 | ForeverLootSparkles-v2.1.0-forever.zip | 27,113 | 84feef6c7096fce387880bad14c3ba8ede5b8882e4d90de076bd2287629d06af | github.com/svengabr/ForeverLootSparkles releases | GPL-3.0-or-later (Sven, "conoar" on CurseForge; LICENSE is the GPL-3.0 text) |
 | QuestTrail (unchanged) | 3.2.1 | QuestTrail-3.2.1.zip | 7,656,314 | 3e1c72b7a159d2d895d8bee46c059d49c02fe0d54e3098b4abe5342fd98ad8b2 | CurseForge file CDN, file 9234965 | MIT (Krom) |
 
@@ -124,6 +124,10 @@ newer on purpose: 1.2.0 - 1.3.1 changed the soft-target / interact-key settings 
 
 Manners' GitHub v1.11.0 asset digest equals the old CurseForge pin's (20dc080b...), so the source move keeps the
 same publisher.
+
+Manners v1.15.6 (2026-11-30, test 1548; was v1.12.6): GitHub's size and digest from tools/check_addon_pins.py, MIT as before;
+its source at the tag was read for what DS Forever's PadMap calls (MannersPrompt's macro and macrotext, MannersOptions,
+MannersAPI:ModuleWelcomeOpen / DismissModuleWelcome, profile.moduleWelcome1125): unchanged, the same six folders.
 
 Newer releases (2026-11-29): the app reads GitHub's release metadata for the installed Polestar, Spoken,
 Manners and Forever Loot Sparkles packages (at most every 6 hours, metadata only) and shows "A newer version is out" in Settings > Add-ons.

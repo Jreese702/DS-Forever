@@ -220,11 +220,14 @@ object ThirdPartyAddons {
      * v1.11.0 digest is our old CurseForge pin's, so the same publisher): v1.12.6. 1.12 brings five optional modules beside Manners
      * (Manners_Achievements, _Combat, _MyBuffs, _Pets, _Services; each .toc Interface 16001 in its _Camelot.toc). What PadMap reads
      * (its MannersPrompt button, armed with a "macro" type and its "macrotext") is checked in every package before it goes in.
+     * v1.15.6 since test 1548 (2026-11-30; newer third-party versions go into a test build first): the same five modules, and its
+     * source at the tag read for what PadMap leans on (MannersPrompt's macro / macrotext, MannersOptions, MannersAPI's
+     * ModuleWelcomeOpen / DismissModuleWelcome and profile.moduleWelcome1125).
      */
     val MANNERS = Addon(
         id = "manners", title = "Manners", what = "On Smart Y: buffs other players back, and those missing your buff",
-        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.12.6",
-        core = Pkg("v1.12.6", "Manners-v1.12.6.zip", 16_270_902L, "4b5e2845dbf53946b6092caf7461cd896fac192c0dd8e36b685d8300634bdaf6",
+        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.15.6",
+        core = Pkg("v1.15.6", "Manners-v1.15.6.zip", 17_697_931L, "e5179ac5e59591aaccaaf58f6197326828d37fc2c27702850b83525fd82fcbd7",
             listOf("Manners", "Manners_Achievements", "Manners_Combat", "Manners_MyBuffs", "Manners_Pets", "Manners_Services"),
             follow = follow("v", "Manners-v")),
         space = Regex("""Manners(_\w+)?"""), scan = listOf("Manners"), needs = quoted("MannersPrompt", "macrotext"))
