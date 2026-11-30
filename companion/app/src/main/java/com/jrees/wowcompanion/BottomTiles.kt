@@ -43,6 +43,9 @@ object BottomTiles {
     const val CASTBAR = "castbar"
     /** the user, 2026-11-20 ("put that as a toggle in the settings, off by default"): #471's "R3" chips on every ranked spell picture */
     const val RANK = "rank"
+    /** the user, 2026-11-30 (a hunter: "in the middle between the hunter and the pet put the buffs that are currently in the map"): the
+     *  experiment's one switch, HomeSettings.petBuffs (on by default in the test build) */
+    const val PETBUFFS = "petbuffs"
     /** 1518 build 2 (the room bar is no edit-mode widget any more, so its menu went): the XP track on Home, Show / Hide (this
      *  character's record, [HomeLayout.xpBar]: Home takes its 34 px; every room keeps it) */
     const val XP = "xpbar"
@@ -61,7 +64,7 @@ object BottomTiles {
      *  (2026-11-24, the proposal's decision 5 A): In fights, Focused quest and Tap-to-cast bar left Settings - they are each tab's own now,
      *  Edit Home is their one place (its In combat / Party mode tabs); the Party group's one tile (Party list) went the same way, so the
      *  group shows no more (a group with no tiles draws no heading) */
-    val HOME_TILES = listOf(LAYOUT, REST, SWING, CLOCK, TOOLBAR, TALK, RANK, XP, HOME_RESET)
+    val HOME_TILES = listOf(LAYOUT, REST, SWING, CLOCK, TOOLBAR, TALK, RANK, PETBUFFS, XP, HOME_RESET)
     val MAP_TILES = listOf(ZOOM, WORLD, INPUT)
     val PARTY_TILES = emptyList<String>()
 
@@ -95,7 +98,7 @@ object BottomTiles {
     /** a tile's name (display words, Tr.t'd by the drawer) */
     val NAMES: Map<String, String> = mapOf(LAYOUT to "Edit Home", HOME_RESET to "Reset Home", REST to "Rest controller", COMBAT to "In fights", SWING to "Swing timer",
         QUEST to "Focused quest", CLOCK to "Clock band", TOOLBAR to "DS WoW toolbar", TALK to "Hold to talk", CASTBAR to "Tap-to-cast bar",
-        RANK to "Spell rank badges", XP to "XP bar", PARTY to "Party list", ZOOM to "Minimap zoom", WORLD to "World map", INPUT to "Message input")
+        RANK to "Spell rank badges", PETBUFFS to "Hunter pet buffs", XP to "XP bar", PARTY to "Party list", ZOOM to "Minimap zoom", WORLD to "World map", INPUT to "Message input")
 
     /** the clock band's lines: key, label, its icons.pak icon */
     val CLOCK_LINES = listOf(Triple("hearth", "Hearthstone", ItemCd.HEARTH_ICON), Triple("teleport", "Class teleport", 136010),
@@ -136,6 +139,7 @@ object BottomTiles {
                 Line(FIGHT_CAST, "Cast bar", FIGHT_CAST_WORDS, HomeLayout.FightCast.values().indexOf(HomeSettings.fightCast)) else null)
         SWING -> listOf(onOff(SWING, HomeSettings.swingTimer))
         RANK -> listOf(onOff(RANK, HomeSettings.rankBadges))
+        PETBUFFS -> listOf(onOff(PETBUFFS, HomeSettings.petBuffs))
         XP -> listOf(Line(XP, null, SHOW_HIDE, if (HomeSettings.layout.xpBar) 0 else 1, listOf(UiMode.ON, UiMode.OFF)))
         // party sizing: the two picks, the party list's bubble's own rows (one wording)
         PARTY -> HomeWidgetMenus.partySizingRows(HomeSettings.layout).zip(listOf(HomeWidgetMenus.PARTY_GROW_TILE, HomeWidgetMenus.PARTY_SIZE_TILE))
@@ -185,6 +189,7 @@ object BottomTiles {
         COMBAT -> FIGHT_WORDS[HomeLayout.FightBand.values().indexOf(HomeSettings.fightBand)]
         SWING -> if (HomeSettings.swingTimer) "On" else "Off"
         RANK -> if (HomeSettings.rankBadges) "On" else "Off"
+        PETBUFFS -> if (HomeSettings.petBuffs) "On" else "Off"
         XP -> if (HomeSettings.layout.xpBar) "Show" else "Hide"
         PARTY -> HomeWidgetMenus.PARTY_GROW_TILE[HomeSettings.layout.partyGrow.ordinal]
         QUEST -> CARD_WORDS[CARD_DOCKS.indexOf(HomeSettings.layout.card).coerceAtLeast(0)]
@@ -200,7 +205,7 @@ object BottomTiles {
 
     /** the 36 px badge: Top's eye for the On / Off tiles, none for the others (their value word says it) */
     fun badge(id: String, env: Env): GameUiTiles.Badge? = when (id) {
-        SWING, TOOLBAR, TALK, RANK -> if (value(id, env) == "On") GameUiTiles.Badge.ON else GameUiTiles.Badge.OFF
+        SWING, TOOLBAR, TALK, RANK, PETBUFFS -> if (value(id, env) == "On") GameUiTiles.Badge.ON else GameUiTiles.Badge.OFF
         XP -> if (HomeSettings.layout.xpBar) GameUiTiles.Badge.ON else GameUiTiles.Badge.OFF
         else -> null
     }
@@ -209,6 +214,7 @@ object BottomTiles {
     fun dimmed(id: String, env: Env): Boolean = when (id) {
         SWING -> !HomeSettings.swingTimer
         RANK -> !HomeSettings.rankBadges
+        PETBUFFS -> !HomeSettings.petBuffs
         XP -> !HomeSettings.layout.xpBar
         TOOLBAR -> env.dpad?.want != true || env.dpad.colOn == null
         TALK -> !HomeSettings.holdTalk(env.who)
@@ -270,6 +276,7 @@ object BottomTiles {
             FIGHT_CAST -> HomeLayout.FightCast.values().getOrNull(k)?.let { HomeSettings.fightCast = it }
             SWING -> HomeSettings.swingTimer = k == 0
             RANK -> HomeSettings.rankBadges = k == 0
+            PETBUFFS -> HomeSettings.petBuffs = k == 0
             XP -> HomeLayoutStore.update { it.copy(xpBar = k == 0) }
             // party sizing (2026-11-23): this character's record
             HomeEditModel.K_PARTY_GROW -> HomeLayout.PartyGrow.values().getOrNull(k)?.let { v -> HomeLayoutStore.update { it.copy(partyGrow = v) } }

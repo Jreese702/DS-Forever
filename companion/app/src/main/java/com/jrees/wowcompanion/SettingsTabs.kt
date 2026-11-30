@@ -113,6 +113,8 @@ object SettingsTabs {
             "Hearthstone", "Class teleport", "Gold", "Free bag slots", "Ammo", "Pet happiness", "DS WoW toolbar",
             // the user, 2026-11-20 ("put that as a toggle in the settings, off by default"): #471's rank badges (BottomTiles.RANK)
             "Spell rank badges",
+            // the user, 2026-11-30 (a hunter's experiment): the buffs between you and your pet (BottomTiles.PETBUFFS)
+            "Hunter pet buffs",
             // hold to talk (the user, 2026-11-16): under the toolbar, "On release" under its switch (HoldTalk)
             HomeSettingsSection.TALK_ROW, HomeSettingsSection.RELEASE_ROW), Drawer.HOME),
         // GitHub #43 cb3: Off / Left / Right / Both (Home's section draws it, as it drew the old Home row)
