@@ -75,23 +75,25 @@ object ThirdPartyAddons {
      * QuestieDB, fetched ahead while the player has not answered yet, and its zip freed on a No. [renamed]: a module's old id -> its
      * new one (Spoken 3.6: Zones became Places, Books Readables): the player's choice carries over, the old package goes out at the
      * next start. [space]: the add-on's own folder names (a package bringing any other folder never goes in); [needs] / [scan]: the
-     * names DS Forever calls in it and the folders of its core package they are looked for in ([verify]).
+     * names DS Forever calls in it and the folders of its core package they are looked for in ([verify]). [note]: words its card's
+     * band shows in full under its lines, installed or not (Forever Loot Sparkles: the game setting it leaves on, and how to switch it
+     * back); null = none (every other add-on: the band's status line is state only).
      */
     data class Addon(val id: String, val title: String, val what: String, val by: String, val license: String, val repo: String,
                      val version: String, val core: Pkg, val modules: List<Module> = emptyList(), val options: List<Option> = emptyList(),
                      val inUse: (() -> Boolean)? = null, val usedIn: String? = null, val settings: String? = null,
                      val base: Boolean = false, val renamed: Map<String, String> = emptyMap(), val space: Regex? = null,
-                     val needs: List<Need> = emptyList(), val scan: List<String> = emptyList()) {
+                     val needs: List<Need> = emptyList(), val scan: List<String> = emptyList(), val note: String? = null) {
         /** the rows' words, as the Settings tabs count them (SettingsTabs.Block.rows) */
         fun rowWords(): List<String> = listOf(title) + modules.map { "$title: ${it.title}" } + options.map { it.title } + listOfNotNull(settings)
         fun pkgs(): List<Pair<String, Pkg>> = listOf("core" to core) + modules.map { it.id to it.pkg }
     }
 
-    /** the [Follow] of a GitHub package: tags "<prefix><version>" and zips "<asset prefix><version>.zip" (a prerelease's "-beta.1" never
-     *  matches: only plain numbered versions; PR 628 by divinesitcom) */
-    private fun follow(tagPrefix: String, assetPrefix: String): Follow {
+    /** the [Follow] of a GitHub package: tags "<prefix><version>" and zips "<asset prefix><version><suffix>" (".zip"; Forever Loot
+     *  Sparkles' "-forever.zip"); a prerelease's "-beta.1" never matches: only plain numbered versions (PR 628 by divinesitcom) */
+    private fun follow(tagPrefix: String, assetPrefix: String, assetSuffix: String = ".zip"): Follow {
         val v = """(\d+(?:\.\d+)*)"""
-        return Follow(Regex(Regex.escape(tagPrefix) + v), Regex(Regex.escape(assetPrefix) + v + """\.zip"""))
+        return Follow(Regex(Regex.escape(tagPrefix) + v), Regex(Regex.escape(assetPrefix) + v + Regex.escape(assetSuffix)))
     }
     /** "function <owner>.<name>" / "function <owner>:<name>", for each name */
     private fun fns(owner: String, vararg names: String): List<Need> =
@@ -227,7 +229,33 @@ object ThirdPartyAddons {
             follow = follow("v", "Manners-v")),
         space = Regex("""Manners(_\w+)?"""), scan = listOf("Manners"), needs = quoted("MannersPrompt", "macrotext"))
 
-    var ALL: List<Addon> = listOf(SPOKEN, POLESTAR, QUESTTRAIL, MANNERS)
+    /**
+     * FOREVER LOOT SPARKLES (svengabr/ForeverLootSparkles, GPL-3.0-or-later; by Sven, "conoar" on CurseForge, project 1729017; the
+     * user, 2026-11-30: "Add it, optional and off"): keeps the game's loot sparkle on quest items switched on. At login, and again when
+     * a graphics preset resets it, it sets the CVar outlineModeShowLootEffectWhenDisabled to 1 (only that one: 2.0 dropped 1.2 - 1.3.1's
+     * soft-target sparkles, which broke self-cast and the interact key, and on its first 2.x login puts back the SoftTarget settings
+     * those versions changed, only where they still hold its own values). The game keeps that setting after the add-on is removed: its
+     * own options' "Show quest item sparkles" off writes 0 (a restart shows it), or /console outlineModeShowLootEffectWhenDisabled 0 -
+     * its card says so ([Addon.note]). DS Forever writes no CVar for it and calls nothing in it (no [Addon.needs]). Its other file,
+     * CreatorTooltip.lua, adds a line to its author's own characters' tooltips (no add-on of ours reads GameTooltip's lines or hooks its unit tooltips).
+     * Optional and OFF: nothing downloads until the player's Install. v2.1.0 from its own GitHub release (GitHub's size and digest; the
+     * zip's one folder, ForeverLootSparkles, its .toc Interface 16001 and X-Curse-Project-ID 1729017); never inside our APK
+     * (GPL-3.0: we do not redistribute it; its LICENSE goes in with its folder).
+     */
+    val SPARKLES = Addon(
+        id = "foreverlootsparkles", title = "Loot Sparkles",
+        what = "Keeps the loot sparkle on quest items, even after a graphics preset turns it off",
+        by = "Sven (conoar)", license = "GPL-3.0-or-later", repo = "svengabr/ForeverLootSparkles", version = "2.1.0",
+        core = Pkg("v2.1.0", "ForeverLootSparkles-v2.1.0-forever.zip", 27_113L, "84feef6c7096fce387880bad14c3ba8ede5b8882e4d90de076bd2287629d06af",
+            listOf("ForeverLootSparkles"), follow = follow("v", "ForeverLootSparkles-v", "-forever.zip")),
+        space = Regex("""ForeverLootSparkles"""), scan = listOf("ForeverLootSparkles"),
+        note = "Keeps the loot sparkle on quest items, even after a graphics preset turns it off. It turns on a game setting (loot " +
+            "sparkle) that stays on if you remove it. To switch it back: untick it in the game's AddOns options and restart, or type " +
+            "/console outlineModeShowLootEffectWhenDisabled 0.")
+
+    /** the registry as it ships (the off-device tests put [ALL] back to it) */
+    internal val PINNED: List<Addon> = listOf(SPOKEN, POLESTAR, QUESTTRAIL, MANNERS, SPARKLES)
+    var ALL: List<Addon> = PINNED
         internal set                                            // the off-device test swaps in its own
 
     /** "1.5 GB" / "447 MB" */

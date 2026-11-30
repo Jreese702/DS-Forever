@@ -3,7 +3,8 @@
 check_addon_pins.py - a release-time helper (the user, 2026-11-29: "whenever I publish a new release I want to be checking for the
 newest versions to push with the app for testing").
 
-Lists each pinned third-party add-on package of ThirdPartyAddons.kt (Polestar, Spoken and its packs, Manners: every package with a
+Lists each pinned third-party add-on package of ThirdPartyAddons.kt (Polestar, Spoken and its packs, Manners, Forever Loot
+Sparkles: every package with a
 GitHub release track) against its project's newest PLAIN GitHub release on the same track (no draft, no prerelease): the version,
 the asset's size, GitHub's own sha256 digest and the licence at that tag. Where a newer one is out it prints the exact pin lines to
 put into ThirdPartyAddons.kt (and the notices to update). It also checks that the pinned release still has the pinned size and
@@ -47,10 +48,11 @@ def parse_pins(text):
             before = body[:p.start()]
             mod = list(re.finditer(r'Module\("(\w+)",\s*"([^"]+)"', before))
             key = mod[-1].group(1) if mod and (not pk[:i] or mod[-1].start() > pk[i - 1].start()) else "core"
-            fo = re.search(r'follow\s*=\s*follow\("([^"]*)",\s*"([^"]*)"\)', seg)
+            fo = re.search(r'follow\s*=\s*follow\("([^"]*)",\s*"([^"]*)"(?:,\s*"([^"]*)")?\)', seg)
             url = re.search(r'url\s*=\s*"([^"]+)"', seg)
             addon["pkgs"].append({"key": key, "tag": p.group(1), "asset": p.group(2), "bytes": int(p.group(3).replace("_", "")),
                                   "sha256": p.group(4), "follow": (fo.group(1), fo.group(2)) if fo else None,
+                                  "suffix": (fo.group(3) or ".zip") if fo else None,
                                   "url": url.group(1) if url else None})
         out.append(addon)
     return out
@@ -60,10 +62,11 @@ def vkey(v):
     return [int(x) for x in re.findall(r"\d+", v)]
 
 
-def newest(rels, tag_prefix, asset_prefix):
-    """the newest plain release on the track (tag "<prefix><version>", asset "<prefix><version>.zip"), as ThirdPartyAddons.newest picks"""
+def newest(rels, tag_prefix, asset_prefix, asset_suffix=".zip"):
+    """the newest plain release on the track (tag "<prefix><version>", asset "<prefix><version><suffix>": ".zip", Forever Loot
+    Sparkles' "-forever.zip"), as ThirdPartyAddons.newest picks"""
     tr = re.compile(re.escape(tag_prefix) + V + r"$")
-    ar = re.compile(re.escape(asset_prefix) + V + r"\.zip$")
+    ar = re.compile(re.escape(asset_prefix) + V + re.escape(asset_suffix) + r"$")
     best = None
     for r in rels:
         if r.get("draft") or r.get("prerelease"):
@@ -142,7 +145,7 @@ def check(text, get=github):
                 d = (pa.get("digest") or "").replace("sha256:", "").lower()
                 row["pin_check"] = "ok" if (pa.get("size") == p["bytes"] and d == p["sha256"]) else \
                     "CHANGED on GitHub: size %s, digest %s (pinned %s, %s)" % (pa.get("size"), d or "none", p["bytes"], p["sha256"])
-            n = newest(rels, *p["follow"])
+            n = newest(rels, p["follow"][0], p["follow"][1], p["suffix"])
             row["newest"] = n
             if n is None:
                 row["state"] = "no release on the track"

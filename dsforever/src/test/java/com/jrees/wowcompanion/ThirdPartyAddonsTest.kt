@@ -5,6 +5,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -88,7 +89,7 @@ class ThirdPartyAddonsTest {
 
     @After fun down() {
         server.close(); tmp.deleteRecursively(); DependencyAddons.api = "https://api.github.com"
-        ThirdPartyAddons.ALL = listOf(ThirdPartyAddons.SPOKEN, ThirdPartyAddons.POLESTAR, ThirdPartyAddons.QUESTTRAIL, ThirdPartyAddons.MANNERS)
+        ThirdPartyAddons.ALL = ThirdPartyAddons.PINNED
         ThirdPartyAddons.renameDir = realRename; ThirdPartyAddons.fileRename = realFileRename; ThirdPartyAddons.settleMs = 5_000L
         ThirdPartyAddons.baseChoice = realBaseChoice; ThirdPartyAddons.setBaseChoice = realSetBaseChoice
         ThirdPartyAddons.noFetch = false
@@ -963,7 +964,7 @@ class ThirdPartyAddonsTest {
         assertEquals("0.4.3.1", ThirdPartyAddons.versionOf("v0.4.3.1"))
         assertEquals("3.13.2", ThirdPartyAddons.versionOf("spoken/v3.13.2"))
         // the real registry: every GitHub package follows its own track; the pin matches it, a prerelease never does
-        for (x in listOf(ThirdPartyAddons.SPOKEN, ThirdPartyAddons.POLESTAR, ThirdPartyAddons.MANNERS)) for ((_, q) in x.pkgs()) {
+        for (x in listOf(ThirdPartyAddons.SPOKEN, ThirdPartyAddons.POLESTAR, ThirdPartyAddons.MANNERS, ThirdPartyAddons.SPARKLES)) for ((_, q) in x.pkgs()) {
             val fo = q.follow!!
             assertTrue(q.tag, fo.tag.matches(q.tag)); assertTrue(q.asset, fo.asset.matches(q.asset))
             assertFalse("a prerelease never matches", fo.tag.matches(q.tag + "-beta.1"))
@@ -1142,5 +1143,73 @@ class ThirdPartyAddonsTest {
         assertEquals("t/v1.0", row.getString("tag"))
         assertEquals(a.core.sha256, row.getString("sha256"))
         assertEquals(a.core.bytes, row.getLong("bytes"))
+    }
+
+    // ---------------------------------------------------------------- Forever Loot Sparkles (the user, 2026-11-30: "Add it, optional and off")
+    /** FOREVER LOOT SPARKLES: pinned like Manners (its own GitHub release, GitHub's size and digest), optional, OFF until the player's
+     *  Install; GPL-3.0-or-later, by Sven (conoar); 2.0 or newer (1.2 - 1.3.1 broke self-cast and the interact key) */
+    @Test fun lootSparklesIsPinnedOptionalAndOff() {
+        val a = ThirdPartyAddons.SPARKLES
+        assertTrue("in the registry", ThirdPartyAddons.ALL.any { it.id == "foreverlootsparkles" })
+        assertEquals("svengabr/ForeverLootSparkles", a.repo)
+        assertEquals("2.1.0", a.version)
+        assertEquals("v2.1.0", a.core.tag)
+        assertEquals("ForeverLootSparkles-v2.1.0-forever.zip", a.core.asset)
+        assertEquals(27_113L, a.core.bytes)
+        assertEquals("84feef6c7096fce387880bad14c3ba8ede5b8882e4d90de076bd2287629d06af", a.core.sha256)
+        assertEquals(listOf("ForeverLootSparkles"), a.core.folders)
+        assertEquals(null, a.core.url)
+        assertEquals("GPL-3.0-or-later", a.license)
+        assertTrue(a.by, a.by.contains("conoar"))
+        // 2.0 or newer: 1.2.0 - 1.3.1 had the soft-target sparkles that broke self-cast and the interact key
+        val ver = ThirdPartyAddons.versionOf(a.core.tag)!!.split('.').map { it.toInt() }
+        assertTrue("pinned at 2.0 or newer: $ver", ver[0] >= 2)
+        // optional and off: not a base add-on, used by no setting, nothing wanted until Install
+        assertFalse(a.base); assertNull(a.inUse); assertTrue(a.modules.isEmpty()); assertTrue(a.options.isEmpty())
+        assertFalse("off by default", ThirdPartyAddons.coreWanted(a))
+        assertFalse(ThirdPartyAddons.wanted(a, "core"))
+        assertFalse("never fetched ahead", ThirdPartyAddons.prefetch(a, "core"))
+        // DS Forever calls nothing in it
+        assertTrue(a.needs.isEmpty())
+        // its card says what it leaves behind, and how to switch it back
+        val note = a.note!!
+        assertTrue(note, note.contains("It turns on a game setting (loot sparkle) that stays on if you remove it."))
+        assertTrue(note, note.contains("To switch it back: untick it in the game's AddOns options and restart, or type " +
+            "/console outlineModeShowLootEffectWhenDisabled 0."))
+        assertEquals("only Loot Sparkles carries a note", listOf(a), ThirdPartyAddons.ALL.filter { it.note != null })
+    }
+
+    /** its release track: tags v<version>, zips ForeverLootSparkles-v<version>-forever.zip (the asset's own suffix); a newer plain
+     *  release is a notice like any, a prerelease or another add-on's zip never */
+    @Test fun lootSparklesFollowsItsOwnZipNames() {
+        val p = ThirdPartyAddons.SPARKLES.core
+        val fo = p.follow!!
+        assertTrue(fo.tag.matches(p.tag)); assertTrue(fo.asset.matches(p.asset))
+        assertFalse("the suffix is part of the name", fo.asset.matches("ForeverLootSparkles-v2.1.0.zip"))
+        assertFalse(fo.asset.matches("ForeverLootSparkles_Coloring-v2.1.0-forever.zip"))
+        val rels = JSONArray()
+            .put(rel("v2.3.0-beta.1", "ForeverLootSparkles-v2.3.0-beta.1-forever.zip", null, pre = true))
+            .put(rel("v2.2.0", "ForeverLootSparkles-v2.2.0-forever.zip", null, size = 28_000L))
+            .put(rel("v2.1.0", p.asset, null, size = p.bytes, digest = "sha256:" + p.sha256))
+            .put(rel("v1.3.1", "ForeverLootSparkles-v1.3.1-forever.zip", null))
+        val best = ThirdPartyAddons.newest(rels, p)!!
+        assertEquals("v2.2.0", best.getString("tag"))
+        assertEquals("ForeverLootSparkles-v2.2.0-forever.zip", best.getString("asset"))
+    }
+
+    /** the checks before it goes in: its one folder (a WoW Forever .toc) passes; another add-on's folder (N3zr0k's Coloring companion,
+     *  ours) never rides in with it */
+    @Test fun lootSparklesChecksItsOwnFolderOnly() {
+        val a = ThirdPartyAddons.SPARKLES
+        val d = File(tmp, "fls"); File(d, "ForeverLootSparkles").mkdirs()
+        File(d, "ForeverLootSparkles/ForeverLootSparkles.toc").writeText("## Interface: 16001\n## Version: v2.1.0\n\nForeverLootSparkles.lua\n")
+        File(d, "ForeverLootSparkles/ForeverLootSparkles.lua").writeText("local x = 1\n")
+        assertEquals(null, ThirdPartyAddons.verify(a, "core", a.core, d))
+        File(d, "ForeverLootSparkles_Coloring").mkdirs()
+        File(d, "ForeverLootSparkles_Coloring/ForeverLootSparkles_Coloring.toc").writeText("## Interface: 16001\n## Version: 1\n")
+        assertTrue(ThirdPartyAddons.verify(a, "core", a.core, d)!!.contains("ForeverLootSparkles_Coloring"))
+        File(d, "ForeverLootSparkles_Coloring").deleteRecursively()
+        File(d, "ForeverLootSparkles/ForeverLootSparkles.toc").writeText("## Interface: 11508\n## Version: v2.1.0\n")
+        assertTrue("a Classic Era build never goes in", ThirdPartyAddons.verify(a, "core", a.core, d)!!.contains("another game version"))
     }
 }

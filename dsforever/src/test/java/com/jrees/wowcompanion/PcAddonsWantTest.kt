@@ -41,6 +41,14 @@ class PcAddonsWantTest {
         assertEquals("", manners.getString("url"))
         assertEquals(ThirdPartyAddons.MANNERS.core.tag, manners.getString("tag"))
         assertFalse(manners.getBoolean("want"))
+        // Forever Loot Sparkles (2026-11-30): its pin goes to the PC as Manners' does, from its GitHub release, off until its Install
+        val sparkles = rows.first { it.getString("id") == "foreverlootsparkles" }
+        assertEquals("", sparkles.getString("url"))
+        assertEquals("v2.1.0", sparkles.getString("tag"))
+        assertEquals("ForeverLootSparkles-v2.1.0-forever.zip", sparkles.getString("asset"))
+        assertEquals(ThirdPartyAddons.SPARKLES.core.sha256, sparkles.getString("sha256"))
+        assertEquals("GPL-3.0-or-later", sparkles.getString("license"))
+        assertFalse(sparkles.getBoolean("want"))
         val questtrail = rows.first { it.getString("id") == "questtrail" }
         assertTrue(questtrail.getString("url").startsWith("https://mediafilez.forgecdn.net/files/"))
         // Spoken's core and its four packs, each its own row

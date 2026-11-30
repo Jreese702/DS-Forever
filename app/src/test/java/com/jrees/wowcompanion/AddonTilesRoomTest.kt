@@ -189,7 +189,7 @@ class AddonTilesRoomTest {
         assertEquals(View.VISIBLE, gb.box.visibility)
         assertEquals("no heading", View.GONE, gb.heading.visibility)
         assertTrue(SettingsTabs.Group.CARDS in r.open)
-        assertEquals(listOf("polestar", "spoken", "manners"), cards(r).cardIds())
+        assertEquals(listOf("polestar", "spoken", "manners", "foreverlootsparkles"), cards(r).cardIds())
         val boxes = cardBoxes(r).values.toList()
         for (b in boxes) { assertEquals(GameUiTiles.TILE_W, b.width(), 0.5f); assertEquals(GameUiTiles.TILE_H, b.height(), 0.01f) }
         assertEquals("one row", 1, boxes.map { it.top }.distinct().size)
@@ -329,7 +329,7 @@ class AddonTilesRoomTest {
         installed("questtrail"); ThirdPartyAddons.setCore(ThirdPartyAddons.QUESTTRAIL, true)
         Settings.polestarGuide = PolestarGuide.ON; installed("polestar", "questtrail")
         val r = room()
-        assertEquals(listOf("polestar", "spoken", "manners", "questtrail"), cards(r).cardIds())
+        assertEquals(listOf("polestar", "spoken", "manners", "foreverlootsparkles", "questtrail"), cards(r).cardIds())
         open(r, "questtrail")
         assertEquals(listOf("core"), cards(r).bandKeys())
         shot(r, "add_08_band_questtrail")
@@ -348,6 +348,43 @@ class AddonTilesRoomTest {
         assertTrue("the bar is not a stop", bandButtons(r).isEmpty())
         assertEquals("the % is the value word", "", AddonCards.status(ThirdPartyAddons.MANNERS, AddonCards.Env()))
         shot(r, "add_09_band_manners_downloading")
+    }
+
+    /** FOREVER LOOT SPARKLES (the user, 2026-11-30: "Add it, optional and off"): its card is there, off (no badge, dimmed, its size),
+     *  and its band says - before Install and after - what it does and the game setting it leaves on, in full, wrapped under the lines
+     *  (never cut with an ellipsis); es / fr have their own words, the console line itself untranslated */
+    @Test fun lootSparklesCardSaysTheSettingItLeaves() {
+        val a = ThirdPartyAddons.SPARKLES
+        val r = room()
+        assertTrue("its card", "foreverlootsparkles" in cards(r).cardIds())
+        assertNull("off: no badge", AddonCards.badge(a)); assertTrue(AddonCards.dimmed(a))
+        assertEquals("1 MB", AddonCards.value(a))
+        open(r, "foreverlootsparkles")
+        assertEquals(listOf("core"), cards(r).bandKeys())
+        assertEquals("Install", AddonCards.lines(a, AddonCards.Env()).single().words.single())
+        val en = cards(r).noteLines()
+        assertTrue("wrapped onto lines of its own: $en", en.size >= 2)
+        assertEquals("every word, none cut", a.note, en.joinToString(" "))
+        assertTrue(en.none { it.endsWith("…") })
+        assertTrue("under the band's lines", cards(r).noteBox()!!.top >= bandButtons(r).maxOf { it.bottom })
+        shot(r, "add_18_band_lootsparkles")
+        // installed, the same words with its Uninstall
+        installed("foreverlootsparkles"); ThirdPartyAddons.setCore(a, true); lay(r)
+        assertEquals("Uninstall", AddonCards.lines(a, AddonCards.Env()).first().words.single())
+        assertEquals(a.note, cards(r).noteLines().joinToString(" "))
+        // no other card carries a note
+        open(r, "manners"); assertTrue(cards(r).noteLines().isEmpty()); assertNull(cards(r).noteBox())
+        for (l in listOf("es", "fr")) {
+            lang(l)
+            val t = Tr.t(a.note!!)
+            assertTrue("$l: its own words", t != a.note)
+            assertTrue("$l: the console line as typed", t.contains("/console outlineModeShowLootEffectWhenDisabled 0"))
+            assertTrue("$l: what it does", Tr.t(a.what) != a.what)
+            val r2 = room(); open(r2, "foreverlootsparkles")
+            assertEquals(t, cards(r2).noteLines().joinToString(" "))
+            shot(r2, "add_18_band_lootsparkles_$l")
+        }
+        lang("en")
     }
 
     /** Manners installed with the game up: the design's "Settings" action has no page to open - the registry gives Manners (and every
@@ -471,13 +508,14 @@ class AddonTilesRoomTest {
         val nk = room(kit = false); shot(nk, "add_12_nokit")
         open(nk, "spoken"); shot(nk, "add_13_nokit_band")
         // the sheet: each picture at the band's 438 x 220, kit (top row) and no kit (bottom row)
-        installed("polestar", "spoken", "manners", "questtrail"); ThirdPartyAddons.setCore(ThirdPartyAddons.QUESTTRAIL, true)
-        val sheet = Bitmap.createBitmap(4 * 458 + 20, 2 * 260 + 20, Bitmap.Config.ARGB_8888)
+        installed("polestar", "spoken", "manners", "foreverlootsparkles", "questtrail"); ThirdPartyAddons.setCore(ThirdPartyAddons.QUESTTRAIL, true)
+        val sheet = Bitmap.createBitmap(5 * 458 + 20, 2 * 260 + 20, Bitmap.Config.ARGB_8888)
         val c = Canvas(sheet); c.drawColor(Theme.ink)
         val p = Paint().apply { color = android.graphics.Color.WHITE; textSize = 18f }
         for ((row, kit) in listOf(true, false).withIndex()) {
             if (kit) art() else art(null)
-            val adds = listOf(ThirdPartyAddons.POLESTAR, ThirdPartyAddons.SPOKEN, ThirdPartyAddons.MANNERS, ThirdPartyAddons.QUESTTRAIL)
+            val adds = listOf(ThirdPartyAddons.POLESTAR, ThirdPartyAddons.SPOKEN, ThirdPartyAddons.MANNERS, ThirdPartyAddons.SPARKLES,
+                ThirdPartyAddons.QUESTTRAIL)
             repeat(2) {
                 for ((i, a) in adds.withIndex()) {
                     val r = RectF(20f + i * 458f, 30f + row * 260f, 20f + i * 458f + 438f, 30f + row * 260f + 220f)

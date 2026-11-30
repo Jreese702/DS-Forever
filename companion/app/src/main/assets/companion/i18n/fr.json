@@ -1,5 +1,7 @@
 {
 "plain": {
+"Keeps the loot sparkle on quest items, even after a graphics preset turns it off": "Garde l'éclat du butin sur les objets de quête, même après qu'un préréglage graphique l'a désactivé",
+"Keeps the loot sparkle on quest items, even after a graphics preset turns it off. It turns on a game setting (loot sparkle) that stays on if you remove it. To switch it back: untick it in the game's AddOns options and restart, or type /console outlineModeShowLootEffectWhenDisabled 0.": "Garde l'éclat du butin sur les objets de quête, même après qu'un préréglage graphique l'a désactivé. Il active un réglage du jeu (éclat du butin) qui reste actif si vous le retirez. Pour le désactiver : décochez-le dans les options AddOns du jeu et redémarrez, ou tapez /console outlineModeShowLootEffectWhenDisabled 0.",
 "Going back to the tested version at the next start": "Retour à la version testée au prochain lancement",
 "Update held: not compatible yet": "Mise à jour retenue : pas encore compatible",
 "Go back": "Revenir",

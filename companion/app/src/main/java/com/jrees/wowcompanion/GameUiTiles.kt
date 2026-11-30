@@ -190,13 +190,15 @@ object GameUiTiles {
     /** a line's boxes: its label column (null = none) and its buttons, left to right */
     class LineBox(val key: String, val label: Box?, val buttons: List<Box>)
 
-    class Band(val picture: Box, val lines: List<LineBox>, val status: Box, val height: Float)
+    /** [note]: a box across the band's foot for an add-on's words in full (ThirdPartyAddons.Addon.note), null = none */
+    class Band(val picture: Box, val lines: List<LineBox>, val status: Box, val height: Float, val note: Box? = null)
 
     /**
      * a band [width] wide at ([left], [top]): the picture on the left; the lines beside it while they fit its height, then full width
-     * under it two to a row; the one status line where there is room (beside the picture, beside a lone last line, else at the foot)
+     * under it two to a row; the one status line where there is room (beside the picture, beside a lone last line, else at the foot);
+     * [noteH] > 0: a note box that tall across the foot, under everything
      */
-    fun band(left: Float, top: Float, width: Float, lines: List<Line>): Band {
+    fun band(left: Float, top: Float, width: Float, lines: List<Line>, noteH: Float = 0f): Band {
         val l = left + BAND_PAD
         val r = left + width - BAND_PAD
         val pw = if (width >= 1100f) PIC_W else (r - l) * 0.36f
@@ -224,7 +226,8 @@ object GameUiTiles {
             i += if (pairs) 2 else 1
         }
         if (status == null) { status = Box(l, bottom + LINE_GAP, r, bottom + LINE_GAP + STATUS_H); bottom = status.b }
-        return Band(pic, out, status, bottom + BAND_PAD - top)
+        val note = if (noteH > 0f) Box(l, bottom + LINE_GAP, r, bottom + LINE_GAP + noteH).also { bottom = it.b } else null
+        return Band(pic, out, status, bottom + BAND_PAD - top, note)
     }
 
     /** the page's scroll that brings [from]..[to] (a tile and its band, content px) into a view [vh] tall now at [y0]: the least move;

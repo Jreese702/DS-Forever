@@ -1,5 +1,7 @@
 {
 "plain": {
+"Keeps the loot sparkle on quest items, even after a graphics preset turns it off": "Mantiene el destello de botín en los objetos de misión, incluso después de que un ajuste gráfico lo apague",
+"Keeps the loot sparkle on quest items, even after a graphics preset turns it off. It turns on a game setting (loot sparkle) that stays on if you remove it. To switch it back: untick it in the game's AddOns options and restart, or type /console outlineModeShowLootEffectWhenDisabled 0.": "Mantiene el destello de botín en los objetos de misión, incluso después de que un ajuste gráfico lo apague. Activa un ajuste del juego (destello de botín) que sigue activo si lo quitas. Para desactivarlo: desmárcalo en las opciones de AddOns del juego y reinicia, o escribe /console outlineModeShowLootEffectWhenDisabled 0.",
 "Going back to the tested version at the next start": "Vuelve a la versión probada en el próximo inicio",
 "Update held: not compatible yet": "Actualización retenida: aún no es compatible",
 "Go back": "Volver",

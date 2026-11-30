@@ -26,6 +26,7 @@ import android.graphics.Shader
  *  - Spoken: the game's parchment page, ruled ink lines, a speaker with three sound arcs in the theme's gold.
  *  - Manners: three buffs (Power Word: Fortitude, Arcane Intellect, Mark of the Wild) over a party strip, a small heart.
  *  - QuestTrail: a dotted gold trail over a minimap tile, your arrow at its start, the quest's "!" at its end.
+ *  - Loot Sparkles (Forever Loot Sparkles): a quest item's sack on the ground in a soft gold glow, the game's loot sparkles round it.
  */
 object AddonPictures {
     const val W = TilePictures.W
@@ -61,6 +62,7 @@ object AddonPictures {
                 ThirdPartyAddons.SPOKEN.id -> spoken(c, kit)
                 ThirdPartyAddons.MANNERS.id -> manners(c, kit)
                 ThirdPartyAddons.QUESTTRAIL.id -> questTrail(c, kit, ready)
+                ThirdPartyAddons.SPARKLES.id -> lootSparkles(c)
                 else -> glyph(c)
             }
         }
@@ -160,6 +162,30 @@ object AddonPictures {
             pF.color = Color.rgb(40, 200, 60); c.drawRect(RectF(bar.left, bar.top, bar.left + bar.width() * listOf(0.9f, 0.7f, 1f, 0.55f)[i], bar.bottom), pF)
             pS.color = Color.argb(200, 120, 104, 80); pS.strokeWidth = 1f; c.drawRoundRect(m, 3f, 3f, pS)
         }
+    }
+
+    // ---------------------------------------------------------------- Loot Sparkles
+
+    /** a quest item's sack on the ground, a soft gold glow under it and the loot sparkle's white stars round it (drawn: no kit piece) */
+    private fun lootSparkles(c: Canvas) {
+        val cx = W / 2f; val cy = 66f
+        pF.shader = RadialGradient(cx, cy, 58f, Color.argb(150, 255, 214, 90), Color.argb(0, 255, 214, 90), Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cy, 58f, pF); pF.shader = null
+        pF.color = Color.argb(120, 0, 0, 0); c.drawOval(RectF(cx - 30f, cy + 20f, cx + 30f, cy + 30f), pF)
+        // the sack: a rounded body, its tied neck
+        path.reset()
+        path.moveTo(cx - 10f, cy - 16f)
+        path.cubicTo(cx - 34f, cy - 6f, cx - 32f, cy + 26f, cx, cy + 26f)
+        path.cubicTo(cx + 32f, cy + 26f, cx + 34f, cy - 6f, cx + 10f, cy - 16f)
+        path.close()
+        pF.shader = LinearGradient(0f, cy - 16f, 0f, cy + 26f, Color.rgb(196, 150, 86), Color.rgb(110, 72, 36), Shader.TileMode.CLAMP)
+        c.drawPath(path, pF); pF.shader = null
+        pS.color = Color.rgb(70, 44, 20); pS.strokeWidth = 2f; c.drawPath(path, pS)
+        pF.color = Color.rgb(150, 106, 56); c.drawRoundRect(RectF(cx - 12f, cy - 24f, cx + 12f, cy - 14f), 4f, 4f, pF)
+        pS.color = Theme.gold; pS.strokeWidth = 2.4f; c.drawLine(cx - 12f, cy - 16f, cx + 12f, cy - 16f, pS)
+        // the sparkles
+        for ((x, y, r) in listOf(Triple(cx - 44f, cy - 22f, 9f), Triple(cx + 40f, cy - 30f, 7f), Triple(cx + 50f, cy + 8f, 10f),
+                Triple(cx - 52f, cy + 14f, 6f), Triple(cx + 6f, cy - 42f, 6f), Triple(cx - 20f, cy + 4f, 5f))) spark(c, x, y, r)
     }
 
     // ---------------------------------------------------------------- QuestTrail

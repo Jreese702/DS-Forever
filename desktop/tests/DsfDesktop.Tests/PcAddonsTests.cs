@@ -427,6 +427,14 @@ namespace DsfDesktop.Tests
             A.True(!PcAddons.Sources.ContainsKey("whatstraining"), "What's Training is not offered");
         }
 
+        /// <summary>2026-11-30 (the user: "Add it, optional and off"): Forever Loot Sparkles' pin, as the Thor sends it, is taken only from
+        /// its own GitHub releases (svengabr/ForeverLootSparkles), as Manners' is</summary>
+        [Test]
+        public static void LootSparklesFromItsGithubReleases()
+        {
+            A.Eq("gh:svengabr/ForeverLootSparkles", PcAddons.Sources["foreverlootsparkles"]);
+        }
+
         [Test]
         public static void TheThorsListReadAndKept()
         {

@@ -27,7 +27,7 @@ class AddonsRowProgressTest {
     @Before fun up() {
         tmp = Files.createTempDirectory("addonsrow").toFile()
         ThirdPartyAddons.noFetch = true
-        ThirdPartyAddons.ALL = listOf(ThirdPartyAddons.SPOKEN, ThirdPartyAddons.POLESTAR, ThirdPartyAddons.QUESTTRAIL, ThirdPartyAddons.MANNERS)
+        ThirdPartyAddons.ALL = ThirdPartyAddons.PINNED
         ThirdPartyAddons.baseChoice = { a -> if (a.id == ThirdPartyAddons.POLESTAR.id) true else null }   // Polestar: Yes
         ThirdPartyAddons.start(object : ThirdPartyAddons.Store {
             override fun get(k: String, d: Boolean) = choices[k] ?: d

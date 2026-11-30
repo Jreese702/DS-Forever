@@ -175,6 +175,19 @@ object AddonCards {
         return out
     }
 
+    /** [s] broken into lines no wider than [maxW] by [measure], at spaces (a word wider than a line stands alone, never cut): an
+     *  add-on's note is shown in full (Forever Loot Sparkles: the game setting it leaves on, and the console line that switches it back) */
+    fun wrap(s: String, maxW: Float, measure: (String) -> Float): List<String> {
+        val out = ArrayList<String>()
+        var cur = ""
+        for (w in s.split(' ').filter { it.isNotEmpty() }) {
+            val next = if (cur.isEmpty()) w else "$cur $w"
+            if (cur.isNotEmpty() && measure(next) > maxW) { out += cur; cur = w } else cur = next
+        }
+        if (cur.isNotEmpty()) out += cur
+        return out
+    }
+
     /** the band's one status line: state the card's value word does not already say, in two words at most (the terse rule, design
      *  0.2: "used only for state, never for explanations"): Restarting..., No Wi-Fi, No space; otherwise empty (a download's % is the
      *  card's value, its bar the first line's action place) */
@@ -230,7 +243,7 @@ class AddonTiles(context: Context, private val host: SettingsView) : View(contex
 
     /** the cards' layout at [w]: the slots, the grid, the open band and its lines */
     private class Layout(val slots: List<ThirdPartyAddons.Addon>, val grid: GameUiTiles.Grid, val band: GameUiTiles.Band?,
-                         val lines: List<AddonCards.Line>, val buttons: List<List<RectF>>)
+                         val lines: List<AddonCards.Line>, val buttons: List<List<RectF>>, val note: List<String> = emptyList())
 
     private fun layout(w: Float): Layout {
         val ids = slots()
@@ -238,9 +251,15 @@ class AddonTiles(context: Context, private val host: SettingsView) : View(contex
         val lines = if (open >= 0) AddonCards.lines(ids[open], env()) else emptyList()
         val gl = lines.map { GameUiTiles.Line(it.key, it.words.size, it.label != null) }
         val bw = w - 2f * GameUiTiles.MARGIN
-        val bandH = if (open >= 0) GameUiTiles.band(GameUiTiles.MARGIN, 0f, bw, gl).height else 0f
+        // the open add-on's note (Forever Loot Sparkles), in full: wrapped to the band's width at the status line's size
+        val note = ids.getOrNull(open)?.note?.let { n ->
+            fonts(); pSub.textSize = NOTE_SIZE
+            AddonCards.wrap(Tr.t(n), bw - 2f * GameUiTiles.BAND_PAD - 8f) { pSub.measureText(it) }
+        } ?: emptyList()
+        val noteH = if (note.isEmpty()) 0f else note.size * NOTE_LH + 8f
+        val bandH = if (open >= 0) GameUiTiles.band(GameUiTiles.MARGIN, 0f, bw, gl, noteH).height else 0f
         val grid = GameUiTiles.grid(ids.size, w, open, bandH)
-        val band = grid.band?.let { GameUiTiles.band(it.l, it.t, it.w, gl) }
+        val band = grid.band?.let { GameUiTiles.band(it.l, it.t, it.w, gl, noteH) }
         // an action's ONE button keeps the red button's own proportions (a 600 px plate reads as a bar, not a button)
         val buttons = band?.lines?.mapIndexed { i, lb ->
             lb.buttons.map { b ->
@@ -250,7 +269,7 @@ class AddonTiles(context: Context, private val host: SettingsView) : View(contex
                 r
             }
         } ?: emptyList()
-        return Layout(ids, grid, band, lines, buttons)
+        return Layout(ids, grid, band, lines, buttons, note)
     }
 
     private fun GameUiTiles.Box.rect() = RectF(l, t, r, b)
@@ -275,6 +294,11 @@ class AddonTiles(context: Context, private val host: SettingsView) : View(contex
 
     /** the cards there are (Spoken and Manners always) */
     fun hasContent(): Boolean = slots().isNotEmpty()
+
+    /** the open band's note as drawn, line by line (the tests); empty = none */
+    fun noteLines(): List<String> = layout(width.toFloat()).note
+    /** the open band's note box (the tests), null = none */
+    fun noteBox(): RectF? = layout(width.toFloat()).band?.note?.rect()
 
     /** the add-on ids drawn now, in order (the room's tests) */
     fun cardIds(): List<String> = slots().map { it.id }
@@ -462,6 +486,11 @@ class AddonTiles(context: Context, private val host: SettingsView) : View(contex
         pSub.color = Theme.textDim
         val words = AddonCards.status(a, env()) { Tr.t(it) }
         if (words.isNotEmpty()) c.drawText(fitText(pSub, words, st.w - 8f, 22f, 18f), st.l + 4f, st.cy + 8f, pSub)
+        band.note?.let { nb ->
+            pSub.textSize = NOTE_SIZE; pSub.color = Theme.text
+            for ((i, t) in l.note.withIndex()) c.drawText(t, nb.l + 4f, nb.t + (i + 1) * NOTE_LH - 6f, pSub)
+            pSub.color = Theme.textDim
+        }
         pSub.textSize = 22f
     }
 
@@ -503,6 +532,9 @@ class AddonTiles(context: Context, private val host: SettingsView) : View(contex
         const val NAME_MIN = 18f
         /** a band label shrinks no further than this (Top's) */
         const val LABEL_MIN = 18f
+        /** an add-on's note: the status line's size, its line height */
+        const val NOTE_SIZE = 22f
+        const val NOTE_LH = 30f
         /** an action's one button at most this wide */
         const val ACTION_W = 320f
         /** Uninstall's two-tap window (Reload's) */
