@@ -18,7 +18,8 @@ package com.jrees.wowcompanion
  *                                 ctop (movable Home phase 3, PadMap m179: the top-screen combat bar's flag; a reset = off, the band grows)
  *                                 ctcb (PadMap m187: "Cast bar in fights: Top screen"; a reset = Bottom screen)
  *                                 ctsw (PadMap m190: the swing with our top cast bar; a reset = on)
- *                        NEVER   formSlotsBy, smartModel, cdLearn, petSpellBy, petDeadBy (learned / remembered game facts); dpadZL,
+ *                        NEVER   formSlotsBy, smartModel, cdLearn, petSpellBy, petDeadBy, petSeenBy, petNoneBy (PadMap m210 / m211)
+ *                                 (learned / remembered game facts); dpadZL,
  *                                 srGone, srBy, srMacros, genUse, fix181, keyProbe, aclOurs, aclReset1, holdGuide, holdN (one-time clean-ups / probes / the app's copies: a
  *                                 reset would run them again); faceSwap, faceCd, combatFace (crash recovery / learned, never synced);
  *                                 macroRoom (the Macros room's last tab); attack (legacy shared record); padLayout, startOver, castBarTab,
@@ -112,7 +113,7 @@ object ResetPlan {
 
     /** the keys a reset never touches (the inventory's NEVER rows) */
     val SV_NEVER: Map<String, Set<String>> = mapOf(
-        SPELLS to setOf("formSlotsBy", "smartModel", "cdLearn", "petSpellBy", "petDeadBy", "dpadZL", "srGone", "srBy", "srMacros", "genUse",
+        SPELLS to setOf("formSlotsBy", "smartModel", "cdLearn", "petSpellBy", "petDeadBy", "petSeenBy", "petNoneBy", "dpadZL", "srGone", "srBy", "srMacros", "genUse",
             "fix181", "keyProbe", "aclOurs", "aclReset1", "faceSwap", "faceCd", "combatFace", "macroRoom", "attack", "padLayout", "startOver",
             "castBarTab", "castBarShow", "castBarPShow", "holdGuide",       // m190: hold to cast's probe answer (m194: dropped at load)
             "holdN"),                                                       // m194: the add-on's copy of Settings' Hold time (the app re-sends it)
