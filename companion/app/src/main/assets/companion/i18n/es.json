@@ -2470,6 +2470,7 @@
 "In the row under the clock, with a hunter's pet.": "En la fila bajo el reloj, con la mascota de un cazador."
 },
 "templates": {
+"at %s% missing": "cuando falta un %s%",
 "%s of %s quests": "%s de %s misiones",
 "%s can't be abandoned": "%s no se pueden abandonar",
 "%s of %s objectives done": "%s de %s objetivos hechos",

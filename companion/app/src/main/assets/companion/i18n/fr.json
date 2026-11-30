@@ -2448,6 +2448,7 @@
 "In the row under the clock, with a hunter's pet.": "Dans la rangée sous l'horloge, avec le familier d'un chasseur."
 },
 "templates": {
+"at %s% missing": "quand il manque %s %",
 "%s of %s quests": "%s quêtes sur %s",
 "%s can't be abandoned": "%s ne peuvent pas être abandonnées",
 "%s of %s objectives done": "%s objectifs sur %s accomplis",

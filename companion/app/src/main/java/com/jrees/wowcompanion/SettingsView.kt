@@ -303,6 +303,7 @@ class SettingsView(context: Context, val onReload: () -> Unit) : View(context) {
     fun onSmartAck(op: String, ok: Boolean, why: String?) {
         slices?.forEach { it.onSmartAck(op, ok, why) }
         if (op == "on" || op == "off") return
+        if (op == "level" && !ok) sbMissSent.clear()                         // m212: refused - the list's own value again
         sbNote = if (ok) null else (why?.takeIf { it.isNotBlank() } ?: "Not taken")
         invalidate()
     }
@@ -363,7 +364,38 @@ class SettingsView(context: Context, val onReload: () -> Unit) : View(context) {
         }
     }
 
-    /** one row of the list: its pictures, its name and tag, its four buttons */
+    /** m212: a - / + press the add-on's list does not say yet: kind -> (the value sent, when); shown at once, until the list says it,
+     *  the add-on refuses it, or 3 s pass */
+    private val sbMissSent = HashMap<String, Pair<Int, Long>>()
+
+    /** m212: Food / Water's "% missing" as shown (a press not yet in the list first); null = no control */
+    private fun sbMiss(d: SmartYModel.Doc, kind: String): Int? {
+        val base = SmartYModel.miss(d, kind) ?: return null
+        val p = sbMissSent[kind] ?: return base
+        if (base == p.first || android.os.SystemClock.uptimeMillis() - p.second > 3000L) { sbMissSent.remove(kind); return base }
+        return p.first
+    }
+
+    private fun sbSetMiss(d: SmartYModel.Doc, r: Int, kind: String, v: Int) {
+        val taps = SmartYModel.levelTaps(d, r, v)
+        sbSel = null; sbChoose = null
+        sbNote = when {
+            taps == null -> "Not taken"
+            smartTaps(taps) -> { sbMissSent[kind] = v to android.os.SystemClock.uptimeMillis(); null }
+            else -> "Game not live"
+        }
+        invalidate()
+    }
+
+    /** row [r]'s tag as drawn (m212: Food / Water say their "% missing"); null = none */
+    fun smartRowTag(r: Int): String? {
+        val d = smartDoc() ?: return null
+        val row = d.rows.getOrNull(r) ?: return null
+        if (row.isBuff) return null
+        return sbMiss(d, row.kind)?.let { SmartYModel.missTag(it) } ?: SmartYModel.kindTag(row.kind)
+    }
+
+    /** one row of the list: its pictures, its name and tag, its four buttons (m212: Food / Water's - / + too) */
     private fun drawSbRow(c: Canvas, d: SmartYModel.Doc, r: Int, y: Float) {
         val box = RectF(16f, y, width - 16f, y + ROW_H)
         val row = d.rows[r]
@@ -382,6 +414,18 @@ class SettingsView(context: Context, val onReload: () -> Unit) : View(context) {
         UiKit.square(c, "exit", xr.centerX(), xr.centerY(), bs, if (canEdit) UiKit.Button.UP else UiKit.Button.DISABLED)
         if (canEdit) sbHits += RectF(xr) to { sbSend(SmartYModel.rowTaps(d, r, "remove"), "Removed") }
         bx -= bs + gap
+        // m212: Food / Water's "% missing": its + then its - (10 to 90 in tens; greyed at the ends)
+        val mv = if (row.isBuff) null else sbMiss(d, row.kind)
+        if (mv != null) {
+            for (dir in listOf(+1, -1)) {
+                val b = sq()
+                val next = SmartYModel.stepMiss(mv, dir)
+                val on = canEdit && next != null
+                UiKit.square(c, if (dir > 0) "plus" else "minus", b.centerX(), b.centerY(), bs, if (on) UiKit.Button.UP else UiKit.Button.DISABLED)
+                if (on && next != null) sbHits += RectF(b) to { sbSetMiss(d, r, row.kind, next) }
+                bx -= bs + gap
+            }
+        }
         if (row.isBuff) {
             val orr = sq()
             val canOr = canEdit && row.ids.size < SmartYModel.MAX_OR
@@ -436,7 +480,7 @@ class SettingsView(context: Context, val onReload: () -> Unit) : View(context) {
         val shown = if (or) names.joinToString(" / ") else if (row.isBuff) label else Tr.t(label)
         c.drawText(fit(pLabel, shown, right - tx), tx, box.top + 41f, pLabel)
         val tag = when {
-            !row.isBuff -> SmartYModel.kindTag(row.kind)
+            !row.isBuff -> smartRowTag(r)
             row.ids.any { NoMana.has(it) } -> "no mana"
             or -> "any one"
             d.list.firstOrNull { it.id == row.ids[0] }?.imbue == true -> "weapon"

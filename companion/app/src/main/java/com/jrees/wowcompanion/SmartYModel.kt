@@ -25,6 +25,11 @@ import org.json.JSONObject
  * option if my pet is alive and not summoned"): two kind rows, [REVIVE] (Revive Pet: the pet dead) and [CALLPET] (Call Pet: alive, not
  * out). The add-on adds them to a Hunter's list only (once, at its end) and offers them back by their own select cells; another class
  * never sees them.
+ *
+ * m212 SMART Y'S % MISSING (the user: "On smart y food and water i want to be able to adjust the % missing"): the Food and Water rows
+ * each carry their own "% missing" ([Doc.miss]: 10 to 90 in tens, 20 by default = the old "< 80%"); a - / + on the row sets it in ONE
+ * batch ([levelTaps]); the add-on keeps it per character with the list and decides with it (Food on the health model while health is
+ * secret, Water on the mana).
  */
 object SmartYModel {
     data class Buff(val id: Int, val name: String, val icon: Int, val imbue: Boolean)
@@ -47,7 +52,9 @@ object SmartYModel {
                    val icons: Map<String, Int> = emptyMap(),
                    val max: Int = MAX_ROWS,
                    /** an add-on before m127: Food / Water fixed above the buff rows, not in [rows] */
-                   val fixedFood: Boolean = false)
+                   val fixedFood: Boolean = false,
+                   /** m212: the Food / Water rows' "% missing" (the add-on's `miss`); empty = an add-on before m212 */
+                   val miss: Map<String, Int> = emptyMap())
 
     /** the padmap's `sb` (null = an add-on before m62: no section) */
     fun parse(o: JSONObject?): Doc? {
@@ -87,7 +94,10 @@ object SmartYModel {
         return Doc(rows, list, if (o.has("at")) o.optInt("at") else null, o.optString("row", "gamemenu"), o.optBoolean("pad", false),
             o.optInt("sel0", 8), ints("ops"), o.optBoolean("on", false), o.optInt("onCol", 6), o.optInt("offCol", 7),
             manners = o.optBoolean("mn", false), kinds = ints("kinds").filterValues { it >= 0 }, icons = ints("icons").filterValues { it > 0 },
-            max = o.optInt("max", MAX_ROWS), fixedFood = !v2)
+            max = o.optInt("max", MAX_ROWS), fixedFood = !v2,
+            // m212: a value off the steps reads as the default (what the add-on itself uses then)
+            miss = o.optJSONObject("miss")?.let { j -> listOf(FOOD, DRINK).associateWith { k -> j.optInt(k, MISS_DEF).takeIf { okMiss(it) } ?: MISS_DEF } }
+                ?: emptyMap())
     }
 
     /** a buff row's names, in its order; a spell this character no longer has is named by id; a kind row: its one name */
@@ -108,6 +118,32 @@ object SmartYModel {
     /** a kind row's tag ("< 80%"); none for the rest */
     fun kindTag(kind: String): String? = when (kind) {
         FOOD, DRINK -> "< 80%"; MANNERS -> "others"; REVIVE -> "pet dead"; CALLPET -> "pet away"; else -> null
+    }
+
+    /** m212: [v] is one of the values: 10 to 90 % missing, in tens */
+    fun okMiss(v: Int): Boolean = v in MISS_MIN..MISS_MAX && v % MISS_STEP == 0
+
+    /** m212: the Food / Water row's "% missing" as the add-on keeps it; null = no control (another row, or an add-on before m212: no
+     *  `miss`, or no level op) */
+    fun miss(doc: Doc, kind: String): Int? {
+        if (kind != FOOD && kind != DRINK) return null
+        if (op(doc, "level") == null || doc.miss.isEmpty()) return null
+        return doc.miss[kind] ?: MISS_DEF
+    }
+
+    /** m212: the row's tag ("at 30% missing") */
+    fun missTag(pct: Int): String = "at $pct% missing"
+
+    /** m212: one step up ([dir] +1) or down (-1) from [cur]; null past the ends */
+    fun stepMiss(cur: Int, dir: Int): Int? = (cur + dir * MISS_STEP).takeIf { okMiss(it) }
+
+    /** m212: set Food / Water's (row [row]) "% missing" to [pct]: the row's pick, the level op (Or's cell: on Food / Water the add-on
+     *  takes it as the % mode), then the value's select cell (sel0 + pct / 10 - 1) - absolute, so a repeat is harmless */
+    fun levelTaps(doc: Doc, row: Int, pct: Int): List<Pair<String, Int>>? {
+        val o = op(doc, "level") ?: return null
+        val r = doc.rows.getOrNull(row) ?: return null
+        if (r.kind != FOOD && r.kind != DRINK || doc.miss.isEmpty() || !okMiss(pct) || row >= doc.max) return null
+        return listOf(pick(doc, row), doc.row to o, doc.row to (doc.sel0 + pct / MISS_STEP - 1))
     }
 
     /** an OR row: more than one buff (none up: Y opens the wheel) */
@@ -203,5 +239,10 @@ object SmartYModel {
     const val REVIVE = "revive"
     const val CALLPET = "callpet"
     const val MAX_ROWS = 16
+    /** m212: Food / Water's "% missing": 20 by default (the old "< 80%"), 10 to 90 in tens */
+    const val MISS_DEF = 20
+    const val MISS_MIN = 10
+    const val MISS_MAX = 90
+    const val MISS_STEP = 10
     const val MAX_OR = 10
 }
