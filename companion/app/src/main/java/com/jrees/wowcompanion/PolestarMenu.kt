@@ -42,6 +42,8 @@ class PolestarMenu(private val context: Context, private val pad: () -> JSONObje
     var shownIn: String? = null
     /** a line from the menu (a refusal, a lost answer): the room that shows it says it */
     var note: (String) -> Unit = {}
+    /** Map.lua pg4: the last guide start said ("Started guide: X"), by its stamp */
+    private var startedSaid: Int? = null
     /** in a fight (D3) */
     var fight: () -> Boolean = { false }
     /** Skip ([prev] false) / Previous on Polestar's shown step: the host's one pnav tap; false = not sent */
@@ -67,6 +69,11 @@ class PolestarMenu(private val context: Context, private val pad: () -> JSONObje
         // when the choice arrives, as it would have had it been there
         if (d.optString("type") == "pgroute" && cur.view == PolestarTab.View.PATH && routeBefore != book.route?.stamp) cur.openPath(book.route)
         if (d.optString("type") == "pguide") {
+            // Map.lua pg4: a guide the add-on started between guides (a level up into its range) is said once per start
+            book.guide?.let { g ->
+                val n = g.startedStamp
+                if (n != null && g.startedTitle != null && n != startedSaid) { startedSaid = n; note(PolestarTab.startedLine(g.startedTitle)) }
+            }
             // a new guide (loaded, continued, chosen, chained on): the menu is entered afresh, on its shown step; else the cursor keeps
             // its step (on the shown step it follows the shown step: a Skip there leaves it on the next)
             if (before != book.guide?.stamp && shownIn != null) cur.enter(rows()) else cur.refresh(rows(), shownBefore, book.guide?.shown)

@@ -120,6 +120,8 @@ object PolestarTab {
         val outlevel: Boolean, val outTitle: String?, val outIndex: Int?, val outChoice: Boolean,
         val nextTitle: String?, val nextIndex: Int?, val gate: Int?, val skip: Boolean, val undo: Int,
         val open: Boolean, val status: String?, val tabs: List<Tab>?, val active: Int?,
+        /** Map.lua pg4: a guide the add-on started between guides (a level up into its range): its title, that start's stamp */
+        val startedTitle: String? = null, val startedStamp: Int? = null,
     ) {
         /** the header's place: the guide's zone, else its title */
         fun place(): String? = zone ?: title
@@ -129,8 +131,8 @@ object PolestarTab {
         fun shownSkipped(): Boolean = shown?.let { statusOf(it) == 's' || statusOf(it) == 'k' } ?: false
         /** Polestar looks at another step than the live one (the away banner's case: skipped, or a live step to go back to) */
         fun away(): Boolean = shown != null && shown != live && (shownSkipped() || live != null)
-        fun sig(): String = listOf(gid, stamp, shown, live, done, total, waiting, route, outlevel, complete, status, tabs?.size, skip, undo)
-            .joinToString("|")
+        fun sig(): String = listOf(gid, stamp, shown, live, done, total, waiting, route, outlevel, complete, status, tabs?.size, skip, undo,
+            startedStamp).joinToString("|")
 
         companion object {
             fun parse(d: JSONObject?): Guide? {
@@ -146,7 +148,8 @@ object PolestarTab {
                 return Guide(d.optBoolean("have"), d.optBoolean("none"), str("gid"), d.optInt("gs", -1), str("t"), str("z"), d.optInt("zm", 0),
                     int("lo"), int("hi"), int("s"), int("l"), d.optInt("n", 0), int("dn"), int("tt"), d.optBoolean("cp"), d.optBoolean("rw"),
                     d.optBoolean("rc"), d.optInt("fs", -1), d.optBoolean("ol"), str("ot"), int("oi"), d.optBoolean("oc"), str("nx"),
-                    int("ni"), int("gl"), d.optBoolean("sk"), d.optInt("u", 0), d.optBoolean("tb"), str("st"), tabs, int("ta"))
+                    int("ni"), int("gl"), d.optBoolean("sk"), d.optInt("u", 0), d.optBoolean("tb"), str("st"), tabs, int("ta"),
+                    str("as"), int("an"))
             }
         }
     }
@@ -223,6 +226,9 @@ object PolestarTab {
         if (d == null || d.optString("type") != "pgop") return null
         return Answer(d.optInt("op", 0), d.optBoolean("ok"), d.optString("why", "").ifEmpty { null }, if (d.has("i")) d.optInt("i") else null)
     }
+
+    /** Map.lua pg4: the line for a guide the add-on started between guides */
+    fun startedLine(title: String): String = "Started guide: $title"
 
     /** the line for a refused answer's why (null: nothing to say) */
     fun refusedLine(why: String?): String? = when (why) {

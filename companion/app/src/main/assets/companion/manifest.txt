@@ -5,7 +5,7 @@ fa7c9554ace1e551fa2c9c02411b05c6  WowCompanion/Bags.lua
 737413c5fe597fe3a9182316cea7ad04  WowCompanion/Coords.lua
 a66c7fb9bc82ff27377da91fa98e3fe9  WowCompanion/Core.lua
 01f00d72f7bd444422c0724aa84069df  WowCompanion/Harvest.lua
-f0e9fb5f0230fa79b843328a563f032e  WowCompanion/Map.lua
+fa009f6a19dc5005242da78cb703ec2d  WowCompanion/Map.lua
 4ed262b33e624e55e68fb4c82b620ac8  WowCompanion/MapArt.lua
 01d9c806fc69aa88acb743b8b02a8c87  WowCompanion/Media/compass_band.tga
 31634b7fd706e8ee203494d3eeda9e47  WowCompanion/Media/ds_forever_icon.tga
