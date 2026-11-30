@@ -741,6 +741,13 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             val sent = interactView.openAddonSettings(a.id)
             Log.i("WCINTERACT", "add-on settings ${a.id}: ${if (sent) "asked" else "not asked (no cell yet)"}")
         }
+        // Add-ons > a card's Open (AddonOpen, 2026-11-30: "for polestar we need an open button that takes it to the polestar tab in
+        // quests"): the line shows while the tab can show; Open leaves Settings the way every room change does (show) for that room on its tab
+        settingsRest.addonCanOpen = { d -> AddonOpen.canShow(d, questsView) }
+        settingsRest.onAddonOpen = { d ->
+            val went = AddonOpen.go(d, questsView) { r -> if (room != r) show(r) }
+            Log.i("WCSETUP", "add-on open ${d.room} / ${d.tab}: ${if (went) "opened" else "no opener"}")
+        }
         settingsRest.onChooseDll = { openDllPicker() }
         // Settings > Add-ons > Import (ImportedAddons): Android's picker for add-on zips, on this (bottom) screen as the DLL's
         settingsRest.onImportAddons = { openOnBottom(AddonImportActivity::class.java, "AddonImport") { ImportedAddons.onPickerClosed = it } }

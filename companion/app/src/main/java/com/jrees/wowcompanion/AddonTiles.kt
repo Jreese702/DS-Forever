@@ -45,8 +45,10 @@ object AddonCards {
     enum class State { NONE, WAITING, DOWNLOADING, DOWNLOADED, INSTALLED, REMOVING, FAILED }
 
     /** what the band's lines depend on beyond the add-on: the game is up (Restart), a restart was pressed (it runs ~20 s), the armed
-     *  two-tap ("<addon>.uninstall"), the character (Polestar's per-character switches) */
-    data class Env(val gameRunning: Boolean = false, val restarting: Boolean = false, val armed: String? = null, val who: String? = null)
+     *  two-tap ("<addon>.uninstall"), the character (Polestar's per-character switches), the add-ons whose own tab of ours can show
+     *  now ([opens]: AddonOpen.canShow; their band's Open line) */
+    data class Env(val gameRunning: Boolean = false, val restarting: Boolean = false, val armed: String? = null, val who: String? = null,
+                   val opens: Set<String> = emptySet())
 
     /** one line of a band: an [action] (ONE button, [words][0]) or a choice of [words] ([chosen] lit, -1 = none); [label] / [value] in
      *  the label column (null label = a line across, the card's own choice as Top's first line); [signs] = On / Off with the eye signs */
@@ -141,6 +143,10 @@ object AddonCards {
             out += if (act != null) Line("core", "Version", ver, listOf(act), action = true, armed = armedOut && installed && wanted)
                    else Line("core", "Version", ver, listOf(""), bar = pct)
         }
+        // its own tab of ours (AddonOpen, 2026-11-30: "any time that we make a custom tab for it we need to add a button there to open
+        // it"): installed and staying, and the tab can show now; Open leaves Settings for that room on that tab
+        if (installed && wanted && a.id in env.opens)
+            AddonOpen.of(a.id)?.let { d -> out += Line("open", d.label, d.value, listOf("Open"), action = true) }
         // newer versions (2026-11-29): the player's Update (marked not tested by DS Forever; only on the press does anything download),
         // and once pressed, the way back to the version DS Forever tested
         if (installed && wanted) {
@@ -237,7 +243,8 @@ class AddonTiles(context: Context, private val host: SettingsView) : View(contex
     // ---------------------------------------------------------------- the model as the band shows it now
 
     private fun env() = AddonCards.Env(host.gameRunning(), SystemClock.elapsedRealtime() - restartAt < RESTART_MS,
-        armed?.takeIf { SystemClock.elapsedRealtime() - armedAt < ARM_MS }, GameUi.character)
+        armed?.takeIf { SystemClock.elapsedRealtime() - armedAt < ARM_MS }, GameUi.character,
+        AddonOpen.TABLE.filter { (_, d) -> runCatching { host.addonCanOpen(d) }.getOrDefault(false) }.keys)
 
     private fun slots() = AddonCards.slots()
 
@@ -360,6 +367,7 @@ class AddonTiles(context: Context, private val host: SettingsView) : View(contex
         when {
             line.key == "restart" -> { restartAt = now; host.onRestart(); postDelayed({ refresh() }, RESTART_MS + 50) }
             line.key == "settings" -> host.onAddonSettings(a)
+            line.key == "open" -> AddonOpen.of(a.id)?.let { host.onAddonOpen(it) }                // its own tab of ours (AddonOpen)
             line.key == "retry" -> ThirdPartyAddons.retry(a)                                         // its Try again (#135)
             line.key == "update" -> ThirdPartyAddons.takeUpdate(a)                                   // the ONLY way a newer version downloads
             line.key == "goback" -> ThirdPartyAddons.goBack(a)                                       // "Go back to the tested version"
