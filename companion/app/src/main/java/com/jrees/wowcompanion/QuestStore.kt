@@ -22,4 +22,20 @@ object QuestStore {
         for (id in ids) if (id !in me.done && id !in me.on) return true
         return false
     }
+
+    /**
+     * WHO IS ASKING, NOW (the user on test 1545: "the quests on the minimap take forever to update if it gets accepted it still shows on
+     * the minimap for like 30 seconds"): [me] rides the map's full snapshot (map.me: Map.lua sends one on the 15 s heartbeat, later in a
+     * fight), but the Quests add-on's log document comes 0.25 s after QUEST_ACCEPTED / QUEST_TURNED_IN / QUEST_REMOVED. So the log
+     * document's quests ([log], null before one came) are the quests the player is on; a quest of map.me.on that no log document ever
+     * listed ([seen]: the hidden ones) still counts; and a quest that left the log while ready to hand in ([turnedIn]) counts as done
+     * until map.me.done says so, or its giver's "!" would flash back for that second.
+     */
+    fun live(me: Me, log: Set<Int>?, seen: Set<Int>, turnedIn: Set<Int>): Me {
+        if (log == null) return me
+        val on = HashSet<Int>(log)
+        for (id in me.on) if (id !in seen) on.add(id)
+        val done = if (turnedIn.isEmpty()) me.done else me.done + turnedIn
+        return Me(me.level, me.race, me.cls, on, done)
+    }
 }
