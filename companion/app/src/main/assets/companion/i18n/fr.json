@@ -1,5 +1,8 @@
 {
 "plain": {
+"Breath": "Respiration",
+"Fatigue": "Fatigue",
+"Feign Death": "Feindre la mort",
 "Going back to the tested version at the next start": "Retour à la version testée au prochain lancement",
 "Update held: not compatible yet": "Mise à jour retenue : pas encore compatible",
 "Go back": "Revenir",

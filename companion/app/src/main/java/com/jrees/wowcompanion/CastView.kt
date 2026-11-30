@@ -4321,6 +4321,69 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         return next
     }
 
+    // ---------------------------------------------------------------- hub81: the breath bar in the cast bar's own look
+    /**
+     * THE BREATH BAR'S PAINT (Hub hub81, [BreathBarView]; the user on test 1545: "It should show below the cast and swing bar"): one mirror
+     * timer into [r] (any canvas: Home's layer, single screen mode's top window) in this bar's own look - the same groove, the standard fill
+     * art tinted [tint] (blue breath, yellow-orange fatigue, grey feign death: its colour taken out, the tint laid on), the spark on its
+     * edge, the same anti-aliased pill and metal rim - [frac] full, the game's [label] on the left and the [time] left on the right ([warn]:
+     * the time light red, under 25 %), all at [alpha]. Draw only.
+     */
+    fun drawMirrorBar(c: Canvas, r: RectF, frac: Float, tint: Int, label: String, time: String, alpha: Float, warn: Boolean) {
+        val w = r.width(); val bh = r.height()
+        if (w <= 8f || bh <= 2f || alpha <= 0.01f) return
+        val save = c.saveLayerAlpha(r.left - 4f, r.top - 4f, r.right + 4f, r.bottom + 4f, (alpha * 255f).toInt().coerceIn(0, 255))
+        try {
+            c.translate(r.left, r.top)
+            val u = bh / 13f
+            val pr = RectF(PILL_MARGIN, 0f, w - PILL_MARGIN, bh)
+            val rad = pr.height() / 2f
+            val layer = c.saveLayer(pr.left - 2f, pr.top - 2f, pr.right + 2f, pr.bottom + 2f, null)
+            val groove = aBarGroove
+            if (groove != null) drawBox(c, groove, -PILL_OVER * u, 0f, w + PILL_OVER * u, bh)
+            else { pSwing.color = Color.rgb(24, 20, 16); pSwing.alpha = 230; c.drawRect(0f, 0f, w, bh, pSwing) }
+            val p = frac.coerceIn(0f, 1f)
+            if (p > 0f) {
+                c.save(); c.clipRect(0f, 0f, w * p, bh)
+                val fill = aBarFill
+                if (fill != null) drawBox(c, fill, 0f, u, w, bh - u, 255, mirrorTint(tint))
+                else { pSwing.color = tint; pSwing.alpha = 255; c.drawRect(0f, u, w, bh - u, pSwing) }
+                c.restore()
+                if (p < 0.999f) {
+                    val x = w * p
+                    val pip = aBarPip
+                    val pw = 8f * u; val ph = 20f * u
+                    if (pip != null) drawBox(c, pip, x - pw / 2f, bh / 2f - ph / 2f, x + pw / 2f, bh / 2f + ph / 2f, 255, greyFilter)
+                    else { pSwing.color = Color.WHITE; pSwing.alpha = 200; c.drawRect(x - 1.5f * u, 0f, x + 1.5f * u, bh, pSwing) }
+                }
+            }
+            mirrorCut.reset(); mirrorCut.fillType = Path.FillType.EVEN_ODD
+            mirrorCut.addRect(pr.left - 3f, pr.top - 3f, pr.right + 3f, pr.bottom + 3f, Path.Direction.CW)
+            mirrorCut.addRoundRect(pr, rad, rad, Path.Direction.CW)
+            c.drawPath(mirrorCut, pPillCut)
+            c.restoreToCount(layer)
+            val rimW = 1.5f * u
+            pPillRim.strokeWidth = rimW; pPillRim.alpha = 255
+            val rim = RectF(pr.left + rimW / 2f, pr.top + rimW / 2f, pr.right - rimW / 2f, pr.bottom - rimW / 2f)
+            c.drawRoundRect(rim, rad - rimW / 2f, rad - rimW / 2f, pPillRim)
+            val tp = mirrorPaint ?: Paint(Paint.ANTI_ALIAS_FLAG).also { mirrorPaint = it }
+            BreathBarView.mirrorWords(c, RectF(0f, 0f, w, bh), label, time, 255, warn, tp)
+        } finally {
+            c.restoreToCount(save)
+        }
+    }
+    private val mirrorCut = Path()
+    private var mirrorPaint: Paint? = null
+    private val mirrorTints = HashMap<Int, ColorFilter>()
+    /** the fill art's colour taken out and [tint] laid on (a touch brighter: the art's flame is mid-grey once desaturated) */
+    private fun mirrorTint(tint: Int): ColorFilter = mirrorTints.getOrPut(tint) {
+        val k = 1.35f / 255f
+        ColorMatrixColorFilter(ColorMatrix().apply {
+            setSaturation(0f)
+            postConcat(ColorMatrix().apply { setScale(Color.red(tint) * k, Color.green(tint) * k, Color.blue(tint) * k, 1f) })
+        })
+    }
+
     private val pillR = RectF()
     private val pillRim = RectF()
     /** the cut: everything of the bar's layer outside the pill goes (anti-aliased) */

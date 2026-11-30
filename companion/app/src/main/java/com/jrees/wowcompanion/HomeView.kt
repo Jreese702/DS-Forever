@@ -112,6 +112,14 @@ class HomeView(
     /** THE CAST BAR IN A TOP-SCREEN FIGHT (the user's ruling 2026-11-23; HomeLayoutSolver.hasFightStrip): the band's own cast bar and
      *  swing timer drawn across the top of Home while the band is away ([FightCastStripView], the Cast view's painter) */
     private val fightStrip = FightCastStripView(context, castView)
+    /** hub81 THE BREATH BAR (the user on test 1545: "It should show below the cast and swing bar"): the game's mirror timers right under
+     *  the cast and swing line ([breathAnchor]: the fight strip while it carries the line, else the band's foot), one full-page layer
+     *  over the parts; off in single screen mode (the host's top-screen window has it: [breathOn]) */
+    private val breathBar = BreathBarView(context, castView).also { it.anchor = { out -> breathAnchor(out) }; it.host = this }
+    /** false = the breath bar is not drawn on Home (single screen mode: under our top cast bar on the top screen instead) */
+    var breathOn: Boolean
+        get() = breathBar.enabledHere
+        set(v) { breathBar.enabledHere = v }
     // CLOSE is added last, so it is drawn above the module it closes
     private val views: Map<Part, View> = linkedMapOf(
         Part.BARS to barsSlot, Part.QUESTS to questPane, Part.CHAT to chatPane, Part.PARTY to partyView, Part.MAP to mapSlot,
@@ -164,6 +172,7 @@ class HomeView(
         for ((_, v) in views) { addView(v); v.visibility = View.GONE }
         addView(partyMenu); partyMenu.visibility = View.GONE; partyMenu.translationZ = PARTY_MENU_Z
         addView(targetMenu); targetMenu.visibility = View.GONE; targetMenu.translationZ = PARTY_MENU_Z
+        addView(breathBar)                                               // hub81: drawn by dispatchDraw over the page's paint (not as a child)
         mapView.onCompactTap = { touchOpen(HomeModule.MAP) }      // combat-touch: the first touch opens it, in a fight too
         partyView.onCellTap = { i -> onPartyCell?.invoke(i) }
         partyView.onCellLong = { i -> onPartyLong?.invoke(i) }
@@ -3152,6 +3161,7 @@ class HomeView(
             v.layout(x0, y0, max(x0 + 1, f.right.toInt()), max(y0 + 1, f.bottom.toInt()))
         }
         topBarClip()
+        breathBar.layout(0, 0, r - l, b - t - bottomInset)              // hub81: the whole page (it draws under the cast line itself)
         editView.layout(0, 0, r - l, b - t - bottomInset)
         editDecor()
         if (motion.on) editKick()                                         // Home laid again (back on screen): the edit motion goes on
@@ -3215,6 +3225,22 @@ class HomeView(
         val b = (places[Part.BARS]?.bottom ?: 0f).coerceAtLeast(0f)
         val s = places[Part.FIGHT_CAST]?.takeIf { fightStrip.on && it.top >= -0.5f }?.bottom ?: 0f
         return maxOf(b, s)
+    }
+    /**
+     * hub81: the cast and swing line's box as laid NOW (the breath bar hangs a gap under it): the fight strip while it carries the line
+     * (a Top-screen fight), else the band's own line at its foot (the rest strip, or the grown band's foot in the takeover), or Home's
+     * top while the band is away with no strip; false = no band laid (a module full screen) - no breath bar on Home then
+     */
+    private fun breathAnchor(out: RectF): Boolean {
+        val strip = now[Part.FIGHT_CAST]?.takeIf { fightStrip.on && it.top >= -0.5f }
+        if (strip != null) { out.set(strip); return true }
+        val b = now[Part.BARS] ?: return false
+        if (b.width() <= 0f || shown?.full != null && shown?.takeover != true) return false
+        val s = b.width() / CastBarPlace.FRAME_W
+        // the band away with no strip (Cast bar in fights = Top screen: the line is on the top screen): the bar across Home's top
+        if (b.bottom <= 0f) { out.set(b.left + 8f * s, 0f, b.right - 8f * s, 0f); return true }
+        out.set(b.left + 8f * s, b.bottom - CastBarPlace.REST_STRIP * s, b.right - 8f * s, b.bottom)
+        return true
     }
     /** the band and the fight strip (its line): never a column's part - they stay put when the columns part or slide */
     private fun bandPart(p: Part): Boolean = p == Part.BARS || p == Part.FIGHT_CAST
@@ -4985,13 +5011,17 @@ class HomeView(
         val z = if (zoomed) c.save() else -1
         if (zoomed) c.concat(pageM)
         dispatchDrawHome(c)
+        // hub81: the breath bar over the whole page's paint (the parts AND Home's own overlay - the map's zone band, the clock), under edit mode
+        if (breathBar.visibility == View.VISIBLE && breathBar.width > 0) {
+            val s = c.save(); c.translate(breathBar.left.toFloat(), breathBar.top.toFloat()); breathBar.draw(c); c.restoreToCount(s)
+        }
         if (editView.visibility == View.VISIBLE && editView.width > 0) {
             val s = c.save(); c.translate(editView.left.toFloat(), editView.top.toFloat()); editView.draw(c); c.restoreToCount(s)
         }
         if (z >= 0) c.restoreToCount(z)
         if (zoomed && editView.visibility == View.VISIBLE) editView.drawTabs(c, width.toFloat(), chromeA.coerceIn(0f, 1f))
     }
-    override fun drawChild(c: Canvas, child: View, drawingTime: Long): Boolean = if (child === editView || (singleLayersOnly && child !== classLayer)) false else super.drawChild(c, child, drawingTime)
+    override fun drawChild(c: Canvas, child: View, drawingTime: Long): Boolean = if (child === editView || child === breathBar || (singleLayersOnly && child !== classLayer)) false else super.drawChild(c, child, drawingTime)
 
     /** fix/menus-fit: the map's own paint follows the map view's real move during the pause / LB slides (Classic too: the user's pick
      *  2026-11-21, "Fix in Classic too") */

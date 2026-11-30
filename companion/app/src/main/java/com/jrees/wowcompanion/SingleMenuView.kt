@@ -272,15 +272,26 @@ class SingleMenuView(ctx: Context) {
         }
         if (rowShare <= 0.01f) return
         val a = SingleMenu.edgeAlpha(pulse()) * rowShare
-        val d = SingleMenu.EDGE_W * h / 1080f
-        val col = Color.argb((255 * a).toInt(), 230, 30, 20)
-        val clear = Color.argb(0, 230, 30, 20)
         val W = w.toFloat(); val H = h.toFloat()
-        pEdge.shader = LinearGradient(0f, 0f, 0f, d, col, clear, Shader.TileMode.CLAMP); c.drawRect(0f, 0f, W, d, pEdge)
-        pEdge.shader = LinearGradient(0f, H, 0f, H - d, col, clear, Shader.TileMode.CLAMP); c.drawRect(0f, H - d, W, H, pEdge)
-        pEdge.shader = LinearGradient(0f, 0f, d, 0f, col, clear, Shader.TileMode.CLAMP); c.drawRect(0f, 0f, d, H, pEdge)
-        pEdge.shader = LinearGradient(W, 0f, W - d, 0f, col, clear, Shader.TileMode.CLAMP); c.drawRect(W - d, 0f, W, H, pEdge)
-        pEdge.shader = null
+        paintEdges(c, W, H, a, pEdge)
+    }
+
+    companion object {
+        /**
+         * THE RED EDGES' PAINT (shared: this menu's in-fight flash, and hub81's breath bar under 25 % on either screen, BreathEdgeView): the
+         * four edges of a [W] x [H] screen in red at [a] (0..1), fading inward over [SingleMenu.EDGE_W] px of the 1080 line
+         */
+        fun paintEdges(c: Canvas, W: Float, H: Float, a: Float, pEdge: Paint) {
+            if (a <= 0f || W <= 0f || H <= 0f) return
+            val d = SingleMenu.EDGE_W * H / 1080f
+            val col = Color.argb((255 * a.coerceIn(0f, 1f)).toInt(), 230, 30, 20)
+            val clear = Color.argb(0, 230, 30, 20)
+            pEdge.shader = LinearGradient(0f, 0f, 0f, d, col, clear, Shader.TileMode.CLAMP); c.drawRect(0f, 0f, W, d, pEdge)
+            pEdge.shader = LinearGradient(0f, H, 0f, H - d, col, clear, Shader.TileMode.CLAMP); c.drawRect(0f, H - d, W, H, pEdge)
+            pEdge.shader = LinearGradient(0f, 0f, d, 0f, col, clear, Shader.TileMode.CLAMP); c.drawRect(0f, 0f, d, H, pEdge)
+            pEdge.shader = LinearGradient(W, 0f, W - d, 0f, col, clear, Shader.TileMode.CLAMP); c.drawRect(W - d, 0f, W, H, pEdge)
+            pEdge.shader = null
+        }
     }
 
     private fun drawGhost(c: Canvas) {
