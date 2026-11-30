@@ -33,13 +33,16 @@ class QuestLayers(private val get: (String, Boolean) -> Boolean, private val put
 
         /**
          * On Home's small map ([compact]): a "!" only within SMALL_NEAR_YD and only while the SMALL switch is on; another quest's
-         * objective and an untracked quest's turn-in not at all (the mock: the nearby "!" and the focused quest only; the tracked quests'
-         * numbered bubbles stay, the user's 2026-10-02 ruling). On the open map: everything its own switch allows.
+         * objective not at all (the mock: the nearby "!" and the focused quest only; the tracked quests' numbered bubbles stay, the
+         * user's 2026-10-02 ruling). An untracked quest's turn-in DOES show, the game's gold "?" as on the open map (the user on test
+         * 1545: "Completed quests are not showing on my minimap in the home area unless I click into it (like just the gold ? On its
+         * own) if its not tracked specifically"); the game's own minimap shows every turn-in. On the open map: everything its own
+         * switch allows.
          */
         fun smallMapShows(compact: Boolean, small: Boolean, kind: Kind, yards: Double): Boolean = when {
             !compact -> true
             kind == Kind.AVAIL -> small && yards <= SMALL_NEAR_YD
-            kind == Kind.OTHER_OBJECTIVE || kind == Kind.OTHER_TURN_IN -> false
+            kind == Kind.OTHER_OBJECTIVE -> false
             else -> true
         }
     }
