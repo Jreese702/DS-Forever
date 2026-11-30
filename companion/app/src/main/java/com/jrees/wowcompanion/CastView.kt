@@ -1712,6 +1712,8 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
                 fightCt[id] = ji(so.opt("ct"), -1)
             }
         }
+        // cb18: the tap-to-cast bar's slots wear the same states (the add-on puts the bar's spells in fs: WC.castBarStateSpells)
+        CastStripModel.States.put(fightStates.mapValues { (_, s) -> CastStripModel.State(s.u, s.m, s.r) })
         autoAttack = jb(o.opt("aa"), false)
         val sw = o.optJSONObject("sw")
         val ss = if (sw != null) toApp(jd(sw.opt("s"))) else Double.NaN

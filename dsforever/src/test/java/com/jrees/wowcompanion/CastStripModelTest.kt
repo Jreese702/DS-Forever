@@ -411,10 +411,12 @@ class CastStripModelTest {
         return java.io.File(dir, name).readText()
     }
 
-    /** terse on-screen text: the strip writes nothing at all (icons and the ring only) */
+    /** terse on-screen text: the strip writes no words (icons and the ring only); cb18: a cooldown's seconds are its only figures */
     @Test fun theStripHasNoPageText() {
         val v = src("CastStripView.kt")
-        assertFalse(v.contains("drawText")); assertFalse(v.contains("Tr.t(")); assertFalse(v.contains("StaticLayout"))
+        val texts = v.lines().filter { it.contains("drawText") }
+        assertTrue(texts.isNotEmpty() && texts.all { it.trim() == "c.drawText(t, box.centerX(), y, p)" })   // cb18: the seconds, nothing else
+        assertFalse(v.contains("Tr.t(")); assertFalse(v.contains("StaticLayout"))
         assertTrue(v.contains("UiKit.ringBox"))                                // the kit's HUD ring edge on every slot
     }
 
