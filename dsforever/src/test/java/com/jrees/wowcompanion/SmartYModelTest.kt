@@ -140,6 +140,36 @@ class SmartYModelTest {
         assertEquals(listOf("food", "drink"), SmartYModel.kindChoices(old))
     }
 
+    /** m210 (the user, a hunter, 2026-11-30: "I dont see the revive pet in my smart y list, I also want the call pet ..."): the pet
+     *  kind rows read, named, tagged and offered back by their own select cells - only when the add-on sends their cells (a Hunter) */
+    @Test fun petRows() {
+        val hunter = JSONObject(v2.toString()).put("rows", org.json.JSONArray("""[{"k":"food","ids":[]},{"k":"revive","ids":[]},{"k":"callpet","ids":[]}]"""))
+            .put("kinds", JSONObject("""{"food":8,"drink":9,"manners":10,"fire":11,"revive":12,"callpet":13}"""))
+            .put("icons", JSONObject("""{"food":133964,"revive":132163,"callpet":132161}"""))
+        val d = SmartYModel.parse(hunter)!!
+        assertEquals(listOf(Row("food"), Row("revive"), Row("callpet")), d.rows)
+        assertEquals("Revive Pet", SmartYModel.label(d, 1))
+        assertEquals("Call Pet", SmartYModel.label(d, 2))
+        assertEquals("pet dead", SmartYModel.kindTag("revive"))
+        assertEquals("pet away", SmartYModel.kindTag("callpet"))
+        assertEquals(listOf(132163), SmartYModel.icons(d, 1))
+        assertFalse(SmartYModel.isOr(d, 1))
+        assertEquals(emptyList<SmartYModel.Buff>(), SmartYModel.orChoices(d, 1))        // a kind row: no Or
+        assertEquals(1, SmartYModel.nowRow(d, "revive"))                                  // Y revives now: its row is gold
+        assertEquals(2, SmartYModel.nowRow(d, "callpet"))
+        assertEquals(listOf("gamemenu" to 9, "gamemenu" to 24), SmartYModel.rowTaps(d, 1, "remove"))
+        // removed: Add offers them back, by their own select cells
+        val gone = SmartYModel.parse(JSONObject(hunter.toString()).put("rows", org.json.JSONArray("""[{"k":"food","ids":[]}]""")))!!
+        assertTrue(SmartYModel.kindChoices(gone).containsAll(listOf("revive", "callpet")))
+        assertEquals(listOf("gamemenu" to 27, "gamemenu" to 12), SmartYModel.addKindTaps(gone, "revive"))
+        assertEquals(listOf("gamemenu" to 27, "gamemenu" to 13), SmartYModel.addKindTaps(gone, "callpet"))
+        // a class without pets: the add-on sends no pet cells - never offered
+        val mage = SmartYModel.parse(JSONObject(gone.let { hunter.toString() }).put("rows", org.json.JSONArray("[]"))
+            .put("kinds", JSONObject("""{"food":8,"drink":9,"manners":10,"fire":11}""")))!!
+        assertFalse(SmartYModel.kindChoices(mage).any { it == "revive" || it == "callpet" })
+        assertNull(SmartYModel.addKindTaps(mage, "revive"))
+    }
+
     /** m190: Y's pick of the fire row keeps its kind on its way through the padmap */
     @Test fun firePickKeepsItsKind() {
         val msg = JSONObject("""{"type":"padmap","v":"m190","m":{"smarty":{"id":7353,"n":"Cozy Fire","i":135805,"k":"fire"}}}""")

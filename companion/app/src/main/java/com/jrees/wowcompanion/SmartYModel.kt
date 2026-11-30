@@ -20,11 +20,17 @@ import org.json.JSONObject
  * kind row of its own ([FIRE]), moved and removed like Food; the add-on adds it at the end of every list once (a removed one stays
  * gone) and Add brings it back by its own select cell. Y sits while the player has the campfire's Cozy Fire aura, out of combat,
  * standing, still and on foot (the add-on decides).
+ *
+ * m210 THE PET ROWS (the user, a hunter, 2026-11-30: "I dont see the revive pet in my smart y list, I also want the call pet to be an
+ * option if my pet is alive and not summoned"): two kind rows, [REVIVE] (Revive Pet: the pet dead) and [CALLPET] (Call Pet: alive, not
+ * out). The add-on adds them to a Hunter's list only (once, at its end) and offers them back by their own select cells; another class
+ * never sees them.
  */
 object SmartYModel {
     data class Buff(val id: Int, val name: String, val icon: Int, val imbue: Boolean)
 
-    /** one row of the list: [kind] "buff" (its [ids], one = a buff, more = an OR row), "food", "drink", "manners" or "fire" */
+    /** one row of the list: [kind] "buff" (its [ids], one = a buff, more = an OR row), "food", "drink", "manners", "fire", "revive" or
+     *  "callpet" */
     data class Row(val kind: String, val ids: List<Int> = emptyList()) {
         val isBuff: Boolean get() = kind == BUFF
     }
@@ -54,7 +60,7 @@ object SmartYModel {
                 val kind = r.optString("k", "")
                 if (kind.isNotEmpty()) typed = true
                 when (kind) {
-                    FOOD, DRINK, MANNERS, FIRE -> rows += Row(kind)
+                    FOOD, DRINK, MANNERS, FIRE, REVIVE, CALLPET -> rows += Row(kind)
                     "", BUFF -> {
                         val ids = r.optJSONArray("ids") ?: continue
                         val list = (0 until ids.length()).map { ids.optInt(it, 0) }.filter { it > 0 }
@@ -94,10 +100,15 @@ object SmartYModel {
     fun label(doc: Doc, row: Int): String = names(doc, row).joinToString(" or ")
 
     /** the short name of a kind row (terse: the page says what, the spec says how) */
-    fun kindName(kind: String): String = when (kind) { FOOD -> "Food"; DRINK -> "Water"; MANNERS -> "Manners"; FIRE -> "Sit by the fire"; else -> kind }
+    fun kindName(kind: String): String = when (kind) {
+        FOOD -> "Food"; DRINK -> "Water"; MANNERS -> "Manners"; FIRE -> "Sit by the fire"; REVIVE -> "Revive Pet"; CALLPET -> "Call Pet"
+        else -> kind
+    }
 
     /** a kind row's tag ("< 80%"); none for the rest */
-    fun kindTag(kind: String): String? = when (kind) { FOOD, DRINK -> "< 80%"; MANNERS -> "others"; else -> null }
+    fun kindTag(kind: String): String? = when (kind) {
+        FOOD, DRINK -> "< 80%"; MANNERS -> "others"; REVIVE -> "pet dead"; CALLPET -> "pet away"; else -> null
+    }
 
     /** an OR row: more than one buff (none up: Y opens the wheel) */
     fun isOr(doc: Doc, row: Int): Boolean = doc.rows.getOrNull(row)?.let { it.isBuff && it.ids.size > 1 } == true
@@ -112,11 +123,12 @@ object SmartYModel {
     /** what Add offers: the character's self-buffs not on any row yet */
     fun addChoices(doc: Doc): List<Buff> = doc.list.filter { b -> doc.rows.none { b.id in it.ids } }
 
-    /** m127: the kinds Add offers back: Food / Water / Manners (installed) / m190 Sit by the fire not on the list, each with its own
-     *  cell (an add-on without the kind's cell: never offered) */
+    /** m127: the kinds Add offers back: Food / Water / Manners (installed) / m190 Sit by the fire / m210 Revive Pet and Call Pet (the
+     *  add-on sends their cells to a Hunter only) not on the list, each with its own cell (an add-on without the kind's cell: never
+     *  offered) */
     fun kindChoices(doc: Doc): List<String> {
         if (doc.fixedFood) return emptyList()
-        return listOf(FOOD, DRINK, MANNERS, FIRE).filter { k ->
+        return listOf(FOOD, DRINK, MANNERS, FIRE, REVIVE, CALLPET).filter { k ->
             doc.kinds.containsKey(k) && doc.rows.none { it.kind == k } && (k != MANNERS || doc.manners)
         }
     }
@@ -187,6 +199,9 @@ object SmartYModel {
     const val MANNERS = "manners"
     /** m190: Sit by the fire (a campfire's aura: Campfire Nearby, PadMap m197, or Cozy Fire) */
     const val FIRE = "fire"
+    /** m210: Revive Pet (the pet dead) and Call Pet (the pet alive, not out); a Hunter's list only */
+    const val REVIVE = "revive"
+    const val CALLPET = "callpet"
     const val MAX_ROWS = 16
     const val MAX_OR = 10
 }
