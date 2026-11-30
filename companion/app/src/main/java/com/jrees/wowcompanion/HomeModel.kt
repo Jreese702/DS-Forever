@@ -550,6 +550,8 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
     var inCombat = false
         private set
     private var focusId: Int? = null
+    /** fix/untrack-unfocus: the focused quest that left the tracker is no focus here ([UntrackFocus]) */
+    private val untrackFocus = UntrackFocus()
     private var hasFocusRow = false
     private var pendingId: Int? = null
     private var pendingAt = 0L
@@ -584,7 +586,11 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
         }
         tracked = all.filter { it.tracked }
         untracked = all.filter { !it.tracked }
-        focusId = all.firstOrNull { it.focused }?.id ?: (if (q.has("focus")) q.optInt("focus") else null)
+        val gameFocus = all.firstOrNull { it.focused }?.id ?: (if (q.has("focus")) q.optInt("focus") else null)
+        // fix/untrack-unfocus (the user, 2026-11-30: "When untracking a quest it shiuld not remain focused."): a focus whose quest just
+        // left the tracker is none (the add-on clears the game's too: Quests.lua q72)
+        val kept = untrackFocus.focus(gameFocus ?: 0, tracked.mapTo(HashSet()) { it.id })
+        focusId = if (gameFocus != null && gameFocus > 0 && kept == 0) null else gameFocus
         shown = pickShown(all)
         inCombat = q.optBoolean("cb")
         // Quests.lua q5 folded its rows (qpick + qact); QuestPad answers for either pad (quests' QuestPad.kt)
@@ -601,7 +607,7 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
      * OPEN QUESTION for the user (not asked yet): what the strip shows when nothing is focused.
      */
     private fun pickShown(all: List<HomeQuest>): HomeQuest? =
-        all.firstOrNull { it.focused } ?: all.firstOrNull { it.id == focusId } ?: tracked.firstOrNull()
+        all.firstOrNull { it.focused && it.id == focusId } ?: all.firstOrNull { it.id == focusId } ?: tracked.firstOrNull()
 
     /** the app has no word from the game: it must not send; [live] comes from GameInput */
     fun tapDisc(questId: Int, live: Boolean, now: Long): FocusTap {

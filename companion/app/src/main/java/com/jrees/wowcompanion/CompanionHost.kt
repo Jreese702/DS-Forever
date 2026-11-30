@@ -858,7 +858,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // ps3 (the user, 2026-11-11): the World map's and the Quests room's own Focus / Remove Focus (QuestPad, sent by the rooms
         // themselves) are the player's picks too: the Polestar row lets go (on Remove Focus as well, or the sync would re-focus the
         // step quest), a cleared focus is not pushed back as the default
-        worldMapRoom.onFocusPicked = { id, on -> mapView.psRelease(); if (!on) mapView.focusCleared(id) }
+        worldMapRoom.onFocusPicked = { id, on -> mapView.psRelease(); if (!on) mapView.focusCleared(id) else mapView.focusPicked(id) }
         // pk1: the Map room's Polestar row (its X Skip, Y Previous) shows and presses the Map's own Polestar step
         worldMapRoom.polestar = { mapView.polestarTitle()?.let { WorldMapRoomView.Ps(it, mapView.polestarWords(), mapView.polestarCanSkip(), mapView.polestarCanPrev(),
             choose = mapView.polestarChoose()) } }
@@ -868,7 +868,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // instance: one open state, one frame in flight)
         worldMapRoom.psMenu = questsView.psMenu
         questsView.psMenu.onPress = { psHandoff.playerPressed() }          // fix/desk-click-switch: the player's press ends the hand-off
-        questsView.onFocusPicked = { id, on -> mapView.psRelease(); if (!on) mapView.focusCleared(id) }
+        questsView.onFocusPicked = { id, on -> mapView.psRelease(); if (!on) mapView.focusCleared(id) else mapView.focusPicked(id) }
         // pg1: the Polestar tab's X / Y (the one pnav Skip / Previous tap), its fight state, and Home's / the Map room's "Choose your
         // path" row (D4): the Quests room straight on the choice
         questsView.onPolestarSkip = { prev -> polestarSkipTap(prev) }

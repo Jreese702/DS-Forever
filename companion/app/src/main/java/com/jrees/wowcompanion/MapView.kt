@@ -3004,14 +3004,15 @@ class MapView(context: Context) : View(context) {
         val st = m.optInt("superTracked", 0)
         if (m.has("superTracked")) {
             val was = focusQid
-            focusQid = MapCursor.focusFromMap(true, st, focusQid)          // 0 = none (Map.lua mp1 sends it)
+            rawFocus = MapCursor.focusFromMap(true, st, rawFocus)          // 0 = none (Map.lua mp1 sends it)
+            focusQid = focusNow()
             if (askedQid != 0 && askedQid == focusQid) askedQid = 0
-            if (was != st) cards.clear()                 // the focused card's gold moves with the focus
-            if (was != st && !orderingDoc) orderTracked(trackedIds())
+            if (was != focusQid) cards.clear()           // the focused card's gold moves with the focus
+            if (was != focusQid && !orderingDoc) orderTracked(trackedIds())
         }
         // QuestTrail's step (b-qtrail-focus; it always wins, a step not in the log has no arrow here), else the game's focus, else the default
         // (ps3: the Polestar row's quest while it holds; an accept / go-to step has none here, Polestar draws its own arrow)
-        val tq = if (psHolds()) psFocus() else if (qtHolds()) qtFocus() else if (st > 0) st else if (focusQid == 0) defaultQid else 0
+        val tq = if (psHolds()) psFocus() else if (qtHolds()) qtFocus() else if (st > 0 && focusQid == st) st else if (focusQid == 0) defaultQid else 0
         focusTq = if (tq > 0 && shownQuest(tq)) tq else 0
         if (tq <= 0 || !shownQuest(tq)) return            // an untracked focus has no arrow (not on the map at all)
         val qs = m.optJSONArray("quests")
@@ -3890,6 +3891,14 @@ class MapView(context: Context) : View(context) {
     // one focus path (Home's checks, QuestPad's cells, TapBridge); this view never taps the pad itself.
     private val trackedNo = HashMap<Int, Int>()          // questID -> its number in the left list
     private var focusQid = 0                             // the game's focused quest (map.superTracked, else the doc's flag)
+    // fix/untrack-unfocus (the user, 2026-11-30: "When untracking a quest it shiuld not remain focused."): [rawFocus] is the game's word
+    // as it came; [focusQid] drops it while its quest just left the tracker ([UntrackFocus]; the add-on clears the game's too, Quests.lua
+    // q72), so Home's card, the list's gold, the route and the arrows let go at the X press, not a document later
+    private var rawFocus = 0
+    private val untrackFocus = UntrackFocus()
+    private fun focusNow(): Int = untrackFocus.focus(rawFocus, trackedNo.keys)
+    /** the player picked quest [id] as the focus outside this list (More > Focus): shown even while the game's focus did not move */
+    fun focusPicked(id: Int) { untrackFocus.picked(id); focusQid = focusNow() }
     // THE DEFAULT FOCUS (the user, 2026-10-06: "I want the focused quest to default to the closest tracked quest if there is
     // "No focused quest""): with no game focus, the nearest TRACKED quest on this map is SHOWN as the focus -- Home's card
     // (focusedCard), the list's top spot, the gold look, the area's fill and the rim arrow. Since 2026-10-19 the game is made to follow
@@ -4198,7 +4207,8 @@ class MapView(context: Context) : View(context) {
         // quest"): no default push while the Polestar row is picked - before its first step, and through its none-gaps
         if (qtHolds() || Settings.questTracking == "vanilla" || psWaits(now)) return
         val cb = onPushFocus ?: return
-        val q = focusPush.tick(defaultQid, focusQid, now)
+        // (the game's own word: no push while the game still names the quest just untracked - the add-on clears it, then the push goes)
+        val q = focusPush.tick(defaultQid, rawFocus, now)
         if (q > 0) post { cb(q) }
     }
     private fun psWaits(now: Long): Boolean = PolestarFocusSync.waits(Settings.questTracking == "polestar", psPicked, psStep != null,
@@ -4220,7 +4230,7 @@ class MapView(context: Context) : View(context) {
     private fun psSyncTick() {
         if (!GameInput.live() || !trackedKnown) return                   // (a current quests list: Home's checks need one)
         val now = System.currentTimeMillis()
-        val a = psSync.tick(psHolds(), psStepQ(), focusQid, now)
+        val a = psSync.tick(psHolds(), psStepQ(), rawFocus, now)
         psSync.takeCancel().takeIf { it > 0 }?.let { q -> onCancelFocus?.let { cb -> post { cb(q) } } }
         when (a) {
             is PolestarFocusSync.Act.Focus -> {
@@ -6663,7 +6673,8 @@ class MapView(context: Context) : View(context) {
         }
         noteLog()
         // "none" too when the map document does not say (an older add-on left superTracked out for none: test24's stuck Unfocus)
-        focusQid = MapCursor.focusFromQuests(docFocus, map?.has("superTracked") == true, focusQid)
+        rawFocus = MapCursor.focusFromQuests(docFocus, map?.has("superTracked") == true, rawFocus)
+        focusQid = focusNow()                   // fix/untrack-unfocus: the X press shows the quest untracked here at once
         qtPick(force = true)                    // the log changed: QuestTrail's step by its title again (b-qtrail-focus)
         trackedKnown = true
         orderingDoc = true
