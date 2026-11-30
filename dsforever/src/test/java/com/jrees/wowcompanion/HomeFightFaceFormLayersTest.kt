@@ -97,4 +97,25 @@ class HomeFightFaceFormLayersTest {
         // the caster (no form, no stance bar shown) keeps its own there
         assertEquals(icon(8921) to 8921, HomeFightFace.trigFights(map("casterFight").copy(stance = PadMapModel.Stance(1, 3)))[HomeFightFace.cmdKey(3, 8)])
     }
+
+    /** the caster's DS Forever command (Open Map) on ZR + Y (set 3, position 6), as the padmap sends a command slot */
+    private fun withMapCommand(m: PadMapModel.Map): PadMapModel.Map = m.copy(sets = m.sets.map { st ->
+        if (st.set != 3) st else st.copy(slots = st.slots.map { sl ->
+            if (sl.pos != 6) sl else PadMapModel.Slot(6, sl.storage, PadMapModel.Kind.COMMAND, null, "Open Map", 134269, key = "DSMAP")
+        })
+    })
+
+    @Test fun theStanceBarsLayerDrawsNoCasterCommandInAFight() {
+        // ActionBar nbar35 / the router: in a fight in a form, the Stance Bar's layer is the form bar's own slots - the caster's
+        // command there does not run, so Home draws the form bar's slot (no command picture), as the top bar does
+        val key = HomeFightFace.cmdKey(3, 6)
+        val bear = withMapCommand(map("bearFight"))
+        assertTrue("no Stance Bar on ZR: the command shows", key in HomeFightFace.commandIcons(bear))
+        assertEquals("the Stance Bar on ZR in Bear Form, in a fight: the form bar's slot", null,
+            HomeFightFace.commandIcons(bear.copy(stance = PadMapModel.Stance(1, 3)))[key])
+        assertTrue("the caster (no form bar shown): the command shows",
+            key in HomeFightFace.commandIcons(withMapCommand(map("casterFight")).copy(stance = PadMapModel.Stance(1, 3))))
+        assertTrue("out of combat: unchanged (the top bar too)",
+            key in HomeFightFace.commandIcons(withMapCommand(map("bearRest")).copy(stance = PadMapModel.Stance(1, 3))))
+    }
 }

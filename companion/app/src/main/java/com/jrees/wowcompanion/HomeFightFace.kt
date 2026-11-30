@@ -137,6 +137,9 @@ object HomeFightFace {
      */
     fun commandIcons(map: PadMapModel.Map): Map<Int, Int> =
         map.sets.flatMap { st ->
+            // issue 636 (ActionBar nbar35): in a fight in a form, the Stance Bar's layer is the form bar's own slots - the caster's
+            // command there does not run (the router's overlay is keyed by the live slot), so the form bar's slot shows, as on top
+            if (map.fight && map.faceCc != false && stanceLayer(map, st.set)) return@flatMap emptyList()
             st.slots.filter { it.kind == PadMapModel.Kind.COMMAND && st.set in 1..4 && it.pos in 1..8 }.mapNotNull { sl ->
                 // p35: Home Bar draws the bar's swirl ([CastView.HOME_SWIRL]), not its file icon
                 (if (sl.key == PadMapModel.HOME_KEY) CastView.HOME_SWIRL
