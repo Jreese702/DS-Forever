@@ -17,6 +17,8 @@ class MapQuestBook {
         /** pk1 (the user, 2026-11-12: "we need to make a way to skip a polestar objective"; the pick: the Map room too): Polestar's
          *  step, the light blue row on top (its X Skip, its Y Previous) */
         object Polestar : Row()
+        /** the custom pin ([CustomPin]): under Polestar's row (A focus / unfocus, X clear) */
+        object Pin : Row()
     }
 
     /** one quest of the log as the book needs it */
@@ -44,10 +46,11 @@ class MapQuestBook {
         return tops + all.filter { it.first !in topZones }
     }
 
-    /** [polestar]: a Polestar step is shown - its row first */
-    fun rows(log: List<Entry>, polestar: Boolean = false): List<Row> {
+    /** [polestar]: a Polestar step is shown - its row first; [pin]: the custom pin's row under it */
+    fun rows(log: List<Entry>, polestar: Boolean = false, pin: Boolean = false): List<Row> {
         val out = ArrayList<Row>()
         if (polestar) out.add(Row.Polestar)
+        if (pin) out.add(Row.Pin)
         for ((zone, ids) in groups(log)) {
             val open = isOpen(zone)
             out.add(Row.Header(zone, ids.size, open))

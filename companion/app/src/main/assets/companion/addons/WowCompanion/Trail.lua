@@ -210,7 +210,7 @@ end
 -- "we need to make a way to basically edit the UI locations on the top screen from our UI menu"): the bar's place and size are the layout's (TapPad pad22 WC.lay.get("compass"): its top-centre at (dx, 4 + dy)
 -- 1080-line pixels from the screen's top-centre, scale s % of the frame: C.place); C.lay is the piece Hub's editor gathers. The target
 -- bar follows it until the target bar is moved itself (Hub uf23).
-WC.compass = { V = "cp44" }
+WC.compass = { V = "cp45" }
 do
     local C = WC.compass
     local PI = math.pi
@@ -417,6 +417,17 @@ do
         if psHold and psLoc then
             psW = C.world(PS.m, PS.x, PS.y)
             if psW then t.quest, C.qsrc, C.qid = psW, "polestar", num(PS.q) end  -- (an accept / go-to step: no quest, C.qid nil)
+        end
+        -- cp45 / cpin1 (Map.lua WC.cpin; the user, 2026-11-30: "Yes, add it"): DS Forever's custom pin, while the app says it is the
+        -- focus, is the compass's objective - its arrow and distance - over Polestar's goal and the focused quest (the player's own pick
+        -- of the moment; t.stq keeps the game's super-tracked spot for the engine reads). No quest: C.qid nil, as a Polestar go-to step
+        local CP = WC.cpin
+        if type(CP) == "table" and type(CP.get) == "function" then
+            local okP, pm, ppx, ppy = pcall(CP.get)
+            if okP and num(pm) and num(ppx) and num(ppy) then
+                local pw = C.world(pm, ppx, ppy)
+                if pw then t.quest, C.qsrc, C.qid = pw, "dspin", nil end
+            end
         end
         -- cp38 (the user, 2026-11-11: "Okay now I actually do have a polestar objective that is not in my bag and not telling me where to
         -- go"; the device's missing goal was not reproduced off-device): what the Polestar goal stood on, for the diag's psd -
