@@ -4824,6 +4824,9 @@ class InteractView(context: Context) : View(context) {
     // on Hold to abandon (for the row it chose), taps that row's abandon cell at the full second; a short tap only chooses and hints.
     private val QF_ROW = 88f
     private val QF_GAP = 8f
+    // the user, 2026-11-30: "When abandoning a quest do a little animation of the spot burning up and disappearing" ([QuestBurn]):
+    // the add-on's wait names the quest under way; the next list without it burns its row where it stood, then the gap closes
+    private val qfBurn = QuestBurn.Watch<QuestFull.Row> { it.id }
     private var qfHoldSeen: Int? = null              // the add-on's hold (doc.qfull.hold) and since when the app saw it
     private var qfHoldSeenAt = 0L
     private var qfPadHoldAt = 0L                     // the controller's A held (Home's read-only reader), on a row
@@ -4886,7 +4889,34 @@ class InteractView(context: Context) : View(context) {
         val s = qfScreen() ?: return
         val row = s.rows.firstOrNull { it.id == id } ?: run { note("Choose a quest first", false); return }
         qfFireAt = System.currentTimeMillis()
+        qfBurn.expect(row.id, fxClock())                 // (its row burns once the game's list drops it; never waited on)
         send("qfdel ${row.id}", row.slot)
+    }
+
+    /** one Quest log full row's words in [box]: the level, the name, the zone and the hint, greying with the hold [rowHeld] */
+    private fun qfRow(c: Canvas, row: QuestFull.Row, box: RectF, rowHeld: Float) {
+        val col = qfColour(row.tier)
+        val fade = (255 * (1f - 0.5f * rowHeld)).toInt()
+        // the level in its colour, then the name in its colour (the game's quest line)
+        val lvP = UiKit.bodyPaint(30f, col).apply { textAlign = Paint.Align.CENTER; alpha = fade }
+        c.drawText(row.level?.toString() ?: "?", box.left + 42f, box.top + 54f, lvP)
+        val tx = box.left + 88f
+        val tw = box.right - 14f - tx
+        val nameP = UiKit.bodyPaint(26f, col).apply { alpha = fade }
+        c.drawText(fit(nameP, TipStack.strip(row.title), tw), tx, box.top + 36f, nameP)
+        // the zone, then the hint (green when it is ready to turn in, red when failed)
+        val zP = UiKit.bodyPaint(20f, Theme.textDim).apply { alpha = fade }
+        val zone = if (row.zone.isNotEmpty()) Tr.t(row.zone) else ""
+        var hx = tx
+        if (zone.isNotEmpty()) {
+            val zs = fit(zP, zone, tw * 0.45f)
+            c.drawText(zs, tx, box.top + 70f, zP)
+            hx = tx + zP.measureText(zs) + 14f
+        }
+        if (row.hint.isNotEmpty()) {
+            val hP = UiKit.bodyPaint(20f, when { row.ready -> Color.rgb(30, 255, 0); row.failed -> Theme.unusable; else -> Theme.text }).apply { alpha = fade }
+            c.drawText(fit(hP, (if (zone.isNotEmpty()) "- " else "") + Tr.t(row.hint), box.right - 14f - hx), hx, box.top + 70f, hP)
+        }
     }
 
     private fun questFull(c: Canvas, r: RectF, o: JSONObject, now: Long) {
@@ -4895,6 +4925,13 @@ class InteractView(context: Context) : View(context) {
         val top = r.top + 156f
         val waiting = QuestFull.waiting(s)
         val done = QuestFull.done(s)
+        // the burn ([QuestBurn]): the quest whose abandon is under way (the add-on's wait; our own hold's send), forgotten when the game
+        // kept it (said "still"); its row burns once a list comes without it
+        o.optJSONObject("wait")?.optInt("id", 0)?.let { qfBurn.expect(it, now) }
+        if (s.said == QuestFull.Said.STILL) qfBurn.refused()
+        qfBurn.onList(s.rows, now)
+        val burning = qfBurn.live(now)
+        if (burning.isNotEmpty()) postInvalidateOnAnimation()
         // the add-on's hold and its short presses, as they arrive
         if (s.holdId != qfHoldSeen) { qfHoldSeen = s.holdId; qfHoldSeenAt = now }
         if (s.hint != qfHintSeen) { if (qfHintSeen >= 0 && s.hint > qfHintSeen) qfHintAt = now; qfHintSeen = s.hint }
@@ -4954,9 +4991,23 @@ class InteractView(context: Context) : View(context) {
         c.clipRect(msPane)
         val ground = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(120, 0, 0, 0) }
         var focusBox: RectF? = null
-        if (s.rows.isEmpty()) c.drawText(Tr.t("No quest here can be abandoned"), gx + 10f, paneTop + 50f, UiKit.bodyPaint(24f, Theme.textDim))
+        if (s.rows.isEmpty() && burning.isEmpty()) c.drawText(Tr.t("No quest here can be abandoned"), gx + 10f, paneTop + 50f, UiKit.bodyPaint(24f, Theme.textDim))
+        // the rows, a burning one standing in its old place (its height closing after the burn: the rows under it slide up)
+        var yAt = paneTop - msScroll
+        fun ghosts(at: Int, last: Boolean) {
+            for (g in burning) {
+                if (g.index != at && !(last && g.index > at)) continue
+                val t = now - g.at
+                val box = RectF(gx, yAt, inner.right - 8f, yAt + QF_ROW)
+                if (box.top <= paneBot && box.bottom >= paneTop)
+                    QuestBurn.paint(c, box, t, g.id) { cc -> cc.drawRoundRect(box, 8f, 8f, ground); qfRow(cc, g.row, box, 0f) }
+                yAt += (QF_ROW + QF_GAP) * QuestBurn.heightFactor(t)
+            }
+        }
         for ((k, row) in s.rows.withIndex()) {
-            val y = paneTop - msScroll + k * (QF_ROW + QF_GAP)
+            ghosts(k, false)
+            val y = yAt
+            yAt += QF_ROW + QF_GAP
             if (y > paneBot || y + QF_ROW < paneTop) continue
             val box = RectF(gx, y, inner.right - 8f, y + QF_ROW)
             c.drawRoundRect(box, 8f, 8f, ground)
@@ -4967,34 +5018,14 @@ class InteractView(context: Context) : View(context) {
                     shader = LinearGradient(box.left, 0f, box.right, 0f, Color.argb(150, 255, 190, 40), Color.argb(90, 255, 120, 0), Shader.TileMode.CLAMP) }
                 c.drawRoundRect(RectF(box.left, box.top, box.left + box.width() * rowHeld, box.bottom), 8f, 8f, fp)
             }
-            val col = qfColour(row.tier)
-            val fade = (255 * (1f - 0.5f * rowHeld)).toInt()
-            // the level in its colour, then the name in its colour (the game's quest line)
-            val lvP = UiKit.bodyPaint(30f, col).apply { textAlign = Paint.Align.CENTER; alpha = fade }
-            c.drawText(row.level?.toString() ?: "?", box.left + 42f, box.top + 54f, lvP)
-            val tx = box.left + 88f
-            val tw = box.right - 14f - tx
-            val nameP = UiKit.bodyPaint(26f, col).apply { alpha = fade }
-            c.drawText(fit(nameP, TipStack.strip(row.title), tw), tx, box.top + 36f, nameP)
-            // the zone, then the hint (green when it is ready to turn in, red when failed)
-            val zP = UiKit.bodyPaint(20f, Theme.textDim).apply { alpha = fade }
-            val zone = if (row.zone.isNotEmpty()) Tr.t(row.zone) else ""
-            var hx = tx
-            if (zone.isNotEmpty()) {
-                val zs = fit(zP, zone, tw * 0.45f)
-                c.drawText(zs, tx, box.top + 70f, zP)
-                hx = tx + zP.measureText(zs) + 14f
-            }
-            if (row.hint.isNotEmpty()) {
-                val hP = UiKit.bodyPaint(20f, when { row.ready -> Color.rgb(30, 255, 0); row.failed -> Theme.unusable; else -> Theme.text }).apply { alpha = fade }
-                c.drawText(fit(hP, (if (zone.isNotEmpty()) "- " else "") + Tr.t(row.hint), box.right - 14f - hx), hx, box.top + 70f, hP)
-            }
+            qfRow(c, row, box, rowHeld)
             if (!waiting && !done) {
                 hits.add(RectF(box.left, max(box.top, msPane.top), box.right, min(box.bottom, msPane.bottom)) to "qf:row ${row.id}|${row.slot}")
                 ownPrefix.add("qf:row ")
             }
             if (k == curRow) focusBox = box
         }
+        ghosts(s.rows.size, true)
         focusBox?.let { if (!done) UiKit.focus(c, it) }
         c.restoreToCount(sc0)
         if (maxScroll > 1f) {
