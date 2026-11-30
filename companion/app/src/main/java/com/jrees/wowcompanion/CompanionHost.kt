@@ -794,6 +794,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         settings.homeSection.dpadState = { lastDpad?.let { d -> dpadShown(d) } }
         settings.homeSection.onDpad = { on -> dpadSet(on) }
         homeView = HomeView(this, mapView, castView, chatView) { r -> show(r) }
+        homeView.breathOn = single == null                                 // hub81: single screen mode's breath bar is the top screen's window
         // LATER item 10 (map session): a tap on a numbered quest bubble, or on a quest in the full map's list, focuses it through
         // Home's ONE focus path (its checks and WCHOME logging); a refusal shows on the map
         mapView.onFocusQuest = { id -> homeView.focusQuest(id) { mapView.note(it) } }
@@ -1555,6 +1556,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             singleHostRoot = this
             addView(root, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            // hub81: breath or fatigue under 25 %: the bottom screen's edges pulse red, over the rooms and the bar (single screen mode: the top
+            // screen's own window, singleBreathSync)
+            addView(breathEdge.also { it.enabledHere = single == null }, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             // the bar selector's cursor and hint plate: over the rooms and the bar (it takes no touch)
             addView(barSelect, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -1712,6 +1717,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         singlePlayWire()
         singleNpcWire()
         singleMenuWire()
+        singleBreathWire()
         ui.post(secondTick)
     }
 
@@ -3039,6 +3045,56 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 if (ssTries < SingleTop.TRIES) ui.postDelayed(ssAgain, if (sent) SingleTop.BATCH_MS + SingleTop.RESEND_MS + 200L else SingleTop.RESEND_MS)
             }
         }
+    }
+
+    // ===== hub81: THE BREATH BAR =====
+    // The user on test 1545: "The breath bar when underwater is showing on the top screen. It should show below the cast and swing bar and
+    // flash the bottom screen red when below 25%". The add-on's "mirror" document (MirrorTimers.Live) drives three pictures: Home's layer
+    // under the cast and swing line (HomeView.breathBar), the bottom screen's red edges ([breathEdge]) and, in single screen mode, two
+    // never-focused top-screen windows instead - "breath" right under our top cast bar (the document's `cb`) and "breathEdge" over the whole
+    // screen while breath or fatigue is under 25 %. Draw only: nothing touchable, nothing sent.
+    private val breathEdge by lazy { BreathEdgeView(this) }
+    private var singleBreathBar: BreathBarView? = null
+    private var singleBreathEdge: BreathEdgeView? = null
+    private val singleBreathTick = Runnable { singleBreathSync() }
+    private val breathWatch: () -> Unit = { singleBreathSync() }
+
+    /** single screen mode only (end of onCreate): the two top-screen windows' views, the document watched */
+    private fun singleBreathWire() {
+        val s = single ?: return
+        val u = s.screenH / 1080f
+        singleBreathBar = BreathBarView(this, castView).apply {
+            unit = { u }
+            // the window's top is the line's foot a gap down: the bar starts at the window's top
+            anchor = { out -> out.set(0f, -BreathBarView.GAP * u, width.toFloat(), -BreathBarView.GAP * u); true }
+        }
+        singleBreathEdge = BreathEdgeView(this)
+        MirrorTimers.Live.watch(breathWatch)
+        singleBreathSync()
+    }
+
+    /** the top screen's two windows as the document says now: placed / shown while a timer runs (its slide out first), the edges while
+     *  flashing; looked at again 4 times a second while anything shows (the value crosses 25 % by itself) */
+    private fun singleBreathSync() {
+        val s = single ?: return
+        val bar = singleBreathBar ?: return
+        val edge = singleBreathEdge ?: return
+        if (shell.hostGone()) return
+        val now = android.os.SystemClock.uptimeMillis()
+        val st = MirrorTimers.Live.state
+        val ts = MirrorTimers.shown(st, now)
+        val wb = s.sub("breath")
+        if (ts.isNotEmpty()) {
+            val r = BreathBarView.singleBox(st.cb, s.screenW, s.screenH, ts.size)
+            wb.put(bar); wb.place(r.left, r.top, r.right, r.bottom); wb.touchable(false); wb.shown(true)
+            bar.invalidate()
+        } else if (bar.slide.k <= 0f) wb.shown(false)
+        val we = s.sub("breathEdge")
+        if (edge.flashing(now)) {
+            we.put(edge); we.place(0, 0, s.screenW, s.screenH); we.touchable(false); we.shown(true)
+        } else we.shown(false)
+        ui.removeCallbacks(singleBreathTick)
+        if (ts.isNotEmpty() || bar.slide.k > 0f) ui.postDelayed(singleBreathTick, 250L)
     }
 
     // ===== SINGLE: MENU (the 1536 DS menu, pass 1) =====
@@ -4902,6 +4958,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 interactView.ack(msg)
             }
             "dialogs" -> dialogView.update(msg, current)
+            "mirror" -> if (current) MirrorTimers.Live.onDoc(msg)          // hub81: the breath bar (Home's layer, the edges, single mode's windows)
             "dialogack" -> dialogView.ack(msg, current)
             // b-release-spirit: the dialogs' tap row could not be had (the tap pad has no row left): every dialog button would tap nothing
             "dialogpad" -> if (current) android.util.Log.w("WCDLG", "the dialogs have NO tap row: ${msg.optString("why")} (rows ${msg.optInt("rows", -1)})")
@@ -5577,6 +5634,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             for (r in repeatingTicks()) ui.removeCallbacks(r)
             Voice.stopAll()
             ui.removeCallbacks(singlePoll)
+            ui.removeCallbacks(singleBreathTick); MirrorTimers.Live.unwatch(breathWatch)      // hub81
             singlePlayEnd()
             if (SingleScreen.fightNow === singleFight) SingleScreen.fightNow = { false }
             Theme.removeListener(themeChanged)
