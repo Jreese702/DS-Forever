@@ -56,6 +56,15 @@ function GetQuestLogQuestText() return nil end
 function GetQuestLogSpecialItemInfo() return nil end
 TIMERS = {}
 C_Timer = { After = function(s, fn) TIMERS[#TIMERS + 1] = { at = NOW + s, fn = fn } end, NewTicker = function() return STUB end }
+function runTimers(upto)
+    local again = true
+    while again do
+        again = false
+        for i, t in ipairs(TIMERS) do
+            if t.at <= upto then table.remove(TIMERS, i); t.fn(); again = true; break end
+        end
+    end
+end
 
 local Frame = {}
 Frame.__index = function(t, k)
@@ -159,69 +168,74 @@ def unwatch(L, s, qid):
     return docs(L, n0)
 
 
-# 1. the app's untrack (Home's X, the Map room's X, the Quests room's X all send this pair) of the FOCUSED quest
-L, s = fresh(102)
-d = unwatch(L, s, 102)
-acks = [x for x in d if x.get('type') == 'questack']
-check(int(L.eval('FOCUS')) == 0, "the app's untrack of the focused quest clears the game's focus", L.eval('FOCUS'))
-check(len(acks) == 1 and acks[0]['op'] == 'unwatch' and acks[0]['ok'] and acks[0].get('unf') == 1,
-      "the unwatch answer is ok and says unf = 1", acks)
-qd = [x for x in d if x.get('type') == 'quests']
-check(bool(qd) and qd[0]['q'].get('focus') is None and not any(q.get('focus') for q in qd[0]['q']['list']),
-      "the quests document behind the answer has no focus", qd[0]['q'].get('focus') if qd else None)
-check('supertrack' in list(L.eval('SNAPS').values()), "the map snapshot (superTracked) is asked for at once", list(L.eval('SNAPS').values()))
+def main():
+    # 1. the app's untrack (Home's X, the Map room's X, the Quests room's X all send this pair) of the FOCUSED quest
+    L, s = fresh(102)
+    d = unwatch(L, s, 102)
+    acks = [x for x in d if x.get('type') == 'questack']
+    check(int(L.eval('FOCUS')) == 0, "the app's untrack of the focused quest clears the game's focus", L.eval('FOCUS'))
+    check(len(acks) == 1 and acks[0]['op'] == 'unwatch' and acks[0]['ok'] and acks[0].get('unf') == 1,
+          "the unwatch answer is ok and says unf = 1", acks)
+    qd = [x for x in d if x.get('type') == 'quests']
+    check(bool(qd) and qd[0]['q'].get('focus') is None and not any(q.get('focus') for q in qd[0]['q']['list']),
+          "the quests document behind the answer has no focus", qd[0]['q'].get('focus') if qd else None)
+    check('supertrack' in list(L.eval('SNAPS').values()), "the map snapshot (superTracked) is asked for at once", list(L.eval('SNAPS').values()))
 
-# 2. an untrack of ANOTHER quest leaves the focus alone
-L, s = fresh(102)
-d = unwatch(L, s, 103)
-acks = [x for x in d if x.get('type') == 'questack']
-check(int(L.eval('FOCUS')) == 102, "untracking another quest keeps the focus", L.eval('FOCUS'))
-check(len(acks) == 1 and acks[0]['ok'] and 'unf' not in acks[0], "its answer has no unf", acks)
+    # 2. an untrack of ANOTHER quest leaves the focus alone
+    L, s = fresh(102)
+    d = unwatch(L, s, 103)
+    acks = [x for x in d if x.get('type') == 'questack']
+    check(int(L.eval('FOCUS')) == 102, "untracking another quest keeps the focus", L.eval('FOCUS'))
+    check(len(acks) == 1 and acks[0]['ok'] and 'unf' not in acks[0], "its answer has no unf", acks)
 
-# 3. the game's own untrack (its tracker menu): QUEST_WATCH_LIST_CHANGED(questID, false)
-L, s = fresh(101)
-L.execute('WATCH[101] = nil; fire("QUEST_WATCH_LIST_CHANGED", 101, false)')
-check(int(L.eval('FOCUS')) == 0, "the game's own untrack of the focused quest clears the focus", L.eval('FOCUS'))
-L, s = fresh(101)
-L.execute('WATCH[103] = nil; fire("QUEST_WATCH_LIST_CHANGED", 103, false)')
-check(int(L.eval('FOCUS')) == 101, "the game's untrack of another quest keeps the focus", L.eval('FOCUS'))
-L, s = fresh(101)
-L.execute('fire("QUEST_WATCH_LIST_CHANGED", 102, true)')
-check(int(L.eval('FOCUS')) == 101, "a quest ADDED to the tracker keeps the focus", L.eval('FOCUS'))
+    # 3. the game's own untrack (its tracker menu): QUEST_WATCH_LIST_CHANGED(questID, false)
+    L, s = fresh(101)
+    L.execute('WATCH[101] = nil; fire("QUEST_WATCH_LIST_CHANGED", 101, false)')
+    check(int(L.eval('FOCUS')) == 0, "the game's own untrack of the focused quest clears the focus", L.eval('FOCUS'))
+    L, s = fresh(101)
+    L.execute('WATCH[103] = nil; fire("QUEST_WATCH_LIST_CHANGED", 103, false)')
+    check(int(L.eval('FOCUS')) == 101, "the game's untrack of another quest keeps the focus", L.eval('FOCUS'))
+    L, s = fresh(101)
+    L.execute('fire("QUEST_WATCH_LIST_CHANGED", 102, true)')
+    check(int(L.eval('FOCUS')) == 101, "a quest ADDED to the tracker keeps the focus", L.eval('FOCUS'))
 
-# 4. the event with no args (a build that names none): the focus the tracker had at the last look
-L, s = fresh(101)
-L.execute('WATCH[101] = nil; fire("QUEST_WATCH_LIST_CHANGED")')
-check(int(L.eval('FOCUS')) == 0, "no args: the focus that was tracked and is not now is cleared", L.eval('FOCUS'))
-# ... but a focus on a quest the tracker never had (A on an untracked quest focuses it) stays
-L, s = fresh(0)
-L.execute('WATCH[103] = nil; WowCompanion.collectQuests(); FOCUS = 103; WowCompanion.collectQuests(); fire("QUEST_WATCH_LIST_CHANGED")')
-check(int(L.eval('FOCUS')) == 103, "no args: a focus the tracker never had stays", L.eval('FOCUS'))
+    # 4. the event with no args (a build that names none): the focus the tracker had at the last look
+    L, s = fresh(101)
+    L.execute('WATCH[101] = nil; fire("QUEST_WATCH_LIST_CHANGED")')
+    check(int(L.eval('FOCUS')) == 0, "no args: the focus that was tracked and is not now is cleared", L.eval('FOCUS'))
+    # ... but a focus on a quest the tracker never had (A on an untracked quest focuses it) stays
+    L, s = fresh(0)
+    L.execute('WATCH[103] = nil; WowCompanion.collectQuests(); FOCUS = 103; WowCompanion.collectQuests(); fire("QUEST_WATCH_LIST_CHANGED")')
+    check(int(L.eval('FOCUS')) == 103, "no args: a focus the tracker never had stays", L.eval('FOCUS'))
 
-# 5. a route pin of ours stands for the focused quest: it goes, and the quest's super-track is NOT given back
-L, s = fresh(0)
-L.execute('WowCompanion.routeWp.active = true; WowCompanion.routeWp.qid = 102; ONPIN = true; FOCUS = 0')
-d = unwatch(L, s, 102)
-clears = L.eval('CLEARS')
-c1 = clears[1] if clears is not None and len(clears) > 0 else None
-check(c1 is not None and c1.restore is False and c1.qid == 102, "the route's pin is cleared without restoring the quest",
-      dict(c1) if c1 is not None else None)
-check(int(L.eval('FOCUS')) == 0, "the quest is not focused again after the pin", L.eval('FOCUS'))
-acks = [x for x in d if x.get('type') == 'questack']
-check(len(acks) == 1 and acks[0].get('unf') == 1, "its answer says unf = 1", acks)
+    # 5. a route pin of ours stands for the focused quest: it goes, and the quest's super-track is NOT given back
+    L, s = fresh(0)
+    L.execute('WowCompanion.routeWp.active = true; WowCompanion.routeWp.qid = 102; ONPIN = true; FOCUS = 0')
+    d = unwatch(L, s, 102)
+    clears = L.eval('CLEARS')
+    c1 = clears[1] if clears is not None and len(clears) > 0 else None
+    check(c1 is not None and c1.restore is False and c1.qid == 102, "the route's pin is cleared without restoring the quest",
+          dict(c1) if c1 is not None else None)
+    check(int(L.eval('FOCUS')) == 0, "the quest is not focused again after the pin", L.eval('FOCUS'))
+    acks = [x for x in d if x.get('type') == 'questack']
+    check(len(acks) == 1 and acks[0].get('unf') == 1, "its answer says unf = 1", acks)
 
-# 6. the player's OWN pin (a waypoint, not ours): never touched by an untrack
-L, s = fresh(0)
-L.execute('ONPIN = true; FOCUS = 0')
-unwatch(L, s, 102)
-check(L.eval('ONPIN') is True and int(L.eval('#CLEARS')) == 0, "the player's own pin stays", L.eval('ONPIN'))
+    # 6. the player's OWN pin (a waypoint, not ours): never touched by an untrack
+    L, s = fresh(0)
+    L.execute('ONPIN = true; FOCUS = 0')
+    unwatch(L, s, 102)
+    check(L.eval('ONPIN') is True and int(L.eval('#CLEARS')) == 0, "the player's own pin stays", L.eval('ONPIN'))
 
-# 7. a quest that left the log (turned in) is not acted on
-L, s = fresh(102)
-L.execute('LOG = { {id = 101, title = "A"}, {id = 103, title = "C"} }; WATCH[102] = nil; fire("QUEST_WATCH_LIST_CHANGED", 102, false)')
-check(int(L.eval('FOCUS')) == 102, "a quest out of the log: nothing done (the game clears its own)", L.eval('FOCUS'))
+    # 7. a quest that left the log (turned in) is not acted on
+    L, s = fresh(102)
+    L.execute('LOG = { {id = 101, title = "A"}, {id = 103, title = "C"} }; WATCH[102] = nil; fire("QUEST_WATCH_LIST_CHANGED", 102, false)')
+    check(int(L.eval('FOCUS')) == 102, "a quest out of the log: nothing done (the game clears its own)", L.eval('FOCUS'))
 
-check('local QV = "q72"' in open(QUESTS, encoding='utf-8').read(), "Quests.lua says q72")
+    check('local QV = "q73"' in open(QUESTS, encoding='utf-8').read(), "Quests.lua says q73")
 
-print("ALL PASS" if fails == 0 else ("%d FAILED" % fails))
-sys.exit(1 if fails else 0)
+    print("ALL PASS" if fails == 0 else ("%d FAILED" % fails))
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == "__main__":
+    main()

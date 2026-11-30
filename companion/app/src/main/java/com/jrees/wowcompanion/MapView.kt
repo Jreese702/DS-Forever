@@ -4325,7 +4325,9 @@ class MapView(context: Context) : View(context) {
         if (qid == 0) return
         psRelease()                                                // ps1: another quest picked: the normal focus again
         val cb = onFocusQuest ?: return
-        if (qid == focusQid) return                      // already the focused quest: nothing to send
+        // already the focused quest: nothing to send - unless a newer pick still waits (fix/untrack-unfocus: picking the game's focus
+        // back before the newer pick landed was swallowed here, and the game ended on the newer one)
+        if (qid == focusQid && (askedQid == 0 || askedQid == qid)) return
         askedQid = qid; askedAt = android.os.SystemClock.elapsedRealtime()
         cb(qid)
         postInvalidate()
