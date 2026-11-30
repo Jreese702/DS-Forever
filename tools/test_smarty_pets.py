@@ -42,7 +42,7 @@ def done():
 
 
 # ---------------------------------------------------------------- 0. the tag
-check('local PV = "m210"' in SRC and "m210 SMART Y'S PET ROWS" in SRC, "0. PadMap's tag m210 and its note")
+check('local PV = "m211"' in SRC and "m210 SMART Y'S PET ROWS" in SRC and "m211 THE PET ROWS ON TOP" in SRC, "0. PadMap's tag m211 (m210's note kept)")
 
 # ---------------------------------------------------------------- 1. the snippet
 L = lupa.LuaRuntime(unpack_returned_tuples=True)
@@ -134,6 +134,20 @@ k, why = due(S(out=False, call=False))
 check(k is None and why == "no call", "2j. away but Call Pet not known: nothing", (k, why))
 k, why = due(S(out=False, seen=False))
 check(k is None and why == "no pet", "2k. never had a pet out (none tamed): nothing", (k, why))
+# m211 (the user's pick 2, 2026-11-30): the game said "no pet" to a pet spell: Call Pet not due until a pet is seen out again
+k, why = due(S(out=False, none=True))
+check(k is None and why == "no pet", "2k2. the game said no pet: Call Pet not due", (k, why))
+k, why = due(S(out=False, died=True, none=True))
+check(k == "revive", "2k3. ... the dead pet's Revive Pet is not held by it", (k, why))
+nopet = P.eval('function(id, msg, g) return OV.petNoPetErr(id, msg, g) end') if P.eval('OV.petNoPetErr') is not None else None
+check(nopet is not None, "2m. OV.petNoPetErr is in the PET block")
+if nopet is not None:
+    G = P.table_from({"SPELL_FAILED_NO_PET": "You do not have a pet", "ERR_OUT_OF_RANGE": "Out of range."})
+    check(nopet("SPELL_FAILED_NO_PET", "whatever", G) is True, "2m1. the error's id (GetGameMessageInfo) SPELL_FAILED_NO_PET: no pet", "")
+    check(nopet(None, "You do not have a pet", G) is True, "2m2. no id readable: the message equal to the client's own SPELL_FAILED_NO_PET text", "")
+    check(nopet("ERR_OUT_OF_RANGE", "Out of range.", G) is False, "2m3. another error: not", "")
+    check(nopet(None, "You do not have a pet to summon", P.table_from({})) is False, "2m4. no client text to compare: never a guess by our own words", "")
+    check(nopet(None, None, G) is False, "2m5. nothing readable: not", "")
 for cond in ("dead", "ghost", "mounted", "taxi", "vehicle", "eating", "drinking"):
     k, why = due(S(**{"out": False, "died": True, cond: True}))
     check(k is None and why == cond, "2l. %s: nothing (and said why)" % cond, (k, why))
@@ -153,14 +167,16 @@ if not has_pet:
     done()
 mig = MG.eval('function(e, mn, cls) return OV.sbPet(OV.sbFire(OV.sbMigrate(e, mn), mn), cls, mn) end')   # as OV.sbdb runs them
 e = mig(MG.eval('function() return { v = 2, rows = { { k = "food" }, { k = "drink" }, { ids = { 13165 } }, { k = "fire" } } } end')(), False, "HUNTER")
-check(kinds(e) == "food,drink,b13165,fire,revive,callpet", "3c. a Hunter's existing list: Revive Pet then Call Pet at its end", kinds(e))
-check(kinds(mig(e, False, "HUNTER")) == "food,drink,b13165,fire,revive,callpet", "3d. again: unchanged (one of each)", "")
+check(kinds(e) == "revive,callpet,food,drink,b13165,fire", "3c. m211 (the user's pick 1): a Hunter's existing list: Revive Pet then Call Pet at its TOP", kinds(e))
+check(kinds(mig(e, False, "HUNTER")) == "revive,callpet,food,drink,b13165,fire", "3d. again: unchanged (one of each)", "")
+e = mig(MG.eval('function() return { v = 2, rows = { { k = "food" }, { k = "revive" }, { k = "callpet" } } } end')(), False, "HUNTER")
+check(kinds(e) == "food,revive,callpet,fire", "3d2. moved down by the player: kept where they put them", kinds(e))
 e = mig(MG.eval('function() return { v = 2, rows = { { k = "food" } } } end')(), False, "MAGE")
 check(kinds(e) == "food,fire", "3e. a Mage: no pet rows", kinds(e))
 e = mig(MG.eval('function() return { v = 2, rows = { { k = "food" } } } end')(), False, None)
 check(kinds(e) == "food,fire", "3e2. the class not known yet: no pet rows", kinds(e))
 e = mig(MG.eval('function() return { v = 2, reviveOff = true, rows = { { k = "food" } } } end')(), False, "HUNTER")
-check(kinds(e) == "food,fire,callpet", "3f. Revive Pet removed by the player: not added back (Call Pet still is)", kinds(e))
+check(kinds(e) == "callpet,food,fire", "3f. Revive Pet removed by the player: not added back (Call Pet still is, on top)", kinds(e))
 e = mig(MG.eval('function() return { v = 2, callOff = true, reviveOff = true, rows = { { k = "callpet" }, { k = "food" }, { k = "callpet" } } } end')(), False, "HUNTER")
 check(kinds(e) == "callpet,food,fire", "3g. moved to the top: stays; a second Call Pet row dropped", kinds(e))
 full = MG.eval('function() local r = {}; for i = 1, 15 do r[i] = { ids = { i } } end; r[16] = { k = "fire" }; return { v = 2, rows = r } end')()
@@ -240,5 +256,11 @@ check('typ = "pet"' in ps, "4f. the step: typ pet (the snippet's no-unit spell)"
 doc = SRC[SRC.index('function OV.sbDoc()'):SRC.index('-- m72: the vitals DIAGNOSTIC')]
 check('revive = ' in doc and 'callpet = ' in doc, "4g. sbDoc: the pet rows' pictures", "")
 check('OV.petClass()' in doc, "4h. sbDoc: the pet kinds offered to a pet class only", "")
+# m211: the game's "no pet" answer heard (UI_ERROR_MESSAGE: read only), held per character until a live pet is seen
+ne = SRC[SRC.index('-- m211 NO PET'):SRC.index('-- m211 END')] if '-- m211 NO PET' in SRC and '-- m211 END' in SRC else ''
+check(ne != '' and '"UI_ERROR_MESSAGE"' in ne and 'OV.petNoPetErr(' in ne and 'GetGameMessageInfo' in ne, "4i. the no-pet error heard (its id, else its text)", "")
+for bad in ('SetBinding', 'SetCVar', 'CreateMacro', 'EditMacro', 'CastSpell', 'SetAttribute', 'UIErrorsFrame:'):
+    check(ne != '' and bad not in ne, "4j. the error is only read: no " + bad, "")
+check('petNoneBy' in ps and 'none =' in ps, "4k. petStep: the no-pet mark (kept per character) goes into the due check, cleared by a live pet", "")
 
 done()

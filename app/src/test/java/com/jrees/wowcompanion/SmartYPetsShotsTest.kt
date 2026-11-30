@@ -62,10 +62,10 @@ class SmartYPetsShotsTest {
     private val buffs = listOf(SmartYModel.Buff(1, "Aspect of the Hawk", 136076, false), SmartYModel.Buff(2, "Aspect of the Monkey", 132159, false),
         SmartYModel.Buff(3, "Aspect of the Cheetah", 132242, false), SmartYModel.Buff(4, "Trueshot Aura", 132329, false))
 
-    /** a Hunter's list as the add-on sends it after m210: the pet rows at its end, their cells and pictures */
-    private fun hunterDoc(rows: List<SmartYModel.Row> = listOf(SmartYModel.Row("food"), SmartYModel.Row("drink"),
-        SmartYModel.Row("buff", listOf(1)), SmartYModel.Row("buff", listOf(2, 3)), SmartYModel.Row("fire"),
-        SmartYModel.Row("revive"), SmartYModel.Row("callpet")), pets: Boolean = true) =
+    /** a Hunter's list as the add-on sends it after m211: the pet rows at its TOP (the user's pick), their cells and pictures */
+    private fun hunterDoc(rows: List<SmartYModel.Row> = listOf(SmartYModel.Row("revive"), SmartYModel.Row("callpet"),
+        SmartYModel.Row("food"), SmartYModel.Row("drink"), SmartYModel.Row("buff", listOf(1)), SmartYModel.Row("buff", listOf(2, 3)),
+        SmartYModel.Row("fire")), pets: Boolean = true) =
         SmartYModel.Doc(
             rows = rows, list = buffs, at = null, row = "gamemenu", pad = true, sel0 = 8,
             ops = mapOf("remove" to 24, "up" to 25, "down" to 26, "add" to 27, "addor" to 28, "out" to 29),
@@ -141,11 +141,13 @@ class SmartYPetsShotsTest {
         val shown = rows(r)
         assertTrue(shown.toString(), shown.containsAll(listOf("Revive Pet", "Call Pet")))
         assertEquals(shown.indexOf("Revive Pet") + 1, shown.indexOf("Call Pet"))
-        // a kind row: X and Up / Down, no Or (Call Pet is last: its Down greyed, no stop)
-        assertEquals(3, buttons(r, "Revive Pet").size)
-        val x = buttons(r, "Revive Pet").first()
+        assertTrue("on top", shown.indexOf("Revive Pet") < shown.indexOf("Food"))
+        // a kind row: X and Up / Down, no Or (Revive Pet is first: its Up greyed, no stop)
+        assertEquals(2, buttons(r, "Revive Pet").size)
+        assertEquals(3, buttons(r, "Call Pet").size)
+        val x = buttons(r, "Call Pet").first()
         tap(r.smartYPage.list, x.centerX(), x.centerY()); lay(r)
-        assertEquals(listOf("gamemenu" to 13, "gamemenu" to 24), sent.last())    // the 6th row: sel0 + 5, then Remove
+        assertEquals(listOf("gamemenu" to 9, "gamemenu" to 24), sent.last())     // the 2nd row: sel0 + 1, then Remove
     }
 
     @Test fun addOffersThePetRowsBack() {
@@ -183,7 +185,7 @@ class SmartYPetsShotsTest {
         assertEquals(inPage(r, rowBox(r, "Aspect of the Monkey")), r.pad.focusBox())
         // A takes it: the row's pick, Or, the spell's taps; the cursor back on the row's Or
         press(r, "PAD1")
-        assertEquals(listOf("gamemenu" to 10, "gamemenu" to 28, "spells" to 30, "spells" to 31), sent.last())
+        assertEquals(listOf("gamemenu" to 12, "gamemenu" to 28, "spells" to 30, "spells" to 31), sent.last())   // the 5th row: sel0 + 4
         assertFalse(rows(r).contains("Cancel"))
         assertEquals(inPage(r, buttons(r, "Aspect of the Hawk")[1]), r.pad.focusBox())
         // Cancel: the same way back
