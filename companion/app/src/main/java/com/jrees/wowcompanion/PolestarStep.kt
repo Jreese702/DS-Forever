@@ -20,7 +20,16 @@ class PolestarStep(val title: String?, val words: String?, val kind: String?, va
                    val itemId: Int = 0, val itemHeld: Boolean = false, val itemIcon: Int = 0, val itemName: String? = null,
                    /** pk1 (the user, 2026-11-12: "we need to make a way to skip a polestar objective"): the add-on can skip Polestar's
                     *  step (Map.lua's sk), and how many skips Previous can still undo (its u) */
-                   val skip: Boolean = false, val undo: Int = 0) {
+                   val skip: Boolean = false, val undo: Int = 0,
+                   /** ps7 (the user, 2026-12-01, test 1550: "I REALLY had when we have it like sort of minimized with no objective
+                    *  during something thats like "Accept this quest""): Map.lua's a = the step's ONE terse line of what to do
+                    *  ("Accept from <NPC>", "Turn in to <NPC>", "Kill Cave Yeti 3/10", Polestar's own words for the rest), qt = an
+                    *  accept / turn-in's quest title; null from an older add-on */
+                   val action: String? = null, val questTitle: String? = null) {
+    /** ps7: the card's title - an accept / turn-in's quest, else the step's title, else the goal's words */
+    val cardTitle: String? get() = questTitle ?: title ?: words
+    /** ps7: the card's one line - the terse action, else the goal's words (once: never the title again) */
+    val cardLine: String? get() = (action ?: words)?.takeIf { it != cardTitle }
     /** the step has a spot of its own (Polestar's waypoint): map, x, y */
     val hasLoc: Boolean get() = map != 0 && !x.isNaN() && !y.isNaN()
     /** ps4: its world spot is known */
@@ -31,9 +40,9 @@ class PolestarStep(val title: String?, val words: String?, val kind: String?, va
     fun useLine(): String = "Use " + (itemName ?: "the item")
     /** pk3: the same step with [n] skips left to undo (a pskip answer's count, before the next step doc) */
     fun withUndo(n: Int): PolestarStep = PolestarStep(title, words, kind, quest, map, x, y, wx, wy, cont, itemId, itemHeld, itemIcon,
-        itemName, skip, n.coerceAtLeast(0))
+        itemName, skip, n.coerceAtLeast(0), action, questTitle)
     /** what the row's change check compares (words and the item's state) */
-    fun sig(): String = "$title|$words|$itemId|$itemHeld"
+    fun sig(): String = "$title|$words|$itemId|$itemHeld|$action|$questTitle"
 
     /** ps4: where the guidance goes for a held step ([guide]) */
     sealed class Guide {
@@ -61,7 +70,8 @@ class PolestarStep(val title: String?, val words: String?, val kind: String?, va
                 if (loc && d.has("c")) d.optInt("c") else null,
                 itemId = d.optInt("it", 0).coerceAtLeast(0), itemHeld = d.optBoolean("ih", false),
                 itemIcon = d.optInt("ic", 0).coerceAtLeast(0), itemName = d.optString("itn", "").ifEmpty { null },
-                skip = d.optBoolean("sk", false), undo = d.optInt("u", 0).coerceAtLeast(0))
+                skip = d.optBoolean("sk", false), undo = d.optInt("u", 0).coerceAtLeast(0),
+                action = d.optString("a", "").ifEmpty { null }, questTitle = d.optString("qt", "").ifEmpty { null })
         }
 
         /**

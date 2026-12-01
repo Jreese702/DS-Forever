@@ -4188,9 +4188,9 @@ class MapView(context: Context) : View(context) {
     /** Previous can be pressed now (a skip is left to undo) */
     fun polestarCanPrev(): Boolean = PolestarSkip.canPrev(psShown(), psStep)
     /** Polestar's step as shown on the light blue row (its title, else its goal's words), or null when there is none */
-    fun polestarTitle(): String? = if (psShown()) psStep?.let { it.title ?: it.words } else if (psChoose()) Tr.t(PolestarTab.CHOOSE_PATH) else null
-    /** the goal's words under it (null when the same as the title, or none) */
-    fun polestarWords(): String? = if (psShown()) psStep?.let { st -> st.words?.takeIf { it != st.title } } else if (psChoose()) psGuide?.title else null
+    fun polestarTitle(): String? = if (psShown()) psStep?.cardTitle else if (psChoose()) Tr.t(PolestarTab.CHOOSE_PATH) else null
+    /** the goal's words under it (null when the same as the title, or none); ps7: the step's terse line of what to do */
+    fun polestarWords(): String? = if (psShown()) psStep?.cardLine else if (psChoose()) psGuide?.title else null
     /** one press: Skip, or Previous ([prev]); nothing when it cannot be pressed now. True = the tap went */
     fun polestarSkip(prev: Boolean): Boolean {
         if (if (prev) !polestarCanPrev() else !polestarCanSkip()) return false
@@ -4260,7 +4260,9 @@ class MapView(context: Context) : View(context) {
         val st = psStep ?: return null
         val q = psMerged()
         val base = if (q > 0) (tracked.firstOrNull { it.optInt("id", 0) == q } ?: questById[q])?.let { cardFor(it) } else null
-        val ct = PolestarMerge.content(if (base != null) q else 0, st.title, st.words, base?.title, base?.objectives ?: emptyList())
+        // ps7 (the user, 2026-12-01: "minimized with no objective during something thats like "Accept this quest""): an unmerged step
+        // reads its quest (an accept / turn-in) over its one terse line ("Accept from <NPC>"), never the step's words alone
+        val ct = PolestarMerge.content(if (base != null) q else 0, st.cardTitle, st.cardLine, base?.title, base?.objectives ?: emptyList())
             ?: return null
         // ps4 (the user, 2026-11-11: "My current polestar objective does not give any direction on where to go"): an item-started
         // quest with the item in the bags reads "Use <item>" with its icon, and Y's glyph once PadMap has armed it on Y (m132)
@@ -4268,7 +4270,7 @@ class MapView(context: Context) : View(context) {
             UiKit.QuestCard(ct.title, base.level, psBlue, ct.lines, turnIn = base.turnIn, number = base.number, focused = true,
                 item = base.item)
         else if (st.useItem)
-            UiKit.QuestCard(st.title ?: st.useLine(), 0, psBlue, listOf(st.useLine() to false), focused = psHolds(),
+            UiKit.QuestCard(st.questTitle ?: st.title ?: st.useLine(), 0, psBlue, listOf(st.useLine() to false), focused = psHolds(),
                 useIcon = st.itemIcon, useGlyph = if (psHolds() && qitemArmed == st.itemId) glyph("y") else null)
         else UiKit.QuestCard(ct.title, 0, psBlue, ct.lines, focused = psHolds())
         cards[MapList.POLESTAR] = card

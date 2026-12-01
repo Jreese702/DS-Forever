@@ -3081,7 +3081,8 @@ end
 -- tracker list that has the polestar objective". Read only: Polestar's live guide step (Engine.GetLiveStep / GetStepView: the step's
 -- title) and its waypoint (Engine.GetWaypoint: the goal the arrow leads to, its words, kind, map and point on Polestar's 0-100 scale)
 -- go to the app as {"type":"pstep", t, g, k, q, m, x, y} (x / y 0..1), or {"type":"pstep", none = true} when Polestar has no step
--- (ps3: a step with no spot of its own: {t, g, k, q, nl = true}, no m / x / y; ps4: an item-started quest's accept adds it / ih / ic / itn);
+-- (ps3: a step with no spot of its own: {t, g, k, q, nl = true}, no m / x / y; ps4: an item-started quest's accept adds it / ih / ic / itn;
+-- ps7: a = the card's terse line of what to do, qt = an accept / turn-in's quest title, WC.pstep.action below);
 -- sent when it changes and every 15 s. Nothing of Polestar or the game is changed.
 -- ps2 (the user, 2026-11-11: "should probably be the default selection if its enabled when logging in"): every pstep carries b, this
 -- login's stamp (time() when this file loaded: a new one at each login and /reload; not part of sig), so the app picks the light blue
@@ -3095,13 +3096,14 @@ function WC.pstep.read()
     if not okW or type(wp) ~= "table" or type(wp.map) ~= "number" or type(wp.x) ~= "number" or type(wp.y) ~= "number" then
         return WC.pstep.noLoc(E)
     end
-    local title, quest
+    local title, quest, act, qt
     if type(E.GetStepView) == "function" and type(wp.stepIndex) == "number" then
         local okV, v = pcall(E.GetStepView, wp.stepIndex)
         if okV and type(v) == "table" then
             title = type(v.title) == "string" and v.title or nil
             local gv = type(v.goals) == "table" and type(wp.goalIndex) == "number" and v.goals[wp.goalIndex] or nil
             if type(gv) == "table" and type(gv.quest) == "number" then quest = gv.quest end
+            act, qt = WC.pstep.action(gv)                               -- ps7: the terse line, an accept / turn-in's quest title
         end
     end
     -- ps4 (the user, 2026-11-11: "Okay now I actually do have a polestar objective that is not in my bag and not telling me where to
@@ -3133,8 +3135,37 @@ function WC.pstep.read()
     return {
         t = title, g = type(wp.label) == "string" and wp.label or nil, k = type(wp.kind) == "string" and wp.kind or nil, q = quest,
         m = m, x = math.floor(x * 100 + 0.5) / 10000, y = math.floor(y * 100 + 0.5) / 10000,
-        wx = wx, wy = wy, c = c, fr = wp.f ~= nil and tostring(wp.f) or nil,
+        wx = wx, wy = wy, c = c, fr = wp.f ~= nil and tostring(wp.f) or nil, a = act, qt = qt,
     }
+end
+-- ps7 (the user, 2026-12-01, test 1550: "I REALLY had when we have it like sort of minimized with no objective during something
+-- thats like "Accept this quest""): the card's ONE line of what to do, terse, for every step kind, from Polestar's own goal row
+-- (Engine.GetStepView's goals: t, text, npcName, subject / subjectKind, progress, status). An accept reads "Accept from <NPC>" and a
+-- turn-in "Turn in to <NPC>" (Polestar's own text names only the quest, the card's title then: qt); every other kind is Polestar's
+-- own words (its goalText: "Talk to X", "Go to X", "Fly to X", "Use X", "Kill X", "Collect X from Y", ...), with the count still to
+-- make ("Kill Cave Yeti 3/10") when Polestar tracks it as progress. Plain values only (WC.isPlain); nil when there is nothing plain.
+-- Returns the line and, for an accept / turn-in, the quest's title. Read only.
+function WC.pstep.action(gv)
+    if type(gv) ~= "table" then return nil end
+    local function plain(s)
+        if type(s) ~= "string" or s == "" then return nil end
+        if WC.isPlain and not WC.isPlain(s) then return nil end
+        return s
+    end
+    local t = gv.t
+    local who = plain(gv.npcName)
+    local qt = (t == "accept" or t == "turnin") and gv.subjectKind == "quest" and plain(gv.subject) or nil
+    local line
+    if t == "accept" then line = who and ("Accept from " .. who) or plain(gv.text)
+    elseif t == "turnin" then line = who and ("Turn in to " .. who) or plain(gv.text)
+    else line = plain(gv.text) end
+    local p = gv.progress
+    if line and type(p) == "table" and gv.status ~= "done" and type(p.cur) == "number" and type(p.max) == "number" and p.max > 1
+        and (not WC.isPlain or (WC.isPlain(p.cur) and WC.isPlain(p.max))) then
+        local n = math.floor(p.cur) .. "/" .. math.floor(p.max)
+        if not line:find(n, 1, true) then line = line .. " " .. n end
+    end
+    return line, qt
 end
 -- ps3 (the user, 2026-11-11: "The polestar tracked quest went missing from my quests"): a step with no fixed spot (talk / use / train /
 -- recruit goals) has no waypoint (Engine.GetWaypoint nil) while Polestar still guides it, so the light blue row went away. Such a step
@@ -3174,6 +3205,7 @@ function WC.pstep.noLoc(E)
     if title and WC.isPlain and not WC.isPlain(title) then title = nil end
     if not title and not words then return { none = true } end       -- (nothing to show: the row would have no words)
     local d = { t = title, g = words, k = pick and type(pick.t) == "string" and pick.t or nil, q = quest, nl = true }
+    d.a, d.qt = WC.pstep.action(pick)                                    -- ps7
     WC.pstep.starter(d, pick)
     return d
 end
@@ -3352,10 +3384,10 @@ function WC.pstep.tick()
     if not d.none then pcall(WC.pskip.listen); local okS, sk, u = pcall(WC.pskip.state); if okS and sk then d.sk, d.u = true, u end end
     local sig = d.none and "none" or table.concat({ d.t or "", d.g or "", d.k or "", tostring(d.q or 0),
         tostring(d.m or "nl"), tostring(d.x or ""), tostring(d.y or ""), tostring(d.it or ""), tostring(d.ih or ""),
-        tostring(d.sk or ""), tostring(d.u or "") }, "|")
+        tostring(d.sk or ""), tostring(d.u or ""), d.a or "", d.qt or "" }, "|")
     if sig ~= P.sig or GetTime() - P.sentAt > 15 then
         P.sig, P.sentAt = sig, GetTime()
-        d.type, d.v = "pstep", "ps6"
+        d.type, d.v = "pstep", "ps7"                                     -- ps7: a / qt (WC.pstep.action)
         if P.boot ~= 0 then d.b = P.boot end
         pcall(function() WC.send(WC.encode(d)); WC.push() end)
     end
