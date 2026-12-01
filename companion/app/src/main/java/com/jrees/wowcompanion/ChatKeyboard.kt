@@ -44,6 +44,9 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
     var onText: (String) -> Unit = {}
     var onSend: () -> Unit = {}
     var onClose: () -> Unit = {}
+    /** Interact i177: true only while [onClose] runs from the voice page's own cancel (a field opened on it); a box can then drop it */
+    var closingFromVoice = false
+        private set
     /** the Quick chat key: the room turns to quick chat */
     var onSwap: () -> Unit = {}
     /** the height the room gives the board at rest (the input screen fills the room: UI Art's SHEET_chat_input); 0 = its own */
@@ -436,7 +439,7 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
                 Voice.Act.Close -> {
                     val back = voiceFromKeys
                     endSheet(); DiagLog.event("voice", s.logLine("cancel"))
-                    if (!back) onClose()
+                    if (!back) { closingFromVoice = true; try { onClose() } finally { closingFromVoice = false } }
                 }
                 Voice.Act.AskMic -> askMic(s)
                 Voice.Act.UseOnline -> { Settings.voiceTyping = Voice.Mode.ONLINE; DiagLog.event("voice", "online voice picked") }
