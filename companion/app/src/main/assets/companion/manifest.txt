@@ -3,7 +3,7 @@ set 443
 9dcab72be984c5bad44960ea66ffa394  WowCompanion/Bags.lua
 46f82d8e20a3c731f5f0b8983c8d2820  WowCompanion/Chat.lua
 737413c5fe597fe3a9182316cea7ad04  WowCompanion/Coords.lua
-a66c7fb9bc82ff27377da91fa98e3fe9  WowCompanion/Core.lua
+82072f27e3ef8dd1cc6c24394b7a07cd  WowCompanion/Core.lua
 01f00d72f7bd444422c0724aa84069df  WowCompanion/Harvest.lua
 39172bd1a7b5acbd78860a90b20d0359  WowCompanion/Map.lua
 4ed262b33e624e55e68fb4c82b620ac8  WowCompanion/MapArt.lua
