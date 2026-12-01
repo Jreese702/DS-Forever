@@ -40,7 +40,7 @@ def parse_pins(text):
         nxt = re.search(r'\n    (?:val|var|/\*\*) ', text[start:])
         body = text[start:start + nxt.start()] if nxt else text[start:]
         g = lambda k: (re.search(k + r'\s*=\s*"([^"]*)"', body) or [None, None])[1]
-        addon = {"name": m.group(1), "id": g("id"), "title": g("title"), "repo": g("repo") or "", "version": g("version"), "pkgs": []}
+        addon = {"name": m.group(1), "id": g("id"), "title": g("title"), "repo": g("repo") or "", "version": g("version"), "held": g("held"), "pkgs": []}
         # each Pkg( with the Module id before it (none = the core) and its follow("tag prefix", "asset prefix") after it
         pk = list(re.finditer(r'Pkg\("([^"]+)",\s*"([^"]+)",\s*([\d_]+)L,\s*"([0-9a-f]{64})"', body))
         for i, p in enumerate(pk):
@@ -152,7 +152,10 @@ def check(text, get=github):
                 continue
             lic = get("/repos/%s/license?ref=%s" % (a["repo"], urllib.parse.quote(n["tag"], safe=""))) or {}
             row["license"] = ((lic.get("license") or {}).get("spdx_id") or "none") + (" (%s)" % lic.get("path") if lic.get("path") else "")
-            if vkey(n["version"]) > vkey(re.findall(V, p["tag"])[-1]):
+            if vkey(n["version"]) > vkey(re.findall(V, p["tag"])[-1]) and a["held"]:
+                # the user keeps this add-on on its pin for good (Spoken, 2026-11-30: newer versions bring new AI voices)
+                row["state"] = "HELD on the pin by the user (%s); newer on GitHub: %s, do not bump" % (a["held"], n["version"])
+            elif vkey(n["version"]) > vkey(re.findall(V, p["tag"])[-1]):
                 row["state"] = "NEWER: %s" % n["version"]
                 if not re.fullmatch("[0-9a-f]{64}", n["sha256"] or ""):
                     row["state"] += " (no GitHub digest: download and hash it yourself before pinning)"
