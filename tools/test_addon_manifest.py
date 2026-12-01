@@ -43,7 +43,7 @@ for line in lines[1:]:
         md5, path = line.split("  ", 1)
         listed[path] = md5
 for rel in ("WowCompanion/Bags.lua", "WowCompanionHub/Hub.lua", "WowCompanionInteract/Interact.lua", "WowCompanionSpells/PadMap.lua",
-            "WowCompanion/Map.lua"):
+            "WowCompanion/Map.lua", "WowCompanionSpells/PadTabCtl.lua"):
     check(listed.get(rel) == hashlib.md5((ADDONS / rel).read_bytes()).hexdigest(), "c. %s's md5 is listed" % rel)
 
 
@@ -55,6 +55,7 @@ check('local HV = "hub84"' in src("WowCompanionHub/Hub.lua"), "d. Hub hub78 (fea
 check('local PV = "m216"' in src("WowCompanionSpells/PadMap.lua"), "d. PadMap m197 (the 1531 merge of feat/hold-cast's rebuild m194 / m195; m196 = the 1530 merge of test 1529, above feat/hold-cast's m194 / m195: both m192s and 1528b's m193 kept; m191 = the 1528 merge of feat/top-castbar's, feat/smarty-campfire's and feat/hold-cast's m190s)")
 check('local IV = "i178"' in src("WowCompanionInteract/Interact.lua"), "d. Interact i178 (i177: Send Mail keeps a box's typed words; i178: the To box's names for the app's chips)")
 check('d.type, d.v = "pstep", "ps8"' in src("WowCompanion/Map.lua"), "d. Map pstep ps8 (fix/polestar-step: ps7 the card's terse line a and an accept / turn-in's quest title qt; ps8 lb, the live step while Polestar looks back)")
+check('local CV = "p66"' in src("WowCompanionSpells/PadTabCtl.lua"), "d. PadTabCtl p66 (fix/bind-lr-tabs: L / R step the Controller room's chooser tabs while it is open)")
 check("-- bags-cur1 " in src("WowCompanion/Bags.lua"), "d. Bags bags-cur1 (issue 640: the grid's move counter ctl.mv; bags-kit6 before it)")
 
 print("\n%d failure(s)" % len(FAILS))

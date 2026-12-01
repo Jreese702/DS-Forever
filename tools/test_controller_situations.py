@@ -25,6 +25,10 @@ Proven here:
   h THE BIND BOX's Party mode situation (Book b71): 39, 38 then 4 = its controller: A / X / Y (ZL / ZR held) put the spell on Party
     mode's slot (partyBy), the D-pad / ZL + ZR locked (one red pulse), an item refused "spells"; 39, 38 then 5 = its bar: A puts on the
     party layer, locked while Bar in Party mode is off; bf-off leaves it; 39 alone + 38 is still the rank-up pick;
+  i PadTabCtl p66 (the user on test 1550: "when binding a spell L and R should shift to the new bottom tabs until a spell is selected,
+    after leaving that menu then it can return to the top tabs"): with the chooser open LB / RB (and the app's LB tap, touchShoulder)
+    step ITS tabs, no wrap, the room's situation kept, from the rows or the tab row; a spell put or B closes it and LB / RB step the
+    situations again; a box over it takes no LB / RB; Party mode's one-list chooser keeps the room's LB / RB;
 plus no spied call (no SetBinding, SaveBindings, macro, CVar or bar write). Needs lupa. Exit code 1 on any failure."""
 import json
 import os
@@ -186,7 +190,7 @@ def party_on(L, on=True):
 
 # ================================================================ a. versions, the note, no trace
 check('local CBV = "cb19"' in BLOCK and "cb15 THE PARTY MODE LAYER" in AB, "a. ActionBar cb16 (cb15's header note kept)")
-check('local CV = "p65"' in SRC["padtabctl"] and "p56 SITUATIONS FIRST" in SRC["padtabctl"], "a. PadTabCtl p56 and its note")
+check('local CV = "p66"' in SRC["padtabctl"] and "p56 SITUATIONS FIRST" in SRC["padtabctl"], "a. PadTabCtl p56 and its note")
 check('local BV = "b92"' in SRC["book"] and "b71 SITUATIONS FIRST" in SRC["book"], "a. Book b71 and its note")
 code = "\n".join(l.split("--", 1)[0] for l in BLOCK.splitlines())
 check(not re.search(r'(?<![\w.:])SetBinding\s*\(', code) and 'SaveBindings' not in code and 'CreateMacro' not in code
@@ -490,6 +494,88 @@ n0 = B.eval('WowCompanion.rankUpN or 0')
 B.execute('WowCompanion.pad.rows["padtab"].handler(nil, 38)')
 check(sctl(B).get('mode') == 'bind', "h. 38 alone (no pick before it): still the rank-up pick, nothing of the box")
 clean(B, "h")
+
+# ================================================================ i. PadTabCtl p66: L / R step the CHOOSER's tabs while it is open
+# (the user on test 1550, 2026-12-01: "when binding a spell L and R should shift to the new bottom tabs until a spell is selected, after
+# leaving that menu then it can return to the top tabs")
+check("p66 L / R STEP THE CHOOSER'S TABS" in SRC["padtabctl"], "i. PadTabCtl p66 and its note")
+I = boot()
+I.execute('WowCompanion.padTabCtl.enter("tabs")')
+press(I, "PADDDOWN", "PADDDOWN", "PADDDOWN")
+I.execute('WowCompanion.padTabCtl.touchPos(4)')
+check(ctl(I).get('focus') == 'buttons' and ctl(I).get('view') == 'normal', "i. on Out of combat's buttons", ctl(I))
+press(I, "PAD1")
+ch = ctl(I).get('chooser') or {}
+check(ch.get('list') == 'spells' and ctl(I).get('view') == 'normal', "i. A: the chooser on Spells", ctl(I))
+lists = []
+for _ in range(5):
+    press(I, "PADRSHOULDER")
+    lists.append((ctl(I).get('chooser') or {}).get('list'))
+check(lists == ['general', 'professions', 'extra', 'macros', 'macros'],
+      "i. RB steps the chooser's tabs (Spells > General > Professions > Extra > Macros), no wrap", lists)
+c = ctl(I)
+check(c.get('view') == 'normal' and c.get('top') == 'normal' and c.get('focus') == 'buttons',
+      "i. ... the room's situation unchanged (Out of combat), the chooser still open", c)
+press(I, "PADLSHOULDER")
+check((ctl(I).get('chooser') or {}).get('list') == 'extra', "i. LB: the chooser's tab before (Extra)")
+I.execute('WowCompanion.padTabCtl.touchShoulder(-1)')
+ch = ctl(I).get('chooser') or {}
+check(ch.get('list') == 'professions' and ch.get('row') == 1 and ctl(I).get('view') == 'normal',
+      "i. the app's LB tap (padtab 9 -> touchShoulder): the chooser's tab before too, its first row", ch)
+for _ in range(4):
+    press(I, "PADLSHOULDER")
+check((ctl(I).get('chooser') or {}).get('list') == 'spells' and ctl(I).get('view') == 'normal',
+      "i. LB stops at Spells (no wrap), the room's tab untouched", ctl(I))
+press(I, "PADDUP")
+check((ctl(I).get('chooser') or {}).get('tabs') is True, "i. Up from the first row: the cursor on the chooser's tab row")
+press(I, "PADRSHOULDER")
+ch = ctl(I).get('chooser') or {}
+check(ch.get('list') == 'general' and ch.get('tabs') is True, "i. RB from the tab row: the next tab, the cursor stays on the row", ch)
+press(I, "PADLSHOULDER", "PADDDOWN")
+check((ctl(I).get('chooser') or {}).get('tabs') is None, "i. back on Spells' rows")
+# a spell selected: the chooser closes, LB / RB are the room's situations again
+press(I, "PAD1")
+c = ctl(I)
+check(c.get('chooser') is None and c.get('box') is None and c.get('note') == 'put', "i. A on a spell: put, the chooser closed", c)
+press(I, "PADRSHOULDER")
+check(ctl(I).get('view') == 'combat', "i. after the pick RB is the room's again: In combat", ctl(I).get('view'))
+press(I, "PADLSHOULDER")
+check(ctl(I).get('view') == 'normal', "i. ... LB: Out of combat")
+# B (cancel): the same
+I.execute('WowCompanion.padTabCtl.touchPos(4)')
+press(I, "PAD1")
+check(ctl(I).get('chooser') is not None, "i. the chooser again (Change)")
+press(I, "PADRSHOULDER")
+check((ctl(I).get('chooser') or {}).get('list') == 'general' and ctl(I).get('view') == 'normal', "i. RB: its General tab")
+press(I, "PAD2")
+check(ctl(I).get('chooser') is None and ctl(I).get('focus') == 'buttons', "i. B: the chooser closed, the page")
+press(I, "PADRSHOULDER")
+check(ctl(I).get('view') == 'combat', "i. after B RB is the room's again: In combat", ctl(I).get('view'))
+I.execute('WowCompanion.padTabCtl.touchShoulder(-1)')
+check(ctl(I).get('view') == 'normal', "i. ... and the app's LB tap: Out of combat")
+# a box over the chooser (its "full" / Replace / Make asks): LB / RB do nothing there, the box waits
+I.execute('WowCompanion.padTabCtl.touchPos(4)')
+press(I, "PAD1")
+check(ctl(I).get('chooser') is not None, "i. A on the filled button: Change (the chooser)")
+I.execute('WowCompanion.padTabCtl.state().box = { kind = "full" }')
+press(I, "PADRSHOULDER", "PADLSHOULDER")
+I.execute('WowCompanion.padTabCtl.touchShoulder(1)')
+c2 = {"box": I.eval('WowCompanion.padTabCtl.state().box and WowCompanion.padTabCtl.state().box.kind'),
+      "view": I.eval('WowCompanion.padTabCtl.state().view'), "list": I.eval('WowCompanion.padTabCtl.state().chooser.list')}
+check(c2 == {"box": "full", "view": "normal", "list": "spells"},
+      "i. a box up: LB / RB / the app's tap do nothing (the box waits, the chooser's tab and the room's kept)", c2)
+press(I, "PAD2", "PAD2")
+check(ctl(I).get('chooser') is None and ctl(I).get('box') is None, "i. B, B: the box, then the chooser closed")
+# Party mode's one-list chooser keeps the room's LB / RB
+I.execute('WowCompanion.padTabCtl.leave(); WowCompanion.padTabCtl.enter("tabs")')
+press(I, "PADRSHOULDER", "PADRSHOULDER")
+check(ctl(I).get('view') == 'party', "i. Party mode")
+I.execute('WowCompanion.padTabCtl.state().chooser = { list = "party", row = 1 }')
+press(I, "PADLSHOULDER")
+check(ctl(I).get('view') == 'combat' and ctl(I).get('chooser') is None,
+      "i. Party mode's chooser (one list, no tabs): LB the room's tab before, as before", ctl(I))
+check(I.eval('#VIOL') == 0 and I.eval('#SNIPERR') == 0 and list(I.eval('ERRS').values()) == [],
+      "i: no lockdown breach, no snippet error (the put is the game's own PlaceAction road)", (I.eval('VIOL[1]'), I.eval('SNIPERR[1]')))
 
 print("%d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)
