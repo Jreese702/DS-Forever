@@ -57,7 +57,7 @@ def part_a():
     print("\n-- A the channel (Book b91 / PadMap m210)")
     pm_src = src("WowCompanionSpells", "PadMap.lua")
     bk_src = src("WowCompanionSpells", "Book.lua")
-    chk("A0. PadMap m210, Book b91 and their notes", 'local PV = "m214"' in pm_src and "m210 SINGLE SCREEN MODE'S LAYOUT EDITOR" in pm_src
+    chk("A0. PadMap m210, Book b91 and their notes", 'local PV = "m215"' in pm_src and "m210 SINGLE SCREEN MODE'S LAYOUT EDITOR" in pm_src
         and 'local BV = "b92"' in bk_src and "b91 SINGLE SCREEN MODE'S LAYOUT EDITOR" in bk_src)
     W = tep.tct.boot()
     pm = 'WowCompanion.padMap'
