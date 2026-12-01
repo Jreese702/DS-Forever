@@ -108,6 +108,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         object Search : Fk()
         /** a main card's Forget button (add-on p23) */
         data class Forget(val id: Int) : Fk()
+        /** LevelSmith's guide card at the top of the recipe list (add-on LevelSmith_DSForever) */
+        object Guide : Fk()
     }
     private var focus: Fk? = null
     private var lastRow: Fk? = null
@@ -366,6 +368,24 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         }
     }
 
+    /**
+     * LEVELSMITH'S PICK (add-on LevelSmith_DSForever, `{"type":"lspick"}`): the player clicked a recipe in LevelSmith on the top screen.
+     * On the Thor the recipe that gets crafted is the one chosen here (Create acts on it), so the room chooses it too: the open
+     * profession's page (else the page shown), that recipe chosen (by id, else by name), the list scrolled to it. Nothing is crafted.
+     */
+    fun pickFromLevelSmith(rid: Int, name: String?) {
+        val id = ProfessionsStore.overview?.open?.takeIf { it != 0 } ?: viewed
+        if (id == 0) return
+        val book = ProfessionsStore.book(id) ?: return
+        val r = book.recipe(rid) ?: name?.let { n -> book.recipes.firstOrNull { it.name.equals(n, ignoreCase = true) } } ?: return
+        if (viewed != id) goTo(id)
+        // a filter or search that hides it would leave it chosen but off the list: clear them
+        if (rows(book).none { it is M.Row.Item && it.recipe.id == r.id }) { search.setText(""); onlyMakeable = false; onlySkillUp = false }
+        choose(book, r.id)
+        focus = Fk.Rec(r.id); lastRow = focus
+        board.postDelayed({ keepInView(); board.invalidate() }, 60)
+    }
+
     /** the no-action tap that makes the addon select the recipe on screen; at most one every 2 s per recipe */
     private fun syncSelection() {
         if (!isShown || viewed == 0) return
@@ -485,7 +505,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             when (f) {
                 is Fk.Btn -> {}                                        // professionButton(chosen) draws the game's own glow
                 is Fk.Tab -> {}                                        // LATER 19: the tab draws its own cursor (sideTab cursor)
-                is Fk.Head, is Fk.Rec -> { c.save(); c.clipRect(listBox); UiKit.focus(c, n.r); c.restore() }
+                is Fk.Head, is Fk.Rec, Fk.Guide -> { c.save(); c.clipRect(listBox); UiKit.focus(c, n.r); c.restore() }
                 is Fk.Track -> { c.save(); c.clipRect(detailBox); UiKit.focus(c, n.r); c.restore() }
                 Fk.Search -> {}                                        // drawn over the search box itself (dispatchDraw)
                 else -> UiKit.focus(c, n.r)
@@ -698,6 +718,9 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             var y = 160f - listScroll
             var prevItem = false
             val folds = collapsed.getOrPut(book.id) { HashSet() }
+            val guide = M.guideFor(ProfessionsStore.guide, profession(book.id), ProfessionsStore.who)
+            val guideRec = M.guideRecipe(guide, book)
+            if (guide != null) y += drawGuide(c, book, guide, guideRec, recipe, y) + 8f
             for (row in rows) when (row) {
                 is M.Row.Header -> {
                     if (prevItem) y += 6f                                     // 6 px after a category's last recipe
@@ -714,6 +737,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                     val box = RectF(12f, y, SPLIT - 20f, y + 96f)
                     val r = row.recipe
                     UiKit.listLine(c, box, r.id == recipe?.id)
+                    if (r.id == guideRec?.id) c.drawRect(box.left + 4f, box.top + 12f, box.left + 10f, box.bottom - 12f, guideMark)
                     UiKit.slot(c, Icons.get(r.icon), box.left + 18f, box.top + 16f, 64f)
                     var nameRight = box.right - 20f
                     if (row.canMake > 0) {
@@ -743,6 +767,54 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 val p = UiKit.bodyPaint(26f, Theme.dim).apply { textAlign = Paint.Align.CENTER }
                 c.drawText(Tr.t(if (book.recipes.isEmpty()) "No recipes" else "Nothing matches"), SPLIT / 2f, 380f, p)
             }
+        }
+
+        private val guideMark = Paint().apply { style = Paint.Style.FILL }
+
+        /**
+         * LEVELSMITH'S CARD (add-on LevelSmith_DSForever): what to craft next, what is still missing, the next training. A tap or A
+         * chooses its recipe in the list (the detail and Create then work as for any row); one not in the book says why at the foot.
+         * Returns its height.
+         */
+        private fun drawGuide(c: Canvas, book: M.Book, g: M.Guide, gr: M.Recipe?, recipe: M.Recipe?, y: Float): Float {
+            val lines = M.guideLines(g)
+            val h = 96f + (if (lines.mats != null) 32f else 0f) + (if (lines.train != null) 32f else 0f)
+            val box = RectF(12f, y, SPLIT - 20f, y + h)
+            guideMark.color = Theme.gold
+            UiKit.listLine(c, box, gr != null && gr.id == recipe?.id)
+            c.drawRect(box.left + 4f, box.top + 8f, box.left + 10f, box.bottom - 8f, guideMark)
+            val x = box.left + 26f; val w = box.right - 20f - x
+            val ph = UiKit.bodyPaint(21f, Theme.gold)
+            c.drawText(fit(lines.head, ph, w), x, box.top + 34f, ph)
+            val pm = fitted(lines.main, UiKit.bodyPaint(28f, if (g.done) Theme.dim else Theme.text), w, 21f)
+            c.drawText(fit(lines.main, pm, w), x, box.top + 70f, pm)
+            var ly = box.top + 70f
+            lines.mats?.let { t ->
+                ly += 32f
+                val p = UiKit.bodyPaint(22f, if (lines.matsShort) Color.rgb(255, 120, 100) else Theme.dim)
+                c.drawText(fit(t, p, w), x, ly, p)
+            }
+            lines.train?.let { t ->
+                ly += 32f
+                val p = UiKit.bodyPaint(22f, if (lines.trainNow) Theme.gold else Theme.dim)
+                c.drawText(fit(t, p, w), x, ly, p)
+            }
+            val act = {
+                if (gr != null) choose(book, gr.id)
+                else {
+                    message = when {
+                        g.done -> "LevelSmith: route complete"
+                        !g.learned -> "Learn it first" + (g.get?.let { ": $it" } ?: "")
+                        else -> "Not in this list yet: open ${book.name} in the game"
+                    }
+                    messageAt = SystemClock.uptimeMillis()
+                    postInvalidateDelayed(MESSAGE_MS + 50)
+                }
+                invalidate()
+            }
+            addListHit(box, act)
+            nav(Fk.Guide, box, act, y + listScroll - 160f, h)
+            return h
         }
 
         private fun addListHit(r: RectF, act: () -> Unit) {
@@ -1163,7 +1235,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
     private fun firstTarget(): Fk? {
         val nav = board.nav
         return if (viewed == 0) nav.firstOrNull { it.key is Fk.Btn }?.key
-        else (nav.firstOrNull { it.key is Fk.Head || it.key is Fk.Rec }
+        else (nav.firstOrNull { it.key == Fk.Guide || it.key is Fk.Head || it.key is Fk.Rec }
             ?: nav.firstOrNull { it.key == Fk.All } ?: nav.firstOrNull { it.key == Fk.Create })?.key
     }
 
@@ -1179,7 +1251,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
     private fun move(dx: Int, dy: Int) {
         val nav = board.nav
         val f = focus ?: return
-        val rows = nav.filter { it.key is Fk.Head || it.key is Fk.Rec }
+        val rows = nav.filter { it.key == Fk.Guide || it.key is Fk.Head || it.key is Fk.Rec }
         fun has(k: Fk) = nav.any { it.key == k }
         fun toFoot() { focus = listOf(Fk.All, Fk.Create).firstOrNull { has(it) } ?: f }
         fun toRows() { focus = lastRow?.takeIf { has(it) } ?: rows.firstOrNull()?.key ?: f }
@@ -1223,7 +1295,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 dy < 0 -> toTabs()
                 dx > 0 -> if (has(Fk.Track)) focus = Fk.Track
             }
-            is Fk.Head, is Fk.Rec -> {
+            is Fk.Head, is Fk.Rec, Fk.Guide -> {
                 val i = rows.indexOfFirst { it.key == f }
                 when {
                     dy < 0 && i == 0 && has(Fk.Search) -> { lastRow = f; focus = Fk.Search }
@@ -1246,7 +1318,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             }
             Fk.Create -> when { dx < 0 && has(Fk.Count) -> focus = Fk.Count; dy < 0 -> toRows() }
         }
-        if (focus is Fk.Head || focus is Fk.Rec) lastRow = focus
+        if (focus is Fk.Head || focus is Fk.Rec || focus == Fk.Guide) lastRow = focus
         keepInView()
     }
 
@@ -1254,7 +1326,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
     private fun keepInView() {
         val f = focus ?: return
         val n = board.nav.firstOrNull { it.key == f } ?: return
-        if (f is Fk.Head || f is Fk.Rec) {
+        if (f is Fk.Head || f is Fk.Rec || f == Fk.Guide) {
             val view = board.listBox.bottom - 160f
             if (n.top < listScroll) listScroll = n.top
             else if (n.top + n.h > listScroll + view) listScroll = n.top + n.h - view

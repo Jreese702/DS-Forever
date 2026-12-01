@@ -618,4 +618,88 @@ object ProfessionsModel {
         val i = order.indexOf(viewed)
         return order.getOrNull((if (i < 0) 0 else i) + step)
     }
+
+    // ---------------------------------------------------------------- the LevelSmith guide (add-on "LevelSmith: DS Forever", lsds1)
+
+    /**
+     * LEVELSMITH'S GUIDE (the add-on LevelSmith_DSForever, document `{"type":"lsguide","v":"lsds1"}`): what LevelSmith says to craft
+     * next for one profession, the materials it still needs, and the next training. Shown as a card at the top of that profession's
+     * recipe list; its recipe row is marked. Kept in memory only: the add-on repeats it every 15 s.
+     */
+    class GuideMat(val item: Int, val name: String?, val need: Int, val have: Int)
+    class GuideTrain(val rank: String, val status: String, val at: Int, val level: Int, val trainer: String?, val zone: String?,
+                     val how: String?)
+    class Guide(val who: String, val prof: String, val skill: Int, val total: Int, val done: Boolean, val stepNo: Int, val steps: Int,
+                val recipe: String?, val rid: Int?, val crafts: Int, val to: Int, val learned: Boolean, val get: String?,
+                val mats: List<GuideMat>, val train: GuideTrain?)
+
+    /** an `lsguide` message, or null when it is not one this room understands */
+    fun parseGuide(msg: JSONObject): Guide? {
+        if (msg.optString("type") != "lsguide") return null
+        val p = msg.optJSONObject("p") ?: return null
+        val prof = p.str("prof") ?: return null
+        val step = p.optJSONObject("step")
+        val mats = ArrayList<GuideMat>()
+        val ma = p.optJSONArray("mats")
+        if (ma != null) for (i in 0 until ma.length()) {
+            val m = ma.optJSONObject(i) ?: continue
+            val need = m.int("need") ?: continue
+            mats.add(GuideMat(m.int("id") ?: 0, m.str("name"), need, m.int("have") ?: 0))
+        }
+        val t = p.optJSONObject("train")
+        val train = t?.str("rank")?.let { rank ->
+            GuideTrain(rank, t.str("st") ?: "", t.int("at") ?: 0, t.int("lvl") ?: 0, t.str("who"), t.str("zone"), t.str("how"))
+        }
+        return Guide(msg.str("who") ?: "", prof, p.int("skill") ?: 0, p.int("total") ?: 300, p.optBoolean("done"),
+            p.int("n") ?: 0, p.int("of") ?: 0, step?.str("name"), step?.int("rid")?.takeIf { it > 0 }, step?.int("n") ?: 0,
+            step?.int("to") ?: 0, step?.optBoolean("learned", true) ?: true, step?.str("get"), mats, train)
+    }
+
+    /** the guide for [prof]'s page: same profession (by name) and, when both say, the same character */
+    fun guideFor(g: Guide?, prof: Profession?, who: String): Guide? {
+        if (g == null || prof == null) return null
+        if (!g.prof.equals(prof.name, ignoreCase = true)) return null
+        if (g.who.isNotEmpty() && who.isNotEmpty() && g.who != who) return null
+        return g
+    }
+
+    /** the guide's recipe in [book], or null (not learned yet, or not matched) */
+    fun guideRecipe(g: Guide?, book: Book?): Recipe? {
+        if (g == null || book == null) return null
+        g.rid?.let { id -> book.recipe(id)?.let { return it } }
+        val name = g.recipe ?: return null
+        return book.recipes.firstOrNull { it.name.equals(name, ignoreCase = true) }
+    }
+
+    /** the card's lines: heading, what to craft, materials, training (the last two may be null) */
+    class GuideLines(val head: String, val main: String, val mats: String?, val matsShort: Boolean, val train: String?, val trainNow: Boolean)
+
+    fun guideLines(g: Guide): GuideLines {
+        val head = if (g.steps > 0 && !g.done) "LevelSmith  ·  step ${g.stepNo} of ${g.steps}  ·  ${g.skill} / ${g.total}"
+                   else "LevelSmith  ·  ${g.skill} / ${g.total}"
+        val main = when {
+            g.done -> "Route complete"
+            g.recipe == null -> "Next step not matched yet"
+            g.crafts > 0 -> "Craft ${g.recipe} ×${g.crafts}" + (if (g.to > 0) "  (to ${g.to})" else "")
+            else -> "Craft ${g.recipe}"
+        }
+        val short = g.mats.filter { it.have < it.need }
+        val mats = when {
+            g.done || g.mats.isEmpty() -> null
+            short.isEmpty() -> "Materials ready"
+            else -> "Need " + short.joinToString(", ") { "${it.need - it.have} ${it.name ?: "item ${it.item}"}" }
+        }
+        val t = g.train
+        val train = t?.let {
+            val where = listOfNotNull(it.trainer, it.zone).joinToString(", ")
+            val what = it.how ?: "Train ${it.rank}"
+            when (it.status) {
+                "ready" -> "$what now" + (if (where.isNotEmpty()) ": $where" else "")
+                "level" -> "$what at level ${it.level}"
+                else -> "$what at skill ${it.at}"
+            }
+        }
+        return GuideLines(head, if (!g.learned && !g.done && g.recipe != null) "$main  (not learned)" else main, mats, short.isNotEmpty(),
+            train, t?.status == "ready")
+    }
 }
