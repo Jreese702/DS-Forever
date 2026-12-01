@@ -1846,11 +1846,12 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
      *  The int/1534 review: taking them off once is not enough - a document the reader had posted before the end still runs here after
      *  it (LogTail.stop never waits for a poll under way), and it ran every check again: a retry posted for good (the dead host kept
      *  whole, its taps beside the next host's). So every check of them ([singleTopCheck], [mirrorCheck], [topCheck], [castCheck],
-     *  [swingCheck], [previewCheck], [holdTicksCheck], [holdBumpCheck]) and the key question's ([keyAsk]) stops first for a host that
-     *  went ([sendsGone]); the process-wide part of such a late document (GameInput, HoldCast, SingleUi) still runs - the next reader goes
-     *  on after it, so this host is the only one that ever reads it */
+     *  [swingCheck], [previewCheck], [holdTicksCheck], [holdBumpCheck]; int/1549: [wingsCheck]) and the key question's ([keyAsk])
+     *  stops first for a host that went ([sendsGone]); the process-wide part of such a late document (GameInput, HoldCast, SingleUi)
+     *  still runs - the next reader goes on after it, so this host is the only one that ever reads it */
     private fun sendRetries(): List<Runnable> =
-        listOf(mirrorAgain, mirrorGiveUp, topAgain, castAgain, swingAgain, pvAgain, ssAgain) + holdSends()
+        // int/1549: the layout editor's Wings sender (wpAgain) and fix/radial-icons' (riconAgain) end with their host as well
+        listOf(mirrorAgain, mirrorGiveUp, topAgain, castAgain, swingAgain, pvAgain, ssAgain, wpAgain, riconAgain) + holdSends()
     /** hold to cast's senders (the hold time, m194; test 1533's bump, m202): every current padmap runs both checks again, so a park
      *  stops them and the return needs no restart of its own (the int/1534 review: and neither check runs while parked - a document
      *  posted before the park would start them again) */
@@ -3089,8 +3090,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     private val wpAgain = Runnable { lastDpad?.let { wingsCheck(it) } }
 
     private fun wingsCheck(d: PadMapModel.Dpad) {
+        if (sendsGone()) return                                          // int/1549: first, as every sender's check (HostEndsTest)
         ui.removeCallbacks(wpAgain)
-        if (sendsGone() || single == null || !SingleScreen.inUse || singleEdit?.open == true) return
+        if (single == null || !SingleScreen.inUse || singleEdit?.open == true) return
         val want = SingleLayout.wingsWire(SingleLayout.live)
         val field = SingleLayout.wingsNext(want, d.wp) ?: return
         val now = SystemClock.elapsedRealtime()
