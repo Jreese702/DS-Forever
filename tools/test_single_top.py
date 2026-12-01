@@ -63,7 +63,7 @@ def part_a():
     bk_src = src("WowCompanionSpells", "Book.lua")
     chk("A0. PadMap m201 (the 1533 merge; m200 the lease said at its lapse, m199 the mode), Book b86 and their notes", 'local PV = "m212"' in pm_src
         and "m199 SINGLE SCREEN MODE" in pm_src and "m200 THE SINGLE SCREEN LEASE SAID" in pm_src
-        and 'local BV = "b90"' in bk_src and "b86 SINGLE SCREEN MODE" in bk_src and "b86 THE FOURTH PAGE" in bk_src)
+        and 'local BV = "b91"' in bk_src and "b86 SINGLE SCREEN MODE" in bk_src and "b86 THE FOURTH PAGE" in bk_src)
     W = tep.tct.boot()
     pm = 'WowCompanion.padMap'
     chk("A1. the API is there (single / singleSet / SS_TTL)",

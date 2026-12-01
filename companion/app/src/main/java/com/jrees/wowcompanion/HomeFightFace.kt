@@ -152,6 +152,20 @@ object HomeFightFace {
     fun cmdKey(set: Int, pos: Int) = (set - 1) * 8 + (pos - 1)
 
     /**
+     * q9 THE PICKED SPELL ON A RADIAL'S BUTTON (the user: "My spell radials show books instead of the picked spell icon on the action
+     * bars and tap to cast"): [commandIcons]' places holding a spell radial's command -> the spell that radial shows now
+     * ([RadialMeta.face]: the last cast from its wheel, else its first), keyed [cmdKey]; its state, cooldown and rank badge follow it.
+     * The same places as [commandIcons] (a form's Stance Bar layer in a fight has none).
+     */
+    fun commandSpells(map: PadMapModel.Map): Map<Int, Int> =
+        map.sets.flatMap { st ->
+            if (map.fight && map.faceCc != false && stanceLayer(map, st.set)) return@flatMap emptyList()
+            st.slots.filter { it.kind == PadMapModel.Kind.COMMAND && st.set in 1..4 && it.pos in 1..8 }.mapNotNull { sl ->
+                RadialMeta.face(sl.key)?.id?.takeIf { it > 0 }?.let { cmdKey(st.set, sl.pos) to it }
+            }
+        }.toMap()
+
+    /**
      * THE TRIGGER SETS' IN-COMBAT SPELLS (the user on 1.0.18-test4: "some of my combat skills aren't appearing in combat. Pressing the button
      * still works though. Specifically happening on my left trigger abilities"): IN A FIGHT, an LT / RT / LT+RT button with an In-combat
      * spell (PadMap m43's overlay: a COMBAT slot with `ov`) is cast by the router, so the game's slot under it is what the player keeps

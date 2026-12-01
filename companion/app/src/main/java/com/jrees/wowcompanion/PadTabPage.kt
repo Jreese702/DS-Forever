@@ -665,10 +665,12 @@ class PadTabPage(
         if (carry != null) UiKit.carried(c, carryIcon(m, carry), cbTile(pos))
         drawFly(c)
     }
-    /** p55: a cast bar slot's own picture */
-    private fun cbIcon(s: CastStripModel.Slot): android.graphics.Bitmap? =
-        if (s.kind == CastStripModel.Kind.COMMAND && PadMapModel.kitArt(s.key) != null) UiKit.tex(PadMapModel.kitArt(s.key)!!)
+    /** p55: a cast bar slot's own picture (q9: a spell radial's command wears its picked spell) */
+    private fun cbIcon(s0: CastStripModel.Slot): android.graphics.Bitmap? {
+        val s = CastStripModel.radialFaced(s0) ?: s0
+        return if (s.kind == CastStripModel.Kind.COMMAND && PadMapModel.kitArt(s.key) != null) UiKit.tex(PadMapModel.kitArt(s.key)!!)
         else (s.icon ?: CastStripView.MACRO_QMARK.takeIf { s.kind == CastStripModel.Kind.MACRO })?.let { Icons.get(it) ?: UiKit.icon(it) }
+    }
     /** the form row shows: In combat (a character with forms), or out of combat while the game lays a form bar (PadMap m57, the user's A) */
     private fun formsShown(m: PadMapModel.Map) = m.forms.isNotEmpty() && (cv() == "combat" || (cv() == "normal" && m.stance != null))
     /** p56: the form row's note, drawn on screen under the controller (outside its 0.8 picture) */
@@ -1132,6 +1134,7 @@ class PadTabPage(
     private fun radialPicture(book: SpellsModel.Book?, slot: Int): Bitmap? {
         RadialMeta.icon(slot).takeIf { it > 0 }?.let { return Icons.get(it) }
         if (slot == rpage) radIds().firstOrNull()?.let { id -> radIcon(book, id)?.let { return it } }
+        RadialMeta.pick(slot)?.icon?.takeIf { it > 0 }?.let { i -> Icons.get(i)?.let { return it } }      // q9: its shown spell, not the book
         return Icons.get(RADIAL_ICON)
     }
     /** the plates' entries: each radial's slot, then 0 = New while fewer than 6 */

@@ -56,6 +56,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
     init {
         context.atHostEnd(ItemCd.onChange(weakly(this) { v -> v.postInvalidate() }))   // cb9: an item slot's cooldown (weakly: [weakly])
         context.atHostEnd(CastStripModel.States.onChange(weakly(this) { v -> v.postInvalidate() }))   // cb18: the slots' states
+        context.atHostEnd(RadialMeta.onChange(weakly(this) { v -> v.postInvalidate() }))             // q9: a radial's pick
         context.atHostEnd(NoMana.onChange(weakly(this) { v -> v.postInvalidate() }))
     }
 
@@ -191,7 +192,8 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
         var sweeping = false
         for (i in CastStripModel.inView(side, width.toFloat(), height.toFloat(), o)) {
             val r = slotRect(i)
-            val s = CastStripModel.shownSlot(b, i, fightNow, partyNow)     // cb14: a fight's override in its place; cb15: Party mode's first
+            // cb14: a fight's override in its place; cb15: Party mode's first; q9: a spell radial's command wears its picked spell
+            val s = CastStripModel.radialFaced(CastStripModel.shownSlot(b, i, fightNow, partyNow))
             val live = CastStripModel.tapCell(b, i, fightNow, partyNow) != null
             val itemId = s?.takeIf { it.kind == CastStripModel.Kind.ITEM }?.id
             val spent = itemId != null && (s?.count == 0 || ItemCd.dim(itemId))       // cb9: none left, or held till the fight ends
@@ -246,7 +248,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                 if (!look.idle && s?.filled == true) { castLook(c, r, iconBox, look, now); sweeping = true }
                 s?.countShown?.let { n -> UiKit.stackCount(c, r, n) }
                 // #471: a ranked spell's badge, top left (a count is bottom right)
-                SpellRanks.of(s?.spellId)?.let { rb ->
+                SpellRanks.of(s?.rankId)?.let { rb ->
                     val inset = r.width() * 0.07f
                     UiKit.spellRank(c, RectF(r.left + inset, r.top + inset, r.right - inset, r.bottom - inset), rb, alpha = alpha)
                 }

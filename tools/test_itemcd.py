@@ -197,7 +197,7 @@ check(tp and tp.get('cd', {}).get('d') == 900, "in a fight (secret): the telepor
 # ---------------------------------------------------------------- 5b. r28: the pet's happiness (feat/extras-polish; the user,
 # 2026-11-23: "we should add pet happiness to this and remove it from the top screen HUD"): pet = { h } while a pet with happiness is
 # out, change-only on UNIT_HAPPINESS / UNIT_PET / PET_UI_UPDATE, nothing written; none / a secret: no `pet`
-check('local RV = "r28"' in SRC, "Radial's tag is r28")
+check('local RV = "r30"' in SRC, "Radial's tag is r28")
 d = last(L, 0, 'itemcd')
 check(d is not None and 'pet' not in d, "no pet out: no pet in the itemcd", d and d.get('pet'))
 n0 = nsent(L)

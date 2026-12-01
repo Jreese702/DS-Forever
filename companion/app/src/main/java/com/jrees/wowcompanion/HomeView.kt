@@ -1121,6 +1121,7 @@ class HomeView(
         applyDpad()                                                      // Track C: the D-pad's In-combat spells, in fights only
         topFightSync(fightWas, map.fight, map.combat)                    // the 11-23 B rule: the band follows the add-on's give-back / re-arm
         castView.commands = HomeFightFace.commandIcons(map)             // Track C: the companion's commands (overlays: the game's slot is empty)
+        castView.commandSpells = HomeFightFace.commandSpells(map)       // q9: a spell radial's command wears its picked spell (state, cooldown, rank)
         castView.overMacro = PadMapModel.overMacroKeys(map)            // PadMap m188: our overlay over the player's own macro (a corner mark)
         holdApply()                                                     // m190: the hold spells' badges (the state's tab)
     }

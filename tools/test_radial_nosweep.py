@@ -45,7 +45,7 @@ C_Spell.GetSpellInfo = function(id) return { name = SPELLNAME[id], iconID = 1300
     return L
 
 
-SEVERAL = re.search(r'local SRV = "q([3-9])"', SRC) is not None
+SEVERAL = int((re.search(r'local SRV = "q(\d+)"', SRC) or re.match(r'(0)', '0')).group(1)) >= 3      # q3 and later (q10: two digits)
 
 
 def put(L, id):

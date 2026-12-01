@@ -938,9 +938,20 @@ object PadMapModel {
     const val P4_BUMP_0 = 11
     const val P4_BUMP_LAST = 14
     fun bumpCells(steps: Int): List<Pair<String, Int>> = page4(P4_BUMP_0 + steps.coerceIn(0, P4_BUMP_LAST - P4_BUMP_0))
+    /** q10 A RADIAL'S CHOSEN ICON (Book b91, Radial q10): page-4 code 15 + radial (16-21), then its file id in six base-16 digits, most
+     *  significant first - the 1st / 3rd / 5th on columns 0-15, the 2nd / 4th / 6th on 16-31 (never one column twice in a row: TapPad's
+     *  repeat guard). A swallowed page pick leaves 39, 38, 16-21 for the second page: the Spellbook room's tab touches (harmless here) */
+    const val P4_RICON_0 = 16
+    const val P4_RICON_LAST = 21
+    const val RICON_MAX = 0xFFFFFF
+    /** radial [slot]'s chosen icon [fid] (0 = cleared) as taps, or null (no such radial, a file id past six digits) */
+    fun radialIconCells(slot: Int, fid: Int): List<Pair<String, Int>>? {
+        if (slot !in 1..(P4_RICON_LAST - P4_RICON_0 + 1) || fid !in 0..RICON_MAX) return null
+        return page4(P4_RICON_0 + slot - 1) + (0 until 6).map { n -> ROW_PADTAB to (((fid shr (4 * (5 - n))) and 15) + if (n % 2 == 0) 0 else 16) }
+    }
     /** every page-4 code in use: SingleTopTest keeps them apart */
     val PAGE4_CODES: kotlin.collections.Map<String, IntRange> = mapOf("single screen mode" to P4_SINGLE_OFF..P4_SINGLE_ON,
-        "hold bump" to P4_BUMP_0..P4_BUMP_LAST)
+        "hold bump" to P4_BUMP_0..P4_BUMP_LAST, "radial icon" to P4_RICON_0..P4_RICON_LAST)
     fun singleCells(on: Boolean): List<Pair<String, Int>> = page4(if (on) P4_SINGLE_ON else P4_SINGLE_OFF)
     fun mirrorCells(on: Boolean): List<Pair<String, Int>> = page3(if (on) P3_MIRROR_ON else P3_MIRROR_OFF)
     fun combatTopCells(on: Boolean): List<Pair<String, Int>> = page3(if (on) P3_TOP_ON else P3_TOP_OFF)
