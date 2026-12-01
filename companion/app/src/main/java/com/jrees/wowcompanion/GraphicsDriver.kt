@@ -132,8 +132,15 @@ object GraphicsDriver {
     private fun loadedWords(l: Launch, s: Loaded): String = when (s.driver) {
         null -> "none seen yet (${s.looks} looks over ${s.afterMs / 1000} s after Play)"
         else -> s.driver + (s.version?.let { " $it" } ?: "") + " (in ${s.process}, ${s.afterMs / 1000} s after Play)" +
-            (if (s.driver != l.requested) "; NOT the requested ${l.requested}" else "")
+            (if (!sameDriver(l.requested, s.driver)) "; NOT the requested ${l.requested}" else "")
     }
+
+    /** the Wrapper's word for the phone's own Vulkan driver (the generic Adreno 7xx profile's request, issues 646 / 639) */
+    const val SYSTEM_REQUEST = "System"
+
+    /** [seen] is what [requested] asked for: the same adrenotools folder, or the request "System" and the vendor's driver mapped */
+    fun sameDriver(requested: String, seen: String?): Boolean =
+        seen == requested || (requested.equals(SYSTEM_REQUEST, ignoreCase = true) && seen == SYSTEM)
 
     /** a restart would change the running game's driver choice */
     fun needsRestart(launched: Choice?, chosen: Choice): Boolean = launched != null && launched != chosen

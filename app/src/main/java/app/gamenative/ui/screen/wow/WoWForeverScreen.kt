@@ -1268,6 +1268,8 @@ private fun Throwable.isPermissionDenied() =
 
 private const val DEFAULT_DRIVER = "Turnip-WoW-scheduler-test"
 private const val ADRENO_8XX_DRIVER = "Turnip-V32-RP6sched"
+/** the Wrapper's word for the phone's own Vulkan driver (DefaultVersion.WRAPPER): XServerScreen then skips adrenotools */
+private const val SYSTEM_DRIVER = "System"
 private const val PROTON_VERSION = "proton-11.0-90624-arm64ec"
 private const val DXVK_VERSION = "2.4.1-wow-aarch64-test"
 
@@ -1297,14 +1299,29 @@ private data class GpuProfile(val driver: String, val tuDebug: String, val scree
                 p.copy(screenSize = fit)
             }
 
-        private fun profileFor(context: Context) = if (isAdreno8xxDevice(context)) {
-            GpuProfile(ADRENO_8XX_DRIVER, "noconform,sysmem", "1280x720", "Adreno 8xx", "Snapdragon 8 Elite / Adreno 8xx")
-        } else if (isThorLite(context)) {
-            // 1.0.17 (the user: "there are 4 different versions of the ayn thor"; pick "Add a Lite profile now"): the Thor Lite's
-            // Snapdragon 865 / Adreno 650 got the Adreno 740's 1080p. Turnip drives the a6xx family; 720p, conservative. UNTESTED on a Lite
-            GpuProfile(DEFAULT_DRIVER, "noconform", "1280x720", "Adreno 650", "Thor Lite: Snapdragon 865 / Adreno 650 (untested)")
-        } else {
-            GpuProfile(DEFAULT_DRIVER, "noconform", "1920x1080", "Adreno 740", "Snapdragon 8 Series / Adreno 740")
+        // issues 646 / 639 (the owner's ruling 2026-12-01): the pick itself is GpuProfilePick (pure, tested); the reads are the same
+        // ones as before, evaluated in the same order (8xx, then Lite), plus the renderer's Adreno model for the generic 7xx profile
+        private fun profileFor(context: Context): GpuProfile {
+            val adreno8xx = isAdreno8xxDevice(context)
+            val lite = !adreno8xx && isThorLite(context)
+            val renderer = if (adreno8xx || lite) null else runCatching { GPUInformation.getRenderer(context) }.getOrNull()
+            val kind = GpuProfilePick.kind(adreno8xx, lite, renderer, Build.MANUFACTURER)
+            val p = when (kind) {
+                GpuProfilePick.Kind.ADRENO_8XX ->
+                    GpuProfile(ADRENO_8XX_DRIVER, "noconform,sysmem", "1280x720", "Adreno 8xx", "Snapdragon 8 Elite / Adreno 8xx")
+                // 1.0.17 (the user: "there are 4 different versions of the ayn thor"; pick "Add a Lite profile now"): the Thor Lite's
+                // Snapdragon 865 / Adreno 650 got the Adreno 740's 1080p. Turnip drives the a6xx family; 720p, conservative. UNTESTED on a Lite
+                GpuProfilePick.Kind.THOR_LITE ->
+                    GpuProfile(DEFAULT_DRIVER, "noconform", "1280x720", "Adreno 650", "Thor Lite: Snapdragon 865 / Adreno 650 (untested)")
+                // issues 646 / 639: a non-Thor Adreno 7xx other than the 740 (the Retroid Pocket Duo's 722): the phone's own Vulkan
+                // driver through the Wrapper (adrenotools skipped: SYSTEM_DRIVER), 720p, conservative. UNTESTED: the player tests it
+                GpuProfilePick.Kind.ADRENO_7XX_SYSTEM ->
+                    GpuProfile(SYSTEM_DRIVER, "noconform", "1280x720", "Adreno 7xx", GpuProfilePick.genericEdition(renderer))
+                GpuProfilePick.Kind.ADRENO_740 ->
+                    GpuProfile(DEFAULT_DRIVER, "noconform", "1920x1080", "Adreno 740", "Snapdragon 8 Series / Adreno 740")
+            }
+            Timber.i("GPU profile: %s (%s; driver %s; renderer %s)", p.label, kind, p.driver, renderer ?: "not read")
+            return p
         }
 
         private fun isThorLite(context: Context): Boolean =
@@ -1425,7 +1442,7 @@ private fun prepareLaunch(context: Context, gameRoot: File, detected: GpuProfile
         })
     }
     // #56 G1 + G3 (the user's approval 2026-11-19): our container's own video memory cap and BCn mode (GameVideoMemory), never a game CVar
-    val gfx = videoMemoryChoice(context)
+    val gfx = videoMemoryChoice(context, gpu)
     val config = containerConfig(wineRoot, gpu, "G:\\${product.flavorDir}\\${arm64Exe.name}", gfx)
     val container = containerManager.getContainerById(CONTAINER_ID)
     if (container == null) {
@@ -1522,14 +1539,16 @@ private fun gameScreenSize(context: Context): String? = runCatching {
 /** #56 G1 + G3: this launch's video memory cap and BCn emulation (GameVideoMemory), logged and kept for the WCMEM lines */
 private class VideoMemoryChoice(val env: String, val bcn: String)
 
-private fun videoMemoryChoice(context: Context): VideoMemoryChoice {
+private fun videoMemoryChoice(context: Context, gpu: GpuProfile): VideoMemoryChoice {
     val G = com.jrees.wowcompanion.GameVideoMemory
     val tier = com.jrees.wowcompanion.DeviceTier
     val total = tier.totalMb
     val cap = G.capMb(total, runCatching { tier.isLite() }.getOrDefault(false))
     val on = com.jrees.wowcompanion.Settings.vramCap
     // no Adreno read (an unreadable renderer) = the Wrapper's own "auto": BCn emulated only where the driver cannot sample it
-    val bcn = G.bcnEmulation(runCatching { GPUInformation.isAdrenoGPU(context) }.getOrDefault(false))
+    // issues 646 / 639: on the phone's own driver (the generic Adreno 7xx profile) the Wrapper's "auto" (BCn emulated only where that
+    // driver cannot sample it); every Turnip profile exactly as before
+    val bcn = G.bcnEmulation(gpu.driver != SYSTEM_DRIVER && runCatching { GPUInformation.isAdrenoGPU(context) }.getOrDefault(false))
     val line = G.line(cap, on, total, bcn)
     Timber.i("Container graphics: %s", line)
     com.jrees.wowcompanion.MemWatch.launchGfx = G.short(cap, on)
