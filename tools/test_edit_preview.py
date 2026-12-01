@@ -91,8 +91,8 @@ def part_a():
     print("\n-- A the channel (Book / PadMap)")
     src_pm = open(os.path.join(ADDONS, "WowCompanionSpells", "PadMap.lua"), encoding="utf-8").read()
     src_bk = open(os.path.join(ADDONS, "WowCompanionSpells", "Book.lua"), encoding="utf-8").read()
-    chk("A0. PadMap m198, Book b85 and their notes", 'local PV = "m212"' in src_pm and "m198 EDIT HOME'S TOP-SCREEN PREVIEW" in src_pm
-        and 'local BV = "b90"' in src_bk and "b85 EDIT HOME'S TOP-SCREEN PREVIEW" in src_bk)
+    chk("A0. PadMap m198, Book b85 and their notes", 'local PV = "m214"' in src_pm and "m198 EDIT HOME'S TOP-SCREEN PREVIEW" in src_pm
+        and 'local BV = "b92"' in src_bk and "b85 EDIT HOME'S TOP-SCREEN PREVIEW" in src_bk)
     W = tct.boot()
     pm = 'WowCompanion.padMap'
     chk("A1. the preview API is there (editPreview / preview)", W.eval('type(%s.editPreview) == "function" and type(%s.preview) == "function"' % (pm, pm)) is True)
@@ -194,7 +194,7 @@ def part_b():
     import test_top_castbar as ttc
     import test_wings_match as twm
     src = open(os.path.join(ADDONS, "WowCompanion", "ActionBar.lua"), encoding="utf-8").read()
-    chk("B0. ActionBar nbar23 and its note", 'local NB = { V = "nbar37"' in src and "nbar23 EDIT HOME'S TOP-SCREEN PREVIEW" in src)
+    chk("B0. ActionBar nbar23 and its note", 'local NB = { V = "nbar38"' in src and "nbar23 EDIT HOME'S TOP-SCREEN PREVIEW" in src)
     L = ttc.boot()
     G = L.globals()
     # the saved flags all off, no fight: whatever shows is the preview's
@@ -296,7 +296,7 @@ def part_c():
     import test_party_top as tpt
     HUB = tpt.HUB
     src = open(HUB, encoding="utf-8").read()
-    chk("C0. Hub hub79 and its note", re.search(r'local HV = "hub83"', src) is not None and "hub79 EDIT HOME'S TOP-SCREEN PREVIEW" in src)
+    chk("C0. Hub hub79 and its note", re.search(r'local HV = "hub84"', src) is not None and "hub79 EDIT HOME'S TOP-SCREEN PREVIEW" in src)
     L = lupa.LuaRuntime()
     L.execute(tpt.STUB)
     L.execute('''

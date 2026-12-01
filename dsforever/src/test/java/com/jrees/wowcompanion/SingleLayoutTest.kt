@@ -259,12 +259,12 @@ class SingleLayoutTest {
         assertNull(PadMapModel.wingsPlace(""))
         assertNull(PadMapModel.wingsPlace("20,20,20"))
         assertNull(PadMapModel.wingsPlace("20,20,20,20,20,40"))
-        val d = PadMapModel.parse(JSONObject("""{"type":"padmap","v":"m210","m":{"page":1,"sets":[],"dpad":{"on":true,"ss":1,"wp":"20,20,24,20,20,20"}}}"""))!!
+        val d = PadMapModel.parse(JSONObject("""{"type":"padmap","v":"m214","m":{"page":1,"sets":[],"dpad":{"on":true,"ss":1,"wp":"20,20,24,20,20,20"}}}"""))!!
         assertEquals(listOf(20, 20, 24, 20, 20, 20), d.dpad!!.wp)
         val old = PadMapModel.parse(JSONObject("""{"type":"padmap","v":"m209","m":{"page":1,"sets":[],"dpad":{"on":true,"ss":1}}}"""))!!
         assertNull(old.dpad!!.wp)
         // equal documents stay equal (the host compares them)
-        val again = PadMapModel.parse(JSONObject("""{"type":"padmap","v":"m210","m":{"page":1,"sets":[],"dpad":{"on":true,"ss":1,"wp":"20,20,24,20,20,20"}}}"""))!!
+        val again = PadMapModel.parse(JSONObject("""{"type":"padmap","v":"m214","m":{"page":1,"sets":[],"dpad":{"on":true,"ss":1,"wp":"20,20,24,20,20,20"}}}"""))!!
         assertEquals(d.dpad, again.dpad)
     }
 

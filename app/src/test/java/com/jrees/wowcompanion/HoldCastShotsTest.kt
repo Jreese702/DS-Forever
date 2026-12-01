@@ -582,7 +582,7 @@ class HoldCastShotsTest {
         o.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(hh, View.MeasureSpec.EXACTLY))
         o.layout(0, 0, w, hh)
         fun doc(extra: String, mode: String = "bind") = o.onCtl(SpellsModel.parseCtl(JSONObject(
-            """{"type":"spellsctl","v":"b90","ctl":{"on":true,"mode":"$mode","bind":8017,"bsel":0$extra}}"""))!!)
+            """{"type":"spellsctl","v":"b92","ctl":{"on":true,"mode":"$mode","bind":8017,"bsel":0$extra}}"""))!!)
         // (fix/hold-tweaks: the device ease - a frame, the clock on by [ease] ms, the frame saved)
         fun shot(name: String, ease: Long = 400L): Bitmap {
             val bm = Bitmap.createBitmap(w, hh, Bitmap.Config.ARGB_8888)

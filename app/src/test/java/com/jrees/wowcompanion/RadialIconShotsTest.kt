@@ -111,7 +111,7 @@ class RadialIconShotsTest {
             .put(sl(5, 548, "Lightning Bolt", 136048)).put(sl(6, 547, "Healing Wave", 136052))
             .put(JSONObject().put("pos", 7).put("kind", "fixed").put("n", "Back")).put(sl(8, 8044, "Earth Shock", 136026))
         val commands = JSONArray().put(JSONObject().put("key", "DSSRADIAL").put("n", "Spell Radial").put("i", book).put("made", true))
-        return PadMapModel.parse(JSONObject().put("type", "padmap").put("v", "m210").put("m", JSONObject().put("page", 1)
+        return PadMapModel.parse(JSONObject().put("type", "padmap").put("v", "m214").put("m", JSONObject().put("page", 1)
             .put("sets", JSONArray().put(JSONObject().put("set", 1).put("slots", slots))).put("commands", commands)))!!
     }
     /** the tap-to-cast bar: radial 1's command on slot 1 (the book, as 1.0.44's add-on sent it), spells on 2-4 */

@@ -52,7 +52,7 @@ class RadialIconsTest {
             .put(JSONObject().put("key", "DSSRADIAL").put("n", "Spell Radial").put("i", book).put("made", true))
             .put(JSONObject().put("key", "DSSRADIAL2").put("n", "Spell Radial 2").put("i", book).put("made", true))
             .put(JSONObject().put("key", "DSMAP").put("n", "Open Map").put("i", 134269).put("made", true))
-        return PadMapModel.parse(JSONObject().put("type", "padmap").put("v", "m213")
+        return PadMapModel.parse(JSONObject().put("type", "padmap").put("v", "m214")
             .put("m", JSONObject().put("page", 1).put("sets", sets).put("commands", commands)))!!
     }
 

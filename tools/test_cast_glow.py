@@ -72,7 +72,7 @@ def boot():
 
 def main():
     ab = open(tnb.AB, encoding="utf-8").read()
-    chk("0. the tag nbar37 (nbar36 kept in the notes)", 'local NB = { V = "nbar37"' in ab and "nbar37 " in ab and "nbar36 " in ab)
+    chk("0. the tag nbar37 (nbar36 kept in the notes)", 'local NB = { V = "nbar38"' in ab and "nbar37 " in ab and "nbar36 " in ab)
     L, G = boot()
     NB = G.WowCompanion.nbar
     f = NB.f
