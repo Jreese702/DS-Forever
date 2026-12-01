@@ -220,19 +220,28 @@ object HomeLayoutSolver {
         // either column too (that bar under it in its column: both columns keep the heights a bar under them would give) - and the
         // columns' parts start a gap under its well
         var colTop = top
+        // fix/cast-glow: Across at the top lies FIRST under the band, over a full-width list too (so it goes up behind the band for a
+        // radial or a fight without crossing the list); the list then starts a gap under it
+        val acrossTop = l.cast == HomeLayout.CastDock.ACROSS_TOP
+        val acrossH = if (acrossTop) castBoxes(l, w, h, g, top, cap).first().h else 0f
+        var listUnderBar = false
         if (party != null && wide && l.party.top) {
-            val (pb, m) = partyAt(party, Box(lc.first, top, rc.second, top), top, pRight, w, topFillH(party, top, fill, rowH))
+            val lt = if (acrossTop && !hidden) top + acrossH + g else top
+            listUnderBar = lt != top
+            val (pb, m) = partyAt(party, Box(lc.first, lt, rc.second, lt), lt, pRight, w, topFillH(party, lt, fill, rowH))
             out[HomePart.PARTY] = pb
             colTop = m.chatTop
         }
         // THE TOP BAR (Above chat / Above map): first under the band in its column (under a full-width party list), the column's parts
         // stacked under it (the card, the party module, the chat); hidden in a fight (or by F2 / F3) it slides up behind the band and the
         // column keeps the band's top
-        val aboveBar = if (l.cast.top) castBoxes(l, w, h, g, colTop, cap).firstOrNull() else null
+        val aboveBar = if (l.cast.top) castBoxes(l, w, h, g, if (listUnderBar) top else colTop, cap).firstOrNull() else null
+        // (fix/cast-glow: Across at the top lies over BOTH columns - over a full-width list, which already starts under it)
+        val across = acrossTop
         val aboveCol = l.cast.column
-        val lift = if (aboveBar != null && !hidden) aboveBar.h + g else 0f
-        var map = Box(mapCol.first, colTop + if (aboveCol == HomeModule.MAP) lift else 0f, mapCol.second, h - g)
-        var chat = Box(chatCol.first, colTop + if (aboveCol == HomeModule.CHAT) lift else 0f, chatCol.second, h - g)
+        val lift = if (aboveBar != null && !hidden && !listUnderBar) aboveBar.h + g else 0f
+        var map = Box(mapCol.first, colTop + if (aboveCol == HomeModule.MAP || across) lift else 0f, mapCol.second, h - g)
+        var chat = Box(chatCol.first, colTop + if (aboveCol == HomeModule.CHAT || across) lift else 0f, chatCol.second, h - g)
         // after 1518: the party list at the TOP of the map's column - under a bar above the map, over the map (the card's zone band
         // follows the map's top down)
         if (party != null && !wide && l.party == HomeLayout.PartyDock.ABOVE_MAP) {
@@ -247,7 +256,7 @@ object HomeLayoutSolver {
                 val qTop = map.t + HomeView.ZONE_BAND_BOTTOM + 4f
                 // a bar above the map pushes the card down: it ends at the map's foot as a bar under the map would cut it (the party
                 // list in the map's column too)
-                val qBottom = if (aboveCol == HomeModule.MAP && lift > 0f || partyInMap) maxOf(qTop + 1f, minOf(qTop + s.cardH, map.b))
+                val qBottom = if ((aboveCol == HomeModule.MAP || across) && lift > 0f || partyInMap) maxOf(qTop + 1f, minOf(qTop + s.cardH, map.b))
                     else qTop + s.cardH
                 out[HomePart.QUESTS] = Box(map.l + 8f, qTop, map.r - 8f, qBottom)
             }
@@ -398,8 +407,8 @@ object HomeLayoutSolver {
             val bh = CastStripModel.slotSide(n, col.second - col.first, max) + 2 * CastStripModel.PAD
             return Box(col.first, h - g - bh, col.second, h - g)
         }
-        fun barTop(col: Pair<Float, Float>): Box {
-            val bh = CastStripModel.slotSide(CastStripModel.VISIBLE, col.second - col.first, max) + 2 * CastStripModel.PAD
+        fun barTop(col: Pair<Float, Float>, n: Int = CastStripModel.VISIBLE): Box {
+            val bh = CastStripModel.slotSide(n, col.second - col.first, max) + 2 * CastStripModel.PAD
             return Box(col.first, top, col.second, top + bh)
         }
         return when (l.cast) {
@@ -409,6 +418,7 @@ object HomeLayoutSolver {
             HomeLayout.CastDock.ABOVE_CHAT -> listOf(barTop(if (chatLeft) lc else rc))
             HomeLayout.CastDock.ABOVE_MAP -> listOf(barTop(if (chatLeft) rc else lc))
             HomeLayout.CastDock.ACROSS -> listOf(bar(g to w - g, CastStripModel.SLOTS))
+            HomeLayout.CastDock.ACROSS_TOP -> listOf(barTop(g to w - g, CastStripModel.SLOTS))
             HomeLayout.CastDock.SPLIT -> {
                 val a = bar(lc, CastStripModel.VISIBLE); val b = bar(rc, CastStripModel.VISIBLE)
                 val bh = maxOf(a.h, b.h)                                  // one row height for both halves
@@ -451,9 +461,9 @@ object HomeLayoutRules {
     const val COL_MIN_W = 400f
 
     fun cutsChat(l: HomeLayout): Boolean = l.cast == HomeLayout.CastDock.UNDER_CHAT || l.cast == HomeLayout.CastDock.ABOVE_CHAT ||
-        l.cast == HomeLayout.CastDock.ACROSS || l.cast == HomeLayout.CastDock.SPLIT
+        l.cast == HomeLayout.CastDock.ACROSS || l.cast == HomeLayout.CastDock.SPLIT || l.cast == HomeLayout.CastDock.ACROSS_TOP
     fun cutsMap(l: HomeLayout): Boolean = l.cast == HomeLayout.CastDock.UNDER_MAP || l.cast == HomeLayout.CastDock.ABOVE_MAP ||
-        l.cast == HomeLayout.CastDock.ACROSS || l.cast == HomeLayout.CastDock.SPLIT
+        l.cast == HomeLayout.CastDock.ACROSS || l.cast == HomeLayout.CastDock.SPLIT || l.cast == HomeLayout.CastDock.ACROSS_TOP
 
     /** F3's trigger (after 1518): the party list in the map's column, a bar shown in that column and the map under [MAP_MIN] (any
      *  state: the takeover's party rows come with Party mode off) */
@@ -519,7 +529,7 @@ object HomeLayoutRules {
      *  docks count Above chat / Above map; after 1518 x the party list's 4 docks; edit tabs, 2026-11-24: the S / M / L sizes gone, x the
      *  fight tabs' Slots Grow / Same size = 6,048. A tab's page is one of these: HomeLayout.forTab) */
     fun all(): List<HomeLayout> {
-        val out = ArrayList<HomeLayout>(6048)
+        val out = ArrayList<HomeLayout>(6912)                // (fix/cast-glow: x 8 bar docks, Across at the top)
         for (side in HomeLayout.Side.values()) for (share in HomeLayout.Share.values()) for (card in HomeLayout.CardDock.values())
             for (cast in HomeLayout.CastDock.values()) for (grow in listOf(false, true)) for (rest in HomeRest.values())
                 for (fight in HomeLayout.FightBand.values()) for (party in HomeLayout.PartyDock.values())

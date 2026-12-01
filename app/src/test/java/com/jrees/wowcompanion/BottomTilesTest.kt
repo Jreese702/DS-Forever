@@ -163,7 +163,8 @@ class BottomTilesTest {
         assertEquals(1, BottomTiles.lines(BottomTiles.CASTBAR, on).size)
         BottomTiles.press(BottomTiles.CASTBAR, BottomTiles.CASTBAR, 3, on) { }
         assertEquals(CastStripModel.Side.BOTH, HomeSettings.castBarSide)
-        assertEquals("the place and Show in combat (edit tabs: no size)", 2, BottomTiles.lines(BottomTiles.CASTBAR, on).size)
+        // (fix/cast-glow: Across has its Above / Below line too - full width at the top or the foot)
+        assertEquals("the place, its edge and Show in combat (edit tabs: no size)", 3, BottomTiles.lines(BottomTiles.CASTBAR, on).size)
         HomeSettings.castBarSide = CastStripModel.Side.OFF
         // the clock band: six On / Off lines with their icons (feat/extras-polish: the pet's happiness)
         assertEquals(6, BottomTiles.lines(BottomTiles.CLOCK, on).size)

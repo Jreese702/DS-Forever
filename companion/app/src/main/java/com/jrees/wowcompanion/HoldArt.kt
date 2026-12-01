@@ -174,7 +174,9 @@ object HoldArt {
      */
     fun chargeRing(c: Canvas, cx: Float, cy: Float, r: Float, frac: Float, charged: Boolean) {
         if (frac < 0f) return
-        val w = r * 0.26f
+        // fix/cast-glow (the user on 1.0.44: "Could we make the smaller hold to cast ring slightly thinner? It looks chunky"): [RING_W]
+        // of the badge's radius (was 0.26: about 65 %), its glow still out of the ring's outer half (no gap)
+        val w = r * RING_W
         // fix/hold-tweaks (the user on test 1533: "the charge up ring has like space between the ring and the glow effect"): the ring
         // sits ON the badge's edge (was 0.9 w out: a dark band between the lit badge and the ring) and its glow runs straight out of
         // the ring's outer half (centred at its outer edge, not round its middle)
@@ -206,9 +208,12 @@ object HoldArt {
         if (f > 0.02f) {
             val a = Math.toRadians((-90.0 + sweep))
             pFill.color = CHARGE_HEAD
-            c.drawCircle(cx + rm * Math.cos(a).toFloat(), cy + rm * Math.sin(a).toFloat(), w * 0.6f, pFill)
+            c.drawCircle(cx + rm * Math.cos(a).toFloat(), cy + rm * Math.sin(a).toFloat(), w * 0.7f, pFill)
         }
     }
+
+    /** fix/cast-glow: the charge ring's stroke, a share of the badge's radius (the top screen's ActionBar NB.HOLD_RING_W in step) */
+    const val RING_W = 0.17f
 
     /** the glow's blur, one per radius (no allocation per frame) */
     private var blurR = -1f

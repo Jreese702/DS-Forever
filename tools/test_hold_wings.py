@@ -98,7 +98,7 @@ def boot(pre=""):
 
 def main():
     ab = open(tnb.AB, encoding="utf-8").read()
-    chk("0. ActionBar nbar25 and its note (nbar21, nbar18 kept)", 'local NB = { V = "nbar36"' in ab and "nbar25 HOLD TO CAST'S VISUALS, ROUND 1533" in ab
+    chk("0. ActionBar nbar25 and its note (nbar21, nbar18 kept)", 'local NB = { V = "nbar37"' in ab and "nbar25 HOLD TO CAST'S VISUALS, ROUND 1533" in ab
         and "nbar21 THE HOLD SPELL ON THE TOP SCREEN" in ab and "nbar18 HOLD TO CAST" in ab)
     chk("0. no beads any more", "HOLD_BEADS" not in ab and "hb.beads" not in ab)
     L, G = boot()
@@ -158,8 +158,10 @@ def main():
     chk("2. no beads: the glowing ring's own frame (its glow, a track, a Cooldown, full)", b[2].hb.beads is None and rg2 is not None
         and rg2.glow is not None and rg2.trk is not None and rg2.cd is not None and rg2.full is not None,
         (b[2].hb.beads, rg2 and rg2.glow))
-    chk("2. nbar28: the glow HUGS the ring - three discs just beyond the track (+3 / +6 / +10 units), under it, no circglw atlas",
-        len(gl) == 3 and L.eval("(function() local r = WowCompanion.nbar.f.btn[2].hb.ring; return r.glow == r.glows[1] end)()") and [float(g.w) for g in gl] == [float(rg2.trk.w) + d for d in (3, 6, 10)]
+    # nbar37 (fix/cast-glow, the ring thinner): the discs NB.HOLD_GLOW_ADD beyond the track (+2 / +4 / +6.5; nbar28's +3 / +6 / +10)
+    adds = [float(NB.HOLD_GLOW_ADD[i]) for i in (1, 2, 3)]
+    chk("2. nbar28: the glow HUGS the ring - three discs just beyond the track (NB.HOLD_GLOW_ADD units), under it, no circglw atlas",
+        len(gl) == 3 and L.eval("(function() local r = WowCompanion.nbar.f.btn[2].hb.ring; return r.glow == r.glows[1] end)()") and [float(g.w) for g in gl] == [float(rg2.trk.w) + d for d in adds]
         and all(g.atlas is None for g in gl) and all(g.layer == "BACKGROUND" for g in gl)
         and [int(g.sub) for g in gl] == [0, -1, -2] and rg2.trk.layer == "ARTWORK", [(g.w, g.atlas, g.layer, g.sub) for g in gl])
     gold = [0.965, 0.84, 0.22]
@@ -981,7 +983,7 @@ def renderer(out):
             rs = q["s"]
             gx, gy = cx + q["x"] * SC["S"], cy - q["y"] * SC["S"]
             before_ring = img.copy()                                                # nbar31: the ring's own alpha
-            rr = (17 + 7) / 2 * rs * SC["S"]
+            rr = float(rg.trk.w) / 2 * rs * SC["S"]                                 # nbar37: the track's own size
             frac = 1.0 if bt.hcharge == "charged" else float(bt.hcharge or 0)
             # nbar28: the glow's three gold discs of the circle mask beyond the track, under it (hard-edged textures, stacked)
             gl = Image.new("RGBA", img.size, (0, 0, 0, 0))

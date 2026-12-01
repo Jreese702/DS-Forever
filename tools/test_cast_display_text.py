@@ -31,13 +31,14 @@ def check(ok, what, got=None):
 
 sent = re.search(r'^local SENTINEL = [^\n]*\n', AB, re.M).group(0)
 real = re.search(r'^local function realStr\(v\)\n.*?^end\n', AB, re.M | re.S).group(0)
-block = re.search(r'^local castNow, castEnd = nil, nil\n.*?^local function noteCast\(event\)\n.*?^end\n', AB, re.M | re.S).group(0)
+sv = re.search(r'^local function SV\(v\)[^\n]*\n', AB, re.M).group(0)     # (nbar37: noteCast reads the event's castGUID through SV)
+block = re.search(r'^local castNow, castEnd = nil, nil\n.*?^local function noteCast\(event[^)\n]*\)\n.*?^end\n', AB, re.M | re.S).group(0)
 check('select(2, fn("player"))' in block, "noteCast reads the 2nd return (the display text)")
 
 L = lua51.LuaRuntime(unpack_returned_tuples=True)
 L.execute('NOW = 100; function GetTime() return NOW end; WowCompanion = { emit = function() end }')
 L.eval('function(src) local f, e = loadstring(src, "@Safety.lua"); if not f then error(e) end; return f end')(SAFETY)('WowCompanion')
-src = ('local WC = _G.WowCompanion\nlocal S, SN = WC.S, WC.SN\n' + sent + real + block +
+src = ('local WC = _G.WowCompanion\nlocal S, SN = WC.S, WC.SN\n' + sent + sv + real + block +
        '\nreturn function(ev) castNow = nil; noteCast(ev); return castNow end\n')
 note = L.eval('function(src) local f, e = loadstring(src, "@ActionBar.lua#noteCast"); if not f then error(e) end; return f end')(src)()
 

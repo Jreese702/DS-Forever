@@ -241,7 +241,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                     ringPath.reset(); ringPath.addRoundRect(r, 4f, 4f, Path.Direction.CW)
                     UiKit.ringEdge(c, ringPath, UiKit.RING_W, lit = down, alpha = alpha)
                 }
-                // cb18 THE CAST FEEDBACK: the gold casting ring, the gold "it went off" pulse, the red "refused" flash
+                // cb18 THE CAST FEEDBACK: fix/cast-glow's gold outline (being cast; an instant's moment), the red "refused" flash
                 val look = feedback.look(i, now)
                 if (!look.idle && s?.filled == true) { castLook(c, r, iconBox, look, now); sweeping = true }
                 s?.countShown?.let { n -> UiKit.stackCount(c, r, n) }
@@ -287,43 +287,22 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
         c.drawText(t, box.centerX(), y, p)
     }
 
-    /** cb18: one slot's cast feedback over its ring: being cast = the hold-to-cast casting gold, glowing round the slot (brighter over the
-     *  part of the cast done when its time is known); gone off = a gold flash over the icon and a ring growing out of the slot; refused
-     *  = a red flash over the icon and a red edge */
+    /** cb18: one slot's cast feedback over its ring. fix/cast-glow (the user: "I didn't expect it to do a burst of gold when it casts i
+     *  was more of expecting the golden outline until it was cast"): being cast (and an instant's moment) = a steady gold OUTLINE on the
+     *  cell's edge in the hold-to-cast casting gold, a soft glow hugging it - no flash over the icon, no ring growing, no breathing;
+     *  refused = a red flash over the icon and a red edge */
     private fun castLook(c: Canvas, r: RectF, icon: RectF, look: CastStripModel.Look, now: Long) {
-        val w = r.width() * 0.055f
-        if (look.casting) {
-            val breathe = 0.78f + 0.22f * kotlin.math.sin(now / 160.0).toFloat()
-            fxBox.set(r.left - w * 0.4f, r.top - w * 0.4f, r.right + w * 0.4f, r.bottom + w * 0.4f)
-            fxPath.reset(); fxPath.addRoundRect(fxBox, w * 1.4f, w * 1.4f, Path.Direction.CW)
-            if (blurW != w) { blurW = w; blur = android.graphics.BlurMaskFilter(w * 1.2f, android.graphics.BlurMaskFilter.Blur.NORMAL) }
+        val w = r.width() * OUTLINE_W
+        if (look.outlined) {
+            // the stroke centred on the cell's edge (half in, half out), its corners the ring's
+            fxPath.reset(); fxPath.addRoundRect(r, 4f + w / 2f, 4f + w / 2f, Path.Direction.CW)
+            if (blurW != w) { blurW = w; blur = android.graphics.BlurMaskFilter(w * 0.9f, android.graphics.BlurMaskFilter.Blur.NORMAL) }
             pGlowFx.maskFilter = blur
-            pGlowFx.strokeWidth = w * 2.2f; pGlowFx.color = CAST_GOLD; pGlowFx.alpha = (170 * breathe).toInt()
+            pGlowFx.strokeWidth = w * 1.8f; pGlowFx.color = CAST_GOLD; pGlowFx.alpha = 150
             c.drawPath(fxPath, pGlowFx)
             pGlowFx.maskFilter = null
-            pGlowFx.strokeWidth = w; pGlowFx.color = CAST_GOLD; pGlowFx.alpha = if (look.castFrac >= 0f) 150 else 235
+            pGlowFx.strokeWidth = w; pGlowFx.color = CAST_GOLD; pGlowFx.alpha = 255
             c.drawPath(fxPath, pGlowFx)
-            if (look.castFrac >= 0f) {
-                // the part done: from 12 o'clock clockwise (the path starts at the top left corner: a top-middle start by the offset)
-                fxMeasure.setPath(fxPath, true)
-                val len = fxMeasure.length
-                val from = fxBox.width() / 2f
-                val done = len * look.castFrac
-                fxSeg.reset()
-                if (from + done <= len) fxMeasure.getSegment(from, from + done, fxSeg, true)
-                else { fxMeasure.getSegment(from, len, fxSeg, true); fxMeasure.getSegment(0f, from + done - len, fxSeg, true) }
-                pGlowFx.strokeWidth = w * 1.3f; pGlowFx.color = CAST_GOLD_HI; pGlowFx.alpha = 255
-                c.drawPath(fxSeg, pGlowFx)
-            }
-        }
-        if (look.pulse > 0f) {
-            val k = look.pulse
-            pFx.style = Paint.Style.FILL; pFx.color = CAST_GOLD_HI; pFx.alpha = (150 * k).toInt()
-            c.drawRoundRect(icon, 4f, 4f, pFx)
-            val grow = (1f - k) * w * 3f
-            fxBox.set(r.left - grow, r.top - grow, r.right + grow, r.bottom + grow)
-            pGlowFx.strokeWidth = w * 1.2f; pGlowFx.color = CAST_GOLD; pGlowFx.alpha = (255 * k).toInt()
-            c.drawRoundRect(fxBox, w * 1.4f, w * 1.4f, pGlowFx)
         }
         if (look.fail > 0f) {
             val k = look.fail
@@ -441,6 +420,8 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
         val CAST_GOLD = Color.rgb(246, 214, 56)
         val CAST_GOLD_HI = Color.rgb(255, 237, 128)
         val FAIL_RED = Color.rgb(230, 40, 30)
+        /** fix/cast-glow: the casting outline's stroke, a share of the cell's side */
+        const val OUTLINE_W = 0.05f
         const val FRAME_MS = 16L
     }
 }

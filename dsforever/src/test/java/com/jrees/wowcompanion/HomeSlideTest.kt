@@ -68,11 +68,17 @@ class HomeSlideTest {
                 val b = r.boxes[p] ?: continue
                 val half = HomeSlide.half(true, r.castSide, false, b.cx, w, split = d == HomeLayout.CastDock.SPLIT)
                 val ph = HomeLayoutSolver.State().h
-                val drop = HomeSlide.barDrop(true, half, b.t, ph)
+                val drop = HomeSlide.barDrop(true, half, b.t, ph, d == HomeLayout.CastDock.ACROSS_TOP)
                 if (d == HomeLayout.CastDock.ACROSS) {
                     assertEquals("$l", ph - b.t, drop, 0f)
                     assertEquals("$l: Hide's box", hid.boxes.getValue(p).t, b.t + drop, 0.5f)
                 } else assertEquals("$l $p", 0f, drop, 0f)
+                // fix/cast-glow: Across at the top goes UP behind the band (where Hide in combat lays it), every other bar never
+                val lift = HomeSlide.barLift(true, half, b.t, b.b, 8f, d == HomeLayout.CastDock.ACROSS_TOP)
+                if (d == HomeLayout.CastDock.ACROSS_TOP) {
+                    assertEquals("$l: up behind the band", -(b.h + 8f), lift, 0.01f)
+                    assertEquals("$l: where Hide lays it", CastStripModel.hiddenAbove(CastStripModel.Box(b.l, b.t, b.r, b.b), 8f).b, b.b + lift, 0.5f)
+                } else assertEquals("$l $p lifts", 0f, lift, 0f)
             }
         }
     }

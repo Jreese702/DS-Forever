@@ -679,16 +679,20 @@ object CastStripModel {
             msg.optInt("h", 0) == 1)
     }
 
-    /** cb18: a slot's look now: [pulse] the "it went off" flash (1 -> 0), [fail] the refused red flash (1 -> 0), [casting] being cast,
-     *  [castFrac] how far (0..1; < 0 unknown) */
-    data class Look(val pulse: Float, val fail: Float, val casting: Boolean, val castFrac: Float) {
-        val idle: Boolean get() = pulse <= 0f && fail <= 0f && !casting
+    /** cb18: a slot's look now: [blink] an instant's brief outline (fix/cast-glow: [INSTANT_MS]; was cb18's gold "it went off" burst),
+     *  [fail] the refused red flash (1 -> 0), [casting] being cast, [castFrac] how far (0..1; < 0 unknown) */
+    data class Look(val blink: Boolean, val fail: Float, val casting: Boolean, val castFrac: Float) {
+        /** fix/cast-glow: the gold outline is on (being cast, or an instant's moment) */
+        val outlined: Boolean get() = casting || blink
+        val idle: Boolean get() = !blink && fail <= 0f && !casting
     }
 
     /**
      * cb18: the cast feedback's clock per slot. A tap ([tapped]) opens the slot's window ([TAP_WINDOW_MS]): the game's word in it (or on
-     * a cast the tap started) flashes - "ok" the gold pulse, "fail" the red one. Being cast (the add-on's `c`) rings the slot gold
-     * whoever started it, until the next word says otherwise or its time is up. App clock (elapsedRealtime) ms.
+     * a cast the tap started) shows - "fail" the red flash; fix/cast-glow (the user: "I didn't expect it to do a burst of gold when it
+     * casts i was more of expecting the golden outline until it was cast"): "ok" of an INSTANT (nothing of the slot was being cast) the
+     * outline for [INSTANT_MS], "ok" ending a cast nothing - the outline simply goes with the cast. Being cast (the add-on's `c`) outlines
+     * the slot whoever started it, until the next word says otherwise or its time is up. App clock (elapsedRealtime) ms.
      */
     class Feedback {
         private val never = Long.MIN_VALUE / 2
@@ -709,7 +713,11 @@ object CastStripModel {
         fun note(ev: CastEv, now: Long) {
             for (i in ev.slots) {
                 when (ev.e) {
-                    "ok" -> if (inWindow(i, now) || byTap[i]) { okAt[i] = now; failAt[i] = never }
+                    "ok" -> if (inWindow(i, now) || byTap[i]) {
+                        failAt[i] = never
+                        // an instant: its moment's outline; the end of a cast (or a channel going on): none of its own
+                        okAt[i] = if (i !in casting && i !in ev.casting) now else never
+                    }
                     "fail" -> if (inWindow(i, now) && i !in ev.casting) failAt[i] = now
                     "start" -> if (inWindow(i, now)) byTap[i] = true
                 }
@@ -724,8 +732,8 @@ object CastStripModel {
         }
 
         fun look(i: Int, now: Long): Look {
-            if (i !in 0 until SLOTS) return Look(0f, 0f, false, -1f)
-            val p = if (now >= okAt[i]) (1f - (now - okAt[i]).toFloat() / PULSE_MS).coerceIn(0f, 1f) else 0f
+            if (i !in 0 until SLOTS) return Look(false, 0f, false, -1f)
+            val p = now - okAt[i] in 0 until INSTANT_MS
             val f = if (now >= failAt[i]) (1f - (now - failAt[i]).toFloat() / FAIL_MS).coerceIn(0f, 1f) else 0f
             val c = i in casting && now < castTo + CAST_GRACE_MS
             val frac = if (c && castKnown && castTo > castFrom) ((now - castFrom).toFloat() / (castTo - castFrom)).coerceIn(0f, 1f) else -1f
@@ -735,7 +743,8 @@ object CastStripModel {
 
     /** cb18: a tap's window for the game's word on it; the flashes' lengths; a cast with no time known rings at most this long */
     const val TAP_WINDOW_MS = 1500L
-    const val PULSE_MS = 450L
+    /** fix/cast-glow: an instant's outline (no cast to outline: a moment's confirmation) */
+    const val INSTANT_MS = 180L
     const val FAIL_MS = 550L
     const val CAST_GUESS_MS = 10_000L
     const val CAST_GRACE_MS = 250L

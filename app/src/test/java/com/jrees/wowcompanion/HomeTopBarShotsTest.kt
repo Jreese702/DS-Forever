@@ -262,7 +262,9 @@ class HomeTopBarShotsTest {
         assertNull("lifted in edit mode: never clipped", strip(p).clipBounds)
         assertEquals(HomeEditView.Corner.FOOT_LEFT, home.editChrome.cornerOf(EditStop.CAST, b.getValue("STRIP")))
         shot(p, "05_lifted_above_chat")
-        assertNull("the top of the ladder", m.nextDock(EditStop.CAST, m.draft, -1, horizontal = false))
+        // fix/cast-glow: one more step up is Across at the top (full width), and that is the ladder's top
+        assertEquals("Up from above the chat: Across at the top", HomeLayout.CastDock.ACROSS_TOP, m.nextDock(EditStop.CAST, m.draft, -1, horizontal = false)?.cast)
+        assertNull("the top of the ladder", m.nextDock(EditStop.CAST, m.draft.copy(cast = HomeLayout.CastDock.ACROSS_TOP), -1, horizontal = false))
         home.editKey("PADDRIGHT"); settle()
         assertEquals("Right: the map's column, the edge kept", HomeLayout.CastDock.ABOVE_MAP, m.draft.cast)
         shot(p, "06_lifted_above_map")
