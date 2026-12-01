@@ -263,6 +263,7 @@ class DsForeverScreen(private val context: Context) {
     fun show() {
         hidden = false
         reopenTries = 0; openFails = 0; topFails = 0
+        padTop = null; padTries = 0                          // PadFocus: Android's top-resumed answer comes after this resume
         update()
         // the int/1534 review: single screen mode's keys looked at once after the return ([keysAfterReturn])
         if (SingleScreen.inUse) { main.removeCallbacks(keysAfterReturn); main.postDelayed(keysAfterReturn, KEYS_RETURN_MS) }
@@ -278,6 +279,7 @@ class DsForeverScreen(private val context: Context) {
         keysCancel()
         stopGiveBack()
         main.removeCallbacks(reopenLook); main.removeCallbacks(verifyRun); main.removeCallbacks(displaySettle)
+        main.removeCallbacks(padLook)
         val w = shown ?: return
         if (!w.alive) { shown = null; companionGone(); return }                // Android closed it already ([lost] is on its way)
         if (park) when (bottomStep(true, null, gameDisplay(), Win(w.displayId, w.alive, w.parked))) {
@@ -427,6 +429,8 @@ class DsForeverScreen(private val context: Context) {
             BottomAct.OPEN -> all.firstOrNull { it.displayId == pick?.id }?.let { openBottom(it, game) }
             BottomAct.PARK -> {}
         }
+        // PadFocus: a bottom window up (opened, back from a park) - where the pad's keys went is looked at a moment later (never the Thor)
+        if (pick != null && shown?.alive == true && shown?.parked != true) padFocusSoon("the bottom window up")
         // round 2 (the review: "Watchdog polls update() every 5 s for the whole session while no second screen is listed"): the watchdog
         // only for a screen that is listed with no window up on it (a refused open, Android's close, the verify); with none listed the
         // display listener's onDisplayAdded / onDisplayChanged bring it back
@@ -516,7 +520,7 @@ class DsForeverScreen(private val context: Context) {
         // screen's size can be told apart from an honest one (it used to guess by panel size)
         com.jrees.wowcompanion.TapBridge.companionDisplayId =
             if (shown != null) target.displayId else Display.INVALID_DISPLAY
-        if (shown == null) reopenSoon("the open failed") else { reopenTries = 0; verifySoon() }
+        if (shown == null) reopenSoon("the open failed") else { reopenTries = 0; verifySoon(); padFocusSoon("the bottom window opened") }
         Log.i(TAG, "DS Forever on display ${target.displayId} (game on $game)")
     }
 
@@ -861,6 +865,50 @@ class DsForeverScreen(private val context: Context) {
     private var frontAt = Long.MIN_VALUE / 2
     private var frontLater = false
 
+    // ---- TWO SCREENS: THE PAD'S KEYS AT THE START (PadFocus; the owner on the Retroid Pocket Duo, 2026-12-01)
+
+    /** the AYN Thor: nothing of PadFocus ever runs (its behaviour stays exactly as before) */
+    private val padOff: Boolean = PadFocus.thor(android.os.Build.MANUFACTURER, android.os.Build.MODEL)
+    /** the launcher activity's last top-resumed answer since its start / resume (null = none yet) */
+    private var padTop: Boolean? = null
+    /** PadFocus moves since the start / return */
+    private var padTries = 0
+    private var padWhy = ""
+    private val padLook = Runnable { padFocusNow(padWhy) }
+
+    /** Android's top-resumed answer (keysTop): kept; lost = a look a moment later */
+    private fun padNote(top: Boolean) {
+        if (padOff) return
+        padTop = top
+        if (!top) padFocusSoon("another screen took the controller")
+    }
+
+    /** a look [PadFocus.GRACE_MS] from now (the last ask wins) */
+    internal fun padFocusSoon(why: String) {
+        if (padOff || !running || hidden) return
+        padWhy = why
+        main.removeCallbacks(padLook); main.postDelayed(padLook, PadFocus.GRACE_MS)
+    }
+
+    /** [PadFocus.decide] now; a move is looked at again [PadFocus.RECHECK_MS] later (Android's answer came, or one more try) */
+    internal fun padFocusNow(why: String) {
+        if (padOff) return
+        val a = context as? Activity ?: return
+        val w = shown
+        val step = PadFocus.decide(PadFocus.State(thor = false, single = SingleScreen.inUse, swap = ScreenSwap.inUse(context),
+            gameDisplay = gameDisplay(), bottomDisplay = w?.displayId, presentation = w is HostPresentation,
+            bottomShown = w != null && w.alive && !w.parked, gameOn = gameOn, running = running, hidden = hidden, finishing = a.isFinishing,
+            topResumed = padTop, typing = w?.typing == true, ownActivityThere = w?.ownActivityUp == true, keysPaused = keysPaused,
+            tries = padTries))
+        if (step != PadFocus.Step.BRING_FRONT) return
+        padTries++
+        val moved = gameToFront("two screens: the pad's keys were on display ${w?.displayId}'s app ($why)")
+        Log.i(TAG, "pad focus: the launcher's task to the front ($why, try $padTries, moved $moved)")
+        com.jrees.wowcompanion.DiagLog.event("app", "keys: the pad was on another app's screen at the start ($why): DS Forever's task to the front, try $padTries")
+        main.removeCallbacks(padLook)
+        if (padTries < PadFocus.MAX_TRIES) { padWhy = "$why, looked at again"; main.postDelayed(padLook, PadFocus.RECHECK_MS) }
+    }
+
     // ---- SINGLE SCREEN MODE: the switch and the controller's keys
 
     /** the wheel's button (SingleScreen.request) */
@@ -919,6 +967,7 @@ class DsForeverScreen(private val context: Context) {
      */
     internal fun keysTop(top: Boolean) {
         topNow = top
+        padNote(top)
         if (top) {
             if (!keysAway) return
             keysAway = false
@@ -1421,6 +1470,8 @@ internal interface BottomWindow {
     val parked: Boolean get() = false
     /** up with its decor attached (the look [DsForeverScreen.VERIFY_MS] after an open or a return) */
     val drawn: Boolean get() = alive
+    /** PadFocus: an activity of ours is up over this window's display (CompanionHost.openOnBottom), the keys are its own meanwhile */
+    val ownActivityUp: Boolean get() = false
     /** away: nothing drawn, touchable, focusable or kept awake, the host away; false = not supported (the caller closes it) */
     fun park(why: String): Boolean = false
     /** back exactly as it was */
@@ -1528,6 +1579,7 @@ private class HostPresentation(outer: Context, display: Display, private val onR
     override val alive: Boolean get() = up && !closing
     override val parked: Boolean get() = parkedNow
     override val drawn: Boolean get() = up && window?.decorView?.isAttachedToWindow == true
+    override val ownActivityUp: Boolean get() = held
     override fun snapshot(why: String) = host?.snapshot(why)
 
     /**
@@ -1618,8 +1670,8 @@ private class HostPresentation(outer: Context, display: Display, private val onR
         host = CompanionHost.made(context, this, null)
     }
 
-    /** the text fields' focus rules ([BottomTyping]) */
-    private val typer = BottomTyping(context, { window })
+    /** the text fields' focus rules ([BottomTyping]); PadFocus: the typing's end looks at where the pad's keys went (the Duo) */
+    private val typer = BottomTyping(context, { window }) { on -> if (!on) DsForeverScreen.current?.padFocusSoon("typing done") }
     override val typing: Boolean get() = typer.typing
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -1634,6 +1686,9 @@ private class HostPresentation(outer: Context, display: Display, private val onR
     private fun dispatchTouchEventTimed(ev: MotionEvent): Boolean {
         // browser login's page holds the focus for its own fields (a touch outside an EditText must not give it back to the game)
         if (!pageSlot.up) typer.touch(ev)
+        // PadFocus: a touch on our (never focusable) window never moves Android's keys here; before the game, the launcher's task is
+        // brought forward if another app's screen holds them (nothing on the Thor)
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && !typer.typing) DsForeverScreen.current?.padFocusNow("a touch on the bottom screen")
         return super.dispatchTouchEvent(ev)
     }
 
