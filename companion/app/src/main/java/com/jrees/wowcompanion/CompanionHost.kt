@@ -3490,7 +3490,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             col.clipBounds = android.graphics.Rect(0, 0, place.colW, SingleMenu.ROOM_H)
             menuPage(place.drawn, col.alpha)
         }
-        menuWide(if (place.wide) room else null)
+        menuWide(if (place.wideRoom) room else null)
     }
 
     /** MENU: the rooms with a 16:9 layout of their own laid wide ([r] the one on the stage, null = none): each keeps the bottom screen's
