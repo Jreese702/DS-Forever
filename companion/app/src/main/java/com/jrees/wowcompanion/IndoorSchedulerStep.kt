@@ -284,7 +284,7 @@ object IndoorSchedulerStep : ArtHarvest.Step {
         private set
 
     private fun handle(e: Event, context: Context?) {
-        when (on(e, exiting)) {
+        when (on(e, exiting || ExitNow.saving)) {      // issue 644: the game exiting by itself for the exit's save starts nothing either
             Action.START -> if (context != null && factory != null) start(context)
             Action.STOP -> stop()
             Action.KEEP -> Log.i(TAG, "interiors: ${e.name.lowercase()}, the step keeps running")

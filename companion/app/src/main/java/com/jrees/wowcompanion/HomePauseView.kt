@@ -375,7 +375,8 @@ class HomePauseView(
         // close; while the close runs nothing answers
         if (power.busy) {
             when {
-                power.state == PausePower.State.CLOSING -> {}
+                // issue 644: while the game saves first, A = Close now (the wait skipped, the exit at once)
+                power.state == PausePower.State.CLOSING -> if (pressed(PadInput.SLOT_FACE_BOTTOM)) closeNow("A")
                 pressed(PadInput.SLOT_FACE_BOTTOM) -> powerAct(power.confirm(), "A")
                 pressed(PadInput.SLOT_FACE_RIGHT) -> powerAct(power.cancel(), "B")
                 pressed(PadInput.SLOT_START) -> { power.reset(); close("Start (the power prompt)") }
@@ -436,6 +437,15 @@ class HomePauseView(
             is HomePauseModel.Act.Refuse -> say(a.slice.offLine ?: HomePauseModel.LATER_LINE)
             is HomePauseModel.Act.Pick -> pick(a.slice)
         }
+        invalidate()
+    }
+
+    /** issue 644: the close under way is waiting for the game's own save (the prompt's Close now shows) */
+    private fun savingNow() = power.state == PausePower.State.CLOSING && ExitNow.saving
+
+    /** issue 644: Close now - the game's save no longer waited for, DS Forever closes at once */
+    private fun closeNow(how: String) {
+        if (ExitNow.closeNow()) Log.i("WCLOG", "pause: power prompt CLOSE NOW ($how): the game's save not waited for")
         invalidate()
     }
 
@@ -743,8 +753,10 @@ class HomePauseView(
             hubGold = hubGold(), hubGlyph = if (single) UiKit.okGlyph() else null)
         // feat/pause-power: the power button in the top-right corner, in with the top row (440 .. 600 of the open); its prompt over all
         // (the prompt dims the stage; the button stays bright over it, in its gold box, while its prompt is up)
+        val saveWait = savingNow()                                      // issue 644: the game's own save first
         if (power.busy) UiKit.pausePowerPrompt(c, screen, PausePower.context(powerStream),
-            closing = if (power.state == PausePower.State.CLOSING) PausePower.closing(powerStream) else null, pressed = powerPressed)
+            closing = if (power.state == PausePower.State.CLOSING) (if (saveWait) ExitNow.SAVING_LINE else PausePower.closing(powerStream)) else null,
+            pressed = powerPressed, closeNow = saveWait)
         val cornersIn = ((tt - 440f) / 160f).coerceIn(0f, 1f)
         UiKit.pausePower(c, screen, cornersIn, down = powerDown, lit = power.busy)
         // the corners (the user, 2026-11-24): Edit in the top-right corner, under the prompt's dim while it asks
@@ -796,9 +808,12 @@ class HomePauseView(
         if (power.busy) {
             val hit = UiKit.pausePowerPromptHit(scr, e.x, e.y)
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { powerPressed = if (hit >= 0 && power.asking) hit else -1; invalidate() }
+                MotionEvent.ACTION_DOWN -> { powerPressed = if (hit >= 0 && (power.asking || (hit == UiKit.POWER_CLOSE && savingNow()))) hit else -1; invalidate() }
                 MotionEvent.ACTION_MOVE -> if (powerPressed >= 0 && hit != powerPressed) { powerPressed = -1; invalidate() }
-                MotionEvent.ACTION_UP -> { powerPressed = -1; powerAct(power.touch(hit), "touch") }
+                MotionEvent.ACTION_UP -> {
+                    powerPressed = -1
+                    if (hit == UiKit.POWER_CLOSE && savingNow()) closeNow("touch") else powerAct(power.touch(hit), "touch")
+                }
                 MotionEvent.ACTION_CANCEL -> { powerPressed = -1; invalidate() }
             }
             return true

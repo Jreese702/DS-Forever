@@ -9,7 +9,9 @@ package com.jrees.wowcompanion
  * button asks ("Close DS Forever?" and one line of what else closes); A / Close confirms, B / Cancel / a tap outside the box goes back to the wheel (B one step back, the wheel's
  * own B then closes it: the "B in sub-screens" rule); once confirmed the prompt says the close is under way and takes no more input.
  * feat/exit-now (the user's pick 2026-11-24, "Keep the confirm, allow in fights"): Close runs [ExitNow] - DS Forever closes at once,
- * no Exit Game first, in a fight too (the host passes no refusal; [Flow.press] still takes one).
+ * no Exit Game first, in a fight too (the host passes no refusal; [Flow.press] still takes one). Issue 644 (the owner's ruling 2026-12-01,
+ * "Both"): out of a fight the game's own Exit Game runs first ([ExitNow.SaveFirst]: every add-on's save written), the prompt saying
+ * [ExitNow.SAVING_LINE] with a Close now button (A) that skips the wait; in a fight, or after at most [ExitNow.SAVE_MS], the exit at once.
  *
  * [Sequence] is the old Close, pure, kept for the companion app without the launcher (CompanionHost; the tests hand it fakes):
  *  - LOCAL: the game's own Exit Game first ([LauncherHooks.cleanExit], the safe close's route: its save written as it exits), then DS

@@ -732,7 +732,8 @@ def run():
         L = fresh(CARRY + pre)
         L.execute('CALLS = {}')
         if run_ticks:
-            L.execute('tick(1); NOW = NOW + 1; tick(1)')
+            # pgk1 (issue 644): pg3 waits for the progress keeper's login look (SETTLE_S = 5 s after Polestar is there)
+            L.execute('tick(1); NOW = NOW + 6; tick(1)')
         return L
     L = carry('TABS = { { id = "%s" } }; ACTIVE = 1; DONEG["%s"] = true' % (WF, WF))
     chk("pg3: a finished Westfall at login hands on to its next guide by Polestar's own StartNext (%s, now %s)" % (calls(L), L.eval('ACTIVEID()')),

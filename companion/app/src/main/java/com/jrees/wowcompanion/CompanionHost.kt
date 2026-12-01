@@ -4781,6 +4781,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 if (room == Room.MAP) worldMapRoom.postInvalidate()            // pm1: the Map room's Polestar menu draws them too
                 if (msg.optString("type") == "pgop" && !msg.optBoolean("ok")) Log.i("WCMAP", "polestar tab: op ${msg.optInt("op")} refused ${msg.optString("why", "")}")
             }
+            // pgk1 (issue 644): Polestar's progress keeper's login look - what it put back after an end without a log out (counts only)
+            "pkeep" -> if (current) Log.i("WCMAP", "polestar keep: " + (if (msg.optBoolean("r")) "put back" +
+                (if (msg.optBoolean("g")) " the guide," else "") + " ${msg.optInt("t")} ticks, ${msg.optInt("k")} skips" else "nothing put back") +
+                " (${msg.optString("why", "")})")
             "pskip" -> if (current) {                                   // pk1: a Skip / Previous answered
                 val ok = msg.optBoolean("ok")
                 Log.i("WCMAP", "polestar ${msg.optString("op")}: ${if (ok) "ok, step ${msg.optInt("i")}" else "refused ${msg.optString("why", "")}"}" +

@@ -4147,6 +4147,204 @@ function WC.pg.carryOn()
     return nil
 end
 
+-- pgk1 THE POLESTAR PROGRESS KEEPER (issue 644, the owner's ruling 2026-12-01, "Both": "everytime i log in my quest tracker is reset
+-- back to last chapter so i have to hit marked done every time"). Polestar keeps its guide progress in its own per-character
+-- SavedVariables (PolestarCharDB), which the game writes only at a clean log out / exit / reload; a low-memory kill (or any end
+-- without one) brings the last saved state back at the next login: the steps marked done since are open again. DS Forever's own
+-- table WowCompanionDB is kept by the app as it changes (PadMap m51's svkeep, SvKeep: written back before the next start), so
+-- this keeps a MIRROR of the progress there: WowCompanionDB.pkeep[name-realm] = { g = the active guide's id, t = Polestar's ticks
+-- of it ("s:g,..." where CharState().manual[g] says "tick"), k = the player's skips of it (steps where CharState().skipped[g] is
+-- true; a `skipto` jump is Polestar's own), o = 1 while a session runs, 0 once the game logged out (PLAYER_LOGOUT: its save is
+-- written with Polestar's). READ ONLY while it notes (Polestar's own CharState, as WC.pskip.still reads it), at every pguide pass
+-- (Polestar said something changed, at most once a second, and every EVERY_S).
+-- THE RESTORE, once a login, SETTLE_S after Polestar is there, out of combat, BEFORE pg3 looks at the guide (so pg3 never carries a
+-- guide the keeper is about to put back), and ONLY when the last session of this character never logged out (o = 1): by Polestar's
+-- own Engine calls into its own per-character save, as a press would make them - the mirrored guide made active again
+-- (Engine.SetGuide, as pg3 / the tab's Load) when Polestar came back on another one and still has it not done; each mirrored tick
+-- Polestar no longer has (no mark of any kind on that goal, Engine.GoalDone false): Engine.ToggleGoal; each mirrored skip it no
+-- longer has: Engine.Goto(i) then Engine.Skip() (the step on screen), the view back on the live step after. Only ADDS (never an
+-- untick, never an unskip, never a reset), at most MAX of each, nothing when Polestar is not one we know, never ns.Set, no window
+-- message. Not kept: Polestar's latches (CharState().manual's `true` marks: the Engine sets those again from the game's state), other
+-- guides' ticks (only the active guide is mirrored), what changed in the last few seconds before a kill (the app's copy is at
+-- most ~5 s behind after a press, ~30 s otherwise). Answers {"type":"pkeep", v, r = restored (true / false), why, g = the guide put
+-- back (true / false), t = ticks, k = skips}: counts only, no name.
+WC.pg.keep = { V = "pgk1", SETTLE_S = 5, WAIT_S = 120, MAX = 120, state = nil, firstAt = nil }
+-- this character's mirror (create: made when missing); nil before the character's name and realm are known
+function WC.pg.keep.store(create)
+    local who = WC.pqol.key()
+    if not who then return nil end
+    if type(WowCompanionDB) ~= "table" then if not create then return nil end; WowCompanionDB = {} end
+    local db = WowCompanionDB.pkeep
+    if type(db) ~= "table" then if not create then return nil end; db = {}; WowCompanionDB.pkeep = db end
+    local k = db[who]
+    if type(k) ~= "table" then if not create then return nil end; k = {}; db[who] = k end
+    return k
+end
+-- Polestar's own record of guide [gid], read only: its ticks (sorted "s:g" list), the player's skips (sorted), and every goal key
+-- with any mark (a tick or a latch: never toggled) and every step skipped in any way, as sets
+function WC.pg.keep.read(P, gid)
+    if type(P) ~= "table" or type(P.CharState) ~= "function" then return nil end
+    local ok, cs = pcall(P.CharState)
+    if not ok or type(cs) ~= "table" then return nil end
+    local m = type(cs.manual) == "table" and cs.manual[gid] or nil
+    local sk = type(cs.skipped) == "table" and cs.skipped[gid] or nil
+    local ticks, skips, marked, skipped = {}, {}, {}, {}
+    if type(m) == "table" then
+        for key, v in pairs(m) do
+            if type(key) == "string" and key:match("^%d+:%d+$") and v then
+                marked[key] = true
+                if v == "tick" then ticks[#ticks + 1] = key end
+            end
+        end
+    end
+    if type(sk) == "table" then
+        for i, v in pairs(sk) do
+            if type(i) == "number" and v then
+                skipped[i] = true
+                if v == true then skips[#skips + 1] = i end
+            end
+        end
+    end
+    table.sort(ticks, function(a, b)
+        local as, ag = a:match("^(%d+):(%d+)$"); local bs, bg = b:match("^(%d+):(%d+)$")
+        as, ag, bs, bg = tonumber(as), tonumber(ag), tonumber(bs), tonumber(bg)
+        if as ~= bs then return as < bs end
+        return ag < bg
+    end)
+    table.sort(skips)
+    local cap = WC.pg.keep.MAX
+    while #ticks > cap do table.remove(ticks) end
+    while #skips > cap do table.remove(skips) end
+    return ticks, skips, marked, skipped
+end
+-- the mirror brought up to Polestar's state now (only once this login's look is done: before it, Polestar's state may be the stale one)
+function WC.pg.keep.note()
+    local K = WC.pg.keep
+    if K.state ~= "done" then return false end
+    local E, G, P = WC.pg.api()
+    if not E then return false end
+    local k = K.store(true)
+    if not k then return false end
+    local id = WC.pg.active(E, G)
+    local g, t, s = "", "", ""
+    if id ~= nil and (type(id) == "string" or type(id) == "number") and (not WC.isPlain or WC.isPlain(id)) then
+        local ticks, skips = K.read(P, id)
+        if ticks then
+            g, t, s = tostring(id), table.concat(ticks, ","), table.concat(skips, ",")
+        end
+    end
+    if k.g == g and k.t == t and k.k == s and k.o == 1 then return false end
+    k.g, k.t, k.k, k.o = g, t, s, 1                                  -- always four values (SvKeep's fold never reads it as thinner)
+    local sv = WC.svKeep
+    if type(sv) == "table" and type(sv.state) == "table" then sv.state.dirty = true end   -- the app's copy at the next 5 s pack
+    return true
+end
+-- guide [want] (the mirror's id) as Polestar keys it: the string, else its number; nil when Polestar has no such guide
+function WC.pg.keep.guide(G, want)
+    local okG, h = pcall(G.Get, want)
+    if okG and type(h) == "table" then return want end
+    local n = tonumber(want)
+    if n then
+        okG, h = pcall(G.Get, n)
+        if okG and type(h) == "table" then return n end
+    end
+    return nil
+end
+-- the mirror [k] put back into Polestar (only adds); [r] counts what was done
+function WC.pg.keep.restore(E, G, P, k, r)
+    local id = WC.pg.active(E, G)
+    if id == nil or tostring(id) ~= k.g then
+        local to = WC.pg.keep.guide(G, k.g)
+        if to == nil then r.why = "gone"; return end
+        if WC.pg.isDone(E, to) then r.why = "done"; return end
+        if type(E.SetGuide) ~= "function" then r.why = "no Polestar"; return end
+        local ok, res = pcall(E.SetGuide, to)
+        id = WC.pg.active(E, G)
+        if not ok or res == false or id == nil or tostring(id) ~= k.g then r.why = "refused"; return end
+        r.g = true
+    end
+    local _, _, marked, skipped = WC.pg.keep.read(P, id)
+    if not marked then r.why = "unreadable"; return end
+    local MAX = WC.pg.keep.MAX
+    if type(E.ToggleGoal) == "function" then
+        for key in tostring(k.t or ""):gmatch("[^,]+") do
+            local s, g = key:match("^(%d+):(%d+)$")
+            if s and not marked[key] and r.t < MAX then
+                s, g = tonumber(s), tonumber(g)
+                local done = false
+                if type(E.GoalDone) == "function" then local okD, d = pcall(E.GoalDone, s, g); done = okD and d == true end
+                if not done then
+                    local ok, res = pcall(E.ToggleGoal, s, g)
+                    if ok and res ~= false then r.t = r.t + 1 end
+                end
+            end
+        end
+    end
+    if type(E.Goto) == "function" and type(E.Skip) == "function" and type(E.GetStepIndex) == "function" then
+        local n = 0
+        for i in tostring(k.k or ""):gmatch("%d+") do
+            i = tonumber(i)
+            if i and not skipped[i] and n < MAX then
+                n = n + 1
+                pcall(E.Goto, i)
+                local okI, cur = pcall(E.GetStepIndex)
+                if okI and cur == i then
+                    local okS, s = pcall(E.Skip)
+                    if okS and s == i then r.k = r.k + 1 end
+                end
+            end
+        end
+        if n > 0 and type(E.GetLiveStep) == "function" then            -- the view back on the live step (a look left nowhere)
+            local okL, live = pcall(E.GetLiveStep)
+            local okI, cur = pcall(E.GetStepIndex)
+            if okL and type(live) == "number" and okI and cur ~= live then pcall(E.Goto, live) end
+        end
+    end
+    if not (r.g or r.t > 0 or r.k > 0) then r.why = "nothing lost" end
+end
+-- the login's look: true once it is done (pg3 waits for it); a fight waits for its end; no name and realm for WAIT_S: nothing restored
+function WC.pg.keep.check()
+    local K = WC.pg.keep
+    if K.state == "done" then return true end
+    local E, G, P = WC.pg.api()
+    if not E then return false end
+    local now = GetTime()
+    K.firstAt = K.firstAt or now
+    if now - K.firstAt < K.SETTLE_S then return false end
+    if InCombatLockdown() then return false end                      -- a fight: the look waits for its end (pg3 does nothing in one)
+    local r = { r = false, g = false, t = 0, k = 0 }
+    if not WC.pqol.key() then
+        if now - K.firstAt <= K.WAIT_S then return false end
+        r.why = "no name"                                             -- (no store without one: pg3 no longer waits)
+    else
+        local k = K.store(false)
+        if not (k and k.o == 1 and type(k.g) == "string" and k.g ~= "") then
+            r.why = (k and k.o == 0) and "clean" or "none"
+        else
+            local ok, err = pcall(K.restore, E, G, P, k, r)
+            if not ok then r.why = "error" end
+            r.r = r.g or r.t > 0 or r.k > 0
+        end
+    end
+    K.state = "done"
+    pcall(K.note)                                                     -- the session runs (o = 1) with Polestar's state now
+    WC.pg.dirty(r.r)                                                  -- the summary (and pg3's look) at once, not at the next EVERY_S
+    WC.pg.send({ type = "pkeep", v = K.V, r = r.r, why = r.why, g = r.g, t = r.t, k = r.k })
+    return true
+end
+do
+    -- the game logs out (a log out, an exit, a reload): its save is written, Polestar's with it: nothing to put back next time
+    local f = CreateFrame("Frame")
+    pcall(function() f:RegisterEvent("PLAYER_LOGOUT") end)
+    f:SetScript("OnEvent", function()
+        local K = WC.pg.keep
+        if K.state ~= "done" then return end                          -- (no look this session: the mirror stays as it was)
+        pcall(K.note)
+        local k = K.store(false)
+        if k then k.o = 0 end
+    end)
+end
+
 do
     -- once a second: the summary when Polestar said something changed (or every EVERY_S), the step pass while the tab is open
     local f = CreateFrame("Frame")
@@ -4167,10 +4365,13 @@ do
         PG.gone = false
         pcall(PG.listen)
         if PG.stepsDirty and PG.isOpen() then PG.stepsDirty = false; pcall(PG.pass) end
+        -- pgk1 (issue 644): the login's look first (Polestar's progress put back after an end without a log out); pg3 waits for it
+        local okK, kept = pcall(PG.keep.check)
         if PG.dirtyAt ~= nil or GetTime() - PG.sentAt > PG.EVERY_S then
             PG.dirtyAt = nil
-            pcall(PG.carryOn)                                            -- pg3: a finished guide hands on to the one that fits
+            if okK and kept then pcall(PG.carryOn) end                   -- pg3: a finished guide hands on to the one that fits
             pcall(PG.flush)
+            pcall(PG.keep.note)                                          -- pgk1: the mirror of Polestar's progress (after the look only)
         end
     end)
 end
