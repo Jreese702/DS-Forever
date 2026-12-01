@@ -53,7 +53,7 @@ def src(rel):
 check('local HV = "hub84"' in src("WowCompanionHub/Hub.lua"), "d. Hub hub78 (feat/top-castbar: the game's cast bar never shown for a fight)")
 check('local PV = "m214"' in src("WowCompanionSpells/PadMap.lua"), "d. PadMap m197 (the 1531 merge of feat/hold-cast's rebuild m194 / m195; m196 = the 1530 merge of test 1529, above feat/hold-cast's m194 / m195: both m192s and 1528b's m193 kept; m191 = the 1528 merge of feat/top-castbar's, feat/smarty-campfire's and feat/hold-cast's m190s)")
 check('local IV = "i176"' in src("WowCompanionInteract/Interact.lua"), "d. Interact i176 (i175: the quest log full screen; i176: its abandon is a 1 s hold)")
-check("-- bags-kit6 " in src("WowCompanion/Bags.lua"), "d. Bags bags-kit6")
+check("-- bags-cur1 " in src("WowCompanion/Bags.lua"), "d. Bags bags-cur1 (issue 640: the grid's move counter ctl.mv; bags-kit6 before it)")
 
 print("\n%d failure(s)" % len(FAILS))
 sys.exit(1 if FAILS else 0)
