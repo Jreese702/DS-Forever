@@ -395,6 +395,13 @@ object HomeSettings {
     var clockPet: Boolean
         get() = prefs?.getBoolean(KEY_CLOCK_PET, true) ?: true
         set(v) { if (v != clockPet) { prefs?.edit()?.putBoolean(KEY_CLOCK_PET, v)?.apply(); for (l in listeners) l() } }
+    /** HUNTER PET BUFFS (the user, 2026-11-30: "For hunters don't show the pet name in the party section in the bottom, in the middle
+     *  between the hunter and the pet put the buffs that are currently in the map. I want to see how that works in practice"): a hunter
+     *  with a pet out gets the small map's buff row between their plate and the pet's (PartyLayout.petBuffs); Settings > Bottom screen >
+     *  Home > "Hunter pet buffs". ON by default for this test build; Off = the party row and the map as before */
+    var petBuffs: Boolean
+        get() = prefs?.getBoolean(KEY_PET_BUFFS, true) ?: true
+        set(v) { if (v != petBuffs) { prefs?.edit()?.putBoolean(KEY_PET_BUFFS, v)?.apply(); for (l in listeners) l() } }
 
     fun onChange(l: () -> Unit): () -> Unit { listeners.add(l); return { listeners.remove(l) } }   // its removal: HostEnds
     /** a reset (ResetRun) removed saved values: every listener reads them again */
@@ -413,6 +420,7 @@ object HomeSettings {
     private const val KEY_CLOCK_BAGS = "clockBags"
     private const val KEY_CLOCK_AMMO = "clockAmmo"
     private const val KEY_CLOCK_PET = "clockPet"
+    const val KEY_PET_BUFFS = "petBuffs"
     private const val KEY_COMBAT_GROW = "combatGrow"
     private const val KEY_SWING = "swingTimer"
     private const val KEY_PAUSE_TAP = "pauseTap"

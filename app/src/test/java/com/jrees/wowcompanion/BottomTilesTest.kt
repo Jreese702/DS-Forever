@@ -138,7 +138,7 @@ class BottomTilesTest {
         val none = BottomTiles.Env(null, "Sample-Realm")
         // (edit tabs, 2026-11-24: In fights, Focused quest and Tap-to-cast bar left Settings - each Edit Home tab's own now)
         assertEquals(listOf(BottomTiles.LAYOUT, BottomTiles.REST, BottomTiles.SWING, BottomTiles.CLOCK,
-            BottomTiles.RANK, BottomTiles.XP, BottomTiles.HOME_RESET), BottomTiles.slots(SettingsTabs.Group.HOME, none))
+            BottomTiles.RANK, BottomTiles.PETBUFFS, BottomTiles.XP, BottomTiles.HOME_RESET), BottomTiles.slots(SettingsTabs.Group.HOME, none))
         var want: Boolean? = null
         val d = { on: Boolean -> PadMapModel.Dpad(on, emptyMap(), emptyList(), emptyList(), on, 1, 2, null, null) }
         assertEquals(BottomTiles.HOME_TILES.size - 1, BottomTiles.slots(SettingsTabs.Group.HOME, BottomTiles.Env(d(false), "Sample-Realm")).size)

@@ -163,7 +163,17 @@ class HomeView(
             castView.swingOn = HomeSettings.swingTimer                                     // p-swing-timer: switched in a fight
         else if (laidGrow != HomeSettings.combatGrow) { laidGrow = HomeSettings.combatGrow; shown?.let { if (it.takeover) apply(it, animate = isShown) } }
         invalidate()                                                     // r20: a clock extra switched on / off
+        partyView.invalidate(); auraPane.invalidate()                    // HUNTER PET BUFFS: the switch moves the buffs
     }
+
+    /**
+     * HUNTER PET BUFFS (the user, 2026-11-30, a hunter: "in the middle between the hunter and the pet put the buffs that are currently
+     * in the map"): the buffs stand between you and your pet NOW - the switch on (HomeSettings.petBuffs), a hunter with a live pet out
+     * (PartyLayout.petBuffs), the party module on Home's page (not single mode's dock). Then the small map leaves out its buff row (the
+     * debuffs stay); else everything as before.
+     */
+    fun petBuffsHere(): Boolean = PARTY_MODULE && PartyLayout.petBuffs(party.party, HomeSettings.petBuffs) && !partyView.dockGround &&
+        partyView.visibility == View.VISIBLE && now.containsKey(Part.PARTY)
 
     /** the rest of the constructor's init (after the static listeners), in the same order as before */
     private fun homeInitRest() {
@@ -177,6 +187,10 @@ class HomeView(
         partyView.onCellTap = { i -> onPartyCell?.invoke(i) }
         partyView.onCellLong = { i -> onPartyLong?.invoke(i) }
         partyView.onTag = { on -> onPartyTag?.invoke(on) }
+        // HUNTER PET BUFFS (the user, 2026-11-30): the small map's buff row between a hunter and their pet; a tap opens the map's list
+        partyView.auras = auras
+        partyView.buffsHere = { petBuffsHere() }
+        partyView.onBuffTap = { k -> auraPane.show(false, k) }
         // the card's CONTENT is the map's (its focus, its default focus): a change there re-lays Home when the card comes or goes
         // (p-card-invisible: it only redrew, and a pane laid without a card stayed GONE until a later quests document)
         mapView.onShownFocusChanged = { questPane.invalidate(); cardCheck("focus") }
@@ -1975,7 +1989,7 @@ class HomeView(
 
     /** character's `auras` document (a1): the player's buffs, debuffs and weapon enchants */
     fun onAuras(msg: JSONObject, current: Boolean) {
-        if (auras.update(msg, current, System.currentTimeMillis())) auraPane.invalidate()
+        if (auras.update(msg, current, System.currentTimeMillis())) { auraPane.invalidate(); partyView.invalidate() }
     }
 
     /** character's `auraack`: the pick's ok fires the cancel tap; a refusal says why */
@@ -2311,6 +2325,7 @@ class HomeView(
         if (shown != null && (combat || placed && (n != laidPartyN || on != laidPartyOn || (p?.viewPet == true) != laidPartyPet || partyModeNow(flow.screen) != laidPartyMode
                 || PARTY_MODULE != laidPartyModule))) changed()
         partyView.invalidate()
+        auraPane.invalidate()                                             // HUNTER PET BUFFS: a pet out / gone moves the buffs
         shown?.let { partyStripSync(it) }
         castStripFight()                                                  // cb15: Party mode on / off: the bar's Party layer and its fight rule
         holdApply()                                                       // the 1530 audit: Party mode on / off: the hold badges go / come back
@@ -5644,7 +5659,8 @@ class HomeView(
             cells.clear()
             // b128 (UI Art's check of the open list): the other kind's row lies under the open list's see-through plate, so it is
             // not drawn meanwhile (a dark square showed through the list's corner)
-            if (nb > 0 && open != true) auraRow(c, auras.shownBuffs, false, buffTop(), w - 12f, buffBox, now)
+            // HUNTER PET BUFFS: the buff row stands between the hunter and the pet instead (petBuffsHere)
+            if (nb > 0 && open != true && !petBuffsHere()) auraRow(c, auras.shownBuffs, false, buffTop(), w - 12f, buffBox, now)
             if (nd > 0 && open != false) auraRow(c, auras.shownDebuffs, true, h - 4f, (if (zoomOut.isEmpty) w - 4f else zoomOut.left) - 12f, debuffBox, now)
             if (open == null) warning(c, if (buffBox.isEmpty) buffTop() else buffBox.bottom, if (debuffBox.isEmpty) h - 4f else debuffBox.top)
             val which = open ?: return
@@ -5940,7 +5956,7 @@ class HomeView(
                 val under = maxOf(buffBox.bottom, debuffBox.bottom, FULL_TOP) + 10f
                 panel.set(w - FULL_LIST_W, under, w - 16f, h - 16f)
             } else
-            panel.set(4f, if (debuff) BTN_TOP else buffBox.bottom + 6f, w - 4f, if (debuff) debuffBox.top - 6f else h - 4f)
+            panel.set(4f, if (debuff) BTN_TOP else if (buffBox.isEmpty) buffTop() else buffBox.bottom + 6f, w - 4f, if (debuff) debuffBox.top - 6f else h - 4f)
             if (panel.height() < MIN_PANEL) { if (debuff) panel.top = panel.bottom - MIN_PANEL else panel.bottom = panel.top + MIN_PANEL }
             val inner = UiKit.menu(c, panel, solid = fullMap())        // b129 (UI Art): nothing of the map shows through in the open module
             val shown = if (debuff) auras.shownDebuffs else auras.shownBuffs

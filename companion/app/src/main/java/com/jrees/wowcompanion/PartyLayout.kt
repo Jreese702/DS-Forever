@@ -32,8 +32,10 @@ object PartyLayout {
      *  fill the freed strip: [fillH]) */
     enum class Mode { REST, FIGHT_ON, FIGHT_OFF, FIGHT_TOP }
 
-    /** [cells] = the plates in box order (index 0 = you); [tag] = the Select tab (always there); [rows] = each cell's row (0-based) */
-    data class Module(val well: Box, val cells: List<Box>, val tag: Box, val chatTop: Float, val rows: List<Int> = cells.indices.toList())
+    /** [cells] = the plates in box order (index 0 = you); [tag] = the Select tab (always there); [rows] = each cell's row (0-based);
+     *  [buffs] = the hunter's buff strip between you and your pet ([module]'s petBuffs), null = none */
+    data class Module(val well: Box, val cells: List<Box>, val tag: Box, val chatTop: Float, val rows: List<Int> = cells.indices.toList(),
+                      val buffs: Box? = null)
 
     /** the screen's left edge (the tab's place) on Home */
     const val EDGE = 0f
@@ -95,7 +97,8 @@ object PartyLayout {
      * in the first row, the smaller cell); [left] = the screen's edge where the tab stands, [right] = the well's right
      */
     fun module(mode: Mode, n: Int, pet: Boolean = false, top: Float = defaultTop(mode), left: Float = EDGE, right: Float = RIGHT,
-               tabRight: Boolean = false, rowH: Float = plateH(mode)): Module {
+               tabRight: Boolean = false, rowH: Float = plateH(mode), petBuffs: Boolean = false,
+               filled: Boolean = mode == Mode.FIGHT_TOP): Module {
         val m = n.coerceIn(1, PartyModel.MAX_N)
         val h = rowH
         // movable Home (SPEC section 6 item 9): with the chat on the right the module mirrors: the tab flush on the RIGHT screen edge
@@ -105,9 +108,18 @@ object PartyLayout {
         val pl = wl + IN; val pr = wr - IN
         val cells = ArrayList<Box>(m)
         val rowOf = ArrayList<Int>(m)
+        var buffs: Box? = null
         for ((r, row) in PartyModel.rows(m, pet).withIndex()) {
             val t = top + IN + r * (h + GAP)
             if (row.size == 1) { cells.add(Box(pl, t, pr, t + h)); rowOf.add(r); continue }
+            if (petBuffs && pet && row[1] == 2) {
+                // HUNTER PET BUFFS: you | the buff strip | the pet's portrait cell (no name)
+                val petL = pr - petCellW(h, mode, filled)
+                val youR = pl + (petL - GAP - pl - GAP) * PET_BUFFS_YOU
+                cells.add(Box(pl, t, youR, t + h)); cells.add(Box(petL, t, pr, t + h)); rowOf.add(r); rowOf.add(r)
+                buffs = Box(youR + GAP, t, petL - GAP, t + h)
+                continue
+            }
             // the first row with the pet: you the big cell; two party members: equal halves
             val share = if (pet && row[1] == 2) 1f - PET_SHARE else 0.5f
             val mid = pl + (pr - pl - GAP) * share
@@ -115,7 +127,88 @@ object PartyLayout {
         }
         val well = Box(wl, top, wr, cells.last().b + IN)
         val tab = if (tabRight) Box(right - TAB_W, well.t, right, well.b) else Box(left, well.t, left + TAB_W, well.b)
-        return Module(well, cells, tab, well.b + CHAT_GAP, rowOf)
+        return Module(well, cells, tab, well.b + CHAT_GAP, rowOf, buffs)
+    }
+
+    // ------------------------------------------------------------------------------------------------ hunter: buffs between you and your pet
+
+    /**
+     * HUNTER PET BUFFS (the user, 2026-11-30, playing a hunter: "For hunters don't show the pet name in the party section in the bottom,
+     * in the middle between the hunter and the pet put the buffs that are currently in the map. I want to see how that works in
+     * practice"): an experiment behind ONE switch (HomeSettings.petBuffs, Settings > Bottom screen > Home > "Hunter pet buffs", on by
+     * default in this test build). A hunter with a live pet out: the first row is you, then the buff strip the small map drew (the same
+     * auras, icons, times and frames: the map no longer draws its buff row), then the pet's portrait alone. Any other class, a hunter
+     * with no pet out (or only the dead pet entry), or the switch off: the row as before, the buffs on the map.
+     */
+    fun petBuffs(p: PartyModel.Party?, on: Boolean): Boolean {
+        if (!on || p == null || !p.pet) return false
+        val me = p.m.firstOrNull() ?: return false
+        return me.u == "player" && me.c.equals("HUNTER", ignoreCase = true)
+    }
+
+    /** your share of the first row's room left of the pet (the strip takes the rest) */
+    const val PET_BUFFS_YOU = 0.55f
+    /** the pet cell with no name: its portrait and 14 px each side */
+    fun petCellW(h: Float, mode: Mode, filled: Boolean): Float {
+        val s = if (filled) fillIcon(h) else if (big(mode)) 48f else 40f
+        return s + 28f
+    }
+    /** the nameless pet cell's portrait, centred */
+    fun petIcon(p: Box, mode: Mode, filled: Boolean = mode == Mode.FIGHT_TOP): Box {
+        val s = if (filled) fillIcon(p.h) else if (big(mode)) 48f else 40f
+        return Box(p.cx - s / 2f, p.cy - s / 2f, p.cx + s / 2f, p.cy + s / 2f)
+    }
+
+    /** the strip's icons: [icon] px, the time under each [time] px tall (its text size), [cells] the icon boxes in order (the last
+     *  one the "+[more]" cell when [more] > 0), [lines] 1 or 2 */
+    data class Strip(val icon: Float, val time: Float, val cells: List<Box>, val more: Int, val lines: Int)
+    const val BUFF_GAP = 4f
+    const val BUFF_PAD = 3f
+    const val BUFF_LINE_GAP = 2f
+    /** the time's height under an icon, a share of the icon */
+    const val BUFF_TIME_K = 0.42f
+    /** never bigger than the map's own icons */
+    const val BUFF_MAX = 44f
+
+    /**
+     * [n] buffs in [z]: one line while they fit at no less than the two-line size (the icons shrink to fit the line), else two lines
+     * at the size two lines allow; what still does not fit is counted in a last "+N" cell. Lines centred in [z].
+     */
+    fun buffStrip(z: Box, n: Int): Strip {
+        if (n <= 0 || z.w <= 0f || z.h <= 0f) return Strip(0f, 0f, emptyList(), 0, 0)
+        val h = z.h - 2f * BUFF_PAD
+        val k = 1f + BUFF_TIME_K
+        val one = minOf(BUFF_MAX, h / k)
+        val two = minOf(BUFF_MAX, (h - BUFF_LINE_GAP) / (2f * k))
+        fun per(s: Float) = maxOf(1, ((z.w + BUFF_GAP) / (s + BUFF_GAP)).toInt())
+        val fitOne = minOf(one, (z.w + BUFF_GAP) / n - BUFF_GAP)
+        val (s, lines) = if (fitOne >= two) fitOne to 1 else two to 2
+        val per = if (lines == 1) n else per(s)
+        val cap = per * lines
+        val shown = if (n > cap) cap - 1 else n
+        val more = n - shown
+        val count = shown + if (more > 0) 1 else 0
+        val usedLines = if (lines == 1) 1 else (count + per - 1) / per
+        val lineH = s * k
+        val blockH = usedLines * lineH + (usedLines - 1) * BUFF_LINE_GAP
+        val y0 = z.cy - blockH / 2f
+        val cells = ArrayList<Box>(count)
+        for (i in 0 until count) {
+            val line = i / per; val col = i % per
+            val inLine = minOf(per, count - line * per)
+            val lw = inLine * s + (inLine - 1) * BUFF_GAP
+            val x = z.cx - lw / 2f + col * (s + BUFF_GAP)
+            val y = y0 + line * (lineH + BUFF_LINE_GAP)
+            cells.add(Box(x, y, x + s, y + s))
+        }
+        return Strip(s, s * BUFF_TIME_K, cells, more, usedLines)
+    }
+
+    /** the game's short time, as the map's row writes it: "1 h", "29 m", "45 s" */
+    fun buffTime(s: Int): String = when {
+        s >= 3600 -> "${(s + 1800) / 3600} h"
+        s >= 60 -> "${(s + 30) / 60} m"
+        else -> "$s s"
     }
 
     // ------------------------------------------------------------------------------------------------ a plate's parts
