@@ -95,11 +95,13 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
      * THE TOP BAR'S PIECES (the user's rulings 2026-11-22, the picker's ALL FOUR), Home's px: the band, the D-pad's and the faces' button
      * groups ([pad], [face]: a finger on either opens its pencil's bubble too), the two pencils, the Look chip (null in the fight preview),
      * the fight pencil (the preview only), the clock's extras shown in edit mode (key, box: the chip's gold line "gold" among them) and the
-     * extras' "+" spot (null = none hidden, or no extras row: the thin row, the preview); the clock chip as drawn (null = none)
+     * extras' "+" spot (null = none hidden, or no extras row: the thin row, the preview); the clock chip as drawn (null = none); [empty]
+     * Edit Home's empty box - the band's room kept on the page while the band is on the top screen (HomeLayoutSolver.Result.emptyBand;
+     * null = the band on the page) - the fight pencil inside it ([drawEmptyBand])
      */
     class BandGeo(val band: RectF, val pad: RectF, val face: RectF, val padPen: RectF, val facePen: RectF, val look: RectF?,
                   val fightPen: RectF?, val extras: List<Pair<String, RectF>>, val plus: RectF?, val diamonds: Boolean,
-                  val chip: RectF? = null, val keys: List<RectF> = emptyList())
+                  val chip: RectF? = null, val keys: List<RectF> = emptyList(), val empty: RectF? = null)
 
     init { isClickable = true }
 
@@ -290,6 +292,8 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
     private fun extraBox(g: BandGeo, m: HomeEditModel): RectF? =
         if (m.extraOnPlus) g.plus?.let { extraPicture(EXTRA_PLUS, it) }
         else m.extra?.let { k -> g.extras.firstOrNull { it.first == k }?.let { (_, r) -> extraPicture(k, r) } }
+    /** Edit Home's empty box now (the band's room kept on the page while the band is on the top screen), null = none */
+    fun emptyBox(): RectF? = host.band()?.empty?.let { RectF(it) }
     /** [s]'s box on the band now (a pencil, the Look chip, the extra under the cursor: its picture - the readability pass: the cursor
      *  hugs the 28 px picture, not the taller cell under it), null = none */
     fun bandBox(s: EditStop): RectF? {
@@ -1085,6 +1089,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         if (m.parked) return
         val g = host.band() ?: return
         val free = m.menu == null && m.sheet == null && m.lifted == null
+        g.empty?.let { drawEmptyBand(c, it, g.fightPen) }
         // EDIT TABS (decision 7 A): the shared pencils and the Look chip only on Out of combat (they sit still on the fight tabs)
         if (!m.tab.fight) {
             pencil(c, g.padPen, m.menu == EditStop.PAD_PEN)
@@ -1124,6 +1129,27 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
                 edgeColour(c, it, Color.rgb(220, 40, 30), (255 * (1f - t.toFloat() / HomeEditModel.FLASH_MS)).toInt())
             }
         }
+    }
+
+    /**
+     * EDIT HOME'S EMPTY BOX (the user, 2026-11-30: "Even when everything is moved up to the top screen in the combat tab of edit mode I
+     * still want a blank box so that its clear that I can use the pencil with it to change the things in that part of the screen"): the
+     * band's room [r] (its rest box, kept empty on the page while the band is on the top screen) as a faint dashed frame - the widgets'
+     * dashed ink, fainter, a light wash inside - with [EMPTY_WORDS] centred in the room left of the fight pencil [pen] (drawn after it,
+     * by [drawBandPieces]). Edit Home only: in play the page never keeps the room (HomeLayoutSolver.State.keepBand)
+     */
+    private fun drawEmptyBand(c: Canvas, r: RectF, pen: RectF?) {
+        val o = scratch; o.set(r); o.inset(UiKit.MODULE_GAP, 2f)
+        pFill.style = Paint.Style.FILL; pFill.color = Theme.bronze; pFill.alpha = 18
+        c.drawRoundRect(o, UiKit.MODULE_R, UiKit.MODULE_R, pFill)
+        pLine.pathEffect = dash; pLine.strokeWidth = 3f; pLine.color = Theme.bronze; pLine.alpha = 120
+        c.drawRoundRect(o, UiKit.MODULE_R, UiKit.MODULE_R, pLine)
+        pLine.pathEffect = null
+        val right = (pen?.left ?: o.right) - 16f
+        val p = bodyP(EMPTY_SIZE, Theme.text, Paint.Align.CENTER)
+        p.alpha = 160
+        val t = Tr.t(EMPTY_WORDS)
+        c.drawText(t, (o.left + right) / 2f, o.centerY() - (p.ascent() + p.descent()) / 2f, p)
     }
 
     /** PARTY SIZING: the party list's pencil (the band's pencils' look: [pencil]), the golden cursor on it, a refusal's red pulse */
@@ -1833,6 +1859,9 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         }
         if (shared && hit(g.pad, grow = false)) return EditStop.PAD_PEN to null
         if (shared && hit(g.face, grow = false)) return EditStop.FACE_PEN to null
+        // Edit Home's empty box: a finger anywhere on it is its pencil's (the D-pad's and the faces' buttons' way) - with no bubble open
+        // (an open bubble's rows hanging over the box keep their taps)
+        if (g.fightPen != null && m?.menu == null && hit(g.empty, grow = false)) return EditStop.FIGHT_PEN to null
         return null
     }
 
@@ -2027,6 +2056,9 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         /** the dim over a widget that is not selected (SPEC section 4: alpha 70 / 255 black) */
         const val DIM = 70
         const val TAG_SIZE = 24f
+        /** Edit Home's empty box: its words (es / fr in the i18n assets) and their size */
+        const val EMPTY_WORDS = "Empty, moved to the top screen"
+        const val EMPTY_SIZE = 28f
         const val TAG_H = 36f
         /** a column narrower than this (a third of the page: ~400 px) puts the chat's / the card's tag on the frame's top edge */
         const val NARROW_TAG_W = 520f

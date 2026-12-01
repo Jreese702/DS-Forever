@@ -26,11 +26,13 @@ object HomeLayoutSolver {
      * takeover); [takeover] the fight's takeover; [card] a focused quest to show ([cardH] its height at Home's scale); [auraOpen] the
      * buff / debuff list open over the map (no card on the map then, b128); [party] the module; [partyOn] Party mode live (R0, F1, F2);
      * [castHidden] the bar slid away for a fight (cb7: Hide in combat); [partyFight] the fight with Party mode on (the add-on's fight word:
-     * In fights = Top screen then lays the band away and the party module fills the strip, [away])
+     * In fights = Top screen then lays the band away and the party module fills the strip, [away]); [keepBand] Edit Home is open (live):
+     * a page laid [away] keeps the band's rest room empty at the top ([Result.emptyBand]: the empty box and its pencil, the user 2026-11-30)
      */
     data class State(val w: Float = 1240f, val h: Float = 935f, val gap: Float = 8f, val full: HomeModule? = null, val takeover: Boolean = false,
                      val card: Boolean = false, val cardH: Float = 0f, val auraOpen: Boolean = false, val party: Party? = null,
-                     val partyOn: Boolean = false, val castHidden: Boolean = false, val partyFight: Boolean = false)
+                     val partyOn: Boolean = false, val castHidden: Boolean = false, val partyFight: Boolean = false,
+                     val keepBand: Boolean = false)
 
     /** the laid page: [boxes] every part, [castSide] the bar's geometric side (CastStripView), [partyTabRight] the party list's Select
      *  tab on the right screen edge (its column on the right: the chat's on the right for Classic's dock), [card] the dock used (F1 may
@@ -40,7 +42,8 @@ object HomeLayoutSolver {
     data class Result(val boxes: Map<HomePart, Box>, val castSide: CastStripModel.Side, val partyTabRight: Boolean,
                       val card: HomeLayout.CardDock, val castHidden: Boolean, val f1: Boolean = false, val f2: Boolean = false,
                       val barsBottom: Float = 0f, val castTop: Boolean = false, val f3: Boolean = false, val away: Boolean = false,
-                      val fightStrip: Boolean = false, val partyWide: Boolean = false, val partyRowH: Float = 0f)
+                      val fightStrip: Boolean = false, val partyWide: Boolean = false, val partyRowH: Float = 0f,
+                      val emptyBand: Box? = null)
 
     /** the band's bottom: the fight's grow (only GROW), the diamonds or the thin row at rest. EDIT TABS (the user, 2026-11-24: the Party
      *  mode tab gets "Combat bars: Top screen / Bottom screen / No grow" as In combat's): R0 is lifted for the Party mode tab's own
@@ -196,21 +199,26 @@ object HomeLayoutSolver {
             }
             return Result(b, CastStripModel.Side.OFF, pRight, l.card, false, barsBottom = 0f)
         }
-        val bb = barsBottom(l, s)
+        val away = away(l, s)
+        // EDIT HOME'S EMPTY BOX (the user, 2026-11-30: "Even when everything is moved up to the top screen in the combat tab of edit mode
+        // I still want a blank box so that its clear that I can use the pencil with it to change the things in that part of the screen"):
+        // in Edit Home ([State.keepBand]) an away page keeps the band's rest room at the top, empty - [Result.emptyBand], where edit mode
+        // draws the box and the fight pencil - and lays the rest of the page (the fight strip, the columns) under it. Never in play
+        val emptyBand = if (away && s.keepBand) Box(0f, 8f, w, restBottom(l)) else null
+        val bb = emptyBand?.b ?: barsBottom(l, s)
         val strip = fightStrip(l, s)
         // the fight strip (see [hasFightStrip]): the columns start a gap under it
-        val top = if (strip) g + FIGHT_STRIP_H + g else bb + g
+        val top = if (strip) (emptyBand?.b ?: 0f) + g + FIGHT_STRIP_H + g else bb + g
         val (lc, rc) = columns(l, w, g)
         val chatCol = if (chatLeft) lc else rc
         val mapCol = if (chatLeft) rc else lc
         val card = if (f1) HomeLayout.CardDock.ON_MAP else l.card
         val out = LinkedHashMap<HomePart, Box>()
-        val away = away(l, s)
         // Top screen's fight: the band's rest box moved up past the frame's top edge by its own bottom + 16 (the same size: no re-measure)
         out[HomePart.BARS] = if (away) restBottom(l).let { rb -> Box(0f, 8f - (rb + AWAY_PAST), w, -AWAY_PAST) }
             else Box(0f, if (big(l, s)) 10f else 8f, w, bb)
         // the fight strip: its place, or (not away) over the band's own cast strip at its foot - hidden there, the start of its glide
-        if (hasFightStrip(l)) out[HomePart.FIGHT_CAST] = if (strip) Box(g, g, w - g, g + FIGHT_STRIP_H)
+        if (hasFightStrip(l)) out[HomePart.FIGHT_CAST] = if (strip) (emptyBand?.b ?: 0f).let { t0 -> Box(g, t0 + g, w - g, t0 + g + FIGHT_STRIP_H) }
             else Box(g, bb - CastBarPlace.REST_STRIP, w - g, bb)
         val hidden = s.castHidden || f2 || f3
         val party = s.party
@@ -290,11 +298,11 @@ object HomeLayoutSolver {
                 .let { Box(it.l, it.t, it.r, it.b) } else aboveBar
             partyUnder(l, s, out, pRight, w, fill, rowH)
             return Result(out, side, pRight, card, hidden, f1, f2, bb, castTop = true, f3 = f3, away = away, fightStrip = strip,
-                partyWide = wide, partyRowH = laidRowH(party, out, rowH))
+                partyWide = wide, partyRowH = laidRowH(party, out, rowH), emptyBand = emptyBand)
         }
         val bars = castBoxes(l, w, h, g, cap = cap)
         if (bars.isEmpty()) { partyUnder(l, s, out, pRight, w, fill, rowH); return Result(out, side, pRight, card, false, f1, f2, bb, f3 = f3,
-            away = away, fightStrip = strip, partyWide = wide, partyRowH = laidRowH(party, out, rowH)) }
+            away = away, fightStrip = strip, partyWide = wide, partyRowH = laidRowH(party, out, rowH), emptyBand = emptyBand) }
         val base = LinkedHashMap(out)
         for ((i, b0) in bars.withIndex()) {
             val b = if (hidden) Box(b0.l, h, b0.r, h + b0.h) else b0
@@ -309,7 +317,7 @@ object HomeLayoutSolver {
         }
         partyUnder(l, s, out, pRight, w, fill, rowH)
         return Result(out, side, pRight, card, hidden, f1, f2, bb, f3 = f3, away = away, fightStrip = strip,
-            partyWide = wide, partyRowH = laidRowH(party, out, rowH))
+            partyWide = wide, partyRowH = laidRowH(party, out, rowH), emptyBand = emptyBand)
     }
 
     /** the rows' height the laid party box holds (a fill's, or the picks' [rowH]: [PartyLayout.rowsFit] of its well); 0 = no party */
