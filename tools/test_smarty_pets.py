@@ -42,7 +42,7 @@ def done():
 
 
 # ---------------------------------------------------------------- 0. the tag
-check('local PV = "m214"' in SRC and "m210 SMART Y'S PET ROWS" in SRC and "m211 THE PET ROWS ON TOP" in SRC, "0. PadMap's tag m211 (m210's note kept)")
+check('local PV = "m216"' in SRC and "m210 SMART Y'S PET ROWS" in SRC and "m211 THE PET ROWS ON TOP" in SRC, "0. PadMap's tag m211 (m210's note kept)")
 
 # ---------------------------------------------------------------- 1. the snippet
 L = lupa.LuaRuntime(unpack_returned_tuples=True)
@@ -258,9 +258,9 @@ check('revive = ' in doc and 'callpet = ' in doc, "4g. sbDoc: the pet rows' pict
 check('OV.petClass()' in doc, "4h. sbDoc: the pet kinds offered to a pet class only", "")
 # m211: the game's "no pet" answer heard (UI_ERROR_MESSAGE: read only), held per character until a live pet is seen
 ne = SRC[SRC.index('-- m211 NO PET'):SRC.index('-- m211 END')] if '-- m211 NO PET' in SRC and '-- m211 END' in SRC else ''
-check(ne != '' and '"UI_ERROR_MESSAGE"' in ne and 'OV.petNoPetErr(' in ne and 'GetGameMessageInfo' in ne, "4i. the no-pet error heard (its id, else its text)", "")
+check(ne != '' and '"UI_ERROR_MESSAGE"' in ne and 'OV.petErrKind(' in ne and 'GetGameMessageInfo' in ne, "4i. the no-pet error heard (its id, else its text; m215: OV.petErrKind)", "")
 for bad in ('SetBinding', 'SetCVar', 'CreateMacro', 'EditMacro', 'CastSpell', 'SetAttribute', 'UIErrorsFrame:'):
     check(ne != '' and bad not in ne, "4j. the error is only read: no " + bad, "")
-check('petNoneBy' in ps and 'none =' in ps, "4k. petStep: the no-pet mark (kept per character) goes into the due check, cleared by a live pet", "")
+check('OV.petM.none' in ps and 'none =' in ps and 'OV.petLook()' in ps, "4k. petStep: the no-pet mark (m215: this session's, OV.petM) goes into the due check, cleared by a live pet", "")
 
 done()

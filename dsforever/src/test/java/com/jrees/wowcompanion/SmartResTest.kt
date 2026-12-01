@@ -134,6 +134,19 @@ class SmartResTest {
         assertEquals(listOf(0, 1, 2), (0 until q.n).map { q.viewIndex(it) })
     }
 
+    /** PadMap m216 (the user, 2026-12-01: "Call Pet first after login; Revive only once the game says dead"): the pet entry's k */
+    @Test fun thePetAwayEntryIsCallPetNotDead() {
+        val c = party(""""res":true,"pd":{"n":"Wolf","ic":132203,"k":"call"},""")
+        val d = c.pd!!
+        assertFalse(d.dead); assertTrue(d.away); assertTrue(d.dim); assertTrue(d.isPet)
+        assertEquals(listOf("player", "pet", "party1", "party2"), c.view.map { it.u })
+        val r = party(""""res":true,"pd":{"n":"Wolf","k":"revive"},""").pd!!
+        assertTrue(r.dead); assertFalse(r.away)
+        // an older add-on (no k): dead, as m150 drew it
+        val o = party(""""pd":{"n":"Wolf"},""").pd!!
+        assertTrue(o.dead); assertFalse(o.away)
+    }
+
     @Test fun aLivePetOutWinsOverAStaleDeadEntry() {
         val p = party(""""pd":{"n":"Wolf"},""", PET_LESS.replaceFirst("},", """},{"u":"pet","i":5,"n":"Wolf","dead":false},"""))
         assertEquals(p.m, p.view)
