@@ -2633,9 +2633,33 @@ object UiKit {
     /** the 1535 polish: a module's well over the game in single screen mode's docks - the fill see-through
      *  (SinglePlayLayout.GROUND_ALPHA), the metal edge softened (EDGE_ALPHA) */
     fun dockWell(c: Canvas, r: RectF) {
+        if (SingleVision.on) { glass(c, r); return }
         pFlat.style = Paint.Style.FILL; pFlat.shader = null; pFlat.color = Theme.panel; pFlat.alpha = SinglePlayLayout.GROUND_ALPHA
         c.drawRoundRect(r, MODULE_R, MODULE_R, pFlat)
         module(c, r, alpha = SinglePlayLayout.EDGE_ALPHA, edgeOnly = true)
+    }
+
+    /**
+     * THE VISION'S SURFACE (SingleVision, proposed; docs/SINGLE_SCREEN_VISION.md): one tint at the level [s] over the game, the one corner,
+     * the ink edge (a dark outline, a warm hairline inside it) - never the bottom screen's opaque panel or its metal ring. [edgeOnly] =
+     * the edge alone (the map: its own picture fills the well)
+     */
+    fun glass(c: Canvas, r: RectF, s: SingleVision.Surface = SingleVision.Surface.GLASS, edgeOnly: Boolean = false, k: Float = 1f) {
+        val rad = SingleVision.R * k
+        pFlat.shader = null
+        if (!edgeOnly) {
+            pFlat.style = Paint.Style.FILL
+            pFlat.color = Color.argb(s.alpha, SingleVision.TINT_R, SingleVision.TINT_G, SingleVision.TINT_B)
+            c.drawRoundRect(r, rad, rad, pFlat)
+        }
+        pFlat.style = Paint.Style.STROKE
+        val iw = SingleVision.INK_W * k
+        pFlat.strokeWidth = iw; pFlat.color = Color.argb(SingleVision.INK_ALPHA, 0, 0, 0)
+        c.drawRoundRect(RectF(r).apply { inset(iw / 2f, iw / 2f) }, rad, rad, pFlat)
+        val lw = SingleVision.LINE_W * k
+        pFlat.strokeWidth = lw; pFlat.color = Theme.gold; pFlat.alpha = SingleVision.LINE_ALPHA
+        c.drawRoundRect(RectF(r).apply { inset(iw + lw / 2f, iw + lw / 2f) }, maxOf(0f, rad - iw), maxOf(0f, rad - iw), pFlat)
+        pFlat.style = Paint.Style.FILL; pFlat.alpha = 255
     }
 
     fun module(c: Canvas, r: RectF, alpha: Int = 255, edgeOnly: Boolean = false, scale: Float = 1f) {
@@ -2829,15 +2853,16 @@ object UiKit {
     }
 
     fun questCard(c: Canvas, box: RectF, q: QuestCard?, alpha: Int = 255, scale: Float = 1f, bgAlpha: Int = 255,
-                  collapsed: Boolean = false, itemButton: Boolean = false) {
+                  collapsed: Boolean = false, itemButton: Boolean = false, glassPlate: Boolean = false) {
         val s = scale
         val layer = alpha < 255
         if (layer) c.saveLayerAlpha(box, alpha.coerceIn(0, 255))
         // [bgAlpha] < 255 = the card over the map (the user, b120: "give the quest a see through background so that I can still see
         // the map"): only the plate (fill + edge) is see-through; the words, the disc and the gold bar stay whole. Over a light map
         // the words keep their footing on a soft dark band that fades out from the card's left (where the words are) to the right
-        module(c, box, alpha = bgAlpha.coerceIn(0, 255), scale = s)
-        if (bgAlpha < 255) {
+        // the vision (SingleVision, proposed): the one glass surface, no metal ring, no second band
+        if (glassPlate) glass(c, box) else module(c, box, alpha = bgAlpha.coerceIn(0, 255), scale = s)
+        if (bgAlpha < 255 && !glassPlate) {
             pFlat.style = Paint.Style.FILL
             pFlat.shader = LinearGradient(box.left, 0f, box.left + box.width() * 0.75f, 0f,
                 Color.argb(((255 - bgAlpha) * 0.55f).toInt(), 0, 0, 0), Color.argb(0, 0, 0, 0), Shader.TileMode.CLAMP)
@@ -6150,11 +6175,14 @@ object UiKit {
      */
     fun singleHint(c: Canvas, r: RectF, text: String, k: Float = r.width() / SINGLE_HINT_W, textK: Float = 1f) {
         val rad = SingleType.R * k                                   // the tidy pass: every plate's corner (was 14)
-        pFlat.style = Paint.Style.FILL; pFlat.color = Color.argb(232, 13, 12, 14)
-        c.drawRoundRect(r, rad, rad, pFlat)
-        pFlat.style = Paint.Style.STROKE; pFlat.strokeWidth = 3f * k; pFlat.color = Theme.bronze
-        c.drawRoundRect(RectF(r).apply { inset(2f * k, 2f * k) }, rad, rad, pFlat)
-        pFlat.style = Paint.Style.FILL
+        if (SingleVision.on) glass(c, r, SingleVision.Surface.SHEET, k = k)      // the vision (proposed): the sheet level, the ink edge
+        else {
+            pFlat.style = Paint.Style.FILL; pFlat.color = Color.argb(232, 13, 12, 14)
+            c.drawRoundRect(r, rad, rad, pFlat)
+            pFlat.style = Paint.Style.STROKE; pFlat.strokeWidth = 3f * k; pFlat.color = Theme.bronze
+            c.drawRoundRect(RectF(r).apply { inset(2f * k, 2f * k) }, rad, rad, pFlat)
+            pFlat.style = Paint.Style.FILL
+        }
         val (lines, size) = singleHintFit(text, k, textK, r.width() - 40f * k)
         val tp = bodyPaint(size, Color.WHITE).apply { textAlign = Paint.Align.CENTER }
         val lh = size * SINGLE_HINT_LEAD

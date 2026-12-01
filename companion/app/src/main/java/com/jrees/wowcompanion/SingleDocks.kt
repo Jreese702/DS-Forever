@@ -303,7 +303,7 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
             r.set(a.l.toFloat(), a.t.toFloat(), a.r.toFloat(), a.b.toFloat())
             clip.reset(); clip.addRoundRect(r, UiKit.MODULE_R, UiKit.MODULE_R, Path.Direction.CW)
             c.save(); c.clipPath(clip); super.dispatchDraw(c); c.restore()
-            UiKit.module(c, r, edgeOnly = true)
+            if (SingleVision.on) UiKit.glass(c, r, edgeOnly = true) else UiKit.module(c, r, edgeOnly = true)
         }
     }
 

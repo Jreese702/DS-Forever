@@ -77,6 +77,11 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
      */
     var splitHalf = 0
         set(v) { if (field != v) { field = v; flingAt = -1L; invalidate() } }
+    /** the vision (SingleVision, proposed): lent to single screen mode's corner - the one glass ground and ROUND slots (the corner
+     *  button's own ring), never the bottom screen's opaque well and square frames */
+    var glass = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+    private val roundClip = Path()
 
     /** cb5: the strip's scroll now (px, 0 = slot 1 leftmost), kept for the app's run as slots' shares in [CastStripModel.Live.pos] */
     var scroll: Float
@@ -174,7 +179,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
         val o = scroll
         var sweeping = false
         // cb8: ONE well, every side (LEFT / RIGHT the strip scrolling inside it; BOTH all 8 across the whole width, no split)
-        UiKit.module(c, RectF(0f, 0f, w, h))
+        if (glass) UiKit.glass(c, RectF(0f, 0f, w, h)) else UiKit.module(c, RectF(0f, 0f, w, h))
         val (wl, wr) = CastStripModel.window(w)
         c.save()
         c.clipRect(wl, 0f, wr, h)                                                       // the strip scrolls inside the well
@@ -201,7 +206,12 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
             val down = i == pressedSlot && now < pressedUntil
             UiKit.pressed(c, r, down) {
                 pWell.color = Theme.ink; pWell.alpha = 230
-                c.drawRoundRect(r, 4f, 4f, pWell)
+                val clipAt = if (glass) c.save() else -1
+                if (glass) {
+                    roundClip.reset(); roundClip.addCircle(r.centerX(), r.centerY(), minOf(r.width(), r.height()) / 2f, Path.Direction.CW)
+                    c.clipPath(roundClip)
+                    c.drawCircle(r.centerX(), r.centerY(), minOf(r.width(), r.height()) / 2f, pWell)
+                } else c.drawRoundRect(r, 4f, 4f, pWell)
                 // the spell's icon from icons.pak ([Icons], as the Spellbook draws it); the kit's fid_ art only for what the pack lacks
                 val icon = if (s?.kind == CastStripModel.Kind.COMMAND && PadMapModel.kitArt(s.key) != null) UiKit.tex(PadMapModel.kitArt(s.key)!!)
                     else (s?.icon ?: MACRO_QMARK.takeIf { s?.kind == CastStripModel.Kind.MACRO })?.let { Icons.get(it) ?: UiKit.icon(it) }   // cb13: a macro without a picture: the game's question mark
@@ -239,7 +249,13 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                         sweeping = true
                     }
                 }
-                if (!UiKit.ringBox(c, r, RING_SCALE, lit = down, alpha = alpha)) {
+                if (clipAt >= 0) {
+                    c.restoreToCount(clipAt)
+                    val ring = Icons.ui(if (down) "cast/frame_circle_pressed" else "cast/frame_circle_normal")
+                    if (ring != null) c.drawBitmap(ring, null, r, pIcon)
+                    else { pWell.style = Paint.Style.STROKE; pWell.strokeWidth = 3f; pWell.color = Theme.bronze
+                        c.drawCircle(r.centerX(), r.centerY(), minOf(r.width(), r.height()) / 2f - 1.5f, pWell); pWell.style = Paint.Style.FILL }
+                } else if (!UiKit.ringBox(c, r, RING_SCALE, lit = down, alpha = alpha)) {
                     ringPath.reset(); ringPath.addRoundRect(r, 4f, 4f, Path.Direction.CW)
                     UiKit.ringEdge(c, ringPath, UiKit.RING_W, lit = down, alpha = alpha)
                 }

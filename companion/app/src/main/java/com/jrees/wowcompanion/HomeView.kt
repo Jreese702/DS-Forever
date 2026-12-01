@@ -5327,7 +5327,7 @@ class HomeView(
             if (!cardHidden) UiKit.questCard(c, RectF(0f, 0f, w, h), q, scale = cardScale,
                 bgAlpha = if (docked) SinglePlayLayout.CARD_ALPHA
                     else if (cardOverMap()) lerp(UiKit.CARD_OVER_MAP_ALPHA.toFloat(), 255f, plate).toInt() else 255,
-                collapsed = folded, itemButton = true)
+                collapsed = folded, itemButton = true, glassPlate = docked && SingleVision.on)
             if (!cardHidden && q?.item?.let { QuestItem.Cd.left(it.id) > 0.0 } == true) postInvalidateDelayed(250L)
             val n = noteText
             if (n != null && System.currentTimeMillis() < noteUntil) {
@@ -6350,6 +6350,7 @@ class HomeView(
             castLoanSide = castStrip.side; castLoanHalf = castStrip.splitHalf
             dockLend(castStrip, cast)
             castStrip.splitHalf = 0; castStrip.side = CastStripModel.Side.LEFT
+            castStrip.glass = SingleVision.on
             castStrip.visibility = View.VISIBLE
         }
         // the 1535 polish (the user: "The party mode box and text box bot have solid backgrounds and it needs to be way more see through")
@@ -6376,6 +6377,7 @@ class HomeView(
     fun reclaimFromDocks() {
         chatPane.dockGround = false; partyView.dockGround = false; questPane.docked = false; questPane.dockFold = false
         castLoanSide?.let { castStrip.side = it; castStrip.splitHalf = castLoanHalf; castLoanSide = null }
+        castStrip.glass = false
         questPane.translationZ = restZ(Part.QUESTS)
         if (dockLoans.isEmpty()) return
         while (dockLoans.isNotEmpty()) {
