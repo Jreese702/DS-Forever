@@ -186,7 +186,7 @@ def main():
         raise ValueError('Set ANDROID_HOME; install Android build-tools36.1.0')
     env.update({"ANDROID_HOME": str(sdk), "AAPT2": str(aapt), "TMP": str(out), "TEMP": str(out)})
     command = ["cmd", "/c", str(launcher / "gradlew.bat"), "--no-daemon", "--no-configuration-cache",
-               "--max-workers=1", "-Dorg.gradle.parallel=false", "-Dorg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8",
+               "--max-workers=1", "-Dorg.gradle.parallel=false", "-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8",
                "-Pkotlin.compiler.execution.strategy=in-process", "-PdsAppDir=" + str(companion / "app/src/main"),
                ":app:assembleModernRelease"]
     if args.offline:
