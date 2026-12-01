@@ -80,7 +80,8 @@ class StreamPairing(private val steps: Steps, private val onState: (State) -> Un
                 return emit(when (moon.state) {
                     MoonPairing.State.PIN_WRONG -> State.Failed("The PC didn't accept the code. Enter the code shown in DS Forever Desktop again.")
                     MoonPairing.State.ALREADY_IN_PROGRESS -> State.Failed("Another device is pairing with ${pc.name} right now. Try again in a moment.")
-                    else -> State.Failed("Pairing failed${if (moon.why.isNotEmpty()) ": ${moon.why}" else ""}.")
+                    else -> State.Failed(if (moon.why == MoonPairing.CERT_REFUSED) certRefused(armed.name.ifEmpty { pc.name })
+                        else "Pairing failed${if (moon.why.isNotEmpty()) ": ${moon.why}" else ""}.")
                 })
             }
             // Moonlight said PAIRED, so Sunshine took the PIN: the bridge's own word is a confirmation, not a condition
@@ -124,6 +125,14 @@ class StreamPairing(private val steps: Steps, private val onState: (State) -> Un
          * or the code itself from a bridge that sends none.
          */
         fun moonlightPin(code: String, armed: Arm.Armed): String = armed.moonlightPin.ifEmpty { code }
+
+        /**
+         * Issues 635 / 634 / 643 (1.0.43): the PC took the code, then refused the Thor at the last step, because it still held this
+         * Thor's entry from an earlier pairing. A Desktop with the fix clears that itself; on an older one the player does it by hand.
+         */
+        fun certRefused(pcName: String): String =
+            "$pcName took the code but still remembers this Thor from before. On that PC, open DS Forever Desktop, " +
+                "remove this Thor from its device list, then pair again with a new code."
 
         /** a 4-digit PIN for a plain Sunshine's page */
         fun randomPin(rng: java.util.Random = java.security.SecureRandom()): String = (0 until 4).joinToString("") { rng.nextInt(10).toString() }

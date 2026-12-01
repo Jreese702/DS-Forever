@@ -205,6 +205,21 @@ class PairingTest {
         assertEquals(listOf("arm 123456", "moon 0427", "finish false", "close"), steps.log)
     }
 
+    /** issues 635 / 634 / 643: a refused certificate tells the player, in plain words, to remove the Thor in Desktop and pair again */
+    @Test fun aRefusedCertificateSaysToRemoveTheThorInDesktop() {
+        val steps = FakeSteps(moon = StreamPairing.MoonOutcome(MoonPairing.State.FAILED, why = MoonPairing.CERT_REFUSED))
+        val end = StreamPairing(steps).pairWithCode(pc, "123456", "")
+        assertEquals(StreamPairing.State.Failed(StreamPairing.certRefused("Den PC")), end)
+        val text = (end as StreamPairing.State.Failed).message
+        assertTrue(text.contains("Den PC took the code but still remembers this Thor"))
+        assertTrue(text.contains("open DS Forever Desktop, remove this Thor from its device list, then pair again with a new code."))
+        assertFalse("no protocol words", text.contains("certificate"))
+        assertEquals(listOf("arm 123456", "moon 0427", "finish false", "close"), steps.log)
+        // any other failure keeps its own reason
+        val other = StreamPairing(FakeSteps(moon = StreamPairing.MoonOutcome(MoonPairing.State.FAILED, why = "final check refused"))).pairWithCode(pc, "123456", "")
+        assertEquals(StreamPairing.State.Failed("Pairing failed: final check refused."), other)
+    }
+
     @Test fun aBadTokenIsRefusedBeforeMoonlight() {
         val steps = FakeSteps(arm = StreamPairing.Arm.Armed("", "short", "d", "n", "1111"))
         val end = StreamPairing(steps).pairWithCode(pc, "123456", "")
