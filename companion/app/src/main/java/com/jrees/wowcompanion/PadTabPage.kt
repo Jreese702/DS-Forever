@@ -525,7 +525,12 @@ class PadTabPage(
         if (lb == lbHeld) return
         lbHeld = lb
         if (lb || ctl?.on != true) return
-        if (boxOpenNow() == null) {                                     // p30: the chooser open too (LB is the room's tab before)
+        if (boxOpenNow() == null && lrOnChooser()) {
+            // PadTabCtl p66: the chooser open = LB is ITS tab before (no wrap), shown at once as a finger's tab is (until the add-on agrees)
+            val keys = map?.let { chooserTabs(it) }.orEmpty()
+            val i = keys.indexOf(chooserList()) - 1
+            if (i >= 0) { cTabWant = keys[i]; cTabUntil = SystemClock.uptimeMillis() + ECHO_MS; scroll = 0f; host.invalidate() }
+        } else if (boxOpenNow() == null) {
             // p53: the tab before among those shown (the DS tab never; Party mode only while it is allowed); p56: the situations' row
             // order (Out of combat, In combat, Party mode, Spell radial), the device kept (a bar's slot: the situation's bar before)
             val row = SITUATIONS.filter { it != "party" || GameUi.partyModeOn() }
@@ -2135,7 +2140,10 @@ class PadTabPage(
         drawChooserHead(c, box, inner, selThing, lay.shown)
         // p11 / p14: the tabs, the game's SMALL ICON tabs (UI Art: the book's own language), each square in its slot (p39)
         val classIcon = book?.lines?.firstOrNull { it.index == 1 }?.let { Icons.get(it.icon) }
-        val tr = cGaps.row(keys.size, inner.left + 8f - UiKit.TAB_END_W, inner.right - 8f + UiKit.TAB_END_W, box.top + TABS_TOP, 84f, 84f, cur, host)
+        // PadTabCtl p66: room for the L / R glyphs at the row's ends (LR_END each, inside the menu: the tabs a little smaller), whether
+        // they show or not, so the tabs never change size when a finger's chooser becomes the controller's
+        val tr = cGaps.row(keys.size, inner.left + 8f - UiKit.TAB_END_W + LR_END, inner.right - 8f + UiKit.TAB_END_W - LR_END, box.top + TABS_TOP,
+            84f, 84f, cur, host)
             .map { PadDiamonds.rect(ChooserTabs.square(it.left, it.top, it.right, it.bottom)) }
         for (i in keys.indices) {
             val icon = when (keys[i]) {
@@ -2146,8 +2154,12 @@ class PadTabPage(
             }
             UiKit.smallTab(c, tr[i], icon, i == cur, cursor = ccTabs && i == cur)
         }
-        // the game's gold arrows beside the open tab: D-pad Left / Right page these tabs (PadTabCtl p30; p58: past a grid row's end too).
-        // No L / R glyphs here: LB / RB stay the room's own tabs. Dimmer while the cursor is down in the list
+        // PadTabCtl p66 (the user on test 1550, 2026-12-01: "when binding a spell L and R should shift to the new bottom tabs until a
+        // spell is selected, after leaving that menu then it can return to the top tabs"): while the controller's chooser is open LB / RB
+        // step THESE tabs, so the L / R glyphs stand at this row's ends (ControllerView leaves them off the situations' row meanwhile)
+        if (lrOnChooser()) UiKit.tabEnds(c, tr.first(), tr.last(), room = LR_END, size = LR_END - 2f)
+        // the game's gold arrows beside the open tab: D-pad Left / Right page these tabs too (PadTabCtl p30; p58: past a grid row's end
+        // too). Dimmer while the cursor is down in the list
         UiKit.moveArrows(c, tr[cur], left = cur > 0, right = cur < keys.size - 1, alpha = if (ccTabs) 255 else 150, words = false)
 
         val view = lay.view
@@ -2378,8 +2390,18 @@ class PadTabPage(
     }
 
     private fun boxOpenNow(): Any? = tBox ?: ctlBox()
-    /** p11: the chooser is open (LB / RB are its tabs then, not the room's: [ControllerView] hides the room's badges) */
+    /** p11: the chooser is open */
     fun chooserOpen(): Boolean = chooserList() != null
+    /**
+     * PadTabCtl p66: LB / RB step the CHOOSER's tabs now, not the room's situations: the controller's own chooser (the add-on's, with
+     * the room holding the controller) is open with no box over it, and it is a tabbed one (Party mode's one-list chooser keeps the
+     * room's LB / RB). A finger's chooser (app only) leaves LB / RB the room's. [ControllerView] moves the L / R glyphs here meanwhile
+     */
+    fun lrOnChooser(): Boolean {
+        val c = ctl?.takeIf { it.on } ?: return false
+        val ch = c.chooser ?: return false
+        return tChooser == null && boxOpenNow() == null && c.view != "party" && ch.list !in PartyModel.CTL_LISTS
+    }
     /** the chooser's open tab ("spells", "extra", ...), null = closed (tests: p52's stick chooser) */
     fun chooserTab(): String? = chooserList()
     /** the open chooser's rows by id (tests: p53's Cast bar chooser lists no game binding); empty when none is open */
@@ -2749,6 +2771,8 @@ class PadTabPage(
         private const val ROW_TEXT = 30f
         private const val SLOP = 18f
         private const val ECHO_MS = 1500L
+        /** PadTabCtl p66: the room an L / R glyph takes at each end of the chooser's tab row (smaller than UiKit.TAB_END_W: the menu is narrow) */
+        private const val LR_END = 42f
         /** p49: padtab's one-shot pick for the radial ops (Book b53: 39, then code 5 + op; 38 is rank up now), a settings row's press id
          *  base, Delete's "Tap again" time */
         const val RADIAL_PREFIX = 39

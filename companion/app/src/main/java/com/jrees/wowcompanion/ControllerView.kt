@@ -247,6 +247,8 @@ class ControllerView(
     }
 
     fun onPadMap(m: PadMapModel.Map) { map = m; page.onMap(m); invalidate() }
+    /** PadTabCtl p66: LB / RB step the open chooser's tabs now (its row wears the L / R glyphs), not the situations ([PadTabPage.lrOnChooser]) */
+    fun lrOnChooser(): Boolean = page.lrOnChooser()
     fun onPadTabCtl(c: PadMapModel.Ctl) {
         // p55: the controller's A on "Show tap-to-cast" (counted: the app's setting flips once per count) and on "Turn on"
         c.cbsn?.let { n -> val was = lastCbsn; if (was != null && n > was) repeat(n - was) { HomeSettings.castBarCombat = CastStripModel.combatFor(!showOn()) }; lastCbsn = n }
@@ -435,8 +437,10 @@ class ControllerView(
             for ((j, ln) in lines.withIndex())
                 c.drawText(ln, x0 + TAB_ICON + 10f, cy + (j - (lines.size - 1) / 2f) * lh - (p.ascent() + p.descent()) / 2f, p)
         }
-        // L and R on the row's outsides, always (the user, 15 Oct), the chooser open too (PadTabCtl p30: LB / RB stay the room's tabs)
-        gaps.badges(c)
+        // L and R on the row's outsides (the user, 15 Oct), except while the controller's chooser is open: LB / RB step ITS tabs then and
+        // the glyphs stand on its row (PadTabCtl p66, PadTabPage.lrOnChooser; the user on test 1550: "L and R should shift to the new bottom
+        // tabs until a spell is selected")
+        if (!page.lrOnChooser()) gaps.badges(c)
         // p17: the cursor on the tab row: the game's gold arrows on both sides of its tab (no wrap: none past the ends), in the gaps
         if (k != null && k.focus == "tabs" && !page.chooserOpen() && !partyPage.chooserOpen(k))
             shownTcur(k.tcur).let { t -> UiKit.moveArrows(c, tabRect(t, w), left = t > 0, right = t < TAB_NAMES.size - 1, words = false) }
