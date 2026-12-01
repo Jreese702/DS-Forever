@@ -108,8 +108,8 @@ class GameVideoMemoryTest {
         assertFalse("never the Wrapper's own heap cap", cfg.contains("maxDeviceMemory"))
         // the one launch route that builds the Wine container (streaming never calls prepareLaunch)
         val prep = s.substring(s.indexOf("private fun prepareLaunch("), s.indexOf("/** #56 G1 + G3: this launch's video memory"))
-        assertTrue(prep.contains("val gfx = videoMemoryChoice(context)"))
-        assertTrue(prep.indexOf("Settings.init(context)") < prep.indexOf("videoMemoryChoice(context)"))
+        assertTrue(prep.contains("val gfx = videoMemoryChoice(context, gpu)"))
+        assertTrue(prep.indexOf("Settings.init(context)") < prep.indexOf("videoMemoryChoice(context, gpu)"))
         val choice = s.substring(s.indexOf("private fun videoMemoryChoice("), s.indexOf("private fun containerConfig("))
         assertTrue(choice.contains("Settings.vramCap") && choice.contains("MemWatch.note(\"launch: \$line\")"))
         // XServerScreen's driver env comes first, the container's after (so DXVK_CONFIG here wins over DXVKHelper's)
@@ -132,7 +132,8 @@ class GameVideoMemoryTest {
         // XServerScreen: "none" is WRAPPER_EMULATE_BCN 0 (auto is 3)
         val x = File(repo, "app/src/main/java/app/gamenative/ui/screen/xserver/XServerScreen.kt").readText()
         assertTrue(x.contains("\"none\" -> envVars.put(\"WRAPPER_EMULATE_BCN\", \"0\")"))
-        assertTrue(screen.contains("G.bcnEmulation(runCatching { GPUInformation.isAdrenoGPU(context) }.getOrDefault(false))"))
+        // issues 646 / 639 (int/1551): the generic Adreno 7xx profile (the phone's own driver) keeps the Wrapper's "auto"
+        assertTrue(screen.contains("G.bcnEmulation(gpu.driver != SYSTEM_DRIVER && runCatching { GPUInformation.isAdrenoGPU(context) }.getOrDefault(false))"))
     }
 
     // ------------------------------------------------------------------ G2 the 12 GB Pro's cuts
