@@ -164,6 +164,8 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         p[HomePart.QUESTS]?.let { putBox(EditStop.QUEST, it) }
         // after 1518: the party list is a widget (the top or the foot of either column)
         p[HomePart.PARTY]?.let { putBox(EditStop.PARTY, it) }
+        // the damage meter (a player, 2026-11-08): a widget at the foot of the chat's or the map's column
+        p[HomePart.METER]?.let { putBox(EditStop.METER, it) }
         val bs = castNow(p)
         if (bs.isNotEmpty()) { val o = putBox(EditStop.CAST, bs[0]); for (i in 1 until bs.size) o.union(bs[i]) }
         return wbNow
@@ -384,6 +386,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         EditStop.QUEST -> HomePart.QUESTS
         EditStop.CAST -> HomePart.STRIP
         EditStop.PARTY -> HomePart.PARTY
+        EditStop.METER -> HomePart.METER
         else -> null
     }
     /** a canvas save with [s]'s pose on it (restore with the count returned) */
@@ -546,6 +549,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
             EditStop.QUEST -> b[HomePart.QUESTS]?.let { listOf(r(it)) }
             EditStop.CAST -> listOfNotNull(b[HomePart.STRIP], b[HomePart.CAST2]).map { r(it) }
             EditStop.PARTY -> b[HomePart.PARTY]?.let { listOf(r(it)) }
+            EditStop.METER -> b[HomePart.METER]?.let { listOf(r(it)) }
             else -> null
         }
     }
@@ -579,7 +583,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
     enum class Corner { TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT, BOTTOM_CENTRE, FOOT_LEFT, TOP_EDGE, TOP_EDGE_RIGHT }
     /** where each widget's tag stands (clear of what it shows) */
     private val CORNERS = mapOf(EditStop.CHAT to Corner.TOP_RIGHT, EditStop.MAP to Corner.BOTTOM_LEFT, EditStop.QUEST to Corner.TOP_RIGHT,
-        EditStop.CAST to Corner.TOP_EDGE, EditStop.PARTY to Corner.TOP_RIGHT)
+        EditStop.CAST to Corner.TOP_EDGE, EditStop.PARTY to Corner.TOP_RIGHT, EditStop.METER to Corner.TOP_EDGE_RIGHT)
 
     /** fix round 1: where [s]'s tag stands on its box [r]: the chat's and the card's top right inside a wide column, ON the frame's top
      *  edge in a narrow one (a third: the card's title and the chat's lines reach that corner there; the tag must hide nothing) */
@@ -588,6 +592,8 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         if (s == EditStop.CAST && host.model?.page?.cast?.top == true) return Corner.FOOT_LEFT
         // the party list's inside its rows' top right at any width (its top edge may be the band's foot, 8 px over it)
         if (s == EditStop.PARTY) return Corner.TOP_RIGHT
+        // the damage meter's ON its top edge at any width (its head line's words reach both its top corners: one line tall in a fight)
+        if (s == EditStop.METER) return Corner.TOP_EDGE_RIGHT
         val at = CORNERS[s] ?: Corner.TOP_LEFT
         return if (at == Corner.TOP_RIGHT && r.width() < NARROW_TAG_W) Corner.TOP_EDGE_RIGHT else at
     }
@@ -738,11 +744,14 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         // (Top screen's preview: the band laid above the page - the page's own top)
         val top = max(bars?.bottom ?: 226f, 0f) + g
         val cardHost = if (host.model?.page?.card == HomeLayout.CardDock.ABOVE_CHAT) map else chat
-        val column = s == EditStop.CHAT || s == EditStop.MAP || s == EditStop.QUEST || s == EditStop.PARTY
+        val column = s == EditStop.CHAT || s == EditStop.MAP || s == EditStop.QUEST || s == EditStop.PARTY || s == EditStop.METER
         val bubbleOf = if (s.pencil && s != EditStop.PARTY_PEN) bandBox(s) else null
         // the party list's over the column it is not in
         val partyHost = if (host.model?.page?.party?.column == HomeModule.MAP) chat else map
-        val hostCol = when (s) { EditStop.CHAT -> map; EditStop.MAP -> chat; EditStop.QUEST -> cardHost; EditStop.PARTY -> partyHost; else -> null }
+        // the damage meter's over the column it is not in, as the party list's
+        val meterHost = if (host.model?.page?.meter?.column == HomeModule.MAP) chat else map
+        val hostCol = when (s) { EditStop.CHAT -> map; EditStop.MAP -> chat; EditStop.QUEST -> cardHost; EditStop.PARTY -> partyHost
+            EditStop.METER -> meterHost; else -> null }
         val topBar = topCastBox(p)
         // the horizontal extent and the room it has vertically
         var box: RectF
@@ -1471,8 +1480,8 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
             // Done as a stop: A is Done (its button says so), X Discard
             m.cursor == EditStop.DONE -> listOf(x to "Discard")
             m.cursor == EditStop.DIVIDER -> listOf(DPAD to "Width")
-            // the party list has no size (its rows are Party mode's)
-            m.cursor == EditStop.PARTY -> listOf(a to "Move", x to "Options")
+            // the party list has no size (its rows are Party mode's), nor has the damage meter (its rows are the fight's)
+            m.cursor == EditStop.PARTY || m.cursor == EditStop.METER -> listOf(a to "Move", x to "Options")
             // edit tabs: the bar has no sizes - Y flips a fight tab's Slots (Grow / Same size), nothing on Out of combat
             m.cursor == EditStop.CAST && !m.tab.fight -> listOf(a to "Move", x to "Options")
             m.cursor == EditStop.CAST -> listOf(a to "Move", x to "Options", y to "Slots")
@@ -2023,7 +2032,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
 
     companion object {
         /** the stops a finger finds, first first (the riders over the modules; the band's pieces before them all: [bandAt]) */
-        private val TOUCH_ORDER = listOf(EditStop.QUEST, EditStop.CAST, EditStop.PARTY, EditStop.CHAT, EditStop.MAP)
+        private val TOUCH_ORDER = listOf(EditStop.QUEST, EditStop.CAST, EditStop.PARTY, EditStop.METER, EditStop.CHAT, EditStop.MAP)
         /** EDIT TABS: the tab row's height over Home's frame (the page zoomed out under it), its tabs' place and size */
         const val TAB_ROW = 76f
         const val TAB_TOP = 6f

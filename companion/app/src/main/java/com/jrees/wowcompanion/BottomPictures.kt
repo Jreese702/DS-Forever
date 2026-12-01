@@ -397,6 +397,7 @@ object BottomPictures {
             BottomTiles.CASTBAR -> castBar(c, r, tMs)
             BottomTiles.RANK -> ranks(c, r, HomeSettings.rankBadges)
             BottomTiles.PETBUFFS -> petBuffs(c, r, HomeSettings.petBuffs)
+            BottomTiles.METER -> meter(c, r)
             BottomTiles.XP -> xpTrack(c, r, HomeSettings.layout.xpBar)
             BottomTiles.PARTY -> partyList(c, r, tMs)
             BottomTiles.ZOOM -> zoom(c, r, Settings.minimapYd, Settings.minimapIndoorYd, look.zoomIndoor)
@@ -852,6 +853,35 @@ object BottomPictures {
             val cx = 64f + j * 104f
             pF.color = Theme.raised; c.drawCircle(cx, cy, 34f, pF)
             pS.color = Theme.bronzeDim; pS.strokeWidth = 2.5f; c.drawCircle(cx, cy, 34f, pS)
+        }
+        c.restore()
+    }
+
+    // ---- Damage meter (a player, 2026-11-08): the widget as Home draws it after a fight (DamageMeterView's look, small) - the group's
+    // ---- damage, a bar in each member's class colour as long as its total against the top one, your row's name in gold
+
+    private val METER_ROWS = listOf(Triple("Grimtusk", "WARRIOR", 30000L), Triple("Korvash", "SHAMAN", 15000L), Triple("Ellie", "MAGE", 9000L))
+    private fun meter(c: Canvas, r: RectF) {
+        val kk = r.width() / 432f
+        c.save(); c.translate(r.left, r.top); c.scale(kk, kk)
+        pF.color = WORLD; c.drawRect(0f, 0f, 432f, 216f, pF)
+        val well = RectF(28f, 18f, 404f, 198f)
+        UiKit.module(c, well)
+        val title = UiKit.titlePaint(26f, Theme.gold, shadow = false)
+        c.drawText(Tr.t("Damage"), well.left + 18f, well.top + 38f, title)
+        val num = UiKit.numberPaint(20f, Color.WHITE, shadow = false).apply { textAlign = Paint.Align.RIGHT }
+        val body = UiKit.bodyPaint(20f, Color.WHITE, shadow = false)
+        val top = METER_ROWS.first().third.toFloat()
+        for ((i, row) in METER_ROWS.withIndex()) {
+            val (name, cls, total) = row
+            val b = RectF(well.left + 12f, well.top + 54f + i * 40f, well.right - 12f, well.top + 88f + i * 40f)
+            pF.color = Theme.field; c.drawRoundRect(b, 5f, 5f, pF)
+            val col = Theme.classColourOf(cls)
+            pF.color = Color.argb(150, Color.red(col), Color.green(col), Color.blue(col))
+            c.drawRoundRect(b.left, b.top, b.left + b.width() * (total / top), b.bottom, 5f, 5f, pF)
+            body.color = if (i == 1) Theme.gold else Color.WHITE
+            c.drawText("${i + 1}. $name", b.left + 8f, b.centerY() + 7f, body)
+            c.drawText(DamageMeter.short(total), b.right - 8f, b.centerY() + 7f, num)
         }
         c.restore()
     }

@@ -23,7 +23,7 @@ object DocMemory {
         "full", "bagsctl", "pos", "qdbpins", "qdbnodes", "qdbavail", "qdbareas", "mapexpl", "maphl", "mapquests", "lbmap",
         "party", "partycfg", "taxinet", "chat", "quests", "questwin", "mapwin", "radial", "sradial", "smartor", "auras", "interact",
         "dialogs", "pvp", "hub", "lay", "character", "social", "gf", "spells", "prof", "profrec", "calendar", "macros", "talents",
-        "talentsel", "padmap", "castbar",
+        "talentsel", "padmap", "castbar", "dmeter",
     )
 
     /** answers, presses, events and current-only words: never kept (a replayed one does nothing, or acts only while current) */

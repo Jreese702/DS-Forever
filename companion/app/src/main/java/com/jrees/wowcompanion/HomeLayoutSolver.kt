@@ -27,12 +27,13 @@ object HomeLayoutSolver {
      * buff / debuff list open over the map (no card on the map then, b128); [party] the module; [partyOn] Party mode live (R0, F1, F2);
      * [castHidden] the bar slid away for a fight (cb7: Hide in combat); [partyFight] the fight with Party mode on (the add-on's fight word:
      * In fights = Top screen then lays the band away and the party module fills the strip, [away]); [keepBand] Edit Home is open (live):
-     * a page laid [away] keeps the band's rest room empty at the top ([Result.emptyBand]: the empty box and its pencil, the user 2026-11-30)
+     * a page laid [away] keeps the band's rest room empty at the top ([Result.emptyBand]: the empty box and its pencil, the user 2026-11-30);
+     * [meter] the damage meter's wanted height (DamageMeter.wanted; 0 = no module: switched off, or nothing in the game's meter yet)
      */
     data class State(val w: Float = 1240f, val h: Float = 935f, val gap: Float = 8f, val full: HomeModule? = null, val takeover: Boolean = false,
                      val card: Boolean = false, val cardH: Float = 0f, val auraOpen: Boolean = false, val party: Party? = null,
                      val partyOn: Boolean = false, val castHidden: Boolean = false, val partyFight: Boolean = false,
-                     val keepBand: Boolean = false)
+                     val keepBand: Boolean = false, val meter: Float = 0f)
 
     /** the laid page: [boxes] every part, [castSide] the bar's geometric side (CastStripView), [partyTabRight] the party list's Select
      *  tab on the right screen edge (its column on the right: the chat's on the right for Classic's dock), [card] the dock used (F1 may
@@ -102,7 +103,9 @@ object HomeLayoutSolver {
      * 240 px minimum, Grow steps back toward Same size first, before any fallback hides the bar": the cap comes down in [GROW_STEP]s until
      * the page holds (Same size's [CastStripModel.MAX_SIDE] at the least; then the page's own fallbacks)
      */
-    fun places(l0: HomeLayout, s: State): Result {
+    fun places(l0: HomeLayout, s: State): Result = withMeter(l0, s, placesNoMeter(l0, s))
+
+    private fun placesNoMeter(l0: HomeLayout, s: State): Result {
         if (!l0.grow || l0.cast == HomeLayout.CastDock.OFF) return placesAt(l0, s, CastStripModel.MAX_SIDE)
         val same = placesAt(l0, s, CastStripModel.MAX_SIDE)
         var cap = CastStripModel.GROW_MAX
@@ -320,6 +323,38 @@ object HomeLayoutSolver {
             partyWide = wide, partyRowH = laidRowH(party, out, rowH), emptyBand = emptyBand)
     }
 
+    /**
+     * HOME'S DAMAGE METER ([State.meter]: the height the module wants, 0 = none; a player, 2026-11-08): laid LAST, at the foot of its
+     * column's own part ([HomeLayout.meter]: the chat's or the map's box as everything else left it - over a foot party list or a foot
+     * tap-to-cast bar in that column, under a card above the chat), that part ending a gap over it. It never moves another part and
+     * never fires a fallback (Grow's step back and F1 / F2 / F3 are decided without it): it takes only what the part can spare over its
+     * minimum ([HomeLayoutRules.CHAT_MIN] / [HomeLayoutRules.MAP_MIN]), its rows cut to fit ([meterH]), and none when not even its one
+     * line fits. A card on the map ends over it, as over a foot party list. A module full screen has none
+     */
+    private fun withMeter(l: HomeLayout, s: State, r: Result): Result {
+        if (s.meter <= 0f || (s.full != null && !s.takeover)) return r
+        val part = if (l.meter.column == HomeModule.MAP) HomePart.MAP else HomePart.CHAT
+        val c = r.boxes[part] ?: return r
+        val mh = meterH(s.meter, c.h, s.gap, if (part == HomePart.MAP) HomeLayoutRules.MAP_MIN else HomeLayoutRules.CHAT_MIN)
+        if (mh <= 0f) return r
+        val out = LinkedHashMap(r.boxes)
+        val col = c.copy(b = c.b - mh - s.gap)
+        out[part] = col
+        out[HomePart.METER] = Box(c.l, c.b - mh, c.r, c.b)
+        if (part == HomePart.MAP) {
+            out[HomePart.AURAS] = col
+            out[HomePart.QUESTS]?.let { q -> if (r.card == HomeLayout.CardDock.ON_MAP && q.b > col.b) out[HomePart.QUESTS] = q.copy(b = maxOf(q.t + 1f, col.b)) }
+        }
+        return r.copy(boxes = out)
+    }
+    /** the meter's height in a column part [colH] tall that keeps [keep] (a [gap] between): [want], cut to the room in whole px a hair
+     *  under it (the part keeps its minimum itself, never a float's 239.99998); 0 = not even its one line fits (DamageMeter.ONE) */
+    fun meterH(want: Float, colH: Float, gap: Float, keep: Float): Float {
+        if (want <= 0f) return 0f
+        val mh = minOf(want, kotlin.math.floor(colH - gap - keep - 0.01f))
+        return if (mh < DamageMeter.ONE) 0f else mh
+    }
+
     /** the rows' height the laid party box holds (a fill's, or the picks' [rowH]: [PartyLayout.rowsFit] of its well); 0 = no party */
     private fun laidRowH(p: Party?, out: Map<HomePart, Box>, rowH: Float): Float {
         val b = out[HomePart.PARTY] ?: return 0f
@@ -450,8 +485,9 @@ object HomeLayoutSolver {
     const val FIGHT_STRIP_H = 2f * CastBarPlace.BAR
 }
 
-/** Home's parts by name (HomeView's own Part enum maps to these one to one; CAST2 = Split's second half, phase 3's view) */
-enum class HomePart { BARS, QUESTS, CHAT, PARTY, MAP, AURAS, STRIP, CHAT_FULL, CAST2, FIGHT_CAST }
+/** Home's parts by name (HomeView's own Part enum maps to these one to one; CAST2 = Split's second half, phase 3's view; METER = the
+ *  damage meter, laid only with [HomeLayoutSolver.State.meter]) */
+enum class HomePart { BARS, QUESTS, CHAT, PARTY, MAP, AURAS, STRIP, CHAT_FULL, CAST2, FIGHT_CAST, METER }
 
 /**
  * THE RULES (SPEC section 5): R0 (no fight grow while Party mode is on) is in [HomeLayoutSolver.big]; F1 / F2 fire only while Party mode

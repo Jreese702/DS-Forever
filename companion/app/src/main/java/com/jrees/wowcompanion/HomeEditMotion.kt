@@ -308,6 +308,9 @@ class HomeEditMotion {
         private const val EXTRA0 = 32
         fun extraKey(i: Int): Int = (EXTRA0 + i).coerceAtMost(KEYS - 1)
         @JvmField val PLUS_EXTRA: Int = extraKey(HomeEditModel.EXTRA_KEYS.size)
+        /** HOME'S DAMAGE METER (a player, 2026-11-08): its widget's own key - every key under the rooms' is an EditStop's already, so
+         *  the first after the extras' "+" spot (never a room's or an extra's) */
+        @JvmField val METER: Int = PLUS_EXTRA + 1
         /** the pops */
         const val MENU = 0
         const val SHEET = 1

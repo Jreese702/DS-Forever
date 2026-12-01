@@ -2480,7 +2480,10 @@
 "No text on this piece": "Cette pièce n'a pas de texte",
 "Export failed": "Échec de l'exportation",
 "Edit the layout out of a fight": "Modifiez la disposition hors combat",
-"D-pad: pick   A: lift   Left stick: move   Right stick: width / height   LT / RT: size   L3 / R3: text   X: hide   Y: snap   Select: buttons   Start: save   B: cancel": "Croix : choisir   A : soulever   Stick gauche : déplacer   Stick droit : largeur / hauteur   LT / RT : taille   L3 / R3 : texte   X : masquer   Y : aimant   Select : boutons   Start : enregistrer   B : annuler"
+"D-pad: pick   A: lift   Left stick: move   Right stick: width / height   LT / RT: size   L3 / R3: text   X: hide   Y: snap   Select: buttons   Start: save   B: cancel": "Croix : choisir   A : soulever   Stick gauche : déplacer   Stick droit : largeur / hauteur   LT / RT : taille   L3 / R3 : texte   X : masquer   Y : aimant   Select : boutons   Start : enregistrer   B : annuler",
+"Healing": "Soins",
+"Meter": "Compteur",
+"No fight yet": "Pas encore de combat"
 },
 "templates": {
 "at %s% missing": "quand il manque %s %",
@@ -2787,6 +2790,7 @@
 "%s · %s can't sell": "%s · %s invendables",
 "Press Reset again: %s back to the default": "Appuyez encore sur Réinitialiser : %s revient par défaut",
 "%s back to the default": "%s est revenue par défaut",
-"Exported: %s": "Exporté : %s"
+"Exported: %s": "Exporté : %s",
+"%s hidden": "%s masqués"
 }
 }

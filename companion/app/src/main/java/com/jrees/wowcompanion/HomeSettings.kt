@@ -178,6 +178,24 @@ object HomeSettings {
     const val KEY_RANK_BADGES = "rankBadges"
 
     /**
+     * HOME'S DAMAGE METER (a player, 2026-11-08: their own DPS in a fight, the group's breakdown after it; [DamageMeterView], fed by the
+     * Character add-on's `dmeter` document): true = the widget stands at the foot of its column (HomeLayout.meter, Edit Home moves it)
+     * once the game's meter has a fight in it; false (THE DEFAULT, as every Home addition since movable Home: a page is laid as before
+     * until the player picks it - Classic = today) = none. App-wide, Settings > Bottom screen > Home's "Damage meter" tile
+     * (BottomTiles.METER) and the widget's own menu in Edit Home
+     */
+    var damageMeter: Boolean
+        get() = prefs?.getBoolean(KEY_METER, false) ?: false
+        set(v) { if (v != damageMeter) { prefs?.edit()?.putBoolean(KEY_METER, v)?.apply(); for (l in listeners) l() } }
+    const val KEY_METER = "damageMeter"
+    /** the meter FOLDED to its head line after a fight (a tap on it, its menu's Folded row; the focused quest card's way), kept across
+     *  restarts, app-wide as the card's fold */
+    var meterMin: Boolean
+        get() = prefs?.getBoolean(KEY_METER_MIN, false) ?: false
+        set(v) { if (v != meterMin) { prefs?.edit()?.putBoolean(KEY_METER_MIN, v)?.apply(); for (l in listeners) l() } }
+    const val KEY_METER_MIN = "meterMin"
+
+    /**
      * B: PET RECALL (the user, 2026-11-18: "I like the pet recall but I think we need to remove the pet smart attack, its obnoxious"; the
      * pick: ON by default for pet classes, a player's saved choice kept; PetRecall): PER CHARACTER ([who] = "Name-Realm",
      * GameUi.character), the row shows only for a pet class; no character known = Off (nothing to tell). A character's SAVED choice is
