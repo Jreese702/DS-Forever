@@ -3156,14 +3156,15 @@ class MapView(context: Context) : View(context) {
         val st = m.optInt("superTracked", 0)
         if (m.has("superTracked")) {
             val was = focusQid
-            focusQid = MapCursor.focusFromMap(true, st, focusQid)          // 0 = none (Map.lua mp1 sends it)
+            rawFocus = MapCursor.focusFromMap(true, st, rawFocus)          // 0 = none (Map.lua mp1 sends it)
+            focusQid = focusNow()
             if (askedQid != 0 && askedQid == focusQid) askedQid = 0
-            if (was != st) cards.clear()                 // the focused card's gold moves with the focus
-            if (was != st && !orderingDoc) orderTracked(trackedIds())
+            if (was != focusQid) cards.clear()           // the focused card's gold moves with the focus
+            if (was != focusQid && !orderingDoc) orderTracked(trackedIds())
         }
         // QuestTrail's step (b-qtrail-focus; it always wins, a step not in the log has no arrow here), else the game's focus, else the default
         // (ps3: the Polestar row's quest while it holds; an accept / go-to step has none here, Polestar draws its own arrow)
-        val tq = if (psHolds()) psFocus() else if (qtHolds()) qtFocus() else if (st > 0) st else if (focusQid == 0) defaultQid else 0
+        val tq = if (psHolds()) psFocus() else if (qtHolds()) qtFocus() else if (st > 0 && focusQid == st) st else if (focusQid == 0) defaultQid else 0
         focusTq = if (tq > 0 && shownQuest(tq)) tq else 0
         if (tq <= 0 || !shownQuest(tq)) return            // an untracked focus has no arrow (not on the map at all)
         val qs = m.optJSONArray("quests")
@@ -4042,6 +4043,14 @@ class MapView(context: Context) : View(context) {
     // one focus path (Home's checks, QuestPad's cells, TapBridge); this view never taps the pad itself.
     private val trackedNo = HashMap<Int, Int>()          // questID -> its number in the left list
     private var focusQid = 0                             // the game's focused quest (map.superTracked, else the doc's flag)
+    // fix/untrack-unfocus (the user, 2026-11-30: "When untracking a quest it shiuld not remain focused."): [rawFocus] is the game's word
+    // as it came; [focusQid] drops it while its quest just left the tracker ([UntrackFocus]; the add-on clears the game's too, Quests.lua
+    // q72), so Home's card, the list's gold, the route and the arrows let go at the X press, not a document later
+    private var rawFocus = 0
+    private val untrackFocus = UntrackFocus()
+    private fun focusNow(): Int = untrackFocus.focus(rawFocus, trackedNo.keys)
+    /** the player picked quest [id] as the focus outside this list (More > Focus): shown even while the game's focus did not move */
+    fun focusPicked(id: Int) { untrackFocus.picked(id); focusQid = focusNow() }
     // THE DEFAULT FOCUS (the user, 2026-10-06: "I want the focused quest to default to the closest tracked quest if there is
     // "No focused quest""): with no game focus, the nearest TRACKED quest on this map is SHOWN as the focus -- Home's card
     // (focusedCard), the list's top spot, the gold look, the area's fill and the rim arrow. Since 2026-10-19 the game is made to follow
@@ -4350,7 +4359,8 @@ class MapView(context: Context) : View(context) {
         // quest"): no default push while the Polestar row is picked - before its first step, and through its none-gaps
         if (qtHolds() || Settings.questTracking == "vanilla" || psWaits(now)) return
         val cb = onPushFocus ?: return
-        val q = focusPush.tick(defaultQid, focusQid, now)
+        // (the game's own word: no push while the game still names the quest just untracked - the add-on clears it, then the push goes)
+        val q = focusPush.tick(defaultQid, rawFocus, now)
         if (q > 0) post { cb(q) }
     }
     private fun psWaits(now: Long): Boolean = PolestarFocusSync.waits(Settings.questTracking == "polestar", psPicked, psStep != null,
@@ -4372,7 +4382,7 @@ class MapView(context: Context) : View(context) {
     private fun psSyncTick() {
         if (!GameInput.live() || !trackedKnown) return                   // (a current quests list: Home's checks need one)
         val now = System.currentTimeMillis()
-        val a = psSync.tick(psHolds(), psStepQ(), focusQid, now)
+        val a = psSync.tick(psHolds(), psStepQ(), rawFocus, now)
         psSync.takeCancel().takeIf { it > 0 }?.let { q -> onCancelFocus?.let { cb -> post { cb(q) } } }
         when (a) {
             is PolestarFocusSync.Act.Focus -> {
@@ -4469,7 +4479,9 @@ class MapView(context: Context) : View(context) {
         psRelease()                                                // ps1: another quest picked: the normal focus again
         pinRelease()                                               // ... and the custom pin's focus goes (the pin stays)
         val cb = onFocusQuest ?: return
-        if (qid == focusQid) return                      // already the focused quest: nothing to send
+        // already the focused quest: nothing to send - unless a newer pick still waits (fix/untrack-unfocus: picking the game's focus
+        // back before the newer pick landed was swallowed here, and the game ended on the newer one)
+        if (qid == focusQid && (askedQid == 0 || askedQid == qid)) return
         askedQid = qid; askedAt = android.os.SystemClock.elapsedRealtime()
         cb(qid)
         postInvalidate()
@@ -4531,6 +4543,7 @@ class MapView(context: Context) : View(context) {
             merged = PolestarMerge.listMerged(merged), psHead = psHeadOnly(), pin = CustomPin.pin != null) { z -> openTabs[z] == true }
         // the user, 2026-11-11 ("consolidate that into one"): a selection on the quest the light blue row now stands for moves onto it
         if (merged > 0) cursor.moved(merged, MapList.POLESTAR, listKeys())
+        burn.onList(items.map { it.key to questById[it.key] }, fxClock())      // the abandoned quest's row burns ([QuestBurn])
     }
 
     private fun toggleTab(key: Int) {
@@ -4720,6 +4733,16 @@ class MapView(context: Context) : View(context) {
     var onShareQuest: ((questId: Int) -> Unit)? = null
     var onAbandonArm: ((questId: Int) -> Unit)? = null
     var onAbandonConfirm: ((questId: Int) -> Unit)? = null
+    // THE BURN (the user, 2026-11-30: "When abandoning a quest do a little animation of the spot burning up and disappearing";
+    // [QuestBurn]): the panel's confirm names the quest; the first list without it burns its row where it stood (the rows under it
+    // held), then the gap closes. A refusal (the add-on's abandon answer, ok false) forgets it. Only drawing: nothing waits on it
+    private val burn = QuestBurn.Watch<Pair<Int, JSONObject?>> { it.first }
+    /** the burn's clock (System.currentTimeMillis on the device; the off-device renders set it) */
+    var fxClock: () -> Long = { System.currentTimeMillis() }
+    /** the panel's Abandon confirm went out for quest [id]: its row burns once the game's list drops it */
+    fun abandonSent(id: Int) { burn.expect(id, fxClock()) }
+    /** the confirm for quest [id] never went (refused before its taps, a failed send): nothing burns */
+    fun abandonRefused(id: Int) { burn.refused(id) }
     // ---- THE QUEST PANEL: the shared QuestPanel (also the Map room's: b-maproom-quests); these delegate to it
     private val qp = QuestPanel(object : QuestPanel.Host {
         override fun quest(id: Int): JSONObject? = questById[id]
@@ -4729,7 +4752,7 @@ class MapView(context: Context) : View(context) {
         override fun note(text: String) = this@MapView.note(text)
         override fun share(id: Int) { onShareQuest?.invoke(id) ?: this@MapView.note("Share is not on the tap pad yet") }
         override fun abandonArm(id: Int) { onAbandonArm?.invoke(id) ?: this@MapView.note("Abandon is not on the tap pad yet") }
-        override fun abandonConfirm(id: Int) { onAbandonConfirm?.invoke(id) }
+        override fun abandonConfirm(id: Int) { onAbandonConfirm?.let { abandonSent(id); it(id) } }
         override fun changed() { syncB(); invalidate() }
         override fun redrawIn(ms: Long) { postInvalidateDelayed(ms) }
         override fun track(id: Int, on: Boolean) = panelTrack(id, on)
@@ -4781,7 +4804,10 @@ class MapView(context: Context) : View(context) {
     private fun panelAct(act: String) = qp.act(act)
     private fun armedNow(): Boolean = qp.armedNow()
     /** {"type":"questack"}: Abandon's arm opens the question; a share / abandon answer is said */
-    fun onQuestAck(msg: JSONObject) = qp.onAck(msg)
+    fun onQuestAck(msg: JSONObject) {
+        if (msg.optString("op") == "abandon" && !msg.optBoolean("ok")) burn.refused()    // the game kept it: nothing burns
+        qp.onAck(msg)
+    }
     private fun drawPanel(c: Canvas, x: Float, y0: Float, yMax: Float, maxW: Float) = qp.draw(c, x, y0, yMax, maxW)
 
     // ---- THE CURSOR'S DOTTED LINE (the user, 2026-10-16: first "Opening the map module ... highlights a dotted line slowly moving
@@ -6828,7 +6854,8 @@ class MapView(context: Context) : View(context) {
         }
         noteLog()
         // "none" too when the map document does not say (an older add-on left superTracked out for none: test24's stuck Unfocus)
-        focusQid = MapCursor.focusFromQuests(docFocus, map?.has("superTracked") == true, focusQid)
+        rawFocus = MapCursor.focusFromQuests(docFocus, map?.has("superTracked") == true, rawFocus)
+        focusQid = focusNow()                   // fix/untrack-unfocus: the X press shows the quest untracked here at once
         qtPick(force = true)                    // the log changed: QuestTrail's step by its title again (b-qtrail-focus)
         trackedKnown = true
         orderingDoc = true
@@ -7116,7 +7143,20 @@ class MapView(context: Context) : View(context) {
         val n = list.size
         val at = FloatArray(n)
         var acc = 0f
-        for (i in 0 until n) { at[i] = acc; acc += need(list[i]) }
+        // a burning row keeps its place (its old index in the list) while it burns, then its height closes ([QuestBurn])
+        val bNow = fxClock()
+        val burning = burn.live(bNow)
+        val burnAt = HashMap<Int, Float>()
+        fun burnSpace(i: Int, last: Boolean) {
+            for (g in burning) {
+                if (g.index != i && !(last && g.index > i)) continue
+                val e = g.row.second ?: continue
+                burnAt[g.id] = acc
+                acc += (rowContentH(e) + gapC) * QuestBurn.heightFactor(bNow - g.at)
+            }
+        }
+        for (i in 0 until n) { burnSpace(i, false); at[i] = acc; acc += need(list[i]) }
+        burnSpace(n, true)
         // the furthest it may scroll: until its LAST row is in view (a list that fits never scrolls)
         var tail = 0f
         var maxFirst = n - 1
@@ -7256,6 +7296,14 @@ class MapView(context: Context) : View(context) {
             // the light blue row's ribbon last: over its card's edge, and over the selection's gold bar when it is selected
             if (it is MapList.Item.Polestar && psCard() != null) drawPsRibbon(c, row)
         }
+        // the burning rows, where they stood (never a touch)
+        for (g in burning) {
+            val e = g.row.second ?: continue
+            val top = winTop + (burnAt[g.id] ?: continue) - listScroll
+            val box = RectF(x, top, x + w, top + rowContentH(e))
+            if (box.bottom > winTop && box.top < winBot) QuestBurn.paint(c, box, bNow - g.at, g.id) { cc -> drawRow(cc, e, box) }
+        }
+        if (burning.isNotEmpty()) postInvalidateOnAnimation()
         c.restore()
         if (more > 0) c.drawText(Tr.t("$more more below"), x + ROW_PAD_X, y0 + gh - 10f, dp)
         if (moving) postInvalidateOnAnimation()

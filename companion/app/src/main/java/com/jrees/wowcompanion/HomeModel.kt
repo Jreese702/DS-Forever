@@ -550,6 +550,8 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
     var inCombat = false
         private set
     private var focusId: Int? = null
+    /** fix/untrack-unfocus: the focused quest that left the tracker is no focus here ([UntrackFocus]) */
+    private val untrackFocus = UntrackFocus()
     private var hasFocusRow = false
     private var pendingId: Int? = null
     private var pendingAt = 0L
@@ -563,6 +565,8 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
     private var wantSentAt = 0L
     private var wantWhy: String? = null
     private var wantFailedAt = 0L
+    /** the picks a newer pick replaced while they waited: their own ok answer is not the newer one's failure */
+    private val older = HashSet<Int>()
     private var docAt = -1L
 
     /**
@@ -584,7 +588,11 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
         }
         tracked = all.filter { it.tracked }
         untracked = all.filter { !it.tracked }
-        focusId = all.firstOrNull { it.focused }?.id ?: (if (q.has("focus")) q.optInt("focus") else null)
+        val gameFocus = all.firstOrNull { it.focused }?.id ?: (if (q.has("focus")) q.optInt("focus") else null)
+        // fix/untrack-unfocus (the user, 2026-11-30: "When untracking a quest it shiuld not remain focused."): a focus whose quest just
+        // left the tracker is none (the add-on clears the game's too: Quests.lua q72)
+        val kept = untrackFocus.focus(gameFocus ?: 0, tracked.mapTo(HashSet()) { it.id })
+        focusId = if (gameFocus != null && gameFocus > 0 && kept == 0) null else gameFocus
         shown = pickShown(all)
         inCombat = q.optBoolean("cb")
         // Quests.lua q5 folded its rows (qpick + qact); QuestPad answers for either pad (quests' QuestPad.kt)
@@ -601,15 +609,19 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
      * OPEN QUESTION for the user (not asked yet): what the strip shows when nothing is focused.
      */
     private fun pickShown(all: List<HomeQuest>): HomeQuest? =
-        all.firstOrNull { it.focused } ?: all.firstOrNull { it.id == focusId } ?: tracked.firstOrNull()
+        all.firstOrNull { it.focused && it.id == focusId } ?: all.firstOrNull { it.id == focusId } ?: tracked.firstOrNull()
 
     /** the app has no word from the game: it must not send; [live] comes from GameInput */
     fun tapDisc(questId: Int, live: Boolean, now: Long): FocusTap {
-        if (questId == focusId) return FocusTap.Already
+        // fix/untrack-unfocus (the user, 2026-11-30: "my game is struggling with focusing the quests that I am trying to focus"): the
+        // game's focus picked BACK while a newer pick still waits is a pick (it was "already focused" and nothing went: the game ended
+        // on the newer one)
+        if (questId == focusId && (want == null || want == questId)) return FocusTap.Already
         val q = tracked.firstOrNull { it.id == questId } ?: return FocusTap.Refused("Not in your tracker any more")
         if (!live) return FocusTap.Refused("Waiting for the game")
         if (currentAt < 0 || now - currentAt >= freshMs) return FocusTap.Refused("Waiting for the game's quest list")
-        if (inCombat) return FocusTap.Refused("In combat")
+        // (no "In combat" here any more: SetSuperTrackedQuestID is an engine call the game allows in a fight - Quests.lua q13, the
+        // user's SPEC_COMBAT item 4 - and the refusal held the default push and the Polestar sync back for their 30 s retry)
         // a waiting FOCUS does not hold a newer one back (test50: the app's default focus push, refused by the game, blocked the
         // player's own tap for the whole 8 s wait): the newer choice replaces it. Any other waiting action still does.
         val waiting = pending(now)
@@ -617,6 +629,8 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
         if (!hasFocusRow) return FocusTap.Refused("Focus is not on the tap pad yet")
         val slot = q.slot ?: return FocusTap.Refused("This quest has no tap column")
         pendingId = questId; pendingAt = now; pendingOp = "track"
+        want?.let { if (it != questId) older.add(it) }  // its answer may still come: an older pick's, never this one's failure
+        older.remove(questId)
         want = questId; wantTries = 1; wantFirstAt = now; wantSentAt = now; wantWhy = null; wantFailedAt = 0L
         return FocusTap.Send(questId, slot)
     }
@@ -650,6 +664,7 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
     private fun endWant() {
         if (pendingOp == "track" && pendingId == want) pendingId = null
         want = null
+        older.clear()
     }
 
     /** ps3 (the user, 2026-11-11): Polestar's step moved on from quest [id] the sync pushed: its focus check stops retrying it */
@@ -724,7 +739,7 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
         if (questId != focusId) return FocusTap.Refused("That quest is not the focused one")
         if (!live) return FocusTap.Refused("Waiting for the game")
         if (currentAt < 0 || now - currentAt >= freshMs) return FocusTap.Refused("Waiting for the game's quest list")
-        if (inCombat) return FocusTap.Refused("In combat")
+        // (a fight: sent, as the focus - an engine call the game allows; Quests.lua q13)
         if (pending(now) != null) return FocusTap.Refused("Waiting for the game's answer")
         val slot = tracked.firstOrNull { it.id == questId }?.slot ?: return FocusTap.Refused("This quest has no tap column")
         pendingId = questId; pendingAt = now; pendingOp = "untrack"
@@ -743,6 +758,7 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
         val w = want
         if (pendingOp == "track" && w != null && pending(now) != null) {
             if (msg.optBoolean("ok") && id == w) { endWant(); return "" }
+            if (msg.optBoolean("ok") && id != null && older.remove(id)) return null      // an older pick's answer: keep waiting
             wantWhy = if (msg.optBoolean("ok") && id != null) "the game focused $id instead (a stale column)"
                 else msg.optString("why", "").ifEmpty { "refused" } + (if (id != null && id != w) " (for quest $id)" else "")
             wantFailedAt = now
@@ -763,7 +779,7 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
     }
 
     /** the tap could not be sent (no pad geometry, device busy): nothing is waiting for an answer */
-    fun sendFailed() { pendingId = null; want = null }
+    fun sendFailed() { pendingId = null; want = null; older.clear() }
 
     /** the quest whose focus tap is waiting for the game's answer, while the wait lasts */
     fun pending(now: Long): Int? = if (pendingId != null && now - pendingAt < pendingMs) pendingId else null
@@ -773,6 +789,7 @@ class HomeQuests(private val pendingMs: Long = 8_000L, private val freshMs: Long
         if (pendingId == null || now - pendingAt < pendingMs) return false
         pendingId = null
         want = null
+        older.clear()
         return true
     }
 

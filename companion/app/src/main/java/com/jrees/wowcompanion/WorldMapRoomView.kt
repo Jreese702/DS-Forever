@@ -778,6 +778,16 @@ class WorldMapRoomView(context: Context) : View(context) {
     private var playerMap = 0
     private var px = Float.NaN; private var py = Float.NaN; private var facing = Float.NaN
     private val questLog = ArrayList<JSONObject>()
+    // THE BURN (the user, 2026-11-30: "When abandoning a quest do a little animation of the spot burning up and disappearing";
+    // [QuestBurn]): the panel's confirm names the quest once its taps went; the first log without it burns its row where it stood in
+    // the list (the rows under it held), then the gap closes. A refusal forgets it. Only drawing: nothing waits on it
+    private val burn = QuestBurn.Watch<JSONObject> { it.optInt("id", 0) }
+    private val burnTop = HashMap<Int, Float>()                // a burning row's place in the list (list px), from the frame before
+    private val rowTopSeen = HashMap<Int, Float>()             // each quest row's place in the list, as last drawn
+    /** the burn's clock (System.currentTimeMillis on the device; the off-device renders set it) */
+    var fxClock: () -> Long = { System.currentTimeMillis() }
+    /** the Abandon confirm for quest [id] went out: its row burns once the game's log drops it */
+    fun abandonSent(id: Int) { burn.expect(id, fxClock()) }
     // THE LOG, AT ONCE (the user on test 1545: an accepted quest "still shows on the minimap for like 30 seconds"): the log document
     // comes 0.25 s after an accept / turn-in / abandon, the map document's quests only with its next full snapshot. So the player's
     // map drops a quest the log no longer lists and shows one just taken at the log's own spot (MapView.deriveMarkers does the same)
@@ -904,6 +914,9 @@ class WorldMapRoomView(context: Context) : View(context) {
         if (focusPending?.first == docFocus) focusPending = null      // the game says what the room showed: done
         questLog.clear()
         q.optJSONArray("list")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { questLog.add(it) } }
+        burn.onList(questLog.toList(), fxClock())                // the abandoned quest's row burns ([QuestBurn])
+        burnTop.keys.retainAll(burn.ghosts.map { it.id }.toSet())
+        for (g in burn.ghosts) if (g.id !in burnTop) rowTopSeen[g.id]?.let { burnTop[g.id] = it }
         logMap = q.optInt("mapID", Int.MIN_VALUE)
         for (e in questLog) e.optInt("id", 0).takeIf { it != 0 }?.let { logSeen.add(it) }
         // a pending track / untrack the game's document now shows is done
@@ -1419,6 +1432,7 @@ class WorldMapRoomView(context: Context) : View(context) {
         val op = msg.optString("op")
         val ok = msg.optBoolean("ok", true)
         val id = msg.optInt("id", 0)
+        if (op == "abandon" && !ok) burn.refused()                 // the game kept it: nothing burns
         if (op == "arm" || op == "share" || op == "abandon") {
             // only the answer this room waits for acts (a replayed one from the backlog, or the Quests room's, never does), and it
             // must name the quest this room meant (the Quests room's rule)
@@ -1546,8 +1560,9 @@ class WorldMapRoomView(context: Context) : View(context) {
         if (id == 0) return
         if (System.currentTimeMillis() - confirmAt > CONFIRM_MS) { say("Too late: choose Abandon Quest again"); return }
         val cells = QuestPad.cells(padDoc, QuestPad.Act.CONFIRM, 0) ?: run { say("The game has not published its tap pad yet"); return }
-        if (TapBridge.taps(context, padDoc, cells) { why -> post { pendingOp = null; say(why) } }) {
+        if (TapBridge.taps(context, padDoc, cells) { why -> post { pendingOp = null; burn.refused(id); say(why) } }) {
             pendingOp = QuestPad.Act.CONFIRM.reply; pendingId = id; pendingAt = System.currentTimeMillis()
+            abandonSent(id)
         } else say("Waiting for the game")
     }
 
@@ -2383,8 +2398,27 @@ class WorldMapRoomView(context: Context) : View(context) {
         c.save()
         c.clipRect(panelR.left, top, panelR.right, bottom)
         var y = top - listScroll
+        // the burning rows ([QuestBurn]) stand where they stood (list px) until their height closes; never a touch
+        val bNow = fxClock()
+        val burning = burn.live(bNow).filter { it.id in burnTop }.sortedBy { burnTop[it.id] }
+        var bi = 0
+        fun burnRow(g: QuestBurn.Ghost<JSONObject>) {
+            questLog.add(g.row)                                      // (drawn from its last entry, for this one row)
+            val gh = rowHeight(MapQuestBook.Row.Quest(g.id, g.row.optString("zone", "")))
+            val box = RectF(panelR.left + 8f, y, panelR.right - 8f, y + gh)
+            if (box.bottom >= top && box.top <= bottom) {
+                val n0 = rowHits.size
+                QuestBurn.paint(c, box, bNow - g.at, g.id) { cc -> drawQuestRow(cc, g.id, box, -1, numbers) }
+                while (rowHits.size > n0) rowHits.removeAt(rowHits.size - 1)
+            }
+            questLog.remove(g.row)
+            y += (gh + ROW_GAP) * QuestBurn.heightFactor(bNow - g.at)
+        }
+        if (burning.isNotEmpty()) postInvalidateOnAnimation()
         for ((i, r) in rows.withIndex()) {
+            while (bi < burning.size && (burnTop[burning[bi].id] ?: 0f) <= y - (top - listScroll) + 0.5f) burnRow(burning[bi++])
             val h = hs[i]
+            if (r is MapQuestBook.Row.Quest) rowTopSeen[r.id] = y - (top - listScroll)
             if (y + h >= top && y <= bottom) when (r) {
                 is MapQuestBook.Row.Header -> drawHeader(c, r, RectF(panelR.left + 8f, y, panelR.right - 8f, y + h), i)
                 is MapQuestBook.Row.Quest -> drawQuestRow(c, r.id, RectF(panelR.left + 8f, y, panelR.right - 8f, y + h), i, numbers)
@@ -2393,6 +2427,7 @@ class WorldMapRoomView(context: Context) : View(context) {
             }
             y += h + ROW_GAP
         }
+        while (bi < burning.size) burnRow(burning[bi++])
         c.restore()
     }
 

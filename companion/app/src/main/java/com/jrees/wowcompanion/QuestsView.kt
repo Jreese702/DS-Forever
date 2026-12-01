@@ -201,6 +201,12 @@ class QuestsView(
 
     // ---------------------------------------------------------------- input from MainActivity
 
+    // the user, 2026-11-30: "When abandoning a quest do a little animation of the spot burning up and disappearing" ([QuestBurn]):
+    // the confirm names the quest; the first list without it burns its row where it stood, then the gap closes. A refusal: nothing
+    private val burn = QuestBurn.Watch<JSONObject> { it.optInt("id") }
+    /** the burn's clock (System.currentTimeMillis on the device; the off-device renders set it) */
+    var fxClock: () -> Long = { System.currentTimeMillis() }
+
     fun update(q: JSONObject) {
         val now = System.currentTimeMillis()
         lastDocAt = now
@@ -210,6 +216,7 @@ class QuestsView(
         val list = ArrayList<JSONObject>()
         q.optJSONArray("list")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { list.add(it) } }
         quests = list
+        burn.onList(list, fxClock())
         if (list.none { it.optInt("id") == selectedId }) {
             // keep the old place in the list when the selected quest vanishes (abandoned, turned in)
             val focus = list.firstOrNull { it.optBoolean("focus") }
@@ -240,6 +247,7 @@ class QuestsView(
             return
         }
         val ok = msg.optBoolean("ok")
+        if (op == "abandon" && !ok) burn.refused()           // the game kept it: nothing burns
         if (op == "arm" && ok) {
             // the addon has named the quest it would abandon: now, and only now, ask the player
             confirmAbandonId = msg.optInt("id", -1)
@@ -641,6 +649,7 @@ class QuestsView(
                     "abandon" -> send(QuestPad.Act.ARM, slot, id)
                     "abandon!" -> if (confirmAbandonId == id) {
                         confirmAbandonId = -1
+                        burn.expect(id, fxClock())          // (its row burns once the game's list drops it; never waited on)
                         send(QuestPad.Act.CONFIRM, 0, id)
                     }
                 }
@@ -1007,7 +1016,21 @@ class QuestsView(
         c.clipRect(x0, y0, x1, y1)
         var y = y0 - listScroll
         var zone: String? = null
+        val now = fxClock()
+        val burning = burn.live(now)
+        if (burning.isNotEmpty()) postInvalidateOnAnimation()
+        // a burning row in its old place, its height closing after the burn (the rows under it slide up)
+        fun ghosts(at: Int, last: Boolean) {
+            for (g in burning) {
+                if (g.index != at && !(last && g.index > at)) continue
+                val t = now - g.at
+                val box = RectF(x0, y, x1, y + ROW_H)
+                if (box.bottom > y0 && box.top < y1) QuestBurn.paint(c, box, t, g.id) { cc -> drawRow(cc, g.row, box, up = false, down = false) }
+                y += ROW_H * QuestBurn.heightFactor(t)
+            }
+        }
         for ((i, q) in quests.withIndex()) {
+            ghosts(i, false)
             val z = q.optString("zone", "")
             if (z != zone) {
                 zone = z
@@ -1027,6 +1050,7 @@ class QuestsView(
             y += ROW_H
             if (sel) y += SEL_GAP
         }
+        ghosts(quests.size, true)
         listContentH = y + listScroll - y0 + 12f
         c.restore()
     }
