@@ -3383,7 +3383,7 @@ C_Timer.NewTicker(1, function() pcall(WC.pstep.tick) end)
 -- it), never a window message (SHOW_PICKER, TOGGLE_FRAME, ...), never OfferRouteChoice / UI.Show* / RC.Hide, no slash command, no
 -- Blizzard window call, nothing in WowCompanionDB. Combat: Load, Continue, Choose and Reset are refused (why = "combat"), never queued.
 -- pg3: ONE write not on a press - a finished (or no longer matching) active guide hands on to the guide that fits, by Polestar's own
--- Engine.StartNext / Engine.SetGuide, out of combat (WC.pg.carryOn below: "pg3 THE GUIDE THAT FITS NOW").
+-- Engine.StartNext / Engine.SetGuide, out of combat (WC.pg.carryOn below: "pg3 THE GUIDE THAT FITS NOW"; pg4: again at a level up or new zone).
 -- FRAMED COMMANDS on the "pnav" row: 38 then 12 = a frame follows (the old 38 then 0-11 untouched; an older add-on ignores 12+):
 --   38, 12, op, s1, s2, args..., k      op 13-35 (never 36-39), s1 s2 = the stamp (the guide id's hash, 432-1295: pguide gs, a tab's
 --                                       stamp, pgroute fs, or the list stamp ls for Load; op 13 / 14: 468, 469 = "still open"),
@@ -3400,7 +3400,7 @@ C_Timer.NewTicker(1, function() pcall(WC.pstep.tick) end)
 -- back onto the live step hands back to it). Stamped with the guide (pguide gs); no args; in a fight too (plain Lua, as Look). Answers
 -- pgop {ok, i = the step shown now}, or why = "nothing" when the shown step did not move (the first / the last step). Skip for good and
 -- "Undo my last skip" stay 38 then 10 / 11 (pk1).
-WC.pg = { V = "pg3", byHand = {}, carried = {}, OPEN_S = 60, EVERY_S = 15, CHUNK = 40, PER_FRAME = 20, SUGGEST = 5, TAP_S = 2, OPEN_KEEP = 469,
+WC.pg = { V = "pg4", byHand = {}, carried = {}, OPEN_S = 60, EVERY_S = 15, CHUNK = 40, PER_FRAME = 20, SUGGEST = 5, TAP_S = 2, OPEN_KEEP = 469,
           -- op -> its args' count
           LEN = { [13] = 0, [14] = 0, [15] = 2, [16] = 0, [17] = 2, [18] = 1, [19] = 0, [20] = 1, [21] = 0, [22] = 2, [23] = 3, [24] = 0, [25] = 0 },
           -- ops refused in a fight (D3): Load guide, Continue, Choose route, Reset
@@ -3653,6 +3653,8 @@ function WC.pg.summary()
     local d = { type = "pguide", v = WC.pg.V, have = true, gid = WC.pg.plain(tostring(id), 120), gs = WC.pg.hash(id),
                 t = WC.pg.plain(g.title, 80), z = WC.pg.zoneOf(P, g), zm = WC.pg.num(g.zone), lo = WC.pg.num(g.minLevel),
                 hi = WC.pg.num(g.maxLevel), tb = open or nil }
+    local sa = WC.pg.started                                           -- pg4: a guide we started between guides, for AS_S seconds
+    if sa and GetTime() - sa.at <= WC.pg.AS_S then d.as, d.an = sa.t, sa.n end
     local okI, s = pcall(E.GetStepIndex)
     d.s = okI and WC.pg.num(s) or nil
     if type(E.GetLiveStep) == "function" then local ok, l = pcall(E.GetLiveStep); d.l = ok and WC.pg.num(l) or nil end
@@ -4043,38 +4045,103 @@ function WC.pg.picked(E, id)
     if id == nil then return end
     WC.pg.byHand[id] = WC.pg.isDone(E, id) and "done" or "open"
 end
+-- pg4 BETWEEN GUIDES, THE LEVEL UP (the user, 2026-11-30: "When between polestar guides and I get into the level range of the next
+-- guied it should automatically start tracking that guide"). pg3 marked a guide tried (carried) BEFORE anything was started, so a
+-- finished guide whose next one was not offered yet (a `next` option's `when level>=N`: Engine.NextGuide nil) and whose suggestion was
+-- the finished guide itself (still in its level range) was never looked at again: the level up into the next guide's range started
+-- nothing. Now a guide is marked carried only once a guide WAS started; a look that started nothing is remembered with the level and
+-- zone (Polestar's own reads, Compat.GetPlayerInfo / GetZoneText) and looked at again only when one of them changed (PLAYER_LEVEL_UP,
+-- ZONE_CHANGED_NEW_AREA, or Polestar's level read catching up), at most TRIES looks for one level and zone: never a loop. Polestar's
+-- suggestion is taken only when its level range holds the character's level (Guides.Levels), so an upcoming guide waits for its
+-- level instead of being loaded early. No guide at all: the level / zone at the first look is only noted; a later change of either
+-- looks for the suggestion that fits. In a fight nothing is looked at (no try spent); PLAYER_REGEN_ENABLED looks at once.
+-- The app is told for AS_S seconds after a start: pguide's as (the guide's title), an (that start's stamp) - "Started guide: X".
+WC.pg.TRIES, WC.pg.AS_S = 3, 30
+WC.pg.waits = {}                                                     -- guide id (or "" = none) -> { key, n }
+-- Polestar's level and zone now, as one key (nil level = not known)
+function WC.pg.whereKey(P, info)
+    local lv = info and WC.pg.num(info.level) or nil
+    local z = nil
+    local C = type(P) == "table" and type(P.Compat) == "table" and P.Compat or nil
+    if C and type(C.GetZoneText) == "function" then
+        local ok, zt = pcall(C.GetZoneText)
+        if ok and type(zt) == "string" and (not WC.isPlain or WC.isPlain(zt)) then z = zt end
+    end
+    return tostring(lv) .. "@" .. tostring(z), lv
+end
+-- guide [to] fits the character's level [lv] (Guides.Levels, else its own min / max)
+function WC.pg.fits(G, to, info, lv)
+    if lv == nil then return false end
+    local okG, h = pcall(G.Get, to)
+    if not okG or type(h) ~= "table" then return false end
+    local lo, hi
+    if type(G.Levels) == "function" then
+        local ok, a, b = pcall(G.Levels, h, info and info.faction)
+        if ok then lo, hi = a, b end
+    else
+        lo, hi = h.minLevel, h.maxLevel
+    end
+    lo = WC.pg.num(lo) or 1
+    hi = WC.pg.num(hi) or lo
+    return lv >= lo and lv <= math.max(lo, hi)
+end
+-- a guide started by us: remembered for the app's line
+function WC.pg.began(G, to)
+    local okG, h = pcall(G.Get, to)
+    local t = okG and type(h) == "table" and WC.pg.plain(h.title, 80) or WC.pg.plain(tostring(to), 80)
+    local now = GetTime()
+    WC.pg.started = { t = t, at = now, n = math.floor(now * 10) % 1000000000 }
+    WC.pg.dirty(true)
+end
 -- -> "next" / "suggest", the guide now chosen; nil = nothing done
 function WC.pg.carryOn()
     if InCombatLockdown() then return nil end
     local E, G, P = WC.pg.api()
     if not E then return nil end
     local id, g = WC.pg.active(E, G)
-    if id == nil or WC.pg.carried[id] or WC.pg.byHand[id] == "done" then return nil end
-    local done = WC.pg.isDone(E, id)
-    if not done then
-        if WC.pg.byHand[id] then return nil end                      -- chosen by hand and in progress: the player's
-        local info = WC.pg.player(P)
-        if not (info and type(G.GuideMatches) == "function") then return nil end
-        local okM, m = pcall(G.GuideMatches, g, info)
-        if not okM or m ~= false then return nil end
+    if id ~= nil and (WC.pg.carried[id] or WC.pg.byHand[id] == "done") then return nil end
+    local info = WC.pg.player(P)
+    local done = false
+    if id ~= nil then
+        done = WC.pg.isDone(E, id)
+        if not done then
+            if WC.pg.byHand[id] then return nil end                  -- chosen by hand and in progress: the player's
+            if not (info and type(G.GuideMatches) == "function") then return nil end
+            local okM, m = pcall(G.GuideMatches, g, info)
+            if not okM or m ~= false then return nil end
+        end
+        if type(E.PendingRouteChoice) == "function" then
+            local ok, f = pcall(E.PendingRouteChoice)
+            if ok and f ~= nil then return nil end                   -- the path is the player's to choose
+        end
     end
-    if type(E.PendingRouteChoice) == "function" then
-        local ok, f = pcall(E.PendingRouteChoice)
-        if ok and f ~= nil then return nil end                       -- the path is the player's to choose
-    end
-    WC.pg.carried[id] = true                                         -- once a session per guide
+    -- between guides: one look per level / zone (TRIES at most, for a level read that lags the event)
+    local key, lv = WC.pg.whereKey(P, info)
+    local wk = id ~= nil and id or ""
+    local w = WC.pg.waits[wk]
+    if w == nil and id == nil then WC.pg.waits[wk] = { key = key, n = WC.pg.TRIES }; return nil end   -- no guide: noted, not loaded
+    if w ~= nil and w.key == key and w.n >= WC.pg.TRIES then return nil end
+    if w == nil or w.key ~= key then w = { key = key, n = 0 }; WC.pg.waits[wk] = w end
+    w.n = w.n + 1
     if done and type(E.NextGuide) == "function" and type(E.StartNext) == "function" then
         local okN, nx = pcall(E.NextGuide, id)
         if okN and nx ~= nil then
             local ok, r = pcall(E.StartNext, id)
-            if ok and r ~= false then WC.pg.dirty(true); return "next", nx end
+            if ok and r ~= false then
+                WC.pg.carried[id], WC.pg.waits[wk] = true, nil       -- once a session per guide
+                WC.pg.began(G, nx); return "next", nx
+            end
         end
     end
     if type(G.Suggest) == "function" and type(E.SetGuide) == "function" then
         local okS, to = pcall(G.Suggest)
-        if okS and to ~= nil and to ~= id and not WC.pg.isDone(E, to) then
+        if okS and to ~= nil and to ~= id and not WC.pg.isDone(E, to) and WC.pg.fits(G, to, info, lv) then
             local ok, r = pcall(E.SetGuide, to)
-            if ok and r ~= false then WC.pg.dirty(true); return "suggest", to end
+            if ok and r ~= false then
+                if id ~= nil then WC.pg.carried[id] = true end
+                WC.pg.waits[wk] = nil
+                WC.pg.began(G, to); return "suggest", to
+            end
         end
     end
     return nil
@@ -4084,7 +4151,12 @@ do
     -- once a second: the summary when Polestar said something changed (or every EVERY_S), the step pass while the tab is open
     local f = CreateFrame("Frame")
     pcall(function() f:RegisterEvent("PLAYER_LEVEL_UP") end)
-    f:SetScript("OnEvent", function() WC.pg.dirty(true); WC.pg.olKey = nil end)
+    -- pg4: a new zone and a fight's end look between guides again too (WC.pg.carryOn: one look per level / zone)
+    pcall(function() f:RegisterEvent("ZONE_CHANGED_NEW_AREA") end)
+    pcall(function() f:RegisterEvent("PLAYER_REGEN_ENABLED") end)
+    f:SetScript("OnEvent", function(_, e)
+        if e == "PLAYER_LEVEL_UP" then WC.pg.dirty(true); WC.pg.olKey = nil else WC.pg.dirty(false) end
+    end)
     C_Timer.NewTicker(1, function()
         local PG = WC.pg
         -- no Polestar we know: said ONCE ({have = false}: the app's tab and Home's header go, never a stale guide), then no doc
