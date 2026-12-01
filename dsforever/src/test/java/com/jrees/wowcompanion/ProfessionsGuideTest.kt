@@ -77,6 +77,9 @@ class ProfessionsGuideTest {
         assertEquals("Buy and read the Expert Cookbook at level 20", book.train)
         val unlearned = M.guideLines(M.parseGuide(guide(learned = false))!!)
         assertTrue(unlearned.main.endsWith("(not learned)"))
+        val greyDoc = guide(); greyDoc.getJSONObject("p").getJSONObject("step").put("grey", true).put("alt", "Grey now (no more points). Try Linen Bag (orange)")
+        val grey = M.guideLines(M.parseGuide(greyDoc)!!)
+        assertTrue(grey.main.endsWith("(grey)")); assertEquals("Grey now (no more points). Try Linen Bag (orange)", grey.mats); assertTrue(grey.matsShort)
         val done = M.guideLines(M.parseGuide(guide(done = true))!!)
         assertEquals("Route complete", done.main); assertNull(done.mats)
     }

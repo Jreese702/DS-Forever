@@ -5929,7 +5929,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "lsguide" -> if (ProfessionsStore.onGuide(msg)) professionsView.refresh()
             // a recipe the player picked in LevelSmith on the top screen: chosen in the room too (a press: live ones only)
             "lspick" -> if (current) professionsView.pickFromLevelSmith(msg.optInt("rid"),
-                msg.optString("name").takeIf { it.isNotEmpty() && it[0].code > 3 })
+                msg.optString("name").takeIf { it.isNotEmpty() && it[0].code > 3 }, msg.optInt("need", 0).takeIf { it > 0 })
             // never an old, replayed press; a live press while the room is not shown (the addon still holds the controller for it,
             // e.g. after the app was killed) hands the controller back: the player's own press, one no-action tap
             "profpad" -> if (current) { if (room == Room.PROFESSIONS) { if (!relayedShoulderDropped(msg)) professionsView.onPad(msg) } else professionsView.orphanPress() }
