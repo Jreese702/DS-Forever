@@ -1100,10 +1100,27 @@ SD.execute('COMBAT = false')
 SP = sres_world("PRIEST", [2006])
 check(sres_tap(SP, 1)[0] == [("spell", "Resurrection", "party1")], "m150: a Priest: Resurrection")
 
-# a Hunter: Revive Pet on the pet's cell (dead and gone), the dead pet entry in the document
-SH = sres_world("HUNTER", [982, 883])
-check(rcell(SH, 5, "wc-res") == "Revive Pet" and rcell(SH, 5, "wc-resc") is True and rcell(SH, 1, "wc-res") is None,
-      "m150: a Hunter: the pet's cell armed with Revive Pet (any time), no party res")
+# a Hunter: the pet's cell. m216 (the user, 2026-12-01: "Yes, same as Smart Y: Call Pet first after login; Revive only once the game
+# says dead"): with no pet out the tile casts Call Pet; Revive Pet only once the game says dead (a dead pet unit, its "your pet is dead"
+# answer), this session only - m151's kept dead pet (petDeadBy) is gone and dropped once
+HX = ('function UnitIsDead(u) local x = UNITS[u]; return x ~= nil and not x.alive end; ERRID = nil; '
+      'function GetGameMessageInfo() return ERRID end; ')
+HSEEN = 'WowCompanionSpellsDB = { petSeenBy = { ["Korvash-Realm"] = true } }; '
+
+
+def says(L, eid):
+    L.execute('ERRID = "%s"; fire("UI_ERROR_MESSAGE", 1, "x"); ERRID = nil; advance(1.5)' % eid)
+
+
+def ppd(L):
+    return docs(L, 0, 'party')[-1]['p'].get('pd')
+
+
+SH = sres_world("HUNTER", [982, 883], extra=HX)
+check(rcell(SH, 5, "wc-res") == "Revive Pet" and rcell(SH, 5, "wc-resc") is True and rcell(SH, 1, "wc-res") is None
+      and rcell(SH, 5, "wc-pgone") is None,
+      "m150: a Hunter: the pet's cell armed with Revive Pet for a dead pet unit, no party res; m216: never had a pet out: no tile", "")
+check(ppd(SH) is None, "m216: ... and no pet entry", ppd(SH))
 SH.execute('UNITS.pet = { name = "Wolf", alive = true }; fire("UNIT_PET", "player"); advance(1)')
 got, k = sres_tap(SH, 5)
 check(got == [("target", None, "pet")], "m150: a live pet's tap is today's (Target)", (got, k))
@@ -1114,49 +1131,63 @@ got, k = sres_tap(SH, 5)
 check(got == [("spell", "Revive Pet", "pet")] and k == "res", "m150: a tap on the dead pet: Revive Pet", (got, k))
 SH.execute('UNITS.pet = nil; fire("UNIT_PET", "player"); advance(1)')
 p = docs(SH, 0, 'party')[-1]['p']
-check(p.get('pd') == {"n": "Wolf", "ic": None} or (p.get('pd') or {}).get('n') == "Wolf", "m150: the dead pet gone: the document's pd (its last name)", p.get('pd'))
+check((p.get('pd') or {}).get('n') == "Wolf" and (p.get('pd') or {}).get('k') == "revive",
+      "m150 / m216: the dead pet (seen dead this session) gone: the document's pd, k revive", p.get('pd'))
 check(all(m['u'] != 'pet' for m in p['m']), "m150: ... and no pet member (the pick walk unchanged)")
+check(rcell(SH, 5, "wc-pgone") == "Revive Pet", "m216: ... its cell's no-pet spell Revive Pet", rcell(SH, 5, "wc-pgone"))
 SH.execute('COMBAT = true')
 got, k = sres_tap(SH, 5)
 check(got == [("spell", "Revive Pet", None)] and k == "res" and SH.eval('#VIOL') == 0, "m150: a tap on the gone dead pet's cell, in a fight too: Revive Pet (no unit)", (got, k))
 SH.execute('COMBAT = false; UNITS.pet = { name = "Wolf", alive = true }; fire("UNIT_PET", "player"); advance(1.5)')
-check('pd' not in docs(SH, 0, 'party')[-1]['p'], "m150: the pet back alive: no dead pet entry")
-SH.execute('UNITS.pet = nil; fire("UNIT_PET", "player"); advance(1)')
-check('pd' not in docs(SH, 0, 'party')[-1]['p'], "m150: a pet dismissed alive: no dead pet entry")
-# m151 (review): the dead pet kept per character across a /reload / login; a pet that leaves in a fight counts as dead
-SK = sres_world("HUNTER", [982, 883])
-SK.execute('UNITS.pet = { name = "Wolf", alive = true }; fire("UNIT_PET", "player"); advance(1)')
-SK.execute('UNITS.pet.alive = false; fire("UNIT_HEALTH", "pet"); advance(1)')
-check(SK.eval('WowCompanionSpellsDB.petDeadBy["Korvash-Realm"].n') == "Wolf", "m151: the pet seen dead: kept per character (petDeadBy[name-realm])",
-      SK.eval('WowCompanionSpellsDB.petDeadBy["Korvash-Realm"]'))
-SK.execute('UNITS.pet = { name = "Wolf", alive = true }; fire("UNIT_PET", "player"); advance(1.5)')
-check(SK.eval('WowCompanionSpellsDB.petDeadBy["Korvash-Realm"]') is None, "m151: a live pet seen: the kept record cleared")
-SL = sres_world("HUNTER", [982, 883], extra='WowCompanionSpellsDB = { petDeadBy = { ["Korvash-Realm"] = { n = "Wolf", ic = 132 } } }; ')
+check('pd' not in docs(SH, 0, 'party')[-1]['p'], "m150: the pet back alive: no pet entry")
+SH.execute('UNITS.pet = nil; fire("UNIT_PET", "player"); advance(1.5)')
+check((ppd(SH) or {}).get('k') == "call" and rcell(SH, 5, "wc-pgone") == "Call Pet",
+      "m216: a pet dismissed alive: the tile offers Call Pet (k call)", (ppd(SH), rcell(SH, 5, "wc-pgone")))
+got, k = sres_tap(SH, 5)
+check(got == [("spell", "Call Pet", None)] and k == "res", "m216: ... its tap: Call Pet (no unit)", (got, k))
+
+# m216: a login / reload with no pet out: Call Pet first, the stale kept record dropped once; the game's "dead" answer: Revive Pet
+SL = sres_world("HUNTER", [982, 883], extra=HX + 'WowCompanionSpellsDB = { petSeenBy = { ["Korvash-Realm"] = true }, '
+                'petDeadBy = { ["Korvash-Realm"] = { n = "Wolf", ic = 132 }, ["Alt-Realm"] = { n = "Cat" } } }; ')
 SL.execute('advance(1.5)')
-p = docs(SL, 0, 'party')[-1]['p']
-check((p.get('pd') or {}).get('n') == "Wolf" and (p.get('pd') or {}).get('ic') == 132, "m151: after a /reload / login with the pet dead and gone: pd from the kept record", p.get('pd'))
+check((ppd(SL) or {}).get('k') == "call", "m216: a login with m151's kept dead pet: the tile offers Call Pet, never Revive Pet", ppd(SL))
+check(SL.eval('WowCompanionSpellsDB.petDeadBy') is None, "m216: the stale kept record dropped (every character's)")
 got, k = sres_tap(SL, 5)
-check(got == [("spell", "Revive Pet", None)] and k == "res", "m151: ... and its cell casts Revive Pet", (got, k))
-SO = sres_world("HUNTER", [982, 883], extra='WowCompanionSpellsDB = { petDeadBy = { ["Alt-Realm"] = { n = "Cat" } } }; ')
-SO.execute('advance(1.5)')
-check('pd' not in docs(SO, 0, 'party')[-1]['p'], "m151: another character's dead pet never shows")
-SF = sres_world("HUNTER", [982, 883])
+check(got == [("spell", "Call Pet", None)] and k == "res", "m216: ... its tap: Call Pet", (got, k))
+says(SL, "ERR_PET_SPELL_DEAD")
+check((ppd(SL) or {}).get('k') == "revive" and rcell(SL, 5, "wc-pgone") == "Revive Pet",
+      "m216: the game said the pet is dead: the tile turns to Revive Pet (re-armed out of combat)", (ppd(SL), rcell(SL, 5, "wc-pgone")))
+got, k = sres_tap(SL, 5)
+check(got == [("spell", "Revive Pet", None)] and k == "res", "m216: ... its tap: Revive Pet", (got, k))
+SL.execute('UNITS.pet = { name = "Wolf", alive = true }; fire("UNIT_PET", "player"); advance(1.5)')
+check(ppd(SL) is None, "m216: revived (a live pet out): no pet entry, the tile normal")
+SL.execute('UNITS.pet = nil; fire("UNIT_PET", "player"); advance(1.5)')
+check((ppd(SL) or {}).get('k') == "call", "m216: dismissed after: Call Pet again", ppd(SL))
+# the game's answer in a fight: no secure write until the fight ends
+SC = sres_world("HUNTER", [982, 883], extra=HX + HSEEN)
+SC.execute('COMBAT = true')
+says(SC, "ERR_PET_SPELL_DEAD")
+check(rcell(SC, 5, "wc-pgone") == "Call Pet" and SC.eval('#VIOL') == 0, "m216: the dead answer in a fight: no secure write in the lockdown", rcell(SC, 5, "wc-pgone"))
+SC.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); advance(1.5)')
+check(rcell(SC, 5, "wc-pgone") == "Revive Pet", "m216: ... Revive Pet armed at the fight's end", rcell(SC, 5, "wc-pgone"))
+# a pet whose unit goes in a fight (never seen dead): m151 guessed dead; m216 Call Pet first
+SF = sres_world("HUNTER", [982, 883], extra=HX)
 SF.execute('UNITS.pet = { name = "Boar", alive = true }; fire("UNIT_PET", "player"); advance(1)')
 SF.execute('COMBAT = true; UNITS.pet = nil; fire("UNIT_PET", "player"); advance(1)')
-p = docs(SF, 0, 'party')[-1]['p']
-check((p.get('pd') or {}).get('n') == "Boar" and SF.eval('WowCompanionSpellsDB.petDeadBy["Korvash-Realm"].n') == "Boar",
-      "m151: a live pet's unit gone IN a fight (never seen dead): the dead pet entry, kept", p.get('pd'))
-SF.execute('COMBAT = false; UNITS.pet = { name = "Boar", alive = true }; fire("UNIT_PET", "player"); advance(1.5)')
-check('pd' not in docs(SF, 0, 'party')[-1]['p'], "m151: ... the pet called back: gone")
-SF.execute('COMBAT = true; UNITS.player.alive = false; UNITS.pet = nil; fire("UNIT_PET", "player"); advance(1)')
-check('pd' not in docs(SF, 0, 'party')[-1]['p'], "m151: the pet gone in a fight because YOU died: no dead pet entry")
-SF.execute('COMBAT = false; UNITS.player.alive = true')
-SG = sres_world("SHAMAN", [403, 331, 2008])
+SF.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); advance(1.5)')
+check((ppd(SF) or {}).get('k') == "call" and rcell(SF, 5, "wc-pgone") == "Call Pet",
+      "m216: a live pet's unit gone in a fight (never seen dead): Call Pet first, no guessed Revive Pet", (ppd(SF), rcell(SF, 5, "wc-pgone")))
+SF.execute('UNITS.pet = { name = "Boar", alive = true }; fire("UNIT_PET", "player"); advance(1.5)')
+check(ppd(SF) is None, "m216: ... the pet called back: no pet entry")
+# the game's "no pet" answer to Call Pet: the tile stops offering it (m211's rule, this session)
+SO = sres_world("HUNTER", [982, 883], extra=HX + HSEEN)
+says(SO, "SPELL_FAILED_NO_PET")
+check(ppd(SO) is None and rcell(SO, 5, "wc-pgone") is None, "m216: Call Pet answered no pet: no tile", (ppd(SO), rcell(SO, 5, "wc-pgone")))
+SG = sres_world("SHAMAN", [403, 331, 2008], extra=HX)
 SG.execute('UNITS.pet = { name = "Wolf", alive = true }; fire("UNIT_PET", "player"); advance(1); COMBAT = true; UNITS.pet = nil; fire("UNIT_PET", "player"); advance(1)')
-check('pd' not in docs(SG, 0, 'party')[-1]['p'] and SG.eval('(WowCompanionSpellsDB.petDeadBy or {})["Korvash-Realm"]') is None,
-      "m151: no Revive Pet (a Shaman's wolf gone in a fight): no dead pet entry")
+check('pd' not in docs(SG, 0, 'party')[-1]['p'] and rcell(SG, 5, "wc-pgone") is None, "m151 / m216: not a Hunter (a Shaman's wolf gone): no pet entry")
 SG.execute('COMBAT = false')
-for L in (SR, SD, SP, SH, SK, SL, SO, SF, SG):
+for L in (SR, SD, SP, SH, SL, SC, SO, SF, SG):
     check(L.eval('#SNIPERR') == 0 and L.eval('#SPY') == 0, "m150: no snippet error, no spied call", L.eval('SNIPERR[1]'))
 
 # ================================================================ 5. THE COMBAT LOCKDOWN (secure work from insecure code in a fight errors)

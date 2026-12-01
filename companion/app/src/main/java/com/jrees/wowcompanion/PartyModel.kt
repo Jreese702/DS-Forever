@@ -48,9 +48,11 @@ object PartyModel {
         val dead: Boolean, val off: Boolean, val pt: String, val lv: Int?, val rng: Boolean?,
         /** m134: the pet's portrait icon (the game's GetPetIcon, a plain fileID; icons.pak), null = none known */
         val ic: Int? = null,
+        /** PadMap m216: the pet's tile with no pet out, not known dead (its tap = Call Pet): drawn dim, never as dead */
+        val away: Boolean = false,
     ) {
-        /** offline, or out of range by the shared answer (party_design.md A.4): drawn at [DIM] on both screens */
-        val dim: Boolean get() = off || (rng == false && u != "player" && u != "pet")
+        /** offline, or out of range by the shared answer (party_design.md A.4), or m216 the pet away: drawn at [DIM] on both screens */
+        val dim: Boolean get() = off || away || (rng == false && u != "player" && u != "pet")
         /** m131: your pet's entry (right after you while one is out) */
         val isPet: Boolean get() = u == "pet"
     }
@@ -64,7 +66,9 @@ object PartyModel {
         /** m150 SMART RES (the user, 2026-11-13): a tap on a dead member casts this character's res (the add-on armed it) */
         val res: Boolean = false,
         /** m150: a Hunter's pet seen dead and gone (no unit), Revive Pet armed: drawn as a dead pet entry right of you; its tap = the
-         *  pet's cell (Revive Pet). Never in [m]: the add-on's pick walk and the box count stay without it */
+         *  pet's cell (Revive Pet). Never in [m]: the add-on's pick walk and the box count stay without it. PadMap m216 (the user,
+         *  2026-12-01: "Call Pet first after login; Revive only once the game says dead"): also the pet away (`k` "call": its tap =
+         *  Call Pet, drawn [Member.away]); `k` "revive" or none (an older add-on) = dead */
         val pd: Member? = null,
     ) {
         /** Party mode on and routing (not suspended by a room / window): the only state that draws a box. IN A FIGHT `on` alone
@@ -134,9 +138,10 @@ object PartyModel {
         }
         if (m.isEmpty()) return null
         val on = p.bool("on") ?: false
-        // m150: the dead pet entry (its last plain name / icon), dead by definition
+        // m150: the dead pet entry (its last plain name / icon), dead unless m216's k "call" (the pet away: Call Pet)
         val pd = p.optJSONObject("pd")?.let { o ->
-            Member("pet", PET_I, o.str("n") ?: "?", "", null, "NONE", true, false, "", null, null, o.int("ic")?.takeIf { it > 0 })
+            val call = o.str("k") == "call"
+            Member("pet", PET_I, o.str("n") ?: "?", "", null, "NONE", !call, false, "", null, null, o.int("ic")?.takeIf { it > 0 }, away = call)
         }
         Party(msg.optString("v", ""), msg.optInt("rs", 0), on, p.str("aside"), if (on) p.int("box") else null,
             p.bool("fight") ?: false, p.bool("grp") ?: false, p.str("sel") ?: "off", m, p.bool("res") ?: false, pd)
