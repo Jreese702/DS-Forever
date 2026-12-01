@@ -1343,7 +1343,10 @@ namespace DsfDesktop.App
                 try
                 {
                     if (api == null || Sunshine == null || !Sunshine.Running) err = "the streaming host isn't running";
-                    else err = await api.CompletePairing(pin, SunshineClientName(deviceId, name), peerIp, TimeSpan.FromSeconds(Bridge?.StreamPairSeconds ?? 90), CancellationToken.None).ConfigureAwait(false);
+                    // issues 635 / 634 / 643: this device's old Sunshine entries (an earlier pairing, maybe under another name) are
+                    // unpaired before the PIN goes in, else Sunshine's https /pair refuses the device's certificate (401)
+                    else err = await api.CompletePairing(pin, SunshineClientName(deviceId, name), peerIp, TimeSpan.FromSeconds(Bridge?.StreamPairSeconds ?? 90), CancellationToken.None,
+                                                         n => IsSunshineClientOf(n, deviceId, name)).ConfigureAwait(false);
                 }
                 catch (Exception e) { err = e.Message; }
                 Log.I("stream pairing for " + name + ": " + (err ?? "done"));
@@ -3062,21 +3065,29 @@ namespace DsfDesktop.App
 
         /// <summary>the name the device's Moonlight pairing gets inside Sunshine, unique per device so Remove can unpair it there too</summary>
         public static string SunshineClientName(string id, string name)
-            => DeviceStore.Clean(name, 40) + " (" + new string((id ?? "").Where(char.IsLetterOrDigit).Take(8).ToArray()) + ")";
+            => DeviceStore.Clean(name, 40) + " (" + SunshineIdPart(id) + ")";
+
+        static string SunshineIdPart(string id) => new string((id ?? "").Where(char.IsLetterOrDigit).Take(8).ToArray());
+
+        /// <summary>
+        /// a Sunshine client entry made for this device: its own name, or any name ending in its id part (the device renamed since);
+        /// never by name alone when the id part is empty
+        /// </summary>
+        public static bool IsSunshineClientOf(string listed, string id, string name)
+        {
+            var part = SunshineIdPart(id);
+            if (part.Length == 0 || string.IsNullOrEmpty(listed)) return false;
+            return listed == SunshineClientName(id, name) || listed.EndsWith(" (" + part + ")", StringComparison.Ordinal);
+        }
 
         public void RemoveDevice(string id)
         {
             var dev = Devices.All().FirstOrDefault(d => d.Id == id);
             if (dev != null && api != null)
             {
-                var want = SunshineClientName(dev.Id, dev.Name);
                 Task.Run(async () =>
                 {
-                    try
-                    {
-                        foreach (var c in await api.Clients(CancellationToken.None).ConfigureAwait(false))
-                            if (c.Str("name") == want && c.Str("uuid") != null) await api.Unpair(c.Str("uuid"), CancellationToken.None).ConfigureAwait(false);
-                    }
+                    try { await api.UnpairDevice(n => IsSunshineClientOf(n, dev.Id, dev.Name), null, "removed " + dev.Name, CancellationToken.None).ConfigureAwait(false); }
                     catch (Exception e) { Log.I("sunshine unpair: " + e.Message); }
                 });
             }

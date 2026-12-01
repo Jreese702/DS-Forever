@@ -318,7 +318,7 @@ class InteractView(context: Context) : View(context) {
     private val fieldStream = ChatStream({ cells, gap ->
         TapBridge.tapsSpaced(context, doc?.optJSONObject("pad") ?: padSource(), cells, gap) { why -> post { note(why, false) } }
     }, field = true).apply {
-        onEvent = { e -> post { if (e is ChatStream.Event.Refused) note(e.why, false); invalidate() } }
+        onEvent = { e -> post { if (e is ChatStream.Event.Refused) { note(e.why, false); mailHandOverRefused() }; invalidate() } }
     }
     private val fieldTick = object : Runnable {
         override fun run() { fieldStream.tick(); if (fieldStream.sending) postDelayed(this, 500L) }
@@ -339,6 +339,8 @@ class InteractView(context: Context) : View(context) {
                     val col = msg.optJSONObject("auction")?.optJSONObject("act")?.let { slotOf(it, "search") } ?: -1
                     if (col >= 0) send("ahsearch", col)
                 }
+                // i177: a mail box handed over before another box, Send or a tab: now that
+                mailAfterField?.let { h -> mailAfterField = null; mailAfter(h, msg) }
             }
             return
         }
@@ -352,12 +354,18 @@ class InteractView(context: Context) : View(context) {
         kbField = name
         kbMax = k.optInt("max", ChatStream.MAX).coerceIn(1, ChatStream.MAX)
         kbText = fieldStream.clean(k.optString("text", ""), kbMax)
+        kbOpened = kbText
+        mailAfterField = null
         fieldStream.startField(kbText)
         kb.sendWord = if (name == "ahtext") "Search" else "Done"
         kb.text = { kbText }
         kb.onText = { t -> kbText = fieldStream.clean(t, kbMax); fieldStream.setBody(kbText); invalidate() }
         kb.onSend = { if (fieldStream.send()) { removeCallbacks(fieldTick); postDelayed(fieldTick, 500L) } }
-        kb.onClose = { closeField() }
+        kb.onClose = {
+            // i177: B on a mail box with changed words hands them over (the add-on takes the box down); otherwise "kbd off" as before
+            if (InteractFieldKbd.mailCloseCommits(kbField, kbText, kbOpened, kb.closingFromVoice)) mailHandOver(MAIL_CLOSE)
+            else closeField()
+        }
         // VOICE (the user's pick 2026-11-16; Interact i161): on the words fields only (Subject, the letter, the search); the letter adds
         // to its words, the others are replaced; the words copy into the add-on's field at Chat's pace (the finish button's gold fill)
         kb.voiceBox = name in VOICE_FIELDS
@@ -380,11 +388,59 @@ class InteractView(context: Context) : View(context) {
     private var kbClosedAt = 0L
     private var searchAfterField = false
 
+    /**
+     * Interact i177 (issue 606: "when I type in a characters name, it disappears when I move to the subject line"): what waits for a
+     * mail box's hand-over ([InteractFieldKbd.mailCommits]): the hit itself (another box, Send, a tab, a microphone), or [MAIL_CLOSE]
+     * (B). It runs when the add-on's document no longer names the box ([mailAfter]); a refused hand-over keeps the box open
+     * ([mailHandOverRefused]).
+     */
+    private var mailAfterField: String? = null
+    /** the open box's words when it opened (B keeps only a change) */
+    private var kbOpened = ""
+
+    private fun mailHandOver(after: String) {
+        mailAfterField = after
+        if (fieldStream.send()) { removeCallbacks(fieldTick); postDelayed(fieldTick, 500L) }
+    }
+
+    /** the hand-over was refused (a money box's "numbers only", no answer): the box stays open with its words, B closes it as before */
+    private fun mailHandOverRefused() {
+        val a = mailAfterField ?: return
+        mailAfterField = null
+        if (a == MAIL_CLOSE && kbField != null) closeField()
+    }
+
+    /** the box handed over (the add-on's document [msg] without it): the hit waiting for it, on that document's cells */
+    private fun mailAfter(h: String, msg: JSONObject) {
+        val ml = msg.optJSONObject("mail") ?: return
+        val act = ml.optJSONObject("act")
+        when {
+            h == MAIL_CLOSE -> {}
+            h.startsWith("act:mailsend|") -> {
+                // the Send the player pressed: only if the letter can go now (the name handed over), else the game's reason
+                val sd = ml.optJSONObject("send")
+                val why = if (sd?.has("why") == true) sd.optString("why") else null
+                val col = act?.let { slotOf(it, "send") } ?: -1
+                if (why != null) note(why, false) else if (col >= 0) send("mailsend", col)
+            }
+            h.startsWith("act:") -> {
+                val parts = h.substring(4).split('|')
+                send(parts[0], parts.getOrNull(1)?.toIntOrNull() ?: -1)
+            }
+            h.startsWith("voice:") -> {
+                val parts = h.substring(6).split('|')
+                voiceWanted = parts[0]; voiceWantedAt = System.currentTimeMillis()
+                send(parts[1], parts.getOrNull(2)?.toIntOrNull() ?: -1)
+            }
+        }
+    }
+
     /** B / the keyboard's close: the add-on drops the field (the value stays as it was), the keyboard goes */
     private fun closeField() {
         if (kbOff >= 0 && !dryRun) TapBridge.tap(context, doc?.optJSONObject("pad") ?: padSource(), "iact", kbOff) { }
         kbClosed = kbField; kbClosedAt = System.currentTimeMillis()
         searchAfterField = false
+        mailAfterField = null
         hideKeyboard()
     }
 
@@ -1045,6 +1101,15 @@ class InteractView(context: Context) : View(context) {
             hit == "qty:+" -> qty = min(qtyMost, qty + 1)
             // the number itself jumps between one and the most that can be bought
             hit == "qty:max" -> qty = if (qty < qtyMost) qtyMost else 1
+            InteractFieldKbd.mailCommits(kbField, kbText, hit) -> {
+                // i177 (issue 606): the open mail box's words are handed over first (the keyboard's Done), then this hit (mailAfter)
+                mailHandOver(hit)
+            }
+            hit.startsWith("act:mailsend|") && InteractFieldKbd.mailSendClosesFirst(kbField, kbText) -> {
+                // i177: an empty box open: it goes first (the add-on refuses a Send while a box is open), then the Send
+                closeField()
+                send("mailsend", hit.substringAfter('|').toIntOrNull() ?: -1)
+            }
             hit.startsWith("act:ahsearch|") && InteractFieldKbd.searchCommits(kbField) -> {
                 // i167 (the user 2026-11-19: "pressing the red search button does not accept what I typed"): the add-on's Search drops the
                 // field (kbdClose) and searched with the word it HAD; the typed text is handed over first, as the keyboard's own Search
@@ -3031,7 +3096,9 @@ class InteractView(context: Context) : View(context) {
         val sendB = RectF(bx - 250f, cy - 55f, bx, cy + 56f)
         val clearB = RectF(bx - 520f, cy - 55f, bx - 270f, cy + 56f)
         val sCol = col("send"); val cCol = col("clear")
-        val sendOk = why == null && sCol >= 0 && st != "sending" && st != "confirm"
+        // i177: a mail box open with words: Send hands them over first, so the reason the letter cannot go yet (no name) waits for that
+        val handsOver = InteractFieldKbd.mailCommits(kbField, kbText, "act:mailsend|$sCol")
+        val sendOk = (why == null || handsOver) && sCol >= 0 && st != "sending" && st != "confirm"
         stripButton(c, sendB, "Send", if (sendOk) "act:mailsend|$sCol" else "why:${why ?: "The letter is on its way"}", sendOk,
             busy && pendingCmd == "mailsend", "rev_a", id = "mailsend")
         stripButton(c, clearB, "Cancel", if (cCol >= 0) "act:mailclear|$cCol" else "why:Nothing to clear", cCol >= 0,
@@ -5700,6 +5767,8 @@ class InteractView(context: Context) : View(context) {
         val VOICE_FIELDS = setOf("mailsubject", "mailbody", "ahtext")
         /** a finger on a field's microphone: its voice page when the field opens this soon after */
         const val VOICE_WANT_MS = 4000L
+        /** i177: B's hand-over of a mail box ([mailAfterField]): nothing runs after it */
+        const val MAIL_CLOSE = "close"
         const val SPK_EVERY_MS = 3_000L
         /** i172: the auction rows a finger can star (the add-on's iqty cells name rows 1..40, QTY_MAX); past it, Select */
         const val FAV_PICK_MAX = 40

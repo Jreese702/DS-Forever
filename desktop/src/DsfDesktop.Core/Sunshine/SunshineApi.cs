@@ -48,6 +48,13 @@ namespace DsfDesktop.Sunshine
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(user + ":" + pass)));
         }
 
+        /// <summary>the tests: a fake Sunshine behind [handler], at [baseUrl]</summary>
+        public SunshineApi(HttpMessageHandler handler, string baseUrl)
+        {
+            this.baseUrl = baseUrl.TrimEnd('/');
+            http = new HttpClient(handler) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+        }
+
         bool CheckCert(HttpRequestMessage req, X509Certificate2 cert, X509Chain chain, System.Net.Security.SslPolicyErrors errors)
         {
             if (req.RequestUri.Host != "127.0.0.1") return false;
@@ -151,12 +158,74 @@ namespace DsfDesktop.Sunshine
             => (await Post("/api/clients/unpair", new Dictionary<string, object> { ["uuid"] = uuid }, ct).ConfigureAwait(false)).Bool("status");
 
         /// <summary>
+        /// Unpairs every client [sameDevice] picks (by its Sunshine name); with [only], just those uuids. Best effort: a list or unpair that
+        /// fails is logged and skipped. Returns the uuids this device had listed (null when the list itself failed), so a later call can
+        /// tell this device's old entries from the one a pairing just made.
+        /// </summary>
+        public async Task<HashSet<string>> UnpairDevice(Func<string, bool> sameDevice, ICollection<string> only, string why, CancellationToken ct)
+        {
+            List<Dictionary<string, object>> list;
+            try { list = await Clients(ct).ConfigureAwait(false); }
+            catch (Exception e) when (!ct.IsCancellationRequested) { Log.I("sunshine: client list (" + why + "): " + e.Message); return null; }
+            var mine = new HashSet<string>();
+            foreach (var c in list)
+            {
+                var uuid = c.Str("uuid");
+                if (string.IsNullOrEmpty(uuid) || !sameDevice(c.Str("name") ?? "")) continue;
+                mine.Add(uuid);
+                if (only != null && !only.Contains(uuid)) continue;
+                try
+                {
+                    var ok = await Unpair(uuid, ct).ConfigureAwait(false);
+                    Log.I("sunshine: unpaired this device's old entry " + c.Str("name") + " " + uuid + " (" + why + "): " + (ok ? "done" : "refused"));
+                }
+                catch (Exception e) when (!ct.IsCancellationRequested) { Log.I("sunshine: unpair " + uuid + " (" + why + "): " + e.Message); }
+            }
+            return mine;
+        }
+
+        /// <summary>
+        /// After a success, this device's entries listed before the PIN went in (an unpair Sunshine refused) are removed: only once a
+        /// newer entry of this device is listed beside them (it may take the device's last steps to appear), so the pairing just made
+        /// is never the one removed.
+        /// </summary>
+        async Task RemoveOlder(Func<string, bool> sameDevice, HashSet<string> old, string name, CancellationToken ct)
+        {
+            for (int i = 0; i < OlderChecks; i++)
+            {
+                if (i > 0) await Task.Delay(500, ct).ConfigureAwait(false);
+                List<Dictionary<string, object>> list;
+                try { list = await Clients(ct).ConfigureAwait(false); }
+                catch (Exception e) when (!ct.IsCancellationRequested) { Log.I("sunshine: client list (after pairing " + name + "): " + e.Message); return; }
+                var mine = list.Where(c => !string.IsNullOrEmpty(c.Str("uuid")) && sameDevice(c.Str("name") ?? "")).Select(c => c.Str("uuid")).ToList();
+                if (!mine.Any(old.Contains)) return;
+                if (mine.Any(u => !old.Contains(u)))
+                {
+                    await UnpairDevice(sameDevice, old, "after pairing " + name, ct).ConfigureAwait(false);
+                    return;
+                }
+            }
+            Log.I("sunshine: this device's old entry is still listed after pairing " + name + " and no newer one yet: left alone");
+        }
+
+        /// <summary>how many times (0.5 s apart) a success looks for its new entry beside an old one that stayed</summary>
+        public int OlderChecks = 8;
+
+        /// <summary>
         /// The pairing step our bridge runs once the Thor has proved the 6-digit code: wait (up to timeout) for the Thor's Moonlight
         /// client to appear as a pending pairing, then hand Sunshine the one-time PIN we gave the Thor. With several pending at once
         /// the one whose fields mention the peer's address or name is taken; failing that, the newest (the last listed).
+        /// Issues 635 / 634 / 643 (1.0.43, a Thor paired again with a PC it knew): Sunshine still held this device's old entry and its
+        /// https /pair answered 401 "Certificate verification failed". So before the PIN goes in, every entry [sameDevice] picks (by
+        /// default: exactly [name]) is unpaired first; after a success, any of those old ones still listed goes too (never the new one). A
+        /// failed list pairs as before.
         /// </summary>
-        public async Task<string> CompletePairing(string pin, string name, string peerHint, TimeSpan timeout, CancellationToken ct)
+        public async Task<string> CompletePairing(string pin, string name, string peerHint, TimeSpan timeout, CancellationToken ct,
+                                                  Func<string, bool> sameDevice = null)
         {
+            if (sameDevice == null) sameDevice = n => n == name;
+            // first, before the device's handshake is waiting on Sunshine (no unpair while it waits): its old entries go
+            var old = await UnpairDevice(sameDevice, null, "before pairing " + name, ct).ConfigureAwait(false);
             var until = DateTime.UtcNow + timeout;
             var tried = new HashSet<string>();
             while (DateTime.UtcNow < until && !ct.IsCancellationRequested)
@@ -176,7 +245,15 @@ namespace DsfDesktop.Sunshine
                     {
                         return "the device didn't finish the stream pairing (a wrong PIN, or it gave up)";
                     }
-                    if (r.Bool("status")) return null;
+                    if (r.Bool("status"))
+                    {
+                        if (old != null && old.Count > 0)
+                        {
+                            try { await RemoveOlder(sameDevice, old, name, ct).ConfigureAwait(false); }
+                            catch (Exception e) { Log.I("sunshine: old entries after pairing " + name + ": " + e.Message); }
+                        }
+                        return null;
+                    }
                     Log.I("sunshine pin refused for " + pick + ": " + Json.Write(r));
                     // with others waiting, the pick may have been another device's request: try those; else it was ours
                     if (open.Count == 1) return "the stream pairing was refused (the PIN didn't match)";

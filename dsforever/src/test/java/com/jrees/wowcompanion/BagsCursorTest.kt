@@ -60,14 +60,103 @@ class BagsCursorTest {
 
     @Test fun theGameWinsOnAMismatch() {
         val p = BagsCursor.Predictor()
+        val said = ArrayList<String>(); p.log = { said.add(it) }
         p.game(true, 10, 0 to 1, open, false, 0)
         p.press(R, 0); p.press(R, 10); p.press(R, 20)
         assertEquals(0 to 4, p.shown)
-        // the game took one press and put the cursor elsewhere (the bags changed under it): the other two replay from ITS cursor
+        // bags-cur1: the game took one press and put the cursor elsewhere (the bags changed under it): the guess goes, the game's
+        // cursor shows AT ONCE (no replay through a spot in between), one WCBAGS line
         p.game(true, 11, 0 to 9, open, false, 50)
-        assertEquals(0 to 11, p.shown)
-        p.game(true, 13, 0 to 12, open, false, 90)                               // all answered: the game's own cursor, whatever it says
-        assertNull(p.shown)
+        assertNull(p.shown); assertEquals(1, p.mismatches); assertEquals(1, said.size)
+        assertTrue(said[0], said[0].contains("guess 0:2") && said[0].contains("game 0:9"))
+        assertFalse(p.press(R, 60))                                               // its two presses still on their way: not guessed
+        p.game(true, 14, 0 to 12, open, false, 90)                               // all answered: the game's own cursor, whatever it says
+        assertNull(p.shown); assertEquals(0, p.unanswered)
+        assertTrue(p.press(R, 100)); assertEquals(0 to 13, p.shown)              // caught up: guessing again
+        assertEquals(1, p.mismatches)
+    }
+
+    // bags-cur1 (issue 640: "Moving through items in bag skip repeatedly if moving too fast"): a report that is not a move (the hand-over's
+    // "taken", a note) bumps ctl.seq; it must never read as the answer to a move
+    private fun ctlMv(seq: Int, mv: Int, slot: Int, bag: Int = 0) = JSONObject().put("on", true).put("mode", "grid").put("seq", seq)
+        .put("mv", mv).put("cur", JSONObject().put("bag", bag).put("slot", slot))
+
+    @Test fun aReportThatIsNotAMoveBetweenTwoMovesIsNoAnswer() {
+        val st = BagsView.State()
+        st.set(bagsDoc()); st.ctl = ctlMv(40, 10, 1); st.feed(0)
+        assertTrue(st.predict.press(R, 0)); assertTrue(st.predict.press(R, 15))
+        assertEquals(0 to 3, st.ctlCur())
+        st.ctl = ctlMv(41, 11, 2); st.feed(50)                                    // the first move answered
+        assertEquals(0 to 3, st.ctlCur()); assertEquals(1, st.predict.pending)
+        st.ctl = ctlMv(42, 11, 2); st.feed(60)                                    // a report, no move: the second press still on its way
+        assertEquals(0 to 3, st.ctlCur()); assertEquals(1, st.predict.pending)   // (on seq it jumped back to 0:2 here)
+        st.ctl = ctlMv(43, 12, 3); st.feed(80)
+        assertEquals(0 to 3, st.ctlCur()); assertEquals(0, st.predict.pending)
+        assertEquals(0, st.predict.mismatches)
+    }
+
+    /** where a cursor stands in the open bags' order (0:1 = 1, 1:1 = 17, 2:1 = 27) */
+    private fun index(c: Pair<Int, Int>?): Int {
+        var base = 0
+        for (b in open) { if (b.id == c!!.first) return base + c.second; base += b.slots }
+        error("no bag ${c!!.first}")
+    }
+
+    @Test fun twentyPressesIn300msEndOnTheRightSlotWithoutABackJump() {
+        val st = BagsView.State()
+        var seq = 70; var mv = 3; var cur = 0 to 1
+        st.set(bagsDoc()); st.ctl = ctlMv(seq, mv, cur.second, cur.first); st.feed(0)
+        val presses = (0 until 20).map { it * 15L }                              // 20 presses in 300 ms, all Right
+        // the game: a frame every 33 ms takes the presses made before it (the hand-over's "taken" report with the first), a note
+        // report every other frame, and its document reaches the app 40 ms later; a note alone (seq only) 25 ms after that
+        data class Doc(val at: Long, val seq: Int, val mv: Int, val cur: Pair<Int, Int>)
+        val docs = ArrayList<Doc>()
+        var taken = 0; var frame = 0; var t = 33L
+        while (taken < presses.size) {
+            val n = presses.count { it < t } - taken
+            if (n > 0) {
+                repeat(n) { cur = BagsCursor.step(open, cur, R, false)!! }
+                taken += n; mv += n; seq += n + (if (taken == n) 1 else 0) + (if (frame % 2 == 0) 1 else 0)
+                docs.add(Doc(t + 40, seq, mv, cur))
+                seq += 1; docs.add(Doc(t + 65, seq, mv, cur))
+            }
+            frame++; t += 33
+        }
+        var shownMax = index(st.ctlCur())
+        var pi = 0; var di = 0
+        for (now in 0L..1000L) {
+            while (pi < presses.size && presses[pi] == now) { st.predict.press(R, now); pi++ }
+            while (di < docs.size && docs[di].at == now) { val d = docs[di]; st.ctl = ctlMv(d.seq, d.mv, d.cur.second, d.cur.first); st.feed(now); di++ }
+            val at = index(st.ctlCur())
+            assertTrue("back-jump at $now ms: ${st.ctlCur()} after index $shownMax", at >= shownMax)
+            shownMax = at
+            assertFalse(st.predict.expire(now))
+        }
+        assertEquals(1 to 5, st.ctlCur())                                        // 0:1 + 20 = the 21st slot: the 10-slot bag's 5th
+        assertEquals(0, st.predict.pending); assertEquals(0, st.predict.unanswered); assertEquals(0, st.predict.mismatches)
+    }
+
+    @Test fun aPressTheGameMissedGoesSoonWithOneLogLine() {
+        val p = BagsCursor.Predictor()
+        val said = ArrayList<String>(); p.log = { said.add(it) }
+        p.game(true, 0, 0 to 1, open, false, 0)
+        assertEquals(BagsCursor.STALE_MS, p.staleMs())                          // nothing measured yet: the longest wait
+        p.press(R, 0); p.game(true, 1, 0 to 2, open, false, 60)                 // answered in 60 ms
+        assertEquals(BagsCursor.SETTLE_MIN_MS, p.staleMs())
+        // two fast presses, the game gets only the first (a tap shorter than its frame): the guess is one ahead
+        p.press(R, 100); p.press(R, 115)
+        p.game(true, 2, 0 to 3, open, false, 160)
+        assertEquals(0 to 4, p.shown); assertEquals(1, p.unanswered)
+        assertFalse(p.expire(160 + BagsCursor.SETTLE_MIN_MS - 1))
+        assertTrue(p.expire(160 + BagsCursor.SETTLE_MIN_MS))                     // (before bags-cur1: 900 ms after the press)
+        assertNull(p.shown); assertEquals(1, said.size); assertTrue(said[0], said[0].contains("not answered"))
+        // a missed press in another direction shows at the next answer: the game's cursor at once
+        p.press(R, 500); p.press(D, 510)
+        p.game(true, 3, 0 to 13, open, false, 560)                               // the game got Down only
+        assertNull(p.shown); assertEquals(2, said.size); assertTrue(said[1], said[1].contains("guess 0:4") && said[1].contains("game 0:13"))
+        assertTrue(p.expire(560 + p.staleMs())); assertEquals(0, p.unanswered)
+        assertEquals(2, said.size)                                               // one line for that miss, not one more as it runs out
+        assertTrue(p.press(R, 900)); assertEquals(0 to 14, p.shown)
     }
 
     @Test fun pressesItDoesNotGuessWaitForTheGame() {

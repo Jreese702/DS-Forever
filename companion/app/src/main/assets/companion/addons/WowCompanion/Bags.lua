@@ -15,6 +15,12 @@
 -- exactly as they are, because every action works on one stack at a time. Sorting and a merged
 -- "clean" view may come later as toggles; the wire stays per-slot either way.
 --
+-- bags-cur1 (issue 640, 1.0.43: "Moving through items in bag skip repeatedly if moving too fast"): the app draws the grid's cursor
+-- ahead of the game (BagsCursor.Predictor) and counted the game's answers on ctl.seq, which EVERY report bumps (the first press after
+-- the hand-over is two of them, "taken" and the move; a pick, a note, a sort...). A report that was not a move, between two fast
+-- presses, read as the answer to a move the game had not made yet, and the gold frame jumped back, then on. ctl.mv counts the grid's
+-- D-pad moves alone (+1 at the top of moveCursor, in bags.ctl as mv); the app reconciles on it. Nothing else here changed.
+--
 -- bags-take5 (the same report; the user, 2026-11-16 on 1478: "read my DS my bag is behaving weird and opening the bag on top for some
 -- reason"): THE CAUSE, traced from the device logs (no code change beyond this note; bags-take1 is the fix at the source). The last
 -- NPC window of the session was a VENDOR: 15:49:43 "doc holder=npc" at Morg Gnarltree <Armorer> (the user checking 1478's new vendor
@@ -1701,7 +1707,7 @@ local MENU = { "split", "bind", "compare", "destroy" }
 -- bags-act1: Compare and the Destroy picker (one table: the main chunk's local count). Filled in below the menu.
 local ACT = { COMPARE_COL = 8, MAX = 40 }
 local ctl = { on = false, mode = "grid", bag = 0, slot = 1, pick = nil, menu = 1, amount = 1,
-              seq = 0, note = nil, use = nil, open = false, shut = {} }
+              seq = 0, mv = 0, note = nil, use = nil, open = false, shut = {} }
 -- a /reload starts seq at 0 again; the app keys "have I tapped this use yet" on (sid, use.seq)
 ctl.sid = math.floor((GetTime() or 0) * 1000) % 1000000
 local BAG_FRAMES = { "ContainerFrameCombinedBags" }
@@ -1934,6 +1940,7 @@ function WC._bagsCtlDoc()
         on = true, mode = ctl.mode, cur = { bag = ctl.bag, slot = ctl.slot }, open = ctl.open and true or false,
         pick = ctl.pick and { bag = ctl.pick.bag, slot = ctl.pick.slot } or nil,
         menu = MENU[ctl.menu], amount = ctl.amount, note = ctl.note, seq = ctl.seq,
+        mv = ctl.mv,                                    -- bags-cur1: the grid's D-pad moves alone (the app's cursor reconciles on it)
         usable = (ctl.mode == "menu") and menuUsable() or nil, rare = ctl.rare,
         -- bags-act1: the menu's rows by name (usable follows this order), the Destroy picker, and the item a confirm is about
         menus = (ctl.mode == "menu") and MENU or nil,
@@ -2002,6 +2009,7 @@ end
 
 -- the D-pad walks the app's grid: 6 columns, each bag its own block, bags in order
 local function moveCursor(key)
+    ctl.mv = ctl.mv + 1                             -- bags-cur1: every D-pad press on the grid, whatever it does (the app counts the same)
     local L = BAR.open(); local i
     for n, e2 in ipairs(L) do if e2.bag == ctl.bag then i = n end end
     if not i then i = 1; if L[1] then ctl.bag, ctl.slot = L[1].bag, 1 end end
