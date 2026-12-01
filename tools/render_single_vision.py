@@ -1,14 +1,16 @@
-"""The single screen mode VISION, second sheet (docs/SINGLE_SCREEN_VISION.md; the user's picks 2026-12-01): the 1920 x 1080 top screen as the
-Thor shows it - the game (a capture), the add-ons' top-screen scene run for real (ActionBar.lua under test_top_castbar.py's stub game,
+"""The single screen mode VISION, BUILT (docs/SINGLE_SCREEN_VISION.md; the user approved the second sheet with his picks 2026-12-01): the
+1920 x 1080 top screen as the Thor shows it - the game (a capture), the add-ons' top-screen scene run for real (ActionBar.lua under test_top_castbar.py's stub game,
 PadMap's single() on, the Wings placed by the layout's spread / lift / scale through NB.singlePlace; the HUD / Party mode's rows / the
-compass as the scenes' schematic boxes) and over it the app's layers drawn by the REAL views (SingleVisionShotsTest:
-SINGLE_VISION_SHOTS=<OUT>/layers, folder v2): playing out of combat and in combat, the swirl ring rising out of the bottom-centre swirl,
-the Home menu (the game dimmed 0.30, the clusters at 30 %, the Wings faded out), a room (0.40, 18 %), Home pressed in a fight (the red
-swirl with B, the red edges), the two 2 x 2 cast clusters close up, and the layout editor with its three text steps.
+compass as the scenes' schematic boxes; Hub's party rows parting round the swirl, hub85) and over it the app's layers drawn by the REAL
+build (SingleVisionShotsTest.theVisionBuilt: SINGLE_VISION_SHOTS=<OUT>/layers, folder v3 - the baked default, the real docks, Home's
+split halves as the clusters, the docks' own step back behind a menu): playing out of combat and in combat, the swirl ring rising out of
+the bottom-centre swirl, the Home menu (the game dimmed 0.30, the clusters at 30 %, the Wings faded out by the add-on's own nbar40 fade),
+a room (0.40, 18 %), Home pressed in a fight (the red swirl with B, the red edges), the two 2 x 2 cast clusters close up, and the
+layout editor with its three text steps.
 
-    python -B tools/render_single_vision.py [OUT_DIR]        (default C:/dsf-work/r1550-shots/single-polish2)
+    python -B tools/render_single_vision.py [OUT_DIR]        (default C:/dsf-work/r1550-shots/single-polish3)
 
-Writes the states (1920 x 1080 each) and vision_sheet2.png. Needs lupa, PIL."""
+Writes the states (1920 x 1080 each) and final_sheet.png. Needs lupa, PIL."""
 import json
 import os
 import sys
@@ -17,13 +19,13 @@ from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-OUT = sys.argv[1] if len(sys.argv) > 1 else "C:/dsf-work/r1550-shots/single-polish2"
+OUT = sys.argv[1] if len(sys.argv) > 1 else "C:/dsf-work/r1550-shots/single-polish3"
 sys.argv = sys.argv[:1] + [OUT]
 import render_single_play as rsp  # noqa: E402
 
 rsp.OUT = OUT
 rsp.rtc.OUT = OUT
-LAYERS = os.path.join(OUT, "layers", "v2")
+LAYERS = os.path.join(OUT, "layers", "v3")
 W, H = 1920, 1080
 BOXES = json.load(open(os.path.join(LAYERS, "boxes.json"), encoding="utf-8")) if os.path.exists(os.path.join(LAYERS, "boxes.json")) else {}
 
@@ -32,14 +34,23 @@ BOXES = json.load(open(os.path.join(LAYERS, "boxes.json"), encoding="utf-8")) if
 WIRE = [20 - 8, 20 - 5, 20, 20 - 2, 20, 20]
 # SingleVision: the game's dim, our clusters' alpha and the Wings' alpha per state
 DIM = {"menu": 0.30, "room": 0.40}
-CTRL = {"menu": 0.30, "room": 0.18}
-WINGS = {"menu": 0.0, "room": 0.0}
 
 
-def scene(fight=False, cast=None):
+def scene(fight=False, cast=None, menu=None):
+    """[menu] = after how many seconds of an app menu up (PadMap m215's menuUp): the add-on's own nbar40 fade has run that long"""
     L, G, tick = rsp.scene(party=True, fight=fight, cast=cast, dur=2.5)
     L.execute("WP = { %s }\nWowCompanion.padMap.wingsPlace = function() return WP end" % ", ".join(str(v) for v in WIRE))
     tick(70 if fight else 40)
+    # Hub hub85's rows in single screen mode, parted round the swirl (64 px either side of the middle): the scene's Hub-like stub rows
+    # (test_wings_match) laid where the real Hub lays them (tools/test_party_top.py checks the real one)
+    L.execute("""
+local PF = WowCompanion.uf.pf
+for i = 1, 4 do local f = PF.frames[i]; if f.shown and f.rl then f.rl = (f.rl >= 1000) and (960 + 64) or (960 - 64 - f.rw) end end
+if PF.tab and PF.tab.rl then PF.tab.rl = 960 - 64 - 300 - 6 - PF.tab.rw end
+""")
+    if menu is not None:
+        L.execute("WowCompanion.padMap.menuUp = function() return true end")
+        tick(max(1, int(round(menu * 60))))
     return L, G
 
 
@@ -73,13 +84,14 @@ def layer(name):
 _GAME = {}
 
 
-def game(fight=False, cast=None):
-    """the game, the scene's schematic pieces (no HUD bars out of fights), the Wings on their own layer"""
-    key = (fight, cast)
+def game(fight=False, cast=None, menu=None):
+    """the game, the scene's schematic pieces (no HUD bars out of fights), the Wings on their own layer at the alpha the add-on gave
+    them ([menu]: the nbar40 fade after that long)"""
+    key = (fight, cast, menu)
     if key in _GAME:
         img, wings = _GAME[key]
         return img.copy(), wings
-    L, G = scene(fight, cast)
+    L, G = scene(fight, cast, menu)
     parts0 = rsp.twm.drawn_parts
     if not fight:
         rsp.twm.drawn_parts = lambda g: [p for p in parts0(g) if p[0] != "bars"]
@@ -87,7 +99,9 @@ def game(fight=False, cast=None):
         img = rsp.draw_top(G, L, None, wings=False, labels=False)
     finally:
         rsp.twm.drawn_parts = parts0
-    _GAME[key] = (img.copy(), wings_layer(G))
+    al = G.WowCompanion.nbar.top.alpha
+    a = (1.0 if al is None else float(al)) if menu is not None else 1.0
+    _GAME[key] = (img.copy(), fade(wings_layer(G), a))
     return img, _GAME[key][1]
 
 
@@ -99,10 +113,11 @@ def play(name, fight=False):
 
 
 def over(kind, name, fight=False):
-    """a menu / a room over the game: the game, the Wings faded out, our clusters stepped back, the dim, then the menu's window"""
-    img, wings = game(fight)
-    img.alpha_composite(fade(wings, WINGS[kind]))
-    img.alpha_composite(fade(layer("clusters"), CTRL[kind]))
+    """a menu / a room over the game: the game, the Wings as the add-on faded them (0.3 s in), our clusters as the docks stepped them
+    back (their own layer), the dim, then the menu's window"""
+    img, wings = game(fight, menu=0.3)
+    img.alpha_composite(wings)
+    img.alpha_composite(layer("clusters_" + kind))
     img.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, int(255 * DIM[kind]))))
     img.alpha_composite(layer(name))
     return img
@@ -173,11 +188,13 @@ def main():
         save(v, "after2_%s.png" % k)
     # the ring rising out of the swirl (the Wings fading out with the dim, the clusters stepping back, 180 ms)
     frames = []
+    whole = layer("explore")
+    cl = layer("clusters_menu")
     for f in (0, 60, 120):
         k = min(1.0, f / 180.0)
-        img, wings = game()
-        img.alpha_composite(fade(wings, 1.0 - k))
-        img.alpha_composite(fade(layer("clusters"), 1.0 - (1.0 - CTRL["menu"]) * k))
+        img, wings = game(menu=f / 1000.0 if f else None)
+        img.alpha_composite(wings)
+        img.alpha_composite(whole if f == 0 else cl)
         img.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, int(255 * DIM["menu"] * k))))
         img.alpha_composite(layer("ring_%03d" % f))
         frames.append(tile(img, 640, 360, "%d ms" % f, "the row rises out of the swirl; the Wings fade out"))
@@ -187,15 +204,15 @@ def main():
     gut = 12
     pairs = [
         (("explore", "1. Playing, out of combat",
-          "no home row; the swirl at the bottom centre; tap-to-cast as two 2x2 clusters in the corners"),
+          "no home row; the swirl hub at the bottom centre; the party rows part round it; two 2x2 clusters"),
          ("combat", "2. In combat",
           "docks shrink in place; the Wings pull in 32 px; slot 1 being cast, slot 2 on cooldown")),
         (("ring", "3. The swirl ring open (tap the swirl or press Down)",
-          "the home shortcuts round the swirl; the cursor on Bags, its name under it"),
+          "the DS menu's row out of the swirl hub; the cursor on Bags"),
          ("menu", "4. Home menu open",
           "game dimmed 0.30; the Wings faded out; the clusters stepped back to 30 %; no blur")),
         (("room", "5. A room open (Bags)",
-          "game dimmed 0.40; the Wings gone; the clusters stepped back to 18 %"),
+          "game dimmed 0.40; the Wings gone; clusters at 18 %; Bags on the full-width stage"),
          ("fight", "6. In combat, Home pressed",
           "the edges pulse red; the swirl carries B (B goes straight back to the game)")),
     ]
@@ -220,8 +237,8 @@ def main():
     sh = 96 + len(rows) * (TH + HEAD + gut) + 48 + strip.height + 24
     sheet = Image.new("RGBA", (sw, sh), (10, 10, 10, 255))
     d = ImageDraw.Draw(sheet)
-    d.text((14, 12), "Single screen mode - the top-screen vision, second sheet (your picks of 12-01)", fill=(250, 236, 196), font=font(40))
-    d.text((14, 60), "1920 x 1080, the Thor's top screen; the real app views over the game, the add-on's real Wings (docs/SINGLE_SCREEN_VISION.md)",
+    d.text((14, 12), "Single screen mode - the vision, built (the real app build, your picks of 12-01)", fill=(250, 236, 196), font=font(40))
+    d.text((14, 60), "1920 x 1080, the Thor's top screen; the built app's views over the game, the add-on's real Wings and their fade (docs/SINGLE_SCREEN_VISION.md)",
            fill=(200, 205, 195), font=font(20))
     y = 96
     for a, b in rows:
@@ -234,7 +251,7 @@ def main():
     sheet.alpha_composite(strip, (0, y))
     y += strip.height + 12
     sheet = sheet.crop((0, 0, sw, y))
-    save(sheet, "vision_sheet2.png")
+    save(sheet, "final_sheet.png")
     if rsp.rtc.STANDIN:
         print("stand-ins (art the root lacks): %s" % ", ".join(rsp.rtc.STANDIN))
 

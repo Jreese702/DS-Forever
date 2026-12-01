@@ -237,6 +237,24 @@ def main():
     chk("hub42: under the HUD: party1's bar under the HP bar's left (TOPLEFT on UIParent's CENTER at geo.x - BAR_X), party2 one column right",
         anch(f[1]) == ("TOPLEFT", "UIParent", "CENTER", g.x - PF.BAR_X, g.y)
         and anch(f[2]) == ("TOPLEFT", "UIParent", "CENTER", g.x - PF.BAR_X + PF.COL_W + PF.COL_GAP, g.y), (anch(f[1]), anch(f[2])))
+    # hub85 (the user, 2026-12-01: "Split around the swirl: rows part left and right, leaving a gap for the swirl"): single screen mode on -
+    # the left column ends SPLIT_HALF left of the screen's middle, the right one starts SPLIT_HALF right of it; off - as before
+    L.execute('WowCompanion.padMap.single = function() return true end')
+    settle()
+    f = frames()
+    w = f[1].look.w
+    chk("hub85: single screen mode: the rows part round the swirl - party1's right edge %s left of the middle, party2 from %s right of it"
+        % (PF.SPLIT_HALF, PF.SPLIT_HALF),
+        PF.SPLIT_HALF == 64 and anch(f[1]) == ("TOPLEFT", "UIParent", "CENTER", -(PF.SPLIT_HALF + PF.BAR_X + w + 30), g.y)
+        and anch(f[2]) == ("TOPLEFT", "UIParent", "CENTER", PF.SPLIT_HALF, g.y), (anch(f[1]), anch(f[2])))
+    chk("hub85: ... the swirl's gap (the app's 96 px hub and 16 px each side) clear of both rows",
+        anch(f[1])[3] + PF.BAR_X + w + 30 <= -48 and anch(f[2])[3] >= 48, (anch(f[1])[3], anch(f[2])[3]))
+    L.execute('WowCompanion.padMap.single = nil')
+    settle()
+    f = frames()
+    chk("hub85: two screens: the grid under the HP bar's left again", anch(f[1]) == ("TOPLEFT", "UIParent", "CENTER", g.x - PF.BAR_X, g.y)
+        and anch(f[2]) == ("TOPLEFT", "UIParent", "CENTER", g.x - PF.BAR_X + PF.COL_W + PF.COL_GAP, g.y), (anch(f[1]), anch(f[2])))
+    chk("hub85: the tag and its note", 'local HV = "hub85"' in src and "hub85 THE PARTY ROWS PART ROUND THE SWIRL" in src)
     # a turn back mid-fade: in again where it stands
     G.PM.on = False
     step()

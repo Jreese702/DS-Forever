@@ -85,6 +85,12 @@ object SingleLook {
      *  its content (the strips are windows of their own), so a field typing then gives the keys back (TopWindow.look) */
     fun canType(l: Look): Boolean = l.frame == Frame.FULL
 
+    /** [i]'s look; [vision] (SingleVision.on, single screen mode): the DS menu's row dims 0.30, a room / Home's stage 0.40 */
+    fun of(i: In, vision: Boolean = false): Look = of(i).let { l ->
+        if (!vision || l.frame != Frame.FULL || !l.menu || l.dim != DIM_PANEL) l
+        else l.copy(dim = if (l.root == Root.GONE) SingleVision.DIM_MENU else SingleVision.DIM_ROOM)
+    }
+
     fun of(i: In): Look {
         val inRoom = i.room != HOME
         // pause / NPC over Home: Home's page shows only while it is up as a glance

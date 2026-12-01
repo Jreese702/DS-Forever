@@ -16,7 +16,7 @@ import com.jrees.wowcompanion.SinglePlayLayout.Box
  * home shortcuts: the DS menu's row rising out of this button (SingleMenu.riseFrom, the button's box as the dock). The slim dock and the
  * corner arc (the first sheet's options 2 and 3) are dropped.
  *
- * Mockups only (SingleVisionShotsTest): drawn at screen px on a full-screen layer; nothing wires it into the host yet.
+ * The live button is SingleDocks.CornerButton (drawn by [draw]); this view draws it on a full-screen layer for the shots.
  */
 class SingleHomeDock(ctx: Context) : View(ctx) {
     /** the swirl button's box (screen px) */
@@ -34,11 +34,14 @@ class SingleHomeDock(ctx: Context) : View(ctx) {
 
     override fun onDraw(c: Canvas) {
         val save = if (a < 1f) c.saveLayerAlpha(null, (255 * a).toInt()) else -1
-        swirlAt(c, (swirl.l + swirl.r) / 2f, (swirl.t + swirl.b) / 2f, swirl.w.toFloat())
+        draw(c, p, r, (swirl.l + swirl.r) / 2f, (swirl.t + swirl.b) / 2f, swirl.w.toFloat(), xp, drawSwirl)
         if (save >= 0) c.restoreToCount(save)
     }
 
-    private fun swirlAt(c: Canvas, cx: Float, cy: Float, d: Float) {
+    companion object {
+    /** the hub at ([cx], [cy]), [d] across: its SHEET ground, the XP ring ([xp] 0..1), the ink edge, the swirl ([art]: Strip's disc - red
+     *  with B while the DS menu shows in a fight, SingleMenu.swirlRed). SingleDocks.CornerButton draws the live one with this */
+    fun draw(c: Canvas, p: Paint, r: RectF, cx: Float, cy: Float, d: Float, xp: Float, art: ((Canvas, Float, Float, Float) -> Boolean)?) {
         // the ground: a dark disc with the ink edge (the glass's own tint at the sheet level), the XP ring on its rim
         p.style = Paint.Style.FILL
         p.color = Color.argb(SingleVision.Surface.SHEET.alpha, SingleVision.TINT_R, SingleVision.TINT_G, SingleVision.TINT_B)
@@ -51,8 +54,9 @@ class SingleHomeDock(ctx: Context) : View(ctx) {
         p.strokeCap = Paint.Cap.BUTT
         p.strokeWidth = SingleVision.INK_W; p.color = Color.argb(SingleVision.INK_ALPHA, 0, 0, 0)
         c.drawCircle(cx, cy, d / 2f - SingleVision.INK_W / 2f, p)
-        if (drawSwirl?.invoke(c, cx, cy, d - 16f) != true) {
+        if (art?.invoke(c, cx, cy, d - 16f) != true) {
             p.style = Paint.Style.FILL; p.color = Color.argb(230, 10, 8, 6); c.drawCircle(cx, cy, d * 0.40f, p)
         }
+    }
     }
 }

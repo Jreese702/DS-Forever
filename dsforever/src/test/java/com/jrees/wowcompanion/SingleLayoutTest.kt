@@ -124,7 +124,8 @@ class SingleLayoutTest {
     // ---------------------------------------------------------------- every piece honours the layout
 
     @Test fun everyDockPieceTakesItsBoxFromTheLayoutAndTheRuleStillSaysWhetherItShows() {
-        val rule = SinglePlayLayout.plan(Arr.OUT, true, questH = 200, castH = 120, rowAsk = true)
+        // (the vision's right cluster given a rule box too: every dock piece has one here)
+        val rule = SinglePlayLayout.plan(Arr.OUT, true, questH = 200, castH = 120, rowAsk = true).copy(castR = SingleVision.CLUSTER_R)
         var i = 0
         for (part in Part.values()) {
             val piece = part.dock ?: continue

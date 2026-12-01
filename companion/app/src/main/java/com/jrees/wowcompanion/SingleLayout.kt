@@ -58,6 +58,8 @@ object SingleLayout {
         PARTY("Party list", SingleType.BODY, Piece.PARTY),
         ROW("Home row", null, Piece.ROW),
         CAST("Tap-to-cast bar", null, Piece.CAST),
+        /** the vision (SingleVision): the right cast cluster, slots 5-8 ([CAST] is the left one) */
+        CAST_R("Cast cluster (right)", null, Piece.CAST_R),
         BTN_L("Cast button", null, Piece.BTN_L),
         BTN_R("Swirl button", null, Piece.BTN_R),
         HINT("Hint plate", SingleType.BODY, null),
@@ -184,7 +186,7 @@ object SingleLayout {
         // (a hidden map / chat keeps its box here: SingleDocks keeps it off through [hiddenDocks])
         return p.copy(map = b(Piece.MAP, p.map) ?: p.map, party = b(Piece.PARTY, p.party), chat = b(Piece.CHAT, p.chat) ?: p.chat,
             quest = b(Piece.QUEST, p.quest), row = b(Piece.ROW, p.row), cast = b(Piece.CAST, p.cast), btnL = b(Piece.BTN_L, p.btnL),
-            btnR = b(Piece.BTN_R, p.btnR))
+            btnR = b(Piece.BTN_R, p.btnR), castR = b(Piece.CAST_R, p.castR))
     }
 
     /** the pieces a layout hides altogether (the map and the chat have no null box in a Plan: SingleDocks keeps these off) */
@@ -302,6 +304,38 @@ object SingleLayout {
         val w = b.w.coerceIn(MIN_W, BASE_W); val h = b.h.coerceIn(MIN_H, BASE_H)
         val l = b.l.coerceIn(0, BASE_W - w); val t = b.t.coerceIn(0, BASE_H - h)
         return Box(l, t, l + w, t + h)
+    }
+
+    // ---------------------------------------------------------------- the vision's one migration (SingleVision; no prompt)
+
+    /** the saved layout's version that has the vision's pieces (the clusters, the swirl hub; text on the three steps) */
+    const val VISION_V = 2
+
+    /**
+     * A SAVED LAYOUT MOVED ONTO THE VISION, ONCE, NO PROMPT (the user, 2026-12-01: "no prompt needed we just need to find a good default"):
+     * in each tab the pieces the vision reshapes take the default's ([baked]) - the left cluster ([Part.CAST]: the old bar's box is no
+     * 2 x 2 shape), the right cluster, the swirl hub ([Part.BTN_R]), the cast button and the home row (gone) - and every text multiplier
+     * lands on its nearest step (SingleVision.step: halfway goes up). Everything else stays the player's: the map, the quest card, the
+     * chat, the party list, the hint plate, the DS menu's stage, the Wings.
+     */
+    fun migrate(d: Doc, shipped: Doc): Doc {
+        fun tab(l: Layout, s: Layout): Layout {
+            var out = l
+            for (p in listOf(Part.CAST, Part.CAST_R, Part.BTN_L, Part.BTN_R, Part.ROW)) out = out.with(p, s.item(p))
+            // a kept dock that would crowd the new corners (the clusters, the swirl: 8 px apart) takes the default's place (its text kept)
+            val corners = listOf(Part.CAST, Part.CAST_R, Part.BTN_R).mapNotNull { out.item(it).takeIf { i -> !i.hidden }?.box }
+            for (p in listOf(Part.MAP, Part.QUEST, Part.CHAT, Part.PARTY)) {
+                val b = out.item(p).box ?: continue
+                if (corners.any { b.hits(it, SingleType.GAP - 1) }) out = out.with(p, out.item(p).copy(box = s.item(p).box))
+            }
+            for (p in Part.values()) if (p.hasText && p != Part.BREATH) {
+                val it = out.item(p)
+                val px = Math.round(p.base!! * it.text).toFloat()          // the px it shows (a saved 0.923 x 26 is 24: halfway, up)
+                out = out.with(p, it.copy(text = SingleVision.step(px).px / p.base))
+            }
+            return out
+        }
+        return Doc(tab(d.home, shipped.home), tab(d.combat, shipped.combat))
     }
 
     // ---------------------------------------------------------------- reset, the file

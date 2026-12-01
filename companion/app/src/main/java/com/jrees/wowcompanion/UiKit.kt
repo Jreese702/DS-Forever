@@ -6208,6 +6208,17 @@ object UiKit {
         val words = Tr.t(text)
         // the layout editor (SingleLayout's hint text): every size of the fit x [textK]; the plate's own width ([maxW]) from its box
         val tk = k * textK
+        // THE VISION (SingleVision: the type scale, no auto-fit): one size - the layout's step - on one line, else two at the gap nearest
+        // the middle, each cut with an ellipsis when it is still too long
+        if (SingleVision.on) {
+            val tp = bodyPaint(SingleType.BODY * tk, Color.WHITE)
+            val fit = { l: String -> CastFx.fit(l, maxW) { tp.measureText(it) } }
+            if (tp.measureText(words) <= maxW) return listOf(words) to tp.textSize
+            val gaps = words.indices.filter { words[it] == ' ' }
+            if (gaps.isEmpty()) return listOf(fit(words)) to tp.textSize
+            val at = gaps.minByOrNull { i -> maxOf(tp.measureText(words, 0, i), tp.measureText(words, i + 1, words.length)) }!!
+            return listOf(fit(words.substring(0, at)), fit(words.substring(at + 1))) to tp.textSize
+        }
         // the tidy pass (SingleType): one line at the body size (was 30) down to the small one, two lines from the small size down
         val tp = bodyPaint(SingleType.BODY * tk, Color.WHITE)
         while (tp.measureText(words) > maxW && tp.textSize > SingleType.SMALL * tk) tp.textSize -= 1f

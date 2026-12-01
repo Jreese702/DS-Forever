@@ -1851,7 +1851,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
      *  still runs - the next reader goes on after it, so this host is the only one that ever reads it */
     private fun sendRetries(): List<Runnable> =
         // int/1549: the layout editor's Wings sender (wpAgain) and fix/radial-icons' (riconAgain) end with their host as well
-        listOf(mirrorAgain, mirrorGiveUp, topAgain, castAgain, swingAgain, pvAgain, ssAgain, wpAgain, riconAgain) + holdSends()
+        // the vision's Wings' fade (muAgain) too
+        listOf(mirrorAgain, mirrorGiveUp, topAgain, castAgain, swingAgain, pvAgain, ssAgain, wpAgain, riconAgain, muAgain) + holdSends()
     /** hold to cast's senders (the hold time, m194; test 1533's bump, m202): every current padmap runs both checks again, so a park
      *  stops them and the return needs no restart of its own (the int/1534 review: and neither check runs while parked - a document
      *  posted before the park would start them again) */
@@ -2633,7 +2634,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     private fun singleSync(why: String) {
         val s = single ?: return
         if (!singleReady || shell.hostGone()) return
-        val look = SingleLook.of(singleIn())
+        val look = SingleLook.of(singleIn(), SingleVision.on)
         homeView.restElsewhere = look.root == SingleLook.Root.GONE && room == Room.HOME
         if (!look.menu) menuStripHide(false)                              // the bar back before the docks lend it (the 1536 DS menu)
         // the 1535 polish (SingleFade): while the window shows, what it shows is noted (every sync and the 100 ms poll) - its picture is
@@ -2862,6 +2863,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     /** PLAY: the play docks, the add-on's single flag, the frame pace (end of onCreate) */
     private fun singlePlayWire() {
         val s = single ?: return
+        // THE VISION (SingleVision; the user approved the second sheet, 2026-12-01): single screen mode's one look over the game - the
+        // glass surfaces, the type scale, the swirl hub, the corner clusters, the controller stepping back behind a menu, the Wings' fade
+        SingleVision.on = true
         SingleLayoutStore.init(this)                                     // the device's single layout and the baked default
         singleEdit = SingleEdit(this, s, singleEditEnv)
         docks = SingleDocks(this, s, castView).also { d ->
@@ -2870,6 +2874,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             d.btnL.onTap = { cornerCast() }
             d.btnR.onTap = { cornerRow() }
             d.btnR.art = { c, cx, cy, dd -> strip.drawDiscAt(c, cx, cy, dd) }
+            d.btnR.xp = { strip.xp?.fill ?: 0f }
         }
         // B shuts the corner's bar (its press through Home's guest "home" while it holds, else Home's own B watch)
         homeView.onDockCastClose = { if (castOpen) { castSet(false, "B"); playStep(animate = true) } }
@@ -2893,9 +2898,22 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // never stopped at a look's edge on Home - the class wheel opened from the game (NPC's Home layers), Home's glance, a quick
         // wheel - since a stop lets every held button and stick go at once (PadInput.stop), which would end the class wheel's chord
         castView.readAway = room == Room.HOME
+        // THE VISION: a menu over the game - the Wings fade out (the add-on's, PadMap m215), our clusters step back (30 % behind the row,
+        // 18 % behind a room or Home's stage), every other dock goes; the ring rises out of the swirl hub
+        wingsFadeSet(SingleVision.on && l.menu)
+        if (!play && SingleVision.on && l.menu && d.up) {
+            ui.removeCallbacks(playTick)
+            d.plan?.btnR?.let { b -> menuRiseDock = SingleMenu.Box(b.l.toFloat(), b.t.toFloat(), b.r.toFloat(), b.b.toFloat()) }
+            d.stepBack(SingleVision.controllerAlpha(if (l.root == SingleLook.Root.GONE) SingleVision.State.HOME_MENU else SingleVision.State.ROOM))
+            castSet(false, "the play docks stepped back"); rowAsk = null
+            rowReclaim()
+            homeView.reclaimFromDocks(keepCast = true)
+            return
+        }
         if (!play) {
             ui.removeCallbacks(playTick)
             d.plan?.row?.let { b -> menuRiseDock = SingleMenu.Box(b.l.toFloat(), b.t.toFloat(), b.r.toFloat(), b.b.toFloat()) }
+            if (SingleVision.on) d.plan?.btnR?.let { b -> menuRiseDock = SingleMenu.Box(b.l.toFloat(), b.t.toFloat(), b.r.toFloat(), b.b.toFloat()) }
             d.show(false)
             castSet(false, "the play docks went"); rowAsk = null         // the corner buttons' asks end with the play docks
             rowReclaim()
@@ -2906,10 +2924,11 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         val b = single?.box
         if (b != null && roomsRoot != null && SingleDocks.layHomeOnce(homeView, roomsRoot!!, b[0], b[1], b[2], b[3]))
             Log.i("WCHOME", "one screen: Home laid once for the docks (${homeView.width} x ${homeView.height})")
-        homeView.lendToDocks(d.chat, d.party, d.map, d.quest, d.castBar)
-        rowLend(d.row)
+        homeView.lendToDocks(d.chat, d.party, d.map, d.quest, d.castBar, if (SingleVision.on) d.castBarR else null)
+        if (!SingleVision.on) rowLend(d.row)                              // the vision: no home row (the ring is the DS menu's row)
         val was = d.up
         d.show(true)
+        d.unstep()
         playStep(animate = was)
         ui.removeCallbacks(playTick); ui.postDelayed(playTick, PLAY_TICK_MS)
     }
@@ -2930,10 +2949,11 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         if (!laid.cast) castSet(false, "no tap-to-cast bar set up")
         val p = SinglePlayLayout.plan(arr, laid.party, hud, s.screenW, s.screenH, homeView.dockPartyH(),
             questH = homeView.dockQuestH(fold = arr == SinglePlayLayout.Arr.IN),
-            castH = if (castOpen) (homeView.dockCastH() ?: SinglePlayLayout.CAST_H_DEF) else null, rowAsk = rowAsk, castBtn = laid.cast)
+            castH = if (castOpen) (homeView.dockCastH() ?: SinglePlayLayout.CAST_H_DEF) else null, rowAsk = rowAsk, castBtn = laid.cast,
+            vision = SingleVision.on, castHidden = SingleVision.on && homeView.dockCastHidden())
         d.btnL.lit = castOpen
         d.btnR.lit = rowAsk == true
-        p.row?.let { b -> menuLastRow = SingleMenu.Box(b.l.toFloat(), b.t.toFloat(), b.r.toFloat(), b.b.toFloat()) }
+        (if (SingleVision.on) p.btnR else p.row)?.let { b -> menuLastRow = SingleMenu.Box(b.l.toFloat(), b.t.toFloat(), b.r.toFloat(), b.b.toFloat()) }
         // the fight's rolls in the map's place, LB's party picture over the party list (NPC's strip, SingleLook rows 9 / 10)
         val l = playLook
         val hide = SinglePlayLayout.hidden(l?.strip, l?.frame == SingleLook.Frame.FULL, laid.chat, laid.map, laid.quest)
@@ -3023,6 +3043,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         rowReclaim()
         docks?.close(); docks = null
         if (single != null) {
+            SingleVision.on = false
+            ui.removeCallbacks(muAgain)
             SingleUi.docks = false
             if (::castView.isInitialized) castView.readAway = false
         }
@@ -3106,6 +3128,43 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         ui.postDelayed(wpAgain, WP_GAP_MS)
     }
     private val WP_GAP_MS = 2500L
+
+    // ---- THE WINGS' FADE (SingleVision; the user's pick 2026-12-01: "When a menu opens the Wings fade out, not lift"): Book b93's
+    // fourth-page code 28 and its value (PadMapModel.wingsFadeCells), PadMap m215's `mu` said back. Sent at once on a change (in fights
+    // too: display only, nothing protected), then checked against `mu` and re-sent until it holds; an add-on without `mu` gets the one send
+    private var muWant = false
+    private var muSentAt: Long? = null
+    private var muSentWant: Boolean? = null
+    private val muAgain = Runnable { wingsFadeSend("again") }
+
+    private fun wingsFadeSet(faded: Boolean) {
+        if (single == null) return
+        if (faded == muWant && muSentWant == faded) return
+        muWant = faded
+        wingsFadeSend(if (faded) "a menu up" else "the menu gone")
+    }
+
+    private fun wingsFadeCheck(d: PadMapModel.Dpad) {
+        val have = d.mu ?: return
+        if (single == null || have == muWant) { ui.removeCallbacks(muAgain); return }
+        val now = SystemClock.elapsedRealtime()
+        if (muSentAt?.let { now - it < MU_GAP_MS } != true) wingsFadeSend("mu says ${if (have) 1 else 0}")
+    }
+
+    private fun wingsFadeSend(why: String) {
+        if (sendsGone()) return
+        ui.removeCallbacks(muAgain)
+        if (single == null) return
+        val now = SystemClock.elapsedRealtime()
+        if (page3Busy(now, "mu") || !GameInput.live(System.currentTimeMillis())) { ui.postDelayed(muAgain, MU_RETRY_MS); return }
+        val want = muWant
+        val sent = TapBridge.tapsSpaced(this, talentsPad ?: spellsPad, PadMapModel.wingsFadeCells(want), SingleTop.GAP_MS)
+        Log.i(HomeView.TAG, "one screen: the Wings ${if (want) "fade out" else "come back"} ($why) ${if (sent) "sent" else "not sent"}")
+        if (sent) { muSentAt = now + 4 * SingleTop.GAP_MS; muSentWant = want }
+        else ui.postDelayed(muAgain, MU_RETRY_MS)
+    }
+    private val MU_GAP_MS = 2500L
+    private val MU_RETRY_MS = 400L
 
     // ---- the add-on told the mode (SingleTop: Book b86's fourth page, PadMap m200's `ss`)
     private var ssSentAt: Long? = null
@@ -5340,7 +5399,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                     // the 1514 merge (CharKey): the WHOLE key only; named with no realm = pending (no record read or written, the
                     // previous character's key let go; an edit meanwhile is laid on the real record once the key comes)
                     if (current && named) HomeLayoutStore.character(ck, d.name)
-                    if (current) { mirrorCurrent = true; mirrorCheck(d); topCheck(d); castCheck(d); swingCheck(d); previewCheck(d); singleTopCheck(d); wingsCheck(d) }
+                    if (current) { mirrorCurrent = true; mirrorCheck(d); topCheck(d); castCheck(d); swingCheck(d); previewCheck(d); singleTopCheck(d); wingsCheck(d); wingsFadeCheck(d) }
                     // single screen mode, a new host (a switch, a launcher resume): the replayed state already sends ON (SingleTop; the review)
                     else if (!mirrorCurrent && SingleScreen.inUse) singleTopCheck(d, fresh = false)
                     // Quests q35: the rooms' guests keep Start from the game while the toolbar is on (our wheel), and let it through while
@@ -7057,7 +7116,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
      *  sender reads this one guard (1531: the mirror / top / cast / swing checks never waited for the hold time's batch) */
     private fun page3Busy(now: Long, mine: String): Boolean =
         listOf("mirror" to mirrorSentAt, "top" to topSentAt, "cast" to castSentAt, "swing" to swingSentAt, "pv" to pvSentAt, "hold" to holdSentAt,
-            "ss" to ssSentAt, "bump" to bumpSentAt, "ricon" to riconSentAt, "wp" to wpSentAt)
+            "ss" to ssSentAt, "bump" to bumpSentAt, "ricon" to riconSentAt, "wp" to wpSentAt, "mu" to muSentAt)
             .any { (k, t) -> k != mine && t != null && now - t < CAST_AFTER_TOP_MS }
 
     /** TopCombatBar.castWanted ("Cast bar in fights: Top screen" with In fights = Top screen) vs the add-on's `cc`: [topCheck]'s rules

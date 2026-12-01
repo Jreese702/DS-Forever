@@ -62,8 +62,7 @@ class SingleEditView(ctx: Context) : View(ctx) {
         return RectF(l, p.top + 14f, l + w, p.top + 62f)
     }
     /** the buttons' row (the vision: no Text - / Text +, the text steps above stand for them) */
-    private val btns: List<SingleEditModel.Btn> get() = SingleEditModel.Btn.values().toList()
-        .let { all -> if (vision) all - listOf(SingleEditModel.Btn.TEXT_DOWN, SingleEditModel.Btn.TEXT_UP) else all }
+    private val btns: List<SingleEditModel.Btn> get() = model?.btns ?: SingleEditModel.Btn.values().toList()
     private fun btnBox(i: Int, p: RectF): RectF {
         val n = btns.size
         val gap = 10f
@@ -166,12 +165,11 @@ class SingleEditView(ctx: Context) : View(ctx) {
         val px = m.textPx(m.sel)
         val lp = UiKit.bodyPaint(SingleType.BODY, if (px == null) Theme.dim else Theme.text).apply { textAlign = Paint.Align.RIGHT }
         val steps = SingleVision.TextStep.values()
-        val w = 180f; val gap = 12f
-        val l0 = p.centerX() - (steps.size * w + (steps.size - 1) * gap) / 2f + 60f
+        val l0 = stepBox(0, p).left
         c.drawText(Tr.t("Text size"), l0 - 24f, y + 24f - (lp.ascent() + lp.descent()) / 2f, lp)
         val cur = px?.let { SingleVision.step(it.toFloat()) }
         for ((i, st) in steps.withIndex()) {
-            val r = RectF(l0 + i * (w + gap), y, l0 + i * (w + gap) + w, y + 48f)
+            val r = stepBox(i, p)
             val on = st == cur
             pFill.style = Paint.Style.FILL
             pFill.color = if (on) Theme.gold else Color.argb(SingleVision.Surface.PLATE.alpha, 60, 52, 40)
@@ -184,8 +182,17 @@ class SingleEditView(ctx: Context) : View(ctx) {
         }
         if (cur != null) {
             val sp = UiKit.bodyPaint(SingleType.SMALL, Theme.dim).apply { textAlign = Paint.Align.LEFT }
-            c.drawText("L3 / R3", l0 + steps.size * (w + gap) + 8f, y + 24f - (sp.ascent() + sp.descent()) / 2f, sp)
+            c.drawText("L3 / R3", stepBox(steps.size - 1, p).right + 20f, y + 24f - (sp.ascent() + sp.descent()) / 2f, sp)
         }
+    }
+
+    /** the text step [i]'s chip in the panel [p] */
+    private fun stepBox(i: Int, p: RectF): RectF {
+        val n = SingleVision.TextStep.values().size
+        val w = 180f; val gap = 12f
+        val l0 = p.centerX() - (n * w + (n - 1) * gap) / 2f + 60f
+        val y = p.top + 160f
+        return RectF(l0 + i * (w + gap), y, l0 + i * (w + gap) + w, y + 48f)
     }
 
     private fun handles(b: Box) = listOf(b.l.toFloat() to b.t.toFloat(), b.r.toFloat() to b.t.toFloat(), b.r.toFloat() to b.b.toFloat(),
@@ -224,7 +231,7 @@ class SingleEditView(ctx: Context) : View(ctx) {
         // the buttons' row
         for ((i, b) in btns.withIndex()) {
             val r = btnBox(i, p)
-            val cur = m.bar == b.ordinal
+            val cur = m.bar == i
             pFill.color = if (cur) Theme.gold else Color.argb(200, 46, 40, 32)
             c.drawRoundRect(r, 8f, 8f, pFill)
             pLine.strokeWidth = 2f; pLine.color = Theme.bronze; c.drawRoundRect(r, 8f, 8f, pLine)
@@ -326,6 +333,7 @@ class SingleEditView(ctx: Context) : View(ctx) {
     }
 
     private fun panelHit(p: RectF, x: Float, y: Float): Any? {
+        if (vision) for ((i, st) in SingleVision.TextStep.values().withIndex()) if (stepBox(i, p).contains(x, y)) return st
         for (t in Tab.values()) if (tabBox(t, p).contains(x, y)) return t
         for ((i, b) in btns.withIndex()) if (btnBox(i, p).contains(x, y)) return b
         return null
@@ -334,6 +342,7 @@ class SingleEditView(ctx: Context) : View(ctx) {
     private fun panelPress(m: SingleEditModel, hit: Any): List<SingleEditModel.Fx> = when (hit) {
         is Tab -> m.tabTo(hit)
         is SingleEditModel.Btn -> m.press(hit)
+        is SingleVision.TextStep -> m.textTo(hit)
         else -> emptyList()
     }
 

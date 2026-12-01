@@ -1,4 +1,4 @@
-# Single screen mode: the top-screen vision (proposed, for approval; second pass)
+# Single screen mode: the top-screen vision (approved 2026-12-01, built)
 
 The user, 2026-11-30, on test 1549: "Right now my main issue with the single screen mode is when you reuse things that were
 specifically meant to fit in the bottom screen without adjusting on the top screen. Things like the background opacity, or dynamic
@@ -15,10 +15,33 @@ His picks on the first sheet, 2026-12-01:
 5. The layout editor's text size: three steps (Small / Medium / Large) tied to the type scale.
 6. His saved layout: "no prompt needed we just need to find a good default". One baked default, no offer prompt.
 
-This is the design, not the build. The tokens are in `SingleVision.kt`. The mockups use the real views with `SingleVision.on` switched
-on in the tests only (`SingleVisionShotsTest`, `tools/render_single_vision.py`). The sheet is at
-`C:/dsf-work/r1550-shots/single-polish2/vision_sheet2.png` (the first one: `C:/dsf-work/r1550-shots/single-polish/vision_sheet.png`).
-Nothing changes in the shipped app until the user approves.
+The user approved the second sheet (2026-12-01) and answered its options: the clusters on "One see-through plate", "176 px, 76 px
+slots"; in a fight the clusters "Follow the setting" (In combat: Hide / Stay); the party rows "Split around the swirl: rows part left
+and right, leaving a gap for the swirl"; every other option (a) as drawn.
+
+**Built.** `SingleVision.on` is switched on by `CompanionHost.singlePlayWire` for a single-screen host and off at its end; two screens
+never see it (every DS-mode pixel test unchanged). The baked default is `companion/app/src/main/assets/companion/single_layout_default.json`
+(= `docs/single_vision_layout.json`). The final sheet of the real build: `C:/dsf-work/r1550-shots/single-polish3/final_sheet.png`
+(`SingleVisionShotsTest.theVisionBuilt`, `tools/render_single_vision.py`). The first two sheets: `.../single-polish/vision_sheet.png`,
+`.../single-polish2/vision_sheet2.png`.
+
+Where each piece lives in the build:
+
+| Piece | Code |
+|---|---|
+| Tokens (surfaces, type, dims, motion, clusters, swirl, text steps) | `SingleVision` |
+| The arrangement (clusters, swirl hub, no row, no cast button) | `SinglePlayLayout.plan(vision = true, castHidden)`, `Piece.CAST_R`, `SingleLayout.Part.CAST_R` |
+| The clusters | Home's two split halves (`HomeView.lendToDocks(.., castR)`), `CastStripView.grid` / `glass` (round slots, the icon masked to the circle) |
+| The swirl hub | `SingleDocks.CornerButton` drawing `SingleHomeDock.draw` (SHEET disc, XP ring, Strip's swirl) |
+| The controller behind a menu | `SingleDocks.stepBack` / `unstep` (180 ms, 30 % / 18 %, 0.96), `HomeView.reclaimFromDocks(keepCast)` |
+| The dims | `SingleLook.of(i, vision)`: the DS menu's row 0.30, a room or Home's stage 0.40 |
+| A 16:9 room's stage | `SingleMenu.stageFor`: the full width (16..1904) on the layout's top and foot |
+| The DS menu's stage look | `SingleMenuView.drawStage`: SOLID with the ink edge (a fight keeps its red rim) |
+| The Wings' fade | app: `PadMapModel.P4_WINGS_FADE` = 28, `CompanionHost.wingsFadeSet`; add-on: Book b93, PadMap m215 (`mu`), ActionBar nbar40 |
+| The party rows | Hub hub85: under the HUD in single screen mode, the two columns part 64 px either side of the middle |
+| The hint plate | `UiKit.singleHintFit`: one size, ellipsis, no auto-fit |
+| The editor | `SingleEditModel` (text steps, no Text - / Text +, no cast button / home row pieces), `SingleEditView` (sheet panel, step chips) |
+| The default and the migration | `SingleLayout.migrate` (once, no prompt), `SingleLayoutStore.init` (`v` = 2) |
 
 ## 1. Audit: what single mode borrows from the bottom screen
 
@@ -117,7 +140,8 @@ cluster (the build adds it as a piece the editor can reach); `btn_r` is the swir
   that (at 0 the Wings' outer edges reach x 200 / 1720, 8 px from the clusters).
 - The swirl's middle is the DS menu hub's x (960). The hub sits 48 px higher (y 968 vs 1016) and grows from 96 to 168 as the ring
   rises, so the ring opens out of the button itself.
-- At the bottom centre the swirl overlaps Party mode's Hub rows under the HUD when those show (the same spot as in 1549). See open questions.
+- Party mode's Hub rows under the HUD part round the swirl in single screen mode (Hub hub85: the left column ends 64 px left of the
+  middle, the right one starts 64 px right of it), so the 96 px hub has 16 px each side.
 
 ## 4. The cast clusters
 
@@ -157,9 +181,10 @@ cluster (the build adds it as a piece the editor can reach); `btn_r` is the swir
 
 - The dim, the Wings' fade and the clusters' step back run together, **180 ms** both ways, on `Motion.curve()`.
 - No blur. No piece pops: a piece fades in where it stands (160 ms) or grows from its source box.
-- **The Wings' fade needs one new app -> add-on page-4 code** ("a menu is up"). Free on 1550: 2-10, 15, 28-37
-  (`SingleVision.WINGS_FADE_FREE`). It is not assigned here; the build picks one. The add-on fades `NB.top` to 0 through its existing
-  `NB.TOP.DIP` path and back when the code clears. It does not touch the casting-outline code.
+- **The Wings' fade: page-4 code 28** (`PadMapModel.P4_WINGS_FADE`; free on 1550 were 2-10, 15, 28-37), then the next padtab column:
+  1 = a menu is up, 0 = none. Book b93 hands it to PadMap m215 (`menuFade`, in memory only, said back in dpadState's `mu`, only while
+  single screen mode is on); ActionBar nbar40 fades our Wings to 0 over 0.18 s and back, their place untouched. The app sends it on
+  every menu edge (in fights too: display only) and re-sends until `mu` agrees. It does not touch the casting-outline code.
 
 ### Motion
 
@@ -185,36 +210,11 @@ cluster (the build adds it as a piece the editor can reach); `btn_r` is the swir
 - A player who saved a layout keeps it, migrated once: the `cast` and `btn_l` boxes become the clusters' default boxes (the old bar's
   box is no 2 x 2 shape), `row` is dropped, text multipliers snap to their nearest step.
 
-## 8. What the build pass will do (after approval)
+## 8. Open after the build
 
-- Switch `SingleVision.on` for single mode, then remove the flag.
-- Lend two CastStripViews (split halves, `grid`, `glass`) to two cluster windows; add `CAST_R` to `SingleLayout.Part`; retire BTN_L and
-  the ROW window in single mode.
-- The swirl hub window at the bottom centre; the ring = the DS menu's RISE from its box.
-- The Wings' page-4 fade code in PadMap / ActionBar; the clusters' 30 % / 18 % fade; dims 0.30 / 0.40.
-- Editor: the text steps, the right cluster as a piece, no "Text -" / "Text +".
-- Bake the default; migrate saved layouts.
-- Tests: `SingleVisionShotsTest.theProposedLayoutIsTidy` (grid, edges, 8 px apart, HUD clear, the picks' boxes); `SingleVisionTest`
-  (tokens, the 2 x 2 grid and its hit test, the steps, the Wings' fade).
-- From the first pass: with an 824 px stage, Bags' 16:9 page throws in `UiKit.tooltip`. The default's 960 stage avoids it, but a saved
-  narrow stage still needs a minimum width.
-
-## 9. Decisions beyond the user's picks (to ask as options)
-
-1. Cluster slot order: (a) reading order, 1 2 / 3 4 and 5 6 / 7 8 (drawn); (b) the right cluster mirrored, slot 5 nearest the corner.
-2. Cluster ground: (a) one GLASS plate behind the four (drawn); (b) no plate, four floating round slots.
-3. Cluster size: (a) 176 px with 76 px slots (drawn); (b) 200 px with 88 px slots (the chat moves up 24 px).
-4. Combat Wings: (a) spread -32, 40 px from the clusters (drawn); (b) the add-on's own 0, 8 px from them.
-5. Swirl hub size: (a) 96 (drawn); (b) his saved 112.
-6. Clusters in a fight: (a) follow the bar's "In combat" setting (drawn shown); (b) always shown in single mode.
-7. The ring's shape: (a) the DS menu row as shipped, a shallow arc (drawn); (b) a tighter half ring round the swirl.
-8. Saved layouts: (a) migrate once as in section 7; (b) reset single mode's layout to the new default on update.
-
-## 10. Open questions
-
-- The bottom-centre swirl sits on Party mode's Hub rows under the HUD (the blue schematic rows in the mockups). Lift the rows, split
-  them round the swirl, or accept the overlap he already had in 1549?
-- The swirl's red art is not in the art root the mockups render from, so panel 6 shows the gold cursor ring with the B glyph. On the
-  device it flows red as shipped.
-- In the round slots the spell icon's own square border still shows inside the ring (panel 7). The build can inset the icon further
-  or mask its border.
+- The DS menu's own row (its discs, the lit room's name) is as shipped; the ring's shape stays the shallow arc (the user's option a).
+- The pause wheel, NPC windows and quick wheels keep their own dims (0.55 / 0.25); only the DS menu's row, rooms and Home's stage use
+  0.30 / 0.40.
+- The party rows part round the screen's middle: a swirl moved elsewhere in the editor leaves the gap where it was.
+- The add-on set is not bumped here (the integration's set bump ships the changed add-on files; their md5s are regenerated).
+- Rooms drawn on the stage still read at the stage's scale (k 0.744): their own 16:9 passes, one room at a time.

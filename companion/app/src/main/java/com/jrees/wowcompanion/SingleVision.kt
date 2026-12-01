@@ -9,13 +9,14 @@ package com.jrees.wowcompanion
  *
  * ONE set of tokens for every piece of ours over the live game: the surfaces ([Surface]: one tint, three see-through levels and the solid
  * takeover, one corner, one ink edge), the type ([SingleType]'s three sizes, never auto-fit), the game's dim per state, the controller's
- * fade behind a menu, and the motion (one curve, Motion's times). [on] = the vision's look is drawn (the mockups: SingleVisionShotsTest);
- * off (the default) = the shipped look, unchanged. Nothing here is wired into the host until the user approves the vision.
+ * fade behind a menu, and the motion (one curve, Motion's times). [on] = single screen mode runs with the vision (the user approved the
+ * second sheet, 2026-12-01: CompanionHost.singlePlayWire turns it on for a single-screen host, off at its end); off = two screens, every
+ * piece exactly as before (the DS-mode pixel tests).
  *
  * Pure (no android.*): SingleVisionTest.
  */
 object SingleVision {
-    /** the vision's look drawn (mockups only until approved) */
+    /** single screen mode with the vision (CompanionHost: a single-screen host); off = two screens, nothing of it */
     @Volatile var on = false
 
     /** THE SURFACES: [alpha] of the one tint ([TINT_R], [TINT_G], [TINT_B]) over the game */
@@ -54,8 +55,8 @@ object SingleVision {
     /** the game's dim in [s] (0 = the game as it is) */
     fun dim(s: State): Float = when (s) {
         State.EXPLORE, State.COMBAT -> 0f
-        State.HOME_MENU -> 0.30f
-        State.ROOM, State.CHAT_ZOOM, State.MAP_ZOOM -> 0.40f
+        State.HOME_MENU -> DIM_MENU
+        State.ROOM, State.CHAT_ZOOM, State.MAP_ZOOM -> DIM_ROOM
     }
 
     /** OUR controller pieces (the two cast clusters; the user's picks 2026-12-01): their alpha in [s], and their scale (a soft step back).
@@ -65,13 +66,25 @@ object SingleVision {
         State.HOME_MENU -> 0.30f
         State.ROOM, State.CHAT_ZOOM, State.MAP_ZOOM -> 0.18f
     }
-    fun controllerScale(s: State): Float = if (controllerAlpha(s) < 1f) 0.96f else 1f
+    fun controllerScale(s: State): Float = if (controllerAlpha(s) < 1f) BACK_SCALE else 1f
+    const val BACK_SCALE = 0.96f
+    /** the clusters' size at alpha [a] on their way back (1 whole .. [BACK_SCALE] at the menu's 0.30 and under) */
+    fun backScale(a: Float): Float {
+        val m = controllerAlpha(State.HOME_MENU)
+        return 1f - (1f - BACK_SCALE) * ((1f - a) / (1f - m)).coerceIn(0f, 1f)
+    }
+
+    /** the dim behind the DS menu's row (the ring) and behind a room or Home's stage: the user's 0.30 / 0.40, no blur */
+    const val DIM_MENU = 0.30f
+    const val DIM_ROOM = 0.40f
+
+    /** the code the app sends for the Wings' fade (PadMapModel.P4_WINGS_FADE, PadMap m215): 28, then 0 = shown / 1 = faded out */
 
     /** THE WINGS (the add-on's top action bar; the user's pick 2026-12-01: they FADE OUT when a menu opens, not lift): 1 in play, 0 under
      *  any menu, room or zoom, over [DIM_MS] both ways. The build sends it as one new app -> add-on page-4 code ("a menu is up"), picked
      *  then from the free ones ([WINGS_FADE_FREE]); the add-on fades NB.top's alpha on it (its own NB.TOP.DIP path, to 0) */
     fun wingsAlpha(s: State): Float = if (s == State.EXPLORE || s == State.COMBAT) 1f else 0f
-    /** the free page-4 codes on 1550 (none assigned yet: the build picks one) */
+    /** the page-4 codes that were free on 1550 (the Wings' fade took 28: PadMapModel.P4_WINGS_FADE) */
     val WINGS_FADE_FREE = (2..10).toList() + 15 + (28..37).toList()
 
     /** THE CORNER CLUSTERS (the user's pick 2026-12-01, replacing the two corner buttons and the tap-to-cast bar's row): the bar's 8
