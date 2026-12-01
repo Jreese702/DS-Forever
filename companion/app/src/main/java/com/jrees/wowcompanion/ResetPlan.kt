@@ -117,7 +117,7 @@ object ResetPlan {
             "fix181", "keyProbe", "aclOurs", "aclReset1", "faceSwap", "faceCd", "combatFace", "macroRoom", "attack", "padLayout", "startOver",
             "castBarTab", "castBarShow", "castBarPShow", "holdGuide",       // m190: hold to cast's probe answer (m194: dropped at load)
             "holdN"),                                                       // m194: the add-on's copy of Settings' Hold time (the app re-sends it)
-        DB to setOf("pqol", "pskip", "npEnemies", "npFriends", "npFriendsOff", "npFriendsSet", "routeWp", "chatTop", "compassCal",
+        DB to setOf("pqol", "pskip", "pkeep", "npEnemies", "npFriends", "npFriendsOff", "npFriendsSet", "routeWp", "chatTop", "compassCal",
             "compassCam", "layV", "prdYv", "prdCurve", "camProbe", "calProbe", "qtDefaults", "chatStyleSet2", "cursorSoftSet",
             "realmOf", "realmFixBak", "who"),     // Safety k6: the realms each name was seen with, and the orphan keys' fold backups;
                                                   // k10: each character's GUID record (which key its settings live under)

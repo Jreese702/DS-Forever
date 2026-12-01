@@ -6242,7 +6242,7 @@ object UiKit {
      * Close (A); [pressed] = [POWER_CANCEL] / [POWER_CLOSE] held, -1 none. [closing] non-null = the close is under way: that line and
      * the game's spinner instead of the buttons.
      */
-    fun pausePowerPrompt(c: Canvas, screen: RectF, context: String, closing: String? = null, pressed: Int = -1) {
+    fun pausePowerPrompt(c: Canvas, screen: RectF, context: String, closing: String? = null, pressed: Int = -1, closeNow: Boolean = false) {
         val k = minOf(screen.width() / 1240f, screen.height() / 1080f)
         pFlat.style = Paint.Style.FILL; pFlat.color = Color.argb(150, 0, 0, 0)
         c.drawRect(screen, pFlat)
@@ -6253,6 +6253,12 @@ object UiKit {
         val tw = box.width() - 120f * k
         c.drawText(fitEnd(Tr.t(if (closing != null) "Closing DS Forever" else "Close DS Forever?"), title, tw), box.centerX(), box.top + 96f * k, title)
         c.drawText(fitEnd(Tr.t(closing ?: context), line, tw), box.centerX(), box.top + 146f * k, line)
+        // issue 644: while the game saves first, the spinner on the left and Close now (A) where Close stood: the wait skipped
+        if (closing != null && closeNow) {
+            waitSpinner(c, cancel.centerX(), cancel.centerY(), 70f * k)
+            button(c, close, ExitNow.CLOSE_NOW, okGlyph(), if (pressed == POWER_CLOSE) Button.DOWN else Button.UP)
+            return
+        }
         if (closing != null) { waitSpinner(c, box.centerX(), cancel.centerY(), 70f * k); return }
         button(c, cancel, "Cancel", backGlyph(), if (pressed == POWER_CANCEL) Button.DOWN else Button.UP)
         button(c, close, "Close", okGlyph(), if (pressed == POWER_CLOSE) Button.DOWN else Button.UP)

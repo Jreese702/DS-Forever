@@ -29,7 +29,7 @@ object DocMemory {
     /** answers, presses, events and current-only words: never kept (a replayed one does nothing, or acts only while current) */
     val SKIP: Set<String> = setOf(
         "aggro", "aggrocov", "aggroack", "padkeytest", "itarget", "pmenu", "petauto", "partybox", "partyack", "pnav", "pnavroute",
-        "pqol", "pstep", "pguide", "pgsteps", "pglist", "pgstep", "pgroute", "pgop", "pskip", "routewp", "bye", "notice", "chatt",
+        "pqol", "pstep", "pguide", "pgsteps", "pglist", "pgstep", "pgroute", "pgop", "pskip", "pkeep", "routewp", "bye", "notice", "chatt",
         "chatq", "chatlink", "qrtip", "guestpad", "mappad", "mapack", "radialuse", "sradialuse", "sradialcd", "itemcd", "nomana",
         "radialstick", "gamewheel", "pauseack", "gamemenu", "gmack", "radialpinack", "guestack", "questack", "auraack", "cappad",
         "barcmd", "interactack", "dialogack", "dialogpad", "padrx", "atkgo", "poi", "qg", "hello", "socialack", "socialpad",

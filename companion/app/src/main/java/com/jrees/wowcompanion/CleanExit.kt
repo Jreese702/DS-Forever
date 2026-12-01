@@ -38,6 +38,8 @@ object CleanExit {
         object On : Wait()
         /** no answer from the Exit cell: tap it once more */
         object Retap : Wait()
+        /** issue 644: the player cancelled the game's countdown (DS Forever's own Exit / power Close only): the exit is called off */
+        object Cancelled : Wait()
         /** give up: the old close; [why] for the log */
         data class GiveUp(val why: String) : Wait()
     }
@@ -47,7 +49,9 @@ object CleanExit {
      * = the Exit cell answered since the tap; [retapped] = the one retry went out; [countLeft] = the seconds the game's own QUIT
      * countdown showed last (null = none seen). The game's countdown ends by itself, so it is waited out (up to COUNT_WAIT_MS).
      */
-    fun waitAfterTap(elapsedMs: Long, acked: Boolean, retapped: Boolean, countLeft: Int?, refused: String? = null): Wait = when {
+    fun waitAfterTap(elapsedMs: Long, acked: Boolean, retapped: Boolean, countLeft: Int?, refused: String? = null, cancelled: Boolean = false): Wait = when {
+        // issue 644 (the owner's pick 2026-12-01: "Cancelling the countdown means you changed your mind: stay in the game")
+        cancelled -> Wait.Cancelled
         // the game said no in its own words (Radial gm2: its error line right after the tap): no countdown will come
         refused != null -> Wait.GiveUp("the game refused: $refused")
         !acked && !retapped && elapsedMs >= ACK_MS -> Wait.Retap
@@ -62,6 +66,10 @@ object CleanExit {
             })
         else -> Wait.On
     }
+
+    /** issue 644: whose clean exit a cancelled countdown calls off - DS Forever's own Exit game and power Close ([ExitNow]); the
+     *  safe close before an install, Restart to sign in and the companion app's own close keep waiting as before */
+    fun cancelEndsExit(why: String): Boolean = why == ExitNow.MENU || why == ExitNow.POWER
 
     fun route(lastAddonMs: Long, nowMs: Long, inFight: Boolean, quitCol: Int?): Route = when {
         lastAddonMs <= 0L || nowMs - lastAddonMs > ALIVE_MS -> Route.Force("the game is not past its login screen")

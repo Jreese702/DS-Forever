@@ -13,6 +13,7 @@ import com.jrees.wowcompanion.ExitNow
 import com.jrees.wowcompanion.GameLife
 import com.jrees.wowcompanion.IndoorSchedulerStep
 import com.jrees.wowcompanion.LastRun
+import com.jrees.wowcompanion.LauncherHooks
 import com.jrees.wowcompanion.NativeLogin
 import com.jrees.wowcompanion.ScreenSwap
 import com.jrees.wowcompanion.SetupBridge
@@ -25,17 +26,40 @@ import java.util.concurrent.TimeUnit
 /**
  * feat/exit-now (the user, 2026-11-24: "I want our built in close game button to completly close the app immidiatly"): the launcher's
  * steps of [ExitNow] - the Menu's Exit game closes the whole of DS Forever at once. Its own thread; the steps that touch the UI, the
- * game's environment or the services run on the main thread, each waited for at most its bound.
+ * game's environment or the services run on the main thread, each waited for at most its bound. Issue 644: out of a fight the game's
+ * own Exit Game runs first ([ExitNow.SaveFirst], at most [ExitNow.SAVE_MS]) so the add-ons' SavedVariables are written.
  */
 object ExitNowHost {
     private const val TAG = "WCSETUP"
 
     fun start(ctx: Context, why: String) {
         val app = ctx.applicationContext
-        // ours, not Android's: in place before anything else can end the game (the guest's end reads it)
+        // issue 644: a second press while the game's own save is waited for = Close now; while the exit runs, nothing
+        if (!ExitNow.press()) { Log.i(TAG, "exit now: pressed again ($why): ${if (ExitNow.saving) "Close now" else "already under way"}"); return }
+        // ours, not Android's: in place before anything else can end the game (the guest's end reads it; the game's own Exit Game too)
         GameLife.closer = ExitNow.closer(why)
-        Thread({ ExitNow.Sequence(steps(app, why)).run() }, "dsf-exit-now").start()
+        Thread({
+            // issue 644 (the owner's ruling 2026-12-01, "Both"): out of a fight, the game's own Exit Game first so every add-on's
+            // SavedVariables are written (Polestar's progress among them); bounded, then the exit as before
+            val saved = runCatching { ExitNow.SaveFirst(saveSteps()).run(why) }
+                .onFailure { Log.w(TAG, "exit now: the save step failed (${it.message}): the exit at once") }.getOrNull()
+            // the owner's pick (2026-12-01, "Cancel the exit"): the player cancelled the game's countdown - stay in the game
+            if (saved == ExitNow.Saved.CANCELLED) {
+                if (GameLife.closer == ExitNow.closer(why)) GameLife.closer = null
+                DiagLog.event("app", "${ExitNow.closer(why)}: called off (the player cancelled the game's countdown)")
+            } else ExitNow.Sequence(steps(app, why)).run()
+        }, "dsf-exit-now").start()
     }
+
+    private fun saveSteps() = ExitNow.SaveSteps(
+        streaming = { SetupBridge.quitStream != null },
+        gameUp = { LauncherHooks.gameUp() },
+        cleanExit = { LauncherHooks.cleanExit },
+        routed = { LauncherHooks.lastCleanExit.isNotEmpty() },
+        clearRoute = { LauncherHooks.lastCleanExit = ""; LauncherHooks.cleanExitCancelled = false },
+        cancelled = { LauncherHooks.cleanExitCancelled },
+        log = { Log.i(TAG, it) },
+    )
 
     private fun steps(app: Context, why: String) = ExitNow.Steps(
         watchdog = { ms ->

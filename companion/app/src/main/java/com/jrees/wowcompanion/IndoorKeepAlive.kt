@@ -122,7 +122,7 @@ object IndoorKeepAlive {
     private fun state(): State = State(
         setting = Settings.indoorBuild, hasWork = IndoorSchedulerStep.hasWork, gameActive = PlayGate.gameActiveNow(),
         streaming = PlayGate.streamingNow(), shown = screenShown, stoodDown = stoodDown, beside = IndoorSchedulerStep.buildingBeside,
-        exiting = IndoorSchedulerStep.exiting || ExitNow.underWay)
+        exiting = IndoorSchedulerStep.exiting || ExitNow.underWay || ExitNow.saving)
 
     /**
      * DS Forever's launcher screen shown again (MainActivity.onResume: off, the builder waits) or leaving it (onUserLeaveHint, onPause,

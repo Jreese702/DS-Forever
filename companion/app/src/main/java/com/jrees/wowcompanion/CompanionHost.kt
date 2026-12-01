@@ -256,6 +256,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     private var gmAckCol = -1
     private var cleanExitWaiting = false   // a clean exit waits for the game: its answers are copied to WCSETUP
     private var lastCountLogged = ""
+    private var gmCancelAt = 0L       // issue 644: the game's own logout / quit countdown cancelled (Radial "gamemenu" ended = cancelled)
     private var gmRefused: String? = null  // the game's own refusal of the Exit tap (Radial gm2), during a clean exit's wait
     // SvKeep (the user's pick after test22): our tables confirmed this run (a non-empty first word, or the player changed a setting)
     private val svArmed = HashSet<String>()
@@ -4781,6 +4782,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 if (room == Room.MAP) worldMapRoom.postInvalidate()            // pm1: the Map room's Polestar menu draws them too
                 if (msg.optString("type") == "pgop" && !msg.optBoolean("ok")) Log.i("WCMAP", "polestar tab: op ${msg.optInt("op")} refused ${msg.optString("why", "")}")
             }
+            // pgk1 (issue 644): Polestar's progress keeper's login look - what it put back after an end without a log out (counts only)
+            "pkeep" -> if (current) Log.i("WCMAP", "polestar keep: " + (if (msg.optBoolean("r")) "put back" +
+                (if (msg.optBoolean("g")) " the guide," else "") + " ${msg.optInt("t")} ticks, ${msg.optInt("k")} skips" else "nothing put back") +
+                " (${msg.optString("why", "")})")
             "pskip" -> if (current) {                                   // pk1: a Skip / Previous answered
                 val ok = msg.optBoolean("ok")
                 Log.i("WCMAP", "polestar ${msg.optString("op")}: ${if (ok) "ok, step ${msg.optInt("i")}" else "refused ${msg.optString("why", "")}"}" +
@@ -4921,6 +4926,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             // the Game Menu on the bottom screen (Spells r12): the game's list + its countdown, and the cells' answers
             "gamemenu" -> {
                 if (current) lastGameMenu = msg
+                // issue 644: the player cancelled the game's countdown (LOGOUT_CANCEL: its Cancel, our Cancel cell, a move, a fight)
+                if (current && msg.optString("ended") == "cancelled") gmCancelAt = SystemClock.elapsedRealtime()
                 // during a clean exit's wait, the game's own countdown goes into the app's log too (General.log starts afresh at the
                 // next launch, so after an install only logcat still has it): each change of it, and its end
                 if (current && cleanExitWaiting) {
@@ -7733,7 +7740,16 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                         "${countLeft?.let { "$it s left" } ?: "none seen"}, the game last spoke ${(now - lastAddonAt) / 1000} s ago, " +
                         "fight ${homeView.inFight()}")
                 }
-                when (val w = CleanExit.waitAfterTap(now - t0, acked, retapped, countLeft, gmRefused)) {
+                // issue 644 (the owner's pick 2026-12-01, "Cancel the exit"): for DS Forever's own Exit / power Close, the countdown
+                // cancelled = the player changed their mind: the exit is called off (LauncherHooks.cleanExitCancelled, then done)
+                val cancelled = gmCancelAt >= t0 && CleanExit.cancelEndsExit(why)
+                when (val w = CleanExit.waitAfterTap(now - t0, acked, retapped, countLeft, gmRefused, cancelled)) {
+                    CleanExit.Wait.Cancelled -> {
+                        cleanExitWaiting = false
+                        say("clean exit ($why): the player cancelled the game's countdown after $s s: the exit is called off, the game stays")
+                        LauncherHooks.cleanExitCancelled = true
+                        done(true)
+                    }
                     CleanExit.Wait.Retap -> {
                         retapped = true
                         val again = TapBridge.tap(this@CompanionHost, questsPad, GameMenuModel.ROW, col) { }

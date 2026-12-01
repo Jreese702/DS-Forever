@@ -116,6 +116,146 @@ class ExitNowTest {
         assertTrue(b.log.any { it.contains("already under way") })
     }
 
+    // ---------------------------------------------------------------- issue 644: the game's own save first
+
+    /** the save step with every hook faked: [route] = what the clean exit answers (null = never) after [answerAt] ms of the fake clock */
+    private class SaveRig(var streaming: Boolean = false, var up: Boolean = true, val hook: Boolean = true, val route: Boolean? = false,
+                          val answerAt: Long = 50L, val routedAt: Long = 0L, val goneAt: Long = Long.MAX_VALUE, val onTick: (SaveRig) -> Unit = {}) {
+        var now = 0L
+        val log = ArrayList<String>()
+        var asked = 0
+        var askedWhy = ""
+        var routeLine = ""
+        private var cb: ((Boolean) -> Unit)? = null
+        val steps = ExitNow.SaveSteps(
+            streaming = { streaming },
+            gameUp = { up && now < goneAt },
+            cleanExit = { if (!hook) null else { why, done -> asked++; askedWhy = why; cb = done } },
+            routed = { routeLine.isNotEmpty() },
+            clearRoute = { routeLine = "" },
+            log = { log += it },
+            clock = { now },
+            sleep = { ms ->
+                now += ms
+                if (now >= routedAt && asked > 0) routeLine = "clean exit: ..."
+                if (route != null && now >= answerAt) cb?.let { c -> cb = null; c(route) }
+                onTick(this)
+            },
+        )
+    }
+
+    @Test fun theGameExitsByItselfThenTheExit() {
+        val r = SaveRig(route = false, answerAt = 4_000L)
+        assertEquals(ExitNow.Saved.SAVED, ExitNow.SaveFirst(r.steps).run(ExitNow.POWER))
+        assertEquals("the clean exit asked once, with who asked", 1, r.asked); assertEquals(ExitNow.POWER, r.askedWhy)
+        assertTrue("waited for the game", r.now in 4_000L..4_000L + ExitNow.SAVE_POLL_MS)
+        assertFalse("the save's wait is over", ExitNow.saving)
+    }
+
+    @Test fun theGameGoneIsEnoughEvenBeforeTheHostSaysSo() {
+        val r = SaveRig(route = null, goneAt = 6_000L, routedAt = 100L)
+        assertEquals(ExitNow.Saved.SAVED, ExitNow.SaveFirst(r.steps).run(ExitNow.MENU))
+        assertTrue(r.now < 6_000L + 2 * ExitNow.SAVE_POLL_MS)
+    }
+
+    @Test fun inAFightTodaysExitAtOnce() {
+        // the host's route (CleanExit.route: a fight, the login screen, no Exit cell) answers "the old close" at once
+        val r = SaveRig(route = true, answerAt = 0L)
+        assertEquals(ExitNow.Saved.REFUSED, ExitNow.SaveFirst(r.steps).run(ExitNow.MENU))
+        assertTrue("no wait", r.now <= ExitNow.SAVE_POLL_MS)
+        assertEquals(CleanExit.Route.Force("in a fight the game refuses to log out"), CleanExit.route(1_000L, 2_000L, inFight = true, quitCol = 5))
+    }
+
+    @Test fun neverLongerThanTheBound() {
+        val r = SaveRig(route = null, routedAt = 0L)
+        assertEquals(ExitNow.Saved.TIMED_OUT, ExitNow.SaveFirst(r.steps).run(ExitNow.MENU))
+        assertTrue(r.now in ExitNow.SAVE_MS..ExitNow.SAVE_MS + ExitNow.SAVE_POLL_MS)
+        assertTrue("the bound is the game's 20 s count plus room, well under the clean exit's own 60 s", ExitNow.SAVE_MS in 25_000L..35_000L)
+    }
+
+    @Test fun aHostThatNeverRanTheRouteIsNotWaitedFor() {
+        val r = SaveRig(route = null, routedAt = Long.MAX_VALUE)
+        assertEquals(ExitNow.Saved.NO_ANSWER, ExitNow.SaveFirst(r.steps).run(ExitNow.MENU))
+        assertTrue(r.now in ExitNow.ROUTE_MS..ExitNow.ROUTE_MS + ExitNow.SAVE_POLL_MS)
+    }
+
+    @Test fun closeNowSkipsTheWait() {
+        // the first press runs; a second one (the Menu's Exit game again) during the save = Close now, never a second exit
+        assertTrue(ExitNow.press())
+        val r = SaveRig(route = null, onTick = { rig -> if (rig.now >= 2_000L && ExitNow.saving) assertFalse(ExitNow.press()) })
+        assertEquals(ExitNow.Saved.CLOSE_NOW, ExitNow.SaveFirst(r.steps).run(ExitNow.MENU))
+        assertTrue(r.now < 2_000L + 2 * ExitNow.SAVE_POLL_MS)
+        assertFalse("after the save a press is nothing (the exit runs)", ExitNow.press())
+        assertFalse("Close now with no save waited for: nothing", ExitNow.closeNow())
+        // the power prompt's Close now
+        ExitNow.reset()
+        val p = SaveRig(route = null, onTick = { rig -> if (rig.now >= 1_000L) ExitNow.closeNow() })
+        assertEquals(ExitNow.Saved.CLOSE_NOW, ExitNow.SaveFirst(p.steps).run(ExitNow.POWER))
+    }
+
+    /** the owner's pick (2026-12-01, "Cancel the exit": "Cancelling the countdown means you changed your mind: stay in the game") */
+    @Test fun aCancelledCountdownCallsTheExitOff() {
+        assertTrue(ExitNow.press())
+        var calledOff = false
+        val c0 = ExitNow.cancels
+        val r = SaveRig(route = null, routedAt = 0L, onTick = { rig -> if (rig.now >= 5_000L) calledOff = true })
+        val steps = ExitNow.SaveSteps(r.steps.streaming, r.steps.gameUp, r.steps.cleanExit, r.steps.routed,
+            clearRoute = { calledOff = false }, cancelled = { calledOff }, log = r.steps.log, clock = r.steps.clock, sleep = r.steps.sleep)
+        assertEquals(ExitNow.Saved.CANCELLED, ExitNow.SaveFirst(steps).run(ExitNow.POWER))
+        assertTrue("seen at the next poll", r.now in 5_000L..5_000L + ExitNow.SAVE_POLL_MS)
+        assertFalse(ExitNow.saving)
+        assertEquals("the power prompt sees the call-off", c0 + 1, ExitNow.cancels)
+        assertTrue("the next press is a new exit (nothing held)", ExitNow.press())
+        // the host's done(true) right after the call-off is still read as the call-off, never as "the exit at once"
+        ExitNow.reset()
+        var off = false
+        val q = SaveRig(route = true, answerAt = 1_000L, onTick = { rig -> if (rig.now >= 1_000L) off = true })
+        val qs = ExitNow.SaveSteps(q.steps.streaming, q.steps.gameUp, q.steps.cleanExit, q.steps.routed, clearRoute = {}, cancelled = { off },
+            log = q.steps.log, clock = q.steps.clock, sleep = q.steps.sleep)
+        assertEquals(ExitNow.Saved.CANCELLED, ExitNow.SaveFirst(qs).run(ExitNow.MENU))
+        // a game that never answers at all: the cap still closes
+        ExitNow.reset()
+        assertEquals(ExitNow.Saved.TIMED_OUT, ExitNow.SaveFirst(SaveRig(route = null, routedAt = 0L).steps).run(ExitNow.MENU))
+    }
+
+    @Test fun theCleanExitsWaitEndsOnACancelForOurExitsOnly() {
+        assertEquals(CleanExit.Wait.Cancelled, CleanExit.waitAfterTap(8_000L, acked = true, retapped = false, countLeft = null, cancelled = true))
+        assertEquals(CleanExit.Wait.On, CleanExit.waitAfterTap(8_000L, acked = true, retapped = false, countLeft = null, cancelled = false))
+        assertTrue(CleanExit.cancelEndsExit(ExitNow.MENU)); assertTrue(CleanExit.cancelEndsExit(ExitNow.POWER))
+        assertFalse("the safe close before an install keeps waiting", CleanExit.cancelEndsExit("safe close"))
+        val ce = host.substringAfter("private fun cleanExit(why: String").substringBefore("\n    companion object")
+        assertTrue("the countdown's cancel since the tap, ours only", ce.contains("val cancelled = gmCancelAt >= t0 && CleanExit.cancelEndsExit(why)"))
+        assertTrue("the call-off set before done",
+            ce.indexOf("LauncherHooks.cleanExitCancelled = true") in 0 until ce.indexOf("done(true)", ce.indexOf("CleanExit.Wait.Cancelled")))
+        assertTrue("read off Radial's gamemenu document", host.contains("msg.optString(\"ended\") == \"cancelled\") gmCancelAt = SystemClock.elapsedRealtime()"))
+        val th = exitHost.substringAfter("Thread({").substringBefore("}, \"dsf-exit-now\")")
+        assertTrue("called off: no exit step runs", th.contains("if (saved == ExitNow.Saved.CANCELLED) {") && th.contains("} else ExitNow.Sequence(steps(app, why)).run()"))
+        assertTrue(exitHost.contains("cancelled = { LauncherHooks.cleanExitCancelled }"))
+        val v = read("companion/app/src/main/java/com/jrees/wowcompanion/HomePauseView.kt")
+        assertTrue("the prompt and the wheel go", v.contains("ExitNow.cancels != powerCancels) post { exitCalledOff() }") && v.contains("close(\"the exit called off\")"))
+    }
+
+    @Test fun streamingNoGameNoHostTodaysExit() {
+        assertEquals(ExitNow.Saved.STREAMING, ExitNow.SaveFirst(SaveRig(streaming = true).steps).run(ExitNow.MENU))
+        assertEquals(ExitNow.Saved.NO_GAME, ExitNow.SaveFirst(SaveRig(up = false).steps).run(ExitNow.MENU))
+        val r = SaveRig(hook = false)
+        assertEquals(ExitNow.Saved.NO_ROUTE, ExitNow.SaveFirst(r.steps).run(ExitNow.MENU))
+        assertEquals(0L, r.now)
+    }
+
+    @Test fun theIndoorMapsStandDownWhileTheGameSaves() {
+        assertTrue(read("companion/app/src/main/java/com/jrees/wowcompanion/IndoorKeepAlive.kt").contains("ExitNow.underWay || ExitNow.saving"))
+        assertTrue(read("companion/app/src/main/java/com/jrees/wowcompanion/IndoorSchedulerStep.kt").contains("when (on(e, exiting || ExitNow.saving))"))
+    }
+
+    @Test fun thePowerPromptOffersCloseNowWhileTheGameSaves() {
+        val v = read("companion/app/src/main/java/com/jrees/wowcompanion/HomePauseView.kt")
+        assertTrue("A = Close now", v.contains("power.state == PausePower.State.CLOSING -> if (pressed(PadInput.SLOT_FACE_BOTTOM)) closeNow(\"A\")"))
+        assertTrue("the prompt's words and button", v.contains("ExitNow.SAVING_LINE") && v.contains("closeNow = saveWait"))
+        val i18n = listOf("es", "fr").map { org.json.JSONObject(read("companion/app/src/main/assets/companion/i18n/$it.json")).getJSONObject("plain") }
+        for (p in i18n) for (w in listOf(ExitNow.SAVING_LINE, ExitNow.CLOSE_NOW)) assertTrue(w, p.optString(w).isNotBlank())
+    }
+
     // ---------------------------------------------------------------- the next start
 
     @Test fun theNextStartReadsItAsOurOwnExit() {
@@ -171,7 +311,15 @@ class ExitNowTest {
 
     @Test fun theLauncherWiresTheImmediateExit() {
         assertTrue(main.contains("com.jrees.wowcompanion.LauncherHooks.exitNow = { why -> ExitNowHost.start(applicationContext, why) }"))
-        assertFalse("never the game's own Exit Game first", exitHost.contains("cleanExit"))
+        // issue 644 (the owner's ruling 2026-12-01, "Both"): the game's own Exit Game first (out of a fight, bounded), then the exit
+        val th = exitHost.substringAfter("Thread({").substringBefore("}, \"dsf-exit-now\")")
+        assertTrue("the save step, then the sequence", th.indexOf("ExitNow.SaveFirst(saveSteps()).run(why)") in 0 until th.indexOf("ExitNow.Sequence(steps(app, why)).run()"))
+        assertTrue("a failing save step never stops the exit", th.contains("runCatching { ExitNow.SaveFirst("))
+        val save = exitHost.substringAfter("private fun saveSteps()").substringBefore("\n    )")
+        assertTrue("the clean exit's route (Spells' secure Exit Game cell)", save.contains("cleanExit = { LauncherHooks.cleanExit }"))
+        assertTrue("streaming keeps its own close", save.contains("streaming = { SetupBridge.quitStream != null }"))
+        assertTrue("a second press: Close now, never a second exit",
+            exitHost.substringAfter("fun start(").substringBefore("Thread(").contains("if (!ExitNow.press())"))
         val mark = exitHost.substringAfter("mark = {").substringBefore("},\n")
         assertTrue("the closer, by who asked", mark.contains("GameLife.closer = ExitNow.closer(why)"))
         assertTrue(exitHost.substringAfter("fun start(").substringBefore("Thread(").contains("GameLife.closer = ExitNow.closer(why)"))
