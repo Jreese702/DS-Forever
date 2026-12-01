@@ -1322,7 +1322,7 @@ object UiKit {
         } else if (p.measureText(name) <= room) {
             c.drawText(Tr.t(name), tx, r.centerY() - (p.ascent() + p.descent()) / 2f, p)
         } else {
-            val l = StaticLayout.Builder.obtain(Tr.span(name), 0, Tr.span(name).length, p, room.toInt())
+            val l = StaticLayout.Builder.obtain(Tr.span(name), 0, Tr.span(name).length, p, room.toInt().coerceAtLeast(1))
                 .setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).setLineSpacing(0f, 0.95f).build()
             c.save(); c.translate(tx, r.centerY() - l.height / 2f); l.draw(c); c.restore()
         }
@@ -3588,7 +3588,7 @@ object UiKit {
         val room = r.right - (if (mark != null) 66f else 16f) - (r.left + 100f)
         while (p.measureText(label) > room && p.textSize > 28f) p.textSize -= 1f
         if (p.measureText(label) > room && r.height() >= 92f) {
-            val l = StaticLayout.Builder.obtain(Tr.span(label), 0, Tr.span(label).length, TextPaint(p), room.toInt()).setMaxLines(2)
+            val l = StaticLayout.Builder.obtain(Tr.span(label), 0, Tr.span(label).length, TextPaint(p), room.toInt().coerceAtLeast(1)).setMaxLines(2)
                 .setEllipsize(TextUtils.TruncateAt.END).setLineSpacing(0f, 0.92f).build()
             c.save(); c.translate(r.left + 100f, cy - l.height / 2f); l.draw(c); c.restore()
             return
@@ -6670,7 +6670,7 @@ object UiKit {
         val pl = bodyPaint(25f, Theme.gold)
         c.drawText(Tr.t(label), left + 8f, y - (pl.ascent() + pl.descent()) / 2f, pl)
         val pv = TextPaint(bodyPaint(25f, Color.WHITE))
-        val sl = StaticLayout.Builder.obtain(Tr.span(value), 0, Tr.span(value).length, pv, (right - left - 140f).toInt()).setLineSpacing(2f, 1f).build()
+        val sl = StaticLayout.Builder.obtain(Tr.span(value), 0, Tr.span(value).length, pv, (right - left - 140f).toInt().coerceAtLeast(1)).setLineSpacing(2f, 1f).build()
         c.save(); c.translate(left + 140f, y - 16f); sl.draw(c); c.restore()
         return y + 12f + maxOf(32f, sl.height.toFloat())
     }
@@ -7177,7 +7177,7 @@ object UiKit {
         listLine(c, RectF(r.left, r.top, r.right, r.bottom - 4f), chosen)
         val left = if (picture != null) r.left + 96f else r.left + 28f
         if (picture != null) c.drawBitmap(picture, null, RectF(r.left + 20f, r.top + 18f, r.left + 84f, r.top + 82f), pBmp)
-        val room = (r.right - 18f - left).toInt()
+        val room = (r.right - 18f - left).toInt().coerceAtLeast(1)
         val pt = TextPaint(bodyPaint(25f, colour))
         while (pt.measureText(title) > room && pt.textSize > 21f) pt.textSize -= 1f
         val sl = StaticLayout.Builder.obtain(Tr.span(title), 0, Tr.span(title).length, pt, room).setMaxLines(2)
@@ -7513,7 +7513,9 @@ object UiKit {
     fun tooltip(c: Canvas, x: Float, y: Float, w: Float, name: String, nameColour: Int, lines: List<TipLine>,
                 header: String? = null, alpha: Int = 255, scale: Float = 1f): RectF {
         val pad = 22f * scale
-        val tw = (w - 2f * pad).toInt()
+        // never a layout below 1 px wide (the 1549 crash: "Layout: -159 < 0" from a negative [w]); a box narrower than its padding
+        // draws its text cut, never throws
+        val tw = (w - 2f * pad).toInt().coerceAtLeast(1)
         val ph = bodyPaint(21f * scale, Color.rgb(128, 128, 128))
         val pn = TextPaint(bodyPaint(30f * scale, nameColour))
         val pl = TextPaint(bodyPaint(24f * scale))

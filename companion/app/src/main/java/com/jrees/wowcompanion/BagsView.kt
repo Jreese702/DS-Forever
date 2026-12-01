@@ -290,6 +290,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             const val DE_GAP = 10f
             const val DE_GOT_MS = 6000L  // bags-de1: the strip of what the loot gave shows this long
             const val WIDE_TIP_MAX = 680f  // the 16:9 layout: the tooltip's width at most in its own column
+            const val WIDE_TIP_MIN = 260f  // the 16:9 layout: a column narrower than this puts the tooltip beside the cursor instead
             /** the Y menu's rows: the add-on's names -> their words, and a finger's tap (bmvq 19 / 20 / 21; Compare by its prefix) */
             val MENU_WORDS = linkedMapOf("split" to "Split Stack", "bind" to "Bind to a Button", "compare" to "Compare", "destroy" to "Destroy")
             val MENU_TAP = mapOf("split" to 19, "bind" to 20, "compare" to COMPARE_TAP, "destroy" to 21)
@@ -487,15 +488,16 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
          */
         private fun place(cur: RectF, cmpScale: Float = 1f): Triple<Float, Float, Float> {
             // the 16:9 layout: the tooltip's own column right of the grid's page, the compare beside it there
+            // (the 1549 crash: a column too narrow for its own tooltip column gave a negative width: then beside the cursor instead)
             val wl = wideLeft()
             if (wl > 0f) {
                 val x0 = wl + 30f
                 val room = width - 24f - x0
                 val tw = minOf(WIDE_TIP_MAX, (room - 12f) / (1f + cmpScale))
-                return Triple(x0, tw, x0 + tw + 12f)
+                if (tw >= WIDE_TIP_MIN) return Triple(x0, tw, x0 + tw + 12f)
             }
             val half = width / 2f
-            val tw = (half - 30f) * 0.9f
+            val tw = maxOf(1f, (half - 30f) * 0.9f)
             val cw = tw * cmpScale
             val gap = 18f
             val right = cur.right + gap; val left = cur.left - gap - tw

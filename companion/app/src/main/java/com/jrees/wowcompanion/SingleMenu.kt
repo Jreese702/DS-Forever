@@ -51,6 +51,8 @@ object SingleMenu {
     const val COLUMN_H = 1080
     /** the bottom screen's width: the fallback's column, and a wide room's left column */
     const val PANEL_W = 1240
+    /** a wide room's right column at least this wide, or the room is not laid in its 16:9 layout ([Place.wideRoom]) */
+    const val WIDE_SIDE_MIN = 640
 
     /**
      * THE ROOMS WITH A 16:9 LAYOUT OF THEIR OWN. Pass 1: Bags - the grid on the left, the tooltip and its compare on the right, never
@@ -91,6 +93,12 @@ object SingleMenu {
     data class Place(val colW: Int, val colH: Int, val k: Float, val x: Float, val y: Float, val wide: Boolean) {
         /** where it is drawn on the screen (its [ROOM_H] high page) */
         val drawn: Box get() = Box(x, y, x + colW * k, y + ROOM_H * k)
+        /**
+         * the room's 16:9 layout fits: the bottom screen's page AND a column of [WIDE_SIDE_MIN] beside it (the 1549 crash: a DS menu box
+         * the layout editor made taller than wide laid the column 1075 px, less than the 1240 page, and Bags' tooltip column went
+         * negative). Else the room keeps its bottom-screen page form in the column (CompanionHost.menuWide)
+         */
+        val wideRoom: Boolean get() = wide && colW >= PANEL_W + WIDE_SIDE_MIN
     }
 
     fun place(r: Room, w: Int = BASE_W, h: Int = BASE_H): Place {
