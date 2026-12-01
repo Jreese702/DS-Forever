@@ -165,6 +165,20 @@ class GraphicsDriverTest {
         assertTrue(GraphicsDriver.TAG in StartupDiag.LOG_TAGS)
     }
 
+    // issues 646 / 639: the generic Adreno 7xx profile requests "System" (the phone's own driver); the vendor's driver loading is that
+    // request met, never "NOT the requested"; a Turnip request that loaded the vendor's driver is still flagged
+    @Test fun aSystemRequestThatLoadedTheVendorDriverIsMet() {
+        assertTrue(GraphicsDriver.sameDriver("System", GraphicsDriver.SYSTEM))
+        assertTrue(GraphicsDriver.sameDriver("Turnip-WoW-scheduler-test", "Turnip-WoW-scheduler-test"))
+        assertFalse(GraphicsDriver.sameDriver("Turnip-WoW-scheduler-test", GraphicsDriver.SYSTEM))
+        assertFalse(GraphicsDriver.sameDriver("System", "Turnip-WoW-scheduler-test"))
+        val l = GraphicsDriver.Launch(REC, "System", "", 1L)
+        val seen = GraphicsDriver.Loaded(GraphicsDriver.SYSTEM, null, "WowClassic.exe", 9_000L, 2)
+        assertEquals("Graphics driver loaded: ${GraphicsDriver.SYSTEM} (in WowClassic.exe, 9 s after Play)", GraphicsDriver.loadedLine(l, seen))
+        val turnip = GraphicsDriver.Loaded("Turnip-WoW-scheduler-test", null, "WowClassic.exe", 9_000L, 2)
+        assertTrue(GraphicsDriver.loadedLine(l, turnip).endsWith("; NOT the requested System"))
+    }
+
     @Test fun theSettingsRowAndItsRestart() {
         assertEquals(SettingsTabs.Group.GRAPHICS, SettingsTabs.Block.GRAPHICS_DRIVER.group)
         assertEquals(SettingsTabs.Tab.GENERAL, SettingsTabs.Block.GRAPHICS_DRIVER.tab)
