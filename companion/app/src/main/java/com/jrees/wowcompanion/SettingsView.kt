@@ -96,6 +96,12 @@ class SettingsView(context: Context, val onReload: () -> Unit) : View(context) {
     /** an add-on's own settings, on the bottom screen (Manners' / QuestTrail's): the host leaves Settings and asks the game to open them */
     var onAddonSettings: (ThirdPartyAddons.Addon) -> Unit = {}
         get() = hub?.onAddonSettings ?: field
+    /** an add-on's own tab of ours (AddonOpen): [addonCanOpen] = it can show now (its band's Open line shows); [onAddonOpen] = Open
+     *  pressed: the host leaves Settings for that room on that tab */
+    var addonCanOpen: (AddonOpen.Dest) -> Boolean = { false }
+        get() = hub?.addonCanOpen ?: field
+    var onAddonOpen: (AddonOpen.Dest) -> Unit = {}
+        get() = hub?.onAddonOpen ?: field
     /** General > Help > Support the Project (SupportLink): the host opens [url] in the browser as its other links; false = no browser */
     var onOpenUrl: (String) -> Boolean = { false }
         get() = hub?.onOpenUrl ?: field

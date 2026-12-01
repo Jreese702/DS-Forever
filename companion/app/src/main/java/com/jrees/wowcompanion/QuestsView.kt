@@ -299,6 +299,11 @@ class QuestsView(
         syncB(); invalidate()
     }
 
+    /** the row's tabs now (Quests, then Polestar while its tab can show): the labels, in order */
+    private fun tabLabels(): List<String> = if (psShows()) TAB_LABELS else TAB_LABELS.take(1)
+    /** L / R: the tab before / after ([d] -1 / 1) through every tab on the row, nothing past an end */
+    private fun stepTab(d: Int) { RoomTabRow.step(tab, tabLabels().size, d)?.let { switchTab(it) } }
+
     /** to tab [t] (0 Quests, 1 Polestar): landing on it opens it; the Polestar tab is entered on its shown step */
     private fun switchTab(t: Int) {
         if (t == 1 && !psShows()) return
@@ -832,13 +837,14 @@ class QuestsView(
         // pg1: the tab row and LB / RB (the Polestar tab shows); the Polestar tab's own presses
         val tabsOn = psShows()
         if (!tabsOn && (tab != 0 || onTabs)) { tab = 0; onTabs = false }
+        // L / R (and Left / Right on the row) step the tab before / after through ALL the row's tabs, no wrap (RoomTabRow.step)
         if (tabsOn && (k == DirectPadKeys.LB || k == DirectPadKeys.RB)) {
-            switchTab(if (k == DirectPadKeys.RB) 1 else 0); syncB(); invalidate(); return
+            stepTab(if (k == DirectPadKeys.RB) 1 else -1); syncB(); invalidate(); return
         }
         if (tabsOn && onTabs) {
             when (k) {
-                "PADDLEFT" -> switchTab(0)
-                "PADDRIGHT" -> switchTab(1)
+                "PADDLEFT" -> stepTab(-1)
+                "PADDRIGHT" -> stepTab(1)
                 "PADDDOWN", "PAD1" -> onTabs = false
                 "PAD2" -> leave(direct)
             }
@@ -982,13 +988,15 @@ class QuestsView(
     }
 
     /** pg1: the header as the tab row - [Quests n / max] [Polestar] - the room's note at the right; the cursor's gold arrows on the
-     *  highlighted tab while it is on the row (no L / R glyphs: the 10-07 ruling) */
+     *  highlighted tab while it is on the row. L and R on the row's outsides, always (the 15 Oct house rule, UiKit.tabEnds; the user,
+     *  2026-11-30: "After tabs like polestar get added to the quest room then there also needs to be the L and R glyphs at the top like
+     *  with other rooms"): [UiKit.TAB_END_W] is kept free at the row's left for L, and R stands after its last tab */
     private fun drawTabs(c: Canvas, w: Float, count: String?) {
         pFill.color = Theme.panel; c.drawRect(0f, 0f, w, HEADER, pFill)
         pFill.color = Theme.bronzeDim; c.drawRect(0f, HEADER - 1.5f, w, HEADER, pFill)
         val cp = UiKit.bodyPaint(22f, Theme.dim)
-        val labels = listOf("Quests", PolestarTab.TAB)
-        var x = 60f
+        val labels = tabLabels()
+        var x = UiKit.TAB_END_W + 8f
         for ((i, l) in labels.withIndex()) {
             val lp = UiKit.bodyPaint(28f, Color.WHITE)
             val extra = if (i == 0 && count != null) cp.measureText(count) + 16f else 0f
@@ -1007,6 +1015,7 @@ class QuestsView(
             tabHits.add(r to i)
             x += tw + UiKit.TAB_GAP_H                      // (room for the cursor's gold arrow between the two)
         }
+        if (tabHits.size > 1) UiKit.tabEnds(c, tabHits.first().first, tabHits.last().first)
     }
 
     private fun drawList(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float) {
@@ -1470,6 +1479,8 @@ class QuestsView(
     }
 
     companion object {
+        /** the row's tabs in order: Quests, then Polestar (its tab shows only while it can: [tabLabels]) */
+        val TAB_LABELS = listOf("Quests", PolestarTab.TAB)
         const val PRESS_MIN_MS = 160L   // a press stays visibly DOWN at least this long (Interact's)
         const val SHEET_RETRY_MS = 5_000L   // a missing POI sheet (the harvest still running) is looked for again this often
         const val LEAVE_GAP_MS = 120L   // the close, then the free (Map's MapRoomPad.GAP_MS): never two taps in the same instant
