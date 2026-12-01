@@ -383,6 +383,32 @@ object CastStripModel {
         return Box(x, y0, x + s, y0 + s)
     }
 
+    // ---------------------------------------------------------------- the vision's corner clusters (SingleVision, proposed: mockups only)
+
+    /** THE 2 x 2 CLUSTER (single screen mode, the user's pick 2026-12-01: "two 2x2 tap to cast cluster grids that is just the tap to cast
+     *  bar but instead its 2x2 buttons in the corners"): a split half's four slots ([half] 1 = slots 1-4, 2 = slots 5-8, Movable Home
+     *  P2's halves) in reading order - the half's first two on top, its last two under them. The slots' index in the bar ([SLOTS]) */
+    fun gridSlots(half: Int): List<Int> = if (half == 2) (VISIBLE until SLOTS).toList() else (0 until VISIBLE).toList()
+
+    /** slot [i]'s box (0..7, one of [half]'s) inside a cluster [bw] x [bh]: the 2 x 2 grid, [PAD] in from the edge and [GAP] apart, the
+     *  slots square and as big as the cluster lets them */
+    fun gridBox(half: Int, i: Int, bw: Float, bh: Float): Box {
+        val j = gridSlots(half).indexOf(i).coerceAtLeast(0)
+        val s = minOf(bw - 2 * GRID_PAD - GAP, bh - 2 * GRID_PAD - GAP) / 2f
+        val x0 = (bw - (2 * s + GAP)) / 2f; val y0 = (bh - (2 * s + GAP)) / 2f
+        val x = x0 + (j % 2) * (s + GAP); val y = y0 + (j / 2) * (s + GAP)
+        return Box(x, y, x + s, y + s)
+    }
+
+    /** the slot under a finger at [x], [y] in a [half]'s cluster (the slot's square and half a [GAP] round it); -1 = none */
+    fun gridAt(half: Int, x: Float, y: Float, bw: Float, bh: Float): Int {
+        val m = GAP / 2f
+        return gridSlots(half).firstOrNull { val b = gridBox(half, it, bw, bh); x >= b.l - m && x <= b.r + m && y >= b.t - m && y <= b.b + m } ?: -1
+    }
+
+    /** the cluster's inside edge (the plate's ink edge and a breath) */
+    const val GRID_PAD = 8f
+
     /** cb5: the strip's window across (the slots are clipped to it): the well inside its ring edge */
     fun window(bw: Float): Pair<Float, Float> = PAD / 2f to bw - PAD / 2f
 

@@ -1,4 +1,4 @@
-# Single screen mode: the top-screen vision (proposed, for approval)
+# Single screen mode: the top-screen vision (proposed, for approval; second pass)
 
 The user, 2026-11-30, on test 1549: "Right now my main issue with the single screen mode is when you reuse things that were
 specifically meant to fit in the bottom screen without adjusting on the top screen. Things like the background opacity, or dynamic
@@ -6,9 +6,19 @@ sizing of text. Or like the home row bar, it just doesn't make sense nor look go
 home menu it looks good but the controller needs to fade out in the background. It needs a complete full vision that works together
 like the ds mode does".
 
-This is the design, not the build. The tokens are in `SingleVision.kt`. The mockups use the real views, with `SingleVision.on`
-switched on in the tests only (`SingleVisionShotsTest`, `tools/render_single_vision.py`). The sheet is at
-`C:/dsf-work/r1550-shots/single-polish/vision_sheet.png`. Nothing changes in the shipped app until the user approves.
+His picks on the first sheet, 2026-12-01:
+1. The home row bar gives way to the **swirl hub**: one round button that opens a ring of the home shortcuts, at the **bottom centre**.
+2. Instead of the two corner buttons: "two 2x2 tap to cast cluster grids that is just the tap to cast bar but instead its 2x2 buttons
+   in the corners makes more sense".
+3. When a menu opens, the Wings **fade out** (not lift).
+4. Dim behind a menu 0.30, behind a room 0.40; our controller steps back (30 % / 18 %); 180 ms fades; no blur.
+5. The layout editor's text size: three steps (Small / Medium / Large) tied to the type scale.
+6. His saved layout: "no prompt needed we just need to find a good default". One baked default, no offer prompt.
+
+This is the design, not the build. The tokens are in `SingleVision.kt`. The mockups use the real views with `SingleVision.on` switched
+on in the tests only (`SingleVisionShotsTest`, `tools/render_single_vision.py`). The sheet is at
+`C:/dsf-work/r1550-shots/single-polish2/vision_sheet2.png` (the first one: `C:/dsf-work/r1550-shots/single-polish/vision_sheet.png`).
+Nothing changes in the shipped app until the user approves.
 
 ## 1. Audit: what single mode borrows from the bottom screen
 
@@ -39,177 +49,172 @@ In short:
 
 ## 2. The design system
 
-### Surfaces
+### Surfaces: every opacity over the game
 
-| Level | Alpha (over the game) | Used for |
+One tint, rgb(12, 10, 8), warm near-black, at four levels. Nothing else of ours draws a ground over the game.
+
+| Level | Alpha | Used for |
 |---|---|---|
-| GLASS | 84 (33 %) | Every play dock: chat, party list, quest card, tap-to-cast bar |
-| PLATE | 120 | A row inside a dock: a party member's plate, a chat notice |
-| SHEET | 200 | Short-lived plates: the hint plate, hold to talk's pop-up |
-| SOLID | 242 | A takeover: the DS menu stage with a room on it |
+| GLASS | 84 (33 %) | Every play dock: chat, party list, quest card; the two cast clusters' plates |
+| PLATE | 120 | A row inside a dock (a party member's plate, a chat notice); the editor's unlit text steps |
+| SHEET | 200 | Short-lived plates (the hint plate, hold to talk's pop-up); the swirl hub's ground disc; the layout editor's panel |
+| SOLID | 242 | A takeover: the DS menu's stage with a room on it |
 
-- **Tint:** one tint, rgb(12, 10, 8), warm near-black.
-- **Corner:** one radius, 12 px (SingleType.R), for every plate, well, stage and zoom box.
-- **Edge:** one ink edge. A 2 px dark outline (alpha 170) with a 1 px warm gold hairline inside it (alpha 80). This is the ink line of our
-  top HUD; the Wings and the top cast bar already use dark outlines and gold. The metal `ring_square` is not used on the top screen.
-- **Text:** words over glass get a soft shadow (radius 4, dy 1.5).
-- **Map:** the map keeps its own picture inside the same ink edge.
-- **Blur:** none in this pass. Android's cross-window blur is not on every device and costs GPU on the Thor. It is listed as a decision.
+Per surface:
 
-### Type
-
-- Exactly SingleType's three sizes: **TITLE 30, BODY 26, SMALL 22** px at 1080 lines.
-- No auto-fit, shrink-to-fit or height scaling on the top screen. A long line is cut with an ellipsis; a long list shows fewer rows or
-  scrolls.
-- Explore (out of combat) uses BODY for chat lines, party names and quest objectives. Combat uses SMALL for the chat and the folded quest
-  title. The party list stays BODY, because it is what you read in a fight.
-- The editor's text control steps between the three sizes (`SingleVision.nearest`) instead of a free 0.5x to 2x multiplier.
-
-### Layout (1920 x 1080, 16 px from the edges, every edge on the 8 px grid)
-
-This keeps the user's corners and sizes: chat on the left, map and quest top right, party top left, corner buttons bottom left and right,
-no Nintendo bar. File: `docs/single_vision_layout.json` (the editor's export format).
-
-| Piece | Explore (Home) | Combat | Theirs (1549, Home / Combat) |
+| Surface | Fill | Edge | Notes |
 |---|---|---|---|
-| Party | 16, 16, 440 x 240 (the whole party, 4 rows) | 16, 16, 440 x 320 (the fight rows are taller) | 440 x 140, cutting the list after 2 rows / same |
-| Map | 1536, 16, 368 x 320 | 1576, 16, 328 x 272 | same / same |
-| Quest card | 1536, 344, 368 x 112 (its own height, 108) | 1576, 296, 328 x 88 (folded) | 1536, 328 (on the map) / 1568, 288, 336 wide |
-| Chat | 16, 704, 376 x 264, 26 px | 16, 600, 328 x 168, 22 px | 16, 696, 376 x 264, 24 px / 16, 600, 328 x 168, 22 px |
-| Tap-to-cast bar | 112, 976, 304 x 88, beside its button | same | 16, 784, 320 x 280, over the chat / 16, 832, 264 x 232 |
-| Cast button (left) | 16, 976, 88 x 88 | same | 16, 992, 72 / the rule's 72 |
-| Swirl button (right) | 1816, 976, 88 x 88 | same | 904, 952, 112 (centre, on the row) / 920, 992, 72 |
-| Home row | gone (see 4) | gone | 408, 1016, 1096 x 48 |
-| DS menu stage | 480, 40, 960 x 720 for a page room; 16, 40, 1888 x 720 for a 16:9 room (Bags, Character, Spellbook) and the map | same | 568, 40, 824 x 720 / 464, 80, 952 x 752 |
-| Wings | spread -128 (theirs), lift -40 | 0 / 0 | spread -128, lift -88 / 0 / 0 |
+| Chat, party list, quest card | GLASS | ink edge | the quest dock hugs its card (no empty plate under one objective) |
+| Map | its own picture | ink edge | |
+| Cast clusters | GLASS plate; each slot a dark disc (Theme.ink, 230) | the plate's ink edge; each slot the round `cast/frame_circle` ring | |
+| Swirl hub | SHEET disc | ink edge; the gold XP ring (6 px) inside it | the swirl art itself is Strip's disc |
+| Hint plate | SHEET | ink edge | |
+| Layout editor panel | SHEET | ink edge | |
+| DS menu stage | SOLID | ink edge | the row's discs as shipped |
+| Game dim | black at 0 / 0.30 / 0.40 | | see States |
 
-Notes on the layout:
-- **What changed from theirs:**
-  - the quest card no longer runs into the map;
-  - the cast bar no longer covers the chat;
-  - the corner buttons match;
-  - text is 26 / 22 only;
-  - map and quest share one column in each tab.
-- **Combat as a calm Home:**
-  - every piece keeps its anchored edges (right column right, left column left, the buttons on one foot line);
-  - pieces only shrink;
-  - nothing crosses the screen.
-- **The Wings:**
-  - Home keeps the user's pull-in (-128). The saved setting is lift -88, which moves the Wings *down*, not up.
-  - The proposal lifts them to -40, putting their middle on the fight spot's line (about y 911 vs 913).
-  - Entering a fight then only spreads and grows them; there is no vertical jump.
-- **The DS menu stage:**
-  - A page room uses a 960 x 720 box, centred. That is close to the user's own Combat stage (952 x 752), and it is the narrowest box
-    in which a fallback room (1240 x 0.744 = 923 px) fits.
-  - A 16:9 room (Bags, Character, the Spellbook) and the zoomed map keep the same top and foot but use the full width.
-  - It is the same in both tabs.
-- **Found while rendering:** with the user's saved stage (824 wide), Bags' 16:9 page is narrower than its own grid column. Its tooltip
-  column's width goes negative, and `StaticLayout` throws (`Layout: -159 < 0`, from `UiKit.tooltip` via `BagsView.CtlLayer`).
-  - On the device that is a crash when opening Bags with this layout.
-  - The build pass must give a 16:9 room a minimum stage width, or fall back to the plain page.
-- **Room text:** every room on the stage is drawn at the stage's scale (720 high: k 0.744), so its 26 px body reads at 19 px. The Chat
-  room's log (15 sp) reads smaller still. This is the remaining type issue. The rooms' own 16:9 passes, one room at a time, are where it
-  gets fixed; the docks and the menu row are already on the scale.
+- **Corner:** one radius, 12 px, for every plate, well, stage and zoom box. Slots and the hub are round.
+- **Edge (the ink edge):** a 2 px dark outline (alpha 170) with a 1 px warm gold hairline inside it (alpha 80). No metal `ring_square`
+  and no bronze stroke on the top screen.
+- **Words over glass:** a soft shadow (radius 4, dy 1.5).
+- **Blur:** none (the user's pick).
 
-### States
+### Type: three sizes, no auto-fit
 
-| State | Game dim | Controller (Wings + corner buttons) | Docks | Comes in |
-|---|---|---|---|---|
-| Explore | 0 | 100 % | shown, Explore boxes | glide 200 ms from Combat |
-| Combat | 0 | 100 % | shown, Combat boxes; red edge flash; B on the swirl is red | glide 240 ms |
-| Home menu open | 0.30 | 30 %, softened | fade out 140 ms | the row rises out of the swirl button (200 ms) |
-| A room open | 0.40 | 18 % | gone | unfolds from its disc on the row (240 ms) |
-| Chat zoom | 0.40 | 18 % | the chat grows; the others fade | the chat's own box -> the stage (240 ms), the pane picture hands over to the room between 35 % and 80 % |
-| Map zoom | 0.40 | 18 % | the map grows; the others fade | the map's own box -> the stage, the map itself, wide |
+- Exactly **TITLE 30, BODY 26, SMALL 22** px at 1080 lines. Nothing between, nothing smaller.
+- No auto-fit, shrink-to-fit or height scaling on the top screen. A long line is cut with an ellipsis; a long list shows fewer rows
+  or scrolls. That covers the hint plate (one size, 26) and the editor's controls line (22; it was 17 shrinking to 11).
+- Explore: BODY for chat lines, party names and quest objectives. Combat: SMALL for the chat and the folded quest card; the party list
+  stays BODY. The DS menu's labels are TITLE.
+- The breath bar's 17 px label belongs to the game's bar art, so it is left alone.
 
-- Every state goes back the way it came, using the close times.
-- The dim and the controller fade run together, 180 ms both ways.
-- No piece pops: a piece that appears fades in where it stands (160 ms), or slides / grows from its source box.
-- The shipped 0.55 dim becomes 0.30 for the menu and 0.40 for rooms. The menu reads as being *over* the game, not replacing it.
+### The editor's text control
 
-### Motion: one language, the bottom screen's
+- Three steps, **Small 22 / Medium 26 / Large 30** (`SingleVision.TextStep`): a row of three chips in the editor's panel, each written
+  at its own size, the picked piece's step lit gold. L3 / R3 step down / up (held at the ends). The "Text -" and "Text +" buttons go.
+- A saved free size lands on its nearest step; exactly halfway goes up (the user's 24 px chat becomes Medium).
+- A piece with no text of its own (map, clusters, swirl) shows the chips dimmed.
 
-| Use | Time | Notes |
-|---|---|---|
-| Curve | — | `Motion.curve()` (0.4, 0, 0.2, 1) for everything |
-| Opening (zoom, unfold, slide-out) | 240 ms | MODULE_OPEN |
-| Closing | 200 ms | MODULE_CLOSE |
-| Fade in / out | 160 / 140 ms | |
-| Dim and controller fade | 180 ms | |
-| Combat glide | 240 in, 200 out | |
-| Stagger between neighbours | 12 ms | |
+## 3. Layout (1920 x 1080; 16 px from the edges; every edge on the 8 px grid)
 
-- **Zooms** always start from the piece's *own current box* (`SingleDocks.boxNow`). They end on the box where the room is actually drawn,
-  which is the DS menu stage. One scale, bottom-left anchored (`SingleFade.zoomFit`), clipped to the 12 px corner. They carry the pane's
-  own picture until it hands over, as `CompanionHost.glideInto` does on the bottom screen.
+File: `docs/single_vision_layout.json` (the editor's export format). `cast` is the left cluster; `cast_r` is a new key for the right
+cluster (the build adds it as a piece the editor can reach); `btn_r` is the swirl hub; `btn_l` and `row` are gone.
 
-## 3. The controller behind the Home menu
+| Piece | Explore (Home) | Combat | Theirs (1549, Home) |
+|---|---|---|---|
+| Party | 16, 16, 440 x 240 | 16, 16, 440 x 320 | 440 x 140 |
+| Map | 1536, 16, 368 x 320 | 1576, 16, 328 x 272 | same |
+| Quest card | 1536, 344, 368 x 112, 26 px | 1576, 296, 328 x 88, 22 px | 1536, 328, 368 x 200, 23 px |
+| Chat | 16, 608, 376 x 264, 26 px | 16, 600, 328 x 168, 22 px | 16, 696, 376 x 264, 24 px |
+| Cast cluster, left (slots 1-4) | 16, 888, 176 x 176 | same | (the bar: 16, 784, 320 x 280) |
+| Cast cluster, right (slots 5-8) | 1728, 888, 176 x 176 | same | none |
+| Swirl hub | 912, 968, 96 x 96 (bottom centre) | same | 904, 952, 112 |
+| Cast button / home row | gone | gone | 16, 992, 72 / 408, 1016, 1096 x 48 |
+| DS menu stage | 480, 40, 960 x 720 (a 16:9 room: 16, 40, 1888 x 720) | same | 568, 40, 824 x 720 |
+| Wings | spread -128, lift -40 | spread -32, lift 0 | -128 / -88; 0 / 0 |
 
-- When the menu (or a room, or a zoom) opens, the Wings and our two corner buttons step back: alpha 0.30 (0.18 for a room) and slightly
-  softened. The game dims to 0.30.
-- On close they come back in the same 180 ms.
-- The corner buttons are ours, so the app fades them directly.
-- The Wings are the add-on's. The add-on already has a dip: `NB.TOP.DIP` 0.35, used when its own top chat is up (ActionBar `NB.topApply`).
-  It needs one page-4 code from the app (free codes: 2-10, 15, 28-37) to say "a menu is up". That is a small PadMap / ActionBar change.
-  It does not touch the casting-outline code.
+- The chat ends 16 px above the left cluster in both tabs. The clusters keep 40 px or more from the Wings; Combat's spread -32 buys
+  that (at 0 the Wings' outer edges reach x 200 / 1720, 8 px from the clusters).
+- The swirl's middle is the DS menu hub's x (960). The hub sits 48 px higher (y 968 vs 1016) and grows from 96 to 168 as the ring
+  rises, so the ring opens out of the button itself.
+- At the bottom centre the swirl overlaps Party mode's Hub rows under the HUD when those show (the same spot as in 1549). See open questions.
 
-## 4. The home row: three top-screen replacements
+## 4. The cast clusters
 
-All three use the same round room pictures: the bar's own `ricon_*` art on a glass disc with the ink edge, with no squares. The XP track
-becomes a round gauge.
+- **What they are:** the tap-to-cast bar's own 8 slots as its two split halves (Movable Home P2's `splitHalf` 1 and 2), each laid as a
+  2 x 2 grid (`CastStripModel.gridBox`). Slots 1-4 bottom left, 5-8 bottom right, reading order (1 2 over 3 4; 5 6 over 7 8).
+- **Unchanged from the bar:**
+  - the same `castbar` cells and taps (one tap = slot index 0..7 through TapBridge);
+  - the fight and party layers (`shownSlot`) and the Controller room's Cast bar tab for assigning them;
+  - item counts and rank badges;
+  - the cooldown sweep, with seconds for 2 s or more and none for the GCD;
+  - the shades (grey unusable, red out of range, blue not enough power);
+  - the gold cast outline while a cast runs, the red refused flash, the press dip.
+- **What changes:** round slots, 76 px, 8 px apart, 8 px in from a 176 px GLASS plate; the outline, the flash and the sweep follow the
+  circle. No scrolling and no edge arrows (a cluster shows all four of its slots).
+- **Settings:** single mode always lays the clusters; the bar's side setting (Left / Right / Both / Off) is a bottom-screen setting and
+  does not move them. Its "In combat: Hide" is honoured (the clusters fade out in a fight, 140 ms) unless Party mode keeps them, as the
+  bar does now.
 
-1. **Swirl hub (recommended).**
-   - No resting row at all. The swirl button carries a thin gold XP ring.
-   - A tap or D-pad Down raises the DS menu's row straight out of the swirl button (the frames are on the sheet).
-   - The resting row and the DS menu become one object, so there are no two versions of the same bar. The bottom centre stays free for
-     the Wings and the HUD.
-2. **Slim dock.** Out of fights, a glass dock 88 px tall grows left out of the swirl along the bottom edge. Its round icons are 64 px
-   with a 76 px step, and the XP shows as a hairline on its top. It slides back into the swirl when a fight starts.
-3. **Corner arc.** The rooms stand on a quarter arc (radius 460; twelve rooms need that much room at 64 px each) round the swirl, out of fights or on a tap, with the XP ring on the
-   swirl. It is quick for a finger, but it covers more of the bottom-right of the game.
+## 5. The swirl hub and its ring
 
-Why 1:
-- The user's own layout moved the swirl to the middle of the row: he was rebuilding the bottom screen's bar, whose middle *is* the
-  swirl.
-- On the top screen the DS menu's row already is that bar: the same swirl in the middle, the same round rooms. It rises from where the
-  swirl sits.
-- Option 1 keeps one bar, made for the top screen, with nothing parked over the game.
+- At rest: one 96 px round button at the bottom centre, Strip's swirl on a SHEET disc, the XP track as a gold ring round it.
+- A tap on it, D-pad Down or Home opens the **ring**: the DS menu's row (the home shortcuts in the user's bar order, the swirl in the
+  middle, the lit room's name under it) rising out of the button (`SingleMenu.riseFrom` with the swirl's box), 200 ms. There is one bar
+  on the top screen: the resting button and the menu's hub are the same object.
+- In a fight the ring opens the same way; the edges pulse red and the swirl carries B (B goes straight back to the game), as shipped.
 
-## 5. Decisions for the user
+## 6. States
 
-1. **Home row:**
-   - (a) swirl hub (recommended);
-   - (b) slim dock;
-   - (c) corner arc.
-2. **Swirl button place:**
-   - (a) bottom-right corner, matching the cast button (recommended);
-   - (b) bottom centre, as saved in 1549.
-3. **Corner button size:**
-   - (a) both 88 (recommended);
-   - (b) both 112, the swirl's saved size;
-   - (c) 72 / 112 as saved.
-4. **Wings out of combat:**
-   - (a) on the fight's line, lift -40 (recommended);
-   - (b) as saved, lift -88, which is lower.
-5. **Dim behind the menu:**
-   - (a) 0.30 menu / 0.40 room (recommended);
-   - (b) keep 0.55.
-6. **Background blur behind docks and menus:**
-   - (a) none, tint only (recommended);
-   - (b) window blur where the device supports it.
-7. **Editor text control:**
-   - (a) three steps, TITLE / BODY / SMALL (recommended);
-   - (b) keep the free multiplier.
-8. **The user's Thor:**
-   - (a) offer "Use the new default" once in the editor (recommended);
-   - (b) keep their saved layout until they press Reset on each tab.
+| State | Game dim | Wings | Our clusters | Docks | Comes in |
+|---|---|---|---|---|---|
+| Explore | 0 | 100 % | 100 % | Explore boxes | glide 200 ms from Combat |
+| Combat | 0 | 100 % | 100 % (or Hide in combat) | Combat boxes | glide 240 ms |
+| Ring / Home menu | 0.30 | **0, faded out** | 30 %, scale 0.96 | fade out 140 ms | the ring rises out of the swirl, 200 ms |
+| Ring in a fight | 0.30 + red edges | 0 | 30 % | fade out | the same; the swirl carries B |
+| A room | 0.40 | 0 | 18 %, scale 0.96 | gone | unfolds from its disc, 240 ms |
+| Chat / map zoom | 0.40 | 0 | 18 % | the piece grows, the others fade | from the piece's own box to the stage, 240 ms |
 
-## 6. What the build pass will do (after approval)
+- The dim, the Wings' fade and the clusters' step back run together, **180 ms** both ways, on `Motion.curve()`.
+- No blur. No piece pops: a piece fades in where it stands (160 ms) or grows from its source box.
+- **The Wings' fade needs one new app -> add-on page-4 code** ("a menu is up"). Free on 1550: 2-10, 15, 28-37
+  (`SingleVision.WINGS_FADE_FREE`). It is not assigned here; the build picks one. The add-on fades `NB.top` to 0 through its existing
+  `NB.TOP.DIP` path and back when the code clears. It does not touch the casting-outline code.
+
+### Motion
+
+| Use | Time |
+|---|---|
+| Curve | `Motion.curve()` (0.4, 0, 0.2, 1) for everything |
+| Opening (unfold, zoom) | 240 ms; the ring's rise 200 ms |
+| Closing | 200 ms |
+| Fade in / out | 160 / 140 ms |
+| Dim, Wings, clusters | 180 ms |
+| Combat glide | 240 in, 200 out |
+| Stagger between neighbours | 12 ms |
+
+## 7. The baked default (no prompt)
+
+- `single_layout_default.json` = `docs/single_vision_layout.json` as approved. It is the rule's layout for everyone; there is no
+  "use the new default" offer.
+- From the user's 1549 layout it keeps: the chat bottom left at his 376 x 264, the map at his exact boxes (both tabs), the party top
+  left, his combat chat and map, Home's Wings spread -128, the swirl at the bottom centre.
+- It changes: the party list tall enough for 4 rows; the quest card under the map in one column, hugging its card; the chat 88 px
+  higher to sit over the left cluster; text on the scale (24 -> 26, 23 -> 26, 21 -> 22); the cluster corners; the stage 960 wide;
+  Home's Wings lift -40 (his -88 sits lower); Combat's Wings spread -32.
+- A player who saved a layout keeps it, migrated once: the `cast` and `btn_l` boxes become the clusters' default boxes (the old bar's
+  box is no 2 x 2 shape), `row` is dropped, text multipliers snap to their nearest step.
+
+## 8. What the build pass will do (after approval)
 
 - Switch `SingleVision.on` for single mode, then remove the flag.
-- Hug the quest dock to its card (`dockQuestH`).
-- Wire the home row choice and fade the controller (the corner buttons, plus one add-on page-4 code for the Wings).
-- Point the chat and map zooms at the stage box, with the pane picture handing over.
-- Snap the editor's text to the scale.
-- Bake `single_layout_default.json` from the approved layout.
-- Tests: no overlaps, grid, type scale, and zoom origin. `SingleVisionShotsTest.theProposedLayoutIsTidy` already checks the layout file.
+- Lend two CastStripViews (split halves, `grid`, `glass`) to two cluster windows; add `CAST_R` to `SingleLayout.Part`; retire BTN_L and
+  the ROW window in single mode.
+- The swirl hub window at the bottom centre; the ring = the DS menu's RISE from its box.
+- The Wings' page-4 fade code in PadMap / ActionBar; the clusters' 30 % / 18 % fade; dims 0.30 / 0.40.
+- Editor: the text steps, the right cluster as a piece, no "Text -" / "Text +".
+- Bake the default; migrate saved layouts.
+- Tests: `SingleVisionShotsTest.theProposedLayoutIsTidy` (grid, edges, 8 px apart, HUD clear, the picks' boxes); `SingleVisionTest`
+  (tokens, the 2 x 2 grid and its hit test, the steps, the Wings' fade).
+- From the first pass: with an 824 px stage, Bags' 16:9 page throws in `UiKit.tooltip`. The default's 960 stage avoids it, but a saved
+  narrow stage still needs a minimum width.
+
+## 9. Decisions beyond the user's picks (to ask as options)
+
+1. Cluster slot order: (a) reading order, 1 2 / 3 4 and 5 6 / 7 8 (drawn); (b) the right cluster mirrored, slot 5 nearest the corner.
+2. Cluster ground: (a) one GLASS plate behind the four (drawn); (b) no plate, four floating round slots.
+3. Cluster size: (a) 176 px with 76 px slots (drawn); (b) 200 px with 88 px slots (the chat moves up 24 px).
+4. Combat Wings: (a) spread -32, 40 px from the clusters (drawn); (b) the add-on's own 0, 8 px from them.
+5. Swirl hub size: (a) 96 (drawn); (b) his saved 112.
+6. Clusters in a fight: (a) follow the bar's "In combat" setting (drawn shown); (b) always shown in single mode.
+7. The ring's shape: (a) the DS menu row as shipped, a shallow arc (drawn); (b) a tighter half ring round the swirl.
+8. Saved layouts: (a) migrate once as in section 7; (b) reset single mode's layout to the new default on update.
+
+## 10. Open questions
+
+- The bottom-centre swirl sits on Party mode's Hub rows under the HUD (the blue schematic rows in the mockups). Lift the rows, split
+  them round the swirl, or accept the overlap he already had in 1549?
+- The swirl's red art is not in the art root the mockups render from, so panel 6 shows the gold cursor ring with the B glyph. On the
+  device it flows red as shipped.
+- In the round slots the spell icon's own square border still shows inside the ring (panel 7). The build can inset the icon further
+  or mask its border.

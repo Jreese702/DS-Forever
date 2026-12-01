@@ -58,13 +58,40 @@ object SingleVision {
         State.ROOM, State.CHAT_ZOOM, State.MAP_ZOOM -> 0.40f
     }
 
-    /** the controller (the add-on's Wings and our two corner buttons): its alpha in [s], and its scale (a soft step back) */
+    /** OUR controller pieces (the two cast clusters; the user's picks 2026-12-01): their alpha in [s], and their scale (a soft step back).
+     *  The swirl is not among them: it becomes the menu's hub */
     fun controllerAlpha(s: State): Float = when (s) {
         State.EXPLORE, State.COMBAT -> 1f
         State.HOME_MENU -> 0.30f
         State.ROOM, State.CHAT_ZOOM, State.MAP_ZOOM -> 0.18f
     }
     fun controllerScale(s: State): Float = if (controllerAlpha(s) < 1f) 0.96f else 1f
+
+    /** THE WINGS (the add-on's top action bar; the user's pick 2026-12-01: they FADE OUT when a menu opens, not lift): 1 in play, 0 under
+     *  any menu, room or zoom, over [DIM_MS] both ways. The build sends it as one new app -> add-on page-4 code ("a menu is up"), picked
+     *  then from the free ones ([WINGS_FADE_FREE]); the add-on fades NB.top's alpha on it (its own NB.TOP.DIP path, to 0) */
+    fun wingsAlpha(s: State): Float = if (s == State.EXPLORE || s == State.COMBAT) 1f else 0f
+    /** the free page-4 codes on 1550 (none assigned yet: the build picks one) */
+    val WINGS_FADE_FREE = (2..10).toList() + 15 + (28..37).toList()
+
+    /** THE CORNER CLUSTERS (the user's pick 2026-12-01, replacing the two corner buttons and the tap-to-cast bar's row): the bar's 8
+     *  slots as two 2 x 2 grids, slots 1-4 bottom left, 5-8 bottom right (CastStripModel.gridBox: Movable Home P2's split halves);
+     *  [CLUSTER] px square, [CLUSTER_SLOT] px round slots; on the 16 px edge, on the 8 px grid */
+    const val CLUSTER = 176
+    const val CLUSTER_SLOT = 76
+    val CLUSTER_L = SinglePlayLayout.Box(16, 1064 - CLUSTER, 16 + CLUSTER, 1064)
+    val CLUSTER_R = SinglePlayLayout.Box(1904 - CLUSTER, 1064 - CLUSTER, 1904, 1064)
+    /** THE SWIRL HUB (the user's pick: the home row gives way to one round button at the BOTTOM CENTRE that opens the ring of the home
+     *  shortcuts - the DS menu's row rising out of it); its gold XP ring round it */
+    const val SWIRL = 96
+    val SWIRL_BOX = SinglePlayLayout.Box(960 - SWIRL / 2, 1064 - SWIRL, 960 + SWIRL / 2, 1064)
+
+    /** THE EDITOR'S TEXT CONTROL (the user's pick: three steps tied to the type scale, no free multiplier) */
+    enum class TextStep(val label: String, val px: Float) { SMALL("Small", SingleType.SMALL), MEDIUM("Medium", SingleType.BODY), LARGE("Large", SingleType.TITLE) }
+    /** the step nearest [px] (a saved free size lands on its nearest step; halfway goes to the larger) */
+    fun step(px: Float): TextStep = TextStep.values().minWithOrNull(compareBy<TextStep>({ kotlin.math.abs(it.px - px) }, { -it.px }))!!   // a tie goes up (24 -> Medium)
+    /** L3 / R3 (or a tap on the next step): one step down / up, held at the ends */
+    fun stepBy(s: TextStep, d: Int): TextStep = TextStep.values()[(s.ordinal + d).coerceIn(0, TextStep.values().size - 1)]
 
     /** the docks (map, quest card, chat, party list) in [s]: shown, or faded out (a menu, a room or a zoom stands over them) */
     fun docksShown(s: State): Boolean = s == State.EXPLORE || s == State.COMBAT
