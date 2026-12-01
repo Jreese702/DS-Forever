@@ -170,6 +170,45 @@ class SmartYModelTest {
         assertNull(SmartYModel.addKindTaps(mage, "revive"))
     }
 
+    /** m212 (the user: "On smart y food and water i want to be able to adjust the % missing"): each of Food / Water carries its own
+     *  "% missing" (10 - 90 in steps of 10, 20 by default = the old "< 80%"); set by the row's pick, the level op (Or's cell 28 on a
+     *  Food / Water row) and the value's select cell (sel0 + pct / 10 - 1); the add-on keeps it per character with the list */
+    @Test fun missThresholds() {
+        val ops12 = """{"remove":24,"up":25,"down":26,"add":27,"addor":28,"out":29,"level":28}"""
+        val j = JSONObject(v2.toString()).put("ops", JSONObject(ops12))
+            .put("rows", org.json.JSONArray("""[{"k":"drink","ids":[]},{"k":"buff","ids":[1459]},{"k":"food","ids":[]}]"""))
+            .put("miss", JSONObject("""{"food":30,"drink":20}"""))
+        val d = SmartYModel.parse(j)!!
+        assertEquals(mapOf("food" to 30, "drink" to 20), d.miss)
+        assertEquals(30, SmartYModel.miss(d, "food"))
+        assertEquals(20, SmartYModel.miss(d, "drink"))
+        assertNull(SmartYModel.miss(d, "fire"))
+        assertEquals("at 30% missing", SmartYModel.missTag(30))
+        // the taps: the row's pick, the level op, the value's select cell
+        assertEquals(listOf("gamemenu" to 10, "gamemenu" to 28, "gamemenu" to 11), SmartYModel.levelTaps(d, 2, 40))  // Food (3rd): 40 %
+        assertEquals(listOf("gamemenu" to 8, "gamemenu" to 28, "gamemenu" to 8), SmartYModel.levelTaps(d, 0, 10))    // Water: 10 %
+        assertEquals(listOf("gamemenu" to 8, "gamemenu" to 28, "gamemenu" to 16), SmartYModel.levelTaps(d, 0, 90))   // 90 %
+        assertNull(SmartYModel.levelTaps(d, 1, 30))                           // a buff row: none
+        assertNull(SmartYModel.levelTaps(d, 0, 100))                          // out of range
+        assertNull(SmartYModel.levelTaps(d, 0, 0))
+        assertNull(SmartYModel.levelTaps(d, 0, 25))                           // not a step
+        // the steps: 10 a press, stopping at the ends
+        assertEquals(30, SmartYModel.stepMiss(20, +1))
+        assertEquals(10, SmartYModel.stepMiss(20, -1))
+        assertNull(SmartYModel.stepMiss(90, +1))
+        assertNull(SmartYModel.stepMiss(10, -1))
+        // a bad value from the add-on: dropped (the row shows the default the add-on uses)
+        val bad = SmartYModel.parse(JSONObject(j.toString()).put("miss", JSONObject("""{"food":35,"drink":100}""")))!!
+        assertEquals(20, SmartYModel.miss(bad, "food"))
+        assertEquals(20, SmartYModel.miss(bad, "drink"))
+        // an add-on before m212 (no miss / no level op): no control, the old tag
+        assertNull(SmartYModel.miss(typed, "food"))
+        assertNull(SmartYModel.levelTaps(typed, 1, 30))
+        val noOp = SmartYModel.parse(JSONObject(j.toString()).put("ops", JSONObject(ops)))!!
+        assertNull(SmartYModel.miss(noOp, "food"))
+        assertEquals("< 80%", SmartYModel.kindTag("food"))
+    }
+
     /** m190: Y's pick of the fire row keeps its kind on its way through the padmap */
     @Test fun firePickKeepsItsKind() {
         val msg = JSONObject("""{"type":"padmap","v":"m190","m":{"smarty":{"id":7353,"n":"Cozy Fire","i":135805,"k":"fire"}}}""")

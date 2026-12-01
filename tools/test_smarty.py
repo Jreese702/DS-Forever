@@ -660,7 +660,10 @@ check(got.endswith("false:already on the list"), "Add Food when it is there: ref
 TR.execute('setRows({ { k = "drink" } }, false)')
 check(TR.eval('taps(27, 8)').startswith("drink,food true"), "Add then select cell + 0: Food back (at the end)", "")
 check(TR.eval('taps(27, 10)').endswith("false:Manners is not installed"), "Add Manners while it is not installed: refused", "")
-check(TR.eval('taps(8, 28)').endswith("false:not a buff row"), "Or on Water: refused (buff rows only)", "")
+got = TR.eval('taps(8, 28)')
+check(got.startswith("drink,food") and TR.eval('OV.sbPick and OV.sbPick.op') == "level",
+      "Or's cell on Water: its % missing mode (m212; no Or on a kind row, rows unchanged)", got)
+TR.execute('OV.sbPick = nil')
 
 # ---------------------------------------------------------------- m127: the ORDERED walk (any order; a buff above food)
 wk = re.search(r'-- SMARTY-WALK-BEGIN[^\n]*\n(.*?)-- SMARTY-WALK-END', SRC, re.S).group(1)
