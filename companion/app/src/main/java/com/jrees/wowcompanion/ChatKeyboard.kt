@@ -74,21 +74,74 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
     private val fill = Paint().apply { style = Paint.Style.FILL }
 
     /** the keyboard opens: the cursor on the first letter, shift off */
-    fun open() { keys.open(); invalidate() }
+    fun open() { aHeld = false; ui.removeCallbacks(aHoldFire); keys.open(); invalidate() }
+
+    /** issue 606's feature: a held letter offers its accented forms (only a board whose owner carries UTF-8: Chat, Interact's fields) */
+    var accents: Boolean
+        get() = keys.accents
+        set(v) { keys.accents = v; if (!v) keys.closePick() }
+
+    /** the accent picker is up (its letters, the cursor's) */
+    val accentPick: List<Char>? get() = keys.pick
 
     /**
      * One controller button (the room's guest names: PADDUP .. PAD4, the shoulders, the triggers, PADFORWARD). Returns false for a
      * button that is not the keyboard's (X, LB, RB: [ChatKeys.Act.Pass]), which the room then handles.
      */
-    fun press(button: String): Boolean {
+    fun press(button: String, holdable: Boolean = false): Boolean {
         // the voice page has the buttons while it shows (but LB / RB: the room's, the chat type)
         if (sheet != null) return voicePress(button)
+        // a held A still deciding (tap or hold): another button first types its letter, then does its own job
+        if (aHeld) finishHold(typeIt = true)
+        // the accent picker has the buttons while it is up (ChatKeys.pickPress)
+        if (keys.pick != null) { val r = apply(keys.press(button, text())); invalidate(); return r }
         // X on a board without the Quick chat key: voice, from the keys (B there comes back to these keys)
         if (button == "PAD3" && voiceOn && !keys.hasSwap && startVoice(fromKeys = true)) return true
+        // ACCENTS (issue 606's feature): A held on a letter with accented forms opens its picker; a host that hands over A's release
+        // ([holdable], then [release]) decides on the release or after [ACCENT_HOLD_MS]; a host without releases types at once, as before
+        if (button == "PAD1" && holdable && keys.accentsAt(keys.row, keys.col).isNotEmpty()) {
+            popFor(keys.row, keys.col, held = true)
+            aHeld = true
+            ui.removeCallbacks(aHoldFire); ui.postDelayed(aHoldFire, ACCENT_HOLD_MS)
+            return true
+        }
         // A types the cursor's key: its letter pops up over it, as a finger's does (shown a moment, then fading)
         if (button == "PAD1") popFor(keys.row, keys.col, held = false)
         return apply(keys.press(button, text()))
     }
+
+    /** a controller button let go (hosts that pass [press]'s holdable): A let go before [ACCENT_HOLD_MS] types its letter */
+    fun release(button: String) {
+        if (button == "PAD1" && aHeld) finishHold(typeIt = true)
+    }
+
+    /** A is down on a letter with accents and its hold is not decided yet */
+    private var aHeld = false
+    private val aHoldFire = Runnable { if (aHeld) finishHold(typeIt = false) }
+
+    private fun finishHold(typeIt: Boolean) {
+        aHeld = false
+        ui.removeCallbacks(aHoldFire)
+        popHeld = false
+        if (typeIt) {
+            popUpAt = android.os.SystemClock.uptimeMillis() + POP_SHOW_MS
+            apply(keys.pressKey(keys.key, text()))
+        } else {
+            popRow = -1
+            keys.openPick(keys.row, keys.col)
+            invalidate()
+        }
+    }
+
+    // a finger held on a letter with accents: its picker after [ACCENT_HOLD_MS]; lifted on one of the picker's letters, that one
+    private var touchHoldAt: Pair<Int, Int>? = null
+    private var touchPicked = false
+    private val touchHoldFire = Runnable {
+        val (r, c) = touchHoldAt ?: return@Runnable
+        if (keys.openPick(r, c)) { touchPicked = true; popRow = -1; popHeld = false; invalidate() }
+    }
+    /** the picker's letters as last drawn (a finger's pick) */
+    private val pickPlaces = ArrayList<RectF>()
 
     /**
      * THE KEY POP-UP (the user: "The keyboard needs some button feedback with actually showing the button's letter that you are pressing
@@ -177,6 +230,7 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
             y += keyH + gap
         }
         drawPop(c, kb)
+        drawPick(c, kb)
         // what the controller does here, the game's way: glyph and word, under the keys
         // NO glyph legend under the keys (the user, LATER 27: "the button glyph legend at the bottom of the keyboard is redundant
         // and should be removed"): the keys that have a button carry its glyph themselves
@@ -202,6 +256,35 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
         c.drawText(Tr.t(popLabel), bub.centerX(), bub.centerY() - (p.ascent() + p.descent()) / 2f, p)
         if (!popHeld) postInvalidateDelayed(popUpAt - now)
     }
+    /**
+     * THE ACCENT PICKER (issue 606's feature): the held key's accented forms in a row of keycaps over it (the key pop-up's look: the
+     * board's own keycaps, a shadow, the gold rim on the panel), the cursor's letter in the gold box; kept inside the board at its edges
+     */
+    private fun drawPick(c: Canvas, kb: RectF) {
+        pickPlaces.clear()
+        val p = keys.pick ?: return
+        val key = places.firstOrNull { it.first == keys.pickRow && it.second == keys.pickCol }?.third ?: return
+        val cw = key.width() * 1.05f; val ch = key.height() * 1.05f; val gap = 6f; val pad = 10f
+        val w = p.size * cw + (p.size - 1) * gap + pad * 2; val h = ch + pad * 2
+        val left = (key.centerX() - w / 2f).coerceIn(kb.left + 4f, maxOf(kb.left + 4f, kb.right - 4f - w))
+        // over the key, never above the board (the top row's picker overlaps the key itself)
+        val top = (key.top - h - 6f).coerceAtLeast(kb.top + 2f)
+        val panel = RectF(left, top, left + w, top + h)
+        shadow.color = Color.argb(170, 0, 0, 0)
+        c.drawRoundRect(panel.left + 3f, panel.top + 6f, panel.right + 3f, panel.bottom + 6f, 16f, 16f, shadow)
+        board.style = Paint.Style.FILL; board.color = Color.rgb(12, 10, 8)
+        c.drawRoundRect(panel, 16f, 16f, board)
+        rim.color = Theme.gold
+        c.drawRoundRect(panel, 16f, 16f, rim)
+        for ((i, ch0) in p.withIndex()) {
+            val x = panel.left + pad + i * (cw + gap)
+            val r = RectF(x, panel.top + pad, x + cw, panel.top + pad + ch)
+            UiKit.keyCap(c, r, ch0.toString(), LOOK, down = i == keys.pickAt)
+            if (i == keys.pickAt) UiKit.focus(c, r)
+            pickPlaces += r
+        }
+    }
+
     private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f }
 
@@ -243,7 +326,31 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (sheet != null) { voiceTouch(e); return true }
+        // THE ACCENT PICKER: a finger lifted on one of its letters types it; a touch elsewhere closes it (and does nothing else)
+        if (keys.pick != null) {
+            val pi = pickPlaces.indexOfFirst { it.contains(e.x, e.y) }
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> touchPicked = pi >= 0
+                MotionEvent.ACTION_MOVE -> if (pi >= 0) { touchPicked = true; if (pi != keys.pickAt) { keys.pickTo(pi); invalidate() } }
+                MotionEvent.ACTION_UP -> {
+                    ui.removeCallbacks(touchHoldFire); touchHoldAt = null
+                    if (pi >= 0) apply(keys.choose(pi, text()))
+                    else if (!touchPicked) { keys.closePick(); invalidate() }
+                    touchPicked = false
+                }
+                MotionEvent.ACTION_CANCEL -> { keys.closePick(); touchPicked = false; invalidate() }
+            }
+            return true
+        }
         val at = places.firstOrNull { it.third.contains(e.x, e.y) }
+        // a finger on a letter with accents: its picker opens if it stays there [ACCENT_HOLD_MS]
+        val holdKey = at?.let { (r, c, _) -> if (keys.accentsAt(r, c).isNotEmpty()) r to c else null }
+        if (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_MOVE) {
+            if (holdKey != touchHoldAt) {
+                ui.removeCallbacks(touchHoldFire); touchHoldAt = holdKey
+                if (holdKey != null) ui.postDelayed(touchHoldFire, ACCENT_HOLD_MS)
+            }
+        } else { ui.removeCallbacks(touchHoldFire); touchHoldAt = null }
         when (e.actionMasked) {
             // the finger's key pops up while held, follows the finger across the keys, and types on the lift (as before)
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
@@ -917,6 +1024,8 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
         const val INSET = 16f
         /** the key pop-up: how long A's shows (a finger's shows while held) */
         const val POP_SHOW_MS = 160L
+        /** issue 606's feature: a letter held this long (A or a finger) opens its accent picker */
+        const val ACCENT_HOLD_MS = 450L
         /** one ripple's way out from the medallion */
         const val RIPPLE_MS = 1400L
         /** one row of NEED_MODEL's list of the four (less when the board is shorter) */
