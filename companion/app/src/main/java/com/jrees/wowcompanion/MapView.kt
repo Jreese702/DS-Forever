@@ -4167,6 +4167,9 @@ class MapView(context: Context) : View(context) {
      *  the user's word, 2026-11-11; the game's focus is left on the step's quest, which the default push then never takes back) */
     private fun psToggle() {
         if (!psShown()) return
+        // ps8 (the user's pick, 2026-12-01: "Keep the row, read-only: Home keeps showing the live step with a 'looking back' mark"): while
+        // Polestar looks at a done step, the held row's A is Polestar's own Back (the away banner's), never an unfocus
+        if (psPicked && psStep?.looking == true && psMenu?.back() == true) return
         if (psPicked) psStep?.quest?.let { focusPush.cleared(it) }
         psSetPicked(!psPicked)
     }
@@ -4266,13 +4269,16 @@ class MapView(context: Context) : View(context) {
             ?: return null
         // ps4 (the user, 2026-11-11: "My current polestar objective does not give any direction on where to go"): an item-started
         // quest with the item in the bags reads "Use <item>" with its icon, and Y's glyph once PadMap has armed it on Y (m132)
+        // ps8 (the user's pick, 2026-12-01: "Home keeps showing the live step with a 'looking back' mark"): Polestar looks at a done
+        // step - the live step's card, "Looking back" at its title row's end
+        val tag = if (st.looking) PolestarStep.LOOKING_BACK else null
         val card = if (ct.merged && base != null)
             UiKit.QuestCard(ct.title, base.level, psBlue, ct.lines, turnIn = base.turnIn, number = base.number, focused = true,
-                item = base.item)
+                item = base.item, tag = tag)
         else if (st.useItem)
             UiKit.QuestCard(st.questTitle ?: st.title ?: st.useLine(), 0, psBlue, listOf(st.useLine() to false), focused = psHolds(),
-                useIcon = st.itemIcon, useGlyph = if (psHolds() && qitemArmed == st.itemId) glyph("y") else null)
-        else UiKit.QuestCard(ct.title, 0, psBlue, ct.lines, focused = psHolds())
+                useIcon = st.itemIcon, useGlyph = if (psHolds() && qitemArmed == st.itemId) glyph("y") else null, tag = tag)
+        else UiKit.QuestCard(ct.title, 0, psBlue, ct.lines, focused = psHolds(), tag = tag)
         cards[MapList.POLESTAR] = card
         return card
     }
@@ -6528,7 +6534,8 @@ class MapView(context: Context) : View(context) {
             at == MapList.POLESTAR -> {
                 // pm3 (the user's pick, 2026-11-16: "Yes, match the Map room"): A Choose (pg1 / D4) or Focus / Unfocus, X Polestar
                 // (the menu), Y Skip (the Next / Previous step choice), each only while it opens; merged or not
-                for ((b, w) in PolestarSkip.rowHints(psHolds() && !pinHolds(), psChoose(), psMenuCan(), stepChoice.can())) pairs.add(glyph(b) to w)
+                for ((b, w) in PolestarSkip.rowHints(psHolds() && !pinHolds(), psChoose(), psMenuCan(), stepChoice.can(),
+                        back = psHolds() && psStep?.looking == true && psMenu?.canStep() == true)) pairs.add(glyph(b) to w)
             }
             // the custom pin's row: A Focus / Unfocus, X Clear pin (X removes a row, as Untrack on a quest)
             at == MapList.PIN -> { pairs.add(glyph("a") to (if (pinHolds()) "Unfocus" else "Focus")); pairs.add(glyph("x") to CustomPin.CLEAR_WORD) }

@@ -140,6 +140,16 @@ class PolestarMenu(private val context: Context, private val pad: () -> JSONObje
         frame(op, g.stamp)
         return true
     }
+    /** ps8 (the user's pick, 2026-12-01: "Keep the row, read-only: Home keeps showing the live step with a 'looking back' mark"): A on
+     *  Home's light blue row while Polestar looks at a done step - Polestar's own Back (framed op 16, stamped with the guide: the add-on
+     *  calls Engine.Goto(live), the away banner's Back, or Unskip for a skipped step looked at) on the player's press only; false = no
+     *  guide (nothing sent). Recorded in [steps] like Next / Previous (the off-device checks) */
+    fun back(): Boolean {
+        val g = book.guide?.takeIf { canStep() } ?: return false
+        steps.addLast(PolestarTab.BACK); while (steps.size > 8) steps.removeFirst()
+        frame(PolestarTab.BACK, g.stamp)
+        return true
+    }
     /** the path choice (Home's / the Map room's "Choose your path"): the view, and its options asked */
     fun openPath() { cur.openPath(book.route); book.guide?.let { frame(PolestarTab.ROUTE, it.stamp) } }
 

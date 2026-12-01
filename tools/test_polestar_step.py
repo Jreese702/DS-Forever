@@ -79,7 +79,7 @@ def run():
         and d.none is None)
     tick()
     s = said()
-    chk("... sent as ps7 (pk1; ps7: a / qt) with its stamp", s is not None and s.type == "pstep" and s.v == "ps7" and s.b == 12345 and s.m == 1429)
+    chk("... sent as ps8 (pk1; ps7: a / qt; ps8: lb) with its stamp", s is not None and s.type == "pstep" and s.v == "ps8" and s.b == 12345 and s.m == 1429)
 
     # ps4: the waypoint's world spot (map 2521, 54 / 39 -> world (1610, 460), continent 1)
     M.execute('''
@@ -124,7 +124,7 @@ def run():
         ok = False
         print("  tick error:", e)
     s = said()
-    chk("... the ticker sends it without an error", ok and M.eval("#SAID") == n + 1 and s.nl is True and s.v == "ps7" and s.m is None)
+    chk("... the ticker sends it without an error", ok and M.eval("#SAID") == n + 1 and s.nl is True and s.v == "ps8" and s.m is None)
     last = M.eval("WC.pstep.last")
     chk("... WC.pstep.last has no location (the compass shows no Polestar point)", last.nl is True and last.m is None and last.none is None)
 
@@ -146,7 +146,32 @@ def run():
         IDX = 2
     ''')
     d = read()
-    chk("a done step (no focus): none, no stale quest", d.none is True and d.q is None and d.nl is None)
+    # ps8 (the user's pick, 2026-12-01: "Keep the row, read-only: Home keeps showing the live step with a 'looking back' mark"): the
+    # live step's doc (step 4, the talk), lb = 2; never the done step's quest (33)
+    chk("ps8 a done step looked at: the LIVE step's doc with lb (%s / %s / %s)" % (d.t, d.q, d.lb), d.none is None and d.lb == 2
+        and d.t == "Train at Kandris" and d.g == "Talk to Kandris Dreamseeker" and d.q == 77 and d.nl is True and d.m is None)
+    M.execute("VIEWS[2].live = 99")
+    d = read()
+    chk("ps8 ... a live step with no view: none, no stale quest", d.none is True and d.q is None and d.lb is None)
+    M.execute("VIEWS[2].live = 2")
+    chk("ps8 ... the done step is the live one (no look): none as before", read().none is True)
+    M.execute('''
+        VIEWS[12] = { title = "All done here", status = "upcoming", live = 12, goals = {
+            { text = "Hand in Wolves", t = "turnin", quest = 33, status = "done" } } }
+        VIEWS[2].live = 12
+    ''')
+    chk("ps8 ... a live step with nothing open: none", read().none is True)
+    M.execute("VIEWS[2].live = 4")
+    d = read()
+    n = M.eval("#SAID")
+    M.execute("T = 50")
+    tick()
+    s = said()
+    chk("ps8 ... sent as ps8 with lb", M.eval("#SAID") == n + 1 and s.v == "ps8" and s.lb == 2 and s.q == 77)
+    M.execute("IDX = 4; T = 51")
+    tick()
+    chk("ps8 ... back on the live step: re-sent at once without lb", M.eval("#SAID") == n + 2 and said().lb is None)
+    M.execute("IDX = 2")
     # a focus group but every goal closed: never a done goal's quest
     M.execute('''
         VIEWS[6] = { title = "Odd", status = "current", focus = 1, current = 1, goals = {
@@ -185,7 +210,7 @@ def run():
         and d.k == "accept")
     tick()
     s = said()
-    chk("... sent with the item (ps4, doc tag ps7)", s.v == "ps7" and s.it == 20310 and s.ih is True)
+    chk("... sent with the item (ps4, doc tag ps8)", s.v == "ps8" and s.it == 20310 and s.ih is True)
     n = M.eval("#SAID")
     M.execute("T = 4; COUNT = {}")
     tick()
@@ -296,7 +321,7 @@ def run():
     n = M.eval("#SAID")
     tick()
     s = said()
-    chk("ps7 the doc goes as ps7 with a / qt", M.eval("#SAID") == n + 1 and s.v == "ps7" and s.a == "Accept from Fennick Ashgrove"
+    chk("ps7 the doc goes as ps8 with a / qt", M.eval("#SAID") == n + 1 and s.v == "ps8" and s.a == "Accept from Fennick Ashgrove"
         and s.qt == "A Cloak of Wolf Fur")
     M.execute('T = 501; VIEWS[11].goals[1].t = "turnin"; VIEWS[11].goals[1].text = \'Turn in "A Cloak of Wolf Fur"\'')
     tick()

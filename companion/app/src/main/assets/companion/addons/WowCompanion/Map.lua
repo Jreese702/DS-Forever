@@ -3082,7 +3082,8 @@ end
 -- title) and its waypoint (Engine.GetWaypoint: the goal the arrow leads to, its words, kind, map and point on Polestar's 0-100 scale)
 -- go to the app as {"type":"pstep", t, g, k, q, m, x, y} (x / y 0..1), or {"type":"pstep", none = true} when Polestar has no step
 -- (ps3: a step with no spot of its own: {t, g, k, q, nl = true}, no m / x / y; ps4: an item-started quest's accept adds it / ih / ic / itn;
--- ps7: a = the card's terse line of what to do, qt = an accept / turn-in's quest title, WC.pstep.action below);
+-- ps7: a = the card's terse line of what to do, qt = an accept / turn-in's quest title, WC.pstep.action below; ps8: lb = Polestar is
+-- looking at that done step, the doc is the live step's, WC.pstep.noLoc);
 -- sent when it changes and every 15 s. Nothing of Polestar or the game is changed.
 -- ps2 (the user, 2026-11-11: "should probably be the default selection if its enabled when logging in"): every pstep carries b, this
 -- login's stamp (time() when this file loaded: a new one at each login and /reload; not part of sig), so the app picks the light blue
@@ -3181,7 +3182,18 @@ function WC.pstep.noLoc(E)
     local okI, i = pcall(E.GetStepIndex)
     if not okI or type(i) ~= "number" then return { none = true } end
     local okV, v = pcall(E.GetStepView, i)
-    if not okV or type(v) ~= "table" or v.focus == nil then return { none = true } end
+    if not okV or type(v) ~= "table" then return { none = true } end
+    -- ps8 (the user's pick, 2026-12-01: "Keep the row, read-only: Home keeps showing the live step with a 'looking back' mark"): Polestar
+    -- LOOKING at a done step (its Prev / Goto: a look, v.focus nil, the live step v.live another one) no longer empties the row - the
+    -- LIVE step's view is read instead (what to do now), with lb = the step looked at; the app marks the row "Looking back" and its A
+    -- is Polestar's own Back (framed op 16: Engine.Goto(live), the away banner's). Read only: nothing of Polestar is moved here. No spot
+    -- (nl): Polestar's arrow follows the step looked at, so a live point read here would be a guess.
+    local lb
+    if v.focus == nil and type(v.live) == "number" and v.live ~= i then
+        local okL, lv = pcall(E.GetStepView, v.live)
+        if okL and type(lv) == "table" then lb, i, v = i, v.live, lv end
+    end
+    if v.focus == nil and not lb then return { none = true } end
     if v.live == i and type(E.StartGate) == "function" and type(E.GetGuide) == "function" then
         local okG, gd = pcall(E.GetGuide)
         local id = okG and type(gd) == "table" and gd.id or nil
@@ -3204,7 +3216,8 @@ function WC.pstep.noLoc(E)
     local title = type(v.title) == "string" and v.title ~= "" and v.title or nil
     if title and WC.isPlain and not WC.isPlain(title) then title = nil end
     if not title and not words then return { none = true } end       -- (nothing to show: the row would have no words)
-    local d = { t = title, g = words, k = pick and type(pick.t) == "string" and pick.t or nil, q = quest, nl = true }
+    if lb and not pick then return { none = true } end                   -- ps8: the live step has nothing open either
+    local d = { t = title, g = words, k = pick and type(pick.t) == "string" and pick.t or nil, q = quest, nl = true, lb = lb }
     d.a, d.qt = WC.pstep.action(pick)                                    -- ps7
     WC.pstep.starter(d, pick)
     return d
@@ -3384,10 +3397,10 @@ function WC.pstep.tick()
     if not d.none then pcall(WC.pskip.listen); local okS, sk, u = pcall(WC.pskip.state); if okS and sk then d.sk, d.u = true, u end end
     local sig = d.none and "none" or table.concat({ d.t or "", d.g or "", d.k or "", tostring(d.q or 0),
         tostring(d.m or "nl"), tostring(d.x or ""), tostring(d.y or ""), tostring(d.it or ""), tostring(d.ih or ""),
-        tostring(d.sk or ""), tostring(d.u or ""), d.a or "", d.qt or "" }, "|")
+        tostring(d.sk or ""), tostring(d.u or ""), d.a or "", d.qt or "", tostring(d.lb or "") }, "|")
     if sig ~= P.sig or GetTime() - P.sentAt > 15 then
         P.sig, P.sentAt = sig, GetTime()
-        d.type, d.v = "pstep", "ps7"                                     -- ps7: a / qt (WC.pstep.action)
+        d.type, d.v = "pstep", "ps8"                                     -- ps7: a / qt (WC.pstep.action); ps8: lb (looking back)
         if P.boot ~= 0 then d.b = P.boot end
         pcall(function() WC.send(WC.encode(d)); WC.push() end)
     end

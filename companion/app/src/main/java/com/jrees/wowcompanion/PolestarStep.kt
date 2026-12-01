@@ -25,7 +25,13 @@ class PolestarStep(val title: String?, val words: String?, val kind: String?, va
                     *  during something thats like "Accept this quest""): Map.lua's a = the step's ONE terse line of what to do
                     *  ("Accept from <NPC>", "Turn in to <NPC>", "Kill Cave Yeti 3/10", Polestar's own words for the rest), qt = an
                     *  accept / turn-in's quest title; null from an older add-on */
-                   val action: String? = null, val questTitle: String? = null) {
+                   val action: String? = null, val questTitle: String? = null,
+                   /** ps8 (the user's pick, 2026-12-01: "Keep the row, read-only: Home keeps showing the live step with a 'looking
+                    *  back' mark"): Map.lua's lb - Polestar is LOOKING at that done step (its Prev / Goto); this doc is the live step's.
+                    *  0 = not looking back (or an older add-on) */
+                   val lookBack: Int = 0) {
+    /** ps8: Polestar looks at a done step; the row shows the live one, marked, and its A is Polestar's own Back */
+    val looking: Boolean get() = lookBack > 0
     /** ps7: the card's title - an accept / turn-in's quest, else the step's title, else the goal's words */
     val cardTitle: String? get() = questTitle ?: title ?: words
     /** ps7: the card's one line - the terse action, else the goal's words (once: never the title again) */
@@ -40,9 +46,9 @@ class PolestarStep(val title: String?, val words: String?, val kind: String?, va
     fun useLine(): String = "Use " + (itemName ?: "the item")
     /** pk3: the same step with [n] skips left to undo (a pskip answer's count, before the next step doc) */
     fun withUndo(n: Int): PolestarStep = PolestarStep(title, words, kind, quest, map, x, y, wx, wy, cont, itemId, itemHeld, itemIcon,
-        itemName, skip, n.coerceAtLeast(0), action, questTitle)
+        itemName, skip, n.coerceAtLeast(0), action, questTitle, lookBack)
     /** what the row's change check compares (words and the item's state) */
-    fun sig(): String = "$title|$words|$itemId|$itemHeld|$action|$questTitle"
+    fun sig(): String = "$title|$words|$itemId|$itemHeld|$action|$questTitle|$lookBack"
 
     /** ps4: where the guidance goes for a held step ([guide]) */
     sealed class Guide {
@@ -54,6 +60,9 @@ class PolestarStep(val title: String?, val words: String?, val kind: String?, va
     }
 
     companion object {
+        /** ps8: the row's mark while Polestar looks back (terse), and its A's word */
+        const val LOOKING_BACK = "Looking back"
+        const val BACK_WORD = "Back"
         /** the doc's step, or null for {none = true}; a step with no location (nl, or no "m") keeps map 0 and NaN x / y */
         fun parse(d: JSONObject): PolestarStep? {
             if (d.optBoolean("none")) return null
@@ -71,7 +80,8 @@ class PolestarStep(val title: String?, val words: String?, val kind: String?, va
                 itemId = d.optInt("it", 0).coerceAtLeast(0), itemHeld = d.optBoolean("ih", false),
                 itemIcon = d.optInt("ic", 0).coerceAtLeast(0), itemName = d.optString("itn", "").ifEmpty { null },
                 skip = d.optBoolean("sk", false), undo = d.optInt("u", 0).coerceAtLeast(0),
-                action = d.optString("a", "").ifEmpty { null }, questTitle = d.optString("qt", "").ifEmpty { null })
+                action = d.optString("a", "").ifEmpty { null }, questTitle = d.optString("qt", "").ifEmpty { null },
+                lookBack = d.optInt("lb", 0).coerceAtLeast(0))
         }
 
         /**

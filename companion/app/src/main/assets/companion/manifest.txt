@@ -5,7 +5,7 @@ set 443
 737413c5fe597fe3a9182316cea7ad04  WowCompanion/Coords.lua
 a66c7fb9bc82ff27377da91fa98e3fe9  WowCompanion/Core.lua
 01f00d72f7bd444422c0724aa84069df  WowCompanion/Harvest.lua
-552e0448ed20e5ce5bf937505fa0c220  WowCompanion/Map.lua
+31d2d72da2ee6a3edf9d709adbc7fa88  WowCompanion/Map.lua
 4ed262b33e624e55e68fb4c82b620ac8  WowCompanion/MapArt.lua
 01d9c806fc69aa88acb743b8b02a8c87  WowCompanion/Media/compass_band.tga
 31634b7fd706e8ee203494d3eeda9e47  WowCompanion/Media/ds_forever_icon.tga

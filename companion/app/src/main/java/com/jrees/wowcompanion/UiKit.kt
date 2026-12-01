@@ -2790,7 +2790,10 @@ object UiKit {
                      *  map's grey disc in place of the number and a dim "Untracked" at the title row's end */
                     val untracked: Boolean = false,
                     /** the custom pin's card ([CustomPin]): its gold map pin in the disc's place */
-                    val pin: Boolean = false)
+                    val pin: Boolean = false,
+                    /** ps8 (the user's pick, 2026-12-01: "Home keeps showing the live step with a 'looking back' mark"): a dim word at
+                     *  the title row's end (as "Untracked"), null none */
+                    val tag: String? = null)
 
     /** the card's measures at scale 1 (the Map room's list: 400 px wide); Home draws it at [CARD_HOME_SCALE] */
     const val CARD_PAD = 12f
@@ -2884,15 +2887,18 @@ object UiKit {
         val qi = if (itemButton) q.item else null
         var iw = if (qi != null) CARD_ITEM * s + 12f * s else 0f
         if (qi != null) questItemButton(c, questItemBox(box, s), qi)
-        if (q.untracked) {
+        val tagWord = if (q.untracked) "Untracked" else q.tag
+        if (tagWord != null) {
             val tg = bodyPaint(20f * s, Theme.dim)
-            val word = Tr.t("Untracked")
+            val word = Tr.t(tagWord)
             val tw = tg.measureText(word)
             c.drawText(word, box.right - pad - iw - tw, titleMid - (tg.ascent() + tg.descent()) / 2f, tg)
             iw += tw + 12f * s
         }
-        c.drawText(Tr.t(TextUtils.ellipsize(title, pt, box.right - pad - tx - iw, TextUtils.TruncateAt.END).toString()), tx,
-            titleMid - (pt.ascent() + pt.descent()) / 2f, pt)
+        // ps8: beside a mark the title is cut by its measured width (fitEnd), so it never runs under the mark
+        val shownTitle = if (tagWord != null) fitEnd(Tr.t(title), pt, box.right - pad - tx - iw)
+            else Tr.t(TextUtils.ellipsize(title, pt, box.right - pad - tx - iw, TextUtils.TruncateAt.END).toString())
+        c.drawText(shownTitle, tx, titleMid - (pt.ascent() + pt.descent()) / 2f, pt)
         var y = box.top + pad + CARD_TITLE * s
         // [collapsed] = the title row only (the user: "Minimize the focused quest down to see more of the minimap"): no objective, no
         // turn-in line. While the box eases between the two heights, a line fades with the room it has (never a half line peeking)

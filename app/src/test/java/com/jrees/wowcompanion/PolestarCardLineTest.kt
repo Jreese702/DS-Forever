@@ -58,6 +58,26 @@ class PolestarCardLineTest {
         assertEquals("Accept from Fennick Ashgrove", st.withUndo(2).cardLine)
     }
 
+    @Test fun lookingBackIsParsedKeptAndHinted() {
+        val st = PolestarStep.parse(acceptDoc().put("v", "ps8").put("lb", 12))!!
+        assertTrue(st.looking)
+        assertEquals(12, st.withUndo(1).lookBack)
+        assertTrue("lb is part of the change check", st.sig() != PolestarStep.parse(acceptDoc())!!.sig())
+        assertTrue(!PolestarStep.parse(acceptDoc())!!.looking)
+        assertEquals("a" to PolestarStep.BACK_WORD, PolestarSkip.rowHints(holds = true, choose = false, menu = true, steps = true, back = true)[0])
+        assertEquals("a" to "Unfocus", PolestarSkip.rowHints(holds = true, choose = false, menu = true, steps = true)[0])
+        // the mark draws at the title row's end (dim), the line kept
+        val q = UiKit.QuestCard("A Cloak of Wolf Fur", 0, Color.rgb(120, 200, 255), listOf("Accept from Fennick Ashgrove" to false),
+            tag = PolestarStep.LOOKING_BACK)
+        val plain = UiKit.QuestCard("A Cloak of Wolf Fur", 0, Color.rgb(120, 200, 255), listOf("Accept from Fennick Ashgrove" to false))
+        val a = draw(q, true, "ps8_min_looking_back"); val b = draw(plain, true, "ps8_min_not_looking")
+        val s = UiKit.CARD_HOME_SCALE
+        val top = (UiKit.CARD_PAD * s).toInt(); val bot = ((UiKit.CARD_PAD + UiKit.CARD_TITLE) * s).toInt()
+        var diff = 0
+        for (y in top until bot) for (x in 400 until 550) if (a.getPixel(x, y) != b.getPixel(x, y)) diff++
+        assertTrue("the mark drew at the title row's end ($diff pixels)", diff > 40)
+    }
+
     @Test fun anOlderAddonsDocReadsAsBefore() {
         val st = PolestarStep.parse(JSONObject().put("type", "pstep").put("t", "Wolves").put("g", "Kill wolves").put("q", 33)
             .put("m", 1429).put("x", 0.4).put("y", 0.6))!!
