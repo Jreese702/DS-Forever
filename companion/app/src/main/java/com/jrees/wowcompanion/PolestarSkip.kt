@@ -42,8 +42,9 @@ object PolestarSkip {
      * while the Next / Previous step choice opens ([steps]) - the Map room's words. The same merged with a quest or not (that quest's
      * Track / Open of the 2026-11-11 merge left X and Y). Skip step / Undo skip are the Polestar menu's own X / Y now
      */
-    fun rowHints(holds: Boolean, choose: Boolean, menu: Boolean, steps: Boolean): List<Pair<String, String>> = listOfNotNull(
-        "a" to (if (choose) PolestarTab.CHOOSE_WORD else if (holds) "Unfocus" else "Focus"),
+    fun rowHints(holds: Boolean, choose: Boolean, menu: Boolean, steps: Boolean, back: Boolean = false): List<Pair<String, String>> = listOfNotNull(
+        // ps8: [back] = Polestar looks at a done step and the held row's A is its own Back (PolestarMenu.back)
+        "a" to (if (choose) PolestarTab.CHOOSE_WORD else if (back) PolestarStep.BACK_WORD else if (holds) "Unfocus" else "Focus"),
         if (menu) "x" to PolestarTab.TAB else null,
         if (steps) "y" to MapRoomKeys.STEPS_WORD else null,
     )

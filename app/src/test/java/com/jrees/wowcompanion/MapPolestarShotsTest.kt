@@ -349,6 +349,31 @@ class MapPolestarShotsTest {
         assertFalse(choice(v).open)
     }
 
+    /** ps8 (the user's pick, 2026-12-01: "Keep the row, read-only: Home keeps showing the live step with a 'looking back' mark"): Polestar
+     *  looking at a done step - Map.lua sends the LIVE step with lb; the row stays, marked "Looking back", and its A is Polestar's own
+     *  Back (framed op 16), never an unfocus; back on the live step the mark and the A as before */
+    @Test fun homesRowWhileLookingBackShowsTheLiveStepAndABack() {
+        lang("en")
+        val (v, q) = home()
+        v.onPolestarStep(JSONObject().put("type", "pstep").put("v", "ps8").put("t", "Kobold Camp Cleanup").put("g", "Kill Kobold Vermin")
+            .put("k", "kill").put("q", 7).put("nl", true).put("a", "Kill Kobold Vermin 4/10").put("lb", 2).put("b", 1L).put("sk", true).put("u", 1))
+        frames(v, 6)
+        assertEquals(MapList.POLESTAR, homeSel(v))
+        val card = v.focusedCard()!!
+        assertEquals("the live step's card stays", "Kobold Camp Cleanup", card.title)
+        assertEquals("marked", PolestarStep.LOOKING_BACK, card.tag)
+        shot(v, "17_home_looking_back")
+        hkey(v, "PAD1")
+        assertEquals("A: Polestar's own Back (op 16)", listOf(PolestarTab.BACK), q.psMenu.steps.toList())
+        assertEquals("the row still holds (no unfocus)", PolestarStep.LOOKING_BACK, v.focusedCard()?.tag)
+        // back on the live step (no lb): no mark, A is the row's own again
+        v.onPolestarStep(JSONObject().put("type", "pstep").put("v", "ps8").put("t", "Kobold Camp Cleanup").put("g", "Kill Kobold Vermin")
+            .put("k", "kill").put("q", 7).put("m", 1429).put("x", 0.47).put("y", 0.55).put("b", 1L).put("sk", true).put("u", 1))
+        frames(v, 6)
+        assertEquals(null, v.focusedCard()?.tag)
+        shot(v, "18_home_back_on_live")
+    }
+
     @Test fun homesStepChoiceDimsPreviousOnTheFirstStep() {
         lang("en")
         val (v, q) = home(shown = 1)

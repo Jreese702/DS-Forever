@@ -2790,7 +2790,10 @@ object UiKit {
                      *  map's grey disc in place of the number and a dim "Untracked" at the title row's end */
                     val untracked: Boolean = false,
                     /** the custom pin's card ([CustomPin]): its gold map pin in the disc's place */
-                    val pin: Boolean = false)
+                    val pin: Boolean = false,
+                    /** ps8 (the user's pick, 2026-12-01: "Home keeps showing the live step with a 'looking back' mark"): a dim word at
+                     *  the title row's end (as "Untracked"), null none */
+                    val tag: String? = null)
 
     /** the card's measures at scale 1 (the Map room's list: 400 px wide); Home draws it at [CARD_HOME_SCALE] */
     const val CARD_PAD = 12f
@@ -2803,7 +2806,8 @@ object UiKit {
     const val CARD_DOCK_SCALE = SingleType.CARD_SCALE
 
     /** [questCard]'s height for [q] at [scale] (one title line + one line per objective; the empty card has two lines) */
-    fun questCardHeight(q: QuestCard?, scale: Float = 1f, collapsed: Boolean = false): Float {
+    fun questCardHeight(q: QuestCard?, scale: Float = 1f, collapsed: Boolean = false, keepLine: Boolean = false): Float {
+        if (collapsed && keepLine && keptLine(q) >= -1) return (CARD_PAD * 2f + CARD_TITLE + CARD_LINE) * scale   // ps7: title + one line
         if (collapsed) return (CARD_PAD * 2f + CARD_TITLE) * scale            // the title row only (the user: "Minimize the focused quest")
         val lines = when { q == null -> 1; q.turnIn -> 1; else -> q.objectives.size.coerceAtLeast(1) }
         return (CARD_PAD * 2f + CARD_TITLE + lines * CARD_LINE) * scale
@@ -2828,8 +2832,21 @@ object UiKit {
         pFlat.shader = null
     }
 
+    /**
+     * ps7 (the user, 2026-12-01, test 1550: "I REALLY had when we have it like sort of minimized with no objective during something
+     * thats like "Accept this quest""): the ONE line a minimized card keeps ([questCard] / [questCardHeight]'s keepLine: Home's
+     * minimized quest module) - -1 = "Ready for turn-in", else the objective's index (the first one not done, else the first; a
+     * Polestar step's card: its terse line of what to do), -2 = none (no card, or a card with no line at all: the title row only)
+     */
+    fun keptLine(q: QuestCard?): Int = when {
+        q == null -> -2
+        q.turnIn -> -1
+        q.objectives.isEmpty() -> -2
+        else -> q.objectives.indexOfFirst { !it.second }.let { if (it < 0) 0 else it }
+    }
+
     fun questCard(c: Canvas, box: RectF, q: QuestCard?, alpha: Int = 255, scale: Float = 1f, bgAlpha: Int = 255,
-                  collapsed: Boolean = false, itemButton: Boolean = false) {
+                  collapsed: Boolean = false, itemButton: Boolean = false, keepLine: Boolean = false) {
         val s = scale
         val layer = alpha < 255
         if (layer) c.saveLayerAlpha(box, alpha.coerceIn(0, 255))
@@ -2870,15 +2887,18 @@ object UiKit {
         val qi = if (itemButton) q.item else null
         var iw = if (qi != null) CARD_ITEM * s + 12f * s else 0f
         if (qi != null) questItemButton(c, questItemBox(box, s), qi)
-        if (q.untracked) {
+        val tagWord = if (q.untracked) "Untracked" else q.tag
+        if (tagWord != null) {
             val tg = bodyPaint(20f * s, Theme.dim)
-            val word = Tr.t("Untracked")
+            val word = Tr.t(tagWord)
             val tw = tg.measureText(word)
             c.drawText(word, box.right - pad - iw - tw, titleMid - (tg.ascent() + tg.descent()) / 2f, tg)
             iw += tw + 12f * s
         }
-        c.drawText(Tr.t(TextUtils.ellipsize(title, pt, box.right - pad - tx - iw, TextUtils.TruncateAt.END).toString()), tx,
-            titleMid - (pt.ascent() + pt.descent()) / 2f, pt)
+        // ps8: beside a mark the title is cut by its measured width (fitEnd), so it never runs under the mark
+        val shownTitle = if (tagWord != null) fitEnd(Tr.t(title), pt, box.right - pad - tx - iw)
+            else Tr.t(TextUtils.ellipsize(title, pt, box.right - pad - tx - iw, TextUtils.TruncateAt.END).toString())
+        c.drawText(shownTitle, tx, titleMid - (pt.ascent() + pt.descent()) / 2f, pt)
         var y = box.top + pad + CARD_TITLE * s
         // [collapsed] = the title row only (the user: "Minimize the focused quest down to see more of the minimap"): no objective, no
         // turn-in line. While the box eases between the two heights, a line fades with the room it has (never a half line peeking)
@@ -2886,12 +2906,15 @@ object UiKit {
             val room = (box.bottom - pad * 0.5f) - top
             return (255 * (room / (CARD_LINE * s)).coerceIn(0f, 1f)).toInt()
         }
-        if (collapsed) Unit
+        // ps7: minimized with [keepLine] (Home) = the title row and its ONE kept line ([keptLine]), never the title alone
+        val kept = if (collapsed && keepLine) keptLine(q) else -2
+        if (collapsed && kept == -2) Unit
         else if (q.turnIn) {
             val po = bodyPaint(23f * s, Color.rgb(120, 220, 120)).apply { setAlpha(lineAlpha(y)) }
             val cy = y + CARD_LINE * s / 2f
             c.drawText(Tr.t("Ready for turn-in"), tx, cy - (po.ascent() + po.descent()) / 2f, po)
         } else for ((li, lp) in q.objectives.withIndex()) {
+            if (collapsed && li != kept) continue
             val (line, done) = lp
             val la = lineAlpha(y)
             if (la <= 0) break
