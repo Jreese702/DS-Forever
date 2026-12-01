@@ -30,6 +30,7 @@ object DocMemory {
         "legacy", "legacysel",                                        // feat/legacy-room (the 1610 merge): the Legacy page's state, as "talents" / "talentsel"
         "qie", "qiedone", "qiechain",                                 // feat/questie-tab: the Questie tab's header and its pages (one key per page)
         "djt", "djtd",                                                // feat/dj-pad part two: the Journal tab's header and its dungeons (one key each)
+        "lsguide",                                                    // LevelSmith_DSForever: the guide card (its last one is the state)
     )
 
     /** answers, presses, events and current-only words: never kept (a replayed one does nothing, or acts only while current) */
@@ -42,6 +43,7 @@ object DocMemory {
         "gfcat", "gfack", "gfpad", "spellsctl", "spellsack", "profack", "profmade", "profpad", "calack", "macack", "macpad", "calpad",
         "talentsctl", "talentsack", "castcd", "castbarack", "facecd", "trigcd", "facewatch", "facecast", "holdmap", "holdcast", "holdcd",
         "faceswap", "smartyack", "padack", "svkeep", "dsfreset", "padclean", "padtabctl",
+        "lspick",                                                     // LevelSmith_DSForever: a pick, a press (current only)
         "mirror",                                                     // hub81: current only (the add-on resyncs a running timer every 5 s)
         "pfgeo",                                                      // hub96: current only (the party rows' layout; resent every 5 s while on)
         "fsg",                                                        // hub90: current only (Smart Graphics' state; the heartbeat resends it)
