@@ -107,5 +107,11 @@ check(sum(1 for c in calls if c.endswith("releases?per_page=100")) == 4, "one re
 check(all(c.startswith("/repos/") for c in calls), "only GitHub's read API paths")
 out = cap.report(rows)
 check("2 package(s) with a newer release" in out and "Polestar  pin v0.4.3.1" in out, "the report's lines")
+# HELD (the user, 2026-11-30: Spoken's newer versions bring new AI voices): a newer Spoken is said as HELD, never as lines to bump
+check(bool(sp.get("held")), "Spoken is held: %s" % sp.get("held"))
+RELS["/repos/rusty-key/spoken-wow/releases?per_page=100"] = [rel("spoken/v3.14.0", "Spoken-3.14.0.zip", by="rusty-key")] + [
+    rel(p["tag"], p["asset"], size=p["bytes"], sha=p["sha256"], by="rusty-key") for p in sp["pkgs"]]
+h = {(r["id"], r["key"]): r for r in cap.check(text, fake)}[("spoken", "core")]
+check(h["state"].startswith("HELD") and "3.14.0" in h["state"] and "lines" not in h, "a newer Spoken is HELD, no pin lines: %s" % h)
 print("\n%d failure(s)" % len(FAILS))
 sys.exit(1 if FAILS else 0)

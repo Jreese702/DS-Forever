@@ -974,6 +974,27 @@ class ThirdPartyAddonsTest {
         assertFalse(ThirdPartyAddons.SPOKEN.core.follow!!.tag.matches("quests-audio/v2.5.0"))
     }
 
+    /** A HELD ADD-ON STAYS ON ITS PIN (the user, 2026-11-30, on Spoken: "The newer versions of spoken use new AI voices and I dont want
+     *  to use them. Can we keep it on whatever the current version is"): GitHub is never asked, no notice, no Update, even with a
+     *  newer release found before the hold */
+    @Test fun aHeldAddonStaysOnItsPin() {
+        val a = noticed()
+        assertEquals("t/v1.1", ThirdPartyAddons.notice(a, "core")?.tag)
+        val h = a.copy(held = "kept on 1.0"); ThirdPartyAddons.ALL = listOf(h)
+        assertEquals("the earlier find is no notice", null, ThirdPartyAddons.notice(h, "core"))
+        assertEquals(null, ThirdPartyAddons.updateLine(h))
+        assertFalse("no Update to press", ThirdPartyAddons.takeUpdate(h))
+        val calls = apiCalls
+        assertFalse(ThirdPartyAddons.checkUpdates(force = true))
+        assertEquals("GitHub never asked", calls, apiCalls)
+        assertTrue(ThirdPartyAddons.coreInstalled(h))
+        // the real registry: Spoken is held, on 3.13.2 and the packs 1.0.44 shipped; the others still follow
+        assertTrue(ThirdPartyAddons.SPOKEN.held != null)
+        assertEquals("spoken/v3.13.2", ThirdPartyAddons.SPOKEN.core.tag)
+        assertTrue(ThirdPartyAddons.SPOKEN.pkgs().none { ThirdPartyAddons.SPOKEN.follows(it.second) })
+        assertTrue(ThirdPartyAddons.POLESTAR.follows(ThirdPartyAddons.POLESTAR.core))
+    }
+
     /** A NEWER RELEASE IS A NOTICE ONLY: the check reads GitHub's metadata (one call per repo, at most every 6 h), and NOTHING is
      *  downloaded - not by the worker, not by the start step - until the player presses Update; the version in stays as it is */
     @Test fun aNewerReleaseIsANoticeAndNothingDownloads() {

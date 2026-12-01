@@ -83,10 +83,14 @@ object ThirdPartyAddons {
                      val version: String, val core: Pkg, val modules: List<Module> = emptyList(), val options: List<Option> = emptyList(),
                      val inUse: (() -> Boolean)? = null, val usedIn: String? = null, val settings: String? = null,
                      val base: Boolean = false, val renamed: Map<String, String> = emptyMap(), val space: Regex? = null,
-                     val needs: List<Need> = emptyList(), val scan: List<String> = emptyList(), val note: String? = null) {
+                     val needs: List<Need> = emptyList(), val scan: List<String> = emptyList(), val note: String? = null,
+                     val held: String? = null) {
         /** the rows' words, as the Settings tabs count them (SettingsTabs.Block.rows) */
         fun rowWords(): List<String> = listOf(title) + modules.map { "$title: ${it.title}" } + options.map { it.title } + listOfNotNull(settings)
         fun pkgs(): List<Pair<String, Pkg>> = listOf("core" to core) + modules.map { it.id to it.pkg }
+        /** [held]: the user keeps this add-on on its pin for good (why, in words): GitHub is never asked about newer releases, no
+         *  notice or Update shows, and tools/check_addon_pins.py reports a newer one as HELD, never as lines to bump */
+        fun follows(p: Pkg): Boolean = held == null && p.follow != null && p.url == null
     }
 
     /** the [Follow] of a GitHub package: tags "<prefix><version>" and zips "<asset prefix><version><suffix>" (".zip"; Forever Loot
@@ -110,7 +114,8 @@ object ThirdPartyAddons {
      * Books -> Readables) and added Bosses; the core lost SpokenPlayer, Spoken_Books and Spoken_Zones ([Pkg.former]). What
      * Interact.lua calls (Spoken:StopAll, SpokenEnv's settings, SpokenWelcomeFrame) is checked in every package before it goes in. The
      * user's rulings: an explicit Install, modules opt-in, its own sound CVar writes ALLOWED, its top-screen windows hidden, the stop
-     * rules ours.
+     * rules ours. HELD on 3.13.2 and these packs (the user, 2026-11-30: "The newer versions of spoken use new AI voices and I dont
+     * want to use them. Can we keep it on whatever the current version is"): no notice, no Update, no pin bump.
      */
     val SPOKEN = Addon(
         id = "spoken", title = "Spoken", what = "Reads quests, NPCs, zone lore and books aloud in AI voices", by = "rustykey",
@@ -146,7 +151,8 @@ object ThirdPartyAddons {
         // Interact.lua's N.spk: Spoken:StopAll, SpokenEnv.Addon.db (profile.Frame.Style / HidePortrait, Minimap.LibDBIcon,
         // global.Welcomed), the SpokenWelcomeFrame
         needs = fns("Spoken", "StopAll") + Need("SpokenEnv", Regex("""\bSpokenEnv\s*=""")) + quoted("SpokenWelcomeFrame") +
-            words("HidePortrait", "Welcomed", "LibDBIcon"))
+            words("HidePortrait", "Welcomed", "LibDBIcon"),
+        held = "kept on 3.13.2: newer versions bring new AI voices (the user, 2026-11-30)")
 
     /**
      * POLESTAR (fitzforge/polestar, GPL-3.0-only; Polestar_Nav's .toc GPL-3.0-or-later; Map's "Quest tracking: Polestar"): walking
@@ -409,7 +415,7 @@ object ThirdPartyAddons {
     /** THE NOTICE: the newer release GitHub has for installed package [key], above the version in, not held, not pressed yet; null = none */
     fun notice(a: Addon, key: String): Pkg? {
         val pin = pinOf(a, key) ?: return null
-        if (a.repo.isEmpty() || !wanted(a, key) || !installed(a, key)) return null
+        if (a.repo.isEmpty() || !a.follows(pin) || !wanted(a, key) || !installed(a, key)) return null
         val p = recPkg(pin, stateObj("${a.id}/$key/latest")) ?: return null
         val inTag = state(a, key).optString("in")
         if (!newerThan(p.tag, inTag) || heldTag(a, key) == p.tag || taken(a, key)?.tag == p.tag) return null
@@ -512,7 +518,7 @@ object ThirdPartyAddons {
         for (a in ALL) {
             if (a.repo.isEmpty() || !coreWanted(a)) continue
             for ((key, pin) in a.pkgs()) {
-                if (pin.follow == null || pin.url != null || !wanted(a, key) || !installed(a, key)) continue
+                if (!a.follows(pin) || !wanted(a, key) || !installed(a, key)) continue
                 if (!byRepo.containsKey(a.repo)) {
                     val at = stateObj("check:${a.repo}")?.optLong("at") ?: 0L
                     if (!force && now - at in 0 until CHECK_MS) continue
@@ -534,7 +540,7 @@ object ThirdPartyAddons {
     }
     /** a check is due: an installed followed package of a wanted add-on's repo was not looked at for [CHECK_MS] */
     private fun checkDue(now: Long): Boolean = ALL.any { a ->
-        a.repo.isNotEmpty() && coreWanted(a) && a.pkgs().any { (k, p) -> p.follow != null && p.url == null && wanted(a, k) && installed(a, k) } &&
+        a.repo.isNotEmpty() && coreWanted(a) && a.pkgs().any { (k, p) -> a.follows(p) && wanted(a, k) && installed(a, k) } &&
             (stateObj("check:${a.repo}")?.optLong("at") ?: 0L).let { at -> now - at !in 0 until CHECK_MS }
     }
 
