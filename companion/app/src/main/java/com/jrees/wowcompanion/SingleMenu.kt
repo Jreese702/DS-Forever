@@ -68,13 +68,20 @@ object SingleMenu {
         fun px(b: Box) = Box(b.l * k + dx, b.t * k, b.r * k + dx, b.b * k)
     }
 
-    fun stage(w: Int = BASE_W, h: Int = BASE_H): Box = Screen(w, h).px(STAGE)
+    /** the layout editor's (SingleLayout's DS menu box, the layout the docks stand in now), else [STAGE] */
+    fun stageBase(): Box = SingleLayout.stageOr(STAGE)
+
+    fun stage(w: Int = BASE_W, h: Int = BASE_H): Box = Screen(w, h).px(stageBase())
 
     /** inside the stage under its header: where a room's page stands */
     fun body(w: Int = BASE_W, h: Int = BASE_H): Box {
         val s = Screen(w, h)
-        return s.px(Box(STAGE.l + INSET, STAGE.t + INSET + HEAD_H, STAGE.r - INSET, STAGE.b - INSET))
+        val st = stageBase()
+        return s.px(Box(st.l + INSET, st.t + INSET + HEAD_H, st.r - INSET, st.b - INSET))
     }
+
+    /** the row's labels (the lit room's name, the ZL / ZR neighbours) at the layout's text size: [size] x SingleLayout's DS menu text */
+    fun label(size: Float): Float = size * SingleLayout.text(SingleLayout.Part.MENU)
 
     /**
      * WHERE THE ROOMS COLUMN STANDS for room [r] in the stage: laid [colW] x [COLUMN_H] (its own px, as on the bottom screen), drawn at [k]

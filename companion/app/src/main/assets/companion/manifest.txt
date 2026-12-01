@@ -1,5 +1,5 @@
 set 441
-58345f43fda908b7e7adc7a543583863  WowCompanion/ActionBar.lua
+b6ebe4ffa0a3e748beb6c4b2ec5a2462  WowCompanion/ActionBar.lua
 fa7c9554ace1e551fa2c9c02411b05c6  WowCompanion/Bags.lua
 46f82d8e20a3c731f5f0b8983c8d2820  WowCompanion/Chat.lua
 737413c5fe597fe3a9182316cea7ad04  WowCompanion/Coords.lua
@@ -53,8 +53,8 @@ bd377da7918ea515e4a47ced59e11957  WowCompanionPvp/WowCompanionPvp.toc
 528bb66326825a174da9ab132504b214  WowCompanionQuests/WowCompanionQuests.toc
 8b67ee7debea66caa6aa54fcb1f5d2a0  WowCompanionSocial/Social.lua
 094b60d51ddf158788dde011b01f1a38  WowCompanionSocial/WowCompanionSocial.toc
-5b19563ed3b8611264d2f0f33ed9fa1e  WowCompanionSpells/Book.lua
-bf76ba17c70c77c358edbf4d09833b24  WowCompanionSpells/PadMap.lua
+fcd3aede05dd84230bee18f0dadb3afc  WowCompanionSpells/Book.lua
+52598d416f6472fb196e570b63efc340  WowCompanionSpells/PadMap.lua
 c6e4d0a2df5e0510df25f6246707345b  WowCompanionSpells/PadTabCtl.lua
 342787dab37071eeccb99a259394ae8b  WowCompanionSpells/Radial.lua
 96b3692ce7dd4b14a3c59cf0d853b19e  WowCompanionSpells/Spells.lua

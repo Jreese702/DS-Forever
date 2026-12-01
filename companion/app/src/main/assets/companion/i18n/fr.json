@@ -2454,7 +2454,33 @@
 "The auction house won't take this": "L'hôtel des ventes ne prend pas ceci",
 "Desktop's add-ons are older: update DS Forever Desktop": "Les add-ons de Desktop sont plus anciens : mettez à jour DS Forever Desktop",
 "Pet happiness": "Bonheur du familier",
-"In the row under the clock, with a hunter's pet.": "Dans la rangée sous l'horloge, avec le familier d'un chasseur."
+"In the row under the clock, with a hunter's pet.": "Dans la rangée sous l'horloge, avec le familier d'un chasseur.",
+"Home layout": "Disposition d'accueil",
+"Home row": "Rangée d'accueil",
+"Cast button": "Bouton de lancement",
+"Swirl button": "Bouton spirale",
+"Hint plate": "Plaque d'aide",
+"Breath bar": "Barre de respiration",
+"DS menu": "Menu DS",
+"Wings": "Ailes",
+"hidden": "masqué",
+"auto": "auto",
+"text": "texte",
+"spread": "écart",
+"lift": "hauteur",
+"scale": "échelle",
+"Text -": "Texte -",
+"Text +": "Texte +",
+"Show / Hide": "Afficher / Masquer",
+"Export": "Exporter",
+"Snap on": "Aimant activé",
+"Snap off": "Aimant désactivé",
+"Not saved": "Non enregistré",
+"Lifted: the D-pad nudges it": "Soulevé : la croix directionnelle le déplace",
+"No text on this piece": "Cette pièce n'a pas de texte",
+"Export failed": "Échec de l'exportation",
+"Edit the layout out of a fight": "Modifiez la disposition hors combat",
+"D-pad: pick   A: lift   Left stick: move   Right stick: width / height   LT / RT: size   L3 / R3: text   X: hide   Y: snap   Select: buttons   Start: save   B: cancel": "Croix : choisir   A : soulever   Stick gauche : déplacer   Stick droit : largeur / hauteur   LT / RT : taille   L3 / R3 : texte   X : masquer   Y : aimant   Select : boutons   Start : enregistrer   B : annuler"
 },
 "templates": {
 "at %s% missing": "quand il manque %s %",
@@ -2758,6 +2784,9 @@
 "The game closed as it started (%s). A problem report holds what it said: please send one.": "Le jeu s'est fermé au démarrage (%s). Un rapport de problème contient ce qu'il a dit : envoyez-en un, s'il vous plaît.",
 "Install failed: Blizzard's patch server did not answer: it sent back an error (HTTP %s). Try again later.": "Échec de l'installation : le serveur de correctifs de Blizzard n'a pas répondu : il a renvoyé une erreur (HTTP %s). Réessayez plus tard.",
 "Checking the latest build... (try %s of %s)": "Vérification de la dernière version... (essai %s sur %s)",
-"%s · %s can't sell": "%s · %s invendables"
+"%s · %s can't sell": "%s · %s invendables",
+"Press Reset again: %s back to the default": "Appuyez encore sur Réinitialiser : %s revient par défaut",
+"%s back to the default": "%s est revenue par défaut",
+"Exported: %s": "Exporté : %s"
 }
 }

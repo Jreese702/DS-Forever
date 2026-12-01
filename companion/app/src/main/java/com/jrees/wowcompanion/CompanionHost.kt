@@ -2485,6 +2485,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
      */
     private fun editHome(why: String) {
         if (shell.hostGone()) return
+        // SINGLE SCREEN MODE: the top screen's own layout editor instead (SingleEdit; the user, 2026-11-30: "give me a home layout and
+        // combat layout to configure by hand")
+        if (single != null && singleEdit != null) { singleEditOpen(why); return }
         Log.i("WCHOME", "home edit: asked ($why)")
         if (room != Room.HOME) {
             show(Room.HOME)
@@ -2858,6 +2861,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     /** PLAY: the play docks, the add-on's single flag, the frame pace (end of onCreate) */
     private fun singlePlayWire() {
         val s = single ?: return
+        SingleLayoutStore.init(this)                                     // the device's single layout and the baked default
+        singleEdit = SingleEdit(this, s, singleEditEnv)
         docks = SingleDocks(this, s, castView).also { d ->
             // the 1535 polish's corner buttons (the user: "In the bottom left it should slide open our touch to cast menu and then the bottom
             // right we could have our spiral button and slide open the home menu bar when touched"): touch only, each a toggle
@@ -2917,7 +2922,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         val laid = homeView.dockLaid()
         val hud = SinglePlayLayout.Hud(GameUi.hudHeight() ?: SinglePlayLayout.Y_DEF, GameUi.hudWidth() ?: SinglePlayLayout.W_DEF,
             GameUi.hudScale() ?: SinglePlayLayout.S_DEF)
-        val arr = SinglePlayLayout.arr(homeView.fightShown())
+        // the layout editor's tab while it is open (its Combat layout shown with no fight: SingleLayout.preview), else Home's fight word
+        val arr = SingleLayout.preview?.let { SingleLayout.arrOf(it) } ?: SinglePlayLayout.arr(homeView.fightShown())
         // the swirl button's ask lasts until the next fight edge (the rule takes the row back then)
         if (d.plan?.arr != null && d.plan?.arr != arr) rowAsk = null
         if (!laid.cast) castSet(false, "no tap-to-cast bar set up")
@@ -3009,7 +3015,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
 
     /** the host goes (onDestroy): nothing of the docks left running or held */
     private fun singlePlayEnd() {
-        ui.removeCallbacks(playTick); ui.removeCallbacks(ssAgain)
+        ui.removeCallbacks(playTick); ui.removeCallbacks(ssAgain); ui.removeCallbacks(wpAgain)
+        singleEdit?.close(save = false); singleEdit = null
         if (menu != null) SetupBridge.roomTriggers = false                 // the host goes: ZL / ZR the game's again (the 1536 DS menu)
         if (castOpen) castSet(false, "the host goes")
         rowReclaim()
@@ -3020,6 +3027,83 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         }
         if (FramePace.probe === playProbe) FramePace.probe = null
     }
+
+    // ===== SINGLE: THE LAYOUT EDITOR (SingleEdit, SingleLayout) =====
+    // The user, 2026-11-30: "I am really unhappy with the homescreen for single screen so I need you to make me edit tools so that I can
+    // size everything (including fonts) to get it arranged in a way that makes sense for the default layout. In those edit tools give me
+    // a home layout and combat layout to configure by hand". The pause wheel's Edit (and Settings' Edit Home tile) opens it in single
+    // screen mode (editHome); its keys come first from DirectPad ("sedit", directPads); the docks stand in its tab (playStep).
+    private var singleEdit: SingleEdit? = null
+
+    private val singleEditEnv = object : SingleEdit.Env {
+        override fun rule(t: SingleLayout.Tab): Map<SingleLayout.Part, SinglePlayLayout.Box> = singleEditRule(t)
+        override fun live(p: SingleLayout.Part): Boolean = p.dock?.let { docks?.windowNow(it) != null } ?: false
+        override fun relay() { playStep(animate = true); singleBreathSync() }
+        override fun hold(on: Boolean): Boolean = guestTap(GuestPad.cells(questsPad, "home", hold = on))
+        override fun ended(saved: Boolean) { if (saved) lastDpad?.let { wingsCheck(it) } }
+    }
+
+    /** the editor over the game: Home first (a room shows: its slide, then the editor), refused in a fight (Edit Home's rule) */
+    private fun singleEditOpen(why: String) {
+        val s = single ?: return
+        val e = singleEdit ?: return
+        if (homeView.inFight() || lastBook?.combat == true) { s.hint(SINGLE_EDIT_FIGHT, 2500L); Log.i("WCHOME", "single layout editor: refused (a fight; $why)"); return }
+        if (room != Room.HOME) {
+            show(Room.HOME)
+            ui.postDelayed({ if (room == Room.HOME && !shell.hostGone()) e.open(why) }, EDIT_AFTER_SLIDE_MS)
+        } else e.open(why)
+    }
+    private val SINGLE_EDIT_FIGHT = "Edit the layout out of a fight"
+
+    /** the rule's places for [t] (1920 x 1080), every piece given one for the editor's stand-ins: the docks as playStep lays them (the
+     *  party list as Party mode would, the quest card, the tap-to-cast bar open, the row up), the hint plate, the breath bar, the stage */
+    private fun singleEditRule(t: SingleLayout.Tab): Map<SingleLayout.Part, SinglePlayLayout.Box> {
+        val s = single ?: return emptyMap()
+        val laid = homeView.dockLaid()
+        val hud = SinglePlayLayout.Hud(GameUi.hudHeight() ?: SinglePlayLayout.Y_DEF, GameUi.hudWidth() ?: SinglePlayLayout.W_DEF,
+            GameUi.hudScale() ?: SinglePlayLayout.S_DEF)
+        val arr = SingleLayout.arrOf(t)
+        fun plan(party: Boolean) = SinglePlayLayout.plan(arr, party, hud, s.screenW, s.screenH, homeView.dockPartyH(),
+            questH = homeView.dockQuestH(fold = arr == SinglePlayLayout.Arr.IN) ?: 180,
+            castH = homeView.dockCastH() ?: SinglePlayLayout.CAST_H_DEF, rowAsk = true, castBtn = true)
+        val p = plan(laid.party)
+        val pp = if (laid.party) p else plan(true)
+        val out = HashMap<SingleLayout.Part, SinglePlayLayout.Box>()
+        for (part in SingleLayout.Part.values()) {
+            val piece = part.dock ?: continue
+            val b = (if (piece == SinglePlayLayout.Piece.PARTY) pp else p).box(piece) ?: continue
+            out[part] = SingleLayout.toBase(b, s.screenW, s.screenH)
+        }
+        out[SingleLayout.Part.HINT] = SingleLayout.hintRule()
+        val cb = BreathBarView.singleBox(MirrorTimers.Live.state.cb, SingleLayout.BASE_W, SingleLayout.BASE_H, 1)
+        out[SingleLayout.Part.BREATH] = SinglePlayLayout.Box(cb.left, cb.top, cb.right, cb.bottom)
+        val st = SingleMenu.STAGE
+        out[SingleLayout.Part.MENU] = SinglePlayLayout.Box(st.l.toInt(), st.t.toInt(), st.r.toInt(), st.b.toInt())
+        return out
+    }
+
+    // ---- the Wings' place for single screen mode (Book b91's fourth page, PadMap m210's `wp`): sent out of combat, one value a batch,
+    // after a Save (never while the editor is open: the add-on gets the saved layout only); the add-on keeps it in memory, so a /reload's
+    // `wp` of all 20 is answered again here
+    private var wpSentAt: Long? = null
+    private val wpAgain = Runnable { lastDpad?.let { wingsCheck(it) } }
+
+    private fun wingsCheck(d: PadMapModel.Dpad) {
+        ui.removeCallbacks(wpAgain)
+        if (sendsGone() || single == null || !SingleScreen.inUse || singleEdit?.open == true) return
+        val want = SingleLayout.wingsWire(SingleLayout.live)
+        val field = SingleLayout.wingsNext(want, d.wp) ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (homeView.inFight() || lastBook?.combat == true || page3Busy(now, "wp") || (wpSentAt?.let { now - it < WP_GAP_MS } == true)) {
+            ui.postDelayed(wpAgain, WP_GAP_MS); return
+        }
+        if (!GameInput.live(System.currentTimeMillis())) { ui.postDelayed(wpAgain, WP_GAP_MS); return }
+        val sent = TapBridge.tapsSpaced(this, talentsPad ?: spellsPad, SingleLayout.wingsCells(field, want[field]), SingleTop.GAP_MS)
+        Log.i(HomeView.TAG, "one screen: the Wings' place, value ${field + 1} of 6 = ${want[field]} ${if (sent) "sent" else "not sent"}")
+        if (sent) wpSentAt = now + 4 * SingleTop.GAP_MS
+        ui.postDelayed(wpAgain, WP_GAP_MS)
+    }
+    private val WP_GAP_MS = 2500L
 
     // ---- the add-on told the mode (SingleTop: Book b86's fourth page, PadMap m200's `ss`)
     private var ssSentAt: Long? = null
@@ -3106,6 +3190,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     private val breathEdge by lazy { BreathEdgeView(this) }
     private var singleBreathBar: BreathBarView? = null
     private var singleBreathEdge: BreathEdgeView? = null
+    /** the breath bar's unit (px a frame px): the screen's scale, or the layout editor's box (SingleLayout.breathBox) */
+    private var breathUnit = 1f
     private val singleBreathTick = Runnable { singleBreathSync() }
     private val breathWatch: () -> Unit = { singleBreathSync() }
 
@@ -3113,10 +3199,12 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     private fun singleBreathWire() {
         val s = single ?: return
         val u = s.screenH / 1080f
+        breathUnit = u
         singleBreathBar = BreathBarView(this, castView).apply {
-            unit = { u }
+            unit = { breathUnit }
+            textK = { SingleLayout.text(SingleLayout.Part.BREATH) }
             // the window's top is the line's foot a gap down: the bar starts at the window's top
-            anchor = { out -> out.set(0f, -BreathBarView.GAP * u, width.toFloat(), -BreathBarView.GAP * u); true }
+            anchor = { out -> out.set(0f, -BreathBarView.GAP * breathUnit, width.toFloat(), -BreathBarView.GAP * breathUnit); true }
         }
         singleBreathEdge = BreathEdgeView(this)
         MirrorTimers.Live.watch(breathWatch)
@@ -3134,11 +3222,15 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         val st = MirrorTimers.Live.state
         val ts = MirrorTimers.shown(st, now)
         val wb = s.sub("breath")
-        if (ts.isNotEmpty()) {
-            val r = BreathBarView.singleBox(st.cb, s.screenW, s.screenH, ts.size)
-            wb.put(bar); wb.place(r.left, r.top, r.right, r.bottom); wb.touchable(false); wb.shown(true)
+        // the single layout editor (SingleLayout's breath bar): its box (the bars' height its own) and its label's size, or hidden
+        val r0 = BreathBarView.singleBox(st.cb, s.screenW, s.screenH, maxOf(1, ts.size))
+        val laid = SingleLayout.breathBox(SinglePlayLayout.Box(r0.left, r0.top, r0.right, r0.bottom), maxOf(1, ts.size), s.screenW, s.screenH)
+        if (ts.isNotEmpty() && laid != null) {
+            val (r, u) = laid
+            breathUnit = u
+            wb.put(bar); wb.place(r.l, r.t, r.r, r.b); wb.touchable(false); wb.shown(true)
             bar.invalidate()
-        } else if (bar.slide.k <= 0f) wb.shown(false)
+        } else if (bar.slide.k <= 0f || laid == null) wb.shown(false)
         val we = s.sub("breathEdge")
         if (edge.flashing(now)) {
             we.put(edge); we.place(0, 0, s.screenW, s.screenH); we.touchable(false); we.shown(true)
@@ -3996,6 +4088,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         }
         // combat_nav Step 3: in a fight's room mode the shown surface is live too (the in-place swap / the stray ENTER's "app" holder)
         fun live(id: String): () -> Boolean = { PadOwnerSync.directLive(guestShown(id), capHolder == "pad:$id", padOwner.roomMode()) }
+        // THE SINGLE LAYOUT EDITOR (SingleEdit): FIRST while it is open - every button of the controller, the D-pad and the triggers
+        // repeating; DirectPad hands a key to the first live registration, so nothing else of ours acts on them meanwhile
+        ends.add(DirectPad.register(DirectPad.Reg(SingleEdit.SUB, SingleEdit.KEYS, repeat = SingleEdit.REPEAT, active = { singleEdit?.open == true }) { k, down, _ ->
+            if (down) singleEdit?.key(k) }))
         val lr = setOf(DirectPadKeys.LB, DirectPadKeys.RB)
         // HOLD TO TALK (HoldTalk): FIRST, while a hold lasts (Left's release, A / B on its line); the chat guest the Hub held in the
         // router's click keeps the game from every press meanwhile, and the Chat room's own registration (same keys) never gets them
@@ -4123,7 +4219,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // during the no-gap hand-over the bar still holds ON PURPOSE: its presses are dropped (HomeBarSelect.onPad, closed), never
         // re-freed here (a free then would open the very gap the hand-over avoids); the hand-over frees it itself when it must
         "bar" -> barSelect.open || barSelect.handingOver
-        "home" -> room == Room.HOME && (homeView.homeOwnGuestWanted() || setupPad)
+        "home" -> room == Room.HOME && (homeView.homeOwnGuestWanted() || setupPad || singleEdit?.open == true)
         "tool" -> room == Room.HOME && homeView.toolWanted()
         // the consumables radial holds only while its wheel shows (b57, 13:29: the close's free went out before the capture had taken
         // the hold, so "radial" kept the controller with no wheel; a late "hold ok", a press or the holder report now frees it again)
@@ -4761,7 +4857,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                     "chat" -> { chatAsk.answered(); chatView.onPad(msg) }
                     "map" -> worldMapRoom.onPad(msg)
                     "bar" -> barSelect.onPad(msg)
-                    "home" -> if (setupPad) { if (!msg.has("lost")) setupView.padKey(msg.optString("k")) } else homeView.auraPad(msg)
+                    "home" -> if (singleEdit?.open == true) { if (!msg.has("lost") && !DirectPad.active(SingleEdit.SUB)) singleEdit?.key(msg.optString("k")) }
+                        else if (setupPad) { if (!msg.has("lost")) setupView.padKey(msg.optString("k")) } else homeView.auraPad(msg)
                     "tool" -> homeView.toolPad(msg)
                 }
             }
@@ -5241,7 +5338,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                     // the 1514 merge (CharKey): the WHOLE key only; named with no realm = pending (no record read or written, the
                     // previous character's key let go; an edit meanwhile is laid on the real record once the key comes)
                     if (current && named) HomeLayoutStore.character(ck, d.name)
-                    if (current) { mirrorCurrent = true; mirrorCheck(d); topCheck(d); castCheck(d); swingCheck(d); previewCheck(d); singleTopCheck(d) }
+                    if (current) { mirrorCurrent = true; mirrorCheck(d); topCheck(d); castCheck(d); swingCheck(d); previewCheck(d); singleTopCheck(d); wingsCheck(d) }
                     // single screen mode, a new host (a switch, a launcher resume): the replayed state already sends ON (SingleTop; the review)
                     else if (!mirrorCurrent && SingleScreen.inUse) singleTopCheck(d, fresh = false)
                     // Quests q35: the rooms' guests keep Start from the game while the toolbar is on (our wheel), and let it through while
@@ -6958,7 +7055,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
      *  sender reads this one guard (1531: the mirror / top / cast / swing checks never waited for the hold time's batch) */
     private fun page3Busy(now: Long, mine: String): Boolean =
         listOf("mirror" to mirrorSentAt, "top" to topSentAt, "cast" to castSentAt, "swing" to swingSentAt, "pv" to pvSentAt, "hold" to holdSentAt,
-            "ss" to ssSentAt, "bump" to bumpSentAt, "ricon" to riconSentAt)
+            "ss" to ssSentAt, "bump" to bumpSentAt, "ricon" to riconSentAt, "wp" to wpSentAt)
             .any { (k, t) -> k != mine && t != null && now - t < CAST_AFTER_TOP_MS }
 
     /** TopCombatBar.castWanted ("Cast bar in fights: Top screen" with In fights = Top screen) vs the add-on's `cc`: [topCheck]'s rules

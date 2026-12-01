@@ -2476,7 +2476,33 @@
 "The auction house won't take this": "La casa de subastas no acepta esto",
 "Desktop's add-ons are older: update DS Forever Desktop": "Los accesorios de Desktop son más antiguos: actualiza DS Forever Desktop",
 "Pet happiness": "Felicidad de la mascota",
-"In the row under the clock, with a hunter's pet.": "En la fila bajo el reloj, con la mascota de un cazador."
+"In the row under the clock, with a hunter's pet.": "En la fila bajo el reloj, con la mascota de un cazador.",
+"Home layout": "Diseño de inicio",
+"Home row": "Fila de inicio",
+"Cast button": "Botón de lanzar",
+"Swirl button": "Botón de espiral",
+"Hint plate": "Placa de ayuda",
+"Breath bar": "Barra de respiración",
+"DS menu": "Menú DS",
+"Wings": "Alas",
+"hidden": "oculto",
+"auto": "auto",
+"text": "texto",
+"spread": "separación",
+"lift": "altura",
+"scale": "escala",
+"Text -": "Texto -",
+"Text +": "Texto +",
+"Show / Hide": "Mostrar / Ocultar",
+"Export": "Exportar",
+"Snap on": "Ajuste activado",
+"Snap off": "Ajuste desactivado",
+"Not saved": "Sin guardar",
+"Lifted: the D-pad nudges it": "Levantado: la cruceta lo mueve",
+"No text on this piece": "Esta pieza no tiene texto",
+"Export failed": "Error al exportar",
+"Edit the layout out of a fight": "Edita el diseño fuera de combate",
+"D-pad: pick   A: lift   Left stick: move   Right stick: width / height   LT / RT: size   L3 / R3: text   X: hide   Y: snap   Select: buttons   Start: save   B: cancel": "Cruceta: elegir   A: levantar   Stick izquierdo: mover   Stick derecho: ancho / alto   LT / RT: tamaño   L3 / R3: texto   X: ocultar   Y: ajustar   Select: botones   Start: guardar   B: cancelar"
 },
 "templates": {
 "at %s% missing": "cuando falta un %s%",
@@ -2777,6 +2803,9 @@
 "The game closed as it started (%s). A problem report holds what it said: please send one.": "El juego se cerró al iniciarse (%s). Un informe de problema guarda lo que dijo: envía uno, por favor.",
 "Install failed: Blizzard's patch server did not answer: it sent back an error (HTTP %s). Try again later.": "Error de instalación: el servidor de parches de Blizzard no respondió: devolvió un error (HTTP %s). Inténtalo más tarde.",
 "Checking the latest build... (try %s of %s)": "Comprobando la última versión... (intento %s de %s)",
-"%s · %s can't sell": "%s · %s no se venden"
+"%s · %s can't sell": "%s · %s no se venden",
+"Press Reset again: %s back to the default": "Pulsa Restablecer otra vez: %s vuelve a lo predeterminado",
+"%s back to the default": "%s ha vuelto a lo predeterminado",
+"Exported: %s": "Exportado: %s"
 }
 }

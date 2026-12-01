@@ -11,6 +11,11 @@
 -- NB.HOLD_RING_W (2.25) a side, was 3.5, its glow discs smaller in step; (3) noteCast ends the cast shown only on ITS OWN words: Auto
 -- Shot / Auto Attack / Shoot (the swing timer's) never, a word for another castGUID (or, with none, another spell) never - unless the
 -- shown cast is past its own end (never stuck). Plain textures of our own; nothing secure, no binding, no CVar.
+-- nbar37 SINGLE SCREEN MODE'S LAYOUT EDITOR (PadMap m210, Book b91; the user, 2026-11-30: "give me a home layout and combat layout to
+-- configure by hand"): while single screen mode is on, the app's Wings place (PadMap wingsPlace: Home layout's spread / lift / scale at
+-- rest, Combat layout's at the fight spot, blended by the rest's own ease) laid over the spot in NB.topApply (NB.singlePlace): each half
+-- SPREAD px a step further out, LIFT px a step up, the size SCALE a step (from 20 = as before). Our frames only, display only, no
+-- table made while it is settled. Nothing else changed.
 -- nbar36 THE 1546 MERGE OF fix/issue-636's nbar35 AND fix/castbar-feedback's cb18 (both changed this file): one tag above both;
 -- nbar35's Stance Bar trigger layer (NB.resolve, trigcd's places) and cb18's tap-to-cast feedback (castcd, castev, hudS.fs) kept
 -- as each branch had them - they share no function. Nothing else changed.
@@ -6151,6 +6156,31 @@ function NB.restSpot(sp, rk)
     T.rsp, T.rspOf, T.rspK = r, sp, rk
     return r
 end
+-- nbar37 SINGLE SCREEN MODE'S LAYOUT EDITOR (PadMap m210): [sp] (the fight spot, or NB.restSpot's) with the app's Wings place laid
+-- over it while single screen mode is on - Combat layout's values at the fight spot, Home layout's at rest, blended by sp.rest (each
+-- half spread out, the pair lifted, the size scaled); the same table while nothing changed (the settled check compares it)
+NB.WP = { SPREAD = 16, LIFT = 8, SCALE = 0.025, MID = 20 }
+function NB.singlePlace(sp)
+    if not sp then return sp end
+    local pm = WC.padMap
+    if type(pm) ~= "table" or type(pm.single) ~= "function" or type(pm.wingsPlace) ~= "function" or not pm.single() then return sp end
+    local wp = pm.wingsPlace()
+    if type(wp) ~= "table" then return sp end
+    local W, T = NB.WP, NB.top
+    local e = tonumber(sp.rest) or 0
+    local a1, a2, a3 = (tonumber(wp[1]) or W.MID) - W.MID, (tonumber(wp[2]) or W.MID) - W.MID, (tonumber(wp[3]) or W.MID) - W.MID
+    local b1, b2, b3 = (tonumber(wp[4]) or W.MID) - W.MID, (tonumber(wp[5]) or W.MID) - W.MID, (tonumber(wp[6]) or W.MID) - W.MID
+    local spread = (b1 + (a1 - b1) * e) * W.SPREAD
+    local lift = (b2 + (a2 - b2) * e) * W.LIFT
+    local k = 1 + (b3 + (a3 - b3) * e) * W.SCALE
+    if spread == 0 and lift == 0 and k == 1 then return sp end
+    if T.wpOf == sp and T.wpS == spread and T.wpL == lift and T.wpK == k then return T.wpSp end
+    local px = (sp.H or 1080) / 1080
+    local r = setmetatable({ l = { x = sp.l.x - spread * px, y = sp.l.y - lift * px }, r = { x = sp.r.x + spread * px, y = sp.r.y - lift * px },
+                             s = (sp.s or 1) * k, fsc = sp.fsc and sp.fsc * k or nil }, { __index = sp })
+    T.wpOf, T.wpS, T.wpL, T.wpK, T.wpSp = sp, spread, lift, k, r
+    return r
+end
 function NB.topApply()
     local T, f = NB.top, NB.f
     if not f or not f.chip then return end
@@ -6158,7 +6188,7 @@ function NB.topApply()
         if T.shown then NB.topHide() end
         return
     end
-    local sp = NB.restSpot(T.spot, T.rk)                                 -- nbar28: the Wings at rest (single screen mode)
+    local sp = NB.singlePlace(NB.restSpot(T.spot, T.rk))                -- nbar28: the Wings at rest (single screen mode); nbar37: the app's place
     if not sp then return end
     -- nbar8: settled (in, no glide, nothing re-solved, the dip as it was): nothing to place this frame
     local dip = NB.chatUp()

@@ -27,6 +27,8 @@ class BreathBarView(context: Context, private val painter: CastView?) : View(con
     var source: () -> MirrorTimers.State = { MirrorTimers.Live.state }
     /** px per frame px: Home's width / 1240 (the band's frame), a top-screen window's screen height / 1080 */
     var unit: () -> Float = { width / CastBarPlace.FRAME_W }
+    /** the label's and the time's size x this (single screen mode: SingleLayout's breath bar text; 1 = the bar's own 0.66 x its height) */
+    var textK: () -> Float = { 1f }
     /** false = never drawn here (Home in single screen mode: the top screen's window has it) */
     var enabledHere = true
         set(v) { if (field != v) { field = v; again(-1L) } }
@@ -88,7 +90,7 @@ class BreathBarView(context: Context, private val painter: CastView?) : View(con
             val label = MirrorTimers.label(t)
             val time = MirrorTimers.timeText(t, now)
             val tint = MirrorTimers.color(t.kind)
-            if (painter != null) painter.drawMirrorBar(c, r, frac, tint, label, time, a, warn)
+            if (painter != null) painter.drawMirrorBar(c, r, frac, tint, label, time, a, warn, textK())
             else drawPlain(c, r, frac, tint, label, time, a, warn)
         }
         c.restoreToCount(save)
@@ -108,7 +110,7 @@ class BreathBarView(context: Context, private val painter: CastView?) : View(con
             c.drawRoundRect(r.left, r.top + 1f, r.right, r.bottom - 1f, rad, rad, pFlat)
             c.restore()
         }
-        mirrorWords(c, r, label, time, ai, warn, pText)
+        mirrorWords(c, r, label, time, ai, warn, pText, textK())
     }
 
     companion object {
@@ -146,10 +148,10 @@ class BreathBarView(context: Context, private val painter: CastView?) : View(con
         }
 
         /** the label on the left, the time on the right (white, the game's shadow; the time light red under 25 %) */
-        fun mirrorWords(c: Canvas, r: RectF, label: String, time: String, alpha: Int, warn: Boolean, p: Paint) {
+        fun mirrorWords(c: Canvas, r: RectF, label: String, time: String, alpha: Int, warn: Boolean, p: Paint, textK: Float = 1f) {
             val h = r.height()
             p.typeface = UiKit.bodyPaint(20f, Color.WHITE).typeface
-            p.textSize = h * 0.66f
+            p.textSize = h * 0.66f * textK
             p.setShadowLayer(h * 0.08f, h * 0.05f, h * 0.05f, Color.BLACK)
             val pad = h * 0.6f
             val cy = r.centerY() - (p.ascent() + p.descent()) / 2f
