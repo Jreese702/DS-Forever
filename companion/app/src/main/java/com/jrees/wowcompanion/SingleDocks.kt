@@ -8,6 +8,7 @@ import android.graphics.Picture
 import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import com.jrees.wowcompanion.SinglePlayLayout.Box
 import com.jrees.wowcompanion.SinglePlayLayout.Piece
@@ -54,8 +55,10 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
     private val win = HashMap<Piece, Box?>()
     private val now = HashMap<Piece, Box?>()
     private var anim: ValueAnimator? = null
-    /** the arrangement laid (or being glided to) */
+    /** the arrangement laid (or being glided to): the rule's with the layout over it */
     var plan: Plan? = null; private set
+    /** the layout the lent views were last redrawn for */
+    private var laidDoc: SingleLayout.Doc? = null
     /** pieces kept off whatever the plan says (the LB picture over the party list, the fight's rolls at the map's place) */
     private var off: Set<Piece> = emptySet()
     /** the docks are up (PLAY) */
@@ -85,8 +88,16 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
     /**
      * lay [p] (at once, or with the shift's glide: [animate]); [hide] = pieces kept off for now. A plan equal to the one laid: nothing.
      */
-    fun arrange(p: Plan, animate: Boolean, hide: Set<Piece> = emptySet()) {
+    fun arrange(rule: Plan, animate: Boolean, hide0: Set<Piece> = emptySet()) {
         if (!up) return
+        // THE SINGLE LAYOUT EDITOR (SingleLayout): the layout of the plan's own arrangement (the editor's tab while it shows one) over the
+        // rule's places - each piece's own box, the pieces it hides - and its text sizes (the lent views read them as they draw)
+        SingleLayout.now = SingleLayout.tabOf(rule.arr)
+        val tab = SingleLayout.preview ?: SingleLayout.now
+        val p = SingleLayout.apply(rule, shell.screenW, shell.screenH, tab = tab)
+        val hide = hide0 + SingleLayout.hiddenDocks(tab)
+        val d = SingleLayout.doc()
+        if (d !== laidDoc) { laidDoc = d; for (k in LAID) (slot(k) as? ViewGroup)?.let { g -> for (i in 0 until g.childCount) g.getChildAt(i).invalidate() } }
         if (p == plan && hide == off) return                              // (the tick asks every 100 ms: a glide under way goes on)
         val to = p.boxes().mapValues { (k, b) -> if (k in hide) null else b }
         val from = HashMap(now)
@@ -130,6 +141,7 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
         val box = SinglePlayLayout.at(a, b, f) ?: return
         val v = slot(k)
         v.alpha = when { a == null -> f; b == null -> 1f - f; else -> 1f }
+        if (k == Piece.ROW) row.scale = SingleLayout.rowScale(box)
         now[k] = box
         win[k]?.let { w -> (v as? Slot)?.box(box.shift(-w.l, -w.t)) }
     }
@@ -139,6 +151,7 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
         now[k] = b
         val v = slot(k)
         v.alpha = 1f
+        if (k == Piece.ROW && b != null) row.scale = SingleLayout.rowScale(b)
         place(k, b)
         if (b != null) (v as? Slot)?.box(Box(0, 0, b.w, b.h))
     }

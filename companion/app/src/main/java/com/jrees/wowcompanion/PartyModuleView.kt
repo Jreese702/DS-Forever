@@ -221,11 +221,13 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
         val room = PartyLayout.nameRoom(p, mode, sized) + (PartyLayout.nameX(p, mode, sized) - nx)
         // the tidy pass (SingleType): in single mode's party dock the names at the docks' one body size, the level at the small one
         val dockType = dockGround && !sized
-        nameP.textSize = if (dockType) SingleType.BODY else PartyLayout.nameSize(mode, p.h, sized)
+        // the single layout editor: the party list's text x its own size (SingleLayout)
+        val dockK = if (dockType) SingleLayout.text(SingleLayout.Part.PARTY) else 1f
+        nameP.textSize = if (dockType) SingleType.BODY * dockK else PartyLayout.nameSize(mode, p.h, sized)
         nameP.color = if (mem.dead) Color.rgb(150, 150, 150) else col
         // the pet: its short name alone (m134: "its portrait/icon + short name"); a person: the level after the name
         val lv = if (mem.isPet) "" else mem.lv?.let { " $it" } ?: ""
-        lvP.textSize = if (dockType) SingleType.SMALL else PartyLayout.nameSize(mode, p.h, sized) * 0.72f
+        lvP.textSize = if (dockType) SingleType.SMALL * dockK else PartyLayout.nameSize(mode, p.h, sized) * 0.72f
         val lvW = if (lv.isEmpty()) 0f else lvP.measureText(lv)
         // the skull / plug's room only when it is drawn
         val name = fit(Tr.t(mem.n), nameP, (room - lvW - (if (mem.dead || mem.off) 40f else 0f)).coerceAtLeast(40f))

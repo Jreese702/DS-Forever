@@ -374,7 +374,7 @@ class SingleMenuView(ctx: Context) {
             if (!standIn(c, d.room, cx, cy, icon)) drawRoom?.invoke(c, d.room, cx, cy, icon)
             if (l >= 0) c.restoreToCount(l)
             if (on && rk > 0.6f) {
-                val tp = UiKit.titlePaint(SingleType.TITLE * s, Theme.gold).apply { textAlign = Paint.Align.CENTER; this.alpha = alpha }
+                val tp = UiKit.titlePaint(SingleMenu.label(SingleType.TITLE) * s, Theme.gold).apply { textAlign = Paint.Align.CENTER; this.alpha = alpha }
                 val ty = minOf(cy + SingleMenu.NAME_DY * s, h - 10f * s)
                 c.drawText(name(d.room), cx, ty, tp)
             }
@@ -401,14 +401,14 @@ class SingleMenuView(ctx: Context) {
                 else UiKit.hints(c, right, y, UiKit.backGlyph() to (if (fight) "Game" else "Back"))
                 val r = room
                 if (r != null && r != Room.HOME && triggersOn()) {
-                    val p = UiKit.bodyPaint(SingleType.BODY * s, Theme.text)
+                    val p = UiKit.bodyPaint(SingleMenu.label(SingleType.BODY) * s, Theme.text)
                     SingleMenu.step(order, r, -1)?.let { prev ->
                         UiKit.pad(c, "${padSet()}_ltrigger", SingleMenu.ZL_X * s, y, 46f * s)
                         c.drawText(name(prev), (SingleMenu.ZL_X + 32f) * s, y - (p.ascent() + p.descent()) / 2f, p)
                     }
                     SingleMenu.step(order, r, 1)?.let { next ->
                         UiKit.pad(c, "${padSet()}_rtrigger", w - SingleMenu.ZL_X * s, y, 46f * s)
-                        val pr = UiKit.bodyPaint(SingleType.BODY * s, Theme.text).apply { textAlign = Paint.Align.RIGHT }
+                        val pr = UiKit.bodyPaint(SingleMenu.label(SingleType.BODY) * s, Theme.text).apply { textAlign = Paint.Align.RIGHT }
                         c.drawText(name(next), w - (SingleMenu.ZL_X + 32f) * s, y - (pr.ascent() + pr.descent()) / 2f, pr)
                     }
                 }

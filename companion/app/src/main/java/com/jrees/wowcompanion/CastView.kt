@@ -4331,7 +4331,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
      * edge, the same anti-aliased pill and metal rim - [frac] full, the game's [label] on the left and the [time] left on the right ([warn]:
      * the time light red, under 25 %), all at [alpha]. Draw only.
      */
-    fun drawMirrorBar(c: Canvas, r: RectF, frac: Float, tint: Int, label: String, time: String, alpha: Float, warn: Boolean) {
+    fun drawMirrorBar(c: Canvas, r: RectF, frac: Float, tint: Int, label: String, time: String, alpha: Float, warn: Boolean, textK: Float = 1f) {
         val w = r.width(); val bh = r.height()
         if (w <= 8f || bh <= 2f || alpha <= 0.01f) return
         val save = c.saveLayerAlpha(r.left - 4f, r.top - 4f, r.right + 4f, r.bottom + 4f, (alpha * 255f).toInt().coerceIn(0, 255))
@@ -4369,7 +4369,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
             val rim = RectF(pr.left + rimW / 2f, pr.top + rimW / 2f, pr.right - rimW / 2f, pr.bottom - rimW / 2f)
             c.drawRoundRect(rim, rad - rimW / 2f, rad - rimW / 2f, pPillRim)
             val tp = mirrorPaint ?: Paint(Paint.ANTI_ALIAS_FLAG).also { mirrorPaint = it }
-            BreathBarView.mirrorWords(c, RectF(0f, 0f, w, bh), label, time, 255, warn, tp)
+            BreathBarView.mirrorWords(c, RectF(0f, 0f, w, bh), label, time, 255, warn, tp, textK)
         } finally {
             c.restoreToCount(save)
         }

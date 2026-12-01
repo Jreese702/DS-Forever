@@ -343,6 +343,7 @@ object PadMapModel {
                     cs = if (d.has("cs")) d.optInt("cs", 1).coerceIn(0, 1) else null,
                     pv = if (d.has("pv")) d.optInt("pv", 0).let { if (it in PadMapModel.P3_PV_OFF + 1..PadMapModel.P3_PV_LAST) it else 0 } else null,
                     ss = if (d.has("ss")) d.optInt("ss", 0).coerceIn(0, 1) else null,
+                    wp = wingsPlace(d.optString("wp", "")),
                     realmSource = who?.let { textOrNull(it, "rs") },
                     realmHint = who?.let { textOrNull(it, "rh") },
                     cls = who?.let { textOrNull(it, "c") },
@@ -394,6 +395,9 @@ object PadMapModel {
                     /** PadMap m199: single screen mode as the add-on has it now (1 on: the Wings and our top cast bar in fights, our top cast bar
                      *  for every cast out of fights - SingleTop; 0 off); null = an older add-on without it */
                     val ss: Int? = null,
+                    /** PadMap m210: the Wings' place for single screen mode the add-on holds now (six values 0-39, SingleLayout.wingsWire's
+                     *  order); null = an older add-on without it */
+                    val wp: List<Int>? = null,
                     /** PadMap m178: where the add-on's realm came from ("live" / "kept" / "none"; m180, Safety k10: "guid", "guid-id",
                      *  "sticky", "live", "hint", "picked", "new", "ask", "none"), null from an older add-on. [realm] is the STORED key's */
                     val realmSource: String? = null,
@@ -938,10 +942,21 @@ object PadMapModel {
     const val P4_BUMP_0 = 11
     const val P4_BUMP_LAST = 14
     fun bumpCells(steps: Int): List<Pair<String, Int>> = page4(P4_BUMP_0 + steps.coerceIn(0, P4_BUMP_LAST - P4_BUMP_0))
+    /** SINGLE SCREEN MODE'S LAYOUT EDITOR (Book b91, PadMap m210): the Wings' place for single screen mode, page-4 codes 20-25 pick one of
+     *  its six values (Home layout's spread / lift / scale, then Combat layout's: SingleLayout.wingsWire) and the NEXT padtab column is the
+     *  value (0-39, 20 = the add-on's own place); in memory only on the add-on's side, display only, set out of combat (SingleLayout.wingsCells) */
+    const val P4_WINGS_0 = 20
+    const val P4_WINGS_LAST = 25
     /** every page-4 code in use: SingleTopTest keeps them apart */
     val PAGE4_CODES: kotlin.collections.Map<String, IntRange> = mapOf("single screen mode" to P4_SINGLE_OFF..P4_SINGLE_ON,
-        "hold bump" to P4_BUMP_0..P4_BUMP_LAST)
+        "hold bump" to P4_BUMP_0..P4_BUMP_LAST, "single wings" to P4_WINGS_0..P4_WINGS_LAST)
     fun singleCells(on: Boolean): List<Pair<String, Int>> = page4(if (on) P4_SINGLE_ON else P4_SINGLE_OFF)
+    /** PadMap m210's `wp` ("20,20,20,20,20,20"): the six values, or null (none, or not six numbers 0-39) */
+    fun wingsPlace(s: String?): List<Int>? {
+        val parts = s?.split(',')?.map { it.trim().toIntOrNull() } ?: return null
+        if (parts.size != 6 || parts.any { it == null || it !in 0..39 }) return null
+        return parts.map { it!! }
+    }
     fun mirrorCells(on: Boolean): List<Pair<String, Int>> = page3(if (on) P3_MIRROR_ON else P3_MIRROR_OFF)
     fun combatTopCells(on: Boolean): List<Pair<String, Int>> = page3(if (on) P3_TOP_ON else P3_TOP_OFF)
     fun fightCastCells(top: Boolean): List<Pair<String, Int>> = page3(if (top) P3_CAST_ON else P3_CAST_OFF)

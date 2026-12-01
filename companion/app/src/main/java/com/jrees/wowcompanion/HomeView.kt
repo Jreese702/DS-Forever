@@ -5244,7 +5244,7 @@ class HomeView(
             set(v) { if (field != v) { field = v; invalidate() } }
         /** test 1536 (the user: "Make the font on the active quest smaller so that the quest tab is the same size as the map"): the
          *  card's type in the quest dock at UiKit.CARD_DOCK_SCALE, the dock the map's own size (SinglePlayLayout), never folded there */
-        private val cardScale: Float get() = if (docked) UiKit.CARD_DOCK_SCALE else UiKit.CARD_HOME_SCALE
+        private val cardScale: Float get() = if (docked) dockCardScale() else UiKit.CARD_HOME_SCALE
 
         private fun state(q: HomeQuest) = if (q.ready) UiKit.Quest.TURN_IN else UiKit.Quest.PROGRESS
 
@@ -5378,7 +5378,8 @@ class HomeView(
             // the game's world notice (the shard transfer's countdown) pinned at the top of the well; the log starts under it
             // chat40: the Battle.net friend notices under it ([drawNotices])
             val top = pad + drawNotices(c, RectF(pad, pad, w - pad, h - pad), bang, false, this)
-            tp.textSize = if (dockGround) SingleType.BODY else 27f      // the tidy pass: the docks' one body size (SingleType)
+            // the tidy pass: the docks' one body size (SingleType), x the single layout editor's chat text (SingleLayout)
+            tp.textSize = if (dockGround) SingleLayout.textPx(SingleLayout.Part.CHAT) else 27f
             val width = (w - 2f * pad).toInt().coerceAtLeast(10)
             var y = h - pad
             c.save(); c.clipRect(pad, top, w - pad, h - pad)
@@ -6278,8 +6279,11 @@ class HomeView(
     fun dockQuestH(fold: Boolean): Int? {
         val q = homeCard() ?: return null
         questPane.dockFold = fold
-        return kotlin.math.ceil(UiKit.questCardHeight(q, UiKit.CARD_DOCK_SCALE)).toInt()
+        return kotlin.math.ceil(UiKit.questCardHeight(q, dockCardScale())).toInt()
     }
+
+    /** the quest card's scale in its dock: UiKit.CARD_DOCK_SCALE x the single layout editor's quest text (SingleLayout) */
+    fun dockCardScale(): Float = UiKit.CARD_DOCK_SCALE * SingleLayout.text(SingleLayout.Part.QUEST)
 
     /** Party mode's list as drawn: its height (the well and the Select tab) at the list's own row size; null in a Party-mode Top fight
      *  (its rows fill whatever box they get) */

@@ -197,6 +197,7 @@ internal class TopWindow(private val activity: Activity, private val screen: DsF
             }
         }
         up = true
+        com.jrees.wowcompanion.SingleLayout.watch(layoutWatch)
         host = CompanionHost.made(context, this, savedInstanceState)
         densityLine()                                            // after the host: its onCreate starts DiagLog on a first start
     }
@@ -250,6 +251,7 @@ internal class TopWindow(private val activity: Activity, private val screen: DsF
         }
         if (typing) typer.focusable(false)
         pageSlot.drop()
+        com.jrees.wowcompanion.SingleLayout.unwatch(layoutWatch)
         host?.let { it.onStop(); it.onDestroy() }
         host = null
         up = false
@@ -267,6 +269,7 @@ internal class TopWindow(private val activity: Activity, private val screen: DsF
      *  (CompanionHost.abandon: the review) */
     fun abandon() {
         closing = true; up = false
+        com.jrees.wowcompanion.SingleLayout.unwatch(layoutWatch)
         pageSlot.drop()
         runCatching { host?.abandon() }.onFailure { android.util.Log.w(DsForeverScreen.TAG, "the abandoned top window's host: ${it.message}", it) }
         host = null
@@ -522,22 +525,35 @@ internal class TopWindow(private val activity: Activity, private val screen: DsF
         if (!up) return
         val s = sub("hint")
         if (text == null) { s.shown(false); return }
+        val k = screenH / 1080f
+        // the single layout editor (SingleLayout's hint plate): its box and its text size in the layout the docks stand in now; hidden
+        // there = no plate. The int/1533 review: a note too long for one line (Home's pad-layer notes, es / fr) takes two - the plate
+        // grows down for them
+        val L = com.jrees.wowcompanion.SingleLayout
+        val tk = L.text(com.jrees.wowcompanion.SingleLayout.Part.HINT)
+        val own = L.item(com.jrees.wowcompanion.SingleLayout.Part.HINT).box?.let { L.toScreen(it, screenW, screenH) }
+        val w = own?.w ?: (HINT_W * k).toInt()
+        val h = com.jrees.wowcompanion.UiKit.singleHintH(text, k, tk, w - 40f * k).toInt()
+        val b = L.hintBox(screenW, screenH, h)
+        if (b == null) { s.shown(false); return }
         hintView.text = text
+        hintView.k = k; hintView.textK = tk
         hintView.invalidate()
         s.put(hintView)
-        val k = screenH / 1080f
-        // the int/1533 review: a note too long for one line (Home's pad-layer notes, es / fr) takes two - the plate grows down for them
-        val w = (HINT_W * k).toInt(); val h = com.jrees.wowcompanion.UiKit.singleHintH(text, k).toInt()
-        val l = (screenW - w) / 2; val t = (HINT_Y * k).toInt()
-        s.place(l, t, l + w, t + h)
+        s.place(b.l, b.t, b.r, b.b)
         s.touchable(false)
         s.shown(true)
     }
 
+    /** the layout editor changed the hint's place or size: the plate shown now laid again */
+    private val layoutWatch: () -> Unit = { main.post { if (up) plate.now()?.let { showPlate(it) } } }
+
     /** the hint's plate: the kit's own (UiKit.singleHint), the words Tr'd there */
     private class HintPlate(ctx: Context) : View(ctx) {
         var text: String = ""
-        override fun onDraw(c: Canvas) { com.jrees.wowcompanion.UiKit.singleHint(c, RectF(0f, 0f, width.toFloat(), height.toFloat()), text) }
+        var k = 1f
+        var textK = 1f
+        override fun onDraw(c: Canvas) { com.jrees.wowcompanion.UiKit.singleHint(c, RectF(0f, 0f, width.toFloat(), height.toFloat()), text, k, textK) }
     }
 
     companion object {
