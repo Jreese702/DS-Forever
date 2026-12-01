@@ -137,6 +137,57 @@ class BreathBarTest {
         assertEquals("no cb: centred", 960, (none.left + none.right) / 2)
     }
 
+    /** fix/breath-bar (the user, 2026-12-01: "When going under water it flashes at 0 seconds for a bit before starting its normal timer") */
+    @Test fun aTimerThatStartsAt0ShowsNothingUntilItsRealValue() {
+        // the first document says 0 (the game's first read): nothing drawn, no "0:00", no red edges
+        MirrorTimers.Live.onDoc(doc(t("BREATH", 0, 180_000, l = "Breath")), 1_000L)
+        assertTrue("0 first: nothing shown", MirrorTimers.shown(MirrorTimers.Live.state, 1_000L).isEmpty())
+        assertFalse("... and no flash", MirrorTimers.anyLow(MirrorTimers.Live.state, 1_000L))
+        // then the real value: shown, counting down from it
+        MirrorTimers.Live.onDoc(doc(t("BREATH", 179_000, 180_000, l = "Breath")), 2_000L)
+        val shown = MirrorTimers.shown(MirrorTimers.Live.state, 2_000L)
+        assertEquals(1, shown.size)
+        assertEquals("2:59", MirrorTimers.timeText(shown[0], 2_000L))
+        assertEquals("2:49", MirrorTimers.timeText(shown[0], 12_000L))
+        // paused: held, no flicker to 0
+        MirrorTimers.Live.onDoc(doc(t("BREATH", 150_000, 180_000, p = true)), 30_000L)
+        assertEquals("2:30", MirrorTimers.timeText(MirrorTimers.shown(MirrorTimers.Live.state, 40_000L)[0], 40_000L))
+        // drowning: a timer already shown with time left keeps its 0 (and the red edges)
+        MirrorTimers.Live.onDoc(doc(t("BREATH", 0, 180_000)), 200_000L)
+        assertEquals("a real 0 stays", 1, MirrorTimers.shown(MirrorTimers.Live.state, 200_000L).size)
+        assertTrue(MirrorTimers.anyLow(MirrorTimers.Live.state, 200_000L))
+        // stop: an empty document, gone
+        MirrorTimers.Live.onDoc(JSONObject().put("type", "mirror").put("k", JSONArray()), 201_000L)
+        assertTrue(MirrorTimers.shown(MirrorTimers.Live.state, 201_000L).isEmpty())
+        // a new dive after the stop that starts at 0 again: hidden again (no 0 flash on the second dive either); fatigue at its real
+        // value beside it still shows
+        MirrorTimers.Live.onDoc(doc(t("BREATH", 0, 180_000), t("EXHAUSTION", 50_000, 60_000)), 300_000L)
+        assertEquals(listOf(MirrorTimers.Kind.EXHAUSTION), MirrorTimers.shown(MirrorTimers.Live.state, 300_000L).map { it.kind })
+        // pure: settle keeps a document with no 0 as it is
+        val plain = MirrorTimers.parse(doc(t("BREATH", 5, 10)), 0L)!!
+        assertTrue(MirrorTimers.settle(MirrorTimers.State.NONE, plain) === plain)
+    }
+
+    /** fix/breath-bar (the user, 2026-12-01: "the breath bar clips out of combat instead of going where the cast bar should go") */
+    @Test fun inTheLineTheBarTakesTheLinesOwnBoxAndSingleModeNeverPassesTheEdges() {
+        val line = RectF(8f, 262f, 1232f, 288f)
+        val one = BreathBarView.stackIn(line, 1, 1f)
+        assertEquals(line, one[0])
+        val two = BreathBarView.stackIn(line, 2, 1f)
+        assertEquals(line.bottom + BreathBarView.SEP, two[1].top, 0.01f); assertEquals(line.height(), two[1].height(), 0.01f)
+        // single screen mode: a cast bar low on the screen - the bar right over it; at the right edge - kept EDGE inside, its width kept
+        val low = BreathBarView.singleBox(MirrorTimers.Cb(852, 1040, 216, 40, 1920, 1080), 1920, 1080, 1)
+        assertEquals(1040 - BreathBarView.GAP.toInt() - BreathBarView.BAR_H.toInt(), low.top)
+        assertTrue(low.bottom <= 1080 - BreathBarView.EDGE.toInt())
+        val right = BreathBarView.singleBox(MirrorTimers.Cb(1800, 600, 216, 44, 1920, 1080), 1920, 1080, 1)
+        assertEquals(1920 - BreathBarView.EDGE.toInt(), right.right); assertEquals(216, right.width())
+        val left = BreathBarView.singleBox(MirrorTimers.Cb(-40, 600, 216, 44, 1920, 1080), 1920, 1080, 1)
+        assertEquals(BreathBarView.EDGE.toInt(), left.left); assertEquals(216, left.width())
+        // the same box in a fight and out of one: the document's cb is the cast bar's one spot (a 2400 x 1080 screen: scaled)
+        val a = BreathBarView.singleBox(MirrorTimers.Cb(852, 700, 216, 44, 1920, 1080), 2400, 1080, 1)
+        assertEquals((852 * 2400f / 1920f).toInt(), a.left)
+    }
+
     private fun lay(v: View, w: Int, h: Int) {
         v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
         v.layout(0, 0, w, h)

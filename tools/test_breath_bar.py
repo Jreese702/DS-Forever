@@ -33,7 +33,7 @@ def check(ok, what):
 
 
 HUB = open(os.path.join(ADDONS, "WowCompanionHub", "Hub.lua"), encoding="utf-8").read()
-check(re.search(r'local HV = "hub84"', HUB) is not None, "a. the tag: Hub hub82 (the 1546 merge above both hub81s)")
+check(re.search(r'local HV = "hub88"', HUB) is not None, "a. the tag: Hub hub88 (fix/breath-bar)")
 check("hub81 THE BREATH BAR" in HUB, "a. the block's note is there")
 
 PRE = r'''
@@ -210,6 +210,63 @@ L.execute('__single = false; NOW = NOW + 1')
 d = mirrors(sends('WowCompanion.hub.mt.tick()'))
 check(alpha("MirrorTimerContainer") == 0.9, "g. single mode off (no restore tap): shown again")
 check(d and "cb" not in d[-1], "g. ... and no cb (%s)" % (d and d[-1].get("cb")))
+
+# ---- (i) fix/breath-bar, hub88 THE FIRST READ (the user, 2026-12-01: "When going under water it flashes at 0 seconds for a bit before
+# starting its normal timer"): the game's progress read is 0 on MIRROR_TIMER_START's own frame while the timer is full
+check('hub88 THE FIRST READ' in HUB and 'hub88 THE BREATH BAR NEVER STARTS AT 0' in HUB, "i. hub88's notes are there")
+L.execute('fire("MIRROR_TIMER_STOP", "BREATH"); fire("MIRROR_TIMER_STOP", "EXHAUSTION"); NOW = NOW + 10')
+L.execute('PROG.BREATH = 0')
+d = mirrors(sends('fire("MIRROR_TIMER_START", "BREATH", 180000, 180000, -1, 0, "Breath")'))
+check(d and d[-1]["k"] and d[-1]["k"][0]["v"] == 180000, "i. START with the read still 0: the event's full value goes out, never 0 (%s)" % (d and d[-1]["k"]))
+L.execute('NOW = NOW + 1')
+d = mirrors(sends('WowCompanion.hub.mt.emit()'))
+check(d and d[0]["k"][0]["v"] == 179000, "i. the read still 0 a second on: the timer's own clock (%s)" % (d and d[0]["k"]))
+L.execute('PROG.BREATH = 178500')
+d = mirrors(sends('WowCompanion.hub.mt.emit()'))
+check(d and d[0]["k"][0]["v"] == 178500, "i. the real read past 0 wins again (%s)" % (d and d[0]["k"]))
+# pause / unpause with a 0 read in between: no 0 sent
+L.execute('PROG.BREATH = 0')
+d = mirrors(sends('fire("MIRROR_TIMER_PAUSE", "BREATH", 1)'))
+check(d and d[0]["k"][0].get("p") == 1 and d[0]["k"][0]["v"] > 170000, "i. PAUSE with a 0 read: paused at its real value (%s)" % (d and d[0]["k"]))
+L.execute('NOW = NOW + 3')
+d = mirrors(sends('fire("MIRROR_TIMER_PAUSE", "BREATH", 0)'))
+check(d and "p" not in d[0]["k"][0] and d[0]["k"][0]["v"] > 170000, "i. unpaused: the held value, no 0 (%s)" % (d and d[0]["k"]))
+# drowning: the clock run out AND the read 0 -> 0 is real
+L.execute('PROG.BREATH = 0; NOW = NOW + 200')
+d = mirrors(sends('WowCompanion.hub.mt.emit()'))
+check(d and d[0]["k"][0]["v"] == 0, "i. drowning (the clock out too): 0 is sent (%s)" % (d and d[0]["k"]))
+d = mirrors(sends('fire("MIRROR_TIMER_STOP", "BREATH")'))
+check(d and d[-1]["k"] == [], "i. STOP: none left, nothing else sent (%s)" % d)
+# an event that itself says 0 (value unknown at the start): sent at 0 once, then sent again on the next 1 s tick once it reads past 0
+L.execute('PROG.BREATH = 0; NOW = NOW + 10')
+d = mirrors(sends('fire("MIRROR_TIMER_START", "BREATH", 0, 180000, -1, 0, "Breath")'))
+check(d and d[-1]["k"][0]["v"] == 0, "i. an event of 0 with a 0 read: 0 (the app shows nothing for it) (%s)" % (d and d[-1]["k"]))
+L.execute('NOW = NOW + 1')
+d = mirrors(sends('WowCompanion.hub.mt.tick()'))
+check(not d, "i. still 0 a second on: no extra document")
+L.execute('PROG.BREATH = 177000; NOW = NOW + 1')
+d = mirrors(sends('WowCompanion.hub.mt.tick()'))
+check(len(d) == 1 and d[0]["k"][0]["v"] == 177000, "i. the first real read goes out on the next tick, not at the 5 s resync (%s)" % (d and d[0]["k"]))
+L.execute('NOW = NOW + 1')
+d = mirrors(sends('WowCompanion.hub.mt.tick()'))
+check(not d, "i. ... once (the next tick quiet)")
+L.execute('fire("MIRROR_TIMER_STOP", "BREATH")')
+# a reload while a timer runs with the read at 0: the list's value, not 0
+L.execute('INFO[1] = { "BREATH", 120000, 180000, -1, 0, "Breath" }; PROG.BREATH = 0')
+d = mirrors(sends('fire("PLAYER_ENTERING_WORLD", false, true)'))
+check(d and d[-1]["k"] and d[-1]["k"][0]["v"] == 120000, "i. a reload with a 0 read: GetMirrorTimerInfo's value (%s)" % (d and d[-1]["k"]))
+L.execute('INFO[1] = nil; fire("MIRROR_TIMER_STOP", "BREATH"); PROG.BREATH = nil')
+
+# ---- (j) fix/breath-bar: single screen mode's cb is the cast bar's one spot, in a fight and out of one (the Wings resting out of
+# combat move only the Wings' frames: the bar's box the document carries is the same)
+L.execute('__single = true; NOW = NOW + 2; fire("MIRROR_TIMER_START", "BREATH", 100000, 180000, -1, 0, "Breath")')
+L.execute('NOW = NOW + 1')
+out_cb = mirrors(sends('WowCompanion.hub.mt.emit()'))
+L.execute('COMBAT = true; fire("PLAYER_REGEN_DISABLED"); NOW = NOW + 1')
+in_cb = mirrors(sends('WowCompanion.hub.mt.emit()'))
+L.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); fire("MIRROR_TIMER_STOP", "BREATH"); __single = false')
+check(out_cb and in_cb and out_cb[0].get("cb") == in_cb[0].get("cb") == {"x": 852, "y": 700, "w": 216, "h": 44, "W": 1920, "H": 1080},
+      "j. the same cast bar box out of combat and in a fight (%s / %s)" % (out_cb and out_cb[0].get("cb"), in_cb and in_cb[0].get("cb")))
 
 # ---- (h) leave no trace
 check(L.eval('WRITES') == 0, "h. no CVar, binding or macro written (%s)" % L.eval('WRITES'))

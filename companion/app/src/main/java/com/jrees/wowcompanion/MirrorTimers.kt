@@ -82,6 +82,19 @@ object MirrorTimers {
     fun low(t: Timer, now: Long): Boolean = (t.kind == Kind.BREATH || t.kind == Kind.EXHAUSTION) && frac(t, now) < LOW
     fun anyLow(s: State, now: Long): Boolean = s.timers.any { low(it, now) }
 
+    /**
+     * fix/breath-bar (the user, 2026-12-01: "When going under water it flashes at 0 seconds for a bit before starting its normal timer"):
+     * [next] as it may be shown after [prev] - a timer that comes in at 0 (an older add-on's first read on MIRROR_TIMER_START's own frame,
+     * a secret or unknown value read as 0) is left out until a document says it has time left; one already shown with time left keeps its
+     * 0 (drowning). Nothing of a timer that never had a real value is ever drawn: no "0:00" first, no red edges for it.
+     */
+    fun settle(prev: State, next: State): State {
+        if (next.timers.none { it.value <= 0L }) return next
+        val known = prev.timers.filter { it.value > 0L }.map { it.name }.toSet()
+        val keep = next.timers.filter { it.value > 0L || it.name in known }
+        return if (keep.size == next.timers.size) next else next.copy(timers = keep)
+    }
+
     /** the timers still to draw at [now] (none once the document is stale) */
     fun shown(s: State, now: Long): List<Timer> = if (s.timers.isEmpty() || now - s.at > STALE_MS) emptyList() else s.timers
 
@@ -134,7 +147,7 @@ object MirrorTimers {
         /** the add-on's document; false when it was not one */
         fun onDoc(msg: JSONObject, now: Long = SystemClock.uptimeMillis()): Boolean {
             val s = parse(msg, now) ?: return false
-            set(s)
+            set(settle(state, s))                                        // fix/breath-bar: no 0 before the first real value
             return true
         }
         fun set(s: State) {
