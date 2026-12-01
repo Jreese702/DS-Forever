@@ -161,13 +161,15 @@ class SinglePlayStage(private val app: Context, partyOn: Boolean, val w: Int = 1
 
     /** the PLAY state as CompanionHost's PLAY wiring lays it: Home's views lent, the docks up, the arrangement for [arr] */
     fun play(arr: SinglePlayLayout.Arr, animate: Boolean = false, castOpen: Boolean = false, rowAsk: Boolean? = null): SinglePlayLayout.Plan {
-        home.lendToDocks(docks.chat, docks.party, docks.map, docks.quest, docks.castBar)
+        home.lendToDocks(docks.chat, docks.party, docks.map, docks.quest, docks.castBar, if (SingleVision.on) docks.castBarR else null)
         docks.btnR.art = { c, cx, cy, d -> strip.drawDiscAt(c, cx, cy, d) }
-        if (strip.parent !== docks.row) {
+        docks.btnR.xp = { strip.xp?.fill ?: 0f }
+        if (!SingleVision.on && strip.parent !== docks.row) {
             (strip.parent as? android.view.ViewGroup)?.removeView(strip)
             docks.row.addView(strip, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         docks.show(true)
+        docks.unstep()
         val p = plan(arr, castOpen, rowAsk)
         val laid = home.dockLaid()
         docks.arrange(p, animate, SinglePlayLayout.hidden(null, false, laid.chat, laid.map, laid.quest))
@@ -179,7 +181,8 @@ class SinglePlayStage(private val app: Context, partyOn: Boolean, val w: Int = 1
         val laid = home.dockLaid()
         return SinglePlayLayout.plan(arr, laid.party, SinglePlayLayout.Hud(), w, h, home.dockPartyH(),
             questH = home.dockQuestH(fold = arr == SinglePlayLayout.Arr.IN),
-            castH = if (castOpen) (home.dockCastH() ?: SinglePlayLayout.CAST_H_DEF) else null, rowAsk = rowAsk, castBtn = laid.cast)
+            castH = if (castOpen) (home.dockCastH() ?: SinglePlayLayout.CAST_H_DEF) else null, rowAsk = rowAsk, castBtn = laid.cast,
+            vision = SingleVision.on, castHidden = SingleVision.on && home.dockCastHidden())
     }
 
     /** the top screen's windows laid as the window manager would (each at its bounds) */

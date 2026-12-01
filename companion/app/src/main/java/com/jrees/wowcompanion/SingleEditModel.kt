@@ -56,8 +56,11 @@ class SingleEditModel(start: Doc, private val rule: (Tab) -> Map<Part, Box>, pri
     enum class Btn(val label: String) { TEXT_DOWN("Text -"), TEXT_UP("Text +"), SHOW("Hide"), SNAP("Snap"), RESET("Reset"),
         EXPORT("Export"), CANCEL("Cancel"), SAVE("Save") }
 
-    /** every piece, in the cursor's order */
-    val parts: List<Part> = Part.values().toList()
+    /** every piece, in the cursor's order (the vision: no cast button, no home row - the clusters and the swirl hub stand for them) */
+    val parts: List<Part> = Part.values().toList().let { all -> if (SingleVision.on) all - listOf(Part.BTN_L, Part.ROW) else all }
+
+    /** the buttons' row (the vision: no Text - / Text +, the three text steps stand for them); [bar] is an index into it */
+    val btns: List<Btn> = Btn.values().toList().let { all -> if (SingleVision.on) all - listOf(Btn.TEXT_DOWN, Btn.TEXT_UP) else all }
 
     // ---------------------------------------------------------------- what the view shows
 
@@ -114,9 +117,9 @@ class SingleEditModel(start: Doc, private val rule: (Tab) -> Map<Part, Box>, pri
 
     private fun barKey(i: Int, k: String): List<Fx> = when (k) {
         "PADDLEFT" -> { bar = (i - 1).coerceAtLeast(0); emptyList() }
-        "PADDRIGHT" -> { bar = (i + 1).coerceAtMost(Btn.values().size - 1); emptyList() }
+        "PADDRIGHT" -> { bar = (i + 1).coerceAtMost(btns.size - 1); emptyList() }
         "PADDUP", "PAD2", "PADBACK" -> { bar = null; emptyList() }
-        "PAD1" -> press(Btn.values()[i])
+        "PAD1" -> press(btns[i])
         "PADFORWARD" -> listOf(Fx.Save)
         else -> emptyList()
     }
@@ -233,10 +236,18 @@ class SingleEditModel(start: Doc, private val rule: (Tab) -> Map<Part, Box>, pri
         return setBox(n, snap, move = false)
     }
 
-    /** the text one px smaller / bigger */
+    /** the text one px smaller / bigger; THE VISION (the user's pick 2026-12-01): one of the three steps down / up (Small 22 / Medium 26 /
+     *  Large 30, SingleVision.TextStep), held at the ends */
     fun textStep(d: Int): List<Fx> {
         val base = sel.base ?: run { note = "No text on this piece"; return emptyList() }
+        if (SingleVision.on) return textTo(SingleVision.stepBy(SingleVision.step(Math.round(base * draft.of(tab).item(sel).text).toFloat()), d))
         return edit { it.copy(text = ((Math.round(base * it.text) + d) / base).coerceIn(SingleLayout.TEXT_MIN, SingleLayout.TEXT_MAX)) }
+    }
+
+    /** the picked piece's text to step [st] (a tap on its chip, L3 / R3 under the vision) */
+    fun textTo(st: SingleVision.TextStep): List<Fx> {
+        val base = sel.base ?: run { note = "No text on this piece"; return emptyList() }
+        return edit { it.copy(text = (st.px / base).coerceIn(SingleLayout.TEXT_MIN, SingleLayout.TEXT_MAX)) }
     }
 
     fun toggleShown(): List<Fx> = edit { it.copy(hidden = !it.hidden) }

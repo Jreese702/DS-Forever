@@ -93,7 +93,7 @@ class SingleMenuView(ctx: Context) {
     private var litFrom: Pair<Float, Float>? = null
     private var litAt = 0L
 
-    fun stageBox(): Box = SingleMenu.stage(w, h)
+    fun stageBox(r: Room? = room): Box = SingleMenu.stage(w, h, r)
     fun pageBox(r: Room): Box = SingleMenu.place(r, w, h).drawn
     fun discs(lit: Room? = litRoom()): List<SingleMenu.Disc> = SingleMenu.discs(order, lit, w, h)
     private fun disc(r: Room?): SingleMenu.Disc? = r?.let { x -> discs().firstOrNull { it.room == x } }
@@ -239,12 +239,19 @@ class SingleMenuView(ctx: Context) {
         rf.set(r.l, r.t, r.r, r.b)
         val rad = SingleType.R * s * grown.coerceAtLeast(0.3f)           // the tidy pass: every plate's corner (was 18)
         pFill.style = Paint.Style.FILL; pFill.shader = null
-        pFill.color = Color.argb((242 * alpha).toInt(), 16, 12, 9)
-        c.drawRoundRect(rf, rad, rad, pFill)
-        pLine.strokeWidth = 3f * s
-        pLine.color = if (fight) RED else Theme.bronze
-        pLine.alpha = (255 * alpha).toInt()
-        c.drawRoundRect(rf, rad, rad, pLine)
+        if (SingleVision.on && !fight) {
+            // THE VISION: the SOLID level of the one tint, the ink edge (a fight keeps its red rim)
+            val save = c.saveLayerAlpha(rf.left - 4f, rf.top - 4f, rf.right + 4f, rf.bottom + 4f, (255 * alpha).toInt())
+            UiKit.glass(c, rf, SingleVision.Surface.SOLID, k = s * grown.coerceAtLeast(0.3f))
+            c.restoreToCount(save)
+        } else {
+            pFill.color = Color.argb((242 * alpha).toInt(), 16, 12, 9)
+            c.drawRoundRect(rf, rad, rad, pFill)
+            pLine.strokeWidth = 3f * s
+            pLine.color = if (fight) RED else Theme.bronze
+            pLine.alpha = (255 * alpha).toInt()
+            c.drawRoundRect(rf, rad, rad, pLine)
+        }
         if (grown < 0.9f || !fight) return
         // a fight: "In a fight" on a small plate at the frame's foot, centred (the rooms' own title rows stay theirs)
         val ta = (255 * alpha * ((grown - 0.9f) / 0.1f).coerceIn(0f, 1f)).toInt()

@@ -2939,7 +2939,7 @@ end
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar39", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar40", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -6244,6 +6244,25 @@ function NB.singlePlace(sp)
     T.wpOf, T.wpS, T.wpL, T.wpK, T.wpSp = sp, spread, lift, k, r
     return r
 end
+-- nbar40 THE WINGS' FADE (PadMap m215; the user, 2026-12-01: "When a menu opens the Wings fade out, not lift"): while one of the app's
+-- menus is up over the game in single screen mode (WC.padMap.menuUp), our Wings fade to nothing over NB.MF.S s and come back the same
+-- way when it goes - their place untouched (no lift). The fade's share T.mf (1 shown .. 0 gone) steps on the frame's own clock (a long gap
+-- counts as one frame: no jump). Display only (SetAlpha on our own frame)
+NB.MF = { S = 0.18, DT_MAX = 0.05 }
+function NB.menuFadeStep()
+    local T, pm = NB.top, WC.padMap
+    local want = (type(pm) == "table" and type(pm.menuUp) == "function" and pm.menuUp() == true) and 0 or 1
+    local now = GetTime()
+    local cur = T.mf or 1
+    local dt = math.min(NB.MF.DT_MAX, math.max(0, now - (T.mfAt or now)))
+    T.mfAt = now
+    if cur ~= want then
+        local step = dt / NB.MF.S
+        if want < cur then cur = math.max(want, cur - step) else cur = math.min(want, cur + step) end
+    end
+    T.mf = cur
+    return cur, want
+end
 function NB.topApply()
     local T, f = NB.top, NB.f
     if not f or not f.chip then return end
@@ -6255,8 +6274,9 @@ function NB.topApply()
     if not sp then return end
     -- nbar8: settled (in, no glide, nothing re-solved, the dip as it was): nothing to place this frame
     local dip = NB.chatUp()
+    local mf, mw = NB.menuFadeStep()                                     -- nbar40: the Wings' fade under an app menu
     if T.shown and T.done and T.t >= 1 and T.dir == 0 and T.mt >= 1 and T.key ~= nil and T.cur == sp and T.dipWas == dip
-            and T.visWas == NB.vis then
+            and T.visWas == NB.vis and mf == mw and T.mfWas == mf then
         NB.topSwing()
         return
     end
@@ -6289,6 +6309,8 @@ function NB.topApply()
     NB.topPlace(NB.lerpSpot(from, to, e), sp, m)
     local a = (T.form == "fade") and e or 1
     if NB.chatUp() then a = a * NB.TOP.DIP end
+    a = a * mf                                                           -- nbar40
+    T.mfWas = mf
     T.alpha = a
     pcall(f.SetAlpha, f, (NB.vis == false and 0 or 1) * a)
     T.done = T.t >= 1 and T.dir == 0 and T.mt >= 1                      -- nbar8: this frame laid the settled state itself

@@ -73,12 +73,23 @@ object SingleMenu {
     /** the layout editor's (SingleLayout's DS menu box, the layout the docks stand in now), else [STAGE] */
     fun stageBase(): Box = SingleLayout.stageOr(STAGE)
 
-    fun stage(w: Int = BASE_W, h: Int = BASE_H): Box = Screen(w, h).px(stageBase())
+    fun stage(w: Int = BASE_W, h: Int = BASE_H, r: Room? = null): Box = Screen(w, h).px(stageFor(r))
+
+    /**
+     * the stage for room [r]: the layout's ([stageBase]); THE VISION (SingleVision, docs/SINGLE_SCREEN_VISION.md): a room with its own
+     * 16:9 layout ([WIDE]: Bags, Character, the Spellbook) the screen's full width less the 16 px edges, on the same top and foot - a page
+     * room keeps the layout's box (the default's 960 x 720, centred)
+     */
+    fun stageFor(r: Room?): Box {
+        val st = stageBase()
+        if (!SingleVision.on || r == null || !wide(r)) return st
+        return Box(SingleType.EDGE.toFloat(), st.t, (BASE_W - SingleType.EDGE).toFloat(), st.b)
+    }
 
     /** inside the stage under its header: where a room's page stands */
-    fun body(w: Int = BASE_W, h: Int = BASE_H): Box {
+    fun body(w: Int = BASE_W, h: Int = BASE_H, r: Room? = null): Box {
         val s = Screen(w, h)
-        val st = stageBase()
+        val st = stageFor(r)
         return s.px(Box(st.l + INSET, st.t + INSET + HEAD_H, st.r - INSET, st.b - INSET))
     }
 
@@ -102,7 +113,7 @@ object SingleMenu {
     }
 
     fun place(r: Room, w: Int = BASE_W, h: Int = BASE_H): Place {
-        val b = body(w, h)
+        val b = body(w, h, r)
         val k = b.h / ROOM_H
         return if (wide(r)) {
             val cw = Math.round(b.w / k)

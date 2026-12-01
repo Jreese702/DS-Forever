@@ -344,6 +344,7 @@ object PadMapModel {
                     pv = if (d.has("pv")) d.optInt("pv", 0).let { if (it in PadMapModel.P3_PV_OFF + 1..PadMapModel.P3_PV_LAST) it else 0 } else null,
                     ss = if (d.has("ss")) d.optInt("ss", 0).coerceIn(0, 1) else null,
                     wp = wingsPlace(d.optString("wp", "")),
+                    mu = if (d.has("mu")) d.optInt("mu", 0) == 1 else null,
                     realmSource = who?.let { textOrNull(it, "rs") },
                     realmHint = who?.let { textOrNull(it, "rh") },
                     cls = who?.let { textOrNull(it, "c") },
@@ -398,6 +399,8 @@ object PadMapModel {
                     /** PadMap m210: the Wings' place for single screen mode the add-on holds now (six values 0-39, SingleLayout.wingsWire's
                      *  order); null = an older add-on without it */
                     val wp: List<Int>? = null,
+                    /** PadMap m215: the Wings faded out for a menu over the game (single screen mode, [P4_WINGS_FADE]); null = an older add-on */
+                    val mu: Boolean? = null,
                     /** PadMap m178: where the add-on's realm came from ("live" / "kept" / "none"; m180, Safety k10: "guid", "guid-id",
                      *  "sticky", "live", "hint", "picked", "new", "ask", "none"), null from an older add-on. [realm] is the STORED key's */
                     val realmSource: String? = null,
@@ -959,10 +962,17 @@ object PadMapModel {
      *  int/1549: 22-27, were 20-25 - fix/radial-icons' 16-21 took 20 / 21 (codes 2-10, 15 and 28-37 stay free) */
     const val P4_WINGS_0 = 22
     const val P4_WINGS_LAST = 27
+    /** THE WINGS' FADE (SingleVision; the user's pick 2026-12-01: "When a menu opens the Wings fade out, not lift"; Book b93, PadMap
+     *  m215, ActionBar nbar40): page-4 code 28, then the NEXT padtab column - 1 = a menu is up over the game (the Wings fade out over
+     *  SingleVision.DIM_MS), 0 = none (they come back). In memory only on the add-on's side, display only, single screen mode only (the
+     *  mode's lease ends it too); said back in dpadState's `mu`. A swallowed page pick leaves 39, 38, 28 for the SECOND page: its 28 is
+     *  the Spellbook room's tab touch (nothing outside that room) */
+    const val P4_WINGS_FADE = 28
+    fun wingsFadeCells(faded: Boolean): List<Pair<String, Int>> = page4(P4_WINGS_FADE) + (ROW_PADTAB to if (faded) 1 else 0)
     /** every page-4 code in use: SingleTopTest keeps them apart */
     val PAGE4_CODES: kotlin.collections.Map<String, IntRange> = mapOf("single screen mode" to P4_SINGLE_OFF..P4_SINGLE_ON,
         "hold bump" to P4_BUMP_0..P4_BUMP_LAST, "radial icon" to P4_RICON_0..P4_RICON_LAST,
-        "single wings" to P4_WINGS_0..P4_WINGS_LAST)
+        "single wings" to P4_WINGS_0..P4_WINGS_LAST, "wings fade" to P4_WINGS_FADE..P4_WINGS_FADE)
     fun singleCells(on: Boolean): List<Pair<String, Int>> = page4(if (on) P4_SINGLE_ON else P4_SINGLE_OFF)
     /** PadMap m210's `wp` ("20,20,20,20,20,20"): the six values, or null (none, or not six numbers 0-39) */
     fun wingsPlace(s: String?): List<Int>? {

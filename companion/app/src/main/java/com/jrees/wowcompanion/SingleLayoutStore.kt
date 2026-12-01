@@ -22,6 +22,8 @@ object SingleLayoutStore {
     private const val TAG = "SingleLayout"
     private const val PREFS = "single_layout"
     private const val KEY = "doc"
+    /** the saved layout's version ([SingleLayout.VISION_V] once migrated; none = 1) */
+    private const val KEY_V = "v"
     @Volatile private var inited = false
 
     /** the baked default from the assets and the saved layout (once a process; the first host) */
@@ -31,14 +33,23 @@ object SingleLayoutStore {
         val baked = runCatching { ctx.assets.open(SingleLayout.ASSET).use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
         SingleLayout.baked = SingleLayout.parse(baked) ?: SingleLayout.Doc()
         if (baked != null) Log.i(TAG, "the baked default read (${SingleLayout.ASSET})")
-        val saved = runCatching { ctx.getSharedPreferences(PREFS, 0).getString(KEY, null) }.getOrNull()
-        SingleLayout.live = SingleLayout.parse(saved) ?: SingleLayout.baked
+        val prefs = runCatching { ctx.getSharedPreferences(PREFS, 0) }.getOrNull()
+        val saved = runCatching { prefs?.getString(KEY, null) }.getOrNull()
+        var doc = SingleLayout.parse(saved)
+        // the vision's one migration (SingleLayout.migrate; no prompt): a layout saved before it takes the clusters, the swirl hub and
+        // the text steps from the default, once, and is saved so
+        if (doc != null && (prefs?.getInt(KEY_V, 1) ?: 1) < SingleLayout.VISION_V) {
+            doc = SingleLayout.migrate(doc, SingleLayout.baked)
+            runCatching { prefs?.edit()?.putString(KEY, SingleLayout.toJson(doc).toString())?.putInt(KEY_V, SingleLayout.VISION_V)?.apply() }
+            Log.i(TAG, "the saved layout moved onto the vision (clusters, swirl hub, text steps)")
+        }
+        SingleLayout.live = doc ?: SingleLayout.baked
         SingleLayout.changed()
     }
 
     /** [d] saved as the device's layout, live at once */
     fun save(ctx: Context, d: SingleLayout.Doc) {
-        runCatching { ctx.getSharedPreferences(PREFS, 0).edit().putString(KEY, SingleLayout.toJson(d).toString()).apply() }
+        runCatching { ctx.getSharedPreferences(PREFS, 0).edit().putString(KEY, SingleLayout.toJson(d).toString()).putInt(KEY_V, SingleLayout.VISION_V).apply() }
             .onFailure { Log.w(TAG, "save: ${it.message}") }
         SingleLayout.live = d
         SingleLayout.changed()

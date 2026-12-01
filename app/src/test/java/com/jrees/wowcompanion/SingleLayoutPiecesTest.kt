@@ -57,6 +57,7 @@ class SingleLayoutPiecesTest {
         var i = 0
         for (part in Part.values()) {
             val piece = part.dock ?: continue
+            if (piece == SinglePlayLayout.Piece.CAST_R) continue      // the vision's right cluster only (SingleVisionShotsTest.theVisionBuilt)
             val b = Box(200 + 24 * i, 120 + 16 * i, 200 + 24 * i + 360, 120 + 16 * i + 200); i++
             SingleLayout.live = Doc(home = Layout(mapOf(part to Item(b))))
             s.play(Arr.OUT, castOpen = true, rowAsk = true)

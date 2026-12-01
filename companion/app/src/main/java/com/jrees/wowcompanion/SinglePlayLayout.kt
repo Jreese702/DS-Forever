@@ -89,12 +89,16 @@ object SinglePlayLayout {
 
     /** the pieces, each in its own small window (SingleShell.sub ids) */
     enum class Piece(val sub: String) {
-        MAP("dockR"), PARTY("dockP"), CHAT("dockL"), TALK("dockT"), QUEST("dockQ"), ROW("dockH"), CAST("dockC"), BTN_L("dockBL"), BTN_R("dockBR")
+        MAP("dockR"), PARTY("dockP"), CHAT("dockL"), TALK("dockT"), QUEST("dockQ"), ROW("dockH"), CAST("dockC"), BTN_L("dockBL"), BTN_R("dockBR"),
+        /** the vision (SingleVision): the right cast cluster (slots 5-8; [CAST] is the left one, slots 1-4) */
+        CAST_R("dockC2")
     }
 
     /** the pieces that SLIDE instead of fading where they stand: the room row up from under the bottom edge, the tap-to-cast bar in
      *  from the left edge (each back out the same way: [away]) */
     val SLIDES = setOf(Piece.ROW, Piece.CAST)
+    /** the vision (SingleVision, the user's 2026-12-01 picks): nothing slides - the clusters fade where they stand, no row */
+    fun slides(vision: Boolean = SingleVision.on): Set<Piece> = if (vision) emptySet() else SLIDES
 
     // ---- the corner buttons (the 1535 polish, the user: "I was thinking maybe we could add some touch buttons in the bottome left and
     // right. In the bottom left it should slide open our touch to cast menu and then the bottom right we could have our spiral button and
@@ -136,16 +140,16 @@ object SinglePlayLayout {
     /** one arrangement: [party] null without Party mode; [talk] where hold to talk's pop-up stands while it is up; [quest] the focused
      *  quest's card (null: no focused quest); [row] the room row (out of a fight only) */
     data class Plan(val arr: Arr, val map: Box, val party: Box?, val chat: Box, val talk: Box, val quest: Box? = null, val row: Box? = null,
-                    val cast: Box? = null, val btnL: Box? = null, val btnR: Box? = null) {
+                    val cast: Box? = null, val btnL: Box? = null, val btnR: Box? = null, val castR: Box? = null) {
         /** the chat lines that fit the chat's box */
         val chatLines: Int get() = maxOf(1, (chat.h - 2 * PANE_PAD + MSG_GAP) / LINE_H)
         fun box(p: Piece): Box? = when (p) {
             Piece.MAP -> map; Piece.PARTY -> party; Piece.CHAT -> chat; Piece.TALK -> talk; Piece.QUEST -> quest; Piece.ROW -> row
-            Piece.CAST -> cast; Piece.BTN_L -> btnL; Piece.BTN_R -> btnR
+            Piece.CAST -> cast; Piece.BTN_L -> btnL; Piece.BTN_R -> btnR; Piece.CAST_R -> castR
         }
         /** the pieces that stand while playing (the talk pop-up only while it is up) */
         fun boxes(): Map<Piece, Box?> = mapOf(Piece.MAP to map, Piece.PARTY to party, Piece.CHAT to chat, Piece.QUEST to quest, Piece.ROW to row,
-            Piece.CAST to cast, Piece.BTN_L to btnL, Piece.BTN_R to btnR)
+            Piece.CAST to cast, Piece.BTN_L to btnL, Piece.BTN_R to btnR, Piece.CAST_R to castR)
     }
 
     /** the arrangement Home's fight word asks for */
@@ -222,7 +226,7 @@ object SinglePlayLayout {
      * pop-up over the party list (or over the chat).
      */
     fun plan(arr: Arr, partyMode: Boolean, hud: Hud = Hud(), w: Int = BASE_W, h: Int = BASE_H, partyH: Int? = null, questH: Int? = null,
-             castH: Int? = null, rowAsk: Boolean? = null, castBtn: Boolean = true): Plan {
+             castH: Int? = null, rowAsk: Boolean? = null, castBtn: Boolean = true, vision: Boolean = false, castHidden: Boolean = false): Plan {
         val sc = Screen(w, h)
         val keeps = virtualKeeps(sc, arr, partyMode, hud).map { it.box }
         var map = sc.place(if (arr == Arr.OUT) MAP_OUT_BOX else MAP_IN_BOX, Anchor.RIGHT)
@@ -260,6 +264,16 @@ object SinglePlayLayout {
             val l = (BASE_W - rw) / 2
             sc.place(Box(l, BASE_H - ROW_FOOT - rh, l + rw, BASE_H - ROW_FOOT), Anchor.CENTRE)
         } else null
+        // THE VISION (SingleVision; the user's picks 2026-12-01): no home row (the DS menu's row rises out of the swirl), the swirl hub at
+        // the bottom centre, the tap-to-cast bar's 8 slots as two 2 x 2 clusters in the bottom corners (a bar set up: [castBtn]; gone
+        // while the bar's In combat: Hide holds it in a fight: [castHidden]) - no cast button
+        if (vision) {
+            val clusters = castBtn && !castHidden
+            return Plan(arr, sc.px(map), party?.let { sc.px(it) }, sc.px(chat), sc.px(talk), quest?.let { sc.px(it) }, null,
+                if (clusters) sc.px(sc.place(SingleVision.CLUSTER_L, Anchor.LEFT)) else null, null,
+                sc.px(sc.place(SingleVision.SWIRL_BOX, Anchor.CENTRE)),
+                if (clusters) sc.px(sc.place(SingleVision.CLUSTER_R, Anchor.RIGHT)) else null)
+        }
         // the corner buttons (the left one only with a tap-to-cast bar to open: [castBtn]) and the bar over the left one while open
         val y0 = BASE_H - BTN_FOOT - BTN
         val btnL = if (castBtn) sc.place(Box(BTN_MARGIN, y0, BTN_MARGIN + BTN, y0 + BTN), Anchor.LEFT) else null
@@ -276,8 +290,9 @@ object SinglePlayLayout {
      *  design (the user's words: the bars hide out of combat and the row slides up there), so K2 / K3 are not its */
     fun keptFrom(p: Piece, name: String): Boolean = when (p) {
         Piece.ROW -> !(name.startsWith("K2") || name.startsWith("K3"))
-        // the tap-to-cast bar is opened on demand by the player's own tap: over the Wings' corner while it is open
-        Piece.CAST -> false
+        // the tap-to-cast bar is opened on demand by the player's own tap: over the Wings' corner while it is open; the vision's clusters
+        // keep their own corners (40 px off the Wings, Combat's spread -32)
+        Piece.CAST, Piece.CAST_R -> false
         else -> true
     }
 
@@ -350,8 +365,8 @@ object SinglePlayLayout {
             val a0 = from[p]; val b0 = to[p]
             if (a0 == b0) continue
             // a sliding piece (the room row) comes up from under the bottom edge and goes back down there, whole (no fade)
-            val a = if (p in SLIDES && a0 == null) away(p, b0!!) else a0
-            val b = if (p in SLIDES && b0 == null) away(p, a0!!) else b0
+            val a = if (p in slides() && a0 == null) away(p, b0!!) else a0
+            val b = if (p in slides() && b0 == null) away(p, a0!!) else b0
             val win = when { a == null -> b; b == null -> a; else -> a.union(b) }
             out += Step.Place(p, win)
             out += Step.Glide(p, a, b, ms)
@@ -385,7 +400,7 @@ object SinglePlayLayout {
         val h = HashSet<Piece>()
         if (!chatLaid) h += Piece.CHAT
         if (!questLaid) h += Piece.QUEST
-        if (fullFrame) { h += Piece.ROW; h += Piece.CAST }
+        if (fullFrame) { h += Piece.ROW; h += Piece.CAST; h += Piece.CAST_R }
         if (!mapLaid || strip == SingleNpc.ROLLS) h += Piece.MAP
         if (strip == SingleNpc.LB || fullFrame) h += Piece.PARTY
         return h

@@ -57,11 +57,11 @@ class SingleMenuShotsTest {
     }
     @After fun down() { CastSettings.buttonLayout = CastSettings.ButtonLayout.NINTENDO }
 
-    private fun lay(v: View, w: Int, h: Int) {
+    internal fun lay(v: View, w: Int, h: Int) {
         v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
         v.layout(0, 0, w, h)
     }
-    private fun idle(ms: Long = 16) { ShadowSystemClock.advanceBy(Duration.ofMillis(ms)); ShadowLooper.idleMainLooper() }
+    internal fun idle(ms: Long = 16) { ShadowSystemClock.advanceBy(Duration.ofMillis(ms)); ShadowLooper.idleMainLooper() }
 
     // ---------------------------------------------------------------- the rooms
 
@@ -119,7 +119,7 @@ class SingleMenuShotsTest {
 
     // ---------------------------------------------------------------- the top window's content as the host lays it
 
-    private inner class Stage {
+    internal inner class Stage {
         val act = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
         val root = FrameLayout(act)
         val column = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; ThemeLive.bg(this, Tok.INK) }

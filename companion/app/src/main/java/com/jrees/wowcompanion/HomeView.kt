@@ -2582,7 +2582,11 @@ class HomeView(
     }
 
     /** the bar's touch gate for Home's fight now (no re-lay: [apply] calls this before it lays the page) */
-    private fun castStripGate() { val h = castHiddenNow(); for (st in strips) st.fight(castCombatNow(), fightShown(), castPartyKeep(), h) }
+    private fun castStripGate() {
+        // the vision's corner clusters (lent): the player's In combat setting itself (the user's pick: "Follow the setting")
+        if (SingleVision.on && docked(castStrip)) { val h = dockCastHidden(); for (st in strips) st.fight(HomeSettings.castBarCombat, fightShown(), castPartyKeep(), h); return }
+        val h = castHiddenNow(); for (st in strips) st.fight(castCombatNow(), fightShown(), castPartyKeep(), h)
+    }
     /** cb15 (Option C, Bar in Party mode): Party mode on and its bar setting on: the bar stays in fights and its Party layer shows */
     private fun castPartyKeep(): Boolean = renderLook?.castSide == null && party.party?.onLive == true && HomeSettings.castBarPartyShow
 
@@ -5327,7 +5331,7 @@ class HomeView(
             if (!cardHidden) UiKit.questCard(c, RectF(0f, 0f, w, h), q, scale = cardScale,
                 bgAlpha = if (docked) SinglePlayLayout.CARD_ALPHA
                     else if (cardOverMap()) lerp(UiKit.CARD_OVER_MAP_ALPHA.toFloat(), 255f, plate).toInt() else 255,
-                collapsed = folded, itemButton = true, keepLine = true)
+                collapsed = folded, itemButton = true, keepLine = true, glassPlate = docked && SingleVision.on)
             if (!cardHidden && q?.item?.let { QuestItem.Cd.left(it.id) > 0.0 } == true) postInvalidateDelayed(250L)
             val n = noteText
             if (n != null && System.currentTimeMillis() < noteUntil) {
@@ -6319,6 +6323,11 @@ class HomeView(
     /** the tap-to-cast bar's own lay while it stands in the corner's window (Home's side and half, given back with it) */
     private var castLoanSide: CastStripModel.Side? = null
     private var castLoanHalf = 0
+    private var castLoan2Side: CastStripModel.Side? = null
+
+    /** the vision's clusters are gone in a fight now: Settings > Tap-to-cast bar > In combat (Hide / Stay; the user's pick 2026-12-01:
+     *  "Follow the setting"), Bar in Party mode keeping them with Party mode on, as the bar's own rule (CastStripModel.hiddenIn) */
+    fun dockCastHidden(): Boolean = CastStripModel.hiddenIn(HomeSettings.castBarCombat, fightShown(), castPartyKeep(), true)
 
     /** the 1535 polish (the user: "instead it should show our focused quest box like it does on the bottom screen"): the focused quest's
      *  card's height for the quest dock - its title row only when [fold] (a fight) or minimized as on Home; null = no focused quest */
@@ -6340,16 +6349,27 @@ class HomeView(
     }
 
     /** Home's chat pane, party list and map into the docks' slots [chat], [party], [map] (each the slot's only child) */
-    fun lendToDocks(chat: ViewGroup, party: ViewGroup, map: ViewGroup, quest: ViewGroup? = null, cast: ViewGroup? = null) {
+    fun lendToDocks(chat: ViewGroup, party: ViewGroup, map: ViewGroup, quest: ViewGroup? = null, cast: ViewGroup? = null,
+                    castR: ViewGroup? = null) {
         dockLend(chatPane, chat)
         dockLend(partyView, party)
         if (quest != null) { dockLend(questPane, quest); questPane.translationZ = 0f }
         // the 1535 polish: the tap-to-cast bar (Home's own, its slots, scroll, cooldowns and fight rule) into the corner's window, as
         // one scrolling bar (LEFT: four in view) whatever Home's split; its touches its own (TapBridge on the add-on's castbar row)
-        if (cast != null && !docked(castStrip)) {
+        if (cast != null && castR != null && SingleVision.on) {
+            // THE VISION'S CORNER CLUSTERS (the user's pick 2026-12-01: "two 2x2 tap to cast cluster grids that is just the tap to cast bar
+            // but instead its 2x2 buttons in the corners"): Home's two split halves (slots 1-4, 5-8), each a 2 x 2 grid on the glass -
+            // the same cells, layers, cooldowns, shades and cast outline as the bar
+            if (!docked(castStrip)) { castLoanSide = castStrip.side; castLoanHalf = castStrip.splitHalf; castLoan2Side = castStrip2.side }
+            dockLend(castStrip, cast); dockLend(castStrip2, castR)
+            castStrip.splitHalf = 1; castStrip.side = CastStripModel.Side.LEFT
+            castStrip2.splitHalf = 2; castStrip2.side = CastStripModel.Side.RIGHT
+            for (st in strips) { st.grid = true; st.glass = true; st.visibility = View.VISIBLE }
+        } else if (cast != null && !docked(castStrip)) {
             castLoanSide = castStrip.side; castLoanHalf = castStrip.splitHalf
             dockLend(castStrip, cast)
             castStrip.splitHalf = 0; castStrip.side = CastStripModel.Side.LEFT
+            castStrip.glass = SingleVision.on
             castStrip.visibility = View.VISIBLE
         }
         // the 1535 polish (the user: "The party mode box and text box bot have solid backgrounds and it needs to be way more see through")
@@ -6373,11 +6393,20 @@ class HomeView(
     }
 
     /** every lent view back where it came from (last lent first), as it was; Home lays its page again */
-    fun reclaimFromDocks() {
+    fun reclaimFromDocks(keepCast: Boolean = false) {
+        if (keepCast) { reclaimExcept(setOf(castStrip, castStrip2)); return }
         chatPane.dockGround = false; partyView.dockGround = false; questPane.docked = false; questPane.dockFold = false
         castLoanSide?.let { castStrip.side = it; castStrip.splitHalf = castLoanHalf; castLoanSide = null }
+        castLoan2Side?.let { castStrip2.splitHalf = 2; castStrip2.side = it; castLoan2Side = null }
+        for (st in strips) { st.grid = false; st.alpha = 1f; st.scaleX = 1f; st.scaleY = 1f }
+        castStrip.glass = false; castStrip2.glass = false
         questPane.translationZ = restZ(Part.QUESTS)
         if (dockLoans.isEmpty()) return
+        reclaimLoans()
+        requestLayout(); invalidate()
+    }
+
+    private fun reclaimLoans() {
         while (dockLoans.isNotEmpty()) {
             val l = dockLoans.removeAt(dockLoans.size - 1)
             val v = l.view
@@ -6389,6 +6418,18 @@ class HomeView(
             if (v.visibility != l.vis) v.visibility = l.vis
             if (v === mapView) { mapView.compactCover = l.cover; mapView.rimKeepOut = l.keepOut }
         }
+    }
+
+    /** the vision: every lent view back but [keep] (the clusters stay in their corners, stepped back behind a menu) */
+    private fun reclaimExcept(keep: Set<View>) {
+        chatPane.dockGround = false; partyView.dockGround = false; questPane.docked = false; questPane.dockFold = false
+        questPane.translationZ = restZ(Part.QUESTS)
+        val kept = dockLoans.filter { it.view in keep }
+        val back = dockLoans.filter { it.view !in keep }
+        if (back.isEmpty()) return
+        dockLoans.clear(); dockLoans.addAll(back)
+        reclaimLoans()
+        dockLoans.addAll(kept)
         requestLayout(); invalidate()
     }
 
