@@ -631,7 +631,9 @@ object ProfessionsModel {
                      val how: String?)
     class Guide(val who: String, val prof: String, val skill: Int, val total: Int, val done: Boolean, val stepNo: Int, val steps: Int,
                 val recipe: String?, val rid: Int?, val crafts: Int, val to: Int, val learned: Boolean, val get: String?,
-                val mats: List<GuideMat>, val train: GuideTrain?)
+                val mats: List<GuideMat>, val train: GuideTrain?,
+                /** the game shows the step's recipe grey already (no more points): [alt] = LevelSmith's live advice */
+                val grey: Boolean = false, val alt: String? = null)
 
     /** an `lsguide` message, or null when it is not one this room understands */
     fun parseGuide(msg: JSONObject): Guide? {
@@ -652,7 +654,8 @@ object ProfessionsModel {
         }
         return Guide(msg.str("who") ?: "", prof, p.int("skill") ?: 0, p.int("total") ?: 300, p.optBoolean("done"),
             p.int("n") ?: 0, p.int("of") ?: 0, step?.str("name"), step?.int("rid")?.takeIf { it > 0 }, step?.int("n") ?: 0,
-            step?.int("to") ?: 0, step?.optBoolean("learned", true) ?: true, step?.str("get"), mats, train)
+            step?.int("to") ?: 0, step?.optBoolean("learned", true) ?: true, step?.str("get"), mats, train,
+            step?.optBoolean("grey") ?: false, step?.str("alt"))
     }
 
     /** the guide for [prof]'s page: same profession (by name) and, when both say, the same character */
@@ -685,6 +688,7 @@ object ProfessionsModel {
         }
         val short = g.mats.filter { it.have < it.need }
         val mats = when {
+            g.grey && !g.done -> g.alt ?: "Grey now: no more points from this"
             g.done || g.mats.isEmpty() -> null
             short.isEmpty() -> "Materials ready"
             else -> "Need " + short.joinToString(", ") { "${it.need - it.have} ${it.name ?: "item ${it.item}"}" }
@@ -699,7 +703,11 @@ object ProfessionsModel {
                 else -> "$what at skill ${it.at}"
             }
         }
-        return GuideLines(head, if (!g.learned && !g.done && g.recipe != null) "$main  (not learned)" else main, mats, short.isNotEmpty(),
-            train, t?.status == "ready")
+        val mainShown = when {
+            !g.learned && !g.done && g.recipe != null -> "$main  (not learned)"
+            g.grey && !g.done -> "$main  (grey)"
+            else -> main
+        }
+        return GuideLines(head, mainShown, mats, short.isNotEmpty() || (g.grey && !g.done), train, t?.status == "ready")
     }
 }

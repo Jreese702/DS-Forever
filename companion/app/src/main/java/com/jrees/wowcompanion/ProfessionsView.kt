@@ -373,7 +373,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
      * On the Thor the recipe that gets crafted is the one chosen here (Create acts on it), so the room chooses it too: the open
      * profession's page (else the page shown), that recipe chosen (by id, else by name), the list scrolled to it. Nothing is crafted.
      */
-    fun pickFromLevelSmith(rid: Int, name: String?) {
+    fun pickFromLevelSmith(rid: Int, name: String?, need: Int? = null) {
         val id = ProfessionsStore.overview?.open?.takeIf { it != 0 } ?: viewed
         if (id == 0) return
         val book = ProfessionsStore.book(id) ?: return
@@ -381,6 +381,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         if (viewed != id) goTo(id)
         // a filter or search that hides it would leave it chosen but off the list: clear them
         if (rows(book).none { it is M.Row.Item && it.recipe.id == r.id }) { search.setText(""); onlyMakeable = false; onlySkillUp = false }
+        if (need != null && need > 0) count[r.id] = minOf(need, M.MAKE_MAX)
         choose(book, r.id)
         focus = Fk.Rec(r.id); lastRow = focus
         board.postDelayed({ keepInView(); board.invalidate() }, 60)
@@ -800,8 +801,11 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 c.drawText(fit(t, p, w), x, ly, p)
             }
             val act = {
-                if (gr != null) choose(book, gr.id)
-                else {
+                if (gr != null) {
+                    // the count box starts at what the step still needs (capped by what can be made: countOf)
+                    if (!g.grey && g.crafts > 0) count[gr.id] = minOf(g.crafts, M.MAKE_MAX)
+                    choose(book, gr.id)
+                } else {
                     message = when {
                         g.done -> "LevelSmith: route complete"
                         !g.learned -> "Learn it first" + (g.get?.let { ": $it" } ?: "")
