@@ -7,13 +7,15 @@ import org.json.JSONObject
  * two fast it gets a little lost and inconsistent"; tracking's yes to (a)-(d), 2026-10-22). The add-on still owns the cursor and acts
  * on every press; the app reads the same presses (PadInput, read only: the game still gets every press) and moves its OWN copy at
  * once by the add-on's own rules ([step] = Bags.lua moveCursor), so the gold frame and the item's detail never wait for the round trip.
- * The add-on's documents reconcile it by bags.ctl.seq: each D-pad press on the grid is one report (seq + 1), so the presses the game
- * has not answered yet are replayed from ITS cursor, and on any mismatch the game wins. Pure.
+ * The add-on's documents reconcile it by bags.ctl.mv: each D-pad press on the grid is one move (mv + 1; bags-cur1, it was ctl.seq,
+ * which every report bumps), so the presses the game has not answered yet are replayed from ITS cursor, and on any mismatch the game
+ * wins at once. Pure.
  */
 object BagsCursor {
     /** the grid's width: Bags.lua COLS, BagsView.Grid.COLS */
     const val COLS = 10
-    /** no answer from the game this long after a press: the guess is dropped and the game's cursor shows */
+    /** no answer from the game this long after a press: the guess is dropped and the game's cursor shows (bags-cur1: the longest
+     * wait; Predictor.staleMs is shorter once the answers' own delay is measured) */
     const val STALE_MS = 900L
 
     data class Bag(val id: Int, val slots: Int)
@@ -52,70 +54,133 @@ object BagsCursor {
     /**
      * The app's copy of the cursor. [game] takes each bags.ctl the add-on sends; [press] each press read from the controller.
      * [shown] = the cursor to draw (null = the game's own).
+     *
+     * bags-cur1 (issue 640, 1.0.43: "Moving through items in bag skip repeatedly if moving too fast"): it reconciles on the add-on's
+     * MOVE counter, bags.ctl.mv (+1 only on Bags.lua moveCursor's path), no longer on ctl.seq, which every report bumps (the first
+     * press after the hand-over is two reports, "taken" and the move; a note, a pick, a sort...): one such report between two fast
+     * moves read as the answer to a move the game had not made yet, so the guess dropped it and the gold frame jumped back to the
+     * game's older cursor, then forward again. Each answer is checked: when the game's cursor is not where the presses it answered
+     * lead (a press the game did not get, the bags changed under it), the guess goes and the game's cursor shows AT ONCE (no replay
+     * through the spot in between), the presses still on their way are not guessed until the game has answered them, and one WCBAGS
+     * line ([log]) says guess against game. A press the game never answers is dropped after [staleMs]: three times the answers' own
+     * measured delay (at least [SETTLE_MIN_MS]), [STALE_MS] until one is measured, so a missed press no longer holds the guess ahead
+     * for most of a second.
      */
     class Predictor {
+        /** the presses replayed over the game's cursor: the game's moves baseMv + 1 .. baseMv + moves.size */
         private val moves = ArrayList<String>()
-        private var baseSeq = -1
-        private var gameSeq = -1
+        private var baseMv = -1
+        private var gameMv = -1
+        /** the game's mv once it has answered every D-pad press the app read (the guessed ones and the ones not guessed) */
+        private var expectMv = -1
+        /** when each press not yet answered was read (expectMv - gameMv of them, oldest first): the answers' delay */
+        private val pressAt = ArrayDeque<Long>()
         private var gameCur: Pair<Int, Int>? = null
         private var open: List<Bag> = emptyList()
         private var pick = false
         private var ok = false
-        /** a press the app does not guess (A / B / X / Y, Up onto the strip): no more guesses until the game has caught up */
+        /** a press the app does not guess (A / B / X / Y, Up onto the strip, a mismatch): no more guesses until the game has caught up */
         private var blocked = false
         private var lastAt = 0L
+        /** the game's answer delay, smoothed (-1 = none measured yet) */
+        private var delay = -1L
         var shown: Pair<Int, Int>? = null
             private set
+        /** one line per mismatch (BagsView: WCBAGS) */
+        var log: (String) -> Unit = {}
+        /** mismatches so far (guess against game, or presses never answered) */
+        var mismatches = 0
+            private set
 
-        /** the presses not yet answered by the game */
+        /** the presses not yet answered by the game that the drawn cursor replays */
         val pending get() = moves.size
+        /** D-pad presses read that the game has not answered yet (guessed or not) */
+        val unanswered get() = maxOf(0, expectMv - gameMv)
 
-        private fun clear() { moves.clear(); blocked = false; shown = null }
+        /** a mismatch was logged for the presses still on their way: their running out is not logged again */
+        private var told = false
 
-        private fun replay(): Pair<Int, Int>? {
-            var c = gameCur ?: return null
-            for (k in moves) c = step(open, c, k, pick) ?: return c
+        private fun clear() { moves.clear(); blocked = false; shown = null; pressAt.clear(); expectMv = gameMv; told = false }
+
+        private fun replay(from: Pair<Int, Int>?, keys: List<String>, open: List<Bag>, pick: Boolean): Pair<Int, Int>? {
+            var c = from ?: return null
+            for (k in keys) c = step(open, c, k, pick) ?: return c
             return c
+        }
+
+        private fun mismatch(what: String) {
+            mismatches++; told = true
+            log("cursor mismatch: $what")
         }
 
         /**
          * A document from the add-on: [grid] = it holds the controller on the grid (mode "grid", not on the strip, not equipping),
-         * [seq] its ctl.seq, [cur] its cursor, [open] the open bags in order, [pick] something in the hand.
+         * [mv] its ctl.mv (the moves it made), [cur] its cursor, [open] the open bags in order, [pick] something in the hand.
          */
-        fun game(grid: Boolean, seq: Int, cur: Pair<Int, Int>?, open: List<Bag>, pick: Boolean, now: Long) {
-            val was = gameSeq
-            gameSeq = seq; gameCur = cur; this.open = open; this.pick = pick; ok = grid && cur != null
-            if (!ok) { clear(); return }
-            if (moves.isEmpty()) { shown = null; return }
-            val done = seq - baseSeq
-            if (done < 0 || done >= moves.size) { clear(); return }      // all answered (or a new session): the game's cursor
-            if (seq != was) lastAt = now
-            repeat(done) { moves.removeAt(0) }
-            baseSeq = seq
-            shown = replay()
+        fun game(grid: Boolean, mv: Int, cur: Pair<Int, Int>?, open: List<Bag>, pick: Boolean, now: Long) {
+            val wasMv = gameMv; val wasCur = gameCur; val wasOpen = this.open; val wasPick = this.pick
+            gameMv = mv; gameCur = cur; this.open = open; this.pick = pick; ok = grid && cur != null
+            if (!ok || expectMv < 0 || mv < wasMv) { clear(); return }     // off the grid, the first document, a /reload
+            if (mv != wasMv) {
+                lastAt = now
+                var t = -1L
+                repeat(minOf(mv - wasMv, pressAt.size)) { t = pressAt.removeFirst() }
+                if (t >= 0) delay = if (delay < 0) now - t else (delay * 3 + (now - t)) / 4
+            }
+            if (mv > expectMv) {                                             // moves the app never read (a touch, a press it missed)
+                if (moves.isNotEmpty()) mismatch("the game made ${mv - expectMv} move(s) more than the app read; game ${fmt(cur)} (mv $mv)")
+                clear(); return
+            }
+            if (moves.isEmpty()) { shown = null; if (mv >= expectMv) blocked = false; return }
+            val done = mv - baseMv
+            if (done > 0 && done <= moves.size) {
+                val guess = replay(wasCur, moves.subList(0, done), wasOpen, wasPick)
+                if (guess != cur) {
+                    mismatch("guess ${fmt(guess)} after $done move(s), game ${fmt(cur)} (mv $mv, ${expectMv - mv} unanswered): the game's cursor")
+                    moves.clear(); shown = null; blocked = mv < expectMv
+                    return
+                }
+            }
+            if (done > 0) repeat(minOf(done, moves.size)) { moves.removeAt(0) }
+            baseMv = mv
+            if (moves.isEmpty()) { shown = null; if (mv >= expectMv) blocked = false; return }
+            shown = replay(cur, moves, open, pick)
         }
 
         /** a press read from the controller; true when the drawn cursor moved */
         fun press(key: String, now: Long): Boolean {
             if (!ok) return false
-            if (key !in DPAD) { if (moves.isNotEmpty()) blocked = true; return false }
+            if (key !in DPAD) { if (moves.isNotEmpty() || expectMv > gameMv) blocked = true; return false }
+            expectMv++; pressAt.addLast(now); lastAt = now
             if (blocked) return false
-            if (moves.isEmpty()) { baseSeq = gameSeq; lastAt = now }
+            if (moves.isEmpty()) baseMv = gameMv
             val before = shown ?: gameCur
             moves.add(key)
-            val c = gameCur ?: return false
-            var at = c
+            var at = gameCur ?: return false
             for (k in moves) { val n = step(open, at, k, pick); if (n == null) { blocked = true; break }; at = n }
             shown = at
             return at != before
         }
 
-        /** no answer in [STALE_MS]: the guess goes (true when it went) */
+        /** how long a press may wait for its answer: 3x the measured delay, [SETTLE_MIN_MS]..[STALE_MS] */
+        fun staleMs(): Long = if (delay < 0) STALE_MS else (delay * 3).coerceIn(SETTLE_MIN_MS, STALE_MS)
+
+        /** ms until [expire] may drop the guess (for the room's timer); -1 = nothing waits */
+        fun staleIn(now: Long): Long = if (moves.isEmpty() && expectMv <= gameMv) -1 else maxOf(0L, lastAt + staleMs() - now)
+
+        /** no answer in [staleMs]: the guess goes (true when it went) */
         fun expire(now: Long): Boolean {
-            if (moves.isEmpty() || now - lastAt < STALE_MS) return false
+            if (moves.isEmpty() && expectMv <= gameMv) return false
+            if (now - lastAt < staleMs()) return false
+            if (expectMv > gameMv && !told) mismatch("${expectMv - gameMv} press(es) not answered in ${staleMs()} ms; guess ${fmt(shown)}, game ${fmt(gameCur)} (mv $gameMv)")
             clear(); return true
         }
+
+        private fun fmt(c: Pair<Int, Int>?) = c?.let { "${it.first}:${it.second}" } ?: "none"
     }
+
+    /** the shortest wait for a press's answer (bags-cur1): above the game's frame plus the document's way even at 30 fps */
+    const val SETTLE_MIN_MS = 250L
 
     /**
      * THE HOVER WAIT ONCE (d): the game's quarter second before the FIRST tooltip, then each new item's at once while the player keeps
