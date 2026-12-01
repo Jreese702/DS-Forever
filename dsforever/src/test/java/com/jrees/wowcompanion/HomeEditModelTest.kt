@@ -35,7 +35,8 @@ class HomeEditModelTest {
         val x = (minOf(c.r, m.r) + maxOf(c.l, m.l)) / 2f
         val top = minOf(c.t, m.t)
         out[EditStop.DIVIDER] = HomeLayoutSolver.Box(x - 2f, top, x + 2f, top + 40f)
-        if (plus) out[EditStop.PLUS] = HomeLayoutSolver.Box(14f, 937f, 60f, 967f)
+        // HOME MODULES: "+" in the band's left corner (the owner's pick 2026-12-01)
+        if (plus) out[EditStop.PLUS] = HomeLayoutSolver.Box(24f, 40f, 148f, 164f)
         return out
     }
 
@@ -173,7 +174,7 @@ class HomeEditModelTest {
         // the band has no stops (the user's ruling 2026-11-22: the top bar stays still): Up from the columns' top is the divider's
         // stop (it sits at the columns' top), never a band icon
         m.press("PADDUP"); assertEquals(EditStop.DIVIDER, m.cursor)
-        m.press("PADDUP"); assertEquals("nothing above it", EditStop.DIVIDER, m.cursor)
+        m.press("PADDUP"); assertEquals("nothing above it (HOME MODULES: \"+\" and the trash are the band row's ends, not the walk's)", EditStop.DIVIDER, m.cursor)
         val c = model()
         c.press("PADDDOWN"); assertEquals("the bar under the chat", EditStop.CAST, c.cursor)
         c.press("PADDDOWN"); assertEquals("nothing under it (1518: the ribbon's Done is no stop - B and Start are Done)", EditStop.CAST, c.cursor)
@@ -181,7 +182,7 @@ class HomeEditModelTest {
         c.press("PADDUP"); assertEquals("Up from the chat: the divider (no band stop above it)", EditStop.DIVIDER, c.cursor)
         // Left / Right on the divider step the width
         val d = model(saved = classic.copy(card = HomeLayout.CardDock.OFF))
-        d.press("PADDUP"); assertEquals(EditStop.DIVIDER, d.cursor)
+        d.startOn(EditStop.DIVIDER, false); assertEquals(EditStop.DIVIDER, d.cursor)
         d.press("PADDRIGHT"); assertEquals(HomeLayout.Share.TWO_THIRDS, d.draft.chatShare); assertEquals(EditStop.DIVIDER, d.cursor)
         d.press("PADDDOWN"); assertTrue("down from the divider: a column", d.cursor == EditStop.CHAT || d.cursor == EditStop.MAP)
         val col = d.cursor
@@ -224,10 +225,14 @@ class HomeEditModelTest {
                 while (true) { way += b.draft.cast; if (b.press("PADDDOWN").isEmpty()) break }
                 assertEquals("$start $side: down to Split", HomeLayout.CastDock.SPLIT, b.draft.cast)
                 val back = ArrayList<HomeLayout.CastDock>()
-                while (true) { back += b.draft.cast; if (b.press("PADDUP").isEmpty()) break }
+                // (HOME MODULES: Up past the ladder's top hovers the trash - the walk stops there)
+                while (true) { back += b.draft.cast; if (b.press("PADDUP").isEmpty() || b.overTrash) break }
                 assertEquals("$start $side: Up retraces Down", way.reversed(), back.dropLast(back.size - way.size))
                 // fix/cast-glow: the ladder's top is Across at the top (full width); Down from it: above the column it came up from
                 assertEquals("$start $side: up to Across at the top", HomeLayout.CastDock.ACROSS_TOP, b.draft.cast)
+                assertTrue("$start $side: past the top, the trash", b.overTrash)
+                b.press("PADDDOWN")                                         // off the trash
+                assertFalse(b.overTrash)
                 b.press("PADDDOWN")
                 assertEquals("$start $side: and Down again", start.withTop(true), b.draft.cast)
             }
@@ -244,7 +249,7 @@ class HomeEditModelTest {
         val fx = m.press("PADDLEFT")                           // the chat's column: Above chat
         assertEquals(HomeLayout.CardDock.ABOVE_CHAT, m.draft.card)
         assertEquals("a controller step glides EDIT_STEP", listOf(HomeEditModel.Fx.Relay(HomeEditModel.EDIT_STEP)), fx)
-        m.press("PADDUP")                                       // the next dock: On map again
+        m.press("PADDDOWN")                                     // HOME MODULES: Down the ladder - On map again (Up: the trash)
         assertEquals(HomeLayout.CardDock.ON_MAP, m.draft.card)
         m.press("PAD1")                                         // A: dropped where it is
         assertNull(m.lifted); assertEquals(EditStop.QUEST, m.cursor)
@@ -501,13 +506,16 @@ class HomeEditModelTest {
         m.removeChip(EditStop.CAST)
         assertEquals(HomeLayout.CastDock.OFF, m.draft.cast)
         assertTrue(m.plusShown)
-        assertEquals(listOf(EditStop.CAST), m.removed)
+        // HOME MODULES: the picker's Off Home cards - the bar and the new modules (Off Home until added)
+        assertEquals(listOf(EditStop.CAST, EditStop.BUFFS, EditStop.METER), m.removed)
         m.press("PADDDOWN")
         m.tap(EditStop.PLUS)
         assertEquals(HomeEditModel.Sheet.ADD, m.sheet)
+        m.trayPick(m.picker.indexOfFirst { it.stop == EditStop.CAST })
         m.press("PAD1")
         assertEquals("back in its last dock", HomeLayout.CastDock.UNDER_CHAT, m.draft.cast)
-        assertFalse(m.plusShown)
+        assertEquals("back lifted", EditStop.CAST, m.lifted)
+        assertTrue("\"+\" always there", m.plusShown)
         val card = model(start = EditStop.QUEST)
         card.remove(EditStop.QUEST)
         assertEquals(HomeLayout.CardDock.OFF, card.draft.card)
@@ -566,11 +574,11 @@ class HomeEditModelTest {
      *  HomeEditBandTest) - none movable, none removable - and the 1518 stops keep the motion keys they had (their wiggle phases and paces) */
     @Test fun theBandHasNoMovingStopsAndTheKeysStay() {
         assertEquals(listOf("CHAT", "MAP", "QUEST", "DIVIDER", "CAST", "PARTY", "PLUS", "ROOMS", "DONE", "PAD_PEN", "FACE_PEN", "LOOK",
-            "EXTRAS", "FIGHT_PEN", "FIGHT", "PARTY_PEN", "METER"), EditStop.values().map { it.name })
+            "EXTRAS", "FIGHT_PEN", "FIGHT", "PARTY_PEN", "METER", "BUFFS", "TRASH"), EditStop.values().map { it.name })
         // (party sizing, 2026-11-23: the party list's pencil on the one key left free under 16)
         // (the damage meter, a player's 2026-11-08: none was left under 16 - its own after the extras')
         assertEquals("the party list keeps the key it wiggled on in 1518", listOf(2, 3, 4, 5, 6, HomeEditMotion.PARTY, 7, 8, 13, 9, 11, 12, 14, 1, 15, 0,
-            HomeEditMotion.METER), EditStop.values().map { it.key })
+            HomeEditMotion.METER, HomeEditMotion.BUFFS, HomeEditMotion.TRASH), EditStop.values().map { it.key })
         assertEquals(EditStop.values().size, EditStop.values().map { it.key }.toSet().size)
         assertTrue(HomeEditModel.GONE_CHECKED.containsAll(setOf(EditStop.QUEST, EditStop.CAST, EditStop.PARTY)))
         assertTrue("no band piece moves", EditStop.values().filter { it.band }.none { it.movable || it.removable })
@@ -583,7 +591,8 @@ class HomeEditModelTest {
     /** "Why can't I move the party mode ... to the top?": A lifts the party list, the D-pad carries it to the top or the foot of either
      *  column (no wrap), A drops, B puts it back; it is a widget (movable, a menu, a tag), never removed */
     @Test fun thePartyListLiftsAndTakesEveryDock() {
-        assertTrue(EditStop.PARTY.movable); assertTrue(EditStop.PARTY.hasMenu); assertFalse(EditStop.PARTY.removable)
+        // (HOME MODULES, the owner's pick "All except the map": the trash takes it too)
+        assertTrue(EditStop.PARTY.movable); assertTrue(EditStop.PARTY.hasMenu); assertTrue(EditStop.PARTY.removable)
         assertEquals("Party", EditStop.PARTY.tag)
         for (side in HomeLayout.Side.values()) {
             val saved = classic.copy(chatSide = side)
@@ -593,7 +602,9 @@ class HomeEditModelTest {
             val chatKey = if (side == HomeLayout.Side.LEFT) "PADDLEFT" else "PADDRIGHT"
             val mapKey = if (side == HomeLayout.Side.LEFT) "PADDRIGHT" else "PADDLEFT"
             assertEquals("$side: the chat's side: no move", emptyList<HomeEditModel.Fx>(), m.pressP(chatKey))
-            assertEquals("$side: already at the top", emptyList<HomeEditModel.Fx>(), m.pressP("PADDUP"))
+            // (HOME MODULES: Up at the top - onto the trash; B takes it back off)
+            assertEquals("$side: already at the top: the trash", listOf<HomeEditModel.Fx>(HomeEditModel.Fx.Trash(true)), m.pressP("PADDUP"))
+            assertEquals(listOf<HomeEditModel.Fx>(HomeEditModel.Fx.Trash(false)), m.pressP("PAD2"))
             assertEquals(listOf(HomeEditModel.Fx.Relay(HomeEditModel.EDIT_STEP)), m.pressP("PADDDOWN"))
             assertEquals(HomeLayout.PartyDock.UNDER_CHAT, m.draft.party)
             assertEquals("no wrap", emptyList<HomeEditModel.Fx>(), m.pressP("PADDDOWN"))
@@ -636,13 +647,13 @@ class HomeEditModelTest {
         u.pressP("PADDDOWN"); assertEquals("under the chat, over the bar", EditStop.PARTY, u.cursor)
         u.pressP("PADDDOWN"); assertEquals(EditStop.CAST, u.cursor)
         u.pressP("PADDUP", "PADDUP"); assertEquals(EditStop.CHAT, u.cursor)
-        // gone: the cursor to the chat, its lift and menu ended ("+" shown and drawn: still the chat)
+        // gone: the cursor to "+" (HOME MODULES: always shown and drawn - where a gone module comes back), its lift and menu ended
         val g = model(saved = classic.copy(cast = HomeLayout.CastDock.OFF), start = EditStop.PARTY)
         g.pressP("PAD1"); assertEquals(EditStop.PARTY, g.lifted)
         val stops = stops(g.draft, plus = true)
         assertFalse(EditStop.PARTY in stops)
         assertTrue(g.cursorCheck(stops))
-        assertEquals(EditStop.CHAT, g.cursor); assertNull(g.lifted)
+        assertEquals(EditStop.PLUS, g.cursor); assertNull(g.lifted)
     }
 
     /** a finger drags the party list: the column under its centre past the divider's hysteresis, the top or the foot by the columns'

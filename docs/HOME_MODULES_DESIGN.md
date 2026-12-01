@@ -1,9 +1,10 @@
-# Home modules: a refined module system (DESIGN ONLY, nothing built)
+# Home modules: a refined module system
 
-Branch `feat/home-modules-design` from int/1550. Mockup sheet: `C:/dsf-work/r1552-shots/modules/modules_sheet.png` (tiles 01..08 next to it),
-drawn by `app/src/test/java/com/jrees/wowcompanion/HomeModulesMockupShotsTest.kt`. That file is a design aid only. It draws the real
-Home (HomeView, the edit mode on int/1550) and paints the proposed pieces over it with the kit's own parts. It runs only with
-`MODULES_SHOTS=<dir>` (and `HOME_LAYOUT_ART=<art root>`, as the other shots tests do). Nothing a player sees changes.
+Branch `feat/home-modules-design` from int/1550 (with `fix/party-buffs-show` and PR 627 merged in). Phase 1 is BUILT on this branch
+(section 11). The first mockup sheet, `C:/dsf-work/r1552-shots/modules/modules_sheet.png`, was drawn by a design-only test
+(HomeModulesMockupShotsTest, commit 03145bb47, removed when the real build landed). The real build's pictures come from
+`app/src/test/java/com/jrees/wowcompanion/HomeModulesShotsTest.kt` (`MODULES_BUILD_SHOTS=<dir>`, `HOME_LAYOUT_ART=<art root>`):
+`C:/dsf-work/r1552-shots/modules-build/`.
 
 ## Why (the owner's words, 2026-12-01, test build 1550)
 
@@ -195,12 +196,82 @@ Single mode must not reuse the bottom-screen views unchanged.
 3. The damage meter: PR 627 moved into the registry. A CLEU probe only if the owner wants live numbers.
 4. Single mode pieces.
 
-## 10. The owner's picks (decisions)
+## 10. The owner's picks (2026-12-01, all as recommended)
 
-See the report for the short list; each has options and a recommendation.
-1. Where "+" and trash sit.
-2. What may be trashed.
-3. Buffs in a fight.
-4. Buffs in Party: inside the row or a line under it.
-5. Meter in fights.
-6. Default for new modules.
+1. "+" and the trash: **the top band's empty corners**.
+2. Trashable: **all except the map**.
+3. Buffs in Party: **a full line under my row**.
+4. Buffs in a fight: **hidden, keep the space**.
+5. The meter in a fight: **its length and your place now**, full numbers right after the fight; a combat-log probe later.
+6. New modules: **Off Home, added from "+"**.
+7. Storage: keep the six existing modules' fields and add a `mods` list, so saved layouts stay byte-identical.
+
+## 11. Phase 1 as built
+
+**The record.**
+- `HomeLayout` gains `mods` (each a `Mod(id, dock, size)`, written as "ID.DOCK.SIZE"), plus `chatOff` and `partyOff`.
+- Each tab keeps its own (`TabPlaces` carries them; the flat keys are `c.mods` / `p.chatOff` and so on).
+- They are written only when present, so a Classic record's text is unchanged.
+- Reset Home to Classic clears them.
+- PR 627's `meter: MeterDock` field became the damage meter's `Mod`. `HomeLayout.meter` is now read from it, and `withMeterDock` writes it.
+- Its Settings switch (`HomeSettings.damageMeter`) and tile are gone: presence comes from "+" and the trash.
+
+**The catalogue.** `HomeModules` lists each module with:
+- its stop, its name, whether the trash takes it (the map never) and its sizes;
+- the Buffs module's heights: S 84, M 150 and L 214 px; one line of 76 px across the chat's top;
+- the meter's rows by size: S folded, M 5 rows, L 10 rows.
+
+**The solver.** `HomeLayoutSolver.places`:
+- **Chat off** (`chatless`): everything docked to the chat's column moves to the map's, and the map takes the whole width.
+- **Party list off**: no list is laid.
+- **The new modules are laid last**, PR 627's way: each takes room from one part only, keeps that part's minimum, never moves another part, and never fires a fallback.
+  - Buffs in the chat: its top line.
+  - Buffs and the meter at a column's foot: the meter first, the Buffs module over it.
+  - Buffs in the party list: a line under your row (`PartyLayout.LINE`, 62 px, the well's full width, every class, solo too).
+- **A page with no room for the party line** lays the list without it, and the buffs show on the small map there (`Result.partyLine`).
+- `HomeLayoutRules.problems` knows the chat-off page. Every editor page × rest, fight, card and Party mode states × the module variants stays valid: 387,072 pages, in HomeModulesTest.
+
+**The views.**
+- `BuffsModuleView` is the Buffs module of its own, or its chat line.
+- `BuffDraw` holds the shared drawing (`PartyModuleView`'s line uses it too):
+  - buffs from the left, debuffs from the right past a divider;
+  - the map's icons and times, the enchant frame, the dispel-colour edge, and grey under an aura lock;
+  - nothing in a fight (the space is kept).
+- A tap opens the small map's buff or debuff list on that aura.
+- While the module is on the page the small map draws no aura rows (`HomeView.buffsElsewhere`).
+- The Hunter pet buffs experiment, its switch and its tile are retired; the party line replaces them.
+
+**Edit Home.**
+- **"+" and the trash.** `EditStop.PLUS` is "+" in the band's left corner and `EditStop.TRASH` the trash in its right corner (`HomeEditView.plusBox` / `trashBox`, 124 px, kit modules).
+  - The band row walks "+" → the band's pieces → the trash. Up from a widget still reaches the band's pencils as before; Left or
+    Right from there reaches the corners. The page's spatial walk never lands on them.
+  - Their place is the free room left of the leftmost band piece and right of the rightmost, never over a piece.
+  - In the Top-screen fight preview the band is on the top screen, so they take the free ends of Edit Home's empty box instead. An
+    end that is too small (under 72 px) shows no button.
+- **Removing with the pad.** A lifts a widget. Up past its ladder's top puts it over the trash; the bin opens red and the hints read "A Remove / B Back".
+  - A removes it.
+  - B, Down or Left takes it back off the trash.
+  - The card's vertical ladder is no longer a toggle: On map → Above chat → the trash.
+- **Removing by touch.** Drag a widget over the trash and let go. The docks the finger crossed on the way are put back first, so only the removal counts.
+- **The map never leaves Home.** Up at its top is refused with a red pulse.
+- **The picker.** "+" opens it: every module but the map as cards with a picture, name, On Home / Off Home state and size chips.
+  - An Off Home module comes back at its default dock, already lifted, so the D-pad places it.
+  - The Buffs module's default is the party line, or the chat's foot (M) without Party mode.
+  - The meter's default is the chat's foot, size M.
+  - An On Home card moves the cursor to that module.
+- **The Buffs module** (`EditStop.BUFFS`):
+  - Up / Down: the foot → the chat's top line → the party line → the trash.
+  - Left / Right: a column's foot.
+  - Y: S → M → L of its own module (a line is refused).
+  - X opens its menu: Place (Party / Chat top / Chat foot / Map foot) and Size.
+  - A finger: over the list = the party line; over the chat's upper half = the chat's line; else a column's foot.
+- **The meter:** Up → the trash; Y and the menu's new Size row; its Off row is gone.
+- The red X chip stays as a second touch path and now appears on every removable widget.
+
+**One screen mode.** Untouched. The party view in single mode's dock lays no buff line (`dockGround`), and no new module is lent to the top screen. Section 8 is the plan for later.
+
+**Add-on tags.** All come from the merges; this branch's own commits change no add-on file:
+- `WowCompanion/Core.lua` **core4** (fix/party-buffs-show);
+- `WowCompanionCharacter/Auras.lua` **a9** with the meter's **d5** (PR 627).
+
+No PadMap, Hub or other tag moves. The manifest set stays 443 (md5s updated); the integration bump sets the number.

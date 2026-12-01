@@ -161,9 +161,10 @@ object DamageMeter {
      * the height Home asks the solver for: none while Settings' switch is Off ([on]); else [height] - and in Edit Home ([editing]) one
      * line at the least, so the widget stands where it goes even before the game's meter has a fight in it
      */
-    fun wanted(on: Boolean, doc: Doc?, page: Page, folded: Boolean, editing: Boolean): Float {
+    fun wanted(on: Boolean, doc: Doc?, page: Page, folded: Boolean, editing: Boolean, rows: Int = Int.MAX_VALUE): Float {
         if (!on) return 0f
-        val h = height(doc, page, folded)
+        // HOME MODULES: the module's size caps its rows (S: none - its one line; M 5, L 10: HomeModules.meterRows)
+        val h = minOf(height(doc, page, folded || rows <= 0), ONE + rows.coerceAtLeast(0).coerceAtMost(1000) * ROW)
         return if (editing) maxOf(h, ONE) else h
     }
 

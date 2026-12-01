@@ -67,12 +67,12 @@ class DamageMeterShotsTest {
     private val chatLines = listOf("general" to "[General] Thornbrook: LF2M Deadmines", "guild" to "[Guild] Mirelle: grats on 12!",
         "say" to "Oswin says: anyone near Goldshire?", "party" to "[Party] Iselle: pulling next pack")
 
+    /** HOME MODULES: [on] = the meter on the page (added from "+": HomeLayout.mods), at [layout]'s dock (Under chat by default) */
     private fun home(layout: HomeLayout = HomeLayout(), on: Boolean = true): HomeView {
         app.getSharedPreferences("home", 0).edit().clear().commit()
         HomeSettings.init(app); Settings.init(app)
-        HomeSettings.damageMeter = on
         HomeLayoutStore.character(null)
-        HomeLayoutStore.set(layout)
+        HomeLayoutStore.set(if (on) layout.withMeterDock(layout.meter) else layout)
         val holder = FrameLayout(app)
         val map = MapView(app); val cast = CastView(app) { }; val chat = ChatView(app) { }
         holder.addView(map); holder.addView(cast); holder.addView(chat)
@@ -113,7 +113,7 @@ class DamageMeterShotsTest {
 
     @Test fun offByDefaultADocumentLaysNothing() {
         val home = home(on = false)
-        assertFalse(HomeSettings.damageMeter)
+        assertNull(HomeSettings.layout.mod(HomeLayout.ModId.METER))
         home.onDamageMeter(done, current = true); settle()
         assertNull(boxes(home)["METER"])
         assertEquals(View.GONE, views(home).getValue("METER").visibility)
@@ -138,8 +138,8 @@ class DamageMeterShotsTest {
         assertEquals(DamageMeter.ONE, boxes(home).getValue("METER").height(), 0.5f)
         shot(home, "meter_folded")
         HomeSettings.meterMin = false; settingsHeard(home)
-        // switched off in Settings: gone, the chat whole again
-        HomeSettings.damageMeter = false; settingsHeard(home)
+        // taken off Home (the trash): gone, the chat whole again
+        HomeLayoutStore.set(HomeSettings.layout.withMod(HomeLayout.ModId.METER, null)); settingsHeard(home)
         assertNull(boxes(home)["METER"])
         assertEquals("the chat whole again", m.bottom, boxes(home).getValue("CHAT").bottom, 0.5f)
     }
@@ -155,7 +155,7 @@ class DamageMeterShotsTest {
     }
 
     @Test fun underTheMapWhenEditHomeMovedIt() {
-        val home = home(HomeLayout(meter = HomeLayout.MeterDock.UNDER_MAP))
+        val home = home(HomeLayout().withMeterDock(HomeLayout.MeterDock.UNDER_MAP))
         home.onDamageMeter(done, current = true); settle()
         val b = boxes(home)
         val m = b.getValue("METER"); val map = b.getValue("MAP")
@@ -188,13 +188,7 @@ class DamageMeterShotsTest {
         assertTrue("menu $box", box.left >= -0.5f && box.right <= W + 0.5f && box.top >= band.bottom - 0.5f && box.bottom <= H + 0.5f)
         assertTrue("over the chat's column, not on the meter", box.right <= m.left + 0.5f)
         shot(home, "meter_edit_menu")
-        // its Off row: Settings' switch off - the widget goes, the cursor on the chat
-        val rows = HomeWidgetMenus.rows(EditStop.METER, home.editModel()!!.page, HomeWidgetMenus.Values(meter = true))
-        val off = rows.indexOfFirst { it.key == BottomTiles.METER }
-        home.editAct { it.menuTouch(off, 1, rows) }; settingsHeard(home)
-        assertFalse(HomeSettings.damageMeter)
-        assertNull(boxes(home)["METER"])
-        assertEquals(EditStop.CHAT, home.editModel()?.cursor)
+        home.editAct { it.closeMenu() }; settle()
         home.editAct { it.done() }; settle()
         // saved as it went (1518): the record has it under the map
         assertEquals(HomeLayout.MeterDock.UNDER_MAP, HomeSettings.layout.meter)

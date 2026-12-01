@@ -311,6 +311,9 @@ class HomeEditMotion {
         /** HOME'S DAMAGE METER (a player, 2026-11-08): its widget's own key - every key under the rooms' is an EditStop's already, so
          *  the first after the extras' "+" spot (never a room's or an extra's) */
         @JvmField val METER: Int = PLUS_EXTRA + 1
+        /** HOME MODULES: the Buffs module's and the band's trash's own keys, after the damage meter's */
+        @JvmField val BUFFS: Int = METER + 1
+        @JvmField val TRASH: Int = METER + 2
         /** the pops */
         const val MENU = 0
         const val SHEET = 1

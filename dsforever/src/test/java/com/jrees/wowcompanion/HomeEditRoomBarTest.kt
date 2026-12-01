@@ -281,7 +281,8 @@ class HomeEditRoomBarTest {
      *  room bar's right end (or the ribbon's "+"), never by the spatial walk; A on it is Done, X Discard; Left / Down go back */
     private fun withDone(l: HomeLayout, plus: Boolean = false): Map<EditStop, HomeLayoutSolver.Box> {
         val out = LinkedHashMap(stops(l))
-        if (plus) out[EditStop.PLUS] = HomeLayoutSolver.Box(14f, 937f, 60f, 965f)
+        // HOME MODULES: "+" in the band's left corner (the owner's pick 2026-12-01)
+        if (plus) out[EditStop.PLUS] = HomeLayoutSolver.Box(24f, 40f, 148f, 164f)
         out[EditStop.DONE] = HomeLayoutSolver.Box(1080f, 937f, 1230f, 965f)
         return out
     }
@@ -324,9 +325,9 @@ class HomeEditRoomBarTest {
                 assertTrue("$start then $k: never Done by the walk", m.cursor != EditStop.DONE)
             }
         }
-        // the ribbon's "+": Right is Done
+        // HOME MODULES: "+" is in the band's corner now - Right from it is never Done
         val m = model(classic.copy(cast = HomeLayout.CastDock.OFF), start = EditStop.PLUS)
         m.pressD("PADDRIGHT", plus = true)
-        assertEquals(EditStop.DONE, m.cursor)
+        assertTrue(m.cursor != EditStop.DONE)
     }
 }

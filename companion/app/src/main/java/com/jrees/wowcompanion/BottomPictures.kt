@@ -396,8 +396,6 @@ object BottomPictures {
             BottomTiles.TALK -> talk(c, r, look, tMs)
             BottomTiles.CASTBAR -> castBar(c, r, tMs)
             BottomTiles.RANK -> ranks(c, r, HomeSettings.rankBadges)
-            BottomTiles.PETBUFFS -> petBuffs(c, r, HomeSettings.petBuffs)
-            BottomTiles.METER -> meter(c, r)
             BottomTiles.XP -> xpTrack(c, r, HomeSettings.layout.xpBar)
             BottomTiles.PARTY -> partyList(c, r, tMs)
             BottomTiles.ZOOM -> zoom(c, r, Settings.minimapYd, Settings.minimapIndoorYd, look.zoomIndoor)
@@ -746,40 +744,6 @@ object BottomPictures {
         c.restore()
     }
 
-    // ---- Hunter pet buffs (the user, 2026-11-30): the party's first row in miniature - On: you, three buffs, the pet's portrait alone;
-    // ---- Off: you and the named pet as before
-
-    private val PET_BUFF_ICONS = intArrayOf(132242, 135932, 136078)
-
-    private fun petBuffs(c: Canvas, r: RectF, on: Boolean) {
-        val kk = r.width() / 432f
-        c.save(); c.translate(r.left, r.top); c.scale(kk, kk)
-        pF.color = WORLD; c.drawRect(0f, 0f, 432f, 216f, pF)
-        val t = 76f; val b = 140f
-        fun plate(l: Float, rr: Float) { pF.color = Color.argb(230, 14, 12, 10); c.drawRoundRect(RectF(l, t, rr, b), 6f, 6f, pF) }
-        val hunter = Theme.classColourOf("HUNTER")
-        val youR = if (on) 196f else 280f
-        plate(16f, youR)
-        pF.color = hunter; c.drawRect(16f, t, 22f, b, pF)
-        UiKit.classIcon("HUNTER")?.let { c.drawBitmap(it, null, RectF(30f, 88f, 70f, 128f), pBmp) }
-        pF.color = hunter; c.drawRect(80f, 100f, youR - 14f, 116f, pF)                    // the name, as a bar
-        val petL = if (on) 348f else 288f
-        plate(petL, 416f)
-        val pi = Icons.get(132266)
-        val px = if (on) (petL + 416f) / 2f - 20f else petL + 14f
-        if (pi != null) c.drawBitmap(pi, null, RectF(px, 88f, px + 40f, 128f), pBmp)
-        else { pF.color = Theme.textDim; c.drawCircle(px + 20f, 108f, 16f, pF) }
-        if (!on) { pF.color = Theme.text; c.drawRect(petL + 64f, 100f, 404f, 116f, pF) }
-        if (on) for (j in 0 until 3) {
-            val x = 208f + j * 46f
-            val box = RectF(x, 84f, x + 40f, 124f)
-            val ic = Icons.get(PET_BUFF_ICONS[j])
-            if (ic != null) c.drawBitmap(ic, null, box, pBmp) else { pF.color = Color.rgb(60 + 30 * j, 110, 150); c.drawRect(box, pF) }
-            pS.color = Theme.gold; pS.strokeWidth = 2f; c.drawLine(x + 8f, 132f, x + 32f, 132f, pS)
-        }
-        c.restore()
-    }
-
     // ---- Party list (party sizing, 2026-11-23): the whole page in miniature as the solver lays it for this character's record with
     // ---- Party mode on and a party of four (full width), the band's loop going from the rest into the fight its In fights gives and
     // ---- back - so the picks show as the list's rows grow, keep or shrink
@@ -853,35 +817,6 @@ object BottomPictures {
             val cx = 64f + j * 104f
             pF.color = Theme.raised; c.drawCircle(cx, cy, 34f, pF)
             pS.color = Theme.bronzeDim; pS.strokeWidth = 2.5f; c.drawCircle(cx, cy, 34f, pS)
-        }
-        c.restore()
-    }
-
-    // ---- Damage meter (a player, 2026-11-08): the widget as Home draws it after a fight (DamageMeterView's look, small) - the group's
-    // ---- damage, a bar in each member's class colour as long as its total against the top one, your row's name in gold
-
-    private val METER_ROWS = listOf(Triple("Grimtusk", "WARRIOR", 30000L), Triple("Korvash", "SHAMAN", 15000L), Triple("Ellie", "MAGE", 9000L))
-    private fun meter(c: Canvas, r: RectF) {
-        val kk = r.width() / 432f
-        c.save(); c.translate(r.left, r.top); c.scale(kk, kk)
-        pF.color = WORLD; c.drawRect(0f, 0f, 432f, 216f, pF)
-        val well = RectF(28f, 18f, 404f, 198f)
-        UiKit.module(c, well)
-        val title = UiKit.titlePaint(26f, Theme.gold, shadow = false)
-        c.drawText(Tr.t("Damage"), well.left + 18f, well.top + 38f, title)
-        val num = UiKit.numberPaint(20f, Color.WHITE, shadow = false).apply { textAlign = Paint.Align.RIGHT }
-        val body = UiKit.bodyPaint(20f, Color.WHITE, shadow = false)
-        val top = METER_ROWS.first().third.toFloat()
-        for ((i, row) in METER_ROWS.withIndex()) {
-            val (name, cls, total) = row
-            val b = RectF(well.left + 12f, well.top + 54f + i * 40f, well.right - 12f, well.top + 88f + i * 40f)
-            pF.color = Theme.field; c.drawRoundRect(b, 5f, 5f, pF)
-            val col = Theme.classColourOf(cls)
-            pF.color = Color.argb(150, Color.red(col), Color.green(col), Color.blue(col))
-            c.drawRoundRect(b.left, b.top, b.left + b.width() * (total / top), b.bottom, 5f, 5f, pF)
-            body.color = if (i == 1) Theme.gold else Color.WHITE
-            c.drawText("${i + 1}. $name", b.left + 8f, b.centerY() + 7f, body)
-            c.drawText(DamageMeter.short(total), b.right - 8f, b.centerY() + 7f, num)
         }
         c.restore()
     }

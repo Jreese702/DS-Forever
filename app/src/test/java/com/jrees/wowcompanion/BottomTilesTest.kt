@@ -131,28 +131,10 @@ class BottomTilesTest {
         assertEquals("a Classic record's text again", HomeLayoutJson.json(HomeLayout()), HomeLayoutJson.json(HomeSettings.layout))
     }
 
-    /** HOME'S DAMAGE METER (a player, 2026-11-08): On / Off, off by default (a page is laid as before until the player picks it),
-     *  app-wide, Top's eye badge, the picture dimmed while Off; where it stands is Edit Home's */
-    @Test fun theDamageMeterTile() {
-        app.getSharedPreferences("home", 0).edit().clear().commit()
-        HomeSettings.init(app); Settings.init(app)
-        HomeLayoutStore.set(HomeLayout())
-        val env = BottomTiles.Env(null, null)
-        assertEquals("Damage meter", BottomTiles.NAMES[BottomTiles.METER])
-        assertFalse("off by default", HomeSettings.damageMeter)
-        assertEquals(listOf("On", "Off"), BottomTiles.lines(BottomTiles.METER, env).single().words)
-        assertEquals(1, BottomTiles.lines(BottomTiles.METER, env).single().picked)
-        assertEquals("Off", BottomTiles.value(BottomTiles.METER, env))
-        assertEquals(GameUiTiles.Badge.OFF, BottomTiles.badge(BottomTiles.METER, env))
-        assertTrue(BottomTiles.dimmed(BottomTiles.METER, env))
-        BottomTiles.press(BottomTiles.METER, BottomTiles.METER, 0, env) { }
-        assertTrue(HomeSettings.damageMeter)
-        assertEquals("On", BottomTiles.value(BottomTiles.METER, env))
-        assertEquals(GameUiTiles.Badge.ON, BottomTiles.badge(BottomTiles.METER, env))
-        assertFalse(BottomTiles.dimmed(BottomTiles.METER, env))
-        BottomTiles.press(BottomTiles.METER, BottomTiles.METER, 1, env) { }
-        assertFalse(HomeSettings.damageMeter)
-        assertEquals("the record untouched (its dock is Edit Home's)", HomeLayoutJson.json(HomeLayout()), HomeLayoutJson.json(HomeSettings.layout))
+    /** HOME MODULES (the owner's picks 2026-12-01: new modules "Off Home, added from +"): the damage meter's tile and the Hunter pet
+     *  buffs experiment's are gone from Settings - Edit Home's "+" and trash place them */
+    @Test fun noModuleTilesInSettings() {
+        assertTrue(BottomTiles.HOME_TILES.none { BottomTiles.NAMES[it] == "Damage meter" || BottomTiles.NAMES[it] == "Hunter pet buffs" })
     }
 
     /** the model: Home's 8 (the toolbar's two only with the Spells add-on's word / the toolbar on), Map & chat's 3; lines that cannot act
@@ -163,7 +145,7 @@ class BottomTilesTest {
         // (edit tabs, 2026-11-24: In fights, Focused quest and Tap-to-cast bar left Settings - each Edit Home tab's own now)
         // (a player, 2026-11-08: the damage meter's tile after Spell rank badges)
         assertEquals(listOf(BottomTiles.LAYOUT, BottomTiles.REST, BottomTiles.SWING, BottomTiles.CLOCK,
-            BottomTiles.RANK, BottomTiles.PETBUFFS, BottomTiles.METER, BottomTiles.XP, BottomTiles.HOME_RESET), BottomTiles.slots(SettingsTabs.Group.HOME, none))
+            BottomTiles.RANK, BottomTiles.XP, BottomTiles.HOME_RESET), BottomTiles.slots(SettingsTabs.Group.HOME, none))
         var want: Boolean? = null
         val d = { on: Boolean -> PadMapModel.Dpad(on, emptyMap(), emptyList(), emptyList(), on, 1, 2, null, null) }
         assertEquals(BottomTiles.HOME_TILES.size - 1, BottomTiles.slots(SettingsTabs.Group.HOME, BottomTiles.Env(d(false), "Sample-Realm")).size)

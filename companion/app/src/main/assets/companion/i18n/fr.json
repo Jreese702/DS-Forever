@@ -2483,7 +2483,17 @@
 "D-pad: pick   A: lift   Left stick: move   Right stick: width / height   LT / RT: size   L3 / R3: text   X: hide   Y: snap   Select: buttons   Start: save   B: cancel": "Croix : choisir   A : soulever   Stick gauche : déplacer   Stick droit : largeur / hauteur   LT / RT : taille   L3 / R3 : texte   X : masquer   Y : aimant   Select : boutons   Start : enregistrer   B : annuler",
 "Healing": "Soins",
 "Meter": "Compteur",
-"No fight yet": "Pas encore de combat"
+"No fight yet": "Pas encore de combat",
+"Trash": "Corbeille",
+"On Home": "Sur l'Accueil",
+"Off Home": "Hors de l'Accueil",
+"Add a module": "Ajouter un module",
+"A Add   B Back": "A Ajouter   B Retour",
+"A: go to it": "A : y aller",
+"Back where it was": "Revient à sa place",
+"Chat top": "Haut du chat",
+"Chat foot": "Bas du chat",
+"Map foot": "Bas de la carte"
 },
 "templates": {
 "at %s% missing": "quand il manque %s %",
