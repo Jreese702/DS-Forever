@@ -74,7 +74,7 @@ class ChatStream(
          */
         fun cellsOf(ch: Char): List<Pair<String, Int>>? {
             cellOf(ch)?.let { return listOf(it) }
-            if (!Voice.keepsScript(ch)) return null
+            if (!Voice.keepsScript(ch) && !latinLetter(ch)) return null
             val out = ArrayList<Pair<String, Int>>(6)
             for (b in ch.toString().toByteArray(Charsets.UTF_8)) {
                 val v = b.toInt() and 0xFF
@@ -84,6 +84,13 @@ class ChatStream(
             }
             return out
         }
+
+        /**
+         * Issue 606's feature (the owner's pick 2026-12-01, accented letters for EU names): a Latin letter with an accent (Latin-1 and
+         * Latin Extended-A, U+00C0..U+017F, letters only: é ñ ü ß æ œ ł ...) goes as its UTF-8 bytes too (2 bytes, the same byte cells).
+         * The keyboard's picker types them; a To suggestion's name may hold them. Voice still folds them to ASCII (Voice.fold).
+         */
+        fun latinLetter(ch: Char): Boolean = ch.code in 0xC0..0x17F && ch.isLetter()
 
         /** [s]'s length as the add-on counts it (Lua's #: UTF-8 bytes) */
         fun bytes(s: String): Int = s.toByteArray(Charsets.UTF_8).size

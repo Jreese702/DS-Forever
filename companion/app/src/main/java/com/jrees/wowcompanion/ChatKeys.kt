@@ -116,6 +116,7 @@ class ChatKeys(private val layout: Layout = Layout.DEFAULT, private val pipe: Bo
      */
     fun open() {
         shift = Shift.OFF
+        closePick()
         if (opened) return
         opened = true
         page = 0
@@ -127,7 +128,66 @@ class ChatKeys(private val layout: Layout = Layout.DEFAULT, private val pipe: Bo
     /** the character a letter key types now (shift applied) */
     fun charOf(k: Key.Ch): Char = if (shift != Shift.OFF && k.c.isLetter()) k.c.uppercaseChar() else k.c
 
-    fun press(button: String, text: String): Act = when (button) {
+    // ---- ACCENTED LETTERS (issue 606's feature, the owner's pick 2026-12-01: "Accented letters: hold a letter for é, ñ, ü and so on
+    // (helps EU names)"). A board whose owner can carry them ([accents]: Chat and Interact's fields, both through ChatStream's UTF-8 byte
+    // cells) offers a held letter's accented forms ([ACCENTS], capitals with Shift) in a small picker over the key: Left / Right move
+    // over it, A types the one under the cursor, B / Up / Down close it; a finger lifts on the one it wants. The other boards (sign-in,
+    // search boxes, macros...) are unchanged: printable ASCII only.
+
+    /** this board offers accents (its owner's sink carries UTF-8) */
+    var accents = false
+
+    /** the open picker's letters, or null */
+    var pick: List<Char>? = null; private set
+    /** the picker's cursor */
+    var pickAt = 0; private set
+    /** the key the picker belongs to */
+    var pickRow = -1; private set
+    var pickCol = -1; private set
+
+    /** the accented forms the key at ([r], [c]) offers now (Shift: capitals); empty = none (accents off, not a letter, none known) */
+    fun accentsAt(r: Int, c: Int): List<Char> {
+        if (!accents) return emptyList()
+        val k = rows.getOrNull(r)?.cells?.getOrNull(c)?.key as? Key.Ch ?: return emptyList()
+        val forms = ACCENTS[k.c] ?: return emptyList()
+        return if (shift != Shift.OFF) forms.map { it.uppercaseChar() } else forms
+    }
+
+    /** the picker opens over the key at ([r], [c]) (the cursor goes there too); false = that key offers none */
+    fun openPick(r: Int, c: Int): Boolean {
+        val forms = accentsAt(r, c)
+        if (forms.isEmpty()) return false
+        row = r; col = c
+        pick = forms; pickAt = 0; pickRow = r; pickCol = c
+        return true
+    }
+
+    fun closePick() { pick = null; pickAt = 0; pickRow = -1; pickCol = -1 }
+
+    /** the picker's cursor onto letter [i] (a finger moving over it) */
+    fun pickTo(i: Int) { val p = pick ?: return; if (i in p.indices) pickAt = i }
+
+    /** the picker's letter [i] chosen (A on it, a finger lifted on it): typed, the picker closed */
+    fun choose(i: Int, text: String): Act {
+        val p = pick ?: return Act.Glow
+        val ch = p.getOrNull(i) ?: return Act.Glow
+        closePick()
+        return type(ch, text).also { if (it is Act.Text && shift == Shift.ONCE) shift = Shift.OFF }
+    }
+
+    private fun pickPress(button: String, text: String): Act {
+        val p = pick ?: return Act.Glow
+        return when (button) {
+            "PADDLEFT" -> { pickAt = (pickAt - 1 + p.size) % p.size; Act.Glow }
+            "PADDRIGHT" -> { pickAt = (pickAt + 1) % p.size; Act.Glow }
+            "PAD1" -> choose(pickAt, text)
+            "PAD2", "PADDUP", "PADDDOWN" -> { closePick(); Act.Glow }
+            // anything else closes it and does its own job
+            else -> { closePick(); press(button, text) }
+        }
+    }
+
+    fun press(button: String, text: String): Act = if (pick != null) pickPress(button, text) else when (button) {
         "PADDUP" -> { moveRow(-1); Act.Glow }
         "PADDDOWN" -> { moveRow(1); Act.Glow }
         "PADDLEFT" -> { col = (col - 1 + rows[row].size) % rows[row].size; Act.Glow }     // rows wrap (the SPEC)
@@ -161,7 +221,8 @@ class ChatKeys(private val layout: Layout = Layout.DEFAULT, private val pipe: Bo
     }
 
     private fun type(ch: Char, text: String): Act =
-        if (ch.code !in 32..126 || (ch == '|' && !pipe) || text.length >= MAX) Act.Refused else Act.Text(text + ch)
+        if ((ch.code !in 32..126 && !(accents && ch in ACCENT_CHARS)) || (ch == '|' && !pipe) || text.length >= MAX) Act.Refused
+        else Act.Text(text + ch)
 
     // up / down keep the cursor over the same place on the row, by the keys' centres
     private fun moveRow(step: Int) {
@@ -187,5 +248,14 @@ class ChatKeys(private val layout: Layout = Layout.DEFAULT, private val pipe: Bo
     companion object {
         /** the game's own limit on one chat message */
         const val MAX = 255
+
+        /** a letter key's accented forms (lower case; Shift = their capitals): the usual set for European names */
+        val ACCENTS: Map<Char, List<Char>> = mapOf(
+            'a' to "àáâäãåæ", 'c' to "ç", 'e' to "èéêë", 'i' to "ìíîï", 'n' to "ñ",
+            'o' to "òóôöõøœ", 's' to "ß", 'u' to "ùúûü", 'y' to "ýÿ",
+        ).mapValues { (_, v) -> v.toList() }
+
+        /** every accented character a board can type (both cases) */
+        val ACCENT_CHARS: Set<Char> = ACCENTS.values.flatten().flatMap { listOf(it, it.uppercaseChar()) }.toSet()
     }
 }

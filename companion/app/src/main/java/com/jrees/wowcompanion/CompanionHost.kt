@@ -1083,7 +1083,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
 
         interactView = InteractView(this)
         // voice on its word boxes (Send Mail's Subject and letter, the auction house's search): InteractView says which per field
-        interactKb = ChatKeyboard(this, swap = false, voice = true).apply { visibility = View.GONE }
+        interactKb = ChatKeyboard(this, swap = false, voice = true).apply { visibility = View.GONE; accents = true }     // issue 606: held letters offer accents (the field carries UTF-8)
         interactView.keyboard = interactKb
         interactView.padSource = { questsPad }
         dialogView = DialogView(this)
@@ -4113,7 +4113,11 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         ends.add(DirectPad.register(DirectPad.Reg("quests", DirectPadKeys.EIGHT + lr, repeat = setOf("PADDUP", "PADDDOWN"), active = live("quests")) { k, down, rp ->
             if (down) questsView.onDirect(k, rp) }))
         ends.add(DirectPad.register(DirectPad.Reg("settings", DirectPadKeys.EIGHT + lr, active = live("settings"), onKey = synth("settings") { settings.pad.onPad(it) })))
-        ends.add(DirectPad.register(DirectPad.Reg("chat", DirectPadKeys.EIGHT + lr + setOf(DirectPadKeys.LT, DirectPadKeys.RT, "PADBACK"), active = live("chat"), onKey = synth("chat") { chatView.onPad(it) })))
+        // issue 606's feature: the chat's direct presses say they come with their release ("rel"), and A's release reaches the keyboard
+        // (a held letter's accent picker); the add-on's relayed presses have no release, and type at once as before
+        val chatSynth = synth("chat") { chatView.onPad(it.put("rel", true)) }
+        ends.add(DirectPad.register(DirectPad.Reg("chat", DirectPadKeys.EIGHT + lr + setOf(DirectPadKeys.LT, DirectPadKeys.RT, "PADBACK"), wantsRelease = true,
+            active = live("chat"), onKey = { k, down, rp -> if (down) chatSynth(k, true, rp) else chatView.onPadUp(k) })))
         // the Map room: + L3 (the game's map pin) and Start (Show:), the user's context controls (Map.lua mr3 holds them too)
         ends.add(DirectPad.register(DirectPad.Reg("map", DirectPadKeys.EIGHT + lr + setOf("PADLSTICK", "PADBACK"),
             active = { live("map")() || (guestShown("map") && capHolder == "map") }, onKey = synth("map") { worldMapRoom.onPad(it) })))

@@ -213,6 +213,7 @@ class InteractView(context: Context) : View(context) {
         takeNav(msg.optJSONObject("nav"), k)
         takeProof(msg)
         takeKbd(msg)
+        if (current) takeSent(msg)
         if (selected != null && entries().none { it.cmd == selected }) selected = null
         refresh()
     }
@@ -435,6 +436,105 @@ class InteractView(context: Context) : View(context) {
         }
     }
 
+    // ---- SEND MAIL'S TO SUGGESTIONS (issue 606's feature, the owner's pick 2026-12-01: "To suggestions: friends, guild and recent mail
+    // names as tappable chips"). While the To box is typed, a row of chips under it: the names a letter went to (kept per character,
+    // here, on the device: [MailNames]), the add-on's recent mail names, friends and guild (doc.mail.send.names), filtered by what is
+    // typed. A finger on a chip (or X on the controller's chosen one; LB / RB choose) spells that name into the box and hands it over (the
+    // keyboard's own Done). The names are never logged.
+
+    /** the chips as last drawn */
+    private var nameChips: List<MailNames.Name> = emptyList()
+    /** the controller's chosen chip */
+    private var nameAt = 0
+    private var nameLastTyped: String? = null
+    /** the last letter recorded among the recent names (its add-on count and character), once */
+    private var sentSeen: String? = null
+
+    /** the chips for the To box now (none unless it is typed) */
+    private fun namesNow(): List<MailNames.Name> {
+        if (kbField != "mailto" || keyboard?.voiceShown == true) return emptyList()
+        val sd = doc?.optJSONObject("mail")?.optJSONObject("send") ?: return emptyList()
+        val stored = MailNames.prefKey(sd.optString("ck").ifEmpty { null } ?: lastCk)?.let { MailNames.decode(prefs.getString(it, null)) } ?: emptyList()
+        return MailNames.filter(MailNames.merge(stored, MailNames.parse(sd.optJSONArray("names"))), kbText)
+    }
+    /** the character key the add-on last named (a sent letter's document carries it) */
+    private var lastCk: String? = null
+
+    /** a letter the game sent: its name kept first among this character's recent names (once per letter) */
+    private fun takeSent(msg: JSONObject) {
+        val sd = msg.optJSONObject("mail")?.optJSONObject("send") ?: return
+        val ck = sd.optString("ck").ifEmpty { null }
+        if (ck != null) lastCk = ck
+        val to = sd.optString("sentTo").ifEmpty { return }
+        val mark = "${sd.optInt("sentN")}|$ck"
+        if (mark == sentSeen) return
+        sentSeen = mark
+        val key = MailNames.prefKey(ck) ?: return
+        prefs.edit().putString(key, MailNames.encode(MailNames.remember(MailNames.decode(prefs.getString(key, null)), to))).apply()
+    }
+
+    /** a chip picked: the name into the box (only what changed is typed), then the keyboard's Done hands it over */
+    private fun pickName(n: String) {
+        if (kbField != "mailto") return
+        kbText = fieldStream.clean(n, kbMax)
+        fieldStream.setBody(kbText)
+        if (fieldStream.send()) { removeCallbacks(fieldTick); postDelayed(fieldTick, 500L) }
+        invalidate()
+    }
+
+    /** LB / RB / X on the To box's chips (only while there are chips; otherwise the keyboard's as before) */
+    private fun namesPad(k: String): Boolean {
+        if (k != "PADLSHOULDER" && k != "PADRSHOULDER" && k != "PAD3") return false
+        val l = namesNow()
+        if (l.isEmpty()) return false
+        if (keyboard?.accentPick != null) return false
+        nameAt = nameAt.coerceIn(0, l.size - 1)
+        when (k) {
+            "PADLSHOULDER" -> nameAt = (nameAt - 1 + l.size) % l.size
+            "PADRSHOULDER" -> nameAt = (nameAt + 1) % l.size
+            else -> pickName(l[nameAt].n)
+        }
+        invalidate()
+        return true
+    }
+
+    /** the chips in [row] (the line over the keyboard, drawn last: their touches win); false = no chips (the line as before) */
+    private fun nameChipsRow(c: Canvas, row: RectF): Boolean {
+        val l = namesNow()
+        if (kbText != nameLastTyped) { nameLastTyped = kbText; nameAt = 0 }
+        nameChips = l
+        if (l.isEmpty()) return false
+        nameAt = nameAt.coerceIn(0, l.size - 1)
+        val h = row.height() - 16f; val gap = 10f
+        UiKit.menu(c, row, solid = true)
+        val p = UiKit.bodyPaint(27f, Color.WHITE)
+        val glyph = 40f
+        var x = row.left + 12f
+        // LB / RB choose, X puts it in (the controller's way; a finger just taps the chip)
+        if (l.size > 1) { UiKit.pad(c, "rev_lshoulder", x + glyph / 2f, row.centerY(), glyph); x += glyph + 8f }
+        val rbW = if (l.size > 1) glyph + 12f else 0f
+        for ((i, e) in l.withIndex()) {
+            val tag = when (e.src) { 'f' -> "Friend"; 'g' -> "Guild"; else -> "" }
+            val tp = UiKit.bodyPaint(20f, Theme.dim)
+            val sel = i == nameAt
+            val xg = if (sel) glyph + 6f else 0f
+            val w = 28f + xg + p.measureText(e.n) + (if (tag.isNotEmpty()) 10f + tp.measureText(Tr.t(tag)) else 0f)
+            if (x + w > row.right - 12f - rbW) break
+            val r = RectF(x, row.top + 8f, x + w, row.top + 8f + h)
+            UiKit.keyCap(c, r, "", ChatKeyboard.LOOK, down = sel)
+            var tx = r.left + 14f
+            if (sel) { UiKit.pad(c, "rev_x", tx + glyph / 2f, r.centerY(), glyph); tx += xg }
+            val by = r.centerY() - (p.ascent() + p.descent()) / 2f
+            c.drawText(e.n, tx, by, p)
+            if (tag.isNotEmpty()) c.drawText(Tr.t(tag), tx + p.measureText(e.n) + 10f, by, tp)
+            if (sel) UiKit.focus(c, r)
+            hits.add(r to "mname:$i")
+            x += w + gap
+        }
+        if (l.size > 1) UiKit.pad(c, "rev_rshoulder", row.right - 12f - glyph / 2f, row.centerY(), glyph)
+        return true
+    }
+
     /** B / the keyboard's close: the add-on drops the field (the value stays as it was), the keyboard goes */
     private fun closeField() {
         if (kbOff >= 0 && !dryRun) TapBridge.tap(context, doc?.optJSONObject("pad") ?: padSource(), "iact", kbOff) { }
@@ -474,8 +574,11 @@ class InteractView(context: Context) : View(context) {
     fun onPadKey(k: String, down: Boolean) {
         if (kbField == null || visibility != VISIBLE) return
         val dpad = k == "PADDUP" || k == "PADDDOWN" || k == "PADDLEFT" || k == "PADDRIGHT"
-        if (!down) { if (kbRepeat == k) { kbRepeat = null; removeCallbacks(kbTick) }; return }
-        keyboard?.press(k)
+        // issue 606's feature: A's release decides tap or hold on a letter with accents (the keyboard's picker)
+        if (!down) { if (kbRepeat == k) { kbRepeat = null; removeCallbacks(kbTick) }; keyboard?.release(k); invalidate(); return }
+        // the To box's names: LB / RB move over its chips, X puts the chosen one in (the keyboard does not use them on this box)
+        if (namesPad(k)) return
+        keyboard?.press(k, holdable = true)
         if (dpad && kbField != null) { kbRepeat = k; removeCallbacks(kbTick); postDelayed(kbTick, KB_REPEAT_FIRST_MS) }
     }
 
@@ -1101,6 +1204,8 @@ class InteractView(context: Context) : View(context) {
             hit == "qty:+" -> qty = min(qtyMost, qty + 1)
             // the number itself jumps between one and the most that can be bought
             hit == "qty:max" -> qty = if (qty < qtyMost) qtyMost else 1
+            // issue 606's feature: a To suggestion's chip
+            hit.startsWith("mname:") -> nameChips.getOrNull(hit.substring(6).toIntOrNull() ?: -1)?.let { pickName(it.n) }
             InteractFieldKbd.mailCommits(kbField, kbText, hit) -> {
                 // i177 (issue 606): the open mail box's words are handed over first (the keyboard's Done), then this hit (mailAfter)
                 mailHandOver(hit)
@@ -1502,6 +1607,8 @@ class InteractView(context: Context) : View(context) {
         val field = kbField ?: return
         val kh = keyboard?.let { if (it.height > 0) it.height else it.boardHeight() } ?: return
         val box = RectF(r.left + 8f, r.bottom - kh - 86f, r.right - 8f, r.bottom - kh - 6f)
+        // issue 606's feature: while To is typed (its words show in the To box itself) the line holds the To box's names instead
+        if (field == "mailto" && kind == Kind.MAIL && nameChipsRow(c, box)) return
         UiKit.menu(c, box, solid = true)
         val lab = (fieldWords[field] ?: "Text") + ":"
         val lp = UiKit.bodyPaint(26f, Theme.gold)

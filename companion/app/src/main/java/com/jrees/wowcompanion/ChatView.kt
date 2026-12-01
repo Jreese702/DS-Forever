@@ -433,6 +433,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         quick.onTile = { t -> pad.focus = Focus.Quick(t); press("PAD1") }
         boardBox.addView(quick, lp(MATCH, MATCH))
         keyboard.text = { typed }
+        keyboard.accents = true            // issue 606: a held letter offers its accents (ChatStream carries them as UTF-8)
         keyboard.onText = { t -> setTyped(t); restartBlink(); invalidate() }
         keyboard.onSend = { doSend() }
         keyboard.onClose = { setBoard(Board.NONE); pad.focus = Focus.Field; afterAct() }      // B: the input goes, the log again
@@ -1352,7 +1353,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         if (msg.has("lost")) { invalidate(); return }
         val k = msg.optString("k")
         if (k.isEmpty()) return
-        press(k)
+        press(k, msg.optBoolean("rel"))
     }
 
     /**
@@ -1362,9 +1363,12 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     fun ownsStart(): Boolean = board != Board.NONE
 
     /** one controller key, from the addon's relay or from this window's own key events */
-    private fun press(k: String) {
+    /** issue 606's feature: a button let go (the direct route only): A's release types a held letter, or its accent picker is up */
+    fun onPadUp(k: String) { if (board == Board.KEYS) { keyboard.release(k); invalidate() } }
+
+    private fun press(k: String, holdable: Boolean = false) {
         // the keyboard has the buttons while it is up, but X / LB / RB (the room's: the page, the type)
-        if (board == Board.KEYS && keyboard.press(k)) { refreshBack(); invalidate(); return }
+        if (board == Board.KEYS && keyboard.press(k, holdable)) { refreshBack(); invalidate(); return }
         for (act in pad.press(k, scene())) when (act) {
             ChatPad.Act.Glow -> {}
             is ChatPad.Act.Select -> shown.getOrNull(act.i)?.let { select(it) }
