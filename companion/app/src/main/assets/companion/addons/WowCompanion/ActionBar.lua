@@ -2,6 +2,18 @@
 -- nbar1 (issue #195 "Adaptative layout for action bars port to main screen", the user 2026-11-12: a "Nintendo" choice next to On / Off /
 -- Dynamic for the top screen's action bar, DS Forever's Nintendo-layout bar REPLACING the stock one in the same spot, the live layer
 -- only, cooldown + charge sweeps by the duration-object route with a dim fallback): WC.nbar / WC.nbarSet, at "THE NINTENDO BAR" below.
+-- nbar39 THE CASTING OUTLINE ON EVERY TOP BUTTON (fix/topcast-glow; the user on test 1549: "I was casting shit with no glow on the top
+-- screen", "The glow works on the hold to cast but seemingly not anything else on the top screen"): nbar37's outline lit only for a
+-- cast UnitCastingInfo named plainly, on a button whose spell id / icon was that cast's. Now (1) AN INSTANT (UNIT_SPELLCAST_SUCCEEDED
+-- with no cast of its own shown: no START ever came) lights its button's gold outline for NB.CAST_FLASH_S (0.18 s, the bottom strip's
+-- CastStripModel.INSTANT_MS) - never for the shown cast's own SUCCEEDED (that outline simply goes with the cast); (2) A MACRO on the
+-- game's bar (GetActionInfo "macro" with no "spell" sub-type) is the spell it casts now (NB.macroSpell: GetActionText's name ->
+-- GetMacroIndexByName -> GetMacroSpell, else the slot's own index), so its button matches the cast by id whatever its picture; (3) the
+-- cast's spell id / icon unreadable (nil or secret through SN) falls back to the event's own spellID (and that spell's texture); a
+-- START whose times read nothing plain keeps the outline alone from the event (castMk.glow, ended by its own STOP / INTERRUPTED /
+-- FAILED / SUCCEEDED, at most NB.CAST_GLOW_S). Auto Shot / Auto Attack / Shoot (WC.autoShotIds) still never light, flash or end it.
+-- Every layer the Wings / Nintendo bar draws (bare, ZL, ZR, ZL+ZR, in and out of fights) is NB.f.btn 1-8: the same NB.castMark.
+-- Read only; our own plain texture shown / hidden; nothing secure, no binding, no CVar, no macro written.
 -- nbar38 THE int/1549 MERGE (test build 1549): fix/cast-glow's, fix/radial-icons' and feat/single-layout-editor's nbar37s, all
 -- three kept as each wrote them (their notes below and inline; radial-icons' at the spell radial's command); one tag above every
 -- branch's. Nothing else changed.
@@ -2468,6 +2480,9 @@ end
 local castNow, castEnd = nil, nil
 -- nbar37: the shown cast's castGUID (kept here, never on the wire: hudS.cs is castNow itself)
 local castGuid = nil
+-- nbar39: the outline's own marks beside castNow: `flash` an instant's moment { id, i, t }; `glow` a cast whose times read nothing plain
+-- (its spell from the event alone) { id, i, g, k, t }
+local castMk = { flash = nil, glow = nil }
 WC.hudCastSeen, WC.hudCastDropped = 0, 0
 -- nbar37: the swing timer's spells - Auto Shot, Auto Attack, Shoot: their words never start or end the cast shown
 WC.autoShotIds = WC.autoShotIds or { [75] = true, [6603] = true, [5019] = true }
@@ -2485,6 +2500,20 @@ local function noteCast(event, guid, sid)
     local g = realStr(SV(guid))
     local id = SN(function() return sid end)
     if id and WC.autoShotIds[id] then return end                      -- nbar37: the swing timer's, never the cast bar's
+    -- nbar39: the outline's marks, before the cast bar's own words below (they may return early)
+    local gl = castMk.glow
+    local glOwn = gl and ((g and gl.g and g == gl.g) or (not (g and gl.g) and (not id or not gl.id or id == gl.id)))
+    if event == "UNIT_SPELLCAST_SUCCEEDED" and id then
+        -- an instant: no cast of its own shown (none at all, or another's) -> its moment's outline; the shown cast's own SUCCEEDED: none
+        local own = (castNow and ((castNow.id and id == castNow.id) or (g and castGuid and g == castGuid))) or (gl and glOwn)
+        if not own then
+            castMk.flash = { id = id, i = num(S(api("C_Spell", "GetSpellTexture"), id)), t = now }
+        end
+    end
+    if gl and glOwn and (event == "UNIT_SPELLCAST_STOP" or event == "UNIT_SPELLCAST_CHANNEL_STOP" or event == "UNIT_SPELLCAST_INTERRUPTED"
+        or event == "UNIT_SPELLCAST_FAILED" or (event == "UNIT_SPELLCAST_SUCCEEDED" and gl.k == "c")) then
+        castMk.glow = nil
+    end
     if event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_DELAYED"
         or event == "UNIT_SPELLCAST_CHANNEL_START" or event == "UNIT_SPELLCAST_CHANNEL_UPDATE" then
         local ch = event:find("CHANNEL", 1, true) ~= nil
@@ -2493,6 +2522,10 @@ local function noteCast(event, guid, sid)
         WC.hudCastSeen = WC.hudCastSeen + 1
         local st, en = castTimes(fn)
         if not st or not en or en <= st then
+            -- nbar39: no plain times (no cast bar), but the button's outline still: the event's own spell, until its own end word
+            if id and (event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START") then
+                castMk.glow = { id = id, i = num(S(api("C_Spell", "GetSpellTexture"), id)), g = g, k = ch and "h" or "c", t = now }
+            end
             WC.hudCastDropped = WC.hudCastDropped + 1
             if WC.hudCastDropped == 1 then WC.emit({ type = "cap", hudCast = { first = "dropped", ev = event } }) end
             return
@@ -2516,6 +2549,10 @@ local function noteCast(event, guid, sid)
         -- nbar37: its spell (UnitCastingInfo's 9th / UnitChannelInfo's 8th return; plain for "player") for Home's casting outline, and
         -- its castGUID (the event's) to tell its own words from another cast's
         castNow.id = SN(function() return select(ch and 8 or 9, fn("player")) end)
+        -- nbar39: an id / icon that reads nothing plain (nil, or secret through SN): the event's own spellID, and that spell's texture
+        if not castNow.id and id then castNow.id = id end
+        if not castNow.i and castNow.id then castNow.i = num(S(api("C_Spell", "GetSpellTexture"), castNow.id)) end
+        castMk.glow = nil
         castGuid = g
         castEnd = nil
     elseif not castNow then
@@ -2902,7 +2939,7 @@ end
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar38", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar39", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -3117,13 +3154,31 @@ function NB.castRing(b)
     return t
 end
 -- the cast shown now is [sid]'s / [icon]'s
-function NB.castIs(sid, icon)
-    local c = castNow
-    if not c then return false end
-    local now = SN(GetTime) or 0
-    if c.e and now > c.e + 0.5 then return false end
+-- nbar39: or the instant's moment (castMk.flash, NB.CAST_FLASH_S) or a cast known only by its event (castMk.glow, NB.CAST_GLOW_S at most)
+NB.CAST_FLASH_S, NB.CAST_GLOW_S = 0.18, 10
+local function castHit(c, sid, icon)
     if c.id and sid and c.id == sid then return true end
     return c.i ~= nil and icon ~= nil and c.i == icon               -- (a macro's / an item's button; a talent's override: its picture)
+end
+function NB.castIs(sid, icon)
+    local now = SN(GetTime) or 0
+    local c = castNow
+    if c and not (c.e and now > c.e + 0.5) and castHit(c, sid, icon) then return true end
+    local gl = castMk.glow
+    if gl and now - gl.t < NB.CAST_GLOW_S and castHit(gl, sid, icon) then return true end
+    local fl = castMk.flash
+    return fl ~= nil and now - fl.t < NB.CAST_FLASH_S and castHit(fl, sid, icon)
+end
+-- nbar39: a macro slot of the game's bar -> the spell it casts now (GetActionInfo gives it with the "spell" sub-type: spellIdOf; else its
+-- name -> GetMacroIndexByName -> GetMacroSpell, else the slot's own id as the macro's index). Reads only; nil when nothing reads plainly.
+function NB.macroSpell(d)
+    if type(d) ~= "table" or d.k ~= "macro" then return nil end
+    local nm = (d.s or 0) > 0 and realStr(S(A("GetActionText"), d.s)) or nil
+    local mi = nm and num(S(_G.GetMacroIndexByName, nm)) or nil
+    if not (mi and mi > 0) and (d.sub == nil or d.sub == "") and d.id and d.id >= 1 and d.id <= 150 then mi = d.id end
+    if not (mi and mi > 0) then return nil end
+    local sid = num(S(_G.GetMacroSpell, mi))
+    return (sid and sid > 0) and sid or nil
 end
 function NB.castMark(b)
     local on = b.kind ~= "empty" and b.kind ~= nil and NB.castIs(b.csid, b.cicon) and not (b.hto and NB.holdHere(b))
@@ -4367,7 +4422,8 @@ function NB.refresh()
         pcall(NB.faceLook, b)
         b.kind = e.kind
         -- nbar37: the spell the button casts now (its own, or a slot's) and its picture, for the casting outline
-        b.csid = (e.kind == "spell" and type(e.id) == "number" and e.id) or (e.kind == "slot" and e.d and spellIdOf(e.d)) or nil
+        b.csid = (e.kind == "spell" and type(e.id) == "number" and e.id) or (e.kind == "slot" and e.d and (spellIdOf(e.d)
+            or NB.macroSpell(e.d))) or nil                                     -- nbar39: a macro slot's spell now
         b.cicon = (e.kind ~= "empty" and type(e.icon) == "number") and e.icon or nil
         pcall(NB.castMark, b)
         NB.well(b, e.kind == "empty")                     -- nbar11: an empty slot wears its own art, its ring disabled
@@ -4398,6 +4454,10 @@ function NB.tick(el)
     if not (NB.on or NB.top.shown or NB.top.edit) then return end
     NB.acc, NB.accS = NB.acc + (el or 0), NB.accS + (el or 0)
     if NB.morphs then pcall(NB.morphFrame) end                          -- nbar31: the hold morph, every frame
+    if castMk.flash then                                                -- nbar39: an instant's outline, off on its own frame
+        if (SN(GetTime) or 0) - castMk.flash.t >= NB.CAST_FLASH_S then castMk.flash = nil end
+        pcall(NB.castMarks)
+    end
     if NB.acc < NB.POLL_S then return end
     NB.acc = 0
     local bu = barsUsable()
