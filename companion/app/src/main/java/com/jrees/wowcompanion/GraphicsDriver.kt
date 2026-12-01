@@ -68,6 +68,17 @@ object GraphicsDriver {
 
     /** the GPU profile can take a test driver (the Adreno 740 / 650 profiles; false on Adreno 8xx and before the launcher said) */
     @Volatile var profileTakesTests = false
+    /**
+     * the generic Adreno 7xx profile (the phone's own Vulkan driver; the owner, 2026-12-01: let the Retroid Pocket Duo's Adreno 722 try
+     * Turnip as an opt-in experiment): the row is offered there too, with [GENERIC_WARNING] beside it. Mesa 26.3.1's device table lists
+     * the Adreno 722 (chip 0x43020100, a7xx gen1); the default Turnip build (fe067b17d9) does not, which is why the Duo failed on it.
+     */
+    @Volatile var profileGeneric = false
+    /** the plain warning beside the row on the generic Adreno 7xx profile (untested there: the game may not start; Recommended undoes it) */
+    const val GENERIC_WARNING = "Test may not start"
+    /** the row's warning now: on the generic Adreno 7xx profile only, null elsewhere (every Thor: no word, as before) */
+    fun warning(generic: Boolean = profileGeneric): String? = if (generic) GENERIC_WARNING else null
+
     /** the test drivers' zips in this APK's bundled_components (asset names) */
     @Volatile var assets: Set<String> = emptySet()
 

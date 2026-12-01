@@ -621,6 +621,12 @@ object LsfgVkManager {
         val before = fg.containerLimit(container.getExtra(EXTRA_FPS_LIMITER_ENABLED, null), container.getExtra(EXTRA_FPS_LIMITER_TARGET, null))
         if (fg.migrateLimit(before) { lim -> for ((k, v) in dsForeverLimitExtras(lim)) container.putExtra(k, v) })
             Timber.tag(TAG).i("DS Forever frame limit: %d -> %d once (1529: the new default)", before, fg.LIMIT_DEFAULT)
+        // the generic Adreno 7xx profile only (the owner, 2026-12-01): once, a container still at the default 60 goes to 30
+        if (fg.genericProfile) {
+            val now = fg.containerLimit(container.getExtra(EXTRA_FPS_LIMITER_ENABLED, null), container.getExtra(EXTRA_FPS_LIMITER_TARGET, null))
+            if (fg.migrateGeneric(now) { lim -> for ((k, v) in dsForeverLimitExtras(lim)) container.putExtra(k, v) })
+                Timber.tag(TAG).i("DS Forever frame limit: %d -> %d once (the generic Adreno 7xx profile's default)", now, fg.GENERIC_DEFAULT)
+        }
         val extras = dsForeverExtras(fg.snapshot(), isDllAvailable()) + (fg.takeAsk()?.let { dsForeverLimitExtras(it) } ?: emptyMap())
         for ((k, v) in extras) container.putExtra(k, v)
         fg.noteContainer(fg.containerLimit(container.getExtra(EXTRA_FPS_LIMITER_ENABLED, null), container.getExtra(EXTRA_FPS_LIMITER_TARGET, null)))

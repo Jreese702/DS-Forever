@@ -131,7 +131,7 @@ object PerformanceTileModel {
             add(Line(L_LIMIT, null, null, FrameGen.LIMITS.map { FrameGen.limitLabel(it) }, FrameGen.LIMITS.indexOf(s.limit), Kind.CHOICE))
             // 2026-11-27 (the user's rulings on PR 615, based on a pull request by RenaeTheRaven): the size the game draws at, 720p by
             // default on every device, from the next game start
-            add(Line(L_RENDER, RENDER_LABEL, null, RenderSize.CHOICES.map { RenderSize.label(it) }, RenderSize.CHOICES.indexOf(s.renderSize), Kind.CHOICE))
+            add(Line(L_RENDER, RENDER_LABEL, null, RenderSize.choices().map { RenderSize.label(it) }, RenderSize.choices().indexOf(s.renderSize), Kind.CHOICE))
             if (s.limitWaits || s.fgWaits || s.renderWaits) add(restart())
         }
         FG -> buildList {
@@ -668,7 +668,7 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
     private fun press(line: PerformanceTileModel.Line, k: Int) {
         when (line.key) {
             M.L_LIMIT -> FrameGen.askLimit(FrameGen.LIMITS[k])
-            M.L_RENDER -> Settings.renderSize = RenderSize.CHOICES[k]
+            M.L_RENDER -> Settings.renderSize = RenderSize.choices()[k]
             M.L_FG -> if (k == 0) { if (FrameGen.hasDll()) FrameGen.enabled = true } else FrameGen.enabled = false
             M.L_MULT -> FrameGen.multiplier = FrameGen.MULTIPLIERS[k]
             M.L_FLOW -> FrameGen.flowScale = FrameGen.stepFlow(FrameGen.flowScale, if (k == 0) -1 else 1)

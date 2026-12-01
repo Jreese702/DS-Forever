@@ -20,6 +20,18 @@ object RenderSize {
     /** the default on every device */
     const val DEFAULT = 720
 
+    /**
+     * THE LOWER STEP (the owner, 2026-12-01, on the Retroid Pocket Duo's Adreno 722: "its running ... but its not great. anything we
+     * can do to help performance?"): 540p, offered ONLY on the generic Adreno 7xx profile (the launcher sets [lowStep] at its GPU
+     * profile pick). Every other profile (every Thor) keeps exactly [CHOICES]; the default stays [DEFAULT] everywhere.
+     */
+    const val LOW = 540
+    /** the generic Adreno 7xx profile is running this launcher (WoWForeverScreen's GPU profile pick); false = [CHOICES] only */
+    @Volatile var lowStep = false
+
+    /** the choices offered now: [CHOICES], plus [LOW] on the generic Adreno 7xx profile ([low]) */
+    fun choices(low: Boolean = lowStep): List<Int> = if (low) CHOICES + LOW else CHOICES
+
     /** the choice's word ("1080p") */
     fun label(lines: Int): String = "${lines}p"
 
@@ -27,11 +39,12 @@ object RenderSize {
     fun size(lines: Int): String = when (lines) {
         1080 -> "1920x1080"
         900 -> "1600x900"
+        LOW -> "960x540"
         else -> "1280x720"
     }
 
     /** the size this start uses: the player's own pick when it is a choice, else [DEFAULT] (no pick, or a value no build offers) */
-    fun chosen(stored: Int?): Int = stored?.takeIf { it in CHOICES } ?: DEFAULT
+    fun chosen(stored: Int?, low: Boolean = lowStep): Int = stored?.takeIf { it in choices(low) } ?: DEFAULT
 
     /** the lines a container screen size names ("1280x720" -> 720), null when it is not a size */
     fun linesOf(size: String?): Int? {

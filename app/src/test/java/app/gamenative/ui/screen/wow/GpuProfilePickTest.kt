@@ -76,4 +76,34 @@ class GpuProfilePickTest {
         // the report's GPU line names the profile (its edition) and the driver it recommends
         assertTrue("\"\${gpu.edition}: recommended driver \${gpu.driver}" in launcher)
     }
+
+    // the owner, 2026-12-01 (the Retroid Pocket Duo runs "not great"): the generic profile's performance flags come from the profile pick
+    // alone; every other profile (every Thor: "Adreno 740", "Adreno 650", "Adreno 8xx") sets them all false, so its launch is as before
+    @Test fun theGenericProfilesPerformanceFlagsAreItsOwnAndTheThorsAreOff() {
+        assertTrue("private const val GENERIC_LABEL = \"Adreno 7xx\"" in launcher)
+        assertTrue("val generic: Boolean get() = label == GENERIC_LABEL" in launcher)
+        // only the generic profile carries that label
+        assertEquals(1, Regex("""GpuProfile\([^)]*"Adreno 7xx"""").findAll(launcher).count())
+        val detect = launcher.substringAfter("GpuProfile.detect(context).also { p ->").substringBefore("\n        }\n")
+        for (flag in listOf("GraphicsDriver.profileGeneric = p.generic", "RenderSize.lowStep = p.generic",
+                "FrameGen.genericProfile = p.generic", "PerfDiag.enabled = p.generic")) assertTrue(flag, flag in detect)
+        // the test driver row: the Thors' rule as before, plus the generic profile
+        assertTrue("GraphicsDriver.profileTakesTests = p.driver == DEFAULT_DRIVER || p.generic" in detect)
+        val with = launcher.substringAfter("private fun withDriverChoice(").substringBefore("\n}\n")
+        assertTrue("val takes = profile.driver == DEFAULT_DRIVER || profile.generic" in with)
+        // the start lines only on the generic profile; the container config is untouched by them
+        val prep = launcher.substringAfter("private fun prepareLaunch(").substringBefore("\n}\n")
+        assertTrue("if (gpu.generic) perfStart(gpu, gfx)" in prep)
+        assertTrue(prep.indexOf("containerConfig(wineRoot, gpu,") < prep.indexOf("perfStart(gpu, gfx)"))
+        assertFalse("perfStart" in launcher.substringAfter("private fun containerConfig(").substringBefore("\n}\n"))
+    }
+
+    @Test fun theGlesHintNamesTheBcFamilies() {
+        assertEquals("hint from GLES: s3tc (BC1-3) no, rgtc (BC4/5) no, bptc (BC6H/7) no (Vulkan's own feature is not read)",
+            GlesBcProbe.words("GL_OES_EGL_image GL_KHR_texture_compression_astc_ldr GL_OES_compressed_ETC1_RGB8_texture"))
+        assertEquals("hint from GLES: s3tc (BC1-3) yes, rgtc (BC4/5) yes, bptc (BC6H/7) yes (Vulkan's own feature is not read)",
+            GlesBcProbe.words(" GL_EXT_texture_compression_s3tc GL_EXT_texture_compression_rgtc GL_EXT_texture_compression_bptc "))
+        assertTrue(GlesBcProbe.words("GL_EXT_texture_compression_dxt1").contains("s3tc (BC1-3) yes"))
+        assertTrue("no substring match", GlesBcProbe.words("GL_EXT_texture_compression_s3tc_srgb").contains("s3tc (BC1-3) no"))
+    }
 }
