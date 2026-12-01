@@ -19,7 +19,15 @@ Proves:
       ready" / "too close") mid-cast, an Auto Attack's and a Shoot's words, and an Auto Shot right at the end: the cast is shown (castNow,
       hudS.cs, the outline) without a break until Aimed Shot's OWN SUCCEEDED; a word for another castGUID of the same spell (a press
       again mid-cast: "Another action is in progress") neither; a stale cast (past its end) still ends on any word (never stuck);
-  (4) nothing secure: no SetBinding / SetCVar / macro writes.
+  (4) nothing secure: no SetBinding / SetCVar / macro writes;
+  (5) nbar39 (fix/topcast-glow; the user on test 1549: "The glow works on the hold to cast but seemingly not anything else on the top
+      screen"): an INSTANT (SUCCEEDED only, no START) outlines its button for NB.CAST_FLASH_S (0.18 s, the bottom strip's INSTANT_MS)
+      then off on its own frame; an off-GCD instant mid-cast flashes too, a cast's own SUCCEEDED never; a MACRO slot (by its index; by
+      its name -> GetMacroIndexByName -> GetMacroSpell) lights for its spell's cast whatever its picture; UnitCastingInfo's id / icon
+      SECRET: the event's spell id (hudS.cs id) and its texture; times secret too: the outline from the event alone, kept through a
+      second press's FAILED, gone on its own INTERRUPTED, never stuck past NB.CAST_GLOW_S; a channel with secret times lit, cut short
+      gone; every layer (ZL, ZR, ZL+ZR, the bare D-pad's own slots) out of a fight and in one; Auto Shot never lights or flashes and
+      never clears the macro's Aimed Shot.
 Needs lupa. Exit code 1 on any failure."""
 import os
 import sys
@@ -54,6 +62,34 @@ function FIRE(e, guid, sid)
 end
 function CASTSTART(id, dur, g) CHAN = nil; CAST = { n = SPELLS[id].n, i = SPELLS[id].i, s = NOW, e = NOW + dur, g = g, id = id }; FIRE("UNIT_SPELLCAST_START", g, id) end
 function CHANSTART(id, dur, g) CAST = nil; CHAN = { n = SPELLS[id].n, i = SPELLS[id].i, s = NOW, e = NOW + dur, id = id }; FIRE("UNIT_SPELLCAST_CHANNEL_START", g, id) end
+-- nbar39: a cast whose id / icon (secId) or times (secT) read secret, as a fight may hand them
+function UnitCastingInfo(u)
+    if u ~= "player" or not CAST then return end
+    local i, id = CAST.i, CAST.id
+    if CAST.secId then i, id = SECRET(), SECRET() end
+    if CAST.secT then return CAST.n, CAST.n, i, SECRET(), SECRET(), false, CAST.g, false, id end
+    return CAST.n, CAST.n, i, CAST.s * 1000, CAST.e * 1000, false, CAST.g, false, id
+end
+function UnitChannelInfo(u)
+    if u ~= "player" or not CHAN then return end
+    if CHAN.secT then return CHAN.n, CHAN.n, CHAN.i, SECRET(), SECRET(), false, false, CHAN.id end
+    return CHAN.n, CHAN.n, CHAN.i, CHAN.s * 1000, CHAN.e * 1000, false, false, CHAN.id
+end
+-- nbar39: the hunter's buttons - an instant, macros (by index; by name), Steady Shot on ZL+ZR, Auto Shot on ZR
+SPELLS[185358] = { n = "Arcane Shot", i = 132218 }
+SPELLS[56641] = { n = "Steady Shot", i = 132213 }
+SPELLS[999] = { n = "Bare Spell", i = 1001 }
+ACT[19] = { k = "spell", id = 185358, icon = 132218 }                 -- ZL's face right: Arcane Shot (an instant)
+ACT[20] = { k = "macro", id = 7, icon = 134400 }                      -- ZL's face bottom: a macro (index 7) casting Steady Shot, its own picture
+ACT[31] = { k = "macro", id = 0, icon = 134401, txt = "Opener" }      -- ZR's face right: the Aimed Shot opener macro (by its name)
+ACT[32] = { k = "spell", id = 75, icon = 132369 }                     -- ZR's face bottom: Auto Shot
+ACT[41] = { k = "spell", id = 56641, icon = 132213 }                  -- ZL+ZR's face left (X): Steady Shot
+MACROS = { [7] = 56641, [121] = 19434 }
+MACRO_NAMES = { Opener = 121 }
+function GetActionText(s) local a = ACT[s]; return a and a.txt or nil end
+function GetMacroIndexByName(n) return MACRO_NAMES[n] or 0 end
+function GetMacroSpell(i) return MACROS[i] end
+function INSTANT(id, g) FIRE("UNIT_SPELLCAST_SUCCEEDED", g, id) end
 function TICK(s, step)
     step = step or 0.05
     local t = 0
@@ -72,7 +108,8 @@ def boot():
 
 def main():
     ab = open(tnb.AB, encoding="utf-8").read()
-    chk("0. the tag nbar37 (nbar36 kept in the notes)", 'local NB = { V = "nbar38"' in ab and "nbar37 " in ab and "nbar36 " in ab)
+    chk("0. the tag nbar39 (nbar37 / nbar36 kept in the notes)", 'local NB = { V = "nbar39"' in ab and "nbar39 THE CASTING OUTLINE ON EVERY TOP BUTTON" in ab
+        and "nbar37 " in ab and "nbar36 " in ab)
     L, G = boot()
     NB = G.WowCompanion.nbar
     f = NB.f
@@ -177,6 +214,98 @@ def main():
     # the takeover's own face keeps its b.hsel: no second ring on it
     i = ab.find("function NB.castMark(")
     chk("1. the outline code leaves a takeover's face to its b.hsel", i > 0 and "NB.holdHere(b)" in ab[i:i + 1500])
+
+    # ------------------------------------------------------------------------------------------------ (5) nbar39: every top button
+    L.execute("NOW = NOW + 5; CAST, CHAN = nil, nil")
+
+    def layer(lt, rt):
+        G.LT, G.RT = lt, rt
+        L.execute("TICK(0.3)")
+
+    def lit():
+        return [p for p in range(1, 9) if csel(p)]
+
+    layer(True, False)
+    chk("5. ZL: Arcane Shot on B (7), the Steady Shot macro (index 7, its own picture) on A (8)",
+        L.eval("WowCompanion.nbar.shown")[7].icon == 132218 and b[8].csid == 56641, (b[7].csid, b[8].csid, b[8].cicon))
+    # (a) an instant: no START, only SUCCEEDED -> the short outline, gone after NB.CAST_FLASH_S
+    chk("5a. the flash's length is the bottom strip's INSTANT_MS (0.18 s)", abs(float(NB.CAST_FLASH_S) - 0.18) < 1e-9, NB.CAST_FLASH_S)
+    L.execute('INSTANT(185358, "Cast-ARC1")')
+    chk("5a. an instant (Arcane Shot, SUCCEEDED only): its button outlined at once, only it", lit() == [7], lit())
+    L.execute("TICK(0.1)")
+    chk("5a. ... still at 0.1 s", lit() == [7], lit())
+    L.execute("TICK(0.15)")
+    chk("5a. ... gone by 0.25 s", lit() == [], lit())
+    L.execute("TICK(0.5)")
+    chk("5a. ... and stays gone through the poll's redraws", lit() == [], lit())
+    # a cast's own SUCCEEDED: no flash (the outline goes with the cast)
+    L.execute('CASTSTART(403, 2.5, "Cast-LB9")')
+    chk("5a. Lightning Bolt cast: X lit", lit() == [5], lit())
+    L.execute('INSTANT(185358, "Cast-ARC2")')
+    chk("5a. an off-GCD instant mid-cast: its own flash too, the cast kept", lit() == [5, 7], lit())
+    L.execute('TICK(0.3); NOW = NOW + 2.2; CAST = nil; FIRE("UNIT_SPELLCAST_SUCCEEDED", "Cast-LB9", 403); FIRE("UNIT_SPELLCAST_STOP", "Cast-LB9", 403)')
+    chk("5a. the cast's own SUCCEEDED: no flash on it - gone at once", lit() == [], lit())
+    # (b) the macro: the cast of its spell lights it (its picture is not the spell's)
+    L.execute('NOW = NOW + 1; CASTSTART(56641, 1.8, "Cast-ST1")')
+    chk("5b. Steady Shot cast: the macro button (A) lit by its spell (GetMacroSpell)", lit() == [8], lit())
+    L.execute('NOW = NOW + 1.8; CAST = nil; FIRE("UNIT_SPELLCAST_SUCCEEDED", "Cast-ST1", 56641); FIRE("UNIT_SPELLCAST_STOP", "Cast-ST1", 56641)')
+    chk("5b. ... gone at its end", lit() == [], lit())
+    # (c) the id / icon secret: the event's spell id stands in
+    L.execute('NOW = NOW + 1; CASTSTART(403, 2.5, "Cast-LB10"); CAST.secId = true')
+    L.execute('NOW = NOW + 0.5; CAST.secId = true; FIRE("UNIT_SPELLCAST_DELAYED", "Cast-LB10", 403)')
+    cn = L.eval("WowCompanion.hudCastNow()")
+    chk("5c. UnitCastingInfo's id / icon secret: the cast's id from the event (403) and its icon from the spell",
+        cn is not None and cn.id == 403 and cn.i == 136048, cn and (cn.id, cn.i))
+    chk("5c. ... X lit", lit() == [5], lit())
+    L.execute('NOW = NOW + 0.3; CAST = nil; FIRE("UNIT_SPELLCAST_INTERRUPTED", "Cast-LB10", 403); FIRE("UNIT_SPELLCAST_STOP", "Cast-LB10", 403)')
+    chk("5c. ... interrupted mid-way: gone", lit() == [], lit())
+    L.execute('NOW = NOW + 1; CAST = { n = "Lightning Bolt", s = NOW, e = NOW + 2.5, g = "Cast-LB11", secId = true, secT = true }; '
+              'FIRE("UNIT_SPELLCAST_START", "Cast-LB11", 403)')
+    chk("5c. times AND id secret (no cast bar at all): the outline from the event alone", lit() == [5], lit())
+    L.execute("TICK(0.5)")
+    chk("5c. ... through the poll's redraws", lit() == [5], lit())
+    L.execute('FIRE("UNIT_SPELLCAST_FAILED", "Cast-LB12", 403)')
+    chk("5c. ... a second press's FAILED (another castGUID) leaves it", lit() == [5], lit())
+    L.execute('NOW = NOW + 0.5; FIRE("UNIT_SPELLCAST_INTERRUPTED", "Cast-LB11", 403); FIRE("UNIT_SPELLCAST_STOP", "Cast-LB11", 403)')
+    chk("5c. ... its own INTERRUPTED: gone", lit() == [], lit())
+    L.execute('NOW = NOW + 1; CHAN = { n = "Aimed Shot", i = 135130, s = NOW, e = NOW + 3, id = 19434, secT = true }; '
+              'FIRE("UNIT_SPELLCAST_CHANNEL_START", nil, 19434); FIRE("UNIT_SPELLCAST_SUCCEEDED", "Cast-CH9", 19434)')
+    chk("5c. a channel with secret times: lit (its SUCCEEDED keeps it)", lit() == [6], lit())
+    L.execute('NOW = NOW + 1; CHAN = nil; FIRE("UNIT_SPELLCAST_CHANNEL_STOP", nil, 19434)')
+    chk("5c. ... the channel cut short: gone", lit() == [], lit())
+    L.execute('NOW = NOW + 1; CAST = { n = "Lightning Bolt", s = NOW, e = NOW + 2.5, g = "Cast-LB13", secT = true }; '
+              'FIRE("UNIT_SPELLCAST_START", "Cast-LB13", 403); NOW = NOW + 11')
+    L.execute("TICK(0.3)")
+    chk("5c. an event-only outline with no end word never sticks (NB.CAST_GLOW_S)", lit() == [], lit())
+    L.execute('CAST = nil; FIRE("UNIT_SPELLCAST_STOP", "Cast-LB13", 403)')
+    # (d) every layer: ZR (the name-route macro, Auto Shot), ZL+ZR, the bare D-pad; out of a fight and in one
+    for fight in (False, True):
+        G.COMBAT = fight
+        w = " (in a fight)" if fight else " (out of a fight)"
+        layer(False, True)
+        chk("5d. ZR: the opener macro (by name -> GetMacroIndexByName -> GetMacroSpell) is Aimed Shot" + w, b[7].csid == 19434, b[7].csid)
+        L.execute('NOW = NOW + 1; CASTSTART(19434, 3, "Cast-AIM%d")' % fight)
+        chk("5d. ZR: Aimed Shot cast through the macro: lit" + w, 7 in lit() and 8 not in lit(), lit())
+        L.execute('NOW = NOW + 0.5; INSTANT(75, "Cast-AUTO%d"); FIRE("UNIT_SPELLCAST_FAILED", "Cast-AUTO%dx", 75)' % (fight, fight))
+        chk("5d. ZR: Auto Shot mid-cast: never lit, the macro kept" + w, 7 in lit() and 8 not in lit(), lit())
+        L.execute('NOW = NOW + 2.5; CAST = nil; FIRE("UNIT_SPELLCAST_SUCCEEDED", "Cast-AIM%d", 19434); FIRE("UNIT_SPELLCAST_STOP", "Cast-AIM%d", 19434)' % (fight, fight))
+        chk("5d. ZR: ... gone at its end" + w, lit() == [], lit())
+        L.execute('NOW = NOW + 1; INSTANT(75, "Cast-AUTO9")')
+        chk("5d. ZR: Auto Shot alone (its button on A): never a flash" + w, lit() == [], lit())
+        layer(True, True)
+        L.execute('NOW = NOW + 1; INSTANT(56641, "Cast-ST%d")' % fight)
+        chk("5d. ZL+ZR: Steady Shot as an instant: its button (X) flashes" + w, lit() == [5], lit())
+        L.execute("TICK(0.3)")
+        G.DPAD_ON = False
+        layer(False, False)
+        L.execute('NOW = NOW + 1; INSTANT(999, "Cast-BARE%d")' % fight)
+        own = [p for p in range(1, 9) if b[p].csid == 999]
+        chk("5d. bare layer (the D-pad's own slots): every button of that spell lit, only those" + w, own and lit() == own, (lit(), own))
+        L.execute("TICK(0.3)")
+        chk("5d. bare layer: ... gone" + w, lit() == [], lit())
+        G.DPAD_ON = True
+    G.COMBAT = False
+    layer(False, False)
 
     # ------------------------------------------------------------------------------------------------ (4) nothing secure
     bad = L.eval("(SETBINDING or 0) + (SETCVAR or 0)") if L.eval("SETBINDING ~= nil or SETCVAR ~= nil") else 0
