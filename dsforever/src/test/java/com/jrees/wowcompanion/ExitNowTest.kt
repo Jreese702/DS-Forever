@@ -193,6 +193,48 @@ class ExitNowTest {
         assertEquals(ExitNow.Saved.CLOSE_NOW, ExitNow.SaveFirst(p.steps).run(ExitNow.POWER))
     }
 
+    /** the owner's pick (2026-12-01, "Cancel the exit": "Cancelling the countdown means you changed your mind: stay in the game") */
+    @Test fun aCancelledCountdownCallsTheExitOff() {
+        assertTrue(ExitNow.press())
+        var calledOff = false
+        val c0 = ExitNow.cancels
+        val r = SaveRig(route = null, routedAt = 0L, onTick = { rig -> if (rig.now >= 5_000L) calledOff = true })
+        val steps = ExitNow.SaveSteps(r.steps.streaming, r.steps.gameUp, r.steps.cleanExit, r.steps.routed,
+            clearRoute = { calledOff = false }, cancelled = { calledOff }, log = r.steps.log, clock = r.steps.clock, sleep = r.steps.sleep)
+        assertEquals(ExitNow.Saved.CANCELLED, ExitNow.SaveFirst(steps).run(ExitNow.POWER))
+        assertTrue("seen at the next poll", r.now in 5_000L..5_000L + ExitNow.SAVE_POLL_MS)
+        assertFalse(ExitNow.saving)
+        assertEquals("the power prompt sees the call-off", c0 + 1, ExitNow.cancels)
+        assertTrue("the next press is a new exit (nothing held)", ExitNow.press())
+        // the host's done(true) right after the call-off is still read as the call-off, never as "the exit at once"
+        ExitNow.reset()
+        var off = false
+        val q = SaveRig(route = true, answerAt = 1_000L, onTick = { rig -> if (rig.now >= 1_000L) off = true })
+        val qs = ExitNow.SaveSteps(q.steps.streaming, q.steps.gameUp, q.steps.cleanExit, q.steps.routed, clearRoute = {}, cancelled = { off },
+            log = q.steps.log, clock = q.steps.clock, sleep = q.steps.sleep)
+        assertEquals(ExitNow.Saved.CANCELLED, ExitNow.SaveFirst(qs).run(ExitNow.MENU))
+        // a game that never answers at all: the cap still closes
+        ExitNow.reset()
+        assertEquals(ExitNow.Saved.TIMED_OUT, ExitNow.SaveFirst(SaveRig(route = null, routedAt = 0L).steps).run(ExitNow.MENU))
+    }
+
+    @Test fun theCleanExitsWaitEndsOnACancelForOurExitsOnly() {
+        assertEquals(CleanExit.Wait.Cancelled, CleanExit.waitAfterTap(8_000L, acked = true, retapped = false, countLeft = null, cancelled = true))
+        assertEquals(CleanExit.Wait.On, CleanExit.waitAfterTap(8_000L, acked = true, retapped = false, countLeft = null, cancelled = false))
+        assertTrue(CleanExit.cancelEndsExit(ExitNow.MENU)); assertTrue(CleanExit.cancelEndsExit(ExitNow.POWER))
+        assertFalse("the safe close before an install keeps waiting", CleanExit.cancelEndsExit("safe close"))
+        val ce = host.substringAfter("private fun cleanExit(why: String").substringBefore("\n    companion object")
+        assertTrue("the countdown's cancel since the tap, ours only", ce.contains("val cancelled = gmCancelAt >= t0 && CleanExit.cancelEndsExit(why)"))
+        assertTrue("the call-off set before done",
+            ce.indexOf("LauncherHooks.cleanExitCancelled = true") in 0 until ce.indexOf("done(true)", ce.indexOf("CleanExit.Wait.Cancelled")))
+        assertTrue("read off Radial's gamemenu document", host.contains("msg.optString(\"ended\") == \"cancelled\") gmCancelAt = SystemClock.elapsedRealtime()"))
+        val th = exitHost.substringAfter("Thread({").substringBefore("}, \"dsf-exit-now\")")
+        assertTrue("called off: no exit step runs", th.contains("if (saved == ExitNow.Saved.CANCELLED) {") && th.contains("} else ExitNow.Sequence(steps(app, why)).run()"))
+        assertTrue(exitHost.contains("cancelled = { LauncherHooks.cleanExitCancelled }"))
+        val v = read("companion/app/src/main/java/com/jrees/wowcompanion/HomePauseView.kt")
+        assertTrue("the prompt and the wheel go", v.contains("ExitNow.cancels != powerCancels) post { exitCalledOff() }") && v.contains("close(\"the exit called off\")"))
+    }
+
     @Test fun streamingNoGameNoHostTodaysExit() {
         assertEquals(ExitNow.Saved.STREAMING, ExitNow.SaveFirst(SaveRig(streaming = true).steps).run(ExitNow.MENU))
         assertEquals(ExitNow.Saved.NO_GAME, ExitNow.SaveFirst(SaveRig(up = false).steps).run(ExitNow.MENU))

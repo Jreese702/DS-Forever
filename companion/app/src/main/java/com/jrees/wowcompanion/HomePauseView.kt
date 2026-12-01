@@ -81,6 +81,8 @@ class HomePauseView(
     private var powerPressed = -1
     /** the prompt's line, fixed when it opened (a stream ending meanwhile doesn't change the question asked) */
     private var powerStream = false
+    /** issue 644: ExitNow.cancels when Close was confirmed - a change = the player cancelled the game's countdown: the exit called off */
+    private var powerCancels = 0
 
     private val flow = HomePauseModel.Flow()
     private var openedAt = 0L
@@ -440,6 +442,15 @@ class HomePauseView(
         invalidate()
     }
 
+    /** issue 644: the exit was called off (the game's countdown cancelled): the prompt gone, the wheel closed, back in the game */
+    private fun exitCalledOff() {
+        if (power.state != PausePower.State.CLOSING || ExitNow.cancels == powerCancels) return
+        powerCancels = ExitNow.cancels
+        power.reset(); powerPressed = -1
+        Log.i("WCLOG", "pause: power prompt CALLED OFF (the game's countdown cancelled): staying in the game")
+        close("the exit called off")
+    }
+
     /** issue 644: the close under way is waiting for the game's own save (the prompt's Close now shows) */
     private fun savingNow() = power.state == PausePower.State.CLOSING && ExitNow.saving
 
@@ -459,7 +470,7 @@ class HomePauseView(
                 Log.i("WCLOG", "pause: power prompt OPEN ($how; ${if (powerStream) "streaming" else "local"})")
             }
             PausePower.Act.Cancelled -> Log.i("WCLOG", "pause: power prompt CANCELLED ($how)")
-            PausePower.Act.Confirmed -> { Log.i("WCLOG", "pause: power prompt CLOSE ($how): DS Forever closes"); onPower() }
+            PausePower.Act.Confirmed -> { Log.i("WCLOG", "pause: power prompt CLOSE ($how): DS Forever closes"); powerCancels = ExitNow.cancels; onPower() }
             is PausePower.Act.Refused -> { Log.i("WCLOG", "pause: power refused (${a.line})"); say(a.line) }
         }
         invalidate()
@@ -764,6 +775,9 @@ class HomePauseView(
         // single screen mode's button below Edit (the user, 2026-11-25), only while a second screen exists; its picture = where it goes
         if (!power.busy && SingleScreen.offered) UiKit.pauseScreens(c, screen, cornersIn, down = screensDown, single = single)
         if (power.state == PausePower.State.CLOSING) postInvalidateDelayed(50L)       // the spinner turns
+        // issue 644 (the owner's pick 2026-12-01, "Cancel the exit"): the player cancelled the game's countdown - the prompt and the
+        // wheel go, the player stays in the game
+        if (power.state == PausePower.State.CLOSING && ExitNow.cancels != powerCancels) post { exitCalledOff() }
         // the open runs to its end whatever the kit says (its "moving" covers the wheel only, the panels slide too)
         if (moving || tt < UiKit.PAUSE_OPEN_MS || closingFrom >= 0f || hubPressAt != 0L || hubHeldAt != 0L || line != null) postInvalidateOnAnimation()
     }

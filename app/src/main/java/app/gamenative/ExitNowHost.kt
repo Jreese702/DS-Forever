@@ -41,8 +41,13 @@ object ExitNowHost {
         Thread({
             // issue 644 (the owner's ruling 2026-12-01, "Both"): out of a fight, the game's own Exit Game first so every add-on's
             // SavedVariables are written (Polestar's progress among them); bounded, then the exit as before
-            runCatching { ExitNow.SaveFirst(saveSteps()).run(why) }.onFailure { Log.w(TAG, "exit now: the save step failed (${it.message}): the exit at once") }
-            ExitNow.Sequence(steps(app, why)).run()
+            val saved = runCatching { ExitNow.SaveFirst(saveSteps()).run(why) }
+                .onFailure { Log.w(TAG, "exit now: the save step failed (${it.message}): the exit at once") }.getOrNull()
+            // the owner's pick (2026-12-01, "Cancel the exit"): the player cancelled the game's countdown - stay in the game
+            if (saved == ExitNow.Saved.CANCELLED) {
+                if (GameLife.closer == ExitNow.closer(why)) GameLife.closer = null
+                DiagLog.event("app", "${ExitNow.closer(why)}: called off (the player cancelled the game's countdown)")
+            } else ExitNow.Sequence(steps(app, why)).run()
         }, "dsf-exit-now").start()
     }
 
@@ -51,7 +56,8 @@ object ExitNowHost {
         gameUp = { LauncherHooks.gameUp() },
         cleanExit = { LauncherHooks.cleanExit },
         routed = { LauncherHooks.lastCleanExit.isNotEmpty() },
-        clearRoute = { LauncherHooks.lastCleanExit = "" },
+        clearRoute = { LauncherHooks.lastCleanExit = ""; LauncherHooks.cleanExitCancelled = false },
+        cancelled = { LauncherHooks.cleanExitCancelled },
         log = { Log.i(TAG, it) },
     )
 

@@ -29,7 +29,10 @@ package com.jrees.wowcompanion
  * writes every add-on's SavedVariables as it exits - at once in a rested area, else after its own 20 s count. The exit then goes on as
  * above once the game went by itself, or at once when the route says no (a fight, the login screen, no Exit cell: today's exit), or on
  * "Close now" (a second Exit game press, the power prompt's Close now), or after [SAVE_MS] whatever the game does: Exit never hangs.
- * Streaming keeps its own clean close (Desktop's end_session closes the PC's WoW cleanly).
+ * Streaming keeps its own clean close (Desktop's end_session closes the PC's WoW cleanly). The player CANCELLING the game's countdown
+ * (its Cancel, a move, a fight: LOGOUT_CANCEL, Radial's "gamemenu" ended = cancelled) calls the exit off - the owner's pick 2026-12-01,
+ * "Cancel the exit": "Cancelling the countdown means you changed your mind: stay in the game" ([Saved.CANCELLED]: no exit step runs,
+ * the power prompt and the wheel go, the next press starts afresh).
  *
  * Pure: the steps are passed in (the launcher's ExitNowHost; the tests' fakes). [Sequence.run] and [SaveFirst.run] block: never on
  * the main thread.
@@ -66,7 +69,7 @@ object ExitNow {
         private set
 
     /** tests: a new process */
-    internal fun reset() { synchronized(this) { underWay = false; pressed = false; saving = false; skip = false } }
+    internal fun reset() { synchronized(this) { underWay = false; pressed = false; saving = false; skip = false; cancels = 0 } }
 
     // ---------------------------------------------------------------- issue 644: the game's own save first
 
@@ -85,6 +88,9 @@ object ExitNow {
     @Volatile var saving = false
         private set
     @Volatile private var skip = false
+    /** issue 644: how many exits the player called off by cancelling the game's countdown (the power prompt goes when it changes) */
+    @Volatile var cancels = 0
+        private set
 
     /**
      * A press of Exit game (the Menu) or of the power prompt's Close: true = this press runs the exit; false = one already runs - and
@@ -106,15 +112,23 @@ object ExitNow {
         val cleanExit: () -> ((String, (Boolean) -> Unit) -> Unit)?,
         /** the clean exit's route has said its first line (LauncherHooks.lastCleanExit): the host ran it */
         val routed: () -> Boolean,
-        /** forget the last route line before asking (so [routed] reads this ask's) */
+        /** forget the last route line before asking (so [routed] reads this ask's), and the last call-off */
         val clearRoute: () -> Unit,
+        /** issue 644: the player cancelled the game's countdown (LauncherHooks.cleanExitCancelled): the exit is called off */
+        val cancelled: () -> Boolean = { false },
         val log: (String) -> Unit,
         val clock: () -> Long = System::currentTimeMillis,
         val sleep: (Long) -> Unit = { Thread.sleep(it) },
     )
 
     /** how the save step ended (the log's word, the tests') */
-    enum class Saved { STREAMING, NO_GAME, NO_ROUTE, SAVED, REFUSED, CLOSE_NOW, NO_ANSWER, TIMED_OUT }
+    enum class Saved { STREAMING, NO_GAME, NO_ROUTE, SAVED, REFUSED, CLOSE_NOW, NO_ANSWER, TIMED_OUT, CANCELLED }
+
+    /**
+     * issue 644 (the owner's pick 2026-12-01, "Cancel the exit": "Cancelling the countdown means you changed your mind: stay in the
+     * game"): the exit is called off - the next press starts afresh, the power prompt goes ([cancels] changed). No exit step ran.
+     */
+    private fun calledOff() = synchronized(this) { pressed = false; skip = false; saving = false; cancels++ }
 
     class SaveFirst(private val s: SaveSteps) {
         /** blocks until the game went by itself, the route said no, Close now, or a bound ran out; never throws */
@@ -136,6 +150,8 @@ object ExitNow {
                     val a = answer.get()
                     val out = when {
                         a == false -> Saved.SAVED
+                        // (the call-off is set before the host's done: read it with the answer)
+                        runCatching { s.cancelled() }.getOrDefault(false) -> Saved.CANCELLED
                         a == true -> Saved.REFUSED
                         !runCatching { s.gameUp() }.getOrDefault(true) -> Saved.SAVED
                         skip -> Saved.CLOSE_NOW
@@ -148,9 +164,11 @@ object ExitNow {
                             Saved.SAVED -> "the game exited by itself, its save written"
                             Saved.REFUSED -> "no Exit Game now (a fight, the login screen, no Exit cell, or the game did not go): the exit at once"
                             Saved.CLOSE_NOW -> "Close now: the exit at once"
+                            Saved.CANCELLED -> "the player cancelled the game's countdown: the exit is called off, the game stays"
                             Saved.NO_ANSWER -> "the clean exit never answered within ${ROUTE_MS} ms: the exit at once"
                             else -> "the game still up after ${SAVE_MS / 1000} s: the exit at once"
                         } + " (${el} ms)")
+                        if (out == Saved.CANCELLED) calledOff()
                         return out
                     }
                     s.sleep(SAVE_POLL_MS)
