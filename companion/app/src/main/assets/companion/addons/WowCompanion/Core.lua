@@ -19,7 +19,13 @@ local WC = _G.WowCompanion
 -- over five frames (WC.heartbeatStaged), the same document; with two fixes of ours: a snapshot sent mid-chain (WC.fullSeq moved) makes
 -- the last stage send nothing (the app already has a fresher bar / equipment, and lastBar / lastEquip keep the newer values), and a
 -- fight that starts mid-chain stops it at the next stage (WC.heartOwed: the owed heartbeat goes out at PLAYER_REGEN_ENABLED, as core2's).
-local COREV = "core3"
+-- core4 (test build 1550, the user: "I dont see the buffs in my party bar?"): core3's chain never called WC.snapshot("heartbeat"), so
+-- every add-on that RIDES the heartbeat (hooksecurefunc(WC, "snapshot") with reason "heartbeat": Auras, Character, Quests, Chat, Hub,
+-- Calendar, Social, Professions, PvP, Group Finder, Interact, Dialogs, ActionBar's state wrap) lost its 15 s resend from core3 on. Home's
+-- buffs (HomeAuras: 40 s without a document = not live) went blank 40 s after the last aura change. Now a SIXTH stage, its own frame,
+-- calls WC.snapshot("heartbeat") with WC.hbRiding set: Core's own body returns at once (the chain already sent the document) and every
+-- rider runs as before core3. It runs even when stage 5 sent nothing (a fresher full went out mid-chain); never in a fight.
+local COREV = "core4"
 function WC.onLoadingScreen(on)
     WC.send(WC.encode({ type = "load", on = on and true or false, v = COREV }))
     if on then WC.flush() else WC.push() end
@@ -34,6 +40,7 @@ local lastBar = nil
 -- Emit a full snapshot. Called on login, on any action-bar change, and on /wc.
 local lastEquip = nil
 function WC.snapshot(reason)
+    if reason == "heartbeat" and WC.hbRiding then return false end   -- core4: the staged chain sent it; only the riders run
     local bar = WC.collectActionBar()
     local json = WC.encode(bar)
     -- EQUIPMENT HAS ITS OWN KEY. The bags session found PLAYER_EQUIPMENT_CHANGED snapshots, and
@@ -113,6 +120,12 @@ function WC.heartbeatStaged()
             WC.fullSeq = (WC.fullSeq or 0) + 1
             WC.emit({ type = "full", v = WC.VERSION, reason = "heartbeat", actionbar = st.bar, player = st.player,
                 map = st.map, bags = st.bags, equipped = st.equipped })
+        end,
+        function()                                                   -- core4: the riders (every hook on WC.snapshot), their own frame
+            WC.hbRiding = true
+            local ok, err = pcall(WC.snapshot, "heartbeat")
+            WC.hbRiding = false
+            if not ok then error(err, 0) end
         end,
     }
     local i = 0
