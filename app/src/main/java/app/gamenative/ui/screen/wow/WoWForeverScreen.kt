@@ -91,7 +91,14 @@ fun WoWForeverScreen(
         GpuProfile.detect(context).also { p ->
             // 2026-11-23 (the opt-in test driver): Settings offers the test drivers only on the profiles that take them (the Adreno 740 /
             // 650 Thors: the recommended driver is DEFAULT_DRIVER) and only those whose zip this APK carries
-            com.jrees.wowcompanion.GraphicsDriver.profileTakesTests = p.driver == DEFAULT_DRIVER
+            com.jrees.wowcompanion.GraphicsDriver.profileTakesTests = p.driver == DEFAULT_DRIVER || p.generic
+            // the generic Adreno 7xx profile (the owner, 2026-12-01: the Retroid Pocket Duo runs "not great"): the test driver as an
+            // opt-in experiment with its warning, a 540p Render size step, the one-time 30 fps default and the perf lines. Every
+            // other profile (every Thor) sets all four false: exactly as before
+            com.jrees.wowcompanion.GraphicsDriver.profileGeneric = p.generic
+            com.jrees.wowcompanion.RenderSize.lowStep = p.generic
+            com.jrees.wowcompanion.FrameGen.genericProfile = p.generic
+            com.jrees.wowcompanion.PerfDiag.enabled = p.generic
             com.jrees.wowcompanion.GraphicsDriver.assets =
                 runCatching { context.assets.list("bundled_components")?.toSet() }.getOrNull().orEmpty()
         }
@@ -1270,10 +1277,15 @@ private const val DEFAULT_DRIVER = "Turnip-WoW-scheduler-test"
 private const val ADRENO_8XX_DRIVER = "Turnip-V32-RP6sched"
 /** the Wrapper's word for the phone's own Vulkan driver (DefaultVersion.WRAPPER): XServerScreen then skips adrenotools */
 private const val SYSTEM_DRIVER = "System"
+/** the generic Adreno 7xx profile's label (GpuProfile.generic) */
+private const val GENERIC_LABEL = "Adreno 7xx"
 private const val PROTON_VERSION = "proton-11.0-90624-arm64ec"
 private const val DXVK_VERSION = "2.4.1-wow-aarch64-test"
 
 private data class GpuProfile(val driver: String, val tuDebug: String, val screenSize: String, val label: String, val edition: String) {
+    /** the generic Adreno 7xx profile (its label: a test driver's copy keeps it) */
+    val generic: Boolean get() = label == GENERIC_LABEL
+
     companion object {
         /**
          * THE PANEL'S SHAPE WINS (PR #256, KillgoreAlpha, measured on a Retroid Pocket Nova: "refused: display 1280x960 does not
@@ -1459,8 +1471,25 @@ private fun prepareLaunch(context: Context, gameRoot: File, detected: GpuProfile
     // which Vulkan driver the game's own processes map (diagnostics only: /proc/<pid>/maps of our uid's processes, a few looks, then none)
     com.jrees.wowcompanion.GraphicsDriver.watch(driverLaunch, context.filesDir, keep = { com.jrees.wowcompanion.Settings.graphicsDriverRan = it },
         forMs = 300_000L)
+    if (gpu.generic) perfStart(gpu, gfx)
     return CONTAINER_ID
 }
+
+/**
+ * the generic Adreno 7xx profile's start lines (PerfDiag, the owner 2026-12-01): one line per choice this start made, into WCMEM and
+ * mem.log, kept for the problem report. Never called on any other profile.
+ */
+private fun perfStart(gpu: GpuProfile, gfx: VideoMemoryChoice) = runCatching {
+    val S = com.jrees.wowcompanion.Settings
+    val tier = com.jrees.wowcompanion.DeviceTier
+    // the phone's own driver: a GLES hint (GlesBcProbe); a Turnip test driver samples BC itself (its BCn mode says "native")
+    val bcHint = if (gpu.driver == SYSTEM_DRIVER) GlesBcProbe.hint() else "Turnip exposes it (the test driver: ${gpu.driver})"
+    com.jrees.wowcompanion.PerfDiag.start(com.jrees.wowcompanion.PerfDiag.startLines(
+        profile = gpu.edition, driver = gpu.driver, bcHint = bcHint, bcn = gfx.bcn,
+        renderLines = com.jrees.wowcompanion.RenderSize.launched ?: S.renderSize, renderPicked = S.renderSizePicked, screen = gpu.screenSize,
+        fpsLimit = com.jrees.wowcompanion.FrameGen.fpsLimit, light8 = runCatching { tier.light8() }.getOrDefault(false),
+        lowMemGraphics = S.lowMemGraphics, lighterSetting = S.lighterMode, pageOut = S.pageOut, totalMb = tier.totalMb))
+}.onFailure { Timber.w(it, "perf start lines") }
 
 /**
  * RENDER SIZE (Settings > Performance; the user's rulings 2026-11-27 on PR 615, based on a pull request by RenaeTheRaven): this start's
@@ -1490,7 +1519,8 @@ private fun withDriverChoice(context: Context, profile: GpuProfile, onStatus: (S
     val G = com.jrees.wowcompanion.GraphicsDriver
     com.jrees.wowcompanion.Settings.init(context)
     val choice = com.jrees.wowcompanion.Settings.graphicsDriver
-    val takes = profile.driver == DEFAULT_DRIVER
+    // 2026-12-01: the generic Adreno 7xx profile takes the test driver too (an opt-in experiment there: Mesa 26.3.1 lists the 722)
+    val takes = profile.driver == DEFAULT_DRIVER || profile.generic
     val installed = choice.folder != null && takes && choice.asset in G.assets && installTestDriver(context, choice, onStatus)
     val pick = G.pick(choice, profile.driver, takes, installed)
     val launch = G.markLaunched(choice, pick.driver, pick.note)

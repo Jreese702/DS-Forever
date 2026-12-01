@@ -623,7 +623,9 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
             GeneralTiles.Row.LOGIN -> UiKit.button(c, cs[0], if (host.loginSaved()) "Change" else "Save", UiKit.Button.UP)
             GeneralTiles.Row.BROWSER_LOGIN -> seg(c, cs, BrowserLogin.SEGMENTS, if (Settings.browserLogin) 1 else 0)
             GeneralTiles.Row.GRAPHICS_DRIVER -> GraphicsDriver.offered().let { list ->
-                seg(c, cs, list.map { GraphicsDriver.words(it) }, GraphicsDriver.segment(Settings.graphicsDriver, list)) }
+                seg(c, cs, list.map { GraphicsDriver.words(it) }, GraphicsDriver.segment(Settings.graphicsDriver, list))
+                // the generic Adreno 7xx profile (the owner, 2026-12-01): the test driver is an experiment there, said beside the row
+                GraphicsDriver.warning()?.let { valueWord(c, it, cs[0].left - 20f, box.cy) } }
             GeneralTiles.Row.WINDOWS_RESTART -> UiKit.button(c, cs[0], "Restart", UiKit.Button.UP)
             GeneralTiles.Row.REPORT -> {
                 val rec = DiagLog.recording()

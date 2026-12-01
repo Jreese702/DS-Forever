@@ -67,7 +67,8 @@ class GraphicsDriverTest {
         val with = s.substringAfter("private fun withDriverChoice(").substringBefore("\n}\n")
         assertTrue("(if (pick.driver == profile.driver) profile else profile.copy(driver = pick.driver))" in with)
         assertTrue("choice.folder != null && takes && choice.asset in G.assets && installTestDriver(" in with)
-        assertTrue("val takes = profile.driver == DEFAULT_DRIVER" in with)
+        // 2026-12-01: plus the generic Adreno 7xx profile (an opt-in experiment there); the Thors' rule unchanged
+        assertTrue("val takes = profile.driver == DEFAULT_DRIVER || profile.generic" in with)
         // the request is logged at every start and the watch follows the container's set-up
         val prep = s.substringAfter("private fun prepareLaunch(").substringBefore("\n}\n")
         assertTrue(prep.indexOf("withDriverChoice(context, profile, onStatus)") < prep.indexOf("containerConfig(wineRoot, gpu,"))

@@ -334,7 +334,7 @@ object Settings {
      */
     var renderSize: Int
         get() = RenderSize.chosen(prefs?.takeIf { it.contains(RenderSize.KEY) }?.getInt(RenderSize.KEY, RenderSize.DEFAULT))
-        set(v) { if (v in RenderSize.CHOICES && (v != renderSize || !renderSizePicked)) { prefs?.edit()?.putInt(RenderSize.KEY, v)?.apply(); changed() } }
+        set(v) { if (v in RenderSize.choices() && (v != renderSize || !renderSizePicked)) { prefs?.edit()?.putInt(RenderSize.KEY, v)?.apply(); changed() } }
 
     /** the player picked a render size (else the default applies) */
     val renderSizePicked: Boolean get() = prefs?.contains(RenderSize.KEY) == true

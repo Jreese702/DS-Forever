@@ -173,7 +173,7 @@ object StartupDiag {
         line { Settings.init(ctx); windowsIdLine() },
         // the user, 2026-11-18 (Browser login, opt-in): the choice and which way this run's start signed in (states only)
         line { Settings.init(ctx); BrowserLogin.reportLine(Settings.browserLogin, BrowserLogin.launched) },
-    )
+    ) + PerfDiag.reportLines()      // the generic Adreno 7xx profile only (2026-12-01): this start's choices and its frame lines
 
     /** the report's Windows ID line: the choice, this run's game start or the last recorded one */
     internal fun windowsIdLine(): String {

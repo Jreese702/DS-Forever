@@ -44,6 +44,9 @@ public class FrameRating extends FrameLayout implements Runnable {
     private final long[] bucketFpsSum = new long[MAX_FPS_BUCKETS];
     private final int[] bucketReadings = new int[MAX_FPS_BUCKETS];
     private final int[] frameHistMs = new int[FRAME_HIST_CAP_MS + 1];
+    // DS Forever (the generic Adreno 7xx profile, 2026-12-01): a frame line every PerfDiag.WINDOW_MS from this histogram (PerfDiag)
+    private final int[] perfPrev = new int[FRAME_HIST_CAP_MS + 1];
+    private long perfAt = 0;
 
     public FrameRating(Context context) {
         this(context, null);
@@ -75,6 +78,7 @@ public class FrameRating extends FrameLayout implements Runnable {
             }
             if (time > lastFrameTime) lastFrameTime = time;
             totalFrames++;
+            perfWindow(time);
         } catch (RuntimeException ignored) {
         }
         if (time >= lastTime + 500) {
@@ -108,6 +112,25 @@ public class FrameRating extends FrameLayout implements Runnable {
         }
 
         frameCount++;
+    }
+
+    /**
+     * DS Forever: at each window's end, the window's frames to PerfDiag (only while it is enabled: the generic Adreno 7xx profile;
+     * on every other profile this returns at once). Two small array copies per window; the line's write runs on WCMEM's thread.
+     */
+    private void perfWindow(long time) {
+        com.jrees.wowcompanion.PerfDiag perf = com.jrees.wowcompanion.PerfDiag.INSTANCE;
+        if (!perf.getEnabled()) return;
+        if (perfAt == 0 || time < perfAt) {
+            System.arraycopy(frameHistMs, 0, perfPrev, 0, frameHistMs.length);
+            perfAt = time;
+            return;
+        }
+        long window = time - perfAt;
+        if (window < com.jrees.wowcompanion.PerfDiag.WINDOW_MS) return;
+        perf.frames(perfPrev, frameHistMs, window);
+        System.arraycopy(frameHistMs, 0, perfPrev, 0, frameHistMs.length);
+        perfAt = time;
     }
 
     public void reset() {
