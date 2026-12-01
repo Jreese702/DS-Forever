@@ -142,7 +142,8 @@ class HomeLayoutStoreTest {
             val plain = org.json.JSONObject(text).getJSONObject("plain")
             for (w in listOf("Edit Home", "Reset Home", "Reset Home to Classic", "Use this Home for all characters", "Done", "Discard", "Add"))
                 assertTrue("$l: $w", plain.has(w))
-            for (w in listOf("Home layout", "Edited", "Layouts", "Keep editing", "Mirrored", "Big map", "Big chat", "Compact", "Fighter",
+            // ("Home layout" is a word again since int/1549: the single screen layout editor's tab, Home layout / Combat layout)
+            for (w in listOf("Edited", "Layouts", "Keep editing", "Mirrored", "Big map", "Big chat", "Compact", "Fighter",
                     "Mine", "Save here")) assertFalse("$l: $w is gone", plain.has(w))
             assertTrue("$l: CRLF lines", text.split("\n").dropLast(1).all { it.endsWith("\r") })
         }

@@ -82,7 +82,7 @@ class SettingsTabsTest {
             G.SUPPORT to listOf("Support the Project"),
             // the clock extras (the user's picks 2026-11-13, feat/item-cooldowns): one row each, before the toolbar
             G.HOME to listOf("Controller on Home", "Combat layout", "Swing timer", "Focused quest", "Hearthstone", "Class teleport", "Gold",
-                "Free bag slots", "Ammo", "Pet happiness", "DS WoW toolbar", "Spell rank badges", "Hold to talk", "On release"),   // feat/clock-extras-v2: Ammo; 11-16: hold to talk; 11-20: rank badges; feat/extras-polish: Pet happiness
+                "Free bag slots", "Ammo", "Pet happiness", "DS WoW toolbar", "Spell rank badges", "Hunter pet buffs", "Hold to talk", "On release"),   // feat/clock-extras-v2: Ammo; 11-16: hold to talk; 11-20: rank badges; feat/extras-polish: Pet happiness
             // party sizing (the user, 2026-11-23): the party list's tile's two picks (one "Size in fights" since test 1523)
             G.PARTY_LIST to listOf("Grows", "Size in fights"),
             G.CAST_BAR to listOf("Tap-to-cast bar", "Show in combat"),     // cb14 (D5b): the row renamed
@@ -193,6 +193,8 @@ class SettingsTabsTest {
             listOf("Reset settings", "Reset layouts", "Reset skills", "Reset everything") +
             // the user, 2026-11-20 ("put that as a toggle in the settings, off by default"): Bottom screen > Home, after the toolbar
             listOf("Spell rank badges") +
+            // feat/party-pet-buffs (int/1549): Bottom screen > Home, after the rank badges (a hunter's pet buffs on Home's party rows)
+            listOf("Hunter pet buffs") +
             // the user's pick 2026-11-23 ("Both (Recommended)"): General > Graphics > Graphics driver (Recommended / the test drivers)
             listOf("Graphics driver") +
             // feat/extras-polish (the user, 2026-11-23: "we should add pet happiness to this and remove it from the top screen HUD"):
