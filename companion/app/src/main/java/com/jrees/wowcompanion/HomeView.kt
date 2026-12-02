@@ -3122,9 +3122,9 @@ class HomeView(
     /** the quest module's height: the card's at Home's scale */
     private fun cardHeight(): Float = when {
         homeCard() == null -> 0f                                                          // b125: no focused quest, no card
-        HomeSettings.questMin ->                                                             // b125: minimized (the kit's height)
-            UiKit.questCardHeight(homeCard(), UiKit.CARD_HOME_SCALE, collapsed = true, keepLine = true)   // ps7: + its one line
-        else -> UiKit.questCardHeight(homeCard(), UiKit.CARD_HOME_SCALE)
+        // b125: minimized (the kit's height); ps7: + its one line; r1556: the name only (QuestCardSize)
+        else -> HomeSettings.questSize.let { z ->
+            UiKit.questCardHeight(homeCard(), UiKit.CARD_HOME_SCALE, collapsed = z.collapsed, keepLine = z.keepLine) }
     }
     private var laidCardH = -1f
     /** where the last layout put the card (a Settings change re-lays only when it moved) */
@@ -3913,7 +3913,7 @@ class HomeView(
             quickInput = Settings.chatDefaultInput == "quick",
             talk = if (who != null && d?.want == true && d.colOn != null) HomeSettings.holdTalk(who) else null,
             talkSendNow = who != null && HomeSettings.talkSendNow(who),
-            folded = HomeSettings.questMin, zoomOut = Settings.minimapYd, zoomIn = Settings.minimapIndoorYd,
+            cardSize = HomeSettings.questSize, zoomOut = Settings.minimapYd, zoomIn = Settings.minimapIndoorYd,
             castShowInFight = CastStripModel.showOf(HomeSettings.castBarCombat), castParty = HomeSettings.castBarPartyShow,
             toolbarOn = d?.want == true, toolbarAvail = d?.colOn != null, rest = HomeSettings.rest, rankBadges = HomeSettings.rankBadges,
             fightBand = HomeSettings.fightBand, swing = HomeSettings.swingTimer, ct = d?.ct, fightCast = HomeSettings.fightCast, cc = d?.cc,
@@ -4607,7 +4607,8 @@ class HomeView(
      */
     private fun editPress(key: String, k: Int) {
         when (key) {
-            HomeEditModel.K_FOLD -> { HomeSettings.questMin = if (k < 0) !HomeSettings.questMin else k == 0; changed() }
+            // r1556: the card's three sizes (-1 = the tap's step, else the size's index: QuestCardSize.WORDS)
+            HomeEditModel.K_FOLD -> { HomeSettings.questSize = HomeEditModel.foldPress(HomeSettings.questSize, k); changed() }
             // the damage meter's fold (its listener lays Home again: homeSettingsChanged)
             HomeEditModel.K_METER_FOLD -> HomeSettings.meterMin = k == 0
             HomeEditModel.K_CAST_FIGHT -> HomeSettings.castBarCombat = if (k == 0) CastStripModel.Combat.STAY else CastStripModel.Combat.HIDE
@@ -5441,16 +5442,18 @@ class HomeView(
             // ONE card the Map room's list draws too (Map's focusedCard(): the same object, number and colour), at CARD_HOME_SCALE; the
             // empty card ("No focused quest") when there is none. The pane IS the card's box (places() sizes it by questCardHeight).
             // b125: minimized = the title row only once the shrink has landed; while the box eases the kit fades the objective lines
-            // with the room they have (UI Art), so no half line peeks
+            // with the room they have (UI Art), so no half line peeks. r1556: three sizes (QuestCardSize.look: the size's own look at
+            // rest, the bigger one while the box is still shrinking to it); the quest dock (single screen mode) is never folded
             val q = homeCard()
-            val folded = HomeSettings.questMin && !docked &&
-                h <= UiKit.questCardHeight(q, UiKit.CARD_HOME_SCALE, collapsed = true, keepLine = true) + 0.5f
+            val look = if (docked) QuestCardSize.FULL else HomeSettings.questSize.look(h,
+                UiKit.questCardHeight(q, UiKit.CARD_HOME_SCALE, collapsed = true, keepLine = true),
+                UiKit.questCardHeight(q, UiKit.CARD_HOME_SCALE, collapsed = true, keepLine = false))
             // q64 (the user, 2026-11-17: "I didnt want the rewards on the quests in the home page ... showing the Icon for if there is a
             // usable quest Item"): no reward line; the quest's item at the card's right edge, redrawn while its cooldown runs
             if (!cardHidden) UiKit.questCard(c, RectF(0f, 0f, w, h), q, scale = cardScale,
                 bgAlpha = if (docked) SinglePlayLayout.CARD_ALPHA
                     else if (cardOverMap()) lerp(UiKit.CARD_OVER_MAP_ALPHA.toFloat(), 255f, plate).toInt() else 255,
-                collapsed = folded, itemButton = true, keepLine = true, glassPlate = docked && SingleVision.on)
+                collapsed = look.collapsed, itemButton = true, keepLine = look.keepLine, glassPlate = docked && SingleVision.on)
             if (!cardHidden && q?.item?.let { QuestItem.Cd.left(it.id) > 0.0 } == true) postInvalidateDelayed(250L)
             val n = noteText
             if (n != null && System.currentTimeMillis() < noteUntil) {
@@ -5516,7 +5519,8 @@ class HomeView(
             // more of the minimap. tapping it again should restore its full size"): over the map a tap folds the card to its title line
             // and back (the pane's box shrinks; the card's own clip hides the objectives). The old layout still opens the Quests room
             // both places fold (the user 2026-10-09: the Chat placement keeps "its minimize-on-tap")
-            HomeSettings.questMin = !HomeSettings.questMin; changed()
+            // r1556 (the user's pick "Tap cycles all 3"): full -> the name and its one line -> the name only -> full
+            HomeSettings.questSize = HomeSettings.questSize.next(); changed()
         }
     }
 

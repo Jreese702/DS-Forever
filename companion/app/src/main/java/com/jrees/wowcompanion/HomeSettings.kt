@@ -72,14 +72,20 @@ object HomeSettings {
      *  closes; the B and A glyphs show), false = HOLD (hold Up, aim, let the stick go; no glyphs) */
     /** the focused quest's card over the small map, MINIMIZED to its title line (the user, b124: "instead of the focused quest going
      *  to the quests tab, I wan it to "Minimize" the focused quest down to see more of the minimap. tapping it again should restore
-     *  its full size"); kept across restarts */
-    var questMin: Boolean
-        get() = prefs?.getBoolean("questMin", false) ?: false
+     *  its full size"); kept across restarts. THREE SIZES since r1556 (the user, 2026-12-02: "I HATE that I cant minimioze the quests
+     *  like I used to, give me a 3rd option to make it be able to only show the quest name"; the pick "Tap cycles all 3"): full ->
+     *  the name and its one line (ps7's minimized) -> the name only -> full. The old boolean "questMin" still reads (true = the one
+     *  line size) and is still written (folded or not) so an older build reads a fold it understands */
+    var questSize: QuestCardSize
+        get() = QuestCardSize.stored(prefs?.getString(KEY_QUEST_SIZE, null), prefs?.getBoolean(KEY_QUEST_MIN, false) ?: false)
         set(v) {
-            if (v == questMin) return
-            prefs?.edit()?.putBoolean("questMin", v)?.apply()
+            if (v == questSize) return
+            prefs?.edit()?.putString(KEY_QUEST_SIZE, v.name)?.putBoolean(KEY_QUEST_MIN, v != QuestCardSize.FULL)?.apply()
             for (l in listeners) l()
         }
+    const val KEY_QUEST_SIZE = "questSize"
+    /** the old fold (b124 - 1555): read once a "questSize" is missing; written alongside for an older build */
+    const val KEY_QUEST_MIN = "questMin"
 
     /**
      * WHERE HOME'S FOCUSED QUEST STANDS (the user 2026-10-09: "I want to have a home screen option to have the focused quest above the
@@ -899,5 +905,41 @@ class HomeSettingsSection(context: Context,
         private const val SEG_PAD = 36f
         private const val SEG_MIN_W = 120f
         private const val SLOP = 16f
+    }
+}
+
+/**
+ * HOME'S QUEST CARD SIZES (r1556; the user, 2026-12-02: "give me a 3rd option to make it be able to only show the quest name"; the pick
+ * "Tap cycles all 3"): [FULL] = every objective, [LINE] = the title row and its one kept line (ps7's minimized, UiKit.keptLine),
+ * [NAME] = the title row only. A tap on the card (and Y on it in edit mode) steps [next]: FULL -> LINE -> NAME -> FULL. Pure.
+ */
+enum class QuestCardSize(val word: String) {
+    FULL("Full"), LINE("One line"), NAME("Name");
+
+    /** the tap's step: full -> one line -> name -> full */
+    fun next(): QuestCardSize = values()[(ordinal + 1) % values().size]
+
+    /** UiKit.questCard / questCardHeight's collapsed and keepLine for this size at rest */
+    val collapsed: Boolean get() = this != FULL
+    val keepLine: Boolean get() = this == LINE
+
+    /**
+     * How the card DRAWS in a box [h] tall while it is this size (the box eases between the sizes' heights): [lineH] = the one line
+     * size's height, [nameH] = the name size's. A box taller than this size's own height is still shrinking (or the card growing into a
+     * bigger size draws that size): the bigger look, its extra lines fading with the room they have (UiKit's lineAlpha), so no half line
+     * peeks. At rest each size draws its own look (the name size never its one line: the kit's fade would leave a ghost of it)
+     */
+    fun look(h: Float, lineH: Float, nameH: Float): QuestCardSize = when (this) {
+        FULL -> FULL
+        LINE -> if (h <= lineH + 0.5f) LINE else FULL
+        NAME -> if (h <= nameH + 0.5f) NAME else if (h <= lineH + 0.5f) LINE else FULL
+    }
+
+    companion object {
+        /** the stored size: "questSize" when it is a size, else the old fold ([oldMin] true = today's one line size, else full) */
+        fun stored(name: String?, oldMin: Boolean): QuestCardSize =
+            values().firstOrNull { it.name == name } ?: if (oldMin) LINE else FULL
+        /** the menu's words, in this order (the K_FOLD row's index = the ordinal) */
+        val WORDS: List<String> get() = values().map { it.word }
     }
 }

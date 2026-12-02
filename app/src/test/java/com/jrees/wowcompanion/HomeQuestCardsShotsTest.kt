@@ -224,11 +224,11 @@ class HomeQuestCardsShotsTest {
         QuestItem.Cd.reset(); fakeTaps()
         val p = page(questsDoc(rewards = false, si = SI)); draw(p)
         val v = pane(p)
-        val folded = HomeSettings.questMin
+        val folded = HomeSettings.questSize
         val r = UiKit.questItemBox(RectF(0f, 0f, v.width.toFloat(), v.height.toFloat()), UiKit.CARD_HOME_SCALE)
         touch(v, r.centerX(), r.centerY())
         assertEquals("the quest's pick, then the quest-item cell", listOf(listOf("qpick" to 1, "pfocus" to 30)), sent.toList())
-        assertEquals("the tap on the item does not fold the card", folded, HomeSettings.questMin)
+        assertEquals("the tap on the item does not fold the card", folded, HomeSettings.questSize)
 
         // in a fight: nothing tapped, the short line
         sent.clear()

@@ -778,7 +778,7 @@ class HomeEditModel(
     fun sizeStep(s: EditStop): List<Fx> = when (s) {
         EditStop.CHAT -> change(page.copy(chatShare = SHARES[(SHARES.indexOf(page.chatShare) + 1) % SHARES.size]), Motion.MODULE_OPEN)
         EditStop.MAP -> change(page.copy(chatShare = SHARES[(SHARES.indexOf(page.chatShare) + SHARES.size - 1) % SHARES.size]), Motion.MODULE_OPEN)
-        EditStop.QUEST -> listOf(Fx.Press(K_FOLD, -1))                 // the fold is app-wide (the card's own tap): -1 = toggle
+        EditStop.QUEST -> listOf(Fx.Press(K_FOLD, -1))                 // the card's size is app-wide (the card's own tap): -1 = its step
         // EDIT TABS (the sizes gone): Y on the bar flips a fight tab's Slots (Grow <-> Same size); the Out of combat tab has none
         EditStop.CAST -> if (page.cast == HomeLayout.CastDock.OFF || !tab.fight) emptyList()
             else change(page.copy(grow = !page.grow), Motion.MODULE_OPEN)
@@ -1462,6 +1462,9 @@ class HomeEditModel(
         const val K_CARD = "card"
         const val K_PLACE = "place"
         const val K_FOLD = "fold"
+        /** r1556: [K_FOLD]'s press on the card's size [now]: [k] < 0 = the tap's step (Y on the card), else the picked word's size */
+        fun foldPress(now: QuestCardSize, k: Int): QuestCardSize =
+            if (k < 0) now.next() else QuestCardSize.values().getOrElse(k) { now }
         /** the stops whose box can go while edit mode is open (the cursor on one is moved by [cursorCheck]) */
         val GONE_CHECKED = setOf(EditStop.QUEST, EditStop.CAST, EditStop.PARTY, EditStop.PAD_PEN, EditStop.FACE_PEN, EditStop.LOOK,
             EditStop.EXTRAS, EditStop.FIGHT_PEN, EditStop.PARTY_PEN, EditStop.METER, EditStop.BUFFS, EditStop.CHAT)
@@ -1556,7 +1559,8 @@ object HomeWidgetMenus {
         val quickInput: Boolean = false,
         /** hold to talk for this character (null = no character / the toolbar off: the row is not offered), and On release's Send now */
         val talk: Boolean? = null, val talkSendNow: Boolean = false,
-        val folded: Boolean = false,
+        /** the quest card's size (HomeSettings.questSize; r1556: full, one line, name) */
+        val cardSize: QuestCardSize = QuestCardSize.FULL,
         val zoomOut: Int = 80, val zoomIn: Int = 60,
         val castShowInFight: Boolean = false, val castParty: Boolean = true,
         /** the damage meter's fold (HomeSettings.meterMin; HOME MODULES: [meter] is no switch any more - "+" / the trash) */
@@ -1600,13 +1604,13 @@ object HomeWidgetMenus {
             MenuRow(HomeEditModel.K_MAP_SIDE, "Side", listOf("Left", "Right"), HomeLayout.Side.values().indexOf(l.chatSide.other())),
             MenuRow(HomeEditModel.K_MAP_WIDTH, "Width", listOf("1/3", "1/2", "2/3"), HomeEditModel.SHARES.size - 1 - HomeEditModel.SHARES.indexOf(l.chatShare)),
             MenuRow(HomeEditModel.K_CARD, "Quest card", CARD_WORDS, CARD_DOCKS.indexOf(l.card)),
-            onOff(HomeEditModel.K_FOLD, "Card folded", v.folded),
+            MenuRow(HomeEditModel.K_FOLD, "Card size", QuestCardSize.WORDS, v.cardSize.ordinal),
             MenuRow("out", "Zoom out", listOf("−", "+"), -1, MenuRow.Kind.STEP, "${v.zoomOut} yd"),
             MenuRow("in", "Zoom in", listOf("−", "+"), -1, MenuRow.Kind.STEP, "${v.zoomIn} yd"),
         )
         EditStop.QUEST -> listOf(
             MenuRow(HomeEditModel.K_CARD, "Place", CARD_WORDS, CARD_DOCKS.indexOf(l.card)),
-            onOff(HomeEditModel.K_FOLD, "Folded", v.folded),
+            MenuRow(HomeEditModel.K_FOLD, "Size", QuestCardSize.WORDS, v.cardSize.ordinal),
         )
         EditStop.CAST -> buildList {
             add(MenuRow(HomeEditModel.K_PLACE, "Place", CAST_WORDS, CAST_DOCKS.indexOf(l.cast.withTop(false))))
