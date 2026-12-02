@@ -9,6 +9,9 @@ object InteractRows {
         "sell", "mailtake", "mailmoney", "mailall", "bkpick", "bkput", "lootdelc", "lootdelr", "maildetach", "ahsitem", "ahfav" -> "isell"
         // Interact i171: the AH Sell form's 14 cells live on isell (iact ran out of columns: the confirm's Post and Reset drew grey)
         "ahsqty", "ahsedit", "ahsdur", "ahsbo", "ahspost" -> "isell"
+        // Interact i179: the mailbox's tabs and Open All are reserved on isell for the session (right after a busy AH every iact column
+        // was taken or resting: the user's "The mailbox open all button stays gray")
+        "mailtab", "mailopenall" -> "isell"
         "lookbag", "ahfilter", "look" -> "ipick"
         "tradein" -> "ibuy"
         "tradeout", "tradepick" -> "isell"

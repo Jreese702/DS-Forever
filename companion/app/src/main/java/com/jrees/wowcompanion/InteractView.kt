@@ -3061,7 +3061,7 @@ class InteractView(context: Context) : View(context) {
 
     /** a box of the form: its words (or the hint, dim), the caret while typed; touch = the add-on's cell; the cursor's gold box */
     private fun formBox(c: Canvas, box: RectF, value: String, hint: String, cmd: String, col: Int, field: String,
-                        size: Float = 28f, digits: Boolean = false) {
+                        size: Float = 28f, digits: Boolean = false, glyph: String? = null) {
         UiKit.inputBox(c, box)
         val typing = kbField == field
         val shown = typedOr(field, value)
@@ -3070,7 +3070,12 @@ class InteractView(context: Context) : View(context) {
         val x = box.left + 18f
         // the words stop before the voice glyphs while they show (the field under the cursor, below)
         val glyphs = cur == cmd && !typing && field in VOICE_FIELDS && col >= 0 && VoiceUi.micShown(context)
-        val maxW = box.width() - 36f - (if (glyphs) VoiceUi.glyphsWidth(minOf(40f, box.height() * 0.6f), true) + 10f else 0f)
+        // Interact i179 (the user 12-02: "on the AH I want the Y glyph to be tied to the search bar"): the face button that opens this
+        // box, at its right end while the controller is ours (as a strip button's glyph), not while it is typed nor while the cursor's own
+        // A / mic glyphs show there; its press flashes the box
+        val gs = minOf(40f, box.height() * 0.6f)
+        val own = glyph?.takeIf { !typing && !glyphs && col >= 0 && cur != null }
+        val maxW = box.width() - 36f - (if (glyphs) VoiceUi.glyphsWidth(gs, true) + 10f else 0f) - (if (own != null) gs + 10f else 0f)
         // the end of what is typed stays in view (the game's own box scrolls with the caret)
         val drawn = if (typing && p.measureText(words) > maxW) "…" + words.takeLast(p.breakText(words.reversed(), true, maxW - 24f, null)) else fit(p, words, maxW)
         val by = box.centerY() - (p.ascent() + p.descent()) / 2f
@@ -3084,6 +3089,8 @@ class InteractView(context: Context) : View(context) {
             postInvalidateDelayed(500L)                 // the caret blinks while the box is typed
         }
         if (col >= 0) hits.add(box to "act:$cmd|$col")
+        if (own != null) UiKit.pad(c, own, box.right - 14f - gs / 2f, box.centerY(), gs)
+        if (glyph != null && col >= 0 && !typing) glyphHits[glyph] = "act:$cmd|$col"
         if (cur == cmd || typing) UiKit.focus(c, box)
         // the words field under the cursor: A with the keyboard, X with the microphone (the voice design); a finger on it = X
         if (glyphs) {
@@ -3657,14 +3664,14 @@ class InteractView(context: Context) : View(context) {
         // ---- the categories, down the left (dragged / moved by the cursor)
         val catP = RectF(inner.left + 4f, by0, inner.left + 334f, by1)
         UiKit.ahPanel(c, catP, "ah_bg_categories")
-        // i167 (the user 2026-11-19: "There needs to be a reset button above the categories"): Reset (Y), the word / range / filters /
+        // i167 (the user 2026-11-19: "There needs to be a reset button above the categories"): Reset (i179: no glyph), the word / range / filters /
         // category back to the window's start
         val resetB = RectF(catP.left + 8f, catP.top + 6f, catP.right - 8f, catP.top + 66f)
         val rcol = act?.let { slotOf(it, "reset") } ?: -1
         // i171 (the user on 1502: Reset "graying out for some reason" - its cell was lost to the iact budget): always coloured; nothing
         // to reset is a harmless no-op
         stripButton(c, resetB, "Reset", if (rcol >= 0) "act:ahreset|$rcol" else "why:The game gave this no tap cell", true,
-            pendingCmd == "ahreset", "rev_y".takeIf { au.optJSONObject("item") == null }, id = "ahreset")
+            pendingCmd == "ahreset", null, id = "ahreset")       // i179: no glyph (Y is the search box's now)
         // i172 (the user 2026-11-19: "I should be able to see my favorites list"): Favorites under Reset, the game's star button over its
         // categories (grey with no favourites); the favourites list shown = selected
         val favB = RectF(catP.left + 8f, resetB.bottom + 6f, catP.right - 8f, resetB.bottom + 68f)
@@ -3938,8 +3945,11 @@ class InteractView(context: Context) : View(context) {
         val sb = RectF(r.right - 230f, r.top + 4f, r.right, r.bottom - 4f)
         val fb = RectF(sb.left - 250f, r.top + 4f, sb.left - 14f, r.bottom - 4f)
         val box = RectF(r.left, r.top + 6f, fb.left - 14f, r.bottom - 6f)
-        formBox(c, box, sr.optString("text"), "Search", "ahedit text", col("edit_text"), "ahtext")
         val open = sr.optBoolean("open")
+        // Interact i179 (the user 12-02: "on the AH I want the Y glyph to be tied to the search bar instead of the reset button"): Y opens
+        // the search box (the add-on's own Y on the Buy tab, no item open, the Filter list shut); Reset keeps its button, no glyph
+        formBox(c, box, sr.optString("text"), "Search", "ahedit text", col("edit_text"), "ahtext",
+            glyph = AhSearchY.GLYPH.takeIf { AhSearchY.applies(au) })
         UiKit.dropDown(c, fb, if (sr.optBoolean("dirty")) "Filter *" else "Filter", open)
         val fcol = col(if (open) "filters_off" else "filters_on")
         if (fcol >= 0) hits.add(fb to "act:ahfilters ${if (open) "off" else "on"}|$fcol")

@@ -142,7 +142,8 @@ for round = 1, 3 do
   end
 end
 chk("Reset's column never moved", (function() local c = P.ns.iact.byKey["ahreset"]; return c ~= nil end)())
-chk("the star is isell's 15th fixed cell (after the form's 14)", P.ns.isell.byKey["ahfav"] == 14, P.ns.isell.byKey["ahfav"])
+-- i179: isell's first three columns are the mailbox's reserved chrome (its tabs, Open All), asked for the whole session
+chk("the star is isell's 18th fixed cell (after the mailbox's 3 and the form's 14)", P.ns.isell.byKey["ahfav"] == 17, P.ns.isell.byKey["ahfav"])
 chk("Favorites is ipick's first cell", P.ns.ipick.byKey["ahcat fav"] == 0, P.ns.ipick.byKey["ahcat fav"])
 chk("the form's cells are on isell", P.ns.isell and P.ns.isell.byKey["ahspost"] ~= nil and not P.ns.iact.byKey["ahspost"])
 
