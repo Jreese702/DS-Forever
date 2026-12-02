@@ -104,4 +104,7 @@ object IconRequirements {
     }
 
     private fun schedule() { handler.removeCallbacks(retry); handler.postDelayed(retry, 250) }
+
+    /** issue 654: an icon asked for in game queued on the 16 GB Thor Max (IconAsks): a worker parks for the game to take it */
+    fun nudge() { if (app != null) schedule() }
 }

@@ -219,14 +219,14 @@ class WorldMapBesideTest {
         assertTrue(stop.contains("if (yieldBg && bgPhase && !beside) throw YieldToRequired()"))
         // beside only inside the pass, only for the world map, only while the live rule says so
         assertTrue(harvest.contains("active && besideOn && (currentStep ?: PlayGate.BESIDE_STEP) == PlayGate.BESIDE_STEP && PlayGate.besideNow(PlayGate.BESIDE_STEP)"))
-        assertTrue(harvest.contains("letGo(stopping, yieldBg, bgPhase, active, besideNow(active))"))
+        assertTrue(harvest.contains("letGo(stopping, yieldBg, bgPhase, active, besideNow(active) || asksBeside(active))"))
         // the pause handler: the relief as before, then the park goes back in only for the world map
         val pause = harvest.indexOf("} catch (e: PausedForGame) {")
         val handler = harvest.substring(pause, harvest.indexOf("} catch (e: YieldToRequired) {", pause))
         assertTrue(handler.contains("if (openedFiles) MemWatch.relieve(\"art let go: \$step, \$lag\", collectNow = true)"))
-        assertTrue(handler.contains("while (PlayGate.gameActiveNow() && !stopping && !besideDue(besideLeft)) Thread.sleep(3_000)"))
+        assertTrue(handler.contains("while (PlayGate.gameActiveNow() && !stopping && !besideDue(besideLeft) && !asksDue(app)) Thread.sleep(3_000)"))
         assertTrue(handler.indexOf("MemWatch.relieve(") < handler.indexOf("besideDue(besideLeft)"))
-        assertTrue(handler.contains("Log.i(TAG, \"harvest: back to the world map beside the game\"); continue"))
+        assertTrue(handler.contains("Log.i(TAG, \"harvest: back to the art beside the game\"); continue"))
         assertTrue(harvest.contains("private fun besideLeft(ctx: Context): Boolean = DeviceTier.besideModel() &&"))
         // a failed pass in this game: the park neither goes back in nor says it will
         assertTrue(harvest.contains("DeviceTier.besideModel() && besideFailedFor != GameLife.startedAtMs &&"))

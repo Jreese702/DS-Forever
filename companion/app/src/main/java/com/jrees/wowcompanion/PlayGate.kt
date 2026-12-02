@@ -101,6 +101,8 @@ internal object PlayGate {
      * "booting" and never came up, then Play again, would sit at "Preparing your game art...") is met by Play itself: it ends any old
      * window (LauncherHooks.endLaunchWindow) before its wait, as does the launcher's screen back in front.
      */
+    // issue 654 (the owner's ruling 2026-12-02, "16 GB: build in play"): the second exception besides the world map - on the 16 GB Thor
+    // Max the icons ASKED FOR in game build beside it in small batches (IconAsks, ArtHarvest.asksPass); every other step still waits
     fun artMayOpen(gameActive: Boolean): Boolean = !gameActive
 
     /** the launch window right now (false while streaming) */
