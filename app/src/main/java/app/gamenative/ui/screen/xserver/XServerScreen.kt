@@ -3978,6 +3978,8 @@ private fun setupXEnvironment(
     val gameTerminationCallback = Callback<Int> { status ->
         // browser login: record the status for this launch before error handling or screen cleanup cancels sign-in
         browserLogin?.onExit?.invoke(status)
+        // keep crash logs (2026-12-02): the exit code, run time and who closed it into Logs/LastSession/exit.txt (before GameLife.ended)
+        runCatching { app.gamenative.GameLogs.ended(status, com.jrees.wowcompanion.GameLife.closer) }
         com.jrees.wowcompanion.GameLife.ended(status)          // issue #12: how the game ended, in DS Forever's own log
         if (status != 0) {
             Timber.e("Guest program terminated with status: $status")
@@ -4014,6 +4016,12 @@ private fun setupXEnvironment(
         Timber.i("Guest Executable: ${guestProgramLauncherComponent.guestExecutable}") // Log the command
         Timber.i("---------------------------")
     }
+
+    // keep crash logs (the user, 2026-12-02: "I landed in stormwind and crashed on my thor"): the game truncates its Logs/ when it
+    // starts, so the previous session's logs go to Logs/LastSession first. This is the Wine setup thread, before the exe runs; a
+    // failure is logged and never stops the launch
+    runCatching { app.gamenative.GameLogs.beforeLaunch(guestProgramLauncherComponent.workingDir) }
+        .onFailure { Timber.w(it, "game logs: last session not kept") }
 
     try {
         environment.startEnvironmentComponents()
