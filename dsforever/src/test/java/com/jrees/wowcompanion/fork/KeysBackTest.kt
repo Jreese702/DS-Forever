@@ -44,15 +44,18 @@ class KeysBackTest {
 
     @Test fun theRoutesInTheSources() {
         val src = source()
-        val keys = src.substringAfter("internal fun keysTop(top: Boolean) {").substringBefore("/** a switch, a hide, a stop")
+        val keys = src.substringAfter("internal fun keysTop(top: Boolean, replay: String? = null) {").substringBefore("/** a switch, a hide, a stop")
         assertFalse("never a startActivity (it pauses the launcher: onPause hides DS Forever)", keys.contains("startActivity"))
         assertFalse("never AppTask's move", keys.contains("moveToFront()") || keys.contains("appTasks"))
         assertTrue("the #383 / #384 move", keys.contains("gameToFront(\"one screen: the other screen took the controller\")"))
         assertTrue(keys.contains("main.postDelayed(keysBackRun, SingleScreen.KEYS_BACK_MS)"))
         assertTrue(keys.contains("SingleScreen.KEYS_BACK_MS + SingleScreen.KEYS_STUCK_MS"))
-        assertTrue("the plate when moved", keys.contains("hint(SingleScreen.CONTROLLER_BACK, SingleScreen.HINT_MS)"))
-        assertTrue("the plate when it stays", keys.contains("hint(SingleScreen.TAP_FOR_KEYS)"))
-        assertTrue("back: the stuck plate goes, \"Controller back\" stays its time", keys.contains("if (keysHintStuck) { keysHintStuck = false; (shown as? TopWindow)?.hint(null) }"))
+        assertTrue("the plate once Android's answer says they are back", keys.contains("hint(SingleScreen.CONTROLLER_BACK, SingleScreen.HINT_MS)"))
+        assertTrue("the plate when it stays (KeysPlate's look: KeysPlateTest)", keys.contains("hint(SingleScreen.TAP_FOR_KEYS)"))
+        // back: the stuck plate goes (keysEnd, its reason logged), "Controller back" stays its time
+        val end = src.substringAfter("private fun keysEnd(why: String?) {").substringBefore("\n    }")
+        assertTrue(end.contains("(shown as? TopWindow)?.hint(null)") && end.contains("keysHintStuck = false"))
+        assertTrue(keys.contains("keysEnd(if (wasStuck) \"Android's answer: the game's activity is the top one again\" else null)"))
         // the ask inside the gap runs after it while the other screen still has the keys
         val gap = src.substringAfter("internal fun gameToFront(").substringBefore("frontAt = now")
         assertTrue(gap.contains("|| singleKeysAway()) gameToFront(\"\$why, after the gap\")"))
@@ -63,20 +66,20 @@ class KeysBackTest {
         assertTrue(main.contains("com.jrees.wowcompanion.fork.DsForeverScreen.topResumedFor(this, isTopResumedActivity)"))
         assertTrue(src.contains("fun topResumedFor(activity: Activity, top: Boolean) { current?.takeIf { it.context === activity }?.keysTop(top) }"))
         // a hide / stop / switch cancels what waits
-        for (f in listOf("fun hide(park: Boolean = true) {", "fun stop() {")) assertTrue(f, src.substringAfter(f).substringBefore("\n    }").contains("keysCancel()"))
+        for (f in listOf("fun hide(park: Boolean = true) {", "fun stop() {")) assertTrue(f, src.substringAfter(f).substringBefore("\n    }").contains("keysCancel("))
         // the int/1534 review: a hide PARKS the same top window now - the pinned "Tap the game for the controller" goes with the stuck
         // state (cleared before the flags drop: nothing else would clear it at the return), and the hide cancels before the park
-        val cancel = src.substringAfter("private fun keysCancel() {").substringBefore("\n    }")
+        val cancel = src.substringAfter("private fun keysCancel(why: String = \"a switch, a hide or a stop\") {").substringBefore("\n    }")
         assertTrue(cancel.indexOf("if (keysHintStuck) (shown as? TopWindow)?.hint(null)") in 0 until cancel.indexOf("keysHintStuck = false"))
         val hide = src.substringAfter("fun hide(park: Boolean = true) {").substringBefore("\n    }")
-        assertTrue(hide.indexOf("keysCancel()") in 0 until hide.indexOf("w.park("))
+        assertTrue(hide.indexOf("keysCancel(") in 0 until hide.indexOf("w.park("))
         // ... and once after the return the last top-resumed answer is acted on (none comes when the other screen kept the keys over the
         // park), as a switch does; a hide / stop / switch cancels that look (BottomRound4LifecycleTest runs both ways)
         val show = src.substringAfter("    fun show() {").substringBefore("\n    }")
         assertTrue(show.contains("if (SingleScreen.inUse) { main.removeCallbacks(keysAfterReturn); main.postDelayed(keysAfterReturn, KEYS_RETURN_MS) }"))
         assertTrue("well after Android's own answer", DsForeverScreen.KEYS_RETURN_MS >= 1_000L)
         val look = src.substringAfter("private val keysAfterReturn = Runnable {").substringBefore("\n    }")
-        assertTrue(look.contains("if (SingleScreen.inUse && !hidden && !topNow && (shown as? TopWindow)?.alive == true) keysTop(false)"))
+        assertTrue(look.contains("if (SingleScreen.inUse && !hidden && !topNow && (shown as? TopWindow)?.alive == true) keysTop(false, replay = "))
         assertTrue(cancel.contains("main.removeCallbacks(keysAfterReturn)"))
         // no new permission: REORDER_TASKS was declared already (its comment names its second user)
         val manifest = listOf("src/main/AndroidManifest.xml", "dsforever/src/main/AndroidManifest.xml").map { java.io.File(it) }.first { it.canRead() }.readText()

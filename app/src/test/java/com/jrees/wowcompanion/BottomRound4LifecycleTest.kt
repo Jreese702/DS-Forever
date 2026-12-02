@@ -34,7 +34,12 @@ import java.util.Calendar
  * CompanionHost driven through the launcher MainActivity's own hooks (BottomParkLifecycleTest's activity):
  * - single screen mode: "Tap the game for the controller" pinned while the keys stayed on the other screen goes at a minimize or a sleep
  *   (the park keeps the same top window now, its plate with it) and does not come back at the return once the game has the keys; keys
- *   the other screen kept over the park (no new answer from Android) are taken back after the return by the normal rules;
+ *   the other screen kept over the park (no new answer from Android) are taken back after the return by the normal rules. The owner's
+ *   1552 ruling: those words stay hidden with the hint plate (the shipped single layout hides it), so these tests lay out a layout that
+ *   SHOWS the plate (as the editor's show does); the shipped one is pinned apart ([theShippedLayoutKeepsTheStuckWordsHidden]);
+ * - the plate only when the game really is not getting the pad (the owner on test 1552: "isnt even correct half the time"): a controller
+ *   press that reaches the game's handler (PadAtGame) means no plate, takes a shown one down, and outdates a replayed answer; a slow key
+ *   path (the a11y filter's ~500 ms) pushes the plate's time back;
  * - memory pressure Android reported while the window was in use (its trim then let nothing go: not parked) lets the parked host go at
  *   the park itself - Android calls onTrimMemory again only when the level rises; no pressure, a moderate one, the UI_HIDDEN trim and
  *   RUNNING_LOW off Light 8 keep it (the user's pick: kept "until Android asks").
@@ -49,6 +54,7 @@ class BottomRound4LifecycleTest {
     private var seq = 0
 
     @Before fun up() {
+        PadAtGame.reset()
         if (System.getenv("BOTTOM_PARK_LOG") != null) org.robolectric.shadows.ShadowLog.stream = System.out
         BottomSync.clear(); DocMemory.shared.clear()
         root = File(app.cacheDir, "wf-${System.nanoTime()}").apply { mkdirs() }
@@ -65,6 +71,8 @@ class BottomRound4LifecycleTest {
         LauncherHooksActivity.onDisplay = null
         runCatching { DsForeverScreen.closeAll() }
         runCatching { SingleScreen::class.java.getDeclaredMethod("reset").apply { isAccessible = true }.invoke(SingleScreen) }
+        keptLayout?.let { SingleLayout.live = it; SingleLayout.changed() }; keptLayout = null
+        PadAtGame.reset()
         GameInput.away = false
         root.deleteRecursively()
     }
@@ -144,14 +152,35 @@ class BottomRound4LifecycleTest {
     // ---------------------------------------------------------------- single screen mode: the stuck keys' plate across a park
 
     private fun plate(): SingleScreen.Plate = field(shown()!!, "plate") as SingleScreen.Plate
+
+    /** the layout before [plateShownInLayout] (put back after the test: the layout store reads the device's once a process) */
+    private var keptLayout: SingleLayout.Doc? = null
+    /** a single layout that shows the hint plate on both tabs (the shipped default hides it: the owner's 1552 ruling) */
+    private fun plateShownInLayout() {
+        if (keptLayout == null) keptLayout = SingleLayout.live
+        var d = SingleLayout.live
+        for (t in SingleLayout.Tab.values()) d = d.with(t, d.of(t).with(SingleLayout.Part.HINT, d.of(t).item(SingleLayout.Part.HINT).copy(hidden = false)))
+        SingleLayout.live = d
+        SingleLayout.changed()
+    }
+    /** single screen mode on, the top window up, the plate shown by the layout */
+    private fun singleUp(c: org.robolectric.android.controller.ActivityController<LauncherHooksActivity>, showPlate: Boolean = true) {
+        SingleScreen.request?.invoke(true, "the test")
+        settle(4_000) { SingleScreen.inUse && shown()?.javaClass?.simpleName == "TopWindow" && tail(host()) != null }
+        assertEquals("one screen: the top window up", "TopWindow", shown()?.javaClass?.simpleName)
+        if (showPlate) plateShownInLayout()
+    }
+    private fun away(): Boolean = field(screen(), "keysAway") as Boolean
+    private fun uptime(): Long = android.os.SystemClock.uptimeMillis()
+    /** exactly [ms] of the looper's time (settle's loop runs on the wall clock) */
+    private fun step(ms: Long) { var t = 0L; while (t < ms) { ShadowSystemClock.advanceBy(Duration.ofMillis(10)); ShadowLooper.idleMainLooper(); t += 10 } }
+    private val due = SingleScreen.KEYS_BACK_MS + SingleScreen.KEYS_STUCK_MS
     /** the plate's small window says it is shown (its `on`; GONE while parked whatever it says) */
     private fun plateOn(): Boolean = (field(shown()!!, "subs") as Map<*, *>)["hint"]?.let { field(it, "on") as Boolean } ?: false
 
     @Test fun theStuckKeysPlateGoesAtTheParkAndStaysGoneAfterTheReturn() {
         val c = inTheWorld()
-        SingleScreen.request?.invoke(true, "the test")
-        settle(4_000) { SingleScreen.inUse && shown()?.javaClass?.simpleName == "TopWindow" && tail(host()) != null }
-        assertEquals("one screen: the top window up", "TopWindow", shown()?.javaClass?.simpleName)
+        singleUp(c)
         val top = WeakReference(shown()!!)
         // Cocoon's grid on the bottom screen took the keys (Android's top-resumed answer: no more ours), and they stayed there
         DsForeverScreen.topResumedFor(c.get(), false)
@@ -182,9 +211,7 @@ class BottomRound4LifecycleTest {
      */
     @Test fun keysTheOtherScreenKeptOverTheParkAreTakenBackAfterTheReturn() {
         val c = inTheWorld()
-        SingleScreen.request?.invoke(true, "the test")
-        settle(4_000) { SingleScreen.inUse && shown()?.javaClass?.simpleName == "TopWindow" && tail(host()) != null }
-        assertEquals("one screen: the top window up", "TopWindow", shown()?.javaClass?.simpleName)
+        singleUp(c)
         DsForeverScreen.topResumedFor(c.get(), false)
         settle(SingleScreen.KEYS_BACK_MS + SingleScreen.KEYS_STUCK_MS + 1_000) { plate().pinned == SingleScreen.TAP_FOR_KEYS }
         assertEquals(SingleScreen.TAP_FOR_KEYS, plate().pinned)
@@ -200,6 +227,88 @@ class BottomRound4LifecycleTest {
         // Android's answer comes (a tap on the game): the plate goes
         DsForeverScreen.topResumedFor(c.get(), true)
         settle(300)
+        assertNull(plate().pinned)
+        c.pause().stop().destroy()
+    }
+
+    /** the owner's 1552 ruling, kept: with the shipped layout (its hint plate hidden) the stuck words never show over the game */
+    @Test fun theShippedLayoutKeepsTheStuckWordsHidden() {
+        val c = inTheWorld()
+        singleUp(c, showPlate = false)
+        assertTrue("the shipped layout hides the hint plate", SingleLayout.hidden(SingleLayout.Part.HINT))
+        DsForeverScreen.topResumedFor(c.get(), false)
+        settle(SingleScreen.KEYS_BACK_MS + SingleScreen.KEYS_STUCK_MS + 1_000) { plate().pinned == SingleScreen.TAP_FOR_KEYS }
+        assertEquals("the stuck state is kept (and logged)", SingleScreen.TAP_FOR_KEYS, plate().pinned)
+        assertFalse("but no plate over the game", plateOn())
+        c.pause().stop().destroy()
+    }
+
+    // ---------------------------------------------------------------- the plate only when the game really is not getting the pad
+
+    /** Android's answer says the other screen has the keys, but the player's presses still reach the game: no plate, the away ends */
+    @Test fun aPressThatReachesTheGameMeansNoPlate() {
+        val c = inTheWorld()
+        singleUp(c)
+        DsForeverScreen.topResumedFor(c.get(), false)
+        step(SingleScreen.KEYS_BACK_MS + 200)
+        assertTrue("away by Android's answer", away())
+        PadAtGame.note(uptime(), 3L)                                     // a press at the game's handler
+        step(due + 1_000)
+        assertNull("no 'Tap the game for the controller' while the game gets the pad", plate().pinned)
+        assertFalse(plateOn())
+        assertFalse("the away ended on the proof", away())
+        c.pause().stop().destroy()
+    }
+
+    /** the plate is up, then a press reaches the game (Android's answer never came): it goes at once */
+    @Test fun aPressThatReachesTheGameTakesThePlateDown() {
+        val c = inTheWorld()
+        singleUp(c)
+        DsForeverScreen.topResumedFor(c.get(), false)
+        step(due + 100)
+        assertEquals("no press: the plate by the normal rules", SingleScreen.TAP_FOR_KEYS, plate().pinned)
+        assertTrue(plateOn())
+        PadAtGame.note(uptime(), 3L)
+        step(100)
+        assertNull("the press proved the game has the pad: the plate went", plate().pinned)
+        assertFalse(plateOn())
+        assertFalse(away())
+        c.pause().stop().destroy()
+    }
+
+    /** a press that reached the game since Android's last answer outdates it: the return's replay starts nothing */
+    @Test fun aReplayedAnswerOlderThanAPressStartsNothing() {
+        val c = inTheWorld()
+        singleUp(c)
+        DsForeverScreen.topResumedFor(c.get(), false)
+        step(SingleScreen.KEYS_BACK_MS + 200)
+        PadAtGame.note(uptime(), 3L)
+        step(100)
+        assertFalse("the proof ended the away", away())
+        minimize(c); settle(300)
+        // the return: no new answer from Android (none comes when nothing changed); the last one is older than the press
+        c.start().resume(); settle(1_000) { !parked() }
+        step(DsForeverScreen.KEYS_RETURN_MS + due + 1_000)
+        assertFalse("not taken as away again", away())
+        assertNull("no plate after the return", plate().pinned)
+        c.pause().stop().destroy()
+    }
+
+    /** the a11y key filter's flat ~500 ms (WCKEY keylag 505 ms): the plate waits that much longer for a press already on its way */
+    @Test fun aSlowKeyPathPushesThePlateBack() {
+        val c = inTheWorld()
+        singleUp(c)
+        PadAtGame.note(uptime(), 505L)                                   // an earlier press, 505 ms late (no proof: before the away)
+        step(200)
+        DsForeverScreen.topResumedFor(c.get(), false)
+        step(due + 200)
+        assertNull("not yet at the normal time: a press may be on its way", plate().pinned)
+        assertTrue(away())
+        step(400)
+        assertEquals("none came within the lag: the plate", SingleScreen.TAP_FOR_KEYS, plate().pinned)
+        // ... and a late one that does arrive takes it down
+        PadAtGame.note(uptime(), 505L)
+        step(100)
         assertNull(plate().pinned)
         c.pause().stop().destroy()
     }

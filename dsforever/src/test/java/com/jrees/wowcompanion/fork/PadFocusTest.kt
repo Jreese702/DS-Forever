@@ -90,7 +90,7 @@ class PadFocusTest {
         assertTrue(block.contains("gameToFront(\"two screens: the pad's keys were on display"))
         assertFalse(block.contains("startActivity") || block.contains("moveToFront()") || block.contains("FLAG_NOT_FOCUSABLE"))
         // keysTop's single-screen rules as before, with the answer noted first
-        val keys = src.substringAfter("internal fun keysTop(top: Boolean) {").substringBefore("\n    }")
+        val keys = src.substringAfter("internal fun keysTop(top: Boolean, replay: String? = null) {").substringBefore("\n    }")
         assertTrue(keys.trimStart().startsWith("topNow = top\n        padNote(top)"))
         // the answer is forgotten at each resume; a hide cancels the look; an open / a return asks one
         assertTrue(src.substringAfter("    fun show() {").substringBefore("\n    }").contains("padTop = null; padTries = 0"))
