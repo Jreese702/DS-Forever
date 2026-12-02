@@ -109,7 +109,7 @@ class ChooserGridRoomTest {
         r.tap(tabs(page)[5])                                             // Macros (p67: the sixth tab)
         assertEquals(listOf(ChooserTabs.touchCells("macros")), r.cells)
         assertEquals(listOf(PadMapModel.ROW_PADTAB to 39, PadMapModel.ROW_PADTAB to 38, PadMapModel.ROW_PADTAB to 0, PadMapModel.ROW_PADTAB to 34),
-            r.cells.single())                                            // Book b95: the fourth page's 34
+            r.cells.single())                                            // Book b96: the fourth page's 34
         assertEquals("the finger's tab shows at once", "macros", page.chooserTab())
         // the add-on agrees (its cursor on the Macros tab), then Down: its first cell - the CONTROLLER's chooser all along
         r.v.onPadTabCtl(ctl("macros", "mc:Bravo", 1, tabs = true))

@@ -5,7 +5,7 @@ under tools/wowstub.py's strict game, Lua 5.1 as the game's.
 
     python -B tools/test_wheel_windows.py
 
-Proves: (0) the tags (Radial r31 / pause row pr4, PadTabCtl p67, Book b95) and the app's constants agree with the add-on's (the "radial"
+Proves: (0) the tags (Radial r31 / pause row pr4, PadTabCtl p67, Book b96) and the app's constants agree with the add-on's (the "radial"
 row's columns 24-27, the pause row's "wininfo" 11, the sixth tab's fourth-page code 34); (1) the "radial" secure row has 28 cells with
 NO item in the bags (the windows need it) and the `gwin` document says the cells, what the game has, the tracking button's box;
 (2) a tap on the Collections cell is a secure CLICK on CollectionsMicroButton (the journal loads and shows), the open cell is disarmed
@@ -97,7 +97,7 @@ rad, ptc, book = SRC["radial"], SRC["padtabctl"], SRC["book"]
 check(int(re.search(r'local RV = "r(\d+)"', rad).group(1)) >= 31, "Radial says r31 or later (the game windows)")
 check('local PRV = "pr4"' in rad and '[11] = "wininfo"' in rad, "the pause row says pr4, column 11 = wininfo")
 check(int(re.search(r'local CV = "p(\d+)"', ptc).group(1)) >= 67, "PadTabCtl says p67 or later (the Mounts tab)")
-check(int(re.search(r'local BV = "b(\d+)"', book).group(1)) >= 95, "Book says b95 or later (the sixth tab's code 34)")
+check(int(re.search(r'local BV = "b(\d+)"', book).group(1)) >= 95, "Book says b96 or later (the sixth tab's code 34)")
 gw = kt("GameWindows.kt")
 check('const val INFO_COL = 11' in gw and 'const val INFO_CMD = "wininfo"' in gw, "the app's wininfo column is the add-on's (11)")
 check('const val P4_CHOOSER_TAB6 = 34' in kt("PadMapModel.kt") and 'P2.P4[34]' in book, "the sixth tab's code is 34 on both sides")
@@ -260,7 +260,7 @@ spy = [C.eval('SPY[%d]' % (i + 1)) for i in range(int(C.eval('#SPY')))]
 bad = [x for x in spy if x in ("SetBinding", "SaveBindings", "CreateMacro", "EditMacro", "DeleteMacro", "SetCVar", "ShowUIPanel")]
 check(bad == [] and C.eval('#VIOL') == 0, "(6) no SetBinding, macro or CVar, no lockdown breach (the bar slot is the game's own cursor "
       "road, PickupSpell + PlaceAction, as Extra's mounts always were)", (spy, C.eval('VIOL[1]')))
-# the sixth tab by touch: padtab 39, 38, 0, then 34 (Book b95), with the chooser open again
+# the sixth tab by touch: padtab 39, 38, 0, then 34 (Book b96), with the chooser open again
 C.execute('WowCompanion.padTabCtl.touchPos(3); pp("PAD1")')
 for col in (39, 38, 0, 34):
     C.execute('WowCompanion.pad.rows["padtab"].handler(nil, %d); NOW = NOW + 0.1' % col)

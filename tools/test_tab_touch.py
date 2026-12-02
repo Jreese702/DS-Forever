@@ -95,7 +95,7 @@ press(R, "PADDDOWN")
 check((ctl(R).get('chooser') or {}).get('list') == 'extra' and (ctl(R).get('chooser') or {}).get('row') == 2,
       "b. Down again: Extra's second row", ctl(R).get('chooser'))
 for k, key in enumerate(("spells", "general", "professions", "mounts", "extra", "macros"), start=1):
-    padtab(R, *((39, 38, 5 + k) if k <= 5 else (39, 38, 0, 34)))     # the sixth tab: page 4's code 34 (Book b95)
+    padtab(R, *((39, 38, 5 + k) if k <= 5 else (39, 38, 0, 34)))     # the sixth tab: page 4's code 34 (Book b96)
     press(R, "PADDDOWN")
     c = ctl(R).get('chooser') or {}
     check(c.get('list') == key and c.get('row') == 1, "b. touch %s, Down: %s's first row" % (key, key), c)
@@ -161,7 +161,7 @@ if len(T) >= 2:
 
 # ================================================================ d. the tags
 check('local CV = "p67"' in SRC["padtabctl"] and "p57 A FINGER ON A CHOOSER TAB" in SRC["padtabctl"], "d. PadTabCtl p57 and its note")
-check('local BV = "b95"' in SRC["book"] and "b72 A FINGER ON A TAB MOVES THE CURSOR'S TAB TOO" in SRC["book"], "d. Book b72 and its note")
+check('local BV = "b96"' in SRC["book"] and "b72 A FINGER ON A TAB MOVES THE CURSOR'S TAB TOO" in SRC["book"], "d. Book b72 and its note")
 
 print("\n%d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)

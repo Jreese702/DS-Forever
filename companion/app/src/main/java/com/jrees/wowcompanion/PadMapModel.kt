@@ -942,7 +942,7 @@ object PadMapModel {
     const val P4_SINGLE_OFF = 0
     const val P4_SINGLE_ON = 1
     fun page4(code: Int): List<Pair<String, Int>> = listOf(ROW_PADTAB to 39, ROW_PADTAB to 38, ROW_PADTAB to 0, ROW_PADTAB to code)
-    /** Book b95 (feat/wheel-game-windows): the Controller room's chooser tab 6 by touch (ChooserTabs.touchCells: Mounts' tab moved the
+    /** Book b96 (feat/wheel-game-windows): the Controller room's chooser tab 6 by touch (ChooserTabs.touchCells: Mounts' tab moved the
      *  sixth past the second page's codes 6-10) */
     const val P4_CHOOSER_TAB6 = 34
     /** the int/1533 review (Book b87, PadMap m202): the app's session bump after a SHORT fire (HoldRelease.bump, 0-3 steps of 34 ms),

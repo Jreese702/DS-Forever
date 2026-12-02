@@ -42,7 +42,7 @@ object ChooserTabs {
      *  place in [ALL_TABS] (Book b73 / PadTabCtl p58: that list, its first row, the cursor on the tab); null = not a chooser tab */
     fun touchCells(key: String, tabs: List<String> = ALL_TABS): List<Pair<String, Int>>? = when (val i = tabs.indexOf(key)) {
         in 0..4 -> CastStripModel.page2(CastStripModel.P2_CHOOSER_TAB0 + i + 1)
-        // Book b95: the sixth tab has no second-page code left (11-34 are the Spellbook room's): padtab 39, 38, 0 then 34 (the fourth page)
+        // Book b96: the sixth tab has no second-page code left (11-34 are the Spellbook room's): padtab 39, 38, 0 then 34 (the fourth page)
         5 -> PadMapModel.page4(PadMapModel.P4_CHOOSER_TAB6)
         else -> null
     }

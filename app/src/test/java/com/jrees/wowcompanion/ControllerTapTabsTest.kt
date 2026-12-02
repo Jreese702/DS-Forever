@@ -359,7 +359,7 @@ class ControllerTapTabsTest {
         r.v.onPadTabCtl(ctl("normal", pos = 4, extra = ""","chooser":{"list":"extra","row":1,"tabs":true},"note":"list""""))
         r.v.onPadTabCtl(ctl("normal", pos = 4, extra = ""","chooser":{"list":"extra","row":1},"note":"to-rows""""))
         assertEquals("extra", page.chooserTab())
-        // each tab its own code (6-10; p67's sixth tab: the fourth page's 34, Book b95)
+        // each tab its own code (6-10; p67's sixth tab: the fourth page's 34, Book b96)
         for ((k, key) in ChooserTabs.ALL_TABS.withIndex()) assertEquals(if (k < 5) CastStripModel.page2(6 + k) else PadMapModel.page4(34), ChooserTabs.touchCells(key))
         // an add-on before p67 (no Mounts tab): Extra and Macros keep their old codes 9 / 10
         assertEquals(CastStripModel.page2(9), ChooserTabs.touchCells("extra", ChooserTabs.LEGACY_TABS))

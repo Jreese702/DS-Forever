@@ -177,7 +177,7 @@ class WheelGameWindowsTest {
         assertEquals(CastStripModel.page2(9), ChooserTabs.touchCells("mounts"))
         assertEquals(CastStripModel.page2(10), ChooserTabs.touchCells("extra"))
         assertEquals(PadMapModel.page4(34), ChooserTabs.touchCells("macros"))
-        assertTrue("Book b95 answers 34 with the sixth tab", lua("Book.lua").contains("P2.P4[34] = function(pt)") &&
+        assertTrue("Book b96 answers 34 with the sixth tab", lua("Book.lua").contains("P2.P4[34] = function(pt)") &&
             lua("Book.lua").contains("pt.touchChooserTab(6)"))
     }
 }
