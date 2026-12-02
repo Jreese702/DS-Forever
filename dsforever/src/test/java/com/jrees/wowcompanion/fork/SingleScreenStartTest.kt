@@ -148,7 +148,7 @@ class SingleScreenStartTest {
         val t = source().substringAfter("internal fun toggleSingle(").substringBefore("/** one of our activities is up")
         val post = t.substringAfter("main.post {")
         assertTrue("a fight now: refused inside the post too", post.indexOf("if (SingleScreen.fightNow()) {") in 0 until post.indexOf("SingleScreen.set("))
-        assertTrue("one screen with the keys away: taken back", post.indexOf("if (on && !topNow) keysTop(false)") > post.indexOf("update()"))
+        assertTrue("one screen with the keys away: taken back", post.indexOf("if (on && !topNow) keysTop(false, replay = ") > post.indexOf("update()"))
     }
 
     private fun source(name: String = "DsForeverScreen.kt"): String =

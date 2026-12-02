@@ -1492,6 +1492,9 @@ fun XServerScreen(
         val isGamepad = ExternalController.isGameController(it.event.device)
         // DS Forever fork 3c: a COPY of every pad key to DS Forever's readers (nothing consumed; the game gets it as before)
         if (isGamepad) com.jrees.wowcompanion.PadFeed.key(it.event)
+        // the owner, test 1552 ("the stuck keys prompt isnt even correct half the time"): a pad press here IS the game having the
+        // controller - the proof single screen mode's "Tap the game for the controller" plate is checked against (PadAtGame)
+        if (isGamepad) com.jrees.wowcompanion.PadAtGame.key(it.event)
         // issues #16 / #84 / #116 / #147: the first press per device and the run's count, in the problem report (PadDiag)
         com.jrees.wowcompanion.PadDiag.key(it.event, isGamepad, "game screen")
         val waitingForManualResume =
@@ -1629,6 +1632,7 @@ fun XServerScreen(
         val isGamepad = ExternalController.isGameController(it.event?.device)
         // DS Forever fork 3c: a COPY of every pad motion (sticks, hat, triggers) to DS Forever's readers (nothing consumed)
         if (isGamepad) it.event?.let { e -> com.jrees.wowcompanion.PadFeed.motion(e) }
+        if (isGamepad) it.event?.let { e -> com.jrees.wowcompanion.PadAtGame.motion(e) }   // a stick move: the same proof (PadAtGame)
 
         if ((showElementEditor || keepPausedForEditor || showQuickMenu || isEditMode) && isGamepad) {
             // Let Compose consume any gamepad motion while menu is visible.

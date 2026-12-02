@@ -153,7 +153,7 @@ class DsForeverScreen(private val context: Context) {
         // until the next start (a back-out with the process kept, Streaming's end)
         if (LauncherHooks.gameUp === gameUpHook) LauncherHooks.gameUp = { false }
         if (LauncherHooks.inFront === inFrontHook) LauncherHooks.inFront = { false }
-        keysCancel()
+        keysCancel("the launcher's DS Forever stopped")
         Log.i(TAG, "stop")
     }
 
@@ -242,7 +242,7 @@ class DsForeverScreen(private val context: Context) {
         if (singleOffAtGameEnd(SingleScreen.why, relaunching)) {
             SingleScreen.set(false, null, android.os.SystemClock.uptimeMillis())
             com.jrees.wowcompanion.DiagLog.event("app", "screens: one screen off (the game ended)")
-            keysCancel()
+            keysCancel("the game ended")
             rebuild()
         }
     }
@@ -276,7 +276,7 @@ class DsForeverScreen(private val context: Context) {
      */
     fun hide(park: Boolean = true) {
         hidden = true
-        keysCancel()
+        keysCancel("the launcher went to the background")
         stopGiveBack()
         main.removeCallbacks(reopenLook); main.removeCallbacks(verifyRun); main.removeCallbacks(displaySettle)
         main.removeCallbacks(padLook)
@@ -939,12 +939,12 @@ class DsForeverScreen(private val context: Context) {
             SingleScreen.set(on, if (on) SingleScreen.Why.USER else null, android.os.SystemClock.uptimeMillis())
             com.jrees.wowcompanion.DiagLog.event("app", "screens: one screen ${if (on) "on" else "off"} ($why)")
             Log.i(TAG, "one screen ${if (on) "on" else "off"} ($why)")
-            keysCancel()
+            keysCancel("a switch")
             shown?.close(); shown = null; companionGone()
             update()
             // the review (2026-11-25): Android's keys were on the other screen at the switch (a two-screen activity of ours there left them):
             // no new top-resumed answer comes, so the last one is acted on now (the game's task forward)
-            if (on && !topNow) keysTop(false)
+            if (on && !topNow) keysTop(false, replay = "the switch: the last answer")
         }
         return true
     }
@@ -954,6 +954,9 @@ class DsForeverScreen(private val context: Context) {
     /** single screen mode: the other screen (Android's launcher, an app there) has the controller's keys now */
     private var keysAway = false
     private var keysHintStuck = false
+    /** this away's start (uptime) and whether the game's task was moved forward in it (PadAtGame's proof counts only after the start) */
+    private var keysAwayAt = 0L
+    private var keysMoved = false
     private fun singleKeysAway(): Boolean = SingleScreen.inUse && keysAway
 
     /**
@@ -961,37 +964,53 @@ class DsForeverScreen(private val context: Context) {
      * controller"): Android's launcher on the bottom screen takes the keys at a touch (its window can take them; our Presentation never
      * could), and the launcher's activity is then no more the TOP resumed one (this device has per-display focus: its window focus stays).
      * [top] false: [SingleScreen.KEYS_BACK_MS] later the game's task is brought back to the front ([gameToFront]: moveTaskToFront only
-     * the game's task, never AppTask's move, never a startActivity - that pauses the launcher), the plate "Controller back"; still away
-     * [SingleScreen.KEYS_STUCK_MS] later, "Tap the game for the controller" until Android gives them back (a tap on the top screen does).
-     * R1 B ([SingleScreen.KEYS_BACK] false): that hint at once, nothing moved. Two screens / Swap screens: nothing here runs
+     * the game's task, never AppTask's move, never a startActivity - that pauses the launcher); "Controller back" once Android's answer
+     * says so. "Tap the game for the controller" only when [KeysPlate.decide] says so at its time - the owner on test 1552 ("isnt even
+     * correct half the time"): the plate stood on a timer alone, now a controller press that reaches the game ([PadAtGame]) proves the
+     * keys are the game's and the plate never comes (or goes at once). [replay] = the LAST answer acted on again (a switch, a return, our
+     * activity's close - their reason for the log), null = Android's own answer now; a replayed answer older than a press that reached
+     * the game since is out of date (the game has the pad: nothing starts). R1 B ([SingleScreen.KEYS_BACK] false): the look at once,
+     * nothing moved. Two screens / Swap screens: nothing here runs
      */
-    internal fun keysTop(top: Boolean) {
+    internal fun keysTop(top: Boolean, replay: String? = null) {
         topNow = top
         padNote(top)
+        if (replay == null) topAnswerAt = android.os.SystemClock.uptimeMillis()
         if (top) {
             if (!keysAway) return
-            keysAway = false
-            main.removeCallbacks(keysBackRun); main.removeCallbacks(keysStuckRun)
-            if (keysHintStuck) { keysHintStuck = false; (shown as? TopWindow)?.hint(null) }
-            com.jrees.wowcompanion.DiagLog.event("app", "keys: the game has the controller again")
+            val wasStuck = keysHintStuck; val moved = keysMoved
+            keysEnd(if (wasStuck) "Android's answer: the game's activity is the top one again" else null)
+            if (wasStuck || moved) (shown as? TopWindow)?.hint(SingleScreen.CONTROLLER_BACK, SingleScreen.HINT_MS)
+            Log.i(TAG, "keys: back (Android's answer${if (moved) ", after the move" else ""})")
+            com.jrees.wowcompanion.DiagLog.event("app", "keys: the game has the controller again (Android's answer)")
             return
         }
         val a = context as? Activity ?: return
         if (!keysBackWanted(SingleScreen.inUse, gameOn, running, hidden, a.isFinishing, shown?.typing == true, keysPaused)) return
         if (keysAway) return
+        val why = replay ?: "Android's answer"
+        if (replay != null && KeysPlate.proof(topAnswerAt, com.jrees.wowcompanion.PadAtGame.lastAt)) {
+            Log.i(TAG, "keys: not away ($why is older than a controller press that reached the game)")
+            return
+        }
         keysAway = true
+        keysAwayAt = android.os.SystemClock.uptimeMillis()
+        keysMoved = false
+        com.jrees.wowcompanion.PadAtGame.listener = padProofHook
         SingleScreen.noteKeys(away = true)
-        com.jrees.wowcompanion.DiagLog.event("app", "keys: the other screen took the controller")
+        Log.i(TAG, "keys: away ($why)")
+        com.jrees.wowcompanion.DiagLog.event("app", "keys: the other screen took the controller ($why)")
         when (keysStep()) {
             KeysStep.MOVE_LATER -> {
                 main.postDelayed(keysBackRun, SingleScreen.KEYS_BACK_MS)
                 main.postDelayed(keysStuckRun, SingleScreen.KEYS_BACK_MS + SingleScreen.KEYS_STUCK_MS)
             }
-            KeysStep.HINT_NOW -> { keysHintStuck = true; (shown as? TopWindow)?.hint(SingleScreen.TAP_FOR_KEYS) }
+            KeysStep.HINT_NOW -> main.post(keysStuckRun)
         }
     }
-    /** the launcher's activity is the top resumed one (its last onTopResumedActivityChanged answer) */
+    /** the launcher's activity is the top resumed one (its last onTopResumedActivityChanged answer), and that answer's uptime */
     private var topNow = true
+    private var topAnswerAt = 0L
 
     /**
      * the review (2026-11-25): a touch DOWN on the top window or one of its small windows. They are never focusable, so Android never moves
@@ -1001,24 +1020,56 @@ class DsForeverScreen(private val context: Context) {
      */
     internal fun ourTouch() {
         if (!singleKeysAway()) return
-        if (gameToFront("one screen: a touch on our window")) SingleScreen.noteKeys(back = true)
+        if (gameToFront("one screen: a touch on our window")) { keysMoved = true; SingleScreen.noteKeys(back = true) }
     }
     /** NPC (spec 8.4): one of our activities on the other screen closed (SingleScreen.keysPaused off): Android leaves the keys where they
      *  were and sends no new answer, so the last one is acted on again - taken back only while the game is not on top */
-    private val keysAgainHook: () -> Unit = { main.post { if (!topNow) keysTop(false) } }
+    private val keysAgainHook: () -> Unit = { main.post { if (!topNow) keysTop(false, replay = "our activity on the other screen closed: the last answer") } }
     private val keysBackRun = Runnable {
         if (!keysAway || !SingleScreen.inUse) return@Runnable
-        if (gameToFront("one screen: the other screen took the controller")) {
-            SingleScreen.noteKeys(back = true)
-            (shown as? TopWindow)?.hint(SingleScreen.CONTROLLER_BACK, SingleScreen.HINT_MS)
+        // "Controller back" waits for Android's answer (keysTop(true)): a move can change nothing (the answer was older than the truth)
+        if (gameToFront("one screen: the other screen took the controller")) { keysMoved = true; SingleScreen.noteKeys(back = true) }
+    }
+    /** the plate's look ([KeysPlate.decide]): up, a later look, or none - each with its reason in the log */
+    private val keysStuckRun = Runnable { keysLook() }
+    private fun keysLook() {
+        if (!keysAway) return
+        val a = context as? Activity
+        val w = shown as? TopWindow
+        val p = com.jrees.wowcompanion.PadAtGame
+        val v = KeysPlate.decide(KeysPlate.Look(single = SingleScreen.inUse, gameOn = gameOn, running = running, hidden = hidden,
+            finishing = a?.isFinishing != false, topUp = w != null && w.alive && !w.parked, typing = w?.typing == true,
+            keysPaused = keysPaused, away = keysAway, top = topNow, awayAt = keysAwayAt, padAt = p.lastAt, lagMs = p.lastLagMs,
+            now = android.os.SystemClock.uptimeMillis()))
+        when (v) {
+            is KeysPlate.Verdict.Show -> {
+                if (keysHintStuck) return
+                SingleScreen.noteKeys(stuck = true)
+                Log.i(TAG, "keys: stuck plate shown (${v.why})")
+                com.jrees.wowcompanion.DiagLog.event("app", "keys: the controller stayed on the other screen: \"${SingleScreen.TAP_FOR_KEYS}\" shown (${v.why})")
+                keysHintStuck = true
+                w?.hint(SingleScreen.TAP_FOR_KEYS)
+            }
+            is KeysPlate.Verdict.Wait -> { main.removeCallbacks(keysStuckRun); main.postDelayed(keysStuckRun, v.ms) }
+            is KeysPlate.Verdict.No -> {
+                Log.i(TAG, "keys: no stuck plate (${v.why})")
+                com.jrees.wowcompanion.DiagLog.event("app", "keys: no stuck plate (${v.why})")
+                keysEnd(v.why)
+            }
         }
     }
-    private val keysStuckRun = Runnable {
-        if (!keysAway || !SingleScreen.inUse) return@Runnable
-        SingleScreen.noteKeys(stuck = true)
-        com.jrees.wowcompanion.DiagLog.event("app", "keys: the controller stayed on the other screen")
-        keysHintStuck = true
-        (shown as? TopWindow)?.hint(SingleScreen.TAP_FOR_KEYS)
+    /** PadAtGame's proof while the keys look away (posted, the main thread): the game has the pad - the away ends, the plate goes */
+    private val padProofHook: () -> Unit = {
+        if (keysAway) {
+            val p = com.jrees.wowcompanion.PadAtGame
+            val now = android.os.SystemClock.uptimeMillis()
+            if (KeysPlate.proof(keysAwayAt, p.lastAt)) {
+                val why = "a controller press reached the game ${now - p.lastAt} ms ago"
+                Log.i(TAG, "keys: the game has the controller ($why)")
+                com.jrees.wowcompanion.DiagLog.event("app", "keys: the game has the controller ($why)")
+                keysEnd(why)
+            }
+        }
     }
     /**
      * THE KEYS AFTER A RETURN (the int/1534 review): Android's top-resumed answer comes right after the resume; none comes when the
@@ -1027,15 +1078,30 @@ class DsForeverScreen(private val context: Context) {
      * acted on as a switch does ([toggleSingle]); then the normal rules (the game's task forward, the plate only if they stay away)
      */
     private val keysAfterReturn = Runnable {
-        if (SingleScreen.inUse && !hidden && !topNow && (shown as? TopWindow)?.alive == true) keysTop(false)
+        if (SingleScreen.inUse && !hidden && !topNow && (shown as? TopWindow)?.alive == true) keysTop(false, replay = "the return: the last answer")
+    }
+
+    /** the away ends (Android's answer, a proof, a look that found the keys the game's): nothing waits any more; the stuck plate goes
+     *  ([why] = its reason in the log, null = no plate was up) */
+    private fun keysEnd(why: String?) {
+        if (keysHintStuck) {
+            Log.i(TAG, "keys: stuck plate cleared (${why ?: "the away ended"})")
+            com.jrees.wowcompanion.DiagLog.event("app", "keys: \"${SingleScreen.TAP_FOR_KEYS}\" cleared (${why ?: "the away ended"})")
+            (shown as? TopWindow)?.hint(null)
+        }
+        keysAway = false; keysHintStuck = false; keysMoved = false
+        if (com.jrees.wowcompanion.PadAtGame.listener === padProofHook) com.jrees.wowcompanion.PadAtGame.listener = null
+        main.removeCallbacks(keysBackRun); main.removeCallbacks(keysStuckRun)
     }
 
     /** a switch, a hide, a stop: nothing waits any more. The int/1534 review: the pinned "Tap the game for the controller" goes with the
      *  stuck state - a hide now PARKS the same top window (its plate kept), and once the flags are dropped nothing else would ever clear
      *  it: at the return it stood over the game while the controller already played there (a switch, a stop: the window closes anyway) */
-    private fun keysCancel() {
+    private fun keysCancel(why: String = "a switch, a hide or a stop") {
+        if (keysHintStuck) Log.i(TAG, "keys: stuck plate cleared ($why)")
         if (keysHintStuck) (shown as? TopWindow)?.hint(null)
-        keysAway = false; keysHintStuck = false
+        keysAway = false; keysHintStuck = false; keysMoved = false
+        if (com.jrees.wowcompanion.PadAtGame.listener === padProofHook) com.jrees.wowcompanion.PadAtGame.listener = null
         main.removeCallbacks(keysBackRun); main.removeCallbacks(keysStuckRun); main.removeCallbacks(keysAfterReturn)
     }
 

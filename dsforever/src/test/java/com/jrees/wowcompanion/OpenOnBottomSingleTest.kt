@@ -57,10 +57,10 @@ class OpenOnBottomSingleTest {
         val fork = listOf("src/main/java/com/jrees/wowcompanion/fork", "dsforever/src/main/java/com/jrees/wowcompanion/fork").map { File(it) }
             .first { it.isDirectory }
         val screen = File(fork, "DsForeverScreen.kt").readText()
-        assertTrue(screen.contains("private val keysAgainHook: () -> Unit = { main.post { if (!topNow) keysTop(false) } }"))
+        assertTrue(screen.contains("private val keysAgainHook: () -> Unit = { main.post { if (!topNow) keysTop(false, replay = "))
         assertTrue("set with the wheel's ask", screen.substringAfter("    fun start() {").substringBefore("\n    }").contains("SingleScreen.keysAgain = keysAgainHook"))
         assertTrue("and let go at the stop", screen.substringAfter("    fun stop() {").substringBefore("\n    }")
             .contains("if (SingleScreen.keysAgain === keysAgainHook) SingleScreen.keysAgain = null"))
-        assertTrue(screen.substringAfter("internal fun keysTop(top: Boolean) {").substringBefore("\n    }").contains("topNow = top"))
+        assertTrue(screen.substringAfter("internal fun keysTop(top: Boolean, replay: String? = null) {").substringBefore("\n    }").contains("topNow = top"))
     }
 }
