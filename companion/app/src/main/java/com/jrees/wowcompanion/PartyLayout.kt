@@ -33,7 +33,7 @@ object PartyLayout {
     enum class Mode { REST, FIGHT_ON, FIGHT_OFF, FIGHT_TOP }
 
     /** [cells] = the plates in box order (index 0 = you); [tag] = the Select tab (always there); [rows] = each cell's row (0-based);
-     *  [buffs] = the hunter's buff strip between you and your pet ([module]'s petBuffs), null = none */
+     *  [buffs] = HOME MODULES' buff line under your row (the Buffs module docked in Party: [module]'s line), null = none */
     data class Module(val well: Box, val cells: List<Box>, val tag: Box, val chatTop: Float, val rows: List<Int> = cells.indices.toList(),
                       val buffs: Box? = null)
 
@@ -88,17 +88,25 @@ object PartyLayout {
     /** ruling C: a Party-mode Top fight's row height - [rows] rows sharing the well from [top] to [bottom] (its margins and gaps out), no
      *  shorter than a Party fight's ([FIGHT_H]), no taller than [FILL_MAX_H] (a solo or two-row party leaves the rest to the chat) */
     const val FILL_MAX_H = 192f
-    fun fillH(rows: Int, top: Float, bottom: Float): Float = rowsFit(rows, bottom - top).coerceIn(FIGHT_H, FILL_MAX_H)
-    /** the row height that fills a well [h] high with [rows] rows exactly (no clamp: the module's view while its box glides) */
-    fun rowsFit(rows: Int, h: Float): Float { val r = rows.coerceAtLeast(1); return (h - 2f * IN - (r - 1) * GAP) / r }
+    fun fillH(rows: Int, top: Float, bottom: Float, line: Float = 0f): Float = rowsFit(rows, bottom - top, line).coerceIn(FIGHT_H, FILL_MAX_H)
+    /** the row height that fills a well [h] high with [rows] rows exactly (no clamp: the module's view while its box glides); [line] the
+     *  buff line under your row (HOME MODULES: its room comes off the rows') */
+    fun rowsFit(rows: Int, h: Float, line: Float = 0f): Float { val r = rows.coerceAtLeast(1); return (h - 2f * IN - (r - 1) * GAP - lineRoom(line)) / r }
+
+    /**
+     * HOME MODULES (the owner's pick 2026-12-01, "Full line under my row"): the Buffs module docked in Party is one line under YOUR row,
+     * the well's full inner width, every class, solo too - [LINE] high (the buffs' icons and their times); the rows under it move down
+     * by the line and a gap ([lineRoom])
+     */
+    const val LINE = 62f
+    fun lineRoom(line: Float): Float = if (line > 0f) line + GAP else 0f
 
     /**
      * the module for [n] entries (1..6) in [mode], its well's top at [top]; [pet] = the second entry is your pet (m134: on your right
      * in the first row, the smaller cell); [left] = the screen's edge where the tab stands, [right] = the well's right
      */
     fun module(mode: Mode, n: Int, pet: Boolean = false, top: Float = defaultTop(mode), left: Float = EDGE, right: Float = RIGHT,
-               tabRight: Boolean = false, rowH: Float = plateH(mode), petBuffs: Boolean = false,
-               filled: Boolean = mode == Mode.FIGHT_TOP): Module {
+               tabRight: Boolean = false, rowH: Float = plateH(mode), line: Float = 0f): Module {
         val m = n.coerceIn(1, PartyModel.MAX_N)
         val h = rowH
         // movable Home (SPEC section 6 item 9): with the chat on the right the module mirrors: the tab flush on the RIGHT screen edge
@@ -108,56 +116,23 @@ object PartyLayout {
         val pl = wl + IN; val pr = wr - IN
         val cells = ArrayList<Box>(m)
         val rowOf = ArrayList<Int>(m)
-        var buffs: Box? = null
+        val extra = lineRoom(line)
+        // HOME MODULES: the buff line right under your row (row 0), the well's inner width
+        val buffs: Box? = if (line > 0f) (top + IN + h + GAP).let { t0 -> Box(pl, t0, pr, t0 + line) } else null
         for ((r, row) in PartyModel.rows(m, pet).withIndex()) {
-            val t = top + IN + r * (h + GAP)
+            val t = top + IN + r * (h + GAP) + (if (r >= 1) extra else 0f)
             if (row.size == 1) { cells.add(Box(pl, t, pr, t + h)); rowOf.add(r); continue }
-            if (petBuffs && pet && row[1] == 2) {
-                // HUNTER PET BUFFS: you | the buff strip | the pet's portrait cell (no name)
-                val petL = pr - petCellW(h, mode, filled)
-                val youR = pl + (petL - GAP - pl - GAP) * PET_BUFFS_YOU
-                cells.add(Box(pl, t, youR, t + h)); cells.add(Box(petL, t, pr, t + h)); rowOf.add(r); rowOf.add(r)
-                buffs = Box(youR + GAP, t, petL - GAP, t + h)
-                continue
-            }
             // the first row with the pet: you the big cell; two party members: equal halves
             val share = if (pet && row[1] == 2) 1f - PET_SHARE else 0.5f
             val mid = pl + (pr - pl - GAP) * share
             cells.add(Box(pl, t, mid, t + h)); cells.add(Box(mid + GAP, t, pr, t + h)); rowOf.add(r); rowOf.add(r)
         }
-        val well = Box(wl, top, wr, cells.last().b + IN)
+        val well = Box(wl, top, wr, maxOf(cells.last().b, buffs?.b ?: 0f) + IN)
         val tab = if (tabRight) Box(right - TAB_W, well.t, right, well.b) else Box(left, well.t, left + TAB_W, well.b)
         return Module(well, cells, tab, well.b + CHAT_GAP, rowOf, buffs)
     }
 
-    // ------------------------------------------------------------------------------------------------ hunter: buffs between you and your pet
-
-    /**
-     * HUNTER PET BUFFS (the user, 2026-11-30, playing a hunter: "For hunters don't show the pet name in the party section in the bottom,
-     * in the middle between the hunter and the pet put the buffs that are currently in the map. I want to see how that works in
-     * practice"): an experiment behind ONE switch (HomeSettings.petBuffs, Settings > Bottom screen > Home > "Hunter pet buffs", on by
-     * default in this test build). A hunter with a live pet out: the first row is you, then the buff strip the small map drew (the same
-     * auras, icons, times and frames: the map no longer draws its buff row), then the pet's portrait alone. Any other class, a hunter
-     * with no pet out (or only the dead pet entry), or the switch off: the row as before, the buffs on the map.
-     */
-    fun petBuffs(p: PartyModel.Party?, on: Boolean): Boolean {
-        if (!on || p == null || !p.pet) return false
-        val me = p.m.firstOrNull() ?: return false
-        return me.u == "player" && me.c.equals("HUNTER", ignoreCase = true)
-    }
-
-    /** your share of the first row's room left of the pet (the strip takes the rest) */
-    const val PET_BUFFS_YOU = 0.55f
-    /** the pet cell with no name: its portrait and 14 px each side */
-    fun petCellW(h: Float, mode: Mode, filled: Boolean): Float {
-        val s = if (filled) fillIcon(h) else if (big(mode)) 48f else 40f
-        return s + 28f
-    }
-    /** the nameless pet cell's portrait, centred */
-    fun petIcon(p: Box, mode: Mode, filled: Boolean = mode == Mode.FIGHT_TOP): Box {
-        val s = if (filled) fillIcon(p.h) else if (big(mode)) 48f else 40f
-        return Box(p.cx - s / 2f, p.cy - s / 2f, p.cx + s / 2f, p.cy + s / 2f)
-    }
+    // ------------------------------------------------------------------------------------------------ the buff strip (HOME MODULES)
 
     /** the strip's icons: [icon] px, the time under each [time] px tall (its text size), [cells] the icon boxes in order (the last
      *  one the "+[more]" cell when [more] > 0), [lines] 1 or 2 */
@@ -171,24 +146,33 @@ object PartyLayout {
     const val BUFF_MAX = 44f
 
     /**
-     * [n] buffs in [z]: one line while they fit at no less than the two-line size (the icons shrink to fit the line), else two lines
-     * at the size two lines allow; what still does not fit is counted in a last "+N" cell. Lines centred in [z].
+     * [n] buffs in [z]: one line while they fit at no less than the two-line size (the icons shrink to fit the line), else two (up to
+     * [maxLines]) lines at the size those lines allow - the fewest lines that hold them all; what still does not fit is counted in a
+     * last "+N" cell. [align] -1 = from the left edge, 0 = centred, 1 = against the right edge (HOME MODULES: the Buffs module lays its
+     * buffs from the left and its debuffs from the right); the lines centred in [z]'s height.
      */
-    fun buffStrip(z: Box, n: Int): Strip {
+    fun buffStrip(z: Box, n: Int, maxLines: Int = 2, align: Int = 0): Strip {
         if (n <= 0 || z.w <= 0f || z.h <= 0f) return Strip(0f, 0f, emptyList(), 0, 0)
         val h = z.h - 2f * BUFF_PAD
         val k = 1f + BUFF_TIME_K
-        val one = minOf(BUFF_MAX, h / k)
-        val two = minOf(BUFF_MAX, (h - BUFF_LINE_GAP) / (2f * k))
+        val most = maxLines.coerceAtLeast(1)
+        fun sizeOf(lines: Int) = minOf(BUFF_MAX, (h - (lines - 1) * BUFF_LINE_GAP) / (lines * k))
         fun per(s: Float) = maxOf(1, ((z.w + BUFF_GAP) / (s + BUFF_GAP)).toInt())
+        val one = sizeOf(1)
         val fitOne = minOf(one, (z.w + BUFF_GAP) / n - BUFF_GAP)
-        val (s, lines) = if (fitOne >= two) fitOne to 1 else two to 2
-        val per = if (lines == 1) n else per(s)
+        var s: Float; var lines: Int
+        if (most == 1) { s = if (fitOne >= one * 0.75f) fitOne else one; lines = 1 }
+        else if (fitOne >= sizeOf(2)) { s = fitOne; lines = 1 }
+        else {
+            lines = (2..most).firstOrNull { L -> n <= per(sizeOf(L)) * L } ?: most
+            s = sizeOf(lines)
+        }
+        val per = if (lines == 1 && s == fitOne) n else per(s)
         val cap = per * lines
         val shown = if (n > cap) cap - 1 else n
         val more = n - shown
         val count = shown + if (more > 0) 1 else 0
-        val usedLines = if (lines == 1) 1 else (count + per - 1) / per
+        val usedLines = (count + per - 1) / per
         val lineH = s * k
         val blockH = usedLines * lineH + (usedLines - 1) * BUFF_LINE_GAP
         val y0 = z.cy - blockH / 2f
@@ -197,7 +181,8 @@ object PartyLayout {
             val line = i / per; val col = i % per
             val inLine = minOf(per, count - line * per)
             val lw = inLine * s + (inLine - 1) * BUFF_GAP
-            val x = z.cx - lw / 2f + col * (s + BUFF_GAP)
+            val x0 = when { align < 0 -> z.l; align > 0 -> z.r - lw; else -> z.cx - lw / 2f }
+            val x = x0 + col * (s + BUFF_GAP)
             val y = y0 + line * (lineH + BUFF_LINE_GAP)
             cells.add(Box(x, y, x + s, y + s))
         }

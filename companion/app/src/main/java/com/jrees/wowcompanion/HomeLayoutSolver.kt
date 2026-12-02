@@ -19,7 +19,9 @@ object HomeLayoutSolver {
     /** the party module's input (null in [State] = no module): its row mode, the drawn entries, your pet beside you; [rowH] = the rows'
      *  height laid as given (the Fill's reference page: a Party fight's 88 whatever the record's picks), null = the record's party sizing
      *  for [mode] ([partyRowH]) */
-    data class Party(val mode: PartyLayout.Mode, val n: Int, val pet: Boolean, val rowH: Float? = null)
+    /** [line] = HOME MODULES' buff line under your row (the Buffs module docked in Party: PartyLayout.LINE; the solver sets it from the
+     *  record - [places]) */
+    data class Party(val mode: PartyLayout.Mode, val n: Int, val pet: Boolean, val rowH: Float? = null, val line: Float = 0f)
 
     /**
      * the page now. [w] x [h] the frame (Home's 1240 x 935 on the Thor), [gap] UiKit.MODULE_GAP; [full] a module full screen (with no
@@ -27,12 +29,13 @@ object HomeLayoutSolver {
      * buff / debuff list open over the map (no card on the map then, b128); [party] the module; [partyOn] Party mode live (R0, F1, F2);
      * [castHidden] the bar slid away for a fight (cb7: Hide in combat); [partyFight] the fight with Party mode on (the add-on's fight word:
      * In fights = Top screen then lays the band away and the party module fills the strip, [away]); [keepBand] Edit Home is open (live):
-     * a page laid [away] keeps the band's rest room empty at the top ([Result.emptyBand]: the empty box and its pencil, the user 2026-11-30)
+     * a page laid [away] keeps the band's rest room empty at the top ([Result.emptyBand]: the empty box and its pencil, the user 2026-11-30);
+     * [meter] the damage meter's wanted height (DamageMeter.wanted; 0 = no module: switched off, or nothing in the game's meter yet)
      */
     data class State(val w: Float = 1240f, val h: Float = 935f, val gap: Float = 8f, val full: HomeModule? = null, val takeover: Boolean = false,
                      val card: Boolean = false, val cardH: Float = 0f, val auraOpen: Boolean = false, val party: Party? = null,
                      val partyOn: Boolean = false, val castHidden: Boolean = false, val partyFight: Boolean = false,
-                     val keepBand: Boolean = false)
+                     val keepBand: Boolean = false, val meter: Float = 0f)
 
     /** the laid page: [boxes] every part, [castSide] the bar's geometric side (CastStripView), [partyTabRight] the party list's Select
      *  tab on the right screen edge (its column on the right: the chat's on the right for Classic's dock), [card] the dock used (F1 may
@@ -43,7 +46,9 @@ object HomeLayoutSolver {
                       val card: HomeLayout.CardDock, val castHidden: Boolean, val f1: Boolean = false, val f2: Boolean = false,
                       val barsBottom: Float = 0f, val castTop: Boolean = false, val f3: Boolean = false, val away: Boolean = false,
                       val fightStrip: Boolean = false, val partyWide: Boolean = false, val partyRowH: Float = 0f,
-                      val emptyBand: Box? = null)
+                      val emptyBand: Box? = null,
+                      /** HOME MODULES: the buff line laid in the party list (PartyLayout.LINE; 0 = none - not docked there, or no room) */
+                      val partyLine: Float = 0f)
 
     /** the band's bottom: the fight's grow (only GROW), the diamonds or the thin row at rest. EDIT TABS (the user, 2026-11-24: the Party
      *  mode tab gets "Combat bars: Top screen / Bottom screen / No grow" as In combat's): R0 is lifted for the Party mode tab's own
@@ -88,6 +93,8 @@ object HomeLayoutSolver {
 
     /** the two columns' x ranges (left, right) for the record on a page [w] wide: they tile the inner width with 8 px between */
     fun columns(l: HomeLayout, w: Float, gap: Float): Pair<Pair<Float, Float>, Pair<Float, Float>> {
+        // HOME MODULES: the chat off Home ([chatless] lays it on the right): the map takes the whole inner width, the chat's column none
+        if (l.chatOff) return (gap to w - gap) to (w - gap to w - gap)
         // HALF exactly as today's c - 4 / c + 4 (the golden's floats); a third / two thirds of the inner width otherwise
         if (l.chatShare == HomeLayout.Share.HALF) return (gap to w / 2f - COLUMN_GAP / 2f) to (w / 2f + COLUMN_GAP / 2f to w - gap)
         val inner = w - 2f * gap - COLUMN_GAP
@@ -102,7 +109,57 @@ object HomeLayoutSolver {
      * 240 px minimum, Grow steps back toward Same size first, before any fallback hides the bar": the cap comes down in [GROW_STEP]s until
      * the page holds (Same size's [CastStripModel.MAX_SIDE] at the least; then the page's own fallbacks)
      */
-    fun places(l0: HomeLayout, s: State): Result {
+    fun places(l0: HomeLayout, s0: State): Result {
+        val l = chatless(l0)
+        val s = if (l.partyOff) s0.copy(party = null) else s0.copy(party = s0.party?.copy(line =
+            if (l.mod(HomeLayout.ModId.BUFFS)?.dock == HomeLayout.ModDock.IN_PARTY) PartyLayout.LINE else 0f))
+        var r = withMods(l, s, placesNoMeter(l, s))
+        val line = s.party?.line ?: 0f
+        if (line > 0f) {
+            // the buff line in the party list only where the page has the room: a page the line would break (the map or the chat under
+            // its minimum - a five-row list in the map's column in the takeover) lays the list without it, and the buffs go back to the
+            // small map (Home reads [Result.partyLine])
+            val sNo = s.copy(party = s.party?.copy(line = 0f))
+            val rNo = withMods(l, sNo, placesNoMeter(l, sNo))
+            r = if (lineFits(l, s, r, sNo, rNo)) r.copy(partyLine = line) else rNo
+        }
+        return if (l.chatOff) r.copy(boxes = LinkedHashMap(r.boxes).apply { remove(HomePart.CHAT) }) else r
+    }
+    /** the page with the buff line ([r]) keeps every rule the page without it ([rNo]) keeps */
+    private fun lineFits(l: HomeLayout, s: State, r: Result, sNo: State, rNo: Result): Boolean {
+        fun strip(x: Result) = if (l.chatOff) x.copy(boxes = LinkedHashMap(x.boxes).apply { remove(HomePart.CHAT) }) else x
+        val with = HomeLayoutRules.problems(l, s, strip(r))
+        return with.isEmpty() || with == HomeLayoutRules.problems(l, sNo, strip(rNo))
+    }
+
+    /**
+     * HOME MODULES: the page with the chat off Home ([HomeLayout.chatOff], the trash) - everything docked to the chat's column moves to
+     * the map's (the party list's column, a card above the chat onto the map, a bar under / above the chat to the map's, Split across,
+     * a module at the chat's foot or in the chat to the map's foot) and the chat's column is laid empty on the right ([columns]: the
+     * map the whole width). The party list off ([HomeLayout.partyOff]) takes its buff line to the chat's foot (the map's, the chat off
+     * too). Anything else: [l] as it is
+     */
+    fun chatless(l: HomeLayout): HomeLayout {
+        var r = l
+        if (r.partyOff) r.mod(HomeLayout.ModId.BUFFS)?.takeIf { it.dock == HomeLayout.ModDock.IN_PARTY }?.let { m ->
+            r = r.withMod(m.id, m.copy(dock = HomeLayout.ModDock.FOOT_CHAT, size = HomeLayout.ModSize.S)) }
+        if (!r.chatOff) return r
+        return r.copy(chatSide = HomeLayout.Side.RIGHT, party = r.party.withColumn(HomeModule.MAP),
+            card = if (r.card == HomeLayout.CardDock.ABOVE_CHAT) HomeLayout.CardDock.ON_MAP else r.card,
+            cast = when (r.cast) {
+                HomeLayout.CastDock.UNDER_CHAT -> HomeLayout.CastDock.UNDER_MAP
+                HomeLayout.CastDock.ABOVE_CHAT -> HomeLayout.CastDock.ABOVE_MAP
+                HomeLayout.CastDock.SPLIT -> HomeLayout.CastDock.ACROSS
+                else -> r.cast
+            },
+            mods = r.mods.map { m -> when (m.dock) {
+                HomeLayout.ModDock.FOOT_CHAT -> m.copy(dock = HomeLayout.ModDock.FOOT_MAP)
+                HomeLayout.ModDock.IN_CHAT -> m.copy(dock = HomeLayout.ModDock.FOOT_MAP, size = HomeLayout.ModSize.S)
+                else -> m
+            } })
+    }
+
+    private fun placesNoMeter(l0: HomeLayout, s: State): Result {
         if (!l0.grow || l0.cast == HomeLayout.CastDock.OFF) return placesAt(l0, s, CastStripModel.MAX_SIDE)
         val same = placesAt(l0, s, CastStripModel.MAX_SIDE)
         var cap = CastStripModel.GROW_MAX
@@ -320,11 +377,68 @@ object HomeLayoutSolver {
             partyWide = wide, partyRowH = laidRowH(party, out, rowH), emptyBand = emptyBand)
     }
 
+    /**
+     * HOME MODULES, laid LAST (PR 627's way for its damage meter, a player 2026-11-08, now every new module's): each takes room from ONE
+     * part as everything else left it and never moves another part or fires a fallback (Grow's step back and F1 / F2 / F3 are decided
+     * without them):
+     *  - the Buffs module IN THE CHAT: one line ([HomeModules.CHAT_LINE]) off the chat's top, the chat's lines start a gap under it;
+     *  - a module of its OWN at its column's foot (the damage meter - [State.meter], 0 = nothing to show - then the Buffs module over it,
+     *    [HomeModules.buffsH] by its size): the chat's or the map's box ends a gap over it - over a foot party list or a foot tap-to-cast
+     *    bar in that column, under a card above the chat. Each only what the part can spare over its minimum ([HomeLayoutRules.CHAT_MIN] /
+     *    [HomeLayoutRules.MAP_MIN], [meterH]); none when not even its one line fits. A card on the map ends over it, as over a foot party
+     *    list. A module full screen has none.
+     * The Buffs module in the party list is the list's own line ([Party.line]). In a fight its space is kept (the owner's pick, "Hidden,
+     * keep the space": the module stays, its icons go - HomeAuras.fightHidden)
+     */
+    private fun withMods(l: HomeLayout, s: State, r0: Result): Result {
+        if (s.full != null && !s.takeover) return r0
+        var r = r0
+        val buffs = l.mod(HomeLayout.ModId.BUFFS)
+        if (buffs?.dock == HomeLayout.ModDock.IN_CHAT) r = chatLine(r, s)
+        l.mod(HomeLayout.ModId.METER)?.let { m -> if (s.meter > 0f) r = foot(r, s, m.dock.column, HomePart.METER, s.meter, DamageMeter.ONE) }
+        if (buffs != null && buffs.dock.own) r = foot(r, s, buffs.dock.column, HomePart.BUFFS, HomeModules.buffsH(buffs.size),
+            HomeModules.buffsH(HomeLayout.ModSize.S))
+        return r
+    }
+    /** the module [part] [want] high (at least [least], else none) at the foot of [col]'s part ([withMods]) */
+    private fun foot(r: Result, s: State, col: HomeModule?, part: HomePart, want: Float, least: Float): Result {
+        val colPart = if (col == HomeModule.MAP) HomePart.MAP else HomePart.CHAT
+        val c = r.boxes[colPart] ?: return r
+        val mh = meterH(want, c.h, s.gap, if (colPart == HomePart.MAP) HomeLayoutRules.MAP_MIN else HomeLayoutRules.CHAT_MIN, least)
+        if (mh <= 0f) return r
+        val out = LinkedHashMap(r.boxes)
+        val rest = c.copy(b = c.b - mh - s.gap)
+        out[colPart] = rest
+        out[part] = Box(c.l, c.b - mh, c.r, c.b)
+        if (colPart == HomePart.MAP) {
+            out[HomePart.AURAS] = rest
+            out[HomePart.QUESTS]?.let { q -> if (r.card == HomeLayout.CardDock.ON_MAP && q.b > rest.b) out[HomePart.QUESTS] = q.copy(b = maxOf(q.t + 1f, rest.b)) }
+        }
+        return r.copy(boxes = out)
+    }
+    /** the Buffs module's line across the chat's top ([withMods]): only while the chat keeps its minimum under it */
+    private fun chatLine(r: Result, s: State): Result {
+        val c = r.boxes[HomePart.CHAT] ?: return r
+        val h = HomeModules.CHAT_LINE
+        if (c.h - h - s.gap < HomeLayoutRules.CHAT_HARD_MIN) return r
+        val out = LinkedHashMap(r.boxes)
+        out[HomePart.BUFFS] = Box(c.l, c.t, c.r, c.t + h)
+        out[HomePart.CHAT] = c.copy(t = c.t + h + s.gap)
+        return r.copy(boxes = out)
+    }
+    /** the meter's height in a column part [colH] tall that keeps [keep] (a [gap] between): [want], cut to the room in whole px a hair
+     *  under it (the part keeps its minimum itself, never a float's 239.99998); 0 = not even its one line fits (DamageMeter.ONE) */
+    fun meterH(want: Float, colH: Float, gap: Float, keep: Float, least: Float = DamageMeter.ONE): Float {
+        if (want <= 0f) return 0f
+        val mh = minOf(want, kotlin.math.floor(colH - gap - keep - 0.01f))
+        return if (mh < least) 0f else mh
+    }
+
     /** the rows' height the laid party box holds (a fill's, or the picks' [rowH]: [PartyLayout.rowsFit] of its well); 0 = no party */
     private fun laidRowH(p: Party?, out: Map<HomePart, Box>, rowH: Float): Float {
         val b = out[HomePart.PARTY] ?: return 0f
         if (p == null) return 0f
-        val fit = PartyLayout.rowsFit(rowsOf(p), b.h - PartyModuleView.RISE)
+        val fit = PartyLayout.rowsFit(rowsOf(p), b.h - PartyModuleView.RISE, p.line)
         return if (kotlin.math.abs(fit - rowH) < 0.01f) rowH else fit
     }
 
@@ -333,11 +447,11 @@ object HomeLayoutSolver {
     private fun partyAt(p: Party, col: Box, top: Float, right: Boolean, w: Float, rowH: Float = PartyLayout.plateH(p.mode)):
         Pair<Box, PartyLayout.Module> = if (!right) {
         val r = col.r - 1f
-        val m = PartyLayout.module(p.mode, p.n, pet = p.pet, top = top, left = PartyLayout.EDGE, right = r, rowH = rowH)
+        val m = PartyLayout.module(p.mode, p.n, pet = p.pet, top = top, left = PartyLayout.EDGE, right = r, rowH = rowH, line = p.line)
         Box(PartyLayout.EDGE, top - PartyModuleView.RISE, r, m.well.b) to m
     } else {
         val left = col.l + 1f
-        val m = PartyLayout.module(p.mode, p.n, pet = p.pet, top = top, left = left, right = w, tabRight = true, rowH = rowH)
+        val m = PartyLayout.module(p.mode, p.n, pet = p.pet, top = top, left = left, right = w, tabRight = true, rowH = rowH, line = p.line)
         Box(left, top - PartyModuleView.RISE, w, m.well.b) to m
     }
 
@@ -347,7 +461,7 @@ object HomeLayoutSolver {
      *  party sizing's) */
     private fun topFillH(p: Party, top: Float, fill: Result?, rowH: Float): Float {
         val foot = fill?.boxes?.get(HomePart.PARTY)?.b ?: return rowH
-        return PartyLayout.fillH(rowsOf(p), top, foot)
+        return PartyLayout.fillH(rowsOf(p), top, foot, p.line)
     }
 
     /** after 1518: the party list at the FOOT of its column (Under chat / Under map), laid after the bar cut the columns - its well ends
@@ -365,9 +479,9 @@ object HomeLayoutSolver {
         val rowH = fill?.let { ref ->
             val rp = ref.boxes[HomePart.PARTY]; val rc = ref.boxes[part]
             if (rp == null || rc == null) null
-            else PartyLayout.fillH(rowsOf(p), rp.t + PartyModuleView.RISE - (rc.t - c.t), c.b)
+            else PartyLayout.fillH(rowsOf(p), rp.t + PartyModuleView.RISE - (rc.t - c.t), c.b, p.line)
         } ?: sized
-        val wellH = PartyLayout.module(p.mode, p.n, pet = p.pet, top = 0f, rowH = rowH).well.b
+        val wellH = PartyLayout.module(p.mode, p.n, pet = p.pet, top = 0f, rowH = rowH, line = p.line).well.b
         val t = maxOf(c.t + 1f, c.b - wellH)
         out[HomePart.PARTY] = partyAt(p, c, t, right, w, rowH).first
         val col = c.copy(b = maxOf(c.t + 1f, t - PartyLayout.CHAT_GAP))
@@ -389,9 +503,9 @@ object HomeLayoutSolver {
         val rowH = fill?.let { ref ->
             val rp = ref.boxes[HomePart.PARTY]; val rc = ref.boxes[part]
             if (rp == null || rc == null) null
-            else PartyLayout.fillH(rowsOf(p), rp.t + PartyModuleView.RISE - (rc.t - c.t), foot)
+            else PartyLayout.fillH(rowsOf(p), rp.t + PartyModuleView.RISE - (rc.t - c.t), foot, p.line)
         } ?: sized
-        val wellH = PartyLayout.module(p.mode, p.n, pet = p.pet, top = 0f, rowH = rowH).well.b
+        val wellH = PartyLayout.module(p.mode, p.n, pet = p.pet, top = 0f, rowH = rowH, line = p.line).well.b
         val t = maxOf(maxOf(chat.t, map.t) + 1f, foot - wellH)
         val left = if (chat.l < map.l) chat else map; val rightCol = if (left === chat) map else chat
         out[HomePart.PARTY] = partyAt(p, Box(left.l, t, rightCol.r, t), t, right, w, rowH).first
@@ -450,8 +564,9 @@ object HomeLayoutSolver {
     const val FIGHT_STRIP_H = 2f * CastBarPlace.BAR
 }
 
-/** Home's parts by name (HomeView's own Part enum maps to these one to one; CAST2 = Split's second half, phase 3's view) */
-enum class HomePart { BARS, QUESTS, CHAT, PARTY, MAP, AURAS, STRIP, CHAT_FULL, CAST2, FIGHT_CAST }
+/** Home's parts by name (HomeView's own Part enum maps to these one to one; CAST2 = Split's second half, phase 3's view; METER = the
+ *  damage meter, laid only with [HomeLayoutSolver.State.meter]) */
+enum class HomePart { BARS, QUESTS, CHAT, PARTY, MAP, AURAS, STRIP, CHAT_FULL, CAST2, FIGHT_CAST, METER, BUFFS }
 
 /**
  * THE RULES (SPEC section 5): R0 (no fight grow while Party mode is on) is in [HomeLayoutSolver.big]; F1 / F2 fire only while Party mode
@@ -497,10 +612,12 @@ object HomeLayoutRules {
         val out = ArrayList<String>()
         val b = r.boxes
         if (s.full != null && !s.takeover) return out
-        for (p in listOf(HomePart.BARS, HomePart.CHAT, HomePart.MAP, HomePart.AURAS)) if (p !in b) out += "$p not placed"
+        for (p in listOf(HomePart.BARS, HomePart.CHAT, HomePart.MAP, HomePart.AURAS)) if (p !in b && !(p == HomePart.CHAT && l.chatOff)) out += "$p not placed"
         if (l.cast != HomeLayout.CastDock.OFF && HomePart.STRIP !in b) out += "STRIP not placed"
-        if (l.cast == HomeLayout.CastDock.SPLIT && HomePart.CAST2 !in b) out += "CAST2 not placed"
-        if (s.party != null && HomePart.PARTY !in b) out += "PARTY not placed"
+        if (l.cast == HomeLayout.CastDock.SPLIT && !l.chatOff && HomePart.CAST2 !in b) out += "CAST2 not placed"     // (the chat off: Across)
+        if (s.party != null && !l.partyOff && HomePart.PARTY !in b) out += "PARTY not placed"
+        if (l.chatOff && HomePart.CHAT in b) out += "CHAT placed while off Home"
+        if (l.partyOff && HomePart.PARTY in b) out += "PARTY placed while off Home"
         // (Top screen's fight: the band laid above the page is not on it; the fight strip out of it lies hidden over the band's own)
         if (HomeLayoutSolver.fightStrip(l, s) && HomePart.FIGHT_CAST !in b) out += "FIGHT_CAST not placed"
         if (r.fightStrip != HomeLayoutSolver.fightStrip(l, s)) out += "fightStrip ${r.fightStrip} for a page that says ${HomeLayoutSolver.fightStrip(l, s)}"
@@ -528,6 +645,10 @@ object HomeLayoutRules {
             if (map.h < MAP_MIN) out += "map shorter than $MAP_MIN: ${map.h}"
             if (s.partyOn && chat.h < CHAT_HARD_MIN) out += "chat under the hard floor with Party mode on: ${chat.h}"
         }
+        // HOME MODULES: the chat off - the map alone spans the inner width
+        if (chat == null && map != null && l.chatOff && (kotlin.math.abs(map.l - s.gap) > 0.01f || kotlin.math.abs(map.r - (s.w - s.gap)) > 0.01f))
+            out += "the map does not span the width with the chat off: $map"
+        if (map != null && map.h < MAP_MIN && chat == null && l.chatOff) out += "map shorter than $MAP_MIN: ${map.h}"
         return out
     }
 

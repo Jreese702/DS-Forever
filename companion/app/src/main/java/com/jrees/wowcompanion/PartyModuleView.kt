@@ -44,14 +44,17 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
     /** the Select tab's tap: true = turn Party mode on, false = off */
     var onTag: ((Boolean) -> Unit)? = null
 
-    /** HUNTER PET BUFFS (the user, 2026-11-30; PartyLayout.petBuffs): Home's answer "the buffs stand between you and your pet now" (a
-     *  hunter, a pet out, the switch on, this module on Home's page) - the first row splits you | buffs | pet and the pet loses its
-     *  name; false = as before (the single dock's, the previews') */
-    var buffsHere: () -> Boolean = { false }
-    /** the auras the strip draws (Home's own: the very list the small map drew) */
+    /** HOME MODULES (the owner's pick 2026-12-01, "Full line under my row"): the Buffs module docked in Party - a line under YOUR row,
+     *  the well's full width, every class, solo too ([PartyLayout.LINE] high; 0 = none: the module elsewhere or off Home, single mode's
+     *  dock, the previews). Home sets it from the page's record; the solver lays the box with the same line */
+    var buffLine = 0f
+        set(v) { if (field != v) { field = v; invalidate() } }
+    /** the line laid now: none in single mode's dock (the modules stay off the top screen for now: the owner's scope, 2026-12-01) */
+    private fun lineNowH(): Float = if (dockGround) 0f else buffLine
+    /** the auras the line draws (Home's own: the very list the small map drew) */
     var auras: HomeAuras? = null
-    /** a tap on the strip: the buff's index in the shown buffs (Home opens the map's buff list on it) */
-    var onBuffTap: ((Int) -> Unit)? = null
+    /** a tap on the line: (debuff, the aura's index in the shown list) - Home opens the map's list on it */
+    var onBuffTap: ((Boolean, Int) -> Unit)? = null
 
     /** the tab's look and motion */
     val tab = SelectTab()
@@ -84,9 +87,9 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
         val n = live.party?.view?.size ?: 1
         val pet = live.party?.viewPet == true
         val rowH = if ((mode == PartyLayout.Mode.FIGHT_TOP || stretch) && height > 0)
-            PartyLayout.rowsFit(PartyModel.rows(n.coerceIn(1, PartyModel.MAX_N), pet).size, height.toFloat()) else sizedH ?: PartyLayout.plateH(mode)
+            PartyLayout.rowsFit(PartyModel.rows(n.coerceIn(1, PartyModel.MAX_N), pet).size, height.toFloat(), lineNowH()) else sizedH ?: PartyLayout.plateH(mode)
         return PartyLayout.module(mode, n, pet = pet, top = 0f, left = 0f, right = width.toFloat(), tabRight = tabRight, rowH = rowH,
-            petBuffs = pet && buffsHere(), filled = sizedParts())
+            line = lineNowH())
     }
 
     /** m150: a short word over the module (Smart Res refused in a fight), [NOTE_MS] */
@@ -127,7 +130,6 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
         // m150: Smart Res armed counts as a res to cast (the soft green edge on a dead member)
         val resOn = p.res || live.cfg?.slots?.values?.any { it != null && it.res && it.k } == true
         val view = p.view
-        petBare = m.buffs != null
         var pressing = false
         for ((k, cell) in m.cells.withIndex()) {
             val mem = view.getOrNull(k) ?: continue
@@ -145,7 +147,7 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
             if (depth > 0f) pressEdge(c, at, depth)
         }
         if (pressUpAt != null && PartyLayout.pressDepth(now, pressDownAt, pressUpAt) <= 0f && fillAt(now) <= 0f) pressCell = -1
-        m.buffs?.let { drawBuffs(c, it) }
+        m.buffs?.let { drawLine(c, it) }
         drawTab(c, m.tag, now)
         noteText?.let { t -> if (now < noteUntil) drawNote(c, m, t) else noteText = null }
         if (tab.moving(now) || pressing || noteText != null) postInvalidateOnAnimation()
@@ -199,7 +201,6 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
     private val nameP by lazy { UiKit.bodyPaint(24f, Color.WHITE) }
 
     /** this frame's pet cell is the bare portrait (the strip stands beside it) */
-    private var petBare = false
 
     private val pIcon = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val pAuraEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f }
@@ -207,60 +208,28 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
         colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) })
         alpha = 170
     }
-    /** the drawn strip (its touch) */
-    private var stripNow: PartyLayout.Strip? = null
+    /** the drawn line (its touch) */
+    private var lineNow: BuffDraw.Laid? = null
 
     /**
-     * HUNTER PET BUFFS: the small map's buff row, moved between you and your pet - the same auras (shown buffs, weapon enchants first),
-     * the game's icons, the enchant's purple frame, the stacks, the time left under each (yellow, white in the last minute), greyed
-     * before a fight as the map greys them, on the map's see-through plate. Sized to fit the room: one line, else two, else "+N".
+     * HOME MODULES: the buff line under your row - a slim plate the plates' ink, the buffs from the left and the debuffs from the right
+     * (BuffDraw: the small map's icons, times, frames, greyed before a fight). One line; more go to "+N". In a fight: nothing (the
+     * space kept: "Hidden, keep the space")
      */
-    private fun drawBuffs(c: Canvas, z: Box) {
-        val a = auras ?: run { stripNow = null; return }
-        val now = System.currentTimeMillis()
-        val list = if (a.live(now)) a.shownBuffs else emptyList()
-        val st = PartyLayout.buffStrip(z, list.size)
-        stripNow = st
-        if (st.cells.isEmpty()) return
-        val l0 = st.cells.minOf { it.l }; val r0 = st.cells.maxOf { it.r }
-        val t0 = st.cells.minOf { it.t }; val b0 = st.cells.maxOf { it.b } + st.time
-        UiKit.seeThroughPlate(c, RectF(l0 - 4f, t0 - 3f, r0 + 4f, b0 + 2f), UiKit.CARD_OVER_MAP_ALPHA)
-        val greyed = a.greyed
-        var counting = false
-        for ((k, b) in st.cells.withIndex()) {
-            val rr = RectF(b.l, b.t, b.r, b.b)
-            if (st.more > 0 && k == st.cells.size - 1) {
-                val pm = UiKit.numberPaint(st.icon * 0.5f, Theme.text).apply { textAlign = Paint.Align.CENTER }
-                c.drawText(Tr.t("+${st.more}"), rr.centerX(), rr.centerY() - (pm.ascent() + pm.descent()) / 2f, pm)
-                continue
-            }
-            val au = list[k]
-            if (greyed) c.saveLayer(RectF(rr.left - 3f, rr.top - 3f, rr.right + 3f, rr.bottom + st.time), pGrey)
-            val icon = Icons.get(if (au.hidden) Icons.QUESTION_MARK else au.icon)
-            if (icon != null) c.drawBitmap(icon, null, rr, pIcon)
-            else { pAuraEdge.color = Theme.bronzeDim; c.drawRect(rr, pAuraEdge) }
-            if (au.enchant) { pAuraEdge.color = HomeView.ENCHANT_PURPLE; c.drawRect(rr, pAuraEdge) }
-            if (au.stacks > 1) {
-                val ps = UiKit.numberPaint(st.icon * 0.42f, Color.WHITE).apply { textAlign = Paint.Align.RIGHT }
-                c.drawText(Tr.t(au.stacks.toString()), rr.right - 2f, rr.bottom - 3f, ps)
-            }
-            a.leftAt(au, now)?.toInt()?.let { left ->
-                counting = true
-                val pt = UiKit.numberPaint(st.time * 0.95f, if (left < 60) Color.WHITE else Theme.gold).apply { textAlign = Paint.Align.CENTER }
-                c.drawText(Tr.t(PartyLayout.buffTime(left)), rr.centerX(), rr.bottom + st.time - 2f, pt)
-            }
-            if (greyed) c.restore()
-        }
-        if (counting) postInvalidateDelayed(1000L)                     // the times count down
+    private fun drawLine(c: Canvas, z: Box) {
+        pFill.shader = null; pFill.colorFilter = null; pFill.style = Paint.Style.FILL
+        pFill.color = Color.argb(if (dockGround) SinglePlayLayout.PLATE_ALPHA else 230, 14, 12, 10)
+        c.drawRoundRect(r.of(z), 6f, 6f, pFill)
+        val a = auras ?: run { lineNow = null; return }
+        lineNow = BuffDraw.strip(c, RectF(z.l + 8f, z.t, z.r - 8f, z.b), a, 1)
+        if (BuffDraw.lastCounting) postInvalidateDelayed(1000L)            // the times count down
     }
 
-    /** the shown buff under ([x], [y]) on the strip (the "+N" cell: the first one it counts), else null */
-    private fun buffAt(m: PartyLayout.Module, x: Float, y: Float): Int? {
+    /** the aura under ([x], [y]) on the line: (debuff, index); the line's empty part: the buffs' list (false, 0); null = off the line */
+    private fun buffAt(m: PartyLayout.Module, x: Float, y: Float): Pair<Boolean, Int>? {
         val z = m.buffs ?: return null
         if (!z.contains(x, y)) return null
-        val st = stripNow ?: return 0
-        val k = st.cells.indexOfFirst { x >= it.l - PartyLayout.BUFF_GAP / 2f && x < it.r + PartyLayout.BUFF_GAP / 2f && y >= it.t - 4f && y < it.b + st.time + 4f }
-        return if (k < 0) 0 else k
+        return BuffDraw.at(lineNow, x, y) ?: (false to 0)
     }
     private val lvP by lazy { UiKit.bodyPaint(18f, Theme.dim) }
 
@@ -284,21 +253,14 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
         }
         // the 11-22 review (rulings C / D): a Top fight's filled rows and a Top-screen slide's size their parts from the row's height
         val sized = sizedParts()
-        // HUNTER PET BUFFS: the pet's cell is its portrait alone (no name), centred
-        val bare = mem.isPet && petBare
-        val ib = if (bare) PartyLayout.petIcon(p, mode, sized) else PartyLayout.icon(p, mode, sized)
+        val ib = PartyLayout.icon(p, mode, sized)
         // the pet: its portrait (the game's GetPetIcon, m134) or nothing - never a drawn dot; a person: the role, else the class icon
         val icon = if (mem.isPet) mem.ic?.let { Icons.get(it) } else {
             val roleArt = when (mem.role) { "TANK" -> "role_small_tank"; "HEALER" -> "role_small_heal"; "DAMAGER" -> "role_small_dps"; else -> null }
             roleArt?.let { UiKit.tex(it) } ?: mem.c.takeIf { it.isNotEmpty() }?.let { UiKit.classIcon(it) }
         }
         if (icon != null) bmp(c, icon, ib, if (mem.dead) 140 else 255)
-        else if (!mem.isPet || bare) { pFill.color = col; c.drawCircle(ib.cx, ib.cy, ib.w * 0.34f, pFill) }
-        if (bare) {
-            // the name gone; a dead pet keeps its skull, small on the portrait's corner
-            if (mem.dead) PartyArt.skull(c, Box(ib.r - 18f, ib.b - 18f, ib.r + 6f, ib.b + 6f))
-            return
-        }
+        else if (!mem.isPet) { pFill.color = col; c.drawCircle(ib.cx, ib.cy, ib.w * 0.34f, pFill) }
         // m134 (the user, 2026-11-11: "the a button glyph on them needs to be removed since highlighting it should target"): no button
         // glyph on a plate - the game's LB + button targeting hint (an A on your own plate) is gone with the chips; the pick targets
         val nx = if (mem.isPet && icon == null) p.l + 14f else PartyLayout.nameX(p, mode, sized)
@@ -386,7 +348,7 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
     private var downCell = -1
     private var downTag = false
     /** the strip's buff under the finger's down (HUNTER PET BUFFS), null = not on the strip */
-    private var downBuff: Int? = null
+    private var downBuff: Pair<Boolean, Int>? = null
     private var downX = 0f
     private var downY = 0f
     private var longFired = false
@@ -439,7 +401,7 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
                 // only suspended by a prompt out of combat, a harmless `on`), drawn on = `off`; in a fight onLive is `on` alone (m132)
                 if (downTag && PartyLayout.hitTag(m, e.x, e.y)) onTag?.invoke(PartyModel.tabWants(live.party))
                 else if (downCell >= 0 && !longFired && PartyLayout.hit(m, e.x, e.y) == downCell) unitOf(downCell)?.let { onCellTap?.invoke(it) }
-                else downBuff?.let { k -> if (buffAt(m, e.x, e.y) != null) onBuffTap?.invoke(k) }
+                else downBuff?.let { k -> if (buffAt(m, e.x, e.y) != null) onBuffTap?.invoke(k.first, k.second) }
                 downCell = -1; downTag = false; downBuff = null; pressEnd()
             }
             MotionEvent.ACTION_CANCEL -> { removeCallbacks(longPress); downCell = -1; downTag = false; downBuff = null; pressEnd() }

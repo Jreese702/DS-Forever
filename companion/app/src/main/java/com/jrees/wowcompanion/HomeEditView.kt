@@ -70,6 +70,8 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         fun holdDone(down: Boolean): Boolean = false
         /** a room's pose on the bar (scale, turn deg, dx, dy into [out]); false = none */
         fun roomPose(r: Room, out: FloatArray): Boolean = false
+        /** HOME MODULES: the Buffs module's line in the party list (Home's px), null = none there (its own box is a part: BUFFS) */
+        fun buffsLine(): RectF? = null
         /** the bar's "+" spot's pose (its own wiggle: HomeEditMotion.PLUS_ROOM), as [roomPose] */
         fun plusPose(out: FloatArray): Boolean = false
         /** an input reached the chrome (the edit ticker runs on: the wiggle never rests while edit mode is open) */
@@ -164,6 +166,10 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         p[HomePart.QUESTS]?.let { putBox(EditStop.QUEST, it) }
         // after 1518: the party list is a widget (the top or the foot of either column)
         p[HomePart.PARTY]?.let { putBox(EditStop.PARTY, it) }
+        // the damage meter (a player, 2026-11-08): a widget at the foot of the chat's or the map's column
+        p[HomePart.METER]?.let { putBox(EditStop.METER, it) }
+        // HOME MODULES: the Buffs module (its own box, or its line in the party list)
+        (p[HomePart.BUFFS] ?: host.buffsLine())?.let { putBox(EditStop.BUFFS, it) }
         val bs = castNow(p)
         if (bs.isNotEmpty()) { val o = putBox(EditStop.CAST, bs[0]); for (i in 1 until bs.size) o.union(bs[i]) }
         return wbNow
@@ -221,8 +227,9 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
             out[EditStop.DIVIDER] = HomeLayoutSolver.Box(d.centerX() - 2f, top, d.centerX() + 2f, top + 40f) }
         val rib = ribbon(width.toFloat().takeIf { it > 0f } ?: 1240f)
         val y0 = height.toFloat()
-        // "+" on the ribbon while something is off Home
-        if (host.model?.plusShown == true) out[EditStop.PLUS] = HomeLayoutSolver.Box(rib.plus.left, y0 + rib.plus.top, rib.plus.right, y0 + rib.plus.bottom)
+        // HOME MODULES (the owner's pick "Top band's empty corners"): "+" in the band's left corner, the trash in its right
+        plusBox()?.let { out[EditStop.PLUS] = HomeLayoutSolver.Box(it.left, it.top, it.right, it.bottom) }
+        trashBox()?.let { out[EditStop.TRASH] = HomeLayoutSolver.Box(it.left, it.top, it.right, it.bottom) }
         // Done (B and Start are Done anywhere; the stop is the relayed feed's way to Discard, which sees no held B): Right only
         out[EditStop.DONE] = HomeLayoutSolver.Box(rib.done.left, y0 + rib.done.top, rib.done.right, y0 + rib.done.bottom)
         // EDIT TABS (the proposal's decision 7 A): the pieces every tab shares - the room bar, the D-pad / ABXY pencils, the Look chip - sit
@@ -292,6 +299,31 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
     private fun extraBox(g: BandGeo, m: HomeEditModel): RectF? =
         if (m.extraOnPlus) g.plus?.let { extraPicture(EXTRA_PLUS, it) }
         else m.extra?.let { k -> g.extras.firstOrNull { it.first == k }?.let { (_, r) -> extraPicture(k, r) } }
+    /**
+     * HOME MODULES: "+" (the module picker) and the trash in the TOP BAND's empty corners (the owner's pick 2026-12-01): a [CORNER]
+     * square left of the D-pad cluster and one right of the face buttons, centred in that room on the band's height. Edit Home only -
+     * the band itself stays still (the 11-22 ruling). With no band laid (Top screen's preview: the band slid up), the page's own top
+     * corners. Null = no room
+     */
+    fun plusBox(): RectF? = corner(left = true)
+    fun trashBox(): RectF? = corner(left = false)
+    private fun corner(left: Boolean): RectF? {
+        val g = host.band() ?: return null
+        // the band laid on the page, else (Top screen's preview: the band on the top screen) Edit Home's empty box in its place
+        val area = if (g.band.bottom > 0f) g.band else g.empty ?: return null
+        // the room left of the leftmost piece / right of the rightmost one on that area (the D-pad cluster, the face buttons, the
+        // pencils, the Look chip, the extras, the fight pencil) - never over a piece
+        val pieces = (listOfNotNull(g.pad, g.face, g.padPen, g.facePen, g.look, g.fightPen, g.chip, g.plus) + g.extras.map { it.second })
+            .filter { it.bottom > area.top && it.top < area.bottom && it.width() > 0f }
+        val l = if (left) area.left + 8f else (pieces.maxOfOrNull { it.right } ?: area.centerX()) + 8f
+        val r = if (left) (pieces.minOfOrNull { it.left } ?: area.centerX()) - 8f else area.right - 8f
+        val cy = area.centerY()
+        val side = minOf(CORNER, r - l, area.height() - 8f)
+        if (side < CORNER_MIN) return null
+        val cx = (l + r) / 2f
+        return RectF(cx - side / 2f, cy - side / 2f, cx + side / 2f, cy + side / 2f)
+    }
+
     /** Edit Home's empty box now (the band's room kept on the page while the band is on the top screen), null = none */
     fun emptyBox(): RectF? = host.band()?.empty?.let { RectF(it) }
     /** [s]'s box on the band now (a pencil, the Look chip, the extra under the cursor: its picture - the readability pass: the cursor
@@ -317,6 +349,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         val save = if (a < 0.99f) c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (255 * a).toInt()) else -1
         drawWidgets(c, m)
         drawBandPieces(c, m)
+        drawCorners(c, m)
         drawPartyPen(c, m)
         // the menu pops out of its widget's side (0.92 -> 1 with a little overshoot), the Add tray rises; a pencil's bubble out of its tail
         m.menu?.let { s ->
@@ -366,6 +399,51 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         if (m.drag != null) postInvalidateOnAnimation()
     }
 
+    /**
+     * HOME MODULES: "+" and the trash in the band's corners - kit modules with the game's gold "+" and a bronze bin; the bin's lid opens
+     * and the whole of it glows red while a removable widget hovers over it ([HomeEditModel.overTrash]: a finger, or the pad's Up at a
+     * ladder's top); the gold box on the one under the cursor
+     */
+    private fun drawCorners(c: Canvas, m: HomeEditModel) {
+        plusBox()?.let { r ->
+            pFill.style = Paint.Style.FILL; pFill.color = Theme.ink; pFill.alpha = 235
+            c.drawRoundRect(r, r.width() * 0.24f, r.width() * 0.24f, pFill)
+            UiKit.module(c, r)
+            val cx = r.centerX(); val cy = r.centerY() - r.height() * 0.08f; val k = r.width() / CORNER
+            pLine.strokeWidth = 12f * k; pLine.color = Theme.gold; pLine.alpha = 255; pLine.strokeCap = Paint.Cap.ROUND
+            c.drawLine(cx - 30f * k, cy, cx + 30f * k, cy, pLine); c.drawLine(cx, cy - 30f * k, cx, cy + 30f * k, pLine)
+            pLine.strokeCap = Paint.Cap.BUTT
+            val p = bodyP(22f * k, Theme.text, align = Paint.Align.CENTER)
+            c.drawText(Tr.t("Add"), cx, r.bottom - 10f * k, p)
+            if (m.cursor == EditStop.PLUS && m.sheet == null) goldBox(c, r)
+        }
+        trashBox()?.let { r ->
+            val hot = m.overTrash
+            pFill.style = Paint.Style.FILL; pFill.color = if (hot) Color.argb(235, 90, 14, 10) else Theme.ink; pFill.alpha = 235
+            c.drawRoundRect(r, r.width() * 0.24f, r.width() * 0.24f, pFill)
+            UiKit.module(c, r)
+            val cx = r.centerX(); val cy = r.centerY() - r.height() * 0.06f; val k = r.width() / CORNER
+            val body = Path().apply {
+                moveTo(cx - 26f * k, cy - 14f * k); lineTo(cx + 26f * k, cy - 14f * k); lineTo(cx + 20f * k, cy + 28f * k); lineTo(cx - 20f * k, cy + 28f * k); close()
+            }
+            pFill.color = if (hot) Color.rgb(220, 60, 40) else Theme.bronze; pFill.alpha = 255
+            c.drawPath(body, pFill)
+            pLine.strokeWidth = 4f * k; pLine.color = Theme.ink; pLine.alpha = 255
+            for (dx in floatArrayOf(-10f, 0f, 10f)) c.drawLine(cx + dx * k, cy - 6f * k, cx + dx * 0.85f * k, cy + 22f * k, pLine)
+            val sv = c.save()
+            if (hot) c.rotate(-28f, cx - 28f * k, cy - 20f * k)
+            pFill.color = if (hot) Color.rgb(240, 90, 60) else Theme.gold
+            c.drawRoundRect(RectF(cx - 32f * k, cy - 26f * k, cx + 32f * k, cy - 18f * k), 3f, 3f, pFill)
+            c.drawRoundRect(RectF(cx - 8f * k, cy - 34f * k, cx + 8f * k, cy - 26f * k), 3f, 3f, pFill)
+            c.restoreToCount(sv)
+            val p = bodyP(22f * k, if (hot) Color.WHITE else Theme.text, align = Paint.Align.CENTER)
+            c.drawText(Tr.t(if (hot) "Remove" else "Trash"), cx, r.bottom - 10f * k, p)
+            if (hot) { pGlow.color = Color.argb(200, 230, 50, 30); pGlow.strokeWidth = 16f; c.drawRoundRect(RectF(r).apply { inset(-4f, -4f) }, r.width() * 0.28f, r.width() * 0.28f, pGlow) }
+            else if (m.cursor == EditStop.TRASH && m.sheet == null) goldBox(c, r)
+            if (hot) postInvalidateOnAnimation()
+        }
+    }
+
     /** a pop: scaled from [from] to 1 about [ax], [ay] as [k] goes 0 -> 1 (its overshoot past 1 too), faded in over its first 60 % */
     private fun popIn(c: Canvas, k: Float, box: RectF?, ax: Float, ay: Float, from: Float) {
         val s = from + (1f - from) * k
@@ -384,6 +462,8 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         EditStop.QUEST -> HomePart.QUESTS
         EditStop.CAST -> HomePart.STRIP
         EditStop.PARTY -> HomePart.PARTY
+        EditStop.METER -> HomePart.METER
+        EditStop.BUFFS -> if (host.parts().containsKey(HomePart.BUFFS)) HomePart.BUFFS else HomePart.PARTY
         else -> null
     }
     /** a canvas save with [s]'s pose on it (restore with the count returned) */
@@ -546,6 +626,9 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
             EditStop.QUEST -> b[HomePart.QUESTS]?.let { listOf(r(it)) }
             EditStop.CAST -> listOfNotNull(b[HomePart.STRIP], b[HomePart.CAST2]).map { r(it) }
             EditStop.PARTY -> b[HomePart.PARTY]?.let { listOf(r(it)) }
+            EditStop.METER -> b[HomePart.METER]?.let { listOf(r(it)) }
+            // HOME MODULES: the Buffs module's own box, else (its line in the party list) the list's
+            EditStop.BUFFS -> (b[HomePart.BUFFS] ?: b[HomePart.PARTY])?.let { listOf(r(it)) }
             else -> null
         }
     }
@@ -579,7 +662,8 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
     enum class Corner { TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT, BOTTOM_CENTRE, FOOT_LEFT, TOP_EDGE, TOP_EDGE_RIGHT }
     /** where each widget's tag stands (clear of what it shows) */
     private val CORNERS = mapOf(EditStop.CHAT to Corner.TOP_RIGHT, EditStop.MAP to Corner.BOTTOM_LEFT, EditStop.QUEST to Corner.TOP_RIGHT,
-        EditStop.CAST to Corner.TOP_EDGE, EditStop.PARTY to Corner.TOP_RIGHT)
+        EditStop.CAST to Corner.TOP_EDGE, EditStop.PARTY to Corner.TOP_RIGHT, EditStop.METER to Corner.TOP_EDGE_RIGHT,
+        EditStop.BUFFS to Corner.TOP_EDGE_RIGHT)
 
     /** fix round 1: where [s]'s tag stands on its box [r]: the chat's and the card's top right inside a wide column, ON the frame's top
      *  edge in a narrow one (a third: the card's title and the chat's lines reach that corner there; the tag must hide nothing) */
@@ -588,6 +672,8 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         if (s == EditStop.CAST && host.model?.page?.cast?.top == true) return Corner.FOOT_LEFT
         // the party list's inside its rows' top right at any width (its top edge may be the band's foot, 8 px over it)
         if (s == EditStop.PARTY) return Corner.TOP_RIGHT
+        // the damage meter's ON its top edge at any width (its head line's words reach both its top corners: one line tall in a fight)
+        if (s == EditStop.METER || s == EditStop.BUFFS) return Corner.TOP_EDGE_RIGHT
         val at = CORNERS[s] ?: Corner.TOP_LEFT
         return if (at == Corner.TOP_RIGHT && r.width() < NARROW_TAG_W) Corner.TOP_EDGE_RIGHT else at
     }
@@ -738,11 +824,18 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         // (Top screen's preview: the band laid above the page - the page's own top)
         val top = max(bars?.bottom ?: 226f, 0f) + g
         val cardHost = if (host.model?.page?.card == HomeLayout.CardDock.ABOVE_CHAT) map else chat
-        val column = s == EditStop.CHAT || s == EditStop.MAP || s == EditStop.QUEST || s == EditStop.PARTY
+        val column = s == EditStop.CHAT || s == EditStop.MAP || s == EditStop.QUEST || s == EditStop.PARTY || s == EditStop.METER || s == EditStop.BUFFS
         val bubbleOf = if (s.pencil && s != EditStop.PARTY_PEN) bandBox(s) else null
         // the party list's over the column it is not in
         val partyHost = if (host.model?.page?.party?.column == HomeModule.MAP) chat else map
-        val hostCol = when (s) { EditStop.CHAT -> map; EditStop.MAP -> chat; EditStop.QUEST -> cardHost; EditStop.PARTY -> partyHost; else -> null }
+        // the damage meter's over the column it is not in, as the party list's
+        val meterHost = if (host.model?.page?.meter?.column == HomeModule.MAP) chat else map
+        // HOME MODULES: the Buffs module's over the map (its line in the party list or the chat's top: those are the chat's column), or
+        // over the other column from its foot
+        val buffsCol = host.model?.page?.mod(HomeLayout.ModId.BUFFS)?.dock?.column
+        val buffsHost = if (buffsCol == HomeModule.MAP) (chat ?: map) else map
+        val hostCol = when (s) { EditStop.CHAT -> map; EditStop.MAP -> chat ?: map; EditStop.QUEST -> cardHost; EditStop.PARTY -> partyHost
+            EditStop.METER -> meterHost; EditStop.BUFFS -> buffsHost; else -> null }
         val topBar = topCastBox(p)
         // the horizontal extent and the room it has vertically
         var box: RectF
@@ -987,28 +1080,86 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
 
     // ---------------------------------------------------------------- the Add tray ("+")
 
+    /**
+     * HOME MODULES: THE MODULE PICKER ("+"; the owner's picks 2026-12-01) - a kit panel over the page under the band, two columns of
+     * cards: every module but the map (HomeModules.picker), each with its small picture, its name, its state (On Home / Off Home) and
+     * its sizes. A / a tap on one Off Home brings it back lifted (HomeEditModel.pick), on one On Home the cursor goes to it; B closes
+     */
+    private fun pickerPanel(m: HomeEditModel): RectF {
+        val w = width.toFloat().takeIf { it > 0f } ?: 1240f; val h = height.toFloat().takeIf { it > 0f } ?: 935f
+        val rows = (m.picker.size + 1) / 2
+        val top = (plusBox()?.bottom ?: 180f) + 16f
+        val ph = PICK_HEAD + rows * (PICK_H + PICK_GAP) + 12f
+        return RectF(24f, top, w - 24f, minOf(h - 16f, top + ph))
+    }
     private fun trayBoxes(m: HomeEditModel): List<RectF> {
-        val w = width.toFloat(); val h = height.toFloat()
-        val n = m.removed.size
-        val bw = 520f; val bh = 84f
-        val top = h - 40f - n * (bh + 16f) - 90f
-        return (0 until n).map { i -> RectF(w / 2f - bw / 2f, top + 80f + i * (bh + 16f), w / 2f + bw / 2f, top + 80f + i * (bh + 16f) + bh) }
+        val panel = pickerPanel(m)
+        val cw = (panel.width() - 2f * 24f - PICK_GAP) / 2f
+        return m.picker.indices.map { i ->
+            val col = i % 2; val row = i / 2
+            val x = panel.left + 24f + col * (cw + PICK_GAP); val y = panel.top + PICK_HEAD + row * (PICK_H + PICK_GAP)
+            RectF(x, y, x + cw, y + PICK_H)
+        }
     }
 
     private fun drawTray(c: Canvas, m: HomeEditModel) {
         val boxes = trayBoxes(m)
         if (boxes.isEmpty()) return
-        val panel = RectF(boxes.first().left - 30f, boxes.first().top - 76f, boxes.first().right + 30f, boxes.last().bottom + 26f)
-        pFill.style = Paint.Style.FILL; pFill.color = Theme.ink; pFill.alpha = 245
+        val panel = pickerPanel(m)
+        pFill.style = Paint.Style.FILL; pFill.color = Theme.ink; pFill.alpha = 248
         c.drawRoundRect(panel, UiKit.MODULE_R, UiKit.MODULE_R, pFill)
         UiKit.module(c, panel)
-        c.drawText(Tr.t("Add"), panel.left + 24f, panel.top + 52f, titleP(40f, Theme.gold))
-        for ((i, s) in m.removed.withIndex()) {
+        c.drawText(Tr.t("Add a module"), panel.left + 24f, panel.top + 50f, titleP(38f, Theme.gold))
+        c.drawText(Tr.t("A Add   B Back"), panel.right - 24f, panel.top + 46f, bodyP(24f, Theme.textDim, align = Paint.Align.RIGHT))
+        val page = m.page
+        for ((i, e) in m.picker.withIndex()) {
             val b = boxes[i]
-            UiKit.button(c, b, if (s == EditStop.CAST) "Tap-to-cast bar" else "Quest card", UiKit.okGlyph())
-            if (i == m.sheetSel) UiKit.focus(c, b)
+            val on = HomeModules.onHome(e.stop, page)
+            pFill.color = Color.argb(230, 30, 26, 22); c.drawRoundRect(b, 10f, 10f, pFill)
+            pLine.strokeWidth = 2f; pLine.color = if (on) Theme.bronzeDim else Theme.gold; pLine.alpha = 255
+            c.drawRoundRect(b, 10f, 10f, pLine)
+            val pic = RectF(b.left + 12f, b.top + 12f, b.left + 12f + PICK_PIC, b.bottom - 12f)
+            pickerPicture(c, pic, e.stop)
+            c.drawText(Tr.t(e.name), pic.right + 16f, b.top + 40f, bodyP(30f, Theme.text))
+            c.drawText(Tr.t(if (on) "On Home" else "Off Home"), b.right - 14f, b.top + 38f, bodyP(22f, if (on) Theme.ok else Theme.gold, align = Paint.Align.RIGHT))
+            // its sizes (the new modules'), the page's own lit
+            if (e.sizes.isNotEmpty()) {
+                val cur = e.id?.let { page.mod(it)?.size }
+                var x = pic.right + 16f
+                for (z in e.sizes) {
+                    val sr = RectF(x, b.bottom - 40f, x + 40f, b.bottom - 12f)
+                    pFill.color = if (z == cur) Theme.gold else Color.argb(200, 50, 44, 36); c.drawRoundRect(sr, 6f, 6f, pFill)
+                    c.drawText(z.name, sr.centerX(), sr.bottom - 7f, bodyP(20f, if (z == cur) Theme.ink else Theme.text, align = Paint.Align.CENTER))
+                    x += 48f
+                }
+            } else {
+                c.drawText(Tr.t(if (on) "A: go to it" else "Back where it was"), pic.right + 16f, b.bottom - 18f, bodyP(20f, Theme.textDim))
+            }
+            if (i == m.sheetSel) goldBox(c, b)
         }
         trayHit.clear(); trayHit.addAll(boxes)
+    }
+    /** a module's shape in miniature for its picker card (the kit's ink and bronze; the class colours for the party list) */
+    private fun pickerPicture(c: Canvas, r: RectF, s: EditStop) {
+        pFill.style = Paint.Style.FILL; pFill.color = Color.rgb(14, 12, 10); c.drawRoundRect(r, 8f, 8f, pFill)
+        pLine.strokeWidth = 2f; pLine.color = Theme.bronze; pLine.alpha = 255; c.drawRoundRect(r, 8f, 8f, pLine)
+        fun bar(l: Float, t: Float, rr: Float, bb: Float, col: Int) { pFill.color = col; c.drawRoundRect(RectF(l, t, rr, bb), 3f, 3f, pFill) }
+        val cls = listOf(Theme.classColourOf("HUNTER"), Theme.classColourOf("WARRIOR"), Theme.classColourOf("PRIEST"))
+        val rowH = (r.height() - 20f) / 3f
+        when (s) {
+            EditStop.PARTY -> for (k in 0..2) { val t = r.top + 8f + k * (rowH + 2f)
+                bar(r.left + 8f, t, r.right - 8f, t + rowH - 2f, Color.rgb(40, 36, 30)); bar(r.left + 8f, t, r.left + 13f, t + rowH - 2f, cls[k]) }
+            EditStop.CHAT -> for (k in 0..3) { val t = r.top + 10f + k * (r.height() - 20f) / 4f
+                bar(r.left + 8f, t, r.right - 8f - (k % 3) * 18f, t + 6f, Theme.textDim) }
+            EditStop.QUEST -> { bar(r.left + 8f, r.top + 12f, r.right - 8f, r.centerY(), Color.rgb(60, 50, 30)); bar(r.left + 14f, r.top + 18f, r.left + 30f, r.centerY() - 6f, Theme.gold) }
+            EditStop.CAST -> for (k in 0..3) { val x = r.left + 8f + k * (r.width() - 16f) / 4f
+                bar(x, r.centerY() - 12f, x + (r.width() - 16f) / 4f - 4f, r.centerY() + 12f, Color.rgb(70, 90, 120)) }
+            EditStop.BUFFS -> { for (k in 0..2) { val x = r.left + 8f + k * 26f; bar(x, r.centerY() - 11f, x + 22f, r.centerY() + 11f, Color.rgb(70, 110, 150)) }
+                pLine.color = Color.rgb(200, 40, 40); pLine.strokeWidth = 3f; c.drawRect(RectF(r.right - 30f, r.centerY() - 11f, r.right - 8f, r.centerY() + 11f), pLine) }
+            EditStop.METER -> for (k in 0..2) { val t = r.top + 8f + k * (rowH + 2f)
+                bar(r.left + 8f, t, r.left + 8f + (r.width() - 16f) * (1f - k * 0.3f), t + rowH - 4f, cls[k]) }
+            else -> {}
+        }
     }
     private val trayHit = ArrayList<RectF>()
 
@@ -1383,14 +1534,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         c.drawLine(0f, 1f, g0, 1f, pLine); c.drawLine(g1, 1f, w, 1f, pLine)
         c.drawLine(0f, h - 1f, g0, h - 1f, pLine); c.drawLine(g1, h - 1f, w, h - 1f, pLine)
         val r = ribbon(w)
-        if (m.plusShown) {
-            pLine.strokeWidth = 2f; pLine.alpha = 255
-            pFill.color = Theme.raised; c.drawRoundRect(r.plus, 6f, 6f, pFill)
-            pLine.color = if (m.cursor == EditStop.PLUS) Theme.gold else Theme.bronze; c.drawRoundRect(r.plus, 6f, 6f, pLine)
-            val pp = bodyP(30f, Theme.gold, align = Paint.Align.CENTER)
-            c.drawText("+", r.plus.centerX(), h / 2f - (pp.ascent() + pp.descent()) / 2f, pp)
-            if (m.cursor == EditStop.PLUS && m.sheet == null) UiKit.focus(c, r.plus)
-        }
+        // (HOME MODULES: "+" left the ribbon for the band's left corner - drawCorners)
         drawDone(c, r.done, h, doneGlyph(m))
         if (m.cursor == EditStop.DONE && m.menu == null && m.sheet == null && m.lifted == null) UiKit.focus(c, r.done)
         if (fightToggle()) {
@@ -1449,6 +1593,8 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
             // fix round 3: a stepper row (the Map's Zoom out / in) changes with Left / Right only: the D-pad's glyph, never A's
             m.menu != null && row == MenuRow.Kind.STEP -> listOf(DPAD to "Change", b to "Back")
             m.menu != null -> listOf(a to "Change", b to "Back")
+            // HOME MODULES: a lifted widget over the trash - A drops it there (off Home), B takes it back off
+            m.lifted != null && m.overTrash -> listOf(a to "Remove", b to "Back")
             // feat/extras-polish: a lifted extra moves along its row as a room does along the bar
             m.lifted == EditStop.ROOMS || m.lifted == EditStop.EXTRAS -> listOf(DPAD to "Move", a to "Drop", b to "Put back")
             // a room is an app: A carries it, X hides it (Settings stays); the "+" spot: A its tray
@@ -1468,11 +1614,13 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
             m.cursor == EditStop.EXTRAS -> listOf(x to "Hide")
             // at the top level B is Done: the Done button wears its glyph (no "Done" hint beside it)
             m.cursor == EditStop.PLUS -> listOf(a to "Add")
+            // HOME MODULES: the trash is a drop target (lift a widget, carry it Up onto it)
+            m.cursor == EditStop.TRASH -> emptyList()
             // Done as a stop: A is Done (its button says so), X Discard
             m.cursor == EditStop.DONE -> listOf(x to "Discard")
             m.cursor == EditStop.DIVIDER -> listOf(DPAD to "Width")
-            // the party list has no size (its rows are Party mode's)
-            m.cursor == EditStop.PARTY -> listOf(a to "Move", x to "Options")
+            // the party list has no size (its rows are Party mode's), nor has the damage meter (its rows are the fight's)
+            m.cursor == EditStop.PARTY || m.cursor == EditStop.METER -> listOf(a to "Move", x to "Options")
             // edit tabs: the bar has no sizes - Y flips a fight tab's Slots (Grow / Same size), nothing on Out of combat
             m.cursor == EditStop.CAST && !m.tab.fight -> listOf(a to "Move", x to "Options")
             m.cursor == EditStop.CAST -> listOf(a to "Move", x to "Options", y to "Slots")
@@ -1593,7 +1741,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         if (!up) doneSlid = false
         if (!up && (y < 0f || y > Strip.TRACKS + Strip.RIBBON_SLOP)) return false
         val onDone = r.doneHit.contains(x, y)
-        val onPlus = m.plusShown && r.plusHit.contains(x, y)
+        val onPlus = false                                                 // (HOME MODULES: "+" is in the band's corner now)
         val onFight = fightToggle() && r.fightHit.contains(x, y)
         if (!up) {
             if (onDone) { doneDown = true; host.holdDone(true); invalidate(); return true }
@@ -1967,8 +2115,14 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
             if (i < 0) m.closeSheet()
             else if (m.sheet == HomeEditModel.Sheet.ROOMS) host.run(m.unhideRoom(m.hiddenRooms.getOrNull(i)))
             else if (m.sheet == HomeEditModel.Sheet.EXTRAS) host.run(m.unhideExtra(m.extrasOff.getOrNull(i)))
-            else host.run(m.addBack(m.removed.getOrNull(i)))
+            else { m.trayPick(i); host.run(m.pick(m.picker.getOrNull(i)?.stop)) }
             return
+        }
+        // HOME MODULES: "+" in the band's left corner opens the picker (the trash is a drop target: a tap only puts the cursor there) -
+        // a finger ON them (the pencils' grown boxes beside them keep theirs)
+        if (m.menu == null) {
+            plusBox()?.let { r -> if (r.contains(x, y)) { host.run(m.tap(EditStop.PLUS)); invalidate(); return } }
+            trashBox()?.let { r -> if (r.contains(x, y)) { host.run(m.tap(EditStop.TRASH)); invalidate(); return } }
         }
         // PARTY SIZING: the party list's pencil opens (or closes) its bubble
         val pensOk = m.menu == null || m.menu!!.pencil
@@ -2023,7 +2177,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
 
     companion object {
         /** the stops a finger finds, first first (the riders over the modules; the band's pieces before them all: [bandAt]) */
-        private val TOUCH_ORDER = listOf(EditStop.QUEST, EditStop.CAST, EditStop.PARTY, EditStop.CHAT, EditStop.MAP)
+        private val TOUCH_ORDER = listOf(EditStop.QUEST, EditStop.CAST, EditStop.BUFFS, EditStop.PARTY, EditStop.METER, EditStop.CHAT, EditStop.MAP)
         /** EDIT TABS: the tab row's height over Home's frame (the page zoomed out under it), its tabs' place and size */
         const val TAB_ROW = 76f
         const val TAB_TOP = 6f
@@ -2063,6 +2217,14 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         /** a column narrower than this (a third of the page: ~400 px) puts the chat's / the card's tag on the frame's top edge */
         const val NARROW_TAG_W = 520f
         const val HANDLE_W = 18f
+        /** HOME MODULES: "+" and the trash in the band's corners: their square, and the least room they need */
+        const val CORNER = 124f
+        const val CORNER_MIN = 72f
+        /** the module picker's head, cards and pictures */
+        const val PICK_HEAD = 72f
+        const val PICK_H = 104f
+        const val PICK_GAP = 14f
+        const val PICK_PIC = 110f
         const val HANDLE_H = 92f
         const val CHIP_R = 26f
         const val MENU_HEAD = 92f

@@ -37,7 +37,9 @@ class HomeEditBandTest {
             val top = minOf(c.t, mp.t)
             out[EditStop.DIVIDER] = B(x - 2f, top, x + 2f, top + 40f)
         }
-        if (m.plusShown) out[EditStop.PLUS] = B(14f, 937f, 60f, 967f)
+        // HOME MODULES: "+" and the trash in the band's empty corners (the owner's pick 2026-12-01)
+        if (m.plusShown) out[EditStop.PLUS] = B(24f, 40f, 148f, 164f)
+        out[EditStop.TRASH] = B(1092f, 40f, 1216f, 164f)
         if (m.tab == HomeTab.PARTY) out[EditStop.FIGHT] = B(426f, 937f, 536f, 967f)   // the Party mode tab's alone (edit tabs)
         out[EditStop.DONE] = B(1080f, 937f, 1230f, 967f)
         val shared = !m.tab.fight                                            // (edit tabs: the shared pieces sit still on the fight tabs)
@@ -70,7 +72,11 @@ class HomeEditBandTest {
         assertEquals("the 1518 stops keep their keys", listOf(2, 3, 4, 5, 6, HomeEditMotion.PARTY, 7, 8, 13),
             EditStop.values().take(9).map { it.key })
         assertEquals(EditStop.values().size, EditStop.values().map { it.key }.toSet().size)
-        assertTrue("every key under the rooms'", EditStop.values().all { it.key < HomeEditMotion.roomKey(0) })
+        // (every key under the rooms' is taken: the damage meter's - a player, 2026-11-08 - is its own after the extras' "+")
+        assertTrue("every key under the rooms' but the damage meter's, the Buffs module's and the trash's",
+            EditStop.values().filter { it != EditStop.METER && it != EditStop.BUFFS && it != EditStop.TRASH }.all { it.key < HomeEditMotion.roomKey(0) })
+        assertTrue(listOf(HomeEditMotion.BUFFS, HomeEditMotion.TRASH).all { it in (HomeEditMotion.PLUS_EXTRA + 1) until HomeEditMotion.KEYS })
+        assertTrue("the damage meter's key is no room's and no extra's", HomeEditMotion.METER in (HomeEditMotion.PLUS_EXTRA + 1) until HomeEditMotion.KEYS)
         assertTrue("nothing on the band moves or is removed", band.none { it.movable || it.removable } && !EditStop.FIGHT.movable)
         // (party sizing, 2026-11-23: the party list's own pencil too - no band piece)
         assertEquals(setOf(EditStop.PAD_PEN, EditStop.FACE_PEN, EditStop.FIGHT_PEN, EditStop.PARTY_PEN), EditStop.values().filter { it.pencil }.toSet())
@@ -92,7 +98,10 @@ class HomeEditBandTest {
         assertEquals("feat/extras-polish: the gold line first (the chip's, over the row)", "gold", m.extra)
         m.press("PADDRIGHT", "PADDRIGHT", "PADDRIGHT", "PADDRIGHT", "PADDRIGHT"); assertEquals(EditStop.EXTRAS, m.cursor); assertEquals("pet", m.extra)
         m.press("PADDRIGHT"); assertEquals(EditStop.FACE_PEN, m.cursor)
-        m.press("PADDRIGHT"); assertEquals("no wrap", EditStop.FACE_PEN, m.cursor)
+        // HOME MODULES: the trash past the face buttons' pencil (the band's right corner), then no wrap
+        m.press("PADDRIGHT"); assertEquals(EditStop.TRASH, m.cursor)
+        m.press("PADDRIGHT"); assertEquals("no wrap", EditStop.TRASH, m.cursor)
+        m.press("PADDLEFT"); assertEquals(EditStop.FACE_PEN, m.cursor)
         m.press("PADDLEFT"); assertEquals(EditStop.EXTRAS, m.cursor); assertEquals("from the right: the last", "pet", m.extra)
         m.press("PADDUP"); assertEquals("Up on the band: nothing", EditStop.EXTRAS, m.cursor)
         m.press("PADDDOWN"); assertFalse("Down: the page", m.cursor.band)
@@ -117,19 +126,19 @@ class HomeEditBandTest {
 
     /** the ribbon's row: "+" <-> Fight <-> Done; Up from the room bar is Fight, Down from Fight the room bar, Left from Done is Fight */
     @Test fun theRibbonRowWalksPlusFightDone() {
-        val m = party(classic.copy(card = HomeLayout.CardDock.OFF), start = EditStop.PLUS)
+        // HOME MODULES: "+" left the ribbon for the band's left corner - the ribbon's row is Fight <-> Done
+        val m = party(classic.copy(card = HomeLayout.CardDock.OFF), start = EditStop.FIGHT)
         assertTrue(m.plusShown)
-        m.press("PADDRIGHT"); assertEquals(EditStop.FIGHT, m.cursor)
         m.press("PADDRIGHT"); assertEquals(EditStop.DONE, m.cursor)
         m.press("PADDLEFT"); assertEquals(EditStop.FIGHT, m.cursor)
-        m.press("PADDLEFT"); assertEquals(EditStop.PLUS, m.cursor)
+        m.press("PADDLEFT"); assertEquals("nothing left of Fight on the ribbon", EditStop.FIGHT, m.cursor)
         // (edit tabs: the room bar sits still on the Party mode tab - Up from Fight goes to the page)
         m.press("PADDRIGHT", "PADDUP"); assertFalse("Up from Fight: the page", m.cursor == EditStop.FIGHT || m.cursor == EditStop.ROOMS)
         val d = model(start = EditStop.DONE)
         d.press("PADDDOWN"); assertEquals("Done + Down: the room bar's end", EditStop.ROOMS, d.cursor)
-        // (edit tabs: no Fight toggle on Out of combat - "+" goes straight to Done along the ribbon)
+        // (HOME MODULES: from "+" Right walks the band's row - the D-pad's pencil)
         val o = model(classic.copy(card = HomeLayout.CardDock.OFF), start = EditStop.PLUS)
-        o.press("PADDRIGHT"); assertEquals(EditStop.DONE, o.cursor)
+        o.press("PADDRIGHT"); assertEquals(EditStop.PAD_PEN, o.cursor)
     }
 
     /** A on a pencil (or X) opens its bubble with Settings' rows; the toolbar's talk rows only while it is on; Top screen cannot be picked
@@ -342,9 +351,10 @@ class HomeEditBandTest {
             val m = party(l, start = EditStop.FIGHT)
             m.press("PAD1")                                                     // the preview on
             assertTrue(m.fightPreview)
-            m.press("PADDLEFT"); assertEquals("$w: Left from Fight to the plus", EditStop.PLUS, m.cursor)
+            // (HOME MODULES: "+" is the band's left corner now - A on it opens the module picker)
+            m.startOn(EditStop.PLUS, false)
             m.press("PAD1"); assertEquals(HomeEditModel.Sheet.ADD, m.sheet)
-            val sel = m.removed.indexOf(w); assertTrue(sel >= 0)
+            val sel = m.picker.indexOfFirst { it.stop == w }; assertTrue(sel >= 0)
             repeat(sel) { m.press("PADDDOWN") }
             m.press("PAD1")
             assertNull(m.sheet)

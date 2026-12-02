@@ -78,7 +78,7 @@ class HomeView(
     /** the controller layout has come at least once: until then the Cast view says "Waiting" where the clock would stand */
     private var barsSeen = false
 
-    private enum class Part { BARS, QUESTS, CHAT, PARTY, MAP, AURAS, STRIP, CHAT_FULL, CAST2, FIGHT_CAST }
+    private enum class Part { BARS, QUESTS, CHAT, PARTY, MAP, AURAS, STRIP, CHAT_FULL, CAST2, FIGHT_CAST, METER, BUFFS }
 
     private val questPane = QuestPane(context)
     private val chatPane = ChatPane(context)
@@ -93,6 +93,13 @@ class HomeView(
     val partyMenu = PartyMenuView(context)
     /** the target radial's More: the target's whole menu as a list, in the party menu's place (TargetRadialView drives it) */
     val targetMenu = PartyMenuView(context, emptySet())
+    /** HOME'S DAMAGE METER (a player, 2026-11-08): the Character add-on's `dmeter` document, a widget at the foot of the chat's or the
+     *  map's column (HomeLayout.meter; Settings > Bottom screen > Home's "Damage meter" switches it, off by default) */
+    private val meter = DamageMeterLive()
+    private val meterView = DamageMeterView(context, meter)
+    /** HOME MODULES (the owner, test build 1550): the Buffs module of its own, or its line across the chat's top (in the party list it is
+     *  the list's own line: PartyModuleView.buffLine) */
+    private val buffsView = BuffsModuleView(context)
     /**
      * THE CHAT'S GLIDE (b-chat-slide; the user's pick: chat going full screen should move like the map's morph). The full chat is laid
      * out ONCE at its full size and its box glides between the chat pane's place and the frame, as the map's does: a rounded window
@@ -125,7 +132,7 @@ class HomeView(
     // CLOSE is added last, so it is drawn above the module it closes
     private val views: Map<Part, View> = linkedMapOf(
         Part.BARS to barsSlot, Part.QUESTS to questPane, Part.CHAT to chatPane, Part.PARTY to partyView, Part.MAP to mapSlot,
-        Part.AURAS to auraPane, Part.STRIP to castStrip, Part.CAST2 to castStrip2, Part.CHAT_FULL to chatSlot,
+        Part.AURAS to auraPane, Part.METER to meterView, Part.BUFFS to buffsView, Part.STRIP to castStrip, Part.CAST2 to castStrip2, Part.CHAT_FULL to chatSlot,
         Part.FIGHT_CAST to fightStrip,
     )
 
@@ -164,18 +171,21 @@ class HomeView(
         else if (lent(castView) && castView.swingOn != HomeSettings.swingTimer)
             castView.swingOn = HomeSettings.swingTimer                                     // p-swing-timer: switched in a fight
         else if (laidGrow != HomeSettings.combatGrow) { laidGrow = HomeSettings.combatGrow; shown?.let { if (it.takeover) apply(it, animate = isShown) } }
+        // the damage meter switched on / off or folded (Settings, its menu in Edit Home, a tap on it): its column shared out again (on
+        // its own, after the chain above: a lay there already took the meter's height)
+        if (meterWanted() != laidMeterH) shown?.let { if (it.full == null || it.takeover) apply(it, animate = isShown) }
+        meterView.invalidate()
         invalidate()                                                     // r20: a clock extra switched on / off
-        partyView.invalidate(); auraPane.invalidate()                    // HUNTER PET BUFFS: the switch moves the buffs
+        partyView.invalidate(); auraPane.invalidate(); buffsView.invalidate()
     }
 
     /**
-     * HUNTER PET BUFFS (the user, 2026-11-30, a hunter: "in the middle between the hunter and the pet put the buffs that are currently
-     * in the map"): the buffs stand between you and your pet NOW - the switch on (HomeSettings.petBuffs), a hunter with a live pet out
-     * (PartyLayout.petBuffs), the party module on Home's page (not single mode's dock). Then the small map leaves out its buff row (the
-     * debuffs stay); else everything as before.
+     * HOME MODULES (the owner's picks 2026-12-01): the Buffs module is on Home's page NOW - its own box laid (a column's foot or the
+     * chat's top line), or its line in the party list (the list laid, not single mode's dock). Then the small map draws no buff or
+     * debuff row (the module has them both); the module elsewhere or off Home: the map's rows as before.
      */
-    fun petBuffsHere(): Boolean = PARTY_MODULE && PartyLayout.petBuffs(party.party, HomeSettings.petBuffs) && !partyView.dockGround &&
-        partyView.visibility == View.VISIBLE && now.containsKey(Part.PARTY)
+    fun buffsElsewhere(): Boolean = now.containsKey(Part.BUFFS) ||
+        (partyView.buffLine > 0f && !partyView.dockGround && partyView.visibility == View.VISIBLE && now.containsKey(Part.PARTY))
 
     /** the rest of the constructor's init (after the static listeners), in the same order as before */
     private fun homeInitRest() {
@@ -189,10 +199,13 @@ class HomeView(
         partyView.onCellTap = { i -> onPartyCell?.invoke(i) }
         partyView.onCellLong = { i -> onPartyLong?.invoke(i) }
         partyView.onTag = { on -> onPartyTag?.invoke(on) }
-        // HUNTER PET BUFFS (the user, 2026-11-30): the small map's buff row between a hunter and their pet; a tap opens the map's list
+        // HOME MODULES: the Buffs module's line in the party list and its own view - a tap opens the map's list on that aura
         partyView.auras = auras
-        partyView.buffsHere = { petBuffsHere() }
-        partyView.onBuffTap = { k -> auraPane.show(false, k) }
+        partyView.onBuffTap = { debuff, k -> auraPane.show(debuff, k) }
+        buffsView.auras = auras
+        buffsView.onTap = { debuff, k -> auraPane.show(debuff, k) }
+        meterView.onTap = { meterTap() }
+        meterView.folded = { HomeSettings.meterMin }
         // the card's CONTENT is the map's (its focus, its default focus): a change there re-lays Home when the card comes or goes
         // (p-card-invisible: it only redrew, and a pane laid without a card stayed GONE until a later quests document)
         mapView.onShownFocusChanged = { questPane.invalidate(); cardCheck("focus") }
@@ -1991,7 +2004,45 @@ class HomeView(
 
     /** character's `auras` document (a1): the player's buffs, debuffs and weapon enchants */
     fun onAuras(msg: JSONObject, current: Boolean) {
-        if (auras.update(msg, current, System.currentTimeMillis())) { auraPane.invalidate(); partyView.invalidate() }
+        if (auras.update(msg, current, System.currentTimeMillis())) { auraPane.invalidate(); partyView.invalidate(); buffsView.invalidate() }
+    }
+
+    // ---------------------------------------------------------------- THE DAMAGE METER (a player, 2026-11-08)
+
+    /** the meter's wanted height now ([DamageMeter.wanted]: 0 = no module - switched off, or nothing in the game's meter yet; Edit Home
+     *  lays its one line at the least) */
+    private fun meterWanted(): Float {
+        // HOME MODULES: on Home while the page has it ("+" adds it, the trash takes it); its size caps its rows (S: its one line)
+        val m = layoutNow().mod(HomeLayout.ModId.METER) ?: return 0f
+        return DamageMeter.wanted(true, meter.doc, meter.page, HomeSettings.meterMin || m.size == HomeLayout.ModSize.S, editLive(),
+            HomeModules.meterRows(m.size))
+    }
+    /** the height the last placing was made for (a document that keeps it only redraws the module) */
+    private var laidMeterH = 0f
+
+    /** the Character add-on's `dmeter` document (the block at the end of its Auras.lua): re-placed when the module's size changed,
+     *  else redrawn. A replayed fight line is not taken ([DamageMeterLive]), a replayed result is */
+    fun onDamageMeter(msg: JSONObject, current: Boolean) {
+        val was = meter.doc?.state
+        if (!meter.note(msg, current)) return
+        // each change of state once in the log (never a name): the device check reads "fight", "done", "off (api)" here
+        meter.doc?.let { d -> if (d.state != was) Log.i(TAG, "damage meter: ${d.state.name.lowercase()}${d.why?.let { " ($it)" } ?: ""}" +
+            " ${d.v}${if (d.hidden > 0) ", ${d.hidden} hidden" else ""}") }
+        meterChanged()
+    }
+
+    private fun meterChanged() {
+        // only where the module is placed (not under a module full screen: its close places it)
+        if (shown != null && meterWanted() != laidMeterH && (flow.full == null || flow.takeover)) changed()
+        meterView.invalidate()
+    }
+
+    /** a tap on the meter: Damage -> Healing (when someone healed) -> folded -> Damage ([DamageMeter.next]); the app's view only */
+    private fun meterTap() {
+        val (page, folded) = DamageMeter.next(meter.doc, meter.page, HomeSettings.meterMin)
+        meter.page = page
+        HomeSettings.meterMin = folded                 // kept across restarts, as the quest card's fold (its listener re-lays Home)
+        meterChanged()
     }
 
     /** character's `auraack`: the pick's ok fires the cancel tap; a refusal says why */
@@ -2385,8 +2436,16 @@ class HomeView(
     private fun places(s: HomeScreen, w: Float, h: Float): Map<Part, RectF> {
         val l = layoutNow(s)
         placedRec = l                                                        // feat/top-castbar: the record [apply]'s line rule reads
+        // HOME MODULES: the Buffs module's look for this page (the party list's line, its own module's lines, the chat's top line)
+        val bm = HomeLayoutSolver.chatless(l).mod(HomeLayout.ModId.BUFFS)
+        partyView.buffLine = if (bm?.dock == HomeLayout.ModDock.IN_PARTY) PartyLayout.LINE else 0f
+        buffsView.lines = bm?.let { if (it.dock == HomeLayout.ModDock.IN_CHAT) 1 else HomeModules.buffsLines(it.size) } ?: 2
+        buffsView.inChat = bm?.dock == HomeLayout.ModDock.IN_CHAT
+        buffsView.editing = edit != null
         val full = s.full != null && !s.takeover
         var partyIn: HomeLayoutSolver.Party? = null
+        // the damage meter's wanted height (none under a module full screen: its close lays it again)
+        val meterH = if (full) 0f else meterWanted().also { laidMeterH = it }
         if (!full) {
             laidCardH = cardHeight()
             laidOverMap = cardOverMap()
@@ -2406,7 +2465,9 @@ class HomeView(
         val r = HomeLayoutSolver.places(l, HomeLayoutSolver.State(w, h, UiKit.MODULE_GAP, full = s.full, takeover = s.takeover || previewTakeover(),
             card = homeCard() != null, cardH = laidCardH.coerceAtLeast(0f), auraOpen = auraPane.open != null, party = partyIn,
             partyOn = partyLaidOn(), castHidden = !full && castHiddenNow(), partyFight = partyFightNow() || previewPartyFight(),
-            keepBand = editKeepBand()))
+            keepBand = editKeepBand(), meter = meterH))
+        // HOME MODULES: the party list's buff line as the solver laid it (none where the page had no room for it)
+        if (!full) partyView.buffLine = r.partyLine
         placedAway = !full && r.away
         placedEmptyBand = if (full) null else r.emptyBand
         laidPartyPen = editPartyLook()
@@ -3691,6 +3752,7 @@ class HomeView(
         }
         override fun poke() = editKick()
         override fun solve(l: HomeLayout): Map<HomePart, HomeLayoutSolver.Box> = solveFor(l)
+        override fun buffsLine(): RectF? = if (now.containsKey(Part.BUFFS)) null else buffsBox()
         override val geo: HomeEditModel.Geo get() = editGeo
         override fun run(fx: List<HomeEditModel.Fx>) = editRun(fx)
         override fun menuRows(s: EditStop): List<MenuRow> = editMenuRows(s)
@@ -3817,6 +3879,9 @@ class HomeView(
             editBand()
             return m.extraRow.mapNotNull { bandCells[it]?.centerX() }
         }
+        // HOME MODULES: the trash's drop zone (the band's right corner) and a laid part's box (the Buffs module's drag)
+        override fun trash(): HomeLayoutSolver.Box? = editView.trashBox()?.let { HomeLayoutSolver.Box(it.left, it.top, it.right, it.bottom) }
+        override fun part(p: HomePart): HomeLayoutSolver.Box? = PART_OF[p]?.let { now[it] }?.let { HomeLayoutSolver.Box(it.left, it.top, it.right, it.bottom) }
     }
 
     /** the page's state now, as [places] hands it to the solver (for a drop well and a drop's check) */
@@ -3827,7 +3892,7 @@ class HomeView(
         return HomeLayoutSolver.State(width.toFloat(), frameH, UiKit.MODULE_GAP, takeover = flow.takeover || previewTakeover(),
             card = homeCard() != null, cardH = laidCardH.coerceAtLeast(0f), auraOpen = auraPane.open != null, party = partyIn,
             partyOn = partyLaidOn(), castHidden = castHiddenNow(), partyFight = partyFightNow() || previewPartyFight(),
-            keepBand = editKeepBand())
+            keepBand = editKeepBand(), meter = meterWanted())
     }
     private fun solveFor(l: HomeLayout): Map<HomePart, HomeLayoutSolver.Box> =
         HomeLayoutSolver.places(HomeLayoutRules.shown(l.copy(rest = flow.rest)), solveState(l)).boxes
@@ -3848,6 +3913,7 @@ class HomeView(
             castShowInFight = CastStripModel.showOf(HomeSettings.castBarCombat), castParty = HomeSettings.castBarPartyShow,
             toolbarOn = d?.want == true, toolbarAvail = d?.colOn != null, rest = HomeSettings.rest, rankBadges = HomeSettings.rankBadges,
             fightBand = HomeSettings.fightBand, swing = HomeSettings.swingTimer, ct = d?.ct, fightCast = HomeSettings.fightCast, cc = d?.cc,
+            meter = true, meterFolded = HomeSettings.meterMin,
             fightPreview = edit?.fightPreview == true)
     }
     private fun editMenuRows(s: EditStop): List<MenuRow> {
@@ -3882,6 +3948,8 @@ class HomeView(
         Log.i(TAG, "home edit: open on ${start.name.lowercase()}${if (lift) " (lifted)" else ""}, ${HomeLayoutJson.json(saved)}")
         editMotionStart(start)
         editRun(m.startOn(start, lift))
+        // the damage meter's stand-in (DamageMeter.wanted: one line at the least while editing) comes with edit mode
+        if (laidMeterH != meterWanted()) editRelay(Motion.MODULE_OPEN)
         liveDraft = m.draft
         onEditChanged?.invoke(true)
         onEditLive?.invoke(true)
@@ -4227,6 +4295,8 @@ class HomeView(
                 editRoomBarSync()                                           // (the D-pad's pictures: that tab's sides - HomeTab.dpadPreview)
                 editRelay(Motion.MODULE_OPEN, force = true)
             }
+            // HOME MODULES: the lifted widget over the trash or back off it (the bin's lid; the chrome redraws)
+            is HomeEditModel.Fx.Trash -> Log.i(TAG, "home edit: over the trash ${f.on}")
         }
         m?.let { m2 -> if (m2.drag != null) { editUi.removeCallbacks(dragTick); editUi.postDelayed(dragTick, HomeEditModel.HOVER_MS + 4L) } }
         m?.let { editPersist(it) }                                        // 1518: a settled change is saved as it is made
@@ -4259,7 +4329,7 @@ class HomeView(
         val c = stopBox(s) ?: return null
         val cx = c.centerX(); val cy = c.centerY()
         val pts = ArrayList<Triple<Int, Float, Float>>()
-        for (k in listOf(EditStop.CHAT, EditStop.MAP, EditStop.QUEST, EditStop.CAST, EditStop.PARTY))
+        for (k in listOf(EditStop.CHAT, EditStop.MAP, EditStop.QUEST, EditStop.CAST, EditStop.PARTY, EditStop.METER, EditStop.BUFFS))
             stopBox(k)?.let { pts += Triple(k.key, it.centerX(), it.centerY()) }
         val bar = roomBar
         val xs = bar?.slotCentres().orEmpty()
@@ -4276,14 +4346,25 @@ class HomeView(
         EditStop.CHAT -> now[Part.CHAT]; EditStop.MAP -> now[Part.MAP]; EditStop.QUEST -> now[Part.QUESTS]
         EditStop.CAST -> now[Part.STRIP] ?: now[Part.CAST2]
         EditStop.PARTY -> now[Part.PARTY]
+        EditStop.METER -> now[Part.METER]
+        EditStop.BUFFS -> buffsBox()
         EditStop.DIVIDER -> editView.dividerBox()
         else -> null
     }
     /** the part whose pose [s]'s chrome is drawn through (HomeEditView.poseOf's) */
     private fun stopPart(s: EditStop): Part? = when (s) {
         EditStop.CHAT -> Part.CHAT; EditStop.MAP -> Part.MAP; EditStop.QUEST -> Part.QUESTS
-        EditStop.CAST -> Part.STRIP; EditStop.PARTY -> Part.PARTY
+        EditStop.CAST -> Part.STRIP; EditStop.PARTY -> Part.PARTY; EditStop.METER -> Part.METER
+        EditStop.BUFFS -> if (now.containsKey(Part.BUFFS)) Part.BUFFS else Part.PARTY
         else -> null
+    }
+    /** HOME MODULES: the Buffs module's box now - its own view's, or its line in the party list (Home's px) */
+    private fun buffsBox(): RectF? {
+        now[Part.BUFFS]?.let { return it }
+        val pb = now[Part.PARTY] ?: return null
+        if (partyView.buffLine <= 0f) return null
+        val z = partyView.module().buffs ?: return null
+        return RectF(pb.left + z.l, pb.top + PartyModuleView.RISE + z.t, pb.left + z.r, pb.top + PartyModuleView.RISE + z.b)
     }
     /** [s]'s whole pose now (HomeEditView draws its chrome through it: the scale, the turn, the move, the finger's carry) into [out];
      *  its scale is the return (1 = none) */
@@ -4408,6 +4489,8 @@ class HomeView(
         Part.PARTY -> HomeEditMotion.PARTY
         Part.CHAT_FULL -> -1
         Part.FIGHT_CAST -> -1                                             // the fight strip: no widget (the band's line, laid by the fight)
+        Part.METER -> HomeEditMotion.METER
+        Part.BUFFS -> HomeEditMotion.BUFFS
     }
     /** the box [p]'s pose turns about (its key's widget: the map for its riders, both halves for a Split bar) into [out] */
     private fun ownerBox(p: Part, out: RectF): Boolean {
@@ -4521,6 +4604,8 @@ class HomeView(
     private fun editPress(key: String, k: Int) {
         when (key) {
             HomeEditModel.K_FOLD -> { HomeSettings.questMin = if (k < 0) !HomeSettings.questMin else k == 0; changed() }
+            // the damage meter's fold (its listener lays Home again: homeSettingsChanged)
+            HomeEditModel.K_METER_FOLD -> HomeSettings.meterMin = k == 0
             HomeEditModel.K_CAST_FIGHT -> HomeSettings.castBarCombat = if (k == 0) CastStripModel.Combat.STAY else CastStripModel.Combat.HIDE
             HomeEditModel.K_CAST_PARTY -> HomeSettings.castBarPartyShow = k == 0
             else -> onEditPress?.invoke(key, k) ?: BottomTiles.press("", key, k, BottomTiles.Env(padMap?.dpad, GameUi.character)) { }
@@ -4552,7 +4637,7 @@ class HomeView(
     }
     /** what [places] laid besides the record: the card's height, the bar's side (a settle lays these again) */
     private fun laidChanged(): Boolean = laidSide != castSideNow() || (layoutNow().cast == HomeLayout.CastDock.SPLIT) != laidSplit ||
-        layoutNow().cast.top != laidTop
+        layoutNow().cast.top != laidTop || laidMeterH != meterWanted()
 
     /** refused (a fight, a dimmed choice): the widget's edge red for FLASH_MS, nothing else */
     private fun editRefuse(s: EditStop?) {
@@ -4675,7 +4760,8 @@ class HomeView(
     }
     private fun baseOf(s: EditStop): RectF? = when (s) {
         EditStop.CHAT -> now[Part.CHAT]; EditStop.MAP -> now[Part.MAP]; EditStop.QUEST -> now[Part.QUESTS]
-        EditStop.CAST -> now[Part.STRIP]; EditStop.PARTY -> now[Part.PARTY]; else -> null
+        EditStop.CAST -> now[Part.STRIP]; EditStop.PARTY -> now[Part.PARTY]; EditStop.METER -> now[Part.METER]
+        EditStop.BUFFS -> now[Part.BUFFS]; else -> null
     }
     /** the parts a widget moves with it (the map takes its buffs and the card over it) */
     private fun partOf(s: EditStop, p: Part): Boolean = when (s) {
@@ -4684,6 +4770,8 @@ class HomeView(
         EditStop.QUEST -> p == Part.QUESTS
         EditStop.CAST -> p == Part.STRIP || p == Part.CAST2
         EditStop.PARTY -> p == Part.PARTY
+        EditStop.METER -> p == Part.METER
+        EditStop.BUFFS -> p == Part.BUFFS
         else -> false
     }
 
@@ -5704,9 +5792,10 @@ class HomeView(
             cells.clear()
             // b128 (UI Art's check of the open list): the other kind's row lies under the open list's see-through plate, so it is
             // not drawn meanwhile (a dark square showed through the list's corner)
-            // HUNTER PET BUFFS: the buff row stands between the hunter and the pet instead (petBuffsHere)
-            if (nb > 0 && open != true && !petBuffsHere()) auraRow(c, auras.shownBuffs, false, buffTop(), w - 12f, buffBox, now)
-            if (nd > 0 && open != false) auraRow(c, auras.shownDebuffs, true, h - 4f, (if (zoomOut.isEmpty) w - 4f else zoomOut.left) - 12f, debuffBox, now)
+            // HOME MODULES: the Buffs module on the page has them both (buffsElsewhere): the map draws neither row
+            val away = buffsElsewhere()
+            if (nb > 0 && open != true && !away) auraRow(c, auras.shownBuffs, false, buffTop(), w - 12f, buffBox, now)
+            if (nd > 0 && open != false && !away) auraRow(c, auras.shownDebuffs, true, h - 4f, (if (zoomOut.isEmpty) w - 4f else zoomOut.left) - 12f, debuffBox, now)
             if (open == null) warning(c, if (buffBox.isEmpty) buffTop() else buffBox.bottom, if (debuffBox.isEmpty) h - 4f else debuffBox.top)
             val which = open ?: return
             list(c, which, w, h, now)
@@ -6001,7 +6090,8 @@ class HomeView(
                 val under = maxOf(buffBox.bottom, debuffBox.bottom, FULL_TOP) + 10f
                 panel.set(w - FULL_LIST_W, under, w - 16f, h - 16f)
             } else
-            panel.set(4f, if (debuff) BTN_TOP else if (buffBox.isEmpty) buffTop() else buffBox.bottom + 6f, w - 4f, if (debuff) debuffBox.top - 6f else h - 4f)
+            panel.set(4f, if (debuff) BTN_TOP else if (buffBox.isEmpty) buffTop() else buffBox.bottom + 6f, w - 4f,
+                if (debuff && !debuffBox.isEmpty) debuffBox.top - 6f else h - 4f)     // (HOME MODULES: no debuff row on the map - the list to the foot)
             if (panel.height() < MIN_PANEL) { if (debuff) panel.top = panel.bottom - MIN_PANEL else panel.bottom = panel.top + MIN_PANEL }
             val inner = UiKit.menu(c, panel, solid = fullMap())        // b129 (UI Art): nothing of the map shows through in the open module
             val shown = if (debuff) auras.shownDebuffs else auras.shownBuffs

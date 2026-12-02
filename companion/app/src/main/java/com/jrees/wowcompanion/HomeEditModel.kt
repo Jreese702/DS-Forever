@@ -62,15 +62,29 @@ enum class EditStop {
      *  party list's own pencil, on its far corner from the Select tab (still, no wiggle: the top bar's pencils' look) - its speech
      *  bubble holds Grows, Size in fights and the preview (Rest / Fight; the page lays the list as Party mode
      *  does while the bubble is open: HomeView.editPartyLook). A stop while the party list is on Home, in the fight preview too */
-    PARTY_PEN;
+    PARTY_PEN,
+    /** HOME'S DAMAGE METER (a player, 2026-11-08): a widget like the party list - A lifts it, Left / Right carry it to the foot of the
+     *  chat's or the map's column (HomeLayout.meter, each tab's own), A drops, B puts it back; a finger drags it; X its menu (Place,
+     *  Folded, Size). HOME MODULES (the owner's picks 2026-12-01): its presence is the page's (HomeLayout.mods) - "+" adds it, the trash
+     *  takes it; Edit Home lays it at one line at the least, so it can be placed before the game's meter has a fight in it */
+    METER,
+    /** HOME MODULES (the owner, test build 1550: "change the buffs to be movable kind of like the quests bar ... embedded in the party bar,
+     *  or the chat bar, or even have it as its own standalone module"): the Buffs module - A lifts it, Up / Down step it along its ladder
+     *  (the foot of its column -> the chat's top line -> the line under your row in the party list), Left / Right the foot of the column
+     *  on that side; a finger drags it; X its menu (Place, Size); Y its size */
+    BUFFS,
+    /** HOME MODULES: the trash in the top band's empty RIGHT corner (the owner's pick "Top band's empty corners"; "+" is [PLUS] in the
+     *  LEFT one now, no longer on the ribbon): a drop target - a widget carried onto it (a finger, or A after a lifted widget's Up at its
+     *  ladder's top) leaves Home; "+" brings it back. A on it does nothing */
+    TRASH;
     /** one of the top bar's pieces (the band's own left-to-right walk: [HomeEditModel.BAND_ORDER]) */
     val band: Boolean get() = this == PAD_PEN || this == FACE_PEN || this == LOOK || this == EXTRAS || this == FIGHT_PEN
     /** a widget a finger or A can lift and dock elsewhere */
-    val movable: Boolean get() = this == CHAT || this == MAP || this == QUEST || this == CAST || this == PARTY
+    val movable: Boolean get() = this == CHAT || this == MAP || this == QUEST || this == CAST || this == PARTY || this == METER || this == BUFFS
     /** a widget with the red X chip (it can be taken off Home and brought back with "+") */
-    val removable: Boolean get() = this == QUEST || this == CAST
+    val removable: Boolean get() = this == QUEST || this == CAST || this == CHAT || this == PARTY || this == METER || this == BUFFS
     /** a widget with a menu (X; on the room bar X hides the room under the cursor instead) */
-    val hasMenu: Boolean get() = this == CHAT || this == MAP || this == QUEST || this == CAST || this == PARTY || this == PAD_PEN ||
+    val hasMenu: Boolean get() = this == CHAT || this == MAP || this == QUEST || this == CAST || this == PARTY || this == METER || this == BUFFS || this == PAD_PEN ||
         this == FACE_PEN || this == FIGHT_PEN || this == PARTY_PEN
     /** a pencil: its menu is a speech bubble popping out of its part (the band's pieces, the party list's) */
     val pencil: Boolean get() = this == PAD_PEN || this == FACE_PEN || this == FIGHT_PEN || this == PARTY_PEN
@@ -82,10 +96,14 @@ enum class EditStop {
         FIGHT_PEN -> 1; PAD_PEN -> 9; FACE_PEN -> 11; LOOK -> 12; EXTRAS -> 14; FIGHT -> 15
         // the party list's pencil (2026-11-23): the one key left free under 16 (a pencil never wiggles)
         PARTY_PEN -> 0
+        // the damage meter: none was left under 16 - its own after the extras' (HomeEditMotion.METER)
+        METER -> HomeEditMotion.METER
+        BUFFS -> HomeEditMotion.BUFFS
+        TRASH -> HomeEditMotion.TRASH
     }
     /** the tag drawn on its dashed frame (terse: the widget's name; the bar's rooms none) */
     val tag: String get() = when (this) {
-        CHAT -> "Chat"; MAP -> "Map"; QUEST -> "Quest"; CAST -> "Tap-to-cast"; PARTY -> "Party"
+        CHAT -> "Chat"; MAP -> "Map"; QUEST -> "Quest"; CAST -> "Tap-to-cast"; PARTY -> "Party"; METER -> "Meter"; BUFFS -> "Buffs"
         else -> ""
     }
 }
@@ -97,7 +115,7 @@ class HomeEditModel(
     /** EDIT TABS (the user, 2026-11-24): the tab it opens on - what Home shows now (HomeTab.opening: Party mode on = Party mode) */
     tab: HomeTab = HomeTab.OUT,
     /** the Party mode tab is offered (QOL > Party allows Party mode: HomeTab.shown) */
-    partyTabShown: Boolean = true,
+    private val partyTabShown: Boolean = true,
 ) {
     // ---------------------------------------------------------------- the state
     /** the record Home showed when edit mode opened: Discard puts it back ([rebase] lays a change made while edit mode waited onto it) */
@@ -277,13 +295,17 @@ class HomeEditModel(
     /** the badges of [tab] again from the host's last feed (a tab switch, a change of the tab's own) */
     private fun extrasRefresh() = bandIs(appOn, appOff, appHiddenOn)
 
-    /** "+" shows: the bar or the card is off Home */
-    val plusShown: Boolean get() = page.cast == HomeLayout.CastDock.OFF || page.card == HomeLayout.CardDock.OFF
-    /** what the Add tray lists */
-    val removed: List<EditStop> get() = buildList {
-        if (page.cast == HomeLayout.CastDock.OFF) add(EditStop.CAST)
-        if (page.card == HomeLayout.CardDock.OFF) add(EditStop.QUEST)
-    }
+    /** HOME MODULES: "+" in the top band's left corner shows all the time in edit mode (it opens the module picker) */
+    val plusShown: Boolean get() = true
+    /** the picker's list (HOME MODULES: every module but the map, on Home or not - HomeModules.picker; the party list while Party mode
+     *  is allowed) */
+    val picker: List<HomeModules.Entry> get() = HomeModules.picker(partyTabShown)
+    /** the modules off Home now (the picker's "Off Home" cards; the old Add tray's list) */
+    val removed: List<EditStop> get() = picker.map { it.stop }.filter { !HomeModules.onHome(it, page) }
+    /** HOME MODULES: the lifted widget hovers over the trash (the pad: Up at its ladder's top; a finger: [Drag.overTrash]) - A drops it
+     *  there (off Home), B / Down take it back off the trash */
+    var overTrash = false
+        private set
 
     /** the effects of one input, for the view (HomeView's edit controller) */
     sealed class Fx {
@@ -309,6 +331,8 @@ class HomeEditModel(
         data class Preview(val on: Boolean) : Fx()
         /** EDIT TABS: tab [tab] is edited now - Home glides to its page (its look: the fight's on In combat, Party mode's on Party mode) */
         data class Tab(val tab: HomeTab) : Fx()
+        /** HOME MODULES: the lifted widget over the trash ([on]) or back off it (the view opens / closes the bin's lid) */
+        data class Trash(val on: Boolean) : Fx()
     }
 
     // ---------------------------------------------------------------- the controller
@@ -325,7 +349,7 @@ class HomeEditModel(
         if (k == "PADLSHOULDER" || k == "PADRSHOULDER") return tabStep(if (k == "PADLSHOULDER") -1 else 1)
         if (sheet != null) return trayKey(k)
         menu?.let { return menuKey(it, k, menuRows(it)) }
-        lifted?.let { return liftedKey(it, k) }
+        lifted?.let { if (overTrash) return trashKey(it, k); return liftedKey(it, k) }
         return when (k) {
             "PADDLEFT", "PADDRIGHT", "PADDUP", "PADDDOWN" -> {
                 val dx = when (k) { "PADDLEFT" -> -1; "PADDRIGHT" -> 1; else -> 0 }
@@ -343,14 +367,15 @@ class HomeEditModel(
                 if (cursor == EditStop.FIGHT) {
                     when {
                         dx > 0 -> if (EditStop.DONE in stops) cursor = EditStop.DONE
-                        dx < 0 -> if (EditStop.PLUS in stops) cursor = EditStop.PLUS
                         dy > 0 -> if (EditStop.ROOMS in stops) cursor = EditStop.ROOMS
-                        else -> nearest(stops.filterKeys { it != EditStop.ROOMS && it != EditStop.PLUS && it != EditStop.DONE }, cursor, 0, -1)
+                        dx < 0 -> {}
+                        else -> nearest(stops.filterKeys { it != EditStop.ROOMS && it != EditStop.PLUS && it != EditStop.TRASH && it != EditStop.DONE }, cursor, 0, -1)
                             ?.let { if (it.band) enterBand(it, 0) else cursor = it }
                     }
                     return emptyList()
                 }
-                if (cursor == EditStop.PLUS && dx > 0 && EditStop.FIGHT in stops) { cursor = EditStop.FIGHT; return emptyList() }
+                // HOME MODULES: "+" and the trash sit in the band's row - Left / Right walk it with the band's pieces, Down to the page
+                if ((cursor == EditStop.PLUS || cursor == EditStop.TRASH) && dx != 0) { bandKey(stops, dx, 0); return emptyList() }
                 if (cursor == EditStop.ROOMS && dy < 0 && EditStop.FIGHT in stops) { cursor = EditStop.FIGHT; return emptyList() }
                 if (cursor == EditStop.DONE && dx < 0 && EditStop.FIGHT in stops) { cursor = EditStop.FIGHT; return emptyList() }
                 // on the room bar Left / Right walk its rooms (the Home disc is no stop: the cursor steps over it); Right past its right
@@ -380,7 +405,8 @@ class HomeEditModel(
     }
 
     private fun a(): List<Fx> = when (cursor) {
-        EditStop.PLUS -> if (plusShown) { sheet = Sheet.ADD; sheetSel = 0; emptyList() } else emptyList()
+        EditStop.PLUS -> openPicker()
+        EditStop.TRASH -> emptyList()                                     // a drop target only
         EditStop.DIVIDER -> emptyList()
         EditStop.DONE -> done()
         EditStop.ROOMS -> if (barOnPlus) openRoomTray() else lift(cursor)
@@ -401,14 +427,15 @@ class HomeEditModel(
     private fun bandKey(stops: Map<EditStop, HomeLayoutSolver.Box>, dx: Int, dy: Int) {
         if (dy < 0) return
         if (dy > 0) {
-            nearest(stops.filterKeys { !it.band || it == cursor }, cursor, 0, 1)?.let { cursor = it }
+            nearest(stops.filterKeys { (!it.band && it != EditStop.PLUS && it != EditStop.TRASH) || it == cursor }, cursor, 0, 1)?.let { cursor = it }
             return
         }
         if (cursor == EditStop.EXTRAS) {
             val to = extraSel + dx
             if (to in 0..extraMax()) { extraSel = to; return }
         }
-        val order = BAND_ORDER.filter { it in stops }
+        // HOME MODULES: "+" before the band's pieces, the trash after them (the band's empty corners)
+        val order = (listOf(EditStop.PLUS) + BAND_ORDER + EditStop.TRASH).filter { it in stops }
         val i = order.indexOf(cursor)
         order.getOrNull(if (i < 0) 0 else i + dx)?.let { enterBand(it, dx) }
     }
@@ -537,7 +564,7 @@ class HomeEditModel(
         }
         if (!s.movable) return emptyList()
         val dropped = dropOther(s)
-        cursor = s; lifted = s; liftFrom = draft; menu = null
+        cursor = s; lifted = s; liftFrom = draft; menu = null; overTrash = false
         return dropped + Fx.Lift
     }
 
@@ -549,7 +576,7 @@ class HomeEditModel(
     /** A with a widget lifted: it stays where the draft put it */
     fun drop(): List<Fx> {
         if (lifted == null) return emptyList()
-        lifted = null; liftFrom = null; barLifted = null; extraLifted = null
+        lifted = null; liftFrom = null; barLifted = null; extraLifted = null; overTrash = false
         return listOf(Fx.Lift)
     }
 
@@ -557,7 +584,7 @@ class HomeEditModel(
         val from = liftFrom ?: draft
         val room = barLifted
         val ex = extraLifted
-        lifted = null; liftFrom = null; barLifted = null; extraLifted = null
+        lifted = null; liftFrom = null; barLifted = null; extraLifted = null; overTrash = false
         val moved = !from.samePlace(draft)
         draft = from
         // an extra put back: the walk in the order it had, the stop's cursor on it
@@ -654,13 +681,30 @@ class HomeEditModel(
 
     /** a lifted widget's next dock with the D-pad (EDIT_STEP: the glide of one controller step) */
     private fun step(s: EditStop, d: Int, horizontal: Boolean): List<Fx> {
-        val to = nextDock(s, page, d, horizontal) ?: return emptyList()
+        val to = nextDock(s, page, d, horizontal)
+        if (to == null) {
+            // HOME MODULES (the owner's pick: "A Move onto the trash"): Up with no dock above - onto the trash in the band's corner
+            if (!horizontal && d < 0) {
+                if (!s.removable) return listOf(Fx.Refuse(s))               // the map never leaves Home
+                overTrash = true
+                return listOf(Fx.Trash(true))
+            }
+            return emptyList()
+        }
         return change(to, EDIT_STEP)
+    }
+
+    /** a press while the lifted widget hovers over the trash: A drops it there (off Home), B / Down / Left take it back */
+    private fun trashKey(s: EditStop, k: String): List<Fx> = when (k) {
+        "PAD1" -> { overTrash = false; remove(s) }
+        "PAD2", "PADDDOWN", "PADDLEFT" -> { overTrash = false; listOf(Fx.Trash(false)) }
+        "PADFORWARD" -> { overTrash = false; drop(); done() }
+        else -> emptyList()
     }
 
     /** the dock a lifted widget goes to: Left / Right = the column on that side (chat and map swap; the bar keeps its edge); Up / Down =
      *  the next dock (the card On map <-> Above chat; the bar's ladder, no wrap: Above its column <-> Under it <-> Across <-> Split; the
-     *  party list the top <-> the foot of its column) */
+     *  party list the top <-> the foot of its column; the damage meter none: it has its column's foot only) */
     fun nextDock(s: EditStop, l: HomeLayout, d: Int, horizontal: Boolean): HomeLayout? {
         val side = if (d < 0) HomeLayout.Side.LEFT else HomeLayout.Side.RIGHT
         return when (s) {
@@ -668,8 +712,10 @@ class HomeEditModel(
             EditStop.MAP -> if (horizontal && l.chatSide.other() != side) l.copy(chatSide = side.other()) else null
             EditStop.QUEST -> {
                 if (l.card == HomeLayout.CardDock.OFF) return null
+                // (HOME MODULES: Up / Down a ladder, no wrap - On map -> Above chat -> the trash going up; Down the way back)
                 val to = if (horizontal) (if (side == l.chatSide) HomeLayout.CardDock.ABOVE_CHAT else HomeLayout.CardDock.ON_MAP)
-                    else (if (l.card == HomeLayout.CardDock.ON_MAP) HomeLayout.CardDock.ABOVE_CHAT else HomeLayout.CardDock.ON_MAP)
+                    else if (d < 0) (if (l.card == HomeLayout.CardDock.ON_MAP && !l.chatOff) HomeLayout.CardDock.ABOVE_CHAT else return null)
+                    else (if (l.card == HomeLayout.CardDock.ABOVE_CHAT) HomeLayout.CardDock.ON_MAP else return null)
                 if (to == l.card) null else l.copy(card = to)
             }
             EditStop.CAST -> {
@@ -683,8 +729,37 @@ class HomeEditModel(
                 val to = if (horizontal) l.party.withColumn(if (side == l.chatSide) HomeModule.CHAT else HomeModule.MAP) else l.party.withTop(d < 0)
                 if (to == l.party) null else l.copy(party = to)
             }
+            // the damage meter: Left / Right the foot of the column on that side; Up / Down nothing (it has the foot only)
+            EditStop.METER -> {
+                if (!horizontal || l.chatOff) return null
+                val to = HomeLayout.MeterDock.of(if (side == l.chatSide) HomeModule.CHAT else HomeModule.MAP)
+                if (to == l.meter) null else l.withMeterDock(to)
+            }
+            // HOME MODULES: the Buffs module - Left / Right the foot of the column on that side; Up / Down its ladder (the foot of its
+            // column <-> the chat's top line <-> the line under your row; Up past it: the trash)
+            EditStop.BUFFS -> {
+                val m = l.mod(HomeLayout.ModId.BUFFS) ?: return null
+                if (horizontal) {
+                    if (l.chatOff) return null
+                    val col = if (side == l.chatSide) HomeModule.CHAT else HomeModule.MAP
+                    val to = HomeLayout.ModDock.foot(col)
+                    return if (to == m.dock) null else l.withMod(m.id, m.copy(dock = to, size = if (m.dock.own) m.size else HomeLayout.ModSize.S))
+                }
+                val ladder = buffsLadder(l, m.dock)
+                val i = ladder.indexOf(m.dock)
+                val to = ladder.getOrNull(i + (if (d < 0) 1 else -1)) ?: return null
+                l.withMod(m.id, m.copy(dock = to, size = if (to.own && m.dock.own) m.size else HomeLayout.ModSize.S))
+            }
             else -> null
         }
+    }
+
+    /** HOME MODULES: the Buffs module's Up ladder from its column's foot [d] (or the chat's foot): the foot, the chat's top line (the
+     *  chat on Home), the line under your row (the party list on Home) */
+    private fun buffsLadder(l: HomeLayout, d: HomeLayout.ModDock): List<HomeLayout.ModDock> = buildList {
+        add(if (d.own) d else HomeLayout.ModDock.foot(if (l.chatOff) HomeModule.MAP else HomeModule.CHAT))
+        if (!l.chatOff) add(HomeLayout.ModDock.IN_CHAT)
+        if (!l.partyOff && partyTabShown) add(HomeLayout.ModDock.IN_PARTY)
     }
 
     /** the bar's Up / Down ladder (no wrap): Across at the top <-> Above x <-> Under x <-> Across <-> Split (fix/cast-glow: the top's
@@ -707,6 +782,14 @@ class HomeEditModel(
         // EDIT TABS (the sizes gone): Y on the bar flips a fight tab's Slots (Grow <-> Same size); the Out of combat tab has none
         EditStop.CAST -> if (page.cast == HomeLayout.CastDock.OFF || !tab.fight) emptyList()
             else change(page.copy(grow = !page.grow), Motion.MODULE_OPEN)
+        // HOME MODULES: the new modules' S -> M -> L (a line in the party list or the chat is one size: refused)
+        EditStop.BUFFS, EditStop.METER -> {
+            val id = if (s == EditStop.BUFFS) HomeLayout.ModId.BUFFS else HomeLayout.ModId.METER
+            val m = page.mod(id)
+            val sizes = m?.let { id.sizes(it.dock) }.orEmpty()
+            if (m == null || sizes.size < 2) listOf(Fx.Refuse(s))
+            else change(page.withMod(id, m.copy(size = sizes[(sizes.indexOf(m.size) + 1) % sizes.size])), Motion.MODULE_OPEN)
+        }
         else -> emptyList()
     }
 
@@ -831,6 +914,15 @@ class HomeEditModel(
             // the party list's column (its edge kept) and its edge in that column
             K_PARTY_PLACE -> change(l.copy(party = l.party.withColumn(if (k == 0) HomeModule.CHAT else HomeModule.MAP)), Motion.MODULE_OPEN)
             K_PARTY_EDGE -> change(l.copy(party = l.party.withTop(k == 0)), Motion.MODULE_OPEN)
+            // the damage meter's column (the foot of the chat's or the map's)
+            K_METER_PLACE -> change(l.withMeterDock(HomeLayout.MeterDock.of(if (k == 0) HomeModule.CHAT else HomeModule.MAP)), Motion.MODULE_OPEN)
+            // HOME MODULES: a new module's size (S / M / L) and the Buffs module's place
+            K_METER_SIZE -> l.mod(HomeLayout.ModId.METER)?.let { m -> change(l.withMod(m.id, m.copy(size = HomeLayout.ModSize.values()[k])), Motion.MODULE_OPEN) } ?: emptyList()
+            K_BUFFS_SIZE -> l.mod(HomeLayout.ModId.BUFFS)?.let { m -> change(l.withMod(m.id, m.copy(size = HomeLayout.ModSize.values()[k])), Motion.MODULE_OPEN) } ?: emptyList()
+            K_BUFFS_PLACE -> l.mod(HomeLayout.ModId.BUFFS)?.let { m ->
+                val to = HomeWidgetMenus.BUFFS_DOCKS[k]
+                change(l.withMod(m.id, m.copy(dock = to, size = if (to.own) (if (m.dock.own) m.size else HomeLayout.ModSize.M) else HomeLayout.ModSize.S)), Motion.MODULE_OPEN)
+            } ?: emptyList()
             // party sizing (2026-11-23): the record's picks (this character's; Discard puts them back), and the bubble's preview
             K_PARTY_GROW -> change(l.copy(partyGrow = HomeLayout.PartyGrow.values()[k]), Motion.MODULE_OPEN)
             K_PARTY_SIZE -> change(l.copy(partySize = HomeLayout.PartySize.values()[k]), Motion.MODULE_OPEN)
@@ -865,7 +957,7 @@ class HomeEditModel(
         if (c.band) {
             if (c in stops) return false
             // (EDIT TABS: the fight tabs have no shared pencils - the stops are laid once the chat has its box)
-            if (if (tab.fight) EditStop.CHAT !in stops else EditStop.PAD_PEN !in stops) return false
+            if (if (tab.fight) EditStop.MAP !in stops else EditStop.PAD_PEN !in stops) return false
             // (the fight pencil off the page mid-motion - the band sliding away or back - is still there: it lands with the page)
             if (c == EditStop.FIGHT_PEN && fightPreview) return false
             if (menu == c) menu = null
@@ -874,21 +966,21 @@ class HomeEditModel(
                 EditStop.LOOK in stops -> EditStop.LOOK
                 EditStop.PAD_PEN in stops -> EditStop.PAD_PEN
                 tab == HomeTab.PARTY && EditStop.FIGHT in stops -> EditStop.FIGHT
-                else -> EditStop.CHAT
+                else -> if (EditStop.CHAT in stops) EditStop.CHAT else EditStop.MAP
             }
             return true
         }
         // [stops] laid (the chat always has a box on Home; with the Fight preview none of the page's has, the ribbon's Fight always
         // has: fix round 3): only then is a missing box a widget gone
         val preview = fightPreview && EditStop.FIGHT in stops
-        if (c in stops || (EditStop.CHAT !in stops && !preview)) return false
+        if (c in stops || (EditStop.MAP !in stops && !preview)) return false
         if (menu == c) menu = null
         if (lifted == c) drop()                                           // 1518: every lift field (the view plops it: editCursorCheck)
         // the card and the bar to "+" when shown (and drawn), else the chat (the preview: the ribbon's Fight); the party list (QOL >
-        // Party mode off, the party gone) to the chat
+        // Party mode off, the party gone) and the damage meter (Settings' switch Off) to the chat
         cursor = when {
-            c != EditStop.PARTY && plusShown && EditStop.PLUS in stops -> EditStop.PLUS
-            EditStop.CHAT !in stops -> EditStop.FIGHT
+            plusShown && EditStop.PLUS in stops -> EditStop.PLUS
+            EditStop.MAP !in stops -> EditStop.FIGHT
             else -> EditStop.CHAT
         }
         return true
@@ -900,13 +992,13 @@ class HomeEditModel(
     private fun trayKey(k: String): List<Fx> {
         val rooms = sheet == Sheet.ROOMS
         val extras = sheet == Sheet.EXTRAS
-        val n = if (rooms) hiddenRooms.size else if (extras) extrasOff.size else removed.size
+        val n = if (rooms) hiddenRooms.size else if (extras) extrasOff.size else picker.size
         if (n == 0) { sheet = null; return emptyList() }
         when (k) {
             "PADDLEFT", "PADDUP" -> sheetSel = (sheetSel - 1).coerceAtLeast(0)
             "PADDRIGHT", "PADDDOWN" -> sheetSel = (sheetSel + 1).coerceAtMost(n - 1)
             "PAD1" -> return if (rooms) unhideRoom(hiddenRooms.getOrNull(sheetSel))
-                else if (extras) unhideExtra(extrasOff.getOrNull(sheetSel)) else addBack(removed.getOrNull(sheetSel))
+                else if (extras) unhideExtra(extrasOff.getOrNull(sheetSel)) else pick(picker.getOrNull(sheetSel)?.stop)
             "PAD2" -> sheet = null
             "PADFORWARD" -> { sheet = null; return done() }
         }
@@ -914,15 +1006,53 @@ class HomeEditModel(
     }
 
     fun closeSheet() { sheet = null }
+    /** a finger on the picker's card [i]: the selection there (the pick follows) */
+    fun trayPick(i: Int) { sheetSel = i }
 
-    /** "+" tray's A: the widget back in its last dock (today's slide in: the part comes from 80 % and fades in) */
+    /** HOME MODULES: "+" (A on it, its tap) - the module picker over the page (every module but the map; [sheetSel] on the first) */
+    fun openPicker(): List<Fx> {
+        if (parked) return emptyList()
+        val dropped = if (lifted != null) drop() else emptyList()
+        menu = null; removeAsk = null
+        cursor = EditStop.PLUS
+        sheet = Sheet.ADD; sheetSel = 0
+        return dropped
+    }
+
+    /** the picker's A / tap on module [s]: one Off Home comes back ([addBack]) LIFTED - the next D-pad presses place it, A drops it (the
+     *  owner's picks: new modules "Off Home, added from +"); one already on Home: the cursor goes to it */
+    fun pick(s: EditStop?): List<Fx> {
+        sheet = null
+        if (s == null || parked) return emptyList()
+        if (HomeModules.onHome(s, page)) { cursor = s; return emptyList() }
+        val fx = addBack(s)
+        if (fx.isEmpty()) return fx
+        return fx + lift(s)
+    }
+
+    /** the widget back on Home - the bar and the card in their last dock (today's slide in: the part comes from 80 % and fades in), the
+     *  chat and the party list where their record still has them, the Buffs module (HOME MODULES) in the party list when it is on Home
+     *  (the owner's pick "Full line under my row"), else at the chat's foot; the damage meter at the chat's foot (the map's, the chat
+     *  off), size M */
     fun addBack(s: EditStop?): List<Fx> {
         sheet = null
+        val l = page
         val fx = when (s) {
-            EditStop.CAST -> { cursor = EditStop.CAST; change(page.copy(cast = lastCast), Motion.MODULE_OPEN) }
-            EditStop.QUEST -> { cursor = EditStop.QUEST; change(page.copy(card = lastCard), Motion.MODULE_OPEN) }
+            EditStop.CAST -> change(l.copy(cast = lastCast), Motion.MODULE_OPEN)
+            EditStop.QUEST -> change(l.copy(card = if (l.chatOff && lastCard == HomeLayout.CardDock.ABOVE_CHAT) HomeLayout.CardDock.ON_MAP else lastCard), Motion.MODULE_OPEN)
+            EditStop.CHAT -> change(l.copy(chatOff = false), Motion.MODULE_OPEN)
+            EditStop.PARTY -> change(l.copy(partyOff = false), Motion.MODULE_OPEN)
+            EditStop.BUFFS -> {
+                val foot = HomeLayout.ModDock.foot(if (l.chatOff) HomeModule.MAP else HomeModule.CHAT)
+                val dock = if (!l.partyOff && partyTabShown) HomeLayout.ModDock.IN_PARTY else foot
+                change(l.withMod(HomeLayout.ModId.BUFFS, HomeLayout.Mod(HomeLayout.ModId.BUFFS, dock,
+                    if (dock.own) HomeLayout.ModSize.M else HomeLayout.ModSize.S)), Motion.MODULE_OPEN)
+            }
+            EditStop.METER -> change(l.withMod(HomeLayout.ModId.METER, HomeLayout.Mod(HomeLayout.ModId.METER,
+                HomeLayout.ModDock.foot(if (l.chatOff) HomeModule.MAP else HomeModule.CHAT), HomeLayout.ModSize.M)), Motion.MODULE_OPEN)
             else -> emptyList()
         }
+        if (fx.isNotEmpty() && s != null) cursor = s
         // (EDIT TABS: the widgets are movable in the fight look too now - D4's "no columns in the preview" went with the tabs)
         return fx
     }
@@ -941,12 +1071,19 @@ class HomeEditModel(
     fun remove(s: EditStop): List<Fx> {
         val dropped = if (lifted != null) drop() else emptyList()          // 1518: a lift ends with its drop's effects (the view plops it)
         menu = null
+        overTrash = false
+        // HOME MODULES (the owner's pick "All except the map"): the chat, the party list and the new modules leave Home too
+        val l = page
         val fx = when (s) {
-            EditStop.CAST -> change(page.copy(cast = HomeLayout.CastDock.OFF), Motion.MODULE_OPEN)
-            EditStop.QUEST -> change(page.copy(card = HomeLayout.CardDock.OFF), Motion.MODULE_OPEN)
-            else -> emptyList()
+            EditStop.CAST -> change(l.copy(cast = HomeLayout.CastDock.OFF), Motion.MODULE_OPEN)
+            EditStop.QUEST -> change(l.copy(card = HomeLayout.CardDock.OFF), Motion.MODULE_OPEN)
+            EditStop.CHAT -> change(l.copy(chatOff = true), Motion.MODULE_OPEN)
+            EditStop.PARTY -> change(l.copy(partyOff = true), Motion.MODULE_OPEN)
+            EditStop.BUFFS -> change(l.withMod(HomeLayout.ModId.BUFFS, null), Motion.MODULE_OPEN)
+            EditStop.METER -> change(l.withMod(HomeLayout.ModId.METER, null), Motion.MODULE_OPEN)
+            else -> return dropped + Fx.Refuse(s)
         }
-        if (cursor == s) cursor = if (plusShown) EditStop.PLUS else EditStop.CHAT
+        if (cursor == s) cursor = EditStop.PLUS
         return dropped + fx
     }
 
@@ -997,7 +1134,8 @@ class HomeEditModel(
         if (menu != null) { menu = null; if (s == cursor) return emptyList() }
         // 1518: a tap elsewhere drops the lifted widget - with its drop's effects (the view plops it: no stale lifted pose)
         val dropped = if (lifted != null && lifted != s) drop() else emptyList()
-        if (s == EditStop.PLUS) { cursor = s; if (plusShown) { sheet = Sheet.ADD; sheetSel = 0 }; return dropped }
+        if (s == EditStop.PLUS) return dropped + openPicker()
+        if (s == EditStop.TRASH) { cursor = s; return dropped }
         if (s != cursor) { cursor = s; return dropped }
         if (lifted == s) return drop()
         return dropped + openMenu(s)
@@ -1042,6 +1180,8 @@ class HomeEditModel(
         var candAt = 0L
         /** the candidate breaks a size rule: the well shows red, it is never laid */
         var bad = false
+        /** HOME MODULES: the finger is over the trash in the band's corner (a removable widget: let go = off Home) */
+        var overTrash = false
         var moved = false
         /** where the widget's box stands now under the finger (its grab kept) */
         fun at(): HomeLayoutSolver.Box = HomeLayoutSolver.Box(box0.l + x - downX, box0.t + y - downY, box0.r + x - downX, box0.b + y - downY)
@@ -1063,6 +1203,10 @@ class HomeEditModel(
         fun barSlots(): List<Float> = emptyList()
         /** feat/extras-polish: the extras row's cells' centres left to right as drawn now ([extraRow]'s), empty = no row */
         fun extraSlots(): List<Float> = emptyList()
+        /** HOME MODULES: the trash's box in the band's right corner (its drop zone), null = none drawn */
+        fun trash(): HomeLayoutSolver.Box? = null
+        /** HOME MODULES: a laid part's box now (the Buffs module's drag reads the party list and the chat) */
+        fun part(p: HomePart): HomeLayoutSolver.Box? = null
     }
 
     fun dragStart(s: EditStop, x: Float, y: Float, box: HomeLayoutSolver.Box): List<Fx> {
@@ -1081,6 +1225,10 @@ class HomeEditModel(
         val d = drag ?: return emptyList()
         d.x = x; d.y = y
         if (!d.moved && (abs(x - d.downX) > DRAG_SLOP || abs(y - d.downY) > DRAG_SLOP)) d.moved = true
+        // HOME MODULES: over the trash - a removable widget goes there on the let go (the map: refused, it never leaves Home)
+        val over = d.stop.removable && d.moved && geo.trash()?.let { t -> x >= t.l && x < t.r && y >= t.t && y < t.b } == true
+        if (over != d.overTrash) { d.overTrash = over; overTrash = over; d.cand = null; return listOf(Fx.Trash(over)) }
+        if (over) return emptyList()
         val want = dockUnder(d, page, geo)
         if (want == null || want == page) { d.cand = null; d.bad = false; return emptyList() }
         d.bad = !geo.valid(want)
@@ -1104,6 +1252,14 @@ class HomeEditModel(
         val d = drag ?: return emptyList()
         d.x = x; d.y = y
         drag = null
+        // HOME MODULES: let go over the trash - off Home ("+" brings it back)
+        if (d.overTrash && d.stop.removable) {
+            // (the docks the finger crossed on its way up - the chat swapping sides over the divider - are put back first: only its
+            // removal is the drop's)
+            liftFrom?.let { draft = it }
+            lifted = null; liftFrom = null; barLifted = null; extraLifted = null; overTrash = false
+            return listOf(Fx.Lift) + remove(d.stop)
+        }
         val out = ArrayList<Fx>()
         val want = if (d.moved) dockUnder(d, page, geo) else null
         if (want != null && want != page && geo.valid(want)) out += change(want, Motion.MODULE_CLOSE)
@@ -1200,6 +1356,27 @@ class HomeEditModel(
                 val up = when { d.cy < midY - HYSTERESIS_PX -> true; d.cy > midY + HYSTERESIS_PX -> false; else -> l.party.top }
                 l.copy(party = HomeLayout.PartyDock.of(if (to == l.chatSide) HomeModule.CHAT else HomeModule.MAP, up))
             }
+            // the damage meter: the foot of the column under its centre (past the divider by the hysteresis)
+            EditStop.METER -> {
+                if (l.chatOff) return null
+                val to = sideOver(if (l.meter.column == HomeModule.CHAT) l.chatSide else mapSide)
+                l.withMeterDock(HomeLayout.MeterDock.of(if (to == l.chatSide) HomeModule.CHAT else HomeModule.MAP))
+            }
+            // HOME MODULES: the Buffs module - over the party list: its line there; over the chat's upper half: the chat's top line; else
+            // the foot of the column under its centre
+            EditStop.BUFFS -> {
+                val m = l.mod(HomeLayout.ModId.BUFFS) ?: return null
+                fun inBox(b: HomeLayoutSolver.Box?) = b != null && d.cx >= b.l && d.cx < b.r && d.cy >= b.t && d.cy < b.b
+                val party = geo.part(HomePart.PARTY); val chat = geo.part(HomePart.CHAT)
+                val to = when {
+                    !l.partyOff && partyTabShown && inBox(party) -> HomeLayout.ModDock.IN_PARTY
+                    !l.chatOff && chat != null && inBox(chat.copy(b = (chat.t + chat.b) / 2f)) -> HomeLayout.ModDock.IN_CHAT
+                    l.chatOff -> HomeLayout.ModDock.FOOT_MAP
+                    else -> HomeLayout.ModDock.foot(if (sideOver(if (m.dock.column == HomeModule.MAP) mapSide else l.chatSide) == l.chatSide)
+                        HomeModule.CHAT else HomeModule.MAP)
+                }
+                if (to == m.dock) null else l.withMod(m.id, m.copy(dock = to, size = if (to.own && m.dock.own) m.size else if (to.own) HomeLayout.ModSize.M else HomeLayout.ModSize.S))
+            }
             EditStop.DIVIDER -> {
                 val gap = lc.first
                 val inner = geo.w - 2f * gap - HomeLayoutSolver.COLUMN_GAP
@@ -1287,7 +1464,7 @@ class HomeEditModel(
         const val K_FOLD = "fold"
         /** the stops whose box can go while edit mode is open (the cursor on one is moved by [cursorCheck]) */
         val GONE_CHECKED = setOf(EditStop.QUEST, EditStop.CAST, EditStop.PARTY, EditStop.PAD_PEN, EditStop.FACE_PEN, EditStop.LOOK,
-            EditStop.EXTRAS, EditStop.FIGHT_PEN, EditStop.PARTY_PEN)
+            EditStop.EXTRAS, EditStop.FIGHT_PEN, EditStop.PARTY_PEN, EditStop.METER, EditStop.BUFFS, EditStop.CHAT)
         /** the top bar's pieces left to right (P1 - P4): at rest the D-pad's pencil, the Look chip, the extras, the ABXY's pencil; with the
          *  fight preview the D-pad's pencil, the fight pencil, the ABXY's pencil (the Thin row has no extras) */
         val BAND_ORDER = listOf(EditStop.PAD_PEN, EditStop.LOOK, EditStop.FIGHT_PEN, EditStop.EXTRAS, EditStop.FACE_PEN)
@@ -1298,6 +1475,13 @@ class HomeEditModel(
         /** the party list's menu rows: its column (Chat / Map) and its edge in it (Above / Below) */
         const val K_PARTY_PLACE = "partyplace"
         const val K_PARTY_EDGE = "partyedge"
+        /** the damage meter's menu rows: its column (Chat / Map) and its fold (the view's own setter, HomeSettings.meterMin) */
+        const val K_METER_PLACE = "meterplace"
+        const val K_METER_FOLD = "meterfold"
+        /** HOME MODULES: the new modules' Size rows and the Buffs module's Place */
+        const val K_METER_SIZE = "metersize"
+        const val K_BUFFS_SIZE = "buffssize"
+        const val K_BUFFS_PLACE = "buffsplace"
         /** the party list's pencil bubble (2026-11-23): Grows, Size in fights (one row since test 1523), the preview */
         const val K_PARTY_GROW = "partygrow"
         const val K_PARTY_SIZE = "partysize"
@@ -1320,7 +1504,10 @@ class HomeEditModel(
             for ((s, b) in stops) {
                 if (s == from || (s == EditStop.DIVIDER && dx != 0)) continue
                 // Done is reached by Right only (from the room bar's end: the caller; from the ribbon's "+" here)
-                if (s == EditStop.DONE && !(from == EditStop.PLUS && dx > 0)) continue
+                if (s == EditStop.DONE) continue
+                // HOME MODULES: "+" and the trash are the band row's ends - reached along it (Left / Right from its pieces), never by the
+                // page's spatial walk (Up from a column stays the band's pencils' / the divider's, as before)
+                if (s == EditStop.PLUS || s == EditStop.TRASH) continue
                 // the ribbon's Fight (P4) by its own row only (Right from "+", Left from Done, Up from the room bar: [key]), never by the
                 // walk down the page (Down from a column stays the room bar's, as 1518)
                 if (s == EditStop.FIGHT) continue
@@ -1372,6 +1559,8 @@ object HomeWidgetMenus {
         val folded: Boolean = false,
         val zoomOut: Int = 80, val zoomIn: Int = 60,
         val castShowInFight: Boolean = false, val castParty: Boolean = true,
+        /** the damage meter's fold (HomeSettings.meterMin; HOME MODULES: [meter] is no switch any more - "+" / the trash) */
+        val meter: Boolean = false, val meterFolded: Boolean = false,
         /** the top bar's pieces (P1, P4): the DS WoW toolbar's switch (and whether the add-on can switch it), the resting look, the rank
          *  badges, In fights, the swing timer, the add-on's Wings word (`ct`, null = none: Top screen cannot be picked) */
         val toolbarOn: Boolean = false, val toolbarAvail: Boolean = false, val rest: HomeRest = HomeRest.DIAMONDS,
@@ -1436,6 +1625,23 @@ object HomeWidgetMenus {
             MenuRow(HomeEditModel.K_PARTY_PLACE, "Place", PARTY_WORDS, if (l.party.column == HomeModule.CHAT) 0 else 1),
             MenuRow(HomeEditModel.K_PARTY_EDGE, if (l.party.column == HomeModule.CHAT) "Chat" else "Map", EDGE_WORDS, if (l.party.top) 0 else 1),
         )
+        // the damage meter (a player, 2026-11-08): its column (the foot of the chat's or the map's), its fold, and Settings' On / Off
+        EditStop.METER -> buildList {
+            if (!l.chatOff) add(MenuRow(HomeEditModel.K_METER_PLACE, "Place", PARTY_WORDS, if (l.meter.column == HomeModule.CHAT) 0 else 1))
+            add(onOff(HomeEditModel.K_METER_FOLD, "Folded", v.meterFolded))
+            l.mod(HomeLayout.ModId.METER)?.let { add(MenuRow(HomeEditModel.K_METER_SIZE, "Size", SIZE_WORDS, it.size.ordinal)) }
+        }
+        // HOME MODULES: the Buffs module - where (the party list's line, the chat's top line, a column's foot) and its size (S / M / L
+        // for a module of its own; a line is one size)
+        EditStop.BUFFS -> buildList {
+            val m = l.mod(HomeLayout.ModId.BUFFS)
+            val off = buildSet {
+                if (l.partyOff) add(BUFFS_DOCKS.indexOf(HomeLayout.ModDock.IN_PARTY))
+                if (l.chatOff) { add(BUFFS_DOCKS.indexOf(HomeLayout.ModDock.IN_CHAT)); add(BUFFS_DOCKS.indexOf(HomeLayout.ModDock.FOOT_CHAT)) }
+            }
+            add(MenuRow(HomeEditModel.K_BUFFS_PLACE, "Place", BUFFS_WORDS, m?.let { BUFFS_DOCKS.indexOf(it.dock) } ?: -1, off = off))
+            if (m != null && m.dock.own) add(MenuRow(HomeEditModel.K_BUFFS_SIZE, "Size", SIZE_WORDS, m.size.ordinal))
+        }
         // THE TOP BAR'S BUBBLES (P1, P4): Settings > Bottom screen's own rows (BottomTiles.press: one setter, so the two never disagree)
         EditStop.PAD_PEN -> buildList {
             add(onOff(BottomTiles.TOOLBAR, "DS WoW toolbar", v.toolbarOn, enabled = v.toolbarAvail))
@@ -1507,13 +1713,17 @@ object HomeWidgetMenus {
 
     /** the party list's columns ([HomeEditModel.K_PARTY_PLACE]) */
     val PARTY_WORDS = listOf("Chat", "Map")
+    /** HOME MODULES: the Buffs module's places ([HomeEditModel.K_BUFFS_PLACE]) and the new modules' sizes */
+    val BUFFS_DOCKS = listOf(HomeLayout.ModDock.IN_PARTY, HomeLayout.ModDock.IN_CHAT, HomeLayout.ModDock.FOOT_CHAT, HomeLayout.ModDock.FOOT_MAP)
+    val BUFFS_WORDS = listOf("Party", "Chat top", "Chat foot", "Map foot")
+    val SIZE_WORDS = listOf("S", "M", "L")
     /** the resting looks in HomeRest's order (Settings' Rest controller words) */
     val REST_WORDS = listOf("Thin row", "Diamonds")
 
     /** the menu's title */
     fun title(s: EditStop): String = when (s) {
         EditStop.CHAT -> "Chat"; EditStop.MAP -> "Map"
-        EditStop.QUEST -> "Quest card"; EditStop.CAST -> "Tap-to-cast bar"; EditStop.PARTY -> "Party"
+        EditStop.QUEST -> "Quest card"; EditStop.CAST -> "Tap-to-cast bar"; EditStop.PARTY -> "Party"; EditStop.METER -> "Damage meter"; EditStop.BUFFS -> "Buffs"
         EditStop.PAD_PEN -> "D-pad"; EditStop.FACE_PEN -> "Buttons"; EditStop.FIGHT_PEN -> "Fight"; EditStop.PARTY_PEN -> "Party list"
         else -> ""
     }

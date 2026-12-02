@@ -131,14 +131,21 @@ class BottomTilesTest {
         assertEquals("a Classic record's text again", HomeLayoutJson.json(HomeLayout()), HomeLayoutJson.json(HomeSettings.layout))
     }
 
+    /** HOME MODULES (the owner's picks 2026-12-01: new modules "Off Home, added from +"): the damage meter's tile and the Hunter pet
+     *  buffs experiment's are gone from Settings - Edit Home's "+" and trash place them */
+    @Test fun noModuleTilesInSettings() {
+        assertTrue(BottomTiles.HOME_TILES.none { BottomTiles.NAMES[it] == "Damage meter" || BottomTiles.NAMES[it] == "Hunter pet buffs" })
+    }
+
     /** the model: Home's 8 (the toolbar's two only with the Spells add-on's word / the toolbar on), Map & chat's 3; lines that cannot act
      *  are not drawn; the writes are the rows' own setters */
     @Test fun theModel() {
         HomeSettings.init(app); Settings.init(app)
         val none = BottomTiles.Env(null, "Sample-Realm")
         // (edit tabs, 2026-11-24: In fights, Focused quest and Tap-to-cast bar left Settings - each Edit Home tab's own now)
+        // (a player, 2026-11-08: the damage meter's tile after Spell rank badges)
         assertEquals(listOf(BottomTiles.LAYOUT, BottomTiles.REST, BottomTiles.SWING, BottomTiles.CLOCK,
-            BottomTiles.RANK, BottomTiles.PETBUFFS, BottomTiles.XP, BottomTiles.HOME_RESET), BottomTiles.slots(SettingsTabs.Group.HOME, none))
+            BottomTiles.RANK, BottomTiles.XP, BottomTiles.HOME_RESET), BottomTiles.slots(SettingsTabs.Group.HOME, none))
         var want: Boolean? = null
         val d = { on: Boolean -> PadMapModel.Dpad(on, emptyMap(), emptyList(), emptyList(), on, 1, 2, null, null) }
         assertEquals(BottomTiles.HOME_TILES.size - 1, BottomTiles.slots(SettingsTabs.Group.HOME, BottomTiles.Env(d(false), "Sample-Realm")).size)

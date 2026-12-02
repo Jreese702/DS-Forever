@@ -2505,7 +2505,20 @@
 "No text on this piece": "Esta pieza no tiene texto",
 "Export failed": "Error al exportar",
 "Edit the layout out of a fight": "Edita el diseño fuera de combate",
-"D-pad: pick   A: lift   Left stick: move   Right stick: width / height   LT / RT: size   L3 / R3: text   X: hide   Y: snap   Select: buttons   Start: save   B: cancel": "Cruceta: elegir   A: levantar   Stick izquierdo: mover   Stick derecho: ancho / alto   LT / RT: tamaño   L3 / R3: texto   X: ocultar   Y: ajustar   Select: botones   Start: guardar   B: cancelar"
+"D-pad: pick   A: lift   Left stick: move   Right stick: width / height   LT / RT: size   L3 / R3: text   X: hide   Y: snap   Select: buttons   Start: save   B: cancel": "Cruceta: elegir   A: levantar   Stick izquierdo: mover   Stick derecho: ancho / alto   LT / RT: tamaño   L3 / R3: texto   X: ocultar   Y: ajustar   Select: botones   Start: guardar   B: cancelar",
+"Healing": "Sanación",
+"Meter": "Medidor",
+"No fight yet": "Aún sin combate",
+"Trash": "Papelera",
+"On Home": "En Inicio",
+"Off Home": "Fuera de Inicio",
+"Add a module": "Añadir un módulo",
+"A Add   B Back": "A Añadir   B Atrás",
+"A: go to it": "A: ir a él",
+"Back where it was": "Vuelve donde estaba",
+"Chat top": "Arriba del chat",
+"Chat foot": "Pie del chat",
+"Map foot": "Pie del mapa"
 },
 "templates": {
 "at %s% missing": "cuando falta un %s%",
@@ -2809,6 +2822,7 @@
 "%s · %s can't sell": "%s · %s no se venden",
 "Press Reset again: %s back to the default": "Pulsa Restablecer otra vez: %s vuelve a lo predeterminado",
 "%s back to the default": "%s ha vuelto a lo predeterminado",
-"Exported: %s": "Exportado: %s"
+"Exported: %s": "Exportado: %s",
+"%s hidden": "%s ocultos"
 }
 }

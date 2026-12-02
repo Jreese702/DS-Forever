@@ -396,7 +396,6 @@ object BottomPictures {
             BottomTiles.TALK -> talk(c, r, look, tMs)
             BottomTiles.CASTBAR -> castBar(c, r, tMs)
             BottomTiles.RANK -> ranks(c, r, HomeSettings.rankBadges)
-            BottomTiles.PETBUFFS -> petBuffs(c, r, HomeSettings.petBuffs)
             BottomTiles.XP -> xpTrack(c, r, HomeSettings.layout.xpBar)
             BottomTiles.PARTY -> partyList(c, r, tMs)
             BottomTiles.ZOOM -> zoom(c, r, Settings.minimapYd, Settings.minimapIndoorYd, look.zoomIndoor)
@@ -741,40 +740,6 @@ object BottomPictures {
             else { pF.color = Color.rgb(60 + 20 * j, 90, 140 - 10 * j); c.drawRect(box, pF) }
             pS.color = Theme.bronzeDim; pS.strokeWidth = 2f; c.drawRect(box, pS)
             if (on) UiKit.spellRank(c, box, badges[j])
-        }
-        c.restore()
-    }
-
-    // ---- Hunter pet buffs (the user, 2026-11-30): the party's first row in miniature - On: you, three buffs, the pet's portrait alone;
-    // ---- Off: you and the named pet as before
-
-    private val PET_BUFF_ICONS = intArrayOf(132242, 135932, 136078)
-
-    private fun petBuffs(c: Canvas, r: RectF, on: Boolean) {
-        val kk = r.width() / 432f
-        c.save(); c.translate(r.left, r.top); c.scale(kk, kk)
-        pF.color = WORLD; c.drawRect(0f, 0f, 432f, 216f, pF)
-        val t = 76f; val b = 140f
-        fun plate(l: Float, rr: Float) { pF.color = Color.argb(230, 14, 12, 10); c.drawRoundRect(RectF(l, t, rr, b), 6f, 6f, pF) }
-        val hunter = Theme.classColourOf("HUNTER")
-        val youR = if (on) 196f else 280f
-        plate(16f, youR)
-        pF.color = hunter; c.drawRect(16f, t, 22f, b, pF)
-        UiKit.classIcon("HUNTER")?.let { c.drawBitmap(it, null, RectF(30f, 88f, 70f, 128f), pBmp) }
-        pF.color = hunter; c.drawRect(80f, 100f, youR - 14f, 116f, pF)                    // the name, as a bar
-        val petL = if (on) 348f else 288f
-        plate(petL, 416f)
-        val pi = Icons.get(132266)
-        val px = if (on) (petL + 416f) / 2f - 20f else petL + 14f
-        if (pi != null) c.drawBitmap(pi, null, RectF(px, 88f, px + 40f, 128f), pBmp)
-        else { pF.color = Theme.textDim; c.drawCircle(px + 20f, 108f, 16f, pF) }
-        if (!on) { pF.color = Theme.text; c.drawRect(petL + 64f, 100f, 404f, 116f, pF) }
-        if (on) for (j in 0 until 3) {
-            val x = 208f + j * 46f
-            val box = RectF(x, 84f, x + 40f, 124f)
-            val ic = Icons.get(PET_BUFF_ICONS[j])
-            if (ic != null) c.drawBitmap(ic, null, box, pBmp) else { pF.color = Color.rgb(60 + 30 * j, 110, 150); c.drawRect(box, pF) }
-            pS.color = Theme.gold; pS.strokeWidth = 2f; c.drawLine(x + 8f, 132f, x + 32f, 132f, pS)
         }
         c.restore()
     }

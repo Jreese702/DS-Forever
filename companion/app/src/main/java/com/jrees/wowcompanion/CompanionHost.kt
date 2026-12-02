@@ -5067,6 +5067,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             // character's aura documents: Home's buff / debuff buttons and their list (listed in AGENT_LOG first)
             "auras" -> homeView.onAuras(msg, current)
             "auraack" -> homeView.auraAck(msg)
+            // Home's damage meter (a player, 2026-11-08; the block at the end of Character's Auras.lua): a replayed fight line is not
+            // taken (DamageMeterLive), a replayed result is
+            "dmeter" -> homeView.onDamageMeter(msg, current)
             "interact" -> {
                 interactView.update(msg, current)
                 // bags-open1 (capture v21): the loot window a bag item opened holds over the Bags room, which waits behind it (BagsLoot)
