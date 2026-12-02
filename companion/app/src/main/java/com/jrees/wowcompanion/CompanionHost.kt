@@ -861,6 +861,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         ends.add(Roads.files.onLoaded { mapView.postInvalidate() })
         mapView.onProbeOptions = { bits -> worldMapRoom.sendProbeOptions(bits) }   // Map: Sparkles to the add-on (Map.lua mp3)
         worldMapRoom.onLeave = { show(Room.HOME) }
+        worldMapRoom.onTrackPicked = { id -> mapView.playerTracked(id) }   // issue 650: the player's own track
         worldMapRoom.onFocusQuest = { id -> mapView.psRelease(); mapView.pinRelease(); homeView.focusQuest(id) { } }
         worldMapRoom.onUntrackQuest = { id -> homeView.untrackQuest(id) { } }
         worldMapRoom.onUnfocusQuest = { id -> mapView.psRelease(); mapView.focusCleared(id); homeView.unfocusQuest(id) { } }
@@ -880,6 +881,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         worldMapRoom.psMenu = questsView.psMenu
         questsView.psMenu.onPress = { psHandoff.playerPressed() }          // fix/desk-click-switch: the player's press ends the hand-off
         questsView.onFocusPicked = { id, on -> mapView.psRelease(); if (on) { mapView.pinRelease(); mapView.focusPicked(id) } else mapView.focusCleared(id) }
+        questsView.onTrackPicked = { id -> mapView.playerTracked(id) }     // issue 650: the player's own track
         // pg1: the Polestar tab's X / Y (the one pnav Skip / Previous tap), its fight state, and Home's / the Map room's "Choose your
         // path" row (D4): the Quests room straight on the choice
         questsView.onPolestarSkip = { prev -> polestarSkipTap(prev) }

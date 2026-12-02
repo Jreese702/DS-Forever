@@ -627,6 +627,8 @@ class QuestsView(
     fun onRewardTip(msg: JSONObject) { if (QuestRewardTips.onDoc(msg) && isShown) postInvalidate() }
     /** ps3 (the user, 2026-11-11): More > Focus ([on] true) / Remove Focus on quest id, told to the Map (MapView.psRelease / focusCleared) */
     var onFocusPicked: ((id: Int, on: Boolean) -> Unit)? = null
+    /** issue 650: the player tracked quest [id] here (Track): Polestar's focus sync stops re-pushing its step */
+    var onTrackPicked: ((id: Int) -> Unit)? = null
 
     private fun action(act: String) {
         val q = selectedQuest() ?: return
@@ -642,7 +644,11 @@ class QuestsView(
                 if (slot < 0 && act != "abandon!") { note("This quest has no place on the game's tap pad yet", false); return }
                 when (act) {
                     // X: the game's tracker
-                    "track" -> send(if (tracked(q)) QuestPad.Act.UNWATCH else QuestPad.Act.WATCH, slot, id)
+                    "track" -> {
+                        val on = !tracked(q)
+                        if (on) onTrackPicked?.invoke(id)      // issue 650: the player's own track (Polestar's sync stops re-pushing)
+                        send(if (on) QuestPad.Act.WATCH else QuestPad.Act.UNWATCH, slot, id)
+                    }
                     "share" -> shareReason(q)?.let { note(it, false) } ?: send(QuestPad.Act.SHARE, slot, id)
                     // the More menu's Focus / Remove Focus: the game's super-tracking (the waypoint), never the tracker
                     "focus" -> {
