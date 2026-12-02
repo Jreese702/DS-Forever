@@ -97,8 +97,10 @@ C_QuestLog = {
     GetNumQuestLogEntries = function() return #LOG end,
     GetInfo = function(i) local q = LOG[i]; if q then return { questID = q.id, title = q.title, isHeader = false, isHidden = false, level = 20 } end end,
     GetLogIndexForQuestID = function(id) return idx(id) end,
-    GetQuestWatchType = function(id) if WATCH[id] then return 0 end end,
-    AddQuestWatch = function(id) WATCH[id] = true end,
+    -- WATCH[id]: true = a Manual watch (the player's own Track), a number = that QuestWatchType (0 = Automatic: the game's own)
+    GetQuestWatchType = function(id) local w = WATCH[id]; if w == true then return 1 elseif type(w) == "number" then return w end end,
+    -- the game's AddQuestWatch: the type given, else Automatic (q75: the bare call's watch is one the game takes back by itself)
+    AddQuestWatch = function(id, t) WATCH[id] = (t == 1) and true or (t or 0) end,
     RemoveQuestWatch = function(id) WATCH[id] = nil end,
     GetQuestObjectives = function() return {} end,
     GetQuestsOnMap = function() return {} end,
@@ -110,6 +112,7 @@ C_SuperTrack = {
     IsSuperTrackingUserWaypoint = function() return ONPIN end,
 }
 C_Map = { GetBestMapForUnit = function() return 1429 end }
+Enum = { QuestWatchType = { Automatic = 0, Manual = 1 } }
 
 SENT, SNAPS, CLEARS = {}, {}, {}
 WowCompanion = { send = function(s) SENT[#SENT + 1] = s end, push = function() end,
@@ -231,7 +234,7 @@ def main():
     L.execute('LOG = { {id = 101, title = "A"}, {id = 103, title = "C"} }; WATCH[102] = nil; fire("QUEST_WATCH_LIST_CHANGED", 102, false)')
     check(int(L.eval('FOCUS')) == 102, "a quest out of the log: nothing done (the game clears its own)", L.eval('FOCUS'))
 
-    check('local QV = "q74"' in open(QUESTS, encoding='utf-8').read(), "Quests.lua says q73")
+    check('local QV = "q75"' in open(QUESTS, encoding='utf-8').read(), "Quests.lua says q73")
 
     print("ALL PASS" if fails == 0 else ("%d FAILED" % fails))
     sys.exit(1 if fails else 0)
