@@ -3382,7 +3382,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         val mv = menuMachine.sync(rowUp, shown)
         val phase = menuMachine.phase
         if (phase != SingleMenu.Phase.CLOSED) { menuDropUntil = 0L; menuGoneAt = 0L; menuGoneLooked = false }
-        strip.menuRed = if (look.menu) SingleMenu.swirlRed(singleFight(), phase) else null
+        // the play docks' swirl hub (the same Strip disc) never wears B either: B is the game's there (the user on 1552)
+        strip.menuRed = if (look.menu) SingleMenu.swirlRed(singleFight(), phase) else if (SingleVision.on) false else null
         if (look.menu) menuStripHide(true)
         menuColumn(shown?.let { SingleMenu.place(it, s.screenW, s.screenH) })
         val vis = if (look.menu) View.VISIBLE else View.GONE

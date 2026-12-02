@@ -18,6 +18,15 @@ package com.jrees.wowcompanion
 object SingleVision {
     /** single screen mode with the vision (CompanionHost: a single-screen host); off = two screens, nothing of it */
     @Volatile var on = false
+    /** ROUND 2, PROPOSED (the user on test 1552, 2026-12-01; docs/SINGLE_SCREEN_ROUND2.md): one square cast cluster bottom right with a
+     *  page swap, the chat bottom left, bigger room buttons on the DS menu's row. Mockups only (SingleRound2ShotsTest) until approved */
+    @Volatile var round2 = false
+
+    /** round 2: the cast cluster's 4 square slots (one page of the bar's 8) and the cluster's box, bottom right; its page tab over it */
+    const val R2_CLUSTER = 216
+    const val R2_SLOT = 96
+    val R2_CLUSTER_BOX = SinglePlayLayout.Box(1904 - R2_CLUSTER, 1064 - R2_CLUSTER, 1904, 1064)
+    val R2_PAGE_TAB = SinglePlayLayout.Box(1904 - R2_CLUSTER, 1064 - R2_CLUSTER - 40, 1904, 1064 - R2_CLUSTER - 8)
 
     /** THE SURFACES: [alpha] of the one tint ([TINT_R], [TINT_G], [TINT_B]) over the game */
     enum class Surface(val alpha: Int) {

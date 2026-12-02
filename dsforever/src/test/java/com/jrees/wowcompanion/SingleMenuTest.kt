@@ -174,8 +174,9 @@ class SingleMenuTest {
         assertEquals(true, SingleMenu.swirlRed(fight = true, phase = Phase.ROOM))
         assertEquals(true, SingleMenu.swirlRed(true, Phase.ROW))
         assertEquals("out of a fight a room's swirl rests blue (B folds)", false, SingleMenu.swirlRed(false, Phase.ROOM))
-        assertNull("the row out of a fight: the bar cursor's own rule", SingleMenu.swirlRed(false, Phase.ROW))
-        assertNull("closed: the bar's own", SingleMenu.swirlRed(true, Phase.CLOSED))
+        assertEquals("the row out of a fight: blue, no B (the user on 1552: \"retains the B glyph ... for no reason\")", false,
+            SingleMenu.swirlRed(false, Phase.ROW))
+        assertEquals("closed: no B (the docks' hub)", false, SingleMenu.swirlRed(true, Phase.CLOSED))
         assertTrue(SingleMenu.edgeFlash(true, Phase.ROOM)); assertTrue(SingleMenu.edgeFlash(true, Phase.ROW))
         assertFalse(SingleMenu.edgeFlash(false, Phase.ROOM)); assertFalse(SingleMenu.edgeFlash(true, Phase.CLOSED))
         var lo = 1f; var hi = 0f
