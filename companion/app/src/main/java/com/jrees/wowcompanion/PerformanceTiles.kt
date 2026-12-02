@@ -81,6 +81,12 @@ object PerformanceTileModel {
          * true = Stop (it is armed: building while the player is idle, or paused)
          */
         val buildNow: Boolean? = null,
+        /**
+         * FOREVER SMART GRAPHICS IN CHARGE (the owner, 2026-12-01: "It takes over"; [SmartGraphics.inChargeNext]): the Frame limit,
+         * Render size and Low-memory graphics lines are drawn greyed (no button acts), the player's own picks shown as kept for later,
+         * and the bands' status line says who is in charge
+         */
+        val smartGraphics: Boolean = false,
         val streamOn: Boolean = false,
         /** the stream's settings now (SetupBridge.streamSettings), null = Local */
         val stream: Stream? = null,
@@ -128,10 +134,12 @@ object PerformanceTileModel {
     /** [id]'s band lines now, for [s] (no dead stops: a line that cannot act is not there) */
     fun lines(id: String, s: State, deferredOpen: Boolean = false): List<Line> = when (id) {
         LIMIT -> buildList {
-            add(Line(L_LIMIT, null, null, FrameGen.LIMITS.map { FrameGen.limitLabel(it) }, FrameGen.LIMITS.indexOf(s.limit), Kind.CHOICE))
+            val limits = FrameGen.LIMITS.map { FrameGen.limitLabel(it) }
+            add(Line(L_LIMIT, null, null, limits, FrameGen.LIMITS.indexOf(s.limit), Kind.CHOICE, off = asideOff(s, limits.size)))
             // 2026-11-27 (the user's rulings on PR 615, based on a pull request by RenaeTheRaven): the size the game draws at, 720p by
             // default on every device, from the next game start
-            add(Line(L_RENDER, RENDER_LABEL, null, RenderSize.choices().map { RenderSize.label(it) }, RenderSize.choices().indexOf(s.renderSize), Kind.CHOICE))
+            add(Line(L_RENDER, RENDER_LABEL, null, RenderSize.choices().map { RenderSize.label(it) }, RenderSize.choices().indexOf(s.renderSize), Kind.CHOICE,
+                off = asideOff(s, RenderSize.choices().size)))
             if (s.limitWaits || s.fgWaits || s.renderWaits) add(restart())
         }
         FG -> buildList {
@@ -152,7 +160,7 @@ object PerformanceTileModel {
             // the design's order (section 6), all stacked beside the picture ([band]); Map style when zoomed out the fourth (the 1.0.34 merge)
             // the 8 / 12 GB Thors: always lighter (the model decides; nothing to press, the status line says so)
             if (!s.lighterFixed) add(Line(L_LIGHTER, "Lighter mode", null, ON_OFF, if (s.lighter) 0 else 1, Kind.CHOICE))
-            add(Line(L_LOWGFX, "Low-memory graphics", null, ON_OFF, if (s.lowGfx) 0 else 1, Kind.CHOICE))
+            add(Line(L_LOWGFX, "Low-memory graphics", null, ON_OFF, if (s.lowGfx) 0 else 1, Kind.CHOICE, off = asideOff(s, ON_OFF.size)))
             add(Line(L_MAP, "Home map: full detail", null, ON_OFF, if (s.mapFull) 0 else 1, Kind.CHOICE))
             // 2026-11-17 (the user: "kept it as high fidelity there or made it an option toggle"): past the zone, the terrain or the
             // painted map (the 1.0.34 merge: the old row's two words, on the beautify tiles)
@@ -191,9 +199,18 @@ object PerformanceTileModel {
 
     private fun restart() = Line(L_RESTART, "Restart the game", null, listOf("Restart"), -1, Kind.ACTION)
 
+    /** every button of a line Forever Smart Graphics takes over ([State.smartGraphics]): greyed, none acts; else none */
+    private fun asideOff(s: State, n: Int): Set<Int> = if (s.smartGraphics) (0 until n).toSet() else emptySet()
+    /** the Frame limit band's status line while Smart Graphics is in charge (terse; es / fr in the app's i18n) */
+    const val SG_LIMIT = "Smart Graphics is in charge"
+    /** the Memory band's status line while Smart Graphics is in charge */
+    const val SG_MEM = "Low-memory graphics: Smart Graphics is in charge"
+    /** the Frame limit tile's value word while Smart Graphics is in charge */
+    const val SG_VALUE = "Smart Graphics"
+
     /** the tile's value word (Friz 22, gold) */
     fun value(id: String, s: State): String = when (id) {
-        LIMIT -> if (s.limit <= 0) "Off" else "${s.limit} fps"
+        LIMIT -> if (s.smartGraphics) SG_VALUE else if (s.limit <= 0) "Off" else "${s.limit} fps"
         FG -> when { !s.hasDll -> "Not set"; s.fgOn -> "${s.multiplier}x"; else -> "Off" }
         MEM -> when { s.lighter || s.lighterFixed -> "Lighter"; s.mapFull -> "Full map"; else -> "Zone map" }
         INDOOR -> when { !s.indoorOn -> "Off"; s.total > 0 -> "${s.ready} / ${s.total}"; else -> "On" }
@@ -219,6 +236,7 @@ object PerformanceTileModel {
         // a waiting change: the Restart line and the hourglass say it, no line under them
         LIMIT -> when {
             s.limitWaits || s.fgWaits || s.renderWaits -> ""
+            s.smartGraphics -> SG_LIMIT
             s.limit > 0 && s.limit !in FrameGen.LIMITS -> "${s.limit} fps, set in the launcher's menu"
             else -> ""
         }
@@ -228,6 +246,7 @@ object PerformanceTileModel {
             else -> ""
         }
         MEM -> when {
+            s.smartGraphics -> SG_MEM
             s.lighterFixed -> "Lighter mode: always on for this Thor"
             s.lowGfxChanged -> "Low-memory graphics: from the next game start"
             s.vramChanged -> "Video memory cap: from the next game start"
@@ -500,11 +519,14 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
         val restarting = SetupBridge.restarting
         val p = progress
         val lim = FrameGen.fpsLimit
+        // Forever Smart Graphics in charge (the owner, 2026-12-01: "It takes over"): its rows greyed, no restart waits for them
+        val sg = runCatching { SmartGraphics.inChargeNext() }.getOrDefault(false)
         return PerformanceTileModel.State(
             limit = lim,
-            limitWaits = up && !restarting && FrameGen.limitNeedsRestart(FrameGen.launchedLimit, lim),
+            limitWaits = !sg && up && !restarting && FrameGen.limitNeedsRestart(FrameGen.launchedLimit, lim),
             renderSize = Settings.renderSize,
-            renderWaits = up && !restarting && RenderSize.needsRestart(RenderSize.launched, Settings.renderSize),
+            renderWaits = !sg && up && !restarting && RenderSize.needsRestart(RenderSize.launched, Settings.renderSize),
+            smartGraphics = sg,
             fgWaits = FrameGen.showRestart(up, restarting, FrameGen.launched, FrameGen.current()),
             hasDll = FrameGen.hasDll(), fgOn = FrameGen.enabled, multiplier = FrameGen.multiplier, flow = FrameGen.flowScale,
             perfMode = FrameGen.performance, lastPick = FrameGen.lastPick,

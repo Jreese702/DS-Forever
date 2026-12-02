@@ -17,6 +17,11 @@ GITHUB_TOKEN (optional) raises GitHub's limit of 60 calls an hour; it is only ev
     python tools/check_addon_pins.py --json     # the same as JSON
 
 A CurseForge pin (QuestTrail: no release API) is listed as "pinned only".
+
+A PRERELEASE PIN (Forever Smart Graphics v1.1.0-beta.3, the owner's pick 2026-12-01): its version orders below the same plain version
+(1.1.0 is newer than 1.1.0-beta.3, as ThirdPartyAddons.compareVersions); a newer plain release is NEWER as for any pin, and while
+none is out a newer prerelease on the same track (beta.4, 1.2.0-beta.1) is reported as NEWER PRERELEASE with its pin lines (the app
+itself only ever notices plain releases).
 """
 import json
 import os
@@ -30,6 +35,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "..", "companion", "app", "src", "main", "java", "com", "jrees", "wowcompanion", "ThirdPartyAddons.kt")
 API = "https://api.github.com"
 V = r"(\d+(?:\.\d+)*)"
+# a prerelease suffix as the app reads one ("-beta.3", "-rc1"): ThirdPartyAddons.versionOf / compareVersions
+PRE = r"(?:-(?:alpha|beta|rc)\.?\d+)"
 
 
 def parse_pins(text):
@@ -59,17 +66,31 @@ def parse_pins(text):
 
 
 def vkey(v):
-    return [int(x) for x in re.findall(r"\d+", v)]
+    """a version's order: its numbers (padded, so 1.0 = 1.0.0), then a prerelease below its plain version (alpha < beta < rc, then
+    the prerelease's number)"""
+    m = re.search(r"-(alpha|beta|rc)\.?(\d+)$", v)
+    base = v[:m.start()] if m else v
+    nums = [int(x) for x in re.findall(r"\d+", base)]
+    nums += [0] * (8 - len(nums))
+    pre = (["alpha", "beta", "rc"].index(m.group(1)), int(m.group(2))) if m else (3, 0)
+    return nums + list(pre)
 
 
-def newest(rels, tag_prefix, asset_prefix, asset_suffix=".zip"):
+def version_of(tag):
+    """the version in a tag, as ThirdPartyAddons.versionOf: its last run of numbers, with a prerelease suffix ("v1.1.0-beta.3")"""
+    found = re.findall(r"\d+(?:\.\d+)*" + PRE + "?", tag)
+    return found[-1] if found else tag
+
+
+def newest(rels, tag_prefix, asset_prefix, asset_suffix=".zip", pre=False):
     """the newest plain release on the track (tag "<prefix><version>", asset "<prefix><version><suffix>": ".zip", Forever Loot
-    Sparkles' "-forever.zip"), as ThirdPartyAddons.newest picks"""
-    tr = re.compile(re.escape(tag_prefix) + V + r"$")
-    ar = re.compile(re.escape(asset_prefix) + V + re.escape(asset_suffix) + r"$")
+    Sparkles' "-forever.zip"), as ThirdPartyAddons.newest picks; [pre] = prereleases on the same track too (a prerelease pin)"""
+    ver = "(" + V[1:-1] + (PRE + "?" if pre else "") + ")"
+    tr = re.compile(re.escape(tag_prefix) + ver + r"$")
+    ar = re.compile(re.escape(asset_prefix) + ver + re.escape(asset_suffix) + r"$")
     best = None
     for r in rels:
-        if r.get("draft") or r.get("prerelease"):
+        if r.get("draft") or (r.get("prerelease") and not pre):
             continue
         m = tr.match(r.get("tag_name") or "")
         if not m:
@@ -146,17 +167,26 @@ def check(text, get=github):
                 row["pin_check"] = "ok" if (pa.get("size") == p["bytes"] and d == p["sha256"]) else \
                     "CHANGED on GitHub: size %s, digest %s (pinned %s, %s)" % (pa.get("size"), d or "none", p["bytes"], p["sha256"])
             n = newest(rels, p["follow"][0], p["follow"][1], p["suffix"])
+            pin_v = version_of(p["tag"])
+            pre_n = None
+            if re.search(PRE + "$", pin_v) and not (n and vkey(n["version"]) > vkey(pin_v)):
+                # a prerelease pin with no newer plain release: a newer prerelease on its track is said too
+                pre_n = newest(rels, p["follow"][0], p["follow"][1], p["suffix"], pre=True)
+                if pre_n and vkey(pre_n["version"]) > vkey(pin_v):
+                    n = pre_n
+                else:
+                    pre_n = None
             row["newest"] = n
             if n is None:
                 row["state"] = "no release on the track"
                 continue
             lic = get("/repos/%s/license?ref=%s" % (a["repo"], urllib.parse.quote(n["tag"], safe=""))) or {}
             row["license"] = ((lic.get("license") or {}).get("spdx_id") or "none") + (" (%s)" % lic.get("path") if lic.get("path") else "")
-            if vkey(n["version"]) > vkey(re.findall(V, p["tag"])[-1]) and a["held"]:
+            if vkey(n["version"]) > vkey(pin_v) and a["held"]:
                 # the user keeps this add-on on its pin for good (Spoken, 2026-11-30: newer versions bring new AI voices)
                 row["state"] = "HELD on the pin by the user (%s); newer on GitHub: %s, do not bump" % (a["held"], n["version"])
-            elif vkey(n["version"]) > vkey(re.findall(V, p["tag"])[-1]):
-                row["state"] = "NEWER: %s" % n["version"]
+            elif vkey(n["version"]) > vkey(pin_v):
+                row["state"] = ("NEWER PRERELEASE: %s" if pre_n else "NEWER: %s") % n["version"]
                 if not re.fullmatch("[0-9a-f]{64}", n["sha256"] or ""):
                     row["state"] += " (no GitHub digest: download and hash it yourself before pinning)"
                 row["lines"] = ['Pkg("%s", "%s", %s, "%s",' % (n["tag"], n["asset"], kt_num(n["bytes"]), n["sha256"])]

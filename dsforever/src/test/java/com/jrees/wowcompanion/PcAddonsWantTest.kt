@@ -49,6 +49,8 @@ class PcAddonsWantTest {
         assertEquals(ThirdPartyAddons.SPARKLES.core.sha256, sparkles.getString("sha256"))
         assertEquals("GPL-3.0-or-later", sparkles.getString("license"))
         assertFalse(sparkles.getBoolean("want"))
+        // Forever Smart Graphics (2026-12-01): a test-only add-on, never sent to the PC (Desktop knows no source for it)
+        assertTrue(rows.none { it.getString("id") == ThirdPartyAddons.SMART_GRAPHICS.id })
         val questtrail = rows.first { it.getString("id") == "questtrail" }
         assertTrue(questtrail.getString("url").startsWith("https://mediafilez.forgecdn.net/files/"))
         // Spoken's core and its four packs, each its own row

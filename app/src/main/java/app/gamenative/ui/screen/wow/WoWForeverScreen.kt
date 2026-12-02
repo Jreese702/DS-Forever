@@ -1351,6 +1351,10 @@ private data class GpuProfile(val driver: String, val tuDebug: String, val scree
 }
 
 private fun prepareLaunch(context: Context, gameRoot: File, detected: GpuProfile, onStatus: (String) -> Unit): String {
+    // FOREVER SMART GRAPHICS (the owner, 2026-12-01: "It takes over"): in the game's AddOns and switched on = DS Forever's Render size,
+    // low-memory graphics and frame limit step aside for this start (SmartGraphics); decided once, before any of them is applied
+    runCatching { com.jrees.wowcompanion.SmartGraphics.atLaunch(WowClientDownloader.flavorDir(gameRoot)) }
+        .onFailure { com.jrees.wowcompanion.SmartGraphics.launched = false; Timber.w(it, "Smart Graphics: not read") }
     val profile = withRenderSize(context, detected)
     installBundledComponents(context, onStatus)
     // 2026-11-23: Settings > General > Graphics driver (Recommended = the profile's own driver, exactly as before; a test driver only
@@ -1404,7 +1408,9 @@ private fun prepareLaunch(context: Context, gameRoot: File, detected: GpuProfile
             // A: NO "!" written any more (the user's pick 2026-11-20 with "Controller picks the row"): the mark only serves a typed login
             // with a saved login name, and a list the game did not write may be what broke logins with BLZ51914400 (the fork's #62).
             // The pick is still LEARNED above from a mark the game wrote itself; Ask each time still clears a marked list
-            accountPick = null, lowMemory8 = com.jrees.wowcompanion.DeviceTier.lowMemCuts())
+            // Smart Graphics in charge (2026-12-01): the low-memory graphics step aside (neither written nor given back)
+            accountPick = null, graphicsAside = com.jrees.wowcompanion.SmartGraphics.launched == true,
+            lowMemory8 = com.jrees.wowcompanion.DeviceTier.lowMemCuts())
         val learnedState = com.jrees.wowcompanion.GameAccountDiag.learned(learned, pickBefore, markNew)
         val learnedWord = learnedState.word
         accountPlay = com.jrees.wowcompanion.GameAccountDiag.Play(ask, pick != null, learnedState, shapeBefore, !ask && accountKeys.isNotEmpty())
@@ -1499,6 +1505,13 @@ private fun perfStart(gpu: GpuProfile, gfx: VideoMemoryChoice) = runCatching {
  * panel's size); the X surface follows the screen size (XServerView.fitSurfaceToScreen).
  */
 private fun withRenderSize(context: Context, p: GpuProfile): GpuProfile {
+    // Forever Smart Graphics in charge (the owner, 2026-12-01: "It takes over"): the setting steps aside - the GPU profile's own
+    // container screen, as before PR 615 (the add-on sets the game's RenderScale itself); the player's pick stays for later
+    if (com.jrees.wowcompanion.SmartGraphics.launched == true) {
+        com.jrees.wowcompanion.RenderSize.launched = com.jrees.wowcompanion.RenderSize.linesOf(p.screenSize)
+        Timber.i("Render size steps aside for Smart Graphics: container screen %s (the profile's)", p.screenSize)
+        return p
+    }
     com.jrees.wowcompanion.Settings.init(context)
     val lines = com.jrees.wowcompanion.Settings.renderSize
     val panel = runCatching { PluviaApp.getDefaultScreenSize() }.getOrNull()

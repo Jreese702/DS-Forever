@@ -159,6 +159,9 @@ def main():
     parser.add_argument("--companion", type=Path, default=root / 'companion')
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--offline", action='store_true')
+    # a TEST build (the owner, 2026-12-01: Forever Smart Graphics "only in your test build"): BuildConfig.TEST_BUILD true, so the
+    # test-only add-ons are installed for everyone; without it (every release) the flag is false
+    parser.add_argument("--test-build", action='store_true')
     args = parser.parse_args()
     launcher, companion, out = (p.resolve() for p in (args.launcher, args.companion, args.out))
     for repository in (launcher, companion):
@@ -189,6 +192,7 @@ def main():
                "--max-workers=1", "-Dorg.gradle.parallel=false", "-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8",
                "-Pkotlin.compiler.execution.strategy=in-process", "-PdsAppDir=" + str(companion / "app/src/main"),
                ":app:assembleModernRelease"]
+    command.insert(-1, "-PdsfTestBuild=" + ("true" if args.test_build else "false"))
     if args.offline:
         command.insert(3, '--offline')
     print("Building isolated candidate; log:", log, flush=True)
@@ -252,6 +256,7 @@ def main():
               "apk_jni_callbacks": "PASS", "apk_callback_audit": "PASS",
               "sha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
               "versionName": token, "versionCode": code, "release_repo":"Jreese702/DS-Forever",
+              "test_build": bool(args.test_build),
               "status": "local release-prep artifact; not installed or published"}
     (out / 'SHA256SUMS').write_text(report['sha256'] + '  ' + apk.name + '\n', encoding='ascii')
     (out / (apk.stem + ".json")).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

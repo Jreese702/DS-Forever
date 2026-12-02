@@ -177,6 +177,9 @@ object SettingsTabs {
         ADDON_MANNERS(Group.CARDS, "Manners", ThirdPartyAddons.MANNERS.rowWords(), Drawer.ADDONS),
         // Forever Loot Sparkles (the user, 2026-11-30: "Add it, optional and off"): after Manners, so QuestTrail's stays last
         ADDON_SPARKLES(Group.CARDS, "Loot Sparkles", ThirdPartyAddons.SPARKLES.rowWords(), Drawer.ADDONS),
+        // Forever Smart Graphics (the owner, 2026-12-01: a test add-on, "only in your test build"): after Loot Sparkles, so QuestTrail's
+        // stays last; shown in a test build, elsewhere only while a copy is there or on its way ([shown])
+        ADDON_SMART_GRAPHICS(Group.CARDS, "Smart Graphics", ThirdPartyAddons.SMART_GRAPHICS.rowWords(), Drawer.ADDONS),
         ADDON_QUESTTRAIL(Group.CARDS, "QuestTrail", ThirdPartyAddons.QUESTTRAIL.rowWords(), Drawer.ADDONS),
         // offline voice (VoiceModels): English, and every other language in one file, each small and full ("Voice: English · 60 MB");
         // shown only in a build with libdsfwhisper.so
@@ -201,7 +204,7 @@ object SettingsTabs {
     fun addonOf(b: Block): ThirdPartyAddons.Addon? = when (b) {
         Block.ADDON_SPOKEN -> ThirdPartyAddons.SPOKEN; Block.ADDON_POLESTAR -> ThirdPartyAddons.POLESTAR
         Block.ADDON_QUESTTRAIL -> ThirdPartyAddons.QUESTTRAIL; Block.ADDON_MANNERS -> ThirdPartyAddons.MANNERS
-        Block.ADDON_SPARKLES -> ThirdPartyAddons.SPARKLES; else -> null }
+        Block.ADDON_SPARKLES -> ThirdPartyAddons.SPARKLES; Block.ADDON_SMART_GRAPHICS -> ThirdPartyAddons.SMART_GRAPHICS; else -> null }
 
     fun blocks(tab: Tab): List<Block> = Block.values().filter { it.tab == tab && shown(it) }
     fun blocks(g: Group): List<Block> = Block.values().filter { it.group == g && shown(it) }
@@ -233,6 +236,9 @@ object SettingsTabs {
         b == Block.ADDON_VOICE -> VoiceModels.offered()
         // only in the launcher, on a GPU profile that takes test drivers, with one in this APK
         b == Block.GRAPHICS_DRIVER -> GraphicsDriver.rowShown()
+        // a test-only add-on (Forever Smart Graphics): offered in a test build; in a release build only while a copy is there or wanted
+        b == Block.ADDON_SMART_GRAPHICS -> ThirdPartyAddons.SMART_GRAPHICS.let { a ->
+            ThirdPartyAddons.testDefault(a) || ThirdPartyAddons.present(a, "core") || ThirdPartyAddons.coreWanted(a) }
         !Settings.ROUTE_MODES_ON -> b != Block.ADDON_POLESTAR && b != Block.ADDON_QUESTTRAIL
         // 2026-11-12 (the user: "remove ... quest trail from the options"): QuestTrail is never offered; a copy a player installed keeps
         // its block (its Uninstall) while it is there or on its way in

@@ -104,7 +104,9 @@ class SettingsTabsTest {
             G.SMART_Y to listOf("Smart Y"),
             G.COMBAT to listOf("Party mode", "Smart Res", "Start attack on hostile target", "Start the attack when a spell is cast", "Combat Auto Shot"),
             G.CARDS to ThirdPartyAddons.POLESTAR.rowWords() + "Quest tracking" + ThirdPartyAddons.SPOKEN.rowWords() +
-                ThirdPartyAddons.MANNERS.rowWords() + ThirdPartyAddons.SPARKLES.rowWords() + ThirdPartyAddons.QUESTTRAIL.rowWords(),
+                ThirdPartyAddons.MANNERS.rowWords() + ThirdPartyAddons.SPARKLES.rowWords() +
+                // Forever Smart Graphics (the owner, 2026-12-01: a test add-on; its card only in a test build or while a copy is there)
+                ThirdPartyAddons.SMART_GRAPHICS.rowWords() + ThirdPartyAddons.QUESTTRAIL.rowWords(),
             G.VOICE to listOf("Voice: English · 60 MB", "Voice: English · 148 MB", "Voice: other languages · 60 MB", "Voice: other languages · 148 MB"),
             // the user, 2026-11-16: "maybe we just do an import addons button then?"; then "Import addons should be a single button at
             // the top of the list": the button is its own headless group, first; Imported keeps only the list (rows named by the add-ons)
@@ -143,7 +145,7 @@ class SettingsTabsTest {
             "DS party frames", "Party frames", "Cast bar", "Enemy nameplates", "Game tooltips", "Minimap zoom outdoors", "Minimap zoom indoors",
             "Quest tracking", "World map", "Message input") +
             ThirdPartyAddons.SPOKEN.rowWords() + ThirdPartyAddons.POLESTAR.rowWords() + ThirdPartyAddons.QUESTTRAIL.rowWords() +
-            ThirdPartyAddons.MANNERS.rowWords() + ThirdPartyAddons.SPARKLES.rowWords() +
+            ThirdPartyAddons.MANNERS.rowWords() + ThirdPartyAddons.SPARKLES.rowWords() + ThirdPartyAddons.SMART_GRAPHICS.rowWords() +
             listOf("Frame limit", "Render size", "Lossless.dll", "Frame generation", "Multiplier", "Flow scale", "Performance mode", "Restart the game",
                 "Build in the background", "Progress", "Route data", "Language", "Reload game UI", "Battle.net login", "Problem report",
                 "Lighter mode", "Low-memory graphics", "Home map: full detail", "Map style when zoomed out", "Stream settings", "Status") +

@@ -552,9 +552,17 @@ DS Forever and is not in the APK: the app downloads ForeverLootSparkles-v2.1.0-f
 84feef6c7096fce387880bad14c3ba8ede5b8882e4d90de076bd2287629d06af) from the project's own release, and its LICENSE
 goes into the game's AddOns with it. DS Forever Desktop takes the same pin on the PC.
 
+## Forever Smart Graphics (test-build add-on, 2026-12-01)
+
+Forever Smart Graphics v1.1.0-beta.3 (github.com/racha/forever-smart-graphics; by HouseLegend, CurseForge project
+1812448; MIT) is installed for everyone only in DS Forever test builds, to measure it; a release build never installs
+it by itself. It is not part of DS Forever and is not in the APK: the app downloads ForeverSmartGraphics-v1.1.0-beta.3.zip
+(216,166 bytes, SHA-256 da3061c9e96e426b2348270a89e9c3805df9f665d8ffb71a688a10836eb68b1d) from the project's own
+release, and its LICENSE goes into the game's AddOns with it.
+
 The add-ons themselves (Polestar: GPL-3.0, fitzforge; Spoken: MIT, Rusty Key; Manners: MIT, Sacha, with the
 libraries its THIRD-PARTY-NOTICES.md lists, LibSharedMedia under LGPL-2.1; QuestTrail: MIT, Krom; Forever Loot
-Sparkles: GPL-3.0-or-later, Sven) are not part of
+Sparkles: GPL-3.0-or-later, Sven; Forever Smart Graphics: MIT, HouseLegend) are not part of
 DS Forever and are not in the APK: the app downloads each from its publisher's own release when the player
 installs it, and its licence files go into the game's AddOns with it. Versions, sources and SHA-256 values are
 listed in RELEASE_NOTICES.md.
