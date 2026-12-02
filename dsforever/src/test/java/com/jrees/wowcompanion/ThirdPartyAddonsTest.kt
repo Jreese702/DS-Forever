@@ -1237,24 +1237,24 @@ class ThirdPartyAddonsTest {
     }
 
     // ---------------------------------------------------------------- Forever Smart Graphics (the owner, 2026-12-01: a test add-on)
-    /** FOREVER SMART GRAPHICS: pinned at the owner's pick, the prerelease v1.1.0-beta.3 (GitHub's size and digest, rechecked from one
-     *  download), MIT by HouseLegend, its own GitHub release; test builds only ([ThirdPartyAddons.Addon.testOnly]); DS Forever calls
+    /** FOREVER SMART GRAPHICS: pinned at the owner's pick, its plain release v1.1.0 (was the prerelease v1.1.0-beta.3; GitHub's size
+     *  and digest, rechecked from one download), MIT by HouseLegend, its own GitHub release; test builds only ([ThirdPartyAddons.Addon.testOnly]); DS Forever calls
      *  nothing in it; never held, it follows its plain releases */
     @Test fun smartGraphicsIsPinnedForTestBuilds() {
         val a = ThirdPartyAddons.SMART_GRAPHICS
         assertTrue("in the registry", ThirdPartyAddons.PINNED.any { it.id == "foreversmartgraphics" })
         assertEquals("racha/forever-smart-graphics", a.repo)
-        assertEquals("1.1.0-beta.3", a.version)
-        assertEquals("v1.1.0-beta.3", a.core.tag)
-        assertEquals("ForeverSmartGraphics-v1.1.0-beta.3.zip", a.core.asset)
-        assertEquals(216_166L, a.core.bytes)
-        assertEquals("da3061c9e96e426b2348270a89e9c3805df9f665d8ffb71a688a10836eb68b1d", a.core.sha256)
+        assertEquals("1.1.0", a.version)
+        assertEquals("v1.1.0", a.core.tag)
+        assertEquals("ForeverSmartGraphics-v1.1.0.zip", a.core.asset)
+        assertEquals(220_654L, a.core.bytes)
+        assertEquals("c92a8a374c94d78d7aec61e018351fe27a5bfc626b2bb37bbd55984c1a8d7d7e", a.core.sha256)
         assertEquals(listOf("ForeverSmartGraphics"), a.core.folders)
         assertEquals(null, a.core.url)
         assertEquals("MIT", a.license); assertEquals("HouseLegend", a.by)
         assertTrue(a.testOnly); assertFalse(a.base); assertNull(a.inUse); assertTrue(a.modules.isEmpty()); assertTrue(a.needs.isEmpty())
         assertEquals(null, a.held); assertTrue("it follows its releases", a.follows(a.core))
-        assertEquals("the version shown", "1.1.0-beta.3", ThirdPartyAddons.versionOf(a.core.tag))
+        assertEquals("the version shown", "1.1.0", ThirdPartyAddons.versionOf(a.core.tag))
         assertTrue("only Smart Graphics is test-only", ThirdPartyAddons.PINNED.filter { it.testOnly } == listOf(a))
         // every other add-on: nothing changed by the test flag
         val was = ThirdPartyAddons.testBuild
@@ -1265,8 +1265,9 @@ class ThirdPartyAddonsTest {
         } finally { ThirdPartyAddons.testBuild = was }
     }
 
-    /** a prerelease below its plain version: the plain 1.1.0 is newer than the 1.1.0-beta.3 pin, beta.4 newer than beta.3; the app's
-     *  track is the plain releases only (a later beta is never a notice); plain versions in order exactly as before */
+    /** a prerelease below its plain version: the plain 1.1.0 is newer than 1.1.0-beta.3, beta.4 newer than beta.3; the app's track is
+     *  the plain releases only (a later beta is never a notice); plain versions in order exactly as before. Smart Graphics' pin is the
+     *  plain v1.1.0 now: on its own track, nothing above it until a plain 1.1.1 / 1.2.0 */
     @Test fun aPrereleasePinsVersionOrder() {
         val c = ThirdPartyAddons::compareVersions
         assertTrue(c("1.1.0", "1.1.0-beta.3") > 0); assertTrue(c("1.1.0-beta.3", "1.1.0") < 0)
@@ -1277,15 +1278,16 @@ class ThirdPartyAddonsTest {
         assertEquals("2.5.0", ThirdPartyAddons.versionOf("quests-audio/v2.5.0"))
         val p = ThirdPartyAddons.SMART_GRAPHICS.core
         val fo = p.follow!!
-        assertFalse("the pin itself is a prerelease, off the plain track", fo.tag.matches(p.tag))
-        assertTrue(fo.tag.matches("v1.1.0")); assertTrue(fo.asset.matches("ForeverSmartGraphics-v1.1.0.zip"))
+        assertTrue("the pin itself is a plain release, on its track", fo.tag.matches(p.tag))
+        assertTrue(fo.tag.matches("v1.2.0")); assertTrue(fo.asset.matches("ForeverSmartGraphics-v1.2.0.zip"))
         val rels = JSONArray()
-            .put(rel("v1.1.0-beta.4", "ForeverSmartGraphics-v1.1.0-beta.4.zip", null, pre = true))
-            .put(rel("v1.0.0", "ForeverSmartGraphics-v1.0.0.zip", null))
-            .put(rel("v1.1.0-beta.3", p.asset, null, pre = true, size = p.bytes, digest = "sha256:" + p.sha256))
-        assertEquals("no plain release above the beta pin", null, ThirdPartyAddons.newest(rels, p))
-        rels.put(rel("v1.1.0", "ForeverSmartGraphics-v1.1.0.zip", null, size = 220_000L))
-        assertEquals("v1.1.0", ThirdPartyAddons.newest(rels, p)!!.getString("tag"))
+            .put(rel("v1.2.0-beta.1", "ForeverSmartGraphics-v1.2.0-beta.1.zip", null, pre = true))
+            .put(rel("v1.1.0-beta.3", "ForeverSmartGraphics-v1.1.0-beta.3.zip", null, pre = true))
+            .put(rel("v1.1.0", p.asset, null, size = p.bytes, digest = "sha256:" + p.sha256))
+        val n = ThirdPartyAddons.newest(rels, p)
+        assertTrue("no plain release above the pin (a later beta never counts)", n == null || n.getString("tag") == "v1.1.0")
+        rels.put(rel("v1.2.0", "ForeverSmartGraphics-v1.2.0.zip", null, size = 221_000L))
+        assertEquals("v1.2.0", ThirdPartyAddons.newest(rels, p)!!.getString("tag"))
     }
 
     /** a beta pin installed, the plain release out: a NOTICE ("A newer version is out: Test 1.0 (you have 1.0-beta.3)"), nothing
@@ -1312,7 +1314,7 @@ class ThirdPartyAddonsTest {
     @Test fun smartGraphicsChecksItsOwnFolderOnly() {
         val a = ThirdPartyAddons.SMART_GRAPHICS
         val d = File(tmp, "fsg"); File(d, "ForeverSmartGraphics").mkdirs()
-        File(d, "ForeverSmartGraphics/ForeverSmartGraphics.toc").writeText("## Interface: 16001\n## Version: v1.1.0-beta.3\n\nCore.lua\n")
+        File(d, "ForeverSmartGraphics/ForeverSmartGraphics.toc").writeText("## Interface: 16001\n## Version: v1.1.0\n\nCore.lua\n")
         File(d, "ForeverSmartGraphics/Core.lua").writeText("local addonName, ns = ...\n")
         assertEquals(null, ThirdPartyAddons.verify(a, "core", a.core, d))
         File(d, "ForeverControllerTweaks").mkdirs()

@@ -49,7 +49,7 @@ class SmartGraphicsTest {
 
     private fun install(toc: Boolean = true) {
         val d = File(flavor, "Interface/AddOns/${SmartGraphics.FOLDER}").apply { mkdirs() }
-        if (toc) File(d, "${SmartGraphics.FOLDER}.toc").writeText("## Interface: 16001\n## Version: v1.1.0-beta.3\n")
+        if (toc) File(d, "${SmartGraphics.FOLDER}.toc").writeText("## Interface: 16001\n## Version: v1.1.0\n")
         File(d, "Core.lua").writeText("local x = 1\n")
     }
     private fun addonsTxt(rel: String, line: String) =
