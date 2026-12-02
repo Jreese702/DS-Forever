@@ -140,6 +140,11 @@ object Settings {
     var polestarOffBoot: Long
         get() = prefs?.getLong("polestarOffBoot", 0L) ?: 0L
         set(v) { prefs?.edit()?.putLong("polestarOffBoot", v)?.apply() }   // no changed(): nothing else listens for it
+    /** issue 650 (the user's ruling 2026-12-02, "Manual track wins"): the player tracked / focused a quest of their own, so Polestar's
+     *  focus sync no longer pushes its step, until the player picks the Polestar row again ([PolestarFocusSync.paused]) */
+    var polestarSyncPaused: Boolean
+        get() = prefs?.getBoolean("polestarSyncPaused", false) ?: false
+        set(v) { prefs?.edit()?.putBoolean("polestarSyncPaused", v)?.apply() }   // no changed(): only the sync reads it
     /** the user (1.0.9 release): "Disable the safe path, quest trail and polestar buttons for now" - Vanilla only until this is true */
     const val ROUTE_MODES_ON = true
     /** VANILLA: the game's own way, the line straight at the quest, no route, no pin; POLESTAR: Polestar's walking route. SafePath

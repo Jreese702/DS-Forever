@@ -4170,15 +4170,30 @@ class MapView(context: Context) : View(context) {
         // ps8 (the user's pick, 2026-12-01: "Keep the row, read-only: Home keeps showing the live step with a 'looking back' mark"): while
         // Polestar looks at a done step, the held row's A is Polestar's own Back (the away banner's), never an unfocus
         if (psPicked && psStep?.looking == true && psMenu?.back() == true) return
+        // issue 650: the row still picked but its sync stopped by the player's own track / focus: A picks it again (the sync resumes)
+        if (psPicked && psSync.paused) { psResume(); return }
         if (psPicked) psStep?.quest?.let { focusPush.cleared(it) }
         psSetPicked(!psPicked)
+    }
+    /** issue 650: the player picked the Polestar row again: its focus sync resumes */
+    private fun psResume() {
+        psSync.picked(); Settings.polestarSyncPaused = false
+        android.util.Log.i("WCMAP", "polestar focus sync: on again (the row picked)")
+        psChanged()
+    }
+    /** issue 650 ("Manual track wins"): the PLAYER tracked or focused quest [id] through the app (the Map room, the Quests room,
+     *  Home): Polestar's focus sync stops re-pushing its step until the row is picked again */
+    fun playerTracked(id: Int) {
+        if (psSync.paused) return
+        psSync.playerPick(); Settings.polestarSyncPaused = true
+        android.util.Log.i("WCMAP", "polestar focus sync: paused (the player's own pick of $id)")
     }
     /** every change of the pick: this login's off choice stored (until the next login: the user, 2026-11-11) */
     private fun psSetPicked(on: Boolean) {
         if (psPicked == on) return
         psPicked = on
         Settings.polestarOffBoot = if (on) 0L else psBoot
-        if (on) psSync.picked()                          // an explicit re-pick lifts the re-send cap
+        if (on) { psSync.picked(); Settings.polestarSyncPaused = false }   // an explicit re-pick lifts the re-send cap (issue 650: and the pause)
         psChanged()
     }
     // ---- SKIP POLESTAR'S STEP / UNDO THE LAST SKIP (pk1; the user, 2026-11-12: "we need to make a way to skip a polestar objective,
@@ -4222,7 +4237,7 @@ class MapView(context: Context) : View(context) {
         PolestarSkip.refusedLine(d.optString("why", ""))?.let { note(it) }
     }
     /** ps3: an explicit focus pick outside the Map list (Home, the World map, the Quests room): the light blue row lets go */
-    fun psRelease() { if (Settings.questTracking == "polestar") psSetPicked(false) }   // (another mode: the login's default kept)
+    fun psRelease() { if (Settings.questTracking == "polestar") { psSetPicked(false); playerTracked(0) } }   // issue 650: a pick pauses the sync   // (another mode: the login's default kept)
     /** ps3: the player cleared quest [id]'s focus in another room (Remove Focus): the default push never takes it back */
     fun focusCleared(id: Int) = focusPush.cleared(id)
     private fun psChanged() {
@@ -4377,7 +4392,7 @@ class MapView(context: Context) : View(context) {
     // ---- THE GAME'S FOCUS FOLLOWS THE POLESTAR ROW (ps3; the user, 2026-11-11). Through the host's one focus path only (Home's checks,
     // QuestPad's cells): focus for a tracked step quest, unfocus for a step with no quest in the log (the user's ruling), nothing for a
     // logged but untracked one. [PolestarFocusSync] waits out the game's own auto-track and caps the re-sends.
-    private val psSync = PolestarFocusSync()
+    private val psSync by lazy { PolestarFocusSync(Settings.polestarSyncPaused) }   // issue 650: the player's pause outlives an app start
     /** the host's way to clear the game's focus (quest [questId] has it): true = the taps went out */
     var onPushUnfocus: ((questId: Int) -> Boolean)? = null
     /** the host's way to stop a focus check still retrying quest [questId] (the step moved on) */
@@ -4391,6 +4406,10 @@ class MapView(context: Context) : View(context) {
         if (!GameInput.live() || !trackedKnown) return                   // (a current quests list: Home's checks need one)
         val now = System.currentTimeMillis()
         val a = psSync.tick(psHolds(), psStepQ(), rawFocus, now)
+        if (psSync.paused && !Settings.polestarSyncPaused) {               // issue 650: a game choice that stood: kept across app starts
+            Settings.polestarSyncPaused = true
+            android.util.Log.i("WCMAP", "polestar focus sync: paused (the player's own pick in the game)")
+        }
         psSync.takeCancel().takeIf { it > 0 }?.let { q -> onCancelFocus?.let { cb -> post { cb(q) } } }
         when (a) {
             is PolestarFocusSync.Act.Focus -> {
@@ -4778,6 +4797,7 @@ class MapView(context: Context) : View(context) {
     private fun panelTrack(id: Int, on: Boolean) {
         val send = if (on) onTrackQuest else onUntrackQuest
         if (send == null) { note(if (on) "Track is not on the tap pad yet" else "Untrack is not on the tap pad yet"); return }
+        if (on) playerTracked(id)                       // issue 650: the player's own track: Polestar's sync stops re-pushing
         val onIt = cursor.shown && PolestarMerge.key(cursor.sel, psMerged()) == id
         val before = listKeys()
         val beforeAt = items.indexOfFirst { it.key == id && it !is MapList.Item.Section }
@@ -6797,6 +6817,7 @@ class MapView(context: Context) : View(context) {
         val before = listKeys()
         val beforeAt = items.indexOfFirst { it.key == id && it !is MapList.Item.Section }
         val onIt = cursor.shown && cursor.sel == id
+        if (on) playerTracked(id)                       // issue 650: the player's own track: Polestar's sync stops re-pushing
         send(id)
         trackNow(id, on, onIt, before, beforeAt)
     }
@@ -6828,7 +6849,24 @@ class MapView(context: Context) : View(context) {
         }
     }
 
+    // issue 650: the add-on's count of the player's own picks in the game (Quests.lua q76 `pk`); -1 = none seen yet (the first one
+    // seen, a replayed document at an app start included, is only remembered)
+    private var pkSeen = -1
+    /** issue 650: Quests.lua q76's `pk` {q, n}: the player's own track / focus in the game - a NEW one goes to the Polestar sync */
+    private fun notePlayerPick(q: JSONObject) {
+        val pk = q.optJSONObject("pk")
+        val n = pk?.optInt("n", 0) ?: 0
+        val first = pkSeen < 0
+        if (n == pkSeen) return
+        pkSeen = n
+        val id = pk?.optInt("q", 0) ?: 0
+        if (first || id <= 0 || psSync.paused) return
+        psSync.gameChoice(id, System.currentTimeMillis())
+        android.util.Log.i("WCMAP", "polestar focus sync: the player's own pick of $id in the game (a pause once it stands)")
+    }
+
     private fun applyQuests(q: JSONObject) {
+        notePlayerPick(q)
         questsPlv = if (q.has("plv")) q.optInt("plv") else null
         questsParty = q.optBoolean("party")
         questsTriv = if (q.has("trivRange")) q.optInt("trivRange") else 5

@@ -1034,6 +1034,8 @@ class WorldMapRoomView(context: Context) : View(context) {
     var onUnfocusQuest: ((Int) -> Unit)? = null
     /** ps3 (the user, 2026-11-11): this room's own Focus ([on] true) / Stop Focusing on quest id, told to the Map (the Polestar row) */
     var onFocusPicked: ((id: Int, on: Boolean) -> Unit)? = null
+    /** issue 650: the player tracked quest [id] here: Polestar's focus sync stops re-pushing its step */
+    var onTrackPicked: ((id: Int) -> Unit)? = null
     var onUntrackQuest: ((Int) -> Unit)? = null
     var onLeave: (() -> Unit)? = null
     // pk1 (the user, 2026-11-12: "we need to make a way to skip a polestar objective"; the picks: X Skip, Y Previous, the Map room too):
@@ -1483,7 +1485,7 @@ class WorldMapRoomView(context: Context) : View(context) {
         if (acts.isEmpty()) { say("Already tracked and focused"); return }
         if (sendQuestActs(id, acts)) {
             val now = System.currentTimeMillis()
-            if (QuestPad.Act.WATCH in acts) trackPending[id] = Pending(true, now)
+            if (QuestPad.Act.WATCH in acts) { trackPending[id] = Pending(true, now); onTrackPicked?.invoke(id) }
             if (QuestPad.Act.FOCUS in acts) { focusPending = id to now; onFocusPicked?.invoke(id, true) }
             expireLater()
         }
@@ -1492,7 +1494,10 @@ class WorldMapRoomView(context: Context) : View(context) {
     private fun toggleTrack(id: Int) {
         val q = logEntry(id) ?: run { say("This quest is not in your quest log"); return }
         val now = !trackedQ(q)
-        if (sendQuestActs(id, listOf(MapRoomKeys.toggleTrackAct(!now)))) { trackPending[id] = Pending(now, System.currentTimeMillis()); expireLater() }
+        if (sendQuestActs(id, listOf(MapRoomKeys.toggleTrackAct(!now)))) {
+            trackPending[id] = Pending(now, System.currentTimeMillis()); expireLater()
+            if (now) onTrackPicked?.invoke(id)            // issue 650: the player's own track (Polestar's sync stops re-pushing)
+        }
     }
 
     // ---------------------------------------------------------------- A QUEST'S OPTIONS (Y in the list: the game's quest-log menu)

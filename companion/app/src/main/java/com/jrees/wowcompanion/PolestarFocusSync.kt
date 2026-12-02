@@ -12,8 +12,21 @@ package com.jrees.wowcompanion
  * quest, so a drift is only answered once it has lasted [SETTLE_MS], and at most once per [RETRY_MS] per target. Never released by
  * the game: only the app's own explicit picks drop the row (MapView.psRelease). A send the host refused (no fresh quest list, a
  * fight, a waiting tap) is not counted ([sent] false): tried again [SETTLE_MS] later, [MAX_REFUSED] times at most per [RETRY_MS]. Pure.
+ *
+ * MANUAL TRACK WINS (issue 650; the user's ruling 2026-12-02, "Manual track wins", replacing ps3's "A on the row is the way out"): when
+ * the PLAYER tracks or focuses a quest themselves - in the game's quest log ([gameChoice], the add-on's word: Quests.lua q76 `pk`), the
+ * Map room, the Quests room or Home ([playerPick]) - the re-push stops ([paused]) and stays stopped, across app starts (the host keeps
+ * [paused]), until the player picks the Polestar row again ([picked]). Our own pushes never count: the add-on never reports a change it
+ * made for us, and a reported focus on the step's own target (ours, or Polestar's own arrow) is no choice. While a reported choice is
+ * new ([PICK_MS]) nothing is pushed: a Polestar step that moves onto that quest in the meantime takes it back (no pause).
  */
-class PolestarFocusSync {
+class PolestarFocusSync(paused: Boolean = false) {
+    /** the player chose a quest of their own: no re-push until the row is picked again */
+    var paused = paused
+        private set
+    private var choice = 0                     // a reported game choice waiting to be believed (0 none)
+    private var choiceAt = 0L
+
     sealed class Act {
         object None : Act()
         data class Focus(val q: Int) : Act()
@@ -39,6 +52,14 @@ class PolestarFocusSync {
             if (pushed > 0 && pushed != target) { cancel = pushed; pushed = 0 }
             want = target; driftAt = -1L; triedAt = Long.MIN_VALUE / 2; refused = 0
         }
+        // issue 650: a reported choice of the player's own - the step's own target is no choice (ours, or Polestar's arrow); one the game
+        // no longer holds is gone; believed once it has lasted PICK_MS
+        if (choice != 0) {
+            if (choice == target || choice == pushed || game != choice) choice = 0
+            else if (now - choiceAt >= PICK_MS) { choice = 0; pause() }
+            else return Act.None                                  // (nothing pushed over a choice that may be the player's)
+        }
+        if (paused) { driftAt = -1L; return Act.None }
         if (!holds || target < 0) return Act.None
         if (game == target) { driftAt = -1L; return Act.None }
         if (driftAt < 0) driftAt = now
@@ -61,13 +82,32 @@ class PolestarFocusSync {
 
     /** the player picked the row again (MapView.psSetPicked(true)): the per-target cap is for the game's auto-track only, never for
      *  the player's own pick, so it is lifted (a none-gap keeps it) */
-    fun picked() { sentAt.clear(); triedAt = Long.MIN_VALUE / 2; refused = 0 }
+    fun picked() { sentAt.clear(); triedAt = Long.MIN_VALUE / 2; refused = 0; paused = false; choice = 0 }
+
+    /** issue 650: the PLAYER tracked or focused a quest through the app (the Map room, the Quests room, Home): the re-push stops */
+    fun playerPick() { choice = 0; pause() }
+
+    /**
+     * issue 650: the add-on says the game's focus moved to quest [q] by the player's own hand in the game (its quest log), at [now]. Our
+     * own push never comes here (the add-on reports only a change it did not make); [q] on the step's target or our push is no choice.
+     */
+    fun gameChoice(q: Int, now: Long) {
+        if (q <= 0 || paused || q == want || q == pushed) return
+        choice = q; choiceAt = now
+    }
+
+    private fun pause() {
+        paused = true; driftAt = -1L
+        if (pushed > 0) { cancel = pushed; pushed = 0 }           // its focus check stops retrying it
+    }
 
     /** a quest whose pushed focus the step has moved on from (its focus check is to stop retrying it), once; 0 none */
     fun takeCancel(): Int = cancel.also { cancel = 0 }
 
     companion object {
         const val SETTLE_MS = 2_000L
+        /** issue 650: how long a reported game choice must stand (a Polestar step that catches up onto it in the meantime is no choice) */
+        const val PICK_MS = 2_500L
         const val MAX_REFUSED = 5
         const val RETRY_MS = DefaultFocusPush.RETRY_MS
         /** stepQ for a step on a logged but untracked quest: the game's focus is left as it is */

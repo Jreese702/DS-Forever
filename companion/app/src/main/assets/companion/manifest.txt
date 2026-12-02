@@ -48,7 +48,7 @@ a5728caf8a54f5498625d0e2dc6e4ed5  WowCompanionHub/WowCompanionHub.toc
 a6f394013a2adf293cca071c980c4adf  WowCompanionProfessions/WowCompanionProfessions.toc
 4dc2f6e8a24cb469f1a4183f7cdc87f3  WowCompanionPvp/Pvp.lua
 7cd1af9aa8393a2434ca2849bac5375c  WowCompanionPvp/WowCompanionPvp.toc
-9c96209990990da14048deb343082a44  WowCompanionQuests/Quests.lua
+3371e4ae4c0a5db81034db198a7da1e5  WowCompanionQuests/Quests.lua
 07560f4b88827735add9b02e0864f6a6  WowCompanionQuests/Tracker.lua
 231f57e5303747ea2a3efd0135b5524c  WowCompanionQuests/WowCompanionQuests.toc
 8b67ee7debea66caa6aa54fcb1f5d2a0  WowCompanionSocial/Social.lua

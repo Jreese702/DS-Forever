@@ -5,7 +5,7 @@
     QUESTS_LUA=<path to an older Quests.lua> python tools/test_quest_track_650.py     (the same checks on another copy)
 
 The report: tracking from the game's quest log "does nothing at all"; tracking from the Map view "works for a few moments, then
-reverts back to zero quests tracked"; with Polestar on, the manual pick was replaced by Polestar's step. Quests.lua q75 checks:
+reverts back to zero quests tracked"; with Polestar on, the manual pick was replaced by Polestar's step. Quests.lua q75 / q76 checks:
   1. the app's Track (qpick + qact 0: the Map room's A, the Quests room's Track, Home) puts a MANUAL watch on, as the game's own Track
      does - the bare AddQuestWatch(id) made an Automatic one, which the game takes back by itself; with the game taking its Automatic
      watches back, the quest the player tracked AND focused stays tracked and focused (the 1.0.45 file: zero tracked, zero focus);
@@ -35,6 +35,13 @@ function gameDropsAutomatic()
     return #gone
 end
 function settle(dt) NOW = NOW + (dt or 0.5); runTimers(NOW) end
+-- Map.lua's super-track tag (test66), as the real one: a change tagged within ST_BY_S is ours
+WowCompanion.ST_BY_S = 1.5
+function WowCompanion.stTag(by) WowCompanion.stBy, WowCompanion.stByAt = by, GetTime() end
+function WowCompanion.stSource()
+    if WowCompanion.stBy and GetTime() - (WowCompanion.stByAt or -100) <= WowCompanion.ST_BY_S then return WowCompanion.stBy end
+    return "the game"
+end
 '''
 
 
@@ -122,8 +129,25 @@ def main():
               'FOCUS = 103; fire("SUPER_TRACKING_CHANGED"); settle(0.5)')
     check(focus(L) == 102, "the game's own auto-watch + auto-track: the pick is kept (q73)", focus(L))
 
+    # 6. q76: the player's own pick in the game is told to the app (pk = {q, n}); ours and the game's auto-track are not
+    def pk(L):
+        d = L.eval('(WowCompanion.collectQuests())')
+        p = d.pk
+        return (int(p.q), int(p.n)) if p is not None else None
+    L, s = fresh(101, '{ [101] = true, [102] = true }')
+    act(L, s, 102, 2)                                  # the app's push (the Polestar sync's goes the same way)
+    L.execute('settle(1)')
+    check(pk(L) is None, "q76: the app's own focus push is not the player's pick", pk(L))
+    L.execute('settle(4); WATCH[103] = true; fire("QUEST_WATCH_LIST_CHANGED", 103, true); fire("QUEST_LOG_UPDATE"); '
+              'FOCUS = 103; fire("SUPER_TRACKING_CHANGED"); settle(0.5)')
+    check(pk(L) == (103, 1), "q76: the player's Track + focus in the game's quest log is told (pk)", pk(L))
+    L.execute('settle(4); fire("UNIT_QUEST_LOG_CHANGED", "player"); FOCUS = 101; fire("SUPER_TRACKING_CHANGED"); settle(0.5)')
+    check(pk(L) == (103, 1), "q76: the game's own auto-track is not told", pk(L))
+    L.execute('settle(5); FOCUS = 102; fire("SUPER_TRACKING_CHANGED"); settle(0.5)')
+    check(pk(L) == (102, 2), "q76: a focus click in the game with no quest event near it is told", pk(L))
+
     if not os.environ.get("QUESTS_LUA"):
-        check('local QV = "q75"' in open(T.QUESTS, encoding='utf-8').read(), "Quests.lua says q75")
+        check('local QV = "q76"' in open(T.QUESTS, encoding='utf-8').read(), "Quests.lua says q76")
 
     print("ALL PASS" if T.fails == 0 else ("%d FAILED" % T.fails))
     sys.exit(1 if T.fails else 0)
