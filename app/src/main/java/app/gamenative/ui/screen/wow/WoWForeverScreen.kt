@@ -1459,6 +1459,8 @@ private fun prepareLaunch(context: Context, gameRoot: File, detected: GpuProfile
             else -> com.jrees.wowcompanion.GameAccountDiag.Route.OWN_SCREEN
         })
     }
+    // fix/duo-vmem-budget (test builds): this session's memory lines in <flavor>/Logs/LastSession/mem.txt (the last one -> mem.prev.txt)
+    runCatching { com.jrees.wowcompanion.GameMemLog.newSession(File(gameRoot, product.flavorDir)) }.onFailure { Timber.w(it, "mem.txt: not started") }
     // #56 G1 + G3 (the user's approval 2026-11-19): our container's own video memory cap and BCn mode (GameVideoMemory), never a game CVar
     val gfx = videoMemoryChoice(context, gpu)
     val config = containerConfig(wineRoot, gpu, "G:\\${product.flavorDir}\\${arm64Exe.name}", gfx)
@@ -1605,7 +1607,16 @@ private fun videoMemoryChoice(context: Context, gpu: GpuProfile): VideoMemoryCho
         Timber.i("Container graphics: %s", l8)
         com.jrees.wowcompanion.MemWatch.note("launch: $l8")
     }
-    return VideoMemoryChoice(env, bcn)
+    // fix/duo-vmem-budget (the user's pick 2026-12-02 "Cap the driver's report"): the 8 GB class (the Duo, the 8 GB Thors), test builds
+    // only - the Wrapper reports a 2560 MB heap and hides VK_EXT_memory_budget, so the game's budget is 2.5 GB, not the driver's 11 GB
+    val test = runCatching { com.jrees.wowcompanion.ThirdPartyAddons.testBuild() }.getOrDefault(false)
+    val name = "${Build.MANUFACTURER} ${Build.MODEL}"
+    val budget = G.budgetCapMb(total, runCatching { tier.isLite() }.getOrDefault(false), name, test, on)
+    val budgetLine = G.budgetLine(budget, total, name, test)
+    Timber.i("Container graphics: %s", budgetLine)
+    com.jrees.wowcompanion.MemWatch.note("launch: $budgetLine")
+    if (budget != null) com.jrees.wowcompanion.MemWatch.launchGfx = G.short(cap, on, budget)
+    return VideoMemoryChoice(G.joinEnv(env, G.budgetEnv(budget)), bcn)
 }
 
 private fun containerConfig(gameRoot: File, gpu: GpuProfile, executablePath: String, gfx: VideoMemoryChoice): JSONObject {

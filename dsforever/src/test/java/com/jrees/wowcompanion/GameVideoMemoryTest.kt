@@ -65,7 +65,7 @@ class GameVideoMemoryTest {
             G.dxcfgLine(on8))
         val choice = screen.substring(screen.indexOf("private fun videoMemoryChoice("), screen.indexOf("private fun containerConfig("))
         assertTrue(choice.contains("com.jrees.wowcompanion.MemWatch.note(\"launch: \$l8\")"))
-        assertTrue(choice.contains("return VideoMemoryChoice(env, bcn)"))
+        assertTrue(choice.contains("return VideoMemoryChoice(G.joinEnv(env, G.budgetEnv(budget)), bcn)"))
     }
 
     /** a copy of DXVK 2.4.1's DXVK_CONFIG handling (str::split on ";" then parseUserConfigLine), enough for these options */
