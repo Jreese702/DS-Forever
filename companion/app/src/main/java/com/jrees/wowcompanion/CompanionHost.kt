@@ -4629,6 +4629,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         mapView.onAggro()
     }
 
+    /** ps9: the last "polestar step:" line logged (PolestarStep.diag), so only a change is logged */
+    private var psDiagSaid: String? = null
+
     private fun handleMessage(msg: JSONObject) {
         // the problem report's log: the document summarized (types and flags, never its words; names only to hide them)
         runCatching { DiagLog.doc(msg) }
@@ -4837,7 +4840,11 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             }
             "pnavroute" -> if (current) { mapView.polestar.onRoute(msg, SystemClock.elapsedRealtime()); mapView.invalidate() }
             "pqol" -> if (current) { PolestarQol.onDoc(msg); if (::settingsView.isInitialized) settingsView.postInvalidate() }     // pq1: Polestar's automation
-            "pstep" -> if (current) { mapView.onPolestarStep(msg); if (room == Room.MAP) worldMapRoom.postInvalidate() }   // ps1: the light blue row
+            "pstep" -> if (current) {
+                // ps9: each change of what the step doc says (built or none, and why), one WCMAP line, no names
+                PolestarStep.diag(msg).let { if (it != psDiagSaid) { psDiagSaid = it; Log.i("WCMAP", "polestar step: $it") } }
+                mapView.onPolestarStep(msg); if (room == Room.MAP) worldMapRoom.postInvalidate()   // ps1: the light blue row
+            }
             // pg1: the Polestar tab (Map.lua WC.pg); pguide also heads Home's list and the Map room's ("Polestar · <zone>", D6)
             "pguide", "pgsteps", "pglist", "pgstep", "pgroute", "pgop" -> if (current) {
                 questsView.onPolestarDoc(msg)

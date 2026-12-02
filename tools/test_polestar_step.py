@@ -79,7 +79,7 @@ def run():
         and d.none is None)
     tick()
     s = said()
-    chk("... sent as ps8 (pk1; ps7: a / qt; ps8: lb) with its stamp", s is not None and s.type == "pstep" and s.v == "ps8" and s.b == 12345 and s.m == 1429)
+    chk("... sent as ps9 (pk1; ps7: a / qt; ps8: lb; ps9: why) with its stamp", s is not None and s.type == "pstep" and s.v == "ps9" and s.b == 12345 and s.m == 1429)
 
     # ps4: the waypoint's world spot (map 2521, 54 / 39 -> world (1610, 460), continent 1)
     M.execute('''
@@ -124,7 +124,7 @@ def run():
         ok = False
         print("  tick error:", e)
     s = said()
-    chk("... the ticker sends it without an error", ok and M.eval("#SAID") == n + 1 and s.nl is True and s.v == "ps8" and s.m is None)
+    chk("... the ticker sends it without an error", ok and M.eval("#SAID") == n + 1 and s.nl is True and s.v == "ps9" and s.m is None)
     last = M.eval("WC.pstep.last")
     chk("... WC.pstep.last has no location (the compass shows no Polestar point)", last.nl is True and last.m is None and last.none is None)
 
@@ -167,7 +167,7 @@ def run():
     M.execute("T = 50")
     tick()
     s = said()
-    chk("ps8 ... sent as ps8 with lb", M.eval("#SAID") == n + 1 and s.v == "ps8" and s.lb == 2 and s.q == 77)
+    chk("ps8 ... sent as ps9 with lb", M.eval("#SAID") == n + 1 and s.v == "ps9" and s.lb == 2 and s.q == 77)
     M.execute("IDX = 4; T = 51")
     tick()
     chk("ps8 ... back on the live step: re-sent at once without lb", M.eval("#SAID") == n + 2 and said().lb is None)
@@ -210,7 +210,7 @@ def run():
         and d.k == "accept")
     tick()
     s = said()
-    chk("... sent with the item (ps4, doc tag ps8)", s.v == "ps8" and s.it == 20310 and s.ih is True)
+    chk("... sent with the item (ps4, doc tag ps9)", s.v == "ps9" and s.it == 20310 and s.ih is True)
     n = M.eval("#SAID")
     M.execute("T = 4; COUNT = {}")
     tick()
@@ -321,20 +321,75 @@ def run():
     n = M.eval("#SAID")
     tick()
     s = said()
-    chk("ps7 the doc goes as ps8 with a / qt", M.eval("#SAID") == n + 1 and s.v == "ps8" and s.a == "Accept from Fennick Ashgrove"
+    chk("ps7 the doc goes as ps9 with a / qt", M.eval("#SAID") == n + 1 and s.v == "ps9" and s.a == "Accept from Fennick Ashgrove"
         and s.qt == "A Cloak of Wolf Fur")
     M.execute('T = 501; VIEWS[11].goals[1].t = "turnin"; VIEWS[11].goals[1].text = \'Turn in "A Cloak of Wolf Fur"\'')
     tick()
     chk("ps7 a changed line is re-sent at once", M.eval("#SAID") == n + 2 and said().a == "Turn in to Fennick Ashgrove")
 
+    # ps9 (the user, 2026-12-01, test 1552: "take a look at my screen, my polestar still shows blank"): a quest step whatever the
+    # zone; every none says why; a read that throws is said too (never silence). Made-up names.
+    M.execute('''
+        T = 600; WP = nil
+        VIEWS[13] = { title = "Dun Algaz Road", status = "current", live = 13, goals = {
+            { t = "turnin", text = 'Turn in "Pelts for the Mountaineer"', npcName = "Brannoc Hillgrave", subject = "Pelts for the Mountaineer",
+              subjectKind = "quest", quest = 9902, status = "active" } } }
+        IDX = 13
+    ''')
+    d = read()
+    chk("ps9 a live step with no focus group but an open turn-in: shown (%s / %s)" % (d.none, d.a), d.none is None
+        and d.a == "Turn in to Brannoc Hillgrave" and d.qt == "Pelts for the Mountaineer" and d.q == 9902 and d.nl is True)
+    M.execute('VIEWS[13].goals[1].status = "done"')
+    d = read()
+    chk("ps9 ... every goal done, no focus: none, why done", d.none is True and d.why == "done" and d.q is None)
+    M.execute('VIEWS[13].goals[1].status = "active"; IDX = nil; Polestar.Engine.GetLiveStep = function() return 13 end')
+    d = read()
+    chk("ps9 GetStepIndex with no answer: the live step (GetLiveStep)", d.none is None and d.q == 9902)
+    M.execute("Polestar.Engine.GetLiveStep = function() return nil end")
+    chk("ps9 ... no live step either: none, why nostep", read().why == "nostep")
+    M.execute("Polestar.Engine.GetStepIndex = function() error('boom') end; Polestar.Engine.GetLiveStep = nil")
+    chk("ps9 a GetStepIndex that throws: none, why steperr", read().why == "steperr")
+    M.execute("Polestar.Engine.GetStepIndex = function() return IDX end; IDX = 13")
+    M.execute("Polestar.Engine.GetStepView_was = Polestar.Engine.GetStepView; Polestar.Engine.GetStepView = function() error('boom') end")
+    chk("ps9 a GetStepView that throws: none, why viewerr", read().why == "viewerr")
+    M.execute("Polestar.Engine.GetStepView = Polestar.Engine.GetStepView_was")
+    # a secret count is never compared (it threw, and the whole doc with it)
+    M.execute('''
+        WC.isPlain_was = WC.isPlain
+        SECRET = setmetatable({}, { __lt = function() error("secret compare") end, __le = function() error("secret compare") end })
+        WC.isPlain = function(v) return v ~= SECRET end
+        VIEWS[14] = { title = "Raptor Hides", status = "current", focus = 1, live = 14, current = 1, goals = {
+            { t = "collect", text = "Collect Thicket Hide", quest = 9903, status = "active", progress = { cur = 1, max = 4 } } } }
+        IDX = 14
+    ''')
+    M.execute("type_was = type; VIEWS[14].goals[1].progress.max = SECRET")
+    M.execute("local real = type; type = function(v) if v == SECRET then return 'number' end return real(v) end")
+    ok = True
+    try:
+        d = read()
+    except Exception as e:      # noqa: BLE001
+        ok = False
+        print("  read error:", e)
+    M.execute("type = type_was; WC.isPlain = WC.isPlain_was")
+    chk("ps9 a secret count: no throw, the line without a tail", ok and d.a == "Collect Thicket Hide" and d.q == 9903)
+    # the tick: a read that throws is said as {none, why = err}; each none's why change is re-sent at once
+    M.execute("T = 700; WC.pstep.read_was = WC.pstep.read; WC.pstep.read = function() error('boom') end")
+    n = M.eval("#SAID")
+    tick()
+    s = said()
+    chk("ps9 a read that throws: sent as none, why err", M.eval("#SAID") == n + 1 and s.none is True and s.why == "err" and s.v == "ps9")
+    M.execute("WC.pstep.read = WC.pstep.read_was; T = 701; IDX = nil")
+    tick()
+    chk("ps9 ... then a none for another reason: re-sent at once with its why", M.eval("#SAID") == n + 2 and said().why == "nostep")
+
     # no guide: none
     M.execute("T = 2; IDX = nil")
     d = read()
-    chk("no guide: none", d.none is True and d.nl is None)
+    chk("no guide: none (why nostep)", d.none is True and d.nl is None and d.why == "nostep")
     tick()
     chk("... sent as none", said().none is True)
     M.execute("IDX = 99")
-    chk("a step index with no view: none", read().none is True)
+    chk("a step index with no view: none (why noview)", read().why == "noview")
 
     # Polestar not loaded: nothing
     M.execute("Polestar = nil")
