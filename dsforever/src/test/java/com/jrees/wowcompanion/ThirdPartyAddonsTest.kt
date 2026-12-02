@@ -1197,7 +1197,9 @@ class ThirdPartyAddonsTest {
         assertTrue(note, note.contains("It turns on a game setting (loot sparkle) that stays on if you remove it."))
         assertTrue(note, note.contains("To switch it back: untick it in the game's AddOns options and restart, or type " +
             "/console outlineModeShowLootEffectWhenDisabled 0."))
-        assertEquals("only Loot Sparkles carries a note", listOf(a), ThirdPartyAddons.ALL.filter { it.note != null })
+        // Forever Smart Graphics' card says it is a test add-on in charge of the game's graphics (2026-12-01)
+        assertEquals("only Loot Sparkles and Smart Graphics carry a note", listOf(a, ThirdPartyAddons.SMART_GRAPHICS),
+            ThirdPartyAddons.ALL.filter { it.note != null })
     }
 
     /** its release track: tags v<version>, zips ForeverLootSparkles-v<version>-forever.zip (the asset's own suffix); a newer plain
@@ -1232,5 +1234,89 @@ class ThirdPartyAddonsTest {
         File(d, "ForeverLootSparkles_Coloring").deleteRecursively()
         File(d, "ForeverLootSparkles/ForeverLootSparkles.toc").writeText("## Interface: 11508\n## Version: v2.1.0\n")
         assertTrue("a Classic Era build never goes in", ThirdPartyAddons.verify(a, "core", a.core, d)!!.contains("another game version"))
+    }
+
+    // ---------------------------------------------------------------- Forever Smart Graphics (the owner, 2026-12-01: a test add-on)
+    /** FOREVER SMART GRAPHICS: pinned at the owner's pick, the prerelease v1.1.0-beta.3 (GitHub's size and digest, rechecked from one
+     *  download), MIT by HouseLegend, its own GitHub release; test builds only ([ThirdPartyAddons.Addon.testOnly]); DS Forever calls
+     *  nothing in it; never held, it follows its plain releases */
+    @Test fun smartGraphicsIsPinnedForTestBuilds() {
+        val a = ThirdPartyAddons.SMART_GRAPHICS
+        assertTrue("in the registry", ThirdPartyAddons.PINNED.any { it.id == "foreversmartgraphics" })
+        assertEquals("racha/forever-smart-graphics", a.repo)
+        assertEquals("1.1.0-beta.3", a.version)
+        assertEquals("v1.1.0-beta.3", a.core.tag)
+        assertEquals("ForeverSmartGraphics-v1.1.0-beta.3.zip", a.core.asset)
+        assertEquals(216_166L, a.core.bytes)
+        assertEquals("da3061c9e96e426b2348270a89e9c3805df9f665d8ffb71a688a10836eb68b1d", a.core.sha256)
+        assertEquals(listOf("ForeverSmartGraphics"), a.core.folders)
+        assertEquals(null, a.core.url)
+        assertEquals("MIT", a.license); assertEquals("HouseLegend", a.by)
+        assertTrue(a.testOnly); assertFalse(a.base); assertNull(a.inUse); assertTrue(a.modules.isEmpty()); assertTrue(a.needs.isEmpty())
+        assertEquals(null, a.held); assertTrue("it follows its releases", a.follows(a.core))
+        assertEquals("the version shown", "1.1.0-beta.3", ThirdPartyAddons.versionOf(a.core.tag))
+        assertTrue("only Smart Graphics is test-only", ThirdPartyAddons.PINNED.filter { it.testOnly } == listOf(a))
+        // every other add-on: nothing changed by the test flag
+        val was = ThirdPartyAddons.testBuild
+        try {
+            ThirdPartyAddons.testBuild = { true }
+            for (x in ThirdPartyAddons.PINNED.filter { !it.testOnly && !it.base }) assertFalse(x.id, ThirdPartyAddons.coreWanted(x))
+            assertTrue(ThirdPartyAddons.coreWanted(a))
+        } finally { ThirdPartyAddons.testBuild = was }
+    }
+
+    /** a prerelease below its plain version: the plain 1.1.0 is newer than the 1.1.0-beta.3 pin, beta.4 newer than beta.3; the app's
+     *  track is the plain releases only (a later beta is never a notice); plain versions in order exactly as before */
+    @Test fun aPrereleasePinsVersionOrder() {
+        val c = ThirdPartyAddons::compareVersions
+        assertTrue(c("1.1.0", "1.1.0-beta.3") > 0); assertTrue(c("1.1.0-beta.3", "1.1.0") < 0)
+        assertTrue(c("1.1.0-beta.4", "1.1.0-beta.3") > 0); assertTrue(c("1.1.0-rc1", "1.1.0-beta.9") > 0)
+        assertTrue(c("1.1.0-beta.3", "1.0.9") > 0); assertEquals(0, c("1.1.0-beta.3", "1.1.0-beta.3"))
+        assertTrue(c("1.10", "1.2") > 0); assertEquals(0, c("1.0", "1.0.0")); assertTrue(c("0.4.3.1", "0.4.3") > 0)
+        assertEquals("1.1.0-beta.3", ThirdPartyAddons.versionOf("v1.1.0-beta.3"))
+        assertEquals("2.5.0", ThirdPartyAddons.versionOf("quests-audio/v2.5.0"))
+        val p = ThirdPartyAddons.SMART_GRAPHICS.core
+        val fo = p.follow!!
+        assertFalse("the pin itself is a prerelease, off the plain track", fo.tag.matches(p.tag))
+        assertTrue(fo.tag.matches("v1.1.0")); assertTrue(fo.asset.matches("ForeverSmartGraphics-v1.1.0.zip"))
+        val rels = JSONArray()
+            .put(rel("v1.1.0-beta.4", "ForeverSmartGraphics-v1.1.0-beta.4.zip", null, pre = true))
+            .put(rel("v1.0.0", "ForeverSmartGraphics-v1.0.0.zip", null))
+            .put(rel("v1.1.0-beta.3", p.asset, null, pre = true, size = p.bytes, digest = "sha256:" + p.sha256))
+        assertEquals("no plain release above the beta pin", null, ThirdPartyAddons.newest(rels, p))
+        rels.put(rel("v1.1.0", "ForeverSmartGraphics-v1.1.0.zip", null, size = 220_000L))
+        assertEquals("v1.1.0", ThirdPartyAddons.newest(rels, p)!!.getString("tag"))
+    }
+
+    /** a beta pin installed, the plain release out: a NOTICE ("A newer version is out: Test 1.0 (you have 1.0-beta.3)"), nothing
+     *  downloaded; a later beta alone is no notice */
+    @Test fun aPrereleasePinGetsThePlainReleasesNotice() {
+        val f = following(zipBytes)
+        val a = f.copy(core = f.core.copy(tag = "t/v1.0-beta.3", asset = "Test-1.0-beta.3.zip")); ThirdPartyAddons.ALL = listOf(a)
+        ThirdPartyAddons.noFetch = true
+        publish(rel("t/v1.0-beta.3", "Test-1.0-beta.3.zip", zipBytes, pre = true) to zipBytes)
+        choices["t.core"] = true; ThirdPartyAddons.fetchNow(a, "core"); ThirdPartyAddons.applyAtStart(game)
+        assertTrue(ThirdPartyAddons.coreInstalled(a))
+        publish(rel("t/v1.0-beta.4", "Test-1.0-beta.4.zip", zip11, pre = true) to zip11,
+            rel("t/v1.0-beta.3", "Test-1.0-beta.3.zip", zipBytes, pre = true) to zipBytes)
+        assertFalse("a later beta: no notice", ThirdPartyAddons.checkUpdates(force = true))
+        assertEquals(null, ThirdPartyAddons.notice(a, "core"))
+        publish(rel("t/v1.0", "Test-1.0.zip", zip11) to zip11, rel("t/v1.0-beta.3", "Test-1.0-beta.3.zip", zipBytes, pre = true) to zipBytes)
+        assertTrue(ThirdPartyAddons.checkUpdates(force = true))
+        assertEquals("t/v1.0", ThirdPartyAddons.notice(a, "core")?.tag)
+        assertEquals("A newer version is out: Test 1.0 (you have 1.0-beta.3)", ThirdPartyAddons.updateLine(a))
+        assertEquals("1.0-beta.3", ThirdPartyAddons.versionNow(a))
+    }
+
+    /** the checks before it goes in: its one folder (a WoW Forever .toc) passes; any other folder never rides in with it */
+    @Test fun smartGraphicsChecksItsOwnFolderOnly() {
+        val a = ThirdPartyAddons.SMART_GRAPHICS
+        val d = File(tmp, "fsg"); File(d, "ForeverSmartGraphics").mkdirs()
+        File(d, "ForeverSmartGraphics/ForeverSmartGraphics.toc").writeText("## Interface: 16001\n## Version: v1.1.0-beta.3\n\nCore.lua\n")
+        File(d, "ForeverSmartGraphics/Core.lua").writeText("local addonName, ns = ...\n")
+        assertEquals(null, ThirdPartyAddons.verify(a, "core", a.core, d))
+        File(d, "ForeverControllerTweaks").mkdirs()
+        File(d, "ForeverControllerTweaks/ForeverControllerTweaks.toc").writeText("## Interface: 16001\n## Version: 1.0\n")
+        assertTrue(ThirdPartyAddons.verify(a, "core", a.core, d)!!.contains("ForeverControllerTweaks"))
     }
 }

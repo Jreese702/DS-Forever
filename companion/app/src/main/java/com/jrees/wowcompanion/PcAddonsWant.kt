@@ -30,6 +30,9 @@ object PcAddonsWant {
         val out = JSONArray()
         for (a in all) for ((key, p) in a.pkgs()) {
             if (a.repo.isEmpty() && p.url == null) continue                 // no source Desktop could take it from
+            // a test-only add-on (Forever Smart Graphics, the owner 2026-12-01: "only in your test build, to measure it" on the Thor):
+            // never sent; Desktop knows no source for it and would list it as refused
+            if (a.testOnly) continue
             out.put(JSONObject().put("id", a.id).put("key", key).put("title", a.title).put("tag", p.tag).put("asset", p.asset)
                 .put("bytes", p.bytes).put("sha256", p.sha256).put("folders", JSONArray(p.folders)).put("license", a.license)
                 .put("url", p.url ?: "").put("want", runCatching { wanted(a, key) }.getOrDefault(false)))

@@ -25,6 +25,10 @@ android {
     defaultConfig {
         minSdk = 29
         buildConfigField("boolean", "SHARE", "false")
+        // THE TEST BUILD FLAG (the owner, 2026-12-01: Forever Smart Graphics "only in your test build, to measure it"): true only with
+        // -PdsfTestBuild=true (tools/build_release.py --test-build); every other build, a release included, is false. Read by
+        // ThirdPartyAddons.testBuild: a test-only add-on is installed for everyone only while it is true
+        buildConfigField("boolean", "TEST_BUILD", ((findProperty("dsfTestBuild") as String?) == "true").toString())
         // the problem report's receiver (tools/report-worker/README.md): "" = save + the browser's pre-filled issue, as before.
         // No secret: the key ships in the APK and only keeps casual traffic out of the receiver
         buildConfigField("String", "REPORT_ENDPOINT", "\"${(findProperty("dsfReportEndpoint") as String?).orEmpty()}\"")

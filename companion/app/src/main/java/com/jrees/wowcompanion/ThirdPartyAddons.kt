@@ -77,14 +77,18 @@ object ThirdPartyAddons {
      * next start. [space]: the add-on's own folder names (a package bringing any other folder never goes in); [needs] / [scan]: the
      * names DS Forever calls in it and the folders of its core package they are looked for in ([verify]). [note]: words its card's
      * band shows in full under its lines, installed or not (Forever Loot Sparkles: the game setting it leaves on, and how to switch it
-     * back); null = none (every other add-on: the band's status line is state only).
+     * back); null = none (every other add-on: the band's status line is state only). [testOnly]: INSTALLED FOR EVERYONE IN A TEST BUILD
+     * ONLY (Forever Smart Graphics, the owner 2026-12-01: "Installed for everyone in the test build: only in your test build, to
+     * measure it"): in a build made with the test flag ([testBuild], BuildConfig.TEST_BUILD) its core is wanted until the player's
+     * Uninstall, on any network (as a base add-on); in a release build it is never wanted by itself (only a player's own Install keeps
+     * it) and its card shows only while a copy is there or on its way.
      */
     data class Addon(val id: String, val title: String, val what: String, val by: String, val license: String, val repo: String,
                      val version: String, val core: Pkg, val modules: List<Module> = emptyList(), val options: List<Option> = emptyList(),
                      val inUse: (() -> Boolean)? = null, val usedIn: String? = null, val settings: String? = null,
                      val base: Boolean = false, val renamed: Map<String, String> = emptyMap(), val space: Regex? = null,
                      val needs: List<Need> = emptyList(), val scan: List<String> = emptyList(), val note: String? = null,
-                     val held: String? = null) {
+                     val held: String? = null, val testOnly: Boolean = false) {
         /** the rows' words, as the Settings tabs count them (SettingsTabs.Block.rows) */
         fun rowWords(): List<String> = listOf(title) + modules.map { "$title: ${it.title}" } + options.map { it.title } + listOfNotNull(settings)
         fun pkgs(): List<Pair<String, Pkg>> = listOf("core" to core) + modules.map { it.id to it.pkg }
@@ -262,8 +266,30 @@ object ThirdPartyAddons {
             "sparkle) that stays on if you remove it. To switch it back: untick it in the game's AddOns options and restart, or type " +
             "/console outlineModeShowLootEffectWhenDisabled 0.")
 
+    /**
+     * FOREVER SMART GRAPHICS (racha/forever-smart-graphics, MIT, by HouseLegend; CurseForge project 1812448; the owner, 2026-12-01: "I
+     * want to try integrating this addon and seeing how it performs"): graphics settings that adjust themselves per place to a target
+     * FPS (profiles, Smart mode, Find my best settings). Pinned at the owner's pick, the PRERELEASE v1.1.0-beta.3 (GitHub's size and
+     * digest, rechecked from one download of the pinned zip; the review: C:/dsf-work/thirdparty-review/fsg-1.1.0b3/REVIEW.md): one
+     * folder, ForeverSmartGraphics (.toc Interface 16001). It writes the game's graphics CVars (hidden engine ones too), the Target FPS
+     * switch and, with its FPS cap option, maxFPS / useMaxFPS; RenderScale up to 200 %; nothing in combat. DS Forever calls nothing in it
+     * (no [Addon.needs]). TEST BUILDS ONLY ([Addon.testOnly]: the owner, "only in your test build, to measure it"). "IT TAKES OVER" (the
+     * owner's pick): while it is in the game's AddOns and switched on, DS Forever's own frame limit, Render size and low-memory graphics
+     * step aside ([SmartGraphics]); removed or switched off, they come back. Its release track is the plain releases (a newer plain
+     * 1.1.0 or later is a notice; the betas after the pin are not followed in the app: tools/check_addon_pins.py reports them).
+     */
+    val SMART_GRAPHICS = Addon(
+        id = "foreversmartgraphics", title = "Smart Graphics",
+        what = "Graphics that adjust themselves to your target FPS, place by place",
+        by = "HouseLegend", license = "MIT", repo = "racha/forever-smart-graphics", version = "1.1.0-beta.3",
+        core = Pkg("v1.1.0-beta.3", "ForeverSmartGraphics-v1.1.0-beta.3.zip", 216_166L, "da3061c9e96e426b2348270a89e9c3805df9f665d8ffb71a688a10836eb68b1d",
+            listOf("ForeverSmartGraphics"), follow = follow("v", "ForeverSmartGraphics-v")),
+        space = Regex("""ForeverSmartGraphics"""), scan = listOf("ForeverSmartGraphics"), testOnly = true,
+        note = "A test add-on (beta). While it is installed and switched on it is in charge of the game's graphics: DS Forever's " +
+            "frame limit, render size and low-memory graphics step aside. Type /fsg in the game to open it.")
+
     /** the registry as it ships (the off-device tests put [ALL] back to it) */
-    internal val PINNED: List<Addon> = listOf(SPOKEN, POLESTAR, QUESTTRAIL, MANNERS, SPARKLES)
+    internal val PINNED: List<Addon> = listOf(SPOKEN, POLESTAR, QUESTTRAIL, MANNERS, SPARKLES, SMART_GRAPHICS)
     var ALL: List<Addon> = PINNED
         internal set                                            // the off-device test swaps in its own
 
@@ -328,9 +354,18 @@ object ThirdPartyAddons {
     /** a base add-on's Install / Uninstall is its choice (Polestar: [PolestarGuide.set]) */
     @Volatile var setBaseChoice: (Addon, Boolean) -> Unit = { a, on -> if (a.id == POLESTAR.id) PolestarGuide.set(on) }
 
-    /** the core is wanted: Install pressed (and not Uninstall since); a base add-on: its choice, and not asked yet = as it is now */
+    /**
+     * THE TEST BUILD FLAG (the owner, 2026-12-01, Forever Smart Graphics: "only in your test build"): BuildConfig.TEST_BUILD, false
+     * unless the APK was built with -PdsfTestBuild=true (tools/build_release.py --test-build). The off-device tests set their own
+     */
+    @Volatile var testBuild: () -> Boolean = { BuildConfig.TEST_BUILD }
+    /** a [Addon.testOnly] add-on in a test build: wanted until the player's Uninstall */
+    fun testDefault(a: Addon): Boolean = a.testOnly && runCatching { testBuild() }.getOrDefault(false)
+
+    /** the core is wanted: Install pressed (and not Uninstall since); a base add-on: its choice, and not asked yet = as it is now; a
+     *  test-only add-on in a test build: until its Uninstall ([testDefault]) */
     fun coreWanted(a: Addon): Boolean =
-        if (a.base) baseChoice(a) ?: present(a, "core") else prefs?.get("${a.id}.core", false) ?: false
+        if (a.base) baseChoice(a) ?: present(a, "core") else prefs?.get("${a.id}.core", testDefault(a)) ?: false
     fun setCore(a: Addon, on: Boolean) {
         if (a.base) { setBaseChoice(a, on); return }
         prefs?.put("${a.id}.core", on); if (on) clearFailed(a, "core"); changed(); resume()
@@ -378,8 +413,22 @@ object ThirdPartyAddons {
 
     // ---------------------------------------------------------------- newer versions: the notice, the Update, the way back (2026-11-29)
     /** the version in a tag or a file name: its last run of numbers ("spoken/v3.13.2" -> "3.13.2", "v0.4.3.1" -> "0.4.3.1") */
-    internal fun versionOf(tag: String): String = Regex("""\d+(?:\.\d+)*""").findAll(tag).lastOrNull()?.value ?: tag
-    private fun newerThan(tag: String, than: String): Boolean = DependencyAddons.compare(versionOf(tag), versionOf(than)) > 0
+    internal fun versionOf(tag: String): String = Regex("""\d+(?:\.\d+)*(?:-(?:alpha|beta|rc)\.?\d+)?""").findAll(tag).lastOrNull()?.value ?: tag
+    private fun newerThan(tag: String, than: String): Boolean = compareVersions(versionOf(tag), versionOf(than)) > 0
+    /**
+     * versions in order, a prerelease BELOW its plain version (Forever Smart Graphics' pin v1.1.0-beta.3: the plain 1.1.0 is newer,
+     * beta.4 newer than beta.3); plain versions exactly as [DependencyAddons.compare] ("1.10" above "1.2"). Pure
+     */
+    internal fun compareVersions(a: String, b: String): Int {
+        val pre = Regex("""-(alpha|beta|rc)\.?(\d+)$""")
+        val pa = pre.find(a); val pb = pre.find(b)
+        val base = DependencyAddons.compare(if (pa != null) a.substring(0, pa.range.first) else a, if (pb != null) b.substring(0, pb.range.first) else b)
+        if (base != 0) return base
+        if (pa == null || pb == null) return (if (pa == null) 1 else 0) - (if (pb == null) 1 else 0)
+        val rank = listOf("alpha", "beta", "rc")
+        val r = rank.indexOf(pa.groupValues[1]).compareTo(rank.indexOf(pb.groupValues[1]))
+        return if (r != 0) r else pa.groupValues[2].toLong().compareTo(pb.groupValues[2].toLong())
+    }
     private val SHA = Regex("[0-9a-f]{64}")
     /** a newer release's size is believable: more than nothing, at most [GROW] times the pin's and never past [MAX_PKG] */
     internal fun sane(p: Pkg, size: Long): Boolean = size in 1..minOf(p.bytes * GROW, MAX_PKG)
@@ -495,7 +544,7 @@ object ThirdPartyAddons {
             if (r.optBoolean("draft") || r.optBoolean("prerelease")) continue
             val tag = r.optString("tag_name")
             val v = fo.tag.matchEntire(tag)?.groupValues?.get(1) ?: continue
-            if (DependencyAddons.compare(v, bestV) <= 0) continue
+            if (compareVersions(v, bestV) <= 0) continue
             val assets = r.optJSONArray("assets") ?: continue
             val asset = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
                 .firstOrNull { fo.asset.matchEntire(it.optString("name"))?.groupValues?.get(1) == v } ?: continue
@@ -852,7 +901,8 @@ object ThirdPartyAddons {
             }
             // a base add-on the player said Yes to downloads on any network, as QuestieDB does (the user, 2026-11-12: "like questie";
             // 38 MB); fetched AHEAD (not asked yet) only on Wi-Fi (review of 2026-11-12: no mobile data spent before the answer)
-            if ((!a.base || prefetch(a, key)) && !unmetered()) { setLive(a, key, Status(Kind.WAITING_WIFI, "Waiting for Wi-Fi to download ${size(p.mb)}")); return }
+            // a test-only add-on in a test build (Forever Smart Graphics, 216 KB) as a base add-on: any network
+            if (((!a.base && !testDefault(a)) || prefetch(a, key)) && !unmetered()) { setLive(a, key, Status(Kind.WAITING_WIFI, "Waiting for Wi-Fi to download ${size(p.mb)}")); return }
             setLive(a, key, Status(Kind.DOWNLOADING, "Downloading ${size(p.mb)}", (have * 100 / p.bytes).toInt(), have, p.bytes))
             download(a.repo, p, part) { got ->
                 setLive(a, key, Status(Kind.DOWNLOADING, "Downloading: ${size((got / 1_000_000).toInt())} of ${size(p.mb)}",
