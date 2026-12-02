@@ -25,7 +25,8 @@ class SingleVisionBuildTest {
     @After fun down() { SingleLayout.reset(); SingleVision.on = false }
 
     private fun docFile(name: String): File = listOf(File(name), File("../$name"), File("../../$name")).firstOrNull { it.isFile } ?: File(name)
-    private fun baked(): SingleLayout.Doc = SingleLayout.parse(docFile("companion/app/src/main/assets/companion/single_layout_default.json").readText())!!
+    /** round 1's approved layout (the baked default up to round 2: SingleRound2ShotsTest checks the asset now) */
+    private fun baked(): SingleLayout.Doc = SingleLayout.parse(docFile("docs/single_vision_layout.json").readText())!!
 
     @Test fun theVisionsArrangementHasTheClustersAndTheSwirlHub() {
         for (arr in Arr.values()) {

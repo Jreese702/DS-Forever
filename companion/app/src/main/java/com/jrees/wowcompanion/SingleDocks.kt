@@ -47,6 +47,9 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
     val castBar = Slot(context, Piece.CAST, edge = false)
     /** the vision (SingleVision): the right cast cluster (Home's second split half, lent); [castBar] holds the left one */
     val castBarR = Slot(context, Piece.CAST_R, edge = false)
+    /** round 2: a sheet's own pieces (the chat sheet's chips, the map sheet's side column), drawn by the host ([SheetView.paint]) */
+    val sheetView = SheetView(context)
+    private val sheetSlot = Slot(context, Piece.SHEET, edge = false).also { it.addView(sheetView) }
     val btnL = CornerButton(context, swirl = false)
     val btnR = CornerButton(context, swirl = true)
     private val btnLSlot = Slot(context, Piece.BTN_L, edge = false).also { it.addView(btnL) }
@@ -70,7 +73,7 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
 
     private fun slot(p: Piece): View = when (p) {
         Piece.MAP -> map; Piece.PARTY -> party; Piece.CHAT -> chat; Piece.TALK -> talk; Piece.QUEST -> quest; Piece.ROW -> row
-        Piece.CAST -> castBar; Piece.BTN_L -> btnLSlot; Piece.BTN_R -> btnRSlot; Piece.CAST_R -> castBarR
+        Piece.CAST -> castBar; Piece.BTN_L -> btnLSlot; Piece.BTN_R -> btnRSlot; Piece.CAST_R -> castBarR; Piece.SHEET -> sheetSlot
     }
 
     private fun sub(p: Piece): SingleSub = shell.sub(p.sub).also { it.put(slot(p)) }
@@ -90,14 +93,18 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
     /**
      * lay [p] (at once, or with the shift's glide: [animate]); [hide] = pieces kept off for now. A plan equal to the one laid: nothing.
      */
-    fun arrange(rule: Plan, animate: Boolean, hide0: Set<Piece> = emptySet()) {
+    fun arrange(rule: Plan, animate: Boolean, hide0: Set<Piece> = emptySet(), sheet: String? = null) {
         if (!up) return
         // THE SINGLE LAYOUT EDITOR (SingleLayout): the layout of the plan's own arrangement (the editor's tab while it shows one) over the
         // rule's places - each piece's own box, the pieces it hides - and its text sizes (the lent views read them as they draw)
         SingleLayout.now = SingleLayout.tabOf(rule.arr)
         val tab = SingleLayout.preview ?: SingleLayout.now
-        val p = SingleLayout.apply(rule, shell.screenW, shell.screenH, tab = tab)
-        val hide = hide0 + SingleLayout.hiddenDocks(tab)
+        val laid0 = SingleLayout.apply(rule, shell.screenW, shell.screenH, tab = tab)
+        // round 2's sheets (D-pad Left / Right): the chat or the map grown over the layout's own place, the rest gone
+        val p = sheet?.let { SinglePlayLayout.sheet(laid0, it, shell.screenW, shell.screenH) } ?: laid0
+        val hide = hide0 + SingleLayout.hiddenDocks(tab) - (if (sheet != null) setOf(if (sheet == "map") Piece.MAP else Piece.CHAT) else emptySet()) +
+            (sheet?.let { SinglePlayLayout.sheetHides(it) } ?: emptySet())
+        sheetView.kind = sheet
         val d = SingleLayout.doc()
         if (d !== laidDoc) { laidDoc = d; for (k in LAID) (slot(k) as? ViewGroup)?.let { g -> for (i in 0 until g.childCount) g.getChildAt(i).invalidate() } }
         if (p == plan && hide == off) return                              // (the tick asks every 100 ms: a glide under way goes on)
@@ -379,6 +386,14 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
         }
     }
 
+    /** round 2: a sheet's own pieces - [kind] "chat" (its chips' row) or "map" (its side column), drawn by [paint] (the host's) */
+    class SheetView(ctx: Context) : View(ctx) {
+        var kind: String? = null
+            set(v) { if (field != v) { field = v; invalidate() } }
+        var paint: ((Canvas, String, Float, Float) -> Unit)? = null
+        override fun onDraw(c: Canvas) { val k = kind ?: return; paint?.invoke(c, k, width.toFloat(), height.toFloat()) }
+    }
+
     /**
      * HOLD TO TALK'S POP-UP OVER THE GAME (CastView.drawTalkPanel / drawTalkLine, the band's own painter, as Home draws it under the band):
      * recorded once at the page's origin, then drawn with its box at this view's top-left; a finger on its tabs picks that chat
@@ -410,7 +425,8 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
 
     companion object {
         /** the pieces laid by the arrangement (the talk pop-up has its own [talkSync]) */
-        private val LAID = listOf(Piece.MAP, Piece.PARTY, Piece.CHAT, Piece.QUEST, Piece.ROW, Piece.CAST, Piece.BTN_L, Piece.BTN_R, Piece.CAST_R)
+        private val LAID = listOf(Piece.MAP, Piece.PARTY, Piece.CHAT, Piece.QUEST, Piece.ROW, Piece.CAST, Piece.BTN_L, Piece.BTN_R, Piece.CAST_R,
+            Piece.SHEET)
         /** the vision's controller pieces: the two clusters, which step back behind a menu instead of going */
         val CLUSTERS = listOf(Piece.CAST, Piece.CAST_R)
 

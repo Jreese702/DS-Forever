@@ -21,7 +21,7 @@ import render_single_play as rsp  # noqa: E402
 
 rsp.OUT = OUT
 rsp.rtc.OUT = OUT
-LAYERS = os.path.join(OUT, "layers")
+LAYERS = os.path.join(OUT, os.environ.get("R2_LAYERS", "layers3"))
 W, H = 1920, 1080
 # the Wings' wire: Home spread -128, lift -40; Combat spread -48 (16 px clear of the cluster), lift 0
 WIRE = [20 - 8, 20 - 5, 20, 20 - 3, 20, 20]
@@ -184,12 +184,12 @@ def main():
     sw = 2 * TW + gut
     rows = [
         (tile(s["explore"], TW, TH, "1. Playing: the cast cluster bottom right, the chat bottom left",
-              "4 bigger SQUARE slots, page 1 of 2 (the tab above it); the chat wider, Small 22 px"),
-         tile(s["p2"], TW, TH, "1b. The other 4: page 2", "tap the tab or swipe the cluster sideways (no pad button taken)")),
+              "4 bigger SQUARE slots, page 1 of 2 (its tab on top); the chat 456 wide, Small 22 px"),
+         tile(s["p2"], TW, TH, "1b. The other 4: page 2", "a tap on the tab or a sideways swipe on the cluster (touch only)")),
         (tile(s["combat"], TW, TH, "1c. In combat", "the chat above the Wings; the Wings pulled in 48 px, 16 px off the cluster"),
          tile(clos, TW, TH, "1d. The cluster close up (3x), both pages", "the bar's own cooldowns, cast outline, shades, refused flash")),
-        (tile(s["chat"], TW, TH, "4a. D-pad Left: the chat sheet", "the docked chat grown on the glass; channel chips, L / R step them"),
-         tile(s["map"], TW, TH, "4b. D-pad Right: the map sheet", "the docked map wide; buffs, debuffs, Mail, Calendar beside it")),
+        (tile(s["chat"], TW, TH, "4a. D-pad Left: the chat sheet", "the docked chat grown; its chips (Guild picked here), L / R step them, B back"),
+         tile(s["map"], TW, TH, "4b. D-pad Right: the map sheet", "Home's map module on the top screen: the map 16:9, its auras and stops beside it")),
         (tile(s["menu"], TW, TH, "3. The Home menu: bigger room buttons", "116 px discs (lit 132), a dark ground under each, every name shown"),
          tile(Image.new("RGBA", (W, H), (20, 18, 16, 255)), TW, TH, "", "")),
     ]
@@ -198,7 +198,7 @@ def main():
     sh = 96 + len(rows) * (TH + HEAD + gut) + 2 * (st.height + 52)
     sheet = Image.new("RGBA", (sw, sh), (10, 10, 10, 255))
     d = ImageDraw.Draw(sheet)
-    d.text((14, 12), "Single screen mode - round 2 (your notes on 1552), proposed", fill=(250, 236, 196), font=font(40))
+    d.text((14, 12), "Single screen mode - round 2 (your picks on 1552), built", fill=(250, 236, 196), font=font(40))
     d.text((14, 60), "1920 x 1080, the Thor's top screen; the real app views over the game, the add-on's real Wings (docs/SINGLE_SCREEN_ROUND2.md)",
            fill=(200, 205, 195), font=font(20))
     y = 96
@@ -209,13 +209,13 @@ def main():
         y += TH + HEAD + gut
     # the empty half of the last row: the notes on the transition
     nb = (TW + gut + 12, y - (TH + HEAD + gut) + 10)
-    lines = ["5. Down menu <-> the game (what was clumsy):",
-             "- A on the swirl opened Home's bottom-screen page on a stage:",
-             "  a second page, its own unfold, a fold back, a 260 ms hold",
-             "- the dim stepped 0.30 -> 0.40 -> 0.30, the clusters 30 -> 18 %",
-             "- the Wings' fade came ~300 ms late (its code after the row)",
-             "- the swirl wore the B of the bar cursor (now fixed)",
-             "Proposed: Home IS the game with its docks. Down / the swirl:",
+    lines = ["5. Down menu <-> the game (built):",
+             "Was: A on the swirl opened Home's bottom-screen page,",
+             "  its own unfold, a fold back, a 260 ms hold;",
+             "  the dim stepped 0.30 -> 0.40 -> 0.30;",
+             "  the Wings faded late; the swirl wore B (fixed).",
+             
+             "Now: Home IS the game with its docks. Down / the swirl:",
              "the row rises in one 200 ms motion (dim, docks, Wings with it);",
              "B, or A on the swirl: it drops in 180 ms, everything back at once;",
              "the cursor remembers the last room. The Wings' code goes first."]
@@ -227,7 +227,7 @@ def main():
     d.text((14, y + 8), "5. ... and closing back into it", fill=(244, 230, 192), font=font(28))
     sheet.alpha_composite(st2, (0, y + 48))
     y += st2.height + 52
-    save(sheet.crop((0, 0, sw, y)), "sheet.png")
+    save(sheet.crop((0, 0, sw, y)), os.environ.get("R2_SHEET", "final_sheet.png"))
 
 
 if __name__ == "__main__":

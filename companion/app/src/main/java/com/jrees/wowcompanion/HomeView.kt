@@ -1497,8 +1497,12 @@ class HomeView(
         if (n == dockCastN) return
         dockCastN = n
         dockCastHeld = true
-        if (msg.optString("k") == "PAD2") onDockCastClose?.invoke()
+        val k = msg.optString("k")
+        if (onDockKey?.invoke(k) == true) return                          // round 2: the chat sheet's L / R (the host's)
+        if (k == "PAD2") onDockCastClose?.invoke()
     }
+    /** round 2: a press of the guest "home" while the corner's hold is the chat sheet's (L / R step its chips); true = taken */
+    var onDockKey: ((String) -> Boolean)? = null
 
     private fun dockCastAck(msg: JSONObject) {
         when (msg.optString("op")) {
@@ -5436,6 +5440,7 @@ class HomeView(
                 // the Chat room's checklist (the user, 2026-11-16: "check ... all of the message types that I care about seeing"): the
                 // pane shows the same types the room does
                 if (!ChatFilter.shows(l.ch, l.chan)) continue
+                if (dockGround && sheetChip != 0 && !SingleRound2.chipShows(sheetChip, l.ch, l.chan)) continue      // round 2's chips
                 var lay = layoutOf(l, width)
                 if (y - lay.height < top) {
                     // a message too long for what is left is NEVER dropped (tracking 17:21: the player could miss a whisper):
@@ -5696,6 +5701,14 @@ class HomeView(
         private val buffRects = ArrayList<RectF>(); private val debuffRects = ArrayList<RectF>()
 
         /** the open map closed: the cursor leaves the auras */
+        /** round 2's map sheet: its side column's data - the auras' icons, the cursor (an aura's index, buffs first; -1 none), the
+         *  mail and the Calendar stops (shown, lit) */
+        fun sheetSide(): SheetSide {
+            val b = auras.shownBuffs.map { it.icon }; val d = auras.shownDebuffs.map { it.icon }
+            val cur = fullCur?.let { (deb, i) -> if (deb) b.size + i else i } ?: -1
+            return SheetSide(zoneText, b, d, cur, mailShows(), calShows(), mailCur, calCur)
+        }
+
         fun leaveFull() { fullCur = null; calCur = false; mailCur = false; mailCard(false); close(); if (lent(mapView)) mapView.hostZoomHidden = false }
 
         /** the open map's buffs page has somewhere to land: an aura, the mail envelope or the Calendar button */
@@ -6336,6 +6349,14 @@ class HomeView(
         }
     }
 
+    /** round 2's map sheet: what its side column shows (Home's open map's own auras, mail and Calendar stops, and its cursor) */
+    data class SheetSide(val zone: String, val buffs: List<Int?>, val debuffs: List<Int?>, val cursor: Int, val mail: Boolean, val cal: Boolean,
+                         val mailLit: Boolean, val calLit: Boolean)
+    fun sheetSide(): SheetSide = auraPane.sheetSide()
+    /** round 2's chat sheet: the docked chat's chip (SingleRound2.CHIPS; 0 = All) */
+    var sheetChip = 0
+        set(v) { if (field != v) { field = v; chatPane.invalidate() } }
+
     /** the vision's clusters are gone in a fight now: Settings > Tap-to-cast bar > In combat (Hide / Stay; the user's pick 2026-12-01:
      *  "Follow the setting"), Bar in Party mode keeping them with Party mode on, as the bar's own rule (CastStripModel.hiddenIn) */
     fun dockCastHidden(): Boolean = CastStripModel.hiddenIn(HomeSettings.castBarCombat, fightShown(), castPartyKeep(), true)
@@ -6374,6 +6395,8 @@ class HomeView(
             dockLend(castStrip, cast)
             castStrip.splitHalf = dockCastPage; castStrip.side = if (dockCastPage == 2) CastStripModel.Side.RIGHT else CastStripModel.Side.LEFT
             castStrip.grid = true; castStrip.glass = true; castStrip.roundSlots = false; castStrip.visibility = View.VISIBLE
+            castStrip.pageTab = SingleVision.R2_TAB.toFloat()
+            castStrip.onPage = { p -> dockCastPage(p) }
         } else if (cast != null && castR != null && SingleVision.on) {
             // THE VISION'S CORNER CLUSTERS (the user's pick 2026-12-01: "two 2x2 tap to cast cluster grids that is just the tap to cast bar
             // but instead its 2x2 buttons in the corners"): Home's two split halves (slots 1-4, 5-8), each a 2 x 2 grid on the glass -
@@ -6416,6 +6439,7 @@ class HomeView(
         chatPane.dockGround = false; partyView.dockGround = false; questPane.docked = false; questPane.dockFold = false
         castLoanSide?.let { castStrip.side = it; castStrip.splitHalf = castLoanHalf; castLoanSide = null }
         castLoan2Side?.let { castStrip2.splitHalf = 2; castStrip2.side = it; castLoan2Side = null }
+        castStrip.pageTab = 0f; castStrip.onPage = null
         for (st in strips) { st.grid = false; st.roundSlots = true; st.alpha = 1f; st.scaleX = 1f; st.scaleY = 1f }
         castStrip.glass = false; castStrip2.glass = false
         questPane.translationZ = restZ(Part.QUESTS)

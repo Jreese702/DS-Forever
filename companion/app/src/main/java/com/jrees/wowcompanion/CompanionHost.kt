@@ -902,7 +902,16 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         }
         // LATER item 23a (the user: "the buttons at the top still show their presses, and that's confusing"): quiet while the cursor is up
         // p35: while the bar holds the controller its D-pad Left / Right move it: Cast shows the bar's arrows there
-        barSelect.onOpenChanged = { open -> castView.quietPresses = open; castView.barArrows = open; if (!open) homeView.overlayClosed(); singleSync("the bar cursor") }
+        barSelect.onOpenChanged = { open ->
+            castView.quietPresses = open; castView.barArrows = open; if (!open) homeView.overlayClosed()
+            // ROUND 2 (the user on 1552: "going back and forthe between the down menu and the home screen feels a bit clumsy"): the Wings'
+            // code goes FIRST, so their fade starts with the row; the cursor comes up on the last room picked, not on Home
+            if (open && single != null && SingleVision.round2) {
+                wingsFadeSet(true)
+                menuLastRoom?.let { r -> if (barSelect.cursor == Room.HOME && r in SingleMenu.order(strip.order)) barSelect.openMenuAt(r, 0L) }
+            }
+            singleSync("the bar cursor")
+        }
         // b-cast-predict-menus (the user: "the predictive cast is triggering when I am navigating menus"): the predicted bar starts only
         // for a press that goes to the game's bars - the router's own holder (the add-on's capture), Home's guests, the menus on screen
         castView.pressesReachGame = {
@@ -922,6 +931,12 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             // the pause menu reads its own controller while it shows: only another Start ("pause") reaches it
             if (::pauseView.isInitialized && pauseView.isOpen && k != "pause") return@dpad
             if (tradOpen()) return@dpad                               // the target radial reads its own controller
+            // ROUND 2 (the user's pick: "Left: chat grows into a wide see-through sheet with channel chips"): on the top screen the chat
+            // sheet over the game, never the bottom screen's Chat room (hold to talk's own word first: a hold is swallowed as ever)
+            if (k == "chat" && single != null && SingleVision.round2 && room == Room.HOME) {
+                if (holdTalk.word(SystemClock.uptimeMillis())) chatSheetSet(!chatSheet, "D-pad Left")
+                return@dpad
+            }
             when (k) {
                 // Spells' router: Start with nothing holding the controller (the user's Q1: a module that holds Start keeps it)
                 // the router's word comes ~0.1-0.2 s after the app's own Start read (startPressed) already acted: dropped then
@@ -2550,7 +2565,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
      * Settings the guest "settings"; Bags `bmvq` 29 / 30; the Spellbook `spells` 0 / 1 and its Talents `talents` open / close (one guest,
      * two pages); Character the two fixed cells of its `aurapick` row (its `grid` part).
      */
-    private fun pickRoom(r: Room) = show(r)
+    private fun pickRoom(r: Room) { if (single != null && r != Room.HOME) menuLastRoom = r; show(r) }
 
     // ===== SINGLE: CORE =====
     // SINGLE SCREEN MODE (the user, 2026-11-25: "a single screen mode where the game shifts to the top screen when a button is pushed. We
@@ -2627,6 +2642,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         menuRow = menuState().let { it == MenuRow.UP || it == MenuRow.HELD },
         menuHome = glanceMenu,
         menuDrop = menuRowNow == MenuRow.DROP,
+        sheet = singleSheet(),
     ))
 
     /** the look now applied to the top window (single screen mode; two screens: nothing). The rooms column shows only for a room or Home's
@@ -2867,6 +2883,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // THE VISION (SingleVision; the user approved the second sheet, 2026-12-01): single screen mode's one look over the game - the
         // glass surfaces, the type scale, the swirl hub, the corner clusters, the controller stepping back behind a menu, the Wings' fade
         SingleVision.on = true
+        SingleVision.round2 = true                                       // round 2 (the user's picks on 1552, 2026-12-01)
         SingleLayoutStore.init(this)                                     // the device's single layout and the baked default
         singleEdit = SingleEdit(this, s, singleEditEnv)
         docks = SingleDocks(this, s, castView).also { d ->
@@ -2876,9 +2893,21 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             d.btnR.onTap = { cornerRow() }
             d.btnR.art = { c, cx, cy, dd -> strip.drawDiscAt(c, cx, cy, dd) }
             d.btnR.xp = { strip.xp?.fill ?: 0f }
+            d.sheetView.paint = { c, kind, w, h -> sheetPaint(c, kind, w, h) }
         }
         // B shuts the corner's bar (its press through Home's guest "home" while it holds, else Home's own B watch)
-        homeView.onDockCastClose = { if (castOpen) { castSet(false, "B"); playStep(animate = true) } }
+        homeView.onDockCastClose = {
+            if (chatSheet) chatSheetSet(false, "B")
+            else if (castOpen) { castSet(false, "B"); playStep(animate = true) }
+        }
+        // round 2: the chat sheet's L / R step its chips
+        homeView.onDockKey = { k ->
+            if (!chatSheet) false else when (k) {
+                "PADLSHOULDER" -> { homeView.sheetChip = (homeView.sheetChip - 1).coerceAtLeast(0); docks?.sheetView?.invalidate(); true }
+                "PADRSHOULDER" -> { homeView.sheetChip = (homeView.sheetChip + 1).coerceAtMost(SingleRound2.CHIPS.size - 1); docks?.sheetView?.invalidate(); true }
+                else -> k != "PAD2"
+            }
+        }
         SingleUi.docks = true                                            // the game's minimap and chat give way to Home's
         // the top panel runs up to 120 Hz: Home's frames (the docked map's trail above all) paced while moving / fighting with Home's rest
         // being the game, not only while Home's page shows (the two-screen probe above stays as it was)
@@ -2901,7 +2930,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         castView.readAway = room == Room.HOME
         // THE VISION: a menu over the game - the Wings fade out (the add-on's, PadMap m215), our clusters step back (30 % behind the row,
         // 18 % behind a room or Home's stage), every other dock goes; the ring rises out of the swirl hub
-        wingsFadeSet(SingleVision.on && l.menu)
+        wingsFadeSet(SingleVision.on && (l.menu || l.sheet != null))
+        // round 2: the chat sheet goes with the play look (a menu, a room, a window over the game)
+        if (!play && chatSheet) { chatSheet = false; homeView.sheetChip = 0; homeView.dockCast(false) }
         if (!play && SingleVision.on && l.menu && d.up) {
             ui.removeCallbacks(playTick)
             d.plan?.btnR?.let { b -> menuRiseDock = SingleMenu.Box(b.l.toFloat(), b.t.toFloat(), b.r.toFloat(), b.b.toFloat()) }
@@ -2959,7 +2990,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         val l = playLook
         val hide = SinglePlayLayout.hidden(l?.strip, l?.frame == SingleLook.Frame.FULL, laid.chat, laid.map, laid.quest)
         val before = d.plan?.arr
-        d.arrange(p, animate && before != null, hide)
+        d.arrange(p, animate && before != null, hide, sheet = l?.sheet)
         if (before != null && before != p.arr) Log.i("WCHOME", "one screen: the docks ${if (p.arr == SinglePlayLayout.Arr.IN) "into the fight" else "out of the fight"} " +
             "(chat ${p.chatLines} lines${if (p.party != null) ", the party list" else ""})")
         d.talkSync()
@@ -2987,7 +3018,40 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     private fun castSet(open: Boolean, why: String) {
         if (castOpen != open) Log.i("WCHOME", "one screen: the tap-to-cast bar ${if (open) "open" else "shut"} ($why)")
         castOpen = open
-        if (::homeView.isInitialized) homeView.dockCast(open)
+        if (::homeView.isInitialized && !(chatSheet && !open)) homeView.dockCast(open)      // (round 2: the chat sheet keeps the hold)
+    }
+
+    // ===== SINGLE: ROUND 2's SHEETS (the user on 1552: "pressing right or left still opens a weird top screen version of the bottom DS
+    // screen and these need to be revised and fitted for the top screen"; his picks: "Left: chat grows into a wide see-through sheet with
+    // channel chips. Right: map grows to a 16:9 pane with buffs, mail, calendar beside it")
+    /** the chat sheet is up (D-pad Left): the docked chat grown, its chips; B closes it, L / R step the chips (Home's dock hold) */
+    private var chatSheet = false
+    /** the room last picked from the row (the cursor comes up there next time) */
+    private var menuLastRoom: Room? = null
+
+    private fun chatSheetSet(on: Boolean, why: String) {
+        if (chatSheet == on) return
+        chatSheet = on
+        Log.i("WCHOME", "one screen: the chat sheet ${if (on) "up" else "down"} ($why)")
+        if (!on) homeView.sheetChip = 0
+        homeView.dockCast(on)
+        singleSync("the chat sheet")
+    }
+
+    /** the sheet the look shows: the chat sheet, or Home's map module open (D-pad Right: the map sheet), else none */
+    private fun singleSheet(): String? {
+        if (single == null || !SingleVision.round2 || room != Room.HOME) return null
+        if (chatSheet) return "chat"
+        return if (homeView.fullModuleNow() == HomeModule.MAP) "map" else null
+    }
+
+    /** a sheet's own pieces, drawn in the docks' sheet window: the chat's chips, the map's side column (Home's own auras and stops) */
+    private fun sheetPaint(c: android.graphics.Canvas, kind: String, w: Float, h: Float) {
+        val r = android.graphics.RectF(0f, 0f, w, h)
+        if (kind == "chat") { SingleRound2.chatHead(c, r, SingleRound2.CHIPS.map { Tr.t(it.first) }, homeView.sheetChip); return }
+        val s = homeView.sheetSide()
+        SingleRound2.mapSide(c, r, s.zone, "", s.buffs.map { id -> id?.let { Icons.get(it) } }, s.debuffs.map { id -> id?.let { Icons.get(it) } },
+            s.cursor, s.mail, s.cal, s.mailLit, s.calLit)
     }
 
     private fun cornerRow() {
@@ -3044,7 +3108,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         rowReclaim()
         docks?.close(); docks = null
         if (single != null) {
-            SingleVision.on = false
+            SingleVision.on = false; SingleVision.round2 = false
+            chatSheet = false
             ui.removeCallbacks(muAgain)
             SingleUi.docks = false
             if (::castView.isInitialized) castView.readAway = false
@@ -3465,6 +3530,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     /** MENU: Home's stage (A on the row's swirl): Home's page as a glance on the stage; B folds it back into the swirl */
     private fun menuHomeStage(why: String) {
         if (single == null) return
+        // ROUND 2 (the user's pick: "One smooth motion ... drops back in 180 ms"): Home IS the game with its docks - A on the swirl drops
+        // the row, everything back at once (no second page, no fold, no hold)
+        if (SingleVision.round2) { Log.i("WCHOME", "one screen: A on the swirl: the row drops ($why)"); barSelect.close(); return }
         if (barSelect.open) barSelect.close()
         glanceMenu = true
         singleGlance(true, why)

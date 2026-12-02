@@ -38,10 +38,13 @@ object SingleLayoutStore {
         var doc = SingleLayout.parse(saved)
         // the vision's one migration (SingleLayout.migrate; no prompt): a layout saved before it takes the clusters, the swirl hub and
         // the text steps from the default, once, and is saved so
-        if (doc != null && (prefs?.getInt(KEY_V, 1) ?: 1) < SingleLayout.VISION_V) {
-            doc = SingleLayout.migrate(doc, SingleLayout.baked)
-            runCatching { prefs?.edit()?.putString(KEY, SingleLayout.toJson(doc).toString())?.putInt(KEY_V, SingleLayout.VISION_V)?.apply() }
-            Log.i(TAG, "the saved layout moved onto the vision (clusters, swirl hub, text steps)")
+        val v = prefs?.getInt(KEY_V, 1) ?: 1
+        if (doc != null && v < SingleLayout.ROUND2_V) {
+            if (v < SingleLayout.VISION_V) doc = SingleLayout.migrate(doc, SingleLayout.baked)
+            // round 2 (the user's picks on 1552): the one cast cluster bottom right and the chat bottom left, once, no prompt
+            doc = SingleLayout.migrateRound2(doc, SingleLayout.baked)
+            runCatching { prefs?.edit()?.putString(KEY, SingleLayout.toJson(doc).toString())?.putInt(KEY_V, SingleLayout.ROUND2_V)?.apply() }
+            Log.i(TAG, "the saved layout moved onto the vision's round 2 (from v$v: the cast cluster, the chat)")
         }
         SingleLayout.live = doc ?: SingleLayout.baked
         SingleLayout.changed()
@@ -49,7 +52,7 @@ object SingleLayoutStore {
 
     /** [d] saved as the device's layout, live at once */
     fun save(ctx: Context, d: SingleLayout.Doc) {
-        runCatching { ctx.getSharedPreferences(PREFS, 0).edit().putString(KEY, SingleLayout.toJson(d).toString()).putInt(KEY_V, SingleLayout.VISION_V).apply() }
+        runCatching { ctx.getSharedPreferences(PREFS, 0).edit().putString(KEY, SingleLayout.toJson(d).toString()).putInt(KEY_V, SingleLayout.ROUND2_V).apply() }
             .onFailure { Log.w(TAG, "save: ${it.message}") }
         SingleLayout.live = d
         SingleLayout.changed()

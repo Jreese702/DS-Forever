@@ -19,6 +19,20 @@ import android.graphics.RectF
  *    map shows them, on the glass
  */
 object SingleRound2 {
+    /** the chat sheet's chips (L / R step them): their words and the chat types each shows (null = every line the checklist shows) */
+    val CHIPS: List<Pair<String, Set<String>?>> = listOf("All" to null, "Guild" to setOf("guild", "officer"),
+        "Party" to setOf("party", "party_leader", "raid", "raid_leader", "raid_warning", "instance_chat", "instance_chat_leader"),
+        "Whisper" to setOf("whisper", "whisper_inform", "bn_whisper", "bn_whisper_inform"),
+        "Say" to setOf("say", "yell", "emote", "text_emote"), "Trade" to emptySet())
+
+    /** chip [i] shows a line of type [ch] in channel [chan] (Trade: the numbered channel named Trade) */
+    fun chipShows(i: Int, ch: String, chan: String): Boolean {
+        val c = CHIPS.getOrNull(i) ?: return true
+        val set = c.second ?: return true
+        if (c.first == "Trade") return ch == "channel" && chan.contains("Trade")
+        return ch in set
+    }
+
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
 
@@ -70,7 +84,8 @@ object SingleRound2 {
     }
 
     /** the map sheet's right column in [r]: the auras' grid (buffs, then debuffs), the mail and Calendar stops, the zone line */
-    fun mapSide(c: Canvas, r: RectF, zone: String, sub: String, buffs: List<Bitmap?>, debuffs: List<Bitmap?>, cursor: Int) {
+    fun mapSide(c: Canvas, r: RectF, zone: String, sub: String, buffs: List<Bitmap?>, debuffs: List<Bitmap?>, cursor: Int,
+                mail: Boolean = true, cal: Boolean = true, mailLit: Boolean = false, calLit: Boolean = false) {
         UiKit.glass(c, r)
         val tt = UiKit.titlePaint(SingleType.TITLE, Theme.gold)
         c.drawText(zone, r.left + 20f, r.top + 44f, tt)
@@ -97,12 +112,15 @@ object SingleRound2 {
         var y = grid(buffs, r.top + 100f, Tr.t("Buffs"), 0)
         y = grid(debuffs, y, Tr.t("Debuffs"), buffs.size)
         // the stops of Home's open map: the mail, the Calendar
-        val bp = UiKit.bodyPaint(SingleType.BODY, Theme.text).apply { textAlign = Paint.Align.CENTER }
         val w = (r.width() - 40f - 12f) / 2f
-        for ((i, t) in listOf(Tr.t("Mail"), Tr.t("Calendar")).withIndex()) {
+        for ((i, t) in listOf(Tr.t("Mail") to (mail to mailLit), Tr.t("Calendar") to (cal to calLit)).withIndex()) {
+            val (shown, lit) = t.second
+            if (!shown) continue
             val chip = RectF(r.left + 20f + i * (w + 12f), y + 8f, r.left + 20f + i * (w + 12f) + w, y + 64f)
-            UiKit.glass(c, chip, SingleVision.Surface.PLATE)
-            c.drawText(t, chip.centerX(), chip.centerY() - (bp.ascent() + bp.descent()) / 2f, bp)
+            if (lit) { p.style = Paint.Style.FILL; p.color = Theme.gold; c.drawRoundRect(chip, SingleType.R, SingleType.R, p) }
+            else UiKit.glass(c, chip, SingleVision.Surface.PLATE)
+            val bp = UiKit.bodyPaint(SingleType.BODY, if (lit) android.graphics.Color.BLACK else Theme.text, shadow = !lit).apply { textAlign = Paint.Align.CENTER }
+            c.drawText(t.first, chip.centerX(), chip.centerY() - (bp.ascent() + bp.descent()) / 2f, bp)
         }
     }
 }

@@ -89,6 +89,13 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
     /** round 2 (proposed): the glass cluster's slots SQUARE (the bar's own square ring, bigger) instead of round */
     var roundSlots = true
         set(v) { if (field != v) { field = v; invalidate() } }
+    /** ROUND 2 (the user on 1552: "make it swapable to get to the other 4"; his pick: "Touch only: tap the page tab or swipe the
+     *  cluster"): the page tab's height on top of the cluster (0 = none); a tap on it or a sideways swipe on the cluster asks [onPage]
+     *  for the other page (no pad button is taken) */
+    var pageTab = 0f
+        set(v) { if (field != v) { field = v; invalidate() } }
+    var onPage: ((Int) -> Unit)? = null
+    private var tabDown = false
     private val round: Boolean get() = glass && roundSlots
     private val roundClip = Path()
 
@@ -164,7 +171,8 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
 
     /** slot [i]'s box (0..7) in this view's px at the scroll now */
     fun slotRect(i: Int): RectF {
-        val b = if (gridOn) CastStripModel.gridBox(splitHalf, i, width.toFloat(), height.toFloat())
+        val b = if (gridOn) CastStripModel.gridBox(splitHalf, i, width.toFloat(), height.toFloat() - pageTab).let { g ->
+                CastStripModel.Box(g.l, g.t + pageTab, g.r, g.b + pageTab) }
             else CastStripModel.slotBox(side, i, width.toFloat(), height.toFloat(), scroll)
         return RectF(b.l, b.t, b.r, b.b)
     }
@@ -189,7 +197,9 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
         val o = scroll
         var sweeping = false
         // cb8: ONE well, every side (LEFT / RIGHT the strip scrolling inside it; BOTH all 8 across the whole width, no split)
-        if (glass) UiKit.glass(c, RectF(0f, 0f, w, h)) else UiKit.module(c, RectF(0f, 0f, w, h))
+        val top = if (gridOn) pageTab else 0f
+        if (top > 0f) SingleRound2.pageTab(c, RectF(0f, 0f, w, top - 8f), splitHalf)
+        if (glass) UiKit.glass(c, RectF(0f, top, w, h)) else UiKit.module(c, RectF(0f, 0f, w, h))
         val (wl, wr) = CastStripModel.window(w)
         c.save()
         if (!gridOn) c.clipRect(wl, 0f, wr, h)                                          // the strip scrolls inside the well (a cluster: no strip)
@@ -398,7 +408,8 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
             MotionEvent.ACTION_DOWN -> {
                 caught = flinging
                 if (caught) { stepFling(ev.eventTime); flingAt = -1L }                 // a finger on a fling: it stops there, no cast
-                downAt = if (gridOn) CastStripModel.gridAt(splitHalf, ev.x, ev.y, w, height.toFloat()) else CastStripModel.slotAt(side, ev.x, ev.y, w, height.toFloat(), scroll)
+                tabDown = gridOn && pageTab > 0f && ev.y < pageTab
+                downAt = if (tabDown) -1 else if (gridOn) CastStripModel.gridAt(splitHalf, ev.x, ev.y - pageTab, w, height.toFloat() - pageTab) else CastStripModel.slotAt(side, ev.x, ev.y, w, height.toFloat(), scroll)
                 downX = ev.rawX; downY = ev.rawY; moved = false
                 sampleT.clear(); sampleX.clear(); sample(ev.eventTime, ev.rawX)
                 if (!caught && downAt >= 0 && CastStripModel.tapCell(bar, downAt, fightNow, partyNow) != null) {
@@ -420,13 +431,21 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
             }
             MotionEvent.ACTION_UP -> {
                 sample(ev.eventTime, ev.rawX)
+                // round 2: a tap on the page tab, or a sideways swipe on the cluster: the other page
+                if (gridOn && pageTab > 0f && ((tabDown && !moved) ||
+                        (moved && kotlin.math.abs(ev.rawX - downX) >= SingleVision.R2_SWIPE && kotlin.math.abs(ev.rawX - downX) > kotlin.math.abs(ev.rawY - downY)))) {
+                    onPage?.invoke(if (splitHalf == 2) 1 else 2)
+                    downAt = -1; moved = false; caught = false; tabDown = false
+                    return true
+                }
+                tabDown = false
                 if (moved) {
                     val v = CastStripModel.velocity(sampleT, sampleX)
                     if (CastStripModel.scrolls(side) && splitHalf == 0 && CastStripModel.flings(v)) {
                         flingFrom = scroll; flingV = v; flingAt = ev.eventTime; invalidate()
                     }
                 } else if (!caught) {
-                    val i = if (gridOn) CastStripModel.gridAt(splitHalf, ev.x, ev.y, w, height.toFloat()) else CastStripModel.slotAt(side, ev.x, ev.y, w, height.toFloat(), scroll)
+                    val i = if (gridOn) CastStripModel.gridAt(splitHalf, ev.x, ev.y - pageTab, w, height.toFloat() - pageTab) else CastStripModel.slotAt(side, ev.x, ev.y, w, height.toFloat(), scroll)
                     if (i >= 0 && i == downAt && CastStripModel.tapCell(bar, i, fightNow, partyNow) != null) {
                         feedback.tapped(i, SystemClock.elapsedRealtime())                // cb18: the game's word on it flashes the slot
                         onTap(i)

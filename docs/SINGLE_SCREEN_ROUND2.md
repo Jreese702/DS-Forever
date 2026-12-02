@@ -1,4 +1,4 @@
-# Single screen mode, round 2 (proposed, for approval)
+# Single screen mode, round 2 (approved 2026-12-01, built)
 
 The user on test 1552 (2026-12-01): "move the touch cast to the bottom right for all 8, except show 4 a bit bigger as squares and then
 make it swapable to get to the other 4 and then move the chat to the bottom left and make it slightly wider and smaller text / for some
@@ -7,10 +7,30 @@ forthe between the down menu and the home screen feels a bit clumsy. / pressing 
 the bottom DS screen and these need to be revised and fitted for the top screen. / the other room butons for the home menu seem a bit
 small and hard to see as well."
 
-The mockups use the real views with `SingleVision.on` and the proposed `SingleVision.round2` (tests only:
-`SingleRound2ShotsTest`, `tools/render_single_round2.py`, layout `docs/single_round2_layout.json`). The sheet:
-`C:/dsf-work/r1553-shots/single2/sheet.png`. Nothing of round 2 changes the shipped app until the user approves. The B glyph bug is
-fixed now (below).
+The user picked every recommended option (2026-12-01): swap pages "Touch only: tap the page tab or swipe the cluster; no pad button
+taken"; chat "456 wide, 22 px text"; room buttons "Bigger + dark disc + all names"; Left / Right "New top-screen sheets: Left: chat grows
+into a wide see-through sheet with channel chips. Right: map grows to a 16:9 pane with buffs, mail, calendar beside it"; the Down menu
+"One smooth motion: the row rises in 200 ms with the dim, Wings and docks together, drops back in 180 ms; cursor remembers the last room;
+Wings fade on time".
+
+**Built.** `SingleVision.round2` is on with `SingleVision.on` for a single-screen host (`CompanionHost.singlePlayWire`); two screens never
+see it. The baked default is `companion/app/src/main/assets/companion/single_layout_default.json` (= `docs/single_round2_layout.json`).
+A saved layout moves once, no prompt (`SingleLayout.migrateRound2`, saved version 3): the cast cluster and the chat take the default's,
+a dock in their way the default's place, the fight's Wings pulled in to the default's -48. The final sheet of the real build:
+`C:/dsf-work/r1553-shots/single2/final_sheet.png` (`SingleRound2ShotsTest.round2Built`, `tools/render_single_round2.py`); the mockups:
+`.../single2/sheet.png`.
+
+Where each piece lives:
+
+| Piece | Code |
+|---|---|
+| One cluster bottom right, its page tab in it | `SinglePlayLayout.plan` (round 2), `SingleVision.R2_*`, `CastStripView.pageTab` / `onPage` / `roundSlots`, `HomeView.dockCastPage` |
+| The page swap (touch only) | a tap on the tab, or a sideways swipe of 48 px or more on the cluster (`CastStripView`) |
+| The chat bottom left | the baked default (456 wide, Small 22) |
+| The row's bigger buttons | `SingleMenu.discD` / `iconD` / `pitch`, `SingleMenuView.drawRow` (the dark disc, every name) |
+| The chat sheet (D-pad Left) | `CompanionHost.chatSheetSet` (Home's dock hold: B closes, L / R step the chips), `SingleLook.sheetOf`, `SinglePlayLayout.sheet`, `SingleDocks.SheetView`, `SingleRound2.chatHead` / `CHIPS`, `HomeView.sheetChip` |
+| The map sheet (D-pad Right) | Home's map module (its keys, its B) shown as the sheet: `CompanionHost.singleSheet`, `HomeView.sheetSide`, `SingleRound2.mapSide` |
+| One motion | `menuHomeStage` (A on the swirl drops the row), `barSelect.onOpenChanged` (the Wings' code first, the cursor on the last room) |
 
 ## The bug (fixed): the swirl's B and its "progress bar"
 
