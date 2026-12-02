@@ -38,7 +38,7 @@ local S = WC.S
 
 -- d30 (int/1429): combat-nav d27-d28 (the idlg leave cells 33-39, WC.dialogs.mirrored) + starter-prompt d27-d29 (the quest starter
 -- prompt, its Start / Not now now on the charter's Sign / Offer cells 28 / 29: the row stays 40 columns)
-local DV = "d35"         -- bump on every change; d35 (fix/stream-cursor, the user 2026-11-19 streaming: "the cursor keeps randomly showing on the game"; the taps.log: the app's sign of life, a posted click every 5 s under "Resurrect now?", each one a cursor on the stream): THE STAY CELL - on a stream the app taps `stay` (doc.life.stay, an iact cell of Interact's) ONCE per newly drawn set instead of `alive` every LIFE_EVERY s; every dialog shown at that tap stays invisible on the top screen (and shielded) until it goes, until another dialog takes its frame, or until a REAL mouse moves (TapPad pad25's WC.pad.humanAt: a cursor move no pad press explains - the PC's own user, a touch on the stream) - then it is back on the top screen as before; `alive` and LIFE are unchanged (Local, an older app); d34 (loot-pop, the user 2026-11-16: "I have also noticed that the loot roll window is delayed and buggy, sometimes making me press the button twice to move on or even just taking like 2 second after accepting an input to move on"): A ROLL ANSWERED LEAVES THE DOCUMENT IN THAT VERY FRAME - the game's own RollOnLoot / ConfirmLootRoll are watched with secure post-hooks (whoever made the call: our cell, the game's own roll frame, its confirm's Okay) and the roll is held out (D.rolled) until the game drops it (CANCEL_LOOT_ROLL / it leaves GetActiveLootRollIDs) or D.ROLL_KEEP s pass with the game still offering it; the GAME'S BIND CONFIRM rides its roll (CONFIRM_LOOT_ROLL / CONFIRM_DISENCHANT_ROLL: r.ask = the roll asked for, r.askI = its pop-up's slot, the pop-up says roll = the roll id) so the app draws it on the roll with the dialog's own cells; Cancel gives the roll back; the game's selection on an answered roll is read as the one its frame takes next; the game's roll frame stays dimmed while an answered roll waits; a roll confirm is not counted in mirrored() (the rolls never claim A / B from a holding room); review: the bind confirm of a roll the game has just taken (ConfirmLootRoll from its Okay, whose pop-up hides only after the hook's document) is never listed, so that document never shows it as a box; d33 (issue #278, the user's pick "Yes, protect", 2026-11-13): the game's "<a DS Forever add-on> has been blocked from an action" pop-up (ADDON_ACTION_FORBIDDEN / ADDON_ACTION_BLOCKED, button 1 = Disable: C_AddOns.DisableAddOn + ReloadUI in the game's own code) is GUARDED for our own add-ons: A and B press Ignore (button 2), Disable is never pressed by DS Forever (not A, not our copy, not a finger on our copy; the AddOns list stays the player's); d32 (issue camp-exit, build 1462, the user: "when exiting the game and the timer pops up it doesnt have the 'exit now' option that it normally should"): the QUIT countdown's "Exit Now" (the game's button 1, its OnAccept = ForceQuit in the game's own code) is mirrored again with its touch cell, a secure click on the game's own button; A stays bound to nothing on it (d22's guard: never pressed by the controller, the app's fallback or the safe close); CAMP has no button 1, so it still shows Cancel alone; d31 (issue #69, 1.0.18: "tried to sign a guild chart didnt work"; the offline harness signs by touch and by A, the report's log has no trace of the charter): DIAGNOSTICS ONLY, nothing pressed or written - the charter's Sign is followed for 4 s and one "cap" document says what came of it (petSign: by touch / A, signatures before / after, the window closed, the game's UI error id, which petition system message by its place in D.PETMSG, a pop-up shown), numbers only; d30 int/1429: the quest starter's Start / Not now SHARE the charter's Sign / Offer cells (idlg 28 / 29: the prompt never shows with the charter open, PETITION_SHOW disarms it and gives the cells back), so the row keeps combat-nav's seven leave cells (33-39) at 40 columns; d29 (starter-prompt): the quest starter prompt ONLY when a starter is NEWLY LOOTED this session (the user, 2026-11-11, asked how long "Not now" lasts: "Only when newly looted"): a baseline of the bags' item counts at login / reload, a prompt only for a count rising above it (never for what was already there, a /reload or a move between bags), Not now = that one prompt; d28 (starter-prompt): the quest starter's Start is DISARMED on the very event a vendor / bank / mail / trade / NPC window opens (a bag item used at a vendor is sold) and aimed by item id, not bag and slot; a Start on a disarmed button is no answer; d27 (starter-prompt): A QUEST STARTER IN THE BAGS ASKS "Start quest?" (the user, 2026-11-11: "If I pick up a quest item like that we should make a prompt asking if we want to start that quest"; [Ripped Missive]): a dialog of ours, QUEST_START, A = a secure use of the item, B = Not now (see D.QS below); d28 (combat-nav): WC.dialogs.mirrored() - the pop-ups the app shows as its box (Interact's fight sink leaves A / B to the app while one shows: the review of combat_nav, the user's decision 1, 2026-11-11); d27 (combat-nav): the idlg row's last seven columns (33-39, the row grows to 40: no new row) are the capture's per-window leave cells (combat_nav_design Step 5c, the user 2026-11-11), aimed by Interact (WC.dialogs.leaveCell); d26: while the trade window is open EVERY dialog with an inserted frame is mirrored (the user: trading a green gave an "are you sure" on the top screen)
+local DV = "d36"         -- bump on every change; d36 (fix/res-popup, the user 2026-12-02 on test 1554: "I just got back to my body and the pop up to accept a res is missing"; the log: no dialogs holder and no sign of life after the release, so no StaticPopup held RECOVER_CORPSE): THE CORPSE IS NEVER LEFT WITHOUT ITS ACCEPT - CORPSE_IN_RANGE / CORPSE_OUT_OF_RANGE are watched here too; while the player is a ghost with the corpse in range and NO game pop-up holds RECOVER_CORPSE for D.CORPSE.wait s, the document carries a RECOVER_CORPSE of ours (i = POOL + 3, the game's own words and its Accept, grey for GetCorpseRecoveryDelay()): A = a binding click of our own button, a finger = the trade window's Trade cell (no trade is possible while dead; its secure click is disarmed while ours shows), both call the game's RetrieveCorpse; the game's own pop-up, when it shows, always wins; and one "cap" probe { corpse } per range entry says what the game did (the event, its StaticPopup_Show / _Hide calls for it, the pop-ups shown, ours offered), names of the game's dialogs and numbers only; d35 (fix/stream-cursor, the user 2026-11-19 streaming: "the cursor keeps randomly showing on the game"; the taps.log: the app's sign of life, a posted click every 5 s under "Resurrect now?", each one a cursor on the stream): THE STAY CELL - on a stream the app taps `stay` (doc.life.stay, an iact cell of Interact's) ONCE per newly drawn set instead of `alive` every LIFE_EVERY s; every dialog shown at that tap stays invisible on the top screen (and shielded) until it goes, until another dialog takes its frame, or until a REAL mouse moves (TapPad pad25's WC.pad.humanAt: a cursor move no pad press explains - the PC's own user, a touch on the stream) - then it is back on the top screen as before; `alive` and LIFE are unchanged (Local, an older app); d34 (loot-pop, the user 2026-11-16: "I have also noticed that the loot roll window is delayed and buggy, sometimes making me press the button twice to move on or even just taking like 2 second after accepting an input to move on"): A ROLL ANSWERED LEAVES THE DOCUMENT IN THAT VERY FRAME - the game's own RollOnLoot / ConfirmLootRoll are watched with secure post-hooks (whoever made the call: our cell, the game's own roll frame, its confirm's Okay) and the roll is held out (D.rolled) until the game drops it (CANCEL_LOOT_ROLL / it leaves GetActiveLootRollIDs) or D.ROLL_KEEP s pass with the game still offering it; the GAME'S BIND CONFIRM rides its roll (CONFIRM_LOOT_ROLL / CONFIRM_DISENCHANT_ROLL: r.ask = the roll asked for, r.askI = its pop-up's slot, the pop-up says roll = the roll id) so the app draws it on the roll with the dialog's own cells; Cancel gives the roll back; the game's selection on an answered roll is read as the one its frame takes next; the game's roll frame stays dimmed while an answered roll waits; a roll confirm is not counted in mirrored() (the rolls never claim A / B from a holding room); review: the bind confirm of a roll the game has just taken (ConfirmLootRoll from its Okay, whose pop-up hides only after the hook's document) is never listed, so that document never shows it as a box; d33 (issue #278, the user's pick "Yes, protect", 2026-11-13): the game's "<a DS Forever add-on> has been blocked from an action" pop-up (ADDON_ACTION_FORBIDDEN / ADDON_ACTION_BLOCKED, button 1 = Disable: C_AddOns.DisableAddOn + ReloadUI in the game's own code) is GUARDED for our own add-ons: A and B press Ignore (button 2), Disable is never pressed by DS Forever (not A, not our copy, not a finger on our copy; the AddOns list stays the player's); d32 (issue camp-exit, build 1462, the user: "when exiting the game and the timer pops up it doesnt have the 'exit now' option that it normally should"): the QUIT countdown's "Exit Now" (the game's button 1, its OnAccept = ForceQuit in the game's own code) is mirrored again with its touch cell, a secure click on the game's own button; A stays bound to nothing on it (d22's guard: never pressed by the controller, the app's fallback or the safe close); CAMP has no button 1, so it still shows Cancel alone; d31 (issue #69, 1.0.18: "tried to sign a guild chart didnt work"; the offline harness signs by touch and by A, the report's log has no trace of the charter): DIAGNOSTICS ONLY, nothing pressed or written - the charter's Sign is followed for 4 s and one "cap" document says what came of it (petSign: by touch / A, signatures before / after, the window closed, the game's UI error id, which petition system message by its place in D.PETMSG, a pop-up shown), numbers only; d30 int/1429: the quest starter's Start / Not now SHARE the charter's Sign / Offer cells (idlg 28 / 29: the prompt never shows with the charter open, PETITION_SHOW disarms it and gives the cells back), so the row keeps combat-nav's seven leave cells (33-39) at 40 columns; d29 (starter-prompt): the quest starter prompt ONLY when a starter is NEWLY LOOTED this session (the user, 2026-11-11, asked how long "Not now" lasts: "Only when newly looted"): a baseline of the bags' item counts at login / reload, a prompt only for a count rising above it (never for what was already there, a /reload or a move between bags), Not now = that one prompt; d28 (starter-prompt): the quest starter's Start is DISARMED on the very event a vendor / bank / mail / trade / NPC window opens (a bag item used at a vendor is sold) and aimed by item id, not bag and slot; a Start on a disarmed button is no answer; d27 (starter-prompt): A QUEST STARTER IN THE BAGS ASKS "Start quest?" (the user, 2026-11-11: "If I pick up a quest item like that we should make a prompt asking if we want to start that quest"; [Ripped Missive]): a dialog of ours, QUEST_START, A = a secure use of the item, B = Not now (see D.QS below); d28 (combat-nav): WC.dialogs.mirrored() - the pop-ups the app shows as its box (Interact's fight sink leaves A / B to the app while one shows: the review of combat_nav, the user's decision 1, 2026-11-11); d27 (combat-nav): the idlg row's last seven columns (33-39, the row grows to 40: no new row) are the capture's per-window leave cells (combat_nav_design Step 5c, the user 2026-11-11), aimed by Interact (WC.dialogs.leaveCell); d26: while the trade window is open EVERY dialog with an inserted frame is mirrored (the user: trading a green gave an "are you sure" on the top screen)
 local POOL = 4          -- StaticPopup1 .. StaticPopup4
 local CELLS = 6         -- per dialog: buttons 1-4, the extra button, the close X
 local ROW = "idlg"
@@ -733,8 +733,156 @@ function D.qsClicked(what, down, b)
     if type(C_Timer) == "table" and type(WC.dialogs) == "table" then C_Timer.After(0, WC.dialogs.look) end
 end
 
+-- ---------------------------------------------------------------- THE CORPSE'S ACCEPT (d36)
+-- The user, 2026-12-02 (test 1554): "I just got back to my body and the pop up to accept a res is missing". The game shows its
+-- RECOVER_CORPSE (gamedialogdefs.lua: button1 ACCEPT, OnAccept = RetrieveCorpse(), StartDelay = GetCorpseRecoveryDelay, whileDead,
+-- skipGamepadAutoFocus) on CORPSE_IN_RANGE and hides it on CORPSE_OUT_OF_RANGE. That evening no StaticPopup held it: the dialogs never took
+-- the controller for it (it is unfocused: D.padSync would have) and the app never said it drew it, and a dialog this file dims is back on top
+-- within GRACE + POLL without that word (tools/test_res_popup.py) - yet neither screen showed it, and a /reload brought it. So the game's
+-- own show went missing, and the corpse was left with no Accept anywhere. Now:
+--   * CORPSE_IN_RANGE / CORPSE_OUT_OF_RANGE are watched here too (D.corpse.near); dying, an unghost or an alive non-ghost clears it;
+--   * while the player is a GHOST with the corpse in range, out of combat, and NO game pop-up holds RECOVER_CORPSE (our frames, and the
+--     game's own StaticPopup_Visible) for D.CORPSE.wait s, the document carries a RECOVER_CORPSE OF OURS (i = D.CORPSE.i): the game's own
+--     words (RECOVER_CORPSE, or its RECOVER_CORPSE_TIMER while the delay runs) and its Accept, grey with `delay` while
+--     GetCorpseRecoveryDelay() > 0;
+--   * A = a binding click of OUR plain button (D.CORPSE.a; the dialogs' capture, D.padSync), a finger = the TRADE cell (TRADE_COL: no
+--     trade while dead; its secure click on the game's Trade button is disarmed while ours shows, D.corpseAim, out of combat only). Both
+--     call the game's RetrieveCorpse() (a plain, unprotected call: nothing secure of ours, no macro, no binding saved), once a second at most,
+--     never while the delay runs;
+--   * the game's own pop-up, whenever it shows, wins: ours leaves the document in that very look, and its wait starts again when the
+--     game's goes (its own Accept hides it a moment before the unghost: no flash of ours);
+--   * ONE "cap" probe per range entry (D.CORPSE.probe s after it): { corpse = { v, ev, shows, hides, game, pops, ours, dim } } - the game's
+--     dialog names (which) and numbers only - so a next report says what the game did.
+-- Every field lives in D (no new chunk locals).
+D.CORPSE = { i = POOL + 3, which = "RECOVER_CORPSE", a = "WowCompanionCorpseA", wait = 1, probe = 2, again = 1 }
+D.corpse = { near = false, at = nil, shows = 0, hides = 0, ev = 0, offered = false, armed = false, pressAt = nil, due = nil }
+
+-- the game's own RECOVER_CORPSE on screen? (one of our frames shows it, or its own list says it is visible)
+function D.corpseGame(list)
+    for _, d in ipairs(list) do if d.which == D.CORPSE.which and d.i ~= D.CORPSE.i then return true end end
+    local ok, name = pcall(function() return StaticPopup_Visible(D.CORPSE.which) end)
+    return ok and type(name) == "string" and name ~= ""
+end
+
+function D.corpseDelay()
+    local v = TN(function() return GetCorpseRecoveryDelay() end)
+    return (v and v > 0) and v or 0
+end
+
+-- our A button: a plain named Button (a binding click from the dialogs' capture); made once
+function D.corpseButton()
+    if _G[D.CORPSE.a] then return true end
+    pcall(function()
+        local b = CreateFrame("Button", D.CORPSE.a, UIParent)
+        pcall(function() b:SetSize(1, 1); b:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -50, 50); b:EnableMouse(false) end)
+        pcall(b.RegisterForClicks, b, "AnyDown", "AnyUp")
+        b:SetScript("OnClick", function() D.corpseAccept("a") end)
+    end)
+    return _G[D.CORPSE.a] ~= nil
+end
+
+-- the trade window's Trade cell as our Accept (on) or the trade's own secure click again (off); out of combat only
+function D.corpseAim(on)
+    local c = D.tCell and D.tCell[1]
+    if not c then return false end
+    if (D.corpse.armed == true) == (on == true) then return true end
+    if TB(function() return InCombatLockdown() end) == true then return false end
+    local ok = pcall(function()
+        if on then
+            c:SetAttribute("type", nil)
+        else
+            c:SetAttribute("type", "click")
+            local t = _G[TRADE[1].target]
+            if type(t) == "table" then c:SetAttribute("clickbutton", t) end
+        end
+    end)
+    if ok then D.corpse.armed = on == true end
+    return ok
+end
+
+-- Accept pressed (A = "a", the cell = "cell"): the game's RetrieveCorpse, once a second at most, never while the delay runs
+function D.corpseAccept(via)
+    if not D.corpse.offered then return end
+    local t = now()
+    if D.corpse.pressAt and t - D.corpse.pressAt < D.CORPSE.again then return end
+    if D.corpseDelay() > 0 then return end
+    if TB(function() return InCombatLockdown() end) == true then return end
+    D.corpse.pressAt = t
+    local ok = pcall(function() RetrieveCorpse() end)
+    WC.send(WC.encode({ type = "dialogack", dv = DV, which = D.CORPSE.which, i = D.CORPSE.i, k = 1, via = via, ok = ok and true or false }))
+    WC.push()
+    if type(C_Timer) == "table" then C_Timer.After(0.3, function() if type(WC.dialogs) == "table" then WC.dialogs.look() end end) end
+end
+
+-- build(): our Accept joins the list when the game shows none (and our cell is armed), else the cell is the trade's again
+function D.corpseOffer(list)
+    local c = D.corpse
+    -- the game's own pop-up up: the wait starts again from now (its Accept hides it before the unghost comes: no flash of ours)
+    if c.near and D.corpseGame(list) then c.at = now() end
+    local want = D.mode and c.near and c.at ~= nil and now() - c.at >= D.CORPSE.wait
+                 and TB(function() return UnitIsGhost("player") end) == true
+                 and TB(function() return InCombatLockdown() end) ~= true
+                 and not D.corpseGame(list) and D.corpseButton()
+    c.offered = want and true or false
+    -- still waiting out D.CORPSE.wait (the range entry, or the game's own pop-up just gone): one look when it is over
+    if not want and c.near and c.at and not c.due and type(C_Timer) == "table" then
+        local left = D.CORPSE.wait - (now() - c.at)
+        if left > 0 then
+            c.due = true
+            C_Timer.After(left + 0.05, function() D.corpse.due = nil; if type(WC.dialogs) == "table" then WC.dialogs.look() end end)
+        end
+    end
+    if not want then D.corpseAim(false); return false end
+    D.corpseAim(true)
+    local delay = D.corpseDelay()
+    local text = TS(function() return RECOVER_CORPSE end) or "Resurrect now?"
+    if delay > 0 then
+        local secs = math.ceil(delay)
+        text = TS(function()
+            if secs < 60 then return string.format(RECOVER_CORPSE_TIMER, secs, SECONDS) end
+            return string.format(RECOVER_CORPSE_TIMER, math.ceil(secs / 60), MINUTES)
+        end) or text
+    end
+    list[#list + 1] = { i = D.CORPSE.i, which = D.CORPSE.which, ours = true, text = text,
+                        delay = delay > 0 and math.ceil(delay) or nil,
+                        buttons = { { k = 1, label = TS(function() return ACCEPT end) or "Accept", on = delay <= 0 } } }
+    return true
+end
+
+-- the probe: what the game did with this range entry (names of the game's dialogs and numbers only)
+function D.corpseProbe()
+    local c = D.corpse
+    local pops = {}
+    for i = 1, POOL do
+        local f = dialogFrame(i)
+        if f and shown(f) then
+            pops[#pops + 1] = { i = i, which = TS(function() return f.which end), a = TN(function() return math.floor(f:GetAlpha() * 100 + 0.5) end),
+                                vis = TB(function() return f:IsVisible() end), dim = D.dimmed[f] and true or nil }
+        end
+    end
+    local ok, name = pcall(function() return StaticPopup_Visible(D.CORPSE.which) end)
+    WC.send(WC.encode({ type = "cap", probe = "corpse", corpse = { v = DV, ev = c.ev, near = c.near, shows = c.shows, hides = c.hides,
+        game = ok and type(name) == "string" and name ~= "" or false, pops = pops, ours = c.offered, mode = D.mode or false,
+        ghost = TB(function() return UnitIsGhost("player") end), dim = D.hid } }))
+    WC.push()
+end
+
+function D.corpseEvent(event)
+    local c = D.corpse
+    if event == "CORPSE_IN_RANGE" then
+        c.ev = c.ev + 1
+        if not c.near then c.near, c.at = true, now() end
+        if type(C_Timer) == "table" then C_Timer.After(D.CORPSE.probe, function() pcall(D.corpseProbe) end) end
+    elseif event == "CORPSE_OUT_OF_RANGE" or event == "PLAYER_DEAD" or event == "PLAYER_UNGHOST"
+        or (event == "PLAYER_ALIVE" and TB(function() return UnitIsGhost("player") end) ~= true) then
+        -- the counts restart HERE, not at the range entry: the game's own show may come first in that very event (its frame's handler)
+        c.near, c.at, c.shows, c.hides = false, nil, 0, 0
+    end
+end
+
 local function buttonsOf(d)
     if d.i == D.QS.i then return _G[D.QS.use], _G[D.QS.no] end
+    if d.i == D.CORPSE.i then return _G[D.CORPSE.a], nil end
     if d.i == GUILD_I then return guildButton(1), guildButton(2) end
     local f = dialogFrame(d.i)
     return f and buttonOf(f, 1), f and buttonOf(f, 2)
@@ -831,7 +979,8 @@ function D.padSync(list)
             D.held, D.queued = want, nil             -- a queued take granted (the room or the NPC window let go)
         elseif D.queued ~= want then
             local qs = target.i == D.QS.i       -- d27: the quest starter's A / B are binding clicks of OUR two secure buttons themselves
-            if not qs then
+            local corpse = target.i == D.CORPSE.i       -- d36: our corpse Accept: A = a binding click of our own button, no B
+            if not qs and not corpse then
                 pcall(function()
                     DLG.a:SetAttribute("clickbutton", b1)
                     DLG.b:SetAttribute("clickbutton", shown(b2) and b2 or nil)
@@ -840,7 +989,7 @@ function D.padSync(list)
             -- d22: a guarded dialog (QUIT) binds A to nothing: its button 1 ("Exit now") is never pressed by the controller
             -- d33: a guarded dialog with a SAFE answer (our "has been blocked" pop-up): A is that answer too (Ignore), as B
             local spec = { press = function() end, lost = function() D.held, D.queued = nil, nil end,
-                           a = qs and D.QS.use or (target.safe == 2 and shown(b2) and "WowCompanionDlgB")
+                           a = qs and D.QS.use or corpse and D.CORPSE.a or (target.safe == 2 and shown(b2) and "WowCompanionDlgB")
                                or ((not target.guard) and "WowCompanionDlgA" or nil),
                            back = qs and D.QS.no or (shown(b2) and "WowCompanionDlgB" or nil), noFight = true, pass = DLG_PASS }
             local ok, got, why = pcall(cap.take, "dialogs", spec)
@@ -861,6 +1010,7 @@ local function build()
     local list = collect()
     local rolls = readRolls()
     pcall(D.qsOffer, list, rolls)       -- d27: a quest starter's prompt, when nothing else is up
+    pcall(D.corpseOffer, list)          -- d36: the corpse's Accept, when the game shows none
     pcall(D.padSync, list)
     hideRolls(rolls ~= nil or D.rollsWait == true)      -- d34: also while an answered roll waits for the game's word (no flash on top)
     -- touch = false: this pad has no room for the dialogs' cells; they are answered with the controller
@@ -893,8 +1043,13 @@ local function build()
                 for _, d in ipairs(list) do
                     d.cells = {}
                     for _, b in ipairs(d.buttons) do
-                        d.cells["b" .. b.k] = (d.i == GUILD_I) and (GUILD_COL + b.k - 1)
-                                              or (d.i == D.QS.i) and (D.QS.col + b.k - 1) or cellOf(d.i, b.k)
+                        if d.i == D.CORPSE.i then
+                            -- d36: our corpse Accept's cell is the Trade cell, only while it is armed as ours (else no cell: A answers)
+                            if D.corpse.armed and b.k == 1 then d.cells.b1 = TRADE_COL end
+                        else
+                            d.cells["b" .. b.k] = (d.i == GUILD_I) and (GUILD_COL + b.k - 1)
+                                                  or (d.i == D.QS.i) and (D.QS.col + b.k - 1) or cellOf(d.i, b.k)
+                        end
                     end
                     if d.extra then d.cells.extra = cellOf(d.i, 5) end
                     if d.x then d.cells.x = cellOf(d.i, 6) end
@@ -996,8 +1151,19 @@ end
 -- ---------------------------------------------------------------- hooks (secure: they run after)
 
 if type(hooksecurefunc) == "function" then
-    if type(StaticPopup_Show) == "function" then pcall(hooksecurefunc, "StaticPopup_Show", look) end
-    if type(StaticPopup_Hide) == "function" then pcall(hooksecurefunc, "StaticPopup_Hide", look) end
+    -- d36: the game's own show / hide of RECOVER_CORPSE counted for the corpse probe (read only)
+    if type(StaticPopup_Show) == "function" then
+        pcall(hooksecurefunc, "StaticPopup_Show", function(which, ...)
+            if which == D.CORPSE.which then D.corpse.shows = D.corpse.shows + 1 end
+            look()
+        end)
+    end
+    if type(StaticPopup_Hide) == "function" then
+        pcall(hooksecurefunc, "StaticPopup_Hide", function(which, ...)
+            if which == D.CORPSE.which then D.corpse.hides = D.corpse.hides + 1 end
+            look()
+        end)
+    end
     -- the game sets a dialog's alpha itself here: put ours back at once
     if type(GamepadPopupHandler) == "table" and type(GamepadPopupHandler.UpdateVisiblePopups) == "function" then
         pcall(hooksecurefunc, GamepadPopupHandler, "UpdateVisiblePopups", look)
@@ -1021,6 +1187,12 @@ D.rollFrame = CreateFrame("Frame")
 D.rollFrame:SetScript("OnEvent", function(_, event, a1, a2) pcall(D.rollEvent, event, a1, a2); look() end)
 for _, e in ipairs({ "CONFIRM_LOOT_ROLL", "CONFIRM_DISENCHANT_ROLL", "CANCEL_LOOT_ROLL", "CANCEL_ALL_LOOT_ROLLS" }) do
     pcall(D.rollFrame.RegisterEvent, D.rollFrame, e)
+end
+-- d36: the corpse's range and the player's death / revival (D.corpseEvent), then a look (our Accept comes or goes)
+D.corpseFrame = CreateFrame("Frame")
+D.corpseFrame:SetScript("OnEvent", function(_, event) pcall(D.corpseEvent, event); look() end)
+for _, e in ipairs({ "CORPSE_IN_RANGE", "CORPSE_OUT_OF_RANGE", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST" }) do
+    pcall(D.corpseFrame.RegisterEvent, D.corpseFrame, e)
 end
 
 -- ---------------------------------------------------------------- the companion in charge
@@ -1121,6 +1293,7 @@ local function offerTouch()
             return
         end
         -- the proof a tap landed; the click itself already ran, in the game's own code
+        if col == TRADE_COL and D.corpse.armed then D.corpseAccept("cell"); return end     -- d36: our corpse Accept on the Trade cell
         if col == TRADE_COL or col == TRADE_COL + 1 then
             if type(WC.interactPoke) == "function" then pcall(WC.interactPoke) end      -- d23: the trade window looks again
             if col == TRADE_COL and type(WC.tradeProbe) == "function" then pcall(WC.tradeProbe) end       -- d24

@@ -4812,6 +4812,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // pad14: WoW's hardware cursor setting before / after DS Forever's one switch to the software cursor
         if (msg.optString("probe") == "cursorsoft") Log.i("WCCURSOR", "gxCursor before ${msg.optString("before")} set ${msg.optString("set")} after ${msg.optString("after")}")
         if (msg.optString("probe") == "partyerr") Log.w("WCPARTY", "party error (${msg.optString("u")}): ${msg.optString("err")}")
+        // fix/res-popup (Dialogs d36): what the game did when the corpse came in range (its event, its show / hide calls for
+        // RECOVER_CORPSE, the pop-ups shown by their dialog names, ours offered): numbers and the game's dialog names only
+        if (msg.optString("probe") == "corpse") Log.i("WCDLG", "corpse probe: ${msg.optJSONObject("corpse")}")
         // prd16 / uf16 (issue #181): what a fight's aura reads gave the top screen's HUD row / target bar, once per kind (WCLOG: the report
         // carries it)
         if (msg.optString("probe") == "aurasec") Log.i("WCLOG", AuraProbe.line(msg))
