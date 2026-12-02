@@ -698,6 +698,13 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // the fourth page's codes 29-33 (Book b94, Hub hub90); the sender back to none at this host's end
         run { val me = java.lang.ref.WeakReference(this); SmartGraphicsMenu.send = { cells, what -> me.get()?.fsgSend(cells, what) ?: false } }
         ends.own(SmartGraphicsMenu::send, null)
+        // feat/fsg-presets (the user, 2026-12-02: Open world / City presets that follow frame generation): a frame generation or frame
+        // limit change sends the presets again (SmartGraphicsMenu.sync: only when the add-on holds other ones); a test build's Measure
+        // this spot writes its file under the app's external files dir
+        SmartPresets.init(this)
+        ends.add(FrameGen.onChange { ui.post { runCatching { SmartGraphicsMenu.sync("frame generation / frame limit", force = true) } } })
+        run { val app = applicationContext; SmartGraphicsMenu.measureDir = { app.getExternalFilesDir(null)?.let { java.io.File(it, "fsg_measure") } } }
+        ends.own(SmartGraphicsMenu::measureDir, null)
         bagsView = BagsView(this)
         // bags controller mode (bags session, AGENT_LOG 2026-09-28): the Bags room while the addon holds the controller
         bagsView.onController = { on, why -> onBagsController(on, why) }
@@ -5295,6 +5302,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 SmartGraphicsMenu.doc?.let { d -> SmartGraphicsDefault.onDoc(d, GameInput.live(System.currentTimeMillis()),
                     !::homeView.isInitialized || homeView.fightShown(), SystemClock.elapsedRealtime()) }
             }
+            "fsgm" -> if (current) Thread { runCatching { SmartGraphicsMenu.onMeasure(msg) } }.start()   // hub91: Measure this spot's rows
             "mirror" -> if (current) MirrorTimers.Live.onDoc(msg)          // hub81: the breath bar (Home's layer, the edges, single mode's windows)
             "dialogack" -> dialogView.ack(msg, current)
             // b-release-spirit: the dialogs' tap row could not be had (the tap pad has no row left): every dialog button would tap nothing

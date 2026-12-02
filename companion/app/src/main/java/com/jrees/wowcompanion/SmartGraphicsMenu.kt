@@ -1,68 +1,99 @@
 package com.jrees.wowcompanion
 
 import android.os.SystemClock
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 /**
- * SMART GRAPHICS' MENU (the user, 2026-12-02: "the Smart graphics REALLY has potential. we need to build menus for this into our addon.
- * the main one for now is enabling the smart mode, setting a FPS target and render scale minimum. we might work on some city specific
- * profiles and also using the machine learning button as well but thats just for us"). The picks: a "Smart Graphics" tile in Settings >
- * Performance beside Frame limit and Render size, shown only while Forever Smart Graphics is installed and on; "Find my best settings"
- * and "Save as city profile" in TEST builds only ([testOnly]).
+ * SMART GRAPHICS' MENU (the user, 2026-12-02: "the Smart graphics REALLY has potential. we need to build menus for this into our addon";
+ * then, the same day: "the smart mode settings are too complicated for me. I need you to simplify it majorly. I want smart graphics to just
+ * have 2 options. Open world / City. under those options I want some presets ... that give it that Performance Vs Quality Scale"; the
+ * picks: 5 steps, the numbers measured on both devices, the old FPS target / render scale / Find my best settings / city profile controls
+ * gone from the menu - /fsg in the game still reaches everything). A "Smart Graphics" tile in Settings > Performance, shown only while
+ * Forever Smart Graphics is installed and on: Smart graphics On / Off, an Open world row and a City row of five steps each
+ * ([SmartPresets]: Performance .. Quality), and in TEST builds "Measure this spot" ([testOnly]).
  *
- * THE GAME'S OWN VALUES: what the band shows is the add-on's "fsg" document (Hub hub90) - smart mode, its target, its lowest render scale,
- * the game's frame rate and RenderScale read in the game - never just what the app last sent ([Live]). The app's presses go to the
- * add-on by the fourth page's codes 29-33 (PadMapModel.fsg*Cells, Book b94) through the host's [send]; Smart Graphics makes every
- * graphics write through its own functions (the owner's ruling, "It takes over"): DS Forever writes no CVar for it.
+ * THE GAME'S OWN VALUES: what the band shows of the game is the add-on's "fsg" document (Hub hub91) - smart mode, the place kind, the
+ * two presets the add-on holds, the game's frame rate and RenderScale - never just what the app last sent ([Doc]). The app works out
+ * both rows' (target, lowest render) pairs from the device, frame generation and the frame limit ([wanted]) and sends them by the fourth
+ * page's codes 30 / 31 (PadMapModel.fsgPresetsCells, Book b95) whenever the add-on holds other ones ([sync]: a pick, a frame generation
+ * or frame limit change, a document that says otherwise); the ADD-ON applies the Open world or the City pair through Smart Graphics' own
+ * SetTarget / SetFloor when the place kind changes (never in a fight). DS Forever writes no CVar for it.
+ *
+ * MEASURE THIS SPOT (test builds): code 32 starts the add-on's measurement (render scale held at 100 .. 33 % by a Smart Graphics profile
+ * hold, the game's fps sampled at each); its "fsgm" document comes back here and is written to
+ * Android/data/<app>/files/fsg_measure/<device>_<fg>_<place>_<time>.json ([onMeasure]): numbers only, no name, realm or character.
  */
 object SmartGraphicsMenu {
-    const val TARGET_MIN = 20
-    const val TARGET_MAX = 240
-    const val TARGET_STEP = 5
-    const val FLOOR_MIN = 33
-    const val FLOOR_MAX = 100
-    const val FLOOR_STEP = 5
     /** a document older than this (the heartbeat is 15 s) says nothing about now: the band's readout shows no numbers */
     const val STALE_MS = 40_000L
-    /** a press's value waits this long for the add-on's word before the next step starts from the document's again */
-    const val PENDING_MS = 3_000L
+    /** a send the add-on has not taken yet is sent again after this long (a document still saying the old pair) */
+    const val RESYNC_MS = 10_000L
 
     enum class Cal { NONE, RUNNING, READY }
 
-    /** the add-on's last answer: [op] mode / target / floor / find / save, [why] its word when refused, [n] its count (a new one) */
+    /** the add-on's last answer: [op] mode / ow / city / measure, [why] its word when refused, [n] its count (a new one) */
     data class Ack(val op: String, val ok: Boolean, val why: String?, val n: Int)
 
-    /** one "fsg" document; [at] its arrival (SystemClock.uptimeMillis) */
+    /**
+     * one "fsg" document; [at] its arrival (SystemClock.uptimeMillis). [place] Smart Graphics' place kind (city / outdoor / dungeon /
+     * raid / battleground / arena); [ow] / [city] the (target, floor %) pairs the add-on holds (null = none yet); [measuring] the
+     * measurement's step now (1..[measureOf], 0 = none)
+     */
     data class Doc(val installed: Boolean, val on: Boolean = false, val target: Int = 60, val floor: Int = 75, val fps: Int? = null,
-                   val scale: Int? = null, val cal: Cal = Cal.NONE, val saved: Int = 0, val savedAt: String? = null, val ack: Ack? = null,
-                   val version: String = "", val at: Long = 0L)
+                   val scale: Int? = null, val cal: Cal = Cal.NONE, val ack: Ack? = null, val version: String = "", val at: Long = 0L,
+                   val place: String? = null, val ow: Pair<Int, Int>? = null, val city: Pair<Int, Int>? = null,
+                   val measuring: Int = 0, val measureOf: Int = 0)
 
     fun parse(msg: JSONObject, now: Long = SystemClock.uptimeMillis()): Doc? {
         if (msg.optString("type") != "fsg") return null
         fun int(k: String): Int? = if (msg.has(k) && !msg.isNull(k)) msg.optDouble(k, Double.NaN).takeIf { !it.isNaN() }?.toInt() else null
+        fun pair(t: String, f: String): Pair<Int, Int>? { val a = int(t); val b = int(f); return if (a != null && b != null) a to b else null }
         val a = msg.optJSONObject("a")?.let { Ack(it.optString("op"), it.optBoolean("ok", false), it.optString("why").ifEmpty { null }, it.optInt("n", 0)) }
         return Doc(installed = int("i") == 1, on = int("on") == 1,
-            target = (int("t") ?: 60).coerceIn(TARGET_MIN, TARGET_MAX), floor = (int("f") ?: 75).coerceIn(FLOOR_MIN, FLOOR_MAX),
+            target = (int("t") ?: 60).coerceIn(SmartPresets.TARGET_MIN, SmartPresets.TARGET_MAX),
+            floor = (int("f") ?: 75).coerceIn(SmartPresets.FLOOR_MIN, SmartPresets.FLOOR_MAX),
             fps = int("fps")?.coerceAtLeast(0), scale = int("rs")?.coerceAtLeast(0),
             cal = when (int("cal")) { 1 -> Cal.RUNNING; 2 -> Cal.READY; else -> Cal.NONE },
-            saved = int("n") ?: 0, savedAt = msg.optString("sv").ifEmpty { null }, ack = a, version = msg.optString("v"), at = now)
+            ack = a, version = msg.optString("v"), at = now, place = msg.optString("pk").ifEmpty { null },
+            ow = pair("ot", "of"), city = pair("ct", "cf"), measuring = (int("m") ?: 0).coerceAtLeast(0), measureOf = (int("mn") ?: 0).coerceAtLeast(0))
     }
 
-    // ---------------------------------------------------------------- the steppers (pure)
+    // ---------------------------------------------------------------- what the rows send
 
-    /** the FPS target one step ([dir] -1 / +1) from [cur]: 5 fps steps on the fives, 20-240 */
-    fun stepTarget(cur: Int, dir: Int): Int {
-        val c = cur.coerceIn(TARGET_MIN, TARGET_MAX)
-        val n = if (dir > 0) (c / TARGET_STEP + 1) * TARGET_STEP else ((c + TARGET_STEP - 1) / TARGET_STEP - 1) * TARGET_STEP
-        return n.coerceIn(TARGET_MIN, TARGET_MAX)
+    /** frame generation in the running game (else the next start's) and the frame limit on the game's frames (0 = Off) */
+    data class Frames(val fg: Boolean, val multiplier: Int, val limit: Int)
+
+    /**
+     * the running game's frame generation (FrameGen.launched; before a start, what the next start uses) and the player's frame limit:
+     * while Smart Graphics is in charge the launcher's limiter steps aside, and the player's own limit kept aside is the one honoured
+     * (FrameGen.asideSaved), so a preset never asks for more than the player chose
+     */
+    fun framesNow(): Frames {
+        val a = FrameGen.launched ?: FrameGen.current()
+        val inCharge = SmartGraphics.launched ?: runCatching { SmartGraphics.inChargeNext() }.getOrDefault(false)
+        val limit = if (inCharge) FrameGen.asideSaved ?: FrameGen.fpsLimit else FrameGen.launchedLimit ?: FrameGen.fpsLimit
+        return Frames(a.on, if (a.on) a.multiplier else FrameGen.multiplier, limit.coerceAtLeast(0))
     }
 
-    /** the lowest render scale one step from [cur] %: 5 % steps on the fives, 33-100 (33 the bottom, then 35) */
-    fun stepFloor(cur: Int, dir: Int): Int {
-        val c = cur.coerceIn(FLOOR_MIN, FLOOR_MAX)
-        val n = if (dir > 0) (c / FLOOR_STEP + 1) * FLOOR_STEP else ((c + FLOOR_STEP - 1) / FLOOR_STEP - 1) * FLOOR_STEP
-        return n.coerceIn(FLOOR_MIN, FLOOR_MAX)
+    /** the inputs (lambdas for the off-device tests) */
+    @Volatile var frames: () -> Frames = { framesNow() }
+    @Volatile var device: () -> SmartPresets.Device = { SmartPresets.deviceNow() }
+
+    /** [place]'s five steps as they go now */
+    fun row(place: SmartPresets.Place, f: Frames = frames(), dev: SmartPresets.Device = device()): List<SmartPresets.Sent> =
+        (0 until SmartPresets.STEPS).map { SmartPresets.resolve(dev, f.fg, f.multiplier, f.limit, place, it) }
+
+    /** the frame limit holds some step's fps under the table's (the band's muted line says so) */
+    fun limited(f: Frames = frames(), dev: SmartPresets.Device = device()): Boolean = SmartPresets.Place.values().any { p ->
+        (0 until SmartPresets.STEPS).any { i -> SmartPresets.step(dev, f.fg, p, i).shownFps > SmartPresets.resolve(dev, f.fg, f.multiplier, f.limit, p, i).shown }
     }
+
+    /** both rows' chosen steps as they go now */
+    fun wanted(f: Frames = frames(), dev: SmartPresets.Device = device()): Pair<SmartPresets.Sent, SmartPresets.Sent> =
+        row(SmartPresets.Place.OPEN_WORLD, f, dev)[SmartPresets.chosen(SmartPresets.Place.OPEN_WORLD)] to
+            row(SmartPresets.Place.CITY, f, dev)[SmartPresets.chosen(SmartPresets.Place.CITY)]
 
     // ---------------------------------------------------------------- the live state
 
@@ -70,24 +101,24 @@ object SmartGraphicsMenu {
     private val watchers = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
     /** [f] on every document; the returned function removes it (HostEnds) */
     fun onChange(f: () -> Unit): () -> Unit { watchers += f; return { watchers -= f } }
-    /** the add-on's document (CompanionHost: "fsg") */
+    /** the add-on's document (CompanionHost: "fsg"); the presets sent again when it holds other ones */
     fun onDoc(msg: JSONObject, now: Long = SystemClock.uptimeMillis()): Boolean {
         val d = parse(msg, now) ?: return false
         set(d)
+        runCatching { sync("document", now = now) }
         return true
     }
     fun set(d: Doc?) {
         val was = doc
         doc = d
         if (d?.ack != null && d.ack.n != was?.ack?.n) ackAt = d.at
-        d?.let { if (pendingTarget?.first == it.target) pendingTarget = null; if (pendingFloor?.first == it.floor) pendingFloor = null }
         for (w in watchers) runCatching { w() }
     }
 
     /** a document from the last [STALE_MS] */
     fun fresh(now: Long = SystemClock.uptimeMillis()): Doc? = doc?.takeIf { now - it.at <= STALE_MS }
 
-    /** test builds only (BuildConfig.TEST_BUILD, ThirdPartyAddons.testBuild): Find my best settings and Save as city profile */
+    /** test builds only (BuildConfig.TEST_BUILD, ThirdPartyAddons.testBuild): Measure this spot */
     var testOnly: () -> Boolean = { runCatching { ThirdPartyAddons.testBuild() }.getOrDefault(false) }
 
     /**
@@ -102,33 +133,112 @@ object SmartGraphicsMenu {
     /** the host's sender (CompanionHost: the fourth page's taps); false = not sent (the game not live, no pad yet). Null = no host */
     @Volatile var send: ((List<Pair<String, Int>>, String) -> Boolean)? = null
 
-    private var pendingTarget: Pair<Int, Long>? = null
-    private var pendingFloor: Pair<Int, Long>? = null
-
-    /** the value the next step starts from: a press still waiting for the add-on's word, else the document's */
-    fun baseTarget(now: Long = SystemClock.uptimeMillis()): Int =
-        pendingTarget?.takeIf { now - it.second < PENDING_MS }?.first ?: doc?.target ?: 60
-    fun baseFloor(now: Long = SystemClock.uptimeMillis()): Int =
-        pendingFloor?.takeIf { now - it.second < PENDING_MS }?.first ?: doc?.floor ?: 75
-
     private fun go(cells: List<Pair<String, Int>>?, what: String): Boolean = cells != null && (send?.invoke(cells, what) ?: false)
 
     fun setMode(on: Boolean): Boolean = go(PadMapModel.fsgModeCells(on), "smart mode ${if (on) "on" else "off"}")
-    fun stepTargetBy(dir: Int, now: Long = SystemClock.uptimeMillis()): Boolean {
-        val v = stepTarget(baseTarget(now), dir)
-        val ok = go(PadMapModel.fsgValueCells(PadMapModel.P4_FSG_TARGET, v), "target $v fps")
-        if (ok) pendingTarget = v to now
+
+    /** a row's step picked: kept ([SmartPresets.choose]) and sent at once ([sync]) */
+    fun pick(place: SmartPresets.Place, step: Int, now: Long = SystemClock.uptimeMillis()): Boolean {
+        SmartPresets.choose(place, step)
+        return sync("${place.key} ${SmartPresets.NAMES[step.coerceIn(0, SmartPresets.STEPS - 1)]}", force = true, now = now)
+    }
+
+    private var syncAt = Long.MIN_VALUE / 2
+    private var syncKey: String? = null
+
+    /**
+     * THE PRESETS TO THE ADD-ON: both rows' (target, floor) pairs when a fresh document says it holds other ones; the same pair is not
+     * sent again within [RESYNC_MS] unless [force] (a pick, a frame generation or frame limit change). true = sent now
+     */
+    fun sync(why: String, force: Boolean = false, now: Long = SystemClock.uptimeMillis()): Boolean {
+        val d = fresh(now) ?: return false
+        if (!d.installed) return false
+        val (ow, city) = wanted()
+        if (d.ow == (ow.target to ow.floor) && d.city == (city.target to city.floor)) return false
+        // the add-on refused a pair (an older Smart Graphics: "old"): not again by itself, only on the player's next pick or change
+        if (!force && d.ack?.let { (it.op == "ow" || it.op == "city") && !it.ok } == true) return false
+        val key = "${ow.target}/${ow.floor} ${city.target}/${city.floor}"
+        if (!force && key == syncKey && now - syncAt < RESYNC_MS) return false
+        val ok = go(PadMapModel.fsgPresetsCells(ow.target, ow.floor, city.target, city.floor),
+            "presets ($why): open world ${ow.target} fps / ${ow.floor} %, city ${city.target} fps / ${city.floor} %")
+        if (ok) { syncAt = now; syncKey = key }
         return ok
     }
-    fun stepFloorBy(dir: Int, now: Long = SystemClock.uptimeMillis()): Boolean {
-        val v = stepFloor(baseFloor(now), dir)
-        val ok = go(PadMapModel.fsgValueCells(PadMapModel.P4_FSG_FLOOR, v), "lowest render $v %")
-        if (ok) pendingFloor = v to now
+
+    // ---------------------------------------------------------------- MEASURE THIS SPOT (test builds)
+
+    /** the frames when the last measurement started (its file's tag; the add-on echoes frame generation too) */
+    @Volatile private var measureFrames: Frames? = null
+
+    /** start ([start] true: the add-on's code 32 then 1 = frame generation off / 2 = on) or stop (0) a measurement; test builds only */
+    fun measure(start: Boolean): Boolean {
+        if (!testOnly()) return false
+        val f = frames()
+        val ok = go(PadMapModel.fsgMeasureCells(if (!start) 0 else if (f.fg) 2 else 1), if (start) "measure this spot" else "measure stop")
+        if (ok && start) measureFrames = f
         return ok
     }
-    /** test builds only: 0 start / 1 finish / 2 stop */
-    fun find(op: Int): Boolean = testOnly() && go(PadMapModel.fsgFindCells(op), "find my best settings $op")
-    fun saveCity(): Boolean = testOnly() && go(PadMapModel.fsgSaveCells(), "save as city profile")
+
+    /** where the files go (CompanionHost: the app's external files dir + fsg_measure); null = nowhere (not written) */
+    @Volatile var measureDir: (() -> File?)? = null
+    /** the one summary line (logcat DSFORK) */
+    @Volatile var log: (String) -> Unit = { m -> runCatching { android.util.Log.i("DSFORK", m) } }
+    /** the measure files' device word (thor / duo / other) */
+    @Volatile var fileDevice: () -> String = {
+        SmartPresets.fileDevice(android.os.Build.MANUFACTURER, android.os.Build.BRAND, runCatching { DeviceTier.isLite() }.getOrDefault(false))
+    }
+    @Volatile var model: () -> String = { "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}" }
+
+    /** one measured render scale: [scale] % asked, [read] % the game's RenderScale read, the median and the 10th percentile fps */
+    data class Row(val scale: Int, val read: Int?, val median: Double, val p10: Double, val n: Int)
+
+    /** the add-on's "fsgm" document (hub91): its rows and how it ended */
+    data class Result(val ok: Boolean, val why: String?, val place: String, val fg: Boolean, val rows: List<Row>)
+
+    fun parseMeasure(msg: JSONObject): Result? {
+        if (msg.optString("type") != "fsgm") return null
+        val rows = ArrayList<Row>()
+        val a = msg.optJSONArray("rows") ?: JSONArray()
+        for (i in 0 until a.length()) {
+            val r = a.optJSONObject(i) ?: continue
+            val s = r.optInt("s", -1).takeIf { it in 1..200 } ?: continue
+            rows += Row(s, if (r.has("rs")) r.optInt("rs") else null, r.optDouble("med", 0.0), r.optDouble("p10", 0.0), r.optInt("n", 0))
+        }
+        return Result(msg.optBoolean("ok", false), msg.optString("why").ifEmpty { null }, msg.optString("pk").ifEmpty { "unknown" },
+            msg.optInt("fg", 0) == 1, rows)
+    }
+
+    /** the file's words, pure: numbers only (no name, realm or character) */
+    fun measureJson(r: Result, device: String, model: String, f: Frames?, time: String): JSONObject = JSONObject().apply {
+        put("device", device); put("model", model); put("time", time)
+        put("frameGeneration", r.fg); f?.let { put("multiplier", if (r.fg) it.multiplier else 1); put("frameLimit", it.limit) }
+        put("place", r.place); put("complete", r.ok); r.why?.let { put("stopped", it) }
+        put("rows", JSONArray().apply {
+            for (x in r.rows) put(JSONObject().put("renderScale", x.scale).apply { x.read?.let { put("renderScaleRead", it) } }
+                .put("median", x.median).put("p10", x.p10).put("samples", x.n))
+        })
+    }
+
+    /** the file's name: <device>_<fg|nofg>_<place>_<time>.json (safe characters only) */
+    fun measureName(device: String, fg: Boolean, place: String, time: String): String =
+        listOf(device, if (fg) "fg" else "nofg", place, time).joinToString("_") { it.replace(Regex("[^A-Za-z0-9-]"), "") } + ".json"
+
+    /** the summary line: "fsg measure thor nofg outdoor complete: 100% 41/35, 90% 44/38 ..." */
+    fun summary(r: Result, device: String): String =
+        "fsg measure $device ${if (r.fg) "fg" else "nofg"} ${r.place} ${if (r.ok) "complete" else "stopped (${r.why ?: "?"})"}: " +
+            r.rows.joinToString(", ") { "${it.scale}% ${Math.round(it.median)}/${Math.round(it.p10)}" }
+
+    /** the add-on's "fsgm" document (CompanionHost): its file written, one log line; the file (null = not written) */
+    fun onMeasure(msg: JSONObject, now: java.util.Date = java.util.Date()): File? {
+        val r = parseMeasure(msg) ?: return null
+        val dev = runCatching { fileDevice() }.getOrDefault("other")
+        val time = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(now)
+        val json = measureJson(r, dev, runCatching { model() }.getOrDefault(""), measureFrames, time)
+        val dir = runCatching { measureDir?.invoke() }.getOrNull()
+        val file = dir?.let { d -> runCatching { d.mkdirs(); File(d, measureName(dev, r.fg, r.place, time)).also { it.writeText(json.toString(2)) } }.getOrNull() }
+        log(summary(r, dev) + (file?.let { " -> ${it.absolutePath}" } ?: " (no file)"))
+        return file
+    }
 
     // ---------------------------------------------------------------- words (terse; es / fr in the app's i18n)
 
@@ -136,6 +246,13 @@ object SmartGraphicsMenu {
     fun readout(d: Doc?): List<String> {
         if (d == null) return listOf("Now: no reading")
         return listOfNotNull(d.fps?.let { "Now: $it fps" } ?: "Now: no reading", d.scale?.let { "render $it %" })
+    }
+
+    /** the muted frame generation line: the steps' fps are what the player sees */
+    fun fgNote(f: Frames): String = if (!f.fg) "Frame generation off" else when (f.multiplier) {
+        3 -> "Frame generation 3x: the game draws a third"
+        4 -> "Frame generation 4x: the game draws a quarter"
+        else -> "Frame generation on: the game draws half"
     }
 
     /** when the last NEW answer came (a refusal is shown for [ACK_MS] after it) */
@@ -146,14 +263,21 @@ object SmartGraphicsMenu {
 
     /** the last answer's words when the add-on refused (a fresh answer only) */
     fun refusal(a: Ack?): String? = if (a == null || a.ok) null else when (a.why) {
-        "busy" -> "Smart mode waits for Find my best settings"
+        "busy" -> "Smart Graphics is busy"
         "combat" -> "Not in a fight"
+        "moved" -> "Measuring stopped: you moved"
+        "place" -> "Measuring stopped: the place changed"
+        "switching" -> "Turn on Smart Graphics' profiles first"
         "missing" -> "Smart Graphics is not loaded"
         "old" -> "Update Smart Graphics"
-        "nowhere" -> "No place to save"
         else -> "Refused"
     }
 
     /** the tests: forget everything */
-    fun reset() { doc = null; ackAt = Long.MIN_VALUE / 2; pendingTarget = null; pendingFloor = null; send = null; testOnly = { runCatching { ThirdPartyAddons.testBuild() }.getOrDefault(false) } }
+    fun reset() {
+        doc = null; ackAt = Long.MIN_VALUE / 2; send = null; syncAt = Long.MIN_VALUE / 2; syncKey = null; measureFrames = null
+        testOnly = { runCatching { ThirdPartyAddons.testBuild() }.getOrDefault(false) }
+        frames = { framesNow() }; device = { SmartPresets.deviceNow() }; measureDir = null
+        log = { m -> runCatching { android.util.Log.i("DSFORK", m) } }
+    }
 }
