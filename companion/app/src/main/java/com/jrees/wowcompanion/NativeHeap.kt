@@ -21,6 +21,9 @@ object NativeHeap {
     /** GamePageOut: the game client [pid]'s request (SIGURG with DS Forever's GAME value) to its thread [tid] only, never to the
      *  process (its main thread); 0 = sent, -3 = that thread is gone (ESRCH), else -errno */
     @JvmStatic private external fun pageOutSignalGame(pid: Int, tid: Int): Int
+    /** 1554 FileCacheDrop: one of our own files' clean page cache dropped (read-only open, POSIX_FADV_DONTNEED): {rc (0 = done, else
+     *  -errno), size, cached bytes before, after (-1 = not counted)} (dsf_heap.c) */
+    @JvmStatic private external fun dropFileCache(path: String): LongArray?
 
     /** the library is in the APK */
     val available: Boolean get() = loaded
@@ -44,6 +47,9 @@ object NativeHeap {
     fun pageOutSignalNow(pid: Int): Int = if (!loaded) -1 else runCatching { pageOutSignal(pid) }.getOrDefault(-1)
     /** GamePageOut: the request to the game client's thread [tid], 0 = sent, -3 = the thread is gone; without the library -1 */
     fun pageOutSignalGameNow(pid: Int, tid: Int): Int = if (!loaded) -1 else runCatching { pageOutSignalGame(pid, tid) }.getOrDefault(-1)
+
+    /** FileCacheDrop: [dropFileCache] for [path]; null without the library (the caller falls back to Os.posix_fadvise) */
+    fun dropFileCacheNow(path: String): LongArray? = if (!loaded) null else runCatching { dropFileCache(path) }.getOrNull()
 
     /** the purge with its line for the relief's mem.log line, "" without the library; any thread (MemWatch's own) */
     fun purgeLine(): String {

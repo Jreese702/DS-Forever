@@ -20,7 +20,8 @@
  * seconds apart: the probe sends a few sample pages of each resident 1 MiB chunk out ([PO_G_SLICES] slices of [PO_G_SLICE_PAGES]);
  * the commit pages a chunk out only if NONE of its sample pages came back in the meantime (nothing in it was touched: cold). A chunk
  * whose samples came back is in use and is skipped for [PO_G_HOT_FOR] passes, as is a chunk whose paged memory came straight back.
- * At most [PO_G_REQ_MAX] per request and [PO_G_PASS_MAX] per pass, samples included; never the whole process.
+ * At most [PO_G_REQ_MAX] per request and the pass's cap per pass ([PO_G_PASS_WORLD] in the world, up to [PO_G_PASS_MAX] at
+ * character select), samples included; never the whole process.
  * WHAT THIS CODE DOES IN THE GAME'S PROCESS, AND NOTHING ELSE (the ToS note): it reads /proc/self/maps (address ranges and their
  * kinds), /proc/self/cmdline and /proc/self/comm (to know it is the game), asks mincore(2) which of its own pages are resident and
  * calls madvise(MADV_PAGEOUT) on its own private anonymous ranges. It never reads or writes the game's memory contents, never
@@ -586,12 +587,16 @@ static inline int po_client_check(const char *cmd, size_t n, const char *comm, s
 #define PO_G_SLICE_PAGES 2                      /* pages per slice */
 #define PO_G_MIN_SAMPLE 4                       /* fewer sample pages sent out: no verdict, the chunk is never paged */
 #define PO_G_MIN_CHUNK ((uintptr_t) 256 << 10)  /* a chunk piece under 256 KiB is not probed */
-#define PO_G_PROBE_MAX 512                      /* chunks probed per pass (the table) */
+#define PO_G_PROBE_MAX 1280                     /* chunks probed per pass (the table): a character select pass's 1 GiB, with spare */
+#define PO_G_PROBE_WORLD 512                    /* a world pass's (256 MiB) table, as before 1554 */
 #define PO_G_PROBE_REQ 128                      /* chunks probed per request */
 #define PO_G_SCAN_REQ 4096                      /* chunks looked at per request */
 #define PO_G_REQ_MAX ((uint64_t) 32 << 20)      /* a commit request: at most 32 MiB of resident pages */
-#define PO_G_PASS_MAX ((uint64_t) 256 << 20)    /* a pass: at most 256 MiB, its samples included */
-#define PO_G_DONE_MAX 320
+/* 1554 (the Retroid Duo's Stormwind kills): a pass's cap comes with its 'P' request (GamePageOut.passCapKib: the character select
+ * pass at most 1 GiB, the world's 256 MiB, both less when the swap is nearly full); 0 = the world's. Never more than [PO_G_PASS_MAX] */
+#define PO_G_PASS_MAX ((uint64_t) 1024 << 20)   /* a pass: at most 1 GiB (character select), its samples included */
+#define PO_G_PASS_WORLD ((uint64_t) 256 << 20)  /* a world pass (and a 'P' with no cap): at most 256 MiB */
+#define PO_G_DONE_MAX 1280
 #define PO_G_HOT_MAX 512
 #define PO_G_HOT_FOR 4                          /* passes a chunk in use is left alone */
 
@@ -613,6 +618,8 @@ typedef struct {
     int pdone;                  /* the probe walked everything (or the table / the pass is full) */
     uint64_t pass_spent;        /* bytes of this pass: samples sent out and resident pages a commit paged */
     uint64_t pass_paged_kb;
+    uint64_t pass_max;          /* this pass's cap ('P' request; [PO_G_PASS_WORLD] .. [PO_G_PASS_MAX]) */
+    int probe_max;              /* this pass's table ([PO_G_PROBE_WORLD] for a world-sized pass, else [PO_G_PROBE_MAX]) */
     int nprobe, ndone, nhot;
     po_gprobe probe[PO_G_PROBE_MAX];
     po_gdone done[PO_G_DONE_MAX];
@@ -637,9 +644,11 @@ typedef struct {
 static inline void po_g_init(po_gstate *g, po_state *st) {
     g->st = st; g->pass = 0; g->inpass = 0; g->gcursor = 0; g->pstart = 0; g->pcur = 0; g->leg = 0; g->pdone = 0;
     g->pass_spent = 0; g->pass_paged_kb = 0; g->nprobe = 0; g->ndone = 0; g->nhot = 0;
+    g->pass_max = PO_G_PASS_WORLD; g->probe_max = PO_G_PROBE_WORLD;
 }
 
-/* "DSFPO2 <seq> <op> <cap KiB>" -> [seq], [op] (P p c k), [cap] bytes (a commit's: 1 MiB .. [PO_G_REQ_MAX]); 0 = not a game request */
+/* "DSFPO2 <seq> <op> <cap KiB>" -> [seq], [op] (P p c k), [cap] bytes (a commit's: 1 MiB .. [PO_G_REQ_MAX]; a 'P' its pass's:
+ * 0 = [PO_G_PASS_WORLD], else [PO_G_REQ_MAX] .. [PO_G_PASS_MAX]); 0 = not a game request */
 static inline int po_parse_greq(const char *s, size_t n, uint64_t *seq, char *op, uint64_t *cap) {
     if (!po_starts(s, n, "DSFPO2 ")) return 0;
     size_t i = 7; uint64_t a = 0, b = 0; int any = 0;
@@ -653,8 +662,14 @@ static inline int po_parse_greq(const char *s, size_t n, uint64_t *seq, char *op
     if (!any) return 0;
     if (i < n && s[i] != '\n' && s[i] != ' ' && s[i] != 0) return 0;
     uint64_t bytes = b * 1024u;
-    if (bytes < PO_CHUNK) bytes = PO_CHUNK;
-    if (bytes > PO_G_REQ_MAX) bytes = PO_G_REQ_MAX;
+    if (o == 'P') {
+        if (bytes == 0) bytes = PO_G_PASS_WORLD;
+        if (bytes < PO_G_REQ_MAX) bytes = PO_G_REQ_MAX;
+        if (bytes > PO_G_PASS_MAX) bytes = PO_G_PASS_MAX;
+    } else {
+        if (bytes < PO_CHUNK) bytes = PO_CHUNK;
+        if (bytes > PO_G_REQ_MAX) bytes = PO_G_REQ_MAX;
+    }
     *seq = a; *op = o; *cap = bytes;
     return 1;
 }
@@ -720,7 +735,7 @@ static inline void po_g_age(po_gstate *g, po_gresult *res) {
 
 /* one chunk piece probed: its resident sample pages sent out; into the table when enough went out. 1 = probed */
 static inline int po_g_probe_chunk(po_gstate *g, uintptr_t c, uintptr_t next, po_gresult *res) {
-    if (g->nprobe >= PO_G_PROBE_MAX) return 0;
+    if (g->nprobe >= g->probe_max || g->nprobe >= PO_G_PROBE_MAX) return 0;
     long r = po_resident(g->st, c, (size_t) (next - c));
     long chunk_pages = (long) ((next - c) / g->st->page);
     if (r < 0 || r * 4 < chunk_pages || r < PO_MIN_PAGES) return 0;    /* under a quarter resident: not worth it */
@@ -798,9 +813,9 @@ static inline int po_g_probe_each(po_gstate *g, uintptr_t c, uintptr_t next, voi
     if (c < a->lo || (a->hi && c >= a->hi)) return 0;
     uint64_t sample = (uint64_t) PO_G_SLICES * PO_G_SLICE_PAGES * g->st->page;    /* the most one chunk's probe sends out */
     /* the caps hold for the probe too, whatever the page size: [PO_G_REQ_MAX] a request (with 16 or 64 KiB pages 128 chunks' samples
-     * would pass it), [PO_G_PASS_MAX] a pass */
-    if (a->probed >= PO_G_PROBE_REQ || a->scanned >= PO_G_SCAN_REQ || g->nprobe >= PO_G_PROBE_MAX ||
-        a->res->sampled_kb * 1024u + sample > PO_G_REQ_MAX || g->pass_spent + sample > PO_G_PASS_MAX) { g->pcur = c; return 1; }
+     * would pass it), the pass's own cap ([pass_max]) a pass */
+    if (a->probed >= PO_G_PROBE_REQ || a->scanned >= PO_G_SCAN_REQ || g->nprobe >= g->probe_max ||
+        a->res->sampled_kb * 1024u + sample > PO_G_REQ_MAX || g->pass_spent + sample > g->pass_max) { g->pcur = c; return 1; }
     a->scanned++;
     if (po_g_is_hot(g, c)) { a->res->inuse++; return 0; }
     if (next - c < PO_G_MIN_CHUNK || po_g_near_sp(g, c, next)) return 0;
@@ -816,7 +831,7 @@ static inline void po_g_probe(po_gstate *g, po_gresult *res) {
     if (!stopped) {                                            /* the end of this leg */
         if (g->leg == 0 && g->pstart > 0) { g->leg = 1; g->pcur = 0; }
         else { g->pdone = 1; g->gcursor = 0; }
-    } else if (g->nprobe >= PO_G_PROBE_MAX || g->pass_spent + (uint64_t) PO_G_SLICES * PO_G_SLICE_PAGES * g->st->page > PO_G_PASS_MAX) {
+    } else if (g->nprobe >= g->probe_max || g->pass_spent + (uint64_t) PO_G_SLICES * PO_G_SLICE_PAGES * g->st->page > g->pass_max) {
         g->pdone = 1; g->gcursor = g->pcur;                    /* the next pass probes on from here */
     }
     po_g_sort(g);
@@ -859,7 +874,7 @@ static inline int po_g_commit_each(po_gstate *g, uintptr_t c, uintptr_t next, vo
 
 /* the commit: the probed chunks whose samples stayed out (cold), at most [cap] of resident pages and what the pass has left */
 static inline void po_g_commit(po_gstate *g, uint64_t cap, po_gresult *res) {
-    uint64_t left = g->pass_spent >= PO_G_PASS_MAX ? 0 : PO_G_PASS_MAX - g->pass_spent;
+    uint64_t left = g->pass_spent >= g->pass_max ? 0 : g->pass_max - g->pass_spent;
     po_g_commit_arg a = { res, cap < left ? cap : left, left };
     if (a.budget == 0) { res->more = 0; return; }
     po_g_walk(g, po_g_commit_each, &a, res);
@@ -867,7 +882,7 @@ static inline void po_g_commit(po_gstate *g, uint64_t cap, po_gresult *res) {
 }
 
 /*
- * ONE GAME REQUEST ([op]; [cap] a commit's bytes, at most [PO_G_REQ_MAX]): 'P' starts a pass (the last one's paged chunks checked
+ * ONE GAME REQUEST ([op]; [cap] a commit's bytes, at most [PO_G_REQ_MAX], or a 'P''s pass cap, at most [PO_G_PASS_MAX]): 'P' starts a pass (the last one's paged chunks checked
  * for what came back, the table emptied, the probe begun), 'p' probes on, 'c' pages out cold chunks, 'k' only checks what came back.
  * Only system calls: safe inside a signal handler; not reentrant (the hook's busy flag).
  */
@@ -875,7 +890,10 @@ static inline void po_g_run(po_gstate *g, char op, uint64_t cap, po_gresult *res
     uint64_t t0 = po_ms();
     res->rc = PO_OK; res->op = op; res->probed = 0; res->sampled_kb = 0; res->cold = 0; res->inuse = 0; res->resident_kb = 0;
     res->paged_kb = 0; res->back_kb = 0; res->pass_kb = 0; res->more = 0; res->ms = 0;
-    if (cap > PO_G_REQ_MAX) cap = PO_G_REQ_MAX;
+    if (op == 'P') {
+        if (cap == 0) cap = PO_G_PASS_WORLD;
+        if (cap > PO_G_PASS_MAX) cap = PO_G_PASS_MAX;
+    } else if (cap > PO_G_REQ_MAX) cap = PO_G_REQ_MAX;
     g->st->sp = (uintptr_t) __builtin_frame_address(0);
     int sup = po_probe(g->st);
     if (sup < 0) { res->rc = PO_UNSUPPORTED; return; }
@@ -884,6 +902,7 @@ static inline void po_g_run(po_gstate *g, char op, uint64_t cap, po_gresult *res
     } else if (op == 'P') {
         po_g_age(g, res);
         g->pass++; g->inpass = 1; g->nprobe = 0; g->pass_spent = 0; g->pass_paged_kb = 0;
+        g->pass_max = cap; g->probe_max = cap > PO_G_PASS_WORLD ? PO_G_PROBE_MAX : PO_G_PROBE_WORLD;
         g->pstart = g->gcursor; g->pcur = g->gcursor; g->leg = 0; g->pdone = 0;
         po_g_probe(g, res);
     } else if (!g->inpass) {

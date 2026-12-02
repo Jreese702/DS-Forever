@@ -135,7 +135,7 @@ class PageOutTest {
             PageOut.selfLine(2, "free 612 MB < 719", ok, 612 * 1024, 590 * 1024))
         assertEquals("pageout (ours, 1, x): rc 3", PageOut.selfLine(1, "x", ok.copy(rc = 3), 1, 1))
         assertEquals("Compress idle memory: on (this Thor's default); Wine helpers: 3 requests, 54 MB paged; ours: 2 requests, 30 MB paged; " +
-            "WoW: not paged (off in this build)", PageOut.reportLine(true, true, true, 3, 54 * 1024, 2, 30 * 1024, false))   // 1529
+            "WoW: not paged (12 / 16 GB device or off)", PageOut.reportLine(true, true, true, 3, 54 * 1024, 2, 30 * 1024, false))   // 1529 / 1554: off where the RAM is unknown (the tests)
         assertEquals("Compress idle memory: off", PageOut.reportLine(false, false, false, 0, 0, 0, 0, false))
         assertEquals("Compress idle memory: on; Wine helpers: not in this game run; ours: 0 requests, 0 MB paged",
             PageOut.reportLine(true, false, false, 0, 0, 0, 0, false))

@@ -15,7 +15,7 @@ import java.io.File
  * Agent, our sign-in bridge and explorer.exe starting the game stay refused). On DS Forever's GAME request it runs one step of a
  * COLD-ONLY pass (dsf_pageout.h po_g_run): the probe sends a few sample pages of each resident 1 MiB chunk of its private anonymous
  * memory out; seconds later the commit pages out only the chunks none of whose samples came back (untouched: cold). At most
- * [REQ_KIB] a request and [PASS_KIB] a pass, samples included; never GPU / dmabuf / kgsl, file, shared, executable or locked memory,
+ * [REQ_KIB] a request and [CHARSELECT_PASS_KIB] (character select) / [WORLD_PASS_KIB] (world) a pass, samples included; never GPU / dmabuf / kgsl, file, shared, executable or locked memory,
  * never the stack in use. The code there only reads /proc/self/maps, cmdline and comm, asks mincore(2) and calls madvise(MADV_PAGEOUT)
  * on its own memory: it never reads or writes the game's memory contents and hooks no game function (the ToS note, also in
  * SOURCE_PROVENANCE.md and the C headers).
@@ -30,7 +30,7 @@ import java.io.File
  *    Android's running-critical / low-memory warning in the last 10 s with free memory under the trigger itself; never during a loading
  *    screen or while the world is closed (a logout); at most once per [WORLD_EVERY_MS], doubling up to [WORLD_MAX_EVERY_MS] while the
  *    paged memory comes straight back or there is nothing cold to page.
- *  Never without [SWAP_ROOM_KB] of free swap. Each step is checked again before it is sent: a loading screen (or the world, for the
+ *  Never without room in the swap: a pass is sized to the free swap less [SWAP_HEADROOM_KB] ([passCapKib]; 1554). Each step is checked again before it is sent: a loading screen (or the world, for the
  *  character select pass) ends the pass at once, and so does the game's memory climbing during a character select pass ([climbing]:
  *  Enter World pressed, the world loading before the add-ons can say so).
  *  WHICH THREAD: every request goes to one idle (asleep, least CPU) thread of the game, never to the process: the kernel hands a
@@ -41,19 +41,33 @@ import java.io.File
  */
 object GamePageOut {
     /**
-     * TEST BUILD 1529: OFF ON EVERY THOR (the user's pick 2026-11-24, "8 GB memory fixes (Recommended)" = "... stop paging the game's own
-     * memory until we've measured it"; the 1529 performance comparison: a pass at character select pages up to [PASS_KIB] of the game's
-     * memory into zram, and what the world then touches comes back as page-in stalls - not measured yet). Compress idle memory keeps the
-     * Wine helpers and DS Forever's own memory; the game client's mode switch ([ENV_MODE]) is "0" at the launch, so the preload installs
-     * nothing in the game, and [tick] is never asked. Everything below stays for the measurement build, which turns this on.
+     * TEST BUILD 1554 (the Retroid Pocket Duo's Stormwind kills, 7.2 GB; the user's pick 2026-12-02 "Game compression on"): ON AGAIN
+     * for devices under [ON_BELOW_MB] of RAM (the 8 GB class: Thor Base / Lite, the Duo), and only while Settings > Performance > Memory
+     * > Compress idle memory is on (on by default there). The 12 / 16 GB devices stay off, whatever the setting (1529's ruling: "stop
+     * paging the game's own memory until we've measured it" holds for them). Off: the game client's mode switch ([ENV_MODE]) is "0" at
+     * the launch, the preload installs nothing in the game, and [tick] is never asked.
      */
-    const val ON_BY_DEFAULT = false
-    /** the game's cold-only passes in this build ([ON_BY_DEFAULT]; the tests' seam) */
-    @Volatile var on: Boolean = ON_BY_DEFAULT
+    const val ON_BELOW_MB = 9_216L
+    /** the game's cold-only passes on a device of [totalMb] with Compress idle memory [compressOn] (pure) */
+    fun onFor(totalMb: Long, compressOn: Boolean): Boolean = compressOn && totalMb in 1 until ON_BELOW_MB
+    /** the tests' seam: null = [onFor] this device and its setting */
+    @Volatile var forceOn: Boolean? = null
+    /** the game's cold-only passes now ([onFor]) */
+    val on: Boolean get() = forceOn ?: runCatching { onFor(DeviceTier.totalMb, Settings.pageOut) }.getOrDefault(false)
     /** a commit request's cap (the preload holds the same: PO_G_REQ_MAX) */
     const val REQ_KIB = 32 * 1024
-    /** a pass's cap, its samples included (PO_G_PASS_MAX) */
-    const val PASS_KIB = 256 * 1024
+    /** 1554: the character select pass's cap, its samples included (PO_G_PASS_MAX; DroidDeck compresses ~1.5 GB there) */
+    const val CHARSELECT_PASS_KIB = 1024 * 1024
+    /** the world-critical pass's cap (PO_G_PASS_WORLD), as before 1554 */
+    const val WORLD_PASS_KIB = 256 * 1024
+    /** the most any pass pages (PO_G_PASS_MAX) */
+    const val PASS_KIB = CHARSELECT_PASS_KIB
+    /**
+     * 1554 (the Duo's exit records: swap 5.5 - 5.7 GB of 6 GB used the whole session): a pass is sized to the free swap less this, so
+     * the zram never fills; under [MIN_PASS_KIB] after that, no pass (a "skipped, swap nearly full" line)
+     */
+    const val SWAP_HEADROOM_KB = 512L * 1024
+    const val MIN_PASS_KIB = REQ_KIB
     const val ENV_MODE = "DSF_PAGEOUT_GAME_MODE"
     /**
      * THE WORLD ENTRY'S BURST: the 11-22 triage's reports put it at 3 - 4 GB (12 GB Thors: the game 3.8 GB + its GPU memory at world
@@ -78,11 +92,27 @@ object GamePageOut {
     const val CHECK_AFTER_MS = 15_000L
     const val WORLD_EVERY_MS = 10_000L
     const val WORLD_MAX_EVERY_MS = 160_000L
-    /** the free swap a pass needs: the helpers' room plus a whole pass */
-    const val SWAP_ROOM_KB = PageOut.SWAP_ROOM_KB + PASS_KIB
-    /** a pass's requests at most: the probe's (PO_G_PROBE_MAX / PO_G_PROBE_REQ = 4, one spare) and the commits (8 of 32 MiB, two spare) */
+    /** a world pass's requests at most: the probe's (PO_G_PROBE_WORLD / PO_G_PROBE_REQ = 4, one spare) and the commits (8 of 32 MiB,
+     *  two spare) */
     const val MAX_PROBES = 5
     const val MAX_COMMITS = 10
+    /** 1554: a character select pass's: the probe's (PO_G_PROBE_MAX / PO_G_PROBE_REQ = 10, one spare), the commits (32 of 32 MiB, two spare) */
+    const val MAX_PROBES_CHARSELECT = 11
+    const val MAX_COMMITS_CHARSELECT = 34
+
+    /** the pass's cap for [phase] with [swapFreeKb] of free swap: the phase's cap, less when the swap is nearly full (it keeps
+     *  [SWAP_HEADROOM_KB] free); null = no pass (under [MIN_PASS_KIB] of room, or the swap unknown) (pure) */
+    fun passCapKib(phase: Phase, swapFreeKb: Long): Int? {
+        if (swapFreeKb < 0) return null
+        val room = swapFreeKb - SWAP_HEADROOM_KB
+        if (room < MIN_PASS_KIB) return null
+        return minOf(phase.passKib.toLong(), room).toInt()
+    }
+
+    /** "pageout (game, charselect): skipped, swap nearly full (430 MB free; a pass needs 544 MB)" (pure) */
+    fun skipLine(phase: Phase, why: String, swapFreeKb: Long): String =
+        "pageout (game, ${phase.words}): skipped, swap nearly full (${if (swapFreeKb < 0) "?" else MemWatch.mb(swapFreeKb).toString()} MB free; " +
+            "a pass needs ${MemWatch.mb(SWAP_HEADROOM_KB + MIN_PASS_KIB)} MB); $why"
 
     // ---------------------------------------------------------------- which process (pure; the same rules as dsf_pageout.h)
 
@@ -117,7 +147,7 @@ object GamePageOut {
     fun charselectWhy(availKb: Long, swapFreeKb: Long, totalMb: Long, gameUp: Boolean, startedAtMs: Long, nowMs: Long, inWorld: Boolean,
                       signedIn: Boolean, rssKb: Long, steady: Boolean, done: Boolean): String? {
         if (done || !gameUp || startedAtMs <= 0L || inWorld) return null
-        if (totalMb <= 0 || availKb < 0 || swapFreeKb < SWAP_ROOM_KB) return null
+        if (totalMb <= 0 || availKb < 0) return null                   // the swap: [passCapKib] sizes (or skips) the pass
         if (rssKb < CHARSELECT_MIN_MB * 1024 || rssKb >= AddonSilence.IN_WORLD_MB * 1024) return null
         if (!steady) return null
         if (!signedIn && nowMs - startedAtMs < CHARSELECT_FALLBACK_MS) return null
@@ -134,7 +164,7 @@ object GamePageOut {
     fun criticalWhy(availKb: Long, swapFreeKb: Long, totalMb: Long, warnAgoMs: Long, gameUp: Boolean, inWorld: Boolean, loading: Boolean,
                     away: Boolean): String? {
         if (!gameUp || !inWorld || loading || away) return null
-        if (totalMb <= 0 || availKb < 0 || swapFreeKb < SWAP_ROOM_KB) return null
+        if (totalMb <= 0 || availKb < 0) return null                   // the swap: [passCapKib]
         val floor = PageOut.floorMb(totalMb)
         return when {
             availKb < floor * 1024 / 2 -> "free ${MemWatch.mb(availKb)} MB < ${floor / 2}"
@@ -211,7 +241,10 @@ object GamePageOut {
             v("pass_kb"), kv["more"] == "1", v("ms"))
     }
 
-    enum class Phase(val words: String) { CHARSELECT("charselect"), WORLD("world-critical") }
+    enum class Phase(val words: String, val passKib: Int, val maxProbes: Int, val maxCommits: Int) {
+        CHARSELECT("charselect", CHARSELECT_PASS_KIB, MAX_PROBES_CHARSELECT, MAX_COMMITS_CHARSELECT),
+        WORLD("world-critical", WORLD_PASS_KIB, MAX_PROBES, MAX_COMMITS)
+    }
 
     /** what a pass does next: send [op] with [capKib] after [delayMs], or it is over ([why]) */
     sealed class Step {
@@ -220,11 +253,12 @@ object GamePageOut {
     }
 
     /**
-     * ONE PASS (pure): 'P' starts it, 'p' while the probe says more (at most [MAX_PROBES] requests), then after [waitMs] the commits
-     * of [REQ_KIB] while the answer says more (at most [MAX_COMMITS]); the first missing or refused answer ends it. Its sums feed the
-     * mem.log line
+     * ONE PASS (pure): 'P' starts it with its cap [capKib] (the preload holds the pass to it), 'p' while the probe says more (at most
+     * the phase's maxProbes requests), then after [waitMs] the commits of [REQ_KIB] while the answer says more (at most its
+     * maxCommits); the first missing or refused answer ends it. Its sums feed the mem.log line
      */
-    class Pass(val phase: Phase, val waitMs: Long = if (phase == Phase.CHARSELECT) CHARSELECT_WAIT_MS else WORLD_WAIT_MS) {
+    class Pass(val phase: Phase, val capKib: Int = phase.passKib,
+               val waitMs: Long = if (phase == Phase.CHARSELECT) CHARSELECT_WAIT_MS else WORLD_WAIT_MS) {
         var requests = 0; private set
         var probes = 0; private set
         var commits = 0; private set
@@ -238,7 +272,7 @@ object GamePageOut {
         var maxMs = 0L; private set
         var rc = GRes.OK; private set
 
-        fun first(): Step = Step.Send('P', 0, 0)
+        fun first(): Step = Step.Send('P', capKib, 0)
 
         /** the answer [r] to the last [Step.Send] (null = none in time) -> the next step */
         fun next(r: GRes?): Step {
@@ -253,7 +287,7 @@ object GamePageOut {
                 'P', 'p' -> {
                     probes++
                     when {
-                        r.more && probes < MAX_PROBES -> Step.Send('p', 0, STEP_GAP_MS)
+                        r.more && probes < phase.maxProbes -> Step.Send('p', 0, STEP_GAP_MS)
                         probed <= 0L -> Step.Done("nothing cold to probe")
                         else -> Step.Send('c', REQ_KIB, waitMs)
                     }
@@ -261,7 +295,7 @@ object GamePageOut {
                 'c' -> {
                     commits++
                     cold += r.cold.coerceAtLeast(0); pagedKb += r.pagedKb.coerceAtLeast(0)
-                    if (r.more && commits < MAX_COMMITS) Step.Send('c', REQ_KIB, STEP_GAP_MS) else Step.Done("done")
+                    if (r.more && commits < phase.maxCommits) Step.Send('c', REQ_KIB, STEP_GAP_MS) else Step.Done("done")
                 }
                 else -> Step.Done("done")
             }
@@ -287,6 +321,7 @@ object GamePageOut {
             append("; came back ").append(m(p.backKb)).append(" MB")
             append("; swap used ").append(m(swapBeforeKb)).append(" -> ").append(m(swapAfterKb)).append(" MB")
             append("; ").append(p.requests).append(" requests, longest ").append(p.maxMs).append(" ms")
+            append("; cap ").append(p.capKib / 1024).append(" MB")
             if (threadChanged) append("; thread re-picked")
             if (end != "done") append("; ").append(end)
         }
@@ -302,6 +337,10 @@ object GamePageOut {
     @Volatile var passes = 0; private set
     @Volatile var pagedKb = 0L; private set
     @Volatile var unsupported = false; private set
+    /** passes not run for a nearly full swap ([passCapKib]) */
+    @Volatile var skipped = 0; private set
+    private var charselectSkipNoted = false
+    private var worldSkipNotedAt = 0L
     private var runKey = 0L
     private var charselectDone = false
     /** the game did not answer (or refused) in this run: never asked again in it */
@@ -358,6 +397,7 @@ object GamePageOut {
         val started = GameLife.startedAtMs
         if (started != runKey) {                                       // a new game run
             runKey = started; charselectDone = false; silent = false; pid = 0; pidScanAt = 0L; trend.reset(); checkBackKb = 0L
+            charselectSkipNoted = false; worldSkipNotedAt = 0L
         }
         if (silent || pass != null || started == 0L) return
         val gameUp = runCatching { LauncherHooks.gameUp() }.getOrDefault(false)
@@ -371,21 +411,37 @@ object GamePageOut {
             if (rss >= 0) trend.add(now, rss)
             val why = charselectWhy(s.availKb, s.swapFreeKb, DeviceTier.totalMb, gameUp, started, System.currentTimeMillis(), inWorld,
                 runCatching { signedIn() }.getOrDefault(false), rss, trend.steady(now), charselectDone) ?: return
+            val cap = passCapKib(Phase.CHARSELECT, s.swapFreeKb)
+            if (cap == null) {                                          // the zram nearly full: said once a game run
+                if (!charselectSkipNoted) { charselectSkipNoted = true; skipped++; noteSkip(Phase.CHARSELECT, why, s.swapFreeKb) }
+                return
+            }
             val tid = thread(p)
             if (tid <= 0) return                                        // no idle thread now: the next sample tries again
             charselectDone = true
-            start(Phase.CHARSELECT, why, p, tid, h, dir)
+            start(Phase.CHARSELECT, why, cap, p, tid, h, dir)
             return
         }
         if (!inWorld) return
         val why = criticalWhy(s.availKb, s.swapFreeKb, DeviceTier.totalMb, warnAgoMs, gameUp, inWorld, GameLife.loadingNow, GameLife.awayNow)
             ?: return
         if (!worldLimit.due(now)) return
+        val cap = passCapKib(Phase.WORLD, s.swapFreeKb)
+        if (cap == null) {                                              // the zram nearly full: said at most once a minute
+            if (worldSkipNotedAt == 0L || now - worldSkipNotedAt >= 60_000L) { worldSkipNotedAt = now; skipped++; noteSkip(Phase.WORLD, why, s.swapFreeKb) }
+            return
+        }
         val p = clientPid(now)
         if (p <= 0) return
         val tid = thread(p)
         if (tid <= 0) return
-        start(Phase.WORLD, why, p, tid, h, dir)
+        start(Phase.WORLD, why, cap, p, tid, h, dir)
+    }
+
+    private fun noteSkip(phase: Phase, why: String, swapFreeKb: Long) {
+        val l = skipLine(phase, why, swapFreeKb)
+        MemWatch.note(l)
+        runCatching { DiagLog.event("memory", l.take(600)) }
     }
 
     /** the pass may go on: the character select one only before the world and while the game's memory is not climbing (the world
@@ -410,8 +466,8 @@ object GamePageOut {
         var threadChanged = false
     }
 
-    private fun start(phase: Phase, why: String, p: Int, tid: Int, h: Handler, dir: File) {
-        val ps = Pass(phase)
+    private fun start(phase: Phase, why: String, capKib: Int, p: Int, tid: Int, h: Handler, dir: File) {
+        val ps = Pass(phase, capKib)
         pass = ps
         val run = Run(phase, why, p, tid, dir, rssKb(p), swapUsed())
         send(ps.first(), ps, run, h)
@@ -499,7 +555,8 @@ object GamePageOut {
         }, CHECK_AFTER_MS)
     }
 
-    /** the problem report's part: "; WoW (cold only): 2 passes, 400 MB paged" (pure) */
-    fun reportPart(armed: Boolean, n: Int, kb: Long, gameOn: Boolean = on): String =
-        if (!armed) "" else if (!gameOn) "; WoW: not paged (off in this build)" else "; WoW (cold only): $n passes, ${MemWatch.mb(kb)} MB paged"
+    /** the problem report's part: "; WoW (cold only): 2 passes, 400 MB paged" (+ ", 1 skipped (swap nearly full)") (pure) */
+    fun reportPart(armed: Boolean, n: Int, kb: Long, gameOn: Boolean = on, skips: Int = skipped): String =
+        if (!armed) "" else if (!gameOn) "; WoW: not paged (12 / 16 GB device or off)"
+        else "; WoW (cold only): $n passes, ${MemWatch.mb(kb)} MB paged" + (if (skips > 0) ", $skips skipped (swap nearly full)" else "")
 }

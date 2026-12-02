@@ -18,7 +18,7 @@
  * THE GAME CLIENT (Wow-arm64.exe, WowB-ARM64.exe, ...: dsf_pageout.h po_client_check), only with DSF_PAGEOUT_GAME_MODE=1 from the
  * launcher: the handler is installed in it too, and serves only DS Forever's GAME request ([PO_MAGIC_GAME], <dir>/greq "DSFPO2 <seq>
  * <op> <cap KiB>", answered in <dir>/gres-<pid>): the cold-only two-step pass of dsf_pageout.h po_g_run, at most 32 MiB a request and
- * 256 MiB a pass. A helper request is refused there as before (rc=2), and a game request anywhere else (rc=6). Every other process
+ * 256 MiB a world pass (1 GiB at character select, the cap its 'P' request carries: 1554). A helper request is refused there as before (rc=2), and a game request anywhere else (rc=6). Every other process
  * that names the game (Battle.net, its Agent, our sign-in bridge, explorer.exe / start.exe starting the game) still gets nothing.
  * IN THE GAME'S PROCESS THIS CODE ONLY reads /proc/self/maps, /proc/self/cmdline and /proc/self/comm, asks mincore(2) and calls
  * madvise(MADV_PAGEOUT) on its own private anonymous memory: it never reads or writes the game's memory contents and never hooks,

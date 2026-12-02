@@ -109,7 +109,12 @@ static void test_greq(void) {
     CHECK(!po_parse_greq("DSFPO2 c 9 1", 12, &seq, &op, &cap));
     /* and a helper request is not a game request, nor the other way round */
     CHECK(!po_parse_request("DSFPO2 7 c 32768\n", 17, &seq, &cap));
-    CHECK(PO_G_REQ_MAX == (uint64_t) 32 << 20 && PO_G_PASS_MAX == (uint64_t) 256 << 20);
+    CHECK(PO_G_REQ_MAX == (uint64_t) 32 << 20 && PO_G_PASS_MAX == (uint64_t) 1024 << 20 && PO_G_PASS_WORLD == (uint64_t) 256 << 20);
+    /* 1554: a 'P' carries its pass's cap: 0 = the world's 256 MiB, at most 1 GiB, at least one request's 32 MiB */
+    CHECK(po_parse_greq("DSFPO2 7 P 0", 12, &seq, &op, &cap) && op == 'P' && cap == PO_G_PASS_WORLD);
+    CHECK(po_parse_greq("DSFPO2 7 P 1048576", 18, &seq, &op, &cap) && cap == PO_G_PASS_MAX);
+    CHECK(po_parse_greq("DSFPO2 7 P 9999999", 18, &seq, &op, &cap) && cap == PO_G_PASS_MAX);
+    CHECK(po_parse_greq("DSFPO2 7 P 1024", 15, &seq, &op, &cap) && cap == PO_G_REQ_MAX);
 }
 
 static void test_rules(void) {
@@ -201,7 +206,7 @@ static void test_caps(void) {
     CHECK(r.rc == PO_OK && r.probed == PO_G_PROBE_REQ && r.more == 1);          /* 128 chunks a request */
     while (r.more && probes < 20) { run('p', 0, &r); probes++; CHECK(r.rc == PO_OK); }
     printf("probe: %d requests, %u probed, pass %llu KB\n", probes, r.probed, (unsigned long long) r.pass_kb);
-    CHECK(probes == 4 && r.probed == PO_G_PROBE_MAX);                            /* the table: 512 chunks, then the probe stops */
+    CHECK(probes == 4 && r.probed == PO_G_PROBE_WORLD);                          /* the table: 512 chunks, then the probe stops */
     uint64_t sampled = r.pass_kb;
     uint64_t total = 0; int reqs = 0, paging = 0;
     do {
@@ -220,7 +225,32 @@ static void test_caps(void) {
     /* the next pass probes on where this one stopped (chunk 512 on), then wraps round */
     run('P', 0, &r);
     CHECK(r.rc == PO_OK && r.probed > 0);
-    CHECK(g.pstart == chunk(PO_G_PROBE_MAX));
+    CHECK(g.pstart == chunk(PO_G_PROBE_WORLD));
+}
+
+/* 1554: the character select pass (its 'P' asks 1 GiB): a bigger table, the pass stops at 1 GiB, still 32 MiB a request; the next
+ * world-sized pass is back to 256 MiB */
+static void test_charselect_cap(void) {
+    sim_make(1500);
+    po_state_init(&st, PG); po_g_init(&g, &st);
+    po_gresult r;
+    run('P', (uint64_t) 1 << 30, &r);
+    int probes = 1;
+    while (r.more && probes < 40) { run('p', 0, &r); probes++; CHECK(r.rc == PO_OK); }
+    printf("charselect probe: %d requests, %u probed\n", probes, r.probed);
+    CHECK(r.probed == PO_G_PROBE_MAX && probes == PO_G_PROBE_MAX / PO_G_PROBE_REQ);
+    uint64_t total = 0; int reqs = 0;
+    do {
+        run('c', 32u << 20, &r);
+        CHECK(r.resident_kb <= 32u * 1024);
+        total += r.paged_kb; reqs++;
+    } while (r.more && reqs < 60);
+    printf("charselect commit: %d requests, pass %llu KB\n", reqs, (unsigned long long) r.pass_kb);
+    CHECK(r.more == 0 && r.pass_kb <= 1024u * 1024 && r.pass_kb > 1023u * 1024);
+    CHECK(sim_paged_bytes / 1024u == r.pass_kb);
+    CHECK(reqs <= 34);                                                             /* GamePageOut.MAX_COMMITS_CHARSELECT */
+    run('P', 0, &r);
+    CHECK(g.pass_max == PO_G_PASS_WORLD && g.probe_max == PO_G_PROBE_WORLD);
 }
 
 /* 64 KiB pages (and 16 KiB ones): a chunk's samples are 512 KiB, so 128 chunks' would be 64 MiB; the probe still stops at 32 MiB a
@@ -261,6 +291,7 @@ int main(void) {
     test_rules();
     test_cold_only();
     test_caps();
+    test_charselect_cap();
     test_big_pages();
     test_line();
     printf("game mode: %d checks, %d failed\n", checks, fails);

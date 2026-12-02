@@ -208,7 +208,7 @@ object PageOut {
     /** the problem report's line: "Compress idle memory: on (this Thor's default); Wine helpers: 3 requests, 54 MB paged; ours: 2
      *  requests, 30 MB paged" (pure) */
     fun reportLine(on: Boolean, byDefault: Boolean, armed: Boolean, helperN: Int, helperKb: Long, selfN: Int, selfKb: Long, unsupported: Boolean,
-                   gameN: Int = 0, gameKb: Long = 0L): String =
+                   gameN: Int = 0, gameKb: Long = 0L, fileN: Int = 0, fileKb: Long = 0L): String =
         buildString {
             append("Compress idle memory: ").append(if (on) "on" else "off").append(if (byDefault) " (this Thor's default)" else "")
             if (unsupported) { append("; not supported by this kernel"); return@buildString }
@@ -217,6 +217,7 @@ object PageOut {
                 append("; ours: ").append(selfN).append(" requests, ").append(MemWatch.mb(selfKb)).append(" MB paged")
                 append(GamePageOut.reportPart(armed, gameN, gameKb))
             }
+            if (on) append(FileCacheDrop.reportPart(fileN, fileKb))
         }
 
     // ---------------------------------------------------------------- on the device
@@ -244,6 +245,7 @@ object PageOut {
      */
     @JvmStatic fun launchEnv(ctx: Context): Map<String, String>? {
         armedDir = null
+        runCatching { FileCacheDrop.init(ctx) }                      // 1554: its roots (the rootfs, the game folder)
         silent.clear()
         val on = runCatching { DeviceTier.init(ctx); Settings.init(ctx); Settings.pageOut }.getOrDefault(false)
         if (!on || unsupported) return null
@@ -255,9 +257,10 @@ object PageOut {
         armedDir = dir
         val game = GamePageOut.on
         MemWatch.note("launch: compress idle memory on (Wine helpers, at most ${CAP_KIB / 1024} MB each per request; " + (if (game)
-            "the game's cold memory at character select and when critically low, at most ${GamePageOut.PASS_KIB / 1024} MB a pass)"
-            else "the game's own memory: not paged, 1529)"))
-        // 1529: the game client's mode only while GamePageOut is on ("0": the preload installs nothing in the game)
+            "the game's cold memory at character select (at most ${GamePageOut.CHARSELECT_PASS_KIB / 1024} MB) and when critically low " +
+            "(at most ${GamePageOut.WORLD_PASS_KIB / 1024} MB), never past the free swap less ${GamePageOut.SWAP_HEADROOM_KB / 1024} MB)"
+            else "the game's own memory: not paged on this device)"))
+        // 1529 / 1554: the game client's mode only while GamePageOut is on (under 9 GB; "0": the preload installs nothing in the game)
         return mapOf("preload" to lib.path, ENV_DIR to dir.path, ENV_GAME to gameNames().joinToString(":"),
             GamePageOut.ENV_MODE to (if (game) "1" else "0"))
     }
@@ -269,10 +272,12 @@ object PageOut {
 
     /** MemWatch's 1 s sample (its thread, [h]): a request when memory is short and one is due */
     internal fun tick(s: MemWatch.Lmk, h: Handler) {
-        if (unsupported || !NativeHeap.available) return
         if (!runCatching { Settings.pageOut }.getOrDefault(false)) return
         val now = SystemClock.uptimeMillis()
         val warnAgo = if (warnAt == 0L) -1L else now - warnAt
+        // 1554: our own files' clean cache (MemFree low; needs no swap, nor MADV_PAGEOUT): the same setting
+        runCatching { FileCacheDrop.tick(s, warnAgo) }
+        if (unsupported || !NativeHeap.available) return
         // the game client's cold-only passes (character select; critically low in the world): their own triggers, before the helpers'
         armedDir?.let { d -> if (GamePageOut.on) runCatching { GamePageOut.tick(s, h, d, warnAgo) } }
         val why = pressure(s.availKb, s.fileKb, s.swapFreeKb, DeviceTier.totalMb, warnAgo) ?: return
@@ -357,5 +362,6 @@ object PageOut {
 
     /** the problem report's line ([reportLine]) */
     fun reportLine(): String = reportLine(runCatching { Settings.pageOut }.getOrDefault(false), !runCatching { Settings.pageOutSet }.getOrDefault(false),
-        armedDir != null, helperN, helperKb, selfN, selfKb, unsupported || GamePageOut.unsupported, GamePageOut.passes, GamePageOut.pagedKb)
+        armedDir != null, helperN, helperKb, selfN, selfKb, unsupported || GamePageOut.unsupported, GamePageOut.passes, GamePageOut.pagedKb,
+        FileCacheDrop.passes, FileCacheDrop.droppedKb)
 }
