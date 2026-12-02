@@ -2787,7 +2787,7 @@ class MapView(context: Context) : View(context) {
     // arrow and the game's pin (routePin) follow its next checkpoint; the leg is dropped the moment the player is alive again
     private val corpseRun = CorpseRoute.Run()
     private fun corpseLeg(): List<DoubleArray>? {
-        if (Settings.questTracking != "safepath" || !corpseOnMap()) { corpseRun.leg = null; return null }
+        if (!CorpsePath.safeWanted(Settings.questTracking, corpseOnMap())) { corpseRun.leg = null; return null }
         val m = map ?: return null
         if (m.optDouble("x", Double.NaN).isNaN() || m.optDouble("y", Double.NaN).isNaN()) { corpseRun.leg = null; return null }
         val route = CursorRoute.Route(CursorRoute.Kind.GOAL, corpseX, corpseY, "your corpse")
@@ -2812,6 +2812,16 @@ class MapView(context: Context) : View(context) {
         return leg
     }
     private var corpseSrc: CorpseRoute.Src? = null
+    /** r1557 (CorpsePath): Polestar's live route when it is the corpse's (Polestar tracking, its walk ending at the corpse), else null */
+    private fun polestarCorpseLegs(): List<PolestarNav.Leg>? {
+        if (Settings.questTracking != "polestar" || !corpseOnMap()) return null
+        val r = rect?.takeIf { it.valid } ?: return null
+        val legs = polestar.liveRoute(android.os.SystemClock.elapsedRealtime()) ?: return null
+        return legs.takeIf { CorpsePath.endsAtCorpse(it, r.continent, { wx, wy -> doubleArrayOf(r.nx(wy), r.ny(wx)) }, corpseX, corpseY,
+            r.width, r.height) }
+    }
+    /** the corpse path's source at the last draw (null: none shown); for the checks */
+    var lastCorpseSrc: CorpsePath.Src? = null; private set
     private fun dropCorpseLeg() {
         val q = CorpseRoute.KEY
         shipLegs.remove(q); shipAt.remove(q); shipNone.remove(q); shipSaid.remove(q); shipLive.remove(q); shipAnswered.remove(q)
@@ -4145,8 +4155,9 @@ class MapView(context: Context) : View(context) {
      *  tracker - the setting, the light blue row picked, and a Polestar step seen within the last minute (through a step's none-gaps:
      *  no flapping word; no guide at all: no word, no taps) - said to the add-on (PolestarNav.tick's ps), so its compass leads to
      *  Polestar's waypoint whether or not a quest is focused or in the log */
-    fun polestarHolds(): Boolean = Settings.questTracking == "polestar" && psPicked && psStepAt != 0L &&
-        System.currentTimeMillis() - psStepAt < 60_000L
+    // r1557 (CorpsePath.holds): held back while the corpse path shows, so the add-on reads only our GO's route (the corpse's)
+    fun polestarHolds(): Boolean = CorpsePath.holds(Settings.questTracking == "polestar" && psPicked && psStepAt != 0L &&
+        System.currentTimeMillis() - psStepAt < 60_000L, corpseOnMap())
     private fun psFocus(): Int { val q = psStep?.quest ?: 0; return if (psHolds() && q > 0 && questById.containsKey(q)) q else 0 }
     /** {"type":"pstep"}: Polestar's live objective, or none */
     fun onPolestarStep(d: JSONObject) {
@@ -5047,6 +5058,9 @@ class MapView(context: Context) : View(context) {
     /** Polestar's goal: the focused quest's nearest still-needed goal here, else its nearest zone spot - (uiMapID, x, y), or null */
     fun polestarGoal(): DoubleArray? {
         if (Settings.questTracking != "polestar") return null
+        // r1557 (the user, 2026-12-02: "I want the path back to my body to show with the polestar pathing"): while a ghost with the
+        // corpse on this map, the corpse is Polestar's goal - the body first, ahead of any quest or Polestar step (CorpsePath.goal)
+        map?.let { m -> CorpsePath.goal(Settings.questTracking, corpseOnMap(), m.optInt("mapID", 0), corpseX, corpseY)?.let { return it } }
         // ps3: a held step with no spot of its own sends no goal (no GO, no route): Polestar guides it itself, the quest's goals are not it
         // ps4 (the user, 2026-11-11: "My current polestar objective does not give any direction on where to go"; the approved fallback):
         // ... unless its quest is in the log - then that quest's objective areas, exactly as a focused quest's; Polestar's point wins
@@ -5702,7 +5716,9 @@ class MapView(context: Context) : View(context) {
     private val arrowPath = Path()
 
     /** [path]'s dots and arrows at [a] of their strength (0..1), the pattern where it stands at [tMs] */
-    private fun drawRouteDots(c: Canvas, path: Path, a: Float, tMs: Long) {
+    private fun drawRouteDots(c: Canvas, path: Path, a: Float, tMs: Long) = drawRouteDots(c, path, a, tMs, psBlue)
+    /** r1557: [arrow] the chevrons' colour (Polestar's light blue, or the corpse path's red: CorpsePath.arrowColor) */
+    private fun drawRouteDots(c: Canvas, path: Path, a: Float, tMs: Long, arrow: Int) {
         pPath.pathEffect = DashPathEffect(RouteArrows.DASH, RouteArrows.phase(tMs))
         pPath.strokeWidth = 9f; pPath.color = Color.argb((160 * a).toInt(), 0, 0, 0); c.drawPath(path, pPath)
         pPath.strokeWidth = 6f; pPath.color = Color.argb((255 * a).toInt(), Color.red(cGold), Color.green(cGold), Color.blue(cGold))
@@ -5726,7 +5742,7 @@ class MapView(context: Context) : View(context) {
                 arrowPath.lineTo(x - fx * RouteArrows.BEHIND - nx * RouteArrows.HALF_W, y - fy * RouteArrows.BEHIND - ny * RouteArrows.HALF_W)
                 pArrow.strokeWidth = RouteArrows.RIM; pArrow.color = Color.argb((217 * a).toInt(), 0, 0, 0); c.drawPath(arrowPath, pArrow)
                 pArrow.strokeWidth = RouteArrows.W
-                pArrow.color = Color.argb((255 * a).toInt(), Color.red(psBlue), Color.green(psBlue), Color.blue(psBlue))
+                pArrow.color = Color.argb((255 * a).toInt(), Color.red(arrow), Color.green(arrow), Color.blue(arrow))
                 c.drawPath(arrowPath, pArrow)
             }
         } while (arrowMeasure.nextContour())
@@ -5803,8 +5819,9 @@ class MapView(context: Context) : View(context) {
         return MarkerArt.nearAlpha(hypot((cp[0] - px) * r.width, (cp[1] - py) * r.height))
     }
 
-    /** Polestar's live route on this continent, drawn as the line's dots (true = drawn) */
-    private fun drawPolestarRoute(c: Canvas, x0: Float, y0: Float, sx: (Double) -> Float, sy: (Double) -> Float): Boolean {
+    /** Polestar's live route on this continent, drawn as the line's dots (true = drawn); [arrow] the chevrons' colour (r1557: the
+     *  corpse path's red, CorpsePath.ARROW_RED) */
+    private fun drawPolestarRoute(c: Canvas, x0: Float, y0: Float, sx: (Double) -> Float, sy: (Double) -> Float, arrow: Int = psBlue): Boolean {
         val r = rect ?: return false
         // ps2: the walk being walked starts at the player (PolestarNav.liveRouteFrom), never back at where Polestar planned it
         val legs = polestar.liveRouteFrom(android.os.SystemClock.elapsedRealtime(), map?.optDouble("wx", Double.NaN) ?: Double.NaN,
@@ -5822,7 +5839,7 @@ class MapView(context: Context) : View(context) {
             }
         }
         if (!any) return false
-        drawRouteDots(c, pathTmp, 1f, android.os.SystemClock.elapsedRealtime())
+        drawRouteDots(c, pathTmp, 1f, android.os.SystemClock.elapsedRealtime(), arrow)
         // ps2 (the user, 2026-11-11: "I dont like the red dots"): no red danger dots and no "crosses hostile ground" note on Polestar's
         // path any more; the Map room's opt-in "Danger areas" filter still shows hostile ground
         postInvalidateOnAnimation()
@@ -8333,7 +8350,7 @@ class MapView(context: Context) : View(context) {
                 val np = UiKit.bodyPaint(18f, Color.rgb(230, 210, 160)).apply { setShadowLayer(3f, 0f, 0f, Color.BLACK) }
                 c.drawText(Tr.t("QuestTrail's arrow is not showing"), left + 16f, top + 30f, np)
             }
-        } else if (poleOn && !compact && !morphOn && !px.isNaN() && !py.isNaN() && (route == null || psHolds() || selQuest() == qtOrGameFocus()) && run {
+        } else if (poleOn && !compact && !morphOn && !corpseKnown() && !px.isNaN() && !py.isNaN() && (route == null || psHolds() || selQuest() == qtOrGameFocus()) && run {
                 // the user, 2026-11-11 ("the polestar option ... should also show the path on the bottom map"): Polestar's own path
                 // stands alone - it was drawn only while DS Forever's own route existed too, so with none of ours it never showed
                 val fb = top + fh - (if (hintsOn()) HINT_BAND else 0f)
@@ -8456,25 +8473,43 @@ class MapView(context: Context) : View(context) {
             pinWayDrawn = true
             postInvalidateOnAnimation()
         }
-        // ---- THE CORPSE RUN's way (CorpseRoute): while a ghost, the leg's checkpoint flags, the stretch to the next one and faint dots
-        // past it (the quest line's look), on the full map and Home's small one; the red rim arrow leads to its next checkpoint
-        if (!morphOn && !px.isNaN() && !py.isNaN()) corpseLeg()?.takeIf { corpseRun.bent }?.let { leg ->
+        // ---- THE WAY BACK TO THE BODY (r1557, CorpsePath; the user, 2026-12-02: "I want the path back to my body to show with the
+        // polestar pathing except with red arrows instead of blue"): while a ghost with the corpse on this map, Polestar's look - the
+        // marching gold dots, every 5th a chevron, all of it at full strength from the player to the corpse - with RED chevrons, on the
+        // full map and Home's small one, the line on under the host's band and card (r1556). Its route: Polestar's walk to the corpse
+        // (its GO is the corpse: polestarGoal), else the SafePath corpse leg (its own mode only; its checkpoint flags kept), else
+        // straight to the corpse meanwhile. The gravestone and the red rim arrow stay as they were (drawn with the markers below).
+        // Before r1557: only the SafePath leg's checkpoint stretches (gold dots, blue chevrons, fading past the first), and only in
+        // SafePath tracking - no longer a choice, so the run showed no line at all (the red rim arrow alone).
+        lastCorpseSrc = null
+        if (!morphOn && !px.isNaN() && !py.isNaN() && corpseOnMap()) {
+            val psLegs = polestarCorpseLegs()
+            val leg = if (psLegs == null) corpseLeg() else null
+            val src = CorpsePath.source(Settings.questTracking, corpseOnMap(), psLegs != null, leg != null)
+            lastCorpseSrc = src
             val fb = top + fh - (if (hintsOn() && !compact) HINT_BAND else 0f)
             val save = c.save()
             c.clipRect(left, top, left + fw, fb)                 // r1556: on under the host's zone band and card ([compactTop]'s note)
-            var fx = sx(px); var fy = sy(py)
-            for (i in 1 until leg.size) {
-                val dim = CHECKPOINT_DIM.getOrElse(i - 1) { 0f }
-                if (dim <= 0f) break
-                val tx = sx(leg[i][0]); val ty = sy(leg[i][1])
-                drawStretch(c, fx, fy, tx, ty, dim)
-                fx = tx; fy = ty
+            val now = android.os.SystemClock.elapsedRealtime()
+            when (src) {
+                CorpsePath.Src.POLESTAR -> drawPolestarRoute(c, sx(px), sy(py), ::sx, ::sy, CorpsePath.ARROW_RED)
+                CorpsePath.Src.SAFEPATH -> if (leg != null) {
+                    pathTmp.reset(); pathTmp.moveTo(sx(px), sy(py))
+                    for (i in 1 until leg.size) pathTmp.lineTo(sx(leg[i][0]), sy(leg[i][1]))
+                    drawRouteDots(c, pathTmp, 1f, now, CorpsePath.ARROW_RED)
+                    // (the flags stay below the host's band and card on the small map, as they always stood: r1556 freed the line only)
+                    val nb = top + (if (compact) compactTop() else 0f)
+                    for (i in (1 until leg.size - 1).reversed()) if (sy(leg[i][1]) >= nb) drawFlag(c, sx(leg[i][0]), sy(leg[i][1]), rank = i - 1,
+                        alpha = if (i == 1) nearFade(leg[1], px, py) else 1f)
+                }
+                CorpsePath.Src.STRAIGHT -> {
+                    pathTmp.reset(); pathTmp.moveTo(sx(px), sy(py)); pathTmp.lineTo(sx(corpseX), sy(corpseY))
+                    drawRouteDots(c, pathTmp, 1f, now, CorpsePath.ARROW_RED)
+                }
+                null -> {}
             }
-            // (the flags stay below the host's band and card on the small map, as they always stood: r1556 freed the line only)
-            val nb = top + (if (compact) compactTop() else 0f)
-            for (i in (1 until leg.size - 1).reversed()) if (sy(leg[i][1]) >= nb) drawFlag(c, sx(leg[i][0]), sy(leg[i][1]), rank = i - 1,
-                alpha = if (i == 1) nearFade(leg[1], px, py) else 1f)
             c.restoreToCount(save)
+            postInvalidateOnAnimation()
         }
         // the shipped network's file is for another game build (ShippedNets: still used): said, in the note's place
         if (dangerNote == null && !compact && Settings.questTracking == "safepath" && shipShown && shipStale != null)

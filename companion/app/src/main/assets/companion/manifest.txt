@@ -30,7 +30,7 @@ b714c4048d5fd47aec1a857c174cc433  WowCompanion/Media/wings_glow.tga
 a9fe89d8b05c4d32bd12e127ea5e5076  WowCompanion/Safety.lua
 6427d1430ed3f3f0ed77e4acc88932a6  WowCompanion/Sink.lua
 d07cc1cd2d1035f4ca30861e9efd2823  WowCompanion/TapPad.lua
-b0df4012ad2b18b0b2627cf377f4c44b  WowCompanion/Trail.lua
+0b54402972df79575c5fb4b50c942068  WowCompanion/Trail.lua
 b6ec30b8587e56992e0c5000f45f78a6  WowCompanion/WowCompanion.toc
 59e1503bbc64dc8979541aef55c8c469  WowCompanionCalendar/Calendar.lua
 69eafd1107e414e2d2313a090cf51a18  WowCompanionCalendar/WowCompanionCalendar.toc

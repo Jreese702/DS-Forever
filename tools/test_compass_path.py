@@ -54,6 +54,7 @@ function Region:SetStartPoint(...) self.p1 = { ... } end
 function Region:SetEndPoint(...) self.p2 = { ... } end
 TAXI = false
 function UnitOnTaxi() return TAXI end
+function UnitIsGhost() return GAME.ghost == true end
 '''
 
 fails = []
@@ -185,6 +186,27 @@ def main():
     chk("cp43: its look: light blue strokes (rgb 120,200,255)", len(lines) == 4 and all(
         ln.kind == "line" and (not ln.shown or ln.alpha is not None) and all(near(ln.ctex[i + 1], R[i], 1e-6) for i in range(3))
         for ln in lines) and sum(1 for ln in lines if ln.shown) >= 2)
+    # cp46 (r1557; the user, 2026-12-02: "I want the path back to my body to show with the polestar pathing except with red arrows
+    # instead of blue"): a ghost (the app's GO is the corpse) -> the strokes, the side arrow and the distance red, the dots
+    # still gold; alive again -> light blue
+    RED = [1, 60 / 255, 45 / 255]
+    def tinted(rgb):
+        return all(all(near(ln.ctex[i + 1], rgb[i], 1e-6) for i in range(3)) for ln in lines) \
+            and all(near(o.a.col[i + 1], rgb[i], 1e-6) for i in range(3)) and all(near(o.d.col[i + 1], rgb[i], 1e-6) for i in range(3))
+    chk("cp46: the tag (cp46 or later)", int(C.V[2:]) >= 46)
+    chk("cp46: alive: light blue strokes, side arrow and distance", tinted(R) and not o.red)
+    G.dead = True
+    C.draw()
+    chk("cp46: dead, not yet released (the GO still the quest's): still light blue", tinted(R) and not o.red)
+    G.ghost = True
+    C.draw()
+    chk("cp46: a ghost: the strokes, side arrow and distance RED (255, 60, 45)", tinted(RED) and o.red)
+    chk("cp46: ... the dots still our gold", all(all(near(o.dot[i].col[j + 1], C.GOLD[j + 1], 1e-6) for j in range(3))
+        for i in range(1, PA.NDOT + 1)))
+    G.dead = False
+    G.ghost = False
+    C.draw()
+    chk("cp46: alive again: light blue once more", tinted(R) and not o.red)
     chk("a dark rim under each stroke, wider", len(rims) == 4 and all(r.kind == "line" and r.ctex[1] == 0
         and r.sub < lines[0].sub and (not r.shown or r.thick > lines[0].thick) for r in rims))
     # each chevron points up: its two arms meet at an apex above their ends, on the marker's x
