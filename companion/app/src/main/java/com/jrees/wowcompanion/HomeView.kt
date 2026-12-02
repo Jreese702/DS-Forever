@@ -115,7 +115,9 @@ class HomeView(
     /** hub81 THE BREATH BAR (the user on test 1545: "It should show below the cast and swing bar"): the game's mirror timers right under
      *  the cast and swing line ([breathAnchor]: the fight strip while it carries the line, else the band's foot), one full-page layer
      *  over the parts; off in single screen mode (the host's top-screen window has it: [breathOn]) */
-    private val breathBar = BreathBarView(context, castView).also { it.anchor = { out -> breathAnchor(out) }; it.host = this }
+    private val breathBar = BreathBarView(context, castView).also { it.anchor = { out -> breathAnchor(out) }; it.inLine = { breathInLine }; it.host = this }
+    /** fix/breath-bar: the last [breathAnchor] gave the bar's own box in the band's cast line (at rest), not a line to hang under */
+    private var breathInLine = false
     /** false = the breath bar is not drawn on Home (single screen mode: under our top cast bar on the top screen instead) */
     var breathOn: Boolean
         get() = breathBar.enabledHere
@@ -3280,6 +3282,7 @@ class HomeView(
      * top while the band is away with no strip; false = no band laid (a module full screen) - no breath bar on Home then
      */
     private fun breathAnchor(out: RectF): Boolean {
+        breathInLine = false
         val strip = now[Part.FIGHT_CAST]?.takeIf { fightStrip.on && it.top >= -0.5f }
         if (strip != null) { out.set(strip); return true }
         val b = now[Part.BARS] ?: return false
@@ -3288,8 +3291,32 @@ class HomeView(
         // the band away with no strip (Cast bar in fights = Top screen: the line is on the top screen): the bar across Home's top
         if (b.bottom <= 0f) { out.set(b.left + 8f * s, 0f, b.right - 8f * s, 0f); return true }
         out.set(b.left + 8f * s, b.bottom - CastBarPlace.REST_STRIP * s, b.right - 8f * s, b.bottom)
+        // fix/breath-bar (the user, 2026-12-01: "the breath bar clips out of combat instead of going where the cast bar should go"): at
+        // rest the cast bar is the band's own line under the buttons; hung a gap under the band's foot the bar lay over the chat's and the
+        // map's tops. With no cast on that line it takes the line's place instead - the cast bar's left, right and foot, as tall as the
+        // band's room under its lowest button allows (never less than the line, never more than the bar's own height). A cast showing
+        // there keeps the line: the bar hangs under it as before until the cast is done
+        if (!castView.castShowing()) {
+            val foot = b.bottom - CastBarPlace.GAP * s
+            val room = foot - (breathButtonsFoot(b) + BREATH_BTN_GAP * s)
+            val h = room.coerceIn(CastBarPlace.BAR * s, BreathBarView.BAR_H * s)
+            out.set(b.left + 8f * s, foot - h, b.right - 8f * s, foot)
+            breathInLine = true
+        }
         return true
     }
+    /** fix/breath-bar: the lowest of the band's 8 buttons' feet (Home's px; the band's top when none is laid) */
+    private fun breathButtonsFoot(b: RectF): Float {
+        if (!lent(castView) || castView.parent !== barsSlot || castView.layout == CastView.Layout.FULL || castView.width <= 0) return b.top
+        var foot = b.top
+        for (pos in 0 until 8) {
+            castView.slotRect(pos, bandSlotBox)
+            foot = maxOf(foot, b.top + bandSlotBox.bottom)
+        }
+        return foot
+    }
+    /** fix/breath-bar: the least room (frame px) kept between the band's lowest button and the breath bar laid in the cast line */
+    private val BREATH_BTN_GAP = 2f
     /** the band and the fight strip (its line): never a column's part - they stay put when the columns part or slide */
     private fun bandPart(p: Part): Boolean = p == Part.BARS || p == Part.FIGHT_CAST
     private var pauseMap = floatArrayOf(0f, 0f, 1f)

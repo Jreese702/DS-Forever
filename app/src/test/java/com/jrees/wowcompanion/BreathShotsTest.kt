@@ -44,6 +44,9 @@ class BreathShotsTest {
     private val W = 1240
     private val H = 1080 - Strip.HEIGHT
     private val G = 5000.0
+    /** CastBarPlace's (internal to the companion module): the cast line's gap under it and its height at rest, frame px */
+    private val LINE_GAP = 2f
+    private val LINE_BAR = 14f
 
     @After fun down() { MirrorTimers.Live.clear(); HomeLayoutStore.character(null); HomeLayoutStore.set(HomeLayout()) }
 
@@ -156,15 +159,30 @@ class BreathShotsTest {
 
     @Test fun theBarHangsUnderTheCastLineAndTheEdgesFlashUnder25Percent() {
         val s = W / 1240f                                             // (the band's frame width)
-        // full breath at rest: right under the band's cast and swing line
+        // full breath at rest (out of combat): fix/breath-bar (the user, 2026-12-01: "the breath bar clips out of combat instead of going
+        // where the cast bar should go") - IN the band's cast line, the cast bar's own place: its foot the line's, inside the band, under
+        // every button, never over the chat's or the map's tops
         mirror(t("BREATH", 180_000, 180_000, "Breath"))
         val rest = page(HomeLayout(), fight = false)
-        val full = render(rest, "breath_full")
+        val full = render(rest, "breath_full_out_of_combat")
         val bars = boxes(rest.home).getValue("BARS")
         val laid = bar(rest.home).laid()
         assertEquals(1, laid.size)
-        assertEquals("right under the band's line", bars.bottom + BreathBarView.GAP * s, laid[0].top, 0.6f)
+        assertEquals("on the band's cast line: its foot the line's", bars.bottom - LINE_GAP * s, laid[0].bottom, 0.6f)
+        assertTrue("inside the band (${laid[0]} in $bars)", laid[0].top >= bars.top && laid[0].bottom <= bars.bottom)
+        val cv = rest.cast; val sr = RectF(); var foot = 0f
+        for (pos in 0 until 8) { cv.slotRect(pos, sr); foot = maxOf(foot, bars.top + sr.bottom) }
+        assertTrue("under every button (${laid[0].top} >= $foot)", laid[0].top >= foot)
+        assertTrue("at least the cast line's height (${laid[0].height()})", laid[0].height() >= LINE_BAR * s - 0.5f)
+        for ((k, r) in boxes(rest.home)) if (k != "BARS" && k != "FIGHT_CAST" && r.width() > 0f && r.height() > 0f && r.top >= bars.bottom - 0.5f)
+            assertTrue("over no part under the band ($k $r)", r.top >= laid[0].bottom - 0.5f)
         assertTrue("blue for breath (${fill(full, laid[0], 0.9f, ::blue)})", fill(full, laid[0], 0.9f, ::blue) > 150)
+
+        // out of combat with a cast on the line: the cast keeps the line, the bar hangs under it until it ends
+        val rc = page(HomeLayout(), fight = false, hudS = JSONObject().put("cs", casting("Hearthstone")))
+        render(rc, "breath_rest_casting")
+        val rl = bar(rc.home).laid()
+        assertEquals("a cast on the line: right under the band", boxes(rc.home).getValue("BARS").bottom + BreathBarView.GAP * s, rl[0].top, 0.6f)
         assertFalse("100 %: no red edge", red(full.getPixel(3, 540)))
 
         // about 50 % in a Top-screen fight, a cast running: right under the fight strip across the top
@@ -172,7 +190,7 @@ class BreathShotsTest {
         val l = HomeLayout(cast = HomeLayout.CastDock.UNDER_CHAT, fight = HomeLayout.FightBand.TOP)
         val f = page(l, fight = true, hudS = JSONObject().put("aa", true).put("sw", JSONObject().put("k", 0).put("s", G - 1.2).put("d", 2.6))
             .put("cs", casting("Frostbolt")))
-        val half = render(f, "breath_half_fight")
+        val half = render(f, "breath_half_in_combat")
         val strip = boxes(f.home).getValue("FIGHT_CAST")
         val fl = bar(f.home).laid()
         assertEquals("right under the fight strip", strip.bottom + BreathBarView.GAP * s, fl[0].top, 0.6f)
@@ -186,11 +204,12 @@ class BreathShotsTest {
         val lb = render(low, "breath_20_red_edges")
         for ((x, y) in listOf(3 to 540, W - 4 to 540, W / 2 to 3, W / 2 to 1076)) assertTrue("the edge at $x,$y red", red(lb.getPixel(x, y)))
 
-        // fatigue: yellow-orange, the game's label
+        // fatigue: yellow-orange, the game's label (in the cast line out of combat too)
         mirror(t("EXHAUSTION", 40_000, 60_000, "Fatigue"))
         val fat = page(HomeLayout(), fight = false)
         val fb = render(fat, "fatigue")
         val fz = bar(fat.home).laid()
+        assertEquals("fatigue in the cast line too", boxes(fat.home).getValue("BARS").bottom - LINE_GAP * s, fz[0].bottom, 0.6f)
         assertTrue("yellow-orange for fatigue (${fill(fb, fz[0], 0.6f, ::orange)})", fill(fb, fz[0], 0.6f, ::orange) > 60)
         assertFalse("67 %: no red edge", red(fb.getPixel(3, 540)))
 
@@ -235,6 +254,36 @@ class BreathShotsTest {
         assertTrue("the top screen's edge red", red(b.getPixel(3, 540)))
         shots["single_screen"] = b
         save(b, "single_screen")
+        singleLow()
+    }
+
+    /** fix/breath-bar: single screen mode with our top cast bar standing low (no room left above the HUD: the add-on's cbGeo puts it
+     *  under the block) - the bar right OVER it, never past the screen's foot; the same width as the cast bar */
+    private fun singleLow() {
+        val sw = 1920; val sh = 1080
+        val cb = MirrorTimers.Cb(1700, 1036, 216, 44, 1920, 1080)
+        mirror(t("BREATH", 120_000, 180_000, "Breath"), cb = JSONObject().put("x", cb.x).put("y", cb.y).put("w", cb.w).put("h", cb.h).put("W", 1920).put("H", 1080))
+        val b = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        c.drawColor(Color.rgb(46, 62, 74))
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = Color.argb(200, 0, 0, 0); c.drawRoundRect(RectF(cb.x.toFloat(), cb.y + 14f, (cb.x + cb.w).toFloat(), cb.y + 28f), 7f, 7f, p)
+        val win = BreathBarView.singleBox(MirrorTimers.Live.state.cb, sw, sh, 1)
+        assertTrue("inside the screen ($win)", win.left >= 0 && win.right <= sw && win.top >= 0 && win.bottom <= sh)
+        assertEquals("right over the cast bar", cb.y - BreathBarView.GAP.toInt() - BreathBarView.BAR_H.toInt(), win.top)
+        assertEquals("the cast bar's width", minOf(cb.w, sw - 2 * BreathBarView.EDGE.toInt()), win.width())
+        assertTrue("kept off the right edge", win.right <= sw - BreathBarView.EDGE.toInt())
+        val u = sh / 1080f
+        val v = BreathBarView(app, CastView(app) { }).apply {
+            unit = { u }
+            anchor = { o -> o.set(0f, -BreathBarView.GAP * u, width.toFloat(), -BreathBarView.GAP * u); true }
+        }
+        lay(v, win.width(), win.height())
+        v.slide.set(1f)
+        c.save(); c.translate(win.left.toFloat(), win.top.toFloat()); v.draw(c); c.restore()
+        assertTrue("drawn in its window", (win.left + 3 until win.left + win.width() / 3).count { blue(b.getPixel(it, win.centerY())) } > 4)
+        shots["single_screen_low_cast_bar"] = b
+        save(b, "single_screen_low_cast_bar")
     }
 
     private fun sheet() {
