@@ -72,9 +72,13 @@ class DockCastBTest {
         val src = listOf(File("../companion/app/src/main/java/com/jrees/wowcompanion/CompanionHost.kt"),
             File("companion/app/src/main/java/com/jrees/wowcompanion/CompanionHost.kt")).first { it.canRead() }.readText()
         assertEquals("castOpen is set in castSet alone (its declaration aside)", 1, Regex("(?<!var )castOpen = ").findAll(src).count())
-        assertTrue("castSet hands Home the bar's state (its hold)", src.contains("if (::homeView.isInitialized) homeView.dockCast(open)"))
+        // feat/single-round2: the chat sheet keeps the hold while the bar shuts (CompanionHost.castSet's round 2 guard)
+        assertTrue("castSet hands Home the bar's state (its hold)", src.contains("if (::homeView.isInitialized && !(chatSheet && !open)) homeView.dockCast(open)"))
         for (why in listOf("\"the play docks went\"", "\"no tap-to-cast bar set up\"", "\"B\"", "\"the host goes\""))
             assertTrue("shut by $why", src.contains("castSet(false, $why)"))
-        assertTrue(src.contains("homeView.onDockCastClose = { if (castOpen) { castSet(false, \"B\"); playStep(animate = true) } }"))
+        // feat/single-round2: B shuts round 2's chat sheet first, else the bar as before
+        val close = src.substringAfter("homeView.onDockCastClose = {").substringBefore("\n        }")
+        assertTrue(close, close.contains("if (chatSheet) chatSheetSet(false, \"B\")"))
+        assertTrue(close, close.contains("else if (castOpen) { castSet(false, \"B\"); playStep(animate = true) }"))
     }
 }
