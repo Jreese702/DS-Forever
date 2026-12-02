@@ -16,9 +16,11 @@ import kotlin.math.roundToInt
  * lowest render scale %). PLACEHOLDER NUMBERS until the measure mode's files (SmartGraphicsMenu.measure, test builds) replace them.
  *
  * WHAT GOES TO THE GAME ([resolve]): Forever Smart Graphics' target is the GAME's frame rate. With frame generation on the game draws one
- * frame in [multiplier] of those shown (x2: half), so the target is shown / multiplier (never under its 20). The launcher's frame limit
- * caps the GAME's frames (FrameGen: "with frame generation on, the lsfg-vk layer takes it as its base fps ... 40 x2 = 80 shown"), so the
- * target never passes the limit, and the shown fps never passes limit x multiplier (the step then shows what it can really reach).
+ * frame in [multiplier] of those shown (x2: half), so the target is shown / multiplier (never under its 20). With smart mode OFF the
+ * launcher's frame limit caps the GAME's frames (FrameGen: "with frame generation on, the lsfg-vk layer takes it as its base fps ... 40 x2
+ * = 80 shown"), so the target never passes the limit, and the shown fps never passes limit x multiplier (the step then shows what it can
+ * really reach). WHILE SMART MODE IS ON the frame limit is ignored entirely (the user's pick, 2026-12-02: "Ignore the limit"): the steps
+ * are the table's own.
  *
  * The device: an AYN that is not the Thor Lite = the Thor's table; everything else (the Retroid Pocket Duo, any unknown device, the Thor
  * Lite's weaker Adreno 650) = the Duo's table, the safer one. Each row's step is kept in the app's "fsgpresets" prefs; Balanced the default.
@@ -66,12 +68,14 @@ object SmartPresets {
 
     /**
      * WHAT A STEP SENDS, pure: [fg] frame generation on with [multiplier] (2-4), [limit] the launcher's frame limit on the game's frames
-     * (0 = Off). The shown fps is capped at what the limit lets through (limit x multiplier with generation on), the target is the
-     * game's fps (shown / multiplier with generation on), never above the limit and never under Smart Graphics' 20
+     * (0 = Off), [smart] Smart Graphics' smart mode on. Smart mode on: the limit is ignored entirely (the user's pick, 2026-12-02: "Ignore
+     * the limit"). Smart mode off: the shown fps is capped at what the limit lets through (limit x multiplier with generation on). The
+     * target is the game's fps (shown / multiplier with generation on), never above a counted limit and never under Smart Graphics' 20
      */
-    fun resolve(device: Device, fg: Boolean, multiplier: Int, limit: Int, place: Place, i: Int): Sent {
+    fun resolve(device: Device, fg: Boolean, multiplier: Int, limit: Int, place: Place, i: Int, smart: Boolean = false): Sent {
         val s = step(device, fg, place, i)
         val m = if (fg) multiplier.coerceIn(2, 4) else 1
+        val limit = if (smart) 0 else limit
         val cap = if (limit > 0) limit * m else Int.MAX_VALUE
         val shown = minOf(s.shownFps, cap)
         var target = (shown.toFloat() / m).roundToInt()

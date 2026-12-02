@@ -164,6 +164,33 @@ class SmartGraphicsMenuTest {
         assertFalse("no host: not sent", SmartGraphicsMenu.setMode(true))
     }
 
+    @Test fun smartModeOnTheFrameLimitCapsNothing() {
+        SmartGraphicsMenu.send = { c, w -> sent += c to w; true }
+        // smart mode off, a 30 limit: Thor Balanced Open world 45 -> 30, City 35 -> 30; the band says the limit holds steps down
+        val off = SmartGraphicsMenu.Frames(false, 2, 30, smart = false)
+        assertEquals(30, SmartGraphicsMenu.row(Place.OPEN_WORLD, off, Device.THOR)[2].shown)
+        assertTrue(SmartGraphicsMenu.limited(off, Device.THOR))
+        // smart mode on, the same limit: the table's own steps, no "Frame limit" note
+        val on = off.copy(smart = true)
+        assertEquals(listOf(60, 50, 45, 40, 30), SmartGraphicsMenu.row(Place.OPEN_WORLD, on, Device.THOR).map { it.shown })
+        assertEquals(SmartGraphicsMenu.row(Place.CITY, on.copy(limit = 0), Device.THOR), SmartGraphicsMenu.row(Place.CITY, on, Device.THOR))
+        assertFalse(SmartGraphicsMenu.limited(on, Device.THOR))
+        // the live frames follow the add-on's document: on -> smart, off -> not (no document: not)
+        SmartGraphicsMenu.frames = { SmartGraphicsMenu.framesNow() }
+        assertFalse(SmartGraphicsMenu.framesNow().smart)
+        SmartGraphicsMenu.onDoc(j("""{"type":"fsg","i":1,"on":0}"""), 1000L)
+        assertFalse(SmartGraphicsMenu.framesNow().smart)
+        SmartGraphicsMenu.onDoc(j("""{"type":"fsg","i":1,"on":1}"""), 2000L)
+        assertTrue(SmartGraphicsMenu.framesNow().smart)
+        // the pairs sent with a limit in place: smart on = the uncapped table (Thor Balanced: 45 / 60 and 35 / 50)
+        SmartGraphicsMenu.frames = { on }
+        assertTrue(SmartGraphicsMenu.sync("smart", force = true, now = 3000L))
+        assertEquals(PadMapModel.fsgPresetsCells(45, 60, 35, 50), sent.last().first)
+        SmartGraphicsMenu.frames = { off }
+        assertTrue(SmartGraphicsMenu.sync("smart off", force = true, now = 3100L))
+        assertEquals(PadMapModel.fsgPresetsCells(30, 60, 30, 50), sent.last().first)
+    }
+
     @Test fun measureIsTestOnlyAndTagged() {
         SmartGraphicsMenu.send = { c, w -> sent += c to w; true }
         SmartGraphicsMenu.testOnly = { false }

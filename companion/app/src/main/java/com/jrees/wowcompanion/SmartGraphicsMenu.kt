@@ -62,8 +62,12 @@ object SmartGraphicsMenu {
 
     // ---------------------------------------------------------------- what the rows send
 
-    /** frame generation in the running game (else the next start's) and the frame limit on the game's frames (0 = Off) */
-    data class Frames(val fg: Boolean, val multiplier: Int, val limit: Int)
+    /**
+     * frame generation in the running game (else the next start's), the frame limit on the game's frames (0 = Off) and [smart] Smart
+     * Graphics' smart mode on (the add-on's last document): while it is on the frame limit caps no step (the user's pick, 2026-12-02:
+     * "Ignore the limit"; [SmartPresets.resolve])
+     */
+    data class Frames(val fg: Boolean, val multiplier: Int, val limit: Int, val smart: Boolean = false)
 
     /**
      * the running game's frame generation (FrameGen.launched; before a start, what the next start uses) and the player's frame limit:
@@ -74,7 +78,7 @@ object SmartGraphicsMenu {
         val a = FrameGen.launched ?: FrameGen.current()
         val inCharge = SmartGraphics.launched ?: runCatching { SmartGraphics.inChargeNext() }.getOrDefault(false)
         val limit = if (inCharge) FrameGen.asideSaved ?: FrameGen.fpsLimit else FrameGen.launchedLimit ?: FrameGen.fpsLimit
-        return Frames(a.on, if (a.on) a.multiplier else FrameGen.multiplier, limit.coerceAtLeast(0))
+        return Frames(a.on, if (a.on) a.multiplier else FrameGen.multiplier, limit.coerceAtLeast(0), doc?.on == true)
     }
 
     /** the inputs (lambdas for the off-device tests) */
@@ -83,11 +87,11 @@ object SmartGraphicsMenu {
 
     /** [place]'s five steps as they go now */
     fun row(place: SmartPresets.Place, f: Frames = frames(), dev: SmartPresets.Device = device()): List<SmartPresets.Sent> =
-        (0 until SmartPresets.STEPS).map { SmartPresets.resolve(dev, f.fg, f.multiplier, f.limit, place, it) }
+        (0 until SmartPresets.STEPS).map { SmartPresets.resolve(dev, f.fg, f.multiplier, f.limit, place, it, f.smart) }
 
-    /** the frame limit holds some step's fps under the table's (the band's muted line says so) */
+    /** the frame limit holds some step's fps under the table's (the band's muted line says so); never while smart mode is on */
     fun limited(f: Frames = frames(), dev: SmartPresets.Device = device()): Boolean = SmartPresets.Place.values().any { p ->
-        (0 until SmartPresets.STEPS).any { i -> SmartPresets.step(dev, f.fg, p, i).shownFps > SmartPresets.resolve(dev, f.fg, f.multiplier, f.limit, p, i).shown }
+        (0 until SmartPresets.STEPS).any { i -> SmartPresets.step(dev, f.fg, p, i).shownFps > SmartPresets.resolve(dev, f.fg, f.multiplier, f.limit, p, i, f.smart).shown }
     }
 
     /** both rows' chosen steps as they go now */

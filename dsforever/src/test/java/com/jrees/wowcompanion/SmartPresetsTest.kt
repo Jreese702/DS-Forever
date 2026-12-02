@@ -10,8 +10,9 @@ import org.junit.Test
 /**
  * SMART GRAPHICS' PRESETS, pure (feat/fsg-presets; the user, 2026-12-02: "I want smart graphics to just have 2 options. Open world / City
  * ... presets ... affected by the current frame generation settings ... for both the Thor and the Retroid duo"): the table's lookup, the
- * frame generation division (shown fps vs the game's), the frame limit's cap, the unknown device's fallback to the Duo's table, the
- * rows' steps (Balanced by default).
+ * frame generation division (shown fps vs the game's), the frame limit's cap with smart mode off and no cap at all while smart mode is on
+ * (the user's pick, 2026-12-02: "Ignore the limit"), the unknown device's fallback to the Duo's table, the rows' steps (Balanced by
+ * default).
  */
 class SmartPresetsTest {
     @After fun forget() = SmartPresets.reset()
@@ -69,6 +70,20 @@ class SmartPresetsTest {
             assertTrue("$d $fg x$m limit $lim $p $i", s.target <= maxOf(lim, SmartPresets.TARGET_MIN) && s.shown <= lim * (if (fg) m else 1))
         }
         assertEquals("Off: no cap", 60, SmartPresets.resolve(Device.THOR, false, 2, 0, Place.OPEN_WORLD, 0).shown)
+        assertEquals("smart mode off said out loud: the same cap", SmartPresets.Sent(30, 30, 33),
+            SmartPresets.resolve(Device.DUO, false, 2, 30, Place.OPEN_WORLD, 0, smart = false))
+    }
+
+    @Test fun smartModeOnIgnoresTheLimit() {
+        // the user's pick (2026-12-02, "Ignore the limit"): while smart mode is on the launcher's frame limit caps no step
+        assertEquals(SmartPresets.Sent(60, 60, 33), SmartPresets.resolve(Device.THOR, false, 2, 30, Place.OPEN_WORLD, 0, smart = true))
+        assertEquals(SmartPresets.Sent(45, 45, 33), SmartPresets.resolve(Device.DUO, false, 2, 30, Place.OPEN_WORLD, 0, smart = true))
+        // generation on x2 with a 20 limit: the table's 60 shown, 30 drawn (off: 40 shown, 20 drawn)
+        assertEquals(SmartPresets.Sent(60, 30, 33), SmartPresets.resolve(Device.DUO, true, 2, 20, Place.OPEN_WORLD, 0, smart = true))
+        assertEquals(SmartPresets.Sent(40, 20, 33), SmartPresets.resolve(Device.DUO, true, 2, 20, Place.OPEN_WORLD, 0, smart = false))
+        // every limit, every step: exactly what no limit gives
+        for (d in Device.values()) for (fg in listOf(false, true)) for (m in 2..4) for (lim in listOf(0, 20, 30, 40, 60)) for (p in Place.values()) for (i in 0..4)
+            assertEquals("$d $fg x$m limit $lim $p $i", SmartPresets.resolve(d, fg, m, 0, p, i), SmartPresets.resolve(d, fg, m, lim, p, i, smart = true))
     }
 
     @Test fun theDevice() {

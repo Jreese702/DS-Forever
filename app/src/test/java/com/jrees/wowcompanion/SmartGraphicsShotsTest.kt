@@ -26,9 +26,11 @@ import java.io.File
  * have 2 options. Open world / City. under those options I want some presets"; the picks: 5 steps, the old detailed controls gone,
  * Measure this spot in test builds only): the room built as the host builds it, the tile hidden without the add-on, Smart graphics On /
  * Off and the two rows of five steps ("NN fps / min NN%", frame generation's table when it is on), a step's press kept and both pairs
- * sent as the fourth page's taps, Measure / Stop, nothing test-only in a release build, the controller's walk into the step rows.
+ * sent as the fourth page's taps, Measure / Stop, nothing test-only in a release build, the controller's walk into the step rows, and
+ * the launcher's frame limit ignored while smart mode is on (the user's pick, 2026-12-02: "Ignore the limit"; smart mode off: it caps).
  *
- * With FSG_SHOTS_DIR set it renders the tab (perf_fsg.png: the tab with the band open in a test build; fsg_*.png the others).
+ * With FSG_SHOTS_DIR set it renders the tab (perf_fsg.png: the tab with the band open in a test build; fsg_*.png the others;
+ * fsg_6 / fsg_7 a 30 fps frame limit with smart mode on / off).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -165,6 +167,27 @@ class SmartGraphicsShotsTest {
         assertTrue(PerformanceTileModel.statusParts(PerformanceTileModel.SG, r.perf.state()).contains("Frame generation on: the game draws half"))
     }
 
+    /** the live frames as framesNow builds them: a 30 fps limit, smart mode from the add-on's document */
+    private fun limit30() { SmartGraphicsMenu.frames = { SmartGraphicsMenu.Frames(false, 2, 30, SmartGraphicsMenu.doc?.on == true) } }
+
+    @Test fun smartModeOnIgnoresTheFrameLimit() {
+        limit30()
+        doc(on = true)
+        val r = room()
+        open(r, PerformanceTileModel.SG)
+        assertEquals("smart mode on: the table's own steps", listOf("60 fps\nmin 33%", "50 fps\nmin 45%", "45 fps\nmin 60%", "40 fps\nmin 75%",
+            "30 fps\nmin 90%"), line(r, PerformanceTileModel.L_SG_OW)!!.words)
+        assertEquals(PadMapModel.fsgPresetsCells(45, 60, 35, 50), sent.last())
+        assertFalse("no Frame limit note", PerformanceTileModel.statusParts(PerformanceTileModel.SG, r.perf.state()).any { it.startsWith("Frame limit") })
+        // smart mode off: the limit caps the steps again (and the note says so)
+        doc(on = false)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(); r.perf.requestLayout(); lay(r)
+        assertEquals(listOf("30 fps\nmin 33%", "30 fps\nmin 45%", "30 fps\nmin 60%", "30 fps\nmin 75%", "30 fps\nmin 90%"),
+            line(r, PerformanceTileModel.L_SG_OW)!!.words)
+        assertEquals(PadMapModel.fsgPresetsCells(30, 60, 30, 50), sent.last())
+        assertTrue(PerformanceTileModel.statusParts(PerformanceTileModel.SG, r.perf.state()).contains("Frame limit 30"))
+    }
+
     @Test fun releaseBuildsHaveNoMeasure() {
         SmartGraphicsMenu.testOnly = { false }
         doc(presets = true)
@@ -260,5 +283,16 @@ class SmartGraphicsShotsTest {
         p.requestLayout(); p.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         p.layout(0, 0, W, p.measuredHeight)
         save(p, "fsg_5_band_es", p.measuredHeight)
+        // a 30 fps frame limit: smart mode on ignores it (the table's steps), off caps them (the muted "Frame limit 30")
+        Tr.setChoice(app, "auto")
+        FrameGen.askLimit(30)                                        // the Frame limit tile says the same 30
+        limit30()
+        for ((on, name) in listOf(true to "fsg_6_limit30_smart_on", false to "fsg_7_limit30_smart_off")) {
+            doc(on = on, target = 45, floor = 60, fps = 52, scale = 72, presets = true)
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            p.requestLayout(); p.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            p.layout(0, 0, W, p.measuredHeight)
+            save(p, name, p.measuredHeight)
+        }
     }
 }
