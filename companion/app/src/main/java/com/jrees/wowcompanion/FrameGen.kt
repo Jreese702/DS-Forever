@@ -133,6 +133,25 @@ object FrameGen {
         return v != null
     }
 
+    /**
+     * SMART GRAPHICS IN CHARGE (the owner, 2026-12-01: "It takes over"; [SmartGraphics]): the launcher's limiter steps aside. Pure:
+     * [inCharge] this start; [saved] the player's limit kept aside at an earlier start (null = none); [current] the container's limit
+     * now. In charge: the limiter Off ([Aside.write] 0, unless it is Off already) and the limit kept aside (the first one only: a later
+     * start never keeps our own Off). Not in charge with one kept: it comes back while the container is still at our Off (a limit the
+     * player set in the launcher's quick menu meanwhile is theirs), and the record goes. Neither: nothing.
+     */
+    data class Aside(val write: Int?, val saved: Int?)
+    fun asideLimit(inCharge: Boolean, saved: Int?, current: Int): Aside = when {
+        inCharge -> Aside(if (current != 0) 0 else null, saved ?: current)
+        saved != null -> Aside(if (current == 0 && saved != 0) saved else null, null)
+        else -> Aside(null, null)
+    }
+    private const val KEY_ASIDE = "fpsLimitAside"
+    /** the player's limit kept aside while Smart Graphics is in charge ([asideLimit]); null = none */
+    var asideSaved: Int?
+        get() = prefs?.getInt(KEY_ASIDE, -1)?.takeIf { it >= 0 }
+        set(v) { prefs?.edit()?.apply { if (v == null) remove(KEY_ASIDE) else putInt(KEY_ASIDE, v.coerceAtLeast(0)) }?.apply() }
+
     /** the container's limit from its extras (absent = the launcher's own default: on, 60); 0 = Off */
     fun containerLimit(enabledExtra: String?, targetExtra: String?): Int {
         val on = enabledExtra?.trim()?.lowercase()?.let { it == "true" || it == "1" } ?: true

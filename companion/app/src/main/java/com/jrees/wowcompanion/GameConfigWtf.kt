@@ -161,7 +161,12 @@ object GameConfigWtf {
      * the closed beta).
      */
     fun ensure(root: File, product: WowProduct, row: Map<String, String>?, region: String? = null, lowMemory: Boolean = false,
-               askAccount: Boolean = false, screen: String? = null, lowMemory8: Boolean = false, accountPick: String? = null): List<String> {
+               askAccount: Boolean = false, screen: String? = null, lowMemory8: Boolean = false, accountPick: String? = null,
+               graphicsAside: Boolean = false): List<String> {
+        // [graphicsAside]: Forever Smart Graphics is in charge (the owner, 2026-12-01: "It takes over"; SmartGraphics): the low-memory
+        // graphics ([LOW_MEMORY_GRAPHICS], [LOW_MEMORY_8GB]) step aside - neither written nor given back, their record and marker
+        // left as they are for the first start without it (then exactly as before). Every other key as ever
+        val lowMem = lowMemory && !graphicsAside
         // [accountPick]: the user's ruling 2026-11-20 (A): with "Remembered" ([askAccount] false), the player's last-picked game account
         // (Settings.gameAccountPick, learned by [accountPickIn]) marked "!" in accountList ([markAccount]); null or unusable = no write.
         // Returns the NAMES of the account keys cleared (Ask) or marked (Remembered), never a value
@@ -174,11 +179,11 @@ object GameConfigWtf {
         // [screen]: #305, the size of the screen the game shows on ([screenSize]: the Thor's top screen, the game's own with Swap
         // screens), its gxWindowedResolution at every start; null or not "WxH" = 1920x1080
         val size = screen?.takeIf { SIZE.matches(it) }
-        val low8 = lowMemory && lowMemory8
+        val low8 = lowMem && lowMemory8
         val baseDefaults = configDefaults(product, row, if (product.portal == null) region else null)
         val defaults = baseDefaults.let { d ->
-            if (lowMemory || size != null) LinkedHashMap(d).apply {
-                if (lowMemory) putAll(LOW_MEMORY_GRAPHICS)
+            if (lowMem || size != null) LinkedHashMap(d).apply {
+                if (lowMem) putAll(LOW_MEMORY_GRAPHICS)
                 if (low8) putAll(LOW_MEMORY_8GB)
                 if (size != null) put("gxWindowedResolution", "\"$size\"")
             } else d
@@ -212,11 +217,11 @@ object GameConfigWtf {
             val newLines = defaults.entries.map { "SET ${it.key} ${it.value}" } +
                 listOfNotNull(WORK_OPTIMS_LINE.takeIf { workOptims }, pick?.let { "SET $ACCOUNT_LIST \"${accountListValue(null, it)}\"" })
             WowSwitch.replace(configWtf, (newLines.joinToString("\n") + "\n").toByteArray())
-            markers(legacyDone, lowOn, lowMemory)
+            markers(legacyDone, lowOn, lowMem, keepLow = graphicsAside)
             return if (pick != null) listOf(ACCOUNT_LIST) else emptyList()      // a new file remembers no account but the pick
         }
         val legacyDue = !legacyDone.exists()
-        val lowOff = !lowMemory && lowOn.exists()       // the setting turned off since a start that wrote the smaller textures
+        val lowOff = !lowMem && !graphicsAside && lowOn.exists()       // the setting turned off since a start that wrote the smaller textures
         val otherAgents = WowProduct.values().filter { it != product }.map { "\"${it.code}\"" }
         val betaPortal = WowProduct.values().mapNotNull { it.portal }.map { "\"$it\"" }
 
@@ -226,7 +231,7 @@ object GameConfigWtf {
             else original to emptyList()
         // test build 1489: the 8 GB keys' own values, kept once before the first start that lowers them; given back once it is off
         val saved8 = if (saved8File.exists()) runCatching { savedOf(saved8File.readText()) }.getOrNull() ?: LinkedHashMap() else null
-        val restore8 = !low8 && saved8 != null
+        val restore8 = !low8 && saved8 != null && !graphicsAside
         if (low8) {
             val now = LinkedHashMap<String, String>()
             for (line in kept) {
@@ -250,7 +255,7 @@ object GameConfigWtf {
             val (key, value) = parts
             existingKeys.add(key)
             val forcedKey = FORCED_CONFIG_KEYS.firstOrNull { it.equals(key, ignoreCase = true) }
-            val lowKey = if (lowMemory) LOW_MEMORY_GRAPHICS.keys.firstOrNull { it.equals(key, ignoreCase = true) } else null
+            val lowKey = if (lowMem) LOW_MEMORY_GRAPHICS.keys.firstOrNull { it.equals(key, ignoreCase = true) } else null
             val key8 = low8Key(key)
             when {
                 forcedKey != null && value != defaults.getValue(forcedKey) -> "SET $forcedKey ${defaults.getValue(forcedKey)}"
@@ -283,7 +288,7 @@ object GameConfigWtf {
             WowSwitch.replace(configWtf, (updated.joinToString("\n") + "\n").toByteArray())
         }
         if (restore8) runCatching { saved8File.delete() }          // after Config.wtf: a stop between the two gives them back once more
-        markers(legacyDone, lowOn, lowMemory)             // after Config.wtf: a stop between the two only runs the rewrite once more
+        markers(legacyDone, lowOn, lowMem, keepLow = graphicsAside)             // after Config.wtf: a stop between the two only runs the rewrite once more
         return cleared
     }
 
@@ -351,8 +356,9 @@ object GameConfigWtf {
     const val WORK_OPTIMS_SAVED = ".dsf-work-optims-saved"
 
     /** #293's two markers as this start leaves Config.wtf; a marker that cannot be written never stops Play */
-    private fun markers(legacyDone: File, lowOn: File, lowMemory: Boolean) {
+    private fun markers(legacyDone: File, lowOn: File, lowMemory: Boolean, keepLow: Boolean = false) {
         runCatching { if (!legacyDone.exists()) legacyDone.writeText("") }
+        if (keepLow) return                                 // Smart Graphics in charge: the low-memory marker stays as it is
         runCatching { if (lowMemory) { if (!lowOn.exists()) lowOn.writeText("") } else if (lowOn.exists()) lowOn.delete() }
     }
 

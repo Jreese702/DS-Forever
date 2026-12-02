@@ -618,6 +618,24 @@ object LsfgVkManager {
     @JvmStatic
     fun applyDsForever(container: Container) {
         val fg = com.jrees.wowcompanion.FrameGen
+        // SMART GRAPHICS IN CHARGE (the owner, 2026-12-01: "It takes over"; SmartGraphics.atLaunch decided it for this start): the
+        // limiter Off, the player's limit kept aside (FrameGen.asideLimit); no one-time default, no Settings pick taken (it waits),
+        // Settings' value unchanged. Without it: a limit kept aside comes back first, then everything exactly as before
+        val sg = com.jrees.wowcompanion.SmartGraphics.launched == true
+        val now0 = fg.containerLimit(container.getExtra(EXTRA_FPS_LIMITER_ENABLED, null), container.getExtra(EXTRA_FPS_LIMITER_TARGET, null))
+        val kept = fg.asideSaved
+        val aside = fg.asideLimit(sg, kept, now0)
+        aside.write?.let { lim -> for ((k, v) in dsForeverLimitExtras(lim)) container.putExtra(k, v) }
+        if (aside.saved != kept) fg.asideSaved = aside.saved
+        if (sg) {
+            val extras = dsForeverExtras(fg.snapshot(), isDllAvailable())
+            for ((k, v) in extras) container.putExtra(k, v)
+            com.jrees.wowcompanion.FrameGen.markLaunched()
+            Timber.tag(TAG).i("DS Forever frame limit: steps aside for Smart Graphics (limiter Off, %d kept for later); frame generation: %s",
+                aside.saved ?: 0, extras)
+            return
+        }
+        if (kept != null) Timber.tag(TAG).i("DS Forever frame limit: back from Smart Graphics (%d -> %d)", now0, aside.write ?: now0)
         val before = fg.containerLimit(container.getExtra(EXTRA_FPS_LIMITER_ENABLED, null), container.getExtra(EXTRA_FPS_LIMITER_TARGET, null))
         if (fg.migrateLimit(before) { lim -> for ((k, v) in dsForeverLimitExtras(lim)) container.putExtra(k, v) })
             Timber.tag(TAG).i("DS Forever frame limit: %d -> %d once (1529: the new default)", before, fg.LIMIT_DEFAULT)
