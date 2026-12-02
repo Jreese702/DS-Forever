@@ -1102,10 +1102,10 @@ class HomeLayoutShotsTest {
         BottomTiles.press(BottomTiles.COMBAT, BottomTiles.COMBAT, 0, env) { }
         assertEquals(HomeLayout.FightBand.GROW, HomeSettings.layout.fight)
         // Top screen from the In fights tile: the player's own opt-in (1518: no Fighter preset; the card's fold is left alone)
-        HomeSettings.questMin = false
+        HomeSettings.questSize = QuestCardSize.FULL
         BottomTiles.press(BottomTiles.COMBAT, BottomTiles.COMBAT, 2, env) { }
         assertEquals(HomeLayout.FightBand.TOP, HomeSettings.layout.fight)
-        assertFalse("nothing folds the card", HomeSettings.questMin)
+        assertEquals("nothing folds the card", QuestCardSize.FULL, HomeSettings.questSize)
     }
 
     /** 1518: Settings' Home tiles name no layout - "Edit Home" first (its A opens edit mode, no value word, no band), "Reset Home" last

@@ -2891,7 +2891,11 @@ class MapView(context: Context) : View(context) {
     var compactCover = 0f
         set(v) { if (abs(field - v) > 0.5f) { field = v; invalidate() } }
 
-    /** the small map's top rule: the host's name bar or its card, whichever reaches lower */
+    /** the small map's top rule: the host's name bar or its card, whichever reaches lower. It rules the MARKS (the rim arrow, a pinned
+     *  flag, the goal's disc, the group's chevrons), never the route's LINES: r1556 (the user, 2026-12-02: "the quest path should appear
+     *  under the minimapp stuff like the quest and map name instead of just hitting a dead end on the frame") - every route on the small
+     *  map (Polestar's, SafePath's stretches, QuestTrail's, the custom pin's, the corpse run's) is clipped to the map's own frame only and
+     *  runs on under the host's zone band and quest card (they draw over it; the card's see-through plate lets it show) */
     private fun compactTop(): Float = max(compactRimTop, compactCover)
 
     /** how far below the view's middle the player sits on the small map: half of what the card covers beyond the name bar */
@@ -8306,10 +8310,9 @@ class MapView(context: Context) : View(context) {
         // and Home's small map; our line, dots and rim arrow give way to it
         goldenShown = false
         if (!morphOn && !corpseKnown() && !px.isNaN() && !py.isNaN() && Settings.questTracking == "questtrail") {
-            val nb = top + (if (compact) compactTop() else 0f)
             val fb = top + fh - (if (hintsOn() && !compact) HINT_BAND else 0f)
             val save = c.save()
-            c.clipRect(left, nb, left + fw, fb)
+            c.clipRect(left, top, left + fw, fb)                 // r1556: on under the host's zone band and card ([compactTop]'s note)
             val target = questTrailRoute(qtOrGameFocus())
             goldenShown = drawGolden(c, target, compact, ::sx, ::sy)
             // the user's rule (test58): in QuestTrail mode ONLY QuestTrail's look - no trail to read, its target line alone (no dots)
@@ -8408,7 +8411,7 @@ class MapView(context: Context) : View(context) {
                 if (leg != null || r0.kind != CursorRoute.Kind.GOAL) {
                     val nb = top + compactTop()
                     val save = c.save()
-                    c.clipRect(left, nb, left + fw, top + fh)
+                    c.clipRect(left, top, left + fw, top + fh)       // r1556: the stretches on under the band and card; flags below nb
                     var fx = sx(px); var fy = sy(py)
                     val unc = if (leg != null) uncheckedOf(focusQid) else (false to false)
                     for ((i, cp) in cps.withIndex()) {
@@ -8436,19 +8439,17 @@ class MapView(context: Context) : View(context) {
         // on the bottom map sort of like safe path does"): Polestar's own walking path, its gold dots, in the small field as SafePath's
         // checkpoints are above
         if (compact && !morphOn && !corpseKnown() && !px.isNaN() && !py.isNaN() && Settings.questTracking == "polestar" && !pinHolds()) {
-            val nb = top + compactTop()
             val save = c.save()
-            c.clipRect(left, nb, left + fw, top + fh)
+            c.clipRect(left, top, left + fw, top + fh)               // r1556: on under the host's zone band and card ([compactTop]'s note)
             drawPolestarRoute(c, sx(px), sy(py), ::sx, ::sy)
             c.restoreToCount(save)
         }
         // ---- THE CUSTOM PIN'S WAY (CustomPin): while it is the focus, the route's marching dots and blue arrows (RouteArrows) straight
         // from the player to it, on Home's small map and the full one (the app's own way: no route through the game)
         if (!morphOn && !corpseKnown() && !px.isNaN() && !py.isNaN() && pinHolds()) pinSpot()?.let { p ->
-            val nb = top + (if (compact) compactTop() else 0f)
             val fb = top + fh - (if (hintsOn() && !compact) HINT_BAND else 0f)
             val save = c.save()
-            c.clipRect(left, nb, left + fw, fb)
+            c.clipRect(left, top, left + fw, fb)                 // r1556: on under the host's zone band and card ([compactTop]'s note)
             pathTmp.reset(); pathTmp.moveTo(sx(px), sy(py)); pathTmp.lineTo(sx(p[0]), sy(p[1]))
             drawRouteDots(c, pathTmp, 1f, android.os.SystemClock.elapsedRealtime())
             c.restoreToCount(save)
@@ -8458,10 +8459,9 @@ class MapView(context: Context) : View(context) {
         // ---- THE CORPSE RUN's way (CorpseRoute): while a ghost, the leg's checkpoint flags, the stretch to the next one and faint dots
         // past it (the quest line's look), on the full map and Home's small one; the red rim arrow leads to its next checkpoint
         if (!morphOn && !px.isNaN() && !py.isNaN()) corpseLeg()?.takeIf { corpseRun.bent }?.let { leg ->
-            val nb = top + (if (compact) compactTop() else 0f)
             val fb = top + fh - (if (hintsOn() && !compact) HINT_BAND else 0f)
             val save = c.save()
-            c.clipRect(left, nb, left + fw, fb)
+            c.clipRect(left, top, left + fw, fb)                 // r1556: on under the host's zone band and card ([compactTop]'s note)
             var fx = sx(px); var fy = sy(py)
             for (i in 1 until leg.size) {
                 val dim = CHECKPOINT_DIM.getOrElse(i - 1) { 0f }
@@ -8470,7 +8470,9 @@ class MapView(context: Context) : View(context) {
                 drawStretch(c, fx, fy, tx, ty, dim)
                 fx = tx; fy = ty
             }
-            for (i in (1 until leg.size - 1).reversed()) drawFlag(c, sx(leg[i][0]), sy(leg[i][1]), rank = i - 1,
+            // (the flags stay below the host's band and card on the small map, as they always stood: r1556 freed the line only)
+            val nb = top + (if (compact) compactTop() else 0f)
+            for (i in (1 until leg.size - 1).reversed()) if (sy(leg[i][1]) >= nb) drawFlag(c, sx(leg[i][0]), sy(leg[i][1]), rank = i - 1,
                 alpha = if (i == 1) nearFade(leg[1], px, py) else 1f)
             c.restoreToCount(save)
         }
