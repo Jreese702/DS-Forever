@@ -39,6 +39,19 @@ class GameLogsTest {
         assertEquals("an exit line\n", File(out, GameLogs.EXIT_FILE).readText())
     }
 
+    @Test fun theMemoryLinesStayLikeTheExitLines() {
+        // int/1557 (feat/keep-game-logs + fix/duo-vmem-budget): GameMemLog's mem.txt / mem.prev.txt share Logs/LastSession
+        val f = flavor()
+        val logs = File(f, "Logs")
+        File(logs, "gx.log").writeText("gx lines")
+        val out = File(logs, GameLogs.DIR).apply { mkdirs() }
+        File(out, "old.log").writeText("the session before")
+        for (n in com.jrees.wowcompanion.GameMemLog.KEEP_NAMES) File(out, n).writeText("mem $n")
+        GameLogs.keepLastSession(f)
+        assertEquals(setOf("gx.log") + com.jrees.wowcompanion.GameMemLog.KEEP_NAMES, out.list()!!.toSet())
+        for (n in com.jrees.wowcompanion.GameMemLog.KEEP_NAMES) assertEquals("mem $n", File(out, n).readText())
+    }
+
     @Test fun eachFileAndTheWholeCopyAreCapped() {
         val f = flavor()
         val logs = File(f, "Logs")

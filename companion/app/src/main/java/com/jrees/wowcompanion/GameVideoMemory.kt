@@ -17,7 +17,8 @@ package com.jrees.wowcompanion
  * the GameNative dxwrapperConfig "maxDeviceMemory" route never worked). Only the DXGI report changes: DXVK never refuses memory
  * past it, and QueryVideoMemoryInfo's budget still comes from the driver (VK_EXT_memory_budget). NOT the Wrapper's
  * WRAPPER_VMEM_MAX_SIZE (graphicsDriverConfig "maxDeviceMemory"): its behaviour past the heap size is not known, and a refused
- * allocation would crash the game where the DXGI report cannot.
+ * allocation would crash the game where the DXGI report cannot. (2026-12-02: its source read since - it only rewrites the reported
+ * heap size, never refuses; the 8 GB class's test-build budget cap uses it, [BUDGET_CAP_MB].)
  *
  * G3, BCn. Adreno's hardware samples BC1-BC7 and Turnip exposes textureCompressionBC, so the Wrapper's BCn emulation is off on an
  * Adreno ("none" = WRAPPER_EMULATE_BCN 0: the textures stay compressed, as the game ships them). Any other GPU keeps "auto" (the
@@ -76,4 +77,52 @@ object GameVideoMemory {
 
     /** the short part of every WCMEM line while this launch's game runs: "vcap 3072" / "vcap off" */
     fun short(capMb: Int?, on: Boolean): String = if (on && capMb != null) "vcap $capMb" else "vcap off"
+
+    /**
+     * THE BUDGET CAP (the user, 2026-12-02, after the Retroid Pocket Duo's Stormwind kills: "can we reserve some system memory for when
+     * playing wow or something?", then the pick "Cap the driver's report"). The DXGI cap above works (the Duo's gx.log: Adapter "2GB"),
+     * but the game sizes its texture streaming on QueryVideoMemoryInfo's BUDGET ("Mem Budget: 0.2GB / 11.2GB" on a 7.2 GB Duo; 8.0 GB on
+     * a 16 GB Thor), and DXVK 2.4.1 takes that budget straight from the driver's VK_EXT_memory_budget heapBudget
+     * (dxvk_adapter.cpp getMemoryHeapInfo; no DXVK option clamps it). Without that extension DXVK reports the heap's SIZE as the budget.
+     * So, on the 8 GB class only (the Duo, the 8 GB Thors) and in test builds only, two Wrapper variables (GameNative/mesa wrapper-25,
+     * wrapper_physical_device.c):
+     *  - WRAPPER_EXTENSION_BLACKLIST=VK_EXT_memory_budget: the Wrapper stops advertising the extension (its blacklist, there since the
+     *    Wrapper's first commit), so DXVK's budget = the device-local heap's size;
+     *  - WRAPPER_VMEM_MAX_SIZE=2560: the Wrapper reports heap 0 as 2560 MB in vkGetPhysicalDeviceMemoryProperties(2). It only rewrites
+     *    the reported size: the Wrapper's vkAllocateMemory goes straight to the driver (the driver checks its own, real heap), and
+     *    DXVK 2.4.1 uses the size only to reuse chunks and free empty ones sooner (dxvk_memory.cpp: never a refusal).
+     * Budget then 2.5 GB, the DXGI cap stays 2048. The 12 / 16 GB Thors and release builds: nothing (exactly as before). The player's
+     * Video memory cap setting off = no budget cap either.
+     */
+    const val BUDGET_CAP_MB = 2560
+    const val BUDGET_EXT = "VK_EXT_memory_budget"
+    const val ENV_VMEM = "WRAPPER_VMEM_MAX_SIZE"
+    const val ENV_BLACKLIST = "WRAPPER_EXTENSION_BLACKLIST"
+
+    /** the Retroid Pocket Duo by its name ("<manufacturer> <model>") */
+    fun isDuo(deviceName: String?): Boolean = deviceName.orEmpty().contains("Pocket Duo", ignoreCase = true)
+
+    /** the 8 GB class: under [DeviceTier.EIGHT_GB_MB] of RAM counted, the Thor Lite, or the Duo by name (never an unknown RAM alone) */
+    fun eightGbClass(totalMb: Long, lite: Boolean, deviceName: String?): Boolean =
+        totalMb in 1 until DeviceTier.EIGHT_GB_MB || lite || isDuo(deviceName)
+
+    /** the budget cap in MB for this launch, null = none: a test build, the cap setting on, the 8 GB class */
+    fun budgetCapMb(totalMb: Long, lite: Boolean, deviceName: String?, testBuild: Boolean, on: Boolean): Int? =
+        if (testBuild && on && eightGbClass(totalMb, lite, deviceName)) BUDGET_CAP_MB else null
+
+    /** the container's extra variables for [capMb] ("" = none); no spaces inside a value (the container's env string splits on them) */
+    fun budgetEnv(capMb: Int?): String = if (capMb != null && capMb > 0) "$ENV_VMEM=$capMb $ENV_BLACKLIST=$BUDGET_EXT" else ""
+
+    /** [a] and [b] as one container env string (either may be "") */
+    fun joinEnv(a: String, b: String): String = listOf(a, b).filter { it.isNotEmpty() }.joinToString(" ")
+
+    /** the launch's line (logcat + mem.log + mem.txt) */
+    fun budgetLine(capMb: Int?, totalMb: Long, deviceName: String?, testBuild: Boolean): String = when {
+        capMb != null -> "video memory budget cap $capMb MB ($ENV_VMEM=$capMb, $BUDGET_EXT hidden; ${totalMb} MB RAM, $deviceName)"
+        !testBuild -> "video memory budget cap none (release build)"
+        else -> "video memory budget cap none (${totalMb} MB RAM, $deviceName)"
+    }
+
+    /** the WCMEM lines' short part with the budget cap: "vcap 2048, vbud 2560" */
+    fun short(capMb: Int?, on: Boolean, budgetMb: Int?): String = short(capMb, on) + if (budgetMb != null) ", vbud $budgetMb" else ""
 }

@@ -97,6 +97,7 @@ object MemWatch {
         val tick = object : Runnable {
             override fun run() {
                 runCatching { val l = line(); Log.i(TAG, l); keep(l) }
+                runCatching { gameMemSample() }                           // fix/duo-vmem-budget: mem.txt in the game folder (test builds)
                 runCatching { stampExit() }
                 runCatching { maybeDump(lastPssMb) }
                 runCatching { timedTick(h) }                              // #56: the long session's own relief
@@ -625,6 +626,14 @@ object MemWatch {
     private fun keep(l: String) = runCatching {
         val stamp = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())
         memLog.append("$stamp $l", SystemClock.uptimeMillis())
+        // fix/duo-vmem-budget: every kept line but the long 5 s sample (mem.txt has its own short one) into the game folder's mem.txt
+        if (!l.startsWith("pss ")) runCatching { GameMemLog.line(l) }
+    }
+    /** the 5 s short sample into the game folder's mem.txt ([GameMemLog]; nothing outside a test build's game session) */
+    private fun gameMemSample() {
+        if (GameMemLog.current() == null) return
+        val game = if (gameMb >= 0) "game $gameMb MB ($gameN$gameHow)" else "game ?"
+        GameMemLog.line(GameMemLog.sampleLine(lastFreeMb, swapFreeMb, swapTotalMb, game, lastPssMb, gpuLast?.let { mbB(it) } ?: -1L))
     }
     /** the newest [KEEP] lines (the file may hold up to twice that between its trims) */
     fun history(): String = runCatching { CappedLog.lastLines(file, KEEP) }.getOrDefault("")
@@ -728,6 +737,8 @@ object MemWatch {
     @Volatile private var summaryHead: String = ""
     @Volatile private var summaryHeadUpS: Long = 0L
     @Volatile private var lastFreeMb = -1L
+    @Volatile private var swapFreeMb = -1L
+    @Volatile private var swapTotalMb = -1L
     @Volatile private var summaryDead = false
     private fun stampExit() {
         if (summaryDead || android.os.Build.VERSION.SDK_INT < 30) return
@@ -882,6 +893,7 @@ object MemWatch {
         val mem = runCatching { java.io.File("/proc/meminfo").readLines() }.getOrDefault(emptyList())
         fun kb(k: String) = mem.firstOrNull { it.startsWith("$k:") }?.split(Regex("\\s+"))?.getOrNull(1)?.toLongOrNull()
         val avail = kb("MemAvailable"); val swapT = kb("SwapTotal"); val swapF = kb("SwapFree")
+        swapFreeMb = swapF?.let { mb(it) } ?: -1L; swapTotalMb = swapT?.let { mb(it) } ?: -1L
         val game = if (gameMb >= 0) "game $gameMb MB ($gameN$gameHow)" else "game ?"
         lastFreeMb = avail?.let { mb(it) } ?: -1L
         val free = avail?.let { "free ${mb(it)} MB" } ?: "free ?"

@@ -61,8 +61,8 @@ object GameLogs {
         val logs = File(flavor, "Logs")
         val out = File(logs, DIR)
         if (!out.isDirectory && !out.mkdirs()) return emptyList()
-        // the previous copy goes; the exit lines stay (they span sessions)
-        out.listFiles()?.forEach { if (it.name != EXIT_FILE) it.deleteRecursively() }
+        // the previous copy goes; the exit lines and the memory lines (GameMemLog.KEEP_NAMES) stay (they span sessions)
+        out.listFiles()?.forEach { if (it.name != EXIT_FILE && it.name !in com.jrees.wowcompanion.GameMemLog.KEEP_NAMES) it.deleteRecursively() }
         val copied = ArrayList<File>()
         var left = totalCap
         // the newest first, so the cap drops the stalest
