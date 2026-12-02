@@ -39,6 +39,7 @@ object DocMemory {
         "mirror",                                                     // hub81: current only (the add-on resyncs a running timer every 5 s)
         "fsg",                                                        // hub90: current only (Smart Graphics' state; the heartbeat resends it)
         "castev",                                                     // ActionBar cb18: a cast event (the host flashes it only while current)
+        "gwin",                                                       // Radial r31: the pause wheel's game windows (current only; resent on change)
     )
 
     fun keeps(type: String): Boolean = type in KEEP

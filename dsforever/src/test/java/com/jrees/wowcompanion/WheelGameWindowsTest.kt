@@ -1,0 +1,183 @@
+package com.jrees.wowcompanion
+
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * THE PAUSE WHEEL'S GAME WINDOWS (feat/wheel-game-windows; the owner's ruling 2026-12-02, issue 651 "no collections tab at all": "Open
+ * game windows" - Collections, Clock and Minimap Settings open the GAME'S OWN windows, no longer "Coming later"; B closes back to Home
+ * as other rooms; a window that cannot open in a fight says "After the fight") and the chooser's MOUNTS TAB ("Also mounds should be
+ * options in controller bindings"), off-device: [HomePauseModel], [GameWindows], [ChooserTabs], and the add-on's own numbers read from
+ * Radial.lua / PadTabCtl.lua / Book.lua. tools/test_wheel_windows.py proves the add-on's half under the stubbed game.
+ */
+class WheelGameWindowsTest {
+    private val src = listOf("../companion/app/src/main/java/com/jrees/wowcompanion", "companion/app/src/main/java/com/jrees/wowcompanion")
+        .map { File(it) }.first { it.isDirectory }
+    private val addons = File(src, "../../../../assets/companion/addons")
+    private fun lua(name: String) = File(addons, "WowCompanionSpells/$name").readText()
+
+    @After fun down() = GameWindows.reset()
+
+    private fun doc(why: String = "login", shown: String = "", fight: Boolean = false, trk: Boolean = true, has: String = "collections,time,tracking",
+                    x: String = """"time":27""") = JSONObject("""{"type":"gwin","v":"w1","why":"$why","row":"radial",
+        "cols":{"collections":24,"time":25},"x":{$x},
+        "has":{${has.split(",").filter { it.isNotEmpty() }.joinToString(",") { "\"$it\":true" }}},
+        "shown":{${shown.split(",").filter { it.isNotEmpty() }.joinToString(",") { "\"$it\":true" }}},
+        ${if (trk) """"trk":{"x":900,"y":80,"w":20,"h":20},""" else ""}"fight":$fight}""")
+
+    private fun slice(key: String): HomePauseModel.Slice =
+        HomePauseModel.PAGES.flatten().filterNotNull().first { it.key == key }
+
+    // ---------------------------------------------------------------- the wheel: three slices are the game's windows now
+
+    @Test fun theThreeSlicesAreGameWindowsNotComingLater() {
+        for (k in listOf(GameWindows.COLLECTIONS, GameWindows.CLOCK, GameWindows.TRACKING)) {
+            val s = slice(k)
+            assertEquals("$k is a game window", HomePauseModel.Kind.WINDOW, s.kind)
+            assertTrue("$k can be picked", s.enabled)
+        }
+        assertEquals("Collections", slice("collections").label)
+        assertEquals("Clock", slice("time").label)
+        assertEquals("Minimap Settings", slice("tracking").label)
+        // Shop and Legacy stay grey (the ruling names three)
+        assertEquals(HomePauseModel.Kind.LATER, slice("store").kind)
+        assertEquals(HomePauseModel.Kind.LATER, slice("legacy").kind)
+    }
+
+    @Test fun theirPlacesOnTheWheelAreTheGamesOwn() {
+        // page 1: Minimap Settings S, Collections SE (the game's 7 / 8); page 3: Clock E (the game's 1), kit order 0 = up, clockwise
+        assertEquals("tracking", HomePauseModel.PAGES[0][HomePauseModel.fromGame(6)]?.key)
+        assertEquals("collections", HomePauseModel.PAGES[0][HomePauseModel.fromGame(7)]?.key)
+        assertEquals("time", HomePauseModel.PAGES[2][HomePauseModel.fromGame(0)]?.key)
+    }
+
+    @Test fun aGreyFromTheViewKeepsTheWheelOpenWithItsLine() {
+        val f = HomePauseModel.Flow()
+        f.turn(-1)                                                       // page 1 (LEFT): Collections and Minimap Settings
+        f.winOff = mapOf(GameWindows.COLLECTIONS to GameWindows.FIGHT_LINE)
+        val s = f.slices()[HomePauseModel.fromGame(7)]!!
+        assertFalse(s.enabled)
+        assertEquals("After the fight", s.offLine)
+        val a = f.touch(HomePauseModel.fromGame(7))
+        assertTrue("a refusal: the wheel stays", a is HomePauseModel.Act.Refuse)
+        assertEquals("Minimap Settings is not greyed", true, f.slices()[HomePauseModel.fromGame(6)]?.enabled)
+        f.winOff = emptyMap()
+        assertEquals(HomePauseModel.Act.Pick(slice("collections")), f.touch(HomePauseModel.fromGame(7)))
+    }
+
+    // ---------------------------------------------------------------- GameWindows: where a pick goes
+
+    @Test fun collectionsAndClockTapTheirSecureCells() {
+        val d = GameWindows.parse(doc())
+        assertEquals(GameWindows.Open.Cell("radial", 24), GameWindows.open(GameWindows.COLLECTIONS, d, fight = false))
+        assertEquals(GameWindows.Open.Cell("radial", 25), GameWindows.open(GameWindows.CLOCK, d, fight = false))
+        assertEquals("Minimap Settings asks for the box first", GameWindows.Open.Info, GameWindows.open(GameWindows.TRACKING, d, fight = false))
+    }
+
+    @Test fun aFightGreysCollectionsAndMinimapSettingsNotTheClock() {
+        val d = GameWindows.parse(doc(fight = true))
+        assertEquals(GameWindows.Open.Refuse("After the fight"), GameWindows.open(GameWindows.COLLECTIONS, d, fight = true))
+        assertEquals(GameWindows.Open.Refuse("After the fight"), GameWindows.open(GameWindows.TRACKING, d, fight = true))
+        assertEquals(GameWindows.Open.Cell("radial", 25), GameWindows.open(GameWindows.CLOCK, d, fight = true))
+        assertEquals("After the fight", GameWindows.offLine(GameWindows.COLLECTIONS, d, true))
+        assertNull(GameWindows.offLine(GameWindows.CLOCK, d, true))
+    }
+
+    @Test fun anOlderAddOnOrAMissingButtonSaysWhy() {
+        assertEquals(GameWindows.Open.Refuse(GameWindows.NO_ADDON_LINE), GameWindows.open(GameWindows.COLLECTIONS, null, fight = false))
+        val none = GameWindows.parse(doc(has = "time", trk = false))
+        assertEquals(GameWindows.Open.Refuse(GameWindows.NOT_HERE_LINE), GameWindows.open(GameWindows.COLLECTIONS, none, fight = false))
+        assertEquals(GameWindows.Open.Refuse(GameWindows.NOT_HERE_LINE), GameWindows.open(GameWindows.TRACKING, none, fight = false))
+        assertNull(GameWindows.trackingBox(none))
+    }
+
+    @Test fun aWindowAlreadyShownJustClosesTheWheel() {
+        val d = GameWindows.parse(doc(shown = "collections"))
+        assertEquals(GameWindows.Open.Shown, GameWindows.open(GameWindows.COLLECTIONS, d, fight = false))
+    }
+
+    @Test fun theTrackingBoxIsPressedAtItsCentre() {
+        val b = GameWindows.trackingBox(GameWindows.parse(doc(why = "info")))!!
+        assertEquals(910.0, b.cx, 0.001)
+        assertEquals(90.0, b.cy, 0.001)
+    }
+
+    // ---------------------------------------------------------------- B closes back to Home
+
+    @Test fun bClosesTheWindowTheWheelOpenedNewestFirst() {
+        GameWindows.onDoc(doc(), 0L)
+        GameWindows.markOpened(GameWindows.CLOCK, 0L)
+        assertNull("not shown yet: B is Home's", GameWindows.closeFor(GameWindows.doc, GameWindows.opened))
+        GameWindows.onDoc(doc(why = "show", shown = "time"), 100L)
+        assertEquals(GameWindows.Open.Cell("radial", 27), GameWindows.closeFor(GameWindows.doc, GameWindows.opened))
+        // both open, Collections the newer: its close cell first
+        GameWindows.markOpened(GameWindows.COLLECTIONS, 200L)
+        GameWindows.onDoc(doc(why = "show", shown = "time,collections", x = """"time":27,"collections":26"""), 300L)
+        assertEquals(GameWindows.Open.Cell("radial", 26), GameWindows.closeFor(GameWindows.doc, GameWindows.opened))
+    }
+
+    @Test fun aWindowThePlayerOpenedIsNotBs() {
+        GameWindows.onDoc(doc(shown = "time"), 0L)
+        assertNull("the clock shows, but the wheel did not open it", GameWindows.closeFor(GameWindows.doc, GameWindows.opened))
+    }
+
+    @Test fun aWindowClosedElsewhereIsForgottenAfterTheGrace() {
+        GameWindows.markOpened(GameWindows.CLOCK, 0L)
+        GameWindows.onDoc(doc(), 500L)
+        assertEquals("a document right after the tap keeps the mark", listOf(GameWindows.CLOCK), GameWindows.opened)
+        GameWindows.onDoc(doc(), GameWindows.GRACE_MS + 10L)
+        assertTrue("closed in the game: forgotten", GameWindows.opened.isEmpty())
+    }
+
+    // ---------------------------------------------------------------- the add-on agrees
+
+    @Test fun theAddOnsColumnsAndTagsMatch() {
+        val rad = lua("Radial.lua")
+        assertTrue(Regex("""local RV = "r(\d+)"""").find(rad)!!.groupValues[1].toInt() >= 31)
+        assertTrue("the pause row's wininfo", rad.contains("[11] = \"wininfo\"") && GameWindows.INFO_COL == 11)
+        assertTrue("the four cells after the 24 items", rad.contains("GW.COL = { collections = CELLS, time = CELLS + 1 }")
+            && rad.contains("local ROW, CELLS = \"radial\", 24"))
+        assertTrue("the game's own buttons", rad.contains("collections = \"CollectionsMicroButton\", time = \"TimeManagerClockButton\""))
+        val code = rad.lines().joinToString("\n") { it.substringBefore("--") }
+        for (bad in listOf("SetBinding", "SetCVar", "CreateMacro", "ToggleCollectionsJournal", "TimeManager_Toggle", "ShowUIPanel"))
+            assertFalse("Radial.lua calls no $bad", code.contains(bad))
+    }
+
+    // ---------------------------------------------------------------- the chooser's Mounts tab
+
+    @Test fun mountsIsATabOfItsOwnBesideTheSpellTabs() {
+        assertEquals(listOf("spells", "general", "professions", "mounts", "extra", "macros"), ChooserTabs.keys(false))
+        assertEquals("a fight spell's chooser: the spell tabs only", listOf("spells", "general", "professions"), ChooserTabs.keys(true))
+        assertFalse("Extra has no Mounts category", "mount" in ChooserTabs.CATS)
+        assertEquals("Mounts", ChooserTabs.tabWord("mounts"))
+        assertFalse("a list, not an icon grid (names read better)", "mounts" in ChooserTabs.GRID_TABS)
+        // the add-on's lists, the same order
+        assertTrue(lua("PadTabCtl.lua").contains("local CTABS = { \"spells\", \"general\", \"professions\", \"mounts\", \"extra\", \"macros\" }"))
+        assertTrue(lua("PadTabCtl.lua").contains("CATS = { \"cmd\", \"ds\", \"bind\", \"item\" }"))
+    }
+
+    @Test fun anOlderAddOnKeepsMountsInExtra() {
+        assertTrue(ChooserTabs.mountsTab(67)); assertTrue(ChooserTabs.mountsTab(null))
+        assertFalse(ChooserTabs.mountsTab(66))
+        assertEquals(ChooserTabs.LEGACY_TABS, ChooserTabs.keys(false, mountsTab = false))
+        assertTrue("mount" in ChooserTabs.cats(false))
+        val ctl = PadMapModel.parseCtl(JSONObject("""{"type":"padtabctl","v":"p66","c":{"on":true}}"""))!!
+        assertFalse(ctl.mountsTab)
+        assertTrue(PadMapModel.parseCtl(JSONObject("""{"type":"padtabctl","v":"p67","c":{"on":true}}"""))!!.mountsTab)
+    }
+
+    @Test fun theTabsByTouchKeepTheirCodesAndTheSixthIs34() {
+        assertEquals(CastStripModel.page2(6), ChooserTabs.touchCells("spells"))
+        assertEquals(CastStripModel.page2(9), ChooserTabs.touchCells("mounts"))
+        assertEquals(CastStripModel.page2(10), ChooserTabs.touchCells("extra"))
+        assertEquals(PadMapModel.page4(34), ChooserTabs.touchCells("macros"))
+        assertTrue("Book b95 answers 34 with the sixth tab", lua("Book.lua").contains("P2.P4[34] = function(pt)") &&
+            lua("Book.lua").contains("pt.touchChooserTab(6)"))
+    }
+}

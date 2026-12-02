@@ -14,8 +14,9 @@ package com.jrees.wowcompanion
  * counter-clockwise ([fromGame]).
  */
 object HomePauseModel {
-    /** what a pick does: one of our rooms, a game action through the tap pad, Home's own buff list, or nothing yet */
-    enum class Kind { ROOM, GAME, HOME, LATER }
+    /** what a pick does: one of our rooms, a game action through the tap pad, Home's own buff list, one of the GAME'S OWN windows
+     *  ([GameWindows]: Collections, Clock, Minimap Settings), or nothing yet */
+    enum class Kind { ROOM, GAME, HOME, WINDOW, LATER }
 
     /**
      * One slice. [key] = the game's own key (gamepadradial.lua) and the kit's icon name (ricon_<key>); [label] = the English text
@@ -33,6 +34,8 @@ object HomePauseModel {
     private fun room(key: String, label: String, r: String, tab: String? = null) = Slice(key, label, Kind.ROOM, room = r, tab = tab)
     private fun later(key: String, label: String) = Slice(key, label, Kind.LATER)
     private fun game(key: String, label: String, cmd: String, confirm: Boolean = false) = Slice(key, label, Kind.GAME, cmd = cmd, confirm = confirm)
+    /** feat/wheel-game-windows (the owner's ruling 2026-12-02, issue 651): the game's own window [key] ([GameWindows]) */
+    private fun window(key: String, label: String) = Slice(key, label, Kind.WINDOW)
 
     /** the game's slice [gameIndex] (0 = east, counter-clockwise) -> the kit's slot (0 = up, clockwise) */
     fun fromGame(gameIndex: Int): Int = ((2 - gameIndex) % 8 + 8) % 8
@@ -83,6 +86,10 @@ object HomePauseModel {
         else -> Act.Pick(SCREENS)
     }
 
+    /** feat/wheel-game-windows: after a game window's pick the wheel folds onto HOME (from a room: Home first), where B closes the
+     *  game's window again ([GameWindows.closeFor]), as B leaves a room; never a slice */
+    val WINDOW_HOME = Slice("gamewindow", "Home", Kind.HOME)
+
     /** the Macros room (Spells s10): page 3's slice where Calendar stood, and the Game Menu's own "Macros" entry (HomePauseView) */
     val MACROS = Slice("macros", "Macros", Kind.ROOM, room = "MACROS")
 
@@ -102,8 +109,9 @@ object HomePauseModel {
             room("guild", "Communities", "SOCIAL", tab = "guild"),
             room("social", "Social", "SOCIAL", tab = "friends"),
             Slice("buffs", "View Buffs", Kind.HOME),
-            later("tracking", "Minimap Settings"),
-            later("collections", "Collections"),
+            // feat/wheel-game-windows (the owner, 2026-12-02: "Open game windows"): the game's own windows, no longer "Coming later"
+            window(GameWindows.TRACKING, "Minimap Settings"),
+            window(GameWindows.COLLECTIONS, "Collections"),
         )),
         // page 2 (CENTRE, the one it opens on)
         kitOrder(listOf(
@@ -125,7 +133,7 @@ object HomePauseModel {
         // a button on the right side of the map name make it small. Use the room slot for macros."): the Calendar is Home's map-name
         // button now (HomeCalendarButton: by touch, and on the open map module's cursor)
         kitOrder(listOf(
-            later("time", "Clock"),
+            window(GameWindows.CLOCK, "Clock"),
             MACROS,
             PS_SKIP, PS_PREV,
             game("pvp", "PvP", "pvp", confirm = true),
@@ -225,12 +233,15 @@ object HomePauseModel {
          *  Previous is greyed) - set by the view at each open from the Map's state */
         var psSkip = false
         var psPrev = false
+        /** feat/wheel-game-windows: a game window's slice greyed now (key -> its line: a fight, an older add-on, the game has none), set
+         *  by the view at each open and on each `gwin` document ([GameWindows.offLine]); absent = it can be picked */
+        var winOff: Map<String, String> = emptyMap()
 
         fun slices(): List<Slice?> = if (page == EMOTE_PAGE) EMOTES else PAGES[page].map { s ->
             when (s?.key) {
                 PolestarSkip.KEY_SKIP -> s.takeIf { psSkip }
                 PolestarSkip.KEY_PREV -> if (!psSkip) null else if (psPrev) s else s.copy(off = true, offLine = NOTHING_LINE)
-                else -> s
+                else -> if (s?.kind == Kind.WINDOW) winOff[s.key]?.let { s.copy(off = true, offLine = it) } ?: s else s
             }
         }
         fun header(): String = if (page == EMOTE_PAGE) "Emotes" else "Main Menu"

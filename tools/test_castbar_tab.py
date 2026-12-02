@@ -134,7 +134,7 @@ def clean(L, name):
           (L.eval('SPY[1]'), L.eval('VIOL[1]'), L.eval('SNIPERR[1]'), list(L.eval('ERRS').values())[:2]))
 
 
-check('local CV = "p66"' in SRC["padtabctl"] and 'local BV = "b94"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172
+check('local CV = "p67"' in SRC["padtabctl"] and 'local BV = "b95"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172
       and 'local CBV = "cb19"' in BLOCK, "the versions: PadTabCtl p55, Book b70, PadMap m172+, ActionBar cb14")
 code = "\n".join(l.split("--", 1)[0] for l in BLOCK.splitlines())
 check(not re.search(r'(?<![\w.:])SetBinding\s*\(', code) and 'SaveBindings' not in code and 'CreateMacro' not in code
@@ -177,11 +177,11 @@ check(c.get('chooser') and c['chooser'].get('list') == 'spells', "A on an empty 
 seen = []
 NAV = Nav(W, ctl)
 NAV.to_tabs()                                               # p57: the grid walks its cells; the tab row pages the tabs
-for i in range(5):
+for i in range(6):
     seen.append((ctl(W).get('chooser') or {}).get('list'))
-    if i < 4:
+    if i < 5:
         W.execute('pp("PADDRIGHT")')
-check(seen == ["spells", "general", "professions", "extra", "macros"], "all five tabs (p57: DS is Extra's category, Macros the 5th)", seen)
+check(seen == ["spells", "general", "professions", "mounts", "extra", "macros"], "all six tabs (p57: DS is Extra's category; p67: Mounts its own tab, Macros the 6th)", seen)
 W.execute('pp("PADDLEFT"); pp("PADDDOWN")')                  # Extra
 NAV.open_all()
 ids = NAV.rows()

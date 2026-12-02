@@ -521,8 +521,61 @@ class HomePauseView(
                 game(cmd)
             }
             HomePauseModel.Kind.ROOM, HomePauseModel.Kind.HOME -> { after = s; close("a room picked") }
+            HomePauseModel.Kind.WINDOW -> window(s.key)
             HomePauseModel.Kind.LATER -> say(s.offLine ?: HomePauseModel.LATER_LINE)
         }
+    }
+
+    /**
+     * feat/wheel-game-windows (the owner's ruling 2026-12-02, issue 651: "Open game windows"): Collections / Clock = one tap on the cell
+     * that clicks the game's own button (Spells' "radial" row, Radial.lua r31), then the wheel closes and Home is where B closes it again
+     * ([GameWindows.closeFor]); Minimap Settings = the pause row's "wininfo", the wheel closes, and the game's tracking button is pressed
+     * as a finger would once its fresh box comes ([onGameWinDoc]); a grey (a fight, an older add-on, nothing in the game) says why and
+     * the wheel stays
+     */
+    private fun window(key: String) {
+        val now = SystemClock.uptimeMillis()
+        when (val o = GameWindows.open(key, GameWindows.doc, inFight())) {
+            is GameWindows.Open.Refuse -> { Log.i(TAG, "pause: window $key refused (${o.line})"); say(o.line) }
+            GameWindows.Open.Shown -> { Log.i(TAG, "pause: window $key shows already"); after = HomePauseModel.WINDOW_HOME; close("the game's window shows already") }
+            is GameWindows.Open.Cell -> {
+                val sent = TapBridge.tap(context, questsPad(), o.row, o.col) { why -> Log.i(TAG, "pause: window $key tap refused ($why)") }
+                Log.i(TAG, "pause: window $key ${if (sent) "sent" else "NOT sent"} (${o.row} ${o.col})")
+                if (!sent) { say(GameWindows.NO_ADDON_LINE); return }
+                GameWindows.markOpened(key, now)
+                lastActAt = now
+                after = HomePauseModel.WINDOW_HOME
+                close("a game window")
+            }
+            GameWindows.Open.Info -> {
+                val sent = TapBridge.tap(context, questsPad(), HomePauseModel.ROW, GameWindows.INFO_COL) { why -> Log.i(TAG, "pause: wininfo refused ($why)") }
+                Log.i(TAG, "pause: window $key: wininfo ${if (sent) "asked" else "NOT asked"}")
+                if (!sent) { say(GameWindows.NO_ADDON_LINE); return }
+                trkWantAt = now
+                lastActAt = now
+                after = HomePauseModel.WINDOW_HOME
+                close("Minimap Settings: the game's own menu")
+                postDelayed({ if (trkWantAt == now) { trkWantAt = 0L; showHint("The game's minimap button didn't answer") } }, GameWindows.INFO_WAIT_MS)
+            }
+        }
+    }
+    /** feat/wheel-game-windows: when Minimap Settings asked for the tracking button's box (0 = not waiting) */
+    private var trkWantAt = 0L
+
+    /** Spells' `gwin` document (Radial.lua r31): kept for the picks and B; a fresh one ("info") answers Minimap Settings' ask */
+    fun onGameWinDoc(msg: JSONObject) {
+        val now = SystemClock.uptimeMillis()
+        GameWindows.onDoc(msg, now)
+        if (trkWantAt != 0L && msg.optString("why") == "info") {
+            val fresh = now - trkWantAt <= GameWindows.INFO_WAIT_MS
+            trkWantAt = 0L
+            if (!fresh) return
+            val b = GameWindows.trackingBox(GameWindows.doc) ?: run { showHint(GameWindows.NOT_HERE_LINE); return }
+            val sent = TapBridge.tapGame(context, questsPad(), b.cx, b.cy, "the game's minimap tracking button") { w -> Log.i(TAG, "pause: tracking press refused ($w)") }
+            Log.i(TAG, "pause: the game's minimap tracking button ${if (sent) "pressed" else "NOT pressed"}")
+            if (!sent) showHint("Couldn't reach the game")
+        }
+        if (isOpen) invalidate()
     }
 
     /**
@@ -695,7 +748,12 @@ class HomePauseView(
 
     private fun slices(): List<UiKit.PauseSlice?> { psState(); return flow.slices().map { it?.let { s -> UiKit.PauseSlice(s.key, s.label, s.enabled) } } }
     /** pk1: the Polestar slices follow the Map's state (a skip made from the wheel: Previous lights at the next frame) */
-    private fun psState() { val (sk, pv) = runCatching { polestar() }.getOrDefault(false to false); flow.psSkip = sk; flow.psPrev = pv }
+    private fun psState() {
+        val (sk, pv) = runCatching { polestar() }.getOrDefault(false to false); flow.psSkip = sk; flow.psPrev = pv
+        // feat/wheel-game-windows: the game windows' greys follow the add-on's last `gwin` and the fight, at every frame
+        val fight = runCatching { inFight() }.getOrDefault(false)
+        flow.winOff = GameWindows.KEYS.mapNotNull { k -> GameWindows.offLine(k, GameWindows.doc, fight)?.let { k to it } }.toMap()
+    }
 
     override fun onDraw(c: Canvas) {
         if (!isOpen && glideAt != 0L) {

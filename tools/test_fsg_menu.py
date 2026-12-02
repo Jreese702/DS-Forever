@@ -101,7 +101,7 @@ def last(L, start=0):
 # ================================================================ A the tags
 HUB, BOOK = src("WowCompanionHub", "Hub.lua"), src("WowCompanionSpells", "Book.lua")
 check(re.search(r'local HV = "hub90"', HUB) is not None and "hub90 SMART GRAPHICS' MENU" in HUB, "A1. Hub hub90 and its note")
-check(re.search(r'local BV = "b94"', BOOK) is not None and "b94 SMART GRAPHICS' MENU" in BOOK, "A2. Book b94 and its note")
+check(re.search(r'local BV = "b95"', BOOK) is not None and "b94 SMART GRAPHICS' MENU" in BOOK, "A2. Book b94 and its note")
 check(len(re.findall(r'(?m)^local ', BOOK)) == 114, "A3. Book's main chunk adds no local", len(re.findall(r'(?m)^local ', BOOK)))
 
 # ================================================================ B present

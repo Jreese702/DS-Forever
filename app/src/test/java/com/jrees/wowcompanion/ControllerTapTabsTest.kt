@@ -70,7 +70,7 @@ class ControllerTapTabsTest {
     private fun ctl(view: String, focus: String = "buttons", pos: Int = 1, extra: String = ""): PadMapModel.Ctl {
         val top = PadMapModel.topOf(view)
         val tcur = PadMapModel.TABS.indexOf(top) + 1
-        return PadMapModel.parseCtl(JSONObject("""{"type":"padtabctl","v":"p56","c":{"on":true,"focus":"$focus","set":1,"shown":1,
+        return PadMapModel.parseCtl(JSONObject("""{"type":"padtabctl","v":"p67","c":{"on":true,"focus":"$focus","set":1,"shown":1,
             "pos":$pos,"page":1,"view":"$view","top":"$top","lay":"swap","tcur":$tcur,"sw":1,"cbpn":0,"cbps":1$extra}}"""))!!
     }
 
@@ -351,16 +351,19 @@ class ControllerTapTabsTest {
         val tabs = gaps.rects
         assertEquals(ChooserTabs.ALL_TABS.size, tabs.size)
         r.cells.clear()
-        r.tap(tabs[3])                                                   // Extra
-        assertEquals(listOf(CastStripModel.page2(9)), r.cells)
+        r.tap(tabs[4])                                                   // Extra (p67: Mounts is the fourth)
+        assertEquals(listOf(CastStripModel.page2(10)), r.cells)
         assertEquals(ChooserTabs.touchCells("extra"), r.cells.single())
         assertEquals("extra", page.chooserTab())
         // the add-on's answer (its list, row 1, the cursor on the tab), then its Down: Extra's first row, Extra still shown
         r.v.onPadTabCtl(ctl("normal", pos = 4, extra = ""","chooser":{"list":"extra","row":1,"tabs":true},"note":"list""""))
         r.v.onPadTabCtl(ctl("normal", pos = 4, extra = ""","chooser":{"list":"extra","row":1},"note":"to-rows""""))
         assertEquals("extra", page.chooserTab())
-        // each tab its own code (6-10)
-        for ((k, key) in ChooserTabs.ALL_TABS.withIndex()) assertEquals(CastStripModel.page2(6 + k), ChooserTabs.touchCells(key))
+        // each tab its own code (6-10; p67's sixth tab: the fourth page's 34, Book b95)
+        for ((k, key) in ChooserTabs.ALL_TABS.withIndex()) assertEquals(if (k < 5) CastStripModel.page2(6 + k) else PadMapModel.page4(34), ChooserTabs.touchCells(key))
+        // an add-on before p67 (no Mounts tab): Extra and Macros keep their old codes 9 / 10
+        assertEquals(CastStripModel.page2(9), ChooserTabs.touchCells("extra", ChooserTabs.LEGACY_TABS))
+        assertEquals(CastStripModel.page2(10), ChooserTabs.touchCells("macros", ChooserTabs.LEGACY_TABS))
         assertEquals(null, ChooserTabs.touchCells("pbuff"))
     }
 

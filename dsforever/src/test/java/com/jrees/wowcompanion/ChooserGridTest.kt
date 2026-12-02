@@ -50,9 +50,10 @@ class ChooserGridTest {
     }
 
     @Test fun tabsAndCategories() {
-        assertEquals(listOf("spells", "general", "professions", "extra", "macros"), ChooserTabs.ALL_TABS)
+        assertEquals(listOf("spells", "general", "professions", "mounts", "extra", "macros"), ChooserTabs.ALL_TABS)
         assertEquals(setOf("spells", "general", "professions", "macros"), ChooserTabs.GRID_TABS)
-        assertEquals(listOf("cmd", "ds", "bind", "mount", "item"), ChooserTabs.CATS)
+        assertEquals(listOf("cmd", "ds", "bind", "item"), ChooserTabs.CATS)                 // p67: Mounts is a tab of its own
+        assertEquals(listOf("cmd", "ds", "bind", "mount", "item"), ChooserTabs.cats(mountsTab = false))   // an add-on before p67
         assertEquals("DS Forever", ChooserTabs.catWord("ds"))
     }
 }

@@ -190,8 +190,8 @@ def party_on(L, on=True):
 
 # ================================================================ a. versions, the note, no trace
 check('local CBV = "cb19"' in BLOCK and "cb15 THE PARTY MODE LAYER" in AB, "a. ActionBar cb16 (cb15's header note kept)")
-check('local CV = "p66"' in SRC["padtabctl"] and "p56 SITUATIONS FIRST" in SRC["padtabctl"], "a. PadTabCtl p56 and its note")
-check('local BV = "b94"' in SRC["book"] and "b71 SITUATIONS FIRST" in SRC["book"], "a. Book b71 and its note")
+check('local CV = "p67"' in SRC["padtabctl"] and "p56 SITUATIONS FIRST" in SRC["padtabctl"], "a. PadTabCtl p56 and its note")
+check('local BV = "b95"' in SRC["book"] and "b71 SITUATIONS FIRST" in SRC["book"], "a. Book b71 and its note")
 code = "\n".join(l.split("--", 1)[0] for l in BLOCK.splitlines())
 check(not re.search(r'(?<![\w.:])SetBinding\s*\(', code) and 'SaveBindings' not in code and 'CreateMacro' not in code
       and 'EditMacro' not in code and 'PlaceAction' not in code and 'SetCVar' not in code and 'PickupAction' not in code
@@ -508,11 +508,11 @@ press(I, "PAD1")
 ch = ctl(I).get('chooser') or {}
 check(ch.get('list') == 'spells' and ctl(I).get('view') == 'normal', "i. A: the chooser on Spells", ctl(I))
 lists = []
-for _ in range(5):
+for _ in range(6):
     press(I, "PADRSHOULDER")
     lists.append((ctl(I).get('chooser') or {}).get('list'))
-check(lists == ['general', 'professions', 'extra', 'macros', 'macros'],
-      "i. RB steps the chooser's tabs (Spells > General > Professions > Extra > Macros), no wrap", lists)
+check(lists == ['general', 'professions', 'mounts', 'extra', 'macros', 'macros'],
+      "i. RB steps the chooser's tabs (Spells > General > Professions > Mounts > Extra > Macros), no wrap", lists)
 c = ctl(I)
 check(c.get('view') == 'normal' and c.get('top') == 'normal' and c.get('focus') == 'buttons',
       "i. ... the room's situation unchanged (Out of combat), the chooser still open", c)
@@ -520,7 +520,7 @@ press(I, "PADLSHOULDER")
 check((ctl(I).get('chooser') or {}).get('list') == 'extra', "i. LB: the chooser's tab before (Extra)")
 I.execute('WowCompanion.padTabCtl.touchShoulder(-1)')
 ch = ctl(I).get('chooser') or {}
-check(ch.get('list') == 'professions' and ch.get('row') == 1 and ctl(I).get('view') == 'normal',
+check(ch.get('list') == 'mounts' and ch.get('row') == 1 and ctl(I).get('view') == 'normal',
       "i. the app's LB tap (padtab 9 -> touchShoulder): the chooser's tab before too, its first row", ch)
 for _ in range(4):
     press(I, "PADLSHOULDER")

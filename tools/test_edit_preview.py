@@ -92,7 +92,7 @@ def part_a():
     src_pm = open(os.path.join(ADDONS, "WowCompanionSpells", "PadMap.lua"), encoding="utf-8").read()
     src_bk = open(os.path.join(ADDONS, "WowCompanionSpells", "Book.lua"), encoding="utf-8").read()
     chk("A0. PadMap m198, Book b85 and their notes", 'local PV = "m217"' in src_pm and "m198 EDIT HOME'S TOP-SCREEN PREVIEW" in src_pm
-        and 'local BV = "b94"' in src_bk and "b85 EDIT HOME'S TOP-SCREEN PREVIEW" in src_bk)
+        and 'local BV = "b95"' in src_bk and "b85 EDIT HOME'S TOP-SCREEN PREVIEW" in src_bk)
     W = tct.boot()
     pm = 'WowCompanion.padMap'
     chk("A1. the preview API is there (editPreview / preview)", W.eval('type(%s.editPreview) == "function" and type(%s.preview) == "function"' % (pm, pm)) is True)

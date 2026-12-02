@@ -18,20 +18,34 @@ object ChooserTabs {
     val SPELL_TABS = listOf("spells", "general", "professions")
     /** p58 (the user, 2026-11-20: "the 5th tab could easily be a category in tab 4, we also need to add macros here as an option"): the
      *  DS tab ("dstool") is Extra's DS Forever category now, and the fifth tab is MACROS (the player's own saved macros) */
-    val ALL_TABS = listOf("spells", "general", "professions", "extra", "macros")
+    /** feat/wheel-game-windows (the owner, 2026-12-02, issue 651: "Also mounds should be options in controller bindings"): MOUNTS is a
+     *  tab of its own beside the spell tabs (PadTabCtl p67: its CTABS, the same order), out of Extra's fold; [LEGACY_TABS] = an add-on
+     *  before p67 (no Mounts tab: the lists must match the add-on's, the "extra" row and the tab codes count by them) */
+    val ALL_TABS = listOf("spells", "general", "professions", "mounts", "extra", "macros")
+    val LEGACY_TABS = listOf("spells", "general", "professions", "extra", "macros")
     /** p58: the tabs drawn as an icon grid (the rest, Extra, a list under folding categories) */
     val GRID_TABS = setOf("spells", "general", "professions", "macros")
     /** p58: Extra's folding categories in their order (PadTabCtl CG.CATS; padtab 39, 38, 37 then 3 + k folds category k: Book b73) */
-    val CATS = listOf("cmd", "ds", "bind", "mount", "item")
+    val CATS = listOf("cmd", "ds", "bind", "item")
+    /** an add-on before p67: Mounts is still Extra's fourth category */
+    val LEGACY_CATS = listOf("cmd", "ds", "bind", "mount", "item")
+    fun cats(mountsTab: Boolean) = if (mountsTab) CATS else LEGACY_CATS
     fun catWord(k: String) = when (k) { "cmd" -> "Commands"; "ds" -> "DS Forever"; "bind" -> "Controller"; "mount" -> "Mounts"; else -> "Items" }
     /** p58: the open tab's own word (the header line while nothing is highlighted) */
-    fun tabWord(k: String) = when (k) { "general" -> "General"; "professions" -> "Professions"; "extra" -> "Extra"; "macros" -> "Macros"; else -> "Spells" }
+    fun tabWord(k: String) = when (k) { "general" -> "General"; "professions" -> "Professions"; "mounts" -> "Mounts"; "extra" -> "Extra"; "macros" -> "Macros"; else -> "Spells" }
+    /** the add-on's PadTabCtl version from its doc's `v` ("p67"): p67 and on have the Mounts tab */
+    fun mountsTab(ctlVersion: Int?): Boolean = (ctlVersion ?: MOUNTS_TAB_V) >= MOUNTS_TAB_V
+    const val MOUNTS_TAB_V = 67
 
     /** the user, 2026-11-20 ("when touching a tab in the controller menu and pressing down after it goes back to the last tab that was
      *  open and goes down"): a finger on the controller's chooser tab [key] tells the add-on's chooser too - padtab 39, 38 then 5 + its
      *  place in [ALL_TABS] (Book b73 / PadTabCtl p58: that list, its first row, the cursor on the tab); null = not a chooser tab */
-    fun touchCells(key: String): List<Pair<String, Int>>? =
-        ALL_TABS.indexOf(key).takeIf { it >= 0 }?.let { CastStripModel.page2(CastStripModel.P2_CHOOSER_TAB0 + it + 1) }
+    fun touchCells(key: String, tabs: List<String> = ALL_TABS): List<Pair<String, Int>>? = when (val i = tabs.indexOf(key)) {
+        in 0..4 -> CastStripModel.page2(CastStripModel.P2_CHOOSER_TAB0 + i + 1)
+        // Book b95: the sixth tab has no second-page code left (11-34 are the Spellbook room's): padtab 39, 38, 0 then 34 (the fourth page)
+        5 -> PadMapModel.page4(PadMapModel.P4_CHOOSER_TAB6)
+        else -> null
+    }
 
     /** [view] the room's tab ("normal", "combat", "radial", ...); [combatButton] the button carries a fight spell (WoW Defaults' Otherwise) */
     fun spellsOnly(view: String, combatButton: Boolean): Boolean = when (view) {
@@ -52,10 +66,10 @@ object ChooserTabs {
         else -> null
     }
 
-    fun keys(spellsOnly: Boolean, stick: Boolean = false): List<String> = when {
-        stick -> STICK_TABS                                                 // p52: a stick takes what the eight take
+    fun keys(spellsOnly: Boolean, stick: Boolean = false, mountsTab: Boolean = true): List<String> = when {
+        stick -> if (mountsTab) STICK_TABS else LEGACY_TABS                // p52: a stick takes what the eight take
         spellsOnly -> SPELL_TABS
-        else -> ALL_TABS
+        else -> if (mountsTab) ALL_TABS else LEGACY_TABS
     }
     /** PadTabCtl p52 / PadMap m157 (the user, 2026-11-13: "looking good, except people also want to be able to bind any of their spells
      *  and stuff to these, so any of those 5 controller tabs should be able to bind here"): L3 / R3's chooser has all five tabs, as the
