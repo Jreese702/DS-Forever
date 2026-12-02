@@ -136,6 +136,18 @@ object SingleMenu {
     const val HUB_GAP = 40f
     const val ARC = 0.00011f
     const val NAME_DY = 70f
+    /** ROUND 2, PROPOSED (SingleVision.round2; the user on 1552: "the other room butons for the home menu seem a bit small and hard to see"):
+     *  bigger discs and pictures, a wider pitch (the row still inside the screen with its names), every room's name under its disc */
+    const val R2_DISC_D = 116f
+    const val R2_DISC_ON = 132f
+    const val R2_ICON = 78f
+    const val R2_ICON_ON = 92f
+    const val R2_PITCH = 136f
+    const val R2_NAME_DY = 80f
+    fun discD(on: Boolean): Float = if (SingleVision.round2) (if (on) R2_DISC_ON else R2_DISC_D) else (if (on) DISC_ON else DISC_D)
+    fun iconD(on: Boolean): Float = if (SingleVision.round2) (if (on) R2_ICON_ON else R2_ICON) else (if (on) ICON_ON else ICON)
+    fun pitch(): Float = if (SingleVision.round2) R2_PITCH else PITCH
+    fun nameDy(): Float = if (SingleVision.round2) R2_NAME_DY else NAME_DY
     const val BAND_TOP = 820f
     /** the hint row and the ZL / ZR neighbours' line */
     const val HINT_Y = 846f
@@ -161,9 +173,9 @@ object SingleMenu {
             if (r == Room.HOME) Disc(r, HUB_X * s.k + s.dx, HUB_Y * s.k, HUB_D * s.k)
             else {
                 val n = i - hub
-                val x = HUB_X + n * PITCH + (if (n > 0) HUB_GAP else -HUB_GAP)
+                val x = HUB_X + n * pitch() + (if (n > 0) HUB_GAP else -HUB_GAP)
                 val y = HUB_Y + 8f - ARC * (x - HUB_X) * (x - HUB_X)
-                Disc(r, x * s.k + s.dx, y * s.k, (if (r == lit) DISC_ON else DISC_D) * s.k)
+                Disc(r, x * s.k + s.dx, y * s.k, discD(r == lit) * s.k)
             }
         }
     }
@@ -295,8 +307,10 @@ object SingleMenu {
      *  fight: B folds into the row), null = the bar cursor's own rule (the row out of a fight: as on the bottom screen) */
     fun swirlRed(fight: Boolean, phase: Phase): Boolean? = when {
         fight && phase != Phase.CLOSED -> true
-        phase == Phase.ROOM -> false
-        else -> null
+        // the user on test 1552 (2026-12-01): "when opening the down menu the gome button retains the B glyph ... for no reason" - the
+        // row out of a fight used the bar's own rule (B leading Home from the interact route, the bar cursor's hold): on the top screen
+        // B closes the row, it never goes Home, so the swirl rests blue there too (and closed: the play docks' hub, see CompanionHost)
+        else -> false
     }
 
     /** the screen's edges flash red while the menu shows in a fight */

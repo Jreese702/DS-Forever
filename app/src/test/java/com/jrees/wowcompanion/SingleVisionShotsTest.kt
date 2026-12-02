@@ -66,7 +66,8 @@ class SingleVisionShotsTest {
 
     /** the approved layout (docs/single_vision_layout.json) and the baked default (the APK's asset): one and the same */
     private fun vision(): SingleLayout.Doc = SingleLayout.parse(docFile("docs/single_vision_layout.json").readText())!!
-    private fun baked(): SingleLayout.Doc = SingleLayout.parse(docFile("companion/app/src/main/assets/companion/single_layout_default.json").readText())!!
+    /** round 1's approved layout (the baked default up to round 2: SingleRound2ShotsTest checks the asset now) */
+    private fun baked(): SingleLayout.Doc = SingleLayout.parse(docFile("docs/single_vision_layout.json").readText())!!
 
     private fun png(b: Bitmap, name: String) {
         out?.let { d -> File(d, DIR).apply { mkdirs() }.let { File(it, "$name.png").outputStream().use { o -> b.compress(Bitmap.CompressFormat.PNG, 100, o) } } }
@@ -78,7 +79,7 @@ class SingleVisionShotsTest {
     /** every box of the baked default on the grid, inside the edges, apart from each other and from the game's HUD; the user's picks */
     @Test fun theBakedDefaultIsTidy() {
         val d = baked()
-        assertEquals("the baked default is the approved layout", SingleLayout.toJson(vision()).toString(), SingleLayout.toJson(d).toString())
+        assertEquals("round 1's layout file", SingleLayout.toJson(vision()).toString(), SingleLayout.toJson(d).toString())
         for (t in Tab.values()) {
             val l = d.of(t)
             val shown = Part.values().filter { it.boxed && !l.item(it).hidden && l.item(it).box != null }.associateWith { l.item(it).box!! }

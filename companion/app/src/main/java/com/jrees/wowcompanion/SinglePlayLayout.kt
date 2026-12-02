@@ -91,7 +91,9 @@ object SinglePlayLayout {
     enum class Piece(val sub: String) {
         MAP("dockR"), PARTY("dockP"), CHAT("dockL"), TALK("dockT"), QUEST("dockQ"), ROW("dockH"), CAST("dockC"), BTN_L("dockBL"), BTN_R("dockBR"),
         /** the vision (SingleVision): the right cast cluster (slots 5-8; [CAST] is the left one, slots 1-4) */
-        CAST_R("dockC2")
+        CAST_R("dockC2"),
+        /** round 2: a sheet's own pieces (the chat sheet's chips, the map sheet's side column) */
+        SHEET("dockS")
     }
 
     /** the pieces that SLIDE instead of fading where they stand: the room row up from under the bottom edge, the tap-to-cast bar in
@@ -140,16 +142,16 @@ object SinglePlayLayout {
     /** one arrangement: [party] null without Party mode; [talk] where hold to talk's pop-up stands while it is up; [quest] the focused
      *  quest's card (null: no focused quest); [row] the room row (out of a fight only) */
     data class Plan(val arr: Arr, val map: Box, val party: Box?, val chat: Box, val talk: Box, val quest: Box? = null, val row: Box? = null,
-                    val cast: Box? = null, val btnL: Box? = null, val btnR: Box? = null, val castR: Box? = null) {
+                    val cast: Box? = null, val btnL: Box? = null, val btnR: Box? = null, val castR: Box? = null, val sheet: Box? = null) {
         /** the chat lines that fit the chat's box */
         val chatLines: Int get() = maxOf(1, (chat.h - 2 * PANE_PAD + MSG_GAP) / LINE_H)
         fun box(p: Piece): Box? = when (p) {
             Piece.MAP -> map; Piece.PARTY -> party; Piece.CHAT -> chat; Piece.TALK -> talk; Piece.QUEST -> quest; Piece.ROW -> row
-            Piece.CAST -> cast; Piece.BTN_L -> btnL; Piece.BTN_R -> btnR; Piece.CAST_R -> castR
+            Piece.CAST -> cast; Piece.BTN_L -> btnL; Piece.BTN_R -> btnR; Piece.CAST_R -> castR; Piece.SHEET -> sheet
         }
         /** the pieces that stand while playing (the talk pop-up only while it is up) */
         fun boxes(): Map<Piece, Box?> = mapOf(Piece.MAP to map, Piece.PARTY to party, Piece.CHAT to chat, Piece.QUEST to quest, Piece.ROW to row,
-            Piece.CAST to cast, Piece.BTN_L to btnL, Piece.BTN_R to btnR, Piece.CAST_R to castR)
+            Piece.CAST to cast, Piece.BTN_L to btnL, Piece.BTN_R to btnR, Piece.CAST_R to castR, Piece.SHEET to sheet)
     }
 
     /** the arrangement Home's fight word asks for */
@@ -269,6 +271,10 @@ object SinglePlayLayout {
         // while the bar's In combat: Hide holds it in a fight: [castHidden]) - no cast button
         if (vision) {
             val clusters = castBtn && !castHidden
+            // ROUND 2 (the user on 1552): ONE square cluster bottom right (its page tab inside its window), no left one
+            if (SingleVision.round2) return Plan(arr, sc.px(map), party?.let { sc.px(it) }, sc.px(chat), sc.px(talk), quest?.let { sc.px(it) },
+                null, if (clusters) sc.px(sc.place(SingleVision.R2_CLUSTER_BOX, Anchor.RIGHT)) else null, null,
+                sc.px(sc.place(SingleVision.SWIRL_BOX, Anchor.CENTRE)), null)
             return Plan(arr, sc.px(map), party?.let { sc.px(it) }, sc.px(chat), sc.px(talk), quest?.let { sc.px(it) }, null,
                 if (clusters) sc.px(sc.place(SingleVision.CLUSTER_L, Anchor.LEFT)) else null, null,
                 sc.px(sc.place(SingleVision.SWIRL_BOX, Anchor.CENTRE)),
@@ -286,13 +292,26 @@ object SinglePlayLayout {
             cast?.let { sc.px(it) }, btnL?.let { sc.px(it) }, sc.px(btnR))
     }
 
+    /** round 2's SHEETS (the user on 1552: Left / Right "need to be revised and fitted for the top screen"): the arrangement [p] with
+     *  only [kind]'s pieces - "chat": the docked chat grown to the chat sheet and its chips' row; "map": the docked map grown to the map
+     *  sheet and its side column - every other dock gone (they fade where they stand); a [w] x [h] screen */
+    fun sheet(p: Plan, kind: String, w: Int = BASE_W, h: Int = BASE_H): Plan {
+        val sc = Screen(w, h)
+        fun at(b: Box, a: Anchor) = sc.px(sc.place(b, a))
+        return if (kind == "map") p.copy(map = at(SingleVision.R2_MAP_SHEET, Anchor.LEFT), sheet = at(SingleVision.R2_MAP_SIDE, Anchor.RIGHT))
+        else p.copy(chat = at(SingleVision.R2_CHAT_SHEET, Anchor.LEFT), sheet = at(SingleVision.R2_CHAT_HEAD, Anchor.LEFT))
+    }
+
+    /** the pieces a sheet of [kind] leaves out (they fade where they stand): every dock but its own and the sheet's pieces */
+    fun sheetHides(kind: String): Set<Piece> = Piece.values().toSet() - setOf(if (kind == "map") Piece.MAP else Piece.CHAT, Piece.SHEET, Piece.TALK)
+
     /** whether piece [p] is held clear of the keep-out named [name]: the room row stands in the HUD's place under the Wings at rest by
      *  design (the user's words: the bars hide out of combat and the row slides up there), so K2 / K3 are not its */
     fun keptFrom(p: Piece, name: String): Boolean = when (p) {
         Piece.ROW -> !(name.startsWith("K2") || name.startsWith("K3"))
         // the tap-to-cast bar is opened on demand by the player's own tap: over the Wings' corner while it is open; the vision's clusters
         // keep their own corners (40 px off the Wings, Combat's spread -32)
-        Piece.CAST, Piece.CAST_R -> false
+        Piece.CAST, Piece.CAST_R, Piece.SHEET -> false
         else -> true
     }
 

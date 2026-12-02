@@ -160,10 +160,18 @@ class SinglePlayStage(private val app: Context, partyOn: Boolean, val w: Int = 1
     }
 
     /** the PLAY state as CompanionHost's PLAY wiring lays it: Home's views lent, the docks up, the arrangement for [arr] */
-    fun play(arr: SinglePlayLayout.Arr, animate: Boolean = false, castOpen: Boolean = false, rowAsk: Boolean? = null): SinglePlayLayout.Plan {
+    fun play(arr: SinglePlayLayout.Arr, animate: Boolean = false, castOpen: Boolean = false, rowAsk: Boolean? = null,
+             sheet: String? = null): SinglePlayLayout.Plan {
         home.lendToDocks(docks.chat, docks.party, docks.map, docks.quest, docks.castBar, if (SingleVision.on) docks.castBarR else null)
         docks.btnR.art = { c, cx, cy, d -> strip.drawDiscAt(c, cx, cy, d) }
         docks.btnR.xp = { strip.xp?.fill ?: 0f }
+        // round 2's sheets: their own pieces as CompanionHost.sheetPaint draws them
+        docks.sheetView.paint = { c, kind, w, h ->
+            val r = android.graphics.RectF(0f, 0f, w, h)
+            if (kind == "chat") SingleRound2.chatHead(c, r, SingleRound2.CHIPS.map { it.first }, home.sheetChip)
+            else home.sheetSide().let { sd -> SingleRound2.mapSide(c, r, sd.zone, "", sd.buffs.map { id -> id?.let { Icons.get(it) } },
+                sd.debuffs.map { id -> id?.let { Icons.get(it) } }, sd.cursor, sd.mail, sd.cal, sd.mailLit, sd.calLit) }
+        }
         if (!SingleVision.on && strip.parent !== docks.row) {
             (strip.parent as? android.view.ViewGroup)?.removeView(strip)
             docks.row.addView(strip, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -172,7 +180,7 @@ class SinglePlayStage(private val app: Context, partyOn: Boolean, val w: Int = 1
         docks.unstep()
         val p = plan(arr, castOpen, rowAsk)
         val laid = home.dockLaid()
-        docks.arrange(p, animate, SinglePlayLayout.hidden(null, false, laid.chat, laid.map, laid.quest))
+        docks.arrange(p, animate, SinglePlayLayout.hidden(null, false, laid.chat, laid.map, laid.quest), sheet = sheet)
         return p
     }
 

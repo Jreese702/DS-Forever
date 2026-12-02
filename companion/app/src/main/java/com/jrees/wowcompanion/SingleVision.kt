@@ -18,6 +18,25 @@ package com.jrees.wowcompanion
 object SingleVision {
     /** single screen mode with the vision (CompanionHost: a single-screen host); off = two screens, nothing of it */
     @Volatile var on = false
+    /** ROUND 2 (the user on test 1552, 2026-12-01, approved with every recommended option; docs/SINGLE_SCREEN_ROUND2.md): one square
+     *  cast cluster bottom right with a touch page swap, the chat bottom left, bigger room buttons on the DS menu's row, D-pad Left / Right
+     *  open the chat sheet / the map sheet, the row and the game one motion each way. On with [on] for a single-screen host */
+    @Volatile var round2 = false
+
+    /** round 2: the cast cluster - its page tab on top ([R2_TAB] px) and 4 square slots ([R2_SLOT], one page of the bar's 8) under it,
+     *  one window bottom right ([R2_CLUSTER_BOX]); [R2_PAGE_TAB] the tab's place on the screen */
+    const val R2_CLUSTER = 216
+    const val R2_TAB = 40
+    const val R2_SLOT = 96
+    val R2_CLUSTER_BOX = SinglePlayLayout.Box(1904 - R2_CLUSTER, 1064 - R2_CLUSTER - R2_TAB, 1904, 1064)
+    val R2_PAGE_TAB = SinglePlayLayout.Box(1904 - R2_CLUSTER, 1064 - R2_CLUSTER - R2_TAB, 1904, 1064 - R2_CLUSTER - 8)
+    /** a sideways swipe this long on the cluster swaps its page (px) */
+    const val R2_SWIPE = 48f
+    /** round 2's sheets (D-pad Left / Right): the chat sheet (its chips' row over it), the map sheet and its side column */
+    val R2_CHAT_SHEET = SinglePlayLayout.Box(16, 216, 808, 1064)
+    val R2_CHAT_HEAD = SinglePlayLayout.Box(16, 152, 808, 208)
+    val R2_MAP_SHEET = SinglePlayLayout.Box(16, 136, 1416, 928)
+    val R2_MAP_SIDE = SinglePlayLayout.Box(1432, 136, 1904, 928)
 
     /** THE SURFACES: [alpha] of the one tint ([TINT_R], [TINT_G], [TINT_B]) over the game */
     enum class Surface(val alpha: Int) {

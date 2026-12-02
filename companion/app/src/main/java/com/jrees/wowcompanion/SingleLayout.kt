@@ -310,6 +310,29 @@ object SingleLayout {
 
     /** the saved layout's version that has the vision's pieces (the clusters, the swirl hub; text on the three steps) */
     const val VISION_V = 2
+    /** ... and round 2's (one cast cluster bottom right, the chat bottom left) */
+    const val ROUND2_V = 3
+
+    /**
+     * ROUND 2's ONE MIGRATION, NO PROMPT (the user on 1552: "move the touch cast to the bottom right ... move the chat to the bottom left
+     * and make it slightly wider and smaller text"; "no prompt needed"): in each tab the cast cluster ([Part.CAST]: one, bottom right,
+     * its page tab in it; [Part.CAST_R] gone) and the chat (its box and its text) take the default's ([baked]); a kept dock that would
+     * crowd the cluster or the swirl takes the default's place (its text kept). Everything else stays the player's.
+     */
+    fun migrateRound2(d: Doc, shipped: Doc): Doc {
+        fun tab(l: Layout, s: Layout): Layout {
+            var out = l
+            for (p in listOf(Part.CAST, Part.CAST_R, Part.CHAT)) out = out.with(p, s.item(p))
+            val corners = listOf(Part.CAST, Part.BTN_R, Part.CHAT).mapNotNull { out.item(it).takeIf { i -> !i.hidden }?.box }
+            for (p in listOf(Part.MAP, Part.QUEST, Part.PARTY)) {
+                val b = out.item(p).box ?: continue
+                if (corners.any { b.hits(it, SingleType.GAP - 1) }) out = out.with(p, out.item(p).copy(box = s.item(p).box))
+            }
+            // the Wings in a fight pulled in at least the default's (16 px off the cluster)
+            return out.copy(wings = out.wings.copy(spread = minOf(out.wings.spread, s.wings.spread)))
+        }
+        return Doc(tab(d.home, shipped.home), tab(d.combat, shipped.combat))
+    }
 
     /**
      * A SAVED LAYOUT MOVED ONTO THE VISION, ONCE, NO PROMPT (the user, 2026-12-01: "no prompt needed we just need to find a good default"):
