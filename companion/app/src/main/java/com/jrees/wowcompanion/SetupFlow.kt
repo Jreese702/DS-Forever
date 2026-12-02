@@ -192,8 +192,9 @@ object SetupFlow {
     fun indoorDoneRow(line: String): String = "$INDOOR_DONE: " + line.removePrefix("Finished: ").removePrefix("Finished")
         .trimStart(':', ' ').ifEmpty { "ready" }
     const val INDOOR_DONE = "Indoor maps finished"
-    /** the indoor maps' row while they build or wait (terse: these words alone; es / fr in the app's i18n) */
-    const val INDOOR_ROW = "Indoor maps (optional)"
+    /** the indoor maps' row while they build or wait (terse: these words alone; es / fr in the app's i18n). Issue 649 (the owner's
+     *  ruling, 2026-12-02: "Keep the grey, add 'plays fine without it'"): a grey row beside "Ready" read as blocked */
+    const val INDOOR_ROW = "Indoor maps (optional, plays fine without it)"
 
     /** the "DS Forever vX is out" pop-up holds Play until Update or Later (board b-update-blocks-play) */
     /**
@@ -299,7 +300,7 @@ object SetupFlow {
                     else -> null
                 }
             }
-            l.startsWith("Installing add-ons") -> fraction(l) ?: BAR_MOVING
+            addonsMoving(l) -> fraction(l) ?: BAR_MOVING
             l.startsWith("Game art:") -> if (i.art == Art.RUNNING) (i.artPercent / 100f).coerceIn(0f, 1f) else null
             l.startsWith("Client build:") -> if (i.updating) fraction(i.busy) ?: BAR_MOVING else null
             l.startsWith("DS Forever") -> i.busy?.takeIf { it.startsWith("Downloading the update") }?.let { fraction(it) }
@@ -311,6 +312,9 @@ object SetupFlow {
             else -> null
         }
     }
+
+    /** a third-party package going in: "Installing add-ons..." or (issue 648: an older version in) "Updating add-ons..." */
+    fun addonsMoving(l: String): Boolean = l.startsWith("Installing add-ons") || l.startsWith("Updating add-ons")
 
     /** "42%" -> 0.42, "(3/10)" or "300 / 1000" -> its share; null = no amount in [s] */
     fun fraction(s: String?): Float? {
@@ -507,7 +511,7 @@ object SetupFlow {
         // 1545 (the user: "Why does the screen show addons complete while downloading addons?"): a package unpacking in the background
         // step, or a third-party add-on still on its way, is the row (all its words, its bar under it, never the tick); "installed"
         // only once every add-on wanted is in. The downloads never hold Play (canPlay / checksPass do not read them)
-        val installing = i.dependencies?.takeIf { it.startsWith("Installing add-ons") }
+        val installing = i.dependencies?.takeIf { addonsMoving(it) }
         add(i.addonsProblem?.let { Check(it + (i.dependencies?.let { d -> "; $d" } ?: ""), Mark.BAD) }
             ?: installing?.let { Check(it, Mark.WAIT, full = true) }
             ?: i.addonsGet?.let { Check(addonsGetRow(it, canPlay(i)), Mark.WAIT, full = true) }

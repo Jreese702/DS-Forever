@@ -93,6 +93,7 @@ class ThirdPartyAddonsTest {
         ThirdPartyAddons.renameDir = realRename; ThirdPartyAddons.fileRename = realFileRename; ThirdPartyAddons.settleMs = 5_000L
         ThirdPartyAddons.baseChoice = realBaseChoice; ThirdPartyAddons.setBaseChoice = realSetBaseChoice
         ThirdPartyAddons.noFetch = false
+        ThirdPartyAddons.awake = null; ThirdPartyAddons.bigMb = ThirdPartyAddons.BIG_MB
     }
     private val realBaseChoice = ThirdPartyAddons.baseChoice
     private val realSetBaseChoice = ThirdPartyAddons.setBaseChoice
@@ -1320,5 +1321,110 @@ class ThirdPartyAddonsTest {
         File(d, "ForeverControllerTweaks").mkdirs()
         File(d, "ForeverControllerTweaks/ForeverControllerTweaks.toc").writeText("## Interface: 16001\n## Version: 1.0\n")
         assertTrue(ThirdPartyAddons.verify(a, "core", a.core, d)!!.contains("ForeverControllerTweaks"))
+    }
+
+    // ---------------------------------------------------------------- issue 648 ("keeps reinstalling at app launch")
+
+    /** the CPU kept on while a big package unpacks: each on and off, in order */
+    private class FakeAwake : ThirdPartyAddons.Awake {
+        val calls = ArrayList<String>()
+        override fun on(timeoutMs: Long) { calls += "on $timeoutMs" }
+        override fun off() { calls += "off" }
+    }
+
+    @Test fun anUpdateSaysItIsOneTimeWithItsSize() {
+        assertEquals("Installing add-ons: Spoken Quests 42%...", ThirdPartyAddons.installLine("Spoken Quests", 42))
+        assertEquals("Updating add-ons: Polestar...", ThirdPartyAddons.installLine("Polestar", 0, update = true, mb = 38))
+        assertEquals("Updating add-ons (one time, 1.5 GB): Spoken Quests 53%...",
+            ThirdPartyAddons.installLine("Spoken Quests", 53, update = true, mb = 1480))
+        assertEquals("Installing add-ons (one time, 1.5 GB): Spoken Quests...",
+            ThirdPartyAddons.installLine("Spoken Quests", 100, update = false, mb = 1480))
+        // the start screen's line and row: still the add-ons row with its bar (the percent), "Keep DS Forever open" after it
+        val l = ThirdPartyAddons.backgroundLine(ThirdPartyAddons.installLine("Spoken Quests", 53, true, 1480))!!
+        assertEquals("Updating add-ons (one time, 1.5 GB): Spoken Quests 53%... Keep DS Forever open", l)
+        val i = SetupFlow.Inputs(path = "/g", folderFound = true, loginSaved = true, art = SetupFlow.Art.READY, addonsInstalled = true, dependencies = l)
+        val row = SetupFlow.checks(i).first { SetupFlow.addonsMoving(it.label) }
+        assertEquals(l, row.label)
+        assertEquals(SetupFlow.Mark.WAIT, row.mark)
+        assertEquals(0.53f, SetupFlow.bar(row, i)!!, 1e-4f)
+        assertEquals("one stage in the start-up trace", StartupTrace.busyKey(ThirdPartyAddons.installLine("Spoken Quests", 7, true, 1480)),
+            StartupTrace.busyKey(ThirdPartyAddons.installLine("Spoken Quests", 93, true, 1480)))
+        assertNull(ThirdPartyAddons.backgroundLine("Removing add-ons: Test..."))
+    }
+
+    @Test fun aBigUpdateSaysSoAndKeepsTheCpuOnWhileItUnpacks() {
+        val b = installedThenRepinned()
+        val awake = FakeAwake(); ThirdPartyAddons.awake = awake; ThirdPartyAddons.bigMb = 1      // the test's package is "big"
+        val steps = ArrayList<String>()
+        Thread.sleep(1100)                                              // a new backup stamp
+        val line = ThirdPartyAddons.applyAtStart(game) { steps.add(it) }
+        assertTrue(line, line.contains("Test 1.1 installed"))
+        assertTrue(steps.toString(), steps.isNotEmpty() && steps.all { !it.startsWith("Installing add-ons") })
+        assertTrue(steps.toString(), steps.any { it.startsWith("Updating add-ons (one time, 1 MB): Test") })
+        assertEquals("on for the unpack, off after it", listOf("on ${ThirdPartyAddons.AWAKE_MS}", "off"), awake.calls)
+        assertTrue(ThirdPartyAddons.coreInstalled(b))
+        // in: nothing more to do, and no keep-alive at the next start
+        ThirdPartyAddons.applyAtStart(game)
+        assertEquals(2, awake.calls.size)
+    }
+
+    @Test fun aSmallPackageNeverHoldsTheCpu() {
+        downloaded()
+        val awake = FakeAwake(); ThirdPartyAddons.awake = awake
+        val line = ThirdPartyAddons.applyAtStart(game)
+        assertTrue(line, line.contains("Test 1.0 installed"))
+        assertTrue(awake.calls.toString(), awake.calls.isEmpty())
+    }
+
+    /** the app closed part-way again: the next start goes on with the kept download and the staged files, the CPU on meanwhile */
+    @Test fun aCutShortUnpackGoesOnWithoutDownloadingAgain() {
+        val a = downloaded()
+        val got = served
+        val st = File(staging, "t-core")
+        File(st, "TestA").mkdirs()
+        File(st, ThirdPartyAddons.UNPACKING).writeText(ThirdPartyAddons.sig(a.core))
+        File(st, "TestA/TestA.toc").writeText("## Version: 1.0\n")
+        val awake = FakeAwake(); ThirdPartyAddons.awake = awake; ThirdPartyAddons.bigMb = 1
+        val report = ThirdPartyAddons.reportLines(game).single()
+        assertTrue(report, report.startsWith("Third-party Test: in none, pin t/v1.0") && report.contains("wanted, due") &&
+            report.contains("download downloaded") && report.contains("staging cut short") && report.contains("failed no"))
+        val line = ThirdPartyAddons.applyAtStart(game)
+        assertTrue(line, line.contains("Test 1.0 installed"))
+        assertEquals("nothing downloaded again", got, served)
+        assertEquals(listOf("on ${ThirdPartyAddons.AWAKE_MS}", "off"), awake.calls)
+    }
+
+    @Test fun theReportHasALinePerPackage() {
+        val a = addon(zipBytes); ThirdPartyAddons.ALL = listOf(a)
+        assertEquals(listOf("Third-party add-ons: none wanted or in"), ThirdPartyAddons.reportLines(game))
+        choices["t.core"] = true
+        val part = File(tmp, "private/dl/Test-1.0.zip.part"); part.parentFile.mkdirs()
+        part.writeBytes(zipBytes.copyOfRange(0, zipBytes.size / 2))
+        ThirdPartyAddons.noFetch = true
+        val dl = ThirdPartyAddons.reportLines(game).single()
+        assertTrue(dl, dl.contains("download downloading ${(zipBytes.size / 2) * 100 / zipBytes.size}%") && dl.contains("staging none"))
+        ThirdPartyAddons.noFetch = false
+        part.delete()
+        ThirdPartyAddons.fetchNow(a, "core"); ThirdPartyAddons.applyAtStart(game)
+        val done = ThirdPartyAddons.reportLines(game).single()
+        assertTrue(done, done.contains("in t/v1.0, pin t/v1.0") && done.contains("current; download done; staging none; failed no; row: Installed"))
+        assertTrue(ThirdPartyAddons.reportLines(null).single().contains("staging (no game folder)"))
+    }
+
+    @Test fun theUpdateWordsAreTranslated() {
+        val dir = listOf("../companion/app/src/main/assets/companion/i18n", "companion/app/src/main/assets/companion/i18n").map { File(it) }.first { it.isDirectory }
+        val words = listOf(
+            ThirdPartyAddons.backgroundLine(ThirdPartyAddons.installLine("Spoken Quests", 42, true, 1480))!!,
+            ThirdPartyAddons.backgroundLine(ThirdPartyAddons.installLine("Spoken Quests", 0, false, 1480))!!,
+            ThirdPartyAddons.backgroundLine(ThirdPartyAddons.installLine("Polestar", 42, true, 38))!!)
+        try {
+            for (l in listOf("es", "fr")) {
+                val b = File(dir, "$l.json").readBytes()
+                assertEquals("$l.json stays CRLF", b.count { it == '\n'.code.toByte() }, Regex("\r\n").findAll(String(b, Charsets.UTF_8)).count())
+                Tr.load(l, String(b, Charsets.UTF_8))
+                for (w in words) Tr.t(w, l).let { t -> assertTrue("$l: $w -> $t", t != w && t.contains("1.5 GB") == w.contains("1.5 GB")) }
+            }
+            assertEquals("Actualizando accesorios (una sola vez, 1.5 GB): Spoken Quests 42%... Mantén DS Forever abierto", Tr.t(words[0], "es"))
+        } finally { Tr.load("es", "{}"); Tr.load("fr", "{}") }
     }
 }

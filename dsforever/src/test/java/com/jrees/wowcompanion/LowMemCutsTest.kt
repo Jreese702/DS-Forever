@@ -206,6 +206,6 @@ class LowMemCutsTest {
         // 2026-11-24 (the user: "build on the first screen if people wait there"): it builds on the start screen too - the row no
         // longer says it waits for the game to close
         assertFalse(flow.contains("builds while the game is closed"))
-        assertTrue(flow.contains("const val INDOOR_ROW = \"Indoor maps (optional)\""))
+        assertTrue(flow.contains("const val INDOOR_ROW = \"Indoor maps (optional, plays fine without it)\""))   // issue 649: the owner's words
     }
 }

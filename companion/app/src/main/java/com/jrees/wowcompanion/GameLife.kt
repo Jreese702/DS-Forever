@@ -66,7 +66,23 @@ object GameLife {
         // issue triage 2026-11-14 (the 1.0.29 - 1.0.31 low-memory cluster; the user: "yes on the triage things"): the game is about to
         // take gigabytes; DS Forever lets go of what is not on show and collects first (nothing when the watch is not running)
         MemWatch.relieve("game start")
+        tell("started")
     }
+
+    /**
+     * ISSUE 649 (the bottom screen stayed on "Loading your character" for ~90 min after the game closed during the character's load):
+     * who waits on the game (the bottom screen's first-time D-pad prompt) hears its start, its end and its screen going. [lastEvent] says
+     * which ("started", "ended", "screen gone"); a listener may run on any thread. Returns its removal (HostEnds).
+     */
+    fun onLife(fn: () -> Unit): () -> Unit { lifeListeners.add(fn); return { lifeListeners.remove(fn) } }
+    private val lifeListeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+    /** the last life event told ([onLife]); "" = none in this process */
+    @Volatile var lastEvent = ""
+        private set
+    private fun tell(what: String) { lastEvent = what; for (l in lifeListeners) runCatching { l() } }
+
+    /** the launcher's game screen went (DsForeverScreen.detachGame, not a configuration relaunch): a backstop for a missed [ended] */
+    fun screenGone() = tell("screen gone")
 
     /** 1.0.19: the game has reached the world and not ended (the LB picture only then: the user, "The LB menu is also appearing in the app
      *  startup screen before the game starts") */
@@ -189,6 +205,7 @@ object GameLife {
             GuestOutput.lastQuickExit = "status $status after $ran ms ($quickExits in a row, $at):\n" + GuestOutput.block(lines, before)
         }
         note = if (abnormal(status, by)) (if (quick) quickNoteText(status) else noteText(status, ran)) else null
+        tell("ended")
     }
 
     /** #577: a run that closed within this long, with an error and not by us, closed as it started (the client never ran) */
