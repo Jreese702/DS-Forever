@@ -5290,7 +5290,11 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 interactView.ack(msg)
             }
             "dialogs" -> dialogView.update(msg, current)
-            "fsg" -> if (current) SmartGraphicsMenu.onDoc(msg)             // hub90: Smart Graphics' state (Settings > Performance)
+            "fsg" -> if (current && SmartGraphicsMenu.onDoc(msg)) {          // hub90: Smart Graphics' state (Settings > Performance)
+                // feat/fsg-smart-default (test builds only): smart mode on once, out of a fight, while the game is live
+                SmartGraphicsMenu.doc?.let { d -> SmartGraphicsDefault.onDoc(d, GameInput.live(System.currentTimeMillis()),
+                    !::homeView.isInitialized || homeView.fightShown(), SystemClock.elapsedRealtime()) }
+            }
             "mirror" -> if (current) MirrorTimers.Live.onDoc(msg)          // hub81: the breath bar (Home's layer, the edges, single mode's windows)
             "dialogack" -> dialogView.ack(msg, current)
             // b-release-spirit: the dialogs' tap row could not be had (the tap pad has no row left): every dialog button would tap nothing
