@@ -88,3 +88,62 @@ JNIEXPORT jint JNICALL Java_com_jrees_wowcompanion_NativeHeap_pageOutSignalGame(
     si.si_value.sival_int = 0x44534647;   /* PO_MAGIC_GAME */
     return syscall(__NR_rt_tgsigqueueinfo, (pid_t) pid, (pid_t) tid, SIGURG, &si) == 0 ? 0 : -errno;
 }
+
+/*
+ * DS FOREVER'S OWN FILES' CLEAN CACHE DROPPED (test build 1554, the user's pick 2026-12-02 "Drop our file cache"; FileCacheDrop.kt,
+ * its own background thread): one file of DS Forever's own (the Wine / Proton rootfs, the drivers and DXVK, the game's executable and
+ * DLLs - never the game's data archives) opened READ-ONLY, its clean page cache handed back with posix_fadvise(POSIX_FADV_DONTNEED).
+ * The kernel drops only clean, unmapped, unlocked pages: whatever a process has mapped or is writing stays. No root, no system
+ * setting. The cache before and after is counted with mincore(2) on a read-only mapping that is never touched (it faults nothing in).
+ * Answer: {rc (0 = done, else -errno), size bytes, cached bytes before, cached bytes after (-1 = not counted)}; null = no memory.
+ */
+#include <fcntl.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+
+#define DSF_FC_COUNT_MAX ((off_t) 1 << 30)      /* files over 1 GiB are not counted (still dropped) */
+
+static long dsf_fc_cached(void *map, size_t len, size_t page, unsigned char *vec) {
+    if (mincore(map, len, vec) != 0) return -1;
+    size_t n = (len + page - 1) / page; long c = 0;
+    for (size_t i = 0; i < n; i++) c += vec[i] & 1;
+    return c;
+}
+
+JNIEXPORT jlongArray JNICALL Java_com_jrees_wowcompanion_NativeHeap_dropFileCache(JNIEnv *env, jclass cls, jstring jpath) {
+    (void) cls;
+    jlong v[4] = { -EINVAL, -1, -1, -1 };
+    const char *path = jpath ? (*env)->GetStringUTFChars(env, jpath, 0) : 0;
+    if (path) {
+        int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+        (*env)->ReleaseStringUTFChars(env, jpath, path);
+        if (fd < 0) v[0] = -errno;
+        else {
+            struct stat sb;
+            if (fstat(fd, &sb) != 0 || !S_ISREG(sb.st_mode)) v[0] = -EINVAL;
+            else {
+                size_t page = (size_t) sysconf(_SC_PAGESIZE);
+                v[1] = (jlong) sb.st_size;
+                void *map = MAP_FAILED; unsigned char *vec = 0; size_t len = 0;
+                if (sb.st_size > 0 && sb.st_size <= DSF_FC_COUNT_MAX) {
+                    len = (size_t) sb.st_size;
+                    vec = malloc((len + page - 1) / page);
+                    if (vec) map = mmap(0, len, PROT_READ, MAP_SHARED, fd, 0);
+                }
+                long before = map != MAP_FAILED ? dsf_fc_cached(map, len, page, vec) : -1;
+                int rc = posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
+                long after = map != MAP_FAILED ? dsf_fc_cached(map, len, page, vec) : -1;
+                if (map != MAP_FAILED) munmap(map, len);
+                free(vec);
+                v[0] = -rc;
+                v[2] = before < 0 ? -1 : (jlong) before * (jlong) page;
+                v[3] = after < 0 ? -1 : (jlong) after * (jlong) page;
+            }
+            close(fd);
+        }
+    }
+    jlongArray out = (*env)->NewLongArray(env, 4);
+    if (out) (*env)->SetLongArrayRegion(env, out, 0, 4, v);
+    return out;
+}
