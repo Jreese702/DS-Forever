@@ -119,8 +119,9 @@ object ResetPlan {
             "holdN"),                                                       // m194: the add-on's copy of Settings' Hold time (the app re-sends it)
         DB to setOf("pqol", "pskip", "pkeep", "npEnemies", "npFriends", "npFriendsOff", "npFriendsSet", "routeWp", "chatTop", "compassCal",
             "compassCam", "layV", "prdYv", "prdCurve", "camProbe", "calProbe", "qtDefaults", "chatStyleSet2", "cursorSoftSet",
-            "realmOf", "realmFixBak", "who"),     // Safety k6: the realms each name was seen with, and the orphan keys' fold backups;
+            "realmOf", "realmFixBak", "who",      // Safety k6: the realms each name was seen with, and the orphan keys' fold backups;
                                                   // k10: each character's GUID record (which key its settings live under)
+            "fsgCity"),                           // Hub hub90: test builds' saved Smart Graphics city profiles (collected for a pack)
     )
 
     /** a character key as the add-on writes it ("Name-Realm"; [CharKey]: never a partial "Name-?" / "Name-_" one) */

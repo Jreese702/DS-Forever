@@ -1,0 +1,248 @@
+package com.jrees.wowcompanion
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/**
+ * SMART GRAPHICS' MENU IN SETTINGS > PERFORMANCE, off-device (the user, 2026-12-02: "we need to build menus for this into our addon. the
+ * main one for now is enabling the smart mode, setting a FPS target and render scale minimum"; the picks: a block in Performance shown
+ * only while the add-on is installed and on, "Find my best settings" and "Save as city profile" in test builds only): the room built as
+ * the host builds it, the tile hidden without the add-on, its band's lines from the add-on's "fsg" document (the game's values), the
+ * steppers' presses as the fourth page's taps and clamped at their bounds, the test-only lines absent in a release build, the
+ * controller's walk into the band.
+ *
+ * With FSG_SHOTS_DIR set it renders the tab (perf_fsg.png: the tab with the band open in a test build; fsg_*.png the others).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class SmartGraphicsShotsTest {
+    private val app get() = RuntimeEnvironment.getApplication()
+    private var n = 0
+    private val W = 1240
+    private val H = 1080 - Strip.HEIGHT
+    private val sent = ArrayList<List<Pair<String, Int>>>()
+
+    private fun art(root: String? = System.getenv("THEME_ART_ROOT")) {
+        val f = ArtHarvest::class.java.getDeclaredField("rootDir"); f.isAccessible = true; f.set(null, root?.let { File(it) })
+        UiKit.root = UiKit.root
+    }
+
+    private fun room(): SettingsRoom {
+        Settings.init(app); SettingsTabs.init(app); FrameGen.init(app)
+        art()
+        val v = SettingsView(app) { }
+        v.gameRunning = { true }
+        return SettingsRoom(app, v) { null }.also { it.show(SettingsTabs.Tab.PERFORMANCE); lay(it) }
+    }
+
+    private val scratch by lazy { Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888) }
+    private fun lay(r: View) {
+        for (k in 0..2) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            r.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
+            r.layout(0, 0, W, H)
+            r.draw(Canvas(scratch))
+        }
+    }
+
+    private fun press(r: SettingsRoom, k: String) { r.pad.onPad(JSONObject().put("k", k).put("n", ++n)); lay(r) }
+    private fun hold(r: SettingsRoom) {
+        r.pad.enter(); r.show(SettingsTabs.Tab.PERFORMANCE, force = true)
+        r.pad.onGuestAck(JSONObject().put("op", "hold").put("ok", true)); lay(r)
+    }
+
+    private fun tap(v: View, x: Float, y: Float) {
+        val d = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, x, y, 0); v.dispatchTouchEvent(d); d.recycle()
+        val u = MotionEvent.obtain(0, 40, MotionEvent.ACTION_UP, x, y, 0); v.dispatchTouchEvent(u); u.recycle()
+    }
+
+    private fun open(r: SettingsRoom, id: String) {
+        val p = r.perf
+        if (p.openTile == id) return
+        val t = p.focusTargets()[p.tileIds().indexOf(id)]
+        tap(p, t.centerX(), t.centerY()); lay(r)
+    }
+
+    /** the open band's buttons by line key: their boxes in the part's coordinates (a button that cannot act is not a stop) */
+    private fun line(r: SettingsRoom, key: String): PerformanceTileModel.Line? = PerformanceTileModel.lines(PerformanceTileModel.SG, r.perf.state()).firstOrNull { it.key == key }
+
+    private fun bandButtons(r: SettingsRoom) = r.perf.focusTargets().drop(r.perf.tileIds().size)
+
+    private fun doc(on: Boolean = true, target: Int = 45, floor: Int = 70, fps: Int? = 52, scale: Int? = 72,
+                    cal: Int = 0, saved: Int = 0, installed: Boolean = true) {
+        val j = JSONObject().put("type", "fsg").put("v", "hub90").put("i", if (installed) 1 else 0).put("on", if (on) 1 else 0)
+            .put("t", target).put("f", floor).put("cal", cal).put("n", saved)
+        fps?.let { j.put("fps", it) }; scale?.let { j.put("rs", it) }
+        assertTrue(SmartGraphicsMenu.onDoc(j, SystemClock.uptimeMillis()))
+    }
+
+    @Before fun wire() {
+        SmartGraphicsMenu.reset()
+        SmartGraphicsMenu.send = { cells, _ -> sent += cells; true }
+        SmartGraphicsMenu.testOnly = { true }
+    }
+
+    @After fun forget() {
+        SmartGraphicsMenu.reset()
+        Tr.setChoice(app, "auto")
+    }
+
+    @Test fun hiddenWithoutTheAddOn() {
+        val r = room()
+        assertFalse("no document, not wanted: no tile", r.perf.tileIds().contains(PerformanceTileModel.SG))
+        doc(installed = false)
+        r.perf.requestLayout(); lay(r)
+        assertFalse("the game says it is not loaded: no tile", r.perf.tileIds().contains(PerformanceTileModel.SG))
+        doc()
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(); r.perf.requestLayout(); lay(r)
+        assertEquals("loaded: the tile after Stream settings", PerformanceTileModel.SG, r.perf.tileIds().last())
+        assertEquals("45 fps", PerformanceTileModel.value(PerformanceTileModel.SG, r.perf.state()))
+    }
+
+    @Test fun theBandShowsTheGamesValuesAndStepsClamp() {
+        doc(target = 45, floor = 70)
+        val r = room()
+        open(r, PerformanceTileModel.SG)
+        val s = r.perf.state()
+        val keys = PerformanceTileModel.lines(PerformanceTileModel.SG, s).map { it.key }
+        assertEquals(listOf(PerformanceTileModel.L_SG_MODE, PerformanceTileModel.L_SG_TARGET, PerformanceTileModel.L_SG_FLOOR,
+            PerformanceTileModel.L_SG_FIND, PerformanceTileModel.L_SG_SAVE), keys)
+        assertEquals("45 fps", line(r, PerformanceTileModel.L_SG_TARGET)!!.value)
+        assertEquals("70 %", line(r, PerformanceTileModel.L_SG_FLOOR)!!.value)
+        assertEquals(listOf("Now: 52 fps", "render 72 %"), PerformanceTileModel.statusParts(PerformanceTileModel.SG, s))
+        // ▶ on the FPS target: the fourth page's 30 and 50 in two digits
+        val targetLine = PerformanceTileModel.lines(PerformanceTileModel.SG, s).indexOfFirst { it.key == PerformanceTileModel.L_SG_TARGET }
+        val buttons = bandButtons(r)
+        // the band's stops in order: Smart mode On / Off, FPS target ◀ ▶, Lowest render ◀ ▶, Start, Save
+        assertEquals(8, buttons.size)
+        tap(r.perf, buttons[3].centerX(), buttons[3].centerY()); lay(r)
+        assertEquals(PadMapModel.fsgValueCells(PadMapModel.P4_FSG_TARGET, 50), sent.last())
+        assertTrue(targetLine >= 0)
+        // a second press before the add-on answered starts from the value on its way (55), not the document's 45
+        tap(r.perf, buttons[3].centerX(), buttons[3].centerY()); lay(r)
+        assertEquals(PadMapModel.fsgValueCells(PadMapModel.P4_FSG_TARGET, 55), sent.last())
+        // Smart mode Off
+        tap(r.perf, buttons[1].centerX(), buttons[1].centerY()); lay(r)
+        assertEquals(PadMapModel.fsgModeCells(false), sent.last())
+        // ◀ on Lowest render: 65
+        tap(r.perf, buttons[4].centerX(), buttons[4].centerY()); lay(r)
+        assertEquals(PadMapModel.fsgValueCells(PadMapModel.P4_FSG_FLOOR, 65), sent.last())
+        // at the bounds: the arrow past the end is no stop and does nothing
+        doc(target = 240, floor = 33)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(); lay(r)
+        assertEquals(setOf(1), line(r, PerformanceTileModel.L_SG_TARGET)!!.off)
+        assertEquals(setOf(0), line(r, PerformanceTileModel.L_SG_FLOOR)!!.off)
+        assertEquals(6, bandButtons(r).size)
+        // Start (test build): Find my best settings' start
+        val n0 = sent.size
+        val st = bandButtons(r)[4]
+        tap(r.perf, st.centerX(), st.centerY()); lay(r)
+        assertEquals(PadMapModel.fsgFindCells(0), sent.getOrNull(n0))
+    }
+
+    @Test fun releaseBuildsHaveNoTestLines() {
+        SmartGraphicsMenu.testOnly = { false }
+        doc()
+        val r = room()
+        open(r, PerformanceTileModel.SG)
+        assertEquals(listOf(PerformanceTileModel.L_SG_MODE, PerformanceTileModel.L_SG_TARGET, PerformanceTileModel.L_SG_FLOOR),
+            PerformanceTileModel.lines(PerformanceTileModel.SG, r.perf.state()).map { it.key })
+        assertFalse("no find even if asked", SmartGraphicsMenu.find(0))
+        assertFalse("no save even if asked", SmartGraphicsMenu.saveCity())
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun theControllerWalksIntoTheBand() {
+        doc()
+        val r = room(); hold(r)
+        r.perf.requestLayout(); lay(r)
+        assertNotNull(r.perf.tileBox(PerformanceTileModel.SG))
+        // the cursor onto the tile: down to the second row (Stream settings), right once (Smart Graphics)
+        var guard = 0
+        while (guard++ < 12 && r.perf.openTile == null) {
+            val f = r.pad.focusBox()
+            val sgNow = r.perf.focusTargets()[r.perf.tileIds().indexOf(PerformanceTileModel.SG)]
+            val sgAt = android.graphics.RectF(sgNow)
+            if (f != null && kotlin.math.abs(f.width() - sgAt.width()) < 1f && kotlin.math.abs(f.height() - sgAt.height()) < 1f &&
+                f.left > sgAt.left - 1f && guard > 3) { press(r, "PAD1"); break }
+            press(r, if (guard <= 3) "PADDDOWN" else "PADDRIGHT")
+        }
+        assertEquals("A on the tile opens its band", PerformanceTileModel.SG, r.perf.openTile)
+        press(r, "PADDDOWN")
+        val f = r.pad.focusBox()!!
+        assertTrue("Down: the cursor in the band's lines", f.height() < GameUiTiles.TILE_H)
+        press(r, "PAD2")                                             // B closes the band
+        press(r, "PAD2")
+        assertNull(r.perf.openTile)
+    }
+
+    @Test fun noLiveGameEveryButtonOff() {
+        SmartGraphicsMenu.set(SmartGraphicsMenu.parse(JSONObject().put("type", "fsg").put("i", 1).put("on", 1).put("t", 60).put("f", 75),
+            SystemClock.uptimeMillis() - SmartGraphicsMenu.STALE_MS - 1))
+        // a stale document: shown by the next start's rule only
+        val s = PerformanceTileModel.State(sg = PerformanceTileModel.Sg(SmartGraphicsMenu.doc, live = false, test = true))
+        val lines = PerformanceTileModel.lines(PerformanceTileModel.SG, s)
+        assertTrue(lines.all { l -> l.off.size == l.words.size })
+        assertEquals(listOf(PerformanceTileModel.SG_OFFLINE), PerformanceTileModel.statusParts(PerformanceTileModel.SG, s))
+    }
+
+    // ---------------------------------------------------------------- the renders (FSG_SHOTS_DIR)
+
+    @Test fun shots() {
+        val out = System.getenv("FSG_SHOTS_DIR")?.let { File(it) } ?: return
+        out.mkdirs()
+        fun save(v: View, name: String, h: Int) {
+            val b = Bitmap.createBitmap(W, h, Bitmap.Config.ARGB_8888)
+            val c = Canvas(b); c.drawColor(Theme.ink)
+            RoomGround.settings(c, android.graphics.RectF(0f, 0f, W.toFloat(), h.toFloat()))
+            v.draw(c)
+            File(out, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            b.recycle()
+        }
+        doc(on = true, target = 45, floor = 70, fps = 52, scale = 72, saved = 2)
+        val r = room(); hold(r)
+        r.perf.requestLayout(); lay(r)
+        save(r, "fsg_1_tab", H)
+        open(r, PerformanceTileModel.SG)
+        repeat(2) { lay(r) }
+        // the Performance tab's whole part with the band open (a page taller than the screen: the part drawn alone, its own height)
+        val p = r.perf
+        p.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        p.layout(0, 0, W, p.measuredHeight)
+        save(p, "perf_fsg", p.measuredHeight)
+        save(r, "fsg_2_band_room", H)
+        SmartGraphicsMenu.testOnly = { false }
+        p.requestLayout(); p.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        p.layout(0, 0, W, p.measuredHeight)
+        save(p, "fsg_3_band_release", p.measuredHeight)
+        SmartGraphicsMenu.testOnly = { true }
+        doc(on = true, target = 60, floor = 75, fps = 41, scale = 80, cal = 1)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        p.requestLayout(); p.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        p.layout(0, 0, W, p.measuredHeight)
+        save(p, "fsg_4_band_finding", p.measuredHeight)
+        Tr.setChoice(app, "es")
+        p.requestLayout(); p.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        p.layout(0, 0, W, p.measuredHeight)
+        save(p, "fsg_5_band_es", p.measuredHeight)
+    }
+}

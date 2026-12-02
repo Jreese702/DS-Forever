@@ -62,6 +62,7 @@ object PerformancePictures {
                 PerformanceTileModel.MEM -> memory(c, w, s.mapFull, ready)
                 PerformanceTileModel.INDOOR -> indoor(c, w, s.indoorOn, if (s.total > 0) s.ready / s.total.toFloat() else 0f, t)
                 PerformanceTileModel.STREAM -> stream(c, w)
+                PerformanceTileModel.SG -> smartGauge(c, w, s.sg?.doc)
             }
         }
         c.restoreToCount(save)
@@ -356,6 +357,52 @@ object PerformancePictures {
         }
         val p = UiKit.numberPaint(17f, Theme.text, shadow = false).apply { textAlign = Paint.Align.CENTER }
         c.drawText("${Math.round(done * 100)}%", ringX, H / 2f + 6f, p)
+    }
+
+    // ---------------------------------------------------------------- Smart Graphics
+
+    /**
+     * Smart Graphics: a speed dial from 0 to 120 fps - the green arc up to the FPS target, the needle at the game's frame rate (the
+     * target's own place with no reading), and under it the render scale's bar with the lowest render marked. Off: the dial grey
+     */
+    private fun smartGauge(c: Canvas, w: Float, d: SmartGraphicsMenu.Doc?) {
+        val on = d?.on == true
+        val cx = w / 2f
+        val cy = 70f
+        val rad = 46f
+        val box = RectF(cx - rad, cy - rad, cx + rad, cy + rad)
+        val target = (d?.target ?: 60).coerceIn(0, 120)
+        val fps = (d?.fps ?: target).coerceIn(0, 120)
+        pS.strokeWidth = 9f
+        pS.color = Color.rgb(46, 46, 50)
+        c.drawArc(box, 180f, 180f, false, pS)
+        pS.color = if (on) Theme.ok else Color.rgb(110, 110, 110)
+        c.drawArc(box, 180f, 180f * target / 120f, false, pS)
+        // the ticks every 20 fps
+        pS.strokeWidth = 2f
+        pS.color = Color.argb(160, 230, 220, 200)
+        for (i in 0..6) {
+            val a = Math.toRadians(180.0 + 30.0 * i)
+            val x0 = cx + (rad - 12f) * kotlin.math.cos(a).toFloat(); val y0 = cy + (rad - 12f) * kotlin.math.sin(a).toFloat()
+            val x1 = cx + (rad - 6f) * kotlin.math.cos(a).toFloat(); val y1 = cy + (rad - 6f) * kotlin.math.sin(a).toFloat()
+            c.drawLine(x0, y0, x1, y1, pS)
+        }
+        // the needle
+        val na = Math.toRadians(180.0 + 180.0 * fps / 120.0)
+        pS.strokeWidth = 3.4f
+        pS.color = Theme.gold
+        c.drawLine(cx, cy, cx + (rad - 10f) * kotlin.math.cos(na).toFloat(), cy + (rad - 10f) * kotlin.math.sin(na).toFloat(), pS)
+        pF.color = Theme.gold
+        c.drawCircle(cx, cy, 5f, pF)
+        // the render scale bar: the floor marked, the scale now filled
+        val bar = RectF(cx - rad - 20f, cy + 14f, cx + rad + 20f, cy + 24f)
+        pF.color = Color.rgb(40, 40, 44); c.drawRoundRect(bar, 4f, 4f, pF)
+        val scale = ((d?.scale ?: 100).coerceIn(0, 100)) / 100f
+        pF.color = withAlpha(Theme.gold, if (on) 0.75f else 0.35f)
+        c.drawRoundRect(RectF(bar.left, bar.top, bar.left + bar.width() * scale, bar.bottom), 4f, 4f, pF)
+        val fl = ((d?.floor ?: 75).coerceIn(0, 100)) / 100f
+        pS.strokeWidth = 2.4f; pS.color = HOT
+        c.drawLine(bar.left + bar.width() * fl, bar.top - 4f, bar.left + bar.width() * fl, bar.bottom + 4f, pS)
     }
 
     // ---------------------------------------------------------------- Stream settings

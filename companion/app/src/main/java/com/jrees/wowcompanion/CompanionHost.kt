@@ -694,6 +694,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         ends.own(HoldCast::onTicksWanted, null)
         ends.own(HoldCast::onBumpWanted, null)
         ends.add { for (r in sendRetries()) ui.removeCallbacks(r) }
+        // feat/fsg-menu (the user, 2026-12-02: Smart Graphics' menu): Settings > Performance's Smart Graphics presses go to the add-on as
+        // the fourth page's codes 29-33 (Book b94, Hub hub90); the sender back to none at this host's end
+        run { val me = java.lang.ref.WeakReference(this); SmartGraphicsMenu.send = { cells, what -> me.get()?.fsgSend(cells, what) ?: false } }
+        ends.own(SmartGraphicsMenu::send, null)
         bagsView = BagsView(this)
         // bags controller mode (bags session, AGENT_LOG 2026-09-28): the Bags room while the addon holds the controller
         bagsView.onController = { on, why -> onBagsController(on, why) }
@@ -3230,6 +3234,26 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         else ui.postDelayed(muAgain, MU_RETRY_MS)
     }
     private val MU_GAP_MS = 2500L
+
+    // ---- SMART GRAPHICS' MENU (feat/fsg-menu; SmartGraphicsMenu, Book b94's fourth-page codes 29-33): one press = one batch, never
+    // beside another page-3 / page-4 batch (one wait and one more try), only while the game is live; in fights too (no game action:
+    // Smart Graphics holds its own writes in a fight). The add-on's "fsg" document says the result back (the band shows only that)
+    private var fsgSentAt: Long? = null
+    private fun fsgSend(cells: List<Pair<String, Int>>, what: String, again: Boolean = true): Boolean {
+        if (sendsGone()) return false
+        val now = SystemClock.elapsedRealtime()
+        if (!GameInput.live(System.currentTimeMillis())) { Log.i(HomeView.TAG, "smart graphics: $what not sent (the game is not live)"); return false }
+        if (page3Busy(now, "fsg")) {
+            if (!again) { Log.i(HomeView.TAG, "smart graphics: $what not sent (another batch)"); return false }
+            val me = java.lang.ref.WeakReference(this)
+            ui.postDelayed({ me.get()?.fsgSend(cells, what, again = false) }, CAST_AFTER_TOP_MS)
+            return true
+        }
+        val sent = TapBridge.tapsSpaced(this, talentsPad ?: spellsPad, cells, SingleTop.GAP_MS)
+        Log.i(HomeView.TAG, "smart graphics: $what ${if (sent) "sent" else "not sent"}")
+        if (sent) fsgSentAt = now + cells.size * SingleTop.GAP_MS
+        return sent
+    }
     private val MU_RETRY_MS = 400L
 
     // ---- the add-on told the mode (SingleTop: Book b86's fourth page, PadMap m200's `ss`)
@@ -5261,6 +5285,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 interactView.ack(msg)
             }
             "dialogs" -> dialogView.update(msg, current)
+            "fsg" -> if (current) SmartGraphicsMenu.onDoc(msg)             // hub90: Smart Graphics' state (Settings > Performance)
             "mirror" -> if (current) MirrorTimers.Live.onDoc(msg)          // hub81: the breath bar (Home's layer, the edges, single mode's windows)
             "dialogack" -> dialogView.ack(msg, current)
             // b-release-spirit: the dialogs' tap row could not be had (the tap pad has no row left): every dialog button would tap nothing
@@ -7206,7 +7231,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
      *  sender reads this one guard (1531: the mirror / top / cast / swing checks never waited for the hold time's batch) */
     private fun page3Busy(now: Long, mine: String): Boolean =
         listOf("mirror" to mirrorSentAt, "top" to topSentAt, "cast" to castSentAt, "swing" to swingSentAt, "pv" to pvSentAt, "hold" to holdSentAt,
-            "ss" to ssSentAt, "bump" to bumpSentAt, "ricon" to riconSentAt, "wp" to wpSentAt, "mu" to muSentAt)
+            "ss" to ssSentAt, "bump" to bumpSentAt, "ricon" to riconSentAt, "wp" to wpSentAt, "mu" to muSentAt, "fsg" to fsgSentAt)
             .any { (k, t) -> k != mine && t != null && now - t < CAST_AFTER_TOP_MS }
 
     /** TopCombatBar.castWanted ("Cast bar in fights: Top screen" with In fights = Top screen) vs the add-on's `cc`: [topCheck]'s rules

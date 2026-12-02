@@ -35,6 +35,14 @@ object PerformanceTileModel {
     const val INDOOR = "indoor"
     /** Stream settings: the stream's quality band while streaming is set up; in Local its one-line page ([StreamHelpHost]), no band */
     const val STREAM = "stream"
+    /**
+     * SMART GRAPHICS (the user, 2026-12-02: "we need to build menus for this into our addon. the main one for now is enabling the smart
+     * mode, setting a FPS target and render scale minimum"; the pick: Settings > Performance, beside Frame limit and Render size, shown
+     * only while Forever Smart Graphics is installed and on, [State.sg]): smart mode, the FPS target, the lowest render scale and the
+     * live readout - the game's own values, from the add-on's "fsg" document ([SmartGraphicsMenu]); test builds add Find my best
+     * settings and Save as city profile
+     */
+    const val SG = "smart_graphics"
 
     /** a slot: [wide] spans two columns (the design's three wide tiles: Theme, Smart Y, Frame generation) */
     data class Slot(val id: String, val wide: Boolean = false)
@@ -44,15 +52,23 @@ object PerformanceTileModel {
     /** every slot: the first row, then Stream settings (the second row's first tile) */
     val ALL = SLOTS + Slot(STREAM)
 
-    /** the slots shown for [s]: every slot, always (the user's ruling 2026-11-17: Stream settings shows in Local too, dimmed) */
-    @Suppress("UNUSED_PARAMETER")
-    fun slots(s: State): List<Slot> = ALL
+    /** the slots shown for [s]: every slot, always (the user's ruling 2026-11-17: Stream settings shows in Local too, dimmed); Smart
+     *  Graphics after them while it is installed and on ([State.sg]) */
+    fun slots(s: State): List<Slot> = if (s.sg != null) ALL + Slot(SG) else ALL
 
     /** a tile whose A opens a page instead of a band: Stream settings in Local (its one-line page) */
     fun opensPage(id: String, s: State): Boolean = id == STREAM && !s.streamOn
 
     /** a tile's name (display: Tr.t by the drawer) */
-    val NAMES = mapOf(LIMIT to "Frame limit", FG to "Frame generation", MEM to "Memory", INDOOR to "Indoor maps", STREAM to "Stream settings")
+    val NAMES = mapOf(LIMIT to "Frame limit", FG to "Frame generation", MEM to "Memory", INDOOR to "Indoor maps", STREAM to "Stream settings",
+        SG to "Smart Graphics")
+
+    /**
+     * the Smart Graphics tile's state ([SG]): [doc] the add-on's last document (null = none yet), [live] it is fresh (the game runs, the
+     * add-on answered within SmartGraphicsMenu.STALE_MS: only then can a press reach it), [test] a test build (Find my best settings,
+     * Save as city profile), [refusal] the add-on's last refusal while it is new
+     */
+    data class Sg(val doc: SmartGraphicsMenu.Doc? = null, val live: Boolean = false, val test: Boolean = false, val refusal: String? = null)
 
     /** what the tiles show and their lines offer, read once per draw from FrameGen / Settings / the bake's status */
     data class State(
@@ -87,6 +103,8 @@ object PerformanceTileModel {
          * and the bands' status line says who is in charge
          */
         val smartGraphics: Boolean = false,
+        /** the Smart Graphics tile ([SG]); null = not shown (Forever Smart Graphics not installed, or switched off) */
+        val sg: Sg? = null,
         val streamOn: Boolean = false,
         /** the stream's settings now (SetupBridge.streamSettings), null = Local */
         val stream: Stream? = null,
@@ -117,6 +135,22 @@ object PerformanceTileModel {
     const val L_BUILD = "build"; const val L_DEFERRED = "deferred"; const val L_NOW = "buildnow"
     const val L_CODEC = "codec"; const val L_RES = "res"; const val L_FPS = "fps"; const val L_RATE = "rate"; const val L_SOUND = "sound"
     const val L_TOOLS = "tools"
+    const val L_SG_MODE = "sgmode"; const val L_SG_TARGET = "sgtarget"; const val L_SG_FLOOR = "sgfloor"
+    const val L_SG_FIND = "sgfind"; const val L_SG_SAVE = "sgsave"
+    /** the Smart Graphics lines (the band stacks them beside the picture) */
+    val SG_KEYS = setOf(L_SG_MODE, L_SG_TARGET, L_SG_FLOOR, L_SG_FIND, L_SG_SAVE)
+    /** a stepper's two buttons drawn as arrows (the band draws a triangle for these words: the body font has no arrow) */
+    const val ARROW_L = "\u25C0"
+    const val ARROW_R = "\u25B6"
+    private val ARROWS = listOf(ARROW_L, ARROW_R)
+    // the Smart Graphics lines' words (terse; es / fr in the app's i18n)
+    const val SG_MODE = "Smart mode"
+    const val SG_TARGET = "FPS target"
+    const val SG_FLOOR = "Lowest render"
+    const val SG_FIND = "Find my best settings"
+    const val SG_SAVE = "Save as city profile"
+    const val SG_OFFLINE = "Start the game to change it"
+    const val SG_FINDING = "Finding your best settings"
 
     private val ON_OFF = listOf("On", "Off")
     /** the Render size line's label (terse; es / fr in the app's i18n) */
@@ -191,7 +225,29 @@ object PerformanceTileModel {
             Line(L_TOOLS, null, null, listOf("Defaults", "Test connection"), -1, Kind.STEPPER,
                 off = if (st.test?.running == true) setOf(1) else emptySet()),
         ) } ?: emptyList()
+        SG -> s.sg?.let { sgLines(it) } ?: emptyList()
         else -> emptyList()
+    }
+
+    /** the Smart Graphics band: Smart mode, FPS target, Lowest render (the game's values; every button off until the add-on is live, a
+     *  stepper's at its bound); test builds: Find my best settings (Start, or Finish / Stop while it runs) and Save as city profile */
+    fun sgLines(g: Sg): List<Line> = buildList {
+        val d = g.doc
+        val dead = !g.live || d == null
+        val all2 = setOf(0, 1)
+        add(Line(L_SG_MODE, SG_MODE, null, ON_OFF, if (d == null) -1 else if (d.on) 0 else 1, Kind.CHOICE, off = if (dead) all2 else emptySet()))
+        add(Line(L_SG_TARGET, SG_TARGET, d?.let { "${it.target} fps" }, ARROWS, -1, Kind.STEPPER,
+            off = if (dead) all2 else setOfNotNull(0.takeIf { d!!.target <= SmartGraphicsMenu.TARGET_MIN }, 1.takeIf { d!!.target >= SmartGraphicsMenu.TARGET_MAX })))
+        add(Line(L_SG_FLOOR, SG_FLOOR, d?.let { "${it.floor} %" }, ARROWS, -1, Kind.STEPPER,
+            off = if (dead) all2 else setOfNotNull(0.takeIf { d!!.floor <= SmartGraphicsMenu.FLOOR_MIN }, 1.takeIf { d!!.floor >= SmartGraphicsMenu.FLOOR_MAX })))
+        if (g.test) {
+            val cal = d?.cal ?: SmartGraphicsMenu.Cal.NONE
+            if (cal == SmartGraphicsMenu.Cal.NONE) add(Line(L_SG_FIND, SG_FIND, null, listOf("Start"), -1, Kind.ACTION, off = if (dead) setOf(0) else emptySet()))
+            else add(Line(L_SG_FIND, SG_FIND, null, listOf("Finish", "Stop"), -1, Kind.STEPPER,
+                off = if (dead) all2 else if (cal == SmartGraphicsMenu.Cal.READY) emptySet() else setOf(0)))
+            add(Line(L_SG_SAVE, SG_SAVE, d?.takeIf { it.saved > 0 }?.let { "${it.saved} saved" }, listOf("Save"), -1, Kind.ACTION,
+                off = if (dead) setOf(0) else emptySet()))
+        }
     }
 
     /** the test's list under the stream band's lines: its rows, then the first failure's reason and fix (0 = no test this visit) */
@@ -215,6 +271,7 @@ object PerformanceTileModel {
         MEM -> when { s.lighter || s.lighterFixed -> "Lighter"; s.mapFull -> "Full map"; else -> "Zone map" }
         INDOOR -> when { !s.indoorOn -> "Off"; s.total > 0 -> "${s.ready} / ${s.total}"; else -> "On" }
         STREAM -> if (!s.streamOn) "Local" else s.stream?.q?.let { "${it.height}p ${it.fps}" } ?: "Open"
+        SG -> s.sg?.doc?.let { d -> if (d.on) "${d.target} fps" else "Off" } ?: "Installed"
         else -> ""
     }
 
@@ -229,7 +286,8 @@ object PerformanceTileModel {
     }
 
     /** the picture dimmed: the choice is Off (frame generation, the indoor build), Stream settings in Local (streaming not set up) */
-    fun dimmed(id: String, s: State): Boolean = when (id) { FG -> !s.generating; INDOOR -> !s.indoorOn; STREAM -> !s.streamOn; else -> false }
+    fun dimmed(id: String, s: State): Boolean = when (id) { FG -> !s.generating; INDOOR -> !s.indoorOn; STREAM -> !s.streamOn
+        SG -> s.sg?.doc?.on != true; else -> false }
 
     /** the band's one status line: state only (never an explanation) */
     fun status(id: String, s: State): String = when (id) {
@@ -256,7 +314,17 @@ object PerformanceTileModel {
         }
         INDOOR -> listOfNotNull(s.progress.takeIf { it.isNotEmpty() }, s.terrain).joinToString(" · ")
         STREAM -> streamStatus(s).joinToString(" · ")
+        SG -> sgStatus(s).joinToString(" · ")
         else -> ""
+    }
+
+    /** the Smart Graphics band's one line: a new refusal, Find my best settings at work, then the readout ("Now: 52 fps", "render 72 %":
+     *  the game's frame rate and RenderScale); the game not running: how to change it */
+    fun sgStatus(s: State): List<String> {
+        val g = s.sg ?: return emptyList()
+        val d = g.doc
+        if (!g.live || d == null) return listOf(SG_OFFLINE)
+        return listOfNotNull(g.refusal, SG_FINDING.takeIf { d.cal != SmartGraphicsMenu.Cal.NONE }) + SmartGraphicsMenu.readout(d)
     }
 
     /** the stream band's state: the 120 fps note, the Wi-Fi note above 50 Mbps, a change that reconnects the stream when the band
@@ -273,6 +341,7 @@ object PerformanceTileModel {
     fun statusParts(id: String, s: State): List<String> = when (id) {
         INDOOR -> listOfNotNull(s.progress.takeIf { it.isNotEmpty() }, s.terrain)
         STREAM -> streamStatus(s)
+        SG -> sgStatus(s)
         else -> listOf(status(id, s)).filter { it.isNotEmpty() }
     }
 
@@ -362,7 +431,8 @@ object PerformanceTileModel {
     fun band(left: Float, top: Float, width: Float, lines: List<Line>): GameUiTiles.Band {
         // #56 G1: Memory's five with the Video memory cap stack too (Frame generation's five keep Top's layout); 2026-11-23: and its
         // six with Compress idle memory
-        val b = if (lines.size == STACK || lines.size == STACK + 1 || (lines.size in STACK + 2..STACK + 3 && lines.any { it.key == L_VRAM }))
+        val b = if (lines.size == STACK || lines.size == STACK + 1 || (lines.size in STACK + 2..STACK + 3 && lines.any { it.key == L_VRAM }) ||
+            lines.any { it.key in SG_KEYS })
             stacked(left, top, width, lines)
             else GameUiTiles.band(left, top, width, lines.map { GameUiTiles.Line(it.key, it.words.size, it.label != null) })
         val out = b.lines.mapIndexed { i, lb ->
@@ -484,6 +554,7 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
         context.atHostEnd(FrameGen.onChange { main.post { refresh() } })
         context.atHostEnd(Settings.onChange { main.post { refresh() } })
         context.atHostEnd(SetupBridge.onStreamSettings { main.post { refresh() } })
+        context.atHostEnd(SmartGraphicsMenu.onChange { main.post { refresh() } })
     }
 
     /** the room hidden (another room, the tab folded away): the stream's band closes, so its change applies now and not at the next visit */
@@ -527,6 +598,7 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
             renderSize = Settings.renderSize,
             renderWaits = !sg && up && !restarting && RenderSize.needsRestart(RenderSize.launched, Settings.renderSize),
             smartGraphics = sg,
+            sg = sgTile(),
             fgWaits = FrameGen.showRestart(up, restarting, FrameGen.launched, FrameGen.current()),
             hasDll = FrameGen.hasDll(), fgOn = FrameGen.enabled, multiplier = FrameGen.multiplier, flow = FrameGen.flowScale,
             perfMode = FrameGen.performance, lastPick = FrameGen.lastPick,
@@ -542,6 +614,15 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
             streamOn = SetupBridge.streamSettings != null,
             stream = SetupBridge.streamSettings?.let { l -> val q = l.quality()
                 PerformanceTileModel.Stream(q, StreamQuality.offeredFps(l.can120(q.copy(fps = 120))), l.restartsOnClose(), l.tested()) })
+    }
+
+    /** the Smart Graphics tile now (null = not shown: Forever Smart Graphics not installed or switched off) */
+    private fun sgTile(): PerformanceTileModel.Sg? {
+        val now = SystemClock.uptimeMillis()
+        if (!runCatching { SmartGraphicsMenu.shown(now) }.getOrDefault(false)) return null
+        val live = SmartGraphicsMenu.fresh(now)
+        return PerformanceTileModel.Sg(live ?: SmartGraphicsMenu.doc, live != null, runCatching { SmartGraphicsMenu.testOnly() }.getOrDefault(false),
+            SmartGraphicsMenu.refusalNow(now))
     }
 
     /**
@@ -597,6 +678,8 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
     private fun refresh() {
         // the stream went (back to Local): its band with it
         if (selected == M.STREAM && SetupBridge.streamSettings == null) { closeSelection(); return }
+        // Smart Graphics went (removed, switched off in the game): its band with it
+        if (selected == M.SG && state().sg == null) { closeSelection(); return }
         if (shapeNow() != shape) requestLayout()
         invalidate()
     }
@@ -710,6 +793,12 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
             M.L_DEFERRED -> deferredOpen = !deferredOpen
             M.L_NOW -> if (IndoorSchedulerStep.armed) IndoorSchedulerStep.stopBuildNow() else IndoorSchedulerStep.buildNow(context)
             M.L_CODEC, M.L_RES, M.L_FPS, M.L_RATE, M.L_SOUND, M.L_TOOLS -> streamPress(line.key, k)
+            // Smart Graphics: the fourth page's taps to the add-on, which calls Smart Graphics' own functions (it writes the graphics)
+            M.L_SG_MODE -> SmartGraphicsMenu.setMode(k == 0)
+            M.L_SG_TARGET -> SmartGraphicsMenu.stepTargetBy(if (k == 0) -1 else 1)
+            M.L_SG_FLOOR -> SmartGraphicsMenu.stepFloorBy(if (k == 0) -1 else 1)
+            M.L_SG_FIND -> SmartGraphicsMenu.find(if (line.kind == PerformanceTileModel.Kind.ACTION) 0 else if (k == 0) 1 else 2)
+            M.L_SG_SAVE -> SmartGraphicsMenu.saveCity()
         }
     }
 
@@ -943,6 +1032,18 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
     private fun plate(c: Canvas, r: RectF, word: String, lit: Boolean, enabled: Boolean, size: Float) {
         UiKit.choice(c, r, "", lit, enabled)
         if (word.isEmpty()) return
+        // a stepper's arrow (Smart Graphics' FPS target, Lowest render): a drawn triangle in the word's colour
+        if (word == PerformanceTileModel.ARROW_L || word == PerformanceTileModel.ARROW_R) {
+            val h = minOf(r.height() * 0.34f, 22f)
+            val cx = r.centerX(); val cy = r.centerY() - 1f
+            val dir = if (word == PerformanceTileModel.ARROW_L) -1f else 1f
+            tilePath.reset()
+            tilePath.moveTo(cx + dir * h * 0.6f, cy); tilePath.lineTo(cx - dir * h * 0.5f, cy - h * 0.8f); tilePath.lineTo(cx - dir * h * 0.5f, cy + h * 0.8f)
+            tilePath.close()
+            pFill.color = if (!enabled) Theme.dim else Theme.textDim
+            c.drawPath(tilePath, pFill)
+            return
+        }
         val p = UiKit.bodyPaint(size, if (!enabled) Theme.dim else if (lit) Theme.btnLabel else Theme.textDim).apply { textAlign = Paint.Align.CENTER }
         val room = plateRoom(r)
         val cy = r.centerY() - 2f
