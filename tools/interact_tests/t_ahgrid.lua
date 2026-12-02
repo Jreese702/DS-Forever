@@ -169,8 +169,17 @@ AH.search.text, AH.search.min = "sword", "10"
 ACT.ahcat("2")
 d = build()
 chk("Reset has a cell and a stop", d.auction.act.reset ~= nil)
+-- i179 (the user 12-02: "on the AH I want the Y glyph to be tied to the search bar instead of the reset button"): Y = the search box
+-- (the same press as a finger on it: the keyboard on the word); nothing is reset
 padPress("PAD4", true, "frame"); padPress("PAD4", false, "frame")
-chk("Y = Reset: word, range, category gone", AH.search.text == "" and AH.search.min == "" and #AH.path == 0 and AH.results == nil)
+chk("Y = the search box: the keyboard opens on the word", N.kbd == "ahtext" and N.kbdText == "sword", tostring(N.kbd) .. " " .. tostring(N.kbdText))
+chk("... and nothing is reset (word, range, category kept)", AH.search.text == "sword" and AH.search.min == "10" and #AH.path == 1, #AH.path)
+padPress("PAD4", true, "frame"); padPress("PAD4", false, "frame")
+chk("Y again while the word is typed: the box stays open", N.kbd == "ahtext")
+N.kbdClose()
+-- Reset is still there: its cell (a touch) and A on it
+ACT.ahreset()
+chk("Reset (its own cell): word, range, category gone", AH.search.text == "" and AH.search.min == "" and #AH.path == 0 and AH.results == nil)
 
 -- tooltips: an item's listing by its own link; the item key with the required level; asked again while the data is missing
 AH.key = { itemID = 1234, itemLevel = 20, itemSuffix = 0 }
