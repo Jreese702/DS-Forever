@@ -184,5 +184,22 @@ namespace DsfDesktop.Tests
             A.True(AppController.StreamUiScaleFor(true, null) == null, "the Thor has none: the PC's own");
             A.Eq("0.64", AppController.StreamUiScaleFor(true, Thor("1", "0.64"))["uiScale"]);
         }
+
+        /// <summary>issue 647 (the owner's ruling 2026-12-02, "Thor's scale wins"): a game already open is never written to while it runs;
+        /// at a stream's start Desktop only tells the Thor when that game's Config.wtf is not at the Thor's scale</summary>
+        [Test]
+        public static void AnOpenGameIsToldNotWritten()
+        {
+            var pc = "SET locale \"enUS\"\r\nSET useUiScale \"1\"\r\nSET UISCALE \"0.7111\"\r\n";
+            A.True(WowConfig.UiScaleMatches(pc, Thor("1", "0.7111")), "the same, any spelling");
+            A.True(WowConfig.UiScaleMatches(pc.Replace("0.7111", "0.71110"), Thor("1", "0.7111")), "the same number");
+            A.False(WowConfig.UiScaleMatches(pc, Thor("1", "1")), "another scale");
+            A.False(WowConfig.UiScaleMatches(Cfg, Thor("1", "1")), "the PC's default (no lines) is not the Thor's");
+            A.True(WowConfig.UiScaleMatches(Cfg, null) && WowConfig.UiScaleMatches(Cfg, new Dictionary<string, string>()), "nothing to match");
+            A.True(AppController.OpenUiScaleNote(true, false), "open at another scale: the Thor is told");
+            A.False(AppController.OpenUiScaleNote(true, true), "open at the Thor's (Desktop started it for the stream): nothing said");
+            A.False(AppController.OpenUiScaleNote(false, false), "not open: the start writes it, as before");
+            A.True(AppController.UiScaleOpenLine.Length < 100 && !AppController.UiScaleOpenLine.Contains("\n"));
+        }
     }
 }

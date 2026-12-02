@@ -423,11 +423,16 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         return BridgeProtocol.GameAccount(ask = false, list = list)
     }
 
-    /** this Thor's own UI scale lines (Config.wtf's useUiScale / uiScale, values only in the log); null = none, the PC's stays */
+    /** the UI scale this Thor's game shows at its Render size (issue 647, the owner's ruling 2026-12-02 "Thor's scale wins":
+     *  GameConfigWtf.streamUiScale - its own slider, else the game's default at the Thor's lines, which is now sent too) */
     private fun thorUiScale(): Map<String, String>? {
-        val root = runCatching { com.jrees.wowcompanion.GameFiles.gameRoot(activity) }.getOrNull() ?: return null
-        val s = com.jrees.wowcompanion.GameConfigWtf.uiScale(root)
-        Log.i(TAG, "UI scale for the PC's stream: " + (s?.entries?.joinToString(", ") { "${it.key} ${it.value}" } ?: "none in Config.wtf (the PC's stays)"))
+        val root = runCatching { com.jrees.wowcompanion.GameFiles.gameRoot(activity) }.getOrNull()
+        val lines = runCatching { com.jrees.wowcompanion.Settings.init(activity); com.jrees.wowcompanion.Settings.renderSize }
+            .getOrDefault(com.jrees.wowcompanion.RenderSize.DEFAULT)
+        val own = root?.let { com.jrees.wowcompanion.GameConfigWtf.uiScale(it) }
+        val s = com.jrees.wowcompanion.GameConfigWtf.streamUiScale(root, lines)
+        Log.i(TAG, "UI scale for the PC's stream: " + (s?.entries?.joinToString(", ") { "${it.key} ${it.value}" } ?: "none (the PC's stays)") +
+            " (the Thor's ${lines}p, " + (own?.entries?.joinToString(", ") { "${it.key} ${it.value}" } ?: "the game's default") + ")")
         return s
     }
 
