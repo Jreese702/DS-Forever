@@ -269,23 +269,24 @@ object ThirdPartyAddons {
     /**
      * FOREVER SMART GRAPHICS (racha/forever-smart-graphics, MIT, by HouseLegend; CurseForge project 1812448; the owner, 2026-12-01: "I
      * want to try integrating this addon and seeing how it performs"): graphics settings that adjust themselves per place to a target
-     * FPS (profiles, Smart mode, Find my best settings). Pinned at the owner's pick, the PRERELEASE v1.1.0-beta.3 (GitHub's size and
-     * digest, rechecked from one download of the pinned zip; the review: C:/dsf-work/thirdparty-review/fsg-1.1.0b3/REVIEW.md): one
+     * FPS (profiles, Smart mode, Find my best settings). Pinned at the owner's pick, its plain release v1.1.0 (2026-12-02, "Review and
+     * pin 1.1.0"; was the prerelease v1.1.0-beta.3; GitHub's size and digest, rechecked from one download of the pinned zip; the
+     * reviews: C:/dsf-work/thirdparty-review/fsg-1.1.0b3/REVIEW.md and fsg-1.1.0/REVIEW.md, the diff against beta.3): one
      * folder, ForeverSmartGraphics (.toc Interface 16001). It writes the game's graphics CVars (hidden engine ones too), the Target FPS
      * switch and, with its FPS cap option, maxFPS / useMaxFPS; RenderScale up to 200 %; nothing in combat. DS Forever calls nothing in it
      * (no [Addon.needs]). TEST BUILDS ONLY ([Addon.testOnly]: the owner, "only in your test build, to measure it"). "IT TAKES OVER" (the
      * owner's pick): while it is in the game's AddOns and switched on, DS Forever's own frame limit, Render size and low-memory graphics
      * step aside ([SmartGraphics]); removed or switched off, they come back. Its release track is the plain releases (a newer plain
-     * 1.1.0 or later is a notice; the betas after the pin are not followed in the app: tools/check_addon_pins.py reports them).
+     * release is a notice; betas are never followed).
      */
     val SMART_GRAPHICS = Addon(
         id = "foreversmartgraphics", title = "Smart Graphics",
         what = "Graphics that adjust themselves to your target FPS, place by place",
-        by = "HouseLegend", license = "MIT", repo = "racha/forever-smart-graphics", version = "1.1.0-beta.3",
-        core = Pkg("v1.1.0-beta.3", "ForeverSmartGraphics-v1.1.0-beta.3.zip", 216_166L, "da3061c9e96e426b2348270a89e9c3805df9f665d8ffb71a688a10836eb68b1d",
+        by = "HouseLegend", license = "MIT", repo = "racha/forever-smart-graphics", version = "1.1.0",
+        core = Pkg("v1.1.0", "ForeverSmartGraphics-v1.1.0.zip", 220_654L, "c92a8a374c94d78d7aec61e018351fe27a5bfc626b2bb37bbd55984c1a8d7d7e",
             listOf("ForeverSmartGraphics"), follow = follow("v", "ForeverSmartGraphics-v")),
         space = Regex("""ForeverSmartGraphics"""), scan = listOf("ForeverSmartGraphics"), testOnly = true,
-        note = "A test add-on (beta). While it is installed and switched on it is in charge of the game's graphics: DS Forever's " +
+        note = "A test add-on. While it is installed and switched on it is in charge of the game's graphics: DS Forever's " +
             "frame limit, render size and low-memory graphics step aside. Type /fsg in the game to open it.")
 
     /** the registry as it ships (the off-device tests put [ALL] back to it) */

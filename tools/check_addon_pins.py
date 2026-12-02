@@ -18,7 +18,7 @@ GITHUB_TOKEN (optional) raises GitHub's limit of 60 calls an hour; it is only ev
 
 A CurseForge pin (QuestTrail: no release API) is listed as "pinned only".
 
-A PRERELEASE PIN (Forever Smart Graphics v1.1.0-beta.3, the owner's pick 2026-12-01): its version orders below the same plain version
+A PRERELEASE PIN (Forever Smart Graphics was pinned at v1.1.0-beta.3 2026-12-01 - 12-02, now its plain v1.1.0): its version orders below the same plain version
 (1.1.0 is newer than 1.1.0-beta.3, as ThirdPartyAddons.compareVersions); a newer plain release is NEWER as for any pin, and while
 none is out a newer prerelease on the same track (beta.4, 1.2.0-beta.1) is reported as NEWER PRERELEASE with its pin lines (the app
 itself only ever notices plain releases).

@@ -44,7 +44,7 @@ publisher's own release, pinned by tag, asset name, exact size and SHA-256 (GitH
 api.github.com; QuestTrail's from the downloaded file, CurseForge publishes none). The Polestar 0.4.3.1, Spoken
 3.13.2 (+ Quests 2.5.0 / Places 2.1.0 / Readables 2.3.0 / Bosses 1.0.0) and Manners 1.12.6 pins come from PR 628
 by divinesitcom and were rechecked against the GitHub API on 2026-11-29. Manners moved to v1.15.6 on 2026-11-30 (test 1548). Every pin is a plain release (no draft,
-no prerelease), except Forever Smart Graphics v1.1.0-beta.3 (test builds only), the owner's pick of a prerelease. The release-time helper `tools/check_addon_pins.py` lists each pinned add-on's newest upstream
+no prerelease); Forever Smart Graphics (test builds only) was the owner's pick of the prerelease v1.1.0-beta.3 until its plain v1.1.0 (2026-12-02). The release-time helper `tools/check_addon_pins.py` lists each pinned add-on's newest upstream
 release (version, size, digest, licence) against the pin.
 
 | Add-on | Version (tag) | Asset | Bytes | SHA-256 | Source | Licence |
@@ -57,7 +57,7 @@ release (version, size, digest, licence) against the pin.
 | Spoken Bosses (new, opt-in) | bosses-audio/v1.0.0 | SpokenBossesAudio-1.0.0.zip | 157,070,901 | 9d023d923bbf7894d0f92fec025ff99bbfb64cba42b86d1659874f422e1e71d6 | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
 | Manners (was v1.12.6) | v1.15.6 | Manners-v1.15.6.zip | 17,697,931 | e5179ac5e59591aaccaaf58f6197326828d37fc2c27702850b83525fd82fcbd7 | github.com/fpsacha/Manners releases (was CurseForge's CDN) | MIT (Sacha); bundled Ace3, LibStub, LibDataBroker, LibDBIcon, LibRangeCheck, LibSharedMedia (LGPL-2.1), listed in its THIRD-PARTY-NOTICES.md |
 | Forever Loot Sparkles (new, optional, off) | v2.1.0 | ForeverLootSparkles-v2.1.0-forever.zip | 27,113 | 84feef6c7096fce387880bad14c3ba8ede5b8882e4d90de076bd2287629d06af | github.com/svengabr/ForeverLootSparkles releases | GPL-3.0-or-later (Sven, "conoar" on CurseForge; LICENSE is the GPL-3.0 text) |
-| Forever Smart Graphics (new, TEST BUILDS ONLY) | v1.1.0-beta.3 (a GitHub prerelease) | ForeverSmartGraphics-v1.1.0-beta.3.zip | 216,166 | da3061c9e96e426b2348270a89e9c3805df9f665d8ffb71a688a10836eb68b1d | github.com/racha/forever-smart-graphics releases | MIT (HouseLegend) |
+| Forever Smart Graphics (TEST BUILDS ONLY; was v1.1.0-beta.3) | v1.1.0 | ForeverSmartGraphics-v1.1.0.zip | 220,654 | c92a8a374c94d78d7aec61e018351fe27a5bfc626b2bb37bbd55984c1a8d7d7e | github.com/racha/forever-smart-graphics releases | MIT (HouseLegend) |
 | QuestTrail (unchanged) | 3.2.1 | QuestTrail-3.2.1.zip | 7,656,314 | 3e1c72b7a159d2d895d8bee46c059d49c02fe0d54e3098b4abe5342fd98ad8b2 | CurseForge file CDN, file 9234965 | MIT (Krom) |
 
 Forever Loot Sparkles (added 2026-11-30; CurseForge project 1729017, its .toc's X-Curse-Project-ID; the repo's README
@@ -69,12 +69,14 @@ newer on purpose: 1.2.0 - 1.3.1 changed the soft-target / interact-key settings 
 
 Forever Smart Graphics (added 2026-12-01; CurseForge project 1812448, its .toc's X-Curse-Project-ID; by HouseLegend, MIT):
 installed for everyone ONLY in a test build (an APK built with `tools/build_release.py --test-build`, BuildConfig.TEST_BUILD);
-a release build never installs it by itself. The owner pinned the prerelease v1.1.0-beta.3 to measure it. It writes the
+a release build never installs it by itself. The owner pinned the prerelease v1.1.0-beta.3 to measure it, then its plain
+release v1.1.0 (2026-12-02, "Review and pin 1.1.0"). It writes the
 game's graphics CVars (hidden engine ones too), the Target FPS switch and, with its FPS cap option, maxFPS / useMaxFPS
 (render scale up to 200 %; never in combat); it sends nothing off the device. While it is installed and switched on, DS
 Forever's own frame limit, render size and low-memory graphics step aside; removed or switched off, they come back. The
 SHA-256 is GitHub's digest and was recomputed from one download of the pinned zip (the review of its Lua:
-C:/dsf-work/thirdparty-review/fsg-1.1.0b3/REVIEW.md on the build PC).
+C:/dsf-work/thirdparty-review/fsg-1.1.0b3/REVIEW.md, and of 1.1.0 against it:
+C:/dsf-work/thirdparty-review/fsg-1.1.0/REVIEW.md, on the build PC).
 
 ## Browser login helper (wow-session-bridge.exe), 2026-11-18
 

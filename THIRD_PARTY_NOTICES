@@ -554,10 +554,10 @@ goes into the game's AddOns with it. DS Forever Desktop takes the same pin on th
 
 ## Forever Smart Graphics (test-build add-on, 2026-12-01)
 
-Forever Smart Graphics v1.1.0-beta.3 (github.com/racha/forever-smart-graphics; by HouseLegend, CurseForge project
+Forever Smart Graphics v1.1.0 (github.com/racha/forever-smart-graphics; by HouseLegend, CurseForge project
 1812448; MIT) is installed for everyone only in DS Forever test builds, to measure it; a release build never installs
-it by itself. It is not part of DS Forever and is not in the APK: the app downloads ForeverSmartGraphics-v1.1.0-beta.3.zip
-(216,166 bytes, SHA-256 da3061c9e96e426b2348270a89e9c3805df9f665d8ffb71a688a10836eb68b1d) from the project's own
+it by itself. It is not part of DS Forever and is not in the APK: the app downloads ForeverSmartGraphics-v1.1.0.zip
+(220,654 bytes, SHA-256 c92a8a374c94d78d7aec61e018351fe27a5bfc626b2bb37bbd55984c1a8d7d7e) from the project's own
 release, and its LICENSE goes into the game's AddOns with it.
 
 The add-ons themselves (Polestar: GPL-3.0, fitzforge; Spoken: MIT, Rusty Key; Manners: MIT, Sacha, with the
