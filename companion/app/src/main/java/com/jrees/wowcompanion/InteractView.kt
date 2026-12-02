@@ -940,7 +940,11 @@ class InteractView(context: Context) : View(context) {
             }
             Kind.MAIL -> {
                 val ml = d.optJSONObject("mail")
-                for (l in arr(ml, "mails")) out.add(Entry("mail ${l.optInt("i")}", slotOf(l), l, K_MAIL))
+                // Interact i180: a letter's own cell (an older add-on), else the mailbox's low / high letter cell (MailRow)
+                val ma = ml?.optJSONObject("act")
+                val lo = ma?.let { slotOf(it, "rowLo") } ?: -1
+                val hi = ma?.let { slotOf(it, "rowHi") } ?: -1
+                for (l in arr(ml, "mails")) out.add(Entry("mail ${l.optInt("i")}", MailRow.cell(slotOf(l), lo, hi, l.optInt("i")), l, K_MAIL))
                 ml?.optJSONObject("open")?.let { o ->
                     val i = o.optInt("i")
                     for (it in arr(o, "items")) out.add(Entry("mailtake $i ${it.optInt("a")}", slotOf(it), it, K_MAIL))
@@ -1051,6 +1055,14 @@ class InteractView(context: Context) : View(context) {
             val au = doc?.optJSONObject("auction")
             val own = arr(au?.optJSONObject("item"), "rows").firstOrNull { "ahrow ${it.optInt("i")}" == cmd }?.let { slotOf(it) } ?: -1
             val p = AhList.press(cmd, own, au?.optJSONObject("act")?.let { slotOf(it, "list") } ?: -1)
+            if (p != null && p.cmd != cmd) { send(p.cmd, p.slot, pick = p.pick); return }
+        }
+        // Interact i180: a letter with no cell of its own is pressed on the mailbox's letter cell, its number first (MailRow)
+        if (kind == Kind.MAIL && cmd.startsWith("mail ")) {
+            val ml = doc?.optJSONObject("mail")
+            val own = arr(ml, "mails").firstOrNull { "mail ${it.optInt("i")}" == cmd }?.let { slotOf(it) } ?: -1
+            val ma = ml?.optJSONObject("act")
+            val p = MailRow.press(cmd, own, ma?.let { slotOf(it, "rowLo") } ?: -1, ma?.let { slotOf(it, "rowHi") } ?: -1)
             if (p != null && p.cmd != cmd) { send(p.cmd, p.slot, pick = p.pick); return }
         }
         val now = System.currentTimeMillis()
@@ -3028,7 +3040,7 @@ class InteractView(context: Context) : View(context) {
             if (hdr != null) {
                 val oe = entry("mail $showI")
                 val ob = RectF(bx - 250f, cy - 55f, bx, cy + 56f)
-                stripButton(c, ob, "Open", "go", oe != null && oe.slot >= 0, busy && pendingCmd == oe?.cmd, "rev_a")
+                stripButton(c, ob, "Open", "go", oe != null && oe.slot >= 0, busy && MailRow.waiting(pendingCmd, oe?.cmd), "rev_a")
                 goCmd = oe
             } else {
                 c.drawText(Tr.t("No mail"), w.left, w.top + 30f, UiKit.inkPaint(26f))

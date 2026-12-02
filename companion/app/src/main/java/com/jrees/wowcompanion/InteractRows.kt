@@ -12,6 +12,8 @@ object InteractRows {
         // Interact i179: the mailbox's tabs and Open All are reserved on isell for the session (right after a busy AH every iact column
         // was taken or resting: the user's "The mailbox open all button stays gray")
         "mailtab", "mailopenall" -> "isell"
+        // Interact i180: the letters' two shared cells (a letter's number by the iqty cell first: MailRow)
+        "mailrow" -> "isell"
         "lookbag", "ahfilter", "look" -> "ipick"
         "tradein" -> "ibuy"
         "tradeout", "tradepick" -> "isell"

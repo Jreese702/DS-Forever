@@ -75,22 +75,23 @@ class MailAhI179ShotsTest {
         InteractView::class.java.getDeclaredMethod("tap", Float::class.java, Float::class.java).apply { isAccessible = true }.invoke(v, r.centerX(), r.centerY())
     }
 
-    // ---- the mailbox: 40 letters from the auction house (won: an item; sold: money)
-    private fun mailDoc(cells: Boolean): JSONObject {
+    // ---- the mailbox: 50 letters from the auction house (won: an item; sold: money). [cells] = i179's reserved tab / Open All cells,
+    // [rows] = i180's two letter cells (rowLo / rowHi)
+    private fun mailDoc(cells: Boolean, rows: Boolean = cells, cur: String = "mail 1"): JSONObject {
         val mails = JSONArray()
-        for (i in 1..40) {
+        for (i in 1..50) {
             val won = i % 3 != 0
             mails.put(JSONObject().put("i", i).put("icon", 133).put("sender", "Stormwind Auction House")
                 .put("subject", if (won) "Auction won: Copper Ore" else "Auction successful: Linen Cloth").put("days", 29.9).put("cod", 0)
                 .apply { if (won) put("items", 1).put("money", 0) else put("money", 2500) })
-            // (no letter has its own ibuy cell in either: the AH's 40 results rest there for 30 s, t_mailopenall.lua "letters with a cell
-            // right after the AH: 0"; the letter's Open stays a controller A until then - i179 does not change that row)
+            // (no letter has its own ibuy cell: before i180 the AH's 40 results rested there for 30 s; from i180 none is asked)
         }
         val act = JSONObject()
         if (cells) act.put("tabInbox", 0).put("tabSend", 1).put("openall", 2)
+        if (rows) act.put("rowLo", 3).put("rowHi", 4)
         val ml = JSONObject().put("tab", "inbox").put("money", 5_000_000L).put("mails", mails).put("act", act)
-        return JSONObject().put("type", "interact").put("iv", if (cells) "i179" else "i178").put("mode", true).put("_gt", gameNow())
-            .put("mail", ml).put("act", JSONObject().put("close", 22)).put("nav", JSONObject().put("on", true).put("n", 1).put("cur", "mail 1"))
+        return JSONObject().put("type", "interact").put("iv", if (rows) "i180" else if (cells) "i179" else "i178").put("mode", true).put("_gt", gameNow())
+            .put("mail", ml).put("act", JSONObject().put("close", 22)).put("nav", JSONObject().put("on", true).put("n", 1).put("cur", cur))
             .put("pad", JSONObject())
     }
 
@@ -107,6 +108,26 @@ class MailAhI179ShotsTest {
         assertEquals("Preview: mailopenall", field(v, "noteText"))
         // the row it goes on (the add-on asks these three on isell)
         assertEquals("isell", InteractRows.of("mailopenall"))
+    }
+
+    private fun goSlot(v: InteractView): Int = field(v, "goCmd")?.let { e -> e.javaClass.getDeclaredField("slot").apply { isAccessible = true }.get(e) as Int } ?: -1
+
+    @Test fun aLettersOpenIsLitRightAfterTheAhAndEveryLetterOpens() {
+        // i179 (no letter cells, the AH's results resting on ibuy): the letter's Open grey for a finger
+        val before = drawn(mailDoc(cells = true, rows = false), "mail_letters_before.png")
+        assertTrue("i179 after the AH: the letter's Open has no cell", goSlot(before) < 0)
+        // i180: lit, pressed on the low letter cell with the letter's number first
+        val v = drawn(mailDoc(cells = true), "mail_letters_after.png")
+        assertEquals("letter 1's Open is on the shared low cell", 3, goSlot(v))
+        tapOn(v, "go")
+        assertEquals("Preview: mailrow lo", field(v, "noteText"))
+        // letter 45 (past the row's 40 columns): the high cell
+        val v45 = drawn(mailDoc(cells = true, cur = "mail 45"), "mail_letters_45.png")
+        assertEquals("letter 45's Open is on the shared high cell", 4, goSlot(v45))
+        tapOn(v45, "go")
+        assertEquals("Preview: mailrow hi", field(v45, "noteText"))
+        assertEquals(AhList.Press("mailrow hi", 4, 5), MailRow.press("mail 45", -1, 3, 4))
+        assertEquals("isell", InteractRows.of("mailrow lo"))
     }
 
     // ---- the auction house's Buy tab

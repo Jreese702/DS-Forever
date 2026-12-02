@@ -141,9 +141,7 @@ chk("the app's canAll is true for the auction mails (not the cause)", canAll)
 chk("Open All has its cell right after the AH (the app's button not grey)", ml.act and ml.act.openall ~= nil, ml.act and tostring(ml.act.openall))
 chk("the Inbox tab has its cell", ml.act and ml.act.tabInbox ~= nil)
 chk("the Send Mail tab has its cell", ml.act and ml.act.tabSend ~= nil)
-local withCell = 0
-for _, l in ipairs(ml.mails) do if l.slot then withCell = withCell + 1 end end
-out[#out + 1] = "INFO letters with a cell right after the AH: " .. withCell
+chk("i180: the letters' shared cells right after the AH too", ml.act.rowLo ~= nil and ml.act.rowHi ~= nil)
 -- Open All pressed: the add-on's paced takes start
 local okA, whyA = ACT.mailopenall()
 chk("Open All pressed: it starts", okA == true, whyA)
