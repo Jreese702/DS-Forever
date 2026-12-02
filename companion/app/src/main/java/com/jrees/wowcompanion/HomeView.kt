@@ -6325,6 +6325,17 @@ class HomeView(
     private var castLoanHalf = 0
     private var castLoan2Side: CastStripModel.Side? = null
 
+    /** round 2 (proposed): the cluster's page now - 1 = slots 1-4, 2 = slots 5-8 (the page tab / a swipe swaps it) */
+    var dockCastPage = 1
+        private set
+    fun dockCastPage(page: Int) {
+        dockCastPage = if (page == 2) 2 else 1
+        if (docked(castStrip) && SingleVision.round2) {
+            castStrip.splitHalf = dockCastPage
+            castStrip.side = if (dockCastPage == 2) CastStripModel.Side.RIGHT else CastStripModel.Side.LEFT
+        }
+    }
+
     /** the vision's clusters are gone in a fight now: Settings > Tap-to-cast bar > In combat (Hide / Stay; the user's pick 2026-12-01:
      *  "Follow the setting"), Bar in Party mode keeping them with Party mode on, as the bar's own rule (CastStripModel.hiddenIn) */
     fun dockCastHidden(): Boolean = CastStripModel.hiddenIn(HomeSettings.castBarCombat, fightShown(), castPartyKeep(), true)
@@ -6356,7 +6367,14 @@ class HomeView(
         if (quest != null) { dockLend(questPane, quest); questPane.translationZ = 0f }
         // the 1535 polish: the tap-to-cast bar (Home's own, its slots, scroll, cooldowns and fight rule) into the corner's window, as
         // one scrolling bar (LEFT: four in view) whatever Home's split; its touches its own (TapBridge on the add-on's castbar row)
-        if (cast != null && castR != null && SingleVision.on) {
+        if (cast != null && SingleVision.on && SingleVision.round2) {
+            // ROUND 2, PROPOSED (the user on 1552: "move the touch cast to the bottom right for all 8, except show 4 a bit bigger as
+            // squares and then make it swapable to get to the other 4"): ONE cluster, one page of 4 square slots ([dockCastPage])
+            if (!docked(castStrip)) { castLoanSide = castStrip.side; castLoanHalf = castStrip.splitHalf }
+            dockLend(castStrip, cast)
+            castStrip.splitHalf = dockCastPage; castStrip.side = if (dockCastPage == 2) CastStripModel.Side.RIGHT else CastStripModel.Side.LEFT
+            castStrip.grid = true; castStrip.glass = true; castStrip.roundSlots = false; castStrip.visibility = View.VISIBLE
+        } else if (cast != null && castR != null && SingleVision.on) {
             // THE VISION'S CORNER CLUSTERS (the user's pick 2026-12-01: "two 2x2 tap to cast cluster grids that is just the tap to cast bar
             // but instead its 2x2 buttons in the corners"): Home's two split halves (slots 1-4, 5-8), each a 2 x 2 grid on the glass -
             // the same cells, layers, cooldowns, shades and cast outline as the bar
@@ -6398,7 +6416,7 @@ class HomeView(
         chatPane.dockGround = false; partyView.dockGround = false; questPane.docked = false; questPane.dockFold = false
         castLoanSide?.let { castStrip.side = it; castStrip.splitHalf = castLoanHalf; castLoanSide = null }
         castLoan2Side?.let { castStrip2.splitHalf = 2; castStrip2.side = it; castLoan2Side = null }
-        for (st in strips) { st.grid = false; st.alpha = 1f; st.scaleX = 1f; st.scaleY = 1f }
+        for (st in strips) { st.grid = false; st.roundSlots = true; st.alpha = 1f; st.scaleX = 1f; st.scaleY = 1f }
         castStrip.glass = false; castStrip2.glass = false
         questPane.translationZ = restZ(Part.QUESTS)
         if (dockLoans.isEmpty()) return

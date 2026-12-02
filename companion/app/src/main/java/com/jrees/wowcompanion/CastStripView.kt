@@ -86,6 +86,10 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
     var grid = false
         set(v) { if (field != v) { field = v; invalidate() } }
     private val gridOn: Boolean get() = grid && splitHalf != 0
+    /** round 2 (proposed): the glass cluster's slots SQUARE (the bar's own square ring, bigger) instead of round */
+    var roundSlots = true
+        set(v) { if (field != v) { field = v; invalidate() } }
+    private val round: Boolean get() = glass && roundSlots
     private val roundClip = Path()
 
     /** cb5: the strip's scroll now (px, 0 = slot 1 leftmost), kept for the app's run as slots' shares in [CastStripModel.Live.pos] */
@@ -212,8 +216,8 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
             val down = i == pressedSlot && now < pressedUntil
             UiKit.pressed(c, r, down) {
                 pWell.color = Theme.ink; pWell.alpha = 230
-                val clipAt = if (glass) c.save() else -1
-                if (glass) {
+                val clipAt = if (round) c.save() else -1
+                if (round) {
                     roundClip.reset(); roundClip.addCircle(r.centerX(), r.centerY(), roundR(r), Path.Direction.CW)
                     c.clipPath(roundClip)
                     round(c, r.centerX(), r.centerY(), minOf(r.width(), r.height()) / 2f, pWell)
@@ -225,7 +229,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                 iconBox.set(r.left + inset, r.top + inset, r.right - inset, r.bottom - inset)
                 // the vision's round slot: the icon MASKED to the circle - drawn large enough that its own square border (the game icon's
                 // ~8 % dark frame) lies wholly outside the circle, so no straight edge shows inside the ring
-                if (glass) { val h = roundR(r) / (2f * ICON_INNER); iconBox.set(r.centerX() - h, r.centerY() - h, r.centerX() + h, r.centerY() + h) }
+                if (round) { val h = roundR(r) / (2f * ICON_INNER); iconBox.set(r.centerX() - h, r.centerY() - h, r.centerX() + h, r.centerY() + h) }
                 if (icon != null) {
                     pIcon.alpha = alpha
                     // cb18 THE STATES (the 1545 hunter: "there's no like low mana indicator"): the Home hold badge's one shade by the
@@ -301,7 +305,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
      *  and, [secs] > 0, the seconds left in the middle ("Nm" past a minute), black-edged white as the game's */
     private fun sweep(c: Canvas, box: RectF, left: Float, secs: Double, alpha: Int) {
         val s = c.save()
-        if (glass) { roundClip.reset(); roundClip.addCircle(box.centerX(), box.centerY(), minOf(box.width(), box.height()) * ICON_INNER, Path.Direction.CW); c.clipPath(roundClip) }
+        if (round) { roundClip.reset(); roundClip.addCircle(box.centerX(), box.centerY(), minOf(box.width(), box.height()) * ICON_INNER, Path.Direction.CW); c.clipPath(roundClip) }
         else c.clipRect(box)                                                            // the vision: the round slot's whole disc
         val big = Math.hypot(box.width().toDouble(), box.height().toDouble()).toFloat() / 2f + 1f
         sweepBox.set(box.centerX() - big, box.centerY() - big, box.centerX() + big, box.centerY() + big)
@@ -310,7 +314,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
         c.restoreToCount(s)
         if (secs < 1.0) return
         val t = if (secs >= 60.0) "${kotlin.math.ceil(secs / 60.0).toInt()}m" else kotlin.math.ceil(secs).toInt().toString()
-        val th = if (glass) minOf(box.width(), box.height()) * ICON_INNER * 2f else box.height()      // the vision: the circle's size
+        val th = if (round) minOf(box.width(), box.height()) * ICON_INNER * 2f else box.height()      // the vision: the circle's size
         val p = UiKit.numberPaint(th * 0.46f, Color.WHITE, shadow = false).apply { textAlign = Paint.Align.CENTER }
         val y = box.centerY() - (p.ascent() + p.descent()) / 2f
         p.style = Paint.Style.STROKE; p.strokeWidth = th * 0.07f; p.strokeJoin = Paint.Join.ROUND; p.color = Color.BLACK; p.alpha = alpha
@@ -328,7 +332,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
         if (look.outlined) {
             // the stroke centred on the cell's edge (half in, half out), its corners the ring's
             fxPath.reset()
-            if (glass) fxPath.addCircle(r.centerX(), r.centerY(), minOf(r.width(), r.height()) / 2f, Path.Direction.CW)   // the vision: round
+            if (round) fxPath.addCircle(r.centerX(), r.centerY(), minOf(r.width(), r.height()) / 2f, Path.Direction.CW)   // the vision: round
             else fxPath.addRoundRect(r, 4f + w / 2f, 4f + w / 2f, Path.Direction.CW)
             if (blurW != w) { blurW = w; blur = android.graphics.BlurMaskFilter(w * 0.9f, android.graphics.BlurMaskFilter.Blur.NORMAL) }
             pGlowFx.maskFilter = blur
@@ -341,9 +345,9 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
         if (look.fail > 0f) {
             val k = look.fail
             pFx.style = Paint.Style.FILL; pFx.color = FAIL_RED; pFx.alpha = (175 * k).toInt()
-            if (glass) round(c, r.centerX(), r.centerY(), roundR(r), pFx) else c.drawRoundRect(icon, 4f, 4f, pFx)
+            if (round) round(c, r.centerX(), r.centerY(), roundR(r), pFx) else c.drawRoundRect(icon, 4f, 4f, pFx)
             pGlowFx.strokeWidth = w * 1.2f; pGlowFx.color = FAIL_RED; pGlowFx.alpha = (255 * k).toInt()
-            if (glass) round(c, r.centerX(), r.centerY(), minOf(r.width(), r.height()) / 2f, pGlowFx) else c.drawRoundRect(r, w, w, pGlowFx)
+            if (round) round(c, r.centerX(), r.centerY(), minOf(r.width(), r.height()) / 2f, pGlowFx) else c.drawRoundRect(r, w, w, pGlowFx)
         }
     }
 

@@ -366,6 +366,11 @@ class SingleMenuView(ctx: Context) {
                 c.drawCircle(gx, gy, dd * 0.78f, pFill)
                 pFill.shader = null
             }
+            // ROUND 2 (proposed): a dark SHEET disc behind every plate, so a room reads over a bright game
+            if (SingleVision.round2) {
+                pFill.color = Color.argb(SingleVision.Surface.SHEET.alpha * alpha / 255, SingleVision.TINT_R, SingleVision.TINT_G, SingleVision.TINT_B)
+                c.drawCircle(cx, cy, dd / 2f + 6f * s, pFill)
+            }
             val plate = UiKit.tex(if (on) "radial_place_on" else "radial_place")
             if (plate != null) {
                 pBmp.alpha = alpha
@@ -376,14 +381,18 @@ class SingleMenuView(ctx: Context) {
                 pLine.strokeWidth = 2.5f * s; pLine.color = if (on) Theme.gold else Theme.bronze; pLine.alpha = alpha
                 c.drawCircle(cx, cy, dd / 2f, pLine)
             }
-            val icon = (if (on) SingleMenu.ICON_ON else SingleMenu.ICON) * s * sc
+            val icon = SingleMenu.iconD(on) * s * sc
             val l = if (alpha < 250) c.saveLayerAlpha(cx - dd, cy - dd, cx + dd, cy + dd, alpha) else -1
             if (!standIn(c, d.room, cx, cy, icon)) drawRoom?.invoke(c, d.room, cx, cy, icon)
             if (l >= 0) c.restoreToCount(l)
             if (on && rk > 0.6f) {
                 val tp = UiKit.titlePaint(SingleMenu.label(SingleType.TITLE) * s, Theme.gold).apply { textAlign = Paint.Align.CENTER; this.alpha = alpha }
-                val ty = minOf(cy + SingleMenu.NAME_DY * s, h - 10f * s)
+                val ty = minOf(cy + SingleMenu.nameDy() * s, h - 10f * s)
                 c.drawText(name(d.room), cx, ty, tp)
+            } else if (SingleVision.round2 && rk > 0.6f) {
+                // ROUND 2 (proposed): every room's name under its disc, the small size, its own shadow
+                val tp = UiKit.bodyPaint(SingleType.SMALL * s, Theme.text).apply { textAlign = Paint.Align.CENTER; this.alpha = alpha }
+                c.drawText(name(d.room), cx, minOf(cy + dd / 2f + 26f * s, h - 6f * s), tp)
             }
         }
         if (bandK > 0.6f) drawHints(c, s, (255 * bandK).toInt())
