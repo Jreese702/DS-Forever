@@ -136,7 +136,7 @@ check(L.eval('#SPY') == 0 or all(L.eval('SPY[%d]' % i) != "SetCVar" for i in ran
 
 # ---------------------------------------------------------------------------------------------------------------- B. Dialogs d35
 DIALOGS = open(DIALOGS_SRC, encoding="utf-8").read()
-check('local DV = "d35"' in DIALOGS and "the cursor keeps randomly showing on the game" in DIALOGS, "B. Dialogs d35, its note quotes the user")
+check('d35 (fix/stream-cursor' in DIALOGS and "the cursor keeps randomly showing on the game" in DIALOGS, "B. Dialogs d35 (kept in d36), its note quotes the user")
 D = lupa.LuaRuntime()
 D.execute(STUB)
 D.execute(r'''
