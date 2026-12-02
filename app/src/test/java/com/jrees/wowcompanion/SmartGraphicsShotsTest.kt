@@ -22,14 +22,15 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * SMART GRAPHICS' MENU IN SETTINGS > PERFORMANCE, off-device (the user, 2026-12-02: "we need to build menus for this into our addon. the
- * main one for now is enabling the smart mode, setting a FPS target and render scale minimum"; the picks: a block in Performance shown
- * only while the add-on is installed and on, "Find my best settings" and "Save as city profile" in test builds only): the room built as
- * the host builds it, the tile hidden without the add-on, its band's lines from the add-on's "fsg" document (the game's values), the
- * steppers' presses as the fourth page's taps and clamped at their bounds, the test-only lines absent in a release build, the
- * controller's walk into the band.
+ * SMART GRAPHICS' MENU IN SETTINGS > PERFORMANCE, off-device (feat/fsg-presets; the user, 2026-12-02: "I want smart graphics to just
+ * have 2 options. Open world / City. under those options I want some presets"; the picks: 5 steps, the old detailed controls gone,
+ * Measure this spot in test builds only): the room built as the host builds it, the tile hidden without the add-on, Smart graphics On /
+ * Off and the two rows of five steps ("NN fps / min NN%", frame generation's table when it is on), a step's press kept and both pairs
+ * sent as the fourth page's taps, Measure / Stop, nothing test-only in a release build, the controller's walk into the step rows, and
+ * the launcher's frame limit ignored while smart mode is on (the user's pick, 2026-12-02: "Ignore the limit"; smart mode off: it caps).
  *
- * With FSG_SHOTS_DIR set it renders the tab (perf_fsg.png: the tab with the band open in a test build; fsg_*.png the others).
+ * With FSG_SHOTS_DIR set it renders the tab (perf_fsg.png: the tab with the band open in a test build; fsg_*.png the others;
+ * fsg_6 / fsg_7 a 30 fps frame limit with smart mode on / off).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -88,21 +89,25 @@ class SmartGraphicsShotsTest {
     private fun bandButtons(r: SettingsRoom) = r.perf.focusTargets().drop(r.perf.tileIds().size)
 
     private fun doc(on: Boolean = true, target: Int = 45, floor: Int = 70, fps: Int? = 52, scale: Int? = 72,
-                    cal: Int = 0, saved: Int = 0, installed: Boolean = true) {
-        val j = JSONObject().put("type", "fsg").put("v", "hub90").put("i", if (installed) 1 else 0).put("on", if (on) 1 else 0)
-            .put("t", target).put("f", floor).put("cal", cal).put("n", saved)
+                    cal: Int = 0, installed: Boolean = true, presets: Boolean = false, measuring: Int = 0) {
+        val j = JSONObject().put("type", "fsg").put("v", "hub91").put("i", if (installed) 1 else 0).put("on", if (on) 1 else 0)
+            .put("t", target).put("f", floor).put("cal", cal).put("pk", "outdoor").put("m", measuring)
+        if (measuring > 0) j.put("mn", 7)
+        if (presets) { val (ow, city) = SmartGraphicsMenu.wanted(); j.put("ot", ow.target).put("of", ow.floor).put("ct", city.target).put("cf", city.floor) }
         fps?.let { j.put("fps", it) }; scale?.let { j.put("rs", it) }
         assertTrue(SmartGraphicsMenu.onDoc(j, SystemClock.uptimeMillis()))
     }
 
     @Before fun wire() {
-        SmartGraphicsMenu.reset()
+        SmartGraphicsMenu.reset(); SmartPresets.reset()
         SmartGraphicsMenu.send = { cells, _ -> sent += cells; true }
         SmartGraphicsMenu.testOnly = { true }
+        SmartGraphicsMenu.device = { SmartPresets.Device.THOR }
+        SmartGraphicsMenu.frames = { SmartGraphicsMenu.Frames(false, 2, 0) }
     }
 
     @After fun forget() {
-        SmartGraphicsMenu.reset()
+        SmartGraphicsMenu.reset(); SmartPresets.reset()
         Tr.setChoice(app, "auto")
     }
 
@@ -115,64 +120,87 @@ class SmartGraphicsShotsTest {
         doc()
         org.robolectric.shadows.ShadowLooper.idleMainLooper(); r.perf.requestLayout(); lay(r)
         assertEquals("loaded: the tile after Stream settings", PerformanceTileModel.SG, r.perf.tileIds().last())
-        assertEquals("45 fps", PerformanceTileModel.value(PerformanceTileModel.SG, r.perf.state()))
+        assertEquals("Balanced", PerformanceTileModel.value(PerformanceTileModel.SG, r.perf.state()))
     }
 
-    @Test fun theBandShowsTheGamesValuesAndStepsClamp() {
-        doc(target = 45, floor = 70)
+    @Test fun theBandsStepsPickAndSend() {
+        doc(presets = true)
         val r = room()
         open(r, PerformanceTileModel.SG)
         val s = r.perf.state()
-        val keys = PerformanceTileModel.lines(PerformanceTileModel.SG, s).map { it.key }
-        assertEquals(listOf(PerformanceTileModel.L_SG_MODE, PerformanceTileModel.L_SG_TARGET, PerformanceTileModel.L_SG_FLOOR,
-            PerformanceTileModel.L_SG_FIND, PerformanceTileModel.L_SG_SAVE), keys)
-        assertEquals("45 fps", line(r, PerformanceTileModel.L_SG_TARGET)!!.value)
-        assertEquals("70 %", line(r, PerformanceTileModel.L_SG_FLOOR)!!.value)
-        assertEquals(listOf("Now: 52 fps", "render 72 %"), PerformanceTileModel.statusParts(PerformanceTileModel.SG, s))
-        // ▶ on the FPS target: the fourth page's 30 and 50 in two digits
-        val targetLine = PerformanceTileModel.lines(PerformanceTileModel.SG, s).indexOfFirst { it.key == PerformanceTileModel.L_SG_TARGET }
+        assertEquals(listOf(PerformanceTileModel.L_SG_MODE, PerformanceTileModel.L_SG_OW, PerformanceTileModel.L_SG_CITY, PerformanceTileModel.L_SG_MEASURE),
+            PerformanceTileModel.lines(PerformanceTileModel.SG, s).map { it.key })
+        assertEquals(listOf("60 fps\nmin 33%", "50 fps\nmin 45%", "45 fps\nmin 60%", "40 fps\nmin 75%", "30 fps\nmin 90%"), line(r, PerformanceTileModel.L_SG_OW)!!.words)
+        assertEquals(2, line(r, PerformanceTileModel.L_SG_OW)!!.chosen)
+        // the band's stops in order: Smart graphics On / Off, Open world's five, City's five, Measure
         val buttons = bandButtons(r)
-        // the band's stops in order: Smart mode On / Off, FPS target ◀ ▶, Lowest render ◀ ▶, Start, Save
-        assertEquals(8, buttons.size)
-        tap(r.perf, buttons[3].centerX(), buttons[3].centerY()); lay(r)
-        assertEquals(PadMapModel.fsgValueCells(PadMapModel.P4_FSG_TARGET, 50), sent.last())
-        assertTrue(targetLine >= 0)
-        // a second press before the add-on answered starts from the value on its way (55), not the document's 45
-        tap(r.perf, buttons[3].centerX(), buttons[3].centerY()); lay(r)
-        assertEquals(PadMapModel.fsgValueCells(PadMapModel.P4_FSG_TARGET, 55), sent.last())
-        // Smart mode Off
+        assertEquals(13, buttons.size)
+        assertTrue("nothing sent while the add-on holds the pair", sent.isEmpty())
+        // Open world's Performance: kept, and both pairs sent at once
+        tap(r.perf, buttons[2].centerX(), buttons[2].centerY()); lay(r)
+        assertEquals(0, SmartPresets.chosen(SmartPresets.Place.OPEN_WORLD))
+        assertEquals(PadMapModel.fsgPresetsCells(60, 33, 35, 50), sent.last())
+        assertEquals("Performance", line(r, PerformanceTileModel.L_SG_OW)!!.value)
+        // City's Quality
+        tap(r.perf, buttons[11].centerX(), buttons[11].centerY()); lay(r)
+        assertEquals(PadMapModel.fsgPresetsCells(60, 33, 30, 80), sent.last())
+        // Smart graphics Off
         tap(r.perf, buttons[1].centerX(), buttons[1].centerY()); lay(r)
         assertEquals(PadMapModel.fsgModeCells(false), sent.last())
-        // ◀ on Lowest render: 65
-        tap(r.perf, buttons[4].centerX(), buttons[4].centerY()); lay(r)
-        assertEquals(PadMapModel.fsgValueCells(PadMapModel.P4_FSG_FLOOR, 65), sent.last())
-        // at the bounds: the arrow past the end is no stop and does nothing
-        doc(target = 240, floor = 33)
+        // Measure (test build)
+        tap(r.perf, buttons[12].centerX(), buttons[12].centerY()); lay(r)
+        assertEquals(PadMapModel.fsgMeasureCells(1), sent.last())
+        doc(presets = true, measuring = 2)
         org.robolectric.shadows.ShadowLooper.idleMainLooper(); lay(r)
-        assertEquals(setOf(1), line(r, PerformanceTileModel.L_SG_TARGET)!!.off)
-        assertEquals(setOf(0), line(r, PerformanceTileModel.L_SG_FLOOR)!!.off)
-        assertEquals(6, bandButtons(r).size)
-        // Start (test build): Find my best settings' start
-        val n0 = sent.size
-        val st = bandButtons(r)[4]
-        tap(r.perf, st.centerX(), st.centerY()); lay(r)
-        assertEquals(PadMapModel.fsgFindCells(0), sent.getOrNull(n0))
+        assertEquals(listOf("Stop"), line(r, PerformanceTileModel.L_SG_MEASURE)!!.words)
+        tap(r.perf, buttons[12].centerX(), buttons[12].centerY()); lay(r)
+        assertEquals(PadMapModel.fsgMeasureCells(0), sent.last())
     }
 
-    @Test fun releaseBuildsHaveNoTestLines() {
-        SmartGraphicsMenu.testOnly = { false }
+    @Test fun frameGenerationChangesTheSteps() {
+        SmartGraphicsMenu.frames = { SmartGraphicsMenu.Frames(true, 2, 0) }
         doc()
         val r = room()
         open(r, PerformanceTileModel.SG)
-        assertEquals(listOf(PerformanceTileModel.L_SG_MODE, PerformanceTileModel.L_SG_TARGET, PerformanceTileModel.L_SG_FLOOR),
+        assertEquals(listOf("60 fps\nmin 45%", "60 fps\nmin 60%", "50 fps\nmin 75%", "45 fps\nmin 90%", "40 fps\nmin 100%"), line(r, PerformanceTileModel.L_SG_OW)!!.words)
+        assertEquals("the targets the add-on gets are half the shown fps", PadMapModel.fsgPresetsCells(25, 75, 23, 60), sent.last())
+        assertTrue(PerformanceTileModel.statusParts(PerformanceTileModel.SG, r.perf.state()).contains("Frame generation on: the game draws half"))
+    }
+
+    /** the live frames as framesNow builds them: a 30 fps limit, smart mode from the add-on's document */
+    private fun limit30() { SmartGraphicsMenu.frames = { SmartGraphicsMenu.Frames(false, 2, 30, SmartGraphicsMenu.doc?.on == true) } }
+
+    @Test fun smartModeOnIgnoresTheFrameLimit() {
+        limit30()
+        doc(on = true)
+        val r = room()
+        open(r, PerformanceTileModel.SG)
+        assertEquals("smart mode on: the table's own steps", listOf("60 fps\nmin 33%", "50 fps\nmin 45%", "45 fps\nmin 60%", "40 fps\nmin 75%",
+            "30 fps\nmin 90%"), line(r, PerformanceTileModel.L_SG_OW)!!.words)
+        assertEquals(PadMapModel.fsgPresetsCells(45, 60, 35, 50), sent.last())
+        assertFalse("no Frame limit note", PerformanceTileModel.statusParts(PerformanceTileModel.SG, r.perf.state()).any { it.startsWith("Frame limit") })
+        // smart mode off: the limit caps the steps again (and the note says so)
+        doc(on = false)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(); r.perf.requestLayout(); lay(r)
+        assertEquals(listOf("30 fps\nmin 33%", "30 fps\nmin 45%", "30 fps\nmin 60%", "30 fps\nmin 75%", "30 fps\nmin 90%"),
+            line(r, PerformanceTileModel.L_SG_OW)!!.words)
+        assertEquals(PadMapModel.fsgPresetsCells(30, 60, 30, 50), sent.last())
+        assertTrue(PerformanceTileModel.statusParts(PerformanceTileModel.SG, r.perf.state()).contains("Frame limit 30"))
+    }
+
+    @Test fun releaseBuildsHaveNoMeasure() {
+        SmartGraphicsMenu.testOnly = { false }
+        doc(presets = true)
+        val r = room()
+        open(r, PerformanceTileModel.SG)
+        assertEquals(listOf(PerformanceTileModel.L_SG_MODE, PerformanceTileModel.L_SG_OW, PerformanceTileModel.L_SG_CITY),
             PerformanceTileModel.lines(PerformanceTileModel.SG, r.perf.state()).map { it.key })
-        assertFalse("no find even if asked", SmartGraphicsMenu.find(0))
-        assertFalse("no save even if asked", SmartGraphicsMenu.saveCity())
+        assertFalse("no measure even if asked", SmartGraphicsMenu.measure(true))
         assertTrue(sent.isEmpty())
     }
 
     @Test fun theControllerWalksIntoTheBand() {
-        doc()
+        doc(presets = true)
         val r = room(); hold(r)
         r.perf.requestLayout(); lay(r)
         assertNotNull(r.perf.tileBox(PerformanceTileModel.SG))
@@ -187,22 +215,32 @@ class SmartGraphicsShotsTest {
             press(r, if (guard <= 3) "PADDDOWN" else "PADDRIGHT")
         }
         assertEquals("A on the tile opens its band", PerformanceTileModel.SG, r.perf.openTile)
-        press(r, "PADDDOWN")
+        // down into the band, down again and again: the step rows; A on one picks it (sent)
+        val rowTop = bandButtons(r)[2].top
+        var g2 = 0
+        while (g2++ < 6 && (r.pad.focusBox()?.top ?: 0f) < rowTop - 1f) press(r, "PADDDOWN")
         val f = r.pad.focusBox()!!
-        assertTrue("Down: the cursor in the band's lines", f.height() < GameUiTiles.TILE_H)
+        assertTrue("Down: the cursor reaches the step rows (${f.top} vs $rowTop)", f.top >= rowTop - 1f && f.height() < GameUiTiles.TILE_H)
+        val n = sent.size
+        press(r, "PAD1")
+        assertTrue("A on a step sends the presets", sent.size > n)
         press(r, "PAD2")                                             // B closes the band
         press(r, "PAD2")
         assertNull(r.perf.openTile)
     }
 
-    @Test fun noLiveGameEveryButtonOff() {
+    @Test fun noLiveGameModeOffStepsKept() {
         SmartGraphicsMenu.set(SmartGraphicsMenu.parse(JSONObject().put("type", "fsg").put("i", 1).put("on", 1).put("t", 60).put("f", 75),
             SystemClock.uptimeMillis() - SmartGraphicsMenu.STALE_MS - 1))
-        // a stale document: shown by the next start's rule only
         val s = PerformanceTileModel.State(sg = PerformanceTileModel.Sg(SmartGraphicsMenu.doc, live = false, test = true))
         val lines = PerformanceTileModel.lines(PerformanceTileModel.SG, s)
-        assertTrue(lines.all { l -> l.off.size == l.words.size })
-        assertEquals(listOf(PerformanceTileModel.SG_OFFLINE), PerformanceTileModel.statusParts(PerformanceTileModel.SG, s))
+        assertEquals(setOf(0, 1), lines.first { it.key == PerformanceTileModel.L_SG_MODE }.off)
+        assertEquals(setOf(0), lines.first { it.key == PerformanceTileModel.L_SG_MEASURE }.off)
+        assertTrue(lines.filter { it.key in PerformanceTileModel.SG_ROWS }.all { it.off.isEmpty() })
+        assertEquals(PerformanceTileModel.SG_OFFLINE, PerformanceTileModel.statusParts(PerformanceTileModel.SG, s).first())
+        // a pick with no live game: kept, not sent
+        assertFalse(SmartGraphicsMenu.pick(SmartPresets.Place.CITY, 1))
+        assertEquals(1, SmartPresets.chosen(SmartPresets.Place.CITY))
     }
 
     // ---------------------------------------------------------------- the renders (FSG_SHOTS_DIR)
@@ -218,7 +256,7 @@ class SmartGraphicsShotsTest {
             File(out, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
             b.recycle()
         }
-        doc(on = true, target = 45, floor = 70, fps = 52, scale = 72, saved = 2)
+        doc(on = true, target = 45, floor = 60, fps = 52, scale = 72, presets = true)
         val r = room(); hold(r)
         r.perf.requestLayout(); lay(r)
         save(r, "fsg_1_tab", H)
@@ -235,14 +273,26 @@ class SmartGraphicsShotsTest {
         p.layout(0, 0, W, p.measuredHeight)
         save(p, "fsg_3_band_release", p.measuredHeight)
         SmartGraphicsMenu.testOnly = { true }
-        doc(on = true, target = 60, floor = 75, fps = 41, scale = 80, cal = 1)
+        SmartGraphicsMenu.frames = { SmartGraphicsMenu.Frames(true, 2, 0) }
+        doc(on = false, target = 25, floor = 75, fps = 41, scale = 90, presets = true, measuring = 3)
         org.robolectric.shadows.ShadowLooper.idleMainLooper()
         p.requestLayout(); p.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         p.layout(0, 0, W, p.measuredHeight)
-        save(p, "fsg_4_band_finding", p.measuredHeight)
+        save(p, "fsg_4_band_fg_measuring", p.measuredHeight)
         Tr.setChoice(app, "es")
         p.requestLayout(); p.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         p.layout(0, 0, W, p.measuredHeight)
         save(p, "fsg_5_band_es", p.measuredHeight)
+        // a 30 fps frame limit: smart mode on ignores it (the table's steps), off caps them (the muted "Frame limit 30")
+        Tr.setChoice(app, "auto")
+        FrameGen.askLimit(30)                                        // the Frame limit tile says the same 30
+        limit30()
+        for ((on, name) in listOf(true to "fsg_6_limit30_smart_on", false to "fsg_7_limit30_smart_off")) {
+            doc(on = on, target = 45, floor = 60, fps = 52, scale = 72, presets = true)
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            p.requestLayout(); p.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            p.layout(0, 0, W, p.measuredHeight)
+            save(p, name, p.measuredHeight)
+        }
     }
 }

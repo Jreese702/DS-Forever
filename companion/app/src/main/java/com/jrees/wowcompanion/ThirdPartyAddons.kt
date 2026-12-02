@@ -311,6 +311,7 @@ object ThirdPartyAddons {
     fun init(c: Context) {
         ImportedAddons.init(c)                                  // its queued replacements go in at this object's start step
         SmartGraphics.init(c)                                   // Forever Smart Graphics' "in charge" record (Settings > Performance)
+        SmartPresets.init(c)                                    // feat/fsg-presets: the Open world / City rows' steps
         if (prefs != null) return
         Settings.init(c)                                        // the base add-ons' choice (PolestarGuide) lives in Settings
         app = c.applicationContext

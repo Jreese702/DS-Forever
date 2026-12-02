@@ -970,30 +970,37 @@ object PadMapModel {
     const val P4_WINGS_FADE = 28
     fun wingsFadeCells(faded: Boolean): List<Pair<String, Int>> = page4(P4_WINGS_FADE) + (ROW_PADTAB to if (faded) 1 else 0)
     /** SMART GRAPHICS' MENU (Book b94, Hub hub90; the user, 2026-12-02: "the main one for now is enabling the smart mode, setting a FPS
-     *  target and render scale minimum"): Settings > Performance's commands for Forever Smart Graphics, page-4 codes 29-33 - 29 smart mode
-     *  (the NEXT padtab column 0 off / 1 on), 30 / 31 the FPS target / the lowest render % (the next TWO columns: the value in base 16, the
-     *  first digit on 0-15, the second on 16-31, never one column twice in a row), 32 Find my best settings (0 start / 1 finish / 2 stop),
-     *  33 save this place as a city profile (nothing follows). A swallowed page pick leaves 39, 38, 29-33 for the SECOND page: the
-     *  Spellbook room's tab touches (nothing outside that room) */
+     *  target and render scale minimum"). Book b95 / Hub hub91 (feat/fsg-presets; the user, the same day: "I want smart graphics to just
+     *  have 2 options. Open world / City" with five presets each): page-4 codes 29-32 - 29 smart mode (the NEXT padtab column 0 off / 1
+     *  on), 30 / 31 the Open world / City preset (the next FOUR columns: the target fps and the lowest render %, each in two base-16
+     *  digits, the first of each pair on 0-15, the second on 16-31, never one column twice in a row: the add-on applies the pair itself
+     *  when the place kind changes), 32 Measure this spot (test builds; the next column 0 stop / 1 start, frame generation off / 2 start,
+     *  frame generation on). 33 (b94's Save as city profile) is free again. A swallowed page pick leaves 39, 38, 29-32 for the SECOND
+     *  page: the Spellbook room's tab touches (nothing outside that room) */
     const val P4_FSG_MODE = 29
-    const val P4_FSG_TARGET = 30
-    const val P4_FSG_FLOOR = 31
-    const val P4_FSG_FIND = 32
-    const val P4_FSG_SAVE = 33
+    const val P4_FSG_OW = 30
+    const val P4_FSG_CITY = 31
+    const val P4_FSG_MEASURE = 32
     fun fsgModeCells(on: Boolean): List<Pair<String, Int>> = page4(P4_FSG_MODE) + (ROW_PADTAB to if (on) 1 else 0)
-    /** [code] (30 target / 31 floor) and its value [v] (0-255) in two digits; null = no such code or value */
-    fun fsgValueCells(code: Int, v: Int): List<Pair<String, Int>>? {
-        if (code != P4_FSG_TARGET && code != P4_FSG_FLOOR || v !in 0..255) return null
-        return page4(code) + listOf(ROW_PADTAB to v / 16, ROW_PADTAB to 16 + v % 16)
+    /** [code] (30 Open world / 31 City) with its [target] fps and lowest render [floor] % (each 0-255) in four digits; null = no such
+     *  code or value */
+    fun fsgPresetCells(code: Int, target: Int, floor: Int): List<Pair<String, Int>>? {
+        if (code != P4_FSG_OW && code != P4_FSG_CITY || target !in 0..255 || floor !in 0..255) return null
+        return page4(code) + listOf(ROW_PADTAB to target / 16, ROW_PADTAB to 16 + target % 16, ROW_PADTAB to floor / 16, ROW_PADTAB to 16 + floor % 16)
     }
-    /** Find my best settings: 0 start / 1 finish / 2 stop */
-    fun fsgFindCells(op: Int): List<Pair<String, Int>> = page4(P4_FSG_FIND) + (ROW_PADTAB to op.coerceIn(0, 2))
-    fun fsgSaveCells(): List<Pair<String, Int>> = page4(P4_FSG_SAVE)
+    /** both presets in one batch (Open world, then City); null = a value out of range */
+    fun fsgPresetsCells(owTarget: Int, owFloor: Int, cityTarget: Int, cityFloor: Int): List<Pair<String, Int>>? {
+        val a = fsgPresetCells(P4_FSG_OW, owTarget, owFloor) ?: return null
+        val b = fsgPresetCells(P4_FSG_CITY, cityTarget, cityFloor) ?: return null
+        return a + b
+    }
+    /** Measure this spot: 0 stop / 1 start (frame generation off) / 2 start (frame generation on) */
+    fun fsgMeasureCells(op: Int): List<Pair<String, Int>> = page4(P4_FSG_MEASURE) + (ROW_PADTAB to op.coerceIn(0, 2))
     /** every page-4 code in use: SingleTopTest keeps them apart */
     val PAGE4_CODES: kotlin.collections.Map<String, IntRange> = mapOf("single screen mode" to P4_SINGLE_OFF..P4_SINGLE_ON,
         "hold bump" to P4_BUMP_0..P4_BUMP_LAST, "radial icon" to P4_RICON_0..P4_RICON_LAST,
         "single wings" to P4_WINGS_0..P4_WINGS_LAST, "wings fade" to P4_WINGS_FADE..P4_WINGS_FADE,
-        "smart graphics" to P4_FSG_MODE..P4_FSG_SAVE)
+        "smart graphics" to P4_FSG_MODE..P4_FSG_MEASURE)
     fun singleCells(on: Boolean): List<Pair<String, Int>> = page4(if (on) P4_SINGLE_ON else P4_SINGLE_OFF)
     /** PadMap m210's `wp` ("20,20,20,20,20,20"): the six values, or null (none, or not six numbers 0-39) */
     fun wingsPlace(s: String?): List<Int>? {
