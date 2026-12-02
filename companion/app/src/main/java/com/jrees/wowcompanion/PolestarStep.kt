@@ -33,7 +33,7 @@ class PolestarStep(val title: String?, val words: String?, val kind: String?, va
     /** ps8: Polestar looks at a done step; the row shows the live one, marked, and its A is Polestar's own Back */
     val looking: Boolean get() = lookBack > 0
     /** ps7: the card's title - an accept / turn-in's quest, else the step's title, else the goal's words */
-    val cardTitle: String? get() = questTitle ?: title ?: words
+    val cardTitle: String? get() = questTitle ?: title ?: words ?: action
     /** ps7: the card's one line - the terse action, else the goal's words (once: never the title again) */
     val cardLine: String? get() = (action ?: words)?.takeIf { it != cardTitle }
     /** the step has a spot of its own (Polestar's waypoint): map, x, y */
@@ -64,12 +64,27 @@ class PolestarStep(val title: String?, val words: String?, val kind: String?, va
         const val LOOKING_BACK = "Looking back"
         const val BACK_WORD = "Back"
         /** the doc's step, or null for {none = true}; a step with no location (nl, or no "m") keeps map 0 and NaN x / y */
+        /**
+         * ps9 (the user, 2026-12-01, test 1552: "take a look at my screen, my polestar still shows blank"): one log line's words for a
+         * step doc - built (its kind, a point or none, looking back, a quest) or none and Map.lua's why (api, steperr, nostep, viewerr,
+         * noview, gate, done, nowords, lbdone, err; "-" from an older add-on). Never a name or a title: kinds, flags and the doc tag only
+         */
+        fun diag(d: JSONObject): String {
+            val v = d.optString("v", "?").take(8)
+            if (d.optBoolean("none")) return "none (${d.optString("why", "").ifEmpty { "-" }.take(12)}) $v"
+            val k = d.optString("k", "").ifEmpty { "-" }.take(12)
+            val loc = !d.optBoolean("nl") && d.has("m")
+            return "step $k ${if (loc) "point" else "no spot"}${if (d.optInt("lb", 0) > 0) " looking back" else ""}" +
+                "${if (d.optInt("q", 0) > 0) " quest" else ""}${if (d.has("a")) " line" else ""} $v"
+        }
+
         fun parse(d: JSONObject): PolestarStep? {
             if (d.optBoolean("none")) return null
             val title = d.optString("t", "").ifEmpty { null }
             val words = d.optString("g", "").ifEmpty { null }
             val loc = !d.optBoolean("nl") && d.has("m")
-            if (!loc && title == null && words == null) return null       // (nothing to show: an older add-on's doc with no step)
+            // (nothing to show: an older add-on's doc with no step; ps9: a step with only its terse line / quest title still shows)
+            if (!loc && title == null && words == null && d.optString("a", "").isEmpty() && d.optString("qt", "").isEmpty()) return null
             return PolestarStep(title, words, d.optString("k", "").ifEmpty { null }, d.optInt("q", 0),
                 if (loc) d.optInt("m", 0) else 0,
                 if (loc) d.optDouble("x", Double.NaN) else Double.NaN,

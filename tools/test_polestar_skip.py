@@ -5,7 +5,7 @@ Polestar.On's PLAYER_SKIPPED_STEP and CharState's saved skips, as Core/Engine.lu
 - the "pnav" row's 38 then 10 skips the shown step (once on the stack, though the event and our call both say it), 38 then 11 undoes
   the LAST skip (Unskip: it is the live step again), and repeated Previous walks back skip by skip; nothing left: refused, nothing called;
 - a skip made in Polestar's own window is heard (Polestar.On) and undone by Previous too; a step brought back there is dropped;
-- the stack is this character's (name-realm) and the guide's; a step doc (pstep ps8) carries sk and u;
+- the stack is this character's (name-realm) and the guide's; a step doc (pstep ps9) carries sk and u;
 - pk3 (the user's pick 2026-11-12, "Work in fights too"): in combat both WORK (Polestar called, answered ok); the answer carries u
   (the skips Previous can undo after it) and the step doc goes out AT ONCE (no wait for the 1 s tick), so Previous is there right
   after a Skip; two quick presses through the REAL pad cells, spaced as the app spaces pnav taps (>= 0.40 s), both land, the first press handled a slow frame late too;
@@ -105,7 +105,7 @@ def run():
     n0 = nsent(L)
     L.execute('WowCompanion.pstep.sig = nil; tick(1)')
     d = last(L, "pstep", n0)
-    chk("the step doc is ps8 with sk and u = 2", d is not None and d["v"] == "ps8" and d.get("sk") is True and d.get("u") == 2)
+    chk("the step doc is ps9 with sk and u = 2", d is not None and d["v"] == "ps9" and d.get("sk") is True and d.get("u") == 2)
 
     # Y: undo the LAST skip (4) -> live 4; again -> 3; then nothing
     L.execute('CALLS = {}')

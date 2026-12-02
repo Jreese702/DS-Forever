@@ -3083,7 +3083,7 @@ end
 -- go to the app as {"type":"pstep", t, g, k, q, m, x, y} (x / y 0..1), or {"type":"pstep", none = true} when Polestar has no step
 -- (ps3: a step with no spot of its own: {t, g, k, q, nl = true}, no m / x / y; ps4: an item-started quest's accept adds it / ih / ic / itn;
 -- ps7: a = the card's terse line of what to do, qt = an accept / turn-in's quest title, WC.pstep.action below; ps8: lb = Polestar is
--- looking at that done step, the doc is the live step's, WC.pstep.noLoc);
+-- looking at that done step, the doc is the live step's, WC.pstep.noLoc; ps9: a none's why);
 -- sent when it changes and every 15 s. Nothing of Polestar or the game is changed.
 -- ps2 (the user, 2026-11-11: "should probably be the default selection if its enabled when logging in"): every pstep carries b, this
 -- login's stamp (time() when this file loaded: a new one at each login and /reload; not part of sig), so the app picks the light blue
@@ -3161,8 +3161,9 @@ function WC.pstep.action(gv)
     elseif t == "turnin" then line = who and ("Turn in to " .. who) or plain(gv.text)
     else line = plain(gv.text) end
     local p = gv.progress
-    if line and type(p) == "table" and gv.status ~= "done" and type(p.cur) == "number" and type(p.max) == "number" and p.max > 1
-        and (not WC.isPlain or (WC.isPlain(p.cur) and WC.isPlain(p.max))) then
+    -- ps9: plain first - a secret count is never compared (a comparison of one throws, and the whole step doc went with it)
+    if line and type(p) == "table" and gv.status ~= "done" and type(p.cur) == "number" and type(p.max) == "number"
+        and (not WC.isPlain or (WC.isPlain(p.cur) and WC.isPlain(p.max))) and p.max > 1 then
         local n = math.floor(p.cur) .. "/" .. math.floor(p.max)
         if not line:find(n, 1, true) then line = line .. " " .. n end
     end
@@ -3177,12 +3178,24 @@ end
 -- (Engine.lua findWaypoint): a step with no focus group (v.focus nil: every blocking goal done, e.g. a done step paged back to
 -- with Prev, which GetStepIndex returns as the pin) and a Class guide this character cannot start yet (Engine.StartGate) on its
 -- live step. The quest only ever comes from an open goal, so a done (turned in) quest never reaches the app's focus sync.
+-- ps9 (the user, 2026-12-01, test 1552: "take a look at my screen, my polestar still shows blank" - Polestar's own window on a quest
+-- step, Home's "Polestar · <zone>" header with no row under it): every none says WHY (the doc's why; the app logs each change,
+-- PolestarStep.diag, no names): api / steperr / nostep / viewerr / noview / gate / done / nowords / lbdone, and the tick's err (read
+-- threw). And a step is shown whenever it has an open goal: a live step with no focus group (v.focus nil: its open goals are ones
+-- that do not hold the step - optional ones, a turn-in waiting on a hand-ticked objective - so Polestar's arrow has nothing) no
+-- longer empties the row, nor does a GetStepIndex with no answer (the live step, Engine.GetLiveStep, is read then). Read only.
 function WC.pstep.noLoc(E)
-    if type(E.GetStepIndex) ~= "function" or type(E.GetStepView) ~= "function" then return { none = true } end
+    local function none(why) return { none = true, why = why } end
+    if type(E.GetStepIndex) ~= "function" or type(E.GetStepView) ~= "function" then return none("api") end
     local okI, i = pcall(E.GetStepIndex)
-    if not okI or type(i) ~= "number" then return { none = true } end
+    if not okI or type(i) ~= "number" then
+        local okL, l = false, nil
+        if type(E.GetLiveStep) == "function" then okL, l = pcall(E.GetLiveStep) end
+        if okL and type(l) == "number" then i = l else return none(okI and "nostep" or "steperr") end
+    end
     local okV, v = pcall(E.GetStepView, i)
-    if not okV or type(v) ~= "table" then return { none = true } end
+    if not okV then return none("viewerr") end
+    if type(v) ~= "table" then return none("noview") end
     -- ps8 (the user's pick, 2026-12-01: "Keep the row, read-only: Home keeps showing the live step with a 'looking back' mark"): Polestar
     -- LOOKING at a done step (its Prev / Goto: a look, v.focus nil, the live step v.live another one) no longer empties the row - the
     -- LIVE step's view is read instead (what to do now), with lb = the step looked at; the app marks the row "Looking back" and its A
@@ -3193,13 +3206,12 @@ function WC.pstep.noLoc(E)
         local okL, lv = pcall(E.GetStepView, v.live)
         if okL and type(lv) == "table" then lb, i, v = i, v.live, lv end
     end
-    if v.focus == nil and not lb then return { none = true } end
     if v.live == i and type(E.StartGate) == "function" and type(E.GetGuide) == "function" then
         local okG, gd = pcall(E.GetGuide)
         local id = okG and type(gd) == "table" and gd.id or nil
         if id ~= nil then
             local okS, gate = pcall(E.StartGate, id)
-            if okS and gate then return { none = true } end
+            if okS and gate then return none("gate") end
         end
     end
     local goals = type(v.goals) == "table" and v.goals or {}
@@ -3215,8 +3227,9 @@ function WC.pstep.noLoc(E)
     if words and WC.isPlain and not WC.isPlain(words) then words = nil end
     local title = type(v.title) == "string" and v.title ~= "" and v.title or nil
     if title and WC.isPlain and not WC.isPlain(title) then title = nil end
-    if not title and not words then return { none = true } end       -- (nothing to show: the row would have no words)
-    if lb and not pick then return { none = true } end                   -- ps8: the live step has nothing open either
+    if lb and not pick then return none("lbdone") end                    -- ps8: the live step has nothing open either
+    if v.focus == nil and not pick then return none("done") end          -- ps9: no focus and nothing open (a done step on screen)
+    if not title and not words then return none("nowords") end           -- (nothing to show: the row would have no words)
     local d = { t = title, g = words, k = pick and type(pick.t) == "string" and pick.t or nil, q = quest, nl = true, lb = lb }
     d.a, d.qt = WC.pstep.action(pick)                                    -- ps7
     WC.pstep.starter(d, pick)
@@ -3391,16 +3404,17 @@ end
 function WC.pstep.tick()
     local P = WC.pstep
     local okR, d = pcall(P.read)
-    if not okR or not d then P.last = nil; return end
+    if not okR then d = { none = true, why = "err" } end                 -- ps9: read threw - said (why), never silence
+    if not d then P.last = nil; return end
     P.last = d
     -- pk1: Skip there (sk) and how many skips Previous can still undo (u); a step shown only (none: nothing to skip)
     if not d.none then pcall(WC.pskip.listen); local okS, sk, u = pcall(WC.pskip.state); if okS and sk then d.sk, d.u = true, u end end
-    local sig = d.none and "none" or table.concat({ d.t or "", d.g or "", d.k or "", tostring(d.q or 0),
+    local sig = d.none and ("none|" .. tostring(d.why or "")) or table.concat({ d.t or "", d.g or "", d.k or "", tostring(d.q or 0),
         tostring(d.m or "nl"), tostring(d.x or ""), tostring(d.y or ""), tostring(d.it or ""), tostring(d.ih or ""),
         tostring(d.sk or ""), tostring(d.u or ""), d.a or "", d.qt or "", tostring(d.lb or "") }, "|")
     if sig ~= P.sig or GetTime() - P.sentAt > 15 then
         P.sig, P.sentAt = sig, GetTime()
-        d.type, d.v = "pstep", "ps8"                                     -- ps7: a / qt (WC.pstep.action); ps8: lb (looking back)
+        d.type, d.v = "pstep", "ps9"                                     -- ps7: a / qt (WC.pstep.action); ps8: lb (looking back)
         if P.boot ~= 0 then d.b = P.boot end
         pcall(function() WC.send(WC.encode(d)); WC.push() end)
     end
