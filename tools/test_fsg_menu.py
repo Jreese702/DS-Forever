@@ -1,4 +1,4 @@
-"""SMART GRAPHICS' MENU, THE ADD-ON'S HALF (Hub hub91, Book b95; the user, 2026-12-02: "the smart mode settings are too complicated for me.
+"""SMART GRAPHICS' MENU, THE ADD-ON'S HALF (Hub hub91 - hub95 now, Book b95; the user, 2026-12-02: "the smart mode settings are too complicated for me.
 I need you to simplify it majorly. I want smart graphics to just have 2 options. Open world / City. under those options I want some
 presets"), off-device: the REAL add-on files (tools/wowstub.py's world) with a stub Forever Smart Graphics present, absent, and old.
 
@@ -11,13 +11,16 @@ presets"), off-device: the REAL add-on files (tools/wowstub.py's world) with a s
   C THE PRESETS: 30 / 31 then four digits hold the Open world / City pair (the document says them back); the place kind's pair goes
     through Smart Graphics' OWN SetTarget / SetFloor once (no repeat on later ticks); a city applies the City pair, a dungeon the Open
     world one; never in a fight (the first tick after it); a value out of range is refused ("value"); 33 maps nothing now.
-  D MEASURE THIS SPOT: 32 then 1 turns smart mode off and holds RenderScale by Smart Graphics' own profile hold (Profiles.Create / Hold
-    / SetValue) at 100, 90, 75, 60, 50, 40 and 33 %, samples GetFramerate, sends one "fsgm" document (7 rows: median and 10th percentile
-    rising as the scale falls; fg tagged; the place kind) and puts everything back EXACTLY (the held profile, our profile deleted, smart
-    mode on again); no preset applied meanwhile; moving, a fight, a stop or a place change end it with the rows so far, restored the
-    same way; profiles switched off: refused ("switching"), nothing left; a reload in the middle is put back at the first tick.
-  E ABSENT: the document says i 0, every command answers "missing"; an older Smart Graphics without Profiles: measure "old".
-  F NO TRACE: no SetCVar / binding / macro call by our code (the spies), only Smart Graphics' own functions wrote (its stub's log).
+  D MEASURE THIS SPOT IS GONE (hub95, fix/fsg-six-steps; the user: "also remove the Measure button"): 32 answers "unknown", nothing
+    touched, no "fsgm" document, no m in the document; a measurement an older Hub left (a reload in the middle) is still put back at the
+    first tick.
+  R THE RENDER SCALE BACK ON OFF (hub95; the user: "when I turn off the render scale doesnt return to normal"): 29 then 0 with the render
+    scale still under the place's own (Smart Graphics' own restore skipped): ONE write of RenderScale back to Apply.Target's value
+    through Smart Graphics' own Apply.Write; its own restore did it: no write; in a fight: the first tick after it (within 30 s); On:
+    none; a held profile's own value is the one put back; the document's prs says the place's own render scale.
+  E ABSENT: the document says i 0, every command answers "missing".
+  F NO TRACE: no SetCVar / binding / macro call by our code (the spies); the block's only Apply call is restoreScale's
+    Apply.Write("RenderScale", ...).
 No device is read. Needs lupa. Exit code 1 on any failure."""
 import os
 import re
@@ -80,11 +83,21 @@ local function refresh()
 end
 ns.Smart = {
     Enabled = function() return db.smart.enabled end,
-    SetEnabled = function(on) if on and CAL.running then return false end; db.smart.enabled = on and true or false; log("enabled " .. tostring(on)); return true end,
+    SetEnabled = function(on) if on and CAL.running then return false end; db.smart.enabled = on and true or false; log("enabled " .. tostring(on))
+        if not on and OWNRESTORE then refresh() end; return true end,
     SetTarget = function(fps) db.smart.target = fps; log("target " .. fps); return fps end,
     SetFloor = function(s) db.smart.scaleFloor = s; log("floor " .. s); return s end,
 }
 ns.Calibrate = { State = function() return { running = CAL.running, ready = CAL.ready, scenes = {} } end }
+-- hub95: its Apply - Target = the place's profile values (smart mode off), Write = its own write (a fight holds it: false, "combat");
+-- OWNRESTORE = Smart.SetEnabled(false) puts RenderScale back itself (the real restoreKnobs), false = it skipped it (a failed write before)
+OWNRESTORE = false
+ns.Apply = {
+    Target = function() return ns.Profiles.Effective(db.held or "default") end,
+    Write = function(cvar, v, why) log("write " .. cvar .. " " .. v)
+        if COMBAT then return false, "combat" end
+        if cvar == "RenderScale" then RSCALE = tostring(v) end; return true, v end,
+}
 ns.Location = {
     Current = function() return PLACE end,
     ProfileFor = function(loc, assigned) if not assigned and db.held then return db.held, "held" end; return "default", "default" end,
@@ -136,8 +149,8 @@ def fsglog(L):
 
 # ================================================================ A the tags
 HUB, BOOK = src("WowCompanionHub", "Hub.lua"), src("WowCompanionSpells", "Book.lua")
-check(re.search(r'local HV = "hub94"', HUB) is not None and "hub91 THE OPEN WORLD / CITY PRESETS" in HUB and "hub90 SMART GRAPHICS' MENU" in HUB,
-      "A1. Hub hub91 and its note (hub90's kept)")
+check(re.search(r'local HV = "hub95"', HUB) is not None and "hub95 SMART GRAPHICS' OFF PUTS THE RENDER SCALE BACK" in HUB
+      and "hub91 THE OPEN WORLD / CITY PRESETS" in HUB and "hub90 SMART GRAPHICS' MENU" in HUB, "A1. Hub hub95 and its note (hub90's, hub91's kept)")
 check(re.search(r'local BV = "b96"', BOOK) is not None and "b95 THE OPEN WORLD / CITY PRESETS" in BOOK, "A2. Book b96 (b95's note kept)")
 check(re.search(r'local BV = "b96"', BOOK) is not None and "b94 SMART GRAPHICS' MENU" in BOOK, "A2. Book b94 and its note")
 check(len(re.findall(r'(?m)^local ', BOOK)) == 114, "A3. Book's main chunk adds no local", len(re.findall(r'(?m)^local ', BOOK)))
@@ -148,8 +161,8 @@ check(not errs, "B0. the world loads", "; ".join(errs)[:300])
 L.execute('WowCompanion.snapshot("login"); runTimers(NOW + 1)')
 d = last(L)
 check(d.get("type") == "fsg" and d.get("i") == 1 and d.get("on") == 0 and d.get("t") == 60 and d.get("f") == 75 and d.get("fps") == 52
-      and d.get("rs") == 72 and d.get("cal") == 0 and d.get("pk") == "outdoor" and d.get("m") == 0 and "ot" not in d and "ct" not in d
-      and d.get("v") == "hub94", "B1. the login's document (no presets held yet)", d)
+      and d.get("rs") == 72 and d.get("cal") == 0 and d.get("pk") == "outdoor" and "m" not in d and "ot" not in d and "ct" not in d
+      and d.get("prs") == 72 and d.get("v") == "hub95", "B1. the login's document (no presets held yet, prs the place's own 72 %, no m)", d)
 n0 = nsent(L)
 padtab(L, 39, 38, 0, 29, 1)
 d = last(L, n0)
@@ -204,85 +217,17 @@ padtab(L, 39, 38, 0, 33)
 check(not any((x.get("a") or {}).get("op") in ("save", "find") for x in fsg_docs(L, n1)), "C14. 33 maps nothing now", fsg_docs(L, n1))
 L.execute('PLACE = { key = "outdoor", overrideKey = "map:37", name = "Elwynn Forest", mapID = 37 }; tick(2)')
 
-# ================================================================ D measure this spot
-L.execute('FSGLOG = {}; FPSBYSCALE = true')
-check(L.eval('ForeverSmartGraphicsDB.smart.enabled') is True, "D0. smart mode on before")
+# ================================================================ D measure this spot: gone (hub95)
+L.execute('FSGLOG = {}')
 n0 = nsent(L)
 padtab(L, 39, 38, 0, 32, 1)
 d = last(L, n0)
-check((d.get("a") or {}).get("op") == "measure" and (d.get("a") or {}).get("ok") is True and d.get("m") == 1 and d.get("mn") == 7,
-      "D1. 32 then 1: started, m 1 of 7", d)
-lg = fsglog(L)
-check(lg[:3] == ["enabled false", "create DS Forever measure", "hold p8"] and L.eval('RSCALE') == "1",
-      "D2. smart mode off, our profile made and HELD by Smart Graphics' own hold: RenderScale 100 %", lg)
-check(L.eval('WowCompanionDB.fsgMeasure.on') is True, "D3. the state before it kept for a reload")
-L.execute('runTimers(NOW + 2); tick(2)')
-check(not any(x.startswith("target") or x.startswith("floor") for x in fsglog(L)), "D4. no preset applied while measuring", fsglog(L))
+check((d.get("a") or {}).get("op") == "measure" and (d.get("a") or {}).get("why") == "unknown" and fsglog(L) == []
+      and L.eval('ForeverSmartGraphicsDB.held') is None and L.eval('WowCompanionDB == nil or WowCompanionDB.fsgMeasure == nil') is True,
+      "D1. 32 then 1: unknown, nothing touched (no profile, no hold, no record)", (d, fsglog(L)))
 L.execute('runTimers(NOW + 70)')
-m = last(L, n0, "fsgm")
-rows = m.get("rows") or []
-check(m.get("ok") is True and m.get("fg") == 0 and m.get("pk") == "outdoor" and [r.get("s") for r in rows] == [100, 90, 75, 60, 50, 40, 33],
-      "D5. one fsgm document: 7 rows, 100 .. 33 %, fg 0, outdoor", m)
-check(all(r.get("n", 0) >= 18 for r in rows) and all(rows[i]["med"] < rows[i + 1]["med"] for i in range(len(rows) - 1))
-      and all(r["p10"] <= r["med"] for r in rows) and [r.get("rs") for r in rows] == [100, 90, 75, 60, 50, 40, 33],
-      "D6. each row: ~20 samples, the median rising as the scale falls, p10 <= median, the RenderScale read", rows)
-check(L.eval('ForeverSmartGraphicsDB.profiles.p8') is None and L.eval('ForeverSmartGraphicsDB.held') is None
-      and L.eval('ForeverSmartGraphicsDB.smart.enabled') is True and L.eval('WowCompanionDB.fsgMeasure') is None and L.eval('RSCALE') == "0.72",
-      "D7. everything back: our profile gone, no hold, smart mode on, the place's own RenderScale", fsglog(L)[-4:])
-check(last(L, n0).get("m") == 0 and (last(L, n0).get("a") or {}).get("ok") is True, "D8. the answer after: m 0, ok", last(L, n0))
-check(all(re.match(r'^(enabled|create|hold|value|delete) ', x) for x in fsglog(L)), "D9. only Smart Graphics' own functions", fsglog(L))
-# the player's held profile, frame generation tagged, moving stops it
-L.execute('ForeverSmartGraphicsDB.held = "p7"; FSGLOG = {}')
-n0 = nsent(L)
-padtab(L, 39, 38, 0, 32, 2)
-L.execute('runTimers(NOW + 20); SPEED = 7; runTimers(NOW + 1); SPEED = 0')
-m = last(L, n0, "fsgm")
-check(m.get("ok") is False and m.get("why") == "moved" and m.get("fg") == 1 and 1 <= len(m.get("rows") or []) < 7,
-      "D10. moving: stopped (moved) with the rows so far, fg 1", m)
-check(L.eval('ForeverSmartGraphicsDB.held') == "p7" and L.eval('ForeverSmartGraphicsDB.profiles.p9') is None
-      and L.eval('ForeverSmartGraphicsDB.smart.enabled') is True, "D11. the player's own held profile back, ours gone", fsglog(L))
-check((last(L, n0).get("a") or {}).get("why") == "moved", "D12. the answer: moved", last(L, n0))
-L.execute('ForeverSmartGraphicsDB.held = nil')
-# a fight
-n0 = nsent(L)
-padtab(L, 39, 38, 0, 32, 1)
-L.execute('runTimers(NOW + 5); COMBAT = true; runTimers(NOW + 1); COMBAT = false')
-check(last(L, n0, "fsgm").get("why") == "combat" and L.eval('ForeverSmartGraphicsDB.held') is None, "D13. a fight: stopped (combat), restored")
-# a stop
-n0 = nsent(L)
-padtab(L, 39, 38, 0, 32, 1)
-L.execute('runTimers(NOW + 2)')
-padtab(L, 39, 38, 0, 32, 0)
-check(last(L, n0, "fsgm").get("why") == "stopped" and L.eval('ForeverSmartGraphicsDB.held') is None
-      and L.eval('ForeverSmartGraphicsDB.smart.enabled') is True, "D14. 32 then 0: stopped, restored")
-# a place change
-n0 = nsent(L)
-padtab(L, 39, 38, 0, 32, 1)
-L.execute('runTimers(NOW + 2); PLACE = { key = "outdoor", overrideKey = "map:40", name = "Westfall" }; runTimers(NOW + 1)')
-check(last(L, n0, "fsgm").get("why") == "place", "D15. the place changed: stopped (place)")
-L.execute('PLACE = { key = "outdoor", overrideKey = "map:37", name = "Elwynn Forest", mapID = 37 }')
-# start refusals
-L.execute('COMBAT = true')
-padtab(L, 39, 38, 0, 32, 1)
-L.execute('COMBAT = false')
-check((last(L).get("a") or {}).get("why") == "combat" and L.eval('WowCompanionDB.fsgMeasure') is None, "D16. a start in a fight: refused")
-L.execute('SPEED = 7')
-padtab(L, 39, 38, 0, 32, 1)
-L.execute('SPEED = 0')
-check((last(L).get("a") or {}).get("why") == "moved", "D17. a start while moving: refused")
-L.execute('SWITCHING = false; FSGLOG = {}')
-padtab(L, 39, 38, 0, 32, 1)
-L.execute('SWITCHING = true')
-check((last(L).get("a") or {}).get("why") == "switching" and L.eval('ForeverSmartGraphics.Profiles.FindByName("DS Forever measure")') is None
-      and L.eval('ForeverSmartGraphicsDB.smart.enabled') is True and L.eval('WowCompanionDB.fsgMeasure') is None,
-      "D18. profiles switched off: refused (switching), nothing left, smart mode back", fsglog(L))
-n0 = nsent(L)
-padtab(L, 39, 38, 0, 32, 1)
-padtab(L, 39, 38, 0, 29, 0)
-check((last(L, n0).get("a") or {}).get("why") == "busy" and L.eval('ForeverSmartGraphicsDB.smart.enabled') is False,
-      "D19. smart mode pressed while measuring: refused (busy)")
-padtab(L, 39, 38, 0, 32, 0)
-# a reload in the middle: the next world puts it back
+check(not docs(L, n0, "fsgm") and "m" not in last(L, n0) and "mn" not in last(L, n0), "D2. no fsgm document, no m / mn", last(L, n0))
+# a reload in the middle of an older Hub's measurement: the next world puts it back
 RELOAD = GAMEPRE + FSG + r'''
 ForeverSmartGraphicsDB.smart.enabled = false
 ForeverSmartGraphicsDB.profiles.p8 = { id = "p8", name = "DS Forever measure", values = { RenderScale = 0.5 } }
@@ -290,11 +235,66 @@ ForeverSmartGraphicsDB.held = "p8"
 WowCompanionDB = { fsgMeasure = { on = true, held = false } }
 '''
 L4, errs4 = boot_world(pre=RELOAD)
-check(not errs4, "D20. the world loads after a reload mid-measure", "; ".join(errs4)[:300])
+check(not errs4, "D3. the world loads after an older Hub's reload mid-measure", "; ".join(errs4)[:300])
 L4.execute('tick(2)')
 check(L4.eval('ForeverSmartGraphicsDB.profiles.p8') is None and L4.eval('ForeverSmartGraphicsDB.held') is None
       and L4.eval('ForeverSmartGraphicsDB.smart.enabled') is True and L4.eval('WowCompanionDB.fsgMeasure') is None,
-      "D21. ... put back at the first tick: our profile gone, no hold, smart mode on", fsglog(L4))
+      "D4. ... put back at the first tick: our profile gone, no hold, smart mode on", fsglog(L4))
+
+# ================================================================ R the render scale back on Off (hub95)
+LR, errsR = boot_world(pre=GAMEPRE + FSG)
+check(not errsR, "R0. the world loads", "; ".join(errsR)[:300])
+LR.execute('WowCompanion.snapshot("login"); runTimers(NOW + 1)')
+padtab(LR, 39, 38, 0, 29, 1)
+LR.execute('RSCALE = "0.5"; FSGLOG = {}')                       # smart mode took the render scale down to 50 %
+n0 = nsent(LR)
+padtab(LR, 39, 38, 0, 29, 0)
+d = last(LR, n0)
+check(LR.eval('ForeverSmartGraphicsDB.smart.enabled') is False and fsglog(LR) == ["enabled false", "write RenderScale 0.72"]
+      and LR.eval('RSCALE') == "0.72", "R1. Off, its own restore skipped: ONE write of RenderScale back to the place's own 72 %", fsglog(LR))
+check(d.get("on") == 0 and d.get("rs") == 72 and d.get("prs") == 72 and (d.get("a") or {}).get("op") == "mode"
+      and (d.get("a") or {}).get("ok") is True, "R2. the answer at once: on 0, rs 72, prs 72", d)
+LR.execute('tick(2); tick(2)')
+check(fsglog(LR) == ["enabled false", "write RenderScale 0.72"], "R3. once per press: no write on later ticks", fsglog(LR))
+# its own restore did it: no write of ours
+padtab(LR, 39, 38, 0, 29, 1)
+LR.execute('RSCALE = "0.5"; OWNRESTORE = true; FSGLOG = {}')
+padtab(LR, 39, 38, 0, 29, 0)
+check(fsglog(LR) == ["enabled false"] and LR.eval('RSCALE') == "0.72", "R4. Smart Graphics' own restore put it back: nothing more", fsglog(LR))
+LR.execute('OWNRESTORE = false')
+# in a fight: the first tick after it
+padtab(LR, 39, 38, 0, 29, 1)
+LR.execute('RSCALE = "0.5"; FSGLOG = {}; COMBAT = true')
+padtab(LR, 39, 38, 0, 29, 0)
+LR.execute('tick(2)')
+check(fsglog(LR) == ["enabled false"] and LR.eval('RSCALE') == "0.5", "R5. Off in a fight: nothing written yet", fsglog(LR))
+LR.execute('COMBAT = false; tick(2)')
+check(fsglog(LR) == ["enabled false", "write RenderScale 0.72"] and LR.eval('RSCALE') == "0.72", "R6. the fight over: put back at the first tick",
+      fsglog(LR))
+# a fight longer than 30 s: given up (Smart Graphics' own held write lands at its end)
+padtab(LR, 39, 38, 0, 29, 1)
+LR.execute('RSCALE = "0.5"; FSGLOG = {}; COMBAT = true')
+padtab(LR, 39, 38, 0, 29, 0)
+LR.execute('NOW = NOW + 40; tick(2); COMBAT = false; tick(2)')
+check(fsglog(LR) == ["enabled false"], "R7. past 30 s: no write of ours", fsglog(LR))
+# On: never
+LR.execute('RSCALE = "0.5"; FSGLOG = {}')
+padtab(LR, 39, 38, 0, 29, 1)
+LR.execute('tick(2)')
+check(fsglog(LR) == ["enabled true"] and LR.eval('RSCALE') == "0.5", "R8. On: no render scale write", fsglog(LR))
+# a held profile: its own value is the place's
+LR.execute('ForeverSmartGraphicsDB.held = "p7"; RSCALE = "0.4"; FSGLOG = {}')
+n0 = nsent(LR)
+padtab(LR, 39, 38, 0, 29, 0)
+check(fsglog(LR) == ["enabled false", "write RenderScale 0.6"] and last(LR, n0).get("prs") == 60,
+      "R9. a held profile (60 %): back to its own value, prs 60", (fsglog(LR), last(LR, n0)))
+LR.execute('ForeverSmartGraphicsDB.held = nil')
+# already at the place's own value: nothing
+LR.execute('RSCALE = "0.72"; FSGLOG = {}')
+padtab(LR, 39, 38, 0, 29, 1)
+padtab(LR, 39, 38, 0, 29, 0)
+check(fsglog(LR) == ["enabled true", "enabled false"], "R10. already the place's own: no write", fsglog(LR))
+check(int(LR.eval('#SPY')) == 0, "R11. no SetCVar / binding / macro call by our code", LR.eval('SPY[1]'))
 
 # ================================================================ F no trace (this world)
 check(int(L.eval('#SPY')) == 0, "F1. no SetCVar / binding / macro / Blizzard window call", L.eval('SPY[1]'))
@@ -302,7 +302,10 @@ block = HUB.split("hub90 SMART GRAPHICS' MENU (Forever Smart Graphics, from the 
 bad = [x for x in ("SetCVar", "SetBinding", "SetOverrideBinding", "CreateMacro", "EditMacro", "DeleteMacro", "SetAttribute", "SaveBindings",
                    "ConsoleExec") if re.search(r'\b' + x + r'\s*\(', block)]
 check(not bad, "F2. the block calls no CVar / binding / macro / secure writer", bad)
-check(re.search(r'Apply\.Write|\.Apply\b', block) is None, "F3. the block never calls Smart Graphics' Apply directly (its hold does the write)")
+blk = block.split("-- hub93 THE ADD-ON COST READOUT", 1)[0]
+calls = re.findall(r'pcall\(A\.(\w+)', blk)
+check(sorted(set(calls)) == ["Target", "Write"] and len(re.findall(r'pcall\(A\.Write, "RenderScale"', blk)) == 1
+      and len(re.findall(r'A\.Write', blk)) == 2, "F3. the block's only Apply calls: Target (a read) and ONE Write, of RenderScale", calls)
 
 # ================================================================ E absent, and an older one
 L2, errs2 = boot_world(pre=GAMEPRE)
@@ -313,12 +316,15 @@ check(d.get("i") == 0 and "on" not in d and d.get("fps") == 52, "E1. not install
 n0 = nsent(L2)
 padtab(L2, 39, 38, 0, 29, 1)
 padtab(L2, 39, 38, 0, 30, *preset(45, 60))
-padtab(L2, 39, 38, 0, 32, 1)
 whys = [(x.get("a") or {}).get("why") for x in fsg_docs(L2, n0)]
-check(whys and all(w == "missing" for w in whys) and len(whys) == 3, "E2. every command: missing", whys)
-L3, errs3 = boot_world(pre=GAMEPRE + FSG + 'ForeverSmartGraphics.Profiles = nil')
-padtab(L3, 39, 38, 0, 32, 1)
-check((last(L3).get("a") or {}).get("why") == "old" and L3.eval('ForeverSmartGraphicsDB.smart.enabled') is False, "E3. no Profiles API: measure old, nothing touched", last(L3))
+check(whys and all(w == "missing" for w in whys) and len(whys) == 2, "E2. every command: missing", whys)
+L3, errs3 = boot_world(pre=GAMEPRE + FSG + 'ForeverSmartGraphics.Apply = nil')
+L3.execute('WowCompanion.snapshot("login"); runTimers(NOW + 1)')
+padtab(L3, 39, 38, 0, 29, 1)
+L3.execute('RSCALE = "0.5"')
+padtab(L3, 39, 38, 0, 29, 0)
+check((last(L3).get("a") or {}).get("ok") is True and L3.eval('RSCALE') == "0.5" and "prs" not in last(L3),
+      "E3. an older Smart Graphics without Apply: Off still taken, nothing more (no prs)", last(L3))
 L5, errs5 = boot_world(pre=GAMEPRE + FSG + 'ForeverSmartGraphics.Smart.SetFloor = nil')
 padtab(L5, 39, 38, 0, 30, *preset(45, 60))
 check((last(L5).get("a") or {}).get("why") == "old", "E4. an older Smart Graphics without SetFloor: old", last(L5))

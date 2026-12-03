@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from wowstub import ADDONS, boot_world      # noqa: E402
 
 FAILS = []
-HV_NOW = "hub94"          # the Hub's tag now (hub93 made this block; feat/city-cpu's hub94 the Smart Graphics profile notice)
+HV_NOW = "hub95"          # the Hub's tag now (hub93 made this block; feat/city-cpu's hub94 the Smart Graphics profile notice)
 
 
 def check(ok, what):
@@ -33,7 +33,7 @@ def check(ok, what):
 
 
 HUB = open(os.path.join(ADDONS, "WowCompanionHub", "Hub.lua"), encoding="utf-8").read()
-check(re.search(r'local HV = "hub94"', HUB) is not None and "hub93 THE ADD-ON COST READOUT" in HUB and "hub92 POLESTAR" in HUB,
+check(re.search(r'local HV = "hub95"', HUB) is not None and "hub93 THE ADD-ON COST READOUT" in HUB and "hub92 POLESTAR" in HUB,
       "A. the tag: Hub hub94, hub93's note and hub92's kept")
 BLOCK = HUB.split("-- hub93 THE ADD-ON COST READOUT (feat/city-cpu; the owner", 1)[-1]
 check("function AC.tick()" in BLOCK and not re.search(r"SetCVar|SetBinding|SaveBindings|CreateMacro|EditMacro|WC\.push|WC\.flush", BLOCK),

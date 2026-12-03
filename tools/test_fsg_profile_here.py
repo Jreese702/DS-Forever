@@ -8,14 +8,14 @@ picked: Forever Smart Graphics applied an old city profile of theirs.
 
     python -B tools/test_fsg_profile_here.py
 
-  A THE TAG: Hub hub94 and its note (hub93's and hub91's kept)
+  A THE TAG: Hub hub95 now, hub94's note kept (hub93's and hub91's too)
   B THE DOCUMENT: ps / pn / pd - default; a place override (the map's, the zone's above it); the place kind's; held; unreadable = none
   C "USE THE DEFAULT HERE" (29 then 2): a place override set to Default through Profiles.SetOverride (the key the profile came from),
     the place kind's back to Default through Profiles.Assign(key, nil); the answer at once (op "default"); no profile deleted; smart mode
     untouched
-  D REFUSALS: a fight ("combat"), a held profile ("held"), nothing to do ("default"), a measurement ("busy"), an older Smart Graphics
+  D REFUSALS: a fight ("combat"), a held profile ("held"), nothing to do ("default"), an older Smart Graphics
     ("old"); nothing changed by any
-  E THE MEASURE DOCUMENT: pk = the place kind (Location's key), sp = the place (its overrideKey)
+  E THE MEASURE DOCUMENT: gone with Measure this spot (hub95, fix/fsg-six-steps)
   F NO TRACE: no SetCVar / binding / macro call, no Profiles.Delete
 No device is read. Needs lupa. Exit code 1 on any failure."""
 import os
@@ -101,8 +101,8 @@ def fresh_doc(L):
 
 # ================================================================ A the tag
 HUB = open(os.path.join(ADDONS, "WowCompanionHub", "Hub.lua"), encoding="utf-8").read()
-check(re.search(r'local HV = "hub94"', HUB) is not None and "hub94 SMART GRAPHICS' PROFILE HERE" in HUB
-      and "hub93 THE ADD-ON COST READOUT" in HUB and "hub91 THE OPEN WORLD / CITY PRESETS" in HUB, "A1. Hub hub94 and its note (hub93's, hub91's kept)")
+check(re.search(r'local HV = "hub95"', HUB) is not None and "hub94 SMART GRAPHICS' PROFILE HERE" in HUB
+      and "hub93 THE ADD-ON COST READOUT" in HUB and "hub91 THE OPEN WORLD / CITY PRESETS" in HUB, "A1. Hub hub95 now, hub94's note kept (hub93's, hub91's too)")
 
 L, errs = boot_world(pre=GAMEPRE + FSG + V110)
 check(not errs, "A2. the world loads", "; ".join(errs)[:300])
@@ -110,7 +110,7 @@ L.execute('WowCompanion.snapshot("login"); runTimers(NOW + 1)')
 
 # ================================================================ B the document
 d = fresh_doc(L)
-check(d.get("ps") == "default" and d.get("pd") == 1 and d.get("pn") == "Default" and d.get("v") == "hub94", "B1. Default here", d)
+check(d.get("ps") == "default" and d.get("pd") == 1 and d.get("pn") == "Default" and d.get("v") == "hub95", "B1. Default here", d)
 L.execute('PLACE = { key = "city", overrideKey = "map:84", parentKey = "map:1429", name = "Stormwind City", mapID = 84 }'
           '; ForeverSmartGraphicsDB.overrides["map:84"] = { profile = "p9", name = "Stormwind City" }')
 d = fresh_doc(L)
@@ -177,19 +177,14 @@ L2.execute('COMBAT = false; ForeverSmartGraphicsDB.held = "p7"')
 refused(L2, "held", "D2. a held profile (the macros'): refused")
 L2.execute('ForeverSmartGraphicsDB.held = nil; ForeverSmartGraphicsDB.locations.city = nil')
 refused(L2, "default", "D3. Default already: nothing to do")
-L2.execute('ForeverSmartGraphicsDB.locations.city = "p9"; WowCompanion.fsg.M = { pk = "city", place = "map:84", fg = 0, rows = {}, gen = 99 }')
-refused(L2, "busy", "D4. while measuring: busy")
-L2.execute('WowCompanion.fsg.M = nil; ForeverSmartGraphics.Profiles.Assign = nil')
+# hub95 (fix/fsg-six-steps): Measure this spot is gone - no "busy" refusal for a measurement any more
+L2.execute('ForeverSmartGraphicsDB.locations.city = "p9"; ForeverSmartGraphics.Profiles.Assign = nil')
 refused(L2, "old", "D5. an older Smart Graphics without Assign: old")
 check(L2.eval('ForeverSmartGraphicsDB.locations.city') == "p9", "D6. nothing changed by a refusal")
 
-# ================================================================ E the measure document's place and spot
-n0 = nsent(L2)
-L2.execute('WowCompanion.fsg.M = { pk = "city", place = "map:84", fg = 1, rows = { { s = 100, med = 20, p10 = 18, n = 20 } }, gen = 100 }'
-           '; WowCompanion.fsg.measureEnd(false, "stopped")')
-m = last(L2, n0, "fsgm")
-check(m.get("pk") == "city" and m.get("sp") == "map:84" and m.get("fg") == 1, "E1. pk = the place kind, sp = the place", m)
-check("pk = loc.key, place = loc.overrideKey" in HUB and "sp = M.place" in HUB, "E2. the measurement keeps both from Location.Current")
+# ================================================================ E the measure document: gone (hub95, fix/fsg-six-steps)
+check("function FS.measureEnd" not in HUB and "fsgm" not in HUB.split("hub90 SMART GRAPHICS' MENU (Forever Smart Graphics, from the app)", 1)[-1]
+      .split("-- hub93 THE ADD-ON COST READOUT", 1)[0], "E1. no measurement and no fsgm document any more")
 
 # ================================================================ F no trace
 blk = HUB.split("-- hub94 SMART GRAPHICS' PROFILE HERE (feat/city-cpu", 1)[-1].split("-- the document now", 1)[0]
