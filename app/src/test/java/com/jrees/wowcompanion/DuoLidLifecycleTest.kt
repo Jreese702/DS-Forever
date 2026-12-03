@@ -82,14 +82,26 @@ class DuoLidLifecycleTest {
     private val started = ArrayList<Pair<Long, android.content.Intent>>()
     private var watched: android.app.Activity? = null
 
+    /**
+     * [ms] of FAKE time, driven to the target in 50 ms steps (round 4: never the wall clock - a busy machine once advanced less fake time
+     * than asked and failed the settle's wait); each step runs the main looper's due work, samples the starts and checks [done]. A short
+     * real pause per step gives background threads (the log tail) their turn; it never decides how much fake time passes
+     */
     private fun settle(ms: Long = 3_000, done: () -> Boolean = { false }) {
-        val end = System.currentTimeMillis() + ms
-        while (System.currentTimeMillis() < end) {
-            ShadowSystemClock.advanceBy(Duration.ofMillis(50)); ShadowLooper.idleMainLooper()
+        val target = android.os.SystemClock.elapsedRealtime() + ms
+        while (android.os.SystemClock.elapsedRealtime() < target) {
+            val step = minOf(50L, target - android.os.SystemClock.elapsedRealtime())
+            ShadowSystemClock.advanceBy(Duration.ofMillis(step)); ShadowLooper.idleMainLooper()
             watched?.let { a -> while (true) started.add(android.os.SystemClock.elapsedRealtime() to (shadowOf(a).nextStartedActivity ?: break)) }
             if (done()) return
-            Thread.sleep(20)
+            Thread.sleep(5)
         }
+    }
+
+    /** the first wait (the log tail's background read): fake time as [settle], and real time enough for the tail's thread */
+    private fun settleReal(ms: Long, done: () -> Boolean) {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) { settle(50); if (done()) return; Thread.sleep(15) }
     }
 
     private fun display(id: Int, f: (org.robolectric.android.internal.DisplayConfig) -> Unit) {
@@ -124,12 +136,16 @@ class DuoLidLifecycleTest {
      */
     private enum class Lid { PANELS_OFF, BOTTOM_REMOVED, BOTTOM_REMOVED_NEW_ID }
 
+    /** round 4 (item 5): what the anchor must do after the reopen - come back after the settle (a two-screen device), never anything at
+     *  all (the AYN Thor by its Build: PadFocus.thor; the screen left not interactive) */
+    private enum class Expect { ANCHOR_AFTER_SETTLE, NOTHING_STARTED }
+
     /** the game up on the top screen, DS Forever's bottom screen on [qualifiers]' panel; then the lid closed and opened [lid]'s way */
-    private fun lidCloseAndOpen(qualifiers: String, lid: Lid) {
+    private fun lidCloseAndOpen(qualifiers: String, lid: Lid, expect: Expect = Expect.ANCHOR_AFTER_SETTLE, asleep: Boolean = false) {
         val bottom = bottomPanel(qualifiers)
         write("""{"type":"quests","q":{"n":1}}""")
         val c = Robolectric.buildActivity(LauncherHooksActivity::class.java).setup()
-        settle(6_000) { shown() != null && tail(host())?.let { offset(it) == log.length() } == true }
+        settleReal(6_000) { shown() != null && tail(host())?.let { offset(it) == log.length() } == true }
         assertNotNull("$lid: the bottom window is up", shown())
         assertEquals(bottom, shownDisplay())
         screen().attachGame(sink)
@@ -140,6 +156,8 @@ class DuoLidLifecycleTest {
         assertEquals(LaunchLoad.Phase.IDLE, LaunchLoad.phase)
 
         // THE LID CLOSES: the screens off - the launcher's activity paused and stopped (no leave hint), the panels OFF
+        val power = shadowOf(app.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager)
+        if (asleep) power.setIsInteractive(false)
         c.pause().stop(); settle(300)
         display(bottom) { it.state = Display.STATE_OFF }; settle(300)
         when (lid) {
@@ -180,6 +198,15 @@ class DuoLidLifecycleTest {
         assertEquals("$lid: no launch screen (no new launch)", LaunchLoad.Phase.IDLE, LaunchLoad.phase)
         assertFalse("$lid: the launcher's activity never finished", launcher.isFinishing)
         assertNull("$lid: no activity started (no relaunch, no move)", shadowOf(launcher).nextStartedActivity)
+        if (expect == Expect.NOTHING_STARTED) {
+            // round 4 (item 5): the Thor by its Build, or the screen left asleep - nothing at all, long past the settle
+            settle(3 * com.jrees.wowcompanion.fork.BottomAnchor.RETURN_SETTLE_MS)
+            assertTrue("$lid: no activity started at all (${started.map { it.second.component }})", started.isEmpty())
+            assertNull(shadowOf(launcher).nextStartedActivity)
+            assertTrue("$lid: the game still attached", gameOn())
+            c.pause().stop().destroy()
+            return
+        }
         // and the settle brings the anchor back by itself (the Duo's kill guard returns after the lid without a top loss)
         settle(10_000) { started.isNotEmpty() }
         assertEquals("$lid: the bottom anchor back by itself after the settle", anchorName, started.singleOrNull()?.second?.component?.className)
@@ -196,6 +223,20 @@ class DuoLidLifecycleTest {
     @Test fun theThorsSleepUnchanged() = lidCloseAndOpen(THOR, Lid.PANELS_OFF)
     @Test fun theThorsBottomDisplayRemovedAndBackUnchanged() = lidCloseAndOpen(THOR, Lid.BOTTOM_REMOVED)
     @Test fun theThorsBottomDisplayBackWithANewIdUnchanged() = lidCloseAndOpen(THOR, Lid.BOTTOM_REMOVED_NEW_ID)
+
+    /** round 4 (item 5): an AYN Thor by its Build (PadFocus.thor: padOff) - no activity is ever started, the anchor included */
+    private fun asTheThor(lid: Lid) {
+        org.robolectric.shadows.ShadowBuild.setManufacturer("AYN")
+        org.robolectric.shadows.ShadowBuild.setModel("AYN Thor")
+        assertTrue(com.jrees.wowcompanion.fork.PadFocus.thor(android.os.Build.MANUFACTURER, android.os.Build.MODEL))
+        lidCloseAndOpen(THOR, lid, Expect.NOTHING_STARTED)
+    }
+    @Test fun theRealThorsSleepStartsNothing() = asTheThor(Lid.PANELS_OFF)
+    @Test fun theRealThorsBottomDisplayRemovedStartsNothing() = asTheThor(Lid.BOTTOM_REMOVED)
+    @Test fun theRealThorsNewBottomIdStartsNothing() = asTheThor(Lid.BOTTOM_REMOVED_NEW_ID)
+
+    /** round 4 (item 5): the Duo with the screen not interactive (PowerManager.isInteractive false) through the reopen - nothing started */
+    @Test fun theDuoAsleepStartsNothing() = lidCloseAndOpen(DUO, Lid.PANELS_OFF, Expect.NOTHING_STARTED, asleep = true)
 
     private companion object {
         const val DUO = "w1280dp-h960dp"
