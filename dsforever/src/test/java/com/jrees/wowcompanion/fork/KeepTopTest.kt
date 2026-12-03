@@ -52,6 +52,25 @@ class KeepTopTest {
         assertEquals("in the game decide() still does nothing", Step.NONE, PadFocus.decide(play))
     }
 
+    @Test fun theRankWatch() {
+        val watch = play.copy(topResumed = true)       // the callback's answer does not matter: the rank is the outcome itself
+        assertEquals(Step.BRING_FRONT, PadFocus.decideRank(watch, adj = 50, resumed = true, movesLastMinute = 0))
+        assertEquals(Step.BRING_FRONT, PadFocus.decideRank(watch, 100, true, 0))
+        assertEquals("in front", Step.NONE, PadFocus.decideRank(watch, 0, true, 0))
+        assertEquals("unread", Step.NONE, PadFocus.decideRank(watch, null, true, 0))
+        assertEquals("Home / screen off", Step.NONE, PadFocus.decideRank(watch, 50, false, 0))
+        assertEquals(Step.NONE, PadFocus.decideRank(watch.copy(thor = true), 50, true, 0))
+        assertEquals(Step.NONE, PadFocus.decideRank(watch.copy(gameOn = false), 50, true, 0))
+        assertEquals(Step.NONE, PadFocus.decideRank(watch, 50, true, PadFocus.GAME_MAX_PER_MIN))
+        assertEquals(Step.NONE, PadFocus.decideRank(watch.copy(ownActivityThere = true), 50, true, 0))
+    }
+
+    @Test fun theWords() {
+        assertEquals("gameOn 1 running 1 hidden 0 finishing 0 resumed 1 top 0 single 0 swap 0 display 0/2 presentation 1 shown 1 " +
+            "typing 0 own 0 paused 0", PadFocus.words(play, true))
+        assertTrue(PadFocus.words(play.copy(topResumed = null, bottomDisplay = null), false).contains("resumed 0 top ? single 0 swap 0 display 0/-"))
+    }
+
     @Test fun theScreenWiresIt() {
         val f = listOf("src/main/java/com/jrees/wowcompanion/fork/DsForeverScreen.kt", "dsforever/src/main/java/com/jrees/wowcompanion/fork/DsForeverScreen.kt")
             .map { File(it) }.first { it.exists() }
@@ -59,6 +78,10 @@ class KeepTopTest {
         assertTrue(t.contains("main.postDelayed(gameTopLook, PadFocus.GAME_LOOK_MS)"))
         assertTrue(t.contains("PadFocus.decideInGame("))
         assertTrue(t.contains("main.removeCallbacks(padLook); main.removeCallbacks(gameTopLook)"))
+        assertTrue("the watch starts with the game", t.substringAfter("fun attachGame(").substringBefore("fun attachStream(").contains("rankWatchStart()"))
+        assertTrue("and stops with it", t.substringAfter("fun detachGame()").contains("rankWatchStop()"))
+        assertTrue("the Thor: padOff first", t.substringAfter("private fun rankWatchStart() {").trimStart().startsWith("if (padOff || rankWatch != null) return"))
+        assertTrue(t.contains("PadFocus.decideRank("))
         assertTrue("the Thor: padOff first", t.substringAfter("private fun gameTopNow() {").trimStart().startsWith("if (padOff) return"))
     }
 }

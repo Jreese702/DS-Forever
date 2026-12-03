@@ -173,6 +173,7 @@ class DsForeverScreen(private val context: Context) {
         if (!com.jrees.wowcompanion.BottomSync.attached(LauncherHooks.gameStartSec, android.os.SystemClock.elapsedRealtime()))
             com.jrees.wowcompanion.DocMemory.shared.clear()
         lastRx = -1L; note("game screen up"); main.removeCallbacks(traffic); main.post(traffic)
+        rankWatchStart()                                       // fix/duo-keep-top: DS Forever's own rank while the game runs
         com.jrees.wowcompanion.GameLife.started()             // issue #12: the game's life in DS Forever's own log
         runCatching { com.jrees.wowcompanion.IndoorKeepAlive.gameStarting() }   // issue 568: never the indoor maps' service beside a game
         // the waiting screen's Keyboard, as in Streaming (the user, 2026-10-30: "On the local side I want that same keyboard button")
@@ -227,6 +228,7 @@ class DsForeverScreen(private val context: Context) {
     fun detachGame() {
         if (!gameOn) return
         gameOn = false; input = null; InputSink.sink = null
+        rankWatchStop()
         com.jrees.wowcompanion.SetupBridge.openPcKeyboard = null
         signInBoard(false)
         com.jrees.wowcompanion.NativeLogin.end(context)        // the native sign-in's backstop: never a login.txt after the game screen; the probe stops
@@ -885,33 +887,89 @@ class DsForeverScreen(private val context: Context) {
         main.removeCallbacks(gameTopLook)
         if (!top) {
             padFocusSoon("another screen took the controller")
+            if (gameOn) com.jrees.wowcompanion.MemWatch.note("keep top: the top went (gameOn 1 running ${if (running) 1 else 0} hidden ${if (hidden) 1 else 0})")
             if (gameOn && running && !hidden) main.postDelayed(gameTopLook, PadFocus.GAME_LOOK_MS)
         }
     }
 
-    /** [PadFocus.decideInGame]'s moves in the last minute (elapsedRealtime) */
-    private val gameTopMoves = ArrayDeque<Long>()
-    private val gameTopLook = Runnable { gameTopNow() }
-
-    /** the game's task back in front when another app's activity took the top during play ([PadFocus.decideInGame]) */
-    private fun gameTopNow() {
-        if (padOff) return
-        val a = context as? Activity ?: return
-        val resumed = (a as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) == true
-        val now = android.os.SystemClock.elapsedRealtime()
-        while (gameTopMoves.isNotEmpty() && now - gameTopMoves.first() > PadFocus.GAME_WINDOW_MS) gameTopMoves.removeFirst()
+    /** the state [PadFocus.decideInGame] / [PadFocus.decideRank] look at, read now (any thread: plain reads of this screen's fields) */
+    private fun keepTopState(a: Activity): PadFocus.State {
         val w = shown
-        val step = PadFocus.decideInGame(PadFocus.State(thor = false, single = SingleScreen.inUse, swap = ScreenSwap.inUse(context),
+        return PadFocus.State(thor = false, single = SingleScreen.inUse, swap = ScreenSwap.inUse(context),
             gameDisplay = gameDisplay(), bottomDisplay = w?.displayId, presentation = w is HostPresentation,
             bottomShown = w != null && w.alive && !w.parked, gameOn = gameOn, running = running, hidden = hidden, finishing = a.isFinishing,
             topResumed = padTop, typing = w?.typing == true, ownActivityThere = w?.ownActivityUp == true, keysPaused = keysPaused,
-            tries = 0), resumed, gameTopMoves.size)
-        if (step != PadFocus.Step.BRING_FRONT) return
-        gameTopMoves.addLast(now)
-        val moved = gameToFront("in the game: another app's activity took the top on display ${w?.displayId}")
-        Log.i(TAG, "keep top: the game's task to the front (moved $moved, ${gameTopMoves.size} in the last minute)")
-        com.jrees.wowcompanion.DiagLog.event("app", "keep top: another app took the front during play (display ${w?.displayId}): " +
-            "the game's task to the front, moved $moved (${gameTopMoves.size} in the last minute)")
+            tries = 0)
+    }
+    private fun resumedNow(a: Activity): Boolean =
+        (a as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) == true
+    /** the moves in the last minute, both looks' ([PadFocus.GAME_MAX_PER_MIN]); true = room for one more (and it is counted) */
+    private fun keepTopTake(now: Long): Int = synchronized(gameTopMoves) {
+        while (gameTopMoves.isNotEmpty() && now - gameTopMoves.first() > PadFocus.GAME_WINDOW_MS) gameTopMoves.removeFirst()
+        gameTopMoves.size
+    }
+    private fun keepTopCount(now: Long): Int = synchronized(gameTopMoves) { gameTopMoves.addLast(now); gameTopMoves.size }
+    /** a "keep top: no move" line at most this often */
+    private var keepTopNoLineAt = 0L
+
+    /** THE RANK WATCH ([PadFocus.decideRank]): its own thread while the game runs, from [attachGame] to [detachGame] */
+    @Volatile private var rankWatch: Thread? = null
+    private fun rankWatchStart() {
+        if (padOff || rankWatch != null) return
+        val a = context as? Activity ?: return
+        val t = Thread({
+            var lastAdj: Int? = null
+            com.jrees.wowcompanion.MemWatch.note("keep top: rank watch on (every ${PadFocus.RANK_EVERY_MS} ms)")
+            while (gameOn && rankWatch === Thread.currentThread()) {
+                val adj = runCatching { java.io.File("/proc/self/oom_score_adj").readText().trim().toInt() }.getOrNull()
+                if (adj != lastAdj) {
+                    if (lastAdj != null || (adj ?: 0) != 0) com.jrees.wowcompanion.MemWatch.note("keep top: DS Forever's rank ${lastAdj ?: "?"} -> ${adj ?: "?"}")
+                    lastAdj = adj
+                }
+                if (adj != null && adj > PadFocus.RANK_TOP) runCatching {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val st = keepTopState(a); val res = resumedNow(a)
+                    val step = PadFocus.decideRank(st, adj, res, keepTopTake(now))
+                    if (step == PadFocus.Step.BRING_FRONT) {
+                        val n = keepTopCount(now)
+                        val moved = toFront(a, a.taskId, "keep top (rank)")
+                        Log.i(TAG, "keep top: rank $adj, the game's task to the front (moved $moved, $n in the last minute)")
+                        com.jrees.wowcompanion.MemWatch.note("keep top: rank $adj, the game's task to the front from the watch (moved $moved, $n in the last minute)")
+                    } else if (now - keepTopNoLineAt > 5_000L) {
+                        keepTopNoLineAt = now
+                        com.jrees.wowcompanion.MemWatch.note("keep top: rank $adj, no move (${PadFocus.words(st, res)})")
+                    }
+                }
+                try { Thread.sleep(PadFocus.RANK_EVERY_MS) } catch (_: InterruptedException) { break }
+            }
+        }, "DSF-keeptop")
+        t.isDaemon = true
+        rankWatch = t
+        t.start()
+    }
+    private fun rankWatchStop() { val t = rankWatch; rankWatch = null; t?.interrupt() }
+
+    /** the keep-top moves in the last minute (elapsedRealtime; both looks') */
+    private val gameTopMoves = ArrayDeque<Long>()
+    private val gameTopLook = Runnable { gameTopNow() }
+
+    /** the game's task back in front when another app's activity took the top during play ([PadFocus.decideInGame]). Straight to
+     *  [toFront], not [gameToFront]: its one-second gap drops a second ask, and Android's launcher can take the top twice in a row */
+    private fun gameTopNow() {
+        if (padOff) return
+        val a = context as? Activity ?: return
+        val now = android.os.SystemClock.elapsedRealtime()
+        val st = keepTopState(a); val res = resumedNow(a)
+        val step = PadFocus.decideInGame(st, res, keepTopTake(now))
+        if (step != PadFocus.Step.BRING_FRONT) {
+            com.jrees.wowcompanion.MemWatch.note("keep top: the top went, no move (${PadFocus.words(st, res)})")
+            return
+        }
+        val n = keepTopCount(now)
+        val moved = toFront(a, a.taskId, "keep top")
+        Log.i(TAG, "keep top: the game's task to the front (moved $moved, $n in the last minute)")
+        com.jrees.wowcompanion.MemWatch.note("keep top: another app took the top during play (display ${st.bottomDisplay}): " +
+            "the game's task to the front, moved $moved ($n in the last minute)")
     }
 
     /** a look [PadFocus.GRACE_MS] from now (the last ask wins) */

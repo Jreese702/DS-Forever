@@ -116,6 +116,31 @@ object PadFocus {
         else -> Step.BRING_FRONT
     }
 
+    /**
+     * THE RANK WATCH (fix/duo-keep-top, test 1564 on the Duo, Stormwind 01:35): the top-resumed loss reached the activity
+     * (wm_on_top_resumed_lost_called at 01:35:36.963) but no move followed and the killer took DS Forever at adj 50 2.7 s later. So
+     * the outcome itself is watched too: while the game runs, a thread of its own reads DS Forever's own oom_score_adj
+     * (/proc/self/oom_score_adj) every [RANK_EVERY_MS]; above [RANK_TOP] (Android's foreground rank) with the launcher's activity
+     * still resumed, the game's task goes to the front from that thread (the main thread can be stalled by the memory pressure that
+     * is the reason for the watch). The same layout rules and the same per-minute cap as [decideInGame].
+     */
+    const val RANK_EVERY_MS = 250L
+    const val RANK_TOP = 0
+
+    /** the rank watch's move is due ([adj] = /proc/self/oom_score_adj, null = unread) (pure) */
+    fun decideRank(s: State, adj: Int?, resumed: Boolean, movesLastMinute: Int): Step =
+        if (adj == null || adj <= RANK_TOP) Step.NONE else decideInGame(s.copy(topResumed = false), resumed, movesLastMinute)
+
+    /** "gameOn 1 running 1 hidden 0 finishing 0 resumed 1 top 0 single 0 swap 0 display 0/2 presentation 1 shown 1 typing 0 own 0
+     *  paused 0" - the inputs of a decision, for mem.txt (pure) */
+    fun words(s: State, resumed: Boolean): String {
+        fun b(v: Boolean) = if (v) "1" else "0"
+        return "gameOn ${b(s.gameOn)} running ${b(s.running)} hidden ${b(s.hidden)} finishing ${b(s.finishing)} resumed ${b(resumed)} " +
+            "top ${when (s.topResumed) { true -> "1"; false -> "0"; null -> "?" }} single ${b(s.single)} swap ${b(s.swap)} " +
+            "display ${s.gameDisplay}/${s.bottomDisplay ?: "-"} presentation ${b(s.presentation)} shown ${b(s.bottomShown)} " +
+            "typing ${b(s.typing)} own ${b(s.ownActivityThere)} paused ${b(s.keysPaused)}"
+    }
+
     /** android.view.Display.DEFAULT_DISPLAY (kept here so the rule stays a plain JVM function) */
     const val DEFAULT_DISPLAY = 0
 }
