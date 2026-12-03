@@ -75,6 +75,8 @@ class KeepTopTest {
         assertEquals(Step.NONE, PadFocus.decideGuard(play, 7_000L, until, 0L, true, PadFocus.GAME_MAX_PER_MIN))
         assertTrue(PadFocus.gapOk(1_000L, 850L)); assertEquals(false, PadFocus.gapOk(1_000L, 900L))
         assertTrue("a guard's moves fit the cap", PadFocus.GUARD_MS / PadFocus.GUARD_EVERY_MS + 1 < PadFocus.GAME_MAX_PER_MIN)
+        // test 1566: twelve launcher restarts in 15 s, each opening a guard - all of them fit in a minute's cap
+        assertTrue(12 * (PadFocus.GUARD_MS / PadFocus.GUARD_EVERY_MS + 1) <= PadFocus.GAME_MAX_PER_MIN)
     }
 
     @Test fun theWords() {
