@@ -18,11 +18,12 @@ class GameVideoMemoryBudgetTest {
     private val thor = "AYN AYN Thor"
 
     @Test fun theEightGbClassInATestBuildGetsTheCap() {
-        assertEquals("the Duo, 7.2 GB", 2560, G.budgetCapMb(7_372L, false, duo, testBuild = true, on = true))
+        assertEquals("the Duo, 7.2 GB: its own smaller budget (2026-12-03)", 1536, G.budgetCapMb(7_372L, false, duo, testBuild = true, on = true))
         assertEquals("the 8 GB Thor Base", 2560, G.budgetCapMb(7_191L, false, thor, testBuild = true, on = true))
         assertEquals("the Thor Lite", 2560, G.budgetCapMb(7_100L, true, thor, testBuild = true, on = true))
-        assertEquals("the Duo by name even with its RAM unread", 2560, G.budgetCapMb(0L, false, duo, testBuild = true, on = true))
+        assertEquals("the Duo by name even with its RAM unread", 1536, G.budgetCapMb(0L, false, duo, testBuild = true, on = true))
         assertEquals(2560, G.BUDGET_CAP_MB)
+        assertEquals(1536, G.BUDGET_CAP_DUO_MB)
     }
 
     @Test fun releaseBuildsAndBiggerDevicesAreUnchanged() {

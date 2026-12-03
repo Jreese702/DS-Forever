@@ -150,6 +150,15 @@ object GameVideoMemory {
      * Video memory cap setting off = no budget cap either.
      */
     const val BUDGET_CAP_MB = 2560
+    /**
+     * THE DUO'S SMALLER BUDGET (fix/duo-vbudget, 2026-12-03; the owner after the Duo's Ironforge kill: "we really need to build a fix
+     * for that. its a critical stopper" and "in game settings are probably not going to be a long term fix. you need to get creative
+     * and pioneer this"). Test 1561's mem.txt there: the game's graphics memory 1988 -> 2311 MB of the 2.5 GB budget it was told, then
+     * free memory 620 -> 190 MB in 10 s and Android's low-memory kill. The game sizes what it keeps on the GPU to the budget it is
+     * given, so the Retroid Pocket Duo (by name) gets 1536 MB: about 800 MB less held in a city, no game setting touched. The other
+     * 8 GB class devices (the 8 GB Thors, the Lite) keep [BUDGET_CAP_MB]
+     */
+    const val BUDGET_CAP_DUO_MB = 1536
     const val BUDGET_EXT = "VK_EXT_memory_budget"
     const val ENV_VMEM = "WRAPPER_VMEM_MAX_SIZE"
     const val ENV_BLACKLIST = "WRAPPER_EXTENSION_BLACKLIST"
@@ -163,7 +172,7 @@ object GameVideoMemory {
 
     /** the budget cap in MB for this launch, null = none: a test build, the cap setting on, the 8 GB class */
     fun budgetCapMb(totalMb: Long, lite: Boolean, deviceName: String?, testBuild: Boolean, on: Boolean): Int? =
-        if (testBuild && on && eightGbClass(totalMb, lite, deviceName)) BUDGET_CAP_MB else null
+        if (!(testBuild && on && eightGbClass(totalMb, lite, deviceName))) null else if (isDuo(deviceName)) BUDGET_CAP_DUO_MB else BUDGET_CAP_MB
 
     /** the container's extra variables for [capMb] ("" = none); no spaces inside a value (the container's env string splits on them) */
     fun budgetEnv(capMb: Int?): String = if (capMb != null && capMb > 0) "$ENV_VMEM=$capMb $ENV_BLACKLIST=$BUDGET_EXT" else ""
