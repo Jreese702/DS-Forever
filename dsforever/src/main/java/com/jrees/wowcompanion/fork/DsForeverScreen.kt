@@ -175,7 +175,7 @@ class DsForeverScreen(private val context: Context) {
             com.jrees.wowcompanion.DocMemory.shared.clear()
         lastRx = -1L; note("game screen up"); main.removeCallbacks(traffic); main.post(traffic)
         rankWatchStart()                                       // fix/duo-keep-top: DS Forever's own rank while the game runs
-        anchorGameStarts = 0; anchorSoon("the game screen up")  // fix/duo-bottom-anchor: the anchor at the calm moment (BottomAnchor)
+        anchorGameStarts = 0; anchorOff = false; anchorSoon("the game screen up")  // fix/duo-bottom-anchor: the anchor at the calm moment (BottomAnchor)
         com.jrees.wowcompanion.GameLife.started()             // issue #12: the game's life in DS Forever's own log
         runCatching { com.jrees.wowcompanion.IndoorKeepAlive.gameStarting() }   // issue 568: never the indoor maps' service beside a game
         // the waiting screen's Keyboard, as in Streaming (the user, 2026-10-30: "On the local side I want that same keyboard button")
@@ -285,12 +285,16 @@ class DsForeverScreen(private val context: Context) {
         hidden = true
         // the bottom anchor: the bottom screen is the player's while the launcher is away (the device's launcher shows there again); a pause
         // this soon after a start was the start's own (no multi-resume on this device): never an anchor again this run
-        if (anchor != null && BottomAnchor.pausedByStart(anchorStartAt, android.os.SystemClock.elapsedRealtime())) {
+        val interactive = runCatching { (context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive }.getOrDefault(true)
+        if (anchor != null && interactive && !leaveHint && BottomAnchor.pausedByStart(anchorStartAt, android.os.SystemClock.elapsedRealtime())) {
             anchorOff = true
-            com.jrees.wowcompanion.MemWatch.note("bottom anchor: off for this run (the launcher went away " +
+            com.jrees.wowcompanion.MemWatch.note("bottom anchor: off for this game (the launcher went away " +
                 "${android.os.SystemClock.elapsedRealtime() - anchorStartAt} ms after its start)")
         }
+        // the int/1567 review: a leave / return is the player's, not Android closing the anchor - it never spends the start budget
+        if (anchor != null && anchorGameStarts > 0) { anchorGameStarts--; if (anchorStarts.isNotEmpty()) anchorStarts.removeAt(anchorStarts.size - 1) }
         anchorFinish("the launcher went to the background")
+        leaveHint = false
         keysCancel("the launcher went to the background")
         stopGiveBack()
         main.removeCallbacks(reopenLook); main.removeCallbacks(verifyRun); main.removeCallbacks(displaySettle)
@@ -893,6 +897,8 @@ class DsForeverScreen(private val context: Context) {
     /** starts in the last [BottomAnchor.START_GUARD_MS] (elapsed ms), starts this game, the last start (the pause check) */
     private val anchorStarts = ArrayList<Long>()
     private var anchorGameStarts = 0
+    /** MainActivity.onUserLeaveHint came before this hide (Home / recents): the pause is the player's, never the anchor's start */
+    @Volatile internal var leaveHint = false
     private var anchorStartAt = 0L
     /** the last refusal logged (each reason once until another comes) */
     private var anchorRefusedWhy: String? = null
@@ -1027,7 +1033,13 @@ class DsForeverScreen(private val context: Context) {
     internal fun anchorHeld(on: Boolean, cls: String?) {
         if (padOff || !gameOn) return
         if (anchor != null) com.jrees.wowcompanion.MemWatch.note("bottom anchor: our ${cls ?: "activity"} ${if (on) "opened over it" else "closed"}")
-        if (!on) anchorSoon("our activity on the bottom screen closed")
+        if (!on) {
+            anchorSoon("our activity on the bottom screen closed")
+            // the int/1567 review: Android resumes the anchor under the closed picker / voice question and display 2 keeps the controller
+            // (no focusable window there): handed back once the close has settled (held cleared first)
+            if (anchor?.activity != null) main.postDelayed({ if (!topNow && anchor?.activity != null) anchorGiveBack("our activity on the bottom screen closed") },
+                PadFocus.MOVE_GAP_MS)
+        }
     }
 
     /** the game's task to the front for the anchor ([BottomAnchor.giveBack]); a move inside the keep-top gap waits for it once */
@@ -1692,6 +1704,8 @@ class DsForeverScreen(private val context: Context) {
          * activity (and its DS Forever) is up before Android stops the old one, whose stop hid whichever was current - the new one's
          */
         fun hideFor(activity: Activity) { current?.takeIf { it.context === activity }?.hide() }
+        /** Home / recents (MainActivity.onUserLeaveHint): the next hide is the player's leave (the bottom anchor never turns off for it) */
+        fun leaveHintFor(activity: Activity) { current?.takeIf { it.context === activity }?.leaveHint = true }
 
         /** the launcher's own DS Forever while Streaming's activity has the screens (restored by [endStream]) */
         @Volatile private var beforeStream: DsForeverScreen? = null

@@ -124,7 +124,7 @@ class BottomAnchorTest {
         val t = screen
         for (line in listOf("bottom anchor: start on display", "bottom anchor: finish on display", "bottom anchor: no start (",
                 "bottom anchor: start failed on display", "bottom anchor: never came on display", "bottom anchor: up on display",
-                "bottom anchor: one nobody asked for closes", "bottom anchor: closed by Android on display", "bottom anchor: off for this run",
+                "bottom anchor: one nobody asked for closes", "bottom anchor: closed by Android on display", "bottom anchor: off for this game",
                 "bottom anchor: the game's task to the front (", "bottom anchor: the controller left there ("))
             assertTrue(line, t.contains("MemWatch.note(\"$line"))
     }
