@@ -309,7 +309,7 @@ class BottomComebackTest {
         val hide = f.substringAfter("fun hide(").substringBefore("\n    }\n")
         assertTrue(hide.contains("BottomAct.PARK ->"))
         assertTrue("Swap screens' activity is closed as before", hide.contains("shown?.close(); shown = null; companionGone()"))
-        assertTrue("onDisplayChanged is not empty", f.contains("override fun onDisplayChanged(displayId: Int) { openFails = 0; topFails = 0; main.removeCallbacks(displaySettle); main.postDelayed(displaySettle, DISPLAY_SETTLE_MS) }"))
+        assertTrue("onDisplayChanged is not empty", f.contains("override fun onDisplayChanged(displayId: Int) { anchorSettleBreak(); openFails = 0; topFails = 0; main.removeCallbacks(displaySettle); main.postDelayed(displaySettle, DISPLAY_SETTLE_MS) }"))
         // no top-screen change from a park, an unpark or the step: no activity started, no task moved
         for (fn in listOf("fun hide(", "private fun twoScreens(", "private fun release(", "internal fun lost(", "private val reopenLook", "private val verifyRun"))
             for (bad in listOf("startActivity", "moveTaskToFront", "toFront(")) assertFalse("$fn: $bad", f.substringAfter(fn).substringBefore("\n    }\n").contains(bad))
