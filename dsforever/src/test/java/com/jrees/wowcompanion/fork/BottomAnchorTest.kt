@@ -17,7 +17,7 @@ import java.io.File
 class BottomAnchorTest {
     private val play = BottomAnchor.State(thor = false, sdk = 33, single = false, swap = false, stream = false, gameDisplay = 0,
         bottomDisplay = 2, presentation = true, bottomShown = true, gameOn = true, running = true, hidden = false, finishing = false,
-        typing = false, ownActivityThere = false, keysPaused = false, off = false, anchorDisplay = null)
+        typing = false, ownActivityThere = false, keysPaused = false, anchorDisplay = null)
     private val up = play.copy(anchorDisplay = 2)
 
     private fun d(s: BottomAnchor.State, starts: List<Long> = emptyList(), closes: List<Long> = emptyList(), now: Long = 100_000L) =
@@ -68,7 +68,7 @@ class BottomAnchorTest {
         val loop = List(BottomAnchor.LOOP_N) { now - 1_000L * (it + 1) }
         assertEquals("Android's quick closes: the loop guard", Step.NONE, d(play, closes = loop, now = now).step)
         assertEquals(Step.START, d(play, closes = loop.drop(1), now = now).step)
-        assertEquals("off for this run", Step.NONE, d(play.copy(off = true)).step)
+        assertEquals("off for a while", Step.NONE, d(play.copy(offUntil = 200_000L)).step)
         assertTrue(BottomAnchor.startAllowed(emptyList(), 0L))
     }
 
@@ -83,7 +83,7 @@ class BottomAnchorTest {
         assertFalse(BottomAnchor.giveBack(up.copy(thor = true), true))
     }
 
-    @Test fun aPauseAtTheStartTurnsItOff() {
+    @Test fun aPauseAtTheStartIsASample() {
         assertTrue(BottomAnchor.pausedByStart(10_000L, 10_400L))
         assertTrue(BottomAnchor.pausedByStart(10_000L, 10_000L + BottomAnchor.PAUSE_AT_START_MS))
         assertFalse(BottomAnchor.pausedByStart(10_000L, 12_000L))
@@ -109,7 +109,7 @@ class BottomAnchorTest {
         assertTrue("the Thor: padOff first", t.substringAfter("private fun anchorSoon(why: String, ms: Long = BottomAnchor.LOOK_MS) {").trimStart().startsWith("if (padOff || !gameOn || hidden) return"))
         assertTrue("the Thor: padOff first", t.substringAfter("private fun anchorLook(why: String) {").trimStart().startsWith("if (padOff) return"))
         assertTrue("the Thor: padOff first", t.substringAfter("private fun anchorDisarmCheck(why: String) {").trimStart().startsWith("if (padOff || !gameOn) return"))
-        assertTrue("the decision is the pure one", t.contains("BottomAnchor.decide(st, anchorStarts, anchorQuickCloses, now, anchorWantedSince)"))
+        assertTrue("the decision is the pure one", t.contains("BottomAnchor.decide(st, anchorStarts, anchorAndroidCloses, now, anchorWantedSince)"))
         assertTrue("the start is on the bottom window's display",
             t.substringAfter("private fun anchorStart(").contains("ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle())"))
         assertTrue("the controller back right after the start",
@@ -126,7 +126,7 @@ class BottomAnchorTest {
         val t = screen
         for (line in listOf("bottom anchor: start on display", "bottom anchor: finish on display", "bottom anchor: no start (",
                 "bottom anchor: start failed on display", "bottom anchor: never came on display", "bottom anchor: up on display",
-                "bottom anchor: one nobody asked for closes", "bottom anchor: closed by Android on display", "bottom anchor: off for this game",
+                "bottom anchor: one nobody asked for closes", "bottom anchor: closed by Android on display", "bottom anchor: off for ",
                 "bottom anchor: the game's task to the front (", "bottom anchor: the controller left there ("))
             assertTrue(line, t.contains("MemWatch.note(\"$line"))
     }
@@ -220,7 +220,7 @@ class BottomAnchorTest {
         assertTrue("a state change, once settled", screen.contains("private val displaySettle: Runnable = Runnable { anchorDisarmCheck(\"a display changed\"); update() }"))
         assertTrue("the only other writes: the attach, a top loss with the screen on, a settled start",
             Regex("""(?<!var )anchorArmed = (true|false)""").findAll(screen).count() == 4)
-        assertTrue(screen.contains("if (awakeNow()) anchorArmed = true"))
+        assertTrue(screen.contains("if (BottomAnchor.topLossArms(awakeNow(), anchorWantedSince, now)) { anchorArmed = true; return }"))
         assertTrue(screen.contains("BottomAnchor.Step.START -> { anchorArmed = true;"))
     }
 
@@ -296,12 +296,10 @@ class BottomAnchorTest {
             starts.add(now)
             now += 61_000L
         }
-        // what counts: Android's close (or a start that never came) within QUICK_CLOSE_MS of the start - never a finish of ours
-        assertTrue(BottomAnchor.quickClose(byAndroid = true, startAt = 10_000L, endAt = 12_000L))
-        assertTrue(BottomAnchor.quickClose(true, 10_000L, 10_000L + BottomAnchor.QUICK_CLOSE_MS))
-        assertFalse("ours never", BottomAnchor.quickClose(byAndroid = false, startAt = 10_000L, endAt = 12_000L))
-        assertFalse("a close long after the start is no loop", BottomAnchor.quickClose(true, 10_000L, 10_000L + BottomAnchor.QUICK_CLOSE_MS + 1))
-        assertFalse("no start", BottomAnchor.quickClose(true, 0L, 500L))
+        // what counts: Android's close (or a start that never came) - never a finish of ours (round 4: however late)
+        assertTrue(BottomAnchor.androidClose(byAndroid = true, startAt = 10_000L))
+        assertFalse("ours never", BottomAnchor.androidClose(byAndroid = false, startAt = 10_000L))
+        assertFalse("no start", BottomAnchor.androidClose(true, 0L))
         // the loop guard pauses, then frees itself (a window, not the rest of the game)
         val t = 1_000_000L
         val closes = List(BottomAnchor.LOOP_N) { t - 10_000L * (it + 1) }
@@ -311,12 +309,11 @@ class BottomAnchorTest {
         assertEquals(Step.START, d(play, emptyList(), closes, t + held.lookAgainMs).step)
         // the wiring: the quick closes are the only thing added to the guard - at Android's close and at a start that never came
         val released = body("internal fun anchorReleased(", "internal fun anchorHeld(")
-        assertTrue(released.contains("BottomAnchor.quickClose(byAndroid = true, startAt = ask.at, endAt = now)"))
-        assertTrue(released.contains("if (quick) anchorQuickCloses.add(now)"))
-        assertEquals("added only there and at the never-came", 2, Regex("""anchorQuickCloses\.add\(""").findAll(screen).count())
-        assertTrue(body("private fun anchorStart(", "private fun anchorFinish(").contains("anchorQuickCloses.add(android.os.SystemClock.elapsedRealtime())"))
-        assertFalse("our finish never counts", body("private fun anchorFinish(", "internal fun anchorAdopt(").contains("anchorQuickCloses"))
-        assertTrue("cleared at the next game", screen.contains("anchorStartCount = 0; anchorQuickCloses.clear()"))
+        assertTrue(released.contains("if (BottomAnchor.androidClose(byAndroid = true, startAt = ask.at)) anchorAndroidCloses.add(now)"))
+        assertEquals("added only there, at the never-came and at a wrong display (round 4)", 3, Regex("""anchorAndroidCloses\.add\(""").findAll(screen).count())
+        assertTrue(body("private fun anchorStart(", "private fun anchorFinish(").contains("anchorAndroidCloses.add(android.os.SystemClock.elapsedRealtime())"))
+        assertFalse("our finish never counts", body("private fun anchorFinish(", "internal fun anchorAdopt(").contains("anchorAndroidCloses"))
+        assertTrue("cleared at the next game", screen.contains("anchorStartCount = 0; anchorAndroidCloses.clear()"))
         // the per-minute cap still holds a flapping display: never more than START_GUARD_N starts a minute
         val flap = listOf(t - 1_000L, t - 2_000L, t - 3_000L)
         assertEquals(Step.NONE, d(play, flap, emptyList(), t).step)
@@ -394,5 +391,123 @@ class BottomAnchorTest {
         val show = body("    fun show() {", "    fun hide(park: Boolean = true) {")
         assertTrue(show.indexOf("main.removeCallbacks(anchorLookRun)") in 0 until show.indexOf("anchorSoon(\"the launcher came back\")"))
         assertTrue(screen.contains("if (padOff || !gameOn || hidden) return             // away: nothing can start; show() looks"))
+    }
+
+    // ---- ROUND 4 (the review of 5a2c0c1e5)
+
+    /** 1: a pause in the start's window is a SAMPLE - off only on proof (the anchor on the game's display, or it took the top with the
+     *  launcher paused), and then for a while, never the whole game */
+    @Test fun aStartPauseTurnsItOffOnlyOnProofAndOnlyForAWhile() {
+        // a call / an alarm / a notification in the window: no proof - never off
+        assertFalse(BottomAnchor.startPaused(sample = true, landedOnGame = false, anchorTookTop = false))
+        assertTrue(BottomAnchor.startPaused(sample = true, landedOnGame = true, anchorTookTop = false))
+        assertTrue(BottomAnchor.startPaused(sample = true, landedOnGame = false, anchorTookTop = true))
+        assertFalse("never without the sample", BottomAnchor.startPaused(sample = false, landedOnGame = true, anchorTookTop = true))
+        // off expires: a while, doubled for proofs in a row, capped; a clean start resets the row
+        assertEquals(0L, BottomAnchor.offFor(0))
+        assertEquals(BottomAnchor.PAUSE_OFF_MS, BottomAnchor.offFor(1))
+        assertEquals(2 * BottomAnchor.PAUSE_OFF_MS, BottomAnchor.offFor(2))
+        assertEquals(BottomAnchor.PAUSE_OFF_MAX_MS, BottomAnchor.offFor(50))
+        assertTrue("never a whole evening", BottomAnchor.PAUSE_OFF_MAX_MS <= 60 * 60_000L)
+        val now = 1_000_000L
+        val off = d(play.copy(offUntil = now + 30_000L), now = now)
+        assertEquals(Step.NONE, off.step); assertTrue(off.refusal)
+        assertEquals("looks again when it expires", 30_000L, off.lookAgainMs)
+        assertEquals("expired: started again", Step.START, d(play.copy(offUntil = now), now = now).step)
+        // the wiring: the hide takes a sample, the proof is read where it lands / when it takes the top; the probe is bounded
+        val hide = body("fun hide(park: Boolean = true) {", "val w = shown ?: return")
+        assertTrue(hide.contains("val probe = anchorPauseSample(interactive)"))
+        assertFalse("no off for good at the hide", hide.contains("anchorOff = true"))
+        assertFalse(screen.contains("var anchorOff = false"))
+        assertTrue(hide.contains("main.postDelayed(anchorProbeRun, BottomAnchor.PROBE_MS)"))
+        val sample = body("private fun anchorPauseSample(", "private fun anchorPauseProof(")
+        assertTrue(sample.contains("interactive && !leaveHint && !ask.closed && BottomAnchor.pausedByStart(anchorStartAt, now)"))
+        assertTrue(sample.contains("BottomAnchor.startPaused(sample, landedOnGame = onGame, anchorTookTop = anchorTopAt >= ask.at)"))
+        val adopt = body("internal fun anchorAdopt(", "internal fun anchorTop(")
+        assertTrue("landed on the game's display = proof", adopt.contains("if (display == gameDisplay()) { anchorOnGameAt = android.os.SystemClock.elapsedRealtime(); anchorPauseProof("))
+        val top = body("internal fun anchorTop(", "private fun anchorPauseSample(")
+        assertTrue("took the top with the launcher paused = proof", top.contains("if (hidden) anchorPauseProof(\"the game lost its top to the anchor\")"))
+        assertTrue("a multi-resume start's top is no proof", top.contains("if ((context as? Activity)?.let { resumedNow(it) } == false) anchorTopAt ="))
+        assertTrue("off expires", body("private fun anchorPauseProof(", "private fun anchorProbeEnd(")
+            .contains("anchorOffUntil = android.os.SystemClock.elapsedRealtime() + off"))
+        assertTrue("the state reads the expiry", screen.contains("offUntil = anchorOffUntil"))
+        assertTrue("a clean start resets the row", adopt.contains("anchorPauseProofs = 0"))
+        assertTrue("the return ends a probe", body("    fun show() {", "    fun hide(park: Boolean = true) {").contains("anchorProbeEnd(\"the launcher came back\")"))
+        assertTrue("every finish ends a probe", body("private fun anchorFinish(why: String) {", "internal fun anchorAdopt(").trimStart().startsWith("anchorProbeEnd(why)"))
+        assertTrue(BottomAnchor.PROBE_MS in 1_000L..5_000L)
+    }
+
+    /** 2: EVERY Android close counts (no 30 s bound: a slow loop is a loop) - a close each 31 s fills the guard */
+    @Test fun aSlowLoopIsStillALoop() {
+        assertFalse(BottomAnchor::class.java.declaredFields.any { it.name == "QUICK_CLOSE_MS" })
+        assertEquals(3, BottomAnchor.LOOP_N); assertEquals(10 * 60_000L, BottomAnchor.LOOP_MS)
+        // a start, Android's close 31 s later, the next start: the third such close stops it for the window
+        var now = 100_000L
+        val closes = ArrayList<Long>()
+        var starts = 0
+        repeat(20) {
+            if (d(play, emptyList(), closes.filter { now - it < BottomAnchor.LOOP_MS }, now).step == Step.START) {
+                starts++
+                now += 31_000L
+                if (BottomAnchor.androidClose(true, now - 31_000L)) closes.add(now)
+            } else now += 1_000L
+        }
+        assertEquals("bounded by the loop guard", BottomAnchor.LOOP_N, starts)
+        val released = body("internal fun anchorReleased(", "internal fun anchorHeld(")
+        assertFalse("no time bound", released.contains("QUICK_CLOSE_MS") || released.contains("endAt"))
+        assertTrue("the never-came counts", body("private fun anchorStart(", "private fun anchorFinish(").contains("anchorAndroidCloses.add("))
+    }
+
+    /** 2: a configuration change never recreates the anchor (a recreate is a destroy: one of Android's closes) */
+    @Test fun everyConfigurationChangeIsKept() {
+        val m = src("src/main/AndroidManifest.xml", "dsforever/src/main/AndroidManifest.xml")
+        val entry = m.substringAfter("android:name=\"com.jrees.wowcompanion.fork.BottomAnchorActivity\"").substringBefore("/>")
+        val kept = entry.substringAfter("android:configChanges=\"").substringBefore("\"").split('|').toSet()
+        for (c in listOf("colorMode", "touchscreen", "mcc", "mnc", "fontWeightAdjustment", "density", "uiMode", "keyboard", "keyboardHidden",
+                "navigation", "screenLayout", "smallestScreenSize", "orientation", "screenSize", "layoutDirection", "locale", "fontScale"))
+            assertTrue("configChanges keeps $c", c in kept)
+    }
+
+    /** 3: a close on the wrong display (Android chose it) counts toward the loop guard */
+    @Test fun aWrongDisplayCloseCounts() {
+        val adopt = body("internal fun anchorAdopt(", "internal fun anchorTop(")
+        val wrong = adopt.substringAfter("if (display != ask.displayId) {").substringBefore("return false")
+        assertTrue(wrong.contains("anchorAndroidCloses.add(now)"))
+        assertTrue(wrong.contains("anchorSoon(\"the anchor came on another display\")"))
+        // three wrong displays in the window: no fourth start
+        val t = 1_000_000L
+        assertEquals(Step.NONE, d(play, emptyList(), listOf(t - 1_000L, t - 2_000L, t - 3_000L), t).step)
+    }
+
+    /** 4: a top loss inside the settle after the lid never re-arms (the settle finishes, then its own look starts it) */
+    @Test fun aTopLossNeverSkipsTheSettle() {
+        val t0 = 100_000L
+        assertFalse("not wanted yet (the reopen's first look not come)", BottomAnchor.topLossArms(true, 0L, t0))
+        assertFalse("inside the settle", BottomAnchor.topLossArms(true, t0, t0 + BottomAnchor.RETURN_SETTLE_MS - 1))
+        assertTrue("settled", BottomAnchor.topLossArms(true, t0, t0 + BottomAnchor.RETURN_SETTLE_MS))
+        assertFalse("the screen off", BottomAnchor.topLossArms(false, t0, t0 + 60_000L))
+        val pad = body("private fun padNote(top: Boolean) {", "private fun anchorTopLossArm(")
+        assertTrue(pad.contains("anchorTopLossArm(android.os.SystemClock.elapsedRealtime())"))
+        assertFalse("no unconditional arm", pad.contains("anchorArmed = true"))
+        val arm = body("private fun anchorTopLossArm(now: Long) {", "private fun keepTopState(")
+        assertTrue(arm.contains("MemWatch.note(\"bottom anchor: armed by a top loss - after the settle ("))
+        assertTrue("once per settle", arm.contains("anchorTopArmNoted = true") && screen.contains("anchorArmed = false; anchorTopArmNoted = false"))
+        // and the settle's own look still starts it disarmed
+        assertEquals(Step.START, BottomAnchor.decide(play.copy(armed = false), emptyList(), emptyList(), t0 + BottomAnchor.RETURN_SETTLE_MS, t0).step)
+    }
+
+    /** 6: covered in play with the screen on - finished and looked at again (the per-minute cap bounds it); never in the lid / over ours */
+    @Test fun aCoverInPlayLooksAgain() {
+        assertTrue(BottomAnchor.coverRestarts(up))
+        for (s in listOf(up.copy(awake = false), up.copy(bottomOn = false), up.copy(hidden = true), up.copy(gameOn = false),
+                up.copy(ownActivityThere = true), up.copy(keysPaused = true), up.copy(typing = true), up.copy(thor = true), up.copy(running = false)))
+            assertFalse("$s", BottomAnchor.coverRestarts(s))
+        // finished, the next look starts it - three a minute at most
+        assertEquals(Step.START, d(play).step)
+        val now = 100_000L
+        assertEquals(Step.NONE, d(play, listOf(now - 1_000L, now - 21_000L, now - 41_000L), now = now).step)
+        val cov = body("internal fun anchorCovered(", "internal fun anchorReleased(")
+        assertTrue(cov.contains("BottomAnchor.coverRestarts(anchorState(a))"))
+        assertTrue(cov.indexOf("anchorFinish(\"covered in play\")") in 0 until cov.indexOf("anchorSoon(\"the anchor was covered\")"))
     }
 }

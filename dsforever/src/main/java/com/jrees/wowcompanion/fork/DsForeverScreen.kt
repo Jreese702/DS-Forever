@@ -178,8 +178,8 @@ class DsForeverScreen(private val context: Context) {
             com.jrees.wowcompanion.DocMemory.shared.clear()
         lastRx = -1L; note("game screen up"); main.removeCallbacks(traffic); main.post(traffic)
         rankWatchStart()                                       // fix/duo-keep-top: DS Forever's own rank while the game runs
-        anchorStartCount = 0; anchorQuickCloses.clear(); anchorNotWantedLogged.clear()
-        anchorOff = false; anchorArmed = true; anchorWantedSince = 0L; anchorSoon("the game screen up")  // fix/duo-bottom-anchor: the anchor at the calm moment (BottomAnchor)
+        anchorStartCount = 0; anchorAndroidCloses.clear(); anchorNotWantedLogged.clear()
+        anchorOffUntil = 0L; anchorPauseProofs = 0; anchorArmed = true; anchorWantedSince = 0L; anchorSoon("the game screen up")  // fix/duo-bottom-anchor: the anchor at the calm moment (BottomAnchor)
         com.jrees.wowcompanion.GameLife.started()             // issue #12: the game's life in DS Forever's own log
         runCatching { com.jrees.wowcompanion.IndoorKeepAlive.gameStarting() }   // issue 568: never the indoor maps' service beside a game
         // the waiting screen's Keyboard, as in Streaming (the user, 2026-10-30: "On the local side I want that same keyboard button")
@@ -276,6 +276,7 @@ class DsForeverScreen(private val context: Context) {
         reopenTries = 0; openFails = 0; topFails = 0
         padTop = null; padTries = 0                          // PadFocus: Android's top-resumed answer comes after this resume
         anchorAwayBottom = null
+        anchorProbeEnd("the launcher came back")             // round 4: a probe proves nothing once the launcher is back
         main.removeCallbacks(anchorLookRun)                  // round 3 G: no look asked before the return fires early (a full LOOK_MS from here)
         update()
         anchorSoon("the launcher came back")                 // the bottom anchor: back by itself (disarmed after the lid: BottomAnchor.RETURN_SETTLE_MS)
@@ -291,7 +292,7 @@ class DsForeverScreen(private val context: Context) {
     fun hide(park: Boolean = true) {
         hidden = true
         // the bottom anchor: the bottom screen is the player's while the launcher is away (the device's launcher shows there again); a pause
-        // this soon after a start was the start's own (no multi-resume on this device): never an anchor again this run
+        // this soon after a start is a SAMPLE only (round 4: a call / an alarm / a notification can come then) - off only on proof
         val interactive = awakeNow()
         // the lid / the sleep disarm it (BottomAnchor.disarms: the screen off now, or the bottom display OFF / gone while away - the display
         // listener's anchorDisarmCheck); the player's leave and another app over us (a call, an alarm) never do: the return brings it back
@@ -299,13 +300,11 @@ class DsForeverScreen(private val context: Context) {
         anchorDisarmCheck("the launcher went to the background")
         anchorWantedSince = 0L
         main.removeCallbacks(anchorLookRun); main.removeCallbacks(anchorBackRun); main.removeCallbacks(anchorHeldBackRun); anchorBackLater = false
-        if (anchor != null && interactive && !leaveHint && BottomAnchor.pausedByStart(anchorStartAt, android.os.SystemClock.elapsedRealtime())) {
-            anchorOff = true
-            com.jrees.wowcompanion.MemWatch.note("bottom anchor: off for this game (the launcher went away " +
-                "${android.os.SystemClock.elapsedRealtime() - anchorStartAt} ms after its start)")
-        }
-        // round 3 A: no game budget to refund any more - a finish of ours never counts toward the loop guard (only Android's quick closes)
+        val probe = anchorPauseSample(interactive)
+        if (probe != null) anchor = null                    // kept as the probe: not finished by the hide's finish below
+        // round 3 A: no game budget to refund any more - a finish of ours never counts toward the loop guard (only Android's closes)
         anchorFinish("the launcher went to the background")
+        if (probe != null) { anchorProbe = probe; main.removeCallbacks(anchorProbeRun); main.postDelayed(anchorProbeRun, BottomAnchor.PROBE_MS) }
         leaveHint = false
         keysCancel("the launcher went to the background")
         stopGiveBack()
@@ -911,8 +910,19 @@ class DsForeverScreen(private val context: Context) {
     private var anchor: AnchorAsk? = null
     /** starts in the last [BottomAnchor.START_GUARD_MS] (elapsed ms: the per-minute cap, every start whatever ended it) */
     private val anchorStarts = ArrayList<Long>()
-    /** Android's own quick closes ([BottomAnchor.quickClose], elapsed ms in the last [BottomAnchor.LOOP_MS]: the loop guard); never ours */
-    private val anchorQuickCloses = ArrayList<Long>()
+    /** Android's own closes ([BottomAnchor.androidClose]: every close by Android, a start that never came, one put on another display;
+     *  elapsed ms in the last [BottomAnchor.LOOP_MS]: the loop guard); never ours */
+    private val anchorAndroidCloses = ArrayList<Long>()
+    /** round 4: the ask on its way at a start-pause SAMPLE (the hide), kept [BottomAnchor.PROBE_MS] to see where it lands and whether it
+     *  takes the top ([anchorPauseProof]); never the anchor ([anchor] is null meanwhile) */
+    private var anchorProbe: AnchorAsk? = null
+    private val anchorProbeRun = Runnable { anchorProbeEnd("no proof in ${BottomAnchor.PROBE_MS} ms: a call / an alarm / the player, not the start") }
+    /** the anchor became the top resumed activity (elapsed ms; [anchorTop]) - the proof that the game lost its top to OUR activity */
+    private var anchorTopAt = 0L
+    /** the anchor came on the game's display (elapsed ms; [anchorAdopt]) - the other proof */
+    private var anchorOnGameAt = 0L
+    /** round 4 (item 4): the "armed by a top loss" line once per settle */
+    private var anchorTopArmNoted = false
     /** starts this game: mem.txt only (no budget - round 3 A) */
     private var anchorStartCount = 0
     /** the not-wanted reasons already in mem.txt this game (each once: round 3 F) */
@@ -998,7 +1008,7 @@ class DsForeverScreen(private val context: Context) {
         if (!anchorArmed) return
         val away = anchorAwayBottom
         if (!BottomAnchor.disarms(awakeNow(), hidden, away == null || bottomOnNow(away))) return
-        anchorArmed = false
+        anchorArmed = false; anchorTopArmNoted = false
         com.jrees.wowcompanion.MemWatch.note("bottom anchor: disarmed ($why: the screen off or the bottom display off / gone while away)")
     }
 
@@ -1010,7 +1020,7 @@ class DsForeverScreen(private val context: Context) {
             stream = streamOwned || com.jrees.wowcompanion.PlayModes.current == com.jrees.wowcompanion.PlayMode.STREAM,
             gameDisplay = gameDisplay(), bottomDisplay = w?.displayId, presentation = w is HostPresentation,
             bottomShown = w != null && w.alive && !w.parked, gameOn = gameOn, running = running, hidden = hidden, finishing = a.isFinishing,
-            typing = w?.typing == true, ownActivityThere = w?.ownActivityUp == true, keysPaused = keysPaused, off = anchorOff,
+            typing = w?.typing == true, ownActivityThere = w?.ownActivityUp == true, keysPaused = keysPaused, offUntil = anchorOffUntil,
             anchorDisplay = anchor?.takeIf { !it.closed }?.let { ask -> ask.activity?.let { anchorWhere(it) } ?: ask.displayId },
             awake = awakeNow(), bottomOn = bottomOnNow(w?.displayId), armed = anchorArmed)
     }
@@ -1021,11 +1031,11 @@ class DsForeverScreen(private val context: Context) {
         val a = context as? Activity ?: return
         val now = android.os.SystemClock.elapsedRealtime()
         anchorStarts.removeAll { now - it >= BottomAnchor.START_GUARD_MS }
-        anchorQuickCloses.removeAll { now - it >= BottomAnchor.LOOP_MS }
+        anchorAndroidCloses.removeAll { now - it >= BottomAnchor.LOOP_MS }
         val st = anchorState(a)
         val no = BottomAnchor.notWanted(st)
         anchorWantedSince = BottomAnchor.wantedSince(anchorWantedSince, no == null, now)
-        val v = BottomAnchor.decide(st, anchorStarts, anchorQuickCloses, now, anchorWantedSince)
+        val v = BottomAnchor.decide(st, anchorStarts, anchorAndroidCloses, now, anchorWantedSince)
         // round 3 F: why it is not wanted, each reason once a game (a Duo panel that never reports STATE_ON shows here, with its state)
         if (no != null && anchorNotWantedLogged.add(no))
             com.jrees.wowcompanion.MemWatch.note("bottom anchor: not wanted ($no; $why; ${anchorDisplayWords(st.bottomDisplay)}; awake ${if (st.awake) 1 else 0})")
@@ -1070,9 +1080,9 @@ class DsForeverScreen(private val context: Context) {
             if (anchor === ask && ask.activity == null && !ask.closed) {
                 anchor = null
                 // Android never brought it: counts toward the loop guard (round 3 A), and the next look decides again
-                anchorQuickCloses.add(android.os.SystemClock.elapsedRealtime())
+                anchorAndroidCloses.add(android.os.SystemClock.elapsedRealtime())
                 com.jrees.wowcompanion.MemWatch.note("bottom anchor: never came on display $display (${BottomAnchor.ADOPT_MS} ms; " +
-                    "Android's quick closes ${anchorQuickCloses.size} of ${BottomAnchor.LOOP_N})")
+                    "Android's closes ${anchorAndroidCloses.size} of ${BottomAnchor.LOOP_N})")
                 anchorSoon("the anchor never came")
             }
         }, BottomAnchor.ADOPT_MS)
@@ -1080,6 +1090,7 @@ class DsForeverScreen(private val context: Context) {
 
     /** the anchor ended ([why] in mem.txt): finished if up, an ask on its way closes itself at its [anchorAdopt] */
     private fun anchorFinish(why: String) {
+        anchorProbeEnd(why)
         val ask = anchor ?: return
         anchor = null
         ask.closed = true
@@ -1093,6 +1104,14 @@ class DsForeverScreen(private val context: Context) {
 
     /** the anchor's activity is being made: true = the one asked for, on its display; false = it closes at once */
     internal fun anchorAdopt(act: BottomAnchorActivity, display: Int): Boolean {
+        val probe = anchorProbe
+        if (probe != null && probe.activity == null && !probe.closed) {
+            // round 4: the ask kept by a start-pause sample came - on the game's display it is proof (it covered the game); else it stays
+            // up until it takes the top ([anchorTop]: proof) or the probe ends ([anchorProbeRun]: no proof)
+            if (display == gameDisplay()) { anchorOnGameAt = android.os.SystemClock.elapsedRealtime(); anchorPauseProof("it came on the game's display $display"); return false }
+            probe.activity = act
+            return true
+        }
         val ask = anchor
         if (ask == null || ask.closed || ask.activity != null) {
             com.jrees.wowcompanion.MemWatch.note("bottom anchor: one nobody asked for closes (display $display)")
@@ -1100,39 +1119,115 @@ class DsForeverScreen(private val context: Context) {
         }
         if (display != ask.displayId) {
             anchor = null; ask.closed = true
-            com.jrees.wowcompanion.MemWatch.note("bottom anchor: came on display $display, not ${ask.displayId}: closes")
-            anchorSoon("the anchor came on another display")     // ours: no loop count (round 3 A); the per-minute cap holds
+            // round 4 (item 3): ANDROID chose the display - counts toward the loop guard like any close of Android's
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (display == gameDisplay()) anchorOnGameAt = now
+            anchorAndroidCloses.add(now)
+            com.jrees.wowcompanion.MemWatch.note("bottom anchor: came on display $display, not ${ask.displayId}: closes " +
+                "(Android's closes ${anchorAndroidCloses.size} of ${BottomAnchor.LOOP_N})")
+            anchorSoon("the anchor came on another display")
             return false
         }
         ask.activity = act
         com.jrees.wowcompanion.MemWatch.note("bottom anchor: up on display $display (${android.os.SystemClock.elapsedRealtime() - ask.at} ms after the start)")
+        // round 4: a CLEAN start (up on the bottom display, the launcher still in front after the pause window) ends a row of proven pauses
+        main.postDelayed({
+            if (anchor === ask && ask.activity === act && !hidden && anchorPauseProofs > 0) {
+                anchorPauseProofs = 0
+                com.jrees.wowcompanion.MemWatch.note("bottom anchor: a clean start (the start pauses counted again from 0)")
+            }
+        }, BottomAnchor.PAUSE_AT_START_MS + 250L)
         return true
     }
 
     /** the anchor became the top resumed activity: the controller back to the game */
     internal fun anchorTop(act: BottomAnchorActivity) {
+        val probe = anchorProbe
+        if (probe != null && probe.activity === act) {
+            // round 4: the ask kept by a start-pause sample became the top resumed activity with the launcher paused: the game lost its
+            // top to OUR activity - proof
+            anchorTopAt = android.os.SystemClock.elapsedRealtime()
+            if (hidden) anchorPauseProof("the game lost its top to the anchor") else anchorProbeEnd("the launcher back before the proof")
+            return
+        }
         if (anchor?.activity !== act) return
+        // the proof counts only with the launcher PAUSED (no multi-resume): on a multi-resume device every start gives the anchor the top
+        // a moment while the launcher stays resumed - never proof
+        if ((context as? Activity)?.let { resumedNow(it) } == false) anchorTopAt = android.os.SystemClock.elapsedRealtime()
         anchorGiveBack("the anchor took the top")
     }
 
-    /** another app's activity came over the anchor on display 2 (not ours, not a finish): logged, never fought */
-    internal fun anchorCovered(act: BottomAnchorActivity) {
-        if (anchor?.activity !== act) return
-        com.jrees.wowcompanion.MemWatch.note("bottom anchor: covered on display ${anchor?.displayId} (stopped; left as it is)")
+    /**
+     * round 4 (the review of 5a2c0c1e5): the hide [PAUSE_AT_START_MS][BottomAnchor.PAUSE_AT_START_MS] or sooner after a start, with no
+     * leave hint and the screen on, is a SAMPLE. Proof already in hand (the anchor on the game's display, or it took the top since the
+     * start with the launcher paused) turns it off at once ([anchorPauseProof]); else the ask is returned to be kept as the probe (up or on
+     * its way: [anchorAdopt] / [anchorTop] read the proof, [anchorProbeRun] ends it without)
+     */
+    private fun anchorPauseSample(interactive: Boolean): AnchorAsk? {
+        val ask = anchor ?: return null
+        val now = android.os.SystemClock.elapsedRealtime()
+        val sample = interactive && !leaveHint && !ask.closed && BottomAnchor.pausedByStart(anchorStartAt, now)
+        if (!sample) return null
+        val onGame = anchorOnGameAt >= ask.at || ask.activity?.let { anchorWhere(it) == gameDisplay() } == true
+        if (BottomAnchor.startPaused(sample, landedOnGame = onGame, anchorTookTop = anchorTopAt >= ask.at)) {
+            anchorPauseProof(if (onGame) "it is on the game's display" else "the game lost its top to the anchor")
+            return null
+        }
+        com.jrees.wowcompanion.MemWatch.note("bottom anchor: the launcher went away ${now - anchorStartAt} ms after its start " +
+            "(a sample, no proof yet; kept ${BottomAnchor.PROBE_MS} ms to see where it lands and whether it takes the top)")
+        return ask
     }
 
-    /** the anchor's activity went by ANDROID's own close (ours, [anchorFinish], dropped [anchor] first: never here). Round 3: a close
-     *  this soon after its start counts toward the loop guard ([BottomAnchor.quickClose]) - the only thing that does - and a look follows
-     *  (C: the same decision, under both guards) */
+    /** proof that the start paused the game ([BottomAnchor.startPaused]): off for a while ([BottomAnchor.offFor]), never for the game */
+    private fun anchorPauseProof(why: String) {
+        anchorPauseProofs++
+        val off = BottomAnchor.offFor(anchorPauseProofs)
+        anchorOffUntil = android.os.SystemClock.elapsedRealtime() + off
+        com.jrees.wowcompanion.MemWatch.note("bottom anchor: off for ${off / 60_000} min (the launcher paused at its start: $why; " +
+            "proof $anchorPauseProofs in a row)")
+        anchorProbeEnd(null)
+    }
+
+    /** the probe ends ([why] null = quietly): its activity finished if it came */
+    private fun anchorProbeEnd(why: String?) {
+        val p = anchorProbe ?: return
+        anchorProbe = null
+        main.removeCallbacks(anchorProbeRun)
+        p.closed = true
+        val act = p.activity
+        p.activity = null
+        runCatching { act?.finishAndRemoveTask() }
+        if (why != null) com.jrees.wowcompanion.MemWatch.note("bottom anchor: the start-pause probe ends ($why)")
+    }
+
+    /** another app's activity came over the anchor on display 2 (not a finish). Round 4 (item 6): in play with the screen on
+     *  ([BottomAnchor.coverRestarts]) it is finished and looked at again - a new start puts it back on top (the per-minute cap bounds it);
+     *  else (the lid / the sleep, the launcher away, our own bottom activity over it) left as it is */
+    internal fun anchorCovered(act: BottomAnchorActivity) {
+        if (anchor?.activity !== act) return
+        val a = context as? Activity
+        val display = anchor?.displayId
+        if (a != null && BottomAnchor.coverRestarts(anchorState(a))) {
+            com.jrees.wowcompanion.MemWatch.note("bottom anchor: covered on display $display in play (finished; looked at again)")
+            anchorFinish("covered in play")
+            anchorSoon("the anchor was covered")
+            return
+        }
+        com.jrees.wowcompanion.MemWatch.note("bottom anchor: covered on display $display (stopped; left as it is)")
+    }
+
+    /** the anchor's activity went by ANDROID's own close (ours, [anchorFinish], dropped [anchor] first: never here). Round 4 (item 2):
+     *  EVERY such close counts toward the loop guard ([BottomAnchor.androidClose]), however long after its start - and a look follows
+     *  (the same decision, under both guards) */
     internal fun anchorReleased(act: BottomAnchorActivity) {
+        anchorProbe?.takeIf { it.activity === act }?.let { anchorProbe = null; main.removeCallbacks(anchorProbeRun); it.closed = true; it.activity = null; return }
         val ask = anchor ?: return
         if (ask.activity !== act) return
         anchor = null; ask.closed = true; ask.activity = null
         val now = android.os.SystemClock.elapsedRealtime()
-        val quick = BottomAnchor.quickClose(byAndroid = true, startAt = ask.at, endAt = now)
-        if (quick) anchorQuickCloses.add(now)
+        if (BottomAnchor.androidClose(byAndroid = true, startAt = ask.at)) anchorAndroidCloses.add(now)
         com.jrees.wowcompanion.MemWatch.note("bottom anchor: closed by Android on display ${ask.displayId} (${now - ask.at} ms after its start" +
-            "${if (quick) "; Android's quick closes ${anchorQuickCloses.size} of ${BottomAnchor.LOOP_N}" else ""}; the next look may start it again)")
+            "; Android's closes ${anchorAndroidCloses.size} of ${BottomAnchor.LOOP_N}; the next look may start it again)")
         anchorSoon("the anchor closed by Android")
     }
 
@@ -1197,11 +1292,22 @@ class DsForeverScreen(private val context: Context) {
                 guardUntil = android.os.SystemClock.elapsedRealtime() + PadFocus.GUARD_MS
                 rankWatch?.interrupt()                         // the watch wakes for the guard's fast reads
                 // an anchor Android closed comes back here (the start guard holds); the game is up and Android took its top: armed again
-                // (the look still needs the screen on and the bottom display listed and ON)
-                if (awakeNow()) anchorArmed = true
+                // (the look still needs the screen on and the bottom display listed and ON). Round 4 (item 4): never inside the settle
+                // after the lid / the sleep - then the settle finishes first and its own look starts it
+                anchorTopLossArm(android.os.SystemClock.elapsedRealtime())
                 anchorSoon("keep top: the top went")
             }
         }
+    }
+
+    /** a top loss in play re-arms a disarmed anchor only once the settle is over ([BottomAnchor.topLossArms]); inside it, one mem.txt line */
+    private fun anchorTopLossArm(now: Long) {
+        if (anchorArmed) return
+        if (BottomAnchor.topLossArms(awakeNow(), anchorWantedSince, now)) { anchorArmed = true; return }
+        if (!awakeNow() || anchorTopArmNoted) return
+        anchorTopArmNoted = true
+        com.jrees.wowcompanion.MemWatch.note("bottom anchor: armed by a top loss - after the settle (${BottomAnchor.settleLeft(anchorWantedSince, now)} ms " +
+            "left; the look comes when it ends)")
     }
 
     /** the state [PadFocus.decideInGame] / [PadFocus.decideRank] look at, read now (any thread: plain reads of this screen's fields) */
@@ -1797,8 +1903,10 @@ class DsForeverScreen(private val context: Context) {
             return if (EXTERNAL_NAME.containsMatchIn(d.name ?: "")) false else null
         }
 
-        /** the bottom anchor is off for this run (BottomAnchor.pausedByStart: the device paused the game for its start) */
-        @Volatile var anchorOff = false
+        /** the bottom anchor is off until then (elapsed ms; round 4: a PROVEN start pause - BottomAnchor.startPaused / offFor - never a
+         *  whole game on one sample) and the proofs in a row (a clean start resets them) */
+        @Volatile var anchorOffUntil = 0L
+        @Volatile var anchorPauseProofs = 0
 
         /** the one DS Forever of the launcher's activity (S5) */
         @Volatile var current: DsForeverScreen? = null; private set
