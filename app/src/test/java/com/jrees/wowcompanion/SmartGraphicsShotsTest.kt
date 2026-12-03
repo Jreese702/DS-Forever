@@ -171,7 +171,7 @@ class SmartGraphicsShotsTest {
         open(r, PerformanceTileModel.SG)
         assertEquals(listOf("80 fps\nmin 40%", "72 fps\nmin 50%", "68 fps\nmin 60%", "60 fps\nmin 75%", "55 fps\nmin 90%", "50 fps\nmin 100%"),
             line(r, PerformanceTileModel.L_SG_OW)!!.words)
-        assertEquals("the targets the add-on gets are half the shown fps", PadMapModel.fsgPresetsCells(34, 60, 20, 50), sent.last())
+        assertEquals("the targets the add-on gets are half the shown fps", PadMapModel.fsgPresetsCells(34, 60, 20, 75), sent.last())
         assertTrue(PerformanceTileModel.statusParts(PerformanceTileModel.SG, r.perf.state()).contains("Frame generation on: the game draws half"))
     }
 

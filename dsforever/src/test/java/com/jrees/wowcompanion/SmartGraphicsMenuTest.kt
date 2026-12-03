@@ -141,7 +141,7 @@ class SmartGraphicsMenuTest {
         // frame generation on (x2): the targets halve, the floors are the generation-on table's
         SmartGraphicsMenu.frames = { SmartGraphicsMenu.Frames(true, 2, 0) }
         assertTrue(SmartGraphicsMenu.sync("frame generation", force = true, now = 20_200L))
-        assertEquals(PadMapModel.fsgPresetsCells(34, 60, 23, 33), sent.last().first)
+        assertEquals(PadMapModel.fsgPresetsCells(34, 60, 20, 50), sent.last().first)
         // not installed: nothing
         SmartGraphicsMenu.onDoc(j("""{"type":"fsg","i":0}"""), 30_000L)
         assertFalse(SmartGraphicsMenu.sync("x", force = true, now = 30_000L))

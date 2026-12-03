@@ -93,7 +93,10 @@ object SmartPresets {
         // PLACEHOLDERS (not measured): the sixth at 100 % with the row's lowest fps (Smart Graphics' own minimum target is 20)
         Triple(Device.DUO, false, Place.CITY) to row(30, 33, 30, 40, 30, 50, 25, 60, 20, 75, 20, 100),
         Triple(Device.DUO, true, Place.OPEN_WORLD) to row(80, 40, 72, 50, 68, 60, 60, 75, 55, 90, 50, 100),
-        Triple(Device.DUO, true, Place.CITY) to row(45, 33, 40, 40, 35, 50, 30, 65, 30, 80, 30, 100),
+        // the Duo's City with frame generation on MEASURED 2026-12-03 08:33 (test build 1570, Stormwind, map 1453, x2): the game's fps by
+        // render scale 100 % 11.0, 90 11.4, 75 11.9, 60 12.8, 50 13.4, 40 13.1, 33 12.9 - processor-bound: under 50 % nothing is gained,
+        // so no step goes under 50 %; shown = twice those (Smart Graphics' own minimum target 20 lifts the game's target there)
+        Triple(Device.DUO, true, Place.CITY) to row(26, 50, 25, 60, 23, 75, 22, 90, 22, 95, 22, 100),
     )
 
     /** the rows the menu shows on [device]: the Thor ONE (everywhere: no city row), the Duo both */
