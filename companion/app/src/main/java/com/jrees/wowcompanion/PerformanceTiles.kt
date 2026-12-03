@@ -173,6 +173,8 @@ object PerformanceTileModel {
     const val SG_DEFAULT_HERE = "Use the default here"
     const val SG_MEASURE = "Measure this spot"
     const val SG_OFFLINE = "Start the game to change it"
+    /** the step rows' label column (fix/fsg-six-steps: six plates of 160 px across the band at the room's width) */
+    const val SG_ROW_LABEL_W = 150f
     /** a step's button: its shown fps over its lowest render scale (two rows on the plate) */
     fun sgStepWord(s: SmartPresets.Sent): String = "${s.shown} fps\nmin ${s.floor}%"
     /** the measurement at work ("Measuring 3 / 7: stand still") */
@@ -545,7 +547,8 @@ object PerformanceTileModel {
         var y = top + GameUiTiles.BAND_PAD + maxOf(0f, (pic.h - besideH) / 2f)
         for (line in beside) { boxes[line.key] = lineBox(line, colL, y, r, besideLw); y += GameUiTiles.LINE_H + GameUiTiles.LINE_GAP }
         y = maxOf(pic.b, y - GameUiTiles.LINE_GAP) + GameUiTiles.LINE_GAP
-        val rowLw = minOf(GameUiTiles.LABEL_W, (r - l) * 0.2f)
+        // fix/fsg-six-steps: six steps a row - the row's label column narrower (its words wrap to two rows) so a plate keeps 160 px
+        val rowLw = minOf(SG_ROW_LABEL_W, (r - l) * 0.2f)
         // the notice's sentence takes the row's width but its button's (feat/city-cpu)
         for (line in rows) {
             val lw = if (line.key == L_SG_DEFAULT) maxOf(rowLw, (r - l) - minOf(ACTION_W, (r - l) * 0.4f) - 12f) else rowLw
