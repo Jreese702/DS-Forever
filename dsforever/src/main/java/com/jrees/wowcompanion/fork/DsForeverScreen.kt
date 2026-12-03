@@ -281,7 +281,7 @@ class DsForeverScreen(private val context: Context) {
         keysCancel("the launcher went to the background")
         stopGiveBack()
         main.removeCallbacks(reopenLook); main.removeCallbacks(verifyRun); main.removeCallbacks(displaySettle)
-        main.removeCallbacks(padLook)
+        main.removeCallbacks(padLook); main.removeCallbacks(gameTopLook)
         val w = shown ?: return
         if (!w.alive) { shown = null; companionGone(); return }                // Android closed it already ([lost] is on its way)
         if (park) when (bottomStep(true, null, gameDisplay(), Win(w.displayId, w.alive, w.parked))) {
@@ -878,11 +878,40 @@ class DsForeverScreen(private val context: Context) {
     private var padWhy = ""
     private val padLook = Runnable { padFocusNow(padWhy) }
 
-    /** Android's top-resumed answer (keysTop): kept; lost = a look a moment later */
+    /** Android's top-resumed answer (keysTop): kept; lost = a look a moment later (in the game: [PadFocus.GAME_LOOK_MS] later) */
     private fun padNote(top: Boolean) {
         if (padOff) return
         padTop = top
-        if (!top) padFocusSoon("another screen took the controller")
+        main.removeCallbacks(gameTopLook)
+        if (!top) {
+            padFocusSoon("another screen took the controller")
+            if (gameOn && running && !hidden) main.postDelayed(gameTopLook, PadFocus.GAME_LOOK_MS)
+        }
+    }
+
+    /** [PadFocus.decideInGame]'s moves in the last minute (elapsedRealtime) */
+    private val gameTopMoves = ArrayDeque<Long>()
+    private val gameTopLook = Runnable { gameTopNow() }
+
+    /** the game's task back in front when another app's activity took the top during play ([PadFocus.decideInGame]) */
+    private fun gameTopNow() {
+        if (padOff) return
+        val a = context as? Activity ?: return
+        val resumed = (a as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) == true
+        val now = android.os.SystemClock.elapsedRealtime()
+        while (gameTopMoves.isNotEmpty() && now - gameTopMoves.first() > PadFocus.GAME_WINDOW_MS) gameTopMoves.removeFirst()
+        val w = shown
+        val step = PadFocus.decideInGame(PadFocus.State(thor = false, single = SingleScreen.inUse, swap = ScreenSwap.inUse(context),
+            gameDisplay = gameDisplay(), bottomDisplay = w?.displayId, presentation = w is HostPresentation,
+            bottomShown = w != null && w.alive && !w.parked, gameOn = gameOn, running = running, hidden = hidden, finishing = a.isFinishing,
+            topResumed = padTop, typing = w?.typing == true, ownActivityThere = w?.ownActivityUp == true, keysPaused = keysPaused,
+            tries = 0), resumed, gameTopMoves.size)
+        if (step != PadFocus.Step.BRING_FRONT) return
+        gameTopMoves.addLast(now)
+        val moved = gameToFront("in the game: another app's activity took the top on display ${w?.displayId}")
+        Log.i(TAG, "keep top: the game's task to the front (moved $moved, ${gameTopMoves.size} in the last minute)")
+        com.jrees.wowcompanion.DiagLog.event("app", "keep top: another app took the front during play (display ${w?.displayId}): " +
+            "the game's task to the front, moved $moved (${gameTopMoves.size} in the last minute)")
     }
 
     /** a look [PadFocus.GRACE_MS] from now (the last ask wins) */

@@ -77,6 +77,45 @@ object PadFocus {
         else -> Step.BRING_FRONT
     }
 
+    /**
+     * KEEP THE GAME IN FRONT DURING PLAY (fix/duo-keep-top, 2026-12-03; the owner after the Duo's Ironforge and Stormwind kills: "we
+     * really need to build a fix for that. its a critical stopper" and "you need to get creative and pioneer this").
+     *
+     * What the Duo's logs showed at every one of its low-memory kills (the owner's own at 00:15, 00:17 and 00:21, and Stormwind on test
+     * 1563 at 01:08 and 01:19): Android's low-memory killer first took the small apps (the keyboard, android.ext.services, the
+     * Retroid's SecondaryDisplayLauncher on the bottom screen, all at oom adj 100), then DS Forever at oom adj 50 - never at 0. The
+     * events log of the 01:19 kill gives the step between: Android started the bottom screen's launcher again at once (it is that
+     * display's home), it became the TOP RESUMED activity ("wm_on_top_resumed_gained_called ... SecondaryDisplayLauncher" at
+     * 01:19:43.500), DS Forever stopped being the top app and was ranked 50 ("recently in front"), and the killer, already at that
+     * level, took it 0.34 s later with the game in it. Watched every second the same run: oom adj 0 the whole load, 50 only in the
+     * last second.
+     *
+     * So while the game runs, a top-resumed loss that leaves the launcher's activity resumed (another app's activity came forward on
+     * the other screen: not a Home press, not the screen off - those pause it) brings the game's task straight back to the front
+     * ([GAME_LOOK_MS] later, DsForeverScreen.gameToFront: the moveTaskToFront single screen mode already uses in the game): Android
+     * ranks DS Forever as the app in front again, and the controller's keys stay with the game too. At most [GAME_MAX_PER_MIN] moves
+     * a minute. Same layout rules as [decide]; the Thor is left as it was.
+     */
+    const val GAME_LOOK_MS = 120L
+    const val GAME_MAX_PER_MIN = 6
+    const val GAME_WINDOW_MS = 60_000L
+
+    /** the in-game move is due now ([movesLastMinute] = moves in the last [GAME_WINDOW_MS]; [resumed] = the launcher's activity is
+     *  still resumed: a Home press or the screen going off pauses it, and then nothing moves) */
+    fun decideInGame(s: State, resumed: Boolean, movesLastMinute: Int): Step = when {
+        s.thor -> Step.NONE
+        s.single || s.swap -> Step.NONE                                       // single screen mode: keysTop's own rule
+        s.gameDisplay != DEFAULT_DISPLAY -> Step.NONE
+        s.bottomDisplay == null || s.bottomDisplay == s.gameDisplay -> Step.NONE
+        !s.presentation || !s.bottomShown -> Step.NONE
+        !s.gameOn -> Step.NONE                                                // before the game: [decide]
+        !s.running || s.hidden || s.finishing || !resumed -> Step.NONE        // the player left: the other app is theirs
+        s.topResumed != false -> Step.NONE                                    // the game is the top one
+        s.typing || s.ownActivityThere || s.keysPaused -> Step.NONE           // ours on the other screen on purpose
+        movesLastMinute >= GAME_MAX_PER_MIN -> Step.NONE                      // never a fight with Android
+        else -> Step.BRING_FRONT
+    }
+
     /** android.view.Display.DEFAULT_DISPLAY (kept here so the rule stays a plain JVM function) */
     const val DEFAULT_DISPLAY = 0
 }
