@@ -709,6 +709,7 @@ object GamePageOut {
             drop.reset(); waitKey = ""; waitWords = ""; waitSince = 0L; waitLines = 0; charselectSummaryNoted = false; worldWaitNotedAt = 0L
             pidWhy = "no game client process of ours yet"; diagPid = 0; diagWords = ""; threadWhy = ""
             sampleReset()
+            worldOwnersNoted = false
         }
         // fix/duo-kgsl-trigger: the 2 s world sample, before the pass / silence checks (the line's stall numbers keep coming during a
         // pass); only in the world with no loading screen, in a test build on the 8 GB class - anywhere else the rings start again
@@ -754,6 +755,11 @@ object GamePageOut {
                 (if (waitSince > 0L) " (for ${(now - waitSince) / 1000} s)" else "")
             MemWatch.note(l)
             runCatching { DiagLog.event("memory", l.take(600)) }
+        }
+        // fix/duo-game-owners (test builds, the 8 GB class): the game's owners once at world entry, its loading screen down
+        if (!worldOwnersNoted && !GameLife.loadingNow && runCatching { diagNow() }.getOrDefault(false)) {
+            val p = clientPid(now, dir)
+            if (p > 0) { worldOwnersNoted = true; noteGameOwners(p, "world entry") }
         }
         drop.add(now, s.availKb)
         val floor = PageOut.floorMb(DeviceTier.totalMb)
@@ -805,12 +811,15 @@ object GamePageOut {
 
     private class Run(val phase: Phase, val why: String, val pid: Int, var tid: Int, val dir: File, val rssBefore: Long, val swapBefore: Long) {
         var threadChanged = false
+        /** fix/duo-game-owners: MemFree at the start ([diagNow] world passes only; -1 = not read) */
+        var freeBefore = -1L
     }
 
     private fun start(phase: Phase, why: String, capKib: Int, p: Int, tid: Int, h: Handler, dir: File) {
         val ps = Pass(phase, capKib)
         pass = ps
         val run = Run(phase, why, p, tid, dir, rssKb(p), swapUsed())
+        if (phase == Phase.WORLD && runCatching { diagNow() }.getOrDefault(false)) run.freeBefore = memFreeNow()
         send(ps.first(), ps, run, h)
     }
 
@@ -868,8 +877,22 @@ object GamePageOut {
         if (run.phase == Phase.WORLD) worldLimit.done(now, ps.pagedKb, ps.backKb + checkBackKb)
         checkBackKb = 0L
         val l = passLine(n, run.why, ps, run.rssBefore, rssKb(run.pid), run.swapBefore, swapUsed(), end, run.threadChanged)
-        MemWatch.note(l)
-        runCatching { DiagLog.event("memory", l.take(600)) }
+        if (run.phase == Phase.WORLD && run.freeBefore >= 0) {
+            // fix/duo-game-owners (test builds, the 8 GB class): the line [NET_AFTER_MS] later with the net free memory and the
+            // game's oom_score_adj, then the game's owners after this pass
+            h.postDelayed({
+                runCatching {
+                    val adj = adjOf(runCatching { File("/proc/${run.pid}/oom_score_adj").readText() }.getOrNull())
+                    val w = l + worldDiagTail(run.freeBefore, memFreeNow(), ps.totalKb, adj)
+                    MemWatch.note(w)
+                    runCatching { DiagLog.event("memory", w.take(600)) }
+                    if (File("/proc/${run.pid}/status").isFile) noteGameOwners(run.pid, "after world pass $n")
+                }
+            }, NET_AFTER_MS)
+        } else {
+            MemWatch.note(l)
+            runCatching { DiagLog.event("memory", l.take(600)) }
+        }
         if (unsupported) MemWatch.note("pageout: this kernel has no MADV_PAGEOUT; off for this run")
         if (ps.pagedKb <= 0L || silent) return
         // what of it came back: a check that pages nothing, unless a new pass (which measures it itself) began by then
@@ -894,6 +917,145 @@ object GamePageOut {
                 }, ANSWER_MS)
             }
         }, CHECK_AFTER_MS)
+    }
+
+    // ---------------------------------------------------------------- fix/duo-game-owners (test builds, the 8 GB class): diagnostics only
+
+    /**
+     * WHO HOLDS THE GAME CLIENT'S MEMORY, AND WHAT A WORLD PASS REALLY RETURNS (fix/duo-game-owners, diagnostics only; nothing here
+     * changes what a pass does). The owner, 2026-12-03, after the Retroid Pocket Duo's Ironforge low-memory kill: "we really need to
+     * build a fix for that. its a critical stopper" and "in game settings are probably not going to be a long term fix. you need to get
+     * creative and pioneer this". Test build 1562 fixed the game pageout (it had never run: Android's linker64 in front of Wine); on
+     * 1562 / 1563 the Duo now holds ~1.1 - 1.3 GB free in Ironforge, but graphics (kgsl) memory still climbs 1.37 -> ~2.0 GB and the game
+     * runs ~20 fps with many 50 ms+ hitches. The next levers have to be sized first, so in a TEST BUILD (ThirdPartyAddons.testBuild())
+     * on the 8 GB CLASS only (under [ON_BELOW_MB]; release builds and the 12 / 16 GB devices exactly as before):
+     *  - at world entry and after each completed world pass, the game client's own memory map (/proc/<pid>/smaps: the same uid, the app
+     *    already reads its maps and status) summed by kind of owner, Rss + Swap per mapping ([gameOwners], [gameOwnersLine]):
+     *    "game owners (rss+swap MB): anon 1400, scudo 300, anon r-x 120, anon r-- 40, file 380, kgsl-mapped 210, other 30; 9120 maps in
+     *    180 ms (world entry)"; bounded ([GAME_OWNERS_MAX_MAPS] maps, [GAME_OWNERS_MAX_MS] ms; "stopped at ..." says so);
+     *  - on each world pass's line ([worldDiagTail]): "; net free +240 MB (MemFree 610 -> 850), paged 47 %; adj 0": MemFree before the
+     *    pass vs [NET_AFTER_MS] after it, as a share of the MB paged (how much real RAM the zram gives back), and the game client's
+     *    oom_score_adj. That line is written [NET_AFTER_MS] later than before, the rest of the pass (its limiter, its check) unchanged.
+     * The smaps read walks the game's mappings (the kernel takes its mmap lock for reading per few mappings): a handful of reads a
+     * session, test builds only.
+     */
+    const val GAME_OWNERS_MAX_MAPS = 40_000
+    const val GAME_OWNERS_MAX_MS = 600L
+    const val NET_AFTER_MS = 3_000L
+
+    /** the diagnostics above run: a test build on the 8 GB class (pure) */
+    fun diagOn(testBuild: Boolean, totalMb: Long): Boolean = testBuild && totalMb in 1 until ON_BELOW_MB
+
+    /** the kinds of a "game owners" line, in its order */
+    val GAME_KINDS = listOf("anon", "scudo", "anon r-x", "anon r--", "file", "kgsl-mapped", "other")
+
+    /**
+     * one mapping of the game -> its kind (pure): [perms] "rw-p", [rawName] the smaps header's name (empty = unnamed).
+     * "/dev/kgsl-3d0" kgsl-mapped; "[anon:scudo:...]" scudo; unnamed or any other "[anon:...]": rw -> anon, private r-x -> anon r-x,
+     * private r-- -> anon r--; a file (a path, not a device, memfd or dmabuf) file; the rest ([heap], [stack], guard pages, ashmem,
+     * memfd, dmabuf, other devices) other
+     */
+    fun gameKind(perms: String, rawName: String): String {
+        val n = rawName.trim()
+        val anonymous = n.isEmpty() || n.startsWith("[anon:")
+        val priv = perms.getOrNull(3) == 'p'
+        return when {
+            n.startsWith("/dev/kgsl") -> "kgsl-mapped"
+            n.startsWith("[anon:scudo:") || n == "[anon:scudo]" -> "scudo"
+            anonymous && perms.startsWith("rw") -> "anon"
+            anonymous && priv && perms.startsWith("r-x") -> "anon r-x"
+            anonymous && priv && perms.startsWith("r--") -> "anon r--"
+            anonymous -> "other"
+            n.startsWith("/dev/") || n.startsWith("/memfd:") || n.startsWith("/dmabuf") || n.startsWith("dmabuf") -> "other"
+            n.startsWith("/") -> "file"
+            else -> "other"
+        }
+    }
+
+    /** the game's owners: kB per [GAME_KINDS] kind, the maps read, and why the read stopped early (null = the whole map) */
+    data class GameOwners(val kb: Map<String, Long>, val maps: Int, val stopped: String?)
+
+    private val SMAPS_HEAD = Regex("^[0-9a-f]+-[0-9a-f]+ ")
+    private val WS = Regex("\\s+")
+
+    /**
+     * /proc/<pid>/smaps' lines -> Rss + Swap per kind ([gameKind]) (pure; the header the same as MemWatch.owners reads for DS Forever's
+     * own map, Pss there, Rss + Swap here: what the game holds, shared or not). Bounded: at most [maxMaps] mappings, and [timeUp] asked
+     * every 64 mappings (true = stop). null = no mapping read
+     */
+    fun gameOwners(lines: Sequence<String>, maxMaps: Int = GAME_OWNERS_MAX_MAPS, timeUp: () -> Boolean = { false }): GameOwners? {
+        val kb = LinkedHashMap<String, Long>().apply { GAME_KINDS.forEach { put(it, 0L) } }
+        var cur: String? = null
+        var maps = 0
+        var stopped: String? = null
+        for (l in lines) {
+            if (SMAPS_HEAD.containsMatchIn(l)) {
+                if (maps >= maxMaps) { stopped = "the $maxMaps maps limit"; break }
+                if (maps > 0 && maps % 64 == 0 && timeUp()) { stopped = "the time limit"; break }
+                // "start-end perms offset dev inode   name": the name is everything after the 5th field (may hold spaces)
+                val f = l.split(WS, limit = 6)
+                cur = gameKind(f.getOrNull(1).orEmpty(), f.getOrNull(5).orEmpty()); maps++
+                continue
+            }
+            val c = cur ?: continue
+            if (l.startsWith("Rss:") || l.startsWith("Swap:")) {
+                val v = l.substringAfter(':').trim().split(WS).firstOrNull()?.toLongOrNull() ?: continue
+                kb[c] = (kb[c] ?: 0L) + v
+            }
+        }
+        if (maps == 0) return null
+        return GameOwners(kb, maps, stopped)
+    }
+
+    /**
+     * "game owners (rss+swap MB): anon 1400, scudo 300, anon r-x 120, anon r-- 40, file 380, kgsl-mapped 210, other 30; 9120 maps in
+     * 180 ms (after world pass 3)" (+ "; stopped at the time limit" before the reason when the read ended early) (pure)
+     */
+    fun gameOwnersLine(o: GameOwners, ms: Long, why: String): String = buildString {
+        append("game owners (rss+swap MB): ")
+        append(GAME_KINDS.joinToString(", ") { "$it ${MemWatch.mb(o.kb[it] ?: 0L)}" })
+        append("; ").append(o.maps).append(" maps in ").append(ms).append(" ms")
+        if (o.stopped != null) append("; stopped at ").append(o.stopped)
+        if (why.isNotEmpty()) append(" (").append(why).append(')')
+    }
+
+    /** /proc/meminfo's MemFree (kB), -1 = unreadable (pure) */
+    fun memFreeKb(meminfo: List<String>): Long =
+        meminfo.firstOrNull { it.startsWith("MemFree:") }?.substringAfter(':')?.trim()?.substringBefore(' ')?.toLongOrNull() ?: -1L
+
+    /** an oom_score_adj file's text -> its value, null = unreadable (pure) */
+    fun adjOf(text: String?): Int? = text?.trim()?.toIntOrNull()
+
+    /**
+     * the world pass line's tail (pure): "; net free +240 MB (MemFree 610 -> 850), paged 47 %; adj 0" - MemFree [freeBeforeKb] before
+     * the pass and [freeAfterKb] [NET_AFTER_MS] after it, the gain as a share of [pagedKb] (what the pass sent out); "?" for what was
+     * unreadable, "-" for the share when nothing was paged
+     */
+    fun worldDiagTail(freeBeforeKb: Long, freeAfterKb: Long, pagedKb: Long, adj: Int?): String {
+        fun m(kb: Long) = if (kb < 0) "?" else MemWatch.mb(kb).toString()
+        val known = freeBeforeKb >= 0 && freeAfterKb >= 0
+        val netMb = if (known) MemWatch.mb(freeAfterKb) - MemWatch.mb(freeBeforeKb) else 0L
+        val net = if (!known) "?" else if (netMb >= 0) "+$netMb" else "$netMb"
+        val share = if (!known || pagedKb <= 0L) "-" else Math.round(netMb * 100.0 / (pagedKb / 1024.0)).toString()
+        return "; net free $net MB (MemFree ${m(freeBeforeKb)} -> ${m(freeAfterKb)}), paged $share %; adj ${adj ?: "?"}"
+    }
+
+    /** the diagnostics now ([diagOn]: this build, this device; the tests' seam) */
+    @Volatile internal var diagNow: () -> Boolean = { diagOn(runCatching { ThirdPartyAddons.testBuild() }.getOrDefault(false), DeviceTier.totalMb) }
+    private var worldOwnersNoted = false
+
+    private fun memFreeNow(): Long = memFreeKb(readLines(File("/proc/meminfo")) ?: emptyList())
+
+    /** the game client's owners line into mem.log (this watch's thread), bounded ([GAME_OWNERS_MAX_MAPS], [GAME_OWNERS_MAX_MS]) */
+    private fun noteGameOwners(p: Int, why: String): Boolean {
+        val t0 = SystemClock.uptimeMillis()
+        val o = runCatching {
+            File("/proc/$p/smaps").useLines { gameOwners(it) { SystemClock.uptimeMillis() - t0 > GAME_OWNERS_MAX_MS } }
+        }.getOrNull() ?: return false
+        val l = gameOwnersLine(o, SystemClock.uptimeMillis() - t0, why)
+        MemWatch.note(l)
+        runCatching { DiagLog.event("memory", l.take(600)) }
+        return true
     }
 
     /** the problem report's part: "; WoW (cold only): 2 passes, 400 MB paged" (+ ", 1 skipped (swap nearly full)") (pure) */
