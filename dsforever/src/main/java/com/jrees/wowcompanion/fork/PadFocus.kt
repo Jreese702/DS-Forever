@@ -101,7 +101,11 @@ object PadFocus {
      *  second later (its resume), and the killer took DS Forever 0.26 s after that. So a loss opens a [GUARD_MS] guard: a move every
      *  [GUARD_EVERY_MS] while the activity is still resumed (a move with the game's task already in front changes nothing), the rank
      *  read every [RANK_FAST_MS]. Moves at least [MOVE_GAP_MS] apart, at most [GAME_MAX_PER_MIN] a minute */
-    const val GAME_MAX_PER_MIN = 40
+    /** test 1566 (Stormwind 02:06:50 - 02:07:05): the killer took the bottom screen's launcher TWELVE times, each restart took the top,
+     *  each was won back - until the 40-a-minute cap stopped the moves and DS Forever was killed 1 s later. A loss while the activity
+     *  stays resumed is never the player's doing (Home and the screen off pause it), so the cap is only a runaway guard now: the
+     *  [MOVE_GAP_MS] gap keeps it to a few moves a second at most */
+    const val GAME_MAX_PER_MIN = 300
     const val GAME_WINDOW_MS = 60_000L
     const val GUARD_MS = 4_000L
     const val GUARD_EVERY_MS = 300L
