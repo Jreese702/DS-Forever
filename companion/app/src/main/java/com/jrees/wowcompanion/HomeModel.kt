@@ -309,6 +309,11 @@ data class HomeAura(
     val enchant: Boolean = false,
     /** its column on the pad's `aurapick` row (character's a1 doc); null = not removable from here */
     val slot: Int? = null,
+    /** AURA SHEET (a10): the game's own isFromPlayerOrPlayerPet - true = yours (or your pet's), false = from someone else, null = not
+     *  said (an older add-on, or hidden by the game's aura lock) */
+    val mine: Boolean? = null,
+    /** AURA SHEET (a10): "food" (Well Fed, eating, drinking) or "flask" (flasks, phials), as the add-on tags it; null = neither */
+    val kind: String? = null,
 ) {
     val hidden get() = name == null && !enchant
 }
@@ -456,6 +461,8 @@ class HomeAuras(private val staleMs: Long = 40_000L, private val pendingMs: Long
                 index = num(field(o, "x"))?.toInt(),
                 enchant = enchant,
                 slot = num(field(o, "slot"))?.toInt(),
+                mine = field(o, "me") as? Boolean,
+                kind = plain(field(o, "k")),
             ))
         }
         return out
