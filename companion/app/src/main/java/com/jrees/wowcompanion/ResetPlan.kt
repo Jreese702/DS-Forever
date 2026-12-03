@@ -30,8 +30,10 @@ package com.jrees.wowcompanion
  *                                 editor's pieces incl. the party block, the switch taps, the layout mask + cast bar hide, the meters, the HUD)
  *                        SKILLS  (per char) bagBinds (items on controller chords)
  *                        SETTINGS (account) compass, hideTips, aggroRings, lootTop (Top screen switches kept by the add-on)
- *                        NEVER   pqol, pskip (Polestar); npEnemies, npFriends, npFriendsOff, npFriendsSet (the player's OWN nameplate
- *                                 values the add-on put aside: it gives them back itself when its plate switches go off); routeWp, chatTop,
+ *                        NEVER   pqol, pskip, psOwnHide (Polestar; psOwnHide = Hub hub92: the add-on hands back the hide it made
+ *                                 itself, at Off / logout / its reset hook, so the record must outlive a store reset);
+ *                                 npEnemies, npFriends, npFriendsOff, npFriendsSet (the player's OWN nameplate values the add-on put
+ *                                 aside: it gives them back itself when its plate switches go off); routeWp, chatTop,
  *                                 compassCal, compassCam (an experiment), layV, prdYv, prdCurve, camProbe, calProbe, qtDefaults,
  *                                 chatStyleSet2, cursorSoftSet (one-time moves, probes, calibrations: a reset would run them again)
  *
@@ -122,7 +124,8 @@ object ResetPlan {
             "realmOf", "realmFixBak", "who",      // Safety k6: the realms each name was seen with, and the orphan keys' fold backups;
                                                   // k10: each character's GUID record (which key its settings live under)
             "fsgCity",                            // Hub hub90: test builds' saved Smart Graphics city profiles (collected for a pack)
-            "fsgMeasure"),                        // Hub hub91: a measurement's before-state, put back after a reload (never reset mid-way)
+            "fsgMeasure",                         // Hub hub91: a measurement's before-state, put back after a reload (never reset mid-way)
+            "psOwnHide"),                         // Hub hub92: Polestar's own hide WE made (true) / the player's "no"; the add-on hands it back itself
     )
 
     /** a character key as the add-on writes it ("Name-Realm"; [CharKey]: never a partial "Name-?" / "Name-_" one) */
