@@ -65,7 +65,7 @@ class GameVideoMemoryTest {
             G.dxcfgLine(on8))
         val choice = screen.substring(screen.indexOf("private fun videoMemoryChoice("), screen.indexOf("private fun containerConfig("))
         assertTrue(choice.contains("com.jrees.wowcompanion.MemWatch.note(\"launch: \$l8\")"))
-        assertTrue(choice.contains("return VideoMemoryChoice(G.joinEnv(env, G.budgetEnv(budget)), bcn)"))
+        assertTrue(choice.contains("return VideoMemoryChoice(G.joinEnv(env, G.budgetEnv(budget)), bcn, vk, quality)"))
     }
 
     /** a copy of DXVK 2.4.1's DXVK_CONFIG handling (str::split on ";" then parseUserConfigLine), enough for these options */
@@ -104,7 +104,7 @@ class GameVideoMemoryTest {
         val cfg = s.substring(s.indexOf("private fun containerConfig("), s.indexOf("private fun installBundledComponents("))
         assertTrue(cfg.contains("com.jrees.wowcompanion.DxvkLogs.ENV +"))
         assertTrue("after DxvkLogs' vars", cfg.contains("(if (gfx.env.isNotEmpty()) \" \" + gfx.env else \"\")"))
-        assertTrue(cfg.contains("bcnEmulation=\${gfx.bcn},quality=high"))
+        assertTrue(cfg.contains("bcnEmulation=\${gfx.bcn},quality=\${gfx.quality}"))
         assertFalse("never the Wrapper's own heap cap", cfg.contains("maxDeviceMemory"))
         // the one launch route that builds the Wine container (streaming never calls prepareLaunch)
         val prep = s.substring(s.indexOf("private fun prepareLaunch("), s.indexOf("/** #56 G1 + G3: this launch's video memory"))
@@ -133,7 +133,50 @@ class GameVideoMemoryTest {
         val x = File(repo, "app/src/main/java/app/gamenative/ui/screen/xserver/XServerScreen.kt").readText()
         assertTrue(x.contains("\"none\" -> envVars.put(\"WRAPPER_EMULATE_BCN\", \"0\")"))
         // issues 646 / 639 (int/1551): the generic Adreno 7xx profile (the phone's own driver) keeps the Wrapper's "auto"
-        assertTrue(screen.contains("G.bcnEmulation(gpu.driver != SYSTEM_DRIVER && runCatching { GPUInformation.isAdrenoGPU(context) }.getOrDefault(false))"))
+        // fix/duo-city-memory: the phone's own driver is READ (VulkanBcProbe), Turnip exactly as before
+        assertTrue(screen.contains("G.bcnEmulation(!system && runCatching { GPUInformation.isAdrenoGPU(context) }.getOrDefault(false), system, vk)"))
+    }
+
+    /** fix/duo-city-memory (the owner 2026-12-02: "on the duo I loaded in to stormwind and the same thing happened. 8 seconds then
+     *  crash"; the Duo's GPU memory 706 -> 1494 MB in about 5 s): the phone's own driver's Vulkan answer decides, as the Wrapper does */
+    @Test fun thePhonesOwnDriverIsReadNotGuessed() {
+        val bc = GameVideoMemory.VkBc(feature = true, nativeMask = 0xFFFF, vendor = 0x5143, driverVersion = (512L shl 22) or (744L shl 12))
+        val noBc = GameVideoMemory.VkBc(feature = false, nativeMask = 0, vendor = 0x5143, driverVersion = (512L shl 22) or (744L shl 12))
+        val allFmt = GameVideoMemory.VkBc(feature = false, nativeMask = 0xFFFF, vendor = 0x5143, driverVersion = 0)
+        val some = GameVideoMemory.VkBc(feature = false, nativeMask = 0x0F0F, vendor = 0x5143, driverVersion = 0)
+        // Turnip: as before, whatever was read
+        assertEquals("none", G.bcnEmulation(adreno = true, systemDriver = false, vk = null))
+        assertEquals("auto", G.bcnEmulation(adreno = false, systemDriver = false, vk = bc))
+        // the phone's own driver: native BC = none; must emulate or unreadable = the Wrapper's auto (test 1560's)
+        assertEquals("none", G.bcnEmulation(adreno = false, systemDriver = true, vk = bc))
+        assertEquals("none", G.bcnEmulation(adreno = false, systemDriver = true, vk = allFmt))
+        assertEquals("auto", G.bcnEmulation(adreno = false, systemDriver = true, vk = noBc))
+        assertEquals("auto", G.bcnEmulation(adreno = false, systemDriver = true, vk = some))
+        assertEquals("auto", G.bcnEmulation(adreno = false, systemDriver = true, vk = null))
+        // the emulated textures: 8x8 ASTC only where BC is emulated on the phone's own driver, 8 GB class, test builds
+        assertEquals("low", G.wrapperQuality(systemDriver = true, vk = noBc, eightGb = true, testBuild = true))
+        assertEquals("low", G.wrapperQuality(true, some, true, true))
+        assertEquals("high", G.wrapperQuality(true, bc, true, true))
+        assertEquals("high", G.wrapperQuality(true, allFmt, true, true))
+        assertEquals("high", G.wrapperQuality(true, null, true, true))
+        assertEquals("high", G.wrapperQuality(true, noBc, eightGb = false, testBuild = true))
+        assertEquals("high", G.wrapperQuality(true, noBc, true, testBuild = false))
+        assertEquals("high", G.wrapperQuality(systemDriver = false, vk = noBc, eightGb = true, testBuild = true))
+        // the probe's array and the line's words
+        assertEquals(noBc, GameVideoMemory.VkBc.of(longArrayOf(0, 0, 0x5143, (512L shl 22) or (744L shl 12))))
+        assertNull(GameVideoMemory.VkBc.of(null)); assertNull(GameVideoMemory.VkBc.of(longArrayOf(1, 2)))
+        assertEquals("from Vulkan (the phone's own driver): no; native BC formats 0 of 16; driver 512.744.0, vendor 0x5143", G.vkBcWords(noBc))
+        assertEquals("from Vulkan (the phone's own driver): no; native BC formats 8 of 16 (BC1 BC4 BC5); driver 0.0.0, vendor 0x5143",
+            G.vkBcWords(some))
+        // XServerScreen: quality low = WRAPPER_ASTC_BLOCK 8x8
+        val x = File(repo, "app/src/main/java/app/gamenative/ui/screen/xserver/XServerScreen.kt").readText()
+        assertTrue(x.contains("envVars.put(\"WRAPPER_ASTC_BLOCK\", if (wrapperQuality.equals(\"high\", ignoreCase = true)) \"4x4\" else \"8x8\")"))
+        // the native read: the Wrapper's own native test, in a library the build compiles
+        val c = File(repo, "app/src/main/cpp/winlator/dsf_bc_probe.c").readText()
+        assertTrue(c.contains("Java_app_gamenative_ui_screen_wow_VulkanBcProbe_read"))
+        assertTrue(c.contains("VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |"))
+        assertTrue(File(repo, "app/src/main/cpp/CMakeLists.txt").readText().contains("winlator/dsf_bc_probe.c"))
+        assertTrue(File(repo, "app/proguard-rules.pro").readText().contains("class app.gamenative.ui.screen.wow.VulkanBcProbe { native <methods>; }"))
     }
 
     // ------------------------------------------------------------------ G2 the 12 GB Pro's cuts

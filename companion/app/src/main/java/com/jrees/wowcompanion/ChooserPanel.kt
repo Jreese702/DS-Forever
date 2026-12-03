@@ -113,7 +113,7 @@ class ChooserPanel(context: Context) : View(context) {
         c.drawText(Tr.t("Menu"), width / 2f, MARGIN + 62f, title)
         val footY = footTop()
         val x = RectF(MARGIN, footY, MARGIN + SIDE_W, footY + BUTTON_H)
-        footPanel(c, x.right + GAP, width - MARGIN, SetupFlow.status(null, SetupBridge.checksPass(), LoadingScene.now()))
+        footPanel(c, x.right + GAP, width - MARGIN, footWords())
         StartMenu.draw(c, RectF(MARGIN, MARGIN + 110f, width - MARGIN, footY - GAP * 2), menuPressed, menuHits, x, game = false)
         // the region list / card has its own cursor (StartMenu.picker); the Menu's comes back on Region when it shuts
         val pick = StartMenu.focusId()
@@ -130,6 +130,17 @@ class ChooserPanel(context: Context) : View(context) {
 
     /** the foot's row: the status line in its panel, framed by the two side buttons, as on the waiting screen (StartView) */
     private fun footTop() = height - MARGIN - BUTTON_H
+
+    /**
+     * the foot's line: the status, or - once the checks have passed - the low-memory notice (fix/duo-city-memory; the owner, 2026-12-02:
+     * "The game before I can even get to the settings"): after [LastRun.NOTICE_AT] low-memory kills of the game in a row, one line that
+     * points at the Menu's Graphics driver ([LastRun.noticeWords])
+     */
+    private fun footWords(): String {
+        val pass = SetupBridge.checksPass()
+        val notice = if (pass) LastRun.noticeWords(LastRun.lowKills, StartMenu.driverRow(false)) else null
+        return notice?.let { Tr.t(it) } ?: SetupFlow.status(null, pass, LoadingScene.now())
+    }
 
     private fun footPanel(c: Canvas, left: Float, right: Float, words: String) {
         val top = footTop()
@@ -165,7 +176,7 @@ class ChooserPanel(context: Context) : View(context) {
         footButton(c, report, "Menu", StartMode.Cell(StartMode.Mode.LOCAL, StartMode.Row.FOOT), now)
         footButton(c, shortcuts, "Shortcuts", StartMode.Cell(StartMode.Mode.STREAM, StartMode.Row.FOOT), now)
         // the status line ("Ready": the checks have passed; the user, 2026-10-28, a status line always)
-        footPanel(c, report.right + GAP, shortcuts.left - GAP, SetupFlow.status(null, SetupBridge.checksPass(), LoadingScene.now()))
+        footPanel(c, report.right + GAP, shortcuts.left - GAP, footWords())
     }
 
     private fun modeCard(c: Canvas, card: RectF, mode: StartMode.Mode, now: Long) {

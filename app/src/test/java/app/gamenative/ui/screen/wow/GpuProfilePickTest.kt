@@ -71,8 +71,10 @@ class GpuProfilePickTest {
         assertEquals("System", DefaultVersion.WRAPPER)
         assertEquals(com.jrees.wowcompanion.GraphicsDriver.SYSTEM_REQUEST, DefaultVersion.WRAPPER)
         // the container config still names the profile's driver; a Turnip profile's BCn choice is the one before
-        assertTrue("put(\"graphicsDriverConfig\", \"version=\${gpu.driver},adrenotoolsTurnip=1,resourceType=buffer,bcnEmulation=\${gfx.bcn},quality=high\")" in launcher)
-        assertTrue("G.bcnEmulation(gpu.driver != SYSTEM_DRIVER && runCatching { GPUInformation.isAdrenoGPU(context) }.getOrDefault(false))" in launcher)
+        assertTrue("put(\"graphicsDriverConfig\", \"version=\${gpu.driver},adrenotoolsTurnip=1,resourceType=buffer,bcnEmulation=\${gfx.bcn},quality=\${gfx.quality}\")" in launcher)
+        // fix/duo-city-memory: the phone's own driver is read (VulkanBcProbe); a Turnip profile's BCn choice is the one before
+        assertTrue("G.bcnEmulation(!system && runCatching { GPUInformation.isAdrenoGPU(context) }.getOrDefault(false), system, vk)" in launcher)
+        assertTrue("val vk = if (system) VulkanBcProbe.answer() else null" in launcher)
         // the report's GPU line names the profile (its edition) and the driver it recommends
         assertTrue("\"\${gpu.edition}: recommended driver \${gpu.driver}" in launcher)
     }

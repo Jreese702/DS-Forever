@@ -65,6 +65,61 @@ object GameVideoMemory {
     /** the Wrapper's BCn emulation for the GPU: off on an Adreno (native BCn), the Wrapper's own "auto" anywhere else */
     fun bcnEmulation(adreno: Boolean): String = if (adreno) "none" else "auto"
 
+    /**
+     * THE PHONE'S OWN DRIVER, READ (fix/duo-city-memory; the owner, 2026-12-02: "on the duo I loaded in to stormwind and the same thing
+     * happened. 8 seconds then crash"). Test 1560 ran the Retroid Pocket Duo (Adreno 722, "System") with "auto" ON PURPOSE: the generic
+     * Adreno 7xx profile (issues 646 / 639) did not know whether Qualcomm's own Vulkan driver samples BC, and only a GLES hint was
+     * logged. Its second Stormwind kill: the game flat at ~3.07 GB, its GPU memory 706 -> 1494 MB in about 5 s. The Wrapper's "auto"
+     * on a Qualcomm driver >= 512.530 (GameNative mesa wrapper_physical_device.c) is textureCompressionBC ? no emulation : every BC
+     * format emulated (stored as ASTC, wrapper_bcdec.c; 4x4 = 8 bits a pixel with quality=high, twice BC1's 4). Now the launcher reads
+     * the same Vulkan answer (VulkanBcProbe, dsf_bc_probe.c): [feature] = VkPhysicalDeviceFeatures.textureCompressionBC, [nativeMask]
+     * = the BC formats (bit n = VK_FORMAT_BC1_RGB_UNORM_BLOCK + n) whose optimal tiling samples, filters and copies (the Wrapper's
+     * own native test), [vendor] / [driverVersion] as the driver reports them.
+     */
+    data class VkBc(val feature: Boolean, val nativeMask: Int, val vendor: Long, val driverVersion: Long) {
+        /** all 16 BC formats native */
+        val allNative: Boolean get() = nativeMask and ALL_BC == ALL_BC
+        companion object {
+            const val ALL_BC = 0xFFFF
+            /** the probe's array ([feature 0/1, mask, vendorID, driverVersion]); null = unreadable */
+            fun of(a: LongArray?): VkBc? = if (a == null || a.size < 4) null else VkBc(a[0] != 0L, (a[1] and 0xFFFF).toInt(), a[2], a[3])
+        }
+    }
+
+    /**
+     * the BCn emulation with the driver's answer (pure): a Turnip profile on an Adreno exactly as before ([bcnEmulation]); the phone's
+     * own driver ([systemDriver]) "none" when Vulkan says it samples BC (textureCompressionBC, or every BC format native: what the
+     * Wrapper's auto would decide itself, now said and logged), else the Wrapper's "auto" (it must emulate: BC unsampled would draw
+     * garbage); unreadable ([vk] null) = "auto", as test 1560
+     */
+    fun bcnEmulation(adreno: Boolean, systemDriver: Boolean, vk: VkBc?): String = when {
+        !systemDriver -> bcnEmulation(adreno)
+        vk != null && (vk.feature || vk.allNative) -> "none"
+        else -> "auto"
+    }
+
+    /**
+     * THE EMULATED TEXTURES' SIZE (fix/duo-city-memory): the Wrapper stores an emulated BC texture as ASTC, 4x4 blocks (8 bits a pixel)
+     * with the container's quality=high, 8x8 (2 bits a pixel) with quality=low (WRAPPER_ASTC_BLOCK, XServerScreen). Where the phone's
+     * own driver can NOT sample BC ([vk] read, not [VkBc.feature], not all native) on the 8 GB class ([eightGb]) in a test build, the
+     * emulated textures take "low": a quarter of the GPU memory for BC3 / BC7 textures (the same size as the BC data), half for BC1.
+     * Everywhere else "high", exactly as before (pure).
+     */
+    fun wrapperQuality(systemDriver: Boolean, vk: VkBc?, eightGb: Boolean, testBuild: Boolean): String =
+        if (systemDriver && eightGb && testBuild && vk != null && !vk.feature && !vk.allNative) "low" else "high"
+
+    /** the perf start line's words for the Vulkan answer: "from Vulkan (the phone's own driver): textureCompressionBC no; native BC
+     *  formats 6 of 16 (BC1 BC4 BC5); driver 512.744.0, vendor 0x5143" (pure) */
+    fun vkBcWords(vk: VkBc): String {
+        val names = listOf("BC1", "BC1", "BC1", "BC1", "BC2", "BC2", "BC3", "BC3", "BC4", "BC4", "BC5", "BC5", "BC6H", "BC6H", "BC7", "BC7")
+        val n = Integer.bitCount(vk.nativeMask and VkBc.ALL_BC)
+        val fams = names.indices.filter { vk.nativeMask shr it and 1 == 1 }.map { names[it] }.distinct()
+        val v = vk.driverVersion
+        return "from Vulkan (the phone's own driver): ${if (vk.feature) "yes" else "no"}; native BC formats $n of 16" +
+            (if (fams.isEmpty()) "" else " (${fams.joinToString(" ")})") +
+            "; driver ${(v shr 22) and 0x3FF}.${(v shr 12) and 0x3FF}.${v and 0xFFF}, vendor 0x${java.lang.Long.toHexString(vk.vendor)}"
+    }
+
     /** the launch's line (logcat + mem.log): "video memory cap 3072 MB (12 GB), BCn native (emulation none)" */
     fun line(capMb: Int?, on: Boolean, totalMb: Long, bcn: String): String {
         val cap = when {

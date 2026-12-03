@@ -37,8 +37,9 @@ class SignInMenuTest {
         assertTrue("out += Control(r, b, { Settings.browserLogin = k == 1 }) }" in tiles)
         // the Menu's button: the same name and value, read from and written to the same Settings.browserLogin
         val menu = read("StartMenu.kt")
-        assertTrue("line(Tr.t(BrowserLogin.ROW_ID)" in menu)
-        assertTrue("line(Tr.t(BrowserLogin.words(Settings.browserLogin))" in menu)
+        // fix/duo-city-memory: drawn by the setting buttons' shared two-line drawing (the Graphics driver's too)
+        assertTrue("twoLineButton(c, r, BrowserLogin.ROW_ID, BrowserLogin.words(Settings.browserLogin), state)" in menu)
+        assertTrue("line(Tr.t(name)" in menu && "line(Tr.t(value)" in menu)
         val press = menu.substringAfter("SIGNIN -> {").substringBefore("\n")
         assertTrue(press, "Settings.browserLogin = !Settings.browserLogin; onSignIn?.invoke(Settings.browserLogin)" in press)
         // the Menu's press never restarts, never shuts the Menu (as ABXY and Glyphs): a restart is the Menu's own Restart game
@@ -53,8 +54,9 @@ class SignInMenuTest {
         val menu = read("StartMenu.kt")
         val row = menu.substringAfter("// the bottom row: Region and the Battle.net sign-in").substringBefore("\n    }\n")
         // both menus: Region, then the sign-in; the waiting screen: Exit game after them, unchanged in what it does
-        assertTrue(row, "put(if (game) third(0) else half(false), rWord, REGION, true)" in row)
-        assertTrue(row, "val sign = if (game) third(1) else half(true)" in row && "hits += sign to SIGNIN" in row)
+        // fix/duo-city-memory: thirds on the chooser too when its Menu has the Graphics driver ([StartMenu.driverRow])
+        assertTrue(row, "put(if (game || drv) third(0) else half(false), rWord, REGION, true)" in row)
+        assertTrue(row, "val sign = if (game || drv) third(1) else half(true)" in row && "hits += sign to SIGNIN" in row)
         assertTrue(row, "if (game) put(third(2), \"Exit game\", EXIT, canExit())" in row)
         assertTrue("EXIT -> { open = false; onExit?.invoke() }" in menu)
         assertEquals(18, StartMenu.SIGNIN)
