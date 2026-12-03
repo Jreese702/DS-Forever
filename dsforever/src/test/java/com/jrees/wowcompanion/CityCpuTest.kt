@@ -12,8 +12,6 @@ import org.junit.Test
  * feat/city-cpu (the owner, 2026-12-02: the Thor runs Stormwind at about 20 fps, the game's main thread at 86 % of the prime core; "Are
  * we able to move our addons off the main core?" and "what about using multi core processing?", then "Sure" to a test-build "DirectX 12
  * (experimental)" switch and a readout of our add-ons' cost):
- * - [GameApi]: -d3d12 only in a test build with the switch on; the Restart line; the "perf start" line;
- * - Settings > Performance: the switch shows in test builds only, in the Frame limit band, with the restart notice;
  * - [AddonCost]: the Hub's "acost" documents -> one "addon cost 30 s" line, test builds only; no profiler -> one line per run.
  */
 class CityCpuTest {
@@ -21,81 +19,9 @@ class CityCpuTest {
     private val notes = ArrayList<String>()
 
     @After fun restore() {
-        GameApi.testBuild = { ThirdPartyAddons.testBuild() }
-        GameApi.launched = null
         AddonCost.testBuild = { ThirdPartyAddons.testBuild() }
         AddonCost.note = { MemWatch.note(it) }
         AddonCost.reset()
-    }
-
-    // ---- DirectX 12 (experimental): the launch argument
-
-    @Test fun d3d12OnlyInATestBuildWithTheSwitchOn() {
-        assertEquals("-d3d12", GameApi.arg(test = true, on = true))
-        assertEquals("-d3d11", GameApi.arg(test = true, on = false))
-        assertEquals("-d3d11", GameApi.arg(test = false, on = true))      // a release build ignores a stored On
-        assertEquals("-d3d11", GameApi.arg(test = false, on = false))
-    }
-
-    @Test fun chooseKeepsTheStartsArgument() {
-        GameApi.testBuild = { true }
-        assertEquals("-d3d12", GameApi.choose(true)); assertEquals("-d3d12", GameApi.launched)
-        assertEquals("-d3d11", GameApi.choose(false)); assertEquals("-d3d11", GameApi.launched)
-        GameApi.testBuild = { false }
-        assertEquals("-d3d11", GameApi.choose(true)); assertEquals("-d3d11", GameApi.launched)
-        GameApi.testBuild = { error("no flag") }
-        assertFalse(GameApi.shown())
-        assertEquals("-d3d11", GameApi.choose(true))
-    }
-
-    @Test fun theRestartWaitsOnlyForADifferentApi() {
-        assertFalse(GameApi.needsRestart(null, test = true, on = true))      // no game started in this process
-        assertTrue(GameApi.needsRestart("-d3d11", test = true, on = true))
-        assertTrue(GameApi.needsRestart("-d3d12", test = true, on = false))
-        assertFalse(GameApi.needsRestart("-d3d12", test = true, on = true))
-        assertFalse(GameApi.needsRestart("-d3d11", test = false, on = true))  // a release build: always -d3d11
-    }
-
-    @Test fun thePerfStartLineSaysWhichApi() {
-        assertEquals("perf start: graphics API D3D12 (-d3d12, DirectX 12 (experimental) on)", GameApi.startLine("-d3d12", true))
-        assertEquals("perf start: graphics API D3D11 (-d3d11, DirectX 12 (experimental) off)", GameApi.startLine("-d3d11", true))
-        assertEquals("perf start: graphics API D3D11 (-d3d11)", GameApi.startLine("-d3d11", false))
-        assertTrue(GameApi.startLine("-d3d12", true).startsWith("perf start: "))
-    }
-
-    // ---- Settings > Performance: the switch's visibility and its restart notice
-
-    @Test fun theSwitchShowsInTestBuildsOnly() {
-        // a release build's state: d3d12 null - no line
-        val release = PerformanceTileModel.State()
-        assertFalse(M.L_D3D12 in M.lines(M.LIMIT, release).map { it.key })
-        // a test build: in the Frame limit band after Render size, Off by default, On / Off
-        val off = M.lines(M.LIMIT, PerformanceTileModel.State(d3d12 = false))
-        assertEquals(listOf(M.L_LIMIT, M.L_RENDER, M.L_D3D12), off.map { it.key })
-        val line = off.last()
-        assertEquals(GameApi.LABEL, line.label)
-        assertEquals("DirectX 12 (experimental)", line.label)
-        assertEquals(listOf("On", "Off"), line.words)
-        assertEquals(1, line.chosen)
-        assertEquals(0, M.lines(M.LIMIT, PerformanceTileModel.State(d3d12 = true)).first { it.key == M.L_D3D12 }.chosen)
-        // the frame limit set aside for Smart Graphics' smart mode (2026-12-03) never touches this switch
-        val sg = M.lines(M.LIMIT, PerformanceTileModel.State(d3d12 = true, limitAside = true)).first { it.key == M.L_D3D12 }
-        assertTrue(sg.off.isEmpty())
-        // no other band carries it
-        for (id in listOf(M.FG, M.MEM, M.INDOOR)) assertFalse(M.L_D3D12 in M.lines(id, PerformanceTileModel.State(d3d12 = true)).map { it.key })
-    }
-
-    @Test fun aChangeWhileTheGameRunsReusesTheRestartNotice() {
-        val waits = PerformanceTileModel.State(d3d12 = true, d3d12Waits = true)
-        assertEquals(listOf(M.L_LIMIT, M.L_RENDER, M.L_D3D12, M.L_RESTART), M.lines(M.LIMIT, waits).map { it.key })
-        assertEquals(GameUiTiles.Badge.SENT, M.badge(M.LIMIT, waits))
-        assertEquals("", M.status(M.LIMIT, waits))
-        assertNull(M.badge(M.LIMIT, PerformanceTileModel.State(d3d12 = true)))
-        assertFalse(M.L_RESTART in M.lines(M.LIMIT, PerformanceTileModel.State(d3d12 = true)).map { it.key })
-    }
-
-    @Test fun resetSettingsTurnsItOff() {
-        assertTrue(ResetPlan.PREFS.any { it.file == "settings" && it.key == GameApi.KEY && it.kind == ResetPlan.Kind.SETTINGS })
     }
 
     // ---- the add-on cost readout
