@@ -175,7 +175,7 @@ class DsForeverScreen(private val context: Context) {
             com.jrees.wowcompanion.DocMemory.shared.clear()
         lastRx = -1L; note("game screen up"); main.removeCallbacks(traffic); main.post(traffic)
         rankWatchStart()                                       // fix/duo-keep-top: DS Forever's own rank while the game runs
-        anchorGameStarts = 0; anchorOff = false; anchorSoon("the game screen up")  // fix/duo-bottom-anchor: the anchor at the calm moment (BottomAnchor)
+        anchorGameStarts = 0; anchorOff = false; anchorArmed = true; anchorSoon("the game screen up")  // fix/duo-bottom-anchor: the anchor at the calm moment (BottomAnchor)
         com.jrees.wowcompanion.GameLife.started()             // issue #12: the game's life in DS Forever's own log
         runCatching { com.jrees.wowcompanion.IndoorKeepAlive.gameStarting() }   // issue 568: never the indoor maps' service beside a game
         // the waiting screen's Keyboard, as in Streaming (the user, 2026-10-30: "On the local side I want that same keyboard button")
@@ -272,6 +272,7 @@ class DsForeverScreen(private val context: Context) {
         reopenTries = 0; openFails = 0; topFails = 0
         padTop = null; padTries = 0                          // PadFocus: Android's top-resumed answer comes after this resume
         update()
+        anchorSoon("the launcher came back")                 // the bottom anchor: only after the player's own leave ([anchorArmed])
         // the int/1534 review: single screen mode's keys looked at once after the return ([keysAfterReturn])
         if (SingleScreen.inUse) { main.removeCallbacks(keysAfterReturn); main.postDelayed(keysAfterReturn, KEYS_RETURN_MS) }
     }
@@ -282,10 +283,15 @@ class DsForeverScreen(private val context: Context) {
      * so is everything when [park] is false (Streaming's own Presentation takes the bottom screen: never two hosts)
      */
     fun hide(park: Boolean = true) {
+        val wasHidden = hidden
         hidden = true
         // the bottom anchor: the bottom screen is the player's while the launcher is away (the device's launcher shows there again); a pause
         // this soon after a start was the start's own (no multi-resume on this device): never an anchor again this run
-        val interactive = runCatching { (context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive }.getOrDefault(true)
+        val interactive = awakeNow()
+        // the int/1568 regression (DuoLidLifecycleTest): only the player's own leave (Home / recents: the leave hint, the screen on) lets the
+        // return start it again; the lid, the sleep or another app over us disarm it until the game is up again (attach / a top loss in play)
+        if (!wasHidden) anchorArmed = leaveHint && interactive else if (!interactive) anchorArmed = false
+        main.removeCallbacks(anchorLookRun); anchorLookStart = false
         if (anchor != null && interactive && !leaveHint && BottomAnchor.pausedByStart(anchorStartAt, android.os.SystemClock.elapsedRealtime())) {
             anchorOff = true
             com.jrees.wowcompanion.MemWatch.note("bottom anchor: off for this game (the launcher went away " +
@@ -421,7 +427,9 @@ class DsForeverScreen(private val context: Context) {
      * F5). Every way out with no window up asks the watchdog ([reopenSoon]). Swap screens' activity: as before
      */
     private fun twoScreens(pick: Bottom?, game: Int, all: List<Display>) {
-        anchorSoon("the bottom window looked at")                    // the bottom anchor: started, kept, moved or finished (BottomAnchor)
+        // the bottom anchor: kept or finished here, never started - this look also comes from display events (removed / added / changed: the
+        // lid, the sleep); the starts come from the attach, the return ([show]), a top loss in play and our bottom activity's close
+        anchorSoon("the bottom window looked at", start = false)
         if (pick?.activity == true) {
             if (shown?.displayId == pick.id) return
             shown?.close()
@@ -903,14 +911,34 @@ class DsForeverScreen(private val context: Context) {
     /** the last refusal logged (each reason once until another comes) */
     private var anchorRefusedWhy: String? = null
     private var anchorWhy = ""
-    private val anchorLookRun = Runnable { anchorLook(anchorWhy) }
+    private val anchorLookRun = Runnable { val start = anchorLookStart; anchorLookStart = false; anchorLook(anchorWhy, start) }
     /** a give-back waits for the keep-top gap (one at a time) */
     private var anchorBackLater = false
+    /** the pending look may start an anchor (one of its asks was not a display event's: [anchorSoon]'s start) */
+    private var anchorLookStart = false
+    /** a start may come ([BottomAnchor.State.armed]): set at the game screen's attach and a top loss in play; cleared by a hide that was
+     *  not the player's leave (the lid, the sleep: no leave hint, or the screen off) */
+    private var anchorArmed = false
 
-    /** a look [BottomAnchor.LOOK_MS] after the first ask (the last ask's reason); only while the game runs - before it the anchor is never wanted */
-    private fun anchorSoon(why: String) {
+    /** the screen is on (PowerManager.isInteractive; true when it cannot be read) */
+    private fun awakeNow(): Boolean =
+        runCatching { (context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive }.getOrDefault(true)
+
+    /** the bottom window's display is still listed and ON (not removed, not OFF by the lid / the sleep) */
+    private fun bottomOnNow(id: Int?): Boolean {
+        if (id == null) return false
+        val d = runCatching { dm?.getDisplay(id) }.getOrNull() ?: return false
+        return d.isValid && d.state == Display.STATE_ON
+    }
+
+    /**
+     * a look [BottomAnchor.LOOK_MS] after the first ask (the last ask's reason); only while the game runs - before it the anchor is never
+     * wanted. [start] false (a display event's look: twoScreens) only keeps or finishes - a display removed / added / changed never starts it
+     */
+    private fun anchorSoon(why: String, start: Boolean = true) {
         if (padOff || !gameOn) return
         anchorWhy = why
+        if (start) anchorLookStart = true
         // the first ask sets the time (a stream of display events never pushes the attach's look back), the last one its reason
         if (!main.hasCallbacks(anchorLookRun)) main.postDelayed(anchorLookRun, BottomAnchor.LOOK_MS)
     }
@@ -924,17 +952,18 @@ class DsForeverScreen(private val context: Context) {
             gameDisplay = gameDisplay(), bottomDisplay = w?.displayId, presentation = w is HostPresentation,
             bottomShown = w != null && w.alive && !w.parked, gameOn = gameOn, running = running, hidden = hidden, finishing = a.isFinishing,
             typing = w?.typing == true, ownActivityThere = w?.ownActivityUp == true, keysPaused = keysPaused, off = anchorOff,
-            anchorDisplay = anchor?.takeIf { !it.closed }?.displayId)
+            anchorDisplay = anchor?.takeIf { !it.closed }?.displayId,
+            awake = awakeNow(), bottomOn = bottomOnNow(w?.displayId), armed = anchorArmed)
     }
 
     /** [BottomAnchor.decide] now: a start, a finish or nothing (a refusal logged once per reason) */
-    private fun anchorLook(why: String) {
+    private fun anchorLook(why: String, start: Boolean) {
         if (padOff) return
         val a = context as? Activity ?: return
         val now = android.os.SystemClock.elapsedRealtime()
         anchorStarts.removeAll { now - it >= BottomAnchor.START_GUARD_MS }
         val st = anchorState(a)
-        val v = BottomAnchor.decide(st, anchorStarts, anchorGameStarts, now)
+        val v = BottomAnchor.decide(st, anchorStarts, anchorGameStarts, now, startLook = start)
         when (v.step) {
             BottomAnchor.Step.START -> anchorStart(st.bottomDisplay ?: return, why)
             BottomAnchor.Step.FINISH -> anchorFinish(v.why)
@@ -1089,7 +1118,10 @@ class DsForeverScreen(private val context: Context) {
                 main.postDelayed(gameTopLook, PadFocus.GAME_LOOK_MS)
                 guardUntil = android.os.SystemClock.elapsedRealtime() + PadFocus.GUARD_MS
                 rankWatch?.interrupt()                         // the watch wakes for the guard's fast reads
-                anchorSoon("keep top: the top went")           // an anchor Android closed comes back here (the start guard holds)
+                // an anchor Android closed comes back here (the start guard holds); the game is up and Android took its top: armed again
+                // (the look still needs the screen on and the bottom display listed and ON)
+                if (awakeNow()) anchorArmed = true
+                anchorSoon("keep top: the top went")
             }
         }
     }

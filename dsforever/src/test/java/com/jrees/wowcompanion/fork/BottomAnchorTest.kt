@@ -105,9 +105,9 @@ class BottomAnchorTest {
         assertTrue("looked at with the bottom window", t.substringAfter("private fun twoScreens(").substringBefore("if (pick?.activity == true)").contains("anchorSoon("))
         assertTrue("and at a keep-top loss", t.substringAfter("private fun padNote(top: Boolean) {").substringBefore("private fun keepTopState(").contains("anchorSoon(\"keep top: the top went\")"))
         assertTrue("our own activity's close", t.substringAfter("override fun hostHeld(").substringBefore("private fun heldUp()").contains("anchorHeld(on,"))
-        assertTrue("the Thor: padOff first", t.substringAfter("private fun anchorSoon(why: String) {").trimStart().startsWith("if (padOff || !gameOn) return"))
-        assertTrue("the Thor: padOff first", t.substringAfter("private fun anchorLook(why: String) {").trimStart().startsWith("if (padOff) return"))
-        assertTrue("the decision is the pure one", t.contains("BottomAnchor.decide(st, anchorStarts, anchorGameStarts, now)"))
+        assertTrue("the Thor: padOff first", t.substringAfter("private fun anchorSoon(why: String, start: Boolean = true) {").trimStart().startsWith("if (padOff || !gameOn) return"))
+        assertTrue("the Thor: padOff first", t.substringAfter("private fun anchorLook(why: String, start: Boolean) {").trimStart().startsWith("if (padOff) return"))
+        assertTrue("the decision is the pure one", t.contains("BottomAnchor.decide(st, anchorStarts, anchorGameStarts, now, startLook = start)"))
         assertTrue("the start is on the bottom window's display",
             t.substringAfter("private fun anchorStart(").contains("ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle())"))
         assertTrue("the controller back right after the start",
@@ -147,5 +147,43 @@ class BottomAnchorTest {
         assertFalse("no process of its own (the same process is the point)", entry.contains("android:process"))
         assertEquals("the four permissions as before", listOf("INTERNET", "ACCESS_NETWORK_STATE", "REORDER_TASKS", "WAKE_LOCK"),
             Regex("<uses-permission android:name=\"android.permission.([A-Z_]+)\"").findAll(m).map { it.groupValues[1] }.toList())
+    }
+    // ---- THE LID AND THE SLEEP (the int/1568 regression: DuoLidLifecycleTest saw the anchor started at the lid's reopen)
+
+    @Test fun neverWithTheScreenOffOrTheBottomDisplayGoneOrOff() {
+        for ((s, why) in listOf(play.copy(awake = false) to "the screen is off", play.copy(bottomOn = false) to "the bottom display is off or gone")) {
+            assertEquals(why, BottomAnchor.notWanted(s))
+            assertEquals("none up: nothing ($why)", BottomAnchor.Verdict(Step.NONE, why), d(s))
+            assertEquals("one up: finished ($why)", BottomAnchor.Verdict(Step.FINISH, why), d(s.copy(anchorDisplay = 2)))
+        }
+        assertEquals("the Thor first, whatever the screens do", "the Thor", BottomAnchor.notWanted(play.copy(thor = true, awake = false, bottomOn = false)))
+    }
+
+    @Test fun aDisplayEventsLookNeverStartsIt() {
+        val v = BottomAnchor.decide(play, emptyList(), 0, 100_000L, startLook = false)
+        assertEquals(Step.NONE, v.step); assertFalse("no refusal logged for a display event", v.refusal)
+        assertEquals("one up stays", Step.NONE, BottomAnchor.decide(up, emptyList(), 0, 100_000L, startLook = false).step)
+        assertEquals("one up is still finished when the display goes", Step.FINISH,
+            BottomAnchor.decide(up.copy(bottomOn = false), emptyList(), 0, 100_000L, startLook = false).step)
+        assertEquals("one on another display is still finished", Step.FINISH,
+            BottomAnchor.decide(up.copy(bottomDisplay = 3), emptyList(), 0, 100_000L, startLook = false).step)
+    }
+
+    @Test fun disarmedAfterTheLidUntilTheGameIsUpAgain() {
+        val slept = play.copy(armed = false)
+        assertEquals(Step.NONE, d(slept).step); assertTrue(d(slept).refusal)
+        assertEquals("an anchor up while disarmed is not finished for it", Step.NONE, d(slept.copy(anchorDisplay = 2)).step)
+        assertEquals("armed again, the screen on, the bottom display ON: started", Step.START, d(slept.copy(armed = true)).step)
+        assertEquals("armed but the bottom display still off: nothing", Step.NONE, d(play.copy(bottomOn = false)).step)
+    }
+
+    @Test fun theScreenWiresTheLidRules() {
+        // the display listener's look (twoScreens) never starts; the return starts only after the player's own leave
+        assertTrue(screen.contains("anchorSoon(\"the bottom window looked at\", start = false)"))
+        assertTrue(screen.contains("if (!wasHidden) anchorArmed = leaveHint && interactive else if (!interactive) anchorArmed = false"))
+        assertTrue("armed at the game screen's attach", screen.contains("anchorArmed = true; anchorSoon(\"the game screen up\")"))
+        assertTrue("the state reads the screen and the bottom display", screen.contains("awake = awakeNow(), bottomOn = bottomOnNow(w?.displayId), armed = anchorArmed"))
+        assertTrue("a hide drops a pending look", screen.contains("main.removeCallbacks(anchorLookRun); anchorLookStart = false"))
+        assertTrue("ON only", screen.contains("d.isValid && d.state == Display.STATE_ON"))
     }
 }

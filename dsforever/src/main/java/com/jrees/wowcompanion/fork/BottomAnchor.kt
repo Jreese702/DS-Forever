@@ -39,6 +39,13 @@ package com.jrees.wowcompanion.fork
  * field of ours types; an anchor already up stays under them (they are started later, so above it). At most [START_GUARD_N] starts in
  * [START_GUARD_MS], [GAME_MAX] a game: then none again until the next game. A device whose launcher pauses at the anchor's start (no
  * multi-resume: [pausedByStart]) never gets one again this run. Pure: [BottomAnchorTest] drives it.
+ *
+ * THE LID AND THE SLEEP (the int/1568 regression, DuoLidLifecycleTest): the launcher's return after the lid / the screen off went
+ * show -> update -> twoScreens -> a look that STARTED the anchor - an activity start at the lid's reopen. Now: never while the screen
+ * is off ([State.awake]) or the bottom window's display is gone or not ON ([State.bottomOn]); a look from a display event (removed /
+ * added / changed: twoScreens) only keeps or finishes ([decide]'s startLook false); and a hide that was not the player's own leave
+ * (no leave hint: the lid, the sleep, another app over us) disarms it ([State.armed]) until the game is up again - the game screen's
+ * attach, or a top loss while the game runs and shows (Android taking the top from the game: the danger the anchor is for).
  */
 object BottomAnchor {
     enum class Step { NONE, START, FINISH }
@@ -87,6 +94,12 @@ object BottomAnchor {
         val off: Boolean,
         /** the anchor's display, asked or up; null = none */
         val anchorDisplay: Int?,
+        /** the screen is on (PowerManager.isInteractive): never an anchor with the screen asleep / the lid shut */
+        val awake: Boolean = true,
+        /** the bottom window's display is listed and its state ON (not removed, not OFF by the lid / the sleep) */
+        val bottomOn: Boolean = true,
+        /** a start may come: false after a hide that was not the player's leave, until the game is up again (attach / a top loss in play) */
+        val armed: Boolean = true,
     )
 
     /** null = the anchor belongs on the bottom screen now; else why not (pure) */
@@ -97,25 +110,30 @@ object BottomAnchor {
         s.single -> "one screen mode"
         s.swap -> "Swap screens"
         !s.gameOn -> "no game"
+        !s.awake -> "the screen is off"
         !s.running || s.hidden || s.finishing -> "the launcher is away"
         s.gameDisplay != PadFocus.DEFAULT_DISPLAY -> "the game on display ${s.gameDisplay}"
         s.bottomDisplay == null || s.bottomDisplay == s.gameDisplay -> "no bottom window on another display"
         !s.presentation -> "the bottom window is no Presentation"
         !s.bottomShown -> "the bottom window is not shown"
+        !s.bottomOn -> "the bottom display is off or gone"
         else -> null
     }
 
     /**
      * the look: FINISH an anchor that is not wanted (or sits on another display than the bottom window: the next look starts it on the
      * right one); START one that is wanted and missing, unless our own activity / typing is on the bottom screen now (a new task goes on
-     * top: it would cover them), the run gave up, or the start guard is full ([recentStarts] elapsed ms, [gameStarts] this game) (pure)
+     * top: it would cover them), the run gave up, or the start guard is full ([recentStarts] elapsed ms, [gameStarts] this game).
+     * Never a START from a look that may not start ([startLook] false: a display event's) or while disarmed ([State.armed]) (pure)
      */
-    fun decide(s: State, recentStarts: List<Long>, gameStarts: Int, now: Long): Verdict {
+    fun decide(s: State, recentStarts: List<Long>, gameStarts: Int, now: Long, startLook: Boolean = true): Verdict {
         val no = notWanted(s)
         if (no != null) return if (s.anchorDisplay != null) Verdict(Step.FINISH, no) else Verdict(Step.NONE, no)
         if (s.anchorDisplay != null) return if (s.anchorDisplay == s.bottomDisplay) Verdict(Step.NONE, "up on display ${s.anchorDisplay}")
             else Verdict(Step.FINISH, "on display ${s.anchorDisplay}, the bottom window on ${s.bottomDisplay}")
         return when {
+            !startLook -> Verdict(Step.NONE, "a display event never starts it")
+            !s.armed -> Verdict(Step.NONE, "waits for the game after the sleep / the lid", refusal = true)
             s.off -> Verdict(Step.NONE, "off for this run", refusal = true)
             s.ownActivityThere || s.keysPaused -> Verdict(Step.NONE, "our activity is on the bottom screen", refusal = true)
             s.typing -> Verdict(Step.NONE, "a field of ours types", refusal = true)
