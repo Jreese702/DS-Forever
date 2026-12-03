@@ -58,7 +58,9 @@ object Icons {
         val fromMain = p?.let { blob(it, fileID) }
         val bytes = fromMain ?: extras().firstNotNullOfOrNull { blob(it, fileID) }
         if (fromMain != null || bytes == null) IconRequirements.require(fileID)      // the required set as before
-        if (bytes == null) return null
+        // issue 654 (the owner's ruling 2026-12-02, "16 GB: build in play"): on the 16 GB Thor Max an icon in no pack is also built while
+        // the game runs, in small batches (IconAsks; a cheap no-op on every other model)
+        if (bytes == null) { IconAsks.ask(fileID); return null }
         val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
         cache.put(fileID, bmp)
         return bmp
@@ -72,13 +74,17 @@ object Icons {
         return ByteArray(len).also { p.buf.duplicate().apply { position(start) }.get(it) }
     }
 
-    /** the all-icons step's packs (resolved once per [generation]) */
+    /** the all-icons step's packs, then the icons asked for in game (issue 654, IconAsks.DIR) (resolved once per [generation]) */
     @Volatile private var extraPaks: List<Pak>? = null
     @Synchronized private fun extras(): List<Pak> {
         extraPaks?.let { return it }
-        val dir = ArtHarvest.dir(AllIcons.DIR)
-        return (dir.listFiles { f -> f.name.endsWith(".pak") }?.sortedBy { it.name }?.mapNotNull { load(it) } ?: emptyList()).also { extraPaks = it }
+        fun packs(rel: String) = ArtHarvest.dir(rel).listFiles { f -> f.name.endsWith(".pak") }?.sortedBy { it.name }?.mapNotNull { load(it) } ?: emptyList()
+        return (packs(AllIcons.DIR) + packs(IconAsks.DIR)).also { extraPaks = it }
     }
+
+    /** issue 654: the icon is in a pack on the device now (IconAsks drops an ask a pass would build twice) */
+    fun has(fileID: Int): Boolean = open()?.let { p -> p.ids.binarySearch(fileID) >= 0 } == true ||
+        extras().any { it.ids.binarySearch(fileID) >= 0 }
 
     /** the icon if it is decoded already (no pack read): a grid of thousands draws what it has and asks for the rest a few at a time */
     fun peek(fileID: Int): Bitmap? = cache.get(fileID)

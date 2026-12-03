@@ -120,19 +120,39 @@ object ArtHarvest {
         // game-closed minutes, and every report showed "allicons running, worldmap / minimap never stamped" hours after the install.
         // The maps go first now ([mapsFirst]); an icon not packed yet is still asked for on its own (IconRequirements)
         // 1525: the indoor maps' carry-over after a game update right after the maps ([carryAfterMaps])
-        carryAfterMaps(mapsFirst(listOf<Step>(KitSteps.Kit, KitSteps.Cast, KitSteps.Icons, AllIconsStep) + MapHarvestSteps.STEPS + IndoorSchedulerStep) { it.id },
+        // issue 654 (the owner's ruling 2026-12-02, "16 GB: build in play"): the all-icons packs go ahead of Home's map ([iconsBeforeHomeMap])
+        carryAfterMaps(iconsBeforeHomeMap(mapsFirst(listOf<Step>(KitSteps.Kit, KitSteps.Cast, KitSteps.Icons, AllIconsStep) + MapHarvestSteps.STEPS + IndoorSchedulerStep) { it.id }) { it.id },
             IndoorCarryStep) { it.id }
+    }
+
+    /**
+     * ICONS BEFORE HOME'S MAP (issue 654, the owner's ruling 2026-12-02: "move the all-icons step ahead of the minimap step on every
+     * device"): a Thor Max report showed "allicons v2 PENDING; never stamped" 41 h after the install - it waited behind the minimap step,
+     * which a partly downloaded game folder (each tile a CDN fetch) stretched across many short game-closed windows, so the bottom
+     * screen kept WoW's question marks. The world map keeps its place first ([MAPS_FIRST]); the all-icons step moves to just before
+     * Home's map; every other step keeps its order. Pure, for the tests; nothing moves when either is missing or it is already ahead.
+     */
+    internal fun <T> iconsBeforeHomeMap(steps: List<T>, id: (T) -> String): List<T> {
+        val icons = steps.indexOfFirst { id(it) == "allicons" }
+        val home = steps.indexOfFirst { id(it) == "minimap" }
+        if (icons < 0 || home < 0 || icons < home) return steps
+        val rest = steps.filterIndexed { i, _ -> i != icons }
+        return rest.subList(0, home) + steps[icons] + rest.subList(home, rest.size)
     }
 
     /**
      * 1525 (the user's pick, 2026-11-24, "Reuse what didn't change"): [carry] (the indoor maps' carry-over, IndoorCarryStep) right after
      * the maps ([MAPS_FIRST]): a game update hides every indoor map until it has run, and it only lists and publishes (no building), so
-     * it goes before the icon packs and the rest. Pure, for the tests: after the last of the maps present, else before the all-icons
-     * step, else last.
+     * it goes before the icon packs and the rest. Pure, for the tests: after the last of the maps present or before the all-icons step,
+     * whichever comes first (issue 654: the icon packs moved ahead of Home's map), else last.
      */
     internal fun <T> carryAfterMaps(steps: List<T>, carry: T, id: (T) -> String): List<T> {
         val rest = steps.filter { id(it) != id(carry) }
-        val at = rest.indexOfLast { id(it) in MAPS_FIRST }.let { if (it >= 0) it + 1 else rest.indexOfFirst { s -> id(s) == "allicons" } }
+        val afterMaps = rest.indexOfLast { id(it) in MAPS_FIRST }.let { if (it >= 0) it + 1 else -1 }
+        val icons = rest.indexOfFirst { s -> id(s) == "allicons" }
+        // issue 654 (2026-12-02): the icon packs now sit between the world map and Home's map ([iconsBeforeHomeMap]); the carry-over
+        // still goes before them (it only lists and publishes), so it never waits for ~30,000 icons
+        val at = listOf(afterMaps, icons).filter { it >= 0 }.minOrNull() ?: -1
         return if (at < 0) rest + carry else rest.subList(0, at) + carry + rest.subList(at, rest.size)
     }
 
@@ -158,7 +178,11 @@ object ArtHarvest {
     private val stepDone = java.util.concurrent.CopyOnWriteArrayList<(String) -> Unit>()
     fun onStepDone(l: (String) -> Unit) { stepDone.add(l) }
     fun offStepDone(l: (String) -> Unit) { stepDone.remove(l) }
-    internal fun stepFinished(id: String) { for (l in stepDone) runCatching { l(id) } }
+    internal fun stepFinished(id: String) {
+        // issue 654: the icons step is stamped, so icons.pak holds every icon asked for in game: their small packs go (IconAsks)
+        if (id == KitSteps.Icons.id) runCatching { IconAsks.folded(rootDir?.let { File(it, IconAsks.DIR) }); Icons.refresh() }
+        for (l in stepDone) runCatching { l(id) }
+    }
 
     /** the app's own art folder (replaces /sdcard/WowCompanion for everything game-derived) */
     fun root(ctx: Context): File =
@@ -392,7 +416,7 @@ object ArtHarvest {
         // the user's pick, 2026-11-16 ([besidePass]): the world map building beside the game on the Thor Max neither pauses for the game
         // nor gives way to a required step it could not run anyway (the game is up); once the game closes both stops are back
         val active = PlayGate.gameActiveNow()
-        val beside = besideNow(active)
+        val beside = besideNow(active) || asksBeside(active)
         // test build 1489 (#361, the user's approval 2026-11-18: "stop ALL art work hard at Play"): EVERY step, before Play too, and
         // the pause before the required step's yield, so a step stopped with the game up always gets the pause's relief
         if (PlayGate.artMustPause(active, onWorker = Thread.currentThread() === worker, beside = beside)) throw PausedForGame()
@@ -409,7 +433,7 @@ object ArtHarvest {
     /** memory relief 2: [checkStop] on the run's own thread only (Job.checkpoint: a step's pool threads never throw it) */
     private fun checkpoint() { if (Thread.currentThread() === worker) checkStop() }
     /** memory relief 2: the run is asked to let go of the game files now (any thread; Job.letGoAsked) */
-    private fun letGoAsked(): Boolean = PlayGate.gameActiveNow().let { active -> letGo(stopping, yieldBg, bgPhase, active, besideNow(active)) }
+    private fun letGoAsked(): Boolean = PlayGate.gameActiveNow().let { active -> letGo(stopping, yieldBg, bgPhase, active, besideNow(active) || asksBeside(active)) }
     /** [checkStop]'s three stops as one answer: the update, a required step due (background only), the game up, launching or held by
      *  Play (every step, test build 1489); [beside] = the world map building beside the game ([besideNow]): neither of the last two.
      *  Pure (the tests) */
@@ -493,6 +517,69 @@ object ArtHarvest {
         return true
     }
 
+    // ------------------------------------------------------------------ icons asked for in game (the 16 GB Thor Max only, issue 654)
+
+    /** [asksPass] holds (or opens) the game files now */
+    @Volatile private var asksOn = false
+    private fun asksDir(ctx: Context): File = File(root(ctx), IconAsks.DIR)
+    /** a pass is due ([IconAsks.dueNow]); never on another model (cheap: the model is cached) */
+    private fun asksDue(ctx: Context): Boolean = IconAsks.modelNow() &&
+        runCatching { IconAsks.dueNow { IconAsks.packs(asksDir(ctx)).size } }.getOrDefault(false)
+    /** the pass may go on: the game up ([active]), the pass running and its gate open at the run threshold ([IconAsks.reason]) */
+    private fun asksBeside(active: Boolean): Boolean =
+        active && asksOn && runCatching { IconAsks.reasonNow(filesOpen = true, packs = 0) == null }.getOrDefault(false)
+
+    /**
+     * ICONS ASKED FOR IN GAME (issue 654, the owner's ruling 2026-12-02, "16 GB: build in play"; [IconAsks]): on the worker's own
+     * background-priority thread, with the game up, a batch of at most [IconAsks.BATCH] icons the bottom screen drew as question marks
+     * goes into one small pack (one decode thread). The world map's beside pass is the model: the game files open for it alone and
+     * close with it, its stops are every step's (a loading screen, the calm, Android's warning, low MemAvailable: [asksBeside] at each
+     * icon throws [PausedForGame]) and the pause's relief follows (openedFiles). Logged, and in mem.log. False = the open failed (no
+     * more passes in this game) or the pack came out empty.
+     */
+    private fun asksPass(ctx: Context): Boolean {
+        val dir = asksDir(ctx).apply { mkdirs() }
+        val build = GameFiles.activeBuild(GameFiles.gameRoot(ctx))?.second ?: return false
+        IconAsks.packs(dir).filter { !IconAsks.ofBuild(it.name, build) }.forEach { it.delete() }   // another build's
+        val mine = IconAsks.packs(dir).map { it.name }
+        val ids = IconAsks.queue.take(System.currentTimeMillis()) { id -> runCatching { Icons.has(id) }.getOrDefault(false) }
+        if (ids.isEmpty()) return true
+        val t0 = System.currentTimeMillis()
+        val why = "${ids.size} icons, ${DeviceTier.model()}, ${GameLife.minutes(GameLife.calmMs(t0))} after the world or a loading screen"
+        Log.i(TAG, "harvest: icons asked for in game build beside it ($why); every other step waits for the game to close")
+        MemWatch.note("art beside the game: asked icons start ($why)")
+        asksOn = true
+        try {
+            GameFiles.onTables = { checkStop() }
+            val game = try { GameFiles.open(ctx) } finally { GameFiles.onTables = null }
+            if (game == null) {
+                IconAsks.failedFor = GameLife.startedAtMs
+                Log.w(TAG, "harvest: asked icons beside the game: ${GameFiles.lastWhy ?: "the game files could not be read"}; they wait for the game to close")
+                return false
+            }
+            openedFiles = true
+            game.besideGame = { LauncherHooks.gameUp() && !PlayGate.streamingNow() }
+            val n = game.use { g ->
+                runCatching { g.loadClientKeys() }
+                tolerant { g.prefetch(ids, letGo = { letGoAsked() }) }
+                checkpoint()
+                val kit = KitBuild(read = { fid -> synchronized(g) { g.read(fid) } }, write = { _, _ -> }, asset = { null },
+                    letGo = { letGoAsked() }, checkpoint = { checkpoint() })
+                val f = File(dir, IconAsks.packName(build, IconAsks.nextNumber(mine)))
+                kit.icons(org.json.JSONObject().put("fids", org.json.JSONArray(ids)), f, lenient = true, threads = 1, encode = KitSteps::webp)
+                    .also { if (it == 0) f.delete() }
+            }
+            Icons.refresh()                                        // the new pack is read at once (and the blank icons ask again)
+            val l = "art beside the game: asked icons, $n of ${ids.size} in ${System.currentTimeMillis() - t0} ms"
+            Log.i(TAG, "harvest: $l; the rest waits for the game to close")
+            MemWatch.note(l)
+            return n > 0
+        } catch (e: InterruptedException) {
+            IconAsks.queue.giveBack(ids)                           // stopped mid-pass (a load, low memory, Play): asked again later
+            throw e
+        } finally { asksOn = false }
+    }
+
     /**
      * [f]'s failure is not the step's (a prefetch only speeds the reads up: before, runCatching) - but the run's own stops (the pause
      * for the game, the update, a required step due: InterruptedException) still stop it (memory relief 2: runCatching swallowed
@@ -508,7 +595,7 @@ object ArtHarvest {
     @Volatile var parkedForGame = false
         private set
     /** an art run that is really working now (not parked for the game) */
-    fun workingNow(): Boolean = state is State.Running && !parkedForGame
+    fun workingNow(): Boolean = (state is State.Running && !parkedForGame) || asksOn
 
     /** the background art not finished yet (the notice before Play on the 8 / 12 GB models) */
     fun backgroundLeft(ctx: Context): Boolean =
@@ -572,9 +659,10 @@ object ArtHarvest {
                             "${PlayGate.BESIDE_CALM_MS / 1000} s after its last load")
                         try {
                             // test build 1489 (#361): a required step asked for in game (a new icon) waits for the close too
-                            while (PlayGate.gameActiveNow() && !stopping && !besideDue(besideLeft)) Thread.sleep(3_000)
+                            // issue 654: on the 16 GB Thor Max icons asked for in game go back in too ([asksPass]), in small batches
+                            while (PlayGate.gameActiveNow() && !stopping && !besideDue(besideLeft) && !asksDue(app)) Thread.sleep(3_000)
                         } finally { parkedForGame = false }
-                        if (!stopping && !yieldBg && PlayGate.gameActiveNow()) { Log.i(TAG, "harvest: back to the world map beside the game"); continue }
+                        if (!stopping && !yieldBg && PlayGate.gameActiveNow()) { Log.i(TAG, "harvest: back to the art beside the game"); continue }
                         Log.i(TAG, "harvest: the game is closed, the background art goes on")
                         if (stopping) { stopping = false; set(State.Idle); break }
                         yieldBg = false
@@ -663,6 +751,8 @@ object ArtHarvest {
             // the user's pick, 2026-11-16: on the Thor Max the world map alone builds beside the game ([besidePass]); the rest waits
             val beside = later.firstOrNull { it.id == PlayGate.BESIDE_STEP }
             if (beside != null && besideDue(true)) throw PausedForGame(if (besidePass(ctx, beside)) "${beside.id} (built beside the game)" else null)
+            // issue 654 (the owner's ruling 2026-12-02): on the 16 GB Thor Max the icons asked for in game, a small batch ([asksPass])
+            if (asksDue(ctx)) throw PausedForGame(if (asksPass(ctx)) "asked icons (built beside the game)" else null)
             throw PausedForGame()
         }
         // a CDN hiccup while it fetches the build's tables passes: tried again (HarvestRetry) before the art says it failed

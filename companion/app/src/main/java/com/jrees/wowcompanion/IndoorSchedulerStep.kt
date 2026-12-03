@@ -372,6 +372,8 @@ object IndoorSchedulerStep : ArtHarvest.Step {
         private set
     /** the 1528 audit: the builder is OPENING the game files (CascLib's open: ~5 s, +500 MB) - Play's wait counts it as open */
     @Volatile private var filesOpening = false
+    /** issue 654: the builder holds or opens the game files (IconAsks never opens a second handle beside the game then) */
+    internal fun holdsFiles(): Boolean = filesOpen || filesOpening
 
     /** the 1528 audit: right after the open, [why] the pause reason now and [stopping]: Play pressed during the open (or a stop) lets the
      *  files go at once, before any building (they went on into one beside the booting game); any other pause is the scheduler's own */

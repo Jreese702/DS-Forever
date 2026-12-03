@@ -423,7 +423,8 @@ class KitBuild(
      * build_pak.py: every icon in the recipe, at [tile] px, through [encode] (WebP on the phone), into [out] (icons.pak, WCI1), written
      * to out.part first and renamed when whole. Returns the number of icons packed.
      */
-    fun icons(recipe: JSONObject, out: File, lenient: Boolean = false, tolerant: Boolean = false, encode: (KitImage, Int) -> ByteArray?): Int {
+    fun icons(recipe: JSONObject, out: File, lenient: Boolean = false, tolerant: Boolean = false, threads: Int = 0,
+              encode: (KitImage, Int) -> ByteArray?): Int {
         val tile = recipe.optInt("tile", 64); val q = recipe.optInt("quality", 80)
         val arr = recipe.optJSONArray("fids") ?: JSONArray()
         val fids = IntArray(arr.length()) { arr.optInt(it) }.sorted()
@@ -438,7 +439,9 @@ class KitBuild(
             return encode(im, q) ?: false
         }
         // decoded and encoded on a few threads (the reads queue on the game's one handle), packed in fileDataID order
-        val pool = Executors.newFixedThreadPool(Runtime.getRuntime().availableProcessors().coerceIn(1, 4), BgThreads.factory("kit-pack"))
+        // [threads] > 0: that many (issue 654: the icons asked for in game build on ONE background thread beside the game, IconAsks)
+        val pool = Executors.newFixedThreadPool(if (threads > 0) threads else Runtime.getRuntime().availableProcessors().coerceIn(1, 4),
+            BgThreads.factory("kit-pack"))
         var whole = false
         try {
             blobs.outputStream().buffered(1 shl 16).use { o ->
