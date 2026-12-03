@@ -48,6 +48,8 @@ class ChooserPanel(context: Context) : View(context) {
         ModeBridge.onChange(refresh)
         SetupBridge.onChange(refresh)
         ModeBridge.keyHandler = keys
+        // the Menu's Graphics section (fix/fsg-release-limits) reads and writes Settings > Performance's own stores
+        runCatching { Settings.init(context); FrameGen.init(context); SmartGraphics.init(context) }
         update()
     }
 
@@ -115,7 +117,9 @@ class ChooserPanel(context: Context) : View(context) {
         val x = RectF(MARGIN, footY, MARGIN + SIDE_W, footY + BUTTON_H)
         footPanel(c, x.right + GAP, width - MARGIN, footWords())
         StartMenu.draw(c, RectF(MARGIN, MARGIN + 110f, width - MARGIN, footY - GAP * 2), menuPressed, menuHits, x, game = false)
-        // the region list / card has its own cursor (StartMenu.picker); the Menu's comes back on Region when it shuts
+        // the region list / card has its own cursor (StartMenu.picker); the Menu's comes back on Region when it shuts, on Graphics when
+        // the Graphics section shuts (its buttons are the Menu's own: the cursor starts on its first)
+        StartMenu.takeCursor()?.let { menuCursor = it }
         val pick = StartMenu.focusId()
         if (pick == null && menuHits.none { it.second == menuCursor }) menuCursor = menuHits.getOrNull(1)?.second ?: -1
         menuHits.firstOrNull { it.second == (pick ?: menuCursor) }?.let { box(c, it.first) }
@@ -356,7 +360,8 @@ class ChooserPanel(context: Context) : View(context) {
                 KeyEvent.KEYCODE_DPAD_UP -> StartMenu.pickerMove(0, -1)
                 KeyEvent.KEYCODE_DPAD_DOWN -> StartMenu.pickerMove(0, 1)
             } else when (code) {
-                KeyEvent.KEYCODE_BUTTON_B -> StartMenu.open = false
+                // B: out of the Graphics section first, then the Menu shuts
+                KeyEvent.KEYCODE_BUTTON_B -> if (!StartMenu.back()) StartMenu.open = false
                 KeyEvent.KEYCODE_BUTTON_A -> StartMenu.press(menuCursor)
                 KeyEvent.KEYCODE_DPAD_LEFT -> menuMove(-1, 0)
                 KeyEvent.KEYCODE_DPAD_RIGHT -> menuMove(1, 0)
