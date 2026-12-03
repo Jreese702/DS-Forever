@@ -299,7 +299,7 @@ class HomeEditModel(
     val plusShown: Boolean get() = true
     /** the picker's list (HOME MODULES: every module but the map, on Home or not - HomeModules.picker; the party list while Party mode
      *  is allowed) */
-    val picker: List<HomeModules.Entry> get() = HomeModules.picker(partyTabShown)
+    val picker: List<HomeModules.Entry> get() = HomeModules.picker(partyTabShown, page)
     /** the modules off Home now (the picker's "Off Home" cards; the old Add tray's list) */
     val removed: List<EditStop> get() = picker.map { it.stop }.filter { !HomeModules.onHome(it, page) }
     /** HOME MODULES: the lifted widget hovers over the trash (the pad: Up at its ladder's top; a finger: [Drag.overTrash]) - A drops it
@@ -712,11 +712,19 @@ class HomeEditModel(
             EditStop.MAP -> if (horizontal && l.chatSide.other() != side) l.copy(chatSide = side.other()) else null
             EditStop.QUEST -> {
                 if (l.card == HomeLayout.CardDock.OFF) return null
-                // (HOME MODULES: Up / Down a ladder, no wrap - On map -> Above chat -> the trash going up; Down the way back)
-                val to = if (horizontal) (if (side == l.chatSide) HomeLayout.CardDock.ABOVE_CHAT else HomeLayout.CardDock.ON_MAP)
-                    else if (d < 0) (if (l.card == HomeLayout.CardDock.ON_MAP && !l.chatOff) HomeLayout.CardDock.ABOVE_CHAT else return null)
-                    else (if (l.card == HomeLayout.CardDock.ABOVE_CHAT) HomeLayout.CardDock.ON_MAP else return null)
-                if (to == l.card) null else l.copy(card = to)
+                // HOME DOCKS (the user, 2026-12-03: "more flexibility to be able to move anywhere in the home widgets"): Left / Right the
+                // column on that side at the same height ([cardAcross]); Up / Down the column's ladder ([cardLadder], no wrap: its foot
+                // -> ... -> its top; Up past the top: the trash)
+                val col = l.card.column(l) ?: return null
+                if (horizontal) {
+                    if (l.chatOff) return null
+                    val to = cardAcross(l, if (side == l.chatSide) HomeModule.CHAT else HomeModule.MAP)
+                    return if (to == l.card) null else l.copy(card = to)
+                }
+                val ladder = cardLadder(l, col)
+                val i = ladder.indexOf(l.card).takeIf { it >= 0 } ?: return null
+                val to = ladder.getOrNull(i + (if (d < 0) 1 else -1)) ?: return null
+                l.copy(card = to)
             }
             EditStop.CAST -> {
                 if (l.cast == HomeLayout.CastDock.OFF) return null
@@ -738,7 +746,7 @@ class HomeEditModel(
             // HOME MODULES: the Buffs module - Left / Right the foot of the column on that side; Up / Down its ladder (the foot of its
             // column <-> the chat's top line <-> the line under your row; Up past it: the trash)
             EditStop.BUFFS -> {
-                val m = l.mod(HomeLayout.ModId.BUFFS) ?: return null
+                val m = l.buffs ?: return null
                 if (horizontal) {
                     if (l.chatOff) return null
                     val col = if (side == l.chatSide) HomeModule.CHAT else HomeModule.MAP
@@ -755,11 +763,46 @@ class HomeEditModel(
     }
 
     /** HOME MODULES: the Buffs module's Up ladder from its column's foot [d] (or the chat's foot): the foot, the chat's top line (the
-     *  chat on Home), the line under your row (the party list on Home) */
+     *  chat on Home), the line under your row (the party list on Home). HOME DOCKS (2026-12-03): the map's rows at the ladder's foot -
+     *  Down from a foot reaches the map, Up from the map the foot (the map's own column's from the map) */
     private fun buffsLadder(l: HomeLayout, d: HomeLayout.ModDock): List<HomeLayout.ModDock> = buildList {
-        add(if (d.own) d else HomeLayout.ModDock.foot(if (l.chatOff) HomeModule.MAP else HomeModule.CHAT))
+        add(HomeLayout.ModDock.ON_MAP)
+        add(if (d.own) d else HomeLayout.ModDock.foot(if (l.chatOff || d == HomeLayout.ModDock.ON_MAP) HomeModule.MAP else HomeModule.CHAT))
         if (!l.chatOff) add(HomeLayout.ModDock.IN_CHAT)
         if (!l.partyOff && partyTabShown) add(HomeLayout.ModDock.IN_PARTY)
+    }
+
+    /**
+     * HOME DOCKS: the quest card's Up ladder in column [col] of [l] (the pad's Up / Down; no wrap): the map's foot, On map, Above map; the
+     * chat's foot, Above chat. The party list's column gains the one place its list adds there (the user's pick "Inside the party
+     * column"): under a list at the top of the chat's column (Above chat stays over it, today's), over a list at the top of the map's
+     * column (Above map lies under it), under a list at a column's foot (that column's foot lies over it). Each step lays a new page
+     */
+    fun cardLadder(l: HomeLayout, col: HomeModule): List<HomeLayout.CardDock> {
+        val base = if (col == HomeModule.MAP) mutableListOf(HomeLayout.CardDock.FOOT_MAP, HomeLayout.CardDock.ON_MAP, HomeLayout.CardDock.ABOVE_MAP)
+            else mutableListOf(HomeLayout.CardDock.FOOT_CHAT, HomeLayout.CardDock.ABOVE_CHAT)
+        if (l.partyOff || l.party.column != col) return base
+        when {
+            !l.party.top -> base.add(0, HomeLayout.CardDock.UNDER_PARTY)
+            col == HomeModule.CHAT -> base.add(base.size - 1, HomeLayout.CardDock.UNDER_PARTY)
+            else -> base.add(HomeLayout.CardDock.ABOVE_PARTY)
+        }
+        return base
+    }
+    /** the card's dock in column [to] at about the height it has ([cardLadder]'s place: its foot to a foot, its top to a top, On map
+     *  <-> Above chat as today) */
+    fun cardAcross(l: HomeLayout, to: HomeModule): HomeLayout.CardDock {
+        val from = l.card.column(l) ?: return l.card
+        if (from == to) return l.card
+        val a = cardLadder(l, from); val b = cardLadder(l, to)
+        if (l.card == HomeLayout.CardDock.ON_MAP) return HomeLayout.CardDock.ABOVE_CHAT
+        if (l.card == HomeLayout.CardDock.ABOVE_CHAT && to == HomeModule.MAP) return HomeLayout.CardDock.ON_MAP
+        val i = a.indexOf(l.card)
+        return when {
+            i <= 0 -> b.first()
+            i >= a.size - 1 -> b.last()
+            else -> b[(i * (b.size - 1) + (a.size - 1) / 2) / (a.size - 1)]
+        }
     }
 
     /** the bar's Up / Down ladder (no wrap): Across at the top <-> Above x <-> Under x <-> Across <-> Split (fix/cast-glow: the top's
@@ -778,14 +821,17 @@ class HomeEditModel(
     fun sizeStep(s: EditStop): List<Fx> = when (s) {
         EditStop.CHAT -> change(page.copy(chatShare = SHARES[(SHARES.indexOf(page.chatShare) + 1) % SHARES.size]), Motion.MODULE_OPEN)
         EditStop.MAP -> change(page.copy(chatShare = SHARES[(SHARES.indexOf(page.chatShare) + SHARES.size - 1) % SHARES.size]), Motion.MODULE_OPEN)
-        EditStop.QUEST -> listOf(Fx.Press(K_FOLD, -1))                 // the card's size is app-wide (the card's own tap): -1 = its step
+        // HOME DOCKS (the user's pick 2026-12-03, "Sizes S / M / L"): Y steps the card's size on this tab's page (the tap's fold stays the
+        // card's own tap and the Map menu's Card size row)
+        EditStop.QUEST -> if (page.card == HomeLayout.CardDock.OFF) emptyList()
+            else change(page.copy(cardSize = HomeLayout.ModSize.values()[(page.cardSize.ordinal + 1) % 3]), Motion.MODULE_OPEN)
         // EDIT TABS (the sizes gone): Y on the bar flips a fight tab's Slots (Grow <-> Same size); the Out of combat tab has none
         EditStop.CAST -> if (page.cast == HomeLayout.CastDock.OFF || !tab.fight) emptyList()
             else change(page.copy(grow = !page.grow), Motion.MODULE_OPEN)
         // HOME MODULES: the new modules' S -> M -> L (a line in the party list or the chat is one size: refused)
         EditStop.BUFFS, EditStop.METER -> {
             val id = if (s == EditStop.BUFFS) HomeLayout.ModId.BUFFS else HomeLayout.ModId.METER
-            val m = page.mod(id)
+            val m = if (id == HomeLayout.ModId.BUFFS) page.buffs else page.mod(id)
             val sizes = m?.let { id.sizes(it.dock) }.orEmpty()
             if (m == null || sizes.size < 2) listOf(Fx.Refuse(s))
             else change(page.withMod(id, m.copy(size = sizes[(sizes.indexOf(m.size) + 1) % sizes.size])), Motion.MODULE_OPEN)
@@ -918,8 +964,20 @@ class HomeEditModel(
             K_METER_PLACE -> change(l.withMeterDock(HomeLayout.MeterDock.of(if (k == 0) HomeModule.CHAT else HomeModule.MAP)), Motion.MODULE_OPEN)
             // HOME MODULES: a new module's size (S / M / L) and the Buffs module's place
             K_METER_SIZE -> l.mod(HomeLayout.ModId.METER)?.let { m -> change(l.withMod(m.id, m.copy(size = HomeLayout.ModSize.values()[k])), Motion.MODULE_OPEN) } ?: emptyList()
+            K_CARD_SIZE -> change(l.copy(cardSize = HomeLayout.ModSize.values()[k]), Motion.MODULE_OPEN)
+            // HOME DOCKS: the card's place one step along [HomeWidgetMenus.CARD_STEPS] (k 0 = back, 1 = on), the places of a column or a
+            // list that is off Home stepped over; at either end nothing moves
+            K_CARD_STEP -> {
+                val order = HomeWidgetMenus.CARD_STEPS.filter { d ->
+                    !(l.chatOff && (d == HomeLayout.CardDock.ABOVE_CHAT || d == HomeLayout.CardDock.FOOT_CHAT)) && !(l.partyOff && d.inParty)
+                }
+                val i = order.indexOf(l.card)
+                val to = order.getOrNull(if (i < 0) 0 else i + (if (k == 0) -1 else 1))
+                if (to == null || to == l.card) emptyList()
+                else change(l.copy(card = to), Motion.MODULE_OPEN).also { offed(s, EditStop.QUEST, page.card == HomeLayout.CardDock.OFF) }
+            }
             K_BUFFS_SIZE -> l.mod(HomeLayout.ModId.BUFFS)?.let { m -> change(l.withMod(m.id, m.copy(size = HomeLayout.ModSize.values()[k])), Motion.MODULE_OPEN) } ?: emptyList()
-            K_BUFFS_PLACE -> l.mod(HomeLayout.ModId.BUFFS)?.let { m ->
+            K_BUFFS_PLACE -> l.buffs?.let { m ->
                 val to = HomeWidgetMenus.BUFFS_DOCKS[k]
                 change(l.withMod(m.id, m.copy(dock = to, size = if (to.own) (if (m.dock.own) m.size else HomeLayout.ModSize.M) else HomeLayout.ModSize.S)), Motion.MODULE_OPEN)
             } ?: emptyList()
@@ -1042,12 +1100,8 @@ class HomeEditModel(
             EditStop.QUEST -> change(l.copy(card = if (l.chatOff && lastCard == HomeLayout.CardDock.ABOVE_CHAT) HomeLayout.CardDock.ON_MAP else lastCard), Motion.MODULE_OPEN)
             EditStop.CHAT -> change(l.copy(chatOff = false), Motion.MODULE_OPEN)
             EditStop.PARTY -> change(l.copy(partyOff = false), Motion.MODULE_OPEN)
-            EditStop.BUFFS -> {
-                val foot = HomeLayout.ModDock.foot(if (l.chatOff) HomeModule.MAP else HomeModule.CHAT)
-                val dock = if (!l.partyOff && partyTabShown) HomeLayout.ModDock.IN_PARTY else foot
-                change(l.withMod(HomeLayout.ModId.BUFFS, HomeLayout.Mod(HomeLayout.ModId.BUFFS, dock,
-                    if (dock.own) HomeLayout.ModSize.M else HomeLayout.ModSize.S)), Motion.MODULE_OPEN)
-            }
+            // HOME DOCKS (2026-12-03, "It starts ON THE MAP"): back as the map's rows, lifted - the D-pad or a finger carries it out
+            EditStop.BUFFS -> change(l.withBuffsOff(false), Motion.MODULE_OPEN)
             EditStop.METER -> change(l.withMod(HomeLayout.ModId.METER, HomeLayout.Mod(HomeLayout.ModId.METER,
                 HomeLayout.ModDock.foot(if (l.chatOff) HomeModule.MAP else HomeModule.CHAT), HomeLayout.ModSize.M)), Motion.MODULE_OPEN)
             else -> emptyList()
@@ -1079,7 +1133,7 @@ class HomeEditModel(
             EditStop.QUEST -> change(l.copy(card = HomeLayout.CardDock.OFF), Motion.MODULE_OPEN)
             EditStop.CHAT -> change(l.copy(chatOff = true), Motion.MODULE_OPEN)
             EditStop.PARTY -> change(l.copy(partyOff = true), Motion.MODULE_OPEN)
-            EditStop.BUFFS -> change(l.withMod(HomeLayout.ModId.BUFFS, null), Motion.MODULE_OPEN)
+            EditStop.BUFFS -> change(l.withBuffsOff(true), Motion.MODULE_OPEN)    // (HOME DOCKS: the map shows no aura rows then)
             EditStop.METER -> change(l.withMod(HomeLayout.ModId.METER, null), Motion.MODULE_OPEN)
             else -> return dropped + Fx.Refuse(s)
         }
@@ -1316,9 +1370,10 @@ class HomeEditModel(
             EditStop.MAP -> l.copy(chatSide = sideOver(mapSide).other())
             EditStop.QUEST -> {
                 if (l.card == HomeLayout.CardDock.OFF) return null
-                val cur = if (l.card == HomeLayout.CardDock.ON_MAP) mapSide else l.chatSide
+                val cur = if (l.card.column(l) == HomeModule.MAP) mapSide else l.chatSide
                 val to = sideOver(cur)
-                l.copy(card = if (to == mapSide) HomeLayout.CardDock.ON_MAP else HomeLayout.CardDock.ABOVE_CHAT)
+                val col = if (to == mapSide || l.chatOff) HomeModule.MAP else HomeModule.CHAT
+                l.copy(card = cardUnder(d, l, geo, col))
             }
             EditStop.CAST -> {
                 if (l.cast == HomeLayout.CastDock.OFF) return null
@@ -1365,12 +1420,14 @@ class HomeEditModel(
             // HOME MODULES: the Buffs module - over the party list: its line there; over the chat's upper half: the chat's top line; else
             // the foot of the column under its centre
             EditStop.BUFFS -> {
-                val m = l.mod(HomeLayout.ModId.BUFFS) ?: return null
+                val m = l.buffs ?: return null
                 fun inBox(b: HomeLayoutSolver.Box?) = b != null && d.cx >= b.l && d.cx < b.r && d.cy >= b.t && d.cy < b.b
-                val party = geo.part(HomePart.PARTY); val chat = geo.part(HomePart.CHAT)
+                val party = geo.part(HomePart.PARTY); val chat = geo.part(HomePart.CHAT); val map = geo.part(HomePart.MAP)
                 val to = when {
                     !l.partyOff && partyTabShown && inBox(party) -> HomeLayout.ModDock.IN_PARTY
                     !l.chatOff && chat != null && inBox(chat.copy(b = (chat.t + chat.b) / 2f)) -> HomeLayout.ModDock.IN_CHAT
+                    // HOME DOCKS (2026-12-03: "or back onto the map"): over the map's upper two thirds - the map's rows again
+                    map != null && inBox(map.copy(b = map.t + map.h * 2f / 3f)) -> HomeLayout.ModDock.ON_MAP
                     l.chatOff -> HomeLayout.ModDock.FOOT_MAP
                     else -> HomeLayout.ModDock.foot(if (sideOver(if (m.dock.column == HomeModule.MAP) mapSide else l.chatSide) == l.chatSide)
                         HomeModule.CHAT else HomeModule.MAP)
@@ -1387,6 +1444,32 @@ class HomeEditModel(
             }
             else -> null
         }
+    }
+
+    /**
+     * HOME DOCKS: the card's dock under the dragged card's centre in column [col]: over its own well, where it is; over the party list (in its column) its upper half =
+     * Above the list, its lower = Under it; over the map's top band (the zone band's height under its top) = Above map, its lower quarter
+     * = the map's foot, else On map; in the chat's column its upper half = Above chat, its lower = the chat's foot
+     */
+    private fun cardUnder(d: Drag, l: HomeLayout, geo: Geo, col: HomeModule): HomeLayout.CardDock {
+        // over its own well (a place of its own, not the map): it stays - the page re-laid under the finger never flips it back
+        val own = geo.part(HomePart.QUESTS)
+        if (l.card != HomeLayout.CardDock.ON_MAP && own != null && l.card.column(l) == col && d.cx >= own.l && d.cx < own.r &&
+            d.cy >= own.t && d.cy < own.b) return l.card
+        val pb = geo.part(HomePart.PARTY)
+        if (pb != null && !l.partyOff && l.party.column == col && d.cx >= pb.l && d.cx < pb.r && d.cy >= pb.t && d.cy < pb.b)
+            return if (d.cy < (pb.t + pb.b) / 2f) HomeLayout.CardDock.ABOVE_PARTY else HomeLayout.CardDock.UNDER_PARTY
+        if (col == HomeModule.MAP) {
+            val m = geo.part(HomePart.MAP) ?: return HomeLayout.CardDock.ON_MAP
+            return when {
+                d.cy < m.t + HomeView.ZONE_BAND_BOTTOM -> HomeLayout.CardDock.ABOVE_MAP
+                d.cy > m.b - m.h / 4f -> HomeLayout.CardDock.FOOT_MAP
+                else -> HomeLayout.CardDock.ON_MAP
+            }
+        }
+        val c = geo.part(HomePart.CHAT)
+        val mid = c?.let { (it.t + it.b) / 2f } ?: (geo.colTop + geo.colBottom) / 2f
+        return if (d.cy < mid) HomeLayout.CardDock.ABOVE_CHAT else HomeLayout.CardDock.FOOT_CHAT
     }
 
     // ---------------------------------------------------------------- a fight mid-edit (section 4)
@@ -1485,6 +1568,10 @@ class HomeEditModel(
         const val K_METER_SIZE = "metersize"
         const val K_BUFFS_SIZE = "buffssize"
         const val K_BUFFS_PLACE = "buffsplace"
+        /** HOME DOCKS: the quest card's Size row (S / M / L: the page's HomeLayout.cardSize) */
+        const val K_CARD_SIZE = "cardsize"
+        /** HOME DOCKS: the quest card's own menu, its place stepped (− / +) */
+        const val K_CARD_STEP = "cardstep"
         /** the party list's pencil bubble (2026-11-23): Grows, Size in fights (one row since test 1523), the preview */
         const val K_PARTY_GROW = "partygrow"
         const val K_PARTY_SIZE = "partysize"
@@ -1514,6 +1601,9 @@ class HomeEditModel(
                 // the ribbon's Fight (P4) by its own row only (Right from "+", Left from Done, Up from the room bar: [key]), never by the
                 // walk down the page (Down from a column stays the room bar's, as 1518)
                 if (s == EditStop.FIGHT) continue
+                // HOME DOCKS: the Buffs piece ON THE MAP (its rows under the zone band) is the map's own stop: Up / Down from the map or
+                // the card on it, never a Left / Right from a column (Right from the chat stays the map's, as before)
+                if (s == EditStop.BUFFS && inMap(b, stops) && !(dy != 0 && (from == EditStop.MAP || from == EditStop.QUEST))) continue
                 val cx = b.cx; val cy = (b.t + b.b) / 2f
                 val along = (cx - acx) * dx + (cy - acy) * dy
                 if (along <= 1f) continue
@@ -1533,6 +1623,12 @@ class HomeEditModel(
                 if (score < bestScore) { bestScore = score; best = s }
             }
             return best
+        }
+
+        /** [b] lies within the map's stop (1 px slack): a piece drawn on the map */
+        private fun inMap(b: HomeLayoutSolver.Box, stops: Map<EditStop, HomeLayoutSolver.Box>): Boolean {
+            val m = stops[EditStop.MAP] ?: return false
+            return b.l >= m.l - 1f && b.r <= m.r + 1f && b.t >= m.t - 1f && b.b <= m.b + 1f
         }
     }
 }
@@ -1577,8 +1673,16 @@ object HomeWidgetMenus {
         val fightPreview: Boolean = false,
     )
 
-    val CARD_DOCKS = listOf(HomeLayout.CardDock.ON_MAP, HomeLayout.CardDock.ABOVE_CHAT, HomeLayout.CardDock.OFF)
-    val CARD_WORDS = listOf("On map", "Above chat", "Off")
+    /** the card's Place row (HOME DOCKS, 2026-12-03: every place it may take; terse words) */
+    /** the map's menu offers the first three (the classic places), the card's own menu all of them (a stepper) */
+    const val CLASSIC_CARD = 3
+    /** HOME DOCKS: the card menu's stepper, top of the page to the foot, then Off */
+    val CARD_STEPS = listOf(HomeLayout.CardDock.ABOVE_MAP, HomeLayout.CardDock.ON_MAP, HomeLayout.CardDock.FOOT_MAP,
+        HomeLayout.CardDock.ABOVE_CHAT, HomeLayout.CardDock.FOOT_CHAT, HomeLayout.CardDock.ABOVE_PARTY, HomeLayout.CardDock.UNDER_PARTY,
+        HomeLayout.CardDock.OFF)
+    val CARD_DOCKS = listOf(HomeLayout.CardDock.ON_MAP, HomeLayout.CardDock.ABOVE_CHAT, HomeLayout.CardDock.OFF, HomeLayout.CardDock.ABOVE_MAP,
+        HomeLayout.CardDock.FOOT_CHAT, HomeLayout.CardDock.FOOT_MAP, HomeLayout.CardDock.ABOVE_PARTY, HomeLayout.CardDock.UNDER_PARTY)
+    val CARD_WORDS = listOf("On map", "Above chat", "Off", "Above map", "Chat foot", "Map foot", "Over party", "Under party")
     val CAST_DOCKS = listOf(HomeLayout.CastDock.OFF, HomeLayout.CastDock.UNDER_CHAT, HomeLayout.CastDock.UNDER_MAP, HomeLayout.CastDock.ACROSS,
         HomeLayout.CastDock.SPLIT)
     val CAST_WORDS = listOf("Off", "Chat", "Map", "Across", "Split")
@@ -1603,14 +1707,19 @@ object HomeWidgetMenus {
         EditStop.MAP -> listOf(
             MenuRow(HomeEditModel.K_MAP_SIDE, "Side", listOf("Left", "Right"), HomeLayout.Side.values().indexOf(l.chatSide.other())),
             MenuRow(HomeEditModel.K_MAP_WIDTH, "Width", listOf("1/3", "1/2", "2/3"), HomeEditModel.SHARES.size - 1 - HomeEditModel.SHARES.indexOf(l.chatShare)),
-            MenuRow(HomeEditModel.K_CARD, "Quest card", CARD_WORDS, CARD_DOCKS.indexOf(l.card)),
+            // (HOME DOCKS: the map's row keeps the three classic places - the card's own menu steps through all of them)
+            MenuRow(HomeEditModel.K_CARD, "Quest card", CARD_WORDS.take(CLASSIC_CARD), CARD_DOCKS.indexOf(l.card).takeIf { it < CLASSIC_CARD } ?: -1),
             MenuRow(HomeEditModel.K_FOLD, "Card size", QuestCardSize.WORDS, v.cardSize.ordinal),
             MenuRow("out", "Zoom out", listOf("−", "+"), -1, MenuRow.Kind.STEP, "${v.zoomOut} yd"),
             MenuRow("in", "Zoom in", listOf("−", "+"), -1, MenuRow.Kind.STEP, "${v.zoomIn} yd"),
         )
+        // HOME DOCKS (2026-12-03): every place (the chat's off Home: none of its; the party list's off: neither of its) and the S / M / L size
         EditStop.QUEST -> listOf(
-            MenuRow(HomeEditModel.K_CARD, "Place", CARD_WORDS, CARD_DOCKS.indexOf(l.card)),
-            MenuRow(HomeEditModel.K_FOLD, "Size", QuestCardSize.WORDS, v.cardSize.ordinal),
+            // eight places do not fit one row of words at a third of the page: a stepper, its value the place's word
+            MenuRow(HomeEditModel.K_CARD_STEP, "Place", listOf("−", "+"), -1, MenuRow.Kind.STEP,
+                CARD_WORDS[CARD_DOCKS.indexOf(l.card).coerceAtLeast(0)]),
+            MenuRow(HomeEditModel.K_FOLD, "Card size", QuestCardSize.WORDS, v.cardSize.ordinal),
+            MenuRow(HomeEditModel.K_CARD_SIZE, "Size", SIZE_WORDS, l.cardSize.ordinal),
         )
         EditStop.CAST -> buildList {
             add(MenuRow(HomeEditModel.K_PLACE, "Place", CAST_WORDS, CAST_DOCKS.indexOf(l.cast.withTop(false))))
@@ -1638,7 +1747,7 @@ object HomeWidgetMenus {
         // HOME MODULES: the Buffs module - where (the party list's line, the chat's top line, a column's foot) and its size (S / M / L
         // for a module of its own; a line is one size)
         EditStop.BUFFS -> buildList {
-            val m = l.mod(HomeLayout.ModId.BUFFS)
+            val m = l.buffs
             val off = buildSet {
                 if (l.partyOff) add(BUFFS_DOCKS.indexOf(HomeLayout.ModDock.IN_PARTY))
                 if (l.chatOff) { add(BUFFS_DOCKS.indexOf(HomeLayout.ModDock.IN_CHAT)); add(BUFFS_DOCKS.indexOf(HomeLayout.ModDock.FOOT_CHAT)) }
@@ -1718,8 +1827,9 @@ object HomeWidgetMenus {
     /** the party list's columns ([HomeEditModel.K_PARTY_PLACE]) */
     val PARTY_WORDS = listOf("Chat", "Map")
     /** HOME MODULES: the Buffs module's places ([HomeEditModel.K_BUFFS_PLACE]) and the new modules' sizes */
-    val BUFFS_DOCKS = listOf(HomeLayout.ModDock.IN_PARTY, HomeLayout.ModDock.IN_CHAT, HomeLayout.ModDock.FOOT_CHAT, HomeLayout.ModDock.FOOT_MAP)
-    val BUFFS_WORDS = listOf("Party", "Chat top", "Chat foot", "Map foot")
+    val BUFFS_DOCKS = listOf(HomeLayout.ModDock.IN_PARTY, HomeLayout.ModDock.IN_CHAT, HomeLayout.ModDock.FOOT_CHAT, HomeLayout.ModDock.FOOT_MAP,
+        HomeLayout.ModDock.ON_MAP)
+    val BUFFS_WORDS = listOf("Party", "Chat top", "Chat foot", "Map foot", "On map")
     val SIZE_WORDS = listOf("S", "M", "L")
     /** the resting looks in HomeRest's order (Settings' Rest controller words) */
     val REST_WORDS = listOf("Thin row", "Diamonds")

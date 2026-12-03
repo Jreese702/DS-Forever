@@ -2869,6 +2869,8 @@
 "Press Reset again: %s back to the default": "Pulsa Restablecer otra vez: %s vuelve a lo predeterminado",
 "%s back to the default": "%s ha vuelto a lo predeterminado",
 "Exported: %s": "Exportado: %s",
-"%s hidden": "%s ocultos"
+"%s hidden": "%s ocultos",
+"Over party": "Sobre el grupo",
+"Under party": "Bajo el grupo"
 }
 }

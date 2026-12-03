@@ -185,7 +185,9 @@ class HomeView(
      * debuff row (the module has them both); the module elsewhere or off Home: the map's rows as before.
      */
     fun buffsElsewhere(): Boolean = now.containsKey(Part.BUFFS) ||
-        (partyView.buffLine > 0f && !partyView.dockGround && partyView.visibility == View.VISIBLE && now.containsKey(Part.PARTY))
+        (partyView.buffLine > 0f && !partyView.dockGround && partyView.visibility == View.VISIBLE && now.containsKey(Part.PARTY)) ||
+        // HOME DOCKS (the user's pick 2026-12-03: "The trash removes it from Home (then the map shows no aura rows)")
+        placedRec?.buffsOff == true
 
     /** the rest of the constructor's init (after the static listeners), in the same order as before */
     private fun homeInitRest() {
@@ -2478,6 +2480,8 @@ class HomeView(
             keepBand = editKeepBand(), meter = meterH))
         // HOME MODULES: the party list's buff line as the solver laid it (none where the page had no room for it)
         if (!full) partyView.buffLine = r.partyLine
+        // HOME DOCKS: a card at a new dock with no room there went onto the map (the solver's fallback): Home draws it as an On map card
+        if (!full) cardFellBack = r.card == HomeLayout.CardDock.ON_MAP && l.card.late
         placedAway = !full && r.away
         placedEmptyBand = if (full) null else r.emptyBand
         laidPartyPen = editPartyLook()
@@ -3129,9 +3133,12 @@ class HomeView(
     private fun cardHeight(): Float = when {
         homeCard() == null -> 0f                                                          // b125: no focused quest, no card
         // b125: minimized (the kit's height); ps7: + its one line; r1556: the name only (QuestCardSize)
-        else -> HomeSettings.questSize.let { z ->
+        else -> cardLook().let { z ->
             UiKit.questCardHeight(homeCard(), UiKit.CARD_HOME_SCALE, collapsed = z.collapsed, keepLine = z.keepLine) }
     }
+    /** HOME DOCKS (the user's pick 2026-12-03, "Sizes S / M / L"): the card's look at the laid page's size with the tap's fold
+     *  (QuestCardSize.shown: M = today's) */
+    private fun cardLook(): QuestCardSize = QuestCardSize.shown(placedRec?.cardSize ?: HomeLayout.ModSize.M, HomeSettings.questSize)
     private var laidCardH = -1f
     /** where the last layout put the card (a Settings change re-lays only when it moved) */
     private var laidOverMap = true
@@ -3763,6 +3770,7 @@ class HomeView(
         override fun poke() = editKick()
         override fun solve(l: HomeLayout): Map<HomePart, HomeLayoutSolver.Box> = solveFor(l)
         override fun buffsLine(): RectF? = if (now.containsKey(Part.BUFFS)) null else buffsBox()
+        override fun buffsOnMap(): Boolean = buffsOnMapNow()
         override val geo: HomeEditModel.Geo get() = editGeo
         override fun run(fx: List<HomeEditModel.Fx>) = editRun(fx)
         override fun menuRows(s: EditStop): List<MenuRow> = editMenuRows(s)
@@ -4365,17 +4373,26 @@ class HomeView(
     private fun stopPart(s: EditStop): Part? = when (s) {
         EditStop.CHAT -> Part.CHAT; EditStop.MAP -> Part.MAP; EditStop.QUEST -> Part.QUESTS
         EditStop.CAST -> Part.STRIP; EditStop.PARTY -> Part.PARTY; EditStop.METER -> Part.METER
-        EditStop.BUFFS -> if (now.containsKey(Part.BUFFS)) Part.BUFFS else Part.PARTY
+        EditStop.BUFFS -> if (now.containsKey(Part.BUFFS)) Part.BUFFS else if (buffsOnMapNow()) Part.AURAS else Part.PARTY
         else -> null
     }
     /** HOME MODULES: the Buffs module's box now - its own view's, or its line in the party list (Home's px) */
     private fun buffsBox(): RectF? {
         now[Part.BUFFS]?.let { return it }
-        val pb = now[Part.PARTY] ?: return null
-        if (partyView.buffLine <= 0f) return null
-        val z = partyView.module().buffs ?: return null
-        return RectF(pb.left + z.l, pb.top + PartyModuleView.RISE + z.t, pb.left + z.r, pb.top + PartyModuleView.RISE + z.b)
+        val pb = now[Part.PARTY]
+        if (pb != null && partyView.buffLine > 0f) {
+            val z = partyView.module().buffs ?: return null
+            return RectF(pb.left + z.l, pb.top + PartyModuleView.RISE + z.t, pb.left + z.r, pb.top + PartyModuleView.RISE + z.b)
+        }
+        // HOME DOCKS (the user, 2026-12-03: "I want it to be movable out of the map card"): the map's rows ARE the Buffs module - in edit
+        // mode its box is theirs (a placeholder line under the zone band while no aura shows), so it is grabbed on the map card
+        if (!buffsOnMapNow()) return null
+        val m = now[Part.MAP] ?: return null
+        return auraPane.rowsBox().apply { offset(m.left, m.top) }
     }
+    /** HOME DOCKS: the Buffs module is the small map's rows now (on the map by its record, or sent back there by a place with no room)
+     *  while Edit Home is open */
+    private fun buffsOnMapNow(): Boolean = edit != null && placedRec?.buffsDock != null && !buffsElsewhere() && now.containsKey(Part.MAP)
     /** [s]'s whole pose now (HomeEditView draws its chrome through it: the scale, the turn, the move, the finger's carry) into [out];
      *  its scale is the return (1 = none) */
     private fun stopMatrix(s: EditStop?, out: android.graphics.Matrix): Float {
@@ -4772,7 +4789,7 @@ class HomeView(
     private fun baseOf(s: EditStop): RectF? = when (s) {
         EditStop.CHAT -> now[Part.CHAT]; EditStop.MAP -> now[Part.MAP]; EditStop.QUEST -> now[Part.QUESTS]
         EditStop.CAST -> now[Part.STRIP]; EditStop.PARTY -> now[Part.PARTY]; EditStop.METER -> now[Part.METER]
-        EditStop.BUFFS -> now[Part.BUFFS]; else -> null
+        EditStop.BUFFS -> now[Part.BUFFS] ?: buffsBox(); else -> null
     }
     /** the parts a widget moves with it (the map takes its buffs and the card over it) */
     private fun partOf(s: EditStop, p: Part): Boolean = when (s) {
@@ -4782,7 +4799,7 @@ class HomeView(
         EditStop.CAST -> p == Part.STRIP || p == Part.CAST2
         EditStop.PARTY -> p == Part.PARTY
         EditStop.METER -> p == Part.METER
-        EditStop.BUFFS -> p == Part.BUFFS
+        EditStop.BUFFS -> p == Part.BUFFS || (p == Part.AURAS && buffsOnMapNow())     // (HOME DOCKS: the map's rows carried out)
         else -> false
     }
 
@@ -5451,7 +5468,7 @@ class HomeView(
             // with the room they have (UI Art), so no half line peeks. r1556: three sizes (QuestCardSize.look: the size's own look at
             // rest, the bigger one while the box is still shrinking to it); the quest dock (single screen mode) is never folded
             val q = homeCard()
-            val look = if (docked) QuestCardSize.FULL else HomeSettings.questSize.look(h,
+            val look = if (docked) QuestCardSize.FULL else cardLook().look(h,
                 UiKit.questCardHeight(q, UiKit.CARD_HOME_SCALE, collapsed = true, keepLine = true),
                 UiKit.questCardHeight(q, UiKit.CARD_HOME_SCALE, collapsed = true, keepLine = false))
             // q64 (the user, 2026-11-17: "I didnt want the rewards on the quests in the home page ... showing the Icon for if there is a
@@ -5526,7 +5543,8 @@ class HomeView(
             // and back (the pane's box shrinks; the card's own clip hides the objectives). The old layout still opens the Quests room
             // both places fold (the user 2026-10-09: the Chat placement keeps "its minimize-on-tap")
             // r1556 (the user's pick "Tap cycles all 3"): full -> the name and its one line -> the name only -> full
-            HomeSettings.questSize = HomeSettings.questSize.next(); changed()
+            // HOME DOCKS: at S and L the tap folds to the name and back (QuestCardSize.tap); M steps today's three
+            HomeSettings.questSize = QuestCardSize.tap(placedRec?.cardSize ?: HomeLayout.ModSize.M, HomeSettings.questSize); changed()
         }
     }
 
@@ -5814,6 +5832,15 @@ class HomeView(
             if (open == null) warning(c, if (buffBox.isEmpty) buffTop() else buffBox.bottom, if (debuffBox.isEmpty) h - 4f else debuffBox.top)
             val which = open ?: return
             list(c, which, w, h, now)
+        }
+
+        /** HOME DOCKS: the rows' box in this pane's (= the map's) px - the buff and the debuff rows as last drawn, else one row's place
+         *  under the zone band / the card (Edit Home's Buffs stop while no aura shows) */
+        fun rowsBox(): RectF {
+            val r = RectF(buffBox)
+            if (!debuffBox.isEmpty) { if (r.isEmpty) r.set(debuffBox) else r.union(debuffBox) }
+            if (r.isEmpty) { val t = buffTop(); r.set(ROW_LEFT, t, ROW_LEFT + 4f * (AURA_ICON + ICON_GAP), t + AURA_ICON + 30f) }
+            return r
         }
 
         /** b129: the pane lies over the OPEN map module (its auras in the top right) */
@@ -6677,7 +6704,9 @@ class HomeView(
         private const val CARD_Z = 2f
         /** the focused quest over the minimap (Settings > Home, HomeSettings.questOverMap; was the constant QUEST_ABOVE_MAP) */
         fun cardOverMap(): Boolean = renderLook?.let { l -> l.layout?.let { it.card == HomeLayout.CardDock.ON_MAP } ?: l.overMap }
-            ?: ((liveDraft ?: HomeSettings.layout).card == HomeLayout.CardDock.ON_MAP)
+            ?: ((liveDraft ?: HomeSettings.layout).card == HomeLayout.CardDock.ON_MAP || cardFellBack)
+        /** HOME DOCKS: the live page's card was laid on the map by the solver's fallback (its new dock had no room: HomeLayoutSolver.withCard) */
+        @Volatile internal var cardFellBack = false
         /** P2: the live Home's edit draft while edit mode lays the page with it (null = the active record) */
         @Volatile internal var liveDraft: HomeLayout? = null
 

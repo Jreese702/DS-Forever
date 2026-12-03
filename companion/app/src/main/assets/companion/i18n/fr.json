@@ -2850,6 +2850,8 @@
 "Press Reset again: %s back to the default": "Appuyez encore sur Réinitialiser : %s revient par défaut",
 "%s back to the default": "%s est revenue par défaut",
 "Exported: %s": "Exporté : %s",
-"%s hidden": "%s masqués"
+"%s hidden": "%s masqués",
+"Over party": "Au-dessus du groupe",
+"Under party": "Sous le groupe"
 }
 }

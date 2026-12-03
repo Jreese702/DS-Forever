@@ -72,6 +72,8 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         fun roomPose(r: Room, out: FloatArray): Boolean = false
         /** HOME MODULES: the Buffs module's line in the party list (Home's px), null = none there (its own box is a part: BUFFS) */
         fun buffsLine(): RectF? = null
+        /** HOME DOCKS: the Buffs module is the small map's rows now ([buffsLine] is their box; its chrome rides the map's aura pane) */
+        fun buffsOnMap(): Boolean = false
         /** the bar's "+" spot's pose (its own wiggle: HomeEditMotion.PLUS_ROOM), as [roomPose] */
         fun plusPose(out: FloatArray): Boolean = false
         /** an input reached the chrome (the edit ticker runs on: the wiggle never rests while edit mode is open) */
@@ -463,7 +465,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         EditStop.CAST -> HomePart.STRIP
         EditStop.PARTY -> HomePart.PARTY
         EditStop.METER -> HomePart.METER
-        EditStop.BUFFS -> if (host.parts().containsKey(HomePart.BUFFS)) HomePart.BUFFS else HomePart.PARTY
+        EditStop.BUFFS -> if (host.parts().containsKey(HomePart.BUFFS)) HomePart.BUFFS else if (host.buffsOnMap()) HomePart.AURAS else HomePart.PARTY
         else -> null
     }
     /** a canvas save with [s]'s pose on it (restore with the count returned) */
@@ -628,7 +630,10 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
             EditStop.PARTY -> b[HomePart.PARTY]?.let { listOf(r(it)) }
             EditStop.METER -> b[HomePart.METER]?.let { listOf(r(it)) }
             // HOME MODULES: the Buffs module's own box, else (its line in the party list) the list's
-            EditStop.BUFFS -> (b[HomePart.BUFFS] ?: b[HomePart.PARTY])?.let { listOf(r(it)) }
+            // (HOME DOCKS: on the map - the map's top under its zone band, where its rows lie)
+            EditStop.BUFFS -> (b[HomePart.BUFFS] ?: if (l.buffsDock == HomeLayout.ModDock.ON_MAP) b[HomePart.MAP]?.let { m ->
+                HomeLayoutSolver.Box(m.l, m.t + HomeView.ZONE_BAND_BOTTOM, m.r, minOf(m.b, m.t + HomeView.ZONE_BAND_BOTTOM + 96f)) }
+                else b[HomePart.PARTY])?.let { listOf(r(it)) }
             else -> null
         }
     }
@@ -798,12 +803,15 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         val bp = bodyP(ts)
         return r.words.map { max(70f * ts / SEG_TEXT, bp.measureText(Tr.t(it)) + 34f * ts / SEG_TEXT) }
     }
+    /** a stepper's value between its − and +: 150 px, wider for a long word (HOME DOCKS: the card's place, "Au-dessus du groupe") */
+    private fun stepValueW(r: MenuRow): Float = maxOf(150f, numberP(30f, Theme.text, align = Paint.Align.CENTER).measureText(Tr.t(r.value ?: "")) + 24f)
+
     /** the width row [r] needs on ONE line (its label, the gap, its buttons) */
     private fun rowNeed(r: MenuRow): Float {
         val label = bodyP(28f).measureText(Tr.t(r.label)) + 18f + 24f
         return when (r.kind) {
             MenuRow.Kind.SEG -> label + segWidths(r, SEG_TEXT).sum() + 6f * (r.words.size - 1) + 10f
-            MenuRow.Kind.STEP -> label + 2 * 64f + 150f + 10f
+            MenuRow.Kind.STEP -> label + 2 * 64f + stepValueW(r) + 10f
             MenuRow.Kind.BUTTON -> (if (r.label != r.words.first()) label else 0f) + 300f + 10f
         }
     }
@@ -823,7 +831,8 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         val bars = p[HomePart.BARS]
         // (Top screen's preview: the band laid above the page - the page's own top)
         val top = max(bars?.bottom ?: 226f, 0f) + g
-        val cardHost = if (host.model?.page?.card == HomeLayout.CardDock.ABOVE_CHAT) map else chat
+        // (HOME DOCKS: the card's menu over the column it is not in - any of its places in the chat's column, the map's otherwise)
+        val cardHost = if (host.model?.page?.let { it.card.column(it) } == HomeModule.CHAT) map else chat
         val column = s == EditStop.CHAT || s == EditStop.MAP || s == EditStop.QUEST || s == EditStop.PARTY || s == EditStop.METER || s == EditStop.BUFFS
         val bubbleOf = if (s.pencil && s != EditStop.PARTY_PEN) bandBox(s) else null
         // the party list's over the column it is not in
@@ -832,7 +841,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         val meterHost = if (host.model?.page?.meter?.column == HomeModule.MAP) chat else map
         // HOME MODULES: the Buffs module's over the map (its line in the party list or the chat's top: those are the chat's column), or
         // over the other column from its foot
-        val buffsCol = host.model?.page?.mod(HomeLayout.ModId.BUFFS)?.dock?.column
+        val buffsCol = host.model?.page?.buffsDock?.column
         val buffsHost = if (buffsCol == HomeModule.MAP) (chat ?: map) else map
         val hostCol = when (s) { EditStop.CHAT -> map; EditStop.MAP -> chat ?: map; EditStop.QUEST -> cardHost; EditStop.PARTY -> partyHost
             EditStop.METER -> meterHost; EditStop.BUFFS -> buffsHost; else -> null }
@@ -1034,11 +1043,12 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
                     c.drawText(Tr.t(r.label), rr.left + 18f, labelY - (lp.ascent() + lp.descent()) / 2f, lp)
                     val bw = 64f
                     val plus = RectF(rr.right - 10f - bw, btnTop, rr.right - 10f, btnTop + btnH)
-                    val minus = RectF(plus.left - 150f - bw, plus.top, plus.left - 150f, plus.bottom)
+                    val vw = stepValueW(r)
+                    val minus = RectF(plus.left - vw - bw, plus.top, plus.left - vw, plus.bottom)
                     // fix round 3: the app's steppers' look (Settings > Bottom screen's Zoom): neither plate lit as a pick, the signs big
                     UiKit.choice(c, minus, r.words[0], false, textSize = STEP_TEXT); UiKit.choice(c, plus, r.words[1], false, textSize = STEP_TEXT)
                     val vp = numberP(30f, Theme.text, align = Paint.Align.CENTER)
-                    c.drawText(r.value ?: "", (minus.right + plus.left) / 2f, plus.centerY() - (vp.ascent() + vp.descent()) / 2f, vp)
+                    c.drawText(Tr.t(r.value ?: ""), (minus.right + plus.left) / 2f, plus.centerY() - (vp.ascent() + vp.descent()) / 2f, vp)
                     btns += minus; btns += plus
                 }
                 MenuRow.Kind.SEG -> {
