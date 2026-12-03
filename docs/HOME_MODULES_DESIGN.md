@@ -275,3 +275,51 @@ Single mode must not reuse the bottom-screen views unchanged.
 - `WowCompanionCharacter/Auras.lua` **a9** with the meter's **d5** (PR 627).
 
 No PadMap, Hub or other tag moves. The manifest set stays 443 (md5s updated); the integration bump sets the number.
+
+## 12. Home docks (2026-12-03): Buffs off the map, the quest card anywhere
+
+The owner, after finding the Buffs module under Edit Home's "+": "found it, all good, we need to adjust here, I want it to be movable
+out of the map card, similar to the quest tracker. I also want the quest tracker to have more flexibility to be able to move anywhere in
+the home widgets". The picks: "Yes, one Buffs piece"; for the card all of "Foot of any column", "Top of any column", "Inside the party
+column" and "Sizes S / M / L" (S: title + next step; L: every objective; M: today's card); into the next test build after 1.0.46.
+
+**The record.**
+- Buffs: the small map's rows ARE the module. On the map = no Buffs `Mod` (so every saved record, phase 1's and Classic's, reads as on
+  the map); dragged out = its `Mod`; the trash = `buffsOff` (written only when true). `ModDock.ON_MAP` is a dock in Edit Home and the
+  solver but never stored: `withMod` folds it away. An older build ignores `buffsOff` and shows the map's rows.
+- The card: `CardDock` gains `ABOVE_MAP`, `FOOT_CHAT`, `FOOT_MAP`, `ABOVE_PARTY`, `UNDER_PARTY` (an older build reads them as On map, its
+  default) and the record gains `cardSize` (S / M / L, "csize", written only when not M).
+- Both are **each tab's own** (`TabPlaces` carries `buffsOff` and `cardSize`, flat keys `c.buffsOff` / `p.csize` ...), as the card's dock
+  and the modules already were ("Fully separate").
+- Reset Home to Classic: Buffs on the map, the card on the map at M, every tab.
+
+**The solver** (`HomeLayoutSolver.withCard`, laid first of the late modules, PR 627's way: one part's room, nothing else moved, no
+fallback fired):
+- Above map: the map's top (under a list or a bar above the map). A column's foot: that part's foot.
+- Over / under the party list: in the list's column; the list slides down (top list) or up (foot list) by the card and a gap. A
+  full-width list (Party mode on) cannot take a one-column card over or under it: the card lies on its column side (under a top list,
+  over a foot list). No list on the page: the list's edge of its column.
+- The card keeps its height over the part's minimum (map 240; the chat's hard floor 100, today's Above chat floor), else shrinks down to
+  its name row (80 px, `HomeModules.CARD_LEAST`). **No room even for that: the card goes on the map** and `Result.card` says ON_MAP;
+  Home draws it as an On map card (`HomeView.cardFellBack`).
+- Buffs keep phase 1's rules; a place with no room (the party line) shows them on the map again (`Result.partyLine`).
+- `HomeLayoutRules.all()` keeps the three old card docks (the older suites' pages); `HomeDocksTest` walks the five new ones over every page.
+
+**Sizes.** `QuestCardSize.shown(size, tapped)`: M = today's three tap steps; S = the one line; L = every objective. At S and L the tap
+folds to the name and back. Y on the card steps S -> M -> L. The card's menu: Place, a stepper (− / +: Above map, On map, Map foot,
+Above chat, Chat foot, Over party, Under party, Off; eight words do not fit one row at a third of the page; places of a column or list
+that is off are stepped over), Card size (the tap's fold, as before) and Size (S / M / L). The map's own menu keeps the classic three.
+
+**Edit Home.**
+- Buffs on the map: the map's rows are the `BUFFS` stop (a placeholder line under the zone band while no aura shows), reached by Up /
+  Down from the map or the card on it (never Left / Right from a column: Right from the chat stays the map's). Lifted, pad: Up from
+  the map = the map's foot -> the chat's top line -> the line under your row -> the trash; Left / Right a column's foot. A finger:
+  over the party list = its line, the chat's upper half = its top line, the map's upper two thirds = the map, else a column's foot.
+  "+" lists Buffs only while it is in the trash and brings it back on the map, lifted.
+- The card: Up / Down walks its column's ladder (map: foot, On map, Above map; chat: foot, Above chat), plus the one place the party list
+  adds in its column (under a top list in the chat's column, over a top list in the map's, under a foot list); Up past the top = the
+  trash. Left / Right = the other column at about the same height. A finger: over the list's upper / lower half = over / under it; the
+  map's top band = Above map, its lower quarter = its foot, else On map; the chat's upper / lower half = Above chat / its foot; over
+  its own well it stays (the page re-laid under the finger never flips it back).
+
+**Single screen mode**: untouched (its party dock draws no buffs line; its quest dock keeps its own size).
