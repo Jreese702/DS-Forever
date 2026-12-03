@@ -249,9 +249,13 @@ class HomeEditModelTest {
         val fx = m.press("PADDLEFT")                           // the chat's column: Above chat
         assertEquals(HomeLayout.CardDock.ABOVE_CHAT, m.draft.card)
         assertEquals("a controller step glides EDIT_STEP", listOf(HomeEditModel.Fx.Relay(HomeEditModel.EDIT_STEP)), fx)
-        m.press("PADDDOWN")                                     // HOME DOCKS: Down the chat's ladder - under the party list there
+        m.pressP("PADDDOWN")                                    // HOME DOCKS: Down the chat's ladder - under the party list there
         assertEquals(HomeLayout.CardDock.UNDER_PARTY, m.draft.card)
         m.press("PADDRIGHT")                                    // Right: the map's column at about that height - On map again
+        assertEquals(HomeLayout.CardDock.ON_MAP, m.draft.card)
+        m.press("PADDLEFT", "PADDDOWN")                         // no party list laid (Q6): Down from Above chat is the chat's foot
+        assertEquals(HomeLayout.CardDock.FOOT_CHAT, m.draft.card)
+        m.press("PADDUP", "PADDRIGHT")
         assertEquals(HomeLayout.CardDock.ON_MAP, m.draft.card)
         m.press("PAD1")                                         // A: dropped where it is
         assertNull(m.lifted); assertEquals(EditStop.QUEST, m.cursor)
@@ -400,10 +404,14 @@ class HomeEditModelTest {
         // (edit tabs: the sizes are gone - Y on the bar does nothing on the Out of combat tab; a fight tab's Y flips its Slots: HomeEditTabsTest)
         val bar = model(start = EditStop.CAST); assertEquals(emptyList<HomeEditModel.Fx>(), bar.press("PAD4")); assertFalse(bar.draft.grow)
         val card = model(start = EditStop.QUEST)
-        // HOME DOCKS (the user's pick 2026-12-03, "Sizes S / M / L"): Y steps the card's size on the page (M -> L -> S -> M)
+        // ONE S / M / L SETTING (the user's pick 2026-12-03): Y steps the card's one size on the page (M -> L -> S -> M); a page that
+        // never chose one starts from the old fold's (full = M, folded = S)
         assertEquals(listOf(HomeEditModel.Fx.Relay(Motion.MODULE_OPEN)), card.press("PAD4"))
         assertEquals(HomeLayout.ModSize.L, card.draft.cardSize)
         card.press("PAD4"); assertEquals(HomeLayout.ModSize.S, card.draft.cardSize)
+        card.press("PAD4"); assertEquals(HomeLayout.ModSize.M, card.draft.cardSize)
+        val folded = model(start = EditStop.QUEST).apply { cardFold = QuestCardSize.LINE }
+        folded.press("PAD4"); assertEquals("folded = S, Y: M", HomeLayout.ModSize.M, folded.draft.cardSize)
     }
 
     @Test fun selectSwapsFromAnyStop() {

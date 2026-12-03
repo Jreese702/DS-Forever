@@ -27,7 +27,7 @@ import java.time.Duration
  * r1556, OFF THE DEVICE (the user, 2026-12-02: "I HATE that I cant minimioze the quests like I used to, give me a 3rd option to make it be
  * able to only show the quest name. the quest path should appear under the minimapp stuff like the quest and map name instead of just
  * hitting a dead end on the frame"). The real HomeView and MapView, a focused quest with two objectives and Polestar's walk north:
- *  - the card's tap cycles full -> one line -> name -> full, the box stepping down and back;
+ *  - the card's tap toggles S <-> M and keeps a picked L (ONE S / M / L SETTING, 2026-12-03), the box stepping down and back;
  *  - the route's dots run on UNDER the zone band and the card (the small map's top), with the card over the map at each size and with
  *    the card above the chat (the zone band alone over the map) - they stopped at the band's / card's lower edge before.
  * The checks run always; the pictures only when QS_SHOTS_DIR is set (QS_ART_ROOT = an art root laid out like the app's).
@@ -87,6 +87,7 @@ class HomeQuestSizesShotsTest {
         art()
         app.getSharedPreferences("home", 0).edit().clear().commit()
         HomeSettings.init(app); Settings.init(app)
+        HomeLayoutStore.character(null); HomeLayoutStore.set(HomeLayout())          // an old record: no card size chosen
         HomeSettings.questSize = QuestCardSize.FULL
         HomeSettings.questOverMap = overMap
         Settings.polestarGuide = PolestarGuide.ON
@@ -170,31 +171,40 @@ class HomeQuestSizesShotsTest {
         HomeSettings.questOverMap = true
     }
 
-    @Test fun theCardsTapCyclesItsThreeSizes() {
+    /** the active record with the card's size [z] (Edit Home's write) */
+    private fun size(p: Page, z: HomeLayout.ModSize) {
+        HomeSettings.saveLayout(HomeSettings.layout.copy(cardSize = z)); changed(p.home); settle(40); lay(p.home); settle(10)
+    }
+
+    @Test fun theCardsTapTogglesSAndMAndKeepsL() {
+        // ONE S / M / L SETTING (the user's pick 2026-12-03): an old record (no size chosen) on the full fold is M; the tap S <-> M,
+        // written to the record; a picked L stays L
         val p = page(overMap = true)
         val heights = ArrayList<Int>()
-        val sizes = ArrayList<QuestCardSize>()
+        val sizes = ArrayList<HomeLayout.ModSize>()
         val shots = ArrayList<Bitmap>()
-        for (i in 0..3) {
-            val b = draw(p.home)
-            heights.add(pane(p).height); sizes.add(HomeSettings.questSize); shots.add(b)
-            if (i < 3) tapCard(p)
-        }
-        assertEquals(listOf(QuestCardSize.FULL, QuestCardSize.LINE, QuestCardSize.NAME, QuestCardSize.FULL), sizes)
-        assertTrue("the box steps down full > one line > name, and back ($heights)",
-            heights[0] > heights[1] && heights[1] > heights[2] && heights[3] == heights[0])
+        fun look() { val b = draw(p.home); heights.add(pane(p).height); sizes.add(QuestCardSize.homeSize(HomeSettings.layout.cardSize, HomeSettings.questSize)); shots.add(b) }
+        look(); tapCard(p); look(); tapCard(p); look()
+        assertEquals(listOf(HomeLayout.ModSize.M, HomeLayout.ModSize.S, HomeLayout.ModSize.M), sizes)
+        assertEquals("the tap writes the record", HomeLayout.ModSize.M, HomeSettings.layout.cardSize)
+        assertEquals("the old fold is left as it was", QuestCardSize.FULL, HomeSettings.questSize)
+        size(p, HomeLayout.ModSize.L); look(); tapCard(p); look()
+        assertEquals(HomeLayout.ModSize.L, sizes[3]); assertEquals("a tap at L keeps L", HomeLayout.ModSize.L, sizes[4])
+        assertTrue("the box: S < M < L, and back ($heights)", heights[1] < heights[0] && heights[0] < heights[3] && heights[2] == heights[0]
+            && heights[4] == heights[3])
         val q = p.map.focusedCard()
         val s = UiKit.CARD_HOME_SCALE
-        assertEquals("the name size is the title row only", UiKit.questCardHeight(q, s, collapsed = true), heights[2].toFloat(), 1.5f)
-        assertEquals("the one line size keeps its line", UiKit.questCardHeight(q, s, collapsed = true, keepLine = true), heights[1].toFloat(), 1.5f)
-        save(shots[0], "1_card_full")
-        save(shots[1], "2_card_one_line")
-        save(shots[2], "3_card_name_only")
+        assertEquals("S keeps the name and its next step", UiKit.questCardHeight(q, s, collapsed = true, keepLine = true), heights[1].toFloat(), 1.5f)
+        assertEquals("M every objective", UiKit.questCardHeight(q, s), heights[0].toFloat(), 1.5f)
+        assertEquals("L every objective, the bigger type", UiKit.questCardHeight(q, QuestCardSize.scale(HomeLayout.ModSize.L)), heights[3].toFloat(), 1.5f)
+        save(shots[1], "1_card_S")
+        save(shots[0], "2_card_M")
+        save(shots[3], "3_card_L")
         // the three cards side by side, cropped to the map's column (the card over it)
         val m = mapBox(p)
         val strip = Bitmap.createBitmap(m.width() * 3 + 40, m.height() / 2, Bitmap.Config.ARGB_8888)
         val sc = Canvas(strip); sc.drawColor(Theme.ink)
-        for (i in 0..2) sc.drawBitmap(Bitmap.createBitmap(shots[i], m.left, m.top, m.width(), m.height() / 2), (i * (m.width() + 20)).toFloat(), 0f, null)
+        for ((i, k) in listOf(1, 0, 3).withIndex()) sc.drawBitmap(Bitmap.createBitmap(shots[k], m.left, m.top, m.width(), m.height() / 2), (i * (m.width() + 20)).toFloat(), 0f, null)
         save(strip, "4_card_sizes_side_by_side")
     }
 
@@ -205,9 +215,9 @@ class HomeQuestSizesShotsTest {
     @Test fun theRouteRunsOnUnderTheBandAndTheCard() {
         for (overMap in listOf(true, false)) {
             val p = page(overMap)
-            val sizes = if (overMap) QuestCardSize.values().toList() else listOf(QuestCardSize.FULL)
+            val sizes = if (overMap) HomeLayout.ModSize.values().toList() else listOf(HomeLayout.ModSize.M)
             for (z in sizes) {
-                HomeSettings.questSize = z; changed(p.home); settle(40); lay(p.home); settle(10)
+                size(p, z)
                 // the same page without the route, then with it: only the route differs
                 Settings.polestarGuide = PolestarGuide.ON
                 val m = mapBox(p)

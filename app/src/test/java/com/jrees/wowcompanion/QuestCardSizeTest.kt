@@ -12,9 +12,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
- * r1556, HOME'S QUEST CARD'S THREE SIZES (the user, 2026-12-02: "I HATE that I cant minimioze the quests like I used to, give me a 3rd
- * option to make it be able to only show the quest name"; the pick "Tap cycles all 3"): full -> the name and its one line -> the name
- * only -> full; the old boolean fold read as the one line size; the edit menus' three words; Reset clears both keys.
+ * r1556, HOME'S QUEST CARD'S SIZES (the user, 2026-12-02: "I HATE that I cant minimioze the quests like I used to, give me a 3rd option
+ * to make it be able to only show the quest name"), since 2026-12-03 ONE S / M / L SETTING (the user's pick "One S / M / L setting"):
+ * the old fold still reads (a record that never chose a size: folded = S, full = M); the edit menus' S / M / L; Reset clears both keys.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -30,19 +30,24 @@ class QuestCardSizeTest {
         prefs().edit().clear().commit()
     }
 
-    @Test fun aTapCyclesAllThree() {
-        assertEquals(QuestCardSize.LINE, QuestCardSize.FULL.next())
-        assertEquals(QuestCardSize.NAME, QuestCardSize.LINE.next())
-        assertEquals(QuestCardSize.FULL, QuestCardSize.NAME.next())
-        // the kit's flags: full = every line, one line = collapsed keeping its line, name = the title row only
+    @Test fun theOldFoldMigratesIntoTheOneSize() {
+        // the kit's flags per look: full = every line, one line = collapsed keeping its line, name = the title row only
         assertFalse(QuestCardSize.FULL.collapsed)
         assertTrue(QuestCardSize.LINE.collapsed && QuestCardSize.LINE.keepLine)
         assertTrue(QuestCardSize.NAME.collapsed && !QuestCardSize.NAME.keepLine)
-        // through the setting, as the card's tap steps it
-        assertEquals(QuestCardSize.FULL, HomeSettings.questSize)
-        val seen = ArrayList<QuestCardSize>()
-        repeat(4) { HomeSettings.questSize = HomeSettings.questSize.next(); seen.add(HomeSettings.questSize) }
-        assertEquals(listOf(QuestCardSize.LINE, QuestCardSize.NAME, QuestCardSize.FULL, QuestCardSize.LINE), seen)
+        // a record that never chose a size: the old fold decides (full = M, one line / name = S); a chosen size stays
+        val l = HomeSettings.layout
+        assertEquals(null, l.cardSize)
+        assertEquals(HomeLayout.ModSize.M, QuestCardSize.homeSize(l.cardSize, HomeSettings.questSize))
+        prefs().edit().putBoolean(HomeSettings.KEY_QUEST_MIN, true).commit()
+        assertEquals("the b124 fold: S", HomeLayout.ModSize.S, QuestCardSize.homeSize(l.cardSize, HomeSettings.questSize))
+        HomeSettings.questSize = QuestCardSize.NAME
+        assertEquals("r1556's name only: S", HomeLayout.ModSize.S, QuestCardSize.homeSize(l.cardSize, HomeSettings.questSize))
+        assertEquals("a new L stays L", HomeLayout.ModSize.L, QuestCardSize.homeSize(HomeLayout.ModSize.L, HomeSettings.questSize))
+        // the record keeps a chosen size through its text, and only once chosen
+        val chosen = l.copy(cardSize = HomeLayout.ModSize.L)
+        assertEquals(chosen, HomeLayoutJson.parse(HomeLayoutJson.json(chosen)))
+        assertFalse(HomeLayoutJson.json(l).contains("csize"))
     }
 
     @Test fun theOldFoldReadsAsTheOneLineSize() {
@@ -89,21 +94,17 @@ class QuestCardSizeTest {
         assertEquals((UiKit.CARD_PAD * 2f + UiKit.CARD_TITLE) * s, h[2], 0.01f)
     }
 
-    @Test fun theEditMenusOfferTheThreeSizes() {
-        val v = HomeWidgetMenus.Values(cardSize = QuestCardSize.NAME)
+    @Test fun theEditMenusOfferTheOneSize() {
         val l = HomeSettings.layout
         for (stop in listOf(EditStop.MAP, EditStop.QUEST)) {
-            val row = HomeWidgetMenus.rows(stop, l, v).single { it.key == HomeEditModel.K_FOLD }
-            assertEquals(listOf("Full", "One line", "Name"), row.words)
-            assertEquals("the lit word is the size", QuestCardSize.NAME.ordinal, row.picked)
+            val rows = HomeWidgetMenus.rows(stop, l, HomeWidgetMenus.Values(cardSize = QuestCardSize.NAME))
+            assertTrue("the old fold's row is gone", rows.none { it.key == "fold" })
+            val row = rows.single { it.key == HomeEditModel.K_CARD_SIZE }
+            assertEquals(listOf("S", "M", "L"), row.words)
+            assertEquals("never chosen, folded: S lit", 0, row.picked)
+            assertEquals("chosen: its own", 2, HomeWidgetMenus.rows(stop, l.copy(cardSize = HomeLayout.ModSize.L),
+                HomeWidgetMenus.Values(cardSize = QuestCardSize.NAME)).single { it.key == HomeEditModel.K_CARD_SIZE }.picked)
         }
-        // a press: a word picks its size; -1 (Y on the card, as its tap) steps it
-        assertEquals(QuestCardSize.LINE, HomeEditModel.foldPress(QuestCardSize.FULL, 1))
-        assertEquals(QuestCardSize.NAME, HomeEditModel.foldPress(QuestCardSize.FULL, 2))
-        assertEquals(QuestCardSize.FULL, HomeEditModel.foldPress(QuestCardSize.NAME, 0))
-        assertEquals(QuestCardSize.NAME, HomeEditModel.foldPress(QuestCardSize.LINE, -1))
-        assertEquals(QuestCardSize.FULL, HomeEditModel.foldPress(QuestCardSize.NAME, -1))
-        assertEquals("an unknown word changes nothing", QuestCardSize.LINE, HomeEditModel.foldPress(QuestCardSize.LINE, 7))
     }
 
     @Test fun resetPutsTheCardBackToFull() {

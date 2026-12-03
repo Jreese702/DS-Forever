@@ -288,10 +288,10 @@ column" and "Sizes S / M / L" (S: title + next step; L: every objective; M: toda
   the map); dragged out = its `Mod`; the trash = `buffsOff` (written only when true). `ModDock.ON_MAP` is a dock in Edit Home and the
   solver but never stored: `withMod` folds it away. An older build ignores `buffsOff` and shows the map's rows.
 - The card: `CardDock` gains `ABOVE_MAP`, `FOOT_CHAT`, `FOOT_MAP`, `ABOVE_PARTY`, `UNDER_PARTY` (an older build reads them as On map, its
-  default) and the record gains `cardSize` (S / M / L, "csize", written only when not M).
+  default) and the record gains `cardSize` (S / M / L, "csize"; null = never chosen, written only once chosen).
 - Both are **each tab's own** (`TabPlaces` carries `buffsOff` and `cardSize`, flat keys `c.buffsOff` / `p.csize` ...), as the card's dock
   and the modules already were ("Fully separate").
-- Reset Home to Classic: Buffs on the map, the card on the map at M, every tab.
+- Reset Home to Classic: Buffs on the map, the card on the map with no size chosen (the old fold's), every tab.
 
 **The solver** (`HomeLayoutSolver.withCard`, laid first of the late modules, PR 627's way: one part's room, nothing else moved, no
 fallback fired):
@@ -305,10 +305,16 @@ fallback fired):
 - Buffs keep phase 1's rules; a place with no room (the party line) shows them on the map again (`Result.partyLine`).
 - `HomeLayoutRules.all()` keeps the three old card docks (the older suites' pages); `HomeDocksTest` walks the five new ones over every page.
 
-**Sizes.** `QuestCardSize.shown(size, tapped)`: M = today's three tap steps; S = the one line; L = every objective. At S and L the tap
-folds to the name and back. Y on the card steps S -> M -> L. The card's menu: Place, a stepper (− / +: Above map, On map, Map foot,
-Above chat, Chat foot, Over party, Under party, Off; eight words do not fit one row at a third of the page; places of a column or list
-that is off are stepped over), Card size (the tap's fold, as before) and Size (S / M / L). The map's own menu keeps the classic three.
+**Sizes: ONE S / M / L setting** (the user's pick 2026-12-03, "One S / M / L setting": Size and the old tap fold merged). S = the name
+and its next step, M = every objective, L = every objective in a bigger type (`QuestCardSize.L_TYPE`, 1.2 x Home's scale).
+- Migration: a page that never chose a size (`cardSize` null: every record from before) reads the old fold's prefs
+  (`QuestCardSize.homeSize`): folded (one line or the name) = S, full = M. A chosen size stays; the old prefs are no longer written.
+- The card's tap on Home toggles S <-> M on the tab's page (written to the record); at L the tap does nothing - a picked L stays L.
+- Y on the card in Edit Home steps S -> M -> L -> S. The map's menu has one "Card size" row (S / M / L); the card's menu: Place, a
+  stepper (− / +: Above map, On map, Map foot, Above chat, Chat foot, Over party, Under party, Off; eight words do not fit one row at a
+  third of the page; places of a column or list that is off are stepped over), and Size (S / M / L). The map's own menu keeps the
+  classic three places.
+- The Bottom screen Settings card's Focused quest picture draws the card at its column's top or foot from the record's place.
 
 **Edit Home.**
 - Buffs on the map: the map's rows are the `BUFFS` stop (a placeholder line under the zone band while no aura shows), reached by Up /
@@ -317,8 +323,8 @@ that is off are stepped over), Card size (the tap's fold, as before) and Size (S
   over the party list = its line, the chat's upper half = its top line, the map's upper two thirds = the map, else a column's foot.
   "+" lists Buffs only while it is in the trash and brings it back on the map, lifted.
 - The card: Up / Down walks its column's ladder (map: foot, On map, Above map; chat: foot, Above chat), plus the one place the party list
-  adds in its column (under a top list in the chat's column, over a top list in the map's, under a foot list); Up past the top = the
-  trash. Left / Right = the other column at about the same height. A finger: over the list's upper / lower half = over / under it; the
+  adds in its column (under a top list in the chat's column, over a top list in the map's, under a foot list; none while no list is
+  laid on the page, where it would look the same as the column's own edge); Up past the top = the trash. Left / Right = the other column at about the same height. A finger: over the list's upper / lower half = over / under it; the
   map's top band = Above map, its lower quarter = its foot, else On map; the chat's upper / lower half = Above chat / its foot; over
   its own well it stays (the page re-laid under the finger never flips it back).
 

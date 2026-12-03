@@ -399,21 +399,53 @@ class HomeModulesShotsTest {
         val over = page(HomeLayout(card = HomeLayout.CardDock.ABOVE_PARTY, party = HomeLayout.PartyDock.ABOVE_MAP), objs = 3)
         assertTrue(card(over).bottom <= boxes(over.home).getValue("PARTY").top)
         shot(over, "21_card_over_party_map")
-        // sizes, with the tap's fold on its one line: S = title + next step, M = today's (the one line), L = every objective
+        // ONE S / M / L SETTING (the user's pick 2026-12-03): S = the name and its next step, M = every objective, L = every objective in
+        // a bigger type (the old fold says one line here: a chosen size is never its business)
         HomeSettings.questSize = QuestCardSize.LINE
+        val changed = HomeView::class.java.getDeclaredMethod("changed").apply { isAccessible = true }
         val h = HomeLayout.ModSize.values().associateWith { z ->
             val q = page(HomeLayout(card = HomeLayout.CardDock.FOOT_CHAT, cardSize = z), objs = 3)
-            HomeSettings.questSize = QuestCardSize.LINE; HomeView::class.java.getDeclaredMethod("changed").apply { isAccessible = true }.invoke(q.home)
+            HomeSettings.questSize = QuestCardSize.LINE; changed.invoke(q.home)
             settle(30)
-            if (z != HomeLayout.ModSize.M) shot(q, "22_card_size_$z")
+            shot(q, "22_card_size_$z")
             card(q).height()
         }
-        assertEquals(h.getValue(HomeLayout.ModSize.S), h.getValue(HomeLayout.ModSize.M), 0.5f)
-        assertTrue("L shows every objective: $h", h.getValue(HomeLayout.ModSize.L) > h.getValue(HomeLayout.ModSize.M) + 50f)
+        assertTrue("S < M: every objective at M ($h)", h.getValue(HomeLayout.ModSize.M) > h.getValue(HomeLayout.ModSize.S) + 50f)
+        assertTrue("M < L: the bigger type ($h)", h.getValue(HomeLayout.ModSize.L) > h.getValue(HomeLayout.ModSize.M) + 20f)
+        // an old record (no size chosen) reads the old fold: one line = S, full = M
+        for ((fold, z) in listOf(QuestCardSize.LINE to HomeLayout.ModSize.S, QuestCardSize.FULL to HomeLayout.ModSize.M)) {
+            val q = page(HomeLayout(card = HomeLayout.CardDock.FOOT_CHAT), objs = 3)
+            HomeSettings.questSize = fold; changed.invoke(q.home)
+            settle(30)
+            assertEquals("old fold $fold reads as $z", h.getValue(z), card(q).height(), 0.5f)
+        }
         HomeSettings.questSize = QuestCardSize.FULL
     }
 
     /** the pad walks the card to a new place and the drop well shows where (Edit Home) */
+    /** the Bottom screen Settings card's Focused quest picture follows the card's place (the coordinator's Q7, 2026-12-03): the top or
+     *  the foot of the chat or the map */
+    @Test fun theSettingsPictureShowsTheCardsPlace() {
+        art()
+        app.getSharedPreferences("home", 0).edit().clear().commit()
+        HomeSettings.init(app); Settings.init(app); Tr.init(app)
+        HomeLayoutStore.character(null)
+        val look = BottomPictures.Look(BottomTiles.Env(null, null))
+        val r = RectF(0f, 0f, 432f, 216f)
+        val pics = listOf(HomeLayout.CardDock.ON_MAP, HomeLayout.CardDock.FOOT_MAP, HomeLayout.CardDock.ABOVE_CHAT, HomeLayout.CardDock.FOOT_CHAT)
+            .associateWith { d ->
+                HomeLayoutStore.set(HomeLayout(card = d))
+                val b = Bitmap.createBitmap(432, 216, Bitmap.Config.ARGB_8888)
+                val c = Canvas(b); c.drawColor(Theme.ink)
+                BottomPictures.draw(c, app, BottomTiles.QUEST, r, look, null, 0)
+                out?.let { o -> File(o, "24_settings_picture_${d.name.lowercase()}.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+                b
+            }
+        val shown = pics.values.toList()
+        for (i in shown.indices) for (j in i + 1 until shown.size) assertFalse("pictures $i and $j differ", shown[i].sameAs(shown[j]))
+        HomeLayoutStore.set(HomeLayout())
+    }
+
     @Test fun thePadCarriesTheCardToTheMapsFoot() {
         val p = page(HomeLayout(cast = HomeLayout.CastDock.ACROSS))
         assertTrue(p.home.editOpen(EditStop.QUEST)); settle(40)

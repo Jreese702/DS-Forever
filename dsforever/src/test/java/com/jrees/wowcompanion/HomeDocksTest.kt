@@ -32,7 +32,7 @@ class HomeDocksTest {
                          """{"v":1,"card":"ON_MAP","mods":["METER.FOOT_CHAT.M"]}""")) {
             val l = HomeLayoutJson.parse(j)
             assertEquals(HomeLayout.ModDock.ON_MAP, l.buffsDock)
-            assertFalse(l.buffsOff); assertEquals(HomeLayout.ModSize.M, l.cardSize)
+            assertFalse(l.buffsOff); assertNull("never chosen: the old fold decides", l.cardSize)
             assertTrue(HomeModules.onHome(EditStop.BUFFS, l))
         }
         assertEquals(HomeLayout.CardDock.ABOVE_CHAT, HomeLayoutJson.parse("""{"v":1,"card":"ABOVE_CHAT"}""").card)
@@ -48,7 +48,7 @@ class HomeDocksTest {
     }
 
     @Test fun theNewPlacesRoundTripPerTab() {
-        for (d in HomeLayout.CardDock.values()) for (z in HomeLayout.ModSize.values()) {
+        for (d in HomeLayout.CardDock.values()) for (z in HomeLayout.ModSize.values().toList() + null) {
             val l = classic.copy(card = d, cardSize = z)
             assertEquals(l, HomeLayoutJson.parse(HomeLayoutJson.json(l)))
         }
@@ -65,10 +65,15 @@ class HomeDocksTest {
         assertEquals(HomeLayout.ModDock.ON_MAP, l.forTab(HomeTab.COMBAT).buffsDock)
         assertEquals(HomeLayout.ModDock.IN_PARTY, l.forTab(HomeTab.PARTY).buffsDock)
         assertEquals(HomeLayout.ModSize.L, l.forTab(HomeTab.COMBAT).cardSize)
-        // Reset Home to Classic: Buffs on the map, the card over the map at today's size, every tab
+        // a fight tab still on the old fold while Out of combat chose a size keeps its own (its "" - not the base's size)
+        val f = classic.onTab(HomeTab.COMBAT) { it.copy(card = HomeLayout.CardDock.FOOT_CHAT) }.copy(cardSize = HomeLayout.ModSize.L)
+        assertNull(f.forTab(HomeTab.COMBAT).cardSize)
+        assertEquals(f, HomeLayoutJson.parse(HomeLayoutJson.json(f)))
+        assertEquals(f, HomeLayoutJson.parse(HomeLayoutJson.json(f, full = true)))
+        // Reset Home to Classic: Buffs on the map, the card over the map at the old fold's size (never chosen), every tab
         val c = l.classic()
         for (t in HomeTab.values()) { val p = c.forTab(t)
-            assertEquals(HomeLayout.ModDock.ON_MAP, p.buffsDock); assertEquals(HomeLayout.CardDock.ON_MAP, p.card); assertEquals(HomeLayout.ModSize.M, p.cardSize) }
+            assertEquals(HomeLayout.ModDock.ON_MAP, p.buffsDock); assertEquals(HomeLayout.CardDock.ON_MAP, p.card); assertNull(p.cardSize) }
         assertEquals(HomeLayoutJson.json(classic), HomeLayoutJson.json(classic.classic()))
     }
 
@@ -94,23 +99,21 @@ class HomeDocksTest {
 
     // ---------------------------------------------------------------- the card's sizes
 
-    @Test fun theCardsSizesAndTheTap() {
+    @Test fun oneSizeSettingMigratesTheOldFold() {
+        // ONE S / M / L SETTING (the user's pick 2026-12-03): a page that never chose a size reads the old fold - folded (one line or
+        // the name) = S, full = M; a size once chosen stays, whatever the fold says
         val z = HomeLayout.ModSize.values()
-        // M = today's three steps; S = the one line (folds to the name); L = every objective (folds to the name)
-        for (t in QuestCardSize.values()) assertEquals(t, QuestCardSize.shown(HomeLayout.ModSize.M, t))
-        assertEquals(QuestCardSize.LINE, QuestCardSize.shown(z[0], QuestCardSize.FULL))
-        assertEquals(QuestCardSize.FULL, QuestCardSize.shown(z[2], QuestCardSize.LINE))
-        assertEquals(QuestCardSize.NAME, QuestCardSize.shown(z[0], QuestCardSize.NAME))
-        assertEquals(QuestCardSize.NAME, QuestCardSize.shown(z[2], QuestCardSize.NAME))
-        var t = QuestCardSize.FULL
-        val seenL = ArrayList<QuestCardSize>()
-        repeat(4) { t = QuestCardSize.tap(z[2], t); seenL += QuestCardSize.shown(z[2], t) }
-        assertEquals(listOf(QuestCardSize.NAME, QuestCardSize.FULL, QuestCardSize.NAME, QuestCardSize.FULL), seenL)
-        t = QuestCardSize.FULL
-        val seenS = ArrayList<QuestCardSize>()
-        repeat(3) { t = QuestCardSize.tap(z[0], t); seenS += QuestCardSize.shown(z[0], t) }
-        assertEquals(listOf(QuestCardSize.NAME, QuestCardSize.LINE, QuestCardSize.NAME), seenS)
-        assertEquals(QuestCardSize.LINE, QuestCardSize.tap(HomeLayout.ModSize.M, QuestCardSize.FULL))
+        assertEquals(z[1], QuestCardSize.homeSize(null, QuestCardSize.FULL))
+        assertEquals(z[0], QuestCardSize.homeSize(null, QuestCardSize.LINE))
+        assertEquals(z[0], QuestCardSize.homeSize(null, QuestCardSize.NAME))
+        for (set in z) for (fold in QuestCardSize.values()) assertEquals(set, QuestCardSize.homeSize(set, fold))
+        // S = the name and its next step, M = every objective, L = every objective in a bigger type
+        assertEquals(listOf(QuestCardSize.LINE, QuestCardSize.FULL, QuestCardSize.FULL), z.map { QuestCardSize.shown(it) })
+        assertEquals(UiKit.CARD_HOME_SCALE, QuestCardSize.scale(z[0]), 0f)
+        assertEquals(UiKit.CARD_HOME_SCALE, QuestCardSize.scale(z[1]), 0f)
+        assertTrue(QuestCardSize.scale(z[2]) > UiKit.CARD_HOME_SCALE)
+        // the card's tap on Home: S <-> M; a picked L stays L
+        assertEquals(listOf(z[1], z[0], z[2]), z.map { QuestCardSize.tap(it) })
     }
 
     // ---------------------------------------------------------------- the solver
@@ -296,6 +299,32 @@ class HomeDocksTest {
         }
     }
 
+    @Test fun noPartyListNoPartyPlacesOnThePadsLadder() {
+        // the coordinator's Q6 ruling (2026-12-03): with no party list laid each rung still lays a new page - the party places skipped
+        for (party in HomeLayout.PartyDock.values()) for (col in listOf(HomeModule.CHAT, HomeModule.MAP)) {
+            val l = classic.copy(party = party)
+            val m = HomeEditModel(l, EditStop.QUEST)
+            val ladder = m.cardLadder(l, col, party = false)
+            assertTrue("$party $col: $ladder", ladder.none { it.inParty })
+            val pages = ladder.map { S.places(l.copy(card = it), rest).boxes[HomePart.QUESTS] }
+            assertEquals("$party $col: $ladder", pages.size, pages.toSet().size)
+        }
+        // through the pad: the stops have no party list, so Up / Down never land on a party place
+        val m = HomeEditModel(classic.copy(party = HomeLayout.PartyDock.ABOVE_MAP), EditStop.QUEST)
+        val seen = HashSet<HomeLayout.CardDock>()
+        fun go(k: String) { m.key(k, stops(m.page, rest)) { s -> HomeWidgetMenus.rows(s, m.page, HomeWidgetMenus.Values(), m.tab) }; seen += m.draft.card }
+        go("PAD1"); go("PADDRIGHT")
+        repeat(4) { go("PADDDOWN") }
+        repeat(3) { if (!m.overTrash) go("PADDUP") }
+        assertFalse(m.partyLaid)
+        assertTrue("$seen", seen.none { it.inParty })
+        // a card already at a party place (the list gone since) still steps off it
+        val k = HomeEditModel(classic.copy(party = HomeLayout.PartyDock.ABOVE_CHAT, card = HomeLayout.CardDock.UNDER_PARTY), EditStop.QUEST)
+        k.partyLaid = false
+        val col = HomeLayout.CardDock.UNDER_PARTY.column(k.page)!!
+        assertTrue(HomeLayout.CardDock.UNDER_PARTY in k.cardLadder(k.page, col))
+    }
+
     @Test fun aFingerTakesTheCardToEachPlace() {
         val l0 = classic.copy(party = HomeLayout.PartyDock.ABOVE_MAP)
         val st = rest.copy(party = party3)
@@ -317,10 +346,15 @@ class HomeDocksTest {
     @Test fun theCardsMenuOffersEveryPlaceAndItsSizes() {
         val v = HomeWidgetMenus.Values()
         val rows = HomeWidgetMenus.rows(EditStop.QUEST, classic, v)
-        // the place a stepper (eight words do not fit a third of the page), the tap's fold as before, then S / M / L
-        assertEquals(listOf(HomeEditModel.K_CARD_STEP, HomeEditModel.K_FOLD, HomeEditModel.K_CARD_SIZE), rows.map { it.key })
+        // the place a stepper (eight words do not fit a third of the page), then the ONE S / M / L size (the old fold's row gone)
+        assertEquals(listOf(HomeEditModel.K_CARD_STEP, HomeEditModel.K_CARD_SIZE), rows.map { it.key })
         assertEquals(MenuRow.Kind.STEP, rows[0].kind); assertEquals("On map", rows[0].value)
-        assertEquals(listOf("S", "M", "L"), rows[2].words)
+        assertEquals(listOf("S", "M", "L"), rows[1].words); assertEquals("full fold, never chosen: M", 1, rows[1].picked)
+        assertEquals("folded, never chosen: S", 0, HomeWidgetMenus.rows(EditStop.QUEST, classic, v.copy(cardSize = QuestCardSize.LINE))[1].picked)
+        // the map's menu: the same one size (its Card size row), no fold row
+        val mapRows = HomeWidgetMenus.rows(EditStop.MAP, classic.copy(cardSize = HomeLayout.ModSize.L), v)
+        assertEquals(2, mapRows.single { it.key == HomeEditModel.K_CARD_SIZE }.picked)
+        assertTrue(mapRows.none { it.key == "fold" })
         // the map's own row keeps the three classic places
         assertEquals(listOf("On map", "Above chat", "Off"), HomeWidgetMenus.rows(EditStop.MAP, classic, v).single { it.key == HomeEditModel.K_CARD }.words)
         val m = HomeEditModel(classic, EditStop.QUEST)
@@ -339,7 +373,7 @@ class HomeDocksTest {
         w.press("PAD3")
         repeat(HomeWidgetMenus.CARD_STEPS.size) { seen += w.draft.card; if (w.draft.card != HomeLayout.CardDock.OFF) w.menuTouch(0, 1, HomeWidgetMenus.rows(EditStop.QUEST, w.draft, v)) }
         assertEquals(HomeWidgetMenus.CARD_STEPS, seen)
-        m.menuTouch(2, 2, HomeWidgetMenus.rows(EditStop.QUEST, m.draft, v)); assertEquals(HomeLayout.ModSize.L, m.draft.cardSize)
+        m.menuTouch(1, 2, HomeWidgetMenus.rows(EditStop.QUEST, m.draft, v)); assertEquals(HomeLayout.ModSize.L, m.draft.cardSize)
         // the chat off: its places stepped over (Above map -> On map -> Map foot -> Over party)
         val c = HomeEditModel(classic.copy(chatOff = true, card = HomeLayout.CardDock.FOOT_MAP), EditStop.QUEST)
         c.press("PAD3")
@@ -385,6 +419,6 @@ class HomeDocksTest {
         assertEquals("In combat keeps its own (the map's)", HomeLayout.ModDock.ON_MAP, m.page.buffsDock)
         m.startOn(EditStop.QUEST, lift = false); m.press("PAD4")
         assertEquals(HomeLayout.ModSize.L, m.page.cardSize)
-        assertEquals(HomeLayout.ModSize.M, m.draft.forTab(HomeTab.OUT).cardSize)
+        assertNull(m.draft.forTab(HomeTab.OUT).cardSize)
     }
 }
