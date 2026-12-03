@@ -10,7 +10,8 @@ import java.io.File
 /**
  * THE AURA SHEET (the user, 2026-12-03: "I also want to rework the buffs pop up list, its really hard to see what im doing in it and get
  * a good basis of what I am looking at"), its pure half ([AuraSheet]): the debuffs first, then the buffs; the debuffs grouped by the
- * game's dispel type, the buffs as yours / from others / weapon enchants / food & flasks; the cursor's walk through both; the time's
+ * game's dispel type, the buffs as yours / from others / weapon enchants / food & flasks; the icon grid that shows them all at once (the
+ * pick "the icon grid on top with details below"), its smaller icons before it scrolls, the pad's four directions in it; the time's
  * words ("No limit" for a permanent aura) and the bar that drains; the add-on's a10 fields read; every word in Spanish and French.
  */
 class AuraSheetTest {
@@ -24,21 +25,18 @@ class AuraSheetTest {
     private val buffs = listOf(aura(1, mine = false), aura(2, mine = true), aura(3, kind = "food", mine = true),
         aura(100_016, name = null, enchant = true), aura(4, kind = "flask"), aura(5), aura(6, mine = true))
 
+    /** a label's width: 12 px a letter (the view measures its own words) */
+    private val lw: (AuraSheet.Group) -> Float = { it.word.length * 12f }
+
     @Test fun theDebuffsComeFirstGroupedByDispelType() {
-        val lines = AuraSheet.lines(buffs, debuffs)
-        val t = lines.first() as AuraSheet.Line.Title
-        assertTrue("the debuffs' title first", t.debuff); assertEquals(6, t.count)
-        val heads = lines.filterIsInstance<AuraSheet.Line.Head>().map { it.group }
+        val e = AuraSheet.entries(buffs, debuffs)
+        assertEquals("every aura once", 13, e.size)
+        assertEquals("Magic, Poison, Curse, Disease, the rest; then yours, from others, the enchant, food & flasks, unknown",
+            listOf(22, 26, 21, 24, 25, 23, 2, 6, 1, 100_016, 3, 4, 5), e.map { it.aura.id })
         assertEquals(listOf(AuraSheet.Group.MAGIC, AuraSheet.Group.POISON, AuraSheet.Group.CURSE, AuraSheet.Group.DISEASE,
             AuraSheet.Group.OTHER_DEBUFFS, AuraSheet.Group.MINE, AuraSheet.Group.OTHERS, AuraSheet.Group.ENCHANTS,
-            AuraSheet.Group.CONSUMABLES, AuraSheet.Group.UNKNOWN), heads)
-        // within a group the game's own order; the rows: every debuff, then every buff
-        val ids = AuraSheet.rows(lines).map { it.aura.id }
-        assertEquals(listOf(22, 26, 21, 24, 25, 23, 2, 6, 1, 100_016, 3, 4, 5), ids)
-        val buffsTitle = lines.indexOfFirst { it is AuraSheet.Line.Title && !it.debuff }
-        assertTrue("the buffs' title after the last debuff", buffsTitle > lines.indexOfLast { it is AuraSheet.Line.Row && it.debuff })
-        assertEquals("each heading counts its rows", listOf(2, 1, 1, 1, 1, 2, 1, 1, 2, 1),
-            lines.filterIsInstance<AuraSheet.Line.Head>().map { it.count })
+            AuraSheet.Group.CONSUMABLES, AuraSheet.Group.UNKNOWN), e.map { it.group }.distinct())
+        assertTrue(AuraSheet.entries(emptyList(), emptyList()).isEmpty())
     }
 
     @Test fun theBuffsGroupsFollowTheUsersOrder() {
@@ -48,40 +46,72 @@ class AuraSheetTest {
         assertEquals(AuraSheet.Group.OTHERS, AuraSheet.groupOf(aura(9, mine = false), false))
         assertEquals("an older add-on says nothing: never guessed", AuraSheet.Group.UNKNOWN, AuraSheet.groupOf(aura(9), false))
         assertEquals("a debuff by its type alone", AuraSheet.Group.OTHER_DEBUFFS, AuraSheet.groupOf(aura(9, dispel = "Bleed", mine = true), true))
-        // one section only: no other title
-        val only = AuraSheet.lines(buffs, emptyList())
-        assertTrue(only.none { it is AuraSheet.Line.Title && it.debuff })
-        assertTrue(AuraSheet.lines(emptyList(), emptyList()).isEmpty())
     }
 
-    @Test fun theCursorWalksEveryRowOfBothSections() {
-        val lines = AuraSheet.lines(buffs, debuffs)
-        val rows = AuraSheet.rows(lines).map { it.aura.id }
-        var cur: Int? = null
-        val seen = ArrayList<Int>()
-        repeat(rows.size + 2) { cur = AuraSheet.step(lines, cur, +1); if (seen.lastOrNull() != cur) seen += cur!! }
-        assertEquals("down: from the first debuff to the last buff, stopping there", rows, seen)
-        assertEquals("up from the first buff: the last debuff", 23, AuraSheet.step(lines, 2, -1))
-        assertEquals("up at the top: stays", 22, AuraSheet.step(lines, 22, -1))
-        assertEquals("a cursor on a gone aura: the first row", 22, AuraSheet.step(lines, 999, +1))
-        assertNull(AuraSheet.step(emptyList(), 1, +1))
+    @Test fun theGridShowsEveryAuraAtOnceGroupsInline() {
+        // the user's pick 2026-12-03 ("the icon grid on top with details below"): every icon in the grid's width, the groups inline
+        val e = AuraSheet.entries(buffs, debuffs)
+        val g = AuraSheet.grid(e, 1180f, 400f, lw)
+        assertEquals("the biggest icons fit", 64f, g.size, 0f)
+        assertEquals(e.map { it.aura.id }, g.cells.map { it.id })
+        assertTrue("inside the width", g.cells.all { it.x >= 0f && it.x + it.size <= 1180f })
+        assertTrue("within its box", g.height <= 400f)
+        // each group's label over its first icon; groups share rows (fewer rows than groups), a gap between them
+        assertEquals(e.map { it.group }.distinct(), g.labels.map { it.group })
+        for (l in g.labels) assertEquals(l.x, g.cells.first { it.entry.group == l.group }.x, 0.01f)
+        assertTrue("groups inline (${g.rowTops.size} rows)", g.rowTops.size < g.labels.size)
+        // no two icons and no two labels overlap on a row
+        for (r in g.rowTops.indices) {
+            val xs = g.cells.filter { it.row == r }.sortedBy { it.x }
+            xs.zipWithNext().forEach { (a, b) -> assertTrue(b.x >= a.x + a.size) }
+            val ls = g.labels.filter { it.row == r }.sortedBy { it.x }
+            ls.zipWithNext().forEach { (a, b) -> assertTrue("labels apart", b.x >= a.x + lw(a.group)) }
+        }
     }
 
-    @Test fun theListScrollsTheCursorAndItsHeadingIntoView() {
-        val lines = AuraSheet.lines(buffs, debuffs)
-        val visible = 3 * AuraSheet.ROW_H
-        // down to the first buff of "Yours": the row lands whole at the foot
-        val top = AuraSheet.topOf(lines, 2)
-        val s = AuraSheet.keepInView(lines, 2, 0f, visible)
-        assertEquals(top + AuraSheet.ROW_H - visible, s, 0.01f)
-        // up onto it from below: its heading and the buffs' title come into view with it
-        val up = AuraSheet.keepInView(lines, 2, AuraSheet.height(lines) - visible, visible)
-        assertEquals("its heading and the section's title too", top - AuraSheet.HEAD_H - AuraSheet.TITLE_H, up, 0.01f)
-        // back to the first debuff: the top
-        assertEquals(0f, AuraSheet.keepInView(lines, 22, s, visible), 0.01f)
-        // a row in view: no move
-        assertEquals(s, AuraSheet.keepInView(lines, 2, s, visible), 0.01f)
-        assertEquals(AuraSheet.height(lines) - visible, AuraSheet.keepInView(lines, 5, 0f, visible), 0.01f)
+    @Test fun manyAurasShrinkTheIconsBeforeTheGridScrolls() {
+        val many = (1..48).map { aura(it, mine = it % 2 == 0) }
+        val few = AuraSheet.grid(AuraSheet.entries(many.take(8), emptyList()), 1180f, 300f, lw)
+        assertEquals(64f, few.size, 0f)
+        val g = AuraSheet.grid(AuraSheet.entries(many, emptyList()), 1180f, 350f, lw)
+        assertEquals("one step smaller", AuraSheet.SIZES[1], g.size, 0f)
+        assertTrue("still every aura in the box (${g.height})", g.height <= 350f)
+        assertTrue("at 64 it did not fit", AuraSheet.layout(AuraSheet.entries(many, emptyList()), 1180f, 64f, lw).height > 350f)
+        // more than even the smallest fits: the smallest, and it scrolls
+        val huge = AuraSheet.grid(AuraSheet.entries((1..200).map { aura(it) }, emptyList()), 1180f, 300f, lw)
+        assertEquals(AuraSheet.SIZES.last(), huge.size, 0f)
+        assertTrue(huge.height > 300f)
+        assertEquals("the scroll brings a low row in", huge.rowTops[5] + huge.rowH - 300f,
+            AuraSheet.keepInView(huge, huge.cells.first { it.row == 5 }.id, 0f, 300f), 0.01f)
+        assertEquals(huge.rowTops[1], AuraSheet.keepInView(huge, huge.cells.first { it.row == 1 }.id, 900f, 300f), 0.01f)
+        assertEquals("in view: no scroll", 0f, AuraSheet.keepInView(huge, huge.cells.first().id, 0f, 300f), 0.01f)
+    }
+
+    @Test fun thePadWalksTheGridInFourDirections() {
+        val e = AuraSheet.entries((1..30).map { aura(it, mine = true) }, emptyList())
+        val g = AuraSheet.layout(e, 800f, 64f, lw)
+        val perRow = g.cells.count { it.row == 0 }
+        assertTrue("several rows ($perRow a row)", g.rowTops.size >= 3)
+        // Left / Right along the order (on across a row's end), never past either end
+        assertEquals(2, AuraSheet.move(g, 1, 1, 0)); assertEquals(1, AuraSheet.move(g, 2, -1, 0))
+        assertNull(AuraSheet.move(g, 1, -1, 0)); assertNull(AuraSheet.move(g, 30, 1, 0))
+        val endOfRow = g.cells.last { it.row == 0 }.id
+        assertEquals("on across a row's end", g.cells.first { it.row == 1 }.id, AuraSheet.move(g, endOfRow, 1, 0))
+        // Up / Down: the nearest icon of the row above / below
+        val c = g.cells.first { it.row == 0 && it.x > 100f }
+        val down = g.cell(AuraSheet.move(g, c.id, 0, 1))!!
+        assertEquals(1, down.row); assertEquals(c.cx, down.cx, 1f)
+        assertEquals(c.id, AuraSheet.move(g, down.id, 0, -1))
+        assertNull("Up from the top row: none", AuraSheet.move(g, c.id, 0, -1))
+        val last = g.cells.last()
+        assertNull("Down from the last row: none (the details take the cursor)", AuraSheet.move(g, last.id, 0, 1))
+        assertEquals("a cursor on a gone aura: the first", 1, AuraSheet.move(g, 999, 0, 1))
+        assertNull(AuraSheet.move(AuraSheet.layout(emptyList(), 800f, 64f, lw), 1, 1, 0))
+        // across a group boundary: Down from the debuffs' row lands in the buffs' row below
+        val mixed = AuraSheet.layout(AuraSheet.entries((1..12).map { aura(it, mine = true) }, (40..51).map { aura(it, dispel = "Magic") }), 800f, 64f, lw)
+        val d = mixed.cells.first { it.entry.debuff && it.row == 0 }
+        val below = mixed.cell(AuraSheet.move(mixed, d.id, 0, 1))!!
+        assertEquals(1, below.row)
     }
 
     @Test fun theTimeSaysItAndTheBarDrains() {
@@ -101,7 +131,7 @@ class AuraSheetTest {
         assertEquals("a hidden aura's time is not known (not \"No limit\")", "", AuraSheet.timeText(hidden, null))
     }
 
-    @Test fun theSidePaneSaysWhatItIsAndShowsTheWholeTooltip() {
+    @Test fun theDetailsSayWhatItIsAndShowTheWholeTooltip() {
         assertEquals("Magic debuff", AuraSheet.kindWord(aura(1, dispel = "Magic"), true))
         assertEquals("Your buff", AuraSheet.kindWord(aura(1, mine = true), false))
         assertEquals("A buff from someone else", AuraSheet.kindWord(aura(1, mine = false), false))
