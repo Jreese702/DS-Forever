@@ -1473,8 +1473,32 @@ class DsForeverScreen(private val context: Context) {
             // the review (2026-11-25): Android's keys were on the other screen at the switch (a two-screen activity of ours there left them):
             // no new top-resumed answer comes, so the last one is acted on now (the game's task forward)
             if (on && !topNow) keysTop(false, replay = "the switch: the last answer")
+            duoWarn(on)
         }
         return true
+    }
+
+    /** the Retroid Pocket Duo by name ([com.jrees.wowcompanion.GameVideoMemory.isDuo]) */
+    private val duoDevice: Boolean by lazy {
+        runCatching { com.jrees.wowcompanion.GameVideoMemory.isDuo("${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}") }.getOrDefault(false)
+    }
+    /** the game run (LauncherHooks.gameStartSec) the Duo's warning last showed in */
+    private var duoWarnedFor = 0L
+    /** the user's ruling (2026-12-03) "Keep the launcher, warn": into single screen mode on the Duo, once per game run ([DuoSingleWarn]) */
+    private fun duoWarn(on: Boolean) {
+        val game = LauncherHooks.gameStartSec
+        if (!DuoSingleWarn.show(duoDevice, SingleScreen.offered, on, gameOn, game, duoWarnedFor)) return
+        main.postDelayed({
+            // looked at again at its time (a switch back, a hide, a new game run since): shown only into an up top window, and only then
+            // counted as this run's one warning
+            if (!running || hidden || !SingleScreen.inUse || LauncherHooks.gameStartSec != game || duoWarnedFor == game) return@postDelayed
+            val w = shown as? TopWindow
+            if (w == null || !w.alive) return@postDelayed
+            duoWarnedFor = game
+            w.hint(DuoSingleWarn.TEXT, DuoSingleWarn.MS)
+            com.jrees.wowcompanion.MemWatch.note("single screen: the Duo's warning shown (apps on the bottom screen can get the game closed)")
+            com.jrees.wowcompanion.DiagLog.event("app", "screens: the Duo's single screen warning shown")
+        }, DuoSingleWarn.DELAY_MS)
     }
 
     /** one of our activities is up on the other screen (the host's openOnBottom): its keys are not taken back meanwhile */
