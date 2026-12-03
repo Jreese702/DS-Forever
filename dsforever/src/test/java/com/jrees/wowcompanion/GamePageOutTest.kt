@@ -214,7 +214,7 @@ class GamePageOutTest {
         assertEquals(-1.0, G.psiFullOf("psi some 0.73"), 1e-9); assertEquals(-1.0, G.psiFullOf(""), 1e-9)
         // the device side passes the fall and the pressure in
         val gpo = src("../companion/app/src/main/java/com/jrees/wowcompanion/GamePageOut.kt", "companion/app/src/main/java/com/jrees/wowcompanion/GamePageOut.kt")
-        assertTrue("drop.fallKb(), psiFull) ?: return" in gpo)
+        assertTrue("drop.fallKb(), psiFull, " in gpo)          // fix/duo-kgsl-trigger: the rise and the stall follow
     }
 
     /** fix/duo-city-memory: test 1560's Duo sessions had no "pageout (game ...)" line and nothing said why; now every wait is named */
