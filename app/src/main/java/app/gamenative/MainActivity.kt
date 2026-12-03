@@ -295,6 +295,7 @@ class MainActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         // issue 568: still in front - the moment Android lets the indoor maps' quiet service start before they build
         com.jrees.wowcompanion.IndoorKeepAlive.shown(applicationContext, false, "DS Forever minimized")
+        com.jrees.wowcompanion.fork.DsForeverScreen.leaveHintFor(this)
         com.jrees.wowcompanion.fork.DsForeverScreen.hideFor(this)
         super.onUserLeaveHint()
     }
