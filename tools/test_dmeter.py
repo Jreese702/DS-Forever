@@ -181,8 +181,8 @@ def clean(L, start=0):
 SL = lupa.LuaRuntime()
 comp = SL.eval('function(s, n) local f, e = loadstring(s, n); return e end')
 check(comp(AURAS, 'Auras.lua') is None, "Lua 5.1 compiles Auras.lua with the meter in it (200 locals, 60 upvalues)")
-check(re.search(r'^local AV = "a9"', AURAS, re.M) is not None and re.search(r'^    local DV = "d5"', BLOCK, re.M) is not None,
-      "the version stamps: Auras a9 (the file changed), the meter's own d5 (its documents' v)")
+check(re.search(r'^local AV = "a10"', AURAS, re.M) is not None and re.search(r'^    local DV = "d5"', BLOCK, re.M) is not None,
+      "the version stamps: Auras a10 (a9 the meter; a10 the aura sheet's fields), the meter's own d5 (its documents' v)")
 toc = open(F_TOC, encoding='utf-8').read().splitlines()
 check(toc[-2:] == ['Character.lua', 'Auras.lua'] and any(ln.startswith('## Version: Set ') for ln in toc),
       "no new add-on file and no .toc edit (the project's rule): the Character add-on's file list is as it was", toc[-3:])
@@ -190,8 +190,8 @@ blk = [ln for ln in BLOCK.splitlines() if ln.strip() and not ln.lstrip().startsw
 check(BLOCK.endswith('end\n') and blk[0] == 'do' and blk[-1] == 'end' and all(ln.startswith('    ') for ln in blk[1:-1]),
       "the meter is ONE `do ... end` block at the end of Auras.lua")
 before = AURAS[:AURAS.index(MARK)]
-check(len(re.findall(r'^local ', before, re.M)) == 43 and not re.findall(r'^local ', BLOCK, re.M),
-      "it adds no top-level local (Auras.lua keeps its 43 of the 200)")
+check(len(re.findall(r'^local ', before, re.M)) == 45 and not re.findall(r'^local ', BLOCK, re.M),
+      "it adds no top-level local (Auras.lua keeps its 45 of the 200: a10's aura sheet added TIP_LINES and kindOf)")
 code = '\n'.join(re.sub(r'--.*$', '', ln) for ln in BLOCK.splitlines())
 check('..' not in code.replace('...', ''), "nothing is concatenated (no '..' outside comments): no game value can poison a string")
 BAD = [r'\bSetBinding\b', r'\bSaveBindings\b', r'\bSetCVar\b', r'\bPlaceAction\b', r'\bPickup\w*\b', r'\bShowUIPanel\b',

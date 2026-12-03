@@ -29,7 +29,11 @@
 --                      the app's time left = exp - now, counted from the log line's own time
 --                t   = the dispel type ("Magic", "Curse", "Disease", "Poison"): the game colours a debuff's border by it
 --                tip = the tooltip's lines after the name (out of combat, read once per aura; the "N min remaining"
---                      line is left out: the app has exp) }
+--                      line is left out: the app has exp; a10: up to TIP_LINES lines, the app's sheet shows them all)
+--                me  = (a10, buffs) the game's own isFromPlayerOrPlayerPet: true = yours or your pet's, false = someone
+--                      else's; absent when the game hides it (the aura lock) - the app then says "Other buffs"
+--                k   = (a10, buffs) "food" (the game's own Well Fed / Food / Drink names, read once with C_Spell) or
+--                      "flask" (a flask's or a phial's name: FLASK_WORDS, a word list - English, Spanish, French, German) }
 --   one enchant = { slot = 16 main hand / 17 off hand / 18 ranged, i = icon (the weapon's, as the game shows it),
 --                   s = charges (above 0 only), exp = its end on the game's clock }
 -- Sent when something changed (UNIT_AURA for the player, coalesced), plus on every core heartbeat with "full".
@@ -47,7 +51,11 @@ if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function
 local CALL, isPlain = WC.CALL, WC.isPlain
 local format = string.format
 
-local AV = "a9"     -- bump on every change; the app shows it, so a stale build is visible
+local AV = "a10"    -- bump on every change; the app shows it, so a stale build is visible
+-- a10 (2026-12-03, the AURA SHEET: the user, "its really hard to see what im doing in it and get a good basis of what I am looking at";
+-- their pick: the buffs grouped as yours / from others / weapon enchants / food & flasks): each buff says whose it is (`me`, the
+-- game's isFromPlayerOrPlayerPet, plain only) and food / flask (`k`); the tooltip keeps up to TIP_LINES lines (was 8: the sheet never
+-- cuts it). Out of a fight only, as every field: a fight still sends nothing (a8)
 -- a9 (2026-11-27): + Home's damage meter, the `dmeter` document, in its own block at the end of this file (nothing above it changed)
 -- a8 (#558 / #476, the user 2026-11-19: "Just remove them during fights"): IN A FIGHT the bottom screen's buffs / debuffs are hidden
 -- entirely, so nothing is read: the document says hide = true with empty lists (no aura read, no tooltip, no enchant read, the pad's
@@ -122,6 +130,38 @@ end
 
 -- Read once per aura instance: a tooltip is dozens of lines of work, and its text does not change for one aura.
 local tipCache = {}
+local TIP_LINES = 30            -- a10: the tooltip's lines kept (the game's longest aura tooltips run to a dozen or so)
+
+-- a10: a buff's kind for the app's sheet - "food" when its name is the game's own name for Well Fed (contained: "Hearty Well Fed"),
+-- Food or Drink (C_Spell.GetSpellName, so in the game's language; read once), "flask" when a word of its name starts as a flask's or a
+-- phial's does in English, Spanish, French or German (FLASK_WORDS: the game has no flask flag; another language says nothing); else nil
+local kindOf
+do
+    local foods, wellFed = nil, nil
+    local FLASK_WORDS = { "Flask", "Phial", "Frasco", "Redoma", "Flacon", "Fiole", "Fläschchen", "Phiole" }
+    local function names()
+        if foods then return foods end
+        foods = {}
+        local get = type(C_Spell) == "table" and C_Spell.GetSpellName or nil
+        for i, id in ipairs({ 19705, 433, 430 }) do            -- Well Fed, Food, Drink
+            local ok, n = CALL(get, id)
+            if ok and type(n) == "string" and isPlain(n) and n ~= "" then
+                foods[n] = true
+                if i == 1 then wellFed = n end
+            end
+        end
+        return foods
+    end
+    kindOf = function(n)
+        if type(n) ~= "string" or n == "" or n == WC.SECRET then return nil end
+        if names()[n] or (wellFed and n:find(wellFed, 1, true)) then return "food" end
+        local spaced = " " .. n
+        for _, w in ipairs(FLASK_WORDS) do
+            if spaced:find(" " .. w, 1, true) then return "flask" end
+        end
+        return nil
+    end
+end
 local function tipOf(id, filter)
     if tipCache[id] ~= nil then return tipCache[id] or nil end
     local fn = C_TooltipInfo and (filter == "HELPFUL" and C_TooltipInfo.GetUnitBuffByAuraInstanceID
@@ -130,7 +170,7 @@ local function tipOf(id, filter)
     if not ok or type(data) ~= "table" then tipCache[id] = false; return nil end
     local lines, out = P(data.lines), {}
     if type(lines) ~= "table" then tipCache[id] = false; return nil end
-    for k = 2, math.min(#lines, 8) do                       -- line 1 is the name
+    for k = 2, math.min(#lines, TIP_LINES) do               -- line 1 is the name
         local l = lines[k]
         local t = type(l) == "table" and PSs(l.leftText) or nil
         if t and t ~= WC.SECRET then
@@ -166,6 +206,12 @@ local function entry(d, id, x, filter, locked)
     end
     a.t = PSs(d.dispelName)
     if not locked and type(id) == "number" then a.tip = tipOf(id, filter) end
+    if filter == "HELPFUL" then
+        -- a10: whose it is (plain only: a hidden answer says nothing) and its kind, for the app's groups
+        local me = P(d.isFromPlayerOrPlayerPet)
+        if type(me) == "boolean" then a.me = me end
+        a.k = kindOf(a.n)
+    end
     return a
 end
 
