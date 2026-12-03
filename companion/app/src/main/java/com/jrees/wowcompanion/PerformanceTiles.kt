@@ -84,6 +84,11 @@ object PerformanceTileModel {
         val renderSize: Int = RenderSize.DEFAULT, val renderWaits: Boolean = false,
         /** a restart would change the running game's frame limit / frame generation (the game runs, no restart under way) */
         val limitWaits: Boolean = false, val fgWaits: Boolean = false,
+        /**
+         * feat/city-cpu (the owner's "Sure", 2026-12-02): DirectX 12 (experimental) ([GameApi], [Settings.d3d12]); null = not shown (a
+         * release build); [d3d12Waits] the running game was started with the other API (the Restart line)
+         */
+        val d3d12: Boolean? = null, val d3d12Waits: Boolean = false,
         val hasDll: Boolean = false, val fgOn: Boolean = false, val multiplier: Int = 2, val flow: Float = FrameGen.FLOW_DEFAULT,
         val perfMode: Boolean = true, val lastPick: String = "",
         val lighter: Boolean = false, val lighterFixed: Boolean = false, val lowGfx: Boolean = false, val mapFull: Boolean = false,
@@ -138,7 +143,7 @@ object PerformanceTileModel {
     const val L_LIMIT = "limit"; const val L_RESTART = "restart"; const val L_RENDER = "render"
     const val L_FG = "fg"; const val L_MULT = "mult"; const val L_FLOW = "flow"; const val L_PERF = "perf"; const val L_DLL = "dll"
     const val L_LIGHTER = "lighter"; const val L_LOWGFX = "lowgfx"; const val L_MAP = "homemap"; const val L_STYLE = "homestyle"
-    const val L_VRAM = "vram"; const val L_PAGEOUT = "pageout"
+    const val L_VRAM = "vram"; const val L_PAGEOUT = "pageout"; const val L_D3D12 = "d3d12"
     const val L_BUILD = "build"; const val L_DEFERRED = "deferred"; const val L_NOW = "buildnow"
     const val L_CODEC = "codec"; const val L_RES = "res"; const val L_FPS = "fps"; const val L_RATE = "rate"; const val L_SOUND = "sound"
     const val L_TOOLS = "tools"
@@ -183,7 +188,10 @@ object PerformanceTileModel {
             // default on every device, from the next game start
             add(Line(L_RENDER, RENDER_LABEL, null, RenderSize.choices().map { RenderSize.label(it) }, RenderSize.choices().indexOf(s.renderSize), Kind.CHOICE,
                 off = asideOff(s, RenderSize.choices().size)))
-            if (s.limitWaits || s.fgWaits || s.renderWaits) add(restart())
+            // feat/city-cpu (test builds; the owner's "Sure", 2026-12-02, to "what about using multi core processing?"): the game's
+            // graphics API, -d3d11 or -d3d12, from the next game start (Smart Graphics never takes it over)
+            s.d3d12?.let { on -> add(Line(L_D3D12, GameApi.LABEL, null, ON_OFF, if (on) 0 else 1, Kind.CHOICE)) }
+            if (s.limitWaits || s.fgWaits || s.renderWaits || s.d3d12Waits) add(restart())
         }
         FG -> buildList {
             if (s.hasDll) add(Line(L_FG, null, null, ON_OFF, if (s.fgOn) 0 else 1, Kind.CHOICE))
@@ -285,7 +293,7 @@ object PerformanceTileModel {
      * game", which none of these tiles is: Off reads from the dimmed picture and the value word instead (Memory's leaf: the view's)
      */
     fun badge(id: String, s: State): GameUiTiles.Badge? = when (id) {
-        LIMIT -> if (s.limitWaits || s.renderWaits) GameUiTiles.Badge.SENT else null
+        LIMIT -> if (s.limitWaits || s.renderWaits || s.d3d12Waits) GameUiTiles.Badge.SENT else null
         FG -> if (s.fgWaits) GameUiTiles.Badge.SENT else null
         else -> null
     }
@@ -298,7 +306,7 @@ object PerformanceTileModel {
     fun status(id: String, s: State): String = when (id) {
         // a waiting change: the Restart line and the hourglass say it, no line under them
         LIMIT -> when {
-            s.limitWaits || s.fgWaits || s.renderWaits -> ""
+            s.limitWaits || s.fgWaits || s.renderWaits || s.d3d12Waits -> ""
             s.smartGraphics -> SG_LIMIT
             s.limit > 0 && s.limit !in FrameGen.LIMITS -> "${s.limit} fps, set in the launcher's menu"
             else -> ""
@@ -642,6 +650,8 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
             limitWaits = !sg && up && !restarting && FrameGen.limitNeedsRestart(FrameGen.launchedLimit, lim),
             renderSize = Settings.renderSize,
             renderWaits = !sg && up && !restarting && RenderSize.needsRestart(RenderSize.launched, Settings.renderSize),
+            d3d12 = if (GameApi.shown()) Settings.d3d12 else null,
+            d3d12Waits = up && !restarting && GameApi.needsRestart(GameApi.launched, GameApi.shown(), Settings.d3d12),
             smartGraphics = sg,
             sg = sgTile(),
             fgWaits = FrameGen.showRestart(up, restarting, FrameGen.launched, FrameGen.current()),
@@ -823,6 +833,7 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
         when (line.key) {
             M.L_LIMIT -> FrameGen.askLimit(FrameGen.LIMITS[k])
             M.L_RENDER -> Settings.renderSize = RenderSize.choices()[k]
+            M.L_D3D12 -> if (GameApi.shown()) Settings.d3d12 = k == 0
             M.L_FG -> if (k == 0) { if (FrameGen.hasDll()) FrameGen.enabled = true } else FrameGen.enabled = false
             M.L_MULT -> FrameGen.multiplier = FrameGen.MULTIPLIERS[k]
             M.L_FLOW -> FrameGen.flowScale = FrameGen.stepFlow(FrameGen.flowScale, if (k == 0) -1 else 1)

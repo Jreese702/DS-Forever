@@ -143,9 +143,14 @@ internal object BattleNetBrowserLogin {
         }
     }
 
-    /** the Wine command: the helper, its private request, then the game and its launcher-session switches (no quotes, no secrets) */
-    fun launchCommand(requestName: String, gamePath: String, productCode: String): String =
-        "C:\\wow-session\\$ASSET C:\\wow-session\\$requestName $gamePath -launcherlogin -uid $productCode -d3d11"
+    /**
+     * the Wine command: the helper, its private request, then the game and its launcher-session switches (no quotes, no secrets); [api]
+     * this start's graphics API (feat/city-cpu: -d3d12 with a test build's DirectX 12 (experimental) on, else -d3d11, as the container's
+     * execArgs)
+     */
+    fun launchCommand(requestName: String, gamePath: String, productCode: String,
+                      api: String = com.jrees.wowcompanion.GameApi.launched ?: com.jrees.wowcompanion.GameApi.D3D11): String =
+        "C:\\wow-session\\$ASSET C:\\wow-session\\$requestName $gamePath -launcherlogin -uid $productCode $api"
 
     private suspend fun run(attempt: Attempt) {
         try {

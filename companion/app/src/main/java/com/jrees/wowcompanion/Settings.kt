@@ -237,6 +237,15 @@ object Settings {
         set(v) { if (v != vramCap) { prefs?.edit()?.putBoolean("vramCap", v)?.apply(); changed() } }
 
     /**
+     * DIRECTX 12 (EXPERIMENTAL) (feat/city-cpu; the owner's "Sure", 2026-12-02; Settings > Performance > Frame limit's band, test builds
+     * only): On = the game starts with -d3d12 instead of -d3d11 ([GameApi]), from the next game start. Off by default; a release build
+     * ignores it ([GameApi.arg]). Reset settings turns it off (ResetPlan).
+     */
+    var d3d12: Boolean
+        get() = prefs?.getBoolean(GameApi.KEY, false) ?: false
+        set(v) { if (v != d3d12) { prefs?.edit()?.putBoolean(GameApi.KEY, v)?.apply(); changed() } }
+
+    /**
      * GAME ACCOUNT (GitHub #47, 1.0.16 report: "i have more than1 account linked to my battle netaccount and cannot change which one to
      * use"): true = "Ask each time" - before every start GameConfigWtf clears the game's remembered game-account choice in Config.wtf,
      * so the game's own account-select screen comes up and the player picks there with the pad. False (the default) = "Remembered"
