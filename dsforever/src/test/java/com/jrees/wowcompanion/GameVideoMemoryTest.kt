@@ -65,7 +65,7 @@ class GameVideoMemoryTest {
             G.dxcfgLine(on8))
         val choice = screen.substring(screen.indexOf("private fun videoMemoryChoice("), screen.indexOf("private fun containerConfig("))
         assertTrue(choice.contains("com.jrees.wowcompanion.MemWatch.note(\"launch: \$l8\")"))
-        assertTrue(choice.contains("return VideoMemoryChoice(G.joinEnv(env, G.budgetEnv(budget)), bcn)"))
+        assertTrue(choice.contains("return VideoMemoryChoice(G.joinEnv(env, G.budgetEnv(budget)), bcn, vk, quality)"))
     }
 
     /** a copy of DXVK 2.4.1's DXVK_CONFIG handling (str::split on ";" then parseUserConfigLine), enough for these options */
@@ -140,10 +140,10 @@ class GameVideoMemoryTest {
     /** fix/duo-city-memory (the owner 2026-12-02: "on the duo I loaded in to stormwind and the same thing happened. 8 seconds then
      *  crash"; the Duo's GPU memory 706 -> 1494 MB in about 5 s): the phone's own driver's Vulkan answer decides, as the Wrapper does */
     @Test fun thePhonesOwnDriverIsReadNotGuessed() {
-        val bc = G.VkBc(feature = true, nativeMask = 0xFFFF, vendor = 0x5143, driverVersion = (512L shl 22) or (744L shl 12))
-        val noBc = G.VkBc(feature = false, nativeMask = 0, vendor = 0x5143, driverVersion = (512L shl 22) or (744L shl 12))
-        val allFmt = G.VkBc(feature = false, nativeMask = 0xFFFF, vendor = 0x5143, driverVersion = 0)
-        val some = G.VkBc(feature = false, nativeMask = 0x0F0F, vendor = 0x5143, driverVersion = 0)
+        val bc = GameVideoMemory.VkBc(feature = true, nativeMask = 0xFFFF, vendor = 0x5143, driverVersion = (512L shl 22) or (744L shl 12))
+        val noBc = GameVideoMemory.VkBc(feature = false, nativeMask = 0, vendor = 0x5143, driverVersion = (512L shl 22) or (744L shl 12))
+        val allFmt = GameVideoMemory.VkBc(feature = false, nativeMask = 0xFFFF, vendor = 0x5143, driverVersion = 0)
+        val some = GameVideoMemory.VkBc(feature = false, nativeMask = 0x0F0F, vendor = 0x5143, driverVersion = 0)
         // Turnip: as before, whatever was read
         assertEquals("none", G.bcnEmulation(adreno = true, systemDriver = false, vk = null))
         assertEquals("auto", G.bcnEmulation(adreno = false, systemDriver = false, vk = bc))
@@ -163,8 +163,8 @@ class GameVideoMemoryTest {
         assertEquals("high", G.wrapperQuality(true, noBc, true, testBuild = false))
         assertEquals("high", G.wrapperQuality(systemDriver = false, vk = noBc, eightGb = true, testBuild = true))
         // the probe's array and the line's words
-        assertEquals(noBc, G.VkBc.of(longArrayOf(0, 0, 0x5143, (512L shl 22) or (744L shl 12))))
-        assertNull(G.VkBc.of(null)); assertNull(G.VkBc.of(longArrayOf(1, 2)))
+        assertEquals(noBc, GameVideoMemory.VkBc.of(longArrayOf(0, 0, 0x5143, (512L shl 22) or (744L shl 12))))
+        assertNull(GameVideoMemory.VkBc.of(null)); assertNull(GameVideoMemory.VkBc.of(longArrayOf(1, 2)))
         assertEquals("from Vulkan (the phone's own driver): no; native BC formats 0 of 16; driver 512.744.0, vendor 0x5143", G.vkBcWords(noBc))
         assertEquals("from Vulkan (the phone's own driver): no; native BC formats 8 of 16 (BC1 BC4 BC5); driver 0.0.0, vendor 0x5143",
             G.vkBcWords(some))
