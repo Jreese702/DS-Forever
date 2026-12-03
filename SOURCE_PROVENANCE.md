@@ -212,3 +212,19 @@ driverVersion "26.3.1-dsf-icd", minApi 29. The launcher's TU_DEBUG=noconform (ke
 between A/B runs) names no option in 26.3.1: `parse_debug_string` (src/util/u_debug.c) skips unknown names silently,
 and 26.3.1 reports Vulkan 1.4 on every a7xx and 1.3 on a6xx without it (src/freedreno/vulkan/tu_device.cc).
 The C++ runtime (LLVM libc++) is linked statically from the NDK (`-static-libstdc++`; licenses/ndk/).
+
+## Opt-in test graphics driver: DD-Turnip 1.1.0 (dd-turnip-1.1.0.zip), 2026-12-02
+
+Source: DroidDeck's DD-Turnip v1.1.0 release, https://github.com/Droid-Deck/Drivers-CI/releases/tag/DD-Turnip-v1.1.0, asset
+DD-Turnip-v1.1.0.zip SHA-256 2910f39c5e642425227adf106a7863d217622e694be96bece6d800392905d0b6 (downloaded and checked 2026-12-02 on
+the owner's yes). Its android/libvulkan_freedreno.so (8,966,976 B, SHA-256 8ff59dfd971df76eac00217adf18b816e0062fb7126aadfe7191d167389fe9c7,
+the release manifest.json's value) is shipped UNMODIFIED; DD-Turnip-Emu v1.1.0's library is byte-identical. Built by DroidDeck from
+Mesa 27.0.0-devel 15c6fd6181711ab13fe71fe711085287027f80df with the DD-Turnip patch set (GPL-3.0); its Corresponding Source is
+DD-Turnip-v1.1.0-source.tar.xz at that release. NOT rebuilt by us. Read as data only: ELF aarch64, NEEDED libhardware, liblog,
+libnativewindow, libsync, libm, libz, libdl, libc; exports HMI only (none of the vk_icd* entrypoints our other three drivers export).
+
+Packing: `python -I tools/dd-turnip/pack.py <unpacked DD-Turnip-v1.1.0.zip> <out>` checks the library's hash, writes our meta.json
+(name "DD-Turnip-1.1.0" = its unpack folder; author, vendor, driverVersion "DD-Turnip-v1.1.0", minApi 30 and libraryName are
+DroidDeck's) and adds DroidDeck's NOTICE, the GPL-3.0 text, Mesa's licence texts and SOURCE.txt. Fixed entry times: two runs
+were byte-identical. Output zip 8590b3690bc46bdb4f8f4fd44377f62c915bc54c0a18e66b1a91880c42326c3d (2,640,050 B), pinned in
+tools/components-test-drivers.sha256 and checked by app/build.gradle.kts (checkTestDrivers) and tools/build_release.py.

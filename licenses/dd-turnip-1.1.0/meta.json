@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "name": "DD-Turnip-1.1.0",
+  "description": "OPT-IN TEST: DroidDeck's DD-Turnip v1.1.0 (DroidDeck Turnip 1.1.0, Mesa 27.0.0-devel (15c6fd6181)), unmodified. GPL-3.0; see NOTICE and SOURCE.txt.",
+  "author": "DroidDeck",
+  "packageVersion": "1",
+  "vendor": "Mesa",
+  "driverVersion": "DD-Turnip-v1.1.0",
+  "minApi": 30,
+  "libraryName": "libvulkan_freedreno.so"
+}

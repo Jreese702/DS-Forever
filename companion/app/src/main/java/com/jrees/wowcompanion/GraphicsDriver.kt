@@ -16,6 +16,13 @@ import java.util.Locale
  *   wrapper needs; tools/turnip-test/, SOURCE_PROVENANCE.md). The IR3 scheduler fix our default driver carries by hand is upstream since
  *   26.3.0. Only on the Adreno 740 / 650 profiles; the 8xx profile keeps its own driver whatever is chosen.
  *
+ * - [Choice.DD_TURNIP] (the owner, 2026-12-02: "yes download dd-turnip and add it as an option"): DroidDeck's DD-Turnip v1.1.0
+ *   (Mesa 27.0.0-devel 15c6fd6181 + the DD-Turnip patch set, GPL-3.0), the prebuilt Android library UNMODIFIED (tools/dd-turnip/pack.py,
+ *   SOURCE_PROVENANCE.md). DroidDeck runs WoW Forever on the Retroid Pocket Duo's Adreno 722 with it and TU_DEBUG=sysmem, so: offered on
+ *   Adreno 7xx GPUs only ([Choice.a7xxOnly]: the Adreno 740 Thors and the generic Adreno 7xx profile), never the default, and on the
+ *   generic profile its start adds sysmem to TU_DEBUG ([tuDebug]). Like Banners below it exports only HMI, not the vk_icd* hooks the
+ *   other drivers carry: whether the Wrapper loads it is exactly what the "Graphics driver loaded" line answers.
+ *
  * Banners-Turnip Standard v27.0.0-20261123 was downloaded and checked but NOT built in: it exports only HMI (none of the three vk_icd*
  * hooks the wrapper loads through) and needs Android 11 symbols while its meta.json says API 28. Only drivers that exist are listed
  * ([offered]: a test driver whose zip is in this APK's bundled_components).
@@ -45,11 +52,16 @@ object GraphicsDriver {
     /**
      * a choice: [folder] = the adrenotools folder its zip unpacks into (= its meta.json "name"; a NEW name per build, because the
      * launcher never unpacks again a folder that has its meta.json), [asset] its zip in bundled_components, [version] its meta.json
-     * driverVersion. RECOMMENDED has none: the profile's own driver.
+     * driverVersion. RECOMMENDED has none: the profile's own driver. [seg] = the Settings segment's word (the label unless it is too long
+     * for a segment), [a7xxOnly] = offered and used on Adreno 7xx GPUs only, [sysmemOnGeneric] = TU_DEBUG gets sysmem on the generic
+     * Adreno 7xx profile.
      */
-    enum class Choice(val id: String, val label: String, val folder: String?, val asset: String?, val version: String?) {
+    enum class Choice(val id: String, val label: String, val folder: String?, val asset: String?, val version: String?,
+                      val seg: String = label, val a7xxOnly: Boolean = false, val sysmemOnGeneric: Boolean = false) {
         RECOMMENDED("recommended", "Recommended", null, null, null),
         TEST_MESA("test-mesa-26.3.1", "Test: Mesa 26.3.1", "Turnip-Test-Mesa-26.3.1", "turnip-test-mesa-26.3.1.zip", "26.3.1-dsf-icd"),
+        DD_TURNIP("dd-turnip-1.1.0", "DD-Turnip 1.1.0 (DroidDeck)", "DD-Turnip-1.1.0", "dd-turnip-1.1.0.zip", "DD-Turnip-v1.1.0",
+            seg = "DD-Turnip 1.1.0", a7xxOnly = true, sysmemOnGeneric = true),
     }
 
     val DEFAULT = Choice.RECOMMENDED
@@ -59,7 +71,7 @@ object GraphicsDriver {
      *  ([RECOMMENDED_KEY]); English (or a language without it) shows the label */
     const val RECOMMENDED_KEY = "Recommended (graphics driver)"
     fun words(c: Choice): String =
-        if (c != Choice.RECOMMENDED) c.label else Tr.t(RECOMMENDED_KEY).let { if (it == RECOMMENDED_KEY) c.label else it }
+        if (c != Choice.RECOMMENDED) c.seg else Tr.t(RECOMMENDED_KEY).let { if (it == RECOMMENDED_KEY) c.label else it }
 
     /** a saved or passed id as a choice (anything else = Recommended) */
     fun sanitize(id: String?): Choice = Choice.values().firstOrNull { it.id == id } ?: DEFAULT
@@ -79,14 +91,30 @@ object GraphicsDriver {
     /** the row's warning now: on the generic Adreno 7xx profile only, null elsewhere (every Thor: no word, as before) */
     fun warning(generic: Boolean = profileGeneric): String? = if (generic) GENERIC_WARNING else null
 
+    /** the GPU is an Adreno 7xx (the renderer's model 700-799: the 740 Thors, the Duo's 722); false on any other GPU or an unread one */
+    @Volatile var profileA7xx = false
+
     /** the test drivers' zips in this APK's bundled_components (asset names) */
     @Volatile var assets: Set<String> = emptySet()
 
-    /** the choices listed now: Recommended and every test driver whose zip this APK carries. Pure over [present] */
-    fun offered(present: Set<String> = assets): List<Choice> = Choice.values().filter { it.asset == null || it.asset in present }
+    /** the choices listed now: Recommended and every test driver whose zip this APK carries (an Adreno 7xx one only on an Adreno 7xx).
+     *  Pure over [present] and [a7xx] */
+    fun offered(present: Set<String> = assets, a7xx: Boolean = profileA7xx): List<Choice> =
+        Choice.values().filter { it.asset == null || (it.asset in present && (!it.a7xxOnly || a7xx)) }
 
-    /** the Settings row shows: the profile takes test drivers and at least one is in this APK */
-    fun rowShown(takesTests: Boolean = profileTakesTests, present: Set<String> = assets): Boolean = takesTests && offered(present).size > 1
+    /** the Settings row shows: the profile takes test drivers and at least one is in this APK (and for this GPU) */
+    fun rowShown(takesTests: Boolean = profileTakesTests, present: Set<String> = assets, a7xx: Boolean = profileA7xx): Boolean =
+        takesTests && offered(present, a7xx).size > 1
+
+    /**
+     * this start's TU_DEBUG for [chosen] once its driver is the one requested: the profile's own ([profileTuDebug]) plus sysmem for a
+     * [Choice.sysmemOnGeneric] driver on the generic Adreno 7xx profile (DD-Turnip on the Duo: DroidDeck's default there). Pure
+     */
+    fun tuDebug(chosen: Choice, profileTuDebug: String, generic: Boolean): String {
+        if (!(chosen.sysmemOnGeneric && generic)) return profileTuDebug
+        val parts = profileTuDebug.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        return if ("sysmem" in parts) profileTuDebug else (parts + "sysmem").joinToString(",")
+    }
 
     /** the row's segment lit for [chosen] among [list] (a choice not listed: Recommended's) */
     fun segment(chosen: Choice, list: List<Choice>): Int = list.indexOf(chosen).let { if (it < 0) 0 else it }
@@ -96,17 +124,19 @@ object GraphicsDriver {
      * ([takesTests]) and its folder is ready ([installed]); [note] says why the recommended one is used for a test choice.
      */
     data class Pick(val driver: String, val note: String)
-    fun pick(chosen: Choice, recommended: String, takesTests: Boolean, installed: Boolean): Pick = when {
+    fun pick(chosen: Choice, recommended: String, takesTests: Boolean, installed: Boolean, a7xx: Boolean = true): Pick = when {
         chosen.folder == null -> Pick(recommended, "")
         !takesTests -> Pick(recommended, "test drivers are not used on this GPU: its own driver")
+        chosen.a7xxOnly && !a7xx -> Pick(recommended, "this test driver is for Adreno 7xx GPUs only: the recommended driver")
         !installed -> Pick(recommended, "the test driver is not in this app or did not unpack: the recommended driver")
         else -> Pick(chosen.folder, "")
     }
 
     // ---- what the running game started with, and what it loaded
 
-    /** one game start: the choice, the folder the container asked for ([requested]), why a test choice fell back ([note]) */
-    data class Launch(val choice: Choice, val requested: String, val note: String, val atMs: Long)
+    /** one game start: the choice, the folder the container asked for ([requested]), why a test choice fell back ([note]), the
+     *  container's TU_DEBUG ([tuDebug]; "" = not said) */
+    data class Launch(val choice: Choice, val requested: String, val note: String, val atMs: Long, val tuDebug: String = "")
     /** what was seen loaded: [driver] = an adrenotools folder's name, [SYSTEM], or null (none seen in [looks] looks); [process] its label */
     data class Loaded(val driver: String?, val version: String?, val process: String, val afterMs: Long, val looks: Int)
 
@@ -122,8 +152,8 @@ object GraphicsDriver {
     private fun changed() { for (l in synchronized(listeners) { listeners.toList() }) runCatching { l() } }
 
     /** the launcher, at each game start: what was chosen and what the container asks for; logged */
-    fun markLaunched(choice: Choice, requested: String, note: String, now: Long = System.currentTimeMillis()): Launch {
-        val l = Launch(choice, requested, note, now)
+    fun markLaunched(choice: Choice, requested: String, note: String, now: Long = System.currentTimeMillis(), tuDebug: String = ""): Launch {
+        val l = Launch(choice, requested, note, now, tuDebug)
         launched = l; loaded = null
         log(requestLine(l))
         changed()
@@ -133,9 +163,11 @@ object GraphicsDriver {
     /** the off-device tests' way back to "no game started in this process" */
     fun forgetForTest() { launched = null; loaded = null }
 
-    /** the log line at game start: "Graphics driver: chosen Recommended; requested Turnip-WoW-scheduler-test" (+ the fallback's why) */
+    /** the log line at game start: "Graphics driver: chosen Recommended; requested Turnip-WoW-scheduler-test; TU_DEBUG noconform"
+     *  (+ the fallback's why) */
     fun requestLine(l: Launch): String =
-        "Graphics driver: chosen ${l.choice.label}; requested ${l.requested}" + (if (l.note.isNotEmpty()) " (${l.note})" else "")
+        "Graphics driver: chosen ${l.choice.label}; requested ${l.requested}" + (if (l.note.isNotEmpty()) " (${l.note})" else "") +
+            (if (l.tuDebug.isNotEmpty()) "; TU_DEBUG ${l.tuDebug}" else "")
 
     /** the log line once the watch saw (or gave up): "Graphics driver loaded: Turnip-... 26.3.1-dsf-icd (in Wow.exe, 14 s after Play)" */
     fun loadedLine(l: Launch, s: Loaded): String = "Graphics driver loaded: " + loadedWords(l, s)
@@ -172,7 +204,8 @@ object GraphicsDriver {
 
     /** this start in one line (kept as [KEY_RAN]): "2026-11-23 10:02:11 requested X; loaded Y ..." */
     fun ranLine(launch: Launch, seen: Loaded?, stamp: (Long) -> String = ::stamp): String =
-        "${stamp(launch.atMs)} requested ${launch.requested} (${launch.choice.label})" +
+        "${stamp(launch.atMs)} requested ${launch.requested} (${launch.choice.label}" +
+            (if (launch.tuDebug.isNotEmpty()) "; TU_DEBUG ${launch.tuDebug})" else ")") +
             (if (launch.note.isNotEmpty()) ", ${launch.note}" else "") + "; loaded " +
             (seen?.let { loadedWords(launch, it) } ?: "(still looking)")
 
