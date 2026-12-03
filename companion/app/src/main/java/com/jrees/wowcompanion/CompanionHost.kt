@@ -3252,18 +3252,32 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     // beside another page-3 / page-4 batch (one wait and one more try), only while the game is live; in fights too (no game action:
     // Smart Graphics holds its own writes in a fight). The add-on's "fsg" document says the result back (the band shows only that)
     private var fsgSentAt: Long? = null
+    // fix/fsg-press-log (1562): every outcome is ONE line in logcat (WCHOME) and in mem.txt (SmartGraphicsMenu.note: MemWatch.note)
     private fun fsgSend(cells: List<Pair<String, Int>>, what: String, again: Boolean = true): Boolean {
-        if (sendsGone()) return false
+        fun say(out: SmartGraphicsMenu.Sent, why: String? = null) {
+            val l = SmartGraphicsMenu.sendLine(what, out, why)
+            Log.i(HomeView.TAG, l)
+            SmartGraphicsMenu.note(l)
+        }
+        if (sendsGone()) { say(SmartGraphicsMenu.Sent.GONE); return false }
         val now = SystemClock.elapsedRealtime()
-        if (!GameInput.live(System.currentTimeMillis())) { Log.i(HomeView.TAG, "smart graphics: $what not sent (the game is not live)"); return false }
+        if (!GameInput.live(System.currentTimeMillis())) { say(SmartGraphicsMenu.Sent.NOT_LIVE); return false }
         if (page3Busy(now, "fsg")) {
-            if (!again) { Log.i(HomeView.TAG, "smart graphics: $what not sent (another batch)"); return false }
+            if (!again) { say(SmartGraphicsMenu.Sent.BUSY); return false }
+            say(SmartGraphicsMenu.Sent.BUSY_QUEUED)
             val me = java.lang.ref.WeakReference(this)
             ui.postDelayed({ me.get()?.fsgSend(cells, what, again = false) }, CAST_AFTER_TOP_MS)
             return true
         }
-        val sent = TapBridge.tapsSpaced(this, talentsPad ?: spellsPad, cells, SingleTop.GAP_MS)
-        Log.i(HomeView.TAG, "smart graphics: $what ${if (sent) "sent" else "not sent"}")
+        var failWhy: String? = null
+        val back = java.util.concurrent.atomic.AtomicBoolean(false)
+        // a failure TapBridge reports after the batch was taken (the tap worker) is its own line: "<what> failed after sending (<why>)"
+        val sent = TapBridge.tapsSpaced(this, talentsPad ?: spellsPad, cells, SingleTop.GAP_MS) { w ->
+            if (!back.get()) { if (failWhy == null) failWhy = w }
+            else { val l = "smart graphics: $what failed after sending (${w.take(80)})"; Log.i(HomeView.TAG, l); SmartGraphicsMenu.note(l) }
+        }
+        back.set(true)
+        say(if (sent) SmartGraphicsMenu.Sent.SENT else SmartGraphicsMenu.Sent.FAILED, failWhy)
         if (sent) fsgSentAt = now + cells.size * SingleTop.GAP_MS
         return sent
     }

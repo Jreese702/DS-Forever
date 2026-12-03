@@ -121,6 +121,7 @@ object SmartGraphicsMenu {
     fun onDoc(msg: JSONObject, now: Long = SystemClock.uptimeMillis()): Boolean {
         val d = parse(msg, now) ?: return false
         set(d)
+        runCatching { noteDoc(d, now) }
         runCatching { sync("document", now = now) }
         return true
     }
@@ -149,9 +150,65 @@ object SmartGraphicsMenu {
     /** the host's sender (CompanionHost: the fourth page's taps); false = not sent (the game not live, no pad yet). Null = no host */
     @Volatile var send: ((List<Pair<String, Int>>, String) -> Boolean)? = null
 
-    private fun go(cells: List<Pair<String, Int>>?, what: String): Boolean = cells != null && (send?.invoke(cells, what) ?: false)
+    /** [quiet]: a document's own sync (its refusals not logged; the host still logs what it sends) */
+    private fun go(cells: List<Pair<String, Int>>?, what: String, quiet: Boolean = false): Boolean {
+        if (cells == null) { if (!quiet) refused(what, "no cells for these values"); return false }
+        val s = send ?: run { if (!quiet) refused(what, "no host"); return false }
+        return s(cells, what)
+    }
 
     fun setMode(on: Boolean): Boolean = go(PadMapModel.fsgModeCells(on), "smart mode ${if (on) "on" else "off"}")
+
+    // ---------------------------------------------------------------- THE PRESS LOG (fix/fsg-press-log, 1562)
+
+    /**
+     * THE PRESS LOG (the user, 2026-12-03, test build 1561 on the Retroid Pocket Duo: "pressing any of the buttons doesnt do anything";
+     * the Duo's logcat rolls in minutes; the user's pick: "1562 also logs every Smart Graphics press and the add-on's answer to mem.txt").
+     * Every press's outcome, the add-on's new answers and its state's changes go ONE line each into the game folder's mem.txt through
+     * the same writer as "addon cost" ([MemWatch.note]: WCMEM's logcat, mem.log, and mem.txt through GameMemLog in a test build's game
+     * session). [memNote] is the hook (the off-device tests swap it)
+     */
+    @Volatile var memNote: (String) -> Unit = { l -> MemWatch.note(l) }
+    /** the minimum gap between two state lines */
+    const val STATE_GAP_MS = 2_000L
+
+    /** the host's outcomes of a send (CompanionHost.fsgSend) */
+    enum class Sent { SENT, NOT_LIVE, BUSY_QUEUED, BUSY, GONE, FAILED }
+
+    /** THE SEND LINE, pure: "smart graphics: <what> sent" / "... not sent (the game is not live)" / ... */
+    fun sendLine(what: String, out: Sent, why: String? = null): String = "smart graphics: $what " + when (out) {
+        Sent.SENT -> "sent"
+        Sent.NOT_LIVE -> "not sent (the game is not live)"
+        Sent.BUSY_QUEUED -> "queued (another batch)"
+        Sent.BUSY -> "not sent (another batch)"
+        Sent.GONE -> "not sent (the screen is gone)"
+        Sent.FAILED -> "not sent (${why?.takeIf { it.isNotBlank() }?.take(80) ?: "the taps were not sent"})"
+    }
+
+    /** one line to mem.txt (never throws) */
+    fun note(l: String) { runCatching { memNote(l) } }
+
+    /** a press that never reached the host's send: "smart graphics: <what> not sent (<why>)" */
+    private fun refused(what: String, why: String) = note("smart graphics: $what not sent ($why)")
+
+    /** THE ANSWER LINE, pure: "smart graphics answer: ow ok" / "smart graphics answer: mode refused (combat)" */
+    fun answerLine(a: Ack): String = "smart graphics answer: ${a.op.ifEmpty { "?" }} " + if (a.ok) "ok" else "refused (${a.why ?: "?"})"
+
+    /** THE STATE LINE, pure: "smart graphics state: installed 1, on 0, rs 50 %, place city, profile type 'City'" */
+    fun stateLine(d: Doc): String = "smart graphics state: installed ${if (d.installed) 1 else 0}, on ${if (d.on) 1 else 0}, " +
+        "rs ${d.scale?.let { "$it %" } ?: "?"}, place ${d.place ?: "?"}, profile ${d.profileFrom ?: "?"}" +
+        (d.profileName?.let { " '$it'" } ?: "")
+
+    private var ackNoted: Int? = null
+    private var stateNoted: String? = null
+    private var stateAt = Long.MIN_VALUE / 2
+
+    /** a new document: its answer when new (n changed), its state when changed (one line, at most one per [STATE_GAP_MS]) */
+    fun noteDoc(d: Doc, now: Long = d.at) {
+        d.ack?.let { a -> if (a.n != ackNoted) { ackNoted = a.n; note(answerLine(a)) } }
+        val st = stateLine(d)
+        if (st != stateNoted && now - stateAt >= STATE_GAP_MS) { stateNoted = st; stateAt = now; note(st) }
+    }
 
     // ---------------------------------------------------------------- A LEFTOVER PROFILE HERE (feat/city-cpu)
 
@@ -177,9 +234,11 @@ object SmartGraphicsMenu {
      * goes only to a fresh document of hub94 or later ([hubAtLeast]); false = not sent
      */
     fun useDefaultHere(now: Long = SystemClock.uptimeMillis()): Boolean {
-        val d = fresh(now) ?: return false
-        if (!hubAtLeast(d.version, 94) || profileNotice(d) == null) return false
-        return go(PadMapModel.fsgDefaultHereCells(), "use the default profile here")
+        val what = "use the default profile here"
+        val d = fresh(now) ?: run { refused(what, "no fresh document"); return false }
+        if (!hubAtLeast(d.version, 94)) { refused(what, "the Hub is older than hub94: '${d.version}'"); return false }
+        if (profileNotice(d) == null) { refused(what, "no leftover profile here"); return false }
+        return go(PadMapModel.fsgDefaultHereCells(), what)
     }
 
     /** the document's Hub tag ("hub94") is [n] or later */
@@ -199,16 +258,21 @@ object SmartGraphicsMenu {
      * sent again within [RESYNC_MS] unless [force] (a pick, a frame generation or frame limit change). true = sent now
      */
     fun sync(why: String, force: Boolean = false, now: Long = SystemClock.uptimeMillis()): Boolean {
-        val d = fresh(now) ?: return false
-        if (!d.installed) return false
+        // fix/fsg-press-log: a forced sync is a press or a change - its skips are logged (a document's own sync stays quiet)
+        val what = "presets ($why)"
+        val d = fresh(now) ?: run { if (force) refused(what, "no fresh document"); return false }
+        if (!d.installed) { if (force) refused(what, "Smart Graphics is not installed"); return false }
         val (ow, city) = wanted()
-        if (d.ow == (ow.target to ow.floor) && d.city == (city.target to city.floor)) return false
+        if (d.ow == (ow.target to ow.floor) && d.city == (city.target to city.floor)) {
+            if (force) refused(what, "the add-on holds these already: open world ${ow.target} fps / ${ow.floor} %, city ${city.target} fps / ${city.floor} %")
+            return false
+        }
         // the add-on refused a pair (an older Smart Graphics: "old"): not again by itself, only on the player's next pick or change
         if (!force && d.ack?.let { (it.op == "ow" || it.op == "city") && !it.ok } == true) return false
         val key = "${ow.target}/${ow.floor} ${city.target}/${city.floor}"
         if (!force && key == syncKey && now - syncAt < RESYNC_MS) return false
         val ok = go(PadMapModel.fsgPresetsCells(ow.target, ow.floor, city.target, city.floor),
-            "presets ($why): open world ${ow.target} fps / ${ow.floor} %, city ${city.target} fps / ${city.floor} %")
+            "presets ($why): open world ${ow.target} fps / ${ow.floor} %, city ${city.target} fps / ${city.floor} %", quiet = !force)
         if (ok) { syncAt = now; syncKey = key }
         return ok
     }
@@ -226,7 +290,7 @@ object SmartGraphicsMenu {
 
     /** start ([start] true: the add-on's code 32 then 1 = frame generation off / 2 = on) or stop (0) a measurement; test builds only */
     fun measure(start: Boolean): Boolean {
-        if (!testOnly()) return false
+        if (!testOnly()) { refused(if (start) "measure this spot" else "measure stop", "not a test build"); return false }
         val f = frames()
         val ok = go(PadMapModel.fsgMeasureCells(if (!start) 0 else if (f.fg) 2 else 1), if (start) "measure this spot" else "measure stop")
         if (ok && start) { measureFrames = f; measureFgFrom = runCatching { fgFrom() }.getOrDefault(FG_LAUNCH) }
@@ -342,5 +406,6 @@ object SmartGraphicsMenu {
         testOnly = { runCatching { ThirdPartyAddons.testBuild() }.getOrDefault(false) }
         frames = { framesNow() }; device = { SmartPresets.deviceNow() }; measureDir = null
         log = { m -> runCatching { android.util.Log.i("DSFORK", m) } }
+        memNote = { l -> MemWatch.note(l) }; ackNoted = null; stateNoted = null; stateAt = Long.MIN_VALUE / 2
     }
 }
