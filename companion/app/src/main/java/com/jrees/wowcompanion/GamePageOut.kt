@@ -31,6 +31,9 @@ import java.io.File
  *    screen or while the world is closed (a logout); at most once per [WORLD_EVERY_MS], doubling up to [WORLD_MAX_EVERY_MS] while the
  *    paged memory comes straight back or there is nothing cold to page. fix/duo-city-memory (the Duo's Stormwind kills at ~400 MB
  *    free): on the 8 GB class also EARLIER - under 1.5 x the trigger, a fall of over 500 MB in 30 s, or psi full >= 10 ([criticalWhy]).
+ *    fix/duo-kgsl-trigger (the Duo's Ironforge kill, 12-03; test builds only): EARLIER STILL from the graphics memory and the
+ *    kernel's stall time, sampled every 2 s in the world ([sampleFor]) - kgsl up 150 MB within 20 s, or a 'some' stall of 100 ms a
+ *    second over the last 4 s, while under 3 x the trigger ([criticalWhy], [GpuRise], [Stall]).
  *  WHY NOT (fix/duo-city-memory): a "pageout (game, charselect): waiting, ..." line each time the reason changes, a "not run in this
  *  game run; the last wait: ..." line at the world, and "pageout (game, world-critical): due (...) but not started: ..." lines.
  *  Never without room in the swap: a pass is sized to the free swap less [SWAP_HEADROOM_KB] ([passCapKib]; 1554). Each step is checked again before it is sent: a loading screen (or the world, for the
@@ -237,10 +240,13 @@ object GamePageOut {
      * screen [loading]), and free memory under half the helpers' trigger, or Android's warning [warnAgoMs] ago (-1 = none) with free
      * memory under the trigger itself. fix/duo-city-memory, the 8 GB class only (under [ON_BELOW_MB]): also under [earlyBelowMb], a
      * fall of free memory of more than [DROP_KB] over the last [DROP_MS] ([dropKb], -1 = unknown) while under [DROP_BELOW_X] x the
-     * floor, or psi full avg10 [psiFull] (-1 = unknown) at least [PSI_FULL] under 2 x the floor
+     * floor, or psi full avg10 [psiFull] (-1 = unknown) at least [PSI_FULL] under 2 x the floor. fix/duo-kgsl-trigger (the samples
+     * of a test build, else -1): the kgsl total up [gpuRiseKb] over [gpuRiseMs] ([GpuRise]) at least [GPU_RISE_KB] within
+     * [GPU_RISE_MS], or a 'some' stall [psiSomeMsPerS] ([Stall]) at least [PSI_SOME_MS_PER_S], either under [RISE_BELOW_X] x the floor
      */
     fun criticalWhy(availKb: Long, swapFreeKb: Long, totalMb: Long, warnAgoMs: Long, gameUp: Boolean, inWorld: Boolean, loading: Boolean,
-                    away: Boolean, dropKb: Long = -1L, psiFull: Double = -1.0): String? {
+                    away: Boolean, dropKb: Long = -1L, psiFull: Double = -1.0, gpuRiseKb: Long = -1L, gpuRiseMs: Long = -1L,
+                    psiSomeMsPerS: Double = -1.0): String? {
         if (!gameUp || !inWorld || loading || away) return null
         if (totalMb <= 0 || availKb < 0) return null                   // the swap: [passCapKib]
         val floor = PageOut.floorMb(totalMb)
@@ -253,9 +259,114 @@ object GamePageOut {
                 "drop: free fell ${MemWatch.mb(dropKb)} MB in ${DROP_MS / 1000} s to ${MemWatch.mb(availKb)} MB"
             early && psiFull >= PSI_FULL && availKb < floor * 2 * 1024 ->
                 "psi full ${"%.2f".format(java.util.Locale.US, psiFull)}, free ${MemWatch.mb(availKb)} MB"
+            early && gpuRiseKb >= GPU_RISE_KB && gpuRiseMs in 0..GPU_RISE_MS && availKb < floor * RISE_BELOW_X * 1024 ->
+                "gpu rise +${MemWatch.mb(gpuRiseKb)} MB in ${(gpuRiseMs + 500) / 1000} s, free ${MemWatch.mb(availKb)} MB"
+            early && psiSomeMsPerS >= PSI_SOME_MS_PER_S && availKb < floor * RISE_BELOW_X * 1024 ->
+                "psi some ${Math.round(psiSomeMsPerS)} ms/s, free ${MemWatch.mb(availKb)} MB"
             else -> null
         }
     }
+
+    /**
+     * fix/duo-kgsl-trigger. THE OWNER, 2026-12-03, after the Retroid Pocket Duo's Ironforge low-memory kill: "we really need to build a
+     * fix for that. its a critical stopper" and "in game settings are probably not going to be a long term fix. you need to get
+     * creative and pioneer this". Test build 1562 fixed the game pass itself (it never ran: Android's linker64 in front of Wine); on
+     * 1562 / 1563 the Duo holds ~1.1 - 1.3 GB free in Ironforge, but its graphics memory (kgsl) climbs 1.37 -> ~2.0 GB and the game
+     * runs ~20 fps with many 50 ms+ hitches. In its logs kgsl jumps (1366 -> 2007 MB within 5 s) SHORTLY BEFORE free memory collapses,
+     * and [criticalWhy] only looked at free memory, the warning, a 30 s fall and psi full avg10 (a 10 s average, read only under 2 x
+     * the floor): the kill came faster than any of them. So in a TEST BUILD on the 8 GB class ([sampleFor]), in the world with no
+     * loading screen, MemWatch's own kgsl reader (MemWatch.gpuBytesNow, one file) and /proc/pressure/memory's stall counters
+     * (MemWatch.psiTextNow, the "total=" microseconds) are sampled every [SAMPLE_MS] into two small rings, and a world pass also starts:
+     *  - GPU RISE: the kgsl total up at least [GPU_RISE_KB] within [GPU_RISE_MS] ([GpuRise]) with free memory under [RISE_BELOW_X] x
+     *    the helpers' trigger (2217 MB on the Duo) - "gpu rise +641 MB in 5 s, free 1900 MB";
+     *  - STALL: the kernel's 'some' memory stall at least [PSI_SOME_MS_PER_S] ms a second over the last [PSI_WINDOW_MS] ([Stall]: the
+     *    counters' delta, not a 10 s average) under the same mark - "psi some 140 ms/s, free 1500 MB".
+     * Nothing else changes: still cold-only, the world pass's cap sized to the swap ([passCapKib]), the same limiter ([worldGo]: at
+     * most once per [WORLD_EVERY_MS], backing off to [WORLD_MAX_EVERY_MS]), never a second pass while one runs, never on a loading
+     * screen; a rise answered by a pass starts its window again ([GpuRise.restart]). Release builds and the 12 / 16 GB devices: no
+     * sample, so both inputs stay -1 and neither branch can fire.
+     */
+    const val SAMPLE_MS = 2_000L
+    /** MemWatch's 1 s tick jitters: a sample is due this much early, so it is every second tick, never every third */
+    const val SAMPLE_SLACK_MS = 250L
+    const val GPU_RISE_KB = 150L * 1024
+    const val GPU_RISE_MS = 20_000L
+    const val RISE_BELOW_X = 3L
+    const val PSI_SOME_MS_PER_S = 100.0
+    const val PSI_WINDOW_MS = 4_000L
+    /** the stall window's give: samples up to [PSI_WINDOW_MS] + this old are kept, and a rate needs at least [PSI_WINDOW_MS] - this */
+    const val PSI_SLACK_MS = 1_000L
+    /** the 5 s line's "stall ..." part only while the samples are this fresh */
+    const val STALL_FRESH_MS = 6_000L
+
+    /** the 2 s world sample runs on a device of [totalMb] in a [testBuild] (pure): the 8 GB class only (under [ON_BELOW_MB]) */
+    fun sampleFor(totalMb: Long, testBuild: Boolean): Boolean = testBuild && totalMb in 1 until ON_BELOW_MB
+
+    /** a sample is due at [nowMs], the last at [lastMs] (0 = none) (pure) */
+    fun sampleDue(nowMs: Long, lastMs: Long): Boolean = lastMs <= 0L || nowMs < lastMs || nowMs - lastMs >= SAMPLE_MS - SAMPLE_SLACK_MS
+
+    /**
+     * THE GRAPHICS MEMORY'S RISE over the last [GPU_RISE_MS] (pure): the newest kgsl total less the lowest earlier one in the window,
+     * and the time between them; null = fewer than two samples or no rise
+     */
+    class GpuRise {
+        data class Rise(val kb: Long, val ms: Long)
+        private val at = ArrayDeque<Pair<Long, Long>>()
+        fun add(nowMs: Long, kb: Long) {
+            if (kb < 0) return
+            at.addLast(nowMs to kb)
+            while (at.size > 1 && nowMs - at.first().first > GPU_RISE_MS) at.removeFirst()
+        }
+        fun rise(): Rise? {
+            if (at.size < 2) return null
+            val last = at.last()
+            val low = at.take(at.size - 1).minByOrNull { it.second } ?: return null
+            val kb = last.second - low.second
+            return if (kb <= 0) null else Rise(kb, last.first - low.first)
+        }
+        /** a pass answered the rise: the newest sample is the window's new start */
+        fun restart() { val l = at.lastOrNull() ?: return; at.clear(); at.addLast(l) }
+        fun reset() = at.clear()
+    }
+
+    /**
+     * THE KERNEL'S MEMORY STALL TIME (pure): /proc/pressure/memory's 'some' and 'full' totals (microseconds since boot) a sample, and
+     * their rise over the last [PSI_WINDOW_MS] as ms of stall per second (us per ms = ms per s); -1 = less than a window's view yet,
+     * the counter unknown, or gone backwards (the window starts again)
+     */
+    class Stall {
+        private data class S(val t: Long, val some: Long, val full: Long)
+        private val at = ArrayDeque<S>()
+        fun add(nowMs: Long, someUs: Long, fullUs: Long) {
+            if (someUs < 0) return
+            val l = at.lastOrNull()
+            if (l != null && (someUs < l.some || (fullUs >= 0 && l.full >= 0 && fullUs < l.full))) at.clear()
+            at.addLast(S(nowMs, someUs, fullUs))
+            while (at.size > 1 && nowMs - at.first().t > PSI_WINDOW_MS + PSI_SLACK_MS) at.removeFirst()
+        }
+        private fun rate(v: (S) -> Long): Double {
+            if (at.size < 2) return -1.0
+            val a = at.first(); val b = at.last()
+            val dt = b.t - a.t
+            if (dt < PSI_WINDOW_MS - PSI_SLACK_MS) return -1.0
+            if (v(a) < 0 || v(b) < 0) return -1.0
+            return (v(b) - v(a)).toDouble() / dt
+        }
+        fun someMsPerS(): Double = rate { it.some }
+        fun fullMsPerS(): Double = rate { it.full }
+        fun reset() = at.clear()
+    }
+
+    /** the 5 s line's part: "stall some 120 full 40 ms/s" ("full ?" without a full counter); "" = no rate (pure) */
+    fun stallWords(someMsPerS: Double, fullMsPerS: Double): String {
+        if (someMsPerS < 0) return ""
+        val full = if (fullMsPerS < 0) "?" else Math.round(fullMsPerS).toString()
+        return "stall some ${Math.round(someMsPerS)} full $full ms/s"
+    }
+
+    /** a world pass starts now (pure): a reason [why] and the world limiter [limit] due at [nowMs] - every reason, the new ones too,
+     *  waits for the same minimum gap and back-off */
+    fun worldGo(why: String?, limit: PageOut.Limiter, nowMs: Long): Boolean = why != null && limit.due(nowMs)
 
     /** the "full avg10" of a "psi some 2.10 full 0.40" note (MemWatch.psiNote), -1 = none (pure) */
     fun psiFullOf(note: String): Double = note.substringAfter(" full ", "").trim().substringBefore(' ').toDoubleOrNull() ?: -1.0
@@ -471,6 +582,15 @@ object GamePageOut {
     private var diagWords = ""
     /** why [thread] found none */
     private var threadWhy = ""
+    // fix/duo-kgsl-trigger: the 2 s world sample (test builds, the 8 GB class; [sampleFor])
+    private val gpuRise = GpuRise()
+    private val stall = Stall()
+    private var sampleAt = 0L
+    @Volatile private var stallAt = 0L
+    @Volatile private var someNow = -1.0
+    @Volatile private var fullNow = -1.0
+    /** a test build (the tests' seam) */
+    @Volatile internal var testBuild: () -> Boolean = { runCatching { ThirdPartyAddons.testBuild() }.getOrDefault(false) }
     /** past the login screen (the one app's NativeLogin; the tests' seam) */
     @Volatile internal var signedIn: () -> Boolean = { NativeLogin.pastLogin }
 
@@ -543,6 +663,29 @@ object GamePageOut {
         runCatching { DiagLog.event("memory", l.take(600)) }
     }
 
+    /** one 2 s world sample when due: the kgsl total and the stall counters into their rings; the pressure file's text read now
+     *  (null = none read this tick), so the tick's psi full needs no second read */
+    private fun sampleWorld(now: Long): String? {
+        if (!sampleDue(now, sampleAt)) return null
+        sampleAt = now
+        MemWatch.gpuBytesNow(now)?.let { gpuRise.add(now, it / 1024) }
+        val t = MemWatch.psiTextNow()
+        t?.let { MemWatch.psiTotals(it) }?.let { (some, full) -> stall.add(now, some, full) }
+        someNow = stall.someMsPerS(); fullNow = stall.fullMsPerS(); stallAt = now
+        return t
+    }
+
+    private fun sampleReset() {
+        gpuRise.reset(); stall.reset(); sampleAt = 0L; stallAt = 0L; someNow = -1.0; fullNow = -1.0
+    }
+
+    /** MemWatch's 5 s line's part ([stallWords]) while the world sample runs ([STALL_FRESH_MS]), else "" */
+    fun stallPart(nowMs: Long): String {
+        val at = stallAt
+        if (at == 0L || nowMs - at > STALL_FRESH_MS) return ""
+        return stallWords(someNow, fullNow)
+    }
+
     private fun swapUsed(): Long = PageOut.swapUsedKb(readLines(File("/proc/meminfo")) ?: emptyList())
 
     /** MemWatch's 1 s sample with Compress idle memory on and the preload armed ([dir]): a pass when one is due */
@@ -554,7 +697,14 @@ object GamePageOut {
             charselectSkipNoted = false; worldSkipNotedAt = 0L
             drop.reset(); waitKey = ""; waitWords = ""; waitSince = 0L; waitLines = 0; charselectSummaryNoted = false; worldWaitNotedAt = 0L
             pidWhy = "no game client process of ours yet"; diagPid = 0; diagWords = ""; threadWhy = ""
+            sampleReset()
         }
+        // fix/duo-kgsl-trigger: the 2 s world sample, before the pass / silence checks (the line's stall numbers keep coming during a
+        // pass); only in the world with no loading screen, in a test build on the 8 GB class - anywhere else the rings start again
+        val sampling = started != 0L && GameLife.worldNow && !GameLife.loadingNow && !GameLife.awayNow &&
+            sampleFor(DeviceTier.totalMb, runCatching { testBuild() }.getOrDefault(false))
+        val psiText = if (sampling) runCatching { sampleWorld(SystemClock.uptimeMillis()) }.getOrNull()
+            else { if (sampleAt != 0L) sampleReset(); null }
         if (silent || pass != null || started == 0L) return
         val gameUp = runCatching { LauncherHooks.gameUp() }.getOrDefault(false)
         if (!gameUp) return
@@ -597,10 +747,14 @@ object GamePageOut {
         drop.add(now, s.availKb)
         val floor = PageOut.floorMb(DeviceTier.totalMb)
         // the kernel's pressure only near the edge (one small read; MemWatch's own, which stops after one failure)
-        val psiFull = if (s.availKb in 0 until floor * 2 * 1024) runCatching { psiFullOf(MemWatch.psiNow()) }.getOrDefault(-1.0) else -1.0
+        val psiFull = if (s.availKb !in 0 until floor * 2 * 1024) -1.0
+            else if (psiText != null) psiFullOf(MemWatch.psiNote(psiText))          // fix/duo-kgsl-trigger: this tick's sample read it
+            else runCatching { psiFullOf(MemWatch.psiNow()) }.getOrDefault(-1.0)
+        // fix/duo-kgsl-trigger: the graphics memory's rise and the stall time (both -1 without the test build's sample)
+        val rise = if (sampling) gpuRise.rise() else null
         val why = criticalWhy(s.availKb, s.swapFreeKb, DeviceTier.totalMb, warnAgoMs, gameUp, inWorld, GameLife.loadingNow, GameLife.awayNow,
-            drop.fallKb(), psiFull) ?: return
-        if (!worldLimit.due(now)) return
+            drop.fallKb(), psiFull, rise?.kb ?: -1L, rise?.ms ?: -1L, if (sampling) stall.someMsPerS() else -1.0) ?: return
+        if (!worldGo(why, worldLimit, now)) return                     // every reason waits for the same gap and back-off
         val cap = passCapKib(Phase.WORLD, s.swapFreeKb)
         if (cap == null) {                                              // the zram nearly full: said at most once a minute
             if (worldSkipNotedAt == 0L || now - worldSkipNotedAt >= 60_000L) { worldSkipNotedAt = now; skipped++; noteSkip(Phase.WORLD, why, s.swapFreeKb) }
@@ -610,6 +764,7 @@ object GamePageOut {
         if (p <= 0) { noteWorldWait(why, pidWhy, now); return }
         val tid = thread(p)
         if (tid <= 0) { noteWorldWait(why, threadWhy, now); return }
+        gpuRise.restart()                                               // fix/duo-kgsl-trigger: this rise is answered
         start(Phase.WORLD, why, cap, p, tid, h, dir)
     }
 
