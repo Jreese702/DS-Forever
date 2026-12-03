@@ -105,9 +105,10 @@ class BottomAnchorTest {
         assertTrue("looked at with the bottom window", t.substringAfter("private fun twoScreens(").substringBefore("if (pick?.activity == true)").contains("anchorSoon("))
         assertTrue("and at a keep-top loss", t.substringAfter("private fun padNote(top: Boolean) {").substringBefore("private fun keepTopState(").contains("anchorSoon(\"keep top: the top went\")"))
         assertTrue("our own activity's close", t.substringAfter("override fun hostHeld(").substringBefore("private fun heldUp()").contains("anchorHeld(on,"))
-        assertTrue("the Thor: padOff first", t.substringAfter("private fun anchorSoon(why: String, start: Boolean = true) {").trimStart().startsWith("if (padOff || !gameOn) return"))
-        assertTrue("the Thor: padOff first", t.substringAfter("private fun anchorLook(why: String, start: Boolean) {").trimStart().startsWith("if (padOff) return"))
-        assertTrue("the decision is the pure one", t.contains("BottomAnchor.decide(st, anchorStarts, anchorGameStarts, now, startLook = start)"))
+        assertTrue("the Thor: padOff first", t.substringAfter("private fun anchorSoon(why: String, ms: Long = BottomAnchor.LOOK_MS) {").trimStart().startsWith("if (padOff || !gameOn) return"))
+        assertTrue("the Thor: padOff first", t.substringAfter("private fun anchorLook(why: String) {").trimStart().startsWith("if (padOff) return"))
+        assertTrue("the Thor: padOff first", t.substringAfter("private fun anchorDisarmCheck(why: String) {").trimStart().startsWith("if (padOff || !gameOn || !anchorArmed) return"))
+        assertTrue("the decision is the pure one", t.contains("BottomAnchor.decide(st, anchorStarts, anchorGameStarts, now, anchorWantedSince)"))
         assertTrue("the start is on the bottom window's display",
             t.substringAfter("private fun anchorStart(").contains("ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle())"))
         assertTrue("the controller back right after the start",
@@ -159,31 +160,119 @@ class BottomAnchorTest {
         assertEquals("the Thor first, whatever the screens do", "the Thor", BottomAnchor.notWanted(play.copy(thor = true, awake = false, bottomOn = false)))
     }
 
-    @Test fun aDisplayEventsLookNeverStartsIt() {
-        val v = BottomAnchor.decide(play, emptyList(), 0, 100_000L, startLook = false)
-        assertEquals(Step.NONE, v.step); assertFalse("no refusal logged for a display event", v.refusal)
-        assertEquals("one up stays", Step.NONE, BottomAnchor.decide(up, emptyList(), 0, 100_000L, startLook = false).step)
-        assertEquals("one up is still finished when the display goes", Step.FINISH,
-            BottomAnchor.decide(up.copy(bottomOn = false), emptyList(), 0, 100_000L, startLook = false).step)
-        assertEquals("one on another display is still finished", Step.FINISH,
-            BottomAnchor.decide(up.copy(bottomDisplay = 3), emptyList(), 0, 100_000L, startLook = false).step)
+    // ---- ROUND 2 (the review of c87f37206): one decision on every event; only the lid / the sleep disarm; the settle brings it back
+
+    @Test fun everyLookIsTheSameDecision() {
+        // no "display event" look any more: a look with everything in place starts it, whoever asked
+        assertFalse("no start flag on the look", screen.contains("anchorLookStart"))
+        assertFalse(screen.contains("start = false"))
+        assertTrue("the look runs the one decision", screen.contains("private val anchorLookRun = Runnable { anchorLook(anchorWhy) }"))
+        // and a display gone / OFF can only ever finish it (the hard conditions come first)
+        assertEquals(BottomAnchor.Verdict(Step.FINISH, "the bottom display is off or gone"), d(up.copy(bottomOn = false)))
+        assertEquals(BottomAnchor.Verdict(Step.NONE, "the bottom display is off or gone"), d(play.copy(bottomOn = false)))
+        assertEquals(BottomAnchor.Verdict(Step.NONE, "no bottom window on another display"), d(play.copy(bottomDisplay = null)))
     }
 
-    @Test fun disarmedAfterTheLidUntilTheGameIsUpAgain() {
-        val slept = play.copy(armed = false)
-        assertEquals(Step.NONE, d(slept).step); assertTrue(d(slept).refusal)
-        assertEquals("an anchor up while disarmed is not finished for it", Step.NONE, d(slept.copy(anchorDisplay = 2)).step)
-        assertEquals("armed again, the screen on, the bottom display ON: started", Step.START, d(slept.copy(armed = true)).step)
-        assertEquals("armed but the bottom display still off: nothing", Step.NONE, d(play.copy(bottomOn = false)).step)
+    /** finding 1: single screen mode switched off during a game - the two-screen look starts it again */
+    @Test fun oneScreenOffBringsItBack() {
+        assertEquals(Step.FINISH, d(up.copy(single = true)).step)
+        val twoAgain = play.copy(single = false)
+        assertEquals("the look after the switch starts it", Step.START, d(twoAgain).step)
+        val sw = screen.substringAfter("internal fun toggleSingle(").substringBefore("private val keysPaused")
+        assertTrue("finished at the switch, then the screens looked at", sw.indexOf("anchorFinish(\"one screen") in 0 until sw.indexOf("update()"))
+        assertTrue("twoScreens looks (no start flag)", screen.substringAfter("private fun twoScreens(").substringBefore("if (pick?.activity == true)")
+            .contains("anchorSoon(\"the bottom window looked at\")"))
+    }
+
+    /** finding 2: the Presentation lost mid-game and reopened, or the bottom display back with a new id */
+    @Test fun thePresentationLostOrANewDisplayIdBringsItBack() {
+        // lost: no bottom window - finished; reopened on the same display - started again (still armed: no lid)
+        assertEquals(Step.FINISH, d(up.copy(bottomDisplay = null, bottomShown = false)).step)
+        assertEquals(Step.START, d(play).step)
+        // reopened before the look: the anchor kept
+        assertEquals(Step.NONE, d(up).step)
+        // a new id: the old one finished AND a look asked again, which starts it on the new display
+        val moved = d(up.copy(bottomDisplay = 5))
+        assertEquals(Step.FINISH, moved.step); assertEquals(BottomAnchor.LOOK_MS, moved.lookAgainMs)
+        assertEquals(Step.START, d(play.copy(bottomDisplay = 5)).step)
+        assertEquals("display 5", d(play.copy(bottomDisplay = 5)).why)
+        // the wiring: lost() looks, and a verdict's look-again is posted after the finish
+        assertTrue(screen.substringAfter("internal fun lost(").substringBefore("private val cancels").contains("anchorSoon(\"the bottom window lost\")"))
+        val look = screen.substringAfter("private fun anchorLook(why: String) {").substringBefore("private fun anchorStart(")
+        assertTrue(look.contains("if (v.lookAgainMs > 0L) anchorSoon(why, v.lookAgainMs)"))
+        assertTrue("after the finish (which drops a pending look)", look.indexOf("anchorFinish(v.why)") < look.indexOf("v.lookAgainMs > 0L"))
+    }
+
+    /** finding 3: only the lid / the sleep disarm - never a pause without a leave hint with the screen on (a call, an alarm, a notification) */
+    @Test fun onlyTheLidOrTheSleepDisarms() {
+        assertFalse("another app over us, the screen on, the bottom display ON", BottomAnchor.disarms(awake = true, hidden = true, bottomOn = true))
+        assertFalse("the Presentation's display gone in play (not away): never disarmed", BottomAnchor.disarms(awake = true, hidden = false, bottomOn = false))
+        assertTrue("the screen off", BottomAnchor.disarms(awake = false, hidden = true, bottomOn = true))
+        assertTrue("the screen off in play", BottomAnchor.disarms(awake = false, hidden = false, bottomOn = true))
+        assertTrue("the bottom display OFF / gone while away (the lid)", BottomAnchor.disarms(awake = true, hidden = true, bottomOn = false))
+        // the hide no longer reads the leave hint for it; the display listener checks while away (update() does nothing then)
+        val hide = screen.substringAfter("fun hide(park: Boolean = true) {").substringBefore("val w = shown ?: return")
+        assertFalse(hide.contains("anchorArmed = leaveHint"))
+        assertTrue(hide.contains("anchorDisarmCheck(\"the launcher went to the background\")"))
+        val listener = screen.substringAfter("private val listener = object : DisplayManager.DisplayListener {").substringBefore("private val displaySettle")
+        assertTrue(listener.substringAfter("onDisplayRemoved(").substringBefore("override fun").contains("anchorDisarmCheck("))
+        assertTrue("a state change, once settled", screen.contains("private val displaySettle: Runnable = Runnable { anchorDisarmCheck(\"a display changed\"); update() }"))
+        assertTrue("the only other writes: the attach, a top loss with the screen on, a settled start",
+            Regex("""(?<!var )anchorArmed = (true|false)""").findAll(screen).count() == 4)
+        assertTrue(screen.contains("if (awakeNow()) anchorArmed = true"))
+        assertTrue(screen.contains("BottomAnchor.Step.START -> { anchorArmed = true;"))
+    }
+
+    /** the lid's reopen (DuoLidLifecycleTest: nothing started through the close and the reopen): back by itself after the settle */
+    @Test fun afterTheLidItSettlesThenComesBack() {
+        val lid = play.copy(armed = false)
+        val t0 = 100_000L
+        val first = BottomAnchor.decide(lid, emptyList(), 0, t0, BottomAnchor.wantedSince(0L, true, t0))
+        assertEquals(Step.NONE, first.step); assertTrue(first.refusal)
+        assertEquals("looks again for the whole settle", BottomAnchor.RETURN_SETTLE_MS, first.lookAgainMs)
+        val mid = t0 + 2_000L
+        assertEquals(BottomAnchor.RETURN_SETTLE_MS - 2_000L, BottomAnchor.decide(lid, emptyList(), 0, mid, BottomAnchor.wantedSince(t0, true, mid)).lookAgainMs)
+        val done = t0 + BottomAnchor.RETURN_SETTLE_MS
+        assertEquals(Step.START, BottomAnchor.decide(lid, emptyList(), 0, done, BottomAnchor.wantedSince(t0, true, done)).step)
+        // a break in the hard conditions starts the settle over
+        assertEquals(0L, BottomAnchor.wantedSince(t0, false, mid))
+        assertEquals(mid, BottomAnchor.wantedSince(0L, true, mid))
+        assertEquals("never with nothing wanted yet", BottomAnchor.RETURN_SETTLE_MS, BottomAnchor.settleLeft(0L, done))
+        // the hard conditions still come first while disarmed
+        for (s in listOf(lid.copy(awake = false), lid.copy(bottomOn = false), lid.copy(bottomShown = false), lid.copy(single = true), lid.copy(thor = true)))
+            assertEquals(Step.NONE, BottomAnchor.decide(s, emptyList(), 0, done + 60_000L, t0).step)
+        assertEquals("an anchor up while disarmed is kept", Step.NONE, d(lid.copy(anchorDisplay = 2)).step)
+        assertEquals("armed: at once", Step.START, d(play).step)
+        // the settle is longer than the lid test's whole reopen (its asserts come within ~1.5 s of the launcher's resume)
+        assertTrue(BottomAnchor.RETURN_SETTLE_MS >= 3 * BottomAnchor.LOOK_MS)
+    }
+
+    /** finding 4: no start flag that a later look could inherit (the look has none) */
+    @Test fun noStaleStartFlag() {
+        val fin = screen.substringAfter("private fun anchorFinish(why: String) {").substringBefore("internal fun anchorAdopt(")
+        assertTrue(fin.contains("main.removeCallbacks(anchorLookRun)"))
+        assertFalse(screen.contains("anchorLookStart"))
+        assertFalse("the pure look has no start flag either", BottomAnchor::class.java.methods.any { m -> m.name == "decide" && m.parameterTypes.any { it == java.lang.Boolean.TYPE } })
+    }
+
+    /** finding 5: the give-back respects the screen and the bottom display, and a hide cancels a delayed one */
+    @Test fun theGiveBackNeverInTheLidAndAHideCancelsIt() {
+        assertFalse("the screen off", BottomAnchor.giveBack(up.copy(awake = false), true))
+        assertFalse("the bottom display off / gone", BottomAnchor.giveBack(up.copy(bottomOn = false), true))
+        assertTrue(BottomAnchor.giveBack(up, true))
+        val hide = screen.substringAfter("fun hide(park: Boolean = true) {").substringBefore("val w = shown ?: return")
+        assertTrue(hide.contains("main.removeCallbacks(anchorBackRun); main.removeCallbacks(anchorHeldBackRun); anchorBackLater = false"))
+        assertTrue("a hide drops a pending look", hide.contains("main.removeCallbacks(anchorLookRun)"))
+        val gb = screen.substringAfter("private fun anchorGiveBack(").substringBefore("// ---- TWO SCREENS")
+        assertTrue(gb.contains("main.postDelayed(anchorBackRun, PadFocus.MOVE_GAP_MS)"))
+        assertTrue(screen.substringAfter("internal fun anchorHeld(").substringBefore("private fun anchorGiveBack(").contains("main.postDelayed(anchorHeldBackRun, PadFocus.MOVE_GAP_MS)"))
     }
 
     @Test fun theScreenWiresTheLidRules() {
-        // the display listener's look (twoScreens) never starts; the return starts only after the player's own leave
-        assertTrue(screen.contains("anchorSoon(\"the bottom window looked at\", start = false)"))
-        assertTrue(screen.contains("if (!wasHidden) anchorArmed = leaveHint && interactive else if (!interactive) anchorArmed = false"))
-        assertTrue("armed at the game screen's attach", screen.contains("anchorArmed = true; anchorSoon(\"the game screen up\")"))
+        assertTrue("armed at the game screen's attach", screen.contains("anchorArmed = true; anchorWantedSince = 0L; anchorSoon(\"the game screen up\")"))
         assertTrue("the state reads the screen and the bottom display", screen.contains("awake = awakeNow(), bottomOn = bottomOnNow(w?.displayId), armed = anchorArmed"))
-        assertTrue("a hide drops a pending look", screen.contains("main.removeCallbacks(anchorLookRun); anchorLookStart = false"))
         assertTrue("ON only", screen.contains("d.isValid && d.state == Display.STATE_ON"))
+        assertTrue("the settle counts looks in a row", screen.contains("anchorWantedSince = BottomAnchor.wantedSince(anchorWantedSince, BottomAnchor.notWanted(st) == null, now)"))
+        assertTrue("a hide starts the settle over", screen.substringAfter("fun hide(park: Boolean = true) {").substringBefore("val w = shown ?: return").contains("anchorWantedSince = 0L"))
     }
 }

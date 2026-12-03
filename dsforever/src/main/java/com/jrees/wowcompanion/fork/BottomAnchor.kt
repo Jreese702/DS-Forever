@@ -40,18 +40,29 @@ package com.jrees.wowcompanion.fork
  * [START_GUARD_MS], [GAME_MAX] a game: then none again until the next game. A device whose launcher pauses at the anchor's start (no
  * multi-resume: [pausedByStart]) never gets one again this run. Pure: [BottomAnchorTest] drives it.
  *
- * THE LID AND THE SLEEP (the int/1568 regression, DuoLidLifecycleTest): the launcher's return after the lid / the screen off went
- * show -> update -> twoScreens -> a look that STARTED the anchor - an activity start at the lid's reopen. Now: never while the screen
- * is off ([State.awake]) or the bottom window's display is gone or not ON ([State.bottomOn]); a look from a display event (removed /
- * added / changed: twoScreens) only keeps or finishes ([decide]'s startLook false); and a hide that was not the player's own leave
- * (no leave hint: the lid, the sleep, another app over us) disarms it ([State.armed]) until the game is up again - the game screen's
- * attach, or a top loss while the game runs and shows (Android taking the top from the game: the danger the anchor is for).
+ * ONE DECISION, EVERY EVENT (round 2 of the int/1568 regression, the review of c87f37206): the anchor's whole rule is [decide], looked at
+ * ([DsForeverScreen].anchorSoon, coalesced [LOOK_MS]) on every event that can change it - the game screen's attach, the return, every
+ * bottom-window look (twoScreens: display added / removed / changed, the single screen switch, the watchdog's reopen), the bottom window
+ * lost, a top loss in play, our own bottom activity's close - and again by itself when a verdict asks for it ([Verdict.lookAgainMs]: a
+ * finish on the wrong display, the settle below). A START needs every hard condition of [notWanted] - never the Thor, never single
+ * screen mode, never the screen off ([State.awake]), never a bottom display that is gone or not ON ([State.bottomOn]), never without
+ * the bottom Presentation shown - so a display removed / turned off can only ever FINISH it. Whatever took it down (one screen off,
+ * the Presentation lost and reopened, a new display id, Home / Recents, a call / a notification / an alarm over us), the next look
+ * with the game up brings it back.
+ *
+ * THE LID AND THE SLEEP (DuoLidLifecycleTest: no activity started at all through the lid's close AND its reopen): the only arm flag
+ * ([State.armed]). It is cleared ([disarms]) when the screen goes off (PowerManager.isInteractive false) or, while the launcher is away,
+ * when the bottom window's display goes OFF or is removed - the lid / the sleep, never the player's leave or another app over us. A
+ * disarmed anchor comes back by itself once the hard conditions have held [RETURN_SETTLE_MS] in a row (the panels settled after the
+ * lid: [settleLeft], the look asks again for the rest), or at once at a top loss in play with the screen on (Android taking the top
+ * from the game: the danger the anchor is for) or the next game screen's attach. The give-back ([giveBack]) needs the screen on and the
+ * bottom display ON too, and a hide cancels a delayed one.
  */
 object BottomAnchor {
     enum class Step { NONE, START, FINISH }
 
     /** a decision and its reason (mem.txt); [refusal] = wanted but not started now */
-    data class Verdict(val step: Step, val why: String, val refusal: Boolean = false)
+    data class Verdict(val step: Step, val why: String, val refusal: Boolean = false, val lookAgainMs: Long = 0L)
 
     /** the look after the game screen's attach (and every other look: coalesced) */
     const val LOOK_MS = 750L
@@ -66,6 +77,9 @@ object BottomAnchor {
     const val PAUSE_AT_START_MS = 1_000L
     /** onTopResumedActivityChanged (Android 10, API 29): without it the anchor's top could never be given back */
     const val MIN_SDK = 29
+    /** disarmed (the lid / the sleep): the screens and the bottom Presentation hold this long in a row before the anchor comes back by
+     *  itself (DuoLidLifecycleTest: nothing started at the reopen itself) */
+    const val RETURN_SETTLE_MS = 5_000L
 
     data class State(
         val thor: Boolean,
@@ -98,7 +112,7 @@ object BottomAnchor {
         val awake: Boolean = true,
         /** the bottom window's display is listed and its state ON (not removed, not OFF by the lid / the sleep) */
         val bottomOn: Boolean = true,
-        /** a start may come: false after a hide that was not the player's leave, until the game is up again (attach / a top loss in play) */
+        /** false after the lid / the sleep ([disarms]) until the settle ([RETURN_SETTLE_MS]), a top loss in play or the next attach */
         val armed: Boolean = true,
     )
 
@@ -121,35 +135,49 @@ object BottomAnchor {
     }
 
     /**
-     * the look: FINISH an anchor that is not wanted (or sits on another display than the bottom window: the next look starts it on the
-     * right one); START one that is wanted and missing, unless our own activity / typing is on the bottom screen now (a new task goes on
-     * top: it would cover them), the run gave up, or the start guard is full ([recentStarts] elapsed ms, [gameStarts] this game).
-     * Never a START from a look that may not start ([startLook] false: a display event's) or while disarmed ([State.armed]) (pure)
+     * the look: FINISH an anchor that is not wanted (or sits on another display than the bottom window: looked at again [LOOK_MS] later,
+     * which starts it on the right one); START one that is wanted and missing, unless our own activity / typing is on the bottom screen now
+     * (a new task goes on top: it would cover them), the run gave up, or the start guard is full ([recentStarts] elapsed ms, [gameStarts]
+     * this game). Disarmed ([State.armed] false: after the lid / the sleep) it starts only once the hard conditions have held
+     * [RETURN_SETTLE_MS] since [wantedSince] (elapsed ms, 0 = not yet: [wantedSince]); before that it asks to look again (pure)
      */
-    fun decide(s: State, recentStarts: List<Long>, gameStarts: Int, now: Long, startLook: Boolean = true): Verdict {
+    fun decide(s: State, recentStarts: List<Long>, gameStarts: Int, now: Long, wantedSince: Long = 0L): Verdict {
         val no = notWanted(s)
         if (no != null) return if (s.anchorDisplay != null) Verdict(Step.FINISH, no) else Verdict(Step.NONE, no)
         if (s.anchorDisplay != null) return if (s.anchorDisplay == s.bottomDisplay) Verdict(Step.NONE, "up on display ${s.anchorDisplay}")
-            else Verdict(Step.FINISH, "on display ${s.anchorDisplay}, the bottom window on ${s.bottomDisplay}")
+            else Verdict(Step.FINISH, "on display ${s.anchorDisplay}, the bottom window on ${s.bottomDisplay}", lookAgainMs = LOOK_MS)
         return when {
-            !startLook -> Verdict(Step.NONE, "a display event never starts it")
-            !s.armed -> Verdict(Step.NONE, "waits for the game after the sleep / the lid", refusal = true)
             s.off -> Verdict(Step.NONE, "off for this run", refusal = true)
             s.ownActivityThere || s.keysPaused -> Verdict(Step.NONE, "our activity is on the bottom screen", refusal = true)
             s.typing -> Verdict(Step.NONE, "a field of ours types", refusal = true)
             gameStarts >= GAME_MAX -> Verdict(Step.NONE, "$gameStarts starts this game", refusal = true)
             !startAllowed(recentStarts, now) -> Verdict(Step.NONE, "$START_GUARD_N starts in ${START_GUARD_MS / 1000} s", refusal = true)
+            !s.armed && settleLeft(wantedSince, now) > 0L ->
+                Verdict(Step.NONE, "the screens settle after the lid / the sleep", refusal = true, lookAgainMs = settleLeft(wantedSince, now))
+            !s.armed -> Verdict(Step.START, "display ${s.bottomDisplay}, settled after the lid / the sleep")
             else -> Verdict(Step.START, "display ${s.bottomDisplay}")
         }
     }
+
+    /** since when the anchor is wanted ([notWanted] null) at every look in a row: [prev] kept, set [now] at the first, 0 when not (pure) */
+    fun wantedSince(prev: Long, wanted: Boolean, now: Long): Long = if (!wanted) 0L else if (prev > 0L) prev else now
+
+    /** the settle still to wait after the lid / the sleep ([since] 0 = not wanted yet: all of it) (pure) */
+    fun settleLeft(since: Long, now: Long): Long = if (since <= 0L) RETURN_SETTLE_MS else maxOf(0L, RETURN_SETTLE_MS - (now - since))
+
+    /** the lid / the sleep: the screen off ([awake] false) at any time, or the bottom window's display OFF / gone while the launcher is
+     *  away ([hidden]) - never the player's own leave, never another app over us (pure) */
+    fun disarms(awake: Boolean, hidden: Boolean, bottomOn: Boolean): Boolean = !awake || (hidden && !bottomOn)
 
     /** at most [START_GUARD_N] starts in [START_GUARD_MS] (pure) */
     fun startAllowed(recent: List<Long>, now: Long): Boolean = recent.count { now - it < START_GUARD_MS } < START_GUARD_N
 
     /** the controller back to the game (the anchor became the top resumed one, or right after its start): while the game runs and shows,
-     *  the launcher's activity still resumed, and nothing of ours holds the keys on purpose (pure) */
+     *  the launcher's activity still resumed, the screen on and the bottom display ON (never a move in the lid / the sleep), and nothing
+     *  of ours holds the keys on purpose (pure) */
     fun giveBack(s: State, resumed: Boolean): Boolean =
-        !s.thor && s.gameOn && s.running && !s.hidden && !s.finishing && resumed && !s.typing && !s.ownActivityThere && !s.keysPaused
+        !s.thor && s.gameOn && s.running && !s.hidden && !s.finishing && resumed && s.awake && s.bottomOn && !s.typing && !s.ownActivityThere &&
+            !s.keysPaused
 
     /** the launcher's pause / stop came [PAUSE_AT_START_MS] or sooner after an anchor start ([startAt] elapsed ms, 0 = none) (pure) */
     fun pausedByStart(startAt: Long, hideAt: Long): Boolean = startAt > 0L && hideAt >= startAt && hideAt - startAt <= PAUSE_AT_START_MS
