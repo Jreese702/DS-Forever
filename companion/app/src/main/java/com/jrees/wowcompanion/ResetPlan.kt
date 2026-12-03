@@ -40,8 +40,7 @@ package com.jrees.wowcompanion
  * APP PREFERENCES (SharedPreferences files)
  *  settings     SETTINGS lighterMode, lowMemGraphics, vramCap (#56), pageOut, homeMapFull, homeMapTerrain, indoorBuild, swapScreens, voiceTyping,
  *                        voiceLanguage (#477), minimapYd, minimapIndoorYd, worldMapFog, avoidDanger, chatDefaultInput, theme,
- *                        graphicsDriver (an opt-in test driver: back to Recommended), renderSize (back to the default 720p),
- *                        d3d12 (DirectX 12 (experimental), a test build's: back to Off)
+ *                        graphicsDriver (an opt-in test driver: back to Recommended), renderSize (back to the default 720p)
  *               NEVER    browserLogin, windowsId (+ windowsIdRan*), graphicsDriverRan, gameAccountAsk, gameAccountPick, gameAccountHandover (the sign-in), polestarGuide, polestarOffBoot,
  *                        questTracking* (Polestar), theme_custom (the player's own made theme: Classic comes back, the made one stays),
  *                        swapScreensFails, settingsTab, the migration marks
@@ -181,9 +180,7 @@ object ResetPlan {
             // 1561: and the Duo default's record, so a reset tries DD-Turnip again
             GraphicsDriver.KEY_DEFAULT_STATE,
             // 2026-11-27: the render size goes back to its default (720p) with the other settings
-            RenderSize.KEY,
-            // feat/city-cpu (test builds): DirectX 12 (experimental) goes back to Off with the other settings
-            GameApi.KEY),
+            RenderSize.KEY),
         exact("settings", null, "browserLogin", "windowsId", "windowsIdRan", "windowsIdRanAt", "windowsIdRanOk", GraphicsDriver.KEY_RAN,
             "gameAccountAsk", "gameAccountPick",
             "gameAccountHandover", "polestarGuide", "polestarOffBoot", "questTracking", "questTrackingSafePath", "questTrackingPolestar1112", "questTrailRetire1112",
