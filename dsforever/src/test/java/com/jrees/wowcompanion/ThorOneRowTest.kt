@@ -14,10 +14,10 @@ import org.junit.Test
 /**
  * feat/city-cpu, the coordinator's second message (2026-12-02):
  * - THE THOR'S ONE ROW (the owner: "having a city distinction doesn't have any noticable improvement. We can remove those options and
- *   add a comment to the code for thor"): one row of five everywhere, the same pair sent for the open world and cities; the Duo keeps two;
+ *   add a comment to the code for thor"): one row of six everywhere, the same pair sent for the open world and cities; the Duo keeps two;
  * - THE LEFTOVER PROFILE NOTICE (the owner's pick: "Yes, add it"): a place's or place kind's own profile named, "Use the default here"
  *   sent only on a fresh hub94 document with that notice; the add-on's refusals in words;
- * - the measure file's frame generation: the running game's (the quick menu's live change) said apart from the launch's; its spot.
+ * - frame generation in the running game (the quick menu's live change). fix/fsg-six-steps: the measure file is gone with Measure this spot.
  */
 class ThorOneRowTest {
     private val sent = ArrayList<List<Pair<String, Int>>>()
@@ -25,7 +25,6 @@ class ThorOneRowTest {
     @Before fun wire() {
         SmartGraphicsMenu.device = { Device.THOR }
         SmartGraphicsMenu.frames = { SmartGraphicsMenu.Frames(false, 2, 0) }
-        SmartGraphicsMenu.testOnly = { true }
         SmartGraphicsMenu.send = { c, _ -> sent += c; true }
     }
 
@@ -51,15 +50,15 @@ class ThorOneRowTest {
     }
 
     @Test fun theThorsMeasuredSteps() {
-        assertEquals(listOf(60 to 50, 60 to 60, 55 to 75, 50 to 90, 45 to 100),
+        assertEquals(listOf(60 to 50, 60 to 60, 55 to 75, 50 to 90, 50 to 95, 50 to 100),
             SmartPresets.steps(Device.THOR, false, Place.OPEN_WORLD).map { it.shownFps to it.floor })
-        assertEquals(listOf(120 to 60, 110 to 75, 100 to 90, 95 to 100, 90 to 100),
+        assertEquals(listOf(120 to 60, 110 to 75, 100 to 90, 95 to 90, 95 to 95, 95 to 100),
             SmartPresets.steps(Device.THOR, true, Place.OPEN_WORLD).map { it.shownFps to it.floor })
         for (fg in listOf(false, true)) {
             val s = SmartPresets.steps(Device.THOR, fg, Place.OPEN_WORLD)
             assertTrue("no floor under 50 %: no gain there (CPU-bound)", s.all { it.floor >= 50 })
-            assertTrue("Performance to Quality: fps never up", s.zipWithNext().all { (a, b) -> b.shownFps <= a.shownFps })
-            assertTrue("Performance to Quality: floor never down", s.zipWithNext().all { (a, b) -> b.floor >= a.floor })
+            assertTrue("Performance to Native: fps never up", s.zipWithNext().all { (a, b) -> b.shownFps <= a.shownFps })
+            assertTrue("Performance to Native: floor never down", s.zipWithNext().all { (a, b) -> b.floor >= a.floor })
         }
     }
 
@@ -123,37 +122,13 @@ class ThorOneRowTest {
         assertNull(SmartGraphicsMenu.refusal(SmartGraphicsMenu.Ack("default", true, null, 1)))
     }
 
-    // ---- frame generation in the running game; the measure file
+    // ---- frame generation in the running game
 
     @Test fun theQuickMenusLiveChange() {
         assertNull(FrameGen.live)
-        assertEquals(SmartGraphicsMenu.FG_LAUNCH, SmartGraphicsMenu.fgFrom())
         FrameGen.noteLive(true, 9)
         assertEquals(FrameGen.Applied(true, FrameGen.sanitizeMultiplier(9)), FrameGen.live)
-        assertEquals(SmartGraphicsMenu.FG_LIVE, SmartGraphicsMenu.fgFrom())
         FrameGen.noteLive(false, 3)
         assertEquals(FrameGen.OFF, FrameGen.live)
-    }
-
-    @Test fun theMeasureFileSaysItsSourceAndSpot() {
-        val r = SmartGraphicsMenu.parseMeasure(JSONObject("""{"type":"fsgm","ok":true,"pk":"city","sp":"map:84","fg":0,"rows":[]}"""))!!
-        assertEquals("city", r.place); assertEquals("map:84", r.spot)
-        val live = SmartGraphicsMenu.measureJson(r, "thor", "AYN Thor", SmartGraphicsMenu.Frames(false, 2, 0), "t", SmartGraphicsMenu.FG_LIVE)
-        assertEquals("live", live.getString("frameGenerationFrom")); assertEquals("map:84", live.getString("spot"))
-        assertEquals("city", live.getString("place"))
-        val atLaunch = SmartGraphicsMenu.measureJson(r, "thor", "AYN Thor", null, "t", SmartGraphicsMenu.FG_LAUNCH)
-        assertEquals("atLaunch", atLaunch.getString("frameGenerationFrom"))
-        val old = SmartGraphicsMenu.parseMeasure(JSONObject("""{"type":"fsgm","ok":true,"pk":"city","fg":0,"rows":[]}"""))!!
-        assertNull(old.spot)
-        assertFalse("an older Hub: no spot", SmartGraphicsMenu.measureJson(old, "thor", "m", null, "t").has("spot"))
-        // the start records where frame generation came from
-        FrameGen.noteLive(true, 2)
-        assertTrue(SmartGraphicsMenu.measure(true))
-        val dir = java.io.File(System.getProperty("java.io.tmpdir"), "fsgm-live-" + System.nanoTime())
-        SmartGraphicsMenu.measureDir = { dir }; SmartGraphicsMenu.log = { }
-        SmartGraphicsMenu.fileDevice = { "thor" }; SmartGraphicsMenu.model = { "AYN Thor" }
-        val f = SmartGraphicsMenu.onMeasure(JSONObject("""{"type":"fsgm","ok":true,"pk":"city","sp":"map:84","fg":1,"rows":[]}"""))!!
-        assertEquals("live", JSONObject(f.readText()).getString("frameGenerationFrom"))
-        dir.deleteRecursively()
     }
 }

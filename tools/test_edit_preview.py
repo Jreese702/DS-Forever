@@ -296,7 +296,7 @@ def part_c():
     import test_party_top as tpt
     HUB = tpt.HUB
     src = open(HUB, encoding="utf-8").read()
-    chk("C0. Hub hub79 and its note", re.search(r'local HV = "hub94"', src) is not None and "hub79 EDIT HOME'S TOP-SCREEN PREVIEW" in src)
+    chk("C0. Hub hub79 and its note", re.search(r'local HV = "hub95"', src) is not None and "hub79 EDIT HOME'S TOP-SCREEN PREVIEW" in src)
     L = lupa.LuaRuntime()
     L.execute(tpt.STUB)
     L.execute('''

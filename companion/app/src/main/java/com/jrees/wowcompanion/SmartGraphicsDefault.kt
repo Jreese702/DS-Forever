@@ -58,8 +58,7 @@ object SmartGraphicsDefault {
             if (!refused && now - at < WAIT_MS) return Act.WAIT
             sentAt = null; sentAck = null
         }
-        // feat/fsg-presets: never while Measure this spot holds smart mode off (the measurement puts it back itself)
-        if (d.cal != SmartGraphicsMenu.Cal.NONE || d.measuring > 0 || !live || fighting) return Act.WAIT
+        if (d.cal != SmartGraphicsMenu.Cal.NONE || !live || fighting) return Act.WAIT
         if (!send()) return Act.WAIT
         sentAt = now; sentAck = d.ack?.n
         return Act.SENT

@@ -15,9 +15,11 @@ import org.junit.Test
  * anything"; the pick: "1562 also logs every Smart Graphics press and the add-on's answer to mem.txt"):
  * - the host's send outcomes (CompanionHost.fsgSend) as ONE line each ([SmartGraphicsMenu.sendLine]);
  * - a press that never reaches the host's send: no host, no fresh document, the Hub too old / no leftover profile, the add-on holding
- *   the same pair already, not a test build;
+ *   the same pair already;
  * - the add-on's answers (one line per new n) and its state (one line per change, never more than one per 2 s);
  * - a document's own sync stays quiet (the heartbeat would fill mem.txt).
+ * fix/fsg-six-steps: Measure this spot gone; "no fresh document" says why (none yet / how old); the switch's press -> sent line
+ * (FsgSwitchTest has the rest).
  */
 class FsgPressLogTest {
     private val notes = ArrayList<String>()
@@ -26,7 +28,6 @@ class FsgPressLogTest {
     @Before fun wire() {
         SmartGraphicsMenu.device = { Device.DUO }
         SmartGraphicsMenu.frames = { SmartGraphicsMenu.Frames(false, 2, 0) }
-        SmartGraphicsMenu.testOnly = { true }
         SmartGraphicsMenu.memNote = { notes += it }
     }
 
@@ -41,8 +42,8 @@ class FsgPressLogTest {
         assertEquals("smart graphics: smart mode on queued (another batch)", M.sendLine("smart mode on", SmartGraphicsMenu.Sent.BUSY_QUEUED))
         assertEquals("smart graphics: smart mode on not sent (another batch)", M.sendLine("smart mode on", SmartGraphicsMenu.Sent.BUSY))
         assertEquals("smart graphics: smart mode on not sent (the screen is gone)", M.sendLine("smart mode on", SmartGraphicsMenu.Sent.GONE))
-        assertEquals("smart graphics: measure this spot not sent (no trusted geometry)", M.sendLine("measure this spot", SmartGraphicsMenu.Sent.FAILED, "no trusted geometry"))
-        assertEquals("smart graphics: measure stop not sent (the taps were not sent)", M.sendLine("measure stop", SmartGraphicsMenu.Sent.FAILED))
+        assertEquals("smart graphics: smart mode on not sent (no trusted geometry)", M.sendLine("smart mode on", SmartGraphicsMenu.Sent.FAILED, "no trusted geometry"))
+        assertEquals("smart graphics: smart mode off not sent (the taps were not sent)", M.sendLine("smart mode off", SmartGraphicsMenu.Sent.FAILED))
         M.note("x"); assertEquals(listOf("x"), notes)
         M.memNote = { error("no writer") }
         M.note("y")                                                       // never throws
@@ -55,7 +56,7 @@ class FsgPressLogTest {
         M.send = { _, w -> sent += w; true }
         // a pick without a fresh document
         assertFalse(M.pick(Place.CITY, 2, 1000L))
-        assertEquals("smart graphics: presets (city Balanced) not sent (no fresh document)", notes.last())
+        assertEquals("smart graphics: presets (city Balanced) not sent (no fresh document: none from the add-on yet, sent when it comes)", notes.last())
         assertFalse(M.useDefaultHere(1000L))
         assertEquals("smart graphics: use the default profile here not sent (no fresh document)", notes.last())
         // not installed
@@ -78,11 +79,10 @@ class FsgPressLogTest {
         assertEquals(listOf("smart graphics: presets (city Balanced) not sent (the add-on holds these already: open world 30 fps / 60 %, " +
             "city 30 fps / 50 %)"), notes)
         assertTrue(sent.isEmpty())
-        // a measurement outside a test build
-        M.testOnly = { false }
+        // the add-on's last document 50 s old: how old it is
         notes.clear()
-        assertFalse(M.measure(true))
-        assertEquals(listOf("smart graphics: measure this spot not sent (not a test build)"), notes)
+        assertFalse(M.pick(Place.CITY, 0, 4000L + 50_000L))
+        assertEquals(listOf("smart graphics: presets (city Performance) not sent (no fresh document: the add-on's last is 50 s old)"), notes)
     }
 
     @Test fun aDocumentsOwnSyncStaysQuiet() {
@@ -116,6 +116,9 @@ class FsgPressLogTest {
         val d = M.parse(j("""{"type":"fsg","i":1,"on":0,"rs":50,"pk":"city","ps":"type","pn":"City","pd":0}"""), 0L)!!
         assertEquals("smart graphics state: installed 1, on 0, rs 50 %, place city, profile type 'City'", M.stateLine(d))
         assertEquals("smart graphics state: installed 0, on 0, rs ?, place ?, profile ?", M.stateLine(M.parse(j("""{"type":"fsg","i":0}"""), 0L)!!))
+        // hub95: the place's own render scale beside the live one
+        assertEquals("smart graphics state: installed 1, on 0, rs 50 % (the place's own 100 %), place city, profile default",
+            M.stateLine(M.parse(j("""{"type":"fsg","i":1,"on":0,"rs":50,"prs":100,"pk":"city","ps":"default","pd":1}"""), 0L)!!))
         // the add-on holds the presets, so no sync line gets in the way
         val held = """"ot":30,"of":60,"ct":30,"cf":50"""
         M.onDoc(j("""{"type":"fsg","i":1,"on":0,"rs":50,"pk":"city","ps":"type","pn":"City","pd":0,$held}"""), 10_000L)
@@ -133,14 +136,17 @@ class FsgPressLogTest {
 
     @Test fun aSentPressIsTheHostsLineOnly() {
         val M = SmartGraphicsMenu
-        // the host's send writes its own line (CompanionHost.fsgSend); the menu adds nothing to a press that reached it
+        // the host's send writes its own line (CompanionHost.fsgSend); the switch adds its press -> sent time (fix/fsg-six-steps)
         M.send = { _, w -> sent += w; M.note(M.sendLine(w, SmartGraphicsMenu.Sent.SENT)); true }
+        M.clock = { 1050L }
         M.onDoc(j("""{"type":"fsg","i":1,"on":1,"ot":30,"of":60,"ct":30,"cf":50}"""), 1000L)
         notes.clear()
-        assertTrue(M.setMode(false))
-        assertEquals(listOf("smart graphics: smart mode off sent"), notes)
+        assertTrue(M.setMode(false, 1000L))
+        assertEquals(listOf("smart graphics: smart mode off sent", "smart graphics: smart mode off press -> sent 50 ms (taps ~1000 ms)"), notes)
         notes.clear()
         assertTrue(M.pick(Place.CITY, 0, 1100L))
-        assertEquals(listOf("smart graphics: presets (city Performance): open world 30 fps / 60 %, city 30 fps / 33 % sent"), notes)
+        // the switch just pressed Off: the step is held for when smart mode is on (one line says so)
+        assertEquals(listOf("smart graphics: presets (city Performance): open world 30 fps / 60 %, city 30 fps / 33 % sent",
+            "smart graphics: smart mode is off: the step is held for when it is on"), notes)
     }
 }

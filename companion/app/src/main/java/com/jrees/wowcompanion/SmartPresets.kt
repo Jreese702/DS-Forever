@@ -12,8 +12,9 @@ import kotlin.math.roundToInt
  * do this for both the Thor and the Retroid duo"; the picks: 5 steps, the numbers MEASURED on both devices, the old detailed controls
  * gone from the menu - /fsg in the game still reaches everything).
  *
- * ONE TABLE: device (Thor / Duo) x frame generation (off / on) x place (Open world / City) x 5 steps -> (the fps the player SEES, the
- * lowest render scale %). PLACEHOLDER NUMBERS until the measure mode's files (SmartGraphicsMenu.measure, test builds) replace them.
+ * ONE TABLE: device (Thor / Duo) x frame generation (off / on) x place (Open world / City) x 6 steps -> (the fps the player SEES, the
+ * lowest render scale %). The numbers came from test builds' Measure this spot (gone since fix/fsg-six-steps; the Duo's City rows are
+ * still placeholders).
  *
  * WHAT GOES TO THE GAME ([resolve]): Forever Smart Graphics' target is the GAME's frame rate. With frame generation on the game draws one
  * frame in [multiplier] of those shown (x2: half), so the target is shown / multiplier (never under its 20). With smart mode OFF the
@@ -26,7 +27,7 @@ import kotlin.math.roundToInt
  * Lite's weaker Adreno 650) = the Duo's table, the safer one. Each row's step is kept in the app's "fsgpresets" prefs; Balanced the default.
  *
  * THE THOR HAS NO CITY ROW (feat/city-cpu; the owner, 2026-12-02: "having a city distinction doesn't have any noticable improvement. We
- * can remove those options and add a comment to the code for thor"): ONE row of five steps that applies everywhere ([rows]); the City
+ * can remove those options and add a comment to the code for thor"): ONE row of six steps that applies everywhere ([rows]); the City
  * lookups give the same row ([steps]) and the menu sends the same pair for both ([chosenFor]), so the add-on applies it in cities too.
  * The Duo keeps both rows (its city numbers are not measured yet). The Thor's measured frame rates (Measure this spot, test build, the
  * game's own GetFramerate, median) at render scale 100 / 90 / 75 / 60 / 50 / 40 / 33 %:
@@ -48,11 +49,16 @@ object SmartPresets {
     /** what one row sends: [shown] the fps on its button, [target] Smart Graphics' target (the game's fps), [floor] its lowest render % */
     data class Sent(val shown: Int, val target: Int, val floor: Int)
 
-    const val STEPS = 5
+    const val STEPS = 6
     /** Balanced */
     const val DEFAULT_STEP = 2
-    /** Performance (max low settings) .. Quality (closest to off) */
-    val NAMES = listOf("Performance", "Smooth", "Balanced", "Sharp", "Quality")
+    /** the sixth, right-most step: the lowest render scale 100 % */
+    const val NATIVE = 5
+    /**
+     * Performance (max low settings) .. Native (render scale never under 100 %: the game drawn at the screen's own, native size - the
+     * word says what the step does, where "Full" would leave "full what?")
+     */
+    val NAMES = listOf("Performance", "Smooth", "Balanced", "Sharp", "Quality", "Native")
     /** Forever Smart Graphics' own bounds (Smart.SetTarget 20-240, SetFloor 0.33-1.0) */
     const val TARGET_MIN = 20
     const val TARGET_MAX = 240
@@ -64,19 +70,30 @@ object SmartPresets {
     /**
      * shown fps / lowest render %, Performance first. THE THOR'S (one row, everywhere; the measurements above): each step's fps is one
      * the open world held at its lowest render scale - frame generation off: 60 at 50-60 % (63.2 measured), 55 at 75 % (60.7), 50 at
-     * 90 % and 45 at 100 % (50.3); on (the fps SHOWN, twice the game's): 120 at 60 % (60.5), 110 at 75 % (56.3), 100 at 90 % (51.6),
-     * 95 and 90 at 100 % (47.5). The Duo's open world rows: measured 2026-12-03 (below); its City rows: PLACEHOLDERS until measured.
+     * 90 %, 95 % and 100 % (50.3 at both 90 and 100); on (the fps SHOWN, twice the game's): 120 at 60 % (60.5), 110 at 75 % (56.3), 100
+     * at 90 % (51.6), 95 at 90 %, 95 % and 100 % (47.5 at 100). The Duo's open world rows: measured 2026-12-03 (below); its City rows:
+     * PLACEHOLDERS until measured.
+     *
+     * SIX STEPS (fix/fsg-six-steps; the user, 2026-12-03: "for all of them I want a 6th right most option where renderscale minimum is at
+     * 100%"): the sixth, [NATIVE], is every row's lowest render scale 100 % with the fps the device holds THERE (the measured 100 % value;
+     * the Duo's City a conservative placeholder). Each row's six (shown fps, floor) are distinct and ordered: the fps never rises and the
+     * floor never falls from Performance to Native. Where the old fifth already sat at 100 % (the Thor: 45 / 100 and 90 / 100; the Duo's
+     * open world: 25 / 100 and 50 / 100) it moved under the new sixth: the Thor's Quality to 95 % at the 100 % fps (both neighbours
+     * measured it: 50.3 at 90 and 100 % with frame generation off, 47.5-51.6 with it on), its Sharp on to 95 / 90 (game 47.5 against
+     * 51.6 measured); the Duo's Quality to 90 % (25.6 off, 27.9 x2 = 55 on). Steps 0-4 keep their names, so a step kept by a
+     * five-step build ("fsgpresets" 0-4) still names the same place on the scale.
      */
     private val TABLE: Map<Triple<Device, Boolean, Place>, List<Step>> = mapOf(
-        Triple(Device.THOR, false, Place.OPEN_WORLD) to row(60, 50, 60, 60, 55, 75, 50, 90, 45, 100),
-        Triple(Device.THOR, true, Place.OPEN_WORLD) to row(120, 60, 110, 75, 100, 90, 95, 100, 90, 100),
+        Triple(Device.THOR, false, Place.OPEN_WORLD) to row(60, 50, 60, 60, 55, 75, 50, 90, 50, 95, 50, 100),
+        Triple(Device.THOR, true, Place.OPEN_WORLD) to row(120, 60, 110, 75, 100, 90, 95, 90, 95, 95, 95, 100),
         // the Duo's open world MEASURED 2026-12-03 (test build 1561, Measure this spot, the game's fps by render scale): frame generation
         // off at map 1424: 100 % 25.1, 90 25.6, 75 28.3, 60 29.8, 50 32.8, 40 32.0, 33 33.8 (processor-bound below ~50 %); on (x2) at map
         // 1439: 100 % 25.8, 90 27.9, 75 30.8, 60 34.1, 50 36.3, 40 40.4 (the 33 % step cut by a place change) - shown = twice those
-        Triple(Device.DUO, false, Place.OPEN_WORLD) to row(33, 33, 32, 50, 30, 60, 28, 75, 25, 100),
-        Triple(Device.DUO, false, Place.CITY) to row(30, 33, 30, 40, 30, 50, 25, 60, 20, 75),
-        Triple(Device.DUO, true, Place.OPEN_WORLD) to row(80, 40, 72, 50, 68, 60, 60, 75, 50, 100),
-        Triple(Device.DUO, true, Place.CITY) to row(45, 33, 40, 40, 35, 50, 30, 65, 30, 80),
+        Triple(Device.DUO, false, Place.OPEN_WORLD) to row(33, 33, 32, 50, 30, 60, 28, 75, 25, 90, 25, 100),
+        // PLACEHOLDERS (not measured): the sixth at 100 % with the row's lowest fps (Smart Graphics' own minimum target is 20)
+        Triple(Device.DUO, false, Place.CITY) to row(30, 33, 30, 40, 30, 50, 25, 60, 20, 75, 20, 100),
+        Triple(Device.DUO, true, Place.OPEN_WORLD) to row(80, 40, 72, 50, 68, 60, 60, 75, 55, 90, 50, 100),
+        Triple(Device.DUO, true, Place.CITY) to row(45, 33, 40, 40, 35, 50, 30, 65, 30, 80, 30, 100),
     )
 
     /** the rows the menu shows on [device]: the Thor ONE (everywhere: no city row), the Duo both */
@@ -85,10 +102,10 @@ object SmartPresets {
     /** the place whose row and step [place] uses on [device]: on the Thor the one row for every place */
     fun rowFor(device: Device, place: Place): Place = if (place in rows(device)) place else Place.OPEN_WORLD
 
-    /** the table's row for [device], frame generation [fg], [place]: five steps (the Thor's City = its one row) */
+    /** the table's row for [device], frame generation [fg], [place]: six steps (the Thor's City = its one row) */
     fun steps(device: Device, fg: Boolean, place: Place): List<Step> = TABLE.getValue(Triple(device, fg, rowFor(device, place)))
 
-    /** step [i] (clamped to 0..4) */
+    /** step [i] (clamped to 0..[STEPS] - 1: a five-step build's 0-4 stay where they were) */
     fun step(device: Device, fg: Boolean, place: Place, i: Int): Step = steps(device, fg, place)[i.coerceIn(0, STEPS - 1)]
 
     /**
@@ -115,16 +132,6 @@ object SmartPresets {
 
     /** this device's table */
     fun deviceNow(): Device = device(android.os.Build.MANUFACTURER, runCatching { DeviceTier.isLite() }.getOrDefault(false))
-
-    /**
-     * the measure files' device word: thor / duo (a Retroid) / other (the Duo's table, its own files). The Retroid Pocket Duo reports
-     * its maker as "Moorechip" (2026-12-03: its files said "other"), so the model ("Retroid Pocket Duo") counts too
-     */
-    fun fileDevice(manufacturer: String?, brand: String?, lite: Boolean, model: String? = null): String = when {
-        device(manufacturer, lite) == Device.THOR -> "thor"
-        listOf(manufacturer, brand, model).any { it.orEmpty().contains("retroid", ignoreCase = true) } -> "duo"
-        else -> "other"
-    }
 
     // ---------------------------------------------------------------- the rows' steps (prefs)
 
