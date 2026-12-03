@@ -78,8 +78,8 @@ class CityCpuTest {
         assertEquals(listOf("On", "Off"), line.words)
         assertEquals(1, line.chosen)
         assertEquals(0, M.lines(M.LIMIT, PerformanceTileModel.State(d3d12 = true)).first { it.key == M.L_D3D12 }.chosen)
-        // Smart Graphics in charge greys the limit and the render size, never this switch
-        val sg = M.lines(M.LIMIT, PerformanceTileModel.State(d3d12 = true, smartGraphics = true)).first { it.key == M.L_D3D12 }
+        // the frame limit set aside for Smart Graphics' smart mode (2026-12-03) never touches this switch
+        val sg = M.lines(M.LIMIT, PerformanceTileModel.State(d3d12 = true, limitAside = true)).first { it.key == M.L_D3D12 }
         assertTrue(sg.off.isEmpty())
         // no other band carries it
         for (id in listOf(M.FG, M.MEM, M.INDOOR)) assertFalse(M.L_D3D12 in M.lines(id, PerformanceTileModel.State(d3d12 = true)).map { it.key })

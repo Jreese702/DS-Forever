@@ -232,8 +232,9 @@ object LauncherSetup {
             ctx.assets.open("companion/addons/$rel").use { it.readBytes() }
         }
         last = o
-        // Forever Smart Graphics in charge (the owner, 2026-12-01: "It takes over"): the game's FPS cap is its own to set
-        val line = o.line + "; " + config(File(root, "WTF/Config.wtf"), fpsAside = runCatching { SmartGraphics.read(root) }.getOrDefault(false))
+        // Forever Smart Graphics with smart mode on (the user, 2026-12-03: "only the frame limit when smart mode is on"): the game's FPS
+        // cap is its own to set (SmartGraphics.limitAside); smart mode off: added as without it
+        val line = o.line + "; " + config(File(root, "WTF/Config.wtf"), fpsAside = runCatching { SmartGraphics.limitLaunched ?: SmartGraphics.limitAsideIn(root) }.getOrDefault(false))
         if (o.ok) Log.i(TAG, line) else Log.w(TAG, line)
         return line
     }
@@ -462,7 +463,8 @@ object LauncherSetup {
     }
 
     /** the required keys set to 1 and the defaults where missing; the file's own line ending kept (the game writes CRLF). [fpsAside]:
-     *  Forever Smart Graphics is in charge ([SmartGraphics]): the FPS cap pair is not added (it manages maxFPS / useMaxFPS itself) */
+     *  Forever Smart Graphics is in charge with smart mode on ([SmartGraphics.limitAside]): the FPS cap pair is not added (it manages
+     *  maxFPS / useMaxFPS itself) */
     internal fun config(f: File, fpsAside: Boolean = false): String {
         if (!f.isFile) return "no Config.wtf yet"
         val raw = f.readText()

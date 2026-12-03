@@ -5331,9 +5331,15 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             }
             "dialogs" -> dialogView.update(msg, current)
             "fsg" -> if (current && SmartGraphicsMenu.onDoc(msg)) {          // hub90: Smart Graphics' state (Settings > Performance)
-                // feat/fsg-smart-default (test builds only): smart mode on once, out of a fight, while the game is live
-                SmartGraphicsMenu.doc?.let { d -> SmartGraphicsDefault.onDoc(d, GameInput.live(System.currentTimeMillis()),
-                    !::homeView.isInitialized || homeView.fightShown(), SystemClock.elapsedRealtime()) }
+                SmartGraphicsMenu.doc?.let { d ->
+                    val live = GameInput.live(System.currentTimeMillis())
+                    val fighting = !::homeView.isInitialized || homeView.fightShown()
+                    // fix/fsg-release-limits (2026-12-03): the pre-game Menu's smart mode, sent once at the first fresh document (never
+                    // in a fight: kept for the next one)
+                    runCatching { SmartGraphics.pendingOnDoc(d, live, fighting) }
+                    // feat/fsg-smart-default (test builds only): smart mode on once, out of a fight, while the game is live
+                    SmartGraphicsDefault.onDoc(d, live, fighting, SystemClock.elapsedRealtime())
+                }
             }
             // hub93 (feat/city-cpu, test builds): the game's own add-on profiler every 10 s -> one "addon cost" line in mem.txt per 30 s
             "acost" -> if (current) runCatching { AddonCost.onDoc(msg) }

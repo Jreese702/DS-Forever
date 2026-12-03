@@ -134,11 +134,11 @@ newer on purpose: 1.2.0 - 1.3.1 changed the soft-target / interact-key settings 
 
 Forever Smart Graphics (added 2026-12-01; CurseForge project 1812448, its .toc's X-Curse-Project-ID; by HouseLegend, MIT):
 installed for everyone ONLY in a test build (an APK built with `tools/build_release.py --test-build`, BuildConfig.TEST_BUILD);
-a release build never installs it by itself. The owner pinned the prerelease v1.1.0-beta.3 to measure it, then its plain
+a release build never installs it by itself (since 2026-12-03 its Settings > Add-ons card offers Install there). The owner pinned the prerelease v1.1.0-beta.3 to measure it, then its plain
 release v1.1.0 (2026-12-02, "Review and pin 1.1.0"). It writes the
 game's graphics CVars (hidden engine ones too), the Target FPS switch and, with its FPS cap option, maxFPS / useMaxFPS
-(render scale up to 200 %; never in combat); it sends nothing off the device. While it is installed and switched on, DS
-Forever's own frame limit, render size and low-memory graphics step aside; removed or switched off, they come back. The
+(render scale up to 200 %; never in combat); it sends nothing off the device. While it is installed and switched on with
+its smart mode on, DS Forever's own frame limit steps aside (render size and low-memory graphics never do, since 2026-12-03). The
 SHA-256 is GitHub's digest and was recomputed from one download of the pinned zip (the review of its Lua:
 C:/dsf-work/thirdparty-review/fsg-1.1.0b3/REVIEW.md, and of 1.1.0 against it:
 C:/dsf-work/thirdparty-review/fsg-1.1.0/REVIEW.md, on the build PC).

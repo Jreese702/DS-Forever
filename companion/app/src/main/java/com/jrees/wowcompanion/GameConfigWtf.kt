@@ -252,7 +252,9 @@ object GameConfigWtf {
                graphicsAside: Boolean = false): List<String> {
         // [graphicsAside]: Forever Smart Graphics is in charge (the owner, 2026-12-01: "It takes over"; SmartGraphics): the low-memory
         // graphics ([LOW_MEMORY_GRAPHICS], [LOW_MEMORY_8GB]) step aside - neither written nor given back, their record and marker
-        // left as they are for the first start without it (then exactly as before). Every other key as ever
+        // left as they are for the first start without it (then exactly as before). Every other key as ever. Since 2026-12-03 (the user:
+        // Smart Graphics affects "only the frame limit when smart mode is on") the launcher passes SmartGraphics.lowMemAside: false, so
+        // a start after the 12-01 rule comes back exactly as "the first start without it"
         val lowMem = lowMemory && !graphicsAside
         // [accountPick]: the user's ruling 2026-11-20 (A): with "Remembered" ([askAccount] false), the player's last-picked game account
         // (Settings.gameAccountPick, learned by [accountPickIn]) marked "!" in accountList ([markAccount]); null or unusable = no write.

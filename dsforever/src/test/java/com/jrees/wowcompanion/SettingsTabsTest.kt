@@ -280,9 +280,10 @@ class SettingsTabsTest {
 
     /** 1.0.9 Add-ons: every third-party add-on has its group there, its rows its own (title, modules, options) */
     @Test fun addOnsHaveTheirOwnGroups() {
-        // Forever Loot Sparkles (2026-11-30: "Add it, optional and off"): after Manners, before QuestTrail's (only while a copy is there)
-        val cards = if (Settings.ROUTE_MODES_ON) listOf(B.ADDON_POLESTAR, B.QUEST_TRACKING, B.ADDON_SPOKEN, B.ADDON_MANNERS, B.ADDON_SPARKLES)
-            else listOf(B.QUEST_TRACKING, B.ADDON_SPOKEN, B.ADDON_MANNERS, B.ADDON_SPARKLES)
+        // Forever Loot Sparkles (2026-11-30: "Add it, optional and off"): after Manners, before QuestTrail's (only while a copy is there);
+        // Forever Smart Graphics after it, in every build (2026-12-03, release builds: "show the card")
+        val cards = if (Settings.ROUTE_MODES_ON) listOf(B.ADDON_POLESTAR, B.QUEST_TRACKING, B.ADDON_SPOKEN, B.ADDON_MANNERS, B.ADDON_SPARKLES, B.ADDON_SMART_GRAPHICS)
+            else listOf(B.QUEST_TRACKING, B.ADDON_SPOKEN, B.ADDON_MANNERS, B.ADDON_SPARKLES, B.ADDON_SMART_GRAPHICS)
         val shown = listOf(B.IMPORT) +                         // "a single button at the top of the list" (2026-11-16)
             cards +                                            // the picture cards (the beautify pass, 2026-11-17)
             B.IMPORTED                                         // the player's own imports (2026-11-16), last
@@ -311,7 +312,7 @@ class SettingsTabsTest {
             VoiceModels.offered = { true }
             // after Manners, before Imported (the player's own add-ons stay last: feat/addons-import)
             val bs = SettingsTabs.blocks(T.ADDONS)
-            assertEquals(listOf(B.ADDON_SPARKLES, B.ADDON_VOICE, B.IMPORTED), bs.takeLast(3))
+            assertEquals(listOf(B.ADDON_SMART_GRAPHICS, B.ADDON_VOICE, B.IMPORTED), bs.takeLast(3))
             assertEquals(listOf(G.CARDS, G.VOICE, G.IMPORTED), SettingsTabs.groups(T.ADDONS).takeLast(3))
             // Import and the cards (headless, 2026-11-17) open, and the first group with a heading: Voice (the user's "first open" pick)
             assertEquals(setOf(G.IMPORT, G.CARDS, G.VOICE), SettingsTabs.openOnShow(T.ADDONS))

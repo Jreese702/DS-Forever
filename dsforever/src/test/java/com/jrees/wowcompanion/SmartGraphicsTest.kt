@@ -11,10 +11,11 @@ import java.io.File
 import java.nio.file.Files
 
 /**
- * FOREVER SMART GRAPHICS TAKES OVER (the owner, 2026-12-01: "It takes over: while it's installed, DS Forever's frame cap and render size
- * step aside"; "Installed for everyone in the test build: only in your test build, to measure it"). Off-device: the rule (installed and
- * switched on in the game's AddOns list), each of DS Forever's own writes stepping aside while it holds and coming back as before when
- * it does not, Settings > Performance's greyed rows, and the test / release build flag.
+ * FOREVER SMART GRAPHICS: ONLY THE FRAME LIMIT, ONLY WITH SMART MODE ON (the user, 2026-12-03: "the render size should not be affected
+ * by the smart graphics at all, only the frame limit when smart mode is on"; was the 12-01 "It takes over"), installed by default only
+ * in a test build, its card with Install in a release build ("show the card"). Off-device: the rule (installed and switched on in the
+ * game's AddOns list, then smart mode), the frame limit and the FPS cap stepping aside only with smart mode on, render size never,
+ * low-memory graphics applying, Settings > Performance's lines (never greyed), the pending smart mode sent once, and the build flag.
  */
 class SmartGraphicsTest {
     private lateinit var tmp: File
@@ -35,7 +36,7 @@ class SmartGraphicsTest {
             override fun get(k: String, d: Boolean) = choices["sg.$k"] ?: d
             override fun put(k: String, v: Boolean) { choices["sg.$k"] = v }
         }
-        SmartGraphics.launched = null
+        SmartGraphics.launched = null; SmartGraphics.limitLaunched = null; SmartGraphics.lowMemLaunched = null
     }
 
     @After fun down() {
@@ -44,7 +45,8 @@ class SmartGraphicsTest {
         ThirdPartyAddons.baseChoice = realBaseChoice
         ThirdPartyAddons.testBuild = realTestBuild
         ThirdPartyAddons.noFetch = false
-        SmartGraphics.store = null; SmartGraphics.launched = null
+        SmartGraphics.store = null; SmartGraphics.launched = null; SmartGraphics.limitLaunched = null; SmartGraphics.lowMemLaunched = null
+        SmartGraphicsMenu.reset()
     }
 
     private fun install(toc: Boolean = true) {
@@ -118,7 +120,7 @@ class SmartGraphicsTest {
     @Test fun theLauncherStepsAsideBeforeAnyLimitWrite() {
         val src = File("../app/src/main/java/app/gamenative/utils/LsfgVkManager.kt").readText()
         val fn = src.substringAfter("fun applyDsForever(container: Container) {").substringBefore("\n    }\n")
-        val sg = fn.indexOf("SmartGraphics.launched == true")
+        val sg = fn.indexOf("SmartGraphics.limitLaunched == true")
         assertTrue(sg > 0)
         assertTrue("before the one-time defaults and the Settings pick", sg < fn.indexOf("fg.migrateLimit(") && sg < fn.indexOf("fg.takeAsk()"))
         val inCharge = fn.substringAfter("if (sg) {").substringBefore("\n        }\n")
@@ -128,10 +130,10 @@ class SmartGraphicsTest {
         val launch = File("../app/src/main/java/app/gamenative/ui/screen/wow/WoWForeverScreen.kt").readText()
         val prep = launch.substringAfter("private fun prepareLaunch(").substringBefore("\n}\n")
         assertTrue("decided before the render size", prep.indexOf("SmartGraphics.atLaunch(") in 0 until prep.indexOf("withRenderSize(context, detected)"))
-        assertTrue(prep.contains("graphicsAside = com.jrees.wowcompanion.SmartGraphics.launched == true"))
+        assertTrue(prep.contains("graphicsAside = com.jrees.wowcompanion.SmartGraphics.lowMemLaunched == true"))
         val with = launch.substringAfter("private fun withRenderSize(").substringBefore("\n}\n")
-        assertTrue("render size: the profile's own screen", with.substringBefore("Settings.renderSize").contains("SmartGraphics.launched == true") &&
-            with.contains("return p\n"))
+        assertFalse("render size: never affected by Smart Graphics (2026-12-03)", with.contains("SmartGraphics.launched") ||
+            with.contains("SmartGraphics.limitLaunched") || with.contains("return p\n"))
     }
 
     // ---------------------------------------------------------------- the game's FPS cap DS Forever adds
@@ -188,26 +190,112 @@ class SmartGraphicsTest {
         assertFalse(File(wtf, GameConfigWtf.LOW_MEMORY_ON).exists())
     }
 
+    // ---------------------------------------------------------------- THE RULES (2026-12-03)
+    @Test fun theFrameLimitStepsAsideOnlyWithSmartModeOn() {
+        assertTrue(SmartGraphics.limitAside(inCharge = true, smartOn = true))
+        assertFalse("smart mode off: the player's frame limit applies", SmartGraphics.limitAside(inCharge = true, smartOn = false))
+        assertFalse("not installed / switched off in the game", SmartGraphics.limitAside(inCharge = false, smartOn = true))
+        assertFalse(SmartGraphics.limitAside(inCharge = false, smartOn = false))
+    }
+
+    @Test fun renderSizeIsNeverAsideAndLowMemoryApplies() {
+        for (c in listOf(true, false)) for (m in listOf(true, false)) {
+            assertFalse("render size never ($c, $m)", SmartGraphics.renderAside(c, m))
+            assertFalse("low-memory graphics apply ($c, $m)", SmartGraphics.lowMemAside(c, m))
+        }
+    }
+
+    @Test fun theStartDecidesFromTheLastSmartModeSeen() {
+        install()
+        // never seen: the add-on's default (Smart.lua v1.1.0 db.smart.enabled = false) - off
+        assertFalse(SmartGraphics.ADDON_DEFAULT_ON)
+        assertNull(SmartGraphics.smartLast())
+        assertTrue(SmartGraphics.atLaunch(flavor))
+        assertEquals(false, SmartGraphics.limitLaunched); assertEquals(false, SmartGraphics.lowMemLaunched)
+        // a document says on: the next start sets the frame limit aside; low-memory graphics still apply
+        assertTrue(SmartGraphicsMenu.onDoc(org.json.JSONObject("""{"type":"fsg","i":1,"on":1}"""), 1_000L))
+        assertEquals(true, SmartGraphics.smartLast())
+        assertTrue(SmartGraphics.limitAsideNext())
+        assertTrue(SmartGraphics.atLaunch(flavor))
+        assertEquals(true, SmartGraphics.limitLaunched); assertEquals(false, SmartGraphics.lowMemLaunched)
+        assertTrue(SmartGraphics.limitAsideIn(flavor))
+        // the switch pressed off (sent): remembered at the press
+        SmartGraphicsMenu.send = { _, _ -> true }
+        assertTrue(SmartGraphicsMenu.setMode(false, 2_000L))
+        assertEquals(false, SmartGraphics.smartLast())
+        SmartGraphics.atLaunch(flavor)
+        assertEquals(false, SmartGraphics.limitLaunched)
+        // a document of an add-on not loaded says nothing about smart mode
+        SmartGraphicsMenu.onDoc(org.json.JSONObject("""{"type":"fsg","i":0,"on":1}"""), 3_000L)
+        assertEquals(false, SmartGraphics.smartLast())
+        // the pre-game choice wins over the last state seen
+        SmartGraphics.setPending(true)
+        assertTrue(SmartGraphics.smartNext())
+        SmartGraphics.atLaunch(flavor)
+        assertEquals(true, SmartGraphics.limitLaunched)
+        // switched off in the game's AddOns list: nothing aside, smart mode or not
+        addonsTxt("", "ForeverSmartGraphics: disabled")
+        SmartGraphics.atLaunch(flavor)
+        assertEquals(false, SmartGraphics.limitLaunched)
+        // pure
+        assertTrue(SmartGraphics.smartNext(pending = true, last = false))
+        assertFalse(SmartGraphics.smartNext(pending = false, last = true))
+        assertTrue(SmartGraphics.smartNext(pending = null, last = true))
+        assertFalse(SmartGraphics.smartNext(pending = null, last = null))
+    }
+
+    // ---------------------------------------------------------------- the pre-game smart mode, sent once
+    private fun doc(on: Boolean, installed: Boolean = true, cal: SmartGraphicsMenu.Cal = SmartGraphicsMenu.Cal.NONE) =
+        SmartGraphicsMenu.Doc(installed = installed, on = on, cal = cal)
+
+    @Test fun thePendingSmartModeIsSentOnceAtTheFirstFreshDocAndNeverInAFight() {
+        val sent = ArrayList<Boolean>()
+        var ok = true
+        val send: (Boolean) -> Boolean = { sent += it; ok }
+        assertEquals("nothing pending", SmartGraphics.Sent.NONE, SmartGraphics.pendingOnDoc(doc(false), true, false, send))
+        SmartGraphics.setPending(true)
+        assertEquals(true, choices["sg.${SmartGraphicsDefault.KEY_DONE}"])           // the test build's one-time default stands down
+        assertEquals("in a fight: kept", SmartGraphics.Sent.WAIT, SmartGraphics.pendingOnDoc(doc(false), true, true, send))
+        assertEquals("not live: kept", SmartGraphics.Sent.WAIT, SmartGraphics.pendingOnDoc(doc(false), false, false, send))
+        assertEquals("Find my best settings runs: kept", SmartGraphics.Sent.WAIT,
+            SmartGraphics.pendingOnDoc(doc(false, cal = SmartGraphicsMenu.Cal.RUNNING), true, false, send))
+        assertEquals("the add-on not loaded: kept", SmartGraphics.Sent.WAIT, SmartGraphics.pendingOnDoc(doc(false, installed = false), true, false, send))
+        assertTrue(sent.isEmpty())
+        ok = false
+        assertEquals("not sent (no pad): kept", SmartGraphics.Sent.WAIT, SmartGraphics.pendingOnDoc(doc(false), true, false, send))
+        ok = true
+        assertEquals(SmartGraphics.Sent.SENT, SmartGraphics.pendingOnDoc(doc(false), true, false, send))
+        assertEquals("the no-pad try, then the send", listOf(true, true), sent)
+        assertNull("cleared", SmartGraphics.pending())
+        assertEquals("once: the next document sends nothing", SmartGraphics.Sent.NONE, SmartGraphics.pendingOnDoc(doc(false), true, false, send))
+        assertEquals(2, sent.size)
+        // the add-on already says the wanted state: cleared, nothing sent
+        SmartGraphics.setPending(false)
+        assertEquals(SmartGraphics.Sent.SAME, SmartGraphics.pendingOnDoc(doc(false), true, true, send))
+        assertNull(SmartGraphics.pending()); assertEquals(2, sent.size)
+        // the host's path: before the test build's default, and by the switch's own press
+        val host = File("../companion/app/src/main/java/com/jrees/wowcompanion/CompanionHost.kt").readText()
+        val fsg = host.substringAfter("\"fsg\" -> if (current && SmartGraphicsMenu.onDoc(msg))").substringBefore("\"acost\"")
+        assertTrue(fsg.indexOf("SmartGraphics.pendingOnDoc(d, live, fighting)") in 0 until fsg.indexOf("SmartGraphicsDefault.onDoc("))
+    }
+
     // ---------------------------------------------------------------- Settings > Performance
-    @Test fun itsRowsAreGreyedWithANote() {
+    @Test fun theFrameLimitLineSaysItIsAsideAndNothingIsGreyed() {
         val M = PerformanceTileModel
         val today = PerformanceTileModel.State(limit = 60, renderSize = 720, lowGfx = true)
         for (l in M.lines(M.LIMIT, today) + M.lines(M.MEM, today)) assertTrue("today: every button acts (${l.key})", l.off.isEmpty())
         assertEquals("60 fps", M.value(M.LIMIT, today)); assertEquals("", M.status(M.LIMIT, today))
-        val sg = today.copy(smartGraphics = true)
-        val limit = M.lines(M.LIMIT, sg)
-        for (k in listOf(M.L_LIMIT, M.L_RENDER)) {
-            val l = limit.first { it.key == k }
-            assertEquals("$k: every button greyed", l.words.indices.toSet(), l.off)
-            assertTrue("$k: the player's pick still shown", l.chosen >= 0)
-        }
-        val mem = M.lines(M.MEM, sg)
-        assertEquals(setOf(0, 1), mem.first { it.key == M.L_LOWGFX }.off)
-        for (l in mem.filter { it.key != M.L_LOWGFX }) assertTrue("${l.key} untouched", l.off.isEmpty())
-        assertTrue("frame generation untouched", M.lines(M.FG, sg.copy(hasDll = true, fgOn = true)).all { it.off.isEmpty() || it.key == M.L_FLOW })
-        assertEquals(M.SG_VALUE, M.value(M.LIMIT, sg))
-        assertEquals("Smart Graphics is in charge", M.status(M.LIMIT, sg))
-        assertEquals("Low-memory graphics: Smart Graphics is in charge", M.status(M.MEM, sg.copy(lighterFixed = true)))
+        val aside = today.copy(limitAside = true)
+        for (l in M.lines(M.LIMIT, aside) + M.lines(M.MEM, aside)) assertTrue("smart mode on: nothing greyed (${l.key})", l.off.isEmpty())
+        assertEquals("the frame limit line stays", 0, M.lines(M.LIMIT, aside).indexOfFirst { it.key == M.L_LIMIT })
+        assertTrue(M.lines(M.LIMIT, aside).first { it.key == M.L_LIMIT }.chosen >= 0)
+        assertEquals(M.SG_VALUE, M.value(M.LIMIT, aside))
+        assertEquals("Frame limit: set aside while smart mode is on", M.status(M.LIMIT, aside))
+        assertEquals("low-memory graphics: no Smart Graphics line", "Lighter mode: always on for this Thor", M.status(M.MEM, aside.copy(lighterFixed = true)))
+        // Settings reads the next start's rule (the frame limit only)
+        val tiles = File("../companion/app/src/main/java/com/jrees/wowcompanion/PerformanceTiles.kt").readText()
+        assertTrue(tiles.contains("SmartGraphics.limitAsideNext()"))
+        assertTrue("render size waits as ever", tiles.contains("renderWaits = up && !restarting"))
     }
 
     // ---------------------------------------------------------------- test build vs release
@@ -216,9 +304,12 @@ class SmartGraphicsTest {
         assertFalse("a unit-test build is made without -PdsfTestBuild=true", BuildConfig.TEST_BUILD)
         ThirdPartyAddons.testBuild = realTestBuild
         assertFalse(ThirdPartyAddons.testBuild())
-        // release: never wanted by itself, never offered (its card only while a copy is there or on its way)
+        // release: never wanted by itself, but its card is offered with Install (the user, 2026-12-03: "show the card")
         assertFalse(ThirdPartyAddons.coreWanted(a)); assertFalse(ThirdPartyAddons.testDefault(a))
-        assertFalse(SettingsTabs.shown(SettingsTabs.Block.ADDON_SMART_GRAPHICS))
+        assertTrue(SettingsTabs.shown(SettingsTabs.Block.ADDON_SMART_GRAPHICS))
+        assertFalse("not installed by default", ThirdPartyAddons.wanted(a, "core"))
+        assertTrue(SettingsTabs.Block.ADDON_SMART_GRAPHICS in SettingsTabs.blocks(SettingsTabs.Block.ADDON_SMART_GRAPHICS.group))
+        assertEquals("the card's one action: Install", listOf("Install"), AddonCards.lines(a, AddonCards.Env()).first { it.key == "core" }.words)
         // test build: wanted for everyone, its card shown, until the player's Uninstall
         ThirdPartyAddons.testBuild = { true }
         assertTrue(ThirdPartyAddons.coreWanted(a)); assertTrue(ThirdPartyAddons.wanted(a, "core"))
@@ -230,6 +321,7 @@ class SmartGraphicsTest {
         ThirdPartyAddons.testBuild = { false }
         ThirdPartyAddons.setCore(a, true)
         assertTrue(ThirdPartyAddons.coreWanted(a)); assertTrue(SettingsTabs.shown(SettingsTabs.Block.ADDON_SMART_GRAPHICS))
+        assertEquals("pressed: on its way, Cancel", listOf("Cancel"), AddonCards.lines(a, AddonCards.Env()).first { it.key == "core" }.words)
         // how the flag is set: off unless the build asks for it
         val gradle = File("build.gradle.kts").readText()
         assertTrue(gradle.contains("buildConfigField(\"boolean\", \"TEST_BUILD\", ((findProperty(\"dsfTestBuild\") as String?) == \"true\").toString())"))

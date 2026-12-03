@@ -618,10 +618,11 @@ object LsfgVkManager {
     @JvmStatic
     fun applyDsForever(container: Container) {
         val fg = com.jrees.wowcompanion.FrameGen
-        // SMART GRAPHICS IN CHARGE (the owner, 2026-12-01: "It takes over"; SmartGraphics.atLaunch decided it for this start): the
-        // limiter Off, the player's limit kept aside (FrameGen.asideLimit); no one-time default, no Settings pick taken (it waits),
-        // Settings' value unchanged. Without it: a limit kept aside comes back first, then everything exactly as before
-        val sg = com.jrees.wowcompanion.SmartGraphics.launched == true
+        // SMART GRAPHICS WITH SMART MODE ON (the user, 2026-12-03: "only the frame limit when smart mode is on"; SmartGraphics.atLaunch
+        // decided it for this start, SmartGraphics.limitAside): the limiter Off, the player's limit kept aside (FrameGen.asideLimit); no
+        // one-time default, no Settings pick taken (it waits), Settings' value unchanged. Smart mode off or no Smart Graphics: a limit
+        // kept aside comes back first, then everything exactly as before
+        val sg = com.jrees.wowcompanion.SmartGraphics.limitLaunched == true
         val now0 = fg.containerLimit(container.getExtra(EXTRA_FPS_LIMITER_ENABLED, null), container.getExtra(EXTRA_FPS_LIMITER_TARGET, null))
         val kept = fg.asideSaved
         val aside = fg.asideLimit(sg, kept, now0)
@@ -631,7 +632,7 @@ object LsfgVkManager {
             val extras = dsForeverExtras(fg.snapshot(), isDllAvailable())
             for ((k, v) in extras) container.putExtra(k, v)
             com.jrees.wowcompanion.FrameGen.markLaunched()
-            Timber.tag(TAG).i("DS Forever frame limit: steps aside for Smart Graphics (limiter Off, %d kept for later); frame generation: %s",
+            Timber.tag(TAG).i("DS Forever frame limit: steps aside for Smart Graphics' smart mode (limiter Off, %d kept for later); frame generation: %s",
                 aside.saved ?: 0, extras)
             return
         }

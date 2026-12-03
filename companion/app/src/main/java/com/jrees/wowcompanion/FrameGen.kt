@@ -134,8 +134,9 @@ object FrameGen {
     }
 
     /**
-     * SMART GRAPHICS IN CHARGE (the owner, 2026-12-01: "It takes over"; [SmartGraphics]): the launcher's limiter steps aside. Pure:
-     * [inCharge] this start; [saved] the player's limit kept aside at an earlier start (null = none); [current] the container's limit
+     * SMART GRAPHICS WITH SMART MODE ON (the user, 2026-12-03: "only the frame limit when smart mode is on"; was the 12-01 "It takes
+     * over"; [SmartGraphics.limitAside]): the launcher's limiter steps aside. Pure: [inCharge] this start's decision (in charge AND smart
+     * mode on); [saved] the player's limit kept aside at an earlier start (null = none); [current] the container's limit
      * now. In charge: the limiter Off ([Aside.write] 0, unless it is Off already) and the limit kept aside (the first one only: a later
      * start never keeps our own Off). Not in charge with one kept: it comes back while the container is still at our Off (a limit the
      * player set in the launcher's quick menu meanwhile is theirs), and the record goes. Neither: nothing.
@@ -147,7 +148,7 @@ object FrameGen {
         else -> Aside(null, null)
     }
     private const val KEY_ASIDE = "fpsLimitAside"
-    /** the player's limit kept aside while Smart Graphics is in charge ([asideLimit]); null = none */
+    /** the player's limit kept aside while it steps aside for Smart Graphics' smart mode ([asideLimit]); null = none */
     var asideSaved: Int?
         get() = prefs?.getInt(KEY_ASIDE, -1)?.takeIf { it >= 0 }
         set(v) { prefs?.edit()?.apply { if (v == null) remove(KEY_ASIDE) else putInt(KEY_ASIDE, v.coerceAtLeast(0)) }?.apply() }

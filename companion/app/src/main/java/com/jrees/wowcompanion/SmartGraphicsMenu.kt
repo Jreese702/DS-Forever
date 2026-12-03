@@ -79,13 +79,14 @@ object SmartGraphicsMenu {
     /**
      * the running game's frame generation (FrameGen.live: the quick menu's change in the running game, feat/city-cpu - the launch's
      * value went stale after a mid-game toggle; else FrameGen.launched; before a start, what the next start uses) and the player's
-     * frame limit: while Smart Graphics is in charge the launcher's limiter steps aside, and the player's own limit kept aside is the one
-     * honoured (FrameGen.asideSaved), so a preset never asks for more than the player chose
+     * frame limit: while it is set aside (2026-12-03: Smart Graphics in charge with smart mode on, SmartGraphics.limitAside) the
+     * launcher's limiter is Off, and the player's own limit kept aside is the one honoured (FrameGen.asideSaved), so a preset never asks
+     * for more than the player chose
      */
     fun framesNow(): Frames {
         val a = FrameGen.live ?: FrameGen.launched ?: FrameGen.current()
-        val inCharge = SmartGraphics.launched ?: runCatching { SmartGraphics.inChargeNext() }.getOrDefault(false)
-        val limit = if (inCharge) FrameGen.asideSaved ?: FrameGen.fpsLimit else FrameGen.launchedLimit ?: FrameGen.fpsLimit
+        val aside = runCatching { SmartGraphics.limitAsideNow() }.getOrDefault(false)
+        val limit = if (aside) FrameGen.asideSaved ?: FrameGen.fpsLimit else FrameGen.launchedLimit ?: FrameGen.fpsLimit
         return Frames(a.on, if (a.on) a.multiplier else FrameGen.multiplier, limit.coerceAtLeast(0), doc?.on == true)
     }
 
@@ -122,6 +123,8 @@ object SmartGraphicsMenu {
         val ackWas = ackSeen
         d.ack?.let { ackSeen = it.n }
         set(d)
+        // 2026-12-03: the last smart mode state seen decides the next start's frame limit (SmartGraphics.limitAside)
+        if (d.installed) runCatching { SmartGraphics.noteSmart(d.on) }
         runCatching { noteDoc(d, now) }
         runCatching { settleMode(d, ackWas, now) }
         runCatching { settlePresets(d, now) }
@@ -193,6 +196,7 @@ object SmartGraphicsMenu {
         val t = clock()
         val taps = cells.size * gapFor(cells)
         modePress = press.copy(sentAt = t, tapsMs = taps)
+        runCatching { SmartGraphics.noteSmart(on) }                    // 2026-12-03: the next start's frame limit follows the press
         note("smart graphics: $what press -> sent ${t - now} ms (taps ~$taps ms)")
         return true
     }

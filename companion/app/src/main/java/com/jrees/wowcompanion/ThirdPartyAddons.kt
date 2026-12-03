@@ -81,7 +81,7 @@ object ThirdPartyAddons {
      * ONLY (Forever Smart Graphics, the owner 2026-12-01: "Installed for everyone in the test build: only in your test build, to
      * measure it"): in a build made with the test flag ([testBuild], BuildConfig.TEST_BUILD) its core is wanted until the player's
      * Uninstall, on any network (as a base add-on); in a release build it is never wanted by itself (only a player's own Install keeps
-     * it) and its card shows only while a copy is there or on its way.
+     * it), and its card always shows with its Install (the user, 2026-12-03: "show the card"; SettingsTabs.shown).
      */
     data class Addon(val id: String, val title: String, val what: String, val by: String, val license: String, val repo: String,
                      val version: String, val core: Pkg, val modules: List<Module> = emptyList(), val options: List<Option> = emptyList(),
@@ -279,10 +279,11 @@ object ThirdPartyAddons {
      * reviews: C:/dsf-work/thirdparty-review/fsg-1.1.0b3/REVIEW.md and fsg-1.1.0/REVIEW.md, the diff against beta.3): one
      * folder, ForeverSmartGraphics (.toc Interface 16001). It writes the game's graphics CVars (hidden engine ones too), the Target FPS
      * switch and, with its FPS cap option, maxFPS / useMaxFPS; RenderScale up to 200 %; nothing in combat. DS Forever calls nothing in it
-     * (no [Addon.needs]). TEST BUILDS ONLY ([Addon.testOnly]: the owner, "only in your test build, to measure it"). "IT TAKES OVER" (the
-     * owner's pick): while it is in the game's AddOns and switched on, DS Forever's own frame limit, Render size and low-memory graphics
-     * step aside ([SmartGraphics]); removed or switched off, they come back. Its release track is the plain releases (a newer plain
-     * release is a notice; betas are never followed).
+     * (no [Addon.needs]). INSTALLED BY DEFAULT IN TEST BUILDS ONLY ([Addon.testOnly]: the owner, "only in your test build, to measure
+     * it"); a release build offers its card with Install (2026-12-03, "show the card"). ONLY THE FRAME LIMIT (the user, 2026-12-03: "only
+     * the frame limit when smart mode is on"; was "It takes over", 12-01): while it is in the game's AddOns and switched on AND its smart
+     * mode is on, DS Forever's own frame limit steps aside; Render size and low-memory graphics never do ([SmartGraphics]). Its release
+     * track is the plain releases (a newer plain release is a notice; betas are never followed).
      */
     val SMART_GRAPHICS = Addon(
         id = "foreversmartgraphics", title = "Smart Graphics",
@@ -291,8 +292,8 @@ object ThirdPartyAddons {
         core = Pkg("v1.1.0", "ForeverSmartGraphics-v1.1.0.zip", 220_654L, "c92a8a374c94d78d7aec61e018351fe27a5bfc626b2bb37bbd55984c1a8d7d7e",
             listOf("ForeverSmartGraphics"), follow = follow("v", "ForeverSmartGraphics-v")),
         space = Regex("""ForeverSmartGraphics"""), scan = listOf("ForeverSmartGraphics"), testOnly = true,
-        note = "A test add-on. While it is installed and switched on it is in charge of the game's graphics: DS Forever's " +
-            "frame limit, render size and low-memory graphics step aside. Type /fsg in the game to open it.")
+        note = "While its smart mode is on it sets the game's frame rate: DS Forever's frame limit steps aside. Render size " +
+            "and low-memory graphics stay yours. Type /fsg in the game to open it.")
 
     /** the registry as it ships (the off-device tests put [ALL] back to it) */
     internal val PINNED: List<Addon> = listOf(SPOKEN, POLESTAR, QUESTTRAIL, MANNERS, SPARKLES, SMART_GRAPHICS)
