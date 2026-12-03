@@ -208,7 +208,7 @@ check(r.returncode == 0 and r.stdout.strip().endswith('ALL PASS'), "tools/test_s
 # its "% missing" mode now, so the "Or on Water: refused" check expects that mode
 import hashlib
 smarty_sha = hashlib.sha256(open(os.path.join(ROOT, 'tools', 'test_smarty.py'), 'rb').read()).hexdigest()
-check(smarty_sha == "d9b470158da698c79edb99263010d57f30d65464fbbb28cd876e4335c0979b66", "tools/test_smarty.py is byte for byte the pinned contract (b187c3c1 + m78 Manners + m101 soft-interact + m127 Smart Y v2 + m128 rate per kind + m132 Polestar starter, nothing targeted + m212 the % mode on Water)", smarty_sha[:12])
+check(smarty_sha == "44257f1b7a20e6913de432cb5695a4cbe0b96f88ebbcf7d7b8cdaf3ca1ec9bb6", "tools/test_smarty.py is byte for byte the pinned contract (b187c3c1 + m78 Manners + m101 soft-interact + m127 Smart Y v2 + m128 rate per kind + m132 Polestar starter, nothing targeted + m212 the % mode on Water + Manners 1.15.14 [help])", smarty_sha[:12])
 
 # ================================================================ THE WORLD: the real Spells files (and TapPad) logged in
 ROUTER_NAME = {8: "WowCompanionCombatFace8", 7: "WowCompanionFaceB", 5: "WowCompanionCombatFace5", 6: "WowCompanionCombatFace6",
