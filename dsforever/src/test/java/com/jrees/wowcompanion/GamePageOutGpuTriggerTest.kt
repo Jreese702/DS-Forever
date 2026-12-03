@@ -20,10 +20,11 @@ class GamePageOutGpuTriggerTest {
     private val mb = 1024L
 
     @Test fun theSampleRunsInTestBuildsOnTheEightGbClassOnly() {
-        assertTrue(G.sampleFor(duo, true)); assertTrue(G.sampleFor(7191, true))
-        assertFalse("a release build", G.sampleFor(duo, false))
-        assertFalse("a 12 GB Thor", G.sampleFor(11265, true)); assertFalse("16 GB", G.sampleFor(15000, true))
-        assertFalse("unknown", G.sampleFor(0, true))
+        assertTrue(G.sampleFor(duo, true, true))
+        assertFalse("an 8 GB Thor (the int/1564 review: its SELinux denials)", G.sampleFor(7191, true, false))
+        assertFalse("a release build", G.sampleFor(duo, false, true))
+        assertFalse("a 12 GB Thor", G.sampleFor(11265, true, false)); assertFalse("16 GB", G.sampleFor(15000, true, true))
+        assertFalse("unknown", G.sampleFor(0, true, true))
     }
 
     @Test fun aSampleEveryTwoSecondsOnTheOneSecondTick() {

@@ -299,8 +299,10 @@ object GamePageOut {
     /** the 5 s line's "stall ..." part only while the samples are this fresh */
     const val STALL_FRESH_MS = 6_000L
 
-    /** the 2 s world sample runs on a device of [totalMb] in a [testBuild] (pure): the 8 GB class only (under [ON_BELOW_MB]) */
-    fun sampleFor(totalMb: Long, testBuild: Boolean): Boolean = testBuild && totalMb in 1 until ON_BELOW_MB
+    /** the 2 s world sample runs on a device of [totalMb] in a [testBuild] (pure): the Retroid Pocket Duo ([duo]) of the 8 GB class
+     *  only (the int/1564 review: the 8 GB Thors logged an SELinux denial at each kgsl read - MemWatch's 60 s gap - and the pressure
+     *  file is read there only at a trim or a relief; every 2 s would bring both back) */
+    fun sampleFor(totalMb: Long, testBuild: Boolean, duo: Boolean): Boolean = testBuild && duo && totalMb in 1 until ON_BELOW_MB
 
     /** a sample is due at [nowMs], the last at [lastMs] (0 = none) (pure) */
     fun sampleDue(nowMs: Long, lastMs: Long): Boolean = lastMs <= 0L || nowMs < lastMs || nowMs - lastMs >= SAMPLE_MS - SAMPLE_SLACK_MS
@@ -668,11 +670,20 @@ object GamePageOut {
     private fun sampleWorld(now: Long): String? {
         if (!sampleDue(now, sampleAt)) return null
         sampleAt = now
-        MemWatch.gpuBytesNow(now)?.let { gpuRise.add(now, it / 1024) }
+        // the int/1564 review: a reader that fails (MemWatch stops it for good) leaves no stale ring behind - its last rate would
+        // otherwise start a pass at every gap
+        val g = MemWatch.gpuBytesNow(now)
+        if (g != null) gpuRise.add(now, g / 1024) else gpuRise.reset()
         val t = MemWatch.psiTextNow()
-        t?.let { MemWatch.psiTotals(it) }?.let { (some, full) -> stall.add(now, some, full) }
-        someNow = stall.someMsPerS(); fullNow = stall.fullMsPerS(); stallAt = now
+        val st = t?.let { MemWatch.psiTotals(it) }
+        if (st != null) stall.add(now, st.first, st.second) else stall.reset()
+        someNow = stall.someMsPerS(); fullNow = stall.fullMsPerS(); stallAt = if (st != null) now else 0L
         return t
+    }
+
+    /** the Retroid Pocket Duo by name ([GameVideoMemory.isDuo]) */
+    private val duoDevice: Boolean by lazy {
+        runCatching { GameVideoMemory.isDuo("${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}") }.getOrDefault(false)
     }
 
     private fun sampleReset() {
@@ -702,7 +713,7 @@ object GamePageOut {
         // fix/duo-kgsl-trigger: the 2 s world sample, before the pass / silence checks (the line's stall numbers keep coming during a
         // pass); only in the world with no loading screen, in a test build on the 8 GB class - anywhere else the rings start again
         val sampling = started != 0L && GameLife.worldNow && !GameLife.loadingNow && !GameLife.awayNow &&
-            sampleFor(DeviceTier.totalMb, runCatching { testBuild() }.getOrDefault(false))
+            sampleFor(DeviceTier.totalMb, runCatching { testBuild() }.getOrDefault(false), duoDevice)
         val psiText = if (sampling) runCatching { sampleWorld(SystemClock.uptimeMillis()) }.getOrNull()
             else { if (sampleAt != 0L) sampleReset(); null }
         if (silent || pass != null || started == 0L) return
@@ -764,7 +775,7 @@ object GamePageOut {
         if (p <= 0) { noteWorldWait(why, pidWhy, now); return }
         val tid = thread(p)
         if (tid <= 0) { noteWorldWait(why, threadWhy, now); return }
-        gpuRise.restart()                                               // fix/duo-kgsl-trigger: this rise is answered
+        gpuRise.restart(); stall.reset()                                // fix/duo-kgsl-trigger: this rise and this stall are answered
         start(Phase.WORLD, why, cap, p, tid, h, dir)
     }
 
