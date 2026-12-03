@@ -721,6 +721,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // screen's DsForeverScreen) is never kept - with its whole Home - by the old one's, and the ones that send the add-on taps send
         // nothing once its screen is gone
         ends.add(HomeSettings.onChange(weakly(this) { h -> h.ui.post { h.talkDraw() } }))
+        // issue 649: the game's end (or its screen gone, or a new game) ends the D-pad prompt's wait on it at once (GameLife: any thread)
+        ends.add(GameLife.onLife(weakly(this) { h -> h.ui.post { if (!h.ends.ended) h.setupGameGone("the game ${GameLife.lastEvent}") } }))
         // movable Home: a new layout (a preset, the swap, another character's) tells the add-on its DS toolbar sides (out of combat)
         ends.add(HomeLayoutStore.onChange(weakly(this) { h -> h.ui.post { if (!h.shell.hostGone()) h.lastDpad?.let { h.mirrorCheck(it); h.topCheck(it); h.castCheck(it); h.swingCheck(it) } } }))
         // feat/top-castbar: the Swing timer setting goes to the add-on's top bar too (PadMap m190), on its change as on the layout's
@@ -7604,10 +7606,12 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
      *  reaches the game (A = Jump) */
     private var setupHeld = false
     private var setupTry = 0
+    /** issue 649: when the asks began (epoch ms): a game end or a new game since then ends them ([SetupHold]) */
+    private var setupAskSince = 0L
     /** true when Home can hold the controller for the prompt and has started asking */
     private fun setupPadOn(): Boolean {
         if (room != Room.HOME || homeView.homeGuestWanted() || capHolder.isNotEmpty()) return false
-        setupPad = true; setupHeld = false; setupTry = 0
+        setupPad = true; setupHeld = false; setupTry = 0; setupAskSince = System.currentTimeMillis()
         setupView.padOn = false
         setupAskHold()
         return true
@@ -7618,6 +7622,18 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // "home" hold for nobody, for good
         if (ends.ended) return
         if (!setupPad || setupHeld || (setupWaiting == null && setupView.visibility != View.VISIBLE)) return
+        // issue 649 (the game closed during the character's load; the asks went on ~90 min, "try 2715", the bottom screen on "Loading
+        // your character"): the game gone ends the wait and its loading screen; the asks stop after SetupHold.MAX_TRIES (touch only)
+        val inLauncher = LauncherHooks.pkg != null && PlayModes.current != PlayMode.STREAM
+        when (SetupHold.next(inLauncher, LauncherHooks.gameUp(), GameLife.endedAt, GameLife.startedAtMs, setupAskSince, setupTry)) {
+            SetupHold.Next.GAME_GONE -> { setupGameGone("the game is not running"); return }
+            SetupHold.Next.TRIES_SPENT -> {
+                Log.i(HomeView.TAG, "dpad prompt: hold asks stopped after $setupTry tries (the prompt stays, touch only)")
+                setupShowAnyway("no hold after $setupTry tries")
+                return
+            }
+            SetupHold.Next.ASK -> {}
+        }
         // b137: never take the controller from a room the player opened meanwhile (or a module of Home's): skip, ask again later
         if (room != Room.HOME || homeView.homeGuestWanted()) { ui.postDelayed({ setupAskHold() }, 2_000L); return }
         val sent = guestTap(GuestPad.cells(questsPad, "home", hold = true))
@@ -7638,6 +7654,22 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         setupView.padOn = setupHeld
         Log.i(HomeView.TAG, "dpad prompt: ${if (setupHeld) "held - A / B press it" else "hold not given (${msg.optString("why")})"}")
     }
+    /**
+     * issue 649: the game ended, its screen went or a new game started while the D-pad prompt waited on it: the wait, its show-anyway
+     * timer, its asks and its "Loading your character" screen all end (no release tap: there is no game to take it). The prompt is
+     * still owed, so the next game in the world asks again.
+     */
+    private fun setupGameGone(why: String) {
+        if (!setupPad && !setupLoading && setupWaiting == null) return
+        Log.i(HomeView.TAG, "dpad prompt: wait cleared ($why; ${setupTry} asks)")
+        runCatching { DiagLog.event("app", "dpad prompt: wait cleared ($why)") }
+        setupWaitId++                                 // the show-anyway timer set for it acts no more
+        setupWaiting = null
+        setupPad = false; setupHeld = false; setupTry = 0; setupAskSince = 0L
+        setupView.padOn = false
+        setupLoadingDone()
+    }
+
     private fun setupPadOff() {
         setupWaiting = null
         setupLoadingDone()

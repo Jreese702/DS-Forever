@@ -315,6 +315,7 @@ object ThirdPartyAddons {
         if (prefs != null) return
         Settings.init(c)                                        // the base add-ons' choice (PolestarGuide) lives in Settings
         app = c.applicationContext
+        if (awake == null) awake = wakeLockOf(c.applicationContext)
         val sp: SharedPreferences = c.applicationContext.getSharedPreferences("addons", Context.MODE_PRIVATE)
         start(object : Store {
             override fun get(k: String, d: Boolean) = sp.getBoolean(k, d)
@@ -1088,10 +1089,13 @@ object ThirdPartyAddons {
                 if (DependencyAddons.gameRunning()) {
                     lines.add("$name goes in at the next start with the game closed"); log("add-ons: $name not applied: the game is running"); continue
                 }
-                onStep("Installing add-ons: $name...")
+                // issue 648 ("keeps reinstalling at app launch": 1.0.44's new Spoken pins, the 1.5 GB Quests pack cut short by the app's
+                // close, resumed each launch): an older version in says "Updating", a big pack "(one time, 1.5 GB)"
+                val upd = state(a, key).optString("in").isNotEmpty()
                 // #412: a big pack (Spoken Quests: 1.5 GB, ~7 min on a Thor) says how far its unpack is (a line only when it changes)
-                var line = "Installing add-ons: $name..."
-                moveIn(a, key, p, flavorRoot) { pct -> installLine(name, pct).let { if (it != line) { line = it; onStep(it) } } }
+                var line = installLine(name, 0, upd, p.mb)
+                onStep(line)
+                moveIn(a, key, p, flavorRoot) { pct -> installLine(name, pct, upd, p.mb).let { if (it != line) { line = it; onStep(it) } } }
                 val ver = versionOf(p.tag)
                 lines.add("$name $ver installed")
                 log("add-ons: applied $name $ver${if (update) " (the player's Update: not tested by DS Forever)" else ""}")
@@ -1177,16 +1181,26 @@ object ThirdPartyAddons {
     /** one WCSETUP line (the off-device tests have no android.util.Log: ignored there) */
     private fun log(line: String) { runCatching { android.util.Log.i("WCSETUP", line) } }
 
-    /** #412: the install step's line while a package unpacks ("Installing add-ons: Spoken Quests 42%..."); 0 and 100 say no number */
-    internal fun installLine(name: String, pct: Int): String =
-        if (pct in 1..99) "Installing add-ons: $name $pct%..." else "Installing add-ons: $name..."
+    /**
+     * #412: the install step's line while a package unpacks ("Installing add-ons: Spoken Quests 42%..."); 0 and 100 say no number.
+     * Issue 648: [update] (an older version is in) says "Updating add-ons"; a package of [BIG_MB] or more says it is one time, with its
+     * size ("Updating add-ons (one time, 1.5 GB): Spoken Quests 42%...")
+     */
+    internal fun installLine(name: String, pct: Int, update: Boolean = false, mb: Int = 0): String {
+        val verb = (if (update) "Updating add-ons" else "Installing add-ons") + (if (mb >= bigMb) " (one time, ${size(mb)})" else "")
+        return if (pct in 1..99) "$verb: $name $pct%..." else "$verb: $name..."
+    }
+    /** issue 648: a package this big (MB) unpacks for minutes: its line says "one time" and its size, and the CPU is kept on ([awake]) */
+    const val BIG_MB = 100
+    /** [BIG_MB], the off-device tests' own (their packages are kilobytes) */
+    @Volatile internal var bigMb = BIG_MB
 
     /**
      * #556: the start screen's add-ons line for a step of the BACKGROUND start step (it showed "QuestieDB: checking for the latest"
      * through the whole 7-min unpack, so players closed the app and it began again): a package going in says so with its percent and
      * to keep the app open; null = a step the line does not show
      */
-    fun backgroundLine(step: String): String? = if (step.startsWith("Installing add-ons")) "$step Keep DS Forever open" else null
+    fun backgroundLine(step: String): String? = if (SetupFlow.addonsMoving(step)) "$step Keep DS Forever open" else null
 
     /** #556: the Settings > Add-ons row while its package unpacks */
     internal fun installRowLine(pct: Int): String = if (pct in 1..99) "Installing: $pct%. Keep DS Forever open" else "Installing. Keep DS Forever open"
@@ -1210,6 +1224,8 @@ object ThirdPartyAddons {
         if (!staged && flavorRoot.usableSpace < (p.bytes - have).coerceAtLeast(0L) + SPACE_MARGIN)
             throw Later("needs ${size((((p.bytes - have).coerceAtLeast(0L) + SPACE_MARGIN) / 1_000_000).toInt())} free for the game")
         var keep = false
+        // issue 648: the CPU stays on while a big package unpacks (the screen may go off meanwhile); never past [AWAKE_MS]
+        val held = !staged && p.mb >= bigMb && awakeOn("${a.id}-$key unpacks, ${size(p.mb)}")
         try {
             if (!staged) {
                 if (resume) log("add-ons: ${a.id}-$key: an unpack cut short goes on where it stopped (${have / 1_000_000} MB already there)")
@@ -1287,7 +1303,70 @@ object ThirdPartyAddons {
             if (!keep) staging.deleteRecursively()
             File(iface, DependencyAddons.STAGING).delete()                // only when empty
             setLive(a, key, null)
+            if (held) awakeOff("${a.id}-$key")
         }
+    }
+
+    /**
+     * ISSUE 648: A BIG PACKAGE'S UNPACK KEEPS THE CPU ON (Spoken Quests: 1.5 GB, ~7 min on a Thor; the player's screen went off or the
+     * app went to the background part-way, and each launch went on from where it stopped). A PARTIAL wake lock (the CPU only), held
+     * only while a package of [BIG_MB] or more unpacks, with a time limit; WAKE_LOCK is already declared (the indoor maps' and the
+     * stream's): no new permission. Not reference counted: one release always lets it go. Null = none (the off-device tests set theirs)
+     */
+    interface Awake { fun on(timeoutMs: Long); fun off() }
+    @Volatile internal var awake: Awake? = null
+    /** the wake lock's limit: well past the Quests pack's ~7 min, never for good */
+    const val AWAKE_MS = 20 * 60_000L
+    private fun awakeOn(why: String): Boolean {
+        val w = awake ?: return false
+        return runCatching { w.on(AWAKE_MS) }.onSuccess { log("add-ons: keep-alive on ($why)") }
+            .onFailure { log("add-ons: keep-alive refused ($why): ${it.javaClass.simpleName}: ${it.message}") }.isSuccess
+    }
+    private fun awakeOff(why: String) { runCatching { awake?.off() }; log("add-ons: keep-alive off ($why)") }
+    private fun wakeLockOf(c: Context): Awake? = runCatching {
+        val pm = c.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager ?: return null
+        val wl = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "DSForever:addon-unpack").apply { setReferenceCounted(false) }
+        object : Awake {
+            override fun on(timeoutMs: Long) = wl.acquire(timeoutMs)
+            override fun off() { if (wl.isHeld) wl.release() }
+        }
+    }.getOrNull()
+
+    /**
+     * ISSUE 648 ("keeps reinstalling at app launch"; the report could not tell a one-time job cut short from a loop): the problem
+     * report's line per third-party package wanted or in: the version in, the pin, wanted / due, its download (kept zip, the part's
+     * share), its staging copy in [flavorRoot] (complete, cut short with what it wrote, none), a failure's reason and the row's word.
+     * The same package due at every report, its staging "none" and its download done, is a loop
+     */
+    fun reportLines(flavorRoot: File?): List<String> {
+        if (dir == null) return listOf("Third-party add-ons: not started")
+        val out = ArrayList<String>()
+        for (a in ALL) for ((key, p) in pkgsNow(a)) {
+            val want = wanted(a, key)
+            val st = state(a, key)
+            val inTag = st.optString("in")
+            if (!want && inTag.isEmpty()) continue
+            val due = due(a, key)
+            val zip = zipOf(p); val part = File(zip.path + ".part")
+            val dl = when {
+                !due -> "done"
+                st.optString("zip") == p.tag && zip.length() == p.bytes -> "downloaded"
+                part.isFile -> "downloading ${(part.length() * 100 / p.bytes.coerceAtLeast(1L)).coerceIn(0L, 100L)}%"
+                else -> "not yet"
+            }
+            val staging = flavorRoot?.let { stagingOf(it, a, key) }
+            val staged = when {
+                staging == null -> "(no game folder)"
+                !staging.isDirectory -> "none"
+                runCatching { File(staging, STAGED).readText() }.getOrNull() == sig(p) -> "complete"
+                unpackCutShort(staging, p) -> "cut short (${runCatching { staging.walkBottomUp().filter { it.isFile }.sumOf { it.length() } }.getOrDefault(0L) / 1_000_000} MB written)"
+                else -> "another copy"
+            }
+            out += "Third-party ${nameOf(a, key)}: in ${inTag.ifEmpty { "none" }}, pin ${p.tag} (${size(p.mb)}), " +
+                "${if (want) "wanted" else "not wanted"}, ${if (due) "due" else "current"}; download $dl; staging $staged; " +
+                "failed ${failedWhy(a, key) ?: "no"}; row: ${status(a, key).line.ifEmpty { "-" }}"
+        }
+        return out.ifEmpty { listOf("Third-party add-ons: none wanted or in") }
     }
 
     /**

@@ -410,11 +410,11 @@ class IndoorBuildAnywhereTest {
         val base = SetupFlow.Inputs(path = "/x", folderFound = true, loginSaved = true, art = SetupFlow.Art.READY, addonsInstalled = true)
         fun row(indoor: String) = SetupFlow.checks(base.copy(indoor = indoor)).first { it.label.startsWith("Indoor") }
         val building = row("Building 120/1853")
-        assertEquals("Indoor maps (optional): Building 120/1853", building.label)
+        assertEquals("Indoor maps (optional, plays fine without it): Building 120/1853", building.label)
         assertEquals(120f / 1853f, SetupFlow.bar(building, base)!!, 1e-4f)
         assertEquals("listing (no count yet): a moving bar", SetupFlow.BAR_MOVING, SetupFlow.bar(row("Listing buildings"), base))
         assertEquals(1616f / 1853f, SetupFlow.bar(row("1616/1853 ready - Waiting: game art"), base)!!, 1e-4f)
-        assertEquals("Indoor maps (optional)", SetupFlow.terse(listOf(building)).single().label)
+        assertEquals("Indoor maps (optional, plays fine without it)", SetupFlow.terse(listOf(building)).single().label)
         assertNull("finished: no bar", SetupFlow.bar(SetupFlow.checks(base.copy(indoor = "Finished: 3 maps", indoorDone = true))
             .first { it.label.startsWith("Indoor") }, base))
     }
@@ -428,7 +428,7 @@ class IndoorBuildAnywhereTest {
             for (en in listOf(PlayGate.IDLE_BUILDING, PlayGate.PAUSED_MOVING, PlayGate.PAUSED_FIGHT, PlayGate.PAUSED_LOADING,
                     PlayGate.PAUSED_FLIGHT, PlayGate.PAUSED_MEMORY, PlayGate.FILES_BUSY, "Paused: moving", "Paused: in a fight",
                     "Paused: loading", "Paused: on a flight", "Paused: low memory", "Waiting: game update", "Build now", "Stop",
-                    PerformanceTileModel.NOW_LABEL, SetupFlow.INDOOR_ROW, IndoorSchedulerStep.STARTING, "Indoor maps (optional): Building 120/1853")) {
+                    PerformanceTileModel.NOW_LABEL, SetupFlow.INDOOR_ROW, IndoorSchedulerStep.STARTING, "Indoor maps (optional, plays fine without it): Building 120/1853")) {
                 val t = Tr.t(en, lang)
                 assertTrue("$lang: $en -> $t", t != en)
             }

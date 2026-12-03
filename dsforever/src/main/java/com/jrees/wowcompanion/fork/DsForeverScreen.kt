@@ -234,6 +234,8 @@ class DsForeverScreen(private val context: Context) {
         note("game screen gone")
         // BottomSync: nothing of an ended game is restored (a configuration relaunch keeps it: the game runs on)
         if (!relaunching) { com.jrees.wowcompanion.BottomSync.drop(); com.jrees.wowcompanion.DocMemory.shared.clear() }
+        // issue 649: the bottom screen's waits on the game (the first-time D-pad prompt's "Loading your character") end with it
+        if (!relaunching) runCatching { com.jrees.wowcompanion.GameLife.screenGone() }
         // #568: the indoor maps may build from now on (once nobody looks at the launcher); a step that ended meanwhile starts again
         runCatching { com.jrees.wowcompanion.IndoorSchedulerStep.gameClosed(context) }
         Log.i(TAG, "game detached")
