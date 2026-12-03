@@ -3144,13 +3144,17 @@ class HomeView(
     /** the quest module's height: the card's at Home's scale */
     private fun cardHeight(): Float = when {
         homeCard() == null -> 0f                                                          // b125: no focused quest, no card
-        // b125: minimized (the kit's height); ps7: + its one line; r1556: the name only (QuestCardSize)
+        // b125: minimized (the kit's height); ps7: + its one line; ONE S / M / L SETTING: S's one line, M's every objective, L's in a
+        // bigger type (QuestCardSize)
         else -> cardLook().let { z ->
-            UiKit.questCardHeight(homeCard(), UiKit.CARD_HOME_SCALE, collapsed = z.collapsed, keepLine = z.keepLine) }
+            UiKit.questCardHeight(homeCard(), cardHomeScale(), collapsed = z.collapsed, keepLine = z.keepLine) }
     }
-    /** HOME DOCKS (the user's pick 2026-12-03, "Sizes S / M / L"): the card's look at the laid page's size with the tap's fold
-     *  (QuestCardSize.shown: M = today's) */
-    private fun cardLook(): QuestCardSize = QuestCardSize.shown(placedRec?.cardSize ?: HomeLayout.ModSize.M, HomeSettings.questSize)
+    /** ONE S / M / L SETTING (the user's pick 2026-12-03): the laid page's card size (a record that never chose one: the old fold's) */
+    private fun cardSizeNow(): HomeLayout.ModSize = QuestCardSize.homeSize(placedRec?.cardSize, HomeSettings.questSize)
+    /** the card's look at that size (QuestCardSize.shown: S = the name and its next step) */
+    private fun cardLook(): QuestCardSize = QuestCardSize.shown(cardSizeNow())
+    /** the card's type scale on Home at that size (L's bigger) */
+    private fun cardHomeScale(): Float = QuestCardSize.scale(cardSizeNow())
     private var laidCardH = -1f
     /** where the last layout put the card (a Settings change re-lays only when it moved) */
     private var laidOverMap = true
@@ -3967,6 +3971,7 @@ class HomeView(
         val saved = HomeSettings.layout
         chromeModel = null
         val m = HomeEditModel(saved, start, HomeTab.opening(partyOnHere()), PARTY_MODULE)
+        m.cardFold = HomeSettings.questSize
         editBandFeed(m)
         edit = m
         editOwner = HomeLayoutStore.owner()                               // the record this draft was read under (it is saved only there)
@@ -4643,8 +4648,6 @@ class HomeView(
      */
     private fun editPress(key: String, k: Int) {
         when (key) {
-            // r1556: the card's three sizes (-1 = the tap's step, else the size's index: QuestCardSize.WORDS)
-            HomeEditModel.K_FOLD -> { HomeSettings.questSize = HomeEditModel.foldPress(HomeSettings.questSize, k); changed() }
             // the damage meter's fold (its listener lays Home again: homeSettingsChanged)
             HomeEditModel.K_METER_FOLD -> HomeSettings.meterMin = k == 0
             HomeEditModel.K_CAST_FIGHT -> HomeSettings.castBarCombat = if (k == 0) CastStripModel.Combat.STAY else CastStripModel.Combat.HIDE
@@ -5453,7 +5456,7 @@ class HomeView(
             set(v) { if (field != v) { field = v; invalidate() } }
         /** test 1536 (the user: "Make the font on the active quest smaller so that the quest tab is the same size as the map"): the
          *  card's type in the quest dock at UiKit.CARD_DOCK_SCALE, the dock the map's own size (SinglePlayLayout), never folded there */
-        private val cardScale: Float get() = if (docked) dockCardScale() else UiKit.CARD_HOME_SCALE
+        private val cardScale: Float get() = if (docked) dockCardScale() else cardHomeScale()
 
         private fun state(q: HomeQuest) = if (q.ready) UiKit.Quest.TURN_IN else UiKit.Quest.PROGRESS
 
@@ -5486,8 +5489,8 @@ class HomeView(
             // rest, the bigger one while the box is still shrinking to it); the quest dock (single screen mode) is never folded
             val q = homeCard()
             val look = if (docked) QuestCardSize.FULL else cardLook().look(h,
-                UiKit.questCardHeight(q, UiKit.CARD_HOME_SCALE, collapsed = true, keepLine = true),
-                UiKit.questCardHeight(q, UiKit.CARD_HOME_SCALE, collapsed = true, keepLine = false))
+                UiKit.questCardHeight(q, cardScale, collapsed = true, keepLine = true),
+                UiKit.questCardHeight(q, cardScale, collapsed = true, keepLine = false))
             // q64 (the user, 2026-11-17: "I didnt want the rewards on the quests in the home page ... showing the Icon for if there is a
             // usable quest Item"): no reward line; the quest's item at the card's right edge, redrawn while its cooldown runs
             if (!cardHidden) UiKit.questCard(c, RectF(0f, 0f, w, h), q, scale = cardScale,
@@ -5560,8 +5563,15 @@ class HomeView(
             // and back (the pane's box shrinks; the card's own clip hides the objectives). The old layout still opens the Quests room
             // both places fold (the user 2026-10-09: the Chat placement keeps "its minimize-on-tap")
             // r1556 (the user's pick "Tap cycles all 3"): full -> the name and its one line -> the name only -> full
-            // HOME DOCKS: at S and L the tap folds to the name and back (QuestCardSize.tap); M steps today's three
-            HomeSettings.questSize = QuestCardSize.tap(placedRec?.cardSize ?: HomeLayout.ModSize.M, HomeSettings.questSize); changed()
+            // ONE S / M / L SETTING (the user's pick 2026-12-03): the tap toggles S <-> M on this tab's page, written to the record (the
+            // size Edit Home's Y steps); a picked L stays L (QuestCardSize.tap)
+            val now = cardSizeNow()
+            val to = QuestCardSize.tap(now)
+            if (to == now) return
+            val t = tabNow()
+            val rec = HomeSettings.layout
+            HomeSettings.saveLayout(rec.withTab(t, rec.forTab(t).copy(cardSize = to)))
+            Log.i(TAG, "quest card: $now -> $to"); changed()
         }
     }
 

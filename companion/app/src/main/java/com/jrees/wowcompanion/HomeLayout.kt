@@ -119,11 +119,12 @@ data class HomeLayout(
     val buffsOff: Boolean = false,
     /**
      * HOME DOCKS (the user, 2026-12-03: "I also want the quest tracker to have more flexibility to be able to move anywhere in the home
-     * widgets"; the pick "Sizes S / M / L" - S: title + next step, M: today's card, L: every objective): the quest card's size on this
-     * tab's page (Y on the card). M = today's (the tap's three steps); written only when it is not M ("csize"), so a Classic record's text
-     * is unchanged. A tab's own, as [card]
+     * widgets"; ONE S / M / L setting, the user's pick 2026-12-03 - S: the name and its next step, M: every objective, L: every objective
+     * in a bigger type): the quest card's size on this tab's page (Y on the card in Edit Home, the card's tap on Home S <-> M). null =
+     * never chosen: the old fold decides (QuestCardSize.homeSize - folded = S, full = M), so a record from before reads as it looked;
+     * written only once chosen ("csize"), so a Classic record's text is unchanged. A tab's own, as [card]
      */
-    val cardSize: ModSize = ModSize.M,
+    val cardSize: ModSize? = null,
 ) {
     /**
      * A FIGHT TAB'S OWN PLACES (edit tabs, 2026-11-24): the page's places (chat side and width, the quest card, the tap-to-cast bar and
@@ -133,7 +134,7 @@ data class HomeLayout(
     data class TabPlaces(val chatSide: Side = Side.LEFT, val chatShare: Share = Share.HALF, val card: CardDock = CardDock.ON_MAP,
                          val cast: CastDock = CastDock.OFF, val party: PartyDock = PartyDock.ABOVE_CHAT, val grow: Boolean = false,
                          val badges: List<String>? = null, val mods: List<Mod> = emptyList(), val chatOff: Boolean = false,
-                         val partyOff: Boolean = false, val buffsOff: Boolean = false, val cardSize: ModSize = ModSize.M) {
+                         val partyOff: Boolean = false, val buffsOff: Boolean = false, val cardSize: ModSize? = null) {
         companion object {
             /** [l]'s Out of combat places as a fight tab's (a fresh copy: no Grow, the badges as Settings has them) */
             fun of(l: HomeLayout): TabPlaces = TabPlaces(l.chatSide, l.chatShare, l.card, l.cast, l.party, mods = l.mods,
@@ -431,7 +432,7 @@ data class HomeLayout(
             partySize = PartySize.GROW, grow = false, combat = tab(combat), partyTab = tab(partyTab), partyFight = null, partyCast = null,
             partyPicked = false,                                          // (ruling B: no pick after a reset - a tab equal to it follows)
             mods = emptyList(), chatOff = false, partyOff = false,        // (HOME MODULES: the new modules Off Home, the chat and the list on)
-            buffsOff = false, cardSize = ModSize.M)                       // (HOME DOCKS: Buffs on the map, the card today's size)
+            buffsOff = false, cardSize = null)                            // (HOME DOCKS: Buffs on the map, the card's size the old fold's)
             .canonical()
     }
 
@@ -473,7 +474,7 @@ object HomeLayoutJson {
         .also { o -> if (l.partyOff) o.put("partyOff", true) }
         // HOME DOCKS (2026-12-03): Buffs in the trash and the card's size only when they are not the default (Classic's text unchanged)
         .also { o -> if (l.buffsOff) o.put("buffsOff", true) }
-        .also { o -> if (l.cardSize != HomeLayout.ModSize.M) o.put("csize", l.cardSize.name) }
+        .also { o -> l.cardSize?.let { o.put("csize", it.name) } }
         // feat/extras-polish: the extras' order only when it is not today's (a Classic record's text is unchanged)
         .also { o -> if (!ClockBand.isDefault(l.extras)) o.put("extras", org.json.JSONArray(ClockBand.order(l.extras))) }
         // the cast bar's screen in a Top-screen fight only when it is not the bottom's (a Classic record's text is unchanged)
@@ -508,7 +509,8 @@ object HomeLayoutJson {
             if (all || own.chatOff != base.chatOff) o.put(pre + "chatOff", own.chatOff)
             if (all || own.partyOff != base.partyOff) o.put(pre + "partyOff", own.partyOff)
             if (all || own.buffsOff != base.buffsOff) o.put(pre + "buffsOff", own.buffsOff)
-            if (all || own.cardSize != base.cardSize) o.put(pre + "csize", own.cardSize.name)
+            // (a tab still on the old fold while Out of combat chose: "" - its absence would read as the base's size)
+            if (all || own.cardSize != base.cardSize) own.cardSize.let { z -> if (z != null || base.cardSize != null) o.put(pre + "csize", z?.name ?: "") }
             if (full || own.grow) o.put(pre + "grow", own.grow)
             own.badges?.let { b -> o.put(pre + "badges", org.json.JSONArray(b)) } ?: run { if (full) o.put(pre + "badges", "") }
         }
@@ -548,7 +550,7 @@ object HomeLayoutJson {
                 chatOff = o.optBoolean("chatOff", d.chatOff),
                 partyOff = o.optBoolean("partyOff", d.partyOff),
                 buffsOff = o.optBoolean("buffsOff", d.buffsOff),
-                cardSize = en(HomeLayout.ModSize.values(), "csize", d.cardSize),
+                cardSize = HomeLayout.ModSize.values().firstOrNull { it.name == o.optString("csize", "") } ?: d.cardSize,
             ).let { base -> tabsOf(o, base) }
         } catch (e: Exception) { fallback }
     }
@@ -565,7 +567,7 @@ object HomeLayoutJson {
                 en(HomeLayout.CardDock.values(), pre + "card", b.card), en(HomeLayout.CastDock.values(), pre + "cast", b.cast),
                 en(HomeLayout.PartyDock.values(), pre + "party", b.party), o.optBoolean(pre + "grow", false), badges,
                 modsOf(o, pre + "mods", b.mods), o.optBoolean(pre + "chatOff", b.chatOff), o.optBoolean(pre + "partyOff", b.partyOff),
-                o.optBoolean(pre + "buffsOff", b.buffsOff), en(HomeLayout.ModSize.values(), pre + "csize", b.cardSize))
+                o.optBoolean(pre + "buffsOff", b.buffsOff), if (o.has(pre + "csize")) HomeLayout.ModSize.values().firstOrNull { it.name == o.optString(pre + "csize", "") } else b.cardSize)
         }
         val pt = places("p.")
         return base.copy(combat = places("c."), partyTab = pt, partyPicked = pt != null && o.optBoolean("p.pick", false),

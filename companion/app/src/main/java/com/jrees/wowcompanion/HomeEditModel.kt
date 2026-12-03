@@ -137,6 +137,13 @@ class HomeEditModel(
         private set
     /** the tab's page: [draft] as Home lays it while [tab] is Home's (HomeLayout.forTab) */
     val page: HomeLayout get() = draft.forTab(tab)
+    /** the party list is laid on the page now (Home's stops have it: [key] reads them each press); without it the card's ladder has no
+     *  party places ([cardLadder]) */
+    var partyLaid = true
+    /** ONE S / M / L SETTING: the old fold (HomeSettings.questSize, set by Home) a page that never chose a size reads */
+    var cardFold: QuestCardSize = QuestCardSize.FULL
+    /** the card's size on this tab's page (QuestCardSize.homeSize) */
+    val cardSizeNow: HomeLayout.ModSize get() = QuestCardSize.homeSize(page.cardSize, cardFold)
     var cursor: EditStop = start
         private set
     /** the widget lifted now (A, a drag or the entry hold), null = none */
@@ -343,6 +350,7 @@ class HomeEditModel(
      * menu's rows now
      */
     fun key(k: String, stops: Map<EditStop, HomeLayoutSolver.Box>, menuRows: (EditStop) -> List<MenuRow> = { emptyList() }): List<Fx> {
+        partyLaid = EditStop.PARTY in stops
         if (parked) return emptyList()
         removeAsk = null
         // EDIT TABS: LB / RB switch the tab (no wrap) from any state - a lift drops, a bubble or tray closes (the Controller room's way)
@@ -778,10 +786,13 @@ class HomeEditModel(
      * column"): under a list at the top of the chat's column (Above chat stays over it, today's), over a list at the top of the map's
      * column (Above map lies under it), under a list at a column's foot (that column's foot lies over it). Each step lays a new page
      */
-    fun cardLadder(l: HomeLayout, col: HomeModule): List<HomeLayout.CardDock> {
+    fun cardLadder(l: HomeLayout, col: HomeModule, party: Boolean = partyLaid): List<HomeLayout.CardDock> {
         val base = if (col == HomeModule.MAP) mutableListOf(HomeLayout.CardDock.FOOT_MAP, HomeLayout.CardDock.ON_MAP, HomeLayout.CardDock.ABOVE_MAP)
             else mutableListOf(HomeLayout.CardDock.FOOT_CHAT, HomeLayout.CardDock.ABOVE_CHAT)
-        if (l.partyOff || l.party.column != col) return base
+        // (the coordinator's Q6 ruling, 2026-12-03: no party list laid on the page = no party places on the ladder - each would lay the
+        // card where its column's own top or foot does, a step that looks the same; a card already at one keeps it, so it can step off)
+        val noList = !party && !(l.card.inParty && l.card.column(l) == col)
+        if (l.partyOff || noList || l.party.column != col) return base
         when {
             !l.party.top -> base.add(0, HomeLayout.CardDock.UNDER_PARTY)
             col == HomeModule.CHAT -> base.add(base.size - 1, HomeLayout.CardDock.UNDER_PARTY)
@@ -821,10 +832,10 @@ class HomeEditModel(
     fun sizeStep(s: EditStop): List<Fx> = when (s) {
         EditStop.CHAT -> change(page.copy(chatShare = SHARES[(SHARES.indexOf(page.chatShare) + 1) % SHARES.size]), Motion.MODULE_OPEN)
         EditStop.MAP -> change(page.copy(chatShare = SHARES[(SHARES.indexOf(page.chatShare) + SHARES.size - 1) % SHARES.size]), Motion.MODULE_OPEN)
-        // HOME DOCKS (the user's pick 2026-12-03, "Sizes S / M / L"): Y steps the card's size on this tab's page (the tap's fold stays the
-        // card's own tap and the Map menu's Card size row)
+        // ONE S / M / L SETTING (the user's pick 2026-12-03): Y steps the card's size on this tab's page, S -> M -> L -> S (a page that
+        // never chose one starts from the old fold's, [cardFold])
         EditStop.QUEST -> if (page.card == HomeLayout.CardDock.OFF) emptyList()
-            else change(page.copy(cardSize = HomeLayout.ModSize.values()[(page.cardSize.ordinal + 1) % 3]), Motion.MODULE_OPEN)
+            else change(page.copy(cardSize = HomeLayout.ModSize.values()[(cardSizeNow.ordinal + 1) % 3]), Motion.MODULE_OPEN)
         // EDIT TABS (the sizes gone): Y on the bar flips a fight tab's Slots (Grow <-> Same size); the Out of combat tab has none
         EditStop.CAST -> if (page.cast == HomeLayout.CastDock.OFF || !tab.fight) emptyList()
             else change(page.copy(grow = !page.grow), Motion.MODULE_OPEN)
@@ -1544,10 +1555,6 @@ class HomeEditModel(
         const val K_MAP_WIDTH = "mapwidth"
         const val K_CARD = "card"
         const val K_PLACE = "place"
-        const val K_FOLD = "fold"
-        /** r1556: [K_FOLD]'s press on the card's size [now]: [k] < 0 = the tap's step (Y on the card), else the picked word's size */
-        fun foldPress(now: QuestCardSize, k: Int): QuestCardSize =
-            if (k < 0) now.next() else QuestCardSize.values().getOrElse(k) { now }
         /** the stops whose box can go while edit mode is open (the cursor on one is moved by [cursorCheck]) */
         val GONE_CHECKED = setOf(EditStop.QUEST, EditStop.CAST, EditStop.PARTY, EditStop.PAD_PEN, EditStop.FACE_PEN, EditStop.LOOK,
             EditStop.EXTRAS, EditStop.FIGHT_PEN, EditStop.PARTY_PEN, EditStop.METER, EditStop.BUFFS, EditStop.CHAT)
@@ -1568,7 +1575,7 @@ class HomeEditModel(
         const val K_METER_SIZE = "metersize"
         const val K_BUFFS_SIZE = "buffssize"
         const val K_BUFFS_PLACE = "buffsplace"
-        /** HOME DOCKS: the quest card's Size row (S / M / L: the page's HomeLayout.cardSize) */
+        /** the quest card's Size row (ONE S / M / L setting: the page's HomeLayout.cardSize; the map's menu and the card's own) */
         const val K_CARD_SIZE = "cardsize"
         /** HOME DOCKS: the quest card's own menu, its place stepped (− / +) */
         const val K_CARD_STEP = "cardstep"
@@ -1655,7 +1662,7 @@ object HomeWidgetMenus {
         val quickInput: Boolean = false,
         /** hold to talk for this character (null = no character / the toolbar off: the row is not offered), and On release's Send now */
         val talk: Boolean? = null, val talkSendNow: Boolean = false,
-        /** the quest card's size (HomeSettings.questSize; r1556: full, one line, name) */
+        /** the old fold (HomeSettings.questSize): a page that never chose an S / M / L size reads it (QuestCardSize.homeSize) */
         val cardSize: QuestCardSize = QuestCardSize.FULL,
         val zoomOut: Int = 80, val zoomIn: Int = 60,
         val castShowInFight: Boolean = false, val castParty: Boolean = true,
@@ -1709,7 +1716,7 @@ object HomeWidgetMenus {
             MenuRow(HomeEditModel.K_MAP_WIDTH, "Width", listOf("1/3", "1/2", "2/3"), HomeEditModel.SHARES.size - 1 - HomeEditModel.SHARES.indexOf(l.chatShare)),
             // (HOME DOCKS: the map's row keeps the three classic places - the card's own menu steps through all of them)
             MenuRow(HomeEditModel.K_CARD, "Quest card", CARD_WORDS.take(CLASSIC_CARD), CARD_DOCKS.indexOf(l.card).takeIf { it < CLASSIC_CARD } ?: -1),
-            MenuRow(HomeEditModel.K_FOLD, "Card size", QuestCardSize.WORDS, v.cardSize.ordinal),
+            MenuRow(HomeEditModel.K_CARD_SIZE, "Card size", SIZE_WORDS, QuestCardSize.homeSize(l.cardSize, v.cardSize).ordinal),
             MenuRow("out", "Zoom out", listOf("−", "+"), -1, MenuRow.Kind.STEP, "${v.zoomOut} yd"),
             MenuRow("in", "Zoom in", listOf("−", "+"), -1, MenuRow.Kind.STEP, "${v.zoomIn} yd"),
         )
@@ -1718,8 +1725,7 @@ object HomeWidgetMenus {
             // eight places do not fit one row of words at a third of the page: a stepper, its value the place's word
             MenuRow(HomeEditModel.K_CARD_STEP, "Place", listOf("−", "+"), -1, MenuRow.Kind.STEP,
                 CARD_WORDS[CARD_DOCKS.indexOf(l.card).coerceAtLeast(0)]),
-            MenuRow(HomeEditModel.K_FOLD, "Card size", QuestCardSize.WORDS, v.cardSize.ordinal),
-            MenuRow(HomeEditModel.K_CARD_SIZE, "Size", SIZE_WORDS, l.cardSize.ordinal),
+            MenuRow(HomeEditModel.K_CARD_SIZE, "Size", SIZE_WORDS, QuestCardSize.homeSize(l.cardSize, v.cardSize).ordinal),
         )
         EditStop.CAST -> buildList {
             add(MenuRow(HomeEditModel.K_PLACE, "Place", CAST_WORDS, CAST_DOCKS.indexOf(l.cast.withTop(false))))
