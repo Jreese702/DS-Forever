@@ -89,9 +89,13 @@ object SmartPresets {
         // the Duo's open world MEASURED 2026-12-03 (test build 1561, Measure this spot, the game's fps by render scale): frame generation
         // off at map 1424: 100 % 25.1, 90 25.6, 75 28.3, 60 29.8, 50 32.8, 40 32.0, 33 33.8 (processor-bound below ~50 %); on (x2) at map
         // 1439: 100 % 25.8, 90 27.9, 75 30.8, 60 34.1, 50 36.3, 40 40.4 (the 33 % step cut by a place change) - shown = twice those
-        Triple(Device.DUO, false, Place.OPEN_WORLD) to row(33, 33, 32, 50, 30, 60, 28, 75, 25, 90, 25, 100),
-        // PLACEHOLDERS (not measured): the sixth at 100 % with the row's lowest fps (Smart Graphics' own minimum target is 20)
-        Triple(Device.DUO, false, Place.CITY) to row(30, 33, 30, 40, 30, 50, 25, 60, 20, 75, 20, 100),
+        // frame generation off measured again 2026-12-03 08:37 (test build 1570, Elwynn, map 1429): 100 % 21.4, 90 22.2, 75 23.0,
+        // 60 26.7, 50 28.5, 40 30.3, 33 33.2 - the lower of the two runs sets the row
+        Triple(Device.DUO, false, Place.OPEN_WORLD) to row(33, 33, 28, 50, 26, 60, 23, 75, 22, 90, 21, 100),
+        // the Duo's City with frame generation off MEASURED 2026-12-03 08:35 (test build 1570, Stormwind, map 1453): the game's fps by
+        // render scale 100 % 11.8, 90 12.0, 75 12.2, 60 12.7, 50 13.5, 40 13.8, 33 14.2 - processor-bound: every step sits under Smart
+        // Graphics' own minimum target 20, so the row says 20 and in the city only the step's lowest render scale differs
+        Triple(Device.DUO, false, Place.CITY) to row(20, 33, 20, 40, 20, 50, 20, 60, 20, 75, 20, 100),
         Triple(Device.DUO, true, Place.OPEN_WORLD) to row(80, 40, 72, 50, 68, 60, 60, 75, 55, 90, 50, 100),
         // the Duo's City with frame generation on MEASURED 2026-12-03 08:33 (test build 1570, Stormwind, map 1453, x2): the game's fps by
         // render scale 100 % 11.0, 90 11.4, 75 11.9, 60 12.8, 50 13.4, 40 13.1, 33 12.9 - processor-bound: under 50 % nothing is gained,

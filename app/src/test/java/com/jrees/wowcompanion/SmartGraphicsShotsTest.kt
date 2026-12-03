@@ -136,7 +136,7 @@ class SmartGraphicsShotsTest {
         val s = r.perf.state()
         assertEquals(listOf(PerformanceTileModel.L_SG_MODE, PerformanceTileModel.L_SG_OW, PerformanceTileModel.L_SG_CITY),
             PerformanceTileModel.lines(PerformanceTileModel.SG, s).map { it.key })
-        assertEquals(listOf("33 fps\nmin 33%", "32 fps\nmin 50%", "30 fps\nmin 60%", "28 fps\nmin 75%", "25 fps\nmin 90%", "25 fps\nmin 100%"),
+        assertEquals(listOf("33 fps\nmin 33%", "28 fps\nmin 50%", "26 fps\nmin 60%", "23 fps\nmin 75%", "22 fps\nmin 90%", "21 fps\nmin 100%"),
             line(r, PerformanceTileModel.L_SG_OW)!!.words)
         assertEquals(2, line(r, PerformanceTileModel.L_SG_OW)!!.chosen)
         // the band's stops in order: Smart graphics On / Off, Open world's six, City's six (no Measure: fix/fsg-six-steps)
@@ -146,7 +146,7 @@ class SmartGraphicsShotsTest {
         // Open world's Performance: kept, and both pairs sent at once
         tap(r.perf, buttons[2].centerX(), buttons[2].centerY()); lay(r)
         assertEquals(0, SmartPresets.chosen(SmartPresets.Place.OPEN_WORLD))
-        assertEquals(PadMapModel.fsgPresetsCells(33, 33, 30, 50), sent.last())
+        assertEquals(PadMapModel.fsgPresetsCells(33, 33, 20, 50), sent.last())
         assertEquals("Performance", line(r, PerformanceTileModel.L_SG_OW)!!.value)
         // City's Quality
         tap(r.perf, buttons[12].centerX(), buttons[12].centerY()); lay(r)
@@ -183,16 +183,16 @@ class SmartGraphicsShotsTest {
         doc(on = true)
         val r = room()
         open(r, PerformanceTileModel.SG)
-        assertEquals("smart mode on: the table's own steps", listOf("33 fps\nmin 33%", "32 fps\nmin 50%", "30 fps\nmin 60%", "28 fps\nmin 75%",
-            "25 fps\nmin 90%", "25 fps\nmin 100%"), line(r, PerformanceTileModel.L_SG_OW)!!.words)
-        assertEquals(PadMapModel.fsgPresetsCells(30, 60, 30, 50), sent.last())
+        assertEquals("smart mode on: the table's own steps", listOf("33 fps\nmin 33%", "28 fps\nmin 50%", "26 fps\nmin 60%", "23 fps\nmin 75%",
+            "22 fps\nmin 90%", "21 fps\nmin 100%"), line(r, PerformanceTileModel.L_SG_OW)!!.words)
+        assertEquals(PadMapModel.fsgPresetsCells(26, 60, 20, 50), sent.last())
         assertFalse("no Frame limit note", PerformanceTileModel.statusParts(PerformanceTileModel.SG, r.perf.state()).any { it.startsWith("Frame limit") })
         // smart mode off: the limit caps the steps again (and the note says so)
         doc(on = false)
         org.robolectric.shadows.ShadowLooper.idleMainLooper(); r.perf.requestLayout(); lay(r)
-        assertEquals(listOf("30 fps\nmin 33%", "30 fps\nmin 50%", "30 fps\nmin 60%", "28 fps\nmin 75%", "25 fps\nmin 90%", "25 fps\nmin 100%"),
+        assertEquals(listOf("30 fps\nmin 33%", "28 fps\nmin 50%", "26 fps\nmin 60%", "23 fps\nmin 75%", "22 fps\nmin 90%", "21 fps\nmin 100%"),
             line(r, PerformanceTileModel.L_SG_OW)!!.words)
-        assertEquals(PadMapModel.fsgPresetsCells(30, 60, 30, 50), sent.last())
+        assertEquals(PadMapModel.fsgPresetsCells(26, 60, 20, 50), sent.last())
         assertTrue(PerformanceTileModel.statusParts(PerformanceTileModel.SG, r.perf.state()).contains("Frame limit 30"))
     }
 
