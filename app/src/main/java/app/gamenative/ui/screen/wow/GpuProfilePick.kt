@@ -27,6 +27,9 @@ object GpuProfilePick {
         return Regex("""adreno\D*?(\d{3})(?!\d)""").find(r)?.groupValues?.get(1)?.toIntOrNull()
     }
 
+    /** any Adreno 7xx (the 740 Thors, the Duo's 722): the GPUs DD-Turnip is offered on (GraphicsDriver.Choice.a7xxOnly) */
+    fun isAdreno7xx(renderer: String?): Boolean = adrenoModel(renderer)?.let { it in 700..799 } ?: false
+
     /** the AYN Thor family's maker (Build.MANUFACTURER): never the generic profile, whatever the renderer reads */
     fun isAyn(manufacturer: String?): Boolean = manufacturer.orEmpty().trim().equals("AYN", ignoreCase = true)
 

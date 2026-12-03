@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "name": "DD-Turnip-1.1.0-DSF-ICD",
+  "description": "OPT-IN TEST: DroidDeck's DD-Turnip v1.1.0 (Mesa 27.0.0-devel 15c6fd6181 + the DD-Turnip patch set), rebuilt by DS Forever from DroidDeck's source with one local change exporting the vk_icd* loader entrypoints. GPL-3.0; see NOTICE and SOURCE.txt.",
+  "author": "DroidDeck (DD-Turnip), Mesa contributors; DS Forever local build (vk_icd export patch only)",
+  "packageVersion": "1",
+  "vendor": "Mesa",
+  "driverVersion": "DD-Turnip-v1.1.0-dsf-icd",
+  "minApi": 29,
+  "libraryName": "libvulkan_freedreno.so"
+}

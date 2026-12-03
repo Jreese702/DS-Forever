@@ -212,3 +212,29 @@ driverVersion "26.3.1-dsf-icd", minApi 29. The launcher's TU_DEBUG=noconform (ke
 between A/B runs) names no option in 26.3.1: `parse_debug_string` (src/util/u_debug.c) skips unknown names silently,
 and 26.3.1 reports Vulkan 1.4 on every a7xx and 1.3 on a6xx without it (src/freedreno/vulkan/tu_device.cc).
 The C++ runtime (LLVM libc++) is linked statically from the NDK (`-static-libstdc++`; licenses/ndk/).
+
+## Opt-in test graphics driver: DD-Turnip 1.1.0 (dd-turnip-1.1.0.zip), 2026-12-02
+
+Source: DroidDeck's DD-Turnip v1.1.0 source, DD-Turnip-v1.1.0-source.tar.xz (29,859,212 B, SHA-256
+3738919052d479f603dabd79263ae06ae0a8a8af28f20976c44293d2751e7590 = GitHub's asset digest) from
+https://github.com/Droid-Deck/Drivers-CI/releases/tag/DD-Turnip-v1.1.0, downloaded and checked 2026-12-02 on the owner's pick
+"Download + rebuild": Mesa 27.0.0-devel at 15c6fd6181711ab13fe71fe711085287027f80df (mesa/) and the DD-Turnip patch set (drivers/).
+DroidDeck's prebuilt android library (release zip 2910f39c...0b6, library 8ff59dfd...e9c7) exports HMI only, none of the vk_icd*
+entrypoints our Vulkan wrapper loads through, so it is NOT shipped; its release zip supplies only NOTICE and the licence texts.
+
+Recipe: `tools/dd-turnip/build_dd_turnip.sh` (WSL Ubuntu, Android NDK r27c 27.2.12479018, target aarch64-linux-android29,
+meson 1.10.1, ninja 1.13.2, `--wrap-mode=nofallback`, our Mesa 26.3.1 Meson options plus `-Dvideo-codecs=` and DroidDeck's C flags).
+It checks the tarball's hash, extracts it fresh, applies the DD-Turnip ANDROID series in series.json's order (20 entries: 13 edit
+scripts run with `python3 -E -s` from a copy of the patches folder, 5 .patch files with `git apply`; the scripts were read first:
+exact-anchor text edits of named Mesa files, no network, no subprocess), then ONE local change, tools/turnip-test/mkpatch.py's vk_icd
+export diff (checked byte-equal to the 26.3.1 driver's). DroidDeck's own build scripts are not run.
+Then `python -I tools/dd-turnip/pack.py <unpacked release zip> <pack-input> <out>`.
+
+Output: libvulkan_freedreno.so 47740e6885ce1fd138bfc714460253abb2e8edfcbbe894a448cf8c20e2f3bba7 (8,956,416 B; ELF aarch64; NEEDED
+libhardware, liblog, libnativewindow, libsync, libm, libz, libdl, libc; exports HMI, vk_icdGetInstanceProcAddr,
+vk_icdGetPhysicalDeviceProcAddr, vk_icdNegotiateLoaderICDInterfaceVersion); zip
+1277587035ce5a2a79d7a8023d9844df832bed129d3715fc4267b29bfcd015e1 (2,662,972 B), pinned in tools/components-test-drivers.sha256 and
+checked by app/build.gradle.kts (checkTestDrivers) and tools/build_release.py. meta.json name "DD-Turnip-1.1.0-DSF-ICD" (its unpack
+folder), driverVersion "DD-Turnip-v1.1.0-dsf-icd", minApi 29. Two clean builds gave the same library; two packs the same zip.
+Corresponding Source: the tarball above plus the diff; DS Forever will host its own copy of the tarball beside the release that
+carries this driver (until then: DroidDeck's release).

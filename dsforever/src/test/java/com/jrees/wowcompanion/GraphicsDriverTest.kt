@@ -28,7 +28,8 @@ class GraphicsDriverTest {
         assertEquals(REC, GraphicsDriver.sanitize(null))
         assertEquals(REC, GraphicsDriver.sanitize("banners-27.0"))
         assertEquals(TEST, GraphicsDriver.sanitize("test-mesa-26.3.1"))
-        assertEquals(listOf("Recommended", "Test: Mesa 26.3.1"), GraphicsDriver.Choice.values().map { it.label })
+        assertEquals(listOf("Recommended", "Test: Mesa 26.3.1", "DD-Turnip 1.1.0 (DroidDeck)"), GraphicsDriver.Choice.values().map { it.label })
+        assertEquals(GraphicsDriver.Choice.DD_TURNIP, GraphicsDriver.sanitize("dd-turnip-1.1.0"))
         // Settings' getter: nothing saved = Recommended
         assertTrue("GraphicsDriver.sanitize(prefs?.getString(GraphicsDriver.KEY, null))" in read("companion/app/src/main/java/com/jrees/wowcompanion/Settings.kt"))
     }
@@ -65,8 +66,8 @@ class GraphicsDriverTest {
         assertTrue("GpuProfile(DEFAULT_DRIVER, \"noconform\", \"1920x1080\", \"Adreno 740\"" in s)
         // the choice: the profile itself when the pick is its own driver; the test unpack only for a test choice on a profile that takes it
         val with = s.substringAfter("private fun withDriverChoice(").substringBefore("\n}\n")
-        assertTrue("(if (pick.driver == profile.driver) profile else profile.copy(driver = pick.driver))" in with)
-        assertTrue("choice.folder != null && takes && choice.asset in G.assets && installTestDriver(" in with)
+        assertTrue("(if (pick.driver == profile.driver && tu == profile.tuDebug) profile else profile.copy(driver = pick.driver, tuDebug = tu))" in with)
+        assertTrue("choice.folder != null && takes && fits && choice.asset in G.assets && installTestDriver(" in with)
         // 2026-12-01: plus the generic Adreno 7xx profile (an opt-in experiment there); the Thors' rule unchanged
         assertTrue("val takes = profile.driver == DEFAULT_DRIVER || profile.generic" in with)
         // the request is logged at every start and the watch follows the container's set-up
@@ -212,17 +213,19 @@ class GraphicsDriverTest {
         val dir = File(root, "companion/app/src/main/assets/companion/i18n")
         for (l in listOf("es", "fr")) Tr.load(l, File(dir, "$l.json").readText(Charsets.UTF_8))
         val words = listOf(GraphicsDriver.ROW_ID, SettingsTabs.Group.GRAPHICS.heading, "Installing the test graphics driver...") +
-            GraphicsDriver.Choice.values().map { it.label }
+            GraphicsDriver.Choice.values().filter { it.seg == it.label }.map { it.label }
         for (l in listOf("es", "fr")) for (w in words) assertTrue("$l: $w", Tr.t(w, l) != w)
+        // DD-Turnip's segment is its name alone (nothing to translate); its full label is in the logs and the report
+        assertEquals("DD-Turnip 1.1.0", GraphicsDriver.Choice.DD_TURNIP.seg)
     }
 
     @Test fun theZipItsPinItsNoticesAndTheReleaseCheckAgree() {
-        val pin = read("tools/components-test-drivers.sha256").trim()
-        assertEquals("3272d6189aa4202898457503236dad88980691fc0347fe56c60888cc73d09a33  ${TEST.asset}", pin)
+        val pin = read("tools/components-test-drivers.sha256").trim().lines()
+        assertEquals("3272d6189aa4202898457503236dad88980691fc0347fe56c60888cc73d09a33  ${TEST.asset}", pin[0])
         // the four originals' manifest stays upstream's
         assertFalse(TEST.asset!! in read("tools/components.sha256"))
         val br = read("tools/build_release.py")
-        assertTrue("TEST_DRIVERS = (\"${TEST.asset}\",)" in br)
+        assertTrue("TEST_DRIVERS = (\"${TEST.asset}\", \"${GraphicsDriver.Choice.DD_TURNIP.asset}\")" in br)
         assertTrue("\"tools/components-test-drivers.sha256\"" in br)
         assertTrue("checkTestDrivers" in read("app/build.gradle.kts"))
         // notices: the app's copies and the licence folder
@@ -248,7 +251,8 @@ class GraphicsDriverTest {
         assertEquals("Recomendada", Tr.t("Recommended", "es"))                 // (the shared key: untouched)
         assertEquals("Controlador gráfico", Tr.t(GraphicsDriver.ROW_ID, "es"))
         // English (the JVM's usual language): the row shows the plain labels; a test driver's words are always its label
-        if (Tr.lang() == "en") assertEquals(listOf("Recommended", "Test: Mesa 26.3.1"), GraphicsDriver.Choice.values().map { GraphicsDriver.words(it) })
+        if (Tr.lang() == "en") assertEquals(listOf("Recommended", "Test: Mesa 26.3.1", "DD-Turnip 1.1.0"),
+            GraphicsDriver.Choice.values().map { GraphicsDriver.words(it) })
         assertEquals(TEST.label, GraphicsDriver.words(TEST))
         // both drawings of the row use the row's words, never the bare label
         val gt = read("companion/app/src/main/java/com/jrees/wowcompanion/GeneralTiles.kt")

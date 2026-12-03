@@ -98,6 +98,27 @@ class GpuProfilePickTest {
         assertFalse("perfStart" in launcher.substringAfter("private fun containerConfig(").substringBefore("\n}\n"))
     }
 
+    // 2026-12-02 (DD-Turnip, the owner: "add it as an option"): offered on Adreno 7xx GPUs only, by the renderer's model; the launcher
+    // never unpacks or uses it on another GPU, and only its own choice on the generic profile changes TU_DEBUG
+    @Test fun ddTurnipIsForAdreno7xxOnly() {
+        for (r in listOf("Adreno (TM) 722", "Adreno (TM) 740", "adreno 710", "Adreno (TM) 750")) assertTrue(r, GpuProfilePick.isAdreno7xx(r))
+        for (r in listOf(null, "", "Adreno (TM) 650", "Adreno (TM) 830", "Mali-G715", "Adreno (TM) 7220", "Adreno 7"))
+            assertFalse("$r", GpuProfilePick.isAdreno7xx(r))
+        assertTrue("return p.copy(adreno7xx = GpuProfilePick.isAdreno7xx(renderer))" in launcher)
+        val detect = launcher.substringAfter("GpuProfile.detect(context).also { p ->").substringBefore("\n        }\n")
+        assertTrue("GraphicsDriver.profileA7xx = p.adreno7xx" in detect)
+        val with = launcher.substringAfter("private fun withDriverChoice(").substringBefore("\n}\n")
+        assertTrue("val fits = !choice.a7xxOnly || profile.adreno7xx" in with)
+        assertTrue("choice.folder != null && takes && fits && choice.asset in G.assets && installTestDriver(" in with)
+        assertTrue("G.pick(choice, profile.driver, takes, installed, profile.adreno7xx)" in with)
+        assertTrue("if (pick.driver == choice.folder) G.tuDebug(choice, profile.tuDebug, profile.generic) else profile.tuDebug" in with)
+        assertTrue("G.markLaunched(choice, pick.driver, pick.note, tuDebug = tu)" in with)
+        // Recommended (or a fallback with the profile's own TU_DEBUG) keeps the profile object itself
+        assertTrue("(if (pick.driver == profile.driver && tu == profile.tuDebug) profile else profile.copy(driver = pick.driver, tuDebug = tu))" in with)
+        // the container's TU_DEBUG is the picked profile's
+        assertTrue("TU_DEBUG=\${gpu.tuDebug}" in launcher.substringAfter("private fun containerConfig(").substringBefore("\n}\n"))
+    }
+
     @Test fun theGlesHintNamesTheBcFamilies() {
         assertEquals("hint from GLES: s3tc (BC1-3) no, rgtc (BC4/5) no, bptc (BC6H/7) no (Vulkan's own feature is not read)",
             GlesBcProbe.words("GL_OES_EGL_image GL_KHR_texture_compression_astc_ldr GL_OES_compressed_ETC1_RGB8_texture"))

@@ -96,6 +96,8 @@ fun WoWForeverScreen(
             // opt-in experiment with its warning, a 540p Render size step, the one-time 30 fps default and the perf lines. Every
             // other profile (every Thor) sets all four false: exactly as before
             com.jrees.wowcompanion.GraphicsDriver.profileGeneric = p.generic
+            // 2026-12-02 (DD-Turnip, an Adreno 7xx driver): offered only where the renderer names an Adreno 7xx
+            com.jrees.wowcompanion.GraphicsDriver.profileA7xx = p.adreno7xx
             com.jrees.wowcompanion.RenderSize.lowStep = p.generic
             com.jrees.wowcompanion.FrameGen.genericProfile = p.generic
             com.jrees.wowcompanion.PerfDiag.enabled = p.generic
@@ -1282,7 +1284,8 @@ private const val GENERIC_LABEL = "Adreno 7xx"
 private const val PROTON_VERSION = "proton-11.0-90624-arm64ec"
 private const val DXVK_VERSION = "2.4.1-wow-aarch64-test"
 
-private data class GpuProfile(val driver: String, val tuDebug: String, val screenSize: String, val label: String, val edition: String) {
+private data class GpuProfile(val driver: String, val tuDebug: String, val screenSize: String, val label: String, val edition: String,
+                              val adreno7xx: Boolean = false) {
     /** the generic Adreno 7xx profile (its label: a test driver's copy keeps it) */
     val generic: Boolean get() = label == GENERIC_LABEL
 
@@ -1333,7 +1336,8 @@ private data class GpuProfile(val driver: String, val tuDebug: String, val scree
                     GpuProfile(DEFAULT_DRIVER, "noconform", "1920x1080", "Adreno 740", "Snapdragon 8 Series / Adreno 740")
             }
             Timber.i("GPU profile: %s (%s; driver %s; renderer %s)", p.label, kind, p.driver, renderer ?: "not read")
-            return p
+            // an Adreno 7xx by the renderer (the 740 Thors, the Duo's 722): DD-Turnip's offer (GraphicsDriver.profileA7xx)
+            return p.copy(adreno7xx = GpuProfilePick.isAdreno7xx(renderer))
         }
 
         private fun isThorLite(context: Context): Boolean =
@@ -1536,11 +1540,15 @@ private fun withDriverChoice(context: Context, profile: GpuProfile, onStatus: (S
     val choice = com.jrees.wowcompanion.Settings.graphicsDriver
     // 2026-12-01: the generic Adreno 7xx profile takes the test driver too (an opt-in experiment there: Mesa 26.3.1 lists the 722)
     val takes = profile.driver == DEFAULT_DRIVER || profile.generic
-    val installed = choice.folder != null && takes && choice.asset in G.assets && installTestDriver(context, choice, onStatus)
-    val pick = G.pick(choice, profile.driver, takes, installed)
-    val launch = G.markLaunched(choice, pick.driver, pick.note)
+    // 2026-12-02: an Adreno 7xx-only driver (DD-Turnip) is never unpacked or used on another GPU
+    val fits = !choice.a7xxOnly || profile.adreno7xx
+    val installed = choice.folder != null && takes && fits && choice.asset in G.assets && installTestDriver(context, choice, onStatus)
+    val pick = G.pick(choice, profile.driver, takes, installed, profile.adreno7xx)
+    // DD-Turnip on the generic Adreno 7xx profile (the Duo): TU_DEBUG gets sysmem, as DroidDeck runs it there; every other start: the profile's
+    val tu = if (pick.driver == choice.folder) G.tuDebug(choice, profile.tuDebug, profile.generic) else profile.tuDebug
+    val launch = G.markLaunched(choice, pick.driver, pick.note, tuDebug = tu)
     Timber.i("%s", G.requestLine(launch))
-    return (if (pick.driver == profile.driver) profile else profile.copy(driver = pick.driver)) to launch
+    return (if (pick.driver == profile.driver && tu == profile.tuDebug) profile else profile.copy(driver = pick.driver, tuDebug = tu)) to launch
 }
 
 /**

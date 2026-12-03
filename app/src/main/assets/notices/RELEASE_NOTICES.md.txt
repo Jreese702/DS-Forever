@@ -38,6 +38,15 @@ Banners-Turnip Standard v27.0.0-20261123 was downloaded and inspected but is NOT
 bundled: it lacks the vk_icd* exports, needs API 30 symbols despite minApi 28,
 ships no licence texts, and its build recipes are GPL-3.0.
 
+### Opt-in test driver: DD-Turnip 1.1.0 (2026-12-02)
+
+Built by DS Forever from DroidDeck's source, pinned in tools/components-test-drivers.sha256. Used only when a player on an Adreno
+7xx GPU picks Settings > General > Graphics driver > "DD-Turnip 1.1.0"; never a default.
+
+| Archive | Observed provenance and terms | Remaining source/notice work |
+|---|---|---|
+| dd-turnip-1.1.0.zip | DroidDeck DD-Turnip v1.1.0 source ([release](https://github.com/Droid-Deck/Drivers-CI/releases/tag/DD-Turnip-v1.1.0), DD-Turnip-v1.1.0-source.tar.xz sha256 37389190...7590, GitHub's asset digest) = Mesa 27.0.0-devel 15c6fd6181 + the DD-Turnip patch set (android series kept) + our vk_icd export patch (tools/turnip-test/, in the zip). NDK r27c, API 29, KGSL only; no Meson subproject. GPL-3.0 (patch set and driver), Mesa MIT with per-file exceptions. Archive includes DroidDeck's NOTICE and every licence text (licenses/dd-turnip-1.1.0/). | Source, patch and recipe recorded (tools/dd-turnip/). GPL-3.0 section 6: before a PUBLIC release that carries this zip, host our copy of the source tarball beside that release (or ship a written offer) so the source stays available as long as we distribute the binary. |
+
 Download sources: [upstream components-v1](https://github.com/jaredgei/wow-forever-android/releases/tag/components-v1)
 for the first three, and the original
 [V32 URL](https://raw.githubusercontent.com/arusiasotto/wow-forever-a840/main/driver/turnip-V32-RP6sched.zip).
