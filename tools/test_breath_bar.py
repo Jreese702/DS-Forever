@@ -33,7 +33,7 @@ def check(ok, what):
 
 
 HUB = open(os.path.join(ADDONS, "WowCompanionHub", "Hub.lua"), encoding="utf-8").read()
-check(re.search(r'local HV = "hub92"', HUB) is not None, "a. the tag: Hub hub89 (the int/1554 merge of fix/breath-bar's hub88)")
+check(re.search(r'local HV = "hub94"', HUB) is not None, "a. the tag: Hub hub89 (the int/1554 merge of fix/breath-bar's hub88)")
 check("hub81 THE BREATH BAR" in HUB, "a. the block's note is there")
 
 PRE = r'''

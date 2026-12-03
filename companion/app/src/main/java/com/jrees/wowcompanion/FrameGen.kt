@@ -253,7 +253,17 @@ object FrameGen {
     @Volatile var launched: Applied? = null
         private set
 
-    fun markLaunched() { launched = current(); launchedLimit = fpsLimit; changed() }
+    fun markLaunched() { launched = current(); live = null; launchedLimit = fpsLimit; changed() }
+
+    /**
+     * feat/city-cpu (the coordinator's report of the owner's measure files, 2026-12-02: a frame generation toggle in the running game
+     * left the files tagged with the launch's state): what the quick menu last hot-applied to the RUNNING game (on, multiplier);
+     * null = nothing since the start ([launched] holds). Set by LsfgQuickMenuHelper.applySettings, cleared at each start
+     */
+    @Volatile var live: Applied? = null
+
+    /** the quick menu's hot-apply in the running game ([live]): on with [multiplier], or off */
+    fun noteLive(on: Boolean, multiplier: Int) { live = if (on) Applied(true, sanitizeMultiplier(multiplier)) else OFF }
 
     /** a restart would change what frame generation does in the running game */
     fun needsRestart(launched: Applied?, now: Applied): Boolean = launched != null && launched != now

@@ -1467,7 +1467,11 @@ private fun prepareLaunch(context: Context, gameRoot: File, detected: GpuProfile
     runCatching { com.jrees.wowcompanion.GameMemLog.newSession(File(gameRoot, product.flavorDir)) }.onFailure { Timber.w(it, "mem.txt: not started") }
     // #56 G1 + G3 (the user's approval 2026-11-19): our container's own video memory cap and BCn mode (GameVideoMemory), never a game CVar
     val gfx = videoMemoryChoice(context, gpu)
-    val config = containerConfig(wineRoot, gpu, "G:\\${product.flavorDir}\\${arm64Exe.name}", gfx)
+    // feat/city-cpu (test builds; the owner's "Sure", 2026-12-02, to "what about using multi core processing?"): DirectX 12
+    // (experimental) - -d3d12 instead of -d3d11, read once per start; one "perf start" line in mem.txt says which on every profile
+    val api = gameApi()
+    com.jrees.wowcompanion.AddonCost.reset()
+    val config = containerConfig(wineRoot, gpu, "G:\\${product.flavorDir}\\${arm64Exe.name}", gfx, api)
     val container = containerManager.getContainerById(CONTAINER_ID)
     if (container == null) {
         onStatus("Creating prefix environment (first boot)...")
@@ -1643,7 +1647,21 @@ private fun videoMemoryChoice(context: Context, gpu: GpuProfile): VideoMemoryCho
     return VideoMemoryChoice(G.joinEnv(env, G.budgetEnv(budget)), bcn, vk, quality)
 }
 
-private fun containerConfig(gameRoot: File, gpu: GpuProfile, executablePath: String, gfx: VideoMemoryChoice): JSONObject {
+/**
+ * this start's graphics API argument (feat/city-cpu, [com.jrees.wowcompanion.GameApi]): -d3d12 only in a test build with Settings >
+ * Performance > DirectX 12 (experimental) on, else -d3d11 as always; noted once ("perf start: graphics API ...": logcat, mem.log, mem.txt)
+ */
+private fun gameApi(): String {
+    val A = com.jrees.wowcompanion.GameApi
+    val arg = runCatching { A.choose(com.jrees.wowcompanion.Settings.d3d12) }.getOrDefault(A.D3D11).also { A.launched = it }
+    val line = A.startLine(arg, A.shown())
+    Timber.i("Container graphics: %s", line)
+    com.jrees.wowcompanion.MemWatch.note(line)
+    return arg
+}
+
+private fun containerConfig(gameRoot: File, gpu: GpuProfile, executablePath: String, gfx: VideoMemoryChoice,
+                            api: String = com.jrees.wowcompanion.GameApi.D3D11): JSONObject {
     val samsungEnv = if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) " FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=1" else ""
     val envVars = "WRAPPER_MAX_IMAGE_COUNT=0 ZINK_DESCRIPTORS=lazy ZINK_DEBUG=compact,deck_emu MESA_SHADER_CACHE_DISABLE=false MESA_SHADER_CACHE_MAX_SIZE=512MB mesa_glthread=true WINEESYNC=0 MESA_VK_WSI_PRESENT_MODE=mailbox TU_DEBUG=${gpu.tuDebug} VKD3D_SHADER_MODEL=6_0 PULSE_LATENCY_MSEC=144$samsungEnv " +
         // b-dxvk-load-crash: DXVK's own warnings into a private log (the container's vars come after DXVKHelper's "none")
@@ -1666,7 +1684,8 @@ private fun containerConfig(gameRoot: File, gpu: GpuProfile, executablePath: Str
         put("fexcoreVersion", "2609-0")
         put("drives", "D:/storage/emulated/0/DownloadE:/data/data/${BuildConfig.APPLICATION_ID}/storageG:${gameRoot.path}")
         put("executablePath", executablePath)
-        put("execArgs", "-d3d11")
+        // -d3d11, or -d3d12 with a test build's DirectX 12 (experimental) on (feat/city-cpu; the browser login's command says the same)
+        put("execArgs", api)
         put("showFPS", true)
         put("startupSelection", Container.STARTUP_SELECTION_AGGRESSIVE.toInt())
         put("wow64Mode", true)

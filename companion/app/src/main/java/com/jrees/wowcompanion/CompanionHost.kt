@@ -5323,6 +5323,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                     !::homeView.isInitialized || homeView.fightShown(), SystemClock.elapsedRealtime()) }
             }
             "fsgm" -> if (current) Thread { runCatching { SmartGraphicsMenu.onMeasure(msg) } }.start()   // hub91: Measure this spot's rows
+            // hub93 (feat/city-cpu, test builds): the game's own add-on profiler every 10 s -> one "addon cost" line in mem.txt per 30 s
+            "acost" -> if (current) runCatching { AddonCost.onDoc(msg) }
             "mirror" -> if (current) MirrorTimers.Live.onDoc(msg)          // hub81: the breath bar (Home's layer, the edges, single mode's windows)
             "dialogack" -> dialogView.ack(msg, current)
             // b-release-spirit: the dialogs' tap row could not be had (the tap pad has no row left): every dialog button would tap nothing

@@ -18,11 +18,12 @@ class SmartPresetsTest {
     @After fun forget() = SmartPresets.reset()
 
     @Test fun theTable() {
-        assertEquals(SmartPresets.Step(60, 33), SmartPresets.step(Device.THOR, false, Place.OPEN_WORLD, 0))
-        assertEquals(SmartPresets.Step(30, 90), SmartPresets.step(Device.THOR, false, Place.OPEN_WORLD, 4))
-        assertEquals(SmartPresets.Step(35, 50), SmartPresets.step(Device.THOR, false, Place.CITY, 2))
-        assertEquals(SmartPresets.Step(45, 90), SmartPresets.step(Device.THOR, true, Place.OPEN_WORLD, 3))
-        assertEquals(SmartPresets.Step(30, 90), SmartPresets.step(Device.THOR, true, Place.CITY, 4))
+        // feat/city-cpu: the Thor's measured row (one row everywhere: its City lookups are the same row)
+        assertEquals(SmartPresets.Step(60, 50), SmartPresets.step(Device.THOR, false, Place.OPEN_WORLD, 0))
+        assertEquals(SmartPresets.Step(45, 100), SmartPresets.step(Device.THOR, false, Place.OPEN_WORLD, 4))
+        assertEquals(SmartPresets.Step(55, 75), SmartPresets.step(Device.THOR, false, Place.CITY, 2))
+        assertEquals(SmartPresets.Step(95, 100), SmartPresets.step(Device.THOR, true, Place.OPEN_WORLD, 3))
+        assertEquals(SmartPresets.Step(90, 100), SmartPresets.step(Device.THOR, true, Place.CITY, 4))
         assertEquals(SmartPresets.Step(40, 40), SmartPresets.step(Device.DUO, false, Place.OPEN_WORLD, 1))
         assertEquals(SmartPresets.Step(20, 75), SmartPresets.step(Device.DUO, false, Place.CITY, 4))
         assertEquals(SmartPresets.Step(60, 33), SmartPresets.step(Device.DUO, true, Place.OPEN_WORLD, 0))
@@ -42,15 +43,16 @@ class SmartPresetsTest {
 
     @Test fun frameGenerationDividesTheTarget() {
         // off: the target is the fps shown
-        assertEquals(SmartPresets.Sent(60, 60, 33), SmartPresets.resolve(Device.THOR, false, 2, 0, Place.OPEN_WORLD, 0))
-        // on x2: the game draws half (60 shown = 30 target)
-        assertEquals(SmartPresets.Sent(60, 30, 45), SmartPresets.resolve(Device.THOR, true, 2, 0, Place.OPEN_WORLD, 0))
-        assertEquals(SmartPresets.Sent(45, 23, 90), SmartPresets.resolve(Device.THOR, true, 2, 0, Place.OPEN_WORLD, 3))
+        assertEquals(SmartPresets.Sent(60, 60, 50), SmartPresets.resolve(Device.THOR, false, 2, 0, Place.OPEN_WORLD, 0))
+        // on x2: the game draws half (120 shown = 60 target)
+        assertEquals(SmartPresets.Sent(120, 60, 60), SmartPresets.resolve(Device.THOR, true, 2, 0, Place.OPEN_WORLD, 0))
+        assertEquals(SmartPresets.Sent(95, 48, 100), SmartPresets.resolve(Device.THOR, true, 2, 0, Place.OPEN_WORLD, 3))
         // x3 / x4: a third / a quarter, never under Smart Graphics' 20
-        assertEquals(20, SmartPresets.resolve(Device.THOR, true, 3, 0, Place.OPEN_WORLD, 0).target)
-        assertEquals(20, SmartPresets.resolve(Device.THOR, true, 4, 0, Place.OPEN_WORLD, 0).target)
+        assertEquals(40, SmartPresets.resolve(Device.THOR, true, 3, 0, Place.OPEN_WORLD, 0).target)
+        assertEquals(30, SmartPresets.resolve(Device.THOR, true, 4, 0, Place.OPEN_WORLD, 0).target)
+        assertEquals(20, SmartPresets.resolve(Device.DUO, true, 3, 0, Place.OPEN_WORLD, 0).target)
         assertEquals(SmartPresets.Sent(30, 20, 80), SmartPresets.resolve(Device.DUO, true, 2, 0, Place.CITY, 4))
-        assertEquals("30 shown x2 = 15: Smart Graphics' least, 20", 20, SmartPresets.resolve(Device.THOR, true, 2, 0, Place.CITY, 4).target)
+        assertEquals("30 shown x4 = 7.5: Smart Graphics' least, 20", 20, SmartPresets.resolve(Device.DUO, true, 4, 0, Place.CITY, 4).target)
         // the multiplier counts only with generation on
         assertEquals(SmartPresets.resolve(Device.DUO, false, 2, 0, Place.CITY, 1), SmartPresets.resolve(Device.DUO, false, 4, 0, Place.CITY, 1))
     }
@@ -58,8 +60,8 @@ class SmartPresetsTest {
     @Test fun theFrameLimitCaps() {
         // the launcher's limit caps the GAME's frames: off, the shown fps (and the target) never past it
         assertEquals(SmartPresets.Sent(30, 30, 33), SmartPresets.resolve(Device.DUO, false, 2, 30, Place.OPEN_WORLD, 0))
-        assertEquals(SmartPresets.Sent(40, 40, 33), SmartPresets.resolve(Device.THOR, false, 2, 40, Place.OPEN_WORLD, 0))
-        assertEquals("under the limit: as the table", SmartPresets.Sent(30, 30, 90), SmartPresets.resolve(Device.THOR, false, 2, 40, Place.OPEN_WORLD, 4))
+        assertEquals(SmartPresets.Sent(40, 40, 50), SmartPresets.resolve(Device.THOR, false, 2, 40, Place.OPEN_WORLD, 0))
+        assertEquals("under the limit: as the table", SmartPresets.Sent(45, 45, 100), SmartPresets.resolve(Device.THOR, false, 2, 50, Place.OPEN_WORLD, 4))
         // on x2 with a 30 limit: 60 shown, 30 drawn - the limit is the game's half
         assertEquals(SmartPresets.Sent(60, 30, 33), SmartPresets.resolve(Device.DUO, true, 2, 30, Place.OPEN_WORLD, 0))
         // on x2 with a 20 limit: 40 shown at most, 20 drawn
@@ -76,7 +78,7 @@ class SmartPresetsTest {
 
     @Test fun smartModeOnIgnoresTheLimit() {
         // the user's pick (2026-12-02, "Ignore the limit"): while smart mode is on the launcher's frame limit caps no step
-        assertEquals(SmartPresets.Sent(60, 60, 33), SmartPresets.resolve(Device.THOR, false, 2, 30, Place.OPEN_WORLD, 0, smart = true))
+        assertEquals(SmartPresets.Sent(60, 60, 50), SmartPresets.resolve(Device.THOR, false, 2, 30, Place.OPEN_WORLD, 0, smart = true))
         assertEquals(SmartPresets.Sent(45, 45, 33), SmartPresets.resolve(Device.DUO, false, 2, 30, Place.OPEN_WORLD, 0, smart = true))
         // generation on x2 with a 20 limit: the table's 60 shown, 30 drawn (off: 40 shown, 20 drawn)
         assertEquals(SmartPresets.Sent(60, 30, 33), SmartPresets.resolve(Device.DUO, true, 2, 20, Place.OPEN_WORLD, 0, smart = true))

@@ -77,6 +77,8 @@ object LsfgQuickMenuHelper {
 
         val effectiveEnabled = multiplier >= 2
         val effectiveMultiplier = if (effectiveEnabled) multiplier else 2
+        // DS Forever (feat/city-cpu): the running game's frame generation now, for Smart Graphics' presets and its measure files' tag
+        runCatching { com.jrees.wowcompanion.FrameGen.noteLive(effectiveEnabled, effectiveMultiplier) }
         LsfgVkManager.updateConfigAtRuntime(
             container,
             effectiveEnabled,

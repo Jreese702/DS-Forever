@@ -254,7 +254,7 @@ def main():
     f = frames()
     chk("hub85: two screens: the grid under the HP bar's left again", anch(f[1]) == ("TOPLEFT", "UIParent", "CENTER", g.x - PF.BAR_X, g.y)
         and anch(f[2]) == ("TOPLEFT", "UIParent", "CENTER", g.x - PF.BAR_X + PF.COL_W + PF.COL_GAP, g.y), (anch(f[1]), anch(f[2])))
-    chk("hub85: the tag and its note", 'local HV = "hub92"' in src and "hub85 THE PARTY ROWS PART ROUND THE SWIRL" in src)
+    chk("hub85: the tag and its note", 'local HV = "hub94"' in src and "hub85 THE PARTY ROWS PART ROUND THE SWIRL" in src)
     # a turn back mid-fade: in again where it stands
     G.PM.on = False
     step()
