@@ -310,7 +310,7 @@ class BottomAnchorTest {
         // the wiring: the quick closes are the only thing added to the guard - at Android's close and at a start that never came
         val released = body("internal fun anchorReleased(", "internal fun anchorHeld(")
         assertTrue(released.contains("if (BottomAnchor.androidClose(byAndroid = true, startAt = ask.at)) anchorAndroidCloses.add(now)"))
-        assertEquals("added only there, at the never-came and at a wrong display (round 4)", 3, Regex("""anchorAndroidCloses\.add\(""").findAll(screen).count())
+        assertEquals("added only there, at the never-came, at a wrong display (round 4) and at a cover in play (the round-4 review)", 4, Regex("""anchorAndroidCloses\.add\(""").findAll(screen).count())
         assertTrue(body("private fun anchorStart(", "private fun anchorFinish(").contains("anchorAndroidCloses.add(android.os.SystemClock.elapsedRealtime())"))
         assertFalse("our finish never counts", body("private fun anchorFinish(", "internal fun anchorAdopt(").contains("anchorAndroidCloses"))
         assertTrue("cleared at the next game", screen.contains("anchorStartCount = 0; anchorAndroidCloses.clear()"))
@@ -509,5 +509,7 @@ class BottomAnchorTest {
         val cov = body("internal fun anchorCovered(", "internal fun anchorReleased(")
         assertTrue(cov.contains("BottomAnchor.coverRestarts(anchorState(a))"))
         assertTrue(cov.indexOf("anchorFinish(\"covered in play\")") in 0 until cov.indexOf("anchorSoon(\"the anchor was covered\")"))
+        // the round-4 review: a cover restart counts in the loop guard (no 3-a-minute fight for a whole session)
+        assertTrue(cov.indexOf("anchorAndroidCloses.add(") in 0 until cov.indexOf("anchorFinish(\"covered in play\")"))
     }
 }

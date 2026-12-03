@@ -1208,7 +1208,11 @@ class DsForeverScreen(private val context: Context) {
         val a = context as? Activity
         val display = anchor?.displayId
         if (a != null && BottomAnchor.coverRestarts(anchorState(a))) {
-            com.jrees.wowcompanion.MemWatch.note("bottom anchor: covered on display $display in play (finished; looked at again)")
+            // the round-4 review: another app displaced it - not really our finish, so it counts in the loop guard (a lasting fight
+            // pauses itself for the guard's window instead of restarting 3 times a minute for the whole session)
+            anchorAndroidCloses.add(android.os.SystemClock.elapsedRealtime())
+            com.jrees.wowcompanion.MemWatch.note("bottom anchor: covered on display $display in play (finished; looked at again; " +
+                "Android's closes ${anchorAndroidCloses.size} of ${BottomAnchor.LOOP_N})")
             anchorFinish("covered in play")
             anchorSoon("the anchor was covered")
             return
