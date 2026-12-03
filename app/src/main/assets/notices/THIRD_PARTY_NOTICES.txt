@@ -642,16 +642,19 @@ when a player picks "Test: Mesa 26.3.1"; the default "Recommended" never uses it
 
 ## DD-Turnip 1.1.0 (DroidDeck), opt-in test driver (Settings > General > Graphics driver)
 
-**Component:** `dd-turnip-1.1.0.zip` (bundled component; unpacked to `contents/adrenotools/DD-Turnip-1.1.0/` only when a player on an
-Adreno 7xx GPU picks "DD-Turnip 1.1.0"; the default "Recommended" never uses it)
+**Component:** `dd-turnip-1.1.0.zip` (bundled component; unpacked to `contents/adrenotools/DD-Turnip-1.1.0-DSF-ICD/` only when a player
+on an Adreno 7xx GPU picks "DD-Turnip 1.1.0"; the default "Recommended" never uses it)
 **Used for:** an A/B test on the Retroid Pocket Duo (Adreno 722) and other Adreno 7xx devices against the phone's own driver.
 
 | Part | Upstream | Revision | Licence |
 |---|---|---|---|
-| DD-Turnip (`libvulkan_freedreno.so`, Mesa Turnip, KGSL, Android) | https://github.com/Droid-Deck/Drivers-CI/releases/tag/DD-Turnip-v1.1.0 | DD-Turnip v1.1.0, release zip sha256 `2910f39c5e642425227adf106a7863d217622e694be96bece6d800392905d0b6`, library sha256 `8ff59dfd971df76eac00217adf18b816e0062fb7126aadfe7191d167389fe9c7` | GPL-3.0 (the DD-Turnip patch set, and so the driver: `licenses/dd-turnip-1.1.0/LICENSE-GPL-3.0.txt`) |
-| Mesa (in that driver) | https://gitlab.freedesktop.org/mesa/mesa | 27.0.0-devel, commit `15c6fd6181711ab13fe71fe711085287027f80df` | Mostly MIT; individual files carry their own SPDX terms (`licenses/dd-turnip-1.1.0/`: MIT, Apache-2.0, BSL-1.0, SGI-B-2.0, GPL-2.0-only, GPL-1.0-or-later, Linux-Syscall-Note, Mesa's `docs/license.rst`) |
+| DD-Turnip patch set (`libvulkan_freedreno.so`, Mesa Turnip, KGSL, Android) | https://github.com/Droid-Deck/Drivers-CI/releases/tag/DD-Turnip-v1.1.0 | DD-Turnip v1.1.0, `DD-Turnip-v1.1.0-source.tar.xz` sha256 `3738919052d479f603dabd79263ae06ae0a8a8af28f20976c44293d2751e7590` | GPL-3.0 (the DD-Turnip patch set, and so the driver: `licenses/dd-turnip-1.1.0/LICENSE-GPL-3.0.txt`) |
+| Mesa (in that source) | https://gitlab.freedesktop.org/mesa/mesa | 27.0.0-devel, commit `15c6fd6181711ab13fe71fe711085287027f80df` | Mostly MIT; individual files carry their own SPDX terms (`licenses/dd-turnip-1.1.0/`: MIT, Apache-2.0, BSL-1.0, SGI-B-2.0, GPL-2.0-only, GPL-1.0-or-later, Linux-Syscall-Note, Mesa's `docs/license.rst`) |
+| vk_icd export patch (`tools/turnip-test/0001-android-export-vk_icd-entrypoints.diff`) | this project | - | the patched files' terms (MIT) |
+| LLVM libc++ / libc++abi (linked statically by the NDK, `-static-libstdc++`) | Android NDK r27c | 27.2.12479018 | Apache-2.0 WITH LLVM-exception (`licenses/ndk/NDK-TOOLCHAIN-NOTICE.txt`) |
 
-- DroidDeck's prebuilt Android library, UNMODIFIED; only the zip's `meta.json` is ours (its folder name). DroidDeck's `NOTICE` is
-  kept unchanged in the zip and in `licenses/dd-turnip-1.1.0/`. Recipe: `python -I tools/dd-turnip/pack.py <unpacked release> <out>`.
-- Corresponding Source (GPL-3.0 section 6): `DD-Turnip-v1.1.0-source.tar.xz` (Mesa at that commit plus the patches and build
-  scripts), published by DroidDeck with the driver at the release above.
+- Built by DS Forever from DroidDeck's source tarball with their android patch series kept and ONE change, the patch above (it
+  exports `vk_icdGetInstanceProcAddr`, `vk_icdGetPhysicalDeviceProcAddr` and `vk_icdNegotiateLoaderICDInterfaceVersion` next to
+  `HMI`). Recipe: `tools/dd-turnip/build_dd_turnip.sh` and `pack.py`; the zip also carries the patch, DroidDeck's `NOTICE` and `SOURCE.txt`.
+- Corresponding Source (GPL-3.0 section 6): that source tarball plus the patch. DS Forever will host its own copy of the tarball
+  beside the release that carries this driver; until then it is DroidDeck's, at the release above.

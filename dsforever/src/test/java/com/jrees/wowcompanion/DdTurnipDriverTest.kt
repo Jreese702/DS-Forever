@@ -47,7 +47,7 @@ class DdTurnipDriverTest {
 
     @Test fun theLaunchUsesItOnlyOnAnAdreno7xx() {
         val sys = "System"
-        assertEquals(GraphicsDriver.Pick("DD-Turnip-1.1.0", ""), GraphicsDriver.pick(DD, sys, takesTests = true, installed = true, a7xx = true))
+        assertEquals(GraphicsDriver.Pick("DD-Turnip-1.1.0-DSF-ICD", ""), GraphicsDriver.pick(DD, sys, takesTests = true, installed = true, a7xx = true))
         val off = GraphicsDriver.pick(DD, "Turnip-WoW-scheduler-test", takesTests = true, installed = false, a7xx = false)
         assertEquals("Turnip-WoW-scheduler-test", off.driver)
         assertTrue(off.note.contains("Adreno 7xx GPUs only"))
@@ -71,21 +71,21 @@ class DdTurnipDriverTest {
 
     @Test fun theStartLineAndTheReportNameItAndItsTuDebug() {
         val at = { _: Long -> "2026-12-02 18:00:00" }
-        val l = GraphicsDriver.markLaunched(DD, "DD-Turnip-1.1.0", "", 1L, tuDebug = "noconform,sysmem")
-        assertEquals("Graphics driver: chosen DD-Turnip 1.1.0 (DroidDeck); requested DD-Turnip-1.1.0; TU_DEBUG noconform,sysmem",
+        val l = GraphicsDriver.markLaunched(DD, "DD-Turnip-1.1.0-DSF-ICD", "", 1L, tuDebug = "noconform,sysmem")
+        assertEquals("Graphics driver: chosen DD-Turnip 1.1.0 (DroidDeck); requested DD-Turnip-1.1.0-DSF-ICD; TU_DEBUG noconform,sysmem",
             GraphicsDriver.requestLine(l))
-        assertEquals("Graphics driver: DD-Turnip 1.1.0 (DroidDeck) chosen; 2026-12-02 18:00:00 requested DD-Turnip-1.1.0 " +
+        assertEquals("Graphics driver: DD-Turnip 1.1.0 (DroidDeck) chosen; 2026-12-02 18:00:00 requested DD-Turnip-1.1.0-DSF-ICD " +
             "(DD-Turnip 1.1.0 (DroidDeck); TU_DEBUG noconform,sysmem); loaded (still looking)", GraphicsDriver.reportLine(DD, l, null, null, at))
         // loaded: its folder in the game's maps, with its meta's version
         val app = "/data/user/0/app.dsforever.companion/files"
-        assertEquals("DD-Turnip-1.1.0", GraphicsDriver.driverInMaps(sequenceOf(
+        assertEquals("DD-Turnip-1.1.0-DSF-ICD", GraphicsDriver.driverInMaps(sequenceOf(
             "1-2 r-xp 0 0:0 1 /vendor/lib64/hw/vulkan.adreno.so",
-            "3-4 r-xp 0 0:0 2 $app/contents/adrenotools/DD-Turnip-1.1.0/libvulkan_freedreno.so")))
-        val ok = GraphicsDriver.Loaded("DD-Turnip-1.1.0", "DD-Turnip-v1.1.0", "WowClassic.exe", 12_000L, 3)
-        assertEquals("Graphics driver loaded: DD-Turnip-1.1.0 DD-Turnip-v1.1.0 (in WowClassic.exe, 12 s after Play)", GraphicsDriver.loadedLine(l, ok))
+            "3-4 r-xp 0 0:0 2 $app/contents/adrenotools/DD-Turnip-1.1.0-DSF-ICD/libvulkan_freedreno.so")))
+        val ok = GraphicsDriver.Loaded("DD-Turnip-1.1.0-DSF-ICD", "DD-Turnip-v1.1.0-dsf-icd", "WowClassic.exe", 12_000L, 3)
+        assertEquals("Graphics driver loaded: DD-Turnip-1.1.0-DSF-ICD DD-Turnip-v1.1.0-dsf-icd (in WowClassic.exe, 12 s after Play)", GraphicsDriver.loadedLine(l, ok))
         // the Wrapper fell back to the phone's driver: said plainly
         val fell = GraphicsDriver.Loaded(GraphicsDriver.SYSTEM, null, "WowClassic.exe", 9_000L, 2)
-        assertTrue(GraphicsDriver.loadedLine(l, fell).endsWith("; NOT the requested DD-Turnip-1.1.0"))
+        assertTrue(GraphicsDriver.loadedLine(l, fell).endsWith("; NOT the requested DD-Turnip-1.1.0-DSF-ICD"))
         // a start without TU_DEBUG said keeps the old words
         assertEquals("Graphics driver: chosen Recommended; requested System", GraphicsDriver.requestLine(GraphicsDriver.Launch(REC, "System", "", 1L)))
     }
@@ -95,30 +95,39 @@ class DdTurnipDriverTest {
         assertTrue("its meta's name is its folder", "\"name\": \"${DD.folder}\"" in meta)
         assertEquals(DD.version, GraphicsDriver.metaVersion(meta))
         assertTrue("\"libraryName\": \"libvulkan_freedreno.so\"" in meta)
-        assertTrue("\"minApi\": 30" in meta)
+        assertTrue("\"minApi\": 29" in meta)
         val pins = read("tools/components-test-drivers.sha256").trim().lines()
-        assertTrue("8590b3690bc46bdb4f8f4fd44377f62c915bc54c0a18e66b1a91880c42326c3d  ${DD.asset}" in pins)
+        assertTrue("1277587035ce5a2a79d7a8023d9844df832bed129d3715fc4267b29bfcd015e1  ${DD.asset}" in pins)
         assertTrue("\"${DD.asset}\"" in read("tools/build_release.py").lines().first { it.startsWith("TEST_DRIVERS = ") })
         for (f in listOf("RELEASE_NOTICES.md", "app/src/main/assets/notices/RELEASE_NOTICES.md.txt", "THIRD_PARTY_NOTICES",
                 "app/src/main/assets/notices/THIRD_PARTY_NOTICES.txt", "SOURCE_PROVENANCE.md")) {
             val t = read(f)
             assertTrue(f, DD.asset!! in t)
-            assertTrue(f, "8ff59dfd971df76eac00217adf18b816e0062fb7126aadfe7191d167389fe9c7".take(8) in t)
+            assertTrue(f, "3738919052d479f603dabd79263ae06ae0a8a8af28f20976c44293d2751e7590".take(8) in t)
         }
         // GPL-3.0 and Mesa's texts, DroidDeck's NOTICE, our source record: in the repo and in the app's notices
         for (n in listOf("LICENSE-GPL-3.0.txt", "LICENSE-MIT", "LICENSE-Apache-2.0", "LICENSE-BSL-1.0", "LICENSE-SGI-B-2.0",
                 "LICENSE-GPL-2.0-only", "LICENSE-GPL-1.0-or-later", "LICENSE-Linux-Syscall-Note", "mesa-docs-license.rst", "NOTICE",
-                "SOURCE.txt")) {
+                "SOURCE.txt", "0001-android-export-vk_icd-entrypoints.diff")) {
             assertTrue(n, File(root, "licenses/dd-turnip-1.1.0/$n").isFile)
             assertEquals(n, read("licenses/dd-turnip-1.1.0/$n"), read("app/src/main/assets/notices/licenses/dd-turnip-1.1.0/$n"))
         }
         assertTrue("the source offer names DroidDeck's source tarball",
             "DD-Turnip-v1.1.0-source.tar.xz" in read("licenses/dd-turnip-1.1.0/SOURCE.txt"))
+        // our rebuild: the one local change is the Mesa 26.3.1 test driver's vk_icd export diff, byte for byte
+        assertEquals(read("tools/turnip-test/0001-android-export-vk_icd-entrypoints.diff"),
+            read("licenses/dd-turnip-1.1.0/0001-android-export-vk_icd-entrypoints.diff"))
+        assertTrue("37389190" in read("tools/dd-turnip/build_dd_turnip.sh") && "mkpatch.py" in read("tools/dd-turnip/build_dd_turnip.sh"))
         // the zip itself (git-ignored; present in a build tree): its pin is checked by checkTestDrivers and build_release.py
         val zip = File(root, "app/src/main/assets/bundled_components/${DD.asset}")
         if (zip.isFile) {
             val sha = java.security.MessageDigest.getInstance("SHA-256").digest(zip.readBytes()).joinToString("") { "%02x".format(it) }
-            assertEquals("8590b3690bc46bdb4f8f4fd44377f62c915bc54c0a18e66b1a91880c42326c3d", sha)
+            assertEquals("1277587035ce5a2a79d7a8023d9844df832bed129d3715fc4267b29bfcd015e1", sha)
+            // the library in it names the three vk_icd* loader entrypoints the Wrapper loads through (its dynamic symbol names)
+            val so = java.util.zip.ZipFile(zip).use { z -> z.getInputStream(z.getEntry("libvulkan_freedreno.so")).readBytes() }
+            val text = String(so, Charsets.ISO_8859_1)
+            for (sym in listOf("vk_icdGetInstanceProcAddr", "vk_icdGetPhysicalDeviceProcAddr", "vk_icdNegotiateLoaderICDInterfaceVersion"))
+                assertTrue(sym, "\u0000$sym\u0000" in text)
         }
     }
 }

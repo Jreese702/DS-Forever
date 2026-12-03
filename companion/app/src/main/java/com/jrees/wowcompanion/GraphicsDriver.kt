@@ -17,11 +17,12 @@ import java.util.Locale
  *   26.3.0. Only on the Adreno 740 / 650 profiles; the 8xx profile keeps its own driver whatever is chosen.
  *
  * - [Choice.DD_TURNIP] (the owner, 2026-12-02: "yes download dd-turnip and add it as an option"): DroidDeck's DD-Turnip v1.1.0
- *   (Mesa 27.0.0-devel 15c6fd6181 + the DD-Turnip patch set, GPL-3.0), the prebuilt Android library UNMODIFIED (tools/dd-turnip/pack.py,
- *   SOURCE_PROVENANCE.md). DroidDeck runs WoW Forever on the Retroid Pocket Duo's Adreno 722 with it and TU_DEBUG=sysmem, so: offered on
+ *   (Mesa 27.0.0-devel 15c6fd6181 + the DD-Turnip patch set, GPL-3.0), REBUILT by DS Forever from DroidDeck's source with their android
+ *   patch series kept and ONE local change, the same vk_icd export patch as the Mesa 26.3.1 test driver (the owner's pick "Download +
+ *   rebuild": DroidDeck's prebuilt exports only HMI, like Banners below). Recipe: tools/dd-turnip/build_dd_turnip.sh + pack.py,
+ *   SOURCE_PROVENANCE.md. DroidDeck runs WoW Forever on the Retroid Pocket Duo's Adreno 722 with it and TU_DEBUG=sysmem, so: offered on
  *   Adreno 7xx GPUs only ([Choice.a7xxOnly]: the Adreno 740 Thors and the generic Adreno 7xx profile), never the default, and on the
- *   generic profile its start adds sysmem to TU_DEBUG ([tuDebug]). Like Banners below it exports only HMI, not the vk_icd* hooks the
- *   other drivers carry: whether the Wrapper loads it is exactly what the "Graphics driver loaded" line answers.
+ *   generic profile its start adds sysmem to TU_DEBUG ([tuDebug]).
  *
  * Banners-Turnip Standard v27.0.0-20261123 was downloaded and checked but NOT built in: it exports only HMI (none of the three vk_icd*
  * hooks the wrapper loads through) and needs Android 11 symbols while its meta.json says API 28. Only drivers that exist are listed
@@ -60,7 +61,7 @@ object GraphicsDriver {
                       val seg: String = label, val a7xxOnly: Boolean = false, val sysmemOnGeneric: Boolean = false) {
         RECOMMENDED("recommended", "Recommended", null, null, null),
         TEST_MESA("test-mesa-26.3.1", "Test: Mesa 26.3.1", "Turnip-Test-Mesa-26.3.1", "turnip-test-mesa-26.3.1.zip", "26.3.1-dsf-icd"),
-        DD_TURNIP("dd-turnip-1.1.0", "DD-Turnip 1.1.0 (DroidDeck)", "DD-Turnip-1.1.0", "dd-turnip-1.1.0.zip", "DD-Turnip-v1.1.0",
+        DD_TURNIP("dd-turnip-1.1.0", "DD-Turnip 1.1.0 (DroidDeck)", "DD-Turnip-1.1.0-DSF-ICD", "dd-turnip-1.1.0.zip", "DD-Turnip-v1.1.0-dsf-icd",
             seg = "DD-Turnip 1.1.0", a7xxOnly = true, sysmemOnGeneric = true),
     }
 
