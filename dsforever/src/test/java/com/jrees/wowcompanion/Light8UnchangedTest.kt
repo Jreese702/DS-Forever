@@ -90,8 +90,10 @@ class Light8UnchangedTest {
         val screen = listOf("../app/src/main/java/app/gamenative/ui/screen/wow", "app/src/main/java/app/gamenative/ui/screen/wow")
             .map { File(it) }.first { it.isDirectory }.let { File(it, "WoWForeverScreen.kt").readText() }
         val choice = screen.substring(screen.indexOf("private fun videoMemoryChoice("), screen.indexOf("private fun containerConfig("))
-        assertTrue(choice.contains("val env = G.env(cap, on, light8)"))
-        assertTrue("the extra line only on Light 8", choice.contains("if (light8) {\n        val l8 = G.dxcfgLine(env)"))
+        // fix/duo-dxvk-gpl (2026-12-03): the Duo's options join the same call; duoDxvk false = env(cap, on, light8) exactly (GameVideoMemoryDuoGplTest)
+        assertTrue(choice.contains("val env = G.env(cap, on, light8, duoDxvk)"))
+        assertTrue("the extra line only on Light 8 (or the Duo's test build)",
+            choice.contains("if (light8 || duoDxvk) {\n        val l8 = G.dxcfgLine(env, light8)"))
     }
 
     @Test fun noTipNoNewLineNoNewTrim() {
