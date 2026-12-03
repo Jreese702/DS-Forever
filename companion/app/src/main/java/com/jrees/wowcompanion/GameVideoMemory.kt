@@ -59,8 +59,45 @@ object GameVideoMemory {
         return "$DXVK_CONFIG=$cap$LIGHT8_DXVK"
     }
 
-    /** the launch's Light 8 line (mem.log, once per launch): "light8 on, dxcfg dxgi.maxDeviceMemory=2048;...;dxvk.numCompilerThreads=4" */
-    fun dxcfgLine(env: String): String = "light8 on, dxcfg " + env.removePrefix("$DXVK_CONFIG=").ifEmpty { "none" }
+    /**
+     * THE DUO'S PIPELINE LIBRARY OFF (fix/duo-dxvk-gpl, 2026-12-03; the owner after the Retroid Pocket Duo's Ironforge low-memory kill:
+     * "we really need to build a fix for that. its a critical stopper" and "in game settings are probably not going to be a long term
+     * fix. you need to get creative and pioneer this"). Test build 1562 fixed the game's pageout (it had never run: Android's linker64
+     * sat in front of Wine); on 1562 / 1563 the Duo holds ~1.1-1.3 GB free in Ironforge, but its graphics (kgsl) memory still climbs
+     * 1.37 -> ~2.0 GB and the game runs ~20 fps with many 50 ms+ hitches. DXVK's graphics pipeline library (on wherever the driver has
+     * VK_EXT_graphics_pipeline_library, as Qualcomm's own driver on the Duo does) compiles every shader TWICE in a city: a fast
+     * linked library first, then the optimised pipeline in the background, and both are held (kgsl + the driver's own caches). Off,
+     * DXVK compiles one optimised pipeline per state, and the state cache (kept ON, said explicitly) replays the pipelines seen before
+     * at the next load, so a city's hitches fall with each visit instead of each one being paid twice.
+     * The names and values are DXVK 2.4.1's own, checked 2026-12-03 in the 2.4.1 binaries on this PC (E:/wc-scratch-c9979a42/dxvk241
+     * d3d11.dll / dxgi.dll, "v2.4.1"): the option table holds dxvk.enableGraphicsPipelineLibrary (a Tristate: its parser's table is
+     * "true" / "false" / "auto") and dxvk.enableStateCache (a bool), and DXVK's built-in game profiles in the same DLL write "True"
+     * (dxgi.hideIntelGpu = True), so the comparison does not care about case. No spaces (the container's env string splits on them).
+     * Joined into the ONE DXVK_CONFIG ([env]): DXVK reads a single variable, a second one would be dropped or replace the first.
+     */
+    const val DUO_DXVK = "dxvk.enableGraphicsPipelineLibrary=False;dxvk.enableStateCache=True"
+
+    /** the Duo's DXVK options for this launch (pure): the Retroid Pocket Duo by name ([isDuo]), a test build, the player's Video memory
+     *  cap setting on ([on]); the 8 GB Thors, the 12 / 16 GB Thors and every release build: false (exactly as before) */
+    fun duoDxvk(deviceName: String?, testBuild: Boolean, on: Boolean): Boolean = testBuild && on && isDuo(deviceName)
+
+    /** the container's extra environment with Light 8's options ([light8]) and the Duo's ([duo], [DUO_DXVK]) in ONE DXVK_CONFIG, every
+     *  option joined by ';' (the cap first, then Light 8's, then the Duo's). [duo] false = exactly [env] (light8) as before */
+    fun env(capMb: Int?, on: Boolean, light8: Boolean, duo: Boolean): String {
+        if (!duo) return env(capMb, on, light8)
+        val parts = listOfNotNull(
+            if (on && capMb != null && capMb > 0) dxvkConfig(capMb) else null,
+            if (light8) LIGHT8_DXVK else null,
+            DUO_DXVK,
+        )
+        return "$DXVK_CONFIG=" + parts.joinToString(";")
+    }
+
+    /** the launch's Light 8 line (mem.log + mem.txt, once per launch): "light8 on, dxcfg dxgi.maxDeviceMemory=2048;...;dxvk.numCompilerThreads=4";
+     *  on the Duo in a test build it ends ";dxvk.enableGraphicsPipelineLibrary=False;dxvk.enableStateCache=True". [light8] false (only the
+     *  Duo's options, Light 8 forced off) = "light8 off, dxcfg ..." */
+    fun dxcfgLine(env: String, light8: Boolean = true): String =
+        "light8 ${if (light8) "on" else "off"}, dxcfg " + env.removePrefix("$DXVK_CONFIG=").ifEmpty { "none" }
 
     /** the Wrapper's BCn emulation for the GPU: off on an Adreno (native BCn), the Wrapper's own "auto" anywhere else */
     fun bcnEmulation(adreno: Boolean): String = if (adreno) "none" else "auto"
