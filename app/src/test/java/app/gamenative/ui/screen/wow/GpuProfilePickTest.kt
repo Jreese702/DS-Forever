@@ -114,7 +114,7 @@ class GpuProfilePickTest {
         assertTrue("choice.folder != null && takes && fits && choice.asset in G.assets && installTestDriver(" in with)
         assertTrue("G.pick(choice, profile.driver, takes, installed, profile.adreno7xx)" in with)
         assertTrue("if (pick.driver == choice.folder) G.tuDebug(choice, profile.tuDebug, profile.generic) else profile.tuDebug" in with)
-        assertTrue("G.markLaunched(choice, pick.driver, pick.note, tuDebug = tu)" in with)
+        assertTrue("G.markLaunched(choice, pick.driver, pick.note, tuDebug = tu, byDefault = byDefault)" in with)
         // Recommended (or a fallback with the profile's own TU_DEBUG) keeps the profile object itself
         assertTrue("(if (pick.driver == profile.driver && tu == profile.tuDebug) profile else profile.copy(driver = pick.driver, tuDebug = tu))" in with)
         // the container's TU_DEBUG is the picked profile's

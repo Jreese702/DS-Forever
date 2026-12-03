@@ -63,17 +63,19 @@ class GamePageOutTest {
         val list = Regex("PO_CLIENTS\\[\\] = \\{([^}]*)\\}").find(header)!!.groupValues[1]
         assertEquals(G.CLIENTS, Regex("\"([a-z0-9-]+)\"").findAll(list).map { it.groupValues[1] }.toSet())
         assertTrue("#define PO_G_REQ_MAX ((uint64_t) 32 << 20)" in header)
-        // 1554: the character select pass's 1 GiB, the world's 256 MiB, in step with the preload
+        // 1554: the character select pass's 1 GiB, the world's 256 MiB in the preload; 1561: the world sends 512 MiB as its cap
         assertTrue("#define PO_G_PASS_MAX ((uint64_t) 1024 << 20)" in header)
         assertTrue("#define PO_G_PASS_WORLD ((uint64_t) 256 << 20)" in header)
-        assertEquals(32 * 1024, G.REQ_KIB); assertEquals(1024 * 1024, G.CHARSELECT_PASS_KIB); assertEquals(256 * 1024, G.WORLD_PASS_KIB)
+        assertEquals(32 * 1024, G.REQ_KIB); assertEquals(1024 * 1024, G.CHARSELECT_PASS_KIB); assertEquals(512 * 1024, G.WORLD_PASS_KIB)
+        assertTrue("1561: a world cap above PO_G_PASS_WORLD takes the full probe table",
+            "g->probe_max = cap > PO_G_PASS_WORLD ? PO_G_PROBE_MAX : PO_G_PROBE_WORLD;" in header)
         assertEquals(G.CHARSELECT_PASS_KIB, G.PASS_KIB)
         for (ph in GamePageOut.Phase.values()) {
             assertTrue("a pass's commits can reach its cap: $ph", (ph.maxCommits - 2) * G.REQ_KIB >= ph.passKib)
         }
         // the probe table: 1280 chunks at 128 a request = 10 probes (+1 spare) at character select, 512 = 4 (+1) in the world
         assertTrue("#define PO_G_PROBE_MAX 1280" in header); assertTrue("#define PO_G_PROBE_WORLD 512" in header)
-        assertEquals(11, GamePageOut.Phase.CHARSELECT.maxProbes); assertEquals(5, GamePageOut.Phase.WORLD.maxProbes)
+        assertEquals(11, GamePageOut.Phase.CHARSELECT.maxProbes); assertEquals(11, GamePageOut.Phase.WORLD.maxProbes)
         val hook = src("../dsforever/src/main/jni/dsf/dsf_pageout_hook.c", "dsforever/src/main/jni/dsf/dsf_pageout_hook.c")
         val heap = src("../dsforever/src/main/jni/dsf/dsf_heap.c", "dsforever/src/main/jni/dsf/dsf_heap.c")
         assertTrue("#define PO_MAGIC_GAME 0x44534647" in hook); assertTrue("0x44534647" in heap)
@@ -270,7 +272,7 @@ class GamePageOutTest {
         assertEquals(231L, p.cold); assertEquals(2L, p.inuse)
         // the world's wait is shorter
         val w = GamePageOut.Pass(GamePageOut.Phase.WORLD)
-        assertEquals("the world's 256 MiB", GamePageOut.Step.Send('P', 256 * 1024, 0), w.first())
+        assertEquals("the world's 512 MiB (1561)", GamePageOut.Step.Send('P', 512 * 1024, 0), w.first())
         assertEquals(GamePageOut.Step.Send('c', 32 * 1024, 3_000), w.next(r('P', false)))
         assertEquals("a smaller cap for a fuller swap", GamePageOut.Step.Send('P', 300 * 1024, 0), GamePageOut.Pass(GamePageOut.Phase.CHARSELECT, 300 * 1024).first())
     }
@@ -324,7 +326,7 @@ class GamePageOutTest {
         assertTrue("a key line of the report", MemWatch.shortLine("11-23 12:00:00 $l")!!.startsWith("12:00:00 pageout (game"))
         val w = GamePageOut.Pass(GamePageOut.Phase.WORLD); w.first(); w.next(r('P', false, probed = 0, back = 2048))
         assertEquals("pageout (game, world-critical, 2, free 340 MB < 359): rss anon ? -> ? MB; paged 0 MB cold-only (probed 0 chunks: 0 cold, " +
-            "0 in use; samples 0 MB); came back 2 MB; swap used ? -> ? MB; 1 requests, longest 5 ms; cap 256 MB; thread re-picked; stopped: loading screen",
+            "0 in use; samples 0 MB); came back 2 MB; swap used ? -> ? MB; 1 requests, longest 5 ms; cap 512 MB; thread re-picked; stopped: loading screen",
             G.passLine(2, "free 340 MB < 359", w, -1, -1, -1, -1, "stopped: loading screen", threadChanged = true))
         assertEquals("pageout (game, check after charselect 1): came back 12 MB of 240 MB in 15 s",
             G.checkLine(GamePageOut.Phase.CHARSELECT, 1, 12 * 1024, 240 * 1024, 15_000))
@@ -375,7 +377,7 @@ class GamePageOutTest {
     @Test fun aPassFitsTheFreeSwap() {
         val CS = GamePageOut.Phase.CHARSELECT; val W = GamePageOut.Phase.WORLD
         assertEquals(1024 * 1024, G.passCapKib(CS, 6L * 1024 * 1024))
-        assertEquals(256 * 1024, G.passCapKib(W, 6L * 1024 * 1024))
+        assertEquals(512 * 1024, G.passCapKib(W, 6L * 1024 * 1024))
         assertEquals("1000 MB free: 488 MB", 488 * 1024, G.passCapKib(CS, 1000L * 1024))
         assertEquals("the world's too", 88 * 1024, G.passCapKib(W, 600L * 1024))
         assertEquals("exactly one request's room", 32 * 1024, G.passCapKib(CS, 544L * 1024))

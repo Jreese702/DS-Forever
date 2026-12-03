@@ -103,6 +103,12 @@ fun WoWForeverScreen(
             com.jrees.wowcompanion.PerfDiag.enabled = p.generic
             com.jrees.wowcompanion.GraphicsDriver.assets =
                 runCatching { context.assets.list("bundled_components")?.toSet() }.getOrNull().orEmpty()
+            // 1561 (the owner, 2026-12-02: "Default on the Duo now", after walking into Stormwind on DD-Turnip): the Duo's default
+            // driver is DD-Turnip in test builds; a pick always wins; every other device and every release build: unchanged
+            com.jrees.wowcompanion.GraphicsDriver.duoDefault = com.jrees.wowcompanion.GraphicsDriver.duoDefaultOn(p.generic, p.adreno7xx,
+                com.jrees.wowcompanion.GameVideoMemory.isDuo("${Build.MANUFACTURER} ${Build.MODEL}"),
+                runCatching { com.jrees.wowcompanion.ThirdPartyAddons.testBuild() }.getOrDefault(false),
+                com.jrees.wowcompanion.GraphicsDriver.assets)
         }
     }
     // the problem report's GPU / driver line (StartupDiag): the profile picked, the GPU as the driver names it, the container's versions
@@ -1486,7 +1492,7 @@ private fun prepareLaunch(context: Context, gameRoot: File, detected: GpuProfile
     containerManager.getContainerById(CONTAINER_ID)?.let { app.gamenative.utils.LsfgVkManager.applyDsForever(it); it.saveData() }
     // which Vulkan driver the game's own processes map (diagnostics only: /proc/<pid>/maps of our uid's processes, a few looks, then none)
     com.jrees.wowcompanion.GraphicsDriver.watch(driverLaunch, context.filesDir, keep = { com.jrees.wowcompanion.Settings.graphicsDriverRan = it },
-        forMs = 300_000L)
+        forMs = 300_000L, defaultState = { com.jrees.wowcompanion.Settings.graphicsDriverDefaultState = it })
     if (gpu.generic) perfStart(gpu, gfx)
     return CONTAINER_ID
 }
@@ -1543,7 +1549,13 @@ private fun withDriverChoice(context: Context, profile: GpuProfile, onStatus: (S
     Pair<GpuProfile, com.jrees.wowcompanion.GraphicsDriver.Launch> {
     val G = com.jrees.wowcompanion.GraphicsDriver
     com.jrees.wowcompanion.Settings.init(context)
+    // 1561: a start by default that never confirmed DD-Turnip loaded (the game or the app closed first) counts as failed: the phone's
+    // driver from this start on, unless the player picks DD-Turnip
+    if (com.jrees.wowcompanion.Settings.graphicsDriverDefaultState == G.DEFAULT_TRYING)
+        com.jrees.wowcompanion.Settings.graphicsDriverDefaultState = G.DEFAULT_FAILED
     val choice = com.jrees.wowcompanion.Settings.graphicsDriver
+    val byDefault = !com.jrees.wowcompanion.Settings.graphicsDriverPicked && G.duoDefault &&
+        choice == com.jrees.wowcompanion.GraphicsDriver.Choice.DD_TURNIP
     // 2026-12-01: the generic Adreno 7xx profile takes the test driver too (an opt-in experiment there: Mesa 26.3.1 lists the 722)
     val takes = profile.driver == DEFAULT_DRIVER || profile.generic
     // 2026-12-02: an Adreno 7xx-only driver (DD-Turnip) is never unpacked or used on another GPU
@@ -1552,7 +1564,8 @@ private fun withDriverChoice(context: Context, profile: GpuProfile, onStatus: (S
     val pick = G.pick(choice, profile.driver, takes, installed, profile.adreno7xx)
     // DD-Turnip on the generic Adreno 7xx profile (the Duo): TU_DEBUG gets sysmem, as DroidDeck runs it there; every other start: the profile's
     val tu = if (pick.driver == choice.folder) G.tuDebug(choice, profile.tuDebug, profile.generic) else profile.tuDebug
-    val launch = G.markLaunched(choice, pick.driver, pick.note, tuDebug = tu)
+    val launch = G.markLaunched(choice, pick.driver, pick.note, tuDebug = tu, byDefault = byDefault)
+    if (byDefault) com.jrees.wowcompanion.Settings.graphicsDriverDefaultState = G.DEFAULT_TRYING
     Timber.i("%s", G.requestLine(launch))
     return (if (pick.driver == profile.driver && tu == profile.tuDebug) profile else profile.copy(driver = pick.driver, tuDebug = tu)) to launch
 }

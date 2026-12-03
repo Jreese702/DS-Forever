@@ -30,8 +30,9 @@ class GraphicsDriverTest {
         assertEquals(TEST, GraphicsDriver.sanitize("test-mesa-26.3.1"))
         assertEquals(listOf("Recommended", "Test: Mesa 26.3.1", "DD-Turnip 1.1.0 (DroidDeck)"), GraphicsDriver.Choice.values().map { it.label })
         assertEquals(GraphicsDriver.Choice.DD_TURNIP, GraphicsDriver.sanitize("dd-turnip-1.1.0"))
-        // Settings' getter: nothing saved = Recommended
-        assertTrue("GraphicsDriver.sanitize(prefs?.getString(GraphicsDriver.KEY, null))" in read("companion/app/src/main/java/com/jrees/wowcompanion/Settings.kt"))
+        // Settings' getter: nothing saved = the device's default (Recommended everywhere but the Duo's test builds, 1561)
+        assertTrue("GraphicsDriver.resolve(prefs?.getString(GraphicsDriver.KEY, null), GraphicsDriver.duoDefault" in read("companion/app/src/main/java/com/jrees/wowcompanion/Settings.kt"))
+        assertEquals(REC, GraphicsDriver.resolve(null, duo = false, state = null))
     }
 
     @Test fun onlyDriversThisApkCarriesAreOffered() {
@@ -206,6 +207,8 @@ class GraphicsDriverTest {
     @Test fun resetSettingsPutsRecommendedBack() {
         val k = ResetPlan.PREFS.first { it.file == "settings" && it.key == GraphicsDriver.KEY }
         assertEquals(ResetPlan.Kind.SETTINGS, k.kind)
+        assertEquals("1561: the Duo default's record goes with it", ResetPlan.Kind.SETTINGS,
+            ResetPlan.PREFS.first { it.file == "settings" && it.key == GraphicsDriver.KEY_DEFAULT_STATE }.kind)
         assertNull("the last start's line is never reset", ResetPlan.PREFS.first { it.file == "settings" && it.key == GraphicsDriver.KEY_RAN }.kind)
     }
 

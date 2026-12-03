@@ -336,10 +336,21 @@ object Settings {
      * GRAPHICS DRIVER (the user, 2026-11-23: an opt-in test driver beside today's default): "recommended" (the default: the driver each
      * GPU profile always used) or a test driver's id ([GraphicsDriver.Choice]); this device's, from the next Play. Reset settings puts it
      * back to Recommended (ResetPlan). The launcher reads it at each start (WoWForeverScreen.withDriverChoice).
+     * 1561 (the owner, 2026-12-02: "Default on the Duo now"): nothing picked on the Duo in a test build = DD-Turnip
+     * ([GraphicsDriver.resolve]); a pick, Recommended too, is saved and always wins, like the render size's.
      */
     var graphicsDriver: GraphicsDriver.Choice
-        get() = GraphicsDriver.sanitize(prefs?.getString(GraphicsDriver.KEY, null))
-        set(v) { if (v != graphicsDriver) { prefs?.edit()?.putString(GraphicsDriver.KEY, v.id)?.apply(); changed() } }
+        get() = GraphicsDriver.resolve(prefs?.getString(GraphicsDriver.KEY, null), GraphicsDriver.duoDefault, graphicsDriverDefaultState,
+            watching = GraphicsDriver.launched?.byDefault == true)
+        set(v) { if (v != graphicsDriver || !graphicsDriverPicked) { prefs?.edit()?.putString(GraphicsDriver.KEY, v.id)?.apply(); changed() } }
+
+    /** the player picked a graphics driver (else the device's default applies) */
+    val graphicsDriverPicked: Boolean get() = prefs?.contains(GraphicsDriver.KEY) == true
+
+    /** the Duo default's record ([GraphicsDriver.KEY_DEFAULT_STATE]: trying / ok / failed; null = never started by default) */
+    var graphicsDriverDefaultState: String?
+        get() = prefs?.getString(GraphicsDriver.KEY_DEFAULT_STATE, null)
+        set(v) { prefs?.edit()?.apply { if (v == null) remove(GraphicsDriver.KEY_DEFAULT_STATE) else putString(GraphicsDriver.KEY_DEFAULT_STATE, v) }?.apply() }
 
     /**
      * RENDER SIZE (the user's rulings 2026-11-27 on PR 615, based on a pull request by RenaeTheRaven): the lines the game draws at, from

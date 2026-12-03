@@ -178,6 +178,8 @@ object ResetPlan {
             "voiceTyping", "voiceLanguage", "minimapYd", "minimapIndoorYd", "worldMapFog", "avoidDanger", "chatDefaultInput", "theme",
             // 2026-11-23: an opt-in test graphics driver goes back to Recommended with the other settings
             GraphicsDriver.KEY,
+            // 1561: and the Duo default's record, so a reset tries DD-Turnip again
+            GraphicsDriver.KEY_DEFAULT_STATE,
             // 2026-11-27: the render size goes back to its default (720p) with the other settings
             RenderSize.KEY,
             // feat/city-cpu (test builds): DirectX 12 (experimental) goes back to Off with the other settings

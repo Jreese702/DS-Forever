@@ -61,8 +61,12 @@ object GamePageOut {
     const val REQ_KIB = 32 * 1024
     /** 1554: the character select pass's cap, its samples included (PO_G_PASS_MAX; DroidDeck compresses ~1.5 GB there) */
     const val CHARSELECT_PASS_KIB = 1024 * 1024
-    /** the world-critical pass's cap (PO_G_PASS_WORLD), as before 1554 */
-    const val WORLD_PASS_KIB = 256 * 1024
+    /**
+     * the world pass's cap. 1561 (the Duo's third kill, on DD-Turnip: lmkd took it at ~570 MB free, gpu 1432 -> 1759 MB, swap 5 GB
+     * free, no game pass on 1560): 512 MiB, twice 1554's 256 (PO_G_PASS_WORLD stays the preload's default for a 'P' with no cap; a cap
+     * above it gets the full probe table, dsf_pageout.h po_g_run), so one pass sends more of the cold memory out in time
+     */
+    const val WORLD_PASS_KIB = 512 * 1024
     /** the most any pass pages (PO_G_PASS_MAX) */
     const val PASS_KIB = CHARSELECT_PASS_KIB
     /**
@@ -97,8 +101,8 @@ object GamePageOut {
     const val WORLD_MAX_EVERY_MS = 160_000L
     /** a world pass's requests at most: the probe's (PO_G_PROBE_WORLD / PO_G_PROBE_REQ = 4, one spare) and the commits (8 of 32 MiB,
      *  two spare) */
-    const val MAX_PROBES = 5
-    const val MAX_COMMITS = 10
+    const val MAX_PROBES = 11
+    const val MAX_COMMITS = 18
     /** 1554: a character select pass's: the probe's (PO_G_PROBE_MAX / PO_G_PROBE_REQ = 10, one spare), the commits (32 of 32 MiB, two spare) */
     const val MAX_PROBES_CHARSELECT = 11
     const val MAX_COMMITS_CHARSELECT = 34
