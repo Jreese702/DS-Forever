@@ -75,7 +75,14 @@ object PerformanceTileModel {
                   val city: List<SmartPresets.Sent> = SmartGraphicsMenu.row(SmartPresets.Place.CITY, frames, SmartPresets.Device.DUO),
                   val owStep: Int = SmartPresets.DEFAULT_STEP, val cityStep: Int = SmartPresets.DEFAULT_STEP,
                   /** the frame limit holds a step's fps down (SmartGraphicsMenu.limited) */
-                  val limited: Boolean = false)
+                  val limited: Boolean = false,
+                  /**
+                   * feat/city-cpu (the owner, 2026-12-02: "having a city distinction doesn't have any noticable improvement"): ONE row
+                   * for every place (the Thor: SmartPresets.rows), labelled [SG_ALL]; false = the Open world and City rows (the Duo)
+                   */
+                  val oneRow: Boolean = false,
+                  /** the leftover profile notice (SmartGraphicsMenu.profileNotice; the owner's pick "Yes, add it"); null = none */
+                  val notice: String? = null)
 
     /** what the tiles show and their lines offer, read once per draw from FrameGen / Settings / the bake's status */
     data class State(
@@ -148,10 +155,11 @@ object PerformanceTileModel {
     const val L_CODEC = "codec"; const val L_RES = "res"; const val L_FPS = "fps"; const val L_RATE = "rate"; const val L_SOUND = "sound"
     const val L_TOOLS = "tools"
     const val L_SG_MODE = "sgmode"; const val L_SG_OW = "sgow"; const val L_SG_CITY = "sgcity"; const val L_SG_MEASURE = "sgmeasure"
+    const val L_SG_DEFAULT = "sgdefault"
     /** the Smart Graphics lines (their own band: [sgBand]) */
-    val SG_KEYS = setOf(L_SG_MODE, L_SG_OW, L_SG_CITY, L_SG_MEASURE)
-    /** the step rows (across the band's width, under the picture) */
-    val SG_ROWS = setOf(L_SG_OW, L_SG_CITY)
+    val SG_KEYS = setOf(L_SG_MODE, L_SG_OW, L_SG_CITY, L_SG_MEASURE, L_SG_DEFAULT)
+    /** the step rows and the notice (across the band's width, under the picture) */
+    val SG_ROWS = setOf(L_SG_OW, L_SG_CITY, L_SG_DEFAULT)
     /** a stepper's two buttons drawn as arrows (the band draws a triangle for these words: the body font has no arrow) */
     const val ARROW_L = "\u25C0"
     const val ARROW_R = "\u25B6"
@@ -159,6 +167,10 @@ object PerformanceTileModel {
     const val SG_MODE = "Smart graphics"
     const val SG_OW = "Open world"
     const val SG_CITY = "City"
+    /** the Thor's one row (feat/city-cpu: no city row; terse, es / fr in the app's i18n) */
+    const val SG_ALL = "Everywhere"
+    /** the leftover profile notice's button (feat/city-cpu) */
+    const val SG_DEFAULT_HERE = "Use the default here"
     const val SG_MEASURE = "Measure this spot"
     const val SG_OFFLINE = "Start the game to change it"
     /** a step's button: its shown fps over its lowest render scale (two rows on the plate) */
@@ -255,8 +267,13 @@ object PerformanceTileModel {
         val d = g.doc
         val dead = !g.live || d == null
         add(Line(L_SG_MODE, SG_MODE, null, ON_OFF, if (d == null) -1 else if (d.on) 0 else 1, Kind.CHOICE, off = if (dead) setOf(0, 1) else emptySet()))
-        add(Line(L_SG_OW, SG_OW, SmartPresets.NAMES[g.owStep.coerceIn(0, SmartPresets.STEPS - 1)], g.ow.map { sgStepWord(it) }, g.owStep, Kind.CHOICE))
-        add(Line(L_SG_CITY, SG_CITY, SmartPresets.NAMES[g.cityStep.coerceIn(0, SmartPresets.STEPS - 1)], g.city.map { sgStepWord(it) }, g.cityStep, Kind.CHOICE))
+        add(Line(L_SG_OW, if (g.oneRow) SG_ALL else SG_OW, SmartPresets.NAMES[g.owStep.coerceIn(0, SmartPresets.STEPS - 1)], g.ow.map { sgStepWord(it) },
+            g.owStep, Kind.CHOICE))
+        // feat/city-cpu: the Thor has no City row (the owner, 2026-12-02); the Duo keeps it
+        if (!g.oneRow) add(Line(L_SG_CITY, SG_CITY, SmartPresets.NAMES[g.cityStep.coerceIn(0, SmartPresets.STEPS - 1)], g.city.map { sgStepWord(it) },
+            g.cityStep, Kind.CHOICE))
+        // feat/city-cpu (the owner's pick, "Yes, add it"): a place's or place kind's own Smart Graphics profile here, and its one way out
+        g.notice?.let { add(Line(L_SG_DEFAULT, it, null, listOf(SG_DEFAULT_HERE), -1, Kind.ACTION, off = if (dead) setOf(0) else emptySet())) }
         if (g.test) {
             val running = (d?.measuring ?: 0) > 0
             add(Line(L_SG_MEASURE, SG_MEASURE, null, listOf(if (running) "Stop" else "Measure"), -1, Kind.ACTION, off = if (dead) setOf(0) else emptySet()))
@@ -529,7 +546,11 @@ object PerformanceTileModel {
         for (line in beside) { boxes[line.key] = lineBox(line, colL, y, r, besideLw); y += GameUiTiles.LINE_H + GameUiTiles.LINE_GAP }
         y = maxOf(pic.b, y - GameUiTiles.LINE_GAP) + GameUiTiles.LINE_GAP
         val rowLw = minOf(GameUiTiles.LABEL_W, (r - l) * 0.2f)
-        for (line in rows) { boxes[line.key] = lineBox(line, l, y, r, rowLw); y += GameUiTiles.LINE_H + GameUiTiles.LINE_GAP }
+        // the notice's sentence takes the row's width but its button's (feat/city-cpu)
+        for (line in rows) {
+            val lw = if (line.key == L_SG_DEFAULT) maxOf(rowLw, (r - l) - minOf(ACTION_W, (r - l) * 0.4f) - 12f) else rowLw
+            boxes[line.key] = lineBox(line, l, y, r, lw); y += GameUiTiles.LINE_H + GameUiTiles.LINE_GAP
+        }
         val bottom = y - GameUiTiles.LINE_GAP
         val status = GameUiTiles.Box(l, bottom + GameUiTiles.LINE_GAP, r, bottom + GameUiTiles.LINE_GAP + GameUiTiles.STATUS_H)
         return GameUiTiles.Band(pic, lines.map { boxes.getValue(it.key) }, status, status.b + GameUiTiles.BAND_PAD - top)
@@ -680,8 +701,9 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
         val dev = runCatching { SmartGraphicsMenu.device() }.getOrDefault(SmartPresets.Device.DUO)
         return PerformanceTileModel.Sg(live ?: SmartGraphicsMenu.doc, live != null, runCatching { SmartGraphicsMenu.testOnly() }.getOrDefault(false),
             SmartGraphicsMenu.refusalNow(now), f, SmartGraphicsMenu.row(SmartPresets.Place.OPEN_WORLD, f, dev),
-            SmartGraphicsMenu.row(SmartPresets.Place.CITY, f, dev), SmartPresets.chosen(SmartPresets.Place.OPEN_WORLD),
-            SmartPresets.chosen(SmartPresets.Place.CITY), SmartGraphicsMenu.limited(f, dev))
+            SmartGraphicsMenu.row(SmartPresets.Place.CITY, f, dev), SmartPresets.chosenFor(dev, SmartPresets.Place.OPEN_WORLD),
+            SmartPresets.chosenFor(dev, SmartPresets.Place.CITY), SmartGraphicsMenu.limited(f, dev),
+            oneRow = SmartPresets.rows(dev).size == 1, notice = SmartGraphicsMenu.profileNotice(live))
     }
 
     /**
@@ -859,6 +881,8 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
             M.L_SG_OW -> SmartGraphicsMenu.pick(SmartPresets.Place.OPEN_WORLD, k)
             M.L_SG_CITY -> SmartGraphicsMenu.pick(SmartPresets.Place.CITY, k)
             M.L_SG_MEASURE -> SmartGraphicsMenu.measure(start = (SmartGraphicsMenu.fresh()?.measuring ?: 0) == 0)
+            // feat/city-cpu: the leftover profile here back to Default, by Smart Graphics' own functions (the add-on; never in a fight)
+            M.L_SG_DEFAULT -> SmartGraphicsMenu.useDefaultHere()
         }
     }
 

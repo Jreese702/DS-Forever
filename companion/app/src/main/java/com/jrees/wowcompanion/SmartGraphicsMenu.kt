@@ -44,7 +44,13 @@ object SmartGraphicsMenu {
     data class Doc(val installed: Boolean, val on: Boolean = false, val target: Int = 60, val floor: Int = 75, val fps: Int? = null,
                    val scale: Int? = null, val cal: Cal = Cal.NONE, val ack: Ack? = null, val version: String = "", val at: Long = 0L,
                    val place: String? = null, val ow: Pair<Int, Int>? = null, val city: Pair<Int, Int>? = null,
-                   val measuring: Int = 0, val measureOf: Int = 0)
+                   val measuring: Int = 0, val measureOf: Int = 0,
+                   /**
+                    * feat/city-cpu (Hub hub94): where the graphics profile here comes from - Smart Graphics' own Location.ProfileFor:
+                    * "held" / "place" (a place override) / "type" (the place kind's profile) / "default" (null = not read) - its name
+                    * ([profileName]) and whether it IS the Default profile ([profileDefault])
+                    */
+                   val profileFrom: String? = null, val profileName: String? = null, val profileDefault: Boolean = true)
 
     fun parse(msg: JSONObject, now: Long = SystemClock.uptimeMillis()): Doc? {
         if (msg.optString("type") != "fsg") return null
@@ -57,7 +63,9 @@ object SmartGraphicsMenu {
             fps = int("fps")?.coerceAtLeast(0), scale = int("rs")?.coerceAtLeast(0),
             cal = when (int("cal")) { 1 -> Cal.RUNNING; 2 -> Cal.READY; else -> Cal.NONE },
             ack = a, version = msg.optString("v"), at = now, place = msg.optString("pk").ifEmpty { null },
-            ow = pair("ot", "of"), city = pair("ct", "cf"), measuring = (int("m") ?: 0).coerceAtLeast(0), measureOf = (int("mn") ?: 0).coerceAtLeast(0))
+            ow = pair("ot", "of"), city = pair("ct", "cf"), measuring = (int("m") ?: 0).coerceAtLeast(0), measureOf = (int("mn") ?: 0).coerceAtLeast(0),
+            profileFrom = msg.optString("ps").takeIf { it in PROFILE_FROM }, profileName = msg.optString("pn").ifEmpty { null }?.take(40),
+            profileDefault = int("pd") != 0)
     }
 
     // ---------------------------------------------------------------- what the rows send
@@ -70,12 +78,13 @@ object SmartGraphicsMenu {
     data class Frames(val fg: Boolean, val multiplier: Int, val limit: Int, val smart: Boolean = false)
 
     /**
-     * the running game's frame generation (FrameGen.launched; before a start, what the next start uses) and the player's frame limit:
-     * while Smart Graphics is in charge the launcher's limiter steps aside, and the player's own limit kept aside is the one honoured
-     * (FrameGen.asideSaved), so a preset never asks for more than the player chose
+     * the running game's frame generation (FrameGen.live: the quick menu's change in the running game, feat/city-cpu - the launch's
+     * value went stale after a mid-game toggle; else FrameGen.launched; before a start, what the next start uses) and the player's
+     * frame limit: while Smart Graphics is in charge the launcher's limiter steps aside, and the player's own limit kept aside is the one
+     * honoured (FrameGen.asideSaved), so a preset never asks for more than the player chose
      */
     fun framesNow(): Frames {
-        val a = FrameGen.launched ?: FrameGen.current()
+        val a = FrameGen.live ?: FrameGen.launched ?: FrameGen.current()
         val inCharge = SmartGraphics.launched ?: runCatching { SmartGraphics.inChargeNext() }.getOrDefault(false)
         val limit = if (inCharge) FrameGen.asideSaved ?: FrameGen.fpsLimit else FrameGen.launchedLimit ?: FrameGen.fpsLimit
         return Frames(a.on, if (a.on) a.multiplier else FrameGen.multiplier, limit.coerceAtLeast(0), doc?.on == true)
@@ -94,10 +103,13 @@ object SmartGraphicsMenu {
         (0 until SmartPresets.STEPS).any { i -> SmartPresets.step(dev, f.fg, p, i).shownFps > SmartPresets.resolve(dev, f.fg, f.multiplier, f.limit, p, i, f.smart).shown }
     }
 
-    /** both rows' chosen steps as they go now */
+    /**
+     * both pairs as they go now (Open world, City): the chosen steps; on the Thor its ONE row's step for both (feat/city-cpu, the owner
+     * 2026-12-02: no city distinction on the Thor), so the add-on applies the same pair in cities too
+     */
     fun wanted(f: Frames = frames(), dev: SmartPresets.Device = device()): Pair<SmartPresets.Sent, SmartPresets.Sent> =
-        row(SmartPresets.Place.OPEN_WORLD, f, dev)[SmartPresets.chosen(SmartPresets.Place.OPEN_WORLD)] to
-            row(SmartPresets.Place.CITY, f, dev)[SmartPresets.chosen(SmartPresets.Place.CITY)]
+        row(SmartPresets.Place.OPEN_WORLD, f, dev)[SmartPresets.chosenFor(dev, SmartPresets.Place.OPEN_WORLD)] to
+            row(SmartPresets.Place.CITY, f, dev)[SmartPresets.chosenFor(dev, SmartPresets.Place.CITY)]
 
     // ---------------------------------------------------------------- the live state
 
@@ -141,6 +153,38 @@ object SmartGraphicsMenu {
 
     fun setMode(on: Boolean): Boolean = go(PadMapModel.fsgModeCells(on), "smart mode ${if (on) "on" else "off"}")
 
+    // ---------------------------------------------------------------- A LEFTOVER PROFILE HERE (feat/city-cpu)
+
+    /** the profile sources the add-on sends (Smart Graphics' Location.ProfileFor) */
+    val PROFILE_FROM = setOf("held", "place", "type", "default")
+
+    /**
+     * THE LEFTOVER PROFILE NOTICE (feat/city-cpu; the owner's pick 2026-12-02, "Yes, add it"): the owner's Thor kept a very low render
+     * scale in Stormwind with smart mode off and Quality picked - Forever Smart Graphics applied a city profile made long before
+     * (v1.1.0 Location.ProfileFor: held > place override > the place kind's profile > Default). When the profile here is a place's or a
+     * place kind's own and not Default, one terse line names it; null = nothing to say (a held one is the macros', never ours to undo)
+     */
+    fun profileNotice(d: Doc?): String? {
+        if (d == null || d.profileDefault || (d.profileFrom != "place" && d.profileFrom != "type")) return null
+        val name = d.profileName?.takeIf { it.isNotBlank() } ?: return null
+        return "This place uses your Smart Graphics profile '$name'"
+    }
+
+    /**
+     * "Use the default here" pressed (only then): the add-on calls Smart Graphics' OWN functions - a place's override set to Default
+     * (Profiles.SetOverride) or the place kind's assignment back to Default (Profiles.Assign); never a profile deleted, never in a fight
+     * (the add-on refuses: "combat"). Code 29 (smart mode) with the value 2: a Hub before hub94 would read it as smart mode Off, so it
+     * goes only to a fresh document of hub94 or later ([hubAtLeast]); false = not sent
+     */
+    fun useDefaultHere(now: Long = SystemClock.uptimeMillis()): Boolean {
+        val d = fresh(now) ?: return false
+        if (!hubAtLeast(d.version, 94) || profileNotice(d) == null) return false
+        return go(PadMapModel.fsgDefaultHereCells(), "use the default profile here")
+    }
+
+    /** the document's Hub tag ("hub94") is [n] or later */
+    fun hubAtLeast(v: String?, n: Int): Boolean = v?.removePrefix("hub")?.toIntOrNull()?.let { it >= n } ?: false
+
     /** a row's step picked: kept ([SmartPresets.choose]) and sent at once ([sync]) */
     fun pick(place: SmartPresets.Place, step: Int, now: Long = SystemClock.uptimeMillis()): Boolean {
         SmartPresets.choose(place, step)
@@ -173,13 +217,19 @@ object SmartGraphicsMenu {
 
     /** the frames when the last measurement started (its file's tag; the add-on echoes frame generation too) */
     @Volatile private var measureFrames: Frames? = null
+    /** where that frame generation state came from: [FG_LIVE] the running game's (a quick menu change counts), [FG_LAUNCH] the start's */
+    @Volatile private var measureFgFrom: String = FG_LAUNCH
+    const val FG_LIVE = "live"
+    const val FG_LAUNCH = "atLaunch"
+    /** the frame generation source now (the tests swap it) */
+    @Volatile var fgFrom: () -> String = { if (FrameGen.live != null) FG_LIVE else FG_LAUNCH }
 
     /** start ([start] true: the add-on's code 32 then 1 = frame generation off / 2 = on) or stop (0) a measurement; test builds only */
     fun measure(start: Boolean): Boolean {
         if (!testOnly()) return false
         val f = frames()
         val ok = go(PadMapModel.fsgMeasureCells(if (!start) 0 else if (f.fg) 2 else 1), if (start) "measure this spot" else "measure stop")
-        if (ok && start) measureFrames = f
+        if (ok && start) { measureFrames = f; measureFgFrom = runCatching { fgFrom() }.getOrDefault(FG_LAUNCH) }
         return ok
     }
 
@@ -196,8 +246,11 @@ object SmartGraphicsMenu {
     /** one measured render scale: [scale] % asked, [read] % the game's RenderScale read, the median and the 10th percentile fps */
     data class Row(val scale: Int, val read: Int?, val median: Double, val p10: Double, val n: Int)
 
-    /** the add-on's "fsgm" document (hub91): its rows and how it ended */
-    data class Result(val ok: Boolean, val why: String?, val place: String, val fg: Boolean, val rows: List<Row>)
+    /**
+     * the add-on's "fsgm" document (hub91): its rows and how it ended. [place] the place KIND the presets use (Location's key: city /
+     * outdoor / ...), [spot] the place itself (Location's overrideKey: "map:84", "instance:36"; feat/city-cpu, Hub hub94)
+     */
+    data class Result(val ok: Boolean, val why: String?, val place: String, val fg: Boolean, val rows: List<Row>, val spot: String? = null)
 
     fun parseMeasure(msg: JSONObject): Result? {
         if (msg.optString("type") != "fsgm") return null
@@ -209,14 +262,16 @@ object SmartGraphicsMenu {
             rows += Row(s, if (r.has("rs")) r.optInt("rs") else null, r.optDouble("med", 0.0), r.optDouble("p10", 0.0), r.optInt("n", 0))
         }
         return Result(msg.optBoolean("ok", false), msg.optString("why").ifEmpty { null }, msg.optString("pk").ifEmpty { "unknown" },
-            msg.optInt("fg", 0) == 1, rows)
+            msg.optInt("fg", 0) == 1, rows, msg.optString("sp").ifEmpty { null }?.take(24))
     }
 
     /** the file's words, pure: numbers only (no name, realm or character) */
-    fun measureJson(r: Result, device: String, model: String, f: Frames?, time: String): JSONObject = JSONObject().apply {
+    fun measureJson(r: Result, device: String, model: String, f: Frames?, time: String, fgFrom: String = FG_LIVE): JSONObject = JSONObject().apply {
         put("device", device); put("model", model); put("time", time)
-        put("frameGeneration", r.fg); f?.let { put("multiplier", if (r.fg) it.multiplier else 1); put("frameLimit", it.limit) }
-        put("place", r.place); put("complete", r.ok); r.why?.let { put("stopped", it) }
+        // feat/city-cpu: frame generation as the running game had it at the start (the quick menu's live change counts); its source said
+        put("frameGeneration", r.fg); put("frameGenerationFrom", fgFrom)
+        f?.let { put("multiplier", if (r.fg) it.multiplier else 1); put("frameLimit", it.limit) }
+        put("place", r.place); r.spot?.let { put("spot", it) }; put("complete", r.ok); r.why?.let { put("stopped", it) }
         put("rows", JSONArray().apply {
             for (x in r.rows) put(JSONObject().put("renderScale", x.scale).apply { x.read?.let { put("renderScaleRead", it) } }
                 .put("median", x.median).put("p10", x.p10).put("samples", x.n))
@@ -237,7 +292,7 @@ object SmartGraphicsMenu {
         val r = parseMeasure(msg) ?: return null
         val dev = runCatching { fileDevice() }.getOrDefault("other")
         val time = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(now)
-        val json = measureJson(r, dev, runCatching { model() }.getOrDefault(""), measureFrames, time)
+        val json = measureJson(r, dev, runCatching { model() }.getOrDefault(""), measureFrames, time, measureFgFrom)
         val dir = runCatching { measureDir?.invoke() }.getOrNull()
         val file = dir?.let { d -> runCatching { d.mkdirs(); File(d, measureName(dev, r.fg, r.place, time)).also { it.writeText(json.toString(2)) } }.getOrNull() }
         log(summary(r, dev) + (file?.let { " -> ${it.absolutePath}" } ?: " (no file)"))
@@ -274,12 +329,16 @@ object SmartGraphicsMenu {
         "switching" -> "Turn on Smart Graphics' profiles first"
         "missing" -> "Smart Graphics is not loaded"
         "old" -> "Update Smart Graphics"
+        // feat/city-cpu, "Use the default here": a macro's held profile (theirs to undo), or already Default
+        "held" -> "A macro holds this profile"
+        "default" -> "Already the default here"
         else -> "Refused"
     }
 
     /** the tests: forget everything */
     fun reset() {
         doc = null; ackAt = Long.MIN_VALUE / 2; send = null; syncAt = Long.MIN_VALUE / 2; syncKey = null; measureFrames = null
+        measureFgFrom = FG_LAUNCH; fgFrom = { if (FrameGen.live != null) FG_LIVE else FG_LAUNCH }
         testOnly = { runCatching { ThirdPartyAddons.testBuild() }.getOrDefault(false) }
         frames = { framesNow() }; device = { SmartPresets.deviceNow() }; measureDir = null
         log = { m -> runCatching { android.util.Log.i("DSFORK", m) } }

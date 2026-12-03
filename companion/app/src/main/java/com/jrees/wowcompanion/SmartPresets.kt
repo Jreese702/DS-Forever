@@ -24,6 +24,19 @@ import kotlin.math.roundToInt
  *
  * The device: an AYN that is not the Thor Lite = the Thor's table; everything else (the Retroid Pocket Duo, any unknown device, the Thor
  * Lite's weaker Adreno 650) = the Duo's table, the safer one. Each row's step is kept in the app's "fsgpresets" prefs; Balanced the default.
+ *
+ * THE THOR HAS NO CITY ROW (feat/city-cpu; the owner, 2026-12-02: "having a city distinction doesn't have any noticable improvement. We
+ * can remove those options and add a comment to the code for thor"): ONE row of five steps that applies everywhere ([rows]); the City
+ * lookups give the same row ([steps]) and the menu sends the same pair for both ([chosenFor]), so the add-on applies it in cities too.
+ * The Duo keeps both rows (its city numbers are not measured yet). The Thor's measured frame rates (Measure this spot, test build, the
+ * game's own GetFramerate, median) at render scale 100 / 90 / 75 / 60 / 50 / 40 / 33 %:
+ *   Stormwind,  frame generation off: 18.9, 17.3, 20.9, 22.2, 20.9, 20.9, 21.0
+ *   Stormwind,  frame generation on:  17.0, 19.2, 20.2, 21.2, 19.7, 18.7, 19.0  (the game's main thread at 86 % of the prime core)
+ *   open world, frame generation off: 50.3, 50.3, 60.7, 63.2, 63.2, 64.3, 64.3
+ *   open world, frame generation on:  47.5, 51.6, 56.3, 60.5, 64.7, 64.9, 68.0
+ * Stormwind is CPU-bound: the render scale changes nothing there (~20 fps from 100 % to 33 %), so a city row could only lose picture.
+ * In the open world the gain stops at 50-60 %: under that the CPU is the limit again (63-64 fps), so no Thor step goes under 50 %.
+ * The frame limit still caps every step while smart mode is off ([resolve]).
  */
 object SmartPresets {
     enum class Device(val key: String) { THOR("thor"), DUO("duo") }
@@ -48,20 +61,29 @@ object SmartPresets {
 
     private fun row(vararg p: Int): List<Step> = p.toList().chunked(2).map { Step(it[0], it[1]) }
 
-    /** PLACEHOLDERS (2026-12-02), to be replaced by measurements: shown fps / lowest render %, Performance first */
+    /**
+     * shown fps / lowest render %, Performance first. THE THOR'S (one row, everywhere; the measurements above): each step's fps is one
+     * the open world held at its lowest render scale - frame generation off: 60 at 50-60 % (63.2 measured), 55 at 75 % (60.7), 50 at
+     * 90 % and 45 at 100 % (50.3); on (the fps SHOWN, twice the game's): 120 at 60 % (60.5), 110 at 75 % (56.3), 100 at 90 % (51.6),
+     * 95 and 90 at 100 % (47.5). The Duo's: PLACEHOLDERS (2026-12-02) until its measure files replace them.
+     */
     private val TABLE: Map<Triple<Device, Boolean, Place>, List<Step>> = mapOf(
-        Triple(Device.THOR, false, Place.OPEN_WORLD) to row(60, 33, 50, 45, 45, 60, 40, 75, 30, 90),
-        Triple(Device.THOR, false, Place.CITY) to row(45, 33, 40, 40, 35, 50, 30, 65, 30, 80),
-        Triple(Device.THOR, true, Place.OPEN_WORLD) to row(60, 45, 60, 60, 50, 75, 45, 90, 40, 100),
-        Triple(Device.THOR, true, Place.CITY) to row(60, 33, 50, 45, 45, 60, 40, 75, 30, 90),
+        Triple(Device.THOR, false, Place.OPEN_WORLD) to row(60, 50, 60, 60, 55, 75, 50, 90, 45, 100),
+        Triple(Device.THOR, true, Place.OPEN_WORLD) to row(120, 60, 110, 75, 100, 90, 95, 100, 90, 100),
         Triple(Device.DUO, false, Place.OPEN_WORLD) to row(45, 33, 40, 40, 35, 50, 30, 65, 30, 80),
         Triple(Device.DUO, false, Place.CITY) to row(30, 33, 30, 40, 30, 50, 25, 60, 20, 75),
         Triple(Device.DUO, true, Place.OPEN_WORLD) to row(60, 33, 50, 45, 45, 60, 40, 75, 30, 90),
         Triple(Device.DUO, true, Place.CITY) to row(45, 33, 40, 40, 35, 50, 30, 65, 30, 80),
     )
 
-    /** the table's row for [device], frame generation [fg], [place]: five steps */
-    fun steps(device: Device, fg: Boolean, place: Place): List<Step> = TABLE.getValue(Triple(device, fg, place))
+    /** the rows the menu shows on [device]: the Thor ONE (everywhere: no city row), the Duo both */
+    fun rows(device: Device): List<Place> = if (device == Device.THOR) listOf(Place.OPEN_WORLD) else Place.values().toList()
+
+    /** the place whose row and step [place] uses on [device]: on the Thor the one row for every place */
+    fun rowFor(device: Device, place: Place): Place = if (place in rows(device)) place else Place.OPEN_WORLD
+
+    /** the table's row for [device], frame generation [fg], [place]: five steps (the Thor's City = its one row) */
+    fun steps(device: Device, fg: Boolean, place: Place): List<Step> = TABLE.getValue(Triple(device, fg, rowFor(device, place)))
 
     /** step [i] (clamped to 0..4) */
     fun step(device: Device, fg: Boolean, place: Place, i: Int): Step = steps(device, fg, place)[i.coerceIn(0, STEPS - 1)]
@@ -112,6 +134,9 @@ object SmartPresets {
     /** [place]'s step now (Balanced until picked) */
     fun chosen(place: Place): Int =
         (prefs?.getInt("step_" + place.key, DEFAULT_STEP) ?: mem[place] ?: DEFAULT_STEP).coerceIn(0, STEPS - 1)
+
+    /** the step [place] uses on [device]: the Thor's City takes its one row's step (a City pick kept from before is not used) */
+    fun chosenFor(device: Device, place: Place): Int = chosen(rowFor(device, place))
 
     /** the player's pick: kept, then every watcher (SmartGraphicsMenu sends it) */
     fun choose(place: Place, i: Int) {

@@ -23,8 +23,9 @@ import java.io.File
 class SmartGraphicsMenuTest {
     private val sent = ArrayList<Pair<List<Pair<String, Int>>, String>>()
 
+    // feat/city-cpu: the two-row menu is the Duo's now (the Thor has one row: CityCpuTest), so these run on the Duo's table
     @Before fun wire() {
-        SmartGraphicsMenu.device = { Device.THOR }
+        SmartGraphicsMenu.device = { Device.DUO }
         SmartGraphicsMenu.frames = { SmartGraphicsMenu.Frames(false, 2, 0) }
         SmartGraphicsMenu.testOnly = { true }
     }
@@ -77,15 +78,15 @@ class SmartGraphicsMenuTest {
         assertFalse("no add-on: no tile", PerformanceTileModel.slots(none).any { it.id == PerformanceTileModel.SG })
         val d = SmartGraphicsMenu.parse(j("""{"type":"fsg","i":1,"on":1,"t":45,"f":70,"fps":52,"rs":72}"""), 0L)!!
         val f = SmartGraphicsMenu.Frames(false, 2, 0)
-        val g = PerformanceTileModel.Sg(d, live = true, test = false, frames = f, ow = SmartGraphicsMenu.row(Place.OPEN_WORLD, f, Device.THOR),
-            city = SmartGraphicsMenu.row(Place.CITY, f, Device.THOR), owStep = 0, cityStep = 4)
+        val g = PerformanceTileModel.Sg(d, live = true, test = false, frames = f, ow = SmartGraphicsMenu.row(Place.OPEN_WORLD, f, Device.DUO),
+            city = SmartGraphicsMenu.row(Place.CITY, f, Device.DUO), owStep = 0, cityStep = 4)
         val rel = PerformanceTileModel.State(sg = g)
         assertEquals(PerformanceTileModel.SG, PerformanceTileModel.slots(rel).last().id)
         val lines = PerformanceTileModel.lines(PerformanceTileModel.SG, rel)
         assertEquals(listOf(PerformanceTileModel.L_SG_MODE, PerformanceTileModel.L_SG_OW, PerformanceTileModel.L_SG_CITY), lines.map { it.key })
         assertEquals(0, lines[0].chosen)
         val ow = lines[1]
-        assertEquals(listOf("60 fps\nmin 33%", "50 fps\nmin 45%", "45 fps\nmin 60%", "40 fps\nmin 75%", "30 fps\nmin 90%"), ow.words)
+        assertEquals(listOf("45 fps\nmin 33%", "40 fps\nmin 40%", "35 fps\nmin 50%", "30 fps\nmin 65%", "30 fps\nmin 80%"), ow.words)
         assertEquals(0, ow.chosen); assertEquals("Performance", ow.value); assertEquals("Open world", ow.label)
         assertEquals(4, lines[2].chosen); assertEquals("Quality", lines[2].value)
         assertEquals("Performance", PerformanceTileModel.value(PerformanceTileModel.SG, rel))
@@ -100,7 +101,7 @@ class SmartGraphicsMenuTest {
         assertEquals("Measuring 3 / 7: stand still", PerformanceTileModel.statusParts(PerformanceTileModel.SG, run)[0])
         // frame generation on: its line; a frame limit holding steps down: said
         val fg = SmartGraphicsMenu.Frames(true, 2, 30)
-        val gen = rel.copy(sg = g.copy(frames = fg, ow = SmartGraphicsMenu.row(Place.OPEN_WORLD, fg, Device.THOR), limited = true))
+        val gen = rel.copy(sg = g.copy(frames = fg, ow = SmartGraphicsMenu.row(Place.OPEN_WORLD, fg, Device.DUO), limited = true))
         assertEquals(listOf("Frame generation on: the game draws half", "Frame limit 30", "Now: 52 fps", "render 72 %"),
             PerformanceTileModel.statusParts(PerformanceTileModel.SG, gen))
         // no live game: Smart graphics On / Off and Measure off; the steps can still be picked (kept, sent later)
@@ -127,24 +128,24 @@ class SmartGraphicsMenuTest {
 
     @Test fun thePresetsGoOnlyWhenTheAddOnHoldsOthers() {
         SmartGraphicsMenu.send = { c, w -> sent += c to w; true }
-        // Thor, generation off, Balanced both: Open world 45 / 60, City 35 / 50
+        // the Duo, generation off, Balanced both: Open world 35 / 50, City 30 / 50
         assertFalse("no document: nothing", SmartGraphicsMenu.sync("test", now = 1000L))
         SmartGraphicsMenu.onDoc(j("""{"type":"fsg","i":1,"on":1}"""), 1000L)
-        assertEquals("the add-on holds none: sent at once", PadMapModel.fsgPresetsCells(45, 60, 35, 50), sent.single().first)
+        assertEquals("the add-on holds none: sent at once", PadMapModel.fsgPresetsCells(35, 50, 30, 50), sent.single().first)
         SmartGraphicsMenu.onDoc(j("""{"type":"fsg","i":1,"on":1}"""), 3000L)
         assertEquals("the same pair again within 10 s: not sent", 1, sent.size)
         SmartGraphicsMenu.onDoc(j("""{"type":"fsg","i":1,"on":1}"""), 1000L + SmartGraphicsMenu.RESYNC_MS + 1)
         assertEquals("still not taken 10 s on: sent again", 2, sent.size)
-        SmartGraphicsMenu.onDoc(j("""{"type":"fsg","i":1,"on":1,"ot":45,"of":60,"ct":35,"cf":50}"""), 20_000L)
+        SmartGraphicsMenu.onDoc(j("""{"type":"fsg","i":1,"on":1,"ot":35,"of":50,"ct":30,"cf":50}"""), 20_000L)
         assertEquals("held: nothing", 2, sent.size)
         // a pick: kept and sent at once
         assertTrue(SmartGraphicsMenu.pick(Place.CITY, 0, 20_100L))
         assertEquals(0, SmartPresets.chosen(Place.CITY))
-        assertEquals(PadMapModel.fsgPresetsCells(45, 60, 45, 33), sent.last().first)
+        assertEquals(PadMapModel.fsgPresetsCells(35, 50, 30, 33), sent.last().first)
         // frame generation on (x2): the targets halve, the floors are the generation-on table's
         SmartGraphicsMenu.frames = { SmartGraphicsMenu.Frames(true, 2, 0) }
         assertTrue(SmartGraphicsMenu.sync("frame generation", force = true, now = 20_200L))
-        assertEquals(PadMapModel.fsgPresetsCells(25, 75, 30, 33), sent.last().first)
+        assertEquals(PadMapModel.fsgPresetsCells(23, 60, 23, 33), sent.last().first)
         // not installed: nothing
         SmartGraphicsMenu.onDoc(j("""{"type":"fsg","i":0}"""), 30_000L)
         assertFalse(SmartGraphicsMenu.sync("x", force = true, now = 30_000L))
@@ -166,15 +167,15 @@ class SmartGraphicsMenuTest {
 
     @Test fun smartModeOnTheFrameLimitCapsNothing() {
         SmartGraphicsMenu.send = { c, w -> sent += c to w; true }
-        // smart mode off, a 30 limit: Thor Balanced Open world 45 -> 30, City 35 -> 30; the band says the limit holds steps down
+        // smart mode off, a 30 limit: the Duo's Balanced Open world 35 -> 30, City 30; the band says the limit holds steps down
         val off = SmartGraphicsMenu.Frames(false, 2, 30, smart = false)
-        assertEquals(30, SmartGraphicsMenu.row(Place.OPEN_WORLD, off, Device.THOR)[2].shown)
-        assertTrue(SmartGraphicsMenu.limited(off, Device.THOR))
+        assertEquals(30, SmartGraphicsMenu.row(Place.OPEN_WORLD, off, Device.DUO)[2].shown)
+        assertTrue(SmartGraphicsMenu.limited(off, Device.DUO))
         // smart mode on, the same limit: the table's own steps, no "Frame limit" note
         val on = off.copy(smart = true)
-        assertEquals(listOf(60, 50, 45, 40, 30), SmartGraphicsMenu.row(Place.OPEN_WORLD, on, Device.THOR).map { it.shown })
-        assertEquals(SmartGraphicsMenu.row(Place.CITY, on.copy(limit = 0), Device.THOR), SmartGraphicsMenu.row(Place.CITY, on, Device.THOR))
-        assertFalse(SmartGraphicsMenu.limited(on, Device.THOR))
+        assertEquals(listOf(45, 40, 35, 30, 30), SmartGraphicsMenu.row(Place.OPEN_WORLD, on, Device.DUO).map { it.shown })
+        assertEquals(SmartGraphicsMenu.row(Place.CITY, on.copy(limit = 0), Device.DUO), SmartGraphicsMenu.row(Place.CITY, on, Device.DUO))
+        assertFalse(SmartGraphicsMenu.limited(on, Device.DUO))
         // the live frames follow the add-on's document: on -> smart, off -> not (no document: not)
         SmartGraphicsMenu.frames = { SmartGraphicsMenu.framesNow() }
         assertFalse(SmartGraphicsMenu.framesNow().smart)
@@ -182,13 +183,13 @@ class SmartGraphicsMenuTest {
         assertFalse(SmartGraphicsMenu.framesNow().smart)
         SmartGraphicsMenu.onDoc(j("""{"type":"fsg","i":1,"on":1}"""), 2000L)
         assertTrue(SmartGraphicsMenu.framesNow().smart)
-        // the pairs sent with a limit in place: smart on = the uncapped table (Thor Balanced: 45 / 60 and 35 / 50)
+        // the pairs sent with a limit in place: smart on = the uncapped table (the Duo's Balanced: 35 / 50 and 30 / 50)
         SmartGraphicsMenu.frames = { on }
         assertTrue(SmartGraphicsMenu.sync("smart", force = true, now = 3000L))
-        assertEquals(PadMapModel.fsgPresetsCells(45, 60, 35, 50), sent.last().first)
+        assertEquals(PadMapModel.fsgPresetsCells(35, 50, 30, 50), sent.last().first)
         SmartGraphicsMenu.frames = { off }
         assertTrue(SmartGraphicsMenu.sync("smart off", force = true, now = 3100L))
-        assertEquals(PadMapModel.fsgPresetsCells(30, 60, 30, 50), sent.last().first)
+        assertEquals(PadMapModel.fsgPresetsCells(30, 50, 30, 50), sent.last().first)
     }
 
     @Test fun measureIsTestOnlyAndTagged() {
@@ -226,7 +227,7 @@ class SmartGraphicsMenuTest {
         assertEquals(58.0, o.getJSONArray("rows").getJSONObject(1).getDouble("median"), 1e-9)
         val keys = o.keys().asSequence().toSet()
         assertEquals("numbers only: no name, realm or character",
-            setOf("device", "model", "time", "frameGeneration", "multiplier", "frameLimit", "place", "complete", "rows"), keys)
+            setOf("device", "model", "time", "frameGeneration", "frameGenerationFrom", "multiplier", "frameLimit", "place", "complete", "rows"), keys)
         assertEquals(1, logs.size)
         assertTrue(logs[0], logs[0].startsWith("fsg measure thor fg outdoor complete: 100% 32/28, 33% 58/52 -> "))
         // stopped: its reason, the rows so far

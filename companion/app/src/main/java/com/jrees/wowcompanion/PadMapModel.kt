@@ -990,6 +990,13 @@ object PadMapModel {
     const val P4_FSG_CITY = 31
     const val P4_FSG_MEASURE = 32
     fun fsgModeCells(on: Boolean): List<Pair<String, Int>> = page4(P4_FSG_MODE) + (ROW_PADTAB to if (on) 1 else 0)
+    /**
+     * feat/city-cpu (Hub hub94; the owner's pick 2026-12-02, "Yes, add it"): "Use the default here" - code 29 with the value 2 (Book
+     * b94 hands any value to WC.fsg.cmd("mode", v): no Book change); the Hub sets this place's or this place kind's Smart Graphics
+     * profile back to Default through Smart Graphics' own functions. A Hub before hub94 would read the 2 as smart mode Off, so the app
+     * sends it only to hub94 or later (SmartGraphicsMenu.useDefaultHere)
+     */
+    fun fsgDefaultHereCells(): List<Pair<String, Int>> = page4(P4_FSG_MODE) + (ROW_PADTAB to 2)
     /** [code] (30 Open world / 31 City) with its [target] fps and lowest render [floor] % (each 0-255) in four digits; null = no such
      *  code or value */
     fun fsgPresetCells(code: Int, target: Int, floor: Int): List<Pair<String, Int>>? {

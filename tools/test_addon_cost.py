@@ -4,7 +4,7 @@ tools/wowstub.py.
 The owner, 2026-12-02: the Thor runs Stormwind at about 20 fps, the game's main thread at 86 % of the prime core; "Are we able to move
 our addons off the main core?" (no: the game runs add-on Lua on that thread), then "Sure" to a readout of our add-ons' cost.
 
-  A  the tag: Hub hub93 and its note (hub92's kept)
+  A  the tag: Hub hub94 now (feat/city-cpu), hub93's note and hub92's kept
   B  the profiler absent (no C_AddOnProfiler, no Enum.AddOnProfilerMetric): ONE { type = "acost", na = 1 } per login, then nothing
   C  the profiler present: one document per tick - WowCompanion* by name, Polestar* / Spoken* / QuestieDB* / Manners* summed by family,
      the rest in oth, tot = GetOverallMetric, fr = GetApplicationMetric, every cost in integer microseconds; only loaded add-ons counted
@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from wowstub import ADDONS, boot_world      # noqa: E402
 
 FAILS = []
+HV_NOW = "hub94"          # the Hub's tag now (hub93 made this block; feat/city-cpu's hub94 the Smart Graphics profile notice)
 
 
 def check(ok, what):
@@ -32,8 +33,8 @@ def check(ok, what):
 
 
 HUB = open(os.path.join(ADDONS, "WowCompanionHub", "Hub.lua"), encoding="utf-8").read()
-check(re.search(r'local HV = "hub93"', HUB) is not None and "hub93 THE ADD-ON COST READOUT" in HUB and "hub92 POLESTAR" in HUB,
-      "A. the tag: Hub hub93 and its note (hub92's kept)")
+check(re.search(r'local HV = "hub94"', HUB) is not None and "hub93 THE ADD-ON COST READOUT" in HUB and "hub92 POLESTAR" in HUB,
+      "A. the tag: Hub hub94, hub93's note and hub92's kept")
 BLOCK = HUB.split("-- hub93 THE ADD-ON COST READOUT (feat/city-cpu; the owner", 1)[-1]
 check("function AC.tick()" in BLOCK and not re.search(r"SetCVar|SetBinding|SaveBindings|CreateMacro|EditMacro|WC\.push|WC\.flush", BLOCK),
       "F. the block writes no CVar, binding or macro and pushes nothing of its own")
@@ -80,7 +81,7 @@ check(L.eval('type(WowCompanion.hub.acost) == "table" and type(WowCompanion.hub.
 
 # B: no profiler
 b1 = acosts(sends('WowCompanion.hub.acost.tick()'))
-check(len(b1) == 1 and b1[0].get("na") == 1 and b1[0].get("v") == "hub93", "B. no profiler: one na document (%s)" % b1)
+check(len(b1) == 1 and b1[0].get("na") == 1 and b1[0].get("v") == HV_NOW, "B. no profiler: one na document (%s)" % b1)
 b2 = acosts(sends('WowCompanion.hub.acost.tick(); WowCompanion.hub.acost.tick()'))
 check(len(b2) == 0, "B. then nothing on later ticks (%d)" % len(b2))
 L.execute('Enum = rawget(_G, "Enum") or {}; Enum.AddOnProfilerMetric = { SessionAverageTime = 0, RecentAverageTime = 1, PeakTime = 4 }')
@@ -108,7 +109,7 @@ L.execute('''
     }''')
 c = acosts(sends('WowCompanion.hub.acost.tick()'))
 d = c[0] if c else {}
-check(len(c) == 1 and d.get("v") == "hub93" and "na" not in d, "C. one document per tick (%d)" % len(c))
+check(len(c) == 1 and d.get("v") == HV_NOW and "na" not in d, "C. one document per tick (%d)" % len(c))
 a = d.get("a") or {}
 check(a == {"WowCompanion": 550, "WowCompanionHub": 620, "WowCompanionSpells": 123, "Polestar": 400, "Spoken": 100, "QuestieDB": 20,
             "Manners": 30}, "C. ours by name, the families summed, microseconds: %s" % a)
