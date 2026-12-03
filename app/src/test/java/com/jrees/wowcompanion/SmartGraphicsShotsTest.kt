@@ -137,7 +137,7 @@ class SmartGraphicsShotsTest {
         val s = r.perf.state()
         assertEquals(listOf(PerformanceTileModel.L_SG_MODE, PerformanceTileModel.L_SG_OW, PerformanceTileModel.L_SG_CITY, PerformanceTileModel.L_SG_MEASURE),
             PerformanceTileModel.lines(PerformanceTileModel.SG, s).map { it.key })
-        assertEquals(listOf("45 fps\nmin 33%", "40 fps\nmin 40%", "35 fps\nmin 50%", "30 fps\nmin 65%", "30 fps\nmin 80%"), line(r, PerformanceTileModel.L_SG_OW)!!.words)
+        assertEquals(listOf("33 fps\nmin 33%", "32 fps\nmin 50%", "30 fps\nmin 60%", "28 fps\nmin 75%", "25 fps\nmin 100%"), line(r, PerformanceTileModel.L_SG_OW)!!.words)
         assertEquals(2, line(r, PerformanceTileModel.L_SG_OW)!!.chosen)
         // the band's stops in order: Smart graphics On / Off, Open world's five, City's five, Measure
         val buttons = bandButtons(r)
@@ -146,11 +146,11 @@ class SmartGraphicsShotsTest {
         // Open world's Performance: kept, and both pairs sent at once
         tap(r.perf, buttons[2].centerX(), buttons[2].centerY()); lay(r)
         assertEquals(0, SmartPresets.chosen(SmartPresets.Place.OPEN_WORLD))
-        assertEquals(PadMapModel.fsgPresetsCells(45, 33, 30, 50), sent.last())
+        assertEquals(PadMapModel.fsgPresetsCells(33, 33, 30, 50), sent.last())
         assertEquals("Performance", line(r, PerformanceTileModel.L_SG_OW)!!.value)
         // City's Quality
         tap(r.perf, buttons[11].centerX(), buttons[11].centerY()); lay(r)
-        assertEquals(PadMapModel.fsgPresetsCells(45, 33, 20, 75), sent.last())
+        assertEquals(PadMapModel.fsgPresetsCells(33, 33, 20, 75), sent.last())
         // Smart graphics Off
         tap(r.perf, buttons[1].centerX(), buttons[1].centerY()); lay(r)
         assertEquals(PadMapModel.fsgModeCells(false), sent.last())
@@ -169,8 +169,8 @@ class SmartGraphicsShotsTest {
         doc()
         val r = room()
         open(r, PerformanceTileModel.SG)
-        assertEquals(listOf("60 fps\nmin 33%", "50 fps\nmin 45%", "45 fps\nmin 60%", "40 fps\nmin 75%", "30 fps\nmin 90%"), line(r, PerformanceTileModel.L_SG_OW)!!.words)
-        assertEquals("the targets the add-on gets are half the shown fps", PadMapModel.fsgPresetsCells(23, 60, 20, 50), sent.last())
+        assertEquals(listOf("80 fps\nmin 40%", "72 fps\nmin 50%", "68 fps\nmin 60%", "60 fps\nmin 75%", "50 fps\nmin 100%"), line(r, PerformanceTileModel.L_SG_OW)!!.words)
+        assertEquals("the targets the add-on gets are half the shown fps", PadMapModel.fsgPresetsCells(34, 60, 20, 50), sent.last())
         assertTrue(PerformanceTileModel.statusParts(PerformanceTileModel.SG, r.perf.state()).contains("Frame generation on: the game draws half"))
     }
 
@@ -182,16 +182,16 @@ class SmartGraphicsShotsTest {
         doc(on = true)
         val r = room()
         open(r, PerformanceTileModel.SG)
-        assertEquals("smart mode on: the table's own steps", listOf("45 fps\nmin 33%", "40 fps\nmin 40%", "35 fps\nmin 50%", "30 fps\nmin 65%",
-            "30 fps\nmin 80%"), line(r, PerformanceTileModel.L_SG_OW)!!.words)
-        assertEquals(PadMapModel.fsgPresetsCells(35, 50, 30, 50), sent.last())
+        assertEquals("smart mode on: the table's own steps", listOf("33 fps\nmin 33%", "32 fps\nmin 50%", "30 fps\nmin 60%", "28 fps\nmin 75%",
+            "25 fps\nmin 100%"), line(r, PerformanceTileModel.L_SG_OW)!!.words)
+        assertEquals(PadMapModel.fsgPresetsCells(30, 60, 30, 50), sent.last())
         assertFalse("no Frame limit note", PerformanceTileModel.statusParts(PerformanceTileModel.SG, r.perf.state()).any { it.startsWith("Frame limit") })
         // smart mode off: the limit caps the steps again (and the note says so)
         doc(on = false)
         org.robolectric.shadows.ShadowLooper.idleMainLooper(); r.perf.requestLayout(); lay(r)
-        assertEquals(listOf("30 fps\nmin 33%", "30 fps\nmin 40%", "30 fps\nmin 50%", "30 fps\nmin 65%", "30 fps\nmin 80%"),
+        assertEquals(listOf("30 fps\nmin 33%", "30 fps\nmin 50%", "30 fps\nmin 60%", "28 fps\nmin 75%", "25 fps\nmin 100%"),
             line(r, PerformanceTileModel.L_SG_OW)!!.words)
-        assertEquals(PadMapModel.fsgPresetsCells(30, 50, 30, 50), sent.last())
+        assertEquals(PadMapModel.fsgPresetsCells(30, 60, 30, 50), sent.last())
         assertTrue(PerformanceTileModel.statusParts(PerformanceTileModel.SG, r.perf.state()).contains("Frame limit 30"))
     }
 
