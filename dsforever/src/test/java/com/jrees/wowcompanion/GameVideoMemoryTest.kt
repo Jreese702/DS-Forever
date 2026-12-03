@@ -171,11 +171,18 @@ class GameVideoMemoryTest {
         // XServerScreen: quality low = WRAPPER_ASTC_BLOCK 8x8
         val x = File(repo, "app/src/main/java/app/gamenative/ui/screen/xserver/XServerScreen.kt").readText()
         assertTrue(x.contains("envVars.put(\"WRAPPER_ASTC_BLOCK\", if (wrapperQuality.equals(\"high\", ignoreCase = true)) \"4x4\" else \"8x8\")"))
-        // the native read: the Wrapper's own native test, in a library the build compiles
-        val c = File(repo, "app/src/main/cpp/winlator/dsf_bc_probe.c").readText()
+        // the native read: the Wrapper's own native test, in its own prebuilt library (1561: the APK's libvulkan_renderer.so is a
+        // prebuilt too and the app has no native build, so a CMakeLists source never shipped)
+        val c = File(repo, "tools/bc-probe/dsf_bc_probe.c").readText()
         assertTrue(c.contains("Java_app_gamenative_ui_screen_wow_VulkanBcProbe_read"))
         assertTrue(c.contains("VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |"))
-        assertTrue(File(repo, "app/src/main/cpp/CMakeLists.txt").readText().contains("winlator/dsf_bc_probe.c"))
+        assertFalse("the renderer stays untouched", File(repo, "app/src/main/cpp/CMakeLists.txt").readText().contains("dsf_bc_probe"))
+        val so = File(repo, "app/src/modern/jniLibs/arm64-v8a/libdsf_bc_probe.so")
+        assertTrue(so.isFile && String(so.readBytes(), Charsets.ISO_8859_1).contains("Java_app_gamenative_ui_screen_wow_VulkanBcProbe_read"))
+        val pin = Regex("PINNED=([0-9a-f]{64})").find(File(repo, "tools/bc-probe/build.sh").readText())!!.groupValues[1]
+        val sum = java.security.MessageDigest.getInstance("SHA-256").digest(so.readBytes()).joinToString("") { "%02x".format(it) }
+        assertEquals("the committed library is the build script's", pin, sum)
+        assertTrue(File(repo, "app/src/main/java/app/gamenative/ui/screen/wow/VulkanBcProbe.kt").readText().contains("System.loadLibrary(\"dsf_bc_probe\")"))
         assertTrue(File(repo, "app/proguard-rules.pro").readText().contains("class app.gamenative.ui.screen.wow.VulkanBcProbe { native <methods>; }"))
     }
 
