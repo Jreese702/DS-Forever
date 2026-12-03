@@ -12,8 +12,8 @@ picks: every recommended option of design_polestar): Map.lua's WC.pg, the REAL f
 - the docs: pguide always (its st / tabs only while the tab is open), pglist / pgsteps / pgstep / pgroute while open; a secret value
   (the stub's issecretvalue) is left out and the line still goes; statuses d / s / l / u / k; outlevelled; a waiting route;
 - 38 then 0-11 as before (the automation mask, the row's word, Skip / Previous);
-- THE PIN GUARD: every Engine / Guides name WC.pg uses is defined in the pinned Polestar source (E:/wow-build/polestar-src, v0.4.3.1 =
-  ThirdPartyAddons' pin since 2026-11-27; it was v0.2.5), so a pin bump that renames one fails here.
+- THE PIN GUARD: every Engine / Guides name WC.pg uses is defined in the pinned Polestar source (E:/wow-build/polestar-src, v0.4.4.2 =
+  ThirdPartyAddons' pin since 2026-12-03, test 1573; v0.4.3.1 from 2026-11-27, before it v0.2.5), so a pin bump that renames one fails here.
 """
 import json
 import os
@@ -894,7 +894,7 @@ def run():
         comp = sorted(set(re.findall(r"\bC\.([A-Z][A-Za-z]+)", sec)))
         miss += [n for n in comp if not re.search(r"function Compat\.%s\b" % n, src_ns)]
         chk("pin guard: Engine %s, Guides %s, ns %s all defined in the pinned Polestar (missing: %s)" % (eng, gui, nsn, miss), not miss)
-        chk("pin guard: the source is v0.4.3.1 (ThirdPartyAddons' pin)", "0.4.3.1" in read("Polestar.toc"))
+        chk("pin guard: the source is v0.4.4.2 (ThirdPartyAddons' pin)", "0.4.4.2" in read("Polestar.toc"))
     else:
         print("skip pin guard: no Polestar source at %s" % POLESTAR_SRC)
 

@@ -166,6 +166,9 @@ object ThirdPartyAddons {
      * are [Pkg.former]; the same file as CurseForge's 0.4.3.1). Every name DS Forever calls in it (Map.lua's Nav API, route, step, skip
      * and tab; Hub.lua's arrow and guide window hooks; the pqol setting keys; the frames Hub hides) is defined in 0.4.3.1 as in 0.2.5
      * (tools/test_polestar_tab.py's pin guard and [POLESTAR_NEEDS]), and is checked in every package before it goes in.
+     * v0.4.4.2 since test 1573 (2026-12-03; newer third-party versions go into a test build first): one new folder, Polestar_FreeMode
+     * (load on demand; its Core/Data.lua counts it as a required companion beside Polestar_Guides, Polestar_Codex and Polestar_Options);
+     * the same saved variables; every name above still defined (the pin guard run on the 0.4.4.2 source).
      * BASE INSTALL since 2026-11-12 (the user: "Lets start including this addon to the base install like questie and give a prompt"):
      * [Addon.base], switched by [PolestarGuide] (the launcher's prompt, Settings > Add-ons, Quest tracking). Still downloaded from the
      * project's own release (pinned tag, size and sha256), NEVER inside our APK (GPL-3.0: we do not redistribute it); its licence and
@@ -187,12 +190,12 @@ object ThirdPartyAddons {
         words("autoAccept", "autoTurnin", "sellJunk", "buyGoals", "autoRepair", "arrowPos")
     val POLESTAR = Addon(
         id = "polestar", title = "Polestar", what = "Walking routes to your quest goals (Shortest Path Forever's router)", by = "fitzforge",
-        license = "GPL-3.0-only", repo = "fitzforge/polestar", version = "0.4.3.1",
-        core = Pkg("v0.4.3.1", "Polestar-0.4.3.1.zip", 95_176_554L, "03931b56f86c6c31325ab7f4fa19b8ae482fdef6185c010b4341190dbe3863e1",
-            listOf("Polestar", "Polestar_Nav", "Polestar_Arcade", "Polestar_Codex", "Polestar_Guides", "Polestar_Guides_Alliance",
-                "Polestar_Guides_Horde", "Polestar_ItemDB", "Polestar_Nav_EK", "Polestar_Nav_Kalimdor", "Polestar_Options", "Polestar_QuestDB",
-                "Polestar_Skins", "Polestar_deDE", "Polestar_esES", "Polestar_esMX", "Polestar_frFR", "Polestar_koKR", "Polestar_ptBR",
-                "Polestar_ruRU", "Polestar_zhCN", "Polestar_zhTW"),
+        license = "GPL-3.0-only", repo = "fitzforge/polestar", version = "0.4.4.2",
+        core = Pkg("v0.4.4.2", "Polestar-0.4.4.2.zip", 96_185_201L, "def673c031fddb5f36ef5943f252b413b8376e4a2375759114ad10c421aab9ec",
+            listOf("Polestar", "Polestar_Nav", "Polestar_Arcade", "Polestar_Codex", "Polestar_FreeMode", "Polestar_Guides",
+                "Polestar_Guides_Alliance", "Polestar_Guides_Horde", "Polestar_ItemDB", "Polestar_Nav_EK", "Polestar_Nav_Kalimdor",
+                "Polestar_Options", "Polestar_QuestDB", "Polestar_Skins", "Polestar_deDE", "Polestar_esES", "Polestar_esMX", "Polestar_frFR",
+                "Polestar_koKR", "Polestar_ptBR", "Polestar_ruRU", "Polestar_zhCN", "Polestar_zhTW"),
             // 0.2.x's guide and name packs per language (0.3 moved them into Polestar_deDE ...)
             former = listOf("deDE", "esES", "esMX", "frFR", "koKR", "ptBR", "ruRU", "zhCN", "zhTW")
                 .flatMap { listOf("Polestar_Guides_$it", "Polestar_Names_$it") }, follow = follow("v", "Polestar-")),
@@ -233,11 +236,13 @@ object ThirdPartyAddons {
      * v1.15.6 since test 1548 (2026-11-30; newer third-party versions go into a test build first): the same five modules, and its
      * source at the tag read for what PadMap leans on (MannersPrompt's macro / macrotext, MannersOptions, MannersAPI's
      * ModuleWelcomeOpen / DismissModuleWelcome and profile.moduleWelcome1125).
+     * v1.15.14 since test 1573 (2026-12-03): the same five modules and saved variables, every name above still there; a cast at somebody
+     * outside the group is now "/cast [help] <spell>" (PadMap's OV.mannersRead drops the conditional).
      */
     val MANNERS = Addon(
         id = "manners", title = "Manners", what = "On Smart Y: buffs other players back, and those missing your buff",
-        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.15.6",
-        core = Pkg("v1.15.6", "Manners-v1.15.6.zip", 17_697_931L, "e5179ac5e59591aaccaaf58f6197326828d37fc2c27702850b83525fd82fcbd7",
+        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.15.14",
+        core = Pkg("v1.15.14", "Manners-v1.15.14.zip", 17_751_136L, "3f00e62a7bb93a34088b4c7a4b0bf12117c8fd48c3cb0137a75fa842a3945889",
             listOf("Manners", "Manners_Achievements", "Manners_Combat", "Manners_MyBuffs", "Manners_Pets", "Manners_Services"),
             follow = follow("v", "Manners-v")),
         space = Regex("""Manners(_\w+)?"""), scan = listOf("Manners"), needs = quoted("MannersPrompt", "macrotext"))

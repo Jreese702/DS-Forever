@@ -541,6 +541,9 @@ cases = [
     ("/target Bob-Other\n/cast Arcane Intellect", "Me", "Arcane Intellect|Bob-Other", "another player on another realm: kept"),
     ("/target Mel\n/cast Arcane Intellect", "Me", "Arcane Intellect|Mel", "a name that only starts like yours: kept"),
     ("/cast Arcane Brilliance", "Me", "Arcane Brilliance|nil", "a group buff with no /target (Manners' selfcast): kept"),
+    # Manners 1.15.14 (Prompt/Macro.lua): somebody outside the group is cast at with "/cast [help] <spell>"
+    ("/target Bob\n/cast [help] Arcane Intellect\n/cleartarget", "Me", "Arcane Intellect|Bob", "1.15.14's guarded cast ([help]): kept"),
+    ("/target Bob\n/cast [help] Track Beasts", "Me", False, "a guarded tracking spell: still never"),
 ]
 for text, me, want, name in cases:
     got = ok_(text, me)

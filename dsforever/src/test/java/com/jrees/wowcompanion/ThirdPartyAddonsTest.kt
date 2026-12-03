@@ -284,7 +284,7 @@ class ThirdPartyAddonsTest {
         assertEquals("spoken/v3.13.2", ThirdPartyAddons.SPOKEN.core.tag)
         assertEquals(listOf("quests", "places", "readables", "bosses"), ThirdPartyAddons.SPOKEN.modules.map { it.id })
         assertTrue(ThirdPartyAddons.SPOKEN.core.former.containsAll(listOf("SpokenPlayer", "Spoken_Books", "Spoken_Zones")))
-        assertEquals("v0.4.3.1", ThirdPartyAddons.POLESTAR.core.tag)
+        assertEquals("v0.4.4.2", ThirdPartyAddons.POLESTAR.core.tag)
         // QuestTrail stays exactly as it was: CurseForge's CDN, its pin
         assertEquals("3.2.1", ThirdPartyAddons.QUESTTRAIL.core.tag)
         assertEquals(7_656_314L, ThirdPartyAddons.QUESTTRAIL.core.bytes)
@@ -293,7 +293,7 @@ class ThirdPartyAddonsTest {
         assertEquals(null, ThirdPartyAddons.MANNERS.core.url)
         assertEquals("Manners", ThirdPartyAddons.MANNERS.core.folders.first())
         assertEquals(6, ThirdPartyAddons.MANNERS.core.folders.size)
-        assertEquals(17_697_931L, ThirdPartyAddons.MANNERS.core.bytes)
+        assertEquals(17_751_136L, ThirdPartyAddons.MANNERS.core.bytes)
         // the add-ons DS Forever calls into carry what it calls
         assertTrue(ThirdPartyAddons.POLESTAR.needs.size > 40)
         assertTrue(ThirdPartyAddons.SPOKEN.needs.any { it.what == "Spoken.StopAll" })
@@ -416,7 +416,7 @@ class ThirdPartyAddonsTest {
     }
 
     /**
-     * THE REAL PINS against their checks (PR 628; run with ADDON_PINS="polestar=<unpacked Polestar-0.4.3.1.zip>;spoken=...;manners=..."):
+     * THE REAL PINS against their checks (PR 628; run with ADDON_PINS="polestar=<unpacked Polestar-0.4.4.2.zip>;spoken=...;manners=..."):
      * every pin passes its own checks. Skipped without the variable (no zip is downloaded by the tests)
      */
     @Test fun theRealPinsPassTheirChecks() {

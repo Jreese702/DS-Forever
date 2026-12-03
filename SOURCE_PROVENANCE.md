@@ -43,19 +43,19 @@ Not part of the source or the APK: downloaded on the device (and by DS Forever D
 publisher's own release, pinned by tag, asset name, exact size and SHA-256 (GitHub's own asset digest, read from
 api.github.com; QuestTrail's from the downloaded file, CurseForge publishes none). The Polestar 0.4.3.1, Spoken
 3.13.2 (+ Quests 2.5.0 / Places 2.1.0 / Readables 2.3.0 / Bosses 1.0.0) and Manners 1.12.6 pins come from PR 628
-by divinesitcom and were rechecked against the GitHub API on 2026-11-29. Manners moved to v1.15.6 on 2026-11-30 (test 1548). Every pin is a plain release (no draft,
+by divinesitcom and were rechecked against the GitHub API on 2026-11-29. Manners moved to v1.15.6 on 2026-11-30 (test 1548); Polestar to v0.4.4.2 and Manners to v1.15.14 on 2026-12-03 (test 1573). Every pin is a plain release (no draft,
 no prerelease); Forever Smart Graphics (test builds only) was the owner's pick of the prerelease v1.1.0-beta.3 until its plain v1.1.0 (2026-12-02). The release-time helper `tools/check_addon_pins.py` lists each pinned add-on's newest upstream
 release (version, size, digest, licence) against the pin.
 
 | Add-on | Version (tag) | Asset | Bytes | SHA-256 | Source | Licence |
 |---|---|---|---|---|---|---|
-| Polestar | v0.4.3.1 | Polestar-0.4.3.1.zip | 95,176,554 | 03931b56f86c6c31325ab7f4fa19b8ae482fdef6185c010b4341190dbe3863e1 | github.com/fitzforge/polestar releases | GPL-3.0 (Polestar_Nav GPL-3.0-or-later), with its section 7 exceptions |
+| Polestar (was v0.4.3.1) | v0.4.4.2 | Polestar-0.4.4.2.zip | 96,185,201 | def673c031fddb5f36ef5943f252b413b8376e4a2375759114ad10c421aab9ec | github.com/fitzforge/polestar releases | GPL-3.0 (Polestar_Nav GPL-3.0-or-later), with its section 7 exceptions; its node spawn data MIT (Lvcid; Wuild), in its LICENSE-NODES.txt |
 | Spoken | spoken/v3.13.2 | Spoken-3.13.2.zip | 72,638,495 | d3861be4c71648ed48de56e1bb62e127a3f140f4f7b275fa76c3182e398c4808 | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
 | Spoken Quests | quests-audio/v2.5.0 | SpokenQuestsAudioAll-2.5.0.zip | 1,479,966,451 | bbe702b71f00f8c3586b6fd1c7d74ba67581449513b558627dfdc9787b0eb790 | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
 | Spoken Places (was Zones) | places-audio/v2.1.0 | SpokenPlacesAudio-2.1.0.zip | 456,216,109 | dc61d74619f40d7f91fa2ab8e547046a43dadac82d6095e07dd82ea335196e4b | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
 | Spoken Readables (was Books) | readables-audio/v2.3.0 | SpokenReadablesAudio-2.3.0.zip | 475,448,118 | 7ef8d681a54b8b36c3096763795d45ec85f086df1135a70668f9fe7695bebbfa | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
 | Spoken Bosses (new, opt-in) | bosses-audio/v1.0.0 | SpokenBossesAudio-1.0.0.zip | 157,070,901 | 9d023d923bbf7894d0f92fec025ff99bbfb64cba42b86d1659874f422e1e71d6 | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
-| Manners (was v1.12.6) | v1.15.6 | Manners-v1.15.6.zip | 17,697,931 | e5179ac5e59591aaccaaf58f6197326828d37fc2c27702850b83525fd82fcbd7 | github.com/fpsacha/Manners releases (was CurseForge's CDN) | MIT (Sacha); bundled Ace3, LibStub, LibDataBroker, LibDBIcon, LibRangeCheck, LibSharedMedia (LGPL-2.1), listed in its THIRD-PARTY-NOTICES.md |
+| Manners (was v1.15.6) | v1.15.14 | Manners-v1.15.14.zip | 17,751,136 | 3f00e62a7bb93a34088b4c7a4b0bf12117c8fd48c3cb0137a75fa842a3945889 | github.com/fpsacha/Manners releases (was CurseForge's CDN) | MIT (Sacha); bundled Ace3, LibStub, LibDataBroker, LibDBIcon, LibRangeCheck, LibSharedMedia (LGPL-2.1), listed in its THIRD-PARTY-NOTICES.md |
 | Forever Loot Sparkles (new, optional, off) | v2.1.0 | ForeverLootSparkles-v2.1.0-forever.zip | 27,113 | 84feef6c7096fce387880bad14c3ba8ede5b8882e4d90de076bd2287629d06af | github.com/svengabr/ForeverLootSparkles releases | GPL-3.0-or-later (Sven, "conoar" on CurseForge; LICENSE is the GPL-3.0 text) |
 | Forever Smart Graphics (TEST BUILDS ONLY; was v1.1.0-beta.3) | v1.1.0 | ForeverSmartGraphics-v1.1.0.zip | 220,654 | c92a8a374c94d78d7aec61e018351fe27a5bfc626b2bb37bbd55984c1a8d7d7e | github.com/racha/forever-smart-graphics releases | MIT (HouseLegend) |
 | QuestTrail (unchanged) | 3.2.1 | QuestTrail-3.2.1.zip | 7,656,314 | 3e1c72b7a159d2d895d8bee46c059d49c02fe0d54e3098b4abe5342fd98ad8b2 | CurseForge file CDN, file 9234965 | MIT (Krom) |

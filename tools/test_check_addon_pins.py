@@ -22,8 +22,8 @@ text = open(cap.SRC, encoding="utf-8").read()
 pins = {a["id"]: a for a in cap.parse_pins(text)}
 check(set(pins) >= {"spoken", "polestar", "questtrail", "manners"}, "the registry's add-ons are read: %s" % sorted(pins))
 pole = pins["polestar"]
-check(pole["repo"] == "fitzforge/polestar" and pole["version"] == "0.4.3.1", "Polestar's repo and version")
-check(len(pole["pkgs"]) == 1 and pole["pkgs"][0]["tag"] == "v0.4.3.1" and pole["pkgs"][0]["bytes"] == 95176554
+check(pole["repo"] == "fitzforge/polestar" and pole["version"] == "0.4.4.2", "Polestar's repo and version")
+check(len(pole["pkgs"]) == 1 and pole["pkgs"][0]["tag"] == "v0.4.4.2" and pole["pkgs"][0]["bytes"] == 96185201
       and pole["pkgs"][0]["follow"] == ("v", "Polestar-"), "Polestar's pin and track: %s" % pole["pkgs"])
 sp = pins["spoken"]
 check([p["key"] for p in sp["pkgs"]] == ["core", "quests", "places", "readables", "bosses"], "Spoken's core and packs, each its key: %s"
@@ -68,7 +68,7 @@ RELS = {
         rel("client-v9.0", "Polestar-9.0.zip"),
         rel("v0.4.10", "Polestar-0.4.10.zip", size=96000000, sha="c" * 64),
         rel("v0.4.4", "Polestar-0.4.4.zip"),
-        rel("v0.4.3.1", "Polestar-0.4.3.1.zip", size=pin["bytes"], sha=pin["sha256"]),
+        rel("v0.4.4.2", "Polestar-0.4.4.2.zip", size=pin["bytes"], sha=pin["sha256"]),
     ],
     "/repos/fitzforge/polestar/license?ref=v0.4.10": {"license": {"spdx_id": "NOASSERTION"}, "path": "LICENSE"},
     # Spoken: nothing newer; its core's pinned asset edited on GitHub (another digest)
@@ -133,7 +133,7 @@ check(g.get("pin_check") == "ok" and g.get("state") == "up to date" and "lines" 
 check(sum(1 for c in calls if c.endswith("releases?per_page=100")) == 5, "one releases call per repo: %s" % calls)
 check(all(c.startswith("/repos/") for c in calls), "only GitHub's read API paths")
 out = cap.report(rows)
-check("2 package(s) with a newer release" in out and "Polestar  pin v0.4.3.1" in out, "the report's lines")
+check("2 package(s) with a newer release" in out and "Polestar  pin v0.4.4.2" in out, "the report's lines")
 # a newer plain 1.2.0 out: said as NEWER with its pin lines
 RELS["/repos/racha/forever-smart-graphics/releases?per_page=100"] = [
     rel("v1.2.0", "ForeverSmartGraphics-v1.2.0.zip", size=222000, sha="a" * 64, by="racha"),

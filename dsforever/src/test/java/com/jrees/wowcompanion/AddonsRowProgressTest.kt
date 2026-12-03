@@ -56,7 +56,7 @@ class AddonsRowProgressTest {
         val g = ThirdPartyAddons.getting()
         assertNotNull("the worker's download is seen", g)
         assertEquals(SetupFlow.AddonsGet.Kind.DOWNLOADING, g!!.kind)
-        assertEquals("Polestar 0.4.3.1", g.name)
+        assertEquals("Polestar 0.4.4.2", g.name)
         assertEquals(42_000_000L, g.got)
         assertEquals(ThirdPartyAddons.POLESTAR.core.bytes, g.total)
         val i = ready.copy(addonsGet = g)
@@ -65,7 +65,7 @@ class AddonsRowProgressTest {
         assertEquals(SetupFlow.Mark.WAIT, r.mark)                                            // no tick while it downloads
         assertTrue(r.full)
         val total = (ThirdPartyAddons.POLESTAR.core.bytes + 500_000) / 1_000_000
-        assertEquals("Add-ons: still downloading Polestar 0.4.3.1: 42 of $total MB", r.label)
+        assertEquals("Add-ons: still downloading Polestar 0.4.4.2: 42 of $total MB", r.label)
         val bar = SetupFlow.bar(r, i)
         assertNotNull("a bar under the row", bar)
         assertEquals(42_000_000f / ThirdPartyAddons.POLESTAR.core.bytes, bar!!, 0.001f)
@@ -77,7 +77,7 @@ class AddonsRowProgressTest {
         polestarDownloading(80_000_000)
         val i = ready.copy(art = SetupFlow.Art.RUNNING, artPercent = 40, addonsGet = ThirdPartyAddons.getting())
         assertFalse(SetupFlow.canPlay(i))
-        assertTrue(row(i).label.startsWith("Add-ons: downloading Polestar 0.4.3.1: 80 of "))
+        assertTrue(row(i).label.startsWith("Add-ons: downloading Polestar 0.4.4.2: 80 of "))
         val a = SetupFlow.bar(row(i), i)!!
         polestarDownloading(90_000_000)
         val j = i.copy(addonsGet = ThirdPartyAddons.getting())
@@ -88,22 +88,22 @@ class AddonsRowProgressTest {
         choices["${ThirdPartyAddons.MANNERS.id}.core"] = true                                 // Manners installed from Add-ons too
         polestarDownloading(10_000_000)
         val g = ThirdPartyAddons.getting()!!
-        assertEquals("Polestar 0.4.3.1", g.name)
+        assertEquals("Polestar 0.4.4.2", g.name)
         assertEquals(1, g.more)                                                              // Manners waits its turn on the worker
-        assertTrue(row(ready.copy(addonsGet = g)).label.contains("Polestar 0.4.3.1 +1: "))
+        assertTrue(row(ready.copy(addonsGet = g)).label.contains("Polestar 0.4.4.2 +1: "))
         // the running download comes first, whichever add-on it is
         ThirdPartyAddons.previewLive(ThirdPartyAddons.POLESTAR, "core", null)
         ThirdPartyAddons.previewLive(ThirdPartyAddons.MANNERS, "core", ThirdPartyAddons.Status(ThirdPartyAddons.Kind.DOWNLOADING, "Downloading",
-            50, 8_000_000, 17_697_931))
+            50, 8_000_000, 17_751_136))
         val m = ThirdPartyAddons.getting()!!
-        assertEquals("Manners 1.15.6", m.name)
-        assertEquals("Add-ons: still downloading Manners 1.15.6 +1: 8 of 18 MB", row(ready.copy(addonsGet = m)).label)
+        assertEquals("Manners 1.15.14", m.name)
+        assertEquals("Add-ons: still downloading Manners 1.15.14 +1: 8 of 18 MB", row(ready.copy(addonsGet = m)).label)
         // none running, both waiting their turn: a moving bar
         ThirdPartyAddons.previewLive(ThirdPartyAddons.MANNERS, "core", null)
         val w = ThirdPartyAddons.getting()!!
         assertEquals(SetupFlow.AddonsGet.Kind.QUEUED, w.kind)
         val i = ready.copy(addonsGet = w)
-        assertEquals("Add-ons: still to download Polestar 0.4.3.1 +1", row(i).label)
+        assertEquals("Add-ons: still to download Polestar 0.4.4.2 +1", row(i).label)
         assertEquals(SetupFlow.BAR_MOVING, SetupFlow.bar(row(i), i))
     }
 
@@ -125,10 +125,10 @@ class AddonsRowProgressTest {
     @Test fun waitingForWifiAndDownloadedRowsSayWhy() {
         ThirdPartyAddons.previewLive(ThirdPartyAddons.POLESTAR, "core", ThirdPartyAddons.Status(ThirdPartyAddons.Kind.WAITING_WIFI, "Waiting for Wi-Fi"))
         val i = ready.copy(addonsGet = ThirdPartyAddons.getting())
-        assertEquals("Add-ons: Polestar 0.4.3.1 waits for Wi-Fi", row(i).label)
+        assertEquals("Add-ons: Polestar 0.4.4.2 waits for Wi-Fi", row(i).label)
         assertNull("no bar while nothing moves", SetupFlow.bar(row(i), i))
-        val d = ready.copy(addonsGet = SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.NEXT_START, "Polestar 0.4.3.1"))
-        assertEquals("Add-ons: Polestar 0.4.3.1 goes in with Play", row(d).label)
+        val d = ready.copy(addonsGet = SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.NEXT_START, "Polestar 0.4.4.2"))
+        assertEquals("Add-ons: Polestar 0.4.4.2 goes in with Play", row(d).label)
         assertEquals(SetupFlow.Mark.WAIT, row(d).mark)
     }
 
@@ -156,12 +156,12 @@ class AddonsRowProgressTest {
 
     @Test fun everyNewRowIsTranslated() {
         val rows = listOf(
-            SetupFlow.addonsGetRow(SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.DOWNLOADING, "Polestar 0.4.3.1", 42_000_000, 95_000_000), true),
-            SetupFlow.addonsGetRow(SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.DOWNLOADING, "Polestar 0.4.3.1", 42_000_000, 95_000_000), false),
+            SetupFlow.addonsGetRow(SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.DOWNLOADING, "Polestar 0.4.4.2", 42_000_000, 95_000_000), true),
+            SetupFlow.addonsGetRow(SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.DOWNLOADING, "Polestar 0.4.4.2", 42_000_000, 95_000_000), false),
             SetupFlow.addonsGetRow(SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.DOWNLOADING, "Spoken Quests 2.5.0", 600_000_000, 1_479_966_451), true),
             SetupFlow.addonsGetRow(SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.DOWNLOADING, "Spoken Quests 2.5.0", 600_000_000, 1_479_966_451), false),
         ) + SetupFlow.AddonsGet.Kind.values().filter { it != SetupFlow.AddonsGet.Kind.DOWNLOADING }.flatMap { k ->
-            listOf(true, false).map { SetupFlow.addonsGetRow(SetupFlow.AddonsGet(k, "Manners 1.15.6", more = 2), it) }
+            listOf(true, false).map { SetupFlow.addonsGetRow(SetupFlow.AddonsGet(k, "Manners 1.15.14", more = 2), it) }
         }
         for (l in listOf("es", "fr")) {
             val f = listOf(File("../companion/app/src/main/assets/companion/i18n/$l.json"), File("companion/app/src/main/assets/companion/i18n/$l.json"))
@@ -170,7 +170,7 @@ class AddonsRowProgressTest {
             for (r in rows) {
                 val t = Tr.t(r, l)
                 assertTrue("$l: \"$r\" is translated ($t)", t != r && !t.startsWith("Add-ons: "))
-                assertTrue("$l: the name kept ($t)", t.contains("Polestar 0.4.3.1") || t.contains("Spoken Quests 2.5.0") || t.contains("Manners 1.15.6 +2"))
+                assertTrue("$l: the name kept ($t)", t.contains("Polestar 0.4.4.2") || t.contains("Spoken Quests 2.5.0") || t.contains("Manners 1.15.14 +2"))
             }
         }
     }

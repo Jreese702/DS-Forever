@@ -1,5 +1,5 @@
 """Manners' module chooser put away (PadMap m209), off-device: PadMap.lua's OV.mannersWelcome (between its MANNERS-WELCOME-BEGIN /
-END markers) and OV.mannersWelcomeTick, run in Lua against a stub of Manners 1.12.6's own shapes (unchanged in 1.15.6).
+END markers) and OV.mannersWelcomeTick, run in Lua against a stub of Manners 1.12.6's own shapes (unchanged in 1.15.6 and 1.15.14).
 
     python tools/test_manners_welcome.py
 
