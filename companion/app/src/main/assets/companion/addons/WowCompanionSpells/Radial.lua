@@ -19,7 +19,7 @@ local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function" then return end
 local S, SN, CALL = WC.S, WC.SN, WC.CALL
 
-local RV = "r30"                -- bump on every change; r30 THE CHOSEN ICON ON THE BUTTON (spell radials q10, below at "q10 THE CHOSEN ICON"; r29's last-cast pick dropped); r29 THE PICKED SPELL ON THE BUTTON (spell radials q9); r28 THE PET'S HAPPINESS ON HOME (feat/extras-polish; the user, 2026-11-23: "we should add pet happiness to this and remove it from the top screen HUD"): the itemcd doc carries pet = { h } (GetPetHappiness: 1 unhappy, 2 content, 3 happy - a plain read, nothing written) while a pet with happiness is out, re-sent change-only on UNIT_HAPPINESS / UNIT_PET / PET_UI_UPDATE; the HUD's face is gone (Trail prd22); r27 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() put the radial pins and the spell radials under "Name-?"): both whoKey()s are Safety k6's WC.charKey(), nil until the realm is known (SRV q8); r26 RESET TO DEFAULTS (the user, 2026-11-19): the pause row's columns 20-27 are PadMap m175's WC.dsfReset (pr3); nothing else changed; r25 PET RECALL ONLY (the user, 2026-11-18: "I like the pet recall but I think we need to remove the pet smart attack, its obnoxious"): r24's Smart pet casts on the spell radials are gone (sradial q7 = q5's cells: a harmful spell is the plain spell cell again, no /petattack text, no WC.spResync); r23 THE 11-16 TEST BUILD MERGE: fix/party-radials and feat/class-wheel-sticks both tagged r22, both kept (r22p = the party wheels, r22c = the class wheels); r22c CLASS WHEELS AIM WITH BOTH STICKS (feat/class-wheel-sticks; the user 2026-11-16: "one other thing to note on this would be its awkward only working from the right stick. I think that either stick should work those wheels.", pick: "Both sticks aim, no walking"): while the class wheel's guest "pad:class" holds, the stick catch keeps BOTH sticks, Left / Movement too, as the item / spell / pause wheels do -- this REPLACES r15's class-only pass ("On the class radial only the right control stick should be locked"); r22p THE PARTY WHEELS (the user, 2026-11-16: "the control sticks arent working on the party inspect radials, they are still walking and looking around"): the stick catch also shows while a Party mode wheel is open (the party pad's wc-pmenu, read only; or MENU HOLD clicked, until MENU DONE), both sticks kept, at most 60 s; r21 PET SPELLS (#234, the user: "build it"): the spell radials' cells cast a PET spell by its NAME (q5); r20a (review of feat/item-cooldowns; the user 2026-11-13: "honour enable=0 (held potion: dim, no number)", "Persist the hearthstone end time per name-realm"): held only with a length (the game's duration > 0 and enable 0; an item with no cooldown never dims), the itemcd doc says whose it is (`who`, name-realm: the app never keeps one character's Hearthstone under another's name); r20: ITEM COOLDOWNS (feat/item-cooldowns; the user's picks 2026-11-13: "cooldowns on radial slices AND bag slots: dark pie sweep + seconds"; "LEARNED LENGTHS in the style of the existing facecd"; "Counts only on stackable consumables/reagents/ammo/items with charges"): the `itemcd` document (event-driven only, change-only, never collect / pad.retain / buildCells), BAG_UPDATE_COOLDOWN off the radial's rebuild list, the radial doc's items / pins carry `st` (stackable) and no `cd`; r19: SEVERAL SPELL RADIALS back (feat/multi-radial-v2): q3 = 1.0.18's q2 (6 radials x 8, 40 shared cells, the radial buttons 2..6 armed) with r17e's guard (the row rebuilt only on a change) and NO cooldown sweep (r18 / q1b: one sradialcd per cast); r18: the spell radial (q1b) has NO cooldown sweep (no SPELL_UPDATE_COOLDOWN): its cooldowns come once per cast (sradialcd); r17 (1.0.18, reverted): the spell radials (q2); r16: the gamemenu row widened to 40, cols 6-39 Smart buffs' (PadMap m62)
+local RV = "r31"                -- bump on every change; r31 THE PAUSE WHEEL'S GAME WINDOWS (feat/wheel-game-windows; the owner's ruling 2026-12-02, issue 651: Collections, Clock and Minimap Settings open the game's own windows): the "radial" row has 4 more secure cells after the 24 items (CELLS + 0 / 1 = a click on CollectionsMicroButton / TimeManagerClockButton, + 2 / 3 = a click on their windows' own close buttons; set out of combat, no action while the window shows), the row is built even with no item, and the `gwin` document (below at "r31") says the cells, what the game has and shows, and the minimap tracking button's box (the app presses it as a finger: a menu button opens on the press); the pause row's column 11 "wininfo" (pr4) asks for it fresh; no CVar, binding, macro or Blizzard toggle; r30 THE CHOSEN ICON ON THE BUTTON (spell radials q10, below at "q10 THE CHOSEN ICON"; r29's last-cast pick dropped); r29 THE PICKED SPELL ON THE BUTTON (spell radials q9); r28 THE PET'S HAPPINESS ON HOME (feat/extras-polish; the user, 2026-11-23: "we should add pet happiness to this and remove it from the top screen HUD"): the itemcd doc carries pet = { h } (GetPetHappiness: 1 unhappy, 2 content, 3 happy - a plain read, nothing written) while a pet with happiness is out, re-sent change-only on UNIT_HAPPINESS / UNIT_PET / PET_UI_UPDATE; the HUD's face is gone (Trail prd22); r27 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() put the radial pins and the spell radials under "Name-?"): both whoKey()s are Safety k6's WC.charKey(), nil until the realm is known (SRV q8); r26 RESET TO DEFAULTS (the user, 2026-11-19): the pause row's columns 20-27 are PadMap m175's WC.dsfReset (pr3); nothing else changed; r25 PET RECALL ONLY (the user, 2026-11-18: "I like the pet recall but I think we need to remove the pet smart attack, its obnoxious"): r24's Smart pet casts on the spell radials are gone (sradial q7 = q5's cells: a harmful spell is the plain spell cell again, no /petattack text, no WC.spResync); r23 THE 11-16 TEST BUILD MERGE: fix/party-radials and feat/class-wheel-sticks both tagged r22, both kept (r22p = the party wheels, r22c = the class wheels); r22c CLASS WHEELS AIM WITH BOTH STICKS (feat/class-wheel-sticks; the user 2026-11-16: "one other thing to note on this would be its awkward only working from the right stick. I think that either stick should work those wheels.", pick: "Both sticks aim, no walking"): while the class wheel's guest "pad:class" holds, the stick catch keeps BOTH sticks, Left / Movement too, as the item / spell / pause wheels do -- this REPLACES r15's class-only pass ("On the class radial only the right control stick should be locked"); r22p THE PARTY WHEELS (the user, 2026-11-16: "the control sticks arent working on the party inspect radials, they are still walking and looking around"): the stick catch also shows while a Party mode wheel is open (the party pad's wc-pmenu, read only; or MENU HOLD clicked, until MENU DONE), both sticks kept, at most 60 s; r21 PET SPELLS (#234, the user: "build it"): the spell radials' cells cast a PET spell by its NAME (q5); r20a (review of feat/item-cooldowns; the user 2026-11-13: "honour enable=0 (held potion: dim, no number)", "Persist the hearthstone end time per name-realm"): held only with a length (the game's duration > 0 and enable 0; an item with no cooldown never dims), the itemcd doc says whose it is (`who`, name-realm: the app never keeps one character's Hearthstone under another's name); r20: ITEM COOLDOWNS (feat/item-cooldowns; the user's picks 2026-11-13: "cooldowns on radial slices AND bag slots: dark pie sweep + seconds"; "LEARNED LENGTHS in the style of the existing facecd"; "Counts only on stackable consumables/reagents/ammo/items with charges"): the `itemcd` document (event-driven only, change-only, never collect / pad.retain / buildCells), BAG_UPDATE_COOLDOWN off the radial's rebuild list, the radial doc's items / pins carry `st` (stackable) and no `cd`; r19: SEVERAL SPELL RADIALS back (feat/multi-radial-v2): q3 = 1.0.18's q2 (6 radials x 8, 40 shared cells, the radial buttons 2..6 armed) with r17e's guard (the row rebuilt only on a change) and NO cooldown sweep (r18 / q1b: one sradialcd per cast); r18: the spell radial (q1b) has NO cooldown sweep (no SPELL_UPDATE_COOLDOWN): its cooldowns come once per cast (sradialcd); r17 (1.0.18, reverted): the spell radials (q2); r16: the gamemenu row widened to 40, cols 6-39 Smart buffs' (PadMap m62)
 local ROW, CELLS = "radial", 24 -- the secure pad row: 24 cells = 3 pages of 8
 local PLAYER_BAGS = { 0, 1, 2, 3, 4 }
 local QUARANTINE = 30           -- seconds a freed column stays unused (as the pad's own columns)
@@ -161,11 +161,93 @@ local function assign(shown)
     return changed
 end
 
+-- ---------------------------------------------------------------- r31 THE PAUSE WHEEL'S GAME WINDOWS
+-- The owner's ruling (2026-12-02, issue 651: "no collections tab at all"): the pause wheel's Collections, Clock and Minimap Settings stop
+-- being greyed and open the GAME'S OWN windows, the way the game's own radial does (gamepadradial.lua: CollectionsMicroButton:Click(),
+-- TimeManager_Toggle(), MinimapCluster.Tracking.Button:OpenMenu()) and the way the other rooms already open theirs (Character's
+-- CharacterMicroButton cell): this row's cells past the items (CELLS .. CELLS + GW.N - 1, 4 more on the same secure row) are SECURE
+-- CLICKS on the game's own buttons, their attributes set out of combat only (static in a fight):
+--   CELLS + 0  open Collections = a click on CollectionsMicroButton (it toggles: no action while CollectionsJournal shows)
+--   CELLS + 1  open the Clock   = a click on TimeManagerClockButton (the minimap clock: its own OnClick toggles the stopwatch / alarm
+--              window, TimeManagerFrame; no action while that shows)
+--   CELLS + 2  close Collections = a click on the journal's own close button (once the game has loaded it)
+--   CELLS + 3  close the Clock   = a click on TimeManagerFrame's own close button
+-- Minimap Settings has NO cell: the game's tracking button is a menu button that opens on the mouse's PRESS, which a secure click does
+-- not make. The `gwin` document carries its box instead (game px, the pad's, while it is drawn), and the app presses it as a finger does
+-- (Spells' gm3 Menu-button route). This block only hands the game's buttons to the template and READS frames (shown, a box); it never
+-- calls a Blizzard toggle, writes no field on a Blizzard frame, no CVar, no binding, no macro. The doc:
+--   { type = "gwin", v, why, row (nil = no pad row), cols = { collections, time }, x = { collections, time } (the close cells),
+--     has = { collections, time, tracking } (the game has that button; a micro button also enabled), shown = { collections, time },
+--     trk = the tracking button's box or nil, fight }
+-- One table, one local: the main chunk keeps clear of Lua 5.1's 200-local limit.
+local GW = { V = "w1", N = 4, KEYS = { "collections", "time" }, cell = {}, xcell = {},
+             OPEN = { collections = "CollectionsMicroButton", time = "TimeManagerClockButton" },
+             WIN = { collections = "CollectionsJournal", time = "TimeManagerFrame" },
+             CLOSE = { collections = "CollectionsJournalCloseButton", time = "TimeManagerFrameCloseButton" } }
+GW.COL = { collections = CELLS, time = CELLS + 1 }
+GW.XCOL = { collections = CELLS + 2, time = CELLS + 3 }
+-- a frame the game made (a widget answers GetObjectType), never a stand-in table
+function GW.isFrame(v) return type(v) == "table" and S(function() return type(v.GetObjectType) == "function" end) == true end
+function GW.frame(name) local v = _G[name]; if GW.isFrame(v) then return v end end
+function GW.shown(key)
+    local w = GW.frame(GW.WIN[key])
+    return w ~= nil and S(function() return w:IsShown() end) == true
+end
+function GW.closeButton(key)
+    local b = GW.frame(GW.CLOSE[key])
+    if b then return b end
+    local w = GW.frame(GW.WIN[key])
+    local c = w and S(function() return w.CloseButton end)
+    if GW.isFrame(c) then return c end
+end
+function GW.opener(key)
+    local b = GW.frame(GW.OPEN[key])
+    if not b then return nil end
+    -- a micro button greys itself where the game says no (the game's radial greys its slice by IsEnabled too)
+    if key == "collections" and S(function() return b:IsEnabled() end) == false then return nil end
+    return b
+end
+-- the tracking menu's button, read only (this client's names, newest first)
+function GW.trkButton()
+    local mc = GW.frame("MinimapCluster")
+    local t = mc and S(function() return mc.Tracking end)
+    local b = type(t) == "table" and S(function() return t.Button end) or nil
+    if GW.isFrame(b) then return b end
+    return GW.frame("MiniMapTrackingButton") or GW.frame("MiniMapTracking")
+end
+-- arm the cells (OUT OF COMBAT only; in a fight a cell keeps what it was at its start)
+function GW.arm()
+    if inCombat() then return end
+    for _, key in ipairs(GW.KEYS) do
+        local c = GW.cell[key]
+        if c then
+            local b = (not GW.shown(key)) and GW.opener(key) or nil
+            pcall(c.SetAttribute, c, "type", b and "click" or nil)
+            pcall(c.SetAttribute, c, "clickbutton", b)
+        end
+        local x = GW.xcell[key]
+        if x then
+            local b = GW.closeButton(key)
+            pcall(x.SetAttribute, x, "type", b and "click" or nil)
+            pcall(x.SetAttribute, x, "clickbutton", b)
+        end
+    end
+end
+function GW.init(btn, col)
+    for _, key in ipairs(GW.KEYS) do
+        if col == GW.COL[key] then GW.cell[key] = btn end
+        if col == GW.XCOL[key] then GW.xcell[key] = btn end
+    end
+    btn:SetAttribute("item", nil); btn:SetAttribute("toy", nil)
+    GW.arm()
+end
+
 -- ---------------------------------------------------------------- the secure cells
 local pad = WC.pad
 local secureOk = type(pad) == "table" and type(pad.secureRow) == "function"
 local frozen = {}               -- col -> id as the cells were last set (what a tap really uses)
 local function cellInit(btn, col)
+    if col >= CELLS then return GW.init(btn, col) end              -- r31: the pause wheel's game windows
     local id = itemAt[col]
     if id and kindOf[id] == "toy" then                           -- r7: a pinned toy (the game's own toy use)
         btn:SetAttribute("type", "toy")
@@ -198,11 +280,69 @@ end
 local padRow = nil
 local function buildCells()
     if not secureOk or inCombat() then return false end
-    local ok, row = pcall(pad.secureRow, ROW, CELLS, cellInit, function(col) onCell(col) end)
+    local ok, row = pcall(pad.secureRow, ROW, CELLS + GW.N, cellInit, function(col) if col < CELLS then onCell(col) else GW.onCell(col) end end)
     padRow = (ok and type(row) == "number") and row or nil
     if not padRow then for col in pairs(frozen) do frozen[col] = nil end end   -- no row = no cell can be tapped
     return padRow ~= nil
 end
+
+-- r31: the game windows' document (see GW above): sent on a change of what it says, on the pause row's "wininfo" tap (fresh), at login
+function GW.box(fr)
+    if type(fr) ~= "table" then return nil end
+    local ok, r = pcall(function()
+        if not fr:IsVisible() then return nil end                   -- drawn (an alpha hide still takes a press, as every alpha hide)
+        local pw, ph = GetPhysicalScreenSize()
+        local uw, uh = UIParent:GetWidth(), UIParent:GetHeight()
+        local l, t, w, h = fr:GetLeft(), fr:GetTop(), fr:GetWidth(), fr:GetHeight()
+        if not (pw and ph and uw and uh and l and t and w and h) or uw <= 0 or uh <= 0 or w <= 0 or h <= 0 then return nil end
+        local es = fr:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        local sx, sy = pw / uw, ph / uh
+        local function r1(v) return math.floor(v * 10 + 0.5) / 10 end
+        local x, y = r1(l * es * sx), r1((uh - t * es) * sy)
+        if x < 0 or y < 0 or x > pw or y > ph then return nil end   -- off the screen: nothing to press
+        return { x = x, y = y, w = r1(w * es * sx), h = r1(h * es * sy) }
+    end)
+    return ok and r or nil
+end
+function GW.doc(why, force)
+    local d = { type = "gwin", v = GW.V, why = why, row = padRow and ROW or nil, cols = {}, x = {}, has = {}, shown = {},
+                fight = inCombat() or nil }
+    for _, key in ipairs(GW.KEYS) do
+        if padRow and GW.cell[key] then d.cols[key] = GW.COL[key] end
+        if padRow and GW.xcell[key] and GW.closeButton(key) then d.x[key] = GW.XCOL[key] end
+        d.has[key] = GW.opener(key) ~= nil or nil
+        d.shown[key] = GW.shown(key) or nil
+    end
+    d.trk = GW.box(GW.trkButton())
+    d.has.tracking = d.trk ~= nil or nil
+    local parts = { tostring(d.row), tostring(d.fight), tostring(d.has.tracking) }
+    for _, key in ipairs(GW.KEYS) do
+        parts[#parts + 1] = key .. ":" .. tostring(d.cols[key]) .. ":" .. tostring(d.x[key]) .. ":" .. tostring(d.has[key]) .. ":" .. tostring(d.shown[key])
+    end
+    local sig = table.concat(parts, "|")
+    if not force and sig == GW.sig then return end
+    GW.sig = sig
+    WC.send(WC.encode(d))
+    if type(WC.flush) == "function" then pcall(WC.flush) else WC.push() end
+end
+-- a tap on one of the four cells (after the game's own click): the doc follows (the window's show / hide sends it too)
+function GW.onCell(col)
+    C_Timer.After(0.2, function() pcall(GW.doc, "tap") end)
+end
+-- the game's windows shown / hidden (post-hooks, read only): the cells re-armed out of combat, the doc sent
+function GW.hook()
+    for _, key in ipairs(GW.KEYS) do
+        local w = GW.frame(GW.WIN[key])
+        if w and not GW["hooked_" .. key] then
+            GW["hooked_" .. key] = pcall(function()
+                w:HookScript("OnShow", function() C_Timer.After(0, function() pcall(GW.arm); pcall(GW.doc, "show") end) end)
+                w:HookScript("OnHide", function() C_Timer.After(0, function() pcall(GW.arm); pcall(GW.doc, "hide") end) end)
+            end)
+        end
+    end
+end
+-- the row with no item at all still exists for the windows (out of combat; the item cells stay empty)
+function GW.ensureRow() if not padRow and not inCombat() then buildCells() end end
 
 local stickOn = false           -- r3: the stick catch's EnableGamePadStick(true) took (declared here: the document reads it)
 
@@ -380,6 +520,7 @@ local function collect()
         autoShown[#autoShown + 1] = e
     end
     if (assign(shown) or cellsStale()) and not inCombat() then buildCells() end
+    pcall(GW.ensureRow)                                                -- r31: the game windows' cells need the row even with no item
     local function cellFor(id)
         local col = colOf[id]
         if col ~= nil and frozen[col] ~= id then col = nil end        -- no cell for it yet (looted / pinned in a fight)
@@ -757,11 +898,21 @@ end
 
 -- ---------------------------------------------------------------- events
 local f = CreateFrame("Frame")
-f:SetScript("OnEvent", function(_, e)
+f:SetScript("OnEvent", function(_, e, a1)
+    -- r31: the game windows' cells and document (the journal loads on demand; the clock with the game's UI)
+    if e == "ADDON_LOADED" then
+        if a1 == "Blizzard_Collections" or a1 == "Blizzard_TimeManager" then pcall(GW.hook); pcall(GW.arm); pcall(GW.doc, "loaded") end
+        return
+    end
+    if e == "PLAYER_ENTERING_WORLD" or e == "PLAYER_REGEN_ENABLED" or e == "PLAYER_REGEN_DISABLED" then
+        pcall(GW.hook); pcall(GW.arm)
+        C_Timer.After(0.5, function() pcall(GW.doc, e == "PLAYER_ENTERING_WORLD" and "login" or "fight") end)
+    end
     if e == "PLAYER_ENTERING_WORLD" then soon(true); pcall(enableSticks); pcall(hookHub)
     elseif e == "PLAYER_REGEN_ENABLED" then soon(true); pcall(enableSticks)   -- the cells catch up; r3: the stick catch if a fight delayed it
     else soon(false) end
 end)
+pcall(function() f:RegisterEvent("ADDON_LOADED") end)
 -- r20: NO BAG_UPDATE_COOLDOWN here (the user's pick 2026-11-13, rule 1a: a cooldown event never rebuilds the list or the cells, the
 -- class of v2's ADDON_ACTION_FORBIDDEN): the cooldowns ride the `itemcd` document above
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED",
@@ -770,6 +921,7 @@ for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "GET_ITEM_IN
     pcall(function() f:RegisterEvent(e) end)
 end
 
+WC.gameWin = { version = GW.V, doc = function(why) return GW.doc(why or "manual", true) end, gw = GW }   -- r31: the pause row's "wininfo"
 WC.radial = { version = RV, emit = function(force) return emit(force) end, collect = collect, groupOf = groupOf,
               colOf = colOf, frozen = frozen, catch = catch, stickSync = function() return stickSync() end,
               pinTap = function(key) return onPinTap(key) end,
@@ -1193,6 +1345,7 @@ spellRadial()
 --    1 pvp    C_PvP.TogglePVP (the radial's PvP slice); the app confirms first
 --    2-9      the radial's Emotes page, C_ChatInfo.PerformEmote with the game's own tokens (Dance, Point, Wave, Kneel, Train, Chicken,
 --             Angry, Cheer); `restricted` when the game refused it (the call answers false, or throws)
+--   11 wininfo  (pr4, r31) the game windows' `gwin` document, fresh: the Minimap Settings slice's box read (no pauseack)
 --   10 menu   Start's NEXT press opens the game's own Game Menu (PadMap m37 menuArm: the TOGGLEGAMEMENU binding, the secure way); out of
 --             combat only (a binding change)
 -- Its own function: its own locals. Nothing of Blizzard's UI Lua is called (the two game functions above are the radial's own actions).
@@ -1201,9 +1354,9 @@ local function pauseRow()
     if type(WC) ~= "table" or type(WC.send) ~= "function" or type(WC.encode) ~= "function" then return end
     local pad = WC.pad
     if type(pad) ~= "table" or type(pad.op) ~= "function" then return end
-    local PRV = "pr3"   -- pr3: columns 20-27 = PadMap m175 RESET TO DEFAULTS (WC.dsfReset answers itself: {type = "dsfreset"})
+    local PRV = "pr4"   -- pr4: column 11 "wininfo" = the game windows' `gwin` document, fresh (r31; its own answer, never a pauseack); pr3: columns 20-27 = PadMap m175 RESET TO DEFAULTS (WC.dsfReset answers itself: {type = "dsfreset"})
     local EMOTES = { [2] = "Dance", [3] = "Point", [4] = "Wave", [5] = "Kneel", [6] = "Train", [7] = "Chicken", [8] = "Angry", [9] = "Cheer" }
-    local CMDS = { [0] = "sit", [1] = "pvp", [10] = "menu" }
+    local CMDS = { [0] = "sit", [1] = "pvp", [10] = "menu", [11] = "wininfo" }
     for c, t in pairs(EMOTES) do CMDS[c] = "emote_" .. t:lower() end
     local function inCombat() local ok, v = pcall(function() return InCombatLockdown() end); return ok and v == true end
     local function db()
@@ -1258,6 +1411,10 @@ local function pauseRow()
         elseif EMOTES[col] then
             local ok = emote(EMOTES[col])
             ack(col, { ok = ok, restricted = (not ok) or nil })
+        elseif col == 11 then
+            -- pr4 (r31): the pause wheel's Minimap Settings asks where the game's tracking button is now (its own answer: the doc)
+            if type(WC.gameWin) == "table" and type(WC.gameWin.doc) == "function" then pcall(WC.gameWin.doc, "info")
+            else ack(col, { ok = false, why = "no windows" }) end
         elseif col >= 20 and col <= 27 then
             -- pr3: Settings > General > Reset (PadMap m175); its own answer, never a pauseack
             if type(WC.dsfReset) == "function" then WC.dsfReset(col) else ack(col, { ok = false, why = "no reset" }) end

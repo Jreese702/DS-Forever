@@ -1482,7 +1482,7 @@ check(picks(W9) == {"player": None, "party1": None, "party2": None}, "Smart Y of
 check(W9.eval('#SPY') == 0 and W9.eval('#VIOL') == 0, "no spied call, no lockdown breach")
 
 # ================================================================ THE PARTY TAB (PadTabCtl p33 + Book b47's padtab 26-37)
-check('local CV = "p66"' in SRC["padtabctl"] and 'local BV = "b95"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172,
+check('local CV = "p67"' in SRC["padtabctl"] and 'local BV = "b96"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172,
       "the versions: PadMap m160, PadTabCtl p54, Book b61 (b49 stance-bind #179, b50 toolbar D-pad #18/#20, b51 / m143 / m144 rank up, m160 / p54 / b61 Smart Range gone)")
 W8 = world(pre='BOOK = { 403, 331, 8004, 324, 131, 546 }')
 W8.execute('''
@@ -2258,11 +2258,11 @@ WT.execute('pp("PAD1")')
 check(ctlDoc(WT).get('chooser') and ctlDoc(WT)['chooser']['list'] == 'spells', "p39: A opens In combat's chooser on Spells", ctlDoc(WT).get('chooser'))
 seen = []
 NAV.to_tabs()
-for _ in range(6):
+for _ in range(7):
     seen.append(ctlDoc(WT)['chooser']['list'])
     WT.execute('pp("PADDRIGHT")')
 seen = list(dict.fromkeys(seen))
-check(seen == ['spells', 'general', 'professions', 'extra', 'macros'], "p39 / p58: In combat's chooser: all five tabs (Extra and Macros too)", seen)
+check(seen == ['spells', 'general', 'professions', 'mounts', 'extra', 'macros'], "p39 / p58 / p67: In combat's chooser: all six tabs (Mounts, Extra and Macros too)", seen)
 NAV.tab("extra")
 ds = cat_ids(WT, 'ds')
 check({'DSCHAT', 'DSMAP'} <= set(ds), "p39: In combat's Extra lists DS Forever's commands (its category)", ds)
@@ -2331,7 +2331,7 @@ def at(L, set_, pos, form=0):
               't.chooser = nil; t.box = nil; t.carry = nil' % (set_, pos, form))
 
 
-FIVE = ['spells', 'general', 'professions', 'extra', 'macros']
+FIVE = ['spells', 'general', 'professions', 'mounts', 'extra', 'macros']   # six since p67 (Mounts)
 check(ctlDoc(WT)['view'] == 'combat', "p43: on the In combat tab", ctlDoc(WT)['view'])
 bad = []
 for tb in (False, True):

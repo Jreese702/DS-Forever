@@ -977,6 +977,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // the Home button's B follows Home's own state at once (a module full screen shows B; user 15:08)
             homeView.onStateChanged = { discB("Home's state"); petBTell("Home's state"); if (::dialogView.isInitialized) dialogView.fightCheck(); trackSync(); singleSync("Home's state") }     // B: pet follow follows Home's own state; loot-pop: a fight's end grows the rolls
         homeView.onBHome = { strip.homePressed() }
+        // feat/wheel-game-windows: B on Home closes the game window the pause wheel opened (the cell that clicks its own close button)
+        homeView.onBGameWindow = { gameWindowB() }
         homeView.capHolderNow = { capHolder }                             // #584: the module asks again after a "taken" loss only once nobody holds
         partyWire()
         MemWatch.testBuild = runCatching { packageManager.getPackageInfo(packageName, 0).versionName?.contains("-test") == true }.getOrDefault(false)
@@ -3895,6 +3897,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 // the pause wheel's D-pad Left / Right (the user, 2026-10-16): the Track Pad / the Keyboard, the same tool on its tab
                 "trackpad", "typetool" -> { if (room != Room.HOME) show(Room.HOME); homeView.post { homeView.openTypeTool(0) } }
                 "keyboard" -> { if (room != Room.HOME) show(Room.HOME); homeView.post { homeView.openTypeTool(1) } }
+                // feat/wheel-game-windows: a game window opened from the wheel - Home, where B closes it again (GameWindows.closeFor)
+                HomePauseModel.WINDOW_HOME.key -> if (room != Room.HOME) show(Room.HOME)
                 // pk1: Polestar's Skip step / Previous step, where the player is (no room opens); pk3: a refusal (now, or the add-on's
                 // answer) says why on the wheel's own line, in whatever room the wheel was opened
                 PolestarSkip.KEY_SKIP, PolestarSkip.KEY_PREV -> {
@@ -3904,6 +3908,18 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             }
             else -> {}
         }
+    }
+
+    /** feat/wheel-game-windows: B on Home with a game window the wheel opened still shown: one tap on its close cell (true = done) */
+    private fun gameWindowB(): Boolean {
+        if (room != Room.HOME) return false
+        val doc = GameWindows.doc
+        val cell = GameWindows.closeFor(doc, GameWindows.opened) ?: return false
+        val key = GameWindows.opened.lastOrNull { doc?.close?.get(it) == cell.col }
+        val sent = TapBridge.tap(this, questsPad, cell.row, cell.col) { why -> Log.i("WCHOME", "game window: close tap refused ($why)") }
+        Log.i("WCHOME", "game window: B closes ${key ?: "?"} (${cell.row} ${cell.col}) ${if (sent) "sent" else "NOT sent"}")
+        if (key != null) GameWindows.markClosed(key)
+        return sent
     }
 
     /** the Home disc shows B in every room (HomeDisc: no blue flash on a room-to-room switch); on Home it follows Home's own state */
@@ -5100,6 +5116,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             // add-on drew it again (ActionBar gws2) and asks for the shut tap once more (GameWheelAgain); a replayed one is the past
             "gamewheel" -> if (current) gameWheelAgain(msg)
             "pauseack" -> if (current && ::pauseView.isInitialized) pauseView.onAck(msg)
+            // feat/wheel-game-windows (Spells Radial r31): the game windows' cells, what the game has and shows, the tracking box
+            "gwin" -> if (current) { if (::pauseView.isInitialized) pauseView.onGameWinDoc(msg) else GameWindows.onDoc(msg, SystemClock.uptimeMillis()) }
             // the Game Menu on the bottom screen (Spells r12): the game's list + its countdown, and the cells' answers
             "gamemenu" -> {
                 if (current) lastGameMenu = msg

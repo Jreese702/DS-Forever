@@ -58,7 +58,7 @@ class ChooserGridRoomTest {
     }
 
     private fun ctl(list: String, id: String?, row: Int = 1, tabs: Boolean = false, xo: String? = null, view: String = "normal",
-                    pos: Int = 4, v: String = "p58"): PadMapModel.Ctl {
+                    pos: Int = 4, v: String = "p67"): PadMapModel.Ctl {
         val ch = JSONObject().put("list", list).put("row", row).put("tabs", tabs)
         id?.let { ch.put("id", it) }
         val c = JSONObject("""{"on":true,"focus":"buttons","set":1,"shown":1,"pos":$pos,"page":1,"view":"$view","top":"${PadMapModel.topOf(view)}",
@@ -94,8 +94,8 @@ class ChooserGridRoomTest {
     @Test fun theTabsAreSpellsGeneralProfessionsExtraMacros() {
         val r = rig()
         r.v.onPadTabCtl(ctl("spells", "403")); r.draw()
-        assertEquals(listOf("spells", "general", "professions", "extra", "macros"), ChooserTabs.ALL_TABS)
-        assertEquals(5, tabs(r.v.page()).size)
+        assertEquals(listOf("spells", "general", "professions", "mounts", "extra", "macros"), ChooserTabs.ALL_TABS)
+        assertEquals(6, tabs(r.v.page()).size)                           // p67: Mounts its own tab
         // an older add-on's "dstool" list is Extra now
         r.v.onPadTabCtl(ctl("dstool", "DSMAP"))
         assertEquals("extra", r.v.page().chooserTab())
@@ -106,9 +106,10 @@ class ChooserGridRoomTest {
         r.v.onPadTabCtl(ctl("spells", "8042", 2)); r.draw()
         val page = r.v.page()
         r.cells.clear()
-        r.tap(tabs(page)[4])                                             // Macros
+        r.tap(tabs(page)[5])                                             // Macros (p67: the sixth tab)
         assertEquals(listOf(ChooserTabs.touchCells("macros")), r.cells)
-        assertEquals(listOf(PadMapModel.ROW_PADTAB to 39, PadMapModel.ROW_PADTAB to 38, PadMapModel.ROW_PADTAB to 10), r.cells.single())
+        assertEquals(listOf(PadMapModel.ROW_PADTAB to 39, PadMapModel.ROW_PADTAB to 38, PadMapModel.ROW_PADTAB to 0, PadMapModel.ROW_PADTAB to 34),
+            r.cells.single())                                            // Book b96: the fourth page's 34
         assertEquals("the finger's tab shows at once", "macros", page.chooserTab())
         // the add-on agrees (its cursor on the Macros tab), then Down: its first cell - the CONTROLLER's chooser all along
         r.v.onPadTabCtl(ctl("macros", "mc:Bravo", 1, tabs = true))
@@ -132,9 +133,11 @@ class ChooserGridRoomTest {
         val r = rig()
         r.v.onPadTabCtl(ctl("extra", "h:cmd")); r.draw()
         val page = r.v.page()
-        assertEquals(listOf("h:cmd", "h:ds", "h:bind", "h:mount", "h:item"), page.chooserRowIds(null))
+        assertEquals("p67: Mounts is its own tab, not Extra's category", listOf("h:cmd", "h:ds", "h:bind", "h:item"), page.chooserRowIds(null))
+        r.v.onPadTabCtl(ctl("extra", "h:cmd", v = "p66")); r.draw()
+        assertEquals("an add-on before p67: Mounts stays Extra's category", listOf("h:cmd", "h:ds", "h:bind", "h:mount", "h:item"), page.chooserRowIds(null))
         r.v.onPadTabCtl(ctl("extra", "DSMAP", 5, xo = "ds"))
-        assertEquals(listOf("h:cmd", "h:ds", "DSMAP", "DSCHAT", "DSRADIAL", "h:bind", "h:mount", "h:item"), page.chooserRowIds(null))
+        assertEquals(listOf("h:cmd", "h:ds", "DSMAP", "DSCHAT", "DSRADIAL", "h:bind", "h:item"), page.chooserRowIds(null))
         r.cells.clear()
         r.tap(cellRect(page, 0))                                         // Commands' header: opens it (no game action), the add-on told
         assertEquals(listOf(PadMapModel.foldCells(1)), r.cells)

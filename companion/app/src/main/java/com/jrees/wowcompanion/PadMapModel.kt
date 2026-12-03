@@ -695,7 +695,11 @@ object PadMapModel {
         val pbarSet: Int? = null,
         /** p58: Extra's open categories (the doc's `xo`, "cmd,ds"; CG.CATS keys); null = an add-on before p58 */
         val xo: Set<String>? = null,
+        /** the add-on's PadTabCtl version (the doc's `v`, "p67" -> 67); null = not said */
+        val cv: Int? = null,
     ) {
+        /** PadTabCtl p67: the chooser has its own Mounts tab (ChooserTabs.mountsTab) */
+        val mountsTab: Boolean get() = ChooserTabs.mountsTab(cv)
         /** p55: the In combat > Tap to cast page (the bar's in-combat layer) */
         val cbFight: Boolean get() = view == "cbfight"
         /** p56: the cursor is on a situation's bar (Out of combat's, In combat's, Party mode's) */
@@ -753,6 +757,7 @@ object PadMapModel {
             pbarSet = c.optJSONObject("pbar")?.optInt("pset", 1)?.coerceIn(1, 4),
             xo = if (c.has("xo")) c.optString("xo", "").split(",").filter { it.isNotEmpty() }.toSet()
                  else if ((msg.optString("v").removePrefix("p").takeWhile { it.isDigit() }.toIntOrNull() ?: 0) >= 57) emptySet() else null,
+            cv = msg.optString("v").removePrefix("p").takeWhile { it.isDigit() }.toIntOrNull(),
         )
     }
 
@@ -937,6 +942,9 @@ object PadMapModel {
     const val P4_SINGLE_OFF = 0
     const val P4_SINGLE_ON = 1
     fun page4(code: Int): List<Pair<String, Int>> = listOf(ROW_PADTAB to 39, ROW_PADTAB to 38, ROW_PADTAB to 0, ROW_PADTAB to code)
+    /** Book b96 (feat/wheel-game-windows): the Controller room's chooser tab 6 by touch (ChooserTabs.touchCells: Mounts' tab moved the
+     *  sixth past the second page's codes 6-10) */
+    const val P4_CHOOSER_TAB6 = 34
     /** the int/1533 review (Book b87, PadMap m202): the app's session bump after a SHORT fire (HoldRelease.bump, 0-3 steps of 34 ms),
      *  page-4 codes - the add-on's fire point adds it, so the top screen's ring fills when the launcher lets the press go. Round 2
      *  (Book b88): codes 11-14, were 2-5 - a swallowed pick (TapPad's 0.25 s repeat guard took the batch's 0: a column-0 tab touch just

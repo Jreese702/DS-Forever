@@ -1054,6 +1054,10 @@ class HomeView(
         if (mailOpen) { mailCard(false); return }
         // B closes the buff / debuff list first; while the list holds the controller its B comes through the guest (deselect first)
         if (auraPane.open != null) { if (!auraPane.padHeld) { auraPane.close(); onBHome?.invoke() }; return }
+        // feat/wheel-game-windows (the owner, 2026-12-02: "B closes back to Home as other rooms"): a game window the pause wheel opened
+        // (Collections, the Clock) and the game still shows: B closes it (the host taps the cell that clicks its own close button) and
+        // does nothing else of Home's
+        if (onBGameWindow?.invoke() == true) return
         if (flow.takeover) {
             val now = System.currentTimeMillis()
             // THE B RULE (the user, 2026-11-23: "our combat ruls where we press B and it grows back downwards"): In fights = Top screen
@@ -1084,6 +1088,8 @@ class HomeView(
 
     /** B took a full module or the buff list back to Home's rest while the disc showed B: the disc's press (MainActivity: strip.homePressed) */
     var onBHome: (() -> Unit)? = null
+    /** feat/wheel-game-windows: the host closes a game window the pause wheel opened (true = B was that, nothing else of Home's) */
+    var onBGameWindow: (() -> Boolean)? = null
     /**
      * THE CALENDAR BUTTON (the user, 2026-11-13: "The calender can be moved up to a button on the right side of the map name make it
      * small"; HomeCalendarButton): its touch (at rest and in a fight, the first touch) and the open map module cursor's A open the
