@@ -11,8 +11,8 @@ import java.io.File
  * have 2 options. Open world / City. under those options I want some presets ... that give it that Performance Vs Quality Scale"; the
  * picks: 5 steps, the numbers measured on both devices, the old FPS target / render scale / Find my best settings / city profile controls
  * gone from the menu - /fsg in the game still reaches everything). A "Smart Graphics" tile in Settings > Performance, shown only while
- * Forever Smart Graphics is installed and on: Smart graphics On / Off, an Open world row and a City row of five steps each
- * ([SmartPresets]: Performance .. Quality), and in TEST builds "Measure this spot" ([testOnly]).
+ * Forever Smart Graphics is installed and on: Smart graphics On / Off, an Open world row and a City row of six steps each
+ * ([SmartPresets]: Performance .. Native), and in TEST builds "Measure this spot" ([testOnly]).
  *
  * THE GAME'S OWN VALUES: what the band shows of the game is the add-on's "fsg" document (Hub hub91) - smart mode, the place kind, the
  * two presets the add-on holds, the game's frame rate and RenderScale - never just what the app last sent ([Doc]). The app works out
@@ -94,7 +94,7 @@ object SmartGraphicsMenu {
     @Volatile var frames: () -> Frames = { framesNow() }
     @Volatile var device: () -> SmartPresets.Device = { SmartPresets.deviceNow() }
 
-    /** [place]'s five steps as they go now */
+    /** [place]'s six steps as they go now */
     fun row(place: SmartPresets.Place, f: Frames = frames(), dev: SmartPresets.Device = device()): List<SmartPresets.Sent> =
         (0 until SmartPresets.STEPS).map { SmartPresets.resolve(dev, f.fg, f.multiplier, f.limit, place, it, f.smart) }
 

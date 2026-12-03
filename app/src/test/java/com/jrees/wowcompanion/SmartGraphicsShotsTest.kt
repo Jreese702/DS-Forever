@@ -23,9 +23,9 @@ import java.io.File
 
 /**
  * SMART GRAPHICS' MENU IN SETTINGS > PERFORMANCE, off-device (feat/fsg-presets; the user, 2026-12-02: "I want smart graphics to just
- * have 2 options. Open world / City. under those options I want some presets"; the picks: 5 steps, the old detailed controls gone,
+ * have 2 options. Open world / City. under those options I want some presets"; the picks: 5 steps - 6 since fix/fsg-six-steps - the old detailed controls gone,
  * Measure this spot in test builds only): the room built as the host builds it, the tile hidden without the add-on, Smart graphics On /
- * Off and the two rows of five steps ("NN fps / min NN%", frame generation's table when it is on), a step's press kept and both pairs
+ * Off and the two rows of six steps ("NN fps / min NN%", frame generation's table when it is on), a step's press kept and both pairs
  * sent as the fourth page's taps, Measure / Stop, nothing test-only in a release build, the controller's walk into the step rows, and
  * the launcher's frame limit ignored while smart mode is on (the user's pick, 2026-12-02: "Ignore the limit"; smart mode off: it caps).
  *
@@ -137,11 +137,12 @@ class SmartGraphicsShotsTest {
         val s = r.perf.state()
         assertEquals(listOf(PerformanceTileModel.L_SG_MODE, PerformanceTileModel.L_SG_OW, PerformanceTileModel.L_SG_CITY, PerformanceTileModel.L_SG_MEASURE),
             PerformanceTileModel.lines(PerformanceTileModel.SG, s).map { it.key })
-        assertEquals(listOf("33 fps\nmin 33%", "32 fps\nmin 50%", "30 fps\nmin 60%", "28 fps\nmin 75%", "25 fps\nmin 100%"), line(r, PerformanceTileModel.L_SG_OW)!!.words)
+        assertEquals(listOf("33 fps\nmin 33%", "32 fps\nmin 50%", "30 fps\nmin 60%", "28 fps\nmin 75%", "25 fps\nmin 90%", "25 fps\nmin 100%"),
+            line(r, PerformanceTileModel.L_SG_OW)!!.words)
         assertEquals(2, line(r, PerformanceTileModel.L_SG_OW)!!.chosen)
-        // the band's stops in order: Smart graphics On / Off, Open world's five, City's five, Measure
+        // the band's stops in order: Smart graphics On / Off, Open world's six, City's six, Measure
         val buttons = bandButtons(r)
-        assertEquals(13, buttons.size)
+        assertEquals(15, buttons.size)
         assertTrue("nothing sent while the add-on holds the pair", sent.isEmpty())
         // Open world's Performance: kept, and both pairs sent at once
         tap(r.perf, buttons[2].centerX(), buttons[2].centerY()); lay(r)
@@ -149,18 +150,23 @@ class SmartGraphicsShotsTest {
         assertEquals(PadMapModel.fsgPresetsCells(33, 33, 30, 50), sent.last())
         assertEquals("Performance", line(r, PerformanceTileModel.L_SG_OW)!!.value)
         // City's Quality
-        tap(r.perf, buttons[11].centerX(), buttons[11].centerY()); lay(r)
+        tap(r.perf, buttons[12].centerX(), buttons[12].centerY()); lay(r)
         assertEquals(PadMapModel.fsgPresetsCells(33, 33, 20, 75), sent.last())
+        // City's Native (fix/fsg-six-steps): the sixth, right-most step, render scale never under 100 %
+        tap(r.perf, buttons[13].centerX(), buttons[13].centerY()); lay(r)
+        assertEquals(SmartPresets.NATIVE, SmartPresets.chosen(SmartPresets.Place.CITY))
+        assertEquals(PadMapModel.fsgPresetsCells(33, 33, 20, 100), sent.last())
+        assertEquals("Native", line(r, PerformanceTileModel.L_SG_CITY)!!.value)
         // Smart graphics Off
         tap(r.perf, buttons[1].centerX(), buttons[1].centerY()); lay(r)
         assertEquals(PadMapModel.fsgModeCells(false), sent.last())
         // Measure (test build)
-        tap(r.perf, buttons[12].centerX(), buttons[12].centerY()); lay(r)
+        tap(r.perf, buttons[14].centerX(), buttons[14].centerY()); lay(r)
         assertEquals(PadMapModel.fsgMeasureCells(1), sent.last())
         doc(presets = true, measuring = 2)
         org.robolectric.shadows.ShadowLooper.idleMainLooper(); lay(r)
         assertEquals(listOf("Stop"), line(r, PerformanceTileModel.L_SG_MEASURE)!!.words)
-        tap(r.perf, buttons[12].centerX(), buttons[12].centerY()); lay(r)
+        tap(r.perf, buttons[14].centerX(), buttons[14].centerY()); lay(r)
         assertEquals(PadMapModel.fsgMeasureCells(0), sent.last())
     }
 
@@ -169,7 +175,8 @@ class SmartGraphicsShotsTest {
         doc()
         val r = room()
         open(r, PerformanceTileModel.SG)
-        assertEquals(listOf("80 fps\nmin 40%", "72 fps\nmin 50%", "68 fps\nmin 60%", "60 fps\nmin 75%", "50 fps\nmin 100%"), line(r, PerformanceTileModel.L_SG_OW)!!.words)
+        assertEquals(listOf("80 fps\nmin 40%", "72 fps\nmin 50%", "68 fps\nmin 60%", "60 fps\nmin 75%", "55 fps\nmin 90%", "50 fps\nmin 100%"),
+            line(r, PerformanceTileModel.L_SG_OW)!!.words)
         assertEquals("the targets the add-on gets are half the shown fps", PadMapModel.fsgPresetsCells(34, 60, 20, 50), sent.last())
         assertTrue(PerformanceTileModel.statusParts(PerformanceTileModel.SG, r.perf.state()).contains("Frame generation on: the game draws half"))
     }
@@ -183,13 +190,13 @@ class SmartGraphicsShotsTest {
         val r = room()
         open(r, PerformanceTileModel.SG)
         assertEquals("smart mode on: the table's own steps", listOf("33 fps\nmin 33%", "32 fps\nmin 50%", "30 fps\nmin 60%", "28 fps\nmin 75%",
-            "25 fps\nmin 100%"), line(r, PerformanceTileModel.L_SG_OW)!!.words)
+            "25 fps\nmin 90%", "25 fps\nmin 100%"), line(r, PerformanceTileModel.L_SG_OW)!!.words)
         assertEquals(PadMapModel.fsgPresetsCells(30, 60, 30, 50), sent.last())
         assertFalse("no Frame limit note", PerformanceTileModel.statusParts(PerformanceTileModel.SG, r.perf.state()).any { it.startsWith("Frame limit") })
         // smart mode off: the limit caps the steps again (and the note says so)
         doc(on = false)
         org.robolectric.shadows.ShadowLooper.idleMainLooper(); r.perf.requestLayout(); lay(r)
-        assertEquals(listOf("30 fps\nmin 33%", "30 fps\nmin 50%", "30 fps\nmin 60%", "28 fps\nmin 75%", "25 fps\nmin 100%"),
+        assertEquals(listOf("30 fps\nmin 33%", "30 fps\nmin 50%", "30 fps\nmin 60%", "28 fps\nmin 75%", "25 fps\nmin 90%", "25 fps\nmin 100%"),
             line(r, PerformanceTileModel.L_SG_OW)!!.words)
         assertEquals(PadMapModel.fsgPresetsCells(30, 60, 30, 50), sent.last())
         assertTrue(PerformanceTileModel.statusParts(PerformanceTileModel.SG, r.perf.state()).contains("Frame limit 30"))
@@ -209,16 +216,16 @@ class SmartGraphicsShotsTest {
         val row = line(r, PerformanceTileModel.L_SG_OW)!!
         assertEquals(PerformanceTileModel.SG_ALL, row.label)
         assertEquals("Everywhere", row.label)
-        assertEquals(listOf("60 fps\nmin 50%", "60 fps\nmin 60%", "55 fps\nmin 75%", "50 fps\nmin 90%", "45 fps\nmin 100%"), row.words)
+        assertEquals(listOf("60 fps\nmin 50%", "60 fps\nmin 60%", "55 fps\nmin 75%", "50 fps\nmin 90%", "50 fps\nmin 95%", "50 fps\nmin 100%"), row.words)
         assertTrue("the add-on holds Balanced for both: nothing sent", sent.isEmpty())
         val buttons = bandButtons(r)
-        assertEquals("On / Off, five steps, Measure", 8, buttons.size)
+        assertEquals("On / Off, six steps, Measure", 9, buttons.size)
         tap(r.perf, buttons[2].centerX(), buttons[2].centerY()); lay(r)
         assertEquals("Performance: the same pair for the open world and cities", PadMapModel.fsgPresetsCells(60, 50, 60, 50), sent.last())
         // frame generation on: the shown fps doubled
         SmartGraphicsMenu.frames = { SmartGraphicsMenu.Frames(true, 2, 0) }
         r.perf.requestLayout(); lay(r)
-        assertEquals(listOf("120 fps\nmin 60%", "110 fps\nmin 75%", "100 fps\nmin 90%", "95 fps\nmin 100%", "90 fps\nmin 100%"),
+        assertEquals(listOf("120 fps\nmin 60%", "110 fps\nmin 75%", "100 fps\nmin 90%", "95 fps\nmin 90%", "95 fps\nmin 95%", "95 fps\nmin 100%"),
             line(r, PerformanceTileModel.L_SG_OW)!!.words)
     }
 
@@ -238,8 +245,8 @@ class SmartGraphicsShotsTest {
         assertEquals("This place uses your Smart Graphics profile 'City low'", notice.label)
         assertEquals(listOf("Use the default here"), notice.words)
         val b = bandButtons(r)
-        assertEquals(9, b.size)
-        tap(r.perf, b[7].centerX(), b[7].centerY()); lay(r)
+        assertEquals(10, b.size)
+        tap(r.perf, b[8].centerX(), b[8].centerY()); lay(r)
         assertEquals(PadMapModel.fsgDefaultHereCells(), sent.last())
         // the place kind's profile: the same notice
         doc(presets = true, v = "hub94", ps = "type", pn = "City low", pd = 0)

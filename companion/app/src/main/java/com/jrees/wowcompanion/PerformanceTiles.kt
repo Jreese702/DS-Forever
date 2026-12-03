@@ -39,7 +39,7 @@ object PerformanceTileModel {
      * SMART GRAPHICS (the user, 2026-12-02: "we need to build menus for this into our addon"; the pick: Settings > Performance, beside
      * Frame limit and Render size, shown only while Forever Smart Graphics is installed and on, [State.sg]). Simplified the same day
      * (feat/fsg-presets; the user: "I want smart graphics to just have 2 options. Open world / City" with presets on a Performance vs
-     * Quality scale): Smart graphics On / Off, the Open world row and the City row of five steps ([SmartPresets]: each "NN fps / min
+     * Quality scale): Smart graphics On / Off, the Open world row and the City row of six steps ([SmartPresets]: each "NN fps / min
      * NN%"), a muted frame generation line with the live readout; test builds add Measure this spot ([SmartGraphicsMenu.measure])
      */
     const val SG = "smart_graphics"
@@ -66,7 +66,7 @@ object PerformanceTileModel {
     /**
      * the Smart Graphics tile's state ([SG]): [doc] the add-on's last document (null = none yet), [live] it is fresh (the game runs, the
      * add-on answered within SmartGraphicsMenu.STALE_MS: only then can a press reach it), [test] a test build (Measure this spot),
-     * [refusal] the add-on's last refusal while it is new; [ow] / [city] the rows' five steps as they go now (device, frame generation,
+     * [refusal] the add-on's last refusal while it is new; [ow] / [city] the rows' six steps as they go now (device, frame generation,
      * frame limit: SmartGraphicsMenu.row), [owStep] / [cityStep] the picked ones, [frames] frame generation and the limit now
      */
     data class Sg(val doc: SmartGraphicsMenu.Doc? = null, val live: Boolean = false, val test: Boolean = false, val refusal: String? = null,
@@ -260,7 +260,7 @@ object PerformanceTileModel {
 
     /**
      * the Smart Graphics band: Smart graphics On / Off (the game's own state; off until the add-on is live), the Open world and City rows
-     * (five steps each, the picked one lit; always pickable - kept, and sent when the game is live), the step's name under the row's
+     * (six steps each, the picked one lit; always pickable - kept, and sent when the game is live), the step's name under the row's
      * label; test builds: Measure this spot (Stop while it runs; off until live)
      */
     fun sgLines(g: Sg): List<Line> = buildList {
@@ -520,7 +520,7 @@ object PerformanceTileModel {
 
     /**
      * SMART GRAPHICS' BAND (feat/fsg-presets): the picture on the left with Smart graphics On / Off (and a test build's Measure this spot)
-     * beside it; the Open world and City rows each ACROSS the band's width under it (a label column, then five steps: at the stacked
+     * beside it; the Open world and City rows each ACROSS the band's width under it (a label column, then six steps: at the stacked
      * layout's width a step's plate had too little room for "60 fps / min 33%"); the status line at the foot (Top's numbers)
      */
     fun sgBand(left: Float, top: Float, width: Float, lines: List<Line>): GameUiTiles.Band {

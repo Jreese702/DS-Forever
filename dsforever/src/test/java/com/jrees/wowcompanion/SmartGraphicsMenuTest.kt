@@ -86,9 +86,11 @@ class SmartGraphicsMenuTest {
         assertEquals(listOf(PerformanceTileModel.L_SG_MODE, PerformanceTileModel.L_SG_OW, PerformanceTileModel.L_SG_CITY), lines.map { it.key })
         assertEquals(0, lines[0].chosen)
         val ow = lines[1]
-        assertEquals(listOf("33 fps\nmin 33%", "32 fps\nmin 50%", "30 fps\nmin 60%", "28 fps\nmin 75%", "25 fps\nmin 100%"), ow.words)
+        assertEquals(listOf("33 fps\nmin 33%", "32 fps\nmin 50%", "30 fps\nmin 60%", "28 fps\nmin 75%", "25 fps\nmin 90%", "25 fps\nmin 100%"), ow.words)
         assertEquals(0, ow.chosen); assertEquals("Performance", ow.value); assertEquals("Open world", ow.label)
         assertEquals(4, lines[2].chosen); assertEquals("Quality", lines[2].value)
+        val native = PerformanceTileModel.lines(PerformanceTileModel.SG, rel.copy(sg = g.copy(cityStep = 5)))
+        assertEquals(5, native[2].chosen); assertEquals("Native", native[2].value); assertEquals("20 fps\nmin 100%", native[2].words[5])
         assertEquals("Performance", PerformanceTileModel.value(PerformanceTileModel.SG, rel))
         assertEquals(listOf("Frame generation off", "Now: 52 fps", "render 72 %"), PerformanceTileModel.statusParts(PerformanceTileModel.SG, rel))
         // test builds: Measure this spot; Stop while it runs, the step in the muted line
@@ -119,7 +121,7 @@ class SmartGraphicsMenuTest {
         val lines = PerformanceTileModel.lines(PerformanceTileModel.SG, s)
         val b = PerformanceTileModel.band(GameUiTiles.MARGIN, 0f, 1240f - 2f * GameUiTiles.MARGIN, lines)
         val ow = b.lines.first { it.key == PerformanceTileModel.L_SG_OW }
-        assertEquals(5, ow.buttons.size)
+        assertEquals(6, ow.buttons.size)
         assertTrue("a step's plate holds \"60 fps / min 33%\" (${ow.buttons[0].w})", ow.buttons.all { it.w >= 160f })
         assertTrue("the rows under the picture", ow.label!!.t >= b.picture.b)
         assertTrue("Smart graphics beside the picture", b.lines.first { it.key == PerformanceTileModel.L_SG_MODE }.label!!.l > b.picture.r)
@@ -173,7 +175,7 @@ class SmartGraphicsMenuTest {
         assertTrue(SmartGraphicsMenu.limited(off, Device.DUO))
         // smart mode on, the same limit: the table's own steps, no "Frame limit" note
         val on = off.copy(smart = true)
-        assertEquals(listOf(33, 32, 30, 28, 25), SmartGraphicsMenu.row(Place.OPEN_WORLD, on, Device.DUO).map { it.shown })
+        assertEquals(listOf(33, 32, 30, 28, 25, 25), SmartGraphicsMenu.row(Place.OPEN_WORLD, on, Device.DUO).map { it.shown })
         assertEquals(SmartGraphicsMenu.row(Place.CITY, on.copy(limit = 0), Device.DUO), SmartGraphicsMenu.row(Place.CITY, on, Device.DUO))
         assertFalse(SmartGraphicsMenu.limited(on, Device.DUO))
         // the live frames follow the add-on's document: on -> smart, off -> not (no document: not)

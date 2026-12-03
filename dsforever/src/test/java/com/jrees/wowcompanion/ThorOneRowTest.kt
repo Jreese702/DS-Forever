@@ -14,7 +14,7 @@ import org.junit.Test
 /**
  * feat/city-cpu, the coordinator's second message (2026-12-02):
  * - THE THOR'S ONE ROW (the owner: "having a city distinction doesn't have any noticable improvement. We can remove those options and
- *   add a comment to the code for thor"): one row of five everywhere, the same pair sent for the open world and cities; the Duo keeps two;
+ *   add a comment to the code for thor"): one row of six everywhere, the same pair sent for the open world and cities; the Duo keeps two;
  * - THE LEFTOVER PROFILE NOTICE (the owner's pick: "Yes, add it"): a place's or place kind's own profile named, "Use the default here"
  *   sent only on a fresh hub94 document with that notice; the add-on's refusals in words;
  * - the measure file's frame generation: the running game's (the quick menu's live change) said apart from the launch's; its spot.
@@ -51,15 +51,15 @@ class ThorOneRowTest {
     }
 
     @Test fun theThorsMeasuredSteps() {
-        assertEquals(listOf(60 to 50, 60 to 60, 55 to 75, 50 to 90, 45 to 100),
+        assertEquals(listOf(60 to 50, 60 to 60, 55 to 75, 50 to 90, 50 to 95, 50 to 100),
             SmartPresets.steps(Device.THOR, false, Place.OPEN_WORLD).map { it.shownFps to it.floor })
-        assertEquals(listOf(120 to 60, 110 to 75, 100 to 90, 95 to 100, 90 to 100),
+        assertEquals(listOf(120 to 60, 110 to 75, 100 to 90, 95 to 90, 95 to 95, 95 to 100),
             SmartPresets.steps(Device.THOR, true, Place.OPEN_WORLD).map { it.shownFps to it.floor })
         for (fg in listOf(false, true)) {
             val s = SmartPresets.steps(Device.THOR, fg, Place.OPEN_WORLD)
             assertTrue("no floor under 50 %: no gain there (CPU-bound)", s.all { it.floor >= 50 })
-            assertTrue("Performance to Quality: fps never up", s.zipWithNext().all { (a, b) -> b.shownFps <= a.shownFps })
-            assertTrue("Performance to Quality: floor never down", s.zipWithNext().all { (a, b) -> b.floor >= a.floor })
+            assertTrue("Performance to Native: fps never up", s.zipWithNext().all { (a, b) -> b.shownFps <= a.shownFps })
+            assertTrue("Performance to Native: floor never down", s.zipWithNext().all { (a, b) -> b.floor >= a.floor })
         }
     }
 
