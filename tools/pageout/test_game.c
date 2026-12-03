@@ -72,6 +72,15 @@ static void test_client(void) {
     { const char *a[] = {"G:\\_classic_beta_\\WowB-ARM64.exe", 0}; CHECK(client("WowB-ARM64.exe", a)); }
     { const char *a[] = {"/x/wine", "G:\\_forever_\\Wow-arm64.exe", 0}; CHECK(client("wine", a)); }
     { const char *a[] = {"wine64-preloader", "wine64", "G:\\_forever_\\Wow-arm64.exe", 0}; CHECK(client("wine64-preloade", a)); }
+    /* 2026-12-03: Android 10+ starts Wine through its linker (ProcessHelper MODERN_ANDROID), as the Retroid Duo showed */
+    { const char *a[] = {"/system/bin/linker64", "/d/proton/lib/wine/aarch64-unix/wine", "G:\\_forever_\\Wow-ARM64.exe", "-d3d12", 0};
+      CHECK(client("linker64", a)); }
+    { const char *a[] = {"/system/bin/linker64", "/d/wine", "G:\\_forever_\\Wow-ARM64.exe", 0}; CHECK(client("Wow-ARM64.exe", a)); }
+    { const char *a[] = {"/system/bin/linker64", "/d/wine", "C:\\windows\\explorer.exe", "/desktop=shell,1280x720", "G:\\_forever_\\Wow-ARM64.exe", 0};
+      CHECK(!client("linker64", a)); }
+    { const char *a[] = {"/system/bin/linker64", "/d/wine", "start.exe", "/exec", "G:\\_forever_\\Wow-ARM64.exe", 0}; CHECK(!client("linker64", a)); }
+    { const char *a[] = {"/system/bin/linker64", "/d/wine", "C:\\x\\Battle.net.exe", 0}; CHECK(!client("linker64", a)); }
+    { const char *a[] = {"/system/bin/linker64", "/d/wine", 0}; CHECK(!client("linker64", a)); }
     { const char *a[] = {"C:\\Program Files\\World of Warcraft\\_classic_\\WowClassic.exe", 0}; CHECK(client("WowClassic.exe", a)); }
     { const char *a[] = {"C:\\x\\WowClassic-arm64.exe", 0}; CHECK(client("WowClassic-arm", a)); }    /* comm cut at 15 */
     { const char *a[] = {"C:\\x\\Wow.exe", 0}; CHECK(client("Wow.exe", a)); }
