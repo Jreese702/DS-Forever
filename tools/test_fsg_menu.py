@@ -136,7 +136,7 @@ def fsglog(L):
 
 # ================================================================ A the tags
 HUB, BOOK = src("WowCompanionHub", "Hub.lua"), src("WowCompanionSpells", "Book.lua")
-check(re.search(r'local HV = "hub91"', HUB) is not None and "hub91 THE OPEN WORLD / CITY PRESETS" in HUB and "hub90 SMART GRAPHICS' MENU" in HUB,
+check(re.search(r'local HV = "hub92"', HUB) is not None and "hub91 THE OPEN WORLD / CITY PRESETS" in HUB and "hub90 SMART GRAPHICS' MENU" in HUB,
       "A1. Hub hub91 and its note (hub90's kept)")
 check(re.search(r'local BV = "b96"', BOOK) is not None and "b95 THE OPEN WORLD / CITY PRESETS" in BOOK, "A2. Book b96 (b95's note kept)")
 check(re.search(r'local BV = "b96"', BOOK) is not None and "b94 SMART GRAPHICS' MENU" in BOOK, "A2. Book b94 and its note")
@@ -149,7 +149,7 @@ L.execute('WowCompanion.snapshot("login"); runTimers(NOW + 1)')
 d = last(L)
 check(d.get("type") == "fsg" and d.get("i") == 1 and d.get("on") == 0 and d.get("t") == 60 and d.get("f") == 75 and d.get("fps") == 52
       and d.get("rs") == 72 and d.get("cal") == 0 and d.get("pk") == "outdoor" and d.get("m") == 0 and "ot" not in d and "ct" not in d
-      and d.get("v") == "hub91", "B1. the login's document (no presets held yet)", d)
+      and d.get("v") == "hub92", "B1. the login's document (no presets held yet)", d)
 n0 = nsent(L)
 padtab(L, 39, 38, 0, 29, 1)
 d = last(L, n0)
