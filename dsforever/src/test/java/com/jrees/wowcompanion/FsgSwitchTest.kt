@@ -39,7 +39,7 @@ class FsgSwitchTest {
     private fun j(s: String) = JSONObject(s)
     private val M = SmartGraphicsMenu
     private fun doc(on: Boolean, now: Long, ack: String = "", extra: String = "") =
-        M.onDoc(j("""{"type":"fsg","v":"hub95","i":1,"on":${if (on) 1 else 0},"rs":50,"prs":100,"ot":30,"of":60,"ct":30,"cf":50$ack$extra}"""), now)
+        M.onDoc(j("""{"type":"fsg","v":"hub95","i":1,"on":${if (on) 1 else 0},"rs":50,"prs":100,"ot":26,"of":60,"ct":20,"cf":50$ack$extra}"""), now)
 
     @Test fun theSwitchFlipsOnThePress() {
         doc(on = true, now = 1_000L)
@@ -136,14 +136,14 @@ class FsgSwitchTest {
         notes.clear()
         assertTrue(M.pick(Place.OPEN_WORLD, SmartPresets.NATIVE, 2_000L))
         assertFalse("smart mode on: no held line", notes.any { it.contains("held for when it is on") })
-        // the add-on says the new Open world pair back (the Duo, generation off, Native: 25 / 100)
+        // the add-on says the new Open world pair back (the Duo, generation off, Native: 21 / 100)
         notes.clear()
-        M.onDoc(j("""{"type":"fsg","i":1,"on":1,"ot":25,"of":100,"ct":30,"cf":50}"""), 3_300L)
+        M.onDoc(j("""{"type":"fsg","i":1,"on":1,"ot":21,"of":100,"ct":20,"cf":50}"""), 3_300L)
         assertEquals(listOf("smart graphics: presets applied 1300 ms after the press (smart mode on)"), notes.filter { it.contains("presets") })
         // never said back: one "not applied" line after PRESETS_WAIT_MS
         assertTrue(M.pick(Place.CITY, 0, 4_000L))
         notes.clear()
-        M.onDoc(j("""{"type":"fsg","i":1,"on":1,"ot":25,"of":100,"ct":30,"cf":50}"""), 4_000L + M.PRESETS_WAIT_MS + 1)
+        M.onDoc(j("""{"type":"fsg","i":1,"on":1,"ot":21,"of":100,"ct":20,"cf":50}"""), 4_000L + M.PRESETS_WAIT_MS + 1)
         assertTrue(notes.toString(), notes.contains("smart graphics: presets not applied ${M.PRESETS_WAIT_MS + 1} ms after the press"))
         // smart mode off: the pair is held by the add-on for later - said
         doc(on = false, now = 30_000L)
