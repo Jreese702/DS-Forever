@@ -264,9 +264,19 @@ static inline const char *po_base(const char *a, size_t n, size_t *bn) {
     return a + k;
 }
 
-/* Wine's own loader binaries: the process's name is the argument after them */
+/* Android's own program loader: on Android 10+ the launcher starts every Wine program through it (ProcessHelper: MODERN_ANDROID,
+ * "/system/bin/linker64 <wine> <exe> ..."), so at our constructor the process's cmdline starts with it and its comm is "linker64"
+ * (Wine renames both later). 2026-12-03, the Retroid Duo's Ironforge kill: without this the game client's first argument was
+ * "linker64", po_client_check said "not the client", po_image_check said "the game" (its exe in the arguments) and the preload went
+ * inert in the game - the game pageout had never run on any device; the helpers' check likewise never matched */
+static inline int po_is_android_linker(const char *b, size_t n) {
+    return po_ieq(b, n, "linker64") || po_ieq(b, n, "linker");
+}
+
+/* Wine's own loader binaries (and Android's linker in front of them): the process's name is the argument after them */
 static inline int po_is_loader(const char *b, size_t n) {
-    return po_ieq(b, n, "wine") || po_ieq(b, n, "wine64") || po_ieq(b, n, "wine-preloader") || po_ieq(b, n, "wine64-preloader");
+    return po_ieq(b, n, "wine") || po_ieq(b, n, "wine64") || po_ieq(b, n, "wine-preloader") || po_ieq(b, n, "wine64-preloader") ||
+        po_is_android_linker(b, n);
 }
 
 /*
@@ -563,7 +573,8 @@ static inline int po_is_client_name(const char *b, size_t n, const char *games) 
 
 /*
  * THIS PROCESS IS THE GAME CLIENT: its image (the first argument that is not Wine's loader, as its last path part) is one of the
- * client's exe names, and its comm is either still Wine's loader's ("wine...", before Wine renames the process) or the start of that
+ * client's exe names, and its comm is either still Wine's loader's ("wine...", or Android's "linker64" in front of it, before Wine
+ * renames the process) or the start of that
  * same image name (the kernel keeps 15 characters). 1 = the client; 0 = anything else, unsure included.
  */
 static inline int po_client_check(const char *cmd, size_t n, const char *comm, size_t cn, const char *games) {
@@ -577,7 +588,7 @@ static inline int po_client_check(const char *cmd, size_t n, const char *comm, s
         i = e + 1;
     }
     if (!img || !po_is_client_name(img, imgn, games)) return 0;
-    if (cn == 0 || po_istarts(comm, cn, "wine")) return 1;
+    if (cn == 0 || po_istarts(comm, cn, "wine") || po_is_android_linker(comm, cn)) return 1;
     if (cn > imgn) return 0;
     for (size_t k = 0; k < cn; k++) if (po_lc(comm[k]) != po_lc(img[k])) return 0;
     return 1;

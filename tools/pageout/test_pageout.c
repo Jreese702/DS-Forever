@@ -96,6 +96,11 @@ static void test_image(void) {
     { const char *a[] = {"C:\\WINDOWS\\SYSTEM32\\CONHOST.EXE", "--unix", 0}; CHECK(who("conhost.exe", a) == PO_OK); }
     { const char *a[] = {"/data/user/0/app/files/imagefs/opt/wine/bin/wine", "C:\\windows\\system32\\services.exe", 0}; CHECK(who("wine", a) == PO_OK); }
     { const char *a[] = {"wine64-preloader", "wine64", "plugplay.exe", 0}; CHECK(who(0, a) == PO_OK); }
+    /* 2026-12-03: Android 10+ starts Wine through its linker (as the Retroid Duo showed) */
+    { const char *a[] = {"/system/bin/linker64", "/d/wine", "C:\\windows\\system32\\services.exe", 0}; CHECK(who("linker64", a) == PO_OK); }
+    { const char *a[] = {"/system/bin/linker64", "/d/wine", "G:\\_forever_\\Wow-ARM64.exe", "-d3d12", 0}; CHECK(who("linker64", a) == PO_GAME); }
+    { const char *a[] = {"/system/bin/linker64", "/d/wine", 0}; CHECK(who("linker64", a) == PO_NOT_HELPER); }
+    { const char *a[] = {"/system/bin/linker64", "/d/bin/wineserver", 0}; CHECK(who("linker64", a) == PO_NOT_HELPER); }
     { const char *a[] = {"C:\\windows\\explorer.exe", "/desktop", 0}; CHECK(who("explorer.exe", a) == PO_OK); }
     /* THE GAME, never: by its image, by any argument, by its comm, by our own exe names, any flavour */
     { const char *a[] = {"G:\\_forever_\\Wow-arm64.exe", "-launcherlogin", "-uid", "wowf", 0}; CHECK(who("Wow-arm64.exe", a) == PO_GAME); }
