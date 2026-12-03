@@ -36,9 +36,17 @@ package com.jrees.wowcompanion.fork
  * launcher there by the owner's pick), Swap screens (the game is on the second screen), Streaming, no bottom Presentation on another
  * display, the launcher away (Home, the screen off: the bottom screen is the player's - finished at [DsForeverScreen.hide]). A new
  * start waits while our own activity is on the bottom screen (a picker, the voice question: a start would put the anchor OVER it) or a
- * field of ours types; an anchor already up stays under them (they are started later, so above it). At most [START_GUARD_N] starts in
- * [START_GUARD_MS], [GAME_MAX] a game: then none again until the next game. A device whose launcher pauses at the anchor's start (no
- * multi-resume: [pausedByStart]) never gets one again this run. Pure: [BottomAnchorTest] drives it.
+ * field of ours types; an anchor already up stays under them (they are started later, so above it). A device whose launcher pauses at
+ * the anchor's start (no multi-resume: [pausedByStart]) never gets one again this run. Pure: [BottomAnchorTest] drives it.
+ *
+ * NEVER A LOOP (round 3, the review of 72f31f0d5: the old [GAME_MAX]-a-game budget was spent by OUR OWN finishes - one screen on / off,
+ * a lost Presentation reopened, the bottom display OFF / ON, a wrong-display close - and after ~5 of them the anchor was refused for the
+ * rest of the game, hours, with the Duo's kills back). Two guards now, neither spent for good by our own finishes:
+ *  - the per-minute cap: at most [START_GUARD_N] starts in [START_GUARD_MS], whatever ended them (a flapping display never starts it more
+ *    than that a minute); a refusal looks again by itself the moment the window frees a start ([windowWaitMs]);
+ *  - the loop guard: only ANDROID'S OWN closes count ([quickClose]: closed by Android, or never came, within [QUICK_CLOSE_MS] of its
+ *    start) - at most [LOOP_N] in [LOOP_MS], then a pause until the oldest falls out, and a look by itself then. A finish of ours is
+ *    never counted there.
  *
  * ONE DECISION, EVERY EVENT (round 2 of the int/1568 regression, the review of c87f37206): the anchor's whole rule is [decide], looked at
  * ([DsForeverScreen].anchorSoon, coalesced [LOOK_MS]) on every event that can change it - the game screen's attach, the return, every
@@ -69,8 +77,11 @@ object BottomAnchor {
     /** starts in a window (never a loop if Android keeps closing it) */
     const val START_GUARD_N = 3
     const val START_GUARD_MS = 60_000L
-    /** starts a game (one at the attach, the rest for Android's own closes) */
-    const val GAME_MAX = 6
+    /** an anchor Android closed (or that never came) this soon after its start counts toward the loop guard */
+    const val QUICK_CLOSE_MS = 30_000L
+    /** at most [LOOP_N] such quick closes by Android in [LOOP_MS]: then no start until the oldest falls out */
+    const val LOOP_N = 3
+    const val LOOP_MS = 10 * 60_000L
     /** the asked activity has this long to come */
     const val ADOPT_MS = 5_000L
     /** the launcher paused this soon after a start = the start paused it (no multi-resume): never again this run */
@@ -106,11 +117,14 @@ object BottomAnchor {
         val keysPaused: Boolean,
         /** no anchor again this run ([pausedByStart], or an earlier give-up) */
         val off: Boolean,
-        /** the anchor's display, asked or up; null = none */
+        /** the anchor's display: where its activity really sits once up (Android may move it), else the one asked; null = none */
         val anchorDisplay: Int?,
-        /** the screen is on (PowerManager.isInteractive): never an anchor with the screen asleep / the lid shut */
+        /** the screen is on (PowerManager.isInteractive): never an anchor with the screen asleep / the lid shut. FAILS OPEN: unreadable =
+         *  true (the lid is then caught by [bottomOn] and the hide's finish alone) */
         val awake: Boolean = true,
-        /** the bottom window's display is listed and its state ON (not removed, not OFF by the lid / the sleep) */
+        /** the bottom window's display is listed, valid and its state exactly Display.STATE_ON (not removed, not OFF by the lid / the
+         *  sleep). FAILS CLOSED: never run on the Duo before round 3 - a panel that reports another state never gets the anchor, so the
+         *  reason is in mem.txt ("bottom anchor: not wanted (the bottom display is off or gone ...") */
         val bottomOn: Boolean = true,
         /** false after the lid / the sleep ([disarms]) until the settle ([RETURN_SETTLE_MS]), a top loss in play or the next attach */
         val armed: Boolean = true,
@@ -137,11 +151,12 @@ object BottomAnchor {
     /**
      * the look: FINISH an anchor that is not wanted (or sits on another display than the bottom window: looked at again [LOOK_MS] later,
      * which starts it on the right one); START one that is wanted and missing, unless our own activity / typing is on the bottom screen now
-     * (a new task goes on top: it would cover them), the run gave up, or the start guard is full ([recentStarts] elapsed ms, [gameStarts]
-     * this game). Disarmed ([State.armed] false: after the lid / the sleep) it starts only once the hard conditions have held
+     * (a new task goes on top: it would cover them), the run gave up, the loop guard is full ([quickCloses]: Android's own quick closes,
+     * elapsed ms) or the per-minute cap is ([recentStarts] elapsed ms) - those two look again by themselves when their window frees a
+     * start ([Verdict.lookAgainMs]). Disarmed ([State.armed] false: after the lid / the sleep) it starts only once the hard conditions have held
      * [RETURN_SETTLE_MS] since [wantedSince] (elapsed ms, 0 = not yet: [wantedSince]); before that it asks to look again (pure)
      */
-    fun decide(s: State, recentStarts: List<Long>, gameStarts: Int, now: Long, wantedSince: Long = 0L): Verdict {
+    fun decide(s: State, recentStarts: List<Long>, quickCloses: List<Long>, now: Long, wantedSince: Long = 0L): Verdict {
         val no = notWanted(s)
         if (no != null) return if (s.anchorDisplay != null) Verdict(Step.FINISH, no) else Verdict(Step.NONE, no)
         if (s.anchorDisplay != null) return if (s.anchorDisplay == s.bottomDisplay) Verdict(Step.NONE, "up on display ${s.anchorDisplay}")
@@ -150,8 +165,11 @@ object BottomAnchor {
             s.off -> Verdict(Step.NONE, "off for this run", refusal = true)
             s.ownActivityThere || s.keysPaused -> Verdict(Step.NONE, "our activity is on the bottom screen", refusal = true)
             s.typing -> Verdict(Step.NONE, "a field of ours types", refusal = true)
-            gameStarts >= GAME_MAX -> Verdict(Step.NONE, "$gameStarts starts this game", refusal = true)
-            !startAllowed(recentStarts, now) -> Verdict(Step.NONE, "$START_GUARD_N starts in ${START_GUARD_MS / 1000} s", refusal = true)
+            windowWaitMs(quickCloses, now, LOOP_N, LOOP_MS) > 0L -> Verdict(Step.NONE,
+                "Android closed it $LOOP_N times right after its start in ${LOOP_MS / 60_000} min", refusal = true,
+                lookAgainMs = windowWaitMs(quickCloses, now, LOOP_N, LOOP_MS))
+            !startAllowed(recentStarts, now) -> Verdict(Step.NONE, "$START_GUARD_N starts in ${START_GUARD_MS / 1000} s", refusal = true,
+                lookAgainMs = windowWaitMs(recentStarts, now, START_GUARD_N, START_GUARD_MS))
             !s.armed && settleLeft(wantedSince, now) > 0L ->
                 Verdict(Step.NONE, "the screens settle after the lid / the sleep", refusal = true, lookAgainMs = settleLeft(wantedSince, now))
             !s.armed -> Verdict(Step.START, "display ${s.bottomDisplay}, settled after the lid / the sleep")
@@ -170,14 +188,27 @@ object BottomAnchor {
     fun disarms(awake: Boolean, hidden: Boolean, bottomOn: Boolean): Boolean = !awake || (hidden && !bottomOn)
 
     /** at most [START_GUARD_N] starts in [START_GUARD_MS] (pure) */
-    fun startAllowed(recent: List<Long>, now: Long): Boolean = recent.count { now - it < START_GUARD_MS } < START_GUARD_N
+    fun startAllowed(recent: List<Long>, now: Long): Boolean = windowWaitMs(recent, now, START_GUARD_N, START_GUARD_MS) == 0L
+
+    /** how long until fewer than [n] of [times] (elapsed ms) lie in the last [windowMs]: 0 = already (pure) */
+    fun windowWaitMs(times: List<Long>, now: Long, n: Int, windowMs: Long): Long {
+        val inWindow = times.filter { now - it < windowMs }.sorted()
+        if (inWindow.size < n) return 0L
+        // the (size - n + 1) oldest must fall out: the last of them leaves at its time + the window
+        return maxOf(1L, inWindow[inWindow.size - n] + windowMs - now)
+    }
+
+    /** an end of the anchor that counts toward the loop guard: ANDROID's (never ours) and within [QUICK_CLOSE_MS] of its start (pure) */
+    fun quickClose(byAndroid: Boolean, startAt: Long, endAt: Long): Boolean = byAndroid && startAt > 0L && endAt - startAt in 0..QUICK_CLOSE_MS
 
     /** the controller back to the game (the anchor became the top resumed one, or right after its start): while the game runs and shows,
      *  the launcher's activity still resumed, the screen on and the bottom display ON (never a move in the lid / the sleep), and nothing
-     *  of ours holds the keys on purpose (pure) */
+     *  of ours holds the keys on purpose. Round 3 (D): the bottom display removed with the screen on and Android moving the anchor's task
+     *  onto the game's display ABOVE the game ([State.anchorDisplay] is where it really sits) - given back too, the bottom display gone
+     *  or not: the next look finishes it (pure) */
     fun giveBack(s: State, resumed: Boolean): Boolean =
-        !s.thor && s.gameOn && s.running && !s.hidden && !s.finishing && resumed && s.awake && s.bottomOn && !s.typing && !s.ownActivityThere &&
-            !s.keysPaused
+        !s.thor && s.gameOn && s.running && !s.hidden && !s.finishing && resumed && s.awake &&
+            (s.bottomOn || (s.anchorDisplay != null && s.anchorDisplay == s.gameDisplay)) && !s.typing && !s.ownActivityThere && !s.keysPaused
 
     /** the launcher's pause / stop came [PAUSE_AT_START_MS] or sooner after an anchor start ([startAt] elapsed ms, 0 = none) (pure) */
     fun pausedByStart(startAt: Long, hideAt: Long): Boolean = startAt > 0L && hideAt >= startAt && hideAt - startAt <= PAUSE_AT_START_MS

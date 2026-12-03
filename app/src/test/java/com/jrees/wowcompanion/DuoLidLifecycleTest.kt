@@ -78,10 +78,15 @@ class DuoLidLifecycleTest {
         error("no field $name on ${o.javaClass}")
     }
 
+    /** every activity started, with the elapsed time it was seen at (sampled at each settle step: H, the round-3 review) */
+    private val started = ArrayList<Pair<Long, android.content.Intent>>()
+    private var watched: android.app.Activity? = null
+
     private fun settle(ms: Long = 3_000, done: () -> Boolean = { false }) {
         val end = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < end) {
             ShadowSystemClock.advanceBy(Duration.ofMillis(50)); ShadowLooper.idleMainLooper()
+            watched?.let { a -> while (true) started.add(android.os.SystemClock.elapsedRealtime() to (shadowOf(a).nextStartedActivity ?: break)) }
             if (done()) return
             Thread.sleep(20)
         }
@@ -131,6 +136,7 @@ class DuoLidLifecycleTest {
         LauncherHooks.gameStartSec = 1_000L
         val ds = screen()
         val launcher = c.get()
+        watched = launcher
         assertEquals(LaunchLoad.Phase.IDLE, LaunchLoad.phase)
 
         // THE LID CLOSES: the screens off - the launcher's activity paused and stopped (no leave hint), the panels OFF
@@ -152,8 +158,21 @@ class DuoLidLifecycleTest {
             Lid.BOTTOM_REMOVED_NEW_ID -> { bottomPanel("w10dp-h10dp").also { ShadowDisplayManager.removeDisplay(it) }; back = bottomPanel(qualifiers) }
         }
         settle(300)
-        c.start().resume(); settle(500)
+        assertTrue("$lid: no activity started through the lid's close (${started.map { it.second.component }})", started.isEmpty())
+        c.start().resume()
+        val resumedAt = android.os.SystemClock.elapsedRealtime()
+        settle(500)
         settle(8_000) { shownDisplay() == back && field(shown()!!, "up") == true && field(shown()!!, "parkedNow") == false }
+        // H (the round-3 review): the check no longer rides on how long the wait above took. Nothing at all is started while the bottom
+        // screen comes back; the ONLY start ever allowed after the lid is the bottom anchor, and only once the screens have settled
+        // (BottomAnchor.RETURN_SETTLE_MS after the reopen) - the very rule under test, now asserted at the time each start was seen
+        val anchorName = com.jrees.wowcompanion.fork.BottomAnchorActivity::class.java.name
+        for ((at, intent) in started) {
+            assertEquals("$lid: no activity started but the bottom anchor (no relaunch, no move)", anchorName, intent.component?.className)
+            assertTrue("$lid: the anchor never before the settle (${at - resumedAt} ms after the reopen)",
+                at - resumedAt >= com.jrees.wowcompanion.fork.BottomAnchor.RETURN_SETTLE_MS)
+        }
+        assertTrue("$lid: the anchor at most once (${started.size})", started.size <= 1)
 
         assertSame("$lid: the same DS Forever after the lid", ds, DsForeverScreen.current)
         assertTrue("$lid: the game still attached (the same run)", gameOn())
@@ -161,6 +180,10 @@ class DuoLidLifecycleTest {
         assertEquals("$lid: no launch screen (no new launch)", LaunchLoad.Phase.IDLE, LaunchLoad.phase)
         assertFalse("$lid: the launcher's activity never finished", launcher.isFinishing)
         assertNull("$lid: no activity started (no relaunch, no move)", shadowOf(launcher).nextStartedActivity)
+        // and the settle brings the anchor back by itself (the Duo's kill guard returns after the lid without a top loss)
+        settle(10_000) { started.isNotEmpty() }
+        assertEquals("$lid: the bottom anchor back by itself after the settle", anchorName, started.singleOrNull()?.second?.component?.className)
+        assertTrue("$lid: after the settle", started.single().first - resumedAt >= com.jrees.wowcompanion.fork.BottomAnchor.RETURN_SETTLE_MS)
         assertEquals("$lid: DS Forever's bottom screen back on the bottom panel", back, shownDisplay())
         assertEquals("$lid: shown, not parked", false, field(shown()!!, "parkedNow"))
         c.pause().stop().destroy()
