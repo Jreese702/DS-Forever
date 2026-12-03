@@ -485,7 +485,15 @@ object BottomPictures {
      * lines from the foot, [chat]), the map from the minimap's own tiles ([terrain]) or our drawing ([mapDrawn])
      */
     private fun quest(c: Canvas, r: RectF) {
-        val over = HomeSettings.questOverMap
+        // HOME DOCKS (2026-12-03, the coordinator's Q7): the card's column and edge from the record's place - the top or the foot of the
+        // chat or the map, the party places at their list's column and edge (the picture draws no list); Off: the last place, as before
+        val l = HomeSettings.layout
+        val over = l.card.column(l)?.let { it == HomeModule.MAP } ?: HomeSettings.questOverMap
+        val foot = when (l.card) {
+            HomeLayout.CardDock.FOOT_MAP, HomeLayout.CardDock.FOOT_CHAT -> true
+            HomeLayout.CardDock.ABOVE_PARTY, HomeLayout.CardDock.UNDER_PARTY -> !l.party.top
+            else -> false
+        }
         val s = k(r)
         val gap = 6f * s
         val wide = (r.width() - 3f * gap) * 0.7f; val narrow = r.width() - 3f * gap - wide
@@ -498,14 +506,16 @@ object BottomPictures {
             val chosen = isMap == over
             c.save(); c.clipRect(f)
             val cardH = if (chosen) UiKit.questCardHeight(SAMPLE_QUEST, sc) else 0f
-            val card = RectF(f.left + 2f * s, f.top + 2f * s, f.right - 2f * s, f.top + 2f * s + cardH)
+            val atFoot = chosen && foot
+            val card = if (atFoot) RectF(f.left + 2f * s, f.bottom - 2f * s - cardH, f.right - 2f * s, f.bottom - 2f * s)
+                else RectF(f.left + 2f * s, f.top + 2f * s, f.right - 2f * s, f.top + 2f * s + cardH)
             if (isMap) {
                 if (!terrain(c, f, 150f)) mapDrawn(c, f)
-                val ay = if (chosen) (card.bottom + f.bottom) / 2f else f.centerY()
+                val ay = if (!chosen) f.centerY() else if (atFoot) (f.top + card.top) / 2f else (card.bottom + f.bottom) / 2f
                 arrow(c, f.centerX(), ay, 20f * s)
             } else {
                 pF.color = Theme.field; c.drawRect(f, pF)
-                chat(c, RectF(f.left, if (chosen) card.bottom else f.top, f.right, f.bottom), CHAT_TILE * s)
+                chat(c, if (atFoot) RectF(f.left, f.top, f.right, card.top) else RectF(f.left, if (chosen) card.bottom else f.top, f.right, f.bottom), CHAT_TILE * s)
             }
             if (chosen) UiKit.questCard(c, card, SAMPLE_QUEST, scale = sc)
             c.restore()
