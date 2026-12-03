@@ -38,7 +38,6 @@ object DocMemory {
         "faceswap", "smartyack", "padack", "svkeep", "dsfreset", "padclean", "padtabctl",
         "mirror",                                                     // hub81: current only (the add-on resyncs a running timer every 5 s)
         "fsg",                                                        // hub90: current only (Smart Graphics' state; the heartbeat resends it)
-        "fsgm",                                                       // hub91: current only (Measure this spot's rows: one file, once)
         "acost",                                                      // hub93: current only (the add-on cost readout: every 10 s)
         "castev",                                                     // ActionBar cb18: a cast event (the host flashes it only while current)
         "gwin",                                                       // Radial r31: the pause wheel's game windows (current only; resent on change)

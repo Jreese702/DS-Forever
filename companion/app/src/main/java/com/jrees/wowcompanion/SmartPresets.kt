@@ -13,7 +13,8 @@ import kotlin.math.roundToInt
  * gone from the menu - /fsg in the game still reaches everything).
  *
  * ONE TABLE: device (Thor / Duo) x frame generation (off / on) x place (Open world / City) x 6 steps -> (the fps the player SEES, the
- * lowest render scale %). PLACEHOLDER NUMBERS until the measure mode's files (SmartGraphicsMenu.measure, test builds) replace them.
+ * lowest render scale %). The numbers came from test builds' Measure this spot (gone since fix/fsg-six-steps; the Duo's City rows are
+ * still placeholders).
  *
  * WHAT GOES TO THE GAME ([resolve]): Forever Smart Graphics' target is the GAME's frame rate. With frame generation on the game draws one
  * frame in [multiplier] of those shown (x2: half), so the target is shown / multiplier (never under its 20). With smart mode OFF the
@@ -131,16 +132,6 @@ object SmartPresets {
 
     /** this device's table */
     fun deviceNow(): Device = device(android.os.Build.MANUFACTURER, runCatching { DeviceTier.isLite() }.getOrDefault(false))
-
-    /**
-     * the measure files' device word: thor / duo (a Retroid) / other (the Duo's table, its own files). The Retroid Pocket Duo reports
-     * its maker as "Moorechip" (2026-12-03: its files said "other"), so the model ("Retroid Pocket Duo") counts too
-     */
-    fun fileDevice(manufacturer: String?, brand: String?, lite: Boolean, model: String? = null): String = when {
-        device(manufacturer, lite) == Device.THOR -> "thor"
-        listOf(manufacturer, brand, model).any { it.orEmpty().contains("retroid", ignoreCase = true) } -> "duo"
-        else -> "other"
-    }
 
     // ---------------------------------------------------------------- the rows' steps (prefs)
 

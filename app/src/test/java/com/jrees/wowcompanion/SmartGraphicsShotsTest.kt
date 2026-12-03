@@ -24,16 +24,17 @@ import java.io.File
 /**
  * SMART GRAPHICS' MENU IN SETTINGS > PERFORMANCE, off-device (feat/fsg-presets; the user, 2026-12-02: "I want smart graphics to just
  * have 2 options. Open world / City. under those options I want some presets"; the picks: 5 steps - 6 since fix/fsg-six-steps - the old detailed controls gone,
- * Measure this spot in test builds only): the room built as the host builds it, the tile hidden without the add-on, Smart graphics On /
- * Off and the two rows of six steps ("NN fps / min NN%", frame generation's table when it is on), a step's press kept and both pairs
- * sent as the fourth page's taps, Measure / Stop, nothing test-only in a release build, the controller's walk into the step rows, and
+ * Measure this spot in test builds only - gone since fix/fsg-six-steps): the room built as the host builds it, the tile hidden without
+ * the add-on, Smart graphics On / Off (shown at once on the press) and the two rows of six steps ("NN fps / min NN%", frame
+ * generation's table when it is on), a step's press kept and both pairs sent as the fourth page's taps, no Measure in any build, the
+ * controller's walk into the step rows, and
  * the launcher's frame limit ignored while smart mode is on (the user's pick, 2026-12-02: "Ignore the limit"; smart mode off: it caps).
  *
  * feat/city-cpu (the owner, 2026-12-02: "having a city distinction doesn't have any noticable improvement"; and "Yes, add it" to the
  * leftover profile notice): the two-row tests run on the Duo's table; the Thor's ONE row ("Everywhere", the same pair sent for both),
  * the notice naming a place's own Smart Graphics profile and its "Use the default here" press (hub94 or later only).
  *
- * With FSG_SHOTS_DIR set it renders the tab (perf_fsg.png: the tab with the band open in a test build; fsg_*.png the others;
+ * With FSG_SHOTS_DIR set it renders the tab (perf_fsg.png: the tab with the band open; fsg_*.png the others;
  * fsg_6 / fsg_7 a 30 fps frame limit with smart mode on / off; fsg_8 the Thor's one row with the notice).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -93,12 +94,11 @@ class SmartGraphicsShotsTest {
     private fun bandButtons(r: SettingsRoom) = r.perf.focusTargets().drop(r.perf.tileIds().size)
 
     private fun doc(on: Boolean = true, target: Int = 45, floor: Int = 70, fps: Int? = 52, scale: Int? = 72,
-                    cal: Int = 0, installed: Boolean = true, presets: Boolean = false, measuring: Int = 0,
+                    cal: Int = 0, installed: Boolean = true, presets: Boolean = false,
                     v: String = "hub91", ps: String? = null, pn: String? = null, pd: Int = 1) {
         val j = JSONObject().put("type", "fsg").put("v", v).put("i", if (installed) 1 else 0).put("on", if (on) 1 else 0)
-            .put("t", target).put("f", floor).put("cal", cal).put("pk", "outdoor").put("m", measuring)
+            .put("t", target).put("f", floor).put("cal", cal).put("pk", "outdoor")
         ps?.let { j.put("ps", it).put("pd", pd) }; pn?.let { j.put("pn", it) }
-        if (measuring > 0) j.put("mn", 7)
         if (presets) { val (ow, city) = SmartGraphicsMenu.wanted(); j.put("ot", ow.target).put("of", ow.floor).put("ct", city.target).put("cf", city.floor) }
         fps?.let { j.put("fps", it) }; scale?.let { j.put("rs", it) }
         assertTrue(SmartGraphicsMenu.onDoc(j, SystemClock.uptimeMillis()))
@@ -107,7 +107,6 @@ class SmartGraphicsShotsTest {
     @Before fun wire() {
         SmartGraphicsMenu.reset(); SmartPresets.reset()
         SmartGraphicsMenu.send = { cells, _ -> sent += cells; true }
-        SmartGraphicsMenu.testOnly = { true }
         // feat/city-cpu: the two-row menu is the Duo's (the Thor's one row: theThorHasOneRow)
         SmartGraphicsMenu.device = { SmartPresets.Device.DUO }
         SmartGraphicsMenu.frames = { SmartGraphicsMenu.Frames(false, 2, 0) }
@@ -135,14 +134,14 @@ class SmartGraphicsShotsTest {
         val r = room()
         open(r, PerformanceTileModel.SG)
         val s = r.perf.state()
-        assertEquals(listOf(PerformanceTileModel.L_SG_MODE, PerformanceTileModel.L_SG_OW, PerformanceTileModel.L_SG_CITY, PerformanceTileModel.L_SG_MEASURE),
+        assertEquals(listOf(PerformanceTileModel.L_SG_MODE, PerformanceTileModel.L_SG_OW, PerformanceTileModel.L_SG_CITY),
             PerformanceTileModel.lines(PerformanceTileModel.SG, s).map { it.key })
         assertEquals(listOf("33 fps\nmin 33%", "32 fps\nmin 50%", "30 fps\nmin 60%", "28 fps\nmin 75%", "25 fps\nmin 90%", "25 fps\nmin 100%"),
             line(r, PerformanceTileModel.L_SG_OW)!!.words)
         assertEquals(2, line(r, PerformanceTileModel.L_SG_OW)!!.chosen)
-        // the band's stops in order: Smart graphics On / Off, Open world's six, City's six, Measure
+        // the band's stops in order: Smart graphics On / Off, Open world's six, City's six (no Measure: fix/fsg-six-steps)
         val buttons = bandButtons(r)
-        assertEquals(15, buttons.size)
+        assertEquals(14, buttons.size)
         assertTrue("nothing sent while the add-on holds the pair", sent.isEmpty())
         // Open world's Performance: kept, and both pairs sent at once
         tap(r.perf, buttons[2].centerX(), buttons[2].centerY()); lay(r)
@@ -157,17 +156,12 @@ class SmartGraphicsShotsTest {
         assertEquals(SmartPresets.NATIVE, SmartPresets.chosen(SmartPresets.Place.CITY))
         assertEquals(PadMapModel.fsgPresetsCells(33, 33, 20, 100), sent.last())
         assertEquals("Native", line(r, PerformanceTileModel.L_SG_CITY)!!.value)
-        // Smart graphics Off
+        // Smart graphics Off: sent, and the switch shows Off at once (the add-on's document still says on)
         tap(r.perf, buttons[1].centerX(), buttons[1].centerY()); lay(r)
         assertEquals(PadMapModel.fsgModeCells(false), sent.last())
-        // Measure (test build)
-        tap(r.perf, buttons[14].centerX(), buttons[14].centerY()); lay(r)
-        assertEquals(PadMapModel.fsgMeasureCells(1), sent.last())
-        doc(presets = true, measuring = 2)
-        org.robolectric.shadows.ShadowLooper.idleMainLooper(); lay(r)
-        assertEquals(listOf("Stop"), line(r, PerformanceTileModel.L_SG_MEASURE)!!.words)
-        tap(r.perf, buttons[14].centerX(), buttons[14].centerY()); lay(r)
-        assertEquals(PadMapModel.fsgMeasureCells(0), sent.last())
+        assertEquals(1, line(r, PerformanceTileModel.L_SG_MODE)!!.chosen)
+        assertEquals("Off", PerformanceTileModel.value(PerformanceTileModel.SG, r.perf.state()))
+        assertTrue(SmartGraphicsMenu.doc!!.on)
     }
 
     @Test fun frameGenerationChangesTheSteps() {
@@ -211,7 +205,7 @@ class SmartGraphicsShotsTest {
         doc(presets = true)
         val r = room()
         open(r, PerformanceTileModel.SG)
-        assertEquals(listOf(PerformanceTileModel.L_SG_MODE, PerformanceTileModel.L_SG_OW, PerformanceTileModel.L_SG_MEASURE),
+        assertEquals(listOf(PerformanceTileModel.L_SG_MODE, PerformanceTileModel.L_SG_OW),
             PerformanceTileModel.lines(PerformanceTileModel.SG, r.perf.state()).map { it.key })
         val row = line(r, PerformanceTileModel.L_SG_OW)!!
         assertEquals(PerformanceTileModel.SG_ALL, row.label)
@@ -219,7 +213,7 @@ class SmartGraphicsShotsTest {
         assertEquals(listOf("60 fps\nmin 50%", "60 fps\nmin 60%", "55 fps\nmin 75%", "50 fps\nmin 90%", "50 fps\nmin 95%", "50 fps\nmin 100%"), row.words)
         assertTrue("the add-on holds Balanced for both: nothing sent", sent.isEmpty())
         val buttons = bandButtons(r)
-        assertEquals("On / Off, six steps, Measure", 9, buttons.size)
+        assertEquals("On / Off, six steps", 8, buttons.size)
         tap(r.perf, buttons[2].centerX(), buttons[2].centerY()); lay(r)
         assertEquals("Performance: the same pair for the open world and cities", PadMapModel.fsgPresetsCells(60, 50, 60, 50), sent.last())
         // frame generation on: the shown fps doubled
@@ -239,13 +233,12 @@ class SmartGraphicsShotsTest {
         val r = room()
         open(r, PerformanceTileModel.SG)
         val keys = PerformanceTileModel.lines(PerformanceTileModel.SG, r.perf.state()).map { it.key }
-        assertEquals(listOf(PerformanceTileModel.L_SG_MODE, PerformanceTileModel.L_SG_OW, PerformanceTileModel.L_SG_DEFAULT,
-            PerformanceTileModel.L_SG_MEASURE), keys)
+        assertEquals(listOf(PerformanceTileModel.L_SG_MODE, PerformanceTileModel.L_SG_OW, PerformanceTileModel.L_SG_DEFAULT), keys)
         val notice = line(r, PerformanceTileModel.L_SG_DEFAULT)!!
         assertEquals("This place uses your Smart Graphics profile 'City low'", notice.label)
         assertEquals(listOf("Use the default here"), notice.words)
         val b = bandButtons(r)
-        assertEquals(10, b.size)
+        assertEquals(9, b.size)
         tap(r.perf, b[8].centerX(), b[8].centerY()); lay(r)
         assertEquals(PadMapModel.fsgDefaultHereCells(), sent.last())
         // the place kind's profile: the same notice
@@ -264,17 +257,6 @@ class SmartGraphicsShotsTest {
             assertNull("$ps $pd", line(r, PerformanceTileModel.L_SG_DEFAULT))
             assertFalse(SmartGraphicsMenu.useDefaultHere())
         }
-    }
-
-    @Test fun releaseBuildsHaveNoMeasure() {
-        SmartGraphicsMenu.testOnly = { false }
-        doc(presets = true)
-        val r = room()
-        open(r, PerformanceTileModel.SG)
-        assertEquals(listOf(PerformanceTileModel.L_SG_MODE, PerformanceTileModel.L_SG_OW, PerformanceTileModel.L_SG_CITY),
-            PerformanceTileModel.lines(PerformanceTileModel.SG, r.perf.state()).map { it.key })
-        assertFalse("no measure even if asked", SmartGraphicsMenu.measure(true))
-        assertTrue(sent.isEmpty())
     }
 
     @Test fun theControllerWalksIntoTheBand() {
@@ -310,10 +292,10 @@ class SmartGraphicsShotsTest {
     @Test fun noLiveGameModeOffStepsKept() {
         SmartGraphicsMenu.set(SmartGraphicsMenu.parse(JSONObject().put("type", "fsg").put("i", 1).put("on", 1).put("t", 60).put("f", 75),
             SystemClock.uptimeMillis() - SmartGraphicsMenu.STALE_MS - 1))
-        val s = PerformanceTileModel.State(sg = PerformanceTileModel.Sg(SmartGraphicsMenu.doc, live = false, test = true))
+        val s = PerformanceTileModel.State(sg = PerformanceTileModel.Sg(SmartGraphicsMenu.doc, live = false))
         val lines = PerformanceTileModel.lines(PerformanceTileModel.SG, s)
         assertEquals(setOf(0, 1), lines.first { it.key == PerformanceTileModel.L_SG_MODE }.off)
-        assertEquals(setOf(0), lines.first { it.key == PerformanceTileModel.L_SG_MEASURE }.off)
+        assertEquals(3, lines.size)
         assertTrue(lines.filter { it.key in PerformanceTileModel.SG_ROWS }.all { it.off.isEmpty() })
         assertEquals(PerformanceTileModel.SG_OFFLINE, PerformanceTileModel.statusParts(PerformanceTileModel.SG, s).first())
         // a pick with no live game: kept, not sent
@@ -346,17 +328,12 @@ class SmartGraphicsShotsTest {
         p.layout(0, 0, W, p.measuredHeight)
         save(p, "perf_fsg", p.measuredHeight)
         save(r, "fsg_2_band_room", H)
-        SmartGraphicsMenu.testOnly = { false }
-        p.requestLayout(); p.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-        p.layout(0, 0, W, p.measuredHeight)
-        save(p, "fsg_3_band_release", p.measuredHeight)
-        SmartGraphicsMenu.testOnly = { true }
         SmartGraphicsMenu.frames = { SmartGraphicsMenu.Frames(true, 2, 0) }
-        doc(on = false, target = 25, floor = 75, fps = 41, scale = 90, presets = true, measuring = 3)
+        doc(on = false, target = 25, floor = 75, fps = 41, scale = 90, presets = true)
         org.robolectric.shadows.ShadowLooper.idleMainLooper()
         p.requestLayout(); p.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         p.layout(0, 0, W, p.measuredHeight)
-        save(p, "fsg_4_band_fg_measuring", p.measuredHeight)
+        save(p, "fsg_4_band_fg_off", p.measuredHeight)
         Tr.setChoice(app, "es")
         p.requestLayout(); p.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         p.layout(0, 0, W, p.measuredHeight)

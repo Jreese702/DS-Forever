@@ -988,6 +988,8 @@ object PadMapModel {
     const val P4_FSG_MODE = 29
     const val P4_FSG_OW = 30
     const val P4_FSG_CITY = 31
+    /** fix/fsg-six-steps: Measure this spot is gone - the app sends no 32; Book b96 still routes it to the Hub (hub95 answers "unknown"),
+     *  so it stays reserved here until the next Book change frees it */
     const val P4_FSG_MEASURE = 32
     fun fsgModeCells(on: Boolean): List<Pair<String, Int>> = page4(P4_FSG_MODE) + (ROW_PADTAB to if (on) 1 else 0)
     /**
@@ -1009,8 +1011,6 @@ object PadMapModel {
         val b = fsgPresetCells(P4_FSG_CITY, cityTarget, cityFloor) ?: return null
         return a + b
     }
-    /** Measure this spot: 0 stop / 1 start (frame generation off) / 2 start (frame generation on) */
-    fun fsgMeasureCells(op: Int): List<Pair<String, Int>> = page4(P4_FSG_MEASURE) + (ROW_PADTAB to op.coerceIn(0, 2))
     /** every page-4 code in use: SingleTopTest keeps them apart */
     val PAGE4_CODES: kotlin.collections.Map<String, IntRange> = mapOf("single screen mode" to P4_SINGLE_OFF..P4_SINGLE_ON,
         "hold bump" to P4_BUMP_0..P4_BUMP_LAST, "radial icon" to P4_RICON_0..P4_RICON_LAST,

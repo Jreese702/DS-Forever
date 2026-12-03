@@ -699,12 +699,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         run { val me = java.lang.ref.WeakReference(this); SmartGraphicsMenu.send = { cells, what -> me.get()?.fsgSend(cells, what) ?: false } }
         ends.own(SmartGraphicsMenu::send, null)
         // feat/fsg-presets (the user, 2026-12-02: Open world / City presets that follow frame generation): a frame generation or frame
-        // limit change sends the presets again (SmartGraphicsMenu.sync: only when the add-on holds other ones); a test build's Measure
-        // this spot writes its file under the app's external files dir
+        // limit change sends the presets again (SmartGraphicsMenu.sync: only when the add-on holds other ones)
         SmartPresets.init(this)
         ends.add(FrameGen.onChange { ui.post { runCatching { SmartGraphicsMenu.sync("frame generation / frame limit", force = true) } } })
-        run { val app = applicationContext; SmartGraphicsMenu.measureDir = { app.getExternalFilesDir(null)?.let { java.io.File(it, "fsg_measure") } } }
-        ends.own(SmartGraphicsMenu::measureDir, null)
         bagsView = BagsView(this)
         // bags controller mode (bags session, AGENT_LOG 2026-09-28): the Bags room while the addon holds the controller
         bagsView.onController = { on, why -> onBagsController(on, why) }
@@ -3250,7 +3247,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
 
     // ---- SMART GRAPHICS' MENU (feat/fsg-menu; SmartGraphicsMenu, Book b94's fourth-page codes 29-33): one press = one batch, never
     // beside another page-3 / page-4 batch (one wait and one more try), only while the game is live; in fights too (no game action:
-    // Smart Graphics holds its own writes in a fight). The add-on's "fsg" document says the result back (the band shows only that)
+    // Smart Graphics holds its own writes in a fight). The add-on's "fsg" document says the result back (the band shows only that).
+    // fix/fsg-six-steps: the taps spaced only as much as the batch needs (SmartGraphicsMenu.gapFor: 150-200 ms, was 400 ms each)
     private var fsgSentAt: Long? = null
     // fix/fsg-press-log (1562): every outcome is ONE line in logcat (WCHOME) and in mem.txt (SmartGraphicsMenu.note: MemWatch.note)
     private fun fsgSend(cells: List<Pair<String, Int>>, what: String, again: Boolean = true): Boolean {
@@ -3272,13 +3270,14 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         var failWhy: String? = null
         val back = java.util.concurrent.atomic.AtomicBoolean(false)
         // a failure TapBridge reports after the batch was taken (the tap worker) is its own line: "<what> failed after sending (<why>)"
-        val sent = TapBridge.tapsSpaced(this, talentsPad ?: spellsPad, cells, SingleTop.GAP_MS) { w ->
+        val gap = SmartGraphicsMenu.gapFor(cells)
+        val sent = TapBridge.tapsSpaced(this, talentsPad ?: spellsPad, cells, gap) { w ->
             if (!back.get()) { if (failWhy == null) failWhy = w }
             else { val l = "smart graphics: $what failed after sending (${w.take(80)})"; Log.i(HomeView.TAG, l); SmartGraphicsMenu.note(l) }
         }
         back.set(true)
         say(if (sent) SmartGraphicsMenu.Sent.SENT else SmartGraphicsMenu.Sent.FAILED, failWhy)
-        if (sent) fsgSentAt = now + cells.size * SingleTop.GAP_MS
+        if (sent) fsgSentAt = now + cells.size * gap
         return sent
     }
     private val MU_RETRY_MS = 400L
@@ -5336,7 +5335,6 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 SmartGraphicsMenu.doc?.let { d -> SmartGraphicsDefault.onDoc(d, GameInput.live(System.currentTimeMillis()),
                     !::homeView.isInitialized || homeView.fightShown(), SystemClock.elapsedRealtime()) }
             }
-            "fsgm" -> if (current) Thread { runCatching { SmartGraphicsMenu.onMeasure(msg) } }.start()   // hub91: Measure this spot's rows
             // hub93 (feat/city-cpu, test builds): the game's own add-on profiler every 10 s -> one "addon cost" line in mem.txt per 30 s
             "acost" -> if (current) runCatching { AddonCost.onDoc(msg) }
             "mirror" -> if (current) MirrorTimers.Live.onDoc(msg)          // hub81: the breath bar (Home's layer, the edges, single mode's windows)

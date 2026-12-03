@@ -62,7 +62,7 @@ object PerformancePictures {
                 PerformanceTileModel.MEM -> memory(c, w, s.mapFull, ready)
                 PerformanceTileModel.INDOOR -> indoor(c, w, s.indoorOn, if (s.total > 0) s.ready / s.total.toFloat() else 0f, t)
                 PerformanceTileModel.STREAM -> stream(c, w)
-                PerformanceTileModel.SG -> smartGauge(c, w, s.sg?.doc)
+                PerformanceTileModel.SG -> smartGauge(c, w, s.sg?.doc, s.sg?.modeOn == true)
             }
         }
         c.restoreToCount(save)
@@ -365,8 +365,8 @@ object PerformancePictures {
      * Smart Graphics: a speed dial from 0 to 120 fps - the green arc up to the FPS target, the needle at the game's frame rate (the
      * target's own place with no reading), and under it the render scale's bar with the lowest render marked. Off: the dial grey
      */
-    private fun smartGauge(c: Canvas, w: Float, d: SmartGraphicsMenu.Doc?) {
-        val on = d?.on == true
+    private fun smartGauge(c: Canvas, w: Float, d: SmartGraphicsMenu.Doc?, on: Boolean) {
+        // fix/fsg-six-steps: [on] the switch as shown (a press at once, else the add-on's own state)
         val cx = w / 2f
         val cy = 70f
         val rad = 46f

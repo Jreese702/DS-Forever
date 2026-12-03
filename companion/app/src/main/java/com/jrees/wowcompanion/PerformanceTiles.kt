@@ -40,7 +40,8 @@ object PerformanceTileModel {
      * Frame limit and Render size, shown only while Forever Smart Graphics is installed and on, [State.sg]). Simplified the same day
      * (feat/fsg-presets; the user: "I want smart graphics to just have 2 options. Open world / City" with presets on a Performance vs
      * Quality scale): Smart graphics On / Off, the Open world row and the City row of six steps ([SmartPresets]: each "NN fps / min
-     * NN%"), a muted frame generation line with the live readout; test builds add Measure this spot ([SmartGraphicsMenu.measure])
+     * NN%"), a muted frame generation line with the live readout. fix/fsg-six-steps: six steps, no Measure this spot, the switch shown
+     * as pressed at once ([Sg.modeOn])
      */
     const val SG = "smart_graphics"
 
@@ -65,11 +66,11 @@ object PerformanceTileModel {
 
     /**
      * the Smart Graphics tile's state ([SG]): [doc] the add-on's last document (null = none yet), [live] it is fresh (the game runs, the
-     * add-on answered within SmartGraphicsMenu.STALE_MS: only then can a press reach it), [test] a test build (Measure this spot),
+     * add-on answered within SmartGraphicsMenu.STALE_MS: only then can a press reach it),
      * [refusal] the add-on's last refusal while it is new; [ow] / [city] the rows' six steps as they go now (device, frame generation,
      * frame limit: SmartGraphicsMenu.row), [owStep] / [cityStep] the picked ones, [frames] frame generation and the limit now
      */
-    data class Sg(val doc: SmartGraphicsMenu.Doc? = null, val live: Boolean = false, val test: Boolean = false, val refusal: String? = null,
+    data class Sg(val doc: SmartGraphicsMenu.Doc? = null, val live: Boolean = false, val refusal: String? = null,
                   val frames: SmartGraphicsMenu.Frames = SmartGraphicsMenu.Frames(false, 2, 0),
                   val ow: List<SmartPresets.Sent> = SmartGraphicsMenu.row(SmartPresets.Place.OPEN_WORLD, frames, SmartPresets.Device.DUO),
                   val city: List<SmartPresets.Sent> = SmartGraphicsMenu.row(SmartPresets.Place.CITY, frames, SmartPresets.Device.DUO),
@@ -82,7 +83,12 @@ object PerformanceTileModel {
                    */
                   val oneRow: Boolean = false,
                   /** the leftover profile notice (SmartGraphicsMenu.profileNotice; the owner's pick "Yes, add it"); null = none */
-                  val notice: String? = null)
+                  val notice: String? = null,
+                  /**
+                   * the switch's state to show (fix/fsg-six-steps; the user: "make its on/off switch way more responsive"): a press
+                   * not said back yet, else the add-on's own (SmartGraphicsMenu.modeShown); null = no document
+                   */
+                  val modeOn: Boolean? = doc?.on)
 
     /** what the tiles show and their lines offer, read once per draw from FrameGen / Settings / the bake's status */
     data class State(
@@ -154,10 +160,10 @@ object PerformanceTileModel {
     const val L_BUILD = "build"; const val L_DEFERRED = "deferred"; const val L_NOW = "buildnow"
     const val L_CODEC = "codec"; const val L_RES = "res"; const val L_FPS = "fps"; const val L_RATE = "rate"; const val L_SOUND = "sound"
     const val L_TOOLS = "tools"
-    const val L_SG_MODE = "sgmode"; const val L_SG_OW = "sgow"; const val L_SG_CITY = "sgcity"; const val L_SG_MEASURE = "sgmeasure"
+    const val L_SG_MODE = "sgmode"; const val L_SG_OW = "sgow"; const val L_SG_CITY = "sgcity"
     const val L_SG_DEFAULT = "sgdefault"
     /** the Smart Graphics lines (their own band: [sgBand]) */
-    val SG_KEYS = setOf(L_SG_MODE, L_SG_OW, L_SG_CITY, L_SG_MEASURE, L_SG_DEFAULT)
+    val SG_KEYS = setOf(L_SG_MODE, L_SG_OW, L_SG_CITY, L_SG_DEFAULT)
     /** the step rows and the notice (across the band's width, under the picture) */
     val SG_ROWS = setOf(L_SG_OW, L_SG_CITY, L_SG_DEFAULT)
     /** a stepper's two buttons drawn as arrows (the band draws a triangle for these words: the body font has no arrow) */
@@ -171,14 +177,11 @@ object PerformanceTileModel {
     const val SG_ALL = "Everywhere"
     /** the leftover profile notice's button (feat/city-cpu) */
     const val SG_DEFAULT_HERE = "Use the default here"
-    const val SG_MEASURE = "Measure this spot"
     const val SG_OFFLINE = "Start the game to change it"
     /** the step rows' label column (fix/fsg-six-steps: six plates of 160 px across the band at the room's width) */
     const val SG_ROW_LABEL_W = 150f
     /** a step's button: its shown fps over its lowest render scale (two rows on the plate) */
     fun sgStepWord(s: SmartPresets.Sent): String = "${s.shown} fps\nmin ${s.floor}%"
-    /** the measurement at work ("Measuring 3 / 7: stand still") */
-    fun sgMeasuring(step: Int, of: Int): String = "Measuring $step / $of: stand still"
 
     private val ON_OFF = listOf("On", "Off")
     /** the Render size line's label (terse; es / fr in the app's i18n) */
@@ -261,14 +264,15 @@ object PerformanceTileModel {
     }
 
     /**
-     * the Smart Graphics band: Smart graphics On / Off (the game's own state; off until the add-on is live), the Open world and City rows
-     * (six steps each, the picked one lit; always pickable - kept, and sent when the game is live), the step's name under the row's
-     * label; test builds: Measure this spot (Stop while it runs; off until live)
+     * the Smart Graphics band: Smart graphics On / Off (a press shown at once, else the game's own state; off until the add-on is live),
+     * the Open world and City rows (six steps each, the picked one lit; always pickable - kept, and sent when the game is live), the
+     * step's name under the row's label
      */
     fun sgLines(g: Sg): List<Line> = buildList {
         val d = g.doc
         val dead = !g.live || d == null
-        add(Line(L_SG_MODE, SG_MODE, null, ON_OFF, if (d == null) -1 else if (d.on) 0 else 1, Kind.CHOICE, off = if (dead) setOf(0, 1) else emptySet()))
+        val on = g.modeOn
+        add(Line(L_SG_MODE, SG_MODE, null, ON_OFF, if (d == null || on == null) -1 else if (on) 0 else 1, Kind.CHOICE, off = if (dead) setOf(0, 1) else emptySet()))
         add(Line(L_SG_OW, if (g.oneRow) SG_ALL else SG_OW, SmartPresets.NAMES[g.owStep.coerceIn(0, SmartPresets.STEPS - 1)], g.ow.map { sgStepWord(it) },
             g.owStep, Kind.CHOICE))
         // feat/city-cpu: the Thor has no City row (the owner, 2026-12-02); the Duo keeps it
@@ -276,10 +280,6 @@ object PerformanceTileModel {
             g.cityStep, Kind.CHOICE))
         // feat/city-cpu (the owner's pick, "Yes, add it"): a place's or place kind's own Smart Graphics profile here, and its one way out
         g.notice?.let { add(Line(L_SG_DEFAULT, it, null, listOf(SG_DEFAULT_HERE), -1, Kind.ACTION, off = if (dead) setOf(0) else emptySet())) }
-        if (g.test) {
-            val running = (d?.measuring ?: 0) > 0
-            add(Line(L_SG_MEASURE, SG_MEASURE, null, listOf(if (running) "Stop" else "Measure"), -1, Kind.ACTION, off = if (dead) setOf(0) else emptySet()))
-        }
     }
 
     /** the test's list under the stream band's lines: its rows, then the first failure's reason and fix (0 = no test this visit) */
@@ -303,7 +303,7 @@ object PerformanceTileModel {
         MEM -> when { s.lighter || s.lighterFixed -> "Lighter"; s.mapFull -> "Full map"; else -> "Zone map" }
         INDOOR -> when { !s.indoorOn -> "Off"; s.total > 0 -> "${s.ready} / ${s.total}"; else -> "On" }
         STREAM -> if (!s.streamOn) "Local" else s.stream?.q?.let { "${it.height}p ${it.fps}" } ?: "Open"
-        SG -> s.sg?.let { g -> g.doc?.let { d -> if (d.on) SmartPresets.NAMES[g.owStep.coerceIn(0, SmartPresets.STEPS - 1)] else "Off" } } ?: "Installed"
+        SG -> s.sg?.let { g -> g.doc?.let { if (g.modeOn == true) SmartPresets.NAMES[g.owStep.coerceIn(0, SmartPresets.STEPS - 1)] else "Off" } } ?: "Installed"
         else -> ""
     }
 
@@ -319,7 +319,7 @@ object PerformanceTileModel {
 
     /** the picture dimmed: the choice is Off (frame generation, the indoor build), Stream settings in Local (streaming not set up) */
     fun dimmed(id: String, s: State): Boolean = when (id) { FG -> !s.generating; INDOOR -> !s.indoorOn; STREAM -> !s.streamOn
-        SG -> s.sg?.doc?.on != true; else -> false }
+        SG -> s.sg?.modeOn != true; else -> false }
 
     /** the band's one status line: state only (never an explanation) */
     fun status(id: String, s: State): String = when (id) {
@@ -350,7 +350,7 @@ object PerformanceTileModel {
         else -> ""
     }
 
-    /** the Smart Graphics band's one muted line: a new refusal, the measurement at work, frame generation (the steps' fps are what the
+    /** the Smart Graphics band's one muted line: a new refusal, frame generation (the steps' fps are what the
      *  player sees), the frame limit when it holds a step down, then the readout ("Now: 52 fps", "render 72 %": the game's frame rate and
      *  RenderScale); the game not running: how to change it, and frame generation */
     fun sgStatus(s: State): List<String> {
@@ -358,7 +358,7 @@ object PerformanceTileModel {
         val d = g.doc
         val fg = SmartGraphicsMenu.fgNote(g.frames)
         if (!g.live || d == null) return listOf(SG_OFFLINE, fg)
-        return listOfNotNull(g.refusal, d.measuring.takeIf { it > 0 }?.let { sgMeasuring(it, maxOf(it, d.measureOf)) }, fg,
+        return listOfNotNull(g.refusal, fg,
             "Frame limit ${g.frames.limit}".takeIf { g.limited }) + SmartGraphicsMenu.readout(d)
     }
 
@@ -521,8 +521,7 @@ object PerformanceTileModel {
     }
 
     /**
-     * SMART GRAPHICS' BAND (feat/fsg-presets): the picture on the left with Smart graphics On / Off (and a test build's Measure this spot)
-     * beside it; the Open world and City rows each ACROSS the band's width under it (a label column, then six steps: at the stacked
+     * SMART GRAPHICS' BAND (feat/fsg-presets): the picture on the left with Smart graphics On / Off beside it; the Open world and City rows each ACROSS the band's width under it (a label column, then six steps: at the stacked
      * layout's width a step's plate had too little room for "60 fps / min 33%"); the status line at the foot (Top's numbers)
      */
     fun sgBand(left: Float, top: Float, width: Float, lines: List<Line>): GameUiTiles.Band {
@@ -702,11 +701,12 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
         val live = SmartGraphicsMenu.fresh(now)
         val f = runCatching { SmartGraphicsMenu.frames() }.getOrDefault(SmartGraphicsMenu.Frames(false, 2, 0))
         val dev = runCatching { SmartGraphicsMenu.device() }.getOrDefault(SmartPresets.Device.DUO)
-        return PerformanceTileModel.Sg(live ?: SmartGraphicsMenu.doc, live != null, runCatching { SmartGraphicsMenu.testOnly() }.getOrDefault(false),
-            SmartGraphicsMenu.refusalNow(now), f, SmartGraphicsMenu.row(SmartPresets.Place.OPEN_WORLD, f, dev),
-            SmartGraphicsMenu.row(SmartPresets.Place.CITY, f, dev), SmartPresets.chosenFor(dev, SmartPresets.Place.OPEN_WORLD),
-            SmartPresets.chosenFor(dev, SmartPresets.Place.CITY), SmartGraphicsMenu.limited(f, dev),
-            oneRow = SmartPresets.rows(dev).size == 1, notice = SmartGraphicsMenu.profileNotice(live))
+        val d = live ?: SmartGraphicsMenu.doc
+        return PerformanceTileModel.Sg(d, live = live != null, refusal = SmartGraphicsMenu.refusalNow(now), frames = f,
+            ow = SmartGraphicsMenu.row(SmartPresets.Place.OPEN_WORLD, f, dev), city = SmartGraphicsMenu.row(SmartPresets.Place.CITY, f, dev),
+            owStep = SmartPresets.chosenFor(dev, SmartPresets.Place.OPEN_WORLD), cityStep = SmartPresets.chosenFor(dev, SmartPresets.Place.CITY),
+            limited = SmartGraphicsMenu.limited(f, dev), oneRow = SmartPresets.rows(dev).size == 1, notice = SmartGraphicsMenu.profileNotice(live),
+            modeOn = if (d == null) null else SmartGraphicsMenu.modeShown(now))
     }
 
     /**
@@ -878,12 +878,12 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
             M.L_DEFERRED -> deferredOpen = !deferredOpen
             M.L_NOW -> if (IndoorSchedulerStep.armed) IndoorSchedulerStep.stopBuildNow() else IndoorSchedulerStep.buildNow(context)
             M.L_CODEC, M.L_RES, M.L_FPS, M.L_RATE, M.L_SOUND, M.L_TOOLS -> streamPress(line.key, k)
-            // Smart Graphics: the fourth page's taps to the add-on, which calls Smart Graphics' own functions (it writes the graphics)
+            // Smart Graphics: the fourth page's taps to the add-on, which calls Smart Graphics' own functions (it writes the graphics);
+            // fix/fsg-six-steps: the switch shows the press at once (SmartGraphicsMenu.modeShown)
             M.L_SG_MODE -> SmartGraphicsMenu.setMode(k == 0)
             // feat/fsg-presets: a step kept and sent (the add-on applies it at the next place change, never in a fight)
             M.L_SG_OW -> SmartGraphicsMenu.pick(SmartPresets.Place.OPEN_WORLD, k)
             M.L_SG_CITY -> SmartGraphicsMenu.pick(SmartPresets.Place.CITY, k)
-            M.L_SG_MEASURE -> SmartGraphicsMenu.measure(start = (SmartGraphicsMenu.fresh()?.measuring ?: 0) == 0)
             // feat/city-cpu: the leftover profile here back to Default, by Smart Graphics' own functions (the add-on; never in a fight)
             M.L_SG_DEFAULT -> SmartGraphicsMenu.useDefaultHere()
         }

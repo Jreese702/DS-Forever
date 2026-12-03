@@ -106,13 +106,6 @@ class SmartPresetsTest {
         assertEquals(Device.DUO, SmartPresets.device("Retroid", lite = false))
         assertEquals("unknown: the Duo's table", Device.DUO, SmartPresets.device("Samsung", lite = false))
         assertEquals(Device.DUO, SmartPresets.device(null, lite = false))
-        assertEquals("thor", SmartPresets.fileDevice("AYN", "AYN", false))
-        assertEquals("duo", SmartPresets.fileDevice("Retroid", "Retroid", false))
-        assertEquals("duo", SmartPresets.fileDevice("unknown", "RETROID", false))
-        assertEquals("other", SmartPresets.fileDevice("Samsung", "samsung", false))
-        assertEquals("other", SmartPresets.fileDevice("AYN", "AYN", true))
-        assertEquals("duo", SmartPresets.fileDevice("Moorechip", "Retroid", false, "Retroid Pocket Duo"))
-        assertEquals("duo", SmartPresets.fileDevice("Moorechip", "Moorechip", false, "Retroid Pocket Duo"))
     }
 
     @Test fun theRowsSteps() {
