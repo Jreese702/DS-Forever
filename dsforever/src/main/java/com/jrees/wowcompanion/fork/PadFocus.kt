@@ -97,8 +97,16 @@ object PadFocus {
      * a minute. Same layout rules as [decide]; the Thor is left as it was.
      */
     const val GAME_LOOK_MS = 120L
-    const val GAME_MAX_PER_MIN = 6
+    /** test 1565 (Stormwind 01:51): one move at the loss was not enough - the killed launcher's restart took the top AGAIN half a
+     *  second later (its resume), and the killer took DS Forever 0.26 s after that. So a loss opens a [GUARD_MS] guard: a move every
+     *  [GUARD_EVERY_MS] while the activity is still resumed (a move with the game's task already in front changes nothing), the rank
+     *  read every [RANK_FAST_MS]. Moves at least [MOVE_GAP_MS] apart, at most [GAME_MAX_PER_MIN] a minute */
+    const val GAME_MAX_PER_MIN = 40
     const val GAME_WINDOW_MS = 60_000L
+    const val GUARD_MS = 4_000L
+    const val GUARD_EVERY_MS = 300L
+    const val RANK_FAST_MS = 50L
+    const val MOVE_GAP_MS = 150L
 
     /** the in-game move is due now ([movesLastMinute] = moves in the last [GAME_WINDOW_MS]; [resumed] = the launcher's activity is
      *  still resumed: a Home press or the screen going off pauses it, and then nothing moves) */
@@ -130,6 +138,15 @@ object PadFocus {
     /** the rank watch's move is due ([adj] = /proc/self/oom_score_adj, null = unread) (pure) */
     fun decideRank(s: State, adj: Int?, resumed: Boolean, movesLastMinute: Int): Step =
         if (adj == null || adj <= RANK_TOP) Step.NONE else decideInGame(s.copy(topResumed = false), resumed, movesLastMinute)
+
+    /** inside a guard ([guardUntil], elapsed ms) a move is due every [GUARD_EVERY_MS] whatever the rank reads (the rank changes only
+     *  once the other app's activity is resumed - too late under pressure) (pure) */
+    fun decideGuard(s: State, nowMs: Long, guardUntil: Long, lastMoveAt: Long, resumed: Boolean, movesLastMinute: Int): Step =
+        if (nowMs >= guardUntil || nowMs - lastMoveAt < GUARD_EVERY_MS) Step.NONE
+        else decideInGame(s.copy(topResumed = false), resumed, movesLastMinute)
+
+    /** two moves at least [MOVE_GAP_MS] apart (pure) */
+    fun gapOk(nowMs: Long, lastMoveAt: Long): Boolean = nowMs - lastMoveAt >= MOVE_GAP_MS
 
     /** "gameOn 1 running 1 hidden 0 finishing 0 resumed 1 top 0 single 0 swap 0 display 0/2 presentation 1 shown 1 typing 0 own 0
      *  paused 0" - the inputs of a decision, for mem.txt (pure) */
