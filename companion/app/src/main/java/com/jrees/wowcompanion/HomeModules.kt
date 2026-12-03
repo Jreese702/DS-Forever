@@ -24,8 +24,11 @@ object HomeModules {
         Entry(EditStop.METER, "Damage meter", true, HomeLayout.ModSize.values().toList(), HomeLayout.ModId.METER),
     )
     fun of(s: EditStop): Entry? = ALL.firstOrNull { it.stop == s }
-    /** the picker's list: every module but the map (it never leaves Home); [party] = the party list is offered (QOL > Party mode) */
-    fun picker(party: Boolean): List<Entry> = ALL.filter { it.trashable && (party || it.stop != EditStop.PARTY) }
+    /** the picker's list: every module but the map (it never leaves Home); [party] = the party list is offered (QOL > Party mode).
+     *  HOME DOCKS (the user's pick 2026-12-03: "'+' is no longer needed to get Buffs; '+' lists it only while it's off Home"): with page
+     *  [l] given, the Buffs card only while the module is in the trash ([HomeLayout.buffsOff]) - on Home it is grabbed on the map card */
+    fun picker(party: Boolean, l: HomeLayout? = null): List<Entry> = ALL.filter { it.trashable && (party || it.stop != EditStop.PARTY) &&
+        (it.stop != EditStop.BUFFS || l == null || !onHome(EditStop.BUFFS, l)) }
 
     /** module [s] is on page [l] now */
     fun onHome(s: EditStop, l: HomeLayout): Boolean = when (s) {
@@ -34,7 +37,7 @@ object HomeModules {
         EditStop.PARTY -> !l.partyOff
         EditStop.QUEST -> l.card != HomeLayout.CardDock.OFF
         EditStop.CAST -> l.cast != HomeLayout.CastDock.OFF
-        EditStop.BUFFS -> l.mod(HomeLayout.ModId.BUFFS) != null
+        EditStop.BUFFS -> l.buffsDock != null            // (HOME DOCKS: on the map counts - it is Home's from the start)
         EditStop.METER -> l.mod(HomeLayout.ModId.METER) != null
         else -> false
     }
@@ -55,6 +58,9 @@ object HomeModules {
     }
     /** docked in the chat: one line across the chat's top (its height, the chat's lines start under it) */
     const val CHAT_LINE = 76f
+    /** HOME DOCKS: the quest card's least height at a late dock - its name row at Home's scale (UiKit's (CARD_PAD * 2 + CARD_TITLE) *
+     *  CARD_HOME_SCALE): a place with less room sends the card onto the map (HomeLayoutSolver.withCard) */
+    const val CARD_LEAST = 80f
     /** the Buffs module's inner margin (the icons inside the module's edge) */
     const val BUFFS_IN = 10f
 

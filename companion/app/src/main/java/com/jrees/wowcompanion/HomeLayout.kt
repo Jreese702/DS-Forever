@@ -109,6 +109,21 @@ data class HomeLayout(
     val chatOff: Boolean = false,
     /** the party list taken off Home (the trash; "+" puts it back): no party module on this tab's page, in a group too. A tab's own */
     val partyOff: Boolean = false,
+    /**
+     * HOME DOCKS (the user, 2026-12-03, after finding the Buffs module under Edit Home's "+": "I want it to be movable out of the map
+     * card, similar to the quest tracker"; the pick "Yes, one Buffs piece"): the small map's buff / debuff rows ARE the Buffs module now,
+     * and it starts ON THE MAP for everyone. On the map = no Buffs [Mod] in [mods] (so every saved record, a Classic one byte-identical,
+     * reads as on the map); dragged out = its [Mod] at a dock; taken to the trash = this flag (no [Mod], and the map draws no aura rows).
+     * Written only when true; an older build ignores it and shows the map's rows. A tab's own, as [chatOff]
+     */
+    val buffsOff: Boolean = false,
+    /**
+     * HOME DOCKS (the user, 2026-12-03: "I also want the quest tracker to have more flexibility to be able to move anywhere in the home
+     * widgets"; the pick "Sizes S / M / L" - S: title + next step, M: today's card, L: every objective): the quest card's size on this
+     * tab's page (Y on the card). M = today's (the tap's three steps); written only when it is not M ("csize"), so a Classic record's text
+     * is unchanged. A tab's own, as [card]
+     */
+    val cardSize: ModSize = ModSize.M,
 ) {
     /**
      * A FIGHT TAB'S OWN PLACES (edit tabs, 2026-11-24): the page's places (chat side and width, the quest card, the tap-to-cast bar and
@@ -118,11 +133,11 @@ data class HomeLayout(
     data class TabPlaces(val chatSide: Side = Side.LEFT, val chatShare: Share = Share.HALF, val card: CardDock = CardDock.ON_MAP,
                          val cast: CastDock = CastDock.OFF, val party: PartyDock = PartyDock.ABOVE_CHAT, val grow: Boolean = false,
                          val badges: List<String>? = null, val mods: List<Mod> = emptyList(), val chatOff: Boolean = false,
-                         val partyOff: Boolean = false) {
+                         val partyOff: Boolean = false, val buffsOff: Boolean = false, val cardSize: ModSize = ModSize.M) {
         companion object {
             /** [l]'s Out of combat places as a fight tab's (a fresh copy: no Grow, the badges as Settings has them) */
             fun of(l: HomeLayout): TabPlaces = TabPlaces(l.chatSide, l.chatShare, l.card, l.cast, l.party, mods = l.mods,
-                chatOff = l.chatOff, partyOff = l.partyOff)
+                chatOff = l.chatOff, partyOff = l.partyOff, buffsOff = l.buffsOff, cardSize = l.cardSize)
         }
     }
 
@@ -144,7 +159,8 @@ data class HomeLayout(
     /** [t]'s own values set to [o] (raw: nothing else pinned; [withTab] is the editor's way) */
     fun withOwn(t: HomeTab, o: Own): HomeLayout = when (t) {
         HomeTab.OUT -> copy(chatSide = o.places.chatSide, chatShare = o.places.chatShare, card = o.places.card, cast = o.places.cast,
-            party = o.places.party, mods = o.places.mods, chatOff = o.places.chatOff, partyOff = o.places.partyOff)
+            party = o.places.party, mods = o.places.mods, chatOff = o.places.chatOff, partyOff = o.places.partyOff,
+            buffsOff = o.places.buffsOff, cardSize = o.places.cardSize)
         HomeTab.COMBAT -> copy(combat = o.places, fight = o.fight ?: fight, fightCast = o.fightCast ?: fightCast)
         // "KEEP MY PICK" (the user's ruling, 2026-11-25): a Combat bars / Cast bar that still follows In combat (null) stays following
         // when [o] carries what it follows now (every road that writes the tab's places back reads it through [own]); anything else is
@@ -170,7 +186,7 @@ data class HomeLayout(
         val o = own(t)
         val p = o.places
         return copy(chatSide = p.chatSide, chatShare = p.chatShare, card = p.card, cast = p.cast, party = p.party, grow = p.grow,
-            mods = p.mods, chatOff = p.chatOff, partyOff = p.partyOff, fight = o.fight ?: fight, fightCast = o.fightCast ?: fightCast, partyBand = t == HomeTab.PARTY && o.fight == FightBand.GROW)
+            mods = p.mods, chatOff = p.chatOff, partyOff = p.partyOff, buffsOff = p.buffsOff, cardSize = p.cardSize, fight = o.fight ?: fight, fightCast = o.fightCast ?: fightCast, partyBand = t == HomeTab.PARTY && o.fight == FightBand.GROW)
     }
 
     /**
@@ -182,7 +198,7 @@ data class HomeLayout(
     fun withTab(t: HomeTab, page: HomeLayout): HomeLayout {
         val before = HomeTab.values().associateWith { own(it) }
         val mine = Own(TabPlaces(page.chatSide, page.chatShare, page.card, page.cast, page.party, page.grow && t != HomeTab.OUT,
-            (if (t == HomeTab.OUT) null else own(t).places.badges), page.mods, page.chatOff, page.partyOff),
+            (if (t == HomeTab.OUT) null else own(t).places.badges), page.mods, page.chatOff, page.partyOff, page.buffsOff, page.cardSize),
             if (t == HomeTab.OUT) null else page.fight, if (t == HomeTab.OUT) null else page.fightCast)
         // RULING B (2026-11-25, "Keep my pick here too"): the Party mode tab's places changed on that tab are its pick ([partyPicked])
         val picked = partyPicked || (t == HomeTab.PARTY && mine.places != before.getValue(HomeTab.PARTY).places)
@@ -228,7 +244,31 @@ data class HomeLayout(
     enum class PartySize { GROW, SAME }
     enum class Side { LEFT, RIGHT; fun other() = if (this == LEFT) RIGHT else LEFT }
     enum class Share(val num: Int, val den: Int) { THIRD(1, 3), HALF(1, 2), TWO_THIRDS(2, 3) }
-    enum class CardDock { ON_MAP, ABOVE_CHAT, OFF }
+    /**
+     * The quest card's dock. ON_MAP / ABOVE_CHAT / OFF are today's (their names are the record's words: an older build reads the new ones
+     * as On map, its default). HOME DOCKS (the user, 2026-12-03, "more flexibility to be able to move anywhere in the home widgets"; the
+     * picks, all of them: "Foot of any column", "Top of any column" - above the chat as today AND above the map -, "Inside the party
+     * column" - above or under the party list -, and On map / Off Home kept):
+     *  - [ABOVE_MAP]: the top of the map's column, the map under it (under a party list above the map: the list stays first);
+     *  - [FOOT_CHAT] / [FOOT_MAP]: the foot of that column, its part ending a gap over it;
+     *  - [ABOVE_PARTY] / [UNDER_PARTY]: right over / under the party list, in the list's column (they ride the list's dock; no list on
+     *    the page = the list's edge of its column). HomeLayoutSolver lays these five LAST (the new modules' way) and falls back to On map
+     *    where the place has no room ([HomeLayoutSolver.Result.card])
+     */
+    enum class CardDock {
+        ON_MAP, ABOVE_CHAT, OFF, ABOVE_MAP, FOOT_CHAT, FOOT_MAP, ABOVE_PARTY, UNDER_PARTY;
+        /** one of the five new docks the solver lays last (HomeLayoutSolver.withCard) */
+        val late: Boolean get() = this == ABOVE_MAP || this == FOOT_CHAT || this == FOOT_MAP || this == ABOVE_PARTY || this == UNDER_PARTY
+        /** rides the party list (its column is the list's) */
+        val inParty: Boolean get() = this == ABOVE_PARTY || this == UNDER_PARTY
+        /** the column it lies in on [l] (the party docks: the list's; Off: none) */
+        fun column(l: HomeLayout): HomeModule? = when (this) {
+            ON_MAP, ABOVE_MAP, FOOT_MAP -> HomeModule.MAP
+            ABOVE_CHAT, FOOT_CHAT -> HomeModule.CHAT
+            ABOVE_PARTY, UNDER_PARTY -> l.party.column
+            OFF -> null
+        }
+    }
     enum class CastDock {
         /** fix/cast-glow (the user on 1.0.44: "the tap to cast bar won't let me make it full sized on the top half of the screen? Only
          *  half?"): [ACROSS_TOP] = Across at the TOP (one bar over both columns, under the band); Across was the foot's alone */
@@ -297,12 +337,15 @@ data class HomeLayout(
         /** PR 627's damage meter (C_DamageMeter): the foot of the chat's or the map's column */
         METER(listOf(ModDock.FOOT_CHAT, ModDock.FOOT_MAP));
         /** the sizes dock [d] allows: a line in the party list or the chat is one line (S); a module of its own S / M / L */
-        fun sizes(d: ModDock): List<ModSize> = if (d == ModDock.IN_PARTY || d == ModDock.IN_CHAT) listOf(ModSize.S) else ModSize.values().toList()
+        fun sizes(d: ModDock): List<ModSize> = if (d == ModDock.IN_PARTY || d == ModDock.IN_CHAT || d == ModDock.ON_MAP) listOf(ModSize.S) else ModSize.values().toList()
     }
     enum class ModDock {
-        FOOT_CHAT, FOOT_MAP, IN_PARTY, IN_CHAT;
+        FOOT_CHAT, FOOT_MAP, IN_PARTY, IN_CHAT,
+        /** HOME DOCKS (2026-12-03): the Buffs module as the small map's rows (its home: "It starts ON THE MAP"). Never stored - a record
+         *  with no Buffs [Mod] has it there ([HomeLayout.buffsDock]); [HomeLayout.withMod] folds a Mod at this dock into that */
+        ON_MAP;
         /** the column it lies in (the party line: none - it rides the party list wherever that is) */
-        val column: HomeModule? get() = when (this) { FOOT_CHAT, IN_CHAT -> HomeModule.CHAT; FOOT_MAP -> HomeModule.MAP; IN_PARTY -> null }
+        val column: HomeModule? get() = when (this) { FOOT_CHAT, IN_CHAT -> HomeModule.CHAT; FOOT_MAP, ON_MAP -> HomeModule.MAP; IN_PARTY -> null }
         /** a module of its own (laid at its column's foot), not a line in another module */
         val own: Boolean get() = this == FOOT_CHAT || this == FOOT_MAP
         companion object {
@@ -313,8 +356,20 @@ data class HomeLayout(
 
     /** module [id] on this page, or null (Off Home) */
     fun mod(id: ModId): Mod? = mods.firstOrNull { it.id == id }
-    /** module [m] on the page (replacing that module's place), or [id]'s taken off ([m] null) */
-    fun withMod(id: ModId, m: Mod?): HomeLayout = copy(mods = mods.filter { it.id != id } + listOfNotNull(m))
+    /** module [m] on the page (replacing that module's place), or [id]'s taken off ([m] null). HOME DOCKS: the Buffs module at
+     *  [ModDock.ON_MAP] is no stored Mod (on the map = none), and any Buffs place clears [buffsOff]; [m] null for the Buffs module puts
+     *  it back ON THE MAP unless it is off Home ([withBuffsOff] takes it to the trash) */
+    fun withMod(id: ModId, m: Mod?): HomeLayout {
+        val keep = m?.takeIf { it.dock != ModDock.ON_MAP }
+        val r = copy(mods = mods.filter { it.id != id } + listOfNotNull(keep))
+        return if (id == ModId.BUFFS && m != null) r.copy(buffsOff = false) else r
+    }
+    /** HOME DOCKS: the Buffs module's dock on this page - its [Mod]'s, [ModDock.ON_MAP] with none, null = off Home ([buffsOff]) */
+    val buffsDock: ModDock? get() = mod(ModId.BUFFS)?.dock ?: if (buffsOff) null else ModDock.ON_MAP
+    /** the Buffs module's place as a [Mod] (on the map: one line, S), null = off Home */
+    val buffs: Mod? get() = mod(ModId.BUFFS) ?: if (buffsOff) null else Mod(ModId.BUFFS, ModDock.ON_MAP, ModSize.S)
+    /** the Buffs module to the trash ([off]: no aura rows anywhere) or back on the map */
+    fun withBuffsOff(off: Boolean): HomeLayout = copy(mods = mods.filter { it.id != ModId.BUFFS }, buffsOff = off)
     /** the damage meter's dock (its [Mod]'s; Under chat while it is Off Home - its box is laid only with the module on the page) */
     val meter: MeterDock get() = if (mod(ModId.METER)?.dock == ModDock.FOOT_MAP) MeterDock.UNDER_MAP else MeterDock.UNDER_CHAT
     /** the damage meter at the foot of [d]'s column (on the page: added at size M when it was off) */
@@ -375,7 +430,8 @@ data class HomeLayout(
             party = PartyDock.ABOVE_CHAT, extras = ClockBand.DEFAULT, fightCast = FightCast.BOTTOM, partyGrow = PartyGrow.FIGHTS,
             partySize = PartySize.GROW, grow = false, combat = tab(combat), partyTab = tab(partyTab), partyFight = null, partyCast = null,
             partyPicked = false,                                          // (ruling B: no pick after a reset - a tab equal to it follows)
-            mods = emptyList(), chatOff = false, partyOff = false)        // (HOME MODULES: the new modules Off Home, the chat and the list on)
+            mods = emptyList(), chatOff = false, partyOff = false,        // (HOME MODULES: the new modules Off Home, the chat and the list on)
+            buffsOff = false, cardSize = ModSize.M)                       // (HOME DOCKS: Buffs on the map, the card today's size)
             .canonical()
     }
 
@@ -415,6 +471,9 @@ object HomeLayoutJson {
         .also { o -> if (l.mods.isNotEmpty()) o.put("mods", org.json.JSONArray(l.mods.map { it.key })) }
         .also { o -> if (l.chatOff) o.put("chatOff", true) }
         .also { o -> if (l.partyOff) o.put("partyOff", true) }
+        // HOME DOCKS (2026-12-03): Buffs in the trash and the card's size only when they are not the default (Classic's text unchanged)
+        .also { o -> if (l.buffsOff) o.put("buffsOff", true) }
+        .also { o -> if (l.cardSize != HomeLayout.ModSize.M) o.put("csize", l.cardSize.name) }
         // feat/extras-polish: the extras' order only when it is not today's (a Classic record's text is unchanged)
         .also { o -> if (!ClockBand.isDefault(l.extras)) o.put("extras", org.json.JSONArray(ClockBand.order(l.extras))) }
         // the cast bar's screen in a Top-screen fight only when it is not the bottom's (a Classic record's text is unchanged)
@@ -448,6 +507,8 @@ object HomeLayoutJson {
             if (all || own.mods != base.mods) o.put(pre + "mods", org.json.JSONArray(own.mods.map { it.key }))
             if (all || own.chatOff != base.chatOff) o.put(pre + "chatOff", own.chatOff)
             if (all || own.partyOff != base.partyOff) o.put(pre + "partyOff", own.partyOff)
+            if (all || own.buffsOff != base.buffsOff) o.put(pre + "buffsOff", own.buffsOff)
+            if (all || own.cardSize != base.cardSize) o.put(pre + "csize", own.cardSize.name)
             if (full || own.grow) o.put(pre + "grow", own.grow)
             own.badges?.let { b -> o.put(pre + "badges", org.json.JSONArray(b)) } ?: run { if (full) o.put(pre + "badges", "") }
         }
@@ -486,6 +547,8 @@ object HomeLayoutJson {
                 mods = modsOf(o, "mods", d.mods),
                 chatOff = o.optBoolean("chatOff", d.chatOff),
                 partyOff = o.optBoolean("partyOff", d.partyOff),
+                buffsOff = o.optBoolean("buffsOff", d.buffsOff),
+                cardSize = en(HomeLayout.ModSize.values(), "csize", d.cardSize),
             ).let { base -> tabsOf(o, base) }
         } catch (e: Exception) { fallback }
     }
@@ -501,7 +564,8 @@ object HomeLayoutJson {
             return HomeLayout.TabPlaces(en(HomeLayout.Side.values(), pre + "chat", b.chatSide), en(HomeLayout.Share.values(), pre + "share", b.chatShare),
                 en(HomeLayout.CardDock.values(), pre + "card", b.card), en(HomeLayout.CastDock.values(), pre + "cast", b.cast),
                 en(HomeLayout.PartyDock.values(), pre + "party", b.party), o.optBoolean(pre + "grow", false), badges,
-                modsOf(o, pre + "mods", b.mods), o.optBoolean(pre + "chatOff", b.chatOff), o.optBoolean(pre + "partyOff", b.partyOff))
+                modsOf(o, pre + "mods", b.mods), o.optBoolean(pre + "chatOff", b.chatOff), o.optBoolean(pre + "partyOff", b.partyOff),
+                o.optBoolean(pre + "buffsOff", b.buffsOff), en(HomeLayout.ModSize.values(), pre + "csize", b.cardSize))
         }
         val pt = places("p.")
         return base.copy(combat = places("c."), partyTab = pt, partyPicked = pt != null && o.optBoolean("p.pick", false),

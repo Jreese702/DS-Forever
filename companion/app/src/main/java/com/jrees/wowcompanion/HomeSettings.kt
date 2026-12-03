@@ -941,5 +941,23 @@ enum class QuestCardSize(val word: String) {
             values().firstOrNull { it.name == name } ?: if (oldMin) LINE else FULL
         /** the menu's words, in this order (the K_FOLD row's index = the ordinal) */
         val WORDS: List<String> get() = values().map { it.word }
+
+        /**
+         * HOME DOCKS (the user's pick 2026-12-03, "Sizes S / M / L" - S: title + next step, M: today's card, L: every objective): the
+         * look the card has at the page's size [size] (HomeLayout.cardSize, Y in Edit Home) with the tap's fold [tapped] (this enum, the
+         * card's own tap). M = [tapped] as today; S = the one line (the tap folds it to the name and back); L = every objective (the tap
+         * folds it to the name and back, never through the one line). The tap still minimizes at every size
+         */
+        fun shown(size: HomeLayout.ModSize, tapped: QuestCardSize): QuestCardSize = when (size) {
+            HomeLayout.ModSize.S -> if (tapped == NAME) NAME else LINE
+            HomeLayout.ModSize.M -> tapped
+            HomeLayout.ModSize.L -> if (tapped == NAME) NAME else FULL
+        }
+        /** the card's tap at [size]: M steps today's three ([next]); S and L fold to the name and back to their own look */
+        fun tap(size: HomeLayout.ModSize, tapped: QuestCardSize): QuestCardSize = when (size) {
+            HomeLayout.ModSize.M -> tapped.next()
+            HomeLayout.ModSize.S -> if (shown(size, tapped) == NAME) LINE else NAME
+            HomeLayout.ModSize.L -> if (shown(size, tapped) == NAME) FULL else NAME
+        }
     }
 }

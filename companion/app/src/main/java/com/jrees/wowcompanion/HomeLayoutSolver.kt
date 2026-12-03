@@ -145,7 +145,9 @@ object HomeLayoutSolver {
             r = r.withMod(m.id, m.copy(dock = HomeLayout.ModDock.FOOT_CHAT, size = HomeLayout.ModSize.S)) }
         if (!r.chatOff) return r
         return r.copy(chatSide = HomeLayout.Side.RIGHT, party = r.party.withColumn(HomeModule.MAP),
-            card = if (r.card == HomeLayout.CardDock.ABOVE_CHAT) HomeLayout.CardDock.ON_MAP else r.card,
+            // (HOME DOCKS: a card at the chat's foot goes to the map's)
+            card = when (r.card) { HomeLayout.CardDock.ABOVE_CHAT -> HomeLayout.CardDock.ON_MAP
+                HomeLayout.CardDock.FOOT_CHAT -> HomeLayout.CardDock.FOOT_MAP; else -> r.card },
             cast = when (r.cast) {
                 HomeLayout.CastDock.UNDER_CHAT -> HomeLayout.CastDock.UNDER_MAP
                 HomeLayout.CastDock.ABOVE_CHAT -> HomeLayout.CastDock.ABOVE_MAP
@@ -331,6 +333,7 @@ object HomeLayoutSolver {
                 chat = chat.copy(t = cardBottom + g)
             }
             HomeLayout.CardDock.OFF -> {}
+            else -> {}                                    // (HOME DOCKS: the five new docks are laid last - withCard)
         }
         out[HomePart.CHAT] = chat
         out[HomePart.MAP] = map
@@ -392,7 +395,7 @@ object HomeLayoutSolver {
      */
     private fun withMods(l: HomeLayout, s: State, r0: Result): Result {
         if (s.full != null && !s.takeover) return r0
-        var r = r0
+        var r = withCard(l, s, r0)
         val buffs = l.mod(HomeLayout.ModId.BUFFS)
         if (buffs?.dock == HomeLayout.ModDock.IN_CHAT) r = chatLine(r, s)
         l.mod(HomeLayout.ModId.METER)?.let { m -> if (s.meter > 0f) r = foot(r, s, m.dock.column, HomePart.METER, s.meter, DamageMeter.ONE) }
@@ -400,6 +403,78 @@ object HomeLayoutSolver {
             HomeModules.buffsH(HomeLayout.ModSize.S))
         return r
     }
+    /**
+     * HOME DOCKS (the user, 2026-12-03: "I also want the quest tracker to have more flexibility to be able to move anywhere in the home
+     * widgets"; the picks "Foot of any column", "Top of any column", "Inside the party column"): the card's five new docks
+     * ([HomeLayout.CardDock.late]) laid FIRST of the late modules, the new modules' way - it takes room from ONE part (the chat's or the
+     * map's box as everything else left it) and never moves another part or fires a fallback:
+     *  - Above map: at the map's top (under a party list or a bar above the map: those stay first); the map starts a gap under it;
+     *  - Foot of a column: at that part's foot (over a foot party list or a foot bar), the part ending a gap over it;
+     *  - Above / Under the party list: right over / under the list in its column - the list slides down (a top list) or up (a foot list)
+     *    by the card's height and a gap, the column's part gives that room. A FULL-WIDTH list (Party mode on, [wideParty]) cannot let a
+     *    one-column card in over or under it: the card lies on the list's column side - under a top list, over a foot list. No list on
+     *    the page (none laid, or the list off Home): the list's edge of its column (its top or its foot).
+     * The card keeps its height ([State.cardH]) where the part has it over its minimum ([HomeLayoutRules.MAP_MIN] for the map,
+     * [HomeLayoutRules.CHAT_HARD_MIN] for the chat - the floor today's Above chat card already lives with); short of that it shrinks to
+     * what is there down to its name row ([HomeModules.CARD_LEAST]; the card's look follows its box). NO ROOM even for that: the card
+     * goes ON THE MAP (as F1 sends an Above chat card there) and [Result.card] says so
+     */
+    private fun withCard(l: HomeLayout, s: State, r: Result): Result {
+        val d = r.card
+        if (!d.late || !s.card || s.cardH <= 0f) return r
+        val g = s.gap
+        val out = LinkedHashMap(r.boxes)
+        val pb = out[HomePart.PARTY]
+        val wide = pb != null && r.partyWide
+        val col = d.column(l) ?: return r
+        val part = if (col == HomeModule.MAP) HomePart.MAP else HomePart.CHAT
+        val c = out[part] ?: return onMap(l, s, r)
+        val keep = if (part == HomePart.MAP) HomeLayoutRules.MAP_MIN else HomeLayoutRules.CHAT_HARD_MIN
+        val least = minOf(s.cardH, HomeModules.CARD_LEAST)
+        val ch = meterH(s.cardH, c.h, g, keep, least)
+        if (ch <= 0f) return onMap(l, s, r)
+        fun setPart(b: HomeLayoutSolver.Box) {
+            out[part] = b
+            if (part == HomePart.MAP) out[HomePart.AURAS] = b
+        }
+        // where it goes in the part: its top, its foot, or around the list
+        val top: Boolean = when (d) {
+            HomeLayout.CardDock.ABOVE_MAP -> true
+            HomeLayout.CardDock.FOOT_CHAT, HomeLayout.CardDock.FOOT_MAP -> false
+            else -> l.party.top               // around the list: the list's edge (a full-width list: the column side of it; no list too)
+        }
+        val listHere = pb != null && !wide && d.inParty
+        if (listHere && l.party.top && d == HomeLayout.CardDock.ABOVE_PARTY) {
+            // over a top list: the card at the list's top, the list down by the card and a gap, the part's top with it
+            out[HomePart.QUESTS] = Box(c.l, pb!!.t, c.r, pb.t + ch)
+            out[HomePart.PARTY] = pb.copy(t = pb.t + ch + g, b = pb.b + ch + g)
+            setPart(c.copy(t = c.t + ch + g))
+        } else if (listHere && !l.party.top && d == HomeLayout.CardDock.UNDER_PARTY) {
+            // under a foot list: the card at the list's foot, the list up by the card and a gap, the part's foot with it
+            out[HomePart.QUESTS] = Box(c.l, pb!!.b - ch, c.r, pb.b)
+            out[HomePart.PARTY] = pb.copy(t = pb.t - ch - g, b = pb.b - ch - g)
+            setPart(c.copy(b = c.b - ch - g))
+        } else if (top) {
+            out[HomePart.QUESTS] = Box(c.l, c.t, c.r, c.t + ch)
+            setPart(c.copy(t = c.t + ch + g))
+        } else {
+            out[HomePart.QUESTS] = Box(c.l, c.b - ch, c.r, c.b)
+            setPart(c.copy(b = c.b - ch - g))
+        }
+        return r.copy(boxes = out)
+    }
+    /** the card's fallback ([withCard]): ON THE MAP as an On map card lies (under the zone band, ending at the map's foot); none while
+     *  the buff list is open over the map (b128) */
+    private fun onMap(l: HomeLayout, s: State, r: Result): Result {
+        val out = LinkedHashMap(r.boxes)
+        val map = out[HomePart.MAP] ?: return r.copy(card = HomeLayout.CardDock.ON_MAP)
+        if (!s.auraOpen) {
+            val qTop = map.t + HomeView.ZONE_BAND_BOTTOM + 4f
+            out[HomePart.QUESTS] = Box(map.l + 8f, qTop, map.r - 8f, maxOf(qTop + 1f, minOf(qTop + s.cardH, map.b)))
+        }
+        return r.copy(boxes = out, card = HomeLayout.CardDock.ON_MAP)
+    }
+
     /** the module [part] [want] high (at least [least], else none) at the foot of [col]'s part ([withMods]) */
     private fun foot(r: Result, s: State, col: HomeModule?, part: HomePart, want: Float, least: Float): Result {
         val colPart = if (col == HomeModule.MAP) HomePart.MAP else HomePart.CHAT
@@ -657,15 +732,19 @@ object HomeLayoutRules {
     /** every PAGE the editor can make (SPEC section 2: 2 sides x 3 widths x 3 card docks x 7 bar docks x 2 rests x 3 fight modes; the 7
      *  docks count Above chat / Above map; after 1518 x the party list's 4 docks; edit tabs, 2026-11-24: the S / M / L sizes gone, x the
      *  fight tabs' Slots Grow / Same size = 6,048. A tab's page is one of these: HomeLayout.forTab) */
-    fun all(): List<HomeLayout> {
+    fun all(cards: List<HomeLayout.CardDock> = CLASSIC_CARDS): List<HomeLayout> {
         val out = ArrayList<HomeLayout>(6912)                // (fix/cast-glow: x 8 bar docks, Across at the top)
-        for (side in HomeLayout.Side.values()) for (share in HomeLayout.Share.values()) for (card in HomeLayout.CardDock.values())
+        for (side in HomeLayout.Side.values()) for (share in HomeLayout.Share.values()) for (card in cards)
             for (cast in HomeLayout.CastDock.values()) for (grow in listOf(false, true)) for (rest in HomeRest.values())
                 for (fight in HomeLayout.FightBand.values()) for (party in HomeLayout.PartyDock.values())
                     out += HomeLayout(chatSide = side, chatShare = share, card = card, cast = cast, grow = grow, rest = rest, fight = fight,
                         party = party)
         return out
     }
+
+    /** the card's three docks before HOME DOCKS ([all]'s default: the pages the older suites pin); the five new ones are laid last
+     *  (HomeLayoutSolver.withCard) and HomeDocksTest walks them over every page */
+    val CLASSIC_CARDS = listOf(HomeLayout.CardDock.ON_MAP, HomeLayout.CardDock.ABOVE_CHAT, HomeLayout.CardDock.OFF)
 
     /** what this build can show (TOP: the band slides above the page in a fight, [HomeLayoutSolver.away]);
      *  Split's second half ships with phase 2's edit mode ([SPLIT_SHIPS]; P1 laid SPLIT as one bar across) */
