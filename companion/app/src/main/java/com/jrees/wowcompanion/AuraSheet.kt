@@ -7,7 +7,9 @@ package com.jrees.wowcompanion
  *  - ONE view of both: the Debuffs first (red), then the Buffs;
  *  - GROUPED BY KIND: the debuffs by the game's dispel type (Magic / Poison / Curse / Disease, each in the game's colour; anything else
  *    under "Other debuffs"), the buffs as yours / from others / weapon enchants / food & flasks;
- *  - each row a big icon, the name, the stacks and a TIME-LEFT BAR that drains, the time as text, "No limit" for a permanent aura.
+ *  - each aura a big icon, the name, the stacks and a TIME-LEFT BAR that drains, the time as text, "No limit" for a permanent aura;
+ *  - since the user's follow-up the same day ("I do want to be able to see them all at once"; the pick "the icon grid on top with
+ *    details below"): every aura an icon in a grid across the sheet's top ([grid]), the chosen one's details under it.
  *
  * Every field comes from the Character add-on's `auras` document (Auras.lua): [HomeAura.mine] is the game's isFromPlayerOrPlayerPet and
  * [HomeAura.kind] the add-on's food / flask tag (a10). An older add-on sends neither: its buffs fall under "Other buffs" (never guessed
@@ -29,19 +31,6 @@ object AuraSheet {
         UNKNOWN("Other buffs", false),
     }
 
-    /** the list's lines, top to bottom: a section's title, a group's heading, an aura's row ([h] = its height in px) */
-    sealed class Line(val h: Float) {
-        class Title(val debuff: Boolean, val count: Int) : Line(TITLE_H)
-        class Head(val group: Group, val count: Int) : Line(HEAD_H)
-        class Row(val aura: HomeAura, val group: Group) : Line(ROW_H) {
-            val debuff get() = group.debuff
-        }
-    }
-
-    const val TITLE_H = 58f
-    const val HEAD_H = 44f
-    const val ROW_H = 104f
-
     /** the group an aura falls in (the order of the checks is the user's: an enchant is an enchant, food and flasks before whose) */
     fun groupOf(a: HomeAura, debuff: Boolean): Group = if (debuff) when (a.dispel) {
         "Magic" -> Group.MAGIC
@@ -57,61 +46,119 @@ object AuraSheet {
         else -> Group.UNKNOWN
     }
 
-    /** the sheet's lines: the Debuffs' title and groups first, then the Buffs'; a section with no aura has no lines; within a group
-     *  the game's own order */
-    fun lines(buffs: List<HomeAura>, debuffs: List<HomeAura>): List<Line> {
-        val out = ArrayList<Line>()
+    /** one aura on the sheet and the group it falls in */
+    class Entry(val aura: HomeAura, val group: Group) {
+        val debuff get() = group.debuff
+    }
+
+    /** every aura in the sheet's order: the Debuffs' groups first, then the Buffs'; within a group the game's own order */
+    fun entries(buffs: List<HomeAura>, debuffs: List<HomeAura>): List<Entry> {
+        val out = ArrayList<Entry>()
         for ((debuff, list) in listOf(true to debuffs, false to buffs)) {
-            if (list.isEmpty()) continue
-            out.add(Line.Title(debuff, list.size))
             val by = list.groupBy { groupOf(it, debuff) }
-            for (g in Group.values()) {
-                val auras = by[g] ?: continue
-                out.add(Line.Head(g, auras.size))
-                for (a in auras) out.add(Line.Row(a, g))
-            }
+            for (g in Group.values()) by[g]?.forEach { out.add(Entry(it, g)) }
         }
         return out
     }
 
-    /** the aura rows alone, in the order the controller's cursor walks them (both sections, the debuffs first) */
-    fun rows(lines: List<Line>): List<Line.Row> = lines.filterIsInstance<Line.Row>()
-
-    /** the cursor one row up ([dir] < 0) or down: it never wraps, and crosses from the debuffs into the buffs; [cur] gone = the first */
-    fun step(lines: List<Line>, cur: Int?, dir: Int): Int? {
-        val r = rows(lines)
-        if (r.isEmpty()) return null
-        val i = r.indexOfFirst { it.aura.id == cur }
-        if (i < 0) return r.first().aura.id
-        return r[(i + dir.coerceIn(-1, 1)).coerceIn(0, r.size - 1)].aura.id
+    /**
+     * THE ICON GRID (the user, 2026-12-03: "when opening it I do want to be able to see them all at once. maybe a list at the top that I
+     * can cursor through and then the name just shows with the description"; the pick "go with A, the icon grid on top with details
+     * below"): every aura an icon [size] px square at ([x], [y]) (the grid's px, 0 = its top left), its time under it in a band [TIME_H]
+     * tall; [row] = its line of icons
+     */
+    class Cell(val entry: Entry, val x: Float, val y: Float, val size: Float, val row: Int) {
+        val id get() = entry.aura.id
+        val cx get() = x + size / 2f
+    }
+    /** a group's small coloured label, its left at [x] over the group's first icon, in the label band of [row] (its top [y]) */
+    class Label(val group: Group, val x: Float, val y: Float, val row: Int)
+    /** the laid grid: its icons in the cursor's order, the groups' labels, the icon size used, its whole height and its rows' tops */
+    class Grid(val cells: List<Cell>, val labels: List<Label>, val size: Float, val height: Float, val rowTops: List<Float>) {
+        fun cell(id: Int?): Cell? = cells.firstOrNull { it.id == id }
+        /** a row's height: its label band, its icons and their time band */
+        val rowH get() = LABEL_H + size + TIME_H
     }
 
-    /** the row's top in the list (0 = the list's top, before any scroll); -1 = not in it */
-    fun topOf(lines: List<Line>, id: Int?): Float {
-        var y = 0f
-        for (l in lines) {
-            if (l is Line.Row && l.aura.id == id) return y
-            y += l.h
+    /** the icon sizes the grid tries, largest first: a sheet with more auras than fit steps down before the grid scrolls */
+    val SIZES = listOf(64f, 52f, 44f)
+    const val LABEL_H = 26f
+    const val TIME_H = 24f
+    const val ROW_GAP = 6f
+    /** the space between two icons of a group (at least [MIN_PITCH] from one icon's left to the next: room for its time) */
+    const val CELL_GAP = 12f
+    const val MIN_PITCH = 58f
+    /** the space between two groups on one row */
+    const val GROUP_GAP = 30f
+
+    /** one icon's left to the next one's */
+    fun pitch(size: Float): Float = maxOf(size + CELL_GAP, MIN_PITCH)
+
+    /**
+     * the grid [width] px wide at icon [size]: the groups flow inline, a gap between them, each one's label over its first icon (a group
+     * whose label or first icon does not fit the rest of a row starts the next row; a long group wraps). [labelW] = a label's width in px
+     */
+    fun layout(entries: List<Entry>, width: Float, size: Float, labelW: (Group) -> Float): Grid {
+        val cells = ArrayList<Cell>(); val labels = ArrayList<Label>(); val tops = ArrayList<Float>()
+        if (entries.isEmpty()) return Grid(cells, labels, size, 0f, tops)
+        val rowH = LABEL_H + size + TIME_H
+        val pitch = pitch(size)
+        var row = 0; var x = 0f
+        fun top(r: Int) = r * (rowH + ROW_GAP)
+        tops.add(0f)
+        fun newRow() { row++; x = 0f; tops.add(top(row)) }
+        var i = 0
+        while (i < entries.size) {
+            val g = entries[i].group
+            val lw = labelW(g)
+            if (x > 0f && x + maxOf(lw, size) > width) newRow()
+            val labelEnd = x + lw
+            val labelRow = row
+            labels.add(Label(g, x, top(row), row))
+            while (i < entries.size && entries[i].group == g) {
+                if (x > 0f && x + size > width) newRow()
+                cells.add(Cell(entries[i], x, top(row) + LABEL_H, size, row))
+                x += pitch
+                i++
+            }
+            // the next group after a gap (never under this one's label)
+            val end = x - pitch + maxOf(size, MIN_PITCH - CELL_GAP)
+            x = (if (row == labelRow) maxOf(end, labelEnd) else end) + GROUP_GAP
         }
-        return -1f
+        return Grid(cells, labels, size, top(row) + rowH, tops)
     }
 
-    /** the whole list's height */
-    fun height(lines: List<Line>): Float = lines.sumOf { it.h.toDouble() }.toFloat()
+    /** the grid at the largest icon size whose height fits [maxH] (the smallest when none does: then it scrolls) */
+    fun grid(entries: List<Entry>, width: Float, maxH: Float, labelW: (Group) -> Float): Grid {
+        for (s in SIZES) { val g = layout(entries, width, s, labelW); if (g.height <= maxH) return g }
+        return layout(entries, width, SIZES.last(), labelW)
+    }
 
-    /** the scroll that keeps row [id] whole in a list [visible] px high, from [scroll]; the row's group heading comes into view with
-     *  the group's first row (so the kind always shows above the cursor) */
-    fun keepInView(lines: List<Line>, id: Int?, scroll: Float, visible: Float): Float {
-        val top = topOf(lines, id)
-        if (top < 0f) return scroll
-        val i = lines.indexOfFirst { it is Line.Row && it.aura.id == id }
-        var lead = 0f
-        var k = i - 1
-        while (k >= 0 && lines[k] !is Line.Row) { lead += lines[k].h; k-- }
-        val max = maxOf(0f, height(lines) - visible)
+    /**
+     * THE PAD IN THE GRID: [dx] -1 / +1 = the icon before / after the cursor's in the grid's order (along its row, on across a row's end
+     * and the groups); [dy] -1 / +1 = the icon in the row above / below nearest the cursor's centre. Null = there is none that way (Down
+     * from the last row: the details pane takes the cursor). A cursor on a gone aura (or none) = the first icon
+     */
+    fun move(g: Grid, cur: Int?, dx: Int, dy: Int): Int? {
+        if (g.cells.isEmpty()) return null
+        val i = g.cells.indexOfFirst { it.id == cur }
+        if (i < 0) return g.cells.first().id
+        val c = g.cells[i]
+        if (dx != 0) return g.cells.getOrNull(i + dx.coerceIn(-1, 1))?.id
+        if (dy == 0) return c.id
+        val to = c.row + dy.coerceIn(-1, 1)
+        return g.cells.filter { it.row == to }.minByOrNull { kotlin.math.abs(it.cx - c.cx) }?.id
+    }
+
+    /** the scroll that keeps [id]'s row whole (its label band too) in a grid box [visible] px tall, from [scroll] (the rare scroll) */
+    fun keepInView(g: Grid, id: Int?, scroll: Float, visible: Float): Float {
+        val c = g.cell(id) ?: return scroll
+        val top = g.rowTops[c.row]
+        val bottom = top + g.rowH
+        val max = maxOf(0f, g.height - visible)
         val s = when {
-            top - lead < scroll -> top - lead
-            top + ROW_H > scroll + visible -> top + ROW_H - visible
+            top < scroll -> top
+            bottom > scroll + visible -> bottom - visible
             else -> scroll
         }
         return s.coerceIn(0f, max)
@@ -139,7 +186,7 @@ object AuraSheet {
         return (left / a.duration).toFloat().coerceIn(0f, 1f)
     }
 
-    /** the side pane's line under the name: what kind of aura it is */
+    /** the details' line under the name: what kind of aura it is */
     fun kindWord(a: HomeAura, debuff: Boolean): String = when (groupOf(a, debuff)) {
         Group.MAGIC -> "Magic debuff"
         Group.POISON -> "Poison debuff"
@@ -153,7 +200,7 @@ object AuraSheet {
         Group.UNKNOWN -> "Buff"
     }
 
-    /** the side pane's text: the game's whole tooltip, never cut (the pane scrolls); a word in its place when there is none */
+    /** the details' text: the game's whole tooltip, never cut (the details scroll); a word in its place when there is none */
     fun tipText(a: HomeAura, debuff: Boolean, greyed: Boolean): String = when {
         a.tip.isNotEmpty() -> a.tip.joinToString("\n")
         greyed -> "Hidden by the game in combat"

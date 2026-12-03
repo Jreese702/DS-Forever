@@ -5732,7 +5732,8 @@ class HomeView(
         /** the cursor on the chosen aura, else the first row of the sheet (the debuffs' first), which becomes the chosen one (the
          *  highlight follows the cursor) */
         private fun resetCursor() {
-            cur = sel?.takeIf { id -> AuraSheet.rows(sheetLines()).any { it.aura.id == id } } ?: AuraSheet.rows(sheetLines()).firstOrNull()?.aura?.id
+            val all = sheetEntries()
+            cur = sel?.takeIf { id -> all.any { it.aura.id == id } } ?: all.firstOrNull()?.aura?.id
             sel = cur
         }
 
@@ -5742,8 +5743,8 @@ class HomeView(
             castView.quietPresses = false
         }
 
-        /** the sheet's lines: the debuffs' groups, then the buffs' ([AuraSheet.lines]) */
-        private fun sheetLines(): List<AuraSheet.Line> = AuraSheet.lines(auras.shownBuffs, auras.shownDebuffs)
+        /** the sheet's auras: the debuffs' groups, then the buffs' ([AuraSheet.entries]) */
+        private fun sheetEntries(): List<AuraSheet.Entry> = AuraSheet.entries(auras.shownBuffs, auras.shownDebuffs)
 
         /** the preview harness only: draw the list as if the controller held it (no taps: the preview has no game) */
         fun previewPad() { padHeld = true; if (cur == null) resetCursor(); invalidate() }
@@ -5771,25 +5772,31 @@ class HomeView(
             padN = n
             if (open == null) return
             padHeld = true
-            val lines = sheetLines()
-            // AURA SHEET (the user's pick 2026-12-03): up / down walk every row of both sections (the debuffs, then the buffs); Right goes
-            // into the side pane (its Remove, up / down scroll a long tooltip), Left back to the rows; A = Remove from either; B closes
+            val g = sheetGrid
+            // THE ICON GRID (the user's pick 2026-12-03, "the icon grid on top with details below"): the four directions walk the grid
+            // (Left / Right along it, Up / Down the nearest icon of the row above / below) and the details follow the cursor; Down from the
+            // last row goes into the details (their gold box: up / down scroll the text, Up at its top or B back to the grid); A = Remove
+            // from either; B in the grid closes the sheet
+            fun to(id: Int?) { if (id != null) { cur = id; sel = id; tipScroll = 0f } }
             when (msg.optString("k")) {
-                "PADDUP" -> if (paneFocus) tipBy(-TIP_STEP) else { cur = AuraSheet.step(lines, cur, -1); sel = cur; tipScroll = 0f }
-                "PADDDOWN" -> if (paneFocus) tipBy(TIP_STEP) else { cur = AuraSheet.step(lines, cur, +1); sel = cur; tipScroll = 0f }
-                "PADDRIGHT" -> if (sel != null) paneFocus = true
-                "PADDLEFT" -> paneFocus = false
-                // A = Remove the chosen aura; a debuff or a weapon enchant says why not (the side pane shows the same)
+                "PADDUP" -> if (paneFocus) { if (tipScroll > 0f) tipBy(-TIP_STEP) else paneFocus = false } else to(g?.let { AuraSheet.move(it, cur, 0, -1) })
+                "PADDDOWN" -> if (paneFocus) tipBy(TIP_STEP) else {
+                    val id = g?.let { AuraSheet.move(it, cur, 0, 1) }
+                    if (id != null) to(id) else if (sel != null) paneFocus = true
+                }
+                "PADDLEFT" -> if (!paneFocus) to(g?.let { AuraSheet.move(it, cur, -1, 0) })
+                "PADDRIGHT" -> if (!paneFocus) to(g?.let { AuraSheet.move(it, cur, 1, 0) })
+                // A = Remove the chosen aura; a debuff or a weapon enchant says why not (the details show the same)
                 "PAD1" -> sel?.let { id -> if (removable(id)) remove(id)
                     else note(if (auras.shownDebuffs.any { it.id == id }) "Debuffs cannot be removed" else "A weapon enchant cannot be removed here") }
-                "PAD2" -> close()
+                "PAD2" -> if (paneFocus) paneFocus = false else close()
             }
             keepInView()
             invalidate()
         }
 
-        /** the list scrolls so the cursor's row (and its group's heading, at a group's first row) stays whole in view */
-        private fun keepInView() { scroll = AuraSheet.keepInView(sheetLines(), cur ?: sel, scroll, listVisible) }
+        /** the grid (when it has more rows than its box: rare) scrolls so the cursor's row stays whole in view */
+        private fun keepInView() { sheetGrid?.let { scroll = AuraSheet.keepInView(it, cur ?: sel, scroll, listVisible) } }
 
         /** the side pane's tooltip scrolled by [dy] px (the pad's up / down while the cursor is in the pane) */
         private fun tipBy(dy: Float) { tipScroll = (tipScroll + dy).coerceIn(0f, tipMax) }
@@ -5804,7 +5811,7 @@ class HomeView(
         private val panel = RectF(); private val removeBox = RectF()
         // AURA SHEET: its list's and side pane's boxes (the sheet view's px), the Close button, the cursor in the side pane, the scrolls
         private val listBox = RectF(); private val paneBox = RectF(); private val closeBox = RectF(); private val tipBox = RectF()
-        /** the controller's cursor is in the side pane (on its Remove; up / down scroll the tooltip) */
+        /** the controller's cursor is in the details (their gold box; up / down scroll the tooltip, A = Remove) */
         var paneFocus = false; private set
         private var tipScroll = 0f; private var tipMax = 0f
         private var listVisible = 600f
@@ -5825,18 +5832,13 @@ class HomeView(
             open = debuff
             resetCursor()
             paneFocus = false; tipScroll = 0f; scroll = 0f
-            scrollToChosen()
+            // (the grid shows every aura at once: the one opened on is simply the chosen one; the rare scrolling grid brings its row in
+            // at the next draw)
+            sheetGrid = null
             invalidate()
         }
 
-        /** a sheet just opened: from the top when the chosen row shows there, else its group's heading at the top (never its foot) */
-        private fun scrollToChosen() {
-            val lines = sheetLines()
-            scroll = if (AuraSheet.keepInView(lines, cur ?: sel, 0f, listVisible) == 0f) 0f
-                else AuraSheet.keepInView(lines, cur ?: sel, Float.MAX_VALUE, listVisible)
-        }
-
-        /** the preview harness: the controller's cursor into the side pane (its Remove) */
+        /** the preview harness: the controller's cursor into the details */
         fun previewPane() { previewPad(); if (sel != null) paneFocus = true; invalidate() }
 
         override fun invalidate() {
@@ -6185,7 +6187,13 @@ class HomeView(
         // text ("No limit" for a permanent aura); the tooltip never cut off (the pane scrolls). Kept from the old list: Remove for a
         // removable buff (the A inside the button, no gold box), the greyed "Before the fight" state, B closes it, the pad's cursor,
         // the open map's A onto an aura. This pane holds the state; [AuraSheetView] is the sheet's place over the page.
+        // THE ICON GRID (the user's follow-up the same day: "when opening it I do want to be able to see them all at once. maybe a list
+        // at the top that I can cursor through and then the name just shows with the description"; the pick "go with A, the icon grid
+        // on top with details below"): every aura an icon with its time under it across the sheet's top (AuraSheet.grid: the groups
+        // inline under their small coloured labels, a smaller icon before it would scroll), the chosen aura's details under it.
         private val sheetRows = ArrayList<Pair<RectF, Int>>()
+        /** the grid as last laid (the pad walks it); null = lay it again and bring the chosen icon's row into view (a sheet opening) */
+        private var sheetGrid: AuraSheet.Grid? = null
         private var sheetDownY = 0f; private var sheetDrag = 0; private var sheetStart = 0f; private var sheetMoved = false
         private val pSheet = Paint(Paint.ANTI_ALIAS_FLAG)
         private val tipPaint by themed { TextPaint(UiKit.bodyPaint(26f, Theme.text)) }
@@ -6210,8 +6218,8 @@ class HomeView(
             else -> Theme.textDim
         }
 
-        /** the whole sheet in the sheet view's px ([w] x [h]): its header (the title, "Before the fight", Close), the list at the left,
-         *  the side pane at the right */
+        /** the whole sheet in the sheet view's px ([w] x [h]): its header (the title, "Before the fight", Close), the icon grid across
+         *  the top, the chosen aura's details under it */
         fun drawSheet(c: Canvas, w: Float, h: Float) {
             val now = System.currentTimeMillis()
             sheetRows.clear(); removeBox.setEmpty(); closeBox.setEmpty(); listBox.setEmpty(); paneBox.setEmpty(); tipBox.setEmpty()
@@ -6229,95 +6237,78 @@ class HomeView(
                 c.drawText(Tr.t("Before the fight"), closeBox.left - 20f, inner.top + 46f, pn)
             }
             UiKit.divider(c, inner.left + 8f, inner.top + SHEET_HEAD, inner.right - 8f, inner.top + SHEET_HEAD)
-            val bodyTop = inner.top + SHEET_HEAD + 6f
-            val listW = (inner.width() * SHEET_LIST_SHARE).coerceAtLeast(minOf(inner.width() * 0.7f, 360f))
-            listBox.set(inner.left, bodyTop, inner.left + listW, inner.bottom)
-            paneBox.set(listBox.right + 14f, bodyTop, inner.right, inner.bottom)
-            UiKit.divider(c, listBox.right + 6f, bodyTop + 6f, listBox.right + 6f, inner.bottom - 6f)
-            val lines = sheetLines()
-            val rowsAll = AuraSheet.rows(lines)
-            if (sel != null && rowsAll.none { it.aura.id == sel }) { sel = null; paneFocus = false; tipScroll = 0f }
-            if (cur != null && rowsAll.none { it.aura.id == cur }) cur = sel
-            sheetList(c, lines, rowsAll, greyed, now)
-            sheetPane(c, rowsAll.firstOrNull { it.aura.id == sel }, greyed, now)
+            val bodyTop = inner.top + SHEET_HEAD + 8f
+            val all = sheetEntries()
+            if (sel != null && all.none { it.aura.id == sel }) { sel = null; paneFocus = false; tipScroll = 0f }
+            if (cur != null && all.none { it.aura.id == cur }) cur = sel
+            // the grid: the largest icons that show every aura in at most [SHEET_GRID_SHARE] of the body (the rest: the details)
+            val gx0 = inner.left + SHEET_GRID_PAD; val gx1 = inner.right - SHEET_GRID_PAD - SHEET_SCROLL_W
+            val maxGrid = (inner.bottom - bodyTop) * SHEET_GRID_SHARE
+            val opening = sheetGrid == null
+            val g = AuraSheet.grid(all, gx1 - gx0, maxGrid) { grp -> labelPaint.measureText(Tr.t(grp.word)) }
+            sheetGrid = g
+            listBox.set(inner.left, bodyTop, inner.right, bodyTop + minOf(g.height, maxGrid) + 6f)
+            listVisible = listBox.height() - 6f
+            if (opening) { scroll = 0f; scroll = AuraSheet.keepInView(g, sel, 0f, listVisible) }
+            paneBox.set(inner.left + 8f, listBox.bottom + 12f, inner.right - 8f, inner.bottom)
+            UiKit.divider(c, inner.left + 8f, listBox.bottom + 4f, inner.right - 8f, listBox.bottom + 4f)
+            sheetGridDraw(c, g, gx0, greyed, now)
+            sheetPane(c, all.firstOrNull { it.aura.id == sel }, greyed, now)
             val n = noteText
             if (n != null && now < noteUntil) {
                 val p = UiKit.bodyPaint(24f, Theme.warn)
-                val band = RectF(listBox.left + 6f, listBox.bottom - 52f, listBox.right - 6f, listBox.bottom - 4f)
+                val band = RectF(paneBox.left + 6f, paneBox.bottom - 52f, paneBox.right - REMOVE_W - 40f, paneBox.bottom - 4f)
                 pSheet.style = Paint.Style.FILL; pSheet.color = Color.argb(240, 9, 8, 8); c.drawRect(band, pSheet)
                 c.drawText(TextUtils.ellipsize(Tr.t(n), p, band.width() - 24f, TextUtils.TruncateAt.END).toString(), band.left + 12f, band.bottom - 16f, p)
                 auraSheet.postInvalidateDelayed(NOTE_MS)
             } else noteText = null
-            if (rowsAll.any { it.aura.left != null }) auraSheet.postInvalidateDelayed(1000L)        // the times and bars count down
+            if (all.any { it.aura.left != null }) auraSheet.postInvalidateDelayed(1000L)        // the times and bars count down
         }
 
-        /** the list: the sections' titles, the groups' headings and the rows, scrolled; the scroll bar when it is longer than its box */
-        private fun sheetList(c: Canvas, lines: List<AuraSheet.Line>, rowsAll: List<AuraSheet.Line.Row>, greyed: Boolean, now: Long) {
-            val top = listBox.top; val bottom = listBox.bottom
-            listVisible = bottom - top
-            val total = AuraSheet.height(lines)
-            val scrolls = total > listVisible
-            scroll = scroll.coerceIn(0f, maxOf(0f, total - listVisible))
-            val right = listBox.right - (if (scrolls) SHEET_SCROLL_W else 0f)
-            c.save(); c.clipRect(listBox.left, top, listBox.right, bottom)
-            var y = top - scroll
-            for (l in lines) {
-                val r = RectF(listBox.left, y, right, y + l.h)
-                if (r.bottom > top && r.top < bottom) when (l) {
-                    is AuraSheet.Line.Title -> {
-                        val p = UiKit.titlePaint(32f, if (l.debuff) lift(UiKit.debuffColour(null)) else Theme.gold)
-                        val word = Tr.t(if (l.debuff) "Debuffs" else "Buffs")
-                        c.drawText(word, r.left + 16f, r.bottom - 16f, p)
-                        c.drawText(Tr.t(l.count.toString()), r.left + 16f + p.measureText(word) + 14f, r.bottom - 17f, UiKit.numberPaint(24f, Theme.dim))
-                    }
-                    is AuraSheet.Line.Head -> {
-                        val col = groupColour(l.group)
-                        pSheet.style = Paint.Style.FILL; pSheet.color = if (l.group.debuff) UiKit.debuffColour(l.group.dispel) else col
-                        c.drawRect(r.left + 16f, r.top + 12f, r.left + 22f, r.bottom - 8f, pSheet)
-                        val p = UiKit.bodyPaint(25f, col)
-                        val word = Tr.t(l.group.word)
-                        c.drawText(word, r.left + 32f, r.bottom - 13f, p)
-                        c.drawText(Tr.t(l.count.toString()), r.left + 32f + p.measureText(word) + 12f, r.bottom - 13f, UiKit.numberPaint(22f, Theme.dim))
-                    }
-                    is AuraSheet.Line.Row -> sheetRow(c, r, l, rowsAll, greyed, now)
-                }
-                if (l is AuraSheet.Line.Row) sheetRows.add(RectF(r.left, maxOf(r.top, top), r.right, minOf(r.bottom, bottom)) to l.aura.id)
-                y += l.h
+        private val labelPaint by themed { UiKit.bodyPaint(SHEET_LABEL_TYPE, Theme.textDim) }
+
+        /** the icon grid: each group's small coloured label, each aura's icon (its dispel / enchant frame, its stacks) with its time under
+         *  it; the chosen one boxed (the pad's cursor: the gold box); scrolled only when even the smallest icons do not fit (rare) */
+        private fun sheetGridDraw(c: Canvas, g: AuraSheet.Grid, gx0: Float, greyed: Boolean, now: Long) {
+            val top = listBox.top
+            scroll = scroll.coerceIn(0f, maxOf(0f, g.height - listVisible))
+            val scrolls = g.height > listVisible + 0.5f
+            c.save(); c.clipRect(listBox)
+            val oy = top - scroll
+            for (l in g.labels) {
+                val p = UiKit.bodyPaint(SHEET_LABEL_TYPE, groupColour(l.group))
+                c.drawText(Tr.t(l.group.word), gx0 + l.x, oy + l.y + AuraSheet.LABEL_H - 7f, p)
+            }
+            // the chosen one's frame under its icon (the pad's gold box goes over it, below)
+            g.cell(sel)?.let { cell ->
+                val x = gx0 + cell.x; val y = oy + cell.y
+                if (!(padHeld && !paneFocus && cur == sel)) UiKit.selectedRow(c, RectF(x - 6f, y - 3f, x + cell.size + 6f, y + cell.size + AuraSheet.TIME_H))
+            }
+            if (greyed) c.saveLayer(listBox, pGreyRow)
+            val tPaint = UiKit.numberPaint(if (g.size >= 60f) 19f else 16f, Theme.gold).apply { textAlign = Paint.Align.CENTER }
+            val dPaint = UiKit.bodyPaint(if (g.size >= 60f) 17f else 15f, Theme.dim).apply { textAlign = Paint.Align.CENTER }
+            for (cell in g.cells) {
+                val a = cell.entry.aura
+                val x = gx0 + cell.x; val y = oy + cell.y
+                val icon = Icons.get(if (a.hidden) Icons.QUESTION_MARK else a.icon)
+                val edge = when { cell.entry.debuff -> UiKit.debuffColour(a.dispel); a.enchant -> ENCHANT_PURPLE; else -> 0 }
+                UiKit.slot(c, icon, x, y, cell.size, edge, a.stacks)
+                val left = auras.leftAt(a, now)
+                val time = AuraSheet.timeText(a, left)
+                if (time.isNotEmpty()) c.drawText(Tr.t(time), x + cell.size / 2f, y + cell.size + AuraSheet.TIME_H - 5f,
+                    if (left == null) dPaint else tPaint.apply { color = if (left < 60) Color.WHITE else Theme.gold })
+                val box = RectF(x - 6f, y - 3f, x + cell.size + 6f, y + cell.size + AuraSheet.TIME_H)
+                sheetRows.add(RectF(box.left, maxOf(box.top, listBox.top), box.right, minOf(box.bottom, listBox.bottom)) to a.id)
+            }
+            if (greyed) c.restore()
+            // the pad's gold box round the chosen icon while the cursor is in the grid
+            if (padHeld && !paneFocus && cur == sel) g.cell(sel)?.let { cell ->
+                val x = gx0 + cell.x; val y = oy + cell.y
+                UiKit.focus(c, RectF(x - 6f, y - 3f, x + cell.size + 6f, y + cell.size + AuraSheet.TIME_H))
             }
             c.restore()
-            if (scrolls) UiKit.scrollBar(c, RectF(listBox.right - SHEET_SCROLL_W + 2f, top + 4f, listBox.right - 2f, bottom - 4f),
-                scroll / total, (scroll + listVisible) / total)
-        }
-
-        /** one aura's row: the big icon (its dispel / enchant frame, its stacks), the name, the time as text and the bar that drains */
-        private fun sheetRow(c: Canvas, r: RectF, l: AuraSheet.Line.Row, rowsAll: List<AuraSheet.Line.Row>, greyed: Boolean, now: Long) {
-            val a = l.aura
-            val pointed = padHeld && a.id == cur && !paneFocus
-            // UI Art (b129 / b131): the cursor's box sits 12 px inside the list on both sides, so all four edges show
-            val box = RectF(r.left + 12f, r.top + 3f, r.right - 12f, r.bottom - 3f)
-            if (pointed) UiKit.focus(c, box) else if (a.id == sel) UiKit.selectedRow(c, box)
-            if (greyed) c.saveLayer(r, pGreyRow)
-            val s = r.height() - 26f
-            val icon = Icons.get(if (a.hidden) Icons.QUESTION_MARK else a.icon)
-            val edge = when { l.debuff -> UiKit.debuffColour(a.dispel); a.enchant -> ENCHANT_PURPLE; else -> 0 }
-            UiKit.slot(c, icon, r.left + 30f, r.top + 13f, s, edge, a.stacks)
-            val tx = r.left + 30f + s + 24f
-            val tr = r.right - 28f
-            val left = auras.leftAt(a, now)
-            val time = AuraSheet.timeText(a, left)
-            val pTime = if (left == null) UiKit.bodyPaint(24f, Theme.dim) else UiKit.numberPaint(28f, if (left < 60) Color.WHITE else Theme.gold)
-            pTime.textAlign = Paint.Align.RIGHT
-            val tw = if (time.isEmpty()) 0f else pTime.measureText(Tr.t(time)) + 18f
-            if (time.isNotEmpty()) c.drawText(Tr.t(time), tr, r.top + 46f, pTime)
-            val name = when { a.enchant -> "Weapon enchant"; a.name == null -> "?"; else -> a.name }
-            val pn = UiKit.bodyPaint(30f, if (pointed) Theme.gold else if (l.debuff) lift(UiKit.debuffColour(a.dispel)) else Theme.text)
-            c.drawText(TextUtils.ellipsize(Tr.t(name), pn, maxOf(10f, tr - tw - tx), TextUtils.TruncateAt.END).toString(), tx, r.top + 46f, pn)
-            timeBar(c, RectF(tx, r.top + 64f, tr, r.top + 78f), a, left, if (l.debuff) UiKit.debuffColour(a.dispel) else Theme.gold)
-            if (greyed) c.restore()
-            if (pointed) {
-                val k = rowsAll.indexOfFirst { it.aura.id == a.id }
-                UiKit.moveArrowsUpDown(c, box, up = k > 0, down = k < rowsAll.size - 1, size = 34f, around = true)
-            }
+            if (scrolls) UiKit.scrollBar(c, RectF(listBox.right - SHEET_SCROLL_W - 4f, top + 4f, listBox.right - 8f, listBox.bottom - 4f),
+                scroll / g.height, (scroll + listVisible) / g.height)
         }
 
         /** THE TIME-LEFT BAR (the user's pick): full when the aura is new, draining to nothing at its end; a permanent aura's bar stays
@@ -6335,9 +6326,10 @@ class HomeView(
             pSheet.alpha = 255
         }
 
-        /** THE SIDE PANE: the chosen aura's big icon, its name and kind, its time, the game's whole tooltip (scrolled, never cut) and,
-         *  for a removable buff, Remove (the A inside the button while the controller holds the sheet; no gold box) */
-        private fun sheetPane(c: Canvas, row: AuraSheet.Line.Row?, greyed: Boolean, now: Long) {
+        /** THE DETAILS under the grid: the chosen aura's big icon, its name (gold) and kind, its time as text over the bar that drains, the
+         *  game's whole tooltip (scrolled, never cut) and, for a removable buff, Remove at the bottom right (the A inside the button while
+         *  the controller holds the sheet); the pad's gold box round them while its cursor is in them */
+        private fun sheetPane(c: Canvas, row: AuraSheet.Entry?, greyed: Boolean, now: Long) {
             if (paneFocus && padHeld) UiKit.focus(c, RectF(paneBox.left + 2f, paneBox.top + 2f, paneBox.right - 4f, paneBox.bottom - 4f))
             if (row == null) {
                 tipMax = 0f
@@ -6351,27 +6343,26 @@ class HomeView(
             if (removable) removeBox.set(x1 - REMOVE_W, paneBox.bottom - SHEET_REMOVE_H - 14f, x1, paneBox.bottom - 14f)
             if (greyed) c.saveLayer(paneBox, pGreyRow)
             val ic = SHEET_PANE_ICON
+            val iy = paneBox.top + 16f
             val icon = Icons.get(if (a.hidden) Icons.QUESTION_MARK else a.icon)
-            UiKit.slot(c, icon, x0 + 16f, paneBox.top + 26f, ic, when { debuff -> UiKit.debuffColour(a.dispel); a.enchant -> ENCHANT_PURPLE; else -> 0 }, a.stacks)
-            val nx = x0 + 16f + ic + 34f
-            val name = when { a.enchant -> "Weapon enchant"; a.name == null -> "?"; else -> a.name }
-            val np = TextPaint(UiKit.titlePaint(32f, if (debuff) lift(UiKit.debuffColour(a.dispel)) else Theme.gold))
-            val nl = StaticLayout.Builder.obtain(Tr.t(name), 0, Tr.t(name).length, np, (x1 - nx).toInt().coerceAtLeast(10))
-                .setIncludePad(false).setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).build()
-            c.save(); c.translate(nx, paneBox.top + 22f); nl.draw(c); c.restore()
-            val ky = paneBox.top + 22f + nl.height + 30f
-            c.drawText(Tr.t(AuraSheet.kindWord(a, debuff)), nx, ky, UiKit.bodyPaint(24f, groupColour(row.group)))
-            if (a.stacks > 1) c.drawText(Tr.t("x${a.stacks}"), nx, ky + 32f, UiKit.numberPaint(24f, Theme.text))
-            // the time: its words over the bar
-            var y = paneBox.top + 26f + ic + 30f
+            UiKit.slot(c, icon, x0 + 8f, iy, ic, when { debuff -> UiKit.debuffColour(a.dispel); a.enchant -> ENCHANT_PURPLE; else -> 0 }, a.stacks)
+            val nx = x0 + 8f + ic + 28f
+            // the name (gold; a debuff in its type's colour) and, at the right, the time as text
             val left = auras.leftAt(a, now)
             val time = AuraSheet.timeText(a, left)
-            if (time.isNotEmpty()) c.drawText(Tr.t(time), x0, y + 10f, if (left == null) UiKit.bodyPaint(26f, Theme.dim) else UiKit.numberPaint(30f, Theme.gold))
-            timeBar(c, RectF(x0, y + 22f, x1, y + 40f), a, left, if (debuff) UiKit.debuffColour(a.dispel) else Theme.gold)
-            y += 58f
+            val pTime = (if (left == null) UiKit.bodyPaint(26f, Theme.dim) else UiKit.numberPaint(30f, Theme.gold)).apply { textAlign = Paint.Align.RIGHT }
+            val tw = if (time.isEmpty()) 0f else pTime.measureText(Tr.t(time)) + 24f
+            if (time.isNotEmpty()) c.drawText(Tr.t(time), x1, iy + 34f, pTime)
+            val name = when { a.enchant -> "Weapon enchant"; a.name == null -> "?"; else -> a.name }
+            val np = UiKit.titlePaint(32f, if (debuff) lift(UiKit.debuffColour(a.dispel)) else Theme.gold)
+            c.drawText(TextUtils.ellipsize(Tr.t(name), TextPaint(np), maxOf(10f, x1 - tw - nx), TextUtils.TruncateAt.END).toString(), nx, iy + 34f, np)
+            val kind = Tr.t(AuraSheet.kindWord(a, debuff)) + if (a.stacks > 1) "   x${a.stacks}" else ""
+            c.drawText(kind, nx, iy + 72f, UiKit.bodyPaint(24f, groupColour(row.group)))
+            timeBar(c, RectF(nx, iy + ic - 20f, x1, iy + ic - 4f), a, left, if (debuff) UiKit.debuffColour(a.dispel) else Theme.gold)
+            val y = iy + ic + 14f
             UiKit.divider(c, x0, y, x1, y)
-            // the game's tooltip, whole: it scrolls in its box (the pad's up / down in the pane, or a drag)
-            tipBox.set(x0, y + 10f, x1, (if (removable) removeBox.top else paneBox.bottom) - 14f)
+            // the game's tooltip, whole: it scrolls in its box (the pad's up / down in the details, or a drag); Remove at its right foot
+            tipBox.set(x0, y + 10f, if (removable) removeBox.left - 24f else x1, paneBox.bottom - 14f)
             val text = Tr.t(AuraSheet.tipText(a, debuff, greyed))
             if (text.isNotEmpty() && tipBox.height() > 10f) {
                 val span = Tr.span(text)
@@ -6411,7 +6402,7 @@ class HomeView(
                 MotionEvent.ACTION_MOVE -> {
                     if (!sheetMoved && abs(e.y - sheetDownY) > SLOP) sheetMoved = true
                     if (sheetMoved && sheetDrag == 1) {
-                        scroll = (sheetStart + sheetDownY - e.y).coerceIn(0f, maxOf(0f, AuraSheet.height(sheetLines()) - listVisible))
+                        scroll = (sheetStart + sheetDownY - e.y).coerceIn(0f, maxOf(0f, (sheetGrid?.height ?: 0f) - listVisible))
                         auraSheet.invalidate()
                     } else if (sheetMoved && sheetDrag == 2) { tipScroll = (sheetStart + sheetDownY - e.y).coerceIn(0f, tipMax); auraSheet.invalidate() }
                 }
@@ -6420,7 +6411,8 @@ class HomeView(
             return true
         }
 
-        /** a tap on the sheet: Close, Remove, a row (the controller's cursor moves with the finger's choice), nothing on the pane's text */
+        /** a tap on the sheet: Close, Remove, an icon (the controller's cursor moves with the finger's choice, back in the grid),
+         *  nothing on the details */
         fun sheetTap(x: Float, y: Float) {
             when {
                 closeBox.contains(x, y) -> close()
@@ -6435,14 +6427,14 @@ class HomeView(
         }
 
         /** the test harness: the sheet's boxes as last drawn (the sheet view's px) */
-        fun sheetBoxes(): Map<String, RectF> = mapOf("list" to RectF(listBox), "pane" to RectF(paneBox), "remove" to RectF(removeBox),
+        fun sheetBoxes(): Map<String, RectF> = mapOf("grid" to RectF(listBox), "pane" to RectF(paneBox), "remove" to RectF(removeBox),
             "close" to RectF(closeBox), "tip" to RectF(tipBox))
-        /** the test harness: each row's box (the sheet view's px) and its aura, as last drawn */
+        /** the test harness: each icon's box (the sheet view's px, its time under it) and its aura, as last drawn */
         fun sheetRowBoxes(): List<Pair<RectF, Int>> = sheetRows.map { RectF(it.first) to it.second }
         /** the test harness: the chosen aura ("sel"), the cursor's ("cur"), the cursor in the side pane ("pane"), the tooltip's scroll
          *  and its most ("tip", "tipMax"), the list's scroll ("scroll") */
         fun sheetState(): Map<String, Any?> = mapOf("sel" to sel, "cur" to cur, "pane" to paneFocus, "tip" to tipScroll, "tipMax" to tipMax,
-            "scroll" to scroll, "open" to open)
+            "scroll" to scroll, "open" to open, "size" to sheetGrid?.size, "gridH" to sheetGrid?.height)
 
         private fun remove(id: Int) {
             val now = System.currentTimeMillis()
@@ -6600,7 +6592,7 @@ class HomeView(
                     val debuff = debuffBox.contains(x, y)
                     val hit = cells.firstOrNull { it.first.contains(x, y) }?.second
                     if (open == debuff && (hit == null || hit == sel)) close()
-                    else { sel = hit; open = debuff; resetCursor(); paneFocus = false; tipScroll = 0f; scroll = 0f; scrollToChosen(); invalidate() }
+                    else { sel = hit; open = debuff; resetCursor(); paneFocus = false; tipScroll = 0f; scroll = 0f; sheetGrid = null; invalidate() }
                 }
                 else -> close()                                             // outside the rows: an open sheet closes
             }
@@ -7024,9 +7016,12 @@ class HomeView(
         // Remove's height, one pad step of the tooltip (three lines), the sheet's margin from the page's sides and its least height
         const val SHEET_HEAD = 76f
         const val SHEET_CLOSE_W = 220f
-        const val SHEET_LIST_SHARE = 0.56f
+        /** the icon grid's most of the sheet's body (the rest: the details); its side margin; its labels' type */
+        const val SHEET_GRID_SHARE = 0.52f
+        const val SHEET_GRID_PAD = 22f
+        const val SHEET_LABEL_TYPE = 21f
         const val SHEET_SCROLL_W = 22f
-        const val SHEET_PANE_ICON = 112f
+        const val SHEET_PANE_ICON = 104f
         const val SHEET_REMOVE_H = 88f
         const val TIP_STEP = 87f
         const val SHEET_SIDE = 8
