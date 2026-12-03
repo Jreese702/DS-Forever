@@ -24,9 +24,9 @@ class SmartPresetsTest {
         assertEquals(SmartPresets.Step(55, 75), SmartPresets.step(Device.THOR, false, Place.CITY, 2))
         assertEquals(SmartPresets.Step(95, 100), SmartPresets.step(Device.THOR, true, Place.OPEN_WORLD, 3))
         assertEquals(SmartPresets.Step(90, 100), SmartPresets.step(Device.THOR, true, Place.CITY, 4))
-        assertEquals(SmartPresets.Step(40, 40), SmartPresets.step(Device.DUO, false, Place.OPEN_WORLD, 1))
+        assertEquals(SmartPresets.Step(32, 50), SmartPresets.step(Device.DUO, false, Place.OPEN_WORLD, 1))
         assertEquals(SmartPresets.Step(20, 75), SmartPresets.step(Device.DUO, false, Place.CITY, 4))
-        assertEquals(SmartPresets.Step(60, 33), SmartPresets.step(Device.DUO, true, Place.OPEN_WORLD, 0))
+        assertEquals(SmartPresets.Step(80, 40), SmartPresets.step(Device.DUO, true, Place.OPEN_WORLD, 0))
         assertEquals(SmartPresets.Step(30, 80), SmartPresets.step(Device.DUO, true, Place.CITY, 4))
         assertEquals("a step past the ends: the end", SmartPresets.step(Device.DUO, true, Place.CITY, 4), SmartPresets.step(Device.DUO, true, Place.CITY, 9))
         // every row: five steps, Performance (lowest floor, most fps) .. Quality (highest floor), in Smart Graphics' bounds
@@ -50,7 +50,7 @@ class SmartPresetsTest {
         // x3 / x4: a third / a quarter, never under Smart Graphics' 20
         assertEquals(40, SmartPresets.resolve(Device.THOR, true, 3, 0, Place.OPEN_WORLD, 0).target)
         assertEquals(30, SmartPresets.resolve(Device.THOR, true, 4, 0, Place.OPEN_WORLD, 0).target)
-        assertEquals(20, SmartPresets.resolve(Device.DUO, true, 3, 0, Place.OPEN_WORLD, 0).target)
+        assertEquals("80 shown x3 = 26.7", 27, SmartPresets.resolve(Device.DUO, true, 3, 0, Place.OPEN_WORLD, 0).target)
         assertEquals(SmartPresets.Sent(30, 20, 80), SmartPresets.resolve(Device.DUO, true, 2, 0, Place.CITY, 4))
         assertEquals("30 shown x4 = 7.5: Smart Graphics' least, 20", 20, SmartPresets.resolve(Device.DUO, true, 4, 0, Place.CITY, 4).target)
         // the multiplier counts only with generation on
@@ -63,9 +63,9 @@ class SmartPresetsTest {
         assertEquals(SmartPresets.Sent(40, 40, 50), SmartPresets.resolve(Device.THOR, false, 2, 40, Place.OPEN_WORLD, 0))
         assertEquals("under the limit: as the table", SmartPresets.Sent(45, 45, 100), SmartPresets.resolve(Device.THOR, false, 2, 50, Place.OPEN_WORLD, 4))
         // on x2 with a 30 limit: 60 shown, 30 drawn - the limit is the game's half
-        assertEquals(SmartPresets.Sent(60, 30, 33), SmartPresets.resolve(Device.DUO, true, 2, 30, Place.OPEN_WORLD, 0))
+        assertEquals(SmartPresets.Sent(60, 30, 40), SmartPresets.resolve(Device.DUO, true, 2, 30, Place.OPEN_WORLD, 0))
         // on x2 with a 20 limit: 40 shown at most, 20 drawn
-        assertEquals(SmartPresets.Sent(40, 20, 33), SmartPresets.resolve(Device.DUO, true, 2, 20, Place.OPEN_WORLD, 0))
+        assertEquals(SmartPresets.Sent(40, 20, 40), SmartPresets.resolve(Device.DUO, true, 2, 20, Place.OPEN_WORLD, 0))
         // the target never past the limit
         for (d in Device.values()) for (fg in listOf(false, true)) for (m in 2..4) for (lim in listOf(30, 40, 60)) for (p in Place.values()) for (i in 0..4) {
             val s = SmartPresets.resolve(d, fg, m, lim, p, i)
@@ -79,10 +79,10 @@ class SmartPresetsTest {
     @Test fun smartModeOnIgnoresTheLimit() {
         // the user's pick (2026-12-02, "Ignore the limit"): while smart mode is on the launcher's frame limit caps no step
         assertEquals(SmartPresets.Sent(60, 60, 50), SmartPresets.resolve(Device.THOR, false, 2, 30, Place.OPEN_WORLD, 0, smart = true))
-        assertEquals(SmartPresets.Sent(45, 45, 33), SmartPresets.resolve(Device.DUO, false, 2, 30, Place.OPEN_WORLD, 0, smart = true))
-        // generation on x2 with a 20 limit: the table's 60 shown, 30 drawn (off: 40 shown, 20 drawn)
-        assertEquals(SmartPresets.Sent(60, 30, 33), SmartPresets.resolve(Device.DUO, true, 2, 20, Place.OPEN_WORLD, 0, smart = true))
-        assertEquals(SmartPresets.Sent(40, 20, 33), SmartPresets.resolve(Device.DUO, true, 2, 20, Place.OPEN_WORLD, 0, smart = false))
+        assertEquals(SmartPresets.Sent(33, 33, 33), SmartPresets.resolve(Device.DUO, false, 2, 30, Place.OPEN_WORLD, 0, smart = true))
+        // generation on x2 with a 20 limit: the table's 80 shown, 40 drawn (off: 40 shown, 20 drawn)
+        assertEquals(SmartPresets.Sent(80, 40, 40), SmartPresets.resolve(Device.DUO, true, 2, 20, Place.OPEN_WORLD, 0, smart = true))
+        assertEquals(SmartPresets.Sent(40, 20, 40), SmartPresets.resolve(Device.DUO, true, 2, 20, Place.OPEN_WORLD, 0, smart = false))
         // every limit, every step: exactly what no limit gives
         for (d in Device.values()) for (fg in listOf(false, true)) for (m in 2..4) for (lim in listOf(0, 20, 30, 40, 60)) for (p in Place.values()) for (i in 0..4)
             assertEquals("$d $fg x$m limit $lim $p $i", SmartPresets.resolve(d, fg, m, 0, p, i), SmartPresets.resolve(d, fg, m, lim, p, i, smart = true))
@@ -100,6 +100,8 @@ class SmartPresetsTest {
         assertEquals("duo", SmartPresets.fileDevice("unknown", "RETROID", false))
         assertEquals("other", SmartPresets.fileDevice("Samsung", "samsung", false))
         assertEquals("other", SmartPresets.fileDevice("AYN", "AYN", true))
+        assertEquals("duo", SmartPresets.fileDevice("Moorechip", "Retroid", false, "Retroid Pocket Duo"))
+        assertEquals("duo", SmartPresets.fileDevice("Moorechip", "Moorechip", false, "Retroid Pocket Duo"))
     }
 
     @Test fun theRowsSteps() {

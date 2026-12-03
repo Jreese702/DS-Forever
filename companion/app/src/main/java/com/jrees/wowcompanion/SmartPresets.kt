@@ -65,14 +65,17 @@ object SmartPresets {
      * shown fps / lowest render %, Performance first. THE THOR'S (one row, everywhere; the measurements above): each step's fps is one
      * the open world held at its lowest render scale - frame generation off: 60 at 50-60 % (63.2 measured), 55 at 75 % (60.7), 50 at
      * 90 % and 45 at 100 % (50.3); on (the fps SHOWN, twice the game's): 120 at 60 % (60.5), 110 at 75 % (56.3), 100 at 90 % (51.6),
-     * 95 and 90 at 100 % (47.5). The Duo's: PLACEHOLDERS (2026-12-02) until its measure files replace them.
+     * 95 and 90 at 100 % (47.5). The Duo's open world rows: measured 2026-12-03 (below); its City rows: PLACEHOLDERS until measured.
      */
     private val TABLE: Map<Triple<Device, Boolean, Place>, List<Step>> = mapOf(
         Triple(Device.THOR, false, Place.OPEN_WORLD) to row(60, 50, 60, 60, 55, 75, 50, 90, 45, 100),
         Triple(Device.THOR, true, Place.OPEN_WORLD) to row(120, 60, 110, 75, 100, 90, 95, 100, 90, 100),
-        Triple(Device.DUO, false, Place.OPEN_WORLD) to row(45, 33, 40, 40, 35, 50, 30, 65, 30, 80),
+        // the Duo's open world MEASURED 2026-12-03 (test build 1561, Measure this spot, the game's fps by render scale): frame generation
+        // off at map 1424: 100 % 25.1, 90 25.6, 75 28.3, 60 29.8, 50 32.8, 40 32.0, 33 33.8 (processor-bound below ~50 %); on (x2) at map
+        // 1439: 100 % 25.8, 90 27.9, 75 30.8, 60 34.1, 50 36.3, 40 40.4 (the 33 % step cut by a place change) - shown = twice those
+        Triple(Device.DUO, false, Place.OPEN_WORLD) to row(33, 33, 32, 50, 30, 60, 28, 75, 25, 100),
         Triple(Device.DUO, false, Place.CITY) to row(30, 33, 30, 40, 30, 50, 25, 60, 20, 75),
-        Triple(Device.DUO, true, Place.OPEN_WORLD) to row(60, 33, 50, 45, 45, 60, 40, 75, 30, 90),
+        Triple(Device.DUO, true, Place.OPEN_WORLD) to row(80, 40, 72, 50, 68, 60, 60, 75, 50, 100),
         Triple(Device.DUO, true, Place.CITY) to row(45, 33, 40, 40, 35, 50, 30, 65, 30, 80),
     )
 
@@ -113,10 +116,13 @@ object SmartPresets {
     /** this device's table */
     fun deviceNow(): Device = device(android.os.Build.MANUFACTURER, runCatching { DeviceTier.isLite() }.getOrDefault(false))
 
-    /** the measure files' device word: thor / duo (a Retroid) / other (the Duo's table, its own files) */
-    fun fileDevice(manufacturer: String?, brand: String?, lite: Boolean): String = when {
+    /**
+     * the measure files' device word: thor / duo (a Retroid) / other (the Duo's table, its own files). The Retroid Pocket Duo reports
+     * its maker as "Moorechip" (2026-12-03: its files said "other"), so the model ("Retroid Pocket Duo") counts too
+     */
+    fun fileDevice(manufacturer: String?, brand: String?, lite: Boolean, model: String? = null): String = when {
         device(manufacturer, lite) == Device.THOR -> "thor"
-        listOf(manufacturer, brand).any { it.orEmpty().contains("retroid", ignoreCase = true) } -> "duo"
+        listOf(manufacturer, brand, model).any { it.orEmpty().contains("retroid", ignoreCase = true) } -> "duo"
         else -> "other"
     }
 

@@ -303,7 +303,8 @@ object SmartGraphicsMenu {
     @Volatile var log: (String) -> Unit = { m -> runCatching { android.util.Log.i("DSFORK", m) } }
     /** the measure files' device word (thor / duo / other) */
     @Volatile var fileDevice: () -> String = {
-        SmartPresets.fileDevice(android.os.Build.MANUFACTURER, android.os.Build.BRAND, runCatching { DeviceTier.isLite() }.getOrDefault(false))
+        SmartPresets.fileDevice(android.os.Build.MANUFACTURER, android.os.Build.BRAND, runCatching { DeviceTier.isLite() }.getOrDefault(false),
+            android.os.Build.MODEL)
     }
     @Volatile var model: () -> String = { "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}" }
 
