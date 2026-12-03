@@ -81,7 +81,7 @@ class DsForeverScreen(private val context: Context) {
     /** the bottom screen's window: the Presentation, or (Swap screens) the activity on display 0 */
     private var shown: BottomWindow? = null
     private val main = Handler(Looper.getMainLooper())
-    private var running = false
+    @Volatile private var running = false
     /** Streaming's own DS Forever ([beginStream]): single screen mode is not offered there (the open ruling R2) */
     private var streamOwned = false
     private val listener = object : DisplayManager.DisplayListener {
@@ -293,7 +293,7 @@ class DsForeverScreen(private val context: Context) {
         com.jrees.wowcompanion.DiagLog.event("app", "bottom screen hidden (the launcher went to the background)")   // #147
         shown?.close(); shown = null; companionGone()
     }
-    private var hidden = false
+    @Volatile private var hidden = false
 
     /**
      * THE NETWORK-TRAFFIC MEASUREMENT (the user 2026-10-08: "We need to investigate the network traffic thing like we did before to
@@ -874,7 +874,7 @@ class DsForeverScreen(private val context: Context) {
     /** the AYN Thor: nothing of PadFocus ever runs (its behaviour stays exactly as before) */
     private val padOff: Boolean = PadFocus.thor(android.os.Build.MANUFACTURER, android.os.Build.MODEL)
     /** the launcher activity's last top-resumed answer since its start / resume (null = none yet) */
-    private var padTop: Boolean? = null
+    @Volatile private var padTop: Boolean? = null
     /** PadFocus moves since the start / return */
     private var padTries = 0
     private var padWhy = ""
@@ -888,7 +888,11 @@ class DsForeverScreen(private val context: Context) {
         if (!top) {
             padFocusSoon("another screen took the controller")
             if (gameOn) com.jrees.wowcompanion.MemWatch.note("keep top: the top went (gameOn 1 running ${if (running) 1 else 0} hidden ${if (hidden) 1 else 0})")
-            if (gameOn && running && !hidden) main.postDelayed(gameTopLook, PadFocus.GAME_LOOK_MS)
+            if (gameOn && running && !hidden) {
+                main.postDelayed(gameTopLook, PadFocus.GAME_LOOK_MS)
+                guardUntil = android.os.SystemClock.elapsedRealtime() + PadFocus.GUARD_MS
+                rankWatch?.interrupt()                         // the watch wakes for the guard's fast reads
+            }
         }
     }
 
@@ -903,14 +907,22 @@ class DsForeverScreen(private val context: Context) {
     }
     private fun resumedNow(a: Activity): Boolean =
         (a as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) == true
-    /** the moves in the last minute, both looks' ([PadFocus.GAME_MAX_PER_MIN]); true = room for one more (and it is counted) */
+    /** the moves in the last minute, both looks' ([PadFocus.GAME_MAX_PER_MIN]) */
     private fun keepTopTake(now: Long): Int = synchronized(gameTopMoves) {
         while (gameTopMoves.isNotEmpty() && now - gameTopMoves.first() > PadFocus.GAME_WINDOW_MS) gameTopMoves.removeFirst()
         gameTopMoves.size
     }
-    private fun keepTopCount(now: Long): Int = synchronized(gameTopMoves) { gameTopMoves.addLast(now); gameTopMoves.size }
+    /** the review: one critical section - the gap and the cap checked and the move counted together; 0 = no room (no move) */
+    private fun keepTopClaim(now: Long): Int = synchronized(gameTopMoves) {
+        while (gameTopMoves.isNotEmpty() && now - gameTopMoves.first() > PadFocus.GAME_WINDOW_MS) gameTopMoves.removeFirst()
+        if (gameTopMoves.size >= PadFocus.GAME_MAX_PER_MIN || !PadFocus.gapOk(now, gameTopMoves.lastOrNull() ?: Long.MIN_VALUE / 2)) 0
+        else { gameTopMoves.addLast(now); gameTopMoves.size }
+    }
+    private fun keepTopLastMove(): Long = synchronized(gameTopMoves) { gameTopMoves.lastOrNull() ?: Long.MIN_VALUE / 2 }
     /** a "keep top: no move" line at most this often */
-    private var keepTopNoLineAt = 0L
+    @Volatile private var keepTopNoLineAt = 0L
+    /** the guard after a top loss in the game (elapsedRealtime; [PadFocus.GUARD_MS]) */
+    @Volatile private var guardUntil = 0L
 
     /** THE RANK WATCH ([PadFocus.decideRank]): its own thread while the game runs, from [attachGame] to [detachGame] */
     @Volatile private var rankWatch: Thread? = null
@@ -926,21 +938,28 @@ class DsForeverScreen(private val context: Context) {
                     if (lastAdj != null || (adj ?: 0) != 0) com.jrees.wowcompanion.MemWatch.note("keep top: DS Forever's rank ${lastAdj ?: "?"} -> ${adj ?: "?"}")
                     lastAdj = adj
                 }
-                if (adj != null && adj > PadFocus.RANK_TOP) runCatching {
-                    val now = android.os.SystemClock.elapsedRealtime()
+                val now = android.os.SystemClock.elapsedRealtime()
+                val guard = now < guardUntil
+                if ((adj != null && adj > PadFocus.RANK_TOP) || guard) runCatching {
                     val st = keepTopState(a); val res = resumedNow(a)
-                    val step = PadFocus.decideRank(st, adj, res, keepTopTake(now))
-                    if (step == PadFocus.Step.BRING_FRONT) {
-                        val n = keepTopCount(now)
-                        val moved = toFront(a, a.taskId, "keep top (rank)")
-                        Log.i(TAG, "keep top: rank $adj, the game's task to the front (moved $moved, $n in the last minute)")
-                        com.jrees.wowcompanion.MemWatch.note("keep top: rank $adj, the game's task to the front from the watch (moved $moved, $n in the last minute)")
-                    } else if (now - keepTopNoLineAt > 5_000L) {
+                    val n0 = keepTopTake(now)
+                    val byRank = PadFocus.decideRank(st, adj, res, n0) == PadFocus.Step.BRING_FRONT
+                    val byGuard = !byRank && PadFocus.decideGuard(st, now, guardUntil, keepTopLastMove(), res, n0) == PadFocus.Step.BRING_FRONT
+                    if (byRank || byGuard) {
+                        val n = keepTopClaim(now)
+                        if (n > 0 && !hidden && resumedNow(a)) {   // the review: hidden / resumed again right before the move
+                            toFront(a, a.taskId, "keep top (${if (byRank) "rank" else "guard"})")
+                            if (byRank || n % 4 == 1) com.jrees.wowcompanion.MemWatch.note(
+                                "keep top: ${if (byRank) "rank $adj" else "guard, rank ${adj ?: "?"}"}: the game's task to the front asked from the watch ($n in the last minute)")
+                        }
+                    } else if (!guard && !hidden && now - keepTopNoLineAt > 60_000L) {
                         keepTopNoLineAt = now
                         com.jrees.wowcompanion.MemWatch.note("keep top: rank $adj, no move (${PadFocus.words(st, res)})")
                     }
                 }
-                try { Thread.sleep(PadFocus.RANK_EVERY_MS) } catch (_: InterruptedException) { break }
+                try { Thread.sleep(if (now < guardUntil) PadFocus.RANK_FAST_MS else PadFocus.RANK_EVERY_MS) } catch (_: InterruptedException) {
+                    if (!gameOn || rankWatch !== Thread.currentThread()) break
+                }
             }
         }, "DSF-keeptop")
         t.isDaemon = true
@@ -965,11 +984,12 @@ class DsForeverScreen(private val context: Context) {
             com.jrees.wowcompanion.MemWatch.note("keep top: the top went, no move (${PadFocus.words(st, res)})")
             return
         }
-        val n = keepTopCount(now)
-        val moved = toFront(a, a.taskId, "keep top")
-        Log.i(TAG, "keep top: the game's task to the front (moved $moved, $n in the last minute)")
+        val n = keepTopClaim(now)
+        if (n == 0) return                                     // the watch moved just now
+        toFront(a, a.taskId, "keep top")
+        Log.i(TAG, "keep top: the game's task to the front asked ($n in the last minute)")
         com.jrees.wowcompanion.MemWatch.note("keep top: another app took the top during play (display ${st.bottomDisplay}): " +
-            "the game's task to the front, moved $moved ($n in the last minute)")
+            "the game's task to the front asked ($n in the last minute)")
     }
 
     /** a look [PadFocus.GRACE_MS] from now (the last ask wins) */

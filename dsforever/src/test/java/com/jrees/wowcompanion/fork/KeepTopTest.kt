@@ -65,6 +65,18 @@ class KeepTopTest {
         assertEquals(Step.NONE, PadFocus.decideRank(watch.copy(ownActivityThere = true), 50, true, 0))
     }
 
+    @Test fun theGuard() {
+        val until = 10_000L
+        assertEquals("inside, the gap over", Step.BRING_FRONT, PadFocus.decideGuard(play.copy(topResumed = true), 7_000L, until, 6_600L, true, 0))
+        assertEquals("too soon after the last move", Step.NONE, PadFocus.decideGuard(play, 7_000L, until, 6_800L, true, 0))
+        assertEquals("the guard over", Step.NONE, PadFocus.decideGuard(play, 10_000L, until, 0L, true, 0))
+        assertEquals("Home", Step.NONE, PadFocus.decideGuard(play, 7_000L, until, 0L, false, 0))
+        assertEquals(Step.NONE, PadFocus.decideGuard(play.copy(thor = true), 7_000L, until, 0L, true, 0))
+        assertEquals(Step.NONE, PadFocus.decideGuard(play, 7_000L, until, 0L, true, PadFocus.GAME_MAX_PER_MIN))
+        assertTrue(PadFocus.gapOk(1_000L, 850L)); assertEquals(false, PadFocus.gapOk(1_000L, 900L))
+        assertTrue("a guard's moves fit the cap", PadFocus.GUARD_MS / PadFocus.GUARD_EVERY_MS + 1 < PadFocus.GAME_MAX_PER_MIN)
+    }
+
     @Test fun theWords() {
         assertEquals("gameOn 1 running 1 hidden 0 finishing 0 resumed 1 top 0 single 0 swap 0 display 0/2 presentation 1 shown 1 " +
             "typing 0 own 0 paused 0", PadFocus.words(play, true))
