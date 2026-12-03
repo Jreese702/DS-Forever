@@ -157,10 +157,13 @@ class GamePageOutTest {
         fun why(avail: Long, warn: Long = -1, world: Boolean = true, loading: Boolean = false, away: Boolean = false, up: Boolean = true, sw: Long = swap) =
             G.criticalWhy(avail, sw, gb8, warn, up, world, loading, away)
         assertEquals("free 340 MB < 359", why(340L * 1024))
-        assertNull("low but not critical (the helpers' trigger only)", why(600L * 1024))
+        // fix/duo-city-memory: on the 8 GB class 600 MB free is now an early pass (under 1.5 x the 719 MB trigger: 1078)
+        assertEquals("early: free 600 MB < 1078", why(600L * 1024))
+        assertNull("above the early mark", why(1100L * 1024))
         assertEquals("Android's warning, free 600 MB", why(600L * 1024, warn = 3_000))
         assertNull("a warning with plenty free", why(1500L * 1024, warn = 3_000))
-        assertNull("an old warning", why(600L * 1024, warn = 30_000))
+        // fix/duo-city-memory: an old warning no longer matters at 600 MB, the early mark takes it
+        assertEquals("an old warning: the early mark", "early: free 600 MB < 1078", why(600L * 1024, warn = 30_000))
         assertNull("never during a loading screen", why(300L * 1024, loading = true))
         assertNull("not out of the world (a logout)", why(300L * 1024, away = true))
         assertNull("not before the world", why(300L * 1024, world = false))
@@ -173,6 +176,76 @@ class GamePageOutTest {
         l.done(31_000, 0, 0); assertEquals(40_000L, l.every)
         repeat(5) { l.done(100_000L + it, 0, 0) }; assertEquals(160_000L, l.every)
         l.done(400_000, 100_000, 0); assertEquals(10_000L, l.every)
+    }
+
+    /**
+     * fix/duo-city-memory (the owner 2026-12-02: "on the duo I loaded in to stormwind and the same thing happened. 8 seconds then
+     * crash"): the Duo (7398 MB) went 957 -> 402 MB free in 20 s in Stormwind and was killed at ~400 MB; the old trigger was 369 MB
+     */
+    @Test fun theDuosCityLoadStartsAWorldPassWellAboveTheKill() {
+        val duo = 7398L; val swap = 5_000_000L
+        fun why(avail: Long, drop: Long = -1, psi: Double = -1.0, total: Long = duo, loading: Boolean = false, world: Boolean = true) =
+            G.criticalWhy(avail * 1024, swap, total, -1, true, world, loading, false, drop * 1024, psi)
+        assertEquals(1108L, G.earlyBelowMb(duo)); assertEquals(1078L, G.earlyBelowMb(7191))
+        assertEquals("the old critical words first", "free 300 MB < 369", why(300))
+        assertEquals("20:54:37's 957 MB", "early: free 957 MB < 1108", why(957))
+        assertNull("21:02:02's 1440 MB alone", why(1440))
+        assertEquals("a fast fall (a city coming in)", "drop: free fell 600 MB in 30 s to 1440 MB", why(1440, drop = 600))
+        assertNull("a fall of under 500 MB", why(1440, drop = 400))
+        assertNull("a fall with plenty free", why(2300, drop = 900))
+        assertEquals("the kernel's pressure", "psi full 12.50, free 1300 MB", why(1300, psi = 12.5))
+        assertNull("low pressure", why(1300, psi = 0.49))
+        assertNull("pressure with plenty free", why(1600, psi = 30.0))
+        // the 12 / 16 GB devices: only the old triggers (GamePageOut is off there anyway)
+        assertNull(why(1000, drop = 900, psi = 50.0, total = 11265))
+        // never on a loading screen, never before the world
+        assertNull(why(300, loading = true)); assertNull(why(957, drop = 900, world = false))
+        // the fall over a 30 s window
+        val d = GamePageOut.Drop()
+        assertEquals(-1L, d.fallKb()); d.add(0, 1_440_000); assertEquals(-1L, d.fallKb())
+        d.add(5_000, 1_284_000); d.add(10_000, 993_000); assertEquals(447_000L, d.fallKb())
+        d.add(15_000, 949_000); assertEquals(491_000L, d.fallKb())
+        d.add(20_000, 520_000); assertEquals(920_000L, d.fallKb())
+        d.add(55_000, 520_000); assertEquals("the old samples left the window: one sample, no verdict", -1L, d.fallKb())
+        d.reset(); assertEquals(-1L, d.fallKb())
+        assertEquals(0.49, G.psiFullOf("psi some 0.73 full 0.49"), 1e-9)
+        assertEquals(-1.0, G.psiFullOf("psi some 0.73"), 1e-9); assertEquals(-1.0, G.psiFullOf(""), 1e-9)
+        // the device side passes the fall and the pressure in
+        val gpo = src("../companion/app/src/main/java/com/jrees/wowcompanion/GamePageOut.kt", "companion/app/src/main/java/com/jrees/wowcompanion/GamePageOut.kt")
+        assertTrue("drop.fallKb(), psiFull) ?: return" in gpo)
+    }
+
+    /** fix/duo-city-memory: test 1560's Duo sessions had no "pageout (game ...)" line and nothing said why; now every wait is named */
+    @Test fun everyCharSelectWaitIsNamed() {
+        val gb8 = 7191L; val t0 = 1_000_000L
+        fun w(avail: Long = 3600, now: Long = t0 + 60_000, signed: Boolean = true, rss: Long = 1900, steady: Boolean = true) =
+            G.charselectWait(avail * 1024, gb8, t0, now, signed, rss * 1024, steady)
+        assertNull(w())
+        assertEquals("small", w(rss = 600)!!.key)
+        assertEquals("the game client's memory 600 MB < 1024 (not at character select yet)", w(rss = 600)!!.words)
+        assertEquals("big", w(rss = 2600)!!.key)
+        assertEquals("moving", w(steady = false)!!.key)
+        assertEquals("not past the login screen yet (60 s since Play; the fallback at 120 s)", w(signed = false)!!.words)
+        assertNull(w(signed = false, now = t0 + 120_000))
+        assertEquals("free 4400 MB >= 4303 (the world fits)", w(avail = 4400)!!.words)
+        assertEquals("rss", G.charselectWait(0, gb8, t0, t0, true, -1, true)!!.key)
+        // the preload's own word and the client's environment
+        assertEquals("the preload says installed 0 (sigurg-ignored), mode 1", G.gpreWords("DSFPO3 mode=1 installed=0 why=sigurg-ignored\n"))
+        assertNull(G.gpreWords(null)); assertNull(G.gpreWords("DSFPO2 seq=1")); assertNull(G.gpreWords("DSFPO3 mode=1"))
+        assertEquals("1", G.envModeOf("A=1\u0000DSF_PAGEOUT_GAME_MODE=1\u0000B=2\u0000"))
+        assertEquals("unset", G.envModeOf("A=1\u0000B=2"))
+        assertEquals("the game client (pid 42) has no SIGURG handler: preload mapped yes, DSF_PAGEOUT_GAME_MODE=1, the preload says " +
+            "installed 0 (sigurg-taken), mode 1", G.noHandlerWords(42, true, "1", "the preload says installed 0 (sigurg-taken), mode 1"))
+        assertEquals("the game client (pid 42) has no SIGURG handler: preload mapped no, DSF_PAGEOUT_GAME_MODE=unset, no word from the preload",
+            G.noHandlerWords(42, false, "unset", null))
+        // the preload writes that word (only in the client, only with the game mode on)
+        val hook = src("../dsforever/src/main/jni/dsf/dsf_pageout_hook.c", "dsforever/src/main/jni/dsf/dsf_pageout_hook.c")
+        assertTrue("po_put(\"gpre.tmp-\", \"gpre-\", n);" in hook)
+        assertTrue("if (!mode) return;" in hook)
+        val gpo = src("../companion/app/src/main/java/com/jrees/wowcompanion/GamePageOut.kt", "companion/app/src/main/java/com/jrees/wowcompanion/GamePageOut.kt")
+        assertTrue("pageout (game, charselect): not run in this game run; the last wait: " in gpo)
+        assertTrue("pageout (game, charselect): waiting, " in gpo)
+        assertTrue("pageout (game, world-critical): due (" in gpo)
     }
 
     private fun r(op: Char, more: Boolean, probed: Long = 64, paged: Long = 0, sampled: Long = 0, cold: Long = 0, inuse: Long = 0, back: Long = 0,

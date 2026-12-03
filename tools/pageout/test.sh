@@ -97,6 +97,17 @@ if urg "$gcl"; then echo "ok: the game client catches SIGURG (game mode)"; else 
 for p in $gbn $gbr $gex; do
     if urg "$p"; then echo "FAIL: pid $p (names the game, not the client) has a handler"; fail=1; else echo "ok: pid $p has none"; fi
 done
+# fix/duo-city-memory: the client's own word on the preload (gpre-<pid>), only in the client with the game mode on
+if grep -qx 'DSFPO3 mode=1 installed=1 why=ok' "$dir/gpre-$gcl" 2>/dev/null; then echo "ok: gpre-$gcl $(cat "$dir/gpre-$gcl")"; else echo "FAIL: gpre-$gcl: $(cat "$dir/gpre-$gcl" 2>/dev/null)"; fail=1; fi
+for p in $game $gbn $gbr $gex $gsv $svc; do
+    if [ -f "$dir/gpre-$p" ]; then echo "FAIL: pid $p wrote gpre: $(cat "$dir/gpre-$p")"; fail=1; else echo "ok: pid $p wrote no gpre"; fi
+done
+# the client started with SIGURG ignored by its parent (inherited across exec): no handler, and it says why
+DSF_PAGEOUT_DIR="$dir" DSF_PAGEOUT_GAME="Wow-arm64.exe:WowB-ARM64.exe" DSF_PAGEOUT_GAME_MODE=1 LD_PRELOAD="$out/libdsf-pageout.so" \
+    bash -c 'trap "" URG; exec -a "G:\_forever_\Wow-arm64.exe" "$0"' "$out/Wow-arm64.exe" </dev/null >/dev/null 2>&1 &
+gig=$!; pids="$pids $gig"
+sleep 0.5
+if grep -qx 'DSFPO3 mode=1 installed=0 why=sigurg-ignored' "$dir/gpre-$gig" 2>/dev/null; then echo "ok: gpre-$gig $(cat "$dir/gpre-$gig")"; else echo "FAIL: gpre-$gig: $(cat "$dir/gpre-$gig" 2>/dev/null)"; fail=1; fi
 gask 20 c "$gcl"; gexpect "$gcl" 7 c                  # a commit with no pass started: nothing done
 gask 21 P "$gcl"; gexpect "$gcl" 0 P
 gask 22 p "$gcl"; gexpect "$gcl" 0 p
@@ -108,7 +119,7 @@ ask 26 "$gcl"; expect "$gcl" 2                        # the helpers' request: re
 gask 27 P "$gsv"; gexpect "$gsv" 6 P                  # a helper never runs the game's pass
 ask 28 "$gsv"; expect "$gsv" 0                        # and is a helper as before
 gask 29 P "$game"; gexpect "$game" none               # the game mode off: the client has no handler at all
-for p in $svc $dev $game $srv $bare $gcl $gbn $gbr $gex $gsv; do
+for p in $svc $dev $game $srv $bare $gcl $gbn $gbr $gex $gsv $gig; do
     if kill -0 "$p" 2>/dev/null; then echo "ok: pid $p alive"; else echo "FAIL: pid $p died"; fail=1; fi
 done
 [ $fail = 0 ] && echo "pageout host tests: all passed" || { echo "pageout host tests: FAILED"; exit 1; }

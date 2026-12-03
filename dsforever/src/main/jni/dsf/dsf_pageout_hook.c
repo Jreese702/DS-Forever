@@ -145,6 +145,31 @@ static void po_on_urg(int sig, siginfo_t *si, void *uc) {
     __atomic_store_n(&g_busy, 0, __ATOMIC_RELEASE);
 }
 
+/*
+ * fix/duo-city-memory (the owner, 2026-12-02, the Retroid Pocket Duo: "on the duo I loaded in to stormwind and the same thing happened.
+ * 8 seconds then crash"; test 1560's mem.txt has the game mode on at the launch and NO "pageout (game ...)" line in either session):
+ * the game client's own word on the preload, so the next run says whether its handler went in. ONLY in the game client
+ * (po_client_check), at load, one line into <dir>/gpre-<pid> (temp + rename, as every answer): "DSFPO3 mode=1 installed=1 why=ok"; why
+ * = ok / sigurg-ignored (SIG_IGN inherited from the parent) / sigurg-taken (another handler) / sigaction-failed. Only with the game
+ * mode on (a client without it writes nothing: the app reads DSF_PAGEOUT_GAME_MODE from its environment instead). The app
+ * (GamePageOut) reads it when the game client shows no handler.
+ */
+static void po_gpre(int mode, int installed, const char *why) {
+    if (!mode) return;                  /* the game mode off (12 / 16 GB, the setting off): nothing written, as before */
+    size_t n = 0;
+    const char *h = "DSFPO3 mode=";
+    for (size_t i = 0; h[i]; i++) g_out[n++] = h[i];
+    g_out[n++] = mode ? '1' : '0';
+    const char *h2 = " installed=";
+    for (size_t i = 0; h2[i]; i++) g_out[n++] = h2[i];
+    g_out[n++] = installed ? '1' : '0';
+    const char *h3 = " why=";
+    for (size_t i = 0; h3[i]; i++) g_out[n++] = h3[i];
+    for (size_t i = 0; why[i] && n + 2 < sizeof g_out; i++) g_out[n++] = why[i];
+    g_out[n++] = '\n';
+    po_put("gpre.tmp-", "gpre-", n);
+}
+
 __attribute__((constructor)) static void po_init(void) {
     const char *dir = getenv("DSF_PAGEOUT_DIR");
     if (!dir || dir[0] != '/') return;
@@ -161,12 +186,16 @@ __attribute__((constructor)) static void po_init(void) {
      * inert - except in the game client itself with the game mode on (its cold-only pass, po_gserve) */
     long cn = po_slurp("/proc/self/cmdline", g_cmd, sizeof g_cmd);
     long mn = po_slurp("/proc/self/comm", g_comm, sizeof g_comm);
+    int client = cn > 0 && po_client_check(g_cmd, (size_t) cn, g_comm, mn > 0 ? (size_t) mn : 0, g_games);
     if (cn > 0 && po_image_check(g_cmd, (size_t) cn, g_comm, mn > 0 ? (size_t) mn : 0, g_games) == PO_GAME &&
-        !(g_game_mode && po_client_check(g_cmd, (size_t) cn, g_comm, mn > 0 ? (size_t) mn : 0, g_games))) return;
+        !(g_game_mode && client)) return;
     struct sigaction old;
     memset(&old, 0, sizeof old);
-    if (sigaction(SIGURG, NULL, &old) != 0) return;
-    if (old.sa_handler != SIG_DFL || (old.sa_flags & SA_SIGINFO)) return;   /* someone else's: leave it */
+    if (sigaction(SIGURG, NULL, &old) != 0) { if (client) po_gpre(g_game_mode, 0, "sigaction-failed"); return; }
+    if (old.sa_handler != SIG_DFL || (old.sa_flags & SA_SIGINFO)) {         /* someone else's: leave it */
+        if (client) po_gpre(g_game_mode, 0, (!(old.sa_flags & SA_SIGINFO) && old.sa_handler == SIG_IGN) ? "sigurg-ignored" : "sigurg-taken");
+        return;
+    }
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
     sa.sa_sigaction = po_on_urg;
@@ -177,5 +206,6 @@ __attribute__((constructor)) static void po_init(void) {
     sigemptyset(&sa.sa_mask);
     sigaddset(&sa.sa_mask, SIGALRM); sigaddset(&sa.sa_mask, SIGIO); sigaddset(&sa.sa_mask, SIGINT); sigaddset(&sa.sa_mask, SIGHUP);
     sigaddset(&sa.sa_mask, SIGUSR1); sigaddset(&sa.sa_mask, SIGUSR2); sigaddset(&sa.sa_mask, SIGCHLD);
-    sigaction(SIGURG, &sa, NULL);
+    int ok = sigaction(SIGURG, &sa, NULL) == 0;
+    if (client) po_gpre(g_game_mode, ok, ok ? "ok" : "sigaction-failed");
 }
