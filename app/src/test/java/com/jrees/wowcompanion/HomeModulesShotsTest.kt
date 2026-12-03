@@ -68,10 +68,13 @@ class HomeModulesShotsTest {
     private val PAD = JSONObject().put("v", "pad22").put("x", 0).put("y", 12).put("cw", 6).put("ch", 2).put("cols", 40).put("pw", 1920).put("ph", 1080)
         .put("rows", JSONObject().put("qpick", 3).put("qact", 4).put("pfocus", 9))
         .put("sizes", JSONObject().put("qpick", 40).put("qact", 40).put("pfocus", 31))
-    private fun quests(): JSONObject {
+    private fun quests(objs: Int = 1): JSONObject {
+        val o = JSONArray().put(JSONObject().put("t", "Wax Candles: 3/8").put("have", 3).put("need", 8))
+        if (objs > 1) o.put(JSONObject().put("t", "Kobold Tunnelers slain: 2/6").put("have", 2).put("need", 6))
+        if (objs > 2) o.put(JSONObject().put("t", "Gold Dust: 0/4").put("have", 0).put("need", 4))
         val focused = JSONObject().put("id", 60).put("title", "Kobold Candles").put("zone", "Elwynn Forest").put("lv", 7).put("slot", 1)
             .put("watch", 1).put("focus", true)
-            .put("obj", JSONArray().put(JSONObject().put("t", "Wax Candles: 3/8").put("have", 3).put("need", 8)))
+            .put("obj", o)
         return JSONObject().put("plv", 7).put("focus", 60).put("rwMode", "id").put("list", JSONArray().put(focused)).put("pad", PAD).put("cb", false)
     }
     private val chatLines = listOf("general" to "[General] Thornbrook: LF2M Deadmines", "guild" to "[Guild] Mirelle: grats on 12!",
@@ -111,7 +114,7 @@ class HomeModulesShotsTest {
     private fun art() { System.getenv("HOME_LAYOUT_ART")?.let { root ->
         ArtHarvest::class.java.getDeclaredField("rootDir").apply { isAccessible = true }.set(null, File(root)) } }
 
-    private fun page(layout: HomeLayout, group: Boolean = true): Page {
+    private fun page(layout: HomeLayout, group: Boolean = true, objs: Int = 1): Page {
         art()
         app.getSharedPreferences("home", 0).edit().clear().commit()
         HomeSettings.init(app); Settings.init(app); Tr.init(app)
@@ -139,7 +142,7 @@ class HomeModulesShotsTest {
         home.onFull(JSONObject().put("type", "full").put("map", JSONObject().put("zone", "Elwynn Forest").put("pvp", "contested"))
             .put("actionbar", ab), true)
         cast.update(ab)
-        val q = quests()
+        val q = quests(objs)
         QuestItem.Cd.onQuests(q, true); map.onQuests(q); home.onQuests(q, true)
         val lines = JSONArray()
         for ((i, l) in chatLines.withIndex()) lines.put(JSONObject().put("i", i + 1).put("ch", l.first).put("text", l.second))
@@ -216,7 +219,8 @@ class HomeModulesShotsTest {
         // the picker: A on "+"
         p.home.editAct { it.openPicker() }; settle(20)
         assertEquals(HomeEditModel.Sheet.ADD, p.home.editModel()?.sheet)
-        assertEquals(listOf(EditStop.PARTY, EditStop.CHAT, EditStop.QUEST, EditStop.CAST, EditStop.BUFFS, EditStop.METER),
+        // (HOME DOCKS, 2026-12-03: Buffs is on the map, so "+" does not list it)
+        assertEquals(listOf(EditStop.PARTY, EditStop.CHAT, EditStop.QUEST, EditStop.CAST, EditStop.METER),
             p.home.editModel()!!.picker.map { it.stop })
         shot(p, "02_picker")
     }
@@ -336,5 +340,88 @@ class HomeModulesShotsTest {
         shot(p, "12_meter_added_lifted")
         p.home.editAct { it.drop() }; p.home.editAct { it.done() }; settle(30)
         assertEquals(HomeLayout.Mod(HomeLayout.ModId.METER, HomeLayout.ModDock.FOOT_CHAT, HomeLayout.ModSize.M), HomeSettings.layout.mod(HomeLayout.ModId.METER))
+    }
+
+    // ---------------------------------------------------------------- HOME DOCKS (the user, 2026-12-03)
+
+    /** "I want it to be movable out of the map card, similar to the quest tracker" ("Yes, one Buffs piece"): the map's rows are the Buffs
+     *  stop in Edit Home; a finger carries them out to the chat's foot (the map then draws no row) and back onto the map */
+    @Test fun buffsAreGrabbedOnTheMapAndDraggedOut() {
+        val p = page(HomeLayout(cast = HomeLayout.CastDock.ACROSS))
+        assertTrue(p.home.editOpen(EditStop.BUFFS)); settle(40)
+        val map = boxes(p.home).getValue("MAP")
+        val bx = p.home.editChrome.widgetBoxes()[EditStop.BUFFS]
+        assertNotNull("the map's rows are a stop", bx)
+        assertTrue("on the map card: $bx / $map", map.contains(bx!!.centerX(), bx.centerY()))
+        assertFalse(p.home.buffsElsewhere())
+        shot(p, "13_buffs_on_map_edit")
+        val chat = boxes(p.home).getValue("CHAT")
+        val t0 = SystemClock.uptimeMillis()
+        touch(p.home, MotionEvent.ACTION_DOWN, bx.centerX(), bx.centerY(), t0); settle(2)
+        val tx = chat.centerX(); val ty = chat.bottom - 60f
+        for (i in 1..8) { touch(p.home, MotionEvent.ACTION_MOVE, bx.centerX() + (tx - bx.centerX()) * i / 8, bx.centerY() + (ty - bx.centerY()) * i / 8, t0); settle(3) }
+        settle(10)
+        shot(p, "14_buffs_dragging_out")
+        touch(p.home, MotionEvent.ACTION_UP, tx, ty, t0); settle(30)
+        assertEquals(HomeLayout.ModDock.FOOT_CHAT, p.home.editModel()!!.draft.buffsDock)
+        assertNotNull(boxes(p.home)["BUFFS"])
+        assertTrue("the map draws no row now", p.home.buffsElsewhere())
+        shot(p, "15_buffs_dragged_out_chat_foot")
+        // the pad takes it back: A, Down the ladder to the map
+        p.home.editKey("PAD1"); settle(5); p.home.editKey("PADDDOWN"); settle(20); p.home.editKey("PAD1"); settle(30)
+        assertEquals(HomeLayout.ModDock.ON_MAP, p.home.editModel()!!.draft.buffsDock)
+        assertNull(boxes(p.home)["BUFFS"])
+        // the trash: off Home, the map with no rows, "+" lists it
+        p.home.editAct { it.remove(EditStop.BUFFS) }; settle(30)
+        assertTrue(p.home.buffsElsewhere())
+        assertTrue(p.home.editModel()!!.picker.any { it.stop == EditStop.BUFFS })
+        shot(p, "16_buffs_in_trash")
+    }
+
+    /** "I also want the quest tracker to have more flexibility to be able to move anywhere in the home widgets": the card at a column's
+     *  foot, above the map, inside the party column, and S / L */
+    @Test fun theQuestCardsNewPlacesAndSizes() {
+        fun card(p: Page) = boxes(p.home).getValue("QUESTS")
+        val foot = page(HomeLayout(card = HomeLayout.CardDock.FOOT_CHAT), objs = 3)
+        val c = boxes(foot.home).getValue("CHAT")
+        assertEquals(c.bottom + UiKit.MODULE_GAP, card(foot).top, 0.5f)
+        shot(foot, "17_card_chat_foot")
+        val fm = page(HomeLayout(card = HomeLayout.CardDock.FOOT_MAP), objs = 3)
+        assertEquals(boxes(fm.home).getValue("MAP").bottom + UiKit.MODULE_GAP, card(fm).top, 0.5f)
+        shot(fm, "18_card_map_foot")
+        val above = page(HomeLayout(card = HomeLayout.CardDock.ABOVE_MAP), objs = 3)
+        assertEquals(card(above).bottom + UiKit.MODULE_GAP, boxes(above.home).getValue("MAP").top, 0.5f)
+        shot(above, "19_card_above_map")
+        // inside the party column: under the list at the chat's top, over the list at the map's top
+        val under = page(HomeLayout(card = HomeLayout.CardDock.UNDER_PARTY, party = HomeLayout.PartyDock.ABOVE_CHAT), objs = 3)
+        assertTrue(card(under).top >= boxes(under.home).getValue("PARTY").bottom)
+        shot(under, "20_card_under_party")
+        val over = page(HomeLayout(card = HomeLayout.CardDock.ABOVE_PARTY, party = HomeLayout.PartyDock.ABOVE_MAP), objs = 3)
+        assertTrue(card(over).bottom <= boxes(over.home).getValue("PARTY").top)
+        shot(over, "21_card_over_party_map")
+        // sizes, with the tap's fold on its one line: S = title + next step, M = today's (the one line), L = every objective
+        HomeSettings.questSize = QuestCardSize.LINE
+        val h = HomeLayout.ModSize.values().associateWith { z ->
+            val q = page(HomeLayout(card = HomeLayout.CardDock.FOOT_CHAT, cardSize = z), objs = 3)
+            HomeSettings.questSize = QuestCardSize.LINE; HomeView::class.java.getDeclaredMethod("changed").apply { isAccessible = true }.invoke(q.home)
+            settle(30)
+            if (z != HomeLayout.ModSize.M) shot(q, "22_card_size_$z")
+            card(q).height()
+        }
+        assertEquals(h.getValue(HomeLayout.ModSize.S), h.getValue(HomeLayout.ModSize.M), 0.5f)
+        assertTrue("L shows every objective: $h", h.getValue(HomeLayout.ModSize.L) > h.getValue(HomeLayout.ModSize.M) + 50f)
+        HomeSettings.questSize = QuestCardSize.FULL
+    }
+
+    /** the pad walks the card to a new place and the drop well shows where (Edit Home) */
+    @Test fun thePadCarriesTheCardToTheMapsFoot() {
+        val p = page(HomeLayout(cast = HomeLayout.CastDock.ACROSS))
+        assertTrue(p.home.editOpen(EditStop.QUEST)); settle(40)
+        p.home.editKey("PAD1"); settle(5)
+        p.home.editKey("PADDDOWN"); settle(20)
+        assertEquals(HomeLayout.CardDock.FOOT_MAP, p.home.editModel()!!.draft.card)
+        shot(p, "23_pad_card_map_foot_lifted")
+        p.home.editKey("PAD1"); settle(30)
+        assertEquals(boxes(p.home).getValue("MAP").bottom + UiKit.MODULE_GAP, boxes(p.home).getValue("QUESTS").top, 0.5f)
     }
 }

@@ -286,20 +286,22 @@ class HomeModulesTest {
         assertEquals(3, rows[0].picked)
     }
 
-    @Test fun addedFromPlusBuffsGoToThePartyLine() {
+    @Test fun addedFromPlusBuffsComeBackOnTheMap() {
+        // HOME DOCKS (the user's pick 2026-12-03: "'+' lists it only while it's off Home"): on the map from the start - not in "+"
         val m = HomeEditModel(classic, EditStop.CHAT)
+        assertTrue(m.picker.none { it.stop == EditStop.BUFFS })
+        m.remove(EditStop.BUFFS)
+        assertTrue(m.draft.buffsOff)
         m.openPicker()
         m.trayPick(m.picker.indexOfFirst { it.stop == EditStop.BUFFS })
         m.press("PAD1")
-        assertEquals(HomeLayout.Mod(HomeLayout.ModId.BUFFS, HomeLayout.ModDock.IN_PARTY, HomeLayout.ModSize.S), m.draft.mod(HomeLayout.ModId.BUFFS))
+        assertEquals("back as the map's rows", HomeLayout.ModDock.ON_MAP, m.draft.buffsDock)
+        assertNull(m.draft.mod(HomeLayout.ModId.BUFFS)); assertFalse(m.draft.buffsOff)
         assertEquals(EditStop.BUFFS, m.lifted)
-        // with no Party mode offered: the chat's foot, size M
+        // with no Party mode offered: no party list card in "+"
         val n = HomeEditModel(classic, EditStop.CHAT, partyTabShown = false)
         n.openPicker()
         assertTrue(n.picker.none { it.stop == EditStop.PARTY })
-        n.trayPick(n.picker.indexOfFirst { it.stop == EditStop.BUFFS })
-        n.press("PAD1")
-        assertEquals(HomeLayout.Mod(HomeLayout.ModId.BUFFS, HomeLayout.ModDock.FOOT_CHAT, HomeLayout.ModSize.M), n.draft.mod(HomeLayout.ModId.BUFFS))
         // a module already on Home: the cursor goes to it, nothing added
         val k = HomeEditModel(classic, EditStop.MAP)
         k.openPicker(); k.trayPick(k.picker.indexOfFirst { it.stop == EditStop.CHAT }); k.press("PAD1")

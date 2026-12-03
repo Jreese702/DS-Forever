@@ -87,7 +87,7 @@ class HomePartyTopTest {
     @Test fun everyRecordLaysTheFilledModuleValidly() {
         var n = 0
         val bad = ArrayList<String>()
-        for (side in HomeLayout.Side.values()) for (share in HomeLayout.Share.values()) for (card in HomeLayout.CardDock.values())
+        for (side in HomeLayout.Side.values()) for (share in HomeLayout.Share.values()) for (card in HomeLayoutRules.CLASSIC_CARDS)
             for (cast in HomeLayout.CastDock.values()) for (rest in HomeRest.values()) {
                 val l = HomeLayout(chatSide = side, chatShare = share, card = card, cast = cast, rest = rest, fight = HomeLayout.FightBand.TOP,
                     fightCast = HomeLayout.FightCast.TOP)
@@ -165,7 +165,7 @@ class HomePartyTopTest {
         var n = 0
         val bad = ArrayList<String>()
         for (dock in HomeLayout.PartyDock.values()) for (side in HomeLayout.Side.values()) for (share in HomeLayout.Share.values())
-            for (card in HomeLayout.CardDock.values()) for (cast in HomeLayout.CastDock.values()) for (rest in HomeRest.values()) {
+            for (card in HomeLayoutRules.CLASSIC_CARDS) for (cast in HomeLayout.CastDock.values()) for (rest in HomeRest.values()) {
                 val l = HomeLayout(chatSide = side, chatShare = share, card = card, cast = cast, rest = rest, party = dock,
                     fight = HomeLayout.FightBand.TOP, fightCast = HomeLayout.FightCast.TOP)
                 for (cnt in 1..6) for (pet in listOf(false, true)) for (shown in listOf(false, true)) {

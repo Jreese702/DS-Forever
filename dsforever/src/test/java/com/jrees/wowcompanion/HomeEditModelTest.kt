@@ -249,7 +249,9 @@ class HomeEditModelTest {
         val fx = m.press("PADDLEFT")                           // the chat's column: Above chat
         assertEquals(HomeLayout.CardDock.ABOVE_CHAT, m.draft.card)
         assertEquals("a controller step glides EDIT_STEP", listOf(HomeEditModel.Fx.Relay(HomeEditModel.EDIT_STEP)), fx)
-        m.press("PADDDOWN")                                     // HOME MODULES: Down the ladder - On map again (Up: the trash)
+        m.press("PADDDOWN")                                     // HOME DOCKS: Down the chat's ladder - under the party list there
+        assertEquals(HomeLayout.CardDock.UNDER_PARTY, m.draft.card)
+        m.press("PADDRIGHT")                                    // Right: the map's column at about that height - On map again
         assertEquals(HomeLayout.CardDock.ON_MAP, m.draft.card)
         m.press("PAD1")                                         // A: dropped where it is
         assertNull(m.lifted); assertEquals(EditStop.QUEST, m.cursor)
@@ -398,7 +400,10 @@ class HomeEditModelTest {
         // (edit tabs: the sizes are gone - Y on the bar does nothing on the Out of combat tab; a fight tab's Y flips its Slots: HomeEditTabsTest)
         val bar = model(start = EditStop.CAST); assertEquals(emptyList<HomeEditModel.Fx>(), bar.press("PAD4")); assertFalse(bar.draft.grow)
         val card = model(start = EditStop.QUEST)
-        assertEquals("the card's fold is the app-wide setting (the card's own tap)", listOf(HomeEditModel.Fx.Press(HomeEditModel.K_FOLD, -1)), card.press("PAD4"))
+        // HOME DOCKS (the user's pick 2026-12-03, "Sizes S / M / L"): Y steps the card's size on the page (M -> L -> S -> M)
+        assertEquals(listOf(HomeEditModel.Fx.Relay(Motion.MODULE_OPEN)), card.press("PAD4"))
+        assertEquals(HomeLayout.ModSize.L, card.draft.cardSize)
+        card.press("PAD4"); assertEquals(HomeLayout.ModSize.S, card.draft.cardSize)
     }
 
     @Test fun selectSwapsFromAnyStop() {
@@ -506,8 +511,8 @@ class HomeEditModelTest {
         m.removeChip(EditStop.CAST)
         assertEquals(HomeLayout.CastDock.OFF, m.draft.cast)
         assertTrue(m.plusShown)
-        // HOME MODULES: the picker's Off Home cards - the bar and the new modules (Off Home until added)
-        assertEquals(listOf(EditStop.CAST, EditStop.BUFFS, EditStop.METER), m.removed)
+        // HOME MODULES: the picker's Off Home cards - the bar and the meter (HOME DOCKS: Buffs starts on the map, on Home)
+        assertEquals(listOf(EditStop.CAST, EditStop.METER), m.removed)
         m.press("PADDDOWN")
         m.tap(EditStop.PLUS)
         assertEquals(HomeEditModel.Sheet.ADD, m.sheet)
@@ -753,7 +758,11 @@ class HomeEditModelTest {
         val q = model()
         q.openMenu(EditStop.QUEST)
         val qr = HomeWidgetMenus.rows(EditStop.QUEST, q.draft, v)
-        q.menuTouch(qr.indexOfFirst { it.key == HomeEditModel.K_CARD }, HomeWidgetMenus.CARD_DOCKS.indexOf(HomeLayout.CardDock.OFF), qr)
+        // (HOME DOCKS: the card's Place is a stepper now - its "+" walks the places to Off, the last)
+        for (i in 0 until HomeWidgetMenus.CARD_STEPS.size) {
+            if (q.draft.card == HomeLayout.CardDock.OFF) break
+            q.menuTouch(qr.indexOfFirst { it.key == HomeEditModel.K_CARD_STEP }, 1, HomeWidgetMenus.rows(EditStop.QUEST, q.draft, v))
+        }
         assertEquals(HomeLayout.CardDock.OFF, q.draft.card)
         assertNull(q.menu); assertEquals(EditStop.PLUS, q.cursor)
         // another dock from its own menu: the menu stays, the cursor too

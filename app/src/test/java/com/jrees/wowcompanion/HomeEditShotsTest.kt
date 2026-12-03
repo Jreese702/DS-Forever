@@ -297,6 +297,9 @@ class HomeEditShotsTest {
         home.editKey("PAD2")
         home.editKey("PADDLEFT"); home.editKey("PAD3"); settle(); assertEquals(EditStop.MAP, model(p).menu); shot(p, "11_menu_map")
         home.editKey("PAD2")
+        // (HOME DOCKS: Up from the map is the Buffs on it first - its rows under the card - then the card)
+        home.editKey("PADDUP"); settle()
+        assertEquals(EditStop.BUFFS, model(p).cursor)
         home.editKey("PADDUP"); settle()
         assertEquals(EditStop.QUEST, model(p).cursor)
         home.editKey("PAD3"); settle(); shot(p, "12_menu_quest")
@@ -2643,8 +2646,9 @@ class HomeEditShotsTest {
         assertTrue(home.editOpen(EditStop.QUEST)); settle()
         home.editKey("PAD3"); settle()
         assertEquals(EditStop.QUEST, model(p).menu)
-        // Place: On map -> Above chat -> Off
-        home.editKey("PADDRIGHT"); home.editKey("PADDRIGHT"); settle()
+        // Place (HOME DOCKS: a stepper): On map -> ... -> Off, its last place
+        for (i in 0 until HomeWidgetMenus.CARD_STEPS.size) { if (model(p).draft.card == HomeLayout.CardDock.OFF) break; home.editKey("PADDRIGHT"); settle(2) }
+        settle()
         assertEquals(HomeLayout.CardDock.OFF, model(p).draft.card)
         assertNull(model(p).menu)
         assertEquals(EditStop.PLUS, model(p).cursor)
