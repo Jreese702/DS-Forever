@@ -143,6 +143,26 @@ namespace DsfDesktop.Wow
             catch (Exception e) { Log.I("WoW config: UI scale: " + e.Message); }
         }
 
+        /// <summary>issue 647: [text] (a Config.wtf) already holds [scale]'s every key at its value (any spelling; "1" = "1.000"); none
+        /// to say = true. Pure</summary>
+        public static bool UiScaleMatches(string text, IReadOnlyDictionary<string, string> scale)
+        {
+            if (scale == null || scale.Count == 0) return true;
+            var lines = (text ?? "").Split('\n').Select(x => x.TrimEnd('\r')).ToList();
+            foreach (var k in WowConfigKeep.UiScaleKeys)
+            {
+                if (!scale.TryGetValue(k, out var want)) continue;
+                var l = lines.LastOrDefault(x => x.StartsWith("SET " + k + " ", StringComparison.OrdinalIgnoreCase));
+                var have = l?.Substring(4 + k.Length).Trim().Trim('"').Trim();
+                if (have == null) return false;
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                bool same = have == want || (double.TryParse(have, System.Globalization.NumberStyles.Float, inv, out var a) &&
+                            double.TryParse(want, System.Globalization.NumberStyles.Float, inv, out var b) && Math.Abs(a - b) < 0.00005);
+                if (!same) return false;
+            }
+            return true;
+        }
+
         /// <summary>the UI scale lines (values only), for the log: "useUiScale 1, uiScale 0.64" / "not set in Config.wtf ..."</summary>
         public static string UiScaleWord(string text)
         {
