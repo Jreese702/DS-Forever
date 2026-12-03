@@ -55,6 +55,7 @@ add_library(vulkan_renderer SHARED
             lsfg/lsfg_dll.c
             lsfg/lsfg_dxbc.cpp
             lsfg/lsfg_probe.c
+            winlator/dsf_bc_probe.c
             lsfg/lsfg_jni.c
             lsfg/lsfg_common.cpp
             lsfg/lsfg_shaders.cpp

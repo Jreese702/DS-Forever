@@ -1494,8 +1494,10 @@ private fun prepareLaunch(context: Context, gameRoot: File, detected: GpuProfile
 private fun perfStart(gpu: GpuProfile, gfx: VideoMemoryChoice) = runCatching {
     val S = com.jrees.wowcompanion.Settings
     val tier = com.jrees.wowcompanion.DeviceTier
-    // the phone's own driver: a GLES hint (GlesBcProbe); a Turnip test driver samples BC itself (its BCn mode says "native")
-    val bcHint = if (gpu.driver == SYSTEM_DRIVER) GlesBcProbe.hint() else "Turnip exposes it (the test driver: ${gpu.driver})"
+    // the phone's own driver: Vulkan's own answer (VulkanBcProbe, fix/duo-city-memory), the GLES hint (GlesBcProbe) only when Vulkan
+    // could not be read; a Turnip test driver samples BC itself (its BCn mode says "native")
+    val bcHint = if (gpu.driver == SYSTEM_DRIVER) (gfx.vk?.let { com.jrees.wowcompanion.GameVideoMemory.vkBcWords(it) } ?: GlesBcProbe.hint())
+        else "Turnip exposes it (the test driver: ${gpu.driver})"
     com.jrees.wowcompanion.PerfDiag.start(com.jrees.wowcompanion.PerfDiag.startLines(
         profile = gpu.edition, driver = gpu.driver, bcHint = bcHint, bcn = gfx.bcn,
         renderLines = com.jrees.wowcompanion.RenderSize.launched ?: S.renderSize, renderPicked = S.renderSizePicked, screen = gpu.screenSize,
@@ -1590,7 +1592,8 @@ private fun gameScreenSize(context: Context): String? = runCatching {
 }.getOrNull()
 
 /** #56 G1 + G3: this launch's video memory cap and BCn emulation (GameVideoMemory), logged and kept for the WCMEM lines */
-private class VideoMemoryChoice(val env: String, val bcn: String)
+private class VideoMemoryChoice(val env: String, val bcn: String, val vk: com.jrees.wowcompanion.GameVideoMemory.VkBc? = null,
+                                val quality: String = "high")
 
 private fun videoMemoryChoice(context: Context, gpu: GpuProfile): VideoMemoryChoice {
     val G = com.jrees.wowcompanion.GameVideoMemory
@@ -1601,7 +1604,12 @@ private fun videoMemoryChoice(context: Context, gpu: GpuProfile): VideoMemoryCho
     // no Adreno read (an unreadable renderer) = the Wrapper's own "auto": BCn emulated only where the driver cannot sample it
     // issues 646 / 639: on the phone's own driver (the generic Adreno 7xx profile) the Wrapper's "auto" (BCn emulated only where that
     // driver cannot sample it); every Turnip profile exactly as before
-    val bcn = G.bcnEmulation(gpu.driver != SYSTEM_DRIVER && runCatching { GPUInformation.isAdrenoGPU(context) }.getOrDefault(false))
+    // fix/duo-city-memory (the owner 2026-12-02: "on the duo I loaded in to stormwind and the same thing happened. 8 seconds then crash";
+    // the Duo's GPU memory 706 -> 1494 MB in about 5 s before its second kill): the phone's own driver is READ now (VulkanBcProbe,
+    // the Wrapper's own test), not guessed - "none" when it samples BC, the Wrapper's "auto" when it must emulate; Turnip as before
+    val system = gpu.driver == SYSTEM_DRIVER
+    val vk = if (system) VulkanBcProbe.answer() else null
+    val bcn = G.bcnEmulation(!system && runCatching { GPUInformation.isAdrenoGPU(context) }.getOrDefault(false), system, vk)
     val line = G.line(cap, on, total, bcn)
     Timber.i("Container graphics: %s", line)
     com.jrees.wowcompanion.MemWatch.launchGfx = G.short(cap, on)
@@ -1624,7 +1632,15 @@ private fun videoMemoryChoice(context: Context, gpu: GpuProfile): VideoMemoryCho
     Timber.i("Container graphics: %s", budgetLine)
     com.jrees.wowcompanion.MemWatch.note("launch: $budgetLine")
     if (budget != null) com.jrees.wowcompanion.MemWatch.launchGfx = G.short(cap, on, budget)
-    return VideoMemoryChoice(G.joinEnv(env, G.budgetEnv(budget)), bcn)
+    // fix/duo-city-memory: BC emulated on the phone's own driver, 8 GB class, test builds: the emulated textures as 8x8 ASTC (quality low)
+    val quality = G.wrapperQuality(system, vk, G.eightGbClass(total, runCatching { tier.isLite() }.getOrDefault(false), name), test)
+    if (system) {
+        val q = "BCn on the phone's own driver: " + (vk?.let { G.vkBcWords(it) } ?: "Vulkan unreadable") + "; emulation $bcn, " +
+            "emulated textures " + (if (quality == "low") "ASTC 8x8 (quality low: 8 GB class, test build)" else "ASTC 4x4 (quality high)")
+        Timber.i("Container graphics: %s", q)
+        com.jrees.wowcompanion.MemWatch.note("launch: $q")
+    }
+    return VideoMemoryChoice(G.joinEnv(env, G.budgetEnv(budget)), bcn, vk, quality)
 }
 
 private fun containerConfig(gameRoot: File, gpu: GpuProfile, executablePath: String, gfx: VideoMemoryChoice): JSONObject {
@@ -1641,7 +1657,7 @@ private fun containerConfig(gameRoot: File, gpu: GpuProfile, executablePath: Str
         put("envVars", envVars)
         put("graphicsDriver", "Wrapper")
         put("graphicsDriverVersion", gpu.driver)
-        put("graphicsDriverConfig", "version=${gpu.driver},adrenotoolsTurnip=1,resourceType=buffer,bcnEmulation=${gfx.bcn},quality=high")
+        put("graphicsDriverConfig", "version=${gpu.driver},adrenotoolsTurnip=1,resourceType=buffer,bcnEmulation=${gfx.bcn},quality=${gfx.quality}")
         put("displayRenderer", "vulkan")
         put("dxwrapper", "dxvk-$DXVK_VERSION-1")
         put("dxwrapperConfig", "version=$DXVK_VERSION-1")
