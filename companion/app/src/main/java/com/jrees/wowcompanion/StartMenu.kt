@@ -14,6 +14,28 @@ import android.graphics.RectF
  * started the other way the start screen says to use Restart game (BrowserLogin.startHint); nothing restarts by itself.
  */
 object StartMenu {
+    /**
+     * GRAPHICS DRIVER BEFORE PLAY (fix/duo-city-memory; the owner, 2026-12-02, the Retroid Pocket Duo: "Did we try the new video driver
+     * on the duo? I cant turn it on before it crashes", then "The game before I can even get to the settings": a character parked in
+     * Stormwind is killed within about 70 s, and the row was only in the Settings shown while the game runs). The chooser's Menu
+     * (before Play, [driverRow]) has one more row: the driver button, the setting's name over its value, a press steps to the next
+     * offered choice ([nextDriver]) - it IS Settings' "Graphics driver" row (Settings.graphicsDriver, one saved setting, from the next
+     * Play) - with the row's own warning beside a test driver ([driverValue]; GraphicsDriver.warning: "Test may not start" on the
+     * generic Adreno 7xx profile). It takes the bottom row's third place (Region, Battle.net sign-in, Graphics driver), as Exit game
+     * does on the waiting screen: the bottom screen has no room for a fourth row.
+     * Only where Settings shows the row (GraphicsDriver.rowShown); the waiting screen's Menu (a game running) is unchanged.
+     */
+    fun driverRow(game: Boolean, rowShown: Boolean = GraphicsDriver.rowShown()): Boolean = !game && rowShown
+
+    /** the button's value: the choice's word, with the row's warning beside a test driver ("DD-Turnip 1.1.0 (Test may not start)");
+     *  Recommended undoes it, so no warning there (pure but for the translation) */
+    fun driverValue(chosen: GraphicsDriver.Choice, warning: String?): String =
+        GraphicsDriver.words(chosen) + if (warning != null && chosen != GraphicsDriver.Choice.RECOMMENDED) " (${Tr.t(warning)})" else ""
+
+    /** the choice after [chosen] among [list] (wrapping; a choice not listed: the first) (pure) */
+    fun nextDriver(chosen: GraphicsDriver.Choice, list: List<GraphicsDriver.Choice>): GraphicsDriver.Choice =
+        if (list.isEmpty()) chosen else list[(list.indexOf(chosen).let { if (it < 0) -1 else it } + 1) % list.size]
+
     /** the Menu shows; shutting it shuts the region list / card with no change */
     var open = false
         set(v) { field = v; if (!v) picker.close() }
@@ -53,6 +75,7 @@ object StartMenu {
         hits.clear()
         if (picker.open) { drawPicker(c, area, pressed, hits, menuButton); return }
         val bh = StartView.BUTTON_H; val gap = StartView.GAP
+        val drv = driverRow(game)
         val rows = if (game) 4 else 3
         val height = PAD * 2 + bh * rows + CONTROLLER_H + gap * rows
         val top = (area.centerY() - height / 2f).coerceAtLeast(area.top)
@@ -87,6 +110,7 @@ object StartMenu {
             put(half(true), "Switch mode", SWITCH, canSwitch())
         } else put(half(true), "Report issue", REPORT, true)
         y += bh + gap
+
         // the controller, one object: its two buttons on the left, what they make on the right
         val box = RectF(inL, y, inR, y + CONTROLLER_H)
         UiKit.border(c, box)
@@ -102,15 +126,25 @@ object StartMenu {
         val rWord = "${Tr.t("Region")}: ${Tr.t(rg.label)}"
         val w3 = (inR - inL - gap * 2) / 3f
         fun third(i: Int) = RectF(inL + i * (w3 + gap), y, inL + i * (w3 + gap) + w3, y + bh)
-        val sign = if (game) third(1) else half(true)
-        put(if (game) third(0) else half(false), rWord, REGION, true)
+        val sign = if (game || drv) third(1) else half(true)
+        put(if (game || drv) third(0) else half(false), rWord, REGION, true)
         signInButton(c, sign, down(SIGNIN))
         hits += sign to SIGNIN
         if (game) put(third(2), "Exit game", EXIT, canExit())
+        // fix/duo-city-memory: the chooser's Menu, the Graphics driver in the third place (no room for a fourth row on the bottom screen)
+        if (drv) {
+            val d = third(2)
+            twoLineButton(c, d, GraphicsDriver.ROW_ID, driverValue(Settings.graphicsDriver, GraphicsDriver.warning()), down(DRIVER))
+            hits += d to DRIVER
+        }
     }
 
     /** the Battle.net sign-in's button: the setting's name (small, gold) over its value, each shrunk to fit; translated here */
-    private fun signInButton(c: Canvas, r: RectF, state: UiKit.Button) {
+    private fun signInButton(c: Canvas, r: RectF, state: UiKit.Button) =
+        twoLineButton(c, r, BrowserLogin.ROW_ID, BrowserLogin.words(Settings.browserLogin), state)
+
+    /** a setting's button: its name (small, gold) over its value, each shrunk to fit; translated here */
+    private fun twoLineButton(c: Canvas, r: RectF, name: String, value: String, state: UiKit.Button) {
         UiKit.button(c, r, "", state)
         UiKit.pressed(c, r, state == UiKit.Button.DOWN) {
             val room = r.width() - SIGN_PAD * 2
@@ -121,8 +155,8 @@ object StartMenu {
                 if (w > room && w > 0f) p.textSize = size * room / w
                 c.drawText(words, r.centerX() + nudge, cy + nudge - (p.ascent() + p.descent()) / 2f, p)
             }
-            line(Tr.t(BrowserLogin.ROW_ID), SIGN_NAME, Theme.gold, r.top + r.height() * 0.35f)
-            line(Tr.t(BrowserLogin.words(Settings.browserLogin)), SIGN_VALUE, Theme.btnLabel, r.top + r.height() * 0.66f)
+            line(Tr.t(name), SIGN_NAME, Theme.gold, r.top + r.height() * 0.35f)
+            line(Tr.t(value), SIGN_VALUE, Theme.btnLabel, r.top + r.height() * 0.66f)
         }
     }
 
@@ -251,6 +285,11 @@ object StartMenu {
             EXIT -> { open = false; onExit?.invoke() }
             // the one setting (Settings' row too); the Menu stays, its button showing the new value
             SIGNIN -> { Settings.browserLogin = !Settings.browserLogin; onSignIn?.invoke(Settings.browserLogin) }
+            // fix/duo-city-memory: the Graphics driver row's next choice, before Play (Settings' row: the same saved setting)
+            DRIVER -> {
+                Settings.graphicsDriver = nextDriver(Settings.graphicsDriver, GraphicsDriver.offered())
+                runCatching { DiagLog.event("menu", "graphics driver: ${Settings.graphicsDriver.label} (from the next Play)") }
+            }
             // the list, the cursor on the region in use: nothing changes until the card's Switch (the user, 2026-11-17)
             REGION -> picker.open(region())
             REGION_CANCEL -> handle(picker.cancel())
@@ -275,6 +314,8 @@ object StartMenu {
     const val REGION_SWITCH = 17
     /** the Battle.net sign-in's button */
     const val SIGNIN = 18
+    /** fix/duo-city-memory: the Graphics driver's button (the chooser's Menu only) */
+    const val DRIVER = 19
     /** the list's rows: ROW0 + the region's index in GameRegion.ALL */
     const val ROW0 = 20
     private const val TITLE_SIZE = 52f

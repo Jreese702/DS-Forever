@@ -33,7 +33,30 @@ object LastRun {
     // ---------------------------------------------------------------- the game's mark (GameLife)
     fun gameStarted(now: Long = System.currentTimeMillis()) { prefs?.edit()?.putLong("running", now)?.putBoolean("world", false)?.apply() }
     fun gameInWorld() { prefs?.edit()?.putBoolean("world", true)?.apply() }
-    fun gameEnded() { prefs?.edit()?.remove("running")?.remove("world")?.apply() }
+    fun gameEnded() { prefs?.edit()?.remove("running")?.remove("world")?.remove(KEY_LOW_KILLS)?.apply(); lowKills = 0 }
+
+    // ---------------------------------------------------------------- fix/duo-city-memory: low-memory kills in a row
+    /**
+     * THE SAFETY NET (the owner, 2026-12-02, the Retroid Pocket Duo: "Did we try the new video driver on the duo? I cant turn it on
+     * before it crashes", then "The game before I can even get to the settings"): Android's LOW_MEMORY kills of DS Forever while the
+     * local game ran, in a row. A game that ends while DS Forever lives ([gameEnded]) starts the count again. At [NOTICE_AT] the
+     * pre-game screen (the chooser) shows one line ([noticeWords]) pointing at the Menu's Graphics driver button.
+     */
+    @Volatile var lowKills = 0
+        private set
+    const val KEY_LOW_KILLS = "lowMemoryKillsInARow"
+    const val NOTICE_AT = 2
+
+    /** the count after Android's new exit record ([reason]; [gameRunning] = the game's mark was still set) (pure) */
+    fun nextLowKills(prev: Int, reason: Int, gameRunning: Boolean): Int =
+        if (gameRunning && reason == ApplicationExitInfo.REASON_LOW_MEMORY) prev + 1 else if (gameRunning) 0 else prev
+
+    /** the chooser's one line for [kills] in a row, null = none; [driverRow] = the Menu has the Graphics driver button (pure) */
+    fun noticeWords(kills: Int, driverRow: Boolean): String? = when {
+        kills < NOTICE_AT -> null
+        driverRow -> "Low memory closed the game $kills times: try Menu > Graphics driver"
+        else -> "Low memory closed the game $kills times in a row"
+    }
 
     fun dismiss() { pending = null }
 
@@ -125,12 +148,16 @@ object LastRun {
                 val ours = ownKill(last.reason, last.status, last.timestamp, ownAt)
                 val worth = !ours && offer(last.reason, last.importance, last.pss, runningAt > 0L)
                 exit = if (worth) badReason(last.reason) else null
+                // fix/duo-city-memory: the low-memory kills in a row (the chooser's notice)
+                val n = nextLowKills(p.getInt(KEY_LOW_KILLS, 0), last.reason, runningAt > 0L && !ours)
+                p.edit().putInt(KEY_LOW_KILLS, n).apply()
                 android.util.Log.i("WCLASTRUN", "last exit: reason ${last.reason} (${last.description ?: "-"}), status ${last.status}, " +
                     "importance ${last.importance}, pss ${last.pss / 1024} MB; game running $runningAt" +
                     (if (ours) "; no report (DS Forever closed itself)" else if (worth) "" else "; no report (a background clean-up)"))
             }
             if (ownAt > 0L) p.edit().remove(KEY_OWN_EXIT).apply()
         }
+        lowKills = p.getInt(KEY_LOW_KILLS, 0)
         pending = words(exit, runningAt > 0L, world, ranMs(runningAt, exitAt, System.currentTimeMillis()))
         pending?.let { DiagLog.event("last run", it) }
     }
