@@ -55,6 +55,8 @@ CALLBACKS = [
     ("Lcom/jrees/wowcompanion/NativeHeap;", "pageOutSignalGame", "(II)I"),
     # test build 1554 (FileCacheDrop, "Drop our file cache"): our own files' clean cache dropped (dsf_heap.c)
     ("Lcom/jrees/wowcompanion/NativeHeap;", "dropFileCache", "(Ljava/lang/String;)[J"),
+    # test build 1561 (fix/duo-city-memory): libvulkan_renderer's dsf_bc_probe.c binds VulkanBcProbe.read by its JNI name
+    ("Lapp/gamenative/ui/screen/wow/VulkanBcProbe;", "read", "()[J"),
 ]
 
 # native libraries the APK must carry for arm64-v8a, each with the JNI symbols it must define (llvm-nm -D --defined-only)
@@ -65,6 +67,8 @@ LIBS = [
                                                                                                   "pageOutSignalGame", "dropFileCache")]),
     # the Wine helpers' preload (PageOut, BionicProgramLauncherComponent): no JNI, only present
     ("lib/arm64-v8a/libdsf-pageout.so", []),
+    # test build 1561 (fix/duo-city-memory): the phone's own Vulkan driver's BC answer (app/src/main/cpp/winlator/dsf_bc_probe.c)
+    ("lib/arm64-v8a/libvulkan_renderer.so", ["Java_app_gamenative_ui_screen_wow_VulkanBcProbe_read"]),
 ]
 
 
