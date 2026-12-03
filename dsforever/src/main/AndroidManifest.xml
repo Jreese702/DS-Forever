@@ -32,6 +32,19 @@
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|layoutDirection|locale" />
+        <!-- The bottom anchor (fix/duo-bottom-anchor, BottomAnchor.kt): black and empty, display 2's top task under our bottom Presentation
+             while the game runs on a two-screen device that is not the Thor, so the device's own bottom launcher stays stopped there and
+             is never started again over and over by the low-memory killer (the Duo's adj 50 kills). Its own task (no affinity, never in
+             Recents), never focusable, opened and finished only by DsForeverScreen. No permission -->
+        <activity
+            android:name="com.jrees.wowcompanion.fork.BottomAnchorActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:noHistory="false"
+            android:resizeableActivity="true"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|layoutDirection|locale" />
         <!-- Settings > Frame generation: picks the player's own Lossless.dll (FrameGenPickActivity.kt) -->
         <activity
             android:name="com.jrees.wowcompanion.FrameGenPickActivity"
