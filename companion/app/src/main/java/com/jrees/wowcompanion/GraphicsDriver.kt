@@ -21,8 +21,8 @@ import java.util.Locale
  *   patch series kept and ONE local change, the same vk_icd export patch as the Mesa 26.3.1 test driver (the owner's pick "Download +
  *   rebuild": DroidDeck's prebuilt exports only HMI, like Banners below). Recipe: tools/dd-turnip/build_dd_turnip.sh + pack.py,
  *   SOURCE_PROVENANCE.md. DroidDeck runs WoW Forever on the Retroid Pocket Duo's Adreno 722 with it and TU_DEBUG=sysmem, so: offered on
- *   Adreno 7xx GPUs only ([Choice.a7xxOnly]: the Adreno 740 Thors and the generic Adreno 7xx profile), never the default, and on the
- *   generic profile its start adds sysmem to TU_DEBUG ([tuDebug]).
+ *   Adreno 7xx GPUs only ([Choice.a7xxOnly]: the Adreno 740 Thors and the generic Adreno 7xx profile), never the default (1561: but
+ *   the Duo's in test builds, [duoDefault]), and on the generic profile its start adds sysmem to TU_DEBUG ([tuDebug]).
  *
  * Banners-Turnip Standard v27.0.0-20261123 was downloaded and checked but NOT built in: it exports only HMI (none of the three vk_icd*
  * hooks the wrapper loads through) and needs Android 11 symbols while its meta.json says API 28. Only drivers that exist are listed
@@ -71,8 +71,54 @@ object GraphicsDriver {
      *  "Recomendada" (la ruta) - but el controlador wants "Recomendado", so the driver row's Recommended has its own key
      *  ([RECOMMENDED_KEY]); English (or a language without it) shows the label */
     const val RECOMMENDED_KEY = "Recommended (graphics driver)"
-    fun words(c: Choice): String =
-        if (c != Choice.RECOMMENDED) c.seg else Tr.t(RECOMMENDED_KEY).let { if (it == RECOMMENDED_KEY) c.label else it }
+    fun words(c: Choice, duo: Boolean = duoDefault): String = when {
+        duo && c == Choice.DD_TURNIP -> Tr.t(DUO_DEFAULT_WORDS)
+        duo && c == Choice.RECOMMENDED -> Tr.t(PHONE_DRIVER_WORDS)
+        c != Choice.RECOMMENDED -> c.seg
+        else -> Tr.t(RECOMMENDED_KEY).let { if (it == RECOMMENDED_KEY) c.label else it }
+    }
+
+    // ---- 1561: DD-Turnip is the Duo's default in test builds
+
+    /**
+     * the owner, 2026-12-02 (the Duo): "great news, I swapped to the new driver and was able to walk into stormwind without crashing",
+     * and the pick "Default on the Duo now". On the Retroid Pocket Duo (the generic Adreno 7xx profile), in a TEST build, with
+     * DD-Turnip's zip in this APK, a choice never picked is DD-Turnip; a pick (any, Recommended too) always wins. Every other device,
+     * and every release build, keeps Recommended as the default. The launcher sets this at its start ([duoDefaultOn]).
+     */
+    @Volatile var duoDefault = false
+    /** the row's words on the Duo: the default, and the phone's own driver one tap away */
+    const val DUO_DEFAULT_WORDS = "DD-Turnip (default)"
+    const val PHONE_DRIVER_WORDS = "Phone's driver"
+
+    /** the Duo's default applies: the generic Adreno 7xx profile, an Adreno 7xx, the Duo, a test build, DD-Turnip in this APK (pure) */
+    fun duoDefaultOn(generic: Boolean, a7xx: Boolean, duo: Boolean, testBuild: Boolean, present: Set<String>): Boolean =
+        generic && a7xx && duo && testBuild && Choice.DD_TURNIP.asset in present
+
+    /**
+     * the default's own record (Settings' prefs): "trying" from a start by default until the watch sees DD-Turnip mapped ("ok"), or
+     * "failed" when it saw another driver, none in its looks, or the start never confirmed (the game or the app closed before the
+     * driver loaded: the next start reads "trying" as a failure). A failed default = the phone's driver from the next start; a pick of
+     * DD-Turnip still works (only the unpack fallback then, as for every pick). Reset settings clears it with the choice.
+     */
+    const val KEY_DEFAULT_STATE = "graphicsDriverDefaultState"
+    const val DEFAULT_TRYING = "trying"
+    const val DEFAULT_OK = "ok"
+    const val DEFAULT_FAILED = "failed"
+
+    /** the device's default now: DD-Turnip on the Duo unless its default failed ([watching]: this process's own start by default is
+     *  still being watched, so its "trying" is not a failure yet) (pure) */
+    fun deviceDefault(duo: Boolean, state: String?, watching: Boolean = false): Choice =
+        if (duo && state != DEFAULT_FAILED && !(state == DEFAULT_TRYING && !watching)) Choice.DD_TURNIP else Choice.RECOMMENDED
+
+    /** the choice in force: a saved pick (any id) always wins; nothing picked = the device's default (pure) */
+    fun resolve(saved: String?, duo: Boolean, state: String?, watching: Boolean = false): Choice =
+        if (saved != null) sanitize(saved) else deviceDefault(duo, state, watching)
+
+    /** the default's record once the watch has seen [seen] for a start by default: "ok" only when DD-Turnip's own folder is mapped
+     *  (a fallback at unpack, the phone's driver or nothing seen = "failed"); null = not a start by default (pure) */
+    fun defaultVerdict(launch: Launch, seen: String?): String? =
+        if (!launch.byDefault) null else if (seen != null && seen == launch.choice.folder) DEFAULT_OK else DEFAULT_FAILED
 
     /** a saved or passed id as a choice (anything else = Recommended) */
     fun sanitize(id: String?): Choice = Choice.values().firstOrNull { it.id == id } ?: DEFAULT
@@ -89,8 +135,9 @@ object GraphicsDriver {
     @Volatile var profileGeneric = false
     /** the plain warning beside the row on the generic Adreno 7xx profile (untested there: the game may not start; Recommended undoes it) */
     const val GENERIC_WARNING = "Test may not start"
-    /** the row's warning now: on the generic Adreno 7xx profile only, null elsewhere (every Thor: no word, as before) */
-    fun warning(generic: Boolean = profileGeneric): String? = if (generic) GENERIC_WARNING else null
+    /** the row's warning now: on the generic Adreno 7xx profile only, null elsewhere (every Thor: no word, as before); 1561: none on the
+     *  Duo when DD-Turnip is its default (the owner walked into Stormwind on it) */
+    fun warning(generic: Boolean = profileGeneric, duo: Boolean = duoDefault): String? = if (generic && !duo) GENERIC_WARNING else null
 
     /** the GPU is an Adreno 7xx (the renderer's model 700-799: the 740 Thors, the Duo's 722); false on any other GPU or an unread one */
     @Volatile var profileA7xx = false
@@ -136,8 +183,9 @@ object GraphicsDriver {
     // ---- what the running game started with, and what it loaded
 
     /** one game start: the choice, the folder the container asked for ([requested]), why a test choice fell back ([note]), the
-     *  container's TU_DEBUG ([tuDebug]; "" = not said) */
-    data class Launch(val choice: Choice, val requested: String, val note: String, val atMs: Long, val tuDebug: String = "")
+     *  container's TU_DEBUG ([tuDebug]; "" = not said), [byDefault] = the choice is the Duo's default, not a pick (1561) */
+    data class Launch(val choice: Choice, val requested: String, val note: String, val atMs: Long, val tuDebug: String = "",
+                      val byDefault: Boolean = false)
     /** what was seen loaded: [driver] = an adrenotools folder's name, [SYSTEM], or null (none seen in [looks] looks); [process] its label */
     data class Loaded(val driver: String?, val version: String?, val process: String, val afterMs: Long, val looks: Int)
 
@@ -153,8 +201,9 @@ object GraphicsDriver {
     private fun changed() { for (l in synchronized(listeners) { listeners.toList() }) runCatching { l() } }
 
     /** the launcher, at each game start: what was chosen and what the container asks for; logged */
-    fun markLaunched(choice: Choice, requested: String, note: String, now: Long = System.currentTimeMillis(), tuDebug: String = ""): Launch {
-        val l = Launch(choice, requested, note, now, tuDebug)
+    fun markLaunched(choice: Choice, requested: String, note: String, now: Long = System.currentTimeMillis(), tuDebug: String = "",
+                     byDefault: Boolean = false): Launch {
+        val l = Launch(choice, requested, note, now, tuDebug, byDefault)
         launched = l; loaded = null
         log(requestLine(l))
         changed()
@@ -167,7 +216,7 @@ object GraphicsDriver {
     /** the log line at game start: "Graphics driver: chosen Recommended; requested Turnip-WoW-scheduler-test; TU_DEBUG noconform"
      *  (+ the fallback's why) */
     fun requestLine(l: Launch): String =
-        "Graphics driver: chosen ${l.choice.label}; requested ${l.requested}" + (if (l.note.isNotEmpty()) " (${l.note})" else "") +
+        "Graphics driver: chosen ${l.choice.label}" + (if (l.byDefault) " (the default)" else "") + "; requested ${l.requested}" + (if (l.note.isNotEmpty()) " (${l.note})" else "") +
             (if (l.tuDebug.isNotEmpty()) "; TU_DEBUG ${l.tuDebug}" else "")
 
     /** the log line once the watch saw (or gave up): "Graphics driver loaded: Turnip-... 26.3.1-dsf-icd (in Wow.exe, 14 s after Play)" */
@@ -279,7 +328,8 @@ object GraphicsDriver {
      * ([keep]: Settings' [KEY_RAN]). A newer launch ends an older watch. [appFiles] = the app's files dir (the drivers' meta.json).
      * Called before the game's processes start: the ones already alive then are skipped ([ourPids]).
      */
-    fun watch(launch: Launch, appFiles: File, keep: (String) -> Unit, everyMs: Long = 5_000L, forMs: Long = 180_000L) {
+    fun watch(launch: Launch, appFiles: File, keep: (String) -> Unit, everyMs: Long = 5_000L, forMs: Long = 180_000L,
+              defaultState: (String) -> Unit = {}) {
         keep(ranLine(launch, null))
         val myPid = android.os.Process.myPid(); val myUid = android.os.Process.myUid()
         // before this launch's game starts: a process already alive (a previous run's game still closing) is not this launch's evidence
@@ -301,6 +351,8 @@ object GraphicsDriver {
                     loaded = s
                     log(loadedLine(launch, s))
                     runCatching { keep(ranLine(launch, s)) }
+                    // 1561: a start by default records whether DD-Turnip really loaded (failed = the phone's driver from the next start)
+                    defaultVerdict(launch, s.driver)?.let { v -> log("Graphics driver default: $v"); runCatching { defaultState(v) } }
                     changed()
                     return@Thread
                 }

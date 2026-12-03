@@ -45,6 +45,57 @@ class PreGameDriverTest {
         assertTrue(StartMode.runsChecks(StartMode.Route.Chooser))
     }
 
+    /**
+     * 1561 (the owner, 2026-12-02: "great news, I swapped to the new driver and was able to walk into stormwind without crashing", the
+     * pick "Default on the Duo now"): the Duo's default is DD-Turnip, an explicit pick wins, a default that failed to load falls back
+     */
+    @Test fun theDuosDefaultIsDdTurnipAndAnExplicitPickWins() {
+        val dd = setOf("dd-turnip-1.1.0.zip")
+        // only the Duo, the generic Adreno 7xx profile, a test build, with DD-Turnip in the APK
+        assertTrue(GraphicsDriver.duoDefaultOn(generic = true, a7xx = true, duo = true, testBuild = true, present = dd))
+        assertFalse("a release build", GraphicsDriver.duoDefaultOn(true, true, true, testBuild = false, present = dd))
+        assertFalse("another Adreno 7xx (generic profile)", GraphicsDriver.duoDefaultOn(true, true, duo = false, testBuild = true, present = dd))
+        assertFalse("a Thor (not generic)", GraphicsDriver.duoDefaultOn(false, true, true, true, dd))
+        assertFalse("no DD-Turnip in the APK", GraphicsDriver.duoDefaultOn(true, true, true, true, emptySet()))
+        // nothing picked: DD-Turnip on the Duo, Recommended elsewhere
+        assertEquals(C.DD_TURNIP, GraphicsDriver.resolve(null, duo = true, state = null))
+        assertEquals(C.DD_TURNIP, GraphicsDriver.resolve(null, duo = true, state = GraphicsDriver.DEFAULT_OK))
+        assertEquals(C.RECOMMENDED, GraphicsDriver.resolve(null, duo = false, state = null))
+        // an explicit pick wins, Recommended (the phone's driver) included
+        assertEquals(C.RECOMMENDED, GraphicsDriver.resolve("recommended", duo = true, state = null))
+        assertEquals(C.TEST_MESA, GraphicsDriver.resolve("test-mesa-26.3.1", duo = true, state = null))
+        assertEquals("a pick of DD-Turnip after its default failed", C.DD_TURNIP,
+            GraphicsDriver.resolve("dd-turnip-1.1.0", duo = true, state = GraphicsDriver.DEFAULT_FAILED))
+        // a default that failed to load: the phone's driver from the next start; an unconfirmed start counts once nothing watches it
+        assertEquals(C.RECOMMENDED, GraphicsDriver.resolve(null, duo = true, state = GraphicsDriver.DEFAULT_FAILED))
+        assertEquals(C.RECOMMENDED, GraphicsDriver.resolve(null, duo = true, state = GraphicsDriver.DEFAULT_TRYING))
+        assertEquals("this run's own start, still watched", C.DD_TURNIP,
+            GraphicsDriver.resolve(null, duo = true, state = GraphicsDriver.DEFAULT_TRYING, watching = true))
+        // the watch's verdict for a start by default: ok only with DD-Turnip's own folder mapped
+        val byDefault = GraphicsDriver.Launch(C.DD_TURNIP, "DD-Turnip-1.1.0-DSF-ICD", "", 0L, byDefault = true)
+        assertEquals(GraphicsDriver.DEFAULT_OK, GraphicsDriver.defaultVerdict(byDefault, "DD-Turnip-1.1.0-DSF-ICD"))
+        assertEquals(GraphicsDriver.DEFAULT_FAILED, GraphicsDriver.defaultVerdict(byDefault, GraphicsDriver.SYSTEM))
+        assertEquals("nothing seen", GraphicsDriver.DEFAULT_FAILED, GraphicsDriver.defaultVerdict(byDefault, null))
+        val fellBack = byDefault.copy(requested = GraphicsDriver.SYSTEM_REQUEST, note = "did not unpack")
+        assertEquals("the unpack fell back", GraphicsDriver.DEFAULT_FAILED, GraphicsDriver.defaultVerdict(fellBack, GraphicsDriver.SYSTEM))
+        assertNull("a pick: no verdict", GraphicsDriver.defaultVerdict(byDefault.copy(byDefault = false), GraphicsDriver.SYSTEM))
+        // the row and the chooser show the default, the phone's driver one tap away, and no warning
+        assertEquals("DD-Turnip (default)", GraphicsDriver.words(C.DD_TURNIP, duo = true))
+        assertEquals("Phone's driver", GraphicsDriver.words(C.RECOMMENDED, duo = true))
+        assertEquals("DD-Turnip 1.1.0", GraphicsDriver.words(C.DD_TURNIP, duo = false))
+        assertNull(GraphicsDriver.warning(generic = true, duo = true))
+        assertEquals(GraphicsDriver.GENERIC_WARNING, GraphicsDriver.warning(generic = true, duo = false))
+        assertEquals(C.RECOMMENDED, StartMenu.nextDriver(C.DD_TURNIP, listOf(C.RECOMMENDED, C.TEST_MESA, C.DD_TURNIP)))
+        // the wiring: a pick is saved even when it equals the default; the launcher marks a start by default and arms the watch
+        val settings = src("Settings.kt")
+        assertTrue("if (v != graphicsDriver || !graphicsDriverPicked)" in settings)
+        val launcher = listOf("../app/src/main/java/app/gamenative/ui/screen/wow/WoWForeverScreen.kt",
+            "app/src/main/java/app/gamenative/ui/screen/wow/WoWForeverScreen.kt").map { File(it) }.first { it.isFile }.readText()
+        assertTrue("G.markLaunched(choice, pick.driver, pick.note, tuDebug = tu, byDefault = byDefault)" in launcher)
+        assertTrue("defaultState = { com.jrees.wowcompanion.Settings.graphicsDriverDefaultState = it }" in launcher)
+        assertTrue("Settings.graphicsDriverDefaultState = G.DEFAULT_FAILED" in launcher)
+    }
+
     @Test fun twoLowMemoryKillsInARowShowTheNotice() {
         val low = ApplicationExitInfo.REASON_LOW_MEMORY
         assertEquals(1, LastRun.nextLowKills(0, low, gameRunning = true))
