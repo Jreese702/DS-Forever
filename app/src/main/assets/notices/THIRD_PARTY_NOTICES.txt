@@ -481,6 +481,25 @@ Apache-2.0 WITH LLVM-exception, the statically linked mingw-w64 runtime is
 under its own permissive licences). Its SHA-256 is recorded in
 `tools/wow-session-bridge/wow-session-bridge.sha256` and SOURCE_PROVENANCE.md.
 
+## China (mainland) region, opt-in (WoW Forever for Android CN forks)
+
+DS Forever's opt-in China (mainland) region (2026-12-05) follows two GPL-3.0 forks of
+WoW Forever for Android (https://github.com/jaredgei/wow-forever-android):
+- YipShuKim/wow-forever-android (https://github.com/YipShuKim/wow-forever-android), its CN patch
+  `patches/0001-add-china-cn-region-support.patch` at commit `99186331b7cc5c76f9076ebba10c1e0810a66a40`
+  ("CN patch: 30 min sign-in window, WebView camera for NetEase QR login, log redirect origins"): the region
+  code `cn`, Battle.net China's BGS host `cn.actual.battlenet.com.cn`, its version service
+  `cn.version.battlenet.com.cn`, zhCN for the sign-in challenge, third-party cookies for the hand-over to
+  NetEase, and the 30-minute sign-in window (the helper's socket timeout, `tools/wow-session-bridge/bridge.c`);
+- Shujianwuyong/wow-forever-android (https://github.com/Shujianwuyong/wow-forever-android), commits
+  `c564e7367a` / `4e4ad164c2` (the BGS host per region), `13b5ef1a1a` (the China BGS endpoint), `dc3bd3bebd` /
+  `4d43de0a62` (the region choice), 2026-11-21..22.
+DS Forever's own changes: the China hosts are exact names allowed only while China is the region (the forks
+allowed whole domains for every region), the page's camera request is never granted (Yip's fork granted it;
+DS Forever has no camera permission), and the language tags and text locale stay as for every other region.
+Files: `app/.../wow/auth/ChinaSignIn.kt`, `BrowserAuthUrl.kt`, `BgsClient.kt`, `BattleNetBrowserLogin.kt`,
+`BattleNetWebDialog.kt`, `WowClientDownloader.kt`, `companion/.../GameRegion.kt`, `CdnHttps.kt`.
+
 ## Game-account pick and WORK_OPTIMS pre-write (WoW Foreverywhere)
 
 Two Config.wtf writes in `GameConfigWtf.kt` are ported from WoW Foreverywhere

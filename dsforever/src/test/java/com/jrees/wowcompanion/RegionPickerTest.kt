@@ -18,7 +18,7 @@ class RegionPickerTest {
     @Test fun theListOpensOnTheRegionInUse() {
         val p = opened("eu")
         assertEquals(RegionPicker.Stage.LIST, p.stage)
-        assertEquals(listOf("us", "eu", "kr", "tw"), p.regions)
+        assertEquals(listOf("us", "eu", "kr", "tw", "cn"), p.regions)          // 2026-12-05: China (mainland), opt-in, last
         assertEquals(1, p.cursor)
     }
 
@@ -27,7 +27,7 @@ class RegionPickerTest {
         assertEquals(RegionPicker.Result.None, p.move(0, -1))
         assertEquals(0, p.cursor)
         repeat(6) { assertEquals(RegionPicker.Result.None, p.move(0, 1)) }
-        assertEquals(3, p.cursor)
+        assertEquals(4, p.cursor)                                              // the last row: China (mainland) since 2026-12-05
         assertEquals(RegionPicker.Stage.LIST, p.stage)
         assertNull(p.target)
     }

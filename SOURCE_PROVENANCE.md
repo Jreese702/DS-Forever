@@ -122,6 +122,16 @@ in `wow-session-bridge.sha256`; a repeat build is byte-identical. Upstream's CI
 printed no hash for this source. `test.sh` passes with the new frame tests.
 The Wine integration test was updated but not run: there is no Wine on this PC.
 
+Changed by DS Forever, 2026-12-05 (the user's pick: China (mainland) accounts,
+opt-in). bridge.c's socket timeout is 40 minutes (was 15): China's NetEase
+sign-in page gets a 30-minute window (as YipShuKim/wow-forever-android
+99186331 raised the helper to 30), and the launcher's own deadline (35 minutes
+for China, 10 for every other region, unchanged) always ends an attempt first.
+Nothing else changed. The same toolchain builds it to
+4239b16b9a986e0b097912186769262774fef7e0910d7e71ae89d1af919e0d52, the new pin
+in `wow-session-bridge.sha256`; a repeat build is byte-identical, and the
+sources before this change still build to 099b867e... (checked 2026-12-05).
+
 ## DNS shim (libgamenative_dns_v4mapped.so), 2026-11-20
 
 Source: `app/src/main/cpp/gamenative_dns_v4mapped.c`. The prebuilt

@@ -26,7 +26,8 @@ listening before starting the helper.
 2. Helper sends a UTF-8 JSON device fingerprint as a four-byte big-endian length
    followed by the bytes (maximum 4096 bytes).
 3. Launcher sends a fresh game token with the same framing (1–2048 printable ASCII
-   bytes). Browser authentication may take up to 15 minutes.
+   bytes). Browser authentication may take up to 15 minutes (DS Forever: the
+   helper waits up to 40 minutes; China (mainland)'s NetEase page gets 30).
    DS Forever: then one game-account frame with the same framing: `-` for none,
    or `<REGION>:<name>` (two capital letters, then 1–64 printable ASCII
    characters, no leading or trailing space). A frame that does not parse counts

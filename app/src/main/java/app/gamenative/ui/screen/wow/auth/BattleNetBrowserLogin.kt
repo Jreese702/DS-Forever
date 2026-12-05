@@ -45,6 +45,9 @@ import java.util.concurrent.atomic.AtomicReference
  *    (WowProduct; World of Warcraft: Forever only);
  *  - the page shows on the Thor's BOTTOM screen (BattleNetBrowserLoginHost -> DsForeverScreen.browserPage), the top stays the game;
  *  - the sign-in watchers stand down while the page is up (NativeLogin.browserHold) and follow the client once the helper started it.
+ * CHINA (MAINLAND), OPT-IN (the user's pick 2026-12-05; ChinaSignIn): with China chosen, browser login is the way in (NetEase's page),
+ * the BGS host is Battle.net China's, its exact page hosts are allowed for that attempt only, and the page gets 30 minutes. Every other
+ * region is unchanged.
  */
 internal object BattleNetBrowserLogin {
     const val ASSET = "wow-session-bridge.exe"
@@ -56,16 +59,23 @@ internal object BattleNetBrowserLogin {
     sealed interface Ui {
         data object Idle : Ui
         class Waiting(val text: String) : Ui
-        // Deliberately no generated toString: a challenge URL is sensitive.
-        class Browser(val url: String) : Ui
+        // Deliberately no generated toString: a challenge URL is sensitive. [china]: China (mainland)'s attempt (its page hosts)
+        class Browser(val url: String, val china: Boolean = false) : Ui
         class Failed(val text: String) : Ui
     }
 
     /** The callback belongs to this launch even if sign-in is cancelled or another attempt starts. */
     class Launch(val command: String, val onExit: (Int) -> Unit)
 
-    /** the player's choice (Settings > General > Account > Browser login); default Off */
-    fun enabled(context: Context): Boolean = runCatching { Settings.init(context); Settings.browserLogin }.getOrDefault(false)
+    /**
+     * the player's choice (Settings > General > Account > Browser login); default Off. China (mainland) chosen: always (NetEase's page is
+     * its only way in; GameRegion.choose turns the setting on with it)
+     */
+    fun enabled(context: Context): Boolean =
+        runCatching { Settings.init(context); Settings.browserLogin }.getOrDefault(false) || chinaChosen(context)
+
+    /** China (mainland) is the player's region (GameRegion.chosen: a choice only, never a guess) */
+    fun chinaChosen(context: Context): Boolean = runCatching { GameRegion.isChina(GameRegion.chosen(context)) }.getOrDefault(false)
 
     /** this game start's way to sign in, latched at Play ([beginRun]); false until then */
     @Volatile var thisRun = false
@@ -96,8 +106,12 @@ internal object BattleNetBrowserLogin {
         val build = choice.row["Version"]?.substringAfterLast('.')?.toIntOrNull()?.takeIf { it > 0 }
             ?: throw IOException("Cannot read the installed game build for browser login")
         // Taiwan has no tw.actual.battle.net: it signs in through kr (GameRegion.portal)
-        val portal = GameRegion.portal(GameRegion.current(context, gameRoot))
+        val region = GameRegion.current(context, gameRoot)
+        val portal = GameRegion.portal(region)
         check(portal.matches(Regex("^[a-z]{2}$"))) { "Unsupported region for browser login" }
+        // China (mainland), opt-in: Battle.net China's BGS host (ChinaSignIn); every other region as before
+        val china = GameRegion.isChina(region)
+        val host = bgsHost(region)
         // Even an empty login.txt makes the client take the password path instead of the launcher session (the helper refuses it).
         runCatching { NativeLogin.clear(context) }
         val loginFile = File(gameRoot, "${product.flavorDir}/login.txt")
@@ -119,14 +133,14 @@ internal object BattleNetBrowserLogin {
                 "Cannot protect the browser login request"
             }
             val log = File(gameRoot, "${product.flavorDir}/Logs/BrowserLogin.log")
-            val attempt = Attempt(bridge, request, "$portal.actual.battle.net", build, log, File(gameRoot, "${product.flavorDir}/WTF/Account"))
+            val attempt = Attempt(bridge, request, host, build, log, File(gameRoot, "${product.flavorDir}/WTF/Account"), china)
             diag(attempt, "browser login started (app ${app.gamenative.BuildConfig.VERSION_NAME}, $portal, build $build)")
             active = attempt
             mutableUi.value = Ui.Waiting(WAIT_START)
-            // One deadline covers Wine startup, queues and browser interaction, below the helper's 15 minutes.
+            // One deadline covers Wine startup, queues and browser interaction, below the helper's 40 minutes (China: 35, else 10).
             attempt.watchdog = scope.launch {
-                delay(10 * 60_000L)
-                fail(attempt, TIMED_OUT)
+                delay(attemptMs(china))
+                fail(attempt, timedOut(china))
             }
             attempt.job = scope.launch { run(attempt) }
             // These arguments contain paths and public switches only. The token travels over the authenticated socket.
@@ -155,19 +169,19 @@ internal object BattleNetBrowserLogin {
                 val device = peer.device().also { attempt.device.set(it) }
                 validateDevice(device)
                 val url = withClient(attempt) { client ->
-                    client.connect()
+                    connect(client, attempt.china)
                     client.webChallenge(device, attempt.build)
                 }
                 diag(attempt, "showing the Battle.net sign-in page")
-                publish(attempt, Ui.Browser(url))
-                val ticket = withTimeout(15 * 60_000L) { attempt.ticket.await() }
+                publish(attempt, Ui.Browser(url, attempt.china))
+                val ticket = withTimeout(pageMs(attempt.china)) { attempt.ticket.await() }
                 diag(attempt, "sign-in page finished")
                 try {
                     publish(attempt, Ui.Waiting(WAIT_SESSION))
                     // A fresh connection avoids holding a BGS socket open while the user handles CAPTCHA or 2FA.
                     var account = SessionBridge.Peer.NO_ACCOUNT
                     val token = withClient(attempt) { client ->
-                        client.connect()
+                        connect(client, attempt.china)
                         client.webChallenge(device, attempt.build)
                         client.verifyAndGenerateGameToken(ticket).also {
                             // DS Forever (the user's ruling 2026-11-23): after the credential, so it never costs the sign-in
@@ -190,12 +204,12 @@ internal object BattleNetBrowserLogin {
                 publish(attempt, Ui.Idle)
             }
         } catch (_: TimeoutCancellationException) {
-            fail(attempt, TIMED_OUT)
+            fail(attempt, timedOut(attempt.china))
         } catch (_: CancellationException) {
             // User cancellation does not turn into a password-login attempt.
         } catch (error: BgsException) {
             diag(attempt, "Battle.net error: ${error.message}")
-            fail(attempt, error.message ?: "Battle.net sign-in failed.")
+            fail(attempt, bgsFailure(attempt.china, error))
         } catch (error: Exception) {
             // Closing the listener during exit/cancellation can interrupt accept with SocketException.
             if (attempt.cancelled) return
@@ -224,7 +238,7 @@ internal object BattleNetBrowserLogin {
 
     private fun <T> withClient(attempt: Attempt, action: (BgsClient) -> T): T {
         // The ARM64 helper reports the real Windows-on-ARM context, the same platform as the ARM64 game client.
-        val client = BgsClient(attempt.host, platform = "WinA")
+        val client = BgsClient(attempt.host, platform = "WinA", china = attempt.china)
         attempt.client.set(client)
         try {
             if (attempt.cancelled) throw CancellationException()
@@ -295,7 +309,11 @@ internal object BattleNetBrowserLogin {
 
     @Synchronized
     fun webError(browser: Ui.Browser, message: String) {
-        if (mutableUi.value === browser) active?.let { fail(it, message) }
+        if (mutableUi.value === browser) active?.let {
+            // China: the page's words name at most a host (ChinaSignIn.unsupportedHost), so the log can say which
+            if (it.china) diag(it, "the page stopped: $message")
+            fail(it, message)
+        }
     }
 
     @Synchronized
@@ -341,6 +359,44 @@ internal object BattleNetBrowserLogin {
     const val COULD_NOT_START = "Browser login could not start the game."
     const val WINE_STOPPED = "The game stopped before sign-in"
 
+    /**
+     * the BGS server the region [region] signs in at: its portal's "<portal>.actual.battle.net" (Taiwan through kr), as before; China
+     * (mainland): Battle.net China's own ([ChinaSignIn.BGS_HOST]). Pure
+     */
+    fun bgsHost(region: String): String = if (GameRegion.isChina(region)) ChinaSignIn.BGS_HOST else "${GameRegion.portal(region)}.actual.battle.net"
+
+    /** the whole attempt's deadline: China (mainland) 35 minutes (ChinaSignIn.ATTEMPT_MS), every other region 10, as before. Pure */
+    fun attemptMs(china: Boolean): Long = if (china) ChinaSignIn.ATTEMPT_MS else 10 * 60_000L
+
+    /** how long the page waits for the player: China (mainland) 30 minutes (ChinaSignIn.PAGE_WINDOW_MS), else 15, as before. Pure */
+    fun pageMs(china: Boolean): Long = if (china) ChinaSignIn.PAGE_WINDOW_MS else 15 * 60_000L
+
+    /** the words when time runs out. Pure */
+    fun timedOut(china: Boolean): String = if (china) ChinaSignIn.TIMED_OUT else TIMED_OUT
+
+    /**
+     * the words for Battle.net's refusal [error]: its own words, as before; China (mainland)'s refusal with a status (but 33, "not this
+     * build yet", which keeps its own) says to check the account is a China one. Pure
+     */
+    fun bgsFailure(china: Boolean, error: BgsException): String {
+        val status = error.status
+        if (china && status != null && status != 33L) return ChinaSignIn.rejected(status)
+        return error.message ?: "Battle.net sign-in failed."
+    }
+
+    /**
+     * [client] connects; China (mainland): a connection that fails without a Battle.net status (the server not reached: this network
+     * does not reach mainland China's servers) says so in its own words ([ChinaSignIn.UNREACHABLE]). Every other region as before
+     */
+    internal fun connect(client: BgsClient, china: Boolean) {
+        try {
+            client.connect()
+        } catch (error: BgsException) {
+            if (china && error.status == null) throw BgsException(ChinaSignIn.UNREACHABLE)
+            throw error
+        }
+    }
+
     private class Attempt(
         val bridge: SessionBridge,
         val request: File,
@@ -348,6 +404,8 @@ internal object BattleNetBrowserLogin {
         val build: Int,
         val log: File,
         val accountDir: File,
+        /** China (mainland), opt-in (ChinaSignIn) */
+        val china: Boolean = false,
     ) {
         // The request filename's random ID is independent of the private socket capability.
         val id = request.name.removePrefix("request-").removeSuffix(".txt")

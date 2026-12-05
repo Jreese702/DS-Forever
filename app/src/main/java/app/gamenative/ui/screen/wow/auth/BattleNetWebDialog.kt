@@ -8,11 +8,13 @@ import android.net.http.SslError
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -31,6 +33,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * no file/content access, no form data saved, no popups. DS FOREVER: a plain View (not a Compose Dialog), so the same page goes on the
  * Thor's BOTTOM screen (DsForeverScreen.browserPage: its window, its touch and keyboard) or, without a second screen, in the
  * fallback dialog on the game's screen ([BattleNetBrowserLoginHost]). The bar shows the site's origin only (never a path or query).
+ * CHINA (MAINLAND), OPT-IN ([china], ChinaSignIn): its exact hosts for this page only, third-party cookies for Battle.net China's hand-over
+ * to NetEase, a link to another app stays on the page, and the page's camera / microphone / other permission requests are DENIED in
+ * so many words (a CN fork granted the camera; every other region's page has no chrome client, which denies them all the same).
  */
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor") // Battle.net's sign-in page requires JavaScript.
 internal class BattleNetSignInPage(
@@ -39,6 +44,7 @@ internal class BattleNetSignInPage(
     private val onTicket: (ByteArray) -> Unit,
     private val onCancel: () -> Unit,
     private val onError: (String) -> Unit,
+    private val china: Boolean = false,
 ) : FrameLayout(context) {
     private val completed = AtomicBoolean(false)
     private val origin = TextView(context)
@@ -49,7 +55,7 @@ internal class BattleNetSignInPage(
         val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         column.addView(bar(context, origin, CANCEL) { cancel() })
         origin.text = BrowserAuthUrl.displayOrigin(url) ?: "Battle.net"
-        if (!BrowserAuthUrl.isInitialUrl(url)) {
+        if (!BrowserAuthUrl.isInitialUrl(url, china)) {
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 if (completed.compareAndSet(false, true)) onError("Battle.net returned an unsupported sign-in address.")
             }
@@ -74,12 +80,39 @@ internal class BattleNetSignInPage(
                 isFocusable = true
                 isFocusableInTouchMode = true
                 webViewClient = Client()
+                if (china) {
+                    // NO CAMERA, NO MICROPHONE (the user, 2026-12-05): no permission request of the page is ever granted
+                    webChromeClient = ChinaChrome()
+                    // Battle.net China's page hands over to NetEase's sign-in on another site (YipShuKim 99186331)
+                    android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                }
                 loadUrl(url)
             }
             webView = view
             column.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         addView(column, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    /**
+     * China's page only: every permission request denied; the page's alert() words go on the top bar (NetEase reports a wrong code
+     * that way), its confirm() / prompt() answered Cancel - no dialog window is ever made from the bottom screen's view
+     */
+    private inner class ChinaChrome : WebChromeClient() {
+        override fun onPermissionRequest(request: PermissionRequest) = request.deny()
+        override fun onJsAlert(view: WebView, url: String?, message: String?, result: android.webkit.JsResult): Boolean {
+            message?.trim()?.takeIf { it.isNotEmpty() }?.let { origin.text = it.take(200) }
+            result.confirm()
+            return true
+        }
+        override fun onJsConfirm(view: WebView, url: String?, message: String?, result: android.webkit.JsResult): Boolean {
+            result.cancel()
+            return true
+        }
+        override fun onJsPrompt(view: WebView, url: String?, message: String?, defaultValue: String?, result: android.webkit.JsPromptResult): Boolean {
+            result.cancel()
+            return true
+        }
     }
 
     private inner class Client : WebViewClient() {
@@ -96,8 +129,11 @@ internal class BattleNetSignInPage(
                 if (completed.compareAndSet(false, true)) onTicket(ticket) else ticket.fill(0)
                 return true
             }
-            if (!BrowserAuthUrl.isNavigationUrl(address)) {
-                fail(view, "Sign-in tried to open an unsupported address. Cancel and try again.")
+            if (!BrowserAuthUrl.isNavigationUrl(address, china)) {
+                // China: a link to another app goes nowhere and the page stays; a host not listed is named (the host only)
+                if (china && ChinaSignIn.isAppLink(address)) { origin.text = com.jrees.wowcompanion.Tr.t(ChinaSignIn.APP_LINK); return true }
+                fail(view, if (china) ChinaSignIn.unsupportedHost(BrowserAuthUrl.hostOf(address))
+                    else "Sign-in tried to open an unsupported address. Cancel and try again.")
                 return true
             }
             origin.text = BrowserAuthUrl.displayOrigin(address) ?: "Battle.net"
@@ -115,7 +151,7 @@ internal class BattleNetSignInPage(
         }
 
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-            if (request.isForMainFrame && !BrowserAuthUrl.isNavigationUrl(request.url.toString())) {
+            if (request.isForMainFrame && !BrowserAuthUrl.isNavigationUrl(request.url.toString(), china)) {
                 // No network request is made to the localhost callback or another unapproved origin.
                 return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
             }

@@ -60,6 +60,7 @@ internal object BottomPages {
             onTicket = { BattleNetBrowserLogin.submit(state, it) },
             onCancel = { BattleNetBrowserLogin.abort(state) },
             onError = { BattleNetBrowserLogin.webError(state, it) },
+            china = state.china,
         )
         is BattleNetBrowserLogin.Ui.Failed -> BattleNetStatusPage(ctx, state.text, failed = true) { dismiss(state) }
         is BattleNetBrowserLogin.Ui.Waiting -> BattleNetStatusPage(ctx, state.text, failed = false) { dismiss(state) }

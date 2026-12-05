@@ -19,10 +19,24 @@ object GameRegion {
      * "tw" portal fails with BLZ51901016; Taiwan signs in through the Korean portal and keeps Taiwan's build (as YoruDev-Ryland's
      * WoWForeverywhere a4ff6b6, GPL-3.0, found and its reporter confirmed).
      */
-    data class Region(val code: String, val label: String, val portal: String = code)
+    data class Region(val code: String, val label: String, val portal: String = code, val short: String = label)
 
-    /** the game's regions, in the prompt's order */
-    val ALL = listOf(Region("us", "US"), Region("eu", "EU"), Region("kr", "Korea"), Region("tw", "Taiwan", portal = "kr"))
+    /**
+     * CHINA (MAINLAND), OPT-IN (the user's pick 2026-12-05, "Build it now"): NetEase runs Blizzard's mainland China realms. Its code is
+     * "cn" everywhere the game uses one (the patch server's versions/cdns row, .build.info Branch, the Config.wtf portal), as the CN
+     * forks of WoW Forever for Android write it (YipShuKim 99186331, Shujianwuyong 4d43de0a / dc3bd3bebd; GPL-3.0). Nothing picks it
+     * by itself: [guess] never answers it (a device set to China still starts on US, as before), only the player's choice does. It signs
+     * in on NetEase's page (browser login: [choose] turns that on, BattleNetBrowserLogin follows it). [short]: the login prompt's
+     * narrow button.
+     */
+    const val CHINA = "cn"
+
+    /** [code] is China (mainland)'s ([CHINA]); null = no */
+    fun isChina(code: String?): Boolean = code.equals(CHINA, ignoreCase = true)
+
+    /** the game's regions, in the prompt's order (China last: the opt-in one) */
+    val ALL = listOf(Region("us", "US"), Region("eu", "EU"), Region("kr", "Korea"), Region("tw", "Taiwan", portal = "kr"),
+        Region(CHINA, "China (mainland)", short = "China"))
 
     /** the login portal for the region [code] (Taiwan -> kr; an unknown code as it is, lowercase) */
     fun portal(code: String): String = code.lowercase(Locale.ROOT).let { c -> ALL.firstOrNull { it.code == c }?.portal ?: c }
@@ -77,6 +91,12 @@ object GameRegion {
         e.apply()
         if (was != code) {
             runCatching { NativeLogin.logEvent("region: ${was ?: "none chosen"} -> $code" + if (by.isNotEmpty()) " ($by)" else "") }
+            // China (mainland) signs in on NetEase's page only (the game's own password sign-in is not offered there): browser login on,
+            // so the Settings row and the start say the same; the player can still turn it off (BattleNetBrowserLogin uses it anyway)
+            if (isChina(code)) runCatching {
+                Settings.init(ctx)
+                if (!Settings.browserLogin) { Settings.browserLogin = true; NativeLogin.logEvent("region: China (mainland) signs in on NetEase's page: browser login on") }
+            }
             lastChange = Change(was, code, by)
             listeners.forEach { runCatching { it(code) } }
         }
@@ -259,7 +279,7 @@ object GameRegion {
     )
     private val TW = setOf("TW", "HK", "MO")
 
-    /** the region of a country (ISO 3166 alpha-2; the prompt's first guess and a direct install's region) */
+    /** the region of a country (ISO 3166 alpha-2; the prompt's first guess and a direct install's region). Never China (mainland): opt-in */
     fun guess(country: String): String = when (country.uppercase(Locale.ROOT)) {
         "KR" -> "kr"
         in TW -> "tw"

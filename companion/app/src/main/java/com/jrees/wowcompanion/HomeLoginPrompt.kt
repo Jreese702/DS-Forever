@@ -150,18 +150,21 @@ class HomeLoginPrompt(ctx: Context, private val onSaved: (HomeLoginStore.Login) 
             val eyeR = RectF((FIELD_X + FIELD_W - EYE_W).toFloat(), PASS_Y.toFloat(), (FIELD_X + FIELD_W).toFloat(), (PASS_Y + FIELD_H).toFloat())
             UiKit.button(c, eyeR, if (shown) "Hide" else "Show", if (pressed == "eye") UiKit.Button.DOWN else UiKit.Button.UP)
             hits += eyeR to "eye"
-            // the region: the account's own (US, EU, Korea, Taiwan); the game signs in there
+            // the region: the account's own (US, EU, Korea, Taiwan, China (mainland): opt-in); the game signs in there
             c.drawText(Tr.t("Region"), FIELD_X.toFloat(), REGION_Y + REGION_H / 2f + 10f, UiKit.bodyPaint(30f, Theme.gold))
             val rx0 = FIELD_X + 150f
-            val rw = (FIELD_X + FIELD_W - rx0 - 3 * 12f) / GameRegion.ALL.size
+            val rw = (FIELD_X + FIELD_W - rx0 - (GameRegion.ALL.size - 1) * 12f) / GameRegion.ALL.size
             for ((i, rg) in GameRegion.ALL.withIndex()) {
                 val rr = RectF(rx0 + i * (rw + 12f), REGION_Y, rx0 + i * (rw + 12f) + rw, REGION_Y + REGION_H)
-                UiKit.button(c, rr, rg.label, if (region == rg.code || pressed == "rg:${rg.code}") UiKit.Button.DOWN else UiKit.Button.UP)
+                UiKit.button(c, rr, rg.short, if (region == rg.code || pressed == "rg:${rg.code}") UiKit.Button.DOWN else UiKit.Button.UP)
                 if (region == rg.code) UiKit.focus(c, rr)
                 hits += rr to "rg:${rg.code}"
             }
             if (error.isNotEmpty())
                 c.drawText(Tr.t(error), cx, NOTE_Y, UiKit.bodyPaint(28f, Theme.warn).apply { textAlign = android.graphics.Paint.Align.CENTER })
+            // China (mainland) signs in on NetEase's page when the game starts; a saved login is not used there
+            else if (GameRegion.isChina(region)) c.drawText(Tr.t(CHINA_NOTE), cx, NOTE_Y,
+                UiKit.bodyPaint(26f, Theme.dim).apply { textAlign = android.graphics.Paint.Align.CENTER })
             else c.drawText(Tr.t("Kept on this device only, encrypted."), cx, NOTE_Y,
                 UiKit.bodyPaint(26f, Theme.dim).apply { textAlign = android.graphics.Paint.Align.CENTER })
             val save = RectF(cx - 20f - SAVE_W, BUTTONS_Y, cx - 20f, BUTTONS_Y + 111f)
@@ -200,5 +203,7 @@ class HomeLoginPrompt(ctx: Context, private val onSaved: (HomeLoginStore.Login) 
         const val NOTE_Y = 458f
         const val BUTTONS_Y = 468f
         const val SAVE_W = 400f; const val CANCEL_W = 300f
+        /** the note under the region row while China (mainland) is picked */
+        const val CHINA_NOTE = "China (mainland): sign in on NetEase's page at Play"
     }
 }

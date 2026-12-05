@@ -2596,7 +2596,13 @@
 "Back where it was": "Vuelve donde estaba",
 "Chat top": "Arriba del chat",
 "Chat foot": "Pie del chat",
-"Map foot": "Pie del mapa"
+"Map foot": "Pie del mapa",
+"China (mainland)": "China (continental)",
+"China": "China",
+"China (mainland): sign in on NetEase's page at Play": "China (continental): inicia sesión en la página de NetEase al jugar",
+"China (mainland) sign-in timed out after 30 minutes.": "Se agotó el tiempo del inicio de sesión de China (continental) tras 30 minutos.",
+"Could not reach Battle.net China. Check that this connection reaches mainland China's servers.": "No se pudo conectar con Battle.net China. Comprueba que esta conexión llega a los servidores de China continental.",
+"That needs another app. Pick another way to sign in.": "Eso necesita otra aplicación. Elige otra forma de iniciar sesión."
 },
 "templates": {
 "%s min": "%s min",
@@ -2917,6 +2923,8 @@
 "Exported: %s": "Exportado: %s",
 "%s hidden": "%s ocultos",
 "Over party": "Sobre el grupo",
-"Under party": "Bajo el grupo"
+"Under party": "Bajo el grupo",
+"Battle.net China rejected the sign-in (status %s). Check that the account is a China (mainland) one.": "Battle.net China rechazó el inicio de sesión (estado %s). Comprueba que la cuenta es de China (continental).",
+"China (mainland) sign-in tried to open %s. Cancel and report this address.": "El inicio de sesión de China (continental) intentó abrir %s. Cancela e informa de esta dirección."
 }
 }

@@ -25,8 +25,11 @@ class BgsClient internal constructor(
     private val transport: BgsTransport,
     private val platform: String = "Wn64",
     private val nanoTime: () -> Long = System::nanoTime,
+    /** China (mainland), opt-in (ChinaSignIn): its exact challenge host and zhCN; false = every other region, as before */
+    private val china: Boolean = false,
 ) : Closeable {
-    constructor(host: String, platform: String = "Wn64") : this(TlsBgsTransport(host), platform)
+    constructor(host: String, platform: String = "Wn64", china: Boolean = false) :
+        this(TlsBgsTransport(host, china), platform, china = china)
 
     private enum class State { NEW, CONNECTED, CHALLENGE, AUTHENTICATED, FINISHED, CLOSED }
     @Volatile private var state = State.NEW
@@ -62,7 +65,7 @@ class BgsClient internal constructor(
         }
         val options = BgsProtocol.bytes(3, device)
         val request = BgsProtocol.integer(1, WOW_TITLE) + BgsProtocol.text(2, platform) +
-            BgsProtocol.text(3, "enUS") + BgsProtocol.integer(4, build.toLong()) + BgsProtocol.bytes(10, options)
+            BgsProtocol.text(3, if (china) ChinaSignIn.LOCALE else "enUS") + BgsProtocol.integer(4, build.toLong()) + BgsProtocol.bytes(10, options)
         call(AUTHENTICATION_SERVICE, 1, request)
         var deadline = afterSeconds(30)
         repeat(MAX_NOTIFICATIONS) {
@@ -77,7 +80,7 @@ class BgsClient internal constructor(
                     val raw = packet.body.bytes(3) ?: protocolError()
                     if (raw.size > 8192) protocolError()
                     val url = raw.toString(Charsets.UTF_8)
-                    if (!isTrustedSignInUrl(url)) throw BgsException("Battle.net returned an unsupported sign-in address.")
+                    if (!isTrustedSignInUrl(url, china)) throw BgsException("Battle.net returned an unsupported sign-in address.")
                     state = State.CHALLENGE
                     return@safe url
                 }
@@ -301,11 +304,12 @@ class BgsClient internal constructor(
         private const val LOOKUP_SECONDS = 10
         private const val MAX_NOTIFICATIONS = 4096
 
-        fun isTrustedSignInUrl(url: String): Boolean = try {
+        /** [china]: only China (mainland)'s exact challenge hosts (ChinaSignIn.CHALLENGE_HOSTS), and only those */
+        fun isTrustedSignInUrl(url: String, china: Boolean = false): Boolean = try {
             val parsed = URI(url)
             val host = parsed.host?.lowercase(Locale.ROOT)
             parsed.scheme == "https" && parsed.rawUserInfo == null && parsed.port in listOf(-1, 443) &&
-                host != null && (host == "battle.net" || host.endsWith(".battle.net")) &&
+                host != null && (if (china) host in ChinaSignIn.CHALLENGE_HOSTS else host == "battle.net" || host.endsWith(".battle.net")) &&
                 parsed.rawFragment == null
         } catch (_: Exception) {
             false
@@ -320,12 +324,14 @@ internal interface BgsTransport : Closeable {
     fun setReadTimeout(milliseconds: Int)
 }
 
-private class TlsBgsTransport(private val host: String) : BgsTransport {
+private class TlsBgsTransport(private val host: String, china: Boolean = false) : BgsTransport {
     @Volatile private var socket: Socket? = null
     @Volatile private var closed = false
 
     init {
-        require(Regex("[A-Za-z0-9.-]+\\.battle\\.net").matches(host)) { "Unsupported Battle.net endpoint." }
+        // China (mainland): its one BGS host, exactly (ChinaSignIn.BGS_HOST); never for another region
+        if (china) require(host == ChinaSignIn.BGS_HOST) { "Unsupported Battle.net endpoint." }
+        else require(Regex("[A-Za-z0-9.-]+\\.battle\\.net").matches(host)) { "Unsupported Battle.net endpoint." }
     }
 
     override fun connect() {

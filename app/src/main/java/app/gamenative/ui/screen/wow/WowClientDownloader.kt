@@ -45,6 +45,16 @@ object WowClientDownloader {
      */
     @Volatile internal var patchUrlsFor: (WowProduct) -> List<String> = { it.patchUrls }
 
+    /**
+     * China (mainland)'s patch servers (GameRegion.isChina: the region checked, else the install's Branch): Battle.net China's version
+     * service first ([CdnHttps.CHINA_PATCH_SERVER]), then [patchUrlsFor]. Every other region: [patchUrlsFor] alone, as before
+     */
+    @Volatile internal var chinaPatchUrlsFor: (WowProduct) -> List<String> = { listOf("${CdnHttps.CHINA_PATCH_SERVER}/${it.code}") + patchUrlsFor(it) }
+
+    /** the patch servers for [product] and the region [region] (null = not known: the usual ones). Pure but for the two settings */
+    internal fun patchBases(product: WowProduct, region: String?): List<String> =
+        if (GameRegion.isChina(region)) chinaPatchUrlsFor(product) else patchUrlsFor(product)
+
     /** one patch server for every product (the tests' local server): setting it replaces [patchUrlsFor] */
     internal var patchUrlFor: (WowProduct) -> String
         get() = { patchUrlsFor(it).first() }
@@ -125,7 +135,7 @@ object WowClientDownloader {
         product: WowProduct, row: Map<String, String>, localVersion: String, localBuildKey: String, region: String?,
         http: okhttp3.OkHttpClient,
     ): PatchAnswer {
-        val fetched = fetchPatchWhy(product, "versions", http)
+        val fetched = fetchPatchWhy(product, "versions", http, region ?: row["Branch"])
         val versions = fetched.text ?: run {
             Timber.w("checkVersion: the patch server did not answer (${fetched.why?.logWords ?: "?"})")
             return PatchAnswer(null, fetched.why ?: PatchWhy(PatchFail.OTHER))
@@ -148,7 +158,7 @@ object WowClientDownloader {
             Timber.w("checkVersion: no '$region' row; using '${rowRegion ?: "?"}' (the install's ${row["Branch"]})")
         }
 
-        val cdns = fetchPatchWhy(product, "cdns", http).text?.let(::parsePsv).orEmpty()
+        val cdns = fetchPatchWhy(product, "cdns", http, region ?: row["Branch"]).text?.let(::parsePsv).orEmpty()
         val cdnsRow = remoteRow(cdns, "Name", rowRegion, row["Branch"])
 
         val isOutdated = needsDownload(localVersion, localBuildKey, remoteVersion, remoteBuildKey)
@@ -189,7 +199,7 @@ object WowClientDownloader {
     fun regionNeedsDownload(gameRoot: File, target: String): Boolean? = runCatching {
         val choice = activeBuild(gameRoot)
         val product = choice.product ?: return null
-        val versions = fetchPatch(product, "versions") ?: return null
+        val versions = fetchPatch(product, "versions", target) ?: return null
         regionNeedsDownload(choice.row, parsePsv(versions), target)
     }.getOrNull()
 
@@ -303,7 +313,7 @@ object WowClientDownloader {
         val (hosts, servers, from) = when {
             known != null && known.product == product && known.remoteCdnServers != null ->
                 Triple(known.remoteCdnHosts, known.remoteCdnServers, "the last check's cdns")
-            else -> runCatching { fetchPatch(product, "cdns") }.getOrNull()?.let(::parsePsv)
+            else -> runCatching { fetchPatch(product, "cdns", row["Branch"]) }.getOrNull()?.let(::parsePsv)
                 ?.let { remoteRow(it, "Name", row["Branch"]) }?.takeIf { !it["Hosts"].isNullOrBlank() }
                 ?.let { Triple(splitHosts(it.getValue("Hosts")), it["Servers"], "the patch server's cdns") }
                 ?: other?.let { Triple(splitHosts(it.getValue("CDN Hosts")), it["CDN Servers"], "another .build.info row") }
@@ -998,8 +1008,8 @@ object WowClientDownloader {
      * the patch server's [table] ("versions", "cdns") of [product]: each of [patchUrlsFor] in turn until one answers with it. null =
      * a server answered, none with it; a network failure on every one throws the last failure
      */
-    private fun fetchPatch(product: WowProduct, table: String): String? {
-        val f = fetchPatchWhy(product, table, patchHttp)
+    private fun fetchPatch(product: WowProduct, table: String, region: String? = null): String? {
+        val f = fetchPatchWhy(product, table, patchHttp, region)
         f.failure?.takeIf { f.text == null && f.why?.fail != PatchFail.HTTP }?.let { throw it }
         return f.text
     }
@@ -1009,12 +1019,13 @@ object WowClientDownloader {
 
     /**
      * [fetchPatch] that keeps WHY nothing came (issue 150: "Blizzard's patch server did not answer" said nothing of the cause): each of
-     * [patchUrlsFor] in turn through [http]; a server's error reply (its HTTP code) wins over a later server's network failure, as before
+     * [patchUrlsFor] in turn through [http]; a server's error reply (its HTTP code) wins over a later server's network failure, as before.
+     * [region]: China (mainland)'s tables are asked of Battle.net China first ([patchBases])
      */
-    private fun fetchPatchWhy(product: WowProduct, table: String, http: okhttp3.OkHttpClient): PatchFetch {
+    private fun fetchPatchWhy(product: WowProduct, table: String, http: okhttp3.OkHttpClient, region: String? = null): PatchFetch {
         var failure: IOException? = null
         var why: PatchWhy? = null
-        for (base in patchUrlsFor(product)) {
+        for (base in patchBases(product, region)) {
             try {
                 http.newCall(Request.Builder().url("$base/$table").build()).execute().use { response ->
                     if (response.isSuccessful) response.body?.string()?.let { return PatchFetch(it, null) }

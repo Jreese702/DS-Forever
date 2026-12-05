@@ -145,7 +145,7 @@ object StartMenu {
         // the bottom row: Region and the Battle.net sign-in beside it (both screens), and Exit game after them on the waiting screen (in
         // thirds there: the waiting screen's Menu has no room for another row on the 1080 px bottom screen)
         val rg = GameRegion.ALL.firstOrNull { it.code == region() } ?: GameRegion.ALL[0]
-        val rWord = "${Tr.t("Region")}: ${Tr.t(rg.label)}"
+        val rWord = "${Tr.t("Region")}: ${Tr.t(rg.short)}"
         val sign = if (game || drv) third(1) else half(true)
         put(if (game || drv) third(0) else half(false), rWord, REGION, true)
         signInButton(c, sign, down(SIGNIN))

@@ -24,6 +24,14 @@ object CdnHttps {
     /** the HTTPS version service of a product, base URLs in the order tried ("<base>/<product>/versions", ".../cdns") */
     val PATCH_SERVERS = listOf("https://us.version.battle.net/v2/products", "https://eu.version.battle.net/v2/products")
 
+    /**
+     * CHINA (MAINLAND), OPT-IN (the user's pick 2026-12-05; GameRegion.CHINA): Battle.net China's own HTTPS version service, tried FIRST
+     * for China only (YipShuKim/wow-forever-android 99186331 reads China's tables there: a mainland connection may not reach the global
+     * one), then [PATCH_SERVERS]. Checked 2026-12-05: it lists the same wowf build for every region as us.version.battle.net, and its
+     * cdns row "cn" names NetEase's CDN (blzdist-wow.necdn.leihuo.netease.com, HTTPS), which [servers] then takes as for any region.
+     */
+    const val CHINA_PATCH_SERVER = "https://cn.version.battlenet.com.cn/v2/products"
+
     /** the built-in CDN hosts when neither the patch server nor .build.info names any */
     val DEFAULT_HOSTS = listOf("level3.blizzard.com", "us.cdn.blizzard.com")
 

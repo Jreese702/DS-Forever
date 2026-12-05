@@ -1,5 +1,6 @@
 /* Modified by DS Forever, 2026-11-23 (GPL-3.0 section 5a): the launcher's game-account frame after the token, and
- * GAME_ACCOUNT / REGION written beside the credential (SOURCE_PROVENANCE.md). Changes are marked "DS Forever". */
+ * GAME_ACCOUNT / REGION written beside the credential; 2026-12-05: a 40-minute socket timeout for China (mainland)'s
+ * sign-in window (SOURCE_PROVENANCE.md). Changes are marked "DS Forever". */
 /* WoW Forever's one-shot, loopback-only Wine session handoff.
  * The token is received in memory and protected in the game's Wine prefix.
  * No credential is accepted in an argument, environment variable, or file. */
@@ -246,7 +247,9 @@ int wmain(int argc, WCHAR **argv) {
     winsock_started = 1;
     peer = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (peer == INVALID_SOCKET) goto done;
-    DWORD timeout = 15 * 60 * 1000;
+    /* DS Forever, 2026-12-05: 40 minutes (was 15): China (mainland)'s NetEase page gets a 30-minute window and the launcher's
+     * own deadline (35 minutes there, 10 elsewhere) always ends an attempt first, closing this socket. */
+    DWORD timeout = 40 * 60 * 1000;
     if (setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, (char *)&timeout, sizeof(timeout)) ||
         setsockopt(peer, SOL_SOCKET, SO_SNDTIMEO, (char *)&timeout, sizeof(timeout))) goto done;
     struct sockaddr_in address = {0};

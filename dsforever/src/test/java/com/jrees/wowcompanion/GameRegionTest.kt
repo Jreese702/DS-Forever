@@ -37,7 +37,7 @@ class GameRegionTest {
     @Test fun theCountryGuess() {
         assertEquals("eu", GameRegion.guess("fr")); assertEquals("eu", GameRegion.guess("ES"))
         assertEquals("us", GameRegion.guess("MX")); assertEquals("kr", GameRegion.guess("KR")); assertEquals("tw", GameRegion.guess("HK"))
-        assertTrue(GameRegion.ALL.map { it.code } == listOf("us", "eu", "kr", "tw"))
+        assertTrue(GameRegion.ALL.map { it.code } == listOf("us", "eu", "kr", "tw", "cn"))      // 2026-12-05: China (mainland), opt-in, last
     }
 
     // the user, 2026-11-11: regions fix - the Middle East, Africa and the rest of Europe are EU; Macau is Taiwan's; the rest stays US
