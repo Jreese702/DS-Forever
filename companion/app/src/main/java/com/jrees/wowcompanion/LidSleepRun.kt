@@ -55,7 +55,7 @@ object LidSleepRun {
     fun worldBack() { if (noteLoggedOut) dismissNote() }
     fun dismissNote() { if (note != null) { note = null; noteLoggedOut = false; runCatching { SetupBridge.poke() } } }
 
-    private val main = Handler(Looper.getMainLooper())
+    private val main by lazy { Handler(Looper.getMainLooper()) }          // int/1587: lazy (a JVM test reading [note] never needs the looper)
     private var app: Context? = null
     private val machine = LidSleep.Machine { say(it) }
     private var lastTempLog = 0L

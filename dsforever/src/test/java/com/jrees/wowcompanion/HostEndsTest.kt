@@ -139,7 +139,7 @@ class HostEndsTest {
         // every self-reposting sender's check (the function its "<name>Again" runnable runs), and the key question
         val checks = Regex("private val \\w+Again = Runnable \\{ last(?:Dpad|PadMap)\\?\\.let \\{ (\\w+)\\(it").findAll(host).map { it.groupValues[1] }.toSet()
         assertEquals(setOf("singleTopCheck", "mirrorCheck", "topCheck", "castCheck", "swingCheck", "previewCheck", "holdTicksCheck", "holdBumpCheck",
-            "wingsCheck", "cdNumbersCheck"), checks)                                   // int/1549: the layout editor's Wings sender; 12-05: Cooldown numbers
+            "wingsCheck", "cdNumbersCheck", "appWingsCheck"), checks)                  // int/1549: the layout editor's Wings sender; 12-05: Cooldown numbers; feat/app-wings: the top Wings wish
         for (f in checks + "keyAsk") {
             val body = host.substringAfter("    private fun $f(").substringAfter("{\n").substringBefore("\n    }\n")
             val first = body.lines().map { it.trim() }.first { it.isNotEmpty() && !it.startsWith("//") }
