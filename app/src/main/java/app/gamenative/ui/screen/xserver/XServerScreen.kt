@@ -1487,9 +1487,12 @@ fun XServerScreen(
         exit(xServerView!!.getxServer().winHandler, frameRating, container, appId, onExit, navigateBack, "activity_destroyed")
     }
     val onKeyEvent: (AndroidEvent.KeyEvent) -> Boolean = {
-        val isKeyboard = Keyboard.isKeyboardDevice(it.event.device)
-        val isPhysicalKeyboard = isKeyboard && it.event.device?.isVirtual != true
         val isGamepad = ExternalController.isGameController(it.event.device)
+        // upstream WoW Forever 85f5d19 (their issue 99): keys from an external non-keyboard device (an MMO mouse's side buttons)
+        // go to the game as keys too. Never a controller: isGamepad first, and Keyboard.isExternalKey refuses any device with a
+        // controller source, built-in devices, and pad buttons / D-pad keys (DS Forever's own pad channel is untouched)
+        val isKeyboard = Keyboard.isKeyboardDevice(it.event.device) || (!isGamepad && Keyboard.isExternalKey(it.event))
+        val isPhysicalKeyboard = isKeyboard && it.event.device?.isVirtual != true
         // DS Forever fork 3c: a COPY of every pad key to DS Forever's readers (nothing consumed; the game gets it as before)
         if (isGamepad) com.jrees.wowcompanion.PadFeed.key(it.event)
         // the owner, test 1552 ("the stuck keys prompt isnt even correct half the time"): a pad press here IS the game having the

@@ -561,6 +561,10 @@ Ported on 2026-12-05, GPL-3.0, with our own changes where noted:
 - `com/winlator/xserver/Keyboard.java`: a held Shift key stays pressed (a Shift key's own press is not wrapped in a synthetic
   Shift, so Shift + mouse click reaches the game): WoW Forever for Android (https://github.com/jaredgei/wow-forever-android)
   by jaredgei, v2.4.7-rc1, commit `87abd852de28d336d6281dbd0b167be0bf57771c` (their issue 108).
+- `com/winlator/xserver/Keyboard.java`, `XServerScreen.kt`: keys from an external non-keyboard device (an MMO mouse's side
+  buttons) reach the game: WoW Forever for Android by jaredgei, v2.4.6-rc1, commit
+  `85f5d1938ccade3a6c9417d193ff2fdda7fbf27c` (their issue 99); ours: any device with a controller source, and pad buttons
+  and D-pad keys from such a device, are refused, so a built-in pad never types keys.
 
 ## Performance changes (PR 615 by RenaeTheRaven)
 

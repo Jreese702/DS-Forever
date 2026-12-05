@@ -103,6 +103,45 @@ public class Keyboard {
                 device.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC;
     }
 
+    /**
+     * Upstream WoW Forever 85f5d19 (their issue 99): an external device that sends keys but isn't a full keyboard, such as
+     * the number pad on the side of an MMO mouse. Android reports those as non-alphabetic keyboards, which
+     * {@link #isKeyboardDevice} leaves out. The caller checks it isn't a game controller first.
+     * DS Forever: stricter than upstream so the Thor's / Duo's built-in pad can never land here - a device with any
+     * controller source (gamepad, joystick) is refused even when ExternalController's test says it isn't a controller,
+     * and {@link #isExternalKey} refuses pad buttons and the D-pad (which would type arrow keys) from such a device.
+     */
+    public static boolean isExternalKeySource(InputDevice device) {
+        if (device == null) return false;
+        boolean external = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q || device.isExternal();
+        return isExternalKeySource(device.getSources(), device.isVirtual(), external);
+    }
+
+    static boolean isExternalKeySource(int sources, boolean virtual, boolean external) {
+        if (virtual || !external) return false;
+        if ((sources & InputDevice.SOURCE_KEYBOARD) != InputDevice.SOURCE_KEYBOARD) return false;
+        if ((sources & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD) return false;
+        if ((sources & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) return false;
+        return true;
+    }
+
+    /** A key from {@link #isExternalKeySource}'s device the game may get: never a pad button or a D-pad direction. */
+    public static boolean isExternalKey(KeyEvent event) {
+        return event != null && isExternalKeySource(event.getDevice()) && isExternalKeyCode(event.getKeyCode());
+    }
+
+    static boolean isExternalKeyCode(int keyCode) {
+        if (KeyEvent.isGamepadButton(keyCode)) return false;
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_DPAD_UP: case KeyEvent.KEYCODE_DPAD_DOWN: case KeyEvent.KEYCODE_DPAD_LEFT:
+            case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_DPAD_UP_LEFT:
+            case KeyEvent.KEYCODE_DPAD_UP_RIGHT: case KeyEvent.KEYCODE_DPAD_DOWN_LEFT: case KeyEvent.KEYCODE_DPAD_DOWN_RIGHT:
+                return false;
+            default:
+                return true;
+        }
+    }
+
     public boolean onVirtualKeyEvent(KeyEvent event) {
         int action = event.getAction();
         if (action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP) {
