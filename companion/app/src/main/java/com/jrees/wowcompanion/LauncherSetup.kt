@@ -476,7 +476,9 @@ object LauncherSetup {
         for ((k, v) in DEFAULTS) if (value(k) == null) { lines += "SET $k \"$v\""; n++ }
         if (!fpsAside && FPS_PAIR.none { (k, _) -> lines.any { it.startsWith("SET $k ", ignoreCase = true) } })
             for ((k, v) in FPS_PAIR) { lines += "SET $k \"$v\""; n++ }
-        if (n > 0) f.writeText(lines.joinToString(nl) + nl)
+        // Tarnn's fork 5d36a1f8: whole or not at all (a temp file beside it, synced, then renamed over it: WowSwitch.replace), so a
+        // kill mid-write never leaves a cut Config.wtf; the same bytes writeText wrote (UTF-8, the file's own line ending)
+        if (n > 0) WowSwitch.replace(f, (lines.joinToString(nl) + nl).toByteArray(Charsets.UTF_8))
         return "Config.wtf: $n set"
     }
 
