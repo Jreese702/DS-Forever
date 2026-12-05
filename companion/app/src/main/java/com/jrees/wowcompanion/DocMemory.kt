@@ -40,6 +40,7 @@ object DocMemory {
         "fsg",                                                        // hub90: current only (Smart Graphics' state; the heartbeat resends it)
         "acost",                                                      // hub93: current only (the add-on cost readout: every 10 s)
         "castev",                                                     // ActionBar cb18: a cast event (the host flashes it only while current)
+        "padaim",                                                     // TapPad pad28: the game aims a placement (current only; TapAim)
         "gwin",                                                       // Radial r31: the pause wheel's game windows (current only; resent on change)
     )
 

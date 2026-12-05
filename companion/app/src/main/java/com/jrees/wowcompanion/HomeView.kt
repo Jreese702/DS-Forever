@@ -2639,6 +2639,15 @@ class HomeView(
     /** a finger on slot [i]: the slot's cell on the "castbar" row (nothing for an empty / waiting slot) */
     private fun castStripTap(i: Int) {
         val cell = CastStripModel.tapCell(CastStripModel.Live.bar, i, castStrip.fightNow, castStrip.partyNow) ?: return   // cb14 / cb15: the layer's cell
+        // TapAim (TapPad pad28, the user 2026-12-05: "the second click is what places it and it's not working 90% of the time"): the
+        // game aims a placement this slot's last tap started: this tap is a plain click on the 3D world at the park point, not the cell
+        val now = System.currentTimeMillis()
+        TapAim.placeAt(cell, now)?.let { (gx, gy) ->
+            val placed = pad != null && TapBridge.tapGame(context, pad, gx, gy, "place ${cell.first}:${cell.second}") { }
+            Log.i(TAG, "cast bar: slot ${i + 1} places the aim at $gx,$gy ${if (placed) "tapped" else "not sent"}")
+            return
+        }
+        TapAim.tapped(cell, now)
         val sent = pad != null && TapBridge.tap(context, pad, cell.first, cell.second) { }
         Log.i(TAG, "cast bar: slot ${i + 1} -> ${cell.first} ${cell.second} ${if (sent) "tapped" else "not sent"}")
     }

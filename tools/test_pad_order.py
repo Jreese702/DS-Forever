@@ -20,6 +20,7 @@ Proven here, with every add-on, six full bags, the cast bar, both radials and th
 Needs lupa. Exit code 1 on any failure."""
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -146,7 +147,7 @@ def tap(L, row, col):
 FIX = {}
 # ================================================================ a. the tag, ORDER
 TP = SRC["x_WowCompanion_TapPad"]
-check('local PADV = "pad27"' in TP and "pad26 THE ROW ORDER (GitHub #550" in TP and "top screen ui doesnt update when editing in settings" in TP,
+check(re.search(r'local PADV = "pad(2[7-9]|[3-9]\d)"', TP) is not None and "pad26 THE ROW ORDER (GitHub #550" in TP and "top screen ui doesnt update when editing in settings" in TP,
       "a. TapPad pad27 (pad26's note names #550 and quotes the report)")
 L, errs = world(1920, 1080, uh_for(1080, 126.6))
 RANK = [L.eval('WowCompanion.pad.ORDER[%d]' % i) for i in range(1, 57)]
