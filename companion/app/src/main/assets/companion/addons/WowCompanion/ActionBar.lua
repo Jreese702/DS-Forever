@@ -2,6 +2,13 @@
 -- nbar1 (issue #195 "Adaptative layout for action bars port to main screen", the user 2026-11-12: a "Nintendo" choice next to On / Off /
 -- Dynamic for the top screen's action bar, DS Forever's Nintendo-layout bar REPLACING the stock one in the same spot, the live layer
 -- only, cooldown + charge sweeps by the duration-object route with a dim fallback): WC.nbar / WC.nbarSet, at "THE NINTENDO BAR" below.
+-- nbar45 THE APP DRAWS THE TOP WINGS (feat/app-wings; the user's pick 2026-12-05 "App draws both": the top half of the slide and the
+-- bottom half as ONE piece, the same icons on both screens): while PadMap m224's lease holds (WC.padMap.appWingsOn, Book b99's
+-- fourth-page code 33; read with the flag every FLAG_S) and the Wings would SLIDE, our Wings' frame is alpha 0 - the app's own layer
+-- over the game draws them with the band's art and one clock. The frames take no mouse and use no secure template, so alpha 0 is all it
+-- takes (they still lay out, solve and place as before: dropping the lease shows them at once). We stay the LAYOUT AUTHORITY: NB.planSend
+-- says the solved spots ("wingsplan": the halves, plates, chips and the HUD block in 1080-line px from the top-left) whenever they
+-- change while the lease holds - never per frame. A fade, a glide (Nintendo mode) and single screen mode stay ours. At "nbar45" below.
 -- nbar39 THE CASTING OUTLINE ON EVERY TOP BUTTON (fix/topcast-glow; the user on test 1549: "I was casting shit with no glow on the top
 -- screen", "The glow works on the hold to cast but seemingly not anything else on the top screen"): nbar37's outline lit only for a
 -- cast UnitCastingInfo named plainly, on a button whose spell id / icon was that cast's. Now (1) AN INSTANT (UNIT_SPELLCAST_SUCCEEDED
@@ -2951,7 +2958,7 @@ end
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar42", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar45", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -5748,6 +5755,8 @@ function NB.topSolve(fresh)
     T.n = T.n + 1
     local old = T.spot
     T.spot = r
+    T.planW, T.planH, T.planHud = inp.W, inp.H, inp.hud                 -- nbar45: the plan's screen and HUD block
+    pcall(NB.planSend, r)
     if T.shown and old and T.cur and (math.abs(old.l.x - r.l.x) + math.abs(old.l.y - r.l.y) + math.abs(old.r.x - r.r.x)
             + math.abs(old.r.y - r.r.y)) > 1 then
         -- nbar17: the Wings where they stand now already on a part of ours (one that came out at once: a pet, a member's row) -> straight
@@ -5763,6 +5772,43 @@ function NB.topSolve(fresh)
     end
     pcall(NB.wingsProbe, inp)
     return r
+end
+-- nbar45 THE PLAN FOR THE APP'S TOP WINGS: [sp] (a solved spot: l / r the diamonds' centres in 1080-line px from the top-left, s px a
+-- unit, k the shrink, lane the slide's clear columns) as the pieces' boxes (centre x, y, w, h; the same px), the HUD block the solve kept
+-- clear and the screen's size - sent only while the app's lease holds and only when it changed (a string key: never per frame); plain
+-- numbers of our own solve, no frame read. The app draws there (WingsPlan.parse)
+function NB.planSend(sp, force)
+    local T = NB.top
+    if not (T.appOn and sp and sp.l and sp.r and sp.s and sp.s > 0) then return end
+    local s, g, TT = sp.s, NB.outerGeo(), NB.TOP
+    local W, H = T.planW or 1920, sp.H or T.planH or 1080
+    local dw, dh = (2 * TT.OFF_X + NB.B) * s, (2 * TT.OFF_Y + NB.B) * s
+    local function bx(x, y, w, h) return { math.floor(x * 10 + 0.5) / 10, math.floor(y * 10 + 0.5) / 10, math.floor(w * 10 + 0.5) / 10,
+                                           math.floor(h * 10 + 0.5) / 10 } end
+    local lx, ly, rx, ry = sp.l.x, sp.l.y, sp.r.x, sp.r.y
+    local p = { dp = bx(lx, ly, dw, dh), fa = bx(rx, ry, dw, dh),
+                pl = bx(lx - g.x * s, ly - g.plateY * s, TT.PLATE_W * s, TT.PLATE_H * s),
+                pr = bx(rx + g.x * s, ry - g.plateY * s, TT.PLATE_W * s, TT.PLATE_H * s),
+                zl = bx(lx - g.x * s, ly - g.chipY * s, TT.CHIP_W * s, TT.CHIP_H * s),
+                zr = bx(rx + g.x * s, ry - g.chipY * s, TT.CHIP_W * s, TT.CHIP_H * s) }
+    local hud = T.planHud
+    local hb = hud and bx((hud.x or 0) + (hud.w or 0) / 2, (hud.y or 0) + (hud.h or 0) / 2, hud.w or 0, hud.h or 0) or nil
+    local sl = (sp.lane and not NB.on and not T.single) and 1 or 0
+    local key = string.format("%.0f %.0f %d %.3f %.1f %.1f %.1f %.1f %s", W, H, sl, sp.k or 1, lx, ly, rx, ry,
+        hb and table.concat(hb, ",") or "-")
+    if key == T.planKey and not force then return end
+    T.planKey = key
+    WC.send(WC.encode({ type = "wingsplan", v = NB.V, W = W, H = H, sl = sl, k = sp.k or 1, s = s, hud = hb, p = p }))
+    if type(WC.push) == "function" then WC.push() end
+end
+-- nbar45: the app draws the top Wings now (PadMap m224's lease, read with the flag every FLAG_S)
+function NB.appWingsFlag()
+    local pm = rawget(WC, "padMap")
+    if type(pm) == "table" and type(pm.appWingsOn) == "function" then
+        local ok, v = pcall(pm.appWingsOn)
+        return ok and v == true
+    end
+    return false
 end
 -- nbar17: [r] clears the HUD block of [inp] (cases 1-4 do by the solver's own fit; a placed joined bar only when its rects keep
 -- HUD_MARGIN off it; case 5 never)
@@ -6436,8 +6482,10 @@ function NB.topApply()
     -- nbar8: settled (in, no glide, nothing re-solved, the dip as it was): nothing to place this frame
     local dip = NB.chatUp()
     local mf, mw = NB.menuFadeStep()                                     -- nbar40: the Wings' fade under an app menu
+    -- nbar45: the app's layer draws a sliding Wings (its lease held): ours alpha 0 (display-only frames: nothing else to do)
+    local ah = (T.appOn and T.form == "slide" and not T.single) and 0 or 1
     if T.shown and T.done and T.t >= 1 and T.dir == 0 and T.mt >= 1 and T.key ~= nil and T.cur == sp and T.dipWas == dip
-            and T.visWas == NB.vis and mf == mw and T.mfWas == mf then
+            and T.visWas == NB.vis and mf == mw and T.mfWas == mf and T.ahWas == ah then
         NB.topSwing()
         return
     end
@@ -6472,6 +6520,8 @@ function NB.topApply()
     if NB.chatUp() then a = a * NB.TOP.DIP end
     a = a * mf                                                           -- nbar40
     T.mfWas = mf
+    a = a * ah                                                           -- nbar45
+    T.ahWas = ah
     T.alpha = a
     pcall(f.SetAlpha, f, (NB.vis == false and 0 or 1) * a)
     T.done = T.t >= 1 and T.dir == 0 and T.mt >= 1                      -- nbar8: this frame laid the settled state itself
@@ -6554,6 +6604,11 @@ function NB.topTick(el)
         T.castTop = ct
         T.castSw = NB.castSwingFlag()                                    -- nbar18: the app's Swing timer for the top bar
         T.single = NB.singleFlag()                                       -- nbar25: single screen mode (PadMap m199)
+        local ao = NB.appWingsFlag()                                     -- nbar45: the app's top Wings (PadMap m224's lease)
+        if ao ~= (T.appOn == true) then
+            T.appOn, T.planKey = ao, nil
+            if ao then pcall(NB.planSend, T.spot, true) end              -- the lease's first word: the spot at once
+        end
     end
     local flag = T.flag
     if not flag and not T.want and not T.shown and not T.edit and T.dir == 0 and T.t <= 0 then

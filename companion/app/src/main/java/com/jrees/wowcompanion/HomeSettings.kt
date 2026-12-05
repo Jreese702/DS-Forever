@@ -298,6 +298,17 @@ object HomeSettings {
             for (l in listeners) l()
         }
 
+    /** feat/app-wings (the user's pick 2026-12-05 "App draws both"): who draws the top screen's Wings with the controller on top - the
+     *  APP (the default: its own layer over the game, the band's pieces and one clock for both halves, TopWings) or the GAME ADD-ON
+     *  (ActionBar's Wings, as before). Display only; the add-on's Wings stay the fallback whatever is chosen */
+    var wingsBy: WingsHandoff.By
+        get() = prefs?.getString(KEY_WINGS_BY, null)?.let { s -> WingsHandoff.By.values().firstOrNull { it.name == s } } ?: WingsHandoff.By.APP
+        set(v) {
+            if (v == wingsBy) return
+            prefs?.edit()?.putString(KEY_WINGS_BY, v.name)?.apply()
+            for (l in listeners) l()
+        }
+
     /** GitHub #43 cb3: THE TAP-TO-CAST BAR's place (Settings > Bottom screen > Tap-to-cast bar; the user 2026-11-13: "left right or both
      *  ... or off by default"): OFF, LEFT (under the chat), RIGHT (under the minimap), BOTH. Never chosen: the old Home row's On
      *  ("castStrip" true) reads as LEFT, anything else OFF ([CastStripModel.sideOf]); the first change writes the new key and drops the old */
@@ -430,6 +441,7 @@ object HomeSettings {
     private const val KEY_CLOCK_PET = "clockPet"
     private const val KEY_COMBAT_GROW = "combatGrow"
     private const val KEY_SWING = "swingTimer"
+    private const val KEY_WINGS_BY = "wingsBy"
     private const val KEY_PAUSE_TAP = "pauseTap"
     private const val KEY_PAUSE_PICK = "pausePickA"
     private const val KEY_PICK = "radialPickA"
@@ -764,6 +776,12 @@ class HomeSettingsSection(context: Context,
                 "Top screen puts both above your HUD. Other casts stay here."),
                 listOf("Bottom screen", "Top screen"), HomeLayout.FightCast.values().indexOf(HomeSettings.fightCast),
                 listOf({ HomeSettings.fightCast = HomeLayout.FightCast.BOTTOM }, { HomeSettings.fightCast = HomeLayout.FightCast.TOP }))
+        // feat/app-wings: with Top screen, who draws the top half (the app's layer, or the add-on's Wings as before)
+        if (HomeSettings.fightBand == HomeLayout.FightBand.TOP)
+            y = row(c, y + GAP, "Top bar drawn by", listOf("With the controller on top: who draws it on the game screen.",
+                "App matches this screen and slides as one. Game add-on is the old look."),
+                WingsHandoff.WORDS, WingsHandoff.By.values().indexOf(HomeSettings.wingsBy),
+                listOf({ HomeSettings.wingsBy = WingsHandoff.By.APP }, { HomeSettings.wingsBy = WingsHandoff.By.ADDON }))
         // p-swing-timer: the swing line under the controller in a fight (batch 12: the cast bar is not this setting)
         y = row(c, y + GAP, "Swing timer", listOf("The swing line under the controller in a fight. The cast bar stays."),
             listOf("On", "Off"), if (HomeSettings.swingTimer) 0 else 1,

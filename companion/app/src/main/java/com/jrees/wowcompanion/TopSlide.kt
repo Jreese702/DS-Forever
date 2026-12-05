@@ -68,8 +68,9 @@ object TopSlide {
 
     /** a part's progress (0..1) [ms] into the slide: the [band] on its own curve (up: [UP] over 240 ms; down: [DOWN]), every other part
      *  (the columns, the card, the party module, a bar above a column) on the columns' (up: the band's curve, then the even brake) */
-    fun kAt(ms: Float, up: Boolean, band: Boolean): Float {
+    fun kAt(ms: Float, up: Boolean, band: Boolean, app: Boolean = false): Float {
         if (ms <= 0f) return 0f
+        if (!up && app) return appDownK(ms)
         if (!up) return cubic(ms / Motion.TOP_SLIDE_DOWN, DOWN)
         if (band) return cubic(ms / Motion.TOP_SLIDE_UP, UP)
         if (ms >= COLS_UP_MS) return 1f
@@ -82,8 +83,17 @@ object TopSlide {
 
     /** every part's progress at the linear fraction [f] of the whole slide ([up] or down, [totalMs] long): the [band] on its curve, the
      *  rest on the columns' (a column's top never passes the band's foot) */
-    fun partK(f: Float, up: Boolean, band: Boolean = true): Float =
-        if (f >= 1f) 1f else kAt(f * totalMs(up), up, band)
+    fun partK(f: Float, up: Boolean, band: Boolean = true, app: Boolean = false): Float =
+        if (f >= 1f) 1f else kAt(f * totalMs(up), up, band, app)
+
+    /**
+     * feat/app-wings THE WAY DOWN WITH THE APP'S WINGS (TopWings: the app draws the top screen's half too, on one clock): the band - and
+     * every part with it, so the columns' tops stay under its foot - comes down on the UP curve played backwards over
+     * [Motion.TOP_SLIDE_DOWN] ((0, 0, 0.6, 1): it enters the page at the speed the pieces cross the seam with, then brakes into its
+     * rest), after a hold that waits for the pieces to come back to the seam (WingsSeam.downHoldMs). No edge shift: from its away box,
+     * as the way up ends. The band's progress (0 away .. 1 at rest) [ms] in
+     */
+    fun appDownK(ms: Float): Float = if (ms >= Motion.TOP_SLIDE_DOWN) 1f else 1f - cubic(1f - ms / Motion.TOP_SLIDE_DOWN, UP)
 
     /**
      * THE SLIDE CUT SHORT (the 11-22 review): HomeView.apply cancels the running motion on every re-lay, and inside the slide plenty
@@ -108,11 +118,11 @@ object TopSlide {
 
     /** a part's progress between where it stood when the slide was cut at [from] (its new `from`) and its box, at the linear fraction [u]
      *  of the rest: the cut slide's own curve carried on (a part whose box did not change follows the very path it was on) */
-    fun resumeK(u: Float, from: Float, up: Boolean, band: Boolean = true): Float {
-        if (from <= 0f) return partK(u, up, band)
-        val p0 = partK(from, up, band)
+    fun resumeK(u: Float, from: Float, up: Boolean, band: Boolean = true, app: Boolean = false): Float {
+        if (from <= 0f) return partK(u, up, band, app)
+        val p0 = partK(from, up, band, app)
         if (p0 >= 1f) return 1f
-        return ((partK(overall(u, from), up, band) - p0) / (1f - p0)).coerceIn(0f, 1f)
+        return ((partK(overall(u, from), up, band, app) - p0) / (1f - p0)).coerceIn(0f, 1f)
     }
 
     // ---------------------------------------------------------------- the way down waits for the Wings

@@ -668,6 +668,11 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         val seedReady: () -> Unit = { refreshServices() }
         PoiHarvest.init(this, seedReady); ends.add { PoiHarvest.seedReadyOff(seedReady) }
         castView = CastView(this) { key -> GameInput.key(key) }
+        // feat/app-wings: the top screen's Wings are this band's pieces (TopWings: the same art and state); a layer lost works the wish out
+        // again (the add-on's Wings come back)
+        TopWings.painter = castView
+        TopWings.onLayerLost = { ui.post { if (!shell.hostGone()) lastDpad?.let { appWingsCheck(it) } } }
+        ends.add { if (TopWings.painter === castView) { TopWings.painter = null; TopWings.onLayerLost = null; TopWings.wanted = false } }
         // the Settings stage's DS toolbar is this host's live bar (its pictures, and whether they show): set once here and taken off at
         // this host's end (the leak fix's review: set again at every full document and never taken off, it kept the last host that got
         // one - a host let go for memory, the launcher's end - reachable, and the Settings pictures asked a dead CastView meanwhile)
@@ -721,11 +726,13 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // issue 649: the game's end (or its screen gone, or a new game) ends the D-pad prompt's wait on it at once (GameLife: any thread)
         ends.add(GameLife.onLife(weakly(this) { h -> h.ui.post { if (!h.ends.ended) h.setupGameGone("the game ${GameLife.lastEvent}") } }))
         // movable Home: a new layout (a preset, the swap, another character's) tells the add-on its DS toolbar sides (out of combat)
-        ends.add(HomeLayoutStore.onChange(weakly(this) { h -> h.ui.post { if (!h.shell.hostGone()) h.lastDpad?.let { h.mirrorCheck(it); h.topCheck(it); h.castCheck(it); h.swingCheck(it) } } }))
+        ends.add(HomeLayoutStore.onChange(weakly(this) { h -> h.ui.post { if (!h.shell.hostGone()) h.lastDpad?.let { h.mirrorCheck(it); h.topCheck(it); h.castCheck(it); h.swingCheck(it); h.appWingsCheck(it) } } }))
         // feat/top-castbar: the Swing timer setting goes to the add-on's top bar too (PadMap m190), on its change as on the layout's
         ends.add(HomeSettings.onChange(weakly(this) { h -> h.ui.post { if (!h.shell.hostGone()) h.lastDpad?.let { h.swingCheck(it) } } }))
         // Cooldown numbers (12-05): the setting goes to the add-on's top-screen bar too (PadMap m221), at its change
         ends.add(CastSettings.onChange(weakly(this) { h -> h.ui.post { if (!h.shell.hostGone()) h.lastDpad?.let { h.cdNumbersCheck(it) } } }))
+        // feat/app-wings: "Top bar drawn by" / In fights / the layout changed - the app's wish for its own top Wings worked out again
+        ends.add(HomeSettings.onChange(weakly(this) { h -> h.ui.post { if (!h.shell.hostGone()) h.lastDpad?.let { h.appWingsCheck(it) } } }))
         characterView = CharacterView(this)
         // B leaves the cursor -> Home (user ruling, every room)
         characterView.onLeave = { roomLeft(Room.CHARACTER) }
@@ -3304,6 +3311,46 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     }
     private val MU_GAP_MS = 2500L
 
+    // ---- feat/app-wings THE TOP SCREEN'S WINGS DRAWN BY THE APP (TopWings, WingsHandoff; the user's pick 2026-12-05 "App draws both"): the
+    // wish (Home edit's "Top bar drawn by" App, In fights = Top screen live, two screens, the layer able to show) told to the add-on by
+    // Book b99's fourth-page code 33 and its value, PadMap m224's `aw` said back - in fights too (display only, nothing protected: the
+    // add-on's Wings frames are plain display frames, EnableMouse(false)); the "on" a lease the app renews (WingsHandoff.RENEW_MS); checked
+    // at every current padmap, a setting change and a lost layer; an add-on without `aw` gets nothing (its Wings as before)
+    private var awSentAt: Long? = null
+    private var awSentWant: Boolean? = null
+    private var awTries = 0
+    private var awRenewAt: Long? = null
+    private val awAgain = Runnable { lastDpad?.let { appWingsCheck(it) } }
+
+    private fun appWingsCheck(d: PadMapModel.Dpad) {
+        if (sendsGone()) return
+        ui.removeCallbacks(awAgain)
+        val by = HomeSettings.wingsBy
+        TopWings.by = by
+        val live = TopCombatBar.live(HomeSettings.layout.forTab(homeView.fightTab()), d.ct)
+        // the layer is made with the wish (out of the fight: GONE, no surface, until a slide); none can be made = no wish
+        val want = WingsHandoff.want(by, live, single != null, false, TopWings.layerOk()) && TopWings.prepare()
+        TopWings.wanted = want
+        TopWings.aw = d.aw
+        val now = SystemClock.elapsedRealtime()
+        if (awSentWant != want) { awSentWant = want; awTries = 0 }
+        when (val act = WingsHandoff.decide(want, d.aw, awSentAt?.let { now - it }, awTries, awRenewAt?.let { now - it })) {
+            is WingsHandoff.Act.Send -> {
+                if (page3Busy(now, "aw") || !GameInput.live(System.currentTimeMillis())) { ui.postDelayed(awAgain, WingsHandoff.RESEND_MS); return }
+                val sent = TapBridge.tapsSpaced(this, talentsPad ?: spellsPad, PadMapModel.appWingsCells(act.on), SingleTop.GAP_MS)
+                Log.i(HomeView.TAG, "top Wings by ${if (act.on) "the app" else "the add-on"} (aw says ${d.aw}) ${if (sent) "sent" else "not sent"}")
+                if (sent) { awSentAt = now + 4 * SingleTop.GAP_MS; awTries++; if (act.on) awRenewAt = now }
+                ui.postDelayed(awAgain, WingsHandoff.RESEND_MS)
+            }
+            WingsHandoff.Act.Wait -> if (d.aw != null && d.aw != want) ui.postDelayed(awAgain, WingsHandoff.RESEND_MS)
+            WingsHandoff.Act.Matched -> {
+                awTries = 0
+                // on and held (a lease another host may have sent): renewed within RENEW_MS from now at the latest
+                if (want) { if (awRenewAt == null) awRenewAt = now; ui.postDelayed(awAgain, WingsHandoff.RENEW_MS) }
+            }
+        }
+    }
+
     // ---- COOLDOWN NUMBERS (CastSettings.cdNumbers; the user, 2026-12-05: "We need to add a setting to show cooldown numbers on both the
     // tap to cast bar and action bar. My preference is that it hides but others may want it"): Book b98's fourth-page code 35 (off) / 36
     // (on), PadMap m221's `cn` said back. Sent when the setting and `cn` differ (a change here, a /reload there: the add-on keeps it in
@@ -5662,7 +5709,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                     // the 1514 merge (CharKey): the WHOLE key only; named with no realm = pending (no record read or written, the
                     // previous character's key let go; an edit meanwhile is laid on the real record once the key comes)
                     if (current && named) HomeLayoutStore.character(ck, d.name)
-                    if (current) { mirrorCurrent = true; mirrorCheck(d); topCheck(d); castCheck(d); swingCheck(d); previewCheck(d); singleTopCheck(d); wingsCheck(d); wingsFadeCheck(d); cdNumbersCheck(d) }
+                    if (current) { mirrorCurrent = true; mirrorCheck(d); topCheck(d); castCheck(d); swingCheck(d); previewCheck(d); singleTopCheck(d); wingsCheck(d); wingsFadeCheck(d); cdNumbersCheck(d); appWingsCheck(d) }
                     // single screen mode, a new host (a switch, a launcher resume): the replayed state already sends ON (SingleTop; the review)
                     else if (!mirrorCurrent && SingleScreen.inUse) singleTopCheck(d, fresh = false)
                     // Quests q35: the rooms' guests keep Start from the game while the toolbar is on (our wheel), and let it through while
@@ -5703,6 +5750,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 .also { HoldCast.onFacecast(msg) }
             // HOLD TO CAST (PadMap m190 / m194): the places whose press the router keeps for a hold now (the gold arc's; display only)
             "holdmap" -> if (current) HoldCast.onMap(msg)
+            // feat/app-wings (ActionBar nbar45): the add-on's solved places for the Wings - the app's top layer draws there (a state: a
+            // replayed one counts, the last one wins)
+            "wingsplan" -> WingsPlan.parse(msg)?.let { TopWings.plan(it) }
             "holdcast" -> if (current) HoldCast.onHoldCast(msg)             // m195: the fired hold's own cast (the takeover's end)
             "holdcd" -> if (current) PadMapModel.parseHoldCd(msg)?.let { homeView.onHoldCd(it) }
             "faceswap" -> if (current) PressLog.swap(msg)?.let { l -> Log.i("WCPAD", l); DiagLog.event("pad", l) }
@@ -7381,7 +7431,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
      *  sender reads this one guard (1531: the mirror / top / cast / swing checks never waited for the hold time's batch) */
     private fun page3Busy(now: Long, mine: String): Boolean =
         listOf("mirror" to mirrorSentAt, "top" to topSentAt, "cast" to castSentAt, "swing" to swingSentAt, "pv" to pvSentAt, "hold" to holdSentAt,
-            "ss" to ssSentAt, "bump" to bumpSentAt, "ricon" to riconSentAt, "wp" to wpSentAt, "mu" to muSentAt, "fsg" to fsgSentAt, "cn" to cnSentAt)
+            "ss" to ssSentAt, "bump" to bumpSentAt, "ricon" to riconSentAt, "wp" to wpSentAt, "mu" to muSentAt, "fsg" to fsgSentAt, "cn" to cnSentAt,
+            "aw" to awSentAt)
             .any { (k, t) -> k != mine && t != null && now - t < CAST_AFTER_TOP_MS }
 
     /** TopCombatBar.castWanted ("Cast bar in fights: Top screen" with In fights = Top screen) vs the add-on's `cc`: [topCheck]'s rules

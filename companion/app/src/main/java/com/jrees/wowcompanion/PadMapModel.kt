@@ -346,6 +346,7 @@ object PadMapModel {
                     wp = wingsPlace(d.optString("wp", "")),
                     mu = if (d.has("mu")) d.optInt("mu", 0) == 1 else null,
                     cn = if (d.has("cn")) d.optInt("cn", 0) == 1 else null,
+                    aw = if (d.has("aw")) d.optInt("aw", 0) == 1 else null,
                     realmSource = who?.let { textOrNull(it, "rs") },
                     realmHint = who?.let { textOrNull(it, "rh") },
                     cls = who?.let { textOrNull(it, "c") },
@@ -404,6 +405,8 @@ object PadMapModel {
                     val mu: Boolean? = null,
                     /** PadMap m221: the cooldown numbers as the add-on holds them now ([P4_CD_NUMBERS_ON]); null = an older add-on */
                     val cn: Boolean? = null,
+                    /** PadMap m224: the app draws the top screen's Wings (the add-on's lease, [P4_APP_WINGS]); null = an older add-on */
+                    val aw: Boolean? = null,
                     /** PadMap m178: where the add-on's realm came from ("live" / "kept" / "none"; m180, Safety k10: "guid", "guid-id",
                      *  "sticky", "live", "hint", "picked", "new", "ask", "none"), null from an older add-on. [realm] is the STORED key's */
                     val realmSource: String? = null,
@@ -955,6 +958,12 @@ object PadMapModel {
     const val P4_CD_NUMBERS_OFF = 35
     const val P4_CD_NUMBERS_ON = 36
     fun cdNumbersCells(on: Boolean): List<Pair<String, Int>> = page4(if (on) P4_CD_NUMBERS_ON else P4_CD_NUMBERS_OFF)
+    /** THE APP DRAWS THE TOP WINGS (feat/app-wings: Book b99, PadMap m224, ActionBar nbar45; the user's pick 2026-12-05 "App draws
+     *  both"): page-4 code 33 (b94's save, unmapped since b95), the NEXT padtab column 1 = the app's layer draws them (a lease the app
+     *  renews, WingsHandoff.RENEW_MS) / 0 = the add-on's Wings as before; said back in dpadState's `aw`. A swallowed page pick leaves
+     *  39, 38, 33 for the SECOND page: the Spellbook room's tab touch (nothing outside that room) */
+    const val P4_APP_WINGS = 33
+    fun appWingsCells(on: Boolean): List<Pair<String, Int>> = page4(P4_APP_WINGS) + (ROW_PADTAB to if (on) 1 else 0)
     /** the int/1533 review (Book b87, PadMap m202): the app's session bump after a SHORT fire (HoldRelease.bump, 0-3 steps of 34 ms),
      *  page-4 codes - the add-on's fire point adds it, so the top screen's ring fills when the launcher lets the press go. Round 2
      *  (Book b88): codes 11-14, were 2-5 - a swallowed pick (TapPad's 0.25 s repeat guard took the batch's 0: a column-0 tab touch just
@@ -1025,7 +1034,8 @@ object PadMapModel {
     val PAGE4_CODES: kotlin.collections.Map<String, IntRange> = mapOf("single screen mode" to P4_SINGLE_OFF..P4_SINGLE_ON,
         "hold bump" to P4_BUMP_0..P4_BUMP_LAST, "radial icon" to P4_RICON_0..P4_RICON_LAST,
         "single wings" to P4_WINGS_0..P4_WINGS_LAST, "wings fade" to P4_WINGS_FADE..P4_WINGS_FADE,
-        "smart graphics" to P4_FSG_MODE..P4_FSG_MEASURE)
+        "smart graphics" to P4_FSG_MODE..P4_FSG_MEASURE, "app wings" to P4_APP_WINGS..P4_APP_WINGS,
+        "chooser tab 6" to P4_CHOOSER_TAB6..P4_CHOOSER_TAB6, "cooldown numbers" to P4_CD_NUMBERS_OFF..P4_CD_NUMBERS_ON)
     fun singleCells(on: Boolean): List<Pair<String, Int>> = page4(if (on) P4_SINGLE_ON else P4_SINGLE_OFF)
     /** PadMap m210's `wp` ("20,20,20,20,20,20"): the six values, or null (none, or not six numbers 0-39) */
     fun wingsPlace(s: String?): List<Int>? {

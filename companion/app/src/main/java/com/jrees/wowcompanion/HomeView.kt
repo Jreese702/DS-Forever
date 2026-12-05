@@ -2561,6 +2561,18 @@ class HomeView(
     private var holdUp = false
     /** the wall-clock start of the last up-slide (TopSlide.reversalHoldMs: how far in the Wings had got when the fight's end cut it); -1 = none */
     private var upSlideAt = -1L
+    /** feat/app-wings (TopWings): the band's box top at rest and laid away (Home's px) of the last up-slide - its rise each frame is the
+     *  top screen's clock; NaN = no up-slide yet */
+    private var wingsRestTop = Float.NaN
+    private var wingsAwayTop = Float.NaN
+    private val wingsLoc = IntArray(2)
+    /** feat/app-wings: the band's view at rest on the bottom display (TopWings: each piece's exact spot there) */
+    private fun wingsOrigin() {
+        if (!lent(castView) || !castView.isAttachedToWindow) return
+        castView.getLocationOnScreen(wingsLoc)
+        val root = castView.rootView
+        TopWings.bandOrigin(wingsLoc[0], wingsLoc[1], root.width, root.height)
+    }
     /** the 11-23 B rule: the next [apply]'s way down was started by B on Home (TopSlide.holdMs byB: not behind the add-on); one apply.
      *  [holdByB] the held slide's own, [slideCutByB] a cut one's (its rest keeps the B hold's bound) */
     private var slideByB = false
@@ -2845,7 +2857,18 @@ class HomeView(
         val clock = SystemClock.uptimeMillis()
         val upMs = if (cutUp && cutAt >= 0f && upSlideAt >= 0L) clock - upSlideAt else -1L
         val byB = slideByB || (cutHold > 0L && slideCutByB); slideByB = false; slideCutByB = false
-        val hold = if (sliding) TopSlide.holdMs(slide, away, TopSlide.bandOff(now[Part.BARS]?.bottom), cutUp, cutHold, resumeAt, upMs, byB) else 0L
+        // feat/app-wings (TopWings: the app draws the top screen's half too, on ONE clock): the motion's clock told the way; with the app's
+        // Wings the way down waits for their pieces to come back to the seam (WingsSeam.downHoldMs), then the band comes in at their
+        // speed (TopSlide.appDownK, every part with it) - no edge shift, no channel to wait for
+        if (sliding) TopWings.slide(away, clock)
+        val appWings = sliding && TopWings.drawing()
+        if (slide && away) {
+            val nb = now[Part.BARS]; val tb = to[Part.BARS]
+            if (nb != null && tb != null && nb.top > tb.top) { wingsRestTop = nb.top; wingsAwayTop = tb.top }
+            wingsOrigin()
+        }
+        val hold = if (appWings && !away) TopWings.downHoldMs(clock)
+            else if (sliding) TopSlide.holdMs(slide, away, TopSlide.bandOff(now[Part.BARS]?.bottom), cutUp, cutHold, resumeAt, upMs, byB) else 0L
         if (slide) upSlideAt = if (away) clock else -1L
         // the down-slide's start (or the band on the page); held, the band stays away above the page - its cast bar given to the rooms'
         // bar - until the hold ends (below), so the player's cast never leaves the bottom screen
@@ -2867,6 +2890,7 @@ class HomeView(
         if (!animate || before == null) {
             partyRideEnd()                                                     // (fix/party-drop-wheels: laid at once, the list's drop too)
             if (lent(castView)) castView.away = away                           // laid at once (no motion): away now
+            TopWings.snap(away)                                                // feat/app-wings: the top screen's pieces at once too
             fightLine(TopCombatBar.lineAt(laidRec, away, false))
             overlayFrom = overlayOf(s); overlayTo = overlayFrom; overlayOut = 1f; overlayIn = 1f
             flightClip(false)
@@ -2899,7 +2923,7 @@ class HomeView(
         for ((p, r) in now) from[p] = RectF(r)
         // THE HAND-BACK (ruling D): a way down from the band wholly above the page starts it from the page's top edge (moved there unseen),
         // so its curve's first, small frames are on the page (TopSlide.edgeShift)
-        if (sliding && !away) from[Part.BARS]?.let { b -> b.offset(0f, TopSlide.edgeShift(b.bottom)) }
+        if (sliding && !away && !appWings) from[Part.BARS]?.let { b -> b.offset(0f, TopSlide.edgeShift(b.bottom)) }
         // ruling C: the party module's rows follow its box while the slide grows / shrinks it (no jump at either end)
         if (sliding) partyView.stretch = true
         val coming = to.keys.filter { !now.containsKey(it) }
@@ -2972,7 +2996,7 @@ class HomeView(
                     val t = to[p] ?: f
                     // (a hold ran before the animator started: every part stood where it was; now the slide's own time)
                     // (the band on its own curve; every other part on the columns' - up: braking into the top gap, ruling D)
-                    val q = TopSlide.resumeK(a.animatedFraction, slideFrom, away, band = p == Part.BARS)
+                    val q = TopSlide.resumeK(a.animatedFraction, slideFrom, away, band = p == Part.BARS, app = appWings)
                     if (hold > 0L && !away && q > 0f && lent(castView)) castView.away = false    // the hold over: the band draws again
                     now[p] = RectF(lerp(f.left, t.left, q), lerp(f.top, t.top, q), lerp(f.right, t.right, q), lerp(f.bottom, t.bottom, q))
                 }
@@ -2995,7 +3019,9 @@ class HomeView(
                 // only parts whose box moved are measured / placed (fix/controller placeFrame); a fade alone touches no layout (fix/rooms)
                 if (moving) placeFrame()
                 // fix/party-drop-wheels: a dropped party list laid again under a held wheel rides the list box's own fraction
-                partyRideFrame(if (sliding) TopSlide.resumeK(a.animatedFraction, slideFrom, away, band = false) else if (springs) a.animatedFraction else k)
+                partyRideFrame(if (sliding) TopSlide.resumeK(a.animatedFraction, slideFrom, away, band = false, app = appWings) else if (springs) a.animatedFraction else k)
+                // feat/app-wings: the band's rise this frame IS the top screen's clock (the same frame: both windows draw on this vsync)
+                if (sliding && !wingsRestTop.isNaN()) now[Part.BARS]?.let { bx -> TopWings.bandFrame(wingsRestTop - bx.top, wingsRestTop - wingsAwayTop) }
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationCancel(a: Animator) {
