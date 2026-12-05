@@ -184,8 +184,8 @@ class BgsClient internal constructor(
     } catch (error: IOException) {
         close()
         // In particular do not surface TLS/IO response text or secret-bearing request contents: the failure's KIND only
-        // (upstream e94fc4a, v2.4.8-rc1), named from its class in plain words ([connectionEnded]), never its message.
-        throw BgsException(connectionEnded(error))
+        // (upstream e94fc4a, v2.4.8-rc1), named from its class in plain words ([BgsFailure.connectionEnded]), never its message.
+        throw BgsException(BgsFailure.connectionEnded(error))
     }
 
     private fun call(service: Long, method: Long, body: ByteArray, seconds: Int = 30): BgsProtocol.Message {
@@ -290,26 +290,6 @@ class BgsClient internal constructor(
     )
 
     companion object {
-        /**
-         * The on-screen words for a Battle.net connection that ended on [error]: which step failed (the name lookup, the connection,
-         * TLS, the server closing it), from the exception's class only. Never its message: that can carry server or request text.
-         */
-        internal fun connectionEnded(error: Throwable): String =
-            "The Battle.net connection ended (${failureKind(error)}). Check your connection and try again."
-
-        /** [error]'s kind in plain words; an unlisted class by its simple name (code, never data), else "connection error" */
-        internal fun failureKind(error: Throwable): String = when (error) {
-            is java.net.UnknownHostException -> "server name not found"
-            is java.net.SocketTimeoutException -> "timed out"
-            is java.net.ConnectException -> "connection refused"
-            is java.net.NoRouteToHostException -> "no route to the server"
-            is javax.net.ssl.SSLHandshakeException -> "secure connection failed"
-            is javax.net.ssl.SSLException -> "secure connection error"
-            is java.io.EOFException -> "closed by the server"
-            is java.net.SocketException -> "connection lost"
-            else -> error.javaClass.simpleName.takeIf { Regex("^[A-Za-z][A-Za-z0-9_]{0,63}$").matches(it) } ?: "connection error"
-        }
-
         internal const val CONNECTION_SERVICE = 0x65446991L
         internal const val AUTHENTICATION_SERVICE = 0xc02f8216L
         // FNV-1a of bnet.protocol.authentication.v2.client.AuthenticationListener.
