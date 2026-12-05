@@ -529,7 +529,8 @@ class DsForeverScreen(private val context: Context) {
         giveBackUntil = android.os.SystemClock.uptimeMillis() + GIVE_BACK_MS
         com.jrees.wowcompanion.DiagLog.event("app", "no bottom window at the return: the game's own UI given back (its reader from byte ${p.offset})")
         giveBack = com.jrees.wowcompanion.LogTail(p.path, onMessage = { m -> main.post { giveBackDoc(m) } }, onStatus = {}, follow = listOf(p.path),
-            resume = p).also { it.start() }
+            // fix/log-trim A: never a trim from this short reader (the host's own reader, paused at an older place, reads on from there)
+            resume = p, trim = null, keepDir = null).also { it.start() }
         main.removeCallbacks(giveBackTick); main.postDelayed(giveBackTick, 1_000L)
     }
     private fun giveBackDoc(m: org.json.JSONObject) {

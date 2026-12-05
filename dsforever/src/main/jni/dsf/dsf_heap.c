@@ -90,6 +90,74 @@ JNIEXPORT jint JNICALL Java_com_jrees_wowcompanion_NativeHeap_pageOutSignalGame(
 }
 
 /*
+ * THE GAME'S LOG TRIMMED WITHOUT ROOT (fix/log-trim A, the user's yes 2026-12-05; LogTrim.kt / LogTail.kt, the log reader's own
+ * background thread): General.log grew ~4 MiB a minute and only the root reader ever freed it. punchLog frees the part the reader has
+ * already read - fallocate(FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE): its disk blocks and its page cache go, the apparent size, every
+ * offset and the game's own write position stay, and no byte past [from + len] is touched. Answer: {rc (0 = done, else -errno; the
+ * reader falls back on -EOPNOTSUPP / -ENOSYS / -EINVAL), size, allocated bytes before, after}. truncateLog is that fallback: the file
+ * emptied ONLY if it is exactly [size] bytes long (what the reader has read), the check and the ftruncate in one call right after a
+ * read. Answer: {rc (0 = done, -EAGAIN = another size now, else -errno), size seen}. Both open the log write-only (never created:
+ * a link to it is followed, as the reader's own read follows it); no root.
+ */
+#include <fcntl.h>
+#include <linux/falloc.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static jlongArray dsf_longs(JNIEnv *env, const jlong *v, jsize n) {
+    jlongArray out = (*env)->NewLongArray(env, n);
+    if (out) (*env)->SetLongArrayRegion(env, out, 0, n, v);
+    return out;
+}
+
+static int dsf_open_log(JNIEnv *env, jstring jpath) {
+    const char *path = jpath ? (*env)->GetStringUTFChars(env, jpath, 0) : 0;
+    if (!path) return -EINVAL;
+    int fd = open(path, O_WRONLY | O_CLOEXEC);          /* the file the reader reads: a link to it is followed as its read is */
+    int err = errno;
+    (*env)->ReleaseStringUTFChars(env, jpath, path);
+    return fd < 0 ? -err : fd;
+}
+
+JNIEXPORT jlongArray JNICALL Java_com_jrees_wowcompanion_NativeHeap_punchLog(JNIEnv *env, jclass cls, jstring jpath, jlong from, jlong len) {
+    (void) cls;
+    jlong v[4] = { -EINVAL, -1, -1, -1 };
+    if (from < 0 || len <= 0) return dsf_longs(env, v, 4);
+    int fd = dsf_open_log(env, jpath);
+    if (fd < 0) { v[0] = fd; return dsf_longs(env, v, 4); }
+    struct stat sb;
+    if (fstat(fd, &sb) != 0 || !S_ISREG(sb.st_mode)) v[0] = -EINVAL;
+    else {
+        v[1] = (jlong) sb.st_size;
+        v[2] = (jlong) sb.st_blocks * 512;
+        if (fallocate(fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, (off_t) from, (off_t) len) != 0) v[0] = -errno;
+        else {
+            v[0] = 0;
+            if (fstat(fd, &sb) == 0) v[3] = (jlong) sb.st_blocks * 512;
+        }
+    }
+    close(fd);
+    return dsf_longs(env, v, 4);
+}
+
+JNIEXPORT jlongArray JNICALL Java_com_jrees_wowcompanion_NativeHeap_truncateLog(JNIEnv *env, jclass cls, jstring jpath, jlong size) {
+    (void) cls;
+    jlong v[2] = { -EINVAL, -1 };
+    if (size <= 0) return dsf_longs(env, v, 2);
+    int fd = dsf_open_log(env, jpath);
+    if (fd < 0) { v[0] = fd; return dsf_longs(env, v, 2); }
+    struct stat sb;
+    if (fstat(fd, &sb) != 0 || !S_ISREG(sb.st_mode)) v[0] = -EINVAL;
+    else {
+        v[1] = (jlong) sb.st_size;
+        if ((jlong) sb.st_size != size) v[0] = -EAGAIN;
+        else v[0] = ftruncate(fd, 0) == 0 ? 0 : -errno;
+    }
+    close(fd);
+    return dsf_longs(env, v, 2);
+}
+
+/*
  * DS FOREVER'S OWN FILES' CLEAN CACHE DROPPED (test build 1554, the user's pick 2026-12-02 "Drop our file cache"; FileCacheDrop.kt,
  * its own background thread): one file of DS Forever's own (the Wine / Proton rootfs, the drivers and DXVK, the game's executable and
  * DLLs - never the game's data archives) opened READ-ONLY, its clean page cache handed back with posix_fadvise(POSIX_FADV_DONTNEED).

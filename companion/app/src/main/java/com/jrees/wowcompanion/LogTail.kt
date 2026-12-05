@@ -38,14 +38,23 @@ class LogTail(
      *  is closed": the start screen's log is the LAST session's, never read whole again. Asked on this reader's thread; by default
      *  never (from byte 0, as before) */
     private val capBacklog: () -> Boolean = { false },
+    /** fix/log-trim A: the plain reader frees what it has read ([LogTrim]: a punched hole, truncation where that is refused); null =
+     *  never (the give-back reader: it reads for a moment from an older place than the host's own reader keeps) */
+    private val trim: LogTrim.Trimmer? = LogTrim.NATIVE,
+    /** where a trim keeps the last part it frees (General.prev.log, the one before as General.prev2.log); null = nothing kept */
+    private val keepDir: File? = File(KEEP_DIR),
+    /** elapsedRealtime (the off-device tests give their own) */
+    private val clock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 ) : LogSource {
     /** the log being read: DEFAULT_PATH follows whichever game wrote last (LogFollow); any other path is read as given */
     @Volatile private var path = initialPath
     private val candidates = follow?.takeIf { it.isNotEmpty() }
         ?: if (initialPath == DEFAULT_PATH) listOf(DEFAULT_PATH, WOWFOREVER_PATH) else listOf(initialPath)
     private var followAt = 0L
-    private val thread = HandlerThread("logtail").apply { start() }
-    private val handler = Handler(thread.looper)
+    // fix/log-trim: made at the first use, so the off-device tests can build a reader and drive its plain read ([pollOnce]) with
+    // no Android thread
+    private val thread by lazy { HandlerThread("logtail").apply { start() } }
+    private val handler by lazy { Handler(thread.looper) }
     private var offset = 0L
     /** the last plain read filled [MAX_READ] (a backlog still to read: [delayAfter]) */
     private var filled = false
@@ -121,7 +130,8 @@ class LogTail(
     // (/storage/emulated/0/WoW Forever/...). This app can open that with plain IO (All files access), but the root reader stays the
     // first choice there too: it alone carries the backlog cap, the seeking read and the reclaim with its kept copies. Plain IO is
     // the fallback when root reads keep failing (tracking: "keep su as a fallback" - here the other way round, for those reasons).
-    // RootPolicy: inside the fork (no root there) shared storage is read with plain IO only
+    // RootPolicy: inside the fork (no root there) shared storage is read with plain IO only; fix/log-trim: that read trims the log too
+    // (LogTrim: a hole punched in what was read, truncation where the file system refuses the punch)
     private val needsRoot get() = RootPolicy.allowed && (path.startsWith("/data/") || path.startsWith("/storage/emulated/"))
     private var rootFails = 0
     private var plainSaid = false
@@ -133,7 +143,7 @@ class LogTail(
      */
     private fun follow() {
         if (candidates.size < 2) return
-        val now = android.os.SystemClock.elapsedRealtime()
+        val now = clock()
         if (followAt != 0L && now - followAt < FOLLOW_MS) return
         followAt = now
         val mt = (if (rootFails < ROOT_GIVE_UP) rootMtimes() else null)
@@ -143,6 +153,7 @@ class LogTail(
         path = next
         offset = 0; carry = ""; byteCarry = Utf8Cut.EMPTY; docs.reset(); fresh = true
         reclaimedTo = -1; reclaimAt = 0
+        trimReset()
         onStatus("following the game's log: ${if (next == DEFAULT_PATH) "GameNative" else "WoW Forever"}")
         android.util.Log.i("WCLOG", "following $next (mtimes $mt)")
     }
@@ -290,7 +301,7 @@ class LogTail(
             val at = resumeOffset(p, path, len, there)
             // (the review: the half-joined documents go on too - an n-part one split by the place joins here - and the place is
             // this reader's own until it reads more, so a second rebuild before any new byte still goes on from it)
-            if (at > 0L) { offset = at; carry = p.carry; byteCarry = p.byteCarry; docs.adopt(p.parts, p.seq); placeNow = p }
+            if (at > 0L) { offset = at; carry = p.carry; byteCarry = p.byteCarry; docs.adopt(p.parts, p.seq); placeNow = p; trimReset() }
             android.util.Log.i("WCLOG", if (at > 0L) "the reader goes on at byte $at (${len - at} bytes to read)" else "the log is not the old reader's: read from the start")
         }
         // issue 612: a fresh reader with no place to go on from, the game closed, starts at the old log's last part (the root reader's
@@ -302,10 +313,15 @@ class LogTail(
                 if (at > 0L) { offset = at; carry = ""; byteCarry = Utf8Cut.EMPTY; android.util.Log.i("WCLOG", "the game is closed: the old log's last ${len - at} bytes only") }
             }
         }
-        if (len < offset) {                       // client relaunched: file truncated
+        if (len < offset) {
+            // fix/log-trim A: just after OUR truncation the file reads 0 until the game's next write lands at its own offset (past ours):
+            // keep the offset and wait - never a client restart. Anything else is one (the client relaunched: file truncated)
+            if (LogTrim.shrunk(len, offset, truncatedAt) == LogTrim.Shrunk.WAIT) return
             offset = 0; carry = ""; byteCarry = Utf8Cut.EMPTY; docs.reset()
+            trimReset()
             onStatus(RESTARTED)
         }
+        if (truncatedAt >= 0 && len > offset) truncatedAt = -1      // the game wrote again after our truncation: past the hole
         if (len == offset) return
         RandomAccessFile(f, "r").use { raf ->
             raf.seek(offset)
@@ -314,9 +330,126 @@ class LogTail(
             if (n <= 0) return
             filled = n.toLong() >= MAX_READ
             offset += n
+            // fix/log-trim A: a read that is ALL NULs (the hole a truncation leaves before the game's next write, or a rebuilt reader
+            // going through a trimmed log from byte 0) is skipped without decoding a byte; NULs inside a read go in feed()
+            if (allNul(buf, n)) { trimRead(n.toLong(), len); return }
             feed(buf, n)
+            trimRead(n.toLong(), len)
         }
     }
+
+    // ---- TRIMMING THE LOG WITHOUT ROOT (fix/log-trim A: LogTrim) --------------------------------------------------------------
+    /** bytes read since the last trim */
+    private var readSinceTrim = 0L
+    /** the hole punched so far: [0, punchedTo) of this log is freed */
+    private var punchedTo = 0L
+    /** the punch works on this log (null = not tried yet, false = refused: the truncation fallback) */
+    private var punchWorks: Boolean? = null
+    /** neither works here (no library, no write access): this log is never trimmed */
+    private var trimDead = false
+    /** the offset OUR truncation emptied the log at, until the game wrote past it again; -1 = none */
+    private var truncatedAt = -1L
+    /** the truncation fallback kept its copy for this turn already (a retry after the game wrote meanwhile copies nothing again) */
+    private var keptForTruncate = false
+
+    /** a new log, a restart or another place in it: the trim starts over (what was punched is not known any more) */
+    private fun trimReset() {
+        readSinceTrim = 0; punchedTo = 0; punchWorks = null; trimDead = false; truncatedAt = -1; keptForTruncate = false
+    }
+
+    /** after a plain read of [n] bytes ([len] = the size it saw): a trim when one is due ([LogTrim.due]) */
+    private fun trimRead(n: Long, len: Long) {
+        val t = trim ?: return
+        if (trimDead) return
+        readSinceTrim += n
+        if (!LogTrim.due(readSinceTrim, docs.pending())) return
+        if (punchWorks != false) {
+            val r = LogTrim.punchRange(punchedTo, offset)
+            if (r == null) { readSinceTrim = 0; return }
+            keepFreed(r.first, r.second)
+            val rc = runCatching { t.punch(path, r.first, r.second - r.first) }.getOrDefault(LogTrim.ENOSYS)
+            when {
+                rc == 0 -> {
+                    punchWorks = true; punchedTo = r.second; readSinceTrim = 0
+                    trimSaid(LogTrim.line("punched", r.first, r.second, len))
+                    return
+                }
+                LogTrim.unsupported(rc) && punchWorks == null -> {
+                    punchWorks = false
+                    runCatching { android.util.Log.i("WCLOG", "log punch refused here ($rc): trimming by truncation") }
+                }
+                else -> { trimDead = true; trimSaid("log not trimmed: punch $rc"); return }
+            }
+        }
+        // the fallback: empty the file at a line boundary with nothing half-read, read to its very end; the native call checks the size
+        // again right before the ftruncate. Not now: the next read tries again (readSinceTrim stays due)
+        if (!LogTrim.truncateNow(offset, len, carry.isEmpty() && byteCarry.isEmpty())) return
+        if (!keptForTruncate) { keptForTruncate = true; keepFreed((offset - LogTrim.EVERY_BYTES).coerceAtLeast(0L), offset) }
+        val rc = runCatching { t.truncateIfSize(path, offset) }.getOrDefault(LogTrim.ENOSYS)
+        when (rc) {
+            0 -> { truncatedAt = offset; readSinceTrim = 0; keptForTruncate = false; trimSaid(LogTrim.line("emptied", 0L, offset, len)) }
+            LogTrim.EAGAIN -> {}                                   // the game wrote meanwhile: the next read
+            else -> { trimDead = true; trimSaid("log not trimmed: truncate $rc") }
+        }
+    }
+
+    private fun trimSaid(l: String) {
+        onStatus(l)
+    }
+
+    /**
+     * KEEP WHAT IS FREED (the root reclaim's rule, tracking's yes 2026-09-30): the last [LogTrim.EVERY_BYTES] of [from, to) go to
+     * [keepDir]/General.prev.log first (the one before to General.prev2.log), the add-on's padding lines and the NULs of a hole left
+     * out (~a third of the bytes is left). Any failure: nothing kept, the trim goes on.
+     */
+    private fun keepFreed(from: Long, to: Long) {
+        val dir = keepDir ?: return
+        runCatching {
+            dir.mkdirs()
+            val prev = File(dir, "General.prev.log")
+            if (prev.exists()) prev.renameTo(File(dir, "General.prev2.log").also { it.delete() })
+            val start = maxOf(from, to - LogTrim.EVERY_BYTES)
+            RandomAccessFile(File(path), "r").use { raf ->
+                java.io.FileOutputStream(prev).buffered(KEEP_BUF).use { out ->
+                    raf.seek(start)
+                    // whole lines only go through stripPad (a padding line cut by a chunk's edge waits for its end in [b]'s front)
+                    val b = ByteArray(KEEP_BUF * 2)
+                    var have = 0
+                    var at = start; var mid = start > 0
+                    fun put(n: Int) { var w = 0; for (i in 0 until n) if (b[i] != 0.toByte()) b[w++] = b[i]; out.write(b, 0, w) }
+                    while (at < to) {
+                        val n = raf.read(b, have, minOf(KEEP_BUF.toLong(), to - at).toInt())
+                        if (n <= 0) break
+                        at += n
+                        val total = have + n
+                        var last = total - 1
+                        while (last >= 0 && b[last] != '\n'.code.toByte()) last--
+                        if (last < 0) {                               // no line end yet: wait for it, up to one chunk
+                            if (total > KEEP_BUF) { put(total); have = 0; mid = true } else have = total
+                            continue
+                        }
+                        val rest = total - (last + 1)
+                        val m = stripPad(b, last + 1, midLine = mid)
+                        mid = false
+                        val tailCopy = b.copyOfRange(last + 1, total)
+                        put(m)
+                        System.arraycopy(tailCopy, 0, b, 0, rest)
+                        have = rest
+                    }
+                    if (have > 0 && !hasMark(b, 0, have)) put(have)          // the range's last, cut line (not a padding one)
+                }
+            }
+        }
+    }
+
+    /** the first [n] bytes of [b] are all NUL (pure) */
+    private fun allNul(b: ByteArray, n: Int): Boolean {
+        for (i in 0 until n) if (b[i] != 0.toByte()) return false
+        return n > 0
+    }
+
+    /** fix/log-trim (the off-device tests): one pump's work - the follow check and one read - on the caller's thread */
+    internal fun pollOnce() { follow(); poll() }
 
     // ---- RECLAIMING THE LOG ---------------------------------------------------------------
     // This file grows while the player moves and the client only wipes it at launch, so a long
@@ -418,7 +551,7 @@ class LogTail(
     /** issue #231: which log, the file as plain IO sees it, and what this reader got from it (AddonSilence.reader) */
     override fun diag(): String {
         val f = File(path)
-        val now = android.os.SystemClock.elapsedRealtime()
+        val now = clock()
         return AddonSilence.reader(path, runCatching { f.exists() }.getOrDefault(false), runCatching { f.length() }.getOrDefault(0L),
             runCatching { f.lastModified() }.getOrDefault(0L), System.currentTimeMillis(), bytesFed,
             if (lastFedAt > 0) now - lastFedAt else -1L, docs.linesSeen, docs.magicLines, docs.docsOut)
@@ -443,6 +576,51 @@ class LogTail(
          * BottomSync, pure: where a new reader of [path] (now [len] bytes, [there] = its bytes just before the old place) starts: the old
          * [saved] place when it is the same log, at least as long, and the same bytes are there; else 0 (from the start, as always)
          */
+        /** the plain read buffer's first size (it grows to the read once, at most [MAX_READ]) */
+        const val READ_BUF_MIN = 64 * 1024
+        /** a trim's kept copy is written through this much at a time */
+        private const val KEEP_BUF = 64 * 1024
+        private val PAD_MARK = (Wcb1Assembler.MAGIC + "pad|").toByteArray(Charsets.US_ASCII)
+
+        /**
+         * pure: the add-on's padding lines (the magic, then "pad|") taken out of [buf]'s first [n] bytes IN PLACE, each with its newline;
+         * the new length (fix/log-trim's kept copy only). Only whole lines: one that starts in this read ([midLine] = its first line is
+         * not whole) and ends in it. Every other byte stays, in order.
+         */
+        fun stripPad(buf: ByteArray, n: Int, midLine: Boolean): Int {
+            var r = 0
+            var w = 0
+            var first = midLine
+            while (r < n) {
+                var e = r
+                while (e < n && buf[e] != '
+'.code.toByte()) e++
+                val whole = !first && e < n
+                val end = if (e < n) e + 1 else n
+                if (!(whole && hasMark(buf, r, e))) {
+                    if (w != r) System.arraycopy(buf, r, buf, w, end - r)
+                    w += end - r
+                }
+                first = false
+                r = end
+            }
+            return w
+        }
+
+        private fun hasMark(b: ByteArray, from: Int, to: Int): Boolean {
+            val m = PAD_MARK
+            var i = from
+            val last = to - m.size
+            while (i <= last) {
+                if (b[i] == m[0]) {
+                    var k = 1
+                    while (k < m.size && b[i + k] == m[k]) k++
+                    if (k == m.size) return true
+                }
+                i++
+            }
+            return false
+        }
         /** issue 612, pure: where a fresh reader of a [len]-byte log starts - its last [MAX_READ] when [capBacklog], else byte 0 */
         fun freshStart(len: Long, capBacklog: Boolean): Long = if (capBacklog) (len - MAX_READ).coerceAtLeast(0L) else 0L
 

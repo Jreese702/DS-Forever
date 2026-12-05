@@ -55,6 +55,9 @@ CALLBACKS = [
     ("Lcom/jrees/wowcompanion/NativeHeap;", "pageOutSignalGame", "(II)I"),
     # test build 1554 (FileCacheDrop, "Drop our file cache"): our own files' clean cache dropped (dsf_heap.c)
     ("Lcom/jrees/wowcompanion/NativeHeap;", "dropFileCache", "(Ljava/lang/String;)[J"),
+    # fix/log-trim A (LogTrim): the game's log trimmed without root - the read part punched out, truncation as the fallback (dsf_heap.c)
+    ("Lcom/jrees/wowcompanion/NativeHeap;", "punchLog", "(Ljava/lang/String;JJ)[J"),
+    ("Lcom/jrees/wowcompanion/NativeHeap;", "truncateLog", "(Ljava/lang/String;J)[J"),
     # test build 1561 (fix/duo-city-memory): libdsf_bc_probe.so binds VulkanBcProbe.read by its JNI name
     ("Lapp/gamenative/ui/screen/wow/VulkanBcProbe;", "read", "()[J"),
 ]
@@ -64,7 +67,8 @@ LIBS = [
     ("lib/arm64-v8a/libdsfwhisper.so", ["Java_com_jrees_wowcompanion_WhisperNative_" + n for n in
                                         ("version", "load", "transcribe", "abort", "free")]),
     ("lib/arm64-v8a/libdsf-heap.so", ["Java_com_jrees_wowcompanion_NativeHeap_" + n for n in ("purge", "pageOutSelf", "pageOutSignal",
-                                                                                                  "pageOutSignalGame", "dropFileCache")]),
+                                                                                                  "pageOutSignalGame", "dropFileCache",
+                                                                                                  "punchLog", "truncateLog")]),
     # the Wine helpers' preload (PageOut, BionicProgramLauncherComponent): no JNI, only present
     ("lib/arm64-v8a/libdsf-pageout.so", []),
     # test build 1561 (fix/duo-city-memory): the phone's own Vulkan driver's BC answer, its own prebuilt library (tools/bc-probe/dsf_bc_probe.c)
