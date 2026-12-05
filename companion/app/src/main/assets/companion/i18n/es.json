@@ -2604,7 +2604,15 @@
 "Could not reach Battle.net China. Check that this connection reaches mainland China's servers.": "No se pudo conectar con Battle.net China. Comprueba que esta conexión llega a los servidores de China continental.",
 "That needs another app. Pick another way to sign in.": "Eso necesita otra aplicación. Elige otra forma de iniciar sesión.",
 "Sign out": "Cerrar sesión",
-"Signed out": "Sesión cerrada"
+"Signed out": "Sesión cerrada",
+"The Battle.net connection ended (server name not found). Check your connection and try again.": "La conexión con Battle.net terminó (servidor no encontrado). Comprueba tu conexión y vuelve a intentarlo.",
+"The Battle.net connection ended (timed out). Check your connection and try again.": "La conexión con Battle.net terminó (tiempo agotado). Comprueba tu conexión y vuelve a intentarlo.",
+"The Battle.net connection ended (connection refused). Check your connection and try again.": "La conexión con Battle.net terminó (conexión rechazada). Comprueba tu conexión y vuelve a intentarlo.",
+"The Battle.net connection ended (no route to the server). Check your connection and try again.": "La conexión con Battle.net terminó (sin ruta al servidor). Comprueba tu conexión y vuelve a intentarlo.",
+"The Battle.net connection ended (secure connection failed). Check your connection and try again.": "La conexión con Battle.net terminó (falló la conexión segura). Comprueba tu conexión y vuelve a intentarlo.",
+"The Battle.net connection ended (secure connection error). Check your connection and try again.": "La conexión con Battle.net terminó (error de conexión segura). Comprueba tu conexión y vuelve a intentarlo.",
+"The Battle.net connection ended (closed by the server). Check your connection and try again.": "La conexión con Battle.net terminó (cerrada por el servidor). Comprueba tu conexión y vuelve a intentarlo.",
+"The Battle.net connection ended (connection lost). Check your connection and try again.": "La conexión con Battle.net terminó (conexión perdida). Comprueba tu conexión y vuelve a intentarlo."
 },
 "templates": {
 "%s min": "%s min",
@@ -2930,6 +2938,7 @@
 "China (mainland) sign-in tried to open %s. Cancel and report this address.": "El inicio de sesión de China (continental) intentó abrir %s. Cancela e informa de esta dirección.",
 "The sign-in page could not load (%s, code %s). Check your connection and try again.": "La página de inicio de sesión no se pudo cargar (%s, código %s). Comprueba tu conexión y vuelve a intentarlo.",
 "The sign-in page could not load (code %s). Check your connection and try again.": "La página de inicio de sesión no se pudo cargar (código %s). Comprueba tu conexión y vuelve a intentarlo.",
-"Battle.net could not complete this sign-in page (HTTP %s). Try again later.": "Battle.net no pudo completar esta página de inicio de sesión (HTTP %s). Inténtalo más tarde."
+"Battle.net could not complete this sign-in page (HTTP %s). Try again later.": "Battle.net no pudo completar esta página de inicio de sesión (HTTP %s). Inténtalo más tarde.",
+"The Battle.net connection ended (%s). Check your connection and try again.": "La conexión con Battle.net terminó (%s). Comprueba tu conexión y vuelve a intentarlo."
 }
 }

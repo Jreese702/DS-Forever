@@ -174,6 +174,24 @@ class BgsClientTest {
         assertEquals(null, connectionError.cause)
     }
 
+    @Test fun aConnectionFailureNamesItsKindButNeverItsText() {
+        // upstream e94fc4a: the kind tells a failed name lookup from a refused connection, TLS or a closed connection
+        mapOf(
+            java.net.UnknownHostException("eu.actual.battle.net private-secret") to "server name not found",
+            java.net.ConnectException("private-secret") to "connection refused",
+            java.net.SocketTimeoutException("private-secret") to "timed out",
+            javax.net.ssl.SSLHandshakeException("private-secret") to "secure connection failed",
+            java.io.EOFException("private-secret") to "closed by the server",
+            java.net.SocketException("private-secret") to "connection lost",
+            IOException("private-secret") to "IOException",
+        ).forEach { (error, kind) ->
+            val broken = FakeTransport(byteArrayOf()).apply { connectError = error }
+            val e = assertThrows(BgsException::class.java) { BgsClient(broken).connect() }
+            assertEquals("The Battle.net connection ended ($kind). Check your connection and try again.", e.message)
+            assertFalse(e.toString().contains("private-secret") || e.toString().contains("battle.net private"))
+        }
+    }
+
     @Test fun closePreventsFurtherOperations() {
         val transport = FakeTransport(connectReply())
         val client = BgsClient(transport)
