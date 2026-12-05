@@ -2934,12 +2934,24 @@ end
 -- and pcall'd; without them (or refused) the button is dimmed while its NeverSecret isActive says it cools (no sweep). The route that
 -- worked rides one "cap" line (probe "nbarcd") out of a fight and one in a fight per login. A secret is never compared or computed.
 ---------------------------------------------------------------------------------------------------
+-- nbar42 COOLDOWN NUMBERS (PadMap m221, Book b98; the user, 2026-12-05: "We need to add a setting to show cooldown numbers on both the
+-- tap to cast bar and action bar. My preference is that it hides but others may want it"): the app's Settings > Controller > Buttons
+-- "Cooldown numbers" (OFF by default) reaches us as WC.cdnSet (PadMap's fourth-page codes 35 off / 36 on, in memory only). While it is
+-- on, each button of our bar (the Nintendo bar and its fight form, the Wings) that is cooling down wears the seconds left in the middle of
+-- its icon - white, a thick dark outline, sized from the button: "1m" / "2m" from 60 s (minutes, rounded up), else whole seconds. One
+-- FontString per button, made the first time it is needed, its text set only when the shown number changes (NB.cdnTick on the bar's own
+-- tick, NB.POLL_S; the strings cached in NB.CDN_TXT). THE TIMES ARE PLAIN ONLY - never a secret read, compared or computed: tcd1's estimate
+-- on a trigger place (our own numbers), the bar slot's plain start / length (buttonState, out of a fight), a spell's plain
+-- C_Spell.GetSpellCooldown (read inside SPELL_UPDATE_COOLDOWN, when isOnGCD is trusted, by our own small frame registered only while the
+-- setting is on), else - its NeverSecret flags saying it cools and not the GCD - the length tcd1 learned (TCD.length) counted from the
+-- moment it was first seen cooling. Hidden for the GCD (1.5 s or less), an empty or unusable button, and when no length is known. No CVar
+-- (not the game's countdownForCooldowns), no binding, no macro; OFF = no frame registered, no read, no FontString touched.
 -- nbar6 MOVABLE HOME'S SWAP (the user's rulings 2026-11-20, SPEC.txt section 6 item 5; PadMap m178): the DS toolbar's icons on the bare
 -- D-pad are picked by the router's WORD (padmap dpad `d`: after a swap Left is "map"), never by position (NB.TOOLBAR_BY).
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar40", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar42", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -4272,6 +4284,152 @@ function NB.cool(b, e, st, tk)
     return "dim"
 end
 
+-- nbar42 COOLDOWN NUMBERS (see the note at nbar42 above): what each button's number counts to (b.cnEnd, game time), its text, the switch
+NB.CDN_GCD = 1.5                    -- a cooldown this long or shorter is the GCD's: no number
+NB.CDN_TXT = {}                     -- shown value -> its text (seconds 1-59; minutes as -n), made once each
+NB.cdnEp = 0                        -- SPELL_UPDATE_COOLDOWN's count while on (a spell button reads again after one)
+-- a value's text: n > 0 seconds, n < 0 minutes ("2m"); cached
+function NB.cdnText(v)
+    local t = NB.CDN_TXT[v]
+    if not t then
+        t = (v < 0) and (tostring(-v) .. "m") or tostring(v)
+        NB.CDN_TXT[v] = t
+    end
+    return t
+end
+-- the value shown for [left] seconds: 0 = none; whole seconds rounded up; from 60 s the minutes rounded up (as a negative number)
+function NB.cdnValue(left)
+    if type(left) ~= "number" or left <= 0 then return 0 end
+    local s = math.ceil(left)
+    if s >= 60 then return -math.ceil(left / 60) end
+    return s
+end
+-- the button's number: one FontString on the ring's frame (over the sweeps), centred on the icon, white with a thick dark outline
+function NB.cdnMake(b)
+    local fs = b.top:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+    local size = math.floor((b.sz or NB.B) * 0.42 + 0.5)
+    pcall(function() local fn = fs:GetFont(); if fn then fs:SetFont(fn, size, "THICKOUTLINE") end end)
+    pcall(fs.SetTextColor, fs, 1, 1, 1, 1)
+    pcall(fs.SetShadowOffset, fs, 0, 0)
+    fs:SetPoint("CENTER", b.icon, "CENTER", 0, 0)
+    fs:Hide()
+    b.cn = fs
+    return fs
+end
+function NB.cdnShow(b, v)
+    b.cnV = v
+    if v == 0 then if b.cn then b.cn:Hide() end return end
+    local fs = b.cn or NB.cdnMake(b)
+    fs:SetText(NB.cdnText(v))
+    fs:Show()
+end
+-- the guess while the times are secret: the length tcd1 learned, counted from the moment the cooling was first seen (once a cooldown)
+function NB.cdnGuess(b, e, lk, now)
+    if b.cnLk == lk and b.cnSeen then return end
+    b.cnLk, b.cnSeen, b.cnEnd = lk, now, nil
+    local tc = rawget(WC, "trigCd")
+    if type(tc) ~= "table" or type(tc.thing) ~= "function" or type(tc.length) ~= "function" then return end
+    local t = tc.thing(e)
+    local d = t and tc.length(t) or nil
+    if type(d) == "number" and d > NB.CDN_GCD then b.cnEnd = now + d end
+end
+function NB.cdnClear(b) b.cnEnd, b.cnLk, b.cnSeen = nil, nil, nil end
+-- a spell's cooldown flags and plain times onto its button (b.cnA active, b.cnG on the GCD, b.cnS / b.cnD start / length when plain)
+function NB.cdnSpell(b, id, trusted)
+    b.cnSid = id
+    local ok, t = CALL(api("C_Spell", "GetSpellCooldown"), id)
+    if not ok or type(t) ~= "table" then b.cnA, b.cnG, b.cnS, b.cnD = nil, nil, nil, nil; return end
+    local a, g = tfield(t, "isActive"), tfield(t, "isOnGCD")
+    b.cnA = (a == true or a == false) and a or nil
+    b.cnG = trusted and (g == true or g == false) and g or nil
+    b.cnS, b.cnD = num(tfield(t, "startTime")), num(tfield(t, "duration"))
+end
+-- one button at the redraw (NB.refresh, while on): what its number counts to. [st] the button's state (nil under a takeover), [tk]
+-- tcd1's place
+function NB.cdnRead(b, e, st, tk)
+    local now = SN(GetTime) or 0
+    if type(e) ~= "table" or e.kind == "empty" or (st ~= nil and st.u == 0) then NB.cdnClear(b); b.cnSid = nil; return end
+    local tc = rawget(WC, "trigCd")
+    local est = tk and type(tc) == "table" and type(tc.cur) == "table" and tc.cur[tk] or nil
+    if est and not est.g and type(est.t0) == "number" and type(est.d) == "number" and est.d > NB.CDN_GCD and now < est.t0 + est.d then
+        b.cnLk, b.cnSeen, b.cnEnd = tk, est.t0, est.t0 + est.d                    -- tcd1's estimate: our own plain numbers
+        return
+    end
+    if e.kind == "slot" and e.d then
+        b.cnSid = nil                                                          -- (no spell read at the events for it)
+        if not (st and st.cd == 1) then NB.cdnClear(b); return end              -- the bars' own flag: cooling, the GCD left out
+        local lk = -(e.d.s or 0)
+        if type(st.st) == "number" and type(st.du) == "number" then           -- plain (out of a fight): exact
+            if st.du > NB.CDN_GCD then b.cnLk, b.cnSeen, b.cnEnd = lk, st.st, st.st + st.du else NB.cdnClear(b) end
+            return
+        end
+        NB.cdnGuess(b, e, lk, now)
+        return
+    end
+    if e.kind == "spell" and type(e.id) == "number" then
+        if b.cnSid ~= e.id then NB.cdnSpell(b, e.id, false) end
+        if b.cnA ~= true then NB.cdnClear(b); return end
+        if b.cnD and b.cnD > 0 and b.cnS then                                  -- plain: exact
+            if b.cnD > NB.CDN_GCD then b.cnLk, b.cnSeen, b.cnEnd = e.id, b.cnS, b.cnS + b.cnD else NB.cdnClear(b) end
+            return
+        end
+        if b.cnG == false then NB.cdnGuess(b, e, e.id, now) else NB.cdnClear(b) end
+        return
+    end
+    NB.cdnClear(b)
+end
+-- the bar's tick (every NB.POLL_S, while on): each number's text only when the shown value changes
+function NB.cdnTick()
+    local f = NB.f
+    if not (f and f.btn) then return end
+    local now = SN(GetTime) or 0
+    for p = 1, 8 do
+        local b = f.btn[p]
+        if b then
+            local v = b.cnEnd and NB.cdnValue(b.cnEnd - now) or 0
+            if v ~= (b.cnV or 0) then NB.cdnShow(b, v) end
+        end
+    end
+end
+-- SPELL_UPDATE_COOLDOWN while on: the spell buttons' flags read now (isOnGCD is trusted only here)
+function NB.cdnEvent()
+    NB.cdnEp = NB.cdnEp + 1
+    local f = NB.f
+    if not (f and f.btn) then return end
+    for p = 1, 8 do
+        local b = f.btn[p]
+        if b and b.cnSid then NB.cdnSpell(b, b.cnSid, true) end
+    end
+end
+-- the switch (PadMap m221's codes): on = our event frame registered, the bar redrawn; off = every number hidden, the frame unregistered
+function WC.cdnSet(on)
+    on = on == true
+    if (NB.cdnOn == true) == on then return end
+    NB.cdnOn = on
+    if on and not NB.cdnF then
+        NB.cdnF = CreateFrame("Frame")
+        NB.cdnF:SetScript("OnEvent", EF(function()
+            local ok, err = pcall(NB.cdnEvent)
+            if not ok then noteError(err) end
+        end))
+    end
+    if NB.cdnF then
+        if on then pcall(NB.cdnF.RegisterEvent, NB.cdnF, "SPELL_UPDATE_COOLDOWN")
+        else pcall(NB.cdnF.UnregisterEvent, NB.cdnF, "SPELL_UPDATE_COOLDOWN") end
+    end
+    local f = NB.f
+    if f and f.btn then
+        for p = 1, 8 do
+            local b = f.btn[p]
+            if b then
+                NB.cdnClear(b); b.cnSid, b.cnA, b.cnG, b.cnS, b.cnD = nil, nil, nil, nil, nil
+                if (b.cnV or 0) ~= 0 then NB.cdnShow(b, 0) end
+            end
+        end
+    end
+    if on and NB.refreshSoon then NB.refreshSoon() end
+end
+
 -- the tints: unusable grey, not enough mana blue (never red); out of range = the glyph red (range only, the user's ruling)
 -- nbar25 THE FACE SAYS THE SPELL IT SHOWS (the user on test 1532, 2026-11-25: "When using hold to cast it will show the button glyph as
 -- red if the original spell was not usable, I want that to also shift with the ability that its showing casting so its not confusing"):
@@ -4414,7 +4572,9 @@ function NB.refresh()
         -- nbar21: while the hold spell has the face, its own cooldown / GCD sweep is the face's
         local he = NB.holdHere(b) and b.hto.e or nil                                 -- nbar22: the fired layer's hold
         local ho = he and he.t == nil and type(he.id) == "number" and { kind = "spell", id = he.id } or nil
-        local route = NB.cool(b, ho or e, st, (not ho and set >= 2 and not pic) and (NB.LAYER_OF[set] .. p) or nil)   -- nbar34: tcd1's place
+        local tk = (not ho and set >= 2 and not pic) and (NB.LAYER_OF[set] .. p) or nil
+        local route = NB.cool(b, ho or e, st, tk)                                    -- nbar34: tcd1's place
+        if NB.cdnOn then pcall(NB.cdnRead, b, ho or e, (not ho) and st or nil, tk) end   -- nbar42: the cooldown's number (setting on only)
         if route then NB.stats.n = NB.stats.n + 1 end
         if route == "dim" then NB.stats.dim = NB.stats.dim + 1 end
         -- an item's count (consumables), else a multi-charge spell's charges (both plain or absent: buttonState's own reads); nbar25: the
@@ -4460,6 +4620,7 @@ function NB.tick(el)
     end
     if NB.acc < NB.POLL_S then return end
     NB.acc = 0
+    if NB.cdnOn then pcall(NB.cdnTick) end                              -- nbar42: the cooldown numbers (setting on only)
     local bu = barsUsable()
     if bu ~= NB.bu then                                 -- nbar2: a window taking / giving back the pad collapses the stock bar
         NB.bu = bu

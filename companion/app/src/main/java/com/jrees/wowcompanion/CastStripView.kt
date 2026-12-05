@@ -58,6 +58,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
         context.atHostEnd(CastStripModel.States.onChange(weakly(this) { v -> v.postInvalidate() }))   // cb18: the slots' states
         context.atHostEnd(RadialMeta.onChange(weakly(this) { v -> v.postInvalidate() }))             // q9: a radial's pick
         context.atHostEnd(NoMana.onChange(weakly(this) { v -> v.postInvalidate() }))
+        context.atHostEnd(CastSettings.onChange(weakly(this) { v -> v.postInvalidate() }))     // Cooldown numbers (12-05) on / off
     }
 
     /** cb18: the taps' and the game's words' clock (the press pulse, the refused flash, the casting ring) */
@@ -224,6 +225,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
             val spent = itemId != null && (s?.count == 0 || ItemCd.dim(itemId))       // cb9: none left, or held till the fight ends
             val alpha = when { s?.filled != true -> 110; live && !spent -> 255; else -> DIM }
             val down = i == pressedSlot && now < pressedUntil
+            slotShade = null
             UiKit.pressed(c, r, down) {
                 pWell.color = Theme.ink; pWell.alpha = 230
                 val clipAt = if (round) c.save() else -1
@@ -244,7 +246,9 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                     pIcon.alpha = alpha
                     // cb18 THE STATES (the 1545 hunter: "there's no like low mana indicator"): the Home hold badge's one shade by the
                     // add-on's hudS.fs (the bar's spells ride it): grey not usable, red out of range, the game's blue not enough power
-                    pIcon.colorFilter = when (CastStripModel.shadeOf(s, NoMana.has(s?.stateId))) {
+                    val shade = CastStripModel.shadeOf(s, NoMana.has(s?.stateId))
+                    slotShade = shade
+                    pIcon.colorFilter = when (shade) {
                         HoldCast.Shade.UNUSABLE -> HoldArt.cfUnusable
                         HoldCast.Shade.RANGE -> HoldArt.cfRange
                         HoldCast.Shade.MANA -> HoldArt.cfMana
@@ -257,7 +261,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                 if (itemId != null) {                                   // cb9: an item's cooldown is the itemcd document's
                     val len = ItemCd.len(itemId); val l = ItemCd.left(itemId)
                     if (len > 0.0 && l > 0.0) {
-                        sweep(c, iconBox, (l / len).toFloat().coerceIn(0f, 1f), if (len >= CastStripModel.CD_SECONDS_MIN) l else 0.0, alpha)
+                        sweep(c, iconBox, (l / len).toFloat().coerceIn(0f, 1f), cdWords(l, len, slotShade), alpha)
                         sweeping = true
                     }
                 }
@@ -266,9 +270,9 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                     val left = CastStripModel.sweepLeft(cd, cdAt, now)
                     if (left > 0f) {
                         // cb18 (the 1545 hunter: Rapid Fire "did not show the cooldown"; the old one was a faint pie inside the square):
-                        // the main bar's sweep (its darkness, the whole square) and, for a cooldown of its own, its seconds
-                        val secs = if (!cd.gcd && cd.dur >= CastStripModel.CD_SECONDS_MIN) left * cd.dur else 0.0
-                        sweep(c, iconBox, left, secs, alpha)
+                        // the main bar's sweep (its darkness, the whole square) and, for a cooldown of its own, its seconds - since
+                        // 12-05 only with Cooldown numbers on (the user: "My preference is that it hides but others may want it")
+                        sweep(c, iconBox, left, if (cd.gcd) null else cdWords(left * cd.dur, cd.dur, slotShade), alpha)
                         sweeping = true
                     }
                 }
@@ -311,9 +315,18 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
     private var blur: android.graphics.MaskFilter? = null
     private var blurW = -1f
 
+    /** COOLDOWN NUMBERS (CastSettings.cdNumbers, off by default; [CdNumbers]' words, made once each): the seconds for [leftS] of
+     *  [totalS] - none for the GCD, an unusable slot ([shade]) or with the setting off */
+    private fun cdWords(leftS: Double, totalS: Double, shade: HoldCast.Shade?): String? =
+        if (shade == HoldCast.Shade.UNUSABLE || !CastSettings.cdNumbers) null else CdNumbers.words(leftS, totalS)
+
+    /** the slot being drawn: its icon's shade (a field, not a captured local: nothing made per slot) */
+    private var slotShade: HoldCast.Shade? = null
+    private val pNum = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { textAlign = Paint.Align.CENTER }
+
     /** cb18: a cooldown over the icon [box]: the main bar's dark sweep ([SWEEP], what is left clockwise from 12 o'clock, the whole square)
-     *  and, [secs] > 0, the seconds left in the middle ("Nm" past a minute), black-edged white as the game's */
-    private fun sweep(c: Canvas, box: RectF, left: Float, secs: Double, alpha: Int) {
+     *  and, [words] given (Cooldown numbers on), the seconds left in the middle ("Nm" past a minute), black-edged white as the game's */
+    private fun sweep(c: Canvas, box: RectF, left: Float, words: String?, alpha: Int) {
         val s = c.save()
         if (round) { roundClip.reset(); roundClip.addCircle(box.centerX(), box.centerY(), minOf(box.width(), box.height()) * ICON_INNER, Path.Direction.CW); c.clipPath(roundClip) }
         else c.clipRect(box)                                                            // the vision: the round slot's whole disc
@@ -322,10 +335,10 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
         pSweep.color = SWEEP; pSweep.alpha = Color.alpha(SWEEP) * alpha / 255
         c.drawArc(sweepBox, -90f + 360f * (1f - left), 360f * left, true, pSweep)
         c.restoreToCount(s)
-        if (secs < 1.0) return
-        val t = if (secs >= 60.0) "${kotlin.math.ceil(secs / 60.0).toInt()}m" else kotlin.math.ceil(secs).toInt().toString()
+        val t = words ?: return
         val th = if (round) minOf(box.width(), box.height()) * ICON_INNER * 2f else box.height()      // the vision: the circle's size
-        val p = UiKit.numberPaint(th * 0.46f, Color.WHITE, shadow = false).apply { textAlign = Paint.Align.CENTER }
+        val p = pNum                                                    // kept: no paint made per frame (the stutter rule)
+        p.typeface = UiKit.number; p.textSize = th * 0.46f; p.clearShadowLayer()
         val y = box.centerY() - (p.ascent() + p.descent()) / 2f
         p.style = Paint.Style.STROKE; p.strokeWidth = th * 0.07f; p.strokeJoin = Paint.Join.ROUND; p.color = Color.BLACK; p.alpha = alpha
         c.drawText(t, box.centerX(), y, p)

@@ -345,6 +345,7 @@ object PadMapModel {
                     ss = if (d.has("ss")) d.optInt("ss", 0).coerceIn(0, 1) else null,
                     wp = wingsPlace(d.optString("wp", "")),
                     mu = if (d.has("mu")) d.optInt("mu", 0) == 1 else null,
+                    cn = if (d.has("cn")) d.optInt("cn", 0) == 1 else null,
                     realmSource = who?.let { textOrNull(it, "rs") },
                     realmHint = who?.let { textOrNull(it, "rh") },
                     cls = who?.let { textOrNull(it, "c") },
@@ -401,6 +402,8 @@ object PadMapModel {
                     val wp: List<Int>? = null,
                     /** PadMap m215: the Wings faded out for a menu over the game (single screen mode, [P4_WINGS_FADE]); null = an older add-on */
                     val mu: Boolean? = null,
+                    /** PadMap m221: the cooldown numbers as the add-on holds them now ([P4_CD_NUMBERS_ON]); null = an older add-on */
+                    val cn: Boolean? = null,
                     /** PadMap m178: where the add-on's realm came from ("live" / "kept" / "none"; m180, Safety k10: "guid", "guid-id",
                      *  "sticky", "live", "hint", "picked", "new", "ask", "none"), null from an older add-on. [realm] is the STORED key's */
                     val realmSource: String? = null,
@@ -945,6 +948,13 @@ object PadMapModel {
     /** Book b96 (feat/wheel-game-windows): the Controller room's chooser tab 6 by touch (ChooserTabs.touchCells: Mounts' tab moved the
      *  sixth past the second page's codes 6-10) */
     const val P4_CHOOSER_TAB6 = 34
+    /** COOLDOWN NUMBERS (Book b98, PadMap m221, ActionBar nbar42; the user, 2026-12-05: "We need to add a setting to show cooldown numbers
+     *  on both the tap to cast bar and action bar"): page-4 code 35 = off, 36 = on (CastSettings.cdNumbers). In memory only on the
+     *  add-on's side, display only; said back in dpadState's `cn`. A swallowed page pick leaves 39, 38, 35 / 36 for the SECOND page:
+     *  the Spellbook room's profession / pet tab touches (nothing outside that room) */
+    const val P4_CD_NUMBERS_OFF = 35
+    const val P4_CD_NUMBERS_ON = 36
+    fun cdNumbersCells(on: Boolean): List<Pair<String, Int>> = page4(if (on) P4_CD_NUMBERS_ON else P4_CD_NUMBERS_OFF)
     /** the int/1533 review (Book b87, PadMap m202): the app's session bump after a SHORT fire (HoldRelease.bump, 0-3 steps of 34 ms),
      *  page-4 codes - the add-on's fire point adds it, so the top screen's ring fills when the launcher lets the press go. Round 2
      *  (Book b88): codes 11-14, were 2-5 - a swallowed pick (TapPad's 0.25 s repeat guard took the batch's 0: a column-0 tab touch just

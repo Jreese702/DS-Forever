@@ -244,7 +244,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // no write of its puts the pre-reset record back. Fix round 2: BEFORE the reset touches the prefs
         if (ResetPlan.Kind.LAYOUTS in kinds && ::homeView.isInitialized) homeView.editCancel()
         val r = resetRun.run(b, who, all, localGame)
-        if (ResetPlan.Kind.SETTINGS in kinds) { Theme.use("classic"); Tr.setChoice(this, "auto"); Settings.resetDone(); FrameGen.resetDone() }
+        if (ResetPlan.Kind.SETTINGS in kinds) { Theme.use("classic"); Tr.setChoice(this, "auto"); Settings.resetDone(); FrameGen.resetDone(); CastSettings.resetDone() }
         HomeSettings.resetDone(ResetPlan.Kind.LAYOUTS in kinds); GameUi.resetDone()
         if (ResetPlan.Kind.SKILLS in kinds) { RadialMeta.reload(); if (::combatKeep.isInitialized) combatKeep.resetDone(if (all) null else who) }
         if (ResetPlan.Kind.LAYOUTS in kinds && ::settings.isInitialized) settings.homeSection.dpadChanged()
@@ -724,6 +724,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         ends.add(HomeLayoutStore.onChange(weakly(this) { h -> h.ui.post { if (!h.shell.hostGone()) h.lastDpad?.let { h.mirrorCheck(it); h.topCheck(it); h.castCheck(it); h.swingCheck(it) } } }))
         // feat/top-castbar: the Swing timer setting goes to the add-on's top bar too (PadMap m190), on its change as on the layout's
         ends.add(HomeSettings.onChange(weakly(this) { h -> h.ui.post { if (!h.shell.hostGone()) h.lastDpad?.let { h.swingCheck(it) } } }))
+        // Cooldown numbers (12-05): the setting goes to the add-on's top-screen bar too (PadMap m221), at its change
+        ends.add(CastSettings.onChange(weakly(this) { h -> h.ui.post { if (!h.shell.hostGone()) h.lastDpad?.let { h.cdNumbersCheck(it) } } }))
         characterView = CharacterView(this)
         // B leaves the cursor -> Home (user ruling, every room)
         characterView.onLeave = { roomLeft(Room.CHARACTER) }
@@ -1882,7 +1884,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     private fun sendRetries(): List<Runnable> =
         // int/1549: the layout editor's Wings sender (wpAgain) and fix/radial-icons' (riconAgain) end with their host as well
         // the vision's Wings' fade (muAgain) too
-        listOf(mirrorAgain, mirrorGiveUp, topAgain, castAgain, swingAgain, pvAgain, ssAgain, wpAgain, riconAgain, muAgain) + holdSends()
+        // Cooldown numbers' sender (cnAgain, 12-05) too
+        listOf(mirrorAgain, mirrorGiveUp, topAgain, castAgain, swingAgain, pvAgain, ssAgain, wpAgain, riconAgain, muAgain, cnAgain) + holdSends()
     /** hold to cast's senders (the hold time, m194; test 1533's bump, m202): every current padmap runs both checks again, so a park
      *  stops them and the return needs no restart of its own (the int/1534 review: and neither check runs while parked - a document
      *  posted before the park would start them again) */
@@ -3244,6 +3247,37 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         else ui.postDelayed(muAgain, MU_RETRY_MS)
     }
     private val MU_GAP_MS = 2500L
+
+    // ---- COOLDOWN NUMBERS (CastSettings.cdNumbers; the user, 2026-12-05: "We need to add a setting to show cooldown numbers on both the
+    // tap to cast bar and action bar. My preference is that it hides but others may want it"): Book b98's fourth-page code 35 (off) / 36
+    // (on), PadMap m221's `cn` said back. Sent when the setting and `cn` differ (a change here, a /reload there: the add-on keeps it in
+    // memory only), in fights too (display only, nothing protected); checked again at every current padmap and re-sent at most every
+    // CN_GAP_MS, CN_TRIES times a wish. Off by default on both sides: nothing is ever sent for a player who keeps it off; an add-on
+    // without `cn` gets nothing
+    private var cnSentAt: Long? = null
+    private var cnSentWant: Boolean? = null
+    private var cnTries = 0
+    private val cnAgain = Runnable { lastDpad?.let { cdNumbersCheck(it) } }
+
+    private fun cdNumbersCheck(d: PadMapModel.Dpad) {
+        if (sendsGone()) return
+        ui.removeCallbacks(cnAgain)
+        val have = d.cn ?: return
+        val want = CastSettings.cdNumbers
+        if (have == want) { cnTries = 0; cnSentWant = null; return }
+        if (cnSentWant != want) { cnSentWant = want; cnTries = 0; cnSentAt = null }
+        if (cnTries >= CN_TRIES) return
+        val now = SystemClock.elapsedRealtime()
+        if ((cnSentAt?.let { now - it < CN_GAP_MS } == true) || page3Busy(now, "cn") || !GameInput.live(System.currentTimeMillis())) {
+            ui.postDelayed(cnAgain, CN_GAP_MS); return
+        }
+        val sent = TapBridge.tapsSpaced(this, talentsPad ?: spellsPad, PadMapModel.cdNumbersCells(want), SingleTop.GAP_MS)
+        Log.i(HomeView.TAG, "cooldown numbers ${if (want) "on" else "off"} (cn says ${if (have) 1 else 0}) ${if (sent) "sent" else "not sent"}")
+        if (sent) { cnSentAt = now + 4 * SingleTop.GAP_MS; cnTries++ }
+        ui.postDelayed(cnAgain, CN_GAP_MS)
+    }
+    private val CN_GAP_MS = 2500L
+    private val CN_TRIES = 5
 
     // ---- SMART GRAPHICS' MENU (feat/fsg-menu; SmartGraphicsMenu, Book b94's fourth-page codes 29-33): one press = one batch, never
     // beside another page-3 / page-4 batch (one wait and one more try), only while the game is live; in fights too (no game action:
@@ -5571,7 +5605,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                     // the 1514 merge (CharKey): the WHOLE key only; named with no realm = pending (no record read or written, the
                     // previous character's key let go; an edit meanwhile is laid on the real record once the key comes)
                     if (current && named) HomeLayoutStore.character(ck, d.name)
-                    if (current) { mirrorCurrent = true; mirrorCheck(d); topCheck(d); castCheck(d); swingCheck(d); previewCheck(d); singleTopCheck(d); wingsCheck(d); wingsFadeCheck(d) }
+                    if (current) { mirrorCurrent = true; mirrorCheck(d); topCheck(d); castCheck(d); swingCheck(d); previewCheck(d); singleTopCheck(d); wingsCheck(d); wingsFadeCheck(d); cdNumbersCheck(d) }
                     // single screen mode, a new host (a switch, a launcher resume): the replayed state already sends ON (SingleTop; the review)
                     else if (!mirrorCurrent && SingleScreen.inUse) singleTopCheck(d, fresh = false)
                     // Quests q35: the rooms' guests keep Start from the game while the toolbar is on (our wheel), and let it through while
@@ -7288,7 +7322,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
      *  sender reads this one guard (1531: the mirror / top / cast / swing checks never waited for the hold time's batch) */
     private fun page3Busy(now: Long, mine: String): Boolean =
         listOf("mirror" to mirrorSentAt, "top" to topSentAt, "cast" to castSentAt, "swing" to swingSentAt, "pv" to pvSentAt, "hold" to holdSentAt,
-            "ss" to ssSentAt, "bump" to bumpSentAt, "ricon" to riconSentAt, "wp" to wpSentAt, "mu" to muSentAt, "fsg" to fsgSentAt)
+            "ss" to ssSentAt, "bump" to bumpSentAt, "ricon" to riconSentAt, "wp" to wpSentAt, "mu" to muSentAt, "fsg" to fsgSentAt, "cn" to cnSentAt)
             .any { (k, t) -> k != mine && t != null && now - t < CAST_AFTER_TOP_MS }
 
     /** TopCombatBar.castWanted ("Cast bar in fights: Top screen" with In fights = Top screen) vs the add-on's `cc`: [topCheck]'s rules

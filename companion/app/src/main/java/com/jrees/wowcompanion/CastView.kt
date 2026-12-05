@@ -760,11 +760,21 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     }
     /** remaining fraction of trigger place [key]'s cooldown, or -1 (none, or not a trigger layer's) */
     private fun trigCdLeft(key: Int, now: Long): Float {
-        val d = trigCdDur.getOrNull(key) ?: return -1f
-        if (d <= 0L) return -1f
+        val d = trigCdDur.getOrNull(key) ?: return fcNone()
+        if (d <= 0L) return fcNone()
         val left = trigCdStart[key] + d - now
-        return if (left > 0L) (left.toFloat() / d).coerceIn(0f, 1f) else -1f
+        return if (left > 0L) fcSaid(left, d, (left.toFloat() / d).coerceIn(0f, 1f)) else fcNone()
     }
+    /**
+     * COOLDOWN NUMBERS ([CdNumbers]; the user, 2026-12-05): a fight cooldown is handed to [drawSlot] as a fraction ([fightCd]); each helper
+     * that answers one ([trigCdLeft], [radialCmdCd], [holdCdLeft], [fightCdLeft]) also says its milliseconds left and in all here, so the
+     * slot can write its seconds. Plain fields (nothing made per frame); read by [drawSlot] only when its fightCd came from one of them
+     */
+    private var fcLeftMs = -1L
+    private var fcDurMs = -1L
+    private fun fcSaid(leftMs: Long, durMs: Long, frac: Float): Float { fcLeftMs = leftMs; fcDurMs = durMs; return frac }
+    private fun fcSaidS(leftS: Double, lenS: Double, frac: Float): Float = fcSaid((leftS * 1000.0).toLong(), (lenS * 1000.0).toLong(), frac)
+    private fun fcNone(): Float { fcLeftMs = -1L; fcDurMs = -1L; return -1f }
     /** tcd1: the fight-cooldown fraction for the slot drawn at layer [li], position [src] with override [fb]: the bare layer's fight
      *  faces (facecd), else a trigger layer's own slot or In-combat spell (trigcd); nothing for a command / Party mode / toolbar picture */
     private fun slotFightCd(li: Int, src: Int, fb: Btn?, now: Long): Float = when {
@@ -780,19 +790,19 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
      *  cast from the wheel), else a trigger layer's own (trigcd: ActionBar nbar37 resolves the place to the same spell) */
     private fun radialCmdCd(id: Int, li: Int, src: Int, now: Long): Float {
         val len = RadialModel.Cd.len(id)
-        if (len > 0.0) return (RadialModel.Cd.left(id) / len).toFloat().coerceIn(0f, 1f)
-        return if (li in 1 until STATE_LAYERS) trigCdLeft(li * 8 + src, now) else -1f
+        if (len > 0.0) RadialModel.Cd.left(id).let { l -> return fcSaidS(l, len, (l / len).toFloat().coerceIn(0f, 1f)) }
+        return if (li in 1 until STATE_LAYERS) trigCdLeft(li * 8 + src, now) else fcNone()
     }
 
     private fun holdCdLeft(key: Int, now: Long): Float {
-        val d = holdCdDur.getOrNull(key) ?: return -1f
+        val d = holdCdDur.getOrNull(key) ?: return fcNone()
         if (d <= 0L) {
-            val item = holdRefs?.get(key)?.takeIf { it.layer == "item" }?.key?.removePrefix("i:")?.toIntOrNull() ?: return -1f
+            val item = holdRefs?.get(key)?.takeIf { it.layer == "item" }?.key?.removePrefix("i:")?.toIntOrNull() ?: return fcNone()
             val len = ItemCd.len(item); val l = ItemCd.left(item)                // a bag item's hold: the item's own cooldown
-            return if (len > 0.0 && l > 0.0) (l / len).toFloat().coerceIn(0f, 1f) else -1f
+            return if (len > 0.0 && l > 0.0) fcSaidS(l, len, (l / len).toFloat().coerceIn(0f, 1f)) else fcNone()
         }
         val left = holdCdStart[key] + d - now
-        return if (left > 0L) (left.toFloat() / d).coerceIn(0f, 1f) else -1f
+        return if (left > 0L) fcSaid(left, d, (left.toFloat() / d).coerceIn(0f, 1f)) else fcNone()
     }
 
     /**
@@ -1036,12 +1046,12 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     private fun fightCdLeft(src: Int, now: Long): Float {
         val d = fightCdDur[src]
         if (d <= 0L) {
-            val item = fightItems?.get(src + 1) ?: return -1f
+            val item = fightItems?.get(src + 1) ?: return fcNone()
             val len = ItemCd.len(item); val l = ItemCd.left(item)
-            return if (len > 0.0 && l > 0.0) (l / len).toFloat().coerceIn(0f, 1f) else -1f
+            return if (len > 0.0 && l > 0.0) fcSaidS(l, len, (l / len).toFloat().coerceIn(0f, 1f)) else fcNone()
         }
         val left = fightCdStart[src] + d - now
-        return if (left > 0L) (left.toFloat() / d).coerceIn(0f, 1f) else -1f
+        return if (left > 0L) fcSaid(left, d, (left.toFloat() / d).coerceIn(0f, 1f)) else fcNone()
     }
 
     /**
@@ -1457,6 +1467,16 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     private val pCountEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         textAlign = Paint.Align.RIGHT; color = Color.BLACK
+        style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND
+    }
+    /** cooldown numbers ([CdNumbers]): the count's look, centred - white over a black edge */
+    private val pCdn = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        textAlign = Paint.Align.CENTER; color = Color.WHITE
+    }
+    private val pCdnEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        textAlign = Paint.Align.CENTER; color = Color.BLACK
         style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND
     }
     /** stale stream or inactive gamepad HUD: the whole bar goes grey */
@@ -2927,6 +2947,8 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         var sweep = -1f           // remaining fraction of a REAL sweep
         var est = -1f             // remaining fraction of the ESTIMATE
         var dim = false
+        var cdLeftS = -1.0        // cooldown numbers: the seconds left and in all of what the sweep shows (the GCD's: none)
+        var cdTotS = 0.0
         if (st != null && st.cd == 1 && !empty) {
             val nowS = now / 1000.0
             if (memKey >= 0) {
@@ -2934,6 +2956,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
                 if (!es.isNaN() && ed > 0.0 && nowS < es + ed) {
                     sweep = ((es + ed - nowS) / ed).toFloat().coerceIn(0f, 1f)
                     next = min(next, sweepFrameMs(ed))
+                    cdLeftS = es + ed - nowS; cdTotS = ed
                 }
             }
             if (sweep < 0f) {
@@ -2943,6 +2966,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
                     if (!s0.isNaN() && !d0.isNaN() && d0 > 0.0 && nowS < s0 + d0) {
                         est = ((s0 + d0 - nowS) / d0).toFloat().coerceIn(0f, 1f)
                         next = min(next, sweepFrameMs(d0))
+                        cdLeftS = s0 + d0 - nowS; cdTotS = d0
                     }
                 }
             }
@@ -2962,7 +2986,11 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
             if (fightCdDashed) est = fightCd else sweep = fightCd
             dim = fightCdDashed
             next = min(next, 33L)
+            cdLeftS = fcLeftMs / 1000.0; cdTotS = fcDurMs / 1000.0                    // its helper said them as it answered
         }
+        // COOLDOWN NUMBERS (CastSettings.cdNumbers, off by default): the seconds over a cooling button - not the GCD's, not an empty or
+        // unusable one; the words kept by CdNumbers, the redraws the sweep's own
+        val cdWords = if (cdLeftS > 0.0 && !empty && (st == null || st.u == 1) && CastSettings.cdNumbers) CdNumbers.words(cdLeftS, cdTotS) else null
 
         // ---- content
         if (empty) {
@@ -3036,6 +3064,15 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
                 val r = iconHalf * 0.74f
                 rect.set(cx - r, cy - r, cx + r, cy + r)
                 c.drawArc(rect, -90f + 360f * (1f - est), 360f * est, false, pDash)
+            }
+            // cooldown numbers: the seconds in the middle of the icon, white over a dark edge, sized from the icon
+            if (cdWords != null) {
+                pCdn.textSize = iconHalf * 0.9f
+                pCdnEdge.textSize = pCdn.textSize
+                pCdnEdge.strokeWidth = iconHalf * 0.16f
+                val y = cy - (pCdn.ascent() + pCdn.descent()) / 2f
+                c.drawText(cdWords, cx, y, pCdnEdge)
+                c.drawText(cdWords, cx, y, pCdn)
             }
         }
 

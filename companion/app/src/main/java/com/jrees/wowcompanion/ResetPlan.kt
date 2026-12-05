@@ -190,7 +190,7 @@ object ResetPlan {
         exact("gameui", Kind.SETTINGS, "sw.pmode", "castbar.hide"),
         char("gameui", Kind.SETTINGS, "mode."),
         char("gameui", Kind.LAYOUTS, "sw.*.", "hud.", "prdy.", "prdw.", "prds.", "mt.*."),
-        exact("cast", Kind.SETTINGS, "buttonLayout", "abxyLocation", "holdTime"),     // m190: hold to cast's hold time
+        exact("cast", Kind.SETTINGS, "buttonLayout", "abxyLocation", "holdTime", "cdNumbers"),     // m190: hold to cast's hold time; Cooldown numbers (12-05)
         exact("home", Kind.SETTINGS, "pauseOverGame", "rankBadges", "petBuffs"),
         exact("home", Kind.LAYOUTS, "rest", HomeSettings.KEY_QUEST_MIN, HomeSettings.KEY_QUEST_SIZE, "questOverMap", "combatGrow", "swingTimer", "castBarSide", "castStrip", "castBarCombat",
             "castBarPartyShow",

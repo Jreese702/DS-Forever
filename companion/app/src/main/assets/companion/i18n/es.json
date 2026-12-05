@@ -76,6 +76,8 @@
 "Hold spell on": "Hechizo al mantener en",
 "Hold a button: place as hold": "Mantén un botón: colocar al mantener",
 "Hold time": "Tiempo de mantener",
+"Cooldown numbers": "Números de reutilización",
+"Seconds left on cooling buttons, both bars": "Segundos restantes en los botones en reutilización, en ambas barras",
 "casts when full": "se lanza al llenarse",
 "Normal": "Normal",
 "Combat bars": "Barras de combate",

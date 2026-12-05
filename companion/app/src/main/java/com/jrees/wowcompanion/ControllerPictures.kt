@@ -42,13 +42,15 @@ object ControllerPictures {
 
     /** the ids with a picture of their own (every Controller tile) */
     val IDS = setOf(ABXY, GLYPHS, PET_B, SMART_Y, PAUSE, ITEM, SPELL, CLASS_L, CLASS_R, GameUi.PMODE_ID, GameUi.SRES_ID, GameUi.ATK_ID,
-        ATTACK_CAST, GameUi.SHOT_ID, HOLD_TIME)
+        ATTACK_CAST, GameUi.SHOT_ID, HOLD_TIME, CD_NUMBERS)
 
     const val ABXY = "abxy"; const val GLYPHS = "glyphs"; const val PET_B = "petb"; const val SMART_Y = "smarty"
     const val PAUSE = "pause"; const val ITEM = "item"; const val SPELL = "spell"; const val CLASS_L = "classL"; const val CLASS_R = "classR"
     const val ATTACK_CAST = "attackcast"
     /** m190 HOLD TO CAST: Settings' "Hold time" tile (Short / Normal / Long) */
     const val HOLD_TIME = "holdtime"
+    /** Settings' "Cooldown numbers" tile (the user, 2026-12-05: On / Off, off by default; CastSettings.cdNumbers) */
+    const val CD_NUMBERS = "cdnumbers"
 
     /** sample icons (icons.pak file ids; never the player's own): food, water and three buffs for Smart Y, a few consumables and spells
      *  for the wheels, the res, the pet, Auto Shot, a harmful spell */
@@ -114,6 +116,7 @@ object ControllerPictures {
             ATTACK_CAST -> attackCast(c, look)
             GameUi.SHOT_ID -> autoShot(c, look)
             HOLD_TIME -> holdTime(c, look)
+            CD_NUMBERS -> cdNumbers(c, look)
         }
     }
 
@@ -143,6 +146,38 @@ object ControllerPictures {
         while (pF.textSize > 11f && pF.measureText(letGo) > W - 136f - 6f) pF.textSize -= 1f
         c.drawText(letGo, 136f, cy + 34f, pF)
     }
+    /** Cooldown numbers (the user, 2026-12-05): three sample buttons, two cooling under the game's dark sweep - with [Look.on] their
+     *  seconds in the middle (white over a dark edge, as the bars draw them), Off the sweep alone; the band's clock counts them down */
+    private fun cdNumbers(c: Canvas, look: Look) {
+        val s = 52f; val y = (H - s) / 2f
+        val lefts = floatArrayOf(0.62f, 0.25f, 0f)
+        val lens = floatArrayOf(20f, 90f, 0f)
+        for (i in 0 until 3) {
+            val x = 22f + i * (s + 13f)
+            slot(c, SAMPLE_SPELLS[(i + 2) % SAMPLE_SPELLS.size], x, y, s, false)
+            val len = lens[i]
+            if (len <= 0f) continue
+            // the clock runs only in the band (look.t): the share left and its seconds, looping
+            val left = if (look.t > 0f) (lefts[i] - (look.t % 8f) / len).let { if (it <= 0f) it + 1f else it } else lefts[i]
+            val save = c.save()
+            c.clipRect(x, y, x + s, y + s)
+            pF.color = Color.argb(185, 0, 0, 0)
+            val r = s * 0.75f
+            c.drawArc(RectF(x + s / 2f - r, y + s / 2f - r, x + s / 2f + r, y + s / 2f + r), -90f + 360f * (1f - left), 360f * left, true, pF)
+            c.restoreToCount(save)
+            if (!look.on) continue
+            val words = CdNumbers.words((left * len).toDouble(), len.toDouble()) ?: continue
+            pF.textAlign = Paint.Align.CENTER; pF.textSize = s * 0.45f; pF.typeface = android.graphics.Typeface.DEFAULT_BOLD
+            val ty = y + s / 2f - (pF.ascent() + pF.descent()) / 2f
+            pS.color = Color.BLACK; pS.strokeWidth = s * 0.08f; pS.textAlign = Paint.Align.CENTER; pS.textSize = pF.textSize
+            pS.typeface = pF.typeface
+            c.drawText(words, x + s / 2f, ty, pS)
+            pF.color = Color.WHITE
+            c.drawText(words, x + s / 2f, ty, pF)
+            pF.typeface = null; pF.textAlign = Paint.Align.LEFT; pS.typeface = null; pS.textAlign = Paint.Align.LEFT
+        }
+    }
+
     /** m194 / round 1533: the Hold time tile's second line */
     const val LET_GO = "casts when full"
 

@@ -158,7 +158,7 @@ class ControllerTilesRoomTest {
         assertEquals(listOf(SettingsTabs.Group.BUTTONS, SettingsTabs.Group.WHEELS, SettingsTabs.Group.COMBAT), groups)
         for (gb in r.groupBoxes.filter { it.group in groups }) assertTrue("${gb.group}", gb.parts.single() is ControllerTiles)
         assertEquals(View.GONE, r.groupBoxes.first { it.group == SettingsTabs.Group.SMART_Y }.box.visibility)
-        assertEquals(listOf("abxy", "glyphs", "smarty", "holdtime"), partOf(r, "abxy").tileIds())      // no pet class: no B tile; m190: Hold time last
+        assertEquals(listOf("abxy", "glyphs", "smarty", "holdtime", "cdnumbers"), partOf(r, "abxy").tileIds())      // no pet class: no B tile; m190: Hold time last
         assertEquals(listOf("pause", "item", "spell", "classL", "classR"), partOf(r, "pause").tileIds())
         // no class known yet: every helper's slot is there (dim "..." tiles until the game says)
         assertEquals(listOf(GameUi.PMODE_ID, GameUi.SRES_ID, GameUi.ATK_ID, "attackcast", GameUi.SHOT_ID), partOf(r, GameUi.ATK_ID).tileIds())
@@ -179,7 +179,7 @@ class ControllerTilesRoomTest {
         // with the pet's tile: the wide one at columns 4-5, ending at the page's margin
         pet = PadMapModel.PetB(on = true, cls = true, pet = true, bound = true)
         partOf(r, "abxy").refresh(); lay(r)
-        assertEquals(listOf("abxy", "glyphs", "petb", "smarty", "holdtime"), partOf(r, "abxy").tileIds())
+        assertEquals(listOf("abxy", "glyphs", "petb", "smarty", "holdtime", "cdnumbers"), partOf(r, "abxy").tileIds())
         assertEquals(W - 16f, tileBoxes(r).getValue("smarty").right, 0.5f)
     }
 

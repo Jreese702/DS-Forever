@@ -76,6 +76,8 @@
 "Hold spell on": "Sort maintenu sur",
 "Hold a button: place as hold": "Maintenez un bouton : placer en maintien",
 "Hold time": "Durée de maintien",
+"Cooldown numbers": "Chiffres de recharge",
+"Seconds left on cooling buttons, both bars": "Secondes restantes sur les boutons en recharge, sur les deux barres",
 "casts when full": "se lance une fois plein",
 "Normal": "Normal",
 "Combat bars": "Barres de combat",

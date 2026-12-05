@@ -105,6 +105,22 @@ object CastSettings {
         get() = enumOr(prefs?.getString("holdTime", null), HoldTime.NORMAL)
         set(v) { prefs?.edit()?.putString("holdTime", v.name)?.apply(); changed() }
 
+    /**
+     * COOLDOWN NUMBERS (the user, 2026-12-05: "We need to add a setting to show cooldown numbers on both the tap to cast bar and action
+     * bar. My preference is that it hides but others may want it"): Settings > Controller > Buttons "Cooldown numbers", OFF by default,
+     * app-wide. On = the seconds left on each cooling button of the tap-to-cast bar and the controller bar ([CdNumbers]), and the add-on's
+     * top-screen bar too (CompanionHost sends it as PadMap m221's fourth-page code 35 / 36). Kept in memory once read: the bars ask on
+     * every redraw
+     */
+    @Volatile private var cdNumbersKept: Boolean? = null
+    var cdNumbers: Boolean
+        get() = cdNumbersKept ?: prefs?.getBoolean(KEY_CD_NUMBERS, CD_NUMBERS_DEFAULT)?.also { cdNumbersKept = it } ?: CD_NUMBERS_DEFAULT
+        set(v) { prefs?.edit()?.putBoolean(KEY_CD_NUMBERS, v)?.apply(); cdNumbersKept = v; changed() }
+    const val CD_NUMBERS_DEFAULT = false
+    /** a Reset settings run cleared the file under us ([ResetPlan]): the kept value read again, the bars told */
+    fun resetDone() { cdNumbersKept = null; changed() }
+    private const val KEY_CD_NUMBERS = "cdNumbers"
+
     fun onChange(l: () -> Unit): () -> Unit { if (l !in listeners) listeners.add(l); return { listeners.remove(l) } }   // its removal: HostEnds
     fun removeOnChange(l: () -> Unit) { listeners.remove(l) }
 
