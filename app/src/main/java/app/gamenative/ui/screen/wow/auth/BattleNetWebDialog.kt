@@ -33,7 +33,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * no file/content access, no form data saved, no popups. DS FOREVER: a plain View (not a Compose Dialog), so the same page goes on the
  * Thor's BOTTOM screen (DsForeverScreen.browserPage: its window, its touch and keyboard) or, without a second screen, in the
  * fallback dialog on the game's screen ([BattleNetBrowserLoginHost]). The bar shows the site's origin only (never a path or query).
- * CHINA (MAINLAND), OPT-IN ([china], ChinaSignIn): its exact hosts for this page only, third-party cookies for Battle.net China's hand-over
+ * CHINA (MAINLAND), OPT-IN ([china], ChinaSignIn): its exact hosts only, and only on its page, third-party cookies for Battle.net China's hand-over
  * to NetEase, a link to another app stays on the page, and the page's camera / microphone / other permission requests are DENIED in
  * so many words (a CN fork granted the camera; every other region's page has no chrome client, which denies them all the same).
  */

@@ -30,14 +30,17 @@ internal object ChinaSignIn {
     val CHALLENGE_HOSTS: Set<String> = setOf("account.battlenet.com.cn")
 
     /**
-     * NetEase's account sign-in the page hands over to (the forks allowed all of 163.com for it): its login site and service
-     * (reg.163.com, which redirects to id.163.com; dl.reg.163.com serves NetEase's sign-in pages) and its account-safety site, where
-     * NetEase asks for real-name details (aq.163.com). NOT YET SEEN in a real China sign-in (no China account here): a host missing
-     * from this list stops the attempt naming it ([unsupportedHost]).
+     * NetEase's OAuth sign-in the page hands over to (the forks allowed all of 163.com, 126.com, yeah.net and netease.com for it). SEEN
+     * 2026-12-05 (the user's "Probe once": the page's anonymous NetEase form submitted once, redirects followed, hosts and paths only):
+     * account.battlenet.com.cn/login/signin/ntes -> 302 https://oauth.g.mkey.163.com/oauth/oauth_page -> 302 .../oauth-front/ -> 200.
+     * That page loads its scripts and NetEase's login component from mpay-oauth.h5.163.com, dl.reg.163.com, urswebzj.nosdn.127.net and
+     * webzj.netstatic.net: resources and frames, which load as on every page (https only), never main-frame addresses. After the
+     * player signs in NetEase sends the page back to Battle.net China (account.battlenet.com.cn), which ends at the ST callback. Not
+     * seen past the sign-in (no China account here): a host missing from this list stops the attempt naming it ([unsupportedHost]).
      */
-    val NETEASE_HOSTS: Set<String> = setOf("reg.163.com", "id.163.com", "dl.reg.163.com", "aq.163.com")
+    val NETEASE_HOSTS: Set<String> = setOf("oauth.g.mkey.163.com")
 
-    /** every host a China sign-in's main frame may show (exact names) */
+    /** every host a China sign-in's main frame may show (exact names; the ONLY ones a China page may show) */
     val PAGE_HOSTS: Set<String> = CHALLENGE_HOSTS + NETEASE_HOSTS
 
     /** Battle.net China's challenge language (Yip's fork; the page is NetEase's Chinese one either way) */

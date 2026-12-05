@@ -30,7 +30,9 @@ class BrowserAuthUrlTest {
     @Test
     fun acceptsBlizzardAuthNavigationWithoutDomainConfusion() {
         assertTrue(BrowserAuthUrl.isNavigationUrl("https://account.blizzard.com/login"))
-        assertTrue(BrowserAuthUrl.isNavigationUrl("https://account.battlenet.com.cn/login"))
+        // "China only" (the user's ruling 2026-12-05): China's pages are no other region's (ChinaSignInTest)
+        assertFalse(BrowserAuthUrl.isNavigationUrl("https://account.battlenet.com.cn/login"))
+        assertFalse(BrowserAuthUrl.isNavigationUrl("https://wow.blizzard.cn/account-link/"))
         assertFalse(BrowserAuthUrl.isNavigationUrl("https://account.blizzard.com.evil.example/login"))
         assertFalse(BrowserAuthUrl.isNavigationUrl("file:///storage/emulated/0/login.txt"))
         assertFalse(BrowserAuthUrl.isNavigationUrl("intent://login"))

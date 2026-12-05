@@ -14,7 +14,8 @@ import org.junit.Test
 
 /**
  * CHINA (MAINLAND), OPT-IN (the user's pick 2026-12-05; ChinaSignIn), off-device: its exact hosts accepted ONLY while China is the
- * attempt's region, every other region byte for byte as before (compared with the code as it was), the ticket callback unchanged, the
+ * attempt's region and nothing else then; every other region as before (compared with the code as it was) but for "China only" (the
+ * user's ruling 2026-12-05: battlenet.com.cn / blizzard.cn are no other region's any more), the ticket callback unchanged, the
  * errors that name a host name nothing else, and the China timeouts / words. Never a network connection or a credential.
  */
 class ChinaSignInTest {
@@ -23,6 +24,9 @@ class ChinaSignInTest {
         "https://eu.battle.net/login/en/?app=wow", "https://us.battle.net/login", "https://BATTLE.NET:443/login", "https://battle.net/",
         "https://account.blizzard.com/login", "https://account.battlenet.com.cn/login/zh/?app=wow", "https://ACCOUNT.battlenet.com.cn/login",
         "https://cn.account.battlenet.com.cn/login", "https://www.battlenet.com.cn/", "https://wow.blizzard.cn/account-link/",
+        "https://oauth.g.mkey.163.com/oauth/oauth_page", "https://oauth.g.mkey.163.com/oauth-front/", "https://OAUTH.G.MKEY.163.com/",
+        "https://g.mkey.163.com/", "https://x.oauth.g.mkey.163.com/", "https://oauth.g.mkey.163.com.evil.example/",
+        "http://oauth.g.mkey.163.com/", "https://oauth.g.mkey.163.com:8443/", "https://mpay-oauth.h5.163.com/",
         "https://reg.163.com/", "https://id.163.com/mail/index.html", "https://dl.reg.163.com/webzj/x", "https://aq.163.com/",
         "https://mail.163.com/", "https://evilreg.163.com/", "https://reg.163.com.evil.example/", "https://x.reg.163.com/",
         "https://reg.126.com/", "https://passport.netease.com/", "https://account.battlenet.com.cn.evil.example/",
@@ -55,12 +59,15 @@ class ChinaSignInTest {
         private fun belongsTo(host: String, domain: String) = host == domain || host.endsWith(".$domain")
     }
 
-    @Test fun everyOtherRegionIsByteForByteAsBefore() {
+    @Test fun everyOtherRegionIsAsBeforeButChinaOnly() {
         for (u in corpus) {
             assertEquals(u, Before.isInitialUrl(u), BrowserAuthUrl.isInitialUrl(u))
             assertEquals(u, Before.isInitialUrl(u), BrowserAuthUrl.isInitialUrl(u, china = false))
-            assertEquals(u, Before.isNavigationUrl(u), BrowserAuthUrl.isNavigationUrl(u))
-            assertEquals(u, Before.isNavigationUrl(u), BrowserAuthUrl.isNavigationUrl(u, china = false))
+            // "China only": as before, less anything under battlenet.com.cn / blizzard.cn
+            val host = BrowserAuthUrl.hostOf(u)
+            val china = host != null && listOf("battlenet.com.cn", "blizzard.cn").any { host == it || host.endsWith(".$it") }
+            assertEquals(u, Before.isNavigationUrl(u) && !china, BrowserAuthUrl.isNavigationUrl(u))
+            assertEquals(u, Before.isNavigationUrl(u) && !china, BrowserAuthUrl.isNavigationUrl(u, china = false))
             assertEquals(u, Before.isTrustedSignInUrl(u), BgsClient.isTrustedSignInUrl(u))
             assertEquals(u, Before.isTrustedSignInUrl(u), BgsClient.isTrustedSignInUrl(u, china = false))
         }
@@ -74,10 +81,18 @@ class ChinaSignInTest {
     }
 
     @Test fun chinaHostsAreRejectedWhenChinaIsNotTheRegion() {
-        val chinaOnly = listOf("https://reg.163.com/", "https://id.163.com/mail/index.html", "https://dl.reg.163.com/webzj/x", "https://aq.163.com/")
+        // US / EU / KR / TW: no China or NetEase page at all (the inherited battlenet.com.cn / blizzard.cn included)
+        val chinaOnly = listOf("https://oauth.g.mkey.163.com/oauth/oauth_page", "https://oauth.g.mkey.163.com/oauth-front/",
+            "https://account.battlenet.com.cn/login/zh/?app=wow", "https://account.battlenet.com.cn/login/signin/ntes")
         for (u in chinaOnly) {
             assertFalse(u, BrowserAuthUrl.isNavigationUrl(u))
             assertTrue(u, BrowserAuthUrl.isNavigationUrl(u, china = true))
+        }
+        listOf("https://www.battlenet.com.cn/", "https://wow.blizzard.cn/account-link/", "https://blizzard.cn/", "https://battlenet.com.cn/",
+            "https://reg.163.com/", "https://dl.reg.163.com/webzj/x").forEach {
+            assertFalse(it, BrowserAuthUrl.isNavigationUrl(it))
+            assertFalse(it, BrowserAuthUrl.isInitialUrl(it))
+            assertFalse(it, BgsClient.isTrustedSignInUrl(it))
         }
         val challenge = "https://account.battlenet.com.cn/login/zh/?app=wow"
         assertFalse("a China challenge is no other region's", BrowserAuthUrl.isInitialUrl(challenge))
@@ -98,13 +113,16 @@ class ChinaSignInTest {
             assertEquals(u, u in accepted, BrowserAuthUrl.isInitialUrl(u, china = true))
             assertEquals(u, u in accepted, BgsClient.isTrustedSignInUrl(u, china = true))
         }
-        // the navigation list for China: everything allowed before, plus exactly the listed hosts (no subdomain, no lookalike)
+        // the navigation list for China: exactly the listed hosts, nothing else (no battle.net, no subdomain, no lookalike)
+        assertEquals(setOf("account.battlenet.com.cn", "oauth.g.mkey.163.com"), ChinaSignIn.PAGE_HOSTS)
         for (u in corpus) {
             val host = BrowserAuthUrl.hostOf(u)
-            assertEquals(u, Before.isNavigationUrl(u) || host in ChinaSignIn.PAGE_HOSTS, BrowserAuthUrl.isNavigationUrl(u, china = true))
+            assertEquals(u, host in ChinaSignIn.PAGE_HOSTS, BrowserAuthUrl.isNavigationUrl(u, china = true))
         }
-        listOf("https://x.reg.163.com/", "https://evilreg.163.com/", "https://reg.163.com.evil.example/", "http://reg.163.com/",
-            "https://reg.163.com:8443/", "https://mail.163.com/", "https://reg.126.com/", "https://passport.netease.com/").forEach {
+        assertFalse(BrowserAuthUrl.isNavigationUrl("https://eu.battle.net/login", china = true))
+        listOf("https://x.oauth.g.mkey.163.com/", "https://g.mkey.163.com/", "https://oauth.g.mkey.163.com.evil.example/",
+            "http://oauth.g.mkey.163.com/", "https://oauth.g.mkey.163.com:8443/", "https://mpay-oauth.h5.163.com/",
+            "https://reg.163.com/", "https://mail.163.com/", "https://reg.126.com/", "https://passport.netease.com/").forEach {
             assertFalse(it, BrowserAuthUrl.isNavigationUrl(it, china = true))
         }
         // a China challenge from the global list is refused too: China's attempt takes its own host only
@@ -137,7 +155,7 @@ class ChinaSignInTest {
         listOf("neteasemail://login", "intent://login#Intent;scheme=x;end", "weixin://dl", "alipays://platformapi").forEach {
             assertTrue(it, ChinaSignIn.isAppLink(it))
         }
-        listOf("https://reg.163.com/", "http://localhost:0/?ST=x", "about:blank", "data:text/html,x", "javascript:alert(1)",
+        listOf("https://oauth.g.mkey.163.com/", "http://localhost:0/?ST=x", "about:blank", "data:text/html,x", "javascript:alert(1)",
             "file:///sdcard/x", "content://x", "blob:https://x", "", "no scheme", "://x").forEach {
             assertFalse(it, ChinaSignIn.isAppLink(it))
         }
