@@ -162,6 +162,9 @@ public class Keyboard {
         // #153: what the X server will hold once the queued input has run (pressedKeys changes on the X input thread)
         if (xServer.isShiftDown()) return false;
         int keyCode = event.getKeyCode();
+        // Upstream WoW Forever 87abd85: a Shift key's own press reports Shift as pressed. Wrapping it in a synthetic
+        // Shift would release the real Shift right away, so a held Shift never reached the game (Shift + mouse click).
+        if (keyCode == KeyEvent.KEYCODE_SHIFT_LEFT || keyCode == KeyEvent.KEYCODE_SHIFT_RIGHT) return false;
         return event.isShiftPressed() || keyCode == KeyEvent.KEYCODE_AT || keyCode == KeyEvent.KEYCODE_STAR || keyCode == KeyEvent.KEYCODE_POUND || keyCode == KeyEvent.KEYCODE_PLUS;
     }
 

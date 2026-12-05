@@ -178,6 +178,24 @@ class KeyboardRepeatShiftTest {
         assertEquals(2, presses())   // Shift, then 1
     }
 
+    /**
+     * Upstream 87abd85 (ported 2026-12-05): a real Shift press reports Shift itself as pressed. Before, it was wrapped in a
+     * synthetic Shift whose release let go of the real Shift at once, so Shift + mouse click never reached the game.
+     */
+    @Test fun aHeldShiftKeyStaysDown() {
+        for ((code, meta, key) in listOf(
+            Triple(KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON, XKeycode.KEY_SHIFT_L),
+            Triple(KeyEvent.KEYCODE_SHIFT_RIGHT, KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_RIGHT_ON, XKeycode.KEY_SHIFT_R))) {
+            events.clear()
+            xServer.keyboard.onKeyEvent(hw(KeyEvent.ACTION_DOWN, code, meta))
+            assertTrue("$key still held after its own press", key.id in xServer.keyboard.pressedKeys)
+            assertEquals("no release sent while held", 0, events.count { it is com.winlator.xserver.events.KeyRelease })
+            xServer.keyboard.onKeyEvent(hw(KeyEvent.ACTION_UP, code, 0))
+            assertTrue("$key up on its release", key.id !in xServer.keyboard.pressedKeys)
+            assertEquals(1, events.count { it is com.winlator.xserver.events.KeyRelease })
+        }
+    }
+
     @Test fun shiftedLetterAndPunctuationKeepTheirLevels() {
         val shift = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
         for ((code, key) in listOf(KeyEvent.KEYCODE_A to XKeycode.KEY_A, KeyEvent.KEYCODE_SLASH to XKeycode.KEY_SLASH,

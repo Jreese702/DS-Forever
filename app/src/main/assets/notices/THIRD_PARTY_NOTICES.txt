@@ -556,6 +556,11 @@ Ported on 2026-12-05 (GPL-3.0), with our own changes where noted:
   (Cyrillic and others) sent to the game as Unicode keysyms through keycode 93: v2.4.6, commit
   `634d1e95b63e2fcd9d210435a523cc7467841f7f` (issue 43); ours: through the X input queue with a key hold, no change to
   `Keyboard.java` or `XServer.java`.
+## Upstream fixes: Shift, MMO-mouse keys, uptime, X socket stalls (WoW Forever for Android, GameNative)
+Ported on 2026-12-05, GPL-3.0, with our own changes where noted:
+- `com/winlator/xserver/Keyboard.java`: a held Shift key stays pressed (a Shift key's own press is not wrapped in a synthetic
+  Shift, so Shift + mouse click reaches the game): WoW Forever for Android (https://github.com/jaredgei/wow-forever-android)
+  by jaredgei, v2.4.7-rc1, commit `87abd852de28d336d6281dbd0b167be0bf57771c` (their issue 108).
 
 ## Performance changes (PR 615 by RenaeTheRaven)
 
