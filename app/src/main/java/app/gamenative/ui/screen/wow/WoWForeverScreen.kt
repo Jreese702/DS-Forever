@@ -185,6 +185,9 @@ fun WoWForeverScreen(
     }
     var versionStatus by remember { mutableStateOf<WowClientDownloader.VersionCheckResult?>(null) }
     var isCheckingVersion by remember { mutableStateOf(false) }
+    // Tarnn's fork d1bbfb04: the last check for a game update could not be made (no answer, or one the app cannot read). Said on the
+    // start screen (SetupFlow: Update check failed, Try again / Play anyway), never taken for "up to date"
+    var versionCheckFailed by remember { mutableStateOf(false) }
     var isUpdating by remember { mutableStateOf(false) }
     var installStartedAt by remember { mutableStateOf(0L) }
     // 2026-11-24: the indoor maps build on this screen now; never while the game's own files are written (its update, an install, Repair)
@@ -283,10 +286,16 @@ fun WoWForeverScreen(
     suspend fun fetchVersionStatus() {
         switchFn?.invoke()
         isCheckingVersion = true
+        versionCheckFailed = false
         // the region the player picked decides the build checked (the user, 2026-11-11: regions fix), else the install's own
         val region = com.jrees.wowcompanion.GameRegion.chosen(context)
         versionStatus = withContext(Dispatchers.IO) { WowClientDownloader.checkVersion(File(gamePath), region) }
         isCheckingVersion = false
+        versionCheckFailed = versionStatus == null && File(gamePath, BUILD_INFO).exists()
+        if (versionCheckFailed) {
+            android.util.Log.i("WCSETUP", "update check: failed (no usable answer from the patch server); said on the start screen")
+            com.jrees.wowcompanion.SetupBridge.log?.invoke("update check: failed")
+        }
         // the switched-to region is this install's build already: nothing downloads, nothing to stop
         if (versionStatus?.isOutdated == false && !isUpdating) { regionSwitch = null; com.jrees.wowcompanion.GameRegion.settle(context) }
     }
@@ -968,7 +977,8 @@ fun WoWForeverScreen(
         val picked = com.jrees.wowcompanion.StartMode.showsLocal(route) && com.jrees.wowcompanion.ModeBridge.takePickedLocal()
         if ((launchOnLocal || picked) && com.jrees.wowcompanion.StartMode.showsLocal(route)) {
             launchOnLocal = false
-            if (versionStatus?.isOutdated != true) launchGame()
+            // a failed update check holds the launch at its prompt (Play anyway launches), never a silent start a build behind
+            if (versionStatus?.isOutdated != true && !versionCheckFailed) launchGame()
         }
     }
 
@@ -996,7 +1006,8 @@ fun WoWForeverScreen(
                 withTimeoutOrNull(APP_CHECK_WAIT_MS) { appJob.join() }
                 Timber.i("WoWForeverScreen LaunchedEffect: isOutdated=${versionStatus?.isOutdated}")
                 WoWLauncherState.shouldAutoLaunch = false
-                if (versionStatus?.isOutdated == true) {
+                if (versionStatus?.isOutdated == true || versionCheckFailed) {
+                    // out of date: it updates by itself; the check failed: Update check failed, Try again / Play anyway
                     PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
                 } else if (!com.jrees.wowcompanion.StartMode.showsLocal(com.jrees.wowcompanion.ModeBridge.route)) {
                     // the start-up chooser's route (2026-10-28: the checks run before the choice): the launch waits for Local's pick
@@ -1057,6 +1068,7 @@ fun WoWForeverScreen(
         indoorDone = interiors.done,
         client = versionStatus?.let { if (it.isOutdated) "${it.localVersion} (${it.remoteVersion} needed)" else "${it.localVersion} (up to date)" },
         gameOutdated = versionStatus?.takeIf { it.isOutdated }?.remoteVersion,
+        updateCheckFailed = versionCheckFailed && !isCheckingVersion,
         appUpdate = appUpdate?.takeIf { !appUpdateLater }?.let { "v${it.version}" },
         appLine = AppUpdater.line(appCheck),
         // the background all-icons step (Track C, test23): ready when its stamp says so, else its count while it runs
@@ -1096,6 +1108,7 @@ fun WoWForeverScreen(
             com.jrees.wowcompanion.SetupFlow.Action.REPAIR_GAME -> performRepair()
             com.jrees.wowcompanion.SetupFlow.Action.REPAIR_OK -> repairNote = null
             com.jrees.wowcompanion.SetupFlow.Action.UPDATE_GAME -> performUpdate()
+            com.jrees.wowcompanion.SetupFlow.Action.CHECK_UPDATE_AGAIN -> checkVersionStatus()
             com.jrees.wowcompanion.SetupFlow.Action.STOP_UPDATE -> when (com.jrees.wowcompanion.SetupFlow.stopRoute(regionSwitch != null, isUpdating, updateQueued, stopping)) {
                 // queued, nothing running: stopped at once (the queue never starts it afterwards)
                 com.jrees.wowcompanion.SetupFlow.StopRoute.NOW -> { setupLog("update: stop pressed (queued)"); stopBeforeDownload() }

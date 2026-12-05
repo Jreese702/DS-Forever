@@ -26,6 +26,7 @@ class WowPatchAnswerTest {
     private var versionsAsked = 0
     private val savedBackoff = WowClientDownloader.patchBackoffMs
     private val statuses = mutableListOf<String>()
+    @Volatile private var cdnsServers = "http://127.0.0.1/?maxhosts=4"
 
     private val versions = "Region!STRING:0|BuildConfig!HEX:16|CDNConfig!HEX:16|KeyRing!HEX:16|BuildId!DEC:4|VersionsName!String:0|" +
         "ProductConfig!HEX:16\n## seqn = 1\nus|0123456789abcdef0123456789abcdef|fedcba9876543210fedcba9876543210||70532|1.60.1.70532|2ced73c1\n"
@@ -40,7 +41,7 @@ class WowPatchAnswerTest {
                     if (code == 200) MockResponse().setResponseCode(200).setBody(versions) else MockResponse().setResponseCode(code)
                 }
                 "/patch/wowf/cdns" -> MockResponse().setResponseCode(200).setBody("Name!STRING:0|Path!STRING:0|Hosts!STRING:0|Servers!STRING:0\n" +
-                    "us|tpr/wow|127.0.0.1|http://127.0.0.1/?maxhosts=4\n")
+                    "us|tpr/wow|127.0.0.1|$cdnsServers\n")
                 else -> MockResponse().setResponseCode(404)
             }
         }
@@ -92,6 +93,21 @@ class WowPatchAnswerTest {
         assertEquals(3, e.tries)
         assertEquals(PatchFail.CONNECT, e.why.fail)
         assertTrue(e.message!!.startsWith(WowClientDownloader.PATCH_NO_ANSWER + ": the connection was blocked"))
+    }
+
+    @Test fun aNewInstallIsRefusedWhenNoDownloadServersAreListed() {
+        // Tarnn's fork d1bbfb04: the game crashes at its start without download servers, and a new install has none to fall back on
+        cdnsServers = ""
+        val e = failure()
+        assertEquals(PatchFail.NO_SERVERS, e.why.fail)
+        assertEquals("tried again: the cdns answer may be a passing one", 3, e.tries)
+        assertEquals("Blizzard's patch server did not answer: it listed no download servers. Try again in a moment.", e.message)
+    }
+
+    @Test fun anUpdateWithNoBuildConfigIsRefused() {
+        val t = target().copy(remoteBuildConfig = "")
+        val e = try { WowClientDownloader.updateGame(File("no-such-folder"), t) {}; null } catch (e: IllegalStateException) { e }
+        assertEquals(WowClientDownloader.NO_BUILD_CONFIG, e?.message)
     }
 
     @Test fun aFailureThatIsNotIoNeverEscapes() {

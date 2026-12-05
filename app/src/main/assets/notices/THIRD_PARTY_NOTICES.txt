@@ -546,6 +546,10 @@ Ported on 2026-12-05 (GPL-3.0), with our own changes where noted:
 - `BgsClient.kt`: the kind of a Battle.net connection failure named in the "connection ended" message: v2.4.8-rc1, commit
   `e94fc4a82d52189a8d40ddf15d2d22928d29d565`; ours: the class shown in plain words (server name not found, connection refused,
   timed out, secure connection failed ...).
+- `WoWForeverScreen.kt`, `WowClientDownloader.kt`, `companion/.../SetupFlow.kt`: a failed game-update check is said on the start
+  screen (Update check failed: Try again / Play anyway) instead of looking up to date, an update with no build config and a new
+  install with no download servers are refused: Tarnn's fork (https://github.com/Tarnn/wow-forever-android-fold, GPL-3.0),
+  commit `d1bbfb046020669d1641eca0ff4dfd05522a9ed7`; ours: the start screen's prompt and its buttons, and the auto-launch held.
 
 ## Performance changes (PR 615 by RenaeTheRaven)
 

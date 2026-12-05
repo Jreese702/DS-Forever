@@ -2589,7 +2589,12 @@
 "The Battle.net connection ended (secure connection failed). Check your connection and try again.": "La connexion à Battle.net s'est interrompue (échec de la connexion sécurisée). Vérifiez votre connexion et réessayez.",
 "The Battle.net connection ended (secure connection error). Check your connection and try again.": "La connexion à Battle.net s'est interrompue (erreur de connexion sécurisée). Vérifiez votre connexion et réessayez.",
 "The Battle.net connection ended (closed by the server). Check your connection and try again.": "La connexion à Battle.net s'est interrompue (fermée par le serveur). Vérifiez votre connexion et réessayez.",
-"The Battle.net connection ended (connection lost). Check your connection and try again.": "La connexion à Battle.net s'est interrompue (connexion perdue). Vérifiez votre connexion et réessayez."
+"The Battle.net connection ended (connection lost). Check your connection and try again.": "La connexion à Battle.net s'est interrompue (connexion perdue). Vérifiez votre connexion et réessayez.",
+"Update check failed": "Échec de la recherche de mise à jour",
+"Play anyway": "Jouer quand même",
+"Client build: update check failed": "Build du client : échec de la recherche de mise à jour",
+"Install failed: Blizzard's patch server did not answer: it listed no download servers. Try again in a moment.": "Échec de l'installation : le serveur de correctifs de Blizzard n'a pas répondu : il n'a indiqué aucun serveur de téléchargement. Réessayez dans un instant.",
+"Update failed: Blizzard's patch server returned no build": "Échec de la mise à jour : le serveur de correctifs de Blizzard n'a renvoyé aucune version"
 },
 "templates": {
 "%s min": "%s min",

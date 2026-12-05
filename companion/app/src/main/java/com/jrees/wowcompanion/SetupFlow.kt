@@ -63,6 +63,9 @@ object SetupFlow {
         val client: String? = null,
         /** the newer client build when the local one is out of date */
         val gameOutdated: String? = null,
+        /** the check for a game update could not be made (no answer from Blizzard's patch server, or one the app cannot read): said
+         *  so, never taken for "up to date" (Tarnn's fork d1bbfb04: a game a build behind finds "No realms available") */
+        val updateCheckFailed: Boolean = false,
         /** a newer app version, until "Later" */
         val appUpdate: String? = null,
         /** the app's own update line (AppUpdate.line: "DS Forever <ver>: up to date / update <ver> available / ... skipped (...)") */
@@ -138,7 +141,9 @@ object SetupFlow {
          *  install kept and the region before it put back */
         STOP_UPDATE,
         /** #577: Repair game files (the damaged-files pop-up), and its result's OK */
-        REPAIR_GAME, REPAIR_OK
+        REPAIR_GAME, REPAIR_OK,
+        /** the update check failed ([Inputs.updateCheckFailed]): check again (its other button is Play, "Play anyway") */
+        CHECK_UPDATE_AGAIN
     }
     data class Button(val label: String, val action: Action, val enabled: Boolean = true)
     data class Prompt(val id: String, val title: String, val text: String, val buttons: List<Button>)
@@ -381,6 +386,9 @@ object SetupFlow {
     const val INSTALL_FREE_BYTES = 60_000_000_000L
 
     /** why a direct install can't start; null = it can */
+    /** the start screen's words when the check for a game update failed ([Inputs.updateCheckFailed]) */
+    const val UPDATE_CHECK_FAILED = "Update check failed"
+
     fun installRefusal(freeBytes: Long, metered: Boolean): String? = when {
         freeBytes < INSTALL_FREE_BYTES -> "Installing needs 60 GB free"
         metered -> "Installing needs Wi-Fi"
@@ -440,6 +448,10 @@ object SetupFlow {
             // update and remove the prompt"): the launcher starts it by itself (WoWForeverScreen); this only shows if it stopped
             i.gameOutdated != null -> Prompt("client", "Updating the game to ${i.gameOutdated}", "",
                 listOf(Button("Try again", Action.UPDATE_GAME, i.busy == null)))
+            // Tarnn's fork d1bbfb04 (2026-12-01): a failed check is never "up to date" (a build behind finds "No realms available"):
+            // said, with Try again and Play anyway (the launch goes on with the build on disk)
+            i.updateCheckFailed -> Prompt("checkfail", UPDATE_CHECK_FAILED, "",
+                listOf(Button("Try again", Action.CHECK_UPDATE_AGAIN, i.busy == null), Button("Play anyway", Action.PLAY, canPlay(i))))
             i.reportSaved != null && (i.loginSaved || i.loginSkipped) -> Prompt("report", i.reportSaved,
                 if ("was sent" in i.reportSaved) "Open the issue to see it." else "It is in Documents/DS Forever/reports. Open the GitHub issue to post it.",
                 listOf(Button("Open GitHub issue", Action.REPORT_OPEN), Button("Dismiss", Action.REPORT_DISMISS)))
@@ -531,6 +543,7 @@ object SetupFlow {
         // longer says it waits for the game to close
         i.indoor?.let { add(if (i.indoorDone) Check(indoorDoneRow(it), Mark.OK) else Check("$INDOOR_ROW: $it", Mark.OPTIONAL)) }
         i.client?.let { add(Check("Client build: $it", if (i.gameOutdated == null) Mark.OK else Mark.BAD)) }
+            ?: run { if (i.updateCheckFailed) add(Check("Client build: update check failed", Mark.BAD)) }
         // the app's own update: optional, never a warning (an update waits for the player's press on the bottom screen)
         i.appLine?.let { add(Check(it, if (it.endsWith("up to date")) Mark.OK else Mark.OPTIONAL)) }
         // 2026-11-04: the icons are part of the art Play waits for (AllIconsStep before Play): their row waits, never "optional"
