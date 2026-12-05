@@ -4912,6 +4912,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         if (current) lastAddonAt = SystemClock.elapsedRealtime()           // the clean exit's "past the login screen"
         if (current) docLiveAt = System.currentTimeMillis()                // StartRoute: the add-ons speak in this game run
         if (current) silence.word(docLiveAt, msg.optString("type") == "hello")   // the add-ons' silence clock (AddonSilence.Watch)
+        // b-face-away-grey (1588): the in-fight beat keeps the bars live (CastView.beat: a still fight sends no bar document for 20 s+)
+        if (current && msg.optString("type") == "beat" && ::castView.isInitialized) castView.beat()
         // the re-login: the world is back, so a waiting login.txt goes (NativeLogin.rearm wrote it when the world closed)
         if (current && LauncherHooks.pkg != null) NativeLogin.worldSeen()
         // smoothness A: an answer document's arrival, for the latency chain (inside the launcher only)

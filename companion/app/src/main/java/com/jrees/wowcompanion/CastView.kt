@@ -1557,11 +1557,38 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         else if (legacy.isNotEmpty()) { legacy = emptyArray(); legacyState = emptyArray() }
         if (fresh) {
             lastRxMs = now
+            beatKeptSaid = false
             removeCallbacks(staleTick)
             postDelayed(staleTick, STALE_MS + 50)
         }
         invalidate()
     }
+
+    /**
+     * b-face-away-grey (build 1587, the user: "when I stand there in combat and turn away it turns gray when I dont input anything"):
+     * the add-on's in-fight heartbeat (Core.lua core2: `{"type":"beat"}` every 15 s instead of the full snapshot, which is owed until
+     * the fight ends) says the stream is LIVE. In a fight the bar's state document goes out only when something on the bar changes; a
+     * player standing still facing away (the swings fail with "You are facing the wrong way!": no PLAYER_SWING, no new swing in hudS,
+     * no press, no GCD) changes nothing for 20 s and [STALE_MS] greyed the whole bar - both Wings and the band - as a dead stream.
+     * A beat keeps it live for [CastStale.BEAT_LIVE_MS]; a stream that really stops (no beat either) still greys. Main thread.
+     */
+    fun beat() {
+        if (Looper.myLooper() != Looper.getMainLooper()) { post { beat() }; return }
+        val now = SystemClock.elapsedRealtime()
+        // the probe for the next Thor read: once a stretch, the beat that kept a bar which would have greyed before (no bar document
+        // for over STALE_MS) - our own clock only
+        if (!beatKeptSaid && lastRxMs != 0L && now - lastRxMs > STALE_MS) {
+            beatKeptSaid = true
+            android.util.Log.i("WCLOG", "bar live: fight beat, no bar document ${now - lastRxMs} ms (was grey before 1588)")
+        }
+        val was = CastStale.stale(now, lastRxMs, lastBeatMs)
+        lastBeatMs = now
+        removeCallbacks(staleTick)
+        postDelayed(staleTick, CastStale.BEAT_LIVE_MS + 50)
+        if (was) invalidate()
+    }
+    private var lastBeatMs = 0L         // elapsedRealtime of the add-on's last in-fight beat (0 = none)
+    private var beatKeptSaid = false
 
     private fun parseHud(o: JSONObject, now: Long) {
         val h = Hud()
@@ -2676,7 +2703,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         val now = SystemClock.elapsedRealtime()
         var next = Long.MAX_VALUE
         val h = hud
-        val stale = lastRxMs != 0L && now - lastRxMs > STALE_MS
+        val stale = CastStale.stale(now, lastRxMs, lastBeatMs)
 
         if (h == null) {
             if (legacy.isEmpty()) {
@@ -3883,7 +3910,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         val h = hud ?: return Long.MAX_VALUE
         if (!wingSrc(p, wingBox) || dst.width() <= 0f || wingBox.width() <= 0f) return Long.MAX_VALUE
         fonts()
-        val stale = lastRxMs != 0L && now - lastRxMs > STALE_MS
+        val stale = CastStale.stale(now, lastRxMs, lastBeatMs)
         val empty = h.layers.all { l -> l.all { it == null || it.empty } }
         val grey = stale || (!h.ok && empty)
         drawCollapsed = !barsUsable
@@ -5170,7 +5197,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
 
 
         private const val ATTACK_SPELL = 6603
-        private const val STALE_MS = 20_000L
+        private const val STALE_MS = CastStale.STALE_MS
         /** hold to talk's line under the D-pad, px tall */
         const val TALK_LINE_H = 64f
         /** hold to talk's pop-up: the tabs, the big microphone, the words */
@@ -5784,6 +5811,21 @@ internal object ClassPetKeys {
         for (s in 0 until SPOTS) if (on(bit(s, nintendo)) && spots.getOrElse(s) { -1 } >= 0) t += spots[s]
         return Press(t, on(PICK_BIT) && !pickToggles(spots, nintendo), on(X_BIT) && !isPet(spots))
     }
+}
+
+/**
+ * b-face-away-grey (1588): when the bars count the add-on's stream as dead (the whole bar greyed, a dead stream does not animate). The
+ * bar's own state document ([lastRxMs]) older than [STALE_MS] AND no in-fight beat ([lastBeatMs], Core.lua's `beat`: sent every 15 s
+ * while InCombatLockdown holds the full heartbeat back) within [BEAT_LIVE_MS]. Out of a fight the heartbeat re-sends the bar's state
+ * every 15 s itself, so the bar's own clock decides there as before. Times are elapsedRealtime ms; 0 = never. Pure: CastStaleTest.
+ */
+internal object CastStale {
+    const val STALE_MS = 20_000L
+    /** a beat keeps the bar live this long: two of Core's 15 s beats with room (and the stutter lab's half-rate 30 s beat) */
+    const val BEAT_LIVE_MS = 35_000L
+
+    fun stale(now: Long, lastRxMs: Long, lastBeatMs: Long): Boolean =
+        lastRxMs != 0L && now - lastRxMs > STALE_MS && (lastBeatMs == 0L || now - lastBeatMs > BEAT_LIVE_MS)
 }
 
 /**
