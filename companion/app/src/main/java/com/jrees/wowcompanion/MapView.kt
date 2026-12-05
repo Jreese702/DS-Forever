@@ -2262,9 +2262,17 @@ class MapView(context: Context) : View(context) {
      * not blank on the very first frame after a zone change, and it is drawn with a warning
      * because it is a 3.3.5a rect being trusted for a modern client's map.
      */
+    private var rectSaid = ""          // the last WCMAP "rect:" line (printed only when it changes)
     private fun adoptRect(m: JSONObject) {
         val fromClient = PoiStore.Rect.fromJson(m.optJSONObject("rect"))
-        val r = fromClient ?: PoiStore.fallbackRect(context, m.optString("zone", null))
+        // fix/map-rect: no rect from the add-on (build 1585: "no world rect" on uiMap 1437) -> the art harvest's rect for this map
+        // (WorldMapModel, its index.json files read off the UI thread at the host's start; a map lookup here, no file read)
+        val mapId = m.optInt("mapID", 0)
+        val harvested = if (mapId > 0) runCatching { worldOf?.invoke(mapId) }.getOrNull() else null
+        val pick = PoiStore.pickRect(fromClient, harvested)
+        val r = pick.rect
+        val rectLine = "rect: from ${pick.src} map=$mapId c=${r?.continent ?: "-"} has=${if (harvested?.valid == true) "harvest" else "no harvest"}"
+        if (rectLine != rectSaid) { rectSaid = rectLine; android.util.Log.i("WCMAP", rectLine) }
         val changed = r?.continent != rect?.continent ||
                 r?.top != rect?.top || r?.left != rect?.left
         rect = r
@@ -2274,7 +2282,7 @@ class MapView(context: Context) : View(context) {
             chk != null && chk.optInt("ok", 1) == 0 ->
                 "coord check FAILED (${chk.optString("why", "")} ${chk.optInt("e", -1)}yd)"
             r == null -> "no zone rect - service layer off"
-            !r.fromClient -> "baked rect - addon sent none"
+            !r.fromClient -> "harvest rect - addon sent none"
             zoneMatch == null -> "rect off the baked continents"
             // The one link that could not be verified off the device. If it ever reads "re-cut",
             // the client's map art no longer matches the 3.3.5a rects and every bundled pin is

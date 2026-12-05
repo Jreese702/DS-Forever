@@ -48,38 +48,88 @@ local function vec(v)
     end
 end
 
-local rectCache = {}   -- [uiMapID] = rect or false (false = this map has no world rect)
+-- coords1 (fix/map-rect; build 1585 on the device, 2026-12-05: /wccheck said "no world rect" for uiMap 1437, so Home's map drew only
+-- its grid): (a) the corner is asked with the game's own Vector2D (CreateVector2D), as every other caller of GetWorldPosFromMapPos
+-- in these add-ons does; the plain { x, y } table was the one difference; (b) only a DEGENERATE rect (h or w <= 1: an instance /
+-- cosmic map, or a transposed vector) is cached as "none" for the session - a miss (the call threw, no vector, a secret corner) is
+-- tried again after RETRY_S, so the next snapshot or zone change heals it; (c) the far corner refused: the centre, mirrored
+-- (HereBeDragons' 0.5 corner); (d) the continent through num() (a secret one is dropped, never sent); (e) the miss's reason kept
+-- (WC.zoneRectWhy), carried on /wccheck's "no world rect: <why>".
+WC.COORDSV = "coords1"
+local RETRY_S = 2
+local rectCache = {}   -- [uiMapID] = rect, or false ONLY for a degenerate rect (this map has no world rect)
+local rectMiss = {}    -- [uiMapID] = GetTime() of the last transient miss (tried again RETRY_S later)
+local rectWhy = {}     -- [uiMapID] = why the last try found no rect ("threw" / "no vector" / "secret" / "degenerate")
+
+local function now()
+    local ok, t = pcall(GetTime)
+    if ok and type(t) == "number" then return t end
+end
+
+-- the game's Vector2D when it has one (C_Map's vector2 argument), else a plain table
+local function vecArg(x, y)
+    if type(CreateVector2D) == "function" then
+        local ok, v = CALL(CreateVector2D, x, y)
+        if ok and type(v) == "table" then return v end
+    end
+    return { x = x, y = y }
+end
+
+-- one map position -> world X, world Y, continent (a plain number or nil); nil + why on a miss
+local function corner(uiMapID, x, y)
+    local ok, cont, pos = CALL(function() return C_Map.GetWorldPosFromMapPos(uiMapID, vecArg(x, y)) end)
+    if not ok then return nil, nil, nil, "threw" end
+    if type(pos) ~= "table" then return nil, nil, nil, "no vector" end
+    local wx, wy = vec(pos)
+    if not wx then return nil, nil, nil, "secret" end
+    return wx, wy, num(cont)
+end
 
 -- Returns rect = { continent, top, bottom, left, right, height, width } or nil.
 --   top/bottom are WORLD X (north/south). left/right are WORLD Y (west/east).
 function WC.zoneRect(uiMapID)
-    if not uiMapID then return nil end
-    local c = rectCache[uiMapID]
+    local id = num(uiMapID)
+    if not id then return nil end
+    local c = rectCache[id]
     if c ~= nil then return c or nil end
+    local t = now()
+    local miss = rectMiss[id]
+    if miss and t and t - miss < RETRY_S then return nil end
 
-    local okA, contA, nw = CALL(function()
-        return C_Map.GetWorldPosFromMapPos(uiMapID, { x = 0, y = 0 })
-    end)
-    local okB, contB, se = CALL(function()
-        return C_Map.GetWorldPosFromMapPos(uiMapID, { x = 1, y = 1 })
-    end)
-    if not (okA and okB) then rectCache[uiMapID] = false return nil end
-
-    local top, left     = vec(nw)
-    local bottom, right = vec(se)
-    if not (top and left and bottom and right) then rectCache[uiMapID] = false return nil end
+    local top, left, contA, whyA = corner(id, 0, 0)
+    local bottom, right, contB, whyB = nil, nil, nil, nil
+    if top then
+        bottom, right, contB, whyB = corner(id, 1, 1)
+        if not bottom then
+            local cx, cy, contC = corner(id, 0.5, 0.5)
+            if cx then bottom, right, contB, whyB = 2 * cx - top, 2 * cy - left, contC, nil end
+        end
+    end
+    if not (top and left and bottom and right) then
+        rectMiss[id] = t                -- nil when GetTime is not there: tried again at the next call
+        rectWhy[id] = whyA or whyB or "no vector"
+        return nil
+    end
+    rectMiss[id] = nil
 
     -- Instance/cosmic/flight maps have no world rect and come back degenerate. Also catches
     -- a transposed Vector2D: if .x and .y were swapped these inequalities break.
     local h, w = top - bottom, left - right
-    if h <= 1 or w <= 1 then rectCache[uiMapID] = false return nil end
+    if h <= 1 or w <= 1 then rectCache[id] = false; rectWhy[id] = "degenerate"; return nil end
 
+    rectWhy[id] = nil
     local rect = {
-        continent = contA, top = top, bottom = bottom, left = left, right = right,
+        continent = contA or contB, top = top, bottom = bottom, left = left, right = right,
         height = h, width = w, aspect = w / h,
     }
-    rectCache[uiMapID] = rect
+    rectCache[id] = rect
     return rect
+end
+
+-- why the last try found no rect for [uiMapID], or nil
+function WC.zoneRectWhy(uiMapID)
+    local id = num(uiMapID)
+    return id and rectWhy[id] or nil
 end
 
 -- world -> normalised. wx = DB position_x (north), wy = DB position_y (west).
@@ -111,7 +161,8 @@ function WC.checkCoords()
     if not ok or not id then return { ok = false, why = "no uiMapID" } end
     local rect = WC.zoneRect(id)
     if not rect then
-        return { ok = false, why = "no world rect", uiMapID = WC.SN(function() return id end) }
+        local rw = WC.zoneRectWhy(id)
+        return { ok = false, why = "no world rect" .. (rw and (": " .. rw) or ""), uiMapID = WC.SN(function() return id end) }
     end
 
     local okp, pos = CALL(function() return C_Map.GetPlayerMapPosition(id, "player") end)

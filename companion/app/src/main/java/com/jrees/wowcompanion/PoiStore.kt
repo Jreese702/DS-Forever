@@ -150,21 +150,30 @@ object PoiStore {
     private fun zones(@Suppress("UNUSED_PARAMETER") c: Context): List<JSONObject> = emptyList()
 
     /**
-     * Fallback rect, matched by the zone NAME the addon already reports from GetZoneText.
-     * Only used before the first client rect arrives, and flagged fromClient=false so the UI can
-     * say the layer is running on baked 3.3.5a rects rather than this build's own.
+     * Fallback rect (fix/map-rect; build 1585 on the device, 2026-12-05: the add-on's /wccheck said "no world rect" for uiMap 1437
+     * and Home's map drew only its grid): the art harvest's rect for this uiMapID - worldmap/<uiMapID>/index.json "rect" =
+     * [c, t, b, l, r], the client's own map rect, read off the UI thread into WorldMapModel (its World). Same orientation as the
+     * add-on's {c, t, b, l, r} (Coords.lua): t / b world X (north / south), l / r world Y (west / east), t > b and l > r.
+     * Flagged fromClient = false: the live client did not send it this time.
      */
-    fun fallbackRect(c: Context, zoneName: String?): Rect? {
-        if (zoneName.isNullOrEmpty()) return null
-        for (z in zones(c)) {
-            if (z.optString("n") == zoneName) {
-                return Rect(
-                    z.optInt("m"), z.optDouble("t"), z.optDouble("b"),
-                    z.optDouble("l"), z.optDouble("r"), fromClient = false
-                ).takeIf { it.valid }
-            }
+    fun fallbackRect(w: WorldMapModel.World?): Rect? =
+        w?.let { Rect(it.continent, it.top, it.bottom, it.left, it.right, fromClient = false) }?.takeIf { it.valid }
+
+    /** which rect Home's map uses and where it came from ("add-on" / "harvest" / "none"), for the WCMAP line */
+    class RectPick(val rect: Rect?, val src: String)
+
+    /**
+     * The add-on's rect (the live client) first; else the harvest's for the same map. An add-on rect without its continent (a
+     * secret continent is never sent: c = -1) borrows the harvest's continent when the harvest's rect is the same map's.
+     */
+    fun pickRect(addon: Rect?, harvested: WorldMapModel.World?): RectPick {
+        val h = fallbackRect(harvested)
+        if (addon != null) {
+            if (addon.continent < 0 && h != null)
+                return RectPick(Rect(h.continent, addon.top, addon.bottom, addon.left, addon.right, fromClient = true), "add-on")
+            return RectPick(addon, "add-on")
         }
-        return null
+        return if (h != null) RectPick(h, "harvest") else RectPick(null, "none")
     }
 
     /**
