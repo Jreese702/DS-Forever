@@ -129,7 +129,30 @@ class IMEInputReceiver(
 
     fun typeText(text: CharSequence) {
         val chars = text.toString()
-        typer.execute { chars.forEach(::sendCharacterToGame) }
+        typer.execute {
+            // upstream 634d1e9 (v2.4.6, issue 43): by code point; a character with a US key is that key as before, any other
+            // printable one (Cyrillic, accents, CJK, an emoji's pair) goes to the game as itself (sendTextCharacter)
+            var i = 0
+            while (i < chars.length) {
+                val cp = Character.codePointAt(chars, i)
+                i += Character.charCount(cp)
+                when (com.winlator.xserver.TextKeysym.route(cp, cp <= 0xFFFF && charToKeyDispatch(cp.toChar()) != null)) {
+                    com.winlator.xserver.TextKeysym.Route.KEY -> sendCharacterToGame(cp.toChar())
+                    com.winlator.xserver.TextKeysym.Route.TEXT -> sendTextCharacter(cp)
+                    // never the character itself: it may be a password's
+                    com.winlator.xserver.TextKeysym.Route.SKIP -> Timber.w("IMEInputReceiver: a control character was skipped")
+                }
+            }
+        }
+    }
+
+    /** a character no US key types: keycode 93 (XKeycode.KEY_TEXT) with its Unicode keysym, pressed and released in the input queue */
+    private fun sendTextCharacter(codePoint: Int) {
+        val keysym = com.winlator.xserver.TextKeysym.of(codePoint)
+        xServer.injectKeyPress(com.winlator.xserver.XKeycode.KEY_TEXT, keysym, false)
+        pause(KEY_HOLD_MS)
+        xServer.injectKeyRelease(com.winlator.xserver.XKeycode.KEY_TEXT)
+        pause(KEY_GAP_MS)
     }
 
     private fun backspace() {

@@ -552,6 +552,10 @@ Ported on 2026-12-05 (GPL-3.0), with our own changes where noted:
   commit `d1bbfb046020669d1641eca0ff4dfd05522a9ed7`; ours: the start screen's prompt and its buttons, and the auto-launch held.
 - `companion/.../LauncherSetup.kt`: Config.wtf written through a temp file and an atomic replace: Tarnn's fork, commit
   `5d36a1f8f292d77fb5afceff6335152f8a6c4f30` (GameConfigWtf.kt already wrote it that way).
+- `IMEInputReceiver.kt`, `com/winlator/xserver/XKeycode.kt`, `TextKeysym.kt`: on-screen keyboard characters with no US key
+  (Cyrillic and others) sent to the game as Unicode keysyms through keycode 93: v2.4.6, commit
+  `634d1e95b63e2fcd9d210435a523cc7467841f7f` (issue 43); ours: through the X input queue with a key hold, no change to
+  `Keyboard.java` or `XServer.java`.
 
 ## Performance changes (PR 615 by RenaeTheRaven)
 

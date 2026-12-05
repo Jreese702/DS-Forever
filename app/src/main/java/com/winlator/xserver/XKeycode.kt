@@ -85,6 +85,9 @@ enum class XKeycode(val id: Byte) {
     KEY_KP_3(89),
     KEY_KP_0(90),
     KEY_KP_DEL(91),
+    // upstream 634d1e9 (v2.4.6, issue 43): no physical key uses 93; the on-screen keyboard's characters with no US key (Cyrillic...)
+    // go through it with their Unicode keysym (TextKeysym), so the real keys keep their keysyms and Wine their virtual keys
+    KEY_TEXT(93),
     KEY_F11(95),
     KEY_F12(96),
     KEY_KP_ENTER(104),
