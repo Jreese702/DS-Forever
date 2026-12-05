@@ -28,6 +28,8 @@ public class XOutputStream {
         queue = clientSocket == null ? null : new OutputQueue(new OutputQueue.Sink() {
             @Override public void write(ByteBuffer data) throws IOException { clientSocket.write(data); }
             @Override public void sendAncillaryMsg(ByteBuffer data, int fd) throws IOException { clientSocket.sendAncillaryMsg(data, fd); }
+            // GameNative PR 2331: a poll, never a wait (OutputQueue drops stale input while the client is not reading)
+            @Override public boolean writable() { return clientSocket.isWritable(); }
         });
     }
 

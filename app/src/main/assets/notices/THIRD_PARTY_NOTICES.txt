@@ -568,6 +568,11 @@ Ported on 2026-12-05, GPL-3.0, with our own changes where noted:
 - `SetupFlow.kt`, `SetupBridge.kt`, the Spanish and French words: the start screen says to restart a device that has been on 48
   days or more (Wine's tick count wraps at about 49.7 days and the login screen never fades in): WoW Forever for Android by
   jaredgei, commit `a2114e6f10f2385e2678759c7b24c61733f04d49` (their issue 36); ours: a line under Play, not their text block.
+- `com/winlator/xconnector/ClientSocket.java`, `XConnectorEpoll.java`, `XOutputStream.java`, `OutputQueue.java`: the X server polls
+  a client's socket and drops stale input while the client has stopped reading: GameNative
+  (https://github.com/utkarshdalal/GameNative, GPL-3.0) PR 2331 by utkarshdalal, merge commit
+  `3d35225558f2a67a2d7a580ce1cdf7ca51d0d8aa`; ours: merged onto our own output queue (the main thread never sleeps, a
+  500 ms grace), only pointer motion and presses are dropped, and a key or button release is never dropped.
 
 ## Performance changes (PR 615 by RenaeTheRaven)
 

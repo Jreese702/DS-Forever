@@ -263,6 +263,7 @@ public class XConnectorEpoll implements Runnable {
             this.connectionHandler.handleConnectionShutdown(client);
             removeFdFromEpoll(this.epollFd, client.clientSocket.fd);
         }
+        client.clientSocket.closePollFd();     // GameNative PR 2331: the stall check's dup of the fd
         closeTrackedFd(client.clientSocket.fd);
         this.connectedClients.remove(client.clientSocket.fd);
     }
