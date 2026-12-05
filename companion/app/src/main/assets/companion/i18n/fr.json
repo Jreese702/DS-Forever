@@ -2579,7 +2579,9 @@
 "China (mainland): sign in on NetEase's page at Play": "Chine (continentale) : connexion sur la page de NetEase au lancement",
 "China (mainland) sign-in timed out after 30 minutes.": "La connexion Chine (continentale) a expiré après 30 minutes.",
 "Could not reach Battle.net China. Check that this connection reaches mainland China's servers.": "Impossible de joindre Battle.net Chine. Vérifiez que cette connexion atteint les serveurs de Chine continentale.",
-"That needs another app. Pick another way to sign in.": "Cela demande une autre application. Choisissez une autre façon de vous connecter."
+"That needs another app. Pick another way to sign in.": "Cela demande une autre application. Choisissez une autre façon de vous connecter.",
+"Sign out": "Se déconnecter",
+"Signed out": "Déconnecté"
 },
 "templates": {
 "%s min": "%s min",

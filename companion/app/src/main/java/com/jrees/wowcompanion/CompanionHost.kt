@@ -1160,7 +1160,11 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         StartMenu.onExit = { LauncherHooks.exitNow?.invoke(ExitNow.MENU) ?: (SetupBridge.endStream ?: SetupBridge.exitStream ?: SetupBridge.exitGame)?.invoke() }
         StartMenu.canForget = { HomeLoginStore.has(this) }
         ends.own(StartMenu::canForget, { false })
-        StartMenu.onForgetLogin = { HomeLoginStore.clear(this); Settings.forgetGameAccountPick(); NativeLogin.logEvent("sign-in: the saved login forgotten (the Menu)"); NativeLogin.clear() }
+        // 2026-12-05 (upstream 52e95c3): with Blizzard's page chosen, forgetting the login also signs out of the page, so the next
+        // sign-in can be another account (only the page's own cookies and storage: BattleNetPageSignOut). Not with the saved login:
+        // the page is not used then, and its sign-out would load the WebView for nothing
+        StartMenu.onForgetLogin = { HomeLoginStore.clear(this); Settings.forgetGameAccountPick(); NativeLogin.logEvent("sign-in: the saved login forgotten (the Menu)"); NativeLogin.clear()
+            if (Settings.browserLogin) BattleNetPageSignOut.run() }
         ends.own(StartMenu::onForgetLogin, null)
         StartMenu.canRestart = { LauncherHooks.gameUp() }
         StartMenu.onRestart = { settingsRest.onRestart() }

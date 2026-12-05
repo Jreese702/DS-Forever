@@ -61,6 +61,9 @@ object GeneralTiles {
         // the user, 2026-11-18 (upstream v2.4.5's Browser login, opt-in): Off / On, from the next game start; 2026-11-24 its words are
         // the start screen Menu's: "Battle.net sign-in: Saved login / Blizzard's page" (one setting)
         BROWSER_LOGIN(BrowserLogin.ROW_ID),
+        // 2026-12-05 (upstream 52e95c3, issues 57 / 100): Blizzard's page keeps the last account signed in; Sign out clears only its
+        // cookies and storage (BattleNetPageSignOut), shown while Blizzard's page is the choice
+        PAGE_SIGN_OUT(BattleNetPageSignOut.ROW_ID),
         // 2026-11-23: Recommended / the test drivers this APK carries (GraphicsDriver), from the next Play
         GRAPHICS_DRIVER(GraphicsDriver.ROW_ID),
         WINDOWS_RESTART("Restart the game"), REPORT("Problem report"), RELOAD("Reload game UI"), STATUS("Status"),
@@ -74,10 +77,10 @@ object GeneralTiles {
      *  or signed in the other way (Browser login), and under Graphics driver while it started with the other driver ([driverRestart]);
      *  Graphics driver only where a test driver applies ([GraphicsDriver.rowShown]) */
     fun rows(g: SettingsTabs.Group, loginRow: Boolean, winIdRestart: Boolean, driverRestart: Boolean = false,
-             driverRow: Boolean = GraphicsDriver.rowShown()): List<Row> = when (g) {
+             driverRow: Boolean = GraphicsDriver.rowShown(), pageSignOut: Boolean = false): List<Row> = when (g) {
         SettingsTabs.Group.LOOK -> listOf(Row.LANGUAGE)
         SettingsTabs.Group.ACCOUNT -> listOfNotNull(if (loginRow) Row.LOGIN else null, Row.GAME_ACCOUNT, Row.WINDOWS_ID,
-            Row.BROWSER_LOGIN, if (winIdRestart) Row.WINDOWS_RESTART else null)
+            Row.BROWSER_LOGIN, if (pageSignOut) Row.PAGE_SIGN_OUT else null, if (winIdRestart) Row.WINDOWS_RESTART else null)
         SettingsTabs.Group.GRAPHICS -> if (!driverRow) emptyList() else listOfNotNull(Row.GRAPHICS_DRIVER, if (driverRestart) Row.WINDOWS_RESTART else null)
         SettingsTabs.Group.HELP -> listOf(Row.REPORT, Row.RELOAD, Row.STATUS)
         SettingsTabs.Group.RESET -> listOf(Row.RESET_SETTINGS, Row.RESET_LAYOUTS, Row.RESET_SKILLS, Row.RESET_ALL)
@@ -232,6 +235,8 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
     private var downY = 0f
     private var reloadArmedAt = 0L
     private var reloadSentAt = 0L
+    private var signOutArmedAt = 0L
+    private var signOutDoneAt = 0L
     /** the saved report (its time) whose Open issue was pressed while it is still there (no browser): the ONE button's second state
      *  is Dismiss for THAT report only; a later saved report starts at Open issue again (2026-11-17 review: a flag never reset let a
      *  new report be dismissed unseen) */
@@ -274,7 +279,8 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
     // ---------------------------------------------------------------- the model now
 
     private fun slots(): List<GeneralTiles.Slot> = if (group == SettingsTabs.Group.LOOK) GeneralTiles.slots(ScreenSwap.offered) else emptyList()
-    private fun rows(): List<GeneralTiles.Row> = GeneralTiles.rows(group, host.loginRow, winIdRestart(), driverRestart())
+    private fun rows(): List<GeneralTiles.Row> = GeneralTiles.rows(group, host.loginRow, winIdRestart(), driverRestart(),
+        pageSignOut = Settings.browserLogin)
     private fun driverRestart(): Boolean =
         GraphicsDriver.showRestart(host.gameRunning(), SetupBridge.restarting, GraphicsDriver.launched?.choice, Settings.graphicsDriver)
 
@@ -390,6 +396,7 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
                             Settings.graphicsDriver = list[k]
                             DiagLog.event("app", "Graphics driver set ${list[k].id} (from the next Play)")
                         }) } }
+                GeneralTiles.Row.PAGE_SIGN_OUT -> out += Control(r, GeneralTiles.button(room).rect(), { signOutPress() })
                 GeneralTiles.Row.WINDOWS_RESTART -> out += Control(r, GeneralTiles.button(room).rect(), { host.onRestart() })
                 GeneralTiles.Row.REPORT -> out += Control(r, GeneralTiles.button(room).rect(), { reportPress() })
                 GeneralTiles.Row.RELOAD -> out += Control(r, GeneralTiles.button(room).rect(), { reloadPress() }, reload = true)
@@ -557,6 +564,19 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
     fun supportWord(): String =
         if (supportFailedAt != 0L && SystemClock.elapsedRealtime() - supportFailedAt < SupportLink.NOTE_MS) SupportLink.NO_BROWSER else SupportLink.ROW_ID
 
+    /** Blizzard's page's Sign out: the first press arms it ("Tap again"), a second within [ARM_MS] clears the page's sign-in */
+    private fun signOutPress() {
+        val now = SystemClock.elapsedRealtime()
+        if (signOutArmedAt != 0L && now - signOutArmedAt < ARM_MS) {
+            signOutArmedAt = 0L
+            BattleNetPageSignOut.run { signOutDoneAt = SystemClock.elapsedRealtime(); postInvalidate() }
+        } else {
+            signOutArmedAt = now
+            postDelayed({ invalidate() }, ARM_MS + 50)            // disarm visibly
+        }
+        invalidate()
+    }
+
     private fun reloadPress() {
         val now = SystemClock.elapsedRealtime()
         if (reloadArmedAt != 0L && now - reloadArmedAt < ARM_MS) {
@@ -626,6 +646,12 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
                 seg(c, cs, list.map { GraphicsDriver.words(it) }, GraphicsDriver.segment(Settings.graphicsDriver, list))
                 // the generic Adreno 7xx profile (the owner, 2026-12-01): the test driver is an experiment there, said beside the row
                 GraphicsDriver.warning()?.let { valueWord(c, it, cs[0].left - 20f, box.cy) } }
+            GeneralTiles.Row.PAGE_SIGN_OUT -> {
+                val now = SystemClock.elapsedRealtime()
+                val armed = signOutArmedAt != 0L && now - signOutArmedAt < ARM_MS
+                if (signOutDoneAt != 0L && now - signOutDoneAt < 2500L) { redrawIn(300); valueWord(c, BattleNetPageSignOut.DONE, cs[0].left - 20f, box.cy) }
+                UiKit.button(c, cs[0], if (armed) "Tap again" else BattleNetPageSignOut.BUTTON, if (armed) UiKit.Button.DOWN else UiKit.Button.UP)
+            }
             GeneralTiles.Row.WINDOWS_RESTART -> UiKit.button(c, cs[0], "Restart", UiKit.Button.UP)
             GeneralTiles.Row.REPORT -> {
                 val rec = DiagLog.recording()
