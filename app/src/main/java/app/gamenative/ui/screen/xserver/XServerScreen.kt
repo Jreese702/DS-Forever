@@ -1714,6 +1714,24 @@ fun XServerScreen(
         PluviaApp.events.on<AndroidEvent.MotionEvent, Boolean>(onMotionEvent)
         PluviaApp.events.on<AndroidEvent.GuestProgramTerminated, Unit>(onGuestProgramTerminated)
         PluviaApp.events.on<AndroidEvent.ForceCloseApp, Unit>(onForceCloseApp)
+        // SLEEP (the user's ruling 2026-12-05, LidSleep): the lid closed = the game's window gives up Wine's foreground, so the game
+        // runs at its OWN background frame cap (no CVar written); the lid open gives it back. Our X server sends no FocusIn / FocusOut
+        // and the game runs inside Wine's virtual desktop (explorer /desktop=shell), where Wine decides the foreground itself, so the
+        // move is made INSIDE Wine: winhandler.exe's BRING_TO_FRONT puts the desktop's taskbar (explorer.exe's Shell_TrayWnd, the window
+        // the browser-login helper found holding the foreground) in front, and later the game's own window again. Only while
+        // winhandler.exe runs beside the game (it wraps every non-ARM64 start); else nothing is sent and the log says so
+        val sleepFocus: (Boolean) -> String = { on ->
+            val wh = xServerView?.getxServer()?.winHandler
+            val exe = container.executablePath.replace('\\', '/').substringAfterLast('/')
+            when {
+                wh == null -> "no WinHandler: the foreground left as it is"
+                !wh.isInitReceived -> "winhandler.exe is not running beside the game: the foreground left as it is"
+                on && exe.isEmpty() -> "no game executable known: the foreground left as it is"
+                on -> { wh.bringToFront(exe); "the foreground back to $exe" }
+                else -> { wh.bringToFront("explorer.exe"); "the foreground to the Wine desktop's taskbar (the game in the background)" }
+            }
+        }
+        com.jrees.wowcompanion.LauncherHooks.gameFocus = sleepFocus
 
         onDispose {
             PluviaApp.events.off<AndroidEvent.ActivityDestroyed, Unit>(onActivityDestroyed)
@@ -1721,6 +1739,7 @@ fun XServerScreen(
             PluviaApp.events.off<AndroidEvent.MotionEvent, Boolean>(onMotionEvent)
             PluviaApp.events.off<AndroidEvent.GuestProgramTerminated, Unit>(onGuestProgramTerminated)
             PluviaApp.events.off<AndroidEvent.ForceCloseApp, Unit>(onForceCloseApp)
+            if (com.jrees.wowcompanion.LauncherHooks.gameFocus === sleepFocus) com.jrees.wowcompanion.LauncherHooks.gameFocus = null
             com.jrees.wowcompanion.SetupBridge.gameKeyboard = null
         }
     }

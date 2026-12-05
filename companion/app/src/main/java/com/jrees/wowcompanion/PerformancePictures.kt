@@ -63,6 +63,7 @@ object PerformancePictures {
                 PerformanceTileModel.INDOOR -> indoor(c, w, s.indoorOn, if (s.total > 0) s.ready / s.total.toFloat() else 0f, t)
                 PerformanceTileModel.STREAM -> stream(c, w)
                 PerformanceTileModel.SG -> smartGauge(c, w, s.sg?.doc, s.sg?.modeOn == true)
+                PerformanceTileModel.SLEEP -> sleep(c, w, s.sleep != LidSleep.Level.OFF)
             }
         }
         c.restoreToCount(save)
@@ -408,6 +409,30 @@ object PerformancePictures {
     // ---------------------------------------------------------------- Stream settings
 
     /** the PC's screen (left) sending the game to the handheld's two screens (right), the signal's three arcs between, in the accent */
+    // ---------------------------------------------------------------- Sleep (2026-12-05)
+
+    /** the handheld closed under a crescent moon; [on] = Sleep watches the lid (the moon gold, a cool thermometer beside it) */
+    private fun sleep(c: Canvas, w: Float, on: Boolean) {
+        val cx = w / 2f
+        // the closed clamshell: the lid over the base, seen from the side
+        val dw = min(w * 0.46f, 120f)
+        val base = RectF(cx - dw / 2f, 70f, cx + dw / 2f, 82f)
+        val lid = RectF(base.left + 2f, base.top - 9f, base.right - 2f, base.top)
+        pF.color = Color.rgb(34, 34, 40); c.drawRoundRect(base, 5f, 5f, pF)
+        pF.color = Color.rgb(48, 48, 56); c.drawRoundRect(lid, 4f, 4f, pF)
+        pF.color = Color.rgb(20, 20, 24); c.drawRect(lid.left + 6f, lid.bottom - 1.5f, lid.right - 6f, lid.bottom + 0.5f, pF)
+        // the moon: a crescent (a disc, the sky's colour cut out of it)
+        val mc = if (on) Theme.gold else Color.rgb(120, 120, 120)
+        val mx = cx + dw * 0.18f; val my = 34f; val mr = 15f
+        pF.color = mc; c.drawCircle(mx, my, mr, pF)
+        pF.color = Color.rgb(36, 50, 62); c.drawCircle(mx + 7f, my - 5f, mr * 0.86f, pF)
+        // the stars
+        pF.color = withAlpha(mc, 0.8f)
+        for ((sx, sy) in listOf(cx - dw * 0.4f to 22f, cx - dw * 0.15f to 40f, cx + dw * 0.5f to 18f)) c.drawCircle(sx, sy, 2f, pF)
+        // cooler: the thermometer at the base's left, green while Sleep is on
+        thermometer(c, base.left - 16f, 66f, 30f, if (on) Theme.ok else HOT, 1f)
+    }
+
     private fun stream(c: Canvas, w: Float) {
         // the PC: a screen with the game's sky and ground, on its stand
         val pc = RectF(14f, 16f, 14f + w * 0.38f, 74f)

@@ -117,6 +117,8 @@ class DsForeverScreen(private val context: Context) {
         running = true
         SingleScreen.request = singleHook                    // single screen mode: the wheel's button asks this DS Forever
         SingleScreen.keysAgain = keysAgainHook               // NPC: our activity on the other screen closed: the keys looked at again
+        // SLEEP (the user's ruling 2026-12-05): the lid's watcher, once per process (LidSleepRun)
+        com.jrees.wowcompanion.LidSleepRun.start(context)
         // F8: a second built-in screen seen by this app before (saved): a two-screen device, never single screen mode by itself (a crash
         // or a low-memory restart while the Thor's bottom screen is gone a moment)
         savedTwo = runCatching { context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(TWO_SCREENS_SEEN, false) }.getOrDefault(false)

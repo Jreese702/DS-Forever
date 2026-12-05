@@ -39,7 +39,8 @@ class PerformanceTileModelTest {
      */
     @Test fun streamSettingsIsATile() {
         val on = M.slots(PerformanceTileModel.State(streamOn = true))
-        assertEquals(listOf(M.LIMIT, M.FG, M.MEM, M.INDOOR, M.STREAM), on.map { it.id })
+        // Sleep (2026-12-05) after it
+        assertEquals(listOf(M.LIMIT, M.FG, M.MEM, M.INDOOR, M.STREAM, M.SLEEP), on.map { it.id })
         val g = M.grid(on, 1240f, -1, 0f)
         assertEquals(2, M.rows(on, 1240f))
         assertEquals(16f, g.tiles[4].l, 0.01f)

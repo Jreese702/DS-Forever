@@ -44,14 +44,17 @@ object PerformanceTileModel {
      * as pressed at once ([Sg.modeOn])
      */
     const val SG = "smart_graphics"
+     * SLEEP (the user's ruling 2026-12-05, [LidSleep]): what a closed lid does - Off / Gentle / Standard (the default) / Strict / Custom,
+     * Custom's two timers (the rested area's logout, elsewhere's safe close) as steppers under it. Always shown, after Stream settings
+    const val SLEEP = "sleep"
 
     /** a slot: [wide] spans two columns (the design's three wide tiles: Theme, Smart Y, Frame generation) */
     data class Slot(val id: String, val wide: Boolean = false)
 
     /** the tab's first row, fixed: 1 + 2 + 1 + 1 = the room's five columns */
     val SLOTS = listOf(Slot(LIMIT), Slot(FG, wide = true), Slot(MEM), Slot(INDOOR))
-    /** every slot: the first row, then Stream settings (the second row's first tile) */
-    val ALL = SLOTS + Slot(STREAM)
+    /** every slot: the first row, then Stream settings (the second row's first tile) and Sleep (2026-12-05) */
+    val ALL = SLOTS + Slot(STREAM) + Slot(SLEEP)
 
     /** the slots shown for [s]: every slot, always (the user's ruling 2026-11-17: Stream settings shows in Local too, dimmed); Smart
      *  Graphics after them while it is installed and on ([State.sg]) */
@@ -62,7 +65,7 @@ object PerformanceTileModel {
 
     /** a tile's name (display: Tr.t by the drawer) */
     val NAMES = mapOf(LIMIT to "Frame limit", FG to "Frame generation", MEM to "Memory", INDOOR to "Indoor maps", STREAM to "Stream settings",
-        SG to "Smart Graphics")
+        SG to "Smart Graphics", SLEEP to "Sleep")
 
     /**
      * the Smart Graphics tile's state ([SG]): [doc] the add-on's last document (null = none yet), [live] it is fresh (the game runs, the
@@ -127,6 +130,9 @@ object PerformanceTileModel {
         /** the Smart Graphics tile ([SG]); null = not shown (Forever Smart Graphics not installed, or switched off) */
         val sg: Sg? = null,
         val streamOn: Boolean = false,
+        /** Sleep (2026-12-05): the level, and Custom's minutes (the rested area's logout, elsewhere's safe close) */
+        val sleep: LidSleep.Level = LidSleep.DEFAULT, val sleepRestMin: Int = LidSleep.CUSTOM_REST_DEFAULT,
+        val sleepElseMin: Int = LidSleep.CUSTOM_ELSE_DEFAULT,
         /** the stream's settings now (SetupBridge.streamSettings), null = Local */
         val stream: Stream? = null,
     ) {
@@ -158,6 +164,18 @@ object PerformanceTileModel {
     const val L_TOOLS = "tools"
     const val L_SG_MODE = "sgmode"; const val L_SG_OW = "sgow"; const val L_SG_CITY = "sgcity"
     const val L_SG_DEFAULT = "sgdefault"
+    const val L_SLEEP = "sleep"; const val L_SLEEP_REST = "sleeprest"; const val L_SLEEP_ELSE = "sleepelse"
+    // Sleep's words (terse; es / fr in the app's i18n)
+    const val SLEEP_REST = "Rested area"
+    const val SLEEP_ELSE = "Elsewhere"
+    const val SLEEP_AT_ONCE = "At once"
+    const val SLEEP_OFF = "The lid does nothing"
+    const val SLEEP_HEAT = "Past 90 C: close"
+    /** a timer's words in the band's status line ("Rested area: log out after 1 min", "Elsewhere: close after 10 min") */
+    fun sleepRestWords(ms: Long): String = if (ms <= 0L) "Rested area: log out at once" else "Rested area: log out after ${ms / LidSleep.MIN} min"
+    fun sleepElseWords(ms: Long): String = "Elsewhere: close after ${ms / LidSleep.MIN} min"
+    /** a Custom stepper's value */
+    fun sleepMinWord(min: Int): String = if (min <= 0) SLEEP_AT_ONCE else "$min min"
     /** the Smart Graphics lines (their own band: [sgBand]) */
     val SG_KEYS = setOf(L_SG_MODE, L_SG_OW, L_SG_CITY, L_SG_DEFAULT)
     /** the step rows and the notice (across the band's width, under the picture) */
@@ -252,6 +270,7 @@ object PerformanceTileModel {
                 off = if (st.test?.running == true) setOf(1) else emptySet()),
         ) } ?: emptyList()
         SG -> s.sg?.let { sgLines(it) } ?: emptyList()
+        SLEEP -> sleepLines(s)
         else -> emptyList()
     }
 
@@ -274,6 +293,24 @@ object PerformanceTileModel {
         g.notice?.let { add(Line(L_SG_DEFAULT, it, null, listOf(SG_DEFAULT_HERE), -1, Kind.ACTION, off = if (dead) setOf(0) else emptySet())) }
     }
 
+    /** Sleep's band: the level's five buttons; with Custom its two steppers (each disabled at its end) */
+    fun sleepLines(s: State): List<Line> = buildList {
+        add(Line(L_SLEEP, null, null, LidSleep.Level.values().map { it.label }, s.sleep.ordinal, Kind.CHOICE))
+        if (s.sleep == LidSleep.Level.CUSTOM) {
+            val r = LidSleep.snap(s.sleepRestMin, LidSleep.REST_STEPS); val e = LidSleep.snap(s.sleepElseMin, LidSleep.ELSE_STEPS)
+            add(Line(L_SLEEP_REST, SLEEP_REST, sleepMinWord(r), listOf("Shorter", "Longer"), -1, Kind.STEPPER,
+                off = setOfNotNull(0.takeIf { r == LidSleep.REST_STEPS.first() }, 1.takeIf { r == LidSleep.REST_STEPS.last() })))
+            add(Line(L_SLEEP_ELSE, SLEEP_ELSE, sleepMinWord(e), listOf("Shorter", "Longer"), -1, Kind.STEPPER,
+                off = setOfNotNull(0.takeIf { e == LidSleep.ELSE_STEPS.first() }, 1.takeIf { e == LidSleep.ELSE_STEPS.last() })))
+        }
+    }
+
+    /** Sleep's status parts: Off says so; every other level its two timers and the heat guard */
+    fun sleepStatus(s: State): List<String> {
+        val t = LidSleep.timers(s.sleep, s.sleepRestMin, s.sleepElseMin) ?: return listOf(SLEEP_OFF)
+        return listOf(sleepRestWords(t.restMs), sleepElseWords(t.elseMs), SLEEP_HEAT)
+    }
+
     /** the test's list under the stream band's lines: its rows, then the first failure's reason and fix (0 = no test this visit) */
     fun testLines(t: StreamTest?): Int = if (t == null) 0 else t.rows.size + (if (t.reason.isNotEmpty()) 1 else 0) + (if (t.fix.isNotEmpty()) 1 else 0)
 
@@ -292,6 +329,7 @@ object PerformanceTileModel {
         INDOOR -> when { !s.indoorOn -> "Off"; s.total > 0 -> "${s.ready} / ${s.total}"; else -> "On" }
         STREAM -> if (!s.streamOn) "Local" else s.stream?.q?.let { "${it.height}p ${it.fps}" } ?: "Open"
         SG -> s.sg?.let { g -> g.doc?.let { if (g.modeOn == true) SmartPresets.NAMES[g.owStep.coerceIn(0, SmartPresets.STEPS - 1)] else "Off" } } ?: "Installed"
+        SLEEP -> s.sleep.label
         else -> ""
     }
 
@@ -307,7 +345,7 @@ object PerformanceTileModel {
 
     /** the picture dimmed: the choice is Off (frame generation, the indoor build), Stream settings in Local (streaming not set up) */
     fun dimmed(id: String, s: State): Boolean = when (id) { FG -> !s.generating; INDOOR -> !s.indoorOn; STREAM -> !s.streamOn
-        SG -> s.sg?.modeOn != true; else -> false }
+        SG -> s.sg?.modeOn != true; LAB -> s.lab?.any != true; SLEEP -> s.sleep == LidSleep.Level.OFF; else -> false }
 
     /** the band's one status line: state only (never an explanation) */
     fun status(id: String, s: State): String = when (id) {
@@ -334,6 +372,7 @@ object PerformanceTileModel {
         INDOOR -> listOfNotNull(s.progress.takeIf { it.isNotEmpty() }, s.terrain).joinToString(" · ")
         STREAM -> streamStatus(s).joinToString(" · ")
         SG -> sgStatus(s).joinToString(" · ")
+        SLEEP -> sleepStatus(s).joinToString(" · ")
         else -> ""
     }
 
@@ -364,6 +403,7 @@ object PerformanceTileModel {
         INDOOR -> listOfNotNull(s.progress.takeIf { it.isNotEmpty() }, s.terrain)
         STREAM -> streamStatus(s)
         SG -> sgStatus(s)
+        SLEEP -> sleepStatus(s)
         else -> listOf(status(id, s)).filter { it.isNotEmpty() }
     }
 
@@ -675,6 +715,7 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
             progress = phase(p, Settings.indoorBuild),
             terrain = Terrain.coverageNow()?.let { c -> val z = c.optInt("zones"); val t = c.optInt("total")
                 if (z < t) "Route data $z / $t" else null },
+            sleep = Settings.sleepLevel, sleepRestMin = Settings.sleepRestMin, sleepElseMin = Settings.sleepElseMin,
             streamOn = SetupBridge.streamSettings != null,
             stream = SetupBridge.streamSettings?.let { l -> val q = l.quality()
                 PerformanceTileModel.Stream(q, StreamQuality.offeredFps(l.can120(q.copy(fps = 120))), l.restartsOnClose(), l.tested()) })
@@ -871,6 +912,10 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
             M.L_SG_CITY -> SmartGraphicsMenu.pick(SmartPresets.Place.CITY, k)
             // feat/city-cpu: the leftover profile here back to Default, by Smart Graphics' own functions (the add-on; never in a fight)
             M.L_SG_DEFAULT -> SmartGraphicsMenu.useDefaultHere()
+            // Sleep (2026-12-05): the level at once (the next lid close uses it); Custom's minutes one step at a time
+            M.L_SLEEP -> LidSleep.Level.values().getOrNull(k)?.let { Settings.sleepLevel = it }
+            M.L_SLEEP_REST -> Settings.sleepRestMin = LidSleep.step(Settings.sleepRestMin, LidSleep.REST_STEPS, if (k == 0) -1 else 1)
+            M.L_SLEEP_ELSE -> Settings.sleepElseMin = LidSleep.step(Settings.sleepElseMin, LidSleep.ELSE_STEPS, if (k == 0) -1 else 1)
         }
     }
 

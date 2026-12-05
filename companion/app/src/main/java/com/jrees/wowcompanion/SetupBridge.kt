@@ -153,6 +153,8 @@ object SetupBridge {
     fun onChange(l: () -> Unit): () -> Unit { listeners.add(l); return { listeners.remove(l) } }   // its removal: HostEnds
     fun offChange(l: () -> Unit) { listeners.remove(l) }
     private fun changed() { for (l in listeners) runCatching { l() } }
+    /** something the screen reads changed outside the launcher's inputs (Sleep's note, LidSleepRun) */
+    fun poke() = changed()
 
     fun publish(i: SetupFlow.Inputs?) { if (i != inputs) { inputs = i; runCatching { StartupTrace.observe(i) }; changed() } }
     fun signIn(s: SetupFlow.SignIn, restart: Boolean = false) {
@@ -166,7 +168,7 @@ object SetupBridge {
             reportSaved = ReportFlow.pending?.let { ReportFlow.noteTitle(it) },
             staleData = DataStaleness.current()?.takeIf { !staleOk },
             lowSpace = i.lowSpace?.takeIf { !spaceOk },
-            gameClosed = GameLife.note, lastCrash = LastRun.pending, polestarAsk = PolestarGuide.ask(Settings.polestarGuide),
+            gameClosed = GameLife.note, sleepNote = LidSleepRun.note, lastCrash = LastRun.pending, polestarAsk = PolestarGuide.ask(Settings.polestarGuide),
             light8Tip = runCatching { DeviceTier.light8() }.getOrDefault(false)))
     }
 
@@ -191,6 +193,9 @@ object SetupBridge {
             SetupFlow.Action.RESTART_GAME -> { signIn(SetupFlow.SignIn.NONE); restartGame?.invoke() }
             SetupFlow.Action.REPORT -> { GameLife.dismissNote(); openReport?.invoke() }
             SetupFlow.Action.GAME_CLOSED_OK -> { GameLife.dismissNote(); changed() }
+            // Sleep's note on wake (2026-12-05): OK, or its Play (the launcher's own Play, the note gone with it)
+            SetupFlow.Action.SLEEP_OK -> LidSleepRun.dismissNote()
+            SetupFlow.Action.PLAY -> { LidSleepRun.dismissNote(); launcherActions?.invoke(a) }
             SetupFlow.Action.CRASH_SEND -> { val why = LastRun.pending; LastRun.dismiss(); changed(); why?.let { w -> sendCrash?.invoke(w) } }
             SetupFlow.Action.CRASH_DISMISS -> { LastRun.dismiss(); changed() }
             SetupFlow.Action.REPORT_OPEN -> openSavedReport?.invoke()

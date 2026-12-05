@@ -74,6 +74,8 @@ object SetupFlow {
         val maps: Boolean? = null,
         /** the game ended abnormally (GameLife.note): the touch-only "The game closed" note; null = none */
         val gameClosed: String? = null,
+        /** SLEEP (2026-12-05, LidSleepRun.note): what Sleep did while the lid was closed ("Closed to cool down after 10 min"); null = none */
+        val sleepNote: String? = null,
         /** the game folder's Data is older than its build (DataStaleness), null = fine or not known; its plain message */
         val staleData: String? = null,
         /** a direct install short of room ([lowSpaceLine]); null = fine */
@@ -122,6 +124,8 @@ object SetupFlow {
         REPORT,
         /** the "The game closed" note: OK */
         GAME_CLOSED_OK,
+        /** Sleep's note on wake: OK (its Play is [PLAY]) */
+        SLEEP_OK,
         /** the low storage pop-up: OK (this run) */
         SPACE_OK,
         /** the out-of-date folder's pop-up: OK (this run) */
@@ -383,8 +387,12 @@ object SetupFlow {
         else -> null
     }
 
+    /** Sleep's note ([Inputs.sleepNote]): its words, then Play (the launcher's own, null while the game runs) and OK */
+    fun sleepPrompt(note: String, play: Button?): Prompt = Prompt("sleep", note, "", listOfNotNull(play, Button("OK", Action.SLEEP_OK)))
+
     fun screen(i: Inputs): Screen {
-        if (i.gameRunning) return Screen(signInPrompt(i), null, "")
+        // Sleep's logout in a rested area (2026-12-05): the game waits at its character screen; the note until OK
+        if (i.gameRunning) return Screen(signInPrompt(i) ?: i.sleepNote?.let { sleepPrompt(it, null) }, null, "")
         // TEST8 13:24:46: during a restart the bottom's Play came back with the launcher and a launch started before the restart's own
         // (that one was refused as a duplicate). Between the close and the new game: the restart's line only, nothing to press
         if (i.restarting) return Screen(Prompt("signin", "Restarting the game to sign in…", "", emptyList()), null, "")
@@ -398,6 +406,8 @@ object SetupFlow {
             // 1.0.17 (the user: "if their last run crashed, then it submits a log"; pick "Ask: one-tap Send")
             i.lastCrash != null -> Prompt("lastcrash", LastRun.TITLE, LastRun.text(i.lastCrash),
                 listOf(Button("Send report", Action.CRASH_SEND), Button("Not now", Action.CRASH_DISMISS)))
+            // SLEEP (the user's ruling 2026-12-05): what Sleep did while the lid was closed, with a one-press Play (the launcher's)
+            i.sleepNote != null -> sleepPrompt(i.sleepNote, Button("Play", Action.PLAY, canPlay(i)))
             i.progress != null -> Prompt("progress", i.progress.title, i.progress.text, emptyList())
             // a region's build downloading or queued (the Menu's Switch): what it is, and the one way out (the old install is kept)
             i.regionSwitch != null && (i.updating || i.busy != null) -> Prompt("region", "Switching to ${i.regionSwitch}", "",

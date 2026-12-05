@@ -192,7 +192,10 @@ object SettingsTabs {
         // 1.0.17 (the user's pick "A setting, off by default"): the lighter behaviour on any Thor
         LIGHTER(Group.FRAMES, "Lighter mode", listOf("Lighter mode", "Low-memory graphics", "Home map: full detail", "Map style when zoomed out"), Drawer.TILES),
         INDOOR(Group.FRAMES, "Indoor maps", listOf("Build in the background", "Progress", "Route data"), Drawer.TILES),
-        STREAMING(Group.FRAMES, "Streaming", listOf("Stream settings"), Drawer.TILES);
+        STREAMING(Group.FRAMES, "Streaming", listOf("Stream settings"), Drawer.TILES),
+        // SLEEP (the user's ruling 2026-12-05, LidSleep): what a closed lid does - its own tile and band after Stream settings (this tab
+        // has no headings: the design's C6), the level and Custom's two timers
+        SLEEP(Group.FRAMES, "Sleep", listOf("Sleep", "Rested area", "Elsewhere"), Drawer.TILES);
 
         val tab: Tab get() = group.tab
     }

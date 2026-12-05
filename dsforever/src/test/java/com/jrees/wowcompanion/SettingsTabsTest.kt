@@ -114,7 +114,9 @@ class SettingsTabsTest {
             G.IMPORTED to emptyList<String>(),
             G.FRAMES to listOf("Frame limit", "Render size", "Lossless.dll", "Frame generation", "Multiplier", "Flow scale", "Performance mode", "Restart the game",
                 "Lighter mode", "Low-memory graphics", "Home map: full detail", "Map style when zoomed out", "Build in the background", "Progress", "Route data",
-                "Stream settings"))
+                "Stream settings",
+                // Sleep (the user's ruling 2026-12-05): its tile after Stream settings, the level and Custom's two timers
+                "Sleep", "Rested area", "Elsewhere"))
         for (g in G.values()) assertEquals(g.heading, want[g], B.values().filter { it.group == g }.flatMap { it.rows })
         // and each group's tab
         val tabOf = mapOf(T.GENERAL to listOf(G.LOOK, G.ACCOUNT, G.GRAPHICS, G.HELP, G.RESET, G.SUPPORT), T.BOTTOM to listOf(G.HOME, G.PARTY_LIST, G.CAST_BAR, G.MAP, G.CHAT),
@@ -207,7 +209,9 @@ class SettingsTabsTest {
             listOf("Pet happiness") +
             // party sizing (the user, 2026-11-23): Bottom screen > Party, the party list's picks (test 1523's two fight rows one row:
             // "just consolidate that into one setting")
-            listOf("Grows", "Size in fights")
+            listOf("Grows", "Size in fights") +
+            // Sleep (the user's ruling 2026-12-05): Performance, after Stream settings
+            listOf("Sleep", "Rested area", "Elsewhere")
         val now = B.values().flatMap { it.rows }
         // split-hud (the user, 2026-11-17: "we need to split out the Buffs controller UI and XP bar"): one row is three
         val split = before - "Controller bars, buffs and XP" + listOf("Controller UI", "Buffs", "XP bar")
@@ -262,7 +266,7 @@ class SettingsTabsTest {
     @Test fun performanceIsOnTheRow() {
         assertTrue(T.PERFORMANCE in SettingsTabs.visible)
         assertEquals(T.PERFORMANCE, SettingsTabs.step(T.ADDONS, 1))
-        assertEquals(listOf(B.FRAMES, B.LIGHTER, B.INDOOR, B.STREAMING), SettingsTabs.blocks(T.PERFORMANCE))
+        assertEquals(listOf(B.FRAMES, B.LIGHTER, B.INDOOR, B.STREAMING, B.SLEEP), SettingsTabs.blocks(T.PERFORMANCE))
     }
 
     /** moving a row changes only the tab that draws it: the ids its taps go by and the hub columns are the ones they were */

@@ -68,8 +68,9 @@ object CleanExit {
     }
 
     /** issue 644: whose clean exit a cancelled countdown calls off - DS Forever's own Exit game and power Close ([ExitNow]); the
-     *  safe close before an install, Restart to sign in and the companion app's own close keep waiting as before */
-    fun cancelEndsExit(why: String): Boolean = why == ExitNow.MENU || why == ExitNow.POWER
+     *  safe close before an install, Restart to sign in and the companion app's own close keep waiting as before. Sleep's safe close
+     *  ([LidSleepRun.WHY], 2026-12-05) too: the lid opening calls its countdown off (the game's Cancel cell) and the game stays */
+    fun cancelEndsExit(why: String): Boolean = why == ExitNow.MENU || why == ExitNow.POWER || why == LidSleepRun.WHY
 
     fun route(lastAddonMs: Long, nowMs: Long, inFight: Boolean, quitCol: Int?): Route = when {
         lastAddonMs <= 0L || nowMs - lastAddonMs > ALIVE_MS -> Route.Force("the game is not past its login screen")

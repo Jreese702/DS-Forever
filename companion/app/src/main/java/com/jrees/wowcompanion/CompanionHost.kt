@@ -1270,6 +1270,16 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             fighting = { homeView.inFight() })
         LauncherHooks.cleanExit = { why, done -> ui.post { cleanExit(why, done) } }
         ends.own(LauncherHooks::cleanExit, null)
+        // SLEEP (the user's ruling 2026-12-05, LidSleep): the fight it waits out, the parked reader woken before it acts, the game's own
+        // Log Out (the rested area) and the countdown's Cancel (the lid opened during a safe close)
+        LidSleepRun.fight = { homeView.inFight() || lastBook?.combat == true }
+        ends.own(LidSleepRun::fight, null)
+        LidSleepRun.wake = { why -> ui.post { sleepWake(why) } }
+        ends.own(LidSleepRun::wake, null)
+        LidSleepRun.logout = { done -> ui.post { sleepLogout(done) } }
+        ends.own(LidSleepRun::logout, null)
+        LidSleepRun.cancelCount = { ui.post { sleepCancelCount() } }
+        ends.own(LidSleepRun::cancelCount, null)
         QuestWatchKeep.init(this)
         // the custom pin (CustomPin), kept per character across restarts
         getSharedPreferences("custompin", MODE_PRIVATE).let { prefs ->
@@ -1945,6 +1955,52 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         val work = SystemClock.uptimeMillis() - t0
         BottomSync.back(awayMs, work)
         DiagLog.event("app", "bottom screen shown again after ${awayMs / 1000} s away, $work ms (room ${room.name.lowercase()}; $why)")
+    }
+
+    /**
+     * SLEEP (2026-12-05, [LidSleep]): a timer ran out with the lid closed - a PARKED host reads the game's documents again (its reader
+     * on from its place) and may tap again (Sleep's Log Out / Exit Game), so the fight and the rested flag Sleep acts on are the game's
+     * state now. Nothing is drawn (the window stays hidden; the ticks stay stopped); the lid's open runs the full [unpark] as ever.
+     * Not parked: nothing to do. Main thread
+     */
+    private fun sleepWake(why: String) {
+        if (parkedAt == 0L) { Log.i(LidSleep.TAG, "wake: the bottom screen is not parked (the reader runs)"); return }
+        GameInput.away = false
+        GameUi.holdTaps(tapHoldBefore)
+        if (tailWanted) { tailWanted = false; startTail() }
+        tail?.resume()
+        Log.i(LidSleep.TAG, "wake: the parked reader reads again, taps allowed ($why)")
+    }
+
+    /** SLEEP: the game's own Log Out - one tap on Spells' secure "gamemenu" row, its Log Out cell (the game's own /logout; in a rested
+     *  area it logs out at once). [done] (ok, words): ok once the add-ons said goodbye ("bye": GameLife.awayNow) or the game went */
+    private fun sleepLogout(done: (Boolean, String) -> Unit) {
+        val col = GameMenuModel.items(lastGameMenu).firstOrNull { it.key == "logout" }?.takeIf { it.on }?.col?.takeIf { it >= 0 }
+        if (col == null) { done(false, "no Log Out cell"); return }
+        if (homeView.inFight() || lastBook?.combat == true) { done(false, "a fight"); return }
+        var why: String? = null
+        val sent = TapBridge.tap(this, questsPad, GameMenuModel.ROW, col) { r -> why = r }
+        if (!sent) { done(false, "the Log Out tap was not sent (${why ?: "refused"})"); return }
+        Log.i(LidSleep.TAG, "logout: the game's own Log Out asked")
+        val t0 = SystemClock.elapsedRealtime()
+        val poll = object : Runnable {
+            override fun run() {
+                val s = (SystemClock.elapsedRealtime() - t0) / 1000
+                when {
+                    !LauncherHooks.gameUp() -> done(true, "the game went after $s s")
+                    GameLife.awayNow -> done(true, "the add-ons said goodbye after $s s")
+                    s >= SLEEP_LOGOUT_S -> done(false, "still in the world after $s s")
+                    else -> ui.postDelayed(this, 500L)
+                }
+            }
+        }
+        ui.postDelayed(poll, 500L)
+    }
+
+    /** SLEEP: the lid opened during Sleep's safe close - the game's own countdown's Cancel (Spells' gm_cancel: CancelLogout) */
+    private fun sleepCancelCount() {
+        val sent = TapBridge.tap(this, questsPad, GameMenuModel.ROW, GameMenuModel.COL_CANCEL) { r -> Log.i(LidSleep.TAG, "countdown cancel refused ($r)") }
+        Log.i(LidSleep.TAG, "countdown cancel: ${if (sent) "sent" else "not sent"}")
     }
 
     /** the park's hold and away let go (the return's own way is [unpark]; this is a parked host's teardown: [onStop], [onDestroy]) */
@@ -5411,6 +5467,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 if (current) GameUi.onHello()
                 if (current) QuestWatchKeep.newSession()        // a login or reload: its first quests document is checked
                 if (current) GameLife.worldBack()               // the world back after a logout word: its calm counts from here
+                if (current) LidSleepRun.worldBack()            // Sleep's "Logged out in a rested area" note goes with the next world
                 if (current && reloadAt != 0L) reloadDone()
             }
             // the Social room (social session): its lists and the answers to its taps; the controller's presses while it shows.
@@ -8088,6 +8145,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         private const val WATCH_GAP_MS = 700L
         /** the router's "pause" after the app's own Start read is the same press (the doc arrives ~0.1-0.4 s later) */
         const val START_DEDUPE_MS = 800L
+        /** Sleep's Log Out: the add-ons' goodbye by now, else Sleep's safe close instead */
+        private const val SLEEP_LOGOUT_S = 30L
         /** hub57: a bound Polestar step's wait, ticked by the host (every 0.5 s, at most 10 s: past PolestarTab.WAIT_MS's give-up) */
         const val PS_STEP_TICK_MS = 500L
         const val PS_STEP_TICKS = 20

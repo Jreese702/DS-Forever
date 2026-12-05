@@ -1,5 +1,19 @@
 {
 "plain": {
+"Sleep": "Veille",
+"Gentle": "Douce",
+"Standard": "Standard",
+"Strict": "Stricte",
+"Rested area": "Zone de repos",
+"Elsewhere": "Ailleurs",
+"At once": "Tout de suite",
+"Shorter": "Moins",
+"Longer": "Plus",
+"The lid does nothing": "Le clapet ne fait rien",
+"Past 90 C: close": "Au-delà de 90 C : fermer",
+"Rested area: log out at once": "Zone de repos : déconnexion tout de suite",
+"Logged out in a rested area": "Déconnecté dans une zone de repos",
+"Closed in a rested area": "Fermé dans une zone de repos",
 "Custom pin": "Repère personnel",
 "Set pin": "Placer un repère",
 "Clear pin": "Retirer le repère",
@@ -2558,6 +2572,11 @@
 "Map foot": "Bas de la carte"
 },
 "templates": {
+"%s min": "%s min",
+"Rested area: log out after %s min": "Zone de repos : déconnexion après %s min",
+"Elsewhere: close after %s min": "Ailleurs : fermeture après %s min",
+"Closed to cool down after %s min": "Fermé pour refroidir après %s min",
+"Closed: the Thor reached %s C": "Fermé : la Thor a atteint %s C",
 "Now: %s fps": "Maintenant : %s fps",
 "render %s %": "rendu %s %",
 "%s saved": "%s enregistrés",

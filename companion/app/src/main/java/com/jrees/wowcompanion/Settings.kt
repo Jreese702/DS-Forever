@@ -227,6 +227,20 @@ object Settings {
     /** the player chose it (the report says "this Thor's default" otherwise) */
     val pageOutSet: Boolean get() = prefs?.contains("pageOut") ?: false
 
+    /** SLEEP (the user's ruling 2026-12-05; Settings > Performance > Sleep, [LidSleep]): what a closed lid does; Standard by default */
+    var sleepLevel: LidSleep.Level
+        get() = LidSleep.fromSaved(prefs?.getString("sleepLevel", null))
+        set(v) { if (v != sleepLevel) { prefs?.edit()?.putString("sleepLevel", v.name)?.apply(); changed() } }
+    /** Sleep's Custom level: the rested area's minutes before the logout (0 = at once) and elsewhere's before the safe close */
+    var sleepRestMin: Int
+        get() = LidSleep.snap(prefs?.getInt("sleepRestMin", LidSleep.CUSTOM_REST_DEFAULT) ?: LidSleep.CUSTOM_REST_DEFAULT, LidSleep.REST_STEPS)
+        set(v) { if (v != sleepRestMin) { prefs?.edit()?.putInt("sleepRestMin", LidSleep.snap(v, LidSleep.REST_STEPS))?.apply(); changed() } }
+    var sleepElseMin: Int
+        get() = LidSleep.snap(prefs?.getInt("sleepElseMin", LidSleep.CUSTOM_ELSE_DEFAULT) ?: LidSleep.CUSTOM_ELSE_DEFAULT, LidSleep.ELSE_STEPS)
+        set(v) { if (v != sleepElseMin) { prefs?.edit()?.putInt("sleepElseMin", LidSleep.snap(v, LidSleep.ELSE_STEPS))?.apply(); changed() } }
+    /** the timers the saved level gives (null = Off) */
+    fun sleepTimers(): LidSleep.Timers? = LidSleep.timers(sleepLevel, sleepRestMin, sleepElseMin)
+
     /**
      * VIDEO MEMORY CAP (#56 G1, the user's approval 2026-11-19; Settings > Performance > Memory): our container tells the game a
      * smaller video memory, by the Thor's RAM (GameVideoMemory.capMb). Our emulator's config, not a game setting. On by default;

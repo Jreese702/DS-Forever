@@ -135,6 +135,14 @@ class MainActivity : ComponentActivity() {
         // feat/exit-now (the user, 2026-11-24: "I want our built in close game button to completly close the app immidiatly"): the
         // waiting screen's Menu > Exit game closes all of DS Forever at once, Local or Streaming - no Exit Game, no countdown (ExitNow)
         com.jrees.wowcompanion.LauncherHooks.exitNow = { why -> ExitNowHost.start(applicationContext, why) }
+        // SLEEP (the user's ruling 2026-12-05, LidSleep): the old close of the GAME only, when its own Exit Game did not end it (the
+        // app stays: its start page back, Sleep's note with Play on it)
+        com.jrees.wowcompanion.LauncherHooks.forceCloseGame = { who ->
+            runOnUiThread {
+                com.jrees.wowcompanion.GameLife.closer = who
+                if (PluviaApp.xEnvironment != null) PluviaApp.events.emit(AndroidEvent.ForceCloseApp)
+            }
+        }
 
         setContent {
             val snackbarController = remember { SnackbarHostController() }

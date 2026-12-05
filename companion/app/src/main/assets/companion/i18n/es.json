@@ -1,5 +1,19 @@
 {
 "plain": {
+"Sleep": "Reposo",
+"Gentle": "Suave",
+"Standard": "Estándar",
+"Strict": "Estricto",
+"Rested area": "Zona de descanso",
+"Elsewhere": "En otro sitio",
+"At once": "Al instante",
+"Shorter": "Menos",
+"Longer": "Más",
+"The lid does nothing": "La tapa no hace nada",
+"Past 90 C: close": "Por encima de 90 C: cerrar",
+"Rested area: log out at once": "Zona de descanso: cerrar sesión al instante",
+"Logged out in a rested area": "Sesión cerrada en una zona de descanso",
+"Closed in a rested area": "Cerrado en una zona de descanso",
 "Custom pin": "Marcador personal",
 "Set pin": "Poner marcador",
 "Clear pin": "Quitar marcador",
@@ -2580,6 +2594,11 @@
 "Map foot": "Pie del mapa"
 },
 "templates": {
+"%s min": "%s min",
+"Rested area: log out after %s min": "Zona de descanso: cerrar sesión tras %s min",
+"Elsewhere: close after %s min": "En otro sitio: cerrar tras %s min",
+"Closed to cool down after %s min": "Cerrado para enfriar tras %s min",
+"Closed: the Thor reached %s C": "Cerrado: la Thor llegó a %s C",
 "Now: %s fps": "Ahora: %s fps",
 "render %s %": "render %s %",
 "%s saved": "%s guardados",

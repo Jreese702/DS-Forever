@@ -37,6 +37,15 @@ object LauncherHooks {
      * and service gone, the process ended). [why] = who asked ([ExitNow.MENU]). Set by the launcher's MainActivity; null = no launcher
      */
     @Volatile var exitNow: ((why: String) -> Unit)? = null
+    /**
+     * SLEEP (the user's ruling 2026-12-05, [LidSleep]): the game's window gives up (false) or takes back (true) Wine's foreground, so the
+     * game runs at its own background frame cap while the lid is closed. Returns the step's words for the log. Set by the launcher's
+     * game screen (XServerScreen, through its WinHandler); null = no game screen
+     */
+    @Volatile var gameFocus: ((on: Boolean) -> String)? = null
+    /** SLEEP: the old close of the GAME only (the launcher's ForceCloseApp: the app stays, its start page back); [who] for GameLife's
+     *  closer. Set by the launcher's MainActivity; null = no launcher */
+    @Volatile var forceCloseGame: ((who: String) -> Unit)? = null
     /** the container's graphics profile as the launcher picked it (the problem report's GPU / driver line), "" = not known yet */
     @Volatile var gpuLine: String = ""
     /** the launch's last step and its result ("preparing the container", "booting", "launch failed: ..."), "" = no launch yet */

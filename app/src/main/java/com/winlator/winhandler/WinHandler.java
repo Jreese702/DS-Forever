@@ -514,6 +514,11 @@ public class WinHandler {
         });
     }
 
+    /** DS Forever, Sleep (2026-12-05): winhandler.exe answered (it runs beside the game): requests reach it now, never queued */
+    public boolean isInitReceived() {
+        return initReceived;
+    }
+
     public void bringToFront(String processName) {
         bringToFront(processName, 0L);
     }
