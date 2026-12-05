@@ -2597,6 +2597,7 @@
 "Update failed: Blizzard's patch server returned no build": "Échec de la mise à jour : le serveur de correctifs de Blizzard n'a renvoyé aucune version"
 },
 "templates": {
+"On for %s days: restart the device before playing": "Allumé depuis %s jours : redémarrez l'appareil avant de jouer",
 "%s min": "%s min",
 "Rested area: log out after %s min": "Zone de repos : déconnexion après %s min",
 "Elsewhere: close after %s min": "Ailleurs : fermeture après %s min",

@@ -110,6 +110,8 @@ object SetupFlow {
         val polestarAsk: Boolean = false,
         /** Light 8 (the 8 GB Thors, DeviceTier.light8; the user's answer Q5 2026-11-21): the one-line tip before Play ([PLAY_TIP_8GB]) */
         val light8Tip: Boolean = false,
+        /** the device has been on [UPTIME_WARN_MS] or longer ([longUptimeDays]): its whole days, for [uptimeLine]; null = fine */
+        val uptimeDays: Long? = null,
     )
 
     enum class Action {
@@ -343,6 +345,20 @@ object SetupFlow {
      *  the app's i18n */
     const val PLAY_TIP_8GB = "Ready. Close other apps for smoother play"
 
+    /**
+     * UPTIME (upstream WoW Forever a2114e6, ported 2026-12-05): Wine's tick count follows the device's uptime, and once it passes
+     * 2^32 ms (about 49.7 days) the game's frame time stops: the login screen never fades in and nothing loads. A restart fixes it,
+     * so the start screen's line says so ahead of the limit. The device's whole days on, or null below [UPTIME_WARN_MS]
+     */
+    fun longUptimeDays(uptimeMs: Long): Long? = if (uptimeMs >= UPTIME_WARN_MS) uptimeMs / DAY_MS else null
+
+    private const val DAY_MS = 86_400_000L
+    /** a little under 2^32 ms, so the line shows before the clock stops rather than after */
+    const val UPTIME_WARN_MS = 48L * DAY_MS
+
+    /** the start screen's line for [longUptimeDays] (a template in the app's i18n: "%s" is the days) */
+    fun uptimeLine(days: Long): String = "On for $days days: restart the device before playing"
+
     /** issue #571: the status line of a game folder that has never run (Play starts its first run) */
     const val FIRST_RUN_LINE = "Play runs the game once first"
 
@@ -470,7 +486,15 @@ object SetupFlow {
             Art.RUNNING -> if (i.artWhat.startsWith(TablesProgress.PREFIX)) i.artWhat else "Preparing the game art: ${i.artPercent}%"
             Art.IDLE -> if (i.firstRun && i.folderFound) FIRST_RUN_LINE else if (i.folderFound) "Checking the game art" else ""
             else -> ""
-        }.let { l -> if (l.isEmpty() && i.light8Tip && prompt == null && canPlay(i)) PLAY_TIP_8GB else l }
+        }.let { l ->
+            when {
+                l.isNotEmpty() || prompt != null -> l
+                // UPTIME: before the 8 GB tip (a game that never gets past its login screen outweighs a smoother one)
+                i.uptimeDays != null -> uptimeLine(i.uptimeDays)
+                i.light8Tip && canPlay(i) -> PLAY_TIP_8GB
+                else -> l
+            }
+        }
         return Screen(prompt, play, if (i.progress != null) "" else line, Button("Report a problem", Action.REPORT))
     }
 

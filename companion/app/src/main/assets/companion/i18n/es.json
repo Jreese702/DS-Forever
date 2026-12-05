@@ -2620,6 +2620,7 @@
 "Update failed: Blizzard's patch server returned no build": "Actualización fallida: el servidor de parches de Blizzard no devolvió ninguna versión"
 },
 "templates": {
+"On for %s days: restart the device before playing": "Encendido hace %s días: reinicia el dispositivo antes de jugar",
 "%s min": "%s min",
 "Rested area: log out after %s min": "Zona de descanso: cerrar sesión tras %s min",
 "Elsewhere: close after %s min": "En otro sitio: cerrar tras %s min",

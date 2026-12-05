@@ -169,7 +169,8 @@ object SetupBridge {
             staleData = DataStaleness.current()?.takeIf { !staleOk },
             lowSpace = i.lowSpace?.takeIf { !spaceOk },
             gameClosed = GameLife.note, sleepNote = LidSleepRun.note, lastCrash = LastRun.pending, polestarAsk = PolestarGuide.ask(Settings.polestarGuide),
-            light8Tip = runCatching { DeviceTier.light8() }.getOrDefault(false)))
+            light8Tip = runCatching { DeviceTier.light8() }.getOrDefault(false),
+            uptimeDays = SetupFlow.longUptimeDays(android.os.SystemClock.elapsedRealtime())))
     }
 
     /** the start-up checks have passed (the chooser may show); false while the launcher hasn't published them */

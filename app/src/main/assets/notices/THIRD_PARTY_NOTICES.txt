@@ -565,6 +565,9 @@ Ported on 2026-12-05, GPL-3.0, with our own changes where noted:
   buttons) reach the game: WoW Forever for Android by jaredgei, v2.4.6-rc1, commit
   `85f5d1938ccade3a6c9417d193ff2fdda7fbf27c` (their issue 99); ours: any device with a controller source, and pad buttons
   and D-pad keys from such a device, are refused, so a built-in pad never types keys.
+- `SetupFlow.kt`, `SetupBridge.kt`, the Spanish and French words: the start screen says to restart a device that has been on 48
+  days or more (Wine's tick count wraps at about 49.7 days and the login screen never fades in): WoW Forever for Android by
+  jaredgei, commit `a2114e6f10f2385e2678759c7b24c61733f04d49` (their issue 36); ours: a line under Play, not their text block.
 
 ## Performance changes (PR 615 by RenaeTheRaven)
 
