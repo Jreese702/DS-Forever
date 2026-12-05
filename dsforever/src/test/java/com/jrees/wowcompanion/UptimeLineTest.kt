@@ -53,6 +53,6 @@ class UptimeLineTest {
         assertEquals("Allumé depuis 52 jours : redémarrez l'appareil avant de jouer", Tr.t(SetupFlow.uptimeLine(52), "fr"))
         val src = listOf("../companion/app/src/main/java/com/jrees/wowcompanion", "companion/app/src/main/java/com/jrees/wowcompanion")
             .map { File(it) }.first { it.isDirectory }
-        assertTrue(File(src, "SetupBridge.kt").readText().contains("uptimeDays = SetupFlow.longUptimeDays(android.os.SystemClock.elapsedRealtime())"))
+        assertTrue(File(src, "SetupBridge.kt").readText().contains("uptimeDays = runCatching { SetupFlow.longUptimeDays(android.os.SystemClock.elapsedRealtime()) }.getOrNull()"))
     }
 }
