@@ -152,10 +152,11 @@ class PageOutTest {
 
     @Test fun theSwitchIsInMemoryAndResetWithSettings() {
         val M = PerformanceTileModel
-        val lines = M.lines(M.MEM, PerformanceTileModel.State(pageOut = true))
+        // 2026-12-05: Sound path came after it (SoundPathTest); Compress idle memory is the line before the last
+        val lines = M.lines(M.MEM, PerformanceTileModel.State(pageOut = true)).filter { it.key != M.L_SOUNDPATH }
         assertEquals(M.L_PAGEOUT, lines.last().key)
         assertEquals("Compress idle memory", lines.last().label); assertEquals(0, lines.last().chosen)
-        assertEquals(1, M.lines(M.MEM, PerformanceTileModel.State(pageOut = false)).last().chosen)
+        assertEquals(1, M.lines(M.MEM, PerformanceTileModel.State(pageOut = false)).first { it.key == M.L_PAGEOUT }.chosen)
         // 1529: the game's own memory is not paged in this build (GamePageOut.on false), so the line says only ours and the helpers'
         assertEquals("Compress idle memory: from the next game start", M.status(M.MEM, PerformanceTileModel.State(pageOutChanged = true)))
         assertEquals(setOf("pageOut"), ResetPlan.prefKeys("settings", setOf("pageOut"), setOf(ResetPlan.Kind.SETTINGS), "me", false))

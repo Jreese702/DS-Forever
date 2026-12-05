@@ -251,6 +251,15 @@ object Settings {
         set(v) { if (v != vramCap) { prefs?.edit()?.putBoolean("vramCap", v)?.apply(); changed() } }
 
     /**
+     * SOUND PATH (the user's pick 2026-12-05, "Lighter sound path"; Settings > Performance > Memory): Standard (the PulseAudio daemon,
+     * the default) or Direct (GNAudio straight to AAudio from the game's process: [SoundPath]). From the next game start; Reset settings
+     * puts it back to Standard (ResetPlan).
+     */
+    var soundPath: SoundPath.Choice
+        get() = SoundPath.resolve(prefs?.getString(SoundPath.KEY, null))
+        set(v) { if (v != soundPath) { prefs?.edit()?.putString(SoundPath.KEY, v.id)?.apply(); changed() } }
+
+    /**
      * GAME ACCOUNT (GitHub #47, 1.0.16 report: "i have more than1 account linked to my battle netaccount and cannot change which one to
      * use"): true = "Ask each time" - before every start GameConfigWtf clears the game's remembered game-account choice in Config.wtf,
      * so the game's own account-select screen comes up and the player picks there with the pad. False (the default) = "Remembered"

@@ -1693,6 +1693,9 @@ private fun containerConfig(gameRoot: File, gpu: GpuProfile, executablePath: Str
         put("dxwrapperConfig", "version=$DXVK_VERSION-1")
         put("wineVersion", "$PROTON_VERSION-1")
         put("containerVariant", "bionic")
+        // Sound path (the user's pick 2026-12-05, Settings > Performance > Memory): "pulseaudio" (Standard, the default and the driver
+        // every container had before) or "gnaudio" (Direct: GNAudio, GameNative PR 2476); written every start so a switch goes both ways
+        put("audioDriver", runCatching { com.jrees.wowcompanion.Settings.soundPath }.getOrDefault(com.jrees.wowcompanion.SoundPath.DEFAULT).driver)
         put("fexcoreVersion", "2609-0")
         put("drives", "D:/storage/emulated/0/DownloadE:/data/data/${BuildConfig.APPLICATION_ID}/storageG:${gameRoot.path}")
         put("executablePath", executablePath)

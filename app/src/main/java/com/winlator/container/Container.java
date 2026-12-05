@@ -41,6 +41,8 @@ public class Container {
     public static final String DEFAULT_SCREEN_SIZE_4_3 = "1280x960";
     public static final String DEFAULT_GRAPHICS_DRIVER = DefaultVersion.DEFAULT_GRAPHICS_DRIVER;
     public static final String DEFAULT_AUDIO_DRIVER = "pulseaudio";
+    /** DS Forever, Sound path: Direct (GNAudio straight to AAudio; Wine reaches it as "alsa"). GameNative PR 2476's value */
+    public static final String AUDIO_DRIVER_GNAUDIO = "gnaudio";
     public static final String DEFAULT_EMULATOR = "FEXCore";
     public static final String DEFAULT_DXWRAPPER = "dxvk";
     public static final String DEFAULT_DISPLAY_RENDERER = "vulkan";

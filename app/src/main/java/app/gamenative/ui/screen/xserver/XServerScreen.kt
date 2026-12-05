@@ -174,6 +174,7 @@ import com.winlator.xenvironment.components.GuestProgramLauncherComponent
 import com.winlator.xenvironment.components.NetworkInfoUpdateComponent
 import com.winlator.xenvironment.components.MicrophoneComponent
 import com.winlator.xenvironment.components.PulseAudioComponent
+import app.gamenative.audio.GnAudio
 import com.winlator.xenvironment.components.SysVSharedMemoryComponent
 import com.winlator.xenvironment.components.VirGLRendererComponent
 import com.winlator.xenvironment.components.VortekRendererComponent
@@ -2386,6 +2387,9 @@ fun XServerScreen(
                                 )
                             }
 
+                            // Sound path (DS Forever 2026-12-05, GameNative PR 2476): Direct = GNAudio's plugin into the image (a failed
+                            // install starts Standard instead), any other driver = the plugin out of the image; before the registry write
+                            applySoundPath(context, xServerState)
                             changeWineAudioDriver(xServerState.value.audioDriver, container, ImageFs.find(context))
                             setImagefsContainerVariant(context, container)
                             if (isExiting.get()) return@submit
@@ -3946,7 +3950,11 @@ private fun setupXEnvironment(
         Timber.w("Microphone enabled for this container: DS Forever keeps the game's microphone off (voice to text only)")
     }
 
-    if (xServerState.value.audioDriver == "alsa") {
+    if (xServerState.value.audioDriver == Container.AUDIO_DRIVER_GNAUDIO) {
+        // Sound path: Direct (GameNative PR 2476): winealsa -> libasound -> GNAudio's plugin -> AAudio, inside the game's process. No
+        // PulseAudio daemon and no ALSA server component: nothing to start (SoundPath.startsDaemon), so no daemon CPU
+        for ((k, v) in com.jrees.wowcompanion.SoundPath.directEnv(imageFs.getRootDir().getPath())) envVars.put(k, v)
+    } else if (xServerState.value.audioDriver == "alsa") {
         envVars.put("ANDROID_ALSA_SERVER", imageFs.getRootDir().getPath() + UnixSocketConfig.ALSA_SERVER_PATH)
         envVars.put("ANDROID_ASERVER_USE_SHM", "true")
         val options = ALSAClient.Options.fromKeyValueSet(null)
@@ -5115,18 +5123,42 @@ private fun changeWineAudioDriver(audioDriver: String, container: Container, ima
         val rootDir = imageFs.rootDir
         val userRegFile = File(rootDir, ImageFs.WINEPREFIX + "/user.reg")
         WineRegistryEditor(userRegFile).use { registryEditor ->
-            if (audioDriver == "alsa") {
-                registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", "alsa")
-            } else if (audioDriver == "pulseaudio") {
-                registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", "pulse")
-            } else if (audioDriver == "disabled") {
-                registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", "")
+            // alsa and gnaudio (Sound path: Direct) -> "alsa", pulseaudio -> "pulse", disabled -> "" (SoundPath.wineDriver)
+            com.jrees.wowcompanion.SoundPath.wineDriver(audioDriver)?.let {
+                registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", it)
             }
         }
         container.putExtra("audioDriver", audioDriver)
         container.saveData()
     }
 }
+/**
+ * SOUND PATH (DS Forever 2026-12-05, Settings > Performance > Memory; com.jrees.wowcompanion.SoundPath): the container's driver says
+ * which path this start takes. Direct ("gnaudio"): GNAudio's two files into the image; if that fails, this start runs Standard
+ * ("pulseaudio") instead, so the game never starts silent. Every other driver: the two files out of the image (Standard stays exactly
+ * as before). The path used is logged (mem.log, the lab) and kept for Settings' restart hint and the problem report.
+ */
+private fun applySoundPath(context: Context, xServerState: MutableState<XServerState>) {
+    val SP = com.jrees.wowcompanion.SoundPath
+    val driver = xServerState.value.audioDriver
+    val chosen = SP.ofDriver(driver)
+    val used = if (driver == Container.AUDIO_DRIVER_GNAUDIO) {
+        val ok = GnAudio.install(context)
+        SP.effective(com.jrees.wowcompanion.SoundPath.Choice.DIRECT, ok).also { u ->
+            if (u.driver != driver) xServerState.value = xServerState.value.copy(audioDriver = u.driver)
+        }
+    } else {
+        GnAudio.uninstall(context)
+        chosen
+    }
+    if (chosen == null || used == null) return
+    SP.markLaunched(used)
+    val line = SP.startLine(chosen, used)
+    Timber.i("Container audio: %s", line)
+    runCatching { com.jrees.wowcompanion.MemWatch.note("launch: $line") }
+    runCatching { com.jrees.wowcompanion.StutterLab.note("lab $line") }
+}
+
 private fun setImagefsContainerVariant(context: Context, container: Container) {
     val imageFs = ImageFs.find(context)
     val containerVariant = container.containerVariant

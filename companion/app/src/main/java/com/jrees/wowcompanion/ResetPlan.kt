@@ -180,7 +180,9 @@ object ResetPlan {
             // 1561: and the Duo default's record, so a reset tries DD-Turnip again
             GraphicsDriver.KEY_DEFAULT_STATE,
             // 2026-11-27: the render size goes back to its default (720p) with the other settings
-            RenderSize.KEY),
+            RenderSize.KEY,
+            // 2026-12-05: the sound path goes back to Standard (the PulseAudio daemon) with the other settings
+            SoundPath.KEY),
         exact("settings", null, "browserLogin", "windowsId", "windowsIdRan", "windowsIdRanAt", "windowsIdRanOk", GraphicsDriver.KEY_RAN,
             "gameAccountAsk", "gameAccountPick",
             "gameAccountHandover", "polestarGuide", "polestarOffBoot", "questTracking", "questTrackingSafePath", "questTrackingPolestar1112", "questTrailRetire1112",

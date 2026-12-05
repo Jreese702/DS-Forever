@@ -720,3 +720,36 @@ on an Adreno 7xx GPU picks "DD-Turnip 1.1.0"; the default "Recommended" never us
   `HMI`). Recipe: `tools/dd-turnip/build_dd_turnip.sh` and `pack.py`; the zip also carries the patch, DroidDeck's `NOTICE` and `SOURCE.txt`.
 - Corresponding Source (GPL-3.0 section 6): that source tarball plus the patch. DS Forever will host its own copy of the tarball
   beside the release that carries this driver; until then it is DroidDeck's, at the release above.
+
+---
+
+## GNAudio, opt-in sound path (Settings > Performance > Memory > Sound path: Direct)
+
+**Component:** `libasound_module_pcm_gamenative.so` (the GNAudio engine and its ALSA PCM plugin, one shared object) and its ALSA
+config `gamenative.conf`
+**Location:** `app/src/main/assets/gnaudio-guest-20261130.tzst`; unpacked at a game start into DS Forever's files dir (`gnaudio/`)
+and copied into the container image as `usr/lib/alsa-lib/libasound_module_pcm_gamenative.so` and `usr/share/alsa/gamenative.conf`
+ONLY when the player picks Sound path: Direct. The default, Standard (PulseAudio), removes both from the image and never loads them.
+**Source:** https://github.com/GameNative/gamenative-audio
+**License:** LGPL-2.1-or-later (GNU Lesser General Public License v2.1 or later); `licenses/gnaudio/COPYING-LGPL-2.1.txt`
+(the project's COPYING) and `licenses/gnaudio/NOTICE.txt` (the project's NOTICE, unchanged)
+**Copyright:** (C) 2026 GameNative
+**Ported from:** GameNative pull request 2476 (utkarshdalal/GameNative, merged 2026-11-30, merge commit
+`c1dc119eeb41a19a6a1616431e0855e0124d9482`, GPL-3.0 like this application): the payload, the driver wiring and the env.
+
+| Part | Upstream | Revision | Licence |
+|---|---|---|---|
+| `gnaudio-guest-20261130.tzst` (GameNative's `app/src/main/assets/gamenative-audio-guest.tzst`, byte-identical, renamed) | https://github.com/utkarshdalal/GameNative | merge commit `c1dc119e`; git blob `ae8ae53000624f4aa6db06772ee06ddff699633d`; sha256 `c31153e6ddbfc14503d973a37917ee73629996553b7798d37fd9a5b0600877d8` (203,417 B) | the plugin's (below) |
+| `libasound_module_pcm_gamenative.so` (aarch64, bionic; NEEDED liblog, libdl, libaaudio, libc, libasound.so.2) | https://github.com/GameNative/gamenative-audio | built by GameNative; their notes name payload revision `7b3af448` ("PCM capture defaults to off"), which is public as `master` commit `fae5e10ab9ca3983d982de4d0f89fe451577049e` "Default the PCM capture to off"; sha256 `d489f1c604ea1d2236e19bd049505731f26eab4380a7cb3e4b6c8595658e308f` (459,224 B) | LGPL-2.1-or-later |
+| alsa-lib 1.2.13 public headers (vendored by the plugin's source, `alsa-plugin/include/alsa/`) | https://github.com/alsa-project/alsa-lib | 1.2.13 | LGPL-2.1-or-later |
+
+- Not modified by DS Forever. The plugin is a separate file in the container image, loaded at run time by the image's libasound
+  through libasound's public ioplug PCM interface; it is never linked into the application or into Wine (LGPL-2.1 section 6 (b)).
+- Replacing the library: anyone may replace `usr/lib/alsa-lib/libasound_module_pcm_gamenative.so` (or the asset) with their own build
+  of the same source or a modified version that exports `_snd_pcm_gamenative_open`; the application does not check its contents.
+  Reverse engineering for debugging such modifications is permitted (LGPL-2.1 section 6).
+- Corresponding Source (LGPL-2.1 section 6): the gamenative-audio source at the revision above (`scripts/build-android.sh`,
+  `alsa-plugin/build.sh`, `scripts/pack-alsa-asset.sh` rebuild and pack it). DS Forever will host its own copy of that source beside
+  the release that carries this component; until then it is GameNative's, at the repository above. Before a public release the
+  binary must be matched to that revision (rebuild and `pack-alsa-asset.sh --check`), or GameNative's exact revision obtained.
+- No permission is used: AAudio output needs none, the plugin opens output streams only (no microphone, no RECORD_AUDIO).

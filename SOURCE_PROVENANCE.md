@@ -248,3 +248,16 @@ checked by app/build.gradle.kts (checkTestDrivers) and tools/build_release.py. m
 folder), driverVersion "DD-Turnip-v1.1.0-dsf-icd", minApi 29. Two clean builds gave the same library; two packs the same zip.
 Corresponding Source: the tarball above plus the diff; DS Forever will host its own copy of the tarball beside the release that
 carries this driver (until then: DroidDeck's release).
+
+## GNAudio sound path (gnaudio-guest-20261130.tzst), 2026-12-05
+
+Source of the binary: GameNative's own payload, `app/src/main/assets/gamenative-audio-guest.tzst` at their PR 2476 merge commit
+c1dc119eeb41a19a6a1616431e0855e0124d9482 (utkarshdalal/GameNative), fetched with curl from raw.githubusercontent.com on 2026-12-05;
+its git blob id ae8ae53000624f4aa6db06772ee06ddff699633d equals the one GitHub's API lists for that path, so the bytes are theirs.
+SHA-256 c31153e6ddbfc14503d973a37917ee73629996553b7798d37fd9a5b0600877d8 (203,417 B), renamed only. Members (tar.zst):
+`alsa-lib/libasound_module_pcm_gamenative.so` (459,224 B, SHA-256 d489f1c604ea1d2236e19bd049505731f26eab4380a7cb3e4b6c8595658e308f,
+aarch64 bionic, 16 KB-aligned LOAD segments) and `gamenative.conf` (1,774 B). Not rebuilt by DS Forever: building it needs the Rust
+aarch64-linux-android target, not installed here. The plugin's source is https://github.com/GameNative/gamenative-audio (LGPL-2.1-or-later);
+GameNative's PR names the payload revision `7b3af448`, not in the public history, whose described change ("PCM capture defaults to
+off") is master commit fae5e10ab9ca3983d982de4d0f89fe451577049e. Matching the binary to that revision (rebuild + `--check`) is a
+release-preparation item (RELEASE_NOTICES.md). Licence texts: licenses/gnaudio/ (COPYING and NOTICE at fae5e10).

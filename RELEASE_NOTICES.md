@@ -87,6 +87,9 @@ what ships.
 - box64 archives (0.4.2), PulseAudio runtime/archive (including13.0 native libs),
   libsndfile and libltdl need release-matching source/revision/build recipes and
   their applicable GPL/LGPL/MIT notices. Generic project links do not close this.
+- gnaudio-guest-20261130.tzst (Sound path: Direct, opt-in, 2026-12-05): GameNative's GNAudio ALSA plugin, LGPL-2.1-or-later,
+  shipped as GameNative built it. Before public release: host the gamenative-audio source beside the release and match the binary
+  to its revision (GameNative's `7b3af448` is not public; master fae5e10 is its described change). THIRD_PARTY_NOTICES: "GNAudio".
 - liblsfg-vk-layer.so: inherited notices distinguish MIT early releases from
   GPL later versions. Determine the exact shipped binary's revision/terms.
 - libahbimage/libasurface_renderer/libevshim/libgnoverlay/DNS shim: inventory
