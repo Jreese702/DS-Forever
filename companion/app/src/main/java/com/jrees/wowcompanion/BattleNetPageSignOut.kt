@@ -4,7 +4,7 @@ package com.jrees.wowcompanion
  * SIGN OUT OF BATTLE.NET'S PAGE (upstream WoW Forever for Android 52e95c3, v2.4.6, issues 57 / 100; the user's pick 2026-12-05):
  * with Blizzard's page (browser login), the page's cookies and web storage keep the last account signed in, so the next sign-in goes
  * straight back into it and another account could not be used. This clears what the sign-in page keeps, and ONLY for Blizzard's
- * sign-in domains ([DOMAINS], the page's own allow-list: BrowserAuthUrl): each host's cookies are expired by name ([expiries]) and the
+ * sign-in domains ([BLIZZARD_DOMAINS], the page's own allow-list: BrowserAuthUrl) and NetEase's China sign-in ([NETEASE_DOMAINS]): each host's cookies are expired by name ([expiries]) and the
  * web storage of those origins only is deleted ([isSignInOrigin]); upstream cleared every cookie and all web storage of the app.
  * (DS Forever's only WebView is that sign-in page; the scope keeps it that way if another ever comes.)
  *
@@ -18,7 +18,16 @@ object BattleNetPageSignOut {
     const val DONE = "Signed out"
 
     /** Blizzard's sign-in domains: the same list as the page's navigation allow-list (BrowserAuthUrl; a test keeps them equal) */
-    val DOMAINS = listOf("battle.net", "blizzard.com", "battlenet.com.cn", "blizzard.cn")
+    val BLIZZARD_DOMAINS = listOf("battle.net", "blizzard.com", "battlenet.com.cn", "blizzard.cn")
+
+    /**
+     * NetEase's: China's sign-in page (feat/cn-region) signs in through NetEase's account pages (reg / id / dl.reg / aq on 163.com,
+     * 126.com, yeah.net, netease.com) with their third-party cookies on for that page, so those keep a China account signed in too
+     */
+    val NETEASE_DOMAINS = listOf("163.com", "126.com", "yeah.net", "netease.com")
+
+    /** every domain whose cookies and storage the sign-out clears (and no other) */
+    val DOMAINS = BLIZZARD_DOMAINS + NETEASE_DOMAINS
 
     /**
      * the hosts whose cookies are read and expired: a cookie set for a parent domain (Domain=.battle.net) is read from any of them,
@@ -32,6 +41,8 @@ object BattleNetPageSignOut {
         addAll(listOf("blizzard.com", "www.blizzard.com", "account.blizzard.com", "login.blizzard.com"))
         for (r in regions) add("$r.account.blizzard.com")
         addAll(listOf("battlenet.com.cn", "www.battlenet.com.cn", "account.battlenet.com.cn", "blizzard.cn", "www.blizzard.cn"))
+        // NetEase's account pages (China): each domain, its reg / id / aq hosts and dl.reg
+        for (d in NETEASE_DOMAINS) { add(d); add("www.$d"); add("reg.$d"); add("id.$d"); add("aq.$d"); add("dl.reg.$d") }
     }
 
     /** the paths a cookie may be set for on the sign-in flow: "/" and the login pages' */

@@ -68,6 +68,14 @@ class BattleNetPageSignOutTest {
         assertEquals(listOf("user_session"), jar.map { it.name })
     }
 
+    @Test fun chinasNetEaseSignInIsClearedToo() {
+        listOf("reg.163.com", "id.163.com", "dl.reg.163.com", "aq.163.com", "126.com", "yeah.net", "netease.com")
+            .forEach { assertTrue(it, BattleNetPageSignOut.isSignInHost(it)); assertTrue(it, it in BattleNetPageSignOut.HOSTS) }
+        assertTrue(BattleNetPageSignOut.isSignInOrigin("https://reg.163.com"))
+        assertEquals(listOf("dl.reg.163.com", "reg.163.com", "163.com"), BattleNetPageSignOut.domainsFor("dl.reg.163.com"))
+        listOf("evil163.com", "163.com.evil.example", "neteasex.com").forEach { assertFalse(it, BattleNetPageSignOut.isSignInHost(it)) }
+    }
+
     @Test fun everyListedHostIsASignInHost() {
         assertTrue(BattleNetPageSignOut.HOSTS.all { BattleNetPageSignOut.isSignInHost(it) })
         assertTrue("the challenge hosts", listOf("us", "eu", "kr").all { "$it.actual.battle.net" in BattleNetPageSignOut.HOSTS })

@@ -541,7 +541,7 @@ Ported on 2026-12-05 (GPL-3.0), with our own changes where noted:
   Le Xuan Manh; ours: only Chromium's own net::ERR_ name is shown, else the code alone.
 - `companion/.../BattleNetPageSignOut.kt`, `GeneralTiles.kt`, `CompanionHost.kt`: signing out of Battle.net's sign-in page so
   another account can sign in: v2.4.6, commit `52e95c3ffc0e2b72221ddd642a3e62b3b65257d9` (issues 57 and 100); ours: only the
-  Battle.net / Blizzard sign-in domains' cookies and web storage are cleared (upstream cleared all of them), from a Settings row
+  Battle.net / Blizzard (and China's NetEase) sign-in domains' cookies and web storage are cleared (upstream cleared all of them), from a Settings row
   and from Forget login while Blizzard's page is chosen.
 - `BgsClient.kt`: the kind of a Battle.net connection failure named in the "connection ended" message: v2.4.8-rc1, commit
   `e94fc4a82d52189a8d40ddf15d2d22928d29d565`; ours: the class shown in plain words (server name not found, connection refused,
