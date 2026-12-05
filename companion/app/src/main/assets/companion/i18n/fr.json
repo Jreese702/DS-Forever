@@ -2905,6 +2905,9 @@
 "Over party": "Au-dessus du groupe",
 "Under party": "Sous le groupe",
 "Battle.net China rejected the sign-in (status %s). Check that the account is a China (mainland) one.": "Battle.net Chine a refusé la connexion (statut %s). Vérifiez que le compte est un compte Chine (continentale).",
-"China (mainland) sign-in tried to open %s. Cancel and report this address.": "La connexion Chine (continentale) a tenté d'ouvrir %s. Annulez et signalez cette adresse."
+"China (mainland) sign-in tried to open %s. Cancel and report this address.": "La connexion Chine (continentale) a tenté d'ouvrir %s. Annulez et signalez cette adresse.",
+"The sign-in page could not load (%s, code %s). Check your connection and try again.": "La page de connexion n'a pas pu se charger (%s, code %s). Vérifiez votre connexion et réessayez.",
+"The sign-in page could not load (code %s). Check your connection and try again.": "La page de connexion n'a pas pu se charger (code %s). Vérifiez votre connexion et réessayez.",
+"Battle.net could not complete this sign-in page (HTTP %s). Try again later.": "Battle.net n'a pas pu terminer cette page de connexion (HTTP %s). Réessayez plus tard."
 }
 }

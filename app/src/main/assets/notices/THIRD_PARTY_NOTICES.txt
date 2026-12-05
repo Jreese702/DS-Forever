@@ -532,6 +532,14 @@ Ported from WoW Forever for Android (https://github.com/jaredgei/wow-forever-and
 - Proton shipped without its unused 32-bit Windows files (`tools/trim_proton_i386.py`, `ContainerManager.java`): v2.4.4, commit
   `55b0bd234c3af27f9c157936589c999f4805025a` (issue #89).
 
+## Upstream fixes: sign-in, update check, Config.wtf, keyboard (WoW Forever for Android, 2026-12-05)
+
+Ported on 2026-12-05 (GPL-3.0), with our own changes where noted:
+- `BattleNetWebDialog.kt`, `BattleNetBrowserLogin.kt`: a sign-in callback reported as a failed page load still signs in (the same
+  strict ticket check), and the page's error names its code or HTTP status: WoW Forever for Android
+  (https://github.com/jaredgei/wow-forever-android) v2.4.7, commit `b14fa181e6bc2ed32643c386d02e0b3ed2230d1e` (PR 112) by
+  Le Xuan Manh; ours: only Chromium's own net::ERR_ name is shown, else the code alone.
+
 ## Performance changes (PR 615 by RenaeTheRaven)
 
 Ported from DS Forever PR 615 ("Adreno 740 performance") by RenaeTheRaven on 2026-11-27, GPL-3.0, with our own changes

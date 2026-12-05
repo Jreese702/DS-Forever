@@ -121,6 +121,15 @@ internal class BattleNetSignInPage(
             if (completed.compareAndSet(false, true)) onError(message)
         }
 
+        /** The error callbacks' ticket hand-over when [address] is the sign-in callback (the same strict check and hand-over as
+         *  [navigate]'s). Returns whether it was. */
+        private fun takeTicket(view: WebView, address: String): Boolean {
+            val ticket = BrowserAuthUrl.ticket(address) ?: return false
+            view.stopLoading()
+            if (completed.compareAndSet(false, true)) onTicket(ticket) else ticket.fill(0)
+            return true
+        }
+
         private fun navigate(view: WebView, address: String): Boolean {
             if (completed.get()) return true
             val ticket = BrowserAuthUrl.ticket(address)
@@ -163,12 +172,19 @@ internal class BattleNetSignInPage(
             fail(view, "The sign-in page's secure connection could not be verified.")
         }
 
+        // Upstream b14fa18 (v2.4.7, PR 112): Chromium can report the callback (http://localhost:0/?ST=...) as a failed main-frame load
+        // instead of handing it to shouldOverrideUrlLoading, so a valid sign-in was lost to the error path. Both error handlers offer
+        // the failing address to the same strict ticket check first; only then is it an error, named by its code (never the URL).
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (request.isForMainFrame && !completed.get()) fail(view, "The sign-in page could not load. Check your connection and try again.")
+            if (!request.isForMainFrame || completed.get()) return
+            if (takeTicket(view, request.url.toString())) return
+            fail(view, SignInPageErrors.loadFailed(error.errorCode, error.description))
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
-            if (request.isForMainFrame && !completed.get()) fail(view, "Battle.net could not complete this sign-in page. Try again later.")
+            if (!request.isForMainFrame || completed.get()) return
+            if (takeTicket(view, request.url.toString())) return
+            fail(view, SignInPageErrors.httpFailed(errorResponse.statusCode))
         }
     }
 
