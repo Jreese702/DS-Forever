@@ -125,6 +125,14 @@ data class HomeLayout(
      * written only once chosen ("csize"), so a Classic record's text is unchanged. A tab's own, as [card]
      */
     val cardSize: ModSize? = null,
+    /**
+     * THE TAP'S LOOK (fix/card-three-looks; the user, 2026-12-06: "it should have the 3 settings the no line single line or all details on
+     * taps"): the look the card's tap on Home left this tab's page on - the name, the one line or all details (QuestCardSize.tap writes it
+     * and [cardSize] beside it: the name and the one line S, all details M). null = never tapped since: the size's own look (a stored S
+     * the one line, M all details: QuestCardSize.homeLook). At L the look is all details whatever this says. Written only once tapped
+     * ("clook"), so a Classic record's text is unchanged; an older build ignores it and reads the size. A tab's own, as [cardSize]
+     */
+    val cardLook: QuestCardSize? = null,
 ) {
     /**
      * A FIGHT TAB'S OWN PLACES (edit tabs, 2026-11-24): the page's places (chat side and width, the quest card, the tap-to-cast bar and
@@ -134,11 +142,12 @@ data class HomeLayout(
     data class TabPlaces(val chatSide: Side = Side.LEFT, val chatShare: Share = Share.HALF, val card: CardDock = CardDock.ON_MAP,
                          val cast: CastDock = CastDock.OFF, val party: PartyDock = PartyDock.ABOVE_CHAT, val grow: Boolean = false,
                          val badges: List<String>? = null, val mods: List<Mod> = emptyList(), val chatOff: Boolean = false,
-                         val partyOff: Boolean = false, val buffsOff: Boolean = false, val cardSize: ModSize? = null) {
+                         val partyOff: Boolean = false, val buffsOff: Boolean = false, val cardSize: ModSize? = null,
+                         val cardLook: QuestCardSize? = null) {
         companion object {
             /** [l]'s Out of combat places as a fight tab's (a fresh copy: no Grow, the badges as Settings has them) */
             fun of(l: HomeLayout): TabPlaces = TabPlaces(l.chatSide, l.chatShare, l.card, l.cast, l.party, mods = l.mods,
-                chatOff = l.chatOff, partyOff = l.partyOff, buffsOff = l.buffsOff, cardSize = l.cardSize)
+                chatOff = l.chatOff, partyOff = l.partyOff, buffsOff = l.buffsOff, cardSize = l.cardSize, cardLook = l.cardLook)
         }
     }
 
@@ -161,7 +170,7 @@ data class HomeLayout(
     fun withOwn(t: HomeTab, o: Own): HomeLayout = when (t) {
         HomeTab.OUT -> copy(chatSide = o.places.chatSide, chatShare = o.places.chatShare, card = o.places.card, cast = o.places.cast,
             party = o.places.party, mods = o.places.mods, chatOff = o.places.chatOff, partyOff = o.places.partyOff,
-            buffsOff = o.places.buffsOff, cardSize = o.places.cardSize)
+            buffsOff = o.places.buffsOff, cardSize = o.places.cardSize, cardLook = o.places.cardLook)
         HomeTab.COMBAT -> copy(combat = o.places, fight = o.fight ?: fight, fightCast = o.fightCast ?: fightCast)
         // "KEEP MY PICK" (the user's ruling, 2026-11-25): a Combat bars / Cast bar that still follows In combat (null) stays following
         // when [o] carries what it follows now (every road that writes the tab's places back reads it through [own]); anything else is
@@ -187,7 +196,7 @@ data class HomeLayout(
         val o = own(t)
         val p = o.places
         return copy(chatSide = p.chatSide, chatShare = p.chatShare, card = p.card, cast = p.cast, party = p.party, grow = p.grow,
-            mods = p.mods, chatOff = p.chatOff, partyOff = p.partyOff, buffsOff = p.buffsOff, cardSize = p.cardSize, fight = o.fight ?: fight, fightCast = o.fightCast ?: fightCast, partyBand = t == HomeTab.PARTY && o.fight == FightBand.GROW)
+            mods = p.mods, chatOff = p.chatOff, partyOff = p.partyOff, buffsOff = p.buffsOff, cardSize = p.cardSize, cardLook = p.cardLook, fight = o.fight ?: fight, fightCast = o.fightCast ?: fightCast, partyBand = t == HomeTab.PARTY && o.fight == FightBand.GROW)
     }
 
     /**
@@ -199,7 +208,8 @@ data class HomeLayout(
     fun withTab(t: HomeTab, page: HomeLayout): HomeLayout {
         val before = HomeTab.values().associateWith { own(it) }
         val mine = Own(TabPlaces(page.chatSide, page.chatShare, page.card, page.cast, page.party, page.grow && t != HomeTab.OUT,
-            (if (t == HomeTab.OUT) null else own(t).places.badges), page.mods, page.chatOff, page.partyOff, page.buffsOff, page.cardSize),
+            (if (t == HomeTab.OUT) null else own(t).places.badges), page.mods, page.chatOff, page.partyOff, page.buffsOff, page.cardSize,
+            page.cardLook),
             if (t == HomeTab.OUT) null else page.fight, if (t == HomeTab.OUT) null else page.fightCast)
         // RULING B (2026-11-25, "Keep my pick here too"): the Party mode tab's places changed on that tab are its pick ([partyPicked])
         val picked = partyPicked || (t == HomeTab.PARTY && mine.places != before.getValue(HomeTab.PARTY).places)
@@ -475,6 +485,7 @@ object HomeLayoutJson {
         // HOME DOCKS (2026-12-03): Buffs in the trash and the card's size only when they are not the default (Classic's text unchanged)
         .also { o -> if (l.buffsOff) o.put("buffsOff", true) }
         .also { o -> l.cardSize?.let { o.put("csize", it.name) } }
+        .also { o -> l.cardLook?.let { o.put("clook", it.name) } }
         // feat/extras-polish: the extras' order only when it is not today's (a Classic record's text is unchanged)
         .also { o -> if (!ClockBand.isDefault(l.extras)) o.put("extras", org.json.JSONArray(ClockBand.order(l.extras))) }
         // the cast bar's screen in a Top-screen fight only when it is not the bottom's (a Classic record's text is unchanged)
@@ -511,6 +522,8 @@ object HomeLayoutJson {
             if (all || own.buffsOff != base.buffsOff) o.put(pre + "buffsOff", own.buffsOff)
             // (a tab still on the old fold while Out of combat chose: "" - its absence would read as the base's size)
             if (all || own.cardSize != base.cardSize) own.cardSize.let { z -> if (z != null || base.cardSize != null) o.put(pre + "csize", z?.name ?: "") }
+            // (fix/card-three-looks: the tap's look the same way - "" = a tab with none while Out of combat has one)
+            if (all || own.cardLook != base.cardLook) own.cardLook.let { z -> if (z != null || base.cardLook != null) o.put(pre + "clook", z?.name ?: "") }
             if (full || own.grow) o.put(pre + "grow", own.grow)
             own.badges?.let { b -> o.put(pre + "badges", org.json.JSONArray(b)) } ?: run { if (full) o.put(pre + "badges", "") }
         }
@@ -551,6 +564,7 @@ object HomeLayoutJson {
                 partyOff = o.optBoolean("partyOff", d.partyOff),
                 buffsOff = o.optBoolean("buffsOff", d.buffsOff),
                 cardSize = HomeLayout.ModSize.values().firstOrNull { it.name == o.optString("csize", "") } ?: d.cardSize,
+                cardLook = QuestCardSize.values().firstOrNull { it.name == o.optString("clook", "") } ?: d.cardLook,
             ).let { base -> tabsOf(o, base) }
         } catch (e: Exception) { fallback }
     }
@@ -567,7 +581,8 @@ object HomeLayoutJson {
                 en(HomeLayout.CardDock.values(), pre + "card", b.card), en(HomeLayout.CastDock.values(), pre + "cast", b.cast),
                 en(HomeLayout.PartyDock.values(), pre + "party", b.party), o.optBoolean(pre + "grow", false), badges,
                 modsOf(o, pre + "mods", b.mods), o.optBoolean(pre + "chatOff", b.chatOff), o.optBoolean(pre + "partyOff", b.partyOff),
-                o.optBoolean(pre + "buffsOff", b.buffsOff), if (o.has(pre + "csize")) HomeLayout.ModSize.values().firstOrNull { it.name == o.optString(pre + "csize", "") } else b.cardSize)
+                o.optBoolean(pre + "buffsOff", b.buffsOff), if (o.has(pre + "csize")) HomeLayout.ModSize.values().firstOrNull { it.name == o.optString(pre + "csize", "") } else b.cardSize,
+                if (o.has(pre + "clook")) QuestCardSize.values().firstOrNull { it.name == o.optString(pre + "clook", "") } else b.cardLook)
         }
         val pt = places("p.")
         return base.copy(combat = places("c."), partyTab = pt, partyPicked = pt != null && o.optBoolean("p.pick", false),

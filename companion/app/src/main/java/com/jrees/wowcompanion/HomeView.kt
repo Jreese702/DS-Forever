@@ -3214,8 +3214,10 @@ class HomeView(
     }
     /** ONE S / M / L SETTING (the user's pick 2026-12-03): the laid page's card size (a record that never chose one: the old fold's) */
     private fun cardSizeNow(): HomeLayout.ModSize = QuestCardSize.homeSize(placedRec?.cardSize, HomeSettings.questSize)
-    /** the card's look at that size (QuestCardSize.shown: S = the name and its next step) */
-    private fun cardLook(): QuestCardSize = QuestCardSize.shown(cardSizeNow())
+    /** the card's look on the laid page (fix/card-three-looks, QuestCardSize.homeLook: the tap's look - the name, the one line or all
+     *  details - L all details; a page never tapped since: S the one line, M all details) */
+    private fun cardLook(): QuestCardSize =
+        QuestCardSize.homeLook(placedRec?.cardSize, placedRec?.cardLook, HomeSettings.questSize)
     /** the card's type scale on Home at that size (L's bigger) */
     private fun cardHomeScale(): Float = QuestCardSize.scale(cardSizeNow())
     private var laidCardH = -1f
@@ -5654,15 +5656,18 @@ class HomeView(
             // and back (the pane's box shrinks; the card's own clip hides the objectives). The old layout still opens the Quests room
             // both places fold (the user 2026-10-09: the Chat placement keeps "its minimize-on-tap")
             // r1556 (the user's pick "Tap cycles all 3"): full -> the name and its one line -> the name only -> full
-            // ONE S / M / L SETTING (the user's pick 2026-12-03): the tap toggles S <-> M on this tab's page, written to the record (the
-            // size Edit Home's Y steps); a picked L stays L (QuestCardSize.tap)
-            val now = cardSizeNow()
-            val to = QuestCardSize.tap(now)
-            if (to == now) return
+            // ONE S / M / L SETTING (the user's pick 2026-12-03): the tap toggled S <-> M - the name look lost. fix/card-three-looks (the
+            // user, 2026-12-06: "it should have the 3 settings the no line single line or all details on taps"): the tap cycles the name
+            // -> one line -> all details on this tab's page, written to the record (its look and the size beside it, so a restart keeps
+            // it); a picked L stays L (QuestCardSize.tap). The box eases to the new look's height as before
             val t = tabNow()
             val rec = HomeSettings.layout
-            HomeSettings.saveLayout(rec.withTab(t, rec.forTab(t).copy(cardSize = to)))
-            Log.i(TAG, "quest card: $now -> $to"); changed()
+            val page = rec.forTab(t)
+            val fold = HomeSettings.questSize
+            val to = QuestCardSize.tap(page, fold)
+            if (to == page) return
+            HomeSettings.saveLayout(rec.withTab(t, to))
+            Log.i(TAG, "quest card: ${QuestCardSize.homeLook(page, fold)} -> ${QuestCardSize.homeLook(to, fold)}"); changed()
         }
     }
 
