@@ -294,6 +294,40 @@ class AuraSheetShotsTest {
         assertNull("B in the grid closes it", p.home.auraSheetBox())
     }
 
+    /**
+     * THE D-PAD ON THE DEVICE (the user, 2026-12-06, test 1603: "In the buff menu the d pad doesn't move the cursor"). The presses
+     * come as the device sends them: the game's answer to the sheet's hold (no preview shortcut), then each press as the host's
+     * DirectPad route makes it (CompanionHost's synth for the guest "home": n counting down) or as the add-on relays it (n counting
+     * up), into [HomeView.auraPad]. Home paints the sheet ITSELF over its page (dispatchDraw; drawChild skips the sheet view), so on
+     * the device's hardware-drawn screen a change shows only when Home itself is invalidated: the sheet view's own invalidate re-records
+     * only its own node, which nothing draws. Each press must move the cursor AND redraw Home; drawing the page with nothing new must
+     * not ask for another frame (no endless redraw while the sheet is open).
+     */
+    @Test fun theDevicesDpadMovesTheCursorAndRedrawsHome() {
+        val p = page()
+        p.home.openAuras(false, 2); settle(4); draw(p)
+        p.home.auraGuestAck(JSONObject().put("type", "guestack").put("id", "home").put("op", "hold").put("ok", true))
+        draw(p)
+        assertEquals(2, state(p)["cur"])
+        BottomFrames.reset(); BottomFrames.on = true
+        try {
+            fun homeRedrawn(): Boolean { BottomFrames.drawn(); return BottomFrames.part().contains("HomeView") }
+            homeRedrawn()                                                           // nothing pending before the first press
+            var directN = 0; var relayN = 100
+            fun press(k: String, direct: Boolean) = p.home.auraPad(JSONObject().put("type", "guestpad").put("id", "home").put("k", k)
+                .put("n", if (direct) --directN else ++relayN))
+            for ((k, direct) in listOf("PADDRIGHT" to true, "PADDLEFT" to false, "PADDDOWN" to true, "PADDUP" to false)) {
+                val before = state(p)["cur"] to state(p)["pane"]
+                press(k, direct)
+                assertTrue("$k (${if (direct) "direct" else "relayed"}) moved the cursor", before != (state(p)["cur"] to state(p)["pane"]))
+                assertTrue("$k redraws Home (the sheet is Home's own paint)", homeRedrawn())
+                draw(p)
+                assertFalse("$k: the draw itself asks no further frame", homeRedrawn())
+            }
+            assertEquals("the chosen aura follows the cursor", state(p)["cur"], state(p)["sel"])
+        } finally { BottomFrames.reset() }
+    }
+
     @Test fun beforeTheFightGreyedAndAFightClosesIt() {
         val p = page()
         p.home.openAuras(false, 1); settle(4); draw(p)

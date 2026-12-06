@@ -5307,6 +5307,12 @@ class HomeView(
 
     /** P2: edit mode's chrome is drawn LAST, over Home's own paint (the zone band, the clock block, the wells' edges) */
     override fun dispatchDraw(c: Canvas) {
+        homeDrawing = true
+        try { dispatchDrawAll(c) } finally { homeDrawing = false }
+    }
+    /** Home is painting itself now: the aura sheet's redraw asks made in this pass (the pane's draw) need no further frame */
+    private var homeDrawing = false
+    private fun dispatchDrawAll(c: Canvas) {
         if (singleLayersOnly) { singleLayersDraw(c); return }                       // single screen mode's class wheel: its layer alone
         // EDIT TABS: the page (and the chrome over it) zoomed out under the tab row while edit mode's chrome shows ([pageMatrix])
         val zoomed = pageMatrix(pageM)
@@ -5809,14 +5815,16 @@ class HomeView(
         // closes the list at any time, and the Home button shows its red state with B meanwhile. A hold the game refuses (a fight)
         // leaves the list to the finger.
         var padHeld = false; private set
-        private var padN = -1
+        // the last press's n, to drop the same press twice; NO_PRESS before any: the host's DirectPad route numbers its presses -1, -2 ...
+        // (CompanionHost's synth), so a -1 here dropped a session's first direct press (2026-12-06)
+        private var padN = NO_PRESS
         private var cur: Int? = null                 // the aura the cursor is on: always the chosen one while the controller holds
 
         private fun guestTap(cells: List<Pair<String, Int>>?): Boolean = cells != null && pad != null && TapBridge.taps(context, pad, cells) { }
 
         private fun holdPad() {
             resetCursor()
-            padN = -1
+            padN = NO_PRESS
             if (guestTap(GuestPad.cells(pad, GUEST_ID, hold = true))) Log.i(TAG, "auras: hold")
         }
 
@@ -6712,6 +6720,11 @@ class HomeView(
      * holds the state and draws it; this view is shown only while a list is open, and every touch on it is the sheet's.
      */
     inner class AuraSheetView(c: Context) : View(c) {
+        /** Home paints this view itself (dispatchDraw; drawChild skips it), so on the device's hardware-drawn screen only HOME's
+         *  invalidate shows a change: this view's own re-records a node nothing draws (2026-12-06, test 1603: the D-pad moved the
+         *  cursor and the screen never showed it; the times did not count down either). Not from inside Home's own paint (the pane's
+         *  draw asks too): that would ask a frame every frame. HomeEditView does the same for its chrome */
+        override fun invalidate() { super.invalidate(); if (!homeDrawing) this@HomeView.invalidate() }
         fun sync(on: Boolean) {
             visibility = if (on) View.VISIBLE else View.GONE
             if (on) { place(this@HomeView.width, frameHi); invalidate() }
@@ -7130,6 +7143,8 @@ class HomeView(
         const val REMOVE_W = 260f       // room for the A glyph and the word (UI Art)
         /** the buff list's guest of the quests addon's facility (q9: qact 18 / 19), and the room for the A glyph on a pointed row */
         const val GUEST_ID = "home"
+        /** a press counter's "no press yet": no press is numbered so (the relayed ones count up from 1, DirectPad's down from -1) */
+        const val NO_PRESS = Int.MIN_VALUE
         const val A_W = 60f
         /**
          * The bars' band: the small diamonds at rest, and the grown controller a bit bigger than the spec's 354 (user 16:37),
