@@ -12,7 +12,8 @@ import com.jrees.wowcompanion.SinglePlayLayout.Piece
  *  - G3: in a fight only Bags, Spellbook and Character open ([opensInFight]); the rest are refused (the swirl is red then);
  *  - G4: only the docks a pod covers step back ([covered], to [STEP_A]); the rest stay live and take touch.
  *
- * Rollout step 1: the frame and CHAT, the first pod (the Chat room IS the chat sheet: [LIVE]). Every other room stays on today's stage
+ * Rollout step 1: the frame and CHAT, the first pod (the Chat room IS the chat sheet: [LIVE]); step 2: the frame for rooms (its title
+ * row, tab chips and hint line: SingleMenuView.drawPod) with Quests and Map in it ([ROOM_PODS]). Every other room stays on today's stage
  * until its own pass lands; its [Spec] here is the study's box, refined at that pass. Single screen mode only: nothing here is read with
  * two screens. Pure (no android.*): SinglePodTest.
  */
@@ -48,8 +49,44 @@ object SinglePod {
         Spec(Room.CHARACTER, Side.EDGES, listOf(Box(24, 96, 104, 1000), Box(1816, 96, 1896, 1000), Box(660, 780, 1260, 1000))),
     ).associateBy { it.room }
 
-    /** the rooms built as pods so far (step 1: Chat); the rest stay on today's stage */
-    val LIVE: Set<Room> = setOf(Room.CHAT)
+    /** step 2: the rooms laid in a pod frame instead of the DS menu's stage (SingleMenu.stageFor / body / place; R1 and R2 "A") */
+    val ROOM_PODS: Set<Room> = setOf(Room.QUESTS, Room.MAP)
+
+    /** the rooms built as pods so far (step 1: Chat, the chat sheet; step 2: Quests, Map); the rest stay on today's stage */
+    val LIVE: Set<Room> = setOf(Room.CHAT) + ROOM_PODS
+
+    /** [r] stands in its pod frame now ([vision]: single screen mode's vision; two screens never) */
+    fun roomPod(r: Room?, vision: Boolean): Boolean = vision && r != null && r in ROOM_PODS
+
+    /** the frame's title row (TITLE 30, its tab chips, L / R) and its hint line, base px */
+    const val HEAD_H = 60
+    const val FOOT_H = 54
+    /** Quests: the gap between the list and the quest's card */
+    const val GAP = 16
+
+    /** the pod's frame: its glass, the title row at its top, the hint line at its foot (the spec's first box) */
+    fun frame(r: Room): Box = SPECS.getValue(r).boxes[0]
+
+    /** where the room's own view stands, base px: under the title row, over the hint line, as wide as all its boxes (Quests' card
+     *  stands beside its list, on its own SHEET card) */
+    fun content(r: Room): Box {
+        val f = frame(r)
+        return Box(f.l, f.t + HEAD_H, SPECS.getValue(r).boxes.maxOf { it.r }, f.b - FOOT_H)
+    }
+
+    /** Quests: the list's width in the pod (the list's glass is the frame's); the card from [GAP] beyond it */
+    fun listW(r: Room): Int = frame(r).w
+
+    /** the frame's title row: the room's name, a count beside it, its tab chips (the lit one, the cursor on the row), the room's note */
+    data class Head(val title: String, val count: String? = null, val tabs: List<String> = emptyList(), val lit: Int = 0,
+                    val onTabs: Boolean = false, val note: String? = null, val noteOk: Boolean = true)
+
+    /** the hint line: B (Back, or the game in a fight: B goes straight back to it), and L / R while the room has tabs. Glyph names "B",
+     *  "L", "R" (the view draws the player's own button set) */
+    fun hints(h: Head?, fight: Boolean): List<Pair<String, String>> = buildList {
+        add("B" to (if (fight) "Game" else "Back"))
+        if (h != null && h.tabs.size > 1) { add("L" to ""); add("R" to "Tabs") }
+    }
 
     /** G3: the rooms that open in a fight */
     val FIGHT: Set<Room> = setOf(Room.BAGS, Room.SPELLBOOK, Room.CHARACTER)

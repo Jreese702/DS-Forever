@@ -35,8 +35,8 @@ class SinglePodTest {
         val chat = SingleLook.of(SingleLook.In(sheet = "chat"), vision = true)
         assertEquals("chat", chat.sheet); assertEquals(SingleLook.Frame.FULL, chat.frame); assertEquals(0.12f, chat.dim, 0f)
         assertTrue(chat.docks); assertFalse("the game keeps its touches round the pod", chat.touchable)
-        // the map sheet is not a pod yet (step 2): its 0.30 as built
-        assertEquals(0.30f, SingleLook.of(SingleLook.In(sheet = "map"), vision = true).dim, 0f)
+        // step 2: the map sheet goes with the Map pod - 0.12 too
+        assertEquals(SinglePod.DIM, SingleLook.of(SingleLook.In(sheet = "map"), vision = true).dim, 0f)
         assertNull("two screens: no sheet", SingleLook.of(SingleLook.In(sheet = "chat"), vision = false).sheet)
     }
 
@@ -63,7 +63,7 @@ class SinglePodTest {
         assertEquals(Side.EDGES, SinglePod.SPECS.getValue(Room.CHARACTER).side)
         // Chat's pod is the chat sheet itself
         assertEquals(SingleVision.R2_CHAT_HEAD.union(SingleVision.R2_CHAT_SHEET), SinglePod.SPECS.getValue(Room.CHAT).boxes.single())
-        assertEquals(setOf(Room.CHAT), SinglePod.LIVE)
+        assertEquals(setOf(Room.CHAT, Room.QUESTS, Room.MAP), SinglePod.LIVE)
     }
 
     @Test fun g3OnlyTheFightRoomsInAFight() {
@@ -109,6 +109,85 @@ class SinglePodTest {
         assertFalse("a whisper / Edit filters keep the room", SinglePod.chatToSheet(single = true, round2 = true, keepRoom = true))
         assertFalse("two screens: the Chat room as ever", SinglePod.chatToSheet(single = false, round2 = false, keepRoom = false))
         assertFalse(SinglePod.chatToSheet(single = false, round2 = true, keepRoom = false))
+    }
+
+    // ---------------------------------------------------------------- step 2: the pod frame for rooms; Quests and Map (R1 / R2 "A")
+
+    @After fun visionOff() { SingleVision.on = false }
+
+    @Test fun step2QuestsAndMapStandInTheirPods() {
+        SingleVision.on = true
+        val s = SinglePlayLayout.BASE_W / 1920f
+        // Quests A: the list pod on the left (560 wide), the card beside it; the frame's title row and hint line round the room's view
+        val q = SingleMenu.stageFor(Room.QUESTS)
+        assertEquals(SingleMenu.Box(16f, 16f, 576f, 760f), q)
+        assertEquals(SingleMenu.Box(16f, 76f, 1032f, 706f), SingleMenu.body(r = Room.QUESTS))
+        val qp = SingleMenu.place(Room.QUESTS)
+        assertEquals("true size: nothing shrunk", 1f, qp.k * s, 0f)
+        assertEquals(1016, qp.colW); assertEquals(630, qp.cut)
+        assertEquals("the column keeps its bar's height under the page", 630 + SingleMenu.COLUMN_H - SingleMenu.ROOM_H, qp.colH)
+        assertEquals(SingleMenu.Box(16f, 76f, 1032f, 706f), qp.drawn)
+        assertEquals(560, SinglePod.listW(Room.QUESTS))
+        // Map A: the corner map grown in place, top right (864 wide), the map 16:9 under its title row
+        assertEquals(SingleMenu.Box(1040f, 16f, 1904f, 640f), SingleMenu.stageFor(Room.MAP))
+        val mp = SingleMenu.place(Room.MAP)
+        assertEquals(864, mp.colW); assertEquals(510, mp.cut)
+        assertEquals(SingleMenu.Box(1040f, 76f, 1904f, 586f), mp.drawn)
+        // a wider screen: the same boxes, centred (the stage's own rule)
+        val wq = SingleMenu.place(Room.QUESTS, 2400, 1080)
+        assertEquals(1016, wq.colW); assertEquals(16f + 240f, wq.x, 0.01f)
+        // every other room keeps today's stage
+        for (r in Room.values()) if (r !in SinglePod.ROOM_PODS && r != Room.HOME) {
+            assertEquals("$r keeps its stage", SingleMenu.ROOM_H, SingleMenu.place(r).cut)
+            assertFalse(SinglePod.roomPod(r, true))
+        }
+        assertEquals(SingleMenu.stageBase(), SingleMenu.stageFor(Room.SETTINGS))
+    }
+
+    @Test fun step2TwoScreensAndTheOldStageNeverChange() {
+        SingleVision.on = false
+        for (r in SinglePod.ROOM_PODS) {
+            assertFalse(SinglePod.roomPod(r, SingleVision.on))
+            assertEquals(SingleMenu.stageBase(), SingleMenu.stageFor(r))
+            assertEquals(SingleMenu.ROOM_H, SingleMenu.place(r).cut)
+            assertEquals(SingleMenu.PANEL_W, SingleMenu.place(r).colW)
+        }
+    }
+
+    @Test fun step2TheDimBehindAPodRoom() {
+        // G1: 0.12 behind Quests and Map; every other room keeps the stage's 0.40; the row alone its 0.30
+        for (r in listOf("QUESTS", "MAP")) assertEquals(r, SinglePod.DIM, SingleLook.of(SingleLook.In(room = r), vision = true).dim, 0f)
+        for (r in listOf("BAGS", "SETTINGS", "TALENTS")) assertEquals(r, SingleVision.DIM_ROOM, SingleLook.of(SingleLook.In(room = r), vision = true).dim, 0f)
+        assertEquals(SingleVision.DIM_MENU, SingleLook.of(SingleLook.In(menuRow = true), vision = true).dim, 0f)
+        // two screens: the look as ever
+        assertEquals(SingleLook.of(SingleLook.In(room = "QUESTS")).dim, SingleLook.of(SingleLook.In(room = "QUESTS"), vision = false).dim, 0f)
+        // G3 still holds: neither pod opens in a fight
+        assertFalse(SinglePod.opensInFight(Room.QUESTS, fight = true)); assertFalse(SinglePod.opensInFight(Room.MAP, fight = true))
+    }
+
+    @Test fun step2TheFramesHead() {
+        val h = SinglePod.Head("Quests", "12 / 25", listOf("Quests", "Polestar"), lit = 1)
+        assertEquals(listOf("B" to "Back", "L" to "", "R" to "Tabs"), SinglePod.hints(h, fight = false))
+        assertEquals(listOf("B" to "Game"), SinglePod.hints(SinglePod.Head("Map"), fight = true))
+        assertEquals(listOf("B" to "Back"), SinglePod.hints(SinglePod.Head("Quests", tabs = listOf("Quests")), fight = false))
+        assertEquals(listOf("B" to "Back"), SinglePod.hints(null, fight = false))
+    }
+
+    @Test fun step2Wired() {
+        val menu = src("SingleMenu.kt")
+        assertTrue(menu.contains("if (SinglePod.roomPod(r, SingleVision.on)) return fb(SinglePod.frame(r!!))"))
+        assertTrue(menu.contains("if (SinglePod.roomPod(r, SingleVision.on)) return s.px(fb(SinglePod.content(r!!)))"))
+        val view = src("SingleMenuView.kt")
+        assertTrue("the pod draws its own frame", view.contains("if (pr != null && SinglePod.roomPod(pr, SingleVision.on)) { drawPod(c, pr, r, s, grown, alpha, fight); return }"))
+        assertTrue("the row leaves B / Tabs to the pod's hint line", view.contains("if (r0 != null && SinglePod.roomPod(r0, SingleVision.on)) {"))
+        val host = src("CompanionHost.kt")
+        assertTrue(host.contains("menuPod(if (SinglePod.roomPod(room, SingleVision.on)) room else null)"))
+        assertTrue("the column is cut at the pod's foot", host.contains("col.clipBounds = android.graphics.Rect(0, 0, place.colW, place.cut)"))
+        assertTrue(host.contains("m.podHead = { rm -> if (rm == Room.QUESTS) questsView.podHead() else null }"))
+        val quests = src("QuestsView.kt")
+        assertTrue("the page as ever off the pod", quests.contains("if (!pod) c.drawColor(Theme.ink)"))
+        assertTrue(quests.contains("splitX = if (pod) podList else floor(w * 0.57f)"))
+        assertTrue(quests.contains("UiKit.glass(c, RectF(splitX + SinglePod.GAP, bodyTop, w, h), SingleVision.Surface.SHEET)"))
     }
 
     @Test fun wiredInTheHostAndTheDocks() {

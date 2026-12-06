@@ -120,8 +120,9 @@ class SingleVisionShotsTest {
             assertEquals("$r's stage", SingleMenu.Box(16f, 40f, 1904f, 760f), SingleMenu.stage(r = r))
             assertTrue("$r laid in its 16:9 layout", SingleMenu.place(r).wideRoom)
         }
-        assertEquals("a page room: the layout's box", SingleMenu.Box(480f, 40f, 1440f, 760f), SingleMenu.stage(r = Room.QUESTS))
-        assertFalse(SingleMenu.place(Room.QUESTS).wide)
+        assertEquals("a page room: the layout's box", SingleMenu.Box(480f, 40f, 1440f, 760f), SingleMenu.stage(r = Room.SETTINGS))
+        assertFalse(SingleMenu.place(Room.SETTINGS).wide)
+        assertEquals("a pod room (SinglePod, step 2): its pod", SingleMenu.Box(16f, 16f, 576f, 760f), SingleMenu.stage(r = Room.QUESTS))
         SingleVision.on = false
         assertEquals("two screens / no vision: the layout's box for every room", SingleMenu.Box(480f, 40f, 1440f, 760f), SingleMenu.stage(r = Room.BAGS))
     }

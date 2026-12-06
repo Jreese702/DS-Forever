@@ -55,7 +55,7 @@ class SingleRound2Test {
         assertEquals(Piece.values().toSet() - setOf(Piece.MAP, Piece.SHEET, Piece.TALK), SinglePlayLayout.sheetHides("map"))
         // the look: dimmed 0.30, the docks lay it, no touch on our window; never over another window of ours, never on two screens
         val l = SingleLook.of(SingleLook.In(sheet = "map", homeSub = true), vision = true)
-        assertEquals("map", l.sheet); assertEquals(SingleLook.Frame.FULL, l.frame); assertEquals(0.30f, l.dim, 0f)
+        assertEquals("map", l.sheet); assertEquals(SingleLook.Frame.FULL, l.frame); assertEquals("the map sheet goes with the Map pod: 0.12", SinglePod.DIM, l.dim, 0f)
         assertTrue(l.docks); assertFalse(l.touchable); assertEquals(SingleLook.Root.GONE, l.root)
         for (i in listOf(SingleLook.In(sheet = "map", npc = true), SingleLook.In(sheet = "map", menuRow = true), SingleLook.In(sheet = "map", room = "BAGS"),
             SingleLook.In(sheet = "map", pause = true), SingleLook.In(sheet = "map", quick = true)))

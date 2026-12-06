@@ -3657,6 +3657,11 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         m.drawSwirl = { c, cx, cy, d -> strip.drawDiscAt(c, cx, cy, d) }
         m.onDisc = { rm -> menuDisc(rm) }
         m.onPage = { box, a -> menuPage(box, a) }
+        // THE POD FRAME (SinglePod, rollout step 2): the pod rooms' title rows (Quests: its count, its tab chips, its note) and a finger
+        // on a chip; the Map pod's frame names the room alone (its own crumbs say where)
+        m.podHead = { rm -> if (rm == Room.QUESTS) questsView.podHead() else null }
+        m.onPodTab = { rm, i -> if (rm == Room.QUESTS) questsView.podTab(i) }
+        questsView.onPodHead = { menu?.podSync() }
         val fill = { FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
         m.back.visibility = View.GONE; m.front.visibility = View.GONE
         r.addView(m.back, 0, fill())                                       // under the rooms column: the stage's frame
@@ -3754,13 +3759,13 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         if (col.width <= 0 || col.visibility != View.VISIBLE) return
         menuPic = try {
             android.graphics.Picture().also { pic ->
-                val c = pic.beginRecording(p.colW, SingleMenu.ROOM_H)
-                c.clipRect(0, 0, p.colW, SingleMenu.ROOM_H)
+                val c = pic.beginRecording(p.colW, p.cut)
+                c.clipRect(0, 0, p.colW, p.cut)
                 col.draw(c)
                 pic.endRecording()
             }
         } catch (t: Throwable) { null }
-        menuPicSrc = SingleMenu.Box(0f, 0f, p.colW.toFloat(), SingleMenu.ROOM_H.toFloat())
+        menuPicSrc = SingleMenu.Box(0f, 0f, p.colW.toFloat(), p.cut.toFloat())
     }
 
     /** MENU: a room on the stage was left for Home (B, its own leave, the swirl): out of a fight it folds into its disc, the row's cursor
@@ -3858,15 +3863,24 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 .apply { setMargins(mg[0], mg[1], mg[2], mg[3]) }
             col.scaleX = 1f; col.scaleY = 1f; col.translationX = 0f; col.translationY = 0f; col.alpha = 1f; col.clipBounds = null
             menuWide(null)
+            menuPod(null)
             return
         }
         if (place != menuPlace) {
             menuPlace = place
             col.layoutParams = FrameLayout.LayoutParams(place.colW, place.colH)
-            col.clipBounds = android.graphics.Rect(0, 0, place.colW, SingleMenu.ROOM_H)
+            col.clipBounds = android.graphics.Rect(0, 0, place.colW, place.cut)
             menuPage(place.drawn, col.alpha)
         }
         menuWide(if (place.wideRoom) room else null)
+        menuPod(if (SinglePod.roomPod(room, SingleVision.on)) room else null)
+    }
+
+    /** MENU: the pod room on show ([r], null = none) draws its pod form (Quests: its list on the frame's glass, its card beside it) */
+    private fun menuPod(r: Room?) {
+        if (::questsView.isInitialized) questsView.podList = if (r == Room.QUESTS) SinglePod.listW(Room.QUESTS).toFloat() else 0f
+        // the column's own ink goes under a pod (the frame's glass and the game show through round the room's own drawing)
+        roomsRoot?.background?.alpha = if (r != null || homeView.singleLayersOnly) 0 else 255
     }
 
     /** MENU: the rooms with a 16:9 layout of their own laid wide ([r] the one on the stage, null = none): each keeps the bottom screen's

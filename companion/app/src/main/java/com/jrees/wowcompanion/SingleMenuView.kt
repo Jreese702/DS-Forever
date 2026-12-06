@@ -55,6 +55,21 @@ class SingleMenuView(ctx: Context) {
     var clock: () -> Long = { SystemClock.uptimeMillis() }
     /** the red edges' pulse clock (the shots hold it at the pulse's height) */
     var pulse: () -> Long = { SystemClock.uptimeMillis() }
+    /** THE POD FRAME (SinglePod, rollout step 2): a pod room's title row (its name, count, tab chips, note); null = the name alone */
+    var podHead: ((Room) -> SinglePod.Head?)? = null
+    /** a finger on a pod's tab chip [i] */
+    var onPodTab: ((Room, Int) -> Unit)? = null
+    /** the head last drawn (a room's own redraw asks [podSync]) */
+    private var headNow: SinglePod.Head? = null
+    private val chipHits = ArrayList<Pair<RectF, Int>>()
+
+    /** a pod room's head changed (its count, its tab, its note): the frame drawn again; nothing when it is the same */
+    fun podSync() {
+        val r = room ?: return
+        if (phase != Phase.ROOM || !SinglePod.roomPod(r, SingleVision.on)) return
+        val h = podHead?.invoke(r)
+        if (h != headNow) back.invalidate()
+    }
 
     /** the state drawn */
     var phase = Phase.CLOSED; private set
@@ -236,6 +251,8 @@ class SingleMenuView(ctx: Context) {
         val alpha = if (folding) (1f - ((k - 0.5f) / 0.5f)).coerceIn(0f, 1f) else 1f
         if (alpha <= 0.01f) return
         val fight = fightNow()
+        val pr = room
+        if (pr != null && SinglePod.roomPod(pr, SingleVision.on)) { drawPod(c, pr, r, s, grown, alpha, fight); return }
         rf.set(r.l, r.t, r.r, r.b)
         val rad = SingleType.R * s * grown.coerceAtLeast(0.3f)           // the tidy pass: every plate's corner (was 18)
         pFill.style = Paint.Style.FILL; pFill.shader = null
@@ -268,6 +285,87 @@ class SingleMenuView(ctx: Context) {
         c.drawCircle(rf.left + 24f * s, rf.centerY(), 7f * s, pFill)
         c.drawText(words, rf.left + 40f * s, rf.centerY() - (fp.ascent() + fp.descent()) / 2f, fp)
     }
+
+    /**
+     * THE POD FRAME (SinglePod; the user's answers 2026-12-06, R1 / R2 "A"): the pod's glass (a step over the docks'), the ink edge (red
+     * in a fight); the title row - the room's name (TITLE), its count, its tab chips (the lit one gold, the cursor's ring while it is on
+     * the row) and L / R at the right while it has tabs; the room's note and the hint line (B, L / R) at its foot. The room's own view
+     * stands between them at true size (SingleMenu.place)
+     */
+    private fun drawPod(c: Canvas, r: Room, box: Box, s: Float, grown: Float, alpha: Float, fight: Boolean) {
+        rf.set(box.l, box.t, box.r, box.b)
+        val save = c.saveLayerAlpha(rf.left - 4f, rf.top - 4f, rf.right + 4f, rf.bottom + 4f, (255 * alpha).toInt())
+        UiKit.glass(c, rf, SingleVision.Surface.PLATE, k = s * grown.coerceAtLeast(0.3f))
+        if (fight) {
+            pLine.strokeWidth = 3f * s; pLine.color = RED; pLine.alpha = 255
+            val rad = SingleVision.R * s
+            c.drawRoundRect(rf, rad, rad, pLine)
+        }
+        chipHits.clear()
+        val head = podHead?.invoke(r)
+        headNow = head
+        if (grown >= 0.98f) {
+            val x0 = box.l + 20f * s
+            val cy = box.t + SinglePod.HEAD_H * s / 2f
+            val tp = UiKit.titlePaint(SingleType.TITLE * s, Theme.gold)
+            val title = Tr.t(head?.title ?: name(r))
+            c.drawText(title, x0, cy - (tp.ascent() + tp.descent()) / 2f, tp)
+            var x = x0 + tp.measureText(title) + 14f * s
+            head?.count?.let { n ->
+                val np = UiKit.numberPaint(SingleType.SMALL * s, Theme.dim)
+                c.drawText(n, x, cy - (np.ascent() + np.descent()) / 2f, np)
+                x += np.measureText(n) + 18f * s
+            }
+            val tabs = head?.tabs.orEmpty()
+            val lrW = if (tabs.size > 1) 104f * s else 0f
+            if (tabs.size > 1) {
+                for ((i, t) in tabs.withIndex()) {
+                    val on = i == head!!.lit
+                    val cp = UiKit.bodyPaint(SingleType.SMALL * s, if (on) Color.BLACK else Theme.text, shadow = !on)
+                    val word = Tr.t(t)
+                    val cw = cp.measureText(word) + 28f * s
+                    if (x + cw > box.r - lrW - 12f * s) break                    // never shrunk: a chip that does not fit is left out
+                    val chip = RectF(x, cy - 20f * s, x + cw, cy + 20f * s)
+                    if (on) { pFill.style = Paint.Style.FILL; pFill.shader = null; pFill.color = Theme.gold; c.drawRoundRect(chip, SingleType.R * s, SingleType.R * s, pFill) }
+                    else UiKit.glass(c, chip, SingleVision.Surface.PLATE, k = s)
+                    if (on && head.onTabs) {
+                        pLine.strokeWidth = 3f * s; pLine.color = Color.WHITE; pLine.alpha = 255
+                        c.drawRoundRect(RectF(chip).apply { inset(-4f * s, -4f * s) }, SingleType.R * s, SingleType.R * s, pLine)
+                    }
+                    cp.textAlign = Paint.Align.CENTER
+                    c.drawText(word, chip.centerX(), chip.centerY() - (cp.ascent() + cp.descent()) / 2f, cp)
+                    chipHits.add(chip to i)
+                    x += cw + 8f * s
+                }
+                UiKit.pad(c, UiKit.shoulderGlyph(false), box.r - 76f * s, cy, 40f * s)
+                UiKit.pad(c, UiKit.shoulderGlyph(true), box.r - 28f * s, cy, 40f * s)
+            }
+            // the hint line: the room's note at the left, B (and L / R with tabs) at the right
+            val fy = box.b - SinglePod.FOOT_H * s / 2f
+            head?.note?.let { n ->
+                val np = UiKit.bodyPaint(SingleType.SMALL * s, if (head.noteOk) Theme.ok else Theme.warn)
+                c.drawText(CastFx.fit(Tr.t(n), box.w * 0.5f) { np.measureText(it) }, x0, fy - (np.ascent() + np.descent()) / 2f, np)
+            }
+            podHints(c, box.r - 20f * s, fy, s, SinglePod.hints(head, fight))
+        }
+        c.restoreToCount(save)
+    }
+
+    /** the pod's hint line at the type scale's SMALL, right-aligned at [right] (SinglePod.hints' glyph names drawn as the player's set) */
+    private fun podHints(c: Canvas, right: Float, cy: Float, s: Float, pairs: List<Pair<String, String>>) {
+        val tp = UiKit.bodyPaint(SingleType.SMALL * s, Theme.text)
+        var x = right
+        for ((g, word) in pairs.reversed()) {
+            val t = Tr.t(word)
+            if (t.isNotEmpty()) { x -= tp.measureText(t); c.drawText(t, x, cy - (tp.ascent() + tp.descent()) / 2f, tp); x -= 24f * s }
+            val glyph = when (g) { "B" -> UiKit.backGlyph(); "L" -> UiKit.shoulderGlyph(false); "R" -> UiKit.shoulderGlyph(true); else -> g }
+            UiKit.pad(c, glyph, x, cy, 36f * s)
+            x -= 18f * s + 24f * s
+        }
+    }
+
+    /** the pod's tab chip under ([x], [y]), or -1 */
+    fun podChipAt(x: Float, y: Float): Int = chipHits.firstOrNull { it.first.contains(x, y) }?.second ?: -1
 
     private fun drawEdges(c: Canvas) {
         if (!fightNow()) return
@@ -411,7 +509,8 @@ class SingleMenuView(ctx: Context) {
             }
             Phase.ROOM -> {
                 val r0 = room
-                if (r0 != null && SingleMenu.tabsHint(r0))
+                if (r0 != null && SinglePod.roomPod(r0, SingleVision.on)) { /* the pod's own hint line says B and the tabs */ }
+                else if (r0 != null && SingleMenu.tabsHint(r0))
                     UiKit.hints(c, right, y, UiKit.backGlyph() to (if (fight) "Game" else "Back"), UiKit.shoulderGlyph(false) to "",
                         UiKit.shoulderGlyph(true) to "Tabs")
                 else UiKit.hints(c, right, y, UiKit.backGlyph() to (if (fight) "Game" else "Back"))
@@ -472,7 +571,12 @@ class SingleMenuView(ctx: Context) {
         override fun onDraw(c: Canvas) { if (phase == Phase.ROOM || stageFrom != null) drawStage(c) }
         /** a finger on the stage's frame (beside a fallback room's page) is the stage's, never the dim's (which would close the menu) */
         @Suppress("ClickableViewAccessibility")
-        override fun onTouchEvent(e: MotionEvent): Boolean = phase == Phase.ROOM && stageBox().contains(e.x, e.y)
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            if (phase != Phase.ROOM || !stageBox().contains(e.x, e.y)) return false
+            val r = room
+            if (e.actionMasked == MotionEvent.ACTION_UP && r != null) podChipAt(e.x, e.y).takeIf { it >= 0 }?.let { i -> onPodTab?.invoke(r, i) }
+            return true
+        }
     }
 
     private inner class Front(ctx: Context) : View(ctx) {
