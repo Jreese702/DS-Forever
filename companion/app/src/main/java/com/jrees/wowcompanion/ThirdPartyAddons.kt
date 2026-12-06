@@ -300,13 +300,13 @@ object ThirdPartyAddons {
      * professions, and its LevelSmith_DSForever bridge, which feeds the Professions room's guide card (its `lsguide` document). One
      * package with both folders, LevelSmith-DSForever-<version>.zip, from its own GitHub releases (GitHub's size and digest); never
      * inside our APK. Optional and OFF until the player's Install. What DS Forever reads from it (the bridge's "lsguide" document type)
-     * is checked in every package before it goes in. Its tags are the plain version ("0.9.4").
+     * is checked in every package before it goes in. Its tags are the plain version ("1.4.0").
      */
     val LEVELSMITH = Addon(
         id = "levelsmith", title = "LevelSmith",
         what = "Step-by-step profession leveling, 1 to 300; its guide card shows in the Professions room",
-        by = "Pythagorean", license = "All rights reserved", repo = "tsnider92/LevelSmith", version = "0.9.7",
-        core = Pkg("0.9.7", "LevelSmith-DSForever-0.9.7.zip", 79_295L, "a7b8b38bcb5ff49d513f8d0a2b04c9cd953f2274bc6e85e0b40864f33458302d",
+        by = "Pythagorean", license = "All rights reserved", repo = "tsnider92/LevelSmith", version = "1.4.0",
+        core = Pkg("1.4.0", "LevelSmith-DSForever-1.4.0.zip", 107_845L, "138753133eb83902c820a8b1107ad8676755d9d8a5a3d466d7989d1fe69f2a47",
             listOf("LevelSmith", "LevelSmith_DSForever"), follow = follow("", "LevelSmith-DSForever-")),
         space = Regex("""LevelSmith(_DSForever)?"""), scan = listOf("LevelSmith_DSForever"), needs = quoted("lsguide"))
 
