@@ -20,6 +20,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -202,14 +203,18 @@ class SingleRound2ShotsTest {
 
         // ---- D-pad Left: the chat sheet (the docks lay it; its chips, L / R step them: Guild here)
         assertEquals("the sheet look", "chat", SingleLook.of(SingleLook.In(sheet = "chat", homeSub = true), vision = true).sheet)
-        assertEquals(SingleVision.DIM_MENU, SingleLook.of(SingleLook.In(sheet = "chat"), vision = true).dim, 0f)
+        assertEquals("the pod frame's light dim (G1)", SinglePod.DIM, SingleLook.of(SingleLook.In(sheet = "chat"), vision = true).dim, 0f)
         assertNull("not over the pause wheel", SingleLook.of(SingleLook.In(sheet = "chat", pause = true), vision = true).sheet)
         s.home.sheetChip = 1
         s.play(Arr.OUT, castOpen = false, rowAsk = null, sheet = "chat"); s.settle(30)
         assertEquals(SingleVision.R2_CHAT_SHEET, s.docks.boxNow(Piece.CHAT))
         assertEquals(SingleVision.R2_CHAT_HEAD, s.docks.boxNow(Piece.SHEET))
-        assertNull("the map gone under the chat sheet", s.docks.boxNow(Piece.MAP))
-        assertNull("the cluster gone under the chat sheet", s.docks.boxNow(Piece.CAST))
+        // the pod frame (G4): only the docks the chat pod covers step back; the minimap and the cluster stay live
+        assertNotNull("the map stays live beside the chat pod", s.docks.boxNow(Piece.MAP))
+        assertNotNull("the cluster stays live beside the chat pod", s.docks.boxNow(Piece.CAST))
+        assertFalse(Piece.MAP in s.docks.podStep); assertFalse(Piece.CAST in s.docks.podStep)
+        for (k in s.docks.podStep) assertTrue("$k is under the pod", s.docks.boxNow(k)!!.let { b ->
+            b.hits(SingleVision.R2_CHAT_SHEET) || b.hits(SingleVision.R2_CHAT_HEAD) })
         docks(s, "sheet_chat")
         s.home.sheetChip = 0
         // ---- D-pad Right: Home's map module open = the map sheet

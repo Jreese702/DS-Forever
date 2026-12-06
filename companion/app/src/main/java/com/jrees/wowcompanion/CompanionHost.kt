@@ -1049,7 +1049,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // (chat's whisperTo)
         socialView = SocialView(this).apply {
             onLeave = { roomLeft(Room.SOCIAL) }
-            onWhisper = { name -> show(Room.CHAT); chatView.whisperTo(name) }
+            onWhisper = { name -> showChatRoom(); chatView.whisperTo(name) }
             canWhisper = { ChatNames.canWhisper(it) }
         }
         // the Group Finder room (groupfinder session). B that leaves it goes HOME (user ruling 2026-09-28 23:12); Send Message
@@ -1057,7 +1057,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // Finder, like the game"), so there is no door to another room
         groupFinderView = GroupFinderView(this).apply {
             onLeave = { roomLeft(Room.GROUPFINDER) }
-            onWhisper = { name -> show(Room.CHAT); chatView.whisperTo(name) }
+            onWhisper = { name -> showChatRoom(); chatView.whisperTo(name) }
             canWhisper = { ChatNames.canWhisper(it) }
         }
         // NO DOORS between the Spellbook and Talents (the user 2026-09-30: "remove the buttons for the spells and talents in those rooms"):
@@ -1479,7 +1479,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         homeView.onEditPress = { key, k -> BottomTiles.press("", key, k, BottomTiles.Env(lastDpad, GameUi.character)) { on -> dpadSet(on) } }
         // (edit tabs, the review: each tab's Edit slots opens that situation's bar - In combat's, Party mode's, else WoW Defaults')
         homeView.onEditSlots = { t -> controllerView.openOnCastBar(t.bar); pickRoom(Room.CONTROLLER) }
-        homeView.onEditFilters = { show(Room.CHAT); chatView.post { chatView.openFilters() } }
+        homeView.onEditFilters = { showChatRoom(); chatView.post { chatView.openFilters() } }
         // 1518 (the autosave): the add-on hears the record's D-pad sides and fight bar only once edit mode is not live (Done, Discard,
         // a fight, another room); while it is, the pictures preview the draft
         homeView.onEditLive = { on ->
@@ -2101,8 +2101,20 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         ends.end()
     }
 
+    /** the Chat room itself, never its pod (a whisper, Edit filters: they type into the room's own box) */
+    private var chatKeepRoom = false
+    private fun showChatRoom() { chatKeepRoom = true; try { show(Room.CHAT) } finally { chatKeepRoom = false } }
+
     /** [adopt] (BottomSync's rebuild, Q3): the game still holds the controller for [r] with its window open - shown with no entry tap */
     private fun show(r: Room, byB: Boolean = false, motion0: Boolean = true, adopt: Boolean = false) {
+        // THE POD FRAME (SinglePod, rollout step 1): in single screen mode the Chat room IS the chat sheet - Home under it, the sheet up.
+        // A whisper and Edit filters ([showChatRoom]) still open the room (the game's chat box cannot be typed into with a "/")
+        if (r == Room.CHAT && room != Room.CHAT && SinglePod.chatToSheet(single != null, SingleVision.round2, chatKeepRoom)) {
+            if (room != Room.HOME) show(Room.HOME, motion0 = motion0)
+            Log.i("WCHOME", "one screen: the Chat room -> the chat sheet (its pod)")
+            chatSheetSet(true, "the Chat room")
+            return
+        }
         MemWatch.room = r.name.lowercase()                                // WCMEM: what is on show
         if (!adopt) restoreRoom = null                                    // BottomSync: a pick meanwhile wins over the restore
         // the 1536 DS menu: a room on the stage is pictured as it leaves (it folds into its disc / slides out); the rooms' own open /
@@ -2422,7 +2434,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 is PlayerMenu.Do.Run -> {
                     menuRun(d)
                     // q49 ap = "whisper": the Chat room, replying to the member (as Social's Whisper opens it)
-                    if (d.app == "whisper" && menu.tell.isNotEmpty()) { val n = menu.tell; ui.post { show(Room.CHAT); chatView.whisperTo(n) } }
+                    if (d.app == "whisper" && menu.tell.isNotEmpty()) { val n = menu.tell; ui.post { showChatRoom(); chatView.whisperTo(n) } }
                 }
                 is PlayerMenu.Do.Secure -> TapBridge.taps(this, questsPad, listOf((if (d.row == "party") PartyModel.live.cfg?.pad?.row ?: "party" else d.row) to d.col)) { }
                 is PlayerMenu.Do.Refused -> Log.i("WCHOME", "party menu: ${d.why}")
@@ -2456,7 +2468,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         when (d) {
             is PlayerMenu.Do.Run -> {
                 menuRun(d)
-                if (d.app == "whisper" && name.isNotEmpty()) ui.post { show(Room.CHAT); chatView.whisperTo(name) }
+                if (d.app == "whisper" && name.isNotEmpty()) ui.post { showChatRoom(); chatView.whisperTo(name) }
             }
             is PlayerMenu.Do.Secure -> TapBridge.taps(this, questsPad, listOf(d.row to d.col)) { w -> Log.i("WCHOME", "target radial: cell not sent: $w") }
             is PlayerMenu.Do.Refused -> Log.i("WCHOME", "target radial: ${d.why}")
@@ -2476,7 +2488,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             when (d) {
                 is PlayerMenu.Do.Run -> {
                     menuRun(d)
-                    if (d.app == "whisper" && who.isNotEmpty()) ui.post { show(Room.CHAT); chatView.whisperTo(who) }
+                    if (d.app == "whisper" && who.isNotEmpty()) ui.post { showChatRoom(); chatView.whisperTo(who) }
                 }
                 is PlayerMenu.Do.Secure -> TapBridge.taps(this, questsPad, listOf((if (d.row == "party") PartyModel.live.cfg?.pad?.row ?: "party" else d.row) to d.col)) { }
                 is PlayerMenu.Do.Refused -> Log.i("WCHOME", "party wheel: ${d.why}")
@@ -2650,7 +2662,16 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
      * Settings the guest "settings"; Bags `bmvq` 29 / 30; the Spellbook `spells` 0 / 1 and its Talents `talents` open / close (one guest,
      * two pages); Character the two fixed cells of its `aurapick` row (its `grid` part).
      */
-    private fun pickRoom(r: Room) { if (single != null && r != Room.HOME) menuLastRoom = r; show(r) }
+    private fun pickRoom(r: Room) {
+        // THE POD FRAME (SinglePod, G3): in a fight only Bags, the Spellbook and Character open; the rest are refused with a hint
+        if (podFightNo(r)) { single?.hint(SinglePod.FIGHT_NO, 2500L); Log.i("WCHOME", "one screen: ${r.name} refused (a fight)"); return }
+        if (single != null && r != Room.HOME) menuLastRoom = r
+        show(r)
+    }
+
+    /** G3: single screen mode's vision, a fight, and [r] is not a fight room */
+    private fun podFightNo(r: Room): Boolean =
+        single != null && SingleVision.on && !SinglePod.opensInFight(r, homeView.inFight() || lastBook?.combat == true)
 
     // ===== SINGLE: CORE =====
     // SINGLE SCREEN MODE (the user, 2026-11-25: "a single screen mode where the game shifts to the top screen when a button is pushed. We
@@ -3085,7 +3106,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         (if (SingleVision.on) p.btnR else p.row)?.let { b -> menuLastRow = SingleMenu.Box(b.l.toFloat(), b.t.toFloat(), b.r.toFloat(), b.b.toFloat()) }
         // the fight's rolls in the map's place, LB's party picture over the party list (NPC's strip, SingleLook rows 9 / 10)
         val l = playLook
-        val hide = SinglePlayLayout.hidden(l?.strip, l?.frame == SingleLook.Frame.FULL, laid.chat, laid.map, laid.quest)
+        // a pod's sheet (the chat sheet) is FULL for its dim only: the docks it does not cover stay live (SinglePod, G4)
+        val hide = SinglePlayLayout.hidden(l?.strip, l?.frame == SingleLook.Frame.FULL && !SinglePod.sheetIsPod(l?.sheet), laid.chat, laid.map, laid.quest)
         val before = d.plan?.arr
         d.arrange(p, animate && before != null, hide, sheet = l?.sheet)
         if (before != null && before != p.arr) Log.i("WCHOME", "one screen: the docks ${if (p.arr == SinglePlayLayout.Arr.IN) "into the fight" else "out of the fight"} " +
@@ -3787,7 +3809,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // the ONE decision (SetupBridge.roomTriggers): the launcher held this press back from the game exactly while it is set
         menuTriggersSync()
         if (!SetupBridge.roomTriggers) return
-        val next = SingleMenu.step(SingleMenu.order(strip.order), room, if (right) 1 else -1) ?: return
+        // G3: in a fight the step skips the rooms that do not open then (SinglePod.step)
+        val fight = SingleVision.on && (homeView.inFight() || lastBook?.combat == true)
+        val next = SinglePod.step(SingleMenu.order(strip.order), room, if (right) 1 else -1, fight) ?: return
         Log.i("WCHOME", "one screen: ${if (right) "ZR" else "ZL"} in ${room.name} -> ${next.name}")
         pickRoom(next)
     }

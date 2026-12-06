@@ -1,0 +1,92 @@
+package com.jrees.wowcompanion
+
+import com.jrees.wowcompanion.SinglePlayLayout.Box
+import com.jrees.wowcompanion.SinglePlayLayout.Piece
+
+/**
+ * SINGLE SCREEN MODE: THE POD FRAME (the rooms study, int/1602; the user on Q1: "I dont want the single scree things to take up the full
+ * screen. I want it all recreated for what makes sense in a single screen"). Every room becomes a POD: a compact, see-through surface on
+ * one side or edge of the top screen, the game visible round it. His answers (2026-12-06):
+ *  - G1: the game behind a pod gets a light dim, [DIM] (0.12);
+ *  - G2: the side is per room, by content: lists and pages left (Quests, Controller, Macros, Chat), action rooms right ([SPECS]);
+ *  - G3: in a fight only Bags, Spellbook and Character open ([opensInFight]); the rest are refused (the swirl is red then);
+ *  - G4: only the docks a pod covers step back ([covered], to [STEP_A]); the rest stay live and take touch.
+ *
+ * Rollout step 1: the frame and CHAT, the first pod (the Chat room IS the chat sheet: [LIVE]). Every other room stays on today's stage
+ * until its own pass lands; its [Spec] here is the study's box, refined at that pass. Single screen mode only: nothing here is read with
+ * two screens. Pure (no android.*): SinglePodTest.
+ */
+object SinglePod {
+    /** G1: the game's dim behind a pod */
+    const val DIM = 0.12f
+    /** G4: a covered dock's alpha (the vision's step back behind a room) */
+    const val STEP_A = 0.18f
+
+    /** where a pod stands (G2) */
+    enum class Side { LEFT, RIGHT, CORNER, BOTTOM_RIGHT, EDGES }
+
+    /** a room's pod: its side and its boxes on the 1920 x 1080 base (the pod, then its card / tooltip when it has one) */
+    data class Spec(val room: Room, val side: Side, val boxes: List<Box>)
+
+    private val RIGHT_POD = Box(1344, 16, 1904, 900)
+
+    /** every room's pod (the study's frames; R1-R6 all "A") */
+    val SPECS: Map<Room, Spec> = listOf(
+        Spec(Room.CHAT, Side.LEFT, listOf(SingleVision.R2_CHAT_HEAD.union(SingleVision.R2_CHAT_SHEET))),
+        Spec(Room.QUESTS, Side.LEFT, listOf(Box(16, 16, 576, 760), Box(592, 76, 1032, 470))),
+        Spec(Room.CONTROLLER, Side.LEFT, listOf(Box(16, 16, 640, 900))),
+        Spec(Room.MACROS, Side.LEFT, listOf(Box(16, 16, 576, 760))),
+        Spec(Room.MAP, Side.CORNER, listOf(Box(1040, 16, 1904, 640))),
+        Spec(Room.TALENTS, Side.RIGHT, listOf(RIGHT_POD)),
+        Spec(Room.PROFESSIONS, Side.RIGHT, listOf(RIGHT_POD)),
+        Spec(Room.GROUPFINDER, Side.RIGHT, listOf(RIGHT_POD)),
+        Spec(Room.SOCIAL, Side.RIGHT, listOf(RIGHT_POD)),
+        Spec(Room.SETTINGS, Side.RIGHT, listOf(RIGHT_POD)),
+        Spec(Room.CALENDAR, Side.RIGHT, listOf(RIGHT_POD)),
+        Spec(Room.SPELLBOOK, Side.RIGHT, listOf(RIGHT_POD)),
+        Spec(Room.BAGS, Side.BOTTOM_RIGHT, listOf(Box(1272, 420, 1904, 960), Box(760, 520, 1256, 820))),
+        Spec(Room.CHARACTER, Side.EDGES, listOf(Box(24, 96, 104, 1000), Box(1816, 96, 1896, 1000), Box(660, 780, 1260, 1000))),
+    ).associateBy { it.room }
+
+    /** the rooms built as pods so far (step 1: Chat); the rest stay on today's stage */
+    val LIVE: Set<Room> = setOf(Room.CHAT)
+
+    /** G3: the rooms that open in a fight */
+    val FIGHT: Set<Room> = setOf(Room.BAGS, Room.SPELLBOOK, Room.CHARACTER)
+
+    /** G3: [r] may open now ([fight]: the player is in one); Home always (B goes Home) */
+    fun opensInFight(r: Room, fight: Boolean): Boolean = !fight || r == Room.HOME || r in FIGHT
+
+    /** the hint a refused room shows */
+    const val FIGHT_NO = SingleScreen.NOT_FIGHT
+
+    /** ZL / ZR (SingleMenu.step) in a fight: the next room that opens, skipping the refused ones (null = none that way) */
+    fun step(order: List<Room>, r: Room, dir: Int, fight: Boolean): Room? {
+        var at = r
+        while (true) {
+            val n = SingleMenu.step(order, at, dir) ?: return null
+            if (opensInFight(n, fight)) return n
+            at = n
+        }
+    }
+
+    /** the Chat room routes to the chat sheet (single screen mode's round 2 on; a whisper and Edit filters keep the room: the game's
+     *  chat box cannot be typed into with a "/") */
+    fun chatToSheet(single: Boolean, round2: Boolean, keepRoom: Boolean): Boolean = single && round2 && !keepRoom
+
+    /** a docks sheet of [kind] that is a pod (the chat sheet: G4's rule, not "every dock goes") */
+    fun sheetIsPod(kind: String?): Boolean = kind == "chat"
+
+    /** a pod's own pieces (never stepped back) */
+    fun own(kind: String): Set<Piece> = setOf(if (kind == "map") Piece.MAP else Piece.CHAT, Piece.SHEET, Piece.TALK)
+
+    /** G4: the docks the pod's [pod] boxes cover (the rest stay live); [own] never */
+    fun covered(pod: List<Box>, docks: Map<Piece, Box?>, own: Set<Piece>): Set<Piece> =
+        docks.filter { (k, b) -> b != null && k !in own && pod.any { it.hits(b) } }.keys
+
+    /** the chat pod's covered docks in plan [p] (its grown chat and the chips' head, as SinglePlayLayout.sheet lays them) */
+    fun coveredBy(kind: String, p: SinglePlayLayout.Plan): Set<Piece> {
+        if (!sheetIsPod(kind)) return emptySet()
+        return covered(listOfNotNull(p.chat, p.sheet), p.boxes(), own(kind))
+    }
+}

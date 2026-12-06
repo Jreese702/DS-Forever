@@ -66,6 +66,9 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
     private var laidDoc: SingleLayout.Doc? = null
     /** pieces kept off whatever the plan says (the LB picture over the party list, the fight's rolls at the map's place) */
     private var off: Set<Piece> = emptySet()
+    /** THE POD FRAME (SinglePod, G4): the docks a pod covers - they stay where they stand, stepped back (SinglePod.STEP_A), no touch;
+     *  the rest stay live. Empty with no pod up */
+    var podStep: Set<Piece> = emptySet(); private set
     /** the docks are up (PLAY) */
     var up = false; private set
     /** the windows' updates so far (the tests: two a piece a fight edge) */
@@ -102,15 +105,18 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
         val laid0 = SingleLayout.apply(rule, shell.screenW, shell.screenH, tab = tab)
         // round 2's sheets (D-pad Left / Right): the chat or the map grown over the layout's own place, the rest gone
         val p = sheet?.let { SinglePlayLayout.sheet(laid0, it, shell.screenW, shell.screenH) } ?: laid0
+        // a pod's sheet (the chat sheet: SinglePod, G4) keeps every other dock, stepping back only the ones it covers; the map sheet still
+        // leaves every other dock out
         val hide = hide0 + SingleLayout.hiddenDocks(tab) - (if (sheet != null) setOf(if (sheet == "map") Piece.MAP else Piece.CHAT) else emptySet()) +
-            (sheet?.let { SinglePlayLayout.sheetHides(it) } ?: emptySet())
+            (sheet?.let { if (SinglePod.sheetIsPod(it)) emptySet() else SinglePlayLayout.sheetHides(it) } ?: emptySet())
+        val step = sheet?.let { SinglePod.coveredBy(it, p) }?.minus(hide) ?: emptySet()
         sheetView.kind = sheet
         val d = SingleLayout.doc()
         if (d !== laidDoc) { laidDoc = d; for (k in LAID) (slot(k) as? ViewGroup)?.let { g -> for (i in 0 until g.childCount) g.getChildAt(i).invalidate() } }
-        if (p == plan && hide == off) return                              // (the tick asks every 100 ms: a glide under way goes on)
+        if (p == plan && hide == off && step == podStep) return           // (the tick asks every 100 ms: a glide under way goes on)
         val to = p.boxes().mapValues { (k, b) -> if (k in hide) null else b }
         val from = HashMap(now)
-        plan = p; off = hide
+        plan = p; off = hide; podStep = step
         anim?.cancel(); anim = null
         val steps = SinglePlayLayout.steps(from, to, p.arr)
         if (!animate || steps.isEmpty()) {
@@ -149,7 +155,8 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
     private fun frame(k: Piece, a: Box?, b: Box?, f: Float) {
         val box = SinglePlayLayout.at(a, b, f) ?: return
         val v = slot(k)
-        v.alpha = when { a == null -> f; b == null -> 1f - f; else -> 1f }
+        val whole = aOf(k)
+        v.alpha = when { a == null -> f * whole; b == null -> (1f - f) * whole; else -> whole }
         if (k == Piece.ROW) row.scale = SingleLayout.rowScale(box)
         now[k] = box
         win[k]?.let { w -> (v as? Slot)?.box(box.shift(-w.l, -w.t)) }
@@ -159,11 +166,14 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
     private fun land(k: Piece, b: Box?) {
         now[k] = b
         val v = slot(k)
-        v.alpha = 1f
+        v.alpha = aOf(k)
         if (k == Piece.ROW && b != null) row.scale = SingleLayout.rowScale(b)
         place(k, b)
         if (b != null) (v as? Slot)?.box(Box(0, 0, b.w, b.h))
     }
+
+    /** [k]'s alpha at rest: whole, or stepped back under a pod (G4) */
+    private fun aOf(k: Piece): Float = if (k in podStep) SinglePod.STEP_A else 1f
 
     private fun place(k: Piece, b: Box?) {
         val s = sub(k)
@@ -171,7 +181,7 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
         if (win[k] != b) { s.place(b.l, b.t, b.r, b.b); places++ }
         val was = win[k]
         win[k] = b
-        s.touchable(true)
+        s.touchable(k !in podStep)                                        // a dock a pod covers takes no touch (G4)
         if (was == null) s.shown(true)
         // a box inside the window relative to the window's origin (the glide lays it every frame)
         now[k]?.let { n -> (slot(k) as? Slot)?.box(n.shift(-b.l, -b.t)) }

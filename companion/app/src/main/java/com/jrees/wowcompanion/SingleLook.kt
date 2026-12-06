@@ -102,7 +102,8 @@ object SingleLook {
         val s = i.sheet ?: return null
         if (!vision || i.room != HOME || i.launchCover || i.startPages || i.report || i.npc || i.dialog || i.spells || i.waiting || i.pause ||
             i.menuRow || i.menuDrop || i.glanceHub || i.quick || i.classWheel || i.tool >= 0 || i.layoutEdit) return null
-        return Look(Frame.FULL, SingleVision.DIM_MENU, false, Root.GONE, docks = true, sheet = s)
+        // the pod frame (SinglePod, G1): the chat sheet is the Chat room's pod - the game behind it at the light 0.12
+        return Look(Frame.FULL, if (SinglePod.sheetIsPod(s)) SinglePod.DIM else SingleVision.DIM_MENU, false, Root.GONE, docks = true, sheet = s)
     }
 
     fun of(i: In): Look {
