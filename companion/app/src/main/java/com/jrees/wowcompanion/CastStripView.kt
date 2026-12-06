@@ -209,7 +209,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
         val (al, ar) = if (splitHalf != 0) 0f to 0f else CastStripModel.arrows(side, w, o)
         if (al > 0f) edge(c, true, al, w, h)
         if (ar > 0f) edge(c, false, ar, w, h)
-        if (sweeping || now < pressedUntil || flinging) postInvalidateDelayed(FRAME_MS)
+        if (sweeping || now < pressedUntil || flinging) redrawIn(FRAME_MS)
     }
 
     /** the slots in view at scroll [o]; true = a cooldown sweep runs on one of them */

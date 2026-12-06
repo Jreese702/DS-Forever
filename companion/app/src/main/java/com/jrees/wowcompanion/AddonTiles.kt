@@ -412,7 +412,7 @@ class AddonTiles(context: Context, private val host: SettingsView) : View(contex
         if (band != null && open >= 0) drawBand(c, l.grid.band!!, band, l.grid.tiles[open], l.slots[open], l)
         // a download moves: its % and the band's line follow; an armed Uninstall disarms visibly
         if (busy || selected?.let { s -> l.slots.firstOrNull { it.id == s } }?.let { a -> a.modules.any {
-                ThirdPartyAddons.status(a, it.id).kind == ThirdPartyAddons.Kind.DOWNLOADING } } == true) postInvalidateDelayed(1000)
+                ThirdPartyAddons.status(a, it.id).kind == ThirdPartyAddons.Kind.DOWNLOADING } } == true) redrawIn(1000)
     }
 
     /** the well: the world's colour, the picture, the dim while not installed, the dark edge */

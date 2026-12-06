@@ -92,7 +92,7 @@ object NetStall {
     @Volatile var longest = 0; private set
     @Volatile private var ctx: Context? = null
     private val tracker = Tracker { snapshotNow() }
-    private val worker: android.os.Handler by lazy { android.os.Handler(android.os.HandlerThread("WCNET").also { it.start() }.looper) }
+    private val worker: android.os.Handler by lazy { android.os.Handler(android.os.HandlerThread("WCNET", android.os.Process.THREAD_PRIORITY_BACKGROUND).also { it.start() }.looper) }
     private fun onWorker(r: () -> Unit) { runCatching { worker.post { runCatching(r) } } }
 
     /** one second of the game's traffic ([NativeLogin.onTraffic]'s main-thread part): handed to this object's own thread */

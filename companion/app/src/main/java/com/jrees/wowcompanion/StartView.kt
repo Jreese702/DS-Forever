@@ -120,7 +120,7 @@ class StartView(context: Context) : View(context) {
         // with a document backlog decoding icons, hung the app (Map's ANR on integ-b40 + mapset; UI Art's measure). 30 fps is plenty
         if (!bare) {
             LoadingScene.draw(c, area, top = false)
-            postInvalidateDelayed(FRAME_MS)
+            redrawIn(FRAME_MS)
         } else {
             // the strip fits the row: a change of what it shows asks the host for the new height (posted: no window change mid-draw)
             val need = bareNeed()

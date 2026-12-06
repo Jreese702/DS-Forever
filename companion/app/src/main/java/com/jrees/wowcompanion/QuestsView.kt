@@ -966,7 +966,7 @@ class QuestsView(
             psPane.draw(c, w, h, bodyTop, PolestarPane.Frame(psMenu.book, psCur, psMenu.rows(), psMenu.picks(), fight(), held && cursor.shown && !onTabs,
                 pressed, waiting = false, quiet = onTabs))
             for ((g, key) in psPane.glyphHits) glyphHits[g] = key
-            if (isShown) postInvalidateDelayed(REFRESH_MS)
+            if (isShown) redrawIn(REFRESH_MS)
             return
         }
         // beautify (the user, 2026-11-17: "the background on some of the OLED themes look lifeless ... I do really like having the
@@ -990,7 +990,7 @@ class QuestsView(
         drawDetail(c, splitX + 1f, bodyTop, w, h, now)
 
         // keep distances and bearings current while the room is on screen
-        if (isShown) postInvalidateDelayed(REFRESH_MS)
+        if (isShown) redrawIn(REFRESH_MS)
     }
 
     /** pg1: the header as the tab row - [Quests n / max] [Polestar] - the room's note at the right; the cursor's gold arrows on the
@@ -1153,7 +1153,7 @@ class QuestsView(
             UiKit.questItemButton(c, RectF(tw - ITEM_SZ, 2f, tw.toFloat(), 2f + ITEM_SZ), qItem)
             val ox = x0 + pad; val oy = y0 + 18f - detailScroll
             if (oy + 2f + ITEM_SZ > y0) itemHit = RectF(ox + tw - ITEM_SZ - 10f, oy - 8f, ox + tw + 10f, oy + ITEM_SZ + 12f)
-            if (QuestItem.Cd.left(qItem.id) > 0.0) postInvalidateDelayed(250L)
+            if (QuestItem.Cd.left(qItem.id) > 0.0) redrawIn(250L)
         }
         tl.draw(c); y += max(tl.height.toFloat(), if (qItem != null) ITEM_SZ + 4f else 0f) + 8f
 

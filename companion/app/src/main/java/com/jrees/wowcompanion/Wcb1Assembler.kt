@@ -52,13 +52,15 @@ class Wcb1Assembler(
         // The client is a Windows app (under Wine on the Thor, natively on the PC), so General.log uses CRLF. Splitting on '\n'
         // leaves a '\r' on the tail of every line -- invisible, and it lands exactly at each fragment boundary, corrupting the
         // reassembled JSON there. Strip it.
-        val raw = rawIn.trimEnd('\r', '\n')
         linesSeen++
-        val i = raw.indexOf(MAGIC)
+        // fix/app-contention: the magic and the padding are looked for in the line as it came - no copy of a chatter or padding line
+        // (the add-on's flush padding, many times a second)
+        val i = rawIn.indexOf(MAGIC)
         if (i < 0) return                          // engine chatter, ignore
         magicLines++
+        if (rawIn.startsWith("pad|", i + MAGIC.length)) return        // flush padding
+        val raw = rawIn.trimEnd('\r', '\n')
         val body = raw.substring(i + MAGIC.length) // "<seq>|<part>/<n>|<payload>"
-        if (body.startsWith("pad|")) return        // flush padding
 
         val p1 = body.indexOf('|'); if (p1 < 0) return
         val seq = body.substring(0, p1).toIntOrNull() ?: return

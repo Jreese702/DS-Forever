@@ -79,6 +79,8 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     private val pace: FramePace.Gate? = FramePace.gate(this) { vsyncFrame() }
     private fun vsyncFrame() = super.postInvalidateOnAnimation()
     override fun postInvalidateOnAnimation() { pace?.frame() ?: super.postInvalidateOnAnimation() }
+    /** fix/bottom-idle: the lab's split of the bottom screen's frames (BottomFrames: an event's redraw, not an animation's) */
+    override fun invalidate() { BottomFrames.poke("CastView"); super.invalidate(); TopWings.poke() }  // feat/app-wings: the top layer redraws with the band
 
     // =================================================================== model
 
@@ -609,7 +611,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
             UiKit.pad(c, UiKit.backGlyph(), tx + 8f + glyph * 1.5f + 10f, gy, glyph)
         }
         if (layer >= 0) c.restoreToCount(layer)
-        if (p.face.mode == TalkFace.Mode.LISTEN) host?.postInvalidateDelayed(33L)
+        if (p.face.mode == TalkFace.Mode.LISTEN) host?.redrawIn(33L)
     }
 
     private val pTalk by lazy { UiKit.bodyPaint(26f) }
@@ -1519,7 +1521,8 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     private val pathBadgeR = Path()
     private val pathPad = Path()
 
-    private val tick = Runnable { invalidate() }
+    /** the next timed frame (a sweep, a flash): an animation's frame for the lab's split (BottomFrames) */
+    private val tick = Runnable { BottomFrames.ask("CastView"); invalidate() }
     private val staleTick = Runnable { invalidate() }
     private val iconRetry = Runnable { resolveIcons(); invalidate() }
 
@@ -3967,10 +3970,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
      * feat/app-wings: the top layer redraws when the band would ([TopWings.poke]: a new document, a press, a held trigger - every
      * invalidate of this view), so the top screen's pieces show the same state the band does, in the same frame
      */
-    override fun invalidate() {
-        super.invalidate()
-        TopWings.poke()
-    }
+    // (the one invalidate override is at the top of the class: the lab's count, then TopWings.poke)
 
     /** the band's L / R shoulder plate [side] (0 = L): (centre x, centre y, scale of its 39 x 31 unit plate) in view px into [out] */
     private fun plateAt(side: Int, out: FloatArray) {
@@ -5275,7 +5275,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
 
         /** one background thread for every CastView's art decoding (see loadArt) */
         private val ART_EXEC: ExecutorService = Executors.newSingleThreadExecutor { r ->
-            Thread(r, "cast-art").apply { isDaemon = true }
+            Thread({ BgThreads.lower(); r.run() }, "cast-art").apply { isDaemon = true }   // fix/app-contention: background priority (BgThreads), the game and our UI first
         }
 
         /** one art file, decoded, its metal in the theme's ([metal]; ThemePresets.isCastMetal) and ink-measured; ART_EXEC only; null

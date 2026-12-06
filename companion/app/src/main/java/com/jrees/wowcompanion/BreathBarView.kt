@@ -58,7 +58,7 @@ class BreathBarView(context: Context, private val painter: CastView?) : View(con
     /** a redraw asked of the painting view ([host], else this): -1 now, 0 the next frame, else in [ms] */
     private fun again(ms: Long) {
         val v = host ?: this
-        when { ms < 0L -> v.invalidate(); ms == 0L -> v.postInvalidateOnAnimation(); else -> v.postInvalidateDelayed(ms) }
+        when { ms < 0L -> v.invalidate(); ms == 0L -> v.postInvalidateOnAnimation(); else -> v.redrawIn(ms) }
     }
 
     /** the timers to draw at [now] (none while switched off) */
@@ -237,9 +237,9 @@ class BreathEdgeView(context: Context) : View(context) {
         val now = clock()
         if (flashing(now)) {
             SingleMenuView.paintEdges(c, width.toFloat(), height.toFloat(), SingleMenu.edgeAlpha(pulse()), pEdge)
-            postInvalidateDelayed(33L)
+            redrawIn(33L)
         } else if (enabledHere && MirrorTimers.shown(source(), now).isNotEmpty()) {
-            postInvalidateDelayed(250L)                                  // a timer runs: looked at again (the value crosses 25 % by itself)
+            redrawIn(250L)                                  // a timer runs: looked at again (the value crosses 25 % by itself)
         }
     }
 }

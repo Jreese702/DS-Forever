@@ -6186,7 +6186,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             IndoorSchedulerStep.companionGone()
             ui.removeCallbacks(signInTick)
             NativeLogin.onTrafficSample = null
-            MemWatch.gameWalkWanted = { true }                              // #24 (11-23): no host, the walk as before
+            // fix/app-contention: no host = nobody reads the walk's number (the silence check is the host's): the counters only
+            MemWatch.gameWalkWanted = { false }
             SetupBridge.keyboard(false)
             ui.removeCallbacks(rootCheck)
             if (PlayModes.onChanged === sourceChanged) PlayModes.onChanged = null

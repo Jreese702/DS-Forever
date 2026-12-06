@@ -27,6 +27,8 @@ object DiagLog {
     private val lock = Any()
     private val lastSummary = HashMap<String, String>()
     private val lastAt = HashMap<String, Long>()
+    /** fix/app-contention: when each type's summary was last made (outside a recording at most once per [QUIET_MS]) */
+    private val checkedAt = HashMap<String, Long>()
 
     @Volatile var recordUntil = 0L
         private set
@@ -44,7 +46,7 @@ object DiagLog {
 
     fun startRecording(now: Long = System.currentTimeMillis()) {
         recordUntil = now + RECORD_MS
-        synchronized(lock) { lastSummary.clear(); lastAt.clear() }     // the recording starts with every document's state
+        synchronized(lock) { lastSummary.clear(); lastAt.clear(); checkedAt.clear() }     // the recording starts with every document's state
         event("report", "recording started (5 minutes)", now)
         changed()
     }
@@ -74,6 +76,10 @@ object DiagLog {
         val type = msg.optString("type").ifEmpty { "?" }
         if (type in PEOPLE_DOCS) learnNames(msg, 0, type)
         val rec = recording(now)
+        // fix/app-contention (the user, 2026-12-03: "I want a REALLY hard look at stutters in general"): 3 - 10 documents a second on the
+        // main thread, each one's keys sorted and its numbers formatted before the "same as before" test - now outside a recording a
+        // type's summary is made at most once per [QUIET_MS] (the most it was ever written then); a recording still sees every change
+        if (!rec && quietNow(type, now)) return
         val s = summarize(msg, if (rec) 2 else 1)
         synchronized(lock) {
             if (lastSummary[type] == s) return
@@ -81,6 +87,12 @@ object DiagLog {
             lastSummary[type] = s; lastAt[type] = now
         }
         event(if (rec) "doc+" else "doc", "$type $s", now)
+    }
+
+    /** outside a recording: this type's summary was made less than [QUIET_MS] ago (else it is made now) */
+    private fun quietNow(type: String, now: Long): Boolean = synchronized(lock) {
+        val at = checkedAt[type]
+        if (at != null && now - at in 0 until QUIET_MS) true else { checkedAt[type] = now; false }
     }
 
     /**

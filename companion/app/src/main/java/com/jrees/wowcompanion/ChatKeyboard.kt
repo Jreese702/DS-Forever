@@ -254,7 +254,7 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
         c.drawRoundRect(bub, h * 0.14f, h * 0.14f, rim)
         val p = UiKit.bodyPaint(h * 0.52f, Color.WHITE).apply { textAlign = Paint.Align.CENTER }
         c.drawText(Tr.t(popLabel), bub.centerX(), bub.centerY() - (p.ascent() + p.descent()) / 2f, p)
-        if (!popHeld) postInvalidateDelayed(popUpAt - now)
+        if (!popHeld) redrawIn(popUpAt - now)
     }
     /**
      * THE ACCENT PICKER (issue 606's feature): the held key's accented forms in a row of keycaps over it (the key pop-up's look: the
@@ -846,7 +846,7 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
             val r = RectF(left, area.top + i * rowH, area.right, area.top + (i + 1) * rowH)
             val st = modelState(m)
             val busy = st is VoiceModels.State.Downloading || st == VoiceModels.State.Checking
-            if (busy) postInvalidateDelayed(250)
+            if (busy) redrawIn(250)
             UiKit.menuRow(c, r, m.choice, m == s.model, size = 30f)
             if (st != VoiceModels.State.None) {
                 val p = UiKit.bodyPaint(26f, if (st is VoiceModels.State.Failed || st is VoiceModels.State.NoSpace) Theme.unusable else Theme.dim)

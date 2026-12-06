@@ -152,7 +152,7 @@ class BuffsModuleView(context: Context) : View(context) {
                 c.drawText(Tr.t("Buffs"), w / 2f, h / 2f - (p.ascent() + p.descent()) / 2f, p)
             }
         }
-        if (BuffDraw.lastCounting) postInvalidateDelayed(1000L)
+        if (BuffDraw.lastCounting) redrawIn(1000L)
     }
     /** Edit Home is open: an empty module says its name (so it can be found and placed) */
     var editing = false

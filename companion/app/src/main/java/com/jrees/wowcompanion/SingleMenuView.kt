@@ -483,7 +483,7 @@ class SingleMenuView(ctx: Context) {
             drawRow(c)
             drawGhost(c)
             // the live swirl breathes, the edges pulse: drawn again while the menu shows (15 / 30 a second)
-            if (phase != Phase.CLOSED) postInvalidateDelayed(if (SingleMenu.edgeFlash(fightNow(), phase)) 33L else 66L)
+            if (phase != Phase.CLOSED) redrawIn(if (SingleMenu.edgeFlash(fightNow(), phase)) 33L else 66L)
         }
         @Suppress("ClickableViewAccessibility")
         override fun onTouchEvent(e: MotionEvent): Boolean {

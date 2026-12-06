@@ -627,7 +627,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             // (held, warm), and the stand-in (the item's own name and type) only when nothing ever came for it (BagsCursor.TipMemory)
             val live = st.ctl?.optJSONObject("tip")?.takeIf { st.ctlOn }
             val shown = st.tips.pick(key, it.optInt("count", 1), live, name, q, clock()) { fallbackTip(key, it) }
-            if (shown.held) postInvalidateDelayed(HOLD_REDRAW_MS)       // the hold ends by itself: draw again
+            if (shown.held) redrawIn(HOLD_REDRAW_MS)       // the hold ends by itself: draw again
             val (acts, what) = actions(it, bag, slot)
             card(c, cur, shown.name, shown.quality, shown.tip, changesOf(shown.tip, it), acts, what, top, bottom)
             return true
@@ -844,7 +844,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             val key = "bag $bag $slot ${item.optInt("id")}"
             val live = st.ctl?.optJSONObject("tip")?.takeIf { st.ctlOn }
             val shown = st.tips.pick(key, item.optInt("count", 1), live, name, q, clock()) { fallbackTip(key, item) }
-            if (shown.held) postInvalidateDelayed(HOLD_REDRAW_MS)
+            if (shown.held) redrawIn(HOLD_REDRAW_MS)
             val extra: List<UiKit.TipLine> = when (m) {
                 "equipping" -> listOf(UiKit.TipLine("Equipping\u2026", Theme.dim))
                 "bindask" -> listOf(UiKit.TipLine("The game asks: bind it to you?"), UiKit.TipLine("A yes, B no (the game's own question)", Theme.dim))
@@ -1237,7 +1237,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             val barR = RectF(inner.left + 16f, bt + 111f / 2f - 15f, aR.left - 28f, bt + 111f / 2f + 15f)
             castBar?.let { p ->
                 val next = p(c, barR, android.os.SystemClock.elapsedRealtime())
-                if (next == 0L) postInvalidateOnAnimation() else if (next < Long.MAX_VALUE) postInvalidateDelayed(next)
+                if (next == 0L) postInvalidateOnAnimation() else if (next < Long.MAX_VALUE) redrawIn(next)
             }
             // the cursor's item: the Bags tooltip card beside it (its full tooltip, its stat changes at the foot)
             if (cur != null && curE != null && !asking) deTooltip(c, cur, curE.optInt("b", -1), curE.optInt("s", -1), inner.top + 8f, strip.top - 8f)
@@ -1343,7 +1343,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             val key = "bag $bag $slot ${it.optInt("id")}"
             val live = st.ctl?.optJSONObject("tip")?.takeIf { st.ctlOn }
             val shown = st.tips.pick(key, it.optInt("count", 1), live, name, q, clock()) { fallbackTip(key, it) }
-            if (shown.held) postInvalidateDelayed(HOLD_REDRAW_MS)
+            if (shown.held) redrawIn(HOLD_REDRAW_MS)
             card(c, cur, shown.name, shown.quality, shown.tip, changesOf(shown.tip, it), emptyList(), emptyList(), top, bottom)
             stickWanted(cut != null)
         }
@@ -1421,7 +1421,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             val q = if (it.has("quality")) it.optInt("quality") else 1
             val live = st.ctl?.optJSONObject("tip")?.takeIf { st.ctlOn }
             val shown = st.tips.pick(key, it.optInt("count", 1), live, name, q, clock()) { fallbackTip(key, it) }
-            if (shown.held) postInvalidateDelayed(HOLD_REDRAW_MS)
+            if (shown.held) redrawIn(HOLD_REDRAW_MS)
             val lines = shown.tip.optJSONArray("lines")
             val first = lines?.optJSONObject(0)
             val body = TipStack.lines(lines, first != null && first.optString("t") == shown.name)
@@ -2564,7 +2564,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             fonts()
             tiles.clear()
             // r20: a cooldown counting on a slot: the seconds move (a redraw a few times a second while any runs; nothing ticks otherwise)
-            if (ItemCd.anyRunning()) postInvalidateDelayed(250L)
+            if (ItemCd.anyRunning()) redrawIn(250L)
             val cur = st.ctlCur(); val pick = st.ctlPick()
             val inHand = st.ctlEq()?.let { it.optInt("bag", -1) to it.optInt("slot", -1) }     // a bag being equipped
             var curBox: RectF? = null

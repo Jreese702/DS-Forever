@@ -1193,7 +1193,7 @@ class MacrosView(c: Context) : FrameLayout(c), BLeadsHome {
                 pFill.color = Theme.gold
                 c.drawRect(cx, box.top + 18f, cx + 3f, box.bottom - 18f, pFill)
             }
-            if (!dryRun) postInvalidateDelayed(500L)
+            if (!dryRun) redrawIn(500L)
         }
 
         private var downAt: RectF? = null

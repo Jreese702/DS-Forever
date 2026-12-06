@@ -494,7 +494,7 @@ class TargetRadialView(
         val caret = if ((SystemClock.uptimeMillis() / 500L) % 2L == 0L) "|" else " "
         c.drawText(renameText + caret, inn.centerX(), inn.top + 112f, UiKit.bodyPaint(34f, Color.WHITE, shadow = false).apply { textAlign = Paint.Align.CENTER })
         renameLine?.let { c.drawText(Tr.t(it), inn.centerX(), inn.top + 160f, UiKit.bodyPaint(26f, Theme.unusable).apply { textAlign = Paint.Align.CENTER }) }
-        postInvalidateDelayed(500L)
+        redrawIn(500L)
     }
 
     /**
@@ -568,7 +568,7 @@ class TargetRadialView(
         if (renaming) drawRename(c)
         if (moving || t < UiKit.PAUSE_OPEN_MS || line != null) postInvalidateOnAnimation()
         // q62: the autocast shine marches (and a toggle waits for the game's answer): ~30 frames a second
-        else if (UiKit.autoCastLive || PetAuto.waiting(SystemClock.uptimeMillis())) postInvalidateDelayed(33L)
+        else if (UiKit.autoCastLive || PetAuto.waiting(SystemClock.uptimeMillis())) redrawIn(33L)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {

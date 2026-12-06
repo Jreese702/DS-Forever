@@ -481,7 +481,7 @@ class BottomTilesView(context: Context, val group: SettingsTabs.Group, private v
         // the crops: one made per frame, the cursor's first; the open band's picture moves (up to 30 fps) while it shows
         // (a detached room - the renders - draws its crops too: only a hidden view in a window makes none)
         if ((isShown || !isAttachedToWindow) && BottomPictures.pump(context)) postInvalidateOnAnimation()
-        else if (isShown && open >= 0 && BottomTiles.animated(selected!!)) postInvalidateDelayed(FRAME_MS)
+        else if (isShown && open >= 0 && BottomTiles.animated(selected!!)) redrawIn(FRAME_MS)
     }
 
     /** the picture, dimmed when the choice is Off */

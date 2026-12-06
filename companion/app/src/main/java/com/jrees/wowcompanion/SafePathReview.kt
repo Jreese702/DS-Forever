@@ -358,7 +358,7 @@ class SafePathReview(context: Context) : View(context) {
             val r = RectF(width / 2f - w / 2f, height - BOTTOM - 70f, width / 2f + w / 2f, height - BOTTOM - 22f)
             c.drawRoundRect(r, 8f, 8f, pFill)
             c.drawText(Tr.t(n), r.left + 20f, r.bottom - 15f, tp)
-            postInvalidateDelayed(500)
+            redrawIn(500)
         }
     }
 

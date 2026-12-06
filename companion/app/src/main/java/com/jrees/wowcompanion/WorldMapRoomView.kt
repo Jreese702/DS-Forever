@@ -3260,7 +3260,7 @@ class WorldMapRoomView(context: Context) : View(context) {
             val t = ellipsize(tp, Tr.t(n), w * 0.5f - lw)
             c.drawText(t, w - 40f - lw - tp.measureText(t), TOP * 0.62f, tp)
         }
-        postInvalidateDelayed(500L)                          // the keep-alive and the resting step's goals tick with the draws
+        redrawIn(500L)                          // the keep-alive and the resting step's goals tick with the draws
     }
 
     /** the skip choice under the Polestar row (the quest options' look: the kit's menu rows), above it near the bottom */

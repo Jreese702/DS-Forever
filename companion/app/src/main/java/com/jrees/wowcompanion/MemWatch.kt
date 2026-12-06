@@ -89,7 +89,7 @@ object MemWatch {
 
     fun start(ctx: Context? = null) {
         if (thread != null) return
-        val t = HandlerThread("WCMEM").also { it.start() }
+        val t = HandlerThread("WCMEM", android.os.Process.THREAD_PRIORITY_BACKGROUND).also { it.start() }      // fix/app-contention: background priority (BgThreads), the game and our UI first
         thread = t
         val h = Handler(t.looper)
         handler = h
@@ -119,7 +119,7 @@ object MemWatch {
         h.postDelayed(fast, FAST_MS)
         // issue #230 (1.0.28): the beat shared this thread with the line's own work (Debug.getMemoryInfo, the game's /proc walk, the
         // FUSE write), so a slow line could hide a stall. Now its own thread, every [BEAT_MS]; the stall line is written by this one
-        val b = Handler(HandlerThread("WCBEAT").also { it.start() }.looper)
+        val b = Handler(HandlerThread("WCBEAT", android.os.Process.THREAD_PRIORITY_BACKGROUND).also { it.start() }.looper)
         val beatTick = object : Runnable {
             override fun run() {
                 runCatching { checkStall(main, h) }
@@ -924,7 +924,7 @@ full ... total=3456" -> (some, full) in MICROSECONDS since boot (full -1 when
         val now = android.os.SystemClock.uptimeMillis()
         if (now - gameAt >= GAME_EVERY_MS || gameAt == 0L) {
             gameAt = now
-            val walk = runCatching { gameWalkWanted() }.getOrDefault(true)
+            val walk = walkAllowed(runCatching { gameWalkWanted() }.getOrDefault(true), gameInWorldNow())
             runCatching { gameNow(walk); gameReadAt = now; if (walk) gameSample = gameMb to now }
         }
         val mem = runCatching { java.io.File("/proc/meminfo").readLines() }.getOrDefault(emptyList())
@@ -965,13 +965,31 @@ full ... total=3456" -> (some, full) in MICROSECONDS since boot (full -1 when
         return (anon ?: 0L) + (shm ?: 0L)
     }
 
-    /** a relief's note: the game's exact memory (the walk, timed; a [gameSample]): "game pss 3964 MB (13, walk 52 ms)", "" = no game */
+    /**
+     * NEVER THE GAME'S PAGE WALK WHILE IT IS IN THE WORLD (fix/app-contention; the user, 2026-12-03: "I want a REALLY hard look at
+     * stutters in general"). The walk (each process's smaps_rollup) holds the game's memory-map lock for 42 - 161 ms on the Thor, and it
+     * ran at every relief - each loading screen, the 20-minute timed relief - and, with the bottom screen closed, every 30 s (the host's
+     * "no host: the walk as before"). Now with the game in the world on this device ([gameInWorldNow]) the reliefs and the 30 s trend
+     * read the status files' counters ([statusKb], no walk; the add-ons' silence check still gets its walk before the world). Pure
+     */
+    fun walkAllowed(wanted: Boolean, gameInWorld: Boolean): Boolean = wanted && !gameInWorld
+
+    /** the game in the world on this device now (not streaming: then the game is on the PC); the tests' seam */
+    @Volatile internal var gameInWorldNow: () -> Boolean = {
+        runCatching { GameLife.worldNow && LauncherHooks.gameUp() && !PlayGate.streamingNow() }.getOrDefault(false)
+    }
+
+    /** a relief's note: the game's exact memory (the walk, timed; a [gameSample]): "game pss 3964 MB (13, walk 52 ms)"; in the world
+     *  the counters instead ([walkAllowed]): "game rss 3900 MB (13, counters)"; "" = no game */
     private fun gameWalkNote(): String = runCatching {
         val now = SystemClock.uptimeMillis()
         val t0 = now
-        gameNow(true)
+        val walk = walkAllowed(true, gameInWorldNow())
+        gameNow(walk)
         if (gameN == 0) return@runCatching ""
-        gameAt = now; gameSample = gameMb to now; gameReadAt = now
+        gameAt = now; gameReadAt = now
+        if (!walk) return@runCatching "game rss $gameMb MB ($gameN, counters)"
+        gameSample = gameMb to now
         "game pss $gameMb MB ($gameN, walk ${SystemClock.uptimeMillis() - t0} ms)"
     }.getOrDefault("")
 }

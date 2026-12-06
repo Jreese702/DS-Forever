@@ -60,6 +60,8 @@ class HomeView(
     private val pace: FramePace.Gate? = FramePace.gate(this) { vsyncFrame() }
     private fun vsyncFrame() = super.postInvalidateOnAnimation()
     override fun postInvalidateOnAnimation() { pace?.frame() ?: super.postInvalidateOnAnimation() }
+    /** fix/bottom-idle: the lab's split of the bottom screen's frames (BottomFrames: an event's redraw, not an animation's) */
+    override fun invalidate() { BottomFrames.poke("HomeView"); super.invalidate() }
 
     val flow = HomeFlow()
     private val grow = HomeGrow()
@@ -495,7 +497,7 @@ class HomeView(
             // closing (classOpen false while it still shows): the slide-back draws the last radial (the chord is already let go)
             if (lent(castView)) castView.drawClassRadial(c, width.toFloat(), height.toFloat(), closing = !classOpen)
             // q62: a pet spell's autocast shine marches (and a toggle waits for the game's answer) while the wheel shows
-            if (classOpen && lent(castView) && castView.classRadialLive()) postInvalidateDelayed(33L)
+            if (classOpen && lent(castView) && castView.classRadialLive()) redrawIn(33L)
         }
         override fun onTouchEvent(e: MotionEvent): Boolean {
             if (classHint != null) return true
@@ -1989,7 +1991,7 @@ class HomeView(
         val now = android.os.SystemClock.uptimeMillis()
         notice = NoticeModel.live(notice, now)
         var top = r.top + (notice?.let { n ->
-            v.postInvalidateDelayed(1_000L - (now - n.at).mod(1_000L))          // the next whole second of the game's count
+            v.redrawIn(1_000L - (now - n.at).mod(1_000L))          // the next whole second of the game's count
             UiKit.notice(c, r, n.minutes(now), n.seconds(now), pressed = goAt >= 0 && now - goAt < GO_GUARD_MS, bang = bang,
                 focused = focused, urgent = n.urgent(now), flashMs = n.flashMs(now))   // chat41: red in the last minute; chat42: its flash
         } ?: 0f)
@@ -1997,10 +1999,10 @@ class HomeView(
         // the Battle.net notices under it (chat41: every kind the game toasts), each fading as the game's toast does
         bnet = NoticeModel.liveBnet(bnet, now)
         for (b in bnet) top += UiKit.bnetNotice(c, RectF(r.left, top, r.right, r.bottom), b, b.alpha(now), flashMs = b.flashMs(now))
-        if (bnet.isNotEmpty()) v.postInvalidateDelayed(50L)
+        if (bnet.isNotEmpty()) v.redrawIn(50L)
         // chat42: a flash plays smoothly (every frame while one is on)
         if ((notice?.let { it.flashMs(now) < UiKit.NOTICE_FLASH_MS } == true) || bnet.any { it.flashMs(now) < UiKit.NOTICE_FLASH_MS })
-            v.postInvalidateDelayed(16L)
+            v.redrawIn(16L)
         return top - r.top
     }
 
@@ -5396,7 +5398,7 @@ class HomeView(
                 clip = lane?.takeIf { castView.castShowing(tNow) })
             if (save >= 0) c.restoreToCount(save)
             // the mm:ss counts (as the auras' times); nothing ticks otherwise
-            if (items.any { it is UiKit.BandItem.Icon && it.value.contains(':') }) postInvalidateDelayed(1000L)
+            if (items.any { it is UiKit.BandItem.Icon && it.value.contains(':') }) redrawIn(1000L)
         }
         // HOLD TO TALK's line (HoldTalk, the user 2026-11-16): under the toolbar's D-pad, over the page (the band is only as tall as its
         // buttons); with the band's own pause slide
@@ -5534,12 +5536,12 @@ class HomeView(
                 bgAlpha = if (docked) SinglePlayLayout.CARD_ALPHA
                     else if (cardOverMap()) lerp(UiKit.CARD_OVER_MAP_ALPHA.toFloat(), 255f, plate).toInt() else 255,
                 collapsed = look.collapsed, itemButton = true, keepLine = look.keepLine, glassPlate = docked && SingleVision.on)
-            if (!cardHidden && q?.item?.let { QuestItem.Cd.left(it.id) > 0.0 } == true) postInvalidateDelayed(250L)
+            if (!cardHidden && q?.item?.let { QuestItem.Cd.left(it.id) > 0.0 } == true) redrawIn(250L)
             val n = noteText
             if (n != null && System.currentTimeMillis() < noteUntil) {
                 val p = UiKit.bodyPaint(if (docked) SingleType.SMALL else 24f, Theme.warn)
                 c.drawText(Tr.t(TextUtils.ellipsize(n, p, w - 36f, TextUtils.TruncateAt.END).toString()), 18f, h - 16f, p)
-                postInvalidateDelayed(NOTE_MS)
+                redrawIn(NOTE_MS)
             } else noteText = null
         }
 
@@ -5886,9 +5888,12 @@ class HomeView(
         override fun onDraw(c: Canvas) {
             // the open quest panel lies ABOVE the buffs (the user: "when a quest is open the buffs should be behind it"): the pane lies
             // exactly over the map, so the panel's box is the same in both; the pane leaves it out
-            val cover = if (fullMap() && lent(mapView)) mapView.panelCover() else null
+            val cover = coverNow()
             if (cover != null) { c.save(); c.clipOutRect(cover); drawPane(c); c.restore() } else drawPane(c)
-            if (cover != null || coverWas) { coverWas = cover != null; postInvalidateDelayed(100) }   // follows the panel's box
+            // follows the panel's box (fix/bottom-idle: a look every 100 ms, a draw only when the box moved, came or went)
+            coverWatch.drew(cover)
+            removeCallbacks(coverLook)
+            if (cover != null) postDelayed(coverLook, CoverWatch.LOOK_MS)
             // map's quest arrow slides along the small map's edge away from these boxes (map's rimKeepOut; the pane lies exactly
             // over the map, so its coordinates are the map's). An unchanged list costs nothing (map compares). NOT the + / - column
             // (the user on the test build, 2026-10-12: "The quest arrow is getting stuck on the + and - buttons. It should show on
@@ -6183,7 +6188,7 @@ class HomeView(
             // a finger's height at least, growing away from the map's edge
             if (box.height() < AURA_BTN) { if (debuff) box.top = box.bottom - AURA_BTN else box.bottom = box.top + AURA_BTN }
             if (box.width() < AURA_BTN) { if (fromRight) box.left = box.right - AURA_BTN else box.right = AURA_BTN }
-            if (shown.any { it.left != null }) postInvalidateDelayed(1000L)     // the times count down
+            if (shown.any { it.left != null }) redrawIn(1000L)     // the times count down
         }
 
         /** the game's short time: "1 h", "29 m", "45 s" */
@@ -6297,9 +6302,9 @@ class HomeView(
                 val band = RectF(paneBox.left + 6f, paneBox.bottom - 52f, paneBox.right - REMOVE_W - 40f, paneBox.bottom - 4f)
                 pSheet.style = Paint.Style.FILL; pSheet.color = Color.argb(240, 9, 8, 8); c.drawRect(band, pSheet)
                 c.drawText(TextUtils.ellipsize(Tr.t(n), p, band.width() - 24f, TextUtils.TruncateAt.END).toString(), band.left + 12f, band.bottom - 16f, p)
-                auraSheet.postInvalidateDelayed(NOTE_MS)
+                auraSheet.redrawIn(NOTE_MS)
             } else noteText = null
-            if (all.any { it.aura.left != null }) auraSheet.postInvalidateDelayed(1000L)        // the times and bars count down
+            if (all.any { it.aura.left != null }) auraSheet.redrawIn(1000L)        // the times and bars count down
         }
 
         private val labelPaint by themed { UiKit.bodyPaint(SHEET_LABEL_TYPE, Theme.textDim) }
@@ -6488,7 +6493,14 @@ class HomeView(
 
         private var downX = 0f; private var downY = 0f; private var dragging = false; private var startScroll = 0f
 
-        private var coverWas = false
+        private val coverWatch = CoverWatch()
+        private fun coverNow(): RectF? = if (fullMap() && lent(mapView)) mapView.panelCover() else null
+        private val coverLook = object : Runnable {
+            override fun run() {
+                val now = coverNow()
+                if (coverWatch.changed(now)) invalidate() else if (now != null) postDelayed(this, CoverWatch.LOOK_MS)
+            }
+        }
 
         // ---- THE CALENDAR BUTTON (HomeCalendarButton): its touch box here (the pane lies exactly over the map), its stop on the open
         // map's cursor

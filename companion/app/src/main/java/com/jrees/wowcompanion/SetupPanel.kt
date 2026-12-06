@@ -75,7 +75,7 @@ class SetupPanel(context: Context) : View(context) {
         val s = screen ?: return
         area.set(0f, 0f, width.toFloat(), height.toFloat())
         // before Play: the loading reveal's bottom part (2026-10-28), moving; in the game: the dimmed ground under the sign-in pop-ups
-        if (s.play != null) { LoadingScene.draw(c, area, top = false); postInvalidateDelayed(LoadingScene.FRAME_MS) }
+        if (s.play != null) { LoadingScene.draw(c, area, top = false); redrawIn(LoadingScene.FRAME_MS) }
         else { pFill.color = Color.argb(200, 6, 5, 4); c.drawRect(area, pFill) }
         buttons.clear()
         val cx = width / 2f
@@ -125,7 +125,7 @@ class SetupPanel(context: Context) : View(context) {
             }
             if (boxed) UiKit.button(c, r, b.label, StartView.GLYPH_A, state, waiting) else UiKit.button(c, r, b.label, state, waiting = waiting)
         }
-        if (feedback.animating(now, busy)) postInvalidateDelayed(LoadingScene.FRAME_MS)
+        if (feedback.animating(now, busy)) redrawIn(LoadingScene.FRAME_MS)
     }
 
     /** the last press, by the pad or a finger (its pushed-in look, then its wait) */

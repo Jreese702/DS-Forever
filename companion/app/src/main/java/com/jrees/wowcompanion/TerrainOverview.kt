@@ -50,7 +50,7 @@ object TerrainOverview {
 
     // ---- the minimap step's index (minimap/index.json): which ADTs each continent has
 
-    private val exec = Executors.newSingleThreadExecutor()
+    private val exec = Executors.newSingleThreadExecutor(BgThreads.factory("TerrainOverview"))   // fix/app-contention: background priority (BgThreads), the game and our UI first
     @Volatile private var idx: Map<Int, Set<Int>>? = null
     @Volatile private var stamp: String? = null
     @Volatile private var loading = false

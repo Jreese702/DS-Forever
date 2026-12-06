@@ -42,6 +42,10 @@ import android.view.View
  */
 class Strip(context: Context, private val onPick: (Room) -> Unit) : View(context) {
 
+    /** fix/bottom-idle: the lab's split of the bottom screen's frames (BottomFrames): an animation's next frame / an event's redraw */
+    override fun postInvalidateOnAnimation() { BottomFrames.ask("Strip"); super.postInvalidateOnAnimation() }
+    override fun invalidate() { BottomFrames.poke("Strip"); super.invalidate() }
+
     var active: Room = Room.MAP
         set(v) { field = v; invalidate() }
 
@@ -825,9 +829,12 @@ class Strip(context: Context, private val onPick: (Room) -> Unit) : View(context
 
     /** the next frame of the living Home button: 15 a second (30 while the gold moves), only while the bar is on screen */
     private fun nextLiveFrame() {
-        if (animating && shownNow) postInvalidateDelayed(liveDelay)
+        // fix/bottom-idle: one tick at a time (a draw between two ticks - a press, a document - no longer adds a second chain)
+        removeCallbacks(liveTick)
+        if (animating && shownNow) postDelayed(liveTick, liveDelay)
         animating = false
     }
+    private val liveTick = Runnable { BottomFrames.ask("Strip"); invalidate() }
 
     /**
      * The rooms of one side of HOME ([rooms] [from] until [until]), from [x0] to [x1], each with an equal share of the width ([extra]

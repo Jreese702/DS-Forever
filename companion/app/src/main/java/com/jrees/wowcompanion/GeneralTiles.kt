@@ -632,7 +632,7 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
             more || BottomPictures.themeHomeReady(well.width().toInt(), well.height().toInt())
         }
         if (again) postInvalidateOnAnimation()
-        else if (GeneralPictures.themeWaiting && !PreviewStage.ready && isShown) postInvalidateDelayed(1000L)
+        else if (GeneralPictures.themeWaiting && !PreviewStage.ready && isShown) redrawIn(1000L)
     }
 
     private fun drawControl(c: Canvas, r: GeneralTiles.Row, box: GameUiTiles.Box, room: GameUiTiles.Box, cs: List<RectF>) {
@@ -659,13 +659,13 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
                 // the time left while recording as the value word (a saved report's time and issue number are in its note, the label)
                 val value = if (ReportFlow.pending == null && rec) (DiagLog.recordLeftMs() / 1000).let { "%d:%02d".format(it / 60, it % 60) } else null
                 value?.let { valueWord(c, it, cs[0].left - 20f, box.cy) }
-                if (rec) postInvalidateDelayed(1000)
+                if (rec) redrawIn(1000)
             }
             GeneralTiles.Row.RELOAD -> {
                 val now = SystemClock.elapsedRealtime()
                 val armed = reloadArmedAt != 0L && now - reloadArmedAt < ARM_MS
                 val sent = reloadSentAt != 0L && now - reloadSentAt < 2500L
-                if (sent) { postInvalidateDelayed(300); valueWord(c, "Sent", cs[0].left - 20f, box.cy) }
+                if (sent) { redrawIn(300); valueWord(c, "Sent", cs[0].left - 20f, box.cy) }
                 UiKit.button(c, cs[0], if (armed) "Tap again" else "Reload", if (armed) UiKit.Button.DOWN else UiKit.Button.UP)
             }
             GeneralTiles.Row.STATUS -> {

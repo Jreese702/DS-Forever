@@ -968,7 +968,7 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
         if (open >= 0 && band != null) {
             drawBand(c, l.grid.band!!, band, l.grid.tiles[open], selected!!, l.lines, l.s)
             // the open band's picture moves (up to 30 fps), only while the room shows it
-            if (M.animated(selected!!) && isShown) postInvalidateDelayed(FRAME_MS)
+            if (M.animated(selected!!) && isShown) redrawIn(FRAME_MS)
         }
     }
 

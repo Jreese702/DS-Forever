@@ -99,7 +99,7 @@ class ChooserPanel(context: Context) : View(context) {
         area.set(0f, 0f, width.toFloat(), height.toFloat())
         // the loading reveal's bottom part (the scene behind both screens), moving while the chooser shows
         LoadingScene.draw(c, area, top = false)
-        if (page != Page.NONE) postInvalidateDelayed(LoadingScene.FRAME_MS)
+        if (page != Page.NONE) redrawIn(LoadingScene.FRAME_MS)
         hits.clear()
         when (page) {
             Page.CHOOSER -> drawChooser(c)
@@ -170,7 +170,7 @@ class ChooserPanel(context: Context) : View(context) {
         val footY = footTop()
         val colW = (width - MARGIN * 2 - GAP * 2) / 2f
         val now = android.os.SystemClock.uptimeMillis()
-        if (feedback.animating(now, false)) postInvalidateDelayed(LoadingScene.FRAME_MS)
+        if (feedback.animating(now, false)) redrawIn(LoadingScene.FRAME_MS)
         for ((i, mode) in StartMode.Mode.values().withIndex()) {
             val left = MARGIN + i * (colW + GAP * 2)
             modeCard(c, RectF(left, top, left + colW, footY - GAP * 2), mode, now)
@@ -201,7 +201,7 @@ class ChooserPanel(context: Context) : View(context) {
         val mainTop = footY - GAP * 2 - MAIN_H
         val colW = (width - MARGIN * 2 - GAP * 2) / 2f
         val now = android.os.SystemClock.uptimeMillis()
-        if (feedback.animating(now, false)) postInvalidateDelayed(LoadingScene.FRAME_MS)
+        if (feedback.animating(now, false)) redrawIn(LoadingScene.FRAME_MS)
         for ((i, mode) in StartMode.Mode.values().withIndex()) {
             val left = MARGIN + i * (colW + GAP * 2)
             modeCard(c, RectF(left, top, left + colW, mainTop - GAP * 2), mode, now)

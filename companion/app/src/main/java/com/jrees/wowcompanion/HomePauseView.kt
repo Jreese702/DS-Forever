@@ -779,7 +779,7 @@ class HomePauseView(
             if (!menuHint()) { if (hintAt != 0L) { hintAt = 0L; visibility = GONE }; return }
             UiKit.asBody(pHint)
             c.drawText(Tr.t(hintText), width / 2f, HINT_Y, pHint)
-            postInvalidateDelayed(250L)
+            redrawIn(250L)
             return
         }
         val t = tNow()
@@ -801,10 +801,10 @@ class HomePauseView(
                     val tp = UiKit.bodyPaint(34f, android.graphics.Color.WHITE).apply { textAlign = android.graphics.Paint.Align.CENTER }
                     c.drawText(Tr.t(if (asking == "quit") "Exit the game?" else "Log out now?"), box.centerX(), box.top + 78f, tp)
                     UiKit.hints(c, box.centerX() + 150f, box.bottom - 56f, UiKit.okGlyph() to "Yes", UiKit.backGlyph() to "No")
-                    postInvalidateDelayed(250L)
+                    redrawIn(250L)
                 } else {
                     val ask = m.askLine(SystemClock.uptimeMillis()) ?: line
-                    if (ask != null) { UiKit.asBody(pHint); c.drawText(Tr.t(ask), width / 2f, height - ASK_Y_UP, pHint); postInvalidateDelayed(250L) }
+                    if (ask != null) { UiKit.asBody(pHint); c.drawText(Tr.t(ask), width / 2f, height - ASK_Y_UP, pHint); redrawIn(250L) }
                 }
             }
             return
@@ -832,7 +832,7 @@ class HomePauseView(
         if (!power.busy) UiKit.pauseEdit(c, screen, cornersIn, down = editDown)
         // single screen mode's button below Edit (the user, 2026-11-25), only while a second screen exists; its picture = where it goes
         if (!power.busy && SingleScreen.offered) UiKit.pauseScreens(c, screen, cornersIn, down = screensDown, single = single)
-        if (power.state == PausePower.State.CLOSING) postInvalidateDelayed(50L)       // the spinner turns
+        if (power.state == PausePower.State.CLOSING) redrawIn(50L)       // the spinner turns
         // issue 644 (the owner's pick 2026-12-01, "Cancel the exit"): the player cancelled the game's countdown - the prompt and the
         // wheel go, the player stays in the game
         if (power.state == PausePower.State.CLOSING && ExitNow.cancels != powerCancels) post { exitCalledOff() }

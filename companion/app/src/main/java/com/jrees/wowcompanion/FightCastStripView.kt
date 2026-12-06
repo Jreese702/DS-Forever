@@ -36,6 +36,6 @@ class FightCastStripView(context: Context, private val cast: CastView) : View(co
         if (!on || width <= 0 || height <= 0) return
         box.set(0f, 0f, width.toFloat(), height.toFloat())
         val next = cast.drawFightStrip(c, box)
-        if (next == 0L) postInvalidateOnAnimation() else if (next != Long.MAX_VALUE) postInvalidateDelayed(next)
+        if (next == 0L) postInvalidateOnAnimation() else if (next != Long.MAX_VALUE) redrawIn(next)
     }
 }

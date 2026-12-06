@@ -375,8 +375,8 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
         val t = (SystemClock.uptimeMillis() - t0) / 1000f
         drawBand(c, l.grid.band!!, band, l.grid.tiles[open], selected!!, l.lines, t)
         // the open band's picture moves (up to 30 fps, only while the room shows)
-        if (isShown && selected in ANIMATED) postInvalidateDelayed(33L)
-        else if (isShown && selected == ControllerPictures.ABXY && SystemClock.uptimeMillis() - glideAt < 520L) postInvalidateDelayed(16L)
+        if (isShown && selected in ANIMATED) redrawIn(33L)
+        else if (isShown && selected == ControllerPictures.ABXY && SystemClock.uptimeMillis() - glideAt < 520L) redrawIn(16L)
     }
 
     /** a picture in its well: the world's colour, the drawing (frame 0 on a tile; [t] in the band), the dim when Off or waiting */

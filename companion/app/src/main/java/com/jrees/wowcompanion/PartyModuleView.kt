@@ -222,7 +222,7 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
         c.drawRoundRect(r.of(z), 6f, 6f, pFill)
         val a = auras ?: run { lineNow = null; return }
         lineNow = BuffDraw.strip(c, RectF(z.l + 8f, z.t, z.r - 8f, z.b), a, 1)
-        if (BuffDraw.lastCounting) postInvalidateDelayed(1000L)            // the times count down
+        if (BuffDraw.lastCounting) redrawIn(1000L)            // the times count down
     }
 
     /** the aura under ([x], [y]) on the line: (debuff, index); the line's empty part: the buffs' list (false, 0); null = off the line */

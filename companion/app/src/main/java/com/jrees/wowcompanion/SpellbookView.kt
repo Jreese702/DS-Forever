@@ -302,7 +302,7 @@ class SpellbookView(
         UiKit.bookGlowLive = false
         drawRoom(c)
         // the "not on any button" glow PULSES as the game's does (UI Art, art-kit e48fcc9d): redraw while one shows, ~20 a second
-        if (UiKit.bookGlowLive) { UiKit.bookGlowLive = false; if (isShown) postInvalidateDelayed(50L) }
+        if (UiKit.bookGlowLive) { UiKit.bookGlowLive = false; if (isShown) redrawIn(50L) }
     }
 
     /**

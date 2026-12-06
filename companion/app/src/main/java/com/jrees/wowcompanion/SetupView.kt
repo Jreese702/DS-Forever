@@ -147,7 +147,7 @@ class SetupView(context: Context) : View(context) {
         area.set(0f, 0f, w, h)
         // the loading reveal's bottom part (2026-10-28: it replaces the scene and the small swirl on every loading page)
         LoadingScene.draw(c, area, top = false)
-        postInvalidateDelayed(LoadingScene.FRAME_MS)
+        redrawIn(LoadingScene.FRAME_MS)
         val lineY = h - StartView.LINE_UP
         val cy = h - StartView.SWIRL_UP
         if (face == Face.WORK) {

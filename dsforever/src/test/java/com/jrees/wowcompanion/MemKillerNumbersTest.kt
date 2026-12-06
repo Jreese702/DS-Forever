@@ -194,11 +194,11 @@ class MemKillerNumbersTest {
         assertTrue(mem.contains("val v = if (walk) runCatching { java.io.File(d, \"smaps_rollup\").readLines() }"))
         assertTrue(mem.contains("else statusKb(st)"))
         // 1529 (the user's pick 2026-11-24, "Drop the 30 s game memory walk"): Light 8 no longer forces it
-        assertTrue(mem.contains("val walk = runCatching { gameWalkWanted() }.getOrDefault(true)"))
+        assertTrue(mem.contains("val walk = walkAllowed(runCatching { gameWalkWanted() }.getOrDefault(true), gameInWorldNow())"))
         assertFalse(mem.contains("light8() || runCatching { gameWalkWanted() }"))
         assertTrue(mem.contains("runCatching { gameNow(walk); gameReadAt = now; if (walk) gameSample = gameMb to now }"))   // only a walk feeds the silence check
         val host = File(src, "CompanionHost.kt").readText()
         assertTrue(host.contains("MemWatch.gameWalkWanted = { silence.silent }"))
-        assertTrue(host.contains("MemWatch.gameWalkWanted = { true }"))
+        assertTrue(host.contains("MemWatch.gameWalkWanted = { false }"))      // fix/app-contention: no host, no walk
     }
 }

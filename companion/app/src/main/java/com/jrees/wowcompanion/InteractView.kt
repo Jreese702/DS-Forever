@@ -1579,7 +1579,7 @@ class InteractView(context: Context) : View(context) {
         val q = d.optJSONObject("quest")
         val noX = kind == Kind.GOSSIP || kind == Kind.LOOT || kind == Kind.QFULL || (kind == Kind.QUEST && (q?.optString("stage") == "greeting" || q?.optString("stage") == "detail"))
         if (!noX) hits.add(UiKit.windowClose(r) to "x")
-        if (pendingCmd != null || (noteText != null && now - noteAt < NOTE_MS)) postInvalidateDelayed(250)
+        if (pendingCmd != null || (noteText != null && now - noteAt < NOTE_MS)) redrawIn(250)
         typingLine(c, r, now)
         fightLine(c, r, d)
     }
@@ -1635,7 +1635,7 @@ class InteractView(context: Context) : View(context) {
             pFill.color = Theme.gold
             c.drawRect(cx, box.top + 18f, cx + 3f, box.bottom - 18f, pFill)
         }
-        postInvalidateDelayed(500L)
+        redrawIn(500L)
     }
 
     /**
@@ -3098,7 +3098,7 @@ class InteractView(context: Context) : View(context) {
                 pFill.color = Theme.gold
                 c.drawRect(cx, box.top + 14f, cx + 3f, box.bottom - 14f, pFill)
             }
-            postInvalidateDelayed(500L)                 // the caret blinks while the box is typed
+            redrawIn(500L)                 // the caret blinks while the box is typed
         }
         if (col >= 0) hits.add(box to "act:$cmd|$col")
         if (own != null) UiKit.pad(c, own, box.right - 14f - gs / 2f, box.centerY(), gs)
@@ -3159,7 +3159,7 @@ class InteractView(context: Context) : View(context) {
             val lay = StaticLayout.Builder.obtain(Tr.span(body), 0, Tr.span(body).length, TextPaint(UiKit.inkPaint(26f)), w.width().toInt()).setLineSpacing(4f, 1f).build()
             c.save(); c.clipRect(w); drawLayout(c, lay, w.left, w.top + 4f); c.restore()
         }
-        if (kbField == "mailbody") postInvalidateDelayed(500L)
+        if (kbField == "mailbody") redrawIn(500L)
         col("edit_body").takeIf { it >= 0 }?.let { hits.add(paper to "act:mailedit body|$it") }
         if (cur == "mailedit body" || kbField == "mailbody") UiKit.focus(c, paper, onPaper = true)
         // the letter under the cursor: A with the keyboard, X with the microphone, at the paper's top right (a finger on it = X)
@@ -5265,7 +5265,7 @@ class InteractView(context: Context) : View(context) {
             hits.add(back to backHit)
         }
         val hinting = !done && !waiting && qfHintAt > 0L && now - qfHintAt < QuestFull.HINT_MS
-        if (hinting) postInvalidateDelayed(250)
+        if (hinting) redrawIn(250)
         val words = when {
             s.combat && !done -> "Not in a fight: abandon it after the fight"
             hinting -> QuestFull.HINT

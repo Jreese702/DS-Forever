@@ -358,6 +358,10 @@ class DsForeverScreen(private val context: Context) {
     private var lastRx = -1L
     private var lastTx = -1L
     private var quiet = 0
+    /** fix/app-contention: the world's traffic summed between two lines ([NetLine]), and when the last line went (elapsed ms) */
+    private var sumRx = 0L
+    private var sumTx = 0L
+    private var lineAt = 0L
     private val traffic = object : Runnable {
         override fun run() {
             if (!running || !gameOn) return
@@ -368,7 +372,16 @@ class DsForeverScreen(private val context: Context) {
             if (lastRx >= 0 && rx >= 0) {
                 val dr = rx - lastRx; val dt = tx - lastTx
                 com.jrees.wowcompanion.NativeLogin.onTraffic(dr, dt)     // the sign-in's traffic = the client is done with login.txt
-                if (dr > 0 || dt > 0 || ++quiet >= 10) { Log.i(TAG, "DSNET rx +$dr tx +$dt"); note("rx +$dr tx +$dt"); quiet = 0 }
+                // fix/app-contention (the user, 2026-12-03: "I want a REALLY hard look at stutters in general"): the login and character
+                // select patterns keep their line a second; in the world one summed line a minute ([NetLine])
+                sumRx += dr.coerceAtLeast(0); sumTx += dt.coerceAtLeast(0)
+                val nowMs = android.os.SystemClock.elapsedRealtime()
+                val world = com.jrees.wowcompanion.GameLife.worldNow
+                if (NetLine.due(world, dr > 0 || dt > 0, ++quiet, nowMs - lineAt)) {
+                    val l = NetLine.words(world, sumRx, sumTx, nowMs - lineAt)
+                    Log.i(TAG, "DSNET $l"); note(l)
+                    quiet = 0; sumRx = 0L; sumTx = 0L; lineAt = nowMs
+                }
             }
             lastRx = rx; lastTx = tx
             main.postDelayed(this, 1_000L)

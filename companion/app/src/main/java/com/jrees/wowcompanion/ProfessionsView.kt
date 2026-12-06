@@ -876,7 +876,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 if (ov?.bstop == true) UiKit.hints(c, 560f, by + 28f, "rev_b" to (ov.word("cancel", "Cancel")))
                 // the game's cast timer, like its own cast bar: redrawn while the current item's cast runs
                 UiKit.progress(c, RectF(28f, by + 56f, 560f, by + 96f), M.craftFill(busy, System.currentTimeMillis() - ProfessionsStore.overviewAt))
-                if ((busy.castMs ?: 0) > 0) postInvalidateDelayed(50)
+                if ((busy.castMs ?: 0) > 0) redrawIn(50)
                 UiKit.button(c, createBox, ov?.word("create", "Create") ?: "Create", "rev_x", UiKit.Button.DISABLED)
                 nav(Fk.Create, createBox, null)
                 return

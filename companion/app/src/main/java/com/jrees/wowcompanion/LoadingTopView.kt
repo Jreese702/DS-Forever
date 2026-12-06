@@ -47,7 +47,7 @@ class LoadingTopView(context: Context) : View(context) {
     override fun onDraw(c: Canvas) {
         area.set(0f, 0f, width.toFloat(), height.toFloat())
         LoadingScene.draw(c, area, top = true)
-        postInvalidateDelayed(LoadingScene.FRAME_MS)
+        redrawIn(LoadingScene.FRAME_MS)
         val k = height / 1080f
         curtain?.invoke()?.let { (rows, line) -> drawPanel(c, k, rows, line, null, false, curtainBars?.invoke().orEmpty()); return }
         val inputs = SetupBridge.inputs

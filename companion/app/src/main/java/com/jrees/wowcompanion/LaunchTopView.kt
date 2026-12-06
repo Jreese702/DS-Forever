@@ -42,7 +42,7 @@ class LaunchTopView(context: Context) : View(context) {
         area.set(0f, 0f, width.toFloat(), height.toFloat())
         // fading out = the game is on this screen now: it no longer counts as the scene's top screen (the bottom's swirl goes solo)
         LoadingScene.draw(c, area, top = true, claim = phase != LaunchLoad.Phase.FADING)
-        postInvalidateDelayed(LoadingScene.FRAME_MS)
+        redrawIn(LoadingScene.FRAME_MS)
         val step = if (phase == LaunchLoad.Phase.IDLE) LaunchLoad.START else LaunchLoad.line
         val p = if (phase == LaunchLoad.Phase.IDLE) -1f else LaunchLoad.progress
         panel(c, height / 1080f, step, p, LoadingScene.now())

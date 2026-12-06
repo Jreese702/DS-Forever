@@ -677,7 +677,7 @@ class SettingsView(context: Context, val onReload: () -> Unit) : View(context) {
         for ((i, m) in VoiceModels.Model.values().withIndex()) {
             if (i > 0) y += ROW_H + 10f
             val st = VoiceModels.state(m)
-            if (st is VoiceModels.State.Downloading || st == VoiceModels.State.Checking) postInvalidateDelayed(1000)
+            if (st is VoiceModels.State.Downloading || st == VoiceModels.State.Checking) redrawIn(1000)
             // labels only (the user, terse page text: "labels and icons only"): the state word, no sentence after it
             val sub = Tr.t(VoiceModels.line(m, st))
             voiceModelBtn[m] = row(c, y, m.label, sub, enabled = true) { box ->

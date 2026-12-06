@@ -32,7 +32,7 @@ object MinimapTiles {
     private const val SMALL_MAX = 320           // sample 4: 32 KB, sample 8: 8 KB
 
     private val main = Handler(Looper.getMainLooper())
-    private val exec = Executors.newSingleThreadExecutor()
+    private val exec = Executors.newSingleThreadExecutor(BgThreads.factory("MinimapTiles"))   // fix/app-contention: background priority (BgThreads), the game and our UI first
     private val cache = object : LinkedHashMap<Long, Bitmap>(CACHE_MAX + 4, 0.75f, true) {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<Long, Bitmap>?) = size > CACHE_MAX
     }
@@ -73,7 +73,7 @@ object MinimapTiles {
      * continent itself (its land the art's, its ocean by depth), and a stand-in's raw ocean (Kalimdor's near-black) was a black square
      * for a moment on every zoom (the zoom-sequence test's frames).
      */
-    private val quick = Executors.newSingleThreadExecutor()
+    private val quick = Executors.newSingleThreadExecutor(BgThreads.factory("MinimapTiles-quick"))
     private val standIn = HashMap<Long, Bitmap>()
     /** tiles repainted before their continent's depth field was ready (WaterDepth): dropped when it is, so they are made again */
     private val provisional = HashSet<Long>()

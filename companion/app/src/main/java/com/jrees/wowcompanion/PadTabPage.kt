@@ -1449,7 +1449,7 @@ class PadTabPage(
             kb.layout(0, 0, w.toInt(), kh)
             c.save(); c.translate(0f, h - kh); c.clipRect(0f, 0f, w, kh.toFloat()); kb.draw(c); c.restore()
             // the voice page's ripples move on every frame (this board is drawn here, never attached: its own redraw can't)
-            if (kb.voiceAnimating) host.postInvalidateOnAnimation() else host.postInvalidateDelayed(250)
+            if (kb.voiceAnimating) host.postInvalidateOnAnimation() else host.redrawIn(250)
             return
         }
         c.drawText(Tr.t("Choose an icon for ${RadialMeta.name(edIcon)}"), 48f, 72f, title)
