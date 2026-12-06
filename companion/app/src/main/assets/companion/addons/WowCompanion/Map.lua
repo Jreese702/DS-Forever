@@ -2823,12 +2823,39 @@ function WC.pnav.diag(okG, raw)
         gm = nl .. "/" .. np
     end
     local ps = S == nil and "nil" or (S.none and "none") or (S.nl and "nl") or (psLoc and "loc") or "?"
+    -- pn10 (the user, 2026-12-05: "We are still missing the path on the quest"; 1596's diag: act true, own ours, gw ok, gm 0/0 - Polestar
+    -- answers an EMPTY route): is its walking router there? Read only: the client's loaded flags and Polestar's own getters
+    local function loadedA(name)
+        local f = C_AddOns and C_AddOns.IsAddOnLoaded
+        if type(f) ~= "function" then return "-" end
+        local ok, a, b = pcall(f, name)
+        if not ok then return "err" end
+        local v = (b ~= nil) and b or a
+        return (v == true and 1) or 0
+    end
+    local PS = type(_G.Polestar) == "table" and _G.Polestar or nil
+    local nr, ho, ta, eng, nwhy
+    if PS then
+        if type(PS.Get) == "function" then local ok, v = pcall(PS.Get, "nav.navRouting"); if ok then nr = (v == false) and 0 or 1 end end
+        if type(PN) == "table" then
+            if type(PN.HandedOff) == "function" then local ok, v = pcall(PN.HandedOff); if ok then ho = v and 1 or 0 end end
+            eng = (PN.Path ~= nil) and 1 or 0
+            local T = PN.travel
+            if type(T) == "table" and type(T.Active) == "function" then local ok, v = pcall(T.Active); if ok then ta = v and 1 or 0 end end
+        end
+        if loadedA("Polestar_Nav") == 0 and type(PS.Data) == "table" and type(PS.Data.Info) == "function" then
+            local ok, i = pcall(PS.Data.Info, "Polestar_Nav")
+            if ok and type(i) == "table" then nwhy = type(i.reason) == "string" and i.reason or "none" end
+        end
+    end
     pcall(function()
         WC.send(WC.encode({ type = "cap", probe = "pnavt", v = "pn9", act = act, own = own, tm = tm, tx = tx, ty = ty, gm = gm,
             a = P.active and true or false, gom = P.m, gox = P.x and math.floor(P.x * 10000 + 0.5) / 10000 or nil,
             goy = P.y and math.floor(P.y * 10000 + 0.5) / 10000 or nil, on = P.psOn(), said = P.psSaid == true,
             legs = type(P.legs) == "table" and #P.legs or 0, ps = ps, fr = type(S) == "table" and S.fr or nil,
-            psm = psLoc and S.m or nil, gw = P.geomWhy }))
+            psm = psLoc and S.m or nil, gw = P.geomWhy,
+            nv = loadedA("Polestar_Nav"), ek = loadedA("Polestar_Nav_EK"), ka = loadedA("Polestar_Nav_Kalimdor"),
+            gl = (_G.Polestar_NavEngine ~= nil) and 1 or 0, eng = eng, nr = nr, ho = ho, ta = ta, nwhy = nwhy }))
     end)
 end
 function WC.pnav.route(full, raw)
