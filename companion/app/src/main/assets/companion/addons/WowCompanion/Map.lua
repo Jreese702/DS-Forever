@@ -2855,7 +2855,8 @@ function WC.pnav.diag(okG, raw)
             legs = type(P.legs) == "table" and #P.legs or 0, ps = ps, fr = type(S) == "table" and S.fr or nil,
             psm = psLoc and S.m or nil, gw = P.geomWhy,
             nv = loadedA("Polestar_Nav"), ek = loadedA("Polestar_Nav_EK"), ka = loadedA("Polestar_Nav_Kalimdor"),
-            gl = (_G.Polestar_NavEngine ~= nil) and 1 or 0, eng = eng, nr = nr, ho = ho, ta = ta, nwhy = nwhy }))
+            gl = (_G.Polestar_NavEngine ~= nil) and 1 or 0, eng = eng, nr = nr, ho = ho, ta = ta, nwhy = nwhy,
+            fo = P.following and 1 or 0 }))
     end)
 end
 function WC.pnav.route(full, raw)
@@ -2989,15 +2990,35 @@ if WC.pad and type(WC.pad.op) == "function" then
     end)
 end
 
+-- pn10 (the user, 2026-12-05: "We are still missing the path on the quest"; test 1597's diag: Polestar_Nav loaded, real paths on, no
+-- hand-off, our target active, and still an EMPTY route): Polestar 0.4.4.2 searches a walk only from its arrow's samples (Nav.Sample),
+-- and with the arrow hidden (DS Forever's compass leads) only while a FOLLOWER is registered or its own route lines draw (Polestar
+-- Nav/Journey.lua updateSampler, #3828). DS Forever registers as one through Polestar's public API (Nav.API.Follow / Unfollow, no
+-- options: the game's pin and Polestar's arrow are left as they are) while it guides through Polestar (our GO, or the app's light blue
+-- row holds), and only then; nothing is saved and no setting is touched. The callback only marks the route to be read again.
+function WC.pnav.follow(want)
+    local P = WC.pnav
+    local api = P.api()
+    if not (api and type(api.Follow) == "function" and type(api.Unfollow) == "function") then P.following = false; return end
+    if want and not P.following then
+        local ok, res = pcall(api.Follow, P.OWNER, function() P.sig = nil end)
+        P.following = ok and res ~= false
+    elseif not want and P.following then
+        pcall(api.Unfollow, P.OWNER)
+        P.following = false
+    end
+end
+
 do
     local f = CreateFrame("Frame")
     pcall(function() f:RegisterEvent("PLAYER_LOGOUT") end)
-    f:SetScript("OnEvent", function() pcall(WC.pnav.cancel, "log out") end)
+    f:SetScript("OnEvent", function() pcall(WC.pnav.cancel, "log out"); pcall(WC.pnav.follow, false) end)
     -- once a second while ours: the route when it changed (and every 10 s anyway); no word from the app for KEEP_S: cancelled
     C_Timer.NewTicker(1, function()
         local P = WC.pnav
         -- pn4: also while the app's Polestar row holds with no GO of ours in force (Polestar guiding its step itself)
         if P.active and GetTime() - P.keepAt > P.KEEP_S then pcall(P.cancel, "no word from the app") end
+        pcall(P.follow, P.active or P.psOn())
         local okG, raw = false, nil
         if P.active or P.psOn() then okG, raw = pcall(P.geom) end
         pcall(P.diag, okG, raw)
