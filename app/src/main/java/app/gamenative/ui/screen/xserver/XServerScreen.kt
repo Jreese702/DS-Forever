@@ -5156,7 +5156,6 @@ private fun applySoundPath(context: Context, xServerState: MutableState<XServerS
     val line = SP.startLine(chosen, used)
     Timber.i("Container audio: %s", line)
     runCatching { com.jrees.wowcompanion.MemWatch.note("launch: $line") }
-    runCatching { com.jrees.wowcompanion.StutterLab.note("lab $line") }
 }
 
 private fun setImagefsContainerVariant(context: Context, container: Container) {
