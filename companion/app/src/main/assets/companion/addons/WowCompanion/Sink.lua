@@ -265,7 +265,10 @@ function WC.onSnapshot(name, fn)
     riderOf[name] = r
 end
 local DEFER = { heartbeat = true, zone = true }
-local queue, qHead, draining = {}, 1, false
+-- 1601 (the user, 2026-12-06: the Questie areas and the Polestar bubble 5-10 minutes late on 1600): the queue's last rider is qTail, never
+-- #queue - Lua 5.1's length of a table whose front the drain emptied may be any border (0 among them), so a rider appended mid-drain
+-- could land below qHead, never run, and keep its `queued` mark: never queued again
+local queue, qHead, qTail, draining = {}, 1, 0, false
 WC.riderStats = { ran = 0, frames = 0, dropped = 0, err = nil }
 local function runOne(r, reason)
     WC.riderStats.ran = WC.riderStats.ran + 1
@@ -276,18 +279,18 @@ local drain
 drain = function()
     draining = false
     local r = queue[qHead]
-    if not r then queue, qHead = {}, 1; return end
+    if not r then queue, qHead, qTail = {}, 1, 0; return end
     local reason = r.queued
     if reason ~= "zone" then                                  -- core6: a heartbeat's and the coalesced chain's (fight end) riders
         local icl = _G.InCombatLockdown
         if type(icl) == "function" and icl() then             -- a fight began: the heartbeat's riders wait for its end
-            for i = qHead, #queue do
+            for i = qHead, qTail do
                 local x = queue[i]
                 if x.queued ~= nil and x.queued ~= "zone" then x.queued = nil; WC.riderStats.dropped = WC.riderStats.dropped + 1 end
             end
             local keep = {}
-            for i = qHead, #queue do if queue[i].queued then keep[#keep + 1] = queue[i] end end
-            queue, qHead = keep, 1
+            for i = qHead, qTail do if queue[i].queued then keep[#keep + 1] = queue[i] end end
+            queue, qHead, qTail = keep, 1, #keep
             WC.heartOwed = true
             if queue[1] then draining = true; C_Timer.After(0, drain) end
             return
@@ -298,7 +301,7 @@ drain = function()
     r.queued = nil
     WC.riderStats.frames = WC.riderStats.frames + 1
     runOne(r, reason)
-    if queue[qHead] then draining = true; C_Timer.After(0, drain) else queue, qHead = {}, 1 end
+    if qHead <= qTail then draining = true; C_Timer.After(0, drain) else queue, qHead, qTail = {}, 1, 0 end
 end
 -- core6: queued = true queues any reason (Core.lua's coalesced chain: the bar's events and the fight's end, WC.snapshotLater); in a
 -- fight those wait like a heartbeat's (dropped, the heartbeat owed), so the fight's end never runs a rider twice nor in the next fight
@@ -309,7 +312,8 @@ function WC.runRiders(reason, queued)
                 if reason == "zone" then r.queued = "zone" end
             else
                 r.queued = reason
-                queue[#queue + 1] = r
+                qTail = qTail + 1
+                queue[qTail] = r
             end
         end
         if not draining and queue[qHead] then draining = true; C_Timer.After(0, drain) end
@@ -317,4 +321,4 @@ function WC.runRiders(reason, queued)
     end
     for _, r in ipairs(riders) do runOne(r, reason) end
 end
-function WC.ridersPending() return #queue - qHead + 1 end
+function WC.ridersPending() return qTail - qHead + 1 end

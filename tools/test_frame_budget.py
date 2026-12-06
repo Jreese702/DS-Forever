@@ -399,6 +399,31 @@ WC.runRiders("zone"); COMBAT = true
 for i = 1, 40 do oneFrame() end; FB_FR = nil; COMBAT = false''')
 check("after:zone" in list(L.eval("FB_RAN").values()), "I. a zone's riders run in a fight too (as before)", list(L.eval("FB_RAN").values()))
 
+# ================================================================ J. a re-queue mid-drain (1601; the user, 2026-12-06: the Questie areas and the
+# Polestar bubble 5-10 minutes late on 1600): riders queued again while a drain has emptied the queue's front all run, none keeps its mark
+L.execute(r'''runTimers(NOW + 30); TIMERS = {}; COMBAT = false
+FB_J = {}
+for _, r in ipairs(WC.riders) do local f = r.fn; r.fn = function(why) FB_J[#FB_J + 1] = r.name .. "|" .. tostring(why); return f(why) end end
+for round = 1, 6 do
+    WC.runRiders("heartbeat")
+    for i = 1, round * 3 do oneFrame() end
+    WC.runRiders("PLAYER_REGEN_ENABLED", true)
+    for i = 1, 3 do oneFrame() end
+    WC.runRiders("zone")
+end
+for i = 1, 400 do oneFrame() end; FB_FR = nil
+FB_STUCK = {}
+for _, r in ipairs(WC.riders) do if r.queued ~= nil then FB_STUCK[#FB_STUCK + 1] = r.name end end
+FB_LAST = {}
+WC.runRiders("heartbeat"); for i = 1, 400 do oneFrame() end; FB_FR = nil
+FB_MISS = {}
+local seen = {}
+for i = #FB_J - #WC.riders * 3, #FB_J do local e = FB_J[i]; if e then seen[e] = true end end
+for _, r in ipairs(WC.riders) do if not seen[r.name .. "|heartbeat"] then FB_MISS[#FB_MISS + 1] = r.name end end''')
+check(int(L.eval("#FB_STUCK")) == 0 and int(L.eval("WC.ridersPending()")) == 0,
+      "J. riders queued again mid-drain: none left marked, nothing pending", list(L.eval("FB_STUCK").values()))
+check(int(L.eval("#FB_MISS")) == 0, "J. after it, every rider runs on the next heartbeat", list(L.eval("FB_MISS").values()))
+
 # no trace (wowstub's spies) and no stray errors
 check(int(L.eval("#SPY")) == 0, "nothing of the game's written (no binding, macro, CVar, window call)", list(L.eval("SPY").values())[:5])
 errs_rt = [e for e in L.eval("ERRS").values()]
