@@ -2860,13 +2860,15 @@ class HomeView(
         // feat/app-wings (TopWings: the app draws the top screen's half too, on ONE clock): the motion's clock told the way; with the app's
         // Wings the way down waits for their pieces to come back to the seam (WingsSeam.downHoldMs), then the band comes in at their
         // speed (TopSlide.appDownK, every part with it) - no edge shift, no channel to wait for
-        if (sliding) TopWings.slide(away, clock)
-        val appWings = sliding && TopWings.drawing()
+        // the band's spot read BEFORE the slide starts (the user 2026-12-05: "it doesn't pull up on the first start combat"): the first
+        // fight's slide had no origin yet, so TopWings built no paths and showed nothing; every later fight used the one before's
         if (slide && away) {
             val nb = now[Part.BARS]; val tb = to[Part.BARS]
             if (nb != null && tb != null && nb.top > tb.top) { wingsRestTop = nb.top; wingsAwayTop = tb.top }
             wingsOrigin()
         }
+        if (sliding) TopWings.slide(away, clock)
+        val appWings = sliding && TopWings.drawing()
         val hold = if (appWings && !away) TopWings.downHoldMs(clock)
             else if (sliding) TopSlide.holdMs(slide, away, TopSlide.bandOff(now[Part.BARS]?.bottom), cutUp, cutHold, resumeAt, upMs, byB) else 0L
         if (slide) upSlideAt = if (away) clock else -1L

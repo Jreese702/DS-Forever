@@ -68,6 +68,8 @@ object WingsPlan {
     /** ActionBar NB.TOP.MATCH_S: px a bar unit at 1080 lines (the band's size) */
     const val MATCH_S = 1.75
     private const val B = 46.0                       // NB.B, a square slot
+    /** a slot's side in bar units (NB.B): the add-on's own Wings' button size at s px a unit (TopWings.diamondScale) */
+    const val SLOT = B
     private const val OFF_X = 47.5; private const val OFF_Y = 25.0
     private const val PLATE_W = 62.0 * 0.75; private const val PLATE_H = 62.0 * 0.75 * 31.0 / 39.0
     private const val PLATE_GAP = 6.0; private const val OUTER_W = PLATE_W + 6.0

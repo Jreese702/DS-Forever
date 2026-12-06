@@ -3905,6 +3905,12 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         return !out.isEmpty
     }
     private val wingBox = RectF()
+    /** feat/app-wings: a band slot's side (view px; the D-pad's first), 0 = no band now (TopWings.diamondScale) */
+    fun wingSlotSide(): Float {
+        if (hud == null || layout == Layout.FULL || width <= 0 || height <= 0) return 0f
+        bandSlot(0, bandBox)
+        return bandBox[2]
+    }
 
     fun drawWing(c: Canvas, p: WingsPlan.Piece, dst: RectF, now: Long = SystemClock.elapsedRealtime()): Long {
         val h = hud ?: return Long.MAX_VALUE

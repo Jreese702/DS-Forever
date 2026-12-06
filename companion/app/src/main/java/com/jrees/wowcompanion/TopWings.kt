@@ -101,8 +101,11 @@ object TopWings {
     fun bandOrigin(x: Int, y: Int, displayW: Int, displayH: Int) {
         if (displayW <= 0 || displayH <= 0) return
         if (originOk && originX == x.toFloat() && originY == y.toFloat() && bw == displayW.toDouble() && bh == displayH.toDouble()) return
+        val first = !originOk
         originX = x.toFloat(); originY = y.toFloat(); bw = displayW.toDouble(); bh = displayH.toDouble(); originOk = true
         dirtyPaths = true
+        // the first origin while a way up already runs: show now (no paths could be built before it)
+        if (first && dir > 0 && !shown) update("origin")
     }
 
     // ---------------------------------------------------------------- the clock
@@ -173,17 +176,35 @@ object TopWings {
         val p = effectivePlan(now)
         val scr = WingsSeam.Screens(bw, bh, l.topW.toDouble(), l.topH.toDouble())
         paths.clear()
+        val diamondK = diamondScale(p, scr, cv)
         for (pc in WingsPlan.Piece.values()) {
             if (!cv.wingSrc(pc, srcBox)) continue
             val c = p.centreOn(pc, scr.tw, scr.th) ?: continue
             startBuf[0] = originX + srcBox.left; startBuf[1] = originY + srcBox.top
             startBuf[2] = originX + srcBox.right; startBuf[3] = originY + srcBox.bottom
-            val k = p.k * (if (pc.trig) WingsSeam.TRIG_K else 1.0)
+            val k = if (pc.trig) p.k * WingsSeam.TRIG_K else diamondK
             val w = srcBox.width() * WingsSeam.PB * k; val h = srcBox.height() * WingsSeam.PB * k
             paths[pc] = WingsSeam.Path(scr, startBuf, c[0], c[1], w, h, travel)
         }
         totalMs = WingsSeam.totalMs(paths.values)
         return paths.isNotEmpty()
+    }
+
+    /**
+     * the D-pad's and the face buttons' size on the top screen (the user 2026-12-05: "The wings need the buttons and dpad to grow a tad
+     * bit to match the old size after going up"): a band slot's side made the add-on's own Wings' slot side (WingsPlan.SLOT units at the
+     * plan's s, its solve k), as a factor on the band's mm; the band's mm x k when the band's slot is not known or the factor is wild
+     */
+    private var sizeSaid = ""
+    private fun diamondScale(p: WingsPlan.Plan, scr: WingsSeam.Screens, cv: CastView): Double {
+        val side = cv.wingSlotSide()
+        if (side <= 0f) return p.k
+        val oldMm = WingsPlan.SLOT * p.s * (scr.th / p.h) * p.k * WingsSeam.PT
+        val f = oldMm / (side * WingsSeam.PB)
+        val k = if (f.isNaN() || f < 0.5 || f > 2.0) p.k else f
+        val said = "top Wings: diamond size x%.3f (band slot %.1f px, the old slot %.2f mm, k %.2f)".format(k, side, oldMm, p.k)
+        if (said != sizeSaid) { sizeSaid = said; Log.i(TAG, said) }
+        return k
     }
 
     /** each half's window box: the union of its pieces' boxes along their whole way on the top screen (sampled), a few px more */
