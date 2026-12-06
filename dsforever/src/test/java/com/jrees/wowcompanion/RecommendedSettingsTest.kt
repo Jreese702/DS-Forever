@@ -3,6 +3,7 @@ package com.jrees.wowcompanion
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -53,25 +54,51 @@ class RecommendedSettingsTest {
         override fun hasLossless() = dll
         override fun fg() = gen
         override fun setFg(f: RecommendedSettings.Fg) { gen = f }
+        var keep = false; var rAsk: GameConfigWtf.Resample? = null; var rOurs = false
+        override fun keepLimit() = keep
+        override fun setKeepLimit(v: Boolean) { keep = v }
+        override fun resampleAsk() = rAsk
+        override fun setResampleAsk(v: GameConfigWtf.Resample?) { rAsk = v }
+        override fun resampleOurs() = rOurs
+        /** the launcher's start: the frame limit pick and FidelityFX taken (Settings.resampleTaken) */
+        fun start() { ask?.let { container = it }; ask = null; rAsk?.let { rOurs = it == GameConfigWtf.Resample.FSR }; rAsk = null }
         override fun log(line: String) { logs += line }
-        fun raw() = listOf(ask, note, container, render, lowMem, pending, last, done, steps.toMap(), gen)
+        fun raw() = listOf(ask, note, container, render, lowMem, pending, last, done, steps.toMap(), gen, keep, rAsk, rOurs)
     }
 
     @After fun forget() = R.reset()
 
-    @Test fun theStepIsTheUsers50fpsAt90PercentOnTheThor() {
+    /** "Cap at 30 even with SG" (the user's pick 2026-12-06): the limit counted, the target 30 at the 90 % floor */
+    @Test fun theStepIs30fpsAt90PercentOnTheThor() {
         for (fg in listOf(true, false)) {
             val i = R.stepFor(SmartPresets.Device.THOR, fg, OW)
-            assertEquals("frame generation on: Balanced (100 shown, the game 50); off: Sharp", if (fg) 2 else 3, i)
-            val s = SmartPresets.resolve(SmartPresets.Device.THOR, fg, 2, 30, OW, i, smart = true)
-            assertEquals("frame generation $fg", 50 to 90, s.target to s.floor)
-            // the frame limit 30 caps nothing while smart mode is on (SmartPresets.resolve: "Ignore the limit")
-            val capped = SmartPresets.resolve(SmartPresets.Device.THOR, fg, 2, 30, OW, i, smart = false)
-            assertEquals("smart mode off, the 30 limit would hold it to 30", 30, capped.target)
+            assertEquals("frame generation on: Balanced; off: Sharp (the first 90 % floor)", if (fg) 2 else 3, i)
+            val s = SmartPresets.resolve(SmartPresets.Device.THOR, fg, 2, 30, OW, i, smart = false)
+            assertEquals("frame generation $fg", 30 to 90, s.target to s.floor)
         }
         // the Thor's one row: the city uses the same step and pair
         assertEquals(listOf(OW), R.plan(true, true, SmartPresets.Device.THOR).steps.keys.toList())
-        assertEquals(50 to 90, R.plan(true, true, SmartPresets.Device.THOR).sent)
+        assertEquals(30 to 90, R.plan(true, true, SmartPresets.Device.THOR).sent)
+        assertEquals(30 to 90, R.plan(true, false, SmartPresets.Device.THOR).sent)
+    }
+
+    /** the limit stays on with smart mode only for a player who pressed it; everyone else keeps the 12-03 rule */
+    @Test fun theLimitStaysOnWithSmartModeOnlyAfterThePress() {
+        assertTrue("12-03: in charge and smart mode on = aside", SmartGraphics.limitAside(true, true))
+        assertTrue(SmartGraphics.limitAside(true, true, keep = false))
+        assertFalse("the recommended set: the limit stays on", SmartGraphics.limitAside(true, true, keep = true))
+        assertFalse(SmartGraphics.limitAside(true, false, keep = false))
+        val f = Fake(sg = true)
+        assertFalse(f.keep)
+        R.apply(f); assertTrue(f.keep)
+        R.undo(f); assertFalse("Undo: the 12-03 rule back", f.keep)
+        // the presets' frames count the limit while it stays on (SmartGraphicsMenu.framesNow's smart flag)
+        val dir = listOf("../companion/app/src/main/java/com/jrees/wowcompanion", "companion/app/src/main/java/com/jrees/wowcompanion")
+            .map { File(it) }.first { it.isDirectory }
+        assertTrue("doc?.on == true && !SmartGraphics.keepLimit()" in File(dir, "SmartGraphicsMenu.kt").readText())
+        val sg = File(dir, "SmartGraphics.kt").readText()
+        for (call in listOf("limitLaunched = limitAside(v, smart, keepLimit())", "limitAside(read(flavorRoot), smartNext(), keepLimit())",
+            "limitAside(inChargeNext(), smartNext(), keepLimit())")) assertTrue(call, call in sg)
     }
 
     @Test fun theDuoGetsTheNearestStep() {
@@ -91,7 +118,8 @@ class RecommendedSettingsTest {
         assertEquals(30, f.limitNow()); assertEquals(720, f.render); assertEquals(true, f.lowMem)
         assertNull("Smart Graphics left alone", f.pending); assertTrue(f.steps.isEmpty()); assertEquals(0, f.synced); assertFalse(f.done)
         assertEquals("frame generation untouched", fgBefore, f.gen)
-        assertEquals(listOf("Set: 30 fps", "720p", "Low-memory on", "From the next game start"), R.confirm(p, running = false, limitAside = false))
+        assertEquals(listOf("Set: 30 fps", "720p", "Low-memory on", "Resample: FidelityFX", "From the next game start"), R.confirm(p, running = false))
+        assertEquals("FidelityFX asked for the next start", GameConfigWtf.Resample.FSR, f.rAsk)
     }
 
     @Test fun withSmartGraphicsAndLosslessEverything() {
@@ -100,11 +128,12 @@ class RecommendedSettingsTest {
         assertTrue(p.sg && p.fg)
         assertEquals(true, f.pending); assertTrue(f.smartNext()); assertEquals(2, f.steps[OW]); assertEquals(1, f.synced)
         assertEquals(RecommendedSettings.Fg(true, 2, FrameGen.FLOW_DEFAULT, true), f.gen)
-        assertEquals(listOf("Set: 30 fps", "720p", "Low-memory on", "Smart Graphics 50 fps / 90 %", "Frame generation 2x",
-            "From the next game start", "Frame limit: set aside while smart mode is on"), R.confirm(p, running = false, limitAside = true))
+        assertEquals(listOf("Set: 30 fps", "720p", "Low-memory on", "Smart Graphics 30 fps / 90 %", "Frame generation 2x", "Resample: FidelityFX",
+            "From the next game start"), R.confirm(p, running = false))
         assertEquals("in the game: Smart Graphics goes now, the rest at a restart", "Smart Graphics now, the rest after a restart",
-            R.confirm(p, running = true, limitAside = true)[5])
-        assertEquals("Restart the game to apply", R.confirm(R.plan(false, true, SmartPresets.Device.THOR), running = true, limitAside = false).last())
+            R.confirm(p, running = true).last())
+        assertEquals("Restart the game to apply", R.confirm(R.plan(false, true, SmartPresets.Device.THOR), running = true).last())
+        assertTrue("no set-aside words any more", R.confirm(p, running = false).none { "set aside" in it })
         assertTrue(f.logs.single().startsWith("graphics: recommended settings set"))
     }
 
@@ -138,6 +167,23 @@ class RecommendedSettingsTest {
         assertTrue(R.undo(f))
         assertEquals("sent back off by the same path", false, f.pending)
         assertFalse(f.smartNext())
+    }
+
+    /** FidelityFX's Undo: not written yet = the ask as it was; written at a start = the line back at the next start */
+    @Test fun fidelityFxUndoBranches() {
+        val a = Fake()
+        R.apply(a); assertEquals(GameConfigWtf.Resample.FSR, a.rAsk)
+        assertTrue(R.undo(a)); assertNull("never written: nothing to give back", a.rAsk); assertFalse(a.rOurs)
+        R.reset()
+        val b = Fake()
+        R.apply(b); b.start()
+        assertTrue(b.rOurs); assertNotNull("the set still stands after the start", R.shown(b))
+        assertTrue(R.undo(b)); assertEquals("written: the line back as it was at the next start", GameConfigWtf.Resample.RESTORE, b.rAsk)
+        R.reset()
+        // an Undo still waiting when the button is pressed again: Undo goes back to that same restore
+        val c = Fake(); c.rOurs = true; c.rAsk = GameConfigWtf.Resample.RESTORE
+        R.apply(c); assertEquals(GameConfigWtf.Resample.FSR, c.rAsk)
+        assertTrue(R.undo(c)); assertEquals(GameConfigWtf.Resample.RESTORE, c.rAsk)
     }
 
     @Test fun undoAfterAGameStartTookTheLimit() {
@@ -193,10 +239,10 @@ class RecommendedSettingsTest {
             val text = File(dir, "$l.json").readText()
             assertTrue("$l.json keeps CRLF", text.contains("\r\n") && text.replace("\r\n", "").none { it == '\n' })
             Tr.load(l, text)
-            val words = R.confirm(R.plan(true, true, SmartPresets.Device.THOR), running = true, limitAside = true) +
-                R.confirm(R.plan(false, false, SmartPresets.Device.THOR), running = true, limitAside = false) +
+            val words = R.confirm(R.plan(true, true, SmartPresets.Device.THOR), running = true) +
+                R.confirm(R.plan(false, false, SmartPresets.Device.THOR), running = true) +
                 listOf(R.NEXT_START, R.BUTTON, R.UNDO)
-            for (w in words.filter { it != R.SET_RENDER }) assertTrue("$l: $w", Tr.t(w, l) != w || w.startsWith("Smart Graphics 50"))
+            for (w in words.filter { it != R.SET_RENDER }) assertTrue("$l: $w", Tr.t(w, l) != w || w.startsWith("Smart Graphics 30"))
             assertEquals("Smart Graphics 28 fps / 90 %", Tr.t("Smart Graphics 28 fps / 90 %", l))
         }
     }

@@ -725,7 +725,7 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
             renderWaits = up && !restarting && RenderSize.needsRestart(RenderSize.launched, Settings.renderSize),
             limitAside = aside,
             sg = sgTile(),
-            rec = RecommendedSettings.shown()?.let { RecommendedSettings.confirm(it.plan, up, aside) },
+            rec = RecommendedSettings.shown()?.let { RecommendedSettings.confirm(it.plan, up) },
             fgWaits = FrameGen.showRestart(up, restarting, FrameGen.launched, FrameGen.current()),
             hasDll = FrameGen.hasDll(), fgOn = FrameGen.enabled, multiplier = FrameGen.multiplier, flow = FrameGen.flowScale,
             perfMode = FrameGen.performance, lastPick = FrameGen.lastPick,

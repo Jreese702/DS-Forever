@@ -43,8 +43,8 @@ package com.jrees.wowcompanion
  *                        graphicsDriver (an opt-in test driver: back to Recommended), renderSize (back to the default 720p)
  *               NEVER    browserLogin, windowsId (+ windowsIdRan*), graphicsDriverRan, gameAccountAsk, gameAccountPick, gameAccountHandover (the sign-in), polestarGuide, polestarOffBoot,
  *                        questTracking* (Polestar), theme_custom (the player's own made theme: Classic comes back, the made one stays),
- *                        swapScreensFails, settingsTab, the migration marks
- *  framegen     SETTINGS enabled, multiplier, flowScale, performance, fpsLimitContainer, fpsLimitAsk   NEVER fpsLimit108, fpsLimitNote, fpsLimit60
+ *                        swapScreensFails, settingsTab, resampleAsk, resampleOurs (FidelityFX: Config.wtf's own state), the migration marks
+ *  framegen     SETTINGS enabled, multiplier, flowScale, performance, fpsLimitContainer, fpsLimitAsk, fpsLimitKeepSg   NEVER fpsLimit108, fpsLimitNote, fpsLimit60
  *  gameui       SETTINGS mode.<element>, sw.pmode, castbar.hide   LAYOUTS (per char) sw.<part>.<who>, hud.<who>, prdy./prdw./prds.<who>,
  *                        mt.<part>.<who>
  *  cast         SETTINGS buttonLayout, abxyLocation
@@ -186,8 +186,12 @@ object ResetPlan {
         exact("settings", null, "browserLogin", "windowsId", "windowsIdRan", "windowsIdRanAt", "windowsIdRanOk", GraphicsDriver.KEY_RAN,
             "gameAccountAsk", "gameAccountPick",
             "gameAccountHandover", "polestarGuide", "polestarOffBoot", "questTracking", "questTrackingSafePath", "questTrackingPolestar1112", "questTrailRetire1112",
-            "theme_custom", "swapScreensFails", "settingsTab"),
-        exact("framegen", Kind.SETTINGS, "enabled", "multiplier", "flowScale", "performance", "fpsLimitContainer", "fpsLimitAsk"),
+            "theme_custom", "swapScreensFails", "settingsTab",
+            // feat/recommended-settings: FidelityFX's ask and record of its write (Config.wtf's own state: Reset settings' game part)
+            "resampleAsk", "resampleOurs"),
+        exact("framegen", Kind.SETTINGS, "enabled", "multiplier", "flowScale", "performance", "fpsLimitContainer", "fpsLimitAsk",
+            // feat/recommended-settings: the limit kept on with Smart Graphics goes back to the 12-03 rule
+            "fpsLimitKeepSg"),
         exact("framegen", null, "fpsLimit108", "fpsLimitNote", "fpsLimit60"),
         exact("gameui", Kind.SETTINGS, "sw.pmode", "castbar.hide"),
         char("gameui", Kind.SETTINGS, "mode."),

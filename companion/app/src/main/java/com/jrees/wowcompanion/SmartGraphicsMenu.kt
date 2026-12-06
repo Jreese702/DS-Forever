@@ -87,7 +87,8 @@ object SmartGraphicsMenu {
         val a = FrameGen.live ?: FrameGen.launched ?: FrameGen.current()
         val aside = runCatching { SmartGraphics.limitAsideNow() }.getOrDefault(false)
         val limit = if (aside) FrameGen.asideSaved ?: FrameGen.fpsLimit else FrameGen.launchedLimit ?: FrameGen.fpsLimit
-        return Frames(a.on, if (a.on) a.multiplier else FrameGen.multiplier, limit.coerceAtLeast(0), doc?.on == true)
+        // feat/recommended-settings ("Cap at 30 even with SG"): the limit kept on with smart mode caps the steps as with it off
+        return Frames(a.on, if (a.on) a.multiplier else FrameGen.multiplier, limit.coerceAtLeast(0), doc?.on == true && !SmartGraphics.keepLimit())
     }
 
     /** the inputs (lambdas for the off-device tests) */

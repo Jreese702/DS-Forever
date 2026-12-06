@@ -249,7 +249,7 @@ object GameConfigWtf {
      */
     fun ensure(root: File, product: WowProduct, row: Map<String, String>?, region: String? = null, lowMemory: Boolean = false,
                askAccount: Boolean = false, screen: String? = null, lowMemory8: Boolean = false, accountPick: String? = null,
-               graphicsAside: Boolean = false): List<String> {
+               graphicsAside: Boolean = false, resample: Resample? = null): List<String> {
         // [graphicsAside]: Forever Smart Graphics is in charge (the owner, 2026-12-01: "It takes over"; SmartGraphics): the low-memory
         // graphics ([LOW_MEMORY_GRAPHICS], [LOW_MEMORY_8GB]) step aside - neither written nor given back, their record and marker
         // left as they are for the first start without it (then exactly as before). Every other key as ever. Since 2026-12-03 (the user:
@@ -294,6 +294,9 @@ object GameConfigWtf {
         val workOptimsFile = File(configWtf.parentFile, WORK_OPTIMS_SAVED)
         val pick = if (askAccount) null else cleanAccountLabel(accountPick)
         val oursFile = File(configWtf.parentFile, CONFIG_OURS)
+        // feat/recommended-settings: FidelityFX asked (or its Undo), the saved record of what the file held before ([resampleStep])
+        val resampleFile = File(configWtf.parentFile, RESAMPLE_SAVED)
+        val resampleSaved = if (resample != null && resampleFile.exists()) runCatching { savedOf(resampleFile.readText()) }.getOrNull() else null
         if (!configWtf.exists()) {
             // a new file's own values were the defaults (a key with none: no line)
             if (low8) {
@@ -304,11 +307,17 @@ object GameConfigWtf {
                 configWtf.parentFile?.mkdirs()
                 WowSwitch.replace(workOptimsFile, savedText(mapOf(WORK_OPTIMS_KEY to null)).toByteArray())
             }
-            val newLines = defaults.entries.map { "SET ${it.key} ${it.value}" } +
+            val baseLines = defaults.entries.map { "SET ${it.key} ${it.value}" } +
                 listOfNotNull(WORK_OPTIMS_LINE.takeIf { workOptims }, pick?.let { "SET $ACCOUNT_LIST \"${accountListValue(null, it)}\"" })
+            // feat/recommended-settings: a new file with FidelityFX asked: its own value (the default) kept for the Undo first
+            val step0 = resample?.let { resampleStep(it, baseLines, onceValues(baseLines)[RESAMPLE_KEY], null, resampleSaved) }
+            step0?.save?.let { sv -> if (!resampleFile.exists()) { configWtf.parentFile?.mkdirs(); WowSwitch.replace(resampleFile, savedText(sv).toByteArray()) } }
+            val newLines = step0?.lines ?: baseLines
             WowSwitch.replace(configWtf, (newLines.joinToString("\n") + "\n").toByteArray())
             // issue 652: what we wrote, so a later different value is the player's (after Config.wtf: a stop between finds no record)
-            runCatching { WowSwitch.replace(oursFile, savedText(oursRecord(onceValues(newLines), emptySet(), null, graphicsAside)).toByteArray()) }
+            runCatching { WowSwitch.replace(oursFile, savedText(oursRecord(onceValues(newLines), emptySet(), null, graphicsAside).also { r ->
+                if (step0?.recSet == true) r[RESAMPLE_KEY] = step0.rec }).toByteArray()) }
+            if (step0?.drop == true) runCatching { resampleFile.delete() }
             markers(legacyDone, lowOn, lowMem, keepLow = graphicsAside)
             return if (pick != null) listOf(ACCOUNT_LIST) else emptyList()      // a new file remembers no account but the pick
         }
@@ -387,19 +396,82 @@ object GameConfigWtf {
             } else added
         }
 
-        if (updated != original) {
-            WowSwitch.replace(configWtf, (updated.joinToString("\n") + "\n").toByteArray())
+        // feat/recommended-settings: FidelityFX asked (ResampleQuality 3, the player's own pick by the button), or its Undo; what the
+        // file and the record held before is saved first (a stop between the two finds the record, never our line without one)
+        val step = resample?.let { resampleStep(it, updated, onceValues(kept)[RESAMPLE_KEY], oursRec, resampleSaved) }
+        step?.save?.let { sv -> if (!resampleFile.exists()) WowSwitch.replace(resampleFile, savedText(sv).toByteArray()) }
+        val written = step?.lines ?: updated
+        if (written != original) {
+            WowSwitch.replace(configWtf, (written.joinToString("\n") + "\n").toByteArray())
         }
         // issue 652: what we left in Config.wtf now (after it: a stop between the two compares against the last record, never ahead)
-        oursRecord(onceValues(updated), players, oursRec, graphicsAside).let { r ->
+        oursRecord(onceValues(written), players, oursRec, graphicsAside).also { r -> if (step?.recSet == true) r[RESAMPLE_KEY] = step.rec }.let { r ->
             if (r != oursRec) runCatching { WowSwitch.replace(oursFile, savedText(r).toByteArray()) }
         }
+        if (step?.drop == true) runCatching { resampleFile.delete() }       // after Config.wtf and the record
         if (restore8) runCatching { saved8File.delete() }          // after Config.wtf: a stop between the two gives them back once more
         markers(legacyDone, lowOn, lowMem, keepLow = graphicsAside)             // after Config.wtf: a stop between the two only runs the rewrite once more
         return cleared
     }
 
     private val SIZE = Regex("[1-9][0-9]{2,4}x[1-9][0-9]{2,4}")
+
+    /**
+     * RESAMPLE QUALITY FIDELITYFX (feat/recommended-settings; the user, 2026-12-06: "I have tried a different in game setting for resample
+     * quality, fidelity fx seems good"; then the pick "Add the write path"): Use recommended settings asks for the game's own FSR 1.0,
+     * ResampleQuality 3 (PR 615's "the game's own FSR 1.0 (ResampleQuality 3)"), written here at the next start ([ensure]'s resample,
+     * the game closed) as the player's own pick: the line is set and the record ([CONFIG_OURS]) says it is ours, so a later change in the
+     * game's options is the player's (issue 652) and stays. What the file and the record held before is kept beside Config.wtf
+     * ([RESAMPLE_SAVED], the first ask only); the Undo's [RESTORE] gives exactly that back (the line's value, or no line) while the line
+     * still holds FidelityFX - a value the player picked in the game since stays theirs - and the saved record goes.
+     * Settings.resampleAsk holds the ask until a start takes it. No add-on writes it.
+     */
+    enum class Resample { FSR, RESTORE }
+    const val RESAMPLE_KEY = "ResampleQuality"
+    const val RESAMPLE_FSR = "\"3\""
+    const val RESAMPLE_SAVED = ".dsf-resample-saved"
+    /** the saved record's two entries: the line's value as the game left it, the [CONFIG_OURS] entry ([NO_RECORD] = none) */
+    private const val SAVED_LINE = "line"
+    private const val SAVED_REC = "record"
+    private const val NO_RECORD = "?"
+
+    /** [lines] with ResampleQuality at [value] (null = no line): the first line in any spelling set, any other one dropped. Pure */
+    internal fun withResample(lines: List<String>, value: String?): List<String> {
+        var done = false
+        val out = lines.mapNotNull { l ->
+            val k = l.trim().takeIf { it.startsWith("SET ", ignoreCase = true) }?.drop(4)?.trim()?.split(" ", limit = 2)?.firstOrNull()
+            if (k == null || !k.equals(RESAMPLE_KEY, ignoreCase = true)) l
+            else if (done || value == null) null
+            else { done = true; "SET $RESAMPLE_KEY $value" }
+        }
+        return if (!done && value != null) out + "SET $RESAMPLE_KEY $value" else out
+    }
+
+    /**
+     * [ask] on the lines this start leaves ([lines]; [before] the value as the game left it, [rec] the record before this start), pure:
+     * the lines to write, the record entry to keep (null = as computed; a value, or [NO_RECORD]'s null via [recKeep]), the saved record
+     * to write (null = none to write), and whether the saved record goes
+     */
+    internal data class ResampleStep(val lines: List<String>, val rec: String?, val recSet: Boolean, val save: Map<String, String?>?, val drop: Boolean)
+    internal fun resampleStep(ask: Resample, lines: List<String>, before: String?, rec: Map<String, String?>?, saved: Map<String, String?>?): ResampleStep =
+        when (ask) {
+            Resample.FSR -> ResampleStep(withResample(lines, RESAMPLE_FSR), RESAMPLE_FSR, true,
+                // the first ask keeps what the player had; a second before an Undo keeps that same record
+                saved ?: linkedMapOf(SAVED_LINE to before, SAVED_REC to (if (rec != null && rec.containsKey(RESAMPLE_KEY)) rec[RESAMPLE_KEY] ?: ABSENT_REC else NO_RECORD)),
+                false)
+            Resample.RESTORE -> when {
+                saved == null || !saved.containsKey(SAVED_LINE) -> ResampleStep(lines, null, false, null, saved != null)
+                // the player picked another value in the game since: theirs, it stays. No line = still FidelityFX: it is the game's own
+                // default, and the game drops a line held at its default when it saves (ConfigPlayerWinsTest)
+                before != null && !sameValue(before, RESAMPLE_FSR) -> ResampleStep(lines, null, false, null, true)
+                else -> {
+                    val r = saved[SAVED_REC]
+                    ResampleStep(withResample(lines, saved[SAVED_LINE]), if (r == ABSENT_REC) null else r, r != null && r != NO_RECORD, null, true)
+                }
+            }
+        }
+    /** the saved record's word for a record entry "no line" (the record's own null) */
+    private const val ABSENT_REC = "~none"
 
     /** [CONFIG_OURS] after a start: [PLAYERS] for the player's keys, else the value left in Config.wtf ([after]; null = no line);
      *  with Smart Graphics in charge ([aside]) a texture key is [ASIDE] unless it was already the player's ([prev]). Pure */

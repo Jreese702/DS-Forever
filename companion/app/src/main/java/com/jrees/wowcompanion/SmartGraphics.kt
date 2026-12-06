@@ -65,8 +65,14 @@ object SmartGraphics {
     @Volatile var lowMemLaunched: Boolean? = null
 
     // ---------------------------------------------------------------- THE RULES (2026-12-03), pure
-    /** the frame limit (the launcher's limiter and the FPS cap DS Forever adds) steps aside: in charge AND smart mode on */
-    fun limitAside(inCharge: Boolean, smartOn: Boolean): Boolean = inCharge && smartOn
+    /**
+     * the frame limit (the launcher's limiter and the FPS cap DS Forever adds) steps aside: in charge AND smart mode on - unless [keep]
+     * (feat/recommended-settings, the user's pick 2026-12-06 "Cap at 30 even with SG": FrameGen.keepLimitWithSg, set only by Use
+     * recommended settings), when the player's limit stays on
+     */
+    fun limitAside(inCharge: Boolean, smartOn: Boolean, keep: Boolean = false): Boolean = inCharge && smartOn && !keep
+    /** the recommended set's "the limit stays on with Smart Graphics" (FrameGen.keepLimitWithSg) */
+    fun keepLimit(): Boolean = runCatching { FrameGen.keepLimitWithSg }.getOrDefault(false)
     /** Render size: never (the user, 2026-12-03: "the render size should not be affected by the smart graphics at all") */
     @Suppress("UNUSED_PARAMETER")
     fun renderAside(inCharge: Boolean, smartOn: Boolean): Boolean = false
@@ -135,11 +141,12 @@ object SmartGraphics {
         val v = inCharge(p, e)
         val smart = smartNext()
         launched = v
-        limitLaunched = limitAside(v, smart)
+        limitLaunched = limitAside(v, smart, keepLimit())
         lowMemLaunched = lowMemAside(v, smart)
         store?.put(KEY_OFF, p && e == false)
         runCatching {
             android.util.Log.i("WCSETUP", "Smart Graphics: " + when {
+                v && smart && keepLimit() -> "installed, smart mode on (${smartWhy()}): DS Forever's frame limit stays on (the recommended settings); render size and low-memory graphics apply"
                 v && smart -> "installed, smart mode on (${smartWhy()}): DS Forever's frame limit steps aside; render size and low-memory graphics apply"
                 v -> "installed, smart mode off (${smartWhy()}): DS Forever's own graphics settings apply"
                 p -> "installed but switched off in the game's AddOns list: DS Forever's own graphics settings apply"
@@ -151,7 +158,7 @@ object SmartGraphics {
     private fun smartWhy(): String = when { pending() != null -> "the pre-game Menu"; smartLast() != null -> "last seen"; else -> "never seen: the add-on's default" }
 
     /** the frame limit steps aside at [flavorRoot]'s next start (LauncherSetup's FPS cap): the same rule from the game folder */
-    fun limitAsideIn(flavorRoot: File): Boolean = limitAside(read(flavorRoot), smartNext())
+    fun limitAsideIn(flavorRoot: File): Boolean = limitAside(read(flavorRoot), smartNext(), keepLimit())
 
     /**
      * SETTINGS > PERFORMANCE: Smart Graphics will be in charge at the next game start: the add-on is wanted (its Install, or a test
@@ -167,7 +174,7 @@ object SmartGraphics {
         !offInGame && (wanted || (launched == true && !managed))
 
     /** SETTINGS > PERFORMANCE and the pre-game Menu: the frame limit steps aside at the next start (its row says so, never greyed) */
-    fun limitAsideNext(): Boolean = limitAside(inChargeNext(), smartNext())
+    fun limitAsideNext(): Boolean = limitAside(inChargeNext(), smartNext(), keepLimit())
     /** the frame limit is set aside NOW: the running game's start decided it, else the next start's rule */
     fun limitAsideNow(): Boolean = limitLaunched ?: limitAsideNext()
 }

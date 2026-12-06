@@ -57,9 +57,7 @@ object PreGameGraphics {
     /** Undo is offered: a press whose values still stand (a value changed since: the player's choice wins, no Undo) */
     fun canUndo(): Boolean = RecommendedSettings.shown() != null
     /** the confirm line's parts while the set stands (in place of [note]: its words are the last part); null = none */
-    fun confirm(): List<String>? = RecommendedSettings.shown()?.let {
-        RecommendedSettings.confirm(it.plan, running = false, limitAside = runCatching { SmartGraphics.limitAsideNext() }.getOrDefault(false))
-    }
+    fun confirm(): List<String>? = RecommendedSettings.shown()?.let { RecommendedSettings.confirm(it.plan, running = false) }
 
     /** [i] pressed: its next value, written where Settings' row writes it; one line in the diagnostics */
     fun press(i: Item) {

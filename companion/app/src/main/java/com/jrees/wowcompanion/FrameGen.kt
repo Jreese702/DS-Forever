@@ -148,6 +148,17 @@ object FrameGen {
         else -> Aside(null, null)
     }
     private const val KEY_ASIDE = "fpsLimitAside"
+    private const val KEY_KEEP_SG = "fpsLimitKeepSg"
+    /**
+     * THE FRAME LIMIT STAYS ON WITH SMART GRAPHICS (feat/recommended-settings; the user's pick 2026-12-06, "Cap at 30 even with SG": "the
+     * 30 limit stays on with Smart Graphics, and Smart Graphics' target is lowered to 30 to match. This keeps the setup that fixed your
+     * walking pulse"): set by Use recommended settings ([RecommendedSettings]), back as it was by its Undo. While set, smart mode on no
+     * longer sets the limiter aside ([SmartGraphics.limitAside]'s keep) and Smart Graphics' targets count the limit
+     * (SmartGraphicsMenu.framesNow). A player who never pressed it: false, the 12-03 rule exactly as before
+     */
+    var keepLimitWithSg: Boolean
+        get() = prefs?.getBoolean(KEY_KEEP_SG, false) ?: false
+        set(v) { if (v != keepLimitWithSg) { prefs?.edit()?.apply { if (v) putBoolean(KEY_KEEP_SG, true) else remove(KEY_KEEP_SG) }?.apply(); changed() } }
     /** the player's limit kept aside while it steps aside for Smart Graphics' smart mode ([asideLimit]); null = none */
     var asideSaved: Int?
         get() = prefs?.getInt(KEY_ASIDE, -1)?.takeIf { it >= 0 }

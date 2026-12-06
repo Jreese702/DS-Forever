@@ -485,7 +485,7 @@ class PerformanceTilesRoomTest {
         assertTrue(Settings.lowMemGraphics)
         assertTrue(FrameGen.enabled); assertEquals(2, FrameGen.multiplier); assertTrue(FrameGen.performance)
         val parts = PerformanceTileModel.statusParts(PerformanceTileModel.LIMIT, r.perf.state())
-        assertEquals(listOf("Set: 30 fps", "720p", "Low-memory on", "Frame generation 2x", "From the next game start"), parts)
+        assertEquals(listOf("Set: 30 fps", "720p", "Low-memory on", "Frame generation 2x", "Resample: FidelityFX", "From the next game start"), parts)
         // Undo is a stop now, beside the button
         val undo = bandButtons(r)[1]
         assertEquals(use.top, undo.top, 0.5f)

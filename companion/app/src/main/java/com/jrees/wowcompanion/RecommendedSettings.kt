@@ -18,18 +18,23 @@ import kotlin.math.abs
  *    Balanced step with frame generation on (100 shown), Sharp with it off; SmartPresets.choose, sent by SmartGraphicsMenu.sync as a
  *    pick is). Not there: left alone (never installed by this);
  *  - ONLY with the player's own Lossless.dll (FrameGen.hasDll): frame generation on, [FG_MULTIPLIER]x, performance mode on, flow scale at
- *    its default. Without it: untouched.
+ *    its default. Without it: untouched;
+ *  - Resample quality FidelityFX (the user, 2026-12-06: "fidelity fx seems good"; the pick "Add the write path"): the game's
+ *    ResampleQuality 3, asked here (Settings.resampleAsk) and written into Config.wtf by the launcher at the next start with the game
+ *    closed (GameConfigWtf.Resample); its Undo gives the line back exactly as it was (or no line).
  * The confirm line ([confirm]) lists what it set, with Undo ([undo]): everything above back exactly as it was (a default stays a
  * default). The player's own later choices win: once any of these values is changed elsewhere the set no longer stands ([shown]) and the
  * confirm and Undo go. Pure on [Stores] (RecommendedSettingsTest); [Live] is the app's.
  *
- * WITH SMART MODE ON THE FRAME LIMIT STEPS ASIDE (SmartGraphics.limitAside, the user's 2026-12-03 rule, unchanged here): with Smart
- * Graphics there, the 30 is kept as the player's pick but the launcher's limiter is Off at those starts; the confirm line says so.
+ * THE 30 STAYS ON WITH SMART GRAPHICS (the user's pick 2026-12-06, "Cap at 30 even with SG": "the 30 limit stays on with Smart
+ * Graphics, and Smart Graphics' target is lowered to 30 to match. This keeps the setup that fixed your walking pulse"): the press sets
+ * FrameGen.keepLimitWithSg, so a start with smart mode on keeps the launcher's limiter on (SmartGraphics.limitAside's keep) and Smart
+ * Graphics' targets count the limit ([SG_TARGET] 30). Only for a player who pressed it: everyone else keeps the 12-03 rule.
  */
 object RecommendedSettings {
     const val LIMIT = 30
     const val RENDER = 720
-    const val SG_TARGET = 50
+    const val SG_TARGET = 30
     const val SG_FLOOR = 90
     const val FG_MULTIPLIER = 2
 
@@ -40,11 +45,12 @@ object RecommendedSettings {
     data class Sg(val pending: Boolean?, val defaultDone: Boolean, val smartNext: Boolean, val steps: Map<SmartPresets.Place, Int>)
 
     /** everything the button touches, as stored (Undo's record) */
-    data class Before(val limit: FrameGen.LimitPick, val limitNow: Int, val render: Int?, val lowMem: Boolean?, val sg: Sg?, val fg: Fg?)
+    data class Before(val limit: FrameGen.LimitPick, val limitNow: Int, val render: Int?, val lowMem: Boolean?, val sg: Sg?, val fg: Fg?,
+                      val keep: Boolean = false, val resampleAsk: GameConfigWtf.Resample? = null, val resampleOurs: Boolean = false)
 
     /** the values as they act (what "the set still stands" compares) */
     data class Effective(val limit: Int, val render: Int, val lowMem: Boolean, val smart: Boolean?, val steps: Map<SmartPresets.Place, Int>?,
-                         val fg: Fg?)
+                         val fg: Fg?, val keep: Boolean = false, val fsr: Boolean = false)
 
     /** what one press sets: Smart Graphics' steps (empty = not there) and frame generation (Lossless there) */
     data class Plan(val sg: Boolean, val fg: Boolean, val steps: Map<SmartPresets.Place, Int>, val sent: Pair<Int, Int>?)
@@ -74,17 +80,22 @@ object RecommendedSettings {
         fun hasLossless(): Boolean
         fun fg(): Fg
         fun setFg(f: Fg)
+        fun keepLimit(): Boolean
+        fun setKeepLimit(v: Boolean)
+        fun resampleAsk(): GameConfigWtf.Resample?
+        fun setResampleAsk(v: GameConfigWtf.Resample?)
+        fun resampleOurs(): Boolean
         fun log(line: String)
     }
 
     /**
-     * THE STEP FOR [place], pure: the one whose (target, lowest render %) - with smart mode on, so the frame limit caps no step
-     * (SmartPresets.resolve) - is the user's [SG_TARGET] / [SG_FLOOR]; a device whose table has no such step (the Duo) gets the nearest:
+     * THE STEP FOR [place], pure: the one whose (target, lowest render %) - the [LIMIT] counted, as it stays on with smart mode
+     * (SmartPresets.resolve as with smart mode off: the target never above the limit) - is [SG_TARGET] / [SG_FLOOR]; else the nearest:
      * the lowest render closest to [SG_FLOOR] first, then the target closest to [SG_TARGET]
      */
     fun stepFor(device: SmartPresets.Device, fg: Boolean, place: SmartPresets.Place): Int =
         (0 until SmartPresets.STEPS).minByOrNull { i ->
-            val s = SmartPresets.resolve(device, fg, FG_MULTIPLIER, LIMIT, place, i, smart = true)
+            val s = SmartPresets.resolve(device, fg, FG_MULTIPLIER, LIMIT, place, i, smart = false)
             abs(s.floor - SG_FLOOR) * 1000 + abs(s.target - SG_TARGET)
         } ?: SmartPresets.DEFAULT_STEP
 
@@ -93,7 +104,7 @@ object RecommendedSettings {
         if (!sgThere) return Plan(false, lossless, emptyMap(), null)
         val steps = SmartPresets.rows(device).associateWith { stepFor(device, lossless, it) }
         val ow = SmartPresets.resolve(device, lossless, FG_MULTIPLIER, LIMIT, SmartPresets.Place.OPEN_WORLD,
-            steps[SmartPresets.Place.OPEN_WORLD] ?: SmartPresets.DEFAULT_STEP, smart = true)
+            steps[SmartPresets.Place.OPEN_WORLD] ?: SmartPresets.DEFAULT_STEP, smart = false)
         return Plan(true, lossless, steps, ow.target to ow.floor)
     }
 
@@ -106,10 +117,14 @@ object RecommendedSettings {
 
     private fun before(s: Stores, sg: Boolean, fg: Boolean): Before = Before(s.limitPick(), s.limitNow(), s.renderStored(), s.lowMemStored(),
         if (sg) Sg(s.smartPending(), s.defaultDone(), s.smartNext(), SmartPresets.Place.values().associateWith { s.step(it) }) else null,
-        if (fg) s.fg() else null)
+        if (fg) s.fg() else null, s.keepLimit(), s.resampleAsk(), s.resampleOurs())
+
+    /** FidelityFX asked or written for the set (the ask, else the last start's write) */
+    private fun fsr(s: Stores): Boolean = s.resampleAsk().let { it == GameConfigWtf.Resample.FSR || (it == null && s.resampleOurs()) }
 
     private fun effective(s: Stores, plan: Plan): Effective = Effective(s.limitNow(), s.renderNow(), s.lowMemNow(),
-        if (plan.sg) s.smartNext() else null, if (plan.sg) plan.steps.keys.associateWith { s.step(it) } else null, if (plan.fg) s.fg() else null)
+        if (plan.sg) s.smartNext() else null, if (plan.sg) plan.steps.keys.associateWith { s.step(it) } else null, if (plan.fg) s.fg() else null,
+        s.keepLimit(), fsr(s))
 
     /** THE PRESS: everything at once; the record for Undo */
     @Synchronized
@@ -120,6 +135,9 @@ object RecommendedSettings {
         s.askLimit(LIMIT)
         s.setRenderStored(RENDER)
         s.setLowMemStored(true)
+        // "Cap at 30 even with SG": the limit stays on with smart mode (before the presets: their targets count it)
+        s.setKeepLimit(true)
+        s.setResampleAsk(GameConfigWtf.Resample.FSR)
         if (plan.sg) {
             s.setSmartPending(true)
             for ((place, i) in plan.steps) s.choose(place, i)
@@ -129,7 +147,7 @@ object RecommendedSettings {
         last = Applied(b, plan, effective(s, plan))
         s.log("graphics: recommended settings set (frame limit $LIMIT, render ${RENDER}p, low-memory graphics on" +
             (plan.sent?.let { ", smart graphics on: ${it.first} fps / ${it.second} %" } ?: ", no smart graphics") +
-            (if (plan.fg) ", frame generation ${FG_MULTIPLIER}x performance" else ", no Lossless.dll") + ")")
+            (if (plan.fg) ", frame generation ${FG_MULTIPLIER}x performance" else ", no Lossless.dll") + ", FidelityFX at the next start, the limit kept on with smart mode)")
         return plan
     }
 
@@ -154,6 +172,11 @@ object RecommendedSettings {
         if (s.limitNow() != b.limitNow && b.limitNow in FrameGen.LIMITS) s.askLimit(b.limitNow)
         s.setRenderStored(b.render)
         s.setLowMemStored(b.lowMem)
+        s.setKeepLimit(b.keep)
+        // FidelityFX: not written yet = the ask as it was; written at a start since = the line back as it was, at the next start
+        val ask = s.resampleAsk()
+        if (ask == GameConfigWtf.Resample.FSR && b.resampleAsk != GameConfigWtf.Resample.FSR) s.setResampleAsk(b.resampleAsk)
+        else if (ask == null && s.resampleOurs() && !b.resampleOurs) s.setResampleAsk(GameConfigWtf.Resample.RESTORE)
         b.sg?.let { g ->
             // still waiting for the add-on: the choice as it was; already sent: the add-on told back (the same path, at its next document)
             if (s.smartPending() != null) s.setSmartPending(g.pending)
@@ -179,6 +202,7 @@ object RecommendedSettings {
     const val SET_RENDER = "${RENDER}p"
     const val SET_LOWMEM = "Low-memory on"
     const val SET_FG = "Frame generation ${FG_MULTIPLIER}x"
+    const val SET_FSR = "Resample: FidelityFX"
     /** "Smart Graphics 50 fps / 90 %" (a template: the Duo's table gives other numbers) */
     fun setSg(target: Int, floor: Int): String = "Smart Graphics $target fps / $floor %"
     const val NEXT_START = PreGameGraphics.NOTE
@@ -187,13 +211,12 @@ object RecommendedSettings {
 
     /**
      * the confirm line's parts (Tr.t per part), pure: what it set, then when it applies - the game not running: from the next start;
-     * running: a restart (frame limit, render size, low-memory graphics and frame generation apply at a start; Smart Graphics' mode and
-     * presets go to the add-on in the running game) - and, with smart mode on, that the frame limit is set aside
+     * running: a restart (frame limit, render size, low-memory graphics, frame generation and FidelityFX apply at a start; Smart
+     * Graphics' mode and presets go to the add-on in the running game). The limit stays on with smart mode: nothing set aside to say
      */
-    fun confirm(plan: Plan, running: Boolean, limitAside: Boolean): List<String> = listOfNotNull(
-        SET_LIMIT, SET_RENDER, SET_LOWMEM, plan.sent?.let { setSg(it.first, it.second) }, SET_FG.takeIf { plan.fg },
-        if (!running) NEXT_START else if (plan.sg) RESTART_SG else RESTART,
-        PerformanceTileModel.SG_LIMIT.takeIf { limitAside })
+    fun confirm(plan: Plan, running: Boolean): List<String> = listOfNotNull(
+        SET_LIMIT, SET_RENDER, SET_LOWMEM, plan.sent?.let { setSg(it.first, it.second) }, SET_FG.takeIf { plan.fg }, SET_FSR,
+        if (!running) NEXT_START else if (plan.sg) RESTART_SG else RESTART)
 
     // ---------------------------------------------------------------- the app's stores
 
@@ -223,6 +246,11 @@ object RecommendedSettings {
         override fun setFg(f: Fg) {
             FrameGen.enabled = f.enabled; FrameGen.multiplier = f.multiplier; FrameGen.flowScale = f.flow; FrameGen.performance = f.performance
         }
+        override fun keepLimit() = FrameGen.keepLimitWithSg
+        override fun setKeepLimit(v: Boolean) { FrameGen.keepLimitWithSg = v }
+        override fun resampleAsk() = Settings.resampleAsk
+        override fun setResampleAsk(v: GameConfigWtf.Resample?) { Settings.resampleAsk = v }
+        override fun resampleOurs() = Settings.resampleOurs
         override fun log(line: String) { runCatching { DiagLog.event("menu", line) } }
     }
 }

@@ -1427,6 +1427,9 @@ private fun prepareLaunch(context: Context, gameRoot: File, detected: GpuProfile
         if (learned != null && markNew && learned != pickBefore) com.jrees.wowcompanion.GameAccountHandover.remember(learned)
         val ask = com.jrees.wowcompanion.Settings.gameAccountAsk
         val pick = com.jrees.wowcompanion.Settings.gameAccountPick
+        // feat/recommended-settings (the user's pick 2026-12-06, "Add the write path"): Use recommended settings' FidelityFX (the game's
+        // ResampleQuality 3) or its Undo, written here with the game closed, then taken
+        val resampleAsk = com.jrees.wowcompanion.Settings.resampleAsk
         val accountKeys = com.jrees.wowcompanion.GameConfigWtf.ensure(gameRoot, product, choice?.row,
             com.jrees.wowcompanion.GameRegion.chosen(context), lowMemory = com.jrees.wowcompanion.Settings.lowMemGraphics,
             askAccount = ask, screen = screen,
@@ -1437,7 +1440,12 @@ private fun prepareLaunch(context: Context, gameRoot: File, detected: GpuProfile
             // The pick is still LEARNED above from a mark the game wrote itself; Ask each time still clears a marked list
             // Smart Graphics (2026-12-03): low-memory graphics apply as if it were not there (SmartGraphics.lowMemAside: false)
             accountPick = null, graphicsAside = com.jrees.wowcompanion.SmartGraphics.lowMemLaunched == true,
-            lowMemory8 = com.jrees.wowcompanion.DeviceTier.lowMemCuts())
+            lowMemory8 = com.jrees.wowcompanion.DeviceTier.lowMemCuts(), resample = resampleAsk)
+        if (resampleAsk != null) {
+            com.jrees.wowcompanion.Settings.resampleTaken(resampleAsk)
+            Timber.i("Config.wtf: resample quality %s (the recommended settings)",
+                if (resampleAsk == com.jrees.wowcompanion.GameConfigWtf.Resample.FSR) "FidelityFX (ResampleQuality 3)" else "back as it was (Undo)")
+        }
         val learnedState = com.jrees.wowcompanion.GameAccountDiag.learned(learned, pickBefore, markNew)
         val learnedWord = learnedState.word
         accountPlay = com.jrees.wowcompanion.GameAccountDiag.Play(ask, pick != null, learnedState, shapeBefore, !ask && accountKeys.isNotEmpty())

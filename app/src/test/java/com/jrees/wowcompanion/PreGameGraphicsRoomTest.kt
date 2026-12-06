@@ -54,6 +54,8 @@ class PreGameGraphicsRoomTest {
     @Before fun up() {
         Settings::class.java.getDeclaredField("prefs").apply { isAccessible = true }.set(Settings, null)
         Settings.init(app)
+        // each test its own frame generation prefs (a press in one test must not leak into the next: Use recommended settings)
+        for (f in listOf("prefs", "dir")) FrameGen::class.java.getDeclaredField(f).apply { isAccessible = true }.set(FrameGen, null)
         FrameGen.init(app)
         app.getSharedPreferences("framegen", android.content.Context.MODE_PRIVATE).edit().clear().commit()
         smartFresh()
@@ -275,17 +277,23 @@ class PreGameGraphicsRoomTest {
         assertEquals(30, FrameGen.fpsLimit); assertEquals(720, Settings.renderSize); assertTrue(Settings.renderSizePicked)
         assertTrue(Settings.lowMemGraphics)
         assertEquals("smart mode on for the next start (sent at the first document)", true, SmartGraphics.pending())
-        assertEquals("the user's 50 fps / 90 %: Balanced", 2, SmartPresets.chosen(SmartPresets.Place.OPEN_WORLD))
+        assertEquals("30 fps / 90 % with frame generation: Balanced", 2, SmartPresets.chosen(SmartPresets.Place.OPEN_WORLD))
         assertEquals(FrameGen.Snapshot(true, 2, FrameGen.FLOW_DEFAULT, true), FrameGen.snapshot())
-        assertTrue("smart mode on: the frame limit set aside at the next start", SmartGraphics.limitAsideNext())
-        assertEquals(listOf("Set: 30 fps", "720p", "Low-memory on", "Smart Graphics 50 fps / 90 %", "Frame generation 2x",
-            "From the next game start", "Frame limit: set aside while smart mode is on"), PreGameGraphics.confirm())
+        // "Cap at 30 even with SG" (the user's pick 2026-12-06): the limit stays on with smart mode for this player
+        assertTrue(FrameGen.keepLimitWithSg)
+        assertFalse("smart mode on, the 30 kept on at the next start", SmartGraphics.limitAsideNext())
+        assertEquals("From the next game start", PreGameGraphics.note(PreGameGraphics.now()))
+        assertEquals("FidelityFX asked for the next start's Config.wtf", GameConfigWtf.Resample.FSR, Settings.resampleAsk)
+        assertEquals(listOf("Set: 30 fps", "720p", "Low-memory on", "Smart Graphics 30 fps / 90 %", "Frame generation 2x",
+            "Resample: FidelityFX", "From the next game start"), PreGameGraphics.confirm())
         menu("graphics_recommended_all")
         StartMenu.press(StartMenu.REC_UNDO)
         assertEquals(limit, FrameGen.fpsLimit); assertEquals(pick, FrameGen.limitPick())
         assertFalse("never picked again: the default", Settings.renderSizePicked); assertNull(Settings.lowMemGraphicsStored)
         assertNull(SmartGraphics.pending()); assertEquals(5, SmartPresets.chosen(SmartPresets.Place.OPEN_WORLD))
         assertEquals(fg, FrameGen.snapshot())
+        assertFalse("the 12-03 rule back", FrameGen.keepLimitWithSg); assertFalse("smart mode back off: nothing aside", SmartGraphics.limitAsideNext())
+        assertNull("never written: nothing asked", Settings.resampleAsk)
         assertNull(PreGameGraphics.confirm())
     }
 
@@ -298,7 +306,7 @@ class PreGameGraphicsRoomTest {
         StartMenu.press(StartMenu.REC)
         assertEquals(30, FrameGen.fpsLimit); assertEquals(720, Settings.renderSize); assertTrue(Settings.lowMemGraphics)
         assertNull(SmartGraphics.pending()); assertEquals(fg, FrameGen.snapshot()); assertFalse(FrameGen.enabled)
-        assertEquals(listOf("Set: 30 fps", "720p", "Low-memory on", "From the next game start"), PreGameGraphics.confirm())
+        assertEquals(listOf("Set: 30 fps", "720p", "Low-memory on", "Resample: FidelityFX", "From the next game start"), PreGameGraphics.confirm())
         // the player's own pick after it wins: the set no longer stands, no Undo
         StartMenu.press(g(PreGameGraphics.Item.RENDER))
         assertNull(PreGameGraphics.confirm()); assertFalse(PreGameGraphics.canUndo())

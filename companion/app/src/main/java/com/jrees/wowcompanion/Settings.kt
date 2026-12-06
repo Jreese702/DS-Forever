@@ -385,6 +385,27 @@ object Settings {
     var renderSizeStored: Int?
         get() = prefs?.takeIf { it.contains(RenderSize.KEY) }?.getInt(RenderSize.KEY, RenderSize.DEFAULT)
         set(v) { prefs?.edit()?.apply { if (v == null) remove(RenderSize.KEY) else putInt(RenderSize.KEY, v) }?.apply(); changed() }
+    /**
+     * RESAMPLE QUALITY FIDELITYFX (feat/recommended-settings; the user's pick 2026-12-06, "Add the write path"): Use recommended settings
+     * asks for the game's ResampleQuality 3 (FidelityFX), its Undo for the value before it back ([GameConfigWtf.Resample]). The ask is
+     * written into Config.wtf by the launcher at the next game start (GameConfigWtf.ensure, the game closed), then taken
+     * ([resampleTaken]); null = nothing asked. [resampleOurs]: the last start wrote FidelityFX for the recommended settings (its Undo then
+     * asks for the restore)
+     */
+    var resampleAsk: GameConfigWtf.Resample?
+        get() = prefs?.getString("resampleAsk", null)?.let { s -> GameConfigWtf.Resample.values().firstOrNull { it.name == s } }
+        set(v) { prefs?.edit()?.apply { if (v == null) remove("resampleAsk") else putString("resampleAsk", v.name) }?.apply(); changed() }
+    var resampleOurs: Boolean
+        get() = prefs?.getBoolean("resampleOurs", false) ?: false
+        set(v) { prefs?.edit()?.apply { if (v) putBoolean("resampleOurs", true) else remove("resampleOurs") }?.apply(); changed() }
+    /** the launcher: this start's Config.wtf took the ask */
+    fun resampleTaken(ask: GameConfigWtf.Resample) {
+        prefs?.edit()?.apply {
+            remove("resampleAsk")
+            if (ask == GameConfigWtf.Resample.FSR) putBoolean("resampleOurs", true) else remove("resampleOurs")
+        }?.apply()
+        changed()
+    }
     var lowMemGraphicsStored: Boolean?
         get() = prefs?.takeIf { it.contains("lowMemGraphics") }?.getBoolean("lowMemGraphics", false)
         set(v) { prefs?.edit()?.apply { if (v == null) remove("lowMemGraphics") else putBoolean("lowMemGraphics", v) }?.apply(); changed() }
