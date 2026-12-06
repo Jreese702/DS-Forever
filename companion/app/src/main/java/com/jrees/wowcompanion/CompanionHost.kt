@@ -2979,6 +2979,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             d.btnR.art = { c, cx, cy, dd -> strip.drawDiscAt(c, cx, cy, dd) }
             d.btnR.xp = { strip.xp?.fill ?: 0f }
             d.sheetView.paint = { c, kind, w, h -> sheetPaint(c, kind, w, h) }
+            // Q3 "A": the chat sheet's Type button by touch
+            d.sheetView.onTap = { kind, x, y -> if (kind == "chat" && chatTypeBox.contains(x, y)) { chatType("the Type button"); true } else false }
         }
         // B shuts the corner's bar (its press through Home's guest "home" while it holds, else Home's own B watch)
         homeView.onDockCastClose = {
@@ -2986,8 +2988,13 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             else if (castOpen) { castSet(false, "B"); playStep(animate = true) }
         }
         // round 2: the chat sheet's L / R step its chips
+        // Q3 "A" (the user's pick, int/1602): a tap on the docked chat opens the chat sheet (never the bottom screen's Chat room on the stage)
+        homeView.onDockChatTap = {
+            if (SingleVision.round2 && room == Room.HOME) { if (!chatSheet) chatSheetSet(true, "a tap on the docked chat"); true } else false
+        }
         homeView.onDockKey = { k ->
             if (!chatSheet) false else when (k) {
+                "PAD1" -> { chatType("A"); true }                         // Q3 "A": A types
                 "PADLSHOULDER" -> { homeView.sheetChip = (homeView.sheetChip - 1).coerceAtLeast(0); docks?.sheetView?.invalidate(); true }
                 "PADRSHOULDER" -> { homeView.sheetChip = (homeView.sheetChip + 1).coerceAtMost(SingleRound2.CHIPS.size - 1); docks?.sheetView?.invalidate(); true }
                 else -> k != "PAD2"
@@ -3128,6 +3135,21 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         singleSync("the chat sheet")
     }
 
+    /** Q3 "A": the chat sheet's Type button's box (the sheet view's px), as last drawn */
+    private val chatTypeBox = android.graphics.RectF()
+
+    /**
+     * Q3 "A": TYPE from the chat sheet - the game's own chat box opened (Enter, as a keyboard's Enter opens it) and the Keyboard tool over
+     * the game (Home's type tool, its Keyboard tab: single screen mode's strip "tool"); the chat sheet gives way to it
+     */
+    private fun chatType(why: String) {
+        Log.i("WCHOME", "one screen: the chat sheet types ($why)")
+        chatSheetSet(false, "Type")
+        InputSink.gameEnter()
+        homeView.openTypeTool(1)
+        singleSync("Type")
+    }
+
     /** the sheet the look shows: the chat sheet, or Home's map module open (D-pad Right: the map sheet), else none */
     private fun singleSheet(): String? {
         if (single == null || !SingleVision.round2 || room != Room.HOME) return null
@@ -3138,10 +3160,13 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     /** a sheet's own pieces, drawn in the docks' sheet window: the chat's chips, the map's side column (Home's own auras and stops) */
     private fun sheetPaint(c: android.graphics.Canvas, kind: String, w: Float, h: Float) {
         val r = android.graphics.RectF(0f, 0f, w, h)
-        if (kind == "chat") { SingleRound2.chatHead(c, r, SingleRound2.CHIPS.map { Tr.t(it.first) }, homeView.sheetChip); return }
+        if (kind == "chat") { chatTypeBox.set(SingleRound2.chatHead(c, r, SingleRound2.CHIPS.map { Tr.t(it.first) }, homeView.sheetChip)); return }
         val s = homeView.sheetSide()
+        val det = s.detail
         SingleRound2.mapSide(c, r, s.zone, "", s.buffs.map { id -> id?.let { Icons.get(it) } }, s.debuffs.map { id -> id?.let { Icons.get(it) } },
-            s.cursor, s.mail, s.cal, s.mailLit, s.calLit)
+            s.cursor, s.mail, s.cal, s.mailLit, s.calLit, det, (det as? SingleRound2.SideDetail.Aura)?.icon?.let { Icons.get(it) }, s.note)
+        // Q2 "A": an aura's card counts its time down, a refused Remove's note goes: the column draws again each second while either shows
+        if ((det is SingleRound2.SideDetail.Aura && det.time.isNotEmpty()) || s.note != null) docks?.sheetView?.postInvalidateDelayed(1000L)
     }
 
     private fun cornerRow() {

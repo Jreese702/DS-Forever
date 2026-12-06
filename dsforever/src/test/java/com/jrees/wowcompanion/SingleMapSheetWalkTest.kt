@@ -91,8 +91,10 @@ class SingleMapSheetWalkTest {
      *  two screens (mapSheetCols 0) keep the bottom screen's walk untouched */
     @Test fun theWiring() {
         val home = src("HomeView.kt")
-        assertTrue(home.contains("if (mapSheetCols > 0 && k in SHEET_DPAD) {"))
-        assertTrue(home.contains("if (mapSheetCols > 0) { sheetAt(SingleRound2.sideEnter("))
+        val key = home.substringAfter("fun fullKey(k: String) {").substringBefore("if (mailCur) {")
+        assertTrue(key.contains("if (mapSheetCols > 0) {") && key.contains("val at = sheetStop()"))
+        assertTrue(key.contains("if (k in SHEET_DPAD) {") && key.contains("val to = SingleRound2.sideStep(at, k,"))
+        assertTrue(home.contains("if (mapSheetCols > 0) { sheetDetail = false; sheetAt(SingleRound2.sideEnter("))
         assertTrue(home.contains("if (mapSheetCols > 0) onAuraCursor?.invoke()"))
         assertTrue(home.contains("var mapSheetCols = 0\n"))
         val host = src("CompanionHost.kt")

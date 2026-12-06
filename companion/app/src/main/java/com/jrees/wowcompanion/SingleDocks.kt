@@ -391,7 +391,15 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
         var kind: String? = null
             set(v) { if (field != v) { field = v; invalidate() } }
         var paint: ((Canvas, String, Float, Float) -> Unit)? = null
+        /** a finger lifted at ([x], [y]) in this view's px on sheet [kind] (Q3 "A": the chat sheet's Type button); true = taken */
+        var onTap: ((String, Float, Float) -> Boolean)? = null
         override fun onDraw(c: Canvas) { val k = kind ?: return; paint?.invoke(c, k, width.toFloat(), height.toFloat()) }
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            val k = kind ?: return false
+            if (onTap == null) return false
+            if (e.actionMasked == MotionEvent.ACTION_UP) onTap?.invoke(k, e.x, e.y)
+            return true
+        }
     }
 
     /**
