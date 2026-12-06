@@ -83,6 +83,86 @@ object SingleRound2 {
         UiKit.hints(c, r.right - 16f, r.bottom - 28f, *pairs)
     }
 
+    /** the map sheet's aura icons: their size and the gap between them, the column's inside margin (px at the 1080-line scale) */
+    const val SIDE_ICON = 64f
+    const val SIDE_GAP = 10f
+    const val SIDE_PAD = 20f
+
+    /** the icons a line of the map sheet's column [w] px wide holds - the grid [mapSide] draws, and the one the D-pad walks ([sideStep]) */
+    fun sideCols(w: Float): Int = ((w - 2 * SIDE_PAD + SIDE_GAP) / (SIDE_ICON + SIDE_GAP)).toInt().coerceAtLeast(1)
+
+    /**
+     * A STOP IN THE MAP SHEET'S COLUMN: an aura ([debuff] or a buff, its [i] in its shown list), the Mail or the Calendar chip; [MAP] = off
+     * the column, back on the map (the cursor leaves it)
+     */
+    data class Stop(val kind: Kind, val i: Int = 0) {
+        enum class Kind { BUFF, DEBUFF, MAIL, CAL, MAP }
+        companion object { val MAP = Stop(Kind.MAP) }
+    }
+
+    /**
+     * THE D-PAD IN THE MAP SHEET'S COLUMN, as the column is drawn (the int/1602 audit: the walk was the bottom screen's - 8 a line with the
+     * first aura on the RIGHT, Left = the next aura - while the sheet draws [cols] a line with the first aura on the LEFT, so Left moved
+     * the cursor right and Up / Down jumped by 8). On the sheet: the buffs' lines, the debuffs' lines under them, the Mail and Calendar
+     * chips under those (Mail left); the map lies LEFT of the column, so Left off a line's first icon (or off Mail) goes back to it.
+     * [k] the pad key ("PADDLEFT" / "PADDRIGHT" / "PADDUP" / "PADDDOWN"); anything else leaves [at] where it is.
+     */
+    fun sideStep(at: Stop, k: String, nb: Int, nd: Int, cols: Int, mail: Boolean, cal: Boolean): Stop {
+        val per = cols.coerceAtLeast(1)
+        fun lastLine(n: Int) = (n - 1) / per
+        // the first stop under the auras: Mail, else the Calendar (null = none)
+        val chipDown = when { mail -> Stop(Stop.Kind.MAIL); cal -> Stop(Stop.Kind.CAL); else -> null }
+        return when (at.kind) {
+            Stop.Kind.MAP -> at
+            Stop.Kind.BUFF, Stop.Kind.DEBUFF -> {
+                val deb = at.kind == Stop.Kind.DEBUFF
+                val n = if (deb) nd else nb
+                val i = at.i.coerceIn(0, maxOf(0, n - 1))
+                val col = i % per; val line = i / per
+                when (k) {
+                    "PADDLEFT" -> if (col > 0) at.copy(i = i - 1) else Stop.MAP
+                    "PADDRIGHT" -> if (col + 1 < per && i + 1 < n) at.copy(i = i + 1) else at
+                    "PADDDOWN" -> when {
+                        i + per < n -> at.copy(i = i + per)
+                        line < lastLine(n) -> at.copy(i = n - 1)                         // a short last line: its last icon
+                        !deb && nd > 0 -> Stop(Stop.Kind.DEBUFF, minOf(col, nd - 1))
+                        else -> chipDown ?: at
+                    }
+                    "PADDUP" -> when {
+                        line > 0 -> at.copy(i = i - per)
+                        deb && nb > 0 -> Stop(Stop.Kind.BUFF, minOf(lastLine(nb) * per + col, nb - 1))
+                        else -> at
+                    }
+                    else -> at
+                }
+            }
+            Stop.Kind.MAIL, Stop.Kind.CAL -> {
+                val isMail = at.kind == Stop.Kind.MAIL
+                when (k) {
+                    "PADDLEFT" -> if (!isMail && mail) Stop(Stop.Kind.MAIL) else Stop.MAP
+                    "PADDRIGHT" -> if (isMail && cal) Stop(Stop.Kind.CAL) else at
+                    "PADDUP" -> {
+                        // onto the last line of auras above: Mail its first icon, the Calendar its last
+                        val deb = nd > 0
+                        val n = if (deb) nd else nb
+                        if (n == 0) at
+                        else Stop(if (deb) Stop.Kind.DEBUFF else Stop.Kind.BUFF, if (isMail) lastLine(n) * per else n - 1)
+                    }
+                    else -> at
+                }
+            }
+        }
+    }
+
+    /** Right from the map onto the column: its first buff, else its first debuff, else Mail, else the Calendar (none: stays on the map) */
+    fun sideEnter(nb: Int, nd: Int, mail: Boolean, cal: Boolean): Stop = when {
+        nb > 0 -> Stop(Stop.Kind.BUFF, 0)
+        nd > 0 -> Stop(Stop.Kind.DEBUFF, 0)
+        mail -> Stop(Stop.Kind.MAIL)
+        cal -> Stop(Stop.Kind.CAL)
+        else -> Stop.MAP
+    }
+
     /** the map sheet's right column in [r]: the auras' grid (buffs, then debuffs), the mail and Calendar stops, the zone line */
     fun mapSide(c: Canvas, r: RectF, zone: String, sub: String, buffs: List<Bitmap?>, debuffs: List<Bitmap?>, cursor: Int,
                 mail: Boolean = true, cal: Boolean = true, mailLit: Boolean = false, calLit: Boolean = false) {
@@ -91,11 +171,11 @@ object SingleRound2 {
         c.drawText(zone, r.left + 20f, r.top + 44f, tt)
         val st = UiKit.bodyPaint(SingleType.SMALL, Theme.text)
         c.drawText(sub, r.left + 20f, r.top + 76f, st)
-        val sz = 64f; val gap = 10f
+        val sz = SIDE_ICON; val gap = SIDE_GAP
         fun grid(list: List<Bitmap?>, top: Float, label: String, base: Int): Float {
             val lp = UiKit.bodyPaint(SingleType.SMALL, Theme.dim)
             c.drawText(label, r.left + 20f, top + 22f, lp)
-            val per = ((r.width() - 40f + gap) / (sz + gap)).toInt().coerceAtLeast(1)
+            val per = sideCols(r.width())                        // the walk's own count (sideStep)
             var y = top + 36f
             for ((i, b) in list.withIndex()) {
                 val x = r.left + 20f + (i % per) * (sz + gap)

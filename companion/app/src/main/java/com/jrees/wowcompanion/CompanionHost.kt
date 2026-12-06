@@ -3016,6 +3016,11 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // THE VISION: a menu over the game - the Wings fade out (the add-on's, PadMap m215), our clusters step back (30 % behind the row,
         // 18 % behind a room or Home's stage), every other dock goes; the ring rises out of the swirl hub
         wingsFadeSet(SingleVision.on && (l.menu || l.sheet != null))
+        // round 2's map sheet: Home's open map walks the sheet's column as the sheet draws it (its icons a line), and the column redraws
+        // when that cursor moves (it is drawn in the docks' window, not Home's); 0 = the bottom screen's own walk
+        homeView.mapSheetCols = if (l.sheet == "map") single?.let { s -> d.plan?.let { p -> SinglePlayLayout.sheet(p, "map", s.screenW, s.screenH).sheet?.w } }
+            ?.let { SingleRound2.sideCols(it.toFloat()) } ?: SingleRound2.sideCols(SingleVision.R2_MAP_SIDE.w.toFloat()) else 0
+        homeView.onAuraCursor = if (l.sheet == "map") { { d.sheetView.invalidate() } } else null
         // round 2: the chat sheet goes with the play look (a menu, a room, a window over the game)
         if (!play && chatSheet) { chatSheet = false; homeView.sheetChip = 0; homeView.dockCast(false) }
         if (!play && SingleVision.on && l.menu && d.up) {
@@ -3195,6 +3200,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         if (single != null) {
             SingleVision.on = false; SingleVision.round2 = false
             chatSheet = false
+            homeView.mapSheetCols = 0; homeView.onAuraCursor = null
             ui.removeCallbacks(muAgain)
             SingleUi.docks = false
             if (::castView.isInitialized) castView.readAway = false

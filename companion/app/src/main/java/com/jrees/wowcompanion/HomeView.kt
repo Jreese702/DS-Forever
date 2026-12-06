@@ -5935,6 +5935,7 @@ class HomeView(
         override fun invalidate() {
             super.invalidate()
             if (open != null) auraSheet.invalidate()           // the sheet draws this pane's state
+            if (mapSheetCols > 0) onAuraCursor?.invoke()        // single screen mode's map sheet draws its column from this pane's state
         }
 
         override fun onDraw(c: Canvas) {
@@ -6016,12 +6017,33 @@ class HomeView(
 
         /** D-pad Right from the map: onto the buffs' leftmost icon on their first line (the debuffs' when there are no buffs) */
         fun enterFull() {
+            if (mapSheetCols > 0) { sheetAt(SingleRound2.sideEnter(auras.shownBuffs.size, auras.shownDebuffs.size, mailShows(), calShows())); return }
             val nb = minOf(auras.shownBuffs.size, FULL_PER); val nd = minOf(auras.shownDebuffs.size, FULL_PER)
             fullCur = when { nb > 0 -> false to nb - 1; nd > 0 -> true to nd - 1; else -> null }
             // the Calendar button (HomeCalendarButton): with no auras the cursor goes straight onto it - onto the mail envelope first
             // while it shows (HomeMailButton: it stands left of the Calendar's stop)
             mailCur = fullCur == null && mailShows()
             calCur = fullCur == null && !mailCur && calShows()
+            invalidate()
+        }
+
+        /** the map sheet's stop now (SingleRound2.Stop) from the bottom screen's cursor state */
+        private fun sheetStop(): SingleRound2.Stop = when {
+            mailCur -> SingleRound2.Stop(SingleRound2.Stop.Kind.MAIL)
+            calCur -> SingleRound2.Stop(SingleRound2.Stop.Kind.CAL)
+            else -> fullCur?.let { (deb, i) -> SingleRound2.Stop(if (deb) SingleRound2.Stop.Kind.DEBUFF else SingleRound2.Stop.Kind.BUFF, i) }
+                ?: SingleRound2.Stop.MAP
+        }
+
+        /** the cursor onto the map sheet's stop [s] ([SingleRound2.Stop.MAP]: off the column, back on the map) */
+        private fun sheetAt(s: SingleRound2.Stop) {
+            mailCur = s.kind == SingleRound2.Stop.Kind.MAIL
+            calCur = s.kind == SingleRound2.Stop.Kind.CAL
+            fullCur = when (s.kind) {
+                SingleRound2.Stop.Kind.BUFF -> false to s.i
+                SingleRound2.Stop.Kind.DEBUFF -> true to s.i
+                else -> null
+            }
             invalidate()
         }
 
@@ -6042,6 +6064,14 @@ class HomeView(
             // the mail card opened by a touch while the cursor is elsewhere: B closes it first (and does nothing else); any other key
             // closes it and goes on (the card never hangs over a moving cursor)
             if (mailOpen && !mailCur) { mailCard(false); if (k == "PAD2") { invalidate(); return } }
+            // SINGLE SCREEN MODE's map sheet (round 2): the D-pad walks the column as the sheet draws it (SingleRound2.sideStep), not
+            // the bottom screen's mirrored rows; A and B as below
+            if (mapSheetCols > 0 && k in SHEET_DPAD) {
+                val at = sheetStop()
+                val to = SingleRound2.sideStep(at, k, auras.shownBuffs.size, auras.shownDebuffs.size, mapSheetCols, mailShows(), calShows())
+                if (to != at) { if (at.kind == SingleRound2.Stop.Kind.MAIL) mailCard(false); sheetAt(to) }
+                return
+            }
             if (mailCur) {
                 // THE MAIL ENVELOPE's stop (HomeMailButton): A opens / closes its card, B closes the card first, then goes back to the
                 // map; Left / Right leave it (and the card closes)
@@ -6832,6 +6862,12 @@ class HomeView(
     data class SheetSide(val zone: String, val buffs: List<Int?>, val debuffs: List<Int?>, val cursor: Int, val mail: Boolean, val cal: Boolean,
                          val mailLit: Boolean, val calLit: Boolean)
     fun sheetSide(): SheetSide = auraPane.sheetSide()
+    /** SINGLE SCREEN MODE's map sheet (round 2) is up: its column's icons a line (SingleRound2.sideCols), the D-pad walking the column as
+     *  the sheet draws it; 0 = no sheet (the bottom screen's open map: its own rows, every key as ever). The host sets it */
+    var mapSheetCols = 0
+    /** the open map's aura cursor / stops changed (the host redraws the map sheet's column: it is drawn in the docks' window) */
+    var onAuraCursor: (() -> Unit)? = null
+
     /** round 2's chat sheet: the docked chat's chip (SingleRound2.CHIPS; 0 = All) */
     var sheetChip = 0
         set(v) { if (field != v) { field = v; chatPane.invalidate() } }
@@ -7113,6 +7149,8 @@ class HomeView(
         const val FULL_RIGHT = 150f
         const val FULL_TOP = 16f
         const val FULL_PER = 8
+        /** the D-pad's keys the map sheet's column walks itself (SingleRound2.sideStep) */
+        val SHEET_DPAD = setOf("PADDLEFT", "PADDRIGHT", "PADDUP", "PADDDOWN")
         // THE AURA SHEET (the user 2026-12-03): its header, its Close, the list's share of the width, the scroll bar, the side pane's icon,
         // Remove's height, one pad step of the tooltip (three lines), the sheet's margin from the page's sides and its least height
         const val SHEET_HEAD = 76f
