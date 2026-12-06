@@ -92,8 +92,9 @@ object SingleLook {
     /** [i]'s look; [vision] (SingleVision.on, single screen mode): the DS menu's row dims 0.30, a room / Home's stage 0.40 */
     fun of(i: In, vision: Boolean = false): Look = sheetOf(i, vision) ?: of(i).let { l ->
         if (!vision || l.frame != Frame.FULL || !l.menu || l.dim != DIM_PANEL) l
-        // a pod room (SinglePod, G1): the game behind its pod at the light 0.12, not the stage's 0.40
-        else if (l.root == Root.ROOM && SinglePod.roomPod(runCatching { Room.valueOf(i.room) }.getOrNull(), true)) l.copy(dim = SinglePod.DIM)
+        // a pod room (SinglePod, G1): the game behind its pod at the light 0.12, not the stage's 0.40; the play docks stay up round it
+        // (G4, the docks pass: only the ones it covers step back)
+        else if (l.root == Root.ROOM && SinglePod.roomPod(runCatching { Room.valueOf(i.room) }.getOrNull(), true)) l.copy(dim = SinglePod.DIM, docks = true)
         else l.copy(dim = if (l.root == Root.GONE) SingleVision.DIM_MENU else SingleVision.DIM_ROOM)
     }
 

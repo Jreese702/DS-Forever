@@ -14,8 +14,9 @@ import com.jrees.wowcompanion.SinglePlayLayout.Piece
  *
  * Rollout step 1: the frame and CHAT, the first pod (the Chat room IS the chat sheet: [LIVE]); step 2: the frame for rooms (its title
  * row, tab chips and hint line: SingleMenuView.drawPod) with Quests and Map in it ([ROOM_PODS]). Every other room stays on today's stage
- * until its own pass lands; its [Spec] here is the study's box, refined at that pass. Single screen mode only: nothing here is read with
- * two screens. Pure (no android.*): SinglePodTest.
+ * until its own pass lands; its [Spec] here is the study's box, refined at that pass. The docks pass (before step 3): the play docks stay
+ * up round a room pod and round the map sheet, only the covered ones stepping back ([coveredByRoom], [drawsOver]). Single screen mode
+ * only: nothing here is read with two screens. Pure (no android.*): SinglePodTest.
  */
 object SinglePod {
     /** G1: the game's dim behind a pod */
@@ -111,8 +112,9 @@ object SinglePod {
      *  chat box cannot be typed into with a "/") */
     fun chatToSheet(single: Boolean, round2: Boolean, keepRoom: Boolean): Boolean = single && round2 && !keepRoom
 
-    /** a docks sheet of [kind] that is a pod (the chat sheet: G4's rule, not "every dock goes") */
-    fun sheetIsPod(kind: String?): Boolean = kind == "chat"
+    /** a docks sheet of [kind] that is a pod (G4's rule, not "every dock goes"): the chat sheet, and the map sheet since the docks pass
+     *  (the user, 2026-12-06: "Map sheet: Yes, same rule") */
+    fun sheetIsPod(kind: String?): Boolean = kind == "chat" || kind == "map"
 
     /** a pod's own pieces (never stepped back) */
     fun own(kind: String): Set<Piece> = setOf(if (kind == "map") Piece.MAP else Piece.CHAT, Piece.SHEET, Piece.TALK)
@@ -121,9 +123,52 @@ object SinglePod {
     fun covered(pod: List<Box>, docks: Map<Piece, Box?>, own: Set<Piece>): Set<Piece> =
         docks.filter { (k, b) -> b != null && k !in own && pod.any { it.hits(b) } }.keys
 
-    /** the chat pod's covered docks in plan [p] (its grown chat and the chips' head, as SinglePlayLayout.sheet lays them) */
+    /** a sheet pod's covered docks in plan [p] (its grown chat or map and its own piece - the chips' head, the map's side column - as
+     *  SinglePlayLayout.sheet lays them) */
     fun coveredBy(kind: String, p: SinglePlayLayout.Plan): Set<Piece> {
         if (!sheetIsPod(kind)) return emptySet()
-        return covered(listOfNotNull(p.chat, p.sheet), p.boxes(), own(kind))
+        return covered(listOfNotNull(if (kind == "map") p.map else p.chat, p.sheet), p.boxes(), own(kind))
+    }
+
+    // ---------------------------------------------------------------- the docks behind ROOM pods (the docks pass, before step 3)
+    //
+    // The user, 2026-12-06: "When a pod room opens, only the docks the pod covers fade, and the rest stay live. That includes Quests A's
+    // corner minimap, which stays and shows the quest's area." The play docks stay up under a room pod; the docks its frame, its card and
+    // the DS menu's band (the ring of rooms under it) cover step back, the rest stay live and take touch.
+
+    /** a [b] on the 1920 x 1080 base as a [w] x [h] screen's px (the menu's scale: by height, centred; SingleMenu's Screen) */
+    fun px(b: Box, w: Int, h: Int): Box {
+        val k = if (h > 0) h / 1080f else 1f
+        val dx = (w - 1920 * k) / 2f
+        return Box(Math.round(b.l * k + dx), Math.round(b.t * k), Math.round(b.r * k + dx), Math.round(b.b * k))
+    }
+
+    /** the DS menu's band under a room (its ring of rooms, the hint line): from SingleMenu.BAND_TOP to the screen's foot */
+    val BAND = Box(0, SingleMenu.BAND_TOP.toInt(), 1920, 1080)
+
+    /** room pod [r]'s own surface on a [w] x [h] screen: its frame and its content (Quests' card beside the list) */
+    fun surface(r: Room, w: Int, h: Int): List<Box> = listOf(frame(r), content(r)).map { px(it, w, h) }
+
+    /** G4 for a room pod: the docks [r]'s surface or the menu's band cover, in plan [p] on a [w] x [h] screen (never a sheet's pieces) */
+    fun coveredByRoom(r: Room, p: SinglePlayLayout.Plan, w: Int, h: Int): Set<Piece> =
+        covered(surface(r, w, h) + px(BAND, w, h), p.boxes(), emptySet())
+
+    /** a covered dock that would draw OVER its pod: its alpha [UNDER_A] instead of [STEP_A] */
+    const val UNDER_A = 0f
+
+    /**
+     * Which covered docks would draw over their pod. Every dock is a window of its own (fork/SingleSub: a Dialog, added the first time
+     * it shows and stacked in that order ever after), every one ABOVE the top window, so:
+     *  - a ROOM pod (drawn in the top window): the docks over its surface ([coveredByRoom] minus the band's alone) - the band's (the
+     *    cast cluster, the swirl) step back over the ring as before;
+     *  - a SHEET pod (its own SHEET window, the grown chat / map in theirs): a covered dock first shown after the sheet's window and
+     *    after the grown piece's ([made]: the order the dock windows were first shown).
+     */
+    fun drawsOver(k: Piece, made: List<Piece>, sheet: String?, overSurface: Boolean): Boolean {
+        if (sheet == null) return overSurface
+        val i = made.indexOf(k)
+        if (i < 0) return true                                           // (made after everything already shown)
+        val grown = if (sheet == "map") Piece.MAP else Piece.CHAT
+        return listOf(Piece.SHEET, grown).any { val j = made.indexOf(it); j >= 0 && i > j }
     }
 }

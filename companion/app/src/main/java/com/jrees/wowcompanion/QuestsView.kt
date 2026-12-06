@@ -322,6 +322,9 @@ class QuestsView(
         return SinglePod.Head("Quests", count, tabs, if (tabs.isEmpty()) 0 else tab, onTabs && tabs.isNotEmpty(), podNote?.first, podNote?.second ?: true)
     }
 
+    /** the quest picked in the list (the Quests tab), 0 = none: the docked minimap draws its area while the pod is up (the docks pass) */
+    fun podQuestId(): Int = if (tab == 0 && selectedId > 0) selectedId else 0
+
     /** a finger on the pod's tab chip [t] */
     fun podTab(t: Int) { switchTab(t); onTabs = false; syncB(); invalidate() }
     /** L / R: the tab before / after ([d] -1 / 1) through every tab on the row, nothing past an end */

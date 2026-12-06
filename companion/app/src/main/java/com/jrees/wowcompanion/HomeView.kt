@@ -215,7 +215,8 @@ class HomeView(
         addView(targetMenu); targetMenu.visibility = View.GONE; targetMenu.translationZ = PARTY_MENU_Z
         addView(breathBar)                                               // hub81: drawn by dispatchDraw over the page's paint (not as a child)
         addView(auraSheet); auraSheet.visibility = View.GONE; auraSheet.translationZ = PARTY_MENU_Z + 1f
-        mapView.onCompactTap = { touchOpen(HomeModule.MAP) }      // combat-touch: the first touch opens it, in a fight too
+        // combat-touch: the first touch opens it, in a fight too (the docks pass: a pod room up, the host's - Home is not shown then)
+        mapView.onCompactTap = { if (onDockMapTap?.invoke() != true) touchOpen(HomeModule.MAP) }
         partyView.onCellTap = { i -> onPartyCell?.invoke(i) }
         partyView.onCellLong = { i -> onPartyLong?.invoke(i) }
         partyView.onTag = { on -> onPartyTag?.invoke(on) }
@@ -351,8 +352,12 @@ class HomeView(
         } else apply(flow.screen, animate = false)
     }
 
-    /** another room opens: everything borrowed goes back where it came from, last lent first */
-    fun giveBack() {
+    /**
+     * another room opens: everything borrowed goes back where it came from, last lent first. [keepMap] (single screen mode, a POD room
+     * opening - the user's "docks behind room pods" pass, 2026-12-06: "only the docks the pod covers fade, and the rest stay live. That
+     * includes Quests A's corner minimap"): the map stays lent and compact, so its dock keeps it round the pod
+     */
+    fun giveBack(keepMap: Boolean = false) {
         holdCancel()                                                      // a hold under way never opens edit mode on a hidden Home
         editAwayPark()
         watchB(false)
@@ -365,7 +370,7 @@ class HomeView(
         // still lent, so its guest "home" is freed before the room takes and nothing of it (mapWanted / mapHeld, the fallback reader, the
         // hold's re-ask, ExitGuard's mapGuarding) lives on while Home is hidden; Home comes back on its rest
         if (flow.close()) { Log.i(TAG, "home: the full module closes (another room opens)"); apply(flow.screen, animate = false); onStateChanged?.invoke() }
-        if (lent(mapView)) {
+        if (lent(mapView) && !keepMap) {
             mapView.compact = false; mapView.compactZoomButtons = false; mapView.headerRightInset = 0f; mapView.buttonTopInset = 0f
             mapView.showHeader = true
         }
@@ -380,7 +385,18 @@ class HomeView(
             castView.partyStrip = false
         }
         if (lent(mapView)) mapView.rimKeepOut = emptyList()
+        if (keepMap) { for (l in loans.filter { it.view !== mapView }.asReversed()) giveBack(l.view); return }
         while (loans.isNotEmpty()) giveBack(loans.last().view)
+    }
+
+    /**
+     * single screen mode, a pod room opening after a room that took the map back (a stage room, the Map room): the minimap lent again,
+     * compact, so the docks can hold it round the pod. Its callbacks from [borrow] still stand; [giveBack] returns it as ever
+     */
+    fun keepMapForPod() {
+        if (!lent(mapView)) lend(mapView, mapSlot)
+        mapView.compact = true; mapView.compactZoomButtons = false; mapView.headerRightInset = 0f; mapView.buttonTopInset = 0f
+        mapView.showHeader = true
     }
 
     /** arriving from another room: nothing open */
@@ -6905,6 +6921,10 @@ class HomeView(
     var mapSheetCols = 0
     /** the open map's aura cursor / stops changed (the host redraws the map sheet's column: it is drawn in the docks' window) */
     var onAuraCursor: (() -> Unit)? = null
+
+    /** the docks pass: a tap on the DOCKED minimap while a pod room is up (single screen mode) - the host's; true = taken (else Home's
+     *  map module, as ever) */
+    var onDockMapTap: (() -> Boolean)? = null
 
     /** Q3 "A": a tap on the DOCKED chat (single screen mode) - the host opens its chat sheet; true = taken (else the Chat room) */
     var onDockChatTap: (() -> Boolean)? = null

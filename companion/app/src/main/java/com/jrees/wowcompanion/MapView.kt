@@ -3997,12 +3997,20 @@ class MapView(context: Context) : View(context) {
     }
     private var areaSaid = ""
 
+    /**
+     * SINGLE SCREEN MODE'S QUESTS POD (the docks pass; the user, 2026-12-06: "Quests A's corner minimap, which stays and shows the quest's
+     * area"): the quest picked in the pod's list, whose area the docked minimap draws as the focus while the pod is up; 0 = the map's own
+     * shown focus (every other time; two screens never set it). Display only: nothing goes to the game, the focus is not moved
+     */
+    var roomQuest = 0
+        set(v) { if (field != v) { field = v; deriveQuestAreas(map); invalidate() } }
+
     private fun deriveQuestAreas(m: JSONObject?) {
         qAreas.clear(); qCircles.clear()
         deriveQdb(m)
         if (m == null) return
         QuestTrace.init(context)
-        val st = shownFocus()   // the game's focus, else the default (refreshDefault); merged: psFocus() = the merged quest
+        val st = roomQuest.takeIf { it != 0 } ?: shownFocus()   // the game's focus, else the default (refreshDefault); merged: psFocus() = the merged quest
         val r = rect
         val placed = HashSet<Int>()
         val ai = areaIn(st)

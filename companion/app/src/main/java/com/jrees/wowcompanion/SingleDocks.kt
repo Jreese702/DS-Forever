@@ -69,6 +69,10 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
     /** THE POD FRAME (SinglePod, G4): the docks a pod covers - they stay where they stand, stepped back (SinglePod.STEP_A), no touch;
      *  the rest stay live. Empty with no pod up */
     var podStep: Set<Piece> = emptySet(); private set
+    /** of [podStep], the docks whose windows stand OVER their pod (SinglePod.drawsOver): at SinglePod.UNDER_A, not STEP_A */
+    var podUnder: Set<Piece> = emptySet(); private set
+    /** the dock windows in the order they were first shown (each is added once, and they stack in that order: SinglePod.drawsOver) */
+    val made = ArrayList<Piece>()
     /** the docks are up (PLAY) */
     var up = false; private set
     /** the windows' updates so far (the tests: two a piece a fight edge) */
@@ -96,7 +100,7 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
     /**
      * lay [p] (at once, or with the shift's glide: [animate]); [hide] = pieces kept off for now. A plan equal to the one laid: nothing.
      */
-    fun arrange(rule: Plan, animate: Boolean, hide0: Set<Piece> = emptySet(), sheet: String? = null) {
+    fun arrange(rule: Plan, animate: Boolean, hide0: Set<Piece> = emptySet(), sheet: String? = null, pod: Room? = null) {
         if (!up) return
         // THE SINGLE LAYOUT EDITOR (SingleLayout): the layout of the plan's own arrangement (the editor's tab while it shows one) over the
         // rule's places - each piece's own box, the pieces it hides - and its text sizes (the lent views read them as they draw)
@@ -105,28 +109,33 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
         val laid0 = SingleLayout.apply(rule, shell.screenW, shell.screenH, tab = tab)
         // round 2's sheets (D-pad Left / Right): the chat or the map grown over the layout's own place, the rest gone
         val p = sheet?.let { SinglePlayLayout.sheet(laid0, it, shell.screenW, shell.screenH) } ?: laid0
-        // a pod's sheet (the chat sheet: SinglePod, G4) keeps every other dock, stepping back only the ones it covers; the map sheet still
-        // leaves every other dock out
+        // a pod's sheet (the chat sheet, the map sheet: SinglePod, G4) keeps every other dock, stepping back only the ones it covers;
+        // a ROOM pod ([pod]: Quests, Map - the docks pass) the same: the docks its surface and the DS menu's band cover
         val hide = hide0 + SingleLayout.hiddenDocks(tab) - (if (sheet != null) setOf(if (sheet == "map") Piece.MAP else Piece.CHAT) else emptySet()) +
             (sheet?.let { if (SinglePod.sheetIsPod(it)) emptySet() else SinglePlayLayout.sheetHides(it) } ?: emptySet())
-        val step = sheet?.let { SinglePod.coveredBy(it, p) }?.minus(hide) ?: emptySet()
+        val step = (sheet?.let { SinglePod.coveredBy(it, p) } ?: pod?.let { SinglePod.coveredByRoom(it, p, shell.screenW, shell.screenH) }
+            ?: emptySet()) - hide
+        val surf = pod?.let { SinglePod.covered(SinglePod.surface(it, shell.screenW, shell.screenH), p.boxes(), emptySet()) } ?: emptySet()
+        fun under() = step.filter { SinglePod.drawsOver(it, made, sheet, it in surf) }.toSet()
         sheetView.kind = sheet
         val d = SingleLayout.doc()
         if (d !== laidDoc) { laidDoc = d; for (k in LAID) (slot(k) as? ViewGroup)?.let { g -> for (i in 0 until g.childCount) g.getChildAt(i).invalidate() } }
         if (p == plan && hide == off && step == podStep) return           // (the tick asks every 100 ms: a glide under way goes on)
         val to = p.boxes().mapValues { (k, b) -> if (k in hide) null else b }
         val from = HashMap(now)
-        plan = p; off = hide; podStep = step
+        plan = p; off = hide; podStep = step; podUnder = under()
         anim?.cancel(); anim = null
         val steps = SinglePlayLayout.steps(from, to, p.arr)
         if (!animate || steps.isEmpty()) {
             for (k in LAID) land(k, to[k])
+            underSync(under())
             return
         }
         val glides = steps.filterIsInstance<Step.Glide>()
         for (g in glides) if (g.from == null) slot(g.piece).alpha = 0f                                  // (one coming fades in)
         for (st in steps.filterIsInstance<Step.Place>().distinctBy { it.piece }) place(st.piece, st.box)   // the grow: the union
         for (k in LAID) if (glides.none { it.piece == k }) land(k, to[k])
+        underSync(under())
         val curve = Motion.curve()
         // a sliding piece starts where its glide does (under the screen's edge), drawn whole from the first frame
         for (g in glides) if (g.piece in SinglePlayLayout.slides()) frame(g.piece, g.from, g.to, 0f)
@@ -172,8 +181,15 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
         if (b != null) (v as? Slot)?.box(Box(0, 0, b.w, b.h))
     }
 
-    /** [k]'s alpha at rest: whole, or stepped back under a pod (G4) */
-    private fun aOf(k: Piece): Float = if (k in podStep) SinglePod.STEP_A else 1f
+    /** [k]'s alpha at rest: whole, or stepped back under a pod (G4), or out where its window would draw over the pod */
+    private fun aOf(k: Piece): Float = if (k !in podStep) 1f else if (k in podUnder) SinglePod.UNDER_A else SinglePod.STEP_A
+
+    /** the windows first shown by this arrange stack above the rest: the covered ones over their pod now out ([podUnder]) */
+    private fun underSync(u: Set<Piece>) {
+        if (u == podUnder) return
+        podUnder = u
+        for (k in podStep) if (now[k] != null) slot(k).alpha = aOf(k)
+    }
 
     private fun place(k: Piece, b: Box?) {
         val s = sub(k)
@@ -182,7 +198,7 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
         val was = win[k]
         win[k] = b
         s.touchable(k !in podStep)                                        // a dock a pod covers takes no touch (G4)
-        if (was == null) s.shown(true)
+        if (was == null) { if (k !in made) made.add(k); s.shown(true) }
         // a box inside the window relative to the window's origin (the glide lays it every frame)
         now[k]?.let { n -> (slot(k) as? Slot)?.box(n.shift(-b.l, -b.t)) }
     }
@@ -208,6 +224,8 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
         talkUp = false
         for (k in LAID) if (k !in CLUSTERS) { place(k, null); now[k] = null }
         for (k in CLUSTERS) if (win[k] != null) shell.sub(k.sub).touchable(false)
+        for (k in CLUSTERS) slot(k).alpha = 1f                         // (a room pod's step back gives way to the clusters' own)
+        podStep = emptySet(); podUnder = emptySet()
         plan = null                                                       // the next arrange lays everything again
         stepped = true
         backTo(a)
@@ -262,7 +280,7 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
             s.put(talk)
             s.place(p.talk.l, p.talk.t, p.talk.r, p.talk.b)
             s.touchable(cast.talkPanel != null)
-            if (!talkUp) s.shown(true)
+            if (!talkUp) { if (Piece.TALK !in made) made.add(Piece.TALK); s.shown(true) }
             talk.invalidate()
         } else if (talkUp) shell.sub(Piece.TALK.sub).shown(false)
         talkUp = want && p != null

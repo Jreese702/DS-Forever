@@ -1800,7 +1800,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         override fun run() {
             if (shell.hostGone()) return  // the review: a host that went is never kept alive (and ticking) by its own loop
             // Home holds the same map (compact), so it is fed there too
-            if (room == Room.MAP || room == Room.HOME) mapView.update(lastMap,
+            if (room == Room.MAP || room == Room.HOME || podDocks(room)) mapView.update(lastMap,
                 if (lastMapAt == 0L) 0 else System.currentTimeMillis() - lastMapAt)
             GameUi.tick()
             homeView.tick()
@@ -2188,7 +2188,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         val fromRoom = room
         // Home gives the map and the bars back BEFORE the loop below walks the rooms, and takes
         // them AFTER it: never re-parent a view while `content`'s children are being walked
-        if (r != Room.HOME) { homeView.closeAuras(); homeView.giveBack() }     // an open buff list hands the controller back
+        if (r != Room.HOME) { homeView.closeAuras(); homeView.giveBack(keepMap = podDocks(r)) }     // an open buff list hands the controller back
         val again = r == room
         // the Social room holds the controller while it shows (a guest of the shared capture): `free` on leaving, `hold` on entering
         val socialIn = r == Room.SOCIAL && room != Room.SOCIAL
@@ -3010,6 +3010,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         }
         // round 2: the chat sheet's L / R step its chips
         // Q3 "A" (the user's pick, int/1602): a tap on the docked chat opens the chat sheet (never the bottom screen's Chat room on the stage)
+        // the docks pass: the minimap docked beside a pod room (Quests) - a tap opens the Map room's pod (Home is not shown under a room)
+        homeView.onDockMapTap = { if (room != Room.HOME && podDocks(room)) { if (room != Room.MAP) pickRoom(Room.MAP); true } else false }
         homeView.onDockChatTap = {
             if (SingleVision.round2 && room == Room.HOME) { if (!chatSheet) chatSheetSet(true, "a tap on the docked chat"); true } else false
         }
@@ -3036,7 +3038,11 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     private fun singlePlayLook(l: SingleLook.Look) {
         val d = docks ?: return
         playLook = l
-        val play = l.docks && room == Room.HOME
+        // THE DOCKS BEHIND ROOM PODS (the user, 2026-12-06: "When a pod room opens, only the docks the pod covers fade, and the rest stay
+        // live. That includes Quests A's corner minimap"): a pod room's look keeps the play docks up (SingleLook: docks), laid as PLAY with
+        // the pod's covered ones stepped back (playStep)
+        val pod = l.docks && l.root == SingleLook.Root.ROOM && podDocks(room)
+        val play = l.docks && (room == Room.HOME || pod)
         // the band's controller reader runs whenever Home is the room, as with two screens (Home's page is under every overlay there):
         // never stopped at a look's edge on Home - the class wheel opened from the game (NPC's Home layers), Home's glance, a quick
         // wheel - since a stop lets every held button and stick go at once (PadInput.stop), which would end the class wheel's chord
@@ -3050,7 +3056,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             ?.let { SingleRound2.sideCols(it.toFloat()) } ?: SingleRound2.sideCols(SingleVision.R2_MAP_SIDE.w.toFloat()) else 0
         homeView.onAuraCursor = if (l.sheet == "map") { { d.sheetView.invalidate() } } else null
         // round 2: the chat sheet goes with the play look (a menu, a room, a window over the game)
-        if (!play && chatSheet) { chatSheet = false; homeView.sheetChip = 0; homeView.dockCast(false) }
+        if ((!play || pod) && chatSheet) { chatSheet = false; homeView.sheetChip = 0; homeView.dockCast(false) }
         if (!play && SingleVision.on && l.menu && d.up) {
             ui.removeCallbacks(playTick)
             d.plan?.btnR?.let { b -> menuRiseDock = SingleMenu.Box(b.l.toFloat(), b.t.toFloat(), b.r.toFloat(), b.b.toFloat()) }
@@ -3074,6 +3080,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         val b = single?.box
         if (b != null && roomsRoot != null && SingleDocks.layHomeOnce(homeView, roomsRoot!!, b[0], b[1], b[2], b[3]))
             Log.i("WCHOME", "one screen: Home laid once for the docks (${homeView.width} x ${homeView.height})")
+        // a pod room opened after a room that took the minimap back (a stage room): lent again, so its dock holds it round the pod
+        if (pod) homeView.keepMapForPod()
         homeView.lendToDocks(d.chat, d.party, d.map, d.quest, d.castBar, if (SingleVision.on) d.castBarR else null)
         if (!SingleVision.on) rowLend(d.row)                              // the vision: no home row (the ring is the DS menu's row)
         val was = d.up
@@ -3081,6 +3089,15 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         d.unstep()
         playStep(animate = was)
         ui.removeCallbacks(playTick); ui.postDelayed(playTick, PLAY_TICK_MS)
+    }
+
+    /** a room that keeps the play docks round its pod (single screen mode's vision only; two screens never: [single] null) */
+    private fun podDocks(r: Room): Boolean = single != null && SinglePod.roomPod(r, SingleVision.on)
+
+    /** Quests' pod (the user: "Quests A's corner minimap, which stays and shows the quest's area"): the docked minimap draws the area
+     *  of the quest picked in the list; 0 (the map's own focus) with any other look */
+    private fun podQuestSync(pod: Room?) {
+        mapView.roomQuest = if (pod == Room.QUESTS) questsView.podQuestId() else 0
     }
 
     /** the docks laid for now: the arrangement (Home's fight word), what Home lays (its chat, Party mode's list, its map), the live HUD;
@@ -3106,10 +3123,14 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         (if (SingleVision.on) p.btnR else p.row)?.let { b -> menuLastRow = SingleMenu.Box(b.l.toFloat(), b.t.toFloat(), b.r.toFloat(), b.b.toFloat()) }
         // the fight's rolls in the map's place, LB's party picture over the party list (NPC's strip, SingleLook rows 9 / 10)
         val l = playLook
-        // a pod's sheet (the chat sheet) is FULL for its dim only: the docks it does not cover stay live (SinglePod, G4)
-        val hide = SinglePlayLayout.hidden(l?.strip, l?.frame == SingleLook.Frame.FULL && !SinglePod.sheetIsPod(l?.sheet), laid.chat, laid.map, laid.quest)
+        // a pod's sheet (the chat sheet, the map sheet) and a pod room are FULL for their dim only: the docks they do not cover stay live
+        // (SinglePod, G4)
+        val pod = if (l?.root == SingleLook.Root.ROOM && podDocks(room)) room else null
+        val hide = SinglePlayLayout.hidden(l?.strip, l?.frame == SingleLook.Frame.FULL && !SinglePod.sheetIsPod(l?.sheet) && pod == null,
+            laid.chat, laid.map, laid.quest)
         val before = d.plan?.arr
-        d.arrange(p, animate && before != null, hide, sheet = l?.sheet)
+        d.arrange(p, animate && before != null, hide, sheet = l?.sheet, pod = pod)
+        podQuestSync(pod)
         if (before != null && before != p.arr) Log.i("WCHOME", "one screen: the docks ${if (p.arr == SinglePlayLayout.Arr.IN) "into the fight" else "out of the fight"} " +
             "(chat ${p.chatLines} lines${if (p.party != null) ", the party list" else ""})")
         d.talkSync()

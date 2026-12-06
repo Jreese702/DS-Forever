@@ -14,7 +14,7 @@ import java.io.File
 
 /**
  * SINGLE SCREEN MODE, THE POD FRAME (rollout step 1; the user's answers on the rooms study, 2026-12-06):
- *  - G1: the game behind a pod dimmed 0.12 (the chat sheet; the map sheet keeps its 0.30 until its own pass)
+ *  - G1: the game behind a pod dimmed 0.12 (the chat sheet, the map sheet, the Quests and Map pods)
  *  - G2: per room, by content: lists and pages left, action rooms right
  *  - G3: in a fight only Bags, the Spellbook and Character open (a pick refused with a hint; ZL / ZR skip the rest)
  *  - G4: only the docks a pod covers step back (18 %, no touch); the rest stay live
@@ -99,9 +99,15 @@ class SinglePodTest {
             for ((k, b) in p.boxes()) if (b != null && k !in SinglePod.own("chat") && (b.hits(p.chat) || b.hits(p.sheet!!)))
                 assertTrue("$arr: $k is covered, so it steps back", k in step)
         }
-        // the map sheet is not a pod yet: no step-back set (it leaves every other dock out, as built)
-        assertTrue(SinglePod.coveredBy("map", SinglePlayLayout.sheet(SinglePlayLayout.plan(Arr.OUT, partyMode = true, vision = true), "map")).isEmpty())
-        assertFalse(SinglePod.sheetIsPod("map")); assertTrue(SinglePod.sheetIsPod("chat")); assertFalse(SinglePod.sheetIsPod(null))
+        // the docks pass: the map sheet is a pod too ("Map sheet: Yes, same rule") - only the docks its grown map and side column cover
+        assertTrue(SinglePod.sheetIsPod("map")); assertTrue(SinglePod.sheetIsPod("chat")); assertFalse(SinglePod.sheetIsPod(null))
+        for (arr in Arr.values()) {
+            val p = SinglePlayLayout.sheet(SinglePlayLayout.plan(arr, partyMode = true, castBtn = true, vision = true), "map")
+            val step = SinglePod.coveredBy("map", p)
+            assertFalse("$arr: the map sheet's own pieces", Piece.MAP in step || Piece.SHEET in step || Piece.TALK in step)
+            for ((k, b) in p.boxes()) if (b != null && k !in SinglePod.own("map"))
+                assertEquals("$arr: $k steps back exactly when the map sheet covers it", b.hits(p.map) || b.hits(p.sheet!!), k in step)
+        }
     }
 
     @Test fun chatRoutesToItsPod() {
@@ -201,12 +207,86 @@ class SinglePodTest {
         assertTrue(host.contains("single != null && SingleVision.on && !SinglePod.opensInFight(r,"))
         assertTrue(host.contains("SinglePod.step(SingleMenu.order(strip.order), room, if (right) 1 else -1, fight)"))
         // the pod's FULL frame does not take the docks away
-        assertTrue(host.contains("l?.frame == SingleLook.Frame.FULL && !SinglePod.sheetIsPod(l?.sheet)"))
+        assertTrue(host.contains("l?.frame == SingleLook.Frame.FULL && !SinglePod.sheetIsPod(l?.sheet) && pod == null"))
         val docks = src("SingleDocks.kt")
         assertTrue(docks.contains("SinglePod.coveredBy(it, p)"))
         assertTrue(docks.contains("if (SinglePod.sheetIsPod(it)) emptySet() else SinglePlayLayout.sheetHides(it)"))
         assertTrue(docks.contains("s.touchable(k !in podStep)"))
-        assertTrue(docks.contains("if (k in podStep) SinglePod.STEP_A else 1f"))
+        assertTrue(docks.contains("if (k !in podStep) 1f else if (k in podUnder) SinglePod.UNDER_A else SinglePod.STEP_A"))
         assertTrue("the step is part of the arrangement's sameness", docks.contains("hide == off && step == podStep"))
+    }
+    // ---------------------------------------------------------------- the docks behind room pods (the pass before step 3)
+
+    @Test fun roomPodsKeepThePlayDocks() {
+        // a pod room's look keeps the docks up (0.12 behind it); every other room as before (no docks); two screens never
+        for (r in listOf("QUESTS", "MAP")) SingleLook.of(SingleLook.In(room = r), vision = true).let { l ->
+            assertTrue("$r keeps the docks", l.docks); assertEquals(SingleLook.Root.ROOM, l.root); assertEquals(SinglePod.DIM, l.dim, 0f) }
+        for (r in listOf("BAGS", "SETTINGS", "CHAT")) assertFalse("$r: no docks", SingleLook.of(SingleLook.In(room = r), vision = true).docks)
+        assertFalse("two screens", SingleLook.of(SingleLook.In(room = "QUESTS"), vision = false).docks)
+    }
+
+    @Test fun onlyTheDocksARoomPodCoversStepBack() {
+        SingleVision.round2 = true
+        assertEquals(Box(16, 16, 576, 760), SinglePod.px(Box(16, 16, 576, 760), 1920, 1080))
+        assertEquals(Box(8, 8, 288, 380), SinglePod.px(Box(16, 16, 576, 760), 960, 540))
+        assertEquals("the band: from the menu's band top to the foot", Box(0, 820, 1920, 1080), SinglePod.BAND)
+        for (arr in Arr.values()) for (party in listOf(true, false)) {
+            val p = SinglePlayLayout.plan(arr, partyMode = party, castBtn = true, vision = true, questH = 120)
+            val tag = "$arr party=$party"
+            // Quests A: the list left and its card beside it - the corner minimap and the quest card dock stay live
+            val q = SinglePod.coveredByRoom(Room.QUESTS, p, 1920, 1080)
+            assertFalse("$tag: the corner minimap stays live beside Quests", Piece.MAP in q)
+            assertTrue("$tag: the chat under the list steps back", Piece.CHAT in q)
+            // Map: its corner covers the minimap
+            val m = SinglePod.coveredByRoom(Room.MAP, p, 1920, 1080)
+            assertTrue("$tag: the Map pod covers the minimap", Piece.MAP in m)
+            for (r in listOf(Room.QUESTS, Room.MAP)) {
+                val c = SinglePod.coveredByRoom(r, p, 1920, 1080)
+                val cover = SinglePod.surface(r, 1920, 1080) + SinglePod.BAND
+                for ((k, b) in p.boxes()) if (b != null) assertEquals("$tag $r: $k", cover.any { it.hits(b) }, k in c)
+            }
+            // the swirl and the cluster stand in the menu's band: stepped back (as behind a room before), never out
+            val surf = SinglePod.covered(SinglePod.surface(Room.QUESTS, 1920, 1080), p.boxes(), emptySet())
+            assertFalse(Piece.BTN_R in surf); assertFalse(Piece.CAST in surf)
+            assertTrue(Piece.BTN_R in q)
+        }
+    }
+
+    @Test fun aCoveredDockNeverDrawsOverItsPod() {
+        // every dock window stacks above the top window: over a ROOM pod's surface = out (UNDER_A); the band's step back to STEP_A
+        assertEquals(0f, SinglePod.UNDER_A, 0f)
+        assertTrue(SinglePod.drawsOver(Piece.CHAT, emptyList(), null, overSurface = true))
+        assertFalse(SinglePod.drawsOver(Piece.CAST, emptyList(), null, overSurface = false))
+        // a SHEET pod: the windows stack in the order first shown - a dock made before the sheet's windows stays under them (18 %), one
+        // made after them would draw over the sheet (out)
+        val made = listOf(Piece.MAP, Piece.CHAT, Piece.PARTY, Piece.CAST, Piece.SHEET, Piece.QUEST)
+        assertFalse("made before the chat and its sheet", SinglePod.drawsOver(Piece.MAP, made, "chat", overSurface = true))
+        assertTrue("made after the grown chat", SinglePod.drawsOver(Piece.PARTY, made, "chat", overSurface = true))
+        assertTrue("made after the sheet", SinglePod.drawsOver(Piece.QUEST, made, "map", overSurface = false))
+        assertTrue("never shown yet: it would come on top", SinglePod.drawsOver(Piece.TALK, made, "chat", overSurface = false))
+        assertTrue("made after the side column's window", SinglePod.drawsOver(Piece.PARTY, listOf(Piece.SHEET, Piece.PARTY, Piece.MAP), "map", false))
+        assertTrue("made after the grown map's window", SinglePod.drawsOver(Piece.PARTY, listOf(Piece.MAP, Piece.PARTY), "map", false))
+        assertFalse("made before both (the sheet not shown yet: it comes on top)", SinglePod.drawsOver(Piece.PARTY, listOf(Piece.PARTY, Piece.MAP), "map", false))
+    }
+
+    @Test fun theDocksPassWired() {
+        val host = src("CompanionHost.kt")
+        assertTrue("Home keeps the minimap for a pod room", host.contains("homeView.giveBack(keepMap = podDocks(r))"))
+        assertTrue(host.contains("private fun podDocks(r: Room): Boolean = single != null && SinglePod.roomPod(r, SingleVision.on)"))
+        assertTrue(host.contains("val pod = l.docks && l.root == SingleLook.Root.ROOM && podDocks(room)"))
+        assertTrue(host.contains("val play = l.docks && (room == Room.HOME || pod)"))
+        assertTrue(host.contains("if (pod) homeView.keepMapForPod()"))
+        assertTrue(host.contains("d.arrange(p, animate && before != null, hide, sheet = l?.sheet, pod = pod)"))
+        assertTrue("the minimap fed under a pod", host.contains("if (room == Room.MAP || room == Room.HOME || podDocks(room)) mapView.update(lastMap,"))
+        assertTrue("the quest's area", host.contains("mapView.roomQuest = if (pod == Room.QUESTS) questsView.podQuestId() else 0"))
+        val home = src("HomeView.kt")
+        assertTrue(home.contains("fun giveBack(keepMap: Boolean = false) {"))
+        assertTrue(home.contains("if (keepMap) { for (l in loans.filter { it.view !== mapView }.asReversed()) giveBack(l.view); return }"))
+        assertTrue(home.contains("if (lent(mapView) && !keepMap) {"))
+        val map = src("MapView.kt")
+        assertTrue(map.contains("val st = roomQuest.takeIf { it != 0 } ?: shownFocus()"))
+        val docks = src("SingleDocks.kt")
+        assertTrue(docks.contains("pod?.let { SinglePod.coveredByRoom(it, p, shell.screenW, shell.screenH) }"))
+        assertTrue(docks.contains("if (was == null) { if (k !in made) made.add(k); s.shown(true) }"))
     }
 }
