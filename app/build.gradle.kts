@@ -56,7 +56,7 @@ android {
         manifestPlaceholders["screenOrientation"] = "unspecified"
         buildConfigField("boolean", "XR_BUILD", "false")
 
-        versionCode = 1601
+        versionCode = 1602
         versionName = "1.0.46"
 
         buildConfigField("boolean", "GOLD", "false")
