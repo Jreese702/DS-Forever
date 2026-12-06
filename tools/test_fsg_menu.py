@@ -213,8 +213,8 @@ check((last(L, n0).get("a") or {}).get("why") == "value" and last(L, n0).get("ot
 padtab(L, 39, 38, 0, 31, *preset(30, 20))
 check((last(L, n0).get("a") or {}).get("why") == "value", "C13. a floor under 33 %: refused, value", last(L, n0))
 n1 = nsent(L)
-padtab(L, 39, 38, 0, 33)
-check(not any((x.get("a") or {}).get("op") in ("save", "find") for x in fsg_docs(L, n1)), "C14. 33 maps nothing now", fsg_docs(L, n1))
+padtab(L, 39, 38, 0, 33, 0)                  # Book b99: 33 is the app's top Wings now (its value column follows: 0 = the add-on's)
+check(not any((x.get("a") or {}).get("op") in ("save", "find") for x in fsg_docs(L, n1)), "C14. 33 no Smart Graphics op now (b99: the app's top Wings)", fsg_docs(L, n1))
 L.execute('PLACE = { key = "outdoor", overrideKey = "map:37", name = "Elwynn Forest", mapID = 37 }; tick(2)')
 
 # ================================================================ D measure this spot: gone (hub95)

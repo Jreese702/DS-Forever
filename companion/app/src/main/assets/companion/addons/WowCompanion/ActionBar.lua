@@ -4415,10 +4415,11 @@ function WC.cdnSet(on)
     NB.cdnOn = on
     if on and not NB.cdnF then
         NB.cdnF = CreateFrame("Frame")
-        NB.cdnF:SetScript("OnEvent", EF(function()
+        -- rel/1575-plus: a plain handler (the every-frame account, Quiet.lua's WC.everyFrame / EF, is not in this build)
+        NB.cdnF:SetScript("OnEvent", function()
             local ok, err = pcall(NB.cdnEvent)
             if not ok then noteError(err) end
-        end))
+        end)
     end
     if NB.cdnF then
         if on then pcall(NB.cdnF.RegisterEvent, NB.cdnF, "SPELL_UPDATE_COOLDOWN")
@@ -4435,6 +4436,8 @@ function WC.cdnSet(on)
         end
     end
     if on and NB.refreshSoon then NB.refreshSoon() end
+    -- rel/1575-plus: no refreshSoon in this build (it came with the frame budget): the bar is redrawn once now, so its numbers show
+    if on and not NB.refreshSoon then pcall(NB.refresh) end
 end
 
 -- the tints: unusable grey, not enough mana blue (never red); out of range = the glyph red (range only, the user's ruling)
