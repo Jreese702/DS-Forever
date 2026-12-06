@@ -200,7 +200,7 @@ def tapped(u, btn):
 pm, ptc, bk = SRC['padmap'], SRC['padtabctl'], SRC['book']
 ab = open(os.path.join(os.path.dirname(HERE), 'companion', 'app', 'src', 'main', 'assets', 'companion', 'addons', 'WowCompanion',
                        'ActionBar.lua'), encoding='utf-8').read()
-check('local PV = "m224"' in pm and 'm204 THE RING AND THE CAST AGREE' in pm and 'm203 THE int/1533 REVIEW, ROUND 2' in pm and 'm199 HOLD TO CAST ROUND 1533, THE FIRE AT THE THRESHOLD' in pm and 'm198 EDIT HOME' in pm
+check('local PV = "m225"' in pm and 'm204 THE RING AND THE CAST AGREE' in pm and 'm203 THE int/1533 REVIEW, ROUND 2' in pm and 'm199 HOLD TO CAST ROUND 1533, THE FIRE AT THE THRESHOLD' in pm and 'm198 EDIT HOME' in pm
       and 'm197 THE 1531 MERGE OF feat/hold-cast' in pm and 'm196 THE 1530 MERGE OF TEST 1529' in pm
       and 'm195 THE HOLD SPELL TAKES THE BUTTON' in pm and 'm194 HOLD TO CAST IN THE GAME' in pm and 'm193 THE 1528b MERGE OF feat/hold-cast' in pm
       and 'm190 HOLD TO CAST' in pm and 'm189 THE 1523 TEST BUILD MERGE' in pm, '0. PadMap m199 (m198, m197, m196, m195 / m194, m193, m190, m189 kept)')
@@ -288,9 +288,10 @@ check(fc and fc[-1].get('path') == 'slothold' and fc[-1].get('down') is True and
 keeps = [x for x in docs(L, 0, 'facecast') if x.get('kind') == 'holdkeep']
 check(keeps and all(x.get('hk') == 'keep' and x.get('down') is None for x in keeps),
       '3. m199: a kept key-down says only the keep word (hk keep, kind holdkeep), never a down (the press log ignores it)', keeps[-1:])
-# the bare A: a tap is the game's own Jump button, pressed and let go at the release
+# the bare A: m225 (tools/test_hold_jump.py) the game's own Jump button pressed AT THE PRESS (still kept), let go at the release
 d, u = hold(L, 'PAD1', 1)
-check(d['kind'] == 'holdkeep' and not d['acts'] and tapped(u, 'GPTop8'), '3. the bare A tapped (1 look): the game\'s own A (Jump) at the release', u)
+check(d['kind'] == 'holdkeep' and bars(d) == [('GPTop8', True)] and bars(u) == [('GPTop8', False)] and not macrolines(u),
+      '3. the bare A tapped (1 look): m225 the game\'s own A (Jump) down at the press, let go at the release', (d, u))
 d, u = hold(L, 'PAD1', 3)
 check(u['kind'] == 'slothold' and (macrolines(u) or [''])[-1] == '/cast Lightning Bolt', '3. the bare A held: Lightning Bolt at the release', u)
 # the button acts on its key-down again after a kept release; a place without a hold is exactly as before
@@ -307,7 +308,8 @@ d2 = edge(L, 'PAD1', True)
 L.execute('LOOK(2)')
 u1 = edge(L, 'PAD4', False, lt=True)
 u2 = edge(L, 'PAD1', False)
-check(d1['kind'] == 'holdkeep' and d2['kind'] == 'holdkeep' and u1['kind'] == 'slothold' and tapped(u2, 'GPTop8'),
+check(d1['kind'] == 'holdkeep' and d2['kind'] == 'holdkeep' and u1['kind'] == 'slothold' and bars(d2) == [('GPTop8', True)]
+      and bars(u2) == [('GPTop8', False)],
       '3. two buttons: LT + Y (3 looks) = its hold, the bare A pressed in between (2 looks) = its tap', (u1, u2))
 # a press whose release never reached the button: the next press starts clean
 edge(L, 'PAD4', True, lt=True)
