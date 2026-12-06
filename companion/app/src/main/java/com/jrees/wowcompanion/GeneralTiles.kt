@@ -649,7 +649,7 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
             GeneralTiles.Row.PAGE_SIGN_OUT -> {
                 val now = SystemClock.elapsedRealtime()
                 val armed = signOutArmedAt != 0L && now - signOutArmedAt < ARM_MS
-                if (signOutDoneAt != 0L && now - signOutDoneAt < 2500L) { redrawIn(300); valueWord(c, BattleNetPageSignOut.DONE, cs[0].left - 20f, box.cy) }
+                if (signOutDoneAt != 0L && now - signOutDoneAt < 2500L) { postDelayed({ invalidate() }, 300); valueWord(c, BattleNetPageSignOut.DONE, cs[0].left - 20f, box.cy) }
                 UiKit.button(c, cs[0], if (armed) "Tap again" else BattleNetPageSignOut.BUTTON, if (armed) UiKit.Button.DOWN else UiKit.Button.UP)
             }
             GeneralTiles.Row.WINDOWS_RESTART -> UiKit.button(c, cs[0], "Restart", UiKit.Button.UP)

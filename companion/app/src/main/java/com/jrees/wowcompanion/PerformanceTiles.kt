@@ -44,8 +44,10 @@ object PerformanceTileModel {
      * as pressed at once ([Sg.modeOn])
      */
     const val SG = "smart_graphics"
+    /**
      * SLEEP (the user's ruling 2026-12-05, [LidSleep]): what a closed lid does - Off / Gentle / Standard (the default) / Strict / Custom,
      * Custom's two timers (the rested area's logout, elsewhere's safe close) as steppers under it. Always shown, after Stream settings
+     */
     const val SLEEP = "sleep"
 
     /** a slot: [wide] spans two columns (the design's three wide tiles: Theme, Smart Y, Frame generation) */
@@ -350,7 +352,7 @@ object PerformanceTileModel {
 
     /** the picture dimmed: the choice is Off (frame generation, the indoor build), Stream settings in Local (streaming not set up) */
     fun dimmed(id: String, s: State): Boolean = when (id) { FG -> !s.generating; INDOOR -> !s.indoorOn; STREAM -> !s.streamOn
-        SG -> s.sg?.modeOn != true; LAB -> s.lab?.any != true; SLEEP -> s.sleep == LidSleep.Level.OFF; else -> false }
+        SG -> s.sg?.modeOn != true; SLEEP -> s.sleep == LidSleep.Level.OFF; else -> false }
 
     /** the band's one status line: state only (never an explanation) */
     fun status(id: String, s: State): String = when (id) {

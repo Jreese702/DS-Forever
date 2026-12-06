@@ -37,6 +37,7 @@ object LidSleepRun {
 
     /** the add-on's fight state (the host's: Home's fight or the book's combat flag); null = no companion */
     @Volatile var fight: (() -> Boolean)? = null
+    @Volatile private var lastFight = false
     /** the parked host's reader woken (the documents read again, taps allowed) */
     @Volatile var wake: ((why: String) -> Unit)? = null
     /** the game's own Log Out (Spells' secure gamemenu row); [done] (ok, detail) on the main thread */
@@ -106,7 +107,7 @@ object LidSleepRun {
         gameUp = localGame(),
         inWorld = GameLife.worldNow && !GameLife.awayNow,
         resting = CharacterBars.xp?.resting == true,
-        fight = runCatching { fight?.invoke() }.getOrNull() ?: GameLife.fighting,
+        fight = runCatching { fight?.invoke() }.getOrNull()?.also { lastFight = it } ?: lastFight,   // rel/1575-plus: no GameLife fight word here: the host's last answer
         live = GameInput.live(),
         tempC = LidHeat.hottest(),
     )

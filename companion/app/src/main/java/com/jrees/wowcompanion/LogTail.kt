@@ -527,7 +527,7 @@ class LogTail(
     private fun feed(buf: ByteArray, n: Int) {
         // A read straddling the edge of a reclaimed hole starts with NULs, and a NUL run has no
         // newline, so without this it would glue itself onto the first real line.
-        bytesFed += n; lastFedAt = android.os.SystemClock.elapsedRealtime()
+        bytesFed += n; lastFedAt = clock()
         // #358: a letter cut by the read's end waits for its other bytes (decoded apart, both halves were U+FFFD: "?")
         val (decoded, keep) = Utf8Cut.join(byteCarry, buf, n)
         byteCarry = keep
@@ -593,8 +593,7 @@ class LogTail(
             var first = midLine
             while (r < n) {
                 var e = r
-                while (e < n && buf[e] != '
-'.code.toByte()) e++
+                while (e < n && buf[e] != '\n'.code.toByte()) e++
                 val whole = !first && e < n
                 val end = if (e < n) e + 1 else n
                 if (!(whole && hasMark(buf, r, e))) {
