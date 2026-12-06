@@ -390,10 +390,16 @@ end
 -- Journal, not the bags): the character's collected mounts it may show (shouldHideOnChar off), by name; and its ITEMS: every bag item with a
 -- use (C_Item.GetItemSpell), once each, by name. Read-only; both travel in the padmap doc, so the app counts the very same list.
 local MAX_MOUNTS, MAX_ITEMS = 80, 80
-local function mountList()
+-- m218 (issue 657, the fight's edge stutter) + fb1 (fix/addon-frame-budget), ONE CACHE since m219: the two lists (and the Macros grid's)
+-- are KEPT (OV.fbList, below the overlay) and built again only when their own events said they changed or they are OV.FB_LIST_MAX_S old,
+-- and only out of a fight and not in the second after one (OV.fbMay): the padmap a fight's edge sends (R.edgeEmit), a loot's, a
+-- modifier's read the kept ones instead of walking the whole mount journal and every bag slot. mountList() / itemList() are the cache;
+-- (true) is the cache's own read. Read only, as before
+local function mountList(raw)
+    if raw ~= true then return OV.fbList("mounts", mountList) end
     local out = {}
     local ok, ids = CALL(function() return C_MountJournal.GetMountIDs() end)
-    if not ok or type(ids) ~= "table" then return out end
+    if not ok or type(ids) ~= "table" then return out, true end         -- m218: not read: tried again next time (dirty kept)
     for _, id in ipairs(ids) do
         if type(id) == "number" and WC.isPlain(id) then
             local okm, name, spellID, icon, _, _, _, _, _, _, hide, collected = CALL(function() return C_MountJournal.GetMountInfoByID(id) end)
@@ -407,7 +413,8 @@ local function mountList()
     while #out > MAX_MOUNTS do table.remove(out) end
     return out
 end
-local function itemList()
+local function itemList(raw)
+    if raw ~= true then return OV.fbList("items", itemList) end
     local out, seen = {}, {}
     local okn, nb = CALL(function() return NUM_BAG_SLOTS end)
     local last = (okn and type(nb) == "number" and nb or 4) + 1                          -- + the reagent bag
@@ -557,9 +564,9 @@ function WC.collectPadMap()
     doc.binds = bindList and bindList() or {}
     doc.sticks = OV.stk.doc()                                            -- m150: L3 / R3 of the bare set and ZL
     doc.mounts, doc.items = {}, {}
-    for _, m in ipairs(mountList()) do doc.mounts[#doc.mounts + 1] = { id = m.id, n = m.n, i = m.i } end
+    for _, m in ipairs(mountList()) do doc.mounts[#doc.mounts + 1] = { id = m.id, n = m.n, i = m.i } end    -- m219: the one kept list
     for _, it in ipairs(itemList()) do doc.items[#doc.items + 1] = { id = it.id, n = it.n, i = it.i } end
-    doc.macs = OV.macList and OV.macList() or nil                      -- m177: the chooser's Macros grid (PadTabCtl p57)
+    doc.macs = OV.macList and OV.fbList("macs", OV.macList) or nil      -- m177: the chooser's Macros grid (PadTabCtl p57)
     if doc.macs and #doc.macs == 0 then doc.macs = nil end
     return doc
 end
@@ -572,7 +579,8 @@ local function emit(force)
     local key = WC.encode(doc)
     if key == lastKey and not force then return false end
     lastKey = key
-    WC.send(WC.encode({ type = "padmap", v = PV, m = doc }))
+    local out = { type = "padmap", v = PV, m = doc }
+    WC.send(WC.encodeWith and WC.encodeWith(out, { m = key }) or WC.encode(out))     -- fb1: the key spliced in, not encoded again
     return true
 end
 
@@ -769,6 +777,37 @@ end
 -- per-slot macro text, "wc-mt-<slot>") and runs the command's text. The player's own bar slot underneath is never touched (what a PC
 -- shows); Clear takes the overlay off. Kept only in our SavedVariables; nothing of it exists while the add-on is off.
 OV = {}                                 -- (one name: the main chunk's locals are counted, Lua's 200)
+-- m219 THE KEPT LISTS, ONE CACHE (int/1577: m218's OV.lc from fix/combat-edge-stutter and fb1's OV.fbList from fix/addon-frame-budget
+-- kept the same mount / item lists twice; now only this one): mountList() / itemList() / the Macros grid's OV.macList are read again
+-- only when (a) their own events said they changed (OV.FB_LIST_EV: the journal's for the mounts, the bags' for the items,
+-- UPDATE_MACROS / OV.macWatch for the macros, PLAYER_ENTERING_WORLD all) or (b) they are OV.FB_LIST_MAX_S old - and in either case
+-- only while OV.fbMay(): out of a fight and not in the second after one (OV.fbHold, set at PLAYER_REGEN_ENABLED). A list never read
+-- yet is read at once. collectPadMap (R.edgeEmit's padmap too) and extraList read it. A failed read stays dirty. The rows are read only.
+OV.FB_LIST_MAX_S = 60
+OV.fbLists = { mounts = {}, items = {}, macs = {} }
+OV.fbHold = -1e9
+function OV.fbNow() return SN(GetTime) or 0 end
+function OV.fbMay() return not fighting() and OV.fbNow() >= OV.fbHold end
+function OV.fbList(k, read)
+    local c = OV.fbLists[k]
+    local now = OV.fbNow()
+    if c.v and not ((c.dirty or now - (c.at or 0) >= OV.FB_LIST_MAX_S) and OV.fbMay()) then return c.v end
+    local ok, v, failed = pcall(read, true)
+    v = ok and type(v) == "table" and v or {}
+    c.v, c.dirty, c.at = v, (not ok) or failed == true, now
+    OV.fbReads = (OV.fbReads or 0) + 1
+    return v
+end
+OV.FB_LIST_EV = { NEW_MOUNT_ADDED = "mounts", MOUNT_JOURNAL_USABILITY_CHANGED = "mounts", COMPANION_LEARNED = "mounts",
+                  COMPANION_UNLEARNED = "mounts", COMPANION_UPDATE = "mounts", BAG_UPDATE_DELAYED = "items",
+                  GET_ITEM_INFO_RECEIVED = "items", UPDATE_MACROS = "macs", PLAYER_ENTERING_WORLD = "all" }
+OV.fbListF = CreateFrame("Frame")
+for e in pairs(OV.FB_LIST_EV) do pcall(function() OV.fbListF:RegisterEvent(e) end) end
+OV.fbListF:SetScript("OnEvent", function(_, e)
+    local k = OV.FB_LIST_EV[e]
+    if k == "all" then for _, c in pairs(OV.fbLists) do c.dirty = true end
+    elseif k then OV.fbLists[k].dirty = true end
+end)
 -- m150 THE STICKS' STATE (functions before WC.padMap, below): the four chords; per chord the losses (n, at), a re-take seen by the check
 -- (pending), "taken" (no longer bound), the last read (st "ok" / nil, cx the gamepad context's read when it differs); `who` = whose
 OV.stk = { chord = { PADLSTICK = 9, PADRSTICK = 10, ["SHIFT-PADLSTICK"] = 9, ["SHIFT-PADRSTICK"] = 10 },
@@ -1473,7 +1512,11 @@ do
     f:SetScript("OnEvent", function(_, e, a1)
         local n = type(a1) == "string" and a1:lower() or ""
         if e == "CVAR_UPDATE" and not (n:find("gamepademulate", 1, true) or n:find("gamepadswaptargetmodifiers", 1, true)) then return end
-        pcall(C_Timer.After, 2, function() pcall(OV.lbmap.send) end)
+        -- m218: ONE send for a burst (the router's own 10-20 override bindings at a fight's edge each fire UPDATE_BINDINGS: each made its
+        -- own 2 s timer, and they all sent in one frame two seconds after the pull)
+        if OV.lbmap.q then return end
+        OV.lbmap.q = true
+        pcall(C_Timer.After, 2, function() OV.lbmap.q = nil; pcall(OV.lbmap.send) end)
     end)
 end
 
@@ -2551,22 +2594,32 @@ local function routerAct(name) return "CLICK " .. name .. ":LeftButton" end
 -- to a deleted macro reads as macro id 0) gets nothing: the press stays a /click, as before.
 R.mt = {}
 R.ft = {}                                                           -- m43: the fight spells' texts set on the header
-local function routerMacros()
+-- m218 (issue 657): the 360-slot walk's answer (slot -> its named macro's text) is KEPT (R.mtScan) and walked again only when the game said
+-- a slot or a macro changed (ACTIONBAR_SLOT_CHANGED / UPDATE_MACROS / PLAYER_ENTERING_WORLD clear R.mtClean, PadMap's event handler) -
+-- and only by the fight's-start call ([kept] = true); every other call walks as before and refreshes it (routerMacrosSoon keeps it current
+-- out of combat). Every attribute below is still compared and set in the pull frame, before the lockdown, exactly as before
+local function routerMacros(kept)
     if inCombat() then return false end
     local hdr = R.hdr
     if not hdr then return false end
     local want = {}
-    for slot = 1, LAST_ACTION_SLOT do
-        local ok, kind = CALL(function() return GetActionInfo(slot) end)
-        if ok and kind == "macro" then
-            local mname = TS(function() return GetActionText(slot) end)
-            local mi = mname and TN(function() return GetMacroIndexByName(mname) end)
-            if mi and mi > 0 then
-                local okm, n, _, body = CALL(function() return GetMacroInfo(mi) end)
-                if okm and n == mname and WC.isPlain(body) and type(body) == "string" and body ~= "" and #body <= 1023 then want[slot] = body end
+    if not (kept == true and R.mtClean and R.mtScan) then
+        local scan = {}
+        for slot = 1, LAST_ACTION_SLOT do
+            local ok, kind = CALL(function() return GetActionInfo(slot) end)
+            if ok and kind == "macro" then
+                local mname = TS(function() return GetActionText(slot) end)
+                local mi = mname and TN(function() return GetMacroIndexByName(mname) end)
+                if mi and mi > 0 then
+                    local okm, n, _, body = CALL(function() return GetMacroInfo(mi) end)
+                    if okm and n == mname and WC.isPlain(body) and type(body) == "string" and body ~= "" and #body <= 1023 then scan[slot] = body end
+                end
             end
         end
+        R.mtScan, R.mtClean = scan, true
+        R.mtWalks = (R.mtWalks or 0) + 1
     end
+    for slot, body in pairs(R.mtScan) do want[slot] = body end
     -- m41: the overlay's command on a slot (its text, run by the router's snippet); it wins over the slot's own macro
     for slot, e in pairs(OV.db()) do
         local c = type(e) == "table" and OV.byKey(e.k)
@@ -3520,6 +3573,7 @@ function OV.macWatch()
     local sig = table.concat(parts, ",")
     if sig == OV.mlSig then return false end
     OV.mlSig = sig
+    if OV.fbLists then OV.fbLists.macs.dirty = true end                -- fb1: a macro's look moved: the Macros grid's list read again
     pcall(OV.cdStale)
     soon()                                                              -- the padmap (deduped: sent only when it changed)
     return true
@@ -6119,15 +6173,34 @@ WC.padMap = {
 -- ---------------------------------------------------------------- events
 
 local f = CreateFrame("Frame")
+-- m218 (issue 657) THE PADMAP AT A FIGHT'S EDGE, ONCE AND A FRAME LATER: the edge collected the whole padmap up to three times IN its frame
+-- (faceUpdate's emit(true), the fight end's attack emit, m25's emit(false)), each walking the mount journal and the bags, and soon()
+-- collected it again 0.3 s later. Now the edge asks for ONE document (R.edgeEmit: forced when any of them was), collected the next frame;
+-- everything secure (routerState / routerMacros / routerBind / faceUpdate / faceSetup / attackApply: bindings and attributes, which the
+-- lockdown forbids from the frame after PLAYER_REGEN_DISABLED on) stays in the edge frame, in the same order as before
+R.edgeEmit = function(force)
+    if force then R.edgeForce = true end
+    if R.edgeQueued then return end
+    R.edgeQueued = true
+    C_Timer.After(0, function()
+        R.edgeQueued = false
+        local fo = R.edgeForce == true
+        R.edgeForce = nil
+        R.edgeEmits = (R.edgeEmits or 0) + 1
+        local okE, sent = pcall(emit, fo)
+        if okE and sent then WC.push() end
+    end)
+end
 f:SetScript("OnEvent", function(_, e, a1, a2)
     local trig = nil
+    if e == "ACTIONBAR_SLOT_CHANGED" or e == "UPDATE_MACROS" or e == "PLAYER_ENTERING_WORLD" then R.mtClean = false end   -- m218
     if e == "PLAYER_REGEN_DISABLED" then
         -- FIRST: the lockdown begins right after. The router binds again (rooms let go now; a game window keeps it aside)
         fightNow.on = true                                                -- m48: before anything below emits
         R.pv = nil                                                        -- m198: Edit Home's preview gone at once (the fight's own padmap says pv 0)
         face.fight = true; face.given = false; face.givenSet = true; trig = "fight"
         pcall(routerState, "fight")
-        pcall(routerMacros)                                               -- m26: the slots' macro texts as the fight starts
+        pcall(routerMacros, true)                                         -- m26: the slots' macro texts as the fight starts (m218: the kept walk)
         pcall(routerBind, "fight", true)
     elseif e == "PLAYER_REGEN_ENABLED" then
         fightNow.on = false
@@ -6141,18 +6214,24 @@ f:SetScript("OnEvent", function(_, e, a1, a2)
     end
     if trig and not (face.aa or face.ar or face.fight) then face.given = false; face.givenSet = true end   -- all over: nothing stays given back
     if trig then
+        local edge = e == "PLAYER_REGEN_DISABLED" or e == "PLAYER_REGEN_ENABLED"
         local ok, changed = pcall(faceUpdate, trig)
-        if ok and changed then pcall(emit, true); WC.push() end                   -- the padmap at once (`armed` for Home's bar)
+        -- the padmap at once (`armed` for Home's bar); m218: at a fight's edge the frame after (R.edgeEmit), with the rest below
+        if ok and changed then if edge then R.edgeEmit(true) else pcall(emit, true); WC.push() end end
         if e == "PLAYER_REGEN_ENABLED" and face.pending then pcall(faceSetup) end
-        if e == "PLAYER_REGEN_ENABLED" and attackDB().pending then pcall(attackApply); pcall(emit, true); WC.push() end
+        if e == "PLAYER_REGEN_ENABLED" and attackDB().pending then pcall(attackApply); R.edgeEmit(true) end
         -- m25: the padmap at a fight's start / end (Cast's page hides in fights); sent only if not yet. m48: ALWAYS (not only while the
-        -- room bar is wanted): its `combat` is what Home's D-pad picture follows
-        if e == "PLAYER_REGEN_DISABLED" or e == "PLAYER_REGEN_ENABLED" then
-            local okE, sent = pcall(emit, false)
-            if okE and sent then WC.push() end
-        end
+        -- room bar is wanted): its `combat` is what Home's D-pad picture follows. m218: one document for the edge, the next frame
+        if edge then R.edgeEmit(false) end
         if e == "PLAYER_REGEN_ENABLED" then pcall(zlClean) end             -- m25: a login in a fight does it after
         if e == "PLAYER_REGEN_ENABLED" and CLEAN.autoPending() then pcall(CLEAN.auto, "fight end") end   -- m45: deferred by a fight
+        if e == "PLAYER_REGEN_ENABLED" then
+            -- m218: the kept mount / item lists wait a second after the fight (the edge's padmap reads them as kept), then a padmap
+            -- with them built again if they changed meanwhile
+            -- with them built again if they changed meanwhile: R.fs's soon(), 0.75 s + 0.3 s after this
+            OV.fbHold = OV.fbNow() + 1.0                                  -- m219: the one list cache (OV.fbList)
+        end
+        if edge then pcall(routerMacrosSoon); return end                  -- m218: no soon() at an edge (R.edgeEmit is its padmap)
     elseif e == "SPELLS_CHANGED" and not trig then
     elseif e == "SPELL_UPDATE_COOLDOWN" then
         pcall(faceCooldowns)
@@ -6259,7 +6338,9 @@ R.fs:SetScript("OnEvent", function(_, e, a1)
         local ptc = WC.padTabCtl
         if type(ptc) == "table" and type(ptc.isOn) == "function" and type(ptc.sync) == "function" and ptc.isOn() then pcall(ptc.sync) end
     end)
-    pcall(soon)                                                         -- m55: the document's active form (Home's bars show its set)
+    -- m55: the document's active form (Home's bars show its set). m218: at a fight's end the edge's own padmap (R.edgeEmit) has it; this
+    -- one goes once the kept mount / item lists may be built again (OV.fbHold), not while the app's band still moves
+    if e == "PLAYER_REGEN_ENABLED" then C_Timer.After(0.75, function() pcall(soon) end) else pcall(soon) end
     if routerMacrosSoon then pcall(routerMacrosSoon) end                -- m55: a learned form renumbers the forms (out of combat)
     if R.rewireQueued then return end
     R.rewireQueued = true
@@ -6585,6 +6666,15 @@ function OV.smartState()
     local s = { hp = v.hp, hpMax = v.hpMax, hpSrc = v.hpSrc, mp = v.mp, mpMax = v.mpMax, mpSrc = v.mpSrc,
                 level = TN(function() return UnitLevel("player") end) or 0, items = {} }
     s.foodAt, s.drinkAt = OV.sbMiss()                                     -- m212: the Food / Water rows' "% missing"
+    -- fb1 (fix/addon-frame-budget): the bags' food and water, and the Food / Drink auras, are read again only after the bags (or an
+    -- item's info, or the level) and the player's auras changed (OV.fbGen); a health / power tick no longer re-scans every slot
+    local gen = OV.fbGen
+    local bc = OV.fbBags
+    if bc and gen and bc.gen == gen.bag and bc.level == s.level then
+        s.items, s.skipped = bc.items, bc.skipped
+        s.eating, s.drinking = OV.fbEatDrink()
+        return s
+    end
     local count, kinds = {}, {}
     local C = C_Container
     for bag = 0, 5 do
@@ -6608,6 +6698,15 @@ function OV.smartState()
             end
         end
     end
+    if gen then OV.fbBags = { gen = gen.bag, level = s.level, items = s.items, skipped = s.skipped } end
+    s.eating, s.drinking = OV.fbEatDrink()
+    return s
+end
+-- fb1: eating / drinking now (the scan below, unchanged), kept until the player's auras change
+function OV.fbEatDrink()
+    local c, g = OV.fbEat, OV.fbGen
+    if c and g and c.gen == g.aura then return c.eating, c.drinking end
+    local s = {}
     -- eating / drinking now: the player wears the game's Food / Drink aura (by its name)
     local fname = T(function() return (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(OV.SMART_FOOD)) or (GetSpellInfo(OV.SMART_FOOD)) end)
     local dname = T(function() return (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(OV.SMART_DRINK)) or (GetSpellInfo(OV.SMART_DRINK)) end)
@@ -6618,11 +6717,29 @@ function OV.smartState()
         if an == fname then s.eating = true end
         if an == dname then s.drinking = true end
     end
-    -- m90 (the user's pick 2026-11-05, the game's eating rule: the estimate refilled between hits and never fell under 80 %): after a
-    -- fight in which a hit landed, the food is due until eating starts, the next fight, or FOOD_AFTER_S; the health counts as low then
-    -- m126: no floor here any more: the fight's hits went into the model once (OV.hitDrop, at the fight's end)
-    return s
+    if g then OV.fbEat = { gen = g.aura, eating = s.eating, drinking = s.drinking } end
+    return s.eating, s.drinking
 end
+-- fb1: what OV.smartState's bag scan, OV.fbEatDrink, OV.sbAuras and OV.sbKnown read, by generation: each bumped by the game's own event
+OV.fbGen = { bag = 0, aura = 0, spell = 0 }
+OV.fbGenF = CreateFrame("Frame")
+for _, e in ipairs({ "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED", "PLAYER_LEVEL_UP", "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB",
+                     "MINIMAP_UPDATE_TRACKING", "PLAYER_ENTERING_WORLD", "UNIT_AURA" }) do
+    pcall(function()
+        if e == "UNIT_AURA" and type(OV.fbGenF.RegisterUnitEvent) == "function" and OV.fbGenF:RegisterUnitEvent(e, "player") ~= false then return end
+        OV.fbGenF:RegisterEvent(e)
+    end)
+end
+OV.fbGenF:SetScript("OnEvent", function(_, e, unit)
+    local g = OV.fbGen
+    if e == "UNIT_AURA" then if unit == "player" then g.aura = g.aura + 1 end return end
+    if e == "BAG_UPDATE_DELAYED" or e == "GET_ITEM_INFO_RECEIVED" then g.bag = g.bag + 1; return end
+    if e == "SPELLS_CHANGED" or e == "LEARNED_SPELL_IN_TAB" or e == "MINIMAP_UPDATE_TRACKING" then g.spell = g.spell + 1; return end
+    g.bag, g.aura, g.spell = g.bag + 1, g.aura + 1, g.spell + 1                  -- a level, a new world: everything
+end)
+-- (OV.smartState) m90 (the user's pick 2026-11-05, the game's eating rule: the estimate refilled between hits and never fell under 80 %):
+-- after a fight in which a hit landed, the food is due until eating starts, the next fight, or FOOD_AFTER_S; the health counts as low
+-- then. m126: no floor here any more: the fight's hits went into the model once (OV.hitDrop, at the fight's end)
 -- m126: a fight's hits off the model's health, once at its end: about 6 % a hit (m89's own figure), at most half; never above what the
 -- model already says (a model that saw the wounds keeps its lower figure)
 OV.HIT_PCT, OV.HIT_CAP = 0.06, 0.5
@@ -7082,16 +7199,28 @@ function OV.smartApply()
     end
 end
 OV.smartF = CreateFrame("Frame")
+-- fb1 (fix/addon-frame-budget): the unit events for the player (and the pet's health) only (RegisterUnitEvent; a client that refuses
+-- it gets the plain registration, the handler below filters as before): every party member's and nameplate's health / power / auras
+-- no longer reach this handler
+OV.SMART_UNITS = { UNIT_HEALTH = { "player", "pet" }, UNIT_MAXHEALTH = { "player" }, UNIT_POWER_UPDATE = { "player" },
+                   UNIT_MAXPOWER = { "player" }, UNIT_AURA = { "player" }, UNIT_PET = { "player" } }
 for _, e in ipairs({ "BAG_UPDATE_DELAYED", "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_AURA",
                      "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "PLAYER_TARGET_CHANGED", "PLAYER_LEVEL_UP",
                      "PLAYER_ENTERING_WORLD", "GET_ITEM_INFO_RECEIVED", "UNIT_PET", "PLAYER_MOUNT_DISPLAY_CHANGED" }) do
-    pcall(function() OV.smartF:RegisterEvent(e) end)
+    pcall(function()
+        local u = OV.SMART_UNITS[e]
+        if u and type(OV.smartF.RegisterUnitEvent) == "function" and OV.smartF:RegisterUnitEvent(e, u[1], u[2]) ~= false then return end
+        OV.smartF:RegisterEvent(e)
+    end)
 end
 OV.smartF:SetScript("OnEvent", function(_, e, unit)
     -- m210: the pet's own health too (its death and its revival move the pet rows); UNIT_PET for the player's pet only
     if (e == "UNIT_HEALTH" or e == "UNIT_MAXHEALTH" or e == "UNIT_POWER_UPDATE" or e == "UNIT_MAXPOWER" or e == "UNIT_AURA")
        and unit ~= "player" and not (e == "UNIT_HEALTH" and unit == "pet") then return end
     if e == "UNIT_PET" and unit ~= "player" then return end
+    -- fb1: Smart Y off: the player's own health / power ticks choose nothing (no food, no drink is armed), so they start no pass
+    if unit == "player" and (e == "UNIT_HEALTH" or e == "UNIT_MAXHEALTH" or e == "UNIT_POWER_UPDATE" or e == "UNIT_MAXPOWER")
+       and not OV.smartOn() then return end
     -- m215: the pet seen dead (or alive) when it happens, in a fight too (read only: the button waits for smartApply out of combat)
     if (e == "UNIT_HEALTH" and unit == "pet") or e == "UNIT_PET" then pcall(OV.petLook) end
     -- m90: a fight's hits (OV.fightHits, counted by the model's UNIT_COMBAT) decide the food after it
@@ -7450,9 +7579,17 @@ end
 -- SB-MIGRATE-END
 -- the self-buffs this character knows (the book's spells, by name): { id, n, i, k = "aura" | "imbue" }, SB_IDS' order; byName for checks
 function OV.sbKnown()
-    local names = {}
-    local ok, list = pcall(function() return type(WC.spellsBindableList) == "function" and WC.spellsBindableList() or {} end)
-    for _, e in ipairs(ok and list or {}) do local n = e.id and OV.sbName(e.id); if n then names[n] = true end end
+    -- fb1: the book's names (a walk of the whole spell book) kept until the book changes (OV.fbGen.spell)
+    local kc, g = OV.fbKnown, OV.fbGen
+    local names
+    if kc and g and kc.gen == g.spell then
+        names = kc.names
+    else
+        names = {}
+        local ok, list = pcall(function() return type(WC.spellsBindableList) == "function" and WC.spellsBindableList() or {} end)
+        for _, e in ipairs(ok and list or {}) do local n = e.id and OV.sbName(e.id); if n then names[n] = true end end
+        if g then OV.fbKnown = { gen = g.spell, names = names } end
+    end
     local out, byName = {}, {}
     for _, id in ipairs(OV.SB_IDS) do
         local n = OV.sbName(id)
@@ -7466,6 +7603,8 @@ function OV.sbKnown()
 end
 -- the player's helpful aura names now
 function OV.sbAuras()
+    local ac, g = OV.fbAuras, OV.fbGen                                    -- fb1: kept until the player's auras change
+    if ac and g and ac.gen == g.aura then return ac.up end
     local up = {}
     for i = 1, 40 do
         local a = T(function() return C_UnitAuras and C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL") end)
@@ -7473,6 +7612,7 @@ function OV.sbAuras()
         if type(an) ~= "string" then break end
         up[an] = true
     end
+    if g then OV.fbAuras = { gen = g.aura, up = up } end
     return up
 end
 -- SB-EVAL-BEGIN (pure: tools/test_smarty.py) rows = { { ids } }, byName = known buffs by name, nameOf(id), auras = names up, mh = main hand
@@ -9563,7 +9703,7 @@ local function partyMode()
     -- RIDE THE CORE HEARTBEAT (Chat.lua's pattern): an app restart loses nothing; they land in that snapshot's own push
     PM.RIDE = { heartbeat = true, login = true, zone = true, manual = true }
     if type(WC.snapshot) == "function" and type(hooksecurefunc) == "function" then
-        hooksecurefunc(WC, "snapshot", function(reason)
+        pcall(WC.onSnapshot or function(_, fn) hooksecurefunc(WC, "snapshot", fn) end, "padmap", function(reason)
             if PM.RIDE[reason] then
                 pcall(PM.sendCfg, reason, true)
                 PM.trySend(true, nil)

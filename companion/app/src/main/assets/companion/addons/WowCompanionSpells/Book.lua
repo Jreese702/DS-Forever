@@ -109,7 +109,10 @@ local function rankNo(s) return type(s) == "string" and tonumber(s:match("(%d+)"
 -- b23 every entry of a RANK FAMILY (the line's known spells of one name, the lower ranks too, shown or not) carries `ranks`, highest first;
 -- the room's rank picker (the user 2026-10-07, picked "B: a rank picker on each spell" over the game's Show All Spell Ranks) steps through it. The
 -- PROFESSIONS close the General tab (line 1) with `sect` = the entries before them, each with `prof` (Spells.lua s3 reads the same slots).
-local function tabs()
+local tabs
+do -- fb1: the reader and its cache in one block (Book's main chunk adds no local: the test_fsg_menu A3 count)
+    local TABS = { gen = 0, MAX_S = 5 }
+    local function tabsRead()
     local out = {}
     local inLines = {}
     local n = TN(function() return C_SpellBook.GetNumSpellBookSkillLines() end) or 0
@@ -195,6 +198,26 @@ local function tabs()
         end
     end
     return out
+end
+
+-- fb1 (fix/addon-frame-budget): the book's tabs KEPT (every caller only reads them): read again after the book or its filters changed
+-- (SPELLS_CHANGED and the other events below bump TABS.gen), and at most TABS.MAX_S old whatever happens. Smart Y's book check, the
+-- Controller tab's chooser and the Spellbook room's every press used to walk the whole book each time.
+    tabs = function()
+    local now = GetTime()
+    if TABS.v and TABS.vgen == TABS.gen and (now - TABS.at) < TABS.MAX_S then return TABS.v end
+    TABS.v, TABS.vgen, TABS.at = tabsRead(), TABS.gen, now
+    return TABS.v
+end
+do
+    local tf = CreateFrame("Frame")
+    for _, e in ipairs({ "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB", "LEARNED_SPELL_IN_SKILL_LINE", "PLAYER_LEVEL_UP", "CVAR_UPDATE",
+                         "UNIT_PET", "PET_BAR_UPDATE", "SKILL_LINES_CHANGED", "SPELL_TEXT_UPDATE", "PLAYER_ENTERING_WORLD",
+                         "PLAYER_TALENT_UPDATE", "UPDATE_SHAPESHIFT_FORMS", "TRADE_SKILL_LIST_UPDATE" }) do
+        pcall(tf.RegisterEvent, tf, e)
+    end
+    tf:SetScript("OnEvent", function() TABS.gen = TABS.gen + 1 end)
+end
 end
 
 -- b63: a pet's SPELL too (Spells' `bind`: not a passive, not a command, a spell id); a player's flyout / future spell / passive never

@@ -566,7 +566,7 @@ check(Lc.eval('#SPY') == 0 and O.eval('#SPY') == 0 and errs(Lc) == [] and errs(O
 # PetHasSpellbook() read truthy, as the game reads it (a 1 counts); false = no Pet tab (the game's own rule)
 Q = boot(pre='function PetHasSpellbook() return PETBOOK ~= nil and 1 or nil end')
 check(feed(Q)['pet'].get('book') is True and pet_tab(Q)[0] is not None, "l. PetHasSpellbook() answering 1: the Pet tab shows (book true)")
-Q.execute('PETHASBOOK = false; function PetHasSpellbook() return PETHASBOOK end')
+Q.execute('PETHASBOOK = false; function PetHasSpellbook() return PETHASBOOK end; fire("PET_BAR_UPDATE")')   # fb1: the game says so (Book keeps its tabs until an event)
 check(feed(Q)['pet'].get('book') is not True and pet_tab(Q)[0] is None, "l. PetHasSpellbook() false: no Pet tab (the game's own rule)")
 # hides passives: the tab stays, its passive goes
 P = boot(pre='CVARB.spellBookHidePassives = true')

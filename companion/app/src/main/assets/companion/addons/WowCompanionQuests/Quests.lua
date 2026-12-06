@@ -1786,12 +1786,20 @@ end
 WC.questiePins = { start = pinsStart, reset = pinsReset, state = function() return pins.state end }   -- for the harness
 
 local pf = CreateFrame("Frame")
-pf:SetScript("OnEvent", function(_, ev)
+pf.fbRun = function(ev)
     if ev == "PLAYER_ENTERING_WORLD" then pins.sent = nil end     -- a loading screen: send the current map again
     pinsNext()
     availSend(ev == "PLAYER_ENTERING_WORLD")                      -- q31: the map's available quests (sent when they changed)
     local okA, sentA = pcall(areasSend, nil, ev == "PLAYER_ENTERING_WORLD")   -- q33: the objective areas of the new map
     if okA and sentA then pcall(WC.push) end
+end
+-- fb10 (fix/addon-frame-budget): ZONE_CHANGED fires on every sub-zone and door; the zone events coalesced, one pass 0.5 s after
+-- the first (the loading screen's PLAYER_ENTERING_WORLD at once, as before)
+pf:SetScript("OnEvent", function(_, ev)
+    if ev == "PLAYER_ENTERING_WORLD" then pf.fbRun(ev) return end
+    if pf.fbQ then return end
+    pf.fbQ = true
+    C_Timer.After(0.5, function() pf.fbQ = false; pf.fbRun(ev) end)
 end)
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS" }) do
     pcall(function() pf:RegisterEvent(e) end)
@@ -1823,7 +1831,7 @@ pcall(function() qf:RegisterEvent("PLAYER_ENTERING_WORLD") end)
 -- also call snapshot() and are usually deduped, and riding those would buy a flush each.
 local RIDE = { heartbeat = true, login = true, zone = true, manual = true }
 if type(WC.snapshot) == "function" then
-    hooksecurefunc(WC, "snapshot", function(reason)
+    pcall(WC.onSnapshot or function(_, fn) hooksecurefunc(WC, "snapshot", fn) end, "quests", function(reason)
         if RIDE[reason] then emitQuests(true) end
         if reason == "heartbeat" then pcall(pinsBeat); pcall(areasBeat) end   -- q22 / q33: the current map's documents again
     end)

@@ -263,8 +263,12 @@ L.execute('LINK.inv5 = "|Hitem:900:7|h"; W1 = WORNREADS; WowCompanion.collectEqu
 check(L.eval('WORNREADS') == L.eval('W1') + 1, "the chest's link changed: that slot alone read again", L.eval('WORNREADS - W1'))
 L.execute('W2 = WORNREADS; WEPENCH = true; WowCompanion.collectEquipped()')
 check(L.eval('WORNREADS') == L.eval('W2') + 1, "a weapon's temporary enchant: the main hand read again", L.eval('WORNREADS - W2'))
+# fb1 (fix/addon-frame-budget): a durability change re-reads only the pieces whose durability changed (their signature), not all 19
 L.execute('W3 = WORNREADS; fire("UPDATE_INVENTORY_DURABILITY"); WowCompanion.collectEquipped()')
-check(L.eval('WORNREADS') == L.eval('W3') + 2, "UPDATE_INVENTORY_DURABILITY: the worn ones read again", L.eval('WORNREADS - W3'))
+check(L.eval('WORNREADS') == L.eval('W3'), "UPDATE_INVENTORY_DURABILITY, no piece changed: nothing read again", L.eval('WORNREADS - W3'))
+L.execute('W3 = WORNREADS; function GetInventoryItemDurability(slot) if slot == 5 then return 40, 100 end end; '
+          'fire("UPDATE_INVENTORY_DURABILITY"); WowCompanion.collectEquipped(); WowCompanion.collectEquipped()')
+check(L.eval('WORNREADS') == L.eval('W3') + 1, "the chest's durability changed: that slot alone read again", L.eval('WORNREADS - W3'))
 L.execute('W4 = WORNREADS; NOW = NOW + 61; WowCompanion.collectEquipped(); WowCompanion.collectEquipped()')
 check(L.eval('WORNREADS') == L.eval('W4') + 2, "after a minute: read again once (timed text)", L.eval('WORNREADS - W4'))
 

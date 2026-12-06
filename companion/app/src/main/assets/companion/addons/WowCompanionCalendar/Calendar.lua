@@ -677,7 +677,7 @@ local function emitCalendar(force)
     local key = WC.encode(doc)
     if key == lastKey and not force then return false end
     lastKey = key
-    WC.send(WC.encode({ type = "calendar", c = doc }))
+    local fbOut = { type = "calendar", c = doc }; WC.send(WC.encodeWith and WC.encodeWith(fbOut, { c = key }) or WC.encode(fbOut))   -- fb1: the key spliced in
     return true
 end
 
@@ -1119,7 +1119,7 @@ end
 -- flush of its own, and the day rolls over on the bottom screen within 15 s of midnight.
 local RIDE = { heartbeat = true, login = true, zone = true, manual = true }
 if type(WC.snapshot) == "function" then
-    hooksecurefunc(WC, "snapshot", function(reason)
+    pcall(WC.onSnapshot or function(_, fn) hooksecurefunc(WC, "snapshot", fn) end, "calendar", function(reason)
         if RIDE[reason] then emitCalendar(true); pump() end
         -- after an NPC window let the capture go, the room asks for it again (only while it still wants it)
         retake()

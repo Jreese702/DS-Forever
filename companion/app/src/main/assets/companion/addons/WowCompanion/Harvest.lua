@@ -401,7 +401,7 @@ end
 local qgHooked = false
 local function hookHeartbeat()
     if qgHooked or type(WC.snapshot) ~= "function" or not hooksecurefunc then return end
-    qgHooked = pcall(hooksecurefunc, WC, "snapshot", function()
+    qgHooked = pcall(WC.onSnapshot or function(_, fn) hooksecurefunc(WC, "snapshot", fn) end, "qg", function()   -- fb1: a rider
         if next(qgRows) == nil then return end
         local all = {}
         for _, row in pairs(qgRows) do all[#all + 1] = row end

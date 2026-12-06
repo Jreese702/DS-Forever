@@ -915,12 +915,30 @@ function hub.psTop(fr)
     local okP, parent = pcall(fr.GetParent, fr)
     return okP and (parent == nil or parent == UIParent)
 end
+-- fb1 (fix/addon-frame-budget) NO WALK OF _G ON A TIMER: the 5 s look walked every global (tens of thousands of names) for a
+-- "Polestar..." frame. The top-level frames are now KNOWN (hub.ps.list): one walk when the switch first hides (or after a Polestar
+-- add-on loads: ADDON_LOADED marks the list unwalked), and every frame made later with a Polestar name is added as it is made (a
+-- secure post-hook on CreateFrame: its name only, nothing else of the call). The 5 s look hides what is known.
+hub.ps.list, hub.ps.walked = {}, false
+function hub.psAdd(name, fr)
+    if type(name) == "string" and name:sub(1, 8) == "Polestar" and hub.psTop(fr) then hub.ps.list[fr] = name end
+end
 function hub.psFrames()
+    local P = hub.ps
+    if not P.walked then
+        P.walked = true
+        for name, fr in pairs(_G) do hub.psAdd(name, fr) end
+    end
     local out = {}
-    for name, fr in pairs(_G) do
-        if type(name) == "string" and name:sub(1, 8) == "Polestar" and hub.psTop(fr) then out[#out + 1] = { name, fr } end
+    for fr, name in pairs(P.list) do
+        if hub.psTop(fr) then out[#out + 1] = { name, fr } end            -- re-parented since: out of the list's look (hub36's rule)
     end
     return out
+end
+if type(hooksecurefunc) == "function" then
+    pcall(hooksecurefunc, "CreateFrame", function(_, name)
+        if type(name) == "string" and name:sub(1, 8) == "Polestar" then pcall(hub.psAdd, name, rawget(_G, name)) end
+    end)
 end
 function hub.psZero(fr)
     local P = hub.ps
@@ -1137,6 +1155,42 @@ function hub.psMouseAll()
     local seen = {}
     for fr in pairs(P.touched) do hub.psMouseTree(fr, seen) end
 end
+-- fb1: the 1 s look walks the hidden frames' trees a slice at a time (MOUSE_SLICE frames a tick, resumed at the next), not up to
+-- MAX_WALK frames in one; a frame Polestar shows is still caught at once (its OnShow hook), a new row within a few ticks
+hub.ps.MOUSE_SLICE = 300
+function hub.psMouseSlice()
+    local P = hub.ps
+    if not P.hidden then P.mq = nil; return end
+    local q = P.mq
+    if not q or #q.stack == 0 then
+        q = { stack = {}, seen = {}, n = 0 }
+        for fr in pairs(P.touched) do q.stack[#q.stack + 1] = fr end
+        P.mq = q
+    end
+    local done = 0
+    while #q.stack > 0 and done < P.MOUSE_SLICE and q.n < P.MAX_WALK do
+        local f = table.remove(q.stack)
+        if type(f) == "table" and not q.seen[f] then
+            q.seen[f] = true; q.n = q.n + 1; done = done + 1
+            hub.psMouseOff(f)
+            if hub.psIsModel(f) then hub.psModel(f) end
+            if type(f.GetChildren) == "function" then
+                local ok, kids = pcall(function() return { f:GetChildren() } end)
+                if ok and type(kids) == "table" then for _, k in ipairs(kids) do q.stack[#q.stack + 1] = k end end
+            end
+        end
+    end
+    if q.n >= P.MAX_WALK then q.stack = {} end
+end
+-- fb1: Polestar's OWN hide holds (hub92: we hid it, and it says it is hidden): its layer is hidden, so the backup's heavy looks (the
+-- 5 s hide pass, the 1 s mouse walk) wait; the 0.25 s look (named frames outside the layer: the arrow, the secure buttons, the target
+-- list) and every OnShow / SetAlpha hook go on as before
+function hub.psOwnHolds()
+    local P = hub.psApi and hub.psApi()
+    if not P or hub.psOwnRec() ~= true then return false end
+    local ok, h = pcall(P.Hidden)
+    return ok and h == true
+end
 -- Off: each frame's own input back; a protected one in a fight stays owed (kept in hub.ps.mouse) for the 1 s look after the fight
 function hub.psMouseBack()
     local P = hub.ps
@@ -1150,7 +1204,9 @@ function hub.psMouseBack()
     end
 end
 function hub.psMouseTick()
-    if hub.ps.hidden then hub.psMouseAll() elseif next(hub.ps.mouse) ~= nil then hub.psMouseBack() end
+    if hub.ps.hidden then
+        if not hub.psOwnHolds() then hub.psMouseSlice() end           -- fb1: a slice a tick; none while Polestar's own hide holds
+    elseif next(hub.ps.mouse) ~= nil then hub.psMouseBack() end
 end
 function hub.psSet(hide)
     hub.ps.hidden = hide == true
@@ -1295,9 +1351,11 @@ function hub.psOwnResetHook()
 end
 do
     local ev = CreateFrame("Frame")
-    for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_REGEN_ENABLED", "PLAYER_LOGOUT" }) do pcall(function() ev:RegisterEvent(e) end) end
-    ev:SetScript("OnEvent", function(_, e)
-        if e == "PLAYER_LOGIN" then pcall(hub.psOwnResetHook)
+    for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_REGEN_ENABLED", "PLAYER_LOGOUT", "ADDON_LOADED" }) do pcall(function() ev:RegisterEvent(e) end) end
+    ev:SetScript("OnEvent", function(_, e, a1)
+        if e == "ADDON_LOADED" then                                   -- fb1: a Polestar add-on loaded: its frames looked for once more
+            if type(a1) == "string" and a1:sub(1, 8) == "Polestar" then hub.ps.walked = false end
+        elseif e == "PLAYER_LOGIN" then pcall(hub.psOwnResetHook)
         elseif e == "PLAYER_REGEN_ENABLED" then pcall(hub.psOwnSync)
         elseif e == "PLAYER_LOGOUT" then
             -- the hide we made handed back before Polestar's file is written (a fight: kept for the next login)
@@ -1312,7 +1370,7 @@ do
     end)
 end
 if type(C_Timer) == "table" and type(C_Timer.NewTicker) == "function" then
-    C_Timer.NewTicker(5, function() if hub.ps.hidden then pcall(hub.psApply) end end)
+    C_Timer.NewTicker(5, function() if hub.ps.hidden and not hub.psOwnHolds() then pcall(hub.psApply) end end)   -- fb1
     C_Timer.NewTicker(0.25, function() if hub.ps.hidden then pcall(hub.psQuick) end end)
     C_Timer.NewTicker(1, function() pcall(hub.psMouseTick); pcall(hub.psOwnSync) end)          -- hub72; hub92: Polestar's own hide
 end
@@ -1466,11 +1524,18 @@ local function emitHub(force)
     local doc = document()
     local log, rx, net = doc.shotlog, doc.rx, doc.net
     doc.shotlog, doc.rx, doc.net = nil, nil, nil                 -- hub43 / hub69 / hub75: the shot log, the presses, the latency ride along
-    local key = WC.encode(doc)
+    -- fb1: each field encoded once (WC.encodeParts): the key from the fields, the document from the same fields and the ride-alongs
+    local parts = WC.encodeParts and WC.encodeParts(doc) or {}
+    local key = WC.encodeWith and WC.encodeWith(doc, parts) or WC.encode(doc)
     doc.shotlog, doc.rx, doc.net = log, rx, net
     if key == lastKey and not force then return false end
     lastKey = key
-    WC.send(WC.encode({ type = "hub", hub = doc }))
+    local out = { type = "hub", hub = doc }
+    if WC.encodeWith then
+        WC.send(WC.encodeWith(out, { hub = WC.encodeWith(doc, parts) }))
+    else
+        WC.send(WC.encode(out))
+    end
     return true
 end
 
@@ -1624,7 +1689,7 @@ end)
 -- snapshot's own pad burst. Only on reasons that always emit.
 local RIDE = { heartbeat = true, login = true, zone = true, manual = true }
 if type(WC.snapshot) == "function" then
-    hooksecurefunc(WC, "snapshot", function(reason)
+    pcall(WC.onSnapshot or function(_, fn) hooksecurefunc(WC, "snapshot", fn) end, "hub", function(reason)
         -- hub63: a part's own word holds between the app's taps (hub64: this session only): HS.apply changes only a part not where it should be
         -- (only while a part HAS a word: three riding parts are the old element, left alone between the app's taps)
         if RIDE[reason] then setup(); if hub.byId.hud and HS.anyWord() then pcall(HS.apply) end; ridersCheck(); cbCheck(); hmCheck(); emitHub(true) end
@@ -1867,42 +1932,8 @@ do
     end
 end
 
--- hub21 THE BAR AT THE BOTTOM LEFT (the user's screenshot, 2026-11-05: an empty framed bar, x 75..700, y 965..990 of 1920 x 1080, that is
--- NOT the chat box): 6 s after each login, the SHOWN named frames standing there (left edge in the screen's left 12 %, bottom in its
--- bottom 15 %, 20..45 % of its width) are named once in a cap probe "barprobe" (the app logs it as WCHUB), so the next build hides the
--- right one. Read only: nothing is changed.
-do
-    local pf = CreateFrame("Frame")
-    pf:RegisterEvent("PLAYER_ENTERING_WORLD")
-    pf:SetScript("OnEvent", function()
-        pf:UnregisterEvent("PLAYER_ENTERING_WORLD")
-        if type(C_Timer) ~= "table" or type(EnumerateFrames) ~= "function" then return end
-        C_Timer.After(6, function()
-            pcall(function()
-                local W, H = UIParent:GetWidth(), UIParent:GetHeight()
-                local out, n = {}, 0
-                local f = EnumerateFrames()
-                while f and n < 4000 do
-                    n = n + 1
-                    local ok, hit = pcall(function()
-                        if f:IsForbidden() or not f:IsVisible() then return nil end
-                        local name = f:GetName()
-                        if type(name) ~= "string" then return nil end
-                        local l, b, w, h = f:GetLeft(), f:GetBottom(), f:GetWidth(), f:GetHeight()
-                        if type(l) ~= "number" or type(b) ~= "number" then return nil end
-                        if l < W * 0.12 and b < H * 0.15 and w > W * 0.20 and w < W * 0.45 and h < H * 0.08 then
-                            return string.format("%s %d,%d %dx%d a%.2f", name, l, b, w, h, f:GetEffectiveAlpha())
-                        end
-                    end)
-                    if ok and hit and #out < 30 then out[#out + 1] = hit end
-                    f = EnumerateFrames(f)
-                end
-                WC.send(WC.encode({ type = "cap", probe = "barprobe", v = HV, frames = out, scanned = n }))
-                WC.push()
-            end)
-        end)
-    end)
-end
+-- hub21's bar probe (a one-off "barprobe" cap 6 s after each login, walking up to 4000 frames) is gone (fb1, fix/addon-frame-budget:
+-- a leftover diagnostic, its answer long since used).
 
 -- ==================================================================== hub26: DS FOREVER'S OWN PARTY FRAMES AND TARGET BAR (top screen)
 -- The user, 2026-11-09: "we need our own Party UI that ties a little closer to the party mode features that shows on the top screen
@@ -3529,13 +3560,21 @@ do
         if TB.f and c and not rawequal(TB.placedOn, c) then TB.placedOn = c; pcall(UF.placeTarget) end
         pcall(UF.targetStep)
     end
+    -- fb1 (fix/addon-frame-budget): the unit events for the TARGET only (RegisterUnitEvent; the bar draws the target's cast and auras):
+    -- every nameplate's and party member's cast used to run stepAll, which the 0.1 s step below does anyway. A client that refuses the
+    -- unit registration gets the plain one, and the handler drops another unit's cast
     for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE", "PLAYER_TARGET_CHANGED", "UNIT_AURA", "UNIT_SPELLCAST_START",
                          "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_CHANNEL_START",
                          "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_CHANNEL_UPDATE", "RAID_TARGET_UPDATE" }) do
-        pcall(drv.RegisterEvent, drv, e)
+        local ok, r = false, nil
+        if (e == "UNIT_AURA" or e:sub(1, 15) == "UNIT_SPELLCAST_") and type(drv.RegisterUnitEvent) == "function" then
+            ok, r = pcall(drv.RegisterUnitEvent, drv, e, "target")
+        end
+        if not ok or r == false then pcall(drv.RegisterEvent, drv, e) end
     end
     drv:SetScript("OnEvent", function(_, e, unit)
         if e == "UNIT_AURA" then if unit == "target" then TB.auraDirty = true end return end
+        if unit ~= "target" and e:sub(1, 15) == "UNIT_SPELLCAST_" then return end              -- fb1: another unit's cast
         if e == "PLAYER_ENTERING_WORLD" then K, PX = scaleK(), scalePX(); if TB.arrow then TB.arrow.plate = nil end; pcall(UF.placeTarget) end   -- uf19: the spot at the new pixel
         if e == "PLAYER_TARGET_CHANGED" then TB.auraDirty = true; TB.changed = true; pcall(UF.boxRefresh) end   -- uf14: the fly; uf26
         stepAll()
@@ -4039,9 +4078,27 @@ do
         end
         if type(em.HookScript) == "function" then pcall(em.HookScript, em, "OnHide", function() G.soon() end) end
     end
+    -- fb10 (fix/addon-frame-budget): nothing of ours on any game frame (no saved layout entry, none moved or waiting, the
+    -- layout editor closed): the game's places are read again every IDLE_EVERY-th tick only, not every TICK_S
+    G.IDLE_EVERY, G.idleN = 6, 0
+    function G.idle()
+        local L = Ly()
+        if not L or L.editing then return false end
+        local t = type(L.store) == "function" and L.store() or nil
+        if t ~= nil and next(t) ~= nil then return false end
+        for _, id in ipairs(G.ids) do
+            local s = G.st[id]
+            if s and (s.moved or s.pending or not s.base) then return false end
+        end
+        return true
+    end
     function G.tick()
         G.find()
         G.hook()
+        if G.idle() then
+            G.idleN = G.idleN + 1
+            if G.idleN % G.IDLE_EVERY ~= 0 then return end
+        end
         G.all()
     end
     if type(C_Timer) == "table" and type(C_Timer.NewTicker) == "function" then
@@ -4438,6 +4495,7 @@ do
         local G = WC.gameLay
         if type(G) == "table" then
             pcall(G.find)
+            if G.idleN then pcall(G.all) end                             -- (fb10: the places read now, not up to IDLE_EVERY ticks old)
             for _, id in ipairs(G.ids) do
                 if G.pieces[id] then LAY.pieces[id] = G.pieces[id]; LAY.order[#LAY.order + 1] = id end
             end
@@ -5646,7 +5704,7 @@ do
         C_Timer.NewTicker(FS.TICK_S, function() pcall(FS.tick) end)
     end
     if type(hooksecurefunc) == "function" and type(WC.snapshot) == "function" then
-        hooksecurefunc(WC, "snapshot", function(reason)
+        pcall(WC.onSnapshot or function(_, fn) hooksecurefunc(WC, "snapshot", fn) end, "hub-fs", function(reason)
             if reason == "heartbeat" or reason == "login" or reason == "manual" then pcall(FS.emit, true) end
         end)
     end

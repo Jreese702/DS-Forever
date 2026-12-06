@@ -413,7 +413,12 @@ def main():
         function Frame:Show() CALLS.show = CALLS.show + 1; if self.OnShow then self.OnShow(self) end
             for _, fn in ipairs(self.hooks.OnShow or {}) do fn(self) end end
         function hooksecurefunc(t, k, fn)
-            if type(t) == "string" then return end
+            if type(t) == "string" then          -- fb1: the global CreateFrame's post-hook (Hub's Polestar frames known as made)
+                if t ~= "CreateFrame" then return end
+                local orig = CreateFrame
+                CreateFrame = function(...) local r = orig(...); k(...); return r end
+                return
+            end
             local orig = t[k]
             rawset(t, k, function(...) local r = orig(...); fn(...); return r end)
         end
@@ -463,7 +468,8 @@ def main():
     quick()
     l0 = G4.LATE.alpha
     slow()
-    chk("hub36: an unknown Polestar name: the 5 s look finds it (%s -> %s)" % (l0, G4.LATE.alpha), l0 == 1 and G4.LATE.alpha == 0)
+    chk("hub36 / fb1: an unknown Polestar name made later: known as it is made (no walk of _G), the 5 s look hides it (%s -> %s)"
+        % (l0, G4.LATE.alpha), l0 == 1 and G4.LATE.alpha == 0)
     L4.execute("STEP.alpha = 1")                           # anything that gave a protected frame its alpha back
     quick()
     chk("hub36: the 0.25 s look puts a drifted frame back to 0 (%s)" % G4.STEP.alpha, G4.STEP.alpha == 0)

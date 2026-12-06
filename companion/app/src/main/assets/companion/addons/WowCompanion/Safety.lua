@@ -113,9 +113,22 @@ local ESC = {
 -- \u0081 and the like: the letter's lead byte was left alone (the app read it as U+FFFD, a "?") and the byte became a C1 control (an
 -- empty square). Russian U+0410 U+041D U+0401 U+042D U+0441 U+044F U+044D, and accented i / A / I in Spanish and French names. Now
 -- only the ASCII controls (0-31, 127), spelled out; on an ASCII-only document the output is byte for byte what it was.
+-- fb1 (fix/addon-frame-budget): a string with nothing to escape (almost every one) skips the gsub and its closure; the output is the same.
+local function escOne(c) return ESC[c] or string.format('\\u%04x', c:byte()) end
 local function escStr(s)
-    s = s:gsub('[%z\1-\31\127"\\]', function(c) return ESC[c] or string.format('\\u%04x', c:byte()) end)
+    if not s:find('[%z\1-\31\127"\\]') then return '"' .. s .. '"' end
+    s = s:gsub('[%z\1-\31\127"\\]', escOne)
     return '"' .. s .. '"'
+end
+-- fb1: an object's KEYS are a small fixed set (the documents' field names), each escaped once and kept; a key never seen before is
+-- escaped as always (the cache stops growing at KEYMAX: a table keyed by names never fills memory)
+local keyEsc, keyN, KEYMAX = {}, 0, 4096
+local function escKey(k)
+    local e = keyEsc[k]
+    if e then return e end
+    e = escStr(k)
+    if keyN < KEYMAX then keyEsc[k] = e; keyN = keyN + 1 end
+    return e
 end
 
 -- THE FAST PATH. This is the encoder as it has always been, with ONE change (whole numbers
@@ -123,6 +136,22 @@ end
 -- else, so the wire stays byte-identical (tools/test_safety.py encodes random documents with
 -- this file and with the original and compares the bytes). Do not "tidy" it: the dedupe keys
 -- in Core, Bags and Quests are its output.
+-- fe1 (fix/frame-trim; the user, 2026-12-04: stutter in fights is the number one problem, the parts timer: ~4 MB/s of Lua garbage, GC
+-- steps of ~22 ms): an object's key list and its parts list, and an array's parts list, were two new tables per table encoded (the bar's
+-- state document alone: ~70 a build). They are now KEPT, one pair per nesting depth, filled and emptied again by the same walk (a nested
+-- table uses the next depth's pair). The same keys, the same sort, the same concat: the output is byte for byte what it was. A walk
+-- that throws (a secret reached it) leaves its pairs half filled: encode() empties every pair before the guarded path runs.
+local scrK, scrO, scrD = {}, {}, 0
+local function scrPair(d)
+    local k = scrK[d]
+    if not k then k = {}; scrK[d] = k; scrO[d] = {} end
+    return k, scrO[d]
+end
+local function scrWipe()
+    for _, t in pairs(scrK) do for i in pairs(t) do t[i] = nil end end
+    for _, t in pairs(scrO) do for i in pairs(t) do t[i] = nil end end
+    scrD = 0
+end
 local encFast
 encFast = function(v)
     local t = type(v)
@@ -148,17 +177,25 @@ encFast = function(v)
         return escStr(v)
     elseif t == "table" then
         -- array if it has [1]; object otherwise
+        local d = scrD + 1                -- fe1: this depth's kept pair (empty on entry; emptied again before the return)
+        scrD = d
+        local keys, out = scrPair(d)
+        local s
         if v[1] ~= nil or next(v) == nil then
-            local out = {}
-            for i = 1, #v do out[#out + 1] = encFast(v[i]) end
-            return "[" .. table.concat(out, ",") .. "]"
+            local n = #v
+            for i = 1, n do out[i] = encFast(v[i]) end
+            s = "[" .. table.concat(out, ",", 1, n) .. "]"
+            for i = 1, n do out[i] = nil end
+        else
+            local n = 0
+            for k in pairs(v) do if type(k) == "string" then n = n + 1; keys[n] = k end end
+            table.sort(keys)  -- stable output so a delta hash is meaningful
+            for i = 1, n do local k = keys[i]; out[i] = escKey(k) .. ":" .. encFast(v[k]) end
+            s = "{" .. table.concat(out, ",", 1, n) .. "}"
+            for i = 1, n do keys[i] = nil; out[i] = nil end
         end
-        local keys = {}
-        for k in pairs(v) do if type(k) == "string" then keys[#keys + 1] = k end end
-        table.sort(keys)  -- stable output so a delta hash is meaningful
-        local out = {}
-        for _, k in ipairs(keys) do out[#out + 1] = escStr(k) .. ":" .. encFast(v[k]) end
-        return "{" .. table.concat(out, ",") .. "}"
+        scrD = d - 1
+        return s
     end
     return "null"
 end
@@ -219,11 +256,44 @@ end
 
 local function encode(v)
     local ok, s = pcall(encFast, v)
+    if not ok then scrWipe() end            -- fe1: a walk cut by an error leaves its kept pairs half filled
     if ok and isPlain(s) then return s end
     stats.guarded = stats.guarded + 1
     return encSafe(v)
 end
 WC.encode = encode
+
+-- fb1 ENCODE ONCE (fix/addon-frame-budget): an OBJECT encoded with some of its fields already encoded. pre[k] is the JSON of t[k]
+-- (WC.encode's output, kept by the caller as its dedup key); every other field is encoded here. The output is byte for byte
+-- WC.encode(t) (the keys in the same sorted order, each field as WC.encode writes it; tools/test_frame_budget.py compares them),
+-- without encoding the pre-encoded parts a second time. For a table WC.encode would write as an array (t[1] set, or empty with
+-- nothing pre-encoded) it is WC.encode(t).
+function WC.encodeWith(t, pre)
+    if type(t) ~= "table" then return encode(t) end
+    if type(pre) ~= "table" or next(pre) == nil or t[1] ~= nil then return encode(t) end
+    local keys = {}
+    for k in pairs(t) do if type(k) == "string" and isPlain(k) then keys[#keys + 1] = k end end
+    if #keys == 0 then return encode(t) end
+    table.sort(keys)
+    local out = {}
+    for i = 1, #keys do
+        local k = keys[i]
+        local p = pre[k]
+        if type(p) ~= "string" or not isPlain(p) then p = encode(t[k]) end
+        out[i] = escKey(k) .. ":" .. p
+    end
+    return "{" .. table.concat(out, ",") .. "}"
+end
+-- fb1: each string-keyed field of an object encoded ONCE, for WC.encodeWith: a document whose dedup key leaves some fields out (a
+-- clock, a ride-along) is then the key's fields plus the others, with no field encoded twice. An array (or a non-table): {}.
+function WC.encodeParts(t)
+    local p = {}
+    if type(t) ~= "table" or t[1] ~= nil then return p end
+    for k, v in pairs(t) do
+        if type(k) == "string" then p[k] = encode(v) end
+    end
+    return p
+end
 
 -- ---------------------------------------------------------------- self-test
 -- Nothing on the wire today is secret (no collector reads a secret API), so the secret

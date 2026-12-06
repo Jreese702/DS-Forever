@@ -13,6 +13,13 @@ Core.lua (core2) in Lua 5.1 (lupa) under the shared stubbed game (wowstub.GAME),
   - core4 (test build 1550, the user: "I dont see the buffs in my party bar?"): a sixth stage, its own frame, calls
     WC.snapshot("heartbeat") with WC.hbRiding set, so every add-on riding the heartbeat (Auras, Character, Quests, Chat, Hub, ...)
     resends again; Core's own body returns at once there (no second "full", nothing collected); it runs after a mid-chain race too
+  - core5 (issue 657, the fight-edge stutter): the fight's edges build nothing in their frame (the start no full document at all, the end
+    its snapshot EDGE_QUIET later, one collect per frame, its riders last); ACTIONBAR_SLOT_CHANGED / _PAGE_CHANGED / UPDATE_BINDINGS /
+    BAG_UPDATE_DELAYED coalesced into one snapshot a second (trailing edge kept), checked first by a cheap bar signature (our own
+    override bindings change nothing there: no collect); ACTIONBAR_UPDATE_USABLE / _STATE / GET_ITEM_INFO_RECEIVED no longer Core's
+  - PadMap m218 in the stubbed world (wowstub.boot_world): at the pull and at the fight's end no padmap collected in the edge frame and
+    ONE for the edge (the frame after), the router's bindings still set in the edge frame, nothing left for the lockdown, the fight
+    start's 360-slot macro walk the kept one; 15 UPDATE_BINDINGS = one lbmap
   - nothing of the game written (wowstub's spies)
 Run: python -B tools/test_combat_light.py
 """
@@ -21,7 +28,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from wowstub import GAME, lupa  # noqa: E402
+from wowstub import GAME, lupa, docs  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ADDON = os.path.join(ROOT, 'companion', 'app', 'src', 'main', 'assets', 'companion', 'addons', 'WowCompanion')
@@ -57,7 +64,7 @@ WowCompanion.heartbeatStaged = function() SNAPS2[#SNAPS2 + 1] = "heartbeat" end
 sink = open(os.path.join(ADDON, 'Sink.lua'), encoding='utf-8').read()
 core = open(os.path.join(ADDON, 'Core.lua'), encoding='utf-8').read()
 check('WC.SINKV = "sink2"' in sink, 'Sink.lua carries sink2')
-check('local COREV = "core4"' in core, 'Core.lua carries core4 (the heartbeat in stages, its riders in a sixth)')
+check('local COREV = "core6"' in core, 'Core.lua carries core6 (int/1577: core5 router + the fb1 rider queue; core4 kept: the heartbeat in stages, its riders in a sixth)')
 
 W = L.eval('WowCompanion')
 L.execute('COMBAT = false')
@@ -140,13 +147,13 @@ hb.fn(); L.execute('runTimers(NOW + 1)')
 hb.fn(); L.execute('runTimers(NOW + 1)')
 d = docs_since(n0)
 check(int(L.eval('#SNAPS2')) == 0, 'in a fight: no full snapshot built', list(L.eval('SNAPS2').values()))
-check(d == [{'type': 'beat', 'v': 'core4'}, {'type': 'beat', 'v': 'core4'}], 'in a fight: one tiny beat a heartbeat (the app\'s live clock)', d)
+check(d == [{'type': 'beat', 'v': 'core6'}, {'type': 'beat', 'v': 'core6'}], 'in a fight: one tiny beat a heartbeat (the app\'s live clock)', d)
 check(pad_bursts(n0) >= 1, 'the beat is flushed (it reaches the app)', pad_bursts(n0))
 
 L.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED")')
-check(list(L.eval('SNAPS2').values()) == ['heartbeat'], 'the fight ends: the owed heartbeat snapshot, once', list(L.eval('SNAPS2').values()))
-L.execute('SNAPS2 = {}; fire("PLAYER_REGEN_ENABLED")')
-check(list(L.eval('SNAPS2').values()) == ['PLAYER_REGEN_ENABLED'], 'a fight end with nothing owed: the usual snapshot (deduped there)', list(L.eval('SNAPS2').values()))
+check(list(L.eval('SNAPS2').values()) == [], 'core5: the fight ends: nothing built in the edge frame', list(L.eval('SNAPS2').values()))
+L.execute('runTimers(NOW + 0.5)')
+check(list(L.eval('SNAPS2').values()) == ['heartbeat'], 'the fight ends: the owed heartbeat snapshot, once (core5: EDGE_QUIET later)', list(L.eval('SNAPS2').values()))
 
 # ------------------------------------------------------------------ core3: the staged heartbeat, one stage per frame
 L.execute(r'''
@@ -215,7 +222,7 @@ check(L.eval('orderText()') == 'bar,equipped' and int(L.eval('#EMITS')) == 0,
       'combat mid-chain: nothing more collected and nothing sent once the fight began', L.eval('orderText()'))
 check(L.eval('rideText()') == '', 'core4: no riders in a fight (core2: nothing rides mid-fight)', L.eval('rideText()'))
 check(L.eval('WC.heartOwed') is True, 'combat mid-chain: the heartbeat is owed (core2: it goes out at PLAYER_REGEN_ENABLED)')
-L.execute('SNAPS2 = {}; COMBAT = false; fire("PLAYER_REGEN_ENABLED")')
+L.execute('SNAPS2 = {}; COMBAT = false; WC.heartbeatStaged = function() SNAPS2[#SNAPS2 + 1] = "heartbeat" end; fire("PLAYER_REGEN_ENABLED"); runTimers(NOW + 0.5)')
 check(list(L.eval('SNAPS2').values()) == ['heartbeat'] and L.eval('WC.heartOwed') is False, 'combat mid-chain: the fight ends, the owed heartbeat starts',
       list(L.eval('SNAPS2').values()))
 L.execute('runTimers(NOW + 1); ORDER = {}; REAL_HB(); for i = 1, 6 do oneFrame() end')
@@ -226,8 +233,198 @@ check(L.eval('REAL_SNAP("heartbeat")') is False and int(L.eval('#EMITS')) == 0 a
       'core4: WC.snapshot("heartbeat") while riding returns at once (no second full document, nothing collected)')
 L.execute('WC.hbRiding = false; WC.emit = REAL_EMIT')
 
+# ------------------------------------------------------------------ core5 (issue 657): the fight's edges and the bar's events
+# the game's action slots / keys / page as plain getters (the bar's cheap signature reads these); the collectors are core3's stubs above
+L.execute(r"""
+ACT_T, KEYS_T = { [1] = { k = "spell", id = 100, tex = 11 } }, { ACTIONBUTTON1 = "PAD1" }
+function GetActionInfo(i) local a = ACT_T[i]; if a then return a.k, a.id end end
+function GetActionTexture(i) local a = ACT_T[i]; return a and a.tex or nil end
+function GetBindingKey(cmd) return KEYS_T[cmd] end
+function GetActionBarPage() return 1 end
+WC.emit = function(d) EMITS[#EMITS + 1] = d end
+-- one game frame: NOW moves on, every timer due by then runs once (a timer made in this frame waits for the next)
+function frame(dt)
+    NOW = NOW + (dt or 0.02)
+    local due = {}
+    for i = #TIMERS, 1, -1 do local t = TIMERS[i]; if t.at <= NOW then due[#due + 1] = t; table.remove(TIMERS, i) end end
+    table.sort(due, function(a, b) return a.at < b.at end)
+    for _, t in ipairs(due) do t.fn() end
+end
+function nBar() local n = 0 for _, v in ipairs(ORDER) do if v == "bar" then n = n + 1 end end return n end
+-- the most collects any one frame paid, over n frames
+function frames(n) local worst, before = 0, #ORDER
+    for _ = 1, n do local b = #ORDER; frame(); local c = #ORDER - b; if c > worst then worst = c end end
+    return worst, #ORDER - before end
+function reset() ORDER, EMITS, RIDES = {}, {}, {} end
+""")
+L.execute('COMBAT = false; WC.heartOwed = false; runTimers(NOW + 5); TIMERS = {}; reset()')
+
+# a bar change: ONE coalesced snapshot (the first of a quiet spell the next frame), one collect per frame, the riders last
+L.execute('BARN = 10; ACT_T[2] = { k = "spell", id = 200, tex = 22 }; for i = 1, 10 do fire("ACTIONBAR_SLOT_CHANGED", i) end')
+check(L.eval('orderText()') == '' and int(L.eval('#EMITS')) == 0, 'core5: ten ACTIONBAR_SLOT_CHANGED: nothing collected in their frame',
+      L.eval('orderText()'))
+worst, total = L.eval('frames')(12)
+check(int(L.eval('nBar()')) == 1 and int(L.eval('#EMITS')) == 1 and L.eval('EMITS[1].reason') == 'ACTIONBAR_SLOT_CHANGED',
+      'core5: ten slot changes in one frame = one bar collect and one "full" document', (int(L.eval('nBar()')), int(L.eval('#EMITS'))))
+check(worst <= 2, 'core5: the coalesced snapshot is collected one piece a frame (at most player + map in one frame)', worst)
+check(L.eval('rideText()') == 'ACTIONBAR_SLOT_CHANGED', 'core5: the add-ons riding WC.snapshot still run, once, after the document',
+      L.eval('rideText()'))
+
+# the trailing edge: another change inside the 1 s window waits for the window's end, then goes (never dropped)
+L.execute('reset(); BARN = 11; ACT_T[3] = { k = "item", id = 300, tex = 33 }; fire("ACTIONBAR_SLOT_CHANGED", 3)')
+L.eval('frames')(10)
+check(int(L.eval('nBar()')) == 0, 'core5: a second change inside the 1 s window: nothing yet', int(L.eval('nBar()')))
+L.eval('frames')(60)
+check(int(L.eval('nBar()')) == 1 and int(L.eval('#EMITS')) == 1, 'core5: ... it goes at the window\'s end (the trailing edge kept)',
+      (int(L.eval('nBar()')), int(L.eval('#EMITS'))))
+
+# the cheap check: a BAG_UPDATE_DELAYED / UPDATE_BINDINGS that changed nothing the bar shows costs no bar collect at all
+L.execute('runTimers(NOW + 5); reset(); n0 = WC.barSigs; fire("BAG_UPDATE_DELAYED"); fire("UPDATE_BINDINGS")')
+L.eval('frames')(20)
+check(int(L.eval('nBar()')) == 0 and int(L.eval('#EMITS')) == 0 and int(L.eval('WC.barSigs - n0')) == 1,
+      'core5: BAG_UPDATE_DELAYED + UPDATE_BINDINGS with the bar unchanged: one signature read, no collect, no document',
+      (int(L.eval('nBar()')), int(L.eval('WC.barSigs - n0'))))
+# the bar's state events and the item-info bursts are not Core's any more (ActionBar's state document / Bags carry them)
+L.execute('runTimers(NOW + 5); reset(); for i = 1, 30 do fire("GET_ITEM_INFO_RECEIVED", i) end; for i = 1, 10 do fire("ACTIONBAR_UPDATE_USABLE"); fire("ACTIONBAR_UPDATE_STATE") end')
+L.eval('frames')(80)
+check(int(L.eval('nBar()')) == 0 and int(L.eval('#EMITS')) == 0,
+      'core5: 30 GET_ITEM_INFO_RECEIVED + 10 ACTIONBAR_UPDATE_USABLE / _STATE: no bar collect from Core', int(L.eval('nBar()')))
+check(int(L.eval('#(EVT["GET_ITEM_INFO_RECEIVED"] or {})')) == 0 and int(L.eval('#(EVT["ACTIONBAR_UPDATE_USABLE"] or {})')) == 0
+      and int(L.eval('#(EVT["ACTIONBAR_UPDATE_STATE"] or {})')) == 0, 'core5: Core no longer registers them')
+# a real key change of the player's (the game's Key Bindings) still reaches the app
+L.execute('runTimers(NOW + 5); reset(); BARN = 12; KEYS_T.ACTIONBUTTON2 = "PAD2"; fire("UPDATE_BINDINGS")')
+L.eval('frames')(12)
+check(int(L.eval('nBar()')) == 1 and int(L.eval('#EMITS')) == 1, 'core5: the player\'s own key change: the snapshot as before',
+      (int(L.eval('nBar()')), int(L.eval('#EMITS'))))
+
+# THE FIGHT'S START: nothing built in the edge frame, nothing for our own router's rebinding (its UPDATE_BINDINGS), no full document
+L.execute('runTimers(NOW + 5); reset(); COMBAT = false; WC.heartOwed = false')
+L.execute('fire("PLAYER_REGEN_DISABLED"); for i = 1, 15 do SetOverrideBindingClick(UIParent, true, "PAD" .. i, "X"); fire("UPDATE_BINDINGS") end')
+check(L.eval('orderText()') == '' and int(L.eval('#EMITS')) == 0, 'core5: PLAYER_REGEN_DISABLED + our 15 override bindings: nothing collected in the edge frame',
+      L.eval('orderText()'))
+L.execute('COMBAT = true')
+L.eval('frames')(150)
+check(int(L.eval('nBar()')) == 0 and int(L.eval('#EMITS')) == 0 and L.eval('rideText()') == '',
+      'core5: the fight\'s start: no full document and no bar collect at all (our rebinding changes no ACTIONBUTTON key)',
+      (int(L.eval('nBar()')), int(L.eval('#EMITS')), L.eval('rideText()')))
+
+# THE FIGHT'S END: nothing in the edge frame nor for EDGE_QUIET; then the snapshot one piece a frame, its riders last
+L.execute('reset(); COMBAT = false; BARN = 13; fire("PLAYER_REGEN_ENABLED")')
+check(L.eval('orderText()') == '', 'core5: PLAYER_REGEN_ENABLED: nothing collected in the edge frame', L.eval('orderText()'))
+L.eval('frames')(int(0.3 / 0.02))
+check(L.eval('orderText()') == '', 'core5: ... nor in the 0.3 s after it (the app\'s band moves then)', L.eval('orderText()'))
+worst, total = L.eval('frames')(20)
+check(L.eval('orderText()') == 'bar,equipped,player,map,bags' and int(L.eval('#EMITS')) == 1 and L.eval('EMITS[1].reason') == 'PLAYER_REGEN_ENABLED',
+      'core5: then the fight-end snapshot, the same document as before', (L.eval('orderText()'), int(L.eval('#EMITS'))))
+check(worst <= 2, 'core5: the fight-end snapshot one piece a frame', worst)
+check(L.eval('rideText()') == 'PLAYER_REGEN_ENABLED', 'core5: the fight end\'s riders (the rooms take the controller back) still run', L.eval('rideText()'))
+check(L.eval('WC.evErr') is None, 'core5: no error in a chain', L.eval('WC.evErr'))
+
+# core6 (int/1577): the fight end's riders go through Sink.lua's queue (fb1): each rider once, one per frame, never in the edge frame
+if L.eval('type(WC.onSnapshot)') == 'function' and L.eval('type(WC.runRiders)') == 'function':
+    L.execute(r"""
+    RQ = {}
+    for _, n in ipairs({ "rq1", "rq2", "rq3" }) do
+        WC.onSnapshot(n, function(reason) RQ[#RQ + 1] = { n = n, r = reason, at = NOW } end)
+    end
+    """)
+    L.execute('runTimers(NOW + 5); TIMERS = {}; reset(); RQ = {}; COMBAT = false; WC.heartOwed = false; BARN = 21; fire("PLAYER_REGEN_ENABLED")')
+    check(int(L.eval('#RQ')) == 0, 'core6: no rider in the fight end\'s edge frame', int(L.eval('#RQ')))
+    L.eval('frames')(int(0.3 / 0.02) + 25)
+    rq = [(L.eval('RQ[%d].n' % i), L.eval('RQ[%d].r' % i), L.eval('RQ[%d].at' % i)) for i in range(1, int(L.eval('#RQ')) + 1)]
+    names = [x[0] for x in rq]
+    check(sorted(names) == ['rq1', 'rq2', 'rq3'] and all(x[1] == 'PLAYER_REGEN_ENABLED' for x in rq),
+          'core6: the fight end runs each rider once, with its reason (not twice: Core body + riders)', rq)
+    check(len(set(x[2] for x in rq)) == len(rq), 'core6: the fight end\'s riders one per frame (Sink.lua queue)', rq)
+    # a fight that starts while they drain: the rest wait (dropped, the heartbeat owed), as a heartbeat's riders do
+    L.execute('runTimers(NOW + 5); TIMERS = {}; reset(); RQ = {}; COMBAT = false; WC.heartOwed = false; BARN = 22; fire("PLAYER_REGEN_ENABLED")')
+    n = 0
+    while int(L.eval('#RQ')) == 0 and n < 80:
+        L.execute('frame()'); n += 1
+    L.execute('COMBAT = true')
+    L.eval('frames')(10)
+    check(int(L.eval('#RQ')) == 1 and L.eval('WC.heartOwed') is True,
+          'core6: a fight that begins mid-drain holds the rest (the heartbeat owed)', (int(L.eval('#RQ')), L.eval('WC.heartOwed')))
+    L.execute('COMBAT = false; WC.heartOwed = false; runTimers(NOW + 5); TIMERS = {}')
+else:
+    check(False, 'core6: Sink.lua rider queue loaded in the stub world')
+L.execute('WC.emit = REAL_EMIT')
+
 spy = [L.eval('SPY[%d]' % i) for i in range(1, int(L.eval('#SPY')) + 1)]
 check(not spy, 'nothing of the game written (no binding, CVar, macro, Blizzard window)', spy)
+
+# ------------------------------------------------------------------ PadMap m218 (issue 657): the fight's edge in the world (wowstub)
+from wowstub import boot_world  # noqa: E402
+
+W, werrs = boot_world()
+check(not werrs, 'PadMap world: loads clean', werrs)
+W.execute(r"""
+PMC = 0
+local real = WowCompanion.collectPadMap
+WowCompanion.collectPadMap = function(...) PMC = PMC + 1; return real(...) end
+GAI = 0
+local gai = GetActionInfo
+GetActionInfo = function(...) GAI = GAI + 1; return gai(...) end
+function wframe(dt)
+    NOW = NOW + (dt or 0.02)
+    local due = {}
+    for i = #TIMERS, 1, -1 do local t = TIMERS[i]; if t.at <= NOW then due[#due + 1] = t; table.remove(TIMERS, i) end end
+    table.sort(due, function(a, b) return a.at < b.at end)
+    for _, t in ipairs(due) do t.fn() end
+end
+function wframes(n) local worst, total = 0, 0
+    for _ = 1, n do local b = PMC; wframe(); local c = PMC - b; total = total + c; if c > worst then worst = c end end
+    return worst, total end
+""")
+W.execute('advance(5); fire("ACTIONBAR_SLOT_CHANGED", 1); advance(1)')        # out of combat: the router's walk refreshed (routerMacrosSoon)
+
+
+def edge(start):
+    W.execute('PMC, GAI, B0, V0 = 0, 0, BSEQ, #VIOL')
+    if start:
+        W.execute('fire("PLAYER_REGEN_DISABLED")')                            # BEFORE the lockdown, as the game fires it
+    else:
+        W.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED")')
+    inframe = (int(W.eval('PMC')), int(W.eval('GAI')), int(W.eval('BSEQ - B0')))
+    if start:
+        W.execute('COMBAT = true')                                            # the lockdown from the next frame on
+    w1, early = W.eval('wframes')(int(0.6 / 0.02))                           # the app's band moves in here
+    w2, late = W.eval('wframes')(int(0.9 / 0.02))
+    return inframe, max(w1, w2), (early, early + late), int(W.eval('#VIOL - V0'))
+
+
+(pm0, gai0, binds0), worst, total, viol = edge(True)
+print('MEASURED: the pull: %d padmap collects and %d GetActionInfo calls in the edge frame, %d binding writes; then %s collects in 0.6 / 1.5 s (worst frame %d)'
+      % (pm0, gai0, binds0, total, worst))
+check(pm0 == 0, 'm218 the pull: no padmap collected in the edge frame', pm0)
+check(total == (1, 1) and worst == 1, 'm218 the pull: ONE padmap collect for the edge (the frame after), none 0.3 s later', (total, worst))
+check(binds0 > 0, 'm218 the pull: the router\'s bindings are still set IN the edge frame (before the lockdown)', binds0)
+check(gai0 < 360, 'm218 the pull: the 360-slot macro walk is the kept one (no walk in the edge frame)', gai0)
+check(viol == 0, 'm218 the pull: nothing secure left for the lockdown (no ADDON_ACTION_BLOCKED)', viol)
+pm = docs(W, 0, 'padmap')
+check(pm and pm[-1]['m'].get('combat') is True, 'm218 the pull: the padmap that went says the fight (Home\'s D-pad picture)',
+      pm[-1]['m'].get('combat') if pm else None)
+
+(pm1, gai1, binds1), worst, total, viol = edge(False)
+print('MEASURED: the fight end: %d padmap collects in the edge frame, %d binding writes; then %s collects in 0.6 / 1.5 s (worst frame %d)'
+      % (pm1, binds1, total, worst))
+check(pm1 == 0, 'm218 the fight end: no padmap collected in the edge frame', pm1)
+check(total[0] == 1 and total[1] <= 3 and worst == 1,
+      'm218 the fight end: one padmap for the edge while the band moves (later: the 1 s resend of the face swap, the rebuilt lists), one a frame',
+      (total, worst))
+check(binds1 > 0 and viol == 0, 'm218 the fight end: the router binds again in the edge frame', (binds1, viol))
+pm = docs(W, 0, 'padmap')
+check(pm and not pm[-1]['m'].get('combat'), 'm218 the fight end: the last padmap says no fight', pm[-1]['m'].get('combat') if pm else None)
+
+# the router's own override bindings fire UPDATE_BINDINGS: the lbmap goes once for the burst, not once per binding
+W.execute('advance(5)')
+n0 = len(docs(W, 0, 'lbmap'))
+W.execute('for i = 1, 15 do fire("UPDATE_BINDINGS") end; advance(3)')
+n1 = len(docs(W, 0, 'lbmap'))
+check(n1 - n0 == 1, 'm218: 15 UPDATE_BINDINGS in a frame = one lbmap two seconds later', n1 - n0)
+werr = list(W.eval('ERRS').values())
+check(not werr, 'PadMap world: no Lua error', werr)
+
 
 print('\n%d passed, %d failed' % (passes, fails))
 sys.exit(1 if fails else 0)

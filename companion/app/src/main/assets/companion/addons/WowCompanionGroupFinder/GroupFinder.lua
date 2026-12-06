@@ -843,7 +843,7 @@ local function emitCatalogue(force)
     local key = WC.encode(doc)
     if key == lastCat and not force then return false end
     lastCat = key
-    WC.send(WC.encode({ type = "gfcat", c = doc }))
+    local fbOut = { type = "gfcat", c = doc }; WC.send(WC.encodeWith and WC.encodeWith(fbOut, { c = key }) or WC.encode(fbOut))   -- fb1: the key spliced in
     return true
 end
 
@@ -990,7 +990,7 @@ end
 -- own, and is how the app gets them back after the log rotates.
 local RIDE = { heartbeat = true, login = true, zone = true, manual = true }
 if type(WC.snapshot) == "function" then
-    hooksecurefunc(WC, "snapshot", function(reason)
+    pcall(WC.onSnapshot or function(_, fn) hooksecurefunc(WC, "snapshot", fn) end, "groupfinder", function(reason)
         if RIDE[reason] then emitCatalogue(true); emitState(true) end
         -- after an NPC window let the capture go, the room asks for it again (only while it still wants it)
         if retake then retake() end

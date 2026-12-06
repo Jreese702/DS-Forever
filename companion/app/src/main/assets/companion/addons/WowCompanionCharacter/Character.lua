@@ -900,7 +900,10 @@ local function emit(force)
     tally.secret, tally.threw = 0, 0
     local c, any, errs = {}, false, nil
     for _, p in ipairs(PARTS) do
-        if dirty[p] or cache[p] == nil then
+        -- fb10 (fix/addon-frame-budget): the statistics tree (hundreds of calls) is not walked in a fight: kept dirty, it is
+        -- read when the fight ends (PLAYER_REGEN_ENABLED marks st / pet, and this pass picks the dirty sx up then).
+        local hold = p == "sx" and cache[p] ~= nil and inCombat()
+        if (dirty[p] or cache[p] == nil) and not hold then
             dirty[p] = nil
             if p == "sx" then sxAt = GetTime() end
             local ok, v = pcall(COLLECT[p])
@@ -1667,7 +1670,7 @@ local beats = 0
 local LIGHT = { win = true, xp = true, watch = true, who = true, st = true, pet = true, petinfo = true, sets = true,
                 tabs = true, str = true, grid = true, eqs = true }
 if type(WC.snapshot) == "function" then
-    hooksecurefunc(WC, "snapshot", function(reason)
+    pcall(WC.onSnapshot or function(_, fn) hooksecurefunc(WC, "snapshot", fn) end, "character", function(reason)
         if not RIDE[reason] then return end
         -- the heartbeat heals a restarted app: the small parts every time; the long lists (statistics, reputations,
         -- skills, currency) every HEAVY_EVERY-th beat only (a real statistics tree is hundreds of rows), and all of it

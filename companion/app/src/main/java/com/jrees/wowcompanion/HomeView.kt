@@ -144,6 +144,18 @@ class HomeView(
     /** where each part is now, in px of the frame; animated towards the state's places */
     private val now = HashMap<Part, RectF>()
     private var anim: ValueAnimator? = null
+    /** issue 657 (the fight-edge stutter): the motion now running (or held) is a fight's (the takeover's grow / shrink, a Top-screen
+     *  slide); the host keeps the heavy documents that land meanwhile and hands them over at its end ([onFightMotionEnd]) */
+    private var fightMotionOn = false
+    var onFightMotionEnd: (() -> Unit)? = null
+    fun fightMotion(): Boolean = fightMotionOn
+    private fun fightMotionDone() {
+        if (!fightMotionOn) return
+        fightMotionOn = false
+        onFightMotionEnd?.invoke()
+    }
+    /** issue 657: a fight's motion scales the map's picture along (laid once, as edit mode's glide does) instead of laying it per frame */
+    private var mapScaleFight = false
     private var shown: HomeScreen? = null
     private var settled = true
 
@@ -2904,6 +2916,7 @@ class HomeView(
             for (st in strips) st.sliding = false
             mapScaleEnd()
             settled = true
+            fightMotionDone()
             requestLayout(); invalidate(); return
         }
         // THE ONE MOTION (HARMONY_SPEC section 3; the user picked "As in the clips"): one curve for all that moves (Motion.curve), the
@@ -2963,13 +2976,17 @@ class HomeView(
         // P2 (SPEC section 10): an edit glide that changes the map's size or side scales the map's picture along the motion (laid once at
         // its new size, the viewport re-laid at the end), so the map is not drawn again at every frame's size
         mapScaleEnd()
-        if (!morphing && !combat && editGlides() && mapView.parent === mapSlot) {
+        // issue 657: a fight's grow / shrink (not a Top-screen slide, no chat glide, no wheel / pause / class slide on the map's slot) scales
+        // the map's picture the same way (HomeView.mapScaleFrame): the map was laid - and drawn - at a new size every frame of the 200-240 ms
+        val fightScale = combat && !sliding && !gliding && !editGlides() && !(classOpen || wheelOpen || pauseT > 0f || pauseSide > 0f)
+        if (!morphing && ((!combat && editGlides()) || fightScale) && mapView.parent === mapSlot) {
             val mf = from[Part.MAP]; val mt = to[Part.MAP]
             // laid once at the larger of the two sizes, cropped to the gliding box (scaled down only when both sides shrink): no map
             // drawing per frame, no stretch; the viewport re-laid where it lands
             if (mf != null && mt != null && (mf.width() != mt.width() || mf.height() != mt.height()))
                 mapScaleTo = RectF(mt.left, mt.top, mt.left + max(mf.width(), mt.width()), mt.top + max(mf.height(), mt.height()))
         }
+        mapScaleFight = fightScale && mapScaleTo != null
         questPane.cardHidden = card != null
         // the zone band and the clock fade with the page (Map's recording: they vanished at frame 0 on open, popped back at a close's end)
         overlayFrom = overlayOf(before); overlayTo = overlayOf(s); overlayOut = 1f; overlayIn = 0f
@@ -2987,6 +3004,10 @@ class HomeView(
         if (sliding) Log.i("WCLOG", "home: top slide ${if (away) "up" else "down"} ${ms} ms, animator scale $animScale")
         val dur = if (springs) HomeEditMotion.glideMs(ms) else ms          // (a hold waits before start(), on the wall clock: below)
         var cancelled = false
+        fightMotionOn = combat || sliding                                  // issue 657: the host holds heavy documents until its end
+        // issue 657: the boxes of the plain curve / the slide are set in place every frame (one RectF per part for this motion, not a new
+        // one per part per frame); a part's box in [now] is this motion's own until the next motion
+        val frameBox = HashMap<Part, RectF>()
         anim = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = if (sliding) TopSlide.wallClockMs(dur, animScale) else dur    // (its fraction still over [dur]: the slide's own time)
             // the slide: linear time, every part on the way's curve (TopSlide.partK: ease-in up / ease-out down; the columns ride the band's foot)
@@ -3002,12 +3023,14 @@ class HomeView(
                     // (the band on its own curve; every other part on the columns' - up: braking into the top gap, ruling D)
                     val q = TopSlide.resumeK(a.animatedFraction, slideFrom, away, band = p == Part.BARS, app = appWings)
                     if (hold > 0L && !away && q > 0f && lent(castView)) castView.away = false    // the hold over: the band draws again
-                    now[p] = RectF(lerp(f.left, t.left, q), lerp(f.top, t.top, q), lerp(f.right, t.right, q), lerp(f.bottom, t.bottom, q))
+                    now[p] = frameBox.getOrPut(p) { RectF() }.apply {
+                        set(lerp(f.left, t.left, q), lerp(f.top, t.top, q), lerp(f.right, t.right, q), lerp(f.bottom, t.bottom, q)) }
                 }
                 else for (p in from.keys) {
                     val f = from[p]!!
                     val t = to[p] ?: f
-                    now[p] = RectF(lerp(f.left, t.left, k), lerp(f.top, t.top, k), lerp(f.right, t.right, k), lerp(f.bottom, t.bottom, k))
+                    now[p] = frameBox.getOrPut(p) { RectF() }.apply {
+                        set(lerp(f.left, t.left, k), lerp(f.top, t.top, k), lerp(f.right, t.right, k), lerp(f.bottom, t.bottom, k)) }
                 }
                 val t = a.animatedFraction * dur                      // the time in, linear (the slide's own, past its hold)
                 overlayOut = (1f - t / fadeMs).coerceIn(0f, 1f)
@@ -3061,6 +3084,7 @@ class HomeView(
                     settled = true
                     requestLayout()                                  // one full pass where it lands
                     invalidate()
+                    fightMotionDone()                                // issue 657: the documents held meanwhile (the host, a moment later)
                 }
             })
             if (hold > 0L) {
@@ -4866,6 +4890,9 @@ class HomeView(
      * so the class / pause slides keep their own translation.
      */
     private fun editDecor() {
+        // issue 657: a fight's map scaling (no edit session, no chrome, no edit motion): the map's slot alone, nothing else touched (the class /
+        // pause / LB slides keep their own transforms)
+        if (mapScaleFight && mapScaleTo != null && edit == null && chromeModel == null && !motion.on) { mapScaleFrame(); return }
         // fix round 1: a session PARKED (a fight, a room) is no session here: one reset pass, then the class / pause / LB slides keep
         // their own translation and depth (they open while parked), never written over on a layout or an apply frame
         val liveEdit = edit?.takeIf { !it.parked }
@@ -4953,14 +4980,39 @@ class HomeView(
 
     /** the map's glide scaling ends: laid at its box, no scale, no clip (one full layout pass where it lands) */
     private fun mapScaleEnd() {
-        if (mapScaleTo == null) return
+        if (mapScaleTo == null) { mapScaleFight = false; return }
         mapScaleTo = null; mapScaleTx = 0f; mapScaleTy = 0f
         mapSlot.clipBounds = null
         mapSlot.scaleX = 1f; mapSlot.scaleY = 1f; mapSlot.rotation = 0f
         mapSlot.pivotX = mapSlot.width / 2f; mapSlot.pivotY = mapSlot.height / 2f
         mapSlot.translationX = 0f; mapSlot.translationY = 0f
-        decorDirty = true
+        if (!mapScaleFight) decorDirty = true                             // issue 657: a fight's scaling touched the map's slot alone
+        mapScaleFight = false
         placeFrame()
+    }
+
+    /**
+     * issue 657: one frame of a fight's map scaling - edit mode's map branch of [editDecor] with no pose: the map laid once at [mapScaleTo]
+     * (the larger of its two boxes), scaled to cover its box now and clipped to it (the same picture as the glide in edit mode)
+     */
+    private fun mapScaleFrame() {
+        val d = mapScaleTo ?: return
+        val v = mapSlot
+        val cur = now[Part.MAP] ?: d
+        val s = max(cur.width() / max(1f, d.width()), cur.height() / max(1f, d.height()))
+        val tx = cur.centerX() - (d.left + d.width() * s / 2f)
+        val ty = cur.centerY() - (d.top + d.height() * s / 2f)
+        HomeEditMotion.composeMapGlide(d.left, d.top, tx, ty, s, cur.centerX(), cur.centerY(), poseOut)
+        mapScaleTx = poseOut[2]; mapScaleTy = poseOut[3]
+        v.pivotX = poseOut[0]; v.pivotY = poseOut[1]
+        v.scaleX = s; v.scaleY = s
+        v.rotation = 0f
+        v.translationX = poseOut[2]; v.translationY = poseOut[3]
+        val l = (cur.left - d.left - tx) / s; val tp = (cur.top - d.top - ty) / s
+        val cb = v.clipBounds ?: android.graphics.Rect()
+        cb.set(kotlin.math.floor(l).toInt(), kotlin.math.floor(tp).toInt(),
+            kotlin.math.ceil(l + cur.width() / s).toInt(), kotlin.math.ceil(tp + cur.height() / s).toInt())
+        v.clipBounds = cb
     }
 
     // ---------------------------------------------------------------- way 1: the long hold on the chat's or the map's BODY

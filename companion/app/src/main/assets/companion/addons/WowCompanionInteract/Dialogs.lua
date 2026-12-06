@@ -1169,7 +1169,7 @@ if type(hooksecurefunc) == "function" then
         pcall(hooksecurefunc, GamepadPopupHandler, "UpdateVisiblePopups", look)
     end
     if type(WC.snapshot) == "function" then
-        hooksecurefunc(WC, "snapshot", function(reason)
+        pcall(WC.onSnapshot or function(_, fn) hooksecurefunc(WC, "snapshot", fn) end, "dialogs", function(reason)
             if reason == "heartbeat" then pcall(emit, true) end
         end)
     end

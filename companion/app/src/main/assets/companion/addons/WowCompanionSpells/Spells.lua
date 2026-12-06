@@ -411,6 +411,20 @@ function WC.spellsPetSlotOf(id)
     for _, x in ipairs(list or {}) do if x.bind and x.id == id then return x.vs end end
 end
 
+-- fb1 (fix/addon-frame-budget) A SPELL'S FIXED FACTS KEPT BY ITS ID: the description, the cast time and range (SPC.info) and the
+-- "Reagents:" / "Tools:" lines of its tooltip (SPC.need: false = none). Every book build read all of them again for every spell (a
+-- tooltip each). SPC.info is read again after SPELLS_CHANGED / SPELL_TEXT_UPDATE / PLAYER_LEVEL_UP / a form change; SPC.need after
+-- those too, and after a bag change only for the spells that HAVE such a line (the red "none left" follows the bags). The cost is read
+-- every build (it moves with the form and the power).
+local SPC = { info = {}, need = {} }
+function WC.spellsFactsForget(bagsOnly)
+    if bagsOnly then
+        for id, n in pairs(SPC.need) do if n then SPC.need[id] = nil end end
+        return
+    end
+    SPC.info, SPC.need = {}, {}
+end
+
 -- One book entry. `bank` is the player's or the pet's book.
 local function readItem(slot, bank)
     local ok, info = CALL(function() return C_SpellBook.GetSpellBookItemInfo(slot, bank) end)
@@ -445,21 +459,28 @@ local function readItem(slot, bank)
         if lvl and lvl > 0 then it.lvl = lvl end
     end
     if it.id then
-        it.d = clip(TS(function() return C_Spell.GetSpellDescription(it.id) end), MAX_DESC)
-        if it.d == "" then it.d = nil end
-        -- The tooltip's first line in the game ("15 Mana   100 yd range   Instant"): cast time in ms
-        -- (0 = instant), range in yards, and the cost. The words are the room's to write.
-        local oks, si = CALL(function() return C_Spell.GetSpellInfo(it.id) end)
-        if oks and type(si) == "table" then
-            it.ct = TN(function() return si.castTime end)
-            it.rmin = TN(function() return si.minRange end)
-            it.rmax = TN(function() return si.maxRange end)
-            if it.rmin == 0 then it.rmin = nil end
-            if it.rmax == 0 then it.rmax = nil end
+        local c = SPC.info[it.id]                                      -- fb1: kept by the spell's id (see SPC)
+        if not c then
+            c = {}
+            c.d = clip(TS(function() return C_Spell.GetSpellDescription(it.id) end), MAX_DESC)
+            if c.d == "" then c.d = nil end
+            -- The tooltip's first line in the game ("15 Mana   100 yd range   Instant"): cast time in ms
+            -- (0 = instant), range in yards, and the cost. The words are the room's to write.
+            local oks, si = CALL(function() return C_Spell.GetSpellInfo(it.id) end)
+            if oks and type(si) == "table" then
+                c.ct = TN(function() return si.castTime end)
+                c.rmin = TN(function() return si.minRange end)
+                c.rmax = TN(function() return si.maxRange end)
+                if c.rmin == 0 then c.rmin = nil end
+                if c.rmax == 0 then c.rmax = nil end
+            end
+            if c.d then SPC.info[it.id] = c end                        -- a text not loaded yet is asked again next time
         end
+        it.d, it.ct, it.rmin, it.rmax = c.d, c.ct, c.rmin, c.rmax
         it.cost = costOf(slot, bank)
         if it.t == T_SPELL and not it.pas and bank == BANK_PLAYER then
-            local need = needsOf(it.id)
+            local need = SPC.need[it.id]
+            if need == nil then need = needsOf(it.id) or false; SPC.need[it.id] = need end
             if need then it.rg = need.rg; it.tl = need.tl end
         end
     end
@@ -687,26 +708,37 @@ end
 -- ---------------------------------------------------------------- emission
 
 local lastKey = nil
+-- fb1: the last document sent, as sent; dirty = an event of the book's came since it was built (the heartbeat / a zone resends the
+-- string when nothing came: no book walk); FB.fightStart = the one build a fight allows (its start: the combat flag)
+local FB = { sent = nil, dirty = true, beats = 0, fightStart = false, held = false }
 
 -- Collect, and send if changed (or forced). Returns true when something was written.
 -- Does NOT push: callers decide, so a heartbeat ride-along costs no flush of its own.
 local function emitSpells(force)
     local doc = WC.collectSpells()
     local key = WC.encode(doc)
+    FB.dirty = false
     if key == lastKey and not force then return false end
     lastKey = key
-    WC.send(WC.encode({ type = "spells", v = SV, s = doc }))
+    local out = { type = "spells", v = SV, s = doc }
+    FB.sent = WC.encodeWith and WC.encodeWith(out, { s = key }) or WC.encode(out)      -- fb1: the key spliced in, not encoded again
+    WC.send(FB.sent)
     return true
 end
 
 -- SPELLS_CHANGED and SPELL_TEXT_UPDATE come in bursts (a trainer visit learns several spells, and
 -- the login loads every rank text one by one), so coalesce.
+-- fb1: no book build in a fight (a bar, a reagent used, a form's cost change there many times): the one after the fight's start goes
+-- out (its combat flag), the rest wait for its end (PLAYER_REGEN_ENABLED calls this again)
 local queued = false
 local function soon()
     if queued then return end
     queued = true
     C_Timer.After(0.5, function()
         queued = false
+        local icl = _G.InCombatLockdown
+        if type(icl) == "function" and icl() and not FB.fightStart then FB.held = true; return end
+        FB.fightStart = false
         if emitSpells(false) then WC.push() end
     end)
 end
@@ -720,6 +752,14 @@ end
 
 local f = CreateFrame("Frame")
 f:SetScript("OnEvent", function(_, event, a1, a2, a3)
+    -- fb1: what this event changes of the kept facts (SPC) and of the last document (FB)
+    if event == "UNIT_PET" and a1 ~= "player" then return end
+    FB.dirty = true
+    if event == "BAG_UPDATE_DELAYED" then WC.spellsFactsForget(true)
+    elseif event == "SPELLS_CHANGED" or event == "SPELL_TEXT_UPDATE" or event == "PLAYER_LEVEL_UP" or event == "UPDATE_SHAPESHIFT_FORM"
+        or event == "LEARNED_SPELL_IN_SKILL_LINE" then WC.spellsFactsForget(false)
+    elseif event == "PLAYER_REGEN_DISABLED" then FB.fightStart = true
+    elseif event == "PLAYER_REGEN_ENABLED" then FB.fightStart, FB.held = false, false end
     if event == "LEARNED_SPELL_IN_SKILL_LINE" then
         local id = WC.isPlain(a1) and type(a1) == "number" and a1 or nil
         if id then
@@ -770,8 +810,17 @@ end
 -- Only on reasons that always emit; ACTIONBAR_* snapshots are usually deduped.
 local RIDE = { heartbeat = true, login = true, zone = true, manual = true }
 if type(WC.snapshot) == "function" then
-    hooksecurefunc(WC, "snapshot", function(reason)
-        if RIDE[reason] then emitSpells(true) end
+    pcall(WC.onSnapshot or function(_, fn) hooksecurefunc(WC, "snapshot", fn) end, "spells", function(reason)
+        if not RIDE[reason] then return end
+        -- fb1: a heartbeat or a zone with nothing of the book's changed since the last send (and in a fight, whatever changed: it is
+        -- built at the fight's end) resends that document as it was sent; a full build every 4th beat all the same
+        if (reason == "heartbeat" or reason == "zone") and FB.sent then
+            local icl = _G.InCombatLockdown
+            local fight = type(icl) == "function" and icl()
+            FB.beats = FB.beats + 1
+            if fight or (not FB.dirty and FB.beats % 4 ~= 0) then WC.send(FB.sent); return end
+        end
+        emitSpells(true)
     end)
 end
 -- ==================================================================== s10 THE MACROS ROOM =====
@@ -3599,7 +3648,7 @@ end)
 MR.hookWindow()
 if type(WC.pad) == "table" and type(WC.pad.onLayout) == "function" then pcall(WC.pad.onLayout, function() if WC.pad.rows[MR.ROW] then MR.soon() end end) end
 if type(WC.snapshot) == "function" then
-    hooksecurefunc(WC, "snapshot", function(reason)
+    pcall(WC.onSnapshot or function(_, fn) hooksecurefunc(WC, "snapshot", fn) end, "macros", function(reason)
         if reason == "heartbeat" or reason == "login" then MR.soon() end
         MR.retake()
     end)

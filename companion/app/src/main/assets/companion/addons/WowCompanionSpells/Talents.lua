@@ -474,7 +474,7 @@ local function emitTree(force)
     local key = WC.encode(doc)
     if key == lastKey and not force then return false end
     lastKey = key
-    WC.send(WC.encode({ type = "talents", v = TV, t = doc }))
+    local fbOut = { type = "talents", v = TV, t = doc }; WC.send(WC.encodeWith and WC.encodeWith(fbOut, { t = key }) or WC.encode(fbOut))   -- fb1: the key spliced in
     return true
 end
 function emitDetail(force)          -- the local declared above (waitForText's)
@@ -483,7 +483,7 @@ function emitDetail(force)          -- the local declared above (waitForText's)
     if key == lastSelKey and not force then return false end
     lastSelKey = key
     -- `sch` = the school the addon counts touch picks in: the app holds Add / Remove until this echoes its pick (pad owner's note)
-    WC.send(WC.encode({ type = "talentsel", v = TV, sch = school, sel = d }))
+    local fbOut = { type = "talentsel", v = TV, sch = school, sel = d }; WC.send(WC.encodeWith and WC.encodeWith(fbOut, { sel = key }) or WC.encode(fbOut))   -- fb1: the key spliced in
     return true
 end
 
@@ -735,7 +735,7 @@ end
 -- RIDE THE CORE HEARTBEAT only while the room is open: the tree is a few kilobytes and the log's buffer is shared
 local RIDE = { heartbeat = true, login = true, zone = true, manual = true }
 if type(WC.snapshot) == "function" then
-    hooksecurefunc(WC, "snapshot", function(reason)
+    pcall(WC.onSnapshot or function(_, fn) hooksecurefunc(WC, "snapshot", fn) end, "talents", function(reason)
         if RIDE[reason] and (open or reason == "login" or reason == "manual") then emitTree(true); emitDetail(true) end
     end)
 end

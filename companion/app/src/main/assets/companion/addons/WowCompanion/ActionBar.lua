@@ -2733,12 +2733,19 @@ local function emitState(force)
     end
     local ok, st = pcall(buildState)
     if not ok then noteError(st); return false end
-    local key = WC.encode(st)                 -- g is added after, so the diff ignores the clock
+    -- fb1: each field encoded once (WC.encodeParts): the key from them, the sent state from the same parts and the clock
+    local parts = WC.encodeParts and WC.encodeParts(st) or {}
+    local key = WC.encodeWith and WC.encodeWith(st, parts) or WC.encode(st)   -- g is added after, so the diff ignores the clock
     if key == lastStateKey and not force then return false end
     st.g = now
     lastStateKey, lastStateAt = key, now
     WC.hudStateEmits = WC.hudStateEmits + 1
-    WC.send(WC.encode({ type = "full", v = WC.VERSION, actionbar = { hudS = st } }))
+    local out = { type = "full", v = WC.VERSION, actionbar = { hudS = st } }
+    if WC.encodeWith then
+        WC.send(WC.encodeWith(out, { actionbar = '{"hudS":' .. WC.encodeWith(st, parts) .. '}' }))
+    else
+        WC.send(WC.encode(out))
+    end
     WC.push()
     return true
 end
@@ -4457,9 +4464,15 @@ function NB.shade(tx, st)
     pcall(tx.SetDesaturated, tx, false); tx:SetVertexColor(1, 1, 1)
     return "ok"
 end
+-- fe6 (fix/frame-trim, stutter batch B): the glyph's and the word's colour set only when the red changes (b.tintRed: the last one set; this is
+-- their only writer), the count's text only when it changes (b.countText) - the redraw ran them for every button five times a second
 function NB.glyphTint(b, st)
-    if st and st.r == 0 then b.glyph:SetVertexColor(1, 0.2, 0.2); b.word:SetTextColor(1, 0.2, 0.2); b.range = false
-    else b.glyph:SetVertexColor(1, 1, 1); b.word:SetTextColor(1, 1, 1); b.range = true end
+    local red = (st and st.r == 0) and true or false
+    b.range = not red
+    if b.tintRed == red then return end
+    b.tintRed = red
+    if red then b.glyph:SetVertexColor(1, 0.2, 0.2); b.word:SetTextColor(1, 0.2, 0.2)
+    else b.glyph:SetVertexColor(1, 1, 1); b.word:SetTextColor(1, 1, 1) end
 end
 function NB.tint(b, st)
     b.look = NB.shade(b.icon, st)
@@ -4483,7 +4496,8 @@ function NB.faceLook(b)
     if hold and b.hflash then b.hlookFace = NB.shade(b.hflash, st) end
     NB.glyphTint(b, st)
     local cnt = st and (num(st.cnt) or num(st.ch)) or nil
-    b.count:SetText(cnt and tostring(cnt) or "")
+    local txt = cnt and tostring(cnt) or ""
+    if b.countText ~= txt then b.countText = txt; b.count:SetText(txt) end      -- fe6
 end
 
 function NB.glyph(b)
@@ -7409,6 +7423,12 @@ end
 local function wrapHeartbeat()
     if wrapped or type(WC.snapshot) ~= "function" then return end
     wrapped = true
+    if type(WC.onSnapshot) == "function" then                 -- fb1: a rider of the snapshot (Sink.lua: a heartbeat's, one per frame)
+        WC.onSnapshot("actionbar", function(reason)
+            if reason == "heartbeat" or reason == "manual" then emitState(true) end
+        end)
+        return
+    end
     local orig = WC.snapshot
     WC.snapshot = function(reason, ...)
         local r = orig(reason, ...)

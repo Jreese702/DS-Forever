@@ -653,7 +653,7 @@ local function emitPart(part, force)
     if key == lastKey[part] and not force then return false end
     lastKey[part] = key
     lastSent[part] = GetTime()
-    WC.send(WC.encode({ type = "social", v = SOV, k = part, s = doc }))
+    local fbOut = { type = "social", v = SOV, k = part, s = doc }; WC.send(WC.encodeWith and WC.encodeWith(fbOut, { s = key }) or WC.encode(fbOut))   -- fb1: the key spliced in
     return true
 end
 
@@ -1258,7 +1258,7 @@ end
 local RIDE = { heartbeat = true, login = true, zone = true, manual = true }
 local beats = 0
 if type(WC.snapshot) == "function" then
-    hooksecurefunc(WC, "snapshot", function(reason)
+    pcall(WC.onSnapshot or function(_, fn) hooksecurefunc(WC, "snapshot", fn) end, "social", function(reason)
         if not RIDE[reason] then return end
         local withGuild = reason ~= "heartbeat"
         if reason == "heartbeat" then

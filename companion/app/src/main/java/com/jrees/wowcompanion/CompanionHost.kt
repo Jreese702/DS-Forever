@@ -983,6 +983,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // the Home button's B follows Home's own state at once (a module full screen shows B; user 15:08)
             homeView.onStateChanged = { discB("Home's state"); petBTell("Home's state"); if (::dialogView.isInitialized) dialogView.fightCheck(); trackSync(); singleSync("Home's state") }     // B: pet follow follows Home's own state; loot-pop: a fight's end grows the rolls
         homeView.onBHome = { strip.homePressed() }
+        homeView.onFightMotionEnd = { ui.post { unparkFull() } }        // issue 657: the map document held through the fight motion
         // feat/wheel-game-windows: B on Home closes the game window the pause wheel opened (the cell that clicks its own close button)
         homeView.onBGameWindow = { gameWindowB() }
         homeView.capHolderNow = { capHolder }                             // #584: the module asks again after a "taken" loss only once nobody holds
@@ -5009,33 +5010,11 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         if (msg.optString("probe") == "chatstyle") Log.i("WCCHAT", "chat style: now ${msg.optString("now")} default ${msg.optString("default")} " +
             "set ${msg.optString("set")} after ${msg.optString("now2")} ${msg.optString("why")}")
         when (msg.optString("type")) {
-            "full" -> {
-                msg.optJSONObject("map")?.let {
-                    // the addon's session list heals a lost "poi" line; then the stored list
-                    // (every session, in MapView's shape) replaces it
-                    PoiHarvest.ingestAll(it.optJSONArray("svc")); PoiHarvest.attach(it)
-                    lastMap = it; lastMapAt = System.currentTimeMillis(); mapView.update(it, 0); worldMapRoom.update(it)
-                    if (current) mapView.learnExit(it)          // the ways out of a map, learned from live play only (CityExits.Learner)
-                    if (current) routePinTick()
-                    if (current) GameUi.onTracking(it.optJSONObject("track"))     // LATER 25: the "While tracking" minimap
-                }
-                msg.optJSONObject("actionbar")?.let { castView.update(it); bagsView.castTick() }      // bags-de1: the grid's bar too
-                // PadMap m187's report: a WoW Stance / Possess Bar setting moved onto LT / RT for this character: Home's note, once
-                if (current) msg.optJSONObject("actionbar")?.optJSONObject("hud")?.optJSONObject("bars")?.let {
-                    padLayerNote(it, msg.optJSONObject("player")?.optString("name", "")?.takeIf { n -> n.isNotEmpty() })
-                }
-                homeView.onFull(msg, current)
-                if (castAskOpen && homeView.inFight()) castBarAsk()          // a fight: the cast bar question goes at once (back after)
-                if (keyAskOpen && homeView.inFight()) keyAskTick.run()       // Safety k10: the key question too (asked again after it)
-                if (current) PreviewStage.feedFull(msg)                     // f-settings-previews: the Settings panel's live miniatures
-                msg.optJSONObject("bags")?.let { bagsView.update(it, current); pinPicker.update(it); characterView.updateBags(it)
-                    if (::interactView.isInitialized) interactView.updateBags(it)      // feat/vendor-bag-slots: the vendor's free bag / ammo slots
-                    it.optJSONObject("equipped")?.let { eq -> homeView.durability(eq.optJSONObject("durw")) }; if (ProfessionsStore.onBags(it)) professionsView.refresh() }   // old = no room switch, no tap (bags)
-                status.text = "gaps ${tail?.gapCount() ?: 0}   v${msg.optString("v", "?")}"
-            }
+            "full" -> if (!parkFull(msg, current)) handleFull(msg, current)
             // (a) the Bags room's light document: a press that moved only the cursor (Bags.lua sendCtlSoon)
             "bagsctl" -> msg.optJSONObject("ctl")?.let { bagsView.updateCtl(it, current) }
             "pos" -> msg.optJSONObject("map")?.let {
+                if (fullParked.isNotEmpty()) { posAfterPark = it; posAfterParkGt = msg.optLong("_gt", -1L) }   // issue 657: re-said after them
                 mapView.updatePos(it, msg.optLong("_gt", -1L)); worldMapRoom.updatePos(it)
                 if (current) AggroDoc.fromPos(it)?.let { r -> onAggro(r) }      // LIVE AGGRO: the record riding the pos doc (map.ag)
                 if (current) mapView.learnNow()                     // the last place on a map before a crossing is the tick's, not a stale doc's
@@ -5805,6 +5784,71 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             }
             "padtabctl" -> if (current) PadMapModel.parseCtl(msg)?.let { spellbookView.onPadTabCtl(it); controllerView.onPadTabCtl(it) }
         }
+    }
+
+    /** a "full" document (the Core snapshot, a Bags or ActionBar part): the map, the bars, the bags, Home (issue 657: out of handleMessage
+     *  so a held one is handed over at the fight motion's end, [parkFull]) */
+    private fun handleFull(msg: JSONObject, current: Boolean) {
+        msg.optJSONObject("map")?.let {
+            // the addon's session list heals a lost "poi" line; then the stored list
+            // (every session, in MapView's shape) replaces it
+            PoiHarvest.ingestAll(it.optJSONArray("svc")); PoiHarvest.attach(it)
+            lastMap = it; lastMapAt = System.currentTimeMillis(); mapView.update(it, 0); worldMapRoom.update(it)
+            if (current) mapView.learnExit(it)          // the ways out of a map, learned from live play only (CityExits.Learner)
+            if (current) routePinTick()
+            if (current) GameUi.onTracking(it.optJSONObject("track"))     // LATER 25: the "While tracking" minimap
+        }
+        msg.optJSONObject("actionbar")?.let { castView.update(it); bagsView.castTick() }      // bags-de1: the grid's bar too
+        // PadMap m187's report: a WoW Stance / Possess Bar setting moved onto LT / RT for this character: Home's note, once
+        if (current) msg.optJSONObject("actionbar")?.optJSONObject("hud")?.optJSONObject("bars")?.let {
+            padLayerNote(it, msg.optJSONObject("player")?.optString("name", "")?.takeIf { n -> n.isNotEmpty() })
+        }
+        homeView.onFull(msg, current)
+        if (castAskOpen && homeView.inFight()) castBarAsk()          // a fight: the cast bar question goes at once (back after)
+        if (keyAskOpen && homeView.inFight()) keyAskTick.run()       // Safety k10: the key question too (asked again after it)
+        if (current) PreviewStage.feedFull(msg)                     // f-settings-previews: the Settings panel's live miniatures
+        msg.optJSONObject("bags")?.let { bagsView.update(it, current); pinPicker.update(it); characterView.updateBags(it)
+            if (::interactView.isInitialized) interactView.updateBags(it)      // feat/vendor-bag-slots: the vendor's free bag / ammo slots
+            it.optJSONObject("equipped")?.let { eq -> homeView.durability(eq.optJSONObject("durw")) }; if (ProfessionsStore.onBags(it)) professionsView.refresh() }   // old = no room switch, no tap (bags)
+        status.text = "gaps ${tail?.gapCount() ?: 0}   v${msg.optString("v", "?")}"
+    }
+
+    /**
+     * issue 657 (the fight-edge stutter: "when the hotkeys display goes from small to big and visa versa there's frame stuttering"): while
+     * Home's fight motion runs (the takeover's grow / shrink, a Top-screen slide: HomeView.fightMotion) a HEAVY "full" document - the Core
+     * snapshot, the one with the map (and the bar, the bags, the player) - is held and handed over when the motion ends (in order, a moment
+     * later), so the map's rebuild never lands inside the 200-240 ms motion. The light ones (ActionBar's state: hudS, which says the fight;
+     * Bags' own bag document) go at once. A pos that came meanwhile is said again after them (the held map's place is older). Never held past
+     * [PARK_MAX_MS]; at most [PARK_MAX] kept (the oldest goes first, as it came)
+     */
+    private val fullParked = ArrayDeque<Pair<JSONObject, Boolean>>()
+    private var posAfterPark: JSONObject? = null
+    private var posAfterParkGt = -1L
+    private var parkSince = 0L
+    private val PARK_MAX = 6
+    private val PARK_MAX_MS = 900L
+    private fun parkFull(msg: JSONObject, current: Boolean): Boolean {
+        if (replaying || !::homeView.isInitialized || !homeView.fightMotion()) return false
+        if (!msg.has("map")) return false
+        if (fullParked.isEmpty()) {
+            parkSince = SystemClock.uptimeMillis()
+            ui.postDelayed(parkWatch, PARK_MAX_MS)
+        }
+        if (fullParked.size >= PARK_MAX) fullParked.removeFirst().let { (m, c) -> handleFull(m, c) }
+        fullParked.addLast(msg to current)
+        return true
+    }
+    private val parkWatch = Runnable { unparkFull(force = true) }
+    private fun unparkFull(force: Boolean = false) {
+        if (fullParked.isEmpty()) return
+        if (!force && homeView.fightMotion() && SystemClock.uptimeMillis() - parkSince < PARK_MAX_MS) return   // a new fight motion: wait
+        ui.removeCallbacks(parkWatch)
+        while (fullParked.isNotEmpty()) fullParked.removeFirst().let { (m, c) -> handleFull(m, c) }
+        posAfterPark?.let { p ->
+            mapView.updatePos(p, posAfterParkGt); worldMapRoom.updatePos(p)
+            lastMap?.let { cur -> for (k in listOf("x", "y", "wx", "wy", "facing", "zone", "subzone", "mapID")) if (p.has(k)) cur.put(k, p.get(k)) }
+        }
+        posAfterPark = null; posAfterParkGt = -1L
     }
 
     /** a harvested service landed (or the seed index finished): redraw the map's service layer */

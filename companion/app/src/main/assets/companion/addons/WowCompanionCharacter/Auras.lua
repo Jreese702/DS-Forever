@@ -350,13 +350,16 @@ local function emit(force)
     local live = {}
     for _, l in ipairs({ doc.b or {}, doc.d or {} }) do for _, a in ipairs(l) do if a.id then live[a.id] = true end end end
     for id in pairs(tipCache) do if not live[id] then tipCache[id] = nil end end
-    local okk, key = pcall(WC.encode, doc)
+    -- fb1: each field encoded once (WC.encodeParts): the key, then the document with the clock and the full mark, from the same parts
+    local okp, parts = pcall(function() return WC.encodeParts and WC.encodeParts(doc) or {} end)
+    if not okp then parts = {} end
+    local okk, key = pcall(function() return WC.encodeWith and WC.encodeWith(doc, parts) or WC.encode(doc) end)
     if not okk then return false end
     if key == lastKey and not force then return false end
     lastKey = key
     doc.now = tenth(GetTime())
     doc.full = force or nil
-    WC.send(WC.encode(doc))
+    WC.send(WC.encodeWith and WC.encodeWith(doc, parts) or WC.encode(doc))
     doc.now, doc.full = nil, nil
     return true
 end
@@ -521,7 +524,7 @@ g:SetScript("OnEvent", function() if armed then disarm() end end)
 -- RIDE THE CORE HEARTBEAT (as Character.lua and Quests do): the whole list again, marked "full".
 local RIDE = { heartbeat = true, login = true, zone = true, manual = true }
 if type(WC.snapshot) == "function" then
-    hooksecurefunc(WC, "snapshot", function(reason)
+    pcall(WC.onSnapshot or function(_, fn) hooksecurefunc(WC, "snapshot", fn) end, "auras", function(reason)
         if RIDE[reason] then pcall(emit, true) end
     end)
 end
@@ -863,7 +866,7 @@ do
     -- RIDE THE CORE HEARTBEAT (as the buff list above does): the last document again inside the snapshot's own flush, so the app gets it
     -- back after the log rotates. Nothing is read for it.
     if type(WC.snapshot) == "function" and type(hooksecurefunc) == "function" then
-        hooksecurefunc(WC, "snapshot", function(reason)
+        pcall(WC.onSnapshot or function(_, fn) hooksecurefunc(WC, "snapshot", fn) end, "dmeter", function(reason)
             if RIDE[reason] and lastJson then pcall(WC.send, lastJson) end
         end)
     end

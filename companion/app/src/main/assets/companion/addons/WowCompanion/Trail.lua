@@ -2669,15 +2669,28 @@ do
     end
 
     -- ---------------------------------------------------------------- the record
-    local function hashOf(rec)
-        local parts = { tostring(rec.comb), tostring(rec.me and rec.me.lv), tostring(rec.me and rec.me.map) }
+    -- fb10 (fix/addon-frame-budget): the same values as the old string hash (combat, level, map; each mob's fields; the pulls),
+    -- compared one by one against a flat copy of the last record's (no strings built every scan). True = the same as last time.
+    local HV, HF = { n = 0, i = 0, same = true }, { "n", "ct", "lv", "c", "r", "cb", "om", "a", "b", "rk", "qi", "dd", "td", "sx",
+                                                   "cl", "br", "mk" }
+    local function hv(v)
+        local i = HV.i + 1
+        HV.i = i
+        if HV.same and (i > HV.n or HV[i] ~= v) then HV.same = false end
+        HV[i] = v
+    end
+    local function sameAsLast(rec)
+        HV.i, HV.same = 0, true
+        hv(rec.comb); hv(rec.me and rec.me.lv); hv(rec.me and rec.me.map)
         for _, m in ipairs(rec.m) do
-            parts[#parts + 1] = table.concat({ m.s, tostring(m.n), tostring(m.ct), tostring(m.lv), tostring(m.c), tostring(m.r),
-                tostring(m.cb), tostring(m.om), tostring(m.a), tostring(m.b), tostring(m.rk), tostring(m.qi), tostring(m.dd),
-                tostring(m.td), tostring(m.sx), tostring(m.cl), tostring(m.br), tostring(m.mk) }, ",")
+            hv("m"); hv(m.s)
+            for _, k in ipairs(HF) do hv(m[k]) end
         end
-        for _, p in ipairs(rec.pl or {}) do parts[#parts + 1] = "pl" .. p.s .. "," .. p.t end
-        return table.concat(parts, ";")
+        if rec.pl then for _, p in ipairs(rec.pl) do hv("pl"); hv(p.s); hv(p.t) end end
+        local same = HV.same and HV.i == HV.n
+        for j = HV.i + 1, HV.n do HV[j] = nil end
+        HV.n = HV.i
+        return same
     end
 
     function A.scan()
@@ -2716,9 +2729,9 @@ do
             if f then rec.me.f = math.floor(f * 1000 + 0.5) / 1000 end
         end
         if #A.pulls > 0 then rec.pl = A.pulls; A.pulls = {} end
-        local h = hashOf(rec)
-        if h ~= A.hash or not A.fullAt or t - A.fullAt >= A.FULL_S then
-            A.hash, A.fullAt = h, t
+        local same = sameAsLast(rec)
+        if not same or not A.hash or not A.fullAt or t - A.fullAt >= A.FULL_S then
+            A.hash, A.fullAt = true, t
             A.q = A.q + 1
             rec.q = A.q
             A.pending, A.pendingFull = rec, true

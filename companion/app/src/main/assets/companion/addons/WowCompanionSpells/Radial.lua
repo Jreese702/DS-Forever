@@ -577,7 +577,7 @@ local function emit(force, now)
     local key = WC.encode(doc)
     if key == lastKey and not force then return false end
     lastKey = key
-    WC.send(WC.encode({ type = "radial", v = RV, r = doc }))
+    local fbOut = { type = "radial", v = RV, r = doc }; WC.send(WC.encodeWith and WC.encodeWith(fbOut, { r = key }) or WC.encode(fbOut))   -- fb1: the key spliced in
     if now and type(WC.flush) == "function" then pcall(WC.flush) else WC.push() end
     return true
 end
@@ -1152,7 +1152,7 @@ local function spellRadial()
         local key = WC.encode(doc)
         if key == lastKey and not force then return false end
         lastKey = key
-        WC.send(WC.encode({ type = "sradial", v = SRV, r = doc }))
+        local fbOut = { type = "sradial", v = SRV, r = doc }; WC.send(WC.encodeWith and WC.encodeWith(fbOut, { r = key }) or WC.encode(fbOut))   -- fb1: the key spliced in
         -- `now` (an opening, Radial r10): flushed at once, so the app has the list before any press
         if now and type(WC.flush) == "function" then pcall(WC.flush) else WC.push() end
         -- q9 / q10: the buttons' pictures follow the list (an edit, a chosen icon): PadMap's views and the cast bar, each sent only when it changed
