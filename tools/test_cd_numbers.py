@@ -113,7 +113,7 @@ function ACD(slot, st, du) C_ActionBar.GetActionCooldown = function(s)
 def part_b_c():
     print("\n-- B the bar, off (ActionBar nbar42)")
     ab = src("WowCompanion", "ActionBar.lua")
-    chk("B0. ActionBar nbar42 and its note", 'local NB = { V = "nbar45"' in ab and "nbar42 COOLDOWN NUMBERS" in ab)
+    chk("B0. ActionBar nbar42 and its note", 'local NB = { V = "nbar46"' in ab and "nbar42 COOLDOWN NUMBERS" in ab)
     L = tnb.boot(with_hub=False)
     G = L.globals()
     WC = G.WowCompanion

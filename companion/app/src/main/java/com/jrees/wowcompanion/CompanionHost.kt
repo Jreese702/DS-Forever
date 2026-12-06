@@ -5709,6 +5709,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                     // the app kept the last one replayed at its start, with no padmap after it for 12 minutes). A GAME WINDOW (aside =
                     // its name) gives the D-pad back to the game, so its slots show then
                     castView.roomBarOn = d.on || (d.want == true && d.aside == "room")
+                    // fix/loot-dpad-bar (the user on test 1603: "When looting the dpad shows the default buttons under the toolbar"): the
+                    // toolbar's want too - while a window owns the pad (a loot window: aside = it) the band keeps the toolbar's pictures
+                    castView.roomBarWant = d.want == true
                     castView.roomBar = homeView.roomBarFor(d.dirs.ifEmpty { null }); castView.invalidate()   // P2: edit mode previews its draft
                     talkDraw()                                                  // hold to talk's microphone follows the toolbar
                     if (current) dpadAsk(d)

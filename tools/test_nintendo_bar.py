@@ -302,7 +302,8 @@ PADMAP, DPAD_ON, CC_ON, FORMS, FORMFIGHT = {}, true, true, {}, {}
 function PADMAP_ON()
     WowCompanion.padMap = {
         slotAt = function(page, set, pos) local s = PADMAP[set]; local v = s and s[pos]; if v then return v end; return { kind = "spell" } end,
-        dpadState = function() return { on = DPAD_ON, d = DPAD_D } end,
+        -- fix/loot-dpad-bar: want / aside as PadMap's dpadState says them (DPAD_WANT / DPAD_ASIDE, nil = not said)
+        dpadState = function() return { on = DPAD_ON, d = DPAD_D, want = DPAD_WANT, aside = DPAD_ASIDE } end,
         combatOn = function() return CC_ON end,
         forms = function() return FORMS end,
         -- PadMap m204: a form's place key per set (the bare set's position, a trigger set's set * 10 + position)
@@ -510,6 +511,36 @@ def main():
     chk("a window owns the pad: the base layer only (ZR held)", WC.nbar.set == 1)
     G.CORE_ONLY, G.RT = True, False
     WC.nbar.tick(0.06)
+    # fix/loot-dpad-bar (the user on test 1603, 2026-12-06: "When looting the dpad shows the default buttons under the toolbar which should
+    # basically never show at all when ds toolbar is on"): the loot window open = PadMap's router steps aside for it (dpadState on false,
+    # aside "LootFrame" / "managed") AND the window owns the pad (barsUsable false: the game's D-pad does not fire its bar slots then).
+    # The toolbar's pictures stay on the bare D-pad; never the game's own slots 1-4 under it
+    toolbar = [134332, 134829, 134269, "tex:Interface\AddOns\WowCompanion\Media\ds_forever_icon"]
+    G.DPAD_ON, G.DPAD_WANT, G.CORE_ONLY = False, True, False
+    for aside in ("LootFrame", "managed", None):
+        G.DPAD_ASIDE = aside
+        WC.nbar.refresh()
+        s = shown(L)
+        chk("loot-dpad: toolbar on, the router aside (%s), a window owns the pad -> the toolbar on the bare D-pad, not slots 1-4" % aside,
+            [x["icon"] for x in s[:4]] == toolbar and all(x["kind"] != "slot" for x in s[:4]), [(x["kind"], x["icon"]) for x in s[:4]])
+    # a room holding (aside "room", the app's b51 rule): the toolbar too, the bars usable or not
+    G.DPAD_ASIDE, G.CORE_ONLY = "room", True
+    WC.nbar.refresh()
+    s = shown(L)
+    chk("loot-dpad: a room holds (aside room) -> the toolbar, as the app's band", [x["icon"] for x in s[:4]] == toolbar, [x["icon"] for x in s[:4]])
+    # a pop-up that leaves the bars usable (the router aside, the game's D-pad fires its slots): the slots, the truth
+    G.DPAD_ASIDE, G.CORE_ONLY = "StaticPopup1", True
+    WC.nbar.refresh()
+    s = shown(L)
+    chk("loot-dpad: aside for a window that leaves the bars usable -> the game's slots 1-4", [x["s"] for x in s[:4]] == [1, 2, 3, 4],
+        [(x["kind"], x["s"]) for x in s[:4]])
+    # the toolbar off: the game's own D-pad, whatever owns the pad
+    G.DPAD_WANT, G.DPAD_ASIDE, G.CORE_ONLY = False, None, False
+    WC.nbar.refresh()
+    s = shown(L)
+    chk("loot-dpad: the toolbar off -> the game's slots 1-4 under a window too", [x["s"] for x in s[:4]] == [1, 2, 3, 4], [(x["kind"], x["s"]) for x in s[:4]])
+    G.DPAD_ON, G.DPAD_WANT, G.DPAD_ASIDE, G.CORE_ONLY = True, None, None, True
+    WC.nbar.refresh()
     # ------------------------------------------------------------ a fight: strict secrets, the fight's own pictures
     G.COMBAT = True
     G.RAISED = 0
@@ -712,7 +743,7 @@ def plate_checks(chk):
     G = L.globals()
     W = G.WowCompanion
     NB = W.nbar
-    chk("nbar22: the version tag (the 1531 merge; nbar19 = the 1528 merge of the three nbar18s)", NB.V == "nbar45", NB.V)
+    chk("nbar22: the version tag (the 1531 merge; nbar19 = the 1528 merge of the three nbar18s)", NB.V == "nbar46", NB.V)
     G.ROWS["uisw"](None, 35)
     f = NB.f
     MEDIA_ = "Interface\\AddOns\\WowCompanion\\Media\\"

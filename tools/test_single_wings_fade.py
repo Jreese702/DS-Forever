@@ -114,7 +114,7 @@ def part_a():
 def part_b():
     print("\n-- B the Wings (ActionBar nbar40)")
     ab = src("WowCompanion", "ActionBar.lua")
-    chk("B0. ActionBar nbar40 and its note", 'local NB = { V = "nbar45"' in ab and "nbar40 THE WINGS' FADE" in ab)
+    chk("B0. ActionBar nbar40 and its note", 'local NB = { V = "nbar46"' in ab and "nbar40 THE WINGS' FADE" in ab)
     L, G, tick = twr.scene(True)
     L.execute('MU = false; WowCompanion.padMap.menuUp = function() return MU end')
     tick(int(0.5 / twr.DT))
