@@ -108,7 +108,7 @@ def boot():
 
 def main():
     ab = open(tnb.AB, encoding="utf-8").read()
-    chk("0. the tag nbar39 (nbar37 / nbar36 kept in the notes)", 'local NB = { V = "nbar40"' in ab and "nbar39 THE CASTING OUTLINE ON EVERY TOP BUTTON" in ab
+    chk("0. the tag nbar39 (nbar37 / nbar36 kept in the notes)", 'local NB = { V = "nbar45"' in ab and "nbar39 THE CASTING OUTLINE ON EVERY TOP BUTTON" in ab
         and "nbar37 " in ab and "nbar36 " in ab)
     L, G = boot()
     NB = G.WowCompanion.nbar
