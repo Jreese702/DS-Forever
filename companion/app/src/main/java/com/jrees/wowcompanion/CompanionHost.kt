@@ -4996,6 +4996,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // fix/res-popup (Dialogs d36): what the game did when the corpse came in range (its event, its show / hide calls for
         // RECOVER_CORPSE, the pop-ups shown by their dialog names, ours offered): numbers and the game's dialog names only
         if (msg.optString("probe") == "corpse") Log.i("WCDLG", "corpse probe: ${msg.optJSONObject("corpse")}")
+        // 1595 (the user, 2026-12-05: "We are still missing the path on the quest"): Map.lua pn5's route diag (every 10 s while Polestar
+        // guides for us) logged as it came - why Polestar's route did or did not come back (gw, gm). Log only.
+        if (msg.optString("probe") == "pnavt") Log.i("WCMAP", "polestar route diag: $msg")
         // prd16 / uf16 (issue #181): what a fight's aura reads gave the top screen's HUD row / target bar, once per kind (WCLOG: the report
         // carries it)
         if (msg.optString("probe") == "aurasec") Log.i("WCLOG", AuraProbe.line(msg))
