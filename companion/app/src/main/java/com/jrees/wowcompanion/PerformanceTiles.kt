@@ -133,6 +133,11 @@ object PerformanceTileModel {
         val limitAside: Boolean = false,
         /** the Smart Graphics tile ([SG]); null = not shown (Forever Smart Graphics not installed, or switched off) */
         val sg: Sg? = null,
+        /**
+         * feat/recommended-settings ([RecommendedSettings]): the confirm line's parts while the last Use recommended settings still
+         * stands (its Undo offered); null = none
+         */
+        val rec: List<String>? = null,
         val streamOn: Boolean = false,
         /** Sleep (2026-12-05): the level, and Custom's minutes (the rested area's logout, elsewhere's safe close) */
         val sleep: LidSleep.Level = LidSleep.DEFAULT, val sleepRestMin: Int = LidSleep.CUSTOM_REST_DEFAULT,
@@ -169,6 +174,8 @@ object PerformanceTileModel {
     const val L_SG_MODE = "sgmode"; const val L_SG_OW = "sgow"; const val L_SG_CITY = "sgcity"
     const val L_SG_DEFAULT = "sgdefault"
     const val L_SLEEP = "sleep"; const val L_SLEEP_REST = "sleeprest"; const val L_SLEEP_ELSE = "sleepelse"
+    /** feat/recommended-settings: the Frame limit band's first line, Use recommended settings and its Undo */
+    const val L_REC = "recommended"
     // Sleep's words (terse; es / fr in the app's i18n)
     const val SLEEP_REST = "Rested area"
     const val SLEEP_ELSE = "Elsewhere"
@@ -217,6 +224,9 @@ object PerformanceTileModel {
     /** [id]'s band lines now, for [s] (no dead stops: a line that cannot act is not there) */
     fun lines(id: String, s: State, deferredOpen: Boolean = false): List<Line> = when (id) {
         LIMIT -> buildList {
+            // feat/recommended-settings (the user, 2026-12-06): one press sets the user's own setup; Undo only while that set stands
+            add(Line(L_REC, null, null, listOf(RecommendedSettings.BUTTON, RecommendedSettings.UNDO), -1, Kind.STEPPER,
+                off = if (s.rec == null) setOf(1) else emptySet()))
             val limits = FrameGen.LIMITS.map { FrameGen.limitLabel(it) }
             add(Line(L_LIMIT, null, null, limits, FrameGen.LIMITS.indexOf(s.limit), Kind.CHOICE))
             // 2026-11-27 (the user's rulings on PR 615, based on a pull request by RenaeTheRaven): the size the game draws at, 720p by
@@ -358,6 +368,7 @@ object PerformanceTileModel {
     fun status(id: String, s: State): String = when (id) {
         // a waiting change: the Restart line and the hourglass say it, no line under them
         LIMIT -> when {
+            s.rec != null -> s.rec.joinToString(" · ")
             s.limitWaits || s.fgWaits || s.renderWaits -> ""
             s.limitAside -> SG_LIMIT
             s.limit > 0 && s.limit !in FrameGen.LIMITS -> "${s.limit} fps, set in the launcher's menu"
@@ -412,6 +423,7 @@ object PerformanceTileModel {
         STREAM -> streamStatus(s)
         SG -> sgStatus(s)
         SLEEP -> sleepStatus(s)
+        LIMIT -> s.rec ?: listOf(status(id, s)).filter { it.isNotEmpty() }
         else -> listOf(status(id, s)).filter { it.isNotEmpty() }
     }
 
@@ -713,6 +725,7 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
             renderWaits = up && !restarting && RenderSize.needsRestart(RenderSize.launched, Settings.renderSize),
             limitAside = aside,
             sg = sgTile(),
+            rec = RecommendedSettings.shown()?.let { RecommendedSettings.confirm(it.plan, up, aside) },
             fgWaits = FrameGen.showRestart(up, restarting, FrameGen.launched, FrameGen.current()),
             hasDll = FrameGen.hasDll(), fgOn = FrameGen.enabled, multiplier = FrameGen.multiplier, flow = FrameGen.flowScale,
             perfMode = FrameGen.performance, lastPick = FrameGen.lastPick,
@@ -895,6 +908,7 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
     /** button [k] of [line]: one player-pressed write, the old rows' own */
     private fun press(line: PerformanceTileModel.Line, k: Int) {
         when (line.key) {
+            M.L_REC -> if (k == 0) RecommendedSettings.apply() else RecommendedSettings.undo()
             M.L_LIMIT -> FrameGen.askLimit(FrameGen.LIMITS[k])
             M.L_RENDER -> Settings.renderSize = RenderSize.choices()[k]
             M.L_FG -> if (k == 0) { if (FrameGen.hasDll()) FrameGen.enabled = true } else FrameGen.enabled = false
@@ -1040,7 +1054,14 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
         val say = M.statusParts(id, s).joinToString(" · ") { cap(Tr.t(it)) }
         if (say.isNotEmpty()) {
             pSub.color = Theme.textDim
-            c.drawText(fitText(pSub, say, st.w - 8f, 22f, 18f), st.l + 4f, st.cy + 8f, pSub)
+            // feat/recommended-settings: the confirm line runs long (es / fr more): two rows in the status line's height before a cut
+            val two = s.rec != null && id == M.LIMIT && fitSize(pSub, say, st.w - 8f, 22f, 18f).let { pSub.measureText(say) > st.w - 8f }
+            if (two) {
+                pSub.textSize = 18f
+                val rows = wrap(pSub, say, st.w - 8f).let { if (it.size <= 2) it else listOf(it[0], it.drop(1).joinToString(" ")) }
+                c.drawText(fitText(pSub, rows[0], st.w - 8f, 18f, 16f), st.l + 4f, st.cy - 2f, pSub)
+                rows.getOrNull(1)?.let { c.drawText(fitText(pSub, it, st.w - 8f, 18f, 16f), st.l + 4f, st.cy + 18f, pSub) }
+            } else c.drawText(fitText(pSub, say, st.w - 8f, 22f, 18f), st.l + 4f, st.cy + 8f, pSub)
         }
         if (id == M.INDOOR) deferredList(c, rect)
         if (id == M.STREAM) testList(c, rect, s.stream?.test)

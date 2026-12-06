@@ -67,16 +67,16 @@ class RenderSizeTest {
     @Test fun theFrameLimitBandCarriesTheRenderSizeLine() {
         val s = PerformanceTileModel.State(limit = 60, renderSize = 720)
         val lines = M.lines(M.LIMIT, s)
-        assertEquals(listOf(M.L_LIMIT, M.L_RENDER), lines.map { it.key })
-        val r = lines[1]
+        assertEquals(listOf(M.L_REC, M.L_LIMIT, M.L_RENDER), lines.map { it.key })
+        val r = lines[2]
         assertEquals(M.RENDER_LABEL, r.label)
         assertEquals(listOf("1080p", "900p", "720p"), r.words)
         assertEquals(2, r.chosen)
         assertEquals(PerformanceTileModel.Kind.CHOICE, r.kind)
-        assertEquals(0, M.lines(M.LIMIT, s.copy(renderSize = 1080))[1].chosen)
+        assertEquals(0, M.lines(M.LIMIT, s.copy(renderSize = 1080))[2].chosen)
         // a change waiting for the running game: the Restart line and the hourglass, no status line
         val waits = s.copy(renderWaits = true)
-        assertEquals(listOf(M.L_LIMIT, M.L_RENDER, M.L_RESTART), M.lines(M.LIMIT, waits).map { it.key })
+        assertEquals(listOf(M.L_REC, M.L_LIMIT, M.L_RENDER, M.L_RESTART), M.lines(M.LIMIT, waits).map { it.key })
         assertEquals(GameUiTiles.Badge.SENT, M.badge(M.LIMIT, waits))
         assertEquals("", M.status(M.LIMIT, waits))
         // the tile's own word stays the frame limit

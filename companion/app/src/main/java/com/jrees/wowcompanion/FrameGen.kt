@@ -181,6 +181,19 @@ object FrameGen {
         prefs?.edit()?.putInt(KEY_ASK, v)?.apply(); changed()
     }
 
+    /**
+     * the Settings pick waiting for the next start and the 1.0.8 note, as stored (feat/recommended-settings: the recommended settings'
+     * Undo puts both back exactly, [restoreLimitPick])
+     */
+    data class LimitPick(val ask: Int?, val note: Boolean)
+    fun limitPick(): LimitPick = LimitPick(prefs?.getInt(KEY_ASK, -1)?.takeIf { it in LIMITS }, prefs?.getBoolean(KEY_NOTE, false) ?: false)
+    fun restoreLimitPick(p: LimitPick) {
+        val e = prefs?.edit() ?: return
+        if (p.ask == null) e.remove(KEY_ASK) else e.putInt(KEY_ASK, p.ask)
+        if (p.note) e.putBoolean(KEY_NOTE, true) else e.remove(KEY_NOTE)
+        e.apply(); changed()
+    }
+
     /** the pending pick, taken (the launcher, at a game start); null = none */
     fun takeAsk(): Int? {
         val ask = prefs?.getInt(KEY_ASK, -1) ?: -1

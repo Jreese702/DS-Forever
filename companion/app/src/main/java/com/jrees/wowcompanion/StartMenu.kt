@@ -172,7 +172,11 @@ object StartMenu {
         val st = PreGameGraphics.now()
         val items = PreGameGraphics.items(st)
         val rows = (items.size + 1) / 2
-        val height = PAD * 2 + TITLE_H + bh * rows + gap * (rows - 1) + gap + LINE_H
+        // feat/recommended-settings: the confirm line (what it set, when it applies) in the note's place, on two lines at most
+        val confirm = PreGameGraphics.confirm()
+        val undo = confirm != null
+        val lineH = if (confirm != null) LINE_H * 1.6f else LINE_H
+        val height = PAD * 2 + TITLE_H + bh + gap + bh * rows + gap * (rows - 1) + gap + lineH
         val top = (area.centerY() - height / 2f).coerceAtLeast(area.top)
         val panel = RectF(area.left, top, area.right, top + height)
         UiKit.module(c, panel)
@@ -181,6 +185,13 @@ object StartMenu {
         val inL = panel.left + PAD; val inR = panel.right - PAD
         val mid = (inL + inR) / 2f
         var y = panel.top + PAD + TITLE_H
+        // feat/recommended-settings: Use recommended settings across the top (Undo beside it while its set stands); its hits after the
+        // settings' own, so the cursor still lands on Frame limit (the pad's Up reaches it)
+        val rec = if (undo) RectF(inL, y, mid - gap / 2f, y + bh) else RectF(inL, y, inR, y + bh)
+        val und = if (undo) RectF(mid + gap / 2f, y, inR, y + bh) else null
+        UiKit.button(c, rec, RecommendedSettings.BUTTON, down(REC))
+        und?.let { UiKit.button(c, it, RecommendedSettings.UNDO, down(REC_UNDO)) }
+        y += bh + gap
         for ((n, item) in items.withIndex()) {
             val right = n % 2 == 1
             val r = RectF(if (right) mid + gap / 2f else inL, y, if (right) inR else mid - gap / 2f, y + bh)
@@ -190,10 +201,32 @@ object StartMenu {
             if (right) y += bh + gap
         }
         if (items.size % 2 == 1) y += bh + gap
+        hits += rec to REC
+        und?.let { hits += it to REC_UNDO }
+        if (confirm != null) { confirmLines(c, confirm, panel, y, lineH); return }
         val line = Tr.t(PreGameGraphics.note(st))
         val p = UiKit.bodyPaint(StartView.LINE_SIZE)
         while (p.measureText(line) > panel.width() - PAD * 2 && p.textSize > StartView.LINE_MIN) p.textSize -= 1f
         UiKit.outlined(c, line, panel.centerX(), y + LINE_H / 2f - (p.ascent() + p.descent()) / 2f, p.textSize, Theme.textDim)
+    }
+
+    /** the confirm line's parts (each translated) joined with " · ", on two lines at most, shrunk to fit [h] (muted, centred) */
+    private fun confirmLines(c: Canvas, parts: List<String>, panel: RectF, y: Float, h: Float) {
+        val room = panel.width() - PAD * 2
+        val words = parts.map { Tr.t(it) }
+        val p = UiKit.bodyPaint(StartView.LINE_SIZE)
+        fun split(): List<String> {
+            val out = ArrayList<String>(); var cur = ""
+            for (w in words) { val n = if (cur.isEmpty()) w else "$cur · $w"; if (cur.isEmpty() || p.measureText(n) <= room) cur = n else { out += cur; cur = w } }
+            if (cur.isNotEmpty()) out += cur
+            return out
+        }
+        var rows = split()
+        while ((rows.size > 2 || rows.any { p.measureText(it) > room }) && p.textSize > LINE_SMALL) { p.textSize -= 1f; rows = split() }
+        if (rows.size > 2) rows = listOf(rows[0], rows.drop(1).joinToString(" · "))
+        val lh = p.textSize * 1.2f
+        var cy = y + h / 2f - (rows.size - 1) * lh / 2f
+        for (r in rows) { UiKit.outlined(c, r, panel.centerX(), cy - (p.ascent() + p.descent()) / 2f, p.textSize, Theme.textDim); cy += lh }
     }
 
     /** the Battle.net sign-in's button: the setting's name (small, gold) over its value, each shrunk to fit; translated here */
@@ -358,6 +391,9 @@ object StartMenu {
             // fix/fsg-release-limits: the Graphics section in the Menu's place; a press there steps its setting (the Menu stays)
             GRAPHICS -> graphicsOpen = true
             in G0 until G0 + PreGameGraphics.Item.values().size -> PreGameGraphics.press(PreGameGraphics.Item.values()[id - G0])
+            // feat/recommended-settings: one press sets them all (the section stays, its buttons and line showing it); Undo puts them back
+            REC -> PreGameGraphics.recommend()
+            REC_UNDO -> PreGameGraphics.undoRecommended()
             // the list, the cursor on the region in use: nothing changes until the card's Switch (the user, 2026-11-17)
             REGION -> picker.open(region())
             REGION_CANCEL -> handle(picker.cancel())
@@ -389,9 +425,14 @@ object StartMenu {
     /** fix/fsg-release-limits: the Graphics button (the chooser's Menu) and its section's buttons, G0 + PreGameGraphics.Item.ordinal */
     const val GRAPHICS = 40
     const val G0 = 41
+    /** feat/recommended-settings: the Graphics section's Use recommended settings and its Undo */
+    const val REC = 48
+    const val REC_UNDO = 49
     private const val TITLE_SIZE = 52f
     private const val TITLE_H = 90f
     private const val LINE_H = 70f
+    /** the confirm line's smallest size (two lines in the section) */
+    private const val LINE_SMALL = 20f
     private const val FORGET_ARM_MS = 4000L
     const val WIDTH = 1000f
     private const val PAD = 32f

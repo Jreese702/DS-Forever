@@ -426,12 +426,13 @@ class PerformanceTilesRoomTest {
         open(r, PerformanceTileModel.LIMIT)
         assertEquals(PerformanceTileModel.LIMIT, r.perf.openTile)
         val b = bandButtons(r)
-        // 30 / 40 / 60 / Off, then Render size's 1080p / 900p / 720p (2026-11-27)
-        assertEquals("30 / 40 / 60 / Off and 1080p / 900p / 720p", FrameGen.LIMITS.size + RenderSize.CHOICES.size, b.size)
+        // feat/recommended-settings: Use recommended settings first (its Undo no stop before a press); 30 / 40 / 60 / Off, then Render
+        // size's 1080p / 900p / 720p (2026-11-27)
+        assertEquals("Use recommended settings, 30 / 40 / 60 / Off and 1080p / 900p / 720p", 1 + FrameGen.LIMITS.size + RenderSize.CHOICES.size, b.size)
         for (x in b) assertTrue(x.height() >= 110f)
         val was = FrameGen.fpsLimit
         val k = if (was == 60) 0 else 1
-        tap(r.perf, b[k].centerX(), b[k].centerY()); lay(r)
+        tap(r.perf, b[1 + k].centerX(), b[1 + k].centerY()); lay(r)
         assertEquals(FrameGen.LIMITS[k], FrameGen.fpsLimit)
         FrameGen.askLimit(was)
         // A on another tile moves the band
@@ -465,6 +466,35 @@ class PerformanceTilesRoomTest {
         // a tap outside the band closes it
         tap(r.perf, 600f, r.perf.height - 20f); lay(r)
         assertNull(r.perf.openTile)
+    }
+
+    /**
+     * feat/recommended-settings (the user, 2026-12-06): the Frame limit band's first line - one tap sets the recommended set (no Smart
+     * Graphics here, a Lossless.dll: frame generation on 2x performance), the status line lists it, Undo puts everything back
+     */
+    @Test fun useRecommendedSettingsAndUndo() {
+        val r = room()
+        RecommendedSettings.reset()
+        dll(true)
+        val limit = FrameGen.fpsLimit; val render = Settings.renderSizeStored; val low = Settings.lowMemGraphicsStored
+        val fg = FrameGen.snapshot()
+        open(r, PerformanceTileModel.LIMIT)
+        val use = bandButtons(r).first()
+        tap(r.perf, use.centerX(), use.centerY()); lay(r)
+        assertEquals(30, FrameGen.fpsLimit); assertEquals(720, Settings.renderSize); assertTrue(Settings.renderSizePicked)
+        assertTrue(Settings.lowMemGraphics)
+        assertTrue(FrameGen.enabled); assertEquals(2, FrameGen.multiplier); assertTrue(FrameGen.performance)
+        val parts = PerformanceTileModel.statusParts(PerformanceTileModel.LIMIT, r.perf.state())
+        assertEquals(listOf("Set: 30 fps", "720p", "Low-memory on", "Frame generation 2x", "From the next game start"), parts)
+        // Undo is a stop now, beside the button
+        val undo = bandButtons(r)[1]
+        assertEquals(use.top, undo.top, 0.5f)
+        tap(r.perf, undo.centerX(), undo.centerY()); lay(r)
+        assertEquals(limit, FrameGen.fpsLimit); assertEquals(render, Settings.renderSizeStored); assertEquals(low, Settings.lowMemGraphicsStored)
+        assertEquals(fg, FrameGen.snapshot())
+        assertNull(RecommendedSettings.shown())
+        assertEquals("no Undo after it", 1 + FrameGen.LIMITS.size + RenderSize.CHOICES.size, bandButtons(r).size)
+        RecommendedSettings.reset()
     }
 
     /** Restart only while a change waits for the running game; it calls the host's restart */

@@ -283,11 +283,11 @@ class SmartGraphicsTest {
     @Test fun theFrameLimitLineSaysItIsAsideAndNothingIsGreyed() {
         val M = PerformanceTileModel
         val today = PerformanceTileModel.State(limit = 60, renderSize = 720, lowGfx = true)
-        for (l in M.lines(M.LIMIT, today) + M.lines(M.MEM, today)) assertTrue("today: every button acts (${l.key})", l.off.isEmpty())
+        for (l in (M.lines(M.LIMIT, today) + M.lines(M.MEM, today)).filter { it.key != M.L_REC }) assertTrue("today: every button acts (${l.key})", l.off.isEmpty())
         assertEquals("60 fps", M.value(M.LIMIT, today)); assertEquals("", M.status(M.LIMIT, today))
         val aside = today.copy(limitAside = true)
-        for (l in M.lines(M.LIMIT, aside) + M.lines(M.MEM, aside)) assertTrue("smart mode on: nothing greyed (${l.key})", l.off.isEmpty())
-        assertEquals("the frame limit line stays", 0, M.lines(M.LIMIT, aside).indexOfFirst { it.key == M.L_LIMIT })
+        for (l in (M.lines(M.LIMIT, aside) + M.lines(M.MEM, aside)).filter { it.key != M.L_REC }) assertTrue("smart mode on: nothing greyed (${l.key})", l.off.isEmpty())
+        assertEquals("the frame limit line stays (after Use recommended settings)", 1, M.lines(M.LIMIT, aside).indexOfFirst { it.key == M.L_LIMIT })
         assertTrue(M.lines(M.LIMIT, aside).first { it.key == M.L_LIMIT }.chosen >= 0)
         assertEquals(M.SG_VALUE, M.value(M.LIMIT, aside))
         assertEquals("Frame limit: set aside while smart mode is on", M.status(M.LIMIT, aside))

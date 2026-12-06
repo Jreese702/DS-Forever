@@ -1,5 +1,11 @@
 {
 "plain": {
+"Use recommended settings": "Usar ajustes recomendados",
+"Set: 30 fps": "Puesto: 30 fps",
+"Low-memory on": "Poca memoria activada",
+"Frame generation 2x": "Generación de fotogramas 2x",
+"Restart the game to apply": "Reinicia el juego para aplicarlo",
+"Smart Graphics now, the rest after a restart": "Smart Graphics ya, el resto tras reiniciar",
 "Sleep": "Reposo",
 "Gentle": "Suave",
 "Standard": "Estándar",
@@ -2623,6 +2629,7 @@
 "Update failed: Blizzard's patch server returned no build": "Actualización fallida: el servidor de parches de Blizzard no devolvió ninguna versión"
 },
 "templates": {
+"Smart Graphics %s fps / %s %": "Smart Graphics %s fps / %s %",
 "On for %s days: restart the device before playing": "Encendido hace %s días: reinicia el dispositivo antes de jugar",
 "%s min": "%s min",
 "Rested area: log out after %s min": "Zona de descanso: cerrar sesión tras %s min",

@@ -378,6 +378,17 @@ object Settings {
     /** the player picked a render size (else the default applies) */
     val renderSizePicked: Boolean get() = prefs?.contains(RenderSize.KEY) == true
 
+    /**
+     * feat/recommended-settings: Render size and Low-memory graphics AS STORED (null = never picked: the default applies), so the
+     * recommended settings' Undo puts back exactly what the player had, a default included
+     */
+    var renderSizeStored: Int?
+        get() = prefs?.takeIf { it.contains(RenderSize.KEY) }?.getInt(RenderSize.KEY, RenderSize.DEFAULT)
+        set(v) { prefs?.edit()?.apply { if (v == null) remove(RenderSize.KEY) else putInt(RenderSize.KEY, v) }?.apply(); changed() }
+    var lowMemGraphicsStored: Boolean?
+        get() = prefs?.takeIf { it.contains("lowMemGraphics") }?.getBoolean("lowMemGraphics", false)
+        set(v) { prefs?.edit()?.apply { if (v == null) remove("lowMemGraphics") else putBoolean("lowMemGraphics", v) }?.apply(); changed() }
+
     /** the last game start's driver line (the launcher's watch writes it; the report reads it when no game started in this run) */
     var graphicsDriverRan: String?
         get() = prefs?.getString(GraphicsDriver.KEY_RAN, null)

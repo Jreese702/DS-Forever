@@ -48,6 +48,19 @@ object PreGameGraphics {
             limitAside = runCatching { SmartGraphics.limitAsideNext() }.getOrDefault(false))
     }
 
+    /**
+     * USE RECOMMENDED SETTINGS (feat/recommended-settings, the user 2026-12-06; [RecommendedSettings]): the section's top button sets the
+     * user's own setup into these same stores at once (never by itself); Undo beside it while the set stands puts every value back
+     */
+    fun recommend() { RecommendedSettings.apply() }
+    fun undoRecommended() { RecommendedSettings.undo() }
+    /** Undo is offered: a press whose values still stand (a value changed since: the player's choice wins, no Undo) */
+    fun canUndo(): Boolean = RecommendedSettings.shown() != null
+    /** the confirm line's parts while the set stands (in place of [note]: its words are the last part); null = none */
+    fun confirm(): List<String>? = RecommendedSettings.shown()?.let {
+        RecommendedSettings.confirm(it.plan, running = false, limitAside = runCatching { SmartGraphics.limitAsideNext() }.getOrDefault(false))
+    }
+
     /** [i] pressed: its next value, written where Settings' row writes it; one line in the diagnostics */
     fun press(i: Item) {
         val word = when (i) {
