@@ -195,7 +195,7 @@ class SingleLookNpcTest {
         val home = File(src, "HomeView.kt").readText()
         assertTrue(home.contains("override fun drawChild(c: Canvas, child: View, drawingTime: Long): Boolean = " +
             "if (child === editView || child === breathBar || child === auraSheet || (singleLayersOnly && child !== classLayer)) false else super.drawChild(c, child, drawingTime)"))
-        assertTrue(home.substringAfter("private fun dispatchDrawTimed(c: Canvas) {").substringBefore("\n    }").contains("if (singleLayersOnly) { singleLayersDraw(c); return }"))      // fix/bottom-idle: dispatchDraw times the draw, its body is dispatchDrawTimed
+        assertTrue(home.substringAfter("override fun dispatchDraw(c: Canvas) {").substringBefore("\n    }").contains("if (singleLayersOnly) { singleLayersDraw(c); return }"))
         assertTrue(home.substringAfter("override fun dispatchTouchEvent(e: MotionEvent): Boolean {").substringBefore("\n    }")
             .contains("if (singleLayersOnly) return singleLayersTouch(e)"))
         assertTrue("its default: two screens", home.contains("var singleLayersOnly = false"))

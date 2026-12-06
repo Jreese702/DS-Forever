@@ -162,9 +162,8 @@ class SoundPathTest {
         assertEquals("audio direct: daemon -, game audio 5.2% (gnaudio-render 4.2%, AudioTrack 1.0%)",
             SoundPath.labPart(SoundPath.Choice.DIRECT, null, listOf("AudioTrack" to 1.0, "gnaudio-render" to 4.2)))
         assertEquals("audio ?: daemon -, game audio 0.0%", SoundPath.labPart(null, null, emptyList()))
-        val lab = read("companion/app/src/main/java/com/jrees/wowcompanion/StutterLab.kt")
-        assertTrue(lab.contains("audioPart(g, t)"))
-        assertTrue(xserver.contains("StutterLab.note(\"lab \$line\")"))
+        // rel/1575-plus: no stutter lab in this build - the start line goes to MemWatch only
+        assertFalse(xserver.contains("StutterLab."))
     }
 
     /** the payload is GameNative's, byte for byte (PR 2476's merge commit), and every notices file says so */
