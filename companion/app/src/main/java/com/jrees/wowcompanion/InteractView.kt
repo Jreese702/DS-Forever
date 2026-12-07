@@ -3682,8 +3682,12 @@ class InteractView(context: Context) : View(context) {
             return
         }
 
-        // ---- the categories, down the left (dragged / moved by the cursor)
-        val catP = RectF(inner.left + 4f, by0, inner.left + 334f, by1)
+        // 1.0.8: THE GAME'S SEARCH BAR (f-auction-house): the search box, Filter, Search. feat/text-input (the user 2026-12-07: "we whould
+        // move the search bar in the AH to be above the reset, its so awkward to get to right now"): the bar runs across the window's
+        // top, its box straight over Reset, so it is the first stop under the tabs for the D-pad (Interact i183) and for a finger
+        searchBar(c, RectF(inner.left + 4f, by0, inner.right - 4f, by0 + 84f), au, act)
+        // ---- the categories, down the left (dragged / moved by the cursor), under the search bar
+        val catP = RectF(inner.left + 4f, by0 + AH_BAR_H, inner.left + 334f, by1)
         UiKit.ahPanel(c, catP, "ah_bg_categories")
         // i167 (the user 2026-11-19: "There needs to be a reset button above the categories"): Reset (i179: no glyph), the word / range / filters /
         // category back to the window's start
@@ -3725,9 +3729,7 @@ class InteractView(context: Context) : View(context) {
         c.restore()
 
         val rx0 = catP.right + 12f; val rx1 = inner.right - 4f
-        // 1.0.8: THE GAME'S SEARCH BAR over the results (f-auction-house): the search box, Filter, Search
-        searchBar(c, RectF(rx0, by0, rx1, by0 + 84f), au, act)
-        val ry0 = by0 + 96f
+        val ry0 = by0 + AH_BAR_H
         val item = au.optJSONObject("item")
         val buy = au.optJSONObject("buy")
         var box: (() -> Unit)? = null
@@ -5995,6 +5997,8 @@ class InteractView(context: Context) : View(context) {
         private const val PET_TRAIN_MS = 300L
         /** i142: the gap between the game's row click and its Train button (the selection lands in between) */
         private const val PET_ROW_MS = 350L
+        /** feat/text-input: the auction house's search bar row over the categories and the results (its 84 px and the gap under it) */
+        const val AH_BAR_H = 96f
         private const val K_BACK = 6; private const val K_TRAIN = 7; private const val K_PET = 8; private const val K_MAIL = 9; private const val K_AH = 10; private const val K_TAXI = 11; private const val K_LOOT = 12
 
         private val DAYS_BEFORE = intArrayOf(0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334)

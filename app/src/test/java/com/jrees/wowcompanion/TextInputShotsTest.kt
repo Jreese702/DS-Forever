@@ -1,0 +1,147 @@
+package com.jrees.wowcompanion
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import android.widget.FrameLayout
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowSystemClock
+import java.io.File
+import java.time.Duration
+
+/**
+ * feat/text-input OFF-DEVICE, drawn (Robolectric's native graphics, 1240 x 1080): the auction house's Buy tab with the search bar, and its
+ * search box open on the keyboard. With TEXT_SHOTS_DIR set the pages are saved as ah_<case>.png; TEXT_ART_ROOT = an art root laid out like
+ * the app's. The checks run always.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
+class TextInputShotsTest {
+    private val out: File? = System.getenv("TEXT_SHOTS_DIR")?.let { File(it) }
+    private val app get() = RuntimeEnvironment.getApplication()
+    private val W = 1240
+    private val H = 1080 - Strip.HEIGHT
+
+    private fun art() {
+        System.getenv("TEXT_ART_ROOT")?.let { root ->
+            ArtHarvest::class.java.getDeclaredField("rootDir").apply { isAccessible = true }.set(null, File(root))
+            UiKit.root = UiKit.root }                // the kit's pictures read again from that root (another test may have drawn without it)
+        Settings.init(app)
+        VoiceUi.micForTest(true)
+        Voice.inFight = { false }
+        Tr.init(app)
+    }
+
+    private fun lay(v: View, w: Int, h: Int) {
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+        v.layout(0, 0, w, h)
+    }
+
+    private fun settle(ms: Long = 300) { for (i in 0 until (ms / 16).toInt()) { ShadowSystemClock.advanceBy(Duration.ofMillis(16)); ShadowLooper.idleMainLooper() } }
+
+    private fun shot(name: String, v: View) {
+        val d = out ?: return
+        d.mkdirs()
+        val bm = Bitmap.createBitmap(W, 1080, Bitmap.Config.ARGB_8888)
+        val strip = Strip(app) { }.apply { this.active = Room.HOME }
+        for (pass in 0..1) {
+            val c = Canvas(bm); c.drawColor(Theme.ink)
+            v.draw(c)
+            lay(strip, W, Strip.HEIGHT)
+            c.save(); c.translate(0f, H.toFloat()); strip.draw(c); c.restore()
+            if (pass == 0) { ShadowLooper.idleMainLooper(); Thread.sleep(120); ShadowLooper.idleMainLooper() }
+        }
+        File(d, "$name.png").outputStream().use { bm.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> field(o: Any, name: String): T = o.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(o) as T
+
+    private fun gameNow(): Long = InteractView::class.java.getDeclaredMethod("gameNow").apply { isAccessible = true }.invoke(InteractView(app)) as Long
+
+    private fun ahDoc(cur: String?, kbd: JSONObject? = null, text: String = ""): JSONObject {
+        val act = JSONObject().put("browse", 3).put("owned", 4).put("back", 5).put("buy", 6).put("less", 7).put("more", 8).put("sell", 9)
+            .put("list", 10).put("reset", 11).put("search", 12).put("edit_text", 13).put("filters_on", 14).put("filters_off", 15).put("favs", 16)
+        val results = JSONArray()
+        val names = listOf("Copper Ore", "Copper Bar", "Copper Shortsword", "Runed Copper Belt", "Copper Chain Vest", "Copper Bracers")
+        for ((k, n) in names.withIndex()) results.put(JSONObject().put("i", k + 1).put("id", 2770 + k).put("name", n).put("price", 85L * (k + 1))
+            .put("count", 20 - k).put("q", if (k >= 2) 2 else 1).put("slot", k))
+        val cats = JSONArray()
+        for ((k, n) in listOf("Weapons", "Armor", "Containers", "Consumables", "Trade Goods", "Recipes", "Gems").withIndex())
+            cats.put(JSONObject().put("i", "${k + 1}").put("name", n).put("lv", 0).put("slot", 20 + k))
+        val au = JSONObject().put("tab", "browse").put("money", 5_000_000L).put("act", act).put("results", results).put("cats", cats).put("qty", 1)
+            .put("search", JSONObject().put("text", text).put("min", "").put("max", "").put("groups", JSONArray()))
+        val nav = JSONObject().put("on", cur != null).put("n", 1).apply { if (cur != null) put("cur", cur) }
+        val d = JSONObject().put("type", "interact").put("iv", "i182").put("auction", au).put("mode", true)
+            .put("_gt", gameNow()).put("nav", nav).put("pad", JSONObject())
+        if (kbd != null) d.put("kbd", kbd)
+        return d
+    }
+
+    private fun rig(): Triple<FrameLayout, InteractView, ChatKeyboard> {
+        art()
+        val holder = FrameLayout(app)
+        val v = InteractView(app).apply { dryRun = true }
+        val kb = ChatKeyboard(app, swap = false, voice = true).apply { visibility = View.GONE; accents = true }
+        v.keyboard = kb
+        holder.addView(v, FrameLayout.LayoutParams(W, H))
+        holder.addView(kb, FrameLayout.LayoutParams(W, FrameLayout.LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM))
+        return Triple(holder, v, kb)
+    }
+
+    private fun page(v: InteractView, kb: ChatKeyboard) = object : View(app) {
+        override fun draw(c: Canvas) {
+            v.visibility = View.VISIBLE
+            v.draw(c)
+            if (kb.visibility == View.VISIBLE) {
+                c.save(); c.translate(0f, kb.top.toFloat()); c.clipRect(0f, 0f, kb.width.toFloat(), kb.height.toFloat()); kb.draw(c); c.restore()
+            }
+        }
+    }
+
+    private fun refresh(holder: FrameLayout, v: InteractView) { v.visibility = View.VISIBLE; lay(holder, W, H); settle(); lay(holder, W, H) }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun hits(v: InteractView): List<Pair<android.graphics.RectF, String>> = field(v, "hits")
+
+    /** i183 (the user: "we whould move the search bar in the AH to be above the reset"): the box stands straight over Reset */
+    @Test fun ahSearchBoxIsAboveReset() {
+        val (holder, v, _) = rig()
+        v.update(ahDoc("ahreset"), true)
+        refresh(holder, v)
+        v.draw(Canvas(Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)))
+        val box = hits(v).last { it.second == "act:ahedit text|13" }.first
+        val reset = hits(v).last { it.second == "act:ahreset|11" }.first
+        val search = hits(v).last { it.second == "act:ahsearch|12" }.first
+        assertTrue("the box is over Reset: $box / $reset", box.bottom <= reset.top && box.left <= reset.centerX() && box.right > reset.right)
+        assertTrue("Search on the same row as the box", search.centerY() == box.centerY() || kotlin.math.abs(search.centerY() - box.centerY()) < 4f)
+        val firstRes = hits(v).first { it.second == "do:ahres 1" }.first
+        assertTrue("the results start under the bar", firstRes.top > box.bottom)
+    }
+
+    /** the Buy tab: the search bar and Reset, the cursor on Reset; then the search box open again on its last words */
+    @Test fun ahSearchBarShots() {
+        val (holder, v, kb) = rig()
+        val pg = page(v, kb)
+        v.update(ahDoc("ahreset", text = "copper"), true)
+        refresh(holder, v)
+        shot("ah_1_search_bar", pg)
+        v.update(ahDoc("ahedit text", JSONObject().put("name", "ahtext").put("text", "copper").put("max", 63).put("off", 30), text = "copper"), true)
+        refresh(holder, v)
+        assertEquals(View.VISIBLE, kb.visibility)
+        shot("ah_2_search_reopened", pg)
+    }
+}
