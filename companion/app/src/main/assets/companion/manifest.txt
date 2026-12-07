@@ -1,6 +1,6 @@
 set 478
 0faf6c8ef8ed722281251749917003f8  WowCompanion/ActionBar.lua
-663b3439cff1d4b20acea01f4038886e  WowCompanion/Bags.lua
+57efbff22bc103308ddada820584b94a  WowCompanion/Bags.lua
 21afacd84c935ce467f76c376be823dc  WowCompanion/Chat.lua
 922cc518a3522afacf7f7387a47dd4c2  WowCompanion/Coords.lua
 104b6f9a430e8a0690f84a2bc04654e1  WowCompanion/Core.lua
@@ -42,7 +42,7 @@ c82956aaf4a79ea2d979decd39f468b3  WowCompanionGroupFinder/GroupFinder.lua
 9b365328be75fa1323ad4988ba166f88  WowCompanionHub/Hub.lua
 9c6e3765ebd5925145267628aebd418e  WowCompanionHub/WowCompanionHub.toc
 742a222e25e480a9250f0876278c9b9f  WowCompanionInteract/Dialogs.lua
-603b783b6a5e13ca1644edfca2261f9d  WowCompanionInteract/Interact.lua
+25ed817298ac9196a93beb68a61e9dd4  WowCompanionInteract/Interact.lua
 0f1e944537b9e9e290cd81090b7f2032  WowCompanionInteract/WowCompanionInteract.toc
 930c40895f22c14866ccc2aca86dc468  WowCompanionProfessions/Professions.lua
 9c25a591967035878fd92ac5ec54ba05  WowCompanionProfessions/WowCompanionProfessions.toc

@@ -266,7 +266,7 @@ check("bags-open1 (wk-containers; the user, 2026-11-16: \"opening containers fro
 check(int((re.search(r'local IV = "i(\d+)"', ISRC) or re.search('i(0)', 'i0')).group(1)) >= 161
       and "opening containers from my bags is a little cluncky" in ISRC,
       "Interact.lua is i161 or later with the user's words")
-check(re.search(r'version = 21,', ISRC) is not None, "the capture says version 21")
+check(re.search(r'version = (2[1-9]),', ISRC) is not None, "the capture says version 21 or later (v22: i181's own loot pass)")
 m = re.search(r'if event == "PLAYER_REGEN_DISABLED" then(.*?)local who = G\.holder', ISRC, re.S)
 check(m is not None and 'N.lootUnderDrop("npc")' in m.group(1), "a fight's start lets a suspended room go before anything else")
 m = re.search(r'function N\.release\(why, who\)(.*?)\n    N\.unhide\(\)', ISRC, re.S)

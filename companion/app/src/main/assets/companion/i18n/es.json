@@ -2630,6 +2630,7 @@
 "Update failed: Blizzard's patch server returned no build": "Actualización fallida: el servidor de parches de Blizzard no devolvió ninguna versión"
 },
 "templates": {
+"Loot + %s": "Botín + %s",
 "Smart Graphics %s fps / %s %": "Smart Graphics %s fps / %s %",
 "On for %s days: restart the device before playing": "Encendido hace %s días: reinicia el dispositivo antes de jugar",
 "%s min": "%s min",

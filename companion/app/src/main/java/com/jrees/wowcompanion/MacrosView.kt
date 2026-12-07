@@ -1155,11 +1155,14 @@ class MacrosView(c: Context) : FrameLayout(c), BLeadsHome {
             val side = 400f
             var w = side
             var th = tall(w)
+            // feat/disenchant-rework (the user, 2026-12-06: "in general the tooltips should be offset like this so they aren't covering the
+            // super nearby stuff"): beside the cell it stands down and right of it by TipPlace's offset (the mirror on the left)
+            val off = 12f + box.width() * TipPlace.DX
             val at: Pair<Float, Float> = when {
-                box.right + 12f + side <= room.right - 8f ->
-                    (box.right + 12f) to box.top.coerceAtMost(room.bottom - 8f - th).coerceAtLeast(room.top + 8f)
-                box.left - 12f - side >= room.left + 8f ->
-                    (box.left - 12f - side) to box.top.coerceAtMost(room.bottom - 8f - th).coerceAtLeast(room.top + 8f)
+                box.right + off + side <= room.right - 8f ->
+                    (box.right + off) to TipPlace.y(box, th, room.top + 8f, room.bottom - 8f)
+                box.left - off - side >= room.left + 8f ->
+                    (box.left - off - side) to TipPlace.y(box, th, room.top + 8f, room.bottom - 8f)
                 else -> {
                     w = box.width().coerceAtMost(room.width() - 16f)
                     th = tall(w)

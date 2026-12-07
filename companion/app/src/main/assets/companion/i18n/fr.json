@@ -2607,6 +2607,7 @@
 "Update failed: Blizzard's patch server returned no build": "Échec de la mise à jour : le serveur de correctifs de Blizzard n'a renvoyé aucune version"
 },
 "templates": {
+"Loot + %s": "Butin + %s",
 "Smart Graphics %s fps / %s %": "Smart Graphics %s fps / %s %",
 "On for %s days: restart the device before playing": "Allumé depuis %s jours : redémarrez l'appareil avant de jouer",
 "%s min": "%s min",

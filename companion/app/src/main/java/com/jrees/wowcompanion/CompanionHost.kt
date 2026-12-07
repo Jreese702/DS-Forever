@@ -683,7 +683,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // tracking band - Bags' Use, Character's Enchant / kit pick / Feed Pet, the Spellbook, Macros, every room the same
         strip.castBand = object : Strip.CastBand {
             // the 1535 polish: single screen mode's top cast bar (ActionBar nbar25) has every cast - the row never draws a second one
-            override fun state(): Int = if (castView.ownCastBarShown() || single != null) RoomCast.NONE else castView.roomCastState()
+            // bags-de2 (the user, 2026-12-06: "the disenchant cast bar already is there, using the XP bar for disenchanting as well is
+            // reduntant"): the Bags room's Disenchant grid paints Home's bar in its own foot - the rooms' bar draws none then
+            override fun state(): Int = if (castView.ownCastBarShown() || single != null || bagsOwnCast()) RoomCast.NONE else castView.roomCastState()
             override fun draw(c: android.graphics.Canvas, bar: android.graphics.RectF, nameL: Float, nameR: Float): Long =
                 castView.drawRoomCast(c, bar, nameL, nameR)
         }
@@ -4781,6 +4783,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     }
     /** issue #231: the log reader's and the shadow's Logs state in one line (main thread) */
     private fun readerDetail(): String? = runCatching { listOfNotNull(tail?.diag(), NativeLogin.shadowLogsLine(), NativeLogin.shadowIfaceLine()).joinToString("; ") }.getOrNull()
+    /** bags-de2: the Bags room on screen shows the Disenchant grid, its own cast bar in its foot (the rooms' bar draws none) */
+    private fun bagsOwnCast(): Boolean = room == Room.BAGS && ::bagsView.isInitialized && bagsView.drawsOwnCastBar()
+
     /**
      * The game's bag button handed the controller to Bags: show that room. Bags letting go while its room shows ends it as every room
      * ends: HOME (USER RULING 2026-09-28 23:12, B goes Home everywhere; 2026-10-01 "the EXACT same for all rooms" - no more going back

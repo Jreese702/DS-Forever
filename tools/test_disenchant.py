@@ -27,7 +27,7 @@ import sys
 from lupa import lua51
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = open(os.path.join(ROOT, 'companion', 'app', 'src', 'main', 'assets', 'companion', 'addons', 'WowCompanion', 'Bags.lua'),
+SRC = open(os.path.join(os.environ.get('DE_SRC_ROOT') or ROOT, 'companion', 'app', 'src', 'main', 'assets', 'companion', 'addons', 'WowCompanion', 'Bags.lua'),
            encoding='utf-8').read()
 passes = fails = 0
 
@@ -497,13 +497,160 @@ check(L.eval('WowCompanion._kit.txt(WowCompanion.S(function() return nil end))')
       and L.eval('WowCompanion._kit.txt(WowCompanion.S(function() error("x") end))') is None
       and L.eval('WowCompanion._kit.txt("Disenchant")') == 'Disenchant', "KIT.txt: S's sentinels are no text, a real word is")
 
+
+# ================================================================ bags-de2 (feat/disenchant-rework; the user, 2026-12-06: "make it only take up the
+# left half, and the loot pop up on the right. so that its not flashing through a ton of screens. also low key making it work so that I can
+# hold a to continue looting and disenchanting everything"). One hardware press per protected cast: a held A takes the loot (no protected
+# call), never a second disenchant; A on our loot = take it all, then THIS press's one disenchant when the window has closed.
+L.execute('''WowCompanion.capture.version = 22
+POPPED = {}
+WowCompanion.capture.lootPop = function(id) POPPED[#POPPED + 1] = id; return true end
+for s = 1, 8 do BAG[2] = BAG[2] or {}; BAG[2][s] = 7100 + s; ITEM[7100 + s] = { 4, "INVTYPE_FEET", 2 } end
+SLOTS[2] = 8; WowCompanion._bagsLayout = { { bag = 2, slots = 8 } }
+LOOTS, LOOTED, FULL, SLOW = {}, {}, false, false
+GetNumLootItems = function() return #LOOTS end
+GetLootSlotInfo = function(i) local l = LOOTS[i]; if l and not l.taken then return l[1], l[2], l[3], nil, l[4], false end end
+LootSlot = function(i)
+    LOOTED[#LOOTED + 1] = i
+    if FULL or not LOOTS[i] then return end
+    LOOTS[i].taken = true
+    for _, l in ipairs(LOOTS) do if not l.taken then return end end
+    if SLOW then return end                    -- the window closes late (the test's LOOT_CLOSED)
+    WowCompanion._de.event("LOOT_CLOSED")
+end
+function NEWLOOT() LOOTS = { { 132871, "Strange Dust", 3, 1 }, { 132874, "Lesser Magic Essence", 1, 2 } }; LOOTED = {} end
+''')
+L.execute('TARGETING, SCT, TSID, CASTING, COMBAT = false, false, nil, nil, false; NOW = NOW + 30')
+touch(29); touch(27); L.eval('WowCompanion._bagsShutTap')(9)
+check(doc().mode == 'bulk' and len(rows(doc())) == 8, "[de2] the grid over 8 boots", (doc().mode, rows(doc())))
+check(L.eval('WowCompanion._de.COLS') == 5, "[de2] the grid is 5 to a row (the left half)", L.eval('WowCompanion._de.COLS'))
+touch(38)
+check(doc().bulk.sel == 6, "[de2] down from the 1st item: the 6th (5 to a row, as the app draws it)", doc().bulk.sel)
+touch(37); touch(35)
+check(doc().bulk.sel == 2, "[de2] up then right: the 2nd", doc().bulk.sel)
+touch(34)
+both = L.eval('SPEC.both')
+check(both is not None and 'PAD1' in list(both.values()), "[de2] the take asks for A's two edges (capture `both`)", both and list(both.values()))
+press = L.eval('function(k, d) SPEC.press(k, d) end')
+L.execute("""USES = 0
+local fire0 = WowCompanion._de.fire
+WowCompanion._de.fire = function(...) local t0 = WowCompanion._de.tap; fire0(...); if WowCompanion._de.tap ~= t0 then USES = USES + 1 end end""")
+useq = lambda: L.eval('USES')      # the disenchants asked (each a new secure tap request)
+# our disenchant runs to its end (the tap of an earlier press when none is on its way: the test's own, never counted as a request)
+cast_ok = L.eval('''function()
+    local DE = WowCompanion._de
+    if not DE.tap or DE.tap.ended or NOW - DE.tap.at > 2 then DE.tap = { b = 2, s = 8, id = 7108, at = NOW } end
+    DE.event("UNIT_SPELLCAST_START", "player", "g", 13262); DE.event("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 13262)
+end''')
+# A acts on its PRESS in the grid
+s0 = useq()
+press('PAD1', True)
+check(useq() == s0 + 1 and doc().note == 'de-go', "[de2] A's press in the grid: ONE disenchant asked at once", (useq() - s0, doc().note))
+press('PAD1', True)
+check(useq() == s0 + 1, "[de2] a second press edge with no release between: nothing more", useq() - s0)
+check(doc().bulk.held is True, "[de2] the document says A is held", doc().bulk.held)
+# held through the cast: the cast ends, OUR loot opens -> taken, no cast
+cast_ok()
+lp = L.eval('SPEC.lootPass')
+check(lp() == 'own', "[de2] OUR disenchant's loot: lootPass answers 'own' (Interact v22: no pop-up, the grid's right half)", lp())
+L.execute('NEWLOOT()')
+ev('LOOT_OPENED', False)
+d = doc()
+check(d.bulk.lw is not None and len(d.bulk.lw['items']) == 2 and d.bulk.lw.own is True and d.bulk.lw['items'][1].n == 'Strange Dust'
+      and d.bulk.lw['items'][1].c == 3, "[de2] the doc lists OUR loot window (icon, name, count), kept as our own", d.bulk.lw)
+L.execute('RUN_TIMERS()')
+check(list(L.eval('LOOTED').values()) == [1, 2], "[de2] A still held when our loot came: every slot taken", list(L.eval('LOOTED').values()))
+check(useq() == s0 + 1 and doc().bulk.loot is None and doc().bulk.lw is None, "[de2] ... and NO second disenchant from the held A", useq() - s0)
+for _ in range(5):
+    L.execute('NOW = NOW + 2; RUN_TIMERS()')
+check(useq() == s0 + 1, "[de2] A held on and on: still one disenchant (one hardware press per protected cast)", useq() - s0)
+press('PAD1', False)
+check(useq() == s0 + 1 and doc().bulk.held is None, "[de2] the release: nothing (the grid's A was its press)", useq() - s0)
+# A NOT held when the loot comes: the loot shows in the right half and waits
+L.execute('NOW = NOW + 5')
+cast_ok()
+L.execute('NEWLOOT()'); ev('LOOT_OPENED', False); L.execute('RUN_TIMERS()')
+check(list(L.eval('LOOTED').values()) == [] and doc().bulk.lw is not None, "[de2] A not held: the loot waits in the right half", list(L.eval('LOOTED').values()))
+s1 = useq()
+press('PAD1', True)
+check(useq() == s1 and doc().note == 'de-lootall-next' and doc().bulk.nxt is True,
+      "[de2] A on our loot: the loot taken first, the disenchant waits for the window to close", (useq() - s1, doc().note))
+L.execute('RUN_TIMERS()')
+check(list(L.eval('LOOTED').values()) == [1, 2], "[de2] ... every slot", list(L.eval('LOOTED').values()))
+check(useq() == s1 + 1 and doc().note == 'de-go' and doc().bulk.nxt is None,
+      "[de2] the window closed: THIS press's one disenchant, on the cursor's item", (useq() - s1, doc().note))
+press('PAD1', False)
+ev('LOOT_CLOSED'); L.execute('RUN_TIMERS()')
+check(useq() == s1 + 1, "[de2] another LOOT_CLOSED: nothing more", useq() - s1)
+# a press whose loot closes too late: no cast
+L.execute('NOW = NOW + 5'); cast_ok(); L.execute('NEWLOOT(); SLOW = true; POPPED = {}'); ev('LOOT_OPENED', False)
+s2 = useq()
+press('PAD1', True); press('PAD1', False)
+L.execute('RUN_TIMERS()')
+check(list(L.eval('LOOTED').values()) == [1, 2] and list(L.eval('POPPED').values()) == [] and doc().bulk.nxt is True,
+      "[de2] every slot taken, the window still closing: no pop-up, the press's disenchant waits", (list(L.eval('POPPED').values()), doc().bulk.nxt))
+L.execute('NOW = NOW + 4')
+ev('LOOT_CLOSED'); L.execute('RUN_TIMERS(); SLOW = false')
+check(useq() == s2, "[de2] the window closed after QUEUE_S: the press's disenchant is dropped", useq() - s2)
+# bags full: the ordinary pop-up (Make Space), never stuck dimmed
+L.execute('NOW = NOW + 5'); cast_ok(); L.execute('NEWLOOT(); FULL = true; POPPED = {}')
+check(lp() == 'own', "[de2] (our loot again)", lp())
+ev('LOOT_OPENED', False)
+s3 = useq()
+press('PAD1', True); press('PAD1', False)
+L.execute('RUN_TIMERS()')
+check(list(L.eval('POPPED').values()) == ['bags'] and doc().note == 'de-pop-full' and useq() == s3,
+      "[de2] the bags full (the slots stay): our loot window to the ordinary pop-up (capture.lootPop), no disenchant", (list(L.eval('POPPED').values()), doc().note))
+check(lp() is True, "[de2] a window handed to the pop-up is never kept as our own again (lootPass true, not 'own')", lp())
+ev('LOOT_CLOSED'); L.execute('FULL = false')
+# the inventory-full error while taking: at once
+L.execute('NOW = NOW + 5'); cast_ok(); L.execute('NEWLOOT(); FULL = true; POPPED = {}; ERR_INV_FULL = "Inventory is full."')
+lp(); ev('LOOT_OPENED', False)
+L.execute('WowCompanion._de.takeAll(false)')
+ev('UI_ERROR_MESSAGE', 3, 'Inventory is full.')
+check(list(L.eval('POPPED').values()) == ['bags'], "[de2] 'Inventory is full.' while taking: the pop-up at once", list(L.eval('POPPED').values()))
+ev('LOOT_CLOSED'); L.execute('FULL = false')
+# the grid closed with our loot open: the pop-up has it (never left dimmed)
+L.execute('NOW = NOW + 5'); cast_ok(); L.execute('NEWLOOT(); POPPED = {}')
+lp(); ev('LOOT_OPENED', False)
+touch(33)
+check(list(L.eval('POPPED').values()) == ['bags'] and doc().mode != 'bulk', "[de2] B closes the grid: our loot window goes to the pop-up first",
+      (list(L.eval('POPPED').values()), doc().mode))
+ev('LOOT_CLOSED')
+# other modes keep A on its RELEASE
+d = doc()
+if d.mode == 'grid' and d.on:
+    press('PAD1', True)
+    n1 = doc().note
+    press('PAD1', False)
+    check(n1 != 'picked' and doc().note in ('picked', 'empty'), "[de2] the Bags grid: A still acts on its release, never its press", (n1, doc().note))
+    if doc().note == 'picked':
+        touch(33)                                                  # (B: the pick put back)
+# not our loot (a corpse's, the cast long ago): never 'own', A refused as before
+L.execute('NOW = NOW + 30')
+touch(27); L.eval('WowCompanion._bagsShutTap')(9)
+check(lp() is True, "[de2] no disenchant of ours just now: lootPass true (an auto loot only), never 'own'", lp())
+L.execute('NEWLOOT()'); ev('LOOT_OPENED', False); doc()
+press('PAD1', True); press('PAD1', False); L.execute('RUN_TIMERS()')
+check(list(L.eval('LOOTED').values()) == [] and doc().note in ('de-loot',), "[de2] someone else's loot window: A takes nothing, refused ('loot')",
+      (list(L.eval('LOOTED').values()), doc().note))
+ev('LOOT_CLOSED')
+L.execute('WowCompanion.capture.version = 21; WowCompanion.capture.lootPop = nil; NOW = NOW + 5')
+cast_ok()
+check(lp() is True, "[de2] an older Interact (capture v21): lootPass true as before (the pop-up path)", lp())
+L.execute('NOW = NOW + 30')
+
 # ---------------------------------------------------------------- no trace
 de_code = SRC[SRC.index('-- ---------------------------------------------------------------- bags-de1: THE DISENCHANT GRID'):
               SRC.index('-- ---------------------------------------------------------------- THE ROOM\'S TOP STRIP')]
 code = '\n'.join(re.sub(r'--.*$', '', ln) for ln in de_code.splitlines())
 check(not any(w in code for w in ('SetBinding', 'CreateMacro', 'SetCVar', 'SpellStopTargeting(', 'SpellStopCasting(', 'CloseLoot(',
-                                  'LootSlot(', 'CastSpell', 'UseContainerItem', 'PickupContainerItem')),
-      "no trace: no binding, macro, CVar, no protected stop / loot / cast / use call from the grid's own code")
+                                  'CastSpell', 'UseContainerItem', 'PickupContainerItem', 'GetText(', 'GetRegions(')),
+      "no trace: no binding, macro, CVar, no protected stop / cast / use call, no screen reading from the grid's own code")
+# bags-de2: LootSlot is no protected call (the game's own Auto Loot, Interact's Loot All); it is ONLY in the grid's take-it-all
+check(code.count('LootSlot(') == 1 and 'function DE.takeAll' in de_code
+      and 'LootSlot(' in de_code[de_code.index('function DE.takeAll'):de_code.index('function DE.pop')],
+      "bags-de2: one LootSlot call, inside DE.takeAll only", code.count('LootSlot('))
 ALL = '\n'.join(re.sub(r'--.*$', '', ln) for ln in SRC.splitlines())
 check('SpellStopTargeting(' not in ALL and 'SpellStopCasting(' not in ALL, "Bags.lua never calls SpellStopTargeting / SpellStopCasting")
 
