@@ -212,6 +212,7 @@ class HomeView(
         setWillNotDraw(false)
         for ((_, v) in views) { addView(v); v.visibility = View.GONE }
         for (st in strips) st.onEdit = { a -> castEdit(st, a) }            // cb20: the bar's own edits (+ and hold to move)
+        for (st in strips) st.editHand = castEditHand                       // cb21: the hold opens the full-screen edit
         castStrip.sibling = { castStrip2.takeIf { castStrip.splitHalf != 0 } }; castStrip2.sibling = { castStrip.takeIf { it.splitHalf != 0 } }
         addView(partyMenu); partyMenu.visibility = View.GONE; partyMenu.translationZ = PARTY_MENU_Z
         addView(targetMenu); targetMenu.visibility = View.GONE; targetMenu.translationZ = PARTY_MENU_Z
@@ -2695,6 +2696,51 @@ class HomeView(
             else -> {}
         }
     }
+    /**
+     * cb21 THE BAR'S FULL-SCREEN EDIT (the user, 2026-12-07: "I think we should have the whole bar slide to full screen mode so that all of
+     * the slots can be seen"; [CastBarEditView]): the bar's 0.5 s hold on a set slot opens it over the whole page, sliding out from the
+     * bar's box and slots as laid now, the finger handed over (its drag and drop are the page's). Not in a fight, not while Home's own
+     * edit mode is up, not for a bar lent to single screen mode's corner (the old lift in the bar stays there). A fight shuts it at once
+     * ([castStripGate]), nothing half sent; its drops and its + go through [castEdit] as the bar's always did.
+     */
+    private val castEditor: CastBarEditView by lazy { CastBarEditView(context).also { v ->
+        v.onAct = { a -> castEdit(castStrip, a) }
+        v.onClosed = { for (st in strips) st.invalidate() }
+    } }
+    init { addView(castEditor); castEditor.translationZ = EDIT_Z + 4f }
+    /** cb21: the full-screen edit is on screen (tests) */
+    fun castEditOpen(): Boolean = castEditor.isOpen
+    /** cb21: the page itself (off-device renders) */
+    fun castEditPage(): CastBarEditView = castEditor
+    private val castEditHand = object : CastStripView.EditHand {
+        override fun start(from: CastStripView, slot: Int, rawX: Float, rawY: Float): Boolean {
+            if (fightShown() || edit != null || docked(from) || !isShown || castEditor.width <= 0) return false
+            val me = IntArray(2); castEditor.getLocationOnScreen(me)
+            val o = IntArray(2)
+            val laid = strips.filter { it.visibility == View.VISIBLE && it.width > 0 && !docked(it) }
+            val boxes = arrayOfNulls<RectF>(CastStripModel.SLOTS)
+            var whole: RectF? = null
+            for (st in laid) {
+                st.getLocationOnScreen(o)
+                val dx = (o[0] - me[0]).toFloat(); val dy = (o[1] - me[1]).toFloat()
+                val r = RectF(dx, dy, dx + st.width, dy + st.height)
+                whole = whole?.apply { union(r) } ?: r
+                for (i in st.slotsInView()) if (boxes[i] == null) boxes[i] = st.slotRect(i).apply { offset(dx, dy) }
+            }
+            for (st in strips) if (st !== from) st.disarm()
+            castEditor.open(whole ?: return false, boxes.toList(), slot, rawX - me[0], rawY - me[1])
+            Log.i(TAG, "cast bar: edit page open (slot ${slot + 1} held)")
+            return true
+        }
+        override fun move(rawX: Float, rawY: Float) {
+            val me = IntArray(2); castEditor.getLocationOnScreen(me); castEditor.fingerMove(rawX - me[0], rawY - me[1])
+        }
+        override fun up(rawX: Float, rawY: Float) {
+            val me = IntArray(2); castEditor.getLocationOnScreen(me); castEditor.fingerUp(rawX - me[0], rawY - me[1])
+        }
+        override fun cancel() = castEditor.fingerCancel()
+    }
+
     /** cb20: the short hint over the bar that asked ([CastBarArrange.HINT_MS]); the strip itself writes no words */
     private var hintText: String? = null
     private var hintAt = 0L
@@ -2731,6 +2777,7 @@ class HomeView(
     /** every `castbar` document (the host keeps [CastStripModel.Live]): the slots, and the page again when the strip comes or goes */
     fun onCastBar(b: CastStripModel.Bar) {
         for (st in strips) st.update(b)
+        castEditor.update(b)                                                 // cb21: the edit page's slots (the add-on's lockdown shuts it)
         castStripRelay()
     }
 
@@ -2757,6 +2804,7 @@ class HomeView(
 
     /** the bar's touch gate for Home's fight now (no re-lay: [apply] calls this before it lays the page) */
     private fun castStripGate() {
+        if (fightShown() && castEditor.isOpen) castEditor.fightClose()      // cb21: a fight shuts the edit page at once, nothing half sent
         // the vision's corner clusters (lent): the player's In combat setting itself (the user's pick: "Follow the setting")
         if (SingleVision.on && docked(castStrip)) { val h = dockCastHidden(); for (st in strips) st.fight(HomeSettings.castBarCombat, fightShown(), castPartyKeep(), h); return }
         val h = castHiddenNow(); for (st in strips) st.fight(castCombatNow(), fightShown(), castPartyKeep(), h)
@@ -3365,6 +3413,8 @@ class HomeView(
         }
         editView.measure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(wSpec), MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(frameOf(hSpec), MeasureSpec.EXACTLY))
+        castEditor.measure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(wSpec), MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(frameOf(hSpec), MeasureSpec.EXACTLY))
     }
 
     /**
@@ -3422,6 +3472,7 @@ class HomeView(
         breathBar.layout(0, 0, r - l, b - t - bottomInset)              // hub81: the whole page (it draws under the cast line itself)
         auraSheet.place(r - l, b - t - bottomInset)                      // AURA SHEET: over the page, under the band
         editView.layout(0, 0, r - l, b - t - bottomInset)
+        castEditor.layout(0, 0, r - l, b - t - bottomInset)                  // cb21: the bar's edit page, the whole page
         editDecor()
         if (motion.on) editKick()                                         // Home laid again (back on screen): the edit motion goes on
     }
@@ -5200,6 +5251,10 @@ class HomeView(
             if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) { holdTakes = false; holdSwallow = false }
             return true
         }
+        if (castEditor.isOpen) return super.dispatchTouchEvent(e)          // cb21: the bar's edit page takes every touch (no Home hold)
+        // cb21: a touch on Home off the bar takes a shown + away (its first tap's)
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) for (st in strips)
+            if (st.armed >= 0 && !(st.visibility == View.VISIBLE && e.x >= st.left && e.x < st.right && e.y >= st.top && e.y < st.bottom)) st.disarm()
         if (edit == null) holdWatch(e)
         // HOLD TO EDIT HOME: a hold armed where no child takes the finger (an empty meter, the party list's box between its plates):
         // Home keeps the gesture, so its lift or its move still ends the hold
@@ -5584,6 +5639,7 @@ class HomeView(
         if (typeWanted) { barsDown = false; return false }
         // P2: edit mode's chrome (the top child) takes every touch: no touch-cast, no chat / map / bar taps while editing
         if (editLive()) { barsDown = false; return false }
+        if (castEditor.isOpen) { barsDown = false; return false }           // cb21: the bar's edit page (the top child) takes it all
         // hold to talk's pop-up: a finger on it is its own (a tab picks that chat); nothing under it acts
         if (e.actionMasked == MotionEvent.ACTION_DOWN) talkSwallow = castView.talkPanelTouch(e.x, e.y)
         if (talkSwallow) { barsDown = false; return true }

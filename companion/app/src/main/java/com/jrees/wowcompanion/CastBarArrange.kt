@@ -17,6 +17,19 @@ package com.jrees.wowcompanion
  *    layer); a slot whose shown thing is another layer's is not lifted, and a + shows only where nothing at all is shown.
  *  - NOT IN A FIGHT: in a fight ([locked]: Home shows one, or the add-on's lockdown) a tap still casts; a + tap and a hold-and-drag do
  *    nothing but a short "Not in a fight" hint ([Act.Fight], [HINT_MS]).
+ *
+ * cb21 THE FULL-SCREEN EDIT (the user, 2026-12-07: "the touch to cast edit needs a bit of work, I think we should have the whole bar slide
+ * to full screen mode so that all of the slots can be seen. rather than sliding the skill around I want to be able to hold it whereever on
+ * the screen and drop it into a slot. (and add a trashcan somewhere that is clear that I can drop the skill there to remove it) if a
+ * skill gets dropped on top of another one then swap them. on the touch to add, I want the buttons to be blank and the + to appear after
+ * the first press and then the second press add the skill."):
+ *  - BLANK UNTIL TOUCHED: an empty slot draws nothing; the first tap shows its + ([Act.Arm]), a second tap on that slot opens the
+ *    chooser ([Act.Add]); a tap anywhere else takes the + away ([tap]'s `armed`).
+ *  - EDIT: the 0.5 s hold on a set slot slides the WHOLE bar out to a full-screen page ([EditLay]: every slot at once, a trash can,
+ *    Done), the held skill still under the finger; held anywhere on the screen it drops into a slot (empty: it moves there, set: the two
+ *    swap), onto the trash (it comes off the bar) or anywhere else (nothing changes) - [editTarget] / [editDrop]. The same codes as before
+ *    (Book b100), so the add-on is untouched. In edit a set slot is held again (or dragged at once) to move it; a tap never casts there.
+ *  - A FIGHT closes the page at once with the finger's drag dropped (nothing sent: an edit is only ever sent whole, at a drop).
  */
 object CastBarArrange {
     /** the hold that lifts a slot (the user's pick: "After about 0.5 s the slot lifts") */
@@ -46,6 +59,8 @@ object CastBarArrange {
         data class Cast(val i: Int) : Act()
         /** a + tap: the room's chooser for slot [i] */
         data class Add(val i: Int) : Act()
+        /** cb21: the first tap on a blank slot: its + shows (the next tap on it is [Add]) */
+        data class Arm(val i: Int) : Act()
         /** a lifted slot dropped on another: the two swap ([to] empty: a move) */
         data class Move(val from: Int, val to: Int) : Act()
         /** a lifted slot dropped off the bar: it comes off */
@@ -76,12 +91,91 @@ object CastBarArrange {
         return own.filled && !own.queued && CastStripModel.shownLayer(bar, i, fight, party) == null
     }
 
-    /** a tap on slot [i]: its cast when it has a cell (in a fight too), else a + tap: the chooser, or the hint in a fight */
-    fun tap(bar: CastStripModel.Bar?, i: Int, fight: Boolean, party: Boolean, locked: Boolean): Act = when {
+    /** a tap on slot [i]: its cast when it has a cell (in a fight too); on a blank slot (cb21) the first tap shows its + ([Act.Arm]),
+     *  the second on the slot whose + shows ([armed]) opens the chooser; the hint in a fight */
+    fun tap(bar: CastStripModel.Bar?, i: Int, fight: Boolean, party: Boolean, locked: Boolean, armed: Int = -1): Act = when {
         CastStripModel.tapCell(bar, i, fight, party) != null -> Act.Cast(i)
-        plus(bar, i, fight, party) -> if (locked) Act.Fight else Act.Add(i)
+        plus(bar, i, fight, party) -> if (locked) Act.Fight else if (armed == i) Act.Add(i) else Act.Arm(i)
         else -> Act.None
     }
+
+    /** cb21: the + shown after a tap: on [i] after [a] ([Act.Arm]); anything else takes it away (-1) */
+    fun armedAfter(a: Act): Int = (a as? Act.Arm)?.i ?: -1
+
+    // ---------------------------------------------------------------- cb21 THE FULL-SCREEN EDIT
+
+    /** cb21: the slide out / back (full speed: the page's own frames, never paced) */
+    const val SLIDE_MS = 280L
+    /** the drop's own targets on the edit page */
+    const val TRASH = -2
+    const val NOWHERE = -1
+    /** a finger moved this far on a set slot in edit lifts it at once (no second hold needed there) */
+    const val EDIT_LIFT_SLOP = 18f
+    const val EDIT_HINT = "Drag a skill to a slot"
+
+    /** cb21: THE EDIT PAGE's layout on a page [w] x [h] (Home's px): its title row, Done, the eight slots as two rows of four (big,
+     *  centred), the trash can under them */
+    object EditLay {
+        const val MARGIN = 20f
+        const val HEAD_H = 84f
+        const val SLOT_MAX = 196f
+        const val GAP = 44f
+        const val TRASH_W = 260f
+        const val TRASH_H = 150f
+        const val DONE_W = 210f
+        const val DONE_H = 70f
+        fun panel(w: Float, h: Float) = CastStripModel.Box(MARGIN, MARGIN, w - MARGIN, h - MARGIN)
+        fun done(w: Float, h: Float) = CastStripModel.Box(w - MARGIN - 18f - DONE_W, MARGIN + (HEAD_H - DONE_H) / 2f + 6f,
+            w - MARGIN - 18f, MARGIN + (HEAD_H + DONE_H) / 2f + 6f)
+        fun trash(w: Float, h: Float) = CastStripModel.Box(w / 2f - TRASH_W / 2f, h - MARGIN - 22f - TRASH_H, w / 2f + TRASH_W / 2f, h - MARGIN - 22f)
+        /** the slots' side: as big as fits (two rows between the title and the trash), at most [SLOT_MAX] */
+        fun side(w: Float, h: Float): Float {
+            val byW = (w - 2f * MARGIN - 80f - 3f * GAP) / 4f
+            val byH = (trash(w, h).t - (MARGIN + HEAD_H) - 3f * GAP) / 2f
+            return minOf(SLOT_MAX, byW, byH).coerceAtLeast(40f)
+        }
+        fun slot(i: Int, w: Float, h: Float): CastStripModel.Box {
+            val s = side(w, h)
+            val rowW = 4f * s + 3f * GAP
+            val top = MARGIN + HEAD_H; val bottom = trash(w, h).t
+            val y0 = top + ((bottom - top) - (2f * s + GAP)) / 2f
+            val x = w / 2f - rowW / 2f + (i % 4) * (s + GAP)
+            val y = y0 + (i / 4) * (s + GAP)
+            return CastStripModel.Box(x, y, x + s, y + s)
+        }
+    }
+
+    /** cb21: what lies under a finger at [x], [y] on the edit page: a slot (0-7; a little slack round each), [TRASH], or [NOWHERE] */
+    fun editTarget(x: Float, y: Float, w: Float, h: Float): Int {
+        val tr = EditLay.trash(w, h)
+        if (x >= tr.l - 16f && x <= tr.r + 16f && y >= tr.t - 16f && y <= tr.b + 16f) return TRASH
+        val slack = EditLay.GAP / 2f
+        for (i in 0 until CastStripModel.SLOTS) {
+            val b = EditLay.slot(i, w, h)
+            if (x >= b.l - slack && x <= b.r + slack && y >= b.t - slack && y <= b.b + slack) return i
+        }
+        return NOWHERE
+    }
+
+    /** cb21: a held skill [from] let go over [target]: a slot = the move (a swap when it holds something: the add-on's CB.move), the
+     *  trash = off the bar, anywhere else or its own slot = nothing */
+    fun editDrop(from: Int, target: Int): Act = when {
+        from !in 0 until CastStripModel.SLOTS -> Act.None
+        target == TRASH -> Act.Remove(from)
+        target in 0 until CastStripModel.SLOTS && target != from -> Act.Move(from, target)
+        else -> Act.None
+    }
+
+    /** cb21: the slide at [ms] since it began (0..1, eased; [opening] false runs it back) */
+    fun slide(ms: Long, opening: Boolean): Float {
+        val t = (ms.toFloat() / SLIDE_MS).coerceIn(0f, 1f)
+        val e = 1f - (1f - t) * (1f - t) * (1f - t)                       // ease out
+        return if (opening) e else 1f - e
+    }
+
+    /** cb21: a box between [a] (0) and [b] (1) */
+    fun lerp(a: CastStripModel.Box, b: CastStripModel.Box, k: Float) = CastStripModel.Box(a.l + (b.l - a.l) * k, a.t + (b.t - a.t) * k,
+        a.r + (b.r - a.r) * k, a.b + (b.b - a.b) * k)
 
     /** a lifted slot [from] let go over [to] (-1 = off the bar) */
     fun drop(from: Int, to: Int): Act = when {

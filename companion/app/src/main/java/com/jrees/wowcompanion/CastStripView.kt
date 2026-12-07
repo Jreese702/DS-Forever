@@ -37,6 +37,11 @@ import android.view.View
  * slot lifts it (a buzz): it follows the finger, the slot it would land on is outlined, off the bar it turns red; let go it swaps with
  * that slot or comes off the bar ([onEdit]), shown at once ([CastBarArrange.preview]) until the add-on's document has it. A split
  * half's drop on the other half lands there ([sibling]). In a fight a tap still casts; a + tap or a held drag asks only for the hint.
+ * cb21 (the user, 2026-12-07: "the whole bar slide to full screen mode ... on the touch to add, I want the buttons to be blank and the +
+ * to appear after the first press and then the second press add the skill"): an empty slot is BLANK; its first tap shows the + ([armed]),
+ * the second opens the chooser; a tap elsewhere (Home calls [disarm] for a touch off the bar) takes it away. The hold no longer drags
+ * inside the bar when Home lends an [editHand]: the bar's full-screen edit opens ([CastBarEditView]) with the finger handed over
+ * (its moves and its release go to the page). With no hand (the bar lent to single screen mode's corner) the old lift stays.
  */
 class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(context) {
 
@@ -61,6 +66,25 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
 
     /** cb20: the bar's own edits by touch (a + tap, a lifted slot's drop, the fight's hint); Home sends them ([CastBarArrange.cells]) */
     var onEdit: ((CastBarArrange.Act) -> Unit)? = null
+    /** cb21: the full-screen edit Home opens at the hold ([EditHand.start] false = not now: the old lift in the bar) */
+    interface EditHand {
+        /** slot [slot] held on [from] with the finger at [rawX], [rawY] (screen px): true = the page took it (and the finger with it) */
+        fun start(from: CastStripView, slot: Int, rawX: Float, rawY: Float): Boolean
+        fun move(rawX: Float, rawY: Float)
+        fun up(rawX: Float, rawY: Float)
+        fun cancel()
+    }
+    var editHand: EditHand? = null
+    /** the finger belongs to the edit page now (handed over at the hold) */
+    private var handed = false
+    private var lastRawX = 0f
+    private var lastRawY = 0f
+    /** cb21: the blank slot whose + shows (its first tap; -1 none) */
+    var armed = -1
+        private set
+    /** cb21: a touch on Home off the bar: the + goes away */
+    fun disarm() { if (armed >= 0) { armed = -1; invalidate() } }
+
     /** cb20: a split half's other half (a lifted slot dropped on it lands there, not off the bar) */
     var sibling: (() -> CastStripView?)? = null
     private val gesture = CastBarArrange.Gesture()
@@ -150,7 +174,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
     fun fight(mode: CastStripModel.Combat, fighting: Boolean, partyKeep: Boolean = false, hidden: Boolean? = null): Boolean {
         val fn = fighting && CastStripModel.showOf(mode)                  // cb14: Show in combat on and Home shows a fight
         fightRaw = fighting                                               // cb20: no edit in a fight
-        if (fighting && gesture.lifted) dropTouch()
+        if (fighting && (gesture.lifted || handed)) dropTouch()                 // cb21: the edit page's held skill too
         if (fn != fightNow) { fightNow = fn; invalidate() }
         if (partyKeep != partyNow) { partyNow = partyKeep; invalidate() }
         // cb15: Party mode on with Bar in Party mode on: the bar stays in fights (party heals reachable) whatever Show in combat says.
@@ -173,6 +197,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
         set(v) { if (field != v) { field = v; if (v) dropTouch() } }
 
     private fun dropTouch() {
+        if (handed) { handed = false; editHand?.cancel() }                       // cb21: the page's lifted skill goes back
         if (downAt >= 0 || moved || gesture.lifted) parent?.requestDisallowInterceptTouchEvent(false)
         downAt = -1; moved = false; caught = false; pressedUntil = 0L; flingAt = -1L
         holdAt.removeCallbacks(holdRun); gesture.cancel()                       // cb20: a lifted slot goes back (nothing sent)
@@ -220,6 +245,14 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
         val i = gesture.slot
         val can = CastBarArrange.liftable(bar, i, fightNow, partyNow) && !pendingOn()
         if (!gesture.hold(SystemClock.uptimeMillis(), can, locked())) return
+        // cb21: Home's full-screen edit takes the held skill and the finger (the bar draws no lift of its own then)
+        if (editHand?.start(this, i, lastRawX, lastRawY) == true) {
+            gesture.cancel(); handed = true; pressedUntil = 0L; armed = -1
+            parent?.requestDisallowInterceptTouchEvent(true)
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            invalidate()
+            return
+        }
         liftX = downLX; liftY = downLY; edgeT = SystemClock.uptimeMillis(); pressedUntil = 0L
         parent?.requestDisallowInterceptTouchEvent(true)
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -255,6 +288,9 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
 
     /** a `castcd` document: the whole state (a slot not in it has none) */
     fun onCd(m: Map<Int, PadMapModel.FaceCd>) { cds = m; cdAt = SystemClock.elapsedRealtime(); invalidate() }
+
+    /** cb21: the slots in view now (the edit page slides these out from where they lie) */
+    fun slotsInView(): List<Int> = if (gridOn) CastStripModel.gridSlots(splitHalf) else CastStripModel.inView(side, width.toFloat(), height.toFloat(), scroll)
 
     /** slot [i]'s box (0..7) in this view's px at the scroll now */
     fun slotRect(i: Int): RectF {
@@ -384,7 +420,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                 val look = feedback.look(i, now)
                 if (!look.idle && s?.filled == true) { castLook(c, r, iconBox, look, now); sweeping = true }
                 s?.countShown?.let { n -> UiKit.stackCount(c, r, n) }
-                if (i != lifted && CastBarArrange.plus(b, i, fightNow, partyNow)) plus(c, r, if (locked()) PLUS_DIM else 235)   // cb20: the +
+                if (i != lifted && i == armed && CastBarArrange.plus(b, i, fightNow, partyNow)) plus(c, r, if (locked()) PLUS_DIM else 235)   // cb21: the + after the first tap
                 // #471: a ranked spell's badge, top left (a count is bottom right)
                 SpellRanks.of(s?.rankId)?.let { rb ->
                     val inset = r.width() * 0.07f
@@ -582,6 +618,16 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
         // feat/radial-castbar: dropped for a radial, or still on its way back up from under the page after one ([takesTouch])
         if (!takesTouch) return false
         val w = width.toFloat()
+        lastRawX = ev.rawX; lastRawY = ev.rawY
+        if (handed) {                                                           // cb21: the edit page has this finger now
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_MOVE -> editHand?.move(ev.rawX, ev.rawY)
+                MotionEvent.ACTION_UP -> { handed = false; parent?.requestDisallowInterceptTouchEvent(false); editHand?.up(ev.rawX, ev.rawY) }
+                MotionEvent.ACTION_CANCEL -> { handed = false; parent?.requestDisallowInterceptTouchEvent(false); editHand?.cancel() }
+            }
+            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) { downAt = -1; moved = false; caught = false }
+            return true
+        }
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 caught = flinging
@@ -590,6 +636,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                 downAt = if (tabDown) -1 else if (gridOn) CastStripModel.gridAt(splitHalf, ev.x, ev.y - pageTab, w, height.toFloat() - pageTab) else CastStripModel.slotAt(side, ev.x, ev.y, w, height.toFloat(), scroll)
                 downX = ev.rawX; downY = ev.rawY; moved = false
                 downLX = ev.x; downLY = ev.y
+                if (downAt != armed) disarm()                                       // cb21: a touch off the + 's slot takes it away
                 sampleT.clear(); sampleX.clear(); sample(ev.eventTime, ev.rawX)
                 holdAt.removeCallbacks(holdRun); gesture.cancel()
                 if (!caught && downAt >= 0) {
@@ -654,8 +701,10 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                     val i = if (gridOn) CastStripModel.gridAt(splitHalf, ev.x, ev.y - pageTab, w, height.toFloat() - pageTab) else CastStripModel.slotAt(side, ev.x, ev.y, w, height.toFloat(), scroll)
                     // cb20: a set slot casts (in a fight too); an empty one's + opens the chooser (the hint in a fight); nothing while an
                     // edit sent at a drop waits for the add-on's document (the slots' cells are the old ones)
-                    val act = if (i >= 0 && i == downAt && i == pressed && !pendingOn()) CastBarArrange.tap(bar, i, fightNow, partyNow, locked())
+                    val act = if (i >= 0 && i == downAt && i == pressed && !pendingOn()) CastBarArrange.tap(bar, i, fightNow, partyNow, locked(), armed)
                         else CastBarArrange.Act.None
+                    armed = CastBarArrange.armedAfter(act)                              // cb21: the first tap shows the +, the second adds
+                    invalidate()
                     if (act is CastBarArrange.Act.Cast) {
                         feedback.tapped(i, SystemClock.elapsedRealtime())                // cb18: the game's word on it flashes the slot
                         onTap(i)

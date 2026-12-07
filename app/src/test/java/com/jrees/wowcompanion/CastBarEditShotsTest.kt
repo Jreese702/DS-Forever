@@ -116,18 +116,30 @@ class CastBarEditShotsTest {
 
     @Test fun theEmptySlotsWearAPlusAndATapOpensThePicker() {
         val r = rig()
-        val bm = draw(r.v)
-        save(bm, "edit_plus")
         // the same bar from an add-on that takes no edit (cb8: no every-kind chooser): no + anywhere
         val plain = rig().v.also { it.update(CastStripModel.parse(JSONObject(doc.toString().replace("\"any\":1,", "")))!!) }
         val pb = draw(plain)
-        for (i in listOf(2, 4, 6, 7)) {
-            val g = golds(bm, r.v.slotRect(i)); val g0 = golds(pb, r.v.slotRect(i))
-            assertTrue("slot ${i + 1}: a gold + in its middle ($g vs $g0 without)", g > g0 + 30)
-        }
-        for (i in listOf(0, 1, 3, 5)) assertEquals("slot ${i + 1}: no + over its icon", golds(pb, r.v.slotRect(i)), golds(bm, r.v.slotRect(i)))
+        // cb21 (the user, 2026-12-07: "I want the buttons to be blank and the + to appear after the first press"): blank at rest
+        val rest = draw(r.v)
+        save(rest, "edit_blank")
+        for (i in listOf(2, 4, 6, 7)) assertEquals("slot ${i + 1}: blank at rest", golds(pb, r.v.slotRect(i)), golds(rest, r.v.slotRect(i)))
         tap(r, 2)
+        assertTrue("the first tap: no chooser yet", r.edits.isEmpty())
+        assertEquals(2, r.v.armed)
+        val bm = draw(r.v)
+        save(bm, "edit_plus")
+        val g = golds(bm, r.v.slotRect(2)); val g0 = golds(pb, r.v.slotRect(2))
+        assertTrue("slot 3: its gold + after the first tap ($g vs $g0 without)", g > g0 + 30)
+        for (i in listOf(4, 6, 7)) assertEquals("slot ${i + 1}: still blank", golds(pb, r.v.slotRect(i)), golds(bm, r.v.slotRect(i)))
+        for (i in listOf(0, 1, 3, 5)) assertEquals("slot ${i + 1}: no + over its icon", golds(pb, r.v.slotRect(i)), golds(bm, r.v.slotRect(i)))
+        // another slot's tap takes the + away; the + 's slot again: + first, then the chooser
+        tap(r, 4)
+        assertEquals("the + moved to the slot tapped", 4, r.v.armed)
+        r.v.disarm()
+        assertEquals("Home's touch off the bar: no + left", -1, r.v.armed)
+        tap(r, 2); tap(r, 2)
         assertEquals(listOf<CastBarArrange.Act>(CastBarArrange.Act.Add(2)), r.edits)
+        assertEquals(-1, r.v.armed)
         assertTrue("no cast", r.taps.isEmpty())
         tap(r, 0)
         assertEquals("a set slot still casts", listOf(0), r.taps)
@@ -196,7 +208,8 @@ class CastBarEditShotsTest {
         down(r4.v, e.centerX(), e.centerY()); pause(CastBarArrange.HOLD_MS + 50)
         assertEquals(-1, r4.v.liftedSlot)
         up(r4, e.centerX(), e.centerY())
-        assertEquals(listOf<CastBarArrange.Act>(CastBarArrange.Act.Add(2)), r4.edits)
+        assertTrue("cb21: its release is the first tap (the + shows)", r4.edits.isEmpty())
+        assertEquals(2, r4.v.armed)
     }
 
     @Test fun inAFightATapStillCastsAndEditsAreRefused() {
@@ -207,6 +220,7 @@ class CastBarEditShotsTest {
         assertEquals("a tap still casts", listOf(0), r.taps)
         tap(r, 2)
         assertEquals("a + tap: the hint only", listOf<CastBarArrange.Act>(CastBarArrange.Act.Fight), r.edits)
+        assertEquals("no + in a fight", -1, r.v.armed)
         val s = r.v.slotRect(1); val to = r.v.slotRect(5)
         liftTo(r, 1, to.centerX(), to.centerY())
         assertEquals("nothing lifts in a fight", -1, r.v.liftedSlot)

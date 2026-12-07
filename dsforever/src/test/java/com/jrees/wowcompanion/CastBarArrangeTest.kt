@@ -52,7 +52,14 @@ class CastBarArrangeTest {
 
     @Test fun aPlusTapOpensThePickerAndASetSlotStillCasts() {
         val b = bar(doc)
-        assertEquals(CastBarArrange.Act.Add(2), A.tap(b, 2, fight = false, party = false, locked = false))
+        // cb21: a blank slot's first tap shows its + (Arm), the second on that slot opens the chooser; another slot's + is no help
+        assertEquals(CastBarArrange.Act.Arm(2), A.tap(b, 2, fight = false, party = false, locked = false))
+        assertEquals(CastBarArrange.Act.Add(2), A.tap(b, 2, fight = false, party = false, locked = false, armed = 2))
+        assertEquals(CastBarArrange.Act.Arm(2), A.tap(b, 2, fight = false, party = false, locked = false, armed = 4))
+        assertEquals(2, A.armedAfter(CastBarArrange.Act.Arm(2)))
+        assertEquals("the chooser opened: the + goes", -1, A.armedAfter(CastBarArrange.Act.Add(2)))
+        assertEquals("a cast elsewhere: the + goes", -1, A.armedAfter(CastBarArrange.Act.Cast(0)))
+        assertEquals("a fight: the hint, no + (armed or not)", CastBarArrange.Act.Fight, A.tap(b, 2, fight = true, party = false, locked = true, armed = 2))
         assertEquals(CastBarArrange.Act.Cast(0), A.tap(b, 0, fight = false, party = false, locked = false))
         assertEquals("a waiting slot: nothing", CastBarArrange.Act.None, A.tap(b, 5, fight = false, party = false, locked = false))
         // in a fight: a tap still casts; a + only the hint
@@ -180,6 +187,63 @@ class CastBarArrangeTest {
         assertTrue("faster nearer the edge", A.edgeScroll(L, w, wr - 2f, 16f) > A.edgeScroll(L, w, wr - A.EDGE_W + 5f, 16f))
     }
 
+    // ---------------------------------------------------------------- cb21 THE FULL-SCREEN EDIT
+
+    @Test fun theEditPageShowsEverySlotTheTrashAndDone() {
+        val w = 1240f; val h = 960f
+        val slots = (0 until 8).map { CastBarArrange.EditLay.slot(it, w, h) }
+        val tr = CastBarArrange.EditLay.trash(w, h); val done = CastBarArrange.EditLay.done(w, h); val pan = CastBarArrange.EditLay.panel(w, h)
+        fun inside(b: CastStripModel.Box) = b.l >= pan.l && b.r <= pan.r && b.t >= pan.t && b.b <= pan.b
+        assertTrue("all eight on the page at once", slots.all { inside(it) } && inside(tr) && inside(done))
+        assertEquals("two rows of four", listOf(4, 4), slots.groupBy { it.t }.values.map { it.size })
+        assertTrue("big slots (bigger than the bar's)", slots.all { it.w >= 150f && kotlin.math.abs(it.w - it.h) < 0.5f })
+        for (i in 0 until 8) for (j in i + 1 until 8) {
+            val a = slots[i]; val b = slots[j]
+            assertTrue("slots $i / $j apart", a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t)
+        }
+        assertTrue("the trash under the slots, clear of them", slots.all { it.b + 20f < tr.t })
+        assertTrue("Done above them", slots.all { done.b < it.t })
+        // a smaller page still fits them
+        val s2 = (0 until 8).map { CastBarArrange.EditLay.slot(it, 900f, 700f) }
+        assertTrue(s2.all { it.r <= 900f && it.b < CastBarArrange.EditLay.trash(900f, 700f).t })
+    }
+
+    @Test fun aHeldSkillDropsIntoASlotTheTrashOrNowhere() {
+        val w = 1240f; val h = 960f
+        fun mid(b: CastStripModel.Box) = (b.l + b.r) / 2f to (b.t + b.b) / 2f
+        for (i in 0 until 8) { val (x, y) = mid(CastBarArrange.EditLay.slot(i, w, h)); assertEquals(i, A.editTarget(x, y, w, h)) }
+        val (tx, ty) = mid(CastBarArrange.EditLay.trash(w, h))
+        assertEquals(A.TRASH, A.editTarget(tx, ty, w, h))
+        assertEquals("the title row: nowhere", A.NOWHERE, A.editTarget(w / 2f, 40f, w, h))
+        assertEquals("the far corner: nowhere", A.NOWHERE, A.editTarget(30f, h - 30f, w, h))
+        // a held slot 1 (index 0): onto empty slot 3 = a move, onto set slot 2 = a swap (the add-on's CB.move does both)
+        assertEquals(CastBarArrange.Act.Move(0, 2), A.editDrop(0, 2))
+        assertEquals(CastBarArrange.Act.Move(0, 1), A.editDrop(0, 1))
+        val b = bar(doc)
+        val swapped = A.preview(b, A.editDrop(0, 1))
+        assertEquals("the swap shown at once: 2 has 1's spell", 403, swapped.slots[1].id)
+        assertEquals("... and 1 has 2's item", 118, swapped.slots[0].id)
+        val moved = A.preview(b, A.editDrop(0, 2))
+        assertEquals(403, moved.slots[2].id); assertFalse(moved.slots[0].filled)
+        assertEquals("the trash: off the bar", CastBarArrange.Act.Remove(0), A.editDrop(0, A.TRASH))
+        assertEquals("nowhere: nothing changes", CastBarArrange.Act.None, A.editDrop(0, A.NOWHERE))
+        assertEquals("its own slot: nothing", CastBarArrange.Act.None, A.editDrop(0, 0))
+        assertEquals(CastBarArrange.Act.None, A.editDrop(-1, 3))
+        // the same codes as the bar's own edits (Book b100): nothing new for the add-on
+        assertEquals(A.cells(CastBarArrange.Act.Move(0, 1)), PadMapModel.page4(15) + listOf(CastStripModel.PADTAB to 1, CastStripModel.PADTAB to 22))
+        assertEquals(A.cells(CastBarArrange.Act.Remove(0)), PadMapModel.page4(15) + listOf(CastStripModel.PADTAB to 1, CastStripModel.PADTAB to 20))
+    }
+
+    @Test fun theSlideRunsBothWays() {
+        assertEquals(0f, A.slide(0L, true), 0f); assertEquals(1f, A.slide(A.SLIDE_MS, true), 0f)
+        assertEquals(1f, A.slide(0L, false), 0f); assertEquals(0f, A.slide(A.SLIDE_MS + 50L, false), 0f)
+        val mid = A.slide(A.SLIDE_MS / 2, true)
+        assertTrue("eased out: past half way at half time", mid > 0.5f && mid < 1f)
+        val a = CastStripModel.Box(0f, 0f, 10f, 10f); val z = CastStripModel.Box(100f, 200f, 300f, 400f)
+        assertEquals(a, A.lerp(a, z, 0f)); assertEquals(z, A.lerp(a, z, 1f))
+        assertEquals(CastStripModel.Box(50f, 100f, 155f, 205f), A.lerp(a, z, 0.5f))
+    }
+
     @Test fun homeComesBackOnceThePlusPutLands() {
         assertTrue(A.addDone(3, "put", true, 3, false))
         assertFalse("another slot", A.addDone(3, "put", true, 4, false))
@@ -202,6 +266,7 @@ class CastBarArrangeTest {
         for (l in listOf("es", "fr")) {
             Tr.load(l, java.io.File(i18n, "$l.json").readText(Charsets.UTF_8))
             assertTrue(l, Tr.t(A.FIGHT_HINT, l) != A.FIGHT_HINT)
+            assertTrue("$l: the edit page's line", Tr.t(A.EDIT_HINT, l) != A.EDIT_HINT)            // cb21
         }
     }
 }
