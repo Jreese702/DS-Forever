@@ -1194,7 +1194,7 @@ end
 -- party set is never armed and a party-layer edit is refused "cb-phidden"; the party slots are KEPT (the D5 rule). The document says
 -- `p` (the party slots, their cells 17-24 while built), `ps` = 1 while Bar in Party mode is on, `pl` = 1 (this add-on has the layer).
 do
-local CBV = "cb19"     -- cb19 A SPELL RADIAL ON THE BAR WEARS ITS PICK (PadMap m210, Radial q9): a radial command's slot carries its shown spell (`ms`), and CB.cdSpell gives it (its cooldown, its state); cb18 THE CAST FEEDBACK (the 1545 hunter: Rapid Fire showed no cooldown, no sign of a cast, no low mana): the tooltip's length (CB.tip, out of a fight, prefetched) in castcd's estimate as trigcd's; `castev` (start / ok / fail / cut / stop, the slots cast now); the bar's spells in hudS.fs (WC.castBarStateSpells); a macro slot's `ms`; cb17 EVERY KIND'S COOLDOWN (issues 602 / 630): castcd for a macro's spell, a mount's summon spell and a pet's spell (the pet bar's plain read; its cast landing on the pet's UNIT_SPELLCAST_SUCCEEDED) as for a spell; cb16 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() put castBar / castBarFight / castBarParty under "Name-?"): cbWho() is Safety k6's WC.charKey(), nil until the realm is known; cb15 THE PARTY MODE LAYER (header: castBarParty, 25 cells, the secure Party > In combat > own swap, unit = Party mode's pick, `p` / `ps` / `pl`); cb14 THE IN-COMBAT LAYER (header: castBarFight, 17 cells, the secure [combat] swap, `f` / `show`); cb13 A PLAYER'S MACRO (#553): { k = "macro", n } by name, its own text as our cell's macrotext (Book b69 puts it, WC.castBarMacro); cb12 PET RECALL ONLY (header: cb11's Smart pet casts removed, cb10's cells again); cb10 PET SPELLS (#234, the user: "build it"): a pet's spell on the bar (the Bind box's Cast bar tab, the Controller room's chooser) is cast by its NAME (CastSpellByName, the game's own /cast; WC.spellsPetName from Spells s10), never CastSpellByID
+local CBV = "cb20"     -- cb20 THE RANK THAT CASTS (fix/profession-open; the user on test 1608, 2026-12-07: "my leatherworking button doesnt open my leatherworking at all now"): a slot keeps the spell id it was put with, and on this client a profession's rank REPLACES the one before it (Leatherworking Apprentice 2108 -> Journeyman 3104 -> Expert 3811 -> Artisan 10662): once a higher rank is trained the stored id is no longer known and the cell's type=spell click cast nothing at all, silently (no cast, no error, no castev). Now a stored id the character does NOT know casts the rank its name resolves to now (CB.castId: C_Spell.GetSpellInfo(name), the same name, known); a rank still known is cast as it is (a lower rank kept on purpose stays). The cell's signature carries that id, so SPELLS_CHANGED (a rank trained) builds the cell again at once out of combat (a fight: at its end, as every rebuild); the store is never rewritten (no re-bind needed), the cooldown / castev follow the id that casts; cb19 A SPELL RADIAL ON THE BAR WEARS ITS PICK (PadMap m210, Radial q9): a radial command's slot carries its shown spell (`ms`), and CB.cdSpell gives it (its cooldown, its state); cb18 THE CAST FEEDBACK (the 1545 hunter: Rapid Fire showed no cooldown, no sign of a cast, no low mana): the tooltip's length (CB.tip, out of a fight, prefetched) in castcd's estimate as trigcd's; `castev` (start / ok / fail / cut / stop, the slots cast now); the bar's spells in hudS.fs (WC.castBarStateSpells); a macro slot's `ms`; cb17 EVERY KIND'S COOLDOWN (issues 602 / 630): castcd for a macro's spell, a mount's summon spell and a pet's spell (the pet bar's plain read; its cast landing on the pet's UNIT_SPELLCAST_SUCCEEDED) as for a spell; cb16 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() put castBar / castBarFight / castBarParty under "Name-?"): cbWho() is Safety k6's WC.charKey(), nil until the realm is known; cb15 THE PARTY MODE LAYER (header: castBarParty, 25 cells, the secure Party > In combat > own swap, unit = Party mode's pick, `p` / `ps` / `pl`); cb14 THE IN-COMBAT LAYER (header: castBarFight, 17 cells, the secure [combat] swap, `f` / `show`); cb13 A PLAYER'S MACRO (#553): { k = "macro", n } by name, its own text as our cell's macrotext (Book b69 puts it, WC.castBarMacro); cb12 PET RECALL ONLY (header: cb11's Smart pet casts removed, cb10's cells again); cb10 PET SPELLS (#234, the user: "build it"): a pet's spell on the bar (the Bind box's Cast bar tab, the Controller room's chooser) is cast by its NAME (CastSpellByName, the game's own /cast; WC.spellsPetName from Spells s10), never CastSpellByID
 local CB_PADTAB_PICK = { 39, 19 }        -- cb2: padtab 39 (the one-shot pick) then 19 (its cast bar code): Book b55 -> WC.castBarPick
 local CB_N, CB_PICK_COL, CB_PICK_S = 8, 8, 2   -- cb6: 8 slots (cells 0-7), the pick cell 8
 local CB_OLD_N = 12                      -- cb3: the slots a cb1 / cb2 store may hold (cb6: migrated to the first 8)
@@ -1236,6 +1236,33 @@ local function cbEntry(v)
 end
 local function cbSame(a, b) return a ~= nil and b ~= nil and a.k == b.k and a.id == b.id and a.key == b.key and a.n == b.n end
 local function cbSpell(e) return e ~= nil and e.k == "spell" and e.id or nil end
+-- cb20 THE RANK THAT CASTS: the id a stored spell casts NOW. Known (IsPlayerSpell / IsSpellKnown) = itself, so a lower rank kept on
+-- purpose stays; NOT known (a profession rank replaced by the next, a rank superseded) = the known spell its name resolves to
+-- (C_Spell.GetSpellInfo(name): the best rank the character has), when that answer is plain, has the same name and is known; else the
+-- stored id as before. Read only; a client that cannot say whether a spell is known keeps the stored id
+local function cbKnown(id)
+    local seen = false
+    for _, fn in ipairs({ rawget(_G, "IsPlayerSpell"), rawget(_G, "IsSpellKnown") }) do
+        if type(fn) == "function" then
+            local v = S(fn, id)
+            if v == true then return true end
+            if v == false then seen = true end
+        end
+    end
+    if seen then return false end
+    return nil
+end
+function CB.castId(id)
+    if not cbId(id) or cbKnown(id) ~= false then return id end
+    local name = cbStr(function() return cbSpellApi("GetSpellName")(id) end)
+    if not name then return id end
+    local ok, info = pcall(function() return cbSpellApi("GetSpellInfo")(name) end)
+    if not ok or type(info) ~= "table" then return id end
+    local now = SN(function() return info.spellID end)
+    local nm = cbStr(function() return info.name end)
+    if cbId(now) and now ~= id and nm == name and cbKnown(now) == true then return now end
+    return id
+end
 local function cbKeep(e) return e and { k = e.k, id = e.id, key = e.key, n = e.n } or nil end    -- what the store keeps (cb13: a macro's name only)
 
 -- the character: name-realm (every per-character store's key)
@@ -1447,7 +1474,7 @@ local function cbAttrs(e, line)
         local fn = rawget(WC, "spellsPetName")                         -- cb10: a pet's spell, by its name
         local okn, pn = false, nil
         if type(fn) == "function" then okn, pn = pcall(fn, e.id) end
-        if okn and type(pn) == "string" then spell = pn end
+        if okn and type(pn) == "string" then spell = pn else spell = CB.castId(e.id) end      -- cb20: the rank that casts now
         return "spell", spell, nil, nil
     elseif e and e.k == "item" then return "item", nil, "item:" .. e.id, nil
     elseif e and line then return "macro", nil, nil, line end
@@ -1525,6 +1552,7 @@ local function cbSig(e, line)
     if e.k == "command" then return "c" .. e.key .. "|" .. (line or "") end
     if e.k == "mount" then return "m" .. e.id .. "|" .. (line or "") end
     if e.k == "macro" then return "M" .. e.n .. "|" .. (line or "") end      -- cb13: an edited macro builds again
+    if e.k == "spell" then local c = CB.castId(e.id); return "s" .. e.id .. (c ~= e.id and (">" .. c) or "") end   -- cb20
     return e.k:sub(1, 1) .. e.id
 end
 -- (re)build the row when the stored slots changed; out of combat only. cb2: no row is registered for an empty bar (the row once
@@ -1883,7 +1911,7 @@ end
 -- m165's look, else the game's GetMacroSpell); an item's is `itemcd`, a command has none -> nil
 function CB.cdSpell(e)
     if e == nil then return nil end
-    if e.k == "spell" then return e.id end
+    if e.k == "spell" then return CB.castId(e.id) end                     -- cb20: the rank that casts now
     if e.k == "mount" then local m = cbMount(e.id); return m and m.sid or nil end
     if e.k == "macro" then
         local pm = WC.padMap
