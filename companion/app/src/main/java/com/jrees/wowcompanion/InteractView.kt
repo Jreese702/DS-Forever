@@ -3925,7 +3925,10 @@ class InteractView(context: Context) : View(context) {
             ?: selected?.takeIf { it.startsWith("ahrow ") } ?: if (item != null) "ahbuy" else null
         if (tipKey != null && box == null) tipFor(tipKey)?.let { t ->
             val res = if (tipKey.startsWith("ahres ")) arr(au, "results").firstOrNull { "ahres ${it.optInt("i")}" == tipKey } else null
-            val nm = res?.optString("name", "") ?: item?.optString("name", "") ?: ""
+            val base = res?.optString("name", "") ?: item?.optString("name", "") ?: ""
+            // i185: a listing's own tooltip names the piece itself ("... of the Bear"): that name heads the box (never twice)
+            val first = t.optJSONArray("lines")?.optJSONObject(0)?.optString("t").orEmpty()
+            val nm = if (base.isNotEmpty() && first.length > base.length && first.startsWith(base)) first else base
             val q = res?.optInt("q", 1) ?: item?.optInt("q", 1) ?: 1
             val half = (inner.width() - 14f) / 2f
             val tw = half * 2f / 3f

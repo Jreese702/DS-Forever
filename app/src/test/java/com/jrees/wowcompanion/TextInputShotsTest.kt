@@ -214,11 +214,52 @@ class TextInputShotsTest {
         shot("ah_6_buy_gone_after", pg)
     }
 
+    /**
+     * i185 (the user: "when looking at certain gear peices you cant see the actual stats on that gear until you go in and look at the
+     * prices"): the cursor on a gear result in the browse list. Before, its tooltip was the item key's (the base item: no stats); now the
+     * add-on sends its first listing's own (t_ahstats.lua checks the add-on side). The documents are the add-on's.
+     */
+    @Test fun ahGearStatsShots() {
+        val (holder, v, kb) = rig()
+        val pg = page(v, kb)
+        fun tip(vararg l: Pair<String, String>) = JSONObject().put("key", "ahres 4").put("lines", JSONArray().apply {
+            for ((t, c) in l) put(JSONObject().put("t", t).put("c", c)) })
+        val before = ahDoc("ahres 4").put("tip", tip("Runed Copper Belt" to "1eff00", "Waist" to "ffffff", "<Random enchantment>" to "1eff00"))
+        v.update(before, true)
+        refresh(holder, v)
+        fadeIn(v)
+        shot("ah_7_gear_stats_before", pg)
+        val after = ahDoc("ahres 4").put("tip", tip("Runed Copper Belt of the Bear" to "1eff00", "Waist" to "ffffff", "Leather" to "ffffff",
+            "62 Armor" to "ffffff", "+5 Stamina" to "ffffff", "+4 Strength" to "ffffff", "Durability 25 / 25" to "ffffff", "Requires Level 10" to "ffffff"))
+        v.update(after, true)
+        refresh(holder, v)
+        fadeIn(v)
+        assertTrue("the result's stats are drawn", visibleWords(v).contains("+5 Stamina"))
+        shot("ah_8_gear_stats_after", pg)
+    }
+
+    /** the tooltip fades in on the view's clock: drawn once, then the clock moves on */
+    private fun fadeIn(v: InteractView) {
+        v.draw(Canvas(Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)))
+        settle(800)
+        v.draw(Canvas(Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)))
+    }
+
     /** the words the view drew (a canvas that keeps them) */
     private fun visibleWords(v: InteractView): String {
         val sb = StringBuilder()
         val c = object : Canvas(Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)) {
             override fun drawText(text: String, x: Float, y: Float, paint: android.graphics.Paint) { sb.append(text).append(" | "); super.drawText(text, x, y, paint) }
+            override fun drawText(text: CharArray, index: Int, count: Int, x: Float, y: Float, paint: android.graphics.Paint) {
+                sb.append(String(text, index, count)).append(" | "); super.drawText(text, index, count, x, y, paint) }
+            override fun drawText(text: CharSequence, start: Int, end: Int, x: Float, y: Float, paint: android.graphics.Paint) {
+                sb.append(text.subSequence(start, end)).append(" | "); super.drawText(text, start, end, x, y, paint) }
+            override fun drawTextRun(text: CharArray, index: Int, count: Int, contextIndex: Int, contextCount: Int, x: Float, y: Float,
+                                     isRtl: Boolean, paint: android.graphics.Paint) {
+                sb.append(String(text, index, count)).append(" | "); super.drawTextRun(text, index, count, contextIndex, contextCount, x, y, isRtl, paint) }
+            override fun drawTextRun(text: CharSequence, start: Int, end: Int, contextStart: Int, contextEnd: Int, x: Float, y: Float,
+                                     isRtl: Boolean, paint: android.graphics.Paint) {
+                sb.append(text.subSequence(start, end)).append(" | "); super.drawTextRun(text, start, end, contextStart, contextEnd, x, y, isRtl, paint) }
         }
         v.draw(c)
         return sb.toString()
