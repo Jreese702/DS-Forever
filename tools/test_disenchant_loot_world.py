@@ -157,8 +157,8 @@ def loots(L):
 
 W = world()
 
-check(W.eval('WowCompanion.capture.version') == 22 and W.eval('type(WowCompanion.capture.lootPop)') == 'function',
-      "Interact's capture is v22 with lootPop", W.eval('WowCompanion.capture.version'))
+check(W.eval('WowCompanion.capture.version') >= 22 and W.eval('type(WowCompanion.capture.lootPop)') == 'function',
+      "Interact's capture is v22 or later with lootPop (v23: i182's Make Space for a craft)", W.eval('WowCompanion.capture.version'))
 check(holder(W) == 'bags' and ctl(W).get('mode') == 'bulk', "the Disenchant grid holds the pad", (holder(W), ctl(W)))
 check(W.eval('__IN.G.spec.both and __IN.G.spec.both.PAD1') is True, "the grid's take asked for A's two edges (both)")
 

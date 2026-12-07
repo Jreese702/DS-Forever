@@ -62,7 +62,8 @@ import kotlin.math.*
  */
 class InteractView(context: Context) : View(context) {
 
-    private enum class Kind { NONE, GOSSIP, QUEST, MERCHANT, TRAINER, STABLE, MAIL, AUCTION, TAXI, BANK, LOOT, PETITION, BOOK, QTSETUP, TRADE, QFULL }
+    // CRAFT (Interact i182, capture v23): Make Space before a craft, over the Professions room (doc.craft; no game window)
+    private enum class Kind { NONE, GOSSIP, QUEST, MERCHANT, TRAINER, STABLE, MAIL, AUCTION, TAXI, BANK, LOOT, PETITION, BOOK, QTSETUP, TRADE, QFULL, CRAFT }
     private enum class Tab { BUY, SELL, BACK }
 
     /** one tappable or selectable thing: the command is its identity and what a tap sends */
@@ -143,6 +144,7 @@ class InteractView(context: Context) : View(context) {
             // the controller is LENT (Y at the trainer: the Spellbook room shows; addon i38 `lend`)
             msg.has("lend") -> Kind.NONE
             msg.has("qfull") -> Kind.QFULL                 // Interact i175: the quest log full screen, over the offer (or alone)
+            msg.optJSONObject("craft")?.has("space") == true -> Kind.CRAFT     // i182: Make Space before a craft
             msg.has("trade") -> Kind.TRADE                 // i137: a trade (nothing else is open beside it)
             msg.has("quest") -> Kind.QUEST
             msg.has("merchant") -> Kind.MERCHANT
@@ -180,6 +182,7 @@ class InteractView(context: Context) : View(context) {
             qSpaceGoneAt = 0L
             lastSpace = questLt(msg.optJSONObject("quest")!!, qsp).also { warmIcons(it, msg.optJSONObject("landing")) }
         } else if (qSpaceAt > 0L && qSpaceGoneAt == 0L) qSpaceGoneAt = System.currentTimeMillis()
+        msg.optJSONObject("craft")?.let { cr -> cr.optJSONObject("space")?.let { warmIcons(craftLt(cr, it), null) } }
         val lt0 = msg.optJSONObject("loot")
         if (lt0?.has("space") == true) {
             if (lootCompact) { growAt = System.currentTimeMillis(); growFrom = RectF(lootRect) }
@@ -806,6 +809,7 @@ class InteractView(context: Context) : View(context) {
         Kind.TAXI -> "tx|${d.optJSONObject("taxi")!!.optInt("map")}"
         Kind.BANK -> d.optJSONObject("bank")!!.let { "bk|${it.optBoolean("acct")}|${it.optInt("page")}" }
         Kind.LOOT -> if (d.optJSONObject("loot")!!.has("space")) "lts" else "lt"
+        Kind.CRAFT -> "cs|${d.optJSONObject("craft")!!.optString("title")}"
         Kind.AUCTION -> d.optJSONObject("auction")!!.let { a ->
             "ah|${a.optString("tab")}|${a.optJSONArray("path")?.join(".")}|${a.optJSONObject("item")?.optInt("id")}"
         }
@@ -954,7 +958,7 @@ class InteractView(context: Context) : View(context) {
                     }
                 }
             }
-            Kind.NONE, Kind.PETITION, Kind.BOOK, Kind.QTSETUP, Kind.TRADE, Kind.QFULL -> {}
+            Kind.NONE, Kind.PETITION, Kind.BOOK, Kind.QTSETUP, Kind.TRADE, Kind.QFULL, Kind.CRAFT -> {}
         }
         return out
     }
@@ -1572,12 +1576,17 @@ class InteractView(context: Context) : View(context) {
                 val qf = d.optJSONObject("qfull") ?: return
                 questFull(c, r, qf, now)
             }
+            Kind.CRAFT -> {
+                val cr = d.optJSONObject("craft") ?: return
+                val sp = cr.optJSONObject("space") ?: return
+                makeSpace(c, r, craftLt(cr, sp), sp, now)
+            }
             Kind.NONE -> {}
         }
         // the close button is the frame's; its touch area is grown to the touch floor. Gossip, the quest-giver list
         // and a quest offer have no X (Goodbye / Decline close them), so no touch box either
         val q = d.optJSONObject("quest")
-        val noX = kind == Kind.GOSSIP || kind == Kind.LOOT || kind == Kind.QFULL || (kind == Kind.QUEST && (q?.optString("stage") == "greeting" || q?.optString("stage") == "detail"))
+        val noX = kind == Kind.GOSSIP || kind == Kind.LOOT || kind == Kind.QFULL || kind == Kind.CRAFT || (kind == Kind.QUEST && (q?.optString("stage") == "greeting" || q?.optString("stage") == "detail"))
         if (!noX) hits.add(UiKit.windowClose(r) to "x")
         if (pendingCmd != null || (noteText != null && now - noteAt < NOTE_MS)) redrawIn(250)
         typingLine(c, r, now)
@@ -4053,7 +4062,7 @@ class InteractView(context: Context) : View(context) {
         ltPadA = a
         // i176: the quest log full screen's hold, the same way (the add-on still decides the abandon)
         qfPadHoldAt = if (a && kind == Kind.QFULL && QuestFull.idOf(cur) != null) System.currentTimeMillis() else 0L
-        val sp = doc?.optJSONObject("loot")?.optJSONObject("space")
+        val sp = spaceDoc()
         val onItem = (bagKey(cur)?.third ?: 0) > 0
         ltPadHoldAt = if (a && sp != null && sp.optBoolean("delete") && onItem) System.currentTimeMillis() else 0L
         invalidate()
@@ -4067,9 +4076,11 @@ class InteractView(context: Context) : View(context) {
         return Triple(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].toInt())
     }
 
-    private fun lootCells(bag: Int): JSONObject? =
-        (doc?.optJSONObject("loot")?.optJSONObject("space") ?: doc?.optJSONObject("quest")?.optJSONObject("space"))
-            ?.optJSONObject("cells")?.optJSONObject(bag.toString())
+    /** Make Space's bags: the loot's, the quest's or (i182) the craft's */
+    private fun spaceDoc(): JSONObject? = doc?.optJSONObject("loot")?.optJSONObject("space")
+        ?: doc?.optJSONObject("quest")?.optJSONObject("space") ?: doc?.optJSONObject("craft")?.optJSONObject("space")
+
+    private fun lootCells(bag: Int): JSONObject? = spaceDoc()?.optJSONObject("cells")?.optJSONObject(bag.toString())
 
     /** a finger chose a bag slot: the app's cursor, and its tooltip asked for (the slot as the count, nothing in the game) */
     private fun lootPickBag(key: String) {
@@ -4701,6 +4712,22 @@ class InteractView(context: Context) : View(context) {
     private var qSpaceGoneAt = 0L                        // when the quest's Make Space last went (a refusal within 2 s keeps its place)
     private var qStrip = RectF()                         // the quest page's strip, from its last draw
 
+    /**
+     * i182 (feat/professions-pass): the craft's Make Space as the loot's layout reads it: ONE card (what the craft makes, its count), the
+     * recipe's name over it ("For the craft"), and the Disenchant button (doc.craft.de, its iact cell `space.act.de`) when the character
+     * knows Disenchant. Make Space ending gives the room back on its recipe with Create ready; the craft waits for the player's A
+     */
+    private fun craftLt(cr: JSONObject, sp: JSONObject): JSONObject {
+        val items = JSONArray()
+        if (cr.optInt("icon", 0) > 0 || cr.optString("name").isNotEmpty())
+            items.put(JSONObject().put("i", -1).put("icon", cr.optInt("icon")).put("name", cr.optString("name", ""))
+                .put("q", cr.optInt("q", 1)).put("count", max(1, cr.optInt("count", 1))))
+        val out = JSONObject().put("items", items).put("space", sp).put("act", sp.optJSONObject("act") ?: JSONObject())
+            .put("wcCraft", cr.optString("title", "").ifEmpty { cr.optString("name", "The craft") })
+        if (cr.optBoolean("de") && slotOf(sp.optJSONObject("act") ?: JSONObject(), "de") >= 0) out.put("wcDe", true)
+        return out
+    }
+
     /** the quest's Make Space as the loot's layout reads it: one card (the quest's item), the quest's name, its cells / act */
     private fun questLt(q: JSONObject, sp: JSONObject): JSONObject {
         val want = sp.optJSONObject("want")
@@ -4746,7 +4773,13 @@ class InteractView(context: Context) : View(context) {
         // LEFT: what is still in the loot
         val ch = 80f; val cw = 420f; val x0 = inner.left + 14f
         val wq = lt.optString("wcQuest", "")
-        if (wq.isNotEmpty()) {
+        val wc = lt.optString("wcCraft", "")
+        if (wc.isNotEmpty()) {
+            // i182: "For the craft" over the recipe's name, then ONE card: what it makes (the quest's layout)
+            c.drawText(Tr.t("For the craft"), inner.left + 144f, top - 44f, UiKit.bodyPaint(22f, Theme.textDim))
+            c.drawText(Tr.t(fit(UiKit.bodyPaint(26f, Theme.gold), TipStack.strip(wc), cw - 130f)), inner.left + 144f, top - 12f,
+                UiKit.bodyPaint(26f, Theme.gold))
+        } else if (wq.isNotEmpty()) {
             // LOOTWIN 8: "For the quest" over the quest's name, then ONE card: the quest's item
             // right of the window's portrait ring, in the cards' text column (UI Art's check)
             c.drawText(Tr.t("For the quest"), inner.left + 144f, top - 44f, UiKit.bodyPaint(22f, Theme.textDim))
@@ -4801,7 +4834,10 @@ class InteractView(context: Context) : View(context) {
         // 1.0.9 (the user: "when deleting Items, some of them clip off the bottom, and I cannot see them, the menu should sort of
         // dynamically scroll"): THE BAG PANE SCROLLS. Its content is laid out first; the chosen tile is kept fully in view (with its
         // bag's name over a first row), eased (MS_SCROLL_TAU_MS); a finger drags it too; a gold arrow at an edge says there is more.
-        val paneTop = top - 34f
+        // i182: THE DISENCHANT BUTTON at the top of the bag pane (the craft's Make Space, Disenchant known): Up from the top row
+        // reaches it (the add-on's "lootde"); A or a finger ends Make Space for the Disenchant grid. The pane starts under it
+        val deBox = if (lt.optBoolean("wcDe")) RectF(gx - 6f, top - 38f, inner.right - 8f, top + 34f) else null
+        val paneTop = if (deBox != null) deBox.bottom + 10f else top - 34f
         val paneBot = inner.bottom - UiKit.STRIP - 8f
         var ly = 0f; var c0 = -1f; var c1 = -1f
         for (e in arr(sp, "bags")) {
@@ -4900,6 +4936,13 @@ class InteractView(context: Context) : View(context) {
                 gx + 2f, y + 22f, UiKit.bodyPaint(20f, Theme.dim))
         chosenBox?.let { UiKit.focus(c, it) }
         c.restoreToCount(sc0)
+        deBox?.let { db ->
+            val on = cur == "lootde"
+            if (on) UiKit.button(c, db, "Disenchant", "rev_a", kitState("act:lootde"))
+            else UiKit.button(c, db, "Disenchant", kitState("act:lootde"))
+            if (on) UiKit.focus(c, db)
+            act?.let { slotOf(it, "de") }?.let { if (it >= 0) hits.add(db to "act:lootde|$it") }
+        }
         // more above / below: a soft shade at that edge and the kit's small gold arrow in it
         if (maxScroll > 1f) {
             val sh = Paint()
@@ -4981,7 +5024,8 @@ class InteractView(context: Context) : View(context) {
         if (held in 0.001f..0.999f) postInvalidateOnAnimation()
         // what the game / the addon answered takes the words' place for its 4 s
         if (!resultLine(c, strip.left + 20f, del.left - 20f, strip.centerY() + 2f, now))
-            c.drawText(Tr.t("Choose what to delete to make space"), strip.left + 20f, strip.centerY() + 10f, UiKit.bodyPaint(26f, Theme.textDim))
+            c.drawText(Tr.t(if (wc.isNotEmpty()) "Make space for the craft" else "Choose what to delete to make space"), strip.left + 20f,
+                strip.centerY() + 10f, UiKit.bodyPaint(26f, Theme.textDim))
         UiKit.windowFrame(c, r, "Inventory is full.", Icons.get(133639), Color.rgb(255, 32, 32), close = false)
 
         // BLUE / PURPLE: one plain Yes / No after the hold

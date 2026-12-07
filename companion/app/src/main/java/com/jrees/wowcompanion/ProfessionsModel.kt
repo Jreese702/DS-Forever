@@ -135,8 +135,9 @@ object ProfessionsModel {
                  val tip: List<Tip> = emptyList())
 
     /** the `profrec` document: one profession's recipe book */
+    /** [fav] (add-on p29): the recipes this character marked as favorites in this profession */
     class Book(val id: Int, val name: String, val rank: Int, val max: Int, val mod: Int, val foreign: Boolean,
-               val cats: List<Category>, val recipes: List<Recipe>, val waiting: Boolean) {
+               val cats: List<Category>, val recipes: List<Recipe>, val waiting: Boolean, val fav: Set<Int> = emptySet()) {
         private val byId = recipes.associateBy { it.id }
         fun recipe(id: Int?): Recipe? = id?.let { byId[it] }
     }
@@ -215,7 +216,8 @@ object ProfessionsModel {
                 o.str("desc"), out, reag, o.int("slot"), o.optInt("triv"), o.optInt("ilvl"), tip))
         }
         return Book(p.optInt("id"), p.str("name") ?: "", p.optInt("rank"), p.optInt("max"), p.optInt("mod"),
-            p.optBoolean("foreign"), cats, recipes, p.optBoolean("waiting"))
+            p.optBoolean("foreign"), cats, recipes, p.optBoolean("waiting"),
+            p.optJSONArray("fav")?.let { a -> (0 until a.length()).map { a.optInt(it) }.filter { it > 0 }.toSet() } ?: emptySet())
     }
 
     /** the tip lines the page shows: the first line left out when it is the name the page already shows above them */
@@ -331,6 +333,63 @@ object ProfessionsModel {
             out.add(Row.Item(r, canMake(r, counts, live), 0))
         return out
     }
+
+    // ---------------------------------------------------------------- THE CATEGORY RAIL
+    // feat/professions-pass (the user, 2026-12-07: "I HATE the collapsible tabs that we use in professions", then option A of three
+    // mockups: "a but also let me mark favorites"): the categories down a rail at the left, nothing folds; the chosen one's recipes at
+    // the right. "Favorites" first: the recipes this character marked here (add-on p29 `fav`); it stays on the rail with none (a hint)
+
+    /** the rail's Favorites entry */
+    const val FAVORITES = -1
+    /** recipes whose category never arrived: one "Other" entry at the end, never lost */
+    const val OTHER = -2
+
+    class RailEntry(val id: Int, val name: String, val count: Int)
+
+    private fun kept(book: Book, counts: Map<Int, Int>, live: Boolean, filter: Filter): List<Recipe> {
+        val q = filter.query.trim().lowercase()
+        return book.recipes.filter { r ->
+            val n = canMake(r, counts, live)
+            matches(r, q) && (!filter.onlyMakeable || n > 0) && (!filter.onlySkillUp || (r.diff in 0..2))
+        }
+    }
+
+    /**
+     * The rail: Favorites (always; its count the marked recipes the filter keeps), then every category with a recipe the filter keeps,
+     * in the game's order (`ord`, then the name; the game's own list drops categories with no recipe of their own the same way)
+     */
+    fun rail(book: Book, counts: Map<Int, Int>, live: Boolean, filter: Filter): List<RailEntry> {
+        val kept = kept(book, counts, live, filter)
+        val byCat = kept.groupBy { it.cat }
+        val out = ArrayList<RailEntry>()
+        out.add(RailEntry(FAVORITES, "Favorites", kept.count { it.id in book.fav }))
+        val known = book.cats.associateBy { it.id }
+        for (c in book.cats.filter { byCat.containsKey(it.id) }.sortedWith(catOrder)) out.add(RailEntry(c.id, c.name, byCat[c.id]!!.size))
+        val other = kept.count { !known.containsKey(it.cat) }
+        if (other > 0) out.add(RailEntry(OTHER, "Other", other))
+        return out
+    }
+
+    /** the recipes of the rail entry [cat] (Favorites: the marked ones, from every category), in the game's order */
+    fun railItems(book: Book, cat: Int, counts: Map<Int, Int>, live: Boolean, filter: Filter): List<Row.Item> {
+        val known = book.cats.associateBy { it.id }
+        return kept(book, counts, live, filter).filter { r ->
+            when (cat) { FAVORITES -> r.id in book.fav; OTHER -> !known.containsKey(r.cat); else -> r.cat == cat }
+        }.sortedWith(recipeOrder).map { Row.Item(it, canMake(it, counts, live), 0) }
+    }
+
+    /**
+     * The rail entry to show: [current] while the rail still has it (Favorites even when empty: its hint); else the chosen recipe's
+     * category [chosenCat]; else the first category with recipes (never an empty Favorites); Favorites when nothing else is left
+     */
+    fun railPick(rail: List<RailEntry>, current: Int?, chosenCat: Int?): Int {
+        if (current != null && rail.any { it.id == current }) return current
+        if (chosenCat != null && rail.any { it.id == chosenCat }) return chosenCat
+        return rail.firstOrNull { it.id != FAVORITES && it.count > 0 }?.id ?: rail.firstOrNull { it.count > 0 }?.id ?: FAVORITES
+    }
+
+    /** p29: mark / unmark the selected recipe as a favorite (Select, or a finger held on it). null = an older add-on */
+    fun favTap(ov: Overview?): Tap? = ov?.let { ctlTap(it, "fav") }
 
     private fun isUnder(cat: Int, shut: Set<Int>, cats: Map<Int, Category>): Boolean {
         var c: Int? = cat
@@ -503,6 +562,12 @@ object ProfessionsModel {
     fun freeTap(ov: Overview?): Tap? = if (ov != null) ctlTap(ov, "free") else null
 
     /**
+     * p29 (feat/professions-pass): back from the Disenchant grid that Make Space's Disenchant button opened, the room asks again: room
+     * now = its recipe with Create ready (the player's A crafts), still full = Make Space again. Never a craft. null = an older add-on
+     */
+    fun spaceTap(ov: Overview?): Tap? = ov?.let { ctlTap(it, "space") }
+
+    /**
      * FORGET (add-on p23; the user, 2026-11-09: "buttons to forget professions", the pick "Forget, then Tap again"): the tap that
      * forgets the MAIN profession [p] (the game's own Unlearn exists only on the two main cards). Null: not a main profession, or an
      * add-on without the key. The room asks twice before it sends it.
@@ -608,6 +673,20 @@ object ProfessionsModel {
      */
     fun follows(was: Int?, ov: Overview?, current: Boolean, prevCurrent: Boolean): Boolean =
         current && prevCurrent && ov != null && ov.open != null && ov.open != was && ov.openListed && !ov.foreign
+
+    /**
+     * The page the room lands on when it is entered (0 = the book). feat/professions-pass (the user, 2026-12-07: "when opening
+     * leatherworking its opening the base professions tab instead of the specific tradeskill window"): the game opened a profession
+     * (its spellbook, a key, the Spellbook room) and the host showed the room for it, but the entry, a frame later, always went to the
+     * book. Now, copying the game: a profession open in the game that the room can show (listed, the player's own, a tab of its own) is
+     * the page; nothing open is the book. [closing] = the room's own close tap is still on its way (left and entered again at once): the
+     * window it closes is not the page.
+     */
+    fun entryPage(ov: Overview?, closing: Boolean = false): Int {
+        val open = ov?.open ?: return 0
+        if (closing || !ov.openListed || ov.foreign) return 0
+        return if (ov.tabs.any { it.id == open }) open else 0
+    }
 
     /** the tabs as the game's tab indicators cycle them: the book (0), then every profession with a recipe window */
     fun tabOrder(ov: Overview?): List<Int> = listOf(0) + (ov?.tabs?.map { it.id } ?: emptyList())

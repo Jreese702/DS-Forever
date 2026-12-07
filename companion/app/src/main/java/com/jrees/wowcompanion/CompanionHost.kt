@@ -1077,7 +1077,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // B that leaves the Professions room goes HOME (user ruling 2026-09-28 23:12: "Pressing be to leave the cursor should take
         // me back to the home by default for everything")
         professionsView = ProfessionsView(this).apply { onLeave = { roomLeft(Room.PROFESSIONS) }; lastHandOverAt = { capHolderAt }
-            onPickItem = { enchantPick() } }
+            onPickItem = { enchantPick() }; onDisenchant = { disenchantForSpace() } }
         // the Calendar room (calendar session). B that leaves it goes HOME (user ruling)
         calendarView = CalendarView(this).apply {
             onLeave = { roomLeft(Room.CALENDAR) }
@@ -4796,7 +4796,30 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         if (on) {
             if (room != Room.BAGS && docCurrent) show(Room.BAGS)
         // bags-de1: "lootwait" = the Disenchant grid lost the pad to the loot pop-up and takes it back itself: the room stays under it
-        } else if (room == Room.BAGS && docCurrent && why != "room" && why != "free" && why != "character" && why != "lootwait") show(Room.HOME)
+        // bags-de3: the Disenchant grid opened for the Professions room's Make Space let go with its B: back to Professions
+        } else if (deForProf && why == "prof") {
+            deForProf = false
+            if (room == Room.BAGS && docCurrent) show(Room.PROFESSIONS)
+        } else if (room == Room.BAGS && docCurrent && why != "room" && why != "free" && why != "character" && why != "lootwait") {
+            // ... any other way out (Home): the game's window left open for it is closed as the enchant pick's is
+            if (deForProf) { deForProf = false; professionsView.pickEndedAway() }
+            show(Room.HOME)
+        } else if (deForProf && !on && why == "room" && room != Room.PROFESSIONS) { deForProf = false; professionsView.pickEndedAway() }
+    }
+
+    /**
+     * p29 / bags-de3 (feat/professions-pass; the user, 2026-12-07: "I want to make an optional button at the top of it to swap to
+     * disenchant if its available on the charactor to disenchant for space"): Make Space before a craft ended with its Disenchant
+     * button. The Bags room's Disenchant grid (no game action to open it); its B comes back to Professions, which asks for room again
+     */
+    private var deForProf = false
+    private fun disenchantForSpace(): Boolean {
+        if (room != Room.PROFESSIONS || !docCurrent || !::bagsView.isInitialized) return false
+        deForProf = true
+        Log.i("WCKIT", "professions: Make Space's Disenchant button: the Bags room's Disenchant grid")
+        show(Room.BAGS)
+        ui.post { if (deForProf && room == Room.BAGS) bagsView.openDeForProf() }
+        return true
     }
 
     /**
