@@ -5081,8 +5081,15 @@ class HomeView(
     private val holdFire = Runnable { holdFired() }
     private val holdRing = object : Runnable { override fun run() { if (holdStop != null) { invalidate(); editUi.postDelayed(this, 16L) } } }
 
-    /** the body of the chat (not its "!") or of the map (not its zone band, the calendar and mail buttons, the zoom, the auras, the
-     *  card), on Home's rest page; null = a hold there is never edit mode's */
+    /**
+     * HOLD TO EDIT HOME ON ANY WIDGET (the user, 2026-12-06: "What about the long hold for moving any widget?"; 2026-11-20: "long holding
+     * on the map or chat"): the widget a hold at ([x], [y]) lifts, on Home's rest page - the topmost first: the quest card (its tap still
+     * cycles its three looks), the tap-to-cast bar (an empty slot's +, its frame or a gap: a set slot's hold is the bar's own hold to
+     * move), the Buffs piece (its own module, its line in the party list, or the map card's buff rows), the damage meter, the party list
+     * out of Party mode (not a member plate whose hold opens its wheel; in Party mode none of it), the chat (not its "!"), the map (not the zoom, the Calendar button or the mail
+     * envelope), and the top bar's plate (not its buttons: their touch-cast; the band never moves - the user's ruling 2026-11-22 - so
+     * that hold opens on the D-pad's pencil with nothing lifted). Null = a hold there is never edit mode's
+     */
     private fun holdBodyAt(x: Float, y: Float): EditStop? {
         if (flow.full != null && !flow.takeover) return null
         // never armed in a fight: a slow touch there stays today's tap (the map / the chat opens, combat-touch); the refusal's red edge
@@ -5091,14 +5098,45 @@ class HomeView(
         if (classOpen || pauseT > 0f || typeWanted || mailOpen || wheelOpen) return null
         // fix round 3: never while hold to talk's pop-up is up (it lies over the chat's and the map's tops; its tabs take a finger)
         if (castView.talkPanel != null) return null
-        now[Part.QUESTS]?.let { if (questPane.visibility == View.VISIBLE && it.contains(x, y)) return null }
-        now[Part.PARTY]?.let { if (partyView.visibility == View.VISIBLE && it.contains(x, y)) return null }
-        now[Part.CHAT]?.let { c -> if (chatPane.visibility == View.VISIBLE && c.contains(x, y) && !chatPane.onBang(x - c.left, y - c.top)) return EditStop.CHAT }
+        fun on(p: Part, v: View): RectF? = now[p]?.takeIf { v.visibility == View.VISIBLE && it.contains(x, y) }
+        fun lx(v: View) = x - v.left - v.translationX
+        fun ly(v: View) = y - v.top - v.translationY
+        on(Part.QUESTS, questPane)?.let { return EditStop.QUEST }
+        for ((p, v) in listOf(Part.STRIP to castStrip, Part.CAST2 to castStrip2)) on(p, v)?.let {
+            // a strip that takes no finger now (slid away, dropped for a radial): the touch is what lies under it
+            if (v.takesTouch) return if (v.holdIsOwn(lx(v), ly(v))) null else EditStop.CAST
+        }
+        on(Part.BUFFS, buffsView)?.let { return EditStop.BUFFS }
+        on(Part.METER, meterView)?.let { return EditStop.METER }
+        on(Part.PARTY, partyView)?.let {
+            val bx = lx(partyView); val by = ly(partyView)
+            // the Buffs piece's line in the list (HOME MODULES): the Buffs piece, not the list (a widget of its own, so in Party mode too)
+            if (partyView.buffLine > 0f) partyView.module().buffs?.let { z ->
+                if (bx >= z.l && bx < z.r && by - PartyModuleView.RISE >= z.t && by - PartyModuleView.RISE < z.b) return EditStop.BUFFS }
+            // PARTY MODE keeps its own holds (the user, 2026-12-06: "the only widet that cant hold to edit would be the party mode and I
+            // think thats fine"); out of Party mode the list is a widget like the others, a member plate's own hold (its wheel) kept
+            if (partyOnHere()) return null
+            if (partyView.holdIsOwn(bx, by)) return null
+            return EditStop.PARTY
+        }
+        now[Part.CHAT]?.let { c -> if (chatPane.visibility == View.VISIBLE && c.contains(x, y)) return if (chatPane.onBang(x - c.left, y - c.top)) null else EditStop.CHAT }
         now[Part.MAP]?.let { m ->
-            if (mapSlot.visibility != View.VISIBLE || !m.contains(x, y)) return null
-            if (y < m.top + ZONE_BAND_BOTTOM) return null
-            if (auraPane.visibility == View.VISIBLE && auraPane.owns(x - auraPane.left, y - auraPane.top)) return null
-            return EditStop.MAP
+            if (mapSlot.visibility == View.VISIBLE && m.contains(x, y)) {
+                if (auraPane.visibility == View.VISIBLE) {
+                    val ax = x - auraPane.left; val ay = y - auraPane.top
+                    if (auraPane.buttonAt(ax, ay)) return null
+                    // the map card's buff rows ARE the Buffs piece (HOME DOCKS) while its record keeps it there
+                    if (auraPane.rowAt(ax, ay)) return if (placedRec?.buffsDock != null && !buffsElsewhere()) EditStop.BUFFS else null
+                }
+                return EditStop.MAP
+            }
+        }
+        now[Part.BARS]?.let { b ->
+            if (barsSlot.visibility != View.VISIBLE || flow.full == HomeModule.BARS || !b.contains(x, y)) return null
+            val cv = castView.takeIf { it.parent === barsSlot } ?: return null
+            if (cv.touchButtonAt(x - barsSlot.left - barsSlot.translationX - cv.left - cv.translationX,
+                    y - barsSlot.top - barsSlot.translationY - cv.top - cv.translationY)) return null
+            return EditStop.PAD_PEN
         }
         return null
     }
@@ -5163,7 +5201,10 @@ class HomeView(
             return true
         }
         if (edit == null) holdWatch(e)
-        return super.dispatchTouchEvent(e)
+        // HOLD TO EDIT HOME: a hold armed where no child takes the finger (an empty meter, the party list's box between its plates):
+        // Home keeps the gesture, so its lift or its move still ends the hold
+        val took = super.dispatchTouchEvent(e)
+        return took || (e.actionMasked == MotionEvent.ACTION_DOWN && holdStop != null)
     }
 
     private fun holdWatch(e: MotionEvent) {
@@ -5203,9 +5244,17 @@ class HomeView(
             HomeEditModel.HoldFire.LET_GO -> { Log.i(TAG, "home edit: the hold ended unopened (Home left or covered)"); invalidate(); return }
             HomeEditModel.HoldFire.OPEN -> {}
         }
-        if (editOpen(s, lift = true)) { holdTakes = true; editView.carry(s, holdX, holdY) }
+        // (the top bar never moves: its hold opens on the D-pad's pencil, nothing lifted, the rest of the gesture swallowed)
+        if (!s.movable) { editOpen(s); holdSwallow = true }
+        else if (editOpen(s, lift = true)) { holdTakes = true; editView.carry(s, holdX, holdY) }
         else holdSwallow = true                                           // refused there: the lift is swallowed the same way
         invalidate()
+    }
+    /** the box a hold on [s] (or its refusal) lights: the widget's own; the Buffs piece on the map card its rows; the top bar's plate */
+    private fun holdBox(s: EditStop): RectF? = when (s) {
+        EditStop.PAD_PEN -> now[Part.BARS]
+        EditStop.BUFFS -> buffsBox() ?: now[Part.MAP]?.let { m -> auraPane.rowsBox().apply { offset(m.left, m.top) } }
+        else -> stopBox(s)
     }
     /** the hold's widget is still what [holdBodyAt] gives where it came down, on a Home that is on screen and not covered */
     private fun holdStillOk(s: EditStop): Boolean = live && holdBodyAt(holdX, holdY) == s && overlayOpen?.invoke() != true
@@ -5216,8 +5265,7 @@ class HomeView(
         // a request refused in a fight (edit mode not open: its chrome draws its own): the widget's edge red for FLASH_MS
         editFlash?.let { (fs, at) ->
             val t = android.os.SystemClock.uptimeMillis() - at
-            val box = now[when (fs) { EditStop.MAP -> Part.MAP; EditStop.CAST -> Part.STRIP; EditStop.QUEST -> Part.QUESTS
-                else -> Part.CHAT }]
+            val box = holdBox(fs) ?: now[Part.CHAT]
             if (edit == null && chromeModel == null && box != null && t in 0 until HomeEditModel.FLASH_MS) {
                 pRing.strokeWidth = 6f; pRing.color = Color.argb((255 * (1f - t.toFloat() / HomeEditModel.FLASH_MS)).toInt(), 220, 40, 30)
                 c.drawRoundRect(RectF(box).apply { inset(-2f, -2f) }, UiKit.MODULE_R, UiKit.MODULE_R, pRing)
@@ -5228,7 +5276,7 @@ class HomeView(
         val t = android.os.SystemClock.uptimeMillis() - holdAt
         if (t < HomeEditModel.RING_FROM_MS) return
         val k = ((t - HomeEditModel.RING_FROM_MS).toFloat() / (HomeEditModel.HOLD_MS - HomeEditModel.RING_FROM_MS)).coerceIn(0f, 1f)
-        val box = now[if (s == EditStop.CHAT) Part.CHAT else Part.MAP] ?: return
+        val box = holdBox(s) ?: return
         pRing.strokeWidth = 5f; pRing.color = Theme.focusA((200 * k).toInt())
         c.drawRoundRect(RectF(box).apply { inset(2f, 2f) }, UiKit.MODULE_R, UiKit.MODULE_R, pRing)
         val r = RING_R
@@ -6721,6 +6769,11 @@ class HomeView(
         /** P2: ([x], [y]) in the pane's px is one of its own touch areas (a hold there is never edit mode's) */
         fun owns(x: Float, y: Float): Boolean = open != null || zoomIn.contains(x, y) || zoomOut.contains(x, y) ||
             buffBox.contains(x, y) || debuffBox.contains(x, y)
+        /** HOLD TO EDIT HOME: ([x], [y]) in the pane's px is one of its buttons (the zoom, the Calendar button, the mail envelope) or its
+         *  open list - their own touch, never Home's hold */
+        fun buttonAt(x: Float, y: Float): Boolean = open != null || zoomIn.contains(x, y) || zoomOut.contains(x, y) || calHit(x, y) || mailHit(x, y)
+        /** HOLD TO EDIT HOME: ([x], [y]) in the pane's px is on its buff or debuff row (the Buffs piece while it is on the map card) */
+        fun rowAt(x: Float, y: Float): Boolean = buffBox.contains(x, y) || debuffBox.contains(x, y)
 
         override fun onTouchEvent(e: MotionEvent): Boolean {
             // a touch on the open quest panel is the panel's (the map below takes it), never a buff's

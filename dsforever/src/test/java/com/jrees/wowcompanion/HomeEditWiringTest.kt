@@ -44,12 +44,22 @@ class HomeEditWiringTest {
         assertTrue(e.contains("homeView.editOpen(EditStop.CHAT)"))
         // the hold: 450 ms, the ring from 150 ms, 24 px, the body only
         assertTrue(model.contains("const val HOLD_MS = 450L") && model.contains("const val RING_FROM_MS = 150L") && model.contains("const val HOLD_SLOP = 24f"))
+        // HOLD TO EDIT HOME ON ANY WIDGET (the user, 2026-12-06): every widget's body, its own buttons and holds kept
         val hold = body(home, "private fun holdBodyAt(")
-        assertTrue("never the chat's \"!\"", hold.contains("!chatPane.onBang("))
-        assertTrue("never the zone band / calendar / mail", hold.contains("y < m.top + ZONE_BAND_BOTTOM"))
-        assertTrue("never the zoom / auras", hold.contains("auraPane.owns("))
-        assertTrue("never the card, never the party rows", hold.contains("Part.QUESTS") && hold.contains("Part.PARTY"))
+        assertTrue("never the chat's \"!\"", hold.contains("chatPane.onBang("))
+        assertTrue("never the zoom / calendar / mail / the open list", hold.contains("if (auraPane.buttonAt(ax, ay)) return null"))
+        assertTrue("the map card's buff rows are the Buffs piece", hold.contains("if (auraPane.rowAt(ax, ay)) return if (placedRec?.buffsDock != null && !buffsElsewhere()) EditStop.BUFFS else null"))
+        assertTrue("the quest card", hold.contains("on(Part.QUESTS, questPane)?.let { return EditStop.QUEST }"))
+        assertTrue("a set slot's hold is the bar's", hold.contains("if (v.takesTouch) return if (v.holdIsOwn(lx(v), ly(v))) null else EditStop.CAST"))
+        assertTrue("the Buffs module, the meter", hold.contains("return EditStop.BUFFS") && hold.contains("on(Part.METER, meterView)?.let { return EditStop.METER }"))
+        assertTrue("Party mode keeps its own holds", hold.contains("if (partyOnHere()) return null"))
+        assertTrue("a member plate's wheel kept", hold.contains("if (partyView.holdIsOwn(bx, by)) return null"))
+        assertTrue("the band's buttons keep their touch-cast", hold.contains("if (cv.touchButtonAt("))
         assertTrue("never armed in a fight (a slow touch there stays today's tap)", hold.contains("if (fightShown()) return null"))
+        // the band never moves: its hold opens on its pencil and swallows the rest of the gesture
+        assertTrue(body(home, "private fun holdFired()").contains("if (!s.movable) { editOpen(s); holdSwallow = true }"))
+        // a hold where no child takes the finger: Home keeps the gesture so the lift ends it
+        assertTrue(body(home, "private fun dispatchPage(").contains("return took || (e.actionMasked == MotionEvent.ACTION_DOWN && holdStop != null)"))
     }
 
     @Test fun doneAndTheSuspensions() {

@@ -409,6 +409,19 @@ class PartyModuleView(context: Context, private val live: PartyModel.State) : Vi
         return true
     }
 
+    /** HOLD TO EDIT HOME: a finger held at ([x], [y]) in this view's px is the list's own - a member plate whose hold opens its wheel
+     *  (the plate fills; the user: "a hold on a member that already does something keeps doing it"). Anywhere else on the list (the tab,
+     *  a plate whose hold does nothing, the buff line, the rest of the box) the hold is Home's: Edit Home with the list lifted */
+    fun holdIsOwn(x: Float, y: Float): Boolean {
+        val p = live.party ?: return false
+        val m = module()
+        if (PartyLayout.hitTag(m, x, y)) return false
+        val k = PartyLayout.hit(m, x, y)
+        if (k < 0) return false
+        val mem = p.view.getOrNull(k)
+        return PartyLayout.holdOpens(mem?.i, mem?.dead == true, live.cfg?.pad?.pmenu != null)
+    }
+
     /** the tab is under ([x], [y]) in this view's px (Home keeps its bars' touch off it) */
     fun tagAt(x: Float, y: Float): Boolean = live.party != null && PartyLayout.hitTag(module(), x, y)
 

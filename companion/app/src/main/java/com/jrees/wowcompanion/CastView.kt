@@ -2576,6 +2576,10 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         return h.layers[li][src]?.c ?: -1
     }
 
+    /** HOLD TO EDIT HOME: ([x], [y]) in this view's px is one of the band's buttons (its touch-cast, at the release, a slow one too) -
+     *  never Home's hold */
+    fun touchButtonAt(x: Float, y: Float): Boolean = hitTest(x, y) >= 0
+
     private fun hitTest(x: Float, y: Float): Int {
         if (k <= 0f) return -1
         if (layout != Layout.FULL && hud != null) {
