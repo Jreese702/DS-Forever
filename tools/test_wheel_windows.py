@@ -102,9 +102,9 @@ gw = kt("GameWindows.kt")
 check('const val INFO_COL = 11' in gw and 'const val INFO_CMD = "wininfo"' in gw, "the app's wininfo column is the add-on's (11)")
 check('const val P4_CHOOSER_TAB6 = 34' in kt("PadMapModel.kt") and 'P2.P4[34]' in book, "the sixth tab's code is 34 on both sides")
 ct = kt("ChooserTabs.kt")
-check('val ALL_TABS = listOf("spells", "general", "professions", "mounts", "extra", "macros")' in ct
-      and 'local CTABS = { "spells", "general", "professions", "mounts", "extra", "macros" }' in ptc,
-      "the chooser's tabs: the same six, the same order, in the app and the add-on")
+check('val MERGED_TABS = listOf("spells", "general", "extra", "macros")' in ct
+      and 'local CTABS = { "spells", "general", "extra", "macros" }' in ptc,
+      "the chooser's tabs (p70: General holds Professions and Mounts): the same four, the same order, in the app and the add-on")
 check('val CATS = listOf("cmd", "ds", "bind", "item")' in ct and 'CATS = { "cmd", "ds", "bind", "item" }' in ptc,
       "Extra's categories: the same four (no Mounts) on both sides")
 code = "\n".join(l.split("--", 1)[0] for l in rad.splitlines())
@@ -239,10 +239,11 @@ NAV = Nav(C, cctl)
 C.execute('WowCompanion.padTabCtl.enter("tabs"); WowCompanion.padTabCtl.touchTab(1); WowCompanion.padTabCtl.touchPos(2)')
 C.execute('pp("PAD1")')
 check((cctl(C).get('chooser') or {}).get('list') == 'spells', "(6) A on an empty button: the chooser opens on Spells", cctl(C).get('chooser'))
-check(NAV.tab("mounts"), "(6) Right along the tab row reaches the Mounts tab", (cctl(C).get('chooser') or {}).get('list'))
+check(NAV.tab("general"), "(6) Right along the tab row reaches General (p70: Mounts is its section)", (cctl(C).get('chooser') or {}).get('list'))
 rows = NAV.rows()
-check(rows[:2] == ['m:7', 'm:9'] and all(r in ('m:7', 'm:9', 'clear') for r in rows),
-      "(6) the Mounts tab lists the character's mounts (key m:<id>), no category header", rows)
+mi = rows.index('h:mount') if 'h:mount' in rows else -1
+check(mi >= 0 and rows[mi + 1:mi + 3] == ['m:7', 'm:9'],
+      "(6) General's Mounts section lists the character's mounts (key m:<id>) under its header", rows)
 NAV.tab("extra")
 NAV.open_all()
 xrows = NAV.rows()
@@ -260,12 +261,12 @@ spy = [C.eval('SPY[%d]' % (i + 1)) for i in range(int(C.eval('#SPY')))]
 bad = [x for x in spy if x in ("SetBinding", "SaveBindings", "CreateMacro", "EditMacro", "DeleteMacro", "SetCVar", "ShowUIPanel")]
 check(bad == [] and C.eval('#VIOL') == 0, "(6) no SetBinding, macro or CVar, no lockdown breach (the bar slot is the game's own cursor "
       "road, PickupSpell + PlaceAction, as Extra's mounts always were)", (spy, C.eval('VIOL[1]')))
-# the sixth tab by touch: padtab 39, 38, 0, then 34 (Book b96), with the chooser open again
+# the last tab by touch (p70: the fourth, padtab 39, 38 then 9; b96's code 34 has no sixth tab left), with the chooser open again
 C.execute('WowCompanion.padTabCtl.touchPos(3); pp("PAD1")')
-for col in (39, 38, 0, 34):
+for col in (39, 38, 9):
     C.execute('WowCompanion.pad.rows["padtab"].handler(nil, %d); NOW = NOW + 0.1' % col)
 C.execute('runTimers(NOW + 0.5)')
-check((cctl(C).get('chooser') or {}).get('list') == 'macros', "(6) padtab 39, 38, 0, 34 = a finger on the sixth tab (Macros)",
+check((cctl(C).get('chooser') or {}).get('list') == 'macros', "(6) padtab 39, 38, 9 = a finger on the last tab (Macros)",
       cctl(C).get('chooser'))
 
 

@@ -18,18 +18,21 @@ package com.jrees.wowcompanion
  *  - NOT IN A FIGHT: in a fight ([locked]: Home shows one, or the add-on's lockdown) a tap still casts; a + tap and a hold-and-drag do
  *    nothing but a short "Not in a fight" hint ([Act.Fight], [HINT_MS]).
  *
- * cb21 THE FULL-SCREEN EDIT (the user, 2026-12-07: "the touch to cast edit needs a bit of work, I think we should have the whole bar slide
+ * cb21 THE BAR'S EDIT (the user, 2026-12-07: "the touch to cast edit needs a bit of work, I think we should have the whole bar slide
  * to full screen mode so that all of the slots can be seen. rather than sliding the skill around I want to be able to hold it whereever on
  * the screen and drop it into a slot. (and add a trashcan somewhere that is clear that I can drop the skill there to remove it) if a
  * skill gets dropped on top of another one then swap them. on the touch to add, I want the buttons to be blank and the + to appear after
  * the first press and then the second press add the skill."):
  *  - BLANK UNTIL TOUCHED: an empty slot draws nothing; the first tap shows its + ([Act.Arm]), a second tap on that slot opens the
  *    chooser ([Act.Add]); a tap anywhere else takes the + away ([tap]'s `armed`).
- *  - EDIT: the 0.5 s hold on a set slot slides the WHOLE bar out to a full-screen page ([EditLay]: every slot at once, a trash can,
- *    Done), the held skill still under the finger; held anywhere on the screen it drops into a slot (empty: it moves there, set: the two
- *    swap), onto the trash (it comes off the bar) or anywhere else (nothing changes) - [editTarget] / [editDrop]. The same codes as before
- *    (Book b100), so the add-on is untouched. In edit a set slot is held again (or dragged at once) to move it; a tap never casts there.
- *  - A FIGHT closes the page at once with the finger's drag dropped (nothing sent: an edit is only ever sent whole, at a drop).
+ *  - EDIT (cb22, the user's ruling: "no I dont want a whole new page, just make sure that when editing it, the bare slides over to be
+ *    full sized if its only showing half"): the 0.5 s hold on a set slot slides the bar out to its FULL size IN PLACE on Home ([EditLay]:
+ *    every slot across one wide bar, a trash can by it, Done), the held skill still under the finger; held anywhere on the screen it drops
+ *    into a slot (empty: it moves there, set: the two swap), onto the trash (it comes off the bar; the skill shrinks over the can so the
+ *    can stays seen: [liftScale]) or anywhere else (nothing changes) - [EditLay.target] / [editDrop]. The same codes as before (Book
+ *    b100), so the add-on is untouched. In edit a set slot is held again (or dragged at once) to move it; a tap never casts there. Done
+ *    or a tap off the bar slides it back.
+ *  - A FIGHT ends the edit at once with the finger's drag dropped (nothing sent: an edit is only ever sent whole, at a drop).
  */
 object CastBarArrange {
     /** the hold that lifts a slot (the user's pick: "After about 0.5 s the slot lifts") */
@@ -102,59 +105,70 @@ object CastBarArrange {
     /** cb21: the + shown after a tap: on [i] after [a] ([Act.Arm]); anything else takes it away (-1) */
     fun armedAfter(a: Act): Int = (a as? Act.Arm)?.i ?: -1
 
-    // ---------------------------------------------------------------- cb21 THE FULL-SCREEN EDIT
+    // ---------------------------------------------------------------- cb22 THE WIDE BAR (edit in place)
 
-    /** cb21: the slide out / back (full speed: the page's own frames, never paced) */
+    /** cb21: the slide out / back (full speed: the edit's own frames, never paced) */
     const val SLIDE_MS = 280L
-    /** the drop's own targets on the edit page */
+    /** the drop's own targets in edit */
     const val TRASH = -2
     const val NOWHERE = -1
     /** a finger moved this far on a set slot in edit lifts it at once (no second hold needed there) */
     const val EDIT_LIFT_SLOP = 18f
     const val EDIT_HINT = "Drag a skill to a slot"
+    /** cb22 (the user, 2026-12-07: shrink the held icon over the trash so the can stays visible): the held skill's size over the can,
+     *  reached in [TRASH_SHRINK_MS] */
+    const val TRASH_SCALE = 0.36f
+    const val TRASH_SHRINK_MS = 120L
 
-    /** cb21: THE EDIT PAGE's layout on a page [w] x [h] (Home's px): its title row, Done, the eight slots as two rows of four (big,
-     *  centred), the trash can under them */
-    object EditLay {
-        const val MARGIN = 20f
-        const val HEAD_H = 84f
-        const val SLOT_MAX = 196f
-        const val GAP = 44f
-        const val TRASH_W = 260f
-        const val TRASH_H = 150f
-        const val DONE_W = 210f
-        const val DONE_H = 70f
-        fun panel(w: Float, h: Float) = CastStripModel.Box(MARGIN, MARGIN, w - MARGIN, h - MARGIN)
-        fun done(w: Float, h: Float) = CastStripModel.Box(w - MARGIN - 18f - DONE_W, MARGIN + (HEAD_H - DONE_H) / 2f + 6f,
-            w - MARGIN - 18f, MARGIN + (HEAD_H + DONE_H) / 2f + 6f)
-        fun trash(w: Float, h: Float) = CastStripModel.Box(w / 2f - TRASH_W / 2f, h - MARGIN - 22f - TRASH_H, w / 2f + TRASH_W / 2f, h - MARGIN - 22f)
-        /** the slots' side: as big as fits (two rows between the title and the trash), at most [SLOT_MAX] */
-        fun side(w: Float, h: Float): Float {
-            val byW = (w - 2f * MARGIN - 80f - 3f * GAP) / 4f
-            val byH = (trash(w, h).t - (MARGIN + HEAD_H) - 3f * GAP) / 2f
-            return minOf(SLOT_MAX, byW, byH).coerceAtLeast(40f)
-        }
-        fun slot(i: Int, w: Float, h: Float): CastStripModel.Box {
-            val s = side(w, h)
-            val rowW = 4f * s + 3f * GAP
-            val top = MARGIN + HEAD_H; val bottom = trash(w, h).t
-            val y0 = top + ((bottom - top) - (2f * s + GAP)) / 2f
-            val x = w / 2f - rowW / 2f + (i % 4) * (s + GAP)
-            val y = y0 + (i / 4) * (s + GAP)
-            return CastStripModel.Box(x, y, x + s, y + s)
-        }
+    /** cb22: the held skill's size (a slot's share) [overMs] ms after it came over the trash (null = not over it) */
+    fun liftScale(overMs: Long?): Float {
+        if (overMs == null) return LIFT_SCALE
+        val k = (overMs.toFloat() / TRASH_SHRINK_MS).coerceIn(0f, 1f)
+        return LIFT_SCALE + (TRASH_SCALE - LIFT_SCALE) * k
     }
 
-    /** cb21: what lies under a finger at [x], [y] on the edit page: a slot (0-7; a little slack round each), [TRASH], or [NOWHERE] */
-    fun editTarget(x: Float, y: Float, w: Float, h: Float): Int {
-        val tr = EditLay.trash(w, h)
-        if (x >= tr.l - 16f && x <= tr.r + 16f && y >= tr.t - 16f && y <= tr.b + 16f) return TRASH
-        val slack = EditLay.GAP / 2f
-        for (i in 0 until CastStripModel.SLOTS) {
-            val b = EditLay.slot(i, w, h)
-            if (x >= b.l - slack && x <= b.r + slack && y >= b.t - slack && y <= b.b + slack) return i
+    /**
+     * cb22 THE WIDE BAR'S LAYOUT (the user, 2026-12-07: "no I dont want a whole new page, just make sure that when editing it, the bare
+     * slides over to be full sized if its only showing half, I dont want a whole new screen"): on Home's page [w] x [h] with the bar laid
+     * at [bar] (a LEFT / RIGHT half, a Split's two halves together, or BOTH), the bar at its FULL size IN PLACE - its own row and height,
+     * as wide as the page with the bar's own edge margin both sides (BOTH: where it already is) - all eight slots across it as BOTH lays
+     * them; the trash can just above it (under it for a bar at the page's top), Done at the wide bar's end on the can's row, the hint
+     * at its start.
+     */
+    class EditLay(val w: Float, val h: Float, val bar: CastStripModel.Box) {
+        val wide: CastStripModel.Box = minOf(bar.l, w - bar.r).coerceAtLeast(0f).let { m -> CastStripModel.Box(m, bar.t, w - m, bar.b) }
+        /** the can's row: above the bar when there is room, else under it */
+        private val above = bar.t - ROW_GAP - TRASH_H >= 0f
+        private val rowT = if (above) bar.t - ROW_GAP - TRASH_H else bar.b + ROW_GAP
+        val trash = CastStripModel.Box(w / 2f - TRASH_W / 2f, rowT, w / 2f + TRASH_W / 2f, rowT + TRASH_H)
+        val done = (rowT + TRASH_H / 2f).let { cy -> CastStripModel.Box(wide.r - DONE_W, cy - DONE_H / 2f, wide.r, cy + DONE_H / 2f) }
+        /** the hint's start (left) and its row's middle */
+        val hintX = wide.l + 12f
+        val hintY = rowT + TRASH_H / 2f
+        fun slot(i: Int): CastStripModel.Box = CastStripModel.slotBox(CastStripModel.Side.BOTH, i, wide.w, wide.h).let {
+            CastStripModel.Box(it.l + wide.l, it.t + wide.t, it.r + wide.l, it.b + wide.t)
         }
-        return NOWHERE
+        val side: Float get() = slot(0).w
+        /** what lies under a finger at [x], [y]: a slot (0-7; half a gap of slack round each), [TRASH] (a little slack), or [NOWHERE] */
+        fun target(x: Float, y: Float): Int {
+            if (x >= trash.l - 16f && x <= trash.r + 16f && y >= trash.t - 16f && y <= trash.b + 16f) return TRASH
+            val slack = CastStripModel.GAP / 2f
+            for (i in 0 until CastStripModel.SLOTS) {
+                val b = slot(i)
+                if (x >= b.l - slack && x <= b.r + slack && y >= b.t - slack && y <= b.b + slack) return i
+            }
+            return NOWHERE
+        }
+        /** a finger at [x], [y] is on the edit's own things (the wide bar, the can, Done): a tap anywhere else ends the edit */
+        fun onEdit(x: Float, y: Float): Boolean = listOf(wide, trash, done).any { x >= it.l && x <= it.r && y >= it.t && y <= it.b }
+
+        companion object {
+            const val ROW_GAP = 18f
+            const val TRASH_W = 210f
+            const val TRASH_H = 120f
+            const val DONE_W = 170f
+            const val DONE_H = 64f
+        }
     }
 
     /** cb21: a held skill [from] let go over [target]: a slot = the move (a swap when it holds something: the add-on's CB.move), the

@@ -187,35 +187,47 @@ class CastBarArrangeTest {
         assertTrue("faster nearer the edge", A.edgeScroll(L, w, wr - 2f, 16f) > A.edgeScroll(L, w, wr - A.EDGE_W + 5f, 16f))
     }
 
-    // ---------------------------------------------------------------- cb21 THE FULL-SCREEN EDIT
+    // ---------------------------------------------------------------- cb22 THE WIDE BAR (edit in place, no page)
 
-    @Test fun theEditPageShowsEverySlotTheTrashAndDone() {
-        val w = 1240f; val h = 960f
-        val slots = (0 until 8).map { CastBarArrange.EditLay.slot(it, w, h) }
-        val tr = CastBarArrange.EditLay.trash(w, h); val done = CastBarArrange.EditLay.done(w, h); val pan = CastBarArrange.EditLay.panel(w, h)
-        fun inside(b: CastStripModel.Box) = b.l >= pan.l && b.r <= pan.r && b.t >= pan.t && b.b <= pan.b
-        assertTrue("all eight on the page at once", slots.all { inside(it) } && inside(tr) && inside(done))
-        assertEquals("two rows of four", listOf(4, 4), slots.groupBy { it.t }.values.map { it.size })
-        assertTrue("big slots (bigger than the bar's)", slots.all { it.w >= 150f && kotlin.math.abs(it.w - it.h) < 0.5f })
-        for (i in 0 until 8) for (j in i + 1 until 8) {
-            val a = slots[i]; val b = slots[j]
-            assertTrue("slots $i / $j apart", a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t)
+    private val pw = 1240f
+    private val ph = 960f
+    private fun placed(side: CastStripModel.Side) = CastStripModel.place(side, pw, ph, 8f)!!
+
+    @Test fun aHalfBarGoesFullSizeInPlace() {
+        for (side in listOf(CastStripModel.Side.LEFT, CastStripModel.Side.RIGHT)) {
+            val bar = placed(side)
+            val lay = CastBarArrange.EditLay(pw, ph, bar)
+            assertEquals("$side: its own row and height", bar.t, lay.wide.t, 0f); assertEquals(bar.b, lay.wide.b, 0f)
+            assertEquals("$side: the whole width, the bar's own edge margin both sides", 8f, lay.wide.l, 0.01f)
+            assertEquals(pw - 8f, lay.wide.r, 0.01f)
+            val slots = (0 until 8).map { lay.slot(it) }
+            assertTrue("$side: all eight in one row on the wide bar", slots.all { it.l >= lay.wide.l && it.r <= lay.wide.r && it.t >= lay.wide.t && it.b <= lay.wide.b })
+            assertEquals(1, slots.map { it.t }.toSet().size)
+            for (i in 0 until 7) assertTrue("in order, apart", slots[i].r <= slots[i + 1].l)
+            val narrow = CastStripModel.slotBox(side, 0, bar.w, bar.h)
+            assertTrue("$side: slots no smaller than the half bar's (${slots[0].w} vs ${narrow.w})", slots[0].w >= narrow.w - 0.5f)
+            assertTrue("the can just above the bar, clear of it", lay.trash.b < lay.wide.t && lay.trash.b > lay.wide.t - 60f)
+            assertTrue("Done on the can's row, apart from it", lay.done.l > lay.trash.r && lay.done.b < lay.wide.t)
         }
-        assertTrue("the trash under the slots, clear of them", slots.all { it.b + 20f < tr.t })
-        assertTrue("Done above them", slots.all { done.b < it.t })
-        // a smaller page still fits them
-        val s2 = (0 until 8).map { CastBarArrange.EditLay.slot(it, 900f, 700f) }
-        assertTrue(s2.all { it.r <= 900f && it.b < CastBarArrange.EditLay.trash(900f, 700f).t })
+        // a Split's two halves together, and BOTH: already the whole width (no slide)
+        val both = placed(CastStripModel.Side.BOTH)
+        assertEquals(both, CastBarArrange.EditLay(pw, ph, both).wide)
+        // a bar at the page's top: the can goes under it
+        val top = CastStripModel.Box(8f, 8f, pw / 2f - 4f, 140f)
+        val lt = CastBarArrange.EditLay(pw, ph, top)
+        assertTrue(lt.trash.t > lt.wide.b && lt.done.t > lt.wide.b)
     }
 
     @Test fun aHeldSkillDropsIntoASlotTheTrashOrNowhere() {
-        val w = 1240f; val h = 960f
+        val lay = CastBarArrange.EditLay(pw, ph, placed(CastStripModel.Side.LEFT))
         fun mid(b: CastStripModel.Box) = (b.l + b.r) / 2f to (b.t + b.b) / 2f
-        for (i in 0 until 8) { val (x, y) = mid(CastBarArrange.EditLay.slot(i, w, h)); assertEquals(i, A.editTarget(x, y, w, h)) }
-        val (tx, ty) = mid(CastBarArrange.EditLay.trash(w, h))
-        assertEquals(A.TRASH, A.editTarget(tx, ty, w, h))
-        assertEquals("the title row: nowhere", A.NOWHERE, A.editTarget(w / 2f, 40f, w, h))
-        assertEquals("the far corner: nowhere", A.NOWHERE, A.editTarget(30f, h - 30f, w, h))
+        for (i in 0 until 8) { val (x, y) = mid(lay.slot(i)); assertEquals(i, lay.target(x, y)) }
+        val (tx, ty) = mid(lay.trash)
+        assertEquals(A.TRASH, lay.target(tx, ty))
+        assertEquals("high on the page: nowhere", A.NOWHERE, lay.target(pw / 2f, 40f))
+        assertEquals("beside the can: nowhere", A.NOWHERE, lay.target(lay.trash.l - 120f, ty))
+        assertTrue("the wide bar, the can and Done are the edit's; elsewhere ends it", lay.onEdit(pw - 40f, mid(lay.slot(7)).second) &&
+            lay.onEdit(tx, ty) && !lay.onEdit(pw / 2f, 40f))
         // a held slot 1 (index 0): onto empty slot 3 = a move, onto set slot 2 = a swap (the add-on's CB.move does both)
         assertEquals(CastBarArrange.Act.Move(0, 2), A.editDrop(0, 2))
         assertEquals(CastBarArrange.Act.Move(0, 1), A.editDrop(0, 1))
@@ -232,6 +244,14 @@ class CastBarArrangeTest {
         // the same codes as the bar's own edits (Book b100): nothing new for the add-on
         assertEquals(A.cells(CastBarArrange.Act.Move(0, 1)), PadMapModel.page4(15) + listOf(CastStripModel.PADTAB to 1, CastStripModel.PADTAB to 22))
         assertEquals(A.cells(CastBarArrange.Act.Remove(0)), PadMapModel.page4(15) + listOf(CastStripModel.PADTAB to 1, CastStripModel.PADTAB to 20))
+    }
+
+    @Test fun theHeldSkillShrinksOverTheTrash() {
+        assertEquals(A.LIFT_SCALE, A.liftScale(null), 0f)
+        assertEquals(A.LIFT_SCALE, A.liftScale(0L), 0f)
+        assertEquals(A.TRASH_SCALE, A.liftScale(A.TRASH_SHRINK_MS), 1e-4f)
+        assertEquals(A.TRASH_SCALE, A.liftScale(A.TRASH_SHRINK_MS * 5), 1e-4f)
+        assertTrue("small enough that the can shows round it", A.TRASH_SCALE * 112f < CastBarArrange.EditLay.TRASH_H * 0.5f)
     }
 
     @Test fun theSlideRunsBothWays() {

@@ -52,6 +52,31 @@ object ChooserGrid {
         }
     }
 
+    /** p70 GENERAL'S SECTIONS (PadTabCtl CG.mrows: the add-on's cursor walks them as drawn): a header ([heads] true) a row of its own,
+     *  each section's entries tiles of [COLS] a row under it */
+    fun sections(heads: List<Boolean>, width: Float): List<Box> {
+        val t = tile(width)
+        var y = 4f
+        var k = 0                                                         // the place in the section's grid (-1: just after a header)
+        var rowBottom = y
+        return heads.map { h ->
+            if (h) {
+                val top = if (k > 0) rowBottom + GAP else y
+                val b = Box(0f, top, width, top + HEAD_H)
+                y = b.bottom + 4f; k = 0; rowBottom = b.bottom
+                b
+            } else {
+                val col = k % COLS
+                if (col == 0 && k > 0) y = rowBottom + GAP
+                val top = if (k == 0) y + EDGE * 0.5f else y
+                val x = EDGE + col * (t + GAP)
+                val b = Box(x, top, x + t, top + t)
+                y = top; rowBottom = b.bottom; k++
+                b
+            }
+        }
+    }
+
     fun height(boxes: List<Box>): Float = (boxes.maxOfOrNull { it.bottom } ?: 0f) + EDGE
 
     /** the scroll that keeps [box] in a view [viewH] tall, moved as little as possible from [scroll] (AhSellGrid.follow) */

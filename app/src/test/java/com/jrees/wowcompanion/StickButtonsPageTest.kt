@@ -96,7 +96,7 @@ class StickButtonsPageTest {
         r.tap(change.first, change.second)
         assertTrue("Choose on an empty L3 opens the chooser", r.page.chooserOpen())
         assertEquals("the chooser opens on Spells", "spells", r.page.chooserTab())
-        assertEquals(ChooserTabs.ALL_TABS, ChooserTabs.keys(false, stick = true))
+        assertEquals(ChooserTabs.MERGED_TABS, ChooserTabs.keys(false, stick = true))      // p70: four tabs
     }
 
     @Test fun aStickHoldingASpellReadsAsOne() {

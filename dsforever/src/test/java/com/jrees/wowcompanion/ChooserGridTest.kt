@@ -27,6 +27,26 @@ class ChooserGridTest {
         assertEquals(-1, ChooserGrid.hit(g, g[0].right + ChooserGrid.GAP / 2f, g[0].top + 3f))
     }
 
+    /** p70: General's sections as the add-on walks them (PadTabCtl CG.mrows): a header a row of its own, each section's entries 4 a
+     *  row under it, a new row after each header */
+    @Test fun generalsSectionsLayAsTheAddOnWalks() {
+        // General (2), Professions (5), Mounts folded (its header only)
+        val heads = listOf(true, false, false, true, false, false, false, false, false, true)
+        val b = ChooserGrid.sections(heads, 440f)
+        val t = ChooserGrid.tile(440f)
+        assertEquals(ChooserGrid.HEAD_H, b[0].height, 0.01f); assertEquals(440f, b[0].right, 0.01f)
+        assertEquals("the first entry under its header", b[1].left, ChooserGrid.grid(1, 440f)[0].left, 0.01f)
+        assertTrue(b[1].top > b[0].bottom && b[2].top == b[1].top && b[2].left > b[1].right)
+        assertEquals(t, b[1].right - b[1].left, 0.01f)
+        assertTrue("the next header under the section's last row", b[3].top > b[2].bottom)
+        assertEquals("Professions' 5th entry starts a second row, first column", b[4].left, b[8].left, 0.01f)
+        assertTrue(b[8].top > b[7].bottom && b[5].top == b[4].top && b[7].top == b[4].top)
+        assertTrue("a folded section: its header alone, under the last row", b[9].top > b[8].bottom && b[9].height == ChooserGrid.HEAD_H)
+        for (i in b.indices) for (j in i + 1 until b.size)
+            assertTrue("$i / $j apart", b[i].right <= b[j].left || b[j].right <= b[i].left || b[i].bottom <= b[j].top || b[j].bottom <= b[i].top)
+        assertEquals(5, ChooserGrid.hit(b, b[5].left + 3f, b[5].top + 3f))
+    }
+
     @Test fun categoryHeadersAndRows() {
         val b = ChooserGrid.list(listOf(true, false, false, true), 400f)
         assertEquals(ChooserGrid.HEAD_H, b[0].height, 0.01f)

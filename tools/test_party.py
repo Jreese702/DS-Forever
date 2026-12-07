@@ -1484,7 +1484,7 @@ check(picks(W9) == {"player": None, "party1": None, "party2": None}, "Smart Y of
 check(W9.eval('#SPY') == 0 and W9.eval('#VIOL') == 0, "no spied call, no lockdown breach")
 
 # ================================================================ THE PARTY TAB (PadTabCtl p33 + Book b47's padtab 26-37)
-check('local CV = "p69"' in SRC["padtabctl"] and 'local BV = "b102"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172,
+check('local CV = "p70"' in SRC["padtabctl"] and 'local BV = "b103"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172,
       "the versions: PadMap m160, PadTabCtl p54, Book b61 (b49 stance-bind #179, b50 toolbar D-pad #18/#20, b51 / m143 / m144 rank up, m160 / p54 / b61 Smart Range gone)")
 W8 = world(pre='BOOK = { 403, 331, 8004, 324, 131, 546 }')
 W8.execute('''
@@ -2264,7 +2264,7 @@ for _ in range(7):
     seen.append(ctlDoc(WT)['chooser']['list'])
     WT.execute('pp("PADDRIGHT")')
 seen = list(dict.fromkeys(seen))
-check(seen == ['spells', 'general', 'professions', 'mounts', 'extra', 'macros'], "p39 / p58 / p67: In combat's chooser: all six tabs (Mounts, Extra and Macros too)", seen)
+check(seen == ['spells', 'general', 'extra', 'macros'], "p39 / p58 / p70: In combat's chooser: all four tabs (General's Mounts, Extra and Macros too)", seen)
 NAV.tab("extra")
 ds = cat_ids(WT, 'ds')
 check({'DSCHAT', 'DSMAP'} <= set(ds), "p39: In combat's Extra lists DS Forever's commands (its category)", ds)
@@ -2333,7 +2333,7 @@ def at(L, set_, pos, form=0):
               't.chooser = nil; t.box = nil; t.carry = nil' % (set_, pos, form))
 
 
-FIVE = ['spells', 'general', 'professions', 'mounts', 'extra', 'macros']   # six since p67 (Mounts)
+FIVE = ['spells', 'general', 'extra', 'macros']   # six since p67 (Mounts); four since p70 (General's sections)
 check(ctlDoc(WT)['view'] == 'combat', "p43: on the In combat tab", ctlDoc(WT)['view'])
 bad = []
 for tb in (False, True):
