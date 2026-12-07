@@ -201,7 +201,7 @@ class GeneralTilesRoomTest {
     @Test fun generalIsOneTileRowThenCompactRows() {
         val r = room()
         val look = part(r, SettingsTabs.Group.LOOK)
-        assertEquals(listOf(GeneralTiles.THEME, GeneralTiles.SWAP, GeneralTiles.VOICE), look.tileIds())
+        assertEquals(listOf(GeneralTiles.THEME, GeneralTiles.SWAP, GeneralTiles.VOICE, GeneralTiles.TYPING), look.tileIds())
         assertEquals(listOf(GeneralTiles.Row.LANGUAGE), look.rowIds())
         assertEquals(476f, look.tileBox(GeneralTiles.THEME)!!.width(), 0.01f)
         assertEquals(listOf(GeneralTiles.Row.LOGIN, GeneralTiles.Row.GAME_ACCOUNT, GeneralTiles.Row.WINDOWS_ID, GeneralTiles.Row.BROWSER_LOGIN), part(r, SettingsTabs.Group.ACCOUNT).rowIds())
@@ -212,7 +212,7 @@ class GeneralTilesRoomTest {
         assertEquals(4 + 4 * 88 + 16, part(r, SettingsTabs.Group.ACCOUNT).height)
         // a single-screen device: no Swap screens tile, the row closes up
         val single = part(room(swap = false), SettingsTabs.Group.LOOK)
-        assertEquals(listOf(GeneralTiles.THEME, GeneralTiles.VOICE), single.tileIds())
+        assertEquals(listOf(GeneralTiles.THEME, GeneralTiles.VOICE, GeneralTiles.TYPING), single.tileIds())
     }
 
     @Test fun swapScreensBandSavesAndRestartsOnlyWhenItCan() {
@@ -244,21 +244,13 @@ class GeneralTilesRoomTest {
         val r = room()
         val look = part(r, SettingsTabs.Group.LOOK)
         tap(r, look, look.tileBox(GeneralTiles.VOICE)!!)
-        // the mode's three, then #477's Voice language stepper (previous / next) while voice typing is on; feat/text-input's
-        // Suggestions and Autocorrect (On / Off) always
-        assertEquals(listOf(3, 2, 2, 2), look.bandButtons().map { it.size })
+        // the mode's three, then #477's Voice language stepper (previous / next) while voice typing is on (the typing options are
+        // their own tile: typingTileSaves)
+        assertEquals(listOf(3, 2), look.bandButtons().map { it.size })
         val line = look.bandButtons()[0]
         tap(r, look, line[1]); assertEquals(Voice.Mode.ONLINE, Settings.voiceTyping)
         tap(r, look, look.bandButtons()[0][2]); assertEquals(Voice.Mode.OFF, Settings.voiceTyping)
-        assertEquals("Off: no language line (no dead stop)", listOf(3, 2, 2), look.bandButtons().map { it.size })
-        // feat/text-input: the strip and autocorrect saved from their own lines
-        val sugg = Settings.typingSuggestions; val auto = Settings.autocorrect
-        try {
-            tap(r, look, look.bandButtons()[1][1]); assertFalse(Settings.typingSuggestions)
-            tap(r, look, look.bandButtons()[1][0]); assertTrue(Settings.typingSuggestions)
-            tap(r, look, look.bandButtons()[2][0]); assertTrue(Settings.autocorrect)
-            tap(r, look, look.bandButtons()[2][1]); assertFalse(Settings.autocorrect)
-        } finally { Settings.typingSuggestions = sugg; Settings.autocorrect = auto }
+        assertEquals("Off: no language line (no dead stop)", listOf(3), look.bandButtons().map { it.size })
         tap(r, look, look.bandButtons()[0][0]); assertEquals(Voice.Mode.DEVICE, Settings.voiceTyping)
         // #477: Same as the app by default; next = Auto-detect, next again = English ... previous goes back; every button a stop
         Settings.voiceLanguage = VoiceLanguage.SAME
@@ -272,6 +264,38 @@ class GeneralTilesRoomTest {
         // one band in the room: opening Swap screens' moves it
         tap(r, look, look.tileBox(GeneralTiles.SWAP)!!)
         assertEquals(GeneralTiles.SWAP, look.openTile)
+    }
+
+    /**
+     * feat/text-input (the user's picks 2026-12-07: Suggestions and Autocorrect in "their own Typing tile", out of Voice typing;
+     * autocorrect ON by default): the tile, its two On / Off lines, its value word, the defaults, Reset settings back to them
+     */
+    @Test fun typingTileSaves() {
+        val r = room()
+        val look = part(r, SettingsTabs.Group.LOOK)
+        assertTrue("autocorrect is on for a new player", Settings.autocorrect)
+        assertTrue("suggestions are on for a new player", Settings.typingSuggestions)
+        assertEquals("On", GeneralTiles.typingWord(Settings.typingSuggestions, Settings.autocorrect))
+        tap(r, look, look.tileBox(GeneralTiles.TYPING)!!)
+        assertEquals(GeneralTiles.TYPING, look.openTile)
+        assertEquals("Suggestions, Autocorrect: On / Off each", listOf(2, 2), look.bandButtons().map { it.size })
+        for (l in look.bandButtons()) for (b in l) assertTrue(look.focusTargets().any { it == b })
+        tap(r, look, look.bandButtons()[1][1]); assertFalse(Settings.autocorrect)
+        assertEquals("Suggestions only", GeneralTiles.typingWord(Settings.typingSuggestions, Settings.autocorrect))
+        tap(r, look, look.bandButtons()[0][1]); assertFalse(Settings.typingSuggestions)
+        assertEquals("Off", GeneralTiles.typingWord(Settings.typingSuggestions, Settings.autocorrect))
+        tap(r, look, look.bandButtons()[1][0]); assertTrue(Settings.autocorrect)
+        assertEquals("Autocorrect only", GeneralTiles.typingWord(Settings.typingSuggestions, Settings.autocorrect))
+        tap(r, look, look.bandButtons()[0][0]); assertTrue(Settings.typingSuggestions)
+        // Reset settings (its bucket holds both keys): back to the defaults, autocorrect on
+        Settings.autocorrect = false; Settings.typingSuggestions = false
+        val keys = listOf(Settings.KEY_AUTOCORRECT, Settings.KEY_SUGGESTIONS)
+        val prefs = app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+        prefs.edit().apply { keys.forEach { remove(it) } }.commit()
+        assertTrue(Settings.autocorrect); assertTrue(Settings.typingSuggestions)
+        // the Voice typing tile no longer holds them
+        tap(r, look, look.tileBox(GeneralTiles.VOICE)!!)
+        assertEquals(listOf(3, 2), look.bandButtons().map { it.size })
     }
 
     @Test fun themeTileOpensTheMakerPageOrThePremades() {
@@ -470,6 +494,12 @@ class GeneralTilesRoomTest {
         Settings.voiceTyping = Voice.Mode.ONLINE; lay(r)
         shot("gen_7_band_voice_online")
         Settings.voiceTyping = Voice.Mode.DEVICE
+        // feat/text-input: the Typing tile's band (both on, then autocorrect off)
+        tap(r, look(), look().tileBox(GeneralTiles.TYPING)!!)
+        shot("gen_7b_band_typing")
+        Settings.autocorrect = false; lay(r)
+        shot("gen_7c_band_typing_autocorrect_off")
+        Settings.autocorrect = true
         tap(r, look(), look().tileBox(GeneralTiles.THEME)!!)
         shot("gen_8_band_theme_premades")
         // the cursor on a premade tile: Down to the tile, A opens its band, Down into it
@@ -534,7 +564,10 @@ class GeneralTilesRoomTest {
             Triple(GeneralTiles.SWAP, GeneralPictures.Look(swap = true), true), Triple(GeneralTiles.VOICE, GeneralPictures.Look(voice = Voice.Mode.DEVICE), true),
             Triple(GeneralTiles.VOICE, GeneralPictures.Look(voice = Voice.Mode.ONLINE), true), Triple(GeneralTiles.VOICE, GeneralPictures.Look(voice = Voice.Mode.OFF), true),
             Triple(GeneralTiles.THEME, GeneralPictures.Look(), false), Triple(GeneralTiles.SWAP, GeneralPictures.Look(swap = false), false),
-            Triple(GeneralTiles.SWAP, GeneralPictures.Look(swap = true), false))
+            Triple(GeneralTiles.SWAP, GeneralPictures.Look(swap = true), false),
+            Triple(GeneralTiles.TYPING, GeneralPictures.Look(), true),
+            Triple(GeneralTiles.TYPING, GeneralPictures.Look(autocorrect = false), true),
+            Triple(GeneralTiles.TYPING, GeneralPictures.Look(suggestions = false, autocorrect = false), true))
         for ((i, cell) in cells.withIndex()) {
             if (!cell.third) art(null)
             val x = 10f + (i % 3) * 470f; val y = 10f + (i / 3) * 250f

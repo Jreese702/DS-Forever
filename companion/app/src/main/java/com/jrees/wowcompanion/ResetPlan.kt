@@ -28,7 +28,8 @@ package com.jrees.wowcompanion
  *                                 (the add-on's copies of app settings: the app tells them again from its own setting)
  *  WowCompanionDB        LAYOUTS (per char) lay, hubSw, hubLy, meters, prdY, prdS, prdW (the top screen remembers your look: the layout
  *                                 editor's pieces incl. the party block, the switch taps, the layout mask + cast bar hide, the meters, the HUD)
- *                        SKILLS  (per char) bagBinds (items on controller chords)
+ *                        SKILLS  (per char) bagBinds (items on controller chords), profFav (Professions p29: the recipes marked as
+ *                                 favorites, per profession; the player's own picks, as radialPins)
  *                        SETTINGS (account) compass, hideTips, aggroRings, lootTop (Top screen switches kept by the add-on)
  *                        NEVER   pqol, pskip, psOwnHide (Polestar; psOwnHide = Hub hub92: the add-on hands back the hide it made
  *                                 itself, at Off / logout / its reset hook, so the record must outlive a store reset);
@@ -110,6 +111,9 @@ object ResetPlan {
         SvKey(SPELLS, "ctsw", Kind.LAYOUTS, true),                                  // PadMap m190: the swing with our top cast bar (none = on)
         *listOf("lay", "hubSw", "hubLy", "meters", "prdY", "prdS", "prdW").map { SvKey(DB, it, Kind.LAYOUTS, true) }.toTypedArray(),
         SvKey(DB, "bagBinds", Kind.SKILLS, true),
+        // Professions p29 (feat/professions-pass): the recipes the player marked, per character and profession - the player's own
+        // picks on a character, as the radial pins (radialPins): Reset skills / Everything, this character
+        SvKey(DB, "profFav", Kind.SKILLS, true),
         *listOf("compass", "hideTips", "aggroRings", "lootTop").map { SvKey(DB, it, Kind.SETTINGS, false) }.toTypedArray(),
     )
 

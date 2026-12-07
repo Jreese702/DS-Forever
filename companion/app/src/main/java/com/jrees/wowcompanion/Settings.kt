@@ -330,8 +330,8 @@ object Settings {
     /**
      * AUTOCORRECT (feat/text-input, the user 2026-12-07: "I want to implement auto correct and suggestions as typing options as well"):
      * our keyboard corrects a word Android's spell checker calls a typo when Space follows it (Back right after puts the word back);
-     * never a slash command, a link or a name (Typing.guarded). App-wide. OFF by default until the user picks the default (an open
-     * choice in the branch's report).
+     * never a slash command, a link or a name (Typing.guarded). App-wide. ON by default (the user's pick, 2026-12-07); Settings >
+     * General > Typing turns it off.
      */
     var autocorrect: Boolean
         get() = prefs?.getBoolean(KEY_AUTOCORRECT, AUTOCORRECT_DEFAULT) ?: AUTOCORRECT_DEFAULT
@@ -344,8 +344,8 @@ object Settings {
 
     const val KEY_AUTOCORRECT = "autocorrect"
     const val KEY_SUGGESTIONS = "typingSuggestions"
-    /** the open choice: autocorrect on or off for a new player (the user's to pick; off until then) */
-    const val AUTOCORRECT_DEFAULT = false
+    /** autocorrect for a new player (and after Reset settings): ON, the user's pick 2026-12-07 */
+    const val AUTOCORRECT_DEFAULT = true
 
     /**
      * WINDOWS ID (the user, 2026-11-14: "build it"; the BLZ51914400 wave): which Windows machine identity the game's container shows,
