@@ -24,11 +24,15 @@
 --       level) and qtr (UnitQuestTrivialLevelRange): the app colours each title as the game colours quest levels. Nothing known = no qs.
 --   (2) THE DESTROY BUG: the Y menu's Destroy opened the Destroy picker (bags-act1's Suggested list, the item last) whenever anything was
 --       suggested, so a Destroy chosen on ONE item showed a list. Destroy now goes straight to that item's confirm (ACT.confirm), the
---       game's own dialog: A Yes = one delete (WC.bagsDestroy), B No. The picker is no longer opened from the menu (WC._bagsDpickOpen
---       keeps it for the tests while the user decides where it lives).
---   (3) THE TRASH CAN IN CLEAN UP'S PLACE on the strip (BAR item "trash"): A on it (the D-pad reaches it like Clean Up) = DESTROY MODE
+--       game's own dialog: A Yes = one delete (WC.bagsDestroy), B No. The picker is no longer opened from the menu; destroy mode's Y
+--       opens it (3).
+--   (3) THE TRASH CAN on the strip, right of Clean Up (BAR item "trash"; bags-trash2: Clean Up kept, the user 2026-12-07: "I still want
+--       the sort brush I meant to remove what ever that button to the right of the trash icon is" - the can takes the app's touch-only
+--       view toggle's place): A on it (the D-pad reaches it) = DESTROY MODE
 --       (ctl.trash): on the grid A = the cursor's item's confirm (one press each, back into the mode after Yes / No), B = out of the mode
---       (not out of the room), X / Y nothing; A on the can again = out. By touch: bmvq 27 then BAR.TRASH_COL (11) toggles the mode; bmvq
+--       (not out of the room), X nothing; A on the can again = out. bags-trash2 (the user's pick: "Offer it from the trash can"): Y in the
+--       mode = the Destroy picker's Suggested list (bags-act1, ACT.openPicker); A on a row = that item's confirm, Yes / No back into the
+--       mode (not the list); B = out of the list, back into the mode; nothing suggested = no list, the note "dpick-none". By touch: bmvq 27 then BAR.TRASH_COL (11) toggles the mode; bmvq
 --       27 then BAR.TRASH_ITEM_COL (12) = the confirm for the cursor's item (the app's tap on a slot in the mode, or an item dragged onto
 --       the can: the cursor's move first, refused when that move was lost). Leaving the room ends the mode. No game action but the
 --       confirm's own Yes; nothing written (no CVar, binding or macro).
@@ -3336,7 +3340,8 @@ end
 function BAR.items()
     local out = {}
     for _, e in ipairs(layout()) do out[#out + 1] = { k = "bag", id = e.bag } end
-    out[#out + 1] = { k = "trash" }                                 -- bags-trash1: the trash can in Clean Up's place (destroy mode)
+    out[#out + 1] = { k = "sort" }
+    out[#out + 1] = { k = "trash" }                                 -- bags-trash1: the trash can right of Clean Up (destroy mode); bags-trash2
     if DE.known() then out[#out + 1] = { k = "de" } end            -- bags-de1: the Disenchant grid's icon (the user's pick 5a)
     out[#out + 1] = { k = "search" }
     return out
@@ -3364,6 +3369,12 @@ function BAR.act(it, voice)
     if not it then return end
     if it.k == "bag" then
         report(BAR.toggle(it.id))
+    elseif it.k == "sort" then
+        if InCombatLockdown() then report("sort-combat"); fightRefused(); return end
+        local ok = CALL(function() return C_Container.SortBags() end)
+        if not ok then ok = CALL(function() return SortBags() end) end
+        WC.emit({ type = "cap", bagsSort = { ok = ok and true or false } })
+        report(ok and "sorted" or "sort-refused")
     elseif it.k == "trash" then
         BAR.trashToggle()                                           -- bags-trash1: destroy mode on / off (no game action)
     elseif it.k == "de" then
@@ -4204,6 +4215,12 @@ function ACT.trashPick()
     if InCombatLockdown() then report("destroy-combat"); fightRefused(); return end
     ACT.confirm(ctl.bag, ctl.slot, false)
 end
+-- bags-trash2: destroy mode's Y = the Suggested list (nothing in the hand, never in a fight); nothing suggested = a note, no list
+function ACT.trashSuggest()
+    if ctl.pick then ctl.pick = nil; report("cancelled"); return end
+    if InCombatLockdown() then report("destroy-combat"); fightRefused(); return end
+    if ACT.openPicker() then report(nil) else report("dpick-none") end
+end
 local function menuStep(dir)
     local ok = menuUsable()
     local i = ctl.menu
@@ -4263,7 +4280,8 @@ local function onPress(key)
         -- mode (not out of the room), X / Y nothing
         if ctl.trash then
             if B then ctl.trash = nil; report("trash-off")
-            elseif A then ACT.trashPick() end
+            elseif A then ACT.trashPick()
+            elseif Y then ACT.trashSuggest() end                -- bags-trash2: the Suggested list
             return
         end
         if A then
@@ -4363,7 +4381,7 @@ local function onPress(key)
             if not e then toGrid("empty"); return end
             if InCombatLockdown() then toGrid("destroy-combat"); fightRefused(); return end
             if itemAt(e.bag, e.slot) ~= e.id then ACT.rebuild(); if ctl.mode == "dpick" then report("moved") end; return end
-            ACT.confirm(e.bag, e.slot, true)
+            ACT.confirm(e.bag, e.slot, not ctl.trash)           -- bags-trash2: from destroy mode, Yes / No go back into the mode
         end
     elseif ctl.mode == "compare" then
         -- bags-act1: the compare sheet. B = back to the grid; the D-pad scrolls the sheet in the app (nothing here); the item gone = closed
@@ -4774,8 +4792,8 @@ function WC._bagsTrashTap(col)
     if missed then report("cursor-miss"); return end
     ACT.trashPick()
 end
--- bags-trash1: the Destroy picker (bags-act1) is no longer opened by the menu's Destroy; kept, and opened here only by the tests, while
--- the user decides where it lives
+-- bags-trash1: the Destroy picker (bags-act1) is no longer opened by the menu's Destroy (bags-trash2: destroy mode's Y opens it); this opens
+-- it for the tests from the plain grid
 function WC._bagsDpickOpen()
     if not (WC._bagsHeldNow() and ctl.mode == "grid") or not itemAt(ctl.bag, ctl.slot) then return false end
     if ACT.openPicker() then report(nil); return true end

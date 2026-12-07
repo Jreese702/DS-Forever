@@ -1,10 +1,12 @@
 """bags-trash1 (the user, 2026-12-07: "I want to remove the sort button in the bags room in favor of a trash can that enters a destroy mode
 or lets me drag garbage up to it."): the Bags room's trash can. Loads the real WowCompanion/Bags.lua in Lua 5.1 with stand-in game functions
 (the harness of test_bags_actions.py) and drives the room's controller and its touch cells to check:
-  - the strip has the trash can where Clean Up was (no "sort" item); the D-pad reaches it; A on it = destroy mode (ctl.trash), the cursor
-    back down on the grid; nothing sorted;
+  - the strip keeps Clean Up (A = the game's sort, as before) with the trash can just right of it (bags-trash2); the D-pad reaches it;
+    A on it = destroy mode (ctl.trash), the cursor back down on the grid; nothing sorted;
+  - bags-trash2: Y in the mode = the Suggested list (gold row on the cursor's item); A = that item's confirm; Yes / No back into the
+    mode; B = out of the list into the mode; refused in a fight; nothing suggested = no list, "dpick-none";
   - in the mode: A on an item = that item's confirm at once (no list); No (B) = back to the grid, the mode kept; Yes = exactly one item
-    deleted (one press each); X / Y do nothing; A on an empty slot = "empty"; in a fight = refused; B = out of the mode, still in the room;
+    deleted (one press each); X does nothing; A on an empty slot = "empty"; in a fight = refused; B = out of the mode, still in the room;
   - touch: bmvq 27 + column 11 toggles the mode; 36 + the item's cell + 27 + column 12 (an item dragged onto the can) = that item's
     confirm; a lost cursor move = cursor-miss (nothing to confirm); the mode is dropped when the room is left;
   - a quest item's row carries qs (WC.questsForItem) and the doc carries plv / qtr for the colours;
@@ -201,9 +203,12 @@ L.execute('to(1); press("PADDUP")')
 check(L.eval('doc().bar') is not None, "up from the grid's top row: onto the strip", L.eval('doc().bar'))
 L.execute('for _ = 1, 12 do if doc().bar and doc().bar.k == "trash" then break end; press("PADDRIGHT") end')
 check(L.eval('doc().bar') is not None and L.eval('doc().bar.k') == "trash", "the D-pad reaches the trash can on the strip")
-L.execute('for _ = 1, 12 do if doc().bar and doc().bar.k == "sort" then break end; press("PADDLEFT") end')
-check(L.eval('doc().bar') is not None and L.eval('doc().bar.k') != "sort", "no Clean Up on the strip any more", L.eval('doc().bar.k'))
-L.execute('for _ = 1, 12 do if doc().bar and doc().bar.k == "trash" then break end; press("PADDRIGHT") end')
+L.execute('press("PADDLEFT")')
+check(L.eval('doc().bar.k') == "sort", "bags-trash2: Clean Up kept, just left of the can", L.eval('doc().bar.k'))
+L.execute('SORTS = 0; C_Container.SortBags = function() SORTS = SORTS + 1; return true end; press("PAD1")')
+check(L.eval('SORTS') == 1 and L.eval('doc().note') == 'sorted' and L.eval('doc().trash') is False,
+      "A on Clean Up: the game's sort, as before (no destroy mode)", L.eval('doc().note'))
+L.execute('press("PADDRIGHT")')
 check(L.eval('doc().trash') is False, "the doc says trash = false before")
 L.execute('SORTS0 = #TRACE; press("PAD1")')
 check(L.eval('doc().trash') is True and L.eval('doc().note') == 'trash-on', "A on the can: destroy mode on (trash-on)", L.eval('doc().note'))
@@ -220,13 +225,42 @@ L.execute('press("PAD1"); press("PAD1")')
 check(L.eval('deletes()') == 1 and L.eval('lastDelete()') == 602, "Yes: exactly that item deleted (one press)", L.eval('deletes()'))
 check(L.eval('doc().mode') == 'grid' and L.eval('doc().trash') is True, "after the delete: still in destroy mode")
 L.execute('NOW = NOW + 0.1; fire("BAG_UPDATE_DELAYED"); run(0)')
-L.execute('to(3); press("PAD3"); press("PAD4")')
-check(L.eval('doc().mode') == 'grid' and L.eval('doc().trash') is True and L.eval('deletes()') == 1, "X / Y in the mode: nothing",
+L.execute('to(3); press("PAD3")')
+check(L.eval('doc().mode') == 'grid' and L.eval('doc().trash') is True and L.eval('deletes()') == 1, "X in the mode: nothing",
       L.eval('doc().mode'))
+
+# 2b. bags-trash2 (the user's pick: "Offer it from the trash can"): Y in the mode = the Suggested list; A = that item's confirm, Yes /
+# No back into the mode (not the list); B = out of the list into the mode; nothing suggested = no list, "dpick-none"
+L.execute('press("PAD4")')
+check(L.eval('doc().mode') == 'dpick' and L.eval('doc().trash') is True, "Y in the mode: the Suggested list", L.eval('doc().mode'))
+check(L.eval('doc().dpick.list[1].id') == 601, "the list's first suggestion: the cheapest grey", L.eval('doc().dpick.list[1].id'))
+check(L.eval('doc().dpick.list[doc().dpick.sel].slot') == 3, "the gold row starts on the cursor's own item (slot 3)")
+L.execute('press("PAD1")')
+check(L.eval('doc().mode') == 'destroy' and L.eval('doc().dest.slot') == 3 and L.eval('deletes()') == 1,
+      "A on its row: that item's confirm, nothing deleted yet", (L.eval('doc().dest.slot'), L.eval('deletes()')))
+L.execute('press("PAD2")')
+check(L.eval('doc().mode') == 'grid' and L.eval('doc().trash') is True and L.eval('deletes()') == 1,
+      "No: back into destroy mode (not the list), nothing deleted", L.eval('doc().mode'))
+L.execute('press("PAD4"); press("PADDUP"); press("PADDUP"); press("PAD1"); D1 = deletes(); press("PAD1")')
+check(L.eval('deletes()') == L.eval('D1') + 1 and L.eval('lastDelete()') == 601 and L.eval('doc().mode') == 'grid'
+      and L.eval('doc().trash') is True, "Yes: exactly that item deleted (one press), back into destroy mode", L.eval('deletes()'))
+L.execute('NOW = NOW + 0.1; fire("BAG_UPDATE_DELAYED"); run(0)')
+L.execute('press("PAD4"); press("PAD2")')
+check(L.eval('doc().mode') == 'grid' and L.eval('doc().trash') is True and L.eval('deletes()') == 2,
+      "B in the list: out of it, back into destroy mode", L.eval('doc().mode'))
+L.execute('WowCompanion._bagsTouch(32); run(0)')
+check(L.eval('doc().mode') == 'dpick', "the touch Y (32, the band's Suggested) in the mode: the list")
+L.execute('press("PAD2"); COMBAT = true; press("PAD4")')
+check(L.eval('doc().mode') == 'grid' and L.eval('doc().note') == 'destroy-combat', "Y in a fight: refused", L.eval('doc().note'))
+L.execute('''COMBAT = false; SAVEDT = BAG[0]; BAG[0] = { 611, 612 }; WowCompanion._bagsLayout = WowCompanion.collectBags().bags
+to(1); press("PAD4")''')
+check(L.eval('doc().mode') == 'grid' and L.eval('doc().note') == 'dpick-none' and L.eval('doc().trash') is True,
+      "nothing suggested: no list, the note dpick-none, still in the mode", (L.eval('doc().mode'), L.eval('doc().note')))
+L.execute('BAG[0] = SAVEDT; WowCompanion._bagsLayout = WowCompanion.collectBags().bags; D2 = deletes()')
 L.execute('to(15); press("PAD1")')
 check(L.eval('doc().mode') == 'grid' and L.eval('doc().note') == 'empty', "A on an empty slot: empty", L.eval('doc().note'))
 L.execute('to(3); COMBAT = true; press("PAD1")')
-check(L.eval('doc().mode') == 'grid' and L.eval('doc().note') == 'destroy-combat' and L.eval('deletes()') == 1,
+check(L.eval('doc().mode') == 'grid' and L.eval('doc().note') == 'destroy-combat' and L.eval('deletes()') == L.eval('D2'),
       "in a fight: refused (destroy-combat), no confirm", L.eval('doc().note'))
 L.execute('COMBAT = false; press("PAD2")')
 check(L.eval('doc().trash') is False and L.eval('doc().on') is True and L.eval('doc().note') == 'trash-off',
@@ -241,17 +275,17 @@ check(L.eval('doc().trash') is True, "a finger on the can (27, then 11): destroy
 L.execute('WowCompanion._bagsTouch(27); WowCompanion._bagsShutTap(11); run(0)')
 check(L.eval('doc().trash') is False, "again: off")
 L.execute('NOW = NOW + 1; WowCompanion._bagsTouch(36); WowCompanion._bagsCursorTap(0, 4); WowCompanion._bagsTouch(27); WowCompanion._bagsShutTap(12); run(0)')
-check(L.eval('doc().mode') == 'destroy' and L.eval('doc().dest.slot') == 4 and L.eval('deletes()') == 1,
+check(L.eval('doc().mode') == 'destroy' and L.eval('doc().dest.slot') == 4 and L.eval('deletes()') == L.eval('D2'),
       "an item dragged onto the can (36 + its cell, 27 + 12): its confirm, nothing deleted yet", L.eval('doc().mode'))
 L.execute('press("PAD2")')
-check(L.eval('doc().mode') == 'grid' and L.eval('deletes()') == 1, "No: nothing deleted")
+check(L.eval('doc().mode') == 'grid' and L.eval('deletes()') == L.eval('D2'), "No: nothing deleted")
 L.execute('NOW = NOW + 1; WowCompanion._bagsTouch(36); WowCompanion._bagsCursorVoid(); WowCompanion._bagsTouch(27); WowCompanion._bagsShutTap(12); run(0)')
-check(L.eval('doc().mode') == 'grid' and L.eval('doc().note') == 'cursor-miss' and L.eval('deletes()') == 1,
+check(L.eval('doc().mode') == 'grid' and L.eval('doc().note') == 'cursor-miss' and L.eval('deletes()') == L.eval('D2'),
       "a drag whose cursor move was lost: cursor-miss, no confirm", L.eval('doc().note'))
 L.execute('WowCompanion._bagsTouch(27); WowCompanion._bagsShutTap(11); run(0); to(5); WowCompanion._bagsTouch(31); run(0)')
 check(L.eval('doc().mode') == 'destroy' and L.eval('doc().dest.slot') == 5, "in the mode, the touch A (31): the confirm", L.eval('doc().mode'))
 L.execute('WowCompanion._bagsTouch(33); run(0)')
-check(L.eval('doc().mode') == 'grid' and L.eval('doc().trash') is True and L.eval('deletes()') == 1, "the touch B (33) on the confirm: No")
+check(L.eval('doc().mode') == 'grid' and L.eval('doc().trash') is True and L.eval('deletes()') == L.eval('D2'), "the touch B (33) on the confirm: No")
 
 # 4. leaving the room drops the mode
 L.execute('press("PAD2")')
@@ -277,14 +311,13 @@ function rowOf(id) for _, r in ipairs(BAGS.items or {}) do if r.id == id then re
 ''')
 check(L.eval('rowOf(609) ~= nil and rowOf(609).qs ~= nil and rowOf(609).qs[1].t == "Brotherhood of Thieves" and rowOf(609).qs[1].lv == 4'),
       "a quest item's row: qs from WC.questsForItem (title, level)")
-check(L.eval('rowOf(601) ~= nil and rowOf(601).qs == nil'), "a plain item: no qs")
+check(L.eval('rowOf(604) ~= nil and rowOf(604).qs == nil'), "a plain item: no qs")
 check(L.eval('(function() for _, id in ipairs(QFI) do if id ~= 609 then return false end end; return #QFI > 0 end)()'),
       "WC.questsForItem is asked only for quest items", lst(L.eval('QFI')))
 check(L.eval('BAGS.plv') == 12 and L.eval('BAGS.qtr') == 5, "the doc: plv 12, qtr 5", (L.eval('BAGS.plv'), L.eval('BAGS.qtr')))
 
 check(int(L.eval('#TRACE')) == 0, "no trace: no StaticPopup / SetBinding / SaveBindings / macro / CVar / window call",
       list(L.eval('TRACE').values()))
-for bad in ('SortBags', 'C_Container.SortBags'):
-    check(bad not in SRC[SRC.index('function BAR.act('):SRC.index('BAR.SEARCH_TTL')], "the strip's A never sorts (" + bad + ")")
+check(L.eval('SORTS') == 1, "nothing but Clean Up's own A sorted (the can, the mode and the list never do)", L.eval('SORTS'))
 print('ALL PASS (%d checks)' % passes if fails == 0 else '%d FAILED (of %d)' % (fails, fails + passes))
 sys.exit(1 if fails else 0)

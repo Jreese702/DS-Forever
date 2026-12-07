@@ -178,10 +178,13 @@ class BagsTrashShotsTest {
                 .put(JSONObject().put("bag", 0).put("slot", 7).put("id", 2672).put("v", 20).put("why", "cheap").put("sec", "s"))
             d.getJSONObject("ctl").put("dpick", JSONObject().put("list", list).put("sel", 2))
         })
-        // 4. the D-pad up on the strip: Clean Up (before) / the trash can (after)
+        // 4. the D-pad up on the strip: Clean Up (before) / the trash can (after; bags-trash2: right of Clean Up, which stays)
         shot("4_strip_cursor.png", doc(PAWS).also { d ->
             d.getJSONObject("ctl").put("bar", JSONObject().put("k", if (after) "trash" else "sort"))
         })
+        if (after) {
+            shot("4b_strip_cursor_clean_up.png", doc(PAWS).also { d -> d.getJSONObject("ctl").put("bar", JSONObject().put("k", "sort")) })
+        }
         if (after) {
             // 5. destroy mode: the can lit, the cursor's item says A Destroy; and its confirm (B there = back into the mode)
             shot("5_destroy_mode.png", doc(SCRAPS).also { d -> d.getJSONObject("ctl").put("trash", true) })
@@ -190,6 +193,17 @@ class BagsTrashShotsTest {
             })
             shot("5c_destroy_mode_confirm.png", doc(8, "destroy").also { d ->
                 d.getJSONObject("ctl").put("trash", true).put("dest", JSONObject().put("bag", 0).put("slot", 8))
+            })
+            // bags-trash2: Y in destroy mode = the Suggested list (the gold row on the cursor's item); nothing to suggest = a note
+            shot("5d_destroy_mode_suggested.png", doc(SCRAPS, "dpick").also { d ->
+                val list = JSONArray()
+                    .put(JSONObject().put("bag", 0).put("slot", 8).put("id", 3300).put("v", 2).put("why", "junk").put("sec", "s"))
+                    .put(JSONObject().put("bag", 0).put("slot", SCRAPS).put("id", 4865).put("v", 3).put("why", "junk").put("sec", "s"))
+                    .put(JSONObject().put("bag", 0).put("slot", 7).put("id", 2672).put("v", 20).put("why", "cheap").put("sec", "s"))
+                d.getJSONObject("ctl").put("trash", true).put("dpick", JSONObject().put("list", list).put("sel", 2))
+            })
+            shot("5e_destroy_mode_nothing_suggested.png", doc(SCRAPS).also { d ->
+                d.getJSONObject("ctl").put("trash", true).put("note", "dpick-none")
             })
         }
         // 6. a finger drags the pelt up onto the can (before: over Clean Up): it shrinks into the can's mouth
