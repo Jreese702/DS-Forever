@@ -209,6 +209,8 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         // bags-de1: a finger on the strip's Disenchant icon: bmvq 27, then its column (Bags.lua DE.TAP_COL): the grid opens, no game action
         state.onDeTap = { GameInput.tap(context, state.pad, "bmvq", 27) &&
             GameInput.tap(context, state.pad, "bmvq", state.de?.optInt("col", DE_TAP_COL) ?: DE_TAP_COL) }
+        // bags-trash1: a finger on the strip's trash can: bmvq 27, then BAR.TRASH_COL (destroy mode on / off; no game action)
+        state.onTrashTap = { GameInput.tap(context, state.pad, "bmvq", 27) && GameInput.tap(context, state.pad, "bmvq", TRASH_COL) }
         state.onDragMove = { x, y -> dragMove(x, y) }
         state.onDragEnd = { x, y -> dragEnd(x, y) }
     }
@@ -227,12 +229,40 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         d.x = rx; d.y = ry
         val (hb, hs) = grid.hitRaw(rx, ry) ?: (-1 to -1)
         state.hoverBag = hb; state.hoverSlot = hs
+        // bags-trash1: over the strip's trash can (the add-on has it): the can opens, the item shrinks into it (DragLayer)
+        val can = trashRaw()
+        state.trashAt = can
+        val over = can != null && BagsTrash.over(can, rx, ry)
+        if (over != (state.overTrashAt >= 0L)) { state.overTrashAt = if (over) android.os.SystemClock.uptimeMillis() else -1L; bar.invalidate() }
         dragLayer.invalidate(); grid.invalidate()
+    }
+
+    /** bags-trash1: the strip's trash can on the screen (drags speak screen coordinates); null = an add-on without it */
+    private fun trashRaw(): RectF? {
+        if (!state.trashKnown) return null
+        val r = bar.trashRect().takeIf { !it.isEmpty } ?: return null
+        val at = IntArray(2); bar.getLocationOnScreen(at)
+        return RectF(r.left + at[0], r.top + at[1], r.right + at[0], r.bottom + at[1])
+    }
+
+    /**
+     * bags-trash1: an item let go over the trash can: the cursor onto its slot (36 + its bmv cell: no game action), then bmvq 27 + BAR.TRASH_ITEM_COL
+     * = the add-on's confirm for the cursor's item (the game's dialog: Yes = the one delete). A lost cursor move is refused there.
+     */
+    private fun trashDrop(bag: Int, slot: Int) {
+        val cells = BagsMoveRoute.cells(state.pad, bag, slot) ?: return
+        GameInput.taps(context, state.pad, listOf("bmvq" to 36) + cells + listOf("bmvq" to 27, "bmvq" to TRASH_ITEM_COL))
     }
 
     private fun dragEnd(rx: Float, ry: Float) {
         val d = state.drag ?: return
         dragMove(rx, ry)
+        if (state.overTrashAt >= 0L) {
+            trashDrop(d.fromBag, d.fromSlot)
+            state.endDrag()
+            dragLayer.invalidate(); layoutAll()
+            return
+        }
         val pad = state.pad
         // bags-onerow1: the pick and the drop, each with its bag's name tap, in ONE spaced batch (all or nothing)
         if (state.hoverBag >= 0 && state.canDropBag(state.hoverBag, state.hoverSlot))
@@ -250,10 +280,23 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             val d = st.drag ?: return
             UiKit.asNumber(p.count, shadow = false)          // the count has its own black edge
             getLocationOnScreen(at)
-            val s = 116f
+            val s0 = 116f
             val x = d.x - at[0]; val y = d.y - at[1]
             // above the finger, so the finger does not hide what is being carried
-            drawSlot(cv, RectF(x - s / 2, y - s - 30f, x + s / 2, y - 30f), d.item, p)
+            var cx = x; var cy = y - s0 / 2 - 30f
+            // bags-trash1 (the binds' can, feat/binds-castbar: "shrink the held icon over the trash can"): over the can the item shrinks and
+            // settles into its open mouth, the can whole under it
+            val over = if (st.overTrashAt >= 0L) android.os.SystemClock.uptimeMillis() - st.overTrashAt else null
+            val s = s0 * BagsTrash.liftScale(over)
+            val can = st.trashAt
+            if (over != null && can != null) {
+                val local = RectF(can.left - at[0], can.top - at[1], can.right - at[0], can.bottom - at[1])
+                val (mx, my) = BagsTrash.mouth(local, s)
+                val k = BagsTrash.settle(over)
+                cx += (mx - cx) * k; cy += (my - cy) * k
+                if (k < 1f) postInvalidateOnAnimation()
+            }
+            drawSlot(cv, RectF(cx - s / 2, cy - s / 2, cx + s / 2, cy + s / 2), d.item, p)
         }
     }
 
@@ -462,6 +505,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             val screen = RectF(0f, 0f, width.toFloat(), height.toFloat())
             when (m) {
                 null, "grid" -> {
+                    if (st.trashOn) trashBanner(c, screen)
                     if (st.onBar) barCursor(c)
                     else if (st.ctlPick() != null) hand(c, gx, gy, top, bottom) else tooltip(c, gx, gy, top, bottom)
                     carried(c, gx, gy)
@@ -479,6 +523,23 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 "bulk" -> bulk(c, screen)                          // bags-de1: the Disenchant grid
                 // bags-bindbox1: "bindbox" draws nothing here: the Spellbook's Bind box (SpellsOverlay) lies over the room
             }
+        }
+
+        /**
+         * bags-trash1: DESTROY MODE's band along the room's foot: the lit can, "Destroy mode", A Destroy and B Done (a finger on Done = B: out
+         * of the mode, not out of the room). The cursor's item shows A Destroy in its own tooltip too.
+         */
+        private val pBand = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(235, 70, 12, 8) }
+        private fun trashBanner(c: Canvas, screen: RectF) {
+            val h = 88f
+            val r = RectF(24f, screen.bottom - h - 16f, (if (wideLeft() > 0f) wideLeft() else screen.right) - 24f, screen.bottom - 16f)
+            c.drawRoundRect(r, 18f, 18f, pBand)
+            UiKit.module(c, r)
+            BagsTrash.draw(c, RectF(r.left + 10f, r.top + 8f, r.left + 10f + (h - 16f), r.bottom - 8f), hot = true)
+            c.drawText(Tr.t("Destroy mode"), r.left + h + 14f, r.centerY() + 11f, UiKit.bodyPaint(32f, Color.WHITE))
+            val hs = UiKit.hints(c, r.right - 16f, r.centerY(), "rev_a" to "Destroy", UiKit.backGlyph() to "Done")
+            zones.add(RectF(r))
+            hits.add(RectF((hs + r.right) / 2f, r.top, r.right, r.bottom) to 33)
         }
 
         /** the slot's square in this layer's coordinates (null = scrolled out of sight) */
@@ -564,6 +625,8 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         private fun actions(it: JSONObject, bag: Int, slot: Int): Pair<List<Pair<String?, String>>, List<Int>> {
             val glyphs = st.ctlOn
             val acts = ArrayList<Pair<String?, String>>(); val what = ArrayList<Int>()
+            // bags-trash1: destroy mode: one cell, A Destroy (the cursor to the shown slot, then A: its confirm)
+            if (st.trashOn) { acts.add((if (glyphs) "rev_a" else null) to "Destroy"); what.add(MOVE); return acts to what }
             val rows = st.pad?.optJSONObject("rows")
             val moves = rows?.has("bmvq") == true
             if (moves) { acts.add((if (glyphs) "rev_a" else null) to "Move"); what.add(MOVE) }
@@ -642,7 +705,9 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             val shown = st.tips.pick(key, it.optInt("count", 1), live, name, q, clock()) { fallbackTip(key, it) }
             if (shown.held) redrawIn(HOLD_REDRAW_MS)       // the hold ends by itself: draw again
             val (acts, what) = actions(it, bag, slot)
-            card(c, cur, shown.name, shown.quality, shown.tip, changesOf(shown.tip, it), acts, what, top, bottom)
+            // bags-trash1: a quest item's quests at the foot, each in its difficulty colour (Bags.lua qs)
+            card(c, cur, shown.name, shown.quality, shown.tip, changesOf(shown.tip, it) + BagsTrash.questLines(it, st.plv, st.qtr), acts, what,
+                top, bottom)
             return true
         }
 
@@ -905,10 +970,11 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                     title = st.bags.firstOrNull { b -> b.id == id }?.name ?: if (id == 0) "Backpack" else "Bag"
                     word = if (st.shut(id)) "Open" else "Close"
                 }
-                "sort" -> {
-                    r = inLayer(bar.sortRect())
+                "trash" -> {
+                    // bags-trash1: the trash can: A = destroy mode on (the cursor goes down onto the grid) / off
+                    r = inLayer(bar.trashRect())
                     UiKit.slotFocus(c, r)
-                    title = "Clean Up Bags"; word = "Clean Up"
+                    title = if (st.trashOn) "Destroy mode" else "Trash"; word = if (st.trashOn) "Done" else "Destroy"
                 }
                 "de" -> {
                     // bags-de1: the strip's Disenchant icon: A opens the grid (the spell's own name is the game's: never translated)
@@ -1743,6 +1809,8 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
 
     private fun touchSlot(bag: Int, slot: Int) {
         if (state.viewClean) return
+        // bags-trash1: destroy mode: a finger on an item = its confirm (the cursor there, then A: Bags.lua ACT.trashPick); one press each
+        if (state.trashOn) { if (cursorTo(bag, slot)) GameInput.tap(context, state.pad, "bmvq", 31); return }
         val carrying = state.ctlPick() != null
         if (!cursorTo(bag, slot)) return
         if (carrying) GameInput.tap(context, state.pad, "bmvq", 31)       // put it down here: A
@@ -1900,7 +1968,8 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
      * while Bags holds the controller; every other mode is a step back (an older add-on without `mode`: false, the old echo route)
      */
     override fun bLeadsHome(): Boolean =
-        state.ctlOn && !kbOpen && !state.lootOver && state.drag == null && state.ctl?.optString("mode") == "grid" && state.ctlPick() == null
+        state.ctlOn && !kbOpen && !state.lootOver && state.drag == null && state.ctl?.optString("mode") == "grid" && state.ctlPick() == null &&
+            !state.trashOn                                  // bags-trash1: B in destroy mode leaves the mode, not the room
 
     /** bags-bindbox1: a finger's A ("a") / B ("b") for the Spellbook's Bind box this room hosts (SpellsOverlay): Bags' own touch
      *  A / B (bmvq 31 / 33), which Bags hands to the box. Only while the room holds and the box is up (mode "bindbox") */
@@ -2002,6 +2071,8 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         const val TAKE_CHECK_MS = 1500L          // touchedIn's take, checked against bags.ctl this long after
         const val DE_TAP_COL = 9                 // bags-de1: bmvq 27 then this column = the strip's Disenchant icon (Bags.lua DE.TAP_COL)
         const val DE_PROF_COL = 10               // bags-de3: bmvq 27 then this column = the grid for Professions' Make Space (DE.PROF_COL)
+        const val TRASH_COL = 11                 // bags-trash1: bmvq 27 then this column = destroy mode on / off (Bags.lua BAR.TRASH_COL)
+        const val TRASH_ITEM_COL = 12            // bags-trash1: bmvq 27 then this column = the cursor's item's confirm (BAR.TRASH_ITEM_COL)
         /** the search box's glyphs (A keyboard, X microphone), px */
         const val SEARCH_GLYPH = 40f
         const val KB_REPEAT_FIRST_MS = 280L      // the search keyboard's D-pad repeat, as DirectPad's rooms (DirectPadKeys)
@@ -2214,8 +2285,20 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             return !(d.fromBag == bag && d.fromSlot == slot)
         }
 
-        fun beginDrag(d: Drag) { drag = d; hoverBag = -1; hoverSlot = -1 }
-        fun endDrag() { drag = null; hoverBag = -1; hoverSlot = -1 }
+        fun beginDrag(d: Drag) { drag = d; hoverBag = -1; hoverSlot = -1; overTrashAt = -1L }
+        fun endDrag() { drag = null; hoverBag = -1; hoverSlot = -1; overTrashAt = -1L }
+        /** bags-trash1: when the dragged item came over the trash can (uptimeMillis; -1 = not over it), and the can on the screen then */
+        var overTrashAt = -1L
+        var trashAt: RectF? = null
+        /** bags-trash1: destroy mode (Bags.lua ctl.trash: the trash can's A / a finger on it) */
+        val trashOn get() = ctlOn && ctl?.optBoolean("trash") == true
+        /** bags-trash1: the add-on has the trash can (bags.ctl.trash, on or off) and Bags' touch row */
+        val trashKnown get() = ctl?.has("trash") == true && hasRow("bmvq")
+        /** bags-trash1: a finger on the trash can (BagsView: bmvq 27, then its column); false = not sent */
+        var onTrashTap: () -> Boolean = { false }
+        /** bags-trash1: the player's level and the game's trivial range (bags.plv / qtr) for a quest item's quest colours */
+        var plv: Int? = null
+        var qtr = 5
 
         var query = ""
         val closed = HashSet<Int>()                   // bag ids the player closed; all open by default
@@ -2342,6 +2425,8 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             combat = b.optBoolean("combat", false)
             gameDoors = b.optBoolean("gameDoors", false)
             de = b.optJSONObject("de")
+            plv = if (b.has("plv")) b.optInt("plv") else null
+            qtr = b.optInt("qtr", 5)
             val sel = selected()
             if (sel == null || sel.optInt("id") != selId) { selBag = -1; selSlot = -1; selId = -1 }
             return true
@@ -2419,8 +2504,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         private val boxes = ArrayList<Pair<RectF, Int>>()
         private val slotIds = listOf(0, 1, 2, 3, 4)
         private val B = 96f; private val G = 12f; private val M = 48f; private val CTRL_GAP = 24f
-        private var sortBox = RectF(); private var viewBox = RectF()
-        private var sortedAt = 0L
+        private var trashBox = RectF(); private var viewBox = RectF()
         private val pGlyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE; strokeWidth = 5f; strokeCap = Paint.Cap.ROUND }
 
@@ -2433,8 +2517,8 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         }
         /** a bag slot's square in this view's coordinates, as last drawn */
         fun slotRect(id: Int): RectF? = slots[id]
-        /** Clean Up's square, as last drawn */
-        fun sortRect(): RectF = RectF(sortBox)
+        /** bags-trash1: the trash can's square, as last drawn */
+        fun trashRect(): RectF = RectF(trashBox)
         /** bags-de1: the Disenchant icon's square, as last drawn (empty = not drawn: the spell not known) */
         fun deRect(): RectF = RectF(deBox)
         private var deBox = RectF()
@@ -2443,14 +2527,12 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         private var pressedId = NONE
         private fun idAt(x: Float, y: Float): Int = when {
             st.equipping -> slots.entries.firstOrNull { it.value.contains(x, y) && it.key in eqIds() }?.key ?: NONE
-            sortBox.contains(x, y) -> if (sortLive()) SORT else NONE
+            trashBox.contains(x, y) -> if (st.trashKnown) TRASH else NONE
             viewBox.contains(x, y) -> VIEW
             st.de != null && deBox.contains(x, y) -> DE
             else -> boxes.firstOrNull { it.first.contains(x, y) }?.second ?: NONE
         }
-        private companion object { const val NONE = Int.MIN_VALUE; const val SORT = -100; const val VIEW = -101; const val DE = -102 }
-        private fun sortLive() = st.pad?.optJSONObject("rows")?.has("bagsort") == true && !st.combat &&
-            android.os.SystemClock.uptimeMillis() - sortedAt > 1500
+        private companion object { const val NONE = Int.MIN_VALUE; const val TRASH = -100; const val VIEW = -101; const val DE = -102 }
 
         override fun onMeasure(wSpec: Int, hSpec: Int) {
             val w = M + ids().size * (B + G) + CTRL_GAP + (if (st.de != null) 3 else 2) * (B + G) + G
@@ -2485,13 +2567,12 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             }
             x += CTRL_GAP - G
 
-            // the game's own CLEAN UP button: runs the game's sort, so the real bags reorder
-            sortBox = RectF(x, y, x + B, y + B); x += B + G
-            val live = sortLive()
-            val art = Icons.ui(if (live) "bags-button-autosort-up" else "bags-button-autosort-down")
-            UiKit.pressed(cv, sortBox, pressedId == SORT) {
-                if (art != null) cv.drawBitmap(art, null, sortBox, if (live) bmpPaint else p.dim)
-                else drawSlot(cv, sortBox, null, p, emptyTexture = "ui-emptyslot")
+            // bags-trash1 (the user, 2026-12-07: "remove the sort button in the bags room in favor of a trash can that enters a destroy mode
+            // or lets me drag garbage up to it"): the Controller binds' trash can in Clean Up's place; lit in destroy mode or with an item
+            // held over it; faint with an add-on that has none
+            trashBox = RectF(x, y, x + B, y + B); x += B + G
+            UiKit.pressed(cv, trashBox, pressedId == TRASH) {
+                BagsTrash.draw(cv, trashBox, hot = st.trashOn || st.overTrashAt >= 0L, dim = !st.trashKnown)
             }
 
             // the view toggle: bag order (off) <-> the clean view, merged + grouped (on)
@@ -2537,15 +2618,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 return true
             }
             when {
-                sortBox.contains(e.x, e.y) -> {
-                    val row = st.pad?.optJSONObject("rows")?.has("bagsort") == true
-                    val live = sortLive()
-                    val sent = live && GameInput.tap(context, st.pad, "bagsort", 0)
-                    if (sent) {
-                        sortedAt = android.os.SystemClock.uptimeMillis()   // 1.5 s: one tap, one sort
-                        invalidate(); postDelayed({ invalidate() }, 1550)
-                    }
-                }
+                trashBox.contains(e.x, e.y) -> if (st.trashKnown) st.onTrashTap()     // bags-trash1: destroy mode on / off
                 viewBox.contains(e.x, e.y) -> st.toggleClean()
                 st.de != null && deBox.contains(e.x, e.y) -> st.onDeTap()        // bags-de1: the Disenchant grid
                 else -> for ((box, id) in boxes) if (box.contains(e.x, e.y)) { st.toggle(id); break }
