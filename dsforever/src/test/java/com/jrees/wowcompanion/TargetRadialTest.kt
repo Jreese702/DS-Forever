@@ -82,7 +82,18 @@ class TargetRadialTest {
     @Test fun everyOpenerAimsWithTheSticksAndKeysTakesNoButtons() {
         assertEquals(TargetRadial.Reads(sticks = true, buttons = false), TargetRadial.reads(TargetRadialView.Input.KEYS))
         assertEquals(TargetRadial.Reads(sticks = true, buttons = true), TargetRadial.reads(TargetRadialView.Input.READ))
-        assertEquals(TargetRadial.Reads(sticks = true, buttons = true), TargetRadial.reads(TargetRadialView.Input.HOLD))
+        assertEquals(TargetRadial.Reads(sticks = true, buttons = true, leftAims = false), TargetRadial.reads(TargetRadialView.Input.HOLD))
+    }
+
+    /** the user, 2026-12-07: "when opening another players interact menu sometimes they move out of range and I cant follow them
+     *  because my left stick is stopped when its open, I need to be able to move still": the TARGET wheel (HOLD) leaves its left stick
+     *  to the game (Radial r32 passes it on: the character walks) and aims with the right stick and the D-pad; the portrait (READ) and
+     *  Party mode's (KEYS) wheels keep both sticks aiming */
+    @Test fun theTargetWheelsLeftStickWalksNotAims() {
+        assertEquals(false, TargetRadial.reads(TargetRadialView.Input.HOLD).leftAims)
+        assertEquals(true, TargetRadial.reads(TargetRadialView.Input.READ).leftAims)
+        assertEquals(true, TargetRadial.reads(TargetRadialView.Input.KEYS).leftAims)
+        assertEquals(true, TargetRadial.reads(TargetRadialView.Input.HOLD).sticks)        // the right stick still aims
     }
 
     /** Quests q66: a Whisper from the wheels goes to the game's full name (fnm, "Name-Realm" for another realm) when the Chat room can

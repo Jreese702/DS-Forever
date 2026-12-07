@@ -47,9 +47,13 @@ object TargetRadial {
     /** what the wheel's own controller reader takes for its opener's [input]. HOLD / READ: the sticks and the buttons. KEYS (Party
      *  mode: the PartyPad hands the presses in by `key`): the sticks only, so no press counts twice (the user, 2026-11-16: "the control
      *  sticks arent working on the party inspect radials, they are still walking and looking around"; the add-on keeps both sticks
-     *  from the game meanwhile, Radial r22) */
-    data class Reads(val sticks: Boolean, val buttons: Boolean)
-    fun reads(input: TargetRadialView.Input): Reads = Reads(sticks = true, buttons = input != TargetRadialView.Input.KEYS)
+     *  from the game meanwhile, Radial r22). [leftAims]: the LEFT stick aims too - not on the TARGET wheel (HOLD; the user, 2026-12-07:
+     *  "when opening another players interact menu sometimes they move out of range and I cant follow them because my left stick is
+     *  stopped when its open, I need to be able to move still"): the add-on passes its left stick on to the game (Radial r32: the
+     *  character walks), so it is the game's alone there and the wheel aims with the right stick and the D-pad */
+    data class Reads(val sticks: Boolean, val buttons: Boolean, val leftAims: Boolean = true)
+    fun reads(input: TargetRadialView.Input): Reads = Reads(sticks = true, buttons = input != TargetRadialView.Input.KEYS,
+        leftAims = input != TargetRadialView.Input.HOLD)
 
     /** one slice: the menu [entry] it runs, or a wheel to open ([next]: More / a sub-menu) */
     data class Slice(val label: String, val icon: String, val entry: PlayerMenu.Entry?, val next: Page? = null) {
