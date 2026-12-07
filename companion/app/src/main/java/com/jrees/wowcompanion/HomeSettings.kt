@@ -931,8 +931,9 @@ class HomeSettingsSection(context: Context,
 /**
  * HOME'S QUEST CARD SIZES (r1556; the user, 2026-12-02: "give me a 3rd option to make it be able to only show the quest name"; the pick
  * "Tap cycles all 3"): [FULL] = every objective, [LINE] = the title row and its one kept line (ps7's minimized, UiKit.keptLine),
- * [NAME] = the title row only. Since the merge into ONE S / M / L setting (2026-12-03) this is the card's LOOK (S = [LINE], M / L =
- * [FULL]) and the old fold's stored value ([stored]: read to migrate a record that never chose a size, [homeSize]). Pure.
+ * [NAME] = the title row only. Since the merge into ONE S / M / L setting (2026-12-03) this is the card's LOOK and the old fold's stored
+ * value ([stored]: read to migrate a record that never chose a size, [homeSize]); the merge lost the name look, and fix/card-three-looks
+ * (2026-12-06) brought the tap's three looks back as each page's own (HomeLayout.cardLook, [homeLook], [tap]), L kept. Pure.
  */
 enum class QuestCardSize(val word: String) {
     FULL("Full"), LINE("One line"), NAME("Name");
@@ -940,6 +941,8 @@ enum class QuestCardSize(val word: String) {
     /** UiKit.questCard / questCardHeight's collapsed and keepLine for this size at rest */
     val collapsed: Boolean get() = this != FULL
     val keepLine: Boolean get() = this == LINE
+    /** the card's tap on Home (fix/card-three-looks): the name -> one line -> all details -> the name */
+    val next: QuestCardSize get() = when (this) { NAME -> LINE; LINE -> FULL; FULL -> NAME }
 
     /**
      * How the card DRAWS in a box [h] tall while it is this size (the box eases between the sizes' heights): [lineH] = the one line
@@ -965,17 +968,37 @@ enum class QuestCardSize(val word: String) {
          */
         fun homeSize(set: HomeLayout.ModSize?, fold: QuestCardSize): HomeLayout.ModSize =
             set ?: if (fold == FULL) HomeLayout.ModSize.M else HomeLayout.ModSize.S
-        /** the card's look at [size]: S = the name and its next step (the one line), M and L = every objective */
+        /** the card's look at [size] with no look of its own: S = the name and its next step (the one line), M and L = every objective
+         *  (a stored S / M reads as it looked before the three looks came back: [homeLook]) */
         fun shown(size: HomeLayout.ModSize): QuestCardSize = if (size == HomeLayout.ModSize.S) LINE else FULL
+        /** the size a [look] is written beside (an older build reads the size alone): the name and the one line S, all details M */
+        fun sizeOf(look: QuestCardSize): HomeLayout.ModSize = if (look == FULL) HomeLayout.ModSize.M else HomeLayout.ModSize.S
+
+        /**
+         * THE THREE LOOKS ON A TAP (fix/card-three-looks; the user, 2026-12-06: "it should have the 3 settings the no line single line or
+         * all details on taps"): the card's look on Home from the page's size [size] (HomeLayout.cardSize), its tapped look [look]
+         * (HomeLayout.cardLook) and the old fold [fold] (a page that never chose a size, [homeSize]). L = all details in the bigger type
+         * (a tap keeps it). Otherwise the tapped look - while it still fits the size beside it (the name or the one line at S, all details
+         * at M: Edit Home's size row moves the size alone, so S from all details is the one line, M is all details, and S again finds a
+         * kept name); with no look (every record before this): the size's own ([shown]: a stored S the one line, M all details)
+         */
+        fun homeLook(size: HomeLayout.ModSize?, look: QuestCardSize?, fold: QuestCardSize): QuestCardSize {
+            val z = homeSize(size, fold)
+            if (z == HomeLayout.ModSize.L) return FULL
+            return look?.takeIf { sizeOf(it) == z } ?: shown(z)
+        }
+        /** [homeLook] of tab page [page] */
+        fun homeLook(page: HomeLayout, fold: QuestCardSize): QuestCardSize = homeLook(page.cardSize, page.cardLook, fold)
         /** L's bigger type over Home's own scale (UiKit.CARD_HOME_SCALE) */
         const val L_TYPE = 1.2f
         /** the card's type scale on Home at [size] */
         fun scale(size: HomeLayout.ModSize): Float = UiKit.CARD_HOME_SCALE * (if (size == HomeLayout.ModSize.L) L_TYPE else 1f)
-        /** the card's tap on Home: S <-> M; L stays L (a picked L is kept: only Edit Home changes it) */
-        fun tap(size: HomeLayout.ModSize): HomeLayout.ModSize = when (size) {
-            HomeLayout.ModSize.S -> HomeLayout.ModSize.M
-            HomeLayout.ModSize.M -> HomeLayout.ModSize.S
-            HomeLayout.ModSize.L -> HomeLayout.ModSize.L
+        /** the card's tap on Home on tab page [page]: the next look ([next]: the name -> one line -> all details -> the name), written as
+         *  the page's look and the size beside it ([sizeOf]); at L the page as it is (a picked L is kept: only Edit Home changes it) */
+        fun tap(page: HomeLayout, fold: QuestCardSize): HomeLayout {
+            if (homeSize(page.cardSize, fold) == HomeLayout.ModSize.L) return page
+            val to = homeLook(page, fold).next
+            return page.copy(cardSize = sizeOf(to), cardLook = to)
         }
     }
 }

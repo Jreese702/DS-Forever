@@ -112,8 +112,10 @@ class HomeDocksTest {
         assertEquals(UiKit.CARD_HOME_SCALE, QuestCardSize.scale(z[0]), 0f)
         assertEquals(UiKit.CARD_HOME_SCALE, QuestCardSize.scale(z[1]), 0f)
         assertTrue(QuestCardSize.scale(z[2]) > UiKit.CARD_HOME_SCALE)
-        // the card's tap on Home: S <-> M; a picked L stays L
-        assertEquals(listOf(z[1], z[0], z[2]), z.map { QuestCardSize.tap(it) })
+        // fix/card-three-looks (the user, 2026-12-06): the card's tap on Home cycles the name -> one line -> all details; a picked L stays L
+        assertEquals(listOf(QuestCardSize.FULL, QuestCardSize.NAME, QuestCardSize.FULL),
+            z.map { QuestCardSize.homeLook(QuestCardSize.tap(HomeLayout(cardSize = it), QuestCardSize.FULL), QuestCardSize.FULL) })
+        assertEquals(HomeLayout(cardSize = z[2]), QuestCardSize.tap(HomeLayout(cardSize = z[2]), QuestCardSize.FULL))
     }
 
     // ---------------------------------------------------------------- the solver
