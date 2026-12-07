@@ -181,13 +181,25 @@ class DisenchantShotsTest {
         val g = v.deGeom
         assertTrue("the grid's window is drawn", g.win.width() > 100f)
         assertTrue("the grid's window: the LEFT half only (${g.win})", g.win.left >= -1f && g.win.right <= W / 2f + 1f)
-        assertTrue("the loot panel: the RIGHT half (${g.loot})", g.loot.width() > 100f && g.loot.left >= W / 2f - 1f && g.loot.right <= W + 1f)
+        // the user, 2026-12-06 (on de2_label_loot.png): "The loot window being full screen is weird just have it pop up like normal on the
+        // right": no loot open = nothing in the right half (no placeholder, no last-loot strip)
+        assertTrue("no loot open: no loot window at all (${g.loot})", g.loot.isEmpty)
+        // ... and nothing of the room under it shows through (the Bags grid never peeks out beside the Disenchant grid)
+        val pic = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        lay(v, W, H); Canvas(pic).also { it.drawColor(Color.WHITE); v.draw(it) }
+        for (x in listOf(W * 0.7f, W * 0.82f, W * 0.95f)) for (y in listOf(H * 0.3f, H * 0.6f, H * 0.9f))
+            assertEquals("the empty right half is plain black at ($x, $y)", Color.BLACK, pic.getPixel(x.toInt(), y.toInt()))
         assertEquals("no loot yet: no cards", 0, g.cards)
         // our loot comes: the same two halves, the cards on the right, the grid still on the left (nothing flips)
         val v2 = shot("de2_half_loot.png", doc(1, JSONObject().put("loot", true).put("lw", lw())))
         val g2 = v2.deGeom
         assertTrue("with loot: the grid stays in the left half (${g2.win})", g2.win.width() > 100f && g2.win.right <= W / 2f + 1f)
-        assertTrue("with loot: the loot panel in the right half (${g2.loot})", g2.loot.left >= W / 2f - 1f)
+        assertTrue("with loot: the pop-up in the right half, beside the grid (${g2.loot})",
+            g2.loot.left >= W / 2f - 1f && g2.loot.right <= W + 1f && !RectF.intersects(g2.loot, g2.win))
+        // the normal loot pop-up's size (InteractView.compactLoot): 600 wide, 150 + 94 a card + 86 tall, 30 from the top
+        assertEquals("the normal pop-up's width", 600f, g2.loot.width(), 1f)
+        assertEquals("the normal pop-up's height for two cards", 150f + 2 * 94f + 86f, g2.loot.height(), 1f)
+        assertEquals("the normal pop-up's top", 30f, g2.loot.top, 1f)
         assertEquals("the loot's two cards", 2, g2.cards)
         assertTrue("the loot is the focus: no item tooltip over it", g2.tip.isEmpty)
     }

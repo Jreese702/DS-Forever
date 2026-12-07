@@ -289,7 +289,6 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             const val DE_TILE = -3000    // bags-de1: the Disenchant grid's tile i = DE_TILE - i (the cursor's tile again = A)
             const val DE_COLS = 5        // bags-de2: the grid in the LEFT half, 5 to a row (Bags.lua DE.COLS walks the same)
             const val DE_GAP = 10f
-            const val DE_GOT_MS = 6000L  // bags-de1: the strip of what the loot gave shows this long
             const val DE_SPLIT = 8f      // bags-de2: the gap between the grid's half and the loot's half
             const val WIDE_TIP_MAX = 680f  // the 16:9 layout: the tooltip's width at most in its own column
             const val WIDE_TIP_MIN = 260f  // the 16:9 layout: a column narrower than this puts the tooltip beside the cursor instead
@@ -1140,8 +1139,6 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         private val deRect = HashMap<Long, RectF>()
         private var deDoneSeen = -1
         private var deFailSeen = -1
-        private var deGotSeen = -1
-        private var deGotAt = 0L
         private class DeFx(val rect: RectF, val icon: Int?, val at: Long, val seed: Int)
         private val deVanish = ArrayList<DeFx>()
         private val deShakes = HashMap<Long, Long>()
@@ -1167,12 +1164,13 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             val half = screen.width() / 2f
             val r = RectF(screen.left, screen.top, screen.left + half - DE_SPLIT / 2f, screen.bottom)
             val lr = RectF(screen.left + half + DE_SPLIT / 2f, screen.top, screen.right, screen.bottom)
-            deGeom.win.set(r); deGeom.loot.set(lr); deGeom.tip.setEmpty(); deGeom.cur.setEmpty(); deGeom.cards = 0
+            deGeom.win.set(r); deGeom.loot.setEmpty(); deGeom.tip.setEmpty(); deGeom.cur.setEmpty(); deGeom.cards = 0
             // bags-de2: behind the loot pop-up (full bags: the lootwait, or Interact's pop-up over the room) the grid stays drawn, inert
             val live = st.ctlOn && !st.lootOver
             deGeom.live = live
             val still = asking || !live                         // no finger's press, no pressed look, no tooltip
-            UiKit.cover(c, screen, 0.92f)                       // the room under both halves (the gap between them) stays quiet
+            // the room under both halves stays hidden: no loot open = nothing in the right half (the user, 2026-12-06)
+            UiKit.cover(c, screen, 1f)
             val lw = b.optJSONObject("lw")
             val lootN = lw?.optJSONArray("items")?.length() ?: 0
             val inner = UiKit.windowGround(c, r)
@@ -1275,8 +1273,8 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 val next = p(c, barR, android.os.SystemClock.elapsedRealtime())
                 if (next == 0L) postInvalidateOnAnimation() else if (next < Long.MAX_VALUE) redrawIn(next)
             }
-            // OUR loot (the right half): its cards while the window is open, else what came last
-            deLoot(c, lr, b, lw, now, still)
+            // OUR loot: the normal pop-up in the right half while the window is open, else nothing there
+            deLoot(c, lr, lw, still)
             // the cursor's item: the Bags tooltip card down and right of it (TipPlace; over the right half), never while our loot shows
             if (cur != null && curE != null && !still && !ourLoot)
                 deTooltip(c, cur, curE.optInt("b", -1), curE.optInt("s", -1), screen.top + 98f, screen.bottom - 8f)
@@ -1351,61 +1349,34 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         }
 
         /**
-         * bags-de2: THE LOOT PANEL, the screen's RIGHT half beside the grid (the user, 2026-12-06: "the loot pop up on the right. so that its
-         * not flashing through a ton of screens"). The loot window's own look (the marble ground, Interact's cards, "Items"): OUR loot
-         * window's slots while it is open (Bags.lua DE.lootDoc, bulk.lw: the grid kept the pad through it), A Loot All at its foot - a
-         * finger on the panel is A; else what the last loot gave (the strip of what came) or a quiet word. Never a window of its own.
+         * bags-de2: OUR loot window (Bags.lua DE.lootDoc, bulk.lw: the grid kept the pad through it; the user, 2026-12-06 on de2_label_loot.png: "The loot window being full screen is weird just have it pop up like
+         * normal on the right"): the normal loot pop-up (InteractView.compactLoot: 600 wide, the marble floating ground, up to five cards,
+         * the frame "Items") at the top of the RIGHT half, beside the grid. No loot open: nothing there. A finger on it = A (take it all).
          */
-        private fun deLoot(c: Canvas, lr: RectF, b: JSONObject, lw: JSONObject?, now: Long, asking: Boolean) {
-            val inner = UiKit.windowGround(c, lr, marble = true)
-            val items = lw?.optJSONArray("items")
-            val n = items?.length() ?: 0
-            val top = lr.top + UiKit.WINDOW_UNDER_RING + 10f
-            if (n > 0 && items != null) {
-                val ch = 84f; val gap = 10f
-                val fy = inner.bottom - 40f
-                val fit = maxOf(1, ((fy - 40f - top + gap) / (ch + gap)).toInt())
-                for (i in 0 until minOf(n, fit)) {
-                    val o = items.optJSONObject(i) ?: continue
-                    val card = RectF(inner.left + 6f, top + i * (ch + gap), inner.right - 6f, top + i * (ch + gap) + ch)
-                    UiKit.lootCard(c, card, Icons.getOrUnknown(if (o.has("i")) o.optInt("i") else null), o.optString("n", ""), o.optInt("q", 1),
-                        maxOf(1, o.optInt("c", 1)), 0, false, o.optBoolean("lk"))
-                    deGeom.cards++
-                }
-                UiKit.divider(c, inner.left + 10f, fy - 30f, inner.right - 10f, fy - 30f)
-                UiKit.hints(c, inner.right - 10f, fy, "rev_a" to "Loot All")
-                if (!asking) hits.add(RectF(lr) to 31)
-            } else if (!deGot(c, b, RectF(inner.left, top, inner.right, inner.bottom), now)) {
-                val p = UiKit.bodyPaint(28f, Theme.dim).apply { textAlign = Paint.Align.CENTER }
-                c.drawText(Tr.t("Your loot shows here"), inner.centerX(), top + 50f, p)
-            }
-            UiKit.windowFrame(c, lr, "Items", Icons.get(133639), Color.WHITE, close = false)
-        }
-
-        /** what the last loot gave (Auto Loot, or ours taken): "Received" and its icons and counts, for DE_GOT_MS; false = nothing shown */
-        private fun deGot(c: Canvas, b: JSONObject, inner: RectF, now: Long): Boolean {
-            val g = b.optJSONObject("got") ?: return false
-            val gn = g.optInt("n", 0)
-            if (gn != deGotSeen) { deGotSeen = gn; deGotAt = now }
-            val age = now - deGotAt
-            if (age >= DE_GOT_MS) return false
-            val items = g.optJSONArray("items") ?: return false
-            if (items.length() == 0) return false
-            val a = if (age > DE_GOT_MS - 600L) ((DE_GOT_MS - age) * 255 / 600L).toInt() else 255
-            val s = 72f; val gap = 14f
-            var x = inner.left + 20f
-            val y = inner.top + 52f
-            val l = c.saveLayerAlpha(RectF(inner.left, inner.top - 10f, inner.right, y + s + 30f), a)
-            c.drawText(Tr.t("Received"), inner.left + 20f, inner.top + 30f, UiKit.bodyPaint(28f, Theme.gold))
-            for (i in 0 until items.length()) {
+        private fun deLoot(c: Canvas, lr: RectF, lw: JSONObject?, asking: Boolean) {
+            val items = lw?.optJSONArray("items") ?: return
+            val n = items.length()
+            if (n == 0) return
+            val ch = 84f; val gap = 10f; val cardsTop = 150f
+            val shownN = minOf(5, n)
+            val ww = minOf(600f, lr.width())
+            val wl = lr.left + (lr.width() - ww) / 2f
+            val r = RectF(wl, lr.top + 30f, wl + ww, lr.top + 30f + cardsTop + shownN * (ch + gap) + 64f + 22f)
+            deGeom.loot.set(r)
+            val inner = UiKit.windowGround(c, r, marble = true, floating = true)
+            for (i in 0 until shownN) {
                 val o = items.optJSONObject(i) ?: continue
-                val q = o.optInt("q", 1)
-                UiKit.slot(c, Icons.getOrUnknown(if (o.has("i")) o.optInt("i") else null), x, y, s, if (q >= 2) Theme.quality(q) else 0, o.optInt("c", 1))
-                x += s + gap
+                val top = r.top + cardsTop + i * (ch + gap)
+                val card = RectF(inner.left + 6f, top, inner.right - 6f, top + ch)
+                UiKit.lootCard(c, card, Icons.getOrUnknown(if (o.has("i")) o.optInt("i") else null), o.optString("n", ""), o.optInt("q", 1),
+                    maxOf(1, o.optInt("c", 1)), 0, false, o.optBoolean("lk"))
+                deGeom.cards++
             }
-            c.restoreToCount(l)
-            postInvalidateDelayed(120L)
-            return true
+            val fy = inner.bottom - 40f
+            UiKit.divider(c, inner.left + 10f, fy - 30f, inner.right - 10f, fy - 30f)
+            UiKit.hints(c, inner.right - 10f, fy, "rev_a" to "Loot All")
+            UiKit.windowFrame(c, r, "Items", Icons.get(133639), Color.WHITE, close = false)
+            if (!asking) hits.add(RectF(r) to 31)
         }
 
         /** the cursor's item: the Bags tooltip card beside its tile (the same card, place and fit as the grid's; no buttons under it) */
