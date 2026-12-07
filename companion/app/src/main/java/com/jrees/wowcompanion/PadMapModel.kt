@@ -1043,13 +1043,16 @@ object PadMapModel {
      *  page pick leaves 39, 38, 37 for the SECOND page: the Spellbook room's tab touch (nothing outside that room) */
     const val P4_HOLD_MODE = 37
     fun holdModeCells(v: Int): List<Pair<String, Int>> = page4(P4_HOLD_MODE) + (ROW_PADTAB to v)
+    /** feat/button-modes THE LT / RT PROBE (test builds only; the user's pick 2026-12-07: "Probe it on the Thor first"): Book's
+     *  fourth-page code 38 starts PadMap's read-only probe (LtRtProbe: sent by a test build only) */
+    const val P4_LTRT_PROBE = 38
     /** every page-4 code in use: SingleTopTest keeps them apart */
     val PAGE4_CODES: kotlin.collections.Map<String, IntRange> = mapOf("single screen mode" to P4_SINGLE_OFF..P4_SINGLE_ON,
         "hold bump" to P4_BUMP_0..P4_BUMP_LAST, "radial icon" to P4_RICON_0..P4_RICON_LAST,
         "single wings" to P4_WINGS_0..P4_WINGS_LAST, "wings fade" to P4_WINGS_FADE..P4_WINGS_FADE,
         "smart graphics" to P4_FSG_MODE..P4_FSG_MEASURE, "app wings" to P4_APP_WINGS..P4_APP_WINGS,
         "chooser tab 6" to P4_CHOOSER_TAB6..P4_CHOOSER_TAB6, "cooldown numbers" to P4_CD_NUMBERS_OFF..P4_CD_NUMBERS_ON,
-        "hold modes" to P4_HOLD_MODE..P4_HOLD_MODE)
+        "hold modes" to P4_HOLD_MODE..P4_HOLD_MODE, "ltrt probe" to P4_LTRT_PROBE..P4_LTRT_PROBE)
     fun singleCells(on: Boolean): List<Pair<String, Int>> = page4(if (on) P4_SINGLE_ON else P4_SINGLE_OFF)
     /** PadMap m210's `wp` ("20,20,20,20,20,20"): the six values, or null (none, or not six numbers 0-39) */
     fun wingsPlace(s: String?): List<Int>? {

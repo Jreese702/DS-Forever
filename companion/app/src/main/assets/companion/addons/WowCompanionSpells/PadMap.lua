@@ -10562,3 +10562,103 @@ do
     end)
     if C_Timer and C_Timer.NewTicker then pcall(C_Timer.NewTicker, 0.25, function() pcall(OV.hold.tick) end) end
 end
+
+-- ---------------------------------------------------------------- THE LT / RT PROBE (TEST BUILDS ONLY; feat/button-modes, 2026-12-07)
+-- The user's ask: "I want a controller setting to basically be able to change all and create from modifiers to bindable buttons" ("just
+-- lt and rt"); their pick: "Probe it on the Thor first". The question: can LT alone or RT alone ever fire a binding, or reach the add-on
+-- as its own press? Started ONLY by the app's test build (Book's fourth-page code 38, sent once a run when the Controller room closes;
+-- a release app never sends it), out of combat. For SECS seconds it logs, as "wcprobe" documents whose `w` starts "WCPROBE LTRT":
+--   * "cvar": the game's emulated modifiers (GamePadEmulateShift / Ctrl / Alt, READ ONLY) and what each chord is bound to now;
+--   * "bind <chord> down|up": a non-saving override binding (SetOverrideBindingClick on our own frame, not a priority one) on each of
+--     PADLTRIGGER / PADRTRIGGER, bare and with SHIFT- / CTRL- / ALT-, onto a plain (insecure) button of ours that only logs;
+--   * "set <chord> ok|no": each override read back (GetBindingAction(chord, true));
+--   * "state lt=0|1 rt=0|1 shift ctrl alt": every change of the controller's mapped state (the triggers' buttons) and the modifiers;
+--   * "event <name> <arg>": the game's own pad / modifier events, if this client has them;
+--   * "end": the overrides cleared (ClearOverrideBindings on our frame; waits for the fight's end when one runs).
+-- It casts nothing, writes no CVar, saved binding or macro; nothing of it outlives the probe or a reload. (All of it in OV.ltrt:
+-- the main chunk has no local left.)
+OV.ltrt = { on = false, n = 0, SECS = 60, KEYS = { "PADLTRIGGER", "PADRTRIGGER" }, MODS = { "", "SHIFT-", "CTRL-", "ALT-" } }
+function OV.ltrt.say(w)
+    OV.ltrt.n = OV.ltrt.n + 1
+    pcall(function() WC.send(WC.encode({ type = "wcprobe", w = "WCPROBE LTRT " .. w, n = OV.ltrt.n, t = GetTime() })); WC.push() end)
+end
+function OV.ltrt.state()
+    local gp = rawget(_G, "C_GamePad")
+    local lt, rt = false, false
+    if type(gp) == "table" and type(gp.GetDeviceMappedState) == "function" then
+        local dev = type(gp.GetActiveDeviceID) == "function" and S(gp.GetActiveDeviceID) or nil
+        local ok, st = pcall(gp.GetDeviceMappedState, dev)
+        local bt = ok and type(st) == "table" and T(function() return st.buttons end) or nil
+        local li, ri = padIndex("PADLTRIGGER"), padIndex("PADRTRIGGER")
+        if type(bt) == "table" then
+            lt = li ~= nil and T(function() return bt[li] end) == true
+            rt = ri ~= nil and T(function() return bt[ri] end) == true
+        end
+    end
+    local function b(v) return v and "1" or "0" end
+    return "lt=" .. b(lt) .. " rt=" .. b(rt) .. " shift=" .. b(TB(function() return IsShiftKeyDown() end) == true)
+        .. " ctrl=" .. b(TB(function() return IsControlKeyDown() end) == true) .. " alt=" .. b(TB(function() return IsAltKeyDown() end) == true)
+end
+function OV.ltrt.stop()
+    if not OV.ltrt.on then return end
+    if inCombat() then OV.ltrt.waitEnd = true return end                  -- overrides change out of combat only: at the fight's end
+    OV.ltrt.on, OV.ltrt.waitEnd = false, nil
+    if OV.ltrt.owner then pcall(ClearOverrideBindings, OV.ltrt.owner); OV.ltrt.owner:SetScript("OnUpdate", nil) end
+    local left = {}
+    for _, k in ipairs(OV.ltrt.KEYS) do
+        for _, m in ipairs(OV.ltrt.MODS) do
+            local a = TS(function() return GetBindingAction(m .. k, true) end)
+            if a and a:find("WowCompanionLtRtProbe", 1, true) then left[#left + 1] = m .. k end
+        end
+    end
+    OV.ltrt.say("end cleared=" .. (#left == 0 and "yes" or ("NO " .. table.concat(left, ","))))
+end
+function OV.ltrt.start(secs)
+    if inCombat() then OV.ltrt.say("refused combat") return false end
+    if OV.ltrt.on then OV.ltrt.untilAt = GetTime() + (OV.ltrt.secs or OV.ltrt.SECS) OV.ltrt.say("again") return true end
+    OV.ltrt.secs = (type(secs) == "number" and secs > 0 and secs <= 300) and secs or OV.ltrt.SECS
+    OV.ltrt.owner = OV.ltrt.owner or CreateFrame("Frame", nil, UIParent)
+    OV.ltrt.on, OV.ltrt.untilAt, OV.ltrt.last = true, GetTime() + OV.ltrt.secs, nil
+    local cv = {}
+    for _, m in ipairs({ "Shift", "Ctrl", "Alt" }) do cv[#cv + 1] = m .. "=" .. tostring((TS(function() return GetCVar("GamePadEmulate" .. m) end))) end
+    OV.ltrt.say("start secs=" .. OV.ltrt.secs .. " idx=" .. R.trNow() .. " cvar " .. table.concat(cv, " "))
+    OV.ltrt.btn = OV.ltrt.btn or {}
+    local i = 0
+    for _, k in ipairs(OV.ltrt.KEYS) do
+        for _, m in ipairs(OV.ltrt.MODS) do
+            i = i + 1
+            local chord = m .. k
+            OV.ltrt.say("was " .. chord .. " = " .. tostring((TS(function() return GetBindingAction(chord, true) end))))
+            local name = "WowCompanionLtRtProbe" .. i
+            local b = OV.ltrt.btn[i]
+            if not b then
+                b = CreateFrame("Button", name, UIParent)
+                b:SetSize(1, 1); b:SetAlpha(0); b:EnableMouse(false)
+                pcall(b.RegisterForClicks, b, "AnyDown", "AnyUp")
+                b:SetScript("OnClick", function(_, _, down) if OV.ltrt.on then OV.ltrt.say("bind " .. chord .. " " .. (down and "down" or "up") .. " " .. OV.ltrt.state()) end end)
+                OV.ltrt.btn[i] = b
+            end
+            pcall(SetOverrideBindingClick, OV.ltrt.owner, false, chord, name, "LeftButton")
+            local a = TS(function() return GetBindingAction(chord, true) end)
+            OV.ltrt.say("set " .. chord .. " " .. ((a and a:find(name, 1, true)) and "ok" or ("no " .. tostring(a))))
+        end
+    end
+    OV.ltrt.owner:SetScript("OnUpdate", function()
+        if not OV.ltrt.on then return end
+        local s = OV.ltrt.state()
+        if s ~= OV.ltrt.last then OV.ltrt.last = s OV.ltrt.say("state " .. s) end
+        if GetTime() >= OV.ltrt.untilAt and not OV.ltrt.waitEnd then OV.ltrt.stop() end
+    end)
+    return true
+end
+OV.ltrt.ef = CreateFrame("Frame")
+do
+    local ef = OV.ltrt.ef
+    for _, e in ipairs({ "GAME_PAD_BUTTON_DOWN", "GAME_PAD_BUTTON_UP", "MODIFIER_STATE_CHANGED", "PLAYER_REGEN_ENABLED" }) do pcall(ef.RegisterEvent, ef, e) end
+    ef:SetScript("OnEvent", function(_, e, a, b)
+        if e == "PLAYER_REGEN_ENABLED" then if OV.ltrt.waitEnd then OV.ltrt.waitEnd = nil; OV.ltrt.stop() end return end
+        if OV.ltrt.on then OV.ltrt.say("event " .. e .. " " .. tostring(a) .. " " .. tostring(b)) end
+    end)
+end
+WC.padMap.ltrtProbe = function(secs) return OV.ltrt.start(secs) end
+WC.padMapLtRt = function() return OV.ltrt end                              -- the off-device tests' handle (read only)

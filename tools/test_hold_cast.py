@@ -223,7 +223,8 @@ check(not clean(L), '1. the world loads clean', clean(L))
 L.execute('runTimers(NOW + 15)')
 check(not docs(L, 0, 'holdprobe'), '1. no probe: no holdprobe document, ever')
 check(a(L, 'WowCompanionSpellsDB.holdGuide') is None, '1. test 1528\'s kept Guide answer dropped from our saved data')
-check(a(L, 'HB("WowCompanionCombatFace6").a["wc-gd"]') is None and 'wc-gd' not in pm and 'holdMarked' not in pm and 'GAME_PAD_BUTTON_DOWN' not in pm,
+check(a(L, 'HB("WowCompanionCombatFace6").a["wc-gd"]') is None and 'wc-gd' not in pm and 'holdMarked' not in pm
+      and 'GAME_PAD_BUTTON_DOWN' not in pm.split('THE LT / RT PROBE (TEST BUILDS ONLY')[0],   # (the test builds' LT / RT probe logs it, reads nothing for a cast)
       '1. no marker: no Guide number on the router, no marker read anywhere in PadMap')
 check(a(L, 'WowCompanion.padMap.holdOn()') is True, '1. hold to cast is simply on')
 ck = a(L, 'CLOCK()')

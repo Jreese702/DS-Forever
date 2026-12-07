@@ -2214,6 +2214,10 @@ P2.P4[33] = function() P2.p4a = GetTime() end
 -- tap's window). Out of combat only (padack "holdmode" says why not); our own saved data only: no CVar, binding or macro. A swallowed
 -- page pick leaves 39, 38, 37 for the second page: the Spellbook room's tab touch (nothing outside that room on its book)
 P2.P4[37] = function() P2.p4m = GetTime() end
+-- feat/button-modes THE LT / RT PROBE (TEST BUILDS ONLY; the user's pick 2026-12-07: "Probe it on the Thor first"): code 38 = PadMap's
+-- read-only probe (WC.padMap.ltrtProbe: 60 s of "WCPROBE LTRT" log lines, non-saving overrides cleared at its end). Only the app's
+-- test build sends it (LtRtProbe.kt); nothing written: no CVar, saved binding or macro
+P2.P4[38] = function() local pm = WC.padMap; if type(pm) == "table" and type(pm.ltrtProbe) == "function" then pcall(pm.ltrtProbe) end end
 -- b100 THE CAST BAR'S OWN EDITS FROM HOME (the app's CastBarArrange; the user, 2026-12-06: "The tap + add skill and hold to move a
 -- skill"; the picks: "Hold, then drag to a new slot ... the two swap places. Dropping it off the bar removes it from the bar", "Out of
 -- combat only"): code 15 picks it, the NEXT padtab column (fresh 2 s) is the lifted slot 1-8, the one after it (fresh 2 s) 20 = off the
