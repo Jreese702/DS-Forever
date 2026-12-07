@@ -12,6 +12,11 @@ import org.json.JSONObject
  * them, in those places; a place the menu does not fill takes the menu's next entry; slice 7 is More when two or more entries are left
  * (one left goes there itself). MORE = another wheel of the rest, seven at a time with More again while more are left. A SUB-MENU (Raid
  * Target Icon) = a wheel of its own entries. Titles are no slices; a greyed entry stays greyed.
+ * AVAILABLE FIRST (the user, 2026-12-07: "I also think that if menus are grayed out that things that are available shouldnt be buried
+ * behind "More""): a greyed entry never takes a place an available one would need. The available entries fill the ring first (the kit's
+ * places, then the menu's order); the greyed ones go after them - in their kit place or a free place only once every available entry has
+ * one, else into More, behind the available ones (a menu that fits the ring whole keeps every entry's usual place: nothing is in More).
+ * More's pages and a sub-menu's wheel keep the same rule (a list longer than one wheel: available first, each part in the menu's order).
  */
 object TargetRadial {
     /** which wheel: the root, More's page [offset] (into what the root does not show), or the sub-menu named [sub] from [offset] */
@@ -89,22 +94,40 @@ object TargetRadial {
     private fun sliceOf(e: PlayerMenu.Entry, icon: String = "quests") =
         Slice(e.text, icon, e, if (e.sub != null) Page(sub = e.text) else null)
 
-    /** the root ring and what it leaves for More */
+    /** a slice the player can use now (a sub-menu counts as its entry: greyed when the game greys it) */
+    private fun live(e: PlayerMenu.Entry) = e.enabled
+
+    /** [list] with the available entries first, each part in its own order */
+    fun availableFirst(list: List<PlayerMenu.Entry>): List<PlayerMenu.Entry> = list.filter { live(it) } + list.filter { !live(it) }
+
+    /** the root ring and what it leaves for More: the available entries placed first (their kit places, then the free ones), the greyed
+     *  ones only once no available entry is left over; what is left over goes to More, available first */
     private fun root(usable: List<PlayerMenu.Entry>): Pair<Array<Slice?>, List<PlayerMenu.Entry>> {
         val out = arrayOfNulls<Slice>(8)
         val used = HashSet<PlayerMenu.Entry>()
-        for ((i, p) in PREFERRED.withIndex()) {
-            val e = usable.firstOrNull { it !in used && matches(it, p.first) } ?: continue
-            out[i] = sliceOf(e, p.second); used += e
+        fun place(pool: List<PlayerMenu.Entry>): ArrayList<PlayerMenu.Entry> {
+            for ((i, p) in PREFERRED.withIndex()) {
+                if (out[i] != null) continue
+                val e = pool.firstOrNull { it !in used && matches(it, p.first) } ?: continue
+                out[i] = sliceOf(e, p.second); used += e
+            }
+            val rest = ArrayList(pool.filter { it !in used })
+            for (i in 0 until MORE) if (out[i] == null && rest.isNotEmpty()) out[i] = sliceOf(rest.removeAt(0).also { used += it })
+            return rest
         }
-        val rest = ArrayList(usable.filter { it !in used })
-        for (i in 0 until MORE) if (out[i] == null && rest.isNotEmpty()) out[i] = sliceOf(rest.removeAt(0))
-        return out to rest
+        // everything fits on the ring (nothing goes to More): every entry keeps its usual place, greyed or not
+        if (usable.size <= 8) return out to place(usable)
+        val availLeft = place(usable.filter { live(it) })
+        val grey = usable.filter { !live(it) }
+        // a greyed entry takes a place only when every available one has its own (no available entry left for More)
+        val greyLeft = if (availLeft.isEmpty()) place(grey) else ArrayList(grey)
+        return out to (availLeft + greyLeft)
     }
 
     /** [list] from [offset]: up to eight, or seven and More ([more] = that More's page) */
     private fun chunk(list: List<PlayerMenu.Entry>, offset: Int, more: (Int) -> Page): List<Slice?> {
-        val rest = list.drop(offset)
+        // a list that overflows into More pages lists its available entries first; one that fits keeps the menu's order (Raid Target Icon)
+        val rest = (if (list.size > 8) availableFirst(list) else list).drop(offset)
         if (rest.size <= 8) return List(8) { i -> rest.getOrNull(i)?.let { sliceOf(it) } }
         return List(8) { i -> if (i < MORE) sliceOf(rest[i]) else Slice("More", "settings", null, more(offset + MORE)) }
     }
