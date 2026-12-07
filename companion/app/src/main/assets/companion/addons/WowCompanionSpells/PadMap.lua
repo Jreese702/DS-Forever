@@ -5646,6 +5646,8 @@ WC.padMap = {
         local e = k ~= nil and OV.hold.at(k, tab) or nil
         if not e then ack("holdmode", false, "none") return false, "none" end
         col = tonumber(col)
+        -- LT + RT (set 4): both triggers held, none free for the launcher's code - no double tap there (the coordinator, 2026-12-07)
+        if col == 4 and set == 4 then ack("holdmode", false, "ltrt") return false, "ltrt" end
         if col == 1 then e.fm = "r"
         elseif col == 2 then e.fm = "p"
         elseif col == 3 then e.dt = nil
@@ -5658,6 +5660,44 @@ WC.padMap = {
         soon(); pcall(OV.hold.tick, true)
         return true
     end,
+    -- the controller's A on chip [which] (1 the main, 2 the second action, 3 the time; PadTabCtl's chips): the place's NEXT value, as
+    -- the app's own chips step it (ButtonModes) - the main On press <-> On release (as before: the Jump on the press), Hold <-> Double
+    -- tap, the hold's looks round 2-6 (from Settings') or the double tap's window round OV.hold.DW (from 300 ms); then [holdMode]
+    holdModeStep = function(page, set, pos, tab, which)
+        if inCombat() then ack("holdmode", false, "combat") return false, "combat" end
+        tab = tab == "combat" and "combat" or "normal"
+        local k = OV.hold.key(page, set, pos)
+        local e = k ~= nil and OV.hold.at(k, tab) or nil
+        if not e then ack("holdmode", false, "none") return false, "none" end
+        local col
+        if which == 1 then
+            local fs = faceStore()
+            local jump = set == 1 and pos == 8 and not (tab == "combat" and type(fs[8]) == "table" and fs[8].n)
+            local press = e.fm == "p" or (e.fm == nil and jump)
+            col = press and 1 or 2
+        elseif which == 2 then col = e.dt and 3 or 4
+        elseif which == 3 then
+            if e.dt then
+                local w, i = OV.hold.dwOf(e), 1
+                for j, v in ipairs(OV.hold.DW) do if v == w then i = j end end
+                col = 9 + (i % #OV.hold.DW) + 1
+            else
+                local n = (type(e.hn) == "number" and e.hn >= OV.hold.HN_MIN and e.hn <= OV.hold.HN_MAX) and e.hn or OV.hold.ticks()
+                n = n + 1
+                if n > OV.hold.HN_MAX then n = OV.hold.HN_MIN end
+                col = n + 3
+            end
+        else ack("holdmode", false, "bad value") return false, "bad value" end
+        return WC.padMap.holdMode(page, set, pos, tab, col)
+    end,
+    -- the top screen's ring for the press at router position [pos] on layer [set] (1 bare .. 4 LT + RT): true = a double tap (no ring),
+    -- else false and the place's own ring point R in seconds (its own looks, else the clock's: holdSecs) - from the last holdmap's md
+    placeRing = function(pos, set)
+        local m = (OV.hold.mdNow or {})[(OV.hold.LAYN[set or 1] or "bare") .. ":" .. tostring(pos)]
+        if type(m) == "table" and m.d == 1 then return true end
+        return false, OV.hold.ringSecs(type(m) == "table" and m.n or nil)
+    end,
+    ringSecsOf = function(n) return OV.hold.ringSecs(n) end,
     holdTab = function() return OV.hold.tabNow() end,                    -- the tab whose holds would fire now (the top bar's badges)
     holdOk = function(page, set, pos) return OV.hold.has(page, set, pos) end,            -- the place may take a hold (it has a press)
     holdOn = function() return OV.hold.usable() end,
@@ -10097,6 +10137,7 @@ end
 function OV.hold.tick(force)
     pcall(OV.hold.sweep)
     local b, why, md, mdw = OV.hold.mapNow()
+    OV.hold.mdNow = md or {}                                            -- m226: the places' own settings (the top screen's ring: placeRing)
     -- m199: the frame meter. The fix pass: whenever a hold exists on EITHER tab and no loading screen is up (not only while the holdmap
     -- says on: holds only on In combat are "none" out of combat, and the pull's first presses read a frame time from the last fight)
     pcall(OV.hold.ftOn, not OV.hold.loading and (next(OV.hold.db(false, "normal")) ~= nil or next(OV.hold.db(false, "combat")) ~= nil))
@@ -10157,8 +10198,8 @@ end
 -- (the game's state driver may look in the keep's own frame, then every 0.2 s and a frame), less a frame and 10 ms: a release before it
 -- is always the tap; from it the app's launcher holds the release down for the game to F (fireSecs), where the hold casts. The bump
 -- does not move it (it holds back LATE looks)
-function OV.hold.ringSecs()
-    local n = OV.hold.need() or OV.hold.ticks()
+function OV.hold.ringSecs(n)
+    n = n or OV.hold.need() or OV.hold.ticks()                          -- m226: [n] a place's own looks
     local f = OV.hold.ft or 25
     return math.max(0, (n - 1) * 200 - f - 10) / 1000
 end

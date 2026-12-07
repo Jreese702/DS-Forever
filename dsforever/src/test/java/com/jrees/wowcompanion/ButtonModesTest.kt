@@ -283,11 +283,27 @@ class ButtonModesTest {
 
     @Test fun theChipsWordsAreTranslated() {
         val src = listOf("../companion/app/src/main/assets/companion/i18n", "companion/app/src/main/assets/companion/i18n").map { java.io.File(it) }.first { it.isDirectory }
-        for ((l, want) in listOf("es" to listOf("Al pulsar", "Al soltar", "Doble toque", "Mantener"), "fr" to listOf("À l'appui", "Au relâchement", "Double appui", "Maintenir"))) {
+        for ((l, want) in listOf("es" to listOf("Al pulsar", "Al soltar", "Doble toque", "Mantener"), "fr" to listOf("À l'appui", "Au relâchement", "2 appuis", "Maintenir"))) {
             val t = java.io.File(src, "$l.json").readText(Charsets.UTF_8)
             val o = JSONObject(t).getJSONObject("plain")
             assertEquals(l, want, listOf("On press", "On release", "Double tap", "Hold").map { o.optString(it) })
             assertTrue("$l keeps CRLF", t.contains("\r\n") && !t.replace("\r\n", "").contains("\n"))
+        }
+    }
+
+    @Test fun theControllersChipComesInTheDoc() {
+        fun c(extra: String) = PadMapModel.parseCtl(JSONObject("""{"type":"padtabctl","v":"p68","c":{"on":true,"view":"normal","focus":"modes","pos":8,"set":2,"shown":2$extra}}"""))!!
+        assertEquals("the chip under the cursor (PadTabCtl p68)", 2, c(",\"mrow\":2").mrow)
+        assertEquals("none said: none", 0, c("").mrow)
+        assertEquals("out of range: clamped", 3, c(",\"mrow\":9").mrow)
+        assertEquals("modes", c("").focus)
+    }
+
+    @Test fun ltRtsNoteIsTranslated() {
+        val src = listOf("../companion/app/src/main/assets/companion/i18n", "companion/app/src/main/assets/companion/i18n").map { java.io.File(it) }.first { it.isDirectory }
+        for ((l, want) in listOf("es" to "Sin doble toque en ZL + ZR", "fr" to "Pas de 2 appuis sur ZL + ZR")) {
+            val o = JSONObject(java.io.File(src, "$l.json").readText(Charsets.UTF_8)).getJSONObject("plain")
+            assertEquals(l, want, o.optString(PadTabPage.MODE_LTRT))
         }
     }
 

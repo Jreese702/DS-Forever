@@ -672,6 +672,9 @@ object PadMapModel {
         val rslots: List<Int> = emptyList(),
         val rplate: Int = 1,
         val rrow: Int = 1,
+        /** feat/button-modes (PadTabCtl p68): the chip under the controller's cursor while the focus is "modes" (1 the main action, 2 the
+         *  second action, 3 the time), 0 none */
+        val mrow: Int = 0,
         val rbox: String? = null,
         val revn: Int = 0,
         val rev: String? = null,
@@ -753,6 +756,7 @@ object PadMapModel {
             rslots = c.optJSONArray("rslots")?.let { a -> List(a.length()) { i -> a.optInt(i, 0) }.filter { it in 1..6 } } ?: emptyList(),
             rplate = c.optInt("rplate", 1).coerceIn(1, 7),
             rrow = c.optInt("rrow", 1).coerceIn(1, 4),
+            mrow = c.optInt("mrow", 0).coerceIn(0, 3),
             rbox = textOrNull(c, "rbox"),
             revn = c.optInt("revn", 0),
             rev = textOrNull(c, "rev"),

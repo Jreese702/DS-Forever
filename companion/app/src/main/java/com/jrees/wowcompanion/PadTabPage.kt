@@ -1847,25 +1847,31 @@ class PadTabPage(
     }
     /** the place is the game's own Jump (the bare A): its main is on the press as before (PadMap m225) */
     private fun modeJump(sl: PadMapModel.Slot?, fightTab: Boolean): Boolean = shown() == 1 && pos == 8 && !(fightTab && sl?.fight != null)
-    /** THE THREE CHIPS under the Hold row (main On press / On release, second Hold / Double tap, the time): only while the place has a
-     *  hold spell and the room has the space over the red line; (press id, rect) */
+    /** THE THREE CHIPS (the coordinator, 2026-12-07, the user: "On press vs on release shoule be under the top option so it clear"):
+     *  the main On press / On release under the Press row, the second action Hold / Double tap and the time under the Hold row (the
+     *  Hold row one chip lower), in the names' column; only while the place has a hold spell and the room has the space over the red
+     *  line; (press id, rect) in the controller's order (PadTabCtl p68's mrow 1, 2, 3) */
     private fun modeChips(m: PadMapModel.Map, w: Float, h: Float): List<Pair<Int, RectF>> {
         if (!holdHere(m) || !holdOn(m) || talkKind() != TALK_NONE || carryNow() != null || toolAt(shown(), pos) != null || chooserList() != null) return emptyList()
         val sl = slotOf(m, shown(), pos)
         if (!PadMapModel.holdable(sl) || sl?.holdOf(view == "combat") == null) return emptyList()
         val x0 = SPLIT + 40f; val x1 = w - 56f
-        val y0 = 188f + PANE_ROW1 + PANE_ROW_STEP + CHIP_DY
+        val xn = x0 + 112f
+        val r1 = 188f + PANE_ROW1
+        val r2 = r1 + PANE_ROW_STEP + CHIP_SHIFT
         val fixed = sl.kind == PadMapModel.Kind.FIXED
         val filled = sl.kind != PadMapModel.Kind.NONE && !fixed
         val above = if (filled) moveAt(w, h).top else if (holdButtonShown(m)) holdRect(m, w, h).top else actRect(w, h).top
-        if (y0 + CHIP_H > above - CHIP_ROOM) return emptyList()
+        if (r2 + CHIP_DY + CHIP_H > above - CHIP_ROOM) return emptyList()
         val gap = 8f
-        val tw = CHIP_TIME_W
-        val half = (x1 - x0 - tw - 2 * gap) / 2f
-        return listOf(DOWN_MODE_MAIN to RectF(x0, y0, x0 + half, y0 + CHIP_H),
-            DOWN_MODE_SECOND to RectF(x0 + half + gap, y0, x0 + 2 * half + gap, y0 + CHIP_H),
-            DOWN_MODE_TIME to RectF(x1 - tw, y0, x1, y0 + CHIP_H))
+        val cw = x1 - xn - gap - CHIP_TIME_W
+        return listOf(DOWN_MODE_MAIN to RectF(xn, r1 + CHIP_DY, xn + cw, r1 + CHIP_DY + CHIP_H),
+            DOWN_MODE_SECOND to RectF(xn, r2 + CHIP_DY, xn + cw, r2 + CHIP_DY + CHIP_H),
+            DOWN_MODE_TIME to RectF(x1 - CHIP_TIME_W, r2 + CHIP_DY, x1, r2 + CHIP_DY + CHIP_H))
     }
+    /** LT + RT (ZL + ZR): both triggers held, none free for the launcher's code - no double tap there (the coordinator, 2026-12-07:
+     *  "For those buttons, grey out Double tap with a short note") */
+    private fun modeNoDouble(md: ButtonModes.Mode?): Boolean = shown() == 4 && md?.dt != true
     private fun drawModeChips(c: Canvas, m: PadMapModel.Map, chips: List<Pair<Int, RectF>>, md: ButtonModes.Mode?, sl: PadMapModel.Slot?, fightTab: Boolean) {
         for ((id, r) in chips) {
             val label = when (id) {
@@ -1873,9 +1879,12 @@ class PadTabPage(
                 DOWN_MODE_SECOND -> if (md?.dt == true) "Double tap" else "Hold"
                 else -> ButtonModes.timeWord(md, CastSettings.holdTime.ticks)
             }
-            UiKit.button(c, r, label, when { m.combat -> UiKit.Button.DISABLED; isDown(id) -> UiKit.Button.DOWN; else -> UiKit.Button.UP },
+            val off = m.combat || (id == DOWN_MODE_SECOND && modeNoDouble(md))
+            UiKit.button(c, r, label, when { off -> UiKit.Button.DISABLED; isDown(id) -> UiKit.Button.DOWN; else -> UiKit.Button.UP },
                 textSize = CHIP_TEXT)
         }
+        // the controller's cursor on a chip (PadTabCtl p68: focus "modes", mrow)
+        ctl?.takeIf { it.on && it.focus == "modes" }?.let { k -> chips.getOrNull(k.mrow - 1)?.let { UiKit.focus(c, it.second, onPaper = true) } }
     }
     /** a finger on chip [id]: its next value to the add-on, shown at once */
     private fun modeTap(id: Int, m: PadMapModel.Map) {
@@ -1883,6 +1892,7 @@ class PadTabPage(
         val fightTab = view == "combat"
         val sl = slotOf(m, shown(), pos)
         val cur = modeNow(sl, fightTab)
+        if (id == DOWN_MODE_SECOND && modeNoDouble(cur)) { say(MODE_LTRT); return }
         val v = when (id) {
             DOWN_MODE_MAIN -> ButtonModes.mainNext(cur, modeJump(sl, fightTab))
             DOWN_MODE_SECOND -> ButtonModes.secondNext(cur)
@@ -1929,19 +1939,20 @@ class PadTabPage(
         val pl = UiKit.inkPaint(24f).apply { color = Theme.parchmentInkDim }
         val ps = UiKit.inkPaint(32f)
         val r1 = top + PANE_ROW1
+        // feat/button-modes: the chips (the main under the Press row: the Hold row one chip lower while they show)
+        val chips = if (holdOn(m) && PadMapModel.holdable(sl)) modeChips(m, w, h) else emptyList()
         UiKit.spell(c, pressIcon, x0 + 8f, r1 + 8f, 80f, if (pressLevel) UiKit.Spell.LEVEL else UiKit.Spell.KNOWN, rank = pressRank)
         val pressWord = Tr.t("Press")
         c.drawText(pressWord, x0 + 112f, r1 + 34f, pl)
         if (fightTab && entry != null) swords(c, x0 + 112f + pl.measureText(pressWord) + 22f, r1 + 26f, 28f)
         c.drawText(TextUtils.ellipsize(Tr.t(pressName), TextPaint(ps), x1 - x0 - 128f, TextUtils.TruncateAt.END).toString(), x0 + 112f, r1 + 80f, ps)
         // HOLD: its hold spell (an empty row when none), or the line while hold to cast is not available
-        val r2 = r1 + PANE_ROW_STEP
+        val r2 = r1 + PANE_ROW_STEP + (if (chips.isEmpty()) 0f else CHIP_SHIFT)
         if (holdOn(m) && PadMapModel.holdable(sl)) {                      // (an empty button: no Hold row, no Bind hold)
             val hr = sl?.holdOf(fightTab)                                   // PER TAB: this tab's own hold (the user on 1528)
             UiKit.spell(c, hr?.let { Icons.get(it.icon) }, x0 + 8f, r2 + 8f, 80f, UiKit.Spell.KNOWN, rank = SpellRanks.of(hr?.spellId))
             // feat/button-modes: the place's own settings (the chips under the row); a double tap's row says so, no fill hint
             val md = modeNow(sl, fightTab)
-            val chips = modeChips(m, w, h)
             val holdWord = if (md?.dt == true) Tr.t("Double tap") else Tr.t("Hold")
             c.drawText(holdWord, x0 + 112f, r2 + 34f, pl)
             val markX = x0 + 112f + pl.measureText(holdWord) + 22f
@@ -1970,10 +1981,12 @@ class PadTabPage(
         } else null
         val note = flash?.takeIf { SystemClock.uptimeMillis() < flashUntil } ?: if (m.combat && (!fixed || face)) COMBAT
             else if (sl?.taken == true) "The game keeps this key" else problem
-        note?.let {
-            val pw = UiKit.inkPaint(24f).apply { color = Color.rgb(150, 30, 20); textAlign = Paint.Align.CENTER }
+        // feat/button-modes: LT + RT's greyed Double tap says why (dim: not a problem), when nothing else is said
+        val ltrt = note == null && chips.isNotEmpty() && modeNoDouble(modeNow(sl, fightTab))
+        (note ?: if (ltrt) MODE_LTRT else null)?.let {
+            val pw = UiKit.inkPaint(24f).apply { color = if (note == null) Theme.parchmentInkDim else Color.rgb(150, 30, 20); textAlign = Paint.Align.CENTER }
             // feat/button-modes: under the chips while they show (just over the buttons)
-            val ny = if (modeChips(m, w, h).isNotEmpty()) above - CHIP_NOTE_DY else above - 22f
+            val ny = if (chips.isNotEmpty()) above - CHIP_NOTE_DY else above - 22f
             c.drawText(TextUtils.ellipsize(Tr.t(it), TextPaint(pw), x1 - x0, TextUtils.TruncateAt.END).toString(), act.centerX(), ny, pw)
         }
         // the buttons: Y Hold spell / Change hold, X Move, A Change (the kit's red buttons, one size)
@@ -2976,10 +2989,13 @@ class PadTabPage(
         private const val DOWN_MODE_MAIN = 971
         private const val DOWN_MODE_SECOND = 972
         private const val DOWN_MODE_TIME = 973
-        private const val CHIP_DY = 106f
-        private const val CHIP_NOTE_DY = 10f
-        private const val CHIP_H = 46f
-        private const val CHIP_ROOM = 34f
+        private const val CHIP_DY = 92f
+        private const val CHIP_SHIFT = 40f
+        private const val CHIP_NOTE_DY = 4f
+        private const val CHIP_H = 34f
+        private const val CHIP_ROOM = 20f
+        /** the greyed Double tap's note on LT + RT */
+        const val MODE_LTRT = "No double tap on ZL + ZR"
         private const val CHIP_TIME_W = 110f
         private const val CHIP_TEXT = 22f
     }

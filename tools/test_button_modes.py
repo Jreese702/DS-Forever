@@ -96,6 +96,11 @@ def keeps(L, n0):
     return [x for x in docs(L, n0, 'facecast') if x.get('hk') == 'keep']
 
 
+def pk(L, expr):
+    t = L.eval('{ ' + expr + ' }')
+    return {k: t[k] for k in t.keys()}
+
+
 def padtab(L, *cols):
     for c in cols:
         L.execute('WowCompanion.pad.rows["padtab"].handler(nil, %d); NOW = NOW + 0.1' % c)
@@ -109,7 +114,7 @@ LTA = 20                                    # LT + A's slot on page 1 (set 2, po
 pm, bk, ptc = SRC['padmap'], SRC['book'], SRC['padtabctl']
 check('local PV = "m226"' in pm and 'm226 BUTTON MODES' in pm and 'm225 JUMP ON THE PRESS' in pm, '0. PadMap m226 (m225 kept)')
 check('local BV = "b101"' in bk and 'b101 BUTTON MODES' in bk and 'P2.P4[37] = function() P2.p4m = GetTime() end' in bk, '0. Book b101: code 37')
-check('local CV = "p68"' in ptc and 'holdMode = function(col)' in ptc, '0. PadTabCtl p68: holdMode')
+check('local CV = "p68"' in ptc and 'holdMode = function(col)' in ptc and 'local function pressModes(key)' in ptc, '0. PadTabCtl p68: holdMode, the chips by the D-pad')
 
 # ---------------------------------------------------------------- (1) the store
 L = world()
@@ -300,8 +305,98 @@ check(casts(u) == ['/cast Healing Wave'] and bars(u3) == [('GPLeft8', True), ('G
       '8. in a fight, LT + A (On release, double tap): the coded release = the second action; a plain one = the main', (u, u3))
 check(len(lst(F, 'VIOL')) == v0, '8. nothing blocked in the fight', lst(F, 'VIOL'))
 
+# ---------------------------------------------------------------- (10) the controller (the coordinator, 2026-12-07: "Make the new buttons
+# reachable with the D-pad, the same way as the rest of the room's controls"): Right past the grid's right edge = the chips (focus
+# "modes", mrow 1 the main, 2 the second action, 3 the time); Up / Down / Left / Right among them, Left off the row's left end back to
+# the grid; A steps the value (WC.padMap.holdModeStep); B back to the grid; refused in a fight; none without a hold
+C = world()
+C.execute(PM + '.putHold(1, 1, 8, "spell", 1); ' + PM + '.putHold(1, 2, 8, "spell", 2); advance(1)')
+C.execute('local ctl = WowCompanion._spellsBook.ctl; ctl.croom, ctl.ctrlTab, ctl.onTabs = true, true, true; WowCompanion.padTabCtl.enter()')
+
+
+def ctlc(W):
+    return (docs(W, 0, 'padtabctl') or [{}])[-1].get('c') or {}
+
+
+def press(W, key):
+    W.execute('WowCompanion.padTabCtl.press("%s"); NOW = NOW + 0.1' % key)
+    return ctlc(W)
+
+
+for _ in range(6):
+    if (ctlc(C).get('pos') or 0) == 8 and ctlc(C).get('focus') == 'buttons':
+        break
+    press(C, 'PADDRIGHT')
+c = ctlc(C)
+check(c.get('pos') == 8 and c.get('focus') == 'buttons', '10. the cursor on the bare A', c)
+c = press(C, 'PADDRIGHT')
+check(c.get('focus') == 'modes' and c.get('mrow') == 1 and c.get('pos') == 8, '10. Right past the grid: the chips, the main first', c)
+press(C, 'PAD1')
+check(a(C, 'HDB()["f8"].fm') == 'r', '10. A on the main: the Jump\'s On press -> On release', a(C, 'HDB()["f8"].fm'))
+c = press(C, 'PADDDOWN')
+check(c.get('focus') == 'modes' and c.get('mrow') == 2, '10. Down: the second action', c)
+press(C, 'PAD1')
+check(a(C, 'HDB()["f8"].dt') is True, '10. A: Hold -> Double tap')
+c = press(C, 'PADDRIGHT')
+check(c.get('mrow') == 3, '10. Right: the time', c)
+press(C, 'PAD1')
+check(a(C, 'HDB()["f8"].dw') == 350, '10. A on the time (a double tap): its window 300 -> 350 ms', a(C, 'HDB()["f8"].dw'))
+c = press(C, 'PADDLEFT')
+check(c.get('mrow') == 2, '10. Left: back to the second action', c)
+press(C, 'PAD1')
+check(a(C, 'HDB()["f8"].dt') is None, '10. A: Double tap -> Hold')
+press(C, 'PADDRIGHT')
+press(C, 'PAD1')
+check(a(C, 'HDB()["f8"].hn') == 4, '10. A on the time (a hold): Settings\' 3 looks -> 4 (0.6 s)', a(C, 'HDB()["f8"].hn'))
+c = press(C, 'PADDUP')
+check(c.get('mrow') == 1, '10. Up: the main', c)
+c = press(C, 'PADDLEFT')
+check(c.get('focus') == 'buttons' and c.get('pos') == 8, '10. Left off the main: back to the grid, the same button', c)
+press(C, 'PADDRIGHT')
+c = press(C, 'PAD2')
+check(c.get('focus') == 'buttons' and c.get('pos') == 8, '10. B in the chips: back to the grid (not the tabs)', c)
+# in a fight: refused, nothing changes
+press(C, 'PADDRIGHT')
+C.execute('fire("PLAYER_REGEN_DISABLED"); COMBAT = true; advance(0.2)')
+press(C, 'PAD1')
+check(a(C, 'HDB()["f8"].fm') == 'r', '10. A in a fight: refused (nothing changes)', a(C, 'HDB()["f8"].fm'))
+C.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); advance(1)')
+press(C, 'PAD2')
+# no hold on the place: no chips
+C.execute('HDB()["f8"] = nil; WowCompanion.padMap.emit(true); advance(1)')
+c = press(C, 'PADDRIGHT')
+check(c.get('focus') == 'buttons', '10. a place with no hold: Right stays on the grid', c)
+C.execute('WowCompanion.padTabCtl.leave(); advance(1)')
+
+# ---------------------------------------------------------------- (11) LT + RT: no double tap (the coordinator, 2026-12-07: "the
+# fallback is OK. For those buttons, grey out Double tap") - both triggers held, no trigger is free for the launcher's code
+C.execute('ACTIONINFO[44] = { "spell", 403 }')
+check(a(C, PM + '.putHold(1, 4, 8, "spell", 2)') is True, '11. LT + RT + A: a hold')
+r = pk(C, PM + '.holdMode(1, 4, 8, "normal", 4)')
+check(r[1] is False and r[2] == 'ltrt' and a(C, 'HDB()[44] and HDB()[44].dt') is None, '11. Double tap on LT + RT refused ("ltrt")', dict(r))
+check(a(C, '(' + PM + '.holdMode(1, 4, 8, "normal", 2))') is True, '11. its other settings still go (On press)')
+r = pk(C, PM + '.holdModeStep(1, 4, 8, "normal", 2)')
+check(r[1] is False and r[2] == 'ltrt', '11. ... and the step to Double tap (the controller\'s A)', dict(r))
+
+# ---------------------------------------------------------------- (12) THE TOP SCREEN'S RING (the coordinator, 2026-12-07: "The
+# top-screen hold ring follows each button's own hold time and hides for double-tap buttons"): WC.padMap.placeRing(pos, set) = the
+# place's double tap (no ring) and its own ring point; ActionBar's tick reads it at the press
+C.execute(PM + '.putHold(1, 1, 8, "spell", 1); ' + PM + '.holdMode(1, 1, 8, "normal", 4); ' + PM + '.holdMode(1, 2, 8, "normal", 8); '
+          + PM + '.holdMode(1, 2, 8, "normal", 3); advance(1); WowCompanion.padMapHold().tick(true)')
+r = pk(C, PM + '.placeRing(8, 1)')
+check(r[1] is True, '12. the bare A (a double tap): no ring', dict(r))
+r = pk(C, PM + '.placeRing(8, 2)')
+r5 = a(C, PM + '.ringSecsOf(5)')
+check(r[1] is False and abs((r[2] or 0) - r5) < 1e-9 and r5 > a(C, PM + '.holdSecs()'), '12. LT + A (its own 5 looks): its own ring point',
+      (dict(r), r5))
+r = pk(C, PM + '.placeRing(6, 1)')
+check(r[1] is False and abs((r[2] or 0) - a(C, PM + '.holdSecs()')) < 1e-9, '12. a place with nothing of its own: Settings\' point', dict(r))
+ab = open(os.path.join(HERE, '..', 'companion', 'app', 'src', 'main', 'assets', 'companion', 'addons', 'WowCompanion', 'ActionBar.lua'),
+          encoding='utf-8').read()
+check('V = "nbar47"' in ab and 'pm.placeRing' in ab and 'b.hdDbl' in ab, '12. ActionBar nbar47 reads it at the press (b.hdDbl: no ring)')
+
 # ---------------------------------------------------------------- (9) no trace
-for W, nm in ((L, 'the store'), (M, 'out of combat'), (F, 'in a fight')):
+for W, nm in ((L, 'the store'), (M, 'out of combat'), (F, 'in a fight'), (C, 'the controller')):
     check(not lst(W, 'SPY') and not lst(W, 'SNIPERR') and not lst(W, 'HANDLEERR') and not lst(W, 'ERRS'),
           '9. ' + nm + ': no SetBinding / SetCVar / macro write, no snippet / handle / event error', clean(W))
 

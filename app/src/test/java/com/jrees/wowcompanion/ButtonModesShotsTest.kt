@@ -71,6 +71,8 @@ class ButtonModesShotsTest {
                     ltA?.keys()?.forEach { k -> hb.put(k, ltA.get(k)) }
                     a.put(7, JSONObject().put("pos", 8).put("s", 20).put("kind", "spell").put("n", "Lightning Bolt").put("id", 403).put("i", 136048).put("h", hb))
                 }
+                4 -> a.put(7, JSONObject().put("pos", 8).put("s", 44).put("kind", "spell").put("n", "Lightning Bolt").put("id", 403).put("i", 136048)
+                    .put("h", h("Chain Lightning", 421, 136015)))
             }
             sets.put(JSONObject().put("set", set).put("slots", a))
         }
@@ -79,9 +81,9 @@ class ButtonModesShotsTest {
         return JSONObject().put("type", "padmap").put("v", "m226").put("m", m)
     }
 
-    private fun ctl(view: String, set: Int, pos: Int): PadMapModel.Ctl {
+    private fun ctl(view: String, set: Int, pos: Int, focus: String = "buttons", mrow: Int = 0): PadMapModel.Ctl {
         val top = PadMapModel.topOf(view)
-        val c = JSONObject().put("on", true).put("view", view).put("top", top).put("focus", "buttons").put("pos", pos)
+        val c = JSONObject().put("on", true).put("view", view).put("top", top).put("focus", focus).put("pos", pos).put("mrow", mrow)
             .put("tcur", PadMapModel.TABS.indexOf(top) + 1).put("set", set).put("shown", set).put("lay", "swap").put("cbpn", 0).put("cbps", 1)
         return PadMapModel.parseCtl(JSONObject().put("type", "padtabctl").put("v", "p68").put("c", c))!!
     }
@@ -117,10 +119,12 @@ class ButtonModesShotsTest {
     private fun touch(v: View, x: Float, y: Float) {
         t0 = SystemClock.uptimeMillis(); ev(v, MotionEvent.ACTION_DOWN, x, y); pause(40); ev(v, MotionEvent.ACTION_UP, x, y); pause(60)
     }
-    // the chips' row at 1240 x 960: x 780 .. 1184 (main 780-919, second 927-1066, time 1074-1184), y 514 .. 560
-    private val chipY = 537f
-    private val mainX = 849f
-    private val secondX = 996f
+    // the chips at 1240 x 960 (the names' column, x 892 ..): the main 892-1066 under the Press row (y 384 .. 418); the second action
+    // 892-1066 and the time 1074-1184 under the Hold row (one chip lower: y 540 .. 574)
+    private val mainY = 401f
+    private val chipY = 557f
+    private val mainX = 979f
+    private val secondX = 979f
     private val timeX = 1129f
 
     @Test fun theChips() {
@@ -144,7 +148,7 @@ class ButtonModesShotsTest {
     @Test fun aFingerOnAChipSendsCode37AndTheNextValue() {
         val v = room(); v.onPadTabCtl(ctl("normal", 2, 8))
         val before = shot(v, "bm8_before_taps")
-        touch(v, mainX, chipY)
+        touch(v, mainX, mainY)
         assertEquals("On release -> On press", listOf(PadMapModel.holdModeCells(ButtonModes.V_PRESS)), cells)
         touch(v, secondX, chipY)
         assertEquals("Hold -> Double tap", PadMapModel.holdModeCells(ButtonModes.V_DOUBLE), cells.last())
@@ -152,12 +156,12 @@ class ButtonModesShotsTest {
         assertEquals("the double tap's window 0.3 s -> 0.35 s", PadMapModel.holdModeCells(ButtonModes.V_WINDOW_0 + 4), cells.last())
         val after = shot(v, "bm9_after_taps_echo_press_double_035")
         var diff = 0
-        for (y in 512 until 562) for (x in 780 until 1184) if (before.getPixel(x, y) != after.getPixel(x, y)) diff++
+        for (y in 380 until 578) for (x in 892 until 1184) if (before.getPixel(x, y) != after.getPixel(x, y)) diff++
         assertTrue("the chips show the new values at once ($diff px)", diff > 200)
         // the bare A's main is on the press as before: its chip steps to On release
         cells.clear()
         v.onPadTabCtl(ctl("normal", 1, 8)); shot(v, "bm10_bare_a")
-        touch(v, mainX, chipY)
+        touch(v, mainX, mainY)
         assertEquals(listOf(PadMapModel.holdModeCells(ButtonModes.V_RELEASE)), cells)
         // a place with its own hold time steps from it (5 looks -> 6)
         cells.clear()
@@ -169,9 +173,39 @@ class ButtonModesShotsTest {
         assertTrue(cells.isEmpty())
     }
 
+    /** the coordinator, 2026-12-07 (the user): "Make the new buttons reachable with the D-pad" - the controller's cursor on a chip
+     *  (PadTabCtl p68: focus "modes", mrow) draws the room's gold box on it */
+    @Test fun theControllersCursorOnAChip() {
+        val v = room(JSONObject().put("dt", 1))
+        v.onPadTabCtl(ctl("normal", 2, 8)); val none = shot(v, "bm11_cursor_on_the_grid")
+        val boxes = (1..3).map { r -> v.onPadTabCtl(ctl("normal", 2, 8, "modes", r)); shot(v, "bm12_cursor_on_chip_$r") }
+        fun changed(a: Bitmap, b: Bitmap, y0: Int, y1: Int): Int {
+            var n = 0
+            for (y in y0 until y1) for (x in 880 until 1196) if (a.getPixel(x, y) != b.getPixel(x, y)) n++
+            return n
+        }
+        assertTrue("mrow 1: the box round the main (under Press)", changed(none, boxes[0], 372, 430) > 300 && changed(none, boxes[0], 530, 586) == 0)
+        assertTrue("mrow 2: round the second action", changed(none, boxes[1], 530, 586) > 300 && changed(none, boxes[1], 372, 430) == 0)
+        assertTrue("mrow 3: round the time", changed(none, boxes[2], 530, 586) > 200 && changed(boxes[1], boxes[2], 530, 586) > 200)
+    }
+
+    /** LT + RT (ZL + ZR): no double tap there (both triggers held: no code can go) - Double tap greyed with a short note */
+    @Test fun ltRtGreysDoubleTap() {
+        for (l in listOf("en", "es", "fr")) {
+            lang(l)
+            val v = room(); v.onPadTabCtl(ctl("normal", 4, 8)); shot(v, "bm13_ltrt_a_no_double_tap" + (if (l == "en") "" else "_$l"))
+        }
+        lang("en")
+        val v = room(); v.onPadTabCtl(ctl("normal", 4, 8))
+        touch(v, secondX, chipY)
+        assertTrue("the greyed chip sends nothing", cells.isEmpty())
+        touch(v, mainX, mainY)
+        assertEquals("its main still steps", listOf(PadMapModel.holdModeCells(ButtonModes.V_PRESS)), cells)
+    }
+
     @Test fun inAFightNothingIsSent() {
         val v = room(combat = true); v.onPadTabCtl(ctl("normal", 2, 8))
-        touch(v, mainX, chipY); touch(v, timeX, chipY)
+        touch(v, mainX, mainY); touch(v, timeX, chipY)
         assertTrue("not while in combat", cells.isEmpty())
     }
 }

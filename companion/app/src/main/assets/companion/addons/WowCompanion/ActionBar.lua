@@ -2,6 +2,10 @@
 -- nbar1 (issue #195 "Adaptative layout for action bars port to main screen", the user 2026-11-12: a "Nintendo" choice next to On / Off /
 -- Dynamic for the top screen's action bar, DS Forever's Nintendo-layout bar REPLACING the stock one in the same spot, the live layer
 -- only, cooldown + charge sweeps by the duration-object route with a dim fallback): WC.nbar / WC.nbarSet, at "THE NINTENDO BAR" below.
+-- nbar47 THE RING FOLLOWS EACH BUTTON (feat/button-modes, PadMap m226; the coordinator, 2026-12-07: "The top-screen hold ring
+-- follows each button's own hold time and hides for double-tap buttons"): at a press the hold ring takes the place's own ring point
+-- (WC.padMap.placeRing: its own hold looks, else the clock's as before) and draws nothing for a double tap's place (b.hdDbl); nothing
+-- else changes, nothing new is written.
 -- nbar46 THE DS TOOLBAR UNDER A LOOT WINDOW (fix/loot-dpad-bar; the user on test 1603, 2026-12-06: "When looting the dpad shows the
 -- default buttons under the toolbar which should basically never show at all when ds toolbar is on"): a loot window (any game window)
 -- makes PadMap's router step aside for it (dpadState on false, aside = the window), so the bare D-pad fell back to the game's slots 1-4.
@@ -2971,7 +2975,7 @@ end
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar46", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar47", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -3583,7 +3587,7 @@ function NB.holdCharge(b, now, sure)
     -- (nbar22, the 1531 audit: only on the layer the press took - the router keeps that layer's press, its release runs that hold)
     -- nbar33: or a press that came after the takeover started (the same button held again: its ring, as Home's)
     local again = b.hto and not b.hto.opt and b.hdAt and b.hdAt > b.hto.t
-    if b.hold and (not b.hto or b.hto.opt or again) and kept and t >= NB.HOLD_DELAY and hb:IsShown() and (b.hdSet == nil or b.hdSet == (NB.set or 1)) then
+    if b.hold and not b.hdDbl and (not b.hto or b.hto.opt or again) and kept and t >= NB.HOLD_DELAY and hb:IsShown() and (b.hdSet == nil or b.hdSet == (NB.set or 1)) then
         if b.hdReady or (t >= sure and not b.hdGame) then charged, frac = true, 1
         else frac = math.max(0, math.min(b.hdGame and NB.HOLD_GAME_MAX or 1, (t - NB.HOLD_DELAY) / math.max(0.01, sure - NB.HOLD_DELAY))) end
     end
@@ -3631,6 +3635,13 @@ function NB.holdTick(held)
             if down and not b.hdDown then
                 b.hdAt = now - NB.POLL_S * 0.5; b.hdSet = NB.set or 1; b.hdSure = sure; b.hdReady = nil; b.hdGame = nil
                 if b.hto and b.hto.opt and not b.hto.fail then b.hto.fail = now end      -- nbar30: a fill's look not cast: out
+                -- nbar47: the place's own ring point, or no ring at all for a double tap (PadMap m226's placeRing; frozen at the press)
+                b.hdDbl = nil
+                if type(pm) == "table" and type(pm.placeRing) == "function" then
+                    local okR, dbl, secs = pcall(pm.placeRing, b.p or p, NB.set or 1)
+                    if okR and dbl == true then b.hdDbl = true
+                    elseif okR and type(secs) == "number" then b.hdSure = secs end
+                end
             end
             -- nbar30: the clock's real phase (PadMap m206): full no earlier than the need-th look's first chance, at once on that look
             if down and b.hdAt and type(pm) == "table" and type(pm.holdLookAt) == "function" then
