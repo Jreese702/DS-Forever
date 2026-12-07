@@ -211,6 +211,8 @@ class HomeView(
         ThemeLive.bg(this, Tok.INK)
         setWillNotDraw(false)
         for ((_, v) in views) { addView(v); v.visibility = View.GONE }
+        for (st in strips) st.onEdit = { a -> castEdit(st, a) }            // cb20: the bar's own edits (+ and hold to move)
+        castStrip.sibling = { castStrip2.takeIf { castStrip.splitHalf != 0 } }; castStrip2.sibling = { castStrip.takeIf { it.splitHalf != 0 } }
         addView(partyMenu); partyMenu.visibility = View.GONE; partyMenu.translationZ = PARTY_MENU_Z
         addView(targetMenu); targetMenu.visibility = View.GONE; targetMenu.translationZ = PARTY_MENU_Z
         addView(breathBar)                                               // hub81: drawn by dispatchDraw over the page's paint (not as a child)
@@ -2677,6 +2679,54 @@ class HomeView(
         val sent = pad != null && TapBridge.tap(context, pad, cell.first, cell.second) { }
         Log.i(TAG, "cast bar: slot ${i + 1} -> ${cell.first} ${cell.second} ${if (sent) "tapped" else "not sent"}")
     }
+
+    /** cb20 THE BAR'S OWN EDITS (CastBarArrange): a + tap = the Controller room's chooser on that slot (the host: [onCastAdd]); a
+     *  lifted slot's drop = the add-on's move / clear (Book b100's fourth-page code); in a fight only the short hint */
+    var onCastAdd: ((Int) -> Unit)? = null
+    private fun castEdit(from: CastStripView, a: CastBarArrange.Act) {
+        when (a) {
+            is CastBarArrange.Act.Add -> { Log.i(TAG, "cast bar: + on slot ${a.i + 1} - the chooser"); onCastAdd?.invoke(a.i) }
+            CastBarArrange.Act.Fight -> castHint(from, CastBarArrange.FIGHT_HINT)
+            is CastBarArrange.Act.Move, is CastBarArrange.Act.Remove -> {
+                val cells = CastBarArrange.cells(a) ?: return
+                val sent = pad != null && TapBridge.taps(context, pad, cells) { }
+                Log.i(TAG, "cast bar: $a ${if (sent) "tapped" else "not sent"}")
+            }
+            else -> {}
+        }
+    }
+    /** cb20: the short hint over the bar that asked ([CastBarArrange.HINT_MS]); the strip itself writes no words */
+    private var hintText: String? = null
+    private var hintAt = 0L
+    private var hintOver: CastStripView? = null
+    fun castHint(over: CastStripView?, words: String) {
+        hintText = words; hintAt = SystemClock.uptimeMillis(); hintOver = over
+        invalidate()
+    }
+    /** cb20: the hint's pill, centred over the bar's top edge (the toast's look), fading in and out */
+    private fun drawCastHint(c: Canvas) {
+        val words = hintText ?: return
+        val a = CastBarArrange.hintAlpha(SystemClock.uptimeMillis() - hintAt)
+        if (a <= 0f) { hintText = null; hintOver = null; return }
+        val text = Tr.t(words)
+        pToast.textSize = 26f; UiKit.asBody(pToast); pToast.color = Theme.text; pToast.alpha = (255 * a).toInt()
+        val h = 50f
+        val tw = pToast.measureText(text)
+        val me = IntArray(2); getLocationOnScreen(me)
+        val st = hintOver?.takeIf { it.isShown }
+        val o = IntArray(2); st?.getLocationOnScreen(o)
+        val cx = if (st != null) o[0] - me[0] + st.width / 2f else width / 2f
+        val bottom = if (st != null) o[1] - me[1] - 6f else height - 120f
+        val l = (cx - tw / 2f - 24f).coerceIn(UiKit.MODULE_GAP, maxOf(UiKit.MODULE_GAP, width - UiKit.MODULE_GAP - tw - 48f))
+        val box = RectF(l, maxOf(0f, bottom - h), l + tw + 48f, maxOf(h, bottom))
+        pToastEdge.color = Theme.gold; pToastEdge.alpha = (255 * a).toInt()
+        pHintFill.color = Theme.ink; pHintFill.alpha = (235 * a).toInt()
+        c.drawRoundRect(box, h / 2f, h / 2f, pHintFill)
+        c.drawRoundRect(box, h / 2f, h / 2f, pToastEdge)
+        c.drawText(text, box.left + 24f, box.centerY() - (pToast.ascent() + pToast.descent()) / 2f, pToast)
+        postInvalidateOnAnimation()
+    }
+    private val pHintFill = Paint(Paint.ANTI_ALIAS_FLAG)
 
     /** every `castbar` document (the host keeps [CastStripModel.Live]): the slots, and the page again when the strip comes or goes */
     fun onCastBar(b: CastStripModel.Bar) {
@@ -5473,6 +5523,7 @@ class HomeView(
         if (pauseSave >= 0) c.restoreToCount(pauseSave)
         drawToast(c)                                                      // the D-pad toast over the clock block's chips (final_05)
         drawPadNote(c)                                                    // PadLayerNote: a WoW bar setting on LT / RT, once
+        drawCastHint(c)                                                   // cb20: the cast bar's "Not in a fight"
     }
 
     // ================================================================ the bars: a tap opens them full screen

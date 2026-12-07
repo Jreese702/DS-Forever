@@ -149,7 +149,7 @@ class ControllerView(
         val pre = CastStripModel.ctlSettingCells(cbOn) + CastStripModel.showCells(show) + CastStripModel.partyShowCells(pshow)
         // the try prompt's Yes: WoW Defaults > Tap to cast, slot 1, after the open (the room's own open route: B goes back as from any tab)
         val toCb = col != null && castBarWanted && cbTabOn()
-        val after = if (toCb) viewCells(castBarView) + (PadMapModel.ROW to PadMapModel.colPos(1)) else emptyList()
+        val after = if (toCb) viewCells(castBarView) + (PadMapModel.ROW to PadMapModel.colPos(castBarSlot)) else emptyList()
         val cells = if (col != null) pre + ("spells" to col) + after
                     else (if (page.needsLayout()) listOf(page.layoutCell()) else emptyList()) + (PadMapModel.ROW to PadMapModel.COL_OPENED)
         val sent = onPadCells(cells)
@@ -157,6 +157,8 @@ class ControllerView(
         if (sent && col != null) castBarWanted = false                    // once: this open (on the tab when it shows)
         if (sent && col != null) { lastCbsn = null; lastCbon = null; lastCbpn = null }       // p56: the counts start again
         if (sent && col != null) page.showTabLocal(if (toCb) castBarView else PadMapModel.TABS[0])      // p17: it opens on WoW Defaults, shown at the tap
+        if (sent && toCb && castBarChooser) page.chooserOnEcho(castBarView, castBarSlot)              // cb20: Home's + : its chooser at once
+        if (sent && col != null) { castBarSlot = 1; castBarChooser = false }
         Log.i(TAG, "controller room enter: ${cells.last()} ${if (sent) "tapped" else "not sent"}")
         page.setActive(isShown)
         return sent
@@ -178,9 +180,14 @@ class ControllerView(
      *  open lands on - "castbar" (WoW Defaults > Tap to cast: the try prompt's Yes, the Out of combat tab's Edit slots), "cbfight" (In
      *  combat's bar) or "pbar" (Party mode's, only while Party mode is allowed: else the first) */
     private var castBarView = "castbar"
-    fun openOnCastBar(view: String = "castbar") {
+    /** cb20 (the user, 2026-12-06: "Tap an empty slot's +"): the slot that open lands on (1-8; the try prompt's 1) and whether the
+     *  chooser opens on it at once (Home's + tap: [PadTabPage.chooserOnEcho]) */
+    private var castBarSlot = 1
+    private var castBarChooser = false
+    fun openOnCastBar(view: String = "castbar", slot: Int = 1, chooser: Boolean = false) {
         castBarWanted = true
         castBarView = view.takeIf { it == "cbfight" || (it == "pbar" && GameUi.partyModeOn()) } ?: "castbar"
+        castBarSlot = slot.coerceIn(1, CastStripModel.SLOTS); castBarChooser = chooser
     }
     /** the Yes's open is still owed (tests) */
     val castBarOwed: Boolean get() = castBarWanted
