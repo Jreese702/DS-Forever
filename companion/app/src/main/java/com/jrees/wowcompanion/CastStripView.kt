@@ -560,6 +560,22 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
         while (sampleT.size > 2 && t - sampleT[0] > 2 * CastStripModel.VELOCITY_MS) { sampleT.removeAt(0); sampleX.removeAt(0) }
     }
 
+    /**
+     * HOLD TO EDIT HOME (the user, 2026-12-06: "What about the long hold for moving any widget?"): a finger held at ([x], [y]) in this
+     * view's px is the BAR's own - a slot that shows something set (its hold to move when it can be lifted, else its cast at the release;
+     * the user's pick: hold to move a skill stays the bar's). False = Home's hold (Edit Home with the bar lifted): an empty slot's +, the
+     * frame, a gap, the page tab - and nothing at all while the strip takes no finger (the touch is what lies under it then)
+     */
+    fun holdIsOwn(x: Float, y: Float): Boolean {
+        if (gridOn && pageTab > 0f && y < pageTab) return false
+        val w = width.toFloat(); val h = height.toFloat()
+        val i = if (gridOn) CastStripModel.gridAt(splitHalf, x, y - pageTab, w, h - pageTab) else CastStripModel.slotAt(side, x, y, w, h, scroll)
+        if (i < 0) return false
+        if (CastBarArrange.liftable(bar, i, fightNow, partyNow)) return true
+        val s = CastStripModel.shownSlot(bar, i, fightNow, partyNow) ?: return false
+        return s.filled || s.queued
+    }
+
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         // hidden in a fight or sliding (cb7): no touch at all (the finger goes to what is under the bar)
         if (!fightGate.takesTouch()) return false
