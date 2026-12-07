@@ -702,6 +702,34 @@ for win in ("GroupLootFrame1", "StaticPopup1", "StaticPopup4", "ReadyCheckFrame"
           (W4.eval('PADA("wc-party")'), pd and pd[-1]['p'], keys(W4)))
     W4.execute(('HOLDER = nil' if holder else '%s = nil' % name) + '; GamepadMode = nil; NOW = NOW + 2; tick(0.1); advance(0.6)')
     check(W4.eval('PADA("wc-party")') is True and keys(W4) == want, "m132: %s closed: Party mode live again, all 8 keys + Select" % win, keys(W4))
+# m225 PODS PAUSE PARTY MODE (the user's pick 2026-12-07, "Show where uncovered": "while a pod is open Party mode pauses (not ends)"):
+# in single screen mode a pod room's capture (Quests "pad:quests", the Map "pad:map" / "map", Bags "bags") only SUSPENDS Party mode, as a
+# prompt does; two screens: the same holder still ends it (a room)
+check('PM.POD_HOLDERS = { ["pad:quests"] = true, ["pad:map"] = true, map = true, bags = true }' in SRC["padmap"]
+      and 'not PM.podHolds(h)' in SRC["padmap"], "m225: the pod holders, and takerNow skips them in single screen mode")
+W4.execute('WowCompanion.padMap.singleSet(true)')
+check(W4.eval('WowCompanion.padMap.single()') is True, "m225: single screen mode on (the app's switch)")
+for holder in ("pad:quests", "pad:map", "map", "bags"):
+    W4.execute('if not PADA("wc-party") then tapKey("PADBACK"); advance(0.3) end')
+    W4.execute('WowCompanion.padMap.singleSet(true)')
+    n0 = nsent(W4)
+    W4.execute('HOLDER = "%s"; NOW = NOW + 2; tick(0.1); advance(0.6)' % holder)
+    pd = docs(W4, n0, 'party')
+    check(W4.eval('PADA("wc-party")') is True and pd and pd[-1]['p']['on'] is True and pd[-1]['p'].get('aside')
+          and not any(v.startswith("CLICK WowCompanion") for v in keys(W4).values()),
+          "m225: single screen mode, the %s pod holds: PAUSED (router aside, nothing of ours bound), Party mode stays on" % holder,
+          (W4.eval('PADA("wc-party")'), pd and pd[-1]['p']))
+    W4.execute('HOLDER = nil; WowCompanion.padMap.singleSet(true); NOW = NOW + 2; tick(0.1); advance(0.6)')
+    check(W4.eval('PADA("wc-party")') is True and keys(W4) == want, "m225: ... the %s pod lets go: Party mode live again, all 8 keys + Select" % holder,
+          keys(W4))
+W4.execute('WowCompanion.padMap.singleSet(false)')
+W4.execute('if not PADA("wc-party") then tapKey("PADBACK"); advance(0.3) end')
+n0 = nsent(W4)
+W4.execute('HOLDER = "pad:quests"; NOW = NOW + 2; tick(0.1); advance(0.6)')
+pd = docs(W4, n0, 'party')
+check(party_on_all(W4) == [None] * 9 and pd and pd[-1]['p']['on'] is False,
+      "m225: two screens: the Quests room's holder still ENDS Party mode (unchanged)", (party_on_all(W4), pd and pd[-1]['p']))
+W4.execute('HOLDER = nil; NOW = NOW + 2; tick(0.1)')
 W4.execute('tapKey("PADBACK"); advance(0.3)')
 # IN A FIGHT (m132, the user, a healer: "Party mode needs to be usable in combat for healers. Locking it is retarded"): NOTHING turns it
 # off. (a) party col 11 (a secure click: the bottom tab's off) still ends it at once, with no lockdown breach

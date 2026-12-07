@@ -68,7 +68,7 @@ def sent_cc(L, n0):
 
 
 # ------------------------------------------------------------------------------------------------ 0 the tags
-check('local PV = "m224"' in SRC["padmap"] and "m190 THE SWING WITH OUR TOP CAST BAR" in SRC["padmap"]
+check('local PV = "m225"' in SRC["padmap"] and "m190 THE SWING WITH OUR TOP CAST BAR" in SRC["padmap"]
       and "m187 THE CAST BAR IN A TOP-SCREEN FIGHT" in SRC["padmap"]
       and "m179 THE COMBAT BAR ON THE TOP SCREEN" in SRC["padmap"], "0. PadMap m190 (m187's and m179's notes kept)")
 check('local BV = "b99"' in SRC["book"] and "b77 THE CAST BAR IN A TOP-SCREEN FIGHT" in SRC["book"]
@@ -187,7 +187,7 @@ clean(W3, "3")
 from wowstub import ADDONS, boot_world      # noqa: E402
 
 HUB = open(os.path.join(ADDONS, "WowCompanionHub", "Hub.lua"), encoding="utf-8").read()
-check(re.search(r'local HV = "hub95"', HUB) is not None and "hub78 THE GAME'S CAST BAR STAYS AS THE PLAYER SET IT" in HUB
+check(re.search(r'local HV = "hub96"', HUB) is not None and "hub78 THE GAME'S CAST BAR STAYS AS THE PLAYER SET IT" in HUB
       and "hub76 THE GAME'S CAST BAR BACK FOR A TOP-SCREEN FIGHT" in HUB and "hub75 THE GAME'S LATENCY" in HUB,
       "2. Hub hub78 and its note (hub76's / hub75's kept)")
 

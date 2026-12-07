@@ -2126,7 +2126,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         flushBLeave(entering = r)
         // PARTY MODE (1.1, 4.2): Home shown again re-asks the add-on's documents; leaving Home turns Party mode off only by the switch
         if (r == Room.HOME && room != Room.HOME) { partyAsk(PartyModel.Ask.HOME_SHOWN); homeView.partyHomeOpened() }
-        if (r != Room.HOME && room == Room.HOME) partyLeaveHome("room $r")
+        // m225 (the user's pick 2026-12-07, "Show where uncovered"): a pod room over the game only PAUSES Party mode (no `off`; PadMap
+        // steps its router aside while the pod holds and binds it again after)
+        if (r != Room.HOME && room == Room.HOME) { if (podDocks(r)) partyPauseForPod(r) else partyLeaveHome("room $r") }
         if (r == Room.HOME) ui.postDelayed({ newSpellAsk() }, 800L)          // f-new-spell-prompt: back Home, the next one
         // the pause menu never stays over a room change (a whisper's jump, a game window); its own picks run after it has folded
         if (::pauseView.isInitialized && pauseView.isOpen) pauseView.shut()
@@ -2510,6 +2512,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
 
     private fun partyRedraw() {
         homeView.partyChanged()
+        partyFramesNow()                                                  // the overlay's pick ring / paused look at once
         // EDIT TABS: Party mode on / off changes which tab the next fight lays - the add-on's Top screen / Cast bar flags follow it - and
         // the page Home lays out of fights: the D-pad's sides follow it ("Follow the layout on screen"; out of fights only: mirrorCheck)
         val ft = homeView.fightTab()
@@ -2571,12 +2574,21 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
      */
     /** the capture's holder (a current interact document): a taker while Party mode is on -> off (PartyModel.State.takerSeen) */
     private fun partyTaker(holder: String) {
+        // m225: a pod room's holder in single screen mode only pauses Party mode (PadMap's PM.POD_HOLDERS): never the off tap
+        if (podDocks(room) && holder in PartyOverlay.POD_HOLDERS) return
         // m132: in a fight a holder only suspends Party mode (never the off tap: the user, a healer, "usable in combat")
         if (!PartyModel.live.takerSeen(holder, SystemClock.uptimeMillis(), homeView.fightShown())) return
         if (homeView.partyMenu.isOpen) homeView.partyMenu.close()
         if (partyWheelOpen()) targetRadial.close("Party mode left")
         val sent = PartyTaps.off(PartyModel.live.cfg)?.let { TapBridge.taps(this, questsPad, it) { w -> Log.i("WCHOME", "party: off not sent: $w") } } == true
         Log.i("WCHOME", "party: $holder took the controller: off ${if (sent) "tapped" else "not sent"}")
+    }
+
+    /** a pod room opened from Home (single screen mode): Home's party menu and wheel close, Party mode itself stays on (paused) */
+    private fun partyPauseForPod(r: Room) {
+        if (homeView.partyMenu.isOpen) homeView.partyMenu.close()
+        if (partyWheelOpen()) targetRadial.close("Party mode paused")
+        if (PartyModel.live.party?.on == true) Log.i("WCHOME", "party: paused under the $r pod (no off)")
     }
 
     private fun partyLeaveHome(why: String) {
@@ -2959,6 +2971,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     // map module, Down the bar): each opens its panel over the game, and the docks give Home's views back first.
 
     private var docks: SingleDocks? = null
+    /** the party overlay's row windows (PartyOverlay): over the add-on's own party rows while Party mode is on */
+    private var partyFrames: SinglePartyFrames? = null
+    /** the pod the overlay was last laid under (its fade's timing: SinglePod.fadeMs) */
+    private var partyFramesPod: Room? = null
     /** the look applied last (the docks follow it) */
     private var playLook: SingleLook.Look? = null
     private val PLAY_TICK_MS = 100L
@@ -3002,6 +3018,11 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             d.sheetView.paint = { c, kind, w, h -> sheetPaint(c, kind, w, h) }
             // Q3 "A": the chat sheet's Type button by touch
             d.sheetView.onTap = { kind, x, y -> if (kind == "chat" && chatTypeBox.contains(x, y)) { chatType("the Type button"); true } else false }
+        }
+        // THE PARTY OVERLAY (PartyOverlay; the user's picks 2026-12-07): a row's tap / hold = Home's own party plate handlers
+        partyFrames = SinglePartyFrames(this, s).also { pf ->
+            pf.onTap = { i -> homeView.onPartyCell?.invoke(i) }
+            pf.onLong = { i -> homeView.onPartyLong?.invoke(i) }
         }
         // B shuts the corner's bar (its press through Home's guest "home" while it holds, else Home's own B watch)
         homeView.onDockCastClose = {
@@ -3064,6 +3085,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             castSet(false, "the play docks stepped back"); rowAsk = null
             rowReclaim()
             homeView.reclaimFromDocks(keepCast = true)
+            partyFramesSync(false, null)
             return
         }
         if (!play) {
@@ -3074,6 +3096,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             castSet(false, "the play docks went"); rowAsk = null         // the corner buttons' asks end with the play docks
             rowReclaim()
             homeView.reclaimFromDocks()
+            partyFramesSync(false, null)
             return
         }
         // a fresh host starts here with Home never laid (its rooms column GONE from the first look): laid once at the panel's place
@@ -3089,6 +3112,21 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         d.unstep()
         playStep(animate = was)
         ui.removeCallbacks(playTick); ui.postDelayed(playTick, PLAY_TICK_MS)
+    }
+
+    /** the party overlay again as it stands (a party / LB word, the add-on's layout): the docks' own state, no re-lay of the docks */
+    private fun partyFramesNow() {
+        val d = docks ?: return
+        if (partyFrames == null) return
+        partyFramesSync(d.up && playLook?.docks == true, partyFramesPod)
+    }
+
+    /** the party overlay laid: [docksUp] = the play docks stand, [pod] = the pod room over them (its covered rows fade with its timing) */
+    private fun partyFramesSync(docksUp: Boolean, pod: Room?) {
+        val pf = partyFrames ?: return
+        val ms = SinglePod.fadeMs(partyFramesPod, pod, null, out = pod != null)
+        partyFramesPod = if (docksUp) pod else null
+        pf.sync(docksUp, PartyOverlay.Live.geo, PartyModel.live.party, pod, ms)
     }
 
     /** a room that keeps the play docks round its pod (single screen mode's vision only; two screens never: [single] null) */
@@ -3126,10 +3164,14 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // a pod's sheet (the chat sheet, the map sheet) and a pod room are FULL for their dim only: the docks they do not cover stay live
         // (SinglePod, G4)
         val pod = if (l?.root == SingleLook.Root.ROOM && podDocks(room)) room else null
-        val hide = SinglePlayLayout.hidden(l?.strip, l?.frame == SingleLook.Frame.FULL && !SinglePod.sheetIsPod(l?.sheet) && pod == null,
+        val hide0 = SinglePlayLayout.hidden(l?.strip, l?.frame == SingleLook.Frame.FULL && !SinglePod.sheetIsPod(l?.sheet) && pod == null,
             laid.chat, laid.map, laid.quest)
+        // THE PARTY OVERLAY (PartyOverlay): while it stands over the add-on's own rows, Home's party dock gives way
+        val pfOn = PartyOverlay.active(PartyOverlay.Live.geo, PartyModel.live.party)
+        val hide = if (pfOn) hide0 + SinglePlayLayout.Piece.PARTY else hide0
         val before = d.plan?.arr
         d.arrange(p, animate && before != null, hide, sheet = l?.sheet, pod = pod)
+        partyFramesSync(true, pod)
         podQuestSync(pod)
         if (before != null && before != p.arr) Log.i("WCHOME", "one screen: the docks ${if (p.arr == SinglePlayLayout.Arr.IN) "into the fight" else "out of the fight"} " +
             "(chat ${p.chatLines} lines${if (p.party != null) ", the party list" else ""})")
@@ -5157,7 +5199,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 }
             }
             // PadMap m104: which LB button targets whom, from the game's own bindings (the LB picture)
-            "lbmap" -> LbMap.update(msg)
+            "lbmap" -> { LbMap.update(msg); ui.post { partyFramesNow() } }
             "pmenu" -> if (current) {
                 when (msg.optString("src")) {
                     "party" -> if (partyWheelOpen()) targetRadial.fill(msg) else homeView.partyMenu.onDoc(msg)
@@ -5562,6 +5604,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             // hub93 (feat/city-cpu, test builds): the game's own add-on profiler every 10 s -> one "addon cost" line in mem.txt per 30 s
             "acost" -> if (current) runCatching { AddonCost.onDoc(msg) }
             "mirror" -> if (current) MirrorTimers.Live.onDoc(msg)          // hub81: the breath bar (Home's layer, the edges, single mode's windows)
+            // hub96: the party rows' layout under the HUD (single screen mode's party overlay; layout only, never a value)
+            "pfgeo" -> if (current) { PartyOverlay.Live.onDoc(msg); ui.post { partyFramesNow(); if (docks?.up == true) playStep(animate = true) } }
             "dialogack" -> dialogView.ack(msg, current)
             // b-release-spirit: the dialogs' tap row could not be had (the tap pad has no row left): every dialog button would tap nothing
             "dialogpad" -> if (current) android.util.Log.w("WCDLG", "the dialogs have NO tap row: ${msg.optString("why")} (rows ${msg.optInt("rows", -1)})")
