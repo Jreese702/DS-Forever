@@ -43,6 +43,9 @@ object GeneralTiles {
     /** #477: the Voice typing band's second line, the Voice language stepper (previous / next in [VoiceLanguage.ORDER]) */
     const val VOICE_LANG = "voicelang"
     val VOICE_LANG_STEPS = listOf("<", ">")
+    /** feat/text-input: the Voice typing band's typing lines, the suggestion strip and Autocorrect (On / Off each) */
+    const val SUGGEST = "suggest"
+    const val AUTOCORRECT = "autocorrect"
     /** #477: the band's status while the Voice language needs the multilingual model and only English is on disk */
     const val NEEDS_MULTI = "Download Other languages in Add-ons"
 
@@ -313,7 +316,11 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
         GeneralTiles.VOICE -> listOfNotNull(BandLine("voice", null, Voice.Mode.values().map { it.label }, Settings.voiceTyping.ordinal),
             // #477: the Voice language (Same as the app, Auto-detect, Whisper's languages): a stepper, while voice typing is on
             if (Settings.voiceTyping != Voice.Mode.OFF) BandLine(GeneralTiles.VOICE_LANG, "Voice language", GeneralTiles.VOICE_LANG_STEPS, -1,
-                value = VoiceLanguage.label(Settings.voiceLanguage, Tr.lang()), stepper = true) else null)
+                value = VoiceLanguage.label(Settings.voiceLanguage, Tr.lang()), stepper = true) else null,
+            // feat/text-input (the user 2026-12-07: "auto correct and suggestions as typing options"): our keyboard's typing options,
+            // with the other typing setting (they apply whatever Voice typing is)
+            BandLine(GeneralTiles.SUGGEST, "Suggestions", listOf("On", "Off"), if (Settings.typingSuggestions) 0 else 1),
+            BandLine(GeneralTiles.AUTOCORRECT, "Autocorrect", listOf("On", "Off"), if (Settings.autocorrect) 0 else 1))
         else -> emptyList()
     }
 
@@ -511,6 +518,14 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
             line.key == "voice" -> {
                 Settings.voiceTyping = Voice.Mode.values()[k]
                 DiagLog.event("voice", "Voice typing set ${Settings.voiceTyping.key}")
+            }
+            line.key == GeneralTiles.SUGGEST -> {
+                Settings.typingSuggestions = k == 0
+                DiagLog.event("app", "Suggestions set ${if (k == 0) "on" else "off"}")
+            }
+            line.key == GeneralTiles.AUTOCORRECT -> {
+                Settings.autocorrect = k == 0
+                DiagLog.event("app", "Autocorrect set ${if (k == 0) "on" else "off"}")
             }
             line.key == GeneralTiles.VOICE_LANG -> {
                 Settings.voiceLanguage = VoiceLanguage.step(Settings.voiceLanguage, if (k == 0) -1 else 1)

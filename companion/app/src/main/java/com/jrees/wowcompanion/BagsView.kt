@@ -171,6 +171,10 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         kb.onText = { t -> search.setText(t); search.setSelection(t.length) }
         kb.onSend = { closeKeyboard(true) }
         kb.onClose = { closeKeyboard(true) }
+        // feat/text-input: a finger on the box places the caret; the strip's best picks are the bags' own item names
+        kb.bindEdit(search)
+        kb.phrases = { state.items.values.map { it.optString("name") }.filter { it.isNotBlank() }.distinct() }
+        kb.spaceAfterPick = false
         addView(head, lp(ViewGroup.LayoutParams.MATCH_PARENT, 92))
         addView(rule(Theme.bronze, c), lp(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
@@ -1822,7 +1826,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         kbOpen = true
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
             ?.hideSoftInputFromWindow(search.windowToken, 0)
-        kb.open(); kb.visibility = View.VISIBLE
+        kb.open(selectAll = true); kb.visibility = View.VISIBLE       // feat/text-input: opened again, its words selected
     }
     /** [tell] = the player closed it here: the add-on goes back to its own presses (else it already has, or the room was left) */
     private fun closeKeyboard(tell: Boolean) {

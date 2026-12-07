@@ -244,12 +244,21 @@ class GeneralTilesRoomTest {
         val r = room()
         val look = part(r, SettingsTabs.Group.LOOK)
         tap(r, look, look.tileBox(GeneralTiles.VOICE)!!)
-        // the mode's three, then #477's Voice language stepper (previous / next) while voice typing is on
-        assertEquals(listOf(3, 2), look.bandButtons().map { it.size })
+        // the mode's three, then #477's Voice language stepper (previous / next) while voice typing is on; feat/text-input's
+        // Suggestions and Autocorrect (On / Off) always
+        assertEquals(listOf(3, 2, 2, 2), look.bandButtons().map { it.size })
         val line = look.bandButtons()[0]
         tap(r, look, line[1]); assertEquals(Voice.Mode.ONLINE, Settings.voiceTyping)
         tap(r, look, look.bandButtons()[0][2]); assertEquals(Voice.Mode.OFF, Settings.voiceTyping)
-        assertEquals("Off: no language line (no dead stop)", listOf(3), look.bandButtons().map { it.size })
+        assertEquals("Off: no language line (no dead stop)", listOf(3, 2, 2), look.bandButtons().map { it.size })
+        // feat/text-input: the strip and autocorrect saved from their own lines
+        val sugg = Settings.typingSuggestions; val auto = Settings.autocorrect
+        try {
+            tap(r, look, look.bandButtons()[1][1]); assertFalse(Settings.typingSuggestions)
+            tap(r, look, look.bandButtons()[1][0]); assertTrue(Settings.typingSuggestions)
+            tap(r, look, look.bandButtons()[2][0]); assertTrue(Settings.autocorrect)
+            tap(r, look, look.bandButtons()[2][1]); assertFalse(Settings.autocorrect)
+        } finally { Settings.typingSuggestions = sugg; Settings.autocorrect = auto }
         tap(r, look, look.bandButtons()[0][0]); assertEquals(Voice.Mode.DEVICE, Settings.voiceTyping)
         // #477: Same as the app by default; next = Auto-detect, next again = English ... previous goes back; every button a stop
         Settings.voiceLanguage = VoiceLanguage.SAME

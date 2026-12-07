@@ -491,8 +491,14 @@ class TargetRadialView(
         val box = RectF(width / 2f - w / 2f, bottom - 230f, width / 2f + w / 2f, bottom)
         val inn = UiKit.dialog(c, box)
         c.drawText(Tr.t("Rename $name"), inn.centerX(), inn.top + 50f, UiKit.bodyPaint(34f, Theme.gold).apply { textAlign = Paint.Align.CENTER })
-        val caret = if ((SystemClock.uptimeMillis() / 500L) % 2L == 0L) "|" else " "
-        c.drawText(renameText + caret, inn.centerX(), inn.top + 112f, UiKit.bodyPaint(34f, Color.WHITE, shadow = false).apply { textAlign = Paint.Align.CENTER })
+        // the name centred, the caret where the keys go; feat/text-input: a finger on the name places the caret
+        val np = UiKit.bodyPaint(34f, Color.WHITE, shadow = false)
+        val nw = minOf(np.measureText(renameText), inn.width() - 40f)
+        val nx = inn.centerX() - nw / 2f
+        val k = kb
+        if (k != null) k.drawField(c, "name", renameText, nx, inn.top + 112f, np, inn.width() - 40f,
+            RectF(inn.left, inn.top + 70f, inn.right, inn.top + 130f), inn.top + 80f, inn.top + 122f)
+        else c.drawText(renameText, nx, inn.top + 112f, np)
         renameLine?.let { c.drawText(Tr.t(it), inn.centerX(), inn.top + 160f, UiKit.bodyPaint(26f, Theme.unusable).apply { textAlign = Paint.Align.CENTER }) }
         redrawIn(500L)
     }
@@ -575,6 +581,7 @@ class TargetRadialView(
         if (!isOpen) return false
         // a pop-up takes every touch: Yes / No on its buttons (the rename's keyboard is a view of its own over this one)
         if (popUp) {
+            if (kb?.fieldTouch(e) == true) { invalidate(); return true }          // feat/text-input: the name's caret
             if (e.actionMasked == MotionEvent.ACTION_UP) asking?.let { s ->
                 when {
                     yesBox.contains(e.x, e.y) -> yes(s)

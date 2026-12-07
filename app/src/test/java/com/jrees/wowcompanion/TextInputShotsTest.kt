@@ -142,6 +142,44 @@ class TextInputShotsTest {
         v.update(ahDoc("ahedit text", JSONObject().put("name", "ahtext").put("text", "copper").put("max", 63).put("off", 30), text = "copper"), true)
         refresh(holder, v)
         assertEquals(View.VISIBLE, kb.visibility)
+        // the user: "when reopening the search bar, it should highlight the previously searched stuff to erase it"
+        assertTrue("the last words selected", kb.caret.hasSel && kb.caret.start == 0 && kb.caret.end == 6)
         shot("ah_2_search_reopened", pg)
+    }
+
+    /** the search box typing "cop": the strip offers the item names the auction house showed; a finger in the words moves the caret */
+    @Test fun ahStripAndCaretShots() {
+        Settings.init(app)
+        Settings.typingSuggestions = true
+        TypingWords.probe = { TypingWords.Verdict(false, emptyList()) }
+        try {
+            val (holder, v, kb) = rig()
+            val pg = page(v, kb)
+            v.update(ahDoc("ahedit text", JSONObject().put("name", "ahtext").put("text", "cop").put("max", 63).put("off", 30), text = "cop"), true)
+            refresh(holder, v)
+            kb.placeCaret(3)
+            val strip = kb.strip().map { it.text }
+            assertEquals(listOf("Copper Ore", "Copper Bar", "Copper Bracers"), strip)
+            shot("ah_3_strip", pg)
+            // a finger between "co" and "p" in the box
+            v.draw(Canvas(Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)))
+            val box = hits(v).last { it.second == "act:ahedit text|13" }.first
+            val p = UiKit.bodyPaint(26f, android.graphics.Color.WHITE)
+            var placed = -1
+            for (x in (box.left + 4f).toInt() until (box.left + 140f).toInt() step 2) {
+                val now = android.os.SystemClock.uptimeMillis()
+                val d = android.view.MotionEvent.obtain(now, now, android.view.MotionEvent.ACTION_DOWN, x.toFloat(), box.centerY(), 0)
+                assertTrue("a finger on the box is the keyboard's", v.onTouchEvent(d))
+                val u = android.view.MotionEvent.obtain(now, now + 40, android.view.MotionEvent.ACTION_UP, x.toFloat(), box.centerY(), 0)
+                v.onTouchEvent(u)
+                if (kb.caret.at == 2) { placed = x; break }
+            }
+            assertTrue("a finger placed the caret after \"co\" (${p.textSize})", placed > 0)
+            assertTrue("the caret mid-word: no strip", kb.strip().isEmpty())
+            shot("ah_4_caret_placed", pg)
+            kb.press("PAD1")
+            assertEquals("the key went in at the caret", 4, (field<String>(v, "kbText")).length)
+            assertTrue(field<String>(v, "kbText").startsWith("co") && field<String>(v, "kbText").endsWith("p"))
+        } finally { TypingWords.probe = null }
     }
 }
