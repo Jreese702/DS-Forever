@@ -162,7 +162,7 @@ class BottomIdleTest {
             "HomeView.kt" to "if (shown.any { it.left != null }) redrawIn(1000L)",
             "HomeView.kt" to "if (all.any { it.aura.left != null }) auraSheet.redrawIn(1000L)",
             "HomeView.kt" to "if (items.any { it is UiKit.BandItem.Icon && it.value.contains(':') }) redrawIn(1000L)",
-            "CastStripView.kt" to "if (sweeping || now < pressedUntil || flinging) redrawIn(FRAME_MS)",
+            "CastStripView.kt" to "if (sweeping || now < pressedUntil || flinging || gesture.lifted) redrawIn(FRAME_MS)",   // + a held slot's drag (cb20)
             "FightCastStripView.kt" to "else if (next != Long.MAX_VALUE) redrawIn(next)",
             "BreathBarView.kt" to "else -> v.redrawIn(ms)",
         )) assertTrue("$f: $line", read(f).contains(line))

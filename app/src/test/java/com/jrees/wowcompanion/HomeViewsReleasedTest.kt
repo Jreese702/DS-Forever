@@ -115,7 +115,7 @@ class HomeViewsReleasedTest {
         val strong = Regex("""\b(HomeSettings|HomeLayoutStore|RadialMeta|DiagLog)\.onChange\s*\{""").findAll(src).map { it.value }.toList()
         assertEquals("strong host listeners left: $strong", emptyList<String>(), strong)
         val weak = Regex("""\b(HomeSettings|HomeLayoutStore|RadialMeta|DiagLog)\.onChange\(weakly\(this\) \{ h ->""").findAll(src).count()
-        assertEquals("every one of them weakly", 7, weak)
+        assertEquals("every one of them weakly", 8, weak)   // + feat/app-wings' HomeSettings listener (appWingsCheck, e8d73b945)
         assertTrue("a gone host's layout listener sends nothing",
             src.contains("HomeLayoutStore.onChange(weakly(this) { h -> h.ui.post { if (!h.shell.hostGone()) h.lastDpad?.let {"))
     }

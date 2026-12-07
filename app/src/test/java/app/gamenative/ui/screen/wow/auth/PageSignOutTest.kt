@@ -21,13 +21,23 @@ import org.robolectric.shadows.ShadowLooper
 @Config(application = Application::class, sdk = [34])
 class PageSignOutTest {
     @Test fun theSignOutDomainsAreThePagesAllowList() {
-        BattleNetPageSignOut.BLIZZARD_DOMAINS.forEach { d ->
+        // feat/cn-region (6f7c6d9c3, "China's pages are China's only"): the global page allows battle.net / blizzard.com only; the
+        // China domains (battlenet.com.cn, blizzard.cn) are signed out of too, and every host a China page may show is one of them
+        val global = BattleNetPageSignOut.BLIZZARD_DOMAINS.filter { !it.endsWith(".cn") }
+        assertTrue(global == listOf("battle.net", "blizzard.com"))
+        global.forEach { d ->
             assertTrue(d, BrowserAuthUrl.isNavigationUrl("https://$d/login"))
             assertTrue(d, BrowserAuthUrl.isNavigationUrl("https://account.$d/login"))
         }
-        // (NetEase's China hosts join the page's allow-list with feat/cn-region; until then only Blizzard's are checked here)
-        BattleNetPageSignOut.HOSTS.filter { h -> BattleNetPageSignOut.BLIZZARD_DOMAINS.any { h == it || h.endsWith(".$it") } }
+        BattleNetPageSignOut.BLIZZARD_DOMAINS.filter { it.endsWith(".cn") }.forEach { d ->
+            assertFalse("China's only: $d", BrowserAuthUrl.isNavigationUrl("https://account.$d/login"))
+        }
+        BattleNetPageSignOut.HOSTS.filter { h -> global.any { h == it || h.endsWith(".$it") } }
             .forEach { assertTrue(it, BrowserAuthUrl.isNavigationUrl("https://$it/")) }
+        ChinaSignIn.PAGE_HOSTS.forEach { h ->
+            assertTrue(h, BrowserAuthUrl.isNavigationUrl("https://$h/", china = true))
+            assertTrue("signed out of: $h", BattleNetPageSignOut.isSignInHost(h))
+        }
         listOf("github.com", "evilbattle.net", "battle.net.evil.example").forEach { h ->
             assertFalse(BrowserAuthUrl.isNavigationUrl("https://$h/"))
             assertFalse(BattleNetPageSignOut.isSignInHost(h))
