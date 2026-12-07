@@ -81,10 +81,11 @@ class ButtonModesShotsTest {
         return JSONObject().put("type", "padmap").put("v", "m226").put("m", m)
     }
 
-    private fun ctl(view: String, set: Int, pos: Int, focus: String = "buttons", mrow: Int = 0): PadMapModel.Ctl {
+    private fun ctl(view: String, set: Int, pos: Int, focus: String = "buttons", mrow: Int = 0, holdChooser: Boolean = false): PadMapModel.Ctl {
         val top = PadMapModel.topOf(view)
         val c = JSONObject().put("on", true).put("view", view).put("top", top).put("focus", focus).put("pos", pos).put("mrow", mrow)
             .put("tcur", PadMapModel.TABS.indexOf(top) + 1).put("set", set).put("shown", set).put("lay", "swap").put("cbpn", 0).put("cbps", 1)
+        if (holdChooser) c.put("focus", "chooser").put("chooser", JSONObject().put("list", "spells").put("row", 1).put("tabs", true).put("hold", true))
         return PadMapModel.parseCtl(JSONObject().put("type", "padtabctl").put("v", "p68").put("c", c))!!
     }
 
@@ -207,5 +208,28 @@ class ButtonModesShotsTest {
         val v = room(combat = true); v.onPadTabCtl(ctl("normal", 2, 8))
         touch(v, mainX, mainY); touch(v, timeX, chipY)
         assertTrue("not while in combat", cells.isEmpty())
+    }
+
+    /** the user, 2026-12-07: "If it set to tap then the button saying "bind hold" don't make sense. Make it consistent" - a place whose
+     *  second action is Double tap says double tap wherever its hold is named: Y's button, the hold chooser's Clear (en / es / fr);
+     *  Hold mode's words stay */
+    @Test fun doubleTapPlacesSayDoubleTap() {
+        fun differ(a: Bitmap, b: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int): Int {
+            var n = 0
+            for (y in y0 until y1) for (x in x0 until x1) if (a.getPixel(x, y) != b.getPixel(x, y)) n++
+            return n
+        }
+        for (l in listOf("en", "es", "fr")) {
+            lang(l)
+            val sfx = if (l == "en") "" else "_$l"
+            val hold = room(); hold.onPadTabCtl(ctl("normal", 2, 8)); val hb = shot(hold, "bm14_hold_bind_hold$sfx")
+            val dbl = room(JSONObject().put("dt", 1)); dbl.onPadTabCtl(ctl("normal", 2, 8)); val db = shot(dbl, "bm15_double_tap_bind_double_tap$sfx")
+            // Y's button (x 790 .. 1176, y 714 .. 794): its words
+            assertTrue("$l: Y's button says double tap", differ(hb, db, 880, 720, 1170, 790) > 150)
+            hold.onPadTabCtl(ctl("normal", 2, 8, holdChooser = true)); val hc = shot(hold, "bm16_hold_chooser_clear_hold$sfx")
+            dbl.onPadTabCtl(ctl("normal", 2, 8, holdChooser = true)); val dc = shot(dbl, "bm17_double_tap_chooser_clear_double_tap$sfx")
+            assertTrue("$l: the chooser's Clear says double tap", differ(hc, dc, 0, 160, w, h) > 150)
+        }
+        lang("en")
     }
 }

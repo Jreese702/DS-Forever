@@ -307,6 +307,16 @@ class ButtonModesTest {
         }
     }
 
+    /** the user, 2026-12-07: "If it set to tap then the button saying "bind hold" don't make sense. Make it consistent" */
+    @Test fun doubleTapWordsAreTranslated() {
+        val src = listOf("../companion/app/src/main/assets/companion/i18n", "companion/app/src/main/assets/companion/i18n").map { java.io.File(it) }.first { it.isDirectory }
+        val want = mapOf("es" to listOf("Asignar doble toque", "Quitar hechizo de doble toque"), "fr" to listOf("Assigner 2 appuis", "Retirer le sort 2 appuis"))
+        for ((l, ws) in want) {
+            val o = JSONObject(java.io.File(src, "$l.json").readText(Charsets.UTF_8)).getJSONObject("plain")
+            assertEquals(l, ws, listOf(o.optString(PadTabPage.HOLD_BIND_DT), o.optString(PadTabPage.UNHOLD_DT)))
+        }
+    }
+
     @Test fun thePadmapsHoldCarriesTheSettings() {
         val m = PadMapModel.parse(JSONObject("""{"type":"padmap","v":"m226","m":{"page":1,"pages":3,"hold":{"on":true},"sets":[{"set":2,"slots":[
             {"pos":8,"s":20,"kind":"spell","n":"Lightning Bolt","id":403,"i":1,"h":{"n":"Chain Lightning","id":421,"i":2,"fm":"p","dt":1,"hn":5,"dw":250}},

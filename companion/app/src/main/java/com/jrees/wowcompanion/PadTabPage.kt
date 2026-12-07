@@ -941,7 +941,7 @@ class PadTabPage(
         is Thing.Binding -> t.b.name
         Thing.Clear -> "Clear"
         Thing.Uncombat, Thing.Unface -> "Clear combat spell"
-        Thing.Unhold -> "Clear hold spell"
+        Thing.Unhold -> if (dtHere()) UNHOLD_DT else "Clear hold spell"
     }
 
     /** the thing a CONTROLLER box is about, found in the app's own lists */
@@ -1845,6 +1845,9 @@ class PadTabPage(
         if (e != null && e.first == modeKey(fightTab) && SystemClock.uptimeMillis() < modeUntil) return e.second
         return sl?.holdOf(fightTab)?.mode
     }
+    /** the user, 2026-12-07 ("If it set to tap then the button saying "bind hold" don't make sense. Make it consistent"): the chosen
+     *  place's second action is Double tap on the tab on show - its hold is named double tap (Y's button, the hold chooser's Clear) */
+    private fun dtHere(): Boolean = map?.let { m -> modeNow(slotOf(m, shown(), pos), view == "combat")?.dt } == true
     /** the place is the game's own Jump (the bare A): its main is on the press as before (PadMap m225) */
     private fun modeJump(sl: PadMapModel.Slot?, fightTab: Boolean): Boolean = shown() == 1 && pos == 8 && !(fightTab && sl?.fight != null)
     /** THE THREE CHIPS (the coordinator, 2026-12-07, the user: "On press vs on release shoule be under the top option so it clear"):
@@ -1956,7 +1959,7 @@ class PadTabPage(
             val holdWord = if (md?.dt == true) Tr.t("Double tap") else Tr.t("Hold")
             c.drawText(holdWord, x0 + 112f, r2 + 34f, pl)
             val markX = x0 + 112f + pl.measureText(holdWord) + 22f
-            HoldArt.mark(c, markX, r2 + 26f, 11f, HOLD_MARK)
+            if (md?.dt != true) HoldArt.mark(c, markX, r2 + 26f, 11f, HOLD_MARK)      // (no ring to fill on a double tap)
             // round 1533: the fire point ("0.7 s, casts when full": the hold spell casts the moment the ring fills, while still held);
             // the int/1533 review: fitted into the pane (es / fr ran past the view's edge, cut mid-word; en over the page margin) -
             // after the mark while it fits there, else on its own line under the hold spell's name (feat/button-modes: not under
@@ -1990,7 +1993,7 @@ class PadTabPage(
             c.drawText(TextUtils.ellipsize(Tr.t(it), TextPaint(pw), x1 - x0, TextUtils.TruncateAt.END).toString(), act.centerX(), ny, pw)
         }
         // the buttons: Y Hold spell / Change hold, X Move, A Change (the kit's red buttons, one size)
-        if (holdBtn) UiKit.button(c, holdRect(m, w, h), HOLD_BIND, glyph(6), when {
+        if (holdBtn) UiKit.button(c, holdRect(m, w, h), if (dtHere()) HOLD_BIND_DT else HOLD_BIND, glyph(6), when {
             m.combat -> UiKit.Button.DISABLED; isDown(DOWN_HOLD) -> UiKit.Button.DOWN; else -> UiKit.Button.UP })
         val moveOff = m.combat || sl?.storage == null || sl.kind == PadMapModel.Kind.BIND
         if (filled) UiKit.button(c, moveAt(w, h), "Move", glyph(5), when {
@@ -2949,6 +2952,9 @@ class PadTabPage(
         private val HOLD_MARK = Color.rgb(150, 110, 40)
         /** the user, 2026-11-24: "Use the word bind instead of change" - one word for the button, set or not */
         const val HOLD_BIND = "Bind hold"
+        /** feat/button-modes: Y's button and the hold chooser's Clear on a Double tap place */
+        const val HOLD_BIND_DT = "Bind double tap"
+        const val UNHOLD_DT = "Clear double tap spell"
         /** m194 / round 1533: the Hold row's hint - the fire point, and that the hold spell casts there (the ring full, still held) */
         const val HOLD_POINT = "%s, casts when full"
         /** the Hold row's hint at its smallest before it is cut (the pane's dim 24 px is its size) */
