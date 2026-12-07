@@ -1833,6 +1833,66 @@ class PadTabPage(
         return RectF(mv.left, mv.top - step, mv.right, mv.bottom - step)
     }
 
+    // ---------------------------------------------------------------- feat/button-modes (Book b101, PadMap m226; the user, 2026-12-06:
+    // "Each of these settings should be on the button menu on the right in the controller menu for each button")
+    /** a chip's echo: (the place, its settings as tapped) until the add-on's padmap says them or [ECHO_MS] */
+    private var modeWant: Pair<String, ButtonModes.Mode?>? = null
+    private var modeUntil = 0L
+    private fun modeKey(fightTab: Boolean) = "${shown()}:$pos:$fightTab"
+    /** the settings of the hold entry on show: a chip's echo, else the padmap's */
+    private fun modeNow(sl: PadMapModel.Slot?, fightTab: Boolean): ButtonModes.Mode? {
+        val e = modeWant
+        if (e != null && e.first == modeKey(fightTab) && SystemClock.uptimeMillis() < modeUntil) return e.second
+        return sl?.holdOf(fightTab)?.mode
+    }
+    /** the place is the game's own Jump (the bare A): its main is on the press as before (PadMap m225) */
+    private fun modeJump(sl: PadMapModel.Slot?, fightTab: Boolean): Boolean = shown() == 1 && pos == 8 && !(fightTab && sl?.fight != null)
+    /** THE THREE CHIPS under the Hold row (main On press / On release, second Hold / Double tap, the time): only while the place has a
+     *  hold spell and the room has the space over the red line; (press id, rect) */
+    private fun modeChips(m: PadMapModel.Map, w: Float, h: Float): List<Pair<Int, RectF>> {
+        if (!holdHere(m) || !holdOn(m) || talkKind() != TALK_NONE || carryNow() != null || toolAt(shown(), pos) != null || chooserList() != null) return emptyList()
+        val sl = slotOf(m, shown(), pos)
+        if (!PadMapModel.holdable(sl) || sl?.holdOf(view == "combat") == null) return emptyList()
+        val x0 = SPLIT + 40f; val x1 = w - 56f
+        val y0 = 188f + PANE_ROW1 + PANE_ROW_STEP + CHIP_DY
+        val fixed = sl.kind == PadMapModel.Kind.FIXED
+        val filled = sl.kind != PadMapModel.Kind.NONE && !fixed
+        val above = if (filled) moveAt(w, h).top else if (holdButtonShown(m)) holdRect(m, w, h).top else actRect(w, h).top
+        if (y0 + CHIP_H > above - CHIP_ROOM) return emptyList()
+        val gap = 8f
+        val tw = CHIP_TIME_W
+        val half = (x1 - x0 - tw - 2 * gap) / 2f
+        return listOf(DOWN_MODE_MAIN to RectF(x0, y0, x0 + half, y0 + CHIP_H),
+            DOWN_MODE_SECOND to RectF(x0 + half + gap, y0, x0 + 2 * half + gap, y0 + CHIP_H),
+            DOWN_MODE_TIME to RectF(x1 - tw, y0, x1, y0 + CHIP_H))
+    }
+    private fun drawModeChips(c: Canvas, m: PadMapModel.Map, chips: List<Pair<Int, RectF>>, md: ButtonModes.Mode?, sl: PadMapModel.Slot?, fightTab: Boolean) {
+        for ((id, r) in chips) {
+            val label = when (id) {
+                DOWN_MODE_MAIN -> if (ButtonModes.onPress(md, modeJump(sl, fightTab))) "On press" else "On release"
+                DOWN_MODE_SECOND -> if (md?.dt == true) "Double tap" else "Hold"
+                else -> ButtonModes.timeWord(md, CastSettings.holdTime.ticks)
+            }
+            UiKit.button(c, r, label, when { m.combat -> UiKit.Button.DISABLED; isDown(id) -> UiKit.Button.DOWN; else -> UiKit.Button.UP },
+                textSize = CHIP_TEXT)
+        }
+    }
+    /** a finger on chip [id]: its next value to the add-on, shown at once */
+    private fun modeTap(id: Int, m: PadMapModel.Map) {
+        if (m.combat) { say(COMBAT); return }
+        val fightTab = view == "combat"
+        val sl = slotOf(m, shown(), pos)
+        val cur = modeNow(sl, fightTab)
+        val v = when (id) {
+            DOWN_MODE_MAIN -> ButtonModes.mainNext(cur, modeJump(sl, fightTab))
+            DOWN_MODE_SECOND -> ButtonModes.secondNext(cur)
+            else -> ButtonModes.timeNext(cur, CastSettings.holdTime.ticks)
+        }
+        tap(PadMapModel.holdModeCells(v))
+        modeWant = modeKey(fightTab) to ButtonModes.apply(cur, v); modeUntil = SystemClock.uptimeMillis() + ECHO_MS
+        host.invalidate()
+    }
+
     /**
      * THE SELECTED BUTTON'S PANE (the user's follow-up, 2026-11-24: "it should just be like the spell assigned and then the hold spell"):
      * the button and the tab as its title, then TWO rows - PRESS, what the button casts on this tab (WoW Defaults: its own; In combat: its
@@ -1879,15 +1939,23 @@ class PadTabPage(
         if (holdOn(m) && PadMapModel.holdable(sl)) {                      // (an empty button: no Hold row, no Bind hold)
             val hr = sl?.holdOf(fightTab)                                   // PER TAB: this tab's own hold (the user on 1528)
             UiKit.spell(c, hr?.let { Icons.get(it.icon) }, x0 + 8f, r2 + 8f, 80f, UiKit.Spell.KNOWN, rank = SpellRanks.of(hr?.spellId))
-            val holdWord = Tr.t("Hold")
+            // feat/button-modes: the place's own settings (the chips under the row); a double tap's row says so, no fill hint
+            val md = modeNow(sl, fightTab)
+            val chips = modeChips(m, w, h)
+            val holdWord = if (md?.dt == true) Tr.t("Double tap") else Tr.t("Hold")
             c.drawText(holdWord, x0 + 112f, r2 + 34f, pl)
             val markX = x0 + 112f + pl.measureText(holdWord) + 22f
             HoldArt.mark(c, markX, r2 + 26f, 11f, HOLD_MARK)
             // round 1533: the fire point ("0.7 s, casts when full": the hold spell casts the moment the ring fills, while still held);
             // the int/1533 review: fitted into the pane (es / fr ran past the view's edge, cut mid-word; en over the page margin) -
-            // after the mark while it fits there, else on its own line under the hold spell's name
-            val hint = holdHint(Tr.t(HOLD_POINT.replace("%s", HoldCast.holdWord())), pd, pl.measureText(holdWord), w)
-            c.drawText(hint.text, hint.x, r2 + hint.dy, Paint(pd).apply { textSize = hint.size })
+            // after the mark while it fits there, else on its own line under the hold spell's name (feat/button-modes: not under
+            // the chips - their time says it)
+            if (md?.dt != true) {
+                val word = if (md?.hn != null) ButtonModes.timeWord(md, CastSettings.holdTime.ticks) else HoldCast.holdWord()
+                val hint = holdHint(Tr.t(HOLD_POINT.replace("%s", word)), pd, pl.measureText(holdWord), w)
+                if (chips.isEmpty() || hint.dy < HOLD_HINT_LINE) c.drawText(hint.text, hint.x, r2 + hint.dy, Paint(pd).apply { textSize = hint.size })
+            }
+            drawModeChips(c, m, chips, md, sl, fightTab)
             if (hr != null) c.drawText(TextUtils.ellipsize(Tr.t(hr.name), TextPaint(ps), x1 - x0 - 128f, TextUtils.TruncateAt.END).toString(), x0 + 112f, r2 + 80f, ps)
         }
         // the red line over the buttons: a note (a refusal, a fight), else a real problem of a base face
@@ -1904,7 +1972,9 @@ class PadTabPage(
             else if (sl?.taken == true) "The game keeps this key" else problem
         note?.let {
             val pw = UiKit.inkPaint(24f).apply { color = Color.rgb(150, 30, 20); textAlign = Paint.Align.CENTER }
-            c.drawText(TextUtils.ellipsize(Tr.t(it), TextPaint(pw), x1 - x0, TextUtils.TruncateAt.END).toString(), act.centerX(), above - 22f, pw)
+            // feat/button-modes: under the chips while they show (just over the buttons)
+            val ny = if (modeChips(m, w, h).isNotEmpty()) above - CHIP_NOTE_DY else above - 22f
+            c.drawText(TextUtils.ellipsize(Tr.t(it), TextPaint(pw), x1 - x0, TextUtils.TruncateAt.END).toString(), act.centerX(), ny, pw)
         }
         // the buttons: Y Hold spell / Change hold, X Move, A Change (the kit's red buttons, one size)
         if (holdBtn) UiKit.button(c, holdRect(m, w, h), HOLD_BIND, glyph(6), when {
@@ -2467,6 +2537,7 @@ class PadTabPage(
                 return DOWN_NONE
             }
             if (map?.let { holdButtonShown(it) } == true && holdRect(map!!, w, h).contains(x, y)) return if (map?.combat == true) DOWN_NONE else DOWN_HOLD   // m190
+            modeChips(m, w, h).firstOrNull { it.second.contains(x, y) }?.let { return it.first }          // feat/button-modes
             if (actRect(w, h).contains(x, y)) return if (carrying) DOWN_PLACE else if (changeHere()) DOWN_CHANGE else DOWN_NONE
             if (moveAt(w, h).contains(x, y)) return if (carrying) DOWN_CANCEL else DOWN_MOVE
         }
@@ -2537,6 +2608,11 @@ class PadTabPage(
         // m190: Y Hold spell by touch: the add-on's hold chooser for the button the cursor is on (Book b80 page-3 code 28; no game action)
         if (was == DOWN_HOLD && holdButtonShown(m) && holdRect(m, w, h).contains(x, y)) {
             if (m.combat) say(COMBAT) else tap(PadMapModel.holdCells())
+            return
+        }
+        // feat/button-modes: a chip steps its setting (Book b101's fourth-page code 37 and the value; no game action)
+        if (was in DOWN_MODE_MAIN..DOWN_MODE_TIME) {
+            if (modeChips(m, w, h).any { it.first == was && it.second.contains(x, y) }) modeTap(was, m)
             return
         }
         // Move: pick it up (a pick; the addon carries the chosen button)
@@ -2896,6 +2972,16 @@ class PadTabPage(
         }
         /** m190: the Hold spell button (touch: Book b80's page-3 code 28 opens the add-on's hold chooser) */
         private const val DOWN_HOLD = 970
+        /** feat/button-modes: the three chips (press ids), their row under the Hold row, their size */
+        private const val DOWN_MODE_MAIN = 971
+        private const val DOWN_MODE_SECOND = 972
+        private const val DOWN_MODE_TIME = 973
+        private const val CHIP_DY = 106f
+        private const val CHIP_NOTE_DY = 10f
+        private const val CHIP_H = 46f
+        private const val CHIP_ROOM = 34f
+        private const val CHIP_TIME_W = 110f
+        private const val CHIP_TEXT = 22f
     }
 }
 

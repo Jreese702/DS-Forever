@@ -80,6 +80,17 @@ class HoldRelease {
         /** fix/hold-tweaks: a HELD press let go after its ring filled before its keep word: down for the game until the word comes
          *  ([WITHHELD] then) or its grace ends (its up as it is) */
         const val LATE = 7
+        /** feat/button-modes: a double tap's press with the main on the release, held (the router keeps it; no fire at a fill) */
+        const val DT_HELD = 8
+        /** feat/button-modes: its release, held back for the game for the place's window (a second press: the second action) */
+        const val DT_WAIT = 9
+        /** feat/button-modes: a double tap's press with the main on the press (the router acts on it), held */
+        const val DP_DOWN = 10
+        /** feat/button-modes: the second press of a double tap with the main on the release: up for the game until its own up (the
+         *  first press's up went with the code at its down) */
+        const val DT_SECOND = 11
+        /** feat/button-modes: the double tap's window when nothing says one */
+        const val DW_DEFAULT = 300L
 
         /** the fire point after the press (ms): [n] the hold clock's looks, [ft] the game's longest frame (null: unknown) */
         fun fireMs(n: Int, ft: Int?): Long { val f = (ft?.takeIf { it > 0 } ?: FT_UNKNOWN).toLong(); return n * (TICK_MS + f) + f + JITTER_MS }
@@ -122,6 +133,23 @@ class HoldRelease {
         }
     }
 
+    /**
+     * BUTTON MODES (feat/button-modes, PadMap m226; the user, 2026-12-06: "I want to set eat main button to trigger on tap or release
+     * like with the jump, I want an option to change hold to cast to be double tap to cast and then a option to set the hold or double
+     * tap gap time"): a place's own settings as the holdmap's `md` says them - [press] its main on the press, [dbl] its second action on
+     * a double tap (else the hold), [windowMs] the double tap's window, [need] its own hold looks (null = the clock's).
+     *
+     * DOUBLE TAP, MAIN ON THE RELEASE: the router keeps the press (no clock); its release is held back for the game ([DT_WAIT],
+     * [keptMask]) for the window - no second press by then: the up goes as it is (the main at the router); a second press inside it: the
+     * up goes AT ONCE with this control's code (6 + it, [markCode]: the router runs the second action) and that second press is up for
+     * the game until its own up ([DT_SECOND]) - one action, never both. No free trigger for the code (LT + RT held): the two presses are
+     * one long press for the game (the main, once).
+     * DOUBLE TAP, MAIN ON THE PRESS: nothing held back (the router acts on each press); a press inside the window after a first press's
+     * up carries the code with its down (the router runs the second action instead of the main); the press after a double is a first
+     * press again. The code ends with that press's up: it never reaches a later press.
+     */
+    data class PlaceMode(val press: Boolean, val dbl: Boolean, val windowMs: Long = DW_DEFAULT, val need: Int? = null)
+
     private val st = IntArray(CTLS)
     private val t0 = LongArray(CTLS)
     private val fireAt = LongArray(CTLS) { NEVER }
@@ -138,6 +166,17 @@ class HoldRelease {
     var lastMarked = false
         private set
     private val cnAt = IntArray(CTLS)
+    /** feat/button-modes: the press's need is the place's own (Settings' changing leaves it) */
+    private val ownNeed = BooleanArray(CTLS)
+    /** feat/button-modes: each double tap press's window, its release's end of it, a press-main first press's up, a coded press */
+    private val dtW = LongArray(CTLS) { DW_DEFAULT }
+    private val dtUntil = LongArray(CTLS) { NEVER }
+    private val dpUp = LongArray(CTLS) { Long.MIN_VALUE }
+    private val dpSec = BooleanArray(CTLS)
+    /** feat/button-modes: the control whose double tap code is in the writes now (until its press's up), -1 none */
+    private var dblCtl = -1
+    /** feat/button-modes: a held-back release started a window (HoldCast schedules [nextAt] after the write) */
+    private var timerWish = false
     /** the keep word's position and layer (0 none, 1 LT, 2 RT, 3 LT + RT) of the press on each control */
     private val kpos = IntArray(CTLS)
     private val klay = IntArray(CTLS)
@@ -148,7 +187,7 @@ class HoldRelease {
             field = v?.takeIf { it in 2..4 }
             // a need that changed while a press is held: that press's early release is off (the release decides; a KEPT press's up
             // is still let go at its fire point: it came already)
-            for (c in 0 until CTLS) if ((st[c] == HELD || st[c] == CONFIRMED) && cnAt[c] != (field ?: -1)) giveUp(c)
+            for (c in 0 until CTLS) if ((st[c] == HELD || st[c] == CONFIRMED) && !ownNeed[c] && cnAt[c] != (field ?: -1)) giveUp(c)
         }
     /** m206: the add-on says its clock's looks ([look] / [ready]): the ring and the fire are the game's - no early full point R, no
      *  marked fire; a press fires at its need-th look's word (F the backstop) */
@@ -173,6 +212,13 @@ class HoldRelease {
     var onFire: ((Int, Int) -> Unit)? = null
     /** m206: a kept press's ring filled while held (game position, its layer): the casting look at once, before the fire */
     var onFill: ((Int, Int) -> Unit)? = null
+    /** feat/button-modes: the place's own settings for a press of a control now (HoldCast: the holdmap's md on the layer held), null =
+     *  none (the press as before: nothing new is looked at) */
+    var modeOf: (Int) -> PlaceMode? = { null }
+    /** feat/button-modes: the layer held now (0..3), for a double tap's picture when no keep word said it */
+    var layNow: () -> Int = { 0 }
+    /** feat/button-modes: a double tap's second action went (game position, its layer): the picture's takeover */
+    var onDouble: ((Int, Int) -> Unit)? = null
     private var paused = false
 
     /** the controls forced up now (read on every write: volatile, read once per write) */
@@ -188,6 +234,7 @@ class HoldRelease {
     /** the control [ctl] went down / up at [now] (the write that carries it follows at once) */
     @Synchronized fun edge(ctl: Int, down: Boolean, now: Long) {
         if (ctl !in 0 until CTLS) return
+        if (dblEdge(ctl, down, now)) return
         if (st[ctl] == KEPT || st[ctl] == WITHHELD || st[ctl] == LATE) {
             // the keys back and pressed again before the fire point: the same press for the game (it never saw an up), fired at its
             // point as a held one; an up here is nothing new (the physical up was the cancel / the release after the ring filled)
@@ -197,7 +244,11 @@ class HoldRelease {
         if (down) {
             if (st[ctl] == FORCED) unforce(ctl)                          // an up we never saw: this is a new press, it passes at once
             st[ctl] = HELD; t0[ctl] = now; kpos[ctl] = 0; klay[ctl] = 0; markOk[ctl] = false; fillSaid[ctl] = false
-            val n = cn
+            // feat/button-modes: a place's own hold time (else the clock's, as before)
+            val own = placeNow?.need?.takeIf { it in 2..6 }
+            placeNow = null
+            ownNeed[ctl] = own != null
+            val n = own ?: cn
             cnAt[ctl] = n ?: -1
             fireAt[ctl] = if (n == null || paused) NEVER else now + fireMs(n, ft) + bump
             ringAt[ctl] = if (n == null || paused) NEVER else if (looksSaid) fireAt[ctl] else now + ringMs(n, ft)
@@ -215,13 +266,105 @@ class HoldRelease {
         }
     }
 
+    /** feat/button-modes: the place's settings read at this down edge (for the plain path's own need) */
+    private var placeNow: PlaceMode? = null
+    /** feat/button-modes: the place's settings for a press now - the gates read only for a place that has some (no cost for the rest) */
+    private fun placeFor(c: Int): PlaceMode? {
+        val m = modeOf(c) ?: return null
+        return if (paused || !gatesOpen()) null else m
+    }
+
+    /** feat/button-modes: the double tap's edges; true = handled (else the edge goes on as before) */
+    private fun dblEdge(c: Int, down: Boolean, now: Long): Boolean {
+        when (st[c]) {
+            DT_WAIT -> {
+                if (!down) return true                                   // (physically up already)
+                unkeep(c)
+                if (trigFree()) {
+                    // the second press inside the window: the first press's up goes now with this control's code - the second action
+                    st[c] = DT_SECOND; forcedMask = forcedMask or bitOf(c); dblCtl = c; dtUntil[c] = NEVER
+                    onDouble?.invoke(kpos[c].takeIf { it > 0 } ?: posOfCtl(c), klay[c])
+                } else { st[c] = GAVE_UP; fireAt[c] = NEVER; dtUntil[c] = NEVER }   // no code can go: one long press (the main, once)
+                return true
+            }
+            DT_SECOND -> {
+                unforce(c); if (dblCtl == c) dblCtl = -1
+                st[c] = IDLE
+                if (!down) return true                                   // its own up: nothing for the game (it never saw that press)
+            }
+            DP_DOWN -> if (!down) {
+                st[c] = IDLE
+                if (dpSec[c]) { dpSec[c] = false; if (dblCtl == c) dblCtl = -1 } else dpUp[c] = now
+                return true
+            } else { dpSec[c] = false; if (dblCtl == c) dblCtl = -1 }
+            DT_HELD -> if (!down) {
+                // the release: held back for the game for the window (gates closed / away: as it is - the main)
+                if (paused || !gatesOpen()) { st[c] = IDLE; return true }
+                st[c] = DT_WAIT; dtUntil[c] = now + dtW[c]; keptMask = keptMask or bitOf(c); timerWish = true
+                return true
+            }
+        }
+        placeNow = null
+        if (!down || st[c] == KEPT || st[c] == WITHHELD || st[c] == LATE) return false   // (a kept press pressed again: the same press)
+        val m = placeFor(c)
+        placeNow = m
+        if (m == null || !m.dbl) { dpUp[c] = Long.MIN_VALUE; return false }
+        placeNow = null
+        if (st[c] == FORCED) unforce(c)
+        t0[c] = now; kpos[c] = 0; klay[c] = 0; markOk[c] = false; fillSaid[c] = false; ownNeed[c] = false
+        fireAt[c] = NEVER; ringAt[c] = NEVER; fullAt[c] = NEVER
+        dtW[c] = m.windowMs
+        if (!m.press) { st[c] = DT_HELD; dpUp[c] = Long.MIN_VALUE; return true }
+        st[c] = DP_DOWN
+        val up = dpUp[c]
+        dpUp[c] = Long.MIN_VALUE
+        if (up != Long.MIN_VALUE && now - up in 0..m.windowMs && trigFree()) {
+            dpSec[c] = true; dblCtl = c
+            onDouble?.invoke(posOfCtl(c), layNow().coerceIn(0, 3))
+        }
+        return true
+    }
+    /** feat/button-modes: a held-back release started its window since the last ask (HoldCast schedules then) */
+    @Synchronized fun takeTimerWish(): Boolean { val w = timerWish; timerWish = false; return w }
+
     /** the add-on kept a press (its keep word: [key] the game's key, else [pos]; [lay] 0..3; [need] its clock's looks): true when
      *  that press is now CONFIRMED (the caller schedules [nextAt]) */
-    @Synchronized fun keep(key: String?, pos: Int, lay: Int, need: Int?, now: Long, mk: Boolean = false): Boolean {
+    @Synchronized fun keep(key: String?, pos: Int, lay: Int, need: Int?, now: Long, mk: Boolean = false,
+                           dt: Boolean = false, dw: Int? = null, own: Boolean = false): Boolean {
         if (key == "PAD2" || pos == 7) return false                      // never B
         val ctl = ctlOfKey(key).takeIf { it >= 0 } ?: (if (key.isNullOrEmpty()) ctlOfPos(pos) else -1)
-        if (ctl < 0 || (st[ctl] != HELD && st[ctl] != LATE)) return false
+        if (ctl < 0) return false
+        // feat/button-modes: the router's word decides what the press is (its settings may be newer than our map)
+        val w = dw?.takeIf { it in 100..2000 }?.toLong()
+        when (st[ctl]) {
+            DT_HELD -> {
+                if (!dt) { giveUp(ctl); return false }                   // kept as a hold now: the release decides (no early fire)
+                kpos[ctl] = pos; klay[ctl] = lay.coerceIn(0, 3); if (w != null) dtW[ctl] = w
+                return false
+            }
+            DT_WAIT -> {
+                if (!dt) { dtUntil[ctl] = now; return true }             // not a double tap: its release now (the router decides)
+                kpos[ctl] = pos; klay[ctl] = lay.coerceIn(0, 3)
+                return false
+            }
+            HELD, LATE -> if (dt) {
+                // a double tap's keep for a press our map did not know: its release is held back for the window
+                kpos[ctl] = pos; klay[ctl] = lay.coerceIn(0, 3); dtW[ctl] = w ?: DW_DEFAULT; ownNeed[ctl] = false
+                fireAt[ctl] = NEVER; ringAt[ctl] = NEVER; fullAt[ctl] = NEVER; markOk[ctl] = false
+                if (st[ctl] == HELD) { st[ctl] = DT_HELD; return false }
+                st[ctl] = DT_WAIT; dtUntil[ctl] = now + dtW[ctl]
+                return true
+            }
+        }
+        if (st[ctl] != HELD && st[ctl] != LATE) return false
         val late = st[ctl] == LATE
+        // feat/button-modes: the place's own hold time for this press (the router's word): its fire point from it
+        if (own && need != null && need in 2..6 && need != cnAt[ctl] && fireAt[ctl] != NEVER) {
+            cnAt[ctl] = need; ownNeed[ctl] = true
+            fireAt[ctl] = t0[ctl] + fireMs(need, ft) + bump
+            ringAt[ctl] = if (looksSaid) fireAt[ctl] else t0[ctl] + ringMs(need, ft)
+            fullAt[ctl] = fireAt[ctl]
+        }
         // (a LATE press that is not this word's: its up for the game now - true, the caller sends the state again)
         if (need != null && need != cnAt[ctl]) { if (late) letGo(ctl) else giveUp(ctl); return late }
         if (fireAt[ctl] == NEVER || now > fireAt[ctl] + KEEP_LATE_MS) { if (late) letGo(ctl) else giveUp(ctl); return late }
@@ -291,6 +434,8 @@ class HoldRelease {
                 // just the up (never a down left behind)
                 // fix/hold-tweaks: no keep word by its grace - its up as it is (the router's own decision)
                 LATE -> if (fireAt[c] == NEVER || now > fireAt[c] + KEEP_LATE_MS) { letGo(c); changed = true }
+                // feat/button-modes: the window passed with no second press: the held-back release goes as it is (the main)
+                DT_WAIT -> if (now >= dtUntil[c]) { letGo(c); dtUntil[c] = NEVER; changed = true }
                 KEPT, WITHHELD -> if (now >= fireAt[c]) {
                     val open = !paused && gatesOpen()
                     if (open && markOk[c] && !markReady(c)) continue
@@ -320,6 +465,7 @@ class HoldRelease {
     /** fix/hold-tweaks: THE CODE for the pad state at [now] (WinHandler.holdOut writes it on the free triggers): a fire's (6 + its
      *  control) for [MARK_MS], else 3 while an A / X / Y / D-pad press is held (armed), else 0 */
     @Synchronized fun markCode(now: Long): Int {
+        if (dblCtl >= 0) return markOf(dblCtl)                           // feat/button-modes: a double tap's, until its press's up
         if (markCtl >= 0 && now < markUntil) return markOf(markCtl)
         for (c in 0 until CTLS) if (st[c] == HELD || st[c] == CONFIRMED) return MARK_ARMED
         return 0
@@ -330,6 +476,7 @@ class HoldRelease {
         var n = NEVER
         for (c in 0 until CTLS) {
             if ((st[c] == CONFIRMED || st[c] == KEPT || st[c] == WITHHELD) && fireAt[c] < n) n = fireAt[c]
+            if (st[c] == DT_WAIT && dtUntil[c] < n) n = dtUntil[c]
             if (st[c] == LATE && fireAt[c] != NEVER && fireAt[c] + KEEP_LATE_MS + 1 < n) n = fireAt[c] + KEEP_LATE_MS + 1
         }
         return n
@@ -397,15 +544,17 @@ class HoldRelease {
     /** back: a forced control that reads up now ([isDown]: the physical state) is let go */
     @Synchronized fun resume(isDown: (Int) -> Boolean) {
         paused = false
-        for (c in 0 until CTLS) if (st[c] == FORCED && !isDown(c)) { unforce(c); st[c] = IDLE }
+        for (c in 0 until CTLS) if ((st[c] == FORCED || st[c] == DT_SECOND) && !isDown(c)) {
+            unforce(c); if (dblCtl == c) dblCtl = -1; st[c] = IDLE
+        }
     }
     /** every pending fire off (the release decides); forced controls stay up for the game until their physical up; a KEPT one (its
      *  up came, cancelled) is let go now. True = the output changed (send the state again) */
     @Synchronized fun cancelPending(): Boolean {
         var changed = false
         for (c in 0 until CTLS) when (st[c]) {
-            HELD, CONFIRMED -> giveUp(c)
-            KEPT, WITHHELD, LATE -> { letGo(c); changed = true }
+            HELD, CONFIRMED, DT_HELD -> giveUp(c)
+            KEPT, WITHHELD, LATE, DT_WAIT -> { letGo(c); dtUntil[c] = NEVER; changed = true }
         }
         return changed
     }
@@ -414,6 +563,8 @@ class HoldRelease {
         st.fill(IDLE); fireAt.fill(NEVER); ringAt.fill(NEVER); fullAt.fill(NEVER); markOk.fill(false); fillSaid.fill(false); markCtl = -1; markUntil = Long.MIN_VALUE
         lastMarked = false; markOff = false
         kpos.fill(0); klay.fill(0); forcedMask = 0; keptMask = 0; paused = false; bump = 0L
+        ownNeed.fill(false); dtW.fill(DW_DEFAULT); dtUntil.fill(NEVER); dpUp.fill(Long.MIN_VALUE); dpSec.fill(false); dblCtl = -1
+        timerWish = false; placeNow = null
     }
 
     private fun giveUp(c: Int) { st[c] = GAVE_UP; fireAt[c] = NEVER }
