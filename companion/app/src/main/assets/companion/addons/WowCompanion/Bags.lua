@@ -2761,9 +2761,20 @@ end
 --     - A HELD when our loot window opens = take it all (looting is no protected action: the game's own Auto Loot does the same). The
 --       next disenchant still needs its own press. REFUSED (Blizzard's ToS and our own rule: one hardware press per protected cast):
 --       a held A that goes on casting one disenchant after another.
+-- bags-de3 (feat/disenchant-rework; the user, 2026-12-07: "I think I liked the disenchanting thing to be its old size, but I just want the loot
+-- to pop up over it instead of how it used to go back to the bags. the item when disenchanting should have the hold x to compare thing
+-- instead of showing all it does right now"):
+--   FULL SIZE AGAIN: the app draws the grid over the whole screen, 10 to a row (DE.COLS: the D-pad walks the same), and OUR loot window as
+--     the normal loot pop-up laid over it (the grid kept under it, never the Bags grid). Everything else of bags-de2 stays: the grid keeps
+--     the pad through our loot ("own"), A on the press, hold A takes the loot, one hardware press per disenchant, the full-bags pop-up.
+--   HOLD X TO COMPARE (Interact's ruling of 2026-09-30, its N.xHold): the cursor's item shows its short tooltip with "X Compare" under it;
+--     X's two edges come to the grid (capture `both` for PAD3): X HELD on a comparable item (gear: EQ.gearSlots) = bulk.xh, the app shows
+--     the worn piece(s) beside the tooltip; the D-pad's up / down then scroll them (bulk.xs) and the cursor stays; X let go = back to
+--     the short tooltip. Every other mode keeps X on its RELEASE, as ever (a press there only marks it). X casts nothing in the grid.
+--   No read, call or tap of the game's added: the compare is drawn from what the room already has (the tooltip's cmp, the worn rows).
 local DE = { SPELL = 13262, MAX = 100, ASK_Q = 3, REFUSE_S = 1.2, DONE_S = 3, GOT_S = 6, RESUME_S = 30, STOP_WAIT = 1.0, PEND_S = 1.0,
              TAP_COL = 9, refused = {}, doneN = 0, failN = 0, gotN = 0, tries = 0,
-             COLS = 5, QUEUE_S = 3, LOOT_STEP = 0.15, LOOT_MAX = 20, LOOT_CHECK_S = 0.5, popN = 0,
+             COLS = 10, QUEUE_S = 3, LOOT_STEP = 0.15, LOOT_MAX = 20, LOOT_CHECK_S = 0.5, popN = 0,
              REFUSALS = { "ERR_CANT_BE_DISENCHANTED", "ERR_CANT_BE_DISENCHANTED_SKILL", "SPELL_FAILED_CANT_BE_DISENCHANTED",
                           "SPELL_FAILED_CANT_BE_DISENCHANTED_SKILL", "SPELL_FAILED_LOW_CASTLEVEL" } }
 WC._de = DE
@@ -2899,6 +2910,7 @@ function DE.doc()
     d.lw = DE.lootDoc()                             -- bags-de2: OUR loot window, drawn in the right half (`loot` = any loot open)
     if DE.queue then d.nxt = true end               -- bags-de2: this press's disenchant waits for the loot window to close
     if DE.aDown then d.held = true end              -- bags-de2: A is held (its loot is taken as it comes)
+    if DE.xh then d.xh = true; d.xs = DE.xs ~= 0 and DE.xs or nil end    -- bags-de3: X held on a comparable item; the D-pad's scroll steps
     return d
 end
 -- open the grid: [fromGrid] = over the Bags grid (B goes back to it; the grid's cursor is kept), else over nothing (B goes Home)
@@ -2907,6 +2919,7 @@ function DE.open(fromGrid, note)
     ctl.mode = "bulk"; ctl.zone = nil; ctl.pick = nil; ctl.deAsk = nil; ctl.rare = nil; ctl.dest = nil
     ctl.bsel = 1; ctl.bkey = nil
     DE.resume = nil
+    DE.xh, DE.xs = nil, 0                           -- bags-de3
     report(note or "de-open")
 end
 -- the cells that would cast are cleared when the grid closes (out of combat: in a fight KIT.fightOff did it at the pull)
@@ -2921,6 +2934,7 @@ end
 function DE.close(note)
     ctl.deAsk = nil
     DE.queue, DE.aDown = nil, nil
+    DE.xh, DE.xs = nil, 0                           -- bags-de3: the compare goes with the grid (X's release then does nothing: DE.xEdge)
     DE.pop("closed")                                -- bags-de2: our loot window still open: the ordinary pop-up has it now
     DE.clearCast()
     DE.resume, DE.stopThen = nil, nil
@@ -2977,7 +2991,7 @@ function DE.fire(e, asked)
     ctl.use = { cell = col, seq = ctl.seq + 1, ct = DE.spell().ct }        -- ct: the app's cast bar starts at the press (predicted)
     report(asked and "de-go-asked" or "de-go")
 end
--- the D-pad walks the grid as the app draws it: DE.COLS a row (bags-de2: 5, the left half), in list order
+-- the D-pad walks the grid as the app draws it: DE.COLS a row (bags-de3: 10, the full-size grid again), in list order
 function DE.move(key, list)
     local n = #list
     if n == 0 then return end
@@ -3027,7 +3041,14 @@ function DE.press(key)
         return
     end
     local list = DE.list()
-    if key == "PADDUP" or key == "PADDDOWN" or key == "PADDLEFT" or key == "PADDRIGHT" then DE.move(key, list); report(nil); return end
+    if key == "PADDUP" or key == "PADDDOWN" or key == "PADDLEFT" or key == "PADDRIGHT" then
+        -- bags-de3: X held = the compare shows: up / down scroll it, the cursor stays (Interact's hold-X rule)
+        if DE.xh then
+            if key == "PADDUP" or key == "PADDDOWN" then DE.xs = math.max(0, (DE.xs or 0) + (key == "PADDDOWN" and 1 or -1)); report(nil) end
+            return
+        end
+        DE.move(key, list); report(nil); return
+    end
     if B then DE.back(); return end
     if not A then return end
     if InCombatLockdown() then DE.refuse(nil, "combat"); fightRefused(); return end
@@ -3141,6 +3162,27 @@ function DE.edge(down)
     end
     DE.aDown = nil
     return not (ctl.on and ctl.mode == "bulk")
+end
+-- bags-de3: X's edges (capture `both` for PAD3): true = act now (onPress). In the grid X is the compare's HOLD and acts on nothing: its
+-- press shows the compare when the cursor's item is comparable (gear), its release hides it. Every other mode keeps X on its RELEASE, as
+-- ever. A release whose press was the grid's never acts (the grid closed while X was held: never a Use / Equip in the Bags grid)
+function DE.comparable()
+    if not (ctl.on and ctl.mode == "bulk") or ctl.deAsk or InCombatLockdown() then return false end
+    local id = bagItemID(ctl.bag, ctl.slot)
+    return id ~= nil and EQ.gearSlots(id) ~= nil
+end
+function DE.xEdge(down)
+    if down then
+        if DE.xDown then return false end              -- a second press edge with no release between
+        DE.xDown = { bulk = ctl.on and ctl.mode == "bulk" }
+        if DE.xDown.bulk and DE.comparable() then DE.xh, DE.xs = true, 0; report(nil) end
+        return false
+    end
+    local was = DE.xDown
+    DE.xDown = nil
+    if DE.xh then DE.xh, DE.xs = nil, 0; report(nil) end
+    if was and was.bulk then return false end
+    return true
 end
 -- the loot window closed: this press's disenchant (DE.queue) now, on the cursor's item, with every check A has - ONE cast for ONE press
 function DE.afterLoot()
@@ -4388,6 +4430,7 @@ local function onLost(why)
     -- keeps the Bags room on screen under the pop-up (never Home)
     local wasBulk = ctl.on and ctl.mode == "bulk"
     DE.aDown, DE.queue, DE.taking = nil, nil, nil      -- bags-de2: a press of the grid's ends with the pad
+    DE.xDown, DE.xh, DE.xs = nil, nil, 0                -- bags-de3: and X's hold
     if wasBulk and why == "npc" and (DE.lootOpen or (DE.lastDone and GetTime() - DE.lastDone < DE.DONE_S)) then
         DE.resume = { at = GetTime(), from = ctl.deFrom, bkey = ctl.bkey, bsel = ctl.bsel }
         ctl.on = false; ctl.pick = nil; ctl.mode = "grid"; ctl.passing = false; ctl.zone = nil; ctl.deAsk = nil
@@ -4465,9 +4508,11 @@ local function tryTake(viaWindow)
                      if ctl.pending then ctl.pending = nil; report("taken") end
                      -- bags-de2: A's two edges (`both`): the Disenchant grid acts on the press, every other mode on the release
                      if key == "PAD1" and down ~= nil and not DE.edge(down) then return end
+                     -- bags-de3: X's two edges: the Disenchant grid's hold-to-compare, every other mode on the release
+                     if key == "PAD3" and down ~= nil and not DE.xEdge(down) then return end
                      onPress(key)
                  end,
-                 both = { "PAD1" },
+                 both = { "PAD1", "PAD3" },
                  lost = onLost, hide = hide,
                  -- bags-de1 (capture v21, Interact i161): the Disenchant grid keeps the pad through an AUTO loot window (the user's pick
                  -- 3a: "the mats go straight to your bags"); an older capture ignores the field

@@ -287,9 +287,10 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             const val DPICK_ROW = -1000  // bags-act1: the Destroy picker's row i = DPICK_ROW - i (36 + its bmv cell; again = A)
             const val GEAR_PICK = -5000  // bags-gear1: the target row's worn slot n = GEAR_PICK - n (bmvq 26, then column n - 1)
             const val DE_TILE = -3000    // bags-de1: the Disenchant grid's tile i = DE_TILE - i (the cursor's tile again = A)
-            const val DE_COLS = 5        // bags-de2: the grid in the LEFT half, 5 to a row (Bags.lua DE.COLS walks the same)
+            // bags-de3 (the user, 2026-12-07: "I think I liked the disenchanting thing to be its old size"): the full-screen grid again,
+            // as wide as Bags' own (Grid.COLS), 10 to a row (Bags.lua DE.COLS walks the same)
+            const val DE_COLS = 10
             const val DE_GAP = 10f
-            const val DE_SPLIT = 8f      // bags-de2: the gap between the grid's half and the loot's half
             const val WIDE_TIP_MAX = 680f  // the 16:9 layout: the tooltip's width at most in its own column
             const val WIDE_TIP_MIN = 260f  // the 16:9 layout: a column narrower than this puts the tooltip beside the cursor instead
             /** the Y menu's rows: the add-on's names -> their words, and a finger's tap (bmvq 19 / 20 / 21; Compare by its prefix) */
@@ -447,7 +448,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
 
         override fun onDraw(c: Canvas) {
             hits.clear(); zones.clear(); useAt = null
-            deGeom.win.setEmpty(); deGeom.loot.setEmpty(); deGeom.cur.setEmpty(); deGeom.tip.setEmpty(); deGeom.cards = 0
+            deGeom.win.setEmpty(); deGeom.loot.setEmpty(); deGeom.cur.setEmpty(); deGeom.tip.setEmpty(); deGeom.cards = 0; deGeom.cmp.setEmpty()
             deGeom.aLabel = ""; deGeom.live = false
             val m = mode()
             // bags-open1: the loot window's tooltip is the one shown. bags-de2 (the user, 2026-12-06: full bags: "The grid stays put behind the
@@ -666,14 +667,15 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
          */
         private fun card(c: Canvas, cur: RectF, name: String, q: Int, tip: JSONObject, changes: List<UiKit.TipLine>,
                          acts: List<Pair<String?, String>>, what: List<Int>, top: Float, bottom: Float,
-                         xw: Pair<Float, Float>? = null, rowAt: Float? = null): RectF? {
+                         xw: Pair<Float, Float>? = null, rowAt: Float? = null, hint: Pair<String, String>? = null): RectF? {
             val key = tip.optString("key")
             val fade = warm.alpha(key, clock())
             if (warm.animating) postInvalidateOnAnimation()
             val lines = tip.optJSONArray("lines")
             val first = lines?.optJSONObject(0)
             val body = TipStack.lines(lines, first != null && first.optString("t") == name) + changes
-            val plateH = if (acts.isEmpty()) 0f else 62f
+            // bags-de3: [hint] = UI Art's hint plate under the tooltip (the Disenchant grid's "X Compare"), no cell, room kept for it
+            val plateH = if (acts.isNotEmpty()) 62f else if (hint != null) 58f else 0f
             // bags-gear2: the gear menu places the tooltip itself (SlideOut.pop: clear of the menu), else beside the cursor
             val (x, tw) = xw ?: place(cur).let { p -> p.first to p.second }
             val colour = Theme.quality(q)
@@ -711,8 +713,12 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 cut = null
             }
             val cells = plate(c, boxNow, acts, what, a)
+            val hinted = if (acts.isEmpty() && hint != null) UiKit.tooltipHint(c, boxNow, hint.first, hint.second, alpha = a) else null
             if (f.scrollMax > 0f) moreMark(c, boxNow, scrolled > 0f, scrolled < f.scrollMax, a)
-            return RectF(boxNow).also { b -> cells.lastOrNull()?.let { l -> b.bottom = maxOf(b.bottom, l.bottom) } }
+            return RectF(boxNow).also { b ->
+                cells.lastOrNull()?.let { l -> b.bottom = maxOf(b.bottom, l.bottom) }
+                hinted?.let { h -> b.bottom = maxOf(b.bottom, h.bottom) }
+            }
         }
 
         /** a cut tooltip: a small gold chevron at the edge that has more (up at the top, down over its row; bags-gear1: the kit's) */
@@ -1159,30 +1165,27 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             val fight = b.optBoolean("fight"); val busy = b.optBoolean("busy"); val loot = b.optBoolean("loot")
             val asking = b.has("ask") && !b.isNull("ask")
             val spell = b.optString("n").takeIf { it.isNotEmpty() } ?: "…"
-            // bags-de2 (the user, 2026-12-06: "make it only take up the left half, and the loot pop up on the right. so that its not flashing
-            // through a ton of screens"): the grid's window in the LEFT half, OUR loot in the RIGHT half (deLoot) - both always there
-            val half = screen.width() / 2f
-            val r = RectF(screen.left, screen.top, screen.left + half - DE_SPLIT / 2f, screen.bottom)
-            val lr = RectF(screen.left + half + DE_SPLIT / 2f, screen.top, screen.right, screen.bottom)
+            // bags-de3 (the user, 2026-12-07: "I think I liked the disenchanting thing to be its old size, but I just want the loot to pop up
+            // over it instead of how it used to go back to the bags"): the grid's window over the whole screen again (bags-de1's size); OUR
+            // loot is the normal pop-up laid over it (deLoot), the grid kept under it
+            val r = RectF(screen)
             deGeom.win.set(r); deGeom.loot.setEmpty(); deGeom.tip.setEmpty(); deGeom.cur.setEmpty(); deGeom.cards = 0
+            deGeom.cmp.setEmpty(); deGeom.comparable = false; deGeom.held = false
             // bags-de2: behind the loot pop-up (full bags: the lootwait, or Interact's pop-up over the room) the grid stays drawn, inert
             val live = st.ctlOn && !st.lootOver
             deGeom.live = live
             val still = asking || !live                         // no finger's press, no pressed look, no tooltip
-            // the room under both halves stays hidden: no loot open = nothing in the right half (the user, 2026-12-06)
-            UiKit.cover(c, screen, 1f)
             val lw = b.optJSONObject("lw")
             val lootN = lw?.optJSONArray("items")?.length() ?: 0
+            val ourLoot = lootN > 0
             val inner = UiKit.windowGround(c, r)
             val strip = UiKit.strip(c, inner)
-            // the cast bar over the foot's strip, as wide as the grid (Home's own bar: castBar)
-            val barR = RectF(inner.left + 16f, strip.top - 14f - 30f, inner.right - 16f, strip.top - 14f)
-            // the grid: Bags' own tiles, 5 across, under the ring; its rows follow the cursor (a finger's scroll stays until it moves)
+            // the grid: Bags' own tiles, 10 across, under the ring; its rows follow the cursor (a finger's scroll stays until it moves)
             val gx = inner.left + 24f
             val t = (inner.width() - 48f - (DE_COLS - 1) * DE_GAP) / DE_COLS
             deStep = t + DE_GAP
             val gy = r.top + UiKit.WINDOW_UNDER_RING + 10f
-            deGrid = RectF(gx - 12f, gy - 12f, gx + DE_COLS * deStep - DE_GAP + 12f, barR.top - 12f)
+            deGrid = RectF(gx - 12f, gy - 12f, gx + DE_COLS * deStep - DE_GAP + 12f, strip.top - 10f)
             deRowsFit = maxOf(1, ((deGrid.bottom - gy + DE_GAP) / deStep).toInt())
             deRows = (n + DE_COLS - 1) / DE_COLS
             if (sel >= 0 && sel != deSelSeen) {
@@ -1229,7 +1232,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 }
                 val home = RectF(x, y, x + t, y + t)
                 deRect[k] = home
-                if (!still) hits.add(RectF(home) to (DE_TILE - i))
+                if (!still && !ourLoot) hits.add(RectF(home) to (DE_TILE - i))     // bags-de3: under our loot's pop-up the tiles rest
                 if (i == sel) cur = home
             }
             cur?.let { UiKit.slotFocus(c, it); deGeom.cur.set(it) }
@@ -1249,14 +1252,13 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             val tx = (r.left + 170f + r.right - 40f) / 2f - total / 2f
             c.drawText(spell, tx, band - (tp.ascent() + tp.descent()) / 2f, tp)
             c.drawText(Tr.t(count), tx + tp.measureText(spell) + 16f, band - (cp.ascent() + cp.descent()) / 2f, cp)
-            // the foot: Home's cast bar over the strip, A <spell> and B Close / Stop in it
+            // the foot (bags-de1's again): Home's cast bar on the left, A <spell> and B Close / Stop on the right
             val bt = strip.top + 13f
-            val bw = (inner.width() - 16f - 20f) * 0.42f
-            val bR = RectF(inner.right - 8f - bw, bt, inner.right - 8f, bt + 111f)
-            val aR = RectF(inner.left + 8f, bt, bR.left - 20f, bt + 111f)
+            val bR = RectF(inner.right - 8f - 300f, bt, inner.right - 8f, bt + 111f)
+            val aR = RectF(bR.left - 24f - 380f, bt, bR.left - 24f, bt + 111f)
+            val barR = RectF(inner.left + 16f, bt + 111f / 2f - 15f, aR.left - 28f, bt + 111f / 2f + 15f)
             val curE = if (sel >= 0) list.optJSONObject(sel) else null
             // bags-de2: A on OUR loot = take it all, then this press's disenchant (Bags.lua DE.takeAll): A live while our loot shows
-            val ourLoot = lootN > 0
             val aOk = curE != null && !fight && (ourLoot || (!busy && !loot && !curE.optBoolean("lk")))
             // the user's ruling, 2026-12-06: "show "Loot + Disenchant" while loot is open" (the spell's name is the game's: kept)
             val aLabel = if (ourLoot) Tr.t("Loot + $spell") else spell
@@ -1273,11 +1275,13 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 val next = p(c, barR, android.os.SystemClock.elapsedRealtime())
                 if (next == 0L) postInvalidateOnAnimation() else if (next < Long.MAX_VALUE) redrawIn(next)
             }
-            // OUR loot: the normal pop-up in the right half while the window is open, else nothing there
-            deLoot(c, lr, lw, still)
-            // the cursor's item: the Bags tooltip card down and right of it (TipPlace; over the right half), never while our loot shows
+            // OUR loot: the normal pop-up laid OVER the grid while the window is open (the grid above the foot dimmed under it, as the
+            // ordinary pop-up dims the room; A / B in the foot stay lit: A = Loot + <spell>)
+            if (ourLoot) UiKit.cover(c, RectF(inner.left, r.top, inner.right, strip.top), 0.45f)
+            deLoot(c, r, lw, still)
+            // the cursor's item: the short tooltip down and right of it (TipPlace), hold X to compare; never while our loot shows
             if (cur != null && curE != null && !still && !ourLoot)
-                deTooltip(c, cur, curE.optInt("b", -1), curE.optInt("s", -1), screen.top + 98f, screen.bottom - 8f)
+                deTooltip(c, cur, curE.optInt("b", -1), curE.optInt("s", -1), inner.top + 8f, strip.top - 8f, b)
             else { cut = null; stickWanted(false) }
             if (asking) deAsk(c, screen, b, spell)
             zones.add(RectF(screen))
@@ -1351,7 +1355,9 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         /**
          * bags-de2: OUR loot window (Bags.lua DE.lootDoc, bulk.lw: the grid kept the pad through it; the user, 2026-12-06 on de2_label_loot.png: "The loot window being full screen is weird just have it pop up like
          * normal on the right"): the normal loot pop-up (InteractView.compactLoot: 600 wide, the marble floating ground, up to five cards,
-         * the frame "Items") at the top of the RIGHT half, beside the grid. No loot open: nothing there. A finger on it = A (take it all).
+         * the frame "Items"). bags-de3 (the user, 2026-12-07: "I just want the loot to pop up over it instead of how it used to go back to
+         * the bags"): centred at the top of [lr] = the full-size grid's window, laid OVER the grid (the grid stays under it; no swap to the
+         * Bags room). No loot open: nothing. A finger on it = A (take it all).
          */
         private fun deLoot(c: Canvas, lr: RectF, lw: JSONObject?, asking: Boolean) {
             val items = lw?.optJSONArray("items") ?: return
@@ -1379,8 +1385,17 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             if (!asking) hits.add(RectF(r) to 31)
         }
 
-        /** the cursor's item: the Bags tooltip card beside its tile (the same card, place and fit as the grid's; no buttons under it) */
-        private fun deTooltip(c: Canvas, cur: RectF, bag: Int, slot: Int, top: Float, bottom: Float) {
+        /**
+         * the cursor's item: the Bags tooltip card beside its tile (the same card and fit as the grid's; no buttons under it).
+         * bags-de3 (the user, 2026-12-07: "the item when disenchanting should have the hold x to compare thing instead of showing all it
+         * does right now"; the HOLD X TO COMPARE ruling, 2026-09-30: "if the Item is comparable, it should show a button under the tooltip
+         * saying X to compare and then expand the tooltip when held, and then scroll up and down with the dpad or control stick and then
+         * it goes back to normal when not holding X"): the item's OWN tooltip only (no stat changes at its foot any more) and, for a
+         * comparable item, UI Art's "X Compare" plate under it. While X is HELD (Bags.lua DE: bulk.xh) the plate gives way to the worn
+         * piece(s) - "Currently Equipped", the stat changes at each one's foot (BagsCompare.cards, the Compare sheet's own cards) - beside
+         * the tooltip, the same top; the D-pad (bulk.xs) scrolls them. Let go of X: back to the short one.
+         */
+        private fun deTooltip(c: Canvas, cur: RectF, bag: Int, slot: Int, top: Float, bottom: Float, b: JSONObject) {
             val it = st.items[st.key(bag, slot)] ?: run { cut = null; stickWanted(false); return }
             val name = it.optString("name").takeIf { s -> real(s) } ?: "Loading…"
             val q = if (it.has("quality")) it.optInt("quality") else 1
@@ -1388,14 +1403,42 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             val live = st.ctl?.optJSONObject("tip")?.takeIf { st.ctlOn }
             val shown = st.tips.pick(key, it.optInt("count", 1), live, name, q, clock()) { fallbackTip(key, it) }
             if (shown.held) redrawIn(HOLD_REDRAW_MS)
+            val eq = eqCards(cardsOf(shown.tip, it))
+            val comparable = eq.isNotEmpty()
+            val held = comparable && b.optBoolean("xh")
+            deGeom.comparable = comparable; deGeom.held = held
             // bags-de2 (the user, 2026-12-06: "the tooltip offset needs to move down a bit and to the right, its covering the other items too
-            // much"): TipPlace's offset from the tile, over the right half; the Bags tooltip's width
+            // much"): TipPlace's offset from the tile; the Bags tooltip's width
             val tw = maxOf(1f, (width / 2f - 30f) * 0.9f)
-            val x = TipPlace.x(cur, tw, 16f, width - 16f).first
-            val box = card(c, cur, shown.name, shown.quality, shown.tip, changesOf(shown.tip, it), emptyList(), emptyList(), top, bottom,
-                xw = x to tw, rowAt = TipPlace.y(cur))
-            if (box != null) deGeom.tip.set(box)
+            val (x, onRight) = TipPlace.x(cur, tw, 16f, width - 16f)
+            val box = card(c, cur, shown.name, shown.quality, shown.tip, emptyList(), emptyList(), emptyList(), top, bottom,
+                xw = x to tw, rowAt = TipPlace.y(cur), hint = if (comparable && !held) "rev_x" to "Compare" else null)
+            if (box != null) {
+                deGeom.tip.set(box)
+                if (held) deCompare(c, cur, box, onRight, eq, top, bottom, b.optInt("xs", 0))
+            }
             stickWanted(cut != null)
+        }
+
+        /** bags-de3: X held: the worn piece(s) beside the item's tooltip ([box]), on its side of the cursor when they fit, else the other */
+        private fun deCompare(c: Canvas, cur: RectF, box: RectF, onRight: Boolean, eq: List<Eq>, top: Float, bottom: Float, steps: Int) {
+            val cw = box.width() * UiKit.COMPARE_SCALE
+            val gap = 6f
+            val cx = (if (onRight) { if (box.right + gap + cw <= width - 16f) box.right + gap else cur.left - TipPlace.GAP - cw }
+                      else { if (box.left - gap - cw >= 16f) box.left - gap - cw else cur.right + TipPlace.GAP }).coerceIn(16f, maxOf(16f, width - cw - 16f))
+            val heights = eq.map { e -> UiKit.tooltip(c, 0f, -9999f, cw, e.name, e.colour, e.lines, header = e.head, alpha = 0).height() }
+            val total = heights.sum() + 10f * (eq.size - 1)
+            val room = bottom - top
+            val over = maxOf(0f, total - room + 4f)
+            val lift = minOf(over, maxOf(0, steps) * TipStack.STEP)
+            val y0 = if (over > 0f) top - lift else maxOf(top, minOf(box.top, bottom - total - 4f))
+            c.save(); c.clipRect(cx - 4f, top, cx + cw + 4f, bottom)
+            var y = y0
+            for (e in eq) y = UiKit.tooltip(c, cx, y, cw, e.name, e.colour, e.lines, header = e.head).bottom + 10f
+            c.restore()
+            if (over > 0f) moreMark(c, RectF(cx, top, cx + cw, bottom), lift > 0f, lift < over, 255)
+            deGeom.cmp.set(cx, maxOf(top, y0), cx + cw, minOf(bottom, y - 10f))
+            zones.add(RectF(deGeom.cmp))
         }
 
         /** the window's A button with the spell's own name on it (the game's words: never through Tr.t), its glyph at the left */
@@ -1676,7 +1719,10 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
      *  cursor's tooltip (empty = none drawn), the loot cards drawn */
     /** bags-de2: where the grid drew last (the tests): its halves, the cursor's tile, its tooltip, the loot's cards; A's words; [live] = a
      *  finger's press counts (false while it waits behind the loot pop-up, full bags) */
-    class DeGeom { val win = RectF(); val loot = RectF(); val cur = RectF(); val tip = RectF(); var cards = 0; var aLabel = ""; var live = false }
+    /** bags-de3: [cmp] = the worn pieces drawn beside the tooltip while X is held (empty = none); [comparable] = the "X Compare" plate's
+     *  item; [held] = X held on it */
+    class DeGeom { val win = RectF(); val loot = RectF(); val cur = RectF(); val tip = RectF(); var cards = 0; var aLabel = ""; var live = false
+                   val cmp = RectF(); var comparable = false; var held = false }
     val deGeom: DeGeom get() = ctlLayer.deGeom
     /**
      * bags-de2 (the user, 2026-12-06: "the disenchant cast bar already is there, using the XP bar for disenchanting as well is reduntant and

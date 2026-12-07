@@ -523,9 +523,10 @@ function NEWLOOT() LOOTS = { { 132871, "Strange Dust", 3, 1 }, { 132874, "Lesser
 L.execute('TARGETING, SCT, TSID, CASTING, COMBAT = false, false, nil, nil, false; NOW = NOW + 30')
 touch(29); touch(27); L.eval('WowCompanion._bagsShutTap')(9)
 check(doc().mode == 'bulk' and len(rows(doc())) == 8, "[de2] the grid over 8 boots", (doc().mode, rows(doc())))
-check(L.eval('WowCompanion._de.COLS') == 5, "[de2] the grid is 5 to a row (the left half)", L.eval('WowCompanion._de.COLS'))
+# bags-de3 (the user, 2026-12-07: "I think I liked the disenchanting thing to be its old size"): 10 to a row again
+check(L.eval('WowCompanion._de.COLS') == 10, "[de3] the grid is 10 to a row (the full-size grid again)", L.eval('WowCompanion._de.COLS'))
 touch(38)
-check(doc().bulk.sel == 6, "[de2] down from the 1st item: the 6th (5 to a row, as the app draws it)", doc().bulk.sel)
+check(doc().bulk.sel == 1, "[de3] down from the 1st of 8 items: still the 1st (one row of 10, as the app draws it)", doc().bulk.sel)
 touch(37); touch(35)
 check(doc().bulk.sel == 2, "[de2] up then right: the 2nd", doc().bulk.sel)
 touch(34)
@@ -638,6 +639,52 @@ ev('LOOT_CLOSED')
 L.execute('WowCompanion.capture.version = 21; WowCompanion.capture.lootPop = nil; NOW = NOW + 5')
 cast_ok()
 check(lp() is True, "[de2] an older Interact (capture v21): lootPass true as before (the pop-up path)", lp())
+L.execute('NOW = NOW + 30')
+
+# ================================================================ bags-de3: HOLD X TO COMPARE in the grid (the user, 2026-12-07: "the item when
+# disenchanting should have the hold x to compare thing instead of showing all it does right now"; Interact's ruling of 2026-09-30)
+touch(27); L.eval('WowCompanion._bagsShutTap')(9)
+check(doc().mode == 'bulk', "[de3] (the grid again)", doc().mode)
+both = L.eval('SPEC.both')
+check(both is not None and 'PAD3' in list(both.values()) and 'PAD1' in list(both.values()),
+      "[de3] the take asks for X's two edges too (capture `both`: PAD1 and PAD3)", both and list(both.values()))
+press = L.eval('function(k, d) SPEC.press(k, d) end')
+s0 = useq(); sel0 = doc().bulk.sel
+check(doc().bulk.xh is None, "[de3] X not held: no compare (the short tooltip)", doc().bulk.xh)
+press('PAD3', True)
+check(doc().bulk.xh is True and useq() == s0, "[de3] X's press on gear: the compare shows (bulk.xh), nothing cast", (doc().bulk.xh, useq() - s0))
+press('PADDDOWN', True); press('PADDDOWN', True); press('PADDUP', True)
+check(doc().bulk.sel == sel0 and doc().bulk.xs == 1, "[de3] X held: the D-pad scrolls the compare (xs), the cursor stays", (doc().bulk.sel, doc().bulk.xs))
+press('PADDRIGHT', True)
+check(doc().bulk.sel == sel0, "[de3] X held: left / right do nothing", doc().bulk.sel)
+press('PAD3', False)
+check(doc().bulk.xh is None and doc().bulk.xs is None and doc().mode == 'bulk' and useq() == s0,
+      "[de3] X let go: back to the short tooltip, still the grid, nothing cast", (doc().bulk.xh, doc().mode))
+press('PADDRIGHT', True)
+check(doc().bulk.sel == sel0 + 1, "[de3] X let go: the D-pad walks the grid again", doc().bulk.sel)
+# not gear: no compare (the hold does nothing)
+press('PADDLEFT', True)
+cid = doc().bulk.list[doc().bulk.sel].id
+L.execute('ITEM[%d] = { 7, "", 2 }' % cid)
+press('PAD3', True)
+check(doc().bulk.xh is None, "[de3] an item that is not gear: X held shows no compare", (cid, doc().bulk.xh))
+press('PAD3', False)
+L.execute('ITEM[%d] = { 4, "INVTYPE_FEET", 2 }' % cid)
+# X held, the grid closed by B: X's release does NOTHING in the Bags grid (never a Use / Equip of the item there)
+press('PAD3', True)
+check(doc().bulk.xh is True, "[de3] (X held again)", doc().bulk.xh)
+touch(33)
+check(doc().mode == 'grid', "[de3] B closes the grid with X held", doc().mode)
+n0 = doc().note
+press('PAD3', False)
+check(doc().note == n0 and doc().mode == 'grid', "[de3] ... and X's release there does nothing (its press was the grid's)", (n0, doc().note))
+# the Bags grid: X still acts on its RELEASE, never its press
+press('PAD3', True)
+n1 = doc().note
+press('PAD3', False)
+check(n1 == n0 and doc().note != n0, "[de3] the Bags grid: X acts on its release only, as ever", (n0, n1, doc().note))
+if doc().mode == 'bulk':
+    touch(33)
 L.execute('NOW = NOW + 30')
 
 # ---------------------------------------------------------------- no trace
