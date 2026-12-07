@@ -387,8 +387,22 @@ class PadTabPage(
         if (now >= chooserWantUntil || (c.note == "leave")) { chooserWant = null; return }
         if (!c.on || c.view != v || c.pos != p) return
         chooserWant = null
-        fingerOnButton = true; tLock = null; tChooser = "spells"; scroll = 0f
+        fingerOnButton = true
+        fingerChooser(null)
         host.invalidate()
+    }
+
+    /**
+     * p69 A FINGER'S BIND (the user, 2026-12-07: "when opening controller binds, and selecting bind, the D pad seems to not move over to
+     * the side of the window to move around the binds selection, instead moving on the left side basically closing the binding. I
+     * noticed when trying to apply a tap to cast bind."): the chooser a finger opens (Bind, Home's + on an empty tap-to-cast slot) is
+     * shown at once, and while the room holds the controller the add-on's OWN chooser is opened on the same button (Book b102's page-4
+     * code 2, as its A) - so the D-pad walks the chooser, A picks and B backs out. It was the app's alone: the add-on's cursor stayed on
+     * the buttons, the D-pad walked the left page and its echo closed the app's chooser. The add-on's echo ("chooser") takes over.
+     */
+    private fun fingerChooser(lock: Int?) {
+        tLock = lock; tChooser = "spells"; scroll = 0f
+        if (ctl?.on == true) tap(PadMapModel.chooseCells())
     }
 
     /** a finger chose a tab: shown at once; the addon's echo (its padtab pick) follows */
@@ -2634,7 +2648,7 @@ class PadTabPage(
         // Move: pick it up (a pick; the addon carries the chosen button)
         if (view == "radial" && was == DOWN_MOVE && radId(pos) == 0) return                     // p16: an empty slice has no Move
         if (view == "radial" && was == DOWN_CHANGE && actRect(w, h).contains(x, y)) {
-            if (m.combat) say(COMBAT) else { tLock = null; tChooser = "spells"; scroll = 0f }
+            if (m.combat) say(COMBAT) else fingerChooser(null)
             return
         }
         if (was == DOWN_MOVE && moveAt(w, h).contains(x, y) && slotOf(m, shown(), pos).let { it?.kind == PadMapModel.Kind.BIND || it?.stick != null }) {
@@ -2652,11 +2666,11 @@ class PadTabPage(
                 sl == null -> {}
                 sl.kind == PadMapModel.Kind.FIXED && !(view == "combat" && PadMapModel.isFace(sl)) -> {}
                 m.combat -> say(COMBAT)
-                stickHere() -> { tLock = shown(); tChooser = "spells"; scroll = 0f }            // p52: the eight's chooser
+                stickHere() -> fingerChooser(shown())                                         // p52: the eight's chooser
                 sl.kind != PadMapModel.Kind.FIXED && sl.storage == null -> {}
                 view == "combat" && m.paused && !PadMapModel.isFace(sl) -> say(PAUSED_LINE)          // m40
                 // b-bind-hold-triggers: the set on show NOW (a trigger held) is the one it goes on, released or not
-                else -> { tLock = shown(); tChooser = "spells"; scroll = 0f }
+                else -> fingerChooser(shown())                                                // p69: the add-on's too
             }
         }
     }
