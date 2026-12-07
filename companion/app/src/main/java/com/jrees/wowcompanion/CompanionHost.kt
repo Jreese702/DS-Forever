@@ -5069,6 +5069,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "aggrocov" -> if (current) AggroDoc.coverage(msg)?.let { c -> LiveMobs.shared.onCoverage(c)
                 Log.i("WCMAP", "aggro: coverage: plates ${c.maxd?.toInt() ?: "?"} yd, offscreen ${c.offscreen}, enemies ${c.enemies}, ${c.sp.size} spells, ${c.it.size} items") }
             "aggroack" -> if (current) AggroDoc.ack(msg)?.let { a -> Log.i("WCMAP", "aggro: ack ${a.op} k ${a.k} s ${a.s} ${if (a.ok) "ok" else "refused ${a.why ?: ""}"}") }
+            // the LT / RT probe's lines (PadMap, test builds only): logged so one logcat read finds "WCPROBE LTRT"
+            "wcprobe" -> if (LtRtProbe.testBuild()) Log.i("WCPROBE", msg.optString("w").take(400))
             // QuestieDB's pins and spawn spots for one map (Quests' q21 pair; Map draws them)
             "qdbpins" -> { mapView.onQdbPins(msg); worldMapRoom.onQdbPins(msg) }
             "qdbnodes" -> { mapView.onQdbNodes(msg); worldMapRoom.onQdbNodes(msg) }
