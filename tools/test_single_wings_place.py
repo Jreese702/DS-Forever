@@ -57,8 +57,8 @@ def part_a():
     print("\n-- A the channel (Book b91 / PadMap m210)")
     pm_src = src("WowCompanionSpells", "PadMap.lua")
     bk_src = src("WowCompanionSpells", "Book.lua")
-    chk("A0. PadMap m210, Book b91 and their notes", 'local PV = "m225"' in pm_src and "m210 SINGLE SCREEN MODE'S LAYOUT EDITOR" in pm_src
-        and 'local BV = "b100"' in bk_src and "b91 SINGLE SCREEN MODE'S LAYOUT EDITOR" in bk_src)
+    chk("A0. PadMap m210, Book b91 and their notes", 'local PV = "m226"' in pm_src and "m210 SINGLE SCREEN MODE'S LAYOUT EDITOR" in pm_src
+        and 'local BV = "b101"' in bk_src and "b91 SINGLE SCREEN MODE'S LAYOUT EDITOR" in bk_src)
     W = tep.tct.boot()
     pm = 'WowCompanion.padMap'
     chk("A1. the API is there (wingsSet / wingsPlace)",
@@ -126,7 +126,7 @@ def settle(G, tick, combat):
 def part_b():
     print("\n-- B the Wings (ActionBar nbar37)")
     ab = src("WowCompanion", "ActionBar.lua")
-    chk("B0. ActionBar nbar37 and its note", 'local NB = { V = "nbar46"' in ab and "nbar37 SINGLE SCREEN MODE'S LAYOUT EDITOR" in ab)
+    chk("B0. ActionBar nbar37 and its note", 'local NB = { V = "nbar47"' in ab and "nbar37 SINGLE SCREEN MODE'S LAYOUT EDITOR" in ab)
     # the plain place (all 20) at rest and in a fight
     L0, G0, t0 = scene(True, [20] * 6)
     rest0 = twr.last(G0)

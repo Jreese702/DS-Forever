@@ -105,6 +105,32 @@ object HoldCast {
         return out
     }
 
+    /**
+     * feat/button-modes (PadMap m226): the holdmap's `md` ({ "lt:5": { p, d, w, n } }) - the places with settings of their own: p = 1
+     * the main on the press, d = 1 the second action on a double tap, w its window (ms; 300 when absent or odd), n the hold's own looks
+     * (2..6). B never. An add-on before m226 sends none: empty (every press as before)
+     */
+    fun parseModes(msg: JSONObject): Map<Int, HoldRelease.PlaceMode> {
+        val md = msg.optJSONObject("md") ?: return emptyMap()
+        val out = HashMap<Int, HoldRelease.PlaceMode>()
+        for (k in md.keys()) {
+            val p = k.split(':')
+            if (p.size != 2) continue
+            val pos = p[1].toIntOrNull() ?: continue
+            if (pos == 7) continue                                          // never B
+            val key = keyOf(p[0], pos) ?: continue
+            val o = md.optJSONObject(k) ?: continue
+            val w = o.optInt("w", 0).takeIf { it in 100..2000 }?.toLong() ?: HoldRelease.DW_DEFAULT
+            out[key] = HoldRelease.PlaceMode(press = o.optInt("p", 0) == 1, dbl = o.optInt("d", 0) == 1, windowMs = w,
+                need = o.optInt("n", 0).takeIf { it in 2..6 })
+        }
+        return out
+    }
+    /** feat/button-modes: the places' own settings now (the holdmap's md; empty while it is not "on") */
+    @Volatile var modes: Map<Int, HoldRelease.PlaceMode> = emptyMap()
+    /** feat/button-modes: the layer player 1's triggers make now (WinHandler's write: L2 / R2 bits, or their pull) */
+    @Volatile private var layNow = 0
+
     // ------------------------------------------------------------------------------------------------------------------ the picture
 
     /**
@@ -123,6 +149,8 @@ object HoldCast {
                 private val gameOf: () -> Boolean = { release.looksSaid }) {
         /** the places the add-on keeps now (the `holdmap`) */
         var map: Set<Int> = emptySet()
+        /** feat/button-modes: the places' own settings (a double tap draws no ring; a hold time of its own paces it) */
+        var modes: Map<Int, HoldRelease.PlaceMode> = emptyMap()
         /** the hold time's looks (read each time, so Settings and a reset are followed at once) */
         val ticks: Int get() = ticksOf()
         private val t0 = LongArray(9) { -1L }
@@ -161,9 +189,10 @@ object HoldCast {
             firedAt[pos] = -1L
             pendAt[pos] = -1L
             game[pos] = false
-            if (key(layer, pos) in map) {
+            val md = modes[key(layer, pos)]
+            if (key(layer, pos) in map && md?.dbl != true) {
                 t0[pos] = now; lay[pos] = layer
-                val n = ticks; val f = ftOf()
+                val n = md?.need ?: ticks; val f = ftOf()
                 full[pos] = HoldRelease.fireMs(n, f) + bumpOf().coerceAtLeast(0L)
                 ring[pos] = if (earlyOf()) HoldRelease.ringMs(n, f) else full[pos]
                 // m206: paced to the need-th look expected (a frame to the keep, half the 0.2 s phase, n - 1 looks), full at its word
@@ -525,6 +554,9 @@ object HoldCast {
         release.cn = msg.optInt("cn", 0).takeIf { it in 2..4 }
         // m206: an add-on that says its clock's looks
         release.looksSaid = (msg.optString("v").removePrefix("m").toIntOrNull() ?: 0) >= 206
+        // feat/button-modes: the places' own settings (only while the router keeps presses for the game: "on")
+        val md = if (PlayModes.current == PlayMode.STREAM || mapWhy != "on") emptyMap() else parseModes(msg)
+        modes = md; watch.modes = md
     }
 
     /** CompanionHost: a CURRENT `facecast` (main thread): m199 a kept key-down's keep word ("hk" keep), any other word for its position
@@ -548,10 +580,14 @@ object HoldCast {
         }
         if (hk == "keep") {
             val lay = layerOf(msg.optString("lay")) ?: 0
-            val need = msg.optInt("need", 0).takeIf { it in 2..4 }
+            // feat/button-modes: a place's own hold time may be 2..6 looks (own = 1); dt = a double tap's keep, dw its window
+            val own = msg.optInt("own", 0) == 1
+            val need = msg.optInt("need", 0).takeIf { it in 2..(if (own) 6 else 4) }
             // fix/hold-tweaks: mk = the router saw the launcher's armed code with the key-down: the fire goes at the ring's full point
             val mk = msg.optInt("mk", 0) == 1
-            if (release.keep(msg.optString("key").ifEmpty { null }, pos, lay, need, now, mk)) fireNow(now)   // a late word fires at once
+            val dt = msg.optInt("dt", 0) == 1
+            val dw = msg.optInt("dw", 0).takeIf { it > 0 }
+            if (release.keep(msg.optString("key").ifEmpty { null }, pos, lay, need, now, mk, dt, dw, own)) fireNow(now)   // a late word fires at once
             else schedule(release.nextWorkAt())
             return
         }
@@ -629,6 +665,10 @@ object HoldCast {
         // fix/hold-tweaks: a press let go after its ring filled before its keep word waits for it only where the add-on keeps now
         release.mayKeep = { ctl -> val p = HoldRelease.posOfCtl(ctl); p > 0 && watch.map.any { it % 8 == p - 1 } }
         release.trigFree = { trigL < TRIG_FREE || trigR < TRIG_FREE }
+        // feat/button-modes: a press's place settings on the layer held at its down (only a place the router keeps for the game)
+        release.modeOf = { ctl -> modes.takeIf { it.isNotEmpty() }?.get(key(layNow, HoldRelease.posOfCtl(ctl))) }
+        release.layNow = { layNow }
+        release.onDouble = { pos, layer -> doubled(pos, layer) }
     }
 
     /** the clock's looks the picture and the fire use: the add-on's `cn` when known, else Settings' */
@@ -704,6 +744,8 @@ object HoldCast {
      *  [canceling]: Android's cancel, [HoldRelease.cancelUp]; a down: its source, [inputFrom]) */
     @JvmStatic @Synchronized fun padIn(buttons: Int, up: Boolean, right: Boolean, down: Boolean, left: Boolean, now: Long) {
         val b = buttons and 0xFFFF
+        // feat/button-modes: the layer of this write (LT bit 10, RT bit 11, or their pull) - the place a press's settings are read at
+        layNow = (if (b and (1 shl 10) != 0 || trigL >= 0.5f) 1 else 0) or (if (b and (1 shl 11) != 0 || trigR >= 0.5f) 2 else 0)
         inDpad[0] = up; inDpad[1] = right; inDpad[2] = down; inDpad[3] = left
         val cancel = cancelIn
         for (c in 0 until HoldRelease.CTLS) {
@@ -716,6 +758,7 @@ object HoldCast {
         }
         lastButtons = b
         System.arraycopy(inDpad, 0, lastDpad, 0, 4)
+        if (release.takeTimerWish()) schedule(release.nextWorkAt())   // feat/button-modes: a double tap's window to its end
     }
     /** WinHandler: the controls forced up for the game now (bits 0 / 2 / 3 = buttons A / X / Y; 4..7 = dpad[0..3]); one volatile read */
     @JvmStatic fun forcedMask(): Int = release.forcedMask
@@ -749,6 +792,14 @@ object HoldCast {
     private fun filled(pos: Int, layer: Int) {
         if (watch.box) return
         fillPos = pos
+        takeover.start(pos, layer, bandClock())
+        onChange?.invoke()
+    }
+    /** feat/button-modes: a double tap's second action went (the router runs it with our code): the takeover, as a fire's (no SHORT
+     *  answer is looked for: no fire point) */
+    private fun doubled(pos: Int, layer: Int) {
+        log("double pos=$pos lay=$layer")
+        if (watch.box) return
         takeover.start(pos, layer, bandClock())
         onChange?.invoke()
     }

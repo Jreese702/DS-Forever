@@ -170,7 +170,7 @@ class HoldCastUiTest {
         assertFalse("no over-macro line in the pane (the grid's mark says it)", pane.contains("overMacro"))
         assertTrue(pane.contains("Tr.t(\"Press\")") && pane.contains("Tr.t(\"Hold\")"))
         // the user, 2026-11-24: "Use the word bind instead of change"; "the bind hold should be under the move"
-        assertTrue("Y Bind hold: the kit's button", pane.contains("UiKit.button(c, holdRect(m, w, h), HOLD_BIND, glyph(6)"))
+        assertTrue("Y Bind hold: the kit's button", pane.contains("UiKit.button(c, holdRect(m, w, h), if (dtHere()) HOLD_BIND_DT else HOLD_BIND, glyph(6)"))
         assertTrue("A Bind", pane.contains("if (fightTab) \"Bind combat spell\" else \"Bind\", glyph(8)") && !pane.contains("\"Change"))
         assertTrue("the order: X Move above Y Bind hold above A Bind (the hold in Move's own place, Move one step up)",
             room.contains("private fun holdRect(m: PadMapModel.Map, w: Float, h: Float): RectF = moveRect(w, h)")
