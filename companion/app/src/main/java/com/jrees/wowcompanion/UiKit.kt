@@ -586,6 +586,7 @@ object UiKit {
             return
         }
         val e = minOf(edge, r.width() / 2f, r.height() / 2f)
+        if (!(e > 0f)) return // an empty or inverted box: the tile loops below would never advance
         c.save()
         c.clipRect(r.left, r.top + e, r.right, r.bottom - e)
         var y = r.top + e

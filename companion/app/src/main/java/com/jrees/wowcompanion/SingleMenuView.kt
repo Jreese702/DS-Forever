@@ -435,7 +435,7 @@ class SingleMenuView(ctx: Context) {
             litFrom = was?.let { it.cx to it.cy }; litAt = now; litNow = lit
         }
         for ((i, d) in ds.withIndex()) {
-            val rk = rowK(i, hub)
+            val rk = rowK(i, hub) * ringK(d)
             if (rk <= 0.01f) continue
             val (fx, fy) = SingleMenu.riseFrom(d, dock, w, h)
             val cx = fx + (d.cx - fx) * rk; val cy = fy + (d.cy - fy) * rk
@@ -515,7 +515,8 @@ class SingleMenuView(ctx: Context) {
                         UiKit.shoulderGlyph(true) to "Tabs")
                 else UiKit.hints(c, right, y, UiKit.backGlyph() to (if (fight) "Game" else "Back"))
                 val r = room
-                if (r != null && r != Room.HOME && triggersOn()) {
+                // a band pod (Bags) stands where ZR's word would: ZL / ZR still step rooms, their words stay out
+                if (r != null && r != Room.HOME && triggersOn() && !bandPod()) {
                     val p = UiKit.bodyPaint(SingleMenu.label(SingleType.BODY) * s, Theme.text)
                     SingleMenu.step(order, r, -1)?.let { prev ->
                         UiKit.pad(c, "${padSet()}_ltrigger", SingleMenu.ZL_X * s, y, 46f * s)
@@ -561,7 +562,18 @@ class SingleMenuView(ctx: Context) {
     fun discAt(x: Float, y: Float): Room? {
         if (phase == Phase.CLOSED || running && (move == Move.DROP || move == Move.FOLD_DROP)) return null
         val pad = 10f * h / 1080f
-        return discs().firstOrNull { d -> val dx = x - d.cx; val dy = y - d.cy; dx * dx + dy * dy <= (d.d / 2f + pad) * (d.d / 2f + pad) }?.room
+        return discs().filter { ringK(it) > 0.5f }
+            .firstOrNull { d -> val dx = x - d.cx; val dy = y - d.cy; dx * dx + dy * dy <= (d.d / 2f + pad) * (d.d / 2f + pad) }?.room
+    }
+
+    /** the room pod [room] reaches into the band (SinglePod.overBand: Bags): the ring of rooms over it is out, the swirl hub stays */
+    private fun bandPod(): Boolean = phase == Phase.ROOM && room?.let { SinglePod.roomPod(it, SingleVision.on) && SinglePod.overBand(it) } == true
+
+    /** disc [d]'s share of the row now: 0 for the ring's rooms under a band pod ([bandPod]), faded out with the pod's unfold */
+    private fun ringK(d: SingleMenu.Disc): Float {
+        if (d.room == Room.HOME || !bandPod()) return 1f
+        if (!running && k >= 1f) return 0f
+        return if (move == Move.UNFOLD || move == Move.RISE_UNFOLD || move == Move.SLIDE) (1f - k).coerceIn(0f, 1f) else 0f
     }
 
     // ---------------------------------------------------------------- the two layers

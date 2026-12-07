@@ -172,4 +172,32 @@ class SinglePodDocksTest {
         assertSame(s.holder, s.map.parent)
         s.docks.close()
     }
+    @Test fun theCoveredDocksFadeWithThePod() {
+        // the user: "Add a fade" - out with the pod's unfold, back with its fold and drop, the same timing (SinglePod.fadeMs)
+        val s = stage()
+        s.play(Arr.OUT); s.settle(30)
+        assertEquals(1f, alpha(s, Piece.PARTY), 0f)
+        s.play(Arr.OUT, pod = Room.QUESTS)
+        assertEquals("the fade starts where the dock stood", 1f, alpha(s, Piece.PARTY), 0f)
+        assertTrue("a fade under way", s.docks.fading)
+        assertEquals("the pod's unfold timing", SingleMenu.UNFOLD_MS, s.docks.fadeMsNow)
+        assertFalse("no touch from the start", s.sub(Piece.PARTY)!!.touch)
+        s.settle(30)
+        assertEquals(SinglePod.UNDER_A, alpha(s, Piece.PARTY), 0f)
+        assertEquals("the live minimap never fades", 1f, alpha(s, Piece.MAP), 0f)
+        // back to the game: the covered docks fade back in over the fold and drop
+        s.play(Arr.OUT)
+        assertEquals("back from where it stood", SinglePod.UNDER_A, alpha(s, Piece.PARTY), 0f)
+        assertTrue(s.docks.fading)
+        assertEquals("the pod's fold and drop timing", SingleMenu.ms(SingleMenu.Move.FOLD_DROP), s.docks.fadeMsNow)
+        s.settle(30)
+        assertEquals(1f, alpha(s, Piece.PARTY), 0f)
+        // the map sheet: the same fade, on the sheet's own grow
+        assertTrue(s.home.openMapModule()); s.settle(30)
+        s.play(Arr.OUT, animate = true, sheet = "map")
+        assertEquals(1f, alpha(s, Piece.PARTY), 0f)
+        s.settle(30)
+        if (Piece.PARTY in s.docks.podStep) assertEquals(SinglePod.UNDER_A, alpha(s, Piece.PARTY), 0f)
+        s.docks.close()
+    }
 }

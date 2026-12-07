@@ -3680,9 +3680,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         m.onPage = { box, a -> menuPage(box, a) }
         // THE POD FRAME (SinglePod, rollout step 2): the pod rooms' title rows (Quests: its count, its tab chips, its note) and a finger
         // on a chip; the Map pod's frame names the room alone (its own crumbs say where)
-        m.podHead = { rm -> if (rm == Room.QUESTS) questsView.podHead() else null }
+        m.podHead = { rm -> when (rm) { Room.QUESTS -> questsView.podHead(); Room.BAGS -> bagsView.podHead(); else -> null } }
         m.onPodTab = { rm, i -> if (rm == Room.QUESTS) questsView.podTab(i) }
         questsView.onPodHead = { menu?.podSync() }
+        bagsView.onPodHead = { menu?.podSync() }
         val fill = { FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
         m.back.visibility = View.GONE; m.front.visibility = View.GONE
         r.addView(m.back, 0, fill())                                       // under the rooms column: the stage's frame
@@ -3900,6 +3901,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     /** MENU: the pod room on show ([r], null = none) draws its pod form (Quests: its list on the frame's glass, its card beside it) */
     private fun menuPod(r: Room?) {
         if (::questsView.isInitialized) questsView.podList = if (r == Room.QUESTS) SinglePod.listW(Room.QUESTS).toFloat() else 0f
+        // step 3: Bags' page right of its tooltip's column, as wide as its frame
+        if (::bagsView.isInitialized) bagsView.podPage = if (r == Room.BAGS) SinglePod.pageW(Room.BAGS) else 0
         // the column's own ink goes under a pod (the frame's glass and the game show through round the room's own drawing)
         roomsRoot?.background?.alpha = if (r != null || homeView.singleLayersOnly) 0 else 255
     }

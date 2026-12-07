@@ -91,6 +91,7 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
         up = on
         if (!on) {
             anim?.cancel(); anim = null
+            fadeAnim?.cancel(); fadeAnim = null; podRoom = null
             for (p in Piece.values()) if (win[p] != null || (p == Piece.TALK && talkUp)) shell.sub(p.sub).shown(false)
             win.clear(); now.clear(); plan = null
             talkUp = false
@@ -123,12 +124,18 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
         if (p == plan && hide == off && step == podStep) return           // (the tick asks every 100 ms: a glide under way goes on)
         val to = p.boxes().mapValues { (k, b) -> if (k in hide) null else b }
         val from = HashMap(now)
-        plan = p; off = hide; podStep = step; podUnder = under()
+        // the fade (SinglePod.fadeMs): each shown dock's alpha now, faded from there to its new one after the lay
+        fadeAnim?.cancel(); fadeAnim = null
+        val wasA = LAID.filter { now[it] != null }.associateWith { slot(it).alpha }
+        val wasPod = podRoom
+        val wasStep = podStep
+        plan = p; off = hide; podStep = step; podUnder = under(); podRoom = pod
         anim?.cancel(); anim = null
         val steps = SinglePlayLayout.steps(from, to, p.arr)
         if (!animate || steps.isEmpty()) {
             for (k in LAID) land(k, to[k])
             underSync(under())
+            fadeFrom(wasA, emptySet(), SinglePod.fadeMs(wasPod, pod, null, out = step.size >= wasStep.size))
             return
         }
         val glides = steps.filterIsInstance<Step.Glide>()
@@ -140,6 +147,7 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
         // a sliding piece starts where its glide does (under the screen's edge), drawn whole from the first frame
         for (g in glides) if (g.piece in SinglePlayLayout.slides()) frame(g.piece, g.from, g.to, 0f)
         val ms = glides.maxOfOrNull { it.ms } ?: SinglePlayLayout.SHRINK_MS
+        fadeFrom(wasA, glides.map { it.piece }.toSet(), SinglePod.fadeMs(wasPod, pod, ms, out = step.size >= wasStep.size))
         anim = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = ms
             addUpdateListener { a ->
@@ -184,6 +192,36 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
     /** [k]'s alpha at rest: whole, or stepped back under a pod (G4), or out where its window would draw over the pod */
     private fun aOf(k: Piece): Float = if (k !in podStep) 1f else if (k in podUnder) SinglePod.UNDER_A else SinglePod.STEP_A
 
+    /** the room pod the docks were laid round last (null = none) */
+    private var podRoom: Room? = null
+    private var fadeAnim: ValueAnimator? = null
+    /** a covered docks' fade is under way, and its length (the tests) */
+    val fading: Boolean get() = fadeAnim != null
+    var fadeMsNow = 0L; private set
+
+    /**
+     * the fade: every dock shown before and after this lay (not gliding: [skip]) whose alpha changed goes from [was] to its new one
+     * ([aOf]) over [ms], on the menu's curve - never skipped or throttled (a ValueAnimator, every frame)
+     */
+    private fun fadeFrom(was: Map<Piece, Float>, skip: Set<Piece>, ms: Long) {
+        val runs = was.filter { (k, a) -> k !in skip && now[k] != null && a != aOf(k) }
+        if (runs.isEmpty() || ms <= 0L) return
+        for ((k, a) in runs) slot(k).alpha = a
+        fadeMsNow = ms
+        fadeAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = ms
+            interpolator = Motion.curve()
+            addUpdateListener { v ->
+                val f = v.animatedValue as Float
+                for ((k, a) in runs) if (now[k] != null) slot(k).alpha = a + (aOf(k) - a) * f
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) { if (fadeAnim === animation) fadeAnim = null }
+            })
+            start()
+        }
+    }
+
     /** the windows first shown by this arrange stack above the rest: the covered ones over their pod now out ([podUnder]) */
     private fun underSync(u: Set<Piece>) {
         if (u == podUnder) return
@@ -225,7 +263,8 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
         for (k in LAID) if (k !in CLUSTERS) { place(k, null); now[k] = null }
         for (k in CLUSTERS) if (win[k] != null) shell.sub(k.sub).touchable(false)
         for (k in CLUSTERS) slot(k).alpha = 1f                         // (a room pod's step back gives way to the clusters' own)
-        podStep = emptySet(); podUnder = emptySet()
+        podStep = emptySet(); podUnder = emptySet(); podRoom = null
+        fadeAnim?.cancel(); fadeAnim = null
         plan = null                                                       // the next arrange lays everything again
         stepped = true
         backTo(a)
@@ -264,7 +303,7 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
     }
 
     /** the step back landed at once (the tests' last frame) */
-    fun backSettle() { backAnim?.end() }
+    fun backSettle() { backAnim?.end(); fadeAnim?.end() }
 
     // ---------------------------------------------------------------- hold to talk's pop-up
 
@@ -288,7 +327,7 @@ class SingleDocks(context: Context, private val shell: SingleShell, private val 
     }
 
     /** the host went: nothing left moving */
-    fun close() { anim?.cancel(); anim = null; backAnim?.cancel(); backAnim = null; backSet(1f); stepped = false; show(false) }
+    fun close() { anim?.cancel(); anim = null; backAnim?.cancel(); backAnim = null; fadeAnim?.cancel(); fadeAnim = null; backSet(1f); stepped = false; show(false) }
 
     /** where [k] stands now (tests, the shots), null = not shown */
     fun boxNow(k: Piece): Box? = now[k]

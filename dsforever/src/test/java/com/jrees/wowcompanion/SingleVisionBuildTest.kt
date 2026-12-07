@@ -72,7 +72,7 @@ class SingleVisionBuildTest {
 
     @Test fun theDimsAreTheUsersAndThereIsNoBlur() {
         assertEquals(0.30f, SingleLook.of(SingleLook.In(menuRow = true), vision = true).dim, 0f)
-        assertEquals(0.40f, SingleLook.of(SingleLook.In(room = "BAGS"), vision = true).dim, 0f)
+        assertEquals(0.40f, SingleLook.of(SingleLook.In(room = "SPELLBOOK"), vision = true).dim, 0f)     // (Bags is a pod since step 3: 0.12)
         assertEquals(0.40f, SingleLook.of(SingleLook.In(glanceHub = true, menuHome = true), vision = true).dim, 0f)
         // what is not the DS menu keeps its own (an NPC window, the pause wheel over nothing, a quick wheel)
         assertEquals(SingleLook.DIM_PANEL, SingleLook.of(SingleLook.In(npc = true), vision = true).dim, 0f)

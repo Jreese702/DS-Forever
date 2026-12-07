@@ -26,6 +26,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowSystemClock
 import java.io.File
 
 /**
@@ -72,10 +73,11 @@ class SinglePodShotsTest {
         val menu = SingleMenuView(act)
         val quests = QuestsView(app, { null }) { }
         val map = WorldMapRoomView(app)
+        val bags = BagsView(app)
         var place: SingleMenu.Place? = null
 
         init {
-            for (v in listOf<View>(quests, map)) { content.addView(v, FrameLayout.LayoutParams(-1, -1).apply { bottomMargin = Strip.TRACKS }); v.visibility = View.GONE }
+            for (v in listOf<View>(quests, map, bags)) { content.addView(v, FrameLayout.LayoutParams(-1, -1).apply { bottomMargin = Strip.TRACKS }); v.visibility = View.GONE }
             column.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             column.addView(View(act), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Strip.HEIGHT).apply { topMargin = -Strip.RISE - Strip.TRACKS })
             root.addView(menu.back, FrameLayout.LayoutParams(-1, -1))
@@ -84,7 +86,8 @@ class SinglePodShotsTest {
             act.setContentView(root)
             menu.order = SingleMenu.order(RoomBar.rooms(RoomBar.DEFAULT))
             menu.onPage = { box, a -> page(box, a) }
-            menu.podHead = { r -> if (r == Room.QUESTS) quests.podHead() else null }
+            menu.podHead = { r -> when (r) { Room.QUESTS -> quests.podHead(); Room.BAGS -> bags.podHead(); else -> null } }
+            bags.onPodHead = { menu.podSync() }
             quests.onPodHead = { menu.podSync() }
             quests.update(questsDoc())
             lay(root, 1920, 1080)
@@ -94,6 +97,8 @@ class SinglePodShotsTest {
         fun show(r: Room) {
             quests.visibility = if (r == Room.QUESTS) View.VISIBLE else View.GONE
             map.visibility = if (r == Room.MAP) View.VISIBLE else View.GONE
+            bags.visibility = if (r == Room.BAGS) View.VISIBLE else View.GONE
+            bags.podPage = if (r == Room.BAGS) SinglePod.pageW(Room.BAGS) else 0
             val p = SingleMenu.place(r)
             place = p
             column.layoutParams = FrameLayout.LayoutParams(p.colW, p.colH)
@@ -162,5 +167,53 @@ class SinglePodShotsTest {
         png(b, "pod_map")
         // the left two thirds are the game's
         assertEquals("the game beside the pod", 112f, Color.green(b.getPixel(500, 500)).toFloat(), 3f)
+    }
+    /** two bags (16 + 16), a long-tooltip chestguard under the cursor (BagsNarrowStageTooltipTest's) */
+    private fun bagsDoc(): JSONObject {
+        fun l(t: String, c: String = "ffffff") = JSONObject().put("t", t).put("c", c)
+        val items = JSONArray()
+        for (s in listOf(1, 2, 3, 5, 8, 9, 13)) items.put(JSONObject().put("bag", 0).put("slot", s).put("id", 2000 + s).put("icon", 132000 + s)
+            .put("count", 1).put("quality", 1).put("name", "Item $s"))
+        items.put(JSONObject().put("bag", 0).put("slot", 6).put("id", 2005).put("icon", 132005).put("count", 1).put("quality", 2)
+            .put("name", "Stonemason Chestguard").put("equip", "INVTYPE_CHEST").put("stats", JSONArray()))
+        val lines = JSONArray().put(l("Stonemason Chestguard", "1eff00")).put(l("Binds when equipped")).put(l("Chest"))
+            .put(l("58 Armor")).put(l("+3 Strength")).put(l("+4 Stamina")).put(l("Requires Level 14"))
+        val ctl = JSONObject().put("on", true).put("mode", "grid").put("seq", 1).put("sid", 1)
+            .put("cur", JSONObject().put("bag", 0).put("slot", 6)).put("tip", JSONObject().put("key", "bag 0 6 2005").put("lines", lines))
+        return JSONObject().put("free", 24).put("total", 32).put("money", 102345)
+            .put("bags", JSONArray().put(JSONObject().put("bag", 0).put("slots", 16).put("free", 8))
+                .put(JSONObject().put("bag", 1).put("slots", 16).put("free", 16)))
+            .put("items", items).put("ctl", ctl)
+            .put("pad", JSONObject().put("rows", JSONObject().put("bmvq", 27).put("bag0", 30).put("bag1", 31)))
+    }
+
+    @Test fun bagsInItsCornerGrid() {
+        Tr.init(app)
+        val t = Top()
+        val d = bagsDoc()
+        t.bags.update(JSONObject(d.toString()).put("ctl", JSONObject().put("on", false)), true)
+        t.bags.update(d, true)
+        t.show(Room.BAGS)
+        // R4 "A": the content box spans the tooltip's column (left) and the page (right, the frame's width), at true size
+        assertEquals(SinglePod.content(Room.BAGS), SinglePlayLayout.Box(760, 480, 1904, 906))
+        assertEquals(1144, t.bags.width); assertEquals(426, t.bags.height)
+        assertEquals(760f, t.column.translationX, 0.5f); assertEquals(480f, t.column.translationY, 0.5f)
+        assertTrue("a band pod: the ring of rooms out over it", SinglePod.overBand(Room.BAGS))
+        assertTrue("Bags opens in a fight (G3)", SinglePod.opensInFight(Room.BAGS, fight = true))
+        val h = t.bags.podHead()
+        assertEquals("Bags", h.title); assertEquals("8 / 32", h.count); assertTrue(h.tabs.isEmpty())
+        var b = t.shot()
+        for (i in 0 until 3) { ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(400)); ShadowLooper.idleMainLooper(); Thread.sleep(100); b = t.shot() }
+        png(b, "pod_bags")
+        // the game round the pod: the top and the left are the game's
+        assertEquals("the game top left", 112f, Color.green(b.getPixel(400, 300)).toFloat(), 3f)
+        assertEquals("the game above the pod", 112f, Color.green(b.getPixel(1600, 200)).toFloat(), 3f)
+        // the page on the frame's glass (darker than the game), the tooltip in its own column left of it
+        assertTrue("the grid on the glass", Color.green(b.getPixel(1880, 700)) < 112)
+        val tipDrawn = (800 until 1250 step 10).any { x -> (500 until 900 step 10).any { y -> Color.green(b.getPixel(x, y)) < 100 } }
+        assertTrue("the tooltip stands in its column left of the page", tipDrawn)
+        // off the pod: the room as ever
+        t.bags.podPage = 0
+        assertEquals(0, t.bags.podPage)
     }
 }

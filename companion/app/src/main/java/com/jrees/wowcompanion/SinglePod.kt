@@ -50,10 +50,11 @@ object SinglePod {
         Spec(Room.CHARACTER, Side.EDGES, listOf(Box(24, 96, 104, 1000), Box(1816, 96, 1896, 1000), Box(660, 780, 1260, 1000))),
     ).associateBy { it.room }
 
-    /** step 2: the rooms laid in a pod frame instead of the DS menu's stage (SingleMenu.stageFor / body / place; R1 and R2 "A") */
-    val ROOM_PODS: Set<Room> = setOf(Room.QUESTS, Room.MAP)
+    /** step 2: the rooms laid in a pod frame instead of the DS menu's stage (SingleMenu.stageFor / body / place; R1 and R2 "A");
+     *  step 3: Bags (R4 "A": the grid pod bottom right, the tooltip beside it) */
+    val ROOM_PODS: Set<Room> = setOf(Room.QUESTS, Room.MAP, Room.BAGS)
 
-    /** the rooms built as pods so far (step 1: Chat, the chat sheet; step 2: Quests, Map); the rest stay on today's stage */
+    /** the rooms built as pods so far (step 1: Chat, the chat sheet; step 2: Quests, Map; step 3: Bags); the rest stay on today's stage */
     val LIVE: Set<Room> = setOf(Room.CHAT) + ROOM_PODS
 
     /** [r] stands in its pod frame now ([vision]: single screen mode's vision; two screens never) */
@@ -69,11 +70,27 @@ object SinglePod {
     fun frame(r: Room): Box = SPECS.getValue(r).boxes[0]
 
     /** where the room's own view stands, base px: under the title row, over the hint line, as wide as all its boxes (Quests' card
-     *  stands beside its list, on its own SHEET card) */
+     *  stands beside its list, on its own SHEET card; Bags' tooltip left of its grid) */
     fun content(r: Room): Box {
         val f = frame(r)
-        return Box(f.l, f.t + HEAD_H, SPECS.getValue(r).boxes.maxOf { it.r }, f.b - FOOT_H)
+        val bs = SPECS.getValue(r).boxes
+        return Box(bs.minOf { it.l }, f.t + HEAD_H, bs.maxOf { it.r }, f.b - FOOT_H)
     }
+
+    /** the room's card beside its frame, base px (null = none): Quests' card the content's full height (the user: "Full height is
+     *  fine"), Bags' tooltip its study box */
+    fun card(r: Room): Box? {
+        val c = SPECS.getValue(r).boxes.getOrNull(1) ?: return null
+        val k = content(r)
+        return if (r == Room.QUESTS) Box(c.l, k.t, c.r, k.b) else c
+    }
+
+    /** Bags: its page's width (the frame's: the bag bar, the search and the grid), right of the tooltip's column */
+    fun pageW(r: Room): Int = frame(r).w
+
+    /** the pod's frame reaches down into the DS menu's band (Bags): in the room the band shows the swirl hub only, never the ring of
+     *  rooms over the pod (SingleMenuView; ZL / ZR still step rooms) */
+    fun overBand(r: Room): Boolean = frame(r).b > SingleMenu.BAND_TOP
 
     /** Quests: the list's width in the pod (the list's glass is the frame's); the card from [GAP] beyond it */
     fun listW(r: Room): Int = frame(r).w
@@ -146,12 +163,26 @@ object SinglePod {
     /** the DS menu's band under a room (its ring of rooms, the hint line): from SingleMenu.BAND_TOP to the screen's foot */
     val BAND = Box(0, SingleMenu.BAND_TOP.toInt(), 1920, 1080)
 
-    /** room pod [r]'s own surface on a [w] x [h] screen: its frame and its content (Quests' card beside the list) */
-    fun surface(r: Room, w: Int, h: Int): List<Box> = listOf(frame(r), content(r)).map { px(it, w, h) }
+    /** room pod [r]'s own surface on a [w] x [h] screen: its frame and its card (Quests' beside the list, Bags' tooltip) */
+    fun surface(r: Room, w: Int, h: Int): List<Box> = listOfNotNull(frame(r), card(r)).map { px(it, w, h) }
 
     /** G4 for a room pod: the docks [r]'s surface or the menu's band cover, in plan [p] on a [w] x [h] screen (never a sheet's pieces) */
     fun coveredByRoom(r: Room, p: SinglePlayLayout.Plan, w: Int, h: Int): Set<Piece> =
         covered(surface(r, w, h) + px(BAND, w, h), p.boxes(), emptySet())
+
+    /**
+     * THE FADE (the user, 2026-12-06: "Add a fade"): the covered docks fade out and back with the pod's own open and close, the same
+     * timing - a room pod opening (the DS menu's unfold, SingleMenu.UNFOLD_MS), one pod to the next (its slide), the pod closing to the
+     * game (its fold and drop); a sheet with its own grow / shrink ([glideMs], the docks' glide), else the unfold / fold by direction
+     * ([out]: stepping back)
+     */
+    fun fadeMs(wasPod: Room?, pod: Room?, glideMs: Long?, out: Boolean): Long = when {
+        wasPod == null && pod != null -> SingleMenu.ms(SingleMenu.Move.RISE_UNFOLD)
+        wasPod != null && pod != null -> if (wasPod != pod) SingleMenu.ms(SingleMenu.Move.SLIDE) else SingleMenu.ms(SingleMenu.Move.UNFOLD)
+        wasPod != null -> SingleMenu.ms(SingleMenu.Move.FOLD_DROP)
+        glideMs != null -> glideMs
+        else -> if (out) SingleMenu.UNFOLD_MS else SingleMenu.FOLD_MS
+    }
 
     /** a covered dock that would draw OVER its pod: its alpha [UNDER_A] instead of [STEP_A] */
     const val UNDER_A = 0f

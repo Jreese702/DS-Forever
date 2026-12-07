@@ -116,13 +116,14 @@ class SingleVisionShotsTest {
     @Test fun aWideRoomStandsOnTheFullWidthStage() {
         SingleLayout.live = baked()
         SingleVision.on = true
-        for (r in SingleMenu.WIDE) {
+        for (r in SingleMenu.WIDE - SinglePod.ROOM_PODS) {                  // (Bags stands in its pod since step 3)
             assertEquals("$r's stage", SingleMenu.Box(16f, 40f, 1904f, 760f), SingleMenu.stage(r = r))
             assertTrue("$r laid in its 16:9 layout", SingleMenu.place(r).wideRoom)
         }
         assertEquals("a page room: the layout's box", SingleMenu.Box(480f, 40f, 1440f, 760f), SingleMenu.stage(r = Room.SETTINGS))
         assertFalse(SingleMenu.place(Room.SETTINGS).wide)
         assertEquals("a pod room (SinglePod, step 2): its pod", SingleMenu.Box(16f, 16f, 576f, 760f), SingleMenu.stage(r = Room.QUESTS))
+        assertEquals("Bags (step 3): its corner pod", SingleMenu.Box(1272f, 420f, 1904f, 960f), SingleMenu.stage(r = Room.BAGS))
         SingleVision.on = false
         assertEquals("two screens / no vision: the layout's box for every room", SingleMenu.Box(480f, 40f, 1440f, 760f), SingleMenu.stage(r = Room.BAGS))
     }
@@ -254,8 +255,8 @@ class SingleVisionShotsTest {
 
         // ---- the DS menu: the ring rising out of the swirl hub (the Home menu), its dims
         assertEquals(SingleVision.DIM_MENU, SingleLook.of(SingleLook.In(menuRow = true), vision = true).dim, 0f)
-        assertEquals(SingleVision.DIM_ROOM, SingleLook.of(SingleLook.In(room = "BAGS"), vision = true).dim, 0f)
-        assertEquals(SingleLook.DIM_PANEL, SingleLook.of(SingleLook.In(room = "BAGS")).dim, 0f)
+        assertEquals(SingleVision.DIM_ROOM, SingleLook.of(SingleLook.In(room = "CHARACTER"), vision = true).dim, 0f)
+        assertEquals(SingleLook.DIM_PANEL, SingleLook.of(SingleLook.In(room = "CHARACTER")).dim, 0f)
         val mt = SingleMenuShotsTest().also { it.up() }
         val ms = mt.Stage()
         ms.menu.order = SingleMenu.order(ms.strip.order)
@@ -270,12 +271,12 @@ class SingleVisionShotsTest {
         ms.cursor = Room.BAGS; ms.swirl(false, Phase.ROW); ms.menu.seek(SingleMenu.RISE_MS)
         png(menuLayer(mt, ms), "ring_bags")
 
-        // ---- a room: Bags on the full-width stage (the vision's 16:9 rule, no override)
+        // ---- a room: Character on the full-width stage (the vision's 16:9 rule, no override; Bags is a pod since step 3)
         ms.cursor = Room.HOME
-        ms.show(Room.BAGS)
-        assertTrue("Bags in its 16:9 layout", SingleMenu.place(Room.BAGS).wideRoom)
-        ms.menu.play(Move.UNFOLD, Phase.ROOM, Room.BAGS); ms.swirl(false, Phase.ROOM); ms.menu.seek(SingleMenu.UNFOLD_MS)
-        png(menuLayer(mt, ms), "room_bags")
+        ms.show(Room.CHARACTER)
+        assertTrue("Character in its 16:9 layout", SingleMenu.place(Room.CHARACTER).wideRoom)
+        ms.menu.play(Move.UNFOLD, Phase.ROOM, Room.CHARACTER); ms.swirl(false, Phase.ROOM); ms.menu.seek(SingleMenu.UNFOLD_MS)
+        png(menuLayer(mt, ms), "room_character")
         ms.show(null); room(mt, ms, null, null)
 
         // ---- in a fight, Home pressed: the ring, the swirl red with B (SingleMenu.swirlRed), the edges flash red

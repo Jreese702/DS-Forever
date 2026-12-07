@@ -63,7 +63,7 @@ class SinglePodTest {
         assertEquals(Side.EDGES, SinglePod.SPECS.getValue(Room.CHARACTER).side)
         // Chat's pod is the chat sheet itself
         assertEquals(SingleVision.R2_CHAT_HEAD.union(SingleVision.R2_CHAT_SHEET), SinglePod.SPECS.getValue(Room.CHAT).boxes.single())
-        assertEquals(setOf(Room.CHAT, Room.QUESTS, Room.MAP), SinglePod.LIVE)
+        assertEquals(setOf(Room.CHAT, Room.QUESTS, Room.MAP, Room.BAGS), SinglePod.LIVE)
     }
 
     @Test fun g3OnlyTheFightRoomsInAFight() {
@@ -152,7 +152,8 @@ class SinglePodTest {
 
     @Test fun step2TwoScreensAndTheOldStageNeverChange() {
         SingleVision.on = false
-        for (r in SinglePod.ROOM_PODS) {
+        for (r in SinglePod.ROOM_PODS) assertFalse(SinglePod.roomPod(r, SingleVision.on))
+        for (r in listOf(Room.QUESTS, Room.MAP)) {                     // (Bags' two-screen stage is the wide one: step3)
             assertFalse(SinglePod.roomPod(r, SingleVision.on))
             assertEquals(SingleMenu.stageBase(), SingleMenu.stageFor(r))
             assertEquals(SingleMenu.ROOM_H, SingleMenu.place(r).cut)
@@ -163,7 +164,7 @@ class SinglePodTest {
     @Test fun step2TheDimBehindAPodRoom() {
         // G1: 0.12 behind Quests and Map; every other room keeps the stage's 0.40; the row alone its 0.30
         for (r in listOf("QUESTS", "MAP")) assertEquals(r, SinglePod.DIM, SingleLook.of(SingleLook.In(room = r), vision = true).dim, 0f)
-        for (r in listOf("BAGS", "SETTINGS", "TALENTS")) assertEquals(r, SingleVision.DIM_ROOM, SingleLook.of(SingleLook.In(room = r), vision = true).dim, 0f)
+        for (r in listOf("SPELLBOOK", "SETTINGS", "TALENTS")) assertEquals(r, SingleVision.DIM_ROOM, SingleLook.of(SingleLook.In(room = r), vision = true).dim, 0f)
         assertEquals(SingleVision.DIM_MENU, SingleLook.of(SingleLook.In(menuRow = true), vision = true).dim, 0f)
         // two screens: the look as ever
         assertEquals(SingleLook.of(SingleLook.In(room = "QUESTS")).dim, SingleLook.of(SingleLook.In(room = "QUESTS"), vision = false).dim, 0f)
@@ -189,7 +190,7 @@ class SinglePodTest {
         val host = src("CompanionHost.kt")
         assertTrue(host.contains("menuPod(if (SinglePod.roomPod(room, SingleVision.on)) room else null)"))
         assertTrue("the column is cut at the pod's foot", host.contains("col.clipBounds = android.graphics.Rect(0, 0, place.colW, place.cut)"))
-        assertTrue(host.contains("m.podHead = { rm -> if (rm == Room.QUESTS) questsView.podHead() else null }"))
+        
         val quests = src("QuestsView.kt")
         assertTrue("the page as ever off the pod", quests.contains("if (!pod) c.drawColor(Theme.ink)"))
         assertTrue(quests.contains("splitX = if (pod) podList else floor(w * 0.57f)"))
@@ -221,7 +222,7 @@ class SinglePodTest {
         // a pod room's look keeps the docks up (0.12 behind it); every other room as before (no docks); two screens never
         for (r in listOf("QUESTS", "MAP")) SingleLook.of(SingleLook.In(room = r), vision = true).let { l ->
             assertTrue("$r keeps the docks", l.docks); assertEquals(SingleLook.Root.ROOM, l.root); assertEquals(SinglePod.DIM, l.dim, 0f) }
-        for (r in listOf("BAGS", "SETTINGS", "CHAT")) assertFalse("$r: no docks", SingleLook.of(SingleLook.In(room = r), vision = true).docks)
+        for (r in listOf("SPELLBOOK", "SETTINGS", "CHAT")) assertFalse("$r: no docks", SingleLook.of(SingleLook.In(room = r), vision = true).docks)
         assertFalse("two screens", SingleLook.of(SingleLook.In(room = "QUESTS"), vision = false).docks)
     }
 
@@ -288,5 +289,72 @@ class SinglePodTest {
         val docks = src("SingleDocks.kt")
         assertTrue(docks.contains("pod?.let { SinglePod.coveredByRoom(it, p, shell.screenW, shell.screenH) }"))
         assertTrue(docks.contains("if (was == null) { if (k !in made) made.add(k); s.shown(true) }"))
+    }
+    @Test fun theFadeKeepsThePodsTiming() {
+        assertEquals(SingleMenu.UNFOLD_MS, SinglePod.fadeMs(null, Room.QUESTS, null, out = true))
+        assertEquals(SingleMenu.SLIDE_MS, SinglePod.fadeMs(Room.QUESTS, Room.MAP, null, out = true))
+        assertEquals(SingleMenu.ms(SingleMenu.Move.FOLD_DROP), SinglePod.fadeMs(Room.BAGS, null, null, out = false))
+        assertEquals("a sheet: its own grow", 333L, SinglePod.fadeMs(null, null, 333L, out = true))
+        assertEquals(SingleMenu.UNFOLD_MS, SinglePod.fadeMs(null, null, null, out = true))
+        assertEquals(SingleMenu.FOLD_MS, SinglePod.fadeMs(null, null, null, out = false))
+        val docks = src("SingleDocks.kt")
+        assertTrue(docks.contains("fadeFrom(wasA, emptySet(), SinglePod.fadeMs(wasPod, pod, null, out = step.size >= wasStep.size))"))
+        assertTrue(docks.contains("fadeFrom(wasA, glides.map { it.piece }.toSet(), SinglePod.fadeMs(wasPod, pod, ms, out = step.size >= wasStep.size))"))
+    }
+
+    // ---------------------------------------------------------------- step 3: Bags (R4 "A")
+
+    @Test fun step3BagsStandsInItsCornerGrid() {
+        assertTrue(Room.BAGS in SinglePod.ROOM_PODS); assertTrue(Room.BAGS in SinglePod.LIVE)
+        assertTrue(SinglePod.roomPod(Room.BAGS, vision = true)); assertFalse(SinglePod.roomPod(Room.BAGS, vision = false))
+        assertEquals(Side.BOTTOM_RIGHT, SinglePod.SPECS.getValue(Room.BAGS).side)
+        assertEquals(Box(1272, 420, 1904, 960), SinglePod.frame(Room.BAGS))
+        // the content: the tooltip's column left of the page, under the title row and over the hint line
+        assertEquals(Box(760, 480, 1904, 906), SinglePod.content(Room.BAGS))
+        assertEquals(632, SinglePod.pageW(Room.BAGS))
+        assertEquals(Box(760, 520, 1256, 820), SinglePod.card(Room.BAGS))
+        // Quests and Map as built in step 2 (the content's left is its boxes' leftmost)
+        assertEquals(Box(16, 76, 1032, 706), SinglePod.content(Room.QUESTS))
+        assertEquals(Box(592, 76, 1032, 706), SinglePod.card(Room.QUESTS))
+        assertEquals(Box(1040, 76, 1904, 586), SinglePod.content(Room.MAP))
+        assertEquals(null, SinglePod.card(Room.MAP))
+        // only Bags reaches into the DS menu's band: the ring is out over it
+        assertTrue(SinglePod.overBand(Room.BAGS)); assertFalse(SinglePod.overBand(Room.QUESTS)); assertFalse(SinglePod.overBand(Room.MAP))
+        // G1 / G3: 0.12 behind it, and it opens in a fight; the docks stay up round it
+        SingleLook.of(SingleLook.In(room = "BAGS"), vision = true).let { l -> assertEquals(SinglePod.DIM, l.dim, 0f); assertTrue(l.docks) }
+        assertTrue(SinglePod.opensInFight(Room.BAGS, fight = true))
+        // the menu lays it at true size in its content box, cut at the hint line
+        SingleVision.on = true
+        try {
+            val p = SingleMenu.place(Room.BAGS)
+            assertEquals(1144, p.colW); assertEquals(426, p.cut); assertEquals(1f, p.k, 0f); assertFalse(p.wideRoom)
+            assertEquals(SingleMenu.Box(1272f, 420f, 1904f, 960f), SingleMenu.stageFor(Room.BAGS))
+        } finally { SingleVision.on = false }
+        // two screens: the wide stage as ever
+        assertTrue(SingleMenu.place(Room.BAGS).wideRoom)
+    }
+
+    @Test fun step3BagsCoversOnlyItsCorner() {
+        SingleVision.round2 = true
+        for (arr in Arr.values()) {
+            val p = SinglePlayLayout.plan(arr, partyMode = true, castBtn = true, vision = true, questH = 120)
+            val c = SinglePod.coveredByRoom(Room.BAGS, p, 1920, 1080)
+            assertFalse("$arr: the minimap stays live beside Bags", Piece.MAP in c)
+            assertFalse("$arr: the party list stays live", Piece.PARTY in c)
+            assertTrue("$arr: the cluster under the grid", Piece.CAST in c)
+        }
+    }
+
+    @Test fun step3Wired() {
+        val host = src("CompanionHost.kt")
+        assertTrue(host.contains("m.podHead = { rm -> when (rm) { Room.QUESTS -> questsView.podHead(); Room.BAGS -> bagsView.podHead(); else -> null } }"))
+        assertTrue(host.contains("bagsView.podPage = if (r == Room.BAGS) SinglePod.pageW(Room.BAGS) else 0"))
+        assertTrue(host.contains("bagsView.onPodHead = { menu?.podSync() }"))
+        val bags = src("BagsView.kt")
+        assertTrue("the add-on's D-pad walk kept: 10 to a row", bags.contains("const val COLS = 10"))
+        assertTrue("the tooltip left of the page", bags.contains("val right = width - st.podPage - SinglePod.GAP"))
+        val view = src("SingleMenuView.kt")
+        assertTrue("the ring out over a band pod", view.contains("val rk = rowK(i, hub) * ringK(d)"))
+        assertTrue("no tap on a hidden disc", view.contains("discs().filter { ringK(it) > 0.5f }"))
     }
 }
