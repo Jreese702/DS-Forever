@@ -90,6 +90,9 @@ what ships.
 - gnaudio-guest-20261130.tzst (Sound path: Direct, opt-in, 2026-12-05): GameNative's GNAudio ALSA plugin, LGPL-2.1-or-later,
   shipped as GameNative built it. Before public release: host the gamenative-audio source beside the release and match the binary
   to its revision (GameNative's `7b3af448` is not public; master fae5e10 is its described change). THIRD_PARTY_NOTICES: "GNAudio".
+  1.0.47 (2026-12-06): the release attaches `gamenative-audio-fae5e10-source.tar.gz` (GitHub's archive of GameNative/gamenative-audio
+  at fae5e10ab9ca3983d982de4d0f89fe451577049e, "Default the PCM capture to off"; 257070 B, SHA-256 2d409381224bf54b303beb269fadb3c85e7f7d9623327838b4e284fe44b62cd8): the described
+  revision, the nearest public source; it is NOT proven identical to the shipped binary's revision `7b3af448`.
 - liblsfg-vk-layer.so: inherited notices distinguish MIT early releases from
   GPL later versions. Determine the exact shipped binary's revision/terms.
 - libahbimage/libasurface_renderer/libevshim/libgnoverlay/DNS shim: inventory
