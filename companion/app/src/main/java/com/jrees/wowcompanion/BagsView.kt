@@ -233,7 +233,10 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         val can = trashRaw()
         state.trashAt = can
         val over = can != null && BagsTrash.over(can, rx, ry)
-        if (over != (state.overTrashAt >= 0L)) { state.overTrashAt = if (over) android.os.SystemClock.uptimeMillis() else -1L; bar.invalidate() }
+        if (over != (state.overTrashAt >= 0L)) {
+            state.overTrashAt = if (over) android.os.SystemClock.uptimeMillis() else -1L
+            bar.invalidate()
+        }
         dragLayer.invalidate(); grid.invalidate()
     }
 
@@ -246,8 +249,9 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
     }
 
     /**
-     * bags-trash1: an item let go over the trash can: the cursor onto its slot (36 + its bmv cell: no game action), then bmvq 27 + BAR.TRASH_ITEM_COL
-     * = the add-on's confirm for the cursor's item (the game's dialog: Yes = the one delete). A lost cursor move is refused there.
+     * bags-trash1: an item let go over the trash can: the cursor onto its slot (36 + its bmv cell: no game action), then bmvq 27 +
+     * BAR.TRASH_ITEM_COL = the add-on's confirm for the cursor's item (the game's dialog: Yes = the one delete). A lost cursor move is
+     * refused there.
      */
     private fun trashDrop(bag: Int, slot: Int) {
         val cells = BagsMoveRoute.cells(state.pad, bag, slot) ?: return
@@ -284,8 +288,8 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             val x = d.x - at[0]; val y = d.y - at[1]
             // above the finger, so the finger does not hide what is being carried
             var cx = x; var cy = y - s0 / 2 - 30f
-            // bags-trash1 (the binds' can, feat/binds-castbar: "shrink the held icon over the trash can"): over the can the item shrinks and
-            // settles into its open mouth, the can whole under it
+            // bags-trash1 (the binds' can, feat/binds-castbar: "shrink the held icon over the trash can"): over the can the item
+            // shrinks and settles into its open mouth, the can whole under it
             val over = if (st.overTrashAt >= 0L) android.os.SystemClock.uptimeMillis() - st.overTrashAt else null
             val s = s0 * BagsTrash.liftScale(over)
             val can = st.trashAt
@@ -526,8 +530,8 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         }
 
         /**
-         * bags-trash1: DESTROY MODE's band along the room's foot: the lit can, "Destroy mode", A Destroy and B Done (a finger on Done = B: out
-         * of the mode, not out of the room). The cursor's item shows A Destroy in its own tooltip too.
+         * bags-trash1: DESTROY MODE's band along the room's foot: the lit can, "Destroy mode", A Destroy and B Done (a finger on Done =
+         * B: out of the mode, not out of the room). The cursor's item shows A Destroy in its own tooltip too.
          */
         private val pBand = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(235, 70, 12, 8) }
         private fun trashBanner(c: Canvas, screen: RectF) {
@@ -706,8 +710,8 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             if (shown.held) redrawIn(HOLD_REDRAW_MS)       // the hold ends by itself: draw again
             val (acts, what) = actions(it, bag, slot)
             // bags-trash1: a quest item's quests at the foot, each in its difficulty colour (Bags.lua qs)
-            card(c, cur, shown.name, shown.quality, shown.tip, changesOf(shown.tip, it) + BagsTrash.questLines(it, st.plv, st.qtr), acts, what,
-                top, bottom)
+            val lines = changesOf(shown.tip, it) + BagsTrash.questLines(it, st.plv, st.qtr)    // bags-trash1: a quest item's quests
+            card(c, cur, shown.name, shown.quality, shown.tip, lines, acts, what, top, bottom)
             return true
         }
 
@@ -1968,8 +1972,8 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
      * while Bags holds the controller; every other mode is a step back (an older add-on without `mode`: false, the old echo route)
      */
     override fun bLeadsHome(): Boolean =
-        state.ctlOn && !kbOpen && !state.lootOver && state.drag == null && state.ctl?.optString("mode") == "grid" && state.ctlPick() == null &&
-            !state.trashOn                                  // bags-trash1: B in destroy mode leaves the mode, not the room
+        state.ctlOn && !kbOpen && !state.lootOver && state.drag == null && state.ctl?.optString("mode") == "grid" && state.ctlPick() == null
+            && !state.trashOn                                 // bags-trash1: B in destroy mode leaves the mode, not the room
 
     /** bags-bindbox1: a finger's A ("a") / B ("b") for the Spellbook's Bind box this room hosts (SpellsOverlay): Bags' own touch
      *  A / B (bmvq 31 / 33), which Bags hands to the box. Only while the room holds and the box is up (mode "bindbox") */
@@ -2504,7 +2508,8 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         private val boxes = ArrayList<Pair<RectF, Int>>()
         private val slotIds = listOf(0, 1, 2, 3, 4)
         private val B = 96f; private val G = 12f; private val M = 48f; private val CTRL_GAP = 24f
-        private var trashBox = RectF(); private var viewBox = RectF()
+        private var sortBox = RectF(); private var viewBox = RectF()
+        private var sortedAt = 0L
         private val pGlyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE; strokeWidth = 5f; strokeCap = Paint.Cap.ROUND }
 
@@ -2518,7 +2523,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         /** a bag slot's square in this view's coordinates, as last drawn */
         fun slotRect(id: Int): RectF? = slots[id]
         /** bags-trash1: the trash can's square, as last drawn */
-        fun trashRect(): RectF = RectF(trashBox)
+        fun trashRect(): RectF = RectF(sortBox)                     // bags-trash1: sortBox is the trash can's box now (Clean Up's slot)
         /** bags-de1: the Disenchant icon's square, as last drawn (empty = not drawn: the spell not known) */
         fun deRect(): RectF = RectF(deBox)
         private var deBox = RectF()
@@ -2527,7 +2532,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         private var pressedId = NONE
         private fun idAt(x: Float, y: Float): Int = when {
             st.equipping -> slots.entries.firstOrNull { it.value.contains(x, y) && it.key in eqIds() }?.key ?: NONE
-            trashBox.contains(x, y) -> if (st.trashKnown) TRASH else NONE
+            sortBox.contains(x, y) -> if (st.trashKnown) TRASH else NONE
             viewBox.contains(x, y) -> VIEW
             st.de != null && deBox.contains(x, y) -> DE
             else -> boxes.firstOrNull { it.first.contains(x, y) }?.second ?: NONE
@@ -2567,12 +2572,12 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             }
             x += CTRL_GAP - G
 
-            // bags-trash1 (the user, 2026-12-07: "remove the sort button in the bags room in favor of a trash can that enters a destroy mode
-            // or lets me drag garbage up to it"): the Controller binds' trash can in Clean Up's place; lit in destroy mode or with an item
-            // held over it; faint with an add-on that has none
-            trashBox = RectF(x, y, x + B, y + B); x += B + G
-            UiKit.pressed(cv, trashBox, pressedId == TRASH) {
-                BagsTrash.draw(cv, trashBox, hot = st.trashOn || st.overTrashAt >= 0L, dim = !st.trashKnown)
+            // bags-trash1 (the user, 2026-12-07: "remove the sort button in the bags room in favor of a trash can that enters a
+            // destroy mode or lets me drag garbage up to it"): the Controller binds' trash can in Clean Up's place; lit in destroy mode
+            // or with an item held over it; faint with an add-on that has none
+            sortBox = RectF(x, y, x + B, y + B); x += B + G
+            UiKit.pressed(cv, sortBox, pressedId == TRASH) {
+                BagsTrash.draw(cv, sortBox, hot = st.trashOn || st.overTrashAt >= 0L, dim = !st.trashKnown)
             }
 
             // the view toggle: bag order (off) <-> the clean view, merged + grouped (on)
@@ -2618,7 +2623,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 return true
             }
             when {
-                trashBox.contains(e.x, e.y) -> if (st.trashKnown) st.onTrashTap()     // bags-trash1: destroy mode on / off
+                sortBox.contains(e.x, e.y) -> if (st.trashKnown) st.onTrashTap()     // bags-trash1: destroy mode on / off
                 viewBox.contains(e.x, e.y) -> st.toggleClean()
                 st.de != null && deBox.contains(e.x, e.y) -> st.onDeTap()        // bags-de1: the Disenchant grid
                 else -> for ((box, id) in boxes) if (box.contains(e.x, e.y)) { st.toggle(id); break }

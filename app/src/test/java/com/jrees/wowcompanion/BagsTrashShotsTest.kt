@@ -21,10 +21,10 @@ import java.io.File
 import java.time.Duration
 
 /**
- * bags-trash1 (the user, 2026-12-07: "the quest Items in my bags are taking up a TON of space. when looking at a quest Item I want to be able
- * to see what quest that its for (and that quest needs to be color coded so I know if its a low level quest. When deleting Items from my
- * bag, it opens a list for some reason even though I selected destroy on that specific Item? I want to remove the sort button in the bags
- * room in favor of a trash can that enters a destroy mode or lets me drag garbage up to it."): the Bags room drawn off-device on a
+ * bags-trash1 (the user, 2026-12-07: "the quest Items in my bags are taking up a TON of space. when looking at a quest Item I want to be
+ * able to see what quest that its for (and that quest needs to be color coded so I know if its a low level quest. When deleting Items from
+ * my bag, it opens a list for some reason even though I selected destroy on that specific Item? I want to remove the sort button in the
+ * bags room in favor of a trash can that enters a destroy mode or lets me drag garbage up to it."): the Bags room drawn off-device on a
  * 1240 x 1007 room from made-up bags documents -
  *  1. the cursor on a quest item: its tooltip names the quests it is for, each in the game's difficulty colour (bags `qs`, `plv`, `qtr`);
  *  2. the Y menu on that item, Destroy chosen;
@@ -55,11 +55,13 @@ class BagsTrashShotsTest {
 
     private fun l(t: String, c: String = "ffffff") = JSONObject().put("t", t).put("c", c)
     private fun arr(vararg o: JSONObject) = JSONArray().also { a -> o.forEach { a.put(it) } }
-    private fun q(id: Int, t: String, lv: Int, tv: Boolean = false) = JSONObject().put("id", id).put("t", t).put("lv", lv).also { if (tv) it.put("tv", true) }
+    private fun q(id: Int, t: String, lv: Int, tv: Boolean = false) =
+        JSONObject().put("id", id).put("t", t).put("lv", lv).also { if (tv) it.put("tv", true) }
 
     private fun item(slot: Int, id: Int, name: String, icon: Int, q: Int = 1, count: Int = 1, itype: String = "Miscellaneous") =
         JSONObject().put("bag", 0).put("slot", slot).put("id", id).put("icon", icon).put("count", count).put("quality", q).put("name", name)
-            .put("itype", itype).put("isub", if (itype == "Quest") "Quest" else "Junk").put("cls", if (itype == "Quest") 12 else 15).put("sub", 0)
+            .put("itype", itype).put("isub", if (itype == "Quest") "Quest" else "Junk")
+            .put("cls", if (itype == "Quest") 12 else 15).put("sub", 0)
 
     private val PAWS = 2
     private val TAG = 3
@@ -101,7 +103,7 @@ class BagsTrashShotsTest {
 
     private var last: Bitmap? = null
 
-    /** the room in an activity's window, so its views' screen places (getLocationOnScreen: the strip's cursor, a drag) are the drawn ones */
+    /** the room in an activity's window, so its views' screen places (getLocationOnScreen: the strip's cursor, a drag) are drawn ones */
     private fun view(d: JSONObject): BagsView {
         val act = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
         val v = BagsView(act)
@@ -114,7 +116,10 @@ class BagsTrashShotsTest {
     private fun draw(v: BagsView, frames: Int = 4, each: (Int) -> Unit = {}) {
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         for (pass in 0 until frames) {
-            v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+            v.measure(
+                View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY),
+            )
             v.layout(0, 0, w, h)
             each(pass)
             val c = Canvas(b)

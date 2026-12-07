@@ -8,9 +8,9 @@ import android.graphics.RectF
 import org.json.JSONObject
 
 /**
- * bags-trash1 (feat/bags-trash; the user, 2026-12-07: "the quest Items in my bags are taking up a TON of space. when looking at a quest Item I
- * want to be able to see what quest that its for (and that quest needs to be color coded so I know if its a low level quest. ... I want to
- * remove the sort button in the bags room in favor of a trash can that enters a destroy mode or lets me drag garbage up to it."):
+ * bags-trash1 (feat/bags-trash; the user, 2026-12-07: "the quest Items in my bags are taking up a TON of space. when looking at a quest
+ * Item I want to be able to see what quest that its for (and that quest needs to be color coded so I know if its a low level quest. ... I
+ * want to remove the sort button in the bags room in favor of a trash can that enters a destroy mode or lets me drag garbage up to it."):
  *  - the Bags room's TRASH CAN, the Controller binds' can (feat/binds-castbar's CastBarEditView, 15cf00a37) drawn into the strip's square
  *    slot: bronze at rest; lit (its lid open, red) in destroy mode or with an item held over it; the held item shrinks into its mouth
  *    ([liftScale], [mouth]: CastBarArrange's TRASH_SCALE over TRASH_SHRINK_MS, so the can stays seen);
@@ -53,7 +53,8 @@ object BagsTrash {
         UiKit.module(c, r, alpha = alpha)
         val cx = r.centerX(); val cy = r.centerY() - (if (label != null) 12f else 4f) * k
         val body = Path().apply {
-            moveTo(cx - 26f * k, cy - 14f * k); lineTo(cx + 26f * k, cy - 14f * k); lineTo(cx + 20f * k, cy + 28f * k); lineTo(cx - 20f * k, cy + 28f * k); close()
+            moveTo(cx - 26f * k, cy - 14f * k); lineTo(cx + 26f * k, cy - 14f * k)
+            lineTo(cx + 20f * k, cy + 28f * k); lineTo(cx - 20f * k, cy + 28f * k); close()
         }
         pFill.color = if (hot) Color.rgb(220, 60, 40) else Theme.bronze; pFill.alpha = alpha
         c.drawPath(body, pFill)
@@ -66,7 +67,8 @@ object BagsTrash {
         c.drawRoundRect(RectF(cx - 8f * k, cy - 34f * k, cx + 8f * k, cy - 26f * k), 3f, 3f, pFill)
         c.restoreToCount(sv)
         if (label != null) {
-            val p = UiKit.bodyPaint(24f * k, if (hot) Color.WHITE else Theme.text).apply { textAlign = Paint.Align.CENTER; this.alpha = alpha }
+            val p = UiKit.bodyPaint(24f * k, if (hot) Color.WHITE else Theme.text)
+                .apply { textAlign = Paint.Align.CENTER; this.alpha = alpha }
             c.drawText(Tr.t(label), cx, r.bottom - 12f * k, p)
         }
         if (hot) {
