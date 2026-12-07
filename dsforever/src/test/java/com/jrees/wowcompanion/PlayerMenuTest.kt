@@ -35,6 +35,22 @@ class PlayerMenuTest {
         assertFalse(m.open)
     }
 
+    /** Quests q77 (the user, 2026-12-07: "I tried to remove someone from the group and promote someone in the context menu and it didnt
+     *  work when I was the leader"): Uninvite / Promote are the add-on's secure cells now and still ask first - Yes taps the cell, No
+     *  taps nothing */
+    @Test fun aSecureEntryThatAsksTapsItsCellOnlyAfterYes() {
+        val m = PlayerMenu(true).apply { openReading(); onDoc(JSONObject("""{"type":"pmenu","items":[
+            {"t":"Uninvite","k":"Uninvite","sc":31,"en":1,"cf":"Uninvite?"}]}""")) }
+        assertEquals(PlayerMenu.Do.None, m.key("PAD1"))
+        assertEquals("Uninvite?", m.heading())
+        assertEquals(PlayerMenu.Do.None, m.key("PAD1"))                 // No (where the cursor starts): nothing
+        assertTrue(m.open)
+        assertEquals(PlayerMenu.Do.None, m.key("PAD1"))                 // asks again
+        m.key("PADDUP")
+        assertEquals(PlayerMenu.Do.Secure(31, "Uninvite"), m.key("PAD1"))
+        assertFalse(m.open)
+    }
+
     @Test fun bGoesBackALevelThenCloses() {
         val m = opened()
         m.key("PAD1")

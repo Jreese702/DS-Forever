@@ -198,14 +198,14 @@ class PartyFixturesTest {
         m.openReading(); m.onDoc(d)
         m.key("PADDDOWN")
         assertEquals(PlayerMenu.Do.Run(0, "Whisper", "whisper"), m.key("PAD1"))
-        // Uninvite: asks first (No under the cursor), Yes runs it
+        // Uninvite: asks first (No under the cursor), Yes taps its secure cell (Quests q77: pfocus 31, the game's own /uninvite)
         m.openReading(); m.onDoc(d)
         val ui = rows.indexOfFirst { it.text == "Uninvite" }
         repeat(ui) { m.key("PADDDOWN") }
         assertEquals(PlayerMenu.Do.None, m.key("PAD1"))
         assertEquals("Uninvite?", m.heading())
         m.key("PADDUP")
-        assertEquals(PlayerMenu.Do.Run(5, "Uninvite"), m.key("PAD1"))
+        assertEquals(PlayerMenu.Do.Secure(31, "Uninvite"), m.key("PAD1"))
     }
 
     /** THE USER'S RULING: leaving Home (a room, a Home module full screen) turns Party mode off; the add-on's off then reads back */

@@ -71,7 +71,7 @@ for i in range(1, int(Q.eval('#WowCompanion.collectQuests().list')) + 1):
     if Q.eval('WowCompanion.collectQuests().list[%d].id' % i) == 33:
         slot = Q.eval('WowCompanion.collectQuests().list[%d].slot' % i)
 check(slot is not None, "quest 33 has its qpick column", slot)
-check(Q.eval('WowCompanion.pad.rows.pfocus.n') == 31, "pfocus grows to 31 cells (col 30: the quest item; no new pad row)",
+check(Q.eval('WowCompanion.pad.rows.pfocus.n') == 33, "pfocus grows to 33 cells (col 30: the quest item; q77: 31 / 32 the leader's; no new pad row)",
       Q.eval('WowCompanion.pad.rows.pfocus.n'))
 c = cell(30)
 check(c is not None and c['type'] is None and c['item'] is None, "at rest the cell has no action", c and dict(c))
@@ -133,7 +133,7 @@ spy = list(Q.eval('SPY').values())
 check(not [s for s in spy if s in ("CreateMacro", "EditMacro", "SetBinding", "SaveBindings", "SetCVar", "PlaceAction")], "no macro, binding or CVar", spy)
 
 src = SRC["quests"]
-check('local QV = "q76"' in src and "make the quest item usable by tap out of combat" in src, "Quests.lua says q70, q65 quoting the user")
+check('local QV = "q77"' in src and "make the quest item usable by tap out of combat" in src, "Quests.lua says q70, q65 quoting the user")
 
 print("ALL PASS" if fails == 0 else ("%d FAILED" % fails))
 sys.exit(1 if fails else 0)

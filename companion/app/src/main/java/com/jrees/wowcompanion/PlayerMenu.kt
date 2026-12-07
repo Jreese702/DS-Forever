@@ -106,6 +106,8 @@ class PlayerMenu(private val runs: Boolean = RUNS, private val greyKeys: Set<Str
                 "PAD1" -> {
                     if (askSel != 0) { asking = null; return Do.None }
                     close()
+                    // Quests q77: the leader's Uninvite / Promote are secure cells that ask first too
+                    q.secure?.let { col -> return Do.Secure(col, q.text, q.secureRow) }
                     return Do.Run(q.id ?: return Do.None, q.text)
                 }
             }
@@ -135,6 +137,7 @@ class PlayerMenu(private val runs: Boolean = RUNS, private val greyKeys: Set<Str
                     return Do.None
                 }
                 if (!runs) return Do.Refused("Not available yet")
+                if (e.secure != null && e.confirm != null) { asking = e; askSel = 1; return Do.None }   // q77: a secure entry that asks
                 e.secure?.let { col -> close(); return Do.Secure(col, e.text, e.secureRow) }
                 if (e.id == null && e.app != null) { close(); return Do.Run(-1, e.text, e.app) }
                 val id = e.id ?: return Do.Refused("Not available yet")

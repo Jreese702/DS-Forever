@@ -2433,7 +2433,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                     // q49 ap = "whisper": the Chat room, replying to the member (as Social's Whisper opens it)
                     if (d.app == "whisper" && menu.tell.isNotEmpty()) { val n = menu.tell; ui.post { show(Room.CHAT); chatView.whisperTo(n) } }
                 }
-                is PlayerMenu.Do.Secure -> TapBridge.taps(this, questsPad, listOf((if (d.row == "party") PartyModel.live.cfg?.pad?.row ?: "party" else d.row) to d.col)) { }
+                is PlayerMenu.Do.Secure -> {
+                    runText = d.text; runAt = SystemClock.uptimeMillis()  // Quests q77: a leader cell's refusal names its entry
+                    TapBridge.taps(this, questsPad, listOf((if (d.row == "party") PartyModel.live.cfg?.pad?.row ?: "party" else d.row) to d.col)) { }
+                }
                 is PlayerMenu.Do.Refused -> Log.i("WCHOME", "party menu: ${d.why}")
                 PlayerMenu.Do.Close, PlayerMenu.Do.None -> {}
             }
@@ -2467,7 +2470,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 menuRun(d)
                 if (d.app == "whisper" && name.isNotEmpty()) ui.post { show(Room.CHAT); chatView.whisperTo(name) }
             }
-            is PlayerMenu.Do.Secure -> TapBridge.taps(this, questsPad, listOf(d.row to d.col)) { w -> Log.i("WCHOME", "target radial: cell not sent: $w") }
+            is PlayerMenu.Do.Secure -> {
+                runText = d.text; runAt = SystemClock.uptimeMillis()      // Quests q77: a leader cell's refusal names its entry
+                TapBridge.taps(this, questsPad, listOf(d.row to d.col)) { w -> Log.i("WCHOME", "target radial: cell not sent: $w") }
+            }
             is PlayerMenu.Do.Refused -> Log.i("WCHOME", "target radial: ${d.why}")
             PlayerMenu.Do.Close, PlayerMenu.Do.None -> {}
         }
@@ -2487,7 +2493,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                     menuRun(d)
                     if (d.app == "whisper" && who.isNotEmpty()) ui.post { show(Room.CHAT); chatView.whisperTo(who) }
                 }
-                is PlayerMenu.Do.Secure -> TapBridge.taps(this, questsPad, listOf((if (d.row == "party") PartyModel.live.cfg?.pad?.row ?: "party" else d.row) to d.col)) { }
+                is PlayerMenu.Do.Secure -> {
+                    runText = d.text; runAt = SystemClock.uptimeMillis()  // Quests q77: a leader cell's refusal names its entry
+                    TapBridge.taps(this, questsPad, listOf((if (d.row == "party") PartyModel.live.cfg?.pad?.row ?: "party" else d.row) to d.col)) { }
+                }
                 is PlayerMenu.Do.Refused -> Log.i("WCHOME", "party wheel: ${d.why}")
                 else -> {}
             }
