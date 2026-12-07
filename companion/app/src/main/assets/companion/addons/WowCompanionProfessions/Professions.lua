@@ -51,7 +51,7 @@ local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function" then return end
 local S, SN, CALL = WC.S, WC.SN, WC.CALL
 
-local PV = "p29"          -- bump on every change; p29 FULL BAGS BEFORE A CRAFT (feat/professions-pass, the user 2026-12-07: "when inventory is full it breaks the menu a bit, we need to make a smare inventory management for if I go to craft and there isnt enough space ton then prompt the make inventory space screen and then go on to craft after the space it made"): Create / Create All first look for room for what the recipe makes (SPACE.room: free general slots, room on a stack of the same item, a special bag that holds it); no room = NO CraftRecipe, the ack says "bags full" and Interact's Make Space opens over the room (capture v23 space; the room suspended under it); when it ends the room is told (spec.resumed "craft") and the ack op "space" says why: "room" (the app shows the recipe with Create ready: the craft itself is the player's next A, one hardware press per protected cast), "back", "de" (Make Space's Disenchant button: the Disenchant grid, then ctl space asks again), "fight". THE BREAKAGE: CraftRecipe with full bags returns without a Lua error, so `busy` was set though the game refused ("Inventory is full.") and no cast came: the room drew its crafting bar, refused every Create "already crafting" and B was the craft's cancel for up to BUSY_GRACE + 6 s per item; now the game's refusal of a craft that never started (any red text in its first seconds) or "Inventory is full." ends `busy` at once; p28 the app shows it, so a stale build is visible; p28 GATHERING TRACKING FROM THE CARDS (issue 87's follow-up, the player 2026-11-23: "is there any to enable herb/ore tracking? Option seems greyed out in my professions tab"; the developer: "Yeah I can turn that back on"): a card button whose spell is one of the game's minimap tracking types (Find Herbs, Find Minerals, any other the character knows) is live again: two cells per tracking on the secure open row, ON and OFF, with no secure action; the tap's own click calls the game's C_Minimap.SetTracking (the call the game's minimap tracking menu makes), on the PRESS (the open row's onPress), out of a fight only; the button carries trk (1 on / 0 off) and its ton / toff columns; MINIMAP_UPDATE_TRACKING re-sends the document; p27 ENCHANTING FROM THE ROOM (#541, "cant enchant": every Enchanting recipe was refused, "needs an item to enchant"): ctl ench casts the selected enchant once (the game's own CraftRecipe, as Create) and the game asks for its item; the ack says pick = true and the app opens the Bags room's "Choose an item" (Bags.lua's pick: what the enchant can go on, worn first; its Replace question answered there); p26 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() keyed the books under "Name-?"): who() is Safety k6's WC.charKey(), nil until the realm is known; p25 (voice1 review, the user 2026-11-16: voice to text must be "intuitive and slick", "A opens the keyboard, X opens our own voice prompt"): while the app's search keyboard (or its voice page) is up, Start is held from the game too (the keyboard's Search key, as Bags' search holds it), so the game's own Start never opens its wheel over it; p24 (voice1, the user 2026-11-16: voice to text in ALL search boxes, "A opens the keyboard, X opens our own voice prompt"; the pick: "Professions search (which gets controller A and X)"): ctl kbd / nokbd - while the app's keyboard (or its voice page) types the room's search, B is the ROOM's (no back button, nothing passed to the game), so B closes the keyboard and never the game's window; refused in a fight (bindings cannot change); p23: FORGET a main profession (ctl forget:1 / forget:2)
+local PV = "p29"          -- bump on every change; p29 also FAVORITES (the user, 2026-12-07, on the list's new category rail: "a but also let me mark favorites"): ctl `fav` marks / unmarks the selected recipe, kept per character (name-realm) and per profession in WowCompanionDB.profFav[who][profession] (the per-character stores' way, no new SavedVariables); the book sends `fav` (its marked recipes); Select (PADBACK) is relayed while held (spec.extra) as the room's favorite press. p29 FULL BAGS BEFORE A CRAFT (feat/professions-pass, the user 2026-12-07: "when inventory is full it breaks the menu a bit, we need to make a smare inventory management for if I go to craft and there isnt enough space ton then prompt the make inventory space screen and then go on to craft after the space it made"): Create / Create All first look for room for what the recipe makes (SPACE.room: free general slots, room on a stack of the same item, a special bag that holds it); no room = NO CraftRecipe, the ack says "bags full" and Interact's Make Space opens over the room (capture v23 space; the room suspended under it); when it ends the room is told (spec.resumed "craft") and the ack op "space" says why: "room" (the app shows the recipe with Create ready: the craft itself is the player's next A, one hardware press per protected cast), "back", "de" (Make Space's Disenchant button: the Disenchant grid, then ctl space asks again), "fight". THE BREAKAGE: CraftRecipe with full bags returns without a Lua error, so `busy` was set though the game refused ("Inventory is full.") and no cast came: the room drew its crafting bar, refused every Create "already crafting" and B was the craft's cancel for up to BUSY_GRACE + 6 s per item; now the game's refusal of a craft that never started (any red text in its first seconds) or "Inventory is full." ends `busy` at once; p28 the app shows it, so a stale build is visible; p28 GATHERING TRACKING FROM THE CARDS (issue 87's follow-up, the player 2026-11-23: "is there any to enable herb/ore tracking? Option seems greyed out in my professions tab"; the developer: "Yeah I can turn that back on"): a card button whose spell is one of the game's minimap tracking types (Find Herbs, Find Minerals, any other the character knows) is live again: two cells per tracking on the secure open row, ON and OFF, with no secure action; the tap's own click calls the game's C_Minimap.SetTracking (the call the game's minimap tracking menu makes), on the PRESS (the open row's onPress), out of a fight only; the button carries trk (1 on / 0 off) and its ton / toff columns; MINIMAP_UPDATE_TRACKING re-sends the document; p27 ENCHANTING FROM THE ROOM (#541, "cant enchant": every Enchanting recipe was refused, "needs an item to enchant"): ctl ench casts the selected enchant once (the game's own CraftRecipe, as Create) and the game asks for its item; the ack says pick = true and the app opens the Bags room's "Choose an item" (Bags.lua's pick: what the enchant can go on, worn first; its Replace question answered there); p26 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() keyed the books under "Name-?"): who() is Safety k6's WC.charKey(), nil until the realm is known; p25 (voice1 review, the user 2026-11-16: voice to text must be "intuitive and slick", "A opens the keyboard, X opens our own voice prompt"): while the app's search keyboard (or its voice page) is up, Start is held from the game too (the keyboard's Search key, as Bags' search holds it), so the game's own Start never opens its wheel over it; p24 (voice1, the user 2026-11-16: voice to text in ALL search boxes, "A opens the keyboard, X opens our own voice prompt"; the pick: "Professions search (which gets controller A and X)"): ctl kbd / nokbd - while the app's keyboard (or its voice page) types the room's search, B is the ROOM's (no back button, nothing passed to the game), so B closes the keyboard and never the game's window; refused in a fight (bindings cannot change); p23: FORGET a main profession (ctl forget:1 / forget:2)
 local MAKE_MAX = 26      -- make:1 .. make:26 on the control row; more than that is Create All
 local SEL_COLS = 40      -- columns of the "profsel" row (TapPad's COLS)
 local BASIC = 1          -- Enum.CraftingReagentType.Basic (profession constants documentation)
@@ -140,6 +140,31 @@ for _, k in ipairs({ "kbd", "nokbd" }) do CTL_STATIC[#CTL_STATIC + 1] = k end
 CTL_STATIC[#CTL_STATIC + 1] = "ench"
 -- p29: ask for Make Space again for the craft waiting on it (back from the Disenchant grid) (appended: the columns before keep theirs)
 CTL_STATIC[#CTL_STATIC + 1] = "space"
+-- p29 favorites: mark / unmark the selected recipe (the 40th and last column of the row: appended, the columns before keep theirs)
+CTL_STATIC[#CTL_STATIC + 1] = "fav"
+-- p29 FAVORITES, per character and per profession: WowCompanionDB.profFav[name-realm][profession id][recipe id] = true
+local FAV = {}
+function FAV.of(me, prof, create)
+    if not (me and prof) then return nil end
+    if type(WowCompanionDB) ~= "table" then if not create then return nil end; WowCompanionDB = {} end
+    local db = WowCompanionDB.profFav
+    if type(db) ~= "table" then if not create then return nil end; db = {}; WowCompanionDB.profFav = db end
+    local mine = db[me]
+    if type(mine) ~= "table" then if not create then return nil end; mine = {}; db[me] = mine end
+    local k = tostring(prof)
+    local set = mine[k]
+    if type(set) ~= "table" then if not create then return nil end; set = {}; mine[k] = set end
+    return set
+end
+-- the marked recipes the book still has, in id order (nil when none)
+function FAV.list(me, prof, known)
+    local set = FAV.of(me, prof, false)
+    if not set then return nil end
+    local out = {}
+    for k, on in pairs(set) do local rid = tonumber(k); if on == true and rid and known[rid] then out[#out + 1] = rid end end
+    table.sort(out)
+    return out[1] and out or nil
+end
 -- p29 FULL BAGS BEFORE A CRAFT (see the tag): the craft waiting for room (want), the checks and the hand-over to Make Space. One table
 local SPACE = { MAX_NEED = 8, want = nil }
 
@@ -629,6 +654,7 @@ function WC.collectRecipes()
 
     st.known = {}
     for _, r in ipairs(recipes) do st.known[r.id] = r end
+    st.bookId = id                  -- p29 favorites: the profession they are kept under
     if st.sel and not st.known[st.sel] then st.sel = nil end
     mapSelColumns(recipes)
 
@@ -646,6 +672,7 @@ function WC.collectRecipes()
         n = #recipes,
         cats = categories(recipes),
         r = recipes,
+        fav = (not foreign()) and FAV.list(who(), id, st.known) or nil,      -- p29: this character's favorites here
         waiting = st.itemsWaiting or nil,
         sec = { secret = tally.secret, threw = tally.threw },
     }
@@ -1017,7 +1044,8 @@ end
 
 -- LB / RB change the tabs, as the game's own tab indicators do (capture version 4 `spec.extra`). Never a button the player's
 -- setup uses as its emulated Shift / Ctrl / Alt (taking it would break that modifier: Interact's note).
-local SHOULDERS = { "PADLSHOULDER", "PADRSHOULDER" }
+-- p29: Select (PADBACK) too: the room's favorite press (the app's Select is the secondary press elsewhere: Map, Home edit's swap)
+local SHOULDERS = { "PADLSHOULDER", "PADRSHOULDER", "PADBACK" }
 local function extraKeys(c)
     if (c.version or 1) < 4 then return nil end
     local used = {}
@@ -1099,7 +1127,9 @@ local function takePad()
     ctlr.waiting = waiting
     ctlr.backOn = ok and back or false
     ctlr.stopOn = ok and back and spec.back == STOP_BUTTON or false
-    ctlr.tabs = ok and spec.extra ~= nil and #spec.extra > 0 or false
+    -- the shoulders (the tab keys) taken; Select alone (p29) is no tab key
+    ctlr.tabs = false
+    if ok and spec.extra then for _, k in ipairs(spec.extra) do if k ~= "PADBACK" then ctlr.tabs = true end end end
     ctlr.why = waiting and "queued" or (not ok) and V(why) or nil
     return ctlr.held, ctlr.why
 end
@@ -1405,6 +1435,17 @@ local function setTrack(op, want)
     ack(op, rid, now == want, now ~= want and "did not take" or nil, { name = nameOf(rid) })
 end
 CTL.track = function() setTrack("track", true) end
+-- p29 favorites: mark / unmark the selected recipe for this character and profession. No game action; the book goes again with it
+CTL.fav = function()
+    local rid = target("fav"); if not rid then return end
+    local me = who()
+    if not me or not st.bookId then return ack("fav", rid, false, "not ready") end
+    local set = FAV.of(me, st.bookId, true)
+    local k = tostring(rid)
+    local on = set[k] ~= true
+    set[k] = on or nil
+    ack("fav", rid, true, nil, { on = on, name = nameOf(rid) })
+end
 CTL.untrack = function() setTrack("untrack", false) end
 -- the room shows its book / a page: hold the controller in that mode (the holder's re-take replaces the spec, `back` included)
 local function takeNow()
