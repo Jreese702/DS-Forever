@@ -51,7 +51,7 @@ local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function" then return end
 local S, SN, CALL = WC.S, WC.SN, WC.CALL
 
-local PV = "p28"          -- bump on every change; the app shows it, so a stale build is visible; p28 GATHERING TRACKING FROM THE CARDS (issue 87's follow-up, the player 2026-11-23: "is there any to enable herb/ore tracking? Option seems greyed out in my professions tab"; the developer: "Yeah I can turn that back on"): a card button whose spell is one of the game's minimap tracking types (Find Herbs, Find Minerals, any other the character knows) is live again: two cells per tracking on the secure open row, ON and OFF, with no secure action; the tap's own click calls the game's C_Minimap.SetTracking (the call the game's minimap tracking menu makes), on the PRESS (the open row's onPress), out of a fight only; the button carries trk (1 on / 0 off) and its ton / toff columns; MINIMAP_UPDATE_TRACKING re-sends the document; p27 ENCHANTING FROM THE ROOM (#541, "cant enchant": every Enchanting recipe was refused, "needs an item to enchant"): ctl ench casts the selected enchant once (the game's own CraftRecipe, as Create) and the game asks for its item; the ack says pick = true and the app opens the Bags room's "Choose an item" (Bags.lua's pick: what the enchant can go on, worn first; its Replace question answered there); p26 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() keyed the books under "Name-?"): who() is Safety k6's WC.charKey(), nil until the realm is known; p25 (voice1 review, the user 2026-11-16: voice to text must be "intuitive and slick", "A opens the keyboard, X opens our own voice prompt"): while the app's search keyboard (or its voice page) is up, Start is held from the game too (the keyboard's Search key, as Bags' search holds it), so the game's own Start never opens its wheel over it; p24 (voice1, the user 2026-11-16: voice to text in ALL search boxes, "A opens the keyboard, X opens our own voice prompt"; the pick: "Professions search (which gets controller A and X)"): ctl kbd / nokbd - while the app's keyboard (or its voice page) types the room's search, B is the ROOM's (no back button, nothing passed to the game), so B closes the keyboard and never the game's window; refused in a fight (bindings cannot change); p23: FORGET a main profession (ctl forget:1 / forget:2)
+local PV = "p29"          -- bump on every change; p29 FULL BAGS BEFORE A CRAFT (feat/professions-pass, the user 2026-12-07: "when inventory is full it breaks the menu a bit, we need to make a smare inventory management for if I go to craft and there isnt enough space ton then prompt the make inventory space screen and then go on to craft after the space it made"): Create / Create All first look for room for what the recipe makes (SPACE.room: free general slots, room on a stack of the same item, a special bag that holds it); no room = NO CraftRecipe, the ack says "bags full" and Interact's Make Space opens over the room (capture v23 space; the room suspended under it); when it ends the room is told (spec.resumed "craft") and the ack op "space" says why: "room" (the app shows the recipe with Create ready: the craft itself is the player's next A, one hardware press per protected cast), "back", "de" (Make Space's Disenchant button: the Disenchant grid, then ctl space asks again), "fight". THE BREAKAGE: CraftRecipe with full bags returns without a Lua error, so `busy` was set though the game refused ("Inventory is full.") and no cast came: the room drew its crafting bar, refused every Create "already crafting" and B was the craft's cancel for up to BUSY_GRACE + 6 s per item; now the game's refusal of a craft that never started (any red text in its first seconds) or "Inventory is full." ends `busy` at once; p28 the app shows it, so a stale build is visible; p28 GATHERING TRACKING FROM THE CARDS (issue 87's follow-up, the player 2026-11-23: "is there any to enable herb/ore tracking? Option seems greyed out in my professions tab"; the developer: "Yeah I can turn that back on"): a card button whose spell is one of the game's minimap tracking types (Find Herbs, Find Minerals, any other the character knows) is live again: two cells per tracking on the secure open row, ON and OFF, with no secure action; the tap's own click calls the game's C_Minimap.SetTracking (the call the game's minimap tracking menu makes), on the PRESS (the open row's onPress), out of a fight only; the button carries trk (1 on / 0 off) and its ton / toff columns; MINIMAP_UPDATE_TRACKING re-sends the document; p27 ENCHANTING FROM THE ROOM (#541, "cant enchant": every Enchanting recipe was refused, "needs an item to enchant"): ctl ench casts the selected enchant once (the game's own CraftRecipe, as Create) and the game asks for its item; the ack says pick = true and the app opens the Bags room's "Choose an item" (Bags.lua's pick: what the enchant can go on, worn first; its Replace question answered there); p26 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() keyed the books under "Name-?"): who() is Safety k6's WC.charKey(), nil until the realm is known; p25 (voice1 review, the user 2026-11-16: voice to text must be "intuitive and slick", "A opens the keyboard, X opens our own voice prompt"): while the app's search keyboard (or its voice page) is up, Start is held from the game too (the keyboard's Search key, as Bags' search holds it), so the game's own Start never opens its wheel over it; p24 (voice1, the user 2026-11-16: voice to text in ALL search boxes, "A opens the keyboard, X opens our own voice prompt"; the pick: "Professions search (which gets controller A and X)"): ctl kbd / nokbd - while the app's keyboard (or its voice page) types the room's search, B is the ROOM's (no back button, nothing passed to the game), so B closes the keyboard and never the game's window; refused in a fight (bindings cannot change); p23: FORGET a main profession (ctl forget:1 / forget:2)
 local MAKE_MAX = 26      -- make:1 .. make:26 on the control row; more than that is Create All
 local SEL_COLS = 40      -- columns of the "profsel" row (TapPad's COLS)
 local BASIC = 1          -- Enum.CraftingReagentType.Basic (profession constants documentation)
@@ -138,6 +138,10 @@ for _, k in ipairs({ "forget:1", "forget:2" }) do CTL_STATIC[#CTL_STATIC + 1] = 
 for _, k in ipairs({ "kbd", "nokbd" }) do CTL_STATIC[#CTL_STATIC + 1] = k end
 -- p27 (#541): enchant, then pick the item (appended: the columns before keep theirs)
 CTL_STATIC[#CTL_STATIC + 1] = "ench"
+-- p29: ask for Make Space again for the craft waiting on it (back from the Disenchant grid) (appended: the columns before keep theirs)
+CTL_STATIC[#CTL_STATIC + 1] = "space"
+-- p29 FULL BAGS BEFORE A CRAFT (see the tag): the craft waiting for room (want), the checks and the hand-over to Make Space. One table
+local SPACE = { MAX_NEED = 8, want = nil }
 
 -- the secure "profopen" row: a stable column per profession for the session, and the spell each column casts
 local openCols, openSpell, openLine, openDirty = {}, {}, {}, false
@@ -881,6 +885,7 @@ f:SetScript("OnEvent", function(_, event, ...)
         if GetTime() - lastActionAt > ERROR_WINDOW then return end
         local _, msg = ...
         msg = V(msg)
+        if type(msg) == "string" and msg ~= "" and SPACE.refused then SPACE.refused(msg) end     -- p29: a refused craft is no craft
         if type(msg) == "string" and msg ~= "" then
             WC.send(WC.encode({ type = "profack", op = "error", ok = false, v = PV, why = msg:sub(1, 120) }))
             WC.push()
@@ -992,6 +997,8 @@ local CAP_SPEC = {
         WC.send(WC.encode({ type = "profpad", v = PV, k = V(k), n = ctlr.n }))
         WC.push()
     end,
+    -- p29 (capture v23): Make Space for the craft has ended and the room holds again as it was (see SPACE.resumed)
+    resumed = function(why, res) if SPACE.resumed then SPACE.resumed(why, res) end end,
     lost = function(why)
         ctlr.held, ctlr.waiting, ctlr.why = false, false, V(why)
         WC.send(WC.encode({ type = "profpad", v = PV, lost = ctlr.why, n = ctlr.n }))
@@ -1040,7 +1047,7 @@ local function closeVisible() return closeVis() == true end
 local function takePad()
     local c = capture()
     if not c then ctlr.held, ctlr.why = false, "no controller capture" return false, ctlr.why end
-    local spec = { hide = CAP_SPEC.hide, press = CAP_SPEC.press, lost = CAP_SPEC.lost, extra = extraKeys(c) }
+    local spec = { hide = CAP_SPEC.hide, press = CAP_SPEC.press, lost = CAP_SPEC.lost, extra = extraKeys(c), resumed = CAP_SPEC.resumed }
     -- p24: the app's keyboard types the search: B is the room's (no back button, nothing passed), so it closes the keyboard; and Start
     -- is held from the game meanwhile (the keyboard's Search key, as Bags' search holds it: the game's own Start would open its wheel)
     if ctlr.kbd and spec.extra then spec.extra[#spec.extra + 1] = "PADFORWARD" end
@@ -1233,6 +1240,10 @@ local function craft(op, rid, count)
     if count == nil then count = can end
     if count < 1 or can < 1 then return ack(op, rid, false, "nothing can be made", { can = can }) end
     if count > can then return ack(op, rid, false, "only " .. can .. " can be made", { can = can }) end
+    -- p29: room for what it makes, BEFORE the game is asked (no room: Make Space, never the craft)
+    local room, need = SPACE.room(st.known[rid], count)
+    if not room then return SPACE.ask(op, rid, count, need) end
+    SPACE.want = nil
     local ok = CALL(C_TradeSkillUI.CraftRecipe, rid, count)
     if ok then st.busy, st.made = { id = rid, n = count, at = GetTime() }, 0 end
     ack(op, rid, ok, (not ok) and "the game refused" or nil, { n = count, name = nameOf(rid) })
@@ -1275,6 +1286,100 @@ local function enchant(op, rid)
 end
 CTL.ench = function()
     local rid = target("ench"); if rid then enchant("ench", rid) end
+end
+-- p29 FULL BAGS BEFORE A CRAFT. SPACE.room(r, count): room for [count] crafts of recipe [r]'s item? READ ONLY. The general bags' free
+-- slots (bag family 0), a special bag's free slots when its family takes the item (C_Item.GetItemFamily), the reagent bag (5) only for a
+-- crafting reagent, and the room left on stacks of the same item. A recipe that makes no item (an enchant) needs none. Returns true, or
+-- false and the slots still needed (1 .. MAX_NEED).
+function SPACE.room(r, count)
+    local out = r and r.out
+    local item = out and out.item
+    if not item then return true, 0 end
+    local per = math.max(out.max or out.min or 1, 1)
+    local total = per * math.max(count or 1, 1)
+    local stack = math.max(TN(function() return C_Item.GetItemMaxStackSizeByID(item) end) or 1, 1)
+    local fam = TN(function() return C_Item.GetItemFamily(item) end) or 0
+    local reagent = TB(function() return (select(17, C_Item.GetItemInfo(item))) end) == true
+    local free, onStacks = 0, 0
+    for bag = 0, 5 do
+        local okF, nfree, bfam = CALL(function() return C_Container.GetContainerNumFreeSlots(bag) end)
+        nfree, bfam = okF and VN(nfree) or 0, okF and VN(bfam) or 0
+        local takes
+        if bag == 5 then takes = reagent
+        elseif bfam == 0 then takes = true
+        else
+            local okB, both = pcall(function() return bit.band(fam, bfam) end)
+            takes = fam ~= 0 and okB and both ~= 0
+        end
+        if takes then
+            free = free + nfree
+            for sl = 1, math.min(TN(function() return C_Container.GetContainerNumSlots(bag) end) or 0, 40) do
+                local okI, it = CALL(function() return C_Container.GetContainerItemInfo(bag, sl) end)
+                if okI and type(it) == "table" and TN(function() return it.itemID end) == item then
+                    local c = TN(function() return it.stackCount end) or 1
+                    if c < stack then onStacks = onStacks + (stack - c) end
+                end
+            end
+        end
+    end
+    if free * stack + onStacks >= total then return true, 0 end
+    local slots = math.ceil(math.max(total - onStacks, 0) / stack)
+    return false, math.max(1, math.min(slots - free, SPACE.MAX_NEED))
+end
+-- no room: the craft waits (want) and Interact's Make Space opens over the room (capture v23), only while the room holds the controller.
+-- Never a game action. The ack: ok false, "bags full", space = true when Make Space is up (the app draws nothing of its own then)
+function SPACE.ask(op, rid, count, need)
+    local r = st.known[rid] or {}
+    local out = r.out or {}
+    SPACE.want = { rid = rid, count = count, op = op, need = need, at = GetTime() }
+    local c = capture()
+    local up, why = false, "no make-space screen"
+    if c and (c.version or 0) >= 23 and type(c.space) == "function" and ctlr.held and not InCombatLockdown() then
+        local b = baseInfo()
+        local okC, a, w = CALL(c.space, GUEST, { name = out.name or r.name, icon = out.icon or r.icon, q = out.q,
+            count = math.max(out.max or out.min or 1, 1) * math.max(count or 1, 1), need = need, title = r.name,
+            prof = b and TS(function() return b.professionName end) or nil })
+        up, why = okC and a == true, okC and V(w) or "refused"
+    end
+    ack(op, rid, false, "bags full", { space = up or nil, need = need, n = count, name = nameOf(rid), spaceWhy = (not up) and why or nil })
+end
+-- Make Space ended (capture v23 calls spec.resumed("craft", res)): the room holds again. "room" = the space is made, the craft waits for
+-- the player's next press; "de" = the Disenchant grid first (the craft keeps waiting: ctl space asks again); "back" / "fight" = given up
+function SPACE.resumed(why, res)
+    if why ~= "craft" then return end
+    local w = SPACE.want
+    res = V(res)
+    if res ~= "de" then SPACE.want = nil end
+    ack("space", w and w.rid, res == "room", (res ~= "room") and res or nil,
+        { res = res, n = w and w.count, was = w and w.op, name = w and nameOf(w.rid) })
+    sayNext()
+end
+-- the game's red text: a craft it refused before any cast (the craft never started) or "Inventory is full." (the queue stops) is no craft
+-- any more: `busy` ends at once (the breakage: the room's crafting bar, "already crafting" and B = cancel for up to a minute); a
+-- refusal for room opens Make Space for what was left, as a press on Create would have
+function SPACE.refused(msg)
+    local b = st.busy
+    if not b then return end
+    local full = msg == (TS(function() return ERR_INV_FULL end) or "Inventory is full.")
+    local early = not b.started and not st.cast and GetTime() - (b.at or 0) < 2
+    if not (full or early) then return end
+    st.busy, st.cast = nil, nil
+    if full and st.known[b.id] then
+        local left = math.max((b.n or 1) - (st.made or 0), 1)
+        local _, need = SPACE.room(st.known[b.id], left)
+        SPACE.ask("make", b.id, left, math.max(need or 1, 1))
+    end
+end
+-- ctl space: back from the Disenchant grid (Make Space's button): room now = the recipe with Create ready, else Make Space again
+CTL.space = function()
+    local w = SPACE.want
+    if not w or not st.open or not st.known[w.rid] then SPACE.want = nil; return ack("space", w and w.rid, false, "nothing waits") end
+    local room, need = SPACE.room(st.known[w.rid], w.count)
+    if room then
+        SPACE.want = nil
+        return ack("space", w.rid, true, nil, { res = "room", n = w.count, was = w.op, name = nameOf(w.rid) })
+    end
+    SPACE.ask("space", w.rid, w.count, need)
 end
 -- p23 FORGET (the user, 2026-11-09: "buttons to forget professions"; the pick "Forget, then Tap again": the app asks twice before it
 -- taps). The game's own Unlearn (the camelot book's UnlearnButton, MAIN professions only) ends in its UNLEARN_SKILL pop-up's accept,

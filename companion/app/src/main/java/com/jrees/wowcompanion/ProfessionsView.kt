@@ -120,6 +120,14 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
      * controller go without its close: the pick is the enchant's own)
      */
     var onPickItem: () -> Boolean = { false }
+    /**
+     * p29 MAKE SPACE'S DISENCHANT BUTTON (the user, 2026-12-07: "an optional button at the top of it to swap to disenchant if its
+     * available on the charactor"): the host shows the Bags room's Disenchant grid; the game's window stays open behind (the pick's
+     * way: [leave] lets the controller go, closes nothing) and the grid's B comes back here, which asks for room again ([spaceAfter])
+     */
+    var onDisenchant: () -> Boolean = { false }
+    /** back from the Disenchant grid: once the room holds its page again, ONE ctl `space` tap (room = Create ready, else Make Space) */
+    private var spaceAfter = false
     /** the next [leave] is the item pick's: the controller let go, the game's window left open */
     private var leaveForPick = false
     /**
@@ -253,6 +261,15 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         if (op in listOf("make", "all", "track", "untrack", "ench")) pendingTap = 0L
         // #541: the enchant was cast and the game asks for its item: its pick in the Bags room
         if (live && op == "ench" && msg.optBoolean("ok") && msg.optBoolean("pick")) { leaveForPick = true; if (!onPickItem()) leaveForPick = false }
+        // p29 FULL BAGS BEFORE A CRAFT: Make Space ended (`space`): "room" / "back" / "fight" = the recipe with Create under the cursor
+        // (the craft is NEVER cast for the player: one hardware press per protected cast - their next A crafts); "de" = the Disenchant
+        // grid first, then back here to ask again
+        if (op == "space") {
+            val res = msg.optString("res")
+            if (live && res == "de") { leaveForPick = true; spaceAfter = true; if (!onDisenchant()) { leaveForPick = false; spaceAfter = false } }
+            else if (res.isNotEmpty() && viewed != 0) focus = Fk.Create
+        }
+        if (live && spaceAfter && op == "page" && msg.optBoolean("ok")) { spaceAfter = false; send(M.spaceTap(ProfessionsStore.overview)) }
         if (op == "open") { openAnsweredAt = SystemClock.uptimeMillis(); if (!msg.optBoolean("ok")) opening = 0 }
         if (op == "close") closingAt = 0L
         if (op == "gather") {                                        // p28: the tracking tap answered; a refusal shows in the header
@@ -263,7 +280,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         // pending take) -> never open the window then (p19)
         if ((op == "book" || op == "page") && msg.optBoolean("noopen")) bookPendingAt = 0L
         else if ((op == "book" || op == "page") && msg.optBoolean("ok")) sendBook()
-        if (!msg.optBoolean("ok") && op != "select" && op != "blocked") {
+        // Make Space's own ends (B, the Disenchant button, a fight) are no refusal to show
+        if (!msg.optBoolean("ok") && op != "select" && op != "blocked" && !(op == "space" && msg.optString("res").isNotEmpty())) {
             message = msg.optString("why").takeIf { it.isNotEmpty() && it[0].code > 3 }
             messageAt = SystemClock.uptimeMillis()
             board.postInvalidateDelayed(MESSAGE_MS + 50)

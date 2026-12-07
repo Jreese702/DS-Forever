@@ -55,6 +55,16 @@ class ProfessionsEntryTest {
         assertEquals(0, M.entryPage(ov(165), closing = true))
     }
 
+    @Test fun backFromTheDisenchantGridAsksForRoomOnTheCtlRow() {
+        // p29: Make Space's Disenchant button -> the Bags grid -> back: ONE ctl `space` tap (never a craft); an older add-on: nothing
+        val p = JSONObject().put("list", JSONArray()).put("ctl", JSONObject().put("space", 39))
+            .put("pad", JSONObject().put("rows", JSONObject().put(M.ROW_CTL, 1)))
+        val t = M.spaceTap(M.parseOverview(p))!!
+        assertEquals(M.ROW_CTL, t.row); assertEquals(39, t.col)
+        assertEquals(null, M.spaceTap(ov(165)))
+        assertEquals(null, M.spaceTap(null))
+    }
+
     @Test fun theEntryTapFollowsThePage() {
         val o = ov(165)
         // a page: the room holds for the page (`page`), never the entry's book (`enter`, which opens the game's book)

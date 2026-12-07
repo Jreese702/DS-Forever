@@ -1841,6 +1841,12 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
      * cards, A / X / B as on Home); the room behind shows no tooltip, takes no touch and reads no press, and comes back as it was - the
      * same mode, the same slot - when the loot window closes.
      */
+    /**
+     * bags-de3 (feat/professions-pass): the Disenchant grid for the Professions room's Make Space (its Disenchant button; the host,
+     * after showing this room): its B goes back to Professions (Bags.lua leave("prof")), never Home. No game action
+     */
+    fun openDeForProf(): Boolean = GameInput.tap(context, state.pad, "bmvq", 27) && GameInput.tap(context, state.pad, "bmvq", DE_PROF_COL)
+
     var lootOver: Boolean
         get() = state.lootOver
         set(v) {
@@ -1995,6 +2001,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         private fun rule(colour: Int, c: Context) = View(c).apply { setBackgroundColor(colour) }
         const val TAKE_CHECK_MS = 1500L          // touchedIn's take, checked against bags.ctl this long after
         const val DE_TAP_COL = 9                 // bags-de1: bmvq 27 then this column = the strip's Disenchant icon (Bags.lua DE.TAP_COL)
+        const val DE_PROF_COL = 10               // bags-de3: bmvq 27 then this column = the grid for Professions' Make Space (DE.PROF_COL)
         /** the search box's glyphs (A keyboard, X microphone), px */
         const val SEARCH_GLYPH = 40f
         const val KB_REPEAT_FIRST_MS = 280L      // the search keyboard's D-pad repeat, as DirectPad's rooms (DirectPadKeys)

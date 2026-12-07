@@ -15,6 +15,12 @@
 -- exactly as they are, because every action works on one stack at a time. Sorting and a merged
 -- "clean" view may come later as toggles; the wire stays per-slot either way.
 --
+-- bags-de3 (feat/professions-pass, the user 2026-12-07 on the craft's Make Space: "I want to make an optional button at the top of it to
+-- swap to disenchant if its available on the charactor to disenchant for space"): THE DISENCHANT GRID FOR THE PROFESSIONS ROOM. A finger
+-- or the app after Make Space's Disenchant button: bmvq 27 then DE.PROF_COL opens the grid over nothing, marked for Professions; its B
+-- (out of a fight) closes it with leave("prof") - the app goes back to the Professions room, which asks for Make Space again - instead
+-- of Home. WC.bagsDeKnown() = DE.known() for Interact's Make Space (its button only when the character knows Disenchant). No game action.
+--
 -- bags-cur1 (issue 640, 1.0.43: "Moving through items in bag skip repeatedly if moving too fast"): the app draws the grid's cursor
 -- ahead of the game (BagsCursor.Predictor) and counted the game's answers on ctl.seq, which EVERY report bumps (the first press after
 -- the hand-over is two of them, "taken" and the move; a pick, a note, a sort...). A report that was not a move, between two fast
@@ -2762,7 +2768,7 @@ end
 --       next disenchant still needs its own press. REFUSED (Blizzard's ToS and our own rule: one hardware press per protected cast):
 --       a held A that goes on casting one disenchant after another.
 local DE = { SPELL = 13262, MAX = 100, ASK_Q = 3, REFUSE_S = 1.2, DONE_S = 3, GOT_S = 6, RESUME_S = 30, STOP_WAIT = 1.0, PEND_S = 1.0,
-             TAP_COL = 9, refused = {}, doneN = 0, failN = 0, gotN = 0, tries = 0,
+             TAP_COL = 9, PROF_COL = 10, refused = {}, doneN = 0, failN = 0, gotN = 0, tries = 0,
              COLS = 5, QUEUE_S = 3, LOOT_STEP = 0.15, LOOT_MAX = 20, LOOT_CHECK_S = 0.5, popN = 0,
              REFUSALS = { "ERR_CANT_BE_DISENCHANTED", "ERR_CANT_BE_DISENCHANTED_SKILL", "SPELL_FAILED_CANT_BE_DISENCHANTED",
                           "SPELL_FAILED_CANT_BE_DISENCHANTED_SKILL", "SPELL_FAILED_LOW_CASTLEVEL" } }
@@ -2776,6 +2782,7 @@ function DE.known()
     end
     return false
 end
+WC.bagsDeKnown = function() return DE.known() end           -- bags-de3: Interact's Make Space asks (its Disenchant button)
 -- its name, icon and cast time (ms), kept once read (read again only out of a fight, while the name is still missing)
 function DE.spell()
     local c = DE.info
@@ -2926,6 +2933,8 @@ function DE.close(note)
     DE.resume, DE.stopThen = nil, nil
     local from = ctl.deFrom
     ctl.deFrom = nil
+    -- bags-de3: opened for the Professions room (Make Space's Disenchant): back there (the app), never Home; in a fight Home as ever
+    if from and from.prof and not InCombatLockdown() then ctl.mode = "grid"; leave("prof"); return end
     if from and not InCombatLockdown() then
         ctl.bag, ctl.slot = from.bag, from.slot
         if from.zone == "bar" then ctl.zone = "bar"; ctl.barAt = from.barAt end
@@ -3055,6 +3064,11 @@ end
 function DE.fromStrip()
     if not DE.known() then report("de-unknown"); return end
     if ctl.on and ctl.mode == "grid" and not ctl.pick then DE.open(true, "de-open") end
+end
+-- bags-de3: bmvq 27 then DE.PROF_COL: the grid for the Professions room (its B goes back there: DE.close)
+function DE.fromProf()
+    if not DE.known() then report("de-unknown"); return end
+    if ctl.on and (ctl.mode == "grid" or ctl.mode == "bulk") and not ctl.pick then DE.open(false, "de-open-prof"); ctl.deFrom = { prof = true } end
 end
 -- ---------------------------------------------------------------- bags-de2: OUR LOOT IN THE RIGHT HALF, A ON THE PRESS
 -- the loot window is OUR disenchant's (it opened within DONE_S of our cast's success)
@@ -4664,6 +4678,11 @@ function WC._bagsShutTap(col)
     if col == DE.TAP_COL then                                                  -- bags-de1: a finger on the strip's Disenchant icon
         if not ctl.on then tryTake() end
         if WC._bagsHeldNow() then DE.fromStrip() end
+        return true
+    end
+    if col == DE.PROF_COL then                                                 -- bags-de3: the grid for the Professions room
+        if not ctl.on then tryTake() end
+        if WC._bagsHeldNow() then DE.fromProf() end
         return true
     end
     for _, e in ipairs(layout()) do

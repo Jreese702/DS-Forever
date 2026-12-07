@@ -503,6 +503,12 @@ object ProfessionsModel {
     fun freeTap(ov: Overview?): Tap? = if (ov != null) ctlTap(ov, "free") else null
 
     /**
+     * p29 (feat/professions-pass): back from the Disenchant grid that Make Space's Disenchant button opened, the room asks again: room
+     * now = its recipe with Create ready (the player's A crafts), still full = Make Space again. Never a craft. null = an older add-on
+     */
+    fun spaceTap(ov: Overview?): Tap? = ov?.let { ctlTap(it, "space") }
+
+    /**
      * FORGET (add-on p23; the user, 2026-11-09: "buttons to forget professions", the pick "Forget, then Tap again"): the tap that
      * forgets the MAIN profession [p] (the game's own Unlearn exists only on the two main cards). Null: not a main profession, or an
      * add-on without the key. The room asks twice before it sends it.
