@@ -158,9 +158,9 @@ def clean(L, name):
 
 
 # ================================================================ a. tags
-check('local CV = "p68"' in SRC["padtabctl"] and "p58 THE CHOOSER AS A GRID" in SRC["padtabctl"] and "p57 A FINGER ON A CHOOSER TAB" in SRC["padtabctl"],
+check('local CV = "p70"' in SRC["padtabctl"] and "p58 THE CHOOSER AS A GRID" in SRC["padtabctl"] and "p57 A FINGER ON A CHOOSER TAB" in SRC["padtabctl"],
       "a. PadTabCtl p58 and its note (p57's kept)")
-check('local BV = "b101"' in SRC["book"] and "b73 THE CHOOSER AS A GRID" in SRC["book"] and "b72 A FINGER ON A TAB" in SRC["book"],
+check('local BV = "b103"' in SRC["book"] and "b73 THE CHOOSER AS A GRID" in SRC["book"] and "b72 A FINGER ON A TAB" in SRC["book"],
       "a. Book b73 and its note (b72's kept)")
 check('local PV = "m226"' in SRC["padmap"] and "m177 MACROS IN THE CONTROLLER ROOM'S CHOOSER" in SRC["padmap"], "a. PadMap m182 (m177's note kept)")
 check('"dstool"' not in SRC["padtabctl"].split("local CTABS", 1)[1].split("--", 1)[0], "a. CTABS has no dstool")
@@ -177,7 +177,7 @@ for i in range(7):
     seen.append(ch(W).get('list'))
     W.execute('pp("PADDRIGHT")')
 seen = list(dict.fromkeys(seen))
-check(seen == ["spells", "general", "professions", "mounts", "extra", "macros"], "a. the tabs: Spells, General, Professions, Mounts (p67), Extra, Macros", seen)
+check(seen == ["spells", "general", "extra", "macros"], "a. the tabs: Spells, General (p70: Professions and Mounts its sections), Extra, Macros", seen)
 
 # ================================================================ b. grid navigation
 NAV.tab("spells")
@@ -264,7 +264,7 @@ padtab(W, 39, 38, 37, 5)
 padtab(W, 39, 38, 37, 4)
 check(ctl(W).get('xo') is None, "c. by touch again: both folded", ctl(W).get('xo'))
 W.execute('pp("PADDLEFT")')
-check(ch(W).get('list') == 'mounts', "c. the list's Left: the neighbour tab (Mounts since p67)", ch(W))
+check(ch(W).get('list') == 'general', "c. the list's Left: the neighbour tab (General since p70)", ch(W))
 W.execute('pp("PAD2")')
 
 # ================================================================ d. the DS commands under Extra
@@ -278,9 +278,9 @@ for _ in range(3):
         W.execute('pp("PAD1")')
 check(puts(W) == ['putCommand(1,1,2,DSMAP)'], "d. chosen there: putCommand on the button, as the old DS tab did", puts(W))
 W.execute('pp("PAD1")')
-padtab(W, 39, 38, 0, 34)
+padtab(W, 39, 38, 9)
 c = ch(W)
-check(c.get('list') == 'macros' and c.get('tabs') is True and c.get('row') == 1, "d / f. padtab 39, 38, 0 then 34 (tab 6, Book b96): Macros, the cursor on its tab", c)
+check(c.get('list') == 'macros' and c.get('tabs') is True and c.get('row') == 1, "d / f. padtab 39, 38 then 9 (tab 4 since p70): Macros, the cursor on its tab", c)
 
 # ================================================================ e. macros
 macs = docs(W, 'padmap')[-1]['m'].get('macs')

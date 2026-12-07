@@ -134,7 +134,7 @@ def clean(L, name):
           (L.eval('SPY[1]'), L.eval('VIOL[1]'), L.eval('SNIPERR[1]'), list(L.eval('ERRS').values())[:2]))
 
 
-check('local CV = "p68"' in SRC["padtabctl"] and 'local BV = "b101"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172
+check('local CV = "p70"' in SRC["padtabctl"] and 'local BV = "b103"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172
       and 'local CBV = "cb19"' in BLOCK, "the versions: PadTabCtl p55, Book b70, PadMap m172+, ActionBar cb14")
 code = "\n".join(l.split("--", 1)[0] for l in BLOCK.splitlines())
 check(not re.search(r'(?<![\w.:])SetBinding\s*\(', code) and 'SaveBindings' not in code and 'CreateMacro' not in code
@@ -181,7 +181,7 @@ for i in range(6):
     seen.append((ctl(W).get('chooser') or {}).get('list'))
     if i < 5:
         W.execute('pp("PADDRIGHT")')
-check(seen == ["spells", "general", "professions", "mounts", "extra", "macros"], "all six tabs (p57: DS is Extra's category; p67: Mounts its own tab, Macros the 6th)", seen)
+check(list(dict.fromkeys(seen)) == ["spells", "general", "extra", "macros"], "all four tabs (p57: DS is Extra's category; p70: General holds Professions and Mounts)", seen)
 W.execute('pp("PADDLEFT"); pp("PADDDOWN")')                  # Extra
 NAV.open_all()
 ids = NAV.rows()

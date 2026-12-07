@@ -99,7 +99,7 @@ class StickTilesV2Test {
         assertNull("ZL + L3 with nothing of the game's: no game binding", PadMapModel.slot(m, 2, PadMapModel.POS_L3)!!.game)
         assertEquals("an empty stick with nothing there reads Empty", "Empty", page(map(""), PadMapModel.POS_L3).shownName())
         // p52 / m157: the chooser has all five tabs (the game's own is no put of ours: no Clear)
-        assertTrue(ChooserTabs.keys(false, stick = true) == ChooserTabs.ALL_TABS)
+        assertTrue(ChooserTabs.keys(false, stick = true) == ChooserTabs.MERGED_TABS)      // p70: four tabs
     }
 
     @Test fun oneOfOursWins() {

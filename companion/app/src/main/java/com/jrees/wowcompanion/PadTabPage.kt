@@ -155,6 +155,9 @@ class PadTabPage(
     /** p58: Extra's open categories as a finger left them (the add-on's `xo` wins once [foldUntil] has passed) */
     private var openLocal: Set<String> = emptySet()
     private var foldUntil = 0L
+    /** p70: General's folded sections as a finger left them (the add-on's `gf` wins once [genFoldUntil] has passed) */
+    private var genShutLocal: Set<String> = emptySet()
+    private var genFoldUntil = 0L
     /** p58: the chooser tab a finger picked while the CONTROLLER's chooser is open (shown until the add-on's document agrees) */
     private var cTabWant: String? = null
     private var cTabUntil = 0L
@@ -387,8 +390,22 @@ class PadTabPage(
         if (now >= chooserWantUntil || (c.note == "leave")) { chooserWant = null; return }
         if (!c.on || c.view != v || c.pos != p) return
         chooserWant = null
-        fingerOnButton = true; tLock = null; tChooser = "spells"; scroll = 0f
+        fingerOnButton = true
+        fingerChooser(null)
         host.invalidate()
+    }
+
+    /**
+     * p69 A FINGER'S BIND (the user, 2026-12-07: "when opening controller binds, and selecting bind, the D pad seems to not move over to
+     * the side of the window to move around the binds selection, instead moving on the left side basically closing the binding. I
+     * noticed when trying to apply a tap to cast bind."): the chooser a finger opens (Bind, Home's + on an empty tap-to-cast slot) is
+     * shown at once, and while the room holds the controller the add-on's OWN chooser is opened on the same button (Book b102's page-4
+     * code 2, as its A) - so the D-pad walks the chooser, A picks and B backs out. It was the app's alone: the add-on's cursor stayed on
+     * the buttons, the D-pad walked the left page and its echo closed the app's chooser. The add-on's echo ("chooser") takes over.
+     */
+    private fun fingerChooser(lock: Int?) {
+        tLock = lock; tChooser = "spells"; scroll = 0f
+        if (ctl?.on == true) tap(PadMapModel.chooseCells())
     }
 
     /** a finger chose a tab: shown at once; the addon's echo (its padtab pick) follows */
@@ -837,7 +854,7 @@ class PadTabPage(
     private fun holdChooser(): Boolean = ctl?.takeIf { it.on }?.chooser?.hold == true     // (a finger's takeover keeps the add-on's chooser)
 
     /** p11 the chooser's tabs (the user 2026-10-07: "in the controller menu, when assigning a spell, the spell menu needs some tabs. start on spells, then general (including professions), then extra"); a fight spell's chooser has no Extra */
-    private fun chooserTabs(m: PadMapModel.Map) = ChooserTabs.keys(onlySpells(m), stick = stickHere(), mountsTab = mountsTab())   // p52: a stick: all five  // p14; p34: the DS tab ("dstool"); p39: In combat too
+    private fun chooserTabs(m: PadMapModel.Map) = ChooserTabs.keys(onlySpells(m), stick = stickHere(), mountsTab = mountsTab(), merged = merged())   // p52: a stick: all five  // p14; p34: the DS tab ("dstool"); p39: In combat too
     /** p34 (the user 2026-11-10: "add a 4th skill assignment category where we can add the DS toolbar buttons to any button slot"): DS
      *  Forever's own commands (keys "DS..."), the chooser's DS tab, out of Extra; each keeps its place in the padmap doc's list (the
      *  "extra" pad row counts by it) */
@@ -851,11 +868,20 @@ class PadTabPage(
     /** PadTabCtl p67 (feat/wheel-game-windows; the owner, 2026-12-02: "Also mounds should be options in controller bindings"): the
      *  chooser's own Mounts tab (an older add-on: Mounts stays Extra's category) */
     private fun mountsTab(): Boolean = ctl?.mountsTab ?: true
+    /** PadTabCtl p70 (the user, 2026-12-07: "maybe we should combine the general, professions and mounts into one tab similar to the
+     *  other menu?", then "Yes, build it"): General holds General's spells, the professions and the mounts as folding sections (an older
+     *  add-on: the three tabs) */
+    private fun merged(): Boolean = ctl?.merged ?: true
+    /** p70: an older tab word ("professions", "mounts") is General's section now */
+    private fun mergedList(list: String) = if (merged() && (list == "professions" || list == "mounts")) "general" else list
+    /** the character's mounts as the "extra" row counts them (after the commands and the bindings) */
+    private fun mountRows(m: PadMapModel.Map): List<Thing> = (m.commands.size + m.binds.size).let { n0 -> m.mounts.mapIndexed { j, x -> Thing.Mount(x, n0 + j) } }
     /** the tabs that are not spells (a fight spell's chooser shows the spell tabs instead) */
     private fun wholeList(list: String) = list == "extra" || list == "macros" || list == "mounts"
 
     private fun rowsOf(list0: String, book: SpellsModel.Book?, m: PadMapModel.Map): List<Thing> {
-        val list = if (list0 == "dstool") "extra" else list0                // p58: the DS tab is Extra's DS Forever category
+        val list = mergedList(if (list0 == "dstool") "extra" else list0)    // p58: the DS tab is Extra's DS Forever category
+        if (list == "general" && merged()) return generalSections(book, m)
         // p52 (PadMap m157): a stick lists what the eight list (p49's four-bindings list is gone)
         if (!wholeList(list) || onlySpells(m) || (list == "mounts" && !mountsTab())) {
             val which = if (wholeList(list)) "spells" else list
@@ -868,7 +894,7 @@ class PadTabPage(
         }
         if (list == "macros") return m.macs.mapIndexed { i, x -> Thing.Macro(x, i) }      // p58 (PadMap m177): the player's macros
         // p67: the character's mounts, a tab of their own (the "extra" row still counts them after the commands and the bindings)
-        if (list == "mounts") return (m.commands.size + m.binds.size).let { n0 -> m.mounts.mapIndexed { j, x -> Thing.Mount(x, n0 + j) } }
+        if (list == "mounts") return mountRows(m)
         // p12 (the user's picks 2026-10-07: the ready-made commands, "Any Item from a bag (mount hearthstone etc)") / p58: under FOLDING
         // CATEGORIES (the AH's), each with entries: a header always, its entries while it is open (PadTabCtl CG.CATS, the same order)
         val by = HashMap<String, List<Thing>>()
@@ -888,6 +914,37 @@ class PadTabPage(
             if (k in open) out += xs
         }
         return out
+    }
+    /** p70 GENERAL'S SECTIONS (PadTabCtl rows' "general"): General's spells, the professions, the mounts (none in a spells-only chooser),
+     *  each under its header while it has any, its entries while it is open (all open until folded) - the add-on's order exactly, so
+     *  the controller's row and the finger's agree */
+    private fun generalSections(book: SpellsModel.Book?, m: PadMapModel.Map): List<Thing> {
+        val skip = if (fight() && !holdChooser()) PadMapModel.onButton(slotOf(m, shown(), pos)) else emptySet()
+        fun spells(which: String) = book?.let { b -> SpellsModel.tabSpells(b, which).filter { (it.spellId ?: it.actionId) !in skip }.map { Thing.Spell(it) } }
+            ?: emptyList()
+        val by = mapOf("gen" to spells("general"), "prof" to spells("professions"), "mount" to if (onlySpells(m)) emptyList() else mountRows(m))
+        val shut = genShut()
+        val out = ArrayList<Thing>()
+        for (k in ChooserTabs.GCATS) {
+            val xs = by[k].orEmpty()
+            if (xs.isEmpty()) continue
+            out += Thing.Cat(k, k !in shut, xs.size)
+            if (k !in shut) out += xs
+        }
+        return out
+    }
+    /** p70: General's folded sections: a finger's fold for [ECHO_MS], else the add-on's (`gf`), else the finger's */
+    private fun genShut(): Set<String> {
+        if (SystemClock.uptimeMillis() < genFoldUntil) return genShutLocal
+        return ctl?.takeIf { it.on }?.gf ?: genShutLocal
+    }
+    /** p70: a General section folded / opened by touch: shown at once, and the add-on's list follows (Book b103: page-4 codes 3-5) */
+    private fun toggleGen(key: String) {
+        val now = genShut()
+        genShutLocal = if (key in now) now - key else now + key
+        genFoldUntil = SystemClock.uptimeMillis() + ECHO_MS
+        ChooserTabs.GCATS.indexOf(key).takeIf { it >= 0 }?.let { tap(PadMapModel.genFoldCells(it + 1)) }
+        host.invalidate()
     }
     /** p58: Extra's open categories: a finger's fold for [ECHO_MS], else the add-on's (`xo`), else the finger's */
     private fun openCats(): Set<String> {
@@ -952,7 +1009,7 @@ class PadTabPage(
         "unhold" -> Thing.Unhold
         "combat", "otherwise", "cface" -> book?.let { bk -> SpellsModel.tabSpells(bk).firstOrNull { idOf(Thing.Spell(it)) == b.what } }?.let { Thing.Spell(it) }
         "command" -> m.commands.indexOfFirst { it.key == b.what }.takeIf { it >= 0 }?.let { Thing.Command(PadMapModel.dress(m.commands[it]), it + 1) }
-        "mount", "item", "bind" -> (extraAll(book, m) + rowsOf("mounts", book, m)).firstOrNull { idOf(it) == b.what }
+        "mount", "item", "bind" -> (extraAll(book, m) + mountRows(m)).firstOrNull { idOf(it) == b.what }
         "macro" -> m.macs.indexOfFirst { it.name == b.what }.takeIf { it >= 0 }?.let { Thing.Macro(m.macs[it], it) }      // p58
         "spell", "rspell" -> book?.let { bk -> SpellsModel.tabSpells(bk).firstOrNull { idOf(Thing.Spell(it)) == b.what } }?.let { Thing.Spell(it) }
         else -> null
@@ -2222,17 +2279,23 @@ class PadTabPage(
 
     /** p58: what the chooser shows now - the tab on show, its rows, grid or list, the list's view and every row's box in it */
     private class Lay(val shown: String, val rows: List<Thing>, val grid: Boolean, val view: RectF, val boxes: List<ChooserGrid.Box>,
-                      val pin: Thing?)
+                      val pin: Thing?, val sections: Boolean = false)
     private fun chooserLay(m: PadMapModel.Map, book: SpellsModel.Book?, list: String, w: Float, h: Float): Lay {
         val box = chooserBox(w, h)
         val inner = RectF(box.left + 10f, box.top + 10f, box.right - 10f, box.bottom - 10f)      // UiKit.menu's inside
-        val shown = (if (list == "dstool") "extra" else list).let { if (wholeList(it) && onlySpells(m)) "spells" else it }
+        val shown = mergedList(if (list == "dstool") "extra" else list).let { if (wholeList(it) && onlySpells(m)) "spells" else it }
         val rows = rowsOf(list, book, m)
-        val grid = shown in ChooserTabs.GRID_TABS
+        val sections = shown == "general" && merged()                       // p70: General's folding sections, each an icon grid
+        val grid = !sections && shown in ChooserTabs.GRID_TABS
         val pin = pinned(m)
         val view = RectF(inner.left, listTop(box), inner.right, listBottom(box, pin != null))
-        val boxes = if (grid) ChooserGrid.grid(rows.size, view.width()) else ChooserGrid.list(rows.map { it is Thing.Cat }, view.width())
-        return Lay(shown, rows, grid, view, boxes, pin)
+        val heads = rows.map { it is Thing.Cat }
+        val boxes = when {
+            sections -> ChooserGrid.sections(heads, view.width())
+            grid -> ChooserGrid.grid(rows.size, view.width())
+            else -> ChooserGrid.list(heads, view.width())
+        }
+        return Lay(shown, rows, grid, view, boxes, pin, sections)
     }
 
     private fun drawChooser(c: Canvas, m: PadMapModel.Map, book: SpellsModel.Book?, s: Int, list: String, w: Float, h: Float) {
@@ -2295,7 +2358,7 @@ class PadTabPage(
             if (rr.bottom < view.top || rr.top > view.bottom) continue
             val on = sel != null && idOf(t) == sel
             when {
-                lay.grid -> { drawTile(c, rr, t, dim); if (on) curBox = rr }
+                lay.grid || (lay.sections && t !is Thing.Cat) -> { drawTile(c, rr, t, dim); if (on) curBox = rr }
                 t is Thing.Cat -> drawCat(c, rr, t, on)
                 else -> {
                     val made = t is Thing.Command && t.c.made
@@ -2524,6 +2587,15 @@ class PadTabPage(
         val m = map ?: return emptyList()
         return rowsOf(list, book, m).map { idOf(it) }
     }
+    /** p70 (tests): where the chooser's row [id] stands on the page [w] x [h] now (its box in the list's view, scrolled); null = not shown */
+    fun chooserRowRect(book: SpellsModel.Book?, id: String, w: Float, h: Float): RectF? {
+        val list = chooserList() ?: return null
+        val m = map ?: return null
+        val lay = chooserLay(m, book, list, w, h)
+        val i = lay.rows.indexOfFirst { idOf(it) == id }.takeIf { it >= 0 } ?: return null
+        val b = lay.boxes[i]
+        return RectF(lay.view.left + b.left, lay.view.top + b.top - scroll, lay.view.left + b.right, lay.view.top + b.bottom - scroll)
+    }
 
     private fun pressedAt(x: Float, y: Float, w: Float, h: Float, m: PadMapModel.Map?): Int {
         if (m == null) return DOWN_NONE
@@ -2634,7 +2706,7 @@ class PadTabPage(
         // Move: pick it up (a pick; the addon carries the chosen button)
         if (view == "radial" && was == DOWN_MOVE && radId(pos) == 0) return                     // p16: an empty slice has no Move
         if (view == "radial" && was == DOWN_CHANGE && actRect(w, h).contains(x, y)) {
-            if (m.combat) say(COMBAT) else { tLock = null; tChooser = "spells"; scroll = 0f }
+            if (m.combat) say(COMBAT) else fingerChooser(null)
             return
         }
         if (was == DOWN_MOVE && moveAt(w, h).contains(x, y) && slotOf(m, shown(), pos).let { it?.kind == PadMapModel.Kind.BIND || it?.stick != null }) {
@@ -2652,11 +2724,11 @@ class PadTabPage(
                 sl == null -> {}
                 sl.kind == PadMapModel.Kind.FIXED && !(view == "combat" && PadMapModel.isFace(sl)) -> {}
                 m.combat -> say(COMBAT)
-                stickHere() -> { tLock = shown(); tChooser = "spells"; scroll = 0f }            // p52: the eight's chooser
+                stickHere() -> fingerChooser(shown())                                         // p52: the eight's chooser
                 sl.kind != PadMapModel.Kind.FIXED && sl.storage == null -> {}
                 view == "combat" && m.paused && !PadMapModel.isFace(sl) -> say(PAUSED_LINE)          // m40
                 // b-bind-hold-triggers: the set on show NOW (a trigger held) is the one it goes on, released or not
-                else -> { tLock = shown(); tChooser = "spells"; scroll = 0f }
+                else -> fingerChooser(shown())                                                // p69: the add-on's too
             }
         }
     }
@@ -2760,7 +2832,7 @@ class PadTabPage(
     /** a row chosen by touch: its box first (SPEC 6), or straight on */
     private fun choose(t: Thing, m: PadMapModel.Map) {
         if (t is Thing.Header) return                                       // p12: a heading is no choice
-        if (t is Thing.Cat) { toggleCat(t.key); return }                    // p58: a category opens / folds (no game action)
+        if (t is Thing.Cat) { if (merged() && t.key in ChooserTabs.GCATS) toggleGen(t.key) else toggleCat(t.key); return }   // p58 / p70: a header folds (no game action)
         if (t is Thing.Binding) bindWhy(m)?.let { say(it); return }          // m34: where the router cannot reach, said
         if (m.combat) { say(COMBAT); return }
         val k = boxFor(t, m, false)

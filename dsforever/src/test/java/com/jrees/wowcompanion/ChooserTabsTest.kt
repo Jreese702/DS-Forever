@@ -2,6 +2,7 @@ package com.jrees.wowcompanion
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -11,8 +12,8 @@ import org.junit.Test
  * tab drawn square in its slot. tools/test_party.py "p43" checks the add-on's own onlySpells() / bindHere the same way.
  */
 class ChooserTabsTest {
-    private val five = listOf("spells", "general", "professions", "mounts", "extra", "macros")   // p58: DS is Extra's category; p67: Mounts its own tab, Macros the 6th
-    private val three = listOf("spells", "general", "professions")
+    private val five = listOf("spells", "general", "extra", "macros")   // p58: DS is Extra's category; p70: General holds Professions and Mounts
+    private val three = listOf("spells", "general")                      // p70: a spells-only chooser (General's spells and Professions)
 
     private fun tabs(view: String, combat: Boolean = false) = ChooserTabs.keys(ChooserTabs.spellsOnly(view, combat))
 
@@ -63,6 +64,24 @@ class ChooserTabsTest {
         assertEquals("WoW Defaults, a plain button", five, tabs("normal"))
         assertEquals("WoW Defaults, a combat button (its Otherwise spell)", three, tabs("normal", combat = true))
         assertEquals("the spell radial casts spells", three, tabs("radial"))
+    }
+
+    /** p70 (the user, 2026-12-07: "maybe we should combine the general, professions and mounts into one tab similar to the other menu?",
+     *  then "Yes, build it"): four tabs from p70; an older add-on keeps its six (or five) so the tab codes and rows still match it */
+    @Test fun generalProfessionsAndMountsAreOneTab() {
+        assertEquals(listOf("spells", "general", "extra", "macros"), ChooserTabs.MERGED_TABS)
+        assertEquals(listOf("gen", "prof", "mount"), ChooserTabs.GCATS)
+        assertEquals(listOf("General", "Professions", "Mounts"), ChooserTabs.GCATS.map { ChooserTabs.catWord(it) })
+        assertTrue(ChooserTabs.merged(70) && ChooserTabs.merged(null) && !ChooserTabs.merged(69))
+        assertEquals("an add-on before p70: the six", ChooserTabs.ALL_TABS, ChooserTabs.keys(false, merged = false))
+        assertEquals(listOf("spells", "general", "professions"), ChooserTabs.keys(true, merged = false))
+        assertEquals("a stick takes what the eight take", five, ChooserTabs.keys(false, stick = true))
+        // a finger on each tab: the second page's codes 6-9 (Book b72), the add-on's CTABS order
+        assertEquals((1..4).map { CastStripModel.page2(CastStripModel.P2_CHOOSER_TAB0 + it) }, five.map { ChooserTabs.touchCells(it, five) })
+        // General's sections by touch: page-4 codes 3-5, apart from every other page-4 code
+        assertEquals((3..5).map { PadMapModel.page4(it) }, (1..3).map { PadMapModel.genFoldCells(it) })
+        val all = PadMapModel.PAGE4_CODES.values.flatMap { it.toList() }
+        assertEquals(all.size, all.toSet().size)
     }
 
     @Test fun inCombatFightLayerBoxNamesOnlyTheFightEntry() {

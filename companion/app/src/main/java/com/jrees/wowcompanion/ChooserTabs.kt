@@ -22,6 +22,17 @@ object ChooserTabs {
      *  tab of its own beside the spell tabs (PadTabCtl p67: its CTABS, the same order), out of Extra's fold; [LEGACY_TABS] = an add-on
      *  before p67 (no Mounts tab: the lists must match the add-on's, the "extra" row and the tab codes count by them) */
     val ALL_TABS = listOf("spells", "general", "professions", "mounts", "extra", "macros")
+    /** PadTabCtl p70 (the user, 2026-12-07: "the binding menu in general is feeling congested, maybe we should combine the general,
+     *  professions and mounts into one tab similar to the other menu?", then "Yes, build it"): FOUR tabs - General holds General's spells,
+     *  the professions and the mounts as folding sections ([GCATS]) as Extra holds its categories; the add-on's CTABS, the same order */
+    val MERGED_TABS = listOf("spells", "general", "extra", "macros")
+    /** p70: a spells-only chooser (a combat button's Otherwise, the radial): Spells and General (its General and Professions sections) */
+    val MERGED_SPELL_TABS = listOf("spells", "general")
+    /** p70: General's sections in their order (PadTabCtl CG.GCATS; Book b103's codes 3-5 fold / open section k) */
+    val GCATS = listOf("gen", "prof", "mount")
+    /** the add-on's PadTabCtl version from its doc's `v`: p70 and on merge General, Professions and Mounts */
+    fun merged(ctlVersion: Int?): Boolean = (ctlVersion ?: MERGED_V) >= MERGED_V
+    const val MERGED_V = 70
     val LEGACY_TABS = listOf("spells", "general", "professions", "extra", "macros")
     /** p58: the tabs drawn as an icon grid (the rest, Extra, a list under folding categories) */
     val GRID_TABS = setOf("spells", "general", "professions", "macros")
@@ -30,7 +41,8 @@ object ChooserTabs {
     /** an add-on before p67: Mounts is still Extra's fourth category */
     val LEGACY_CATS = listOf("cmd", "ds", "bind", "mount", "item")
     fun cats(mountsTab: Boolean) = if (mountsTab) CATS else LEGACY_CATS
-    fun catWord(k: String) = when (k) { "cmd" -> "Commands"; "ds" -> "DS Forever"; "bind" -> "Controller"; "mount" -> "Mounts"; else -> "Items" }
+    fun catWord(k: String) = when (k) { "cmd" -> "Commands"; "ds" -> "DS Forever"; "bind" -> "Controller"; "mount" -> "Mounts"
+        "gen" -> "General"; "prof" -> "Professions"; else -> "Items" }
     /** p58: the open tab's own word (the header line while nothing is highlighted) */
     fun tabWord(k: String) = when (k) { "general" -> "General"; "professions" -> "Professions"; "mounts" -> "Mounts"; "extra" -> "Extra"; "macros" -> "Macros"; else -> "Spells" }
     /** the add-on's PadTabCtl version from its doc's `v` ("p67"): p67 and on have the Mounts tab */
@@ -66,7 +78,8 @@ object ChooserTabs {
         else -> null
     }
 
-    fun keys(spellsOnly: Boolean, stick: Boolean = false, mountsTab: Boolean = true): List<String> = when {
+    fun keys(spellsOnly: Boolean, stick: Boolean = false, mountsTab: Boolean = true, merged: Boolean = true): List<String> = when {
+        merged -> if (spellsOnly && !stick) MERGED_SPELL_TABS else MERGED_TABS       // p70
         stick -> if (mountsTab) STICK_TABS else LEGACY_TABS                // p52: a stick takes what the eight take
         spellsOnly -> SPELL_TABS
         else -> if (mountsTab) ALL_TABS else LEGACY_TABS

@@ -708,9 +708,13 @@ object PadMapModel {
         val xo: Set<String>? = null,
         /** the add-on's PadTabCtl version (the doc's `v`, "p67" -> 67); null = not said */
         val cv: Int? = null,
+        /** p70: General's FOLDED sections (the doc's `gf`, "prof,mount"; ChooserTabs.GCATS keys); empty = all open */
+        val gf: Set<String> = emptySet(),
     ) {
         /** PadTabCtl p67: the chooser has its own Mounts tab (ChooserTabs.mountsTab) */
         val mountsTab: Boolean get() = ChooserTabs.mountsTab(cv)
+        /** PadTabCtl p70: General holds Professions and Mounts as folding sections (ChooserTabs.merged) */
+        val merged: Boolean get() = ChooserTabs.merged(cv)
         /** p55: the In combat > Tap to cast page (the bar's in-combat layer) */
         val cbFight: Boolean get() = view == "cbfight"
         /** p56: the cursor is on a situation's bar (Out of combat's, In combat's, Party mode's) */
@@ -770,6 +774,7 @@ object PadMapModel {
             xo = if (c.has("xo")) c.optString("xo", "").split(",").filter { it.isNotEmpty() }.toSet()
                  else if ((msg.optString("v").removePrefix("p").takeWhile { it.isDigit() }.toIntOrNull() ?: 0) >= 57) emptySet() else null,
             cv = msg.optString("v").removePrefix("p").takeWhile { it.isDigit() }.toIntOrNull(),
+            gf = c.optString("gf", "").split(",").filter { it.isNotEmpty() }.toSet(),
         )
     }
 
@@ -1046,13 +1051,25 @@ object PadMapModel {
     /** feat/button-modes THE LT / RT PROBE (test builds only; the user's pick 2026-12-07: "Probe it on the Thor first"): Book's
      *  fourth-page code 38 starts PadMap's read-only probe (LtRtProbe: sent by a test build only) */
     const val P4_LTRT_PROBE = 38
+    /** p69 A FINGER'S BIND (Book b102; the user, 2026-12-07: "selecting bind, the D pad seems to not move over to the side of the window
+     *  to move around the binds selection"): page-4 code 2 opens the add-on's own chooser on the button (or bar slot) the room's cursor
+     *  is on, as A does there - so the D-pad walks it, A picks and B backs out (no game action; the room held only) */
+    const val P4_CHOOSE = 2
+    fun chooseCells(): List<Pair<String, Int>> = page4(P4_CHOOSE)
+    /** p70 GENERAL'S SECTIONS BY TOUCH (Book b103; the user, 2026-12-07: "combine the general, professions and mounts into one tab similar
+     *  to the other menu"): page-4 codes 3-5 = a finger on the chooser's General section k (1 General, 2 Professions, 3 Mounts:
+     *  ChooserTabs.GCATS) folds / opens it in the add-on's chooser too (no game action; the room held only) */
+    const val P4_GEN_FOLD0 = 3
+    const val P4_GEN_FOLD_LAST = 5
+    fun genFoldCells(k: Int): List<Pair<String, Int>> = page4(P4_GEN_FOLD0 + k.coerceIn(1, 3) - 1)
     /** every page-4 code in use: SingleTopTest keeps them apart */
     val PAGE4_CODES: kotlin.collections.Map<String, IntRange> = mapOf("single screen mode" to P4_SINGLE_OFF..P4_SINGLE_ON,
         "hold bump" to P4_BUMP_0..P4_BUMP_LAST, "radial icon" to P4_RICON_0..P4_RICON_LAST,
         "single wings" to P4_WINGS_0..P4_WINGS_LAST, "wings fade" to P4_WINGS_FADE..P4_WINGS_FADE,
         "smart graphics" to P4_FSG_MODE..P4_FSG_MEASURE, "app wings" to P4_APP_WINGS..P4_APP_WINGS,
         "chooser tab 6" to P4_CHOOSER_TAB6..P4_CHOOSER_TAB6, "cooldown numbers" to P4_CD_NUMBERS_OFF..P4_CD_NUMBERS_ON,
-        "hold modes" to P4_HOLD_MODE..P4_HOLD_MODE, "ltrt probe" to P4_LTRT_PROBE..P4_LTRT_PROBE)
+        "hold modes" to P4_HOLD_MODE..P4_HOLD_MODE, "ltrt probe" to P4_LTRT_PROBE..P4_LTRT_PROBE,
+        "choose" to P4_CHOOSE..P4_CHOOSE, "general's sections" to P4_GEN_FOLD0..P4_GEN_FOLD_LAST)
     fun singleCells(on: Boolean): List<Pair<String, Int>> = page4(if (on) P4_SINGLE_ON else P4_SINGLE_OFF)
     /** PadMap m210's `wp` ("20,20,20,20,20,20"): the six values, or null (none, or not six numbers 0-39) */
     fun wingsPlace(s: String?): List<Int>? {
