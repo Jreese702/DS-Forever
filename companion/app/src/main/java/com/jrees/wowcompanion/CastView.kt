@@ -446,6 +446,16 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         set(v) { if (field != v) { roomMotionStart(field, v); field = v; roomBtns.fill(null); invalidate() } }
     var roomBarOn = false
         set(v) { if (field != v) { field = v; invalidate() } }
+    /**
+     * fix/loot-dpad-bar (the user on test 1603, 2026-12-06: "When looting the dpad shows the default buttons under the toolbar which should
+     * basically never show at all when ds toolbar is on"): the toolbar's want (the padmap's dpad.want). A loot window (any game window)
+     * makes the router step aside for it - dpad.on false, aside = the window - so [roomBarOn] fell and the game's D-pad slots 1-4 showed;
+     * while a window owns the pad ([barsUsable] false) the game's D-pad never fires those slots, so the toolbar keeps the D-pad then
+     */
+    var roomBarWant = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+    /** the toolbar's pictures on the bare D-pad: the router holds it, or it is wanted and a window owns the pad (never the slots under it) */
+    fun roomBarLive(): Boolean = roomBarOn || (roomBarWant && !barsUsable)
     private val roomBtns = arrayOfNulls<Btn>(4)
 
     /**
@@ -463,7 +473,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     fun roomBarFade(v: Map<Int, String>?) { roomFadeNext = true; try { roomBar = v } finally { roomFadeNext = false } }
     private fun roomMotionStart(old: Map<Int, String>?, new: Map<Int, String>?) {
         roomMotionMs = 0L
-        if (!roomBarOn || old == null || new == null || layout == Layout.FULL) return
+        if (!roomBarLive() || old == null || new == null || layout == Layout.FULL) return
         if (old[1] == new[1] && old[3] == new[3]) return
         roomSwap = !roomFadeNext && old[1] == new[3] && old[3] == new[1]
         for (i in 0 until 4) roomPrev[i] = roomBtns[i]
@@ -707,7 +717,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
             return barBtns[i] ?: Btn().apply { p = src + 1; k = "fixed"; e = true; special = if (i == 0) SP_ARROW_L else SP_ARROW_R }
                 .also { barBtns[i] = it }
         }
-        if (!roomBarOn || li != N || src > 3) return null
+        if (!roomBarLive() || li != N || src > 3) return null
         val what = roomBar?.get(src + 1) ?: return null
         roomBtns[src]?.let { if (it.icon > 0 && it.shader == null) resolve(it, false); return it }
         val b = Btn().apply {

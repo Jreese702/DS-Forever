@@ -2,6 +2,12 @@
 -- nbar1 (issue #195 "Adaptative layout for action bars port to main screen", the user 2026-11-12: a "Nintendo" choice next to On / Off /
 -- Dynamic for the top screen's action bar, DS Forever's Nintendo-layout bar REPLACING the stock one in the same spot, the live layer
 -- only, cooldown + charge sweeps by the duration-object route with a dim fallback): WC.nbar / WC.nbarSet, at "THE NINTENDO BAR" below.
+-- nbar46 THE DS TOOLBAR UNDER A LOOT WINDOW (fix/loot-dpad-bar; the user on test 1603, 2026-12-06: "When looting the dpad shows the
+-- default buttons under the toolbar which should basically never show at all when ds toolbar is on"): a loot window (any game window)
+-- makes PadMap's router step aside for it (dpadState on false, aside = the window), so the bare D-pad fell back to the game's slots 1-4.
+-- While a window owns the pad (barsUsable false) the game's D-pad never fires those slots: NB.refresh draws the toolbar when it is
+-- wanted and a window owns the pad, or a room holds (aside "room", the app's band rule) - the app's band says the same (CastView
+-- roomBarLive). A pop-up that leaves the bars usable still shows the slots (the D-pad fires them). Display only; nothing else changed.
 -- nbar45 THE APP DRAWS THE TOP WINGS (feat/app-wings; the user's pick 2026-12-05 "App draws both": the top half of the slide and the
 -- bottom half as ONE piece, the same icons on both screens): while PadMap m224's lease holds (WC.padMap.appWingsOn, Book b99's
 -- fourth-page code 33; read with the flag every FLAG_S) and the Wings would SLIDE, our Wings' frame is alpha 0 - the app's own layer
@@ -2965,7 +2971,7 @@ end
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar45", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar46", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -4547,6 +4553,9 @@ function NB.refresh()
     if type(pm) == "table" and type(pm.dpadState) == "function" then
         local ok, ds = pcall(pm.dpadState)
         dpadOn = ok and type(ds) == "table" and ds.on == true
+        -- nbar46 (fix/loot-dpad-bar): the toolbar wanted and a window owning the pad (a loot window: the router aside for it) or a room
+        -- holding - the game's D-pad fires no slot then, so the toolbar's pictures, never the slots under it
+        if not dpadOn and ok and type(ds) == "table" and ds.want == true and (ds.aside == "room" or bu == false) then dpadOn = true end
         NB.dirs = ok and type(ds) == "table" and type(ds.d) == "table" and ds.d or nil   -- nbar6: the words of the bare D-pad
     end
     f.layer:SetText((NB.top.shown or NB.top.edit) and "" or (NB.LAYER_WORD[set] or ""))  -- nbar7: the chips say it in the Wings
