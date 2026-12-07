@@ -609,6 +609,20 @@ object ProfessionsModel {
     fun follows(was: Int?, ov: Overview?, current: Boolean, prevCurrent: Boolean): Boolean =
         current && prevCurrent && ov != null && ov.open != null && ov.open != was && ov.openListed && !ov.foreign
 
+    /**
+     * The page the room lands on when it is entered (0 = the book). feat/professions-pass (the user, 2026-12-07: "when opening
+     * leatherworking its opening the base professions tab instead of the specific tradeskill window"): the game opened a profession
+     * (its spellbook, a key, the Spellbook room) and the host showed the room for it, but the entry, a frame later, always went to the
+     * book. Now, copying the game: a profession open in the game that the room can show (listed, the player's own, a tab of its own) is
+     * the page; nothing open is the book. [closing] = the room's own close tap is still on its way (left and entered again at once): the
+     * window it closes is not the page.
+     */
+    fun entryPage(ov: Overview?, closing: Boolean = false): Int {
+        val open = ov?.open ?: return 0
+        if (closing || !ov.openListed || ov.foreign) return 0
+        return if (ov.tabs.any { it.id == open }) open else 0
+    }
+
     /** the tabs as the game's tab indicators cycle them: the book (0), then every profession with a recipe window */
     fun tabOrder(ov: Overview?): List<Int> = listOf(0) + (ov?.tabs?.map { it.id } ?: emptyList())
 

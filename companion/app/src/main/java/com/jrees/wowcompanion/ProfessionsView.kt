@@ -993,9 +993,15 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         // #541: back from the enchant's item pick, the game's window still on the enchant's page: the room stays on that page, its
         // recipe chosen, its search and scroll (the hold below is the page's), and the window is never re-opened on its book
         val pickBack = M.keepsPickPage(pickOpen, viewed, ProfessionsStore.overview); pickOpen = false
-        val t = M.enterTap(ProfessionsStore.overview, viewed == 0) ?: return
-        val mode = if (viewed == 0) "book" else "page"
+        // feat/professions-pass (the user, 2026-12-07: "when opening leatherworking its opening the base professions tab instead of the
+        // specific tradeskill window"): a profession the game has open is the page the room comes up on (the host's showProfession
+        // ran a frame before this posted entry, which then put the room back on the book and its quiet window dropped the page)
+        val page = if (pickBack) viewed else M.entryPage(ProfessionsStore.overview, closingAt != 0L)
+        val t = M.enterTap(ProfessionsStore.overview, page == 0)
+        if (t == null) { if (page != 0) goTo(page); return }
+        val mode = if (page == 0) "book" else "page"
         val now = SystemClock.uptimeMillis()
+        if (page != 0) goTo(page)                          // the page at once, whatever the hold's tap does
         if (mode == modeSent && now - modeSentAt < MODE_WAIT) return
         if (!send(t)) return
         modeSent = mode; modeSentAt = now
@@ -1009,6 +1015,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         // the window and it showed on the top screen): the book tap waits for the addon's yes to the hold (or for `held` after
         // its retry), at most BOOK_WAIT; then never.
         if (pickBack) { quietUntil = now + ENTRY_QUIET; goTo(viewed); return }
+        // the profession the game has open: its page, no book tap (the game's window is already on that page) and no quiet window
+        if (page != 0) return
         goTo(0); quietUntil = now + ENTRY_QUIET
         bookPendingAt = now
     }
