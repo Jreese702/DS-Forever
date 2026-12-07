@@ -1458,6 +1458,18 @@ class InteractView(context: Context) : View(context) {
     }
 
     /** what an action answered, or why nothing can be done: the strip's free space, for 4 s */
+    /**
+     * i184 (the user 2026-12-07: "when buying something on the AH sometimes I think someone else buys the same thing so it just kinda sits
+     * there and looks like you buy something when you dont"): the game's answer to the last buy (the add-on's buyMsg: "Already sold",
+     * "Bought", "No answer from the game" ...) on the strip a moment, gold when it bought; otherwise the usual result line
+     */
+    private fun buyLine(c: Canvas, au: JSONObject, left: Float, right: Float, cy: Float, now: Long) {
+        val bm = au.optJSONObject("buyMsg")
+        if (bm == null || (noteText != null && now - noteAt < NOTE_MS) || right - left < 60f) { resultLine(c, left, right, cy, now); return }
+        val p = UiKit.bodyPaint(24f, if (bm.optBoolean("ok")) Theme.gold else Theme.unusable)
+        c.drawText(Tr.t(fit(p, bm.optString("words"), right - left)), left, cy + 8f, p)
+    }
+
     private fun resultLine(c: Canvas, left: Float, right: Float, cy: Float, now: Long): Boolean {
         val (s, col) = when {
             noteText != null && now - noteAt < NOTE_MS -> noteText!! to (if (noteOk) Theme.gold else Theme.unusable)
@@ -3800,7 +3812,7 @@ class InteractView(context: Context) : View(context) {
             stripButton(c, RectF(bx - 260f, cy - 55f, bx, cy + 56f), "Buy Now", "go", ok, busy && pendingCmd == "ahbuy", "rev_a")
             goCmd = be.takeIf { ok }
             if (!ok) goWhy = if (total > purse) "Not enough money" else "Nothing to buy"
-            resultLine(c, inner.left + 24f, min(bx - 420f, hx - 24f), cy, now)
+            buyLine(c, au, inner.left + 24f, min(bx - 420f, hx - 24f), cy, now)
             if (buy != null && (buy.optBoolean("armed") || buy.optBoolean("waiting")))
                 box = { ahBox(c, r, item, buy.optInt("qty", q), buy.optLong("total", total), buy.optBoolean("waiting"), be, act) }
         } else if (item != null) {
@@ -3846,7 +3858,7 @@ class InteractView(context: Context) : View(context) {
                 price > purse -> "Not enough money"
                 else -> "The game gave this no tap cell"
             }
-            resultLine(c, inner.left + 24f, min(bx - 420f, hx - 24f), cy, now)
+            buyLine(c, au, inner.left + 24f, min(bx - 420f, hx - 24f), cy, now)
             if (buy != null && buy.optString("kind") == "item" && buy.optBoolean("armed")) {
                 val be = entry("ahrow ${buy.optInt("row")}")
                 box = { ahBox(c, r, item, max(1, buy.optInt("qty", 1)), buy.optLong("total", 0), false, be, act) }

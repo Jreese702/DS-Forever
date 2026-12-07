@@ -91,6 +91,18 @@ class TextInputShotsTest {
         return d
     }
 
+    /** an item's listings open (Runed Copper Belt), the listings [ids] (auction IDs; row i = the game's place), the last buy's answer */
+    private fun ahItemDoc(cur: String?, ids: List<Int>, buyMsg: JSONObject? = null): JSONObject {
+        val d = ahDoc(cur)
+        val au = d.getJSONObject("auction")
+        val rows = JSONArray()
+        for ((k, id) in ids.withIndex()) rows.put(JSONObject().put("i", k + 1).put("auction", id).put("price", 25_000L + 1_000L * k).put("bid", 0)
+            .put("count", 1).put("left", 2).put("slot", 40 + k))
+        au.put("item", JSONObject().put("id", 2773).put("name", "Runed Copper Belt").put("q", 2).put("commodity", false).put("rows", rows))
+        if (buyMsg != null) au.put("buyMsg", buyMsg)
+        return d
+    }
+
     private fun rig(): Triple<FrameLayout, InteractView, ChatKeyboard> {
         art()
         val holder = FrameLayout(app)
@@ -181,5 +193,34 @@ class TextInputShotsTest {
             assertEquals("the key went in at the caret", 4, (field<String>(v, "kbText")).length)
             assertTrue(field<String>(v, "kbText").startsWith("co") && field<String>(v, "kbText").endsWith("p"))
         } finally { TypingWords.probe = null }
+    }
+
+    /**
+     * i184 (the user: "when buying something on the AH sometimes I think someone else buys the same thing so it just kinda sits there"):
+     * before, the listing someone else bought stayed under the cursor with no word; now the add-on drops it, says "Already sold" and the
+     * cursor keeps its place (the next listing). The documents are the add-on's (t_ahbuygone.lua checks the add-on side).
+     */
+    @Test fun ahBuyGoneShots() {
+        val (holder, v, kb) = rig()
+        val pg = page(v, kb)
+        val ids = (9001..9006).toList()
+        v.update(ahItemDoc("ahrow 3", ids), true)
+        refresh(holder, v)
+        shot("ah_5_buy_gone_before", pg)
+        v.update(ahItemDoc("ahrow 3", ids.filter { it != 9003 }, JSONObject().put("ok", false).put("words", "Already sold")), true)
+        refresh(holder, v)
+        v.draw(Canvas(Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)))
+        assertTrue("the strip says Already sold", visibleWords(v).contains("Already sold"))
+        shot("ah_6_buy_gone_after", pg)
+    }
+
+    /** the words the view drew (a canvas that keeps them) */
+    private fun visibleWords(v: InteractView): String {
+        val sb = StringBuilder()
+        val c = object : Canvas(Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)) {
+            override fun drawText(text: String, x: Float, y: Float, paint: android.graphics.Paint) { sb.append(text).append(" | "); super.drawText(text, x, y, paint) }
+        }
+        v.draw(c)
+        return sb.toString()
     }
 }
