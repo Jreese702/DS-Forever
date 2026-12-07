@@ -262,19 +262,24 @@ object StartMenu {
         hits += RectF(menuButton) to CLOSE
         val title = UiKit.titlePaint(TITLE_SIZE).apply { textAlign = android.graphics.Paint.Align.CENTER }
         if (picker.stage == RegionPicker.Stage.LIST) {
+            // the rows fit the host's area (five regions since China (mainland) left the chooser's last row past its panel): the gaps
+            // close first (down to ROW_GAP_MIN), then the rows (down to ROW_H_MIN); the label keeps its full-row size throughout
             val n = picker.regions.size
-            val height = PAD * 2 + TITLE_H + bh * n + gap * (n - 1)
+            val room = area.height() - PAD * 2 - TITLE_H
+            val rowGap = if (n < 2) gap else ((room - bh * n) / (n - 1)).coerceIn(ROW_GAP_MIN, gap)
+            val rowH = ((room - rowGap * (n - 1)) / n).coerceIn(ROW_H_MIN, bh)
+            val height = PAD * 2 + TITLE_H + rowH * n + rowGap * (n - 1)
             val top = (area.centerY() - height / 2f).coerceAtLeast(area.top)
             val panel = RectF(area.left, top, area.right, top + height)
             UiKit.module(c, panel)
             c.drawText(Tr.t("Region"), panel.centerX(), panel.top + PAD + TITLE_H * 0.62f, title)
             var y = panel.top + PAD + TITLE_H
             for ((i, code) in picker.regions.withIndex()) {
-                val r = RectF(panel.left + PAD, y, panel.right - PAD, y + bh)
-                UiKit.button(c, r, label(code), down(ROW0 + i))
+                val r = RectF(panel.left + PAD, y, panel.right - PAD, y + rowH)
+                UiKit.button(c, r, label(code), down(ROW0 + i), textSize = bh * 0.34f)
                 if (code == picker.current) UiKit.check(c, r.left + CHECK / 2f + 14f, r.centerY(), CHECK * 0.8f, true)
                 hits += r to ROW0 + i
-                y += bh + gap
+                y += rowH + rowGap
             }
             return
         }
@@ -437,6 +442,9 @@ object StartMenu {
     const val WIDTH = 1000f
     private const val PAD = 32f
     private const val CHECK = 76f
+    /** the region list's tightest gap and shortest row (its label stays at a full row's size: StartView.BUTTON_H * 0.34) */
+    private const val ROW_GAP_MIN = 8f
+    private const val ROW_H_MIN = 84f
     private const val CONTROLLER_H = 270f
     private const val INSET = 18f
     private const val FACE = 72f

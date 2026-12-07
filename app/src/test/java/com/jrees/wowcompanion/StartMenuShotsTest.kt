@@ -85,7 +85,8 @@ class StartMenuShotsTest {
             for (lang in listOf("en", "es", "fr")) {
                 Tr.setChoice(RuntimeEnvironment.getApplication(), if (lang == "en") "auto" else lang)
                 StartMenu.press(StartMenu.REGION)
-                assertEquals((0 until 4).map { StartMenu.ROW0 + it }, shot("region_list_chooser_$lang", false).map { it.second }.filter { it >= StartMenu.ROW0 })
+                // every region a row (five since China (mainland)), all inside the host's area (shot's check)
+                assertEquals(GameRegion.ALL.indices.map { StartMenu.ROW0 + it }, shot("region_list_chooser_$lang", false).map { it.second }.filter { it >= StartMenu.ROW0 })
                 shot("region_list_game_$lang", true)
                 StartMenu.pickerMove(0, 1)
                 StartMenu.pickerA()

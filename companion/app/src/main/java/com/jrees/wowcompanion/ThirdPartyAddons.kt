@@ -242,11 +242,14 @@ object ThirdPartyAddons {
      * above still there (its module chooser now opens MannersOptions on its General page, still once per profile under
      * profile.moduleWelcome1125), no new CVar or binding writes; a worn trinket of your own is "/use 13" or "/use 14", a bare /use
      * that Smart Y never takes (OV.mannersOk: your own). Its Manners folder adds Fonts/ (four SIL OFL 1.1 fonts, each licence beside it).
+     * v1.15.23 since test 1606 (2026-12-07): the same six folders and saved variables, every name above still there, no new CVar or
+     * binding writes; in a fight Manners_Combat's cure button gains a secure spell button per party member who needs the cure (its own
+     * option, prompt.cureFightPeople), nothing PadMap reads.
      */
     val MANNERS = Addon(
         id = "manners", title = "Manners", what = "On Smart Y: buffs other players back, and those missing your buff",
-        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.15.21",
-        core = Pkg("v1.15.21", "Manners-v1.15.21.zip", 20_652_512L, "73cf2167f0955d43a7fb6ac8387487fb1d38b086f3d53e310b3aeeb4a6d92f9e",
+        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.15.23",
+        core = Pkg("v1.15.23", "Manners-v1.15.23.zip", 20_660_323L, "e8da01678a9ee36cb669ecec90af3e2c2facaefdf537a99a803f40f683190887",
             listOf("Manners", "Manners_Achievements", "Manners_Combat", "Manners_MyBuffs", "Manners_Pets", "Manners_Services"),
             follow = follow("v", "Manners-v")),
         space = Regex("""Manners(_\w+)?"""), scan = listOf("Manners"), needs = quoted("MannersPrompt", "macrotext"))
