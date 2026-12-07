@@ -59,6 +59,9 @@ import org.json.JSONObject
  * Tap to cast = padtab 39 then 29, In combat > Tap to cast = 39 then 1); the Bind box has four tabs (Out of combat | In combat, then
  * Controller | Tap to cast: [BindTab], [stepBind]; 39 then 26 / 4), Macros and Bags too (D8). The bar Off no longer hides them: they
  * show dimmed with "Turn on" (D2: [turnOnSide]).
+ * cb20 + TO ADD, HOLD TO MOVE (the user, 2026-12-06: "The tap + add skill and hold to move a skill"; Book b100): Home's bar edits its
+ * own slots by touch - an empty slot's + opens the Controller room's chooser on that slot, a slot held 0.5 s lifts and swaps where it
+ * is dropped or comes off the bar off it; out of combat only. The rules: [CastBarArrange].
  * The logic, without the look (unit-tested in dsforever: CastStripModelTest).
  */
 object CastStripModel {

@@ -1479,6 +1479,12 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         homeView.onEditPress = { key, k -> BottomTiles.press("", key, k, BottomTiles.Env(lastDpad, GameUi.character)) { on -> dpadSet(on) } }
         // (edit tabs, the review: each tab's Edit slots opens that situation's bar - In combat's, Party mode's, else WoW Defaults')
         homeView.onEditSlots = { t -> controllerView.openOnCastBar(t.bar); pickRoom(Room.CONTROLLER) }
+        // cb20 (the user, 2026-12-06: "Tap an empty slot's +"): the Controller room's chooser on that slot (WoW Defaults > Tap to cast);
+        // the room's put lands there and Home comes back once the add-on says so ([castAddSlot], the castbarack)
+        homeView.onCastAdd = { i ->
+            if (homeView.inFight()) homeView.castHint(null, CastBarArrange.FIGHT_HINT)
+            else { castAddSlot = i + 1; controllerView.openOnCastBar("castbar", i + 1, chooser = true); pickRoom(Room.CONTROLLER) }
+        }
         homeView.onEditFilters = { show(Room.CHAT); chatView.post { chatView.openFilters() } }
         // 1518 (the autosave): the add-on hears the record's D-pad sides and fight bar only once edit mode is not live (Done, Discard,
         // a fight, another room); while it is, the pictures preview the draft
@@ -2104,6 +2110,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     /** [adopt] (BottomSync's rebuild, Q3): the game still holds the controller for [r] with its window open - shown with no entry tap */
     private fun show(r: Room, byB: Boolean = false, motion0: Boolean = true, adopt: Boolean = false) {
         MemWatch.room = r.name.lowercase()                                // WCMEM: what is on show
+        if (r != Room.CONTROLLER) castAddSlot = 0                         // cb20: the + 's room left: its put no longer brings Home back
         if (!adopt) restoreRoom = null                                    // BottomSync: a pick meanwhile wins over the restore
         // the 1536 DS menu: a room on the stage is pictured as it leaves (it folds into its disc / slides out); the rooms' own open /
         // close motion is the menu's there
@@ -5723,8 +5730,16 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "castev" -> if (current) CastStripModel.parseCastEv(msg)?.let { homeView.onCastEv(it) }
             // TapPad pad28: the game aims a placement (or stopped): the cast bar's same slot then places it (TapAim); current only
             "padaim" -> if (current) TapAim.onDoc(msg, System.currentTimeMillis())?.let { l -> Log.i(HomeView.TAG, "cast bar: $l") }
-            "castbarack" -> if (current) Log.i(HomeView.TAG, "cast bar: ${msg.optString("op")} ok=${msg.optBoolean("ok")} slot=${msg.optInt("s")} " +
-                "queued=${msg.optInt("q") == 1} ${msg.optString("why")}")
+            "castbarack" -> if (current) {
+                Log.i(HomeView.TAG, "cast bar: ${msg.optString("op")} ok=${msg.optBoolean("ok")} slot=${msg.optInt("s")} " +
+                    "queued=${msg.optInt("q") == 1} ${msg.optString("why")}")
+                // cb20: the + 's pick is on its slot (the out-of-combat bar): back Home, where it shows
+                if (CastBarArrange.addDone(castAddSlot, msg.optString("op"), msg.optBoolean("ok"), msg.optInt("s"),
+                        msg.optInt("f") == 1 || msg.optInt("p") == 1)) {
+                    castAddSlot = 0
+                    if (room == Room.CONTROLLER) show(Room.HOME)
+                }
+            }
             // the fight faces' cooldowns (Spells' m12): current only - a replayed one would start a sweep that already ran out
             "facecd" -> if (current) PadMapModel.parseCd(msg)?.let { homeView.onFaceCd(it) }
             // ActionBar tcd1 (issues 602 / 630): the ZL / ZR / ZL+ZR places' cooldowns and GCD, current only (as facecd)
@@ -7328,6 +7343,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // that you are making so they can add spells to it": the Controller room on its Cast bar tab, slot 1 (once Home is free)
         if (yes) { castTabOwed = true; controllerView.openOnCastBar(); ui.removeCallbacks(castTabTick); ui.postDelayed(castTabTick, 600L) }
     }
+
+    /** cb20: the slot (1-8) Home's + opened the room's chooser for, until its put lands (0 = none) */
+    private var castAddSlot = 0
 
     /** the Yes's Controller room open, still owed (CastBarAsk.openTabNow) */
     private var castTabOwed = false

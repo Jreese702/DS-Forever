@@ -374,6 +374,23 @@ class PadTabPage(
         k["rpage"]?.toIntOrNull()?.let { rpage = it }
         host.invalidate()
     }
+    /** cb20 (Home's + on an empty cast bar slot): the chooser opens on [view]'s slot [p] once the add-on's echo has the room on it (a
+     *  finger's Choose, as if pressed there; the room's put then goes on that slot); given up after [CHOOSER_WAIT_MS] */
+    private var chooserWant: Pair<String, Int>? = null
+    private var chooserWantUntil = 0L
+    fun chooserOnEcho(view: String, p: Int) {
+        chooserWant = view to p; chooserWantUntil = SystemClock.uptimeMillis() + CHOOSER_WAIT_MS
+        pick(1, p)
+    }
+    private fun chooserEcho(c: PadMapModel.Ctl, now: Long) {
+        val (v, p) = chooserWant ?: return
+        if (now >= chooserWantUntil || (c.note == "leave")) { chooserWant = null; return }
+        if (!c.on || c.view != v || c.pos != p) return
+        chooserWant = null
+        fingerOnButton = true; tLock = null; tChooser = "spells"; scroll = 0f
+        host.invalidate()
+    }
+
     /** a finger chose a tab: shown at once; the addon's echo (its padtab pick) follows */
     fun showTabLocal(v: String) {
         view = v; viewUntil = SystemClock.uptimeMillis() + ECHO_MS; tChooser = null; tBox = null
@@ -414,6 +431,7 @@ class PadTabPage(
             radialEvents(c, was)
         }
         if (!PadMapModel.touchNote(c.note)) { tChooser = null; tBox = null }
+        chooserEcho(c, now)                                                  // cb20: Home's + asked for the chooser on this slot
         // the tab is the addon's (p9); a finger's own pick wins until its echo
         if (now >= viewUntil || c.view == view) { view = c.view; viewUntil = 0L }
         if (c.note == "combat") say(COMBAT)
@@ -2756,6 +2774,8 @@ class PadTabPage(
     }
 
     companion object {
+        /** cb20: how long Home's + waits for the room's echo before it gives the chooser up */
+        const val CHOOSER_WAIT_MS = 4_000L
         private const val SPLIT = 740f
         /** p53: the Cast bar tab's tiles (one row of 8 across the left page, in the bar's well) */
         /** p56: the compact page arrows' middle and their distance from it, on the "Controller" heading's line */
