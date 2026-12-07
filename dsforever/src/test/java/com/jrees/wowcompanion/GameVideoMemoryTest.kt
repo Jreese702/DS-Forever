@@ -193,7 +193,8 @@ class GameVideoMemoryTest {
         assertTrue("the 12 GB Pro (#56 G2)", DeviceTier.lowMemCuts(11_265L))
         assertFalse("the 16 GB Max", DeviceTier.lowMemCuts(15_255L))
         assertFalse("unknown", DeviceTier.lowMemCuts(0L))
-        assertTrue(screen.contains("lowMemory8 = com.jrees.wowcompanion.DeviceTier.lowMemCuts())"))
+        // the launch passes the device's own lowMemCuts() (no argument) as lowMemory8, whatever arguments follow it (resample, 282460a58)
+        assertTrue(Regex("""lowMemory8 = com\.jrees\.wowcompanion\.DeviceTier\.lowMemCuts\(\)\s*[,)]""").containsMatchIn(screen))
     }
 
     @Test fun onATwelveGigabyteThorTheOriginalsComeBackOffAndByReset() {

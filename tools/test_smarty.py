@@ -544,6 +544,10 @@ cases = [
     # Manners 1.15.14 (Prompt/Macro.lua): somebody outside the group is cast at with "/cast [help] <spell>"
     ("/target Bob\n/cast [help] Arcane Intellect\n/cleartarget", "Me", "Arcane Intellect|Bob", "1.15.14's guarded cast ([help]): kept"),
     ("/target Bob\n/cast [help] Track Beasts", "Me", False, "a guarded tracking spell: still never"),
+    # Manners 1.15.21 (Prompt/Macro.lua): a worn trinket of your own is a bare "/use 13" / "/use 14"; a companion moment is a /target
+    # and an emote, no /cast or /use (Modules/Pets/Companion.lua)
+    ("/use 13", "Me", False, "1.15.21's worn trinket (/use 13): your own, never"),
+    ("/targetexact Whiskers\n/cheer\n/targetlasttarget", "Me", False, "a companion moment (no /cast, no /use): never"),
 ]
 for text, me, want, name in cases:
     got = ok_(text, me)

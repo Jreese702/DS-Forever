@@ -293,7 +293,7 @@ class ThirdPartyAddonsTest {
         assertEquals(null, ThirdPartyAddons.MANNERS.core.url)
         assertEquals("Manners", ThirdPartyAddons.MANNERS.core.folders.first())
         assertEquals(6, ThirdPartyAddons.MANNERS.core.folders.size)
-        assertEquals(17_751_136L, ThirdPartyAddons.MANNERS.core.bytes)
+        assertEquals(20_652_512L, ThirdPartyAddons.MANNERS.core.bytes)
         // the add-ons DS Forever calls into carry what it calls
         assertTrue(ThirdPartyAddons.POLESTAR.needs.size > 40)
         assertTrue(ThirdPartyAddons.SPOKEN.needs.any { it.what == "Spoken.StopAll" })
@@ -1174,11 +1174,11 @@ class ThirdPartyAddonsTest {
         val a = ThirdPartyAddons.SPARKLES
         assertTrue("in the registry", ThirdPartyAddons.ALL.any { it.id == "foreverlootsparkles" })
         assertEquals("svengabr/ForeverLootSparkles", a.repo)
-        assertEquals("2.1.0", a.version)
-        assertEquals("v2.1.0", a.core.tag)
-        assertEquals("ForeverLootSparkles-v2.1.0-forever.zip", a.core.asset)
-        assertEquals(27_113L, a.core.bytes)
-        assertEquals("84feef6c7096fce387880bad14c3ba8ede5b8882e4d90de076bd2287629d06af", a.core.sha256)
+        assertEquals("2.2.0", a.version)
+        assertEquals("v2.2.0", a.core.tag)
+        assertEquals("ForeverLootSparkles-v2.2.0-forever.zip", a.core.asset)
+        assertEquals(28_288L, a.core.bytes)
+        assertEquals("b546e46b0bc1c70c6bfd506678f1ac7e82fe1be8814e0aeba9d06d7fac437aec", a.core.sha256)
         assertEquals(listOf("ForeverLootSparkles"), a.core.folders)
         assertEquals(null, a.core.url)
         assertEquals("GPL-3.0-or-later", a.license)
@@ -1212,13 +1212,13 @@ class ThirdPartyAddonsTest {
         assertFalse("the suffix is part of the name", fo.asset.matches("ForeverLootSparkles-v2.1.0.zip"))
         assertFalse(fo.asset.matches("ForeverLootSparkles_Coloring-v2.1.0-forever.zip"))
         val rels = JSONArray()
-            .put(rel("v2.3.0-beta.1", "ForeverLootSparkles-v2.3.0-beta.1-forever.zip", null, pre = true))
-            .put(rel("v2.2.0", "ForeverLootSparkles-v2.2.0-forever.zip", null, size = 28_000L))
-            .put(rel("v2.1.0", p.asset, null, size = p.bytes, digest = "sha256:" + p.sha256))
-            .put(rel("v1.3.1", "ForeverLootSparkles-v1.3.1-forever.zip", null))
+            .put(rel("v2.4.0-beta.1", "ForeverLootSparkles-v2.4.0-beta.1-forever.zip", null, pre = true))
+            .put(rel("v2.3.0", "ForeverLootSparkles-v2.3.0-forever.zip", null, size = 29_000L))
+            .put(rel("v2.2.0", p.asset, null, size = p.bytes, digest = "sha256:" + p.sha256))
+            .put(rel("v2.1.0", "ForeverLootSparkles-v2.1.0-forever.zip", null))
         val best = ThirdPartyAddons.newest(rels, p)!!
-        assertEquals("v2.2.0", best.getString("tag"))
-        assertEquals("ForeverLootSparkles-v2.2.0-forever.zip", best.getString("asset"))
+        assertEquals("v2.3.0", best.getString("tag"))
+        assertEquals("ForeverLootSparkles-v2.3.0-forever.zip", best.getString("asset"))
     }
 
     /** the checks before it goes in: its one folder (a WoW Forever .toc) passes; another add-on's folder (N3zr0k's Coloring companion,

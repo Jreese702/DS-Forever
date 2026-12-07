@@ -206,9 +206,11 @@ check(r.returncode == 0 and r.stdout.strip().endswith('ALL PASS'), "tools/test_s
 # "My current polestar objective does not give any direction on where to go": the picked Polestar step's starting item on Y, "bag")
 # Re-pinned for m212 (the user: "On smart y food and water i want to be able to adjust the % missing"): Or's cell on a Water row is
 # its "% missing" mode now, so the "Or on Water: refused" check expects that mode
+# Re-pinned for the Manners 1.15.21 pin (test 1604): two more cases that Smart Y never takes (a worn trinket's bare "/use 13", a
+# companion moment's /target and emote), the contract unchanged
 import hashlib
 smarty_sha = hashlib.sha256(open(os.path.join(ROOT, 'tools', 'test_smarty.py'), 'rb').read()).hexdigest()
-check(smarty_sha == "44257f1b7a20e6913de432cb5695a4cbe0b96f88ebbcf7d7b8cdaf3ca1ec9bb6", "tools/test_smarty.py is byte for byte the pinned contract (b187c3c1 + m78 Manners + m101 soft-interact + m127 Smart Y v2 + m128 rate per kind + m132 Polestar starter, nothing targeted + m212 the % mode on Water + Manners 1.15.14 [help])", smarty_sha[:12])
+check(smarty_sha == "ae823f63d56411f4b8f5741f2bc4eabc695adc50e4b420067f894ba5b55c994b", "tools/test_smarty.py is byte for byte the pinned contract (b187c3c1 + m78 Manners + m101 soft-interact + m127 Smart Y v2 + m128 rate per kind + m132 Polestar starter, nothing targeted + m212 the % mode on Water + Manners 1.15.14 [help] + Manners 1.15.21 /use 13 and companion cases)", smarty_sha[:12])
 
 # ================================================================ THE WORLD: the real Spells files (and TapPad) logged in
 ROUTER_NAME = {8: "WowCompanionCombatFace8", 7: "WowCompanionFaceB", 5: "WowCompanionCombatFace5", 6: "WowCompanionCombatFace6",

@@ -208,7 +208,8 @@ class GameAccountDiagTest {
         val src = listOf("../app/src/main/java/app/gamenative/ui/screen/wow/WoWForeverScreen.kt", "app/src/main/java/app/gamenative/ui/screen/wow/WoWForeverScreen.kt")
             .map { File(it) }.first { it.isFile }.readText()
         val ensure = src.indexOf("val accountKeys = com.jrees.wowcompanion.GameConfigWtf.ensure(")
-        val call = src.substring(ensure, src.indexOf("lowMemCuts())", ensure))
+        // the ensure call up to its lowMemory8 argument (the no-argument lowMemCuts(); later arguments, such as resample, may follow)
+        val call = src.substring(ensure, src.indexOf("DeviceTier.lowMemCuts()", ensure))
         assertTrue(call.contains("accountPick = null,"))
         assertFalse(call.contains("accountPick = pick"))
         // what that call does to a file the game marked itself: kept as the game wrote it, never re-marked

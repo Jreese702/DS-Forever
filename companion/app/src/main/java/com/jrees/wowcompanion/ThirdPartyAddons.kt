@@ -238,11 +238,15 @@ object ThirdPartyAddons {
      * ModuleWelcomeOpen / DismissModuleWelcome and profile.moduleWelcome1125).
      * v1.15.14 since test 1573 (2026-12-03): the same five modules and saved variables, every name above still there; a cast at somebody
      * outside the group is now "/cast [help] <spell>" (PadMap's OV.mannersRead drops the conditional).
+     * v1.15.21 since test 1604 (2026-12-06): the same six folders and saved variables (MannersDB; MannersAchievementsDB), every name
+     * above still there (its module chooser now opens MannersOptions on its General page, still once per profile under
+     * profile.moduleWelcome1125), no new CVar or binding writes; a worn trinket of your own is "/use 13" or "/use 14", a bare /use
+     * that Smart Y never takes (OV.mannersOk: your own). Its Manners folder adds Fonts/ (four SIL OFL 1.1 fonts, each licence beside it).
      */
     val MANNERS = Addon(
         id = "manners", title = "Manners", what = "On Smart Y: buffs other players back, and those missing your buff",
-        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.15.14",
-        core = Pkg("v1.15.14", "Manners-v1.15.14.zip", 17_751_136L, "3f00e62a7bb93a34088b4c7a4b0bf12117c8fd48c3cb0137a75fa842a3945889",
+        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.15.21",
+        core = Pkg("v1.15.21", "Manners-v1.15.21.zip", 20_652_512L, "73cf2167f0955d43a7fb6ac8387487fb1d38b086f3d53e310b3aeeb4a6d92f9e",
             listOf("Manners", "Manners_Achievements", "Manners_Combat", "Manners_MyBuffs", "Manners_Pets", "Manners_Services"),
             follow = follow("v", "Manners-v")),
         space = Regex("""Manners(_\w+)?"""), scan = listOf("Manners"), needs = quoted("MannersPrompt", "macrotext"))
@@ -259,12 +263,15 @@ object ThirdPartyAddons {
      * Optional and OFF: nothing downloads until the player's Install. v2.1.0 from its own GitHub release (GitHub's size and digest; the
      * zip's one folder, ForeverLootSparkles, its .toc Interface 16001 and X-Curse-Project-ID 1729017); never inside our APK
      * (GPL-3.0: we do not redistribute it; its LICENSE goes in with its folder).
+     * v2.2.0 since test 1604 (2026-12-06; newer third-party versions go into a test build first): a French translation only (a new
+     * Locales.lua, loaded first, and the .toc's Notes-frFR); the same one folder, the same one CVar and the same 2.x SoftTarget
+     * put-back, no new CVar write, nothing about targeting or the interact key.
      */
     val SPARKLES = Addon(
         id = "foreverlootsparkles", title = "Loot Sparkles",
         what = "Keeps the loot sparkle on quest items, even after a graphics preset turns it off",
-        by = "Sven (conoar)", license = "GPL-3.0-or-later", repo = "svengabr/ForeverLootSparkles", version = "2.1.0",
-        core = Pkg("v2.1.0", "ForeverLootSparkles-v2.1.0-forever.zip", 27_113L, "84feef6c7096fce387880bad14c3ba8ede5b8882e4d90de076bd2287629d06af",
+        by = "Sven (conoar)", license = "GPL-3.0-or-later", repo = "svengabr/ForeverLootSparkles", version = "2.2.0",
+        core = Pkg("v2.2.0", "ForeverLootSparkles-v2.2.0-forever.zip", 28_288L, "b546e46b0bc1c70c6bfd506678f1ac7e82fe1be8814e0aeba9d06d7fac437aec",
             listOf("ForeverLootSparkles"), follow = follow("v", "ForeverLootSparkles-v", "-forever.zip")),
         space = Regex("""ForeverLootSparkles"""), scan = listOf("ForeverLootSparkles"),
         note = "Keeps the loot sparkle on quest items, even after a graphics preset turns it off. It turns on a game setting (loot " +
