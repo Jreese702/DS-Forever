@@ -45,8 +45,9 @@ class WheelGameWindowsTest {
         assertEquals("Collections", slice("collections").label)
         assertEquals("Clock", slice("time").label)
         assertEquals("Minimap Settings", slice("tracking").label)
-        // Shop and Legacy stay grey (the ruling names three)
-        assertEquals(HomePauseModel.Kind.LATER, slice("store").kind)
+        // feat/shop-slice (the user, 2026-12-08): the Shop is a game window too; Legacy stays grey
+        assertEquals(HomePauseModel.Kind.WINDOW, slice("store").kind)
+        assertEquals("Shop", slice("store").label)
         assertEquals(HomePauseModel.Kind.LATER, slice("legacy").kind)
     }
 
@@ -135,17 +136,94 @@ class WheelGameWindowsTest {
         assertTrue("closed in the game: forgotten", GameWindows.opened.isEmpty())
     }
 
+    // ---------------------------------------------------------------- the Shop (feat/shop-slice; the user, 2026-12-08: "make the shop
+    // button link to the shop menu on the top screen"): Radial.lua r33's cells 28 (open) / 29 (close), both a click on StoreMicroButton
+
+    private fun shopDoc(why: String = "login", shown: Boolean = false, fight: Boolean = false, has: Boolean = true, off: String? = null,
+                        offt: String? = null, v: String = "w2") = JSONObject("""{"type":"gwin","v":"$v","why":"$why","row":"radial",
+        "cols":{"collections":24,"time":25,"store":28},"x":{"time":27${if (shown) ""","store":29""" else ""}},
+        "has":{"collections":true,"time":true,"tracking":true${if (has) ""","store":true""" else ""}},
+        "shown":{${if (shown) """"store":true""" else ""}},
+        ${off?.let { """"off":{"store":"$it"},""" } ?: ""}${offt?.let { """"offt":{"store":"$it"},""" } ?: ""}"fight":$fight}""")
+
+    @Test fun shopIsPage1sNorthSliceAGameWindow() {
+        // the game's slice 3 (N) on page 1, as gamepadradial.lua's "store"
+        assertEquals("store", HomePauseModel.PAGES[0][HomePauseModel.fromGame(2)]?.key)
+        assertEquals(GameWindows.STORE, slice("store").key)
+        assertTrue(GameWindows.STORE in GameWindows.KEYS)
+    }
+
+    @Test fun shopTapsItsSecureCell() {
+        val d = GameWindows.parse(shopDoc())!!
+        assertEquals(2, d.ver)
+        assertEquals(GameWindows.Open.Cell("radial", 28), GameWindows.open(GameWindows.STORE, d, fight = false))
+        assertNull("lit on the wheel", GameWindows.offLine(GameWindows.STORE, d, false))
+    }
+
+    @Test fun shopGreysWithTheGamesReason() {
+        assertEquals("the game's own words when short", "The Shop is currently unavailable.",
+            GameWindows.offLine(GameWindows.STORE, GameWindows.parse(shopDoc(has = false, off = "unavailable", offt = "The Shop is currently unavailable.")), false))
+        assertEquals(GameWindows.SHOP_OFF_LINE, GameWindows.offLine(GameWindows.STORE, GameWindows.parse(shopDoc(has = false, off = "unavailable")), false))
+        assertEquals(GameWindows.SHOP_KIOSK_LINE, GameWindows.offLine(GameWindows.STORE, GameWindows.parse(shopDoc(has = false, off = "kiosk")), false))
+        assertEquals(GameWindows.NOT_HERE_LINE, GameWindows.offLine(GameWindows.STORE, GameWindows.parse(shopDoc(has = false, off = "hidden")), false))
+        val long = "x".repeat(GameWindows.OFF_TEXT_MAX + 1)
+        assertEquals("too long for the line: ours", GameWindows.SHOP_OFF_LINE,
+            GameWindows.offLine(GameWindows.STORE, GameWindows.parse(shopDoc(has = false, off = "unavailable", offt = long)), false))
+        assertEquals("a fight", GameWindows.FIGHT_LINE, GameWindows.offLine(GameWindows.STORE, GameWindows.parse(shopDoc(fight = true)), true))
+    }
+
+    @Test fun anOlderAddOnHasNoShop() {
+        assertEquals(GameWindows.Open.Refuse(GameWindows.NO_ADDON_LINE), GameWindows.open(GameWindows.STORE, GameWindows.parse(doc()), fight = false))
+        assertEquals(GameWindows.Open.Refuse(GameWindows.NO_ADDON_LINE), GameWindows.open(GameWindows.STORE, null, fight = false))
+        // Collections is unchanged by the older document
+        assertEquals(GameWindows.Open.Cell("radial", 24), GameWindows.open(GameWindows.COLLECTIONS, GameWindows.parse(doc()), fight = false))
+    }
+
+    @Test fun shopAlreadyShownJustClosesTheWheel() {
+        assertEquals(GameWindows.Open.Shown, GameWindows.open(GameWindows.STORE, GameWindows.parse(shopDoc(shown = true)), fight = false))
+    }
+
+    @Test fun bClosesTheShopTheWheelOpened() {
+        GameWindows.onDoc(shopDoc(), 0L)
+        GameWindows.markOpened(GameWindows.STORE, 0L)
+        assertNull("not shown yet: B is Home's", GameWindows.closeFor(GameWindows.doc, GameWindows.opened))
+        GameWindows.onDoc(shopDoc(why = "store", shown = true), 300L)
+        assertEquals(GameWindows.Open.Cell("radial", 29), GameWindows.closeFor(GameWindows.doc, GameWindows.opened))
+        GameWindows.onDoc(shopDoc(why = "store"), GameWindows.GRACE_MS + 400L)
+        assertTrue("closed: forgotten", GameWindows.opened.isEmpty())
+    }
+
+    @Test fun aShopThePlayerOpenedIsNotBs() {
+        GameWindows.onDoc(shopDoc(shown = true), 0L)
+        assertNull(GameWindows.closeFor(GameWindows.doc, GameWindows.opened))
+    }
+
+    @Test fun theWheelGreysTheShopFromTheView() {
+        val f = HomePauseModel.Flow()
+        f.turn(-1)
+        val at = HomePauseModel.fromGame(2)
+        f.winOff = mapOf(GameWindows.STORE to GameWindows.SHOP_OFF_LINE)
+        val a = f.touch(at)
+        assertTrue("greyed: the wheel stays", a is HomePauseModel.Act.Refuse)
+        assertEquals(GameWindows.SHOP_OFF_LINE, (a as HomePauseModel.Act.Refuse).slice.offLine)
+        f.winOff = emptyMap()
+        assertEquals(HomePauseModel.Act.Pick(slice("store")), f.touch(at))
+    }
+
     // ---------------------------------------------------------------- the add-on agrees
 
     @Test fun theAddOnsColumnsAndTagsMatch() {
         val rad = lua("Radial.lua")
-        assertTrue(Regex("""local RV = "r(\d+)"""").find(rad)!!.groupValues[1].toInt() >= 31)
+        assertTrue(Regex("""local RV = "r(\d+)"""").find(rad)!!.groupValues[1].toInt() >= 33)
+        assertTrue("the Shop's cells", rad.contains("GW = { V = \"w2\", N = 6") && rad.contains("store = CELLS + 4") &&
+            rad.contains("store = CELLS + 5") && rad.contains("store = \"StoreMicroButton\""))
         assertTrue("the pause row's wininfo", rad.contains("[11] = \"wininfo\"") && GameWindows.INFO_COL == 11)
-        assertTrue("the four cells after the 24 items", rad.contains("GW.COL = { collections = CELLS, time = CELLS + 1 }")
+        assertTrue("the six cells after the 24 items (r33: the Shop's two)", rad.contains("GW.COL = { collections = CELLS, time = CELLS + 1, store = CELLS + 4 }")
             && rad.contains("local ROW, CELLS = \"radial\", 24"))
         assertTrue("the game's own buttons", rad.contains("collections = \"CollectionsMicroButton\", time = \"TimeManagerClockButton\""))
         val code = rad.lines().joinToString("\n") { it.substringBefore("--") }
-        for (bad in listOf("SetBinding", "SetCVar", "CreateMacro", "ToggleCollectionsJournal", "TimeManager_Toggle", "ShowUIPanel"))
+        for (bad in listOf("SetBinding", "SetCVar", "CreateMacro", "ToggleCollectionsJournal", "TimeManager_Toggle", "ShowUIPanel",
+                "ToggleStoreUI", "StoreFrame_SetShown"))
             assertFalse("Radial.lua calls no $bad", code.contains(bad))
     }
 

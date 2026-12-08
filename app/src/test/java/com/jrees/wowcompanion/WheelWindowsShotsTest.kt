@@ -157,6 +157,57 @@ class WheelWindowsShotsTest {
         assertTrue("the Clock opens in fights", flow(sf.pause).slices()[HomePauseModel.fromGame(0)]!!.enabled)
     }
 
+    // ---------------------------------------------------------------- feat/shop-slice (the user, 2026-12-08: "make the shop button link
+    // to the shop menu on the top screen"): page 1's Shop lit (Radial.lua r33's gwin w2), greyed with the game's reason, and in a fight
+
+    private fun shopDoc(fight: Boolean = false, has: Boolean = true, off: String = "") = JSONObject("""{"type":"gwin","v":"w2","why":"login",
+        "row":"radial","cols":{"collections":24,"time":25,"store":28},"x":{"time":27},
+        "has":{"collections":true,"time":true,"tracking":true${if (has) ""","store":true""" else ""}},"shown":{},$off
+        "trk":{"x":900,"y":80,"w":20,"h":20},"fight":$fight}""")
+
+    @Test fun theWheelsShopLitGreyedAndInAFight() {
+        val at = HomePauseModel.fromGame(2)                              // the game's slice 3 (N) on page 1
+        val s = stage()
+        s.pause.onGameWinDoc(shopDoc())
+        s.pause.open(byStart = false); settle()
+        s.pause.preview({ turn(-1) })
+        shot(s.root)
+        val f = flow(s.pause)
+        assertEquals("store", f.slices()[at]?.key)
+        assertTrue("Shop lit", f.slices()[at]!!.enabled)
+        // the stick on the Shop: lit and pointed, as the player sees it before letting go
+        s.pause.preview({ vector(0.0, 1.0, 0L) })
+        shot(s.root)
+        save(shot(s.root), "s1_page1_shop_lit.png")
+        // a pick with no pad here: the tap cannot go, the wheel stays and says so
+        act(s.pause, f.touch(at))
+        assertTrue(s.pause.isOpen)
+        assertEquals(GameWindows.NO_ADDON_LINE, line(s.pause))
+
+        // the game says the Shop is unavailable (its own words on the line)
+        val so = stage()
+        so.pause.onGameWinDoc(shopDoc(has = false, off = """"off":{"store":"unavailable"},"offt":{"store":"The Shop is currently unavailable."},"""))
+        so.pause.open(byStart = false); settle()
+        so.pause.preview({ turn(-1) })
+        shot(so.root)
+        assertFalse(flow(so.pause).slices()[at]!!.enabled)
+        act(so.pause, flow(so.pause).touch(at))
+        assertEquals("The Shop is currently unavailable.", line(so.pause))
+        assertTrue(so.did.isEmpty())
+        save(shot(so.root), "s2_page1_shop_unavailable.png")
+
+        // a fight: "After the fight", the wheel stays
+        val sf = stage(fight = true)
+        sf.pause.onGameWinDoc(shopDoc(fight = true))
+        sf.pause.open(byStart = false); settle()
+        sf.pause.preview({ turn(-1) })
+        shot(sf.root)
+        act(sf.pause, flow(sf.pause).touch(at))
+        assertTrue(sf.pause.isOpen)
+        assertEquals("After the fight", line(sf.pause))
+        save(shot(sf.root), "s3_page1_shop_fight.png")
+    }
+
     // ---------------------------------------------------------------- the chooser's Mounts tab
 
     private val map = """{"type":"padmap","v":"m217","m":{"page":1,"pages":3,
