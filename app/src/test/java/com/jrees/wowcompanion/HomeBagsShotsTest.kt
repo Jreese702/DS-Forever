@@ -148,6 +148,13 @@ class HomeBagsShotsTest {
         return Page(home, strip)
     }
 
+    /** draws the page twice, the shared tooltip's fade waited out between (the tooltip's window is known after it) */
+    private fun paint(p: Page) {
+        val b = Bitmap.createBitmap(W, 1080, Bitmap.Config.ARGB_8888)
+        for (pass in 0..1) { lay(p.home); p.home.draw(Canvas(b)); if (pass == 0) settle(30) }
+        b.recycle()
+    }
+
     private fun shot(p: Page, name: String) {
         val o = out ?: return
         val b = Bitmap.createBitmap(W, 1080, Bitmap.Config.ARGB_8888)
@@ -330,5 +337,84 @@ class HomeBagsShotsTest {
         // another item: the answer is not its (it shows its own basic lines until its own answer)
         p.home.previewBagsKey("PADDLEFT"); p.home.previewBagsKey("PAD4"); settle(30)
         assertTrue(v.tipOf(v.state.current(v.doc!!)!!).optBoolean("basic"))
+    }
+    // ---------------------------------------------------------------- the follow-ups for the build after 1611
+
+    private fun l(t: String, c: String = "ffffff", r: String? = null) = JSONObject().put("t", t).put("c", c).apply { if (r != null) put("r", r) }
+    private fun stat(k: String, n: String, v: Int) = JSONObject().put("k", k).put("n", n).put("v", v)
+
+    /** the sword (bag 0 slot 13) answered with [lines] and the game's stat changes against the worn two-hander */
+    private fun answeredDoc(lines: JSONArray): JSONObject {
+        val game = JSONObject().put("slot", 16).put("dn", 3).put("lines", JSONArray().put(l("Old Greatsword")).put(l(" "))
+            .put(l("If you replace this item, the following stat changes will occur:", "ffd100"))
+            .put(l("+3 Strength", "00ff00")).put(l("+2 Stamina", "00ff00")).put(l("-1 Agility", "ff2020")))
+        return bagsDoc().put("equipped", JSONObject().put("slots", JSONArray().put(JSONObject().put("slot", 16).put("id", 3191)
+                .put("name", "Old Greatsword").put("stats", JSONArray().put(stat("ITEM_MOD_STRENGTH_SHORT", "Strength", 5))))))
+            .put("htip", JSONObject().put("bag", 0).put("slot", 13).put("id", 2489)
+                .put("tip", JSONObject().put("key", "bag 0 13 2489").put("lines", lines).put("cmp", JSONArray().put(game))))
+    }
+    private fun swordLines(extra: Int): JSONArray {
+        val a = JSONArray().put(l("Two-Handed Sword", "0070dd")).put(l("Binds when equipped")).put(l("Two-Hand", r = "Sword"))
+            .put(l("34 - 52 Damage", r = "Speed 3.40")).put(l("(12.6 damage per second)")).put(l("+8 Strength")).put(l("+5 Stamina"))
+            .put(l("Durability 75 / 75")).put(l("Requires Level 20"))
+        for (k in 1..extra) a.put(l("Equip: A long line of set text number $k, the kind that makes a tooltip tall.", "00ff00"))
+        return a.put(JSONObject().put("t", "Sell Price:").put("c", "ffffff").put("m", 2311))
+    }
+    private fun onSword(p: Page): HomeBagsView {
+        val v = p.home.bagsWidget()
+        val (x, y) = itemCentre(p, 2)
+        drawn(v); tap(p.home, x, y); drawn(v)
+        for (k in 0 until 10) p.home.previewBagsKey("PADDRIGHT")
+        drawn(v)
+        assertEquals(2489, v.state.current(v.doc!!)!!.id)
+        return v
+    }
+
+    /** "Always shown under it": the stat changes the add-on's answer carries go at the foot of the tooltip, green and red */
+    @Test fun theCompareIsAlwaysShownUnderTheTooltip() {
+        val p = page(bagsAt(HomeLayout.ModDock.FOOT_CHAT))
+        val v = onSword(p)
+        p.home.previewBags(answeredDoc(swordLines(0)))
+        p.home.previewBagsKey("PAD4"); paint(p)
+        val t = v.tipOf(v.state.current(v.doc!!)!!)
+        val a = t.getJSONArray("lines")
+        val last = (a.length() - 4 until a.length()).map { a.getJSONObject(it).getString("t") }
+        assertEquals(listOf("If you replace this item, the following stat changes will occur:", "+3 Strength", "+2 Stamina", "-1 Agility"), last)
+        assertFalse("no Compare plate: nothing beside it", t.has("cmp"))
+        assertFalse("it fits: not cut", p.home.bagsTipCut())
+        shot(p, "12_compare_under_tooltip")
+    }
+
+    /** "Fix next build": a finger drag on the widget's cut tooltip scrolls it (TipScroll's down / move / up), nothing under it is pressed;
+     *  while it is cut the right stick is the tooltip's, never the map controls' zoom */
+    @Test fun aFingerDragScrollsTheCutTooltipAndTheMapZoomWaits() {
+        val p = page(bagsAt(HomeLayout.ModDock.FOOT_CHAT))
+        val v = onSword(p)
+        val map = field(p.home, "mapView") as MapView
+        assertTrue("no tooltip: the map's right stick zooms", map.zoomClaim())
+        p.home.previewBags(answeredDoc(swordLines(14)))
+        p.home.previewBagsKey("PAD4"); paint(p)
+        assertTrue("a long tooltip is cut at the cap", p.home.bagsTipCut())
+        val (box, win) = p.home.bagsTipBoxes()
+        assertNotNull(box); assertNotNull(win)
+        assertTrue("its window is the cap or less: ${win!!.height()}", win.height() <= TipCap.MAX_H + 0.5f)
+        assertFalse("while it is cut the map's zoom waits (the stick scrolls the tooltip)", map.zoomClaim())
+        shot(p, "13_cut_tooltip_top")
+        // a finger drag up on it: it scrolls; the widget's cursor stays where it was (nothing under the tooltip was pressed)
+        val item = v.state.item; val open = v.state.open
+        val x = win.centerX(); val y0 = win.bottom - 60f
+        val t0 = SystemClock.uptimeMillis()
+        fun ev(a: Int, y: Float) { val e = MotionEvent.obtain(t0, SystemClock.uptimeMillis(), a, x, y, 0); p.home.dispatchTouchEvent(e); e.recycle(); settle(1) }
+        ev(MotionEvent.ACTION_DOWN, y0)
+        for (k in 1..10) ev(MotionEvent.ACTION_MOVE, y0 - k * 30f)
+        ev(MotionEvent.ACTION_UP, y0 - 300f)
+        val (px, max) = p.home.bagsTipScroll()
+        assertTrue("dragged 300 px up: scrolled ${px} of ${max}", px > 250f || px == max)
+        assertTrue(v.state.tip); assertEquals(item, v.state.item); assertEquals(open, v.state.open)
+        shot(p, "14_cut_tooltip_dragged")
+        // the tooltip shut (B): the zoom is the map's again
+        p.home.previewBagsKey("PAD2"); paint(p)
+        assertFalse(p.home.bagsTipCut())
+        assertTrue(map.zoomClaim())
     }
 }

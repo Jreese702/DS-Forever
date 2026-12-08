@@ -26,7 +26,7 @@ object HomeBags {
 
     /** the document as the widget reads it: the bags in the game's order, each bag's items in slot order */
     class Doc(val bags: List<Bag>, val items: Map<Int, List<Item>>, val pad: JSONObject?, val ctx: String?, val combat: Boolean,
-              val dualWield: Boolean, val htip: Htip? = null) {
+              val dualWield: Boolean, val htip: Htip? = null, val worn: Map<Int, JSONObject> = emptyMap()) {
         fun itemsOf(bagIndex: Int): List<Item> = bags.getOrNull(bagIndex)?.let { items[it.id] }.orEmpty()
     }
 
@@ -59,7 +59,7 @@ object HomeBags {
         if (bags.isEmpty()) return null
         for (l in by.values) l.sortBy { it.slot }
         return Doc(bags, by, b.optJSONObject("pad"), b.optString("ctx").takeIf { real(it) }, b.optBoolean("combat", false),
-            b.optJSONObject("equipped")?.optBoolean("dw") == true, htip(b))
+            b.optJSONObject("equipped")?.optBoolean("dw") == true, htip(b), worn(b))
     }
 
     // ---------------------------------------------------------------- Y's full tooltip (the user's pick 2026-12-08: "Yes, full tooltip")
@@ -104,15 +104,38 @@ object HomeBags {
      * (complete), else the one the Bags room kept ([kept]), else its name, type and stack (the Bags room's own fallback) until the
      * answer comes.
      */
-    fun tipFor(it: Item, h: Htip?, kept: JSONObject?): JSONObject {
+    fun tipFor(it: Item, h: Htip?, kept: JSONObject?, worn: Map<Int, JSONObject> = emptyMap(), dualWield: Boolean = false,
+               words: BagsCompare.Words = BagsCompare.Words()): JSONObject {
         val full = if (h != null && answers(h, it) && !h.loading) h.tip else null
         val src = full ?: kept?.takeIf { (it.optJSONArray("lines")?.length() ?: 0) > 0 }
-        if (src != null) return JSONObject(src.toString()).put("key", tipKey(it))
-        val lines = org.json.JSONArray()
-        val sub = listOf(it.row.optString("itype"), it.row.optString("isub")).filter { s -> real(s) }.joinToString(" · ")
-        if (sub.isNotEmpty()) lines.put(JSONObject().put("t", sub).put("c", "ffffff"))
-        if (it.count > 1) lines.put(JSONObject().put("t", "Stack of ${it.count}").put("c", "ffffff"))
-        return JSONObject().put("key", tipKey(it)).put("lines", lines).put("basic", true)
+        val out = if (src != null) JSONObject(src.toString()).put("key", tipKey(it)) else {
+            val lines = org.json.JSONArray()
+            val sub = listOf(it.row.optString("itype"), it.row.optString("isub")).filter { s -> real(s) }.joinToString(" · ")
+            if (sub.isNotEmpty()) lines.put(JSONObject().put("t", sub).put("c", "ffffff"))
+            if (it.count > 1) lines.put(JSONObject().put("t", "Stack of ${it.count}").put("c", "ffffff"))
+            JSONObject().put("key", tipKey(it)).put("lines", lines).put("basic", true)
+        }
+        // COMPARE, ALWAYS UNDER IT (the user's pick 2026-12-08: "Always shown under it"): what equipping it would change, at the foot of
+        // its own tooltip, as the Bags room's hover card shows it (BagsCompare: the game's stat changes the answer carries in `cmp`, else
+        // the app's own count from the item's and the worn piece's stats; gains green, losses red). Part of the one tooltip: capped and
+        // scrolled with it. No worn card beside it, so no "Compare" plate either (`cmp` is not passed on).
+        val changes = BagsCompare.hover(BagsCompare.cards(src, it.row, worn, dualWield, words))
+        if (changes.isNotEmpty()) {
+            val lines = out.optJSONArray("lines") ?: org.json.JSONArray().also { a -> out.put("lines", a) }
+            for (l in changes) lines.put(l)
+            out.put("changes", changes.size)
+        }
+        out.remove("cmp")
+        return out
+    }
+
+    /** the worn pieces (bags.equipped.slots: slot 1..19 -> its row, with its stats), for the compare (BagsView's State.equipped) */
+    fun worn(b: JSONObject): Map<Int, JSONObject> {
+        val out = HashMap<Int, JSONObject>()
+        b.optJSONObject("equipped")?.optJSONArray("slots")?.let { s ->
+            for (i in 0 until s.length()) s.optJSONObject(i)?.let { out[it.optInt("slot")] = it }
+        }
+        return out
     }
 
     // ---------------------------------------------------------------- what A does on an item

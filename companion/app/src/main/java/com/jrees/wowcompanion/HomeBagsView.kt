@@ -164,14 +164,23 @@ class HomeBagsView(context: Context) : View(context) {
     // ---------------------------------------------------------------- Y's tooltip (drawn by Home over the page)
 
     /** the tooltip Y shows for [it] ({key, lines, cmp?}): the add-on's full answer, else the Bags room's kept one, else the basic lines */
-    fun tipOf(it: HomeBags.Item): JSONObject = HomeBags.tipFor(it, doc?.htip, keptTip?.invoke(it.bag, it.slot))
+    fun tipOf(it: HomeBags.Item): JSONObject {
+        val kept = keptTip?.invoke(it.bag, it.slot)
+        val k = listOf(it, doc, kept?.toString())                 // a frame's redraw builds nothing again (the compare is counted once)
+        tipMemo?.let { (mk, v) -> if (mk == k) return v }
+        val v = HomeBags.tipFor(it, doc?.htip, kept, doc?.worn.orEmpty(), doc?.dualWield == true,
+            BagsCompare.Words(empty = Tr.t("Empty"), changes = Tr.t("Stat changes")))
+        tipMemo = k to v
+        return v
+    }
+    private var tipMemo: Pair<List<Any?>, JSONObject>? = null
 
     /**
      * The open tooltip over Home's page, drawn by the SHARED item tooltip ([tips]: TipStack, the Bags room's own; owned by Home, whose
      * page redraws its fade): [ox] / [oy] this view's place on the page, [pageW] / [pageH] the page. It stands over the widget (under it
      * when the widget is in the page's top half), its left at the cursor's item, inside the page. Nothing while it is shut.
      */
-    fun drawTip(c: Canvas, tips: TipStack, ox: Float, oy: Float, pageW: Float, pageH: Float): RectF? {
+    fun drawTip(c: Canvas, tips: TipStack, ox: Float, oy: Float, pageW: Float, pageH: Float): TipStack.Drawn? {
         val it = if (state.tip) doc?.let { d -> state.current(d) } else null
         if (it == null || cursorBox.isEmpty) { tips.forget(); return null }
         val tw = TIP_W.coerceAtMost(pageW - 32f)
@@ -181,7 +190,7 @@ class HomeBagsView(context: Context) : View(context) {
         val bottom = if (above) oy - 8f else pageH - 8f
         val drawn = tips.draw(c, left, if (above) bottom else top, tw, it.name.ifEmpty { "?" }, it.quality, tipOf(it), top, bottom,
             left, compareHeld = false, hint = false)
-        return drawn.box
+        return drawn
     }
 
     // ---------------------------------------------------------------- the finger

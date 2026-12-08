@@ -226,4 +226,47 @@ class HomeBagsTest {
         assertNull(none.tip)
         assertNull(HomeBags.htip(JSONObject()))
     }
+
+    // ---------------------------------------------------------------- the compare, always under it (the user's pick 2026-12-08)
+
+    private fun stat(k: String, n: String, v: Int) = JSONObject().put("k", k).put("n", n).put("v", v)
+    private fun texts(t: JSONObject) = t.getJSONArray("lines").let { a -> (0 until a.length()).map { a.getJSONObject(it).optString("t") } }
+    private fun colours(t: JSONObject) = t.getJSONArray("lines").let { a -> (0 until a.length()).map { a.getJSONObject(it).optString("c") } }
+
+    @Test fun theGamesStatChangesGoUnderTheTooltipInTheBagsRoomsStyle() {
+        val chest = item(0, 6, 6125, q = 2) { it.put("equip", "INVTYPE_CHEST").put("stats", JSONArray().put(stat("ITEM_MOD_STAMINA_SHORT", "Stamina", 9))) }
+        val game = JSONObject().put("slot", 5).put("dn", 2).put("lines", JSONArray()
+            .put(JSONObject().put("t", "Old Tunic")).put(JSONObject().put("t", " "))
+            .put(JSONObject().put("t", "If you replace this item, the following stat changes will occur:").put("c", "ffd100"))
+            .put(JSONObject().put("t", "+9 Stamina").put("c", "00ff00")).put(JSONObject().put("t", "-40 Armor").put("c", "ff2020")))
+        val b = doc(listOf(chest)).put("equipped", JSONObject().put("slots", JSONArray()
+            .put(JSONObject().put("slot", 5).put("id", 900).put("name", "Old Tunic"))))
+            .put("htip", JSONObject().put("bag", 0).put("slot", 6).put("id", 6125).put("tip", JSONObject().put("key", "bag 0 6 6125")
+                .put("lines", JSONArray().put(JSONObject().put("t", "Item 6125")).put(JSONObject().put("t", "Chest")))
+                .put("cmp", JSONArray().put(game))))
+        val x = HomeBags.parse(b)!!
+        assertEquals(setOf(5), x.worn.keys)
+        val it = x.itemsOf(0).first()
+        val t = HomeBags.tipFor(it, x.htip, null, x.worn, x.dualWield)
+        assertEquals("the item's own lines, then the changes at its foot (one tooltip: capped and scrolled together)",
+            listOf("Item 6125", "Chest", " ", "If you replace this item, the following stat changes will occur:", "+9 Stamina", "-40 Armor"), texts(t))
+        assertEquals("gains green, losses red, the game's gold header", listOf("ffd100", "00ff00", "ff2020"), colours(t).takeLast(3))
+        assertEquals(4, t.getInt("changes"))
+        assertFalse("no worn card beside it, so no Compare plate", t.has("cmp"))
+    }
+
+    @Test fun withoutTheGamesAnswerTheAppCountsAsTheBagsRoomDoes() {
+        val helm = item(0, 7, 7413, q = 2) { it.put("equip", "INVTYPE_HEAD").put("stats", JSONArray()
+            .put(stat("ITEM_MOD_STAMINA_SHORT", "Stamina", 6)).put(stat("ITEM_MOD_STRENGTH_SHORT", "Strength", 1))) }
+        val b = doc(listOf(helm)).put("equipped", JSONObject().put("slots", JSONArray().put(JSONObject().put("slot", 1).put("id", 801)
+            .put("name", "Cap").put("stats", JSONArray().put(stat("ITEM_MOD_STAMINA_SHORT", "Stamina", 2)).put(stat("ITEM_MOD_STRENGTH_SHORT", "Strength", 3))))))
+        val x = HomeBags.parse(b)!!
+        val t = HomeBags.tipFor(x.itemsOf(0).first(), null, null, x.worn, false, BagsCompare.Words(changes = "Stat changes"))
+        assertTrue("the basic lines until the answer", t.optBoolean("basic"))
+        assertEquals(listOf(" ", "Stat changes", "+4 Stamina", "-2 Strength"), texts(t).takeLast(4))
+        assertEquals(listOf("00ff00", "ff2020"), colours(t).takeLast(2))
+        // not gear: nothing added
+        val pot = d().itemsOf(0).first { it.id == 929 }
+        assertFalse(HomeBags.tipFor(pot, null, null).has("changes"))
+    }
 }

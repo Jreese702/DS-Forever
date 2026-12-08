@@ -341,6 +341,7 @@ class HomeView(
         }
         lend(mapView, mapSlot)
         mapView.sticksClaim = { mapSticksLive() }                              // #584: the sticks only while the module holds
+        mapView.zoomClaim = { !bagsTipCut() }                                 // the right stick scrolls a cut Bags-widget tooltip, never the map
         mapView.onFieldTouch = { mapFieldTouched() }                          // 2026-11-17: a touch on the open map = its map controls
         // an untracked quest's disc (the user, 2026-11-17: "when clicking on one, it does not open to the quest in the left menu"): the
         // map shows it in the list, so the module goes to the Quests page (from the controls or the buffs; the list full again)
@@ -2194,6 +2195,30 @@ class HomeView(
      * picker's measure) and looked at again [TIP_CHECK_MS] later, [TIP_TRIES] at most. Meanwhile the tooltip shows what the Bags room
      * kept, else the item's name and type ([HomeBags.tipFor]).
      */
+    /** the Bags widget's tooltip is open and cut at the cap (the right stick and a finger scroll it: TipScroll) */
+    fun bagsTipCut(): Boolean = bagsView.visibility == View.VISIBLE && bagsView.state.tip && bagsTips.scroll.max > 0f
+
+    /** a finger that comes down on the widget's cut tooltip is the tooltip's to its end: a drag scrolls it, nothing under it is pressed
+     *  (the other rooms' way: TipScroll.down / move / up) */
+    private var bagsTipFinger = false
+    private fun bagsTipTouch(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN)
+            bagsTipFinger = bagsView.visibility == View.VISIBLE && bagsView.state.tip && bagsTips.scroll.down(e.x, e.y)
+        if (!bagsTipFinger) return false
+        when (e.actionMasked) {
+            MotionEvent.ACTION_MOVE -> if (bagsTips.scroll.move(e.y)) invalidate()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { bagsTips.scroll.up(); bagsTipFinger = false; invalidate() }
+        }
+        return true
+    }
+
+    /** what the widget's tooltip drew last frame (its box; its window when cut) */
+    private var bagsTipDrawn: TipStack.Drawn? = null
+    /** the tests: the widget tooltip's box and its cut window (null = not cut) on Home's page */
+    fun bagsTipBoxes(): Pair<RectF?, RectF?> = bagsTipDrawn?.box to bagsTipDrawn?.window
+    /** the tests: the widget tooltip's scroll (px, and how far it can go) */
+    fun bagsTipScroll(): Pair<Float, Float> = bagsTips.scroll.px to bagsTips.scroll.max
+
     private fun bagsTipStop() {
         removeCallbacks(bagsTipCheck)
         bagsTipSend?.let { removeCallbacks(it) }; bagsTipSend = null
@@ -5497,6 +5522,7 @@ class HomeView(
     }
 
     private fun dispatchPage(e: MotionEvent): Boolean {
+        if (bagsTipTouch(e)) return true                                       // a finger on a cut Bags-widget tooltip scrolls it
         // the hold fired: the child that had the touch is cancelled once (no Chat room, no map module), the rest is edit mode's
         if (holdTakes || holdSwallow) {
             if (!holdChildCancelled) {
@@ -5742,8 +5768,8 @@ class HomeView(
         // the Bags widget's tooltip (Y) over the whole page, beside the widget
         // (the shared item tooltip, TipStack: the Bags room's own; its fade asks this page for the next frames)
         if (bagsView.visibility == View.VISIBLE && bagsView.state.tip)
-            bagsView.drawTip(c, bagsTips, bagsView.left + bagsView.translationX, bagsView.top + bagsView.translationY, width.toFloat(), height.toFloat())
-        else bagsTips.forget()
+            bagsTipDrawn = bagsView.drawTip(c, bagsTips, bagsView.left + bagsView.translationX, bagsView.top + bagsView.translationY, width.toFloat(), height.toFloat())
+        else { bagsTips.forget(); bagsTipDrawn = null }
         if (editView.visibility == View.VISIBLE && editView.width > 0) {
             val s = c.save(); c.translate(editView.left.toFloat(), editView.top.toFloat()); editView.draw(c); c.restoreToCount(s)
         }

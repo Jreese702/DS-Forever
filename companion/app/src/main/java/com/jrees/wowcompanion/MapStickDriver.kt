@@ -15,6 +15,8 @@ class MapStickDriver(private val view: View, private val speedPxS: Float, privat
     interface Host {
         /** the map takes the sticks now (shown, no menu up, and - #584 - the map holds the controller: MapHoldClaim) */
         fun sticksLive(): Boolean
+        /** the right stick zooms now (Home: not while a cut Bags-widget tooltip has it, the user's "Fix next build" 2026-12-08) */
+        fun zoomLive(): Boolean = true
         /** the left stick moves the cursor now (the Map room: the map side, not its list) */
         fun cursorLive(): Boolean = true
         /** the cursor rests on a marker: it slows down (the user's pick after b107) */
@@ -60,14 +62,14 @@ class MapStickDriver(private val view: View, private val speedPxS: Float, privat
     fun resume() {
         if (reader == null || !host.sticksLive()) return
         if (!cursorRunning && host.cursorLive() && MapRoomKeys.stickMoves(stickX, stickY)) { cursorRunning = true; cursorAt = 0L; view.postOnAnimation(cursorFrame) }
-        if (!zoomRunning && kotlin.math.abs(zoomY) > MapRoomKeys.STICK_DEAD) { zoomRunning = true; zoomAt = 0L; view.postOnAnimation(zoomFrame) }
+        if (!zoomRunning && host.zoomLive() && kotlin.math.abs(zoomY) > MapRoomKeys.STICK_DEAD) { zoomRunning = true; zoomAt = 0L; view.postOnAnimation(zoomFrame) }
     }
 
     /** one stick vector (PadInput's: 0 = left, 1 = right; x right, y down, -1..1) */
     internal fun vector(stick: Int, x: Float, y: Float) {
         if (stick == 1) {
             zoomY = y
-            if (!zoomRunning && kotlin.math.abs(y) > MapRoomKeys.STICK_DEAD) { zoomRunning = true; zoomAt = 0L; view.postOnAnimation(zoomFrame) }
+            if (!zoomRunning && host.zoomLive() && kotlin.math.abs(y) > MapRoomKeys.STICK_DEAD) { zoomRunning = true; zoomAt = 0L; view.postOnAnimation(zoomFrame) }
             return
         }
         if (stick != 0) return
@@ -87,7 +89,7 @@ class MapStickDriver(private val view: View, private val speedPxS: Float, privat
 
     private fun zoomStep() {
         val f0 = MapRoomKeys.stickZoom(zoomY, 1f / 60f)
-        if (!host.sticksLive() || f0 == 1f) { zoomRunning = false; return }
+        if (!host.sticksLive() || !host.zoomLive() || f0 == 1f) { zoomRunning = false; return }
         val now = SystemClock.uptimeMillis()
         val dt = MapRoomKeys.frameDt(now, zoomAt); zoomAt = now
         host.zoomBy(MapRoomKeys.stickZoom(zoomY, dt), dt)
