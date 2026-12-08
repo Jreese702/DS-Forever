@@ -156,10 +156,10 @@ class HoldDeleteShotsTest {
         return JSONObject().put("qfull", qf).put("holder", "npc").put("bnext", "back")
             .put("nav", JSONObject().put("on", true).put("n", 1).put("cur", "qfdel 12"))
             .put("pad", JSONObject().put("rows", JSONObject().put("ipick", 13).put("iact", 14)))
-            .put("type", "interact").put("iv", "i187").put("mode", true).put("_gt", gameNow(v))
+            .put("type", "interact").put("iv", "i188").put("mode", true).put("_gt", gameNow(v))
     }
     /** the document once the add-on closed the screen (the game took the quest; the offer accepted again: nothing open) */
-    private fun noneDoc(v: InteractView) = JSONObject().put("type", "interact").put("iv", "i187").put("mode", true).put("_gt", gameNow(v))
+    private fun noneDoc(v: InteractView) = JSONObject().put("type", "interact").put("iv", "i188").put("mode", true).put("_gt", gameNow(v))
 
     @Test fun theQuestBurnsFromTheHoldsEndAndTheNextScreenCarriesNone() {
         val v = view()
@@ -217,7 +217,8 @@ class HoldDeleteShotsTest {
         // A held on the row (the add-on's hold): the row fills
         v.update(qfDoc(v) { it.put("hold", JSONObject().put("id", "qfdel 12")) }, true)
         advance(1_050L); save("hd_quest_refused_sheet", "hd_quest_refused_00_held_full", frame(v))
-        // A let go: the add-on ran the abandon (its answer, then its wait): the burn starts from there
+        // the hold filled, A still held: the add-on ran the abandon at the fill (i188, the user's "Fire when full"; its answer, then its
+        // wait, the hold gone): the burn starts from there
         v.ack(JSONObject().put("type", "interactack").put("cmd", "qfdel 12").put("ok", true))
         v.update(qfDoc(v) { it.put("wait", JSONObject().put("id", 12).put("title", "Wolves Across the Border")) }, true)
         advance(QuestBurn.BURN_MS / 2); val f50 = frame(v); save("hd_quest_refused_sheet", "hd_quest_refused_01_burn_50", f50)
@@ -250,7 +251,7 @@ class HoldDeleteShotsTest {
         if (hold != null) sp.put("hold", JSONObject().put("id", hold))
         val lt = JSONObject().put("items", JSONArray().put(JSONObject().put("i", 1).put("icon", 134939).put("name", "Coarse Gorilla Hair").put("count", 1).put("q", 1)))
             .put("space", sp).put("act", JSONObject().put("back", 20).put("no", 21))
-        return JSONObject().put("type", "interact").put("iv", "i187").put("mode", true).put("holder", "npc").put("loot", lt)
+        return JSONObject().put("type", "interact").put("iv", "i188").put("mode", true).put("holder", "npc").put("loot", lt)
             .put("nav", JSONObject().put("on", true).put("cur", cur).put("n", 1)).put("_gt", gameNow(v))
             .put("pad", JSONObject().put("rows", JSONObject().put("isell", 16).put("iqty", 17).put("ipick", 13).put("iact", 14)))
     }
