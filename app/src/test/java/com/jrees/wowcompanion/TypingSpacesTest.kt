@@ -195,6 +195,86 @@ class TypingSpacesTest {
         assertEquals("sent twice: the player's word", "higuys ", text)
     }
 
+    // ---- fix/autocorrect-finger (the user, 2026-12-08, on test 1610: "it didnt work" - "higuys" typed by finger, Space, stayed "higuys")
+
+    @Test fun aCheckerThatCannotTellIsNoWord() {
+        // the device's checker answered "higuys" with neither LOOKS_LIKE_TYPO nor IN_THE_DICTIONARY (no dictionary for the language, still
+        // loading, a sentence checker's place-holder): 1610 read that as "a word" and left it; it is no word
+        val unsure = TypingWords.verdictOf(0, emptyList())
+        assertFalse(unsure.typo); assertFalse("not flagged is not known", unsure.known)
+        val known = TypingWords.verdictOf(android.view.textservice.SuggestionsInfo.RESULT_ATTR_IN_THE_DICTIONARY, emptyList())
+        assertTrue(known.known); assertFalse(known.typo)
+        val typo = TypingWords.verdictOf(android.view.textservice.SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO, listOf("hi guys"))
+        assertTrue(typo.typo); assertFalse(typo.known)
+        TypingWords.probe = { w -> if (w == "higuys") unsure else null }
+        val kb = board("higuys")
+        kb.press("PAD4")
+        assertEquals("hi guys ", text)
+        text = "higuys"; kb.open()
+        assertEquals("the strip offers it too", "hi guys", kb.strip().firstOrNull()?.text)
+        text = "ok higuys"; kb.open()
+        assertTrue("and Send", kb.finishWord())
+        assertEquals("ok hi guys", text)
+        // the list's fix too ("jsut": 1610 left it when the checker could not tell)
+        TypingWords.probe = { unsure }
+        text = "i jsut"; kb.open(); kb.press("PAD4")
+        assertEquals("i just ", text)
+        // a checker that KNOWS the word still keeps it ("carpet" is not "car pet")
+        TypingWords.probe = { w -> if (w == "higuys") known else null }
+        text = "higuys"; kb.open(); kb.press("PAD4")
+        assertEquals("higuys ", text)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    @Test fun anEmptyAnswerNeverStandsForTheRealOne() {
+        TypingWords.probe = null
+        val cls = TypingWords::class.java
+        val asking = cls.getDeclaredField("asking").apply { isAccessible = true }.get(TypingWords) as HashMap<Int, String>
+        val verdicts = cls.getDeclaredField("verdicts").apply { isAccessible = true }.get(TypingWords) as MutableMap<String, TypingWords.Verdict>
+        val took = cls.getDeclaredMethod("took", android.view.textservice.SuggestionsInfo::class.java).apply { isAccessible = true }
+        synchronized(TypingWords) { asking.clear(); verdicts.remove("higuys"); asking[41] = "higuys" }
+        try {
+            // a sentence checker's place-holder (no flags, no words, sequence 0): not taken for the only open question
+            took.invoke(TypingWords, android.view.textservice.SuggestionsInfo(0, arrayOf(), 0, 0))
+            assertNull(TypingWords.verdict("higuys"))
+            assertEquals("still open", "higuys", asking[41])
+            // the real answer, by its number
+            took.invoke(TypingWords, android.view.textservice.SuggestionsInfo(android.view.textservice.SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO,
+                arrayOf("hi guys"), 41, 41))
+            assertEquals(true, TypingWords.verdict("higuys")?.typo)
+        } finally { synchronized(TypingWords) { asking.clear(); verdicts.remove("higuys") } }
+    }
+
+    @Test fun wordsCountedBefore1610AreNoLongerKnown() {
+        // 1609 counted every sent word at once (typos too): "higuys" sent twice there was the player's word for good under 1610's rule
+        val cls = TypingWords::class.java
+        val cache = cls.getDeclaredField("learned").apply { isAccessible = true }
+        val p = app.getSharedPreferences(TypingWords.PREFS, android.content.Context.MODE_PRIVATE)
+        p.edit().putString(TypingWords.KEY, "higuys:3,raid:5").remove(TypingWords.KEY_V).commit()
+        cache.set(TypingWords, null)
+        assertTrue("none known", TypingWords.knownLearned(app).isEmpty())
+        assertEquals("still offered", setOf("higuys", "raid"), TypingWords.learnedWords(app).toSet())
+        assertEquals(TypingWords.LEARNED_V, p.getInt(TypingWords.KEY_V, 0))
+        val kb = board("higuys")
+        kb.press("PAD4")
+        assertEquals("hi guys ", text)
+        // once only: counted from here on as 1610 counts
+        TypingWords.learn(app, "raid")
+        cache.set(TypingWords, null)
+        assertEquals(setOf("raid"), TypingWords.knownLearned(app))
+    }
+
+    @Test fun theLogSaysWhyNeverTheWord() {
+        org.robolectric.shadows.ShadowLog.clear()
+        val kb = board("higuys")
+        kb.press("PAD4")
+        text = "raid"; kb.open(); kb.press("PAD4")
+        val lines = org.robolectric.shadows.ShadowLog.getLogsForTag(ChatKeyboard.TYPE_TAG).map { it.msg }
+        assertTrue(lines.toString(), lines.any { it == "autocorrect fired (6 -> 7 letters, a space)" })
+        assertTrue(lines.toString(), lines.any { it.startsWith("autocorrect skipped: a known word") })
+        assertTrue("never the words: $lines", lines.none { "higuys" in it || "raid" in it || "guys" in it })
+    }
+
     @Test fun theStripOffersTheSplitFirst() {
         val kb = board("higuys")
         val s = kb.strip()

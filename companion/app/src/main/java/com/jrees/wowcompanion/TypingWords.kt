@@ -35,8 +35,22 @@ object TypingWords {
     private var learned: LinkedHashMap<String, Int>? = null
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     @Synchronized fun learnedWords(c: Context): List<String> {
-        val m = learned ?: Typing.decode(runCatching { prefs(c).getString(KEY, null) }.getOrNull()).also { learned = it }
+        val m = learned ?: load(c).also { learned = it }
         return m.keys.toList()
+    }
+    /**
+     * the kept words from the app's preferences. ONCE (fix/autocorrect-finger): words counted before [LEARNED_V] (1609 counted every sent
+     * word, typos too, and 1610's first sends of an uncorrected "higuys" with them) go back to one send each, so none is KNOWN from
+     * those counts and a typo sent before is corrected again; they are still offered on the strip. Sent twice more, or kept, they are the
+     * player's again.
+     */
+    private fun load(c: Context): LinkedHashMap<String, Int> {
+        val p = runCatching { prefs(c) }.getOrNull() ?: return LinkedHashMap()
+        val m = Typing.decode(runCatching { p.getString(KEY, null) }.getOrNull())
+        if (runCatching { p.getInt(KEY_V, 0) }.getOrDefault(0) >= LEARNED_V) return m
+        val out = Typing.resetCounts(m)
+        runCatching { p.edit().putString(KEY, Typing.encode(out)).putInt(KEY_V, LEARNED_V).apply() }
+        return out
     }
     /**
      * the player's words that count as KNOWN (never corrected, never split; fix/autocorrect-spaces): sent twice or more, or kept against
@@ -66,13 +80,18 @@ object TypingWords {
         runCatching { prefs(c).edit().putString(KEY, Typing.encode(m)).apply() }
     }
     /** Reset settings (the player's words go too) */
-    @Synchronized fun forget(c: Context) { learned = LinkedHashMap(); runCatching { prefs(c).edit().remove(KEY).apply() } }
+    @Synchronized fun forget(c: Context) { learned = LinkedHashMap(); runCatching { prefs(c).edit().remove(KEY).putInt(KEY_V, LEARNED_V).apply() } }
 
     fun nameSet(): Set<String> = runCatching { names() }.getOrDefault(emptyList()).mapTo(HashSet()) { it.trim().lowercase() }
 
     // ---- Android's spell checker
-    /** its answer for a word: [typo] = it looks like a typo; [sugg] = its suggestions */
-    data class Verdict(val typo: Boolean, val sugg: List<String>)
+    /**
+     * its answer for a word: [typo] = it looks like a typo; [sugg] = its suggestions; [known] = it is IN ITS DICTIONARY (a real word: never
+     * split nor corrected). fix/autocorrect-finger: NOT a typo is not the same as a word. A checker that cannot tell (no dictionary for the
+     * language, still loading, a sentence checker's empty place-holder) answers with neither flag; 1610 took that as "a word" and so never
+     * split nor corrected anything on such a device ("higuys" stayed "higuys").
+     */
+    data class Verdict(val typo: Boolean, val sugg: List<String>, val known: Boolean = !typo)
     private val verdicts = object : LinkedHashMap<String, Verdict>(64, 0.75f, true) {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Verdict>?) = size > 400
     }
@@ -133,11 +152,21 @@ object TypingWords {
 
     /** one answer: the word it is for is the request's (its sequence number; one word a request) */
     @Synchronized private fun took(info: SuggestionsInfo) {
-        val attrs = info.suggestionsAttributes
-        val typo = attrs and SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO != 0 && attrs and SuggestionsInfo.RESULT_ATTR_IN_THE_DICTIONARY == 0
         val sugg = (0 until info.suggestionsCount.coerceAtLeast(0)).mapNotNull { info.getSuggestionAt(it) }
-        val word = asking.remove(answerFor(asking.keys, info.sequence, info.cookie) ?: return) ?: return
-        verdicts[word] = Verdict(typo, sugg)
+        val v = verdictOf(info.suggestionsAttributes, sugg)
+        // an answer that says nothing (no flag, no suggestion: a sentence checker's place-holder has sequence 0) is taken only by its own
+        // number, never as "the only open question" - it would stand for the real answer still on its way
+        val n = if (v.typo || v.known || sugg.isNotEmpty()) answerFor(asking.keys, info.sequence, info.cookie)
+                else listOf(info.sequence, info.cookie).firstOrNull { it in asking.keys }
+        val word = asking.remove(n ?: return) ?: return
+        verdicts[word] = v
+    }
+
+    /** the checker's flags as a verdict (fix/autocorrect-finger): [Verdict.known] only with IN_THE_DICTIONARY */
+    fun verdictOf(attrs: Int, sugg: List<String>): Verdict {
+        val known = attrs and SuggestionsInfo.RESULT_ATTR_IN_THE_DICTIONARY != 0
+        val typo = attrs and SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO != 0 && !known
+        return Verdict(typo, sugg, known)
     }
 
     /**
@@ -153,6 +182,9 @@ object TypingWords {
 
     const val PREFS = "typing"
     const val KEY = "learned"
+    /** the kept words' format: 2 = counted under KNOWN_AT (fix/autocorrect-finger: older counts reset once, [load]) */
+    const val KEY_V = "learnedV"
+    const val LEARNED_V = 2
     const val SUGGESTIONS = 3
     const val MAX_SEEN = 600
     const val WAIT_MS = 2000L
