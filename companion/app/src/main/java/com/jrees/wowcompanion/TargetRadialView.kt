@@ -28,8 +28,10 @@ import org.json.JSONObject
  *  - Party mode's MEMBER menu (the PartyPad's Y, a long press on a cell): [Input.KEYS]: the PartyPad's own presses come in by [key] (a
  *    hold of ours would end Party mode); a finger works too.
  *
- * INPUT: either stick (every opener; KEYS reads only the sticks itself) or the D-pad (Left / Right round the ring, Up the top, Down the bottom) aims; A picks; B goes back a
+ * INPUT: either stick (READ / KEYS; KEYS reads only the sticks itself) or the D-pad (Left / Right round the ring, Up the top, Down the bottom) aims; A picks; B goes back a
  * wheel, and from the first closes; Y or the hub closes. MORE and a SUB-MENU open the next wheel ([TargetRadial.Page]).
+ * The TARGET wheel (HOLD) aims with the RIGHT stick and the D-pad only: its left stick walks the character (the user, 2026-12-07: "I need
+ * to be able to move still"; Radial r32 passes it on to the game), so it never moves the pointer nor keeps the hold ([TargetRadial.reads]).
  *
  * THE PET'S AUTOCAST (Quests q62; the user, 2026-11-16: "hunters need to be able to visually see when their pets abilities are active
  * like growl, and a way to turn it off from those radials"): on the pet's wheel (Party mode's pet slot, the target wheel on your pet) an
@@ -80,6 +82,8 @@ class TargetRadialView(
     private var held = 0
     private var seeded = false
     private var aimStick = -1
+    /** the left stick aims (not on the target wheel: there it walks the character) */
+    private var leftAims = true
     private val mag = DoubleArray(2)
     private var line: String? = null
     private var lineAt = 0L
@@ -186,6 +190,7 @@ class TargetRadialView(
         reader?.stop(); reader = null
         // KEYS (Party mode): the sticks too, the presses only by [key] (TargetRadial.reads)
         val rd = TargetRadial.reads(input)
+        leftAims = rd.leftAims
         if (rd.sticks) reader = PadInput(
             onPad = { _, _, _, _ -> },
             onStatus = { ok, m -> if (!ok) Log.i(TAG, "context radial: controller reader: $m") },
@@ -258,7 +263,8 @@ class TargetRadialView(
 
     private var stickWait = false
     private val stickBack = Runnable { if (stickWait) { stickWait = false; free(0); reader?.stop(); reader = null } }
-    private fun stickNeutral() = mag[0] < RadialModel.NEUTRAL && mag[1] < RadialModel.NEUTRAL
+    // a left stick that walks (the target wheel) never keeps the hold: the free waits for an aiming stick only
+    private fun stickNeutral() = (!leftAims || mag[0] < RadialModel.NEUTRAL) && mag[1] < RadialModel.NEUTRAL
     private fun stickLater() {
         if (stickNeutral()) { free(0); reader?.stop(); reader = null; return }
         stickWait = true
@@ -338,6 +344,7 @@ class TargetRadialView(
     }
 
     private fun vector(st: Int, x: Double, y: Double) {
+        if (st == 0 && !leftAims) return                       // the target wheel's left stick walks the character
         val m = kotlin.math.hypot(x, y)
         if (aimStick != st) { if (m < RadialModel.DEAD_IN) return; aimStick = st }
         if (m < RadialModel.DEAD_OUT) { aimStick = -1; return }

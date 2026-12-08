@@ -19,7 +19,7 @@ local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function" then return end
 local S, SN, CALL = WC.S, WC.SN, WC.CALL
 
-local RV = "r31"                -- bump on every change; r31 THE PAUSE WHEEL'S GAME WINDOWS (feat/wheel-game-windows; the owner's ruling 2026-12-02, issue 651: Collections, Clock and Minimap Settings open the game's own windows): the "radial" row has 4 more secure cells after the 24 items (CELLS + 0 / 1 = a click on CollectionsMicroButton / TimeManagerClockButton, + 2 / 3 = a click on their windows' own close buttons; set out of combat, no action while the window shows), the row is built even with no item, and the `gwin` document (below at "r31") says the cells, what the game has and shows, and the minimap tracking button's box (the app presses it as a finger: a menu button opens on the press); the pause row's column 11 "wininfo" (pr4) asks for it fresh; no CVar, binding, macro or Blizzard toggle; r30 THE CHOSEN ICON ON THE BUTTON (spell radials q10, below at "q10 THE CHOSEN ICON"; r29's last-cast pick dropped); r29 THE PICKED SPELL ON THE BUTTON (spell radials q9); r28 THE PET'S HAPPINESS ON HOME (feat/extras-polish; the user, 2026-11-23: "we should add pet happiness to this and remove it from the top screen HUD"): the itemcd doc carries pet = { h } (GetPetHappiness: 1 unhappy, 2 content, 3 happy - a plain read, nothing written) while a pet with happiness is out, re-sent change-only on UNIT_HAPPINESS / UNIT_PET / PET_UI_UPDATE; the HUD's face is gone (Trail prd22); r27 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() put the radial pins and the spell radials under "Name-?"): both whoKey()s are Safety k6's WC.charKey(), nil until the realm is known (SRV q8); r26 RESET TO DEFAULTS (the user, 2026-11-19): the pause row's columns 20-27 are PadMap m175's WC.dsfReset (pr3); nothing else changed; r25 PET RECALL ONLY (the user, 2026-11-18: "I like the pet recall but I think we need to remove the pet smart attack, its obnoxious"): r24's Smart pet casts on the spell radials are gone (sradial q7 = q5's cells: a harmful spell is the plain spell cell again, no /petattack text, no WC.spResync); r23 THE 11-16 TEST BUILD MERGE: fix/party-radials and feat/class-wheel-sticks both tagged r22, both kept (r22p = the party wheels, r22c = the class wheels); r22c CLASS WHEELS AIM WITH BOTH STICKS (feat/class-wheel-sticks; the user 2026-11-16: "one other thing to note on this would be its awkward only working from the right stick. I think that either stick should work those wheels.", pick: "Both sticks aim, no walking"): while the class wheel's guest "pad:class" holds, the stick catch keeps BOTH sticks, Left / Movement too, as the item / spell / pause wheels do -- this REPLACES r15's class-only pass ("On the class radial only the right control stick should be locked"); r22p THE PARTY WHEELS (the user, 2026-11-16: "the control sticks arent working on the party inspect radials, they are still walking and looking around"): the stick catch also shows while a Party mode wheel is open (the party pad's wc-pmenu, read only; or MENU HOLD clicked, until MENU DONE), both sticks kept, at most 60 s; r21 PET SPELLS (#234, the user: "build it"): the spell radials' cells cast a PET spell by its NAME (q5); r20a (review of feat/item-cooldowns; the user 2026-11-13: "honour enable=0 (held potion: dim, no number)", "Persist the hearthstone end time per name-realm"): held only with a length (the game's duration > 0 and enable 0; an item with no cooldown never dims), the itemcd doc says whose it is (`who`, name-realm: the app never keeps one character's Hearthstone under another's name); r20: ITEM COOLDOWNS (feat/item-cooldowns; the user's picks 2026-11-13: "cooldowns on radial slices AND bag slots: dark pie sweep + seconds"; "LEARNED LENGTHS in the style of the existing facecd"; "Counts only on stackable consumables/reagents/ammo/items with charges"): the `itemcd` document (event-driven only, change-only, never collect / pad.retain / buildCells), BAG_UPDATE_COOLDOWN off the radial's rebuild list, the radial doc's items / pins carry `st` (stackable) and no `cd`; r19: SEVERAL SPELL RADIALS back (feat/multi-radial-v2): q3 = 1.0.18's q2 (6 radials x 8, 40 shared cells, the radial buttons 2..6 armed) with r17e's guard (the row rebuilt only on a change) and NO cooldown sweep (r18 / q1b: one sradialcd per cast); r18: the spell radial (q1b) has NO cooldown sweep (no SPELL_UPDATE_COOLDOWN): its cooldowns come once per cast (sradialcd); r17 (1.0.18, reverted): the spell radials (q2); r16: the gamemenu row widened to 40, cols 6-39 Smart buffs' (PadMap m62)
+local RV = "r32"                -- bump on every change; r32 THE TARGET WHEEL WALKS (fix/player-menu-move; the user, 2026-12-07: "I need to be able to move still"): while the guest "radial" hold is the app's TARGET wheel's (a bare Y on a target, its read src "radial" less than 4 s before the hold), the stick catch passes the LEFT stick (Left / Movement) on to the game and keeps the right one (catch.mode "walk"); the item / spell / pause / class / party wheels unchanged; no CVar, binding or macro; r31 THE PAUSE WHEEL'S GAME WINDOWS (feat/wheel-game-windows; the owner's ruling 2026-12-02, issue 651: Collections, Clock and Minimap Settings open the game's own windows): the "radial" row has 4 more secure cells after the 24 items (CELLS + 0 / 1 = a click on CollectionsMicroButton / TimeManagerClockButton, + 2 / 3 = a click on their windows' own close buttons; set out of combat, no action while the window shows), the row is built even with no item, and the `gwin` document (below at "r31") says the cells, what the game has and shows, and the minimap tracking button's box (the app presses it as a finger: a menu button opens on the press); the pause row's column 11 "wininfo" (pr4) asks for it fresh; no CVar, binding, macro or Blizzard toggle; r30 THE CHOSEN ICON ON THE BUTTON (spell radials q10, below at "q10 THE CHOSEN ICON"; r29's last-cast pick dropped); r29 THE PICKED SPELL ON THE BUTTON (spell radials q9); r28 THE PET'S HAPPINESS ON HOME (feat/extras-polish; the user, 2026-11-23: "we should add pet happiness to this and remove it from the top screen HUD"): the itemcd doc carries pet = { h } (GetPetHappiness: 1 unhappy, 2 content, 3 happy - a plain read, nothing written) while a pet with happiness is out, re-sent change-only on UNIT_HAPPINESS / UNIT_PET / PET_UI_UPDATE; the HUD's face is gone (Trail prd22); r27 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() put the radial pins and the spell radials under "Name-?"): both whoKey()s are Safety k6's WC.charKey(), nil until the realm is known (SRV q8); r26 RESET TO DEFAULTS (the user, 2026-11-19): the pause row's columns 20-27 are PadMap m175's WC.dsfReset (pr3); nothing else changed; r25 PET RECALL ONLY (the user, 2026-11-18: "I like the pet recall but I think we need to remove the pet smart attack, its obnoxious"): r24's Smart pet casts on the spell radials are gone (sradial q7 = q5's cells: a harmful spell is the plain spell cell again, no /petattack text, no WC.spResync); r23 THE 11-16 TEST BUILD MERGE: fix/party-radials and feat/class-wheel-sticks both tagged r22, both kept (r22p = the party wheels, r22c = the class wheels); r22c CLASS WHEELS AIM WITH BOTH STICKS (feat/class-wheel-sticks; the user 2026-11-16: "one other thing to note on this would be its awkward only working from the right stick. I think that either stick should work those wheels.", pick: "Both sticks aim, no walking"): while the class wheel's guest "pad:class" holds, the stick catch keeps BOTH sticks, Left / Movement too, as the item / spell / pause wheels do -- this REPLACES r15's class-only pass ("On the class radial only the right control stick should be locked"); r22p THE PARTY WHEELS (the user, 2026-11-16: "the control sticks arent working on the party inspect radials, they are still walking and looking around"): the stick catch also shows while a Party mode wheel is open (the party pad's wc-pmenu, read only; or MENU HOLD clicked, until MENU DONE), both sticks kept, at most 60 s; r21 PET SPELLS (#234, the user: "build it"): the spell radials' cells cast a PET spell by its NAME (q5); r20a (review of feat/item-cooldowns; the user 2026-11-13: "honour enable=0 (held potion: dim, no number)", "Persist the hearthstone end time per name-realm"): held only with a length (the game's duration > 0 and enable 0; an item with no cooldown never dims), the itemcd doc says whose it is (`who`, name-realm: the app never keeps one character's Hearthstone under another's name); r20: ITEM COOLDOWNS (feat/item-cooldowns; the user's picks 2026-11-13: "cooldowns on radial slices AND bag slots: dark pie sweep + seconds"; "LEARNED LENGTHS in the style of the existing facecd"; "Counts only on stackable consumables/reagents/ammo/items with charges"): the `itemcd` document (event-driven only, change-only, never collect / pad.retain / buildCells), BAG_UPDATE_COOLDOWN off the radial's rebuild list, the radial doc's items / pins carry `st` (stackable) and no `cd`; r19: SEVERAL SPELL RADIALS back (feat/multi-radial-v2): q3 = 1.0.18's q2 (6 radials x 8, 40 shared cells, the radial buttons 2..6 armed) with r17e's guard (the row rebuilt only on a change) and NO cooldown sweep (r18 / q1b: one sradialcd per cast); r18: the spell radial (q1b) has NO cooldown sweep (no SPELL_UPDATE_COOLDOWN): its cooldowns come once per cast (sradialcd); r17 (1.0.18, reverted): the spell radials (q2); r16: the gamemenu row widened to 40, cols 6-39 Smart buffs' (PadMap m62)
 local ROW, CELLS = "radial", 24 -- the secure pad row: 24 cells = 3 pages of 8
 local PLAYER_BAGS = { 0, 1, 2, 3, 4 }
 local QUARANTINE = 30           -- seconds a freed column stays unused (as the pad's own columns)
@@ -786,12 +786,31 @@ catch.n, catch.pass, catch.mode = 0, 0, nil
 -- r15 (the user: "On the class radial only the right control stick should be locked") passed Left / Movement on for the CLASS wheel.
 -- r22 REPLACES it (the user 2026-11-16: "I think that either stick should work those wheels.", pick: "Both sticks aim, no walking"): the
 -- class wheel aims with either stick (the app reads both), so it keeps both, as the item / spell / pause wheels do: the character does
--- not walk while a class wheel is open. catch.mode still says "class" (the radialstick doc); `pass` stays 0
+-- not walk while a class wheel is open. catch.mode still says "class" (the radialstick doc); `pass` stays 0 for it
+-- r32 THE TARGET WHEEL WALKS (fix/player-menu-move; the user, 2026-12-07: "when opening another players interact menu sometimes they
+-- move out of range and I cant follow them because my left stick is stopped when its open, I need to be able to move still"): the app's
+-- TARGET wheel (a bare Y on a target: PadMap's OV.tg.read -> WC.pmenu.read("target", "radial")) holds the same guest "radial" as the
+-- item / spell / pause wheels, so this catch kept both sticks and the character could not follow. While the "radial" hold is the
+-- target wheel's, catch.mode is "walk": the LEFT stick (Left / Movement) goes on to the game (the character walks, r15's pattern,
+-- counted in `pass`) and the right one stays kept (the camera; the app aims that wheel with the right stick and the D-pad only). The
+-- hold is the target wheel's when that read came less than TARGET_S before it (catch.tAt, by a post-hook on WC.pmenu.read: a re-read
+-- after a run, src "party" and the portrait's read never count); any other wheel's button (the arm hooks) ends it at once, and it ends
+-- when the guest stops holding. Show / Hide and a hook on our own table only: no CVar, binding or macro, nothing of the game's written.
+catch.TARGET_S, catch.tAt, catch.walk = 4, nil, nil
 catch:SetScript("OnGamePadStick", function(_, stick, x, y, len)
     catch.lastStick = stick
+    if catch.mode == "walk" and (stick == "Left" or stick == "Movement") then catch.pass = catch.pass + 1 return true end
     catch.n = catch.n + 1
     return false
 end)
+-- r32: the target wheel's read stamps catch.tAt (WC.pmenu lives in WowCompanionQuests: hooked once it exists)
+catch.hookRead = function()
+    local P = WC.pmenu
+    if catch.readHooked or type(P) ~= "table" or type(P.read) ~= "function" or type(hooksecurefunc) ~= "function" then return end
+    catch.readHooked = pcall(hooksecurefunc, P, "read", function(_, src, again)
+        if src == "radial" and not again then catch.tAt = GetTime() end
+    end) and true or false
+end
 local function enableSticks()
     if stickOn or inCombat() then return stickOn end
     local ok = pcall(function() catch:EnableGamePadStick(true) end)
@@ -840,13 +859,17 @@ local function hookHub()
     for _, n in ipairs(EXTRA_ARM) do
         local sb = not extraHooked[n] and _G[n]
         if type(sb) == "table" and type(sb.HookScript) == "function" then
-            extraHooked[n] = pcall(function() sb:HookScript("OnClick", function() armedAt = GetTime(); pcall(stickSync) end) end)
+            extraHooked[n] = pcall(function() sb:HookScript("OnClick", function()
+                armedAt = GetTime(); catch.tAt = nil; catch.walk = false; pcall(stickSync)     -- r32: another wheel: no walking
+            end) end)
         end
     end
     if hubHooked then return true end
     local b = _G.WowCompanionPadRadial
     if type(b) ~= "table" or type(b.HookScript) ~= "function" then return false end
-    hubHooked = pcall(function() b:HookScript("OnClick", function() armedAt = GetTime(); pcall(stickSync) end) end)
+    hubHooked = pcall(function() b:HookScript("OnClick", function()
+        armedAt = GetTime(); catch.tAt = nil; catch.walk = false; pcall(stickSync)             -- r32: the item wheel: no walking
+    end) end)
     return hubHooked
 end
 local function holderNow()
@@ -858,7 +881,13 @@ end
 stickSync = function()
     if not stickOn then enableSticks() end
     if not hubHooked or not allHooked() then hookHub() end
+    if not catch.readHooked then catch.hookRead() end
     local holder = holderNow()
+    -- r32: the "radial" hold is the target wheel's (its read came less than TARGET_S ago), another wheel's, or nobody's
+    if holder ~= GUEST_HOLDER then catch.walk = nil
+    elseif catch.tAt and GetTime() - catch.tAt < catch.TARGET_S then catch.walk = true
+    elseif catch.walk == nil then catch.walk = false end
+    if holder == GUEST_HOLDER then catch.tAt = nil end
     if holder == GUEST_HOLDER then armedAt = nil end              -- the hold has come: the arm has done its job
     local armed = armedAt ~= nil and holder == nil and (GetTime() - armedAt) < ARM_S
     -- r13 (b-class-takeover, Quests q44): the app's CLASS wheel's guest holds the camera still the same way while it aims
@@ -869,7 +898,7 @@ stickSync = function()
     if partyHeldAt and now - partyHeldAt >= PARTY_MAX then partyHeldAt = nil end
     local party = (pmenuSince ~= nil and now - pmenuSince < PARTY_MAX) or partyHeldAt ~= nil
     local want = (wheel or party) and stickOn
-    catch.mode = holder == "pad:class" and "class" or nil
+    catch.mode = holder == "pad:class" and "class" or (holder == GUEST_HOLDER and catch.walk and not party and "walk") or nil
     local realWheel = (want and wheel) and true or false
     if realWheel and not wheelSent then
         -- r6 (the user, b65: "A sometimes doesn't use it" -- MEASURED: after an app restart every wheel had 0 items, because this doc is
