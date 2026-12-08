@@ -26,6 +26,7 @@ object DocMemory {
         "talentsel", "padmap", "castbar", "dmeter",
         "coll",                                                       // feat/collections-room: the Collections room's lists (each part replaces its own)
         "wingsplan",                                                  // feat/app-wings: the add-on's solved spots for the top Wings (the last one wins)
+        "dungeon", "qdbdq",                                           // feat/dungeon-atlas: where the player is + the run's kills; QuestieDB's dungeon quests
         "legacy", "legacysel",                                        // feat/legacy-room (the 1610 merge): the Legacy page's state, as "talents" / "talentsel"
     )
 

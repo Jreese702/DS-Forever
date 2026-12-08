@@ -326,7 +326,7 @@ check(L.eval('C_QuestLog.SetSelectedQuest ~= nil') and int(L.eval('SELECTS')) ==
 
 check(int(L.eval('SELECTS')) == 0 and int(L.eval('USES')) == 0, "nothing selected, nothing used", (L.eval('SELECTS'), L.eval('USES')))
 src = open(QUESTS, encoding='utf-8').read()
-check('local QV = "q81"' in src and "Does that mean there's no quest active for it?" in src and "q77 THE BAG ITEM'S QUESTS" in src and "q76 THE PLAYER'S OWN PICK IS TOLD" in src,
+check('local QV = "q82"' in src and "Does that mean there's no quest active for it?" in src and "q77 THE BAG ITEM'S QUESTS" in src and "q76 THE PLAYER'S OWN PICK IS TOLD" in src,
       "Quests.lua says q79 (quoting the user), q77's note kept")
 part = src[src.index("-- q77 THE BAG ITEM'S QUESTS"):src.index("WC.questieReset = function()")]
 for bad in ("SetCVar", "SetBinding", "CreateMacro", "EditMacro", "SelectQuestLogEntry", "UseQuestLogSpecialItem", "GetScreen"):

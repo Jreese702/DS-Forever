@@ -4712,3 +4712,91 @@ function WC.grpRead()
     end
     return out, #out
 end
+
+-- ---------------------------------------------------------------- THE DUNGEON ATLAS (feat/dungeon-atlas, dg1; the user, 2026-12-07: "build our own
+-- dungeon atlas ... and then making our own interface for it"; their picks: a Dungeons mode in the Map room that opens on its own
+-- when the player enters a dungeon, the game's own Encounter Journal if it works, else our own table)
+-- THE DUNGEON DOCUMENT {"type":"dungeon","v":"dg1"}: where the player is, from plain API values only, sent when it changes:
+--   inst 0 / 1 (IsInInstance), it (its kind: "party", "raid", ...), id (GetInstanceInfo's instance map id), dn (its name), zone / sub
+--   (GetZoneText / GetSubZoneText: the app's own table turns the subzone into the dungeon's floor or wing), k = this run's kills
+--   [{e = encounter id, n = name}] from the game's own events (ENCOUNTER_END with success, BOSS_KILL; one kill however many fire),
+--   kn = the kills counter, ev = what sent it ("enter", "zone", "kill", "leave").
+-- A run's kills are kept in memory only (a reload or a new character forgets them: nothing saved) and start over when the player
+-- enters ANOTHER dungeon (a different instance map); leaving and coming back to the same one keeps them (a wipe's run back).
+-- Never the minimap or the screen, no position (the game gives none inside), nothing set, no CVar / binding / macro, no cell.
+-- (the 1613 rework: the Encounter Journal probe the branch had is not carried: its fourth-page code went to the tooltip's stick hold,
+-- Book b107, while the atlas was out)
+WC.dungeonInit = function()
+    local D = { V = "dg1", kills = {}, kn = 0, id = nil, last = nil, seen = {} }
+    WC.dungeon = D
+    -- the atlas's dungeon areas (and QuestieDB's ids for them) -> the instance map id: Quests' q77 groups QuestieDB's quests by them
+    -- (tools/test_dungeon_atlas_data.py keeps this equal to companion/app/src/main/assets/dungeons/dungeons.json)
+    D.AREAS = { [2437] = 389, [718] = 43, [1581] = 36, [10029] = 36, [209] = 33, [10014] = 33, [10015] = 33, [10016] = 33,
+                [10017] = 33, [10018] = 33, [10019] = 33, [719] = 48, [10020] = 48, [10021] = 48, [717] = 34, [721] = 90,
+                [133] = 90, [10030] = 90, [10031] = 90, [10032] = 90, [491] = 47, [1717] = 47, [796] = 189, [6109] = 189,
+                [6386] = 189, [10008] = 189, [10009] = 189, [10010] = 189, [722] = 129, [1337] = 70, [1517] = 70, [10033] = 70,
+                [1176] = 209, [978] = 209, [2100] = 349, [10000] = 349, [1417] = 109, [1477] = 109, [17803] = 230, [1584] = 230,
+                [1585] = 230, [17804] = 229, [1583] = 229, [10003] = 229, [10004] = 229, [10005] = 229, [10006] = 229,
+                [10007] = 229, [2557] = 429, [10023] = 429, [10024] = 429, [10025] = 429, [10026] = 429, [10027] = 429,
+                [2057] = 289, [10011] = 289, [10012] = 289, [10013] = 289, [2017] = 329, [15475] = 2784, [15540] = 2784,
+                [15828] = 2807, [16074] = 2875, [16544] = 2959, [16560] = 2959, [16558] = 2959, [16559] = 2959, [16611] = 2999,
+                [16732] = 2998, [16919] = 3065, [16362] = 2806, [17191] = 3109, [15938] = 2817, [16295] = 2902, [16394] = 2921 }
+    local function plainS(fn) local v = S(fn); return WC.plainStr(v) end
+    function D.read()
+        local okN, inInst, kind = CALL(IsInInstance)
+        local out = { type = "dungeon", v = D.V, inst = (okN and inInst) and 1 or 0 }
+        if okN and type(kind) == "string" and WC.isPlain(kind) then out.it = kind end
+        local okG, name, itype, _, _, _, _, _, imap = CALL(GetInstanceInfo)
+        if okG then
+            if type(imap) == "number" and WC.isPlain(imap) then out.id = imap end
+            if type(name) == "string" and WC.isPlain(name) then out.dn = name end
+            if not out.it and type(itype) == "string" and WC.isPlain(itype) then out.it = itype end
+        end
+        out.zone = plainS(GetZoneText)
+        out.sub = plainS(GetSubZoneText)
+        return out
+    end
+    function D.send(ev)
+        local d = D.read()
+        if d.inst == 1 and d.id and d.id ~= D.id then
+            if D.id ~= nil then D.kills = {}; D.seen = {} end     -- another dungeon: a new run
+            D.id = d.id
+        end
+        d.k = D.kills
+        d.kn = D.kn
+        local key = table.concat({ d.inst, tostring(d.id), tostring(d.sub), tostring(d.zone), D.kn }, "|")
+        if key == D.last and ev ~= "kill" then return false end
+        D.last = key
+        d.ev = ev
+        pcall(function() WC.send(WC.encode(d)); WC.push() end)
+        return true
+    end
+    function D.kill(eid, ename)
+        if type(eid) == "number" and not WC.isPlain(eid) then eid = nil end
+        if type(ename) == "string" and not WC.isPlain(ename) then ename = nil end
+        if type(eid) ~= "number" and type(ename) ~= "string" then return false end
+        local key = type(eid) == "number" and ("e" .. eid) or ("n" .. ename)
+        if D.seen[key] then return false end                    -- BOSS_KILL and ENCOUNTER_END both fire for one kill
+        D.seen[key] = true
+        if type(eid) == "number" and type(ename) == "string" then D.seen["n" .. ename] = true end
+        if #D.kills >= 40 then return false end
+        D.kills[#D.kills + 1] = { e = type(eid) == "number" and eid or nil, n = type(ename) == "string" and ename or nil }
+        D.kn = D.kn + 1
+        return D.send("kill")
+    end
+    local f = CreateFrame("Frame")
+    for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "ENCOUNTER_END", "BOSS_KILL" }) do
+        pcall(f.RegisterEvent, f, e)
+    end
+    f:SetScript("OnEvent", function(_, e, a1, a2, _, _, a5)
+        if e == "ENCOUNTER_END" then
+            if a5 == 1 or a5 == true then D.kill(a1, a2) end
+        elseif e == "BOSS_KILL" then
+            D.kill(a1, a2)
+        else
+            local okN, inInst = CALL(IsInInstance)
+            D.send((okN and inInst) and (e == "PLAYER_ENTERING_WORLD" and "enter" or "zone") or "leave")
+        end
+    end)
+end
+WC.dungeonInit()

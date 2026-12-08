@@ -44,6 +44,8 @@ class IndoorDungeonsLastTest {
         override fun now() = t
         override fun sleep(ms: Long) { t += ms }
         override fun wakeLock() = lock
+        var focus: Int? = null
+        override fun focusMap() = focus
     }
 
     private val build = "0123456789abcdef0123456789abcdef"
@@ -70,9 +72,26 @@ class IndoorDungeonsLastTest {
         run(Files.createTempDirectory("dng2").toFile(), g1, Sig(IndoorBakeQueue.Position(0, 2005.0, 5.0)))
         assertEquals("w_far", g1.made.first())
         assertEquals(WORLD.toSet(), g1.made.take(WORLD.size).toSet())
-        // a position inside a dungeon (its own map id): still the world first
+    }
+
+    @Test fun theDungeonThePlayerIsInJumpsTheQueue() {
+        // the user's pick 2026-12-07 ("current dungeon first"): a position inside a dungeon (its own map id) builds THAT dungeon first,
+        // nearest first; the world comes next (it replaces the 11-23 "after everything else" rule for that one dungeon only)
+        val g = Gen()
+        run(Files.createTempDirectory("dng3").toFile(), g, Sig(IndoorBakeQueue.Position(36, 5.0, 5.0)))
+        assertEquals(DUNGEON, g.made.take(DUNGEON.size))
+        assertEquals(WORLD.toSet(), g.made.drop(DUNGEON.size).take(WORLD.size).toSet())
+    }
+
+    @Test fun theDungeonTheAtlasShowsJumpsTheQueueToo() {
+        // the player in the world (by w_far), the atlas on map 36's page: its buildings first, then the world nearest first
+        val g = Gen()
+        run(Files.createTempDirectory("dng4").toFile(), g, Sig(IndoorBakeQueue.Position(0, 2005.0, 5.0)).apply { focus = 36 })
+        assertEquals(DUNGEON.toSet(), g.made.take(DUNGEON.size).toSet())
+        assertEquals("w_far", g.made[DUNGEON.size])
+        // a focus on a map that is no dungeon of the list (or none): nothing jumps, the dungeons stay last
         val g2 = Gen()
-        run(Files.createTempDirectory("dng3").toFile(), g2, Sig(IndoorBakeQueue.Position(36, 5.0, 5.0)))
+        run(Files.createTempDirectory("dng5").toFile(), g2, Sig(IndoorBakeQueue.Position(0, 2005.0, 5.0)).apply { focus = 0 })
         assertEquals(WORLD.toSet(), g2.made.take(WORLD.size).toSet())
     }
 
