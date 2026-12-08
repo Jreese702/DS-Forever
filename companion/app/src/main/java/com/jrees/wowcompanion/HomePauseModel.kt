@@ -15,7 +15,7 @@ package com.jrees.wowcompanion
  */
 object HomePauseModel {
     /** what a pick does: one of our rooms, a game action through the tap pad, Home's own buff list, one of the GAME'S OWN windows
-     *  ([GameWindows]: Collections, Clock, Minimap Settings), or nothing yet */
+     *  ([GameWindows]: Collections, Clock, Minimap Settings, Shop), or nothing yet */
     enum class Kind { ROOM, GAME, HOME, WINDOW, LATER }
 
     /**
@@ -105,7 +105,8 @@ object HomePauseModel {
         kitOrder(listOf(
             room("lfd", "Group Finder", "GROUPFINDER"),
             later("legacy", "Legacy"),
-            later("store", "Shop"),
+            // feat/shop-slice (the user, 2026-12-08: "make the shop button link to the shop menu on the top screen"): the game's own Shop
+            window(GameWindows.STORE, "Shop"),
             room("guild", "Communities", "SOCIAL", tab = "guild"),
             room("social", "Social", "SOCIAL", tab = "friends"),
             Slice("buffs", "View Buffs", Kind.HOME),

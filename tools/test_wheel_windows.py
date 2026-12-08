@@ -6,13 +6,15 @@ under tools/wowstub.py's strict game, Lua 5.1 as the game's.
     python -B tools/test_wheel_windows.py
 
 Proves: (0) the tags (Radial r31 / pause row pr4, PadTabCtl p67, Book b96) and the app's constants agree with the add-on's (the "radial"
-row's columns 24-27, the pause row's "wininfo" 11, the sixth tab's fourth-page code 34); (1) the "radial" secure row has 28 cells with
+row's columns 24-29, the pause row's "wininfo" 11, the sixth tab's fourth-page code 34); (1) the "radial" secure row has 30 cells with
 NO item in the bags (the windows need it) and the `gwin` document says the cells, what the game has, the tracking button's box;
 (2) a tap on the Collections cell is a secure CLICK on CollectionsMicroButton (the journal loads and shows), the open cell is disarmed
 while it shows, the close cell clicks the journal's own close button; the Clock the same with TimeManagerClockButton; (3) the pause
 row's column 11 answers a fresh `gwin` ("info") and no pauseack; (4) a fight: nothing is set or armed (no blocked call), the Clock's
 cell still clicks (the game's own button), the doc says fight; (5) leave no trace: no SetBinding / macro / CVar / Blizzard toggle
-spied, no ADDON_ACTION_BLOCKED; (6) the chooser's Mounts tab: CTABS has it fourth, its rows are the character's mounts (kind mount,
+spied, no ADDON_ACTION_BLOCKED; (5b) r33 the Shop (feat/shop-slice): cells 28 / 29 are secure clicks on StoreMicroButton (open while
+closed, close while it shows), the doc's has / shown / off / offt for "store" follow the game's button, kiosk and shop state, no
+ToggleStoreUI / StoreFrame_SetShown from add-on code, nothing blocked in a fight; (6) the chooser's Mounts tab: CTABS has it fourth, its rows are the character's mounts (kind mount,
 key m:<id>), Extra lost its Mounts category, a pick puts the mount on the button the same way Extra did, touchChooserTab(6) is Macros
 and code 34 reaches it. Needs lupa. Exit code 1 on any failure."""
 import os
@@ -43,6 +45,10 @@ def check(ok, name, got=''):
 
 def kt(name):
     return open(os.path.join(KT, name), encoding="utf-8").read()
+
+
+def gw_kt():
+    return kt("GameWindows.kt")
 
 
 # the game's own buttons: the micro button loads the journal on its first click (Blizzard_Collections is load-on-demand), each toggles
@@ -94,7 +100,9 @@ def cell(L, col):
 
 # ---------------------------------------------------------------- (0) the tags and the constants
 rad, ptc, book = SRC["radial"], SRC["padtabctl"], SRC["book"]
-check(int(re.search(r'local RV = "r(\d+)"', rad).group(1)) >= 31, "Radial says r31 or later (the game windows)")
+check(int(re.search(r'local RV = "r(\d+)"', rad).group(1)) >= 33, "Radial says r33 or later (the game windows, the Shop)")
+check('GW = { V = "w2", N = 6' in rad and 'store = CELLS + 4' in rad and 'store = CELLS + 5' in rad, "gwin w2: the Shop's cells 28 / 29")
+check('const val STORE = "store"' in gw_kt() and 'SHOP_SINCE = 2' in gw_kt(), "the app knows the Shop key and that w2 brings it")
 check('local PRV = "pr4"' in rad and '[11] = "wininfo"' in rad, "the pause row says pr4, column 11 = wininfo")
 check(int(re.search(r'local CV = "p(\d+)"', ptc).group(1)) >= 67, "PadTabCtl says p67 or later (the Mounts tab)")
 check(int(re.search(r'local BV = "b(\d+)"', book).group(1)) >= 95, "Book says b96 or later (the sixth tab's code 34)")
@@ -108,17 +116,20 @@ check('val MERGED_TABS = listOf("spells", "general", "extra", "macros")' in ct
 check('val CATS = listOf("cmd", "ds", "bind", "item")' in ct and 'CATS = { "cmd", "ds", "bind", "item" }' in ptc,
       "Extra's categories: the same four (no Mounts) on both sides")
 code = "\n".join(l.split("--", 1)[0] for l in rad.splitlines())
-for bad in ("SetBinding", "SetCVar", "CreateMacro", "ToggleCollectionsJournal", "TimeManager_Toggle", "OpenMenu", "ShowUIPanel"):
+for bad in ("SetBinding", "SetCVar", "CreateMacro", "ToggleCollectionsJournal", "TimeManager_Toggle", "OpenMenu", "ShowUIPanel",
+            "ToggleStoreUI", "StoreFrame_SetShown", "SetShown(", "SetButtonState", "SetPushed", "hooksecurefunc(StoreMicroButton"):
     check(bad not in code, "Radial.lua's code calls no %s (comments may name it)" % bad)
 
 # ---------------------------------------------------------------- (1) the row with no item, the document
 L = world()
 n = L.eval('WowCompanion.pad.rows.radial and WowCompanion.pad.rows.radial.n')
-check(n == 28, "the radial row exists with no item in the bags: 24 item cells + 4 window cells", n)
+check(n == 30, "the radial row exists with no item in the bags: 24 item cells + 6 window cells (r33: the Shop's two)", n)
 ds = gwin(L)
 check(ds, "a gwin document is sent at login", len(ds))
 d = ds[-1] if ds else {}
-check(d.get('row') == 'radial' and d.get('cols') == {'collections': 24, 'time': 25}, "it names the row and the open cells", d)
+check(d.get('row') == 'radial' and d.get('cols') == {'collections': 24, 'time': 25, 'store': 28}, "it names the row and the open cells", d)
+check(not (d.get('has') or {}).get('store') and (d.get('off') or {}).get('store') == 'hidden',
+      "no StoreMicroButton in this game: has.store absent, off.store = hidden", (d.get('has'), d.get('off')))
 check((d.get('has') or {}).get('collections') and (d.get('has') or {}).get('time') and (d.get('has') or {}).get('tracking'),
       "it says the game has all three (the micro button, the clock button, the tracking button)", d.get('has'))
 check((d.get('x') or {}).get('time') == 27 and 'collections' not in (d.get('x') or {}),
@@ -183,6 +194,83 @@ L2 = world('CollectionsMicroButton = nil')
 d = (gwin(L2) or [{}])[-1]
 check(not (d.get('has') or {}).get('collections') and cell(L2, 24)[0] is None,
       "no CollectionsMicroButton in the game: has.collections absent, cell 24 unarmed", (d.get('has'), cell(L2, 24)))
+
+# ---------------------------------------------------------------- (5b) r33 THE SHOP (feat/shop-slice; the user, 2026-12-08: "make the shop
+# button link to the shop menu on the top screen"): the game's StoreMicroButton as this client's (mainmenubarmicrobuttons.lua): its OnClick
+# does nothing in Kiosk mode, else the game's ToggleStoreUI; the game PUSHES it while its Shop shows and keeps it enabled (the toggle)
+SHOP_PRE = r"""
+STORE_ON, KIOSK, SHOPSHOWN, TOGGLES = true, false, false, 0
+C_StorePublic = { IsEnabled = function() return STORE_ON end }
+C_CatalogShop = { IsShop2Enabled = function() return false end }
+Kiosk = { IsEnabled = function() return KIOSK end }
+local sb = CreateFrame("Button", "StoreMicroButton", UIParent)
+-- (as the other micro buttons here: a secure "click" hands the press on with Click(), which the game fires whatever was registered)
+sb:RegisterForClicks("AnyDown", "AnyUp")
+sb._enabled, sb._state = true, "NORMAL"
+function sb:IsEnabled() return self._enabled end
+function sb:GetButtonState() return self._state end
+-- the game's own: ToggleStoreUI (never reachable from add-on code here: only the button's own click calls it)
+local function gameToggleStoreUI()
+    TOGGLES = TOGGLES + 1
+    SHOPSHOWN = not SHOPSHOWN
+    sb._state = SHOPSHOWN and "PUSHED" or "NORMAL"
+end
+sb:SetScript("OnClick", function() GAMECLICKS[#GAMECLICKS + 1] = "StoreMicroButton"; if Kiosk.IsEnabled() then return end; gameToggleStoreUI() end)
+ToggleStoreUI = function() SPY[#SPY + 1] = "ToggleStoreUI" end
+StoreFrame_SetShown = function() SPY[#SPY + 1] = "StoreFrame_SetShown" end
+"""
+LS = world(SHOP_PRE)
+d = (gwin(LS) or [{}])[-1]
+check(d.get('v') == 'w2' and (d.get('has') or {}).get('store') and (d.get('cols') or {}).get('store') == 28 and not d.get('off'),
+      "the game has its Shop: has.store, open cell 28, no off", d)
+check(cell(LS, 28) == ('click', 'StoreMicroButton') and cell(LS, 29)[0] is None,
+      "cell 28 clicks StoreMicroButton; the close cell 29 is unarmed while the Shop is closed", (cell(LS, 28), cell(LS, 29)))
+n0 = nsent(LS)
+LS.execute('hwTap("radial", 28); runTimers(NOW + 1); tick(0.5); runTimers(NOW + 1)')
+check(LS.eval('SHOPSHOWN') is True and LS.eval('TOGGLES') == 1, "a tap on cell 28 opens the game's Shop through its micro button's own click")
+check(list(LS.eval('GAMECLICKS').values()) == ['StoreMicroButton'], "exactly one click on StoreMicroButton", list(LS.eval('GAMECLICKS').values()))
+d = (gwin(LS, n0) or [{}])[-1]
+check((d.get('shown') or {}).get('store') and (d.get('x') or {}).get('store') == 29,
+      "the doc says the Shop shows (the pushed button), its close cell 29", d)
+check(cell(LS, 28)[0] is None and cell(LS, 29) == ('click', 'StoreMicroButton'),
+      "while it shows: the open cell disarmed, the close cell clicks the micro button (the game's toggle)", (cell(LS, 28), cell(LS, 29)))
+n0 = nsent(LS)
+LS.execute('hwTap("radial", 29); runTimers(NOW + 1); tick(0.5); runTimers(NOW + 1)')
+check(LS.eval('SHOPSHOWN') is False and LS.eval('TOGGLES') == 2, "a tap on cell 29 closes the game's Shop (B on Home)")
+d = (gwin(LS, n0) or [{}])[-1]
+check(not (d.get('shown') or {}).get('store') and 'store' not in (d.get('x') or {}), "the doc says it is gone, no close cell", d)
+check(cell(LS, 28) == ('click', 'StoreMicroButton') and cell(LS, 29)[0] is None, "the cells swap back", (cell(LS, 28), cell(LS, 29)))
+# the Shop opened by the player (the game's own button): the doc follows within the watch
+n0 = nsent(LS)
+LS.execute('StoreMicroButton:Click(); tick(0.5); runTimers(NOW + 1)')
+check(((gwin(LS, n0) or [{}])[-1].get('shown') or {}).get('store'), "a Shop the player opened is seen (shown), so the wheel just closes")
+LS.execute('StoreMicroButton:Click(); tick(0.5); runTimers(NOW + 1)')
+# unavailable: the game's shop off, its button disabled with the game's own words
+n0 = nsent(LS)
+LS.execute('STORE_ON = false; StoreMicroButton._enabled = false; '
+           'StoreMicroButton.disabledTooltip = "The Shop is currently unavailable."; tick(0.5); runTimers(NOW + 1)')
+d = (gwin(LS, n0) or [{}])[-1]
+check(not (d.get('has') or {}).get('store') and (d.get('off') or {}).get('store') == 'unavailable'
+      and (d.get('offt') or {}).get('store') == 'The Shop is currently unavailable.',
+      "the game's shop off: has.store absent, off.store unavailable, the game's own words", d)
+check(cell(LS, 28)[0] is None, "and the open cell is unarmed", cell(LS, 28))
+n0 = nsent(LS)
+LS.execute('STORE_ON = true; StoreMicroButton._enabled = true; StoreMicroButton.disabledTooltip = nil; KIOSK = true; tick(0.5); '
+           'runTimers(NOW + 1)')
+d = (gwin(LS, n0) or [{}])[-1]
+check((d.get('off') or {}).get('store') == 'kiosk' and cell(LS, 28)[0] is None, "Kiosk mode: off.store kiosk, unarmed", d)
+LS.execute('KIOSK = false; tick(0.5); runTimers(NOW + 1)')
+check(cell(LS, 28) == ('click', 'StoreMicroButton'), "back on: armed again", cell(LS, 28))
+# a fight: nothing set, no blocked call
+LS.execute('BLOCKED_AT = {}; local ob = blocked; blocked = function(w) if COMBAT and not IN_SECURE then '
+           'BLOCKED_AT[#BLOCKED_AT + 1] = debug.traceback(w, 2) end return ob(w) end')
+LS.execute('COMBAT = true; fire("PLAYER_REGEN_DISABLED"); runTimers(NOW + 2); STORE_ON = false; tick(0.5); runTimers(NOW + 1); '
+           'STORE_ON = true; tick(0.5); runTimers(NOW + 1); COMBAT = false; fire("PLAYER_REGEN_ENABLED"); runTimers(NOW + 2)')
+mine = [t for t in LS.eval('BLOCKED_AT').values() if 'Radial.lua' in t]
+check(mine == [], "the Shop's watch in a fight: no ADDON_ACTION_BLOCKED from Radial.lua", mine[:2])
+check([s for s in LS.eval('SPY').values()] == [], "nothing spied: ToggleStoreUI / StoreFrame_SetShown never called from add-on code",
+      list(LS.eval('SPY').values())[:5])
+check(list(LS.eval('ERRS').values()) == [], "no Lua error (the Shop)", list(LS.eval('ERRS').values())[:2])
 
 # ---------------------------------------------------------------- (6) the chooser's Mounts tab, walked as a player walks it
 # test_chooser_grid.py's world (Safety, TapPad, Book, PadMap, PadTabCtl, the cast bar block; test_stick_binds' book and pad), two mounts

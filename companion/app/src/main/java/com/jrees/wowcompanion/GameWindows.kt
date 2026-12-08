@@ -12,7 +12,12 @@ import org.json.JSONObject
  *  - Minimap Settings = the game's minimap TRACKING menu: a menu button that opens on the mouse's press, which a secure click does not
  *    make, so the app presses the button's own box as a finger does (the Game Menu's gm3 route): the pause row's "wininfo" asks for a
  *    fresh `gwin`, and its `trk` box is pressed.
- * In a fight: the Clock opens (a plain window the game shows in fights); Collections and Minimap Settings say "After the fight" on the
+ * - Shop (feat/shop-slice; the user, 2026-12-08: "make the shop button link to the shop menu on the top screen") = a tap on the cell that
+ *   clicks StoreMicroButton, the game's own Shop button (the game's radial: StoreMicroButton:Click()); the Shop is the game's protected
+ *   store, so this click is its only route (never ToggleStoreUI from add-on code); its close cell clicks the same button again (the game's
+ *   toggle). Radial.lua r33 / gwin w2; greyed with why when the game says no ([Doc.off]: kiosk, unavailable, hidden; [Doc.offText] the
+ *   game's own words); an older add-on (w1) has no Shop: [NO_ADDON_LINE].
+ * In a fight: the Clock opens (a plain window the game shows in fights); Collections, the Shop and Minimap Settings say "After the fight" on the
  * wheel's line and the wheel stays (the journal loads on demand with protected toy buttons; the tracking box is read and pressed
  * through the screen). B on Home closes a window the wheel opened (a tap on the cell that clicks the window's own close button), as B
  * leaves a room. Nothing else: no CVar, no binding, no macro, no Blizzard toggle from add-on code. No Android in it.
@@ -22,7 +27,16 @@ object GameWindows {
     const val COLLECTIONS = "collections"
     const val CLOCK = "time"
     const val TRACKING = "tracking"
-    val KEYS = setOf(COLLECTIONS, CLOCK, TRACKING)
+    /** feat/shop-slice: the game's Shop (the pause wheel's "store" slice) */
+    const val STORE = "store"
+    val KEYS = setOf(COLLECTIONS, CLOCK, TRACKING, STORE)
+    /** the `gwin` version that brings the Shop (Radial.lua r33: "w2") */
+    const val SHOP_SINCE = 2
+    /** the Shop greyed: the game's kiosk mode, the game's shop off (its button disabled) */
+    const val SHOP_KIOSK_LINE = "No Shop in kiosk mode"
+    const val SHOP_OFF_LINE = "The Shop is unavailable"
+    /** the game's own words are used up to this length (the wheel's one line) */
+    const val OFF_TEXT_MAX = 48
     /** the pause row's column that asks for a fresh `gwin` (Radial.lua pr4) */
     const val INFO_CMD = "wininfo"
     const val INFO_COL = 11
@@ -42,6 +56,11 @@ object GameWindows {
         val shown: Set<String>,
         val trk: GameMenuModel.Box?,
         val why: String,
+        /** the document's version (w1 = 1, w2 = 2: the Shop) */
+        val ver: Int = 1,
+        /** feat/shop-slice: why a window cannot open (key -> "kiosk" | "unavailable" | "hidden") and the game's own words for it */
+        val off: Map<String, String> = emptyMap(),
+        val offText: Map<String, String> = emptyMap(),
     )
 
     fun parse(o: JSONObject?): Doc? {
@@ -54,8 +73,23 @@ object GameWindows {
             val j = o.optJSONObject(k) ?: return emptySet()
             return j.keys().asSequence().filter { j.optBoolean(it, false) }.toSet()
         }
+        fun words(k: String): Map<String, String> {
+            val j = o.optJSONObject(k) ?: return emptyMap()
+            return j.keys().asSequence().mapNotNull { key -> j.optString(key, "").takeIf { it.isNotBlank() }?.let { key to it } }.toMap()
+        }
+        val ver = Regex("""^w(\d+)$""").find(o.optString("v"))?.groupValues?.get(1)?.toIntOrNull() ?: 1
         return Doc(o.optString("row", "").ifEmpty { null }, ints("cols"), ints("x"), flags("has"), flags("shown"),
-            GameMenuModel.box(o.optJSONObject("trk")), o.optString("why"))
+            GameMenuModel.box(o.optJSONObject("trk")), o.optString("why"), ver, words("off"), words("offt"))
+    }
+
+    /** feat/shop-slice: the Shop's grey line: the game's own words when short, else ours by the add-on's reason */
+    fun shopOffLine(doc: Doc): String {
+        doc.offText[STORE]?.trim()?.takeIf { it.length <= OFF_TEXT_MAX }?.let { return it }
+        return when (doc.off[STORE]) {
+            "kiosk" -> SHOP_KIOSK_LINE
+            "unavailable" -> SHOP_OFF_LINE
+            else -> NOT_HERE_LINE
+        }
     }
 
     /** what a pick of slice [key] does */
@@ -74,10 +108,11 @@ object GameWindows {
     fun open(key: String, doc: Doc?, fight: Boolean): Open {
         if (key !in KEYS) return Open.Refuse(NOT_HERE_LINE)
         if (doc == null) return Open.Refuse(NO_ADDON_LINE)
+        if (key == STORE && doc.ver < SHOP_SINCE) return Open.Refuse(NO_ADDON_LINE)
         if (fight && key != CLOCK) return Open.Refuse(FIGHT_LINE)
         if (key == TRACKING) return if (TRACKING in doc.has) Open.Info else Open.Refuse(NOT_HERE_LINE)
         if (key in doc.shown) return Open.Shown
-        if (key !in doc.has) return Open.Refuse(NOT_HERE_LINE)
+        if (key !in doc.has) return Open.Refuse(if (key == STORE) shopOffLine(doc) else NOT_HERE_LINE)
         val row = doc.row ?: return Open.Refuse(NO_ADDON_LINE)
         val col = doc.cols[key] ?: return Open.Refuse(NO_ADDON_LINE)
         return Open.Cell(row, col)
