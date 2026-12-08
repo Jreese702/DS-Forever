@@ -401,7 +401,7 @@ object HomeLayoutSolver {
         l.mod(HomeLayout.ModId.METER)?.let { m -> if (s.meter > 0f) r = foot(r, s, m.dock.column, HomePart.METER, s.meter, DamageMeter.ONE) }
         if (buffs != null && buffs.dock.own) r = foot(r, s, buffs.dock.column, HomePart.BUFFS, HomeModules.buffsH(buffs.size),
             HomeModules.buffsH(HomeLayout.ModSize.S))
-        // HOME'S BAGS WIDGET (2026-12-08): its two rows whole or none (they cannot shrink)
+        // HOME'S BAGS WIDGET (2026-12-08; one row since the user's redesign after 1611): its row whole or none (it cannot shrink)
         l.mod(HomeLayout.ModId.BAGS)?.let { m -> r = foot(r, s, m.dock.column, HomePart.BAGS, HomeBags.H, HomeBags.H) }
         return r
     }

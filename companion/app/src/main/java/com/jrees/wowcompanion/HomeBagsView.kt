@@ -12,15 +12,17 @@ import android.view.View
 import org.json.JSONObject
 
 /**
- * HOME'S BAGS WIDGET, its view ([HomeBags] is the model; the user's design 2026-12-08: "2 rows for the bags widget. one row for each bag
- * and the secont roll being a item bar that you can scroll for each bag that is open on the top row. touching in the item row places the
- * cursor there with Glyph options"). A module at the foot of the chat's or the map's column (the kit's module edge, [HomeBags.H] tall):
- *  - the bags' row: each bag's icon (the backpack the game's own button) with its free count on it and "used/slots" beside it; the open
- *    bag lit; the glyphs at the row's right end while the cursor is in the widget;
- *  - the item strip: the open bag's items ([BagsView.drawSlot]: quality border, count, ItemCd's cooldown), greyed where A cannot use
- *    the item ([HomeBags.use]); a finger's swipe scrolls it, the cursor keeps itself in view; fades at a cut edge.
- * A tap on a bag opens it; a tap on an item puts the cursor there (never a use: [onEnter] asks the host for the controller); a tap on
- * a glyph chip is that button's press (A: the one use, [onUse]). Y's tooltip is drawn over the page by Home ([drawTip]).
+ * HOME'S BAGS WIDGET, its view ([HomeBags] is the model). ONE row (the user's redesign after test 1611: "I dont want both rows to always
+ * show, I think I actually want it to all just be one row, when selecting a bag it opens everything in it to its right and hides the
+ * other bags. clicking it again closes the bag"), a module at the foot of the chat's or the map's column ([HomeBags.H] tall):
+ *  - closed: the bags' icons along the row (the backpack the game's own button), each with its free count on it and "used/slots" under;
+ *  - open: the open bag slides to the row's left edge, lit, the other bags fade and slide away, and its items slide in to its right
+ *    ([BagsView.drawSlot]: quality border, count, ItemCd's cooldown; greyed where A cannot use the item, [HomeBags.use]) as a strip a
+ *    finger's swipe scrolls; a tap on the open bag closes it and the other bags slide back. Fades at the strip's cut edges.
+ *  - the glyphs (smaller) in a thin strip along the widget's bottom edge while the cursor is in it; the strip's room is kept always
+ *    (Home never moves) and the item strip keeps the row's whole width.
+ * A tap on an item puts the cursor there (never a use: [onEnter] asks the host for the controller); a tap on a glyph chip is that
+ * button's press (A: the one use). Y's tooltip is drawn over the page by Home ([drawTip]).
  */
 class HomeBagsView(context: Context) : View(context) {
     val state = HomeBags.State()
@@ -40,13 +42,38 @@ class HomeBagsView(context: Context) : View(context) {
 
     private val p = BagsView.Paints()
     private val pBmp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val pDim = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = 110 }
     private val pGrey = Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) }); alpha = 150 }
     private val pFade = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val bagBoxes = ArrayList<RectF>()
+    private val pSep = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2f }
+    /** the bags' cells a finger can press now (the closed row's every bag, or the open bag alone), with their bag index */
+    private val bagHits = ArrayList<Pair<RectF, Int>>()
     private val chipBoxes = ArrayList<Pair<RectF, String>>()
     /** the item box under the cursor (this view's px), for the tooltip's place; empty = none */
     val cursorBox = RectF()
+
+    // ---------------------------------------------------------------- the slides (smooth, nothing jarring: the user's ask)
+
+    /** how open the row looks, 0 (every bag) .. 1 (one bag and its items), eased toward the state's */
+    private var openA = 0f
+    private var aFrom = 0f
+    private var aTo = 0f
+    private var aAt = 0L
+    /** the bag shown open (kept while the row slides closed) and when its items came in (a bag switched by LB / RB slides them in) */
+    private var shownBag = -1
+    private var itemsAt = 0L
+    private fun now() = android.os.SystemClock.uptimeMillis()
+    private fun ease(t: Float) = 1f - (1f - t) * (1f - t) * (1f - t)
+    /** steps the slides to [t]; true while one still runs (the next frame is asked for) */
+    private fun stepSlides(t: Long): Boolean {
+        val want = if (state.isOpen) 1f else 0f
+        if (want != aTo) { aFrom = openA; aTo = want; aAt = t }
+        if (state.isOpen && state.open != shownBag) { if (shownBag >= 0 && openA > 0.99f) itemsAt = t else itemsAt = 0L; shownBag = state.open }
+        val k = ((t - aAt).toFloat() / SLIDE_MS).coerceIn(0f, 1f)
+        openA = aFrom + (aTo - aFrom) * ease(k)
+        if (!state.isOpen && openA <= 0.001f) shownBag = -1
+        return k < 1f || (itemsAt > 0L && t - itemsAt < SLIDE_MS)
+    }
+    private fun itemsIn(t: Long): Float = if (itemsAt == 0L) 1f else ease(((t - itemsAt).toFloat() / SLIDE_MS).coerceIn(0f, 1f))
 
     fun stripW(): Float = HomeBags.stripW(width.toFloat().takeIf { it > 0f } ?: 600f)
 
@@ -54,70 +81,94 @@ class HomeBagsView(context: Context) : View(context) {
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         UiKit.module(c, RectF(0f, 0f, w, h))
-        bagBoxes.clear(); chipBoxes.clear(); cursorBox.setEmpty()
+        bagHits.clear(); chipBoxes.clear(); cursorBox.setEmpty()
         val d = doc
         if (d == null) {
             val t = UiKit.bodyPaint(24f, Theme.textDim).apply { textAlign = Paint.Align.CENTER }
             c.drawText(Tr.t(WORD), w / 2f, h / 2f - (t.ascent() + t.descent()) / 2f, t)
             return
         }
-        // ---- the bags' row: each bag's icon, its free count on it (the game's backpack button), "used/slots" under it
-        var x = HomeBags.stripLeft()
-        val top = HomeBags.bagRowTop()
+        val t = now()
+        val running = stepSlides(t)
+        val a = openA
+        val top = HomeBags.rowTop()
+        val left = HomeBags.rowLeft()
+        // ---- the bags: the open one slides to the left edge, the others fade and slide away to the right
         val wp = UiKit.numberPaint(17f, Theme.textDim).apply { textAlign = Paint.Align.CENTER }
         for ((i, b) in d.bags.withIndex()) {
-            val box = RectF(x, top, x + HomeBags.BAG_ICON, top + HomeBags.BAG_ICON)
-            val open = i == state.open
-            val cell = RectF(box.left - 4f, box.top - 4f, box.right + 4f, box.bottom + HomeBags.BAG_WORDS_H + 2f)
+            val closedX = HomeBags.bagX(i)
+            val mine = i == shownBag
+            val x = if (mine) closedX + (left - closedX) * a else closedX + a * SLIDE_AWAY
+            val alpha = if (mine) 255 else ((1f - a) * 255f).toInt()
+            if (alpha <= 2) continue
+            val cell = RectF(x, top, x + HomeBags.BAG_CELL, top + HomeBags.ITEM)
+            val il = x + (HomeBags.BAG_CELL - HomeBags.BAG_ICON) / 2f
+            val box = RectF(il, top + 2f, il + HomeBags.BAG_ICON, top + 2f + HomeBags.BAG_ICON)
+            val layer = if (alpha < 255) c.saveLayerAlpha(RectF(cell.left - 6f, cell.top - 6f, cell.right + 6f, cell.bottom + 6f), alpha) else -1
+            val lit = state.isOpen && i == state.open
+            if (lit) UiKit.selectedRow(c, RectF(cell.left - 2f, cell.top - 2f, cell.right + 2f, cell.bottom + 2f))
             val backpack = if (b.id == 0 && b.icon == null) Icons.ui("button-backpack-up") else null
             val icon = backpack ?: Icons.getOrUnknown(b.icon)
-            if (open) UiKit.selectedRow(c, cell)
-            if (icon != null) c.drawBitmap(icon, null, box, if (open) pBmp else pDim) else c.drawRoundRect(box, 6f, 6f, p.empty)
+            if (icon != null) c.drawBitmap(icon, null, box, pBmp) else c.drawRoundRect(box, 6f, 6f, p.empty)
             BagsView.drawCount(c, box, b.free, p)
-            wp.color = if (open) Theme.gold else Theme.textDim
-            c.drawText(Tr.t("${b.used}/${b.slots}"), box.centerX(), box.bottom + HomeBags.BAG_WORDS_H - 2f, wp)
-            if (state.on && state.row == HomeBags.Row.BAGS && open) UiKit.slotFocus(c, box)
-            bagBoxes += cell
-            x += HomeBags.BAG_ICON + HomeBags.BAG_GAP
+            wp.color = if (lit) Theme.gold else Theme.textDim
+            c.drawText(Tr.t("${b.used}/${b.slots}"), box.centerX(), box.bottom + HomeBags.BAG_WORDS_H - 1f, wp)
+            if (state.on && state.row == HomeBags.Row.BAGS && i == (if (state.isOpen) state.open else state.bag)) UiKit.slotFocus(c, box)
+            if (layer >= 0) c.restoreToCount(layer)
         }
-        // the glyphs at the row's right end (words shed from the last while they would reach the bags: A's word stays longest)
+        // what a finger presses: the state's row, not the slide's (a tap mid-slide means what the row is becoming)
+        if (state.isOpen) bagHits += RectF(left, top, left + HomeBags.BAG_CELL, top + HomeBags.ITEM) to state.open
+        else for (i in d.bags.indices) { val x = HomeBags.bagX(i); bagHits += RectF(x, top, x + HomeBags.BAG_CELL, top + HomeBags.ITEM) to i }
+        // ---- the glyphs in the thin strip along the bottom edge, smaller, right-aligned (only while the cursor is in; their room is
+        // kept always, so nothing moves). Words shed from the last only if the widget is too narrow for them all
         val glyphs = state.glyphs(d)
         if (glyphs.isNotEmpty()) {
             val right = w - HomeBags.IN - 10f
-            val room = right - (x - HomeBags.BAG_GAP + 12f)
             var words = glyphs.size
-            while (words > 0 && hintsWidth(glyphs, words) > room) words--
-            drawHints(c, right, top + (HomeBags.BAG_ICON + HomeBags.BAG_WORDS_H) / 2f, glyphs, words)
+            while (words > 0 && hintsWidth(glyphs, words) > right - left) words--
+            drawHints(c, right, HomeBags.hintsY(), glyphs, words)
         }
-        // ---- the item strip
-        val items = d.itemsOf(state.open)
-        val sl = HomeBags.stripLeft(); val sw = stripW()
-        val it0 = HomeBags.itemRowTop()
-        state.scroll = HomeBags.clampScroll(state.scroll, items.size, sw)
-        if (items.isEmpty()) {
-            val t = UiKit.bodyPaint(22f, Theme.textDim)
-            c.drawText(Tr.t(EMPTY_WORD), sl + 4f, it0 + HomeBags.ITEM / 2f - (t.ascent() + t.descent()) / 2f, t)
+        // ---- the open bag's items, sliding in to its right
+        if (shownBag >= 0 && a > 0.01f) {
+            val items = d.itemsOf(shownBag)
+            val sl = HomeBags.stripLeft(); val sw = stripW()
+            val e = minOf(a, itemsIn(t))
+            val dx = -(1f - e) * ITEMS_SLIDE
+            val ia = (e * 255f).toInt()
+            pSep.color = Theme.gold; pSep.alpha = (a * 90f).toInt()
+            c.drawLine(sl - HomeBags.SEP / 2f, top + 8f, sl - HomeBags.SEP / 2f, top + HomeBags.ITEM - 8f, pSep)
+            if (state.isOpen) state.scroll = HomeBags.clampScroll(state.scroll, items.size, sw)
+            // the glyphs came in and took the strip's right end: the cursor's item kept whole in what is left
+            if (state.isOpen && state.on && state.row == HomeBags.Row.ITEMS && !dragging)
+                state.scroll = HomeBags.keepInView(state.item, state.scroll, items.size, sw)
+            val save = c.save()
+            c.clipRect(sl - 2f, top - 4f, sl + sw + 2f, top + HomeBags.ITEM + 4f)
+            val layer = if (ia < 255) c.saveLayerAlpha(RectF(sl - 2f, top - 4f, sl + sw + 2f, top + HomeBags.ITEM + 4f), ia) else -1
+            if (items.isEmpty()) {
+                val tp = UiKit.bodyPaint(22f, Theme.textDim)
+                c.drawText(Tr.t(EMPTY_WORD), sl + 8f + dx, top + HomeBags.ITEM / 2f - (tp.ascent() + tp.descent()) / 2f, tp)
+            }
+            var counting = false
+            for (i in HomeBags.visible(state.scroll, items.size, sw)) {
+                val item = items[i]
+                val ix = sl + i * HomeBags.STEP - state.scroll + dx
+                val box = RectF(ix, top, ix + HomeBags.ITEM, top + HomeBags.ITEM)
+                val ok = HomeBags.use(item, d).ok
+                if (!ok) c.saveLayer(RectF(box.left - 2f, box.top - 2f, box.right + 2f, box.bottom + 2f), pGrey)
+                BagsView.drawSlot(c, box, item.row, p)
+                if (!ok) c.restore()
+                if (ItemCd.left(item.id) > 0.0) counting = true
+                if (state.on && state.row == HomeBags.Row.ITEMS && state.isOpen && i == state.item) { UiKit.slotFocus(c, box); cursorBox.set(box) }
+            }
+            if (layer >= 0) c.restoreToCount(layer)
+            c.restoreToCount(save)
+            // the cut edges: a soft fade into the module's ground where items lie past them
+            val max = HomeBags.maxScroll(items.size, sw)
+            if (state.scroll > 0.5f) fade(c, sl - 2f, top, sl + 26f, true)
+            if (state.scroll < max - 0.5f) fade(c, sl + sw - 26f, top, sl + sw + 2f, false)
+            if (counting) redrawIn(250L)
         }
-        val save = c.save()
-        c.clipRect(sl - 2f, it0 - 4f, sl + sw + 2f, it0 + HomeBags.ITEM + 4f)
-        var counting = false
-        for (i in HomeBags.visible(state.scroll, items.size, sw)) {
-            val item = items[i]
-            val ix = sl + i * HomeBags.STEP - state.scroll
-            val box = RectF(ix, it0, ix + HomeBags.ITEM, it0 + HomeBags.ITEM)
-            val ok = HomeBags.use(item, d).ok
-            if (!ok) c.saveLayer(RectF(box.left - 2f, box.top - 2f, box.right + 2f, box.bottom + 2f), pGrey)
-            BagsView.drawSlot(c, box, item.row, p)
-            if (!ok) c.restore()
-            if (ItemCd.left(item.id) > 0.0) counting = true
-            if (state.on && state.row == HomeBags.Row.ITEMS && i == state.item) { UiKit.slotFocus(c, box); cursorBox.set(box) }
-        }
-        c.restoreToCount(save)
-        // the cut edges: a soft fade into the module's ground where items lie past them
-        val max = HomeBags.maxScroll(items.size, sw)
-        if (state.scroll > 0.5f) fade(c, sl - 2f, it0, sl + 26f, true)
-        if (state.scroll < max - 0.5f) fade(c, sl + sw - 26f, it0, sl + sw + 2f, false)
-        if (counting) redrawIn(250L)
+        if (running) postInvalidateOnAnimation()
     }
 
     private fun fade(c: Canvas, l: Float, t: Float, r: Float, left: Boolean) {
@@ -129,7 +180,7 @@ class HomeBagsView(context: Context) : View(context) {
         pFade.shader = null
     }
 
-    private val hintP get() = UiKit.bodyPaint(23f, Theme.text)
+    private val hintP get() = UiKit.bodyPaint(HINT_TEXT, Theme.text)
     /** the glyphs' width with the first [words] of them worded (the rest a glyph alone) */
     private fun hintsWidth(g: List<Pair<String, String>>, words: Int = g.size): Float {
         val tp = hintP
@@ -151,12 +202,12 @@ class HomeBagsView(context: Context) : View(context) {
                 tp.color = if (dim) Theme.textDim else Theme.text
                 x -= tp.measureText(t)
                 c.drawText(t, x, cy - (tp.ascent() + tp.descent()) / 2f, tp)
-                x -= 8f
+                x -= 6f
             }
             x -= GLYPH / 2f
             UiKit.pad(c, glyph, x, cy, GLYPH, if (dim) 120 else 255)
             val l = x - GLYPH / 2f
-            chipBoxes += RectF(l - 4f, cy - 30f, chipR + 4f, cy + 30f) to HomeBags.KEY_OF.getValue(glyph)
+            chipBoxes += RectF(l - 4f, cy - HomeBags.HINT_H / 2f - 4f, chipR + 4f, cy + HomeBags.HINT_H / 2f + 4f) to HomeBags.KEY_OF.getValue(glyph)
             x = l - CHIP_GAP
         }
     }
@@ -164,14 +215,23 @@ class HomeBagsView(context: Context) : View(context) {
     // ---------------------------------------------------------------- Y's tooltip (drawn by Home over the page)
 
     /** the tooltip Y shows for [it] ({key, lines, cmp?}): the add-on's full answer, else the Bags room's kept one, else the basic lines */
-    fun tipOf(it: HomeBags.Item): JSONObject = HomeBags.tipFor(it, doc?.htip, keptTip?.invoke(it.bag, it.slot))
+    fun tipOf(it: HomeBags.Item): JSONObject {
+        val kept = keptTip?.invoke(it.bag, it.slot)
+        val k = listOf(it, doc, kept?.toString())                 // a frame's redraw builds nothing again (the compare is counted once)
+        tipMemo?.let { (mk, v) -> if (mk == k) return v }
+        val v = HomeBags.tipFor(it, doc?.htip, kept, doc?.worn.orEmpty(), doc?.dualWield == true,
+            BagsCompare.Words(empty = Tr.t("Empty"), changes = Tr.t("Stat changes")))
+        tipMemo = k to v
+        return v
+    }
+    private var tipMemo: Pair<List<Any?>, JSONObject>? = null
 
     /**
      * The open tooltip over Home's page, drawn by the SHARED item tooltip ([tips]: TipStack, the Bags room's own; owned by Home, whose
      * page redraws its fade): [ox] / [oy] this view's place on the page, [pageW] / [pageH] the page. It stands over the widget (under it
      * when the widget is in the page's top half), its left at the cursor's item, inside the page. Nothing while it is shut.
      */
-    fun drawTip(c: Canvas, tips: TipStack, ox: Float, oy: Float, pageW: Float, pageH: Float): RectF? {
+    fun drawTip(c: Canvas, tips: TipStack, ox: Float, oy: Float, pageW: Float, pageH: Float): TipStack.Drawn? {
         val it = if (state.tip) doc?.let { d -> state.current(d) } else null
         if (it == null || cursorBox.isEmpty) { tips.forget(); return null }
         val tw = TIP_W.coerceAtMost(pageW - 32f)
@@ -181,7 +241,7 @@ class HomeBagsView(context: Context) : View(context) {
         val bottom = if (above) oy - 8f else pageH - 8f
         val drawn = tips.draw(c, left, if (above) bottom else top, tw, it.name.ifEmpty { "?" }, it.quality, tipOf(it), top, bottom,
             left, compareHeld = false, hint = false)
-        return drawn.box
+        return drawn
     }
 
     // ---------------------------------------------------------------- the finger
@@ -197,11 +257,12 @@ class HomeBagsView(context: Context) : View(context) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = e.x; downY = e.y; lastX = e.x; dragging = false
-                inStrip = e.y >= HomeBags.itemRowTop() - 6f && e.y < HomeBags.itemRowTop() + HomeBags.ITEM + 6f
+                inStrip = state.isOpen && e.x >= HomeBags.stripLeft() - 4f && e.y >= HomeBags.rowTop() - 8f &&
+                    e.y < HomeBags.rowTop() + HomeBags.ITEM + 8f
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (d != null && inStrip && (dragging || kotlin.math.abs(e.x - downX) > SLOP)) {
+                if (d != null && inStrip && state.isOpen && (dragging || kotlin.math.abs(e.x - downX) > SLOP)) {
                     if (!dragging) { dragging = true; parent?.requestDisallowInterceptTouchEvent(true) }
                     val n = d.itemsOf(state.open).size
                     state.scroll = HomeBags.clampScroll(state.scroll - (e.x - lastX), n, stripW())
@@ -222,9 +283,10 @@ class HomeBagsView(context: Context) : View(context) {
 
     private fun tap(d: HomeBags.Doc, x: Float, y: Float) {
         chipBoxes.firstOrNull { it.first.contains(x, y) }?.let { onChip?.invoke(it.second); return }
-        val bi = bagBoxes.indexOfFirst { it.contains(x, y) }
-        if (bi >= 0) { state.touchBag(bi, d, stripW()); invalidate(); onMoved?.invoke(); return }
-        if (y >= HomeBags.itemRowTop() - 6f && y < HomeBags.itemRowTop() + HomeBags.ITEM + 6f) {
+        bagHits.firstOrNull { it.first.contains(x, y) }?.let { (_, i) ->
+            state.touchBag(i, d, stripW()); invalidate(); onMoved?.invoke(); return
+        }
+        if (state.isOpen && x >= HomeBags.stripLeft() - 4f && y >= HomeBags.rowTop() - 8f && y < HomeBags.rowTop() + HomeBags.ITEM + 8f) {
             val i = HomeBags.itemAt(x - HomeBags.stripLeft(), state.scroll, d.itemsOf(state.open).size)
             if (i >= 0) {
                 val was = state.on
@@ -236,15 +298,26 @@ class HomeBagsView(context: Context) : View(context) {
     }
 
     /** the off-device tests: the bags' cells, the glyph chips (this view's px) */
-    fun bagCells(): List<RectF> = bagBoxes.map { RectF(it) }
+    /** the bags' cells a finger can press now, in bag order (closed: every bag; open: the open one alone) */
+    fun bagCells(): List<RectF> = bagHits.map { RectF(it.first) }
+    /** the bag index each of [bagCells] presses */
+    fun bagCellIds(): List<Int> = bagHits.map { it.second }
+    /** the slides are at rest (the tests' shots) */
+    val sliding: Boolean get() = kotlin.math.abs(openA - aTo) > 0.001f || (itemsAt > 0L && now() - itemsAt < SLIDE_MS)
     fun chips(): List<Pair<RectF, String>> = chipBoxes.map { RectF(it.first) to it.second }
 
     companion object {
         const val WORD = "Bags"
         const val EMPTY_WORD = "Empty"
-        const val GLYPH = 38f
-        const val CHIP_GAP = 12f
+        /** the glyphs' strip: a bit smaller than the row's old glyphs (38 px, words 23) */
+        const val GLYPH = 26f
+        const val HINT_TEXT = 18f
+        const val CHIP_GAP = 10f
         const val SLOP = 24f
         const val TIP_W = 440f
+        /** the slides: how long, how far the hidden bags slide away, how far the items slide in from */
+        const val SLIDE_MS = 220L
+        const val SLIDE_AWAY = 28f
+        const val ITEMS_SLIDE = 48f
     }
 }

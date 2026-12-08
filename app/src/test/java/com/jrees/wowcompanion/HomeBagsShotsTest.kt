@@ -29,11 +29,11 @@ import java.time.Duration
 
 /**
  * HOME'S BAGS WIDGET ON THE REAL [HomeView] (a player, relayed by the user 2026-12-08: "user has requested a new home screen widget that
- * acts as bags"; the user's design: "2 rows for the bags widget. one row for each bag and the secont roll being a item bar that you can
- * scroll for each bag that is open on the top row. touching in the item row places the cursor there with Glyph options"). Pinned on the
- * laid page: the widget off Home by default; at the chat's foot (and the map's) its two rows whole; a bag switched; the strip scrolled; a
- * finger on an item placing the cursor and the glyphs (never a use: the item stays, nothing is tapped); Y's tooltip over the page; the
- * controller's keys; Edit Home's "+" adding it lifted. With BAGS_WIDGET_SHOTS set (and HOME_LAYOUT_ART = an art root) the pictures.
+ * acts as bags"; the user's redesign after 1611: "I dont want both rows to always show, I think I actually want it to all just be one
+ * row, when selecting a bag it opens everything in it to its right and hides the other bags. clicking it again closes the bag"). Pinned on
+ * the laid page: the widget off Home by default; at the chat's foot (and the map's) its one row, closed; a bag opened alone with its
+ * items to its right (sliding); the strip scrolled; the bag closed again; a finger on an item placing the cursor and the glyphs (never a
+ * use: the item stays, nothing is tapped); Y's tooltip over the page; the controller's keys; Edit Home's "+" adding it lifted. With BAGS_WIDGET_SHOTS set (and HOME_LAYOUT_ART = an art root) the pictures.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -148,6 +148,13 @@ class HomeBagsShotsTest {
         return Page(home, strip)
     }
 
+    /** draws the page twice, the shared tooltip's fade waited out between (the tooltip's window is known after it) */
+    private fun paint(p: Page) {
+        val b = Bitmap.createBitmap(W, 1080, Bitmap.Config.ARGB_8888)
+        for (pass in 0..1) { lay(p.home); p.home.draw(Canvas(b)); if (pass == 0) settle(30) }
+        b.recycle()
+    }
+
     private fun shot(p: Page, name: String) {
         val o = out ?: return
         val b = Bitmap.createBitmap(W, 1080, Bitmap.Config.ARGB_8888)
@@ -188,7 +195,14 @@ class HomeBagsShotsTest {
         val b = boxes(p.home).getValue("BAGS")
         val v = p.home.bagsWidget()
         val x = b.left + HomeBags.stripLeft() + i * HomeBags.STEP - v.state.scroll + HomeBags.ITEM / 2f
-        return x to b.top + HomeBags.itemRowTop() + HomeBags.ITEM / 2f
+        return x to b.top + HomeBags.rowTop() + HomeBags.ITEM / 2f
+    }
+    /** a finger on bag cell [k] of the row as it is now (closed: bag k; open: the open bag alone), the slide waited out */
+    private fun tapBag(p: Page, k: Int) {
+        val b = boxes(p.home).getValue("BAGS")
+        val cell = drawn(p.home.bagsWidget()).bagCells()[k]
+        tap(p.home, b.left + cell.centerX(), b.top + cell.centerY())
+        drawn(p.home.bagsWidget()); settle(30); drawn(p.home.bagsWidget())
     }
 
     // ----------------------------------------------------------------
@@ -199,36 +213,41 @@ class HomeBagsShotsTest {
         assertNotNull("the document is read all the same", p.home.bagsWidget().doc)
     }
 
-    @Test fun bothRowsAtTheChatsFootAndTheMaps() {
+    @Test fun oneClosedRowAtTheChatsFootAndTheMaps() {
         val p = page(bagsAt(HomeLayout.ModDock.FOOT_CHAT))
         val b = boxes(p.home).getValue("BAGS"); val chat = boxes(p.home).getValue("CHAT")
-        assertEquals(HomeBags.H, b.height(), 0.5f)
+        assertEquals("one row tall", HomeBags.H, b.height(), 0.5f)
         assertTrue("under the chat: $b / $chat", chat.bottom <= b.top + 0.5f && kotlin.math.abs(chat.left - b.left) < 0.5f)
         val v = p.home.bagsWidget()
         assertEquals(4, v.doc!!.bags.size)
-        assertEquals(14, v.doc!!.itemsOf(0).size)
-        assertFalse(v.state.on)
-        shot(p, "01_both_rows_chat_foot")
+        assertFalse("closed at first", v.state.isOpen); assertFalse(v.state.on)
+        assertEquals("every bag in the row", listOf(0, 1, 2, 3), drawn(v).bagCellIds())
+        assertTrue("no glyphs while the cursor is out (their strip's room kept: Home does not move)", v.chips().isEmpty())
+        shot(p, "01_closed_row_chat_foot")
         val q = page(bagsAt(HomeLayout.ModDock.FOOT_MAP))
         val bm = boxes(q.home).getValue("BAGS"); val map = boxes(q.home).getValue("MAP")
         assertTrue(map.bottom <= bm.top + 0.5f)
-        shot(q, "02_both_rows_map_foot")
+        assertEquals(HomeBags.H, bm.height(), 0.5f)
+        shot(q, "02_closed_row_map_foot")
     }
 
-    @Test fun aBagSwitchAndAScrolledStrip() {
+    @Test fun aBagOpensAloneItsItemsToItsRightScrollsAndClosesAgain() {
         val p = page(bagsAt(HomeLayout.ModDock.FOOT_CHAT))
         val v = p.home.bagsWidget()
         val b = boxes(p.home).getValue("BAGS")
-        // a finger on the third bag's icon: it opens (its two items), no cursor
-        val cell = drawn(v).bagCells()[2]
+        // a finger on the backpack: it opens alone at the row's left edge (the others hide), its items to its right; it slides
+        val cell = drawn(v).bagCells()[0]
         tap(p.home, b.left + cell.centerX(), b.top + cell.centerY())
-        assertEquals(2, v.state.open); assertFalse(v.state.on)
-        assertEquals(2, v.doc!!.itemsOf(v.state.open).size)
-        shot(p, "03_bag_switched")
-        // back on the backpack, the strip swiped left by a finger
-        drawn(v); tap(p.home, b.left + v.bagCells()[0].centerX(), b.top + v.bagCells()[0].centerY())
-        assertEquals(0, v.state.open)
-        val y = b.top + HomeBags.itemRowTop() + HomeBags.ITEM / 2f
+        assertEquals(0, v.state.open); assertFalse("no cursor: only open", v.state.on)
+        drawn(v)
+        assertTrue("it slides (smooth, not a jump)", v.sliding)
+        settle(30); drawn(v)
+        assertFalse(v.sliding)
+        assertEquals("the open bag alone", listOf(0), v.bagCellIds())
+        assertEquals(HomeBags.rowLeft(), v.bagCells()[0].left, 0.5f)
+        shot(p, "03_bag_open_items_right")
+        // the strip swiped left by a finger
+        val y = b.top + HomeBags.rowTop() + HomeBags.ITEM / 2f
         val t0 = SystemClock.uptimeMillis()
         fun ev(a: Int, x: Float) { val e = MotionEvent.obtain(t0, SystemClock.uptimeMillis(), a, x, y, 0); p.home.dispatchTouchEvent(e); e.recycle(); settle(1) }
         ev(MotionEvent.ACTION_DOWN, b.right - 40f)
@@ -236,32 +255,55 @@ class HomeBagsShotsTest {
         ev(MotionEvent.ACTION_UP, b.right - 360f)
         assertTrue("scrolled: ${v.state.scroll}", v.state.scroll > 100f)
         assertFalse("a swipe places no cursor", v.state.on)
+        assertEquals("a swipe opens nothing else", 0, v.state.open)
         shot(p, "04_strip_scrolled")
+        // the open bag tapped again: it closes, every bag back (sliding)
+        tapBag(p, 0)
+        assertFalse(v.state.isOpen)
+        assertEquals(listOf(0, 1, 2, 3), v.bagCellIds())
+        shot(p, "05_bag_closed_again")
+        // another bag: it opens alone (its two items)
+        tapBag(p, 2)
+        assertEquals(2, v.state.open); assertEquals(listOf(2), v.bagCellIds())
+        assertEquals(2, v.doc!!.itemsOf(v.state.open).size)
     }
 
-    @Test fun aTapPlacesTheCursorWithGlyphsAndYShowsTheTooltip() {
+    @Test fun aTapPlacesTheCursorWithGlyphsAndTheControllerWalksTheRow() {
         val p = page(bagsAt(HomeLayout.ModDock.FOOT_CHAT))
         val v = p.home.bagsWidget()
+        tapBag(p, 0)
+        val before = boxes(p.home)
         val (x, y) = itemCentre(p, 2)
-        drawn(v); tap(p.home, x, y)
+        tap(p.home, x, y)
         drawn(v)
         assertTrue(v.state.on); assertEquals(HomeBags.Row.ITEMS, v.state.row); assertEquals(2, v.state.item)
+        assertEquals("the cursor coming in moves nothing on Home", before, boxes(p.home))
         assertTrue("Home holds the controller for it", p.home.homeOwnGuestWanted())
         assertEquals("A, Y and B as the finger's chips, left to right", listOf("PAD1", "PAD4", "PAD2"), v.chips().sortedBy { it.first.left }.map { it.second })
-        shot(p, "05_tap_cursor_glyphs")
-        // the controller walks right (the strip follows), Y shows the tooltip, B shuts it then leaves
+        assertTrue("the chips in the thin strip under the row, never in it", v.chips().all { it.first.top >= HomeBags.rowTop() + HomeBags.ITEM - 6f })
+        assertEquals("the item strip keeps the row's whole width with the cursor in", HomeBags.stripW(v.width.toFloat()), v.stripW(), 0.5f)
+        shot(p, "06_cursor_glyphs")
+        // the controller walks right (the strip follows), Y shows the tooltip (the compare under it), B shuts it
         for (k in 0 until 8) p.home.previewBagsKey("PADDRIGHT")
         assertEquals(10, v.state.item)
         assertTrue(v.state.scroll > 0f)
         p.home.previewBagsKey("PAD4"); settle(30)                // the shared tooltip's quarter second and fade
         assertTrue(v.state.tip)
-        shot(p, "06_tooltip_on_y")
-        p.home.previewBagsKey("PAD2"); assertFalse(v.state.tip); assertTrue(v.state.on)
-        // LB / RB: the bag before / after
-        p.home.previewBagsKey("PADRSHOULDER"); assertEquals(1, v.state.open)
-        p.home.previewBagsKey("PADDUP"); assertEquals(HomeBags.Row.BAGS, v.state.row)
-        shot(p, "07_cursor_on_bags_row")
-        p.home.previewBagsKey("PAD2")
+        shot(p, "07_tooltip_on_y")
+        p.home.previewBagsKey("PAD2"); assertFalse(v.state.tip); assertTrue(v.state.on); assertTrue(v.state.isOpen)
+        // RB: the next bag's items in its place (the cursor on its first item), then the next
+        p.home.previewBagsKey("PADRSHOULDER"); assertEquals(1, v.state.open); assertEquals(HomeBags.Row.ITEMS, v.state.row); assertEquals(0, v.state.item)
+        p.home.previewBagsKey("PADRSHOULDER"); assertEquals(2, v.state.open); assertEquals(HomeBags.Row.ITEMS, v.state.row)
+        drawn(v); settle(30)
+        shot(p, "08_rb_next_bags_items")
+        // B: the bag closes (the cursor on its cell in the closed row), then B leaves
+        p.home.previewBagsKey("PAD2"); assertFalse(v.state.isOpen); assertTrue(v.state.on); assertEquals(2, v.state.bag)
+        drawn(v); settle(30)
+        shot(p, "09_cursor_on_closed_row")
+        // Left / A: the bag before opens
+        p.home.previewBagsKey("PADDLEFT"); assertEquals(1, v.state.bag)
+        p.home.previewBagsKey("PAD1"); assertEquals(1, v.state.open)
+        p.home.previewBagsKey("PAD2"); p.home.previewBagsKey("PAD2")
         assertFalse(v.state.on); assertFalse(p.home.homeOwnGuestWanted())
     }
 
@@ -270,13 +312,13 @@ class HomeBagsShotsTest {
         val v = p.home.bagsWidget()
         // the ring (two places to go): A refused, its word dimmed, a note instead of a tap
         val ring = v.doc!!.itemsOf(0).indexOfFirst { it.id == 1076 }
-        v.state.touchItem(ring, v.doc!!, v.stripW()); v.invalidate(); settle(2)
+        v.state.openBag(0, v.doc!!, v.stripW()); v.state.touchItem(ring, v.doc!!, v.stripW()); v.invalidate(); settle(30)
         assertEquals(HomeBags.NOTE_SLOT, HomeBags.use(v.state.current(v.doc)!!, v.doc!!).why)
         p.home.previewBagsKey("PAD1")
         @Suppress("UNCHECKED_CAST")
         val notes = field(p.home, "padNotes") as ArrayDeque<String>
         assertTrue(notes.toString(), HomeBags.NOTE_SLOT in notes)
-        shot(p, "08_ring_refused")
+        shot(p, "10_ring_refused")
     }
 
     @Test fun editHomeAddsItLifted() {
@@ -287,7 +329,7 @@ class HomeBagsShotsTest {
         p.home.editAct { m -> m.trayPick(m.picker.indexOfFirst { it.stop == EditStop.BAGS }); m.pick(EditStop.BAGS) }; settle(30)
         assertEquals(EditStop.BAGS, p.home.editModel()!!.lifted)
         assertNotNull(boxes(p.home)["BAGS"])
-        shot(p, "09_edit_home_lifted")
+        shot(p, "11_edit_home_lifted")
         p.home.editAct { it.drop() }; p.home.editAct { it.done() }; settle(30)
         assertEquals(HomeLayout.Mod(HomeLayout.ModId.BAGS, HomeLayout.ModDock.FOOT_CHAT), HomeSettings.layout.mod(HomeLayout.ModId.BAGS))
     }
@@ -298,6 +340,7 @@ class HomeBagsShotsTest {
         val p = page(bagsAt(HomeLayout.ModDock.FOOT_CHAT))
         val v = p.home.bagsWidget()
         assertNull("the Bags room kept nothing for it", v.keptTip?.invoke(0, 13))
+        tapBag(p, 0)
         val (x, y) = itemCentre(p, 2)
         drawn(v); tap(p.home, x, y); drawn(v)
         for (k in 0 until 10) p.home.previewBagsKey("PADDRIGHT")         // the sword, scrolled into view
@@ -310,7 +353,7 @@ class HomeBagsShotsTest {
         assertTrue("before the answer: the basic lines", before.optBoolean("basic"))
         assertTrue("the add-on can be asked on this pad", HomeBags.tipAsk(JSONObject(PAD.toString()).put("rows", JSONObject().put("bmvq", 5)
             .put("bmv", 6).put("bagsort", 7)).put("sizes", JSONObject().put("bagsort", 40)), sword) != null)
-        shot(p, "10_tooltip_basic_before_the_answer")
+        shot(p, "12_tooltip_basic_before_the_answer")
         // the add-on's answer arrives in the next bags doc
         fun l(t: String, c: String = "ffffff", r: String? = null) = JSONObject().put("t", t).put("c", c).apply { if (r != null) put("r", r) }
         val lines = JSONArray().put(l("Two-Handed Sword", "0070dd")).put(l("Binds when equipped")).put(l("Two-Hand", r = "Sword"))
@@ -326,9 +369,89 @@ class HomeBagsShotsTest {
         assertEquals("Equip: Improves your chance to get a critical strike by 1%.", full.getJSONArray("lines").getJSONObject(9).getString("t"))
         assertEquals("the same tooltip key: no second fade", before.getString("key"), full.getString("key"))
         assertTrue(v.state.tip)
-        shot(p, "11_full_tooltip_on_y")
+        shot(p, "13_full_tooltip_on_y")
         // another item: the answer is not its (it shows its own basic lines until its own answer)
         p.home.previewBagsKey("PADDLEFT"); p.home.previewBagsKey("PAD4"); settle(30)
         assertTrue(v.tipOf(v.state.current(v.doc!!)!!).optBoolean("basic"))
+    }
+    // ---------------------------------------------------------------- the follow-ups for the build after 1611
+
+    private fun l(t: String, c: String = "ffffff", r: String? = null) = JSONObject().put("t", t).put("c", c).apply { if (r != null) put("r", r) }
+    private fun stat(k: String, n: String, v: Int) = JSONObject().put("k", k).put("n", n).put("v", v)
+
+    /** the sword (bag 0 slot 13) answered with [lines] and the game's stat changes against the worn two-hander */
+    private fun answeredDoc(lines: JSONArray): JSONObject {
+        val game = JSONObject().put("slot", 16).put("dn", 3).put("lines", JSONArray().put(l("Old Greatsword")).put(l(" "))
+            .put(l("If you replace this item, the following stat changes will occur:", "ffd100"))
+            .put(l("+3 Strength", "00ff00")).put(l("+2 Stamina", "00ff00")).put(l("-1 Agility", "ff2020")))
+        return bagsDoc().put("equipped", JSONObject().put("slots", JSONArray().put(JSONObject().put("slot", 16).put("id", 3191)
+                .put("name", "Old Greatsword").put("stats", JSONArray().put(stat("ITEM_MOD_STRENGTH_SHORT", "Strength", 5))))))
+            .put("htip", JSONObject().put("bag", 0).put("slot", 13).put("id", 2489)
+                .put("tip", JSONObject().put("key", "bag 0 13 2489").put("lines", lines).put("cmp", JSONArray().put(game))))
+    }
+    private fun swordLines(extra: Int): JSONArray {
+        val a = JSONArray().put(l("Two-Handed Sword", "0070dd")).put(l("Binds when equipped")).put(l("Two-Hand", r = "Sword"))
+            .put(l("34 - 52 Damage", r = "Speed 3.40")).put(l("(12.6 damage per second)")).put(l("+8 Strength")).put(l("+5 Stamina"))
+            .put(l("Durability 75 / 75")).put(l("Requires Level 20"))
+        for (k in 1..extra) a.put(l("Equip: A long line of set text number $k, the kind that makes a tooltip tall.", "00ff00"))
+        return a.put(JSONObject().put("t", "Sell Price:").put("c", "ffffff").put("m", 2311))
+    }
+    private fun onSword(p: Page): HomeBagsView {
+        val v = p.home.bagsWidget()
+        tapBag(p, 0)
+        val (x, y) = itemCentre(p, 2)
+        drawn(v); tap(p.home, x, y); drawn(v)
+        for (k in 0 until 10) p.home.previewBagsKey("PADDRIGHT")
+        drawn(v)
+        assertEquals(2489, v.state.current(v.doc!!)!!.id)
+        return v
+    }
+
+    /** "Always shown under it": the stat changes the add-on's answer carries go at the foot of the tooltip, green and red */
+    @Test fun theCompareIsAlwaysShownUnderTheTooltip() {
+        val p = page(bagsAt(HomeLayout.ModDock.FOOT_CHAT))
+        val v = onSword(p)
+        p.home.previewBags(answeredDoc(swordLines(0)))
+        p.home.previewBagsKey("PAD4"); paint(p)
+        val t = v.tipOf(v.state.current(v.doc!!)!!)
+        val a = t.getJSONArray("lines")
+        val last = (a.length() - 4 until a.length()).map { a.getJSONObject(it).getString("t") }
+        assertEquals(listOf("If you replace this item, the following stat changes will occur:", "+3 Strength", "+2 Stamina", "-1 Agility"), last)
+        assertFalse("no Compare plate: nothing beside it", t.has("cmp"))
+        assertFalse("it fits: not cut", p.home.bagsTipCut())
+        shot(p, "14_compare_under_tooltip")
+    }
+
+    /** "Fix next build": a finger drag on the widget's cut tooltip scrolls it (TipScroll's down / move / up), nothing under it is pressed;
+     *  while it is cut the right stick is the tooltip's, never the map controls' zoom */
+    @Test fun aFingerDragScrollsTheCutTooltipAndTheMapZoomWaits() {
+        val p = page(bagsAt(HomeLayout.ModDock.FOOT_CHAT))
+        val v = onSword(p)
+        val map = field(p.home, "mapView") as MapView
+        assertTrue("no tooltip: the map's right stick zooms", map.zoomClaim())
+        p.home.previewBags(answeredDoc(swordLines(14)))
+        p.home.previewBagsKey("PAD4"); paint(p)
+        assertTrue("a long tooltip is cut at the cap", p.home.bagsTipCut())
+        val (box, win) = p.home.bagsTipBoxes()
+        assertNotNull(box); assertNotNull(win)
+        assertTrue("its window is the cap or less: ${win!!.height()}", win.height() <= TipCap.MAX_H + 0.5f)
+        assertFalse("while it is cut the map's zoom waits (the stick scrolls the tooltip)", map.zoomClaim())
+        shot(p, "15_cut_tooltip_top")
+        // a finger drag up on it: it scrolls; the widget's cursor stays where it was (nothing under the tooltip was pressed)
+        val item = v.state.item; val open = v.state.open
+        val x = win.centerX(); val y0 = win.bottom - 60f
+        val t0 = SystemClock.uptimeMillis()
+        fun ev(a: Int, y: Float) { val e = MotionEvent.obtain(t0, SystemClock.uptimeMillis(), a, x, y, 0); p.home.dispatchTouchEvent(e); e.recycle(); settle(1) }
+        ev(MotionEvent.ACTION_DOWN, y0)
+        for (k in 1..10) ev(MotionEvent.ACTION_MOVE, y0 - k * 30f)
+        ev(MotionEvent.ACTION_UP, y0 - 300f)
+        val (px, max) = p.home.bagsTipScroll()
+        assertTrue("dragged 300 px up: scrolled ${px} of ${max}", px > 250f || px == max)
+        assertTrue(v.state.tip); assertEquals(item, v.state.item); assertEquals(open, v.state.open)
+        shot(p, "16_cut_tooltip_dragged")
+        // the tooltip shut (B): the zoom is the map's again
+        p.home.previewBagsKey("PAD2"); paint(p)
+        assertFalse(p.home.bagsTipCut())
+        assertTrue(map.zoomClaim())
     }
 }

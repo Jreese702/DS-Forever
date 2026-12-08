@@ -6227,8 +6227,11 @@ class MapView(context: Context) : View(context) {
     var sticksClaim: () -> Boolean = { true }
     /** the claim came back: the sticks' frame loops start from the stick as it is pushed now */
     fun sticksResume() = sticks.resume()
+    /** the right stick may zoom now: Home says no while its Bags widget's tooltip is cut (the stick scrolls that tooltip instead) */
+    var zoomClaim: () -> Boolean = { true }
     private val sticks = MapStickDriver(this, WorldMapRoomView.CURSOR_PX_S, object : MapStickDriver.Host {
         override fun sticksLive() = controls && isShown && !compact && !morphOn && !filterOpen && panelId == 0 && !pmenu.open && sticksClaim()
+        override fun zoomLive() = zoomClaim()
         override fun overMarker() = bubbleUnderCursor() >= 0
         override fun moveCursor(dx: Float, dy: Float) = controlsMove(dx, dy)
         override fun zoomBy(f: Float, dtS: Float) = controlsZoom(f, min(1f, dtS * 3f))
