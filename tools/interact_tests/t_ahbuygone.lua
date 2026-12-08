@@ -88,7 +88,7 @@ chk("nothing bought again by itself", bids() == 1)
 
 -- 2. the game's red text instead of the event
 N.move("down"); N.move("up")
-chk("a move of the player's own: the cursor is theirs again", AH.keepAt == nil)
+chk("a move of the player's own: the cursor is theirs again", AH.hold == nil)
 GAME.t = 1010
 N.cur = "ahrow 2"; build()
 ACT.ahrow("2"); ACT.ahrow("2")
