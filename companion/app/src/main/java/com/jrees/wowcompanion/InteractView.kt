@@ -137,6 +137,7 @@ class InteractView(context: Context) : View(context) {
         if (current) takeLootGone(msg, doc?.optJSONObject("loot"))
         petTrainSync(msg, current)
         prevLoot = doc?.optJSONObject("loot")
+        val prevQf = doc?.optJSONObject("qfull")
         docCurrent = current
         doc = msg
         docGt = msg.optLong("_gt", -1L)
@@ -196,15 +197,20 @@ class InteractView(context: Context) : View(context) {
                 landN = n
                 val frozen = lastSpace
                 if (frozen != null && docCurrent) {
-                    landing = ld; landAt = System.currentTimeMillis(); landLt = frozen
+                    landing = ld; landAt = fxClock(); landLt = frozen
                     landHideFrom = ld.optInt("from", -1)
                 }
+                // fix/hold-delete-anim: the landing is the game's word that the item in that slot is gone (its break plays on); an
+                // item that broke there as its delete went is not puffed again
+                val fx = fxClock()
+                ltEndConfirmAt(ld.optInt("bag"), ld.optInt("slot"), fx)
+                landBroke = ltBroke["${ld.optInt("bag")} ${ld.optInt("slot")}"]?.let { fx - it in 0L..LAND_BROKE_MS } == true
             }
         }
         // the landed card never pops back: hidden until a doc no longer lists it (the game's own clear), at most 4 s
         if (landHideFrom >= 0) {
             val still = lt0 != null && arr(lt0, "items").any { it.optInt("i") == landHideFrom }
-            if (!still || System.currentTimeMillis() - landAt > 4000L) landHideFrom = -1
+            if (!still || fxClock() - landAt > 4000L) landHideFrom = -1
         }
         if (lt0 != null) warmIcons(lt0, msg.optJSONObject("landing"))
         // the compact loot window's POP: when it opens (not when Make Space goes back to it), and its close kept on screen
@@ -213,6 +219,7 @@ class InteractView(context: Context) : View(context) {
         if (!compactNow && lootCompact && k != Kind.LOOT) { lootCloseAt = System.currentTimeMillis(); lootLast = prevLoot }
         lootCompact = compactNow
         if (k != kind) wait.clear()             // another window (or none): every press-wait ends
+        holdEndsOnDoc(prevQf, msg, k)
         kind = k; sig = s
         if (k == Kind.NONE) { pendingCmd = null; dismissedSig = null }
         takeNav(msg.optJSONObject("nav"), k)
@@ -772,6 +779,8 @@ class InteractView(context: Context) : View(context) {
             shakes[cmd] = fxClock(); postInvalidateOnAnimation()
         }
         if (msg.optBoolean("ok")) wait.answered(cmd) else wait.refused(cmd)
+        // fix/hold-delete-anim: an abandon / delete the add-on ran (the controller's release) starts its end; a refusal brings it back
+        if (abs(gameNow() - msg.optLong("_gt", gameNow())) < 5_000L) holdAck(cmd, msg.optBoolean("ok"))
         if (pendingCmd == null || pendingCmd != cmd) {
             // not one the app sent: a CONTROLLER action (the addon ran it from a press). Its refusal is shown when it is FRESH
             // (the user, 2026-10-01: "the hold to delete is not doing anything": the addon had refused it, the screen said nothing);
@@ -866,7 +875,8 @@ class InteractView(context: Context) : View(context) {
             dismissedSig = null
             note("The game kept this window open: B closes it", false)
         }
-        val want = (kind != Kind.NONE && sig != dismissedSig && ageMs() < STALE_MS && !silent) || lootClosing() || landing != null
+        val want = (kind != Kind.NONE && sig != dismissedSig && ageMs() < STALE_MS && !silent) || lootClosing() || landing != null ||
+            qfOut != null
         // #536: Mail / the auction house keep the field's keyboard at a refresh, but never over a window that is not shown
         if (kbField != null && !InteractFieldKbd.stays(kind == Kind.MAIL || kind == Kind.AUCTION, want)) hideKeyboard()
         val v = if (want) VISIBLE else GONE
@@ -875,6 +885,7 @@ class InteractView(context: Context) : View(context) {
         if (kind != Kind.NONE) postDelayed(ticker, 1000)
         if (lootClosing()) postDelayed(ticker, Motion.MODULE_CLOSE + 20)
         if (landing != null) postDelayed(ticker, LAND_ALL + 40 + landExtra(landing))
+        if (qfOut != null) postDelayed(ticker, QuestBurn.FX_MS + 40)
         invalidate()
     }
 
@@ -1069,13 +1080,14 @@ class InteractView(context: Context) : View(context) {
      * [count] > 1 (a vendor purchase only) sends the count's own cell first, from the same touch.
      * [pick] > 0 (i172, the auction house's star on a result row) sends the count cell pick-1 first ALWAYS (row 1 too): the row it names.
      */
-    private fun send(cmd: String, slot: Int, count: Int = 1, pick: Int = 0) {
+    /** the tap for [cmd]; true when it went out (fix/hold-delete-anim: a hold's end plays only for a tap that went; a dry run counts) */
+    private fun send(cmd: String, slot: Int, count: Int = 1, pick: Int = 0): Boolean {
         // Interact i174: an AH listing with no cell of its own is pressed on the one listing cell, its row number first (AhList)
         if (kind == Kind.AUCTION && cmd.startsWith("ahrow ")) {
             val au = doc?.optJSONObject("auction")
             val own = arr(au?.optJSONObject("item"), "rows").firstOrNull { "ahrow ${it.optInt("i")}" == cmd }?.let { slotOf(it) } ?: -1
             val p = AhList.press(cmd, own, au?.optJSONObject("act")?.let { slotOf(it, "list") } ?: -1)
-            if (p != null && p.cmd != cmd) { send(p.cmd, p.slot, pick = p.pick); return }
+            if (p != null && p.cmd != cmd) return send(p.cmd, p.slot, pick = p.pick)
         }
         // Interact i180: a letter with no cell of its own is pressed on the mailbox's letter cell, its number first (MailRow)
         if (kind == Kind.MAIL && cmd.startsWith("mail ")) {
@@ -1083,31 +1095,32 @@ class InteractView(context: Context) : View(context) {
             val own = arr(ml, "mails").firstOrNull { "mail ${it.optInt("i")}" == cmd }?.let { slotOf(it) } ?: -1
             val ma = ml?.optJSONObject("act")
             val p = MailRow.press(cmd, own, ma?.let { slotOf(it, "rowLo") } ?: -1, ma?.let { slotOf(it, "rowHi") } ?: -1)
-            if (p != null && p.cmd != cmd) { send(p.cmd, p.slot, pick = p.pick); return }
+            if (p != null && p.cmd != cmd) return send(p.cmd, p.slot, pick = p.pick)
         }
         val now = System.currentTimeMillis()
-        blocked(now)?.let { note(it, false); return }
-        if (slot < 0) { note("The game gave this no tap cell", false); return }
+        blocked(now)?.let { note(it, false); return false }
+        if (slot < 0) { note("The game gave this no tap cell", false); return false }
         if (dryRun) {
             lastTapAt = now
             note(if (count > 1) "Preview: qty $count, then $cmd" else "Preview: $cmd", true)
-            return
+            return true
         }
         if (count > 1 || pick > 0) {
             // same serial worker as the purchase, so the count always lands first
             val sent = TapBridge.tap(context, doc?.optJSONObject("pad"), "iqty", (if (pick > 0) pick else count) - 1) { why ->
-                post { pendingCmd = null; note(why, false) }
+                post { pendingCmd = null; note(why, false); holdTapFailed(cmd) }
             }
-            if (!sent) { note("The game cannot take a quantity yet: reload the game UI", false); return }
+            if (!sent) { note("The game cannot take a quantity yet: reload the game UI", false); return false }
         }
         askedQty = count
         val ok = TapBridge.tap(context, doc?.optJSONObject("pad"), rowOf(cmd), slot) { why ->
-            post { pendingCmd = null; note(why, false) }
+            post { pendingCmd = null; note(why, false); holdTapFailed(cmd) }
         }
-        if (!ok) { note("The game has not published its tap pad", false); return }
+        if (!ok) { note("The game has not published its tap pad", false); return false }
         pendingCmd = cmd; pendingAt = now; lastTapAt = now
         postDelayed(ticker, PENDING_FOLD_MS + 50L)
         postInvalidate()
+        return true
     }
 
     // ---------------------------------------------------------------- touch
@@ -1522,13 +1535,27 @@ class InteractView(context: Context) : View(context) {
         // the user, RC3: "When looting that animation freezes and makes the screen kind of flash black": after the loot window's
         // close animation the view stayed VISIBLE for a frame with nothing open and painted the whole screen ink. Nothing open,
         // nothing closing, nothing landing: hide at once instead
-        if (kind == Kind.NONE && !lootClosing() && landing == null) { refresh(); return }
+        if (kind == Kind.NONE && !lootClosing() && landing == null && qfOut == null) { refresh(); return }
         if (!(lootCompact || growing || landing != null || (kind == Kind.NONE && lootClosing()))) c.drawColor(Theme.ink)
         hits.clear(); glyphHits.clear(); ownPress.clear(); ownPrefix.clear(); goCmd = null; goWhy = null
         tipTouch.clear()                                  // issue #233: only a tooltip drawn this frame takes a touch
         if (landing != null) {
             if (drawLanding(c, r, now)) { postInvalidateOnAnimation(); return }
             refresh()
+        }
+        // fix/hold-delete-anim: the Quest log full screen closed (the game took the quest, the offer is taken again) while its burn still
+        // plays: the screen as it last stood, frozen (no touch), until the burn and the gap's close are over; then what is open now
+        qfOut?.let { o ->
+            if (qfEndPlaying(now)) {
+                viewA = RectF(); viewB = RectF()
+                questFull(c, r, o, now, frozen = true)
+                hits.clear(); ownPress.clear(); ownPrefix.clear()
+                postInvalidateOnAnimation()
+                return
+            }
+            qfOut = null; qfEnd.clear(); qfEndRows.clear()
+            refresh()
+            if (kind == Kind.NONE) return
         }
         if (kind == Kind.NONE && lootClosing()) {
             lootLast?.let { compactLoot(c, r, it, now, closing = true) }
@@ -4146,19 +4173,57 @@ class InteractView(context: Context) : View(context) {
     private fun lootHoldFire() {
         val (bag, sl, id) = bagKey(cur ?: ltPick) ?: run { note("Choose an item first", false); return }
         if (id <= 0) { note("That slot is empty", false); return }
-        send("lootdelc $bag", lootCells(bag)?.optInt("del", -1) ?: -1, sl)
+        // the hold is complete: the delete's ONE tap, and (only when it went) the break from this moment
+        if (send("lootdelc $bag", lootCells(bag)?.optInt("del", -1) ?: -1, sl)) ltCommit("bag $bag $sl $id", fxClock())
     }
 
-    // ---- THE DELETE LANDS AND THE SLOT CHANGES (f-delete-hold-polish): the moment the hold is full, the Delete button gets the cast
+    // ---- THE DELETE LANDS AND THE SLOT CHANGES (f-delete-hold-polish): the moment the hold is complete, the Delete button gets the cast
     // bar's completion glow (UiKit.buttonCastFill) and the item breaks in half over its tile, which shows EMPTY at once, waiting for the
     // game's answer (the slot really empty, then the loot's own landing flies into it); a blue / purple item does not break (the game's
     // Yes / No comes first). No answer in DZ_WAIT_MS (refused: the strip's line says why) = the item shows again.
-    private var dzKey: String? = null
-    private var dzAt = 0L
-    private var dzRare = false
-    private var dzBox: RectF? = null
-    private var dzItem: JSONObject? = null
+    // fix/hold-delete-anim (the user on test 1610: "on the deleting Items though it like charges the bar and then it looks like nothing
+    // happens and then does it deleting after like a second of nothing"): the break started when the APP's bar was full, not when the
+    // delete went (the controller's delete goes on A's release, read by the add-on; the app's bar runs late by a document's trip), so it
+    // could play before the delete, or not at all when A was let go as the bar filled; then nothing until the landing, whose own puff
+    // showed the deleted item again (greyed, swelling) as "the delete", a second later. Now [ltEnd] ([HoldEnd]), keyed by the item
+    // ("bag <b> <s> <id>"): the break starts as the delete goes (our tap; the controller's release: its hold gone at full, or the
+    // add-on's answer), the slot stays empty with the kit's spinner while the game answers, the landing (or the slot changed) is the
+    // game's word and never puffs that item again, and a refusal or no word in DZ_WAIT_MS brings the item back (a fade).
     private val DZ_WAIT_MS = 3000L
+    private val LT_END_BACK_MS = 240L
+    private val ltEnd = HoldEnd(UiKit.ITEM_BREAK_MS, 0L, LT_END_BACK_MS, DZ_WAIT_MS)
+    private val ltEndItems = HashMap<String, JSONObject>()      // the item as it was when its delete went (its halves are drawn from it)
+    private val ltBroke = HashMap<String, Long>()               // "<bag> <slot>" -> when an item broke there (the landing puffs none)
+    private var dzFireAt = 0L                                   // the button's completion glow (a blue / purple's too, which does not break)
+
+    /** the item [key] ("bag <b> <s> <id>") as Make Space lists it now, or null */
+    private fun ltItemOf(sp: JSONObject?, key: String): JSONObject? {
+        val (b, sl, id) = bagKey(key) ?: return null
+        for (e in arr(sp, "bags")) if (e.optInt("bag") == b)
+            for (it in arr(e, "items")) if (it.optInt("slot") == sl && it.optInt("id", 0) == id) return it
+        return null
+    }
+
+    /** the delete of [key] went to the game at [now]: its button glows; it breaks (once) unless blue / purple (the Yes / No comes first) */
+    private fun ltCommit(key: String, now: Long) {
+        val it = ltItemOf(spaceDoc(), key) ?: return
+        dzFireAt = now
+        ltBroke.entries.removeAll { e -> now - e.value > 10_000L }
+        if (it.optInt("quality", 1) < 3 && ltEnd.start(key, now)) {
+            ltEndItems[key] = it
+            bagKey(key)?.let { (b, sl, _) -> ltBroke["$b $sl"] = now }
+        }
+        postInvalidateOnAnimation()
+    }
+
+    /** the game's word: the item in [bag] [slot] is gone (a landing there) */
+    private fun ltEndConfirmAt(bag: Int, slot: Int, now: Long) {
+        for (k in ltEnd.keys()) if (k.startsWith("bag $bag $slot ")) ltEnd.confirm(k, now)
+    }
+
+    private fun ltRefuseBag(bag: Int, now: Long) {
+        for (k in ltEnd.keys()) if (k.startsWith("bag $bag ") && ltEnd.pending(k, now)) ltEnd.refuse(k, now)
+    }
     /** the Delete button's completion glow after a full hold (the cast bar's flash, a little longer to be seen) */
     private val CAST_FINISH_MS = 450L
 
@@ -4212,6 +4277,9 @@ class InteractView(context: Context) : View(context) {
     private val LAND_FLY = 550L
     private val LAND_GLOW = 300L
     private val LAND_ALL = LAND_PUFF + LAND_FLY + LAND_GLOW + 50L + LOOT_GROW
+    /** a landing this soon after the item in its tile broke (its delete) does not puff that item again */
+    private val LAND_BROKE_MS = 5_000L
+    private var landBroke = false
 
     /**
      * THE COMPACT LOOT WINDOW + POP (LOOTWIN_SPEC 6; the user, 2026-10-01: smaller, glyph hints for buttons, B = the Home disc,
@@ -4650,7 +4718,8 @@ class InteractView(context: Context) : View(context) {
         msCardFade = -1; msCardAlpha = 255; msStripText = null
         hits.clear()
         val tile = msTiles[key]
-        if (tile != null) {
+        // fix/hold-delete-anim: an item that already broke there as its delete went is not deleted a second time in the picture
+        if (tile != null && !landBroke) {
             // 1900 .. 2100: the deleted item swells 0.82 -> 1.15 and fades; a grey ring puffs out
             if (t < LAND_PUFF + 50L) {
                 val x = (t.toFloat() / LAND_PUFF).coerceIn(0f, 1f)
@@ -4913,7 +4982,12 @@ class InteractView(context: Context) : View(context) {
             if (ltPadHoldAt > 0L) ((now - ltPadHoldAt) / 1000f).coerceIn(0f, 1f) else 0f)
         var chosenBox: RectF? = null
         var chosenItem: JSONObject? = null
-        if (dzKey != null && now - dzAt > DZ_WAIT_MS) { dzKey = null; dzBox = null }
+        // the breaks under way ([ltEnd]): a slot that no longer holds its item is the game's word (live documents only: a landing's
+        // frozen Make Space still shows it)
+        if (msStripText == null) for (k in ltEnd.keys()) if (ltItemOf(sp, k) == null) ltEnd.confirm(k, now)
+        ltEnd.prune(now)
+        ltEndItems.keys.retainAll(ltEnd.keys().toSet())
+        val breaking = ArrayList<Pair<RectF, String>>()
         UiKit.asNumber(bagPaints.count, shadow = false)
         for (e in arr(sp, "bags")) {
             val b = e.optInt("bag")
@@ -4929,16 +5003,22 @@ class InteractView(context: Context) : View(context) {
                 val it = byS[sl]
                 val key = "bag $b $sl ${it?.optInt("id", 0) ?: 0}"
                 msTiles["$b $sl"] = box
-                // the moment the hold is full: the flash starts on this tile, once per hold
-                if (key == chosen && heldE >= 1f && it != null && dzKey != key && msStripText == null) {
-                    dzKey = key; dzAt = now; dzBox = RectF(box); dzItem = it; dzRare = it.optInt("quality", 1) >= 3
-                }
-                val dzT = if (key == dzKey) now - dzAt else -1L
+                // this slot's break, by the item it held (the live list may already show the slot empty, or the landing's item in it)
+                val endKey = ltEnd.keys().firstOrNull { k -> k.startsWith("bag $b $sl ") && ltEnd.state(k, now) != null }
+                val st = endKey?.let { k -> ltEnd.state(k, now) }
+                if (endKey != null && st != null && st.phase != HoldEnd.Phase.BACK) breaking.add(RectF(box) to endKey)
                 when {
                     msHide == "$b $sl" || "$b $sl" in msHideSet -> BagsView.drawSlot(c, box, null, bagPaints)
-                    // the moment it is full the item breaks over its EMPTY slot (UiKit.itemBreak, drawn below), and the slot stays
-                    // empty while the game answers
-                    dzT >= 0 && !dzRare -> BagsView.drawSlot(c, box, null, bagPaints)
+                    // the delete went: the item breaks over its EMPTY slot (UiKit.itemBreak, drawn below), and the slot stays empty while
+                    // the game answers (the kit's spinner on it once the break is over)
+                    st != null && st.phase != HoldEnd.Phase.BACK -> BagsView.drawSlot(c, box, null, bagPaints)
+                    // refused (or no word): the item fades back into its slot
+                    st != null && it != null && endKey == key -> {
+                        BagsView.drawSlot(c, box, null, bagPaints)
+                        val sv = c.saveLayerAlpha(RectF(box).apply { inset(-4f, -4f) }, (255 * st.f).toInt().coerceIn(0, 255))
+                        BagsView.drawSlot(c, box, it, bagPaints)
+                        c.restoreToCount(sv)
+                    }
                     key == chosen && heldE > 0f && it != null -> {
                         // LOOTWIN 7 (900 .. 1900 ms): the item sinks to 0.82 and loses its colour with the hold
                         BagsView.drawSlot(c, box, null, bagPaints)
@@ -4949,7 +5029,7 @@ class InteractView(context: Context) : View(context) {
                         c.scale(sc, sc, box.centerX(), box.centerY())
                         BagsView.drawSlot(c, box, it, bagPaints)
                         c.restoreToCount(sv)
-                        if (dzT < 0) UiKit.holdTile(c, box, heldE)
+                        UiKit.holdTile(c, box, heldE)
                     }
                     else -> BagsView.drawSlot(c, box, it, bagPaints)
                 }
@@ -4993,16 +5073,17 @@ class InteractView(context: Context) : View(context) {
         // way"): to 0 in MS_TIP_FADE_MS from the hold's start, back as fast when it is let go early
         val dtT = if (msTipAt > 0L) (now - msTipAt).coerceIn(0L, 100L) else 0L
         msTipAt = now
-        val tipWant = if (heldE > 0f || dzKey != null) 0f else 1f
+        val tipWant = if (heldE > 0f || breaking.isNotEmpty()) 0f else 1f
         msTipA = if (tipWant < msTipA) max(tipWant, msTipA - dtT.toFloat() / MS_TIP_FADE_MS) else min(tipWant, msTipA + dtT.toFloat() / MS_TIP_FADE_MS)
         if (msTipA != tipWant) postInvalidateOnAnimation()
         // the item breaks in half, greys and fades (the user's pick for the items); a blue / purple one waits for the game's Yes / No
-        dzBox?.let { bx ->
-            val t = now - dzAt; val itm = dzItem
-            if (!dzRare && itm != null && t < UiKit.ITEM_BREAK_MS)
-                UiKit.itemBreak(c, bx, t.toFloat() / UiKit.ITEM_BREAK_MS) { cc -> BagsView.drawSlot(cc, bx, itm, bagPaints) }
+        for ((bx, key) in breaking) {
+            val st = ltEnd.state(key, now) ?: continue
+            val itm = ltEndItems[key] ?: continue
+            if (st.phase == HoldEnd.Phase.PLAY) UiKit.itemBreak(c, bx, st.f) { cc -> BagsView.drawSlot(cc, bx, itm, bagPaints) }
+            else if (st.phase == HoldEnd.Phase.WAIT && bx.bottom > msPane.top && bx.top < msPane.bottom) UiKit.waitOverlay(c, bx)
         }
-        if (dzKey != null) postInvalidateOnAnimation()
+        if (ltEnd.keys().any { ltEnd.state(it, now) != null } || now - dzFireAt < CAST_FINISH_MS) postInvalidateOnAnimation()
         // THE TOOLTIP BY THE CURSOR: beside the chosen slot, flipped left at the edge, raised above the strip, never cut
         val strip = UiKit.strip(c, inner)
         if (chosen != null && chosenBox != null && msStripText == null && msTipA > 0.01f && chosenBox!!.bottom > msPane.top &&
@@ -5026,7 +5107,14 @@ class InteractView(context: Context) : View(context) {
         val back = RectF(strip.right - 8f - bw, strip.centerY() - bh / 2f + 2f, strip.right - 8f, strip.centerY() + bh / 2f + 2f)
         val del = RectF(back.left - 16f - 340f, back.top, back.left - 16f, back.bottom)
         val holdId = sp.optJSONObject("hold")?.optString("id")
-        if (holdId != ltHoldSeen) { ltHoldSeen = holdId; ltHoldSeenAt = now }
+        if (holdId != ltHoldSeen) {
+            // fix/hold-delete-anim: the controller's hold let go after the app's own full second on the item still chosen: the add-on
+            // (whose second began before the app saw the hold) ran the delete on that release - its break starts now, not at the
+            // answer's later trip (the answer, a refusal or no word still decide: [holdAck], DZ_WAIT_MS)
+            val was = ltHoldSeen
+            if (holdId == null && was != null && now - ltHoldSeenAt >= 1000L && was == chosen && msStripText == null && docCurrent) ltCommit(was, now)
+            ltHoldSeen = holdId; ltHoldSeenAt = now
+        }
         val ctlHeld = if (holdId != null) ((now - ltHoldSeenAt) / 1000f).coerceIn(0f, 1f) else 0f
         val touchHeld = if (ltTouchHoldAt > 0L && pressed == "lt:hold") ((now - ltTouchHoldAt) / 1000f).coerceIn(0f, 1f) else 0f
         val padHeld = if (ltPadHoldAt > 0L) ((now - ltPadHoldAt) / 1000f).coerceIn(0f, 1f) else 0f
@@ -5042,7 +5130,7 @@ class InteractView(context: Context) : View(context) {
         // THE BUTTON FILLS LIKE THE GAME'S CAST BAR (the user's pick of three, 15 Oct: option 1): its plate fills left to right with the
         // cast bar's fill and spark as the hold goes, and the moment it is full the cast bar's completion glow lights the whole button
         // and fades (CAST_FINISH_MS); the item above breaks meanwhile (UiKit.itemBreak). The glyph and the words stay on top.
-        val finishT = if (dzKey != null) now - dzAt else -1L
+        val finishT = if (dzFireAt > 0L) now - dzFireAt else -1L
         val finish = if (finishT in 0 until CAST_FINISH_MS) finishT.toFloat() / CAST_FINISH_MS else -1f
         UiKit.buttonCastFill(c, del, "Hold to delete", "rev_a",
             if (!canDel) UiKit.Button.DISABLED else if (held > 0f) UiKit.Button.DOWN else UiKit.Button.UP,
@@ -5094,9 +5182,22 @@ class InteractView(context: Context) : View(context) {
     // on Hold to abandon (for the row it chose), taps that row's abandon cell at the full second; a short tap only chooses and hints.
     private val QF_ROW = 88f
     private val QF_GAP = 8f
-    // the user, 2026-11-30: "When abandoning a quest do a little animation of the spot burning up and disappearing" ([QuestBurn]):
-    // the add-on's wait names the quest under way; the next list without it burns its row where it stood, then the gap closes
-    private val qfBurn = QuestBurn.Watch<QuestFull.Row> { it.id }
+    // the user, 2026-11-30: "When abandoning a quest do a little animation of the spot burning up and disappearing" ([QuestBurn]).
+    // fix/hold-delete-anim (the user on test 1610: "its like freezing and then just abanaoning the quest, if I accpect another quest
+    // right away it plays the burning animation of the old one at the strart of that"): the burn waited for the list to drop the quest,
+    // and the add-on closes this screen in that very document (the game took the quest: the offer is taken again), so it never showed;
+    // the quest stayed awaited, and the next Quest log full screen's first list (without it) burned it there. Now the burn STARTS as the
+    // hold completes (our tap went, or the add-on's wait / answer names the quest), keyed by the quest's id and by this screen ([qfSess]:
+    // a new screen forgets the last one's); it plays over the round trip; the row closes on the game's word (the list without it, the
+    // add-on's "gone", or the screen closing after it: [qfOut] keeps the screen on until the burn is over); "still" / a refusal / no word
+    // in [QF_END_WAIT_MS] brings the row back ([HoldEnd])
+    private val QF_END_WAIT_MS = 5_000L              // (the add-on answers within its QF_LATEST 3 s)
+    private val QF_END_BACK_MS = 240L
+    private val qfEnd = HoldEnd(QuestBurn.BURN_MS, QuestBurn.CLOSE_MS, QF_END_BACK_MS, QF_END_WAIT_MS)
+    private val qfEndRows = HashMap<Int, Pair<Int, QuestFull.Row>>()   // quest id -> its place when last listed, and its row as drawn
+    private var qfSess = Int.MIN_VALUE                // the screen's own count (doc.qfull.k): a new screen = nothing of the last one's
+    private var qfSaidSeen: String? = null            // the add-on's word (doc.qfull.said), as last seen: acted on once per change
+    private var qfOut: JSONObject? = null             // the screen as it closed with a burn still playing (drawn frozen until it ends)
     private var qfHoldSeen: Int? = null              // the add-on's hold (doc.qfull.hold) and since when the app saw it
     private var qfHoldSeenAt = 0L
     private var qfPadHoldAt = 0L                     // the controller's A held (Home's read-only reader), on a row
@@ -5158,9 +5259,97 @@ class InteractView(context: Context) : View(context) {
     private fun qfFire(id: Int) {
         val s = qfScreen() ?: return
         val row = s.rows.firstOrNull { it.id == id } ?: run { note("Choose a quest first", false); return }
-        qfFireAt = System.currentTimeMillis()
-        qfBurn.expect(row.id, fxClock())                 // (its row burns once the game's list drops it; never waited on)
-        send("qfdel ${row.id}", row.slot)
+        // the hold is complete: the abandon's ONE tap, and (only when it went) the burn from this moment
+        if (send("qfdel ${row.id}", row.slot)) qfCommit(row.id, fxClock(), s)
+    }
+
+    /** quest [id]'s abandon went to the game at [now] (our tap, or the add-on's wait / answer): its burn starts, once */
+    private fun qfCommit(id: Int, now: Long, s: QuestFull.Screen? = qfScreen()) {
+        val sc = s ?: return
+        val k = sc.rows.indexOfFirst { it.id == id }
+        if (k < 0) return
+        if (qfEnd.start(id.toString(), now)) {
+            qfEndRows[id] = k to sc.rows[k]
+            qfFireAt = now
+            postInvalidateOnAnimation()
+        }
+    }
+
+    /** a burn (or its close) is still on screen at [now]; a row coming back is not one */
+    private fun qfEndPlaying(now: Long): Boolean {
+        qfEnd.prune(now, QF_END_KEEP_MS)
+        return qfEnd.keys().any { qfEnd.state(it, now)?.let { st -> st.phase != HoldEnd.Phase.BACK } == true }
+    }
+    private val QF_END_KEEP_MS = 2_000L
+
+    /**
+     * The live screen [s] (its own count [sess]) at [now], for the burns: a new screen forgets the last one's; the add-on's wait names the
+     * quest whose abandon went out (the controller's release ran it: its burn starts if ours did not); the add-on's word, once per change
+     * ("still" = the game kept it: back; "gone" / "done" = gone); a burning quest the list no longer names = the game took it.
+     */
+    private fun qfEndsOnScreen(s: QuestFull.Screen, sess: Int, now: Long) {
+        if (sess != qfSess) { qfSess = sess; qfEnd.clear(); qfEndRows.clear(); qfSaidSeen = null; qfOut = null }
+        s.waitId?.let { qfCommit(it, now, s) }
+        val said = s.said?.let { "$it|${s.saidTitle}" }
+        if (said != qfSaidSeen) {
+            qfSaidSeen = said
+            when (s.said) {
+                QuestFull.Said.STILL -> qfEnd.refuseAll(now)
+                QuestFull.Said.GONE, QuestFull.Said.DONE -> qfEnd.confirmAll(now)
+                null -> {}
+            }
+        }
+        for (k in qfEnd.keys()) { val id = k.toInt(); if (s.rows.none { it.id == id }) qfEnd.confirm(k, now) }
+        for ((i, row) in s.rows.withIndex()) if (qfEndRows.containsKey(row.id)) qfEndRows[row.id] = i to row
+        qfEnd.prune(now, QF_END_KEEP_MS)
+        qfEndRows.keys.retainAll(qfEnd.keys().map { it.toInt() }.toSet())
+    }
+
+    /**
+     * fix/hold-delete-anim, at each document ([prevQf] = the Quest log full screen's part of the last one, [k] = what shows now): the
+     * screen closing while a burn is under way = the game took the quest (the add-on closes it then and takes the offer again), so that
+     * burn plays to its end over the screen as it last stood ([qfOut]); a screen gone with nothing playing forgets its burns; Make Space
+     * gone (no landing either) forgets its breaks.
+     */
+    private fun holdEndsOnDoc(prevQf: JSONObject?, msg: JSONObject, k: Kind) {
+        val now = fxClock()
+        val qf = msg.optJSONObject("qfull")
+        if (qf != null && prevQf != null && qf.optInt("k") != prevQf.optInt("k")) qfOut = null          // a new screen wins
+        if (prevQf != null && qf == null) {
+            qfEnd.confirmAll(now)
+            if (qfEndPlaying(now)) qfOut = prevQf else { qfEnd.clear(); qfEndRows.clear() }
+        }
+        if (k != Kind.QFULL && qfOut == null) { qfEnd.clear(); qfEndRows.clear(); qfSess = Int.MIN_VALUE }
+        val sp = msg.optJSONObject("loot")?.optJSONObject("space") ?: msg.optJSONObject("quest")?.optJSONObject("space")
+            ?: msg.optJSONObject("craft")?.optJSONObject("space")
+        if (sp == null && landing == null) { ltEnd.clear(); ltEndItems.clear() }
+    }
+
+    /** the add-on's answer to [cmd] (fresh): an abandon / delete it ran from the controller starts its end; a refusal brings it back */
+    private fun holdAck(cmd: String, ok: Boolean) {
+        val now = fxClock()
+        Regex("""^qfdel (\d+)$""").find(cmd)?.let { m ->
+            val id = m.groupValues[1].toInt()
+            if (ok) qfCommit(id, now) else qfEnd.refuse(id.toString(), now)
+            invalidate()
+            return
+        }
+        Regex("""^lootdel (\d+) (\d+) (\d+)$""").find(cmd)?.let { m ->
+            val key = "bag ${m.groupValues[1]} ${m.groupValues[2]} ${m.groupValues[3]}"
+            if (ok) ltCommit(key, now) else ltEnd.refuse(key, now)
+            invalidate()
+            return
+        }
+        // a finger's delete (the slot went as the count): refused = every break waiting in that bag comes back
+        Regex("""^lootdelc (\d+)$""").find(cmd)?.let { m -> if (!ok) { ltRefuseBag(m.groupValues[1].toInt(), now); invalidate() } }
+    }
+
+    /** our tap for [cmd] never reached the game: its end comes back */
+    private fun holdTapFailed(cmd: String) {
+        val now = fxClock()
+        Regex("""^qfdel (\d+)$""").find(cmd)?.let { qfEnd.refuse(it.groupValues[1], now) }
+        Regex("""^lootdelc (\d+)$""").find(cmd)?.let { ltRefuseBag(it.groupValues[1].toInt(), now) }
+        invalidate()
     }
 
     /** one Quest log full row's words in [box]: the level, the name, the zone and the hint, greying with the hold [rowHeld] */
@@ -5189,22 +5378,20 @@ class InteractView(context: Context) : View(context) {
         }
     }
 
-    private fun questFull(c: Canvas, r: RectF, o: JSONObject, now: Long) {
+    /** [frozen]: the screen as it closed, drawn while its burn ends ([qfOut]): nothing of it is read as news */
+    private fun questFull(c: Canvas, r: RectF, o: JSONObject, now: Long, frozen: Boolean = false) {
         val s = QuestFull.parse(o)
         val inner = UiKit.windowGround(c, r, marble = true)
         val top = r.top + 156f
         val waiting = QuestFull.waiting(s)
         val done = QuestFull.done(s)
-        // the burn ([QuestBurn]): the quest whose abandon is under way (the add-on's wait; our own hold's send), forgotten when the game
-        // kept it (said "still"); its row burns once a list comes without it
-        o.optJSONObject("wait")?.optInt("id", 0)?.let { qfBurn.expect(it, now) }
-        if (s.said == QuestFull.Said.STILL) qfBurn.refused()
-        qfBurn.onList(s.rows, now)
-        val burning = qfBurn.live(now)
-        if (burning.isNotEmpty()) postInvalidateOnAnimation()
-        // the add-on's hold and its short presses, as they arrive
-        if (s.holdId != qfHoldSeen) { qfHoldSeen = s.holdId; qfHoldSeenAt = now }
-        if (s.hint != qfHintSeen) { if (qfHintSeen >= 0 && s.hint > qfHintSeen) qfHintAt = now; qfHintSeen = s.hint }
+        if (!frozen) {
+            qfEndsOnScreen(s, o.optInt("k"), now)
+            // the add-on's hold and its short presses, as they arrive
+            if (s.holdId != qfHoldSeen) { qfHoldSeen = s.holdId; qfHoldSeenAt = now }
+            if (s.hint != qfHintSeen) { if (qfHintSeen >= 0 && s.hint > qfHintSeen) qfHintAt = now; qfHintSeen = s.hint }
+        }
+        if (qfEndPlaying(now) || qfEnd.keys().any { qfEnd.state(it, now) != null }) postInvalidateOnAnimation()
         // LEFT: the quest to accept (Make Space's "For the quest"), the giver, the count in the game's red, the order
         val lw = 380f
         c.drawText(Tr.t("To accept"), inner.left + 144f, top - 44f, UiKit.bodyPaint(22f, Theme.textDim))
@@ -5261,25 +5448,41 @@ class InteractView(context: Context) : View(context) {
         c.clipRect(msPane)
         val ground = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(120, 0, 0, 0) }
         var focusBox: RectF? = null
-        if (s.rows.isEmpty() && burning.isEmpty()) c.drawText(Tr.t("No quest here can be abandoned"), gx + 10f, paneTop + 50f, UiKit.bodyPaint(24f, Theme.textDim))
-        // the rows, a burning one standing in its old place (its height closing after the burn: the rows under it slide up)
+        // fix/hold-delete-anim: the rows whose abandon went out, by quest id ([qfEnd]): burning (from the hold's end), burnt away and
+        // waiting on the game (the gap kept), closing (the rows under it slide up), or coming back (refused: it fades in again)
+        val ends = HashMap<Int, HoldEnd.State>()
+        for (k in qfEnd.keys()) qfEnd.state(k, now)?.let { ends[k.toInt()] = it }
+        val listed = s.rows.mapTo(HashSet()) { it.id }
+        if (s.rows.isEmpty() && ends.isEmpty()) c.drawText(Tr.t("No quest here can be abandoned"), gx + 10f, paneTop + 50f, UiKit.bodyPaint(24f, Theme.textDim))
         var yAt = paneTop - msScroll
+        /** one row whose abandon went out, at [yAt]: its burn ([QuestBurn], [st].t since the hold's end), its height closing after */
+        fun burnRow(id: Int, row: QuestFull.Row, st: HoldEnd.State) {
+            val box = RectF(gx, yAt, inner.right - 8f, yAt + QF_ROW)
+            if (box.top <= paneBot && box.bottom >= paneTop)
+                QuestBurn.paint(c, box, st.t, id) { cc -> cc.drawRoundRect(box, 8f, 8f, ground); qfRow(cc, row, box, 0f) }
+            yAt += (QF_ROW + QF_GAP) * (if (st.phase == HoldEnd.Phase.CLOSE) 1f - QuestBurn.ease(st.f) else 1f)
+        }
+        // a burning quest the list no longer names stands in its old place
+        val ghostsByPlace = qfEndRows.entries.filter { it.key !in listed }.sortedBy { it.value.first }
         fun ghosts(at: Int, last: Boolean) {
-            for (g in burning) {
-                if (g.index != at && !(last && g.index > at)) continue
-                val t = now - g.at
-                val box = RectF(gx, yAt, inner.right - 8f, yAt + QF_ROW)
-                if (box.top <= paneBot && box.bottom >= paneTop)
-                    QuestBurn.paint(c, box, t, g.id) { cc -> cc.drawRoundRect(box, 8f, 8f, ground); qfRow(cc, g.row, box, 0f) }
-                yAt += (QF_ROW + QF_GAP) * QuestBurn.heightFactor(t)
+            for (g in ghostsByPlace) {
+                val place = g.value.first
+                if (place != at && !(last && place > at)) continue
+                val st = ends[g.key] ?: continue
+                if (st.phase == HoldEnd.Phase.BACK) continue               // refused, yet no longer listed: nothing to bring back
+                burnRow(g.key, g.value.second, st)
             }
         }
         for ((k, row) in s.rows.withIndex()) {
             ghosts(k, false)
+            val st = ends[row.id]
+            if (st != null && st.phase != HoldEnd.Phase.BACK) { burnRow(row.id, qfEndRows[row.id]?.second ?: row, st); continue }
+            if (st == null && qfEnd.confirmed(row.id.toString())) continue   // gone for good: a late list that still names it draws nothing
             val y = yAt
             yAt += QF_ROW + QF_GAP
             if (y > paneBot || y + QF_ROW < paneTop) continue
             val box = RectF(gx, y, inner.right - 8f, y + QF_ROW)
+            val backLayer = if (st != null) c.saveLayerAlpha(RectF(box).apply { inset(-2f, -2f) }, (255 * st.f).toInt().coerceIn(0, 255)) else -1
             c.drawRoundRect(box, 8f, 8f, ground)
             // the hold fills the row left to right in the cast bar's gold, the row's words greying with it (Make Space's tile sinks)
             val rowHeld = if (row.id == heldId) held else 0f
@@ -5289,7 +5492,8 @@ class InteractView(context: Context) : View(context) {
                 c.drawRoundRect(RectF(box.left, box.top, box.left + box.width() * rowHeld, box.bottom), 8f, 8f, fp)
             }
             qfRow(c, row, box, rowHeld)
-            if (!waiting && !done) {
+            if (backLayer >= 0) c.restoreToCount(backLayer)
+            if (!waiting && !done && !frozen) {
                 hits.add(RectF(box.left, max(box.top, msPane.top), box.right, min(box.bottom, msPane.bottom)) to "qf:row ${row.id}|${row.slot}")
                 ownPrefix.add("qf:row ")
             }

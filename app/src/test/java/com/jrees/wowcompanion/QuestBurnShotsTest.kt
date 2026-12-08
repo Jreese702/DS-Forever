@@ -26,9 +26,10 @@ import java.time.Duration
 /**
  * THE ABANDONED QUEST BURNS AWAY (the user, 2026-11-30: "When abandoning a quest do a little animation of the spot burning up and
  * disappearing"), off-device: the REAL InteractView (the Quest log full screen, i176) and the REAL Quests room, each at 0 %, 50 % and
- * 100 % of the animation ([QuestBurn.TOTAL_MS]) after the game dropped the quest. Checks: the burn starts only once the list drops the
- * quest whose abandon was under way, its row is drawn burning where it stood (warm pixels at the edge at 50 %), and at 100 % it is gone
- * and the gap closed; a refused abandon (the add-on's "still") burns nothing; the abandon's own taps are sent at once (nothing waits).
+ * 100 % of the animation ([QuestBurn.TOTAL_MS]). The Quests room: the burn starts once the list drops the quest whose abandon was under
+ * way. The Quest log full screen (fix/hold-delete-anim): the burn starts as the abandon goes (the add-on's wait), the list drops it
+ * meanwhile. Checks: the row is drawn burning where it stood (warm pixels at the edge mid-burn), and at 100 % it is gone and the gap
+ * closed; a refused abandon (the add-on's "still") leaves the row in place, no fire; the abandon's own taps are sent at once.
  * QB_SHOTS_DIR = the pictures' folder; QB_ART_ROOT = an art root (ui/kit, fonts, icons.pak).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -126,25 +127,28 @@ class QuestBurnShotsTest {
         v.update(qfDoc(), true); frame(v); settle()
         val before = hits(v).first { it.second == "qf:row 12|5" }.first
         val below = hits(v).first { it.second == "qf:row 18|6" }.first
-        // the abandon under way (the add-on's wait names it), then the game drops it ("gone")
-        v.update(qfDoc { it.put("wait", JSONObject().put("id", 12).put("title", "Wolves Across the Border")) }, true); frame(v)
-        clock += 900L
-        v.update(qfDoc(without = 12) { it.put("said", JSONObject().put("k", "gone").put("title", "Wolves Across the Border")) }, true)
+        // fix/hold-delete-anim: the hold is complete and the abandon went (the add-on's wait names it): the burn starts NOW, not when the
+        // game's list drops the quest (the add-on closes this screen in that very document when the offer is taken again)
+        v.update(qfDoc { it.put("wait", JSONObject().put("id", 12).put("title", "Wolves Across the Border")) }, true)
         val t0 = clock
         val f0 = frame(v); save("qf_burn_000.png", f0)
+        // the game drops it while it burns ("gone")
+        clock = t0 + 300L
+        v.update(qfDoc(without = 12) { it.put("said", JSONObject().put("k", "gone").put("title", "Wolves Across the Border")) }, true)
+        frame(v)
         // the same list with no burn (a new view): what the end must look like
         val plain = InteractView(app).also { it.dryRun = true; it.fxClock = { clock } }
         plain.update(qfDoc(without = 12) { it.put("said", JSONObject().put("k", "gone").put("title", "Wolves Across the Border")) }, true)
-        val base = frame(plain)
         val pane = RectF(before.left, before.top, before.right, below.bottom + 400f)
-        assertTrue("at 0 % the burnt row still stands, the rows under it in their old places (${diff(f0, base, pane)} px differ)",
-            diff(f0, base, pane) > 500)
-        clock = t0 + QuestBurn.TOTAL_MS / 2; val f50 = frame(v); save("qf_burn_050.png", f50)
         clock = t0 + QuestBurn.BURN_MS / 2; val fEdge = frame(v); save("qf_burn_edge.png", fEdge)
-        clock = t0 + QuestBurn.TOTAL_MS; val f100 = frame(v); save("qf_burn_100.png", f100)
+        val base = frame(plain)
+        assertTrue("mid-burn the burning row still stands, the rows under it in their old places (${diff(fEdge, base, pane)} px differ)",
+            diff(fEdge, base, pane) > 500)
         assertTrue("the burning row's fire edge mid-burn (${warm(fEdge, before)} warm px)", warm(fEdge, before) > 40)
-        assertTrue("at 100 % the gap is closed and no fire is left: as the list with no burn (${diff(f100, base, pane)} px differ)",
-            diff(f100, base, pane) < 30)
+        clock = t0 + QuestBurn.BURN_MS + QuestBurn.CLOSE_MS / 2; val f50 = frame(v); save("qf_burn_050.png", f50)
+        clock = t0 + QuestBurn.TOTAL_MS; val f100 = frame(v); save("qf_burn_100.png", f100)
+        assertTrue("at 100 % the gap is closed and no fire is left: as the list with no burn (${diff(f100, frame(plain), pane)} px differ)",
+            diff(f100, frame(plain), pane) < 30)
     }
 
     @Test fun aRefusedQuestLogFullAbandonBurnsNothing() {
