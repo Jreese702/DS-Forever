@@ -374,6 +374,14 @@ class LogTail(
                     trimSaid(LogTrim.line("punched", r.first, r.second, len))
                     return
                 }
+                LogTrim.unsupported(rc) && punchWorks == null && !LogTrim.TRUNCATE_FALLBACK -> {
+                    // fix/1047-freeze: never empty the log where the punch is refused (an SD card's exFAT / FAT: the game's next write
+                    // zero-fills up to its offset and freezes the top screen for seconds) - this log is not trimmed, as in 1.0.46
+                    punchWorks = false; trimDead = true
+                    runCatching { android.util.Log.i("WCLOG", "log punch refused here ($rc): the log is not trimmed (no truncation)") }
+                    trimSaid("log not trimmed: punch $rc, no truncation")
+                    return
+                }
                 LogTrim.unsupported(rc) && punchWorks == null -> {
                     punchWorks = false
                     runCatching { android.util.Log.i("WCLOG", "log punch refused here ($rc): trimming by truncation") }

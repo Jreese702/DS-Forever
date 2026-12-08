@@ -22,6 +22,18 @@ package com.jrees.wowcompanion
  *     lost; it would show as the add-on's sequence gap. Hence punch first, truncation only as the fallback.
  */
 object LogTrim {
+    /**
+     * THE TRUNCATION FALLBACK IS OFF (fix/1047-freeze, the 1.0.48 hotfix). Players on 1.0.47 with the game folder on an SD card
+     * (the five freeze reports, all SD: "top screen freezes for 4 seconds then comes back id say every 1:30") had the punch refused
+     * (-95, exFAT / FAT cannot punch a hole), so the reader EMPTIED General.log every 16 MiB. WoW keeps its own write offset, and those
+     * file systems have no sparse files: the game's next write past the emptied end makes the kernel zero-fill EVERY byte from 0 up to
+     * that offset - tens to hundreds of MB, more after each trim - inside the game's own write on its main thread. The add-on's flush
+     * (Sink.lua's pad lines, where the 48 KiB buffer is written) measured it: fmax 14146 ms, then 38930 ms; the game's profiler put
+     * WowCompanion at 656790 / 300145 / 207913 us a frame at ~2-minute steps. So where the punch is refused nothing is trimmed (as in
+     * 1.0.46: the game empties its log at every launch). The punch itself (ext4 / f2fs) stays: it frees blocks and changes no size.
+     */
+    const val TRUNCATE_FALLBACK = false
+
     /** a trim every this many bytes read (the session's ~4 MiB a minute: one every ~4 minutes) */
     const val EVERY_BYTES = 16L * 1024 * 1024
     /** never the last this many bytes before the reader's place */

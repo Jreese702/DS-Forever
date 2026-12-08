@@ -163,7 +163,14 @@ class LogTrimTest {
         } finally { game.close(); dir.deleteRecursively() }
     }
 
-    @Test fun whereThePunchIsRefusedTheLogIsEmptiedAndReadOn() {
+    /**
+     * fix/1047-freeze (the 1.0.48 hotfix): where the punch is refused (an SD card's exFAT / FAT, -95) the log is NEVER emptied. The
+     * truncation made the game's next write zero-fill up to its own offset on those file systems (no sparse files) - a multi-second
+     * freeze of the top screen every ~16 MiB (the 1.0.47 reports: fmax 14146 then 38930 ms in the add-on's flush). Not trimmed at all
+     * there, as in 1.0.46, and every document still read.
+     */
+    @Test fun whereThePunchIsRefusedTheLogIsNeverEmptied() {
+        assertFalse("the truncation fallback stays off", LogTrim.TRUNCATE_FALLBACK)
         val dir = tmp()
         val f = File(dir, "General.log")
         val game = Game(f)
@@ -173,24 +180,36 @@ class LogTrimTest {
             while (game.pos < 50 * MB) {
                 game.flush(3)
                 r.tail.pollOnce()
-                // the emptied file reads 0 until the game's next write: the reader waits, never a restart
                 r.tail.pollOnce()
             }
             r.drain()
-            assertTrue("emptied at least twice: ${trim.truncations}", trim.truncations >= 2)
-            assertTrue("the file is a hole up to the game's offset", f.length() == game.pos)
+            assertEquals("never emptied", 0, trim.truncations)
+            assertEquals("the log keeps every byte the game wrote", game.pos, f.length())
             assertEquals("every document, in order", game.sent, r.got)
             assertEquals(0, r.tail.gapCount())
             assertFalse(r.status.contains(LogTail.RESTARTED))
-            assertTrue(r.status.any { it.startsWith("log trimmed (emptied)") })
-            // a real client restart after a truncation: the file emptied and written from byte 0 -> read from the start again
+            assertFalse(r.status.any { it.startsWith("log trimmed") })
+            assertEquals("said once: ${r.status}", 1, r.status.count { it == "log not trimmed: punch ${LogTrim.EOPNOTSUPP}, no truncation" })
+            // a real client restart still reads from the start again
             game.raf.setLength(0); game.pos = 0; game.seq = 0
             val n = game.sent.size
             game.flush(2)
             r.drain()
             assertTrue(r.status.contains(LogTail.RESTARTED))
             assertEquals(game.sent.subList(n, game.sent.size), r.got.subList(r.got.size - 2, r.got.size))
+            assertEquals("still never emptied after the restart", 0, trim.truncations)
         } finally { game.close(); dir.deleteRecursively() }
+    }
+
+    /** the source: the refused punch's branch comes before the truncation's, and the switch is read there */
+    @Test fun theRefusedPunchBranchGuardsTheTruncation() {
+        val src = listOf(File("../companion/app/src/main/java/com/jrees/wowcompanion/LogTail.kt"),
+            File("companion/app/src/main/java/com/jrees/wowcompanion/LogTail.kt")).first { it.isFile }.readText()
+        val off = src.indexOf("LogTrim.unsupported(rc) && punchWorks == null && !LogTrim.TRUNCATE_FALLBACK ->")
+        val on = src.indexOf("LogTrim.unsupported(rc) && punchWorks == null ->")
+        assertTrue("guarded branch present", off > 0)
+        assertTrue("before the fallback's branch", on > off)
+        assertTrue(src.substring(off, on).contains("trimDead = true") && src.substring(off, on).contains("return"))
     }
 
     @Test fun aRunOfNulsIsSkipped() {
