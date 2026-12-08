@@ -174,6 +174,15 @@ class ControllerView(
         return sent
     }
 
+    /**
+     * cb23 HOME'S + EVERY TIME (the user, 2026-12-08: "when adding a skill to it it opens the controller menu but not the bind menu for
+     * that button?"): the room was shown with a bar open still owed ([openOnCastBar]: Home's +, the try prompt's Yes, Edit slots) and no
+     * enter went out - the host's hand-over taps nothing while the room still holds (its B's leave put off, a hold not yet let go). The
+     * open is sent now, whole (the room taken again is idempotent: the add-on's enter starts the cursor afresh), so the + still lands on
+     * its slot's chooser. True = sent; nothing owed = nothing sent.
+     */
+    fun enterOwed(): Boolean = castBarWanted && enterRoom()
+
     /** p53: the try prompt's Yes: the next room open lands on the Cast bar tab, slot 1 (once) */
     private var castBarWanted = false
     /** EDIT TABS (the review: the proposal's "Edit slots opens the Controller room's In combat bar" / "Party mode bar"): which bar that

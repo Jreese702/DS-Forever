@@ -2276,6 +2276,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // ... and the same rooms take the controller here, for every route that brings them up (each tap guarded on the room not
         // holding already: a room the GAME opened holds before its jump lands here, so nothing is tapped then - the trainer lend too)
         if (!adopt) touchRoomsEnter(was, r)
+        // cb23 (the user, 2026-12-08: "it opens the controller menu but not the bind menu for that button?"): Home's + (or another bar
+        // open) still owed because the room held already and nothing was tapped above: the room's open goes out now, its slot's chooser
+        if (!adopt && r == Room.CONTROLLER && was != r && controllerView.enterOwed()) Log.i(HomeView.TAG, "cast bar: the room held already - its owed open sent")
         // in a fight the pad follows the room shown now (PadOwnerSync)
         padOwnerStep()
         GameUi.onRoom(r)
@@ -3047,6 +3050,15 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             pf.onTap = { i -> homeView.onPartyCell?.invoke(i) }
             pf.onLong = { i -> homeView.onPartyLong?.invoke(i) }
         }
+        // cb23 THE CORNER'S EDIT (the user's pick 2026-12-08, "Same edit there too"): Home's own edit view for the corner bar in a
+        // full-screen window of the top screen, shown only while the edit is on (a held skill carried anywhere; a tap off ends it)
+        val castEditWin = s.sub("dockE").also { w ->
+            w.put(homeView.dockEditView()); w.place(0, 0, s.screenW, s.screenH); w.touchable(true); w.shown(false)
+        }
+        homeView.dockEditSize(s.screenW, s.screenH)
+        homeView.onDockEdit = { on -> castEditWin.shown(on) }
+        // cb23 (the user's pick, "One-time hint"): the corner's one-time "Hold a skill to edit" on the top screen's hint plate
+        homeView.onDockHint = { text, ms -> s.hint(text, ms) }
         // B shuts the corner's bar (its press through Home's guest "home" while it holds, else Home's own B watch)
         homeView.onDockCastClose = {
             if (chatSheet) chatSheetSet(false, "B")

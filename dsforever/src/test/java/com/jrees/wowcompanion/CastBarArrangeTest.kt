@@ -287,6 +287,27 @@ class CastBarArrangeTest {
             Tr.load(l, java.io.File(i18n, "$l.json").readText(Charsets.UTF_8))
             assertTrue(l, Tr.t(A.FIGHT_HINT, l) != A.FIGHT_HINT)
             assertTrue("$l: the edit page's line", Tr.t(A.EDIT_HINT, l) != A.EDIT_HINT)            // cb21
+            assertTrue("$l: the one-time hint", Tr.t(A.HOLD_HINT, l) != A.HOLD_HINT)          // cb23
         }
+    }
+    /** cb23 (the user's pick 2026-12-08, "Same edit there too"): the corner bar's full size = Home's BOTH bar, foot on the corner's foot */
+    @Test fun theCornerWidensToTheFullBar() {
+        val w = 1920f; val h = 1080f; val gap = 12f
+        val corner = CastStripModel.Box(1500f, 800f, 1900f, 1060f)
+        val wide = A.cornerWide(w, h, corner, gap)
+        val p = CastStripModel.place(BOTH, w, h, gap)!!
+        assertEquals(gap, wide.l, 0.01f)
+        assertEquals(w - gap, wide.r, 0.01f)
+        assertEquals(corner.b, wide.b, 0.01f)
+        assertEquals(p.b - p.t, wide.b - wide.t, 0.01f)
+        assertTrue("never above the page's top", A.cornerWide(w, h, CastStripModel.Box(0f, 0f, 10f, 5f), gap).t >= 0f)
+    }
+
+    /** cb23 (the user's pick 2026-12-08, "One-time hint"): only the first + ever, never again */
+    @Test fun theHoldHintShowsOnce() {
+        assertTrue(A.holdHintNow(CastBarArrange.Act.Arm(2), hinted = false))
+        assertFalse(A.holdHintNow(CastBarArrange.Act.Arm(2), hinted = true))
+        assertFalse(A.holdHintNow(CastBarArrange.Act.Add(2), hinted = false))
+        assertFalse(A.holdHintNow(CastBarArrange.Act.None, hinted = false))
     }
 }

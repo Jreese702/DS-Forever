@@ -30,7 +30,13 @@ object TapSpacing {
         // digit taps (PlayerMenu.digitCols: 33 - digit), and an id whose digits match taps ONE cell twice - Abandon Pet's 63 is 26, 26;
         // so are 0, 9, 18, 27, 36, 45, 54. The second fell in the 0.25 s guard, the run never started and nothing answered. Spaced
         // here, in the batch and across batches (a guest's hold / free right behind the same cell too); only a repeat ever waits
-        GuestPad.ROW)
+        GuestPad.ROW,
+        // cb23 (the user on test 1609: "when adding a skill to it it opens the controller menu but not the bind menu for that button?"):
+        // the padtab row. Its one-shot pick 39 leads most of its codes, and the Controller room's open taps it FOUR times in one batch
+        // (the bar's settings, then Tap to cast): at the launcher's ~20 ms a tap, every 39 after the first fell in the 0.25 s guard,
+        // so 29 ran raw and the room stayed on Out of combat - Home's + never reached its slot's chooser; the chooser's own 39 right
+        // behind the open's was dropped the same way. Spaced in the batch and across batches; a padtab batch with no repeat never waits
+        PadMapModel.ROW_PADTAB)
     /** the least rest a batch takes after its last tap (InputSink's TAIL_REST_MS 30; a shell's "sleep 0.08" is longer) */
     const val TAIL_MIN_MS = 30L
 

@@ -42,6 +42,8 @@ class CastBarEditView(context: Context) : View(context) {
     /** where the bar and each slot lay on Home when the edit began (this view's px; a slot scrolled out of view lies past the bar's edge) */
     private var fromBar = RectF()
     private var fromSlots: List<RectF?> = emptyList()
+    /** cb23: the full bar's box when not the bar's own row (the corner's edit), null = EditLay's own */
+    private var toWide: RectF? = null
     /** the slide: opening (true) or closing, its start (uptimeMillis); [shown] = the edit takes touches (open, not on its way back) */
     private var opening = false
     private var slideAt = 0L
@@ -91,10 +93,11 @@ class CastBarEditView(context: Context) : View(context) {
     /**
      * Home's bar was held 0.5 s on slot [held] (a set slot): the bar slides out to its full size from [barBox] (the bar's box; a Split's
      * two halves together) and [slots] (each slot's box where it lies, null = unknown: from the bar's middle), all in this view's px;
-     * the finger at [x], [y] keeps the skill lifted. [held] -1 = begun with nothing lifted.
+     * the finger at [x], [y] keeps the skill lifted. [held] -1 = begun with nothing lifted. cb23: [wide] = where the full bar lies when
+     * that is not the bar's own row (single screen mode's corner cluster: CastBarArrange.cornerWide); null = Home's own rule.
      */
-    fun open(barBox: RectF, slots: List<RectF?>, held: Int, x: Float, y: Float) {
-        fromBar = RectF(barBox); fromSlots = slots
+    fun open(barBox: RectF, slots: List<RectF?>, held: Int, x: Float, y: Float, wide: RectF? = null) {
+        fromBar = RectF(barBox); fromSlots = slots; toWide = wide?.let { RectF(it) }
         opening = true; slideAt = SystemClock.uptimeMillis(); shown = true
         lifted = held; fx = x; fy = y; pressSlot = -1; armed = -1; overTrashAt = -1L
         heldX = x; heldY = y; travelled = false
@@ -144,7 +147,7 @@ class CastBarEditView(context: Context) : View(context) {
     fun fingerCancel() { lifted = -1; overTrashAt = -1L; invalidate() }
 
     /** the layout now: the page's size and the bar's own box */
-    fun lay() = CastBarArrange.EditLay(width.toFloat(), height.toFloat(), box(fromBar))
+    fun lay() = CastBarArrange.EditLay(width.toFloat(), height.toFloat(), box(fromBar), toWide?.let { box(it) })
 
     /** the lifted skill let go at the finger: ONE edit (or nothing) */
     private fun drop() {
@@ -258,7 +261,7 @@ class CastBarEditView(context: Context) : View(context) {
         val now = SystemClock.uptimeMillis()
         val k = progress(now)
         val moving = (now - slideAt) < CastBarArrange.SLIDE_MS
-        if (!shown && !moving) { gone(); return }                           // the slide back has ended
+        if (!shown && !moving) { if (isOpen) gone(); return }               // the slide back has ended (once: onClosed once)
         val lay = lay()
         // the bar's own plate, from its own box out to the whole width on its row (no page, nothing dimmed)
         val plate = rect(CastBarArrange.lerp(box(fromBar), lay.wide, k))

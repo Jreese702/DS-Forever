@@ -212,7 +212,7 @@ class HomeView(
         setWillNotDraw(false)
         for ((_, v) in views) { addView(v); v.visibility = View.GONE }
         for (st in strips) st.onEdit = { a -> castEdit(st, a) }            // cb20: the bar's own edits (+ and hold to move)
-        for (st in strips) st.editHand = castEditHand                       // cb22: the hold widens the bar in place for its edit
+        for (st in strips) st.onArm = { _ -> castHoldHint(st) }             // cb23: the first + ever: "Hold a skill to edit", once
         castStrip.sibling = { castStrip2.takeIf { castStrip.splitHalf != 0 } }; castStrip2.sibling = { castStrip.takeIf { it.splitHalf != 0 } }
         addView(partyMenu); partyMenu.visibility = View.GONE; partyMenu.translationZ = PARTY_MENU_Z
         addView(targetMenu); targetMenu.visibility = View.GONE; targetMenu.translationZ = PARTY_MENU_Z
@@ -1077,8 +1077,11 @@ class HomeView(
     private fun onB() {
         if (typeWanted) return                                            // the tool's B comes through the guest (it closes the tool)
         // the 1535 polish: the corner's tap-to-cast bar open and its hold not given (a fight): B closes it here (the game has the press too)
+        // cb23: the tap-to-cast bar's wide edit open (Home's or the corner's): B is its Done (the bar slides back; the game has the press
+        // too while nothing of Home's holds, as the corner's bar below)
+        anyCastEdit()?.let { if (!(it === dockEditor && dockCastHeld)) { it.close(); return } }
         if (dockCastOpen && !dockCastHeld) { onDockCastClose?.invoke(); return }
-        if (editLive()) return                                            // P2: edit mode's B comes through the guest "home" (its B ladder)
+        if (editLive()) return                                           // P2: edit mode's B comes through the guest "home" (its B ladder)
         // #540 (1.0.34: "Bar would not go back to combat mode while in combat and got stuck"): the B that closes one of the app's
         // overlays over Home (a wheel, the pause / context radial, the bar cursor) is that overlay's, never Home's shrink or close
         if (HomeOverlayB.owns(classOpen || overlayOpen?.invoke() == true, overlayClosedAt, android.os.SystemClock.uptimeMillis())) return
@@ -1547,6 +1550,7 @@ class HomeView(
     val dockCastAsks = ArrayList<String>()
 
     fun dockCast(open: Boolean) {
+        if (!open) dockEditEnd("the corner's bar shut")
         if (open == dockCastOpen) return
         dockCastOpen = open
         val others = homeOwnBesidesDockCast()
@@ -1567,7 +1571,7 @@ class HomeView(
         dockCastHeld = true
         val k = msg.optString("k")
         if (onDockKey?.invoke(k) == true) return                          // round 2: the chat sheet's L / R (the host's)
-        if (k == "PAD2") onDockCastClose?.invoke()
+        if (k == "PAD2") { if (dockEditor.isOpen && onDockEdit != null) dockEditor.close() else onDockCastClose?.invoke() }   // cb23: B = the edit's Done first
     }
     /** round 2: a press of the guest "home" while the corner's hold is the chat sheet's (L / R step its chips); true = taken */
     var onDockKey: ((String) -> Boolean)? = null
@@ -2730,12 +2734,50 @@ class HomeView(
     fun castEditOpen(): Boolean = castEditor.isOpen
     /** cb22: the wide edit itself (off-device renders) */
     fun castEditPage(): CastBarEditView = castEditor
+    /**
+     * cb23 THE CORNER'S EDIT (the user's pick 2026-12-08, "Same edit there too"): single screen mode's corner tap-to-cast bar (Home's own
+     * strips, lent into the docks) gets the very same edit - a second [CastBarEditView] (the same class, the same act path: [castEdit])
+     * in a full-screen window of the top screen the host makes ([onDockEdit] shows / hides it, [dockEditSize] gives its size): held,
+     * the cluster slides out to the full bar ([CastBarArrange.cornerWide]), drag anywhere, drop on a slot / swap / the trash; Done, a tap
+     * off, B or a fight end it.
+     */
+    private val dockEditor: CastBarEditView by lazy { CastBarEditView(context).also { v ->
+        v.onAct = { a -> castEdit(castStrip, a) }
+        v.onClosed = { for (st in strips) st.underEdit = false; onDockEdit?.invoke(false) }
+    } }
+    /** the corner's bar left the screen (shut, a panel, Home's page): its edit ends at once, nothing half sent */
+    private fun dockEditEnd(why: String) {
+        if (onDockEdit == null || !dockEditor.isOpen) return
+        dockEditor.fightClose()
+        Log.i(TAG, "cast bar: the corner's edit ended ($why)")
+    }
+    /** the corner's edit view (the host puts it in its full-screen window) */
+    fun dockEditView(): CastBarEditView = dockEditor
+    /** the host: the corner edit's window shown (true) or gone; null = no window (two screens): the corner keeps no edit */
+    var onDockEdit: ((Boolean) -> Unit)? = null
+    private var dockEditW = 0f
+    private var dockEditH = 0f
+    /** the corner edit's window size (the top screen's) */
+    fun dockEditSize(w: Int, h: Int) { dockEditW = w.toFloat(); dockEditH = h.toFloat() }
+    /** cb23: the corner's edit is on screen (tests) */
+    fun dockEditOpen(): Boolean = dockEditor.isOpen
+    /** an edit (Home's or the corner's) is on screen */
+    private fun anyCastEdit(): CastBarEditView? = castEditor.takeIf { it.isOpen } ?: dockEditor.takeIf { onDockEdit != null && it.isOpen }
+    /** the editor a hold on [from] opens: the corner's for a lent strip, else Home's */
+    private fun editorFor(from: CastStripView): CastBarEditView = if (docked(from)) dockEditor else castEditor
+
     private val castEditHand = object : CastStripView.EditHand {
         override fun start(from: CastStripView, slot: Int, rawX: Float, rawY: Float): Boolean {
-            if (fightShown() || edit != null || docked(from) || !isShown || castEditor.width <= 0) return false
-            val me = IntArray(2); castEditor.getLocationOnScreen(me)
+            val dock = docked(from)
+            if (fightShown() || edit != null) return false
+            if (dock && (onDockEdit == null || dockEditW <= 0f || dockCastHidden())) return false
+            if (!dock && (!isShown || castEditor.width <= 0)) return false
+            val ed = editorFor(from)
+            if (dock) CastStripModel.Live.bar?.let { ed.update(it) }            // (the corner's view hears the documents only while it is wired)
+            if (dock) onDockEdit?.invoke(true)                                // the full-screen window first (its origin: the screen's)
+            val me = origin(ed)
             val o = IntArray(2)
-            val laid = strips.filter { it.visibility == View.VISIBLE && it.width > 0 && !docked(it) }
+            val laid = strips.filter { it.visibility == View.VISIBLE && it.width > 0 && docked(it) == dock }
             val boxes = arrayOfNulls<RectF>(CastStripModel.SLOTS)
             var whole: RectF? = null
             for (st in laid) {
@@ -2745,36 +2787,60 @@ class HomeView(
                 whole = whole?.apply { union(r) } ?: r
                 for (i in st.slotsInView()) if (boxes[i] == null) boxes[i] = st.slotRect(i).apply { offset(dx, dy) }
             }
-            // the slots scrolled out of view: where they lie past the held bar's edge (they slide in from under it)
-            from.getLocationOnScreen(o)
-            for (i in boxes.indices) if (boxes[i] == null) boxes[i] = from.slotRect(i).apply { offset((o[0] - me[0]).toFloat(), (o[1] - me[1]).toFloat()) }
+            // the slots out of view: Home's scrolled bar - past the held bar's edge (they slide in from under it); the corner's other page
+            // - from the cluster's middle (null)
+            if (!dock) {
+                from.getLocationOnScreen(o)
+                for (i in boxes.indices) if (boxes[i] == null) boxes[i] = from.slotRect(i).apply { offset((o[0] - me[0]).toFloat(), (o[1] - me[1]).toFloat()) }
+            }
             for (st in strips) if (st !== from) st.disarm()
-            castEditor.open(whole ?: return false, boxes.toList(), slot, rawX - me[0], rawY - me[1])
+            val box = whole ?: run { if (dock) onDockEdit?.invoke(false); return false }
+            val wide = if (dock) CastBarArrange.cornerWide(dockEditW, dockEditH, CastStripModel.Box(box.left, box.top, box.right, box.bottom), UiKit.MODULE_GAP)
+                .let { RectF(it.l, it.t, it.r, it.b) } else null
+            ed.open(box, boxes.toList(), slot, rawX - me[0], rawY - me[1], wide)
             for (st in laid) st.underEdit = true
-            Log.i(TAG, "cast bar: edit widens the bar (slot ${slot + 1} held)")
+            Log.i(TAG, "cast bar: edit widens the bar (slot ${slot + 1} held${if (dock) ", the corner's" else ""})")
             return true
         }
-        override fun move(rawX: Float, rawY: Float) {
-            val me = IntArray(2); castEditor.getLocationOnScreen(me); castEditor.fingerMove(rawX - me[0], rawY - me[1])
-        }
-        override fun up(rawX: Float, rawY: Float) {
-            val me = IntArray(2); castEditor.getLocationOnScreen(me); castEditor.fingerUp(rawX - me[0], rawY - me[1])
-        }
-        override fun cancel() = castEditor.fingerCancel()
+        private fun ed(): CastBarEditView = anyCastEdit() ?: castEditor
+        /** the edit view's screen origin (the corner's window stands at the screen's: 0, 0 until it is attached) */
+        private fun origin(e: CastBarEditView): IntArray = IntArray(2).also { if (e !== dockEditor || e.isAttachedToWindow) e.getLocationOnScreen(it) }
+        override fun move(rawX: Float, rawY: Float) { val e = ed(); val me = origin(e); e.fingerMove(rawX - me[0], rawY - me[1]) }
+        override fun up(rawX: Float, rawY: Float) { val e = ed(); val me = origin(e); e.fingerUp(rawX - me[0], rawY - me[1]) }
+        override fun cancel() = ed().fingerCancel()
     }
+    // cb23 (the user on test 1609: "You didn't finish what I asked you to do on editing skills on the tap to cast bar"): the hand is
+    // given to the bars HERE, after it exists. 1609 gave it in homeInitRest (the constructor's first init, ~2,500 lines above this
+    // property), when it was still null - so a held skill never widened the bar on Home: the old lift inside the bar ran instead
+    init { for (st in strips) st.editHand = castEditHand }
+
+    /**
+     * cb23 THE ONE-TIME NOTE (the user's pick 2026-12-08, "One-time hint"): the first + ever shown on the tap-to-cast bar (Home's, or the
+     * corner's in single screen mode) says "Hold a skill to edit" once - Home's short pill over the bar, the corner's on the top screen's
+     * hint plate ([onDockHint]) - and the app's prefs remember it: never again.
+     */
+    private fun castHoldHint(from: CastStripView) {
+        if (!CastBarArrange.holdHintNow(CastBarArrange.Act.Arm(0), HomeSettings.castEditHinted)) return
+        HomeSettings.castEditHinted = true
+        if (docked(from)) onDockHint?.invoke(CastBarArrange.HOLD_HINT, CastBarArrange.HOLD_HINT_MS) else castHint(from, CastBarArrange.HOLD_HINT, CastBarArrange.HOLD_HINT_MS)
+        Log.i(TAG, "cast bar: the one-time hold hint shown")
+    }
+    /** the host: a note on the top screen's hint plate ([ms] long) - the corner's one-time note */
+    var onDockHint: ((String, Long) -> Unit)? = null
 
     /** cb20: the short hint over the bar that asked ([CastBarArrange.HINT_MS]); the strip itself writes no words */
     private var hintText: String? = null
     private var hintAt = 0L
     private var hintOver: CastStripView? = null
-    fun castHint(over: CastStripView?, words: String) {
-        hintText = words; hintAt = SystemClock.uptimeMillis(); hintOver = over
+    private var hintMs = CastBarArrange.HINT_MS
+    fun castHint(over: CastStripView?, words: String, ms: Long = CastBarArrange.HINT_MS) {
+        hintText = words; hintAt = SystemClock.uptimeMillis(); hintOver = over; hintMs = ms
         invalidate()
     }
     /** cb20: the hint's pill, centred over the bar's top edge (the toast's look), fading in and out */
     private fun drawCastHint(c: Canvas) {
         val words = hintText ?: return
-        val a = CastBarArrange.hintAlpha(SystemClock.uptimeMillis() - hintAt)
+        val a = CastBarArrange.hintAlpha(SystemClock.uptimeMillis() - hintAt, hintMs)
         if (a <= 0f) { hintText = null; hintOver = null; return }
         val text = Tr.t(words)
         pToast.textSize = 26f; UiKit.asBody(pToast); pToast.color = Theme.text; pToast.alpha = (255 * a).toInt()
@@ -2800,6 +2866,7 @@ class HomeView(
     fun onCastBar(b: CastStripModel.Bar) {
         for (st in strips) st.update(b)
         castEditor.update(b)                                                 // cb22: the wide edit's slots (the add-on's lockdown ends it)
+        if (onDockEdit != null) dockEditor.update(b)                         // cb23: the corner's too
         castStripRelay()
     }
 
@@ -2827,6 +2894,7 @@ class HomeView(
     /** the bar's touch gate for Home's fight now (no re-lay: [apply] calls this before it lays the page) */
     private fun castStripGate() {
         if (fightShown() && castEditor.isOpen) castEditor.fightClose()      // cb22: a fight ends the wide edit at once, nothing half sent
+        if (fightShown() && onDockEdit != null && dockEditor.isOpen) dockEditor.fightClose()     // cb23: the corner's too
         // the vision's corner clusters (lent): the player's In combat setting itself (the user's pick: "Follow the setting")
         if (SingleVision.on && docked(castStrip)) { val h = dockCastHidden(); for (st in strips) st.fight(HomeSettings.castBarCombat, fightShown(), castPartyKeep(), h); return }
         val h = castHiddenNow(); for (st in strips) st.fight(castCombatNow(), fightShown(), castPartyKeep(), h)
@@ -7204,6 +7272,7 @@ class HomeView(
 
     /** every lent view back where it came from (last lent first), as it was; Home lays its page again */
     fun reclaimFromDocks(keepCast: Boolean = false) {
+        if (!keepCast) dockEditEnd("the docks gave the bar back")
         if (keepCast) { reclaimExcept(setOf(castStrip, castStrip2)); return }
         chatPane.dockGround = false; partyView.dockGround = false; questPane.docked = false; questPane.dockFold = false
         castLoanSide?.let { castStrip.side = it; castStrip.splitHalf = castLoanHalf; castLoanSide = null }

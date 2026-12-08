@@ -365,4 +365,177 @@ class HomeEditHoldAnyWidgetTest {
         assertEquals(EditStop.METER, (field(p.home, "editFlash") as Pair<EditStop, Long>?)?.first)
         touch(p, MotionEvent.ACTION_UP, q.centerX(), q.centerY()); settle()
     }
+
+    // ================================================================ cb23 (the user's picks 2026-12-08)
+    private val shots: java.io.File? = System.getenv("CASTBAR_CORNER_SHOTS_DIR")?.let { java.io.File(it).also { d -> d.mkdirs() } }
+    private fun save(b: android.graphics.Bitmap, name: String) {
+        shots?.let { java.io.File(it, "$name.png").outputStream().use { o -> b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o) } }
+    }
+    private fun hintNow(p: Page): String? = field(p.home, "hintText") as String?
+    /** [v]'s frames drawn over [ms] (the edit's slide runs in its own draws) */
+    private fun frames(v: View, w: Int, h: Int, ms: Long = CastBarArrange.SLIDE_MS + 60) {
+        val bm = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        var t = 0L
+        while (t <= ms) { v.draw(android.graphics.Canvas(bm)); settle(1); t += 16 }
+        bm.recycle()
+    }
+    /** [v] in a real (full-screen, no title) window, at [w] x [h]: screen locations and isShown as on the device */
+    private fun attach(v: View, w: Int, h: Int) {
+        val c = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java)
+        c.get().setTheme(android.R.style.Theme_Material_NoActionBar_Fullscreen)
+        c.setup()
+        (v.parent as? android.view.ViewGroup)?.removeView(v)
+        val holder = FrameLayout(app); holder.addView(v, FrameLayout.LayoutParams(w, h))
+        c.get().setContentView(holder)
+        settle(4); lay(v, w, h)
+    }
+
+    /** "One-time hint": the first + ever on Home's bar says "Hold a skill to edit" once; the app's prefs remember it */
+    @Test fun theFirstPlusShowsTheHoldHintOnce() {
+        val p = page(all)
+        HomeSettings.castEditHinted = false                                 // (the settings object outlives each test's app)
+        assertFalse(HomeSettings.castEditHinted)
+        val (x, y) = slotAt(p, 2)                                          // slot 3: blank
+        tap(p, x, y)
+        assertEquals("the first + : the note", CastBarArrange.HOLD_HINT, hintNow(p))
+        assertTrue("remembered in the app's prefs", HomeSettings.castEditHinted)
+        if (shots != null) {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(400))
+            val bm = android.graphics.Bitmap.createBitmap(W, H, android.graphics.Bitmap.Config.ARGB_8888)
+            p.home.draw(android.graphics.Canvas(bm)); save(bm, "hint_0_first_plus_on_home")
+        }
+        settle(200)                                                        // it fades (past its 2.4 s)
+        val bm = android.graphics.Bitmap.createBitmap(W, H, android.graphics.Bitmap.Config.ARGB_8888)
+        p.home.draw(android.graphics.Canvas(bm))
+        assertNull("gone after its life", hintNow(p))
+        tap(p, slotAt(p, 4).first, slotAt(p, 4).second)                   // another + : no note again
+        assertNull("never again", hintNow(p))
+        assertTrue("the + still works", p.adds.isEmpty())
+        assertTrue(CastBarArrange.holdHintNow(CastBarArrange.Act.Arm(0), false) && !CastBarArrange.holdHintNow(CastBarArrange.Act.Arm(0), true))
+    }
+
+    /** "Same edit there too": single screen mode's corner bar (Home's own strip lent into the corner's dock, round 2's 2 x 2 page) */
+    @Config(qualifiers = "w1920dp-h1080dp-mdpi")
+    @Test fun theCornerBarHasTheSameEdit() {
+        val wasOn = SingleVision.on; val wasR2 = SingleVision.round2
+        SingleVision.on = true; SingleVision.round2 = true
+        try {
+            val p = page(HomeLayout())
+            HomeSettings.castEditHinted = false
+            val sw = 1920; val sh = 1080
+            val root = FrameLayout(app)
+            fun slot() = FrameLayout(app)
+            val chat = slot(); val party = slot(); val map = slot()
+            val cb = SingleVision.R2_CLUSTER_BOX
+            val cast = FrameLayout(app)
+            root.addView(cast, FrameLayout.LayoutParams(cb.r - cb.l, cb.b - cb.t).apply { leftMargin = cb.l; topMargin = cb.t })
+            val win = FrameLayout(app).also { it.visibility = View.GONE }
+            root.addView(win, FrameLayout.LayoutParams(sw, sh))
+            val ed = p.home.dockEditView()
+            win.addView(ed, FrameLayout.LayoutParams(sw, sh))
+            val shown = ArrayList<Boolean>()
+            p.home.dockEditSize(sw, sh)
+            p.home.onDockEdit = { on -> shown += on; win.visibility = if (on) View.VISIBLE else View.GONE }
+            val hints = ArrayList<String>()
+            p.home.onDockHint = { t, _ -> hints += t }
+            p.home.lendToDocks(chat, party, map, null, cast, null)
+            attach(root, sw, sh); lay(root, sw, sh); settle(4); lay(root, sw, sh)
+            val o = IntArray(2); root.getLocationOnScreen(o)
+            assertEquals("(the window at the screen's corner)", listOf(0, 0), o.toList())
+            val st = strip(p)
+            assertTrue("the strip stands in the corner", p.home.docked(st) && st.parent === cast)
+            fun shot(name: String) {
+                if (shots == null) return
+                lay(root, sw, sh)
+                val bm = android.graphics.Bitmap.createBitmap(sw, sh, android.graphics.Bitmap.Config.ARGB_8888)
+                val c = android.graphics.Canvas(bm); c.drawColor(android.graphics.Color.rgb(46, 58, 44))     // (the game under the docks)
+                c.save(); c.translate(cb.l.toFloat(), cb.t.toFloat()); cast.draw(c); c.restore()
+                if (ed.isOpen) ed.draw(c)
+                save(bm, name)
+            }
+            // screen px of the corner strip's slot [i] (page 1: slots 1-4)
+            fun at(i: Int): Pair<Float, Float> { val r = st.slotRect(i); return (cb.l + r.centerX()) to (cb.t + r.centerY()) }
+            fun ev(a: Int, x: Float, y: Float) {
+                val e = MotionEvent.obtain(t0, SystemClock.uptimeMillis(), a, x, y, 0); e.offsetLocation(-cb.l.toFloat(), -cb.t.toFloat())
+                st.onTouchEvent(e); e.recycle()
+            }
+            shot("corner_0_cluster_at_rest")
+            // the one-time note on the corner's first + (the top screen's hint plate)
+            val (bx, by) = at(2)
+            t0 = SystemClock.uptimeMillis(); ev(MotionEvent.ACTION_DOWN, bx, by); settle(3); ev(MotionEvent.ACTION_UP, bx, by); settle(3)
+            assertEquals("the corner's first + : the note on the top screen", listOf(CastBarArrange.HOLD_HINT), hints)
+            // hold slot 1 (Lightning Bolt): the cluster slides out to the full bar, in its window
+            val (x0, y0) = at(0)
+            t0 = SystemClock.uptimeMillis(); ev(MotionEvent.ACTION_DOWN, x0, y0)
+            settle(34)                                                     // past the 0.5 s hold
+            assertTrue("held: the corner's edit opens", p.home.dockEditOpen())
+            assertEquals("its window shown", listOf(true), shown)
+            assertEquals(0, ed.lifted)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(CastBarArrange.SLIDE_MS / 2)); shot("corner_1_sliding_out")
+            settle(20)
+            val lay = ed.lay()
+            assertEquals("the full bar: the whole width less the edge both sides", UiKit.MODULE_GAP, lay.wide.l, 0.5f)
+            assertEquals(sw - UiKit.MODULE_GAP, lay.wide.r, 0.5f)
+            assertEquals("its foot on the cluster's foot", cb.b.toFloat(), lay.wide.b, 0.5f)
+            assertTrue("all eight slots on it", (0 until 8).all { lay.slot(it).r <= lay.wide.r + 0.5f && lay.slot(it).l >= lay.wide.l - 0.5f })
+            // carry it far across the screen, over the trash
+            val tr = lay.trash
+            for (k in 1..10) { ev(MotionEvent.ACTION_MOVE, x0 + ((tr.l + tr.r) / 2f - x0) * k / 10f, y0 + ((tr.t + tr.b) / 2f - y0) * k / 10f); settle(1) }
+            shot("corner_2_over_the_trash")
+            // on to slot 6 (Lightning Shield) instead: the swap
+            val s6 = lay.slot(5)
+            for (k in 1..6) { ev(MotionEvent.ACTION_MOVE, (s6.l + s6.r) / 2f, (s6.t + s6.b) / 2f); settle(1) }
+            shot("corner_3_onto_a_set_slot")
+            ev(MotionEvent.ACTION_UP, (s6.l + s6.r) / 2f, (s6.t + s6.b) / 2f); settle(2)
+            assertEquals("dropped on a set slot: the swap", CastBarArrange.Act.Move(0, 5), field(ed, "pendingAct"))
+            assertTrue("the bar stays wide", ed.isOpen && ed.shown)
+            shot("corner_4_swapped")
+            // B is its Done: it slides back, the window goes
+            HomeView::class.java.getDeclaredMethod("onB").apply { isAccessible = true }.invoke(p.home)
+            frames(ed, sw, sh)
+            assertFalse("B ended it", p.home.dockEditOpen())
+            assertEquals(listOf(true, false), shown)
+            assertFalse(st.underEdit)
+            shot("corner_5_back_after_B")
+            // a tap off the bar ends it too; and the docks giving the bar back end it at once
+            t0 = SystemClock.uptimeMillis(); ev(MotionEvent.ACTION_DOWN, x0, y0); settle(34); ev(MotionEvent.ACTION_UP, x0, y0); settle(25)
+            assertTrue(p.home.dockEditOpen())
+            val off = MotionEvent.obtain(SystemClock.uptimeMillis(), SystemClock.uptimeMillis(), MotionEvent.ACTION_DOWN, 900f, 200f, 0)
+            ed.onTouchEvent(off); off.recycle()
+            val up = MotionEvent.obtain(SystemClock.uptimeMillis(), SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, 900f, 200f, 0)
+            ed.onTouchEvent(up); up.recycle(); frames(ed, sw, sh)
+            assertFalse("a tap off the bar ended it", p.home.dockEditOpen())
+            t0 = SystemClock.uptimeMillis(); ev(MotionEvent.ACTION_DOWN, x0, y0); settle(34); ev(MotionEvent.ACTION_UP, x0, y0); settle(4)
+            assertTrue(p.home.dockEditOpen())
+            p.home.reclaimFromDocks()
+            assertFalse("the bar given back: the edit ends at once", p.home.dockEditOpen())
+        } finally { SingleVision.on = wasOn; SingleVision.round2 = wasR2 }
+    }
+
+    /** cb23 (the user on 1609: "You didn't finish what I asked you to do on editing skills on the tap to cast bar"): on the REAL Home a
+     *  held skill widens the bar (1609 handed the bars a null hand, so the old lift inside the bar ran instead) */
+    @Config(qualifiers = "w1920dp-h1080dp-mdpi")
+    @Test fun aHeldSkillOnHomeWidensTheBar() {
+        val p = page(all)
+        attach(p.home, W, H)
+        val st = strip(p)
+        assertNotNull("the bar has Home's hand", field(st, "editHand"))
+        val (x, y) = slotAt(p, 0)                                          // Lightning Bolt
+        t0 = SystemClock.uptimeMillis()
+        touch(p, MotionEvent.ACTION_DOWN, x, y)
+        settle(34)                                                         // past the 0.5 s hold
+        assertTrue("held: the bar widens (the wide edit)", p.home.castEditOpen())
+        assertEquals("not the old lift inside the bar", -1, st.liftedSlot)
+        assertEquals("the skill under the finger", 0, p.home.castEditPage().lifted)
+        assertFalse("Home's own edit mode stays shut", p.home.editing)
+        touch(p, MotionEvent.ACTION_UP, x, y); settle()
+        if (shots != null) {
+            val bm = android.graphics.Bitmap.createBitmap(W, H, android.graphics.Bitmap.Config.ARGB_8888)
+            p.home.draw(android.graphics.Canvas(bm)); save(bm, "home_0_real_home_hold_widens")
+        }
+        HomeView::class.java.getDeclaredMethod("onB").apply { isAccessible = true }.invoke(p.home)
+        assertFalse("B is its Done (it slides back)", p.home.castEditPage().shown)
+        frames(p.home.castEditPage(), W, H)
+        assertFalse("slid back: gone", p.home.castEditOpen())
+    }
 }

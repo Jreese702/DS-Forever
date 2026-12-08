@@ -395,6 +395,11 @@ object HomeSettings {
     var castBarAsked: Boolean
         get() = prefs?.getBoolean(KEY_CAST_ASKED, false) ?: false
         set(v) { if (v != castBarAsked) prefs?.edit()?.putBoolean(KEY_CAST_ASKED, v)?.apply() }
+    /** cb23 (the user's pick 2026-12-08, "One-time hint"): the tap-to-cast bar's "Hold a skill to edit" note was shown (the first + ever,
+     *  Home's bar or the corner's): never again */
+    var castEditHinted: Boolean
+        get() = prefs?.getBoolean(KEY_CAST_EDIT_HINT, false) ?: false
+        set(v) { if (v != castEditHinted) prefs?.edit()?.putBoolean(KEY_CAST_EDIT_HINT, v)?.apply() }
     /** the player has set the bar's side in Settings at least once (or the old Home row's On): their own choice, nothing to ask */
     val castBarChosen: Boolean
         get() = prefs?.let { it.contains(KEY_CAST_SIDE) || it.contains(KEY_CAST_STRIP) } ?: false
@@ -431,6 +436,7 @@ object HomeSettings {
     private const val KEY_CAST_SIDE = "castBarSide"
     private const val KEY_CAST_COMBAT = "castBarCombat"
     private const val KEY_CAST_ASKED = "castBarAsked"
+    private const val KEY_CAST_EDIT_HINT = "castEditHinted"
     private const val KEY_CAST_PARTY = "castBarPartyShow"
     private const val KEY = "rest"
     private const val KEY_CLOCK_HEARTH = "clockHearth"
