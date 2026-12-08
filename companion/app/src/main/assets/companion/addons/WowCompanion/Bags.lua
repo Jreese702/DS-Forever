@@ -22,6 +22,10 @@
 --   (1) A QUEST ITEM'S QUESTS: its row carries qs = Quests' WC.questsForItem (q77: the item's tooltip quest-title lines, the tracker item, the
 --       log's item objectives, QuestieDB when installed, the quest it begins), each { id, t, lv, tv }, and the document plv (the player's
 --       level) and qtr (UnitQuestTrivialLevelRange): the app colours each title as the game colours quest levels. Nothing known = no qs.
+--   bags-qitem1 (feat/quest-item-status; the user, 2026-12-08, on test 1609: "I have a bunch of quest Items that don't have a quest name
+--       listed. Does that mean there's no quest active for it? Can we make that more clear somehow?"): the row also carries qst, Quests
+--       q79's status ("log" / "start" / "notlog" / "done" / "none"), and qs may hold the quest the item begins (st, ws "log" / "done") and,
+--       with QuestieDB, quests out of the log (nl, dn): the app's tooltip always says where a quest item stands, never a blank.
 --   (2) THE DESTROY BUG: the Y menu's Destroy opened the Destroy picker (bags-act1's Suggested list, the item last) whenever anything was
 --       suggested, so a Destroy chosen on ONE item showed a list. Destroy now goes straight to that item's confirm (ACT.confirm), the
 --       game's own dialog: A Yes = one delete (WC.bagsDestroy), B No. The picker is no longer opened from the menu; destroy mode's Y
@@ -1303,8 +1307,10 @@ function WC.collectBags(equipped)            -- fb1: the equipment, when the cal
                     end
                     -- bags-trash1: a quest item's quests (Quests q77, read only), each with its level for the app's difficulty colour
                     if (row.quest or row.cls == 12) and type(WC.questsForItem) == "function" then
-                        local okF, qs = pcall(WC.questsForItem, id, row.name, bag, slot, startQ)
+                        local okF, qs, qst = pcall(WC.questsForItem, id, row.name, bag, slot, startQ)
                         if okF and type(qs) == "table" and qs[1] then row.qs = qs end
+                        -- bags-qitem1: where the item stands ("log" / "start" / "notlog" / "done" / "none"; none in a fight's unknown)
+                        if okF and type(qst) == "string" then row.qst = qst end
                     end
                     items[#items + 1] = row
                 end

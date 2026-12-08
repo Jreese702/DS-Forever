@@ -302,7 +302,7 @@ QINFO = { [9] = { isQuestItem = true } }
 C_Container.GetContainerItemQuestInfo = function(b, s) return QINFO[s] or { isQuestItem = false } end
 QFI = {}
 WowCompanion.questsForItem = function(id, name, bag, slot, startQ) QFI[#QFI + 1] = id
-    if id == 609 then return { { id = 18, t = "Brotherhood of Thieves", lv = 4, tv = true } } end; return {} end
+    if id == 609 then return { { id = 18, t = "Brotherhood of Thieves", lv = 4, tv = true } }, "log" end; return {}, "none" end
 function UnitLevel() return 12 end
 function UnitQuestTrivialLevelRange() return 5 end
 BAGS = WowCompanion.collectBags()
@@ -311,7 +311,9 @@ function rowOf(id) for _, r in ipairs(BAGS.items or {}) do if r.id == id then re
 ''')
 check(L.eval('rowOf(609) ~= nil and rowOf(609).qs ~= nil and rowOf(609).qs[1].t == "Brotherhood of Thieves" and rowOf(609).qs[1].lv == 4'),
       "a quest item's row: qs from WC.questsForItem (title, level)")
+check(L.eval('rowOf(609).qst') == "log", "bags-qitem1: the row's qst = Quests' status (log)", L.eval('rowOf(609).qst'))
 check(L.eval('rowOf(604) ~= nil and rowOf(604).qs == nil'), "a plain item: no qs")
+check(L.eval('rowOf(604).qst') is None, "bags-qitem1: a plain item: no qst (never asked)")
 check(L.eval('(function() for _, id in ipairs(QFI) do if id ~= 609 then return false end end; return #QFI > 0 end)()'),
       "WC.questsForItem is asked only for quest items", lst(L.eval('QFI')))
 check(L.eval('BAGS.plv') == 12 and L.eval('BAGS.qtr') == 5, "the doc: plv 12, qtr 5", (L.eval('BAGS.plv'), L.eval('BAGS.qtr')))
