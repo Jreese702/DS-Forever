@@ -116,7 +116,9 @@ object HomePauseModel {
             Slice("buffs", "View Buffs", Kind.HOME),
             // feat/wheel-game-windows (the owner, 2026-12-02: "Open game windows"): the game's own windows, no longer "Coming later"
             window(GameWindows.TRACKING, "Minimap Settings"),
-            window(GameWindows.COLLECTIONS, "Collections"),
+            // feat/collections-room (the user, 2026-12-08: "We need to develope the collection and legacy talent pages."; their pick
+            // "Own room, all tabs"): Collections opens OUR room now; the game's own window is the room's "Game window" button
+            room(GameWindows.COLLECTIONS, "Collections", "COLLECTIONS"),
         )),
         // page 2 (CENTRE, the one it opens on)
         kitOrder(listOf(

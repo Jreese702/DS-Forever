@@ -24,6 +24,7 @@ object DocMemory {
         "party", "partycfg", "taxinet", "chat", "quests", "questwin", "mapwin", "radial", "sradial", "smartor", "auras", "interact",
         "dialogs", "pvp", "hub", "lay", "character", "social", "gf", "spells", "prof", "profrec", "calendar", "macros", "talents",
         "talentsel", "padmap", "castbar", "dmeter",
+        "coll",                                                       // feat/collections-room: the Collections room's lists (each part replaces its own)
         "wingsplan",                                                  // feat/app-wings: the add-on's solved spots for the top Wings (the last one wins)
         "dungeon", "qdbdq",                                           // feat/dungeon-atlas: where the player is + the run's kills; QuestieDB's dungeon quests
     )
@@ -46,6 +47,7 @@ object DocMemory {
         "padaim",                                                     // TapPad pad28: the game aims a placement (current only; TapAim)
         "gwin",                                                       // Radial r31: the pause wheel's game windows (current only; resent on change)
         "wcprobe",                                                    // the test builds' probes' log lines (LT / RT, the Encounter Journal): never replayed
+        "collpad", "collack",                                                    // feat/collections-room: a press while the Collections room holds (current only)
     )
 
     fun keeps(type: String): Boolean = type in KEEP

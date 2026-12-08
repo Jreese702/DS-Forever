@@ -1688,3 +1688,741 @@ WC.character = { version = CV, barsOnly = BARS_ONLY, emit = emit, collect = COLL
                   initOpenCell = initOpenCell, initCloseCell = initCloseCell, onOpenTap = onOpenTap, onCloseTap = onCloseTap,
                   onSetCell = onSetCell, unequipAck = unequipAck, swapAck = swapAck, eqFirst = EQ_FIRST, eqCells = EQ_CELLS, syncAsk = syncAsk, syncB = syncB,
                   bindWorn = bindWorn, box = BOX }   -- standIn / ctl for tools/test_character.py; the touch pair for Auras.lua
+
+-- ==== COLLECTIONS ROOM BEGIN (co: its own function, so its locals stay apart; a new .toc file would load only on a game restart) ====
+-- THE COLLECTIONS ROOM'S FEED (the user, 2026-12-08: "We need to develope the collection and legacy talent pages."; the picks: "Own room,
+-- all tabs" and "List + details"). The game's Collections window (CollectionsJournal, the camelot tab set: Mounts, Pet Journal, Toy Box,
+-- Heirlooms when the game shows that tab, Appearances) read as data, so the bottom screen shows it without the game's window. The game's
+-- own window stays one button away in the room (the pause wheel's GameWindows route).
+--
+-- co2 THE ACTIONS (step 2; the user's picks: "view first, then Summon / Favorite / Use toy"): see THE ROOM'S ROW below. Each is ONE
+-- call for ONE tap of the player's (a plain call: summon / dismiss a mount or a pet, the game's random favorite mount, a favorite
+-- toggled), refused in a fight and wherever the game's own check refuses (GetMountUsabilityByID with indoors, GetPetSummonInfo); Use
+-- toy is protected, so it is a SECURE cell of ours armed with the picked toy (the radial's way): the tap is the hardware press.
+-- Everything else below stays as step 1 had it:
+-- READ-ONLY (step 1, co1). Nothing in this file changes the game: no filter, no favorite, no summon, no CVar, no binding, no macro. The
+-- journal's filters are SAVED settings of the game's window (C_MountJournal.SetCollectedFilterSetting, C_PetJournal.SetFilterChecked,
+-- C_ToyBox.SetCollectedShown, C_TransmogCollection.SetCollectedShown ...): never called; the room filters on the APP side only, from
+-- unfiltered reads. ONE exception the game imposes: the toy list is only readable through the game's filtered index
+-- (C_ToyBox.GetNumFilteredToys / GetToyFromIndex), so the `t` part says the total (GetNumToys) beside what the filter shows and the
+-- room says so when they differ.
+--
+-- THE CONTROLLER (as the Calendar room): while the room is on the bottom screen it holds the controller as a guest of interact's shared
+-- capture ("collections"), every press relayed as {"type":"collpad"}; the room's cursor is the app's. The app opens / closes the hold by
+-- the Spells guest's fourth-page codes 7 / 8 (Book b104: padtab 39, 38, 0, 7 / 8; the user: "Legacy gives back 4"; 9-10 kept for this
+-- room). No game action either way.
+--
+-- WHAT IT SENDS: {"type":"coll","v":CV,"c":{<parts>}}, only the parts that changed (each deduped on its encoded form):
+--   m    mounts collected and shown for this character: { id, n name, i icon, sp spell, f favorite, s source, d description },
+--        by name
+--   ms   the mounts' state now: a = the active mount's id (0 none), mtd = IsMounted(), x = { {id, the game's own reason}, ... } for
+--        each collected mount the game's own usability check refuses here (GetMountUsabilityByID, indoors checked)
+--   p    pets owned (GetOwnedPetIDs, unfiltered): { g guid, n name (the custom name when one), sn the species' name under a custom
+--        one, i icon, f favorite, lv level, s source, d description }, by name
+--   ps   the pets' state: a = the summoned pet's guid, ul = the journal's favorites unlocked, x = { {guid, the game's reason}, ... }
+--   t    toys: n = GetNumToys(), fl = what the game's toy filter shows (GetNumFilteredToys), l = { id, n, i, f, h has, tl tooltip
+--        lines (read once per toy, out of a fight) }, in the filter's order
+--   h    heirlooms: on = C_HeirloomInfo.HeirloomsAvailable() (the game's tab shows only then), l = { id, n, i, h has, s source }
+--   a    appearances, by the game's own category: { c category, n its name, k collected count, w = worn visuals, l = { {v, icon} } }
+--   ctl  the controller: held, want, why, n
+--   door the pad's grid and the door's two fourth-page codes (open 7 / close 8, Book b104) for the app's taps
+--   str  the game's own words for the tab names and labels
+-- Heavy parts are never walked in a fight (kept dirty, read at its end). The core heartbeat re-sends: the light parts every beat, the
+-- heavy ones every HEAVY_EVERY-th beat while the room wants the controller (else every IDLE_EVERY-th), everything on login / zone.
+
+(function()
+    if BARS_ONLY then return end
+    local WC = _G.WowCompanion
+    if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function" then return end
+    local S, CALL = WC.S, WC.CALL
+
+    -- ONE table for the file's state and helpers (the main chunk keeps few locals)
+    local K = {
+        P4_OPEN = 7, P4_CLOSE = 8,     -- Book b104's fourth-page codes for the door (open / close)
+        V = "co3",            -- bump on every change; co3 the random favorite PET (cell rp, the user's pick "Add random pet"); co2 the actions (row "coll"); co1 THE COLLECTIONS ROOM, READ-ONLY (the user, 2026-12-08)
+        GUEST = "collections",
+        HEAVY_EVERY = 4, IDLE_EVERY = 16,
+        MAX_LOOKS = 120,      -- visuals per category at most (a weapon class may hold hundreds)
+        TIP_LINES = 8,
+        PARTS = { "m", "ms", "p", "ps", "t", "h", "a", "ctl", "door", "str", "sel", "keys" },
+        HEAVY = { m = true, p = true, t = true, h = true, a = true },
+        -- the worn slots whose item's look is marked "worn" (head .. tabard, the weapons)
+        WORN = { 1, 3, 4, 5, 6, 7, 8, 9, 10, 15, 16, 17, 18, 19 },
+        WORDS = { "MOUNTS", "PETS", "TOY_BOX", "HEIRLOOMS", "WARDROBE", "COLLECTIONS", "BATTLE_PET_SUMMON", "PET_DISMISS",
+                  "BATTLE_PET_FAVORITE", "BATTLE_PET_UNFAVORITE", "MOUNT_JOURNAL_SUMMON_RANDOM_FAVORITE_MOUNT", "MOUNT", "DISMISS",
+                  "TOY", "USE", "ERR_NOT_IN_COMBAT" },
+        dirty = {}, cache = {}, last = {}, beats = 0, queued = false,
+        tips = {},            -- toy id -> its tooltip lines (read once)
+        ctlr = { want = false, held = false, why = nil, n = 0 },
+    }
+    WC.collections = K
+
+    local function real(v) return v ~= nil and v ~= WC.ABSENT and v ~= WC.SECRET and v ~= WC.THREW end
+    local function TS(fn) local v = S(fn); if type(v) == "string" and real(v) then return v end end
+    local function TN(fn) local v = S(fn); if type(v) == "number" then return v end end
+    local function P(v) if v ~= nil and WC.isPlain(v) then return v end end
+    K.TS, K.TN, K.P = TS, TN, P
+    function K.inCombat() return InCombatLockdown() == true end
+
+    -- the game's text without its markup: colours, textures, links; |n is a new line
+    function K.clean(s)
+        s = P(s)
+        if type(s) ~= "string" then return nil end
+        s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("|A.-|a", ""):gsub("|H.-|h", ""):gsub("|h", "")
+        s = s:gsub("|n", "\n"):gsub("^%s+", ""):gsub("%s+$", "")
+        if s == "" then return nil end
+        return s
+    end
+
+    local function byName(a, b)
+        local x, y = (a.n or ""):lower(), (b.n or ""):lower()
+        if x ~= y then return x < y end
+        return tostring(a.id or a.g or "") < tostring(b.id or b.g or "")
+    end
+    K.byName = byName
+
+    -- ---------------------------------------------------------------- MOUNTS
+
+    local function mountApi() return type(C_MountJournal) == "table" and type(C_MountJournal.GetMountIDs) == "function" end
+
+    function K.collect_m()
+        if not mountApi() then return false end
+        local ok, ids = CALL(C_MountJournal.GetMountIDs)
+        if not ok or type(ids) ~= "table" then return false end
+        local out = {}
+        for _, raw in ipairs(ids) do
+            local id = P(raw)
+            if type(id) == "number" then
+                local okI, name, spellID, icon, _, _, _, fav, _, _, hide, got = CALL(C_MountJournal.GetMountInfoByID, id)
+                name = okI and K.clean(name) or nil
+                if name and P(got) == true and P(hide) ~= true then
+                    local e = { id = id, n = name, i = TN(function() return icon end), sp = TN(function() return spellID end),
+                                f = P(fav) == true or nil }
+                    local okE, _, desc, src = CALL(C_MountJournal.GetMountInfoExtraByID, id)
+                    if okE then e.d = K.clean(desc); e.s = K.clean(src) end
+                    out[#out + 1] = e
+                end
+            end
+        end
+        table.sort(out, byName)
+        return out
+    end
+
+    function K.collect_ms()
+        if not mountApi() then return false end
+        local st = { a = 0, mtd = P(IsMounted and IsMounted()) == true or nil, x = {} }
+        local list = K.cache.m
+        if type(list) ~= "table" then list = K.collect_m() end
+        if type(list) ~= "table" then return st end
+        for _, e in ipairs(list) do
+            local okI, _, _, _, active = CALL(C_MountJournal.GetMountInfoByID, e.id)
+            if okI and P(active) == true then st.a = e.id end
+            local okU, usable, err = CALL(C_MountJournal.GetMountUsabilityByID, e.id, true)
+            if okU and P(usable) == false then st.x[#st.x + 1] = { e.id, K.clean(err) or "" } end
+        end
+        return st
+    end
+
+    -- ---------------------------------------------------------------- PETS (the Classic pet journal: companions, no battles)
+
+    local function petApi() return type(C_PetJournal) == "table" and type(C_PetJournal.GetOwnedPetIDs) == "function" end
+
+    function K.collect_p()
+        if not petApi() then return false end
+        local ok, ids = CALL(C_PetJournal.GetOwnedPetIDs)
+        if not ok or type(ids) ~= "table" then return false end
+        local out = {}
+        for _, raw in ipairs(ids) do
+            local g = P(raw)
+            if type(g) == "string" then
+                local okI, info = CALL(C_PetJournal.GetPetInfoTableByPetID, g)
+                if okI and type(info) == "table" then
+                    local species = K.clean(info.name)
+                    local custom = K.clean(info.customName)
+                    local n = custom or species
+                    if n then
+                        out[#out + 1] = { g = g, n = n, sn = custom and species or nil, i = TN(function() return info.icon end),
+                                          f = P(info.isFavorite) == true or nil, lv = TN(function() return info.petLevel end),
+                                          s = K.clean(info.sourceText), d = K.clean(info.description) }
+                    end
+                end
+            end
+        end
+        table.sort(out, byName)
+        return out
+    end
+
+    function K.collect_ps()
+        if not petApi() then return false end
+        local st = { x = {} }
+        local okS, g = CALL(C_PetJournal.GetSummonedPetGUID)
+        st.a = okS and type(P(g)) == "string" and g or nil
+        local okU, ul = CALL(C_PetJournal.IsJournalUnlocked)
+        st.ul = okU and P(ul) == true or nil
+        local list = K.cache.p
+        if type(list) ~= "table" then list = K.collect_p() end
+        if type(list) ~= "table" then return st end
+        for _, e in ipairs(list) do
+            local okI, can, _, why = CALL(C_PetJournal.GetPetSummonInfo, e.g)
+            if okI and P(can) == false then st.x[#st.x + 1] = { e.g, K.clean(why) or "" } end
+        end
+        return st
+    end
+
+    -- ---------------------------------------------------------------- TOYS (through the game's filtered index: see the header)
+
+    local function toyApi()
+        return type(C_ToyBox) == "table" and type(C_ToyBox.GetNumFilteredToys) == "function" and type(C_ToyBox.GetToyFromIndex) == "function"
+    end
+
+    -- the toy's own tooltip lines after its name (read once per toy, out of a fight; the cooldown line too as the game wrote it then)
+    function K.toyTip(id)
+        if K.tips[id] then return K.tips[id] end
+        if K.inCombat() or type(C_TooltipInfo) ~= "table" or type(C_TooltipInfo.GetToyByItemID) ~= "function" then return nil end
+        local ok, data = CALL(C_TooltipInfo.GetToyByItemID, id)
+        local lines = ok and type(data) == "table" and data.lines
+        if type(lines) ~= "table" then return nil end
+        local out = {}
+        for k = 2, #lines do
+            local ln = lines[k]
+            local t = type(ln) == "table" and K.clean(ln.leftText) or nil
+            if t then out[#out + 1] = t end
+            if #out >= K.TIP_LINES then break end
+        end
+        K.tips[id] = out
+        return out
+    end
+
+    function K.collect_t()
+        if not toyApi() then return false end
+        local total = TN(function() return C_ToyBox.GetNumToys() end)
+        local n = TN(function() return C_ToyBox.GetNumFilteredToys() end) or 0
+        local out = { n = total, fl = n, l = {} }
+        for k = 1, math.min(n, 400) do
+            local id = TN(function() return C_ToyBox.GetToyFromIndex(k) end)
+            if id and id > 0 then
+                local okI, _, name, icon, fav = CALL(C_ToyBox.GetToyInfo, id)
+                name = okI and K.clean(name) or nil
+                if name then
+                    local has = S(function() return PlayerHasToy(id) end) == true
+                    out.l[#out.l + 1] = { id = id, n = name, i = TN(function() return icon end), f = P(fav) == true or nil,
+                                          h = has or nil, tl = K.toyTip(id) }
+                end
+            end
+        end
+        return out
+    end
+
+    -- ---------------------------------------------------------------- HEIRLOOMS (the tab only when the game shows it)
+
+    function K.collect_h()
+        local on = type(C_HeirloomInfo) == "table" and S(function() return C_HeirloomInfo.HeirloomsAvailable() end) == true
+        if not on then return { on = false } end
+        if type(C_Heirloom) ~= "table" then return { on = true, l = {} } end
+        local ids = nil
+        if type(C_Heirloom.GetHeirloomItemIDs) == "function" then
+            local ok, t = CALL(C_Heirloom.GetHeirloomItemIDs)
+            if ok and type(t) == "table" then ids = t end
+        end
+        local out = { on = true, l = {} }
+        if not ids then
+            -- an older client: only the game's displayed (filtered) list, said so (`fl`)
+            ids = {}
+            local n = TN(function() return C_Heirloom.GetNumDisplayedHeirlooms() end) or 0
+            for k = 1, math.min(n, 400) do ids[#ids + 1] = TN(function() return C_Heirloom.GetHeirloomItemIDFromDisplayedIndex(k) end) end
+            out.fl = true
+        end
+        for _, raw in ipairs(ids) do
+            local id = P(raw)
+            if type(id) == "number" then
+                local okI, name, _, _, icon, _, src = CALL(C_Heirloom.GetHeirloomInfo, id)
+                name = okI and K.clean(name) or nil
+                if name then
+                    out.l[#out.l + 1] = { id = id, n = name, i = TN(function() return icon end),
+                                          h = S(function() return C_Heirloom.PlayerHasHeirloom(id) end) == true or nil, s = K.clean(src) }
+                end
+            end
+        end
+        table.sort(out.l, byName)
+        return out
+    end
+
+    -- ---------------------------------------------------------------- APPEARANCES (collected looks only, as camelot's window)
+
+    local function lookApi()
+        return type(C_TransmogCollection) == "table" and type(C_TransmogCollection.GetCategoryAppearances) == "function"
+    end
+
+    function K.worn()
+        local set = {}
+        if type(C_TransmogCollection.GetItemInfo) ~= "function" then return set end
+        for _, slot in ipairs(K.WORN) do
+            local item = TN(function() return GetInventoryItemID("player", slot) end)
+            if item then
+                local ok, look = CALL(C_TransmogCollection.GetItemInfo, item)
+                look = ok and P(look) or nil
+                if type(look) == "number" then set[look] = true end
+            end
+        end
+        return set
+    end
+
+    function K.collect_a()
+        if not lookApi() then return false end
+        local worn = K.worn()
+        local out = {}
+        for c = 1, 29 do
+            local name = TS(function() return C_TransmogCollection.GetCategoryInfo(c) end)
+            local got = TN(function() return C_TransmogCollection.GetCategoryCollectedCount(c) end) or 0
+            if name and got > 0 then
+                local ok, list = CALL(C_TransmogCollection.GetCategoryAppearances, c)
+                local looks = {}
+                if ok and type(list) == "table" then
+                    for _, v in ipairs(list) do
+                        if type(v) == "table" and P(v.isCollected) == true and P(v.isHideVisual) ~= true then
+                            local vid = P(v.visualID)
+                            if type(vid) == "number" then looks[#looks + 1] = { vid, P(v.uiOrder) or 0 } end
+                        end
+                    end
+                end
+                table.sort(looks, function(x, y) if x[2] ~= y[2] then return x[2] < y[2] end return x[1] < y[1] end)
+                local e = { c = c, n = name, k = got, l = {} }
+                for k = 1, math.min(#looks, K.MAX_LOOKS) do
+                    local vid = looks[k][1]
+                    local icon = nil
+                    local okS, srcs = CALL(C_TransmogCollection.GetAppearanceSources, vid, c)
+                    if okS and type(srcs) == "table" then
+                        for _, s in ipairs(srcs) do
+                            if type(s) == "table" and P(s.isCollected) == true then
+                                local sid = P(s.sourceID)
+                                icon = sid and TN(function() return C_TransmogCollection.GetSourceIcon(sid) end)
+                                if icon then break end
+                            end
+                        end
+                    end
+                    e.l[#e.l + 1] = { vid, icon or 0 }
+                    if worn[vid] then e.w = e.w or {}; e.w[#e.w + 1] = vid end
+                end
+                out[#out + 1] = e
+            end
+        end
+        return out
+    end
+
+    -- ---------------------------------------------------------------- the light parts
+
+    function K.collect_ctl()
+        local c = K.ctlr
+        return { held = c.held or nil, want = c.want or nil, why = c.why, n = c.n }
+    end
+
+    function K.collect_door()
+        local pad = WC.pad
+        if type(pad) ~= "table" or type(pad.describe) ~= "function" or type(pad.slotFor) ~= "function" then return false end
+        local ok, d = pcall(pad.describe)
+        if not ok or type(d) ~= "table" then return false end
+        return { p4 = true, open = K.P4_OPEN, close = K.P4_CLOSE, pad = d }
+    end
+
+    function K.collect_str()
+        local t = {}
+        for _, k in ipairs(K.WORDS) do t[k] = TS(function() return _G[k] end) end
+        return t
+    end
+
+    -- ---------------------------------------------------------------- the document
+
+    function K.emit(force)
+        local c, any, errs = {}, false, nil
+        local fight = K.inCombat()
+        for _, p in ipairs(K.PARTS) do
+            local hold = K.HEAVY[p] and K.cache[p] ~= nil and fight      -- a fight: the long lists wait (still dirty) for its end
+            if (K.dirty[p] or K.cache[p] == nil) and not hold then
+                K.dirty[p] = nil
+                local ok, v = pcall(K["collect_" .. p])
+                if ok then
+                    if v == nil then v = false end
+                    local okk, key = pcall(WC.encode, v)
+                    if okk then
+                        K.cache[p] = v
+                        if key ~= K.last[p] then K.last[p] = key; c[p] = v; any = true end
+                    end
+                else
+                    errs = errs or {}
+                    errs[#errs + 1] = p
+                    if K.cache[p] == nil then K.cache[p] = false end
+                end
+            end
+            local again = force == true or (type(force) == "table" and force[p])
+            if again and c[p] == nil and K.cache[p] ~= nil then c[p] = K.cache[p]; any = true end
+        end
+        if not any and not errs then return false end
+        WC.send(WC.encode({ type = "coll", v = K.V, c = c, full = (force == true) or nil, combat = fight or nil, err = errs }))
+        return true
+    end
+
+    function K.soon(delay)
+        if K.queued then return end
+        K.queued = true
+        C_Timer.After(delay or 0.5, function()
+            K.queued = false
+            if K.emit() then WC.pushThrottled() end
+        end)
+    end
+    function K.mark(...) for _, p in ipairs({ ... }) do K.dirty[p] = true end; K.soon() end
+
+    -- ---------------------------------------------------------------- the controller (a guest of interact's shared capture)
+
+    local function capture()
+        local c = WC.capture
+        if type(c) == "table" and (c.version or 0) >= 1 and type(c.take) == "function" and type(c.release) == "function" then return c end
+    end
+    K.capture = capture
+
+    function K.press(k)
+        local c = K.ctlr
+        -- a press proves the hold (a take in a fight is real only once Home's enter tap lands, with no word to us)
+        if not c.held then c.held, c.why = true, nil; K.mark("ctl") end
+        c.n = c.n + 1
+        WC.send(WC.encode({ type = "collpad", v = K.V, k = P(k), n = c.n }))
+        WC.push()
+    end
+    function K.lost(why)
+        local c = K.ctlr
+        c.held = false
+        c.why = P(why)
+        if c.why == "B" then c.want = false end
+        WC.send(WC.encode({ type = "collpad", v = K.V, lost = c.why or "lost", n = c.n }))
+        K.mark("ctl")
+    end
+
+    function K.spec(cap)
+        local spec = { press = K.press, lost = K.lost }
+        if (cap.version or 1) >= 4 then spec.extra = { "PADLSHOULDER", "PADRSHOULDER" } end      -- L / R: the tabs
+        return spec
+    end
+
+    function K.take()
+        local cap, c = capture(), K.ctlr
+        if not cap then c.held, c.why = false, "no controller capture" return false end
+        local okT, ok, why = CALL(cap.take, K.GUEST, K.spec(cap))
+        if okT and not ok and P(why) == "bad spec" then okT, ok, why = CALL(cap.take, K.GUEST, { press = K.press, lost = K.lost }) end
+        ok = okT and ok
+        c.held = ok and true or false
+        c.why = (not ok) and (P(why) or "refused") or nil
+        -- an ok that does not name us yet is a wait: queued behind another holder, or pending in a fight (capture v10 / v11)
+        if ok then
+            local okS, st = CALL(cap.state)
+            if okS and type(st) == "table" and st.holder ~= K.GUEST then
+                c.held, c.why = false, K.inCombat() and "pending" or "queued"
+            end
+        end
+        return c.held
+    end
+
+    function K.release(why)
+        local cap, c = capture(), K.ctlr
+        if not cap then c.held = false return end
+        local okR, done, rwhy = CALL(cap.release, K.GUEST, why)
+        -- in a fight only Interact's leave gives the pad back (Home taps it): still held, said so; at its end a room not wanted lets go
+        if okR and done == false and P(rwhy) == "tap leave" then c.why = "tap leave" return end
+        c.held = false
+    end
+
+    -- who REALLY holds, by the capture's own word
+    function K.syncHeld()
+        local cap = capture(); if not cap then return false end
+        local okS, st = CALL(cap.state)
+        if not (okS and type(st) == "table") then return false end
+        local mine = st.holder == K.GUEST
+        if mine == K.ctlr.held then return false end
+        K.ctlr.held = mine
+        if mine then K.ctlr.why = nil end
+        return true
+    end
+
+    -- asked for again by itself only when nobody holds the capture (the capture's own rule for a guest)
+    function K.retake()
+        local c = K.ctlr
+        if not c.want or c.held or K.inCombat() then return end
+        local cap = capture(); if not cap then return end
+        local okS, st = CALL(cap.state)
+        if okS and type(st) == "table" and st.holder ~= nil then return end
+        if K.take() then K.mark("ctl") end
+    end
+
+    -- the door (Book b104's fourth-page codes 7 / 8): the room came on the screen / was left. No game action.
+    function K.open()
+        local c = K.ctlr
+        c.want = true
+        if not c.held then K.take() end
+        -- the room shows: everything once more, fresh (an app started after the last change still gets the lists)
+        for _, p in ipairs(K.PARTS) do K.dirty[p] = true end
+        K.ensureRow()
+        if K.emit(true) then WC.push() end
+    end
+    function K.close()
+        K.ctlr.want = false
+        K.release()
+        -- co2: the pick ends with the room; an armed toy is disarmed (out of a fight: in one it already was, at its start)
+        K.sel, K.pk = nil, nil
+        K.armToy(nil)
+        K.mark("ctl", "sel")
+    end
+
+    -- ---------------------------------------------------------------- THE ROOM'S ROW (co2, the actions)
+    -- "coll": a secure row made lazily (out of a fight) as the GUEST of the Calendar's row (TapPad pad21, as the Macros room's "mac"),
+    -- so it costs no row of the pad; leased to the room on every open (fourth-page code 7: taps on padtab, never on this row). Its cells:
+    --   sum 0  A: the pick summoned, or dismissed when it is the one out (a mount / a pet)     plain, on the press
+    --   fav 1  Y: the pick's favorite toggled (mount / pet / toy)                              plain
+    --   rnd 2  X: the game's own random favorite mount (SummonByID 0)                          plain
+    --   rp 32  X on Pets (co3, the user's pick "Add random pet"): the game's own random favorite pet (SummonRandomPet false)  plain
+    --   use 3  A on a toy: the game's own toy use, type "toy" armed with the PICKED toy        secure, on the release
+    --   km 4 / kp 5 / kt 6: a pick starts (mount / pet / toy), then ONE hundreds cell (h0 + 0..4), ONE tens cell (t0 + 0..9) and ONE
+    --   ones cell (o0 + 0..9) name the entry: index + 1 in the list as this file last sent it. The pick is echoed (`sel` {k, id, armed})
+    --   so the app enables an action only when the echo names the entry under its cursor; a lost tap cancels the pick, never guesses.
+    K.ROW, K.SHARE, K.NCOLS = "coll", "cal", 33
+    K.COL = { sum = 0, fav = 1, rnd = 2, use = 3, km = 4, kp = 5, kt = 6, h0 = 7, t0 = 12, o0 = 22, rp = 32 }
+    K.cells, K.sel, K.pk, K.armed = {}, nil, nil, nil
+
+    function K.ack(op, id, ok, why, did)
+        WC.send(WC.encode({ type = "collack", v = K.V, op = op, id = id, ok = ok and true or false, why = why, did = did }))
+        WC.push()
+    end
+
+    function K.cellInit(btn, col)
+        K.cells[col] = btn
+        if col == K.COL.use and K.armed then
+            btn:SetAttribute("type", "toy"); btn:SetAttribute("toy", K.armed)
+        else
+            btn:SetAttribute("type", nil); btn:SetAttribute("toy", nil)
+        end
+    end
+
+    -- the use cell armed with toy [id] (nil = disarmed); out of a fight only (a secure attribute)
+    function K.armToy(id)
+        if K.inCombat() then return false end
+        local btn = K.cells[K.COL.use]
+        K.armed = id
+        if btn then
+            if id then btn:SetAttribute("type", "toy"); btn:SetAttribute("toy", id)
+            else btn:SetAttribute("type", nil); btn:SetAttribute("toy", nil) end
+        end
+        return true
+    end
+
+    function K.ensureRow()
+        local pad = WC.pad
+        if not (type(pad) == "table" and type(pad.secureRow) == "function") then return false end
+        if not (pad.rows and pad.rows[K.ROW]) then
+            if K.inCombat() then return false end
+            local ok, row = pcall(pad.secureRow, K.ROW, K.NCOLS, K.cellInit, K.onCell, { onPress = true, share = K.SHARE })
+            if not (ok and type(row) == "number") then return false end
+        end
+        if type(pad.lease) == "function" then pcall(pad.lease, K.ROW) end
+        K.dirty.keys, K.dirty.door = true, true
+        return true
+    end
+
+    function K.collect_keys()
+        local pad = WC.pad
+        local made = type(pad) == "table" and pad.rows and pad.rows[K.ROW]
+        if not made then return { row = K.ROW, on = false } end
+        local on = type(pad.holds) ~= "function" or pad.holds(K.ROW) == true
+        return { row = K.ROW, on = on, cols = K.COL }
+    end
+    function K.collect_sel()
+        local s = K.sel
+        if not s then return false end
+        return { k = s.k, id = s.id, armed = K.armed }
+    end
+
+    -- the list a pick names, as last sent
+    function K.listOf(k)
+        if k == "m" then return type(K.cache.m) == "table" and K.cache.m or nil end
+        if k == "p" then return type(K.cache.p) == "table" and K.cache.p or nil end
+        if k == "t" then local t = K.cache.t; return type(t) == "table" and t.l or nil end
+    end
+
+    function K.pick(k, i)
+        local l = K.listOf(k)
+        local e = l and l[i]
+        if not e then K.sel = nil; K.armToy(nil); K.mark("sel"); return K.ack("pick", nil, false, "gone") end
+        local id = k == "p" and e.g or e.id
+        K.sel = { k = k, id = id }
+        K.armToy(k == "t" and e.h and id or nil)
+        K.dirty.sel = true
+        if K.emit() then WC.push() end
+        return K.ack("pick", id, true, (k == "t" and K.armed ~= id) and (K.inCombat() and "combat" or "not collected") or nil)
+    end
+
+    function K.summon()
+        local s = K.sel
+        if not s then return K.ack("sum", nil, false, "nothing picked") end
+        if K.inCombat() then return K.ack("sum", s.id, false, "combat") end
+        if s.k == "m" then
+            local okI, _, _, _, active = CALL(C_MountJournal.GetMountInfoByID, s.id)
+            if okI and P(active) == true then CALL(C_MountJournal.Dismiss); K.mark("ms"); return K.ack("sum", s.id, true, nil, "dismiss") end
+            local okU, usable, err = CALL(C_MountJournal.GetMountUsabilityByID, s.id, true)
+            if okU and P(usable) == false then return K.ack("sum", s.id, false, K.clean(err) or "refused") end
+            CALL(C_MountJournal.SummonByID, s.id)
+            K.mark("ms")
+            return K.ack("sum", s.id, true, nil, "summon")
+        elseif s.k == "p" then
+            local okS, cur = CALL(C_PetJournal.GetSummonedPetGUID)
+            if okS and P(cur) == s.id then
+                if type(C_PetJournal.DismissSummonedPet) == "function" then CALL(C_PetJournal.DismissSummonedPet, s.id)
+                else CALL(C_PetJournal.SummonPetByGUID, s.id) end         -- the game's own toggle
+                K.mark("ps")
+                return K.ack("sum", s.id, true, nil, "dismiss")
+            end
+            local okI, can, _, why = CALL(C_PetJournal.GetPetSummonInfo, s.id)
+            if okI and P(can) == false then return K.ack("sum", s.id, false, K.clean(why) or "refused") end
+            CALL(C_PetJournal.SummonPetByGUID, s.id)
+            K.mark("ps")
+            return K.ack("sum", s.id, true, nil, "summon")
+        end
+        return K.ack("sum", s.id, false, "not a mount or pet")
+    end
+
+    function K.random()
+        if K.inCombat() then return K.ack("rnd", 0, false, "combat") end
+        CALL(C_MountJournal.SummonByID, 0)            -- the game's own "summon random favorite mount" (its window's button)
+        K.mark("ms")
+        return K.ack("rnd", 0, true, nil, "summon")
+    end
+
+    -- co3: the game's own "summon random favorite pet" (its pet journal's button: SummonRandomPet with allPets false); refused in a
+    -- fight as Summon is, and while the journal is locked (the game's own refusal)
+    function K.randomPet()
+        if K.inCombat() then return K.ack("rp", 0, false, "combat") end
+        local okU, ul = CALL(C_PetJournal.IsJournalUnlocked)
+        if not (okU and P(ul) == true) then return K.ack("rp", 0, false, "locked") end
+        CALL(C_PetJournal.SummonRandomPet, false)
+        K.mark("ps")
+        return K.ack("rp", 0, true, nil, "summon")
+    end
+
+    function K.favorite()
+        local s = K.sel
+        if not s then return K.ack("fav", nil, false, "nothing picked") end
+        if K.inCombat() then return K.ack("fav", s.id, false, "combat") end
+        if s.k == "m" then
+            -- the game favorites by the DISPLAYED index (its window's list, after its own filter): found, never guessed
+            local n = TN(function() return C_MountJournal.GetNumDisplayedMounts() end) or 0
+            for i = 1, n do
+                if TN(function() return C_MountJournal.GetDisplayedMountID(i) end) == s.id then
+                    local okF, isFav, canFav = CALL(C_MountJournal.GetIsFavorite, i)
+                    if not okF or P(canFav) == false then return K.ack("fav", s.id, false, "cannot") end
+                    CALL(C_MountJournal.SetIsFavorite, i, P(isFav) ~= true)
+                    K.mark("m")
+                    return K.ack("fav", s.id, true, nil, P(isFav) == true and "off" or "on")
+                end
+            end
+            return K.ack("fav", s.id, false, "filtered")
+        elseif s.k == "p" then
+            local okU, ul = CALL(C_PetJournal.IsJournalUnlocked)
+            if not (okU and P(ul) == true) then return K.ack("fav", s.id, false, "locked") end
+            local okI, info = CALL(C_PetJournal.GetPetInfoTableByPetID, s.id)
+            local was = okI and type(info) == "table" and P(info.isFavorite) == true
+            CALL(C_PetJournal.SetFavorite, s.id, was and 0 or 1)
+            K.mark("p")
+            return K.ack("fav", s.id, true, nil, was and "off" or "on")
+        elseif s.k == "t" then
+            local okI, _, _, _, fav = CALL(C_ToyBox.GetToyInfo, s.id)
+            local was = okI and P(fav) == true
+            CALL(C_ToyBox.SetIsFavorite, s.id, not was)
+            K.mark("t")
+            return K.ack("fav", s.id, true, nil, was and "off" or "on")
+        end
+        return K.ack("fav", s.id, false, "unknown")
+    end
+
+    -- a tap on a cell of the row (plain cells on the press; the use cell after the game's own toy use, on the release)
+    function K.onCell(col)
+        local C = K.COL
+        if col == C.km or col == C.kp or col == C.kt then
+            K.pk = { k = (col == C.km and "m") or (col == C.kp and "p") or "t", step = 1 }
+            return
+        end
+        if col >= C.h0 and col < C.t0 then
+            local pk = K.pk
+            if pk and pk.step == 1 then pk.h, pk.step = col - C.h0, 2 else K.pk = nil end
+            return
+        end
+        if col >= C.t0 and col < C.o0 then
+            local pk = K.pk
+            if pk and pk.step == 2 then pk.t, pk.step = col - C.t0, 3 else K.pk = nil end
+            return
+        end
+        if col >= C.o0 and col < C.o0 + 10 then
+            local pk = K.pk
+            K.pk = nil
+            if not (pk and pk.step == 3) then return K.ack("pick", nil, false, "lost tap") end
+            return K.pick(pk.k, pk.h * 100 + pk.t * 10 + (col - C.o0) + 1)
+        end
+        if col == C.sum then return K.summon() end
+        if col == C.fav then return K.favorite() end
+        if col == C.rnd then return K.random() end
+        if col == C.rp then return K.randomPet() end
+        if col == C.use then
+            K.mark("t")
+            return K.ack("use", K.armed, K.armed ~= nil, K.armed == nil and "not armed" or nil)
+        end
+    end
+
+    -- ---------------------------------------------------------------- events
+
+    if type(WC.pad) == "table" and type(WC.pad.onLayout) == "function" then
+        WC.pad.onLayout(function() K.mark("door", "keys") end)          -- a new UI scale moves every cell: the app taps the new place
+    end
+
+    K.EVENTS = {
+        NEW_MOUNT_ADDED = { "m", "ms" }, MOUNT_JOURNAL_USABILITY_CHANGED = { "ms" }, COMPANION_LEARNED = { "m", "ms", "p", "ps" },
+        COMPANION_UNLEARNED = { "m", "ms", "p", "ps" }, COMPANION_UPDATE = { "ms", "ps" }, PLAYER_MOUNT_DISPLAY_CHANGED = { "ms" },
+        ZONE_CHANGED = { "ms" }, ZONE_CHANGED_INDOORS = { "ms" }, ZONE_CHANGED_NEW_AREA = { "ms" },
+        PET_JOURNAL_LIST_UPDATE = { "p", "ps" }, NEW_PET_ADDED = { "p", "ps" }, PET_JOURNAL_PET_DELETED = { "p", "ps" },
+        TOYS_UPDATED = { "t" }, NEW_TOY_ADDED = { "t" }, HEIRLOOMS_UPDATED = { "h" },
+        TRANSMOG_COLLECTION_UPDATED = { "a" }, TRANSMOG_COLLECTION_SOURCE_ADDED = { "a" }, PLAYER_EQUIPMENT_CHANGED = { "a" },
+        PLAYER_REGEN_DISABLED = { "ms", "ctl" }, PLAYER_REGEN_ENABLED = { "ms", "ps", "ctl" },
+        PLAYER_ENTERING_WORLD = { "m", "ms", "p", "ps", "t", "h", "a", "door", "str" },
+    }
+    K.frame = CreateFrame("Frame")
+    K.frame:SetScript("OnEvent", function(_, event)
+        local parts = K.EVENTS[event]
+        -- co2: a fight starts (the event comes before the lockdown): the toy cell is disarmed now, its pick no longer armed
+        if event == "PLAYER_REGEN_DISABLED" then K.armToy(nil); K.dirty.sel = true end
+        if event == "PLAYER_REGEN_ENABLED" then
+            -- the fight's end: who holds now; a room no longer wanted lets go; one still wanted asks again
+            K.syncHeld()
+            if not K.ctlr.want and K.ctlr.held then K.release() end
+            K.retake()
+        end
+        if parts then K.mark(unpack(parts)) end
+    end)
+    K.missing = {}
+    for e in pairs(K.EVENTS) do
+        local ok, registered = pcall(function() return K.frame:RegisterEvent(e) end)
+        if not ok or registered == false then K.missing[#K.missing + 1] = e end
+    end
+    if #K.missing > 0 then
+        table.sort(K.missing)
+        pcall(function() WC.send(WC.encode({ type = "cap", collections = K.V, missingEvents = K.missing })) end)
+    end
+
+    -- RIDE THE CORE HEARTBEAT (as Character.lua): the light parts every beat, the lists less often (see the header)
+    local RIDE = { heartbeat = true, login = true, zone = true, manual = true }
+    if type(WC.snapshot) == "function" then
+        pcall(WC.onSnapshot or function(_, fn) hooksecurefunc(WC, "snapshot", fn) end, "collections", function(reason)
+            if not RIDE[reason] then return end
+            K.retake()                                  -- after an NPC window let the capture go, the room asks again (only while wanted)
+            if reason == "heartbeat" then
+                K.beats = K.beats + 1
+                local every = K.ctlr.want and K.HEAVY_EVERY or K.IDLE_EVERY
+                if K.beats % every ~= 0 then pcall(K.emit, { ctl = true, door = true, ms = true, ps = true, sel = true, keys = true }) return end
+            end
+            pcall(K.emit, true)
+        end)
+    end
+end)()
+-- ==== COLLECTIONS ROOM END ====

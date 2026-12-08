@@ -39,6 +39,7 @@ object RoomTabsPad {
         "SOCIAL" -> "social"
         "SPELLBOOK", "TALENTS", "LEGACY" -> "spells"     // feat/legacy-room: the Legacy room is the Spells guest's third page
         "MACROS" -> "macros"
+        "COLLECTIONS" -> "collections"     // feat/collections-room: its five tabs on top, L / R step them
         else -> null
     }
 

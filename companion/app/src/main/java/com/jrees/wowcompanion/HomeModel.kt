@@ -1016,7 +1016,7 @@ class HomeBack {
 
         /** the capture ids that hold the controller for room [roomName] (the inverse of [roomsOf]) */
         fun idsOf(roomName: String): Set<String> =
-            listOf("bags", "spells", "character", "calendar", "macros", "professions", "groupfinder", "social", "map",
+            listOf("bags", "spells", "character", "calendar", "macros", "collections", "professions", "groupfinder", "social", "map",
                 "pad:settings", "pad:quests", "pad:map", "pad:chat").filter { roomName in roomsOf(it) }.toSet()
 
         /** the rooms (Room names) a capture id holds the controller for; empty = no room (Interact's "npc", Home's own, the bar) */
@@ -1026,6 +1026,7 @@ class HomeBack {
             "character" -> setOf("CHARACTER")
             "calendar" -> setOf("CALENDAR")
             "macros" -> setOf("MACROS")              // Spells s10: the Macros room's own guest
+            "collections" -> setOf("COLLECTIONS")    // feat/collections-room: the Collections room's own guest (Character.lua co1)
             "professions" -> setOf("PROFESSIONS")
             "groupfinder" -> setOf("GROUPFINDER")
             "social" -> setOf("SOCIAL")

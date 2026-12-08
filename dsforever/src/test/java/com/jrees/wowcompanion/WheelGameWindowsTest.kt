@@ -37,11 +37,16 @@ class WheelGameWindowsTest {
     // ---------------------------------------------------------------- the wheel: three slices are the game's windows now
 
     @Test fun theThreeSlicesAreGameWindowsNotComingLater() {
-        for (k in listOf(GameWindows.COLLECTIONS, GameWindows.CLOCK, GameWindows.TRACKING)) {
+        for (k in listOf(GameWindows.CLOCK, GameWindows.TRACKING)) {
             val s = slice(k)
             assertEquals("$k is a game window", HomePauseModel.Kind.WINDOW, s.kind)
             assertTrue("$k can be picked", s.enabled)
         }
+        // feat/collections-room (the user, 2026-12-08, "Own room, all tabs"): Collections opens our room; the game's window is the
+        // room's "Game window" button (GameWindows.COLLECTIONS kept for it)
+        assertEquals(HomePauseModel.Kind.ROOM, slice(GameWindows.COLLECTIONS).kind)
+        assertEquals("COLLECTIONS", slice(GameWindows.COLLECTIONS).room)
+        assertTrue(slice(GameWindows.COLLECTIONS).enabled)
         assertEquals("Collections", slice("collections").label)
         assertEquals("Clock", slice("time").label)
         assertEquals("Minimap Settings", slice("tracking").label)
@@ -60,16 +65,17 @@ class WheelGameWindowsTest {
 
     @Test fun aGreyFromTheViewKeepsTheWheelOpenWithItsLine() {
         val f = HomePauseModel.Flow()
-        f.turn(-1)                                                       // page 1 (LEFT): Collections and Minimap Settings
-        f.winOff = mapOf(GameWindows.COLLECTIONS to GameWindows.FIGHT_LINE)
-        val s = f.slices()[HomePauseModel.fromGame(7)]!!
+        f.turn(-1)                                                       // page 1 (LEFT): Minimap Settings and Collections
+        f.winOff = mapOf(GameWindows.TRACKING to GameWindows.FIGHT_LINE, GameWindows.COLLECTIONS to GameWindows.FIGHT_LINE)
+        val s = f.slices()[HomePauseModel.fromGame(6)]!!
         assertFalse(s.enabled)
         assertEquals("After the fight", s.offLine)
-        val a = f.touch(HomePauseModel.fromGame(7))
+        val a = f.touch(HomePauseModel.fromGame(6))
         assertTrue("a refusal: the wheel stays", a is HomePauseModel.Act.Refuse)
-        assertEquals("Minimap Settings is not greyed", true, f.slices()[HomePauseModel.fromGame(6)]?.enabled)
+        // the Collections ROOM is not a game window: a fight does not grey it (the room itself refuses what a fight forbids)
+        assertEquals("Collections (our room) is not greyed", true, f.slices()[HomePauseModel.fromGame(7)]?.enabled)
         f.winOff = emptyMap()
-        assertEquals(HomePauseModel.Act.Pick(slice("collections")), f.touch(HomePauseModel.fromGame(7)))
+        assertEquals(HomePauseModel.Act.Pick(slice("tracking")), f.touch(HomePauseModel.fromGame(6)))
     }
 
     // ---------------------------------------------------------------- GameWindows: where a pick goes

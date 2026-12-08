@@ -960,11 +960,17 @@ object PadMapModel {
     const val P4_SINGLE_ON = 1
     fun page4(code: Int): List<Pair<String, Int>> = listOf(ROW_PADTAB to 39, ROW_PADTAB to 38, ROW_PADTAB to 0, ROW_PADTAB to code)
     /** THE LEGACY ROOM (Book b104, feat/legacy-room; the user, 2026-12-08: "We need to develope the collection and legacy talent pages"):
-     *  page-4 code 6, the NEXT padtab column is the Legacy room's op (LegacyModel.opCells). Codes 7-10 are FREE (the user's pick
+     *  page-4 code 6, the NEXT padtab column is the Legacy room's op (LegacyModel.opCells). Codes 7-10 are the Collections room's (the user's pick
      *  2026-12-08: "Legacy gives back 4"; COLLECTIONS_LEGACY_PLAN.md section 6: for the Collections room). A swallowed page pick leaves
      *  39, 38, 6 for the SECOND page: the Controller room's chooser tab (nothing outside that room) */
     const val P4_LEGACY = 6
     const val P4_LEGACY_LAST = 6
+    /** THE COLLECTIONS ROOM'S DOOR (Book b104, feat/collections-room; the user's ruling on the codes: "Legacy gives back 4"): page-4 code
+     *  7 = the room shows (its add-on takes the controller), 8 = it was left; 9-10 kept for that room. No game action. A swallowed page
+     *  pick leaves 39, 38, 7 / 8 for the SECOND page: the Controller room's chooser tabs (nothing outside that room) */
+    const val P4_COLL_OPEN = 7
+    const val P4_COLL_CLOSE = 8
+    const val P4_COLL_LAST = 10
     /** Book b96 (feat/wheel-game-windows): the Controller room's chooser tab 6 by touch (ChooserTabs.touchCells: Mounts' tab moved the
      *  sixth past the second page's codes 6-10) */
     const val P4_CHOOSER_TAB6 = 34
@@ -1081,7 +1087,7 @@ object PadMapModel {
         "chooser tab 6" to P4_CHOOSER_TAB6..P4_CHOOSER_TAB6, "cooldown numbers" to P4_CD_NUMBERS_OFF..P4_CD_NUMBERS_ON,
         "hold modes" to P4_HOLD_MODE..P4_HOLD_MODE, "ltrt probe" to P4_LTRT_PROBE..P4_LTRT_PROBE, "ej probe" to P4_EJ_PROBE..P4_EJ_PROBE,
         "choose" to P4_CHOOSE..P4_CHOOSE, "general's sections" to P4_GEN_FOLD0..P4_GEN_FOLD_LAST,
-        "legacy" to P4_LEGACY..P4_LEGACY_LAST)
+        "legacy" to P4_LEGACY..P4_LEGACY_LAST, "collections" to P4_COLL_OPEN..P4_COLL_LAST)
     fun singleCells(on: Boolean): List<Pair<String, Int>> = page4(if (on) P4_SINGLE_ON else P4_SINGLE_OFF)
     /** PadMap m210's `wp` ("20,20,20,20,20,20"): the six values, or null (none, or not six numbers 0-39) */
     fun wingsPlace(s: String?): List<Int>? {
