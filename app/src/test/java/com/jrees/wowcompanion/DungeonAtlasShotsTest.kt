@@ -1,0 +1,209 @@
+package com.jrees.wowcompanion
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.view.View
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowSystemClock
+import java.io.File
+import java.time.Duration
+
+/**
+ * feat/dungeon-atlas THE MAP ROOM'S DUNGEONS MODE, off-device (the user, 2026-12-07: "build our own dungeon atlas ... and then making
+ * our own interface for it"): the REAL WorldMapRoomView with the shipped dungeons.json. Map.lua's "dungeon" document puts the player
+ * into the Deadmines: the room opens on its page by itself (no plan baked: the simple layout); a kill ticks its boss; QuestieDB's
+ * quests list; a subzone moves Scarlet Monastery's wing; a made-up baked plan (two storeys) draws, X steps its storey; B goes page ->
+ * list -> map; leaving the dungeon closes a mode that opened by itself. DA_SHOTS_DIR = the pictures' folder; DA_ART_ROOT = an art
+ * root (ui, fonts).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
+class DungeonAtlasShotsTest {
+    private val out: File? = System.getenv("DA_SHOTS_DIR")?.let { File(it) }
+    private val app get() = RuntimeEnvironment.getApplication()
+    private val W = 1240
+    private val H = 1080 - Strip.HEIGHT
+    private var n = 0
+
+    private fun art(): File {
+        val root = File("build/tmp/datlas-art").absoluteFile
+        System.getenv("DA_ART_ROOT")?.let { src ->
+            for (d in listOf("ui", "fonts")) if (!File(root, d).isDirectory) File(src, d).takeIf { it.isDirectory }?.copyRecursively(File(root, d))
+        }
+        val wm = File(root, "worldmap/1429").apply { mkdirs() }
+        File(root, "worldmap/manifest.json").writeText(JSONObject().put("1429", JSONObject()).toString())
+        File(wm, "index.json").writeText(JSONObject().put("uiMapID", 1429).put("name", "Elwynn Forest").put("mapType", 3).put("parent", 0)
+            .put("w", 1002).put("h", 668).toString())
+        val pic = File(wm, "base.webp")
+        if (!pic.isFile) {
+            val b = Bitmap.createBitmap(1002, 668, Bitmap.Config.ARGB_8888)
+            Canvas(b).drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 1002f, 668f, Color.rgb(74, 96, 52), Color.rgb(40, 58, 34), Shader.TileMode.CLAMP) })
+            pic.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        ArtHarvest::class.java.getDeclaredField("rootDir").apply { isAccessible = true }.set(null, root)
+        return root
+    }
+
+    /** a made-up bake of Scarlet Monastery (map 189): one building, two storeys, in the pre-generation layout (models.json / places.json) */
+    private fun plan(root: File): DungeonPlans.Source {
+        val dir = File(root, "interiors").apply { mkdirs() }
+        for (s in 0..1) {
+            val b = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888)
+            val c = Canvas(b)
+            val p = Paint().apply { color = if (s == 0) Color.rgb(150, 128, 96) else Color.rgb(110, 130, 150) }
+            c.drawRect(20f, 20f, 380f, 120f, p)                       // a hall
+            c.drawRect(160f, 120f, 240f, 280f, p)                     // a corridor
+            if (s == 1) c.drawRect(240f, 200f, 380f, 280f, p)         // the upper storey's room
+            File(dir, "sm1_$s.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        val levels = JSONArray()
+        for (s in 0..1) levels.put(JSONObject().put("img", "sm1_$s.png").put("z0", s * 10.0).put("z1", s * 10.0 + 9).put("lxmin", -100.0)
+            .put("lxmax", 100.0).put("lymin", -75.0).put("lymax", 75.0).put("w", 400).put("h", 300))
+        File(dir, "models.json").writeText(JSONObject().put("sm1", JSONObject().put("levels", levels)).toString())
+        File(dir, "places.json").writeText(JSONObject().put("189", JSONArray().put(JSONObject().put("m", "sm1")
+            .put("l2w", JSONArray().put(1000.0).put(-200.0).put(1.0).put(0.0))
+            .put("wxmin", 900.0).put("wxmax", 1100.0).put("wymin", -275.0).put("wymax", -125.0))).toString())
+        return object : DungeonPlans.Source {
+            override fun places(map: Int) = File(dir, "places.json")
+            override fun models(map: Int) = File(dir, "models.json")
+            override fun file(name: String) = File(dir, name)
+        }
+    }
+
+    private fun frames(v: View, k: Int = 4): Bitmap {
+        val b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        for (i in 0 until k) {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(16))
+            ShadowLooper.idleMainLooper()
+            val c = Canvas(b); c.drawColor(Theme.ink); v.draw(c)
+        }
+        return b
+    }
+
+    private fun room(): WorldMapRoomView {
+        art()
+        Settings.init(app)
+        Settings.polestarGuide = PolestarGuide.OFF
+        val act = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val v = WorldMapRoomView(act)
+        act.setContentView(v)
+        v.loadArt()
+        val until = System.currentTimeMillis() + 10_000L
+        while ((!field<Boolean>(v, "artReady") || v.dungeons.atlas.dungeons.isEmpty()) && System.currentTimeMillis() < until) {
+            ShadowLooper.idleMainLooper(); Thread.sleep(10)
+        }
+        v.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
+        v.layout(0, 0, W, H)
+        v.onShown()
+        frames(v, 10)
+        return v
+    }
+    private fun <T> field(v: WorldMapRoomView, name: String): T {
+        val f = WorldMapRoomView::class.java.getDeclaredField(name); f.isAccessible = true
+        @Suppress("UNCHECKED_CAST") return f.get(v) as T
+    }
+    private fun press(v: WorldMapRoomView, k: String) { v.onPad(JSONObject().put("k", k).put("n", ++n)); frames(v, 2) }
+    private fun dungeon(inst: Int, id: Int?, sub: String, ev: String, kills: List<Pair<Int, String>> = emptyList(), dn: String = ""): JSONObject {
+        val o = JSONObject().put("type", "dungeon").put("v", "dg1").put("inst", inst).put("zone", dn).put("sub", sub).put("ev", ev)
+            .put("kn", kills.size).put("dn", dn).put("it", if (inst == 1) "party" else "none")
+        if (id != null) o.put("id", id)
+        o.put("k", if (kills.isEmpty()) JSONObject() else JSONArray(kills.map { (e, nm) -> JSONObject().put("e", e).put("n", nm) }))
+        return o
+    }
+    private fun save(name: String, b: Bitmap) {
+        val d = out ?: return
+        d.mkdirs()
+        File(d, name).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun theDungeonsMode() {
+        val v = room()
+        assertTrue("the shipped table loaded", v.dungeons.atlas.dungeons.size >= 28)
+        save("01_map_with_dungeons_button.png", frames(v))
+        assertFalse(v.dungeons.on)
+        // D-pad down on the map: the list
+        press(v, "PADDDOWN")
+        assertTrue(v.dungeons.on)
+        assertEquals(DungeonAtlas.View.LIST, v.dungeons.nav.view)
+        save("02_list.png", frames(v))
+        press(v, "PAD2")
+        assertFalse("B on the list: the map again", v.dungeons.on)
+
+        // the player enters the Deadmines: the room opens on its page by itself
+        v.onDungeon(dungeon(1, 36, "Mast Room", "enter", dn = "The Deadmines"))
+        frames(v, 2)
+        assertTrue(v.dungeons.on && v.dungeons.auto)
+        assertEquals("dm", v.dungeons.shownId)
+        assertEquals(DungeonAtlas.View.PAGE, v.dungeons.nav.view)
+        save("03_deadmines_entered_simple_layout.png", frames(v))
+        val dm = v.dungeons.atlas.byMap(36)!!
+        v.onDungeon(dungeon(1, 36, "Mast Room", "kill", listOf(2741 to dm.bosses[0].name, 2742 to dm.bosses[1].name), "The Deadmines"))
+        v.onDungeonQuests(JSONObject("""{"type":"qdbdq","v":"q77","a":{"1581":[[2040,"Underground Assault",20,15],[166,"The Defias Brotherhood",22,14],[214,"Red Silk Bandanas",17,14]]}}"""))
+        val ticks = frames(v)
+        save("04_deadmines_two_kills_and_quests.png", ticks)
+        assertTrue(DungeonAtlas.killed(dm.bosses[0], v.dungeons.killsOf(dm)) && !DungeonAtlas.killed(dm.bosses[2], v.dungeons.killsOf(dm)))
+
+        // B: the list, B again: the map; leaving the dungeon later closes nothing more
+        press(v, "PAD2")
+        assertEquals(DungeonAtlas.View.LIST, v.dungeons.nav.view)
+        press(v, "PAD2")
+        assertFalse(v.dungeons.on)
+
+        // Scarlet Monastery with a baked plan: the Library's subzone puts the page on its wing
+        v.dungeonPlans.sourceOf = { plan(art()) }
+        val sm = v.dungeons.atlas.byMap(189)!!
+        val lib = sm.floors.first { it.id == "lib" }
+        v.onDungeon(dungeon(1, 189, lib.sub.first(), "enter", dn = "Scarlet Monastery"))
+        val until = System.currentTimeMillis() + 5_000L
+        while (v.dungeonPlans.sheets.isEmpty() && System.currentTimeMillis() < until) { Thread.sleep(10); frames(v, 1) }
+        assertEquals("sm", v.dungeons.shownId)
+        assertEquals("lib", v.dungeons.floor)
+        assertEquals("two storeys baked", 2, v.dungeonPlans.sheets.size)
+        save("05_scarlet_library_plan_storey1.png", frames(v))
+        press(v, "PAD3")
+        assertEquals(1, v.dungeons.storey)
+        save("06_scarlet_plan_storey2.png", frames(v))
+        press(v, "PADRSHOULDER")
+        assertEquals("RB: the next wing", "arm", v.dungeons.floor)
+        save("07_scarlet_armory_tab.png", frames(v))
+
+        // out of the dungeon: the mode that opened by itself closes
+        v.onDungeon(dungeon(0, null, "Tirisfal Glades", "leave"))
+        frames(v, 2)
+        assertFalse(v.dungeons.on)
+        save("08_left_dungeon_map.png", frames(v))
+    }
+
+    @Test fun anUnlistedForeverDungeonStillOpens() {
+        val v = room()
+        v.onDungeon(dungeon(1, 2921, "", "enter", dn = "Naxxramas"))
+        frames(v, 2)
+        assertTrue(v.dungeons.on)
+        assertEquals("naxx5", v.dungeons.shownId)
+        save("09_forever_unconfirmed_naxx5.png", frames(v))
+        val lordaeron = v.dungeons.atlas.byMap(2999)!!
+        v.onDungeon(dungeon(1, 2999, "", "zone", dn = lordaeron.name))
+        frames(v, 2)
+        assertEquals(lordaeron.id, v.dungeons.shownId)
+        save("10_forever_ruins_of_lordaeron.png", frames(v))
+    }
+}

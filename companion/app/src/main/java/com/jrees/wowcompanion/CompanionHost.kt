@@ -882,6 +882,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         ends.add(Roads.files.onLoaded { mapView.postInvalidate() })
         mapView.onProbeOptions = { bits -> worldMapRoom.sendProbeOptions(bits) }   // Map: Sparkles to the add-on (Map.lua mp3)
         worldMapRoom.onLeave = { show(Room.HOME) }
+        worldMapRoom.onPadCells = { cells -> padTabTap(cells) }   // feat/dungeon-atlas: the test builds' Encounter Journal probe (EjProbe)
         worldMapRoom.onTrackPicked = { id -> mapView.playerTracked(id) }   // issue 650: the player's own track
         worldMapRoom.onFocusQuest = { id -> mapView.psRelease(); mapView.pinRelease(); homeView.focusQuest(id) { } }
         worldMapRoom.onUntrackQuest = { id -> homeView.untrackQuest(id) { } }
@@ -5083,6 +5084,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "maphl" -> worldMapRoom.onMapHl(msg)
             // every zone's quest markers for the Map room (Map.lua mq1; the user after b101: "I cant see the quests on the map")
             "mapquests" -> worldMapRoom.onMapQuests(msg)
+            // feat/dungeon-atlas: where the player is in a dungeon and this run's kills (Map.lua dg1); QuestieDB's dungeon quests (Quests q77)
+            "dungeon" -> worldMapRoom.onDungeon(msg)
+            "qdbdq" -> worldMapRoom.onDungeonQuests(msg)
             // Hub hub6's logout word: the world closed (character select, or the game quitting): the waiting screen at once
             // a flight master's map (Map.lua taxinet): which known nodes connect (b-route-unknown-taxi); replays too (they stay true)
             // the game's player menu, read for the map module's bottom-screen copy (Quests q41): only a current one is the game's now

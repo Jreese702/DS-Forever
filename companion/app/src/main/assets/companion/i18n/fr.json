@@ -1,5 +1,15 @@
 {
 "plain": {
+"Dungeons": "Donjons",
+"Forever": "Forever",
+"Levels": "Niveaux",
+"Bosses not known yet": "Boss pas encore connus",
+"Order not known yet": "Ordre pas encore connu",
+"No quests known (QuestieDB)": "Aucune quête connue (QuestieDB)",
+"No floor plan baked yet: a simple layout": "Pas encore de plan : un schéma simple",
+"Loading the floor plan": "Chargement du plan",
+"No dungeon table": "Pas de table des donjons",
+"Floor": "Étage",
 "Resample: FidelityFX": "Rééchantillonnage : FidelityFX",
 "Use recommended settings": "Utiliser les réglages recommandés",
 "Set: 30 fps": "Réglé : 30 fps",
