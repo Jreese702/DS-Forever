@@ -14,6 +14,8 @@ object InteractRows {
         "mailtab", "mailopenall" -> "isell"
         // Interact i180: the letters' two shared cells (a letter's number by the iqty cell first: MailRow)
         "mailrow" -> "isell"
+        // Interact i189 (fix/hold-delete-anim): Make Space's fire-at-fill switch, tapped by a TEST build only (MakeSpaceFill)
+        "lootfill" -> "isell"
         "lookbag", "ahfilter", "look" -> "ipick"
         "tradein" -> "ibuy"
         "tradeout", "tradepick" -> "isell"
