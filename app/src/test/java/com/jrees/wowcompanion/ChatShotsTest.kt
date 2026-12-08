@@ -102,6 +102,9 @@ class ChatShotsTest {
         v.tapper = { cells, _ -> taps.addAll(cells); true }
         call(v, "fonts")                                      // the game's type, as on the device (done when it is attached)
         v.update(doc())
+        // the document is grouped (party = IsInGroup), so the room starts on Party (ChatPartyDefaultShotsTest); these checks are of a
+        // player who picked Say by hand, which stays while the group does
+        call(v, "chooseType", "SAY")
         lay(v); idle(); lay(v)
         return v
     }

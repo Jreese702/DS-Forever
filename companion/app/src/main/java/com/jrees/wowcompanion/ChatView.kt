@@ -160,12 +160,14 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         put("type", type)
         if (whisperName.isNotEmpty()) put("whisper", whisperName)
         if (board != Board.NONE) put("board", board.name)
+        group?.let { put("group", it.name) }        // a rebuild is not a group change: a pick by hand while grouped stays
     }
     override fun restoreUi(k: Map<String, String>) {
         post {
             k["whisper"]?.let { w -> if (ChatNames.canWhisper(w)) whisperName = w }
             k["type"]?.let { t -> if (t != "WHISPER" || whisperName.isNotEmpty()) type = t }
             k["typed"]?.let { typed = it }
+            k["group"]?.let { g -> ChatGroupDefault.Group.values().firstOrNull { it.name == g }?.let { group = it } }
             applyType()
             val b = k["board"]?.let { n -> Board.values().firstOrNull { it.name == n } } ?: Board.NONE
             if (b != Board.NONE) { setBoard(b, animate = false); pad.focus = if (b == Board.QUICK) pad.quickFocus(scene()) else Focus.Field }
@@ -232,6 +234,8 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     private var canParty = true
     private var canGuild = true
     private var canRaid = false
+    /** the group the last chat document said (null = none yet: the app's start, a new login); [groupChanged] */
+    private var group: ChatGroupDefault.Group? = null
     /** the channels the player has joined (Chat.lua chat16 `can.chans`): their numbers and names */
     private var chans: List<Pair<Int, String>> = emptyList()
 
@@ -538,6 +542,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
                 head.invalidate()
                 showTyped()
             }
+            groupChanged(ChatGroupDefault.of(party, raid))
         }
         val lines = chat.optJSONArray("lines") ?: return
         val s = chat.optLong("s", 0L)
@@ -585,6 +590,29 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     }
 
     /**
+     * THE CHAT FOLLOWS THE GROUP ([ChatGroupDefault]; the user, 2026-12-08: "When joining a party the default chat should swap to party,
+     * instead of say"): only a change of group moves the type (Party / Raid on joining, Say on leaving); a pick by hand stays until the
+     * next change. The app's own type only: the add-on learns it as it learns any type (at once while the room shows, else at its next
+     * landing or send). A hold-to-talk send on its way keeps the composer's type aside ([talkKept]): that one moves instead.
+     */
+    private fun groupChanged(now: ChatGroupDefault.Group) {
+        val before = group
+        if (before == now) return
+        group = now
+        val kept = talkKept
+        if (kept != null) {
+            ChatGroupDefault.next(before, now, kept.first)?.let { t -> talkKept = Triple(t, kept.second, kept.third) }
+            return
+        }
+        val t = ChatGroupDefault.next(before, now, type) ?: return
+        if (kinds().none { it.key == t }) return
+        type = t
+        if (isShown) tellType()
+        head.invalidate()
+        showTyped()
+    }
+
+    /**
      * Issue 622: the character now (the host's CharKey, from each padmap; null = named with no key yet). A switch clears the old
      * character's lines ([ChatSinceLogin.character]); the new login's first lines stay.
      */
@@ -599,6 +627,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         unread.clear()
         replyTo = ""
         whisperName = ""
+        group = null                            // the next login's group is learnt afresh (already grouped: Party)
         if (kinds().none { it.key == type }) { type = "SAY"; stream.setType(type) }      // Reply / the whisper went with them
         head.invalidate()
         refill()
