@@ -56,7 +56,7 @@ def part_a():
     pm_src = src("WowCompanionSpells", "PadMap.lua")
     bk_src = src("WowCompanionSpells", "Book.lua")
     chk("A0. PadMap m224, Book b99 and their notes", 'local PV = "m228"' in pm_src and "m224 THE APP DRAWS THE TOP WINGS" in pm_src
-        and 'local BV = "b106"' in bk_src and "b99 THE APP DRAWS THE TOP WINGS" in bk_src)
+        and 'local BV = "b107"' in bk_src and "b99 THE APP DRAWS THE TOP WINGS" in bk_src)
     W = tep.tct.boot()
     pm = 'WowCompanion.padMap'
     chk("A1. the API is there (appWings / appWingsOn)",

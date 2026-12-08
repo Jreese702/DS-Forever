@@ -743,15 +743,19 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             stickWanted(cut != null)
         }
 
-        // THE RIGHT STICK over a cut tooltip (the user, 2026-10-22: "Right stick"): read only (PadInput; the game still gets it and turns
-        // its camera), only while a cut tooltip shows; it scrolls that tooltip and nothing else (never the Bags cursor)
+        // THE RIGHT STICK over a cut tooltip (the user, 2026-10-22: "Right stick"): read (PadInput), only while a cut tooltip shows; it
+        // scrolls that tooltip and nothing else (never the Bags cursor); the camera held meanwhile (feat/tooltip-scroll, TipHold)
         private var stickY = 0f
         private var stickAt = 0L
         private var stickReader: PadInput? = null
         private fun stickWanted(on: Boolean) {
-            if (on && stickReader == null) stickReader = PadInput(onPad = { _, _, _, _ -> }, onStatus = { _, _ -> },
-                onStickVector = { st, _, y -> if (st == 1) { stickY = y; stickAt = clock(); invalidate() } }).also { it.start() }
-            else if (!on && stickReader != null) { val r = stickReader; stickReader = null; r?.stop(); stickY = 0f }
+            // feat/tooltip-scroll (the user's pick: "contextual, hold the camera if the tooltip calls for it"): while it reads the stick for
+            // a cut tooltip the camera is held (TipHold: the add-on's stick catch keeps the right stick only)
+            if (on && stickReader == null) {
+                stickReader = PadInput(onPad = { _, _, _, _ -> }, onStatus = { _, _ -> },
+                    onStickVector = { st, _, y -> if (st == 1) { stickY = y; stickAt = clock(); invalidate() } }).also { it.start() }
+                TipHold.want(this, true)
+            } else if (!on && stickReader != null) { val r = stickReader; stickReader = null; r?.stop(); stickY = 0f; TipHold.want(this, false) }
         }
         override fun onVisibilityAggregated(isVisible: Boolean) {
             super.onVisibilityAggregated(isVisible)
@@ -817,7 +821,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             // menu's own place ([xw]) stay level with the row; [rowAt] = the caller's own (the Disenchant grid)
             val inColumn = wideLeft() > 0f && x >= wideLeft()
             val roomTop = top - 90f; val rowY = maxOf(top, rowAt ?: if (xw == null && !inColumn) TipPlace.y(cur) else cur.top)
-            val f = BagsCursor.fit(roomTop, bottom, rowY, plateH) { s -> itemH(s) }
+            val f = BagsCursor.fit(roomTop, bottom, rowY, plateH, TipCap.MAX_H) { s -> itemH(s) }   // feat/tooltip-scroll: the cap
             val s = f.scale
             // the scroll belongs to one item; a new item starts at its top
             if (key != cutKey) { cutKey = key; scrolled = 0f }
@@ -846,7 +850,12 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             }
             val cells = plate(c, boxNow, acts, what, a)
             val hinted = if (acts.isEmpty() && hint != null) UiKit.tooltipHint(c, boxNow, hint.first, hint.second, alpha = a) else null
-            if (f.scrollMax > 0f) moreMark(c, boxNow, scrolled > 0f, scrolled < f.scrollMax, a)
+            // feat/tooltip-scroll: the shared cut edge (the ground fading in, the right stick's glyph and the thumb) over the clipped card
+            if (f.scrollMax > 0f) {
+                c.save(); c.clipRect(x - 4f, f.y, x + tw + 4f, f.y + f.h)
+                TipCap.marks(c, x, f.y, x + tw, f.y + f.h, scrolled, f.scrollMax, a)
+                c.restore()
+            }
             return RectF(boxNow).also { b ->
                 cells.lastOrNull()?.let { l -> b.bottom = maxOf(b.bottom, l.bottom) }
                 hinted?.let { h -> b.bottom = maxOf(b.bottom, h.bottom) }
