@@ -50,10 +50,11 @@ class WheelGameWindowsTest {
         assertEquals("Collections", slice("collections").label)
         assertEquals("Clock", slice("time").label)
         assertEquals("Minimap Settings", slice("tracking").label)
-        // feat/shop-slice (the user, 2026-12-08): the Shop is a game window too; Legacy stays grey
+        // feat/shop-slice (the user, 2026-12-08): the Shop is a game window too; (the 1610 merge) Legacy is feat/legacy-room's own room
         assertEquals(HomePauseModel.Kind.WINDOW, slice("store").kind)
         assertEquals("Shop", slice("store").label)
-        assertEquals(HomePauseModel.Kind.LATER, slice("legacy").kind)
+        assertEquals(HomePauseModel.Kind.ROOM, slice("legacy").kind)
+        assertEquals("LEGACY", slice("legacy").room)
     }
 
     @Test fun theirPlacesOnTheWheelAreTheGamesOwn() {

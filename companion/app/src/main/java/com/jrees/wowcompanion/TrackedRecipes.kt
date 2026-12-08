@@ -48,6 +48,16 @@ object TrackedRecipes {
 
     interface Store { fun read(): String?; fun write(text: String) }
 
+    /** the app's store: [f] in the app's files, written through a .tmp beside it. It holds only the file (never the host: this object
+     *  is a static, and a store that held the host kept a host that went: HostsReleasedTest) */
+    class FileStore(private val f: java.io.File) : Store {
+        override fun read(): String? = try { if (f.exists()) f.readText() else null } catch (_: Throwable) { null }
+        override fun write(text: String) {
+            try { val t = java.io.File(f.parentFile, f.name + ".tmp"); t.writeText(text); if (!t.renameTo(f)) { f.delete(); t.renameTo(f) } }
+            catch (t: Throwable) { android.util.Log.w(HomeView.TAG, "tracked recipes not saved: ${t.message}") }
+        }
+    }
+
     private class Mem : Store {
         var text: String? = null
         override fun read(): String? = text

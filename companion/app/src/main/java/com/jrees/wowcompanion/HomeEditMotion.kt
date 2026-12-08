@@ -305,7 +305,8 @@ class HomeEditMotion {
         @JvmField val PLUS_ROOM: Int = roomKey(Room.values().size)
         /** P2 (the user's ruling 2026-11-22): the clock's extras wiggle as apps, each on its own key (its place in
          *  HomeEditModel.EXTRA_KEYS: the key stays whatever else is shown), the extras' "+" spot after them; past the room bar's keys */
-        private const val EXTRA0 = 32
+        //  (the 1610 merge: 34, was 32 - the Legacy and Collections rooms made 17 rooms, keys 16-32 and the room bar's "+" 33)
+        private const val EXTRA0 = 34
         fun extraKey(i: Int): Int = (EXTRA0 + i).coerceAtMost(KEYS - 1)
         @JvmField val PLUS_EXTRA: Int = extraKey(HomeEditModel.EXTRA_KEYS.size)
         /** HOME'S DAMAGE METER (a player, 2026-11-08): its widget's own key - every key under the rooms' is an EditStop's already, so

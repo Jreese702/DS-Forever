@@ -34,7 +34,7 @@ class VoiceBoardsTest {
         val c = constructions()
         val want = mapOf(
             "ChatView.kt" to true, "BagsView.kt" to true, "CompanionHost.kt" to true, "PadTabPage.kt" to true, "ReportPage.kt" to true,
-            "ProfessionsView.kt" to true,
+            "ProfessionsView.kt" to true, "CollectionsView.kt" to true,      // the 1610 merge: feat/collections-room's search board (voice on)
             "MacrosView.kt" to false, "TargetRadialView.kt" to false, "TypeTool.kt" to false, "PreviewStage.kt" to false, "StreamSignIn.kt" to false,
         )
         assertEquals("every construction is accounted for: ${c.keys}", want.keys, c.keys)

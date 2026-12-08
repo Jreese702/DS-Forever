@@ -40,6 +40,9 @@ object SinglePod {
         Spec(Room.MACROS, Side.LEFT, listOf(Box(16, 16, 576, 760))),
         Spec(Room.MAP, Side.CORNER, listOf(Box(1040, 16, 1904, 640))),
         Spec(Room.TALENTS, Side.RIGHT, listOf(RIGHT_POD)),
+        // the 1610 merge: the two new rooms take the Talents room's study box (action rooms right, G2) until their own pass
+        Spec(Room.LEGACY, Side.RIGHT, listOf(RIGHT_POD)),
+        Spec(Room.COLLECTIONS, Side.RIGHT, listOf(RIGHT_POD)),
         Spec(Room.PROFESSIONS, Side.RIGHT, listOf(RIGHT_POD)),
         Spec(Room.GROUPFINDER, Side.RIGHT, listOf(RIGHT_POD)),
         Spec(Room.SOCIAL, Side.RIGHT, listOf(RIGHT_POD)),

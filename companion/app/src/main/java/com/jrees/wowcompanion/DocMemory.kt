@@ -27,6 +27,7 @@ object DocMemory {
         "coll",                                                       // feat/collections-room: the Collections room's lists (each part replaces its own)
         "wingsplan",                                                  // feat/app-wings: the add-on's solved spots for the top Wings (the last one wins)
         "dungeon", "qdbdq",                                           // feat/dungeon-atlas: where the player is + the run's kills; QuestieDB's dungeon quests
+        "legacy", "legacysel",                                        // feat/legacy-room (the 1610 merge): the Legacy page's state, as "talents" / "talentsel"
     )
 
     /** answers, presses, events and current-only words: never kept (a replayed one does nothing, or acts only while current) */
@@ -48,6 +49,7 @@ object DocMemory {
         "gwin",                                                       // Radial r31: the pause wheel's game windows (current only; resent on change)
         "wcprobe",                                                    // the test builds' probes' log lines (LT / RT, the Encounter Journal): never replayed
         "collpad", "collack",                                                    // feat/collections-room: a press while the Collections room holds (current only)
+        "legacyctl", "legacyack",                                     // feat/legacy-room (the 1610 merge): its controller word and answers, as "talentsctl" / "talentsack"
     )
 
     fun keeps(type: String): Boolean = type in KEEP

@@ -248,16 +248,16 @@ class SingleMenuShotsTest {
         val col = BagsView::class.java.getDeclaredField("column").apply { isAccessible = true }.get(s.bags) as View
         assertEquals("the bottom screen's page on the left (the grid of 10)", SingleMenu.PANEL_W, col.width)
         val ctl = BagsView::class.java.getDeclaredField("ctlLayer").apply { isAccessible = true }.get(s.bags) as View
-        val place = ctl.javaClass.getDeclaredMethod("place", RectF::class.java, Float::class.javaPrimitiveType).apply { isAccessible = true }
+        val place = ctl.javaClass.getDeclaredMethod("place", RectF::class.java, Float::class.javaPrimitiveType, Boolean::class.javaPrimitiveType).apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
-        val t = place.invoke(ctl, RectF(900f, 300f, 1000f, 400f), 1f) as Triple<Float, Float, Float>
+        val t = place.invoke(ctl, RectF(900f, 300f, 1000f, 400f), 1f, true) as Triple<Float, Float, Float>
         assertTrue("the tooltip right of the grid's page (${t.first})", t.first >= SingleMenu.PANEL_W)
         assertTrue("its compare beside it, inside the room", t.third + t.second <= p.colW)
         // back on the bottom screen's page: as before (the tooltip by the cursor)
         s.bags.wideLeft = 0
         lay(s.bags, SingleMenu.PANEL_W, SingleMenu.ROOM_H)
         @Suppress("UNCHECKED_CAST")
-        val t2 = place.invoke(ctl, RectF(100f, 300f, 200f, 400f), 1f) as Triple<Float, Float, Float>
+        val t2 = place.invoke(ctl, RectF(100f, 300f, 200f, 400f), 1f, true) as Triple<Float, Float, Float>
         assertTrue("two screens: beside the cursor", t2.first < 400f)
     }
 

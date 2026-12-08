@@ -118,17 +118,20 @@ class WheelWindowsShotsTest {
         s0.pause.open(byStart = false); settle()
         s0.pause.preview({ turn(-1) })
         s0.root.invalidate(); shot(s0.root)
-        assertFalse("no gwin yet: Collections greyed", flow(s0.pause).slices()[HomePauseModel.fromGame(7)]!!.enabled)
+        // the 1610 merge: Collections is OUR room since feat/collections-room (lit with or without the document); the game's windows on
+        // page 1 are the Shop (feat/shop-slice) and Minimap Settings, so their checks stand in for the old Collections window's
+        assertTrue("Collections is our room: lit", flow(s0.pause).slices()[HomePauseModel.fromGame(7)]!!.enabled)
+        assertFalse("no gwin yet: the Shop greyed", flow(s0.pause).slices()[HomePauseModel.fromGame(2)]!!.enabled)
         save(shot(s0.root), "w0_page1_older_addon.png")
 
         // the document: lit
         val s = stage()
-        s.pause.onGameWinDoc(doc())
+        s.pause.onGameWinDoc(shopDoc())
         s.pause.open(byStart = false); settle()
         s.pause.preview({ turn(-1) })
         shot(s.root)
         val f = flow(s.pause)
-        assertTrue("Collections lit", f.slices()[HomePauseModel.fromGame(7)]!!.enabled)
+        assertTrue("the Shop lit", f.slices()[HomePauseModel.fromGame(2)]!!.enabled)
         assertTrue("Minimap Settings lit", f.slices()[HomePauseModel.fromGame(6)]!!.enabled)
         save(shot(s.root), "w1_page1_collections_minimap.png")
         s.pause.preview({ turn(2) })                                     // page 3 (RIGHT)
@@ -137,17 +140,17 @@ class WheelWindowsShotsTest {
         save(shot(s.root), "w2_page3_clock.png")
         // a pick with no pad here: the tap cannot go, the wheel stays and says so
         s.pause.preview({ turn(-2) })
-        act(s.pause, flow(s.pause).touch(HomePauseModel.fromGame(7)))
+        act(s.pause, flow(s.pause).touch(HomePauseModel.fromGame(2)))
         assertTrue(s.pause.isOpen)
         assertEquals(GameWindows.NO_ADDON_LINE, line(s.pause))
 
-        // a fight: Collections says "After the fight", the wheel stays; the Clock stays lit
+        // a fight: the Shop says "After the fight", the wheel stays; the Clock stays lit
         val sf = stage(fight = true)
-        sf.pause.onGameWinDoc(doc(fight = true))
+        sf.pause.onGameWinDoc(shopDoc(fight = true))
         sf.pause.open(byStart = false); settle()
         sf.pause.preview({ turn(-1) })
         shot(sf.root)
-        act(sf.pause, flow(sf.pause).touch(HomePauseModel.fromGame(7)))
+        act(sf.pause, flow(sf.pause).touch(HomePauseModel.fromGame(2)))
         assertTrue("the wheel stays", sf.pause.isOpen)
         assertEquals("After the fight", line(sf.pause))
         assertTrue(sf.did.isEmpty())

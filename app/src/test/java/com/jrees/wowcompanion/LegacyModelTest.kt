@@ -98,7 +98,9 @@ class LegacyModelTest {
         val all = PadMapModel.PAGE4_CODES.values.flatMap { it.toList() }
         assertEquals("page-4 codes stay apart", all.size, all.toSet().size)
         assertEquals("the user's pick \"Legacy gives back 4\": code 6 only", 6..6, PadMapModel.PAGE4_CODES["legacy"])
-        for (free in 7..10) assertTrue("code $free is free for the Collections room", all.none { it == free })
+        // the 1610 merge: 7-10 went to the Collections room (the user: "Legacy keeps page-4 code 6 only; Collections owns 7-10")
+        assertEquals("the Collections room owns 7-10", 7..10, PadMapModel.PAGE4_CODES["collections"])
+        for (c in 7..10) assertTrue("code $c is not Legacy's", c !in PadMapModel.PAGE4_CODES["legacy"]!!)
     }
 
     @Test fun handOverOpensAndClosesTheLegacyPage() {

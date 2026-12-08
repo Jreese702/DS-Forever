@@ -1096,14 +1096,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         talentsView.onLegacy = { if (room != Room.LEGACY) show(Room.LEGACY) }
         ProfessionsStore.init(this)
         // fix/professions-1610: the recipes the Professions room tracks in DS Forever's own tracker, kept per character in the app's files
-        TrackedRecipes.init(object : TrackedRecipes.Store {
-            private val f = java.io.File(filesDir, TrackedRecipes.FILE)
-            override fun read(): String? = try { if (f.exists()) f.readText() else null } catch (_: Throwable) { null }
-            override fun write(text: String) {
-                try { val t = java.io.File(filesDir, TrackedRecipes.FILE + ".tmp"); t.writeText(text); if (!t.renameTo(f)) { f.delete(); t.renameTo(f) } }
-                catch (t: Throwable) { Log.w(HomeView.TAG, "tracked recipes not saved: ${t.message}") }
-            }
-        })
+        // (the 1610 merge: a store that holds only its files, never the host: TrackedRecipes is a static, HostsReleasedTest)
+        TrackedRecipes.init(TrackedRecipes.FileStore(java.io.File(filesDir, TrackedRecipes.FILE)))
         // B that leaves the Professions room goes HOME (user ruling 2026-09-28 23:12: "Pressing be to leave the cursor should take
         // me back to the home by default for everything")
         professionsView = ProfessionsView(this).apply { onLeave = { roomLeft(Room.PROFESSIONS) }; lastHandOverAt = { capHolderAt }

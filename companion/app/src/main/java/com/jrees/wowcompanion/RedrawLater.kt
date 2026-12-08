@@ -53,8 +53,11 @@ object RedrawLater {
     /** [v]'s slot (UI thread) */
     fun of(v: android.view.View): Slot = slots.getOrPut(v) {
         val tag = v.javaClass.simpleName
-        Slot({ android.os.SystemClock.uptimeMillis() }, { r, ms -> v.postDelayed(r, ms) }, { r -> v.removeCallbacks(r) },
-            { BottomFrames.ask(tag); v.invalidate() })
+        // the 1610 merge: the slot reaches its view only weakly - a WeakHashMap's value that held its key kept every view (and its host)
+        // that ever asked for a redraw (HostsReleasedTest: "static RedrawLater.slots")
+        val w = java.lang.ref.WeakReference(v)
+        Slot({ android.os.SystemClock.uptimeMillis() }, { r, ms -> w.get()?.postDelayed(r, ms) }, { r -> w.get()?.removeCallbacks(r) },
+            { BottomFrames.ask(tag); w.get()?.invalidate() })
     }
 }
 
