@@ -718,14 +718,14 @@ class ControllerView(
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
         page.setActive(isShown)
-        // feat/button-modes: the LT / RT probe's start as the room closes (a test build only, once a run: LtRtProbe)
-        if (wasShown && !isShown) LtRtProbe.onRoomClosed()?.let { onPadCells(it) }
+        // fix/ltrt-probe-open: the LT / RT probe's start as the room OPENS (a test build only, once a run: LtRtProbe). On test 1609 the
+        // start sent at the close never reached the add-on: the Spells room had already let go of the pad (no "WCPROBE" line at all)
+        if (!wasShown && isShown) LtRtProbe.onRoomOpened()?.let { onPadCells(it) }
         wasShown = isShown
     }
 
     override fun onDetachedFromWindow() {
         page.setActive(false)
-        if (wasShown) LtRtProbe.onRoomClosed()?.let { onPadCells(it) }
         wasShown = false
         super.onDetachedFromWindow()
     }
