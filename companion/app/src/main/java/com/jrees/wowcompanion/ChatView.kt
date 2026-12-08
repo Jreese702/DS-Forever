@@ -543,6 +543,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
                 showTyped()
             }
             groupChanged(ChatGroupDefault.of(party, raid))
+            TalkKeep.group(ChatGroupDefault.of(party, raid))    // hold to talk's kept chat follows too ("Voice follows too")
         }
         val lines = chat.optJSONArray("lines") ?: return
         val s = chat.optLong("s", 0L)
@@ -628,6 +629,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         replyTo = ""
         whisperName = ""
         group = null                            // the next login's group is learnt afresh (already grouped: Party)
+        TalkKeep.forgetGroup()                  // hold to talk's too
         if (kinds().none { it.key == type }) { type = "SAY"; stream.setType(type) }      // Reply / the whisper went with them
         head.invalidate()
         refill()
