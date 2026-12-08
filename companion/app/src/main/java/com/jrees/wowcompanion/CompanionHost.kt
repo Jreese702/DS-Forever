@@ -3050,6 +3050,15 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             pf.onTap = { i -> homeView.onPartyCell?.invoke(i) }
             pf.onLong = { i -> homeView.onPartyLong?.invoke(i) }
         }
+        // cb23 THE CORNER'S EDIT (the user's pick 2026-12-08, "Same edit there too"): Home's own edit view for the corner bar in a
+        // full-screen window of the top screen, shown only while the edit is on (a held skill carried anywhere; a tap off ends it)
+        val castEditWin = s.sub("dockE").also { w ->
+            w.put(homeView.dockEditView()); w.place(0, 0, s.screenW, s.screenH); w.touchable(true); w.shown(false)
+        }
+        homeView.dockEditSize(s.screenW, s.screenH)
+        homeView.onDockEdit = { on -> castEditWin.shown(on) }
+        // cb23 (the user's pick, "One-time hint"): the corner's one-time "Hold a skill to edit" on the top screen's hint plate
+        homeView.onDockHint = { text, ms -> s.hint(text, ms) }
         // B shuts the corner's bar (its press through Home's guest "home" while it holds, else Home's own B watch)
         homeView.onDockCastClose = {
             if (chatSheet) chatSheetSet(false, "B")

@@ -135,11 +135,13 @@ object CastBarArrange {
      * them; the trash can just above it (under it for a bar at the page's top), Done at the wide bar's end on the can's row, the hint
      * at its start.
      */
-    class EditLay(val w: Float, val h: Float, val bar: CastStripModel.Box) {
-        val wide: CastStripModel.Box = minOf(bar.l, w - bar.r).coerceAtLeast(0f).let { m -> CastStripModel.Box(m, bar.t, w - m, bar.b) }
+    class EditLay(val w: Float, val h: Float, val bar: CastStripModel.Box, wideTo: CastStripModel.Box? = null) {
+        /** cb23: [wideTo] = where the full bar lies when that is not the bar's own row (the single-screen corner's 2 x 2 cluster:
+         *  [cornerWide]) */
+        val wide: CastStripModel.Box = wideTo ?: minOf(bar.l, w - bar.r).coerceAtLeast(0f).let { m -> CastStripModel.Box(m, bar.t, w - m, bar.b) }
         /** the can's row: above the bar when there is room, else under it */
-        private val above = bar.t - ROW_GAP - TRASH_H >= 0f
-        private val rowT = if (above) bar.t - ROW_GAP - TRASH_H else bar.b + ROW_GAP
+        private val above = wide.t - ROW_GAP - TRASH_H >= 0f
+        private val rowT = if (above) wide.t - ROW_GAP - TRASH_H else wide.b + ROW_GAP
         val trash = CastStripModel.Box(w / 2f - TRASH_W / 2f, rowT, w / 2f + TRASH_W / 2f, rowT + TRASH_H)
         val done = (rowT + TRASH_H / 2f).let { cy -> CastStripModel.Box(wide.r - DONE_W, cy - DONE_H / 2f, wide.r, cy + DONE_H / 2f) }
         /** the hint's start (left) and its row's middle */
@@ -170,6 +172,26 @@ object CastBarArrange {
             const val DONE_H = 64f
         }
     }
+
+    /**
+     * cb23 THE CORNER'S EDIT (the user's pick 2026-12-08, "Same edit there too"): single screen mode's corner tap-to-cast bar is a 2 x 2
+     * cluster (or two), not a row, so its full size is the bar as Home's BOTH lays it on a page [w] x [h]: the whole width with the
+     * page's edge [gap] both sides, its own height, its foot on the cluster's foot ([corner]: the clusters' box) - the hidden slots
+     * slide out from under it as on Home. Never above the page's top.
+     */
+    fun cornerWide(w: Float, h: Float, corner: CastStripModel.Box, gap: Float): CastStripModel.Box {
+        val p = CastStripModel.place(CastStripModel.Side.BOTH, w, h, gap) ?: return corner
+        val bh = p.b - p.t
+        val b = corner.b.coerceIn(bh, h)
+        return CastStripModel.Box(gap, b - bh, w - gap, b)
+    }
+
+    /** cb23 (the user's pick 2026-12-08, "One-time hint"): the note the first + ever shows (Home's bar or the corner's), once */
+    const val HOLD_HINT = "Hold a skill to edit"
+    /** its life (the short hint's look, long enough to read once) */
+    const val HOLD_HINT_MS = 2_400L
+    /** the + 's act [a] shows the one-time note now: the first + shown ([Act.Arm]) while it was never shown ([hinted]) */
+    fun holdHintNow(a: Act, hinted: Boolean): Boolean = a is Act.Arm && !hinted
 
     /** cb21: a held skill [from] let go over [target]: a slot = the move (a swap when it holds something: the add-on's CB.move), the
      *  trash = off the bar, anywhere else or its own slot = nothing */
@@ -271,11 +293,11 @@ object CastBarArrange {
         want in 1..CastStripModel.SLOTS && op == "put" && ok && s == want && !layer
 
     /** the hint's alpha [ms] after it was asked (0 once gone) */
-    fun hintAlpha(ms: Long): Float = when {
-        ms < 0 || ms >= HINT_MS -> 0f
+    fun hintAlpha(ms: Long, life: Long = HINT_MS): Float = when {
+        ms < 0 || ms >= life -> 0f
         ms < HINT_IN_MS -> ms / HINT_IN_MS.toFloat()
-        ms < HINT_MS - HINT_OUT_MS -> 1f
-        else -> (HINT_MS - ms) / HINT_OUT_MS.toFloat()
+        ms < life - HINT_OUT_MS -> 1f
+        else -> (life - ms) / HINT_OUT_MS.toFloat()
     }
 
     /**

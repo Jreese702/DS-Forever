@@ -67,6 +67,8 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
 
     /** cb20: the bar's own edits by touch (a + tap, a lifted slot's drop, the fight's hint); Home sends them ([CastBarArrange.cells]) */
     var onEdit: ((CastBarArrange.Act) -> Unit)? = null
+    /** cb23: a blank slot's first tap showed its + (Home's one-time "Hold a skill to edit" note) */
+    var onArm: ((Int) -> Unit)? = null
     /** cb22: the wide edit Home begins at the hold ([EditHand.start] false = not now: the old lift in the bar) */
     interface EditHand {
         /** slot [slot] held on [from] with the finger at [rawX], [rawY] (screen px): true = the edit took it (and the finger with it) */
@@ -714,6 +716,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                         feedback.tapped(i, SystemClock.elapsedRealtime())                // cb18: the game's word on it flashes the slot
                         onTap(i)
                     } else if (act is CastBarArrange.Act.Add || act == CastBarArrange.Act.Fight) onEdit?.invoke(act)
+                    else if (act is CastBarArrange.Act.Arm) onArm?.invoke(act.i)
                 }
                 downAt = -1; moved = false; caught = false
                 return true
