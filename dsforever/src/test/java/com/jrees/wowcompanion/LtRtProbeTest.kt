@@ -11,13 +11,13 @@ class LtRtProbeTest {
 
     @Test fun aReleaseBuildNeverSendsIt() {
         LtRtProbe.resetForTest(); LtRtProbe.testBuild = { false }
-        repeat(3) { assertNull(LtRtProbe.onRoomClosed()) }
+        repeat(3) { assertNull(LtRtProbe.onRoomOpened()) }
     }
 
     @Test fun aTestBuildSendsCode38OnceARun() {
         LtRtProbe.resetForTest(); LtRtProbe.testBuild = { true }
-        assertEquals(listOf("padtab" to 39, "padtab" to 38, "padtab" to 0, "padtab" to 38), LtRtProbe.onRoomClosed())
-        assertNull("once a run", LtRtProbe.onRoomClosed())
+        assertEquals(listOf("padtab" to 39, "padtab" to 38, "padtab" to 0, "padtab" to 38), LtRtProbe.onRoomOpened())
+        assertNull("once a run", LtRtProbe.onRoomOpened())
     }
 
     @Test fun code38IsItsOwn() {
