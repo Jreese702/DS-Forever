@@ -1062,6 +1062,8 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     // ---------------------------------------------------------------- sending (through the add-on)
 
     private fun doSend() {
+        // fix/autocorrect-spaces: the last word is finished before it goes (the bar's Send, Start on the field), as the keyboard's Send does
+        if (board == Board.KEYS) keyboard.finishWord()
         val text = typed
         if (text.isBlank()) return
         // asked at the moment of sending, not remembered: the text is kept if the game is not there

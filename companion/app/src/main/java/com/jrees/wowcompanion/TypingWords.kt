@@ -38,6 +38,15 @@ object TypingWords {
         val m = learned ?: Typing.decode(runCatching { prefs(c).getString(KEY, null) }.getOrNull()).also { learned = it }
         return m.keys.toList()
     }
+    /**
+     * the player's words that count as KNOWN (never corrected, never split; fix/autocorrect-spaces): sent twice or more, or kept against
+     * autocorrect ([keep]). One send is not enough: 1609 learned every sent word at once, so a typo sent once ("higuys") was never fixed
+     * again.
+     */
+    @Synchronized fun knownLearned(c: Context): Set<String> {
+        learnedWords(c)
+        return (learned ?: return emptySet()).filterValues { it >= KNOWN_AT }.keys
+    }
     /** a line was sent: its words counted (the caller says it is not a password board) */
     @Synchronized fun learn(c: Context, text: String) {
         val w = Typing.learnable(text, nameSet())
@@ -47,11 +56,12 @@ object TypingWords {
         learned = m
         runCatching { prefs(c).edit().putString(KEY, Typing.encode(m)).apply() }
     }
-    /** a word the player kept against autocorrect (Back right after it): it is theirs now */
+    /** a word the player kept against autocorrect (Back right after it): it is theirs now (known at once: [KNOWN_AT]) */
     fun keep(c: Context, word: String) { if (word.length in 2..24) learnSilently(c, word.lowercase()) }
     @Synchronized private fun learnSilently(c: Context, w: String) {
         learnedWords(c)
-        val m = Typing.remember(learned ?: LinkedHashMap(), listOf(w))
+        val have = learned?.get(w) ?: 0
+        val m = Typing.remember(learned ?: LinkedHashMap(), List((KNOWN_AT - have).coerceAtLeast(1)) { w })
         learned = m
         runCatching { prefs(c).edit().putString(KEY, Typing.encode(m)).apply() }
     }
@@ -98,7 +108,7 @@ object TypingWords {
             if (askedAt.size > 32) askedAt.keys.retainAll(asking.keys)
         }
         val s = session(c) ?: synchronized(this) { asking.remove(n); return }
-        runCatching { s.getSentenceSuggestions(arrayOf(TextInfo(word, 0, n)), SUGGESTIONS) }.onFailure { synchronized(this) { asking.remove(n) } }
+        runCatching { s.getSentenceSuggestions(arrayOf(TextInfo(word, n, n)), SUGGESTIONS) }.onFailure { synchronized(this) { asking.remove(n) } }
     }
 
     private fun session(c: Context): SpellCheckerSession? {
@@ -126,8 +136,19 @@ object TypingWords {
         val attrs = info.suggestionsAttributes
         val typo = attrs and SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO != 0 && attrs and SuggestionsInfo.RESULT_ATTR_IN_THE_DICTIONARY == 0
         val sugg = (0 until info.suggestionsCount.coerceAtLeast(0)).mapNotNull { info.getSuggestionAt(it) }
-        val word = asking.remove(info.sequence) ?: return
+        val word = asking.remove(answerFor(asking.keys, info.sequence, info.cookie) ?: return) ?: return
         verdicts[word] = Verdict(typo, sugg)
+    }
+
+    /**
+     * which question an answer is for (fix/autocorrect-spaces): its sequence number; else its cookie (both are the question's number; a
+     * checker that splits a sentence may hand back its own sequence); else the only question still open. Null = not one of ours.
+     */
+    fun answerFor(open: Set<Int>, sequence: Int, cookie: Int): Int? = when {
+        sequence in open -> sequence
+        cookie in open -> cookie
+        open.size == 1 -> open.first()
+        else -> null
     }
 
     const val PREFS = "typing"
@@ -135,4 +156,6 @@ object TypingWords {
     const val SUGGESTIONS = 3
     const val MAX_SEEN = 600
     const val WAIT_MS = 2000L
+    /** a learned word is known (never corrected, never split) from this many sends */
+    const val KNOWN_AT = 2
 }

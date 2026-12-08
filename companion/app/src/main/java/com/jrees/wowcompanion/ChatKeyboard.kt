@@ -429,8 +429,10 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
 
     /**
      * ONE KEY'S EDIT at the caret: the keys' rules see the text before the caret (a selection taken out) and what they make goes back in
-     * front of the rest. Back with a selection takes the selection only; Back right after an autocorrect puts the typed word back; Space
-     * after a typo corrects it first (Settings.autocorrect); a box's own limit ([voiceMax]) refuses a letter in the middle as at the end.
+     * front of the rest. Back with a selection takes the selection only; Back right after an autocorrect puts the typed word back; a
+     * finished word is corrected first (Settings.autocorrect; fix/autocorrect-spaces: when Space, a comma, "!" or "?" follows it, and on
+     * Send - 1609 corrected on Space only, so a last word sent straight away never was); a box's own limit ([voiceMax]) refuses a letter in
+     * the middle as at the end.
      */
     private fun edit(k: ChatKeys.Key?, run: (String) -> ChatKeys.Act): Boolean {
         val t = text()
@@ -443,23 +445,54 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
             return true
         }
         if (k == ChatKeys.Key.Back && caret.hasSel) { put(caret.before(t) + caret.after(t), caret.start); return true }
-        var base = t
-        var was: Pair<Int, String>? = null
-        if (k == ChatKeys.Key.Space && !caret.hasSel) autoFix(t)?.let { (nt, nc, w) -> was = caret.at to w; base = nt; caret.set(nt, nc) }
+        // Send: the last word is finished too (no undo: it is on its way)
+        if (k == ChatKeys.Key.Send) finishWord()
+        val base = text()
+        if (base != t) caret.sync(base)
         val before = caret.before(base); val after = caret.after(base)
         val a = run(before)
         if (a is ChatKeys.Act.Text) {
-            val full = a.text + after
-            if (a.text.length > before.length && full.length > voiceMax) { caret.sync(t); return apply(ChatKeys.Act.Refused) }
-            put(full, a.text.length)
-            was?.let { (c0, w) ->
-                // Back at once: the word as typed, with its space
-                fix = Fix(after = text(), at = caret.at, undo = t.substring(0, c0) + " " + t.substring(c0), undoAt = c0 + 1, word = w)
+            var head = a.text
+            var was: String? = null
+            // the key ended a word (Space, a comma, "!", "?"): that word corrected, the key's character after it
+            val ch = if (!caret.hasSel && head.length == before.length + 1 && head.startsWith(before)) head.last() else null
+            if (ch != null && (ch == ' ' || Typing.endsWord(ch))) autoFix(base)?.let { (nt, nc, w) ->
+                val fixed = nt.substring(0, nc) + ch
+                if (fixed.length + after.length <= voiceMax) { head = fixed; was = w }
             }
+            val full = head + after
+            if (a.text.length > before.length && full.length > voiceMax) { caret.sync(base); return apply(ChatKeys.Act.Refused) }
+            put(full, head.length)
+            was?.let { w ->
+                // Back at once: the word as typed, with the key that ended it
+                fix = Fix(after = text(), at = caret.at, undo = a.text + after, undoAt = a.text.length, word = w)
+            }
+            askWord()
             return true
         }
-        if (base != t) caret.sync(t)
         return apply(a)
+    }
+
+    /**
+     * the word the caret ends, finished now (fix/autocorrect-spaces): corrected as Space would, nothing added after it. A host's own Send
+     * calls it (Chat's bar Send, Start on the field) before it reads the text; true = the text changed.
+     */
+    fun finishWord(): Boolean {
+        val t = text()
+        caret.sync(t)
+        if (caret.hasSel) return false
+        val (nt, nc, _) = autoFix(t) ?: return false
+        if (nt.length > voiceMax) return false
+        fix = null
+        put(nt, nc)
+        return true
+    }
+
+    /** the word being typed goes to the device's spell checker now, whether or not the strip shows (1609 asked from the strip only) */
+    private fun askWord() {
+        if (!typingOn || !Settings.autocorrect && !Settings.typingSuggestions) return
+        val w = Typing.wordAt(text(), caret.at)
+        if (w.length >= 2) runCatching { TypingWords.ask(context, w) }
     }
 
     /** the box now holds [full], the caret at [at] (the host may have cleaned it: then at its end) */
@@ -484,7 +517,40 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
         return out.toList()
     }
 
-    /** Space after a typo: (the corrected text, the caret after the word, the word as typed); null = nothing to correct */
+    /**
+     * the words never corrected nor split (lower case): the names the app knows, the box's and the game's words, the player's own (sent
+     * twice, or kept), the list's words and slang ([TypingDict])
+     */
+    private fun knownWords(): (String) -> Boolean {
+        val mine = HashSet<String>()
+        mine.addAll(TypingWords.nameSet())
+        runCatching { words() }.getOrDefault(emptyList()).forEach { mine.add(it.trim().lowercase()) }
+        runCatching { Typing.wordsOf(words()) }.getOrDefault(emptyList()).forEach { mine.add(it.lowercase()) }
+        runCatching { Typing.wordsOf(TypingWords.game()) }.getOrDefault(emptyList()).forEach { mine.add(it.lowercase()) }
+        runCatching { mine.addAll(TypingWords.knownLearned(context)) }
+        return { w -> w in mine || TypingDict.isWord(w) }
+    }
+
+    /** the word at the caret with its missing space put back ("higuys" -> "hi guys"); null = none ([Typing.split]) */
+    private fun splitAt(t: String, c: Int, known: (String) -> Boolean): String? {
+        if (Typing.midWord(t, c)) return null
+        val ws = Typing.wordStart(t, c)
+        val w = t.substring(ws, c)
+        if (w.length < 4) return null
+        val names = TypingWords.nameSet()
+        if (Typing.guarded(t, ws, w, names)) return null
+        // the device's spell checker says it is a word: never split ("carpet" is not "car pet")
+        if (TypingWords.verdict(w)?.typo == false) return null
+        return Typing.split(w, TypingDict::pieceRank, known)
+    }
+
+    /**
+     * a finished word's correction: (the corrected text, the caret after the word, the word as typed); null = nothing to correct.
+     * fix/autocorrect-spaces, in this order: (1) a MISSING SPACE put back ("higuys" -> "hi guys"); (2) the device's spell checker's pick
+     * for a word it calls a typo (1609's); (3) the app's own list ([TypingDict.nearest]: two swapped letters, one slip in a long word) when
+     * the checker has no answer or no close pick - 1609 did nothing without the checker's answer. A word the checker calls right, a known
+     * word, a guarded one: never.
+     */
     private fun autoFix(t: String): Triple<String, Int, String>? {
         if (!typingOn || !Settings.autocorrect) return null
         val c = caret.at
@@ -493,11 +559,15 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
         val w = t.substring(ws, c)
         val names = TypingWords.nameSet() + runCatching { words() }.getOrDefault(emptyList()).map { it.lowercase() }
         if (Typing.guarded(t, ws, w, names)) return null
-        val v = TypingWords.verdict(w) ?: return null
-        val local = localWords()
-        val known = local.mapTo(HashSet()) { it.lowercase() } + names
-        val rep = Typing.correction(w, v.typo, v.sugg, local, known) ?: return null
-        DiagLog.event("typing", "autocorrect (${w.length} -> ${rep.length} letters)")     // never the words
+        val v = TypingWords.verdict(w)
+        if (v != null && !v.typo) return null
+        val known = knownWords()
+        if (known(w.lowercase())) return null
+        val rep = splitAt(t, c, known)
+            ?: v?.let { Typing.correction(w, true, it.sugg, localWords(), emptySet()) }
+            ?: TypingDict.nearest(w)?.let { Typing.matchCase(w, it) }
+            ?: return null
+        DiagLog.event("typing", "autocorrect (${w.length} -> ${rep.length} letters${if (' ' in rep) ", a space" else ""})")     // never the words
         return Triple(t.substring(0, ws) + rep + t.substring(c), ws + rep.length, w)
     }
 
@@ -531,7 +601,10 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
         if (key == stripKey) return stripList
         if (w.length >= 2 && v == null) TypingWords.ask(context, w)
         stripKey = key
-        stripList = Typing.suggest(t, caret.at, runCatching { phrases() }.getOrDefault(emptyList()), localWords(), v?.sugg ?: emptyList(), v?.typo == true)
+        // fix/autocorrect-spaces: the word with its missing space put back leads the strip ("higuys": "hi guys")
+        val split = runCatching { splitAt(t, caret.at, knownWords()) }.getOrNull()
+        stripList = Typing.suggest(t, caret.at, runCatching { phrases() }.getOrDefault(emptyList()), localWords(), v?.sugg ?: emptyList(), v?.typo == true,
+            split = split)
         return stripList
     }
 
