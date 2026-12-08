@@ -141,6 +141,7 @@ class InteractView(context: Context) : View(context) {
         docCurrent = current
         doc = msg
         docGt = msg.optLong("_gt", -1L)
+        if (current) fillSwitch(msg)
         // feat/text-input: the item names the auction house shows, kept for this session (the search box's suggestions; memory only)
         if (current) msg.optJSONObject("auction")?.let { au -> TypingWords.sawItems(arr(au, "results").map { it.optString("name") }) }
         val k = when {
@@ -5323,6 +5324,20 @@ class InteractView(context: Context) : View(context) {
         val sp = msg.optJSONObject("loot")?.optJSONObject("space") ?: msg.optJSONObject("quest")?.optJSONObject("space")
             ?: msg.optJSONObject("craft")?.optJSONObject("space")
         if (sp == null && landing == null) { ltEnd.clear(); ltEndItems.clear() }
+    }
+
+    /** fix/hold-delete-anim Interact i189: a TEST build turns on Make Space's fire-at-fill (MakeSpaceFill; a release never taps it) */
+    private var fillSentAt = 0L
+    private fun fillSwitch(msg: JSONObject) {
+        if (dryRun) return
+        val sp = msg.optJSONObject("loot")?.optJSONObject("space") ?: msg.optJSONObject("quest")?.optJSONObject("space")
+            ?: msg.optJSONObject("craft")?.optJSONObject("space") ?: return
+        val cell = sp.optInt("fillCell", -1)
+        val now = System.currentTimeMillis()
+        if (!MakeSpaceFill.dueHere(sp.optBoolean("fill"), cell, now, fillSentAt)) return
+        fillSentAt = now
+        val ok = TapBridge.tap(context, msg.optJSONObject("pad") ?: padSource(), InteractRows.of(MakeSpaceFill.CMD), cell) { }
+        runCatching { android.util.Log.i("WCPROBE", "app sent FILL on (Make Space cell $cell, tap ${if (ok) "out" else "NOT sent"})") }
     }
 
     /** the add-on's answer to [cmd] (fresh): an abandon / delete it ran from the controller starts its end; a refusal brings it back */
