@@ -1082,7 +1082,14 @@ object PadMapModel {
         "chooser tab 6" to P4_CHOOSER_TAB6..P4_CHOOSER_TAB6, "cooldown numbers" to P4_CD_NUMBERS_OFF..P4_CD_NUMBERS_ON,
         "hold modes" to P4_HOLD_MODE..P4_HOLD_MODE, "ltrt probe" to P4_LTRT_PROBE..P4_LTRT_PROBE,
         "choose" to P4_CHOOSE..P4_CHOOSE, "general's sections" to P4_GEN_FOLD0..P4_GEN_FOLD_LAST,
-        "legacy" to P4_LEGACY..P4_LEGACY_LAST, "collections" to P4_COLL_OPEN..P4_COLL_LAST)
+        "legacy" to P4_LEGACY..P4_LEGACY_LAST, "collections" to P4_COLL_OPEN..P4_COLL_LAST,
+        "tooltip stick hold" to P4_TIP_HOLD..P4_TIP_HOLD)
+    /** THE TOOLTIP'S STICK HOLD (feat/tooltip-scroll: Book b107, Interact i190; the user's pick 2026-12-08: "contextual, hold the camera if
+     *  the tooltip calls for it"): page-4 code 39 (free again since b106), then the NEXT padtab column 1 = a room's cut tooltip scrolls by
+     *  the right stick, keep it from the camera / 0 = let go ([TipHold]; a lease the app renews every TipHold.RENEW_MS, the add-on lets
+     *  go 10 s after the last 1). No binding, no CVar. A swallowed page pick leaves 39, 38, 39 for the SECOND page: nothing there */
+    const val P4_TIP_HOLD = 39
+    fun tipHoldCells(on: Boolean): List<Pair<String, Int>> = page4(P4_TIP_HOLD) + (ROW_PADTAB to if (on) 1 else 0)
     fun singleCells(on: Boolean): List<Pair<String, Int>> = page4(if (on) P4_SINGLE_ON else P4_SINGLE_OFF)
     /** PadMap m210's `wp` ("20,20,20,20,20,20"): the six values, or null (none, or not six numbers 0-39) */
     fun wingsPlace(s: String?): List<Int>? {

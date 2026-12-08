@@ -738,6 +738,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         ends.add(HomeLayoutStore.onChange(weakly(this) { h -> h.ui.post { if (!h.shell.hostGone()) h.lastDpad?.let { h.mirrorCheck(it); h.topCheck(it); h.castCheck(it); h.swingCheck(it); h.appWingsCheck(it) } } }))
         // feat/top-castbar: the Swing timer setting goes to the add-on's top bar too (PadMap m190), on its change as on the layout's
         ends.add(HomeSettings.onChange(weakly(this) { h -> h.ui.post { if (!h.shell.hostGone()) h.lastDpad?.let { h.swingCheck(it) } } }))
+        // feat/tooltip-scroll: a room's cut tooltip holds the camera while its stick scrolls it (TipHold -> Book b107's code 39)
+        ends.add(TipHold.onChange(weakly(this) { h -> h.ui.post { h.tipHoldSend("a tooltip ${if (TipHold.wanted) "cut" else "gone"}") } }))
         // Cooldown numbers (12-05): the setting goes to the add-on's top-screen bar too (PadMap m221), at its change
         ends.add(CastSettings.onChange(weakly(this) { h -> h.ui.post { if (!h.shell.hostGone()) h.lastDpad?.let { h.cdNumbersCheck(it) } } }))
         // feat/app-wings: "Top bar drawn by" / In fights / the layout changed - the app's wish for its own top Wings worked out again
@@ -3544,6 +3546,28 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 if (want) { if (awRenewAt == null) awRenewAt = now; ui.postDelayed(awAgain, WingsHandoff.RENEW_MS) }
             }
         }
+    }
+
+    // ---- THE TOOLTIP'S STICK HOLD (feat/tooltip-scroll; the user's pick 2026-12-08: "contextual, hold the camera if the tooltip calls for
+    // it"): while a room's tooltip is cut at the cap and its right stick scrolls it ([TipHold]), Book b107's fourth-page code 39 then 1 -
+    // Interact i190's stick catch keeps the right stick from the camera (the left still walks) - renewed every TipHold.RENEW_MS (the
+    // add-on's lease is 10 s); 0 the moment the last one lets go. In fights too (Show / Hide only there). Nothing when nothing was held
+    private var thSentAt: Long? = null
+    private var thHeld = false
+    private val thAgain = Runnable { tipHoldSend("again") }
+
+    private fun tipHoldSend(why: String) {
+        if (sendsGone()) return
+        ui.removeCallbacks(thAgain)
+        val want = TipHold.wanted
+        if (!want && !thHeld) return
+        val now = SystemClock.elapsedRealtime()
+        if (page3Busy(now, "th") || !GameInput.live(System.currentTimeMillis())) { ui.postDelayed(thAgain, TipHold.RETRY_MS); return }
+        val sent = TapBridge.tapsSpaced(this, talentsPad ?: spellsPad, PadMapModel.tipHoldCells(want), SingleTop.GAP_MS)
+        Log.i(HomeView.TAG, "tooltip stick ${if (want) "held" else "let go"} ($why) ${if (sent) "sent" else "not sent"}")
+        if (sent) { thSentAt = now + 4 * SingleTop.GAP_MS; thHeld = want }
+        if (want) ui.postDelayed(thAgain, if (sent) TipHold.RENEW_MS else TipHold.RETRY_MS)
+        else if (!sent) ui.postDelayed(thAgain, TipHold.RETRY_MS)
     }
 
     // ---- COOLDOWN NUMBERS (CastSettings.cdNumbers; the user, 2026-12-05: "We need to add a setting to show cooldown numbers on both the
@@ -7788,7 +7812,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     private fun page3Busy(now: Long, mine: String): Boolean =
         listOf("mirror" to mirrorSentAt, "top" to topSentAt, "cast" to castSentAt, "swing" to swingSentAt, "pv" to pvSentAt, "hold" to holdSentAt,
             "ss" to ssSentAt, "bump" to bumpSentAt, "ricon" to riconSentAt, "wp" to wpSentAt, "mu" to muSentAt, "fsg" to fsgSentAt, "cn" to cnSentAt,
-            "aw" to awSentAt)
+            "aw" to awSentAt, "th" to thSentAt)
             .any { (k, t) -> k != mine && t != null && now - t < CAST_AFTER_TOP_MS }
 
     /** TopCombatBar.castWanted ("Cast bar in fights: Top screen" with In fights = Top screen) vs the add-on's `cc`: [topCheck]'s rules

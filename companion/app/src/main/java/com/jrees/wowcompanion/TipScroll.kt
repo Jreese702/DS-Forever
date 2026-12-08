@@ -126,9 +126,10 @@ object TipCap {
  * READ (PadInput, the one shared reader: read only, nothing is sent to the game) and scrolls it smoothly by its deflection, and a
  * finger that lands on its window drags it ([down] / [move] / [up]: the window's touch, nothing under it is pressed). The stick
  * is read only while an overflowing tooltip was drawn in the last [IDLE_MS]; a frame with nothing to scroll lets it go.
+ * [hold] = while it reads the stick, the camera is held ([TipHold]: a room's tooltip; an NPC window's own add-on holds it already).
  * [view] null = no stick (the tests); [clock] = uptime ms.
  */
-class TipScroll(private val view: View?, private val clock: () -> Long = { SystemClock.uptimeMillis() }) {
+class TipScroll(private val view: View?, private val hold: Boolean = true, private val clock: () -> Long = { SystemClock.uptimeMillis() }) {
     /** the scroll now, px from the tooltip's top */
     var px = 0f
         private set
@@ -221,9 +222,11 @@ class TipScroll(private val view: View?, private val clock: () -> Long = { Syste
             reader = PadInput(onPad = { _, _, _, _ -> }, onStatus = { _, _ -> },
                 onStickVector = { st, _, y -> if (st == 1) { stickY = y; stickAt = clock(); v.invalidate() } }).also { it.start() }
             v.removeCallbacks(idle); v.postDelayed(idle, IDLE_MS)
+            if (hold) TipHold.want(this, true)
         } else if (!on && reader != null) {
             val r = reader; reader = null; r?.stop(); stickY = 0f
             v.removeCallbacks(idle)
+            if (hold) TipHold.want(this, false)
         }
     }
 
@@ -245,4 +248,33 @@ class TipScroll(private val view: View?, private val clock: () -> Long = { Syste
         /** the stick is let go this long after the last overflowing frame */
         const val IDLE_MS = 400L
     }
+}
+
+/**
+ * THE CAMERA HELD WHILE A TOOLTIP SCROLLS (feat/tooltip-scroll; the user's pick, 2026-12-08: "contextual, hold the camera if the tooltip
+ * calls for it"). In the rooms (Bags, Character, Chat, Quests, the pin picker, the loot rolls) the right stick is the game's camera; while
+ * one of them shows a tooltip cut at the cap, the stick scrolls it and the camera must not turn. Each such reader says so here ([want],
+ * by its own owner); the host tells the add-on (Book b107's fourth-page code 39, then 1 / 0: Interact i190's stick catch keeps only the
+ * right stick, as an NPC window does) when the first asks and the last lets go, and renews the "1" every [RENEW_MS] (the add-on lets go
+ * by itself 10 s after the last one). Main thread.
+ */
+object TipHold {
+    private val owners = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Any, Boolean>())
+    private val listeners = ArrayList<() -> Unit>()
+    /** some reader holds the camera now */
+    val wanted: Boolean get() = owners.isNotEmpty()
+
+    fun want(owner: Any, on: Boolean) {
+        val was = wanted
+        if (on) owners.add(owner) else owners.remove(owner)
+        if (wanted != was) for (l in listeners.toList()) l()
+    }
+
+    /** [l] runs when [wanted] changes; returns its removal (HostEnds) */
+    fun onChange(l: () -> Unit): () -> Unit { listeners.add(l); return { listeners.remove(l) } }
+
+    /** the add-on's lease is 10 s: said again this often while held */
+    const val RENEW_MS = 4_000L
+    /** a send the guard refused (another batch just went): tried again this soon */
+    const val RETRY_MS = 300L
 }

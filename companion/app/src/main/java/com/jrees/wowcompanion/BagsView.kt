@@ -743,15 +743,19 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             stickWanted(cut != null)
         }
 
-        // THE RIGHT STICK over a cut tooltip (the user, 2026-10-22: "Right stick"): read only (PadInput; the game still gets it and turns
-        // its camera), only while a cut tooltip shows; it scrolls that tooltip and nothing else (never the Bags cursor)
+        // THE RIGHT STICK over a cut tooltip (the user, 2026-10-22: "Right stick"): read (PadInput), only while a cut tooltip shows; it
+        // scrolls that tooltip and nothing else (never the Bags cursor); the camera held meanwhile (feat/tooltip-scroll, TipHold)
         private var stickY = 0f
         private var stickAt = 0L
         private var stickReader: PadInput? = null
         private fun stickWanted(on: Boolean) {
-            if (on && stickReader == null) stickReader = PadInput(onPad = { _, _, _, _ -> }, onStatus = { _, _ -> },
-                onStickVector = { st, _, y -> if (st == 1) { stickY = y; stickAt = clock(); invalidate() } }).also { it.start() }
-            else if (!on && stickReader != null) { val r = stickReader; stickReader = null; r?.stop(); stickY = 0f }
+            // feat/tooltip-scroll (the user's pick: "contextual, hold the camera if the tooltip calls for it"): while it reads the stick for
+            // a cut tooltip the camera is held (TipHold: the add-on's stick catch keeps the right stick only)
+            if (on && stickReader == null) {
+                stickReader = PadInput(onPad = { _, _, _, _ -> }, onStatus = { _, _ -> },
+                    onStickVector = { st, _, y -> if (st == 1) { stickY = y; stickAt = clock(); invalidate() } }).also { it.start() }
+                TipHold.want(this, true)
+            } else if (!on && stickReader != null) { val r = stickReader; stickReader = null; r?.stop(); stickY = 0f; TipHold.want(this, false) }
         }
         override fun onVisibilityAggregated(isVisible: Boolean) {
             super.onVisibilityAggregated(isVisible)

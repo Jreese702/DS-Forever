@@ -252,6 +252,7 @@ class InteractView(context: Context) : View(context) {
     // i138: the trade's right stick (nav.bs: its steps, counted by the add-on) and the cursor last kept in view
     private var tradeBs = 0
     private var tradeBsSeen = 0
+    private var tradeTipOver = false            // feat/tooltip-scroll: the trade's tooltip was cut last frame (the stick is its)
     private var tradeCurSeen: String? = null
 
     private fun takeNav(nav: JSONObject?, k: Kind) {
@@ -713,11 +714,12 @@ class InteractView(context: Context) : View(context) {
         // issue 233 ([takesTouch]: the vendor's list): a finger on the tooltip reads it (drags scroll it), never the tile under it.
         // feat/tooltip-scroll: every other window's tooltip takes a finger only while it is capped and scrolls; the right stick
         // scrolls it smoothly (TipCap: the app reads the stick, the add-on's step count nav.ts is no longer used for a capped one).
-        // [capped] = false: the Trade window, whose right stick scrolls its bags (i138): its old room-high stack, as before
+        // [capped] = false: the old room-high stack scrolled by the add-on's steps (nothing passes it now: Trade is capped too)
         tipStack.draw(c, x, yRow, w, name, q, t, top, bottom, cmpX, tipCompare, steps = if (capped) 0 else tipTs,
             capped = capped, touch = takesTouch)
 
-    private val tipStack by lazy { TipStack(this) }
+    // (hold = false: an NPC window's own add-on already keeps the right stick from the camera while it holds; Trade's scrolls its bags)
+    private val tipStack by lazy { TipStack(this, hold = false) }
 
     /** the `look` column of the item behind [cmd]: vendor lists, or a quest reward ("reward <qid> <i>") */
     private fun lookCol(d: JSONObject, cmd: String): Int {
@@ -2724,7 +2726,8 @@ class InteractView(context: Context) : View(context) {
         val brows = (bags.size + per - 1) / per
         viewB = view; contentB = brows * (bsz + bgap) + 8f
         // the right stick's steps (nav.bs), one row each; the cursor kept in view when it moves
-        if (tradeBs != tradeBsSeen) { scrollB += (tradeBs - tradeBsSeen) * (bsz + bgap); tradeBsSeen = tradeBs }
+        if (tradeBs != tradeBsSeen) { if (!tradeTipOver) scrollB += (tradeBs - tradeBsSeen) * (bsz + bgap); tradeBsSeen = tradeBs }
+        tradeTipOver = false                              // set again below while a cut tooltip is drawn this frame
         val ci = bags.indexOfFirst { "tradein ${it.optInt("bag")} ${it.optInt("s")} ${it.optInt("id")}" == cur }
         if (ci >= 0 && cur != tradeCurSeen) {
             val y = (ci / per) * (bsz + bgap)
@@ -2782,8 +2785,10 @@ class InteractView(context: Context) : View(context) {
             val tw = 540f
             val tx = if (onBags) lx0 + 10f else max(bagR.left, inner.right - tw - 10f)
             val ty = curBox?.top ?: (top + 60f)
-            drawTip(c, tx, ty, tw, o?.optString("name", "Item") ?: "Item", o?.optInt("q", 1) ?: 1, t, top, bottom, tx + tw + 12f,
-                capped = false)
+            // feat/tooltip-scroll (the user's pick: "Stick scrolls tooltip when long"): capped as everywhere; while it is cut the right
+            // stick scrolls IT, not the bags (tradeTipOver: the next frame's nav.bs steps are taken and dropped)
+            tradeTipOver = drawTip(c, tx, ty, tw, o?.optString("name", "Item") ?: "Item", o?.optInt("q", 1) ?: 1, t, top, bottom, tx + tw + 12f)
+                .over > 0f
         }
         // ---- the money stepper over the window; the soulbound list (the seventh slot) over it
         td.optJSONObject("edit")?.let { tradeStepper(c, r, it, act, purse) }

@@ -23,17 +23,17 @@ import kotlin.math.min
  * stick needs to take over to scroll the whole thing"): a stack taller than [TipCap.MAX_H] (or the room, if less) shows that much,
  * level with the row, clipped, with [TipCap.marks] at the cut edge; [scroll] scrolls it (the right stick, read smoothly by its
  * deflection, and a finger drag on it), from its top for each new item. [capped] = false keeps the old room-high stack scrolled by
- * the add-on's [steps] (the Trade window, whose right stick scrolls its bags).
+ * the add-on's [steps] (no window passes it now: Trade is capped too, its right stick the tooltip's while it is cut).
  *
  * The game's own colour codes never reach the page: a line coloured inside ("|cff00ff00+129|r Armor") takes that colour.
  * Issue #233: a line with "m" (the game's sell price, Interact i160) shows that copper as the game's coins after its words.
  */
-class TipStack(private val view: View) {
+class TipStack(private val view: View, hold: Boolean = true) {
 
     private val fade = UiKit.TipFade()
 
     /** the shown tooltip's scroll: the right stick and a finger (the host routes its touches to [TipScroll.down] / move / up) */
-    val scroll = TipScroll(view)
+    val scroll = TipScroll(view, hold)
 
     /** nothing shown this frame: the next tooltip waits out the quarter second again (even the same one coming back) */
     fun forget() { fade.alpha(null); scroll.none() }

@@ -147,6 +147,37 @@ class TipScrollTest {
         assertFalse(s.down(300f, 500f))
     }
 
+    // ---- the camera hold (the user's pick: "contextual, hold the camera if the tooltip calls for it")
+
+    @Test fun theCameraIsHeldWhileAnyCutTooltipReadsTheStick() {
+        val calls = ArrayList<Boolean>()
+        val off = TipHold.onChange { calls.add(TipHold.wanted) }
+        try {
+            val a = Any(); val b = Any()
+            assertFalse(TipHold.wanted)
+            TipHold.want(a, true)
+            TipHold.want(b, true)                                              // a second reader: no second send
+            TipHold.want(a, true)
+            assertEquals(listOf(true), calls)
+            TipHold.want(a, false)
+            assertTrue("one still reads: still held", TipHold.wanted)
+            TipHold.want(b, false)
+            assertFalse(TipHold.wanted)
+            assertEquals("held once, let go once", listOf(true, false), calls)
+            TipHold.want(b, false)                                             // a let-go twice: nothing more
+            assertEquals(2, calls.size)
+        } finally { off() }
+    }
+
+    @Test fun theHoldsCodeIsItsOwn() {
+        assertEquals(listOf(PadMapModel.ROW_PADTAB to 39, PadMapModel.ROW_PADTAB to 38, PadMapModel.ROW_PADTAB to 0,
+            PadMapModel.ROW_PADTAB to 39, PadMapModel.ROW_PADTAB to 0), PadMapModel.tipHoldCells(false))
+        val mine = PadMapModel.P4_TIP_HOLD..PadMapModel.P4_TIP_HOLD
+        for ((name, r) in PadMapModel.PAGE4_CODES) if (name != "tooltip stick hold")
+            assertTrue("page-4 code 39 is not $name's", r.intersect(mine).isEmpty())
+        assertTrue("the renewal well inside the add-on's 10 s lease", TipHold.RENEW_MS * 2 < 10_000L)
+    }
+
     // ---- the thumb
 
     @Test fun theThumbShowsWhereTheWindowIs() {
