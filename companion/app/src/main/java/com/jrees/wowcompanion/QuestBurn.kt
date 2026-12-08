@@ -24,6 +24,8 @@ object QuestBurn {
     const val BURN_MS = 620L
     const val CLOSE_MS = 260L
     const val TOTAL_MS = BURN_MS + CLOSE_MS
+    /** fix/hold-delete-anim: the last ember's end (the latest born ~0.92 of the burn, the longest life 940 ms): [paint] draws until it */
+    const val FX_MS = BURN_MS + 900L
     /** how long after the abandon got under way its quest may still leave the list (the add-on checks the log 1 s after the call) */
     const val EXPECT_MS = 10_000L
     /** the fire edge's width, and how far behind it the row is fully charred */
@@ -147,10 +149,11 @@ object QuestBurn {
 
     /**
      * Row [box] (its own drawing: [drawRow]) burning at [t] ms, seeded by [seed]: the row in a layer, charred and holed behind the edge,
-     * the edge's glow over it, the particles on top. Nothing once [TOTAL_MS] has passed.
+     * the edge's glow over it, the particles on top. Past the burn only the embers and ash still in the air; nothing once [FX_MS] has
+     * passed (fix/hold-delete-anim: the Quest log full screen's burn waits on the game's word past [TOTAL_MS]; the rooms' ghosts end there).
      */
     fun paint(c: Canvas, box: RectF, t: Long, seed: Int, drawRow: (Canvas) -> Unit) {
-        if (t < 0 || t >= TOTAL_MS) return
+        if (t < 0 || t >= FX_MS) return
         val p = progress(t)
         val w = box.width(); val h = box.height()
         if (p < 1f) {

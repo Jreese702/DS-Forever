@@ -27,7 +27,9 @@ object QuestFull {
 
     data class Screen(val questId: Int?, val questTitle: String?, val npc: String?, val via: String, val count: Int, val max: Int?,
                       val rows: List<Row>, val kept: Int, val holdId: Int?, val hint: Int, val waitTitle: String?,
-                      val said: Said?, val saidTitle: String?, val windowOpen: Boolean, val combat: Boolean, val back: Int)
+                      val said: Said?, val saidTitle: String?, val windowOpen: Boolean, val combat: Boolean, val back: Int,
+                      /** the quest whose abandon is under way (the add-on's wait), fix/hold-delete-anim: its burn plays from then */
+                      val waitId: Int? = null)
 
     private fun str(o: JSONObject?, k: String): String? = if (o != null && o.has(k) && !o.isNull(k)) o.optString(k).ifEmpty { null } else null
     private fun int(o: JSONObject?, k: String): Int? = if (o != null && o.has(k) && !o.isNull(k)) o.optInt(k) else null
@@ -60,7 +62,7 @@ object QuestFull {
         return Screen(int(q, "id"), str(q, "title"), str(o, "npc"), str(o, "via") ?: "ours", o.optInt("n", rows.size), int(o, "max"),
             rows, o.optInt("kept", 0), idOf(str(o.optJSONObject("hold"), "id")), o.optInt("hint", 0), str(o.optJSONObject("wait"), "title"),
             when (str(said, "k")) { "still" -> Said.STILL; "gone" -> Said.GONE; "done" -> Said.DONE; else -> null }, str(said, "title"),
-            o.optBoolean("open"), o.optBoolean("combat"), int(act, "back") ?: -1)
+            o.optBoolean("open"), o.optBoolean("combat"), int(act, "back") ?: -1, int(o.optJSONObject("wait"), "id")?.takeIf { it > 0 })
     }
 
     /** the log is still at the game's limit (unknown limit: as full, the game said so) */
