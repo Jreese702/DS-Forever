@@ -346,9 +346,13 @@ data class HomeLayout(
          *  row in the party list (the owner's pick: "Full line under my row"), or one line across the chat's top */
         BUFFS(listOf(ModDock.FOOT_CHAT, ModDock.FOOT_MAP, ModDock.IN_PARTY, ModDock.IN_CHAT)),
         /** PR 627's damage meter (C_DamageMeter): the foot of the chat's or the map's column */
-        METER(listOf(ModDock.FOOT_CHAT, ModDock.FOOT_MAP));
-        /** the sizes dock [d] allows: a line in the party list or the chat is one line (S); a module of its own S / M / L */
-        fun sizes(d: ModDock): List<ModSize> = if (d == ModDock.IN_PARTY || d == ModDock.IN_CHAT || d == ModDock.ON_MAP) listOf(ModSize.S) else ModSize.values().toList()
+        METER(listOf(ModDock.FOOT_CHAT, ModDock.FOOT_MAP)),
+        /** HOME'S BAGS WIDGET (a player, relayed 2026-12-08; [HomeBags]): the foot of the chat's or the map's column; one size (its two
+         *  rows: the user's design "2 rows for the bags widget" - no S / M / L), written M */
+        BAGS(listOf(ModDock.FOOT_CHAT, ModDock.FOOT_MAP));
+        /** the sizes dock [d] allows: a line in the party list or the chat is one line (S); a module of its own S / M / L (Bags: M only) */
+        fun sizes(d: ModDock): List<ModSize> = if (this == BAGS) listOf(ModSize.M)
+            else if (d == ModDock.IN_PARTY || d == ModDock.IN_CHAT || d == ModDock.ON_MAP) listOf(ModSize.S) else ModSize.values().toList()
     }
     enum class ModDock {
         FOOT_CHAT, FOOT_MAP, IN_PARTY, IN_CHAT,

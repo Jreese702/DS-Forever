@@ -519,8 +519,8 @@ class HomeEditModelTest {
         m.removeChip(EditStop.CAST)
         assertEquals(HomeLayout.CastDock.OFF, m.draft.cast)
         assertTrue(m.plusShown)
-        // HOME MODULES: the picker's Off Home cards - the bar and the meter (HOME DOCKS: Buffs starts on the map, on Home)
-        assertEquals(listOf(EditStop.CAST, EditStop.METER), m.removed)
+        // HOME MODULES: the picker's Off Home cards - the bar, the meter and the Bags widget (HOME DOCKS: Buffs starts on the map, on Home)
+        assertEquals(listOf(EditStop.CAST, EditStop.METER, EditStop.BAGS), m.removed)
         m.press("PADDDOWN")
         m.tap(EditStop.PLUS)
         assertEquals(HomeEditModel.Sheet.ADD, m.sheet)
@@ -587,11 +587,11 @@ class HomeEditModelTest {
      *  HomeEditBandTest) - none movable, none removable - and the 1518 stops keep the motion keys they had (their wiggle phases and paces) */
     @Test fun theBandHasNoMovingStopsAndTheKeysStay() {
         assertEquals(listOf("CHAT", "MAP", "QUEST", "DIVIDER", "CAST", "PARTY", "PLUS", "ROOMS", "DONE", "PAD_PEN", "FACE_PEN", "LOOK",
-            "EXTRAS", "FIGHT_PEN", "FIGHT", "PARTY_PEN", "METER", "BUFFS", "TRASH"), EditStop.values().map { it.name })
+            "EXTRAS", "FIGHT_PEN", "FIGHT", "PARTY_PEN", "METER", "BUFFS", "TRASH", "BAGS"), EditStop.values().map { it.name })
         // (party sizing, 2026-11-23: the party list's pencil on the one key left free under 16)
         // (the damage meter, a player's 2026-11-08: none was left under 16 - its own after the extras')
         assertEquals("the party list keeps the key it wiggled on in 1518", listOf(2, 3, 4, 5, 6, HomeEditMotion.PARTY, 7, 8, 13, 9, 11, 12, 14, 1, 15, 0,
-            HomeEditMotion.METER, HomeEditMotion.BUFFS, HomeEditMotion.TRASH), EditStop.values().map { it.key })
+            HomeEditMotion.METER, HomeEditMotion.BUFFS, HomeEditMotion.TRASH, HomeEditMotion.BAGS), EditStop.values().map { it.key })
         assertEquals(EditStop.values().size, EditStop.values().map { it.key }.toSet().size)
         assertTrue(HomeEditModel.GONE_CHECKED.containsAll(setOf(EditStop.QUEST, EditStop.CAST, EditStop.PARTY)))
         assertTrue("no band piece moves", EditStop.values().filter { it.band }.none { it.movable || it.removable })

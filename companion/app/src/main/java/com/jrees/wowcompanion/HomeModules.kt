@@ -22,6 +22,8 @@ object HomeModules {
         Entry(EditStop.CAST, "Tap-to-cast bar", true, emptyList()),
         Entry(EditStop.BUFFS, "Buffs", true, HomeLayout.ModSize.values().toList(), HomeLayout.ModId.BUFFS),
         Entry(EditStop.METER, "Damage meter", true, HomeLayout.ModSize.values().toList(), HomeLayout.ModId.METER),
+        // HOME'S BAGS WIDGET (2026-12-08): off Home until "+" adds it; one size (its two rows)
+        Entry(EditStop.BAGS, "Bags", true, emptyList(), HomeLayout.ModId.BAGS),
     )
     fun of(s: EditStop): Entry? = ALL.firstOrNull { it.stop == s }
     /** the picker's list: every module but the map (it never leaves Home); [party] = the party list is offered (QOL > Party mode).
@@ -39,6 +41,7 @@ object HomeModules {
         EditStop.CAST -> l.cast != HomeLayout.CastDock.OFF
         EditStop.BUFFS -> l.buffsDock != null            // (HOME DOCKS: on the map counts - it is Home's from the start)
         EditStop.METER -> l.mod(HomeLayout.ModId.METER) != null
+        EditStop.BAGS -> l.mod(HomeLayout.ModId.BAGS) != null
         else -> false
     }
 

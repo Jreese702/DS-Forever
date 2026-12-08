@@ -1,0 +1,294 @@
+package com.jrees.wowcompanion
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.RectF
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.widget.FrameLayout
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowSystemClock
+import java.io.File
+import java.time.Duration
+
+/**
+ * HOME'S BAGS WIDGET ON THE REAL [HomeView] (a player, relayed by the user 2026-12-08: "user has requested a new home screen widget that
+ * acts as bags"; the user's design: "2 rows for the bags widget. one row for each bag and the secont roll being a item bar that you can
+ * scroll for each bag that is open on the top row. touching in the item row places the cursor there with Glyph options"). Pinned on the
+ * laid page: the widget off Home by default; at the chat's foot (and the map's) its two rows whole; a bag switched; the strip scrolled; a
+ * finger on an item placing the cursor and the glyphs (never a use: the item stays, nothing is tapped); Y's tooltip over the page; the
+ * controller's keys; Edit Home's "+" adding it lifted. With BAGS_WIDGET_SHOTS set (and HOME_LAYOUT_ART = an art root) the pictures.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
+class HomeBagsShotsTest {
+    private val out: File? = System.getenv("BAGS_WIDGET_SHOTS")?.let { File(it).apply { mkdirs() } }
+    private val app get() = RuntimeEnvironment.getApplication()
+    private val W = 1240
+    private val H = 1080 - Strip.HEIGHT
+    private val homes = ArrayList<HomeView>()
+
+    @After fun down() {
+        for (h in homes) runCatching { h.editCancel() }
+        HomeLayoutStore.character(null); HomeLayoutStore.set(HomeLayout())
+    }
+
+    private fun lay(v: View, w: Int = W, h: Int = H) {
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+        v.layout(0, 0, w, h)
+    }
+    private fun settle(n: Int = 30) { for (i in 0 until n) { ShadowSystemClock.advanceBy(Duration.ofMillis(16)); ShadowLooper.idleMainLooper() } }
+    private fun setField(o: Any, name: String, v: Any?) { o.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(o, v) }
+    private fun field(o: Any, name: String): Any? = o.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(o)
+
+    private val PAD = JSONObject().put("v", "pad22").put("x", 0).put("y", 12).put("cw", 6).put("ch", 2).put("cols", 40).put("pw", 1920).put("ph", 1080)
+        .put("rows", JSONObject().put("qpick", 3).put("qact", 4).put("pfocus", 9))
+        .put("sizes", JSONObject().put("qpick", 40).put("qact", 40).put("pfocus", 31))
+    private fun quests(): JSONObject {
+        val focused = JSONObject().put("id", 60).put("title", "Kobold Candles").put("zone", "Elwynn Forest").put("lv", 7).put("slot", 1)
+            .put("watch", 1).put("focus", true)
+            .put("obj", JSONArray().put(JSONObject().put("t", "Wax Candles: 3/8").put("have", 3).put("need", 8)))
+        return JSONObject().put("plv", 7).put("focus", 60).put("rwMode", "id").put("list", JSONArray().put(focused)).put("pad", PAD).put("cb", false)
+    }
+    private val chatLines = listOf("general" to "[General] Thornbrook: LF2M Deadmines", "guild" to "[Guild] Mirelle: grats on 12!",
+        "say" to "Oswin says: anyone near Goldshire?", "loot" to "You receive loot: Broken Boar Tusk.", "party" to "[Party] Brannoc: pulling next pack")
+
+    // the bags: the backpack and three worn bags; the backpack's strip longer than the widget
+    private fun it(bag: Int, slot: Int, id: Int, icon: Int, name: String, q: Int = 1, count: Int = 1, extra: (JSONObject) -> Unit = {}) =
+        JSONObject().put("bag", bag).put("slot", slot).put("id", id).put("icon", icon).put("count", count).put("quality", q).put("name", name)
+            .put("itype", "Consumable").apply(extra)
+    private fun bagsDoc(): JSONObject {
+        val items = JSONArray()
+        val icons = listOf(134873, 136000, 135987, 132161, 136076, 132208, 135130, 132266, 136078, 135898, 135908, 132329)
+        for (s in 1..12) items.put(it(0, s, 1000 + s, icons[s - 1], "Thing $s", q = if (s % 4 == 0) 2 else if (s == 7) 0 else 1,
+            count = if (s % 3 == 0) 5 else 1) { o -> if (s != 7) o.put("use", true) })
+        items.put(it(0, 13, 2489, 135130, "Two-Handed Sword", q = 3) { o -> o.put("equip", "INVTYPE_2HWEAPON").put("itype", "Weapon") })
+        items.put(it(0, 14, 1076, 136078, "Band of Thorns", q = 2) { o -> o.put("equip", "INVTYPE_FINGER").put("itype", "Armor") })
+        items.put(it(1, 1, 4865, 132266, "Ruined Pelt", q = 0, count = 3))
+        items.put(it(2, 2, 929, 134873, "Healing Potion", count = 4) { o -> o.put("use", true) })
+        items.put(it(2, 5, 2287, 136000, "Haunch of Meat", count = 12) { o -> o.put("use", true) })
+        val rows = JSONObject(); for (b in 0..3) rows.put("bag$b", 20 + b)
+        return JSONObject().put("money", 123456).put("free", 30).put("total", 58)
+            .put("bags", JSONArray().put(JSONObject().put("bag", 0).put("slots", 16).put("free", 2))
+                .put(JSONObject().put("bag", 1).put("slots", 14).put("free", 13).put("icon", 133633))
+                .put(JSONObject().put("bag", 2).put("slots", 14).put("free", 12).put("icon", 133634))
+                .put(JSONObject().put("bag", 3).put("slots", 14).put("free", 14).put("icon", 133635)))
+            .put("items", items).put("pad", JSONObject(PAD.toString()).put("rows", rows))
+    }
+
+    private class Page(val home: HomeView, val strip: Strip)
+
+    private fun art() { System.getenv("HOME_LAYOUT_ART")?.let { root ->
+        ArtHarvest::class.java.getDeclaredField("rootDir").apply { isAccessible = true }.set(null, File(root)) } }
+
+    private fun page(layout: HomeLayout): Page {
+        art()
+        app.getSharedPreferences("home", 0).edit().clear().commit()
+        HomeSettings.init(app); Settings.init(app); Tr.init(app)
+        HomeLayoutStore.character(null)
+        HomeLayoutStore.set(layout)
+        CastStripModel.Live.pos = 0f; CastStripModel.Live.side = null
+        val holder = FrameLayout(app)
+        val map = MapView(app); val cast = CastView(app) { }; val chat = ChatView(app) { }
+        holder.addView(map); holder.addView(cast); holder.addView(chat)
+        val home = HomeView(app, map, cast, chat) { }
+        homes += home
+        home.forceLive = true
+        home.borrow()
+        home.onPadMap(PadMapModel.parse(JSONObject("""{"type":"padmap","v":"m188","m":{"page":1,"sets":[],"dpad":{"on":true,"want":true,"ct":1,"cc":0,"gsw":1}}}"""))!!)
+        lay(home)
+        cast.roomBarOn = true
+        cast.roomBar = HoldTalk.DEFAULT_DIRS
+        cast.update(JSONObject().put("hud", JSONObject().put("ok", true).put("page", 1)
+            .put("pages", JSONArray().put(true).put(true).put(true)).put("L", JSONObject().put("n", JSONArray()))))
+        val ab = JSONObject().put("hud", JSONObject().put("ok", true)).put("hudS", JSONObject().put("c", false).put("g", 5000.0))
+        home.onFull(JSONObject().put("type", "full").put("map", JSONObject().put("zone", "Elwynn Forest").put("pvp", "contested"))
+            .put("actionbar", ab).put("bags", bagsDoc()), true)
+        cast.update(ab)
+        val q = quests()
+        QuestItem.Cd.onQuests(q, true); map.onQuests(q); home.onQuests(q, true)
+        val lines = JSONArray()
+        for ((i, l) in chatLines.withIndex()) lines.put(JSONObject().put("i", i + 1).put("ch", l.first).put("text", l.second))
+        home.onChat(JSONObject().put("v", "chat40").put("s", 1).put("n", chatLines.size).put("lines", lines))
+        home.tick()
+        ShadowLooper.idleMainLooper()
+        lay(home)
+        HomeView::class.java.getDeclaredMethod("changed").apply { isAccessible = true }.invoke(home)
+        settle()
+        lay(home)
+        val strip = Strip(app) { }
+        strip.active = Room.HOME
+        home.onEditChrome = { v ->
+            strip.editRibbon = v?.let { ev -> { c: Canvas, w: Float, top: Float, g0: Float, g1: Float -> ev.drawRibbon(c, w, top, g0, g1) } }
+            strip.editTick = v != null
+            strip.editBar = v?.let { ev -> { c: Canvas, layer: Int -> ev.drawBar(c, layer) } }
+            strip.editPose = v?.let { ev -> { r: Room, o: FloatArray -> ev.roomPose(r, o) } }
+            strip.editApps = v?.apps()
+        }
+        home.roomBar = strip
+        strip.showOrder(RoomBar.shown(HomeSettings.layout), 0L)
+        return Page(home, strip)
+    }
+
+    private fun shot(p: Page, name: String) {
+        val o = out ?: return
+        val b = Bitmap.createBitmap(W, 1080, Bitmap.Config.ARGB_8888)
+        for (pass in 0..1) {
+            setField(p.home, "clockText", "10:07 AM"); setField(p.home, "batteryPct", 85)
+            lay(p.home)
+            val c = Canvas(b); c.drawColor(Theme.ink)
+            p.home.draw(c)
+            p.strip.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(Strip.HEIGHT, View.MeasureSpec.EXACTLY))
+            p.strip.layout(0, 0, W, Strip.HEIGHT)
+            c.save(); c.translate(0f, H.toFloat()); p.strip.draw(c); c.restore()
+            if (pass == 0) settle(10)
+        }
+        File(o, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        b.recycle()
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun boxes(home: HomeView): Map<String, RectF> = (field(home, "now") as Map<Any, RectF>).entries.associate { it.key.toString() to RectF(it.value) }
+    private fun bagsAt(d: HomeLayout.ModDock) =
+        HomeLayout(cast = HomeLayout.CastDock.ACROSS).withMod(HomeLayout.ModId.BAGS, HomeLayout.Mod(HomeLayout.ModId.BAGS, d))
+    /** a finger's quick tap at Home's ([x], [y]) */
+    private fun tap(home: HomeView, x: Float, y: Float) {
+        val t0 = SystemClock.uptimeMillis()
+        val d = MotionEvent.obtain(t0, t0, MotionEvent.ACTION_DOWN, x, y, 0); home.dispatchTouchEvent(d); d.recycle()
+        settle(3)
+        val u = MotionEvent.obtain(t0, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y, 0); home.dispatchTouchEvent(u); u.recycle()
+        settle(3)
+    }
+    /** the widget drawn once (its cells and chips are its last drawing's, as on the device: it is drawn before a finger reaches it) */
+    private fun drawn(v: HomeBagsView): HomeBagsView {
+        val b = Bitmap.createBitmap(maxOf(1, v.width), maxOf(1, v.height), Bitmap.Config.ARGB_8888)
+        v.draw(Canvas(b)); b.recycle()
+        return v
+    }
+    /** the widget's box on Home and the place of its item [i] (Home's px) */
+    private fun itemCentre(p: Page, i: Int): Pair<Float, Float> {
+        val b = boxes(p.home).getValue("BAGS")
+        val v = p.home.bagsWidget()
+        val x = b.left + HomeBags.stripLeft() + i * HomeBags.STEP - v.state.scroll + HomeBags.ITEM / 2f
+        return x to b.top + HomeBags.itemRowTop() + HomeBags.ITEM / 2f
+    }
+
+    // ----------------------------------------------------------------
+
+    @Test fun offHomeByDefault() {
+        val p = page(HomeLayout(cast = HomeLayout.CastDock.ACROSS))
+        assertNull(boxes(p.home)["BAGS"])
+        assertNotNull("the document is read all the same", p.home.bagsWidget().doc)
+    }
+
+    @Test fun bothRowsAtTheChatsFootAndTheMaps() {
+        val p = page(bagsAt(HomeLayout.ModDock.FOOT_CHAT))
+        val b = boxes(p.home).getValue("BAGS"); val chat = boxes(p.home).getValue("CHAT")
+        assertEquals(HomeBags.H, b.height(), 0.5f)
+        assertTrue("under the chat: $b / $chat", chat.bottom <= b.top + 0.5f && kotlin.math.abs(chat.left - b.left) < 0.5f)
+        val v = p.home.bagsWidget()
+        assertEquals(4, v.doc!!.bags.size)
+        assertEquals(14, v.doc!!.itemsOf(0).size)
+        assertFalse(v.state.on)
+        shot(p, "01_both_rows_chat_foot")
+        val q = page(bagsAt(HomeLayout.ModDock.FOOT_MAP))
+        val bm = boxes(q.home).getValue("BAGS"); val map = boxes(q.home).getValue("MAP")
+        assertTrue(map.bottom <= bm.top + 0.5f)
+        shot(q, "02_both_rows_map_foot")
+    }
+
+    @Test fun aBagSwitchAndAScrolledStrip() {
+        val p = page(bagsAt(HomeLayout.ModDock.FOOT_CHAT))
+        val v = p.home.bagsWidget()
+        val b = boxes(p.home).getValue("BAGS")
+        // a finger on the third bag's icon: it opens (its two items), no cursor
+        val cell = drawn(v).bagCells()[2]
+        tap(p.home, b.left + cell.centerX(), b.top + cell.centerY())
+        assertEquals(2, v.state.open); assertFalse(v.state.on)
+        assertEquals(2, v.doc!!.itemsOf(v.state.open).size)
+        shot(p, "03_bag_switched")
+        // back on the backpack, the strip swiped left by a finger
+        drawn(v); tap(p.home, b.left + v.bagCells()[0].centerX(), b.top + v.bagCells()[0].centerY())
+        assertEquals(0, v.state.open)
+        val y = b.top + HomeBags.itemRowTop() + HomeBags.ITEM / 2f
+        val t0 = SystemClock.uptimeMillis()
+        fun ev(a: Int, x: Float) { val e = MotionEvent.obtain(t0, SystemClock.uptimeMillis(), a, x, y, 0); p.home.dispatchTouchEvent(e); e.recycle(); settle(1) }
+        ev(MotionEvent.ACTION_DOWN, b.right - 40f)
+        for (k in 1..8) ev(MotionEvent.ACTION_MOVE, b.right - 40f - k * 40f)
+        ev(MotionEvent.ACTION_UP, b.right - 360f)
+        assertTrue("scrolled: ${v.state.scroll}", v.state.scroll > 100f)
+        assertFalse("a swipe places no cursor", v.state.on)
+        shot(p, "04_strip_scrolled")
+    }
+
+    @Test fun aTapPlacesTheCursorWithGlyphsAndYShowsTheTooltip() {
+        val p = page(bagsAt(HomeLayout.ModDock.FOOT_CHAT))
+        val v = p.home.bagsWidget()
+        val (x, y) = itemCentre(p, 2)
+        drawn(v); tap(p.home, x, y)
+        drawn(v)
+        assertTrue(v.state.on); assertEquals(HomeBags.Row.ITEMS, v.state.row); assertEquals(2, v.state.item)
+        assertTrue("Home holds the controller for it", p.home.homeOwnGuestWanted())
+        assertEquals("A, Y and B as the finger's chips, left to right", listOf("PAD1", "PAD4", "PAD2"), v.chips().sortedBy { it.first.left }.map { it.second })
+        shot(p, "05_tap_cursor_glyphs")
+        // the controller walks right (the strip follows), Y shows the tooltip, B shuts it then leaves
+        for (k in 0 until 8) p.home.previewBagsKey("PADDRIGHT")
+        assertEquals(10, v.state.item)
+        assertTrue(v.state.scroll > 0f)
+        p.home.previewBagsKey("PAD4"); settle(2)
+        assertTrue(v.state.tip)
+        shot(p, "06_tooltip_on_y")
+        p.home.previewBagsKey("PAD2"); assertFalse(v.state.tip); assertTrue(v.state.on)
+        // LB / RB: the bag before / after
+        p.home.previewBagsKey("PADRSHOULDER"); assertEquals(1, v.state.open)
+        p.home.previewBagsKey("PADDUP"); assertEquals(HomeBags.Row.BAGS, v.state.row)
+        shot(p, "07_cursor_on_bags_row")
+        p.home.previewBagsKey("PAD2")
+        assertFalse(v.state.on); assertFalse(p.home.homeOwnGuestWanted())
+    }
+
+    @Test fun aGlyphChipsAUsesOnlyAnItemHomeCanUse() {
+        val p = page(bagsAt(HomeLayout.ModDock.FOOT_CHAT))
+        val v = p.home.bagsWidget()
+        // the ring (two places to go): A refused, its word dimmed, a note instead of a tap
+        val ring = v.doc!!.itemsOf(0).indexOfFirst { it.id == 1076 }
+        v.state.touchItem(ring, v.doc!!, v.stripW()); v.invalidate(); settle(2)
+        assertEquals(HomeBags.NOTE_SLOT, HomeBags.use(v.state.current(v.doc)!!, v.doc!!).why)
+        p.home.previewBagsKey("PAD1")
+        @Suppress("UNCHECKED_CAST")
+        val notes = field(p.home, "padNotes") as ArrayDeque<String>
+        assertTrue(notes.toString(), HomeBags.NOTE_SLOT in notes)
+        shot(p, "08_ring_refused")
+    }
+
+    @Test fun editHomeAddsItLifted() {
+        val p = page(HomeLayout(cast = HomeLayout.CastDock.ACROSS))
+        assertTrue(p.home.editOpen(EditStop.CHAT)); settle(40)
+        p.home.editAct { it.openPicker() }; settle(10)
+        assertTrue(p.home.editModel()!!.picker.any { it.stop == EditStop.BAGS })
+        p.home.editAct { m -> m.trayPick(m.picker.indexOfFirst { it.stop == EditStop.BAGS }); m.pick(EditStop.BAGS) }; settle(30)
+        assertEquals(EditStop.BAGS, p.home.editModel()!!.lifted)
+        assertNotNull(boxes(p.home)["BAGS"])
+        shot(p, "09_edit_home_lifted")
+        p.home.editAct { it.drop() }; p.home.editAct { it.done() }; settle(30)
+        assertEquals(HomeLayout.Mod(HomeLayout.ModId.BAGS, HomeLayout.ModDock.FOOT_CHAT), HomeSettings.layout.mod(HomeLayout.ModId.BAGS))
+    }
+}

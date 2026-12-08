@@ -171,6 +171,7 @@ class HomeModulesTest {
         b[HomePart.PARTY]?.let { out[EditStop.PARTY] = it }
         b[HomePart.METER]?.let { out[EditStop.METER] = it }
         b[HomePart.BUFFS]?.let { out[EditStop.BUFFS] = it }
+        b[HomePart.BAGS]?.let { out[EditStop.BAGS] = it }
         b[HomePart.STRIP]?.let { out[EditStop.CAST] = it }
         // the band's row: "+" left, the pencils, the trash right (as the view lays them)
         out[EditStop.PLUS] = HomeLayoutSolver.Box(40f, 90f, 164f, 214f)
@@ -195,6 +196,32 @@ class HomeModulesTest {
     }
     private fun HomeEditModel.cursorTo(s: EditStop) { startOn(s, lift = false) }
 
+    /** HOME'S BAGS WIDGET (2026-12-08): off Home by default, "+" adds it lifted at the chat's foot, Left / Right carry it, one size,
+     *  laid whole at its column's foot (none under a module full screen), the trash takes it */
+    @Test fun theBagsWidgetIsOffByDefaultAddedFromPlusAndLaidAtAColumnsFoot() {
+        assertFalse("off Home by default", HomeModules.onHome(EditStop.BAGS, classic))
+        val m = HomeEditModel(classic, EditStop.CHAT)
+        assertTrue(EditStop.BAGS in m.removed)
+        m.openPicker(); m.trayPick(m.picker.indexOfFirst { it.stop == EditStop.BAGS }); m.press("PAD1")
+        assertEquals(EditStop.BAGS, m.lifted)
+        assertEquals(HomeLayout.Mod(HomeLayout.ModId.BAGS, HomeLayout.ModDock.FOOT_CHAT), m.page.mod(HomeLayout.ModId.BAGS))
+        // Left / Right: the foot of the column on that side (the map is right of the chat on Classic)
+        m.press("PADDRIGHT")
+        assertEquals(HomeLayout.ModDock.FOOT_MAP, m.page.mod(HomeLayout.ModId.BAGS)?.dock)
+        m.press("PAD1")                                                    // drop
+        assertEquals(listOf<HomeEditModel.Fx>(HomeEditModel.Fx.Refuse(EditStop.BAGS)), m.press("PAD4"))   // Y: one size
+        // the solver: its two rows whole at the map's foot, the map ending a gap over it
+        val r = HomeLayoutSolver.places(m.page, HomeLayoutSolver.State())
+        val b = r.boxes[HomePart.BAGS]; val map = r.boxes.getValue(HomePart.MAP)
+        assertNotNull(b)
+        assertEquals(HomeBags.H, b!!.h, 0.5f)
+        assertTrue(map.b <= b.t)
+        assertNull("none under a module full screen", HomeLayoutSolver.places(m.page, HomeLayoutSolver.State(full = HomeModule.MAP)).boxes[HomePart.BAGS])
+        // the trash takes it
+        m.trash(EditStop.BAGS)
+        assertNull(m.draft.mod(HomeLayout.ModId.BAGS))
+    }
+
     @Test fun thePadCarriesEveryModuleButTheMapOntoTheTrash() {
         val all = buffs(HomeLayout.ModDock.FOOT_MAP).withMeterDock(HomeLayout.MeterDock.UNDER_CHAT).copy(cast = HomeLayout.CastDock.UNDER_CHAT)
         val m = HomeEditModel(all, EditStop.CHAT)
@@ -212,7 +239,7 @@ class HomeModulesTest {
         assertFalse(m.overTrash)
         assertFalse(EditStop.MAP.removable)
         // and everything comes back from "+": the picker lists them all as Off Home
-        assertEquals(listOf(EditStop.PARTY, EditStop.CHAT, EditStop.QUEST, EditStop.CAST, EditStop.BUFFS, EditStop.METER), m.removed)
+        assertEquals(listOf(EditStop.PARTY, EditStop.CHAT, EditStop.QUEST, EditStop.CAST, EditStop.BUFFS, EditStop.METER, EditStop.BAGS), m.removed)
         m.press("PAD2")                                                   // drop the map where it is
         for (s in m.removed.toList()) {
             m.openPicker()

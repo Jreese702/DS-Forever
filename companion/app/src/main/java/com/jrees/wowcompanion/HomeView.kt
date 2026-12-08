@@ -80,7 +80,7 @@ class HomeView(
     /** the controller layout has come at least once: until then the Cast view says "Waiting" where the clock would stand */
     private var barsSeen = false
 
-    private enum class Part { BARS, QUESTS, CHAT, PARTY, MAP, AURAS, STRIP, CHAT_FULL, CAST2, FIGHT_CAST, METER, BUFFS }
+    private enum class Part { BARS, QUESTS, CHAT, PARTY, MAP, AURAS, STRIP, CHAT_FULL, CAST2, FIGHT_CAST, METER, BUFFS, BAGS }
 
     private val questPane = QuestPane(context)
     private val chatPane = ChatPane(context)
@@ -105,6 +105,9 @@ class HomeView(
     /** HOME MODULES (the owner, test build 1550): the Buffs module of its own, or its line across the chat's top (in the party list it is
      *  the list's own line: PartyModuleView.buffLine) */
     private val buffsView = BuffsModuleView(context)
+    /** HOME'S BAGS WIDGET (a player, relayed 2026-12-08: "user has requested a new home screen widget that acts as bags"; [HomeBags]): the
+     *  bags' row and the open bag's item strip at the foot of the chat's or the map's column, off Home until Edit Home's "+" adds it */
+    private val bagsView = HomeBagsView(context)
     /**
      * THE CHAT'S GLIDE (b-chat-slide; the user's pick: chat going full screen should move like the map's morph). The full chat is laid
      * out ONCE at its full size and its box glides between the chat pane's place and the frame, as the map's does: a rounded window
@@ -137,7 +140,7 @@ class HomeView(
     // CLOSE is added last, so it is drawn above the module it closes
     private val views: Map<Part, View> = linkedMapOf(
         Part.BARS to barsSlot, Part.QUESTS to questPane, Part.CHAT to chatPane, Part.PARTY to partyView, Part.MAP to mapSlot,
-        Part.AURAS to auraPane, Part.METER to meterView, Part.BUFFS to buffsView, Part.STRIP to castStrip, Part.CAST2 to castStrip2, Part.CHAT_FULL to chatSlot,
+        Part.AURAS to auraPane, Part.METER to meterView, Part.BUFFS to buffsView, Part.BAGS to bagsView, Part.STRIP to castStrip, Part.CAST2 to castStrip2, Part.CHAT_FULL to chatSlot,
         Part.FIGHT_CAST to fightStrip,
     )
 
@@ -229,6 +232,10 @@ class HomeView(
         buffsView.auras = auras
         buffsView.onTap = { debuff, k -> auraPane.show(debuff, k) }
         meterView.onTap = { meterTap() }
+        // the Bags widget: a finger on an item puts the cursor there (Home asks for the controller), a glyph chip is that button's press
+        bagsView.onEnter = { bagsEnter() }
+        bagsView.onChip = { k -> bagsKey(k) }
+        bagsView.onMoved = { invalidate() }
         meterView.folded = { HomeSettings.meterMin }
         // the card's CONTENT is the map's (its focus, its default focus): a change there re-lays Home when the card comes or goes
         // (p-card-invisible: it only redrew, and a pane laid without a card stayed GONE until a later quests document)
@@ -1096,6 +1103,8 @@ class HomeView(
         if (mailOpen) { mailCard(false); return }
         // B closes the buff / debuff list first; while the list holds the controller its B comes through the guest (deselect first)
         if (auraPane.open != null) { if (!auraPane.padHeld) { auraPane.close(); onBHome?.invoke() }; return }
+        // the Bags widget's cursor: B comes through the guest while it holds; a hold the game refused (a fight) - Home's watch leaves it
+        if (bagsView.state.on) { if (!bagsHeld) bagsKey("PAD2"); return }
         // feat/wheel-game-windows (the owner, 2026-12-02: "B closes back to Home as other rooms"): a game window the pause wheel opened
         // (Collections, the Clock) and the game still shows: B closes it (the host taps the cell that clicks its own close button) and
         // does nothing else of Home's
@@ -1352,6 +1361,7 @@ class HomeView(
         if (editLive()) { editPad(msg); return }                          // P2: edit mode holds the guest "home" while it runs
         if (dockCastOpen && !mapWanted && !chatWanted && auraPane.open == null) { dockCastPad(msg); return }   // the 1535 polish
         if (mapWanted) { mapPad(msg); return }
+        if (bagsView.state.on && !chatWanted) { bagsPad(msg); return }
         if (!chatWanted) { auraPane.onPad(msg); return }
         if (msg.has("lost")) chatHeld = false else chatHeld = true
         chatView.onPad(msg)
@@ -1515,6 +1525,7 @@ class HomeView(
             }
             return
         }
+        if (bagsView.state.on && !chatWanted) { bagsAck(msg); return }
         if (!chatWanted) { auraPane.onGuestAck(msg); return }
         when (msg.optString("op")) {
             "hold" -> if (MapExitGuard.ackPending(msg.optBoolean("ok"), msg.optString("why"))) {
@@ -1533,7 +1544,7 @@ class HomeView(
     fun homeGuestWanted(): Boolean = typeWanted || homeOwnGuestWanted()
     /** the guest "home" itself is wanted (the chat or map module, the buff / debuff list; the tool has its own "tool") */
     fun homeOwnGuestWanted(): Boolean = homeOwnBesidesDockCast() || dockCastOpen
-    private fun homeOwnBesidesDockCast(): Boolean = chatWanted || mapWanted || auraPane.open != null || edit?.parked == false
+    private fun homeOwnBesidesDockCast(): Boolean = chatWanted || mapWanted || auraPane.open != null || edit?.parked == false || bagsView.state.on
 
     /**
      * THE TAP-TO-CAST BAR'S B (single screen mode's bottom-left corner button; the user's pick 2026-11-26: "Yes, B closes it"): while the
@@ -1686,6 +1697,7 @@ class HomeView(
     /** ExitGuard's B: one step back out of Home's own controller layer - the aura list, the type tool, a module full screen */
     fun guardBack(): Boolean {
         if (auraPane.open != null) { auraPane.close(); changed(); return true }
+        if (bagsView.state.on) { bagsLeave("guard B"); return true }
         if (typeWanted) { closeTypeTool(); return true }
         if (flow.close()) { changed(); onBHome?.invoke(); return true }
         return false
@@ -1705,7 +1717,7 @@ class HomeView(
     private var homePadN = -1
     private fun homeGuestTap(cells: List<Pair<String, Int>>?): Boolean = cells != null && pad != null && TapBridge.taps(context, pad, cells) { }
     /** Home leaves the screen: an open list closes (and hands the controller back) */
-    fun closeAuras() = auraPane.close()
+    fun closeAuras() { auraPane.close(); bagsLeave("Home left") }
 
     /** one of [HomeFlow]'s moves from outside (the preview harness; later the controller) */
     fun act(move: HomeFlow.() -> Boolean) { if (flow.move()) changed() }
@@ -1788,6 +1800,7 @@ class HomeView(
             // the ammo (worn + what the quiver or the bags hold of it); a bags doc without `equipped` keeps what was said; 0 stays shown
             val a = ClockBand.ammo(bg, ammo)
             if (a != ammo) { ammo = a; invalidate() }
+            bagsDoc(bg)
         }
         val fight = HomeCombat.fromFull(msg)?.also { grow.noteFight(it, current, now) }
         val attack = HomeGrow.fromFull(msg)?.also { grow.noteAttack(it, current, now) }
@@ -2068,6 +2081,110 @@ class HomeView(
         if (auras.update(msg, current, System.currentTimeMillis())) { auraPane.invalidate(); partyView.invalidate(); buffsView.invalidate() }
     }
 
+    // ---------------------------------------------------------------- THE BAGS WIDGET (a player, relayed 2026-12-08)
+    // The user's design: "2 rows for the bags widget. one row for each bag and the secont roll being a item bar that you can scroll for
+    // each bag that is open on the top row. touching in the item row places the cursor there with Glyph options". The data is the Bags
+    // room's own document (the `bags` object of `full`: [onFull]); a use is ONE tap on the Bags add-on's secure cell for the slot (row
+    // "bag<id>", the game's right-click: [HomeBags.cell]) per press - a controller A or a finger on the A chip, never a finger on the
+    // item. While the cursor is in the widget Home holds the controller as the guest "home" (the aura list's way): the D-pad, LB / RB,
+    // A, Y and B are the widget's; a hold the game refuses (a fight's lockdown) leaves the widget to the finger and B to Home's watch.
+
+    /** the game's tooltip the Bags room kept for (bag, slot) (CompanionHost: BagsView.keptTip) */
+    var bagsTip: ((Int, Int) -> JSONObject?)?
+        get() = bagsView.keptTip
+        set(v) { bagsView.keptTip = v }
+    private var bagsJson: String? = null
+    /** the guest "home" was asked for the widget's cursor (a leave frees it) */
+    private var bagsAsked = false
+    /** the game answered the hold (the presses come to [bagsPad]) */
+    private var bagsHeld = false
+    private var bagsN = Int.MIN_VALUE
+
+    /** the bags document (the Bags room's): the widget's [HomeBags.Doc]; the 15 s heartbeat's same text changes nothing */
+    private fun bagsDoc(bg: JSONObject) {
+        val t = bg.toString()
+        if (t == bagsJson) return
+        bagsJson = t
+        bagsView.doc = HomeBags.parse(bg)
+        if (bagsView.doc == null) bagsLeave("no bags")
+        if (bagsView.state.tip) invalidate()
+    }
+
+    /** a finger put the cursor in the widget: the controller is asked for (the aura list and the mail card close: one at a time) */
+    private fun bagsEnter() {
+        if (!bagsView.state.on) return
+        auraPane.close(); mailCard(false)
+        bagsAsked = true; bagsHeld = false; bagsN = Int.MIN_VALUE
+        if (homeGuestTap(GuestPad.cells(pad, GUEST_ID, hold = true))) Log.i(TAG, "bags widget: hold")
+        onStateChanged?.invoke()
+    }
+
+    /** the cursor leaves the widget ([why] for the log): the controller handed back unless another of Home's windows holds it */
+    private fun bagsLeave(why: String) {
+        if (!bagsAsked && !bagsView.state.on) return
+        bagsView.state.leave()
+        val asked = bagsAsked
+        bagsAsked = false; bagsHeld = false
+        castView.quietPresses = false
+        if (asked && !homeOwnGuestWanted() && homeGuestTap(GuestPad.cells(pad, GUEST_ID, hold = false))) Log.i(TAG, "bags widget: free ($why)")
+        bagsView.invalidate(); invalidate()
+        onStateChanged?.invoke()
+    }
+
+    private fun bagsAck(msg: JSONObject) {
+        when (msg.optString("op")) {
+            "hold" -> if (msg.optBoolean("ok") && msg.optString("why") != "pending") {
+                bagsHeld = true
+                homeGuestTap(GuestPad.bnext(pad, home = true))                     // the Home button's red B: B leaves the widget
+                castView.quietPresses = true
+            } else if (!msg.optBoolean("ok")) {
+                Log.i(TAG, "bags widget: hold refused (${msg.optString("why")}): the finger keeps it")
+                bagsHeld = false; homeGuestTap(GuestPad.cells(pad, GUEST_ID, hold = false))
+            }
+            "free", "leave" -> { bagsHeld = false; castView.quietPresses = false }
+        }
+    }
+
+    /** one press of the guest "home" while the widget's cursor holds it */
+    private fun bagsPad(msg: JSONObject) {
+        if (msg.has("lost")) { bagsHeld = false; castView.quietPresses = false; return }
+        val n = msg.optInt("n", -1)
+        if (n == bagsN) return
+        bagsN = n
+        bagsHeld = true
+        bagsKey(msg.optString("k"))
+    }
+
+    /** a press [k] on the widget (the controller's, or a finger on a glyph chip) */
+    private fun bagsKey(k: String) {
+        val st = bagsView.state
+        when (st.key(k, bagsView.doc, bagsView.stripW())) {
+            HomeBags.Act.USE -> bagsUse()
+            HomeBags.Act.LEAVE -> bagsLeave("B")
+            HomeBags.Act.NONE -> return
+            else -> {}
+        }
+        bagsView.invalidate(); invalidate()
+    }
+
+    /** A: ONE tap on the item's own secure cell (the game's right-click: use / equip / open / read), or the reason it cannot go */
+    private fun bagsUse() {
+        val d = bagsView.doc ?: return
+        val it = bagsView.state.current(d) ?: return
+        val u = HomeBags.use(it, d)
+        if (!u.ok) { u.why?.let { w -> padNote(w) }; return }
+        val (row, col) = HomeBags.cell(it)
+        val sent = GameInput.tap(context, d.pad, row, col)
+        Log.i(TAG, "bags widget: ${u.word.lowercase()} bag ${it.bag} slot ${it.slot} item ${it.id}: ${if (sent) "sent" else "not sent"}")
+    }
+
+    /** the off-device tests and the preview harness: the widget's view (its state, its document) */
+    fun bagsWidget(): HomeBagsView = bagsView
+    /** the preview harness / tests: the bags document as [onFull] takes it */
+    fun previewBags(bg: JSONObject) = bagsDoc(bg)
+    /** the preview harness / tests: a controller press on the widget (no game: a use taps nothing without a pad) */
+    fun previewBagsKey(k: String) = bagsKey(k)
+
     // ---------------------------------------------------------------- THE DAMAGE METER (a player, 2026-11-08)
 
     /** the meter's wanted height now ([DamageMeter.wanted]: 0 = no module - switched off, or nothing in the game's meter yet; Edit Home
@@ -2338,6 +2455,7 @@ class HomeView(
 
     private fun changed() {
         editFightCheck()
+        if (flow.full != null && !flow.takeover) bagsLeave("a module full screen")
         // In fights = Top screen: a module opened in the fight closes (its every route ends here) - the takeover is back at once, so the
         // band goes straight back above the page (HomeTouch.open kept the grow) rather than landing at its rest box for up to a tick
         if (flow.full == null && !flow.takeover && TopCombatBar.live(HomeSettings.layout, padMap?.dpad?.ct)) {
@@ -2503,6 +2621,7 @@ class HomeView(
         buffsView.lines = bm?.let { if (it.dock == HomeLayout.ModDock.IN_CHAT) 1 else HomeModules.buffsLines(it.size) } ?: 2
         buffsView.inChat = bm?.dock == HomeLayout.ModDock.IN_CHAT
         buffsView.editing = edit != null
+        bagsView.editing = edit != null
         val full = s.full != null && !s.takeover
         var partyIn: HomeLayoutSolver.Party? = null
         // the damage meter's wanted height (none under a module full screen: its close lays it again)
@@ -4222,7 +4341,7 @@ class HomeView(
         // the 1515 merge: never while the sticky realm's key question is up (shown or waiting for the controller): one owner at a time
         if (editBlocked?.invoke() == true) { Log.i(TAG, "home edit: refused (the key question is up)"); editRefuse(start); return false }
         if (flow.full != null && !flow.takeover && flow.close()) changed()
-        mailCard(false); auraPane.close(); closeTypeTool()
+        mailCard(false); auraPane.close(); closeTypeTool(); bagsLeave("Edit Home")
         if (classOpen) classLayerShow(false)
         val saved = HomeSettings.layout
         chromeModel = null
@@ -4621,7 +4740,7 @@ class HomeView(
         val c = stopBox(s) ?: return null
         val cx = c.centerX(); val cy = c.centerY()
         val pts = ArrayList<Triple<Int, Float, Float>>()
-        for (k in listOf(EditStop.CHAT, EditStop.MAP, EditStop.QUEST, EditStop.CAST, EditStop.PARTY, EditStop.METER, EditStop.BUFFS))
+        for (k in listOf(EditStop.CHAT, EditStop.MAP, EditStop.QUEST, EditStop.CAST, EditStop.PARTY, EditStop.METER, EditStop.BUFFS, EditStop.BAGS))
             stopBox(k)?.let { pts += Triple(k.key, it.centerX(), it.centerY()) }
         val bar = roomBar
         val xs = bar?.slotCentres().orEmpty()
@@ -4639,6 +4758,7 @@ class HomeView(
         EditStop.CAST -> now[Part.STRIP] ?: now[Part.CAST2]
         EditStop.PARTY -> now[Part.PARTY]
         EditStop.METER -> now[Part.METER]
+        EditStop.BAGS -> now[Part.BAGS]
         EditStop.BUFFS -> buffsBox()
         EditStop.DIVIDER -> editView.dividerBox()
         else -> null
@@ -4646,7 +4766,7 @@ class HomeView(
     /** the part whose pose [s]'s chrome is drawn through (HomeEditView.poseOf's) */
     private fun stopPart(s: EditStop): Part? = when (s) {
         EditStop.CHAT -> Part.CHAT; EditStop.MAP -> Part.MAP; EditStop.QUEST -> Part.QUESTS
-        EditStop.CAST -> Part.STRIP; EditStop.PARTY -> Part.PARTY; EditStop.METER -> Part.METER
+        EditStop.CAST -> Part.STRIP; EditStop.PARTY -> Part.PARTY; EditStop.METER -> Part.METER; EditStop.BAGS -> Part.BAGS
         EditStop.BUFFS -> if (now.containsKey(Part.BUFFS)) Part.BUFFS else if (buffsOnMapNow()) Part.AURAS else Part.PARTY
         else -> null
     }
@@ -4792,6 +4912,7 @@ class HomeView(
         Part.FIGHT_CAST -> -1                                             // the fight strip: no widget (the band's line, laid by the fight)
         Part.METER -> HomeEditMotion.METER
         Part.BUFFS -> HomeEditMotion.BUFFS
+        Part.BAGS -> HomeEditMotion.BAGS
     }
     /** the box [p]'s pose turns about (its key's widget: the map for its riders, both halves for a Split bar) into [out] */
     private fun ownerBox(p: Part, out: RectF): Boolean {
@@ -5061,6 +5182,7 @@ class HomeView(
     private fun baseOf(s: EditStop): RectF? = when (s) {
         EditStop.CHAT -> now[Part.CHAT]; EditStop.MAP -> now[Part.MAP]; EditStop.QUEST -> now[Part.QUESTS]
         EditStop.CAST -> now[Part.STRIP]; EditStop.PARTY -> now[Part.PARTY]; EditStop.METER -> now[Part.METER]
+        EditStop.BAGS -> now[Part.BAGS]
         EditStop.BUFFS -> now[Part.BUFFS] ?: buffsBox(); else -> null
     }
     /** the parts a widget moves with it (the map takes its buffs and the card over it) */
@@ -5071,6 +5193,7 @@ class HomeView(
         EditStop.CAST -> p == Part.STRIP || p == Part.CAST2
         EditStop.PARTY -> p == Part.PARTY
         EditStop.METER -> p == Part.METER
+        EditStop.BAGS -> p == Part.BAGS
         EditStop.BUFFS -> p == Part.BUFFS || (p == Part.AURAS && buffsOnMapNow())     // (HOME DOCKS: the map's rows carried out)
         else -> false
     }
@@ -5249,6 +5372,7 @@ class HomeView(
         }
         on(Part.BUFFS, buffsView)?.let { return EditStop.BUFFS }
         on(Part.METER, meterView)?.let { return EditStop.METER }
+        on(Part.BAGS, bagsView)?.let { return EditStop.BAGS }
         on(Part.PARTY, partyView)?.let {
             val bx = lx(partyView); val by = ly(partyView)
             // the Buffs piece's line in the list (HOME MODULES): the Buffs piece, not the list (a widget of its own, so in Party mode too)
@@ -5572,6 +5696,9 @@ class HomeView(
         if (auraSheet.visibility == View.VISIBLE && auraSheet.width > 0) {
             val s = c.save(); c.translate(auraSheet.left.toFloat(), auraSheet.top.toFloat()); auraSheet.draw(c); c.restoreToCount(s)
         }
+        // the Bags widget's tooltip (Y) over the whole page, beside the widget
+        if (bagsView.visibility == View.VISIBLE && bagsView.state.tip)
+            bagsView.drawTip(c, bagsView.left + bagsView.translationX, bagsView.top + bagsView.translationY, width.toFloat(), height.toFloat())
         if (editView.visibility == View.VISIBLE && editView.width > 0) {
             val s = c.save(); c.translate(editView.left.toFloat(), editView.top.toFloat()); editView.draw(c); c.restoreToCount(s)
         }
