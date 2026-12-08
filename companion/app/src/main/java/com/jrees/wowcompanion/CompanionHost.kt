@@ -836,6 +836,12 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         mapView.onCancelFocus = { id -> homeView.cancelFocusWant(id) }
         // the Map room's X on its list (map session, the user's quest-list feedback): untrack through Home's one quest-action path
         mapView.onUntrackQuest = { id -> homeView.untrackQuest(id) { mapView.note(it) } }
+        // fix/professions-1610: A on a tracked recipe's row opens it in the Professions room
+        mapView.onRecipeOpen = { prof, id ->
+            val entering = room != Room.PROFESSIONS
+            if (entering) show(Room.PROFESSIONS)
+            professionsView.showRecipe(prof, id, entering)
+        }
         // A on the focused quest clears the focus (Quests q9, qact 39)
         mapView.onUnfocusQuest = { id -> homeView.unfocusQuest(id) { mapView.note(it) } }
         // the map module's Untracked tabs and its portrait (the user, 2026-10-16): A tracks an untracked quest, A on the portrait opens
@@ -1074,6 +1080,15 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             ?: Log.w(HomeView.TAG, "dpad: the Controller room's switch to $on (tap ${if (sent) "sent" else "not sent"}) not kept: no toolbar word yet") }
         talentsView = TalentsView(this, onTap = { row, col -> talentsTap(row, col) })
         ProfessionsStore.init(this)
+        // fix/professions-1610: the recipes the Professions room tracks in DS Forever's own tracker, kept per character in the app's files
+        TrackedRecipes.init(object : TrackedRecipes.Store {
+            private val f = java.io.File(filesDir, TrackedRecipes.FILE)
+            override fun read(): String? = try { if (f.exists()) f.readText() else null } catch (_: Throwable) { null }
+            override fun write(text: String) {
+                try { val t = java.io.File(filesDir, TrackedRecipes.FILE + ".tmp"); t.writeText(text); if (!t.renameTo(f)) { f.delete(); t.renameTo(f) } }
+                catch (t: Throwable) { Log.w(HomeView.TAG, "tracked recipes not saved: ${t.message}") }
+            }
+        })
         // B that leaves the Professions room goes HOME (user ruling 2026-09-28 23:12: "Pressing be to leave the cursor should take
         // me back to the home by default for everything")
         professionsView = ProfessionsView(this).apply { onLeave = { roomLeft(Room.PROFESSIONS) }; lastHandOverAt = { capHolderAt }

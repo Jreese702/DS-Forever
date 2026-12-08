@@ -216,7 +216,7 @@ check(L.eval('SECURE.profopen.opts and SECURE.profopen.opts.onPress') is True,
       "the open row answers an action-less cell (a tracking tap) on the PRESS (TapPad pad6b: a lost release never loses the tap)")
 check(L.eval('REGISTERED["MINIMAP_UPDATE_TRACKING"]') is True, "MINIMAP_UPDATE_TRACKING registered (a switch re-sends the doc)")
 check(L.eval('SLOTS.profctl.ench') == 37 and L.eval('SLOTS.profctl["gather"]') is None, "no new control key: ench keeps column 37")
-check('local PV = "p29"' in SRC and "Option seems greyed out in my professions tab" in SRC and "p27 ENCHANTING" in SRC,
+check('local PV = "p30"' in SRC and "Option seems greyed out in my professions tab" in SRC and "p27 ENCHANTING" in SRC,
       "the tag p28, its note quotes the player, p27's note kept")
 check(L.eval('#TRACE') == 0, "no trace: no binding, macro, CVar, window call or cast by this file",
       [L.eval('TRACE[%d]' % (i + 1)) for i in range(L.eval('#TRACE'))])

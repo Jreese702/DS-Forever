@@ -1926,6 +1926,7 @@ class MapView(context: Context) : View(context) {
                             if (item is MapList.Item.Polestar && e.eventTime - e.downTime >= LONG_PRESS_MS && stepChoice.can()) {
                                 cursor.touched(MapList.POLESTAR, listKeys()); openSteps(); invalidate()
                             } else if (item is MapList.Item.Pin && e.eventTime - e.downTime >= LONG_PRESS_MS) pinClear()   // its X
+                            else if (item is MapList.Item.Recipe && e.eventTime - e.downTime >= LONG_PRESS_MS) recipeUntrack(item.id)   // its X
                             else touchItem(item)
                         }
                     touchOwner = OWN_NONE
@@ -3122,6 +3123,49 @@ class MapView(context: Context) : View(context) {
         val u = proj[4] - proj[6] + (x - proj[0]) / proj[2] * 2f * proj[6]
         val v = proj[5] - proj[7] + (y - proj[1]) / proj[3] * 2f * proj[7]
         if (pinPress(x, y, u, v, thing = disc || travelUnder(x, y))) performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        invalidate()
+    }
+
+    // ---- TRACKED RECIPES IN THE TRACKER (fix/professions-1610; the user on test 1609, 2026-12-08: "The track recipe button should track it in
+    // our quests tracker"): [TrackedRecipes]' rows under the tracked quests ([MapList.Item.Recipe]), each a card: its name, its profession's
+    // icon in the disc's place, the reagents as "have/need name" (done when the bags hold enough), "Can make N". A opens it in the
+    // Professions room ([onRecipeOpen], the host), X (or a long press) untracks it. Re-read when the store moved or the bags / books changed.
+    /** the host's way to show recipe [id] of profession [prof] in the Professions room (null: A says nothing) */
+    var onRecipeOpen: ((prof: Int, id: Int) -> Unit)? = null
+    private var recipeRows: List<TrackedRecipes.Row> = emptyList()
+    private var recipeSig = ""
+    /** the tracked recipes again, from the store, the books and the bags: the list rebuilt when the rows changed */
+    fun recipeSync() {
+        val rows = TrackedRecipes.rowsNow()
+        val sig = TrackedRecipes.version.toString() + "|" + rows.joinToString(";") { r ->
+            r.entry.id.toString() + ":" + r.name + ":" + r.canMake + ":" + r.profIcon + ":" + r.lines.joinToString(",") { "${it.have}/${it.need}" } }
+        if (sig == recipeSig) return
+        recipeSig = sig
+        recipeRows = rows
+        rebuildItems()
+        if (cursor.shown && MapList.isRecipe(cursor.sel)) cursor.keepValid(listKeys())
+        postInvalidate()
+    }
+    /** a tracked recipe's card (null: not tracked any more) */
+    private fun recipeCard(id: Int): UiKit.QuestCard? {
+        val r = recipeRows.firstOrNull { it.entry.id == id } ?: return null
+        val lines = r.lines.map { it.text to it.done }
+        return UiKit.QuestCard(r.name, 0, Theme.gameGold, lines, focused = false, tag = TrackedRecipes.canMakeWord(r.canMake),
+            icon = r.profIcon, recipe = true)
+    }
+    fun recipeCardNow(id: Int): UiKit.QuestCard? { recipeSync(); return recipeCard(id) }
+    private fun recipeOpen(id: Int) {
+        val r = recipeRows.firstOrNull { it.entry.id == id } ?: return
+        val go = onRecipeOpen ?: run { note("Open it in the Professions room"); return }
+        go(r.entry.prof, id)
+    }
+    private fun recipeUntrack(id: Int) {
+        val before = listKeys()
+        val key = MapList.recipeKey(id)
+        val onIt = cursor.shown && cursor.sel == key
+        if (!TrackedRecipes.untrack(ProfessionsStore.who, id)) return
+        recipeSync()
+        if (onIt) { val st = cursor.stay(key, before, listKeys(), wasOn = true); if (st != 0) cameOnto(st) }
         invalidate()
     }
 
@@ -4598,7 +4642,8 @@ class MapView(context: Context) : View(context) {
         val merged = psMerged()
         // pk2 (the user, 2026-11-12: "Open stays reachable on the quest's own row"): the merged quest's own row stays (PolestarMerge.listMerged)
         items = MapList.items(portrait != null && trackedKnown, trackedIds(), groups, polestar = psRow(),
-            merged = PolestarMerge.listMerged(merged), psHead = psHeadOnly(), pin = CustomPin.pin != null) { z -> openTabs[z] == true }
+            merged = PolestarMerge.listMerged(merged), psHead = psHeadOnly(), pin = CustomPin.pin != null,
+            recipes = recipeRows.map { it.entry.id }) { z -> openTabs[z] == true }
         // the user, 2026-11-11 ("consolidate that into one"): a selection on the quest the light blue row now stands for moves onto it
         if (merged > 0) cursor.moved(merged, MapList.POLESTAR, listKeys())
         burn.onList(items.map { it.key to questById[it.key] }, fxClock())      // the abandoned quest's row burns ([QuestBurn])
@@ -4682,6 +4727,12 @@ class MapView(context: Context) : View(context) {
             is MapList.Item.Untracked -> { cursor.touched(it.id, listKeys()); listShow(it.id) }
             is MapList.Item.Polestar -> { cursor.touched(MapList.POLESTAR, listKeys()); if (psChoose()) onPolestarChoose?.invoke() else psPick() }
             is MapList.Item.Pin -> { cursor.touched(MapList.PIN, listKeys()); pinToggle() }
+            // a tracked recipe: selected, and a second touch opens it (as a quest's row: the first picks it)
+            is MapList.Item.Recipe -> {
+                val again = cursor.shown && cursor.sel == it.key
+                cursor.touched(it.key, listKeys())
+                if (again) recipeOpen(it.id)
+            }
             is MapList.Item.Section, is MapList.Item.PsHead -> {}
         }
         invalidate()
@@ -6596,6 +6647,8 @@ class MapView(context: Context) : View(context) {
             }
             // the custom pin's row: A Focus / Unfocus, X Clear pin (X removes a row, as Untrack on a quest)
             at == MapList.PIN -> { pairs.add(glyph("a") to (if (pinHolds()) "Unfocus" else "Focus")); pairs.add(glyph("x") to CustomPin.CLEAR_WORD) }
+            // a tracked recipe's row: A opens it in the Professions room, X untracks it (as on a quest)
+            MapList.isRecipe(at) -> { if (onRecipeOpen != null) pairs.add(glyph("a") to "Open"); pairs.add(glyph("x") to "Untrack") }
             MapList.isGroup(at) -> pairs.add(glyph("a") to (if (openTabs[groupZone(at)] == true) "Close" else "Open"))
             at > 0 && at in MapList.untracked(items) -> {
                 if (onTrackFocusQuest != null) pairs.add(glyph("a") to "Track & focus")
@@ -6794,6 +6847,8 @@ class MapView(context: Context) : View(context) {
             MapCursor.Do.Polestar -> if (psChoose()) onPolestarChoose?.invoke() else psPick()
             MapCursor.Do.PinFocus -> pinToggle()
             MapCursor.Do.PinClear -> pinClear()
+            is MapCursor.Do.RecipeOpen -> recipeOpen(d.id)
+            is MapCursor.Do.RecipeUntrack -> recipeUntrack(d.id)
             MapCursor.Do.PsMenu -> openPsMenu()
             MapCursor.Do.PsSteps -> openSteps()
             is MapCursor.Do.Toggle -> toggleTab(d.key)
@@ -7104,6 +7159,7 @@ class MapView(context: Context) : View(context) {
         is MapList.Item.Me -> ME_H
         is MapList.Item.Polestar -> psCard()?.let { cardH(it) + PS_RIBBON_H } ?: 0f     // its ribbon over the card
         is MapList.Item.Pin -> pinCard()?.let { cardH(it) } ?: 0f
+        is MapList.Item.Recipe -> recipeCard(it.id)?.let { cardH(it) } ?: 0f
         is MapList.Item.Tracked -> tracked.firstOrNull { e -> e.optInt("id", 0) == it.id }?.let { e -> rowContentH(e) } ?: 0f
         is MapList.Item.Section -> SECTION_H
         is MapList.Item.PsHead -> PS_RIBBON_H + PS_RIBBON_OVER + 4f              // pg1: the header alone
@@ -7207,6 +7263,7 @@ class MapView(context: Context) : View(context) {
     }
 
     private fun drawTracker(c: Canvas, x: Float, y0: Float, yMax: Float, fly: Boolean) {
+        recipeSync()
         trackerHits.clear()
         trackerRect.setEmpty()
         flyLand.setEmpty()
@@ -7363,6 +7420,7 @@ class MapView(context: Context) : View(context) {
                 is MapList.Item.Me -> drawMe(c, row)
                 is MapList.Item.Polestar -> psCard()?.let { if (listKNow > 0f) compactCard(c, psCardBox(row), it) else UiKit.questCard(c, psCardBox(row), it) }
                 is MapList.Item.Pin -> pinCard()?.let { if (listKNow > 0f) compactCard(c, row, it) else UiKit.questCard(c, row, it) }
+                is MapList.Item.Recipe -> recipeCard(it.id)?.let { if (listKNow > 0f) compactCard(c, row, it) else UiKit.questCard(c, row, it) }
                 is MapList.Item.Tracked -> tracked.firstOrNull { e -> e.optInt("id", 0) == it.id }?.let { e -> drawRow(c, e, row) }
                 is MapList.Item.Section -> UiKit.trackerHeader(c, row.left, row.top, row.right, "Untracked", "${it.count}")
                 is MapList.Item.PsHead -> drawPsRibbon(c, row)                     // pg1: "Polestar · No guide" (never a stop)
