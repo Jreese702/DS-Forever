@@ -2971,5 +2971,9 @@
 "The sign-in page could not load (code %s). Check your connection and try again.": "La page de connexion n'a pas pu se charger (code %s). Vérifiez votre connexion et réessayez.",
 "Battle.net could not complete this sign-in page (HTTP %s). Try again later.": "Battle.net n'a pas pu terminer cette page de connexion (HTTP %s). Réessayez plus tard.",
 "The Battle.net connection ended (%s). Check your connection and try again.": "La connexion à Battle.net s'est interrompue (%s). Vérifiez votre connexion et réessayez."
-}
+},
+"Track recipe": "Suivre la recette",
+"Untrack recipe": "Ne plus suivre la recette",
+"In your quest tracker": "Dans votre suivi de quêtes",
+"Open it in the Professions room": "Ouvrez-la dans la salle des Métiers"
 }

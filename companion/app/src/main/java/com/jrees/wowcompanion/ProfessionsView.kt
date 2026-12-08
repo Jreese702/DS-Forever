@@ -748,7 +748,9 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 val on = e.id == cur
                 UiKit.listLine(c, r, on)
                 var tx = r.left + 14f
-                if (e.id == M.FAVORITES) { star(c, r.left + 24f, r.centerY(), 12f); tx = r.left + 44f }
+                // fix/professions-1610 (the user: "It needs to be more obvious with the star like in the ah"): the auction house's own
+                // Favorites star (UiKit.favStar, i172) - gold with favorites, grey with none
+                if (e.id == M.FAVORITES) { UiKit.favStar(c, r.left + 28f, r.centerY() - 1f, 30f, book.fav.isNotEmpty(), if (book.fav.isNotEmpty()) 255 else 110); tx = r.left + 52f }
                 val pc = UiKit.numberPaint(20f, Theme.dim).apply { textAlign = Paint.Align.RIGHT }
                 val cs = e.count.toString()
                 c.drawText(cs, r.right - 12f, r.centerY() - (pc.ascent() + pc.descent()) / 2f, pc)
@@ -774,7 +776,11 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 UiKit.listLine(c, box, r.id == recipe?.id)
                 val ic = 60f
                 UiKit.slot(c, Icons.get(r.icon), box.left + 12f, box.centerY() - ic / 2f, ic)
-                if (r.id in book.fav) star(c, box.left + 12f + ic - 6f, box.centerY() - ic / 2f + 6f, 11f)
+                // fix/professions-1610: the auction house's favourite column (InteractView's result rows, i172): every row's star, gold when
+                // marked, a faint outline when not; Select's glyph over the cursor's row's star (i172b) - Select or a touch on it turns it
+                val sx = box.left + 12f + ic + 26f
+                UiKit.favStar(c, sx, box.centerY(), 34f, r.id in book.fav)
+                if (focus == Fk.Rec(r.id)) UiKit.pad(c, "rev_minus", sx, box.top + 12f, 30f)
                 var nameRight = box.right - 16f
                 if (row.canMake > 0) {
                     val pc = UiKit.numberPaint(26f, Color.WHITE).apply { textAlign = Paint.Align.RIGHT }
@@ -786,7 +792,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 val ups = if (r.ups > 1) r.ups.toString() else null
                 val pu = UiKit.numberPaint(22f, colour)
                 val upsW = if (ups != null) pu.measureText(ups) + 8f else 0f
-                val nx = box.left + 12f + ic + 14f
+                val nx = box.left + 12f + ic + 54f
                 val pn = fitted(r.name, UiKit.bodyPaint(25f, colour), nameRight - nx - upsW, 19f)
                 val name = fit(r.name, pn, nameRight - nx - upsW)
                 val cy = box.centerY() - 1f - (pn.ascent() + pn.descent()) / 2f
@@ -794,6 +800,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 if (ups != null) c.drawText(Tr.t(ups), nx + pn.measureText(name) + 8f, cy, pu)
                 val id = r.id
                 addHit(listBox, box, Fk.Rec(id)) { choose(book, id) }
+                addHit(listBox, RectF(sx - 26f, box.top, sx + 26f, box.bottom), Fk.Rec(id)) { favorite(id) }     // its star: a touch turns it
                 nav(Fk.Rec(id), box, { choose(book, id) }, y + listScroll - LIST_TOP, REC_ROW)
                 y += REC_ROW
             }
@@ -817,20 +824,6 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             c.drawText(Tr.t("Favorite"), 58f, hy - (ph.ascent() + ph.descent()) / 2f, ph)
         }
 
-        /** the favorite's mark: a small gold five-point star */
-        private fun star(c: Canvas, cx: Float, cy: Float, r: Float) {
-            val path = android.graphics.Path()
-            for (k in 0 until 10) {
-                val rr = if (k % 2 == 0) r else r * 0.45f
-                val a = Math.PI / 2 + k * Math.PI / 5
-                val x = cx + (rr * Math.cos(a)).toFloat(); val yy = cy - (rr * Math.sin(a)).toFloat()
-                if (k == 0) path.moveTo(x, yy) else path.lineTo(x, yy)
-            }
-            path.close()
-            c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(220, 0, 0, 0); style = Paint.Style.STROKE; strokeWidth = 3f })
-            c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Theme.gold })
-        }
-
         private fun addHit(clip: RectF, r: RectF, key: Fk?, act: () -> Unit) {
             val vis = RectF(r); if (!vis.intersect(clip)) return
             hits.add(Hit(vis, key, act))
@@ -850,7 +843,18 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             val nameColour = Theme.quality(out?.quality)
             val nameText = out?.name ?: r.name
             val pn = UiKit.bodyPaint(34f, nameColour)
-            val lines = wrap(nameText, pn, x1 - (x0 + 136f), 2)
+            // fix/professions-1610: THE FAVORITE STAR on the recipe, as the auction house's item header has it (InteractView.favHeader):
+            // gold when marked, a faint outline when not, at the header's right; Select's glyph beside it while the cursor is on the recipe's
+            // side (Track, Create, the count: Select turns it there); a touch on it turns it
+            val favCx = x1 - 26f
+            val favOn = r.id in book.fav
+            UiKit.favStar(c, favCx, 120f, 44f, favOn)
+            val glyph = onDetail()
+            if (glyph) UiKit.pad(c, "rev_minus", favCx - 54f, 120f, 36f)
+            val favW = if (glyph) 112f else 60f
+            val favRow = RectF(favCx - 34f, 120f - 40f - detailScroll, favCx + 30f, 120f + 40f - detailScroll)
+            if (!book.foreign && favRow.intersect(detailBox)) hits.add(Hit(favRow, null) { favorite(r.id) })
+            val lines = wrap(nameText, pn, x1 - favW - (x0 + 136f), 2)
             if (lines.size == 1) c.drawText(Tr.t(lines[0]), x0 + 136f, 120f - (pn.ascent() + pn.descent()) / 2f, pn)
             else { c.drawText(Tr.t(lines[0]), x0 + 136f, 104f - (pn.ascent() + pn.descent()) / 2f, pn)
                    c.drawText(Tr.t(lines[1]), x0 + 136f, 140f - (pn.ascent() + pn.descent()) / 2f, pn) }
@@ -917,18 +921,25 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 c.drawText(Tr.t("${line.have} / ${line.need}"), x0 + 96f, y + 60f - (p2.ascent() + p2.descent()) / 2f, p2)
                 y += 92f
             }
-            // Track: the game's check box; ONE game action, only on the live page (the addon must hold this recipe)
-            val live = live(book.id)
-            val canTrack = live && ov?.sel == r.id
+            // Track recipe (fix/professions-1610; the user on test 1609: "The track recipe button should track it in our quests tracker"):
+            // the check box puts the recipe in DS Forever's own tracker ([TrackedRecipes]: Home's map module lists it under the quests)
+            // and takes it out; no game action, so on a page as last seen too. Per character (the add-on's name-realm)
+            val who = ProfessionsStore.who
+            val tracked = TrackedRecipes.isTracked(who, r.id)
+            val canTrack = who.isNotEmpty() && !book.foreign
             UiKit.pressed(c, RectF(x0 + 4f, y + 21f, x0 + 60f, y + 77f), canTrack && isDown(Fk.Track)) {
-                UiKit.check(c, x0 + 32f, y + 49f, 56f, r.tracked, canTrack)
+                UiKit.check(c, x0 + 32f, y + 49f, 56f, tracked, canTrack)
             }
             val pt = UiKit.bodyPaint(25f, if (canTrack) Theme.text else Theme.dim)
-            c.drawText(Tr.t(ov?.word("track", "Track") ?: "Track"), x0 + 74f, y + 49f - (pt.ascent() + pt.descent()) / 2f, pt)
+            c.drawText(Tr.t(if (tracked) TrackedRecipes.UNTRACK_WORD else TrackedRecipes.TRACK_WORD), x0 + 74f, y + 49f - (pt.ascent() + pt.descent()) / 2f, pt)
+            if (tracked) {
+                val pq = UiKit.bodyPaint(21f, Theme.dim)
+                c.drawText(Tr.t("In your quest tracker"), x0 + 74f, y + 80f - (pq.ascent() + pq.descent()) / 2f, pq)
+            }
             val row = RectF(x0, y + 49f - 55.5f - detailScroll, x1, y + 49f + 55.5f - detailScroll)
             trackTop = y + 49f - 55.5f
-            nav(Fk.Track, row, if (canTrack) ({ track(r, !r.tracked) }) else null)
-            if (canTrack && row.intersect(detailBox)) hits.add(Hit(row, Fk.Track) { track(r, !r.tracked) })
+            nav(Fk.Track, row, if (canTrack) ({ track(book, r, !tracked) }) else null)
+            if (canTrack && row.intersect(detailBox)) hits.add(Hit(row, Fk.Track) { track(book, r, !tracked) })
             y += 111f
             c.restore()
             detailHeight = y - 62f
@@ -1092,6 +1103,35 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
 
     /** the room was entered: hold the controller (MainActivity calls this); one tap, never repeated within 1.5 s */
     fun enter() {
+        enterHold()
+        // fix/professions-1610: entered from the tracker's recipe (A / a second touch on its row): its page, the recipe chosen
+        wantRecipe?.let { (p, id) -> wantRecipe = null; applyRecipe(p, id) }
+    }
+
+    /** the recipe the tracker asked for, applied once the entry has run ([enter]) */
+    private var wantRecipe: Pair<Int, Int>? = null
+
+    /**
+     * fix/professions-1610: THE TRACKER'S RECIPE (A on a tracked recipe's row, Home's map module): its profession's page (as last seen when
+     * it is not open in the game: no game action), the recipe chosen and its category on the rail. [entering] = the host is showing the
+     * room now (its entry, a frame later, picks the page first: the recipe is applied after it)
+     */
+    fun showRecipe(prof: Int, id: Int, entering: Boolean) {
+        if (entering) wantRecipe = prof to id
+        applyRecipe(prof, id)
+    }
+
+    private fun applyRecipe(prof: Int, id: Int) {
+        if (ProfessionsStore.book(prof) == null) return
+        goTo(prof)
+        chosen[prof] = id
+        railAt.remove(prof)                     // the chosen recipe's category is the rail entry shown
+        listScroll = 0f; detailScroll = 0f; lastRow = null
+        syncSelection()
+        board.invalidate()
+    }
+
+    private fun enterHold() {
         // #541: back from the enchant's item pick, the game's window still on the enchant's page: the room stays on that page, its
         // recipe chosen, its search and scroll (the hold below is the page's), and the window is never re-opened on its book
         val pickBack = M.keepsPickPage(pickOpen, viewed, ProfessionsStore.overview); pickOpen = false
@@ -1242,6 +1282,9 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             "PAD4" -> if (viewed != 0) board.nav.firstOrNull { it.key == Fk.Track }?.act?.let { board.flash(Fk.Track); it() }     // Y = Track
             // Select (add-on p29 holds it for the room): the recipe under the cursor marked / unmarked as a favorite
             "PADBACK" -> (focus as? Fk.Rec)?.let { board.flash(it); favorite(it.id) }
+                // fix/professions-1610: on the recipe's own side (Track, Create, the count) Select turns the header's star (its glyph shows
+                // there); on the rail, the tabs or the search it does nothing, as before
+                ?: (if (onDetail() && viewed != 0) ProfessionsStore.book(viewed)?.let { b -> chosen[b.id] }?.let { favorite(it) } else null)
         }
         board.invalidate()
     }
@@ -1424,6 +1467,9 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         send(t)
     }
 
+    /** the cursor on the chosen recipe's side of the page (its Track box, its count, Create): Select turns the header's star */
+    private fun onDetail(): Boolean = focus.let { it == Fk.Track || it == Fk.All || it == Fk.Count || it == Fk.Create }
+
     private fun choose(book: M.Book, id: Int) {
         chosen[book.id] = id
         detailScroll = 0f
@@ -1431,10 +1477,10 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         board.invalidate()
     }
 
-    private fun track(r: M.Recipe, want: Boolean) {
-        val book = ProfessionsStore.book(viewed) ?: return
-        if (pendingTap != 0L && SystemClock.uptimeMillis() - pendingTap < TAP_WAIT) return
-        if (send(M.trackTap(ProfessionsStore.overview, book, r, want))) pendingTap = SystemClock.uptimeMillis()
+    /** fix/professions-1610: the recipe into DS Forever's own tracker ([want]) or out of it; nothing is sent to the game */
+    private fun track(book: M.Book, r: M.Recipe, want: Boolean) {
+        if (book.foreign) return
+        TrackedRecipes.set(ProfessionsStore.who, book.id, r.id, r.name, r.icon, want)
         board.invalidate()
     }
 

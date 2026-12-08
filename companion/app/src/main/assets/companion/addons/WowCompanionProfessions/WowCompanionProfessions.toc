@@ -5,7 +5,7 @@
 ## Group: WowCompanion
 ## Notes: Feeds the Professions room on the Thor's bottom screen
 ## Author: DS Forever
-## Version: Set 495
+## Version: Set 496
 ## DefaultState: enabled
 ## Dependencies: WowCompanion
 Professions.lua
