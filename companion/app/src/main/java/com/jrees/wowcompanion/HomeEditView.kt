@@ -1172,8 +1172,8 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
                 bar(x, r.centerY() - 12f, x + (r.width() - 16f) / 4f - 4f, r.centerY() + 12f, Color.rgb(70, 90, 120)) }
             EditStop.BUFFS -> { for (k in 0..2) { val x = r.left + 8f + k * 26f; bar(x, r.centerY() - 11f, x + 22f, r.centerY() + 11f, Color.rgb(70, 110, 150)) }
                 pLine.color = Color.rgb(200, 40, 40); pLine.strokeWidth = 3f; c.drawRect(RectF(r.right - 30f, r.centerY() - 11f, r.right - 8f, r.centerY() + 11f), pLine) }
-            EditStop.BAGS -> { for (k in 0..3) { val x = r.left + 10f + k * 30f; bar(x, r.top + 10f, x + 24f, r.top + 34f, Color.rgb(110, 80, 50)) }
-                for (k in 0..5) { val x = r.left + 10f + k * 36f; bar(x, r.top + 44f, x + 30f, r.top + 74f, Color.rgb(70, 90, 120)) } }
+            // ONE row (the user's redesign after 1611): the bags' icons along it
+            EditStop.BAGS -> for (k in 0..3) { val x = r.left + 10f + k * 34f; bar(x, r.centerY() - 14f, x + 28f, r.centerY() + 14f, Color.rgb(110, 80, 50)) }
             EditStop.METER -> for (k in 0..2) { val t = r.top + 8f + k * (rowH + 2f)
                 bar(r.left + 8f, t, r.left + 8f + (r.width() - 16f) * (1f - k * 0.3f), t + rowH - 4f, cls[k]) }
             else -> {}

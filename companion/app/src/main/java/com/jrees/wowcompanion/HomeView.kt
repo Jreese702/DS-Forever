@@ -106,7 +106,8 @@ class HomeView(
      *  the list's own line: PartyModuleView.buffLine) */
     private val buffsView = BuffsModuleView(context)
     /** HOME'S BAGS WIDGET (a player, relayed 2026-12-08: "user has requested a new home screen widget that acts as bags"; [HomeBags]): the
-     *  bags' row and the open bag's item strip at the foot of the chat's or the map's column, off Home until Edit Home's "+" adds it */
+     *  ONE row (the bags; an open bag alone with its items to its right) at the foot of the chat's or the map's column, off Home until
+     *  Edit Home's "+" adds it */
     private val bagsView = HomeBagsView(context)
     /**
      * THE CHAT'S GLIDE (b-chat-slide; the user's pick: chat going full screen should move like the map's morph). The full chat is laid
@@ -2083,8 +2084,8 @@ class HomeView(
     }
 
     // ---------------------------------------------------------------- THE BAGS WIDGET (a player, relayed 2026-12-08)
-    // The user's design: "2 rows for the bags widget. one row for each bag and the secont roll being a item bar that you can scroll for
-    // each bag that is open on the top row. touching in the item row places the cursor there with Glyph options". The data is the Bags
+    // The user's redesign after 1611: "I dont want both rows to always show, I think I actually want it to all just be one row, when
+    // selecting a bag it opens everything in it to its right and hides the other bags. clicking it again closes the bag". The data is the Bags
     // room's own document (the `bags` object of `full`: [onFull]); a use is ONE tap on the Bags add-on's secure cell for the slot (row
     // "bag<id>", the game's right-click: [HomeBags.cell]) per press - a controller A or a finger on the A chip, never a finger on the
     // item. While the cursor is in the widget Home holds the controller as the guest "home" (the aura list's way): the D-pad, LB / RB,

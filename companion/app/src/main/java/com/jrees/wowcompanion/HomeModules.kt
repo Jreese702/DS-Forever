@@ -22,7 +22,7 @@ object HomeModules {
         Entry(EditStop.CAST, "Tap-to-cast bar", true, emptyList()),
         Entry(EditStop.BUFFS, "Buffs", true, HomeLayout.ModSize.values().toList(), HomeLayout.ModId.BUFFS),
         Entry(EditStop.METER, "Damage meter", true, HomeLayout.ModSize.values().toList(), HomeLayout.ModId.METER),
-        // HOME'S BAGS WIDGET (2026-12-08): off Home until "+" adds it; one size (its two rows)
+        // HOME'S BAGS WIDGET (2026-12-08): off Home until "+" adds it; one size (its one row)
         Entry(EditStop.BAGS, "Bags", true, emptyList(), HomeLayout.ModId.BAGS),
     )
     fun of(s: EditStop): Entry? = ALL.firstOrNull { it.stop == s }

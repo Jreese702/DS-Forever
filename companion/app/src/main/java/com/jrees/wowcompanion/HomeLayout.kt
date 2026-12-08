@@ -347,8 +347,8 @@ data class HomeLayout(
         BUFFS(listOf(ModDock.FOOT_CHAT, ModDock.FOOT_MAP, ModDock.IN_PARTY, ModDock.IN_CHAT)),
         /** PR 627's damage meter (C_DamageMeter): the foot of the chat's or the map's column */
         METER(listOf(ModDock.FOOT_CHAT, ModDock.FOOT_MAP)),
-        /** HOME'S BAGS WIDGET (a player, relayed 2026-12-08; [HomeBags]): the foot of the chat's or the map's column; one size (its two
-         *  rows: the user's design "2 rows for the bags widget" - no S / M / L), written M */
+        /** HOME'S BAGS WIDGET (a player, relayed 2026-12-08; [HomeBags]): the foot of the chat's or the map's column; one size (its ONE
+         *  row, the user's redesign after 1611: "I think I actually want it to all just be one row" - no S / M / L), written M */
         BAGS(listOf(ModDock.FOOT_CHAT, ModDock.FOOT_MAP));
         /** the sizes dock [d] allows: a line in the party list or the chat is one line (S); a module of its own S / M / L (Bags: M only) */
         fun sizes(d: ModDock): List<ModSize> = if (this == BAGS) listOf(ModSize.M)

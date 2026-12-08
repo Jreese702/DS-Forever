@@ -4,14 +4,14 @@ import org.json.JSONObject
 
 /**
  * HOME'S BAGS WIDGET, the model (pure: the tests). A player, relayed by the user 2026-12-08: "user has requested a new home screen
- * widget that acts as bags"; the user's design the same day: "I am envisioning 2 rows for the bags widget. one row for each bag and the
- * secont roll being a item bar that you can scroll for each bag that is open on the top row. touching in the item row places the cursor
- * there with Glyph options."
+ * widget that acts as bags". The user's redesign after test 1611: "I imagined bags slightly different. I dont want both rows to always
+ * show, I think I actually want it to all just be one row, when selecting a bag it opens everything in it to its right and hides the
+ * other bags. clicking it again closes the bag".
  *
- *   row 1 (BAGS)   one icon per bag (the backpack, then each worn bag) with its free and used count; the open bag lit. A tap on a bag,
- *                  LB / RB anywhere, or Left / Right on this row opens it
- *   row 2 (ITEMS)  the open bag's items in one strip that scrolls sideways (a finger's swipe, or the cursor kept in view); counts,
- *                  quality borders, cooldowns; an item Home cannot use greyed
+ *   closed   one row of bag icons (the backpack, then each worn bag), each with its free and used count
+ *   open     the open bag alone at the row's left edge (lit), its items to its right in one strip that scrolls sideways (a finger's
+ *            swipe, or the cursor kept in view); counts, quality borders, cooldowns; an item Home cannot use greyed. A tap on the
+ *            open bag closes it and every bag comes back (the view slides between the two)
  *
  * A finger on an item places the cursor there and shows the glyphs (A Use / Equip ..., Y Tooltip, B Back) - it never uses the item.
  * The controller's A uses it: ONE tap on the Bags add-on's own secure cell for that slot (row "bag<id>", column slot - 1: the game's
@@ -174,23 +174,31 @@ object HomeBags {
 
     // ---------------------------------------------------------------- the widget's geometry (its own px)
 
-    /** the widget's height: its two rows inside the kit's module edge (no sizes: always these two rows) */
-    const val H = 168f
+    /** the widget's height: ONE row inside the kit's module edge (the user, 2026-12-08: "I think I actually want it to all just be one
+     *  row"; no sizes) */
+    const val H = 96f
     const val IN = 10f
     /** a bag's cell: its icon (its free count on it, the game's backpack button's way) and "used/slots" under it */
-    const val BAG_ICON = 46f
+    const val BAG_CELL = 58f
+    const val BAG_ICON = 44f
     const val BAG_WORDS_H = 16f
-    const val BAG_GAP = 10f
-    const val ITEM = 74f
+    const val BAG_GAP = 8f
+    /** the open bag's cell and its items: this much apart */
+    const val SEP = 12f
+    const val ITEM = 66f
     const val ITEM_GAP = 6f
-    const val ROW_GAP = 8f
     val STEP: Float get() = ITEM + ITEM_GAP
 
-    fun bagRowTop(): Float = IN + 2f
-    fun itemRowTop(): Float = bagRowTop() + BAG_ICON + BAG_WORDS_H + ROW_GAP
-    /** the item strip's left and the width it shows in a widget [w] wide */
-    fun stripLeft(): Float = IN + 8f
-    fun stripW(w: Float): Float = (w - 2f * (IN + 8f)).coerceAtLeast(ITEM)
+    /** the row's top (an item's; a bag's cell is as tall) */
+    fun rowTop(): Float = (H - ITEM) / 2f
+    /** the row's left: the first bag's cell (the open bag's, while one is open) */
+    fun rowLeft(): Float = IN + 8f
+    /** bag [i]'s cell's left while the bags are closed (all of them in the row) */
+    fun bagX(i: Int): Float = rowLeft() + i * (BAG_CELL + BAG_GAP)
+    /** the open bag's items start here, right of its cell */
+    fun stripLeft(): Float = rowLeft() + BAG_CELL + SEP
+    /** the strip's width in a widget [w] wide, [hints] px at its right end kept for the glyphs */
+    fun stripW(w: Float, hints: Float = 0f): Float = (w - stripLeft() - IN - 8f - hints).coerceAtLeast(ITEM)
     /** the strip's whole length for [n] items */
     fun stripLen(n: Int): Float = if (n <= 0) 0f else n * STEP - ITEM_GAP
     /** the furthest the strip scrolls with [n] items in a strip [sw] wide */
@@ -226,102 +234,132 @@ object HomeBags {
 
     // ---------------------------------------------------------------- the cursor
 
+    /** where the cursor is: on a bag's cell ([State.bag]; while one is open, the open bag's) or on an item of the open bag */
     enum class Row { BAGS, ITEMS }
 
     /** what a press asks of the view */
     enum class Act { NONE, MOVED, USE, TIP, LEAVE }
 
     /**
-     * The widget's state: the open bag ([open], an index in [Doc.bags]), the strip's [scroll], the controller's cursor ([on]: in the
-     * widget at all; [row] and the item [item] in the open bag), and the tooltip ([tip]: Y's, over the item under the cursor).
+     * The widget's state (ONE row, the user's redesign 2026-12-08: "when selecting a bag it opens everything in it to its right and hides
+     * the other bags. clicking it again closes the bag"): [open] the open bag (an index in [Doc.bags]; -1 = closed, every bag shows), the
+     * strip's [scroll], the controller's cursor ([on]: in the widget at all; [row]: on a bag's cell, [bag] which one while closed, or on
+     * the open bag's item [item]) and the tooltip ([tip]: Y's, over the item under the cursor).
      */
     class State {
-        var open = 0
+        var open = -1
         var scroll = 0f
         var on = false
-        var row = Row.ITEMS
+        var row = Row.BAGS
+        var bag = 0
         var item = 0
         var tip = false
 
+        val isOpen: Boolean get() = open >= 0
+
         /** the document changed: the open bag and the cursor kept where they still exist */
         fun sync(d: Doc?, sw: Float) {
-            if (d == null || d.bags.isEmpty()) { open = 0; scroll = 0f; leave(); return }
-            open = open.coerceIn(0, d.bags.size - 1)
+            if (d == null || d.bags.isEmpty()) { open = -1; bag = 0; scroll = 0f; leave(); return }
+            if (open >= d.bags.size) open = -1
+            bag = bag.coerceIn(0, d.bags.size - 1)
+            if (open < 0) { scroll = 0f; if (row == Row.ITEMS) { row = Row.BAGS; tip = false }; return }
             val n = d.itemsOf(open).size
             if (n == 0) { item = 0; if (row == Row.ITEMS) { row = Row.BAGS; tip = false } } else item = item.coerceIn(0, n - 1)
             scroll = clampScroll(scroll, n, sw)
         }
 
-        /** the bag [i] opened: its strip from the start, the item cursor on its first */
+        /** bag [i] opened (the others hide): its strip from the start, the cursor on its cell */
         fun openBag(i: Int, d: Doc, sw: Float): Boolean {
             if (i !in d.bags.indices || i == open) return false
-            open = i; item = 0; scroll = 0f; tip = false
-            if (row == Row.ITEMS && d.itemsOf(i).isEmpty()) row = Row.BAGS
+            open = i; bag = i; item = 0; scroll = 0f; tip = false
             scroll = clampScroll(scroll, d.itemsOf(i).size, sw)
             return true
         }
+        /** the open bag closed: every bag back, the cursor on the bag that was open */
+        fun closeBag(): Boolean {
+            if (open < 0) return false
+            bag = open; open = -1; scroll = 0f; tip = false; row = Row.BAGS; item = 0
+            return true
+        }
 
-        /** a finger on item [i]: the cursor there (the glyphs show), never a use */
+        /** a finger on item [i] of the open bag: the cursor there (the glyphs show), never a use */
         fun touchItem(i: Int, d: Doc, sw: Float) {
+            if (open < 0) return
             val n = d.itemsOf(open).size
             if (i !in 0 until n) return
             on = true; row = Row.ITEMS; item = i; tip = false
             scroll = keepInView(i, scroll, n, sw)
         }
-        /** a finger on bag [i]: it opens; the cursor (when it is on) stays on the bags' row */
+        /** a finger on bag [i]: closed, it opens; the open one, it closes. The cursor (when it is on) goes to that bag's cell */
         fun touchBag(i: Int, d: Doc, sw: Float) {
-            openBag(i, d, sw)
-            if (on) { row = Row.BAGS; tip = false }
+            if (i == open) closeBag() else openBag(i, d, sw)
+            if (on) { row = Row.BAGS; bag = i; tip = false }
         }
-        /** the cursor comes in (the item row's first item, the bags' row when the open bag is empty) */
+        /** the cursor comes in (an open bag's first item, else the bag's cell) */
         fun enter(d: Doc?, sw: Float) {
             on = true; tip = false
-            row = if (d != null && d.itemsOf(open).isNotEmpty()) Row.ITEMS else Row.BAGS
-            if (d != null) scroll = keepInView(item, scroll, d.itemsOf(open).size, sw)
+            row = if (d != null && open >= 0 && d.itemsOf(open).isNotEmpty()) Row.ITEMS else Row.BAGS
+            if (d != null && open >= 0) scroll = keepInView(item, scroll, d.itemsOf(open).size, sw)
         }
-        fun leave() { on = false; tip = false; row = Row.ITEMS }
+        fun leave() { on = false; tip = false; row = Row.BAGS }
 
-        /** the item under the cursor now (null on the bags' row or with none) */
-        fun current(d: Doc?): Item? = if (!on || row != Row.ITEMS || d == null) null else d.itemsOf(open).getOrNull(item)
+        /** the item under the cursor now (null on a bag's cell or with none) */
+        fun current(d: Doc?): Item? = if (!on || row != Row.ITEMS || d == null || open < 0) null else d.itemsOf(open).getOrNull(item)
 
         /**
-         * One controller press [k] (the guest's key names) while the cursor is in the widget ([sw]: the strip's width):
-         *   Left / Right   the bags' row: the bag before / after (it opens); the item row: the item before / after (kept in view)
-         *   LB / RB        the bag before / after from either row
-         *   Up / Down      between the rows (Down only onto items)
-         *   A              the bags' row: down onto the items; the item row: USE (the view checks [use] and taps once)
-         *   Y              the item's tooltip on / off
-         *   B              the tooltip closes first, then the cursor leaves
+         * One controller press [k] (the guest's key names) while the cursor is in the widget ([sw]: the strip's width), the row's way:
+         *   Left / Right   along the row: closed, bag to bag; open, the open bag's cell and its items (kept in view)
+         *   A              a bag's cell: it opens / closes; an item: USE (the view checks [use] and taps once)
+         *   Y              an item's tooltip on / off
+         *   LB / RB        while a bag is open: the bag before / after opens in its place (the cursor on its first item)
+         *   B              the tooltip closes first, then the open bag, then the cursor leaves
          */
         fun key(k: String, d: Doc?, sw: Float): Act {
             if (!on) return Act.NONE
             if (d == null || d.bags.isEmpty()) { leave(); return Act.LEAVE }
-            val n = d.itemsOf(open).size
-            fun bagStep(by: Int): Act = if (openBag(open + by, d, sw)) Act.MOVED else Act.NONE
+            val n = if (open >= 0) d.itemsOf(open).size else 0
+            fun toItem(i: Int): Act { row = Row.ITEMS; item = i; tip = false; scroll = keepInView(i, scroll, n, sw); return Act.MOVED }
             return when (k) {
-                "PADLSHOULDER" -> bagStep(-1)
-                "PADRSHOULDER" -> bagStep(1)
-                "PADDLEFT" -> if (row == Row.BAGS) bagStep(-1)
-                    else if (item > 0) { item--; tip = false; scroll = keepInView(item, scroll, n, sw); Act.MOVED } else Act.NONE
-                "PADDRIGHT" -> if (row == Row.BAGS) bagStep(1)
-                    else if (item < n - 1) { item++; tip = false; scroll = keepInView(item, scroll, n, sw); Act.MOVED } else Act.NONE
-                "PADDUP" -> if (row == Row.ITEMS) { row = Row.BAGS; tip = false; Act.MOVED } else Act.NONE
-                "PADDDOWN" -> if (row == Row.BAGS && n > 0) { row = Row.ITEMS; item = item.coerceIn(0, n - 1)
-                    scroll = keepInView(item, scroll, n, sw); Act.MOVED } else Act.NONE
-                "PAD1" -> if (row == Row.BAGS) { if (n > 0) { row = Row.ITEMS; item = item.coerceIn(0, n - 1)
-                    scroll = keepInView(item, scroll, n, sw); Act.MOVED } else Act.NONE } else if (n > 0) Act.USE else Act.NONE
+                "PADDLEFT" -> when {
+                    open < 0 -> if (bag > 0) { bag--; Act.MOVED } else Act.NONE
+                    row == Row.ITEMS && item > 0 -> toItem(item - 1)
+                    row == Row.ITEMS -> { row = Row.BAGS; tip = false; scroll = 0f; Act.MOVED }
+                    else -> Act.NONE
+                }
+                "PADDRIGHT" -> when {
+                    open < 0 -> if (bag < d.bags.size - 1) { bag++; Act.MOVED } else Act.NONE
+                    row == Row.BAGS -> if (n > 0) toItem(0) else Act.NONE
+                    item < n - 1 -> toItem(item + 1)
+                    else -> Act.NONE
+                }
+                "PADLSHOULDER", "PADRSHOULDER" -> {
+                    if (open < 0) return Act.NONE
+                    val to = open + if (k == "PADLSHOULDER") -1 else 1
+                    if (!openBag(to, d, sw)) return Act.NONE
+                    if (d.itemsOf(to).isNotEmpty()) { row = Row.ITEMS; item = 0 } else row = Row.BAGS
+                    Act.MOVED
+                }
+                "PAD1" -> when {
+                    row == Row.ITEMS && n > 0 -> Act.USE
+                    open >= 0 -> { closeBag(); Act.MOVED }
+                    else -> if (openBag(bag, d, sw)) Act.MOVED else Act.NONE
+                }
                 "PAD4" -> if (row == Row.ITEMS && n > 0) { tip = !tip; Act.TIP } else Act.NONE
-                "PAD2" -> if (tip) { tip = false; Act.TIP } else { leave(); Act.LEAVE }
+                "PAD2" -> when {
+                    tip -> { tip = false; Act.TIP }
+                    open >= 0 -> { closeBag(); Act.MOVED }
+                    else -> { leave(); Act.LEAVE }
+                }
                 else -> Act.NONE
             }
         }
 
-        /** the glyphs the widget shows now: (glyph, word) - A's word the item's own ([use]) on the item row */
+        /** the glyphs the widget shows now: (glyph, word) - on an item A's word is the item's own ([use]); on a bag Open / Close */
         fun glyphs(d: Doc?): List<Pair<String, String>> {
             if (!on) return emptyList()
             val it = current(d)
-            return if (row == Row.ITEMS && it != null && d != null) listOf(GLYPH_A to use(it, d).word, GLYPH_Y to TIP_WORD, GLYPH_B to BACK_WORD)
-                else listOf(GLYPH_A to ITEMS_WORD, GLYPH_B to BACK_WORD)
+            return if (it != null && d != null) listOf(GLYPH_A to use(it, d).word, GLYPH_Y to TIP_WORD, GLYPH_B to BACK_WORD)
+                else listOf(GLYPH_A to (if (open >= 0) CLOSE_WORD else OPEN_WORD), GLYPH_B to BACK_WORD)
         }
     }
 
@@ -332,5 +370,6 @@ object HomeBags {
     val KEY_OF: Map<String, String> = mapOf(GLYPH_A to "PAD1", GLYPH_Y to "PAD4", GLYPH_B to "PAD2")
     const val TIP_WORD = "Tooltip"
     const val BACK_WORD = "Back"
-    const val ITEMS_WORD = "Items"
+    const val OPEN_WORD = "Open"
+    const val CLOSE_WORD = "Close"
 }
