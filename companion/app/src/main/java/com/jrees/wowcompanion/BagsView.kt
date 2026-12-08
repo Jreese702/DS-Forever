@@ -2144,6 +2144,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
     private var actSeen: String? = null
 
     private var deNoteSeen = -1
+    private var deWhySeen = -1                      // fix/de-stuck: the last `why` logged (WCDE)
     private fun onCtl(c: JSONObject?) {
         val on = c?.optBoolean("on") == true
         // bags-de1: the Disenchant grid's own words, one log line each (the device checks: the pick's sct / scti, the cell's use)
@@ -2153,6 +2154,11 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             val bk = c.optJSONObject("bulk")
             android.util.Log.i("WCBAGS", "de: $dn n=${bk?.optJSONArray("list")?.length()} sel=${bk?.optInt("sel")} busy=${bk?.optBoolean("busy")} " +
                 "pick=${bk?.optBoolean("pick")} cx=${bk?.optJSONObject("cx")} use=${c.optJSONObject("use")}")
+        }
+        // fix/de-stuck: a Disenchant press refused or sent elsewhere, and why (the add-on's flag names), one WCDE line each
+        c?.optJSONObject("bulk")?.optJSONObject("why")?.let { w ->
+            DeWhy.line(w, deWhySeen)?.let { android.util.Log.i(DeWhy.TAG, it) }
+            deWhySeen = w.optInt("n", deWhySeen)
         }
         if (on != ctlOn) {
             ctlOn = on

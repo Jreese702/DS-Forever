@@ -299,5 +299,113 @@ check(opens == 1 and seq[-1] is None and W.eval('LootFrame._shown') is False,
 W.execute('LAG = 0')
 check(clean(W) == {}, "no lockdown breach, no spied call, no handle / snippet / Lua error", clean(W))
 
+
+# 5) bags-de6 (fix/de-stuck; the user, 2026-12-08, on test 1611: "my disenchant button is suddenlyn not working most of the time, take a
+# look"; their pick: "Casts, then stuck"): N DISENCHANTS IN A ROW UNDER LAG. The player presses A for the next disenchant as soon as the
+# grid's loot window has gone (its last slot taken, the game's LOOT_CLOSED still a server answer away). Test 1611 sent that press to
+# "Loot All" on a window with nothing left: nothing taken, no disenchant, nothing said - every quick next disenchant was lost. Now each
+# such press is its disenchant (made when the window closes), exactly one per press; loot stays apart (A on loot takes it, no cast).
+def a_press(L):
+    L.eval('hwPad')('PAD1', True); L.execute('advance(0.1)'); L.eval('hwPad')('PAD1', False)
+
+
+def run_chain(lag, auto, n=5):
+    L = world()
+    L.execute('LAG = %s' % lag)
+    out = {'casts': [], 'lw0': False, 'pop': False, 'lost': None, 'lit': True, 'took_cast': False, 'why': None}
+    n0 = len(docs(L, 0, 'interact'))
+    for k in range(n):
+        u0 = L.eval('USES')
+        a_press(L)
+        t = 0.0
+        while L.eval('USES') == u0 and t < 3.0:
+            L.execute('advance(0.05)'); t += 0.05
+        out['casts'].append(L.eval('USES') - u0)
+        if L.eval('USES') == u0:
+            out['lost'] = (k, ctl(L).get('note'))
+            break
+        if k == 1:
+            wb = bulk(L)
+            out['why'] = dict(wb['why']) if wb is not None and wb['why'] is not None else None
+        L.execute('advance(1.4); DECAST()')
+        if auto:
+            L.execute('NEWLOOT(); LootFrame:Show(); LootFrame.isOpen = true; fire("LOOT_OPENED", true); advance(0.02); '
+                      'for i = 1, #LOOTS do LootSlot(i) end')
+        else:
+            L.execute('LOOTOPEN(); advance(0.5)')
+            u1 = L.eval('USES')
+            a_press(L)                                  # Loot All (the grid's A on our loot): the loot, no disenchant
+            L.execute('advance(0.05)')
+            if L.eval('USES') != u1:
+                out['took_cast'] = True
+        t = 0.0
+        while t < 5.0:                                  # until the grid's loot window has gone from the screen
+            b = bulk(L)
+            lw = b['lw'] if b is not None else None
+            if lw is not None and len(lw['items']) == 0:
+                out['lw0'] = True
+            if lw is None:
+                break
+            L.execute('advance(0.05)'); t += 0.05
+        b = bulk(L)
+        if L.eval('WowCompanion._de.lootOpen') and b is not None and b['loot']:
+            out['lit'] = False                          # no window drawn, the button still grey
+        if holder(L) != 'bags':
+            out['pop'] = True
+    out['inter'] = [d for d in docs(L, 0, 'interact')[n0:] if d.get('loot') is not None]
+    out['clean'] = clean(L)
+    return out
+
+
+for lag in (0, 0.3, 0.8):
+    for auto in (False, True):
+        how = "%s, lag %s s" % ("auto loot" if auto else "the grid's Loot All", lag)
+        r = run_chain(lag, auto)
+        check(r['lost'] is None and r['casts'] == [1] * 5,
+              "[de6] (%s) five disenchants in a row, each A pressed as the grid's loot window goes: each its ONE disenchant" % how,
+              (r['lost'], r['casts']))
+        check(not r['took_cast'], "[de6] (%s) A on our loot takes it and casts nothing (loot apart from Disenchant)" % how)
+        check(r['lit'], "[de6] (%s) no loot window on the screen = the Disenchant button lit (not greyed with nothing shown)" % how)
+        check(not r['lw0'] and not r['pop'] and r['inter'] == [],
+              "[de6] (%s) still one loot window, never an empty one, never a pop-up" % how, (r['lw0'], r['pop'], len(r['inter'])))
+        if lag >= 0.8:
+            w = r['why'] or {}
+            check(w.get('k') == 'wait-close' and 'lootOpen' in (w.get('f') or '') and 'empty' in (w.get('f') or ''),
+                  "[de6] (%s) the press made at the close says why (WCDE): wait-close, by flag names" % how, w)
+        check(r['clean'] == {}, "[de6] (%s) no lockdown breach, no spied call, no Lua error" % how, r['clean'])
+
+# LOOT_CLOSED never comes (the game keeps our emptied window open): the press waits LOOT_STUCK_S at most, then it is its disenchant
+L = world()
+L.execute('LAG = 0.3')
+a_press(L); L.execute('advance(1.4); DECAST(); LOOTOPEN(); advance(0.5)')
+L.execute('LOOTCLOSE0 = LOOTCLOSE; LOOTCLOSE = function() end')
+a_press(L)                                              # Loot All: the slots clear, the window never closes
+L.execute('advance(1.0)')
+u0 = L.eval('USES')
+b = bulk(L)
+check(L.eval('WowCompanion._de.lootOpen') is True and b['lw'] is None and not b['loot'],
+      "[de6] (no LOOT_CLOSED) the emptied window: none drawn, the button lit", (b['lw'], b['loot']))
+a_press(L)
+L.execute('advance(0.5)')
+check(L.eval('USES') == u0, "[de6] (no LOOT_CLOSED) the press waits for the close first", L.eval('USES') - u0)
+L.execute('advance(2.0)')
+check(L.eval('USES') == u0 + 1 and holder(L) == 'bags',
+      "[de6] (no LOOT_CLOSED) LOOT_STUCK_S after it emptied: the press's ONE disenchant, the grid holding", (L.eval('USES') - u0, holder(L)))
+L.execute('advance(3)')
+check(L.eval('USES') == u0 + 1, "[de6] (no LOOT_CLOSED) and nothing more", L.eval('USES') - u0)
+L.execute('LOOTCLOSE = LOOTCLOSE0; LOOTCLOSE(); advance(1)')
+
+# the take's "still open?" check is ITS window's: a quick next disenchant's loot (open, not yet taken) is never handed to the pop-up
+L.execute('advance(5); LAG = 0.3; DECAST(); LOOTOPEN(); advance(0.3)')
+a_press(L)                                              # Loot All at P: its check at P + 0.3 + LOOT_STUCK_S
+L.execute('advance(0.8); DECAST(); LOOTOPEN()')         # the next disenchant's loot, open before that check
+L.execute('advance(2.0)')
+d = idoc(L)
+check(holder(L) == 'bags' and d.get('loot') is None and len((bulk(L) or {})['lw']['items']) == 2,
+      "[de6] the earlier take's check leaves the next window alone (ours, in the grid, not the pop-up)", (holder(L), d.get('lootPass')))
+a_press(L); L.execute('advance(2)')
+check(holder(L) == 'bags' and not L.eval('WowCompanion._de.lootOpen'), "[de6] ... and its own Loot All takes it", holder(L))
+check(clean(L) == {}, "[de6] no lockdown breach, no spied call, no handle / snippet / Lua error", clean(L))
+
 print('passes %d, failed: %d' % (passes, fails))
 sys.exit(1 if fails else 0)
