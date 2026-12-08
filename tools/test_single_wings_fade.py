@@ -52,8 +52,8 @@ def part_a():
     print("\n-- A the channel (Book b93 / PadMap m215)")
     pm_src = src("WowCompanionSpells", "PadMap.lua")
     bk_src = src("WowCompanionSpells", "Book.lua")
-    chk("A0. PadMap m215, Book b93 and their notes", 'local PV = "m227"' in pm_src and "m215 THE WINGS' FADE" in pm_src
-        and 'local BV = "b104"' in bk_src and "b93 THE WINGS' FADE" in bk_src)
+    chk("A0. PadMap m215, Book b93 and their notes", 'local PV = "m228"' in pm_src and "m215 THE WINGS' FADE" in pm_src
+        and 'local BV = "b105"' in bk_src and "b93 THE WINGS' FADE" in bk_src)
     W = tep.tct.boot()
     pm = 'WowCompanion.padMap'
     chk("A1. the API is there (menuFade / menuUp)", W.eval('type(%s.menuFade) == "function" and type(%s.menuUp) == "function"' % (pm, pm)) is True)

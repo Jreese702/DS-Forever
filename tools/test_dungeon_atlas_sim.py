@@ -46,7 +46,7 @@ function goto(inst, kind, name, map, zone, sub) WHERE = { inst = inst, kind = ki
 mp, bk, qs = SRC['maproom'], SRC['book'], SRC['quests']
 # ---------------------------------------------------------------- (0) the tags
 check('WC.dungeonInit = function()' in mp and 'V = "dg1"' in mp, '0. Map.lua: the dungeon block, dg1')
-check('P2.P4[39] = function() if type(WC.ejProbe)' in bk, '0. Book: fourth-page code 39 runs the EJ probe (6 is Legacy's since the 1610 merge)')
+check('P2.P4[39] = function() if type(WC.ejProbe)' in bk, '0. Book: fourth-page code 39 runs the EJ probe (6 belongs to Legacy since the 1610 merge)')
 check('WC.qdbDungeonQuests = function()' in qs and 'type = "qdbdq"' in qs, '0. Quests: the qdbdq document')
 
 # ---------------------------------------------------------------- (1) entering, the floor follows the subzone
@@ -157,10 +157,10 @@ def words(L):
 W = world()
 check(not lst(W, 'LOADERRS') and not lst(W, 'ERRS'), '4. the world loads clean', lst(W, 'LOADERRS') + lst(W, 'ERRS'))
 W.execute('goto(true, "party", "The Deadmines", 36, "The Deadmines", "Mast Room")')
-padtab(W, 39, 38, 0, 6)
+padtab(W, 39, 38, 0, 39)                   # the 1610 merge: the probe is code 39 (6 belongs to Legacy)
 first = words(W)
 check(W.eval('WowCompanion.ejProbeState.running') is True and len(first) == 6, '4. the probe starts: six lines in the first batch', first)
-padtab(W, 39, 38, 0, 6)
+padtab(W, 39, 38, 0, 39)                   # the 1610 merge: the probe is code 39 (6 belongs to Legacy)
 W.execute('advance(3)')
 w = words(W)
 check(w and w[0].startswith('WCPROBE EJ start ') and 'EJ_GetInstanceInfo=1' in w[0] and 'EJ_GetTierInfo=0' in w[0]
@@ -177,7 +177,7 @@ check('WCPROBE EJ encounter j=63 1 "Rhahk\'Zor" id=90 dungeonEncounter=2741 map=
 check('WCPROBE EJ encounters j=76 none' in w, '4. an instance with no journal: "none"')
 check(any(x.startswith('WCPROBE EJ here inst=1 id=36') for x in w) and w[-1] == 'WCPROBE EJ end', '4. "here" and "end"', w[-2:])
 check(sum(1 for x in w if x.startswith('WCPROBE EJ start')) == 1, '4. a second press while running: refused (one run)')
-padtab(W, 39, 38, 0, 6)
+padtab(W, 39, 38, 0, 39)                   # the 1610 merge: the probe is code 39 (6 belongs to Legacy)
 W.execute('advance(3)')
 check(sum(1 for x in words(W) if x.startswith('WCPROBE EJ start')) == 2, '4. done: it runs again')
 check(not lst(W, 'SPY') and not lst(W, 'VIOL') and not lst(W, 'ERRS'), '4. read only: nothing selected / set, nothing blocked',
@@ -210,7 +210,7 @@ dq = docs(Q, 0, 'qdbdq')
 check(Q.eval('WowCompanion.questiePins.state()') == 'ready' and len(dq) == 1, '5. the index built: one qdbdq document',
       [Q.eval('WowCompanion.questiePins.state()'), dq, lst(Q, 'ERRS')])
 a = dq[0].get('a', {}) if dq else {}
-check(dq and dq[0].get('v') == 'q77', '5. tagged q77', dq[:1])
+check(dq and dq[0].get('v') == 'q80', '5. tagged q80 (q77 before the 1610 merge)', dq[:1])
 check(sorted(a.keys()) == ['1581', '717'], '5. only the atlas\'s dungeon areas (the Deadmines, the Stockade)', a)
 check(sorted(map(tuple, a.get('1581', []))) == [(166, 'The Defias Brotherhood', 22, 14), (2040, 'Underground Assault', 20, 15)],
       '5. each quest: id, name, quest level, required level', a.get('1581'))

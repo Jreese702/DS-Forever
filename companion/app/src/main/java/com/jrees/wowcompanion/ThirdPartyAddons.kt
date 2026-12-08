@@ -245,11 +245,15 @@ object ThirdPartyAddons {
      * v1.15.23 since test 1606 (2026-12-07): the same six folders and saved variables, every name above still there, no new CVar or
      * binding writes; in a fight Manners_Combat's cure button gains a secure spell button per party member who needs the cure (its own
      * option, prompt.cureFightPeople), nothing PadMap reads.
+     * v1.15.25 since test 1610 (2026-12-08): the same six folders and saved variables, every name above still there (MannersPrompt,
+     * macrotext, MannersOptions, ModuleWelcomeOpen / DismissModuleWelcome, moduleWelcome1125 untouched), no new CVar or binding writes;
+     * the cure-in-a-fight person row's line and placement, the thank / companion emote echo counts, an options-window switch fix, and
+     * a battleground debug line (the game hides the team's buffs there), nothing PadMap reads.
      */
     val MANNERS = Addon(
         id = "manners", title = "Manners", what = "On Smart Y: buffs other players back, and those missing your buff",
-        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.15.23",
-        core = Pkg("v1.15.23", "Manners-v1.15.23.zip", 20_660_323L, "e8da01678a9ee36cb669ecec90af3e2c2facaefdf537a99a803f40f683190887",
+        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.15.25",
+        core = Pkg("v1.15.25", "Manners-v1.15.25.zip", 20_661_874L, "212bc5e01c5baa97f912b3a338b33bcdf034535d83caba4c4cab42ab4b3470a5",
             listOf("Manners", "Manners_Achievements", "Manners_Combat", "Manners_MyBuffs", "Manners_Pets", "Manners_Services"),
             follow = follow("v", "Manners-v")),
         space = Regex("""Manners(_\w+)?"""), scan = listOf("Manners"), needs = quoted("MannersPrompt", "macrotext"))

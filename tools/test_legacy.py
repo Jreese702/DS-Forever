@@ -284,7 +284,7 @@ def part_a():
         chk("A1. Lua 5.1 compiles " + os.path.basename(F[k]), e is None, e or "")
     chk("A2. versions: Talents t9 + Legacy l2, TalentsCtl c6 + Legacy c6, Book b104",
         'local TV = "t9"' in SRC["talents"] and 'local LV = "l2"' in SRC["talents"] and 'local CV = "c6"' in SRC["talentsctl"]
-        and 'local LCV = "c6"' in SRC["talentsctl"] and 'local BV = "b104"' in SRC["book"] and "b104 THE LEGACY PAGE" in SRC["book"])
+        and 'local LCV = "c6"' in SRC["talentsctl"] and 'local BV = "b105"' in SRC["book"] and "b104 THE LEGACY PAGE" in SRC["book"])
     chk("A3. the old PET_TREES probe is gone (they are the Legacy trees)", "local PET_TREES" not in SRC["talents"]
         and "petCfg" not in SRC["talents"])
     chk("A4. the user's words quoted in the new blocks", "We need to develope the collection and legacy talent pages" in SRC["talents"]
