@@ -199,7 +199,10 @@ class DisenchantShotsTest {
         assertEquals("the loot's two cards", 2, g2.cards)
         assertTrue("the loot is the focus: no item tooltip over it", g2.tip.isEmpty)
         assertTrue("the grid still the room's under the pop-up (live: A / B in its foot)", g2.live)
-        assertEquals("A: Loot + the spell", "Loot + Disenchant", g2.aLabel)
+        // bags-de4 (the user, 2026-12-07: "have the loot button seperate from the disenchanted button. Just gray it out when the loot
+        // window pops up"): the foot's button is the spell alone, greyed; the pop-up's own Loot All takes the loot
+        assertEquals("A: the spell alone", "Disenchant", g2.aLabel)
+        assertFalse("A: greyed while the loot shows", g2.aOn)
         // the grid shows round the pop-up (drawn, dimmed): the pixels left of the pop-up are not plain black
         val pic = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         lay(v2, W, H); Canvas(pic).also { it.drawColor(Color.BLACK); v2.draw(it) }
@@ -237,8 +240,8 @@ class DisenchantShotsTest {
 
     @Test fun aLootWindowOpenWhileAPressWaitsAndTheCast() {
         art(); Tr.init(app)
-        // A pressed on our loot: the loot being taken, this press's disenchant next (nxt)
-        shot("de3_full_taking.png", doc(2, JSONObject().put("loot", true).put("nxt", true).put("lw", lw(taking = true))))
+        // A pressed on our loot: the loot being taken (bags-de4: nothing queued behind it), Disenchant greyed
+        assertFalse(shot("de4_full_taking.png", doc(2, JSONObject().put("loot", true).put("lw", lw(taking = true)))).deGeom.aOn)
         // the cast after it: Home's own bar in the grid's foot (left half), the loot panel empty again on the right with what came
         val cv = castView(JSONObject().put("k", "c").put("s", G - 1.2).put("e", G + 1.8).put("nm", "Disenchant"))
         val v = shot("de3_full_casting.png", doc(2, JSONObject().put("busy", true).put("stop", true)
@@ -274,19 +277,21 @@ class DisenchantShotsTest {
         assertFalse("the Bags grid: the rooms' bar has the cast as ever", shot("de3_grid_nocast.png", grid).drawsOwnCastBar())
     }
 
-    // the user's rulings, 2026-12-06: "A label: show "Loot + Disenchant" while loot is open" (es / fr too)
-    @Test fun theAButtonSaysLootPlusTheSpellWhileOurLootShows() {
+    // bags-de4 (the user, 2026-12-07, replacing 12-06's "Loot + Disenchant": "I think you should have the loot button seperate from the
+    // disenchanted button. Just gray it out when the loot window pops up."): the label is the spell alone; any loot open greys it
+    @Test fun theDisenchantButtonGreysWhileLootShows() {
         art(); Tr.init(app); Tr.setChoice(app, "en")
-        assertEquals("no loot: A is the spell", "Disenchant", shot("de3_label_rest.png", doc(1, JSONObject())).deGeom.aLabel)
-        val v = shot("de3_label_loot.png", doc(1, JSONObject().put("loot", true).put("lw", lw())))
-        assertEquals("our loot shows: A takes it, then the spell", "Loot + Disenchant", v.deGeom.aLabel)
-        for ((l, want) in listOf("fr" to "Butin + Disenchant", "es" to "Botín + Disenchant")) {
-            val f = listOf(File("../companion/app/src/main/assets/companion/i18n/$l.json"), File("companion/app/src/main/assets/companion/i18n/$l.json")).first { it.canRead() }
-            Tr.load(l, f.readText())
-            assertEquals("$l: the words translated, the spell's own name kept", want, Tr.t("Loot + Disenchant", l))
-        }
-        Tr.setChoice(app, "fr")
-        try { shot("de3_label_loot_fr.png", doc(1, JSONObject().put("loot", true).put("lw", lw()))) } finally { Tr.setChoice(app, "auto") }
+        val rest = shot("de4_label_rest.png", doc(1, JSONObject())).deGeom
+        assertEquals("no loot: A is the spell", "Disenchant", rest.aLabel)
+        assertTrue("no loot: A lit", rest.aOn)
+        val ours = shot("de4_label_loot.png", doc(1, JSONObject().put("loot", true).put("lw", lw()))).deGeom
+        assertEquals("our loot shows: still the spell alone", "Disenchant", ours.aLabel)
+        assertFalse("our loot shows: A greyed", ours.aOn)
+        assertEquals("one loot window, ours", 2, ours.cards)
+        val other = shot("de4_label_popup.png", doc(1, JSONObject().put("loot", true))).deGeom
+        assertFalse("a loot window the pop-up has (no lw): A greyed", other.aOn)
+        assertEquals("... and no second window of ours", 0, other.cards)
+        assertTrue(other.loot.isEmpty)
     }
 
     // the user's ruling, 2026-12-06: "Full bags: fix the flash now. The grid stays put behind the Make Space pop-up, with no swap to the

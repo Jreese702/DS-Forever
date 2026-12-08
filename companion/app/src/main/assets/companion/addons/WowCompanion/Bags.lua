@@ -2814,6 +2814,16 @@ end
 --     the worn piece(s) beside the tooltip; the D-pad's up / down then scroll them (bulk.xs) and the cursor stays; X let go = back to
 --     the short tooltip. Every other mode keeps X on its RELEASE, as ever (a press there only marks it). X casts nothing in the grid.
 --   No read, call or tap of the game's added: the compare is drawn from what the room already has (the tooltip's cmp, the worn rows).
+-- bags-de4 (feat/disenchant-rework; the user, 2026-12-07, on test 1609: "The disenchanted is buggy and has 2 loot windows pop up and a
+-- second item thats like unknown pop up when looting. I think you should have the loot button seperate from the disenchanted button.
+-- Just gray it out when the loot window pops up."):
+--   LOOT AND DISENCHANT APART: A on OUR loot window takes it all and nothing else (no disenchant queued behind it: DE.queue is never set
+--     by a press any more); the foot's Disenchant button is greyed while ANY loot window is open (the app), and the next disenchant is
+--     the next press after the window has closed. Hold A still takes our loot as it comes (no cast).
+--   ONE LOOT WINDOW: a window handed to the ordinary pop-up (DE.popped: B, bags full, "Inventory is full", a slot that stays) is no longer
+--     drawn by the grid as well (DE.lootDoc nil) - that was the second window.
+--   NO TAKEN SLOTS: a slot the game says holds nothing any more (LootSlotHasItem false: taken, the client still handing back its old
+--     icon) is left out of our window - that was the "unknown" item.
 local DE = { SPELL = 13262, MAX = 100, ASK_Q = 3, REFUSE_S = 1.2, DONE_S = 3, GOT_S = 6, RESUME_S = 30, STOP_WAIT = 1.0, PEND_S = 1.0,
              TAP_COL = 9, PROF_COL = 10, refused = {}, doneN = 0, failN = 0, gotN = 0, tries = 0,
              COLS = 10, QUEUE_S = 3, LOOT_STEP = 0.15, LOOT_MAX = 20, LOOT_CHECK_S = 0.5, popN = 0,
@@ -3102,8 +3112,9 @@ function DE.press(key)
     local at
     if ctl.bkey then for n, e in ipairs(list) do if DE.key(e) == ctl.bkey then at = n; break end end end
     if not at then ctl.bkey = nil; report("de-moved"); return end   -- the item the cursor showed is gone: nothing used, drawn again
-    -- bags-de2: OUR loot window open: this press takes it all, then (the window closed) casts its ONE disenchant on the cursor's item
-    if DE.lootOpen and DE.lootMine then DE.takeAll(true); return end
+    -- bags-de4 (the user: "have the loot button seperate from the disenchanted button"): OUR loot window open = this press takes it
+    -- all and nothing more; the next disenchant is the next press once the window has closed (the app greys Disenchant meanwhile)
+    if DE.lootOpen and DE.lootMine and not DE.popped then DE.takeAll(false); return end
     local e = list[at]
     if e.lk then DE.refuse(e, "locked"); return end
     if DE.casting() or DE.pending() then DE.refuse(e, "busy"); return end
@@ -3150,6 +3161,7 @@ function DE.slots()
     for i = 1, math.min(n, DE.LOOT_MAX) do
         local ok, tex, name, qty, _, q, locked = CALL(function() return GetLootSlotInfo(i) end)
         local icon = ok and SN(function() return tex end) or nil
+        if icon and S(function() return LootSlotHasItem(i) end) == false then icon = nil end     -- bags-de4: taken, its old icon left
         if icon then
             out[#out + 1] = { s = i, i = icon, n = KIT.txt(S(function() return name end)), c = SN(function() return qty end) or 1,
                               q = SN(function() return q end), lk = (ok and S(function() return locked end) == true) or nil }
@@ -3159,7 +3171,7 @@ function DE.slots()
 end
 -- the document's word on OUR loot window (nil = none open): its slots, whether the grid keeps the pad through it (own), a take running
 function DE.lootDoc()
-    if not (DE.lootOpen and DE.lootMine) then return nil end
+    if not (DE.lootOpen and DE.lootMine) or DE.popped then return nil end      -- bags-de4: handed to the pop-up = drawn there only
     return { items = DE.slots(), own = DE.owned or nil, taking = DE.taking and true or nil }
 end
 -- TAKE IT ALL (A on our loot, or A held when it opened): the first slot inside the press, the rest LOOT_STEP apart (Interact's Loot All

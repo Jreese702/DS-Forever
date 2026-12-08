@@ -1396,14 +1396,15 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             val aR = RectF(bR.left - 24f - 380f, bt, bR.left - 24f, bt + 111f)
             val barR = RectF(inner.left + 16f, bt + 111f / 2f - 15f, aR.left - 28f, bt + 111f / 2f + 15f)
             val curE = if (sel >= 0) list.optJSONObject(sel) else null
-            // bags-de2: A on OUR loot = take it all, then this press's disenchant (Bags.lua DE.takeAll): A live while our loot shows
-            val aOk = curE != null && !fight && (ourLoot || (!busy && !loot && !curE.optBoolean("lk")))
-            // the user's ruling, 2026-12-06: "show "Loot + Disenchant" while loot is open" (the spell's name is the game's: kept)
-            val aLabel = if (ourLoot) Tr.t("Loot + $spell") else spell
-            deGeom.aLabel = aLabel
+            // bags-de4 (the user, 2026-12-07: "I think you should have the loot button seperate from the disenchanted button. Just gray it
+            // out when the loot window pops up."): the foot's button is the spell alone, greyed while ANY loot window is open; the loot
+            // window's own Loot All (A, or a finger on it) takes the loot (Bags.lua DE.takeAll, no disenchant behind it)
+            val aOk = curE != null && !fight && !busy && !loot && !ourLoot && !curE.optBoolean("lk")
+            val aLabel = spell
+            deGeom.aLabel = aLabel; deGeom.aOn = aOk
             spellButton(c, aR, aLabel, "rev_a", when {
                 !aOk -> UiKit.Button.DISABLED
-                !still && (pressedIn(listOf(aR)) == 0 || isDown("PAD1") || b.optBoolean("nxt")) -> UiKit.Button.DOWN
+                !still && (pressedIn(listOf(aR)) == 0 || isDown("PAD1")) -> UiKit.Button.DOWN
                 else -> UiKit.Button.UP })
             // B = Stop only while OUR cast runs (Bags.lua DE.ourCast: never another spell's cast, never in a fight), else Close
             UiKit.button(c, bR, if (b.optBoolean("stop")) "Stop" else "Close", UiKit.backGlyph(),
@@ -1859,7 +1860,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
      *  finger's press counts (false while it waits behind the loot pop-up, full bags) */
     /** bags-de3: [cmp] = the worn pieces drawn beside the tooltip while X is held (empty = none); [comparable] = the "X Compare" plate's
      *  item; [held] = X held on it */
-    class DeGeom { val win = RectF(); val loot = RectF(); val cur = RectF(); val tip = RectF(); var cards = 0; var aLabel = ""; var live = false
+    class DeGeom { val win = RectF(); val loot = RectF(); val cur = RectF(); val tip = RectF(); var cards = 0; var aLabel = ""; var aOn = false; var live = false
                    val cmp = RectF(); var comparable = false; var held = false }
     val deGeom: DeGeom get() = ctlLayer.deGeom
     /**

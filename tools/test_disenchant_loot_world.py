@@ -8,7 +8,7 @@ test_bags_lootpad.py drives it:
   - OUR disenchant's loot window (not auto loot) opens: the grid KEEPS the pad (Interact v22 "own"): no holder change, no loot pop-up in the
     interact document (nothing flips on the bottom screen), the bags document lists the window's slots (bulk.lw);
   - A still held when it opened: every slot taken (LootSlot, Interact's Loot All pace), no second disenchant however long A is held;
-  - A pressed on our open loot: the loot taken, then THIS press's ONE disenchant once the window has closed;
+  - A pressed on our open loot: the loot taken and nothing more (bags-de4: loot and Disenchant apart); the next press disenchants;
   - bags full: the window goes to the ordinary pop-up (capture.lootPop -> holder npc, the pop-up in the document) and the grid takes the
     pad back when it closes (no Home); the room left with our loot open: Interact's watchdog hands the window to the pop-up itself;
   - no lockdown breach, no spied call, no handle / snippet / Lua error.
@@ -190,11 +190,14 @@ W.eval('hwPad')('PAD1', True)
 W.execute('advance(0.05)')
 check(W.eval('USES') == 1 and loots(W) == [1], "A's press on our loot: the first slot at once, no disenchant yet", (W.eval('USES'), loots(W)))
 W.execute('advance(0.6)')
-check(loots(W) == [1, 2] and W.eval('USES') == 2 and holder(W) == 'bags',
-      "the window closed: THIS press's ONE disenchant (the 2nd request), the grid holding", (loots(W), W.eval('USES'), holder(W)))
+check(loots(W) == [1, 2] and W.eval('USES') == 1 and holder(W) == 'bags',
+      "[de4] the window closed: the loot taken, NO disenchant behind it, the grid holding", (loots(W), W.eval('USES'), holder(W)))
 W.eval('hwPad')('PAD1', False)
 W.execute('advance(3)')
-check(W.eval('USES') == 2, "nothing more", W.eval('USES'))
+check(W.eval('USES') == 1, "[de4] nothing more", W.eval('USES'))
+W.eval('hwPad')('PAD1', True); W.execute('advance(0.1)'); W.eval('hwPad')('PAD1', False); W.execute('advance(0.3)')
+check(W.eval('USES') == 2 and ctl(W).get('note') == 'de-go', "[de4] the NEXT press: its one disenchant", (W.eval('USES'), ctl(W)))
+W.execute('advance(1.4)')
 
 # 3) bags full: the ordinary pop-up, then the grid takes the pad back
 W.execute('ACTIONS = {}; FULL = true; DECAST(); LOOTOPEN(); advance(0.5)')
