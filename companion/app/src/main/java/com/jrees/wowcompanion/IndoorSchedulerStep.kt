@@ -197,6 +197,8 @@ object IndoorSchedulerStep : ArtHarvest.Step {
     // ------------------------------------------------------------------ feeds
 
     @Volatile private var live: IndoorBakeQueue.Position? = null
+    /** feat/dungeon-atlas: the dungeon map whose page the Map room's atlas shows (the app's DungeonPlans.want; null = none): built first */
+    @Volatile var atlasFocus: Int? = null
     /** the add-on's last word on a fight / loading / setup screen (the bake no longer runs beside the game: kept for the feed's shape) */
     @Volatile internal var gameBusy = false
         private set
@@ -661,6 +663,7 @@ object IndoorSchedulerStep : ArtHarvest.Step {
         else thermalStatus >= PowerManager.THERMAL_STATUS_MODERATE || headroom >= 0.9f
 
     private class AndroidSignals(private val ctx: Context) : IndoorScheduler.Signals {
+        override fun focusMap(): Int? = atlasFocus
         private val power = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
         private val saved = File(File(ArtHarvest.root(ctx), "interiors_sched"), "position.json")
         private var savedAt = 0L

@@ -25,6 +25,7 @@ object DocMemory {
         "dialogs", "pvp", "hub", "lay", "character", "social", "gf", "spells", "prof", "profrec", "calendar", "macros", "talents",
         "talentsel", "padmap", "castbar", "dmeter",
         "wingsplan",                                                  // feat/app-wings: the add-on's solved spots for the top Wings (the last one wins)
+        "dungeon", "qdbdq",                                           // feat/dungeon-atlas: where the player is + the run's kills; QuestieDB's dungeon quests
     )
 
     /** answers, presses, events and current-only words: never kept (a replayed one does nothing, or acts only while current) */
@@ -44,6 +45,7 @@ object DocMemory {
         "castev",                                                     // ActionBar cb18: a cast event (the host flashes it only while current)
         "padaim",                                                     // TapPad pad28: the game aims a placement (current only; TapAim)
         "gwin",                                                       // Radial r31: the pause wheel's game windows (current only; resent on change)
+        "wcprobe",                                                    // the test builds' probes' log lines (LT / RT, the Encounter Journal): never replayed
     )
 
     fun keeps(type: String): Boolean = type in KEEP

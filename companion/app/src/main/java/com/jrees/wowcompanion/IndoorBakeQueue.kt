@@ -11,7 +11,7 @@ internal class IndoorBakeQueue(
     private val skip: Set<String> = emptySet(),
     /**
      * the dungeons and raids (signatures; the user's pick, 2026-11-23: "Build last, leave out of count"): built after every other
-     * building, near-me-first or not
+     * building, near-me-first or not - but the one in [next]'s focus first (2026-12-07)
      */
     private val last: Set<String> = emptySet(),
     /** 1525: asked before each building's check below (the scheduler's yield point: every receipt is hashed, seconds on a Thor) */
@@ -46,15 +46,19 @@ internal class IndoorBakeQueue(
      * Nearest first. Footprints nest (a tavern inside its district WMO), so among buildings the player is equally near -
      * typically inside several - the smallest footprint wins: that is the building they are in (MapView's placeHere rule).
      */
-    fun next(position: Position?): IndoorBakeStore.Work? {
+    fun next(position: Position?, focus: Set<Int> = emptySet()): IndoorBakeStore.Work? {
         val open = catalogue.asSequence().filter { it.signature !in finished && it.signature !in attempted && it.signature !in skip }
+        // feat/dungeon-atlas (the user's pick, 2026-12-07: "current dungeon first"): the dungeon the player is in, or the one the Map
+        // room's atlas shows ([focus]: their maps), jumps the queue, ahead of the world too; the other dungeons and raids stay last
+        fun tier(w: IndoorBakeStore.Work) = if (w.signature !in last) 1 else if (focus.isNotEmpty() && w.locations.any { it.continent in focus }) 0 else 2
         // NO POSITION EVER (a fresh install's first session: character select / launcher; T3 run 2 baked the big dungeons first,
         // ~6.7 of the first 10.5 min, by key order): open-world buildings before instance-only maps, the smallest footprint first
         // (inns, houses, shops before keeps and cathedrals), the key last. With a position: nearest-first as before
-        // 2026-11-23: the dungeons and raids ([last]) after everything else in both orders: a position never pulls one ahead
-        if (position == null) return open.minWithOrNull(compareBy<IndoorBakeStore.Work> { if (it.signature in last) 1 else 0 }
+        // 2026-11-23: the dungeons and raids ([last]) after everything else in both orders: a position alone never pulls one ahead; only
+        // the focus ([tier] 0: the player is IN it, or the atlas shows it) does
+        if (position == null) return open.minWithOrNull(compareBy<IndoorBakeStore.Work> { tier(it) }
             .thenBy { if (openWorld(it)) 0 else 1 }.thenBy { smallest(it) }.thenBy { it.key })
-        return open.minWithOrNull(compareBy<IndoorBakeStore.Work> { if (it.signature in last) 1 else 0 }
+        return open.minWithOrNull(compareBy<IndoorBakeStore.Work> { tier(it) }
             .thenBy { distance(it, position) }.thenBy { area(it, position) }.thenBy { it.key })
     }
 
@@ -77,8 +81,9 @@ internal class IndoorBakeQueue(
     }
 
     /** [publish] = false leaves the publication to the caller (the scheduler batches it: every publish rehashes the catalogue) */
-    fun runOne(position: Position?, publish: Boolean = true, produce: (IndoorBakeStore.Work, File) -> Unit): IndoorBakeStore.Work? {
-        val work = next(position) ?: return null
+    fun runOne(position: Position?, publish: Boolean = true, focus: Set<Int> = emptySet(),
+               produce: (IndoorBakeStore.Work, File) -> Unit): IndoorBakeStore.Work? {
+        val work = next(position, focus) ?: return null
         attempted.add(work.signature)
         store.bake(work) { produce(work, it) }
         // Even a failed publication leaves its completed building available for the next run.

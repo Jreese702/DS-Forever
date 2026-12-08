@@ -57,6 +57,19 @@ class WorldMapRoomView(context: Context) : View(context) {
 
     // ---------------------------------------------------------------- the art set on the device
     private val io = Executors.newSingleThreadExecutor()
+
+    // ---------------------------------------------------------------- feat/dungeon-atlas: THE DUNGEONS MODE (DungeonAtlasPane)
+    /** the dungeon plans (our baked interiors of the shown dungeon's map), released when the mode or the room closes */
+    val dungeonPlans = DungeonPlans {
+        val build = runCatching { GameFiles.activeBuild(GameFiles.gameRoot(context))?.second }.getOrNull()
+        if (build == null) null else DungeonPlans.of(IndoorAssets.snapshot(ArtHarvest.rootDir, build))
+    }.also { it.onReady = { if (isShown) invalidate() }; it.onFocus = { m -> IndoorSchedulerStep.atlasFocus = m } }
+    val dungeons = DungeonAtlasPane(dungeonPlans,
+        legend = { c, ps, cx, cy -> drawLegend(c, ps.map { Prompt(it.first, it.second) }, cx, cy) }, glyph = { glyph(it) })
+        .also { p -> p.onOpened = { if (isShown) EjProbe.onAtlasOpened()?.let { cells -> onPadCells?.invoke(cells) } } }
+    /** Book's padtab cells the room sends (the test builds' Encounter Journal probe): CompanionHost's padTabTap */
+    var onPadCells: ((List<Pair<String, Int>>) -> Unit)? = null
+    private val dungeonsR = RectF()
     private val bmps = object : LruCache<String, Bitmap>(72 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
@@ -128,6 +141,9 @@ class WorldMapRoomView(context: Context) : View(context) {
             } catch (t: Throwable) { NO_ART_NOTE }
             post { artNote = note; artReady = note == null; if (canvas == 0) jumpTo(startMap()); invalidate() }
             restoreKept()          // the last exploration / highlight boxes / zones' quests, until the game sends new ones
+            val atlas = runCatching { context.assets.open("dungeons/dungeons.json").use { DungeonAtlas.parse(it.readBytes().toString(Charsets.UTF_8)) } }
+                .getOrDefault(DungeonAtlas.EMPTY)
+            post { dungeons.atlas = atlas; if (isShown) invalidate() }
         }
     }
 
@@ -962,7 +978,7 @@ class WorldMapRoomView(context: Context) : View(context) {
     }
     /** read back what was kept (on the art loader's thread); applied on the UI thread unless a live document came first */
     private fun restoreKept() {
-        for (type in listOf("mapexpl", "maphl", "mapquests")) {
+        for (type in listOf("mapexpl", "maphl", "mapquests", "dungeon", "qdbdq")) {
             val d = readKept(type) ?: continue
             post {
                 if (type in liveDocs) return@post
@@ -971,6 +987,8 @@ class WorldMapRoomView(context: Context) : View(context) {
                     "mapexpl" -> { val k = keptExpl ?: d.also { keptExpl = it }; model.onMapExpl(k) }
                     "maphl" -> { model.onMapHl(d); nearFor = -1 }
                     "mapquests" -> applyMapQuests(d)
+                    "dungeon" -> dungeons.restore(DungeonAtlas.Run.of(d))
+                    "qdbdq" -> dungeons.quests = DungeonAtlas.Quests.of(d)
                 }
                 if (isShown) invalidate()
             }
@@ -1029,6 +1047,25 @@ class WorldMapRoomView(context: Context) : View(context) {
     /** the map's options to the add-on (Map.lua mp3: Sparkles; the pin lane's op digit 2, then the bits); Home's map keeps them */
     fun sendProbeOptions(bits: Int): Boolean = TapBridge.tapsSpaced(context, padDoc, MapRoomPad.optCells(bits), MapRoomPad.GAP_MS)
     fun onQdbNodes(d: JSONObject) { QdbPins.nodes(d)?.let { qdbNodes = it; if (isShown) invalidate() } }
+    /** Map.lua's "dungeon" (dg1): where the player is and this run's kills; into a dungeon the room's Dungeons mode opens on it */
+    fun onDungeon(d: JSONObject, live: Boolean = true) {
+        keep("dungeon", d)
+        val was = dungeons.on
+        val before = dungeons.run
+        val run = DungeonAtlas.Run.of(d)
+        val wasIn = DungeonAtlas.here(dungeons.atlas, before)
+        val into = DungeonAtlas.opensOn(dungeons.atlas, before, run)
+        dungeons.onRun(run, isShown)
+        // the host's room switch (DungeonAutoRoom): a live document's edges only (a replay never moves rooms)
+        if (live && into != null) onDungeonEdge?.invoke(true)
+        else if (live && wasIn != null && DungeonAtlas.here(dungeons.atlas, run) == null) onDungeonEdge?.invoke(false)
+        if (was != dungeons.on) syncB()
+        if (isShown) invalidate()
+    }
+    /** a live "dungeon" document's edge: true = into a dungeon of the atlas (or on to another), false = out of one (DungeonAutoRoom) */
+    var onDungeonEdge: ((entered: Boolean) -> Unit)? = null
+    /** Quests' "qdbdq" (q77): QuestieDB's quests of every dungeon area */
+    fun onDungeonQuests(d: JSONObject) { keep("qdbdq", d); dungeons.quests = DungeonAtlas.Quests.of(d); if (isShown) invalidate() }
 
     var onFocusQuest: ((Int) -> Unit)? = null
     var onUnfocusQuest: ((Int) -> Unit)? = null
@@ -1538,7 +1575,7 @@ class WorldMapRoomView(context: Context) : View(context) {
     }
     private fun openOptions(id: Int) { if (logEntry(id) != null) { optQuest = id; optSel = 0 } }
     /** a menu or a question is up: the stick and the map's keys wait */
-    private fun modal() = menuOpen || crumbMenu != null || optQuest != 0 || confirmId != 0 || psOpen || skipOpen
+    private fun modal() = menuOpen || crumbMenu != null || optQuest != 0 || confirmId != 0 || psOpen || skipOpen || dungeons.on
 
     private fun runOpt(o: MapRoomKeys.Opt) {
         val id = optQuest
@@ -1648,6 +1685,8 @@ class WorldMapRoomView(context: Context) : View(context) {
         cursorShownAt = System.currentTimeMillis()      // the game's cursor fades in as the map opens (its IntroAnim)
         refreshTop()
         lastPadN = -1; lastMapN = -1; bSaid = "home"; openTapped = false; openPending = false
+        // feat/dungeon-atlas: inside a dungeon of the atlas the room opens on its page (the user's pick); the mode kept otherwise
+        DungeonAtlas.here(dungeons.atlas, dungeons.run)?.let { dungeons.openOn(it, auto = true) } ?: run { if (dungeons.on) dungeons.open(dungeons.auto) }
         invalidate()
     }
 
@@ -1672,6 +1711,7 @@ class WorldMapRoomView(context: Context) : View(context) {
         roomOn = false; letGoClock.removeCallbacks(letGoLater); letGoClock.postDelayed(letGoLater, letGoAfter)
         claim.hidden()
         closePsMenu(); stepChoice.close()                    // pm1: the add-on told the Polestar menu is closed
+        dungeonPlans.release()                               // feat/dungeon-atlas: the shown dungeon's plans (read again on the way back)
         holdAsk.hidden(); removeCallbacks(holdTick); removeCallbacks(roundEnd)     // the let-go itself is the hand-over's (touchedOut)
         stopStick()
     }
@@ -1805,6 +1845,7 @@ class WorldMapRoomView(context: Context) : View(context) {
 
     override fun onDraw(c: Canvas) {
         layout()
+        if (dungeons.on) { dungeons.draw(c, width.toFloat(), height.toFloat(), TOP, BOTTOM); return }
         c.drawColor(if (Theme.classic) Color.rgb(16, 12, 9) else Theme.field)   // a theme's field (2026-11-12)
         if (!artReady || model.maps.isEmpty()) {
             val p = UiKit.bodyPaint(30f, Theme.text).apply { textAlign = Paint.Align.CENTER }
@@ -2326,6 +2367,12 @@ class WorldMapRoomView(context: Context) : View(context) {
         // Select / View opens Show: (the game's own filter button; Start until the user's 2026-10-09 ruling made Start the pause wheel
         // in every room): its glyph just LEFT of the funnel, where the game's gamepad mode draws its own
         UiKit.pad(c, Glyphs.select(), funnelR.left - GLYPH_PX / 2f - 6f, funnelR.centerY(), GLYPH_PX)
+        // feat/dungeon-atlas: the Dungeons mode's button (D-pad down), left of the Select glyph
+        val dp = UiKit.bodyPaint(24f, Theme.btnLabel)
+        val dw = dp.measureText(Tr.t(DungeonAtlasPane.DUNGEONS)) + GLYPH_PX + 48f
+        val dr = funnelR.left - GLYPH_PX - 18f
+        dungeonsR.set(dr - dw, funnelR.top + 6f, dr, funnelR.bottom - 6f)
+        UiKit.button(c, dungeonsR, DungeonAtlasPane.DUNGEONS, glyph("down"))
         // (the quest panel's toggle is gone: the user after b104, "remove the Y to open quest bar and keep it open")
     }
 
@@ -3098,6 +3145,8 @@ class WorldMapRoomView(context: Context) : View(context) {
 
     /** one press; true = B with nothing left to close or step back from (the room leaves) */
     private fun key(k: String): Boolean {
+        // feat/dungeon-atlas: the Dungeons mode takes every press while it shows; B on its list is the map again (not Home)
+        if (dungeons.on) { if (dungeons.key(k)) syncB(); return false }
         // pm1: the Polestar menu, then the skip choice, take every press while they show
         if (psOpen) { psKey(k); return false }
         if (skipOpen) { stepChoice.key(k); return false }
@@ -3182,12 +3231,20 @@ class WorldMapRoomView(context: Context) : View(context) {
             MapRoomKeys.Do.ClearPin -> pinClear()
             MapRoomKeys.Do.PinFocus -> pinToggle()
             MapRoomKeys.Do.PinClear -> pinClear()
+            MapRoomKeys.Do.Dungeons -> openDungeons()
             MapRoomKeys.Do.None -> {}
         }
         return false
     }
 
     private fun moveQuest(d: Int) = moveList(d)
+
+    /** D-pad down / the Dungeons button: the mode, on the player's dungeon when inside one, else its list */
+    private fun openDungeons() {
+        val h = DungeonAtlas.here(dungeons.atlas, dungeons.run)
+        if (h != null) dungeons.openOn(h, auto = false) else { dungeons.nav.view = DungeonAtlas.View.LIST; dungeons.open() }
+        syncB()
+    }
 
     /** A on a quest's disc (the user, 2026-11-17: "when clicking on one, it does not open to the quest in the left menu"): its group opens
      *  and the list's selection goes onto its row, brought into view; the cursor stays on the map (no follow: the map holds still) */
@@ -3293,6 +3350,7 @@ class WorldMapRoomView(context: Context) : View(context) {
         if (e.action != MotionEvent.ACTION_UP) return true
         if (psOpen && psDragging) { psDragging = false; return true }
         val x = e.x; val y = e.y
+        if (dungeons.on) { dungeons.touch(x, y); if (!dungeons.on) syncB(); invalidate(); return true }
         val long = e.eventTime - downAt >= LONG_PRESS_MS
         // pm1: the Polestar menu: a button presses its key, a row selects it, the header goes back to the map
         if (psOpen) {
@@ -3334,6 +3392,7 @@ class WorldMapRoomView(context: Context) : View(context) {
             syncB(); invalidate(); return true
         }
         if (funnelR.contains(x, y)) { menuOpen = true; menuSel = 0; syncB(); invalidate(); return true }
+        if (dungeonsR.contains(x, y) && !modal()) { openDungeons(); invalidate(); return true }
         checkHits.firstOrNull { it.first.contains(x, y) }?.let { (_, id) -> toggleTrack(id); invalidate(); return true }
         rowHits.firstOrNull { it.first.contains(x, y) }?.let { (_, i) ->
             when (val r = listRows().getOrNull(i)) {
