@@ -280,6 +280,56 @@ class PolestarTabShotsTest {
         shot(o, "18_outlevelled_notice")
     }
 
+    /**
+     * D7, THE GUIDE BAR (the user, 2026-12-08: "I hate that I have to scroll to the top to view other guieds"; their picks "Guide bar on
+     * top", "Left, then Left/Right"): the bar stays drawn above the steps however far down the list is; Left jumps to it, Right flips to
+     * the next open guide (the cursor stays on the bar when it arrives), Down goes back; a fight greys the flip and Change guide
+     */
+    @Test fun theGuideBar() {
+        art()
+        val v = room()
+        toPolestar(v)
+        repeat(10) { key(v, "PADDDOWN") }
+        assertEquals("s:14", cur(v).sel)
+        shot(v, "20_bar_steps_scrolled")
+        key(v, "PADDLEFT")
+        assertEquals("Left: the bar at once", "guide", cur(v).sel)
+        assertEquals(1, tab(v))
+        shot(v, "21_bar_selected")
+        key(v, "PADDRIGHT")
+        assertTrue("Right: a flip to open guide 2", cur(v).flipping)
+        // the flipped-to guide arrives (the add-on's Continue): the cursor stays on the bar
+        v.onPolestarDoc(guide(s = 2, l = 2, st = "dluuuuuu") {
+            it.put("gs", 77).put("t", "Fishing").put("z", JSONObject.NULL).put("zm", 0).put("lo", 5).put("hi", 60).put("n", 8).put("dn", 1).put("tt", 8)
+            it.put("ta", 2)
+        })
+        v.onPolestarDoc(JSONObject().put("type", "pgsteps").put("gs", 77).put("n", 8).put("o", 1)
+            .put("t", JSONArray(listOf("Buy a Fishing Pole", "Learn Fishing", "Fish in Elwynn Lake", "Catch 10 fish", "Cook them",
+                "Fishing in Westfall", "Raw Longjaw Mud Snapper", "Train Journeyman"))))
+        frames(v)
+        assertEquals("the flip keeps the cursor on the bar", "guide", cur(v).sel)
+        shot(v, "22_bar_flipped_to_second_guide")
+        key(v, "PADDDOWN")
+        assertEquals("Down: the new guide's shown step", "s:2", cur(v).sel)
+        // A touch on the bar's Change guide opens the picker
+        v.psMenu.touchRow("bar:change")
+        assertEquals(PolestarTab.View.PICKER, cur(v).view)
+        // a fight: the bar's flip and Change guide are grey, a flip is refused
+        val f = room(fight = true)
+        toPolestar(f)
+        key(f, "PADDLEFT")
+        assertEquals("guide", cur(f).sel)
+        key(f, "PADDRIGHT")
+        assertTrue("refused in a fight (D3): nothing flipped", !cur(f).flipping)
+        shot(f, "23_bar_fight_grey")
+        // no guide: the bar says so, Change guide on it
+        val n = room(JSONObject().put("type", "pguide").put("v", "pg1").put("have", true).put("none", true).put("tb", true))
+        toPolestar(n)
+        key(n, "PADDLEFT")
+        assertEquals("guide", cur(n).sel)
+        shot(n, "24_bar_no_guide")
+    }
+
     @Test fun noTabWithoutPolestar() {
         art()
         Settings.init(app)
