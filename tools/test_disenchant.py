@@ -574,25 +574,22 @@ L.execute('NEWLOOT()'); ev('LOOT_OPENED', False); L.execute('RUN_TIMERS()')
 check(list(L.eval('LOOTED').values()) == [] and doc().bulk.lw is not None, "[de2] A not held: the loot waits in the right half", list(L.eval('LOOTED').values()))
 s1 = useq()
 press('PAD1', True)
-check(useq() == s1 and doc().note == 'de-lootall-next' and doc().bulk.nxt is True,
-      "[de2] A on our loot: the loot taken first, the disenchant waits for the window to close", (useq() - s1, doc().note))
+check(useq() == s1 and doc().note == 'de-lootall' and doc().bulk.nxt is None,
+      "[de4] A on our loot: the loot taken, NO disenchant queued behind it (loot and Disenchant apart)", (useq() - s1, doc().note))
 L.execute('RUN_TIMERS()')
 check(list(L.eval('LOOTED').values()) == [1, 2], "[de2] ... every slot", list(L.eval('LOOTED').values()))
-check(useq() == s1 + 1 and doc().note == 'de-go' and doc().bulk.nxt is None,
-      "[de2] the window closed: THIS press's one disenchant, on the cursor's item", (useq() - s1, doc().note))
+check(useq() == s1, "[de4] the window closed: still no disenchant from that press", useq() - s1)
 press('PAD1', False)
 ev('LOOT_CLOSED'); L.execute('RUN_TIMERS()')
-check(useq() == s1 + 1, "[de2] another LOOT_CLOSED: nothing more", useq() - s1)
-# a press whose loot closes too late: no cast
-L.execute('NOW = NOW + 5'); cast_ok(); L.execute('NEWLOOT(); SLOW = true; POPPED = {}'); ev('LOOT_OPENED', False)
-s2 = useq()
+check(useq() == s1, "[de4] another LOOT_CLOSED: nothing", useq() - s1)
+L.execute('NOW = NOW + 1')
 press('PAD1', True); press('PAD1', False)
-L.execute('RUN_TIMERS()')
-check(list(L.eval('LOOTED').values()) == [1, 2] and list(L.eval('POPPED').values()) == [] and doc().bulk.nxt is True,
-      "[de2] every slot taken, the window still closing: no pop-up, the press's disenchant waits", (list(L.eval('POPPED').values()), doc().bulk.nxt))
-L.execute('NOW = NOW + 4')
-ev('LOOT_CLOSED'); L.execute('RUN_TIMERS(); SLOW = false')
-check(useq() == s2, "[de2] the window closed after QUEUE_S: the press's disenchant is dropped", useq() - s2)
+check(useq() == s1 + 1 and doc().note == 'de-go', "[de4] the NEXT press, the window gone: its one disenchant", (useq() - s1, doc().note))
+# a slot the game says is empty (taken; the client still hands back its icon) is never listed: no "unknown" item
+L.execute('NOW = NOW + 5'); cast_ok(); L.execute('NEWLOOT(); LootSlotHasItem = function(i) return i ~= 2 end'); ev('LOOT_OPENED', False)
+lw = doc().bulk.lw
+check(lw is not None and len(lw['items']) == 1 and lw['items'][1].n == 'Strange Dust', "[de4] an empty slot left out of our window", lw)
+ev('LOOT_CLOSED'); L.execute('LootSlotHasItem = nil; RUN_TIMERS()')
 # bags full: the ordinary pop-up (Make Space), never stuck dimmed
 L.execute('NOW = NOW + 5'); cast_ok(); L.execute('NEWLOOT(); FULL = true; POPPED = {}')
 check(lp() == 'own', "[de2] (our loot again)", lp())
@@ -602,6 +599,7 @@ press('PAD1', True); press('PAD1', False)
 L.execute('RUN_TIMERS()')
 check(list(L.eval('POPPED').values()) == ['bags'] and doc().note == 'de-pop-full' and useq() == s3,
       "[de2] the bags full (the slots stay): our loot window to the ordinary pop-up (capture.lootPop), no disenchant", (list(L.eval('POPPED').values()), doc().note))
+check(doc().bulk.lw is None, "[de4] handed to the pop-up: the grid no longer draws it too (ONE loot window)", doc().bulk.lw)
 check(lp() is True, "[de2] a window handed to the pop-up is never kept as our own again (lootPass true, not 'own')", lp())
 ev('LOOT_CLOSED'); L.execute('FULL = false')
 # the inventory-full error while taking: at once
