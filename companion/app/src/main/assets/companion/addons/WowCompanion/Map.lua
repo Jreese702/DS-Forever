@@ -4713,10 +4713,10 @@ function WC.grpRead()
     return out, #out
 end
 
--- ---------------------------------------------------------------- THE DUNGEON ATLAS (feat/dungeon-atlas, dg1; the user, 2026-12-07: "build our own
+-- ---------------------------------------------------------------- THE DUNGEON ATLAS (feat/dungeon-atlas, dg1; dg2 the 1613 runtime split; the user, 2026-12-07: "build our own
 -- dungeon atlas ... and then making our own interface for it"; their picks: a Dungeons mode in the Map room that opens on its own
 -- when the player enters a dungeon, the game's own Encounter Journal if it works, else our own table)
--- THE DUNGEON DOCUMENT {"type":"dungeon","v":"dg1"}: where the player is, from plain API values only, sent when it changes:
+-- THE DUNGEON DOCUMENT {"type":"dungeon","v":"dg2"}: where the player is, from plain API values only, sent when it changes:
 --   inst 0 / 1 (IsInInstance), it (its kind: "party", "raid", ...), id (GetInstanceInfo's instance map id), dn (its name), zone / sub
 --   (GetZoneText / GetSubZoneText: the app's own table turns the subzone into the dungeon's floor or wing), k = this run's kills
 --   [{e = encounter id, n = name}] from the game's own events (ENCOUNTER_END with success, BOSS_KILL; one kill however many fire),
@@ -4727,20 +4727,21 @@ end
 -- (the 1613 rework: the Encounter Journal probe the branch had is not carried: its fourth-page code went to the tooltip's stick hold,
 -- Book b107, while the atlas was out)
 WC.dungeonInit = function()
-    local D = { V = "dg1", kills = {}, kn = 0, id = nil, last = nil, seen = {} }
+    local D = { V = "dg2", kills = {}, kn = 0, id = nil, last = nil, seen = {} }
     WC.dungeon = D
-    -- the atlas's dungeon areas (and QuestieDB's ids for them) -> the instance map id: Quests' q77 groups QuestieDB's quests by them
-    -- (tools/test_dungeon_atlas_data.py keeps this equal to companion/app/src/main/assets/dungeons/dungeons.json)
-    D.AREAS = { [2437] = 389, [718] = 43, [1581] = 36, [10029] = 36, [209] = 33, [10014] = 33, [10015] = 33, [10016] = 33,
-                [10017] = 33, [10018] = 33, [10019] = 33, [719] = 48, [10020] = 48, [10021] = 48, [717] = 34, [721] = 90,
-                [133] = 90, [10030] = 90, [10031] = 90, [10032] = 90, [491] = 47, [1717] = 47, [796] = 189, [6109] = 189,
-                [6386] = 189, [10008] = 189, [10009] = 189, [10010] = 189, [722] = 129, [1337] = 70, [1517] = 70, [10033] = 70,
-                [1176] = 209, [978] = 209, [2100] = 349, [10000] = 349, [1417] = 109, [1477] = 109, [17803] = 230, [1584] = 230,
-                [1585] = 230, [17804] = 229, [1583] = 229, [10003] = 229, [10004] = 229, [10005] = 229, [10006] = 229,
-                [10007] = 229, [2557] = 429, [10023] = 429, [10024] = 429, [10025] = 429, [10026] = 429, [10027] = 429,
-                [2057] = 289, [10011] = 289, [10012] = 289, [10013] = 289, [2017] = 329, [15475] = 2784, [15540] = 2784,
-                [15828] = 2807, [16074] = 2875, [16544] = 2959, [16560] = 2959, [16558] = 2959, [16559] = 2959, [16611] = 2999,
-                [16732] = 2998, [16919] = 3065, [16362] = 2806, [17191] = 3109, [15938] = 2817, [16295] = 2902, [16394] = 2921 }
+    -- dg2 (test 1613, the runtime split: the user's pick "Rework the atlas so those names are read from the player's own game files at
+    -- runtime"): the atlas's dungeons by QuestieDB's own zone ids (its dungeons.lua keys and their alternatives: GPL-3, no map id, nothing
+    -- of the game's tables); Quests' q77 groups QuestieDB's quests by them. tools/test_dungeon_atlas_data.py keeps this equal to the "qz"
+    -- of companion/app/src/main/assets/dungeons/dungeons.json
+    D.AREAS = { [2437] = true, [718] = true, [1581] = true, [10029] = true, [209] = true, [10014] = true, [10015] = true,
+                [10016] = true, [10017] = true, [10018] = true, [10019] = true, [719] = true, [10020] = true, [10021] = true,
+                [717] = true, [721] = true, [133] = true, [10030] = true, [10031] = true, [10032] = true, [491] = true, [1717] = true,
+                [796] = true, [6109] = true, [6386] = true, [10008] = true, [10009] = true, [10010] = true, [722] = true,
+                [1337] = true, [1517] = true, [10033] = true, [1176] = true, [978] = true, [2100] = true, [10000] = true,
+                [1477] = true, [1417] = true, [1584] = true, [1585] = true, [1583] = true, [10003] = true, [10004] = true,
+                [10005] = true, [10006] = true, [10007] = true, [2557] = true, [10023] = true, [10024] = true, [10025] = true,
+                [10026] = true, [10027] = true, [2057] = true, [10011] = true, [10012] = true, [10013] = true, [2017] = true,
+                [15475] = true, [15828] = true, [16074] = true, [16544] = true, [16611] = true, [16732] = true, [16919] = true }
     local function plainS(fn) local v = S(fn); return WC.plainStr(v) end
     function D.read()
         local okN, inInst, kind = CALL(IsInInstance)

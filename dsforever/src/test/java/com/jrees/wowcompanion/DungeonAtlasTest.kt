@@ -13,15 +13,18 @@ import java.io.File
  * feat/dungeon-atlas THE DUNGEON ATLAS'S MODEL (the user, 2026-12-07: "build our own dungeon atlas ... and then making our own
  * interface for it"): the shipped table parses; the floor follows the subzone; kills tick bosses by name; QuestieDB's quests group by
  * dungeon; the keys step list / page / floors; the room opens on a dungeon the player enters.
+ * THE 1613 RUNTIME SPLIT (the user's pick: "Rework the atlas so those names are read from the player's own game files at runtime"):
+ * the shipped half has no game name, map or subzone; the names come from the runtime read - here a FIXTURE of it
+ * (dungeon-fixtures/runtime.json, written by tools/dungeon_atlas_build.py --fixture from the PC's tables); with no runtime read the
+ * atlas is not ready and nothing opens.
  */
 class DungeonAtlasTest {
-    private val atlas: DungeonAtlas.Atlas by lazy {
-        val f = listOf(File("../companion/app/src/main/assets/dungeons/dungeons.json"), File("companion/app/src/main/assets/dungeons/dungeons.json"))
-            .first { it.isFile }
-        DungeonAtlas.parse(f.readText())
-    }
+    private fun file(rel: String) = listOf(File("../$rel"), File(rel)).first { it.isFile }
+    private val shipped: List<DungeonAtlas.Dungeon> by lazy { DungeonAtlas.parse(file("companion/app/src/main/assets/dungeons/dungeons.json").readText()) }
+    private val runtime: DungeonAtlas.Runtime by lazy { DungeonAtlas.Runtime.of(file("dsforever/src/test/resources/dungeon-fixtures/runtime.json").readText())!! }
+    private val atlas: DungeonAtlas.Atlas by lazy { DungeonAtlas.resolve(shipped, runtime) }
     private fun run(inst: Int, id: Int?, sub: String?, ev: String = "zone", kills: List<Pair<Int?, String?>> = emptyList()): DungeonAtlas.Run {
-        val o = JSONObject().put("type", "dungeon").put("v", "dg1").put("inst", inst).put("sub", sub ?: "").put("ev", ev).put("kn", kills.size)
+        val o = JSONObject().put("type", "dungeon").put("v", "dg2").put("inst", inst).put("sub", sub ?: "").put("ev", ev).put("kn", kills.size)
         if (id != null) o.put("id", id)
         if (kills.isEmpty()) o.put("k", JSONObject())          // the add-on's encoder sends an empty list as {}
         else o.put("k", org.json.JSONArray(kills.map { (e, n) -> JSONObject().apply { if (e != null) put("e", e); if (n != null) put("n", n) } }))
@@ -29,25 +32,105 @@ class DungeonAtlasTest {
     }
 
     @Test fun theShippedTableParses() {
-        assertTrue(atlas.dungeons.size >= 28)
+        assertEquals(26, shipped.size)
+        assertTrue("the shipped half: no map, no name, no subzone", shipped.all { d -> d.map == 0 && d.name.isEmpty() && d.floors.all { it.sub.isEmpty() } })
+        assertTrue("each joins by QuestieDB's zone ids", shipped.all { it.areas.isNotEmpty() })
+        assertEquals(26, atlas.dungeons.size)
         val classic = atlas.dungeons.filter { !it.forever }.map { it.map }.toSet()
         assertEquals(setOf(33, 34, 36, 43, 47, 48, 70, 90, 109, 129, 189, 209, 229, 230, 289, 329, 349, 389, 429), classic)
         val dm = atlas.byMap(36)!!
-        assertEquals("The Deadmines", dm.name)
+        assertEquals("the name from the runtime read", "Deadmines", dm.name)
         assertTrue(dm.orderKnown && dm.bosses.isNotEmpty())
-        assertEquals(4, atlas.byMap(189)!!.floors.size)
+        val sm = atlas.byMap(189)!!
+        assertEquals(4, sm.floors.size)
+        assertEquals("a wing's subzones from the runtime read", listOf("Gallery of Treasures", "Athenaeum", "Huntsman's Cloister"), sm.floor("lib")!!.sub)
+        assertEquals("one floor shows the dungeon's own name", "Deadmines", dm.floorName(dm.floors[0]))
+    }
+
+    /** the shipped file carries none of the runtime-only fields (the zero-art check's ruling: no game-derived data in the APK) */
+    @Test fun theShippedFileHasNoRuntimeOnlyField() {
+        val o = JSONObject(file("companion/app/src/main/assets/dungeons/dungeons.json").readText())
+        assertEquals(2, o.getInt("version"))
+        val a = o.getJSONArray("dungeons")
+        for (i in 0 until a.length()) {
+            val d = a.getJSONObject(i)
+            for (k in listOf("map", "area", "areas", "name", "seen")) assertFalse("${d.optString("id")}: $k", d.has(k))
+            assertEquals(setOf("id", "qz", "lv", "kind", "floors", "bosses", "bossOrder", "ent", "rares", "objects"), d.keys().asSequence().toSet())
+            val f = d.getJSONArray("floors")
+            for (j in 0 until f.length()) {
+                val fl = f.getJSONObject(j)
+                assertFalse("${d.optString("id")}: a floor's subzone names", fl.has("sub"))
+                assertTrue(fl.keys().asSequence().all { it in setOf("id", "name", "w") })
+            }
+        }
+        // and no name the runtime read gives (the game's dungeon and subzone names) is in it
+        val text = file("companion/app/src/main/assets/dungeons/dungeons.json").readText().substringAfter("\"dungeons\"")
+        val names = runtime.byId.values.flatMap { listOf(it.name) + it.floors.values.flatten() }.toSet()
+        for (n in names) assertFalse("the game's \"$n\" is not shipped", text.contains("\"$n\""))
+    }
+
+    @Test fun noRuntimeReadMeansNotReadyAndNothingOpens() {
+        val a = DungeonAtlas.resolve(shipped, null)
+        assertFalse(a.ready)
+        assertEquals(26, a.shipped)
+        assertTrue(a.listed().isEmpty())
+        assertNull("the player in the Deadmines: nothing to open", DungeonAtlas.opensOn(a, DungeonAtlas.Run.NONE, run(1, 36, "Mast Room", "enter")))
+        assertNull(DungeonAtlas.here(a, run(1, 36, "")))
+        // a runtime read from another version is no read
+        assertNull(DungeonAtlas.Runtime.of(JSONObject().put("v", 99).put("dungeons", JSONObject())))
+        assertNull(DungeonAtlas.Runtime.of("not json"))
+    }
+
+    @Test fun theJoinRule() {
+        val maps = listOf(DungeonAtlas.MapRow(36, "Deadmines", 1, 0), DungeonAtlas.MapRow(230, "Blackrock Depths", 1, 1584),
+            DungeonAtlas.MapRow(0, "Eastern Kingdoms", 0, 0), DungeonAtlas.MapRow(1, "Kalimdor", 0, 0))
+        val areaMap = mapOf(1581 to 36, 1477 to 0, 1717 to 1, 10029 to 0)
+        assertEquals("an area on a dungeon map", 36, DungeonAtlas.resolveMap(listOf(1581, 10029), maps, areaMap))
+        assertEquals("a dungeon map's own area", 230, DungeonAtlas.resolveMap(listOf(1584, 1585), maps, areaMap))
+        assertNull("areas on the continents only", DungeonAtlas.resolveMap(listOf(1477, 1717), maps, areaMap))
+        val rt = DungeonAtlas.build(shipped.filter { it.id in setOf("dm", "brd", "sm") }, maps, areaMap, emptyMap())
+        assertEquals(setOf("dm", "brd"), rt.byId.keys)
+        assertEquals(mapOf(36 to "Deadmines", 230 to "Blackrock Depths"), rt.maps)
+        val back = DungeonAtlas.Runtime.of(rt.toJson())!!
+        assertEquals(230, back.byId["brd"]!!.map)
+    }
+
+    /**
+     * the device's reader on the PC's own copy of the game's tables (E:/safepath-work/db2, when this PC has it): the Kotlin read
+     * (Db2.kt, DungeonAtlasStep's fields) makes the same runtime read as the fixture (the Python build tool's)
+     */
+    @Test fun theDeviceReaderMakesTheFixture() {
+        val dir = File(System.getenv("DA_DB2_DIR") ?: "E:/safepath-work/db2")
+        org.junit.Assume.assumeTrue(File(dir, "Map.db2").isFile && File(dir, "AreaTable.db2").isFile && File(dir, "WMOAreaTable.db2").isFile)
+        val maps = Db2(File(dir, "Map.db2").readBytes(), "Map").rows(strings = setOf(DungeonAtlasStep.MAP_NAME))
+            .map { DungeonAtlas.MapRow(it.id, it.str(DungeonAtlasStep.MAP_NAME), it.int(DungeonAtlasStep.MAP_TYPE), it.int(DungeonAtlasStep.MAP_AREA)) }
+        val areaMap = Db2(File(dir, "AreaTable.db2").readBytes(), "AreaTable").rows().associate { it.id to it.int(DungeonAtlasStep.AREA_MAP) }
+        val want = shipped.flatMap { d -> d.floors.flatMap { it.keys } }.toSet()
+        val wmo = Db2(File(dir, "WMOAreaTable.db2").readBytes(), "WMOAreaTable").rows(strings = setOf(DungeonAtlasStep.WMO_NAME))
+            .filter { it.id in want }.associate { it.id to it.str(DungeonAtlasStep.WMO_NAME) }
+        val rt = DungeonAtlas.build(shipped, maps, areaMap, wmo)
+        assertEquals(runtime.byId.keys, rt.byId.keys)
+        for ((id, r) in runtime.byId) {
+            assertEquals(id, r.map, rt.byId[id]!!.map)
+            assertEquals(id, r.name, rt.byId[id]!!.name)
+            assertEquals(id, r.floors, rt.byId[id]!!.floors)
+        }
+        assertEquals(runtime.maps, rt.maps)
     }
 
     @Test fun theListShowsTheSeenDungeonsByLevel() {
         val l = atlas.listed()
         assertTrue(l.all { it.seen })
-        assertEquals("the lowest first (Forever's Hall of Thanes, 9-16)", "The Hall of Thanes", l.first { it.lv != null }.name)
-        assertEquals("then Ragefire Chasm", "Ragefire Chasm", l.filter { !it.forever }.first().name)
+        assertEquals("the lowest first (Forever's Hall of Thanes, 9-16)", "thanes", l.first { it.lv != null }.id)
+        assertEquals("then Ragefire Chasm", "rfc", l.filter { !it.forever }.first().id)
         val lows = l.mapNotNull { it.lv?.get(0) }
         assertEquals(lows.sorted(), lows)
         assertTrue("the unknown levels last", l.dropWhile { it.lv != null }.all { it.lv == null })
-        assertFalse("an unconfirmed Forever dungeon is not listed", l.any { it.id == "naxx5" })
-        assertNotNull("but it is known when the player is in it", DungeonAtlas.here(atlas, run(1, 2921, "")))
+        assertFalse("a dungeon map not in the table is not listed", l.any { it.map == 2921 })
+        val naxx = DungeonAtlas.here(atlas, run(1, 2921, ""))
+        assertNotNull("but it is known when the player is in it (its name from the runtime read)", naxx)
+        assertEquals("Naxxramas", naxx!!.name)
+        assertEquals(naxx, atlas.byId(naxx.id))
     }
 
     @Test fun theFloorFollowsTheSubzone() {
@@ -79,9 +162,9 @@ class DungeonAtlasTest {
     @Test fun theRoomOpensOnADungeonThePlayerEnters() {
         val none = DungeonAtlas.Run.NONE
         val inDm = run(1, 36, "Mast Room", "enter")
-        assertEquals("The Deadmines", DungeonAtlas.opensOn(atlas, none, inDm)?.name)
+        assertEquals("dm", DungeonAtlas.opensOn(atlas, none, inDm)?.id)
         assertNull("a zone change inside the same one does not re-open it", DungeonAtlas.opensOn(atlas, inDm, run(1, 36, "Goblin Foundry")))
-        assertEquals("another dungeon", "The Stockade", DungeonAtlas.opensOn(atlas, inDm, run(1, 34, "", "zone"))?.name)
+        assertEquals("another dungeon", "stocks", DungeonAtlas.opensOn(atlas, inDm, run(1, 34, "", "zone"))?.id)
         assertNull("an instance not in the atlas (a battleground)", DungeonAtlas.opensOn(atlas, none, run(1, 489, "", "enter")))
         assertNull("outside", DungeonAtlas.opensOn(atlas, inDm, run(0, null, "Moonbrook", "leave")))
     }

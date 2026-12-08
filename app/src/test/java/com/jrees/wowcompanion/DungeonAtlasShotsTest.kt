@@ -27,11 +27,13 @@ import java.time.Duration
 
 /**
  * feat/dungeon-atlas THE MAP ROOM'S DUNGEONS MODE, off-device (the user, 2026-12-07: "build our own dungeon atlas ... and then making
- * our own interface for it"): the REAL WorldMapRoomView with the shipped dungeons.json. Map.lua's "dungeon" document puts the player
+ * our own interface for it"): the REAL WorldMapRoomView with the shipped dungeons.json joined to a FIXTURE runtime read (the 1613
+ * split: the game's names are read from the player's own files at runtime; here dungeon-fixtures/runtime.json stands in for that read,
+ * copied into the art root as DungeonAtlasStep would write it - no shipped game data). Map.lua's "dungeon" document puts the player
  * into the Deadmines: the room opens on its page by itself (no plan baked: the simple layout); a kill ticks its boss; QuestieDB's
  * quests list; a subzone moves Scarlet Monastery's wing; a made-up baked plan (two storeys) draws, X steps its storey; B goes page ->
- * list -> map; leaving the dungeon closes a mode that opened by itself. DA_SHOTS_DIR = the pictures' folder; DA_ART_ROOT = an art
- * root (ui, fonts).
+ * list -> map; leaving the dungeon closes a mode that opened by itself. Before the runtime read (a first launch) the list says the
+ * dungeons are not ready and entering one opens nothing. DA_SHOTS_DIR = the pictures' folder; DA_ART_ROOT = an art root (ui, fonts).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -44,7 +46,16 @@ class DungeonAtlasShotsTest {
     private val H = 1080 - Strip.HEIGHT
     private var n = 0
 
-    private fun art(): File {
+    /** the runtime read's fixture (tools/dungeon_atlas_build.py --fixture), written where DungeonAtlasStep writes the device's */
+    private fun runtimeFixture(root: File, on: Boolean) {
+        val dst = File(root, DungeonAtlasStep.FILE)
+        if (!on) { dst.delete(); return }
+        val src = listOf(File("../dsforever/src/test/resources/dungeon-fixtures/runtime.json"), File("dsforever/src/test/resources/dungeon-fixtures/runtime.json"))
+            .first { it.isFile }
+        dst.parentFile?.mkdirs(); src.copyTo(dst, overwrite = true)
+    }
+
+    private fun art(runtime: Boolean = true): File {
         val root = File("build/tmp/datlas-art").absoluteFile
         System.getenv("DA_ART_ROOT")?.let { src ->
             for (d in listOf("ui", "fonts")) if (!File(root, d).isDirectory) File(src, d).takeIf { it.isDirectory }?.copyRecursively(File(root, d))
@@ -60,6 +71,7 @@ class DungeonAtlasShotsTest {
             pic.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
         ArtHarvest::class.java.getDeclaredField("rootDir").apply { isAccessible = true }.set(null, root)
+        runtimeFixture(root, runtime)
         return root
     }
 
@@ -99,8 +111,8 @@ class DungeonAtlasShotsTest {
         return b
     }
 
-    private fun room(): WorldMapRoomView {
-        art()
+    private fun room(runtime: Boolean = true): WorldMapRoomView {
+        art(runtime)
         Settings.init(app)
         Settings.polestarGuide = PolestarGuide.OFF
         val act = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
@@ -108,7 +120,7 @@ class DungeonAtlasShotsTest {
         act.setContentView(v)
         v.loadArt()
         val until = System.currentTimeMillis() + 10_000L
-        while ((!field<Boolean>(v, "artReady") || v.dungeons.atlas.dungeons.isEmpty()) && System.currentTimeMillis() < until) {
+        while ((!field<Boolean>(v, "artReady") || v.dungeons.atlas.shipped == 0) && System.currentTimeMillis() < until) {
             ShadowLooper.idleMainLooper(); Thread.sleep(10)
         }
         v.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
@@ -123,7 +135,7 @@ class DungeonAtlasShotsTest {
     }
     private fun press(v: WorldMapRoomView, k: String) { v.onPad(JSONObject().put("k", k).put("n", ++n)); frames(v, 2) }
     private fun dungeon(inst: Int, id: Int?, sub: String, ev: String, kills: List<Pair<Int, String>> = emptyList(), dn: String = ""): JSONObject {
-        val o = JSONObject().put("type", "dungeon").put("v", "dg1").put("inst", inst).put("zone", dn).put("sub", sub).put("ev", ev)
+        val o = JSONObject().put("type", "dungeon").put("v", "dg2").put("inst", inst).put("zone", dn).put("sub", sub).put("ev", ev)
             .put("kn", kills.size).put("dn", dn).put("it", if (inst == 1) "party" else "none")
         if (id != null) o.put("id", id)
         o.put("k", if (kills.isEmpty()) JSONObject() else JSONArray(kills.map { (e, nm) -> JSONObject().put("e", e).put("n", nm) }))
@@ -137,7 +149,7 @@ class DungeonAtlasShotsTest {
 
     @Test fun theDungeonsMode() {
         val v = room()
-        assertTrue("the shipped table loaded", v.dungeons.atlas.dungeons.size >= 28)
+        assertTrue("the shipped table joined with the runtime read", v.dungeons.atlas.ready && v.dungeons.atlas.dungeons.size == 26)
         save("01_map_with_dungeons_button.png", frames(v))
         assertFalse(v.dungeons.on)
         // D-pad down on the map: the list
@@ -234,13 +246,37 @@ class DungeonAtlasShotsTest {
         save("15_dire_maul_west_pin_map.png", frames(v))
     }
 
+    /** the 1613 split: no runtime read yet (a first launch, no game files): the list says so; entering a dungeon opens nothing */
+    @Test fun notReadyBeforeTheRuntimeRead() {
+        val v = room(runtime = false)
+        assertFalse(v.dungeons.atlas.ready)
+        press(v, "PADDDOWN")
+        assertTrue(v.dungeons.on)
+        save("16_not_ready_list.png", frames(v))
+        press(v, "PAD2")
+        assertFalse(v.dungeons.on)
+        v.onDungeon(dungeon(1, 36, "Mast Room", "enter", dn = "Deadmines"))
+        frames(v, 2)
+        assertFalse("nothing opens by itself on missing data", v.dungeons.on)
+        press(v, "PADDDOWN")
+        assertTrue(v.dungeons.on && v.dungeons.nav.view == DungeonAtlas.View.LIST)
+        // the runtime read arrives (the art step is stamped): the table joins, the player's dungeon is known
+        runtimeFixture(File("build/tmp/datlas-art").absoluteFile, true)
+        v.reloadAtlas()
+        val until = System.currentTimeMillis() + 5_000L
+        while (!v.dungeons.atlas.ready && System.currentTimeMillis() < until) { Thread.sleep(10); frames(v, 1) }
+        assertTrue(v.dungeons.atlas.ready)
+        assertEquals("dm", DungeonAtlas.here(v.dungeons.atlas, v.dungeons.run)?.id)
+        save("17_ready_after_the_read.png", frames(v))
+    }
+
     @Test fun anUnlistedForeverDungeonStillOpens() {
         val v = room()
         v.onDungeon(dungeon(1, 2921, "", "enter", dn = "Naxxramas"))
         frames(v, 2)
         assertTrue(v.dungeons.on)
-        assertEquals("naxx5", v.dungeons.shownId)
-        save("09_forever_unconfirmed_naxx5.png", frames(v))
+        assertEquals("map2921", v.dungeons.shownId)
+        save("09_forever_unlisted_naxxramas.png", frames(v))
         val lordaeron = v.dungeons.atlas.byMap(2999)!!
         v.onDungeon(dungeon(1, 2999, "", "zone", dn = lordaeron.name))
         frames(v, 2)

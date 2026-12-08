@@ -120,6 +120,20 @@ class WorldMapRoomView(context: Context) : View(context) {
      */
     fun reloadArtIfMissing() { if (!artReady) loadArt() }
 
+    /**
+     * the Dungeons mode's table (the 1613 runtime split): the shipped half (assets/dungeons/dungeons.json: ours and GPL) joined with
+     * the runtime read of the player's own game files (DungeonAtlasStep's dungeons/runtime.json); until that read is there the atlas
+     * is not ready (the list says so; nothing opens by itself). On the art loader's thread
+     */
+    private fun readAtlas() {
+        val shipped = runCatching { context.assets.open(DungeonAtlasStep.ASSET).use { DungeonAtlas.parse(it.readBytes().toString(Charsets.UTF_8)) } }
+            .getOrDefault(emptyList())
+        val atlas = DungeonAtlas.resolve(shipped, DungeonAtlasStep.read())
+        post { dungeons.atlas = atlas; if (isShown) invalidate() }
+    }
+    /** the runtime read has just been made (the art step "dungeons" is stamped): the table again */
+    fun reloadAtlas() { io.execute { readAtlas() } }
+
     /** read the art set's manifest and indexes off the UI thread (60 small files) */
     fun loadArt() {
         laysFor = -1; seamZones.clear()                 // the layers follow the art read again
@@ -138,9 +152,7 @@ class WorldMapRoomView(context: Context) : View(context) {
             } catch (t: Throwable) { NO_ART_NOTE }
             post { artNote = note; artReady = note == null; if (canvas == 0) jumpTo(startMap()); invalidate() }
             restoreKept()          // the last exploration / highlight boxes / zones' quests, until the game sends new ones
-            val atlas = runCatching { context.assets.open("dungeons/dungeons.json").use { DungeonAtlas.parse(it.readBytes().toString(Charsets.UTF_8)) } }
-                .getOrDefault(DungeonAtlas.EMPTY)
-            post { dungeons.atlas = atlas; if (isShown) invalidate() }
+            readAtlas()
         }
     }
 

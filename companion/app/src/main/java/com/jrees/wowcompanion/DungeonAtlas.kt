@@ -6,64 +6,167 @@ import org.json.JSONObject
 /**
  * THE DUNGEON ATLAS (feat/dungeon-atlas; the user, 2026-12-07: "build our own dungeon atlas ... and then making our own interface for
  * it"). Their picks: a Dungeons mode in the Map room that opens on its own when the player enters a dungeon; the game's own Encounter
- * Journal if it works, else our own table (this: assets/dungeons/dungeons.json, written by tools/dungeon_atlas_build.py); floor art from
- * our baked interiors with a simple layout where none exists; routes later.
+ * Journal if it works, else our own table; floor art from our baked interiors with a simple layout where none exists; routes later.
  *
- * Pure (no Android): the table ([parse]), where the player is ([Run], from Map.lua's "dungeon" document, dg1), the floor a subzone
- * names ([floorFor]), a boss's tick ([killed]), QuestieDB's quests per dungeon ([Quests], from Quests' "qdbdq", q77) and the keys
- * ([Nav]). Subzone and boss names are the game's English ones: another language's client keeps the floor it has (a boss kill's floor
- * still moves it) and ticks by the encounter's name only when it matches.
+ * THE RUNTIME SPLIT (test 1613; the user's pick: "Rework the atlas so those names are read from the player's own game files at
+ * runtime"; then: "Start the atlas"). Two halves joined here ([resolve]):
+ * - the SHIPPED table ([parse]: assets/dungeons/dungeons.json, tools/dungeon_atlas_build.py) - ours and GPL only: the boss order, the
+ *   wings, the level ranges, cMaNGOS's boss / rare names and pins, QuestieDB's entrances and each dungeon's QuestieDB zone ids ("qz",
+ *   the join key); a wing of several names its subzones by the game's WMOAreaTable row ids ("w", numbers only). No dungeon name, no
+ *   map id, no subzone name;
+ * - the RUNTIME read ([Runtime]: [DungeonAtlasStep] reads the player's own Map / AreaTable / WMOAreaTable and writes
+ *   dungeons/runtime.json in the app's storage): each dungeon's map and name, each wing's subzone names, and every other dungeon map's
+ *   name (an unlisted dungeon the player enters still gets its page).
+ * Until the runtime read is there ([Atlas.ready] false: a first launch, no game files yet) nothing resolves: the list says so and
+ * nothing opens by itself.
+ *
+ * Pure (no Android): the table, where the player is ([Run], from Map.lua's "dungeon" document), the floor a subzone names
+ * ([floorFor]), a boss's tick ([killed]), QuestieDB's quests per dungeon ([Quests], from Quests' "qdbdq", q77) and the keys ([Nav]).
+ * Subzone names are the player's client's own (its language); boss names are cMaNGOS's English ones: another language's client ticks
+ * by the encounter's name only when it matches (a boss kill's floor still moves the floor).
  */
 object DungeonAtlas {
     /** a boss / rare / object's spot on the dungeon's map, world yards; null = "unplaced" (nothing is guessed) */
     data class Pin(val x: Double, val y: Double, val z: Double?)
-    data class Floor(val id: String, val name: String, val sub: List<String>)
+    /** a floor (wing): [name] ours (empty: the dungeon's own name), [keys] the game's WMOAreaTable rows of its subzones (shipped),
+     *  [sub] their names (read at runtime) */
+    data class Floor(val id: String, val name: String, val sub: List<String>, val keys: List<Int> = emptyList())
     data class Boss(val name: String, val floor: String, val pin: Pin? = null)
     data class Thing(val name: String, val floor: String?, val pin: Pin?)
     data class Ent(val map: Int, val x: Double, val y: Double)
+    /** [map] / [name]: from the runtime read (0 / "" in the shipped table); [areas]: QuestieDB's zone ids (qz) */
     data class Dungeon(
-        val id: String, val map: Int, val area: Int, val areas: List<Int>, val name: String, val lv: IntArray?, val forever: Boolean,
+        val id: String, val map: Int, val areas: List<Int>, val name: String, val lv: IntArray?, val forever: Boolean,
         val seen: Boolean, val floors: List<Floor>, val bosses: List<Boss>, val orderKnown: Boolean, val ent: List<Ent>,
         val rares: List<Thing> = emptyList(), val objects: List<Thing> = emptyList(),
     ) {
-        val allAreas: List<Int> get() = listOf(area) + areas
+        val allAreas: List<Int> get() = areas
         fun floor(id: String?): Floor? = floors.firstOrNull { it.id == id }
+        /** a floor's shown name: ours, or the dungeon's own for its one floor */
+        fun floorName(f: Floor): String = f.name.ifEmpty { name }
         fun levels(): String = lv?.let { if (it[0] == it[1]) "${it[0]}" else "${it[0]}-${it[1]}" } ?: ""
     }
-    class Atlas(val dungeons: List<Dungeon>) {
+    /**
+     * [dungeons]: the shipped ones the runtime read resolved; [others]: every other dungeon map's name (runtime); [ready]: the runtime
+     * read is there; [shipped]: how many the shipped table has
+     */
+    class Atlas(val dungeons: List<Dungeon>, val others: Map<Int, String> = emptyMap(), val ready: Boolean = true, val shipped: Int = dungeons.size) {
         private val byMapId = dungeons.associateBy { it.map }
-        fun byMap(map: Int): Dungeon? = byMapId[map]
-        fun byId(id: String): Dungeon? = dungeons.firstOrNull { it.id == id }
-        /** the list: the dungeons seen in this game (Classic and Forever's confirmed), by level (the unknown last), then name */
+        /** the dungeon on [map]: a resolved one, else an unlisted dungeon map of the game's (its own page: name only), else null */
+        fun byMap(map: Int): Dungeon? = byMapId[map] ?: others[map]?.let { bare(map, it) }
+        fun byId(id: String): Dungeon? = dungeons.firstOrNull { it.id == id } ?: id.removePrefix(BARE).toIntOrNull()?.takeIf { id.startsWith(BARE) }?.let { byMap(it) }
+        /** the list: the dungeons of the table, by level (the unknown last), then name */
         fun listed(): List<Dungeon> = dungeons.filter { it.seen }
             .sortedWith(compareBy<Dungeon>({ it.lv?.get(0) ?: 999 }, { it.lv?.get(1) ?: 999 }, { it.name }))
     }
+    const val BARE = "map"
+    private fun bare(map: Int, name: String) = Dungeon("$BARE$map", map, emptyList(), name, null, forever = true, seen = false,
+        floors = listOf(Floor("main", "", emptyList())), bosses = emptyList(), orderKnown = false, ent = emptyList())
 
     val EMPTY = Atlas(emptyList())
+    /** no runtime read yet: nothing resolves */
+    fun notReady(shipped: Int) = Atlas(emptyList(), emptyMap(), ready = false, shipped = shipped)
 
-    fun parse(text: String): Atlas = runCatching { parse(JSONObject(text)) }.getOrDefault(EMPTY)
+    /** the SHIPPED table (map 0, no names: [resolve] fills them) */
+    fun parse(text: String): List<Dungeon> = runCatching { parse(JSONObject(text)) }.getOrDefault(emptyList())
 
-    fun parse(o: JSONObject): Atlas {
-        val a = o.optJSONArray("dungeons") ?: return EMPTY
+    fun parse(o: JSONObject): List<Dungeon> {
+        val a = o.optJSONArray("dungeons") ?: return emptyList()
         val out = ArrayList<Dungeon>()
         for (i in 0 until a.length()) {
             val d = a.optJSONObject(i) ?: continue
-            val map = d.optInt("map", 0); val id = d.optString("id", "")
-            if (map <= 0 || id.isEmpty()) continue
+            val id = d.optString("id", "")
+            val qz = ints(d.optJSONArray("qz"))
+            if (id.isEmpty() || qz.isEmpty()) continue
             val floors = objs(d.optJSONArray("floors")).map { f ->
-                Floor(f.optString("id"), f.optString("name"), strs(f.optJSONArray("sub")))
-            }.ifEmpty { listOf(Floor("main", d.optString("name"), emptyList())) }
+                Floor(f.optString("id"), f.optString("name", ""), emptyList(), ints(f.optJSONArray("w")))
+            }.ifEmpty { listOf(Floor("main", "", emptyList())) }
             val lv = d.optJSONArray("lv")?.takeIf { it.length() == 2 }?.let { intArrayOf(it.optInt(0), it.optInt(1)) }
             out += Dungeon(
-                id, map, d.optInt("area", 0), ints(d.optJSONArray("areas")), d.optString("name"), lv, d.optString("kind") == "forever",
-                d.optBoolean("seen", true), floors,
+                id, 0, qz, "", lv, d.optString("kind") == "forever", true, floors,
                 objs(d.optJSONArray("bosses")).map { b -> Boss(b.optString("n"), b.optString("f", floors[0].id), pin(b.opt("pin"))) },
                 d.optString("bossOrder") == "ours",
                 objs(d.optJSONArray("ent")).map { e -> Ent(e.optInt("m"), e.optDouble("x"), e.optDouble("y")) },
                 things(d.optJSONArray("rares")), things(d.optJSONArray("objects")),
             )
         }
-        return Atlas(out)
+        return out
+    }
+
+    // ---------------------------------------------------------------- the runtime read (the player's own game files)
+    /** a row of the game's Map table as [build] needs it: its id, name, InstanceType (1 = a dungeon) and AreaTableID */
+    data class MapRow(val id: Int, val name: String, val type: Int, val area: Int)
+    /** the runtime read: each shipped dungeon's map, name and wings' subzone names ([byId]); every dungeon map's name ([maps]) */
+    class Runtime(val byId: Map<String, Resolved>, val maps: Map<Int, String>) {
+        class Resolved(val map: Int, val name: String, val floors: Map<String, List<String>>)
+        fun toJson(): JSONObject {
+            val d = JSONObject()
+            for ((id, r) in byId) d.put(id, JSONObject().put("map", r.map).put("name", r.name)
+                .put("floors", JSONObject().apply { for ((f, l) in r.floors) put(f, JSONArray(l)) }))
+            val m = JSONObject(); for ((k, v) in maps) m.put(k.toString(), v)
+            return JSONObject().put("v", RUNTIME_V).put("dungeons", d).put("maps", m)
+        }
+        companion object {
+            fun of(o: JSONObject): Runtime? {
+                if (o.optInt("v", 0) != RUNTIME_V) return null
+                val d = o.optJSONObject("dungeons") ?: return null
+                val by = HashMap<String, Resolved>()
+                for (id in d.keys()) {
+                    val r = d.optJSONObject(id) ?: continue
+                    val map = r.optInt("map", 0); val name = r.optString("name", "")
+                    if (map <= 0 || name.isEmpty()) continue
+                    val fo = r.optJSONObject("floors")
+                    val floors = HashMap<String, List<String>>()
+                    if (fo != null) for (f in fo.keys()) floors[f] = strs(fo.optJSONArray(f)).filter { it.isNotEmpty() }
+                    by[id] = Resolved(map, name, floors)
+                }
+                val maps = HashMap<Int, String>()
+                o.optJSONObject("maps")?.let { m -> for (k in m.keys()) { val id = k.toIntOrNull() ?: continue; m.optString(k, "").takeIf { it.isNotEmpty() }?.let { maps[id] = it } } }
+                return Runtime(by, maps)
+            }
+            fun of(text: String): Runtime? = runCatching { of(JSONObject(text)) }.getOrNull()
+        }
+    }
+    const val RUNTIME_V = 1
+
+    /**
+     * THE JOIN (the same rule tools/dungeon_atlas_build.py checks against the PC's tables): the first of [qz] that is a dungeon map's
+     * own area (Map's AreaTableID) or an area on a dungeon map (AreaTable's ContinentID, [areaMap]) names the dungeon's map; null = none
+     */
+    fun resolveMap(qz: List<Int>, maps: List<MapRow>, areaMap: Map<Int, Int>): Int? {
+        val dungeon = maps.filter { it.type == 1 }.sortedBy { it.id }
+        val ids = dungeon.mapTo(HashSet()) { it.id }
+        for (a in qz) {
+            dungeon.firstOrNull { it.area == a }?.let { return it.id }
+            areaMap[a]?.takeIf { it in ids }?.let { return it }
+        }
+        return null
+    }
+
+    /** the runtime read from the game's rows: [shipped] the table, [wmo] WMOAreaTable's names by row id (pure) */
+    fun build(shipped: List<Dungeon>, maps: List<MapRow>, areaMap: Map<Int, Int>, wmo: Map<Int, String>): Runtime {
+        val names = maps.associate { it.id to it.name.trim() }
+        val by = LinkedHashMap<String, Runtime.Resolved>()
+        for (d in shipped) {
+            val m = resolveMap(d.areas, maps, areaMap) ?: continue
+            val n = names[m]?.takeIf { it.isNotEmpty() } ?: continue
+            val floors = LinkedHashMap<String, List<String>>()
+            for (f in d.floors) if (f.keys.isNotEmpty()) floors[f.id] = f.keys.mapNotNull { wmo[it]?.trim()?.takeIf { s -> s.isNotEmpty() } }.distinct()
+            by[d.id] = Runtime.Resolved(m, n, floors)
+        }
+        val others = maps.filter { it.type == 1 && it.name.isNotBlank() }.associate { it.id to it.name.trim() }
+        return Runtime(by, others)
+    }
+
+    /** the shipped table joined with the runtime read; no read = not ready (nothing resolves, nothing opens by itself) */
+    fun resolve(shipped: List<Dungeon>, rt: Runtime?): Atlas {
+        if (rt == null) return notReady(shipped.size)
+        val out = shipped.mapNotNull { d ->
+            val r = rt.byId[d.id] ?: return@mapNotNull null
+            d.copy(map = r.map, name = r.name, floors = d.floors.map { f -> f.copy(sub = r.floors[f.id] ?: emptyList()) })
+        }
+        val taken = out.mapTo(HashSet()) { it.map }
+        return Atlas(out, rt.maps.filterKeys { it !in taken }, ready = true, shipped = shipped.size)
     }
 
     private fun things(a: JSONArray?) = objs(a).map { t -> Thing(t.optString("n"), t.optString("f", "").ifEmpty { null }, pin(t.opt("pin"))) }

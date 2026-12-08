@@ -1,12 +1,18 @@
-"""THE DUNGEON ATLAS'S DATA (feat/dungeon-atlas): companion/app/src/main/assets/dungeons/dungeons.json, checked without the game.
+"""THE DUNGEON ATLAS'S DATA (feat/dungeon-atlas; the 1613 runtime split): companion/app/src/main/assets/dungeons/dungeons.json, checked
+without the game.
 
     python -B tools/test_dungeon_atlas_data.py
 
-Proves: (1) the shape (every dungeon's id, map, area, name, kind, floors, bosses, entrances); (2) the 19 Classic dungeons, each map once;
-(3) each subzone names one floor of its dungeon only, every boss's floor exists, the level ranges are sane; (4) the pins: each is a
-position or "unplaced" (nothing guessed); (5) Map.lua's WC.dungeon.AREAS is exactly the JSON's areas (Quests' q77 groups QuestieDB's quests
-by them); (6) the header credits the sources (the game, QuestieDB GPL-3, cMaNGOS GPL-2) and says nothing is guessed; (7) LF, one dungeon a
-line. (tools/dungeon_atlas_build.py --check re-reads the game's own tables when the game is on this PC.) Exit code 1 on any failure."""
+The user's pick after the zero-art check flagged the file: "Rework the atlas so those names are read from the player's own game files at
+runtime" (then: "Start the atlas"). Proves: (0) THE SPLIT: the shipped file carries none of the runtime-only fields (no dungeon name, no
+map, no area / areas, no floor subzone names, no "seen"; each dungeon only the keys the build tool ships) and no string of the old
+game-derived table (its dungeon and subzone names); (1) the shape (id, QuestieDB's zone ids qz, kind, floors, bosses, entrances);
+(2) the 19 Classic dungeons and Forever's 7 confirmed ones, each once; (3) a wing of several carries its WMOAreaTable keys (numbers only),
+each key on one wing, every boss's floor exists, the level ranges are sane; (4) the pins: each is a position or "unplaced" (nothing
+guessed); (5) Map.lua's WC.dungeon.AREAS is exactly the JSON's qz, a set (no map ids); (6) the header credits the sources (QuestieDB
+GPL-3, cMaNGOS GPL-2), says the game's names are read at runtime and nothing is guessed; (7) LF, one dungeon a line.
+(tools/dungeon_atlas_build.py --check re-reads the game's own tables when the game is on this PC: every dungeon lands on its map.)
+Exit code 1 on any failure."""
 import json
 import os
 import re
@@ -31,17 +37,62 @@ def check(ok, name, got=''):
 raw = open(JSONP, 'rb').read()
 doc = json.loads(raw.decode('utf-8'))
 DS = doc['dungeons']
-CLASSIC = {33, 34, 36, 43, 47, 48, 70, 90, 109, 129, 189, 209, 229, 230, 289, 329, 349, 389, 429}
+CLASSIC = {'rfc', 'wc', 'dm', 'sfk', 'bfd', 'stocks', 'gnomer', 'rfk', 'sm', 'rfd', 'ulda', 'zf', 'mara', 'st', 'brd', 'brs', 'dire',
+           'scholo', 'strat'}
+FOREVER = {'dfc', 'andorhal', 'kcrypts', 'dalaran', 'lordaeron', 'wetdig', 'thanes'}
+SHIPPED_KEYS = ('id', 'qz', 'lv', 'kind', 'floors', 'bosses', 'bossOrder', 'ent', 'rares', 'objects')
+SHIPPED_FLOOR_KEYS = {'id', 'name', 'w'}
+RUNTIME_ONLY = ('map', 'area', 'areas', 'name', 'seen', 'sub')
+# names from the old, game-derived table (the game's Map / AreaTable / WMOAreaTable): none may ship again
+GAME_NAMES = ['Ragefire Chasm', 'Wailing Caverns', 'The Deadmines', 'Shadowfang Keep', 'Blackfathom Deeps', 'The Stockade', 'Gnomeregan',
+              'Razorfen Kraul', 'Scarlet Monastery', 'Razorfen Downs', 'Uldaman', "Zul'Farrak", 'Maraudon', "The Temple of Atal'Hakkar",
+              'Blackrock Depths', 'Blackrock Spire', 'Dire Maul', 'Scholomance', 'Stratholme', 'Demon Fall Canyon', 'Karazhan Crypts',
+              'City of Dalaran', 'Ruins of Lordaeron', 'Excavation Site: Wetlands', 'The Hall of Thanes', 'The Burning of Andorhal',
+              'Mast Room', 'Goblin Foundry', 'Chamber of Atonement', 'Athenaeum', 'Hall of Champions', "Crusader's Chapel",
+              'The Wicked Grotto', 'Hall of Blackhand', 'Eldreth Row', 'Main Gate', 'Service Entrance', 'Sanctum of the Fallen God',
+              'Hordemar City', 'Detention Block', 'Train Depot', 'Cavern of Mists', 'Library', 'Armory', 'Cathedral']
+
+# ---------------------------------------------------------------- (0) the split: nothing runtime-only ships
+leak = []
+for d in DS:
+    if tuple(d.keys()) != SHIPPED_KEYS:
+        leak.append('%s: keys %s' % (d.get('id'), [k for k in d if k not in SHIPPED_KEYS] or list(d)))
+    for k in RUNTIME_ONLY:
+        if k in d:
+            leak.append('%s: %s' % (d.get('id'), k))
+    for f in d.get('floors', []):
+        if set(f) - SHIPPED_FLOOR_KEYS:
+            leak.append('%s floor %s: %s' % (d.get('id'), f.get('id'), sorted(set(f) - SHIPPED_FLOOR_KEYS)))
+check(not leak, '0. no runtime-only field ships (no name, map, area(s), seen, subzone names)', leak[:10])
+
+
+def strings_in(v, out):
+    """every string value (and key) under [v]"""
+    if isinstance(v, str):
+        out.add(v)
+    elif isinstance(v, list):
+        for x in v:
+            strings_in(x, out)
+    elif isinstance(v, dict):
+        for k, x in v.items():
+            out.add(k)
+            strings_in(x, out)
+    return out
+
+
+strings = strings_in(DS, set())
+hits = sorted(n for n in GAME_NAMES if n in strings)
+check(not hits, '0. none of the old table\'s game names is in the file', hits)
+check(not re.search(r'"(map|area|areas|sub|seen)"\s*:', raw.decode('utf-8')), '0. no "map" / "area" / "areas" / "sub" / "seen" key anywhere')
 
 # ---------------------------------------------------------------- (1) the shape
-check(doc.get('version') == 1 and isinstance(DS, list) and len(DS) >= 28, '1. version 1, at least 28 dungeons', len(DS))
+check(doc.get('version') == 2 and isinstance(DS, list) and len(DS) == 26, '1. version 2, 26 dungeons', [doc.get('version'), len(DS)])
 bad = []
 for d in DS:
     ok = (isinstance(d.get('id'), str) and re.fullmatch(r'[a-z0-9]+', d['id'])
-          and isinstance(d.get('map'), int) and d['map'] > 0 and isinstance(d.get('area'), int) and d['area'] > 0
-          and isinstance(d.get('areas'), list) and all(isinstance(a, int) for a in d['areas'])
-          and isinstance(d.get('name'), str) and d['name'] and d.get('kind') in ('classic', 'forever')
-          and isinstance(d.get('seen'), bool) and isinstance(d.get('floors'), list) and d['floors']
+          and isinstance(d.get('qz'), list) and d['qz'] and all(isinstance(a, int) and a > 0 for a in d['qz'])
+          and d.get('kind') in ('classic', 'forever')
+          and isinstance(d.get('floors'), list) and d['floors']
           and isinstance(d.get('bosses'), list) and d.get('bossOrder') in ('ours', 'unknown')
           and isinstance(d.get('ent'), list)
           and (d.get('lv') is None or (isinstance(d['lv'], list) and len(d['lv']) == 2)))
@@ -49,29 +100,31 @@ for d in DS:
         bad.append(d.get('id'))
 check(not bad, '1. every dungeon has the fields', bad)
 ids = [d['id'] for d in DS]
-maps = [d['map'] for d in DS]
-check(len(set(ids)) == len(ids) and len(set(maps)) == len(maps), '1. ids and maps unique')
+qz = [a for d in DS for a in d['qz']]
+check(len(set(ids)) == len(ids) and len(set(qz)) == len(qz), '1. ids unique, each QuestieDB zone id in one dungeon')
 
-# ---------------------------------------------------------------- (2) the Classic dungeons
-cl = {d['map'] for d in DS if d['kind'] == 'classic'}
-check(cl == CLASSIC, '2. the 19 Classic dungeons, each map once', sorted(cl ^ CLASSIC))
-check(all(d['seen'] for d in DS if d['kind'] == 'classic'), '2. every Classic dungeon listed (seen)')
-fv = [d for d in DS if d['kind'] == 'forever']
-check(len([d for d in fv if d['seen']]) >= 7, '2. Forever\'s confirmed dungeons listed', [d['id'] for d in fv if d['seen']])
-check(all(d['map'] not in CLASSIC for d in fv), '2. no Forever dungeon on a Classic map')
+# ---------------------------------------------------------------- (2) the Classic dungeons, Forever's confirmed ones
+check({d['id'] for d in DS if d['kind'] == 'classic'} == CLASSIC, '2. the 19 Classic dungeons', sorted({d['id'] for d in DS if d['kind'] == 'classic'} ^ CLASSIC))
+check({d['id'] for d in DS if d['kind'] == 'forever'} == FOREVER, '2. Forever\'s 7 confirmed dungeons (an unlisted one gets its page from the runtime read)')
 
-# ---------------------------------------------------------------- (3) floors, subzones, bosses, levels
+# ---------------------------------------------------------------- (3) floors and their keys, bosses, levels
 probs = []
 for d in DS:
     fids = [f['id'] for f in d['floors']]
     if len(set(fids)) != len(fids):
         probs.append('%s: floor ids twice' % d['id'])
-    subs = [s for f in d['floors'] for s in f.get('sub', [])]
-    if len(set(subs)) != len(subs):
-        probs.append('%s: a subzone on two floors' % d['id'])
-    for f in d['floors']:
-        if not isinstance(f.get('name'), str) or not f['name']:
-            probs.append('%s: floor %s unnamed' % (d['id'], f['id']))
+    keys = [k for f in d['floors'] for k in f.get('w', [])]
+    if len(set(keys)) != len(keys):
+        probs.append('%s: a subzone key on two floors' % d['id'])
+    if not all(isinstance(k, int) and k > 0 for k in keys):
+        probs.append('%s: a key that is not a row id' % d['id'])
+    if len(d['floors']) == 1:
+        if 'name' in d['floors'][0] or 'w' in d['floors'][0]:
+            probs.append('%s: one floor named or keyed (the dungeon\'s own name shows, read at runtime)' % d['id'])
+    else:
+        for f in d['floors']:
+            if not isinstance(f.get('name'), str) or not f['name']:
+                probs.append('%s: floor %s unnamed' % (d['id'], f['id']))
     names = [b['n'] for b in d['bosses']]
     if len(set(names)) != len(names):
         probs.append('%s: a boss twice' % d['id'])
@@ -88,7 +141,12 @@ for d in DS:
     for e in d['ent']:
         if not (isinstance(e.get('m'), int) and 0 <= e.get('x', -1) <= 1 and 0 <= e.get('y', -1) <= 1):
             probs.append('%s: entrance %s' % (d['id'], e))
-check(not probs, '3. floors, subzones, bosses, levels, entrances sane', probs)
+check(not probs, '3. floors, keys, bosses, levels, entrances sane', probs)
+multi = {d['id']: [f['id'] for f in d['floors']] for d in DS if len(d['floors']) > 1}
+check(multi == {'sm': ['gy', 'lib', 'arm', 'cath'], 'mara': ['orange', 'purple', 'inner'], 'st': ['upper', 'lower'],
+                'brs': ['lower', 'upper'], 'dire': ['east', 'west', 'north'], 'strat': ['live', 'undead']}, '3. the six dungeons of several wings', multi)
+check(all(f.get('w') for d in DS for f in d['floors'] if d['id'] in multi and not (d['id'] == 'dire' and f['id'] != 'west')),
+      '3. each of their wings keyed (Dire Maul east / north: no subzone of their own)')
 check(all(d['ent'] for d in DS if d['kind'] == 'classic'), '3. every Classic dungeon has an entrance pin',
       [d['id'] for d in DS if d['kind'] == 'classic' and not d['ent']])
 
@@ -122,21 +180,18 @@ noclassic = [d['id'] for d in DS if d['kind'] == 'classic' and not any(b.get('pi
 check(not noclassic, '4. every Classic dungeon has placed bosses (cMaNGOS, built with --cmangos)', noclassic)
 check(placed >= 150, '4. the cMaNGOS pins are in (153 at the build of 2026-12-07)', placed)
 
-# ---------------------------------------------------------------- (5) Map.lua's areas
+# ---------------------------------------------------------------- (5) Map.lua's areas: QuestieDB's ids, a set
 lua = open(MAPLUA, encoding='utf-8').read()
 m = re.search(r'D\.AREAS = \{(.*?)\}\n', lua, re.S)
-lua_areas = {int(a): int(b) for a, b in re.findall(r'\[(\d+)\] = (\d+)', m.group(1))} if m else {}
-js_areas = {}
-for d in DS:
-    for a in [d['area']] + d['areas']:
-        js_areas[a] = d['map']
-check(lua_areas == js_areas, '5. Map.lua\'s WC.dungeon.AREAS == the JSON\'s areas',
-      sorted(set(lua_areas.items()) ^ set(js_areas.items()))[:10])
-check(len(js_areas) == sum(1 + len(d['areas']) for d in DS), '5. no area in two dungeons')
+pairs = re.findall(r'\[(\d+)\] = (\w+)', m.group(1)) if m else []
+check(pairs and all(v == 'true' for _, v in pairs), '5. Map.lua\'s WC.dungeon.AREAS is a set (no map ids)', [p for p in pairs if p[1] != 'true'][:5])
+check(sorted(int(a) for a, _ in pairs) == sorted(qz), '5. Map.lua\'s WC.dungeon.AREAS == the JSON\'s qz',
+      sorted(set(int(a) for a, _ in pairs) ^ set(qz))[:10])
 
 # ---------------------------------------------------------------- (6) the header
 ab = ' '.join(doc.get('about', []))
-check('QuestieDB' in ab and 'GPL-3' in ab and 'cMaNGOS' in ab and 'GPL-2' in ab and "game's own" in ab, '6. the sources credited')
+check('QuestieDB' in ab and 'GPL-3' in ab and 'cMaNGOS' in ab and 'GPL-2' in ab, '6. the sources credited')
+check('No game data here' in ab and 'at runtime' in ab and 'own game files' in ab, '6. the game\'s names are read at runtime')
 check("'unplaced'" in ab and 'nothing is guessed' in ab, '6. "unplaced", nothing guessed')
 
 # ---------------------------------------------------------------- (7) the file

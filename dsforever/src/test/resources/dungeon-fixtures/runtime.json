@@ -1,0 +1,281 @@
+{
+ "v": 1,
+ "dungeons": {
+  "rfc": {
+   "map": 389,
+   "name": "Ragefire Chasm",
+   "floors": {}
+  },
+  "wc": {
+   "map": 43,
+   "name": "Wailing Caverns",
+   "floors": {}
+  },
+  "dm": {
+   "map": 36,
+   "name": "Deadmines",
+   "floors": {}
+  },
+  "sfk": {
+   "map": 33,
+   "name": "Shadowfang Keep",
+   "floors": {}
+  },
+  "bfd": {
+   "map": 48,
+   "name": "Blackfathom Deeps",
+   "floors": {}
+  },
+  "stocks": {
+   "map": 34,
+   "name": "Stormwind Stockade",
+   "floors": {}
+  },
+  "gnomer": {
+   "map": 90,
+   "name": "Gnomeregan",
+   "floors": {}
+  },
+  "rfk": {
+   "map": 47,
+   "name": "Razorfen Kraul",
+   "floors": {}
+  },
+  "sm": {
+   "map": 189,
+   "name": "Scarlet Monastery",
+   "floors": {
+    "gy": [
+     "Chamber of Atonement",
+     "Honor's Tomb",
+     "Forlorn Cloister"
+    ],
+    "lib": [
+     "Gallery of Treasures",
+     "Athenaeum",
+     "Huntsman's Cloister"
+    ],
+    "arm": [
+     "Hall of Champions",
+     "Footman's Armory",
+     "Training Grounds",
+     "Crusader's Armory",
+     "The Grand Vestibule"
+    ],
+    "cath": [
+     "Crusader's Chapel",
+     "Chapel Gardens",
+     "The Scarlet Basilica"
+    ]
+   }
+  },
+  "rfd": {
+   "map": 129,
+   "name": "Razorfen Downs",
+   "floors": {}
+  },
+  "ulda": {
+   "map": 70,
+   "name": "Uldaman",
+   "floors": {}
+  },
+  "zf": {
+   "map": 209,
+   "name": "Zul'Farrak",
+   "floors": {}
+  },
+  "mara": {
+   "map": 349,
+   "name": "Maraudon",
+   "floors": {
+    "orange": [
+     "The Wicked Grotto",
+     "Ambershard Cavern"
+    ],
+    "purple": [
+     "Foulspore Cavern",
+     "Shadowshard Cavern",
+     "Vyletongue Seat"
+    ],
+    "inner": [
+     "Earth Song Falls",
+     "Zaetar's Grave",
+     "Poison Falls",
+     "The Noxious Hollow",
+     "Shrine of the Five Khans"
+    ]
+   }
+  },
+  "st": {
+   "map": 109,
+   "name": "Sunken Temple",
+   "floors": {
+    "upper": [
+     "Chamber of Blood",
+     "The Broken Hall",
+     "The Butchery",
+     "Hall of Ritual",
+     "Hall of Faces",
+     "Hall of Bones",
+     "Den of the Unholy",
+     "Hall of Masks",
+     "Den of the Caller"
+    ],
+    "lower": [
+     "Sanctum of the Fallen God",
+     "Lair of the Chosen",
+     "The Pit of Sacrifice",
+     "Hall of the Cursed",
+     "Chamber of the Dreamer",
+     "The Pit of Refuse",
+     "Hall of Serpents"
+    ]
+   }
+  },
+  "brd": {
+   "map": 230,
+   "name": "Blackrock Depths",
+   "floors": {}
+  },
+  "brs": {
+   "map": 229,
+   "name": "Blackrock Spire",
+   "floors": {
+    "lower": [
+     "Hordemar City",
+     "Tazz'Alor",
+     "Mok'Doom",
+     "Skitterweb Tunnels",
+     "Halycon's Lair",
+     "The Storehouse",
+     "Spire Throne",
+     "Chamber of Battle"
+    ],
+    "upper": [
+     "Dragonspire Hall",
+     "Hall of Binding",
+     "The Rookery",
+     "Blackrock Stadium",
+     "The Furnace",
+     "Hall of Blackhand"
+    ]
+   }
+  },
+  "dire": {
+   "map": 429,
+   "name": "Dire Maul",
+   "floors": {
+    "west": [
+     "Eldreth Row"
+    ]
+   }
+  },
+  "scholo": {
+   "map": 289,
+   "name": "Scholomance",
+   "floors": {}
+  },
+  "strat": {
+   "map": 329,
+   "name": "Stratholme",
+   "floors": {
+    "live": [
+     "Main Gate",
+     "King's Square",
+     "Market Row",
+     "Festival Lane",
+     "Crusaders' Square",
+     "The Scarlet Bastion",
+     "The Hall of Lights",
+     "The Crimson Throne",
+     "Alonsus Chapel",
+     "Gallery of Treasures",
+     "Footman's Armory",
+     "Athenaeum",
+     "The Hoard"
+    ],
+    "undead": [
+     "Service Entrance",
+     "Elders' Square",
+     "The Gauntlet",
+     "Slaughter Square",
+     "The Slaughter House"
+    ]
+   }
+  },
+  "dfc": {
+   "map": 2784,
+   "name": "Demon Fall Canyon",
+   "floors": {}
+  },
+  "andorhal": {
+   "map": 2807,
+   "name": "Burning of Andorhal",
+   "floors": {}
+  },
+  "kcrypts": {
+   "map": 2875,
+   "name": "Karazhan Crypts",
+   "floors": {}
+  },
+  "dalaran": {
+   "map": 2959,
+   "name": "City of Dalaran",
+   "floors": {}
+  },
+  "lordaeron": {
+   "map": 2999,
+   "name": "Ruins of Lordaeron",
+   "floors": {}
+  },
+  "wetdig": {
+   "map": 2998,
+   "name": "Excavation Site: Wetlands",
+   "floors": {}
+  },
+  "thanes": {
+   "map": 3065,
+   "name": "The Hall of Thanes",
+   "floors": {}
+  }
+ },
+ "maps": {
+  "13": "Test Dungeon",
+  "29": "CashTest",
+  "33": "Shadowfang Keep",
+  "34": "Stormwind Stockade",
+  "36": "Deadmines",
+  "43": "Wailing Caverns",
+  "44": "<unused> Monastery",
+  "47": "Razorfen Kraul",
+  "48": "Blackfathom Deeps",
+  "70": "Uldaman",
+  "90": "Gnomeregan",
+  "109": "Sunken Temple",
+  "129": "Razorfen Downs",
+  "189": "Scarlet Monastery",
+  "209": "Zul'Farrak",
+  "229": "Blackrock Spire",
+  "230": "Blackrock Depths",
+  "269": "Caverns of Time",
+  "289": "Scholomance",
+  "329": "Stratholme",
+  "349": "Maraudon",
+  "389": "Ragefire Chasm",
+  "429": "Dire Maul",
+  "2720": "The Searing Basin",
+  "2784": "Demon Fall Canyon",
+  "2806": "Shadow Hold",
+  "2807": "Burning of Andorhal",
+  "2817": "Starfall Barrow Den",
+  "2853": "Deadwind Pass",
+  "2875": "Karazhan Crypts",
+  "2902": "The Scarab Dais",
+  "2921": "Naxxramas",
+  "2959": "City of Dalaran",
+  "2998": "Excavation Site: Wetlands",
+  "2999": "Ruins of Lordaeron",
+  "3065": "The Hall of Thanes",
+  "3109": "Manor Mistmantle"
+ }
+}

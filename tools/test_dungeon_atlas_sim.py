@@ -1,4 +1,4 @@
-"""THE DUNGEON ATLAS (feat/dungeon-atlas, dg1), off-device: the REAL add-on files under tools/wowstub.py's game.
+"""THE DUNGEON ATLAS (feat/dungeon-atlas, dg2), off-device: the REAL add-on files under tools/wowstub.py's game.
 
     python -B tools/test_dungeon_atlas_sim.py
 
@@ -41,7 +41,7 @@ function goto(inst, kind, name, map, zone, sub) WHERE = { inst = inst, kind = ki
 
 mp, bk, qs = SRC['maproom'], SRC['book'], SRC['quests']
 # ---------------------------------------------------------------- (0) the tags
-check('WC.dungeonInit = function()' in mp and 'V = "dg1"' in mp, '0. Map.lua: the dungeon block, dg1')
+check('WC.dungeonInit = function()' in mp and 'V = "dg2"' in mp, '0. Map.lua: the dungeon block, dg2')
 check('WC.qdbDungeonQuests = function()' in qs and 'type = "qdbdq"' in qs, '0. Quests: the qdbdq document')
 
 # ---------------------------------------------------------------- (1) entering, the floor follows the subzone
@@ -52,7 +52,7 @@ def dung(n0=0):
     return docs(L, n0, 'dungeon')
 
 
-check(L.eval('WowCompanion.dungeon.V') == 'dg1', '1. WC.dungeon is up')
+check(L.eval('WowCompanion.dungeon.V') == 'dg2', '1. WC.dungeon is up')
 L.execute('goto(true, "party", "The Deadmines", 36, "The Deadmines", "Mast Room"); fire("PLAYER_ENTERING_WORLD", false, false)')
 d = dung()
 check(len(d) == 1 and d[0].get('ev') == 'enter' and d[0].get('inst') == 1 and d[0].get('id') == 36 and d[0].get('dn') == 'The Deadmines'

@@ -26,6 +26,8 @@
 "No floor plan baked yet: a simple layout": "Pas encore de plan : un schéma simple",
 "Loading the floor plan": "Chargement du plan",
 "No dungeon table": "Pas de table des donjons",
+"Dungeons are not ready yet": "Les donjons ne sont pas encore prêts",
+"Their names are read from your game files the first time the game art is prepared": "Leurs noms sont lus dans vos fichiers du jeu la première fois que les images du jeu sont préparées",
 "Floor": "Étage",
 "Resample: FidelityFX": "Rééchantillonnage : FidelityFX",
 "Use recommended settings": "Utiliser les réglages recommandés",

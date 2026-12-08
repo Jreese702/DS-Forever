@@ -131,7 +131,14 @@ class DungeonAtlasPane(
         if (nav.sel >= listTop + n) listTop = nav.sel - n + 1
         listTop = listTop.coerceIn(0, max(0, l.size - n))
         val tp = UiKit.bodyPaint(30f, Theme.text); val dp = UiKit.bodyPaint(24f, Theme.dim); val gp = UiKit.bodyPaint(24f, Theme.gold)
-        if (l.isEmpty()) { c.drawText(Tr.t(NO_TABLE), 32f, y0 + 40f, dp) }
+        // the 1613 runtime split: the dungeons' names come from the player's own game files; until that read has run (a first launch,
+        // no game files yet) the list says so plainly (nothing opens by itself meanwhile: DungeonAtlas.here finds nothing)
+        if (l.isEmpty()) {
+            if (!atlas.ready && atlas.shipped > 0) {
+                c.drawText(fit(tp, Tr.t(NOT_READY), w - 64f), 32f, y0 + 40f, tp)
+                c.drawText(fit(dp, Tr.t(NOT_READY_WHY), w - 64f), 32f, y0 + 84f, dp)
+            } else c.drawText(Tr.t(NO_TABLE), 32f, y0 + 40f, dp)
+        }
         for (i in listTop until min(l.size, listTop + n)) {
             val d = l[i]
             val r = RectF(24f, y0 + (i - listTop) * rowH, w - 24f, y0 + (i - listTop + 1) * rowH - 6f)
@@ -164,9 +171,13 @@ class DungeonAtlasPane(
         // the floors (wings) as tabs, when there are more than one
         if (d.floors.size > 1) {
             val tw = (lw - 24f) / d.floors.size
+            // the wings' names fit their tabs (the 1613 names are ours: "Graveyard wing" ...): the size steps down to the longest
+            var ts = if (d.floors.size > 3) 19f else 22f
+            val longest = d.floors.maxOf { UiKit.bodyPaint(ts, Theme.text).measureText(d.floorName(it)) }
+            if (longest > tw - 26f) ts = max(13f, ts * (tw - 26f) / longest)
             for ((i, f) in d.floors.withIndex()) {
                 val r = RectF(16f + i * tw, y, 16f + (i + 1) * tw - 6f, y + 52f)
-                UiKit.tab(c, r, f.name, active = f.id == floor, textSize = if (d.floors.size > 3) 19f else 22f)
+                UiKit.tab(c, r, d.floorName(f), active = f.id == floor, textSize = ts)
                 tabHits += r to f.id
             }
             y += 64f
@@ -355,7 +366,7 @@ class DungeonAtlasPane(
             c.drawRoundRect(b, 10f, 10f, pFill)
             pLine.color = if (f.id == floor) Theme.gold else Theme.bronzeDim
             c.drawRoundRect(b, 10f, 10f, pLine)
-            c.drawText(f.name, b.left + 16f, b.top + 36f, tp)
+            c.drawText(d.floorName(f), b.left + 16f, b.top + 36f, tp)
             var y = b.top + 72f
             for ((j, bo) in d.bosses.withIndex()) {
                 if (bo.floor != f.id) continue
@@ -409,10 +420,12 @@ class DungeonAtlasPane(
         const val PLAN_LOADING = "Loading the floor plan"
         const val LEVEL = "Level"
         const val NO_TABLE = "No dungeon table"
+        const val NOT_READY = "Dungeons are not ready yet"
+        const val NOT_READY_WHY = "Their names are read from your game files the first time the game art is prepared"
         const val UNPLACED = "Not placed yet"
         const val NO_PLAN_PINS = "No floor plan baked yet: the pins where they stand"
         /** every word the pane shows (i18n: es.json / fr.json carry each) */
         val WORDS = listOf(DUNGEONS, FOREVER, YOU_ARE_HERE, LEVELS, BOSSES, QUESTS, NO_BOSSES, ORDER_UNKNOWN, NO_QUESTS, NO_PLAN,
-            PLAN_LOADING, LEVEL, NO_TABLE, UNPLACED, NO_PLAN_PINS, "Open", "Back", "Floor")
+            PLAN_LOADING, LEVEL, NO_TABLE, UNPLACED, NO_PLAN_PINS, NOT_READY, NOT_READY_WHY, "Open", "Back", "Floor")
     }
 }
