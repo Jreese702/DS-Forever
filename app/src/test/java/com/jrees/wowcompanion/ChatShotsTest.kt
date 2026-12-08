@@ -43,6 +43,8 @@ import java.io.File
 class ChatShotsTest {
     private val out: File? = System.getenv("CHAT_SHOTS_DIR")?.let { File(it) }
     private val app get() = RuntimeEnvironment.getApplication()
+    /** Settings keeps the first app's preferences it was given: dropped, so each test (and the next class) binds its own */
+    private fun unbindSettings() { Settings::class.java.getDeclaredField("prefs").apply { isAccessible = true }.set(Settings, null) }
     private val W = 1240
     private val H = 1080 - Strip.HEIGHT
 
@@ -323,6 +325,33 @@ class ChatShotsTest {
         assertEquals(View.VISIBLE, field<View>(v, "barSend").visibility)
         assertTrue("still two lines in the narrower field: ${f.lineCount} for '${f.text}'", f.lineCount <= 2)
         assertTrue("the end still shows", fieldText(v).first.endsWith("once you are there"))
+    }
+
+    // ---------------------------------------------------------------- fix/autocorrect-spaces: the missing space on the strip
+
+    /** the user, 2026-12-08: "I put higuys expecting it to add a space for me and it didn't": typing "higuys", the strip leads with
+     *  "hi guys"; Space puts the space in; Back takes it back (no spell checker answer here: the app's own list) */
+    @Test fun theStripOffersHiGuysAndSpaceTakesIt() {
+        TypingWords.probe = { null }
+        TypingWords.forget(app)
+        unbindSettings(); Settings.init(app)
+        Settings.autocorrect = true; Settings.typingSuggestions = true
+        try {
+            live()
+            val v = chat()
+            watch(v)
+            press(v, "PAD1")                                  // the keyboard
+            call(v, "setTyped", "higuys")
+            idle(); lay(v)
+            val kb = field<ChatKeyboard>(v, "keyboard")
+            assertEquals("hi guys", kb.strip().firstOrNull()?.text)
+            shot(v, "chat_strip_hi_guys")
+            press(v, "PAD4")                                  // Space
+            assertEquals("hi guys ", field<String>(v, "typed"))
+            shot(v, "chat_space_hi_guys")
+            press(v, "PADLTRIGGER")                           // Back right after: the word as typed
+            assertEquals("higuys ", field<String>(v, "typed"))
+        } finally { TypingWords.probe = null; TypingWords.forget(app); unbindSettings() }
     }
 
     // ---------------------------------------------------------------- the checklist

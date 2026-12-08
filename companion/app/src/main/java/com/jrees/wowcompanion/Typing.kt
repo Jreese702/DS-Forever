@@ -9,7 +9,8 @@ package com.jrees.wowcompanion
  *    browser's address bar). Every board has one, so every box typed with our keyboard edits mid-text.
  *  - The word the caret ends ([wordStart]), the SUGGESTIONS for it ([suggest]: about three, from the board's own words - the item
  *    names the app already knows in a search box -, the game's words, the words the player typed before and Android's spell checker)
- *    and AUTOCORRECT's pick on Space ([correction]: only a word the spell checker calls a typo).
+ *    and AUTOCORRECT's pick for a finished word ([correction]: a word the spell checker calls a typo; fix/autocorrect-spaces: a MISSING
+ *    SPACE put back first, [split], and the app's own list's fix, [TypingDict.nearest], when the checker has no answer).
  *  - What is never corrected nor learned ([guarded]): a slash command line, a link, an address, numbers, player names, a capitalised word
  *    inside a sentence (a name), shouting (LFM, WTS).
  * On-device only: nothing here asks the network or needs a permission.
@@ -126,12 +127,15 @@ object Typing {
      *     [words] (the board's and the game's words, then the player's own, in that order) that start with it.
      * The typed word itself is never offered; nothing while the caret is inside a word; nothing on an empty box.
      */
-    fun suggest(text: String, caret: Int, phrases: List<String>, words: List<String>, spell: List<String>, typo: Boolean, max: Int = 3): List<Sugg> {
+    fun suggest(text: String, caret: Int, phrases: List<String>, words: List<String>, spell: List<String>, typo: Boolean, max: Int = 3,
+                split: String? = null): List<Sugg> {
         val out = ArrayList<Sugg>()
         val seen = HashSet<String>()
         fun add(s: Sugg) { if (out.size < max && seen.add(s.text.lowercase())) out.add(s) }
         val c = caret.coerceIn(0, text.length)
         if (midWord(text, c)) return out
+        // fix/autocorrect-spaces: the word at the caret with its missing space put back ("higuys" -> "hi guys") leads the strip
+        if (!split.isNullOrBlank() && wordAt(text, c).isNotEmpty()) add(Sugg(split))
         val typed = text.trim()
         if (typed.isNotEmpty() && c >= text.trimEnd().length && phrases.isNotEmpty()) {
             val low = typed.lowercase()
@@ -161,6 +165,51 @@ object Typing {
         val s = spell.firstOrNull { it.isNotBlank() && ' ' !in it } ?: return null
         return if (distance(word, s) <= most + 1 && s.lowercase() != word.lowercase()) matchCase(word, s) else null
     }
+
+    /**
+     * MISSING SPACES (fix/autocorrect-spaces; the user, 2026-12-08: "I put higuys expecting it to add a space for me and it didn't. Spaces
+     * missing are like my biggest mistake"): [word] split into two or three words ("higuys" -> "hi guys", "thankyou" -> "thank you",
+     * "whereareyou" -> "where are you"); null = leave it.
+     *
+     * [piece] gives a piece's rank (the list's place, lower = likelier; null = never a piece: [TypingDict.pieceRank]); the likeliest split
+     * wins (the sum of the pieces' log ranks, a small cost a piece, more for a one-letter "a" / "i"). Never: a word [known] says is a word
+     * (the list's, slang, the player's, a name, the game's words), a word under four letters, one with digits, an apostrophe or anything
+     * but plain letters, or a capital past its first letter ("McDonald", "iPhone"). Two short pieces ("isit", "alot") must both be
+     * everyday words. The pieces keep the typed word's first capital ("Thankyou" -> "Thank you").
+     */
+    fun split(word: String, piece: (String) -> Int?, known: (String) -> Boolean, maxParts: Int = 3): String? {
+        if (word.length !in 4..24 || !word.all { it in 'a'..'z' || it in 'A'..'Z' }) return null
+        if (word.substring(1).any { it.isUpperCase() }) return null
+        val w = word.lowercase()
+        if (known(w)) return null
+        val n = w.length
+        val inf = Double.MAX_VALUE
+        val best = Array(n + 1) { DoubleArray(maxParts + 1) { inf } }
+        val back = Array(n + 1) { IntArray(maxParts + 1) { -1 } }
+        val rank = HashMap<String, Int?>()
+        fun r(p: String): Int? = rank.getOrPut(p) { piece(p) }
+        best[0][0] = 0.0
+        for (i in 1..n) for (j in 0 until i) {
+            val pr = r(w.substring(j, i)) ?: continue
+            val cost = kotlin.math.ln(pr + 30.0) + 0.5 + (if (i - j == 1) 2.0 else 0.0)
+            for (k in 1..maxParts) {
+                val b = best[j][k - 1]
+                if (b == inf) continue
+                if (b + cost < best[i][k]) { best[i][k] = b + cost; back[i][k] = j }
+            }
+        }
+        var k = -1
+        for (kk in 2..maxParts) if (best[n][kk] < inf && (k < 0 || best[n][kk] < best[n][k])) k = kk
+        if (k < 0) return null
+        val parts = ArrayList<String>()
+        var i = n
+        while (k > 0) { val j = back[i][k]; parts.add(w.substring(j, i)); i = j; k-- }
+        parts.reverse()
+        return matchCase(word, parts.joinToString(" "))
+    }
+
+    /** a character that ends a word for autocorrect (Space is the other; a full stop is not: "wowhead.com", "5.30") */
+    fun endsWord(c: Char): Boolean = c == ',' || c == '!' || c == '?'
 
     /** [text] with [from, to) replaced by [rep], then one space unless [space] is off or one follows; the new caret (after it) */
     fun replace(text: String, from: Int, to: Int, rep: String, space: Boolean): Pair<String, Int> {

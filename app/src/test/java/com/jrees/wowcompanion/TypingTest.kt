@@ -32,6 +32,8 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TypingTest {
     private val app get() = RuntimeEnvironment.getApplication()
+    /** Settings keeps the first app's preferences it was given: dropped, so each test (and the next class) binds its own */
+    private fun unbindSettings() { Settings::class.java.getDeclaredField("prefs").apply { isAccessible = true }.set(Settings, null) }
     private var text = ""
     private var sent = 0
 
@@ -56,7 +58,10 @@ class TypingTest {
         text = ""; sent = 0
     }
 
-    @After fun tearDown() { TypingWords.probe = null; TypingWords.game = { emptyList() }; TypingWords.names = { emptyList() } }
+    @After fun tearDown() {
+        TypingWords.probe = null; TypingWords.game = { emptyList() }; TypingWords.names = { emptyList() }
+        unbindSettings()                       // fix/autocorrect-spaces: Autocorrect Off here never leaks into the next test class
+    }
 
     // ---- the rules
 

@@ -329,7 +329,8 @@ object Settings {
 
     /**
      * AUTOCORRECT (feat/text-input, the user 2026-12-07: "I want to implement auto correct and suggestions as typing options as well"):
-     * our keyboard corrects a word Android's spell checker calls a typo when Space follows it (Back right after puts the word back);
+     * our keyboard corrects a finished word (Space, a comma, "!", "?", Send): a missing space put back ("higuys" -> "hi guys"), a word
+     * Android's spell checker calls a typo, a slip the app's own list knows (Back right after puts the word back);
      * never a slash command, a link or a name (Typing.guarded). App-wide. ON by default (the user's pick, 2026-12-07); Settings >
      * General > Typing turns it off.
      */

@@ -1,0 +1,92 @@
+package com.jrees.wowcompanion
+
+/**
+ * THE KEYBOARD's OWN WORD LIST (fix/autocorrect-spaces; the user, 2026-12-08, on test 1609: "The autocorrect doesnt work from what I can
+ * tell. I put higuys expecting it to add a space for me and it didn't. Spaces missing are like my biggest mistake."). 1609's autocorrect
+ * leaned on Android's spell checker alone; this list is the app's own, on the device, so a missing space is found ([Typing.split]) and a
+ * swapped-letter slip is fixed ([nearest]) even when the device's checker says nothing.
+ *
+ *  - [G]: everyday English and chat words, the most used first: a word's RANK is its place (the splits prefer the likelier words). The
+ *    first [COMMON] are the everyday words, the first [GENERAL] the common ones; the rest are longer words, forms and the words made of
+ *    two shorter ones ("together", "nowhere", "therapist"), listed so they are known and never split.
+ *  - [W]: World of Warcraft's words (zones, dungeons, classes, spells, professions): known, never corrected.
+ *  - [S]: chat slang and abbreviations (lfg, lfm, wts, wtb, brb, afk, gg, ty, np, ok, dps ...): known, never corrected, never split.
+ *  - [K]: KNOWN ONLY - real English words that two of the list's words would spell ("padlock", "habitat", "toppings"), found when the
+ *    list was made by checking every such pair against Windows' own en-US spell checker (on the PC, once): known, never split,
+ *    never offered.
+ * Written for DS Forever (no outside list). Generated: tools/typing_words.txt -> tools/gen_typing_dict.py (edit the list, run the script).
+ */
+object TypingDict {
+    /** the ranks below this: the everyday words */
+    const val COMMON = @COMMON@
+    /** the ranks below this: the common words (a short piece of a split, a short word's fix: only these) */
+    const val GENERAL = @GENERAL@
+    /** a slang piece's rank in a split ("okthanks" -> "ok thanks") */
+    const val SLANG_RANK = 400
+
+@CONSTS@
+
+    private val general: Array<String> by lazy { (@GEXPR@).split(' ').toTypedArray() }
+    private val wow: Array<String> by lazy { (@WEXPR@).split(' ').toTypedArray() }
+    private val ranks: HashMap<String, Int> by lazy {
+        val m = HashMap<String, Int>(8192)
+        general.forEachIndexed { i, w -> m.putIfAbsent(w, i) }
+        val base = general.size
+        wow.forEachIndexed { i, w -> m.putIfAbsent(w, base + i) }
+        m
+    }
+    /** the WoW words' first rank */
+    private val wowFrom: Int by lazy { general.size }
+    val slang: Set<String> by lazy { (@SEXPR@).split(' ').toHashSet() }
+    private val knownOnly: Set<String> by lazy { (@KEXPR@).split(' ').toHashSet() }
+
+    /** slang a missing space may leave beside a word ("okthanks", "lolok", "brbsoon"); never a one-letter one (u, r, k, y) */
+    private val slangPieces = hashSetOf(
+        "ok", "okay", "lol", "lmao", "lfg", "lfm", "brb", "afk", "gg", "ty", "thx", "pls", "plz", "idk", "omg", "btw", "wts", "wtb", "wtt",
+        "omw", "nvm", "tbh", "imo", "ngl", "haha", "hehe", "np", "dps", "rn", "atm", "asap", "grats", "gratz", "congrats", "bro", "dude",
+        "bruh", "yall", "gonna", "wanna", "gotta", "kinda", "dunno", "lemme", "gimme", "im", "ive", "dont", "cant", "wont", "lets", "thats",
+        "whats")
+
+    /** [w]'s rank (lower case; null = not in the list) */
+    fun rankOf(w: String): Int? = ranks[w]
+
+    /** a word the list knows: a word, a WoW word or slang (lower case) */
+    fun isWord(w: String): Boolean = w in ranks || w in slang || w in knownOnly
+
+    /**
+     * [w] (lower case) as one piece of a missing-space split, and its rank; null = never a piece. "a" and "i" are the only one-letter
+     * pieces; a piece of two or three letters must be an everyday word ("carpet" is never "car pet"); a WoW word four letters or more.
+     */
+    fun pieceRank(w: String): Int? {
+        if (w.length == 1) return if (w == "a" || w == "i") 5 else null
+        if (w in slangPieces) return minOf(SLANG_RANK, ranks[w] ?: SLANG_RANK)
+        val r = ranks[w] ?: return null
+        if (r >= wowFrom) return if (w.length >= 4) r else null
+        if (w.length <= 3 && r >= COMMON) return null
+        return r
+    }
+
+    /**
+     * THE LIST's OWN FIX for [word] (no answer from the device's spell checker): a word the list does not know that is one slip from one
+     * it does, the likeliest first. Three or four letters: only two letters swapped, into an everyday word ("teh" -> "the", "jsut" ->
+     * "just"); five or more: one letter swapped, missing, extra or wrong ("becuase" -> "because", "thnks" -> "thanks"). Null = leave it.
+     */
+    fun nearest(word: String): String? {
+        val w = word.lowercase()
+        if (w.length !in 3..20 || !w.all { it in 'a'..'z' } || isWord(w)) return null
+        val short = w.length <= 4
+        if (short) return general.asSequence().take(COMMON).firstOrNull { swapped(w, it) }
+        for (c in general) if (kotlin.math.abs(c.length - w.length) <= 1 && Typing.distance(w, c) == 1) return c
+        for (c in wow) if (kotlin.math.abs(c.length - w.length) <= 1 && Typing.distance(w, c) == 1) return c
+        return null
+    }
+
+    /** [a] is [b] with two neighbouring letters swapped */
+    private fun swapped(a: String, b: String): Boolean {
+        if (a.length != b.length) return false
+        var i = 0
+        while (i < a.length && a[i] == b[i]) i++
+        if (i >= a.length - 1) return false
+        return a[i] == b[i + 1] && a[i + 1] == b[i] && a.substring(i + 2) == b.substring(i + 2)
+    }
+}
