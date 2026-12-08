@@ -1,5 +1,11 @@
 {
 "plain": {
+"Starts a quest": "Commence une quête",
+"Starts a quest (in your log)": "Commence une quête (dans votre journal)",
+"Starts a quest (already done)": "Commence une quête (déjà accomplie)",
+"For a quest — not in your log": "Pour une quête — pas dans votre journal",
+"For a quest — quest done": "Pour une quête — quête accomplie",
+"No quest in your log uses this": "Aucune quête de votre journal n'utilise ceci",
 "Destroy mode": "Mode destruction",
 "Nothing suggested": "Aucune suggestion",
 "Typing": "Saisie",
@@ -2629,6 +2635,11 @@
 "Update failed: Blizzard's patch server returned no build": "Échec de la mise à jour : le serveur de correctifs de Blizzard n'a renvoyé aucune version"
 },
 "templates": {
+"Starts a quest: %s (in your log)": "Commence une quête : %s (dans votre journal)",
+"Starts a quest: %s (already done)": "Commence une quête : %s (déjà accomplie)",
+"Starts a quest: %s": "Commence une quête : %s",
+"For %s — not in your log": "Pour %s — pas dans votre journal",
+"For %s — quest done": "Pour %s — quête accomplie",
 "Loot + %s": "Butin + %s",
 "Smart Graphics %s fps / %s %": "Smart Graphics %s fps / %s %",
 "On for %s days: restart the device before playing": "Allumé depuis %s jours : redémarrez l'appareil avant de jouer",

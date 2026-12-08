@@ -1,5 +1,11 @@
 {
 "plain": {
+"Starts a quest": "Inicia una misión",
+"Starts a quest (in your log)": "Inicia una misión (en tu registro)",
+"Starts a quest (already done)": "Inicia una misión (ya completada)",
+"For a quest — not in your log": "Para una misión — no está en tu registro",
+"For a quest — quest done": "Para una misión — misión completada",
+"No quest in your log uses this": "Ninguna misión de tu registro usa esto",
 "Destroy mode": "Modo destruir",
 "Nothing suggested": "Nada sugerido",
 "Typing": "Escritura",
@@ -2652,6 +2658,11 @@
 "Update failed: Blizzard's patch server returned no build": "Actualización fallida: el servidor de parches de Blizzard no devolvió ninguna versión"
 },
 "templates": {
+"Starts a quest: %s (in your log)": "Inicia una misión: %s (en tu registro)",
+"Starts a quest: %s (already done)": "Inicia una misión: %s (ya completada)",
+"Starts a quest: %s": "Inicia una misión: %s",
+"For %s — not in your log": "Para %s — no está en tu registro",
+"For %s — quest done": "Para %s — misión completada",
 "Loot + %s": "Botín + %s",
 "Smart Graphics %s fps / %s %": "Smart Graphics %s fps / %s %",
 "On for %s days: restart the device before playing": "Encendido hace %s días: reinicia el dispositivo antes de jugar",

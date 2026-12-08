@@ -163,9 +163,17 @@ C_TooltipInfo = { GetBagItem = function(b, s) TIPREADS = TIPREADS + 1; return BA
 function qtitles(list)
     local out = {}
     for i, q in ipairs(list) do
-        out[i] = (q.id or 0) .. "|" .. q.t .. "|" .. tostring(q.lv) .. "|" .. tostring(q.tv) .. "|" .. tostring(q.st)
+        out[i] = (q.id or 0) .. "|" .. tostring(q.t) .. "|" .. tostring(q.lv) .. "|" .. tostring(q.tv) .. "|" .. tostring(q.st)
     end
     return table.concat(out, ",")
+end
+-- q79: the status (second value) and each entry's st / ws / nl / dn
+function qstat(list, st)
+    local out = {}
+    for i, q in ipairs(list) do
+        out[i] = (q.id or 0) .. "|" .. tostring(q.t) .. "|" .. tostring(q.st) .. "|" .. tostring(q.ws) .. "|" .. tostring(q.nl) .. "|" .. tostring(q.dn)
+    end
+    return tostring(st) .. "=" .. table.concat(out, ",")
 end
 '''
 
@@ -182,6 +190,10 @@ def setup():
 
 def ask(L, args):
     return L.eval('qtitles(WowCompanion.questsForItem(%s))' % args)
+
+
+def status(L, args):
+    return L.eval('qstat(WowCompanion.questsForItem(%s))' % args)
 
 
 def fire(L, e):
@@ -230,7 +242,32 @@ got = ask(L, '5000, "Old Letter", 0, 7, 99')
 check(got == "99|The Collector|6|nil|true", "a starter: the quest it begins (st)", got)
 L.execute('FLAGGED[98] = true; TITLES[98] = "Done Already"')
 got = ask(L, '5001, "Older Letter", 0, 8, 98')
-check(got == "", "a starter whose quest is done: nothing", got)
+check(got == "98|Done Already|nil|nil|true", "q79: a starter whose quest is done: listed, no level", got)
+
+# q79 (the user, 2026-12-08: "I have a bunch of quest Items that don't have a quest name listed. Does that mean there's no quest active
+# for it?"): every quest item says where it stands. WITHOUT QuestieDB first.
+got = status(L, '752, "Red Burlap Bandana", 0, 2')
+check(got == "log=153|Red Leather Bandanas|nil|nil|nil|nil", "case 1 (no QuestieDB): a quest of the log: status log, as before", got)
+got = status(L, '5000, "Old Letter", 0, 7, 99')
+check(got == "start=99|The Collector|true|nil|nil|nil", "case 2 (no QuestieDB): begins a quest not taken: status start, ws none", got)
+got = status(L, '5001, "Older Letter", 0, 8, 98')
+check(got == "start=98|Done Already|true|done|nil|nil", "case 2 (no QuestieDB): begins a quest already done: ws done", got)
+L.execute('LOG[#LOG + 1] = { id = 97, title = "Taken Letter" }; LVL[97] = 7')
+fire(L, "QUEST_ACCEPTED")
+got = status(L, '5002, "Taken Letter Item", 0, 9, 97')
+check(got == "start=97|Taken Letter|true|log|nil|nil", "case 2 (no QuestieDB): begins a quest in the log: ws log, one entry", got)
+L.execute('BAGTIP["0:13"] = { lines = { { type = 17, leftText = "Taken Letter" } } }')
+got = status(L, '5003, "Taken Letter Item", 0, 13, 97')
+check(got == "start=97|Taken Letter|true|log|nil|nil", "case 2: the tooltip names the begun quest too: still ONE entry, labelled begun", got)
+got = status(L, '2589, "Linen Cloth", 0, 4')
+check(got == "none=", "case 4 (no QuestieDB): nothing matched: status none, nothing more added", got)
+L.execute('FIGHT = true')
+got = status(L, '2590, "Wool Cloth", 0, 14')
+check(got == "nil=", "case 4 in a fight (no tooltip read): no status claimed", got)
+L.execute('FIGHT = false')
+got = status(L, '2590, "Wool Cloth", 0, 14')
+check(got == "none=", "case 4 after the fight: none", got)
+check(L.eval('select(2, WowCompanion.questsForItem("x"))') is None, "no item id: no status")
 
 # the log is read once per quest-log change
 L.execute('R0 = LOGREADS')
@@ -262,10 +299,35 @@ check(got == "18|Brotherhood of Thieves|4|true|nil", "QuestieDB: the item's rela
 got = ask(L, '6666, "Torn Map", 0, 11')
 check(got == "500|Questie's Starter|11|nil|true", "QuestieDB: the quest the item begins (startQuest)", got)
 
+# q79 WITH the QuestieDB mock: its relatedQuests out of the log (grey in the app), done or not; case 4 only when it knows none either
+L.execute('''
+REL = { [7001] = { 700, 701 }, [7002] = { 702 }, [7003] = { 18, 703 }, [7004] = { 710, 711, 712, 713, 714, 715 } }
+LibQuestieDB.ItemDB.relatedQuests = function(id) if id == 5555 then return { 18, 999 } end; return REL[id] end
+local qname = LibQuestieDB.QuestDB.name
+LibQuestieDB.QuestDB.name = function(id) if id == 701 then return "Questie Only Title" end; return qname(id) end
+TITLES[700] = "Old Chain Quest"; TITLES[702] = "Finished Business"; FLAGGED[702] = true; FLAGGED[700] = true
+''')
+fire(L, "QUEST_LOG_UPDATE")
+got = status(L, '7001, "Chain Token", 0, 15')
+check(got == "notlog=700|Old Chain Quest|nil|nil|true|true,701|Questie Only Title|nil|nil|true|nil",
+      "case 3: QuestieDB's quests out of the log: nl, the done one dn, the title the game's else QuestieDB's; status notlog", got)
+got = status(L, '7002, "Spent Token", 0, 16')
+check(got == "done=702|Finished Business|nil|nil|true|true", "case 3: every one done: status done", got)
+got = status(L, '7003, "Thug Token", 0, 17')
+check(got == "log=18|Brotherhood of Thieves|nil|nil|nil|nil",
+      "case 3 not added when a quest of the log matched (QuestieDB's other quest left out)", got)
+got = status(L, '7004, "Many Token", 0, 18')
+check(got.startswith("notlog=") and got.count("|true|") == 4, "case 3: at most QFI_NOTLOG_MAX (4) quests out of the log", got)
+got = status(L, '2589, "Linen Cloth", 0, 4')
+check(got == "none=", "case 4 (QuestieDB knows none either): none", got)
+got = status(L, '6666, "Torn Map", 0, 11')
+check(got == "start=500|Questie's Starter|true|nil|nil|nil", "case 2 with QuestieDB: startQuest, labelled begun", got)
+check(L.eval('C_QuestLog.SetSelectedQuest ~= nil') and int(L.eval('SELECTS')) == 0, "q79: still nothing selected")
+
 check(int(L.eval('SELECTS')) == 0 and int(L.eval('USES')) == 0, "nothing selected, nothing used", (L.eval('SELECTS'), L.eval('USES')))
 src = open(QUESTS, encoding='utf-8').read()
-check('local QV = "q78"' in src and "q77 THE BAG ITEM'S QUESTS" in src and "q76 THE PLAYER'S OWN PICK IS TOLD" in src,
-      "Quests.lua says q77, q76's note kept below it")
+check('local QV = "q79"' in src and "Does that mean there's no quest active for it?" in src and "q77 THE BAG ITEM'S QUESTS" in src and "q76 THE PLAYER'S OWN PICK IS TOLD" in src,
+      "Quests.lua says q79 (quoting the user), q77's note kept")
 part = src[src.index("-- q77 THE BAG ITEM'S QUESTS"):src.index("WC.questieReset = function()")]
 for bad in ("SetCVar", "SetBinding", "CreateMacro", "EditMacro", "SelectQuestLogEntry", "UseQuestLogSpecialItem", "GetScreen"):
     check(bad not in part, "q77 reads only: no " + bad)
