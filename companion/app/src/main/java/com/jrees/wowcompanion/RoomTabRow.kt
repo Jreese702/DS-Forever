@@ -39,6 +39,7 @@ object RoomTabsPad {
         "SOCIAL" -> "social"
         "SPELLBOOK", "TALENTS" -> "spells"
         "MACROS" -> "macros"
+        "COLLECTIONS" -> "collections"     // feat/collections-room: its five tabs on top, L / R step them
         else -> null
     }
 

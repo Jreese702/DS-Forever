@@ -1,0 +1,567 @@
+package com.jrees.wowcompanion
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.os.SystemClock
+import android.text.TextUtils
+import android.util.Log
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import com.jrees.wowcompanion.CollectionsModel.State
+import com.jrees.wowcompanion.CollectionsModel.Tab
+import org.json.JSONObject
+
+/**
+ * THE COLLECTIONS ROOM (the user, 2026-12-08: "We need to develope the collection and legacy talent pages."; their picks: "Own room, all
+ * tabs" - Mounts, Pets, Toys, Heirlooms when the game shows that tab, Appearances - and "List + details" for Mounts and Pets, the grid for
+ * Toys / Heirlooms / Appearances as the study's mock-ups). The game's Collections window rebuilt from the add-on's `coll` document
+ * (CollectionsModel); the game's own window stays one button away ("Game window": the pause wheel's GameWindows route, [onGameWindow]).
+ *
+ * The controller: while the room shows it holds the controller as the add-on's guest "collections" (aurapick's `copen` on showing,
+ * `cclose` on leaving: no game action); every press comes back relayed (`collpad`) and the cursor is the app's own. L / R step the tabs.
+ * B backs out of the details / the filter / the looks grid, then leaves for Home.
+ *
+ * Filters are the APP's (Favorites only): the game's journal filters are its window's saved settings and never touched.
+ */
+class CollectionsView(context: Context) : View(context), BLeadsHome {
+
+    /** B that leaves the room: the activity shows Home */
+    var onLeave: () -> Unit = {}
+    /** the "Game window" button: the game's own Collections window (the host's GameWindows route); a refusal's line, or null = done */
+    var onGameWindow: () -> String? = { null }
+
+    var state: State? = null
+        private set
+
+    // ---------------------------------------------------------------- the app's own choices
+    var tab: Tab = Tab.MOUNTS
+        private set
+    private val favOnly = HashMap<Tab, Boolean>()
+    private val sel = HashMap<Tab, Int>()
+    private val first = HashMap<Tab, Int>()
+    private var lookSel = 0
+    private var lookFirst = 0
+
+    /** where the cursor is: the Favorites box, the list / grid, the looks grid (Appearances), the buttons */
+    enum class Zone { FILTER, LIST, LOOKS, BUTTON }
+    var zone = Zone.LIST
+        private set
+    private var btn = 0
+    /** a line said for a while (a refusal of the Game window button) */
+    private var said: String? = null
+    private var saidAt = 0L
+
+    // ---------------------------------------------------------------- showing and leaving (the hold)
+    private var shown = false
+    private var openSent = false
+    private var openTapAt = -1_000_000L
+    private var closeTapAt = -1_000_000L
+    private var retries = 0
+    private var lastPadN = -1
+    private val recheck = Runnable { reconcile() }
+
+    /** a `coll` document (the host routes it here); [live] = current, not replayed from the backlog */
+    fun onDoc(msg: JSONObject, live: Boolean = true) {
+        if (msg.optString("type") != "coll") return
+        state = CollectionsModel.merge(state, msg)
+        if (tab !in CollectionsModel.tabs(state)) { tab = Tab.MOUNTS; zone = Zone.LIST }
+        if (live && shown && !openSent) sendOpen("on a document")
+        if (live) reconcile()
+        invalidate()
+    }
+
+    /** the room came on the screen: it takes the controller (aurapick's `copen`, no game action) */
+    fun onShown() {
+        shown = true; openSent = false; retries = 0; lastPadN = -1
+        zone = Zone.LIST; said = null
+        sendOpen("shown")
+        reconcileLater()
+        invalidate()
+    }
+
+    /** the room was left: the controller goes back (`cclose`, no game action) */
+    fun onHidden() {
+        if (shown) { val sent = tapDoor(close = true); if (sent) closeTapAt = SystemClock.uptimeMillis(); Log.i(TAG, "hidden: close ${if (sent) "sent" else "not sent"}") }
+        shown = false; openSent = false; retries = 0
+        reconcileLater()
+    }
+
+    /** Home's self-heal: the add-on still holds for this room while it is not on screen; one `cclose` (no game action) */
+    fun freeAgain(): Boolean {
+        val sent = tapDoor(close = true)
+        if (sent) closeTapAt = SystemClock.uptimeMillis()
+        Log.i(TAG, "free again: ${if (sent) "sent" else "not sent"}")
+        return sent
+    }
+
+    private fun sendOpen(why: String): Boolean {
+        val sent = tapDoor(close = false)
+        if (sent) { openSent = true; openTapAt = SystemClock.uptimeMillis() }
+        Log.i(TAG, "open ($why): ${if (sent) "sent" else "not sent"}")
+        return sent
+    }
+
+    private fun tapDoor(close: Boolean): Boolean {
+        val d = state?.door ?: return false
+        val col = (if (close) d.close else d.open) ?: return false
+        return TapBridge.tap(context, d.pad, d.row, col)
+    }
+
+    /** the add-on's own word (`ctl.want`) against the screen; a lost tap goes again after RETRY_MS, at most RETRY_MAX times */
+    private fun reconcile() {
+        removeCallbacks(recheck)
+        val s = state ?: return
+        val fix = when {
+            shown && !s.ctl.want -> "open"
+            !shown && s.ctl.want -> "close"
+            else -> null
+        }
+        if (fix == null) { retries = 0; return }
+        val since = SystemClock.uptimeMillis() - (if (fix == "open") openTapAt else closeTapAt)
+        if (since < RETRY_MS) { postDelayed(recheck, RETRY_MS - since + 50); return }
+        if (retries >= RETRY_MAX) return
+        retries++
+        val sent = if (fix == "open") sendOpen("again, try $retries") else freeAgain()
+        if (sent) postDelayed(recheck, RETRY_MS + 50)
+    }
+
+    private fun reconcileLater() { removeCallbacks(recheck); postDelayed(recheck, RETRY_MS + 50) }
+
+    // ---------------------------------------------------------------- B, L / R
+
+    /** B leads Home only from the list itself (else it backs out of the box / the grid / the buttons first) */
+    override fun bLeadsHome(): Boolean = zone == Zone.LIST
+
+    /** L / R: the tab before / after (wraps), the cursor back on the list */
+    fun shoulder(right: Boolean) {
+        setTab(CollectionsModel.nextTab(state, tab, right))
+    }
+
+    fun setTab(t: Tab) {
+        if (t == tab) return
+        tab = t; zone = Zone.LIST; btn = 0; said = null
+        invalidate()
+    }
+
+    // ---------------------------------------------------------------- the lists as they show now
+
+    private fun fav(t: Tab = tab) = favOnly[t] == true
+    private fun n(t: Tab = tab) = CollectionsModel.count(state, t, fav(t))
+    private fun index(t: Tab = tab): Int = (sel[t] ?: 0).coerceIn(0, maxOf(0, n(t) - 1))
+    private fun lookCat(): CollectionsModel.LookCat? = state?.looks?.getOrNull(index(Tab.LOOKS))
+
+    /** the buttons of the details pane, in order (step 1: the game's own window) */
+    private fun buttons(): List<String> = listOf(GAME_WINDOW)
+
+    private fun press(b: String) {
+        when (b) {
+            GAME_WINDOW -> onGameWindow()?.let { say(it) }
+        }
+    }
+
+    private fun say(line: String) { said = line; saidAt = SystemClock.uptimeMillis(); invalidate(); postDelayed({ invalidate() }, SAY_MS + 50) }
+
+    // ---------------------------------------------------------------- the controller
+
+    /** a press the add-on relayed ({"type":"collpad"}); only while this room shows (the host checks) */
+    fun onPad(msg: JSONObject) {
+        val n = msg.optInt("n", -1)
+        if (n == lastPadN) return
+        lastPadN = n
+        if (msg.has("lost")) { invalidate(); return }
+        onKey(msg.optString("k"))
+    }
+
+    /** one press (relayed, or a test's) */
+    fun onKey(k: String) {
+        when (k) {
+            "PADLSHOULDER", "PADRSHOULDER" -> { shoulder(k == "PADRSHOULDER"); return }
+            "PADDUP", "PADDDOWN", "PADDLEFT", "PADDRIGHT" -> move(k)
+            "PAD1" -> a()
+            "PAD2" -> back()
+        }
+        invalidate()
+    }
+
+    private fun move(k: String) {
+        val cols = CollectionsModel.cols(tab)
+        when (zone) {
+            Zone.LIST -> {
+                val next = CollectionsModel.step(index(), n(), cols, k)
+                if (next != null) { sel[tab] = next; return }
+                when (k) {
+                    "PADDUP" -> if (CollectionsModel.hasFavFilter(tab)) zone = Zone.FILTER
+                    "PADDRIGHT" -> zone = if (tab == Tab.LOOKS && (lookCat()?.looks?.isNotEmpty() == true)) Zone.LOOKS else Zone.BUTTON
+                }
+            }
+            Zone.FILTER -> when (k) {
+                "PADDDOWN" -> zone = Zone.LIST
+                "PADDRIGHT" -> zone = Zone.BUTTON
+            }
+            Zone.LOOKS -> {
+                val l = lookCat()?.looks.orEmpty()
+                val next = CollectionsModel.step(lookSel, l.size, CollectionsModel.LOOK_COLS, k)
+                if (next != null) { lookSel = next; return }
+                when (k) {
+                    "PADDLEFT" -> zone = Zone.LIST
+                    "PADDDOWN" -> zone = Zone.BUTTON
+                }
+            }
+            Zone.BUTTON -> {
+                val b = buttons()
+                when (k) {
+                    "PADDUP" -> if (btn > 0) btn-- else if (tab == Tab.LOOKS && lookCat()?.looks?.isNotEmpty() == true) zone = Zone.LOOKS
+                    "PADDDOWN" -> if (btn < b.size - 1) btn++
+                    "PADDLEFT" -> zone = if (tab == Tab.LOOKS && lookCat()?.looks?.isNotEmpty() == true) Zone.LOOKS else Zone.LIST
+                }
+            }
+        }
+    }
+
+    private fun a() {
+        when (zone) {
+            Zone.FILTER -> toggleFav()
+            Zone.LIST -> if (tab == Tab.LOOKS && lookCat()?.looks?.isNotEmpty() == true) { zone = Zone.LOOKS; lookSel = 0 }
+            Zone.LOOKS -> {}
+            Zone.BUTTON -> buttons().getOrNull(btn)?.let { press(it) }
+        }
+    }
+
+    private fun back() {
+        when (zone) {
+            Zone.LIST -> onLeave()
+            else -> zone = Zone.LIST
+        }
+    }
+
+    private fun toggleFav() {
+        favOnly[tab] = !fav()
+        sel[tab] = 0; first[tab] = 0
+        invalidate()
+    }
+
+    // ---------------------------------------------------------------- drawing
+
+    private val hits = ArrayList<Pair<RectF, () -> Unit>>()
+    private var listBox = RectF()
+    private var lookBox = RectF()
+    private val bmp = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    private fun cy(p: Paint, y: Float) = y - (p.ascent() + p.descent()) / 2f
+    private fun text(c: Canvas, s: String, x: Float, y: Float, size: Float, col: Int = Theme.text, max: Float = 9999f, right: Boolean = false) {
+        val p = UiKit.bodyPaint(size, col).apply { if (right) textAlign = Paint.Align.RIGHT }
+        c.drawText(TextUtils.ellipsize(s, p, max, TextUtils.TruncateAt.END).toString(), x, cy(p, y), p)
+    }
+    /** a wrapped paragraph (new lines kept) up to [maxY]; returns the y under it */
+    private fun para(c: Canvas, s: String, x: Float, y: Float, w: Float, size: Float, col: Int = Theme.text, maxY: Float = Float.MAX_VALUE): Float {
+        val p = UiKit.bodyPaint(size, col)
+        var yy = y
+        for (block in s.split("\n")) {
+            var line = ""
+            for (word in block.split(" ")) {
+                val t = if (line.isEmpty()) word else "$line $word"
+                if (p.measureText(t) > w && line.isNotEmpty()) {
+                    if (yy > maxY) return yy
+                    c.drawText(line, x, yy, p); yy += size * 1.3f; line = word
+                } else line = t
+            }
+            if (line.isNotEmpty()) { if (yy > maxY) return yy; c.drawText(line, x, yy, p); yy += size * 1.3f }
+        }
+        return yy
+    }
+    private fun icon(id: Int) = Icons.get(id.takeIf { it > 0 } ?: Icons.QUESTION_MARK) ?: Icons.get(Icons.QUESTION_MARK)
+
+    override fun onDraw(c: Canvas) {
+        hits.clear()
+        val w = width.toFloat().takeIf { it > 0f } ?: 1240f
+        val h = height.toFloat().takeIf { it > 0f } ?: (1080 - Strip.HEIGHT).toFloat()
+        c.drawColor(Theme.ink)
+        val s = state
+        UiKit.header(c, w, Tr.t("Collections"), CollectionsModel.note(s, tab, fav()))
+        tabRow(c, w)
+        val bottom = h - 70f
+        if (s == null || !CollectionsModel.loaded(s, tab)) {
+            text(c, Tr.t("Waiting for the game's collections"), w / 2f - 260f, 400f, 28f, Theme.dim)
+            drawButtons(c, RectF(w - 400f, bottom - 110f, w - 30f, bottom - 10f))
+        } else when (tab) {
+            Tab.MOUNTS, Tab.PETS -> listAndDetails(c, s, w, bottom)
+            Tab.TOYS, Tab.HEIRLOOMS -> gridAndDetails(c, s, w, bottom)
+            Tab.LOOKS -> looks(c, s, w, bottom)
+        }
+        val line = said?.takeIf { SystemClock.uptimeMillis() - saidAt < SAY_MS }
+        if (line != null) text(c, line, 30f, h - 34f, 24f, Theme.gold, w / 2f)
+        UiKit.hints(c, w - 22f, h - 34f, "rev_rshoulder" to Tr.t("Tabs"), UiKit.backGlyph() to Tr.t(if (zone == Zone.LIST) "Home" else "Back"))
+    }
+
+    private fun tabRow(c: Canvas, w: Float) {
+        val tabs = CollectionsModel.tabs(state)
+        val x0 = 12f + UiKit.TAB_END_W
+        val tw = (w - 2f * x0 - 8f * (tabs.size - 1)) / tabs.size
+        val rs = tabs.indices.map { RectF(x0 + it * (tw + 8f), 72f, x0 + it * (tw + 8f) + tw, 146f) }
+        for ((i, t) in tabs.withIndex()) {
+            UiKit.tab(c, rs[i], CollectionsModel.tabWord(state, t), t == tab)
+            hits += RectF(rs[i]) to { setTab(t) }
+        }
+        UiKit.tabEnds(c, rs.first(), rs.last())
+    }
+
+    private fun favBox(c: Canvas, y: Float) {
+        val on = fav()
+        UiKit.check(c, 40f, y, 30f, on)
+        text(c, Tr.t("Favorites only"), 66f, y, 24f)
+        val r = RectF(14f, y - 26f, 300f, y + 26f)
+        if (zone == Zone.FILTER) UiKit.focus(c, r)
+        hits += r to { zone = Zone.FILTER; toggleFav() }
+    }
+
+    /** the details pane's buttons stacked in [r] from its bottom up */
+    private fun drawButtons(c: Canvas, r: RectF) {
+        val b = buttons()
+        val bh = 90f; val gap = 14f
+        for ((i, name) in b.withIndex()) {
+            val top = r.bottom - (b.size - i) * bh - (b.size - 1 - i) * gap
+            val br = RectF(r.left, top, r.right, top + bh)
+            UiKit.button(c, br, Tr.t(name), UiKit.Button.UP)
+            if (zone == Zone.BUTTON && btn == i) UiKit.focus(c, br)
+            hits += br to { zone = Zone.BUTTON; btn = i; press(name) }
+        }
+    }
+
+    // ---------------------------------------------------------------- Mounts / Pets: the list + details (coll_1_mounts)
+
+    private fun listAndDetails(c: Canvas, s: State, w: Float, bottom: Float) {
+        val split = 640f
+        favBox(c, 186f)
+        UiKit.pane(c, RectF(10f, 222f, split - 6f, bottom))
+        val rowH = 74f
+        val visible = ((bottom - 228f) / rowH).toInt()
+        val count = n()
+        val at = index()
+        val f = CollectionsModel.scrollFor(at, first[tab] ?: 0, visible, count)
+        first[tab] = f
+        listBox = RectF(10f, 222f, split - 6f, bottom)
+        if (count == 0) text(c, Tr.t(if (fav()) "No favorites" else "None collected"), 40f, 270f, 24f, Theme.dim)
+        for (k in 0 until visible) {
+            val i = f + k
+            if (i >= count) break
+            val y = 228f + k * rowH
+            val r = RectF(14f, y, split - 10f, y + 72f)
+            UiKit.listLine(c, r, i == at)
+            val (name, ic, isFav, dim, active) = if (tab == Tab.MOUNTS) {
+                val m = CollectionsModel.mounts(s, fav())[i]
+                Row(m.name, m.icon, m.fav, CollectionsModel.mountRefused(s, m), s.ms.active == m.id)
+            } else {
+                val p = CollectionsModel.pets(s, fav())[i]
+                Row(p.name, p.icon, p.fav, CollectionsModel.petRefused(s, p), s.ps.summoned == p.guid)
+            }
+            UiKit.slot(c, icon(ic), r.left + 12f, r.top + 8f, 56f, dim = dim)
+            text(c, name, r.left + 88f, r.centerY(), 26f, if (dim) Theme.dim else Color.WHITE, 400f)
+            if (active) text(c, Tr.t("Summoned"), r.right - 60f, r.centerY(), 20f, GREEN, right = true)
+            if (isFav) text(c, STAR, r.right - 20f, r.centerY(), 30f, GOLD_STAR, right = true)
+            if (zone == Zone.LIST && i == at) UiKit.focus(c, r)
+            hits += r to { zone = Zone.LIST; sel[tab] = i }
+        }
+        UiKit.pane(c, RectF(split, 156f, w, bottom), right = true)
+        UiKit.paneDivider(c, split, 156f, bottom)
+        val x0 = split + 30f
+        val btnTop = bottom - 10f - buttons().size * 104f
+        if (count > 0) {
+            if (tab == Tab.MOUNTS) {
+                val m = CollectionsModel.mounts(s, fav())[at]
+                details(c, w, x0, m.icon, m.name, listOfNotNull(if (m.fav) "$STAR ${Tr.t("Favorite")}" else null).joinToString("  "),
+                    CollectionsModel.mountLine(s, m), CollectionsModel.mountRefused(s, m), m.source, m.desc, btnTop)
+            } else {
+                val p = CollectionsModel.pets(s, fav())[at]
+                val sub = listOfNotNull(if (p.level > 0) "${Tr.t("Level")} ${p.level}" else null,
+                    if (p.fav) "$STAR ${Tr.t("Favorite")}" else null).joinToString("  ")
+                details(c, w, x0, p.icon, p.name, sub, CollectionsModel.petLine(s, p), CollectionsModel.petRefused(s, p), p.source, p.desc, btnTop,
+                    species = p.species)
+            }
+        }
+        drawButtons(c, RectF(x0, btnTop, w - 30f, bottom - 10f))
+    }
+
+    private data class Row(val name: String, val icon: Int, val fav: Boolean, val dim: Boolean, val active: Boolean)
+
+    /** the details: the framed icon, the name, a gold line, a state line (green, or the game's refusal in red), the source, the text */
+    private fun details(c: Canvas, w: Float, x0: Float, ic: Int, name: String, sub: String?, state: String?, refused: Boolean,
+                        source: String?, desc: String?, maxY: Float, iconSize: Float = 150f, species: String? = null) {
+        UiKit.framed(c, icon(ic), x0, 190f, iconSize)
+        val tx = x0 + iconSize + 22f
+        text(c, name, tx, 226f, 32f, Color.WHITE, w - tx - 30f)
+        var y = 270f
+        if (!species.isNullOrEmpty()) { text(c, species, tx, y, 22f, Theme.text, w - tx - 30f); y += 36f }
+        if (!sub.isNullOrEmpty()) { text(c, sub, tx, y, 22f, Theme.gold, w - tx - 30f); y += 38f }
+        if (!state.isNullOrEmpty()) text(c, state, tx, y, 22f, if (refused) RED else GREEN, w - tx - 30f)
+        var py = 190f + iconSize + 50f
+        if (!source.isNullOrEmpty()) py = para(c, source, x0, py, w - x0 - 30f, 23f, Theme.gold, maxY - 40f) + 8f
+        if (!desc.isNullOrEmpty()) para(c, desc, x0, py, w - x0 - 30f, 23f, Theme.dim, maxY - 40f)
+    }
+
+    // ---------------------------------------------------------------- Toys / Heirlooms: the grid + details (coll_2_toys)
+
+    private fun gridAndDetails(c: Canvas, s: State, w: Float, bottom: Float) {
+        val split = 700f
+        val top = if (tab == Tab.TOYS) { favBox(c, 186f); 222f } else 156f
+        UiKit.pane(c, RectF(10f, top, split - 6f, bottom))
+        val cols = CollectionsModel.TOY_COLS
+        val sz = 88f; val pitch = 108f
+        val caveat = if (tab == Tab.TOYS) CollectionsModel.toyFilterLine(s) else
+            if (s.heir?.partial == true) Tr.t("Only what the game's own heirloom filter shows") else null
+        val gridBottom = bottom - (if (caveat != null) 80f else 10f)
+        val visible = ((gridBottom - top - 26f) / pitch).toInt().coerceAtLeast(1)
+        val count = n()
+        val rows = (count + cols - 1) / cols
+        val at = index()
+        val f = CollectionsModel.scrollFor(at / cols, first[tab] ?: 0, visible, rows)
+        first[tab] = f
+        listBox = RectF(10f, top, split - 6f, gridBottom)
+        if (count == 0) text(c, Tr.t(if (fav()) "No favorites" else "None here"), 40f, top + 50f, 24f, Theme.dim)
+        for (k in 0 until visible * cols) {
+            val i = f * cols + k
+            if (i >= count) break
+            val x = 36f + (k % cols) * pitch; val y = top + 26f + (k / cols) * pitch
+            val (ic, has) = if (tab == Tab.TOYS) CollectionsModel.toys(s, fav())[i].let { it.icon to it.has }
+                else CollectionsModel.heirlooms(s)[i].let { it.icon to it.has }
+            UiKit.slot(c, icon(ic), x, y, sz, dim = !has)
+            val r = RectF(x - 6f, y - 6f, x + sz + 6f, y + sz + 6f)
+            if (i == at && zone == Zone.LIST) UiKit.focus(c, r)
+            hits += r to { zone = Zone.LIST; sel[tab] = i }
+        }
+        if (caveat != null) para(c, caveat, 36f, bottom - 56f, split - 70f, 21f, Theme.dim)
+        UiKit.pane(c, RectF(split, 156f, w, bottom), right = true)
+        UiKit.paneDivider(c, split, 156f, bottom)
+        val x0 = split + 30f
+        val btnTop = bottom - 10f - buttons().size * 104f
+        if (count > 0) {
+            if (tab == Tab.TOYS) {
+                val t = CollectionsModel.toys(s, fav())[at]
+                val sub = listOfNotNull(Tr.t("Toy"), if (t.fav) "$STAR ${Tr.t("Favorite")}" else null).joinToString("  ")
+                details(c, w, x0, t.icon, t.name, sub, if (t.has) null else Tr.t("Not collected"), !t.has, null,
+                    t.tip.joinToString("\n").ifEmpty { null }, btnTop, iconSize = 130f)
+            } else {
+                val e = CollectionsModel.heirlooms(s)[at]
+                details(c, w, x0, e.icon, e.name, Tr.t("Heirloom"), if (e.has) Tr.t("Collected") else Tr.t("Not collected"), !e.has,
+                    e.source, null, btnTop, iconSize = 130f)
+            }
+        }
+        drawButtons(c, RectF(x0, btnTop, w - 30f, bottom - 10f))
+    }
+
+    // ---------------------------------------------------------------- Appearances: the categories + the looks (coll_3_appearances)
+
+    private fun looks(c: Canvas, s: State, w: Float, bottom: Float) {
+        val split = 330f
+        UiKit.pane(c, RectF(10f, 156f, split - 6f, bottom))
+        val cats = s.looks.orEmpty()
+        val rowH = 57f
+        val visible = ((bottom - 160f) / rowH).toInt()
+        val at = index()
+        val f = CollectionsModel.scrollFor(at, first[tab] ?: 0, visible, cats.size)
+        first[tab] = f
+        listBox = RectF(10f, 156f, split - 6f, bottom)
+        if (cats.isEmpty()) text(c, Tr.t("None collected"), 40f, 200f, 24f, Theme.dim)
+        for (k in 0 until visible) {
+            val i = f + k
+            if (i >= cats.size) break
+            val y = 160f + k * rowH
+            val r = RectF(14f, y, split - 10f, y + 56f)
+            UiKit.listLine(c, r, i == at)
+            text(c, cats[i].name, r.left + 20f, r.centerY(), 24f, Color.WHITE, 220f)
+            text(c, "${cats[i].count}", r.right - 16f, r.centerY(), 22f, Theme.dim, right = true)
+            if (zone == Zone.LIST && i == at) UiKit.focus(c, r)
+            hits += r to { zone = Zone.LIST; if (sel[tab] != i) { sel[tab] = i; lookSel = 0; lookFirst = 0 } }
+        }
+        UiKit.pane(c, RectF(split, 156f, w, bottom), right = true)
+        UiKit.paneDivider(c, split, 156f, bottom)
+        val cat = cats.getOrNull(at)
+        val btnTop = bottom - 10f - buttons().size * 104f
+        if (cat != null) {
+            text(c, "${cat.name}: ${cat.count} ${Tr.t("looks collected")}", split + 30f, 190f, 28f, Theme.gold, w - split - 60f)
+            val cols = CollectionsModel.LOOK_COLS
+            val sz = 150f; val px = 172f; val py = 200f
+            val gridTop = 236f
+            val gridBottom = btnTop - 70f
+            val vis = ((gridBottom - gridTop) / py).toInt().coerceAtLeast(1)
+            val l = cat.looks
+            lookSel = lookSel.coerceIn(0, maxOf(0, l.size - 1))
+            lookFirst = CollectionsModel.scrollFor(lookSel / cols, lookFirst, vis, (l.size + cols - 1) / cols)
+            lookBox = RectF(split, gridTop - 10f, w, gridBottom)
+            for (k in 0 until vis * cols) {
+                val i = lookFirst * cols + k
+                if (i >= l.size) break
+                val x = split + 40f + (k % cols) * px; val y = gridTop + (k / cols) * py
+                UiKit.framed(c, icon(l[i].icon), x, y, sz)
+                if (l[i].visual in cat.worn) text(c, Tr.t("Worn"), x + sz / 2f - 26f, y + sz + 22f, 20f, GREEN)
+                val r = RectF(x - 4f, y - 4f, x + sz + 4f, y + sz + 4f)
+                if (zone == Zone.LOOKS && i == lookSel) UiKit.focus(c, r)
+                hits += r to { zone = Zone.LOOKS; lookSel = i }
+            }
+            val cap = CollectionsModel.lookCapLine(cat)
+            val words = Tr.t("Looks are changed at a Transmogrifier, in the game's own window.") + (cap?.let { "  $it." } ?: "")
+            para(c, words, split + 30f, btnTop - 40f, w - split - 60f, 22f, Theme.dim)
+        }
+        drawButtons(c, RectF(w - 400f, btnTop, w - 30f, bottom - 10f))
+    }
+
+    // ---------------------------------------------------------------- touch
+
+    private var downY = 0f
+    private var lastY = 0f
+    private var downX = 0f
+    private var moved = false
+    private var dragAcc = 0f
+    private var dragLooks = false
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; lastY = e.y; moved = false; dragAcc = 0f; dragLooks = lookBox.contains(e.x, e.y) && tab == Tab.LOOKS }
+            MotionEvent.ACTION_MOVE -> {
+                if (!moved && (Math.abs(e.y - downY) > slop || Math.abs(e.x - downX) > slop)) moved = true
+                if (moved) {
+                    dragAcc += lastY - e.y
+                    val step = if (dragLooks) 200f else if (tab == Tab.TOYS || tab == Tab.HEIRLOOMS) 108f else 74f
+                    while (Math.abs(dragAcc) >= step) {
+                        val d = if (dragAcc > 0) 1 else -1
+                        dragAcc -= d * step
+                        scrollBy(d)
+                    }
+                    invalidate()
+                }
+                lastY = e.y
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!moved) hits.lastOrNull { it.first.contains(e.x, e.y) }?.second?.invoke()
+                invalidate()
+            }
+        }
+        return true
+    }
+
+    /** a finger's drag: the selection moves a row (the list follows it) */
+    private fun scrollBy(rows: Int) {
+        if (dragLooks) {
+            val l = lookCat()?.looks.orEmpty()
+            lookSel = (lookSel + rows * CollectionsModel.LOOK_COLS).coerceIn(0, maxOf(0, l.size - 1))
+        } else {
+            sel[tab] = (index() + rows * CollectionsModel.cols(tab)).coerceIn(0, maxOf(0, n() - 1))
+        }
+    }
+
+    companion object {
+        const val TAG = "WCCOLL"
+        const val GAME_WINDOW = "Game window"
+        const val RETRY_MS = 1500L
+        const val RETRY_MAX = 3
+        const val SAY_MS = 4000L
+        const val STAR = "★"
+        val GOLD_STAR = Color.rgb(255, 210, 0)
+        val GREEN = Color.rgb(30, 255, 0)
+        val RED = Color.rgb(255, 72, 64)
+    }
+}

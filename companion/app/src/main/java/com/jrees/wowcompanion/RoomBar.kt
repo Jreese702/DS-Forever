@@ -72,7 +72,7 @@ object RoomBar {
     fun word(r: String): String = when (r) {
         "MAP" -> "Map"; "QUESTS" -> "Quests"; "SPELLBOOK" -> "Spellbook"; "TALENTS" -> "Talents"; "PROFESSIONS" -> "Professions"
         "GROUPFINDER" -> "Group Finder"; "CHARACTER" -> "Character"; "BAGS" -> "Bags"; "CONTROLLER" -> "Controller"; "SOCIAL" -> "Social"
-        "MACROS" -> "Macros"; "SETTINGS" -> "Settings"
+        "MACROS" -> "Macros"; "SETTINGS" -> "Settings"; "COLLECTIONS" -> "Collections"
         else -> r.lowercase().replaceFirstChar { it.uppercase() }
     }
 

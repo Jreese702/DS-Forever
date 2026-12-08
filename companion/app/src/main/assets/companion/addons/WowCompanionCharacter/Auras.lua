@@ -51,7 +51,9 @@ if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function
 local CALL, isPlain = WC.CALL, WC.isPlain
 local format = string.format
 
-local AV = "a10"    -- bump on every change; the app shows it, so a stale build is visible
+local AV = "a11"    -- bump on every change; the app shows it, so a stale build is visible
+-- a11 (2026-12-08, THE COLLECTIONS ROOM: the user, "We need to develope the collection and legacy talent pages."): two more fixed keys
+-- on this row, "copen" / "cclose", handed to Collections.lua (the room took / lets go of the controller). No game action
 -- a10 (2026-12-03, the AURA SHEET: the user, "its really hard to see what im doing in it and get a good basis of what I am looking at";
 -- their pick: the buffs grouped as yours / from others / weapon enchants / food & flasks): each buff says whose it is (`me`, the
 -- game's isFromPlayerOrPlayerPet, plain only) and food / flask (`k`); the tooltip keeps up to TIP_LINES lines (was 8: the sheet never
@@ -343,6 +345,7 @@ local function emit(force)
             if type(a.id) == "number" then a.slot = pad.slotFor("aura", a.id); present[a.id] = true end
         end
         present.open, present.close = true, true          -- the Character room's two fixed cells are never freed
+        present.copen, present.cclose = true, true        -- a11: nor the Collections room's two
         pad.retain("aura", present)
     end
     if pad then local okp, g = pcall(pad.describe); if okp then doc.pad = g end end
@@ -443,6 +446,12 @@ local function onPick(key)
         if type(C) == "table" then pcall(key == "open" and C.touchOpen or C.touchClose) end
         return
     end
+    if key == "copen" or key == "cclose" then
+        -- a11: the Collections room's two keys (Collections.lua claims them at load; the pad is full). No game action
+        local C = WC.collections
+        if type(C) == "table" then pcall(key == "copen" and C.open or C.close) end
+        return
+    end
     if InCombatLockdown() then return ack("pick", key, false, "in combat") end
     if type(key) ~= "number" then return ack("pick", nil, false, "unknown slot") end
     if not cell then return ack("pick", key, false, "no cancel cell") end
@@ -484,6 +493,7 @@ end
 if WC.pad then
     -- the Character room's fixed cells FIRST (columns 0 and 1; Character.lua, loaded before this file, claims them too)
     if type(WC.pad.slotFor) == "function" then WC.pad.slotFor("aura", "open"); WC.pad.slotFor("aura", "close") end
+    if type(WC.pad.slotFor) == "function" then WC.pad.slotFor("aura", "copen"); WC.pad.slotFor("aura", "cclose") end      -- a11
     WC.pad.op("aurapick", "aura", onPick)
     -- ITS SECURE CELLS (the pad is full: the Character room shares my own row, 2026-10-01; 1.0.8: its gear sets too): 0 = the buff cancel, no action
     -- until a pick arms it; 1 / 2 = the game's own Character window opened / closed the game's way (Character.lua owns them)

@@ -270,6 +270,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     private lateinit var calendarView: CalendarView
     /** the Macros room (Spells s10; the user, 2026-11-13: "start building a macro room ... Use the room slot for macros") */
     private lateinit var macrosView: MacrosView
+    /** the Collections room (feat/collections-room; the user, 2026-12-08: "We need to develope the collection and legacy talent pages.") */
+    private lateinit var collectionsView: CollectionsView
     /** the game's own calendar window was open at the last `calendar` document; null until the first (no room jump at start) */
     private var calWin: Boolean? = null
     /** the game's own macro window open at the last macros document (D2: its OPENING brings the Macros room up) */
@@ -1101,7 +1103,13 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // THE CALENDAR BUTTON (the user, 2026-11-13: "The calender can be moved up to a button on the right side of the map name make it
         // small"): the small button at the right end of Home's map-name band opens the Calendar room, on the first touch in a fight too
         homeView.onCalendar = { if (room != Room.CALENDAR) show(Room.CALENDAR) }
-        for (v in listOf<View>(homeView, mapView, worldMapRoom, questsView, castView, spellbookView, controllerView, talentsView, professionsView, groupFinderView, characterView, bagsView, chatView, socialView, calendarView, macrosView, settingsRoom)) {
+        // THE COLLECTIONS ROOM (the user's pick "Own room, all tabs"; opened from the pause wheel's Collections slice): B at its list goes
+        // HOME; its "Game window" button opens the GAME'S own Collections window the wheel's way (GameWindows), then Home, where B closes it
+        collectionsView = CollectionsView(this).apply {
+            onLeave = { roomLeft(Room.COLLECTIONS) }
+            onGameWindow = { collectionsGameWindow() }
+        }
+        for (v in listOf<View>(homeView, mapView, worldMapRoom, questsView, castView, spellbookView, controllerView, talentsView, professionsView, groupFinderView, characterView, bagsView, chatView, socialView, calendarView, macrosView, collectionsView, settingsRoom)) {
             // P4: every room ends at the XP track's top (935, the ruling); Home reaches under it (its frame: HomeView.trackInset)
             content.addView(v, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { if (v !== homeView) bottomMargin = Strip.TRACKS })
@@ -2186,6 +2194,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // the Macros room holds the controller while it shows (its own guest "macros"): `f` / `fb` on leaving, `h` on entering
         val macIn = r == Room.MACROS && room != Room.MACROS
         if (room == Room.MACROS && r != Room.MACROS) macrosView.onHidden()
+        // the Collections room holds the controller while it shows (its own guest "collections"): `cclose` on leaving, `copen` on entering
+        val collIn = r == Room.COLLECTIONS && room != Room.COLLECTIONS
+        if (room == Room.COLLECTIONS && r != Room.COLLECTIONS) collectionsView.onHidden()
         // THE CHAT ROOM'S GLIDE (b-chat-slide): a glide still running lands at once; Home's picture is taken BEFORE it gives the map
         // and the bars back (after that its slots are empty)
         chatGlideEnd()
@@ -2254,6 +2265,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             Room.SOCIAL -> socialView
             Room.CALENDAR -> calendarView
             Room.MACROS -> macrosView
+            Room.COLLECTIONS -> collectionsView
             Room.SETTINGS -> settingsRoom
         }
         shownView?.takeIf { it !== v }?.let { it.alpha = 1f; it.scaleX = 1f; it.scaleY = 1f }
@@ -2273,6 +2285,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         if (gfIn) groupFinderView.onShown()
         if (calIn) calendarView.onShown()
         if (macIn) macrosView.onShown()
+        if (collIn) collectionsView.onShown()
         // ... and the same rooms take the controller here, for every route that brings them up (each tap guarded on the room not
         // holding already: a room the GAME opened holds before its jump lands here, so nothing is tapped then - the trainer lend too)
         if (!adopt) touchRoomsEnter(was, r)
@@ -4223,6 +4236,24 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         }
     }
 
+    /**
+     * the Collections room's "Game window" button (the user's pick: keep it): the game's own Collections window through the pause wheel's
+     * GameWindows route (Radial r31's secure cell, one tap = the player's press), then Home, where B closes it. A refusal's line back
+     */
+    private fun collectionsGameWindow(): String? {
+        val now = SystemClock.uptimeMillis()
+        return when (val o = GameWindows.open(GameWindows.COLLECTIONS, GameWindows.doc, homeView.inFight())) {
+            is GameWindows.Open.Refuse -> o.line
+            GameWindows.Open.Shown -> { show(Room.HOME); null }
+            is GameWindows.Open.Cell -> {
+                val sent = TapBridge.tap(this, questsPad, o.row, o.col) { why -> Log.i("WCHOME", "collections: game window tap refused ($why)") }
+                Log.i("WCHOME", "collections: game window ${if (sent) "sent" else "NOT sent"} (${o.row} ${o.col})")
+                if (!sent) GameWindows.NO_ADDON_LINE else { GameWindows.markOpened(GameWindows.COLLECTIONS, now); show(Room.HOME); null }
+            }
+            GameWindows.Open.Info -> GameWindows.NOT_HERE_LINE
+        }
+    }
+
     /** feat/wheel-game-windows: B on Home with a game window the wheel opened still shown: one tap on its close cell (true = done) */
     private fun gameWindowB(): Boolean {
         if (room != Room.HOME) return false
@@ -4683,6 +4714,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             Room.SPELLBOOK -> spellbookView.shoulder(right)
             Room.TALENTS -> talentsView.shoulder(right)
             Room.MACROS -> macrosView.shoulder(right)
+            Room.COLLECTIONS -> collectionsView.shoulder(right)
             else -> {}
         }
     }
@@ -4745,6 +4777,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "character" to Pair({ room == Room.CHARACTER }, { characterView.freeAgain() }),
             "calendar" to Pair({ room == Room.CALENDAR }, { calendarView.freeAgain() }),
             "macros" to Pair({ room == Room.MACROS }, { macrosView.freeAgain() }),
+            "collections" to Pair({ room == Room.COLLECTIONS }, { collectionsView.freeAgain() }),
             "professions" to Pair({ room == Room.PROFESSIONS }, { professionsView.freeAgain() }),
             "groupfinder" to Pair({ room == Room.GROUPFINDER }, { groupFinderView.freeAgain() }),
             "social" to Pair({ room == Room.SOCIAL }, { socialView.freeAgain() }),
@@ -5818,6 +5851,11 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             }
             "macack" -> macrosView.onDoc(msg, current)
             "macpad" -> if (current) { if (room == Room.MACROS) macrosView.onPad(msg) else if (!msg.has("lost")) freeHidden("macros", press = true) }
+            // the Collections room (Character.lua's COLLECTIONS ROOM block): its lists; the controller's presses while it shows (a press
+            // while it is hidden: the guest still holds, freed by the one rule for every room)
+            "coll" -> collectionsView.onDoc(msg, current)
+            "collpad" -> if (current) { if (room == Room.COLLECTIONS) { if (!relayedShoulderDropped(msg)) collectionsView.onPad(msg) }
+                else if (!msg.has("lost")) freeHidden("collections", press = true) }
             // a press while the room is hidden means Calendar still holds: free it (the one rule for every room)
             "calpad" -> if (current) { if (room == Room.CALENDAR) calendarView.onPad(msg) else if (!msg.has("lost")) freeHidden("calendar", press = true) }
             // the Talents page (spells session): the tree, the chosen talent, the controller's place, the answers

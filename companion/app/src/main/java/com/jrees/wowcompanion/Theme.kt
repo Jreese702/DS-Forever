@@ -256,5 +256,8 @@ enum class Room(val label: String, val onBar: Boolean = true) {
     // (HomeCalendarButton) and the game's own calendar window; MACROS is where it stood, the last room before Settings
     CALENDAR("CALENDAR", onBar = false),
     MACROS("MACROS"),             // Spells s10's Macros room (the game's macro window rebuilt)
+    // THE COLLECTIONS ROOM (the user, 2026-12-08: "We need to develope the collection and legacy talent pages."; their pick "Own room,
+    // all tabs"): off the bar (Chat's / Calendar's precedent), opened from the pause wheel's Collections slice
+    COLLECTIONS("COLLECTIONS", onBar = false),
     SETTINGS("SETTINGS")          // keep last: the strip lays rooms out in this order
 }

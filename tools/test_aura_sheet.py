@@ -63,7 +63,7 @@ def main():
     src = open(os.path.join(tac.ADDONS, "WowCompanionCharacter", "Auras.lua"), encoding="utf-8").read()
     L.execute(src)
     W = G.WowCompanion.auras
-    chk("Auras.lua a10", W.version == "a10", W.version)
+    chk("Auras.lua a11", W.version == "a11", W.version)
     W.emit(True)
     d = G.LASTDOC
     b = {a.id: a for a in tac.lst(d.b)}
