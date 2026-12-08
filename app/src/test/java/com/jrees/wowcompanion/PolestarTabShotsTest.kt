@@ -121,6 +121,7 @@ class PolestarTabShotsTest {
     }
     private fun tab(v: QuestsView): Int = field(v, "tab")
     private fun onTabs(v: QuestsView): Boolean = field(v, "onTabs")
+    private fun pane(v: QuestsView): PolestarPane = field(v, "psPane")
     private fun cur(v: QuestsView): PolestarTab.Cursor = v.psMenu.cur      // pm1: the one Polestar menu (PolestarMenu)
     private fun key(v: QuestsView, k: String) { v.onDirect(k); frames(v, 2) }
 
@@ -291,10 +292,17 @@ class PolestarTabShotsTest {
         toPolestar(v)
         repeat(10) { key(v, "PADDDOWN") }
         assertEquals("s:14", cur(v).sel)
+        assertTrue("the Left hint on the bar while the cursor is in the list", pane(v).leftHint)
         shot(v, "20_bar_steps_scrolled")
         key(v, "PADDLEFT")
         assertEquals("Left: the bar at once", "guide", cur(v).sel)
         assertEquals(1, tab(v))
+        frames(v)
+        assertTrue("on the bar: no Left hint (Left flips there)", !pane(v).leftHint)
+        // "Drop the duplicate": the right pane has no A of its own on the bar - the bar's Change guide carries the A glyph
+        assertTrue("no A button in the right pane", pane(v).btnHits.none { it.second == "PAD1" })
+        assertEquals(PolestarPane.BAR_CHANGE, pane(v).glyphHits["rev_a"])
+        assertTrue("X / Y stay", pane(v).btnHits.any { it.second == "PAD3" } && pane(v).btnHits.any { it.second == "PAD4" })
         shot(v, "21_bar_selected")
         key(v, "PADDRIGHT")
         assertTrue("Right: a flip to open guide 2", cur(v).flipping)
