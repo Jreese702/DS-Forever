@@ -57,6 +57,7 @@ check('local IV = "i191"' in src("WowCompanionInteract/Interact.lua"), "d. Inter
 check('d.type, d.v = "pstep", "ps9"' in src("WowCompanion/Map.lua"), "d. Map pstep ps9 (ps7 the card's terse line a and an accept / turn-in's quest title qt; ps8 lb, the live step while Polestar looks back; ps9 fix/polestar-row: a none's why, a step with an open goal always shown)")
 check('local CV = "p70"' in src("WowCompanionSpells/PadTabCtl.lua"), "d. PadTabCtl p66 (fix/bind-lr-tabs: L / R step the Controller room's chooser tabs while it is open)")
 check("-- bags-t1611 " in src("WowCompanion/Bags.lua"), "d. Bags bags-t1611 (the test 1611 merge of bags-de5 and bags-htip1, both kept; bags-cur1 before them)")
+check("-- bags-de6 " in src("WowCompanion/Bags.lua"), "d. Bags bags-de6 (fix/de-stuck: a press while our emptied loot window closes is its disenchant; set 508)")
 
 print("\n%d failure(s)" % len(FAILS))
 sys.exit(1 if FAILS else 0)
