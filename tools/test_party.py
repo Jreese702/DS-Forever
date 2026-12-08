@@ -1484,7 +1484,7 @@ check(picks(W9) == {"player": None, "party1": None, "party2": None}, "Smart Y of
 check(W9.eval('#SPY') == 0 and W9.eval('#VIOL') == 0, "no spied call, no lockdown breach")
 
 # ================================================================ THE PARTY TAB (PadTabCtl p33 + Book b47's padtab 26-37)
-check('local CV = "p67"' in SRC["padtabctl"] and 'local BV = "b100"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172,
+check('local CV = "p67"' in SRC["padtabctl"] and 'local BV = "b101"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172,
       "the versions: PadMap m160, PadTabCtl p54, Book b61 (b49 stance-bind #179, b50 toolbar D-pad #18/#20, b51 / m143 / m144 rank up, m160 / p54 / b61 Smart Range gone)")
 W8 = world(pre='BOOK = { 403, 331, 8004, 324, 131, 546 }')
 W8.execute('''
@@ -1971,11 +1971,15 @@ added = [ln[1:] for ln in diff.splitlines() if ln.startswith('+') and not ln.sta
 # 1.0.30 test build merge (code 1453): the default diff can pair a merged file's lines differently and show an old line as "added"
 # with its twin "removed" elsewhere; a line the base already had as often is not new code (multiset: added minus removed)
 from collections import Counter
-_gone = Counter(ln[1:].strip() for ln in diff.splitlines() if ln.startswith('-') and not ln.startswith('---'))
+# fix/1047-freeze (Spells s19, the placement gate; the user, 2026-12-07: "Try a guess fix too"): the old placements, the same lines with
+# their call routed through WC.slotPlace / WC.slotPickup, are the old code (no new bar write): compared with the gate's form taken out
+def _ungate(t):
+    return t.replace('(WC.slotPlace or PlaceAction)(', 'PlaceAction(').replace('(WC.slotPickup or PickupAction)(', 'PickupAction(')
+_gone = Counter(_ungate(ln[1:].strip()) for ln in diff.splitlines() if ln.startswith('-') and not ln.startswith('---'))
 _kept = []
 for ln in added:
-    if _gone[ln.strip()] > 0:
-        _gone[ln.strip()] -= 1
+    if _gone[_ungate(ln.strip())] > 0:
+        _gone[_ungate(ln.strip())] -= 1
     else:
         _kept.append(ln)
 added = _kept
@@ -1987,7 +1991,7 @@ BAD = [r'(?<!self:)(?<!h:)\bSetBinding\s*\(', r'\bSaveBindings\b', r'\bCreateMac
        r'\bPickupAction\b', r'\bPickupMacro\b', r'\bShowUIPanel\b', r'\bHideUIPanel\b', r'\bToggleFrame\b', r'\bInspectUnit\b',
        r'\bUnitPopup_OpenMenu\b', r'\bTargetFrame_OpenMenu\b', r'\bToggleGameMenu\b', r'\bCloseAllBags\b', r'\bOpenAllBags\b',
        r'\bSetOverrideBinding\s*\(']
-hits = [(p, ln.strip()) for ln in code for p in BAD if re.search(p, ln)]
+hits = [(p, _ungate(ln.strip())) for ln in code for p in BAD if re.search(p, ln)]      # (a gated old placement reads as itself)
 # the user's one exception (2026-11-04, "Let DS Forever set it"): Chat.lua chat27 sets the chat style to Classic once
 hits = [(p, ln) for (p, ln) in hits if not (p == r'\bSetCVar\b' and ('STYLE_CVAR' in ln or 'C_CVar.SetCVar) == "function"' in ln or '"gxCursor"' in ln
                                                                   # hub22 (the user, 2026-11-07): the hunter's own Combat Auto Shot option, asked for by name
@@ -2035,6 +2039,13 @@ CAPTURE_V21_LINES = {
     (r'\bSetOverrideBinding\s*\(', 'for k in pairs(N.npcExtra) do pcall(function() SetOverrideBinding(padOwner, true, k, nil) end) end'),
 }
 hits = [(p, ln) for (p, ln) in hits if (p, ln) not in CAPTURE_V21_LINES]
+# Spells s19 THE PLACEMENT GATE (fix/1047-freeze): its two wrappers name the game's placements by string and call the callers' own
+# placement (never in a fight); no new caller (tools/test_slot_gate.py)
+GATE_LINES = {
+    (r'\bPlaceAction\b', 'function WC.slotPlace(s) return G.edit("PlaceAction", s) end'),
+    (r'\bPickupAction\b', 'function WC.slotPickup(s) return G.edit("PickupAction", s) end'),
+}
+hits = [(p, ln) for (p, ln) in hits if (p, ln) not in GATE_LINES]
 check(not hits, "no trace in the new add-on code: no SetBinding / SaveBindings / macros / CVars / bar writes / Blizzard window code",
       hits[:3])
 check(not any('SetOverrideBindingClick' in ln and 'hdr' not in ln and 'owner' not in ln for ln in code),
