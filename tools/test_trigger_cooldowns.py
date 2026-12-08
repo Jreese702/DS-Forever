@@ -289,7 +289,7 @@ def part_c():
     chk("c6 the pet's Bite landing: its learned 10 s, estimated", "3" in k and k["3"].get("e") is True and abs(k["3"]["d"] - 10) < 1e-6, k)
     chk("c7 no error, no secret compared, no trace", len(L.eval('ERRS')) == 0 and len(L.eval('SPY')) == 0,
         (list(L.eval('ERRS').values()), list(L.eval('SPY').values())))
-    chk("c8 the cast bar's tag cb18 (cb17 noted)", 'local CBV = "cb19"' in BLOCK and "cb17 EVERY KIND" in BLOCK)
+    chk("c8 the cast bar's tag cb18 (cb17 noted)", 'local CBV = "cb20"' in BLOCK and "cb17 EVERY KIND" in BLOCK)
 
 
 def render_top(out):
