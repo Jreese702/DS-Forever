@@ -215,6 +215,43 @@ class TextInputShotsTest {
     }
 
     /**
+     * i186 (fix/ah-cursor-after-buy, the user 2026-12-08: "After buying something on the AH the cursor is defaulting to the favorites bar
+     * on the left. That shits mega annoying. If it needs to refresh please just hold the cursor until an item repopulated."): the add-on
+     * now holds the cursor on its row while the listings are asked again (t_ahcurhold.lua checks that side: the document's cursor stays
+     * "ahrow 13" while the list is empty). Drawn here: the list scrolled to row 13, bought, empty a moment (no highlight anywhere, the
+     * Favorites button NOT focused, the scroll kept), then the listings back one shorter with the cursor's row in view.
+     */
+    @Test fun ahCursorHeldAfterBuyShots() {
+        val (holder, v, kb) = rig()
+        val pg = page(v, kb)
+        fun doc(cur: String, ids: List<Int>, msg: JSONObject? = null) = ahItemDoc(cur, ids, msg).apply {
+            getJSONObject("auction").put("fav", true).put("hasFav", true) }       // browsing the Favorites list, as the user was
+        val ids = (9001..9016).toList()
+        v.update(doc("ahrow 13", ids), true)
+        refresh(holder, v)
+        v.draw(Canvas(Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)))
+        val scroll0: Float = field(v, "scrollA")
+        assertTrue("row 13 scrolled into view", scroll0 > 0f)
+        shot("ah_9_hold_before_buy", pg)
+        // bought: the game's list empty while it is asked again; the add-on's cursor held on row 13
+        v.update(doc("ahrow 13", emptyList(), JSONObject().put("ok", true).put("words", "Bought")), true)
+        refresh(holder, v)
+        v.draw(Canvas(Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)))
+        assertEquals("the cursor is not on Favorites", "ahrow 13", field<String?>(v, "cur"))
+        assertEquals("the scroll is kept while the list is empty", scroll0, field<Float>(v, "scrollA"), 0.01f)
+        shot("ah_10_hold_list_empty", pg)
+        // the listings back, the bought one gone: row 13 is the next listing, in view
+        v.update(doc("ahrow 13", ids.filter { it != 9013 }, JSONObject().put("ok", true).put("words", "Bought")), true)
+        refresh(holder, v)
+        v.draw(Canvas(Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)))
+        val view: android.graphics.RectF = field(v, "viewA")
+        val s1: Float = field(v, "scrollA")
+        val top = view.top + 4f + 12 * 70f - s1
+        assertTrue("the cursor's row is in view when the listings come back ($top in ${view.top}..${view.bottom})", top >= view.top && top + 64f <= view.bottom)
+        shot("ah_11_hold_list_back", pg)
+    }
+
+    /**
      * i185 (the user: "when looking at certain gear peices you cant see the actual stats on that gear until you go in and look at the
      * prices"): the cursor on a gear result in the browse list. Before, its tooltip was the item key's (the base item: no stats); now the
      * add-on sends its first listing's own (t_ahstats.lua checks the add-on side). The documents are the add-on's.

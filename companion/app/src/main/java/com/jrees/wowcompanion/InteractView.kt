@@ -1325,9 +1325,10 @@ class InteractView(context: Context) : View(context) {
 
     /** keep the highlighted row of a list on screen: called once per highlight, not per frame */
     private fun follow(row: Int, rowH: Float, viewH: Float) {
+        // i186: the highlight in no row (the list empty a moment, the add-on holding the cursor): followed again once its row is back
+        if (row < 0) { shownCur = null; return }
         if (cur == shownCur) return
         shownCur = cur
-        if (row < 0) return
         val top = row * rowH
         if (top < scrollA) scrollA = top
         else if (top + rowH > scrollA + viewH) scrollA = top + rowH - viewH
@@ -3827,7 +3828,9 @@ class InteractView(context: Context) : View(context) {
             val rows = arr(item, "rows")
             val view = RectF(list.left, list.top + 58f, list.right, list.bottom - 4f)
             viewA = view; contentA = rows.size * 70f
-            scrollA = scrollA.coerceIn(0f, max(0f, contentA - view.height()))
+            // i186 (the user: "If it needs to refresh please just hold the cursor until an item repopulated"): an empty list a moment (a
+            // buy's refresh) keeps the scroll, so the listings come back where they were, under the held cursor
+            if (rows.isNotEmpty()) scrollA = scrollA.coerceIn(0f, max(0f, contentA - view.height()))
             follow(rows.indexOfFirst { "ahrow ${it.optInt("i")}" == cur }, 70f, view.height())
             val pick = cur?.takeIf { it.startsWith("ahrow ") } ?: selected?.takeIf { it.startsWith("ahrow ") }
             c.save(); c.clipRect(view)
@@ -3876,7 +3879,7 @@ class InteractView(context: Context) : View(context) {
             val favCell = act?.let { slotOf(it, "fav") } ?: -1
             val view = RectF(res.left, res.top + 58f, res.right, res.bottom - 4f)
             viewA = view; contentA = rows.size * 84f
-            scrollA = scrollA.coerceIn(0f, max(0f, contentA - view.height()))
+            if (rows.isNotEmpty()) scrollA = scrollA.coerceIn(0f, max(0f, contentA - view.height()))     // i186: as the listings'
             follow(rows.indexOfFirst { "ahres ${it.optInt("i")}" == cur }, 84f, view.height())
             c.save(); c.clipRect(view)
             for ((k, l) in rows.withIndex()) {
