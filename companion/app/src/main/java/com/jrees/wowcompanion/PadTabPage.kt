@@ -1404,6 +1404,7 @@ class PadTabPage(
             voiceAppend = false
             voiceMax = RadialMeta.NAME_MAX
             onVoice = { host.invalidate() }
+            learn = false                                   // feat/text-input: a radial's name is not the player's chat words
         }
     }
     /** where the name box's X / microphone was drawn (a finger on it = X) */
@@ -1507,13 +1508,14 @@ class PadTabPage(
             val box = RectF(48f, 130f, w - 48f, 230f)
             UiKit.menu(c, box, solid = true)
             val pt = UiKit.bodyPaint(40f, Color.WHITE)
-            val shown = if (edText.isEmpty()) RadialMeta.defaultName(edName) else edText
-            pt.alpha = if (edText.isEmpty()) 110 else 255
             val tx = box.left + 28f; val ty = box.centerY() - (pt.ascent() + pt.descent()) / 2f
-            c.drawText(shown, tx, ty, pt)
-            if ((SystemClock.uptimeMillis() / 500) % 2 == 0L) {
-                val cx = tx + if (edText.isEmpty()) 0f else pt.measureText(edText) + 4f
-                pt.alpha = 255; c.drawRect(cx, ty + pt.ascent(), cx + 3f, ty + pt.descent(), pt)
+            if (edText.isEmpty()) {
+                pt.alpha = 110
+                c.drawText(RadialMeta.defaultName(edName), tx, ty, pt)
+                if ((SystemClock.uptimeMillis() / 500) % 2 == 0L) { pt.alpha = 255; c.drawRect(tx, ty + pt.ascent(), tx + 3f, ty + pt.descent(), pt) }
+            } else {
+                // feat/text-input: the words around the caret; a finger on the box places it (and follows a drag)
+                kb.drawField(c, "name", edText, tx, ty, pt, box.width() - 120f, box, ty + pt.ascent(), ty + pt.descent())
             }
             if (!kb.voiceShown) c.drawText(Tr.t("${Glyphs.name("a")} types · Start saves · ${Glyphs.name("b")} cancels"), 48f, 270f, hint)
             // X and the microphone on the name box while the keys show (the voice design: a finger on it = X)
@@ -1566,6 +1568,7 @@ class PadTabPage(
             if (ev.actionMasked == MotionEvent.ACTION_UP && edMic?.contains(ev.x, ev.y) == true && !kb.voiceShown) {
                 kb.startVoice(fromKeys = true); host.invalidate(); return
             }
+            if (edMic?.contains(ev.x, ev.y) != true && ev.y < top && kb.fieldTouch(ev)) { host.invalidate(); return }     // feat/text-input
             if (ev.y >= top || ev.actionMasked != MotionEvent.ACTION_DOWN) {
                 val e2 = MotionEvent.obtain(ev); e2.offsetLocation(0f, -top)
                 kb.dispatchTouchEvent(e2); e2.recycle()

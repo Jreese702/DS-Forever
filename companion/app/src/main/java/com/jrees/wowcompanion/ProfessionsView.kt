@@ -185,6 +185,10 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         kb.onText = { t -> search.setText(t); search.setSelection(t.length) }
         kb.onSend = { closeKb() }
         kb.onClose = { closeKb() }
+        // feat/text-input: a finger on the box places the caret; the strip's best picks are the open book's recipe names
+        kb.bindEdit(search)
+        kb.phrases = { ProfessionsStore.book(viewed)?.recipes?.map { it.name } ?: emptyList() }
+        kb.spaceAfterPick = false
     }
 
     /** A (or X: [voice]) on the search box: the keyboard along the bottom, the add-on told (B the room's); never in a fight */
@@ -197,7 +201,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             kbOpen = true
             search.clearFocus()
             (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(search.windowToken, 0)
-            kb.open(); kb.visibility = VISIBLE
+            kb.open(selectAll = true); kb.visibility = VISIBLE          // feat/text-input: opened again, its words selected
         }
         if (voice) kb.startVoice(fromKeys = false)
         board.invalidate(); invalidate()

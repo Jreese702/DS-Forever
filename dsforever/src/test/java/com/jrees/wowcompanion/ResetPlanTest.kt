@@ -60,6 +60,9 @@ class ResetPlanTest {
         // Skills: binds, fight spells, radials, Smart Y, pet wheels' picks, macros on buttons
         for (k in listOf("faceBy", "fightBy", "formFightBy", "cmdBy", "binds", "stickBy", "smartOn", "smartBuffs", "sradials", "sradial",
                 "radialPins", "castBar", "castBarFight", "castBarParty", "partyBy")) assertEquals(k, ResetPlan.Kind.SKILLS, kind(sp, k))
+        // Professions p29: the marked recipes are the player's own picks per character, as the radial pins: Skills, this character
+        assertEquals(ResetPlan.Kind.SKILLS, kind(db, "profFav"))
+        assertTrue(ResetPlan.SV_KEYS.first { it.variable == db && it.top == "profFav" }.perChar)
         // cb15 (the user, 2026-11-20, Option C): Party mode's bar layer resets with Skills; Bar in Party mode is a home LAYOUTS key, the
         // add-on's copy never (the app tells it again)
         assertTrue("castBarPShow" in ResetPlan.SV_NEVER.getValue(sp))

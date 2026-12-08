@@ -1613,6 +1613,11 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 .map { it.trim() }.filter { it.length in 2..40 && !it.startsWith("Loading") }.distinct().take(Voice.MAX_HINTS)
         }
         ends.own(Voice::hints, { emptyList() })
+        // feat/text-input: the keyboard's suggestion strip knows the same game words (on the device only); the chat's names are never corrected
+        TypingWords.game = Voice.hints
+        ends.own(TypingWords::game, { emptyList() })
+        TypingWords.names = { chatView.voiceNames() }
+        ends.own(TypingWords::names, { emptyList() })
         pauseView.barsBottom = {
             if (room != Room.HOME || !homeView.isShown || homeView.barsBottom() <= 0f) 0f else {
                 val a = IntArray(2); val b = IntArray(2)

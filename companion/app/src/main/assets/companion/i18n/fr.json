@@ -2,6 +2,13 @@
 "plain": {
 "Destroy mode": "Mode destruction",
 "Nothing suggested": "Aucune suggestion",
+"Typing": "Saisie",
+"Suggestions only": "Suggestions seules",
+"Autocorrect only": "Correction automatique seule",
+"Already sold": "Déjà vendu",
+"The game did not buy it": "Le jeu ne l'a pas acheté",
+"Suggestions": "Suggestions",
+"Autocorrect": "Correction automatique",
 "Resample: FidelityFX": "Rééchantillonnage : FidelityFX",
 "Use recommended settings": "Utiliser les réglages recommandés",
 "Set: 30 fps": "Réglé : 30 fps",

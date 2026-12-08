@@ -328,6 +328,26 @@ object Settings {
         set(v) { val s = VoiceLanguage.sanitize(v); if (s != voiceLanguage) { prefs?.edit()?.putString(VoiceLanguage.PREF, s)?.apply(); changed() } }
 
     /**
+     * AUTOCORRECT (feat/text-input, the user 2026-12-07: "I want to implement auto correct and suggestions as typing options as well"):
+     * our keyboard corrects a word Android's spell checker calls a typo when Space follows it (Back right after puts the word back);
+     * never a slash command, a link or a name (Typing.guarded). App-wide. ON by default (the user's pick, 2026-12-07); Settings >
+     * General > Typing turns it off.
+     */
+    var autocorrect: Boolean
+        get() = prefs?.getBoolean(KEY_AUTOCORRECT, AUTOCORRECT_DEFAULT) ?: AUTOCORRECT_DEFAULT
+        set(v) { if (v != autocorrect) { prefs?.edit()?.putBoolean(KEY_AUTOCORRECT, v)?.apply(); changed() } }
+
+    /** THE SUGGESTION STRIP over our keyboard's keys (feat/text-input): on by default; off = the keys as before */
+    var typingSuggestions: Boolean
+        get() = prefs?.getBoolean(KEY_SUGGESTIONS, true) ?: true
+        set(v) { if (v != typingSuggestions) { prefs?.edit()?.putBoolean(KEY_SUGGESTIONS, v)?.apply(); changed() } }
+
+    const val KEY_AUTOCORRECT = "autocorrect"
+    const val KEY_SUGGESTIONS = "typingSuggestions"
+    /** autocorrect for a new player (and after Reset settings): ON, the user's pick 2026-12-07 */
+    const val AUTOCORRECT_DEFAULT = true
+
+    /**
      * WINDOWS ID (the user, 2026-11-14: "build it"; the BLZ51914400 wave): which Windows machine identity the game's container shows,
      * from the next game start - "per_install" (the default, 1.0.25's own identity per install) or "original" (v2.3.3's shared prebuilt
      * one). See [WindowsId]; the launcher reads it at each start (MachineIdentityApply).

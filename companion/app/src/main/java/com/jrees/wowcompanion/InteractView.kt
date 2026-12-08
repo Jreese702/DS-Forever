@@ -140,6 +140,8 @@ class InteractView(context: Context) : View(context) {
         docCurrent = current
         doc = msg
         docGt = msg.optLong("_gt", -1L)
+        // feat/text-input: the item names the auction house shows, kept for this session (the search box's suggestions; memory only)
+        if (current) msg.optJSONObject("auction")?.let { au -> TypingWords.sawItems(arr(au, "results").map { it.optString("name") }) }
         val k = when {
             // the controller is LENT (Y at the trainer: the Spellbook room shows; addon i38 `lend`)
             msg.has("lend") -> Kind.NONE
@@ -376,11 +378,25 @@ class InteractView(context: Context) : View(context) {
         kb.voiceAppend = name == "mailbody"
         kb.voiceMax = kbMax
         kb.copyLeftMs = { fieldStream.copyLeftMs() }
-        kb.open(); kb.visibility = VISIBLE
+        // feat/text-input: the strip and autocorrect on the words boxes (not the money / level numbers, not To: its own name chips); the
+        // search box's best picks are the item names the app knows; it opens again with its words selected (the first key replaces them)
+        kb.typing = name in TYPING_FIELDS
+        kb.phrases = { if (name == "ahtext") ahNames() else emptyList() }
+        kb.words = { emptyList() }
+        kb.spaceAfterPick = name != "ahtext"
+        kb.open(selectAll = name == "ahtext"); kb.visibility = VISIBLE
         // X on the field (doc.kbd.v), or a finger on its microphone a moment ago: the keyboard opens on its voice page
         val wanted = voiceWanted == name && System.currentTimeMillis() - voiceWantedAt < VOICE_WANT_MS
         voiceWanted = null
         if (kb.voiceBox && (k.optInt("v", 0) == 1 || wanted)) kb.startVoice(fromKeys = false)
+    }
+
+    /** feat/text-input: the item names the app knows, for the search box's strip: this window's results and the item open, then this
+     *  session's earlier auction house names, then the bags' (TypingWords) */
+    private fun ahNames(): List<String> {
+        val au = doc?.optJSONObject("auction")
+        val here = arr(au, "results").map { it.optString("name") } + listOfNotNull(au?.optJSONObject("item")?.optString("name"))
+        return (here + TypingWords.seenItems() + runCatching { TypingWords.game() }.getOrDefault(emptyList())).filter { it.isNotBlank() }.distinct()
     }
 
     /** a finger on a words field's microphone: the field's own cell (as A), and its voice page when the field opens */
@@ -1101,6 +1117,8 @@ class InteractView(context: Context) : View(context) {
     private var pressed = ""                    // the hit a finger is on, for the pressed look
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        // feat/text-input: a finger on the box being typed (or its line over the keys) places the caret, nothing else
+        if (kbField != null && keyboard?.fieldTouch(e) == true) { pressed = ""; invalidate(); return true }
         if (e.actionMasked == MotionEvent.ACTION_DOWN && (lootCompact || lootClosing()) && !lootRect.contains(e.x, e.y)
             && hits.none { it.first.contains(e.x, e.y) }) return false
         // issue #233: a finger on a shown tooltip is the tooltip's - a drag scrolls it, a tap selects nothing under it
@@ -1440,6 +1458,18 @@ class InteractView(context: Context) : View(context) {
     }
 
     /** what an action answered, or why nothing can be done: the strip's free space, for 4 s */
+    /**
+     * i184 (the user 2026-12-07: "when buying something on the AH sometimes I think someone else buys the same thing so it just kinda sits
+     * there and looks like you buy something when you dont"): the game's answer to the last buy (the add-on's buyMsg: "Already sold",
+     * "Bought", "No answer from the game" ...) on the strip a moment, gold when it bought; otherwise the usual result line
+     */
+    private fun buyLine(c: Canvas, au: JSONObject, left: Float, right: Float, cy: Float, now: Long) {
+        val bm = au.optJSONObject("buyMsg")
+        if (bm == null || (noteText != null && now - noteAt < NOTE_MS) || right - left < 60f) { resultLine(c, left, right, cy, now); return }
+        val p = UiKit.bodyPaint(24f, if (bm.optBoolean("ok")) Theme.gold else Theme.unusable)
+        c.drawText(Tr.t(fit(p, bm.optString("words"), right - left)), left, cy + 8f, p)
+    }
+
     private fun resultLine(c: Canvas, left: Float, right: Float, cy: Float, now: Long): Boolean {
         val (s, col) = when {
             noteText != null && now - noteAt < NOTE_MS -> noteText!! to (if (noteOk) Theme.gold else Theme.unusable)
@@ -1637,13 +1667,8 @@ class InteractView(context: Context) : View(context) {
         val x = box.left + 40f + lp.measureText(lab)
         val tp = UiKit.bodyPaint(28f, Color.WHITE)
         val maxW = box.right - 24f - x
-        val drawn = if (tp.measureText(kbText) > maxW) "…" + kbText.takeLast(tp.breakText(kbText.reversed(), true, maxW - 24f, null)) else kbText
-        c.drawText(Tr.t(drawn), x, box.centerY() + 10f, tp)
-        if ((now / 500L) % 2L == 0L) {
-            val cx = x + tp.measureText(drawn) + 3f
-            pFill.color = Theme.gold
-            c.drawRect(cx, box.top + 18f, cx + 3f, box.bottom - 18f, pFill)
-        }
+        // feat/text-input: the caret where the keys go, the selection; a finger here places the caret too
+        keyboard?.drawField(c, "line", kbText, x, box.centerY() + 10f, tp, maxW, box, box.top + 18f, box.bottom - 18f)
         redrawIn(500L)
     }
 
@@ -3097,18 +3122,15 @@ class InteractView(context: Context) : View(context) {
         val gs = minOf(40f, box.height() * 0.6f)
         val own = glyph?.takeIf { !typing && !glyphs && col >= 0 && cur != null }
         val maxW = box.width() - 36f - (if (glyphs) VoiceUi.glyphsWidth(gs, true) + 10f else 0f) - (if (own != null) gs + 10f else 0f)
-        // the end of what is typed stays in view (the game's own box scrolls with the caret)
-        val drawn = if (typing && p.measureText(words) > maxW) "…" + words.takeLast(p.breakText(words.reversed(), true, maxW - 24f, null)) else fit(p, words, maxW)
         val by = box.centerY() - (p.ascent() + p.descent()) / 2f
-        c.drawText(Tr.t(drawn), x, by, p)
-        if (typing) {
-            if ((System.currentTimeMillis() / 500L) % 2L == 0L) {
-                val cx = x + (if (shown.isEmpty()) 0f else p.measureText(drawn)) + 2f
-                pFill.color = Theme.gold
-                c.drawRect(cx, box.top + 14f, cx + 3f, box.bottom - 14f, pFill)
-            }
+        val kb = keyboard
+        if (typing && kb != null) {
+            // feat/text-input: the words around the caret, the selection (a reopened search box: all of it), the caret where the keys
+            // go; a finger on the box places it (ChatKeyboard.fieldTouch)
+            if (shown.isEmpty()) c.drawText(Tr.t(fit(p, hint, maxW)), x, by, p)
+            kb.drawField(c, "box:$field", shown, x, by, p, maxW, box, box.top + 14f, box.bottom - 14f)
             redrawIn(500L)                 // the caret blinks while the box is typed
-        }
+        } else c.drawText(Tr.t(fit(p, words, maxW)), x, by, p)
         if (col >= 0) hits.add(box to "act:$cmd|$col")
         if (own != null) UiKit.pad(c, own, box.right - 14f - gs / 2f, box.centerY(), gs)
         if (glyph != null && col >= 0 && !typing) glyphHits[glyph] = "act:$cmd|$col"
@@ -3682,8 +3704,12 @@ class InteractView(context: Context) : View(context) {
             return
         }
 
-        // ---- the categories, down the left (dragged / moved by the cursor)
-        val catP = RectF(inner.left + 4f, by0, inner.left + 334f, by1)
+        // 1.0.8: THE GAME'S SEARCH BAR (f-auction-house): the search box, Filter, Search. feat/text-input (the user 2026-12-07: "we whould
+        // move the search bar in the AH to be above the reset, its so awkward to get to right now"): the bar runs across the window's
+        // top, its box straight over Reset, so it is the first stop under the tabs for the D-pad (Interact i183) and for a finger
+        searchBar(c, RectF(inner.left + 4f, by0, inner.right - 4f, by0 + 84f), au, act)
+        // ---- the categories, down the left (dragged / moved by the cursor), under the search bar
+        val catP = RectF(inner.left + 4f, by0 + AH_BAR_H, inner.left + 334f, by1)
         UiKit.ahPanel(c, catP, "ah_bg_categories")
         // i167 (the user 2026-11-19: "There needs to be a reset button above the categories"): Reset (i179: no glyph), the word / range / filters /
         // category back to the window's start
@@ -3725,9 +3751,7 @@ class InteractView(context: Context) : View(context) {
         c.restore()
 
         val rx0 = catP.right + 12f; val rx1 = inner.right - 4f
-        // 1.0.8: THE GAME'S SEARCH BAR over the results (f-auction-house): the search box, Filter, Search
-        searchBar(c, RectF(rx0, by0, rx1, by0 + 84f), au, act)
-        val ry0 = by0 + 96f
+        val ry0 = by0 + AH_BAR_H
         val item = au.optJSONObject("item")
         val buy = au.optJSONObject("buy")
         var box: (() -> Unit)? = null
@@ -3788,7 +3812,7 @@ class InteractView(context: Context) : View(context) {
             stripButton(c, RectF(bx - 260f, cy - 55f, bx, cy + 56f), "Buy Now", "go", ok, busy && pendingCmd == "ahbuy", "rev_a")
             goCmd = be.takeIf { ok }
             if (!ok) goWhy = if (total > purse) "Not enough money" else "Nothing to buy"
-            resultLine(c, inner.left + 24f, min(bx - 420f, hx - 24f), cy, now)
+            buyLine(c, au, inner.left + 24f, min(bx - 420f, hx - 24f), cy, now)
             if (buy != null && (buy.optBoolean("armed") || buy.optBoolean("waiting")))
                 box = { ahBox(c, r, item, buy.optInt("qty", q), buy.optLong("total", total), buy.optBoolean("waiting"), be, act) }
         } else if (item != null) {
@@ -3834,7 +3858,7 @@ class InteractView(context: Context) : View(context) {
                 price > purse -> "Not enough money"
                 else -> "The game gave this no tap cell"
             }
-            resultLine(c, inner.left + 24f, min(bx - 420f, hx - 24f), cy, now)
+            buyLine(c, au, inner.left + 24f, min(bx - 420f, hx - 24f), cy, now)
             if (buy != null && buy.optString("kind") == "item" && buy.optBoolean("armed")) {
                 val be = entry("ahrow ${buy.optInt("row")}")
                 box = { ahBox(c, r, item, max(1, buy.optInt("qty", 1)), buy.optLong("total", 0), false, be, act) }
@@ -3901,7 +3925,10 @@ class InteractView(context: Context) : View(context) {
             ?: selected?.takeIf { it.startsWith("ahrow ") } ?: if (item != null) "ahbuy" else null
         if (tipKey != null && box == null) tipFor(tipKey)?.let { t ->
             val res = if (tipKey.startsWith("ahres ")) arr(au, "results").firstOrNull { "ahres ${it.optInt("i")}" == tipKey } else null
-            val nm = res?.optString("name", "") ?: item?.optString("name", "") ?: ""
+            val base = res?.optString("name", "") ?: item?.optString("name", "") ?: ""
+            // i185: a listing's own tooltip names the piece itself ("... of the Bear"): that name heads the box (never twice)
+            val first = t.optJSONArray("lines")?.optJSONObject(0)?.optString("t").orEmpty()
+            val nm = if (base.isNotEmpty() && first.length > base.length && first.startsWith(base)) first else base
             val q = res?.optInt("q", 1) ?: item?.optInt("q", 1) ?: 1
             val half = (inner.width() - 14f) / 2f
             val tw = half * 2f / 3f
@@ -5938,6 +5965,8 @@ class InteractView(context: Context) : View(context) {
     companion object {
         /** i161: the words fields X opens on the voice page (never To, the money or the level range) */
         val VOICE_FIELDS = setOf("mailsubject", "mailbody", "ahtext")
+        /** feat/text-input: the boxes the suggestion strip and autocorrect help (words, not numbers; To has its own name chips) */
+        val TYPING_FIELDS = setOf("mailsubject", "mailbody", "ahtext")
         /** a finger on a field's microphone: its voice page when the field opens this soon after */
         const val VOICE_WANT_MS = 4000L
         /** i177: B's hand-over of a mail box ([mailAfterField]): nothing runs after it */
@@ -5995,6 +6024,8 @@ class InteractView(context: Context) : View(context) {
         private const val PET_TRAIN_MS = 300L
         /** i142: the gap between the game's row click and its Train button (the selection lands in between) */
         private const val PET_ROW_MS = 350L
+        /** feat/text-input: the auction house's search bar row over the categories and the results (its 84 px and the gap under it) */
+        const val AH_BAR_H = 96f
         private const val K_BACK = 6; private const val K_TRAIN = 7; private const val K_PET = 8; private const val K_MAIL = 9; private const val K_AH = 10; private const val K_TAXI = 11; private const val K_LOOT = 12
 
         private val DAYS_BEFORE = intArrayOf(0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334)

@@ -21,6 +21,9 @@ import android.view.View
  */
 class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, voice: Boolean = false) : View(c) {
 
+    /** a sign-in board (a password may be typed): no suggestions, no autocorrect, nothing learned - ever */
+    private val signInBoard = signIn
+
     /** [swap] false: no "(X) Quick chat" key (Space takes its width), for a box that only wants a line (Bags' search) */
     val keys = if (signIn) ChatKeys(ChatKeys.Layout.SIGN_IN, pipe = true) else ChatKeys(if (swap) ChatKeys.Layout.DEFAULT else ChatKeys.Layout.NO_SWAP)
 
@@ -73,8 +76,18 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
     private val places = ArrayList<Triple<Int, Int, RectF>>()   // row, col, rect: the keys as last drawn
     private val fill = Paint().apply { style = Paint.Style.FILL }
 
-    /** the keyboard opens: the cursor on the first letter, shift off */
-    fun open() { aHeld = false; ui.removeCallbacks(aHoldFire); keys.open(); invalidate() }
+    /**
+     * the keyboard opens: the cursor on the first letter, shift off; the box's caret at the end of its words, or ([selectAll], a search
+     * box opened again: the user 2026-12-07, "when reopening the search bar, it should highlight the previously searched stuff to erase
+     * it") all of them selected, so the first key replaces them, as a browser's address bar
+     */
+    fun open(selectAll: Boolean = false) {
+        aHeld = false; ui.removeCallbacks(aHoldFire); keys.open()
+        val t = text()
+        if (selectAll && t.isNotEmpty()) caret.selectAll(t) else caret.toEnd(t)
+        fix = null; stripAt = -1; spots.clear(); dragSpot = null
+        invalidate()
+    }
 
     /** issue 606's feature: a held letter offers its accented forms (only a board whose owner carries UTF-8: Chat, Interact's fields) */
     var accents: Boolean
@@ -94,7 +107,9 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
         // a held A still deciding (tap or hold): another button first types its letter, then does its own job
         if (aHeld) finishHold(typeIt = true)
         // the accent picker has the buttons while it is up (ChatKeys.pickPress)
-        if (keys.pick != null) { val r = apply(keys.press(button, text())); invalidate(); return r }
+        if (keys.pick != null) { val r = edit(null) { keys.press(button, it) }; invalidate(); return r }
+        // the suggestion strip over the keys (Up from the top row; Left / Right, A picks, Down back)
+        if (stripPress(button)) return true
         // X on a board without the Quick chat key: voice, from the keys (B there comes back to these keys)
         if (button == "PAD3" && voiceOn && !keys.hasSwap && startVoice(fromKeys = true)) return true
         // ACCENTS (issue 606's feature): A held on a letter with accented forms opens its picker; a host that hands over A's release
@@ -107,7 +122,16 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
         }
         // A types the cursor's key: its letter pops up over it, as a finger's does (shown a moment, then fading)
         if (button == "PAD1") popFor(keys.row, keys.col, held = false)
-        return apply(keys.press(button, text()))
+        return edit(keyOf(button)) { keys.press(button, it) }
+    }
+
+    /** the key a button presses (A: the cursor's), for the edit's own rules (a selection, autocorrect, its undo) */
+    private fun keyOf(button: String): ChatKeys.Key? = when (button) {
+        "PAD1" -> keys.key
+        "PAD4" -> ChatKeys.Key.Space
+        "PADLTRIGGER" -> ChatKeys.Key.Back
+        "PADFORWARD" -> ChatKeys.Key.Send
+        else -> null
     }
 
     /** a controller button let go (hosts that pass [press]'s holdable): A let go before [ACCENT_HOLD_MS] types its letter */
@@ -125,7 +149,8 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
         popHeld = false
         if (typeIt) {
             popUpAt = android.os.SystemClock.uptimeMillis() + POP_SHOW_MS
-            apply(keys.pressKey(keys.key, text()))
+            val k = keys.key
+            edit(k) { keys.pressKey(k, it) }
         } else {
             popRow = -1
             keys.openPick(keys.row, keys.col)
@@ -172,7 +197,7 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
     private fun apply(a: ChatKeys.Act): Boolean {
         when (a) {
             is ChatKeys.Act.Text -> onText(a.text)
-            ChatKeys.Act.Send -> onSend()
+            ChatKeys.Act.Send -> { learnSent(); onSend() }
             ChatKeys.Act.Close -> onClose()
             ChatKeys.Act.Pass -> return false
             ChatKeys.Act.Swap -> onSwap()
@@ -214,9 +239,12 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
             return
         }
         val rows = keys.layoutRows()
-        val g = keyMetrics(kb.width(), kb.height(), rows.size, k)
+        // THE SUGGESTION STRIP (feat/text-input) along the board's top: the keys take the rest of its height
+        val sh = if (stripShown()) STRIP_H * k else 0f
+        val g = keyMetrics(kb.width(), kb.height() - sh, rows.size, k)
         val unit = g[0]; val keyH = g[1]; val inset = g[2]; val gap = g[3]
-        var y = kb.top + inset
+        if (sh > 0f) drawStrip(c, RectF(kb.left + inset, kb.top + inset * 0.6f, kb.right - inset, kb.top + sh), k)
+        var y = kb.top + inset + sh
         for ((ri, row) in rows.withIndex()) {
             var x = kb.left + inset + row.lead * (unit + gap)          // the A-L row half a key in
             for ((ci, cell) in row.cells.withIndex()) {
@@ -334,7 +362,7 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
                 MotionEvent.ACTION_MOVE -> if (pi >= 0) { touchPicked = true; if (pi != keys.pickAt) { keys.pickTo(pi); invalidate() } }
                 MotionEvent.ACTION_UP -> {
                     ui.removeCallbacks(touchHoldFire); touchHoldAt = null
-                    if (pi >= 0) apply(keys.choose(pi, text()))
+                    if (pi >= 0) edit(null) { keys.choose(pi, it) }
                     else if (!touchPicked) { keys.closePick(); invalidate() }
                     touchPicked = false
                 }
@@ -342,6 +370,8 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
             }
             return true
         }
+        // a finger on the suggestion strip: its word on the lift
+        if (stripTouch(e)) return true
         val at = places.firstOrNull { it.third.contains(e.x, e.y) }
         // a finger on a letter with accents: its picker opens if it stays there [ACCENT_HOLD_MS]
         val holdKey = at?.let { (r, c, _) -> if (keys.accentsAt(r, c).isNotEmpty()) r to c else null }
@@ -359,11 +389,320 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
             }
             MotionEvent.ACTION_UP -> {
                 if (popHeld) { popHeld = false; popUpAt = android.os.SystemClock.uptimeMillis(); invalidate() }
-                at?.let { (r, col, _) -> apply(keys.touch(r, col, text())) }
+                at?.let { (r, col, _) -> edit(keys.layoutRows().getOrNull(r)?.cells?.getOrNull(col)?.key) { keys.touch(r, col, it) } }
             }
             MotionEvent.ACTION_CANCEL -> { popRow = -1; popHeld = false; invalidate() }
         }
         return true
+    }
+
+    // ================================================================ TYPING (feat/text-input)
+    // The user, 2026-12-07: "when reopening the search bar, it should highlight the previously searched stuff to erase it", "when searching
+    // or typing in general I cant touch to move/place the cursor in the text", "I want to implement auto correct and suggestions as typing
+    // options as well". Every box this board types has a CARET ([caret]: the keys go there, a selection is replaced); the host draws its
+    // words with [drawField] (or binds its EditText: [bindEdit]) and a finger there places the caret ([fieldTouch]); a strip of about three
+    // suggestions rides over the keys (Settings > General > Voice typing: Suggestions), and Space corrects a typo (Autocorrect). The rules
+    // are [Typing]'s, the words [TypingWords]' (on the device only). A sign-in board has none of it ([signInBoard]).
+
+    /** where the keys go in the box's text, and the selection the next key replaces */
+    val caret = Typing.Caret()
+    /** this box takes suggestions and autocorrect (a box of numbers, a name list that has its own chips: off) */
+    var typing = true
+    /** the typing help is on for this board: never a sign-in board */
+    val typingOn: Boolean get() = typing && !signInBoard
+    /** the box's whole-text picks (a search box: the item names the app knows), first on the strip */
+    var phrases: () -> List<String> = { emptyList() }
+    /** the box's own words (before the game's and the player's) */
+    var words: () -> List<String> = { emptyList() }
+    /** a picked word is followed by a space (a search box: no) */
+    var spaceAfterPick = true
+    /** what this box sends is learned (the player's own words); never on a sign-in board */
+    var learn = true
+
+    /** the caret at [i] in the box's text (a host's own touch: Chat's bar) */
+    fun placeCaret(i: Int) {
+        val t = text()
+        caret.place(t, i)
+        fix = null; stripAt = -1
+        invalidate()
+    }
+
+    /**
+     * ONE KEY'S EDIT at the caret: the keys' rules see the text before the caret (a selection taken out) and what they make goes back in
+     * front of the rest. Back with a selection takes the selection only; Back right after an autocorrect puts the typed word back; Space
+     * after a typo corrects it first (Settings.autocorrect); a box's own limit ([voiceMax]) refuses a letter in the middle as at the end.
+     */
+    private fun edit(k: ChatKeys.Key?, run: (String) -> ChatKeys.Act): Boolean {
+        val t = text()
+        caret.sync(t)
+        val undo = fix
+        fix = null
+        if (k == ChatKeys.Key.Back && !caret.hasSel && undo != null && t == undo.after && caret.at == undo.at) {
+            put(undo.undo, undo.undoAt)
+            if (typingOn && learn) TypingWords.keep(context, undo.word)
+            return true
+        }
+        if (k == ChatKeys.Key.Back && caret.hasSel) { put(caret.before(t) + caret.after(t), caret.start); return true }
+        var base = t
+        var was: Pair<Int, String>? = null
+        if (k == ChatKeys.Key.Space && !caret.hasSel) autoFix(t)?.let { (nt, nc, w) -> was = caret.at to w; base = nt; caret.set(nt, nc) }
+        val before = caret.before(base); val after = caret.after(base)
+        val a = run(before)
+        if (a is ChatKeys.Act.Text) {
+            val full = a.text + after
+            if (a.text.length > before.length && full.length > voiceMax) { caret.sync(t); return apply(ChatKeys.Act.Refused) }
+            put(full, a.text.length)
+            was?.let { (c0, w) ->
+                // Back at once: the word as typed, with its space
+                fix = Fix(after = text(), at = caret.at, undo = t.substring(0, c0) + " " + t.substring(c0), undoAt = c0 + 1, word = w)
+            }
+            return true
+        }
+        if (base != t) caret.sync(t)
+        return apply(a)
+    }
+
+    /** the box now holds [full], the caret at [at] (the host may have cleaned it: then at its end) */
+    private fun put(full: String, at: Int) {
+        onText(full)
+        val now = text()
+        caret.set(now, if (now.length >= at && now.regionMatches(0, full, 0, at)) at else now.length)
+        stripAt = -1
+        invalidate()
+    }
+
+    /** an autocorrect just made, and how Back undoes it */
+    private class Fix(val after: String, val at: Int, val undo: String, val undoAt: Int, val word: String)
+    private var fix: Fix? = null
+
+    /** the box's words, the game's, then the player's own (the strip's and autocorrect's) */
+    private fun localWords(): List<String> {
+        val out = LinkedHashSet<String>()
+        runCatching { out.addAll(Typing.wordsOf(words())) }
+        runCatching { out.addAll(Typing.wordsOf(TypingWords.game())) }
+        runCatching { out.addAll(TypingWords.learnedWords(context)) }
+        return out.toList()
+    }
+
+    /** Space after a typo: (the corrected text, the caret after the word, the word as typed); null = nothing to correct */
+    private fun autoFix(t: String): Triple<String, Int, String>? {
+        if (!typingOn || !Settings.autocorrect) return null
+        val c = caret.at
+        if (Typing.midWord(t, c)) return null
+        val ws = Typing.wordStart(t, c)
+        val w = t.substring(ws, c)
+        val names = TypingWords.nameSet() + runCatching { words() }.getOrDefault(emptyList()).map { it.lowercase() }
+        if (Typing.guarded(t, ws, w, names)) return null
+        val v = TypingWords.verdict(w) ?: return null
+        val local = localWords()
+        val known = local.mapTo(HashSet()) { it.lowercase() } + names
+        val rep = Typing.correction(w, v.typo, v.sugg, local, known) ?: return null
+        DiagLog.event("typing", "autocorrect (${w.length} -> ${rep.length} letters)")     // never the words
+        return Triple(t.substring(0, ws) + rep + t.substring(c), ws + rep.length, w)
+    }
+
+    private fun learnSent() {
+        if (!typingOn || !learn) return
+        runCatching { TypingWords.learn(context, text()) }
+    }
+
+    // ---- THE SUGGESTION STRIP
+
+    /** the strip shows on this board now (the setting, the board's typing, not the voice page) */
+    fun stripShown(): Boolean = typingOn && Settings.typingSuggestions && sheet == null
+
+    private var stripKey = ""
+    private var stripList: List<Typing.Sugg> = emptyList()
+    /** the controller's choice on the strip (-1 = the keys have the cursor) */
+    var stripAt = -1
+        private set
+    private val stripPlaces = ArrayList<RectF>()
+    private var stripDown = -1
+
+    /** the strip's words now (at most three) */
+    fun strip(): List<Typing.Sugg> {
+        if (!stripShown()) return emptyList()
+        val t = text()
+        caret.sync(t)
+        if (caret.hasSel) return emptyList()
+        val w = Typing.wordAt(t, caret.at)
+        val v = if (w.length >= 2) TypingWords.verdict(w) else null
+        val key = "$t\u0000${caret.at}\u0000${v?.typo}\u0000${v?.sugg}"
+        if (key == stripKey) return stripList
+        if (w.length >= 2 && v == null) TypingWords.ask(context, w)
+        stripKey = key
+        stripList = Typing.suggest(t, caret.at, runCatching { phrases() }.getOrDefault(emptyList()), localWords(), v?.sugg ?: emptyList(), v?.typo == true)
+        return stripList
+    }
+
+    /** a suggestion picked: a phrase is the whole box; a word replaces the one at the caret (then a space, unless [spaceAfterPick] is off) */
+    fun pickSuggestion(s: Typing.Sugg) {
+        val t = text()
+        caret.sync(t)
+        fix = null
+        if (s.phrase) put(s.text, s.text.length)
+        else {
+            val ws = Typing.wordStart(t, caret.at)
+            val (nt, nc) = Typing.replace(t, ws, caret.at, s.text, spaceAfterPick)
+            put(nt, nc)
+        }
+        stripAt = -1
+        invalidate()
+    }
+
+    /** the controller on the strip: Up from the keys' top row goes there; Left / Right, A picks, Down (or another key) goes back */
+    private fun stripPress(button: String): Boolean {
+        if (stripAt < 0) {
+            if (button != "PADDUP" || keys.row != 0 || !stripShown()) return false
+            if (strip().isEmpty()) return false
+            stripAt = 0; invalidate(); return true
+        }
+        val l = strip()
+        if (l.isEmpty()) { stripAt = -1; invalidate(); return false }
+        stripAt = stripAt.coerceIn(0, l.size - 1)
+        when (button) {
+            "PADDLEFT" -> stripAt = (stripAt - 1 + l.size) % l.size
+            "PADDRIGHT" -> stripAt = (stripAt + 1) % l.size
+            "PAD1" -> { pickSuggestion(l[stripAt]); return true }
+            "PADDUP" -> {}
+            "PADDDOWN", "PAD2" -> stripAt = -1
+            else -> { stripAt = -1; invalidate(); return false }
+        }
+        invalidate()
+        return true
+    }
+
+    private fun stripTouch(e: MotionEvent): Boolean {
+        val i = stripPlaces.indexOfFirst { it.contains(e.x, e.y) }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { stripDown = i; if (i < 0) return false; return true }
+            MotionEvent.ACTION_MOVE -> return stripDown >= 0
+            MotionEvent.ACTION_UP -> {
+                val d = stripDown; stripDown = -1
+                if (d < 0) return false
+                if (i == d) strip().getOrNull(i)?.let { pickSuggestion(it) }
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> { val d = stripDown; stripDown = -1; return d >= 0 }
+        }
+        return false
+    }
+
+    /** the strip over the keys: up to three words between thin rules, the controller's in the gold box, a whole-box pick in gold */
+    private fun drawStrip(c: Canvas, r: RectF, k: Float) {
+        stripPlaces.clear()
+        val l = strip()
+        if (stripAt >= l.size) stripAt = if (l.isEmpty()) -1 else l.size - 1
+        val n = 3
+        val w = r.width() / n
+        val pad = 6f * k
+        for (i in 0 until n) {
+            val cell = RectF(r.left + i * w + pad, r.top + pad * 0.5f, r.left + (i + 1) * w - pad, r.bottom - pad)
+            if (i > 0 && l.isNotEmpty()) { underline.color = Color.rgb(60, 52, 40); c.drawRect(cell.left - pad - 1f, cell.top + 8f * k, cell.left - pad + 1f, cell.bottom - 8f * k, underline) }
+            val sg = l.getOrNull(i) ?: continue
+            if (i == stripAt) UiKit.keyCap(c, cell, "", LOOK, down = true)
+            val p = UiKit.bodyPaint(30f * k, if (sg.phrase) Theme.gold else Color.WHITE).apply { textAlign = Paint.Align.CENTER }
+            val shown = android.text.TextUtils.ellipsize(sg.text, android.text.TextPaint(p), cell.width() - 20f * k, android.text.TextUtils.TruncateAt.END).toString()
+            c.drawText(shown, cell.centerX(), cell.centerY() - (p.ascent() + p.descent()) / 2f, p)        // the player's / the game's words: never Tr.t
+            if (i == stripAt) UiKit.focus(c, cell)
+            stripPlaces += cell
+        }
+        // an answer from the spell checker still on its way: look again shortly
+        val w0 = Typing.wordAt(text(), caret.at)
+        if (w0.length >= 2 && TypingWords.verdict(w0) == null && TypingWords.waiting(w0)) redrawIn(250L)
+    }
+
+    // ---- THE BOX'S WORDS AND CARET, drawn by the host; a finger there places the caret
+
+    /** where a host drew a box's words: [box] its touch area, [x] the words' left, [from] the text's index of the first drawn letter after
+     *  [lead] (an ellipsis before them), [shown] those letters, [p] their paint */
+    private class Spot(val box: RectF, val x: Float, val from: Int, val lead: String, val shown: String, val p: Paint)
+    private val spots = HashMap<String, Spot>()
+    private var dragSpot: Spot? = null
+    private val wash = Paint().apply { style = Paint.Style.FILL }
+
+    /**
+     * A ONE-LINE BOX's words [text], drawn by its host at ([x], baseline [by]) in [p], no wider than [maxW]: the part around the caret (an
+     * ellipsis where the words are cut), the selection's gold wash, the caret from [top] to [bottom] (blinking while [blink]). [box] is
+     * where a finger places the caret ([fieldTouch]); [id] names the box (Interact's box and its line over the keys show one text).
+     */
+    fun drawField(c: Canvas, id: String, text: String, x: Float, by: Float, p: Paint, maxW: Float, box: RectF, top: Float, bottom: Float,
+                  blink: Boolean = true) {
+        caret.sync(text())
+        val at = caret.at.coerceIn(0, text.length)
+        val win = Typing.window(text, at, maxW) { p.measureText(it) }
+        val lead = if (win.first > 0) ELLIPSIS else ""
+        val shown = text.substring(win.first, win.second)
+        val tail = if (win.second < text.length) ELLIPSIS else ""
+        spots[id] = Spot(RectF(box), x, win.first, lead, shown, p)
+        val x0 = x + p.measureText(lead)
+        fun xOf(i: Int): Float = x0 + p.measureText(shown, 0, (i - win.first).coerceIn(0, shown.length))
+        if (caret.hasSel) {
+            wash.color = Theme.gold; wash.alpha = 90
+            c.drawRect(xOf(caret.start), top, xOf(caret.end), bottom, wash)
+        }
+        c.drawText(lead + shown + tail, x, by, p)
+        if (!blink || (android.os.SystemClock.uptimeMillis() / 500L) % 2L == 0L) {
+            wash.color = Theme.gold; wash.alpha = 255
+            val cx = xOf(at) + 1f
+            c.drawRect(cx, top, cx + 3f, bottom, wash)
+        }
+    }
+
+    /** a finger on a box the host drew with [drawField]: the caret goes under it (and follows a drag); true = it was the box's */
+    fun fieldTouch(e: MotionEvent): Boolean {
+        if (visibility != VISIBLE || sheet != null) { dragSpot = null; return false }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val s = spots.values.firstOrNull { it.box.contains(e.x, e.y) } ?: return false
+                dragSpot = s; placeAt(s, e.x); return true
+            }
+            MotionEvent.ACTION_MOVE -> { val s = dragSpot ?: return false; placeAt(s, e.x); return true }
+            MotionEvent.ACTION_UP -> { val s = dragSpot ?: return false; dragSpot = null; placeAt(s, e.x); return true }
+            MotionEvent.ACTION_CANCEL -> { val had = dragSpot != null; dragSpot = null; return had }
+        }
+        return false
+    }
+
+    private fun placeAt(s: Spot, px: Float) {
+        val i = s.from + Typing.offsetAt(s.shown, px - s.x - s.p.measureText(s.lead)) { s.p.measureText(it) }
+        placeCaret(i)
+    }
+
+    /**
+     * A BOX THAT IS AN EditText (Bags' and Professions' search): while this board is up a finger on it places the caret (the EditText
+     * never takes the focus, so Android's own keyboard stays away), and the caret and the selection are drawn over its words.
+     */
+    fun bindEdit(e: android.widget.EditText) {
+        e.setOnTouchListener { _, ev ->
+            if (visibility != VISIBLE || sheet != null) return@setOnTouchListener false
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_MOVE || ev.actionMasked == MotionEvent.ACTION_UP) {
+                val off = e.getOffsetForPosition(ev.x, ev.y)
+                if (off >= 0) { placeCaret(off); e.invalidate() }
+            }
+            true
+        }
+        e.foreground = object : android.graphics.drawable.Drawable() {
+            override fun draw(c: Canvas) {
+                if (this@ChatKeyboard.visibility != VISIBLE || sheet != null) return
+                val lay = e.layout ?: return
+                caret.sync(text())
+                val n = e.text?.length ?: 0
+                fun xOf(i: Int) = e.compoundPaddingLeft + lay.getPrimaryHorizontal(i.coerceIn(0, n))
+                val top = e.height * 0.24f; val bottom = e.height * 0.76f
+                if (caret.hasSel) { wash.color = Theme.gold; wash.alpha = 90; c.drawRect(xOf(caret.start), top, xOf(caret.end), bottom, wash) }
+                if ((android.os.SystemClock.uptimeMillis() / 500L) % 2L == 0L) {
+                    wash.color = Theme.gold; wash.alpha = 255
+                    val cx = xOf(caret.at) + 1f
+                    c.drawRect(cx, top, cx + 3f, bottom, wash)
+                }
+                e.postInvalidateDelayed(500L)
+            }
+            override fun setAlpha(alpha: Int) {}
+            override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
+            @Deprecated("Deprecated in Java")
+            override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+        }
     }
 
     // ================================================================ THE VOICE PAGE
@@ -646,6 +985,7 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
+        if (!isVisible) { spots.clear(); dragSpot = null; stripAt = -1 }
         if (!isVisible && !voiceAsking) stopVoice()
         // the window is back: Android's question has closed and its answer follows at once ([VoiceMic.onAnswer], posted right after);
         // an answer that never comes (the question's activity gone without one) must not leave the page deaf to every button
@@ -1017,6 +1357,9 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
             return floatArrayOf(unit, keyH, inset, gap)
         }
 
+        /** feat/text-input: the suggestion strip's height over the keys (the keys take the rest of the board) */
+        const val STRIP_H = 70f
+        const val ELLIPSIS = "\u2026"
         /** the user's pick on SHEET_keyboard_v2.png: 1 = dark keycaps */
         const val LOOK = 1
         const val KEY_H = 92f

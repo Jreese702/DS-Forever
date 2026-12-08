@@ -17,21 +17,24 @@ private typealias Slot = GeneralTiles.Slot
 class GeneralTilesTest {
 
     @Test fun lookRowSlots() {
-        assertEquals(listOf(Slot(GeneralTiles.THEME, true), Slot(GeneralTiles.SWAP), Slot(GeneralTiles.VOICE)), GeneralTiles.slots(true))
+        // feat/text-input: Typing, its own tile after Voice typing (the user's pick 2026-12-07)
+        assertEquals(listOf(Slot(GeneralTiles.THEME, true), Slot(GeneralTiles.SWAP), Slot(GeneralTiles.VOICE), Slot(GeneralTiles.TYPING)),
+            GeneralTiles.slots(true))
         // a single-screen device: no Swap screens slot (a slot that does not apply is not drawn)
-        assertEquals(listOf(GeneralTiles.THEME, GeneralTiles.VOICE), GeneralTiles.slots(false).map { it.id })
+        assertEquals(listOf(GeneralTiles.THEME, GeneralTiles.VOICE, GeneralTiles.TYPING), GeneralTiles.slots(false).map { it.id })
         for (s in GeneralTiles.slots(true)) assertTrue(s.id, !GeneralTiles.NAMES[s.id].isNullOrBlank())
     }
 
     @Test fun wideThemeTileSpansTwoColumns() {
         val g = GeneralTiles.grid(GeneralTiles.slots(true), 1240f, -1, 0f)
-        assertEquals(3, g.tiles.size)
-        val (theme, swap, voice) = g.tiles
+        assertEquals(4, g.tiles.size)
+        val (theme, swap, voice, typing) = g.tiles
         // Top screen's numbers: 232 x 184 tiles, 12 apart, 16 in from the page's edge; the wide one 2 x 232 + 12
         assertEquals(16f, theme.l, 0.01f); assertEquals(476f, theme.w, 0.01f); assertEquals(GameUiTiles.TILE_H, theme.h, 0.01f)
         assertEquals(theme.r + GameUiTiles.GAP, swap.l, 0.01f); assertEquals(232f, swap.w, 0.01f)
         assertEquals(swap.r + GameUiTiles.GAP, voice.l, 0.01f)
-        assertTrue(listOf(theme, swap, voice).all { it.t == GameUiTiles.TOP })
+        assertEquals(voice.r + GameUiTiles.GAP, typing.l, 0.01f)
+        assertTrue("one row on the Thor's width", listOf(theme, swap, voice, typing).all { it.t == GameUiTiles.TOP })
         assertNull(g.band)
         assertEquals(GameUiTiles.TOP + GameUiTiles.TILE_H + GameUiTiles.BOTTOM, g.height, 0.01f)
         // the well of the wide tile: its two columns less the padding (460 x 108)
