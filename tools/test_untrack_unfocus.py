@@ -234,7 +234,7 @@ def main():
     L.execute('LOG = { {id = 101, title = "A"}, {id = 103, title = "C"} }; WATCH[102] = nil; fire("QUEST_WATCH_LIST_CHANGED", 102, false)')
     check(int(L.eval('FOCUS')) == 102, "a quest out of the log: nothing done (the game clears its own)", L.eval('FOCUS'))
 
-    check('local QV = "q82"' in open(QUESTS, encoding='utf-8').read(), "Quests.lua says q73")
+    check('local QV = "q83"' in open(QUESTS, encoding='utf-8').read(), "Quests.lua says q73")
 
     print("ALL PASS" if fails == 0 else ("%d FAILED" % fails))
     sys.exit(1 if fails else 0)
