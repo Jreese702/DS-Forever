@@ -122,21 +122,26 @@ class SingleNextPicksTest {
         assertTrue(asset("i18n/fr.json").contains("\"Type\": \"Écrire\""))
     }
 
-    // ---------------------------------------------------------------- Q4: the quest dock follows Home's S / M
+    // ---------------------------------------------------------------- Q4 / 1609 "A": the quest dock draws Home's own look
 
-    @Test fun theDockFollowsHomesSize() {
-        // one setting: a tap S <-> M, L kept; the look S = the name and its one line, M / L = every objective
-        assertEquals(HomeLayout.ModSize.M, QuestCardSize.tap(HomeLayout.ModSize.S))
-        assertEquals(HomeLayout.ModSize.S, QuestCardSize.tap(HomeLayout.ModSize.M))
-        assertEquals(QuestCardSize.LINE, QuestCardSize.shown(HomeLayout.ModSize.S))
-        assertEquals(QuestCardSize.FULL, QuestCardSize.shown(HomeLayout.ModSize.M))
+    @Test fun theDockFollowsHomesLook() {
+        // 1609 (the user's pick "A"): the dock draws the page's own look, so a tap cycles the same three looks as Home - the name ->
+        // one line -> all details -> the name, every tap a change; L kept (all details, a tap changes nothing)
+        var page = HomeLayout(cardSize = HomeLayout.ModSize.S, cardLook = QuestCardSize.NAME)
+        val seen = mutableListOf<QuestCardSize>()
+        repeat(4) { seen.add(QuestCardSize.homeLook(page, QuestCardSize.FULL)); page = QuestCardSize.tap(page, QuestCardSize.FULL) }
+        assertEquals(listOf(QuestCardSize.NAME, QuestCardSize.LINE, QuestCardSize.FULL, QuestCardSize.NAME), seen)
+        val big = HomeLayout(cardSize = HomeLayout.ModSize.L)
+        assertEquals(QuestCardSize.FULL, QuestCardSize.homeLook(big, QuestCardSize.FULL))
+        assertEquals(big, QuestCardSize.tap(big, QuestCardSize.FULL))
         val home = src("HomeView.kt")
-        assertTrue(home.contains("val look = (if (docked) QuestCardSize.shown(dockCardSize()) else cardLook()).look(h,"))
-        assertTrue(home.contains("val now = if (docked) dockCardSize() else cardSizeNow()"))
+        assertTrue(home.contains("val look = (if (docked) dockCardLook() else cardLook()).look(h,"))
         val h = home.substringAfter("fun dockQuestH(fold: Boolean): Int? {").substringBefore("\n    }")
+        assertTrue(h.contains("val look = dockCardLook()"))
         assertTrue(h.contains("UiKit.questCardHeight(q, dockCardScale(), collapsed = look.collapsed, keepLine = look.keepLine)"))
-        assertTrue(home.contains("QuestCardSize.homeSize(HomeSettings.layout.forTab(tabNow()).cardSize, HomeSettings.questSize)"))
-        // the tap still writes the one record Home reads (both screens)
-        assertTrue(home.contains("HomeSettings.saveLayout(rec.withTab(t, rec.forTab(t).copy(cardSize = to)))"))
+        assertTrue(home.contains("QuestCardSize.homeLook(HomeSettings.layout.forTab(tabNow()), HomeSettings.questSize)"))
+        assertFalse(home.contains("QuestCardSize.shown(dockCardSize())"))
+        // the tap writes the one record Home and the dock both read (both screens)
+        assertTrue(home.contains("val to = QuestCardSize.tap(page, fold)") && home.contains("HomeSettings.saveLayout(rec.withTab(t, to))"))
     }
 }

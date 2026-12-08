@@ -5764,9 +5764,10 @@ class HomeView(
             // with the room they have (UI Art), so no half line peeks. r1556: three sizes (QuestCardSize.look: the size's own look at
             // rest, the bigger one while the box is still shrinking to it); the quest dock (single screen mode) is never folded
             val q = homeCard()
-            // Q4 "A" (the user's pick, int/1602): the quest dock (single screen mode) follows Home's S / M size too - one setting, the
-            // dock's box hugging the card (dockQuestH), the same eased look while it changes
-            val look = (if (docked) QuestCardSize.shown(dockCardSize()) else cardLook()).look(h,
+            // Q4 "A" (the user's pick, int/1602): the quest dock (single screen mode) follows Home's card too - one setting, the
+            // dock's box hugging the card (dockQuestH), the same eased look while it changes. 1609 (the user's pick "A"): the dock draws
+            // the page's own look (dockCardLook), so its tap cycles the same three looks as Home's (the name, one line, all details)
+            val look = (if (docked) dockCardLook() else cardLook()).look(h,
                 UiKit.questCardHeight(q, cardScale, collapsed = true, keepLine = true),
                 UiKit.questCardHeight(q, cardScale, collapsed = true, keepLine = false))
             // q64 (the user, 2026-11-17: "I didnt want the rewards on the quests in the home page ... showing the Icon for if there is a
@@ -7126,15 +7127,16 @@ class HomeView(
     fun dockQuestH(fold: Boolean): Int? {
         val q = homeCard() ?: return null
         questPane.dockFold = fold
-        // Q4 "A": the card at Home's S / M size (S = the name and its one line, M / L = every objective), the dock hugging it
-        val look = QuestCardSize.shown(dockCardSize())
+        // Q4 "A" / 1609 "A": the card in Home's own look (the name, one line or every objective), the dock hugging it
+        val look = dockCardLook()
         return kotlin.math.ceil(UiKit.questCardHeight(q, dockCardScale(), collapsed = look.collapsed, keepLine = look.keepLine)).toInt()
     }
 
-    /** Q4 "A": the quest dock's size - Home's card size on Home's tab now, read from the saved record itself (Home's page is not laid
-     *  while single screen mode docks its views, so its placed record can be a step behind a tap) */
-    private fun dockCardSize(): HomeLayout.ModSize =
-        QuestCardSize.homeSize(HomeSettings.layout.forTab(tabNow()).cardSize, HomeSettings.questSize)
+    /** Q4 "A" / 1609 "A" (the user's pick: "the dock draws the page's own look and cycles the same three looks as Home"): the quest
+     *  dock's look - Home's card look on Home's tab now (QuestCardSize.homeLook: its size and its tapped look), read from the saved
+     *  record itself (Home's page is not laid while single screen mode docks its views, so its placed record can be a step behind a tap) */
+    private fun dockCardLook(): QuestCardSize =
+        QuestCardSize.homeLook(HomeSettings.layout.forTab(tabNow()), HomeSettings.questSize)
 
     /** the quest card's scale in its dock: UiKit.CARD_DOCK_SCALE x the single layout editor's quest text (SingleLayout) */
     fun dockCardScale(): Float = UiKit.CARD_DOCK_SCALE * SingleLayout.text(SingleLayout.Part.QUEST)
