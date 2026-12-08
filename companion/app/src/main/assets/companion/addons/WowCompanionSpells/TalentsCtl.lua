@@ -28,7 +28,7 @@ local ADDON = ...
 local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.send) ~= "function" or type(WC.encode) ~= "function" then return end
 
-local CV = "c5"                 -- bump on every change (c5: the Legacy block at the end, feat/legacy-room)
+local CV = "c6"                 -- bump on every change (c6: the Legacy page stages in a fight, Apply refused; c5: the Legacy block at the end, feat/legacy-room)
 local PX, PY = 160, 116         -- the room's pitch (SPEC 2): the nearest talent is measured in the room's own pixels
 local FOOT = { "undo", "reset", "apply" }
 
@@ -288,7 +288,7 @@ if type(WC.talents) == "table" and type(hooksecurefunc) == "function" then
     end
 end
 
--- ================================================================ THE LEGACY ROOM'S CONTROLLER HALF (c5, feat/legacy-room, Set 498)
+-- ================================================================ THE LEGACY ROOM'S CONTROLLER HALF (c5-c6, feat/legacy-room, Set 498)
 -- The Spells room's guest (Book.lua) holds the controller; while it shows its LEGACY page it hands every press here first (as the Talents
 -- page's to WC.talentsCtl above). press(key) answers true when it used the press, false to let Book.lua do its own (B: Home).
 -- WHERE THE CURSOR LIVES (the user's picks: "Own room", Trees / Challenges / Rewards):
@@ -298,9 +298,11 @@ end
 --   CHALLENGES cats (Up / Down the category rows; A opens a parent / shows a leaf; Right the list) <-> list (Up / Down the challenges)
 --   REWARDS   cards (Left / Right the track's cards; display only: the room says what each one is)
 -- THE TWO BOXES (Apply "Apply these Legacy changes?", Undo the game's "You will lose any pending changes if you continue."): A confirms,
--- B cancels, nothing else. Each game action is ONE WC.legacy call (one C_Traits call); a fight refuses them there (Home's red pulse).
+-- B cancels, nothing else. Each game action is ONE WC.legacy call (one C_Traits call). IN A FIGHT (c6, the user's pick 2026-12-08:
+-- "Allow staging, block Apply"): Add, Remove of a point not yet applied, Undo and Reset still go; Apply (and Remove of an applied point)
+-- is refused there with the combat answer (Home's red pulse), so its box does not open.
 local function legacyCtlMain()
-    local LCV = "c5"
+    local LCV = "c6"
     local PX, PY = 160, 116
     local FOOT = { "undo", "reset", "apply" }
     local lc = { focus = "sections", sec = 1, foot = 1, box = nil, from = nil, row = 1, item = 1, card = 1, tree = 1, note = nil }
@@ -358,13 +360,15 @@ local function legacyCtlMain()
         if f and l then l.select(f.id) end
         return f
     end
-    local function canEditNow() local l = L(); return l and not fight() and not l.busy() end
+    -- staging (Add, Remove, Undo, Reset) goes in a fight too; Apply does not
+    local function canEditNow() local l = L(); return l and not l.busy() end
     local function openBox(which)
         local l = L()
-        if not (l and canEditNow() and l.staged()) then
-            if l and fight() and type(WC.spellsRefusedCombat) == "function" then WC.spellsRefusedCombat() end
+        if which == "apply" and l and fight() then
+            if type(WC.spellsRefusedCombat) == "function" then WC.spellsRefusedCombat() end
             return false
         end
+        if not (l and canEditNow() and l.staged()) then return false end
         lc.box = which
         return true
     end
@@ -426,13 +430,13 @@ local function legacyCtlMain()
         end
         if key == "PAD1" then
             if cur and cur.cp then
-                if canEditNow() then l.add(); report("add") elseif fight() then l.add() end   -- the fight's refusal is the action's own
+                if canEditNow() then l.add(); report("add") end
             end
             return true
         end
         if key == "PAD4" then
             if cur and cur.cr and (cur.p or 0) > 0 then
-                if canEditNow() then l.remove(); report("remove") elseif fight() then l.remove() end
+                if canEditNow() then l.remove(); report("remove") end   -- an applied point in a fight: the action's own refusal
             end
             return true
         end

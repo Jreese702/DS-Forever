@@ -43,7 +43,7 @@ class LegacyModelTest {
         assertNull(LegacyModel.parseAck(JSONObject("""{"type":"legacyack"}""")))
         val ack = LegacyModel.parseAck(JSONObject("""{"type":"legacyack","op":"add","ok":false,"why":"combat","id":5}"""))!!
         assertEquals("add", ack.op); assertFalse(ack.ok); assertEquals("combat", ack.why); assertEquals(5, ack.id)
-        val ctl = LegacyModel.parseCtl(JSONObject("""{"type":"legacyctl","v":"c5","c":{"focus":"grid","sec":9,"box":"nope"}}"""))!!
+        val ctl = LegacyModel.parseCtl(JSONObject("""{"type":"legacyctl","v":"c6","c":{"focus":"grid","sec":9,"box":"nope"}}"""))!!
         assertEquals("grid", ctl.focus); assertEquals(3, ctl.section); assertNull("only apply / undo boxes", ctl.box)
         val d = LegacyModel.parseSel(JSONObject(LegacyFixture.detail(LegacyFixture.STAGED_ID)))!!
         assertEquals(LegacyFixture.STAGED_ID, d.id); assertEquals(2, d.needs.size)
@@ -56,7 +56,7 @@ class LegacyModelTest {
         val open = LegacyModel.parse(JSONObject(LegacyFixture.room()))!!
         assertNull(LegacyModel.wheelOff(open))
         assertNull("no document yet: the slice stays live (an older set opens the room, which then waits)", LegacyModel.wheelOff(null))
-        val noLine = LegacyModel.parse(JSONObject("""{"type":"legacy","v":"l1","l":{"u":false}}"""))!!
+        val noLine = LegacyModel.parse(JSONObject("""{"type":"legacy","v":"l2","l":{"u":false}}"""))!!
         assertEquals(LegacyModel.LOCKED_FALLBACK, LegacyModel.wheelOff(noLine))
 
         val f = HomePauseModel.Flow()
@@ -97,7 +97,8 @@ class LegacyModelTest {
         assertEquals(16, LegacyModel.catCell(0)); assertEquals(35, LegacyModel.catCell(19)); assertNull(LegacyModel.catCell(20))
         val all = PadMapModel.PAGE4_CODES.values.flatMap { it.toList() }
         assertEquals("page-4 codes stay apart", all.size, all.toSet().size)
-        assertEquals(6..10, PadMapModel.PAGE4_CODES["legacy"])
+        assertEquals("the user's pick \"Legacy gives back 4\": code 6 only", 6..6, PadMapModel.PAGE4_CODES["legacy"])
+        for (free in 7..10) assertTrue("code $free is free for the Collections room", all.none { it == free })
     }
 
     @Test fun handOverOpensAndClosesTheLegacyPage() {

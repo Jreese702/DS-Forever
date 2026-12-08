@@ -960,11 +960,11 @@ object PadMapModel {
     const val P4_SINGLE_ON = 1
     fun page4(code: Int): List<Pair<String, Int>> = listOf(ROW_PADTAB to 39, ROW_PADTAB to 38, ROW_PADTAB to 0, ROW_PADTAB to code)
     /** THE LEGACY ROOM (Book b104, feat/legacy-room; the user, 2026-12-08: "We need to develope the collection and legacy talent pages"):
-     *  page-4 code 6, the NEXT padtab column is the Legacy room's op (LegacyModel.opCells); 7-10 reserved for Legacy
-     *  (COLLECTIONS_LEGACY_PLAN.md section 6: the Collections room takes none of them). A swallowed page pick leaves 39, 38, 6 for the
-     *  SECOND page: the Controller room's chooser tab (nothing outside that room) */
+     *  page-4 code 6, the NEXT padtab column is the Legacy room's op (LegacyModel.opCells). Codes 7-10 are FREE (the user's pick
+     *  2026-12-08: "Legacy gives back 4"; COLLECTIONS_LEGACY_PLAN.md section 6: for the Collections room). A swallowed page pick leaves
+     *  39, 38, 6 for the SECOND page: the Controller room's chooser tab (nothing outside that room) */
     const val P4_LEGACY = 6
-    const val P4_LEGACY_LAST = 10
+    const val P4_LEGACY_LAST = 6
     /** Book b96 (feat/wheel-game-windows): the Controller room's chooser tab 6 by touch (ChooserTabs.touchCells: Mounts' tab moved the
      *  sixth past the second page's codes 6-10) */
     const val P4_CHOOSER_TAB6 = 34

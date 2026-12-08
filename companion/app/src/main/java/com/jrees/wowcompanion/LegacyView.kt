@@ -162,17 +162,22 @@ class LegacyView(
 
     private fun low() = room?.unlocked == false
     private fun busy() = applying || ctl?.busy == true
-    private fun blocked() = room?.combat == true || room?.editable == false || busy()
+    private fun blocked() = room?.editable == false || busy()
+    /** a fight (the user's pick 2026-12-08: "Allow staging, block Apply"): Add, Remove of a point not yet applied, Undo and Reset still
+     *  go; Apply and Remove of an APPLIED point wait (a finger on them asks the add-on anyway, which answers with the red pulse) */
+    private fun fight() = room?.combat == true
+    private fun unapplied(n: LegacyModel.Node) = n.rank > (n.active ?: 0)
+    private fun removable() = echoed() && cursorNode()?.let { it.canRemove && (it.bought ?: 0) > 0 } == true
     private fun cursorId(): Int? = touched ?: detail?.id
     private fun cursorNode(): LegacyModel.Node? = room?.let { r -> cursorId()?.let { LegacyModel.find(r, it) } }
     private fun echoed(): Boolean = touched == null && detail?.id != null
     private fun canAdd() = held && !blocked() && !low() && echoed() && cursorNode()?.canAdd == true
-    private fun canRemove() = held && !blocked() && echoed() && cursorNode()?.let { it.canRemove && (it.bought ?: 0) > 0 } == true
+    private fun canRemove() = held && !blocked() && removable() && (!fight() || cursorNode()?.let { unapplied(it) } == true)
     private fun staged() = room?.staged == true
     private fun canUndo() = held && !blocked() && staged()
     private fun treeTab(): LegacyModel.TreeTab? = room?.let { it.trees.getOrNull(it.tree - 1) }
     private fun canReset() = held && !blocked() && !low() && treeTab()?.let { !it.noRefund && it.spent > 0 } == true
-    private fun canApply() = held && !blocked() && staged()
+    private fun canApply() = held && !blocked() && !fight() && staged()
     private fun box(): String? = ctl?.box ?: touchBox
     private fun section(): Int = room?.section ?: 1
 
@@ -290,7 +295,7 @@ class LegacyView(
         }
         UiKit.button(c, addRect(), "Add Point", glyph(8), press.state("add", canAdd()))
         UiKit.button(c, removeRect(), "Remove", glyph(6), press.state("remove", canRemove()))
-        if (room?.combat == true) line(c, "Not in combat", (x0 + x1) / 2f, 748f, 22f, Theme.dim, center = true)
+        if (fight()) line(c, "In combat: Apply waits", (x0 + x1) / 2f, 748f, 22f, Theme.dim, center = true)
     }
 
     private fun foot(c: Canvas, focus: String?) {
@@ -565,6 +570,9 @@ class LegacyView(
                     undoRect().contains(x, y) && canUndo() -> touchBox = "undo"
                     resetRect().contains(x, y) && canReset() -> onTap(TalentsModel.ROW_ACTIONS, LegacyModel.OP_RESET)
                     applyRect().contains(x, y) && canApply() -> touchBox = "apply"
+                    // a fight: the add-on refuses these with the combat answer (Home's red pulse), no game call
+                    held && !blocked() && fight() && applyRect().contains(x, y) && staged() -> onTap(TalentsModel.ROW_ACTIONS, LegacyModel.OP_APPLY)
+                    held && !blocked() && fight() && removeRect().contains(x, y) && removable() -> onTap(TalentsModel.ROW_ACTIONS, LegacyModel.OP_REMOVE)
                     else -> return false
                 }
                 invalidate()

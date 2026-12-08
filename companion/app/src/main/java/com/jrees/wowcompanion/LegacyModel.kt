@@ -8,7 +8,7 @@ import org.json.JSONObject
  * Legacy = "Own room" (Trees / Challenges / Rewards), opened from the pause wheel's Legacy slice, greyed with the game's line until Legacy
  * is unlocked, and a door in the Talents room; "All 3 pages, in steps").
  *
- * From the add-on's Legacy block (WowCompanionSpells/Talents.lua l1, TalentsCtl.lua's Legacy controller half c5, Book.lua b104's page):
+ * From the add-on's Legacy block (WowCompanionSpells/Talents.lua l2, TalentsCtl.lua's Legacy controller half c6, Book.lua b104's page):
  * `legacy` (the room: the lock, the three trees and every visible talent placed on its 4 x 4 grid, the pool, the section's challenges or
  * rewards), `legacysel` (the chosen talent's own words), `legacyctl` (where the controller is), `legacyack` (each action's answer, then
  * "applied"). Nothing is drawn from memory: every name, icon, rank and text is the game's.
@@ -35,7 +35,7 @@ object LegacyModel {
     const val CELLS = 16
     const val CAT_ROW_0 = 16
     const val CAT_ROWS = 20
-    /** Book b104: the Legacy room's page-4 code (7-10 reserved for it; PadMapModel.PAGE4_CODES) */
+    /** Book b104: the Legacy room's page-4 code, its only one (7-10 given back for the Collections room; PadMapModel.PAGE4_CODES) */
     const val P4_LEGACY = PadMapModel.P4_LEGACY
 
     val SECTIONS = listOf("Trees", "Challenges", "Rewards")

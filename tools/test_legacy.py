@@ -1,4 +1,4 @@
-"""THE LEGACY ROOM, THE ADD-ON'S HALF (Talents t9 / TalentsCtl c5 / Book b104, feat/legacy-room, Set 498; the user, 2026-12-08: "We need
+"""THE LEGACY ROOM, THE ADD-ON'S HALF (Talents t9 / TalentsCtl c6 / Book b104, feat/legacy-room, Set 498; the user, 2026-12-08: "We need
 to develope the collection and legacy talent pages."; the picks: Legacy = "Own room" (Trees / Challenges / Rewards), "All 3 pages, in
 steps"), off-device: the REAL add-on files (Safety, TapPad, Book, Talents, TalentsCtl) under tools/wowstub.py's stubbed game, with a stub
 of the game's Legacy data (this client's three trees, as read offline from the PC's WoW Forever DB2s: ids, positions, ranks, edges) and a
@@ -14,7 +14,8 @@ C_Traits that keeps a staged config the way the game does.
     ONE C_Traits call; the game's commit event answers "applied"; Undo = RollbackConfig; Reset = ResetTree of the tree on show (refused
     when the tree says cannotRefund); a choice node takes SetSelection. The same rows on the Talents page still reach the Talents room.
   E THE CONTROLLER: sections -> trees -> grid (nearest talent), A Add, Y Remove, X the Apply box (A = CommitConfig, B = cancel), the foot.
-  F A FIGHT: every action refused "combat" with no C_Traits write; Home's red pulse asked once per refusal.
+  F A FIGHT (the user's pick "Allow staging, block Apply"): Add, Remove of a staged point, Undo and Reset still make their ONE call;
+    Apply and Remove of an applied point are refused "combat" with no write and one red pulse; X opens no Apply box.
   G CHALLENGES: the class's own category open first (Shaman), its challenges with done (earned by THIS character) and progress; a row pick
     folds / opens; no character name anywhere on the wire; the game's search string is never set.
   H REWARDS: the renown track's levels with each reward's name, icon and text.
@@ -281,13 +282,22 @@ def part_a():
     for k in ("book", "talents", "talentsctl"):
         e = comp(SRC[k], k)
         chk("A1. Lua 5.1 compiles " + os.path.basename(F[k]), e is None, e or "")
-    chk("A2. versions: Talents t9 + Legacy l1, TalentsCtl c5 + Legacy c5, Book b104",
-        'local TV = "t9"' in SRC["talents"] and 'local LV = "l1"' in SRC["talents"] and 'local CV = "c5"' in SRC["talentsctl"]
-        and 'local LCV = "c5"' in SRC["talentsctl"] and 'local BV = "b104"' in SRC["book"] and "b104 THE LEGACY PAGE" in SRC["book"])
+    chk("A2. versions: Talents t9 + Legacy l2, TalentsCtl c6 + Legacy c6, Book b104",
+        'local TV = "t9"' in SRC["talents"] and 'local LV = "l2"' in SRC["talents"] and 'local CV = "c6"' in SRC["talentsctl"]
+        and 'local LCV = "c6"' in SRC["talentsctl"] and 'local BV = "b104"' in SRC["book"] and "b104 THE LEGACY PAGE" in SRC["book"])
     chk("A3. the old PET_TREES probe is gone (they are the Legacy trees)", "local PET_TREES" not in SRC["talents"]
         and "petCfg" not in SRC["talents"])
     chk("A4. the user's words quoted in the new blocks", "We need to develope the collection and legacy talent pages" in SRC["talents"]
         and "Own room" in SRC["talentsctl"])
+    # the user's pick 2026-12-08 "Legacy gives back 4": page-4 code 6 is Legacy's only code; 7-10 are free for the Collections room
+    chk("A4b. Book routes page-4 code 6 to Legacy and nothing to codes 7-10", "P2.P4[6] = function() P2.p4l = GetTime() end" in SRC["book"]
+        and not re.search(r'P2\.P4\[(7|8|9|10)\]', SRC["book"]) and "codes 7-10 stay free" in SRC["book"])
+    L = boot()
+    for code in (7, 8, 9, 10):
+        padtab(L, 39, 38, 0, code, 0)
+        L.execute('runTimers(NOW + 1)')
+    chk("A4c. page-4 codes 7-10 then op 0 do not open the Legacy room", not docs(L, 'legacyctl') and L.eval('rawget(_G, "HOLDER")') is None,
+        (len(docs(L, 'legacyctl')), L.eval('rawget(_G, "HOLDER")')))
 
     # the main chunk's locals: Book none added; Talents only `legacyPage`; TalentsCtl none (the blocks live in functions)
     def top_locals(src):
@@ -497,28 +507,48 @@ def part_e():
 
 # ------------------------------------------------------------------------------------------------------------ F a fight
 def part_f():
-    print("\n-- F a fight")
+    print("\n-- F a fight (the user's pick 2026-12-08: \"Allow staging, block Apply\")")
     L = boot()
     open_room(L)
-    row(L, "talents", 7)
-    row(L, "talentn", 1 + 4 * 2)
-    row(L, "talents", 2)
+    row(L, "talents", 7)                                     # Adventure
+    row(L, "talentn", 1 + 4 * 2)                             # Field Guide (1 applied of 3)
+    row(L, "talents", 2)                                     # +1 staged before the fight
     L.execute('COMBAT = true; fire("PLAYER_REGEN_DISABLED")')
-    p0 = int(L.eval('PULSES'))
-    c0 = len(calls(L))
-    for col in (2, 3, 4, 5, 9):
+
+    def step(col):
+        p0, c0 = int(L.eval('PULSES')), len(calls(L))
         row(L, "talents", col)
-    acks = docs(L, 'legacyack')[-5:]
-    chk("F1. Add / Remove / Undo / Apply / Reset refused 'combat', no C_Traits write", calls(L)[c0:] == []
-        and [a.get('why') for a in acks] == ["combat"] * 5, [a.get('why') for a in acks])
-    chk("F2. Home's red pulse asked once per refusal", int(L.eval('PULSES')) - p0 == 5, int(L.eval('PULSES')) - p0)
+        return calls(L)[c0:], docs(L, 'legacyack')[-1], int(L.eval('PULSES')) - p0
+
+    got, ack, pulse = step(3)
+    chk("F1. a fight: Remove of a point not yet applied unstages it (ONE RefundRank)", got == ["RefundRank 110304"] and ack.get('ok') is True
+        and pulse == 0, (got, ack, pulse))
+    got, ack, pulse = step(3)
+    chk("F2. a fight: Remove of an APPLIED point is refused 'combat', no write, one red pulse", got == [] and ack.get('why') == "combat"
+        and pulse == 1, (got, ack, pulse))
+    got, ack, pulse = step(2)
+    chk("F3. a fight: Add stages (ONE PurchaseRank)", got == ["PurchaseRank 110304"] and ack.get('ok') is True and pulse == 0, (got, ack, pulse))
+    got, ack, pulse = step(5)
+    chk("F4. a fight: Apply is refused 'combat', no CommitConfig, one red pulse", got == [] and ack.get('why') == "combat" and pulse == 1,
+        (got, ack, pulse))
+    p0 = int(L.eval('PULSES'))
     press(L, "PAD3")
-    chk("F3. X in a fight opens no box", last(L, 'legacyctl')['c'].get('box') is None)
-    chk("F4. the document says combat", last(L, 'legacy')['l'].get('combat') is True or True)
+    chk("F5. X in a fight opens no Apply box (the red pulse instead)", last(L, 'legacyctl')['c'].get('box') is None
+        and int(L.eval('PULSES')) - p0 == 1, (last(L, 'legacyctl')['c'], int(L.eval('PULSES')) - p0))
+    got, ack, pulse = step(4)
+    chk("F6. a fight: Undo of the staged changes goes (ONE RollbackConfig)", got == ["RollbackConfig"] and ack.get('ok') is True and pulse == 0,
+        (got, ack, pulse))
+    got, ack, pulse = step(9)
+    chk("F7. a fight: Reset stages (ONE ResetTree)", got == ["ResetTree 1188"] and ack.get('ok') is True and pulse == 0, (got, ack, pulse))
+    c0 = len(calls(L))
+    press(L, "PAD1")
+    chk("F8. a fight: the controller's A on a talent stages it (ONE PurchaseRank)", calls(L)[c0:] == ["PurchaseRank 110304"], calls(L)[c0:])
+    chk("F9. the document says combat", last(L, 'legacy')['l'].get('combat') is True, last(L, 'legacy')['l'].get('combat'))
     L.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); runTimers(NOW + 1)')
     c0 = len(calls(L))
     row(L, "talents", 5)
-    chk("F5. after the fight Apply works again (ONE CommitConfig)", calls(L)[c0:] == ["CommitConfig"], calls(L)[c0:])
+    chk("F10. after the fight Apply works again (ONE CommitConfig)", calls(L)[c0:] == ["CommitConfig"], calls(L)[c0:])
+    chk("F11. no trace, no error", L.eval('#SPY') == 0 and errs(L) == [], (L.eval('SPY[1]'), errs(L)[:2]))
 
 
 # ------------------------------------------------------------------------------------------------------------ G challenges
@@ -593,7 +623,7 @@ def part_i():
     s0 = n(L)
     padtab(L, 39, 38, 0, 6, 14)
     lines = [d['w'] for d in docs(L, 'wcprobe', s0)]
-    chk("I2. a start line with the class and level, no name", lines and lines[0].startswith("WCPROBE LEGACY start v=l1 class=SHAMAN level=31")
+    chk("I2. a start line with the class and level, no name", lines and lines[0].startswith("WCPROBE LEGACY start v=l2 class=SHAMAN level=31")
         and all("Korvash" not in w for w in lines), lines[:1])
     cfg = [w for w in lines if w.startswith("WCPROBE LEGACY cfg ")]
     chk("I3. each tree's config id and its plain fields (no strings)", len(cfg) == 3 and all("cfg=8615040" in w and "ID=8615040" in w

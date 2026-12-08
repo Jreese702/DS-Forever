@@ -113,6 +113,37 @@ class LegacyShotsTest {
         assertEquals(1, r.opens)
     }
 
+    // the room's buttons on the 1240-wide base (LegacyView: split 700, x0 = 726, x1 = width - 22, the foot at height - 118)
+    private val ADD = 840f to 670f
+    private val REMOVE = 1100f to 670f
+    private val UNDO = 776f to (H - 68f)
+    private val APPLY = 1090f to (H - 68f)
+    private fun Rig.touch(p: Pair<Float, Float>) = v.tap(p.first, p.second)
+
+    @Test fun aFightStagesButApplyWaits() {
+        // the user's pick 2026-12-08: "Allow staging, block Apply"
+        val r = rig()
+        r.v.room(LegacyFixture.room(1, staged = true, combat = true)); r.v.sel(LegacyFixture.STAGED_ID); r.v.ctl(LegacyFixture.ctl("grid"))
+        r.touch(ADD)
+        assertEquals("Add stages in a fight", listOf(TalentsModel.ROW_ACTIONS to LegacyModel.OP_ADD), r.taps)
+        r.taps.clear(); r.touch(REMOVE)
+        assertEquals("Remove of a point not yet applied unstages it", listOf(TalentsModel.ROW_ACTIONS to LegacyModel.OP_REMOVE), r.taps)
+        r.taps.clear(); r.touch(APPLY)
+        assertEquals("Apply asks the add-on, which refuses with the combat answer (no box)", listOf(TalentsModel.ROW_ACTIONS to LegacyModel.OP_APPLY), r.taps)
+        r.taps.clear(); r.touch(UNDO)
+        assertTrue("Undo opens its box (no tap until its A)", r.taps.isEmpty())
+        // an APPLIED point: Remove is greyed, a finger still asks (the add-on refuses it with the combat answer)
+        val q = rig()
+        q.v.room(LegacyFixture.room(1, staged = true, combat = true, sel = 101)); q.v.sel(101); q.v.ctl(LegacyFixture.ctl("grid"))
+        q.touch(REMOVE)
+        assertEquals(listOf(TalentsModel.ROW_ACTIONS to LegacyModel.OP_REMOVE), q.taps)
+        // out of a fight Apply opens the room's own box first
+        val o = rig()
+        o.v.room(LegacyFixture.room(1, staged = true)); o.v.sel(LegacyFixture.STAGED_ID); o.v.ctl(LegacyFixture.ctl("grid"))
+        o.touch(APPLY)
+        assertTrue("out of a fight: the Apply box, no tap yet", o.taps.isEmpty())
+    }
+
     @Test fun touchOnTheSectionsUsesTheTalentsRow() {
         val r = rig()
         r.v.room(LegacyFixture.room(1))

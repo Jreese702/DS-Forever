@@ -763,15 +763,16 @@ end
 --   * REWARDS: C_MajorFactions.GetRenownLevels / GetRenownRewardsForLevel of the faction (a static track of four cards).
 -- Nothing here opens, shows or hides a game window or runs the game's UI code; no CVar, binding or macro; no search string is set (the
 -- game's SetAchievementSearchString is shared state: the room lists every challenge, the game's default filters). Each action is ONE C_Traits
--- call for ONE press (the app's touch, or the controller through Book.lua's Legacy page), refused in a fight and while the game says the
--- config cannot be edited. No character or account name is ever read or sent (GetAchievementInfo's earnedBy is not kept).
+-- call for ONE press (the app's touch, or the controller through Book.lua's Legacy page), refused while the game says the config cannot be
+-- edited. IN A FIGHT (l2, the user's pick 2026-12-08: "Allow staging, block Apply"): staging, unstaging (Remove of a point not yet
+-- applied, Undo of the staged changes) and Reset stay allowed; Apply and Remove of an APPLIED point refuse with the combat answer. No character or account name is ever read or sent (GetAchievementInfo's earnedBy is not kept).
 --
 -- THE FIRST-RUN PROBE (TEST BUILDS ONLY): the app's test build sends op 14 once a run, the first time the room opens; a release app never
 -- does. From then until a /reload, read-only "wcprobe" lines ("WCPROBE LEGACY ...") say what the device must confirm: each tree's config id
 -- and its plain fields (per character or per account: the same id on two characters = per account), the pool, CanEditConfig, and every
 -- action's answer (accepted or refused from add-on code), the commit events and any ADDON_ACTION_BLOCKED / FORBIDDEN. It calls nothing.
 local function legacyMain()
-    local LV = "l1"                 -- bump on every change of this block
+    local LV = "l2"                 -- bump on every change of this block; l2 fights: staging allowed, Apply refused
     local function K(name, fallback) return TN(function() return Constants.LegacyConsts[name] end) or fallback end
     local FACTION = K("LEGACY_REWARD_TRACK_FACTION_ID", 2802)
     local CURRENCY = K("LEGACY_POINTS_TRAIT_CURRENCY_ID", 4225)
@@ -1074,11 +1075,13 @@ local function legacyMain()
     end
 
     -- ------------------------------------------------------------ the actions (each ONE C_Traits call)
-    local function canChange()
-        if inCombat() then
-            if type(WC.spellsRefusedCombat) == "function" then WC.spellsRefusedCombat() end
-            return nil, "combat"
-        end
+    local function refuseFight()
+        if type(WC.spellsRefusedCombat) == "function" then WC.spellsRefusedCombat() end
+        return nil, "combat"
+    end
+    -- [fightOk]: the action only stages (the user's pick "Allow staging, block Apply"); else a fight refuses it
+    local function canChange(fightOk)
+        if not fightOk and inCombat() then return refuseFight() end
         if not unlocked() then return nil, "not yet" end
         local cfg = cfgOf(1)
         if not cfg then return nil, "no config" end
@@ -1098,7 +1101,7 @@ local function legacyMain()
 
     local A = {}
     function A.add()
-        local cfg, why = canChange()
+        local cfg, why = canChange(true)
         if not cfg then ack("add", false, why, st.sel) return false, why end
         local n = node()
         if not n then ack("add", false, "none") return false, "none" end
@@ -1121,11 +1124,13 @@ local function legacyMain()
         return good
     end
     function A.remove()
-        local cfg, why = canChange()
+        local cfg, why = canChange(true)
         if not cfg then ack("remove", false, why, st.sel) return false, why end
         local n = node()
         if not n then ack("remove", false, "none") return false, "none" end
         if not (n.cr and (n.p or 0) > 0) then ack("remove", false, "cannot", n.id) return false, "cannot" end
+        -- a fight: only a point not yet applied comes back (unstaging); an applied one waits for the fight's end
+        if inCombat() and (n.rk or 0) <= (n.a or 0) then refuseFight(); ack("remove", false, "combat", n.id) return false, "combat" end
         local good
         if n.sl then good = one("unselect", function() return C_Traits.SetSelection(cfg, n.id, nil) end)
         else good = one("remove", function() return C_Traits.RefundRank(cfg, n.id) end) end
@@ -1134,7 +1139,7 @@ local function legacyMain()
         return good
     end
     function A.undo()
-        local cfg, why = canChange()
+        local cfg, why = canChange(true)
         if not cfg then ack("undo", false, why) return false, why end
         if TB(function() return C_Traits.ConfigHasStagedChanges(cfg) end) ~= true then ack("undo", false, "nothing") return false, "nothing" end
         local good = one("undo", function() return C_Traits.RollbackConfig(cfg) end)
@@ -1143,7 +1148,7 @@ local function legacyMain()
         return good
     end
     function A.reset()
-        local cfg, why = canChange()
+        local cfg, why = canChange(true)
         if not cfg then ack("reset", false, why) return false, why end
         if not st.last then collect() end
         local t = st.last and st.last.trees[st.tree]
