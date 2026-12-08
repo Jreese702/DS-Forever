@@ -130,4 +130,45 @@ object BagsTrash {
         if (out.isEmpty() && item.optString("qst") == "none") out += UiKit.TipLine(Tr.t("No quest in your log uses this"), Theme.questGrey)
         return out
     }
+
+    /**
+     * bags-qitem2 (the user's pick on bags-qitem1's offer: "Yes, small marker"): a quest item no quest of the log uses gets a small grey
+     * dot on its tile - `qst` "done" / "notlog" / "none", or "start" when every quest it begins is already done. A quest of the log ("log")
+     * or a quest to begin ("start" not done) stays unmarked; no `qst` (an older add-on, or a fight's unknown) = no dot.
+     */
+    fun questMarked(item: JSONObject?): Boolean {
+        item ?: return false
+        return when (item.optString("qst")) {
+            "done", "notlog", "none" -> true
+            "start" -> {
+                val qs = item.optJSONArray("qs")
+                var any = false; var allDone = true
+                for (i in 0 until (qs?.length() ?: 0)) {
+                    val q = qs!!.optJSONObject(i) ?: continue
+                    if (!q.optBoolean("st")) continue
+                    any = true
+                    if (q.optString("ws") != "done") allDone = false
+                }
+                any && allDone
+            }
+            else -> false
+        }
+    }
+
+    private val pDot = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    /**
+     * the dot itself, in [box]'s TOP RIGHT corner (the count is bottom right, the disenchant grid's green arrow top left, a cooldown's
+     * sweep and a durability tint cover the icon, not a corner badge): mid grey on a black ring with a thin light rim, so it reads on
+     * dark and light icon art alike
+     */
+    fun questDot(c: Canvas, box: RectF) {
+        val r = box.width() * 0.085f
+        val cx = box.right - 6f - r; val cy = box.top + 6f + r
+        pDot.style = Paint.Style.FILL
+        pDot.color = Color.BLACK; c.drawCircle(cx, cy, r + 3f, pDot)
+        pDot.color = Theme.questGrey; c.drawCircle(cx, cy, r, pDot)
+        pDot.style = Paint.Style.STROKE; pDot.strokeWidth = 1.5f
+        pDot.color = Color.argb(200, 230, 230, 230); c.drawCircle(cx, cy, r + 3f, pDot)
+    }
 }

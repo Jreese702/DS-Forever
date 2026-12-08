@@ -65,7 +65,7 @@ class QuestItemStatusShotsTest {
         .put(qitem(NOTLOG, 3317, "A Talking Head", 134155, "notlog",
             q(460, "Resting in Pieces").put("nl", true), q(461, "The Hidden Niche").put("nl", true).put("dn", true)))
         .put(qitem(DONE, 2713, "Ol' Sooty's Head", 134155, "done", q(386, "What Comes Around...").put("nl", true).put("dn", true)))
-        .put(qitem(NONE, 4472, "Scroll of Myzrael", 134939, "none"))
+        .put(qitem(NONE, 4472, "Scroll of Myzrael", 134939, "none").put("count", 5))     // bags-qitem2: the dot clear of the count
         .put(qitem(OLD, 4473, "Eldritch Shackles", 133632, null))
 
     private fun doc(slot: Int): JSONObject {
@@ -110,6 +110,12 @@ class QuestItemStatusShotsTest {
         // a log quest and a begun one: the header counts the log's only
         val both = JSONObject().put("qst", "log").put("qs", JSONArray().put(q(1, "A", 12)).put(q(2, "B", 12).put("st", true)))
         assertEquals(listOf("Quest", "A", "Starts a quest: B"), BagsTrash.questLines(both, 12, 5).map { it.t })
+        // bags-qitem2 (the user's pick: "Yes, small marker"): the tile's dot - done / notlog / none, and a starter whose quest is done
+        val marked = (1..8).filter { slot -> BagsTrash.questMarked((0 until items().length()).map { items().getJSONObject(it) }.first { it.optInt("slot") == slot }) }
+        assertEquals(listOf(START_DONE, NOTLOG, DONE, NONE), marked)
+        assertEquals(false, BagsTrash.questMarked(JSONObject().put("qst", "start")
+            .put("qs", JSONArray().put(q(1, "A").put("st", true).put("ws", "done")).put(q(2, "B").put("st", true)))))   // one still to begin
+        assertEquals(false, BagsTrash.questMarked(null))
         // the words translated (the i18n files' templates)
         assertEquals("Pour Resting in Pieces — pas dans votre journal", Tr.t("For Resting in Pieces — not in your log", "fr"))
         assertEquals("Inicia una misión: The Collector (ya completada)", Tr.t("Starts a quest: The Collector (already done)", "es"))
@@ -151,5 +157,10 @@ class QuestItemStatusShotsTest {
         shot("3b_quest_done.png", doc(DONE))
         shot("4_no_quest_uses_this.png", doc(NONE))
         shot("5_old_addon_no_status.png", doc(OLD))
+        // bags-qitem2: the grid with the cursor off a quest item: dots on the done / not-in-log / no-quest items (incl. a stack of 5),
+        // none on the log quest, the starters to begin or in the log, the old add-on's item
+        shot("6_grid_quest_dots.png", doc(LOG).also { d ->
+            d.getJSONObject("ctl").put("cur", JSONObject().put("bag", 0).put("slot", 12)).remove("tip")
+        })
     }
 }

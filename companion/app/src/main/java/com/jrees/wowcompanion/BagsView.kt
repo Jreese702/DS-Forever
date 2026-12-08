@@ -2277,6 +2277,8 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 if (left > 0.0) UiKit.radialCd(cv, inset, left.toFloat(), ItemCd.len(id).toFloat(), 255, inset.width() / 100f)
                 else if (id > 0 && ItemCd.dim(id)) UiKit.radialCdDim(cv, inset, 255)
             }
+            // bags-qitem2 (the user's pick: "Yes, small marker"): a quest item no quest of the log uses: a small grey dot, top right
+            if (!dimmed && iconOverride == null && BagsTrash.questMarked(it)) BagsTrash.questDot(cv, box)
             if (selected) drawGlow(cv, box, p)
             val n = it?.optInt("count", 1) ?: 1
             if (n > 1) drawCount(cv, box, n, p)
