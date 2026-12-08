@@ -1078,7 +1078,9 @@ class HomeView(
         if (typeWanted) return                                            // the tool's B comes through the guest (it closes the tool)
         // the 1535 polish: the corner's tap-to-cast bar open and its hold not given (a fight): B closes it here (the game has the press too)
         if (dockCastOpen && !dockCastHeld) { onDockCastClose?.invoke(); return }
-        if (editLive()) return                                            // P2: edit mode's B comes through the guest "home" (its B ladder)
+        // cb23: the tap-to-cast bar's wide edit open: B is its Done (the bar slides back; the game has the press too, as above)
+        if (castEditor.isOpen) { castEditor.close(); return }
+        if (editLive()) return                                           // P2: edit mode's B comes through the guest "home" (its B ladder)
         // #540 (1.0.34: "Bar would not go back to combat mode while in combat and got stuck"): the B that closes one of the app's
         // overlays over Home (a wheel, the pause / context radial, the bar cursor) is that overlay's, never Home's shrink or close
         if (HomeOverlayB.owns(classOpen || overlayOpen?.invoke() == true, overlayClosedAt, android.os.SystemClock.uptimeMillis())) return

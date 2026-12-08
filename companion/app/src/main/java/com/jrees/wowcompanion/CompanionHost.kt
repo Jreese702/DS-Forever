@@ -2276,6 +2276,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // ... and the same rooms take the controller here, for every route that brings them up (each tap guarded on the room not
         // holding already: a room the GAME opened holds before its jump lands here, so nothing is tapped then - the trainer lend too)
         if (!adopt) touchRoomsEnter(was, r)
+        // cb23 (the user, 2026-12-08: "it opens the controller menu but not the bind menu for that button?"): Home's + (or another bar
+        // open) still owed because the room held already and nothing was tapped above: the room's open goes out now, its slot's chooser
+        if (!adopt && r == Room.CONTROLLER && was != r && controllerView.enterOwed()) Log.i(HomeView.TAG, "cast bar: the room held already - its owed open sent")
         // in a fight the pad follows the room shown now (PadOwnerSync)
         padOwnerStep()
         GameUi.onRoom(r)
