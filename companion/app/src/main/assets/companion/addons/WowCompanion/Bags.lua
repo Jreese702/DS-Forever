@@ -47,6 +47,8 @@
 -- (out of a fight) closes it with leave("prof") - the app goes back to the Professions room, which asks for Make Space again - instead
 -- of Home. WC.bagsDeKnown() = DE.known() for Interact's Make Space (its button only when the character knows Disenchant). No game action.
 --
+-- bags-htip1 (Home's Bags widget, the user's pick 2026-12-08 "Yes, full tooltip"): Home asks for ONE slot's full tooltip on demand
+-- (bmvq 27 then 14, then the slot's bmv tap; the bags doc's htip). Read-only: see WC._bagsHomeTipTap.
 -- bags-cur1 (issue 640, 1.0.43: "Moving through items in bag skip repeatedly if moving too fast"): the app draws the grid's cursor
 -- ahead of the game (BagsCursor.Predictor) and counted the game's answers on ctl.seq, which EVERY report bumps (the first press after
 -- the hand-over is two of them, "taken" and the move; a pick, a note, a sort...). A report that was not a move, between two fast
@@ -1115,9 +1117,12 @@ local function mvRegister()
                 -- never a guess: the drag's pick and a pending cursor tap are void too (no game action either way)
                 picked = nil
                 if WC._bagsCursorVoid then WC._bagsCursorVoid() end
+                if WC._bagsHomeTipVoid then WC._bagsHomeTipVoid() end         -- bags-htip1: and Home's tooltip ask
                 mvReply({ ok = false, why = "nobag", to = { slot = slot } })
                 return
             end
+            -- bags-htip1: right after Home's tooltip ask (bmvq 27 then HT.COL) this tap only names the slot whose tooltip Home shows
+            if WC._bagsHomeTipTap and WC._bagsHomeTipTap(bag, slot) then return end
             -- right after a "cursor" tap (bmvq col 36) this tap only moves the controller's cursor here
             if WC._bagsCursorTap and WC._bagsCursorTap(bag, slot) then return end
             if WC._bagsCursorMiss then WC._bagsCursorMiss() end    -- bags-onerow3: a slot tap that moved no cursor
@@ -1334,6 +1339,8 @@ function WC.collectBags(equipped)            -- fb1: the equipment, when the cal
         wcbOld = BB.oldDoc,
         -- the pin picker's tooltips, only while it is open (bmvq 23 / 24)
         ptips = WC._bagsPinTips and WC._bagsPinTips(items) or nil,
+        -- bags-htip1: the one slot's full tooltip Home's Bags widget asked for (bmvq 27 then 14, then the slot's bmv tap)
+        htip = WC._bagsHomeTip and WC._bagsHomeTip() or nil,
         ctx = here,
         de = WC._de and WC._de.stripDoc() or nil,          -- bags-de1: the strip's Disenchant icon (only when the spell is known)
         combat = InCombatLockdown() and true or false,     -- Clean Up is refused in combat
@@ -4807,10 +4814,61 @@ function WC._bagsSwallowInv(col)
     return true
 end
 
+-- bags-htip1 (Home's Bags widget; the user's pick 2026-12-08, "Yes, full tooltip": Y shows the full game tooltip for any item, any
+-- time): Home asks for ONE slot's tooltip on demand and gets the Bags room's own read (TIP.read: Interact's WC.tipOf with TIP.NW, the
+-- same lines and stat changes; kept in TIP.c, so the room finds it read too). The ask is a finger's, no capture: bmvq 27 then HT.COL
+-- (14: not a bag id, clear of 8 / 9 / 10 / 11 / 12 / 17) arms it, and the NEXT bmv tap (its bag named on bagsort, as every slot tap)
+-- names the slot and is taken here: never a pick, a drop or a cursor move. The bags doc then carries htip = { bag, slot, id, tip }
+-- (tip.loading while the game still loads the item: read again HT.RETRY s later, HT.TRIES at most; none = an empty slot) for HT.TTL s
+-- after the ask; a new ask replaces it. Read-only: nothing happens in the game, nothing is written (no CVar, binding or macro), in a
+-- fight as out of one (the cursor's own tooltip reads in a fight too).
+local HT = { COL = 14, TTL = 120, TRIES = 6, RETRY = 0.5, armAt = nil, want = nil }
+function WC._bagsHomeTipVoid() HT.armAt = nil end
+function HT.readNow(w)
+    local id = bagItemID(w.bag, w.slot)
+    if not id then w.id, w.val = nil, nil; return end
+    local key = "bag " .. w.bag .. " " .. w.slot .. " " .. id
+    local e = TIP.get(key, w.bag, w.slot)
+    if e then w.id, w.val = id, e.val; return end
+    local t, kept = TIP.read(key, w.bag, w.slot)
+    w.id, w.val = id, t
+    if t and not kept and w.tries < HT.TRIES then          -- still loading: once more a little later (a new ask stops it)
+        w.tries = w.tries + 1
+        C_Timer.After(HT.RETRY, function()
+            if HT.want ~= w then return end
+            HT.readNow(w)
+            sendSoon("htip")
+        end)
+    end
+end
+function WC._bagsHomeTipTap(bag, slot)
+    if not HT.armAt or (GetTime() - HT.armAt) > CURSOR_TTL then return false end
+    HT.armAt = nil
+    HT.want = { bag = bag, slot = slot, at = GetTime(), tries = 0 }
+    HT.readNow(HT.want)
+    sendSoon("htip")
+    return true
+end
+-- the bags doc's htip (nil = nothing asked, or the ask is older than HT.TTL)
+function WC._bagsHomeTip()
+    local w = HT.want
+    if not w then return nil end
+    if (GetTime() - w.at) > HT.TTL then HT.want = nil; return nil end
+    local id = bagItemID(w.bag, w.slot)
+    if id ~= w.id then w.tries = 0; HT.readNow(w)                  -- the slot changed since: its new item, never the old tooltip
+    elseif id then
+        local e = TIP.get("bag " .. w.bag .. " " .. w.slot .. " " .. id, w.bag, w.slot)
+        if e then w.val = e.val end                                   -- a newer complete read (the room's, a retry's)
+    end
+    if not w.val then return { bag = w.bag, slot = w.slot, none = true } end
+    return { bag = w.bag, slot = w.slot, id = w.id, tip = w.val }
+end
+
 -- right after a "shut" tap (col 27): bmvq column b = bag b opened / closed in the room (BAR). True = taken
 function WC._bagsShutTap(col)
     if not ctl.shutAt or (GetTime() - ctl.shutAt) > CURSOR_TTL then return false end
     ctl.shutAt = nil
+    if col == HT.COL then HT.armAt = GetTime(); return true end              -- bags-htip1: Home's tooltip ask, its slot tap next
     if col == BAR.SEARCH_DONE_COL then BAR.searchDone(); return true end      -- the app's keyboard closed
     if col == ACT.COMPARE_COL then ACT.menuPick("compare"); return true end   -- bags-act1: the menu's Compare row by touch
     if col == BAR.TRASH_COL or col == BAR.TRASH_ITEM_COL then WC._bagsTrashTap(col); return true end   -- bags-trash1: the can

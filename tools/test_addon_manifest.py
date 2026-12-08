@@ -56,7 +56,7 @@ check('local PV = "m228"' in src("WowCompanionSpells/PadMap.lua"), "d. PadMap m1
 check('local IV = "i189"' in src("WowCompanionInteract/Interact.lua"), "d. Interact i181 (i180: the letters on two shared isell cells, a letter's number by the iqty cell; i181: capture v22, the Disenchant grid's own loot window, lootPop)")
 check('d.type, d.v = "pstep", "ps9"' in src("WowCompanion/Map.lua"), "d. Map pstep ps9 (ps7 the card's terse line a and an accept / turn-in's quest title qt; ps8 lb, the live step while Polestar looks back; ps9 fix/polestar-row: a none's why, a step with an open goal always shown)")
 check('local CV = "p70"' in src("WowCompanionSpells/PadTabCtl.lua"), "d. PadTabCtl p66 (fix/bind-lr-tabs: L / R step the Controller room's chooser tabs while it is open)")
-check("-- bags-cur1 " in src("WowCompanion/Bags.lua"), "d. Bags bags-cur1 (issue 640: the grid's move counter ctl.mv; bags-kit6 before it)")
+check("-- bags-htip1 " in src("WowCompanion/Bags.lua"), "d. Bags bags-htip1 (Home's Bags widget: one slot's full tooltip on demand, htip; bags-cur1 before it)")
 
 print("\n%d failure(s)" % len(FAILS))
 sys.exit(1 if FAILS else 0)

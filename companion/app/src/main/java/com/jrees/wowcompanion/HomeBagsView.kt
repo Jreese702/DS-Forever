@@ -163,34 +163,25 @@ class HomeBagsView(context: Context) : View(context) {
 
     // ---------------------------------------------------------------- Y's tooltip (drawn by Home over the page)
 
-    /** the tooltip's lines for [it]: the game's own the Bags room kept, else the item's name, type and stack (BagsView's fallback) */
-    fun tipLines(it: HomeBags.Item): List<UiKit.TipLine> {
-        val kept = keptTip?.invoke(it.bag, it.slot)?.optJSONArray("lines")
-        if (kept != null && kept.length() > 0) return TipStack.lines(kept, true)
-        val out = ArrayList<UiKit.TipLine>()
-        val sub = listOf(it.row.optString("itype"), it.row.optString("isub")).filter { s -> s.isNotEmpty() && s[0].code > 3 }.joinToString(" · ")
-        if (sub.isNotEmpty()) out += UiKit.TipLine(sub)
-        if (it.count > 1) out += UiKit.TipLine("Stack of ${it.count}")
-        return out
-    }
+    /** the tooltip Y shows for [it] ({key, lines, cmp?}): the add-on's full answer, else the Bags room's kept one, else the basic lines */
+    fun tipOf(it: HomeBags.Item): JSONObject = HomeBags.tipFor(it, doc?.htip, keptTip?.invoke(it.bag, it.slot))
 
     /**
-     * The open tooltip over Home's page: [ox] / [oy] this view's place on the page, [pageW] / [pageH] the page. It stands over the
-     * widget (under it when the widget is nearer the top), its left at the cursor's item, inside the page. Nothing while it is shut.
+     * The open tooltip over Home's page, drawn by the SHARED item tooltip ([tips]: TipStack, the Bags room's own; owned by Home, whose
+     * page redraws its fade): [ox] / [oy] this view's place on the page, [pageW] / [pageH] the page. It stands over the widget (under it
+     * when the widget is in the page's top half), its left at the cursor's item, inside the page. Nothing while it is shut.
      */
-    fun drawTip(c: Canvas, ox: Float, oy: Float, pageW: Float, pageH: Float): RectF? {
-        if (!state.tip) return null
-        val d = doc ?: return null
-        val it = state.current(d) ?: return null
-        if (cursorBox.isEmpty) return null
-        val lines = tipLines(it)
-        val name = it.name.ifEmpty { "?" }
+    fun drawTip(c: Canvas, tips: TipStack, ox: Float, oy: Float, pageW: Float, pageH: Float): RectF? {
+        val it = if (state.tip) doc?.let { d -> state.current(d) } else null
+        if (it == null || cursorBox.isEmpty) { tips.forget(); return null }
         val tw = TIP_W.coerceAtMost(pageW - 32f)
-        val hgt = UiKit.tooltip(c, 0f, -9999f, tw, name, Theme.quality(it.quality), lines, alpha = 0).height()
         val left = (ox + cursorBox.left).coerceIn(16f, pageW - tw - 16f)
-        val above = oy - hgt - 8f
-        val y = if (above >= 8f) above else (oy + height + 8f).coerceAtMost(pageH - hgt - 8f)
-        return UiKit.tooltip(c, left, y, tw, name, Theme.quality(it.quality), lines)
+        val above = oy > pageH / 2f
+        val top = if (above) 8f else oy + height + 8f
+        val bottom = if (above) oy - 8f else pageH - 8f
+        val drawn = tips.draw(c, left, if (above) bottom else top, tw, it.name.ifEmpty { "?" }, it.quality, tipOf(it), top, bottom,
+            left, compareHeld = false, hint = false)
+        return drawn.box
     }
 
     // ---------------------------------------------------------------- the finger

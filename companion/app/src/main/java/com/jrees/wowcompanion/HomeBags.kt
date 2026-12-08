@@ -26,7 +26,7 @@ object HomeBags {
 
     /** the document as the widget reads it: the bags in the game's order, each bag's items in slot order */
     class Doc(val bags: List<Bag>, val items: Map<Int, List<Item>>, val pad: JSONObject?, val ctx: String?, val combat: Boolean,
-              val dualWield: Boolean) {
+              val dualWield: Boolean, val htip: Htip? = null) {
         fun itemsOf(bagIndex: Int): List<Item> = bags.getOrNull(bagIndex)?.let { items[it.id] }.orEmpty()
     }
 
@@ -59,7 +59,60 @@ object HomeBags {
         if (bags.isEmpty()) return null
         for (l in by.values) l.sortBy { it.slot }
         return Doc(bags, by, b.optJSONObject("pad"), b.optString("ctx").takeIf { real(it) }, b.optBoolean("combat", false),
-            b.optJSONObject("equipped")?.optBoolean("dw") == true)
+            b.optJSONObject("equipped")?.optBoolean("dw") == true, htip(b))
+    }
+
+    // ---------------------------------------------------------------- Y's full tooltip (the user's pick 2026-12-08: "Yes, full tooltip")
+
+    /**
+     * The add-on's answer to Home's ask (Bags.lua bags-htip1: the bags doc's `htip`): the slot's full game tooltip, read the Bags room's
+     * way (Interact's WC.tipOf: the lines and the stat changes). [tip] null = the slot was empty; [loading] = the game is still loading
+     * the item (the add-on reads it again itself).
+     */
+    data class Htip(val bag: Int, val slot: Int, val id: Int, val tip: JSONObject?, val loading: Boolean)
+
+    fun htip(b: JSONObject): Htip? {
+        val h = b.optJSONObject("htip") ?: return null
+        val tip = h.optJSONObject("tip")?.takeIf { (it.optJSONArray("lines")?.length() ?: 0) > 0 }
+        return Htip(h.optInt("bag", -99), h.optInt("slot", -1), h.optInt("id", 0), tip, tip?.optBoolean("loading") == true)
+    }
+
+    /** Home's ask is Bags' own plain row: its "shut" prefix (27), then [TIP_ASK_COL], then the slot's tap (its bag's name + the shared row) */
+    const val TIP_ROW = "bmvq"
+    const val TIP_PREFIX_COL = 27
+    const val TIP_ASK_COL = 14
+
+    /** the cells of ONE ask for [it]'s tooltip (no game action: read-only in the add-on), or null when this pad cannot ask (an older add-on) */
+    fun tipAsk(pad: JSONObject?, it: Item): List<Pair<String, Int>>? {
+        if (pad?.optJSONObject("rows")?.has(TIP_ROW) != true) return null
+        val slot = BagsMoveRoute.cells(pad, it.bag, it.slot) ?: return null
+        if (slot.size != 2) return null                 // the shared row only: an older add-on's per-bag rows never knew the ask
+        return listOf(TIP_ROW to TIP_PREFIX_COL, TIP_ROW to TIP_ASK_COL) + slot
+    }
+
+    /** whether [h] answers [it] (the same bag, slot and item) */
+    fun answers(h: Htip?, it: Item): Boolean = h != null && h.bag == it.bag && h.slot == it.slot && h.id == it.id
+
+    /** Y's ask is still wanted for [it]: nothing answers it yet (a loading answer is the add-on's to finish) */
+    fun wantsAsk(h: Htip?, it: Item): Boolean = !answers(h, it)
+
+    /** the tooltip's key for [it] (the shared tooltip's fade: the kept / basic one and the full one are the same tooltip) */
+    fun tipKey(it: Item): String = "hbag ${it.bag} ${it.slot} ${it.id}"
+
+    /**
+     * The tooltip Y shows for [it], in the shared tooltip's form ({key, lines, cmp?}): the add-on's full answer for this very item
+     * (complete), else the one the Bags room kept ([kept]), else its name, type and stack (the Bags room's own fallback) until the
+     * answer comes.
+     */
+    fun tipFor(it: Item, h: Htip?, kept: JSONObject?): JSONObject {
+        val full = if (h != null && answers(h, it) && !h.loading) h.tip else null
+        val src = full ?: kept?.takeIf { (it.optJSONArray("lines")?.length() ?: 0) > 0 }
+        if (src != null) return JSONObject(src.toString()).put("key", tipKey(it))
+        val lines = org.json.JSONArray()
+        val sub = listOf(it.row.optString("itype"), it.row.optString("isub")).filter { s -> real(s) }.joinToString(" · ")
+        if (sub.isNotEmpty()) lines.put(JSONObject().put("t", sub).put("c", "ffffff"))
+        if (it.count > 1) lines.put(JSONObject().put("t", "Stack of ${it.count}").put("c", "ffffff"))
+        return JSONObject().put("key", tipKey(it)).put("lines", lines).put("basic", true)
     }
 
     // ---------------------------------------------------------------- what A does on an item

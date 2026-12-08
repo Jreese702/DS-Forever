@@ -169,4 +169,61 @@ class HomeBagsTest {
         val l = HomeLayout().withMod(HomeLayout.ModId.BAGS, m)
         assertEquals(l, HomeLayoutJson.parse(HomeLayoutJson.json(l)))
     }
+
+    // ---------------------------------------------------------------- Y's full tooltip (the user's pick: "Yes, full tooltip")
+
+    private fun full(id: Int, bag: Int = 0, slot: Int = 3, loading: Boolean = false) = JSONObject().put("bag", bag).put("slot", slot).put("id", id)
+        .put("tip", JSONObject().put("key", "bag $bag $slot $id").put("lines", JSONArray()
+            .put(JSONObject().put("t", "Item $id").put("c", "ffffff"))
+            .put(JSONObject().put("t", if (loading) "Retrieving item information" else "Use: Restores 70 health over 18 sec.").put("c", "00ff00")))
+            .apply { if (loading) put("loading", true) })
+
+    @Test fun yAsksTheAddOnOnceThroughBagsOwnPlainRowsNeverASecureCell() {
+        val pad = JSONObject().put("rows", JSONObject().put("bmvq", 1).put("bmv", 2).put("bagsort", 3).put("bag0", 4))
+            .put("sizes", JSONObject().put("bagsort", 40).put("bmv", 40).put("bmvq", 40))
+        val it = d().itemsOf(0).first { it.id == 929 }
+        assertEquals("the shut prefix, the ask, the slot's bag name, the slot (Bags.lua bags-htip1)",
+            listOf("bmvq" to 27, "bmvq" to 14, "bagsort" to 10, "bmv" to 2), HomeBags.tipAsk(pad, it))
+        assertTrue("never the item's own secure cell (that is A's use)", HomeBags.tipAsk(pad, it)!!.none { c -> c.first == "bag0" })
+        assertNull("an add-on without the shared row cannot ask", HomeBags.tipAsk(JSONObject().put("rows", JSONObject().put("bmvq", 1).put("bmv0", 2)), it))
+        assertNull("no pad, no ask", HomeBags.tipAsk(null, it))
+    }
+
+    @Test fun theDocsAnswerIsShownForThatVeryItemOnly() {
+        val withTip = HomeBags.parse(doc(listOf(potion, sword)).put("htip", full(929)))!!
+        val h = withTip.htip!!
+        assertEquals(Triple(0, 3, 929), Triple(h.bag, h.slot, h.id)); assertFalse(h.loading)
+        val pot = withTip.itemsOf(0).first { it.id == 929 }
+        val swd = withTip.itemsOf(0).first { it.id == 2489 }
+        assertFalse("answered: no ask", HomeBags.wantsAsk(h, pot))
+        assertTrue("another item: ask", HomeBags.wantsAsk(h, swd))
+        val t = HomeBags.tipFor(pot, h, null)
+        assertEquals("the full lines", "Use: Restores 70 health over 18 sec.", t.getJSONArray("lines").getJSONObject(1).getString("t"))
+        assertEquals("one key for the item whatever the source (no second fade)", "hbag 0 3 929", t.getString("key"))
+        assertFalse(t.has("basic"))
+        // the same slot holding another item now: never the old item's tooltip
+        val moved = HomeBags.parse(doc(listOf(item(0, 3, 118))).put("htip", full(929)))!!
+        val other = moved.itemsOf(0).first()
+        assertTrue(HomeBags.wantsAsk(moved.htip, other))
+        assertTrue(HomeBags.tipFor(other, moved.htip, null).has("basic"))
+    }
+
+    @Test fun beforeTheAnswerTheKeptOneThenTheBasicLines() {
+        val x = d()
+        val pot = x.itemsOf(0).first { it.id == 929 }
+        val kept = JSONObject().put("key", "bag 0 3 929").put("lines", JSONArray().put(JSONObject().put("t", "Item 929")).put(JSONObject().put("t", "Kept line")))
+        assertEquals("the Bags room's kept tooltip", "Kept line", HomeBags.tipFor(pot, null, kept).getJSONArray("lines").getJSONObject(1).getString("t"))
+        val basic = HomeBags.tipFor(pot, null, null)
+        assertTrue(basic.optBoolean("basic"))
+        assertEquals("the stack, as the Bags room's fallback", "Stack of 5", basic.getJSONArray("lines").getJSONObject(0).getString("t"))
+        // a loading answer: the kept / basic one stays, and no new ask (the add-on reads it again itself)
+        val loading = HomeBags.parse(doc(listOf(potion)).put("htip", full(929, loading = true)))!!
+        assertTrue(loading.htip!!.loading)
+        assertFalse(HomeBags.wantsAsk(loading.htip, pot))
+        assertEquals("Kept line", HomeBags.tipFor(pot, loading.htip, kept).getJSONArray("lines").getJSONObject(1).getString("t"))
+        // an empty slot's answer (none): no tooltip in it
+        val none = HomeBags.htip(JSONObject().put("htip", JSONObject().put("bag", 0).put("slot", 3).put("none", true)))!!
+        assertNull(none.tip)
+        assertNull(HomeBags.htip(JSONObject()))
+    }
 }

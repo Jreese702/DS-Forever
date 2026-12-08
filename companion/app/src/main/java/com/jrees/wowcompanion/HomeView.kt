@@ -2094,6 +2094,13 @@ class HomeView(
         get() = bagsView.keptTip
         set(v) { bagsView.keptTip = v }
     private var bagsJson: String? = null
+    /** Y's tooltip: the shared item tooltip (TipStack), drawn over the page ([dispatchDraw]) */
+    private val bagsTips by lazy { TipStack(this) }
+    /** Y's full tooltip ask (bags-htip1): the item asked for ("bag slot id"), when, and how many times */
+    private var bagsTipAsked: String? = null
+    private var bagsTipTries = 0
+    private val bagsTipCheck = Runnable { bagsAskTip(again = true) }
+    private var bagsTipSend: Runnable? = null
     /** the guest "home" was asked for the widget's cursor (a leave frees it) */
     private var bagsAsked = false
     /** the game answered the hold (the presses come to [bagsPad]) */
@@ -2123,6 +2130,7 @@ class HomeView(
     private fun bagsLeave(why: String) {
         if (!bagsAsked && !bagsView.state.on) return
         bagsView.state.leave()
+        bagsTipStop()
         val asked = bagsAsked
         bagsAsked = false; bagsHeld = false
         castView.quietPresses = false
@@ -2160,6 +2168,7 @@ class HomeView(
         val st = bagsView.state
         when (st.key(k, bagsView.doc, bagsView.stripW())) {
             HomeBags.Act.USE -> bagsUse()
+            HomeBags.Act.TIP -> if (st.tip) bagsAskTip(again = false) else bagsTipStop()
             HomeBags.Act.LEAVE -> bagsLeave("B")
             HomeBags.Act.NONE -> return
             else -> {}
@@ -2176,6 +2185,40 @@ class HomeView(
         val (row, col) = HomeBags.cell(it)
         val sent = GameInput.tap(context, d.pad, row, col)
         Log.i(TAG, "bags widget: ${u.word.lowercase()} bag ${it.bag} slot ${it.slot} item ${it.id}: ${if (sent) "sent" else "not sent"}")
+    }
+
+    /**
+     * Y (the user's pick 2026-12-08, "Yes, full tooltip"): the full game tooltip for ANY item, the Bags room's own read. Unless the bags
+     * doc already answers this item (its `htip`), Home asks the add-on for it: the taps [HomeBags.tipAsk] (Bags' plain row, no game
+     * action, no CVar / binding / macro), sent [TIP_SETTLE_MS] after the press (a tap right after a controller press can miss: the pin
+     * picker's measure) and looked at again [TIP_CHECK_MS] later, [TIP_TRIES] at most. Meanwhile the tooltip shows what the Bags room
+     * kept, else the item's name and type ([HomeBags.tipFor]).
+     */
+    private fun bagsTipStop() {
+        removeCallbacks(bagsTipCheck)
+        bagsTipSend?.let { removeCallbacks(it) }; bagsTipSend = null
+    }
+
+    private fun bagsAskTip(again: Boolean) {
+        bagsTipStop()
+        val d = bagsView.doc ?: return
+        val it = (if (bagsView.state.tip) bagsView.state.current(d) else null) ?: return
+        if (!HomeBags.wantsAsk(d.htip, it)) return
+        val k = "${it.bag} ${it.slot} ${it.id}"
+        if (!again || k != bagsTipAsked) { bagsTipAsked = k; bagsTipTries = 0 }
+        if (bagsTipTries >= TIP_TRIES) return
+        val cells = HomeBags.tipAsk(d.pad, it)
+        if (cells == null) { Log.i(TAG, "bags widget: tooltip ask: this add-on cannot (no shared row)"); return }
+        bagsTipTries++
+        val send = Runnable {
+            val dd = bagsView.doc ?: return@Runnable
+            val cur = (if (bagsView.state.tip) bagsView.state.current(dd) else null) ?: return@Runnable
+            if ("${cur.bag} ${cur.slot} ${cur.id}" != k || !HomeBags.wantsAsk(dd.htip, cur)) return@Runnable
+            val sent = GameInput.taps(context, dd.pad, cells)
+            Log.i(TAG, "bags widget: tooltip ask bag ${it.bag} slot ${it.slot} item ${it.id} (try $bagsTipTries): ${if (sent) "sent" else "not sent"}")
+            postDelayed(bagsTipCheck, TIP_CHECK_MS)
+        }
+        if (again) send.run() else { bagsTipSend = send; postDelayed(send, TIP_SETTLE_MS) }
     }
 
     /** the off-device tests and the preview harness: the widget's view (its state, its document) */
@@ -5697,8 +5740,10 @@ class HomeView(
             val s = c.save(); c.translate(auraSheet.left.toFloat(), auraSheet.top.toFloat()); auraSheet.draw(c); c.restoreToCount(s)
         }
         // the Bags widget's tooltip (Y) over the whole page, beside the widget
+        // (the shared item tooltip, TipStack: the Bags room's own; its fade asks this page for the next frames)
         if (bagsView.visibility == View.VISIBLE && bagsView.state.tip)
-            bagsView.drawTip(c, bagsView.left + bagsView.translationX, bagsView.top + bagsView.translationY, width.toFloat(), height.toFloat())
+            bagsView.drawTip(c, bagsTips, bagsView.left + bagsView.translationX, bagsView.top + bagsView.translationY, width.toFloat(), height.toFloat())
+        else bagsTips.forget()
         if (editView.visibility == View.VISIBLE && editView.width > 0) {
             val s = c.save(); c.translate(editView.left.toFloat(), editView.top.toFloat()); editView.draw(c); c.restoreToCount(s)
         }
@@ -7499,6 +7544,10 @@ class HomeView(
     }
 
     companion object {
+        /** Y's full tooltip ask (bags-htip1): after the press, the look again, the most tries */
+        const val TIP_SETTLE_MS = 350L
+        const val TIP_CHECK_MS = 1500L
+        const val TIP_TRIES = 3
         /** chat40: the refresh notice's "!" waits this long for the game's answer before it can be pressed again */
         private const val GO_GUARD_MS = 2_000L
         /** one pick + act pair at a time: the add-on's pick serves one action (CompanionHost's restore uses the same gap) */

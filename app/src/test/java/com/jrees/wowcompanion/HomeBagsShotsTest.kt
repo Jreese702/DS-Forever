@@ -159,7 +159,7 @@ class HomeBagsShotsTest {
             p.strip.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(Strip.HEIGHT, View.MeasureSpec.EXACTLY))
             p.strip.layout(0, 0, W, Strip.HEIGHT)
             c.save(); c.translate(0f, H.toFloat()); p.strip.draw(c); c.restore()
-            if (pass == 0) settle(10)
+            if (pass == 0) settle(30)                                        // the shared tooltip's quarter second and fade
         }
         File(o, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         b.recycle()
@@ -253,7 +253,7 @@ class HomeBagsShotsTest {
         for (k in 0 until 8) p.home.previewBagsKey("PADDRIGHT")
         assertEquals(10, v.state.item)
         assertTrue(v.state.scroll > 0f)
-        p.home.previewBagsKey("PAD4"); settle(2)
+        p.home.previewBagsKey("PAD4"); settle(30)                // the shared tooltip's quarter second and fade
         assertTrue(v.state.tip)
         shot(p, "06_tooltip_on_y")
         p.home.previewBagsKey("PAD2"); assertFalse(v.state.tip); assertTrue(v.state.on)
@@ -290,5 +290,45 @@ class HomeBagsShotsTest {
         shot(p, "09_edit_home_lifted")
         p.home.editAct { it.drop() }; p.home.editAct { it.done() }; settle(30)
         assertEquals(HomeLayout.Mod(HomeLayout.ModId.BAGS, HomeLayout.ModDock.FOOT_CHAT), HomeSettings.layout.mod(HomeLayout.ModId.BAGS))
+    }
+    /** the user's pick 2026-12-08, "Yes, full tooltip": Y on an item the Bags room never opened (nothing kept) shows its name and type at
+     *  once, asks the add-on (Bags.lua bags-htip1), and the bags doc's answer (htip) turns it into the game's full tooltip - the same
+     *  shared tooltip (TipStack), the same key (no second fade) */
+    @Test fun yShowsTheFullTooltipForAnItemTheBagsRoomNeverOpened() {
+        val p = page(bagsAt(HomeLayout.ModDock.FOOT_CHAT))
+        val v = p.home.bagsWidget()
+        assertNull("the Bags room kept nothing for it", v.keptTip?.invoke(0, 13))
+        val (x, y) = itemCentre(p, 2)
+        drawn(v); tap(p.home, x, y); drawn(v)
+        for (k in 0 until 10) p.home.previewBagsKey("PADDRIGHT")         // the sword, scrolled into view
+        drawn(v)
+        assertEquals(2489, v.state.current(v.doc!!)!!.id)
+        p.home.previewBagsKey("PAD4"); settle(30)
+        assertTrue(v.state.tip)
+        val sword = v.state.current(v.doc!!)!!
+        val before = v.tipOf(sword)
+        assertTrue("before the answer: the basic lines", before.optBoolean("basic"))
+        assertTrue("the add-on can be asked on this pad", HomeBags.tipAsk(JSONObject(PAD.toString()).put("rows", JSONObject().put("bmvq", 5)
+            .put("bmv", 6).put("bagsort", 7)).put("sizes", JSONObject().put("bagsort", 40)), sword) != null)
+        shot(p, "10_tooltip_basic_before_the_answer")
+        // the add-on's answer arrives in the next bags doc
+        fun l(t: String, c: String = "ffffff", r: String? = null) = JSONObject().put("t", t).put("c", c).apply { if (r != null) put("r", r) }
+        val lines = JSONArray().put(l("Two-Handed Sword", "0070dd")).put(l("Binds when equipped")).put(l("Two-Hand", r = "Sword"))
+            .put(l("34 - 52 Damage", r = "Speed 3.40")).put(l("(12.6 damage per second)")).put(l("+8 Strength")).put(l("+5 Stamina"))
+            .put(l("Durability 75 / 75")).put(l("Requires Level 20")).put(l("Equip: Improves your chance to get a critical strike by 1%.", "00ff00"))
+            .put(JSONObject().put("t", "Sell Price:").put("c", "ffffff").put("m", 2311))
+        val answered = bagsDoc().put("htip", JSONObject().put("bag", 0).put("slot", 13).put("id", 2489)
+            .put("tip", JSONObject().put("key", "bag 0 13 2489").put("lines", lines)
+                .put("cmp", JSONArray().put(JSONObject().put("lines", JSONArray().put(l("Old Greatsword")).put(l("+3 Strength", "00ff00")))))))
+        p.home.previewBags(answered); settle(30)
+        val full = v.tipOf(v.state.current(v.doc!!)!!)
+        assertFalse("the full tooltip now", full.optBoolean("basic"))
+        assertEquals("Equip: Improves your chance to get a critical strike by 1%.", full.getJSONArray("lines").getJSONObject(9).getString("t"))
+        assertEquals("the same tooltip key: no second fade", before.getString("key"), full.getString("key"))
+        assertTrue(v.state.tip)
+        shot(p, "11_full_tooltip_on_y")
+        // another item: the answer is not its (it shows its own basic lines until its own answer)
+        p.home.previewBagsKey("PADDLEFT"); p.home.previewBagsKey("PAD4"); settle(30)
+        assertTrue(v.tipOf(v.state.current(v.doc!!)!!).optBoolean("basic"))
     }
 }
