@@ -115,6 +115,6 @@ L.execute('settle(3)')
 flip(L, 103, "QUEST_LOG_UPDATE")
 check(focus(L) == 103, "after an unfocus nothing is kept", focus(L))
 
-check('local QV = "q80"' in open(QUESTS, encoding='utf-8').read(), "Quests.lua says q73")
+check('local QV = "q81"' in open(QUESTS, encoding='utf-8').read(), "Quests.lua says q73")
 print("ALL PASS" if T.fails == 0 else ("%d FAILED" % T.fails))
 sys.exit(1 if T.fails else 0)

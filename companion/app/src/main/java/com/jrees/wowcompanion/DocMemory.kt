@@ -26,7 +26,6 @@ object DocMemory {
         "talentsel", "padmap", "castbar", "dmeter",
         "coll",                                                       // feat/collections-room: the Collections room's lists (each part replaces its own)
         "wingsplan",                                                  // feat/app-wings: the add-on's solved spots for the top Wings (the last one wins)
-        "dungeon", "qdbdq",                                           // feat/dungeon-atlas: where the player is + the run's kills; QuestieDB's dungeon quests
         "legacy", "legacysel",                                        // feat/legacy-room (the 1610 merge): the Legacy page's state, as "talents" / "talentsel"
     )
 
@@ -47,7 +46,7 @@ object DocMemory {
         "castev",                                                     // ActionBar cb18: a cast event (the host flashes it only while current)
         "padaim",                                                     // TapPad pad28: the game aims a placement (current only; TapAim)
         "gwin",                                                       // Radial r31: the pause wheel's game windows (current only; resent on change)
-        "wcprobe",                                                    // the test builds' probes' log lines (LT / RT, the Encounter Journal): never replayed
+        "wcprobe",                                                    // the test builds' probes' log lines (LT / RT): never replayed
         "collpad", "collack",                                                    // feat/collections-room: a press while the Collections room holds (current only)
         "legacyctl", "legacyack",                                     // feat/legacy-room (the 1610 merge): its controller word and answers, as "talentsctl" / "talentsack"
     )

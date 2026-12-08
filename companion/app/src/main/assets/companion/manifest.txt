@@ -5,7 +5,7 @@ set 501
 922cc518a3522afacf7f7387a47dd4c2  WowCompanion/Coords.lua
 104b6f9a430e8a0690f84a2bc04654e1  WowCompanion/Core.lua
 128a271749b6bb50f6f0cdea183735cc  WowCompanion/Harvest.lua
-582fbf0355f65fcbeb87495e2e7f9b8f  WowCompanion/Map.lua
+ee5ed5cdb2068b912b4de400bc1b99ce  WowCompanion/Map.lua
 4ed262b33e624e55e68fb4c82b620ac8  WowCompanion/MapArt.lua
 01d9c806fc69aa88acb743b8b02a8c87  WowCompanion/Media/compass_band.tga
 31634b7fd706e8ee203494d3eeda9e47  WowCompanion/Media/ds_forever_icon.tga
@@ -48,12 +48,12 @@ c82956aaf4a79ea2d979decd39f468b3  WowCompanionGroupFinder/GroupFinder.lua
 d242f63d9f01681e711dca01f7eff8c5  WowCompanionProfessions/WowCompanionProfessions.toc
 fb93a025616fc88b8fe1269798b60946  WowCompanionPvp/Pvp.lua
 49f09a3fcb829f630797219ae84f0e94  WowCompanionPvp/WowCompanionPvp.toc
-4e84d8eaabc2f4f6e52341dd54ad3a43  WowCompanionQuests/Quests.lua
+d00ef8c99cdce347c8640792282fab35  WowCompanionQuests/Quests.lua
 07560f4b88827735add9b02e0864f6a6  WowCompanionQuests/Tracker.lua
 e3c5b5a01f6b4ffe859cf8a85da8cc25  WowCompanionQuests/WowCompanionQuests.toc
 304a31332b2e554738a1245acaedc109  WowCompanionSocial/Social.lua
 bf130c84557007216fa67297c621f7d6  WowCompanionSocial/WowCompanionSocial.toc
-79933d7dd09f1c39212129c2faf723cd  WowCompanionSpells/Book.lua
+fd79711d77b2241c377bdb94683cfc02  WowCompanionSpells/Book.lua
 42c5664527f1e35f73c66cf6d59260d0  WowCompanionSpells/PadMap.lua
 fa6e028165eac409c2bc2381936e4463  WowCompanionSpells/PadTabCtl.lua
 55ce457f32083df64f21c6baaae9b160  WowCompanionSpells/Radial.lua

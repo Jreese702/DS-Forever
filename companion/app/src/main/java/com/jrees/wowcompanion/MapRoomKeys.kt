@@ -59,8 +59,6 @@ object MapRoomKeys {
         object PinFocus : Do()
         /** X on the pin's list row: it goes */
         object PinClear : Do()
-        /** D-pad down on the map (feat/dungeon-atlas): the Dungeons mode ([DungeonAtlasPane]) */
-        object Dungeons : Do()
     }
 
     /**
@@ -115,9 +113,7 @@ object MapRoomKeys {
             // the user after b109: "remove the up and down dpad for map level" (reversing b107's layers on up / down): the map's
             // layers change with A / X only, the game's way; up, down and left do nothing on the map (the game's up / down toggle its
             // full-screen map, which the room does not have)
-            // feat/dungeon-atlas (the user, 2026-12-07: a Dungeons mode in the Map room): D-pad down opens it
-            "PADDUP", "PADDLEFT" -> Do.None
-            "PADDDOWN" -> Do.Dungeons
+            "PADDUP", "PADDDOWN", "PADDLEFT" -> Do.None
             "PADDRIGHT" -> if (c.listHasQuests) Do.ToList else Do.None
             // the user on test61: "Selecting a zone with A opens that zone's quests", "Selecting a quest with A opens that quest in the
             // quest panel" (Track / Focus are the panel's and the list's now); "Change X to show / hide quests" - the SIDE BAR (after

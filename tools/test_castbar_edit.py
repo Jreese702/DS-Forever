@@ -134,7 +134,7 @@ def ser(L):
 def part_a(W):
     print("\n-- A the channel (Book b100)")
     bk = SRC["book"]
-    chk("A0. Book b100 and its note", 'local BV = "b105"' in bk and "b100 THE CAST BAR'S OWN EDITS FROM HOME" in bk)
+    chk("A0. Book b100 and its note", 'local BV = "b106"' in bk and "b100 THE CAST BAR'S OWN EDITS FROM HOME" in bk)
     W.execute('WowCompanion.castBar.put(1, "spell", 403)')                  # Lightning Bolt
     W.execute('WowCompanion.castBar.put(2, "item", 118)')                    # a potion
     W.execute('WowCompanion.castBar.put(4, "command", "TARGETNEARESTENEMY")')
