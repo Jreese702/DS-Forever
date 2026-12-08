@@ -2830,9 +2830,13 @@ end
 --     drawn by the grid as well (DE.lootDoc nil) - that was the second window.
 --   NO TAKEN SLOTS: a slot the game says holds nothing any more (LootSlotHasItem false: taken, the client still handing back its old
 --     icon) is left out of our window - that was the "unknown" item.
+-- bags-de5 (fix/de-loot-once; the user, 2026-12-08, on test 1610: "the loot window still flashes twice when disenchanting, once to show the
+-- loot and another blank window after including the loot all button on it."): ONE LOOT WINDOW, AND NEVER AN EMPTY ONE. The take's "still
+-- open?" check no longer hands a window whose loot is on its way to the bags to the pop-up (it waits LOOT_STUCK_S for the server, see
+-- DE.takeAll), and a window with nothing left is never handed over (DE.pop). The app draws no loot window with zero items (LootShown).
 local DE = { SPELL = 13262, MAX = 100, ASK_Q = 3, REFUSE_S = 1.2, DONE_S = 3, GOT_S = 6, RESUME_S = 30, STOP_WAIT = 1.0, PEND_S = 1.0,
              TAP_COL = 9, PROF_COL = 10, refused = {}, doneN = 0, failN = 0, gotN = 0, tries = 0,
-             COLS = 10, QUEUE_S = 3, LOOT_STEP = 0.15, LOOT_MAX = 20, LOOT_CHECK_S = 0.5, popN = 0,
+             COLS = 10, QUEUE_S = 3, LOOT_STEP = 0.15, LOOT_MAX = 20, LOOT_STUCK_S = 2.0, popN = 0, runN = 0,
              REFUSALS = { "ERR_CANT_BE_DISENCHANTED", "ERR_CANT_BE_DISENCHANTED_SKILL", "SPELL_FAILED_CANT_BE_DISENCHANTED",
                           "SPELL_FAILED_CANT_BE_DISENCHANTED_SKILL", "SPELL_FAILED_LOW_CASTLEVEL" } }
 WC._de = DE
@@ -3178,28 +3182,41 @@ end
 -- the document's word on OUR loot window (nil = none open): its slots, whether the grid keeps the pad through it (own), a take running
 function DE.lootDoc()
     if not (DE.lootOpen and DE.lootMine) or DE.popped then return nil end      -- bags-de4: handed to the pop-up = drawn there only
-    return { items = DE.slots(), own = DE.owned or nil, taking = DE.taking and true or nil }
+    local items = DE.slots()
+    if #items == 0 then return nil end                  -- bags-de5: all taken (LOOT_CLOSED on its way): no window with nothing in it
+    return { items = items, own = DE.owned or nil, taking = DE.taking and true or nil }
 end
 -- TAKE IT ALL (A on our loot, or A held when it opened): the first slot inside the press, the rest LOOT_STEP apart (Interact's Loot All
 -- pace, the game's own for its auto loot); a LootSlot is no protected action. [nextToo] = this press's ONE disenchant follows once the
--- window has closed (DE.queue). Still open LOOT_CHECK_S after the last slot (bags full, a bind confirm): the ordinary pop-up (DE.pop)
+-- window has closed (DE.queue). Slots still there LOOT_STUCK_S after the last LootSlot (a bind confirm, bags full with no error heard): the
+-- ordinary pop-up (DE.pop). bags-de5 (the user, 2026-12-08, on test 1610: "the loot window still flashes twice when disenchanting, once to
+-- show the loot and another blank window after including the loot all button on it."): that check came 0.5 s after the last slot, but a
+-- LootSlot is a round trip - the game clears the slot (LOOT_SLOT_CLEARED) and closes the window (LOOT_CLOSED) only when the server answers.
+-- On the Thor's link the answer could come later than that, so a window whose loot was ALREADY on its way to the bags was handed to the
+-- pop-up: Interact's loot window opened, its last slot cleared a moment later, and it stood there empty with its Loot All until
+-- LOOT_CLOSED - the second, blank window. Now the check waits LOOT_STUCK_S (the server's answer, with room to spare; a full bag still says
+-- "Inventory is full." at once: UI_ERROR_MESSAGE below), only the LAST take's check counts (a second press's run restarts it), and a window
+-- with nothing left in it is never handed over (DE.pop).
 function DE.takeAll(nextToo)
     if nextToo then DE.queue = { at = GetTime() } end
     local q = {}
     for _, e in ipairs(DE.slots()) do if not e.lk then q[#q + 1] = e.s end end
     if #q == 0 then report(nextToo and "de-lootall-none" or nil); return false end
-    local run = { q = q, k = 0, at = GetTime() }
+    DE.runN = DE.runN + 1
+    local run = { q = q, k = 0, at = GetTime(), n = DE.runN }
     DE.taking = run
     local function step()
         if DE.taking ~= run then return end
         run.k = run.k + 1
         if run.k > #q or not DE.lootOpen then
             DE.taking = nil
-            C_Timer.After(DE.LOOT_CHECK_S, function()
+            C_Timer.After(DE.LOOT_STUCK_S, function()
+                if DE.runN ~= run.n then return end                -- bags-de5: a later take's check decides
                 if DE.lootOpen and DE.lootMine and not DE.taking and #DE.slots() > 0 then DE.pop("full") end
             end)
             return
         end
+        DE.tookAt = GetTime()                                       -- bags-de5: the last LootSlot (the full-bags error's window)
         CALL(function() LootSlot(q[run.k]) end)
         C_Timer.After(DE.LOOT_STEP, step)
     end
@@ -3212,6 +3229,9 @@ end
 function DE.pop(why)
     DE.queue, DE.taking = nil, nil
     if not (DE.owned and DE.lootOpen) then return false end
+    -- bags-de5: nothing left in the window (all taken, the game's LOOT_CLOSED on its way): no pop-up - it could only show an empty window
+    -- with its Loot All. The window stays ours until it closes (Interact's watchdog still hands it over if the grid's hold goes)
+    if #DE.slots() == 0 then if why ~= "closed" then report("de-pop-" .. tostring(why) .. "-empty") end; return false end
     DE.owned = nil
     DE.popped = true
     DE.popN = DE.popN + 1
@@ -3322,7 +3342,7 @@ function DE.event(e, a1, a2, a3)
         return
     end
     if e == "LOOT_CLOSED" then
-        DE.lootOpen, DE.lootMine, DE.owned, DE.popped, DE.taking = nil, nil, nil, nil, nil
+        DE.lootOpen, DE.lootMine, DE.owned, DE.popped, DE.taking, DE.tookAt = nil, nil, nil, nil, nil, nil
         if DE.resume then DE.tries = 0; DE.queue = nil; C_Timer.After(0.1, DE.retake) end
         if ctl.on and ctl.mode == "bulk" then report("de-loot-closed") end
         DE.afterLoot()                                              -- bags-de2: this press's one disenchant
@@ -3335,7 +3355,8 @@ function DE.event(e, a1, a2, a3)
     end
     if e == "UI_ERROR_MESSAGE" then
         -- bags-de2: the bags are full while we take our loot: the ordinary pop-up (Make Space)
-        if DE.taking and DE.owned then
+        -- bags-de5: also after the run's last LootSlot, while the server's answer is still on its way (LOOT_STUCK_S)
+        if DE.owned and (DE.taking or (DE.tookAt and now - DE.tookAt < DE.LOOT_STUCK_S)) then
             local full = KIT.txt(S(function() return ERR_INV_FULL end))
             local m = KIT.txt(S(function() return a2 end))
             if full and m == full then DE.pop("full"); return end

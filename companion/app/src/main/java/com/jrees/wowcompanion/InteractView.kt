@@ -160,7 +160,8 @@ class InteractView(context: Context) : View(context) {
             msg.has("auction") -> Kind.AUCTION
             msg.has("taxi") -> Kind.TAXI
             msg.has("bank") -> Kind.BANK
-            msg.has("loot") -> Kind.LOOT
+            // fix/de-loot-once: a loot window with nothing left in it (the last slot cleared, LOOT_CLOSED on its way) is no window
+            msg.has("loot") && LootShown.drawn(msg.optJSONObject("loot")) -> Kind.LOOT
             msg.has("gossip") -> Kind.GOSSIP
             msg.has("qtsetup") -> Kind.QTSETUP           // 1.0.9: QuestTrail's setup assistant / Shared Trail intro, mirrored
             else -> Kind.NONE

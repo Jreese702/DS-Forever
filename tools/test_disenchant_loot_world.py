@@ -51,12 +51,20 @@ function GetNumLootItems() if LootFrame._shown == false then return 0 end; retur
 function GetLootSlotInfo(i) local l = LOOTS[i]; if l and not l.taken then return l[1], l[2], l[3], l[4], l[5], false, false, nil, true, false end end
 function GetLootSlotLink(i) return nil end
 function LOOTCLOSE() LootFrame.isOpen = false; fire("LOOT_CLOSED"); C_Timer.After(0.1, function() LootFrame:Hide() end) end
+-- bags-de5: LAG = the server's answer (s): the slot clears (LOOT_SLOT_CLEARED) that long after the LootSlot, the window closes that long
+-- after its last slot cleared - as the game does it; 0 = at once (the earlier sections)
+LAG = 0
 function LootSlot(i)
     ACTIONS[#ACTIONS + 1] = { kind = "lootslot", slot = i }
     if FULL or not LOOTS[i] then return end
-    LOOTS[i].taken = true
-    for _, l in ipairs(LOOTS) do if not l.taken then return end end
-    C_Timer.After(0.05, LOOTCLOSE)
+    local function take()
+        if LOOTS[i].taken or LootFrame._shown == false then return end
+        LOOTS[i].taken = true
+        if LAG > 0 then fire("LOOT_SLOT_CLEARED", i) end
+        for _, l in ipairs(LOOTS) do if not l.taken then return end end
+        C_Timer.After(LAG > 0 and LAG or 0.05, LOOTCLOSE)
+    end
+    if LAG > 0 then C_Timer.After(LAG, take) else take() end
 end
 function LOOTOPEN() NEWLOOT(); LootFrame:Show(); LootFrame.isOpen = true; fire("LOOT_OPENED", false) end
 LootFrame:HookScript("OnShow", function() LootFrame.isOpen = true end)
@@ -200,8 +208,12 @@ check(W.eval('USES') == 2 and ctl(W).get('note') == 'de-go', "[de4] the NEXT pre
 W.execute('advance(1.4)')
 
 # 3) bags full: the ordinary pop-up, then the grid takes the pad back
+# (bags-de5: with no "Inventory is full." heard the take waits LOOT_STUCK_S for the server first; the error itself hands over at once, below)
 W.execute('ACTIONS = {}; FULL = true; DECAST(); LOOTOPEN(); advance(0.5)')
 W.eval('hwPad')('PAD1', True); W.execute('advance(0.1)'); W.eval('hwPad')('PAD1', False)
+W.execute('advance(1.0)')
+check(holder(W) == 'bags' and idoc(W).get('loot') is None, "[de5] bags full, no error heard yet: still ours a second later (the server may yet answer)",
+      holder(W))
 W.execute('advance(1.5)')
 d = idoc(W)
 check(holder(W) == 'npc' and d.get('loot') is not None and (d.get('lootPass') or {}).get('pop') == 1,
@@ -216,6 +228,55 @@ W.execute('FULL = false; LootFrame.CloseButton:Click(); advance(2)')
 check(holder(W) == 'bags' and ctl(W).get('mode') == 'bulk' and ctl(W).get('on') is True,
       "the pop-up closed: the grid takes the pad back (never Home)", (holder(W), ctl(W)))
 
+# 3b) bags-de5 (the user, 2026-12-08, on test 1610: "the loot window still flashes twice when disenchanting, once to show the loot and
+# another blank window after including the loot all button on it."): the server answers each LootSlot 0.8 s later (the Thor's link). The
+# loot shows ONCE (the grid's own window), is taken, and then NOTHING: no loot pop-up in any interact document, the pad never leaves the grid,
+# and the grid's window goes when its slots have cleared - never an empty window
+# first with no lag at all: the game's own close (LOOT_CLOSED, its LootFrame hidden 0.1 s later when the fade has run) must not bring a
+# loot window into the interact document for that gap (Interact i190: LOOT.closed) - that was an empty window on EVERY disenchant
+W.execute('advance(5); ACTIONS = {}; DECAST(); LOOTOPEN(); advance(0.5)')
+n0 = len(docs(W, 0, 'interact'))
+W.eval('hwPad')('PAD1', True); W.execute('advance(0.1)'); W.eval('hwPad')('PAD1', False)
+for _ in range(20):
+    W.execute('advance(0.05)')
+popups = [d for d in docs(W, 0, 'interact')[n0:] if d.get('loot') is not None]
+check(loots(W) == [1, 2] and popups == [] and holder(W) == 'bags' and W.eval('LootFrame._shown') is False,
+      "[de5] (no lag) taken and closed: no interact document carried a loot window, not even while the game's frame faded out",
+      (loots(W), len(popups), holder(W)))
+W.execute('advance(5); ACTIONS = {}; LAG = 0.8; DECAST(); LOOTOPEN(); advance(0.5)')
+n0 = len(docs(W, 0, 'interact'))
+b0 = bulk(W)
+check(b0 is not None and b0['lw'] is not None and len(b0['lw']['items']) == 2, "[de5] (lag 0.8 s) our loot shown once, in the grid", b0 and b0['lw'])
+W.eval('hwPad')('PAD1', True); W.execute('advance(0.1)'); W.eval('hwPad')('PAD1', False)
+seen = []
+for _ in range(40):
+    W.execute('advance(0.1)')
+    _b = bulk(W)
+    lw = _b['lw'] if _b is not None else None
+    seen.append(None if lw is None else len(lw['items']))
+    if holder(W) != 'bags':
+        break
+popups = [d for d in docs(W, 0, 'interact')[n0:] if d.get('loot') is not None]
+check(loots(W) == [1, 2], "[de5] A took both slots", loots(W))
+check(popups == [] and holder(W) == 'bags', "[de5] NO second window: no loot pop-up in any interact document, the grid kept the pad",
+      (len(popups), holder(W)))
+check(W.eval('LootFrame._shown') is False and (bulk(W) is None or bulk(W)['lw'] is None), "[de5] the game's window closed by itself; ours gone with it",
+      W.eval('LootFrame._shown'))
+check(0 not in seen, "[de5] the grid never listed an empty loot window (no zero-item window)", seen)
+check((idoc(W).get('lootPass') or {}).get('pop') == 1, "[de5] no hand-over to the pop-up counted (still the one of the full-bags section)",
+      idoc(W).get('lootPass'))
+# the real full bags with the lag: the game says "Inventory is full." a round trip after the LootSlot - the pop-up then, once
+W.execute('advance(3); ACTIONS = {}; FULL = true; DECAST(); LOOTOPEN(); advance(0.5)')
+W.eval('hwPad')('PAD1', True); W.execute('advance(0.1)'); W.eval('hwPad')('PAD1', False)
+W.execute('advance(0.4)')
+check(holder(W) == 'bags', "[de5] (bags full, the answer not back yet: ours)", holder(W))
+W.execute('fire("UI_ERROR_MESSAGE", 3, ERR_INV_FULL); advance(0.5)')
+d = idoc(W)
+check(holder(W) == 'npc' and d.get('loot') is not None and len(d['loot']['items']) == 2 and (d.get('lootPass') or {}).get('pop') == 2,
+      "[de5] 'Inventory is full.' after the run: the pop-up WITH the loot in it (Make Space's way), once", (holder(W), d.get('lootPass')))
+W.execute('FULL = false; LAG = 0; LootFrame.CloseButton:Click(); advance(2)')
+check(holder(W) == 'bags' and ctl(W).get('mode') == 'bulk', "[de5] the pop-up closed: the grid back", (holder(W), ctl(W)))
+
 # 4) the room left with our loot open: Interact's watchdog hands it to the pop-up (never dimmed with nobody showing it)
 W.execute('advance(5); DECAST(); LOOTOPEN(); advance(0.3)')
 check(holder(W) == 'bags' and idoc(W).get('loot') is None, "(our loot again, kept)", holder(W))
@@ -224,6 +285,18 @@ d = idoc(W)
 check(d.get('loot') is not None and W.eval('__IN.N.lootPassOwn') is None,
       "the room left by touch: the watchdog put the loot window in the pop-up", (d.get('loot') is not None, holder(W)))
 W.execute('LOOTCLOSE(); advance(1)')
+# bags-de5: an ORDINARY loot (a mob, a chest: not our disenchant) still shows its window ONCE, with its items, and no empty one after
+W.execute('advance(5)')
+n0 = len(docs(W, 0, 'interact'))
+W.execute('LAG = 0.3; LOOTOPEN(); advance(0.5)')
+d = idoc(W)
+check(d.get('loot') is not None and len(d['loot']['items']) == 2, "[de5] an ordinary loot: the loot window, its two items", d.get('loot'))
+W.execute('LootSlot(1); advance(0.15); LootSlot(2); advance(2)')
+seq = [None if x.get('loot') is None else len(x['loot']['items']) for x in docs(W, 0, 'interact')[n0:]]
+opens = sum(1 for k in range(len(seq)) if seq[k] is not None and (k == 0 or seq[k - 1] is None))
+check(opens == 1 and seq[-1] is None and W.eval('LootFrame._shown') is False,
+      "[de5] ... it opened once and closed with LOOT_CLOSED (no window in the documents after it)", seq)
+W.execute('LAG = 0')
 check(clean(W) == {}, "no lockdown breach, no spied call, no handle / snippet / Lua error", clean(W))
 
 print('passes %d, failed: %d' % (passes, fails))
