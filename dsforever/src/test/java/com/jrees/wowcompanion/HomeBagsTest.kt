@@ -119,8 +119,13 @@ class HomeBagsTest {
         assertEquals(HomeBags.rowLeft(), HomeBags.bagX(0), 0.01f)
         assertEquals(HomeBags.rowLeft() + 2 * (HomeBags.BAG_CELL + HomeBags.BAG_GAP), HomeBags.bagX(2), 0.01f)
         assertEquals(HomeBags.rowLeft() + HomeBags.BAG_CELL + HomeBags.SEP, HomeBags.stripLeft(), 0.01f)
-        assertTrue("one row: the widget is an item and its edge tall", HomeBags.H < 2 * HomeBags.ITEM)
-        assertEquals("the glyphs' room comes off the strip", HomeBags.stripW(800f) - 100f, HomeBags.stripW(800f, 100f), 0.01f)
+        assertTrue("one row: the widget is an item, its glyph strip and its edge tall", HomeBags.H < 2 * HomeBags.ITEM)
+        assertEquals("the strip keeps the row's whole width right of the bag", 800f - HomeBags.stripLeft() - HomeBags.IN - 8f, HomeBags.stripW(800f), 0.01f)
+        // the glyphs' thin strip: under the row, inside the widget, smaller than the row
+        val rowBottom = HomeBags.rowTop() + HomeBags.ITEM
+        assertTrue(HomeBags.hintsY() - HomeBags.HINT_H / 2f >= rowBottom - 0.5f)
+        assertTrue(HomeBags.hintsY() + HomeBags.HINT_H / 2f <= HomeBags.H)
+        assertTrue(HomeBags.HINT_H < HomeBags.ITEM / 2f)
     }
 
     @Test fun aFingerPlacesTheCursorAndNeverUses() {

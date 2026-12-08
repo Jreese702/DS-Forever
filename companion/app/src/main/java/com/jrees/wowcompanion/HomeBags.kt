@@ -175,8 +175,11 @@ object HomeBags {
     // ---------------------------------------------------------------- the widget's geometry (its own px)
 
     /** the widget's height: ONE row inside the kit's module edge (the user, 2026-12-08: "I think I actually want it to all just be one
-     *  row"; no sizes) */
-    const val H = 96f
+     *  row"; no sizes) and under it the glyphs' thin strip ([HINT_H]; the user: "the Glyph lables can be at the bottom of the menu and be a
+     *  bit smaller, they dont need to take spacein the middle"). The strip's room is kept always, so Home never moves when the cursor
+     *  comes in or leaves (the glyphs show in it only while the cursor is in) */
+    const val H = 120f
+    const val HINT_H = 28f
     const val IN = 10f
     /** a bag's cell: its icon (its free count on it, the game's backpack button's way) and "used/slots" under it */
     const val BAG_CELL = 58f
@@ -190,15 +193,17 @@ object HomeBags {
     val STEP: Float get() = ITEM + ITEM_GAP
 
     /** the row's top (an item's; a bag's cell is as tall) */
-    fun rowTop(): Float = (H - ITEM) / 2f
+    fun rowTop(): Float = IN + 4f
+    /** the glyphs' strip along the widget's bottom edge: its centre line */
+    fun hintsY(): Float = H - IN / 2f - HINT_H / 2f - 2f
     /** the row's left: the first bag's cell (the open bag's, while one is open) */
     fun rowLeft(): Float = IN + 8f
     /** bag [i]'s cell's left while the bags are closed (all of them in the row) */
     fun bagX(i: Int): Float = rowLeft() + i * (BAG_CELL + BAG_GAP)
     /** the open bag's items start here, right of its cell */
     fun stripLeft(): Float = rowLeft() + BAG_CELL + SEP
-    /** the strip's width in a widget [w] wide, [hints] px at its right end kept for the glyphs */
-    fun stripW(w: Float, hints: Float = 0f): Float = (w - stripLeft() - IN - 8f - hints).coerceAtLeast(ITEM)
+    /** the strip's width in a widget [w] wide: the row's whole width right of the bag (never shrunk for the glyphs: they are under it) */
+    fun stripW(w: Float): Float = (w - stripLeft() - IN - 8f).coerceAtLeast(ITEM)
     /** the strip's whole length for [n] items */
     fun stripLen(n: Int): Float = if (n <= 0) 0f else n * STEP - ITEM_GAP
     /** the furthest the strip scrolls with [n] items in a strip [sw] wide */

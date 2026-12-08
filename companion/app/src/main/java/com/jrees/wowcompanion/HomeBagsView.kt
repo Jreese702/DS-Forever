@@ -19,7 +19,8 @@ import org.json.JSONObject
  *  - open: the open bag slides to the row's left edge, lit, the other bags fade and slide away, and its items slide in to its right
  *    ([BagsView.drawSlot]: quality border, count, ItemCd's cooldown; greyed where A cannot use the item, [HomeBags.use]) as a strip a
  *    finger's swipe scrolls; a tap on the open bag closes it and the other bags slide back. Fades at the strip's cut edges.
- *  - the glyphs at the row's right end while the cursor is in the widget (the strip makes room for them).
+ *  - the glyphs (smaller) in a thin strip along the widget's bottom edge while the cursor is in it; the strip's room is kept always
+ *    (Home never moves) and the item strip keeps the row's whole width.
  * A tap on an item puts the cursor there (never a use: [onEnter] asks the host for the controller); a tap on a glyph chip is that
  * button's press (A: the one use). Y's tooltip is drawn over the page by Home ([drawTip]).
  */
@@ -74,25 +75,7 @@ class HomeBagsView(context: Context) : View(context) {
     }
     private fun itemsIn(t: Long): Float = if (itemsAt == 0L) 1f else ease(((t - itemsAt).toFloat() / SLIDE_MS).coerceIn(0f, 1f))
 
-    /** the glyphs' room at the row's right end now (0 while the cursor is out) */
-    private fun hintsReserve(): Float {
-        val g = state.glyphs(doc)
-        if (g.isEmpty()) return 0f
-        return hintsWidth(g, wordsFor(g)) + 6f
-    }
-    /** how many of [g]'s words fit: the strip keeps two items' room (closed: the bags' row its own) */
-    private fun wordsFor(g: List<Pair<String, String>>): Int {
-        val w = width.toFloat().takeIf { it > 0f } ?: 600f
-        val right = w - HomeBags.IN - 10f
-        val d = doc
-        val leftEdge = if (state.isOpen || d == null) HomeBags.stripLeft() + 2f * HomeBags.STEP
-            else HomeBags.bagX(d.bags.size) - HomeBags.BAG_GAP + 12f
-        var words = g.size
-        while (words > 0 && hintsWidth(g, words) > right - leftEdge) words--
-        return words
-    }
-
-    fun stripW(): Float = HomeBags.stripW(width.toFloat().takeIf { it > 0f } ?: 600f, hintsReserve())
+    fun stripW(): Float = HomeBags.stripW(width.toFloat().takeIf { it > 0f } ?: 600f)
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
@@ -136,9 +119,15 @@ class HomeBagsView(context: Context) : View(context) {
         // what a finger presses: the state's row, not the slide's (a tap mid-slide means what the row is becoming)
         if (state.isOpen) bagHits += RectF(left, top, left + HomeBags.BAG_CELL, top + HomeBags.ITEM) to state.open
         else for (i in d.bags.indices) { val x = HomeBags.bagX(i); bagHits += RectF(x, top, x + HomeBags.BAG_CELL, top + HomeBags.ITEM) to i }
-        // ---- the glyphs at the row's right end (words shed from the last while they would crowd the row: A's word stays longest)
+        // ---- the glyphs in the thin strip along the bottom edge, smaller, right-aligned (only while the cursor is in; their room is
+        // kept always, so nothing moves). Words shed from the last only if the widget is too narrow for them all
         val glyphs = state.glyphs(d)
-        if (glyphs.isNotEmpty()) drawHints(c, w - HomeBags.IN - 10f, top + HomeBags.ITEM / 2f, glyphs, wordsFor(glyphs))
+        if (glyphs.isNotEmpty()) {
+            val right = w - HomeBags.IN - 10f
+            var words = glyphs.size
+            while (words > 0 && hintsWidth(glyphs, words) > right - left) words--
+            drawHints(c, right, HomeBags.hintsY(), glyphs, words)
+        }
         // ---- the open bag's items, sliding in to its right
         if (shownBag >= 0 && a > 0.01f) {
             val items = d.itemsOf(shownBag)
@@ -191,7 +180,7 @@ class HomeBagsView(context: Context) : View(context) {
         pFade.shader = null
     }
 
-    private val hintP get() = UiKit.bodyPaint(23f, Theme.text)
+    private val hintP get() = UiKit.bodyPaint(HINT_TEXT, Theme.text)
     /** the glyphs' width with the first [words] of them worded (the rest a glyph alone) */
     private fun hintsWidth(g: List<Pair<String, String>>, words: Int = g.size): Float {
         val tp = hintP
@@ -213,12 +202,12 @@ class HomeBagsView(context: Context) : View(context) {
                 tp.color = if (dim) Theme.textDim else Theme.text
                 x -= tp.measureText(t)
                 c.drawText(t, x, cy - (tp.ascent() + tp.descent()) / 2f, tp)
-                x -= 8f
+                x -= 6f
             }
             x -= GLYPH / 2f
             UiKit.pad(c, glyph, x, cy, GLYPH, if (dim) 120 else 255)
             val l = x - GLYPH / 2f
-            chipBoxes += RectF(l - 4f, cy - 30f, chipR + 4f, cy + 30f) to HomeBags.KEY_OF.getValue(glyph)
+            chipBoxes += RectF(l - 4f, cy - HomeBags.HINT_H / 2f - 4f, chipR + 4f, cy + HomeBags.HINT_H / 2f + 4f) to HomeBags.KEY_OF.getValue(glyph)
             x = l - CHIP_GAP
         }
     }
@@ -320,8 +309,10 @@ class HomeBagsView(context: Context) : View(context) {
     companion object {
         const val WORD = "Bags"
         const val EMPTY_WORD = "Empty"
-        const val GLYPH = 38f
-        const val CHIP_GAP = 12f
+        /** the glyphs' strip: a bit smaller than the row's old glyphs (38 px, words 23) */
+        const val GLYPH = 26f
+        const val HINT_TEXT = 18f
+        const val CHIP_GAP = 10f
         const val SLOP = 24f
         const val TIP_W = 440f
         /** the slides: how long, how far the hidden bags slide away, how far the items slide in from */
