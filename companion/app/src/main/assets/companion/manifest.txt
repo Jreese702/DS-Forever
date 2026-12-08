@@ -39,7 +39,7 @@ c1565747febdeabdb83650b50621ad28  WowCompanionCharacter/Character.lua
 b7d6c55e12e1040eecea872604dd424a  WowCompanionCharacter/WowCompanionCharacter.toc
 c82956aaf4a79ea2d979decd39f468b3  WowCompanionGroupFinder/GroupFinder.lua
 6ce54e9509d1c0a400ae43f4b92886cc  WowCompanionGroupFinder/WowCompanionGroupFinder.toc
-9b365328be75fa1323ad4988ba166f88  WowCompanionHub/Hub.lua
+8e0525a5338efe753096839b81c86fea  WowCompanionHub/Hub.lua
 9806d2626ebdb07c4a6f5c79103ea226  WowCompanionHub/WowCompanionHub.toc
 742a222e25e480a9250f0876278c9b9f  WowCompanionInteract/Dialogs.lua
 5761fe83da5915733df622a61f05fbe9  WowCompanionInteract/Interact.lua
@@ -54,7 +54,7 @@ fb93a025616fc88b8fe1269798b60946  WowCompanionPvp/Pvp.lua
 304a31332b2e554738a1245acaedc109  WowCompanionSocial/Social.lua
 b51fa9eb125bbd35504c563544693a2f  WowCompanionSocial/WowCompanionSocial.toc
 445fcc296c4d3564c2bb1b70298682b5  WowCompanionSpells/Book.lua
-c93bf00931c9c9c4fb0675533bf70229  WowCompanionSpells/PadMap.lua
+dd0dd7c8f233111c5615a069b7ad677f  WowCompanionSpells/PadMap.lua
 fa6e028165eac409c2bc2381936e4463  WowCompanionSpells/PadTabCtl.lua
 4256e851e995b35b4c30cd7829f32544  WowCompanionSpells/Radial.lua
 b26618b065525b9b8e078ae0f8aa1d8e  WowCompanionSpells/Spells.lua

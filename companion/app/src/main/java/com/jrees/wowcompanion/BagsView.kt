@@ -75,6 +75,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
 
     private val column = LinearLayout(c)
     private val head = Header(c)
+    private val headRule = rule(Theme.bronze, c)
     private val search = EditText(c).apply {
         hint = "Search"
         ThemeLive.hint(this, Tok.DIM)
@@ -135,14 +136,52 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         set(v) {
             if (field == v) return
             field = v
-            column.layoutParams = FrameLayout.LayoutParams(if (v > 0) v else ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            if (podPage <= 0) column.layoutParams = FrameLayout.LayoutParams(if (v > 0) v else ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             requestLayout(); invalidate(); ctlLayer.invalidate()
         }
+
+    /**
+     * THE BAGS POD (single screen mode, rollout step 3; the user's R4 "A": "a grid pod bottom right, with the tooltip beside it"): the
+     * room laid in its pod's content box ([SinglePod.content]: the tooltip's column on the LEFT, the page [podPage] px wide on the RIGHT
+     * - the bag bar and search made small, the grid of 10 (the add-on's D-pad walks the same 10) - no ink, no ground and no header of
+     * its own (the pod's frame draws the glass, the title and the hint line). 0 = the room as ever (two screens never set it)
+     */
+    var podPage: Int = 0
+        set(v) {
+            if (field == v) return
+            field = v
+            state.podPage = v.toFloat()
+            column.layoutParams = FrameLayout.LayoutParams(if (v > 0) v else if (wideLeft > 0) wideLeft else ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT, if (v > 0) android.view.Gravity.END else android.view.Gravity.START)
+            head.visibility = if (v > 0) View.GONE else View.VISIBLE
+            headRule.visibility = head.visibility
+            (bar.parent as? View)?.let { top ->
+                top.setPadding(0, if (v > 0) 4 else 8, if (v > 0) 8 else 24, if (v > 0) 4 else 8)
+                bar.layoutParams = lp(ViewGroup.LayoutParams.WRAP_CONTENT, if (v > 0) POD_BAR_H else 112)
+                search.layoutParams = lp(0, if (v > 0) POD_SEARCH_H else 80, 1f)
+            }
+            background?.alpha = if (v > 0) 0 else 255
+            requestLayout(); invalidate(); layoutAll()
+        }
+    /** the pod's head changed (the slots' count): the frame draws it again */
+    var onPodHead: (() -> Unit)? = null
+    private var podHeadNow: SinglePod.Head? = null
+    /** the pod frame's title row: Bags and the slots in use of all (no tab chips: the room has no tabs) */
+    fun podHead(): SinglePod.Head {
+        val total = state.bags.sumOf { it.slots }
+        val free = state.bags.sumOf { it.free ?: 0 }
+        return SinglePod.Head("Bags", if (total > 0) "${total - free} / $total" else null)
+    }
 
     // the room's ground (beautify 8.4, the user 2026-11-17: "I do really like having the background image there"): the kit's rock
     private val groundBox = RectF()
     override fun onDraw(c: Canvas) {
         super.onDraw(c)
+        if (podPage > 0) {
+            // the pod: nothing of its own under the page (the frame's glass), the tooltip's column the game's own
+            val hd = podHead(); if (hd != podHeadNow) { podHeadNow = hd; onPodHead?.invoke() }
+            return
+        }
         groundBox.set(0f, 0f, width.toFloat(), height.toFloat()); RoomGround.bags(c, groundBox)
         // the 16:9 layout: the tooltip's column a pane of its own, a rule between it and the page
         if (wideLeft > 0) {
@@ -176,7 +215,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         kb.phrases = { state.items.values.map { it.optString("name") }.filter { it.isNotBlank() }.distinct() }
         kb.spaceAfterPick = false
         addView(head, lp(ViewGroup.LayoutParams.MATCH_PARENT, 92))
-        addView(rule(Theme.bronze, c), lp(ViewGroup.LayoutParams.MATCH_PARENT, 1))
+        addView(headRule, lp(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
         // the game's own magnifier, inside the box (an overlay View sized MATCH_PARENT in a
         // wrap-content row stretched the row and squeezed the grid to zero height -- measured)
@@ -575,6 +614,13 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         private fun place(cur: RectF, cmpScale: Float = 1f, tip: Boolean = true): Triple<Float, Float, Float> {
             // the 16:9 layout: the tooltip's own column right of the grid's page, the compare beside it there
             // (the 1549 crash: a column too narrow for its own tooltip column gave a negative width: then beside the cursor instead)
+            // THE BAGS POD (R4 "A"): the tooltip in its own column LEFT of the page, against it; the compare further left
+            if (st.pod) {
+                val right = width - st.podPage - SinglePod.GAP
+                val tw = maxOf(1f, minOf(WIDE_TIP_MAX, (right - 8f) / (1f + cmpScale)))
+                val x = maxOf(0f, right - tw)
+                return Triple(x, tw, maxOf(0f, x - 8f - tw * cmpScale))
+            }
             val wl = wideLeft()
             if (wl > 0f) {
                 val x0 = wl + 30f
@@ -2141,6 +2187,9 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
     companion object {
         private fun rule(colour: Int, c: Context) = View(c).apply { setBackgroundColor(colour) }
         const val TAKE_CHECK_MS = 1500L          // touchedIn's take, checked against bags.ctl this long after
+        /** the Bags pod: its bag bar's and search box's heights (the bar's buttons [State.POD_B]) */
+        const val POD_BAR_H = 64
+        const val POD_SEARCH_H = 56
         const val DE_TAP_COL = 9                 // bags-de1: bmvq 27 then this column = the strip's Disenchant icon (Bags.lua DE.TAP_COL)
         const val DE_PROF_COL = 10               // bags-de3: bmvq 27 then this column = the grid for Professions' Make Space (DE.PROF_COL)
         const val TRASH_COL = 11                 // bags-trash1: bmvq 27 then this column = destroy mode on / off (Bags.lua BAR.TRASH_COL)
@@ -2269,6 +2318,9 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
     // ------------------------------------------------------------------ shared state
 
     class State {
+        /** the Bags pod's page width (BagsView.podPage), 0 = the room as ever */
+        var podPage = 0f
+        val pod: Boolean get() = podPage > 0f
         data class Bag(val id: Int, val slots: Int, val free: Int?, val icon: Int?, val name: String? = null)
         var bags = listOf<Bag>(); var items = HashMap<Long, JSONObject>()
         var equipped = HashMap<Int, JSONObject>()     // worn slot 1..19 -> row
@@ -2575,7 +2627,12 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         private val p = Paints()
         private val boxes = ArrayList<Pair<RectF, Int>>()
         private val slotIds = listOf(0, 1, 2, 3, 4)
-        private val B = 96f; private val G = 12f; private val M = 48f; private val CTRL_GAP = 24f
+        // the Bags pod: the strip made small ([State.pod]: 56 px buttons, its own margins), else the bottom screen's 96
+        private val B: Float get() = if (st.pod) 56f else 96f
+        private val G: Float get() = if (st.pod) 6f else 12f
+        private val M: Float get() = if (st.pod) 8f else 48f
+        private val CTRL_GAP: Float get() = if (st.pod) 12f else 24f
+        private val q: Float get() = B / 96f
         private var sortBox = RectF(); private var viewBox = RectF()
         private var sortedAt = 0L
         private val pGlyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -2718,8 +2775,6 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
 
         companion object {
             const val COLS = 10          // v3: the room's full width (the addon's D-pad walks the same 10)
-            const val M = 48f            // left: clear of the 41 px back-gesture edge (measured)
-            const val MR = 20f
             const val GAP = 10f
             const val RULE_H = 22f
             const val GROUP_H = 48f
@@ -2727,6 +2782,9 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         private val pGroup = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Theme.textDim; textSize = 26f; typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.04f }
 
+        /** left: clear of the 41 px back-gesture edge (measured); the Bags pod: its own 12 (no edge there) */
+        private val M: Float get() = if (st.pod) 12f else 48f
+        private val MR: Float get() = if (st.pod) 12f else 20f
         private fun tileSize(w: Int) = (w - M - MR - (COLS - 1) * GAP) / COLS
         private fun rowsOf(b: State.Bag) = ceil(b.slots / COLS.toDouble()).toInt()
         private fun openBags() = st.bags.filter { !st.shut(it.id) }

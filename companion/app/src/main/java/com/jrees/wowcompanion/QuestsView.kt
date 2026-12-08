@@ -301,6 +301,32 @@ class QuestsView(
 
     /** the row's tabs now (Quests, then Polestar while its tab can show): the labels, in order */
     private fun tabLabels(): List<String> = if (psShows()) TAB_LABELS else TAB_LABELS.take(1)
+
+    // ---------------------------------------------------------------- THE POD (single screen mode, SinglePod rollout step 2)
+
+    /** the list's width while the room stands in its pod (SinglePod.listW; the host sets it in single screen mode's vision only), 0 =
+     *  the room's own page as ever (two screens, the stage). In the pod the frame draws the title row, the tabs and the hint line; the
+     *  room draws its list on the frame's glass and the quest's card beside it, on a SHEET card */
+    var podList = 0f
+        set(v) { if (field != v) { field = v; invalidate() } }
+    /** the pod's head changed (its count, tab, note): the frame draws it again */
+    var onPodHead: (() -> Unit)? = null
+    private var podNote: Pair<String, Boolean>? = null
+    private var podHeadNow: SinglePod.Head? = null
+
+    /** the pod frame's title row: Quests, the count, the tab chips while the Polestar tab shows, the room's note */
+    fun podHead(): SinglePod.Head {
+        val d = doc
+        val count = if (d == null) null else if (d.has("maxQ")) "${quests.size} / ${d.optInt("maxQ")}" else "${quests.size}"
+        val tabs = if (psShows()) tabLabels() else emptyList()
+        return SinglePod.Head("Quests", count, tabs, if (tabs.isEmpty()) 0 else tab, onTabs && tabs.isNotEmpty(), podNote?.first, podNote?.second ?: true)
+    }
+
+    /** the quest picked in the list (the Quests tab), 0 = none: the docked minimap draws its area while the pod is up (the docks pass) */
+    fun podQuestId(): Int = if (tab == 0 && selectedId > 0) selectedId else 0
+
+    /** a finger on the pod's tab chip [t] */
+    fun podTab(t: Int) { switchTab(t); onTabs = false; syncB(); invalidate() }
     /** L / R: the tab before / after ([d] -1 / 1) through every tab on the row, nothing past an end */
     private fun stepTab(d: Int) { RoomTabRow.step(tab, tabLabels().size, d)?.let { switchTab(it) } }
 
@@ -935,7 +961,8 @@ class QuestsView(
         fonts()
         val now = System.currentTimeMillis()
         val w = width.toFloat(); val h = height.toFloat()
-        c.drawColor(Theme.ink)
+        val pod = podList > 0f
+        if (!pod) c.drawColor(Theme.ink)                 // (the pod: the frame's glass under the list, the game round it)
         rowHits.clear(); btnHits.clear(); glyphHits.clear(); menuHits.clear(); rewardHits.clear(); rewardBox = null; itemHit = null
 
         if (pendingOp != null && now - pendingAt > PENDING_TIMEOUT_MS) {
@@ -948,20 +975,26 @@ class QuestsView(
         val d = doc
         tabHits.clear()
         val count = if (d == null) null else if (d.has("maxQ")) "${quests.size} / ${d.optInt("maxQ")}" else "${quests.size}"
-        if (psShows()) drawTabs(c, w, count) else { if (tab != 0 || onTabs) { tab = 0; onTabs = false }; UiKit.header(c, w, "Quests", count, HEADER) }
+        if (pod) { if (!psShows() && (tab != 0 || onTabs)) { tab = 0; onTabs = false } }        // (the pod frame draws the title row)
+        else if (psShows()) drawTabs(c, w, count) else { if (tab != 0 || onTabs) { tab = 0; onTabs = false }; UiKit.header(c, w, "Quests", count, HEADER) }
         psMenu.tick(now, tab == 1 && isShown)
         val status: Pair<String, Int>? = when {
             noteText != null && now - noteAt < NOTE_MS -> noteText!! to (if (noteOk) Theme.ok else Theme.warn)
             else -> blocked(now)?.takeIf { d != null && pendingOp == null }?.let { it to Theme.dim }
         }
-        status?.let { (s, col) ->
+        if (pod) {
+            // the pod frame shows the note on its hint line
+            val n = status?.let { (s, col) -> s to (col == Theme.ok) }
+            if (n != podNote) { podNote = n; onPodHead?.invoke() }
+        } else status?.let { (s, col) ->
             pHead.color = col
             c.drawText(Tr.t(s), w - 20f - pHead.measureText(s), 42f, pHead)
             pHead.color = Theme.dim
         }
 
-        bodyTop = HEADER
-        splitX = floor(w * 0.57f)
+        if (pod) { val hd = podHead(); if (hd != podHeadNow) { podHeadNow = hd; onPodHead?.invoke() } }
+        bodyTop = if (pod) 0f else HEADER
+        splitX = if (pod) podList else floor(w * 0.57f)
         if (tab == 1 && psShows()) {
             psPane.draw(c, w, h, bodyTop, PolestarPane.Frame(psMenu.book, psCur, psMenu.rows(), psMenu.picks(), fight(), held && cursor.shown && !onTabs,
                 pressed, waiting = false, quiet = onTabs))
@@ -971,23 +1004,27 @@ class QuestsView(
         }
         // beautify (the user, 2026-11-17: "the background on some of the OLED themes look lifeless ... I do really like having the
         // background image there"): the log stands on the kit's two panes like Social / Macros / Calendar, never a flat ink page
-        if (d == null || quests.isEmpty()) UiKit.pane(c, RectF(0f, bodyTop, w, h))
+        if (pod) { if (d != null && quests.isNotEmpty()) UiKit.glass(c, RectF(splitX + SinglePod.GAP, bodyTop, w, h), SingleVision.Surface.SHEET) }
+        else if (d == null || quests.isEmpty()) UiKit.pane(c, RectF(0f, bodyTop, w, h))
         else { UiKit.pane(c, RectF(0f, bodyTop, splitX, h)); UiKit.pane(c, RectF(splitX, bodyTop, w, h), right = true) }
         if (d == null) {
             pRowSub.color = Theme.dim
             // labels only (the user's terse-text rule: "labels and icons only"; why it waits is the spec's, not the page's)
-            c.drawText(Tr.t("Waiting for quests"), 20f, HEADER + 48f, pRowSub)
+            c.drawText(Tr.t("Waiting for quests"), 20f, bodyTop + 48f, pRowSub)
             return
         }
         if (quests.isEmpty()) {
             pRowSub.color = Theme.dim
-            c.drawText(Tr.t("Your quest log is empty."), 20f, HEADER + 48f, pRowSub)
+            c.drawText(Tr.t("Your quest log is empty."), 20f, bodyTop + 48f, pRowSub)
             return
         }
 
         drawList(c, 0f, bodyTop, splitX, h)
-        pFill.color = Theme.bronzeDim; c.drawRect(splitX, bodyTop, splitX + 1f, h, pFill)
-        drawDetail(c, splitX + 1f, bodyTop, w, h, now)
+        if (pod) drawDetail(c, splitX + SinglePod.GAP, bodyTop, w, h, now)
+        else {
+            pFill.color = Theme.bronzeDim; c.drawRect(splitX, bodyTop, splitX + 1f, h, pFill)
+            drawDetail(c, splitX + 1f, bodyTop, w, h, now)
+        }
 
         // keep distances and bearings current while the room is on screen
         if (isShown) redrawIn(REFRESH_MS)

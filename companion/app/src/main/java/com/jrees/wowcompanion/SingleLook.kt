@@ -92,6 +92,9 @@ object SingleLook {
     /** [i]'s look; [vision] (SingleVision.on, single screen mode): the DS menu's row dims 0.30, a room / Home's stage 0.40 */
     fun of(i: In, vision: Boolean = false): Look = sheetOf(i, vision) ?: of(i).let { l ->
         if (!vision || l.frame != Frame.FULL || !l.menu || l.dim != DIM_PANEL) l
+        // a pod room (SinglePod, G1): the game behind its pod at the light 0.12, not the stage's 0.40; the play docks stay up round it
+        // (G4, the docks pass: only the ones it covers step back)
+        else if (l.root == Root.ROOM && SinglePod.roomPod(runCatching { Room.valueOf(i.room) }.getOrNull(), true)) l.copy(dim = SinglePod.DIM, docks = true)
         else l.copy(dim = if (l.root == Root.GONE) SingleVision.DIM_MENU else SingleVision.DIM_ROOM)
     }
 
@@ -102,7 +105,9 @@ object SingleLook {
         val s = i.sheet ?: return null
         if (!vision || i.room != HOME || i.launchCover || i.startPages || i.report || i.npc || i.dialog || i.spells || i.waiting || i.pause ||
             i.menuRow || i.menuDrop || i.glanceHub || i.quick || i.classWheel || i.tool >= 0 || i.layoutEdit) return null
-        return Look(Frame.FULL, SingleVision.DIM_MENU, false, Root.GONE, docks = true, sheet = s)
+        // the pod frame (SinglePod, G1): the chat sheet is the Chat room's pod, the map sheet goes with the Map pod (step 2) - the game
+        // behind either at the light 0.12
+        return Look(Frame.FULL, SinglePod.DIM, false, Root.GONE, docks = true, sheet = s)
     }
 
     fun of(i: In): Look {

@@ -55,7 +55,7 @@ def part_a():
     print("\n-- A the channel (Book b98 / PadMap m221)")
     pm_src = src("WowCompanionSpells", "PadMap.lua")
     bk_src = src("WowCompanionSpells", "Book.lua")
-    chk("A0. PadMap m221, Book b98 and their notes", 'local PV = "m226"' in pm_src and "m221 COOLDOWN NUMBERS" in pm_src
+    chk("A0. PadMap m221, Book b98 and their notes", 'local PV = "m227"' in pm_src and "m221 COOLDOWN NUMBERS" in pm_src
         and 'local BV = "b103"' in bk_src and "b98 COOLDOWN NUMBERS" in bk_src)
     W = tep.tct.boot()
     pm = 'WowCompanion.padMap'

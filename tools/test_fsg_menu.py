@@ -149,7 +149,7 @@ def fsglog(L):
 
 # ================================================================ A the tags
 HUB, BOOK = src("WowCompanionHub", "Hub.lua"), src("WowCompanionSpells", "Book.lua")
-check(re.search(r'local HV = "hub95"', HUB) is not None and "hub95 SMART GRAPHICS' OFF PUTS THE RENDER SCALE BACK" in HUB
+check(re.search(r'local HV = "hub96"', HUB) is not None and "hub95 SMART GRAPHICS' OFF PUTS THE RENDER SCALE BACK" in HUB
       and "hub91 THE OPEN WORLD / CITY PRESETS" in HUB and "hub90 SMART GRAPHICS' MENU" in HUB, "A1. Hub hub95 and its note (hub90's, hub91's kept)")
 check(re.search(r'local BV = "b103"', BOOK) is not None and "b95 THE OPEN WORLD / CITY PRESETS" in BOOK, "A2. Book b96 (b95's note kept)")
 check(re.search(r'local BV = "b103"', BOOK) is not None and "b94 SMART GRAPHICS' MENU" in BOOK, "A2. Book b94 and its note")
@@ -162,7 +162,7 @@ L.execute('WowCompanion.snapshot("login"); runTimers(NOW + 1)')
 d = last(L)
 check(d.get("type") == "fsg" and d.get("i") == 1 and d.get("on") == 0 and d.get("t") == 60 and d.get("f") == 75 and d.get("fps") == 52
       and d.get("rs") == 72 and d.get("cal") == 0 and d.get("pk") == "outdoor" and "m" not in d and "ot" not in d and "ct" not in d
-      and d.get("prs") == 72 and d.get("v") == "hub95", "B1. the login's document (no presets held yet, prs the place's own 72 %, no m)", d)
+      and d.get("prs") == 72 and d.get("v") == "hub96", "B1. the login's document (no presets held yet, prs the place's own 72 %, no m)", d)
 n0 = nsent(L)
 padtab(L, 39, 38, 0, 29, 1)
 d = last(L, n0)

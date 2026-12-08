@@ -70,6 +70,9 @@ object SingleMenu {
         fun px(b: Box) = Box(b.l * k + dx, b.t * k, b.r * k + dx, b.b * k)
     }
 
+    /** a play layout's px box as the menu's */
+    private fun fb(b: SinglePlayLayout.Box) = Box(b.l.toFloat(), b.t.toFloat(), b.r.toFloat(), b.b.toFloat())
+
     /** the layout editor's (SingleLayout's DS menu box, the layout the docks stand in now), else [STAGE] */
     fun stageBase(): Box = SingleLayout.stageOr(STAGE)
 
@@ -81,6 +84,8 @@ object SingleMenu {
      * room keeps the layout's box (the default's 960 x 720, centred)
      */
     fun stageFor(r: Room?): Box {
+        // THE POD FRAME (SinglePod, rollout step 2): a pod room's stage is its pod - a frame on its side of the screen, never the stage
+        if (SinglePod.roomPod(r, SingleVision.on)) return fb(SinglePod.frame(r!!))
         val st = stageBase()
         if (!SingleVision.on || r == null || !wide(r)) return st
         return Box(SingleType.EDGE.toFloat(), st.t, (BASE_W - SingleType.EDGE).toFloat(), st.b)
@@ -89,6 +94,7 @@ object SingleMenu {
     /** inside the stage under its header: where a room's page stands */
     fun body(w: Int = BASE_W, h: Int = BASE_H, r: Room? = null): Box {
         val s = Screen(w, h)
+        if (SinglePod.roomPod(r, SingleVision.on)) return s.px(fb(SinglePod.content(r!!)))
         val st = stageFor(r)
         return s.px(Box(st.l + INSET, st.t + INSET + HEAD_H, st.r - INSET, st.b - INSET))
     }
@@ -101,9 +107,9 @@ object SingleMenu {
      * from ([x], [y]), cut at [ROOM_H] (the bar under it is the row's place). A wide room ([wide]) is laid as wide as the body at that
      * scale; the fallback is the bottom screen's 1240, centred. The same [k] for both: every room's words read at one size.
      */
-    data class Place(val colW: Int, val colH: Int, val k: Float, val x: Float, val y: Float, val wide: Boolean) {
-        /** where it is drawn on the screen (its [ROOM_H] high page) */
-        val drawn: Box get() = Box(x, y, x + colW * k, y + ROOM_H * k)
+    data class Place(val colW: Int, val colH: Int, val k: Float, val x: Float, val y: Float, val wide: Boolean, val cut: Int = ROOM_H) {
+        /** where it is drawn on the screen (its [cut] high page: [ROOM_H], a pod's content less) */
+        val drawn: Box get() = Box(x, y, x + colW * k, y + cut * k)
         /**
          * the room's 16:9 layout fits: the bottom screen's page AND a column of [WIDE_SIDE_MIN] beside it (the 1549 crash: a DS menu box
          * the layout editor made taller than wide laid the column 1075 px, less than the 1240 page, and Bags' tooltip column went
@@ -114,6 +120,13 @@ object SingleMenu {
 
     fun place(r: Room, w: Int = BASE_W, h: Int = BASE_H): Place {
         val b = body(w, h, r)
+        // a pod room: laid at TRUE SIZE in its content box (the screen's own scale, nothing shrunk), its page cut at the box's foot; the
+        // column keeps its bar's height under the page (laid, never drawn)
+        if (SinglePod.roomPod(r, SingleVision.on)) {
+            val k = Screen(w, h).k
+            val cw = Math.round(b.w / k); val cut = Math.round(b.h / k)
+            return Place(cw, cut + (COLUMN_H - ROOM_H), k, b.l, b.t, false, cut)
+        }
         val k = b.h / ROOM_H
         return if (wide(r)) {
             val cw = Math.round(b.w / k)

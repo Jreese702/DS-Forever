@@ -218,7 +218,8 @@ class HomeView(
         addView(targetMenu); targetMenu.visibility = View.GONE; targetMenu.translationZ = PARTY_MENU_Z
         addView(breathBar)                                               // hub81: drawn by dispatchDraw over the page's paint (not as a child)
         addView(auraSheet); auraSheet.visibility = View.GONE; auraSheet.translationZ = PARTY_MENU_Z + 1f
-        mapView.onCompactTap = { touchOpen(HomeModule.MAP) }      // combat-touch: the first touch opens it, in a fight too
+        // combat-touch: the first touch opens it, in a fight too (the docks pass: a pod room up, the host's - Home is not shown then)
+        mapView.onCompactTap = { if (onDockMapTap?.invoke() != true) touchOpen(HomeModule.MAP) }
         partyView.onCellTap = { i -> onPartyCell?.invoke(i) }
         partyView.onCellLong = { i -> onPartyLong?.invoke(i) }
         partyView.onTag = { on -> onPartyTag?.invoke(on) }
@@ -354,8 +355,12 @@ class HomeView(
         } else apply(flow.screen, animate = false)
     }
 
-    /** another room opens: everything borrowed goes back where it came from, last lent first */
-    fun giveBack() {
+    /**
+     * another room opens: everything borrowed goes back where it came from, last lent first. [keepMap] (single screen mode, a POD room
+     * opening - the user's "docks behind room pods" pass, 2026-12-06: "only the docks the pod covers fade, and the rest stay live. That
+     * includes Quests A's corner minimap"): the map stays lent and compact, so its dock keeps it round the pod
+     */
+    fun giveBack(keepMap: Boolean = false) {
         holdCancel()                                                      // a hold under way never opens edit mode on a hidden Home
         editAwayPark()
         watchB(false)
@@ -368,7 +373,7 @@ class HomeView(
         // still lent, so its guest "home" is freed before the room takes and nothing of it (mapWanted / mapHeld, the fallback reader, the
         // hold's re-ask, ExitGuard's mapGuarding) lives on while Home is hidden; Home comes back on its rest
         if (flow.close()) { Log.i(TAG, "home: the full module closes (another room opens)"); apply(flow.screen, animate = false); onStateChanged?.invoke() }
-        if (lent(mapView)) {
+        if (lent(mapView) && !keepMap) {
             mapView.compact = false; mapView.compactZoomButtons = false; mapView.headerRightInset = 0f; mapView.buttonTopInset = 0f
             mapView.showHeader = true
         }
@@ -383,7 +388,18 @@ class HomeView(
             castView.partyStrip = false
         }
         if (lent(mapView)) mapView.rimKeepOut = emptyList()
+        if (keepMap) { for (l in loans.filter { it.view !== mapView }.asReversed()) giveBack(l.view); return }
         while (loans.isNotEmpty()) giveBack(loans.last().view)
+    }
+
+    /**
+     * single screen mode, a pod room opening after a room that took the map back (a stage room, the Map room): the minimap lent again,
+     * compact, so the docks can hold it round the pod. Its callbacks from [borrow] still stand; [giveBack] returns it as ever
+     */
+    fun keepMapForPod() {
+        if (!lent(mapView)) lend(mapView, mapSlot)
+        mapView.compact = true; mapView.compactZoomButtons = false; mapView.headerRightInset = 0f; mapView.buttonTopInset = 0f
+        mapView.showHeader = true
     }
 
     /** arriving from another room: nothing open */
@@ -1144,7 +1160,7 @@ class HomeView(
     private var mailSwallow = false
     /** the card open / closed; it opens only while the envelope shows, and it closes the buff / debuff list */
     fun mailCard(open: Boolean) {
-        val o = open && mail?.on == true
+        val o = open && mail?.on == true && !restElsewhere          // single screen mode: never a card on a page not drawn (Q2 "A")
         if (o == mailOpen) return
         mailOpen = o
         if (o) auraPane.close()
@@ -5748,7 +5764,9 @@ class HomeView(
             // with the room they have (UI Art), so no half line peeks. r1556: three sizes (QuestCardSize.look: the size's own look at
             // rest, the bigger one while the box is still shrinking to it); the quest dock (single screen mode) is never folded
             val q = homeCard()
-            val look = if (docked) QuestCardSize.FULL else cardLook().look(h,
+            // Q4 "A" (the user's pick, int/1602): the quest dock (single screen mode) follows Home's S / M size too - one setting, the
+            // dock's box hugging the card (dockQuestH), the same eased look while it changes
+            val look = (if (docked) QuestCardSize.shown(dockCardSize()) else cardLook()).look(h,
                 UiKit.questCardHeight(q, cardScale, collapsed = true, keepLine = true),
                 UiKit.questCardHeight(q, cardScale, collapsed = true, keepLine = false))
             // q64 (the user, 2026-11-17: "I didnt want the rewards on the quests in the home page ... showing the Icon for if there is a
@@ -5930,7 +5948,9 @@ class HomeView(
             }
             // a tap opens the full CHAT ROOM (the user, 2026-10-05: "Tap Home's chat panel", now that the Controller room has Chat's
             // spot on the bar). combat-touch (2026-11-13): in a fight too, as the D-pad's "chat" does; show() hands over fight-safe
-            if (e.actionMasked == MotionEvent.ACTION_UP) openRoom(Room.CHAT)
+            // Q3 "A" (the user's pick, int/1602): docked in single screen mode the tap is the host's - the chat sheet with its Type button,
+            // never the bottom screen's Chat room drawn scaled on the stage. Two screens never set the hook (the Chat room as ever)
+            if (e.actionMasked == MotionEvent.ACTION_UP && !(docked(this) && onDockChatTap?.invoke() == true)) openRoom(Room.CHAT)
             return true
         }
     }
@@ -6093,6 +6113,9 @@ class HomeView(
         /** open the sheet with the [select]th aura of the buffs ([debuff] false) or the debuffs chosen (null = the sheet's first row): a
          *  tap on a row, the Buffs module, the open map's A, the preview harness */
         fun show(debuff: Boolean, select: Int?) {
+            // single screen mode with Home's page not drawn (the play docks, the sheets): the sheet would hold the controller under nothing
+            // seen - never opened there (Q2 "A": the map sheet's column shows the details instead). Two screens never set restElsewhere
+            if (restElsewhere) { Log.i(TAG, "aura sheet: not opened (Home's page is not shown on this screen)"); return }
             sel = select?.let { (if (debuff) auras.shownDebuffs else auras.shownBuffs).getOrNull(it)?.id }
             open = debuff
             resetCursor()
@@ -6109,6 +6132,7 @@ class HomeView(
         override fun invalidate() {
             super.invalidate()
             if (open != null) auraSheet.invalidate()           // the sheet draws this pane's state
+            if (mapSheetCols > 0) onAuraCursor?.invoke()        // single screen mode's map sheet draws its column from this pane's state
         }
 
         override fun onDraw(c: Canvas) {
@@ -6180,22 +6204,59 @@ class HomeView(
         fun sheetSide(): SheetSide {
             val b = auras.shownBuffs.map { it.icon }; val d = auras.shownDebuffs.map { it.icon }
             val cur = fullCur?.let { (deb, i) -> if (deb) b.size + i else i } ?: -1
-            return SheetSide(zoneText, b, d, cur, mailShows(), calShows(), mailCur, calCur)
+            val now = System.currentTimeMillis()
+            return SheetSide(zoneText, b, d, cur, mailShows(), calShows(), mailCur, calCur, sheetDetailNow(now),
+                noteText?.takeIf { now < noteUntil })
         }
 
-        fun leaveFull() { fullCur = null; calCur = false; mailCur = false; mailCard(false); close(); if (lent(mapView)) mapView.hostZoomHidden = false }
+        /** Q2 "A" (single screen mode's map sheet): the column's details now - the chosen aura's card, or the mail's - else null */
+        private fun sheetDetailNow(now: Long): SingleRound2.SideDetail? {
+            if (!sheetDetail || mapSheetCols <= 0) return null
+            if (mailCur) return mail?.takeIf { it.on }?.let { SingleRound2.SideDetail.Mail(it.heading, it.from) }
+            val (deb, i) = fullCur ?: return null
+            val a = (if (deb) auras.shownDebuffs else auras.shownBuffs).getOrNull(i) ?: return null
+            return SingleRound2.SideDetail.Aura(if (a.hidden) Icons.QUESTION_MARK else a.icon, a.name ?: "?", AuraSheet.kindWord(a, deb),
+                AuraSheet.timeText(a, auras.leftAt(a, now)), AuraSheet.tipText(a, deb, auras.greyed).split('\n').filter { it.isNotBlank() },
+                deb, removable(a.id))
+        }
+
+        /** Q2 "A": the map sheet's column shows its details (an aura's card or the mail's) in place of its grid */
+        private var sheetDetail = false
+
+        fun leaveFull() { fullCur = null; calCur = false; mailCur = false; sheetDetail = false; mailCard(false); close(); if (lent(mapView)) mapView.hostZoomHidden = false }
 
         /** the open map's buffs page has somewhere to land: an aura, the mail envelope or the Calendar button */
         fun hasStop(): Boolean = auras.shownBuffs.isNotEmpty() || auras.shownDebuffs.isNotEmpty() || mailShows() || calShows()
 
         /** D-pad Right from the map: onto the buffs' leftmost icon on their first line (the debuffs' when there are no buffs) */
         fun enterFull() {
+            if (mapSheetCols > 0) { sheetDetail = false; sheetAt(SingleRound2.sideEnter(auras.shownBuffs.size, auras.shownDebuffs.size, mailShows(), calShows())); return }
             val nb = minOf(auras.shownBuffs.size, FULL_PER); val nd = minOf(auras.shownDebuffs.size, FULL_PER)
             fullCur = when { nb > 0 -> false to nb - 1; nd > 0 -> true to nd - 1; else -> null }
             // the Calendar button (HomeCalendarButton): with no auras the cursor goes straight onto it - onto the mail envelope first
             // while it shows (HomeMailButton: it stands left of the Calendar's stop)
             mailCur = fullCur == null && mailShows()
             calCur = fullCur == null && !mailCur && calShows()
+            invalidate()
+        }
+
+        /** the map sheet's stop now (SingleRound2.Stop) from the bottom screen's cursor state */
+        private fun sheetStop(): SingleRound2.Stop = when {
+            mailCur -> SingleRound2.Stop(SingleRound2.Stop.Kind.MAIL)
+            calCur -> SingleRound2.Stop(SingleRound2.Stop.Kind.CAL)
+            else -> fullCur?.let { (deb, i) -> SingleRound2.Stop(if (deb) SingleRound2.Stop.Kind.DEBUFF else SingleRound2.Stop.Kind.BUFF, i) }
+                ?: SingleRound2.Stop.MAP
+        }
+
+        /** the cursor onto the map sheet's stop [s] ([SingleRound2.Stop.MAP]: off the column, back on the map) */
+        private fun sheetAt(s: SingleRound2.Stop) {
+            mailCur = s.kind == SingleRound2.Stop.Kind.MAIL
+            calCur = s.kind == SingleRound2.Stop.Kind.CAL
+            fullCur = when (s.kind) {
+                SingleRound2.Stop.Kind.BUFF -> false to s.i
+                SingleRound2.Stop.Kind.DEBUFF -> true to s.i
+                else -> null
+            }
             invalidate()
         }
 
@@ -6216,6 +6277,29 @@ class HomeView(
             // the mail card opened by a touch while the cursor is elsewhere: B closes it first (and does nothing else); any other key
             // closes it and goes on (the card never hangs over a moving cursor)
             if (mailOpen && !mailCur) { mailCard(false); if (k == "PAD2") { invalidate(); return } }
+            // SINGLE SCREEN MODE's map sheet (round 2): the D-pad walks the column as the sheet draws it (SingleRound2.sideStep), not
+            // the bottom screen's mirrored rows; A and B as below
+            // Q2 "A" (the user's pick): A on an aura or on Mail shows its details IN THE COLUMN - never Home's own aura sheet or mail
+            // card, which single screen mode does not draw (and whose hold would keep the controller under nothing seen)
+            if (mapSheetCols > 0) {
+                val at = sheetStop()
+                when (SingleRound2.detailKey(sheetDetail, at, k)) {
+                    SingleRound2.DetailAct.OPEN -> { sheetDetail = true; invalidate(); return }
+                    SingleRound2.DetailAct.CLOSE -> { sheetDetail = false; invalidate(); return }
+                    SingleRound2.DetailAct.REMOVE -> {
+                        val id = fullCur?.let { (deb, i) -> (if (deb) auras.shownDebuffs else auras.shownBuffs).getOrNull(i)?.id }
+                        if (removable(id)) remove(id!!)
+                        else note(if (fullCur?.first == true) "Debuffs cannot be removed" else "A weapon enchant cannot be removed here")
+                        return
+                    }
+                    SingleRound2.DetailAct.PASS -> {}
+                }
+                if (k in SHEET_DPAD) {
+                    val to = SingleRound2.sideStep(at, k, auras.shownBuffs.size, auras.shownDebuffs.size, mapSheetCols, mailShows(), calShows())
+                    if (to != at) { sheetDetail = SingleRound2.detailAfterWalk(sheetDetail, at, to); sheetAt(to) }
+                    return
+                }
+            }
             if (mailCur) {
                 // THE MAIL ENVELOPE's stop (HomeMailButton): A opens / closes its card, B closes the card first, then goes back to the
                 // map; Left / Right leave it (and the card closes)
@@ -7014,8 +7098,21 @@ class HomeView(
 
     /** round 2's map sheet: what its side column shows (Home's open map's own auras, mail and Calendar stops, and its cursor) */
     data class SheetSide(val zone: String, val buffs: List<Int?>, val debuffs: List<Int?>, val cursor: Int, val mail: Boolean, val cal: Boolean,
-                         val mailLit: Boolean, val calLit: Boolean)
+                         val mailLit: Boolean, val calLit: Boolean, val detail: SingleRound2.SideDetail? = null, val note: String? = null)
     fun sheetSide(): SheetSide = auraPane.sheetSide()
+    /** SINGLE SCREEN MODE's map sheet (round 2) is up: its column's icons a line (SingleRound2.sideCols), the D-pad walking the column as
+     *  the sheet draws it; 0 = no sheet (the bottom screen's open map: its own rows, every key as ever). The host sets it */
+    var mapSheetCols = 0
+    /** the open map's aura cursor / stops changed (the host redraws the map sheet's column: it is drawn in the docks' window) */
+    var onAuraCursor: (() -> Unit)? = null
+
+    /** the docks pass: a tap on the DOCKED minimap while a pod room is up (single screen mode) - the host's; true = taken (else Home's
+     *  map module, as ever) */
+    var onDockMapTap: (() -> Boolean)? = null
+
+    /** Q3 "A": a tap on the DOCKED chat (single screen mode) - the host opens its chat sheet; true = taken (else the Chat room) */
+    var onDockChatTap: (() -> Boolean)? = null
+
     /** round 2's chat sheet: the docked chat's chip (SingleRound2.CHIPS; 0 = All) */
     var sheetChip = 0
         set(v) { if (field != v) { field = v; chatPane.invalidate() } }
@@ -7029,8 +7126,15 @@ class HomeView(
     fun dockQuestH(fold: Boolean): Int? {
         val q = homeCard() ?: return null
         questPane.dockFold = fold
-        return kotlin.math.ceil(UiKit.questCardHeight(q, dockCardScale())).toInt()
+        // Q4 "A": the card at Home's S / M size (S = the name and its one line, M / L = every objective), the dock hugging it
+        val look = QuestCardSize.shown(dockCardSize())
+        return kotlin.math.ceil(UiKit.questCardHeight(q, dockCardScale(), collapsed = look.collapsed, keepLine = look.keepLine)).toInt()
     }
+
+    /** Q4 "A": the quest dock's size - Home's card size on Home's tab now, read from the saved record itself (Home's page is not laid
+     *  while single screen mode docks its views, so its placed record can be a step behind a tap) */
+    private fun dockCardSize(): HomeLayout.ModSize =
+        QuestCardSize.homeSize(HomeSettings.layout.forTab(tabNow()).cardSize, HomeSettings.questSize)
 
     /** the quest card's scale in its dock: UiKit.CARD_DOCK_SCALE x the single layout editor's quest text (SingleLayout) */
     fun dockCardScale(): Float = UiKit.CARD_DOCK_SCALE * SingleLayout.text(SingleLayout.Part.QUEST)
@@ -7297,6 +7401,8 @@ class HomeView(
         const val FULL_RIGHT = 150f
         const val FULL_TOP = 16f
         const val FULL_PER = 8
+        /** the D-pad's keys the map sheet's column walks itself (SingleRound2.sideStep) */
+        val SHEET_DPAD = setOf("PADDLEFT", "PADDRIGHT", "PADDUP", "PADDDOWN")
         // THE AURA SHEET (the user 2026-12-03): its header, its Close, the list's share of the width, the scroll bar, the side pane's icon,
         // Remove's height, one pad step of the tooltip (three lines), the sheet's margin from the page's sides and its least height
         const val SHEET_HEAD = 76f
