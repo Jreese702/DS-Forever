@@ -90,7 +90,7 @@ A = 'HB("WowCompanionCombatFace8")'
 
 # ---------------------------------------------------------------- (0) the tag
 pm = SRC['padmap']
-check('local PV = "m226"' in pm and 'm225 JUMP ON THE PRESS' in pm and 'm224 THE APP DRAWS THE TOP WINGS' in pm,
+check('local PV = "m227"' in pm and 'm225 JUMP ON THE PRESS' in pm and 'm224 THE APP DRAWS THE TOP WINGS' in pm,
       '0. PadMap m225 (m224 kept)')
 
 # ---------------------------------------------------------------- (1) the bare A out of combat

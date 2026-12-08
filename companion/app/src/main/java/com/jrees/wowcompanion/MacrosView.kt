@@ -1155,11 +1155,14 @@ class MacrosView(c: Context) : FrameLayout(c), BLeadsHome {
             val side = 400f
             var w = side
             var th = tall(w)
+            // feat/disenchant-rework (the user, 2026-12-06: "in general the tooltips should be offset like this so they aren't covering the
+            // super nearby stuff"): beside the cell it stands down and right of it by TipPlace's offset (the mirror on the left)
+            val off = 12f + box.width() * TipPlace.DX
             val at: Pair<Float, Float> = when {
-                box.right + 12f + side <= room.right - 8f ->
-                    (box.right + 12f) to box.top.coerceAtMost(room.bottom - 8f - th).coerceAtLeast(room.top + 8f)
-                box.left - 12f - side >= room.left + 8f ->
-                    (box.left - 12f - side) to box.top.coerceAtMost(room.bottom - 8f - th).coerceAtLeast(room.top + 8f)
+                box.right + off + side <= room.right - 8f ->
+                    (box.right + off) to TipPlace.y(box, th, room.top + 8f, room.bottom - 8f)
+                box.left - off - side >= room.left + 8f ->
+                    (box.left - off - side) to TipPlace.y(box, th, room.top + 8f, room.bottom - 8f)
                 else -> {
                     w = box.width().coerceAtMost(room.width() - 16f)
                     th = tall(w)
@@ -1184,20 +1187,16 @@ class MacrosView(c: Context) : FrameLayout(c), BLeadsHome {
             val x = box.left + 40f + lp.measureText(lab)
             val tp = UiKit.bodyPaint(28f, Color.WHITE)
             val maxW = box.right - 140f - x
-            val drawn = if (tp.measureText(kbText) > maxW) "…" + kbText.takeLast(tp.breakText(kbText.reversed(), true, maxW - 24f, null)) else kbText
-            c.drawText(drawn, x, box.centerY() + 10f, tp)                    // the player's text: never Tr.t
+            // the player's text (never Tr.t) around the caret; feat/text-input: a finger on the line places the caret
+            keyboard.drawField(c, "line", kbText, x, box.centerY() + 10f, tp, maxW, box, box.top + 18f, box.bottom - 18f)
             val cp = UiKit.numberPaint(22f, Theme.textDim).apply { textAlign = Paint.Align.RIGHT }
             c.drawText("${kbText.length}/$kbMax", box.right - 20f, box.centerY() + 8f, cp)
-            if ((SystemClock.uptimeMillis() / 500L) % 2L == 0L) {
-                val cx = x + tp.measureText(drawn) + 3f
-                pFill.color = Theme.gold
-                c.drawRect(cx, box.top + 18f, cx + 3f, box.bottom - 18f, pFill)
-            }
             if (!dryRun) redrawIn(500L)
         }
 
         private var downAt: RectF? = null
         override fun onTouchEvent(e: MotionEvent): Boolean {
+            if (kbField != null && keyboard.fieldTouch(e)) { downAt = null; invalidate(); return true }      // feat/text-input
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { downAt = hits.lastOrNull { it.first.contains(e.x, e.y) }?.first; return true }
                 MotionEvent.ACTION_UP -> {

@@ -6,7 +6,10 @@ does (the spell tabs and Macros are grids of COLS a row, Extra a list under fold
     n.tab("extra"); n.goto("DSMAP"); n.press("PAD1")
 """
 COLS = 4
-GRID = {"spells", "general", "professions", "macros"}
+GRID = {"spells", "macros"}
+# PadTabCtl p70: General holds Professions and Mounts as sections (a header a row of its own, each section's entries COLS a row)
+SECTIONS = {"general"}
+OLD_TABS = {"professions": "general", "mounts": "general"}
 
 
 class Nav:
@@ -48,6 +51,7 @@ class Nav:
 
     def tab(self, name, down=True):
         """the chooser's tab [name] by its tab row (landing opens it), then Down into its rows"""
+        name = OLD_TABS.get(name, name)
         self.to_tabs()
         for d in ("PADDRIGHT", "PADDLEFT"):
             for _ in range(6):
@@ -89,6 +93,8 @@ class Nav:
         if self.ch().get('tabs'):
             self.press("PADDDOWN")
         t = rows.index(ident) + 1
+        if self.ch().get('list') in SECTIONS:
+            return self._goto_sections(rows, t, ident)
         grid = self.ch().get('list') in GRID
         for _ in range(200):
             r = self.ch().get('row') or 1
@@ -110,6 +116,37 @@ class Nav:
                 self.press("PADDDOWN" if tr > rr else "PADDUP")
             else:
                 self.press("PADDRIGHT" if t > r else "PADDLEFT")
+        return self.ch().get('id') == ident
+
+    def _goto_sections(self, rows, t, ident):
+        """p70: General's walk - the rows as drawn (a header alone, a section's entries COLS a row), then the pinned row"""
+        pinned = rows[-1] in ('clear', 'uncombat', 'uncface', 'unhold')
+        cells = len(rows) - (1 if pinned else 0)
+        vr, cur = [], None
+        for i in range(1, cells + 1):
+            if isinstance(rows[i - 1], str) and rows[i - 1].startswith('h:'):
+                vr.append([i])
+                cur = None
+            else:
+                if cur is None or len(cur) >= COLS:
+                    cur = []
+                    vr.append(cur)
+                cur.append(i)
+
+        def where(r):
+            for a, row in enumerate(vr):
+                if r in row:
+                    return a, row.index(r)
+            return len(vr), 0
+        for _ in range(200):
+            r = self.ch().get('row') or 1
+            if r == t:
+                return True
+            (ra, ca), (ta, tc) = where(r), where(t)
+            if ra != ta:
+                self.press("PADDDOWN" if ta > ra else "PADDUP")
+            else:
+                self.press("PADDRIGHT" if tc > ca else "PADDLEFT")
         return self.ch().get('id') == ident
 
     def open_all(self):

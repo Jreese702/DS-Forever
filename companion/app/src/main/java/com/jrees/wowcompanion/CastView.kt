@@ -573,14 +573,17 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         val box = RectF(14f, bot + 10f, maxRight - 14f, bot + 10f + TALK_PANEL_H)
         talkPanelBox.set(box)
         val layer = if (p.alpha < 255) c.saveLayerAlpha(RectF(box.left - 4f, box.top - 4f, box.right + 4f, box.bottom + 4f), p.alpha) else -1
-        UiKit.module(c, box)
+        // SINGLE SCREEN MODE's vision (docs/SINGLE_SCREEN_VISION.md: "SHEET 200 - short-lived plates (the hint plate, hold to talk's
+        // pop-up)"): over the game the panel is the SHEET glass with the ink edge, not the bottom screen's opaque well
+        if (SingleVision.on) UiKit.glass(c, box, SingleVision.Surface.SHEET) else UiKit.module(c, box)
         // the tabs: the Chat room's row (TabGaps, the hanging tabs, one label size that fits, each in its chat's colour)
         val sel = p.sel.coerceIn(0, p.tabs.size - 1)
         val rects = talkGaps.row(p.tabs.size, box.left + 10f, box.right - 10f, box.top + 14f, 68f, 210f, sel, host)
         val fitW = (rects.minOfOrNull { it.width() } ?: 0f) - 44f
-        val probe = UiKit.bodyPaint(28f, Color.WHITE)
+        // the vision's type scale: one size (SMALL 22) over the game, a long label cut with an ellipsis below - no shrink-to-fit
+        val probe = UiKit.bodyPaint(if (SingleVision.on) SingleType.SMALL else 28f, Color.WHITE)
         val labels = p.tabs.filter { it.key != "WHISPER" }.map { Tr.t(it.label) }
-        while (labels.any { probe.measureText(it) > fitW } && probe.textSize > 18f) probe.textSize -= 1f
+        if (!SingleVision.on) while (labels.any { probe.measureText(it) > fitW } && probe.textSize > 18f) probe.textSize -= 1f
         val hits = ArrayList<Pair<String, RectF>>(p.tabs.size)
         for ((i, t) in p.tabs.withIndex()) {
             val r = rects[i]
@@ -690,9 +693,12 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         talkLineBox.set(box)
         val layer = l.alpha < 255
         if (layer) c.saveLayerAlpha(RectF(box.left - 4f, box.top - 4f, box.right + 4f, box.bottom + 4f), l.alpha)
-        pTalkDisc.style = Paint.Style.FILL; pTalkDisc.color = Color.argb(245, 6, 6, 10)
-        c.drawRect(box.left + 4f, box.top + 4f, box.right - 4f, box.bottom - 4f, pTalkDisc)
-        UiKit.border(c, box, "border_tooltip", 18f, Color.rgb(120, 120, 120))
+        if (SingleVision.on) UiKit.glass(c, box, SingleVision.Surface.SHEET)      // the vision: the SHEET glass over the game
+        else {
+            pTalkDisc.style = Paint.Style.FILL; pTalkDisc.color = Color.argb(245, 6, 6, 10)
+            c.drawRect(box.left + 4f, box.top + 4f, box.right - 4f, box.bottom - 4f, pTalkDisc)
+            UiKit.border(c, box, "border_tooltip", 18f, Color.rgb(120, 120, 120))
+        }
         VoiceUi.mic(c, box.left + pad + icon / 2f, box.centerY(), icon, l.colour, alpha = if (l.note) 170 else 255)
         val base = box.centerY() - (pTalk.ascent() + pTalk.descent()) / 2f
         var tx = box.left + pad + icon + 10f

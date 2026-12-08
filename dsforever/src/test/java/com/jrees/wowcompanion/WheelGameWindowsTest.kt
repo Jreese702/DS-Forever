@@ -152,20 +152,21 @@ class WheelGameWindowsTest {
     // ---------------------------------------------------------------- the chooser's Mounts tab
 
     @Test fun mountsIsATabOfItsOwnBesideTheSpellTabs() {
-        assertEquals(listOf("spells", "general", "professions", "mounts", "extra", "macros"), ChooserTabs.keys(false))
-        assertEquals("a fight spell's chooser: the spell tabs only", listOf("spells", "general", "professions"), ChooserTabs.keys(true))
+        // PadTabCtl p70: an add-on from p70 merges Professions and Mounts into General; p67-p69 keep the six
+        assertEquals(listOf("spells", "general", "professions", "mounts", "extra", "macros"), ChooserTabs.keys(false, merged = false))
+        assertEquals("a fight spell's chooser: the spell tabs only", listOf("spells", "general", "professions"), ChooserTabs.keys(true, merged = false))
         assertFalse("Extra has no Mounts category", "mount" in ChooserTabs.CATS)
         assertEquals("Mounts", ChooserTabs.tabWord("mounts"))
         assertFalse("a list, not an icon grid (names read better)", "mounts" in ChooserTabs.GRID_TABS)
         // the add-on's lists, the same order
-        assertTrue(lua("PadTabCtl.lua").contains("local CTABS = { \"spells\", \"general\", \"professions\", \"mounts\", \"extra\", \"macros\" }"))
+        assertTrue(lua("PadTabCtl.lua").contains("local CTABS = { \"spells\", \"general\", \"extra\", \"macros\" }"))     // p70
         assertTrue(lua("PadTabCtl.lua").contains("CATS = { \"cmd\", \"ds\", \"bind\", \"item\" }"))
     }
 
     @Test fun anOlderAddOnKeepsMountsInExtra() {
         assertTrue(ChooserTabs.mountsTab(67)); assertTrue(ChooserTabs.mountsTab(null))
         assertFalse(ChooserTabs.mountsTab(66))
-        assertEquals(ChooserTabs.LEGACY_TABS, ChooserTabs.keys(false, mountsTab = false))
+        assertEquals(ChooserTabs.LEGACY_TABS, ChooserTabs.keys(false, mountsTab = false, merged = false))
         assertTrue("mount" in ChooserTabs.cats(false))
         val ctl = PadMapModel.parseCtl(JSONObject("""{"type":"padtabctl","v":"p66","c":{"on":true}}"""))!!
         assertFalse(ctl.mountsTab)

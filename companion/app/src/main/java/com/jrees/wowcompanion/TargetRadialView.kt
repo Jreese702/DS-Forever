@@ -28,8 +28,10 @@ import org.json.JSONObject
  *  - Party mode's MEMBER menu (the PartyPad's Y, a long press on a cell): [Input.KEYS]: the PartyPad's own presses come in by [key] (a
  *    hold of ours would end Party mode); a finger works too.
  *
- * INPUT: either stick (every opener; KEYS reads only the sticks itself) or the D-pad (Left / Right round the ring, Up the top, Down the bottom) aims; A picks; B goes back a
+ * INPUT: either stick (READ / KEYS; KEYS reads only the sticks itself) or the D-pad (Left / Right round the ring, Up the top, Down the bottom) aims; A picks; B goes back a
  * wheel, and from the first closes; Y or the hub closes. MORE and a SUB-MENU open the next wheel ([TargetRadial.Page]).
+ * The TARGET wheel (HOLD) aims with the RIGHT stick and the D-pad only: its left stick walks the character (the user, 2026-12-07: "I need
+ * to be able to move still"; Radial r32 passes it on to the game), so it never moves the pointer nor keeps the hold ([TargetRadial.reads]).
  *
  * THE PET'S AUTOCAST (Quests q62; the user, 2026-11-16: "hunters need to be able to visually see when their pets abilities are active
  * like growl, and a way to turn it off from those radials"): on the pet's wheel (Party mode's pet slot, the target wheel on your pet) an
@@ -80,6 +82,8 @@ class TargetRadialView(
     private var held = 0
     private var seeded = false
     private var aimStick = -1
+    /** the left stick aims (not on the target wheel: there it walks the character) */
+    private var leftAims = true
     private val mag = DoubleArray(2)
     private var line: String? = null
     private var lineAt = 0L
@@ -186,6 +190,7 @@ class TargetRadialView(
         reader?.stop(); reader = null
         // KEYS (Party mode): the sticks too, the presses only by [key] (TargetRadial.reads)
         val rd = TargetRadial.reads(input)
+        leftAims = rd.leftAims
         if (rd.sticks) reader = PadInput(
             onPad = { _, _, _, _ -> },
             onStatus = { ok, m -> if (!ok) Log.i(TAG, "context radial: controller reader: $m") },
@@ -258,7 +263,8 @@ class TargetRadialView(
 
     private var stickWait = false
     private val stickBack = Runnable { if (stickWait) { stickWait = false; free(0); reader?.stop(); reader = null } }
-    private fun stickNeutral() = mag[0] < RadialModel.NEUTRAL && mag[1] < RadialModel.NEUTRAL
+    // a left stick that walks (the target wheel) never keeps the hold: the free waits for an aiming stick only
+    private fun stickNeutral() = (!leftAims || mag[0] < RadialModel.NEUTRAL) && mag[1] < RadialModel.NEUTRAL
     private fun stickLater() {
         if (stickNeutral()) { free(0); reader?.stop(); reader = null; return }
         stickWait = true
@@ -338,6 +344,7 @@ class TargetRadialView(
     }
 
     private fun vector(st: Int, x: Double, y: Double) {
+        if (st == 0 && !leftAims) return                       // the target wheel's left stick walks the character
         val m = kotlin.math.hypot(x, y)
         if (aimStick != st) { if (m < RadialModel.DEAD_IN) return; aimStick = st }
         if (m < RadialModel.DEAD_OUT) { aimStick = -1; return }
@@ -491,8 +498,14 @@ class TargetRadialView(
         val box = RectF(width / 2f - w / 2f, bottom - 230f, width / 2f + w / 2f, bottom)
         val inn = UiKit.dialog(c, box)
         c.drawText(Tr.t("Rename $name"), inn.centerX(), inn.top + 50f, UiKit.bodyPaint(34f, Theme.gold).apply { textAlign = Paint.Align.CENTER })
-        val caret = if ((SystemClock.uptimeMillis() / 500L) % 2L == 0L) "|" else " "
-        c.drawText(renameText + caret, inn.centerX(), inn.top + 112f, UiKit.bodyPaint(34f, Color.WHITE, shadow = false).apply { textAlign = Paint.Align.CENTER })
+        // the name centred, the caret where the keys go; feat/text-input: a finger on the name places the caret
+        val np = UiKit.bodyPaint(34f, Color.WHITE, shadow = false)
+        val nw = minOf(np.measureText(renameText), inn.width() - 40f)
+        val nx = inn.centerX() - nw / 2f
+        val k = kb
+        if (k != null) k.drawField(c, "name", renameText, nx, inn.top + 112f, np, inn.width() - 40f,
+            RectF(inn.left, inn.top + 70f, inn.right, inn.top + 130f), inn.top + 80f, inn.top + 122f)
+        else c.drawText(renameText, nx, inn.top + 112f, np)
         renameLine?.let { c.drawText(Tr.t(it), inn.centerX(), inn.top + 160f, UiKit.bodyPaint(26f, Theme.unusable).apply { textAlign = Paint.Align.CENTER }) }
         redrawIn(500L)
     }
@@ -575,6 +588,7 @@ class TargetRadialView(
         if (!isOpen) return false
         // a pop-up takes every touch: Yes / No on its buttons (the rename's keyboard is a view of its own over this one)
         if (popUp) {
+            if (kb?.fieldTouch(e) == true) { invalidate(); return true }          // feat/text-input: the name's caret
             if (e.actionMasked == MotionEvent.ACTION_UP) asking?.let { s ->
                 when {
                     yesBox.contains(e.x, e.y) -> yes(s)

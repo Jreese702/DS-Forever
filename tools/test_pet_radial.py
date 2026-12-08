@@ -39,7 +39,7 @@ UnitPopupManager = { GetMenu = function(_, which) MENUWHICH = which; return { Ge
 '''
 Q = boot(["safety", "tappad", "quests"], pre=PRE)
 
-check('local QV = "q76"' in SRC["quests"] and "q65 THE QUEST ITEM BY TAP" in SRC["quests"] and "q66 DISMISS FOR ANY PET" in SRC["quests"] and "q66b THE TARGET WHEEL'S INVITE BY THE FULL NAME" in SRC["quests"], "Quests says q70 (the merge: both q66 notes, q65 kept below)")
+check('local QV = "q78"' in SRC["quests"] and "q65 THE QUEST ITEM BY TAP" in SRC["quests"] and "q66 DISMISS FOR ANY PET" in SRC["quests"] and "q66b THE TARGET WHEEL'S INVITE BY THE FULL NAME" in SRC["quests"], "Quests says q70 (the merge: both q66 notes, q65 kept below)")
 
 
 def read(unit, src):
@@ -118,7 +118,7 @@ got = {c: (Q.eval('CELLS[%d].type' % c), Q.eval('CELLS[%d].macrotext' % c)) for 
 check(got == {5: ("macro", "/cast Feed Pet"), 6: ("macro", "/petdismiss"), 7: (None, None),
               8: ("macro", "/cast Mend Pet"), 9: ("macro", "/cast Beast Training")},
       "pfocus cells 5-9: the game's /cast of each spell, 6 the game's own /petdismiss (q66), 7 empty (q60)", got)
-check(Q.eval('WowCompanion.pad.rows.pfocus.n') == 31, "the pfocus row has 31 cells (q62: 10-29 the pet's abilities; q65: 30 the quest item)")
+check(Q.eval('WowCompanion.pad.rows.pfocus.n') == 33, "the pfocus row has 33 cells (q62: 10-29 the pet's abilities; q65: 30 the quest item; q77: 31 / 32 the leader's)")
 check(Q.eval('CELLS[2].macrotext') == "/inspect" and Q.eval('CELLS[4].macrotext') == "/trade" and Q.eval('CELLS[3].type') == "focus",
       "cols 2 / 3 / 4 unchanged (/inspect, focus, /trade)")
 

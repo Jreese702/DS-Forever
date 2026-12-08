@@ -147,7 +147,7 @@ def ctl_doc(L):
 
 
 CLICK = "CLICK %s:LeftButton"
-check(int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172 and 'local CV = "p67"' in SRC["padtabctl"] and 'local BV = "b101"' in SRC["book"],
+check(int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172 and 'local CV = "p70"' in SRC["padtabctl"] and 'local BV = "b103"' in SRC["book"],
       "the versions: PadMap m157, PadTabCtl p52, Book b57")
 STK = "\n".join(l.split("--", 1)[0] for l in
                 SRC["padmap"].split('-- m150 STICK BUTTONS (GitHub #78)\n', 1)[1].split('\nWC.padMap = {', 1)[0].splitlines())
@@ -311,8 +311,8 @@ for i in range(6):
     seen.append((ctl_doc(R).get('chooser') or {}).get('list'))
     if i < 5:
         R.execute('pp("PADDRIGHT")')
-check(seen[:6] == ["spells", "general", "professions", "mounts", "extra", "macros"],
-      "all six tabs: Spells, General, Professions, Mounts (p67), Extra, Macros (p58)", seen)
+check(seen[:4] == ["spells", "general", "extra", "macros"],
+      "all four tabs: Spells, General (p70: Professions and Mounts its sections), Extra, Macros (p58)", seen)
 R.execute('for _ = 1, 5 do pp("PADDLEFT") end; pp("PADDDOWN")')
 check(ctl_doc(R)['chooser'].get('list') == 'spells' and ctl_doc(R)['chooser'].get('id') == 403, "back on Spells, row 1 = Lightning Bolt",
       ctl_doc(R)['chooser'])

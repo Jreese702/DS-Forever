@@ -52,7 +52,14 @@ class CastBarArrangeTest {
 
     @Test fun aPlusTapOpensThePickerAndASetSlotStillCasts() {
         val b = bar(doc)
-        assertEquals(CastBarArrange.Act.Add(2), A.tap(b, 2, fight = false, party = false, locked = false))
+        // cb21: a blank slot's first tap shows its + (Arm), the second on that slot opens the chooser; another slot's + is no help
+        assertEquals(CastBarArrange.Act.Arm(2), A.tap(b, 2, fight = false, party = false, locked = false))
+        assertEquals(CastBarArrange.Act.Add(2), A.tap(b, 2, fight = false, party = false, locked = false, armed = 2))
+        assertEquals(CastBarArrange.Act.Arm(2), A.tap(b, 2, fight = false, party = false, locked = false, armed = 4))
+        assertEquals(2, A.armedAfter(CastBarArrange.Act.Arm(2)))
+        assertEquals("the chooser opened: the + goes", -1, A.armedAfter(CastBarArrange.Act.Add(2)))
+        assertEquals("a cast elsewhere: the + goes", -1, A.armedAfter(CastBarArrange.Act.Cast(0)))
+        assertEquals("a fight: the hint, no + (armed or not)", CastBarArrange.Act.Fight, A.tap(b, 2, fight = true, party = false, locked = true, armed = 2))
         assertEquals(CastBarArrange.Act.Cast(0), A.tap(b, 0, fight = false, party = false, locked = false))
         assertEquals("a waiting slot: nothing", CastBarArrange.Act.None, A.tap(b, 5, fight = false, party = false, locked = false))
         // in a fight: a tap still casts; a + only the hint
@@ -180,6 +187,83 @@ class CastBarArrangeTest {
         assertTrue("faster nearer the edge", A.edgeScroll(L, w, wr - 2f, 16f) > A.edgeScroll(L, w, wr - A.EDGE_W + 5f, 16f))
     }
 
+    // ---------------------------------------------------------------- cb22 THE WIDE BAR (edit in place, no page)
+
+    private val pw = 1240f
+    private val ph = 960f
+    private fun placed(side: CastStripModel.Side) = CastStripModel.place(side, pw, ph, 8f)!!
+
+    @Test fun aHalfBarGoesFullSizeInPlace() {
+        for (side in listOf(CastStripModel.Side.LEFT, CastStripModel.Side.RIGHT)) {
+            val bar = placed(side)
+            val lay = CastBarArrange.EditLay(pw, ph, bar)
+            assertEquals("$side: its own row and height", bar.t, lay.wide.t, 0f); assertEquals(bar.b, lay.wide.b, 0f)
+            assertEquals("$side: the whole width, the bar's own edge margin both sides", 8f, lay.wide.l, 0.01f)
+            assertEquals(pw - 8f, lay.wide.r, 0.01f)
+            val slots = (0 until 8).map { lay.slot(it) }
+            assertTrue("$side: all eight in one row on the wide bar", slots.all { it.l >= lay.wide.l && it.r <= lay.wide.r && it.t >= lay.wide.t && it.b <= lay.wide.b })
+            assertEquals(1, slots.map { it.t }.toSet().size)
+            for (i in 0 until 7) assertTrue("in order, apart", slots[i].r <= slots[i + 1].l)
+            val narrow = CastStripModel.slotBox(side, 0, bar.w, bar.h)
+            assertTrue("$side: slots no smaller than the half bar's (${slots[0].w} vs ${narrow.w})", slots[0].w >= narrow.w - 0.5f)
+            assertTrue("the can just above the bar, clear of it", lay.trash.b < lay.wide.t && lay.trash.b > lay.wide.t - 60f)
+            assertTrue("Done on the can's row, apart from it", lay.done.l > lay.trash.r && lay.done.b < lay.wide.t)
+        }
+        // a Split's two halves together, and BOTH: already the whole width (no slide)
+        val both = placed(CastStripModel.Side.BOTH)
+        assertEquals(both, CastBarArrange.EditLay(pw, ph, both).wide)
+        // a bar at the page's top: the can goes under it
+        val top = CastStripModel.Box(8f, 8f, pw / 2f - 4f, 140f)
+        val lt = CastBarArrange.EditLay(pw, ph, top)
+        assertTrue(lt.trash.t > lt.wide.b && lt.done.t > lt.wide.b)
+    }
+
+    @Test fun aHeldSkillDropsIntoASlotTheTrashOrNowhere() {
+        val lay = CastBarArrange.EditLay(pw, ph, placed(CastStripModel.Side.LEFT))
+        fun mid(b: CastStripModel.Box) = (b.l + b.r) / 2f to (b.t + b.b) / 2f
+        for (i in 0 until 8) { val (x, y) = mid(lay.slot(i)); assertEquals(i, lay.target(x, y)) }
+        val (tx, ty) = mid(lay.trash)
+        assertEquals(A.TRASH, lay.target(tx, ty))
+        assertEquals("high on the page: nowhere", A.NOWHERE, lay.target(pw / 2f, 40f))
+        assertEquals("beside the can: nowhere", A.NOWHERE, lay.target(lay.trash.l - 120f, ty))
+        assertTrue("the wide bar, the can and Done are the edit's; elsewhere ends it", lay.onEdit(pw - 40f, mid(lay.slot(7)).second) &&
+            lay.onEdit(tx, ty) && !lay.onEdit(pw / 2f, 40f))
+        // a held slot 1 (index 0): onto empty slot 3 = a move, onto set slot 2 = a swap (the add-on's CB.move does both)
+        assertEquals(CastBarArrange.Act.Move(0, 2), A.editDrop(0, 2))
+        assertEquals(CastBarArrange.Act.Move(0, 1), A.editDrop(0, 1))
+        val b = bar(doc)
+        val swapped = A.preview(b, A.editDrop(0, 1))
+        assertEquals("the swap shown at once: 2 has 1's spell", 403, swapped.slots[1].id)
+        assertEquals("... and 1 has 2's item", 118, swapped.slots[0].id)
+        val moved = A.preview(b, A.editDrop(0, 2))
+        assertEquals(403, moved.slots[2].id); assertFalse(moved.slots[0].filled)
+        assertEquals("the trash: off the bar", CastBarArrange.Act.Remove(0), A.editDrop(0, A.TRASH))
+        assertEquals("nowhere: nothing changes", CastBarArrange.Act.None, A.editDrop(0, A.NOWHERE))
+        assertEquals("its own slot: nothing", CastBarArrange.Act.None, A.editDrop(0, 0))
+        assertEquals(CastBarArrange.Act.None, A.editDrop(-1, 3))
+        // the same codes as the bar's own edits (Book b100): nothing new for the add-on
+        assertEquals(A.cells(CastBarArrange.Act.Move(0, 1)), PadMapModel.page4(15) + listOf(CastStripModel.PADTAB to 1, CastStripModel.PADTAB to 22))
+        assertEquals(A.cells(CastBarArrange.Act.Remove(0)), PadMapModel.page4(15) + listOf(CastStripModel.PADTAB to 1, CastStripModel.PADTAB to 20))
+    }
+
+    @Test fun theHeldSkillShrinksOverTheTrash() {
+        assertEquals(A.LIFT_SCALE, A.liftScale(null), 0f)
+        assertEquals(A.LIFT_SCALE, A.liftScale(0L), 0f)
+        assertEquals(A.TRASH_SCALE, A.liftScale(A.TRASH_SHRINK_MS), 1e-4f)
+        assertEquals(A.TRASH_SCALE, A.liftScale(A.TRASH_SHRINK_MS * 5), 1e-4f)
+        assertTrue("small enough that the can shows round it", A.TRASH_SCALE * 112f < CastBarArrange.EditLay.TRASH_H * 0.5f)
+    }
+
+    @Test fun theSlideRunsBothWays() {
+        assertEquals(0f, A.slide(0L, true), 0f); assertEquals(1f, A.slide(A.SLIDE_MS, true), 0f)
+        assertEquals(1f, A.slide(0L, false), 0f); assertEquals(0f, A.slide(A.SLIDE_MS + 50L, false), 0f)
+        val mid = A.slide(A.SLIDE_MS / 2, true)
+        assertTrue("eased out: past half way at half time", mid > 0.5f && mid < 1f)
+        val a = CastStripModel.Box(0f, 0f, 10f, 10f); val z = CastStripModel.Box(100f, 200f, 300f, 400f)
+        assertEquals(a, A.lerp(a, z, 0f)); assertEquals(z, A.lerp(a, z, 1f))
+        assertEquals(CastStripModel.Box(50f, 100f, 155f, 205f), A.lerp(a, z, 0.5f))
+    }
+
     @Test fun homeComesBackOnceThePlusPutLands() {
         assertTrue(A.addDone(3, "put", true, 3, false))
         assertFalse("another slot", A.addDone(3, "put", true, 4, false))
@@ -202,6 +286,7 @@ class CastBarArrangeTest {
         for (l in listOf("es", "fr")) {
             Tr.load(l, java.io.File(i18n, "$l.json").readText(Charsets.UTF_8))
             assertTrue(l, Tr.t(A.FIGHT_HINT, l) != A.FIGHT_HINT)
+            assertTrue("$l: the edit page's line", Tr.t(A.EDIT_HINT, l) != A.EDIT_HINT)            // cb21
         }
     }
 }

@@ -86,6 +86,8 @@ class TypeToolView(context: Context, private val onClose: () -> Unit) : FrameLay
         onText = { new -> val ops = GameTyping.diff(typed, new); InputSink.gameKeys(ops.back, ops.type); typed = new; head.invalidate() }
         onSend = { InputSink.gameEnter(); typed = ""; head.invalidate() }
         onClose = { this@TypeToolView.onClose() }
+        // feat/text-input: these keys type straight into the game (it may be a password box): no suggestions, no autocorrect, nothing learned
+        typing = false; learn = false
     }
     private var lastN = -1
 

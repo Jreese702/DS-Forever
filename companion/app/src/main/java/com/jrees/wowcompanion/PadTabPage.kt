@@ -155,6 +155,9 @@ class PadTabPage(
     /** p58: Extra's open categories as a finger left them (the add-on's `xo` wins once [foldUntil] has passed) */
     private var openLocal: Set<String> = emptySet()
     private var foldUntil = 0L
+    /** p70: General's folded sections as a finger left them (the add-on's `gf` wins once [genFoldUntil] has passed) */
+    private var genShutLocal: Set<String> = emptySet()
+    private var genFoldUntil = 0L
     /** p58: the chooser tab a finger picked while the CONTROLLER's chooser is open (shown until the add-on's document agrees) */
     private var cTabWant: String? = null
     private var cTabUntil = 0L
@@ -387,8 +390,22 @@ class PadTabPage(
         if (now >= chooserWantUntil || (c.note == "leave")) { chooserWant = null; return }
         if (!c.on || c.view != v || c.pos != p) return
         chooserWant = null
-        fingerOnButton = true; tLock = null; tChooser = "spells"; scroll = 0f
+        fingerOnButton = true
+        fingerChooser(null)
         host.invalidate()
+    }
+
+    /**
+     * p69 A FINGER'S BIND (the user, 2026-12-07: "when opening controller binds, and selecting bind, the D pad seems to not move over to
+     * the side of the window to move around the binds selection, instead moving on the left side basically closing the binding. I
+     * noticed when trying to apply a tap to cast bind."): the chooser a finger opens (Bind, Home's + on an empty tap-to-cast slot) is
+     * shown at once, and while the room holds the controller the add-on's OWN chooser is opened on the same button (Book b102's page-4
+     * code 2, as its A) - so the D-pad walks the chooser, A picks and B backs out. It was the app's alone: the add-on's cursor stayed on
+     * the buttons, the D-pad walked the left page and its echo closed the app's chooser. The add-on's echo ("chooser") takes over.
+     */
+    private fun fingerChooser(lock: Int?) {
+        tLock = lock; tChooser = "spells"; scroll = 0f
+        if (ctl?.on == true) tap(PadMapModel.chooseCells())
     }
 
     /** a finger chose a tab: shown at once; the addon's echo (its padtab pick) follows */
@@ -837,7 +854,7 @@ class PadTabPage(
     private fun holdChooser(): Boolean = ctl?.takeIf { it.on }?.chooser?.hold == true     // (a finger's takeover keeps the add-on's chooser)
 
     /** p11 the chooser's tabs (the user 2026-10-07: "in the controller menu, when assigning a spell, the spell menu needs some tabs. start on spells, then general (including professions), then extra"); a fight spell's chooser has no Extra */
-    private fun chooserTabs(m: PadMapModel.Map) = ChooserTabs.keys(onlySpells(m), stick = stickHere(), mountsTab = mountsTab())   // p52: a stick: all five  // p14; p34: the DS tab ("dstool"); p39: In combat too
+    private fun chooserTabs(m: PadMapModel.Map) = ChooserTabs.keys(onlySpells(m), stick = stickHere(), mountsTab = mountsTab(), merged = merged())   // p52: a stick: all five  // p14; p34: the DS tab ("dstool"); p39: In combat too
     /** p34 (the user 2026-11-10: "add a 4th skill assignment category where we can add the DS toolbar buttons to any button slot"): DS
      *  Forever's own commands (keys "DS..."), the chooser's DS tab, out of Extra; each keeps its place in the padmap doc's list (the
      *  "extra" pad row counts by it) */
@@ -851,11 +868,20 @@ class PadTabPage(
     /** PadTabCtl p67 (feat/wheel-game-windows; the owner, 2026-12-02: "Also mounds should be options in controller bindings"): the
      *  chooser's own Mounts tab (an older add-on: Mounts stays Extra's category) */
     private fun mountsTab(): Boolean = ctl?.mountsTab ?: true
+    /** PadTabCtl p70 (the user, 2026-12-07: "maybe we should combine the general, professions and mounts into one tab similar to the
+     *  other menu?", then "Yes, build it"): General holds General's spells, the professions and the mounts as folding sections (an older
+     *  add-on: the three tabs) */
+    private fun merged(): Boolean = ctl?.merged ?: true
+    /** p70: an older tab word ("professions", "mounts") is General's section now */
+    private fun mergedList(list: String) = if (merged() && (list == "professions" || list == "mounts")) "general" else list
+    /** the character's mounts as the "extra" row counts them (after the commands and the bindings) */
+    private fun mountRows(m: PadMapModel.Map): List<Thing> = (m.commands.size + m.binds.size).let { n0 -> m.mounts.mapIndexed { j, x -> Thing.Mount(x, n0 + j) } }
     /** the tabs that are not spells (a fight spell's chooser shows the spell tabs instead) */
     private fun wholeList(list: String) = list == "extra" || list == "macros" || list == "mounts"
 
     private fun rowsOf(list0: String, book: SpellsModel.Book?, m: PadMapModel.Map): List<Thing> {
-        val list = if (list0 == "dstool") "extra" else list0                // p58: the DS tab is Extra's DS Forever category
+        val list = mergedList(if (list0 == "dstool") "extra" else list0)    // p58: the DS tab is Extra's DS Forever category
+        if (list == "general" && merged()) return generalSections(book, m)
         // p52 (PadMap m157): a stick lists what the eight list (p49's four-bindings list is gone)
         if (!wholeList(list) || onlySpells(m) || (list == "mounts" && !mountsTab())) {
             val which = if (wholeList(list)) "spells" else list
@@ -868,7 +894,7 @@ class PadTabPage(
         }
         if (list == "macros") return m.macs.mapIndexed { i, x -> Thing.Macro(x, i) }      // p58 (PadMap m177): the player's macros
         // p67: the character's mounts, a tab of their own (the "extra" row still counts them after the commands and the bindings)
-        if (list == "mounts") return (m.commands.size + m.binds.size).let { n0 -> m.mounts.mapIndexed { j, x -> Thing.Mount(x, n0 + j) } }
+        if (list == "mounts") return mountRows(m)
         // p12 (the user's picks 2026-10-07: the ready-made commands, "Any Item from a bag (mount hearthstone etc)") / p58: under FOLDING
         // CATEGORIES (the AH's), each with entries: a header always, its entries while it is open (PadTabCtl CG.CATS, the same order)
         val by = HashMap<String, List<Thing>>()
@@ -888,6 +914,37 @@ class PadTabPage(
             if (k in open) out += xs
         }
         return out
+    }
+    /** p70 GENERAL'S SECTIONS (PadTabCtl rows' "general"): General's spells, the professions, the mounts (none in a spells-only chooser),
+     *  each under its header while it has any, its entries while it is open (all open until folded) - the add-on's order exactly, so
+     *  the controller's row and the finger's agree */
+    private fun generalSections(book: SpellsModel.Book?, m: PadMapModel.Map): List<Thing> {
+        val skip = if (fight() && !holdChooser()) PadMapModel.onButton(slotOf(m, shown(), pos)) else emptySet()
+        fun spells(which: String) = book?.let { b -> SpellsModel.tabSpells(b, which).filter { (it.spellId ?: it.actionId) !in skip }.map { Thing.Spell(it) } }
+            ?: emptyList()
+        val by = mapOf("gen" to spells("general"), "prof" to spells("professions"), "mount" to if (onlySpells(m)) emptyList() else mountRows(m))
+        val shut = genShut()
+        val out = ArrayList<Thing>()
+        for (k in ChooserTabs.GCATS) {
+            val xs = by[k].orEmpty()
+            if (xs.isEmpty()) continue
+            out += Thing.Cat(k, k !in shut, xs.size)
+            if (k !in shut) out += xs
+        }
+        return out
+    }
+    /** p70: General's folded sections: a finger's fold for [ECHO_MS], else the add-on's (`gf`), else the finger's */
+    private fun genShut(): Set<String> {
+        if (SystemClock.uptimeMillis() < genFoldUntil) return genShutLocal
+        return ctl?.takeIf { it.on }?.gf ?: genShutLocal
+    }
+    /** p70: a General section folded / opened by touch: shown at once, and the add-on's list follows (Book b103: page-4 codes 3-5) */
+    private fun toggleGen(key: String) {
+        val now = genShut()
+        genShutLocal = if (key in now) now - key else now + key
+        genFoldUntil = SystemClock.uptimeMillis() + ECHO_MS
+        ChooserTabs.GCATS.indexOf(key).takeIf { it >= 0 }?.let { tap(PadMapModel.genFoldCells(it + 1)) }
+        host.invalidate()
     }
     /** p58: Extra's open categories: a finger's fold for [ECHO_MS], else the add-on's (`xo`), else the finger's */
     private fun openCats(): Set<String> {
@@ -941,7 +998,7 @@ class PadTabPage(
         is Thing.Binding -> t.b.name
         Thing.Clear -> "Clear"
         Thing.Uncombat, Thing.Unface -> "Clear combat spell"
-        Thing.Unhold -> "Clear hold spell"
+        Thing.Unhold -> if (dtHere()) UNHOLD_DT else "Clear hold spell"
     }
 
     /** the thing a CONTROLLER box is about, found in the app's own lists */
@@ -952,7 +1009,7 @@ class PadTabPage(
         "unhold" -> Thing.Unhold
         "combat", "otherwise", "cface" -> book?.let { bk -> SpellsModel.tabSpells(bk).firstOrNull { idOf(Thing.Spell(it)) == b.what } }?.let { Thing.Spell(it) }
         "command" -> m.commands.indexOfFirst { it.key == b.what }.takeIf { it >= 0 }?.let { Thing.Command(PadMapModel.dress(m.commands[it]), it + 1) }
-        "mount", "item", "bind" -> (extraAll(book, m) + rowsOf("mounts", book, m)).firstOrNull { idOf(it) == b.what }
+        "mount", "item", "bind" -> (extraAll(book, m) + mountRows(m)).firstOrNull { idOf(it) == b.what }
         "macro" -> m.macs.indexOfFirst { it.name == b.what }.takeIf { it >= 0 }?.let { Thing.Macro(m.macs[it], it) }      // p58
         "spell", "rspell" -> book?.let { bk -> SpellsModel.tabSpells(bk).firstOrNull { idOf(Thing.Spell(it)) == b.what } }?.let { Thing.Spell(it) }
         else -> null
@@ -1347,6 +1404,7 @@ class PadTabPage(
             voiceAppend = false
             voiceMax = RadialMeta.NAME_MAX
             onVoice = { host.invalidate() }
+            learn = false                                   // feat/text-input: a radial's name is not the player's chat words
         }
     }
     /** where the name box's X / microphone was drawn (a finger on it = X) */
@@ -1450,13 +1508,14 @@ class PadTabPage(
             val box = RectF(48f, 130f, w - 48f, 230f)
             UiKit.menu(c, box, solid = true)
             val pt = UiKit.bodyPaint(40f, Color.WHITE)
-            val shown = if (edText.isEmpty()) RadialMeta.defaultName(edName) else edText
-            pt.alpha = if (edText.isEmpty()) 110 else 255
             val tx = box.left + 28f; val ty = box.centerY() - (pt.ascent() + pt.descent()) / 2f
-            c.drawText(shown, tx, ty, pt)
-            if ((SystemClock.uptimeMillis() / 500) % 2 == 0L) {
-                val cx = tx + if (edText.isEmpty()) 0f else pt.measureText(edText) + 4f
-                pt.alpha = 255; c.drawRect(cx, ty + pt.ascent(), cx + 3f, ty + pt.descent(), pt)
+            if (edText.isEmpty()) {
+                pt.alpha = 110
+                c.drawText(RadialMeta.defaultName(edName), tx, ty, pt)
+                if ((SystemClock.uptimeMillis() / 500) % 2 == 0L) { pt.alpha = 255; c.drawRect(tx, ty + pt.ascent(), tx + 3f, ty + pt.descent(), pt) }
+            } else {
+                // feat/text-input: the words around the caret; a finger on the box places it (and follows a drag)
+                kb.drawField(c, "name", edText, tx, ty, pt, box.width() - 120f, box, ty + pt.ascent(), ty + pt.descent())
             }
             if (!kb.voiceShown) c.drawText(Tr.t("${Glyphs.name("a")} types · Start saves · ${Glyphs.name("b")} cancels"), 48f, 270f, hint)
             // X and the microphone on the name box while the keys show (the voice design: a finger on it = X)
@@ -1509,6 +1568,7 @@ class PadTabPage(
             if (ev.actionMasked == MotionEvent.ACTION_UP && edMic?.contains(ev.x, ev.y) == true && !kb.voiceShown) {
                 kb.startVoice(fromKeys = true); host.invalidate(); return
             }
+            if (edMic?.contains(ev.x, ev.y) != true && ev.y < top && kb.fieldTouch(ev)) { host.invalidate(); return }     // feat/text-input
             if (ev.y >= top || ev.actionMasked != MotionEvent.ACTION_DOWN) {
                 val e2 = MotionEvent.obtain(ev); e2.offsetLocation(0f, -top)
                 kb.dispatchTouchEvent(e2); e2.recycle()
@@ -1833,6 +1893,79 @@ class PadTabPage(
         return RectF(mv.left, mv.top - step, mv.right, mv.bottom - step)
     }
 
+    // ---------------------------------------------------------------- feat/button-modes (Book b101, PadMap m226; the user, 2026-12-06:
+    // "Each of these settings should be on the button menu on the right in the controller menu for each button")
+    /** a chip's echo: (the place, its settings as tapped) until the add-on's padmap says them or [ECHO_MS] */
+    private var modeWant: Pair<String, ButtonModes.Mode?>? = null
+    private var modeUntil = 0L
+    private fun modeKey(fightTab: Boolean) = "${shown()}:$pos:$fightTab"
+    /** the settings of the hold entry on show: a chip's echo, else the padmap's */
+    private fun modeNow(sl: PadMapModel.Slot?, fightTab: Boolean): ButtonModes.Mode? {
+        val e = modeWant
+        if (e != null && e.first == modeKey(fightTab) && SystemClock.uptimeMillis() < modeUntil) return e.second
+        return sl?.holdOf(fightTab)?.mode
+    }
+    /** the user, 2026-12-07 ("If it set to tap then the button saying "bind hold" don't make sense. Make it consistent"): the chosen
+     *  place's second action is Double tap on the tab on show - its hold is named double tap (Y's button, the hold chooser's Clear) */
+    private fun dtHere(): Boolean = map?.let { m -> modeNow(slotOf(m, shown(), pos), view == "combat")?.dt } == true
+    /** the place is the game's own Jump (the bare A): its main is on the press as before (PadMap m225) */
+    private fun modeJump(sl: PadMapModel.Slot?, fightTab: Boolean): Boolean = shown() == 1 && pos == 8 && !(fightTab && sl?.fight != null)
+    /** THE THREE CHIPS (the coordinator, 2026-12-07, the user: "On press vs on release shoule be under the top option so it clear"):
+     *  the main On press / On release under the Press row, the second action Hold / Double tap and the time under the Hold row (the
+     *  Hold row one chip lower), in the names' column; only while the place has a hold spell and the room has the space over the red
+     *  line; (press id, rect) in the controller's order (PadTabCtl p68's mrow 1, 2, 3) */
+    private fun modeChips(m: PadMapModel.Map, w: Float, h: Float): List<Pair<Int, RectF>> {
+        if (!holdHere(m) || !holdOn(m) || talkKind() != TALK_NONE || carryNow() != null || toolAt(shown(), pos) != null || chooserList() != null) return emptyList()
+        val sl = slotOf(m, shown(), pos)
+        if (!PadMapModel.holdable(sl) || sl?.holdOf(view == "combat") == null) return emptyList()
+        val x0 = SPLIT + 40f; val x1 = w - 56f
+        val xn = x0 + 112f
+        val r1 = 188f + PANE_ROW1
+        val r2 = r1 + PANE_ROW_STEP + CHIP_SHIFT
+        val fixed = sl.kind == PadMapModel.Kind.FIXED
+        val filled = sl.kind != PadMapModel.Kind.NONE && !fixed
+        val above = if (filled) moveAt(w, h).top else if (holdButtonShown(m)) holdRect(m, w, h).top else actRect(w, h).top
+        if (r2 + CHIP_DY + CHIP_H > above - CHIP_ROOM) return emptyList()
+        val gap = 8f
+        val cw = x1 - xn - gap - CHIP_TIME_W
+        return listOf(DOWN_MODE_MAIN to RectF(xn, r1 + CHIP_DY, xn + cw, r1 + CHIP_DY + CHIP_H),
+            DOWN_MODE_SECOND to RectF(xn, r2 + CHIP_DY, xn + cw, r2 + CHIP_DY + CHIP_H),
+            DOWN_MODE_TIME to RectF(x1 - CHIP_TIME_W, r2 + CHIP_DY, x1, r2 + CHIP_DY + CHIP_H))
+    }
+    /** LT + RT (ZL + ZR): both triggers held, none free for the launcher's code - no double tap there (the coordinator, 2026-12-07:
+     *  "For those buttons, grey out Double tap with a short note") */
+    private fun modeNoDouble(md: ButtonModes.Mode?): Boolean = shown() == 4 && md?.dt != true
+    private fun drawModeChips(c: Canvas, m: PadMapModel.Map, chips: List<Pair<Int, RectF>>, md: ButtonModes.Mode?, sl: PadMapModel.Slot?, fightTab: Boolean) {
+        for ((id, r) in chips) {
+            val label = when (id) {
+                DOWN_MODE_MAIN -> if (ButtonModes.onPress(md, modeJump(sl, fightTab))) "On press" else "On release"
+                DOWN_MODE_SECOND -> if (md?.dt == true) "Double tap" else "Hold"
+                else -> ButtonModes.timeWord(md, CastSettings.holdTime.ticks)
+            }
+            val off = m.combat || (id == DOWN_MODE_SECOND && modeNoDouble(md))
+            UiKit.button(c, r, label, when { off -> UiKit.Button.DISABLED; isDown(id) -> UiKit.Button.DOWN; else -> UiKit.Button.UP },
+                textSize = CHIP_TEXT)
+        }
+        // the controller's cursor on a chip (PadTabCtl p68: focus "modes", mrow)
+        ctl?.takeIf { it.on && it.focus == "modes" }?.let { k -> chips.getOrNull(k.mrow - 1)?.let { UiKit.focus(c, it.second, onPaper = true) } }
+    }
+    /** a finger on chip [id]: its next value to the add-on, shown at once */
+    private fun modeTap(id: Int, m: PadMapModel.Map) {
+        if (m.combat) { say(COMBAT); return }
+        val fightTab = view == "combat"
+        val sl = slotOf(m, shown(), pos)
+        val cur = modeNow(sl, fightTab)
+        if (id == DOWN_MODE_SECOND && modeNoDouble(cur)) { say(MODE_LTRT); return }
+        val v = when (id) {
+            DOWN_MODE_MAIN -> ButtonModes.mainNext(cur, modeJump(sl, fightTab))
+            DOWN_MODE_SECOND -> ButtonModes.secondNext(cur)
+            else -> ButtonModes.timeNext(cur, CastSettings.holdTime.ticks)
+        }
+        tap(PadMapModel.holdModeCells(v))
+        modeWant = modeKey(fightTab) to ButtonModes.apply(cur, v); modeUntil = SystemClock.uptimeMillis() + ECHO_MS
+        host.invalidate()
+    }
+
     /**
      * THE SELECTED BUTTON'S PANE (the user's follow-up, 2026-11-24: "it should just be like the spell assigned and then the hold spell"):
      * the button and the tab as its title, then TWO rows - PRESS, what the button casts on this tab (WoW Defaults: its own; In combat: its
@@ -1869,25 +2002,34 @@ class PadTabPage(
         val pl = UiKit.inkPaint(24f).apply { color = Theme.parchmentInkDim }
         val ps = UiKit.inkPaint(32f)
         val r1 = top + PANE_ROW1
+        // feat/button-modes: the chips (the main under the Press row: the Hold row one chip lower while they show)
+        val chips = if (holdOn(m) && PadMapModel.holdable(sl)) modeChips(m, w, h) else emptyList()
         UiKit.spell(c, pressIcon, x0 + 8f, r1 + 8f, 80f, if (pressLevel) UiKit.Spell.LEVEL else UiKit.Spell.KNOWN, rank = pressRank)
         val pressWord = Tr.t("Press")
         c.drawText(pressWord, x0 + 112f, r1 + 34f, pl)
         if (fightTab && entry != null) swords(c, x0 + 112f + pl.measureText(pressWord) + 22f, r1 + 26f, 28f)
         c.drawText(TextUtils.ellipsize(Tr.t(pressName), TextPaint(ps), x1 - x0 - 128f, TextUtils.TruncateAt.END).toString(), x0 + 112f, r1 + 80f, ps)
         // HOLD: its hold spell (an empty row when none), or the line while hold to cast is not available
-        val r2 = r1 + PANE_ROW_STEP
+        val r2 = r1 + PANE_ROW_STEP + (if (chips.isEmpty()) 0f else CHIP_SHIFT)
         if (holdOn(m) && PadMapModel.holdable(sl)) {                      // (an empty button: no Hold row, no Bind hold)
             val hr = sl?.holdOf(fightTab)                                   // PER TAB: this tab's own hold (the user on 1528)
             UiKit.spell(c, hr?.let { Icons.get(it.icon) }, x0 + 8f, r2 + 8f, 80f, UiKit.Spell.KNOWN, rank = SpellRanks.of(hr?.spellId))
-            val holdWord = Tr.t("Hold")
+            // feat/button-modes: the place's own settings (the chips under the row); a double tap's row says so, no fill hint
+            val md = modeNow(sl, fightTab)
+            val holdWord = if (md?.dt == true) Tr.t("Double tap") else Tr.t("Hold")
             c.drawText(holdWord, x0 + 112f, r2 + 34f, pl)
             val markX = x0 + 112f + pl.measureText(holdWord) + 22f
-            HoldArt.mark(c, markX, r2 + 26f, 11f, HOLD_MARK)
+            if (md?.dt != true) HoldArt.mark(c, markX, r2 + 26f, 11f, HOLD_MARK)      // (no ring to fill on a double tap)
             // round 1533: the fire point ("0.7 s, casts when full": the hold spell casts the moment the ring fills, while still held);
             // the int/1533 review: fitted into the pane (es / fr ran past the view's edge, cut mid-word; en over the page margin) -
-            // after the mark while it fits there, else on its own line under the hold spell's name
-            val hint = holdHint(Tr.t(HOLD_POINT.replace("%s", HoldCast.holdWord())), pd, pl.measureText(holdWord), w)
-            c.drawText(hint.text, hint.x, r2 + hint.dy, Paint(pd).apply { textSize = hint.size })
+            // after the mark while it fits there, else on its own line under the hold spell's name (feat/button-modes: not under
+            // the chips - their time says it)
+            if (md?.dt != true) {
+                val word = if (md?.hn != null) ButtonModes.timeWord(md, CastSettings.holdTime.ticks) else HoldCast.holdWord()
+                val hint = holdHint(Tr.t(HOLD_POINT.replace("%s", word)), pd, pl.measureText(holdWord), w)
+                if (chips.isEmpty() || hint.dy < HOLD_HINT_LINE) c.drawText(hint.text, hint.x, r2 + hint.dy, Paint(pd).apply { textSize = hint.size })
+            }
+            drawModeChips(c, m, chips, md, sl, fightTab)
             if (hr != null) c.drawText(TextUtils.ellipsize(Tr.t(hr.name), TextPaint(ps), x1 - x0 - 128f, TextUtils.TruncateAt.END).toString(), x0 + 112f, r2 + 80f, ps)
         }
         // the red line over the buttons: a note (a refusal, a fight), else a real problem of a base face
@@ -1902,12 +2044,16 @@ class PadTabPage(
         } else null
         val note = flash?.takeIf { SystemClock.uptimeMillis() < flashUntil } ?: if (m.combat && (!fixed || face)) COMBAT
             else if (sl?.taken == true) "The game keeps this key" else problem
-        note?.let {
-            val pw = UiKit.inkPaint(24f).apply { color = Color.rgb(150, 30, 20); textAlign = Paint.Align.CENTER }
-            c.drawText(TextUtils.ellipsize(Tr.t(it), TextPaint(pw), x1 - x0, TextUtils.TruncateAt.END).toString(), act.centerX(), above - 22f, pw)
+        // feat/button-modes: LT + RT's greyed Double tap says why (dim: not a problem), when nothing else is said
+        val ltrt = note == null && chips.isNotEmpty() && modeNoDouble(modeNow(sl, fightTab))
+        (note ?: if (ltrt) MODE_LTRT else null)?.let {
+            val pw = UiKit.inkPaint(24f).apply { color = if (note == null) Theme.parchmentInkDim else Color.rgb(150, 30, 20); textAlign = Paint.Align.CENTER }
+            // feat/button-modes: under the chips while they show (just over the buttons)
+            val ny = if (chips.isNotEmpty()) above - CHIP_NOTE_DY else above - 22f
+            c.drawText(TextUtils.ellipsize(Tr.t(it), TextPaint(pw), x1 - x0, TextUtils.TruncateAt.END).toString(), act.centerX(), ny, pw)
         }
         // the buttons: Y Hold spell / Change hold, X Move, A Change (the kit's red buttons, one size)
-        if (holdBtn) UiKit.button(c, holdRect(m, w, h), HOLD_BIND, glyph(6), when {
+        if (holdBtn) UiKit.button(c, holdRect(m, w, h), if (dtHere()) HOLD_BIND_DT else HOLD_BIND, glyph(6), when {
             m.combat -> UiKit.Button.DISABLED; isDown(DOWN_HOLD) -> UiKit.Button.DOWN; else -> UiKit.Button.UP })
         val moveOff = m.combat || sl?.storage == null || sl.kind == PadMapModel.Kind.BIND
         if (filled) UiKit.button(c, moveAt(w, h), "Move", glyph(5), when {
@@ -2136,17 +2282,23 @@ class PadTabPage(
 
     /** p58: what the chooser shows now - the tab on show, its rows, grid or list, the list's view and every row's box in it */
     private class Lay(val shown: String, val rows: List<Thing>, val grid: Boolean, val view: RectF, val boxes: List<ChooserGrid.Box>,
-                      val pin: Thing?)
+                      val pin: Thing?, val sections: Boolean = false)
     private fun chooserLay(m: PadMapModel.Map, book: SpellsModel.Book?, list: String, w: Float, h: Float): Lay {
         val box = chooserBox(w, h)
         val inner = RectF(box.left + 10f, box.top + 10f, box.right - 10f, box.bottom - 10f)      // UiKit.menu's inside
-        val shown = (if (list == "dstool") "extra" else list).let { if (wholeList(it) && onlySpells(m)) "spells" else it }
+        val shown = mergedList(if (list == "dstool") "extra" else list).let { if (wholeList(it) && onlySpells(m)) "spells" else it }
         val rows = rowsOf(list, book, m)
-        val grid = shown in ChooserTabs.GRID_TABS
+        val sections = shown == "general" && merged()                       // p70: General's folding sections, each an icon grid
+        val grid = !sections && shown in ChooserTabs.GRID_TABS
         val pin = pinned(m)
         val view = RectF(inner.left, listTop(box), inner.right, listBottom(box, pin != null))
-        val boxes = if (grid) ChooserGrid.grid(rows.size, view.width()) else ChooserGrid.list(rows.map { it is Thing.Cat }, view.width())
-        return Lay(shown, rows, grid, view, boxes, pin)
+        val heads = rows.map { it is Thing.Cat }
+        val boxes = when {
+            sections -> ChooserGrid.sections(heads, view.width())
+            grid -> ChooserGrid.grid(rows.size, view.width())
+            else -> ChooserGrid.list(heads, view.width())
+        }
+        return Lay(shown, rows, grid, view, boxes, pin, sections)
     }
 
     private fun drawChooser(c: Canvas, m: PadMapModel.Map, book: SpellsModel.Book?, s: Int, list: String, w: Float, h: Float) {
@@ -2209,7 +2361,7 @@ class PadTabPage(
             if (rr.bottom < view.top || rr.top > view.bottom) continue
             val on = sel != null && idOf(t) == sel
             when {
-                lay.grid -> { drawTile(c, rr, t, dim); if (on) curBox = rr }
+                lay.grid || (lay.sections && t !is Thing.Cat) -> { drawTile(c, rr, t, dim); if (on) curBox = rr }
                 t is Thing.Cat -> drawCat(c, rr, t, on)
                 else -> {
                     val made = t is Thing.Command && t.c.made
@@ -2438,6 +2590,15 @@ class PadTabPage(
         val m = map ?: return emptyList()
         return rowsOf(list, book, m).map { idOf(it) }
     }
+    /** p70 (tests): where the chooser's row [id] stands on the page [w] x [h] now (its box in the list's view, scrolled); null = not shown */
+    fun chooserRowRect(book: SpellsModel.Book?, id: String, w: Float, h: Float): RectF? {
+        val list = chooserList() ?: return null
+        val m = map ?: return null
+        val lay = chooserLay(m, book, list, w, h)
+        val i = lay.rows.indexOfFirst { idOf(it) == id }.takeIf { it >= 0 } ?: return null
+        val b = lay.boxes[i]
+        return RectF(lay.view.left + b.left, lay.view.top + b.top - scroll, lay.view.left + b.right, lay.view.top + b.bottom - scroll)
+    }
 
     private fun pressedAt(x: Float, y: Float, w: Float, h: Float, m: PadMapModel.Map?): Int {
         if (m == null) return DOWN_NONE
@@ -2467,6 +2628,7 @@ class PadTabPage(
                 return DOWN_NONE
             }
             if (map?.let { holdButtonShown(it) } == true && holdRect(map!!, w, h).contains(x, y)) return if (map?.combat == true) DOWN_NONE else DOWN_HOLD   // m190
+            modeChips(m, w, h).firstOrNull { it.second.contains(x, y) }?.let { return it.first }          // feat/button-modes
             if (actRect(w, h).contains(x, y)) return if (carrying) DOWN_PLACE else if (changeHere()) DOWN_CHANGE else DOWN_NONE
             if (moveAt(w, h).contains(x, y)) return if (carrying) DOWN_CANCEL else DOWN_MOVE
         }
@@ -2539,10 +2701,15 @@ class PadTabPage(
             if (m.combat) say(COMBAT) else tap(PadMapModel.holdCells())
             return
         }
+        // feat/button-modes: a chip steps its setting (Book b101's fourth-page code 37 and the value; no game action)
+        if (was in DOWN_MODE_MAIN..DOWN_MODE_TIME) {
+            if (modeChips(m, w, h).any { it.first == was && it.second.contains(x, y) }) modeTap(was, m)
+            return
+        }
         // Move: pick it up (a pick; the addon carries the chosen button)
         if (view == "radial" && was == DOWN_MOVE && radId(pos) == 0) return                     // p16: an empty slice has no Move
         if (view == "radial" && was == DOWN_CHANGE && actRect(w, h).contains(x, y)) {
-            if (m.combat) say(COMBAT) else { tLock = null; tChooser = "spells"; scroll = 0f }
+            if (m.combat) say(COMBAT) else fingerChooser(null)
             return
         }
         if (was == DOWN_MOVE && moveAt(w, h).contains(x, y) && slotOf(m, shown(), pos).let { it?.kind == PadMapModel.Kind.BIND || it?.stick != null }) {
@@ -2560,11 +2727,11 @@ class PadTabPage(
                 sl == null -> {}
                 sl.kind == PadMapModel.Kind.FIXED && !(view == "combat" && PadMapModel.isFace(sl)) -> {}
                 m.combat -> say(COMBAT)
-                stickHere() -> { tLock = shown(); tChooser = "spells"; scroll = 0f }            // p52: the eight's chooser
+                stickHere() -> fingerChooser(shown())                                         // p52: the eight's chooser
                 sl.kind != PadMapModel.Kind.FIXED && sl.storage == null -> {}
                 view == "combat" && m.paused && !PadMapModel.isFace(sl) -> say(PAUSED_LINE)          // m40
                 // b-bind-hold-triggers: the set on show NOW (a trigger held) is the one it goes on, released or not
-                else -> { tLock = shown(); tChooser = "spells"; scroll = 0f }
+                else -> fingerChooser(shown())                                                // p69: the add-on's too
             }
         }
     }
@@ -2668,7 +2835,7 @@ class PadTabPage(
     /** a row chosen by touch: its box first (SPEC 6), or straight on */
     private fun choose(t: Thing, m: PadMapModel.Map) {
         if (t is Thing.Header) return                                       // p12: a heading is no choice
-        if (t is Thing.Cat) { toggleCat(t.key); return }                    // p58: a category opens / folds (no game action)
+        if (t is Thing.Cat) { if (merged() && t.key in ChooserTabs.GCATS) toggleGen(t.key) else toggleCat(t.key); return }   // p58 / p70: a header folds (no game action)
         if (t is Thing.Binding) bindWhy(m)?.let { say(it); return }          // m34: where the router cannot reach, said
         if (m.combat) { say(COMBAT); return }
         val k = boxFor(t, m, false)
@@ -2860,6 +3027,9 @@ class PadTabPage(
         private val HOLD_MARK = Color.rgb(150, 110, 40)
         /** the user, 2026-11-24: "Use the word bind instead of change" - one word for the button, set or not */
         const val HOLD_BIND = "Bind hold"
+        /** feat/button-modes: Y's button and the hold chooser's Clear on a Double tap place */
+        const val HOLD_BIND_DT = "Bind double tap"
+        const val UNHOLD_DT = "Clear double tap spell"
         /** m194 / round 1533: the Hold row's hint - the fire point, and that the hold spell casts there (the ring full, still held) */
         const val HOLD_POINT = "%s, casts when full"
         /** the Hold row's hint at its smallest before it is cut (the pane's dim 24 px is its size) */
@@ -2896,6 +3066,19 @@ class PadTabPage(
         }
         /** m190: the Hold spell button (touch: Book b80's page-3 code 28 opens the add-on's hold chooser) */
         private const val DOWN_HOLD = 970
+        /** feat/button-modes: the three chips (press ids), their row under the Hold row, their size */
+        private const val DOWN_MODE_MAIN = 971
+        private const val DOWN_MODE_SECOND = 972
+        private const val DOWN_MODE_TIME = 973
+        private const val CHIP_DY = 92f
+        private const val CHIP_SHIFT = 40f
+        private const val CHIP_NOTE_DY = 4f
+        private const val CHIP_H = 34f
+        private const val CHIP_ROOM = 20f
+        /** the greyed Double tap's note on LT + RT */
+        const val MODE_LTRT = "No double tap on ZL + ZR"
+        private const val CHIP_TIME_W = 110f
+        private const val CHIP_TEXT = 22f
     }
 }
 

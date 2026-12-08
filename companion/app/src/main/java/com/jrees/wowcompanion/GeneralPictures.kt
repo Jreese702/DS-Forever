@@ -27,6 +27,8 @@ import android.graphics.Shader
  *  - Swap screens: the Thor's two screens, the game (a crop of one of the game's own loading pictures, the kit's scene art) and our Home;
  *    On = they trade places
  *  - Voice typing: the microphone; This device = the Thor under it, Online = a cloud, Off = the microphone struck through
+ *  - Typing (feat/text-input): a box of words with its caret, the suggestion strip's three chips over a row of keys (Suggestions Off:
+ *    no chips), "teh" -> "the" (Autocorrect Off: no arrow)
  * Every picture has a drawing without the kit (the kit's pieces are only the scene crop, the red cloth and the ring). Sample data only.
  */
 object GeneralPictures {
@@ -36,7 +38,8 @@ object GeneralPictures {
     const val WIDE_W = 460f
 
     /** the choices a picture shows */
-    data class Look(val swap: Boolean = false, val voice: Voice.Mode = Voice.Mode.DEVICE)
+    data class Look(val swap: Boolean = false, val voice: Voice.Mode = Voice.Mode.DEVICE, val suggestions: Boolean = true,
+                    val autocorrect: Boolean = true)
 
     private val pF = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pS = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -45,7 +48,7 @@ object GeneralPictures {
 
     /** [id]'s picture into [r] (its own rounded clip; the canvas left as it was); false = no picture of its own */
     fun draw(c: Canvas, ctx: Context?, id: String, r: RectF, look: Look): Boolean {
-        val uw = when (id) { GeneralTiles.THEME -> WIDE_W; GeneralTiles.SWAP, GeneralTiles.VOICE -> W; else -> return false }
+        val uw = when (id) { GeneralTiles.THEME -> WIDE_W; GeneralTiles.SWAP, GeneralTiles.VOICE, GeneralTiles.TYPING -> W; else -> return false }
         val save = c.save()
         val k = minOf(r.width() / uw, r.height() / H)
         val rad = 8f * k
@@ -70,6 +73,7 @@ object GeneralPictures {
                 GeneralTiles.THEME -> theme(c)
                 GeneralTiles.SWAP -> swap(c, ctx, look.swap)
                 GeneralTiles.VOICE -> voice(c, look.voice)
+                GeneralTiles.TYPING -> typing(c, look.suggestions, look.autocorrect)
             }
         }
         c.restoreToCount(save)
@@ -390,6 +394,53 @@ object GeneralPictures {
                 pS.color = WORLD; pS.strokeWidth = 2f
                 c.drawLine(91f, 68f, 131f, 10f, pS)
             }
+        }
+    }
+
+    /**
+     * TYPING: the box (a word, the caret), "teh" struck and "the" after an arrow while autocorrect is on; the strip's three chips (the
+     * middle one lit) over a row of keys while suggestions are on. Both off: the box and the keys, dimmed by the tile.
+     */
+    private fun typing(c: Canvas, sugg: Boolean, auto: Boolean) {
+        val gold = Theme.gold
+        val dim = Theme.textDim
+        // the box
+        val box = RectF(28f, 8f, 188f, 36f)
+        pF.color = (Theme.text and 0xFFFFFF) or (0x18 shl 24); c.drawRoundRect(box, 5f, 5f, pF)
+        pS.color = if (sugg || auto) gold else dim; pS.strokeWidth = 2f; c.drawRoundRect(box, 5f, 5f, pS)
+        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 17f; color = Theme.text }
+        val by = box.centerY() + 6f
+        var x = box.left + 10f
+        if (auto) {
+            tp.color = dim; c.drawText("teh", x, by, tp)
+            val tw = tp.measureText("teh")
+            pS.color = dim; pS.strokeWidth = 1.6f; c.drawLine(x - 1f, by - 5f, x + tw + 1f, by - 5f, pS)
+            x += tw + 8f
+            pS.color = gold; pS.strokeWidth = 2f
+            c.drawLine(x, by - 5f, x + 14f, by - 5f, pS); c.drawLine(x + 9f, by - 9f, x + 14f, by - 5f, pS); c.drawLine(x + 9f, by - 1f, x + 14f, by - 5f, pS)
+            x += 22f
+            tp.color = Theme.text; c.drawText("the", x, by, tp)
+            x += tp.measureText("the") + 3f
+        } else {
+            tp.color = Theme.text; c.drawText("the", x, by, tp)
+            x += tp.measureText("the") + 3f
+        }
+        pF.color = gold; c.drawRect(x, box.top + 6f, x + 2.5f, box.bottom - 6f, pF)
+        // the strip
+        if (sugg) {
+            for (i in 0..2) {
+                val cr = RectF(28f + i * 54f, 44f, 28f + i * 54f + 50f, 62f)
+                pF.color = if (i == 1) (gold and 0xFFFFFF) or (0x50 shl 24) else (Theme.text and 0xFFFFFF) or (0x20 shl 24)
+                c.drawRoundRect(cr, 4f, 4f, pF)
+                stroke(c, cr.left + 9f, cr.centerY(), cr.width() - 18f, 3.2f, if (i == 1) gold else Theme.text)
+            }
+        }
+        // the keys
+        for (row in 0..1) for (i in 0..7) {
+            val kx = 28f + i * 20.5f + (if (row == 1) 8f else 0f)
+            if (row == 1 && i == 7) continue
+            val kr = RectF(kx, 70f + row * 18f, kx + 17f, 70f + row * 18f + 15f)
+            pF.color = (Theme.text and 0xFFFFFF) or (0x30 shl 24); c.drawRoundRect(kr, 3f, 3f, pF)
         }
     }
 

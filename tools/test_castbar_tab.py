@@ -134,8 +134,8 @@ def clean(L, name):
           (L.eval('SPY[1]'), L.eval('VIOL[1]'), L.eval('SNIPERR[1]'), list(L.eval('ERRS').values())[:2]))
 
 
-check('local CV = "p67"' in SRC["padtabctl"] and 'local BV = "b101"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172
-      and 'local CBV = "cb19"' in BLOCK, "the versions: PadTabCtl p55, Book b70, PadMap m172+, ActionBar cb14")
+check('local CV = "p70"' in SRC["padtabctl"] and 'local BV = "b103"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172
+      and 'local CBV = "cb20"' in BLOCK, "the versions: PadTabCtl p55, Book b70, PadMap m172+, ActionBar cb14")
 code = "\n".join(l.split("--", 1)[0] for l in BLOCK.splitlines())
 check(not re.search(r'(?<![\w.:])SetBinding\s*\(', code) and 'SaveBindings' not in code and 'CreateMacro' not in code
       and 'EditMacro' not in code and 'PlaceAction' not in code and 'SetCVar' not in code and 'PickupAction' not in code,
@@ -181,7 +181,7 @@ for i in range(6):
     seen.append((ctl(W).get('chooser') or {}).get('list'))
     if i < 5:
         W.execute('pp("PADDRIGHT")')
-check(seen == ["spells", "general", "professions", "mounts", "extra", "macros"], "all six tabs (p57: DS is Extra's category; p67: Mounts its own tab, Macros the 6th)", seen)
+check(list(dict.fromkeys(seen)) == ["spells", "general", "extra", "macros"], "all four tabs (p57: DS is Extra's category; p70: General holds Professions and Mounts)", seen)
 W.execute('pp("PADDLEFT"); pp("PADDDOWN")')                  # Extra
 NAV.open_all()
 ids = NAV.rows()
@@ -238,7 +238,7 @@ if bi is not None:
     W.eval('WowCompanion.padTabCtl.touchExtra(%d)' % (bi % 40))
     check(store(W).get(8) is None and ctl(W).get('note') == 'cb-bind', "a game binding by touch is refused (cb-bind)", ctl(W).get('note'))
 e, d = bar(W)
-check(d.get('v') == 'cb19' and d.get('any') == 1, "the document: cb9, any = 1", d.get('v'))
+check(d.get('v') == 'cb20' and d.get('any') == 1, "the document: cb9, any = 1", d.get('v'))
 check(e[1].get('id') == 403 and 'k' not in e[1] and e[1].get('c') == 0, "slot 1: a spell as before (no k)", e[1])
 check(e[3].get('k') == 'command' and e[3].get('key') == 'TARGETNEARESTENEMY' and e[3].get('n') and e[3].get('i') == 132212 and e[3].get('c') == 2,
       "slot 3: kind command, key, name, icon, its cell", e[3])

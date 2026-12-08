@@ -324,6 +324,8 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     private var quickBase = ""
     /** where the caret stands in the field's text (after the header and what is written) */
     private var caretAt = 0
+    /** feat/text-input: the index in what is written of the field's first shown letter (a long message shows its end after "…") */
+    private var shownFrom = 0
     private var fieldKey = ""
 
     private var touchX = 0f
@@ -410,6 +412,20 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         input.isCursorVisible = false
         // a finger on the field is A on it (rooms the same on every route): the input the Settings name; with quick chat up, the keyboard
         input.setOnClickListener { if (board != Board.KEYS) { pad.focus = Focus.Field; press("PAD1") } }
+        // feat/text-input (the user 2026-12-07: "when searching or typing in general I cant touch to move/place the cursor in the text"):
+        // with the keyboard up, a finger on the field places the caret there (and follows a drag)
+        input.setOnTouchListener { _, e ->
+            if (board != Board.KEYS) return@setOnTouchListener false
+            val off = input.getOffsetForPosition(e.x, e.y)
+            if (off >= 0) {
+                val h = headerNow().length
+                val at = if (off <= h) 0 else if (shownFrom > 0) shownFrom + (off - h - 1).coerceAtLeast(0) else off - h
+                keyboard.placeCaret(at.coerceIn(0, typed.length))
+                pad.focus = Focus.Field
+                restartBlink(); showTyped(); invalidate()
+            }
+            true
+        }
         // the field only SHOWS (showTyped): what is written is cleaned by the stream, and the header (a whisper's name, "…") is not
         // chat text, so no filter stands between them and the field
         input.background = UiKit.background { cv, r -> UiKit.inputBox(cv, r) }
@@ -434,6 +450,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         boardBox.addView(quick, lp(MATCH, MATCH))
         keyboard.text = { typed }
         keyboard.accents = true            // issue 606: a held letter offers its accents (ChatStream carries them as UTF-8)
+        keyboard.words = { voiceNames() }  // feat/text-input: the names in this chat, offered on the strip and never corrected
         keyboard.onText = { t -> setTyped(t); restartBlink(); invalidate() }
         keyboard.onSend = { doSend() }
         keyboard.onClose = { setBoard(Board.NONE); pad.focus = Focus.Field; afterAct() }      // B: the input goes, the log again
@@ -1010,6 +1027,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         val header = headerNow()
         val colour = kindNow()?.colour ?: colour("say")
         var body = typed
+        var from = 0                                      // the index in what is written of the body's first letter (after "…")
         if (room > 0 && typed.isNotEmpty()) {
             val p = android.text.TextPaint(input.paint)
             fun fits(s: String) = android.text.StaticLayout.Builder.obtain(header + s, 0, header.length + s.length, p, room).build().lineCount <= lines
@@ -1017,11 +1035,16 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
                 var lo = 0; var hi = typed.length          // the longest end that fits behind "…"
                 while (lo < hi) { val mid = (lo + hi + 1) / 2; if (fits("\u2026" + typed.takeLast(mid))) lo = mid else hi = mid - 1 }
                 body = "\u2026" + typed.takeLast(lo)
+                from = typed.length - lo
             }
         }
+        shownFrom = from
         val hintWords = if (body.isEmpty()) Tr.t(hint()) else ""
         val key = "$header|$body|$hintWords|$colour|$lines"
-        caretAt = header.length + body.length
+        // feat/text-input: the caret where the keyboard's caret is (a finger on the bar places it), not always after the words
+        keyboard.caret.sync(typed)
+        val c = keyboard.caret.at.coerceIn(0, typed.length)
+        caretAt = if (body.isEmpty()) header.length else header.length + (if (from > 0) 1 + (c - from).coerceAtLeast(0) else c)
         if (key != fieldKey) {
             fieldKey = key
             val sb = SpannableStringBuilder()

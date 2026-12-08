@@ -143,7 +143,7 @@ class CastBarTabShotsTest {
         r.tap(change.first, change.second)
         assertTrue("Choose on an empty slot opens the chooser", r.v.page().chooserOpen())
         assertEquals("spells", r.v.page().chooserTab())
-        assertEquals(ChooserTabs.ALL_TABS, ChooserTabs.keys(false))
+        assertEquals(ChooserTabs.MERGED_TABS, ChooserTabs.keys(false))      // p70: four tabs
         val r2 = rig()                                                  // the controller's chooser on Extra
         // p58: Extra's categories all open (the add-on's `xo`)
         r2.v.onPadTabCtl(ctl(8, ""","chooser":{"list":"extra","row":1,"id":"TARGETNEARESTENEMY"},"xo":"cmd,ds,bind,mount,item""""))

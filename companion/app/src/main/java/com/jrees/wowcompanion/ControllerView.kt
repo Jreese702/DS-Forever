@@ -714,13 +714,19 @@ class ControllerView(
         UiKit.button(c, cleanNoRect(w, r), "Cancel", glyph(7), if (downClean == 3) UiKit.Button.DOWN else UiKit.Button.UP)
     }
 
+    private var wasShown = false
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
         page.setActive(isShown)
+        // feat/button-modes: the LT / RT probe's start as the room closes (a test build only, once a run: LtRtProbe)
+        if (wasShown && !isShown) LtRtProbe.onRoomClosed()?.let { onPadCells(it) }
+        wasShown = isShown
     }
 
     override fun onDetachedFromWindow() {
         page.setActive(false)
+        if (wasShown) LtRtProbe.onRoomClosed()?.let { onPadCells(it) }
+        wasShown = false
         super.onDetachedFromWindow()
     }
 

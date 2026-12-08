@@ -28,7 +28,7 @@ interface BandPart {
 /**
  * SETTINGS > GENERAL AS PICTURE TILES (the user, 2026-11-17: "I REALLY REALLY love what you did with the top screen settings menu with
  * the pictures and want to do something similar to the other menus ... an ultra code 'beautification' task"; the beautify design,
- * section 2): the Look group is ONE tile row - Theme (wide; A opens the theme maker), Swap screens, Voice typing - and Language as a
+ * section 2): the Look group is ONE tile row - Theme (wide; A opens the theme maker), Swap screens, Voice typing, Typing (feat/text-input) - and Language as a
  * compact row; Account and Help are compact rows (88 px, the label and ONE control, no sub-caption: the terse-text rule).
  *
  * The model and the geometry, pure (no android.graphics), so the off-device tests measure them. The tiles are Top screen's: the same
@@ -43,6 +43,11 @@ object GeneralTiles {
     /** #477: the Voice typing band's second line, the Voice language stepper (previous / next in [VoiceLanguage.ORDER]) */
     const val VOICE_LANG = "voicelang"
     val VOICE_LANG_STEPS = listOf("<", ">")
+    /** feat/text-input: the Voice typing band's typing lines, the suggestion strip and Autocorrect (On / Off each) */
+    /** feat/text-input (the user's pick 2026-12-07: the typing options get "their own Typing tile", out of Voice typing) */
+    const val TYPING = "typing"
+    const val SUGGEST = "suggest"
+    const val AUTOCORRECT = "autocorrect"
     /** #477: the band's status while the Voice language needs the multilingual model and only English is on disk */
     const val NEEDS_MULTI = "Download Other languages in Add-ons"
 
@@ -50,10 +55,19 @@ object GeneralTiles {
     data class Slot(val id: String, val wide: Boolean = false)
 
     /** the Look row's tiles: Swap screens only with a second screen (a slot that does not apply is not drawn) */
-    fun slots(swapOffered: Boolean): List<Slot> = listOfNotNull(Slot(THEME, wide = true), if (swapOffered) Slot(SWAP) else null, Slot(VOICE))
+    fun slots(swapOffered: Boolean): List<Slot> =
+        listOfNotNull(Slot(THEME, wide = true), if (swapOffered) Slot(SWAP) else null, Slot(VOICE), Slot(TYPING))
 
     /** a tile's name (display words; Tr.t by the drawer) */
-    val NAMES = mapOf(THEME to "Theme", SWAP to "Swap screens", VOICE to "Voice typing")
+    val NAMES = mapOf(THEME to "Theme", SWAP to "Swap screens", VOICE to "Voice typing", TYPING to "Typing")
+
+    /** the Typing tile's value word: both on = On, both off = Off, else the one that is on */
+    fun typingWord(suggestions: Boolean, autocorrect: Boolean): String = when {
+        suggestions && autocorrect -> "On"
+        suggestions -> "Suggestions only"
+        autocorrect -> "Autocorrect only"
+        else -> "Off"
+    }
 
     /** the compact rows, in their groups' order */
     enum class Row(val label: String) {
@@ -314,6 +328,11 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
             // #477: the Voice language (Same as the app, Auto-detect, Whisper's languages): a stepper, while voice typing is on
             if (Settings.voiceTyping != Voice.Mode.OFF) BandLine(GeneralTiles.VOICE_LANG, "Voice language", GeneralTiles.VOICE_LANG_STEPS, -1,
                 value = VoiceLanguage.label(Settings.voiceLanguage, Tr.lang()), stepper = true) else null)
+        // feat/text-input (the user 2026-12-07: "auto correct and suggestions as typing options"; their own tile, the user's pick):
+        // our keyboard's suggestion strip and autocorrect
+        GeneralTiles.TYPING -> listOf(
+            BandLine(GeneralTiles.SUGGEST, "Suggestions", listOf("On", "Off"), if (Settings.typingSuggestions) 0 else 1),
+            BandLine(GeneralTiles.AUTOCORRECT, "Autocorrect", listOf("On", "Off"), if (Settings.autocorrect) 0 else 1))
         else -> emptyList()
     }
 
@@ -511,6 +530,14 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
             line.key == "voice" -> {
                 Settings.voiceTyping = Voice.Mode.values()[k]
                 DiagLog.event("voice", "Voice typing set ${Settings.voiceTyping.key}")
+            }
+            line.key == GeneralTiles.SUGGEST -> {
+                Settings.typingSuggestions = k == 0
+                DiagLog.event("app", "Suggestions set ${if (k == 0) "on" else "off"}")
+            }
+            line.key == GeneralTiles.AUTOCORRECT -> {
+                Settings.autocorrect = k == 0
+                DiagLog.event("app", "Autocorrect set ${if (k == 0) "on" else "off"}")
             }
             line.key == GeneralTiles.VOICE_LANG -> {
                 Settings.voiceLanguage = VoiceLanguage.step(Settings.voiceLanguage, if (k == 0) -1 else 1)
@@ -724,17 +751,20 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
     }
 
     /** what the picture shows: the choice now */
-    private fun look(id: String): GeneralPictures.Look = GeneralPictures.Look(swap = Settings.swapScreens, voice = Settings.voiceTyping)
+    private fun look(id: String): GeneralPictures.Look = GeneralPictures.Look(swap = Settings.swapScreens, voice = Settings.voiceTyping,
+        suggestions = Settings.typingSuggestions, autocorrect = Settings.autocorrect)
 
     private fun valueOf(id: String): String = when (id) {
         GeneralTiles.THEME -> Theme.cur.name
         GeneralTiles.SWAP -> if (Settings.swapScreens) "On" else "Off"
         GeneralTiles.VOICE -> Settings.voiceTyping.label
+        GeneralTiles.TYPING -> GeneralTiles.typingWord(Settings.typingSuggestions, Settings.autocorrect)
         else -> ""
     }
 
     /** Off is dimmed (Voice typing Off); Swap screens Off is the Thor's own arrangement, not "off": never dimmed */
-    private fun dimmed(id: String): Boolean = id == GeneralTiles.VOICE && Settings.voiceTyping == Voice.Mode.OFF
+    private fun dimmed(id: String): Boolean = (id == GeneralTiles.VOICE && Settings.voiceTyping == Voice.Mode.OFF) ||
+        (id == GeneralTiles.TYPING && !Settings.typingSuggestions && !Settings.autocorrect)
 
     /** the choice's sign on the well's corner: Swap screens On = the two screens; the rest none */
     private fun badge(id: String): GameUiTiles.Badge? = if (id == GeneralTiles.SWAP && Settings.swapScreens) GameUiTiles.Badge.DYNAMIC else null

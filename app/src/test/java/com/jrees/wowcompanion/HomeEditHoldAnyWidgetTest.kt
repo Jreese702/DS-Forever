@@ -273,7 +273,9 @@ class HomeEditHoldAnyWidgetTest {
         b.getValue("QUESTS").let { tap(p, it.centerX(), it.centerY()) }
         assertFalse(p.home.editing)
         assertNotEquals("the card's tap cycled its look", rec0, HomeSettings.layout)
-        // the + slot: the chooser on that slot
+        // an empty slot (cb21: blank): the first tap shows its +, the second opens the chooser on that slot
+        slotAt(p, 2).let { (x, y) -> tap(p, x, y) }
+        assertEquals("the first tap only shows the +", emptyList<Int>(), p.adds)
         slotAt(p, 2).let { (x, y) -> tap(p, x, y) }
         assertEquals(listOf(2), p.adds)
         // the Buffs module: its list opens

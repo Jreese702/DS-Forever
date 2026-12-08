@@ -115,7 +115,7 @@ what ships.
 Settings > Add-ons downloads these from their own publishers' releases only when the player installs them
 (Polestar: the quest-guide prompt), each checked for its pinned size and SHA-256 before it goes in. None is
 inside the APK or redistributed by DS Forever; each package's own licence and notice files go into the game's
-AddOns with it. Pins as of 2026-12-06 (sizes and digests are GitHub's own, read from the GitHub API; the
+AddOns with it. Pins as of 2026-12-07 (sizes and digests are GitHub's own, read from the GitHub API; the
 Polestar, Spoken and Manners pins were brought up to date by PR 628 by divinesitcom):
 
 | Add-on | Version (tag) | Asset | Bytes | SHA-256 | Source | Licence |
@@ -126,7 +126,7 @@ Polestar, Spoken and Manners pins were brought up to date by PR 628 by divinesit
 | Spoken Places (was Zones) | places-audio/v2.1.0 | SpokenPlacesAudio-2.1.0.zip | 456,216,109 | dc61d74619f40d7f91fa2ab8e547046a43dadac82d6095e07dd82ea335196e4b | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
 | Spoken Readables (was Books) | readables-audio/v2.3.0 | SpokenReadablesAudio-2.3.0.zip | 475,448,118 | 7ef8d681a54b8b36c3096763795d45ec85f086df1135a70668f9fe7695bebbfa | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
 | Spoken Bosses (new, opt-in) | bosses-audio/v1.0.0 | SpokenBossesAudio-1.0.0.zip | 157,070,901 | 9d023d923bbf7894d0f92fec025ff99bbfb64cba42b86d1659874f422e1e71d6 | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
-| Manners (was v1.15.14) | v1.15.21 | Manners-v1.15.21.zip | 20,652,512 | 73cf2167f0955d43a7fb6ac8387487fb1d38b086f3d53e310b3aeeb4a6d92f9e | github.com/fpsacha/Manners releases (was CurseForge's CDN) | MIT (Sacha); bundled Ace3, LibStub, LibDataBroker, LibDBIcon, LibRangeCheck, LibSharedMedia (LGPL-2.1), and since 1.15.19 four fonts (Cinzel, Alegreya, MedievalSharp, IM Fell English; SIL OFL 1.1, each licence beside it in its Fonts folder), listed in its THIRD-PARTY-NOTICES.md |
+| Manners (was v1.15.21) | v1.15.23 | Manners-v1.15.23.zip | 20,660,323 | e8da01678a9ee36cb669ecec90af3e2c2facaefdf537a99a803f40f683190887 | github.com/fpsacha/Manners releases (was CurseForge's CDN) | MIT (Sacha); bundled Ace3, LibStub, LibDataBroker, LibDBIcon, LibRangeCheck, LibSharedMedia (LGPL-2.1), and since 1.15.19 four fonts (Cinzel, Alegreya, MedievalSharp, IM Fell English; SIL OFL 1.1, each licence beside it in its Fonts folder), listed in its THIRD-PARTY-NOTICES.md |
 | Forever Loot Sparkles (optional, off; was v2.1.0) | v2.2.0 | ForeverLootSparkles-v2.2.0-forever.zip | 28,288 | b546e46b0bc1c70c6bfd506678f1ac7e82fe1be8814e0aeba9d06d7fac437aec | github.com/svengabr/ForeverLootSparkles releases | GPL-3.0-or-later (Sven, "conoar" on CurseForge; LICENSE is the GPL-3.0 text) |
 | Forever Smart Graphics (TEST BUILDS ONLY; was v1.1.0-beta.3) | v1.1.0 | ForeverSmartGraphics-v1.1.0.zip | 220,654 | c92a8a374c94d78d7aec61e018351fe27a5bfc626b2bb37bbd55984c1a8d7d7e | github.com/racha/forever-smart-graphics releases | MIT (HouseLegend) |
 | QuestTrail (unchanged) | 3.2.1 | QuestTrail-3.2.1.zip | 7,656,314 | 3e1c72b7a159d2d895d8bee46c059d49c02fe0d54e3098b4abe5342fd98ad8b2 | CurseForge file CDN, file 9234965 | MIT (Krom) |
@@ -173,6 +173,13 @@ Alegreya, MedievalSharp, IM Fell English), each with its licence file beside it,
 Forever Loot Sparkles 2.2.0 adds a French translation only (Locales.lua); it still sets only
 outlineModeShowLootEffectWhenDisabled, with no new CVar writes and nothing about targeting or the interact key; its
 LICENSE unchanged (GPL-3.0 text).
+
+Manners v1.15.23 (2026-12-07, test 1606; was v1.15.21): GitHub's size and digest, checked against one download of
+the release asset; the package compared file by file with 1.15.21. MIT as before; the same six folders and saved
+variables; MannersPrompt's macro and macrotext, MannersOptions, MannersAPI:ModuleWelcomeOpen / DismissModuleWelcome
+and profile.moduleWelcome1125 unchanged; no new CVar or binding writes. New: in a fight, Manners_Combat's cure
+button gains a small secure button for you and each party member who needs the cure (its own option, "A button for
+each person in my party"); three menu textures added.
 
 Newer releases (2026-11-29): the app reads GitHub's release metadata for the installed Polestar, Spoken,
 Manners, Forever Loot Sparkles and Forever Smart Graphics packages (at most every 6 hours, metadata only; plain releases only) and shows "A newer version is out" in Settings > Add-ons.

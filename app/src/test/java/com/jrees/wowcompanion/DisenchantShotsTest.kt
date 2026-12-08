@@ -117,7 +117,7 @@ class DisenchantShotsTest {
         return cast
     }
 
-    private fun shot(name: String, d: JSONObject, cast: CastView? = null, frames: Int = 4) {
+    private fun shot(name: String, d: JSONObject, cast: CastView? = null, frames: Int = 4): BagsView {
         val v = BagsView(app)
         if (cast != null) v.castBar = { c, r, now -> cast.drawCastInto(c, r, now) }
         v.update(JSONObject(d.toString()).put("ctl", JSONObject().put("on", false)), true)      // the baseline (no replayed requests)
@@ -133,9 +133,10 @@ class DisenchantShotsTest {
             Thread.sleep(150)
             ShadowLooper.idleMainLooper()
         }
-        val dir = out ?: return
+        val dir = out ?: return v
         dir.mkdirs()
         File(dir, name).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return v
     }
 
     // ---------------------------------------------------------------- the painter (always)
@@ -161,6 +162,163 @@ class DisenchantShotsTest {
         assertTrue("idle: predicted", idle.predictFrom(3000, now))
         assertTrue(idle.castShowing(now))
         assertFalse("an instant spell never predicts", castView(null).predictFrom(0, now))
+    }
+
+
+    // ---------------------------------------------------------------- bags-de2: HALF AND HALF (always; the pictures when DE_SHOTS_DIR is set)
+    // the user, 2026-12-06: "I want to make the disenchant window better, make it only take up the left half, and the loot pop up on the
+    // right. so that its not flashing through a ton of screens" ... "when hovering an item to dienchant the tooltip offset needs to move down
+    // a bit and to the right, its covering the other items too much"
+
+    /** OUR loot window (Bags.lua DE.lootDoc: bulk.lw) with Strange Dust x3 and a Lesser Magic Essence */
+    private fun lw(taking: Boolean = false) = JSONObject().put("own", true).put("items", arr(
+        JSONObject().put("s", 1).put("i", 132871).put("n", "Strange Dust").put("c", 3).put("q", 1),
+        JSONObject().put("s", 2).put("i", 132874).put("n", "Lesser Magic Essence").put("c", 1).put("q", 2))).also { if (taking) it.put("taking", true) }
+
+    // bags-de3 (the user, 2026-12-07: "I think I liked the disenchanting thing to be its old size, but I just want the loot to pop up over it
+    // instead of how it used to go back to the bags"): the grid's window over the whole room again, our loot the normal pop-up laid over it
+    @Test fun theGridIsFullSizeAndTheLootPopsUpOverIt() {
+        art(); Tr.init(app)
+        val v = shot("de3_full_rest.png", doc(1, JSONObject()))
+        val g = v.deGeom
+        assertTrue("the grid's window: the whole room again (${g.win})", g.win.left <= 1f && g.win.right >= W - 1f && g.win.top <= 1f)
+        assertTrue("no loot open: no loot window at all (${g.loot})", g.loot.isEmpty)
+        assertEquals("no loot yet: no cards", 0, g.cards)
+        assertEquals("10 to a row again: the 2nd row's first tile is the 11th item, under the 1st",
+            g.cur.left, shot("de3_full_row2.png", doc(11, JSONObject())).deGeom.cur.left, 1f)
+        // our loot comes: the grid stays as it is, the normal pop-up laid over it (never the Bags grid, never a half)
+        val v2 = shot("de3_full_loot.png", doc(1, JSONObject().put("loot", true).put("lw", lw())))
+        val g2 = v2.deGeom
+        assertEquals("with loot: the grid's window unchanged", g.win, g2.win)
+        assertTrue("with loot: the pop-up OVER the grid (${g2.loot} in ${g2.win})", g2.win.contains(g2.loot))
+        // the normal loot pop-up's size (InteractView.compactLoot): 600 wide, 150 + 94 a card + 86 tall, 30 from the top, centred
+        assertEquals("the normal pop-up's width", 600f, g2.loot.width(), 1f)
+        assertEquals("the normal pop-up's height for two cards", 150f + 2 * 94f + 86f, g2.loot.height(), 1f)
+        assertEquals("the normal pop-up's top", 30f, g2.loot.top, 1f)
+        assertEquals("centred over the grid", W / 2f, g2.loot.centerX(), 1f)
+        assertEquals("the loot's two cards", 2, g2.cards)
+        assertTrue("the loot is the focus: no item tooltip over it", g2.tip.isEmpty)
+        assertTrue("the grid still the room's under the pop-up (live: A / B in its foot)", g2.live)
+        assertEquals("A: Loot + the spell", "Loot + Disenchant", g2.aLabel)
+        // the grid shows round the pop-up (drawn, dimmed): the pixels left of the pop-up are not plain black
+        val pic = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        lay(v2, W, H); Canvas(pic).also { it.drawColor(Color.BLACK); v2.draw(it) }
+        val beside = (0 until (g2.loot.left - 20f).toInt() step 9).count { x -> pic.getPixel(x, (g2.cur.centerY()).toInt()) != Color.BLACK }
+        assertTrue("the grid under the pop-up still drawn beside it ($beside)", beside > 10)
+    }
+
+    // bags-de3 (the user, 2026-12-07: "the item when disenchanting should have the hold x to compare thing instead of showing all it does
+    // right now"): the short tooltip with "X Compare" under it; X held (bulk.xh) = the worn piece beside it; let go = short again
+    @Test fun theTooltipIsShortWithHoldXToCompare() {
+        art(); Tr.init(app)
+        val v = shot("de3_tip_short.png", doc(1, JSONObject()))
+        val g = v.deGeom
+        assertFalse("the short tooltip is drawn", g.tip.isEmpty)
+        assertTrue("gear: comparable (the X Compare plate under it)", g.comparable)
+        assertFalse("X not held: no compare", g.held)
+        assertTrue("X not held: no worn piece beside it", g.cmp.isEmpty)
+        val shortH = g.tip.height()
+        val v2 = shot("de3_tip_xheld.png", doc(1, JSONObject().put("xh", true)))
+        val g2 = v2.deGeom
+        assertTrue("X held: the compare shows", g2.held)
+        assertFalse("X held: the worn piece beside the tooltip (${g2.cmp})", g2.cmp.isEmpty)
+        assertFalse("... never over the tooltip (${g2.cmp} / ${g2.tip})", RectF.intersects(g2.cmp, g2.tip))
+        assertFalse("... never over the cursor's tile", RectF.intersects(g2.cmp, g2.cur))
+        assertTrue("... the same top as the tooltip", kotlin.math.abs(g2.cmp.top - g2.tip.top) < 2f)
+        assertTrue("X held: the plate gives way (the tooltip no taller than the short one with its plate)", g2.tip.height() <= shortH + 1f)
+        // the cursor on the right: the worn piece still inside the room
+        val g3 = shot("de3_tip_xheld_right.png", doc(10, JSONObject().put("xh", true))).deGeom
+        assertTrue("right-hand tile, X held: the compare inside the room (${g3.cmp})", !g3.cmp.isEmpty && g3.cmp.left >= 15f && g3.cmp.right <= W - 15f)
+        assertFalse(RectF.intersects(g3.cmp, g3.tip))
+        // xh with the loot open: no tooltip, no compare
+        val g4 = shot("de3_tip_xheld_loot.png", doc(1, JSONObject().put("xh", true).put("loot", true).put("lw", lw()))).deGeom
+        assertTrue("our loot shows: no tooltip and no compare", g4.tip.isEmpty && g4.cmp.isEmpty)
+    }
+
+    @Test fun aLootWindowOpenWhileAPressWaitsAndTheCast() {
+        art(); Tr.init(app)
+        // A pressed on our loot: the loot being taken, this press's disenchant next (nxt)
+        shot("de3_full_taking.png", doc(2, JSONObject().put("loot", true).put("nxt", true).put("lw", lw(taking = true))))
+        // the cast after it: Home's own bar in the grid's foot (left half), the loot panel empty again on the right with what came
+        val cv = castView(JSONObject().put("k", "c").put("s", G - 1.2).put("e", G + 1.8).put("nm", "Disenchant"))
+        val v = shot("de3_full_casting.png", doc(2, JSONObject().put("busy", true).put("stop", true)
+            .put("cast", JSONObject().put("b", 0).put("s", 3).put("id", 5002))
+            .put("got", JSONObject().put("n", 1).put("items", JSONArray()
+                .put(JSONObject().put("i", 132871).put("c", 3).put("q", 1)).put(JSONObject().put("i", 132874).put("c", 1).put("q", 2))))), cv, 3)
+        assertTrue("the grid's window: the whole room (${v.deGeom.win})", v.deGeom.win.right >= W - 1f)
+    }
+
+    @Test fun theTooltipStandsDownAndRightOfItsTile() {
+        art(); Tr.init(app)
+        for ((sel, name) in listOf(1 to "de3_tip_first.png", 3 to "de3_tip_third.png", 10 to "de3_tip_rowend.png", 11 to "de3_tip_row2.png")) {
+            val v = shot(name, doc(sel, JSONObject()))
+            val g = v.deGeom
+            assertFalse("the cursor's tooltip is drawn ($name)", g.tip.isEmpty)
+            val off = TipPlace.GAP + g.cur.width() * TipPlace.DX
+            val right = g.tip.left >= g.cur.right + off - 1f
+            val left = g.tip.right <= g.cur.left - off + 1f
+            assertTrue("$name: beside its tile by the offset (cur ${g.cur}, tip ${g.tip})", right || left)
+            assertTrue("$name: its top half a tile under the tile's top, or lifted only to fit (cur ${g.cur}, tip ${g.tip})",
+                // bags-de3: the full-size grid's room ends over its foot (A / B): a tall one is lifted to stand on it
+                g.tip.top >= g.cur.top + g.cur.height() * TipPlace.DY - 1f || g.tip.bottom >= H - 200f)
+            assertFalse("$name: never over its own tile", RectF.intersects(g.tip, g.cur))
+        }
+    }
+
+    @Test fun theGridOwnsTheCastBarSoTheRoomsBarDrawsNone() {
+        art(); Tr.init(app)
+        val v = shot("de3_owns_cast.png", doc(1, JSONObject()))
+        assertTrue("the Disenchant grid draws its own cast bar: the rooms' bar (the XP bar's place) gives none", v.drawsOwnCastBar())
+        val grid = doc(1, JSONObject())
+        grid.getJSONObject("ctl").put("mode", "grid").remove("bulk")
+        assertFalse("the Bags grid: the rooms' bar has the cast as ever", shot("de3_grid_nocast.png", grid).drawsOwnCastBar())
+    }
+
+    // the user's rulings, 2026-12-06: "A label: show "Loot + Disenchant" while loot is open" (es / fr too)
+    @Test fun theAButtonSaysLootPlusTheSpellWhileOurLootShows() {
+        art(); Tr.init(app); Tr.setChoice(app, "en")
+        assertEquals("no loot: A is the spell", "Disenchant", shot("de3_label_rest.png", doc(1, JSONObject())).deGeom.aLabel)
+        val v = shot("de3_label_loot.png", doc(1, JSONObject().put("loot", true).put("lw", lw())))
+        assertEquals("our loot shows: A takes it, then the spell", "Loot + Disenchant", v.deGeom.aLabel)
+        for ((l, want) in listOf("fr" to "Butin + Disenchant", "es" to "Botín + Disenchant")) {
+            val f = listOf(File("../companion/app/src/main/assets/companion/i18n/$l.json"), File("companion/app/src/main/assets/companion/i18n/$l.json")).first { it.canRead() }
+            Tr.load(l, f.readText())
+            assertEquals("$l: the words translated, the spell's own name kept", want, Tr.t("Loot + Disenchant", l))
+        }
+        Tr.setChoice(app, "fr")
+        try { shot("de3_label_loot_fr.png", doc(1, JSONObject().put("loot", true).put("lw", lw()))) } finally { Tr.setChoice(app, "auto") }
+    }
+
+    // the user's ruling, 2026-12-06: "Full bags: fix the flash now. The grid stays put behind the Make Space pop-up, with no swap to the
+    // normal Bags grid" (Bags.lua: the lootwait's off document carries resume + the grid's bulk)
+    @Test fun theFullBagsWaitKeepsTheGridBehindThePopUp() {
+        art(); Tr.init(app)
+        val d = doc(2, JSONObject().put("loot", true))
+        d.getJSONObject("ctl").put("on", false).put("resume", true).put("note", "left-lootwait").remove("tip")
+        val v = BagsView(app)
+        v.update(JSONObject(d.toString()).put("ctl", JSONObject().put("on", false)), true)
+        v.update(d, true)
+        v.lootOver = true                                   // Interact's Make Space pop-up is over the room
+        val b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        for (pass in 0 until 3) {
+            lay(v, W, H); val c = Canvas(b); c.drawColor(Theme.ink); v.draw(c)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(400)); ShadowLooper.idleMainLooper()
+        }
+        out?.let { dir -> dir.mkdirs(); File(dir, "de3_fullbags_wait.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        val g = v.deGeom
+        assertTrue("the grid's window stays drawn, full size (${g.win})", g.win.width() >= W - 1f)
+        assertFalse("inert behind the pop-up: no finger's press of its own", g.live)
+        assertTrue("no tooltip behind the pop-up", g.tip.isEmpty)
+        assertFalse("waiting: the rooms' bar is not ours to silence", v.drawsOwnCastBar())
+        // the take-back: the grid live again in the same place
+        v.lootOver = false
+        val back = JSONObject(d.toString()); back.getJSONObject("ctl").put("on", true).put("mode", "bulk").remove("resume")
+        v.update(back, true); lay(v, W, H); v.draw(Canvas(b))
+        assertTrue("taken back: live again", v.deGeom.live)
+        // no resume: the plain off document draws no grid (the Bags room's own)
+        val off = JSONObject(d.toString()); off.getJSONObject("ctl").remove("resume")
+        v.update(off, true); lay(v, W, H); v.draw(Canvas(b))
+        assertTrue("off without the wait: no grid", v.deGeom.win.isEmpty)
     }
 
     // ---------------------------------------------------------------- the pictures

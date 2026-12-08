@@ -55,8 +55,8 @@ def part_a():
     print("\n-- A the channel (Book b99 / PadMap m224)")
     pm_src = src("WowCompanionSpells", "PadMap.lua")
     bk_src = src("WowCompanionSpells", "Book.lua")
-    chk("A0. PadMap m224, Book b99 and their notes", 'local PV = "m226"' in pm_src and "m224 THE APP DRAWS THE TOP WINGS" in pm_src
-        and 'local BV = "b101"' in bk_src and "b99 THE APP DRAWS THE TOP WINGS" in bk_src)
+    chk("A0. PadMap m224, Book b99 and their notes", 'local PV = "m227"' in pm_src and "m224 THE APP DRAWS THE TOP WINGS" in pm_src
+        and 'local BV = "b103"' in bk_src and "b99 THE APP DRAWS THE TOP WINGS" in bk_src)
     W = tep.tct.boot()
     pm = 'WowCompanion.padMap'
     chk("A1. the API is there (appWings / appWingsOn)",
@@ -122,7 +122,7 @@ end
 def part_b():
     print("\n-- B the bar (ActionBar nbar45)")
     ab = src("WowCompanion", "ActionBar.lua")
-    chk("B0. ActionBar nbar45 and its note", 'local NB = { V = "nbar46"' in ab and "nbar45 THE APP DRAWS THE TOP WINGS" in ab)
+    chk("B0. ActionBar nbar45 and its note", 'local NB = { V = "nbar47"' in ab and "nbar45 THE APP DRAWS THE TOP WINGS" in ab)
     L = tcb.boot()
     G = L.globals()
     NB = G.WowCompanion.nbar
@@ -140,7 +140,7 @@ def part_b():
     s = sp["s"]
     dp, fa, pl, zr = p.get("dp", [0] * 4), p.get("fa", [0] * 4), p.get("pl", [0] * 4), p.get("zr", [0] * 4)
     chk("B3. the plan: W 1920 H 1080, sl 1 (the lane clear), k 1, s 1.75, nbar45", plan.get("W") == 1920 and plan.get("H") == 1080
-        and plan.get("sl") == 1 and plan.get("k") == 1 and abs(plan.get("s", 0) - 1.75) < 1e-9 and plan.get("v") == "nbar46", plan)
+        and plan.get("sl") == 1 and plan.get("k") == 1 and abs(plan.get("s", 0) - 1.75) < 1e-9 and plan.get("v") == "nbar47", plan)
     chk("B4. the diamonds at the spot (centres), the flattened diamond's box (141 x 96 units x 1.75: 2 x 47.5 + 46, 2 x 25 + 46)",
         abs(dp[0] - sp["l"]["x"]) < 0.06 and abs(dp[1] - sp["l"]["y"]) < 0.06 and abs(fa[0] - sp["r"]["x"]) < 0.06
         and abs(fa[1] - sp["r"]["y"]) < 0.06 and abs(dp[2] - 141 * s) < 0.06 and abs(dp[3] - 96 * s) < 0.06, (dp, fa, sp["l"], sp["r"]))

@@ -83,10 +83,10 @@ check((c.get('chooser') or {}).get('list') == 'spells', "b. A opens the chooser 
 press(R, "PADDRIGHT", "PADDRIGHT")                            # p58: the grid - the cursor on Spells' third cell
 check((ctl(R).get('chooser') or {}).get('row') == 3 and (ctl(R).get('chooser') or {}).get('list') == 'spells',
       "b. ... the cursor on Spells' third cell", ctl(R).get('chooser'))
-padtab(R, 39, 38, 10)                                         # a finger on Extra (CTABS 5 since p67; 9 is Mounts)
+padtab(R, 39, 38, 8)                                          # a finger on Extra (CTABS 3 since p70)
 c = ctl(R).get('chooser') or {}
 check(c.get('list') == 'extra' and c.get('row') == 1 and c.get('tabs') is True,
-      "b. padtab 39, 38 then 10: the chooser on Extra, its first row, the cursor on its tab", c)
+      "b. padtab 39, 38 then 8: the chooser on Extra, its first row, the cursor on its tab", c)
 press(R, "PADDDOWN")
 c = ctl(R).get('chooser') or {}
 check(c.get('list') == 'extra' and c.get('row') == 1 and not c.get('tabs'),
@@ -94,8 +94,8 @@ check(c.get('list') == 'extra' and c.get('row') == 1 and not c.get('tabs'),
 press(R, "PADDDOWN")
 check((ctl(R).get('chooser') or {}).get('list') == 'extra' and (ctl(R).get('chooser') or {}).get('row') == 2,
       "b. Down again: Extra's second row", ctl(R).get('chooser'))
-for k, key in enumerate(("spells", "general", "professions", "mounts", "extra", "macros"), start=1):
-    padtab(R, *((39, 38, 5 + k) if k <= 5 else (39, 38, 0, 34)))     # the sixth tab: page 4's code 34 (Book b96)
+for k, key in enumerate(("spells", "general", "extra", "macros"), start=1):     # p70: four tabs (General holds Professions, Mounts)
+    padtab(R, 39, 38, 5 + k)
     press(R, "PADDDOWN")
     c = ctl(R).get('chooser') or {}
     check(c.get('list') == key and c.get('row') == 1, "b. touch %s, Down: %s's first row" % (key, key), c)
@@ -160,8 +160,8 @@ if len(T) >= 2:
     check(B.eval('BK.ctl.tab') == t0, "c. the Controller room holding the controller: a book tab code changes nothing", B.eval('BK.ctl.tab'))
 
 # ================================================================ d. the tags
-check('local CV = "p67"' in SRC["padtabctl"] and "p57 A FINGER ON A CHOOSER TAB" in SRC["padtabctl"], "d. PadTabCtl p57 and its note")
-check('local BV = "b101"' in SRC["book"] and "b72 A FINGER ON A TAB MOVES THE CURSOR'S TAB TOO" in SRC["book"], "d. Book b72 and its note")
+check('local CV = "p70"' in SRC["padtabctl"] and "p57 A FINGER ON A CHOOSER TAB" in SRC["padtabctl"], "d. PadTabCtl p57 and its note")
+check('local BV = "b103"' in SRC["book"] and "b72 A FINGER ON A TAB MOVES THE CURSOR'S TAB TOO" in SRC["book"], "d. Book b72 and its note")
 
 print("\n%d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)

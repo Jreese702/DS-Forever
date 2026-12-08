@@ -189,9 +189,9 @@ def party_on(L, on=True):
 
 
 # ================================================================ a. versions, the note, no trace
-check('local CBV = "cb19"' in BLOCK and "cb15 THE PARTY MODE LAYER" in AB, "a. ActionBar cb16 (cb15's header note kept)")
-check('local CV = "p67"' in SRC["padtabctl"] and "p56 SITUATIONS FIRST" in SRC["padtabctl"], "a. PadTabCtl p56 and its note")
-check('local BV = "b101"' in SRC["book"] and "b71 SITUATIONS FIRST" in SRC["book"], "a. Book b71 and its note")
+check('local CBV = "cb20"' in BLOCK and "cb15 THE PARTY MODE LAYER" in AB, "a. ActionBar cb16 (cb15's header note kept)")
+check('local CV = "p70"' in SRC["padtabctl"] and "p56 SITUATIONS FIRST" in SRC["padtabctl"], "a. PadTabCtl p56 and its note")
+check('local BV = "b103"' in SRC["book"] and "b71 SITUATIONS FIRST" in SRC["book"], "a. Book b71 and its note")
 code = "\n".join(l.split("--", 1)[0] for l in BLOCK.splitlines())
 check(not re.search(r'(?<![\w.:])SetBinding\s*\(', code) and 'SaveBindings' not in code and 'CreateMacro' not in code
       and 'EditMacro' not in code and 'PlaceAction' not in code and 'SetCVar' not in code and 'PickupAction' not in code
@@ -236,7 +236,7 @@ check(cell(W, 3, "type") is None and cell(W, 3, "wc-p-spell") == 8017 and cell(W
 check(cell(W, 18, "type") is None and cell(W, 8, "type") is None, "b. an unset party slot's cell (18) and the pick cell have no action")
 d = bar(W)
 pe = {x['s']: x for x in d.get('p', [])}
-check(d.get('v') == 'cb19' and d.get('ps') == 1 and d.get('pl') == 1 and pe.get(1, {}).get('c') == 17 and pe.get(4, {}).get('c') == 20
+check(d.get('v') == 'cb20' and d.get('ps') == 1 and d.get('pl') == 1 and pe.get(1, {}).get('c') == 17 and pe.get(4, {}).get('c') == 20
       and pe.get(5, {}).get('k') == 'item', "b. the document: `p` with cells 17 / 20, ps = 1, pl = 1", d.get('p'))
 clean(W, "b")
 
@@ -511,8 +511,8 @@ lists = []
 for _ in range(6):
     press(I, "PADRSHOULDER")
     lists.append((ctl(I).get('chooser') or {}).get('list'))
-check(lists == ['general', 'professions', 'mounts', 'extra', 'macros', 'macros'],
-      "i. RB steps the chooser's tabs (Spells > General > Professions > Mounts > Extra > Macros), no wrap", lists)
+check(lists == ['general', 'extra', 'macros', 'macros', 'macros', 'macros'],
+      "i. RB steps the chooser's tabs (Spells > General > Extra > Macros; p70), no wrap", lists)
 c = ctl(I)
 check(c.get('view') == 'normal' and c.get('top') == 'normal' and c.get('focus') == 'buttons',
       "i. ... the room's situation unchanged (Out of combat), the chooser still open", c)
@@ -520,7 +520,7 @@ press(I, "PADLSHOULDER")
 check((ctl(I).get('chooser') or {}).get('list') == 'extra', "i. LB: the chooser's tab before (Extra)")
 I.execute('WowCompanion.padTabCtl.touchShoulder(-1)')
 ch = ctl(I).get('chooser') or {}
-check(ch.get('list') == 'mounts' and ch.get('row') == 1 and ctl(I).get('view') == 'normal',
+check(ch.get('list') == 'general' and ch.get('row') == 1 and ctl(I).get('view') == 'normal',
       "i. the app's LB tap (padtab 9 -> touchShoulder): the chooser's tab before too, its first row", ch)
 for _ in range(4):
     press(I, "PADLSHOULDER")

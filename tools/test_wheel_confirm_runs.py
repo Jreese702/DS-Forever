@@ -12,7 +12,7 @@ so the run never started and nothing answered. Checks:
   3. the app's spacing (TapSpacing.ROWS holds Quests' "qact" row, MIN_MS apart - read from the Kotlin source) lands both digits and
      the pet is abandoned once, the run answering ok;
   4. a pair split by a new menu read answers "Menu changed" (never another entry), the fixed id 63 still runs;
-  5. the other same-digit runs: a party member's Uninvite at id 9 (1,1) and the pet's Rename at id 0 (0,0) - lost unspaced, run spaced;
+  5. the other same-digit runs: a party member's Duel at id 9 (1,1; q77: Uninvite is a secure cell now, no run id) and the pet's Rename at id 0 (0,0) - lost unspaced, run spaced;
   6. every refusal answers (In combat / Another pet / No pet / Cannot abandon / Menu gone): never silence.
 Needs lupa. Exit code 1 on any failure."""
 import os
@@ -76,6 +76,8 @@ PET_ABANDON = "Release"
 UNINVITED = {}
 function UninviteUnit(n) UNINVITED[#UNINVITED + 1] = n end
 function C_PartyInfo_Uninvite(n) UNINVITED[#UNINVITED + 1] = n end
+DUELED = {}
+function StartDuel(u) DUELED[#DUELED + 1] = u end
 MENUS = {}
 UnitPopupManager = { GetMenu = function(_, which) MENUWHICH = which
     return { GetEntries = function() return MENUS[which] or {} end } end }
@@ -224,31 +226,31 @@ for i = 1, 9 do
     filler[i] = m
 end
 UnitPopupRaidTarget1ButtonMixin = { GetText = function() return "Star" end }
-UnitPopupUninviteButtonMixin = { GetText = function() return "Uninvite" end }
+UnitPopupDuelButtonMixin = { GetText = function() return "Duel" end }
 local list = {}
 for i = 1, 9 do list[i] = UnitPopupRaidTarget1ButtonMixin end
-list[10] = UnitPopupUninviteButtonMixin
+list[10] = UnitPopupDuelButtonMixin
 MENUS.PARTY = list
 WowCompanion.pmenu.mix = nil
 ''')
 n0 = nsent(L)
 L.eval('WowCompanion.pmenu.read')("party1", "party")
 pd = pmdocs(n0)[-1]
-un = next((x for x in pd['items'] if x['t'] == 'Uninvite'), {})
-check(un.get('i') == 9 and un.get('cf') == 'Uninvite?', "a party member's Uninvite at id 9 (digits 1,1), asking first", un)
-L.execute('UNINVITED = {}')
+un = next((x for x in pd['items'] if x['t'] == 'Duel'), {})
+check(un.get('i') == 9, "a party member's Duel at id 9 (digits 1,1)", un)
+L.execute('DUELED = {}')
 rest()
 n0 = nsent(L)
 run_taps(9, 0)
 L.execute('advance(2.5)')
 a = acks(n0)
-check(L.eval('#UNINVITED') == 0 and a and a[-1]['why'] == 'Tap lost', "Uninvite (id 9) unspaced: lost before the fix, now 'Tap lost'", a)
+check(L.eval('#DUELED') == 0 and a and a[-1]['why'] == 'Tap lost', "Duel (id 9) unspaced: lost before the fix, now 'Tap lost'", a)
 rest()
 n0 = nsent(L)
 run_taps(9, gap_for(9))
 a = acks(n0)
-check(L.eval('#UNINVITED') == 1 and a and a[-1]['ok'] is True, "Uninvite (id 9) spaced: runs", (L.eval('#UNINVITED'), a))
-L.execute('UNINVITED = {}')
+check(L.eval('#DUELED') == 1 and a and a[-1]['ok'] is True, "Duel (id 9) spaced: runs", (L.eval('#DUELED'), a))
+L.execute('DUELED = {}')
 rest()
 n0 = nsent(L)
 tap("qact", 32)
@@ -256,7 +258,7 @@ L.eval('WowCompanion.pmenu.read')("party1", "party")
 L.execute('NOW = NOW + 0.4')
 tap("qact", 32)
 a = acks(n0)
-check(L.eval('#UNINVITED') == 0 and a and a[-1]['ok'] is False and a[-1]['why'] == 'Menu changed',
+check(L.eval('#DUELED') == 0 and a and a[-1]['ok'] is False and a[-1]['why'] == 'Menu changed',
       "a positional id split by a new read: 'Menu changed', nothing run", a)
 
 # ---- 5. the pet's Rename at id 0 (digits 0,0): lost unspaced, opens spaced

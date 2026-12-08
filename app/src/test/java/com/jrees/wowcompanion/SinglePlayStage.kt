@@ -161,7 +161,7 @@ class SinglePlayStage(private val app: Context, partyOn: Boolean, val w: Int = 1
 
     /** the PLAY state as CompanionHost's PLAY wiring lays it: Home's views lent, the docks up, the arrangement for [arr] */
     fun play(arr: SinglePlayLayout.Arr, animate: Boolean = false, castOpen: Boolean = false, rowAsk: Boolean? = null,
-             sheet: String? = null): SinglePlayLayout.Plan {
+             sheet: String? = null, pod: Room? = null): SinglePlayLayout.Plan {
         home.lendToDocks(docks.chat, docks.party, docks.map, docks.quest, docks.castBar, if (SingleVision.on) docks.castBarR else null)
         docks.btnR.art = { c, cx, cy, d -> strip.drawDiscAt(c, cx, cy, d) }
         docks.btnR.xp = { strip.xp?.fill ?: 0f }
@@ -180,7 +180,7 @@ class SinglePlayStage(private val app: Context, partyOn: Boolean, val w: Int = 1
         docks.unstep()
         val p = plan(arr, castOpen, rowAsk)
         val laid = home.dockLaid()
-        docks.arrange(p, animate, SinglePlayLayout.hidden(null, false, laid.chat, laid.map, laid.quest), sheet = sheet)
+        docks.arrange(p, animate, SinglePlayLayout.hidden(null, false, laid.chat, laid.map, laid.quest), sheet = sheet, pod = pod)
         return p
     }
 

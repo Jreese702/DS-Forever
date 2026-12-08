@@ -94,10 +94,10 @@ class AddonsRowProgressTest {
         // the running download comes first, whichever add-on it is
         ThirdPartyAddons.previewLive(ThirdPartyAddons.POLESTAR, "core", null)
         ThirdPartyAddons.previewLive(ThirdPartyAddons.MANNERS, "core", ThirdPartyAddons.Status(ThirdPartyAddons.Kind.DOWNLOADING, "Downloading",
-            50, 8_000_000, 20_652_512))
+            50, 8_000_000, 20_660_323))
         val m = ThirdPartyAddons.getting()!!
-        assertEquals("Manners 1.15.21", m.name)
-        assertEquals("Add-ons: still downloading Manners 1.15.21 +1: 8 of 21 MB", row(ready.copy(addonsGet = m)).label)
+        assertEquals("Manners 1.15.23", m.name)
+        assertEquals("Add-ons: still downloading Manners 1.15.23 +1: 8 of 21 MB", row(ready.copy(addonsGet = m)).label)
         // none running, both waiting their turn: a moving bar
         ThirdPartyAddons.previewLive(ThirdPartyAddons.MANNERS, "core", null)
         val w = ThirdPartyAddons.getting()!!
@@ -161,7 +161,7 @@ class AddonsRowProgressTest {
             SetupFlow.addonsGetRow(SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.DOWNLOADING, "Spoken Quests 2.5.0", 600_000_000, 1_479_966_451), true),
             SetupFlow.addonsGetRow(SetupFlow.AddonsGet(SetupFlow.AddonsGet.Kind.DOWNLOADING, "Spoken Quests 2.5.0", 600_000_000, 1_479_966_451), false),
         ) + SetupFlow.AddonsGet.Kind.values().filter { it != SetupFlow.AddonsGet.Kind.DOWNLOADING }.flatMap { k ->
-            listOf(true, false).map { SetupFlow.addonsGetRow(SetupFlow.AddonsGet(k, "Manners 1.15.21", more = 2), it) }
+            listOf(true, false).map { SetupFlow.addonsGetRow(SetupFlow.AddonsGet(k, "Manners 1.15.23", more = 2), it) }
         }
         for (l in listOf("es", "fr")) {
             val f = listOf(File("../companion/app/src/main/assets/companion/i18n/$l.json"), File("companion/app/src/main/assets/companion/i18n/$l.json"))
@@ -170,7 +170,7 @@ class AddonsRowProgressTest {
             for (r in rows) {
                 val t = Tr.t(r, l)
                 assertTrue("$l: \"$r\" is translated ($t)", t != r && !t.startsWith("Add-ons: "))
-                assertTrue("$l: the name kept ($t)", t.contains("Polestar 0.4.4.2") || t.contains("Spoken Quests 2.5.0") || t.contains("Manners 1.15.21 +2"))
+                assertTrue("$l: the name kept ($t)", t.contains("Polestar 0.4.4.2") || t.contains("Spoken Quests 2.5.0") || t.contains("Manners 1.15.23 +2"))
             }
         }
     }
