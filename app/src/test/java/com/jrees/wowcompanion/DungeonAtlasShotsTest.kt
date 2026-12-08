@@ -193,6 +193,27 @@ class DungeonAtlasShotsTest {
         save("08_left_dungeon_map.png", frames(v))
     }
 
+    /** phase 2: placed pins on the plan (made-up positions inside the made-up bake; the shipped table has none placed yet) */
+    @Test fun placedPinsFrameTheFloor() {
+        val v = room()
+        val a = v.dungeons.atlas
+        val sm = a.byMap(189)!!
+        val spots = mapOf("Houndmaster Loksey" to DungeonAtlas.Pin(1060.0, -140.0, 5.0), "Arcanist Doan" to DungeonAtlas.Pin(1040.0, -160.0, 15.0),
+            "Interrogator Vishas" to DungeonAtlas.Pin(920.0, -260.0, 0.0))
+        val placed = sm.copy(bosses = sm.bosses.map { b -> spots[b.name]?.let { b.copy(pin = it) } ?: b })
+        v.dungeons.atlas = DungeonAtlas.Atlas(a.dungeons.map { if (it.id == "sm") placed else it })
+        v.dungeonPlans.sourceOf = { plan(art()) }
+        val lib = sm.floors.first { it.id == "lib" }
+        v.onDungeon(dungeon(1, 189, lib.sub.first(), "enter", dn = "Scarlet Monastery"))
+        val until = System.currentTimeMillis() + 5_000L
+        while (v.dungeonPlans.sheets.isEmpty() && System.currentTimeMillis() < until) { Thread.sleep(10); frames(v, 1) }
+        assertEquals(2, v.dungeonPlans.sheets.size)
+        save("11_pins_library_framed.png", frames(v))
+        press(v, "PADLSHOULDER")
+        assertEquals("gy", v.dungeons.floor)
+        save("12_pins_graveyard_framed.png", frames(v))
+    }
+
     @Test fun anUnlistedForeverDungeonStillOpens() {
         val v = room()
         v.onDungeon(dungeon(1, 2921, "", "enter", dn = "Naxxramas"))

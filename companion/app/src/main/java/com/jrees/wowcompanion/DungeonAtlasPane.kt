@@ -239,8 +239,9 @@ class DungeonAtlasPane(
         val sh = plans.sheets
         val st = storeys()
         val cur = st.getOrNull(storey.coerceIn(0, max(0, st.size - 1)))
-        val xmin = sh.minOf { it.wxmin }; val xmax = sh.maxOf { it.wxmax }
-        val ymin = sh.minOf { it.wymin }; val ymax = sh.maxOf { it.wymax }
+        val fr = DungeonAtlas.frame(doubleArrayOf(sh.minOf { it.wxmin }, sh.maxOf { it.wxmax }, sh.minOf { it.wymin }, sh.maxOf { it.wymax }),
+            DungeonAtlas.floorPins(d, floor), d.floors.size)
+        val xmin = fr[0]; val xmax = fr[1]; val ymin = fr[2]; val ymax = fr[3]
         val pad = 20f
         val k = min((r.width() - 2 * pad) / max(1.0, ymax - ymin).toFloat(), (r.height() - 2 * pad) / max(1.0, xmax - xmin).toFloat())
         val ox = r.centerX() - ((ymax - ymin).toFloat() * k) / 2f
@@ -261,6 +262,12 @@ class DungeonAtlasPane(
         pBmp.alpha = 255
         drawPins(c, d, ::sx, ::sy)
         c.restore()
+        // what has no position is said, never drawn somewhere made up
+        val un = DungeonAtlas.unplaced(d)
+        if (un > 0) {
+            val p = UiKit.bodyPaint(20f, Theme.dim)
+            c.drawText(Tr.t(UNPLACED) + " ($un)", r.left + 16f, r.bottom - 16f, p)
+        }
         if (st.size > 1) {
             val p = UiKit.bodyPaint(22f, Theme.text)
             val t = Tr.t(LEVEL) + " ${st.indexOf(cur) + 1}/${st.size}"
@@ -357,8 +364,9 @@ class DungeonAtlasPane(
         const val PLAN_LOADING = "Loading the floor plan"
         const val LEVEL = "Level"
         const val NO_TABLE = "No dungeon table"
+        const val UNPLACED = "Not placed yet"
         /** every word the pane shows (i18n: es.json / fr.json carry each) */
         val WORDS = listOf(DUNGEONS, FOREVER, YOU_ARE_HERE, LEVELS, BOSSES, QUESTS, NO_BOSSES, ORDER_UNKNOWN, NO_QUESTS, NO_PLAN,
-            PLAN_LOADING, LEVEL, NO_TABLE, "Open", "Back", "Floor")
+            PLAN_LOADING, LEVEL, NO_TABLE, UNPLACED, "Open", "Back", "Floor")
     }
 }

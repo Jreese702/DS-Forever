@@ -100,13 +100,24 @@ def pin_ok(p):
     return isinstance(p, dict) and all(isinstance(p.get(k), (int, float)) for k in ('x', 'y'))
 
 
-pp = []
+pp, missing, placed, unplaced = [], [], 0, 0
 for d in DS:
     for kind in ('bosses', 'rares', 'objects'):
-        for t in d.get(kind, []):
-            if 'pin' in t and not pin_ok(t['pin']):
+        if not isinstance(d.get(kind), list):
+            missing.append('%s %s' % (d['id'], kind))
+            continue
+        for t in d[kind]:
+            if 'pin' not in t:
+                missing.append('%s %s %s' % (d['id'], kind, t.get('n')))
+            elif not pin_ok(t['pin']):
                 pp.append('%s %s %s' % (d['id'], kind, t.get('n')))
+            elif t['pin'] == 'unplaced':
+                unplaced += 1
+            else:
+                placed += 1
+check(not missing, '4. every boss, rare and object has a pin (placed or "unplaced"), rares and objects lists', missing[:10])
 check(not pp, '4. every pin a position or "unplaced"', pp)
+print('NOTE pins: %d placed, %d unplaced' % (placed, unplaced))
 
 # ---------------------------------------------------------------- (5) Map.lua's areas
 lua = open(MAPLUA, encoding='utf-8').read()

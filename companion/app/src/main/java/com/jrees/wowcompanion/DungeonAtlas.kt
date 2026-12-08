@@ -78,6 +78,28 @@ object DungeonAtlas {
     private fun strs(a: JSONArray?): List<String> = if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) }
     private fun ints(a: JSONArray?): List<Int> = if (a == null) emptyList() else (0 until a.length()).map { a.optInt(it) }
 
+    /**
+     * THE PLAN'S FRAME (phase 2): the part of the plan [all] (xmin, xmax, ymin, ymax, world yards) the page shows. A dungeon of several
+     * floors (wings) frames the current floor's PLACED pins ([pins]), [pad] yards round them (at least [min] across), kept inside the
+     * plan; no placed pin on it (or one floor) = the whole plan.
+     */
+    fun frame(all: DoubleArray, pins: List<Pin>, floors: Int, pad: Double = 60.0, min: Double = 160.0): DoubleArray {
+        if (floors <= 1 || pins.isEmpty()) return all
+        var x0 = pins.minOf { it.x } - pad; var x1 = pins.maxOf { it.x } + pad
+        var y0 = pins.minOf { it.y } - pad; var y1 = pins.maxOf { it.y } + pad
+        if (x1 - x0 < min) { val c = (x0 + x1) / 2; x0 = c - min / 2; x1 = c + min / 2 }
+        if (y1 - y0 < min) { val c = (y0 + y1) / 2; y0 = c - min / 2; y1 = c + min / 2 }
+        val out = doubleArrayOf(maxOf(x0, all[0]), minOf(x1, all[1]), maxOf(y0, all[2]), minOf(y1, all[3]))
+        return if (out[0] >= out[1] || out[2] >= out[3]) all else out
+    }
+
+    /** the placed pins of [d]'s floor [floor] (its bosses and the objects on it) */
+    fun floorPins(d: Dungeon, floor: String?): List<Pin> =
+        d.bosses.filter { it.floor == floor }.mapNotNull { it.pin } + d.objects.filter { it.floor == floor }.mapNotNull { it.pin }
+
+    /** how many of [d]'s bosses, rares and objects have no position ("unplaced": not drawn) */
+    fun unplaced(d: Dungeon): Int = d.bosses.count { it.pin == null } + d.rares.count { it.pin == null } + d.objects.count { it.pin == null }
+
     // ---------------------------------------------------------------- where the player is
     data class Kill(val e: Int?, val n: String?)
     /** Map.lua's "dungeon" document: inst (in an instance), id (its map), dn, zone, sub, this run's kills, ev, kn */

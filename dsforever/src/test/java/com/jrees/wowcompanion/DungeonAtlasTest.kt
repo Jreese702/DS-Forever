@@ -126,6 +126,29 @@ class DungeonAtlasTest {
         assertEquals(DungeonAtlas.Pin(1.0, 2.0, null), DungeonAtlas.pin(JSONObject().put("x", 1.0).put("y", 2.0)))
     }
 
+    @Test fun theShippedPinsAreReadAndUnplacedIsNull() {
+        val wc = atlas.byMap(43)!!
+        assertTrue("the rares come with the table", wc.rares.any { it.name == "Deviate Faerie Dragon" })
+        // no position is null (drawn nowhere): every one shipped today, until the cMaNGOS pins are built
+        assertEquals(wc.bosses.size + wc.rares.size + wc.objects.size,
+            DungeonAtlas.unplaced(wc) + wc.bosses.count { it.pin != null } + wc.rares.count { it.pin != null } + wc.objects.count { it.pin != null })
+    }
+
+    @Test fun theFrameFollowsTheFloorsPlacedPins() {
+        val all = doubleArrayOf(900.0, 1100.0, -275.0, -125.0)
+        assertTrue("one floor: the whole plan", all.contentEquals(DungeonAtlas.frame(all, listOf(DungeonAtlas.Pin(1000.0, -200.0, null)), 1)))
+        assertTrue("no placed pin: the whole plan", all.contentEquals(DungeonAtlas.frame(all, emptyList(), 4)))
+        val f = DungeonAtlas.frame(all, listOf(DungeonAtlas.Pin(1060.0, -140.0, null), DungeonAtlas.Pin(1040.0, -160.0, null)), 4)
+        assertEquals("at least 160 yards, kept inside the plan", 970.0, f[0], 1e-9)
+        assertEquals(1100.0, f[1], 1e-9)
+        assertEquals(-275.0 + 45.0, f[2], 1e-9)          // y: -150 +- 80 = [-230, -70] -> [-230, -125]
+        assertEquals(-125.0, f[3], 1e-9)
+        val sm = atlas.byMap(189)!!
+        val placed = sm.copy(bosses = sm.bosses.mapIndexed { i, b -> if (i == 2) b.copy(pin = DungeonAtlas.Pin(1.0, 2.0, 3.0)) else b })
+        assertEquals(listOf(DungeonAtlas.Pin(1.0, 2.0, 3.0)), DungeonAtlas.floorPins(placed, placed.bosses[2].floor))
+        assertEquals(DungeonAtlas.unplaced(sm) - 1, DungeonAtlas.unplaced(placed))
+    }
+
     @Test fun everyWordIsTranslated() {
         for (l in listOf("es", "fr")) {
             val f = listOf(File("../companion/app/src/main/assets/companion/i18n/$l.json"), File("companion/app/src/main/assets/companion/i18n/$l.json"))

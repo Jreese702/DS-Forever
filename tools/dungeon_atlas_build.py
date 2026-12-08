@@ -3,12 +3,15 @@ for it"; their picks: our own table when the game's journal does not answer, the
 dungeons and hand-placed for Forever's). Writes companion/app/src/main/assets/dungeons/dungeons.json from the hand table below, checked
 against the game's own tables and QuestieDB (read-only, nothing copied to C:):
 
-    python -B tools/dungeon_atlas_build.py [--check]
+    python -B tools/dungeon_atlas_build.py [--check] [--cmangos <ClassicDB .sql or .sql.gz>]
 
 Sources (E:, read only): the game's Map / AreaTable / WMOAreaTable (E:/safepath-work/db2, build 1.60.1.70450) for the map ids, the
 dungeon areas and every subzone name; QuestieDB 1.0.6 Forever (GPL-3, E:/wc-research/questiedb-1.0.6) for the entrances (its
 support/Forever/Zones/dungeons.lua + areaIdToUiMapId.lua) and the check that every boss is an NPC of that dungeon. The bosses' order,
 the wings and the level ranges are ours (the Classic dungeons as the game's 1.12 data has them; Forever's from QuestieDB's quests).
+PINS (phase 2): every boss and rare carries "pin": {x, y, z} (world yards on the dungeon's map) or "unplaced". The Classic dungeons'
+come from a cMaNGOS classic-db dump (GPL-2; --cmangos, read with tools/cmangos_pins.py: a name is placed only where its spawns on
+that map are one spot), Forever's from FOREVER_PINS (hand-placed); without either, "unplaced". Nothing is guessed.
 --check only checks (no write). Exit code 1 on any failure."""
 import json
 import os
@@ -181,6 +184,10 @@ DUNGEONS = [
     ('naxx5', 2921, 16394, [], 'Naxxramas', None, F, [('main', 'Naxxramas', ['Naxxramas'])], [], []),
 ]
 UNSEEN = {'shadowhold', 'mistmantle', 'starfall', 'scarab', 'naxx5'}
+# hand-placed pins for Forever's dungeons: {(dungeon id, name): {'x', 'y', 'z'}} (world yards, read in the game by the user; none yet)
+FOREVER_PINS = {}
+# quest objects to pin: {dungeon id: [(object name, floor id)]} (gameobject names as cMaNGOS / the game has them; none listed yet)
+OBJECTS = {}
 ABOUT = [
     "DS Forever's dungeon atlas data (GPL-3, with the app). Written by tools/dungeon_atlas_build.py; checked by tools/test_dungeon_atlas_data.py.",
     "Map ids, dungeon areas and subzone names: the game's own Map / AreaTable / WMOAreaTable (1.60.1.70450).",
@@ -245,8 +252,25 @@ def game_names():
     return maps, areas, wmo | {v[1].strip() for v in areas.values()}
 
 
+def cmangos():
+    """the cMaNGOS dump named by --cmangos, or None"""
+    if '--cmangos' not in sys.argv:
+        return None
+    path = sys.argv[sys.argv.index('--cmangos') + 1]
+    sys.path.insert(0, HERE)
+    from cmangos_pins import Dump
+    return Dump(path)
+
+
+def pin_of(dump, kind, mp, did, name, what='npc'):
+    if kind == F:
+        return FOREVER_PINS.get((did, name), 'unplaced')
+    return dump.place(mp, name, what) if dump is not None else 'unplaced'
+
+
 def build():
     bad = 0
+    dump = cmangos()
     maps, areas, names = game_names()
     ents = qdb_entrances()
     npcs = qdb_npcs()
@@ -271,14 +295,16 @@ def build():
         for bn, bf in bosses:
             if bf not in fids:
                 bad += fail('%s: boss %s on unknown floor %s' % (did, bn, bf))
-            b = {'n': bn, 'f': bf}
+            b = {'n': bn, 'f': bf, 'pin': pin_of(dump, kind, mp, did, bn)}
             if bn not in known:
                 print('NOTE %s: boss %r is not a QuestieDB NPC of the dungeon' % (did, bn))
                 b['qdb'] = False
             bl.append(b)
         d = {'id': did, 'map': mp, 'area': area, 'areas': alt, 'name': name, 'lv': lv, 'kind': kind,
              'seen': did not in UNSEEN, 'floors': fl, 'bosses': bl, 'bossOrder': 'ours' if kind == C else 'unknown',
-             'ent': [{'m': e[0], 'x': e[1], 'y': e[2]} for e in next((ents[a] for a in [area] + alt if ents.get(a)), [])]}
+             'ent': [{'m': e[0], 'x': e[1], 'y': e[2]} for e in next((ents[a] for a in [area] + alt if ents.get(a)), [])],
+             'rares': [{'n': r, 'pin': pin_of(dump, kind, mp, did, r)} for r in rares],
+             'objects': [{'n': o, 'f': of, 'pin': pin_of(dump, kind, mp, did, o, 'obj')} for o, of in OBJECTS.get(did, [])]}
         out.append(d)
     return bad, {'about': ABOUT, 'version': 1, 'dungeons': out}
 
@@ -298,6 +324,8 @@ def write(doc):
 if __name__ == '__main__':
     bad, doc = build()
     print('%d dungeons, %d problems' % (len(doc['dungeons']), bad))
+    pins = [t.get('pin') for d in doc['dungeons'] for k in ('bosses', 'rares', 'objects') for t in d[k]]
+    print('pins: %d placed, %d unplaced' % (sum(1 for p in pins if p != 'unplaced'), sum(1 for p in pins if p == 'unplaced')))
     if bad:
         sys.exit(1)
     if '--check' not in sys.argv:
