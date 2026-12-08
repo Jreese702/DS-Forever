@@ -817,7 +817,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             // menu's own place ([xw]) stay level with the row; [rowAt] = the caller's own (the Disenchant grid)
             val inColumn = wideLeft() > 0f && x >= wideLeft()
             val roomTop = top - 90f; val rowY = maxOf(top, rowAt ?: if (xw == null && !inColumn) TipPlace.y(cur) else cur.top)
-            val f = BagsCursor.fit(roomTop, bottom, rowY, plateH) { s -> itemH(s) }
+            val f = BagsCursor.fit(roomTop, bottom, rowY, plateH, TipCap.MAX_H) { s -> itemH(s) }   // feat/tooltip-scroll: the cap
             val s = f.scale
             // the scroll belongs to one item; a new item starts at its top
             if (key != cutKey) { cutKey = key; scrolled = 0f }
@@ -846,7 +846,12 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             }
             val cells = plate(c, boxNow, acts, what, a)
             val hinted = if (acts.isEmpty() && hint != null) UiKit.tooltipHint(c, boxNow, hint.first, hint.second, alpha = a) else null
-            if (f.scrollMax > 0f) moreMark(c, boxNow, scrolled > 0f, scrolled < f.scrollMax, a)
+            // feat/tooltip-scroll: the shared cut edge (the ground fading in, the right stick's glyph and the thumb) over the clipped card
+            if (f.scrollMax > 0f) {
+                c.save(); c.clipRect(x - 4f, f.y, x + tw + 4f, f.y + f.h)
+                TipCap.marks(c, x, f.y, x + tw, f.y + f.h, scrolled, f.scrollMax, a)
+                c.restore()
+            }
             return RectF(boxNow).also { b ->
                 cells.lastOrNull()?.let { l -> b.bottom = maxOf(b.bottom, l.bottom) }
                 hinted?.let { h -> b.bottom = maxOf(b.bottom, h.bottom) }

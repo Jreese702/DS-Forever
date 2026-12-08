@@ -10,15 +10,20 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * THE ITEM TOOLTIP, shared by every window that shows one (Context Menus' NPC windows, the Bags room's cursor; owner:
- * Context Menus). One instance per view.
+ * THE ITEM TOOLTIP, shared by every window that shows one (Context Menus' NPC windows, the Quests room's rewards, the Bags pin picker,
+ * the group loot rolls; owner: Context Menus). One instance per view.
  *
  * What it draws, from the addon's tip document ({key, lines, cmp?}; WC.tipOf / N.tipOf): UI Art's kit tooltip
  * ([UiKit.tooltip]) after the 250 ms wait and fade-in ([UiKit.TipFade]); for a comparable item, the "Compare" hint under
  * it ([UiKit.tooltipHint]) or, while X is held ([compareHeld]), each worn item beside it in the column at [cmpX]
  * ("Currently Equipped", the stat-change lines last). It starts level with the highlighted row ([yRow]), lifted only as
- * far as it must to fit between [top] and [bottom]. A stack taller than that room scrolls by the right stick's [steps]
- * (or the D-pad's while X is held), clipped to the room.
+ * far as it must to fit between [top] and [bottom].
+ *
+ * THE CAP (feat/tooltip-scroll; the user, 2026-12-08: "I think that there should be a limit on Item tooltip size, where the right
+ * stick needs to take over to scroll the whole thing"): a stack taller than [TipCap.MAX_H] (or the room, if less) shows that much,
+ * level with the row, clipped, with [TipCap.marks] at the cut edge; [scroll] scrolls it (the right stick, read smoothly by its
+ * deflection, and a finger drag on it), from its top for each new item. [capped] = false keeps the old room-high stack scrolled by
+ * the add-on's [steps] (the Trade window, whose right stick scrolls its bags).
  *
  * The game's own colour codes never reach the page: a line coloured inside ("|cff00ff00+129|r Armor") takes that colour.
  * Issue #233: a line with "m" (the game's sell price, Interact i160) shows that copper as the game's coins after its words.
@@ -27,19 +32,25 @@ class TipStack(private val view: View) {
 
     private val fade = UiKit.TipFade()
 
-    /** nothing shown this frame: the next tooltip waits out the quarter second again (even the same one coming back) */
-    fun forget() { fade.alpha(null) }
+    /** the shown tooltip's scroll: the right stick and a finger (the host routes its touches to [TipScroll.down] / move / up) */
+    val scroll = TipScroll(view)
 
-    /** what was drawn: the main tooltip's box, the foot under its Compare hint (else the box's), this frame's fade alpha, and how many
-     *  [STEP]s of scrolling reach the stack's end (0 = it fits: nothing to scroll) */
-    class Drawn(val box: RectF, val bottom: Float, val alpha: Int, val maxSteps: Int = 0)
+    /** nothing shown this frame: the next tooltip waits out the quarter second again (even the same one coming back) */
+    fun forget() { fade.alpha(null); scroll.none() }
+
+    /** what was drawn: the main tooltip's box, the foot under its Compare hint (else the box's), this frame's fade alpha, how many
+     *  [STEP]s of scrolling reach the stack's end (0 = it fits: nothing to scroll), how far it scrolls in px, and its window on the
+     *  screen (the clip it was drawn in) */
+    class Drawn(val box: RectF, val bottom: Float, val alpha: Int, val maxSteps: Int = 0, val over: Float = 0f, val window: RectF? = null)
 
     /**
      * Draws the stack; returns what it drew, so a caller can put its own piece under it (Bags: UI Art's action plate) at
      * [Drawn.bottom] with [Drawn.alpha]. [hint] = false leaves the "Compare" hint out (the caller says it its own way).
+     * [touch] = its window takes a finger even when it fits (the vendor's list, issue 233).
      */
     fun draw(c: Canvas, x: Float, yRow: Float, w: Float, name: String, quality: Int, tip: JSONObject,
-             top: Float, bottom: Float, cmpX: Float, compareHeld: Boolean, steps: Int = 0, hint: Boolean = true): Drawn {
+             top: Float, bottom: Float, cmpX: Float, compareHeld: Boolean, steps: Int = 0, hint: Boolean = true,
+             capped: Boolean = true, touch: Boolean = false): Drawn {
         val key = tip.optString("key")
         val a = fade.alpha(key)
         if (fade.animating) view.postInvalidateOnAnimation()
@@ -64,13 +75,34 @@ class TipStack(private val view: View) {
             if (n > 0) hc += 2f
         }
         val withHint = comparable && !held && hint
-        val tallest = if (held) max(h1, hc) else h1 + (if (withHint) 64f else 0f)
+        val mainH = h1 + (if (withHint) 64f else 0f)
+        val tallest = if (held) max(h1, hc) else mainH
         val room = bottom - top
-        // too tall for the room: it scrolls by the steps, from its top, never past its end
-        val over = max(0f, tallest - room + 4f)
-        val lift = min(over, max(0, steps) * STEP)
-        val y = if (over > 0f) top - lift else max(top, min(yRow, bottom - tallest - 4f))
-        c.save(); c.clipRect(min(x, cmpX) - 4f, top, max(x, cmpX) + w + 4f, bottom)
+        val left = min(x, cmpX) - 4f
+        val right = max(x, cmpX) + w + 4f
+        val over: Float
+        val winTop: Float
+        val winBottom: Float
+        val y: Float
+        if (capped) {
+            // THE CAP: at most TipCap.MAX_H of it at once, level with the row; the rest scrolls (stick, finger), from its top
+            val winH = TipCap.window(tallest + 4f, room)
+            over = TipCap.over(tallest + 4f, room)
+            winTop = if (over > 0f) TipCap.top(yRow, winH, top, bottom) else top
+            winBottom = if (over > 0f) winTop + winH else bottom
+            val fitY = max(top, min(yRow, bottom - tallest - 4f))
+            val shownAt = if (over > 0f) RectF(left, winTop, right, winBottom) else RectF(left, fitY, right, min(bottom, fitY + tallest))
+            val lift = scroll.frame(key, over, if (a > 0) shownAt else null, touch)
+            y = if (over > 0f) winTop - lift else fitY
+        } else {
+            // the old stack: too tall for the room, it scrolls by the add-on's steps, from its top, never past its end
+            over = max(0f, tallest - room + 4f)
+            val lift = min(over, max(0, steps) * STEP)
+            y = if (over > 0f) top - lift else max(top, min(yRow, bottom - tallest - 4f))
+            winTop = top; winBottom = bottom
+            scroll.none()
+        }
+        c.save(); c.clipRect(left, winTop, right, winBottom)
         val box = UiKit.tooltip(c, x, y, w, name, Theme.quality(quality), body, alpha = a)
         val foot = if (withHint) UiKit.tooltipHint(c, box, "rev_x", "Compare", alpha = a).bottom else box.bottom
         var by = y
@@ -78,70 +110,20 @@ class TipStack(private val view: View) {
             val b = UiKit.tooltip(c, cmpX, by, w, e.name, e.colour, e.lines, header = "Currently Equipped", alpha = a)
             by = b.bottom + 2f
         }
+        if (capped && over > 0f) {
+            val px = scroll.px
+            // each column fades where IT is cut; the stick's glyph and the thumb on the main tooltip
+            val mainOver = max(0f, mainH + 4f - (winBottom - winTop))
+            TipCap.fades(c, x, winTop, x + w, winBottom, min(px, mainOver), mainOver, a)
+            if (eq.isNotEmpty()) {
+                val cmpOver = max(0f, hc + 4f - (winBottom - winTop))
+                TipCap.fades(c, cmpX, winTop, cmpX + w, winBottom, min(px, cmpOver), cmpOver, a)
+            }
+            TipCap.indicator(c, x + w, winTop, winBottom, px, over, a)
+        }
         c.restore()
-        return Drawn(RectF(box), foot, a, kotlin.math.ceil(over / STEP).toInt())
-    }
-
-    /**
-     * ISSUE #233 (a player at a vendor: "when I try to read the information for the items at the bottom of the screen, the tooltip
-     * disappears"): a tooltip never took a touch, so a finger on it landed on the item tile UNDER it (the vendor's other column; for a
-     * bottom row the tooltip is lifted over several tiles) and selected that item instead - the tooltip went, and a cut-off tooltip could
-     * only be scrolled by the right stick. Now a finger that lands on a shown tooltip is the tooltip's: nothing under it is pressed, and
-     * dragging it up / down scrolls it ([STEP] px per step, added to the right stick's). Pure: the view tells it where the tooltip was
-     * drawn this frame ([shown]; [clear] each frame), the touch goes through [down] / [move] / [up]; a new tooltip starts unscrolled.
-     */
-    class Touch {
-        private var on = false
-        private var l = 0f; private var t = 0f; private var r = 0f; private var b = 0f
-        private var key: String? = null
-        private var downY = 0f
-        private var from = 0
-        /** the finger's own steps for the tooltip shown now */
-        var steps = 0
-            private set
-        /** a finger is on the tooltip (from its down to its up) */
-        var held = false
-            private set
-
-        /** a new frame: no tooltip taken a touch until one is drawn again */
-        fun clear() { on = false }
-
-        /** the steps to draw [k] with: 0 again for a new tooltip */
-        fun stepsFor(k: String?): Int {
-            if (k != key) { key = k; steps = 0 }
-            return steps
-        }
-
-        /** the most steps a drag can add for the tooltip shown now (its end reached: dragging back moves it at once) */
-        private var most = MAX_STEPS
-
-        /** the tooltip [k] was drawn at [left]..[right] x [top]..[bottom] this frame; [maxSteps] = the steps that reach its end */
-        fun shown(k: String?, left: Float, top: Float, right: Float, bottom: Float, maxSteps: Int = MAX_STEPS) {
-            stepsFor(k)
-            most = maxSteps.coerceIn(0, MAX_STEPS)
-            if (steps > most) steps = most
-            on = right > left && bottom > top
-            l = left; t = top; r = right; b = bottom
-        }
-
-        /** a finger came down at ([x], [y]): true = it is on the tooltip (the tooltip's touch: nothing under it is pressed) */
-        fun down(x: Float, y: Float): Boolean {
-            held = on && x >= l && x <= r && y >= t && y <= b
-            if (held) { downY = y; from = steps }
-            return held
-        }
-
-        /** the finger moved to [y]: true while it is the tooltip's (dragging up reads further down) */
-        fun move(y: Float): Boolean {
-            if (!held) return false
-            steps = (from + ((downY - y) / STEP).toInt()).coerceIn(0, most)
-            return true
-        }
-
-        /** the finger left: true when it was the tooltip's (no tap for what is under it) */
-        fun up(): Boolean { val h = held; held = false; return h }
-
-        companion object { const val MAX_STEPS = 60 }
+        return Drawn(RectF(box), foot, a, kotlin.math.ceil(over / STEP).toInt(), over,
+            if (capped && over > 0f) RectF(left, winTop, right, winBottom) else null)
     }
 
     companion object {

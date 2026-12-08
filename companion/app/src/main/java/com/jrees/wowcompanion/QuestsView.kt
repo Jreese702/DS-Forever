@@ -493,6 +493,8 @@ class QuestsView(
     private var dragging = false; private var dragList = true
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        // feat/tooltip-scroll: a finger on a capped reward tooltip drags it (TipScroll), nothing under it is pressed
+        if (tipStack.scroll.touch(e)) { invalidate(); return true }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = e.x; downY = e.y; lastY = e.y; dragging = false; dragList = e.x < splitX
@@ -964,6 +966,7 @@ class QuestsView(
         val pod = podList > 0f
         if (!pod) c.drawColor(Theme.ink)                 // (the pod: the frame's glass under the list, the game round it)
         rowHits.clear(); btnHits.clear(); glyphHits.clear(); menuHits.clear(); rewardHits.clear(); rewardBox = null; itemHit = null
+        tipStack.scroll.clear()
 
         if (pendingOp != null && now - pendingAt > PENDING_TIMEOUT_MS) {
             pendingOp = null; pendingId = -1

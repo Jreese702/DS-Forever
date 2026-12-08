@@ -571,6 +571,7 @@ class DialogView(context: Context) : View(context) {
             if (m == RollMode.COMPACT && !compactRect.contains(e.x, e.y)) return false
             if (m == RollMode.PILL && !rollsPill.contains(e.x, e.y)) return false
         }
+        if (rollTips.scroll.touch(e)) { invalidate(); return true }   // feat/tooltip-scroll: a finger drags a capped roll tooltip
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val h = hits.lastOrNull { it.first.contains(e.x, e.y) }
@@ -789,7 +790,7 @@ class DialogView(context: Context) : View(context) {
     }
 
     override fun onDraw(c: Canvas) {
-        hits.clear()
+        hits.clear(); rollTips.scroll.clear()
         val now = drawClock()
         syncFight()
         val m = rollMode()
@@ -985,20 +986,6 @@ class DialogView(context: Context) : View(context) {
         if (to == RollMode.NONE) { growAt = 0L; popAt = 0L }
     }
 
-    private fun hexColour(hex: String?, def: Int): Int =
-        if (hex != null && hex.length == 6) try { Color.parseColor("#$hex") } catch (e: Exception) { def } else def
-
-    private fun tipLines(a: JSONArray?, from: Int): List<UiKit.TipLine> {
-        val out = ArrayList<UiKit.TipLine>()
-        if (a == null) return out
-        for (n in from until a.length()) {
-            val l = a.optJSONObject(n) ?: continue
-            val t = str(l, "t") ?: continue
-            out.add(UiKit.TipLine(t, hexColour(str(l, "c"), Color.WHITE), str(l, "r"), hexColour(str(l, "rc"), Color.WHITE)))
-        }
-        return out
-    }
-
     // ---- MINIMISED ROLLS (the user, 10-22: "I can't minimize the menu"): out of a fight the roll window folds into a small pill at the
     // bottom left; a tap on the pill opens it again; while folded every touch outside the pill reaches what is behind
     private var rollsMin = false
@@ -1037,6 +1024,9 @@ class DialogView(context: Context) : View(context) {
     private fun askWords(rl: RollBook.Roll): String =
         book.askOf(rl.id)?.text?.takeIf { it.isNotBlank() }?.let { plain(it) } ?: Tr.t("Binds when picked up")
 
+    /** the chosen roll's tooltip (the shared item tooltip: its fade, its cap and scroll) */
+    private val rollTips by lazy { TipStack(this) }
+
     private fun drawRolls(c: Canvas) {
         val r = RectF(0f, 0f, width.toFloat(), height.toFloat())
         val inner = UiKit.windowGround(c, r, marble = true)
@@ -1054,23 +1044,19 @@ class DialogView(context: Context) : View(context) {
             hits.add(card to "card:${rl.id}")
         }
         if (rollsMore > 0) c.drawText(Tr.t("+$rollsMore more"), cx0 + 12f, top + min(4, rolls.size) * (ch + 26f) + 18f, UiKit.bodyPaint(24f, Theme.dim))
-        // the chosen roll's tooltip; gear with a worn item in that slot: Currently Equipped beside it (two worn: one under the other)
+        // the chosen roll's tooltip; gear with a worn item in that slot: Currently Equipped beside it (two worn: one under the other).
+        // feat/tooltip-scroll: the shared TipStack, so the cap (TipCap.MAX_H) and its right stick / finger scroll hold here too
         if (shown != null) {
             val tx = cx0 + cw + 26f
             val tw = (inner.right - 8f - tx - 14f) / 2f
             val tip = shown.o.optJSONObject("tip")
-            val lines = tip?.optJSONArray("lines")
-            UiKit.tooltip(c, tx, r.top + 112f, tw, shown.name, Theme.quality(shown.q), tipLines(lines, 1))
-            val cmp = tip?.optJSONArray("cmp")
-            var wy = r.top + 112f
-            if (cmp != null) for (n in 0 until cmp.length()) {
-                val wl = cmp.optJSONObject(n)?.optJSONArray("lines") ?: continue
-                val first = wl.optJSONObject(0)
-                val rr = UiKit.tooltip(c, tx + tw + 14f, wy, tw, first?.optString("t", "") ?: "", hexColour(first?.let { str(it, "c") }, Color.WHITE),
-                    tipLines(wl, 1), header = "Currently Equipped")
-                wy = rr.bottom + 14f
-            }
-        }
+            val lines = tip?.optJSONArray("lines") ?: JSONArray()
+            val doc = JSONObject().put("key", "roll ${shown.id}").put("lines", lines)
+            tip?.optJSONArray("cmp")?.let { doc.put("cmp", it) }
+            val name = lines.optJSONObject(0)?.let { str(it, "t") } ?: shown.name
+            rollTips.draw(c, tx, r.top + 112f, tw, name, shown.q, doc, r.top + 112f, inner.bottom - UiKit.STRIP - 10f, tx + tw + 14f,
+                compareHeld = true, hint = false)
+        } else rollTips.forget()
         // the strip: the game's own roll buttons, in its order Need, Greed (or Transmogrification), Disenchant, Pass; or, on a
         // bind-on-pickup roll the game asks about, ITS confirm: the words, Okay (A) / Cancel (B)
         val strip = UiKit.strip(c, inner)

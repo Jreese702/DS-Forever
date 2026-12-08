@@ -817,6 +817,9 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
      * game's full tooltip when a Bags visit kept it, else the short card (D4a); the stat changes against THIS slot at its foot; the blank's
      * card "Unequip" and the losses; a greyed entry's reason last; A Equip / Unequip, B Back under it.
      */
+    /** the rail card's scroll past the cap (feat/tooltip-scroll) */
+    private val cardScroll by lazy { TipScroll(this) }
+
     private fun railCard(c: Canvas, r: RectF) {
         railCardHits.clear()
         val slot = railFor ?: return
@@ -832,9 +835,17 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
         val top = r.top + 6f; val foot = r.bottom - 84f
         var s = 1f
         fun tall(sc: Float) = UiKit.tooltip(c, 0f, -9999f, r.width(), title, colour, lines, alpha = 0, scale = sc).height()
-        while (s > BagsCursor.MIN_SCALE + 1e-4f && tall(s) > foot - top) s -= 0.04f
-        c.save(); c.clipRect(r.left - 6f, top - 6f, r.right + 6f, foot)
-        UiKit.tooltip(c, r.left, top, r.width(), title, colour, lines, scale = s)
+        // feat/tooltip-scroll: shrunk as before, but never taller than the cap (TipCap.MAX_H); one still taller is cut there, the
+        // right stick (read) or a finger scrolls it, from its top for each piece
+        val room = minOf(foot - top, TipCap.MAX_H)
+        while (s > BagsCursor.MIN_SCALE + 1e-4f && tall(s) > room) s -= 0.04f
+        val h = tall(s)
+        val winH = TipCap.window(h, foot - top)
+        val over = TipCap.over(h, foot - top)
+        val px = cardScroll.frame("rail $slot $railSel $title", over, RectF(r.left, top, r.right, top + winH))
+        c.save(); c.clipRect(r.left - 6f, top - 6f, r.right + 6f, if (over > 0f) top + winH else foot)
+        UiKit.tooltip(c, r.left, top - px, r.width(), title, colour, lines, scale = s)
+        if (over > 0f) TipCap.marks(c, r.left, top, r.right, top + winH, px, over, 255)
         c.restore()
         val hy = r.bottom - 40f
         val hs = UiKit.hints(c, r.right - 8f, hy, "rev_a" to (if (e.current) "Keep" else if (e.blank) WornMore.UNEQUIP else if (e.swap) "Swap" else "Equip"),
@@ -850,6 +861,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
     // ------------------------------------------------------------------ drawing
 
     override fun onDraw(c: Canvas) {
+        cardScroll.clear()                                  // feat/tooltip-scroll: only a card drawn this frame takes a finger
         // a press is judged against the screen last drawn, so only once that screen shows the tab the room is on now
         // (a `win` document can switch the tab in the same read of the log as the presses behind it)
         if (pending.isNotEmpty()) {
@@ -1716,6 +1728,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
     }
 
     private fun touch(e: MotionEvent): Boolean {
+        if (cardScroll.touch(e)) { invalidate(); return true }      // feat/tooltip-scroll: a finger drags a capped card
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = e.x; downY = e.y; lastY = e.y; moved = false

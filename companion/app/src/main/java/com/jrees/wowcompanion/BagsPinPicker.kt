@@ -236,7 +236,7 @@ class BagsPinPicker(c: Context) : View(c) {
 
     override fun onDraw(c: Canvas) {
         if (!shown) return
-        tiles.clear(); rows.clear()
+        tiles.clear(); rows.clear(); tips.scroll.clear()
         val r = RectF(0f, 0f, width.toFloat(), height.toFloat())
         val inner = UiKit.windowGround(c, r)
         val strip = UiKit.strip(c, inner)
@@ -333,6 +333,7 @@ class BagsPinPicker(c: Context) : View(c) {
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (!shown) return false
+        if (tips.scroll.touch(e)) { invalidate(); return true }      // feat/tooltip-scroll: a finger drags a capped tooltip
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = e.x; downY = e.y; downFirst = first; swiping = false

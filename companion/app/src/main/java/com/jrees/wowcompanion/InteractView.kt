@@ -709,17 +709,13 @@ class InteractView(context: Context) : View(context) {
      * cursor is on"; the picture SHEET_tooltip_side.png, "Yes, build it"), same width, same top.
      */
     private fun drawTip(c: Canvas, x: Float, yRow: Float, w: Float, name: String, q: Int, t: JSONObject,
-                        top: Float, bottom: Float, cmpX: Float, takesTouch: Boolean = false): TipStack.Drawn {
-        // issue #233 ([takesTouch]: the vendor's list): a finger on the tooltip reads it (drags scroll it), never the tile under it
-        val key = t.optString("key")
-        val stick = tipTs
-        val d = tipStack.draw(c, x, yRow, w, name, q, t, top, bottom, cmpX, tipCompare, stick + (if (takesTouch) tipTouch.stepsFor(key) else 0))
-        // (review: a drag stops at the tooltip's end, so dragging back moves it at once; the stick's own steps count toward that end)
-        if (takesTouch && d.alpha > 0) tipTouch.shown(key, d.box.left, max(d.box.top, top), d.box.right, min(d.box.bottom, bottom),
-            max(0, d.maxSteps - stick))
-        return d
-    }
-    private val tipTouch = TipStack.Touch()
+                        top: Float, bottom: Float, cmpX: Float, takesTouch: Boolean = false, capped: Boolean = true): TipStack.Drawn =
+        // issue 233 ([takesTouch]: the vendor's list): a finger on the tooltip reads it (drags scroll it), never the tile under it.
+        // feat/tooltip-scroll: every other window's tooltip takes a finger only while it is capped and scrolls; the right stick
+        // scrolls it smoothly (TipCap: the app reads the stick, the add-on's step count nav.ts is no longer used for a capped one).
+        // [capped] = false: the Trade window, whose right stick scrolls its bags (i138): its old room-high stack, as before
+        tipStack.draw(c, x, yRow, w, name, q, t, top, bottom, cmpX, tipCompare, steps = if (capped) 0 else tipTs,
+            capped = capped, touch = takesTouch)
 
     private val tipStack by lazy { TipStack(this) }
 
@@ -1137,9 +1133,9 @@ class InteractView(context: Context) : View(context) {
             && hits.none { it.first.contains(e.x, e.y) }) return false
         // issue #233: a finger on a shown tooltip is the tooltip's - a drag scrolls it, a tap selects nothing under it
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> if (tipTouch.down(e.x, e.y)) { pressed = ""; dragging = false; invalidate(); return true }
-            MotionEvent.ACTION_MOVE -> if (tipTouch.move(e.y)) { invalidate(); return true }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (tipTouch.up()) { pressed = ""; invalidate(); return true }
+            MotionEvent.ACTION_DOWN -> if (tipStack.scroll.down(e.x, e.y)) { pressed = ""; dragging = false; invalidate(); return true }
+            MotionEvent.ACTION_MOVE -> if (tipStack.scroll.move(e.y)) { invalidate(); return true }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (tipStack.scroll.up()) { pressed = ""; invalidate(); return true }
         }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -1539,7 +1535,7 @@ class InteractView(context: Context) : View(context) {
         if (kind == Kind.NONE && !lootClosing() && landing == null && qfOut == null) { refresh(); return }
         if (!(lootCompact || growing || landing != null || (kind == Kind.NONE && lootClosing()))) c.drawColor(Theme.ink)
         hits.clear(); glyphHits.clear(); ownPress.clear(); ownPrefix.clear(); goCmd = null; goWhy = null
-        tipTouch.clear()                                  // issue #233: only a tooltip drawn this frame takes a touch
+        tipStack.scroll.clear()                           // issue 233: only a tooltip drawn this frame takes a touch
         if (landing != null) {
             if (drawLanding(c, r, now)) { postInvalidateOnAnimation(); return }
             refresh()
@@ -2786,7 +2782,8 @@ class InteractView(context: Context) : View(context) {
             val tw = 540f
             val tx = if (onBags) lx0 + 10f else max(bagR.left, inner.right - tw - 10f)
             val ty = curBox?.top ?: (top + 60f)
-            drawTip(c, tx, ty, tw, o?.optString("name", "Item") ?: "Item", o?.optInt("q", 1) ?: 1, t, top, bottom, tx + tw + 12f)
+            drawTip(c, tx, ty, tw, o?.optString("name", "Item") ?: "Item", o?.optInt("q", 1) ?: 1, t, top, bottom, tx + tw + 12f,
+                capped = false)
         }
         // ---- the money stepper over the window; the soulbound list (the seventh slot) over it
         td.optJSONObject("edit")?.let { tradeStepper(c, r, it, act, purse) }
@@ -4391,7 +4388,7 @@ class InteractView(context: Context) : View(context) {
             val ty = max(r.top + 60f, ca.top - 10f)
             val layer = c.saveLayerAlpha(RectF(0f, 0f, full.width(), full.height()), (255 * ta).toInt())
             tipStack.draw(c, tx, ty, tw, shownItem?.optString("name", "") ?: "", shownItem?.optInt("q", 1) ?: 1, tp,
-                r.top + 30f, full.bottom - 20f, tx + tw + 10f, compareHeld = true, steps = tipTs, hint = false)
+                r.top + 30f, full.bottom - 20f, tx + tw + 10f, compareHeld = true, hint = false)
             c.restoreToCount(layer)
         }
         if (!closing) resultLine(c, r.left + 20f, r.right - 20f, r.bottom + 30f, now)
@@ -4579,7 +4576,7 @@ class InteractView(context: Context) : View(context) {
             val tx = x0 + cw + 26f
             val tw = (inner.right - 8f - tx - 14f) / 2f
             tipStack.draw(c, tx, r.top + 112f, tw, shownItem?.optString("name", "") ?: "", shownItem?.optInt("q", 1) ?: 1, t,
-                r.top + 112f, strip.top - 10f, tx + tw + 14f, compareHeld = true, steps = tipTs, hint = false)
+                r.top + 112f, strip.top - 10f, tx + tw + 14f, compareHeld = true, hint = false)
         }
         // the game's own footer as buttons: Loot (A), Loot All (X), Close (B)
         val e = shown?.let { s0 -> entries().firstOrNull { it.cmd == s0 } }
@@ -5100,7 +5097,7 @@ class InteractView(context: Context) : View(context) {
             }
             tipStack.draw(c, tx, ty, tw, chosenItem?.let { TipStack.strip(it.optString("name", "")) }?.takeIf { it.isNotEmpty() }
                 ?: (t.optJSONArray("lines")?.optJSONObject(0)?.optString("t") ?: ""), chosenItem?.optInt("quality", 1) ?: 1, t,
-                r.top + 112f, inner.bottom - UiKit.STRIP - 10f, tx, compareHeld = false, steps = tipTs, hint = false)
+                r.top + 112f, inner.bottom - UiKit.STRIP - 10f, tx, compareHeld = false, hint = false)
             c.restoreToCount(tl)
         }
         // the strip: the words; Hold to delete (A) with its ring; Back (B)

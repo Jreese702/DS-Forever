@@ -1493,6 +1493,8 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     private var menuBox: RectF? = null
     private var whisperCell: RectF? = null
     private var viewBox: RectF? = null
+    /** the open link's view scrolled past the cap (feat/tooltip-scroll) */
+    private val viewScroll by lazy { TipScroll(this) }
 
     private val fadePaint = Paint()
 
@@ -1613,7 +1615,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
 
     /** the open link's view, just above its line: the game's tooltip (items, spells, quests), or a player's card and Whisper */
     private fun drawView(c: Canvas) {
-        viewBox = null; whisperCell = null
+        viewBox = null; whisperCell = null; viewScroll.clear()
         if (!viewOpen) return
         val f = pad.focus as? Focus.Link ?: return
         val l = selected ?: return
@@ -1641,10 +1643,22 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
                     else TipStack.lines(tl, first != null && TipStack.strip(first.optString("t")) == p.link.n)
         }
         val acts = if (p.link.k == "player") listOf<Pair<String?, String>>("rev_a" to "Whisper") else emptyList()
-        val h = UiKit.tooltip(c, 0f, -9999f, w, name, nameColour, lines, alpha = 0).height() + (if (acts.isEmpty()) 0f else 62f)
+        // feat/tooltip-scroll: never taller than the cap (TipCap.MAX_H) or the log; a taller one is cut, the right stick (read) or a
+        // finger scrolls it, from its top for each link
+        val actH = if (acts.isEmpty()) 0f else 62f
+        val tipH = UiKit.tooltip(c, 0f, -9999f, w, name, nameColour, lines, alpha = 0).height()
+        val roomH = log.height() - 8f - actH
+        val winH = TipCap.window(tipH, roomH)
+        val over = TipCap.over(tipH, roomH)
+        val h = winH + actH
         var y = words.top - h - 10f
         if (y < log.top + 4f) y = (words.bottom + 10f).coerceAtMost(log.bottom - h)
-        val box = UiKit.tooltip(c, x, y, w, name, nameColour, lines)
+        val box = RectF(x, y, x + w, y + winH)
+        val px = viewScroll.frame("${p.link.k} ${p.link.tipKey} ${p.link.n}", over, box)
+        c.save(); c.clipRect(x - 4f, y, x + w + 4f, y + winH)
+        UiKit.tooltip(c, x, y - px, w, name, nameColour, lines)
+        if (over > 0f) TipCap.marks(c, x, y, x + w, y + winH, px, over, 255)
+        c.restore()
         viewBox = box
         if (acts.isNotEmpty()) whisperCell = UiKit.tooltipActions(c, box, acts).firstOrNull()
     }
@@ -1760,6 +1774,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             return true
         }
         if (e.actionMasked == MotionEvent.ACTION_DOWN && board == Board.NONE && micHit?.contains(e.x, e.y) == true) { startVoice(); return true }
+        if (viewScroll.touch(e)) { invalidate(); return true }         // feat/tooltip-scroll: a finger drags a capped link view
         if (e.actionMasked == MotionEvent.ACTION_DOWN) {
             menuBox?.let { box ->
                 val i = menuRows.indexOfFirst { it.contains(e.x, e.y) }

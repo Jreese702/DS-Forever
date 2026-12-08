@@ -232,15 +232,9 @@ object BagsCursor {
      * past [STICK_DEADZONE] the vertical deflection [y] (down +, evdev's) scrolls smoothly, proportional, [STICK_SPEED] px a second at
      * full; [dtMs] since the last step; clamped to 0..[max]. A tooltip that fits ([max] 0) never scrolls.
      */
-    const val STICK_DEADZONE = 0.25f
-    const val STICK_SPEED = 1200f
-    fun stickScroll(scrolled: Float, max: Float, y: Float, dtMs: Long): Float {
-        if (max <= 0f) return 0f
-        val a = kotlin.math.abs(y)
-        if (a <= STICK_DEADZONE) return scrolled.coerceIn(0f, max)
-        val k = (a - STICK_DEADZONE) / (1f - STICK_DEADZONE) * kotlin.math.sign(y)
-        return (scrolled + k * STICK_SPEED * dtMs / 1000f).coerceIn(0f, max)
-    }
+    const val STICK_DEADZONE = TipCap.DEADZONE
+    const val STICK_SPEED = TipCap.SPEED
+    fun stickScroll(scrolled: Float, max: Float, y: Float, dtMs: Long): Float = TipCap.stick(scrolled, max, y, dtMs)   // now shared
 
     /**
      * THE FULL TOOLTIP EVERY TIME (bags-tip1, the user 2026-11-13: "the tool tip shows one thing for a half second and has to load the
@@ -309,13 +303,17 @@ object BagsCursor {
     const val MIN_SCALE = 0.62f
     private const val SCALE_STEP = 0.04f
 
-    fun fit(top: Float, bottom: Float, rowY: Float, plateH: Float, height: (Float) -> Float): Fit {
-        val room = bottom - top
+    fun fit(top: Float, bottom: Float, rowY: Float, plateH: Float, maxH: Float = Float.MAX_VALUE, height: (Float) -> Float): Fit {
+        // feat/tooltip-scroll ([maxH], TipCap.MAX_H): the tooltip itself is never taller than the cap; cut, its window stands by its row
+        val room = minOf(bottom - top, maxH + plateH)
         var s = 1f
         while (true) {
             val h = height(s)
             if (h + plateH <= room) return Fit(s, maxOf(top, minOf(rowY, bottom - plateH - h)), h, 0f)
-            if (s <= MIN_SCALE + 1e-4f) return Fit(s, top, room - plateH, h - (room - plateH))
+            if (s <= MIN_SCALE + 1e-4f) {
+                val win = room - plateH
+                return Fit(s, maxOf(top, minOf(rowY, bottom - plateH - win)), win, h - win)
+            }
             s = maxOf(MIN_SCALE, s - SCALE_STEP)
         }
     }
