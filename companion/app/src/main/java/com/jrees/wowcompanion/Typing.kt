@@ -293,5 +293,12 @@ object Typing {
         return out
     }
 
+    /** [m] with every count at most one (the words kept, in their order; fix/autocorrect-finger: [TypingWords]' one-time reset) */
+    fun resetCounts(m: Map<String, Int>): LinkedHashMap<String, Int> {
+        val out = LinkedHashMap<String, Int>()
+        for ((w, n) in m) out[w] = n.coerceAtMost(1)
+        return out
+    }
+
     const val MAX_LEARNED = 1500
 }

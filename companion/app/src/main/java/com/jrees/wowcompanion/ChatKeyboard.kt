@@ -522,13 +522,19 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
      * twice, or kept), the list's words and slang ([TypingDict])
      */
     private fun knownWords(): (String) -> Boolean {
-        val mine = HashSet<String>()
-        mine.addAll(TypingWords.nameSet())
-        runCatching { words() }.getOrDefault(emptyList()).forEach { mine.add(it.trim().lowercase()) }
-        runCatching { Typing.wordsOf(words()) }.getOrDefault(emptyList()).forEach { mine.add(it.lowercase()) }
-        runCatching { Typing.wordsOf(TypingWords.game()) }.getOrDefault(emptyList()).forEach { mine.add(it.lowercase()) }
-        runCatching { mine.addAll(TypingWords.knownLearned(context)) }
-        return { w -> w in mine || TypingDict.isWord(w) }
+        val why = knownWhy()
+        return { w -> why(w) != null }
+    }
+
+    /** as [knownWords], saying which kind of known word it is (the log's reason, never the word); null = not known */
+    private fun knownWhy(): (String) -> String? {
+        val app = HashSet<String>()
+        app.addAll(TypingWords.nameSet())
+        runCatching { words() }.getOrDefault(emptyList()).forEach { app.add(it.trim().lowercase()) }
+        runCatching { Typing.wordsOf(words()) }.getOrDefault(emptyList()).forEach { app.add(it.lowercase()) }
+        runCatching { Typing.wordsOf(TypingWords.game()) }.getOrDefault(emptyList()).forEach { app.add(it.lowercase()) }
+        val mine = runCatching { TypingWords.knownLearned(context) }.getOrDefault(emptySet())
+        return { w -> when { TypingDict.isWord(w) -> "on the list"; w in app -> "a name or game word"; w in mine -> "learned"; else -> null } }
     }
 
     /** the word at the caret with its missing space put back ("higuys" -> "hi guys"); null = none ([Typing.split]) */
@@ -539,8 +545,9 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
         if (w.length < 4) return null
         val names = TypingWords.nameSet()
         if (Typing.guarded(t, ws, w, names)) return null
-        // the device's spell checker says it is a word: never split ("carpet" is not "car pet")
-        if (TypingWords.verdict(w)?.typo == false) return null
+        // the device's spell checker says it is a word: never split ("carpet" is not "car pet"). fix/autocorrect-finger: only when it says
+        // so (IN_THE_DICTIONARY); an answer that is merely not a typo (the checker could not tell) is no word
+        if (TypingWords.verdict(w)?.known == true) return null
         return Typing.split(w, TypingDict::pieceRank, known)
     }
 
@@ -552,24 +559,35 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
      * word, a guarded one: never.
      */
     private fun autoFix(t: String): Triple<String, Int, String>? {
-        if (!typingOn || !Settings.autocorrect) return null
+        if (!typingOn) return null                                              // a sign-in board, a box with no typing help: not a word said
+        if (!Settings.autocorrect) return skipped("Autocorrect is off")
         val c = caret.at
-        if (Typing.midWord(t, c)) return null
+        if (Typing.midWord(t, c)) return skipped("the caret is inside a word")
         val ws = Typing.wordStart(t, c)
         val w = t.substring(ws, c)
+        if (w.isEmpty()) return null                                            // Space after a space: nothing finished
         val names = TypingWords.nameSet() + runCatching { words() }.getOrDefault(emptyList()).map { it.lowercase() }
-        if (Typing.guarded(t, ws, w, names)) return null
+        if (Typing.guarded(t, ws, w, names)) return skipped("guarded (a command, link, name, number or capitals)")
         val v = TypingWords.verdict(w)
-        if (v != null && !v.typo) return null
-        val known = knownWords()
-        if (known(w.lowercase())) return null
+        // fix/autocorrect-finger: only a word the checker KNOWS is left alone (1610 also left every word it merely did not flag)
+        if (v != null && v.known) return skipped("the spell checker knows the word")
+        val why = knownWhy()
+        why(w.lowercase())?.let { return skipped("a known word ($it)") }
+        val known: (String) -> Boolean = { why(it) != null }
         val rep = splitAt(t, c, known)
-            ?: v?.let { Typing.correction(w, true, it.sugg, localWords(), emptySet()) }
+            ?: v?.takeIf { it.typo }?.let { Typing.correction(w, true, it.sugg, localWords(), emptySet()) }
             ?: TypingDict.nearest(w)?.let { Typing.matchCase(w, it) }
-            ?: return null
+            ?: return skipped("no split nor fix found (${w.length} letters, checker: ${v?.let { if (it.typo) "typo" else "unsure" } ?: "no answer"})")
         DiagLog.event("typing", "autocorrect (${w.length} -> ${rep.length} letters${if (' ' in rep) ", a space" else ""})")     // never the words
+        typeLog("autocorrect fired (${w.length} -> ${rep.length} letters${if (' ' in rep) ", a space" else ""})")
         return Triple(t.substring(0, ws) + rep + t.substring(c), ws + rep.length, w)
     }
+
+    /** autocorrect left a finished word as it was: the reason to logcat (WCTYPE), never the word (fix/autocorrect-finger) */
+    private fun skipped(reason: String): Triple<String, Int, String>? { typeLog("autocorrect skipped: $reason"); return null }
+
+    /** one line under WCTYPE (fix/autocorrect-finger: the diag file is private, so a device read had nothing to confirm 1610 with) */
+    private fun typeLog(line: String) { runCatching { android.util.Log.i(TYPE_TAG, line) } }
 
     private fun learnSent() {
         if (!typingOn || !learn) return
@@ -1384,6 +1402,9 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
     fun voiceTouchAt(e: MotionEvent): Boolean { if (sheet == null) return false; voiceTouch(e); return true }
 
     companion object {
+        /** logcat tag of autocorrect's fired / skipped lines (counts and reasons only, never the words) */
+        const val TYPE_TAG = "WCTYPE"
+
         /**
          * the keyboard's whole height at scale [k] (1 = the Thor's bottom screen; [scaleFor]): the rows and the board's margins. A host
          * that places the board itself asks the board's own ([boardHeight], or [fullHeight] of a view on its screen)
