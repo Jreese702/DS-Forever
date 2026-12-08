@@ -45,7 +45,7 @@ object DocMemory {
         "castev",                                                     // ActionBar cb18: a cast event (the host flashes it only while current)
         "padaim",                                                     // TapPad pad28: the game aims a placement (current only; TapAim)
         "gwin",                                                       // Radial r31: the pause wheel's game windows (current only; resent on change)
-        "collpad",                                                    // feat/collections-room: a press while the Collections room holds (current only)
+        "collpad", "collack",                                                    // feat/collections-room: a press while the Collections room holds (current only)
     )
 
     fun keeps(type: String): Boolean = type in KEEP

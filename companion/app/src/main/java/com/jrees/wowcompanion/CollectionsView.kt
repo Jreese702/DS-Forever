@@ -21,8 +21,8 @@ import org.json.JSONObject
  * Toys / Heirlooms / Appearances as the study's mock-ups). The game's Collections window rebuilt from the add-on's `coll` document
  * (CollectionsModel); the game's own window stays one button away ("Game window": the pause wheel's GameWindows route, [onGameWindow]).
  *
- * The controller: while the room shows it holds the controller as the add-on's guest "collections" (aurapick's `copen` on showing,
- * `cclose` on leaving: no game action); every press comes back relayed (`collpad`) and the cursor is the app's own. L / R step the tabs.
+ * The controller: while the room shows it holds the controller as the add-on's guest "collections" (the fourth-page code 7 on
+ * showing, 8 on leaving, Book b104; the user: "Legacy gives back 4": no game action); every press comes back relayed (`collpad`) and the cursor is the app's own. L / R step the tabs.
  * B backs out of the details / the filter / the looks grid, then leaves for Home.
  *
  * Filters are the APP's (Favorites only): the game's journal filters are its window's saved settings and never touched.
@@ -33,6 +33,11 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
     var onLeave: () -> Unit = {}
     /** the "Game window" button: the game's own Collections window (the host's GameWindows route); a refusal's line, or null = done */
     var onGameWindow: () -> String? = { null }
+    /** in a fight (the host's word): Summon / Favorite wait for its end, as the add-on refuses them */
+    var inFight: () -> Boolean = { false }
+    /** the last refusal the add-on sent (`collack`) */
+    var lastAck: CollectionsModel.Ack? = null
+        private set
 
     var state: State? = null
         private set
@@ -70,11 +75,11 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
         state = CollectionsModel.merge(state, msg)
         if (tab !in CollectionsModel.tabs(state)) { tab = Tab.MOUNTS; zone = Zone.LIST }
         if (live && shown && !openSent) sendOpen("on a document")
-        if (live) reconcile()
+        if (live) { reconcile(); wantPick() }
         invalidate()
     }
 
-    /** the room came on the screen: it takes the controller (aurapick's `copen`, no game action) */
+    /** the room came on the screen: it takes the controller (page-4 code 7, no game action) */
     fun onShown() {
         shown = true; openSent = false; retries = 0; lastPadN = -1
         zone = Zone.LIST; said = null
@@ -83,14 +88,15 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
         invalidate()
     }
 
-    /** the room was left: the controller goes back (`cclose`, no game action) */
+    /** the room was left: the controller goes back (page-4 code 8, no game action) */
     fun onHidden() {
         if (shown) { val sent = tapDoor(close = true); if (sent) closeTapAt = SystemClock.uptimeMillis(); Log.i(TAG, "hidden: close ${if (sent) "sent" else "not sent"}") }
         shown = false; openSent = false; retries = 0
+        removeCallbacks(pickRun); askedFor = null
         reconcileLater()
     }
 
-    /** Home's self-heal: the add-on still holds for this room while it is not on screen; one `cclose` (no game action) */
+    /** Home's self-heal: the add-on still holds for this room while it is not on screen; one close (page-4 code 8, no game action) */
     fun freeAgain(): Boolean {
         val sent = tapDoor(close = true)
         if (sent) closeTapAt = SystemClock.uptimeMillis()
@@ -107,8 +113,8 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
 
     private fun tapDoor(close: Boolean): Boolean {
         val d = state?.door ?: return false
-        val col = (if (close) d.close else d.open) ?: return false
-        return TapBridge.tap(context, d.pad, d.row, col)
+        val code = (if (close) d.close else d.open) ?: return false
+        return TapBridge.taps(context, d.pad, PadMapModel.page4(code)) { w -> Log.i(TAG, "door: refused ($w)") }
     }
 
     /** the add-on's own word (`ctl.want`) against the screen; a lost tap goes again after RETRY_MS, at most RETRY_MAX times */
@@ -144,6 +150,7 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
     fun setTab(t: Tab) {
         if (t == tab) return
         tab = t; zone = Zone.LIST; btn = 0; said = null
+        wantPick()
         invalidate()
     }
 
@@ -154,13 +161,64 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
     private fun index(t: Tab = tab): Int = (sel[t] ?: 0).coerceIn(0, maxOf(0, n(t) - 1))
     private fun lookCat(): CollectionsModel.LookCat? = state?.looks?.getOrNull(index(Tab.LOOKS))
 
-    /** the buttons of the details pane, in order (step 1: the game's own window) */
-    private fun buttons(): List<String> = listOf(GAME_WINDOW)
+    private fun fight(): Boolean = inFight() || state?.combat == true
 
-    private fun press(b: String) {
-        when (b) {
-            GAME_WINDOW -> onGameWindow()?.let { say(it) }
+    /** the buttons of the details pane, in order (CollectionsModel.buttons: the actions, then the game's own window) */
+    private fun buttons(): List<CollectionsModel.Btn> = CollectionsModel.buttons(state, tab, fav(), index(), fight())
+
+    /** a button pressed (A on it, a finger, or its face button): ONE tap on its cell = ONE call in the game */
+    private fun press(b: CollectionsModel.Btn) {
+        if (b.key == CollectionsModel.WIN) { onGameWindow()?.let { say(it) }; return }
+        if (!b.enabled) {
+            say(Tr.t(when {
+                fight() -> "After the fight"
+                state?.keys?.on != true -> "Waiting for the room's row"
+                b.waiting -> "One moment"
+                else -> "Not here"
+            }))
+            return
         }
+        val cell = CollectionsModel.actCell(state, b.key) ?: return
+        val sent = TapBridge.tap(context, state?.door?.pad, cell.first, cell.second) { w -> Log.i(TAG, "${b.key}: refused ($w)") }
+        Log.i(TAG, "${b.key} ${if (sent) "sent" else "not sent"} (${cell.first} ${cell.second})")
+    }
+    private fun pressKey(key: String) { buttons().firstOrNull { it.key == key }?.let { press(it) } }
+
+    // ---------------------------------------------------------------- the pick (co2): the entry under the cursor, told to the add-on
+
+    private var askedFor: String? = null
+    private var askedAt = -1_000_000L
+    private val pickRun = Runnable { sendPick() }
+
+    /** the cursor rests on an entry the add-on has not echoed: its pick goes after PICK_REST_MS (one at a time) */
+    private fun wantPick() {
+        removeCallbacks(pickRun)
+        if (!shown || state?.keys?.on != true) return
+        val k = CollectionsModel.kind(tab) ?: return
+        val tg = CollectionsModel.target(state, tab, fav(), index()) ?: return
+        if (CollectionsModel.echoed(state, k, tg.first)) return
+        postDelayed(pickRun, PICK_REST_MS)
+    }
+
+    private fun sendPick() {
+        val k = CollectionsModel.kind(tab) ?: return
+        val tg = CollectionsModel.target(state, tab, fav(), index()) ?: return
+        if (CollectionsModel.echoed(state, k, tg.first)) return
+        val now = SystemClock.uptimeMillis()
+        val what = "$k:${tg.first}"
+        if (what == askedFor && now - askedAt < RETRY_MS) { postDelayed(pickRun, RETRY_MS - (now - askedAt) + 50); return }
+        val cells = CollectionsModel.pickCells(state, k, tg.second) ?: return
+        val sent = TapBridge.tapsSpaced(context, state?.door?.pad, cells, PICK_GAP_MS) { w -> Log.i(TAG, "pick: refused ($w)") }
+        if (sent) { askedFor = what; askedAt = now }
+        Log.i(TAG, "pick $what (#${tg.second}) ${if (sent) "sent" else "not sent"}")
+    }
+
+    /** the add-on's answer to a tap (`collack`): a refusal says why, in the game's own words where it gave them */
+    fun onAck(msg: JSONObject) {
+        val a = CollectionsModel.parseAck(msg) ?: return
+        lastAck = a
+        if (a.op != "pick") CollectionsModel.ackLine(a)?.let { say(it) }
+        invalidate()
     }
 
     private fun say(line: String) { said = line; saidAt = SystemClock.uptimeMillis(); invalidate(); postDelayed({ invalidate() }, SAY_MS + 50) }
@@ -183,7 +241,10 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
             "PADDUP", "PADDDOWN", "PADDLEFT", "PADDRIGHT" -> move(k)
             "PAD1" -> a()
             "PAD2" -> back()
+            "PAD4" -> if (zone == Zone.LIST || zone == Zone.BUTTON) pressKey("fav")                  // Y: Favorite / Unfavorite
+            "PAD3" -> if (tab == Tab.MOUNTS && (zone == Zone.LIST || zone == Zone.BUTTON)) pressKey("rnd")   // X: random favorite
         }
+        wantPick()
         invalidate()
     }
 
@@ -213,10 +274,22 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
             }
             Zone.BUTTON -> {
                 val b = buttons()
+                val pair = paired(b)
+                val looks = tab == Tab.LOOKS && lookCat()?.looks?.isNotEmpty() == true
                 when (k) {
-                    "PADDUP" -> if (btn > 0) btn-- else if (tab == Tab.LOOKS && lookCat()?.looks?.isNotEmpty() == true) zone = Zone.LOOKS
-                    "PADDDOWN" -> if (btn < b.size - 1) btn++
-                    "PADDLEFT" -> zone = if (tab == Tab.LOOKS && lookCat()?.looks?.isNotEmpty() == true) Zone.LOOKS else Zone.LIST
+                    // the paired first row (Summon | Favorite) is ONE row for up / down
+                    "PADDUP" -> when {
+                        pair && btn <= 1 -> {}
+                        pair && btn == 2 -> btn = 0
+                        btn > 0 -> btn--
+                        looks -> zone = Zone.LOOKS
+                    }
+                    "PADDDOWN" -> when {
+                        pair && btn <= 1 -> btn = 2
+                        btn < b.size - 1 -> btn++
+                    }
+                    "PADDRIGHT" -> if (pair && btn == 0) btn = 1
+                    "PADDLEFT" -> if (pair && btn == 1) btn = 0 else zone = if (looks) Zone.LOOKS else Zone.LIST
                 }
             }
         }
@@ -225,9 +298,18 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
     private fun a() {
         when (zone) {
             Zone.FILTER -> toggleFav()
-            Zone.LIST -> if (tab == Tab.LOOKS && lookCat()?.looks?.isNotEmpty() == true) { zone = Zone.LOOKS; lookSel = 0 }
+            Zone.LIST -> if (tab == Tab.LOOKS && lookCat()?.looks?.isNotEmpty() == true) { zone = Zone.LOOKS; lookSel = 0 } else listA()
             Zone.LOOKS -> {}
             Zone.BUTTON -> buttons().getOrNull(btn)?.let { press(it) }
+        }
+    }
+
+    /** A on the list itself: the tab's first action (Summon / Dismiss, Use) */
+    private fun listA() {
+        when (tab) {
+            Tab.MOUNTS, Tab.PETS -> pressKey("sum")
+            Tab.TOYS -> pressKey("use")
+            else -> {}
         }
     }
 
@@ -241,6 +323,7 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
     private fun toggleFav() {
         favOnly[tab] = !fav()
         sel[tab] = 0; first[tab] = 0
+        wantPick()
         invalidate()
     }
 
@@ -319,15 +402,26 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
     }
 
     /** the details pane's buttons stacked in [r] from its bottom up */
+    /** the first two buttons share a row when they are the entry's two actions (Summon / Use beside Favorite), as the mock-up */
+    private fun paired(b: List<CollectionsModel.Btn>) = b.size >= 3 && b[0].key in setOf("sum", "use") && b[1].key == "fav"
+    private fun rowsOf(b: List<CollectionsModel.Btn>) = if (paired(b)) b.size - 1 else b.size
+    private fun btnTop(bottom: Float) = bottom - 10f - rowsOf(buttons()) * BTN_PITCH
+
     private fun drawButtons(c: Canvas, r: RectF) {
         val b = buttons()
-        val bh = 90f; val gap = 14f
-        for ((i, name) in b.withIndex()) {
-            val top = r.bottom - (b.size - i) * bh - (b.size - 1 - i) * gap
-            val br = RectF(r.left, top, r.right, top + bh)
-            UiKit.button(c, br, Tr.t(name), UiKit.Button.UP)
+        val rows = rowsOf(b)
+        btn = btn.coerceIn(0, maxOf(0, b.size - 1))
+        for ((i, x) in b.withIndex()) {
+            val rowI = if (paired(b) && i >= 1) i - 1 else i
+            val top = r.bottom - (rows - rowI) * BTN_PITCH + 14f
+            val half = paired(b) && i <= 1
+            val left = if (half && i == 1) r.centerX() + 7f else r.left
+            val right = if (half && i == 0) r.centerX() - 7f else r.right
+            val br = RectF(left, top, right, top + BTN_PITCH - 14f)
+            val st = if (x.enabled) UiKit.Button.UP else UiKit.Button.DISABLED
+            if (x.glyph != null) UiKit.button(c, br, x.label, x.glyph, st, waiting = x.waiting) else UiKit.button(c, br, Tr.t(x.label), st)
             if (zone == Zone.BUTTON && btn == i) UiKit.focus(c, br)
-            hits += br to { zone = Zone.BUTTON; btn = i; press(name) }
+            hits += br to { zone = Zone.BUTTON; btn = i; press(x) }
         }
     }
 
@@ -368,7 +462,7 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
         UiKit.pane(c, RectF(split, 156f, w, bottom), right = true)
         UiKit.paneDivider(c, split, 156f, bottom)
         val x0 = split + 30f
-        val btnTop = bottom - 10f - buttons().size * 104f
+        val btnTop = btnTop(bottom)
         if (count > 0) {
             if (tab == Tab.MOUNTS) {
                 val m = CollectionsModel.mounts(s, fav())[at]
@@ -436,7 +530,7 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
         UiKit.pane(c, RectF(split, 156f, w, bottom), right = true)
         UiKit.paneDivider(c, split, 156f, bottom)
         val x0 = split + 30f
-        val btnTop = bottom - 10f - buttons().size * 104f
+        val btnTop = btnTop(bottom)
         if (count > 0) {
             if (tab == Tab.TOYS) {
                 val t = CollectionsModel.toys(s, fav())[at]
@@ -479,7 +573,7 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
         UiKit.pane(c, RectF(split, 156f, w, bottom), right = true)
         UiKit.paneDivider(c, split, 156f, bottom)
         val cat = cats.getOrNull(at)
-        val btnTop = bottom - 10f - buttons().size * 104f
+        val btnTop = btnTop(bottom)
         if (cat != null) {
             text(c, "${cat.name}: ${cat.count} ${Tr.t("looks collected")}", split + 30f, 190f, 28f, Theme.gold, w - split - 60f)
             val cols = CollectionsModel.LOOK_COLS
@@ -537,6 +631,7 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
             }
             MotionEvent.ACTION_UP -> {
                 if (!moved) hits.lastOrNull { it.first.contains(e.x, e.y) }?.second?.invoke()
+                wantPick()
                 invalidate()
             }
         }
@@ -555,7 +650,9 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
 
     companion object {
         const val TAG = "WCCOLL"
-        const val GAME_WINDOW = "Game window"
+        const val PICK_REST_MS = 250L
+        const val PICK_GAP_MS = 120L
+        const val BTN_PITCH = 104f
         const val RETRY_MS = 1500L
         const val RETRY_MAX = 3
         const val SAY_MS = 4000L

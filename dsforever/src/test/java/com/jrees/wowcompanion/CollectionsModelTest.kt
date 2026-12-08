@@ -27,7 +27,9 @@ class CollectionsModelTest {
              {"id":122350,"n":"Tattered Dreadmist Mantle","i":2002,"s":"Vendor"}]},
         "a":[{"c":1,"n":"Head","k":3,"l":[[502,8020],[500,8000]],"w":[502]}],
         "ctl":{"held":true,"want":true,"n":2},
-        "door":{"row":"aurapick","open":2,"close":3,"pad":{"rows":{"aurapick":42}}},
+        "door":{"p4":true,"open":7,"close":8,"pad":{"rows":{"padtab":40,"coll":46}}},
+        "keys":{"row":"coll","on":true,"cols":{"sum":0,"fav":1,"rnd":2,"use":3,"km":4,"kp":5,"kt":6,"h0":7,"t0":12,"o0":22}},
+        "sel":{"k":"m","id":6},
         "str":{"MOUNTS":"Mounts","PETS":"Pets","TOY_BOX":"Toy Box","HEIRLOOMS":"Heirlooms","WARDROBE":"Appearances"}}}""")
 
     private fun st() = CollectionsModel.merge(null, doc)!!
@@ -50,7 +52,10 @@ class CollectionsModelTest {
         assertEquals(setOf(502), s.looks!![0].worn)
         assertEquals(CollectionsModel.Look(500, 8000), s.looks!![0].looks[1])
         assertTrue(s.ctl.held && s.ctl.want)
-        assertEquals(2, s.door!!.open); assertEquals(3, s.door!!.close); assertEquals("aurapick", s.door!!.row)
+        assertEquals(7, s.door!!.open); assertEquals(8, s.door!!.close)
+        assertEquals(PadMapModel.P4_COLL_OPEN, s.door!!.open); assertEquals(PadMapModel.P4_COLL_CLOSE, s.door!!.close)
+        assertEquals(CollectionsModel.Sel("m", "6", null), s.sel)
+        assertTrue(s.keys!!.on)
     }
 
     @Test fun aPartLeftOutStaysAndAPartSentReplaces() {
@@ -142,5 +147,71 @@ class CollectionsModelTest {
         val s = CollectionsModel.merge(null, JSONObject("""{"type":"coll","c":{"m":[{"id":0,"n":"x"},{"id":5},{"id":6,"n":"ok"}]}}"""))
         assertNotNull(s)
         assertEquals(listOf(6), s!!.mounts!!.map { it.id })
+    }
+
+    // ---------------------------------------------------------------- co2: the actions
+
+    @Test fun theDoorIsPageFourCodesSevenAndEight() {
+        // the user, on the codes: "Legacy gives back 4" - codes 7-10 are this room's (Legacy keeps 6)
+        assertEquals(7..10, PadMapModel.PAGE4_CODES["collections"])
+        assertEquals(listOf("padtab" to 39, "padtab" to 38, "padtab" to 0, "padtab" to 7), PadMapModel.page4(PadMapModel.P4_COLL_OPEN))
+    }
+
+    @Test fun aPickIsTheKindThenThreeDigitsOfTheAddOnsOwnIndex() {
+        val s = st()
+        // the third mount of the add-on's list (index 2): km, h0+0, t0+0, o0+2
+        assertEquals(listOf("coll" to 4, "coll" to 7, "coll" to 12, "coll" to 24), CollectionsModel.pickCells(s, "m", 2))
+        assertEquals(listOf("coll" to 6, "coll" to 7 + 2, "coll" to 12 + 4, "coll" to 22 + 9), CollectionsModel.pickCells(s, "t", 249))
+        assertNull("past what three digits name", CollectionsModel.pickCells(s, "m", 500))
+        val off = s.copy(keys = s.keys!!.copy(on = false))
+        assertNull("the row not on: no pick", CollectionsModel.pickCells(off, "m", 0))
+        // Favorites only: the shown entry keeps its place in the add-on's list
+        assertEquals("6" to 1, CollectionsModel.target(s, CollectionsModel.Tab.MOUNTS, true, 0))
+        assertEquals("BattlePet-0-2" to 1, CollectionsModel.target(s, CollectionsModel.Tab.PETS, false, 1))
+        assertNull(CollectionsModel.target(s, CollectionsModel.Tab.LOOKS, false, 0))
+    }
+
+    @Test fun actionsGoOnlyOnTheEchoedPickAndNeverInAFight() {
+        val s = st()                                                       // sel = mount 6 (Brown Horse, index 1)
+        val b = CollectionsModel.buttons(s, CollectionsModel.Tab.MOUNTS, false, 1, fight = false)
+        assertEquals(listOf("sum", "fav", "rnd", "win"), b.map { it.key })
+        assertTrue(b[0].enabled); assertEquals("Summon", b[0].label)
+        assertEquals("Unfavorite", b[1].label); assertTrue(b[1].enabled)
+        // another mount under the cursor: not echoed yet, its actions wait
+        val other = CollectionsModel.buttons(s, CollectionsModel.Tab.MOUNTS, false, 2, fight = false)
+        assertFalse(other[0].enabled); assertTrue(other[0].waiting)
+        // the mount that is out: Dismiss
+        val out = CollectionsModel.merge(s, JSONObject("""{"type":"coll","c":{"sel":{"k":"m","id":41}}}"""))
+        assertEquals("Dismiss", CollectionsModel.buttons(out, CollectionsModel.Tab.MOUNTS, false, 2, false)[0].label)
+        // the game refuses the drake here: Summon off, even echoed
+        val drake = CollectionsModel.merge(s, JSONObject("""{"type":"coll","c":{"sel":{"k":"m","id":77}}}"""))
+        assertFalse(CollectionsModel.buttons(drake, CollectionsModel.Tab.MOUNTS, false, 0, false)[0].enabled)
+        // a fight: everything but the game's window waits
+        val f = CollectionsModel.buttons(s, CollectionsModel.Tab.MOUNTS, false, 1, fight = true)
+        assertEquals(listOf(false, false, false, true), f.map { it.enabled })
+        assertEquals("coll" to 0, CollectionsModel.actCell(s, "sum"))
+    }
+
+    @Test fun useGoesOnlyWhenTheCellHoldsThatToy() {
+        val armed = CollectionsModel.merge(st(), JSONObject("""{"type":"coll","c":{"sel":{"k":"t","id":54452,"armed":54452}}}"""))
+        val b = CollectionsModel.buttons(armed, CollectionsModel.Tab.TOYS, false, 0, false)
+        assertEquals(listOf("use", "fav", "win"), b.map { it.key })
+        assertTrue(b[0].enabled)
+        val notArmed = CollectionsModel.merge(st(), JSONObject("""{"type":"coll","c":{"sel":{"k":"t","id":54452}}}"""))
+        assertFalse(CollectionsModel.buttons(notArmed, CollectionsModel.Tab.TOYS, false, 0, false)[0].enabled)
+        // a toy not collected: no Use
+        val seal = CollectionsModel.merge(st(), JSONObject("""{"type":"coll","c":{"sel":{"k":"t","id":44430}}}"""))
+        assertFalse(CollectionsModel.buttons(seal, CollectionsModel.Tab.TOYS, false, 1, false)[0].enabled)
+        // heirlooms and appearances: the game's window only
+        assertEquals(listOf("win"), CollectionsModel.buttons(armed, CollectionsModel.Tab.LOOKS, false, 0, false).map { it.key })
+    }
+
+    @Test fun aRefusalSaysWhy() {
+        fun ack(why: String?) = CollectionsModel.parseAck(JSONObject().put("type", "collack").put("op", "sum").put("ok", false).apply { why?.let { put("why", it) } })!!
+        assertEquals("You can't use that here.", CollectionsModel.ackLine(ack("You can't use that here.")))
+        assertEquals("After the fight", CollectionsModel.ackLine(ack("combat")))
+        assertEquals("Hidden by the game's own mount filter: favorite it in the game's window", CollectionsModel.ackLine(ack("filtered")))
+        assertNull(CollectionsModel.ackLine(CollectionsModel.parseAck(JSONObject("""{"type":"collack","op":"sum","ok":true,"id":6}"""))!!))
+        assertEquals("6", CollectionsModel.parseAck(JSONObject("""{"type":"collack","op":"sum","ok":true,"id":6}"""))!!.id)
     }
 }

@@ -1695,6 +1695,11 @@ WC.character = { version = CV, barsOnly = BARS_ONLY, emit = emit, collect = COLL
 -- Heirlooms when the game shows that tab, Appearances) read as data, so the bottom screen shows it without the game's window. The game's
 -- own window stays one button away in the room (the pause wheel's GameWindows route).
 --
+-- co2 THE ACTIONS (step 2; the user's picks: "view first, then Summon / Favorite / Use toy"): see THE ROOM'S ROW below. Each is ONE
+-- call for ONE tap of the player's (a plain call: summon / dismiss a mount or a pet, the game's random favorite mount, a favorite
+-- toggled), refused in a fight and wherever the game's own check refuses (GetMountUsabilityByID with indoors, GetPetSummonInfo); Use
+-- toy is protected, so it is a SECURE cell of ours armed with the picked toy (the radial's way): the tap is the hardware press.
+-- Everything else below stays as step 1 had it:
 -- READ-ONLY (step 1, co1). Nothing in this file changes the game: no filter, no favorite, no summon, no CVar, no binding, no macro. The
 -- journal's filters are SAVED settings of the game's window (C_MountJournal.SetCollectedFilterSetting, C_PetJournal.SetFilterChecked,
 -- C_ToyBox.SetCollectedShown, C_TransmogCollection.SetCollectedShown ...): never called; the room filters on the APP side only, from
@@ -1704,8 +1709,8 @@ WC.character = { version = CV, barsOnly = BARS_ONLY, emit = emit, collect = COLL
 --
 -- THE CONTROLLER (as the Calendar room): while the room is on the bottom screen it holds the controller as a guest of interact's shared
 -- capture ("collections"), every press relayed as {"type":"collpad"}; the room's cursor is the app's. The app opens / closes the hold by
--- two fixed keys on the Character add-on's own plain row `aurapick` ("copen" / "cclose", Auras.lua hands them here: the pad is full).
--- No game action either way.
+-- the Spells guest's fourth-page codes 7 / 8 (Book b104: padtab 39, 38, 0, 7 / 8; the user: "Legacy gives back 4"; 9-10 kept for this
+-- room). No game action either way.
 --
 -- WHAT IT SENDS: {"type":"coll","v":CV,"c":{<parts>}}, only the parts that changed (each deduped on its encoded form):
 --   m    mounts collected and shown for this character: { id, n name, i icon, sp spell, f favorite, s source, d description },
@@ -1720,7 +1725,7 @@ WC.character = { version = CV, barsOnly = BARS_ONLY, emit = emit, collect = COLL
 --   h    heirlooms: on = C_HeirloomInfo.HeirloomsAvailable() (the game's tab shows only then), l = { id, n, i, h has, s source }
 --   a    appearances, by the game's own category: { c category, n its name, k collected count, w = worn visuals, l = { {v, icon} } }
 --   ctl  the controller: held, want, why, n
---   door the pad's grid and aurapick's two keys' columns (open / close) for the app's taps
+--   door the pad's grid and the door's two fourth-page codes (open 7 / close 8, Book b104) for the app's taps
 --   str  the game's own words for the tab names and labels
 -- Heavy parts are never walked in a fight (kept dirty, read at its end). The core heartbeat re-sends: the light parts every beat, the
 -- heavy ones every HEAVY_EVERY-th beat while the room wants the controller (else every IDLE_EVERY-th), everything on login / zone.
@@ -1733,12 +1738,13 @@ WC.character = { version = CV, barsOnly = BARS_ONLY, emit = emit, collect = COLL
 
     -- ONE table for the file's state and helpers (the main chunk keeps few locals)
     local K = {
-        V = "co1",            -- bump on every change; co1 THE COLLECTIONS ROOM, READ-ONLY (the user, 2026-12-08)
+        P4_OPEN = 7, P4_CLOSE = 8,     -- Book b104's fourth-page codes for the door (open / close)
+        V = "co2",            -- bump on every change; co2 the actions (row "coll"); co1 THE COLLECTIONS ROOM, READ-ONLY (the user, 2026-12-08)
         GUEST = "collections",
         HEAVY_EVERY = 4, IDLE_EVERY = 16,
         MAX_LOOKS = 120,      -- visuals per category at most (a weapon class may hold hundreds)
         TIP_LINES = 8,
-        PARTS = { "m", "ms", "p", "ps", "t", "h", "a", "ctl", "door", "str" },
+        PARTS = { "m", "ms", "p", "ps", "t", "h", "a", "ctl", "door", "str", "sel", "keys" },
         HEAVY = { m = true, p = true, t = true, h = true, a = true },
         -- the worn slots whose item's look is marked "worn" (head .. tabard, the weapons)
         WORN = { 1, 3, 4, 5, 6, 7, 8, 9, 10, 15, 16, 17, 18, 19 },
@@ -2015,7 +2021,7 @@ WC.character = { version = CV, barsOnly = BARS_ONLY, emit = emit, collect = COLL
         if type(pad) ~= "table" or type(pad.describe) ~= "function" or type(pad.slotFor) ~= "function" then return false end
         local ok, d = pcall(pad.describe)
         if not ok or type(d) ~= "table" then return false end
-        return { row = "aurapick", open = pad.slotFor("aura", "copen"), close = pad.slotFor("aura", "cclose"), pad = d }
+        return { p4 = true, open = K.P4_OPEN, close = K.P4_CLOSE, pad = d }
     end
 
     function K.collect_str()
@@ -2145,28 +2151,217 @@ WC.character = { version = CV, barsOnly = BARS_ONLY, emit = emit, collect = COLL
         if K.take() then K.mark("ctl") end
     end
 
-    -- the door (aurapick's two keys, Auras.lua hands them here): the room came on the screen / was left. No game action.
+    -- the door (Book b104's fourth-page codes 7 / 8): the room came on the screen / was left. No game action.
     function K.open()
         local c = K.ctlr
         c.want = true
         if not c.held then K.take() end
         -- the room shows: everything once more, fresh (an app started after the last change still gets the lists)
         for _, p in ipairs(K.PARTS) do K.dirty[p] = true end
+        K.ensureRow()
         if K.emit(true) then WC.push() end
     end
     function K.close()
         K.ctlr.want = false
         K.release()
-        K.mark("ctl")
+        -- co2: the pick ends with the room; an armed toy is disarmed (out of a fight: in one it already was, at its start)
+        K.sel, K.pk = nil, nil
+        K.armToy(nil)
+        K.mark("ctl", "sel")
+    end
+
+    -- ---------------------------------------------------------------- THE ROOM'S ROW (co2, the actions)
+    -- "coll": a secure row made lazily (out of a fight) as the GUEST of the Calendar's row (TapPad pad21, as the Macros room's "mac"),
+    -- so it costs no row of the pad; leased to the room on every open (fourth-page code 7: taps on padtab, never on this row). Its cells:
+    --   sum 0  A: the pick summoned, or dismissed when it is the one out (a mount / a pet)     plain, on the press
+    --   fav 1  Y: the pick's favorite toggled (mount / pet / toy)                              plain
+    --   rnd 2  X: the game's own random favorite mount (SummonByID 0)                          plain
+    --   use 3  A on a toy: the game's own toy use, type "toy" armed with the PICKED toy        secure, on the release
+    --   km 4 / kp 5 / kt 6: a pick starts (mount / pet / toy), then ONE hundreds cell (h0 + 0..4), ONE tens cell (t0 + 0..9) and ONE
+    --   ones cell (o0 + 0..9) name the entry: index + 1 in the list as this file last sent it. The pick is echoed (`sel` {k, id, armed})
+    --   so the app enables an action only when the echo names the entry under its cursor; a lost tap cancels the pick, never guesses.
+    K.ROW, K.SHARE, K.NCOLS = "coll", "cal", 32
+    K.COL = { sum = 0, fav = 1, rnd = 2, use = 3, km = 4, kp = 5, kt = 6, h0 = 7, t0 = 12, o0 = 22 }
+    K.cells, K.sel, K.pk, K.armed = {}, nil, nil, nil
+
+    function K.ack(op, id, ok, why, did)
+        WC.send(WC.encode({ type = "collack", v = K.V, op = op, id = id, ok = ok and true or false, why = why, did = did }))
+        WC.push()
+    end
+
+    function K.cellInit(btn, col)
+        K.cells[col] = btn
+        if col == K.COL.use and K.armed then
+            btn:SetAttribute("type", "toy"); btn:SetAttribute("toy", K.armed)
+        else
+            btn:SetAttribute("type", nil); btn:SetAttribute("toy", nil)
+        end
+    end
+
+    -- the use cell armed with toy [id] (nil = disarmed); out of a fight only (a secure attribute)
+    function K.armToy(id)
+        if K.inCombat() then return false end
+        local btn = K.cells[K.COL.use]
+        K.armed = id
+        if btn then
+            if id then btn:SetAttribute("type", "toy"); btn:SetAttribute("toy", id)
+            else btn:SetAttribute("type", nil); btn:SetAttribute("toy", nil) end
+        end
+        return true
+    end
+
+    function K.ensureRow()
+        local pad = WC.pad
+        if not (type(pad) == "table" and type(pad.secureRow) == "function") then return false end
+        if not (pad.rows and pad.rows[K.ROW]) then
+            if K.inCombat() then return false end
+            local ok, row = pcall(pad.secureRow, K.ROW, K.NCOLS, K.cellInit, K.onCell, { onPress = true, share = K.SHARE })
+            if not (ok and type(row) == "number") then return false end
+        end
+        if type(pad.lease) == "function" then pcall(pad.lease, K.ROW) end
+        K.dirty.keys, K.dirty.door = true, true
+        return true
+    end
+
+    function K.collect_keys()
+        local pad = WC.pad
+        local made = type(pad) == "table" and pad.rows and pad.rows[K.ROW]
+        if not made then return { row = K.ROW, on = false } end
+        local on = type(pad.holds) ~= "function" or pad.holds(K.ROW) == true
+        return { row = K.ROW, on = on, cols = K.COL }
+    end
+    function K.collect_sel()
+        local s = K.sel
+        if not s then return false end
+        return { k = s.k, id = s.id, armed = K.armed }
+    end
+
+    -- the list a pick names, as last sent
+    function K.listOf(k)
+        if k == "m" then return type(K.cache.m) == "table" and K.cache.m or nil end
+        if k == "p" then return type(K.cache.p) == "table" and K.cache.p or nil end
+        if k == "t" then local t = K.cache.t; return type(t) == "table" and t.l or nil end
+    end
+
+    function K.pick(k, i)
+        local l = K.listOf(k)
+        local e = l and l[i]
+        if not e then K.sel = nil; K.armToy(nil); K.mark("sel"); return K.ack("pick", nil, false, "gone") end
+        local id = k == "p" and e.g or e.id
+        K.sel = { k = k, id = id }
+        K.armToy(k == "t" and e.h and id or nil)
+        K.dirty.sel = true
+        if K.emit() then WC.push() end
+        return K.ack("pick", id, true, (k == "t" and K.armed ~= id) and (K.inCombat() and "combat" or "not collected") or nil)
+    end
+
+    function K.summon()
+        local s = K.sel
+        if not s then return K.ack("sum", nil, false, "nothing picked") end
+        if K.inCombat() then return K.ack("sum", s.id, false, "combat") end
+        if s.k == "m" then
+            local okI, _, _, _, active = CALL(C_MountJournal.GetMountInfoByID, s.id)
+            if okI and P(active) == true then CALL(C_MountJournal.Dismiss); K.mark("ms"); return K.ack("sum", s.id, true, nil, "dismiss") end
+            local okU, usable, err = CALL(C_MountJournal.GetMountUsabilityByID, s.id, true)
+            if okU and P(usable) == false then return K.ack("sum", s.id, false, K.clean(err) or "refused") end
+            CALL(C_MountJournal.SummonByID, s.id)
+            K.mark("ms")
+            return K.ack("sum", s.id, true, nil, "summon")
+        elseif s.k == "p" then
+            local okS, cur = CALL(C_PetJournal.GetSummonedPetGUID)
+            if okS and P(cur) == s.id then
+                if type(C_PetJournal.DismissSummonedPet) == "function" then CALL(C_PetJournal.DismissSummonedPet, s.id)
+                else CALL(C_PetJournal.SummonPetByGUID, s.id) end         -- the game's own toggle
+                K.mark("ps")
+                return K.ack("sum", s.id, true, nil, "dismiss")
+            end
+            local okI, can, _, why = CALL(C_PetJournal.GetPetSummonInfo, s.id)
+            if okI and P(can) == false then return K.ack("sum", s.id, false, K.clean(why) or "refused") end
+            CALL(C_PetJournal.SummonPetByGUID, s.id)
+            K.mark("ps")
+            return K.ack("sum", s.id, true, nil, "summon")
+        end
+        return K.ack("sum", s.id, false, "not a mount or pet")
+    end
+
+    function K.random()
+        if K.inCombat() then return K.ack("rnd", 0, false, "combat") end
+        CALL(C_MountJournal.SummonByID, 0)            -- the game's own "summon random favorite mount" (its window's button)
+        K.mark("ms")
+        return K.ack("rnd", 0, true, nil, "summon")
+    end
+
+    function K.favorite()
+        local s = K.sel
+        if not s then return K.ack("fav", nil, false, "nothing picked") end
+        if K.inCombat() then return K.ack("fav", s.id, false, "combat") end
+        if s.k == "m" then
+            -- the game favorites by the DISPLAYED index (its window's list, after its own filter): found, never guessed
+            local n = TN(function() return C_MountJournal.GetNumDisplayedMounts() end) or 0
+            for i = 1, n do
+                if TN(function() return C_MountJournal.GetDisplayedMountID(i) end) == s.id then
+                    local okF, isFav, canFav = CALL(C_MountJournal.GetIsFavorite, i)
+                    if not okF or P(canFav) == false then return K.ack("fav", s.id, false, "cannot") end
+                    CALL(C_MountJournal.SetIsFavorite, i, P(isFav) ~= true)
+                    K.mark("m")
+                    return K.ack("fav", s.id, true, nil, P(isFav) == true and "off" or "on")
+                end
+            end
+            return K.ack("fav", s.id, false, "filtered")
+        elseif s.k == "p" then
+            local okU, ul = CALL(C_PetJournal.IsJournalUnlocked)
+            if not (okU and P(ul) == true) then return K.ack("fav", s.id, false, "locked") end
+            local okI, info = CALL(C_PetJournal.GetPetInfoTableByPetID, s.id)
+            local was = okI and type(info) == "table" and P(info.isFavorite) == true
+            CALL(C_PetJournal.SetFavorite, s.id, was and 0 or 1)
+            K.mark("p")
+            return K.ack("fav", s.id, true, nil, was and "off" or "on")
+        elseif s.k == "t" then
+            local okI, _, _, _, fav = CALL(C_ToyBox.GetToyInfo, s.id)
+            local was = okI and P(fav) == true
+            CALL(C_ToyBox.SetIsFavorite, s.id, not was)
+            K.mark("t")
+            return K.ack("fav", s.id, true, nil, was and "off" or "on")
+        end
+        return K.ack("fav", s.id, false, "unknown")
+    end
+
+    -- a tap on a cell of the row (plain cells on the press; the use cell after the game's own toy use, on the release)
+    function K.onCell(col)
+        local C = K.COL
+        if col == C.km or col == C.kp or col == C.kt then
+            K.pk = { k = (col == C.km and "m") or (col == C.kp and "p") or "t", step = 1 }
+            return
+        end
+        if col >= C.h0 and col < C.t0 then
+            local pk = K.pk
+            if pk and pk.step == 1 then pk.h, pk.step = col - C.h0, 2 else K.pk = nil end
+            return
+        end
+        if col >= C.t0 and col < C.o0 then
+            local pk = K.pk
+            if pk and pk.step == 2 then pk.t, pk.step = col - C.t0, 3 else K.pk = nil end
+            return
+        end
+        if col >= C.o0 and col < C.o0 + 10 then
+            local pk = K.pk
+            K.pk = nil
+            if not (pk and pk.step == 3) then return K.ack("pick", nil, false, "lost tap") end
+            return K.pick(pk.k, pk.h * 100 + pk.t * 10 + (col - C.o0) + 1)
+        end
+        if col == C.sum then return K.summon() end
+        if col == C.fav then return K.favorite() end
+        if col == C.rnd then return K.random() end
+        if col == C.use then
+            K.mark("t")
+            return K.ack("use", K.armed, K.armed ~= nil, K.armed == nil and "not armed" or nil)
+        end
     end
 
     -- ---------------------------------------------------------------- events
 
-    if type(WC.pad) == "table" and type(WC.pad.slotFor) == "function" then
-        -- the door's two keys on aurapick, claimed at load (after the Character room's open / close, before any buff)
-        WC.pad.slotFor("aura", "copen")
-        WC.pad.slotFor("aura", "cclose")
-        if type(WC.pad.onLayout) == "function" then WC.pad.onLayout(function() K.mark("door") end) end
+    if type(WC.pad) == "table" and type(WC.pad.onLayout) == "function" then
+        WC.pad.onLayout(function() K.mark("door", "keys") end)          -- a new UI scale moves every cell: the app taps the new place
     end
 
     K.EVENTS = {
@@ -2182,6 +2377,8 @@ WC.character = { version = CV, barsOnly = BARS_ONLY, emit = emit, collect = COLL
     K.frame = CreateFrame("Frame")
     K.frame:SetScript("OnEvent", function(_, event)
         local parts = K.EVENTS[event]
+        -- co2: a fight starts (the event comes before the lockdown): the toy cell is disarmed now, its pick no longer armed
+        if event == "PLAYER_REGEN_DISABLED" then K.armToy(nil); K.dirty.sel = true end
         if event == "PLAYER_REGEN_ENABLED" then
             -- the fight's end: who holds now; a room no longer wanted lets go; one still wanted asks again
             K.syncHeld()
@@ -2209,7 +2406,7 @@ WC.character = { version = CV, barsOnly = BARS_ONLY, emit = emit, collect = COLL
             if reason == "heartbeat" then
                 K.beats = K.beats + 1
                 local every = K.ctlr.want and K.HEAVY_EVERY or K.IDLE_EVERY
-                if K.beats % every ~= 0 then pcall(K.emit, { ctl = true, door = true, ms = true, ps = true }) return end
+                if K.beats % every ~= 0 then pcall(K.emit, { ctl = true, door = true, ms = true, ps = true, sel = true, keys = true }) return end
             end
             pcall(K.emit, true)
         end)

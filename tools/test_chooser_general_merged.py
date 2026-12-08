@@ -58,7 +58,7 @@ def world():
 src = SRC["padtabctl"]
 check('local CV = "p70"' in src and "p70 GENERAL, PROFESSIONS AND MOUNTS AS ONE TAB" in src and "p69 A FINGER'S BIND" in src,
       "a. PadTabCtl p70 and its note (p69's kept)")
-check('local BV = "b103"' in SRC["book"] and "b103 GENERAL'S SECTIONS BY TOUCH" in SRC["book"] and "b102 A FINGER'S BIND" in SRC["book"],
+check('local BV = "b104"' in SRC["book"] and "b103 GENERAL'S SECTIONS BY TOUCH" in SRC["book"] and "b102 A FINGER'S BIND" in SRC["book"],
       "a. Book b103 and its note (b102's kept)")
 check('local CTABS = { "spells", "general", "extra", "macros" }' in src, "a. CTABS: Spells, General, Extra, Macros")
 

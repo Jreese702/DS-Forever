@@ -107,10 +107,17 @@ class CollectionsShotsTest {
         val str = JSONObject().put("MOUNTS", "Mounts").put("PETS", "Pets").put("TOY_BOX", "Toy Box").put("HEIRLOOMS", "Heirlooms").put("WARDROBE", "Appearances")
         val c = JSONObject().put("m", m).put("ms", ms).put("p", p).put("ps", ps).put("t", t).put("h", h).put("a", a)
             .put("ctl", JSONObject().put("held", true).put("want", true).put("n", 1)).put("str", str)
+            .put("keys", JSONObject().put("row", "coll").put("on", true).put("cols", JSONObject().put("sum", 0).put("fav", 1).put("rnd", 2)
+                .put("use", 3).put("km", 4).put("kp", 5).put("kt", 6).put("h0", 7).put("t0", 12).put("o0", 22)))
         return JSONObject().put("type", "coll").put("v", "co1").put("c", c)
     }
 
     private fun room(): CollectionsView = CollectionsView(app).apply { onDoc(doc(), live = false) }
+
+    /** the add-on's echo of a pick (co2), as its `coll` part `sel` */
+    private fun echo(v: CollectionsView, k: String, id: Any, armed: Int? = null) =
+        v.onDoc(JSONObject().put("type", "coll").put("c", JSONObject().put("sel", JSONObject().put("k", k).put("id", id)
+            .apply { armed?.let { put("armed", it) } })), live = false)
 
     private fun keys(v: CollectionsView, vararg k: String) { for (x in k) v.onKey(x) }
 
@@ -144,11 +151,21 @@ class CollectionsShotsTest {
         assertTrue("B at the list leaves", left)
     }
 
+    @Test fun theFaceButtonsTapOnlyAnEchoedPick() {
+        val v = room()
+        keys(v, "PADDDOWN", "PADDDOWN")                                    // Brown Horse (id 2), not echoed
+        v.onAck(JSONObject("""{"type":"collack","op":"sum","ok":false,"id":2,"why":"combat"}"""))
+        assertEquals("After the fight", CollectionsModel.ackLine(v.lastAck!!))
+        echo(v, "m", 2)
+        val b = CollectionsModel.buttons(v.state, v.tab, false, 2, false)
+        assertTrue(b.first { it.key == "sum" }.enabled)
+    }
+
     @Test fun theGameWindowButtonSaysARefusal() {
         val v = room()
         var asked = 0
         v.onGameWindow = { asked++; "After the fight" }
-        keys(v, "PADDRIGHT", "PAD1")
+        keys(v, "PADDRIGHT", "PADDDOWN", "PADDDOWN", "PAD1")                    // Summon | Favorite, then Random favorite, then Game window
         assertEquals(1, asked)
     }
 
@@ -164,7 +181,15 @@ class CollectionsShotsTest {
         shot(room().apply { keys(this, "PADRSHOULDER", "PADRSHOULDER", "PADDRIGHT") }, "coll_3_toys")
         shot(room().apply { keys(this, "PADRSHOULDER", "PADRSHOULDER", "PADRSHOULDER") }, "coll_4_heirlooms")
         shot(room().apply { keys(this, "PADLSHOULDER", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDRIGHT", "PADDRIGHT") }, "coll_5_appearances")
-        shot(room().apply { onGameWindow = { "After the fight" }; keys(this, "PADDRIGHT", "PAD1") }, "coll_6_game_window_refused")
+        shot(room().apply { onGameWindow = { "After the fight" }; keys(this, "PADDRIGHT", "PADDDOWN", "PADDDOWN", "PAD1") }, "coll_6_game_window_refused")
+        // co2, THE ACTIONS: the echoed pick's buttons; a summon the game refused (its own words); a toy armed for Use
+        shot(room().apply { keys(this, "PADDDOWN", "PADDDOWN"); echo(this, "m", 2) }, "coll_8_mounts_actions")
+        shot(room().apply {
+            keys(this, *Array(9) { "PADDDOWN" }); echo(this, "m", 9)
+            onAck(JSONObject("""{"type":"collack","op":"sum","ok":false,"id":9,"why":"You can't mount here."}"""))
+        }, "coll_9_action_summon_refused")
+        shot(room().apply { keys(this, "PADRSHOULDER", "PADRSHOULDER", "PADDRIGHT", "PADDRIGHT"); echo(this, "t", 2002, armed = 2002) },
+            "coll_10_action_toy_use")
         // Heirlooms off (the game shows no tab): four tabs
         shot(CollectionsView(app).apply {
             onDoc(doc().apply { getJSONObject("c").put("h", JSONObject().put("on", false)) }, live = false)

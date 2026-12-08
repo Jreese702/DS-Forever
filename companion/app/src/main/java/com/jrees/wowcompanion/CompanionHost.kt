@@ -1088,7 +1088,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             // the cross-branch review: while the Macros room's row is this row's guest (its document's `sh`), asked back on every showing
             rowShared = { ::macrosView.isInitialized && macrosView.state?.shared == true ||
                 // hub55: the layout editor's row "lay" is this row's guest too (leased while the Settings room holds): asked back as well
-                LayoutModel.Live.doc?.row != null }
+                LayoutModel.Live.doc?.row != null ||
+                // feat/collections-room co2: the Collections room's row "coll" is this row's guest too (leased while that room shows)
+                (::collectionsView.isInitialized && collectionsView.state?.keys?.cols?.isNotEmpty() == true) }
         }
         // the Macros room (Spells s10): B at its grid goes HOME (the add-on's macpad BACK); its lazy row is asked on the spells / quests
         // documents' shared grid (Book b63's padtab pick)
@@ -1108,6 +1110,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         collectionsView = CollectionsView(this).apply {
             onLeave = { roomLeft(Room.COLLECTIONS) }
             onGameWindow = { collectionsGameWindow() }
+            inFight = { homeView.inFight() }
         }
         for (v in listOf<View>(homeView, mapView, worldMapRoom, questsView, castView, spellbookView, controllerView, talentsView, professionsView, groupFinderView, characterView, bagsView, chatView, socialView, calendarView, macrosView, collectionsView, settingsRoom)) {
             // P4: every room ends at the XP track's top (935, the ruling); Home reaches under it (its frame: HomeView.trackInset)
@@ -5854,6 +5857,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             // the Collections room (Character.lua's COLLECTIONS ROOM block): its lists; the controller's presses while it shows (a press
             // while it is hidden: the guest still holds, freed by the one rule for every room)
             "coll" -> collectionsView.onDoc(msg, current)
+            "collack" -> if (current) collectionsView.onAck(msg)
             "collpad" -> if (current) { if (room == Room.COLLECTIONS) { if (!relayedShoulderDropped(msg)) collectionsView.onPad(msg) }
                 else if (!msg.has("lost")) freeHidden("collections", press = true) }
             // a press while the room is hidden means Calendar still holds: free it (the one rule for every room)

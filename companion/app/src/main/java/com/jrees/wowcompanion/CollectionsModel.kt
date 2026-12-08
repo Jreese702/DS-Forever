@@ -34,11 +34,19 @@ object CollectionsModel {
     data class Toys(val total: Int?, val shown: Int, val list: List<Toy>)
     data class Heirlooms(val on: Boolean, val partial: Boolean, val list: List<Heirloom>)
     data class Ctl(val held: Boolean = false, val want: Boolean = false, val why: String? = null, val n: Int = 0)
-    /** the door: aurapick's two keys (no game action), the pad's grid */
-    data class Door(val row: String, val open: Int?, val close: Int?, val pad: JSONObject)
+    /** the door: the fourth-page codes (Book b104: 7 open, 8 close; no game action), the pad's grid (its padtab row) */
+    data class Door(val open: Int?, val close: Int?, val pad: JSONObject)
+
+    /** co2: the add-on's echo of the last pick (k "m" / "p" / "t", the entry's id as text; armed = the toy the use cell holds) */
+    data class Sel(val k: String, val id: String, val armed: Int?)
+    /** co2: the room's own row "coll" (the Calendar row's guest): on = leased to the room now; its cells by name */
+    data class Keys(val on: Boolean, val cols: Map<String, Int>)
+    /** co2: the add-on's answer to a tap (`collack`) */
+    data class Ack(val op: String, val id: String?, val ok: Boolean, val why: String?, val did: String?)
 
     data class State(
         val v: String? = null,
+        val sel: Sel? = null, val keys: Keys? = null,
         val mounts: List<Mount>? = null, val ms: MountState = MountState(),
         val pets: List<Pet>? = null, val ps: PetState = PetState(),
         val toys: Toys? = null, val heir: Heirlooms? = null, val looks: List<LookCat>? = null,
@@ -115,8 +123,17 @@ object CollectionsModel {
         c.optJSONObject("ctl")?.let { o -> s = s.copy(ctl = Ctl(o.optBoolean("held"), o.optBoolean("want"), o.str("why"), o.optInt("n", 0))) }
         c.optJSONObject("door")?.let { o ->
             val pad = o.optJSONObject("pad")
-            if (pad != null) s = s.copy(door = Door(o.optString("row", "aurapick"),
-                if (o.has("open")) o.optInt("open") else null, if (o.has("close")) o.optInt("close") else null, pad))
+            if (pad != null) s = s.copy(door = Door(if (o.has("open")) o.optInt("open") else null,
+                if (o.has("close")) o.optInt("close") else null, pad))
+        }
+        if (c.has("sel")) s = s.copy(sel = c.optJSONObject("sel")?.let { o ->
+            val k = o.str("k"); val id = if (o.has("id") && !o.isNull("id")) o.get("id").toString() else null
+            if (k == null || id == null) null else Sel(k, id, if (o.has("armed") && !o.isNull("armed")) o.optInt("armed") else null)
+        })
+        c.optJSONObject("keys")?.let { o ->
+            val cols = HashMap<String, Int>()
+            o.optJSONObject("cols")?.let { cs -> for (k in cs.keys()) cols[k] = cs.optInt(k, -1) }
+            s = s.copy(keys = Keys(o.optBoolean("on", false), cols))
         }
         c.optJSONObject("str")?.let { o ->
             val m = HashMap<String, String>()
@@ -203,6 +220,102 @@ object CollectionsModel {
     /** the line under the Appearances grid when a category holds more looks than the add-on sends */
     fun lookCapLine(cat: LookCat): String? =
         if (cat.count > cat.looks.size) "${Tr.t("Showing")} ${cat.looks.size} ${Tr.t("of")} ${cat.count}" else null
+
+    // ---------------------------------------------------------------- co2: THE ACTIONS (Summon / Favorite / Use toy; the user's picks)
+
+    const val ROW = "coll"
+    /** the most entries a pick can name (hundreds 0-4, tens, ones: Character.lua's row) */
+    const val PICK_MAX = 500
+
+    fun parseAck(msg: JSONObject): Ack? {
+        if (msg.optString("type") != "collack") return null
+        return Ack(msg.optString("op"), if (msg.has("id") && !msg.isNull("id")) msg.get("id").toString() else null,
+            msg.optBoolean("ok", false), msg.str("why"), msg.str("did"))
+    }
+
+    /** the pick's kind for a tab (null: nothing to pick there) */
+    fun kind(t: Tab): String? = when (t) { Tab.MOUNTS -> "m"; Tab.PETS -> "p"; Tab.TOYS -> "t"; else -> null }
+
+    /** the entry at [i] of the tab's list as shown: its id (as the echo says it) and its place in the add-on's own list (unfiltered) */
+    fun target(s: State?, t: Tab, favOnly: Boolean, i: Int): Pair<String, Int>? = when (t) {
+        Tab.MOUNTS -> mounts(s, favOnly).getOrNull(i)?.let { m -> m.id.toString() to s!!.mounts!!.indexOf(m) }
+        Tab.PETS -> pets(s, favOnly).getOrNull(i)?.let { p -> p.guid to s!!.pets!!.indexOf(p) }
+        Tab.TOYS -> toys(s, favOnly).getOrNull(i)?.let { x -> x.id.toString() to s!!.toys!!.list.indexOf(x) }
+        else -> null
+    }
+
+    /** the add-on's echo names this entry: its actions may go */
+    fun echoed(s: State?, kind: String?, id: String?): Boolean = kind != null && id != null && s?.sel?.k == kind && s.sel.id == id
+
+    /** the taps that pick entry [raw] (0-based) of [kind]: the kind's cell, then one hundreds, tens and ones cell; null = cannot */
+    fun pickCells(s: State?, kind: String, raw: Int): List<Pair<String, Int>>? {
+        val k = s?.keys?.takeIf { it.on } ?: return null
+        if (raw < 0 || raw >= PICK_MAX) return null
+        val kc = k.cols["k$kind"] ?: return null
+        val h0 = k.cols["h0"] ?: return null; val t0 = k.cols["t0"] ?: return null; val o0 = k.cols["o0"] ?: return null
+        return listOf(ROW to kc, ROW to h0 + raw / 100, ROW to t0 + (raw / 10) % 10, ROW to o0 + raw % 10)
+    }
+
+    /** an action's cell on the row ("sum", "fav", "rnd", "use") */
+    fun actCell(s: State?, key: String): Pair<String, Int>? {
+        val k = s?.keys?.takeIf { it.on } ?: return null
+        return k.cols[key]?.let { ROW to it }
+    }
+
+    /** one button of the details pane: [key] the cell it taps ("win" = the game's window), its glyph on the pad */
+    data class Btn(val key: String, val label: String, val glyph: String?, val enabled: Boolean, val waiting: Boolean = false)
+    const val WIN = "win"
+
+    /** the details pane's buttons for the entry at [i] of the tab as shown ([fight]: summons and favorites wait for its end) */
+    fun buttons(s: State?, t: Tab, favOnly: Boolean, i: Int, fight: Boolean): List<Btn> {
+        val win = Btn(WIN, "Game window", null, true)
+        val tg = target(s, t, favOnly, i)
+        val echo = tg != null && echoed(s, kind(t), tg.first)
+        val row = s?.keys?.on == true
+        val wait = tg != null && !echo && !fight && row
+        return when (t) {
+            Tab.MOUNTS -> {
+                val m = mounts(s, favOnly).getOrNull(i)
+                val out = m != null && s?.ms?.active == m.id
+                listOfNotNull(
+                    m?.let { Btn("sum", if (out) "Dismiss" else "Summon", "rev_a", echo && !fight && (out || !mountRefused(s, it)), wait) },
+                    m?.let { Btn("fav", if (it.fav) "Unfavorite" else "Favorite", "rev_y", echo && !fight, wait) },
+                    Btn("rnd", "Random favorite", "rev_x", row && !fight && s?.mounts.orEmpty().any { it.fav }),
+                    win)
+            }
+            Tab.PETS -> {
+                val p = pets(s, favOnly).getOrNull(i)
+                val out = p != null && s?.ps?.summoned == p.guid
+                listOfNotNull(
+                    p?.let { Btn("sum", if (out) "Dismiss" else "Summon", "rev_a", echo && !fight && (out || !petRefused(s, it)), wait) },
+                    p?.let { Btn("fav", if (it.fav) "Unfavorite" else "Favorite", "rev_y", echo && !fight && s?.ps?.unlocked == true, wait) },
+                    win)
+            }
+            Tab.TOYS -> {
+                val x = toys(s, favOnly).getOrNull(i)
+                listOfNotNull(
+                    x?.let { Btn("use", "Use", "rev_a", echo && it.has && !fight && s?.sel?.armed == it.id, wait && it.has) },
+                    x?.let { Btn("fav", if (it.fav) "Unfavorite" else "Favorite", "rev_y", echo && !fight, wait) },
+                    win)
+            }
+            else -> listOf(win)
+        }
+    }
+
+    /** the line a refused tap says (the game's own words where it gave them) */
+    fun ackLine(a: Ack): String? {
+        if (a.ok) return null
+        return when (a.why) {
+            null -> Tr.t("The game refused it")
+            "combat" -> Tr.t("After the fight")
+            "filtered" -> Tr.t("Hidden by the game's own mount filter: favorite it in the game's window")
+            "locked" -> Tr.t("The game's pet journal is locked")
+            "cannot" -> Tr.t("The game can't favorite that one")
+            "not collected" -> Tr.t("Not collected")
+            "gone", "lost tap", "nothing picked", "not armed" -> Tr.t("Try again")
+            else -> a.why
+        }
+    }
 
     // ---------------------------------------------------------------- the cursor's steps (the app owns the cursor)
 

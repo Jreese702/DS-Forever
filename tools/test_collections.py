@@ -11,8 +11,9 @@ heirlooms, appearances (one worn). Checks:
      what the filter shows; heirlooms only when the game has the tab; collected looks only, the worn one marked; the game's words)
   b  READ-ONLY: no journal filter setter, no favorite, no summon, no toy use, no CVar / binding / macro (the spies), no Blizzard window
   c  a fight: the long lists are not walked (dirty, read at its end); no lockdown breach
-  d  the door: aurapick's "copen" tap takes the controller as the guest "collections" (no game action); a press goes out as `collpad`;
-     "cclose" lets go; Auras' retain never frees the two keys
+  d  the door: the Spells guest's fourth-page code 7 (padtab 39, 38, 0, 7; Book b104, the user: "Legacy gives back 4") takes the
+     controller as the guest "collections" (no game action); a press goes out as `collpad`; code 8 lets go
+  f  co2, THE ACTIONS on the room's own row "coll" (the Calendar row's guest): a pick, then one call per tap; Use toy = a secure cell
   e  markup is stripped from the game's text (colours, textures, links)
 Needs lupa. Exit code 1 on any failure."""
 import json
@@ -64,7 +65,7 @@ def check(ok, name, got=''):
 # the stand-in journal; every call that would CHANGE something lands in WRITES (none may, in step 1)
 JOURNAL = r'''
 WRITES = {}
-local function W(n) return function(...) WRITES[#WRITES + 1] = n end end
+local function W(n) return function(a) WRITES[#WRITES + 1] = n .. (a ~= nil and (":" .. tostring(a)) or "") end end
 -- mounts: id -> name, spell, icon, active, usable, source type, favorite, faction specific, faction, hidden, collected
 MOUNTDATA = {
   [6]   = { "Brown Horse", 458, 132226, false, true, 0, true, false, nil, false, true },
@@ -80,6 +81,10 @@ C_MountJournal = {
   GetMountInfoExtraByID = function(id) return 1000 + id, "A |cff00ff00fine|r mount.", "Vendor: |Hnpc:1|hA Vendor|h" end,
   GetMountUsabilityByID = function(id, indoors) local u = MOUNT_USE[id]; if u then return u[1], u[2] end; return true, nil end,
   SummonByID = W("SummonByID"), Dismiss = W("Dismiss"), SetIsFavorite = W("C_MountJournal.SetIsFavorite"),
+  -- the game's window list (after its own filter): mount 77 is hidden by it, so its favorite is refused
+  GetNumDisplayedMounts = function() return 2 end,
+  GetDisplayedMountID = function(i) return ({ 6, 41 })[i] end,
+  GetIsFavorite = function(i) return MOUNTDATA[({ 6, 41 })[i]][7], true end,
   SetCollectedFilterSetting = W("SetCollectedFilterSetting"), SetAllSourceFilters = W("SetAllSourceFilters"),
   SetSearch = W("C_MountJournal.SetSearch"),
 }
@@ -96,7 +101,7 @@ C_PetJournal = {
   GetSummonedPetGUID = function() return PET_SUMMONED end,
   IsJournalUnlocked = function() return true end,
   GetPetSummonInfo = function(g) if g == "BattlePet-0-1" then return false, 3, "This pet is resting." end; return true, 0, nil end,
-  SummonPetByGUID = W("SummonPetByGUID"), SetFavorite = W("C_PetJournal.SetFavorite"), SetFilterChecked = W("C_PetJournal.SetFilterChecked"),
+  SummonPetByGUID = W("SummonPetByGUID"), DismissSummonedPet = W("DismissSummonedPet"), SetFavorite = W("C_PetJournal.SetFavorite"), SetFilterChecked = W("C_PetJournal.SetFilterChecked"),
   SetSearchFilter = W("C_PetJournal.SetSearchFilter"),
 }
 TOYS = { [54452] = { "Ethereal Portal", 1001, true }, [44430] = { "Titanium Seal of Dalaran", 1002, false }, [1] = { "Unknown Toy", 1003, false } }
@@ -155,13 +160,135 @@ def merged(ds):
     return out
 
 
+def door_tap(L, code):
+    """the app's door: the fourth page's pick (padtab 39, 38, 0) then the code (Book b104: 7 open, 8 close)"""
+    ok = True
+    for col in (39, 38, 0, code):
+        ok = L.eval('hwTap("padtab", %d)' % col) and ok
+    L.execute('runTimers(NOW + 1)')
+    return ok
+
+
+def writes(L, start):
+    return list(L.eval('WRITES').values())[start:]
+
+
+def acks(L, start):
+    return docs(L, start, 'collack')
+
+
+def step2(L):
+    """co2, THE ACTIONS: the room's own row "coll" (the Calendar row's guest), a pick by kind + three digits, then one call per tap"""
+    L.execute('WowCompanion.collections.mark("m", "ms", "p", "ps", "t"); runTimers(NOW + 2)')
+    door = merged(coll(L)).get('door') or {}
+    door_tap(L, door['open'])
+    c = merged(coll(L))
+    keys = c.get('keys') or {}
+    check(keys.get('row') == 'coll' and keys.get('on') is True and (keys.get('cols') or {}).get('use') == 3,
+          "co2: the open code makes and leases the row 'coll' (its columns published)", keys)
+    check(L.eval('WowCompanion.pad.rows.coll.guestOf') == 'cal', "the row is the Calendar row's guest (costs no row of the pad)",
+          L.eval('WowCompanion.pad.rows.coll.guestOf'))
+    check('coll' in ((c.get('door') or {}).get('pad') or {}).get('rows', {}), "the door's grid lists the row (the app taps it)")
+    C = keys.get('cols') or {}
+
+    def tap(col):
+        ok = L.eval('hwTap("coll", %d)' % col)
+        L.execute('runTimers(NOW + 0.3)')
+        return ok
+
+    def pick(kind, i):
+        i -= 1
+        tap(C['k' + kind]); tap(C['h0'] + i // 100); tap(C['t0'] + (i // 10) % 10); tap(C['o0'] + i % 10)
+
+    def sel():
+        return merged(coll(L)).get('sel')
+
+    # mounts, as sent: 77 Azure Drake (refused here), 6 Brown Horse, 41 Swift Mistsaber (out)
+    w0, a0 = len(list(L.eval('WRITES').values())), int(L.eval('#SENT'))
+    pick('m', 1)
+    check(sel() == {'k': 'm', 'id': 77}, "a pick: kind + hundreds + tens + ones names the entry, echoed as sel", sel())
+    tap(C['sum'])
+    a = acks(L, a0)
+    check(a and a[-1].get('op') == 'sum' and a[-1].get('ok') is False and a[-1].get('why') == "You can't use that here.",
+          "Summon: the game's own usability refusal, nothing called", a and a[-1])
+    check(writes(L, w0) == [], "... no summon call", writes(L, w0))
+    pick('m', 2); tap(C['sum'])
+    check(writes(L, w0) == ['SummonByID:6'], "Summon: ONE SummonByID for ONE tap", writes(L, w0))
+    pick('m', 3); tap(C['sum'])
+    check(writes(L, w0)[-1:] == ['Dismiss'], "Summon on the mount that is out: the game's Dismiss (its window's button)", writes(L, w0))
+    w1 = len(list(L.eval('WRITES').values()))
+    tap(C['rnd'])
+    check(writes(L, w1) == ['SummonByID:0'], "X: the game's random favorite mount (SummonByID 0)", writes(L, w1))
+    # favorites: by the game's DISPLAYED index; one hidden by its own filter is refused
+    w1, a1 = len(list(L.eval('WRITES').values())), int(L.eval('#SENT'))
+    pick('m', 2); tap(C['fav'])
+    check(writes(L, w1) == ['C_MountJournal.SetIsFavorite:1'], "Favorite: SetIsFavorite on the displayed index of the pick", writes(L, w1))
+    pick('m', 1); tap(C['fav'])
+    a = acks(L, a1)
+    check(a[-1].get('ok') is False and a[-1].get('why') == 'filtered' and len(writes(L, w1)) == 1,
+          "Favorite of a mount the game's filter hides: refused, nothing called", a[-1])
+    # pets: 1 Bolt (resting), 2 Cat (out)
+    w1, a1 = len(list(L.eval('WRITES').values())), int(L.eval('#SENT'))
+    pick('p', 1); tap(C['sum'])
+    a = acks(L, a1)
+    check(a[-1].get('ok') is False and a[-1].get('why') == 'This pet is resting.' and writes(L, w1) == [],
+          "a pet the game will not summon: its own reason, nothing called", a[-1])
+    pick('p', 2); tap(C['sum'])
+    check(writes(L, w1) == ['DismissSummonedPet:BattlePet-0-2'], "the pet that is out: dismissed", writes(L, w1))
+    pick('p', 1); tap(C['fav'])
+    check(writes(L, w1)[-1:] == ['C_PetJournal.SetFavorite:BattlePet-0-1'], "a pet's favorite (journal unlocked)", writes(L, w1))
+    # toys: the use cell armed with the PICKED toy, one secure press
+    w1, a1 = len(list(L.eval('WRITES').values())), int(L.eval('#SENT'))
+    pick('t', 1)
+    cell = 'WowCompanion.pad.rows.coll.cells[%d]' % C['use']
+    check(L.eval(cell + ':GetAttribute("type")') == 'toy' and L.eval(cell + ':GetAttribute("toy")') == 54452,
+          "a toy pick arms the use cell: type toy, the toy", (L.eval(cell + ':GetAttribute("type")'), L.eval(cell + ':GetAttribute("toy")')))
+    check(sel() == {'k': 't', 'id': 54452, 'armed': 54452}, "the echo says it is armed", sel())
+    n0 = int(L.eval('#ACTIONS'))
+    tap(C['use'])
+    acts = [L.eval('ACTIONS[%d].kind' % i) for i in range(n0 + 1, int(L.eval('#ACTIONS')) + 1)]
+    check(acts == ['toy'], "one tap = one secure toy use (the game's own)", acts)
+    a = acks(L, a1)
+    check(a[-1].get('op') == 'use' and a[-1].get('ok') is True, "the use is acked", a[-1])
+    pick('t', 2)
+    check(L.eval(cell + ':GetAttribute("type")') is None and (sel() or {}).get('armed') is None,
+          "a toy not collected: the cell is disarmed", sel())
+    a = acks(L, a1)
+    check(a[-1].get('why') == 'not collected', "... and says why", a[-1])
+    pick('t', 1); tap(C['fav'])
+    check(writes(L, w1) == ['C_ToyBox.SetIsFavorite:54452'], "a toy's favorite", writes(L, w1))
+    # a lost tap: never a guess
+    a1 = int(L.eval('#SENT'))
+    tap(C['h0']); tap(C['t0'] + 1); tap(C['o0'] + 2)
+    a = acks(L, a1)
+    check(a and a[-1].get('ok') is False and a[-1].get('why') == 'lost tap', "digits with no kind first: the pick is refused", a)
+    # a fight: the cell is disarmed at its start; summons and favorites refused
+    pick('t', 1)
+    w1, a1 = len(list(L.eval('WRITES').values())), int(L.eval('#SENT'))
+    L.execute('fire("PLAYER_REGEN_DISABLED"); COMBAT = true; runTimers(NOW + 1)')
+    check(L.eval(cell + ':GetAttribute("type")') is None, "a fight starts: the toy cell is disarmed (before the lockdown)")
+    pick('m', 2); tap(C['sum']); tap(C['fav']); tap(C['rnd'])
+    a = [x for x in acks(L, a1) if x.get('op') in ('sum', 'fav', 'rnd')]
+    check(len(a) == 3 and all(x.get('why') == 'combat' and not x.get('ok') for x in a) and writes(L, w1) == [],
+          "in a fight: Summon, Favorite, Random refused, nothing called", (a, writes(L, w1)))
+    pick('t', 1)
+    check(L.eval(cell + ':GetAttribute("type")') is None, "in a fight a toy pick cannot arm the cell")
+    check(int(L.eval('#VIOL')) == 0, "no lockdown breach", list(L.eval('VIOL').values()))
+    L.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); runTimers(NOW + 2)')
+    # the close code: the pick ends, the cell disarmed
+    pick('t', 1)
+    door_tap(L, door['close'])
+    check(L.eval(cell + ':GetAttribute("type")') is None and not merged(coll(L)).get('sel'), "the close code: the pick ends, the cell disarmed")
+    check(int(L.eval('#SPY')) == 0, "co2: still no CVar / binding / macro / Blizzard window call", list(L.eval('SPY').values()))
+
+
 def main():
     # the journal must exist at load (Character.lua reads the API tables when it runs a collect): lay it in pre
     pre = 'SCREEN.uh = 1080 / (126.6 / 135)\n' + JOURNAL + WORDS
     L, errs = boot_world(files=tuple(ALL), pre=pre, strict=True, login=LOGIN, expose=False)
     check(not errs, "every add-on file loads (no red error box)", errs)
     K = L.eval('WowCompanion.collections')
-    check(K is not None and K.V == "co1", "the block is loaded: WC.collections, version co1", K and K.V)
+    check(K is not None and K.V == "co2", "the block is loaded: WC.collections, version co2 (co1 the pages, co2 the actions)", K and K.V)
     check(L.eval('#WRITES') == 0 and L.eval('#SPY') == 0, "login: nothing written, no spy", (list(L.eval('WRITES').values()), list(L.eval('SPY').values())))
 
     # ------------------------------------------------------------ a: the parts after login
@@ -201,8 +328,8 @@ def main():
           a and a[0]['l'])
     check(a and a[0].get('w') == [502], "the worn look is marked", a and a[0].get('w'))
     door = c.get('door') or {}
-    check(door.get('row') == 'aurapick' and isinstance(door.get('open'), int) and isinstance(door.get('close'), int) and door.get('pad'),
-          "the door: aurapick and its two keys' columns, the pad's grid", {k: door.get(k) for k in ('row', 'open', 'close')})
+    check(door.get('p4') is True and door.get('open') == 7 and door.get('close') == 8 and 'padtab' in ((door.get('pad') or {}).get('rows') or {}),
+          "the door: the fourth-page codes 7 / 8 and the pad's grid (padtab in it)", {k: door.get(k) for k in ('p4', 'open', 'close')})
     words = c.get('str') or {}
     check(words.get('TOY_BOX') == 'Toy Box' and words.get('WARDROBE') == 'Appearances', "the game's words", words)
     L.execute('WowCompanion.collections.mark("t"); runTimers(NOW + 2)')
@@ -229,13 +356,12 @@ def main():
     # ------------------------------------------------------------ d: the door and the controller
     col_open, col_close = door.get('open'), door.get('close')
     n1 = int(L.eval('#SENT'))
-    ok = L.eval('hwTap("aurapick", %d)' % col_open)
-    check(ok, "the copen cell exists on aurapick", ok)
-    L.execute('runTimers(NOW + 1)')
+    ok = door_tap(L, col_open)
+    check(ok, "the padtab cells exist", ok)
     holder = L.eval('WowCompanion.capture.state().holder')
-    check(holder == 'collections', "copen: the room holds the controller as the guest 'collections'", holder)
+    check(holder == 'collections', "code 7: the room holds the controller as the guest 'collections'", holder)
     full = [d for d in coll(L, n1) if d.get('full')]
-    check(full and set(['m', 'p', 't', 'a']) <= set(full[0].get('c') or {}), "copen: every part goes out once more (full)", full and sorted(full[0]['c']))
+    check(full and set(['m', 'p', 't', 'a']) <= set(full[0].get('c') or {}), "code 7: every part goes out once more (full)", full and sorted(full[0]['c']))
     ctl = merged(coll(L, n1)).get('ctl') or {}
     check(ctl.get('held') is True and ctl.get('want') is True, "ctl: held, wanted", ctl)
     n2 = int(L.eval('#SENT'))
@@ -244,22 +370,20 @@ def main():
     check(pads and pads[0].get('k') == 'PADDDOWN' and pads[0].get('n') == 1, "a press goes out as collpad (the app moves the cursor)", pads)
     L.execute('hwPress("PAD1")')
     pads = docs(L, n2, 'collpad')
-    check(len(pads) == 2 and pads[1].get('k') == 'PAD1', "A goes out too (no game action in step 1)", pads)
-    # Auras' own emit (a buff change) retains only its buffs: the door's keys stay
-    L.execute('pcall(function() WowCompanion.auras.emit(true) end); runTimers(NOW + 1)')
-    same = (L.eval('WowCompanion.pad.slotFor("aura", "copen")'), L.eval('WowCompanion.pad.slotFor("aura", "cclose")'))
-    check(same == (col_open, col_close), "Auras' retain keeps the two keys", same)
+    check(len(pads) == 2 and pads[1].get('k') == 'PAD1', "A goes out too (the press itself does nothing in the game)", pads)
     n3 = int(L.eval('#SENT'))
-    L.eval('hwTap("aurapick", %d)' % col_close)
-    L.execute('runTimers(NOW + 1)')
+    door_tap(L, col_close)
     holder = L.eval('WowCompanion.capture.state().holder')
-    check(holder != 'collections', "cclose: the room lets go", holder)
+    check(holder != 'collections', "code 8: the room lets go", holder)
     ctl = merged(coll(L, n3)).get('ctl') or {}
     check(not ctl.get('held') and not ctl.get('want'), "ctl: not held, not wanted", ctl)
 
     # ------------------------------------------------------------ b: read-only, all through
-    check(int(L.eval('#WRITES')) == 0, "READ-ONLY: no journal setter, favorite, summon or toy use", list(L.eval('WRITES').values()))
+    check(int(L.eval('#WRITES')) == 0, "READ-ONLY until a tap of the player's: no journal setter, favorite, summon or toy use",
+          list(L.eval('WRITES').values()))
     check(int(L.eval('#SPY')) == 0, "no CVar / binding / macro / Blizzard window call", list(L.eval('SPY').values()))
+
+    step2(L)
 
     dump = os.environ.get('COLL_DUMP')
     if dump:
