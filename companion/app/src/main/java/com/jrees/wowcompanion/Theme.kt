@@ -243,6 +243,7 @@ enum class Room(val label: String, val onBar: Boolean = true) {
     MAP("MAP"), QUESTS("QUESTS"),
     SPELLBOOK("SPELLBOOK"),       // spells session
     TALENTS("TALENTS"),           // spells session: its own room right after the Spellbook (the user 2026-09-30)
+    LEGACY("LEGACY", onBar = false),  // feat/legacy-room (the user's pick "Own room", 2026-12-08): the pause wheel's Legacy slice + the Talents room's door
     PROFESSIONS("PROFESSIONS"),   // professions session: after the Spellbook and Talents
     GROUPFINDER("GROUPFINDER"),   // groupfinder session: the last room left of Home (the kit's icon_groupfinder)
     CHARACTER("CHARACTER"),       // character session: the first room right of Home

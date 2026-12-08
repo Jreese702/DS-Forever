@@ -68,7 +68,7 @@ object TalentsModel {
         return Ctl(
             focus = c.optString("focus", "grid").ifEmpty { "grid" },
             tab = c.optInt("tab", 1).coerceIn(1, 3),
-            spec = c.optInt("spec", 1).coerceIn(1, 2),
+            spec = c.optInt("spec", 1).coerceIn(1, 3),     // 3 = the Legacy door (TalentsCtl c5)
             foot = c.optInt("foot", 1).coerceIn(1, 3),
             box = c.optString("box", "").takeIf { it == "apply" || it == "undo" },
             busy = c.optBoolean("busy", false),

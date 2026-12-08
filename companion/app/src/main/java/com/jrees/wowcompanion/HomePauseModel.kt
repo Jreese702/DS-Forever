@@ -90,6 +90,9 @@ object HomePauseModel {
      *  game's window again ([GameWindows.closeFor]), as B leaves a room; never a slice */
     val WINDOW_HOME = Slice("gamewindow", "Home", Kind.HOME)
 
+    /** feat/legacy-room: the Legacy slice's key (page 1) */
+    const val LEGACY_KEY = "legacy"
+
     /** the Macros room (Spells s10): page 3's slice where Calendar stood, and the Game Menu's own "Macros" entry (HomePauseView) */
     val MACROS = Slice("macros", "Macros", Kind.ROOM, room = "MACROS")
 
@@ -104,7 +107,8 @@ object HomePauseModel {
         // page 1 (LEFT)
         kitOrder(listOf(
             room("lfd", "Group Finder", "GROUPFINDER"),
-            later("legacy", "Legacy"),
+            // feat/legacy-room (the user's pick 2026-12-08: "Own room", opened here, greyed with the game's line until unlocked)
+            room("legacy", "Legacy", "LEGACY"),
             later("store", "Shop"),
             room("guild", "Communities", "SOCIAL", tab = "guild"),
             room("social", "Social", "SOCIAL", tab = "friends"),
@@ -236,11 +240,14 @@ object HomePauseModel {
         /** feat/wheel-game-windows: a game window's slice greyed now (key -> its line: a fight, an older add-on, the game has none), set
          *  by the view at each open and on each `gwin` document ([GameWindows.offLine]); absent = it can be picked */
         var winOff: Map<String, String> = emptyMap()
+        /** feat/legacy-room: the Legacy slice greyed with the game's own line until Legacy is unlocked (LegacyModel.wheelOff); null = live */
+        var legacyOff: String? = null
 
         fun slices(): List<Slice?> = if (page == EMOTE_PAGE) EMOTES else PAGES[page].map { s ->
             when (s?.key) {
                 PolestarSkip.KEY_SKIP -> s.takeIf { psSkip }
                 PolestarSkip.KEY_PREV -> if (!psSkip) null else if (psPrev) s else s.copy(off = true, offLine = NOTHING_LINE)
+                LEGACY_KEY -> legacyOff?.let { s.copy(off = true, offLine = it) } ?: s
                 else -> if (s?.kind == Kind.WINDOW) winOff[s.key]?.let { s.copy(off = true, offLine = it) } ?: s else s
             }
         }

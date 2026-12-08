@@ -37,7 +37,7 @@ object RoomTabsPad {
         "GROUPFINDER" -> "groupfinder"
         "PROFESSIONS" -> "professions"
         "SOCIAL" -> "social"
-        "SPELLBOOK", "TALENTS" -> "spells"
+        "SPELLBOOK", "TALENTS", "LEGACY" -> "spells"     // feat/legacy-room: the Legacy room is the Spells guest's third page
         "MACROS" -> "macros"
         else -> null
     }
