@@ -32,6 +32,8 @@ class PolestarPane(private val invalidate: () -> Unit) {
     val btnHits = ArrayList<Pair<RectF, String>>()
     /** glyph -> key of the enabled button drawn with it (the press feedback) */
     val glyphHits = HashMap<String, String>()
+    /** the guide bar's Left hint was drawn this frame (the off-device checks) */
+    var leftHint = false; private set
     private var listScroll = 0f
     private var listContentH = 0f
     private var pickScroll = 0f
@@ -145,7 +147,7 @@ class PolestarPane(private val invalidate: () -> Unit) {
                 val fight: Boolean, val glyphs: Boolean, val pressed: String, val waiting: Boolean, val quiet: Boolean = false)
 
     fun draw(c: Canvas, w: Float, h: Float, top: Float, f: Frame) {
-        rowHits.clear(); btnHits.clear(); glyphHits.clear()
+        rowHits.clear(); btnHits.clear(); glyphHits.clear(); leftHint = false
         val g = f.book.guide ?: return
         val split = kotlin.math.floor(w * 0.57f)
         if (f.cur.view != lastView) { if (f.cur.view == PolestarTab.View.PICKER || f.cur.view == PolestarTab.View.PATH) pickScroll = 0f; lastView = f.cur.view }
@@ -154,7 +156,10 @@ class PolestarPane(private val invalidate: () -> Unit) {
         when (f.cur.view) {
             PolestarTab.View.PICKER -> { drawPicks(c, 0f, top, split, h, f); divider(c, split, top, h); drawPickDetail(c, split + 1f, top, w, h, f) }
             PolestarTab.View.PATH -> { drawPath(c, 0f, top, split, h, f); divider(c, split, top, h); drawPathDetail(c, split + 1f, top, w, h, f) }
-            else -> { drawList(c, 0f, top, split, h, under, g); divider(c, split, top, h); drawDetail(c, split + 1f, top, w, h, under, g) }
+            // D7: the guide bar above both panes, never scrolled; the steps (every row but the guide row) scroll under it
+            else -> { val below = top + BAR_H
+                drawList(c, 0f, below, split, h, under, g); divider(c, split, below, h); drawDetail(c, split + 1f, below, w, h, under, g)
+                drawBar(c, 0f, top, w, below, under, g) }
         }
         if (f.cur.view == PolestarTab.View.CONFIRM) { rowHits.clear(); btnHits.clear(); glyphHits.clear(); drawConfirm(c, w, h, top, f) }
     }
@@ -170,7 +175,8 @@ class PolestarPane(private val invalidate: () -> Unit) {
     }
 
     private fun drawList(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, f: Frame, g: PolestarTab.Guide) {
-        val rows = f.rows
+        // D7: the guide row is the bar ([drawBar]), not a row of the scrolled list
+        val rows = f.rows.filter { it != PolestarTab.Row.GuideRow }
         val sel = f.cur.sel
         // the selected row in view, with its arrows' gaps - fix/desk-click-switch (the user, 2026-11-19: "when opening it I STILL cant
         // see all of the steps"): only when the selection moved or the list was not dragged, so a finger can scroll the whole guide
@@ -211,29 +217,7 @@ class PolestarPane(private val invalidate: () -> Unit) {
 
     private fun drawRow(c: Canvas, r: PolestarTab.Row, box: RectF, g: PolestarTab.Guide, f: Frame, sel: Boolean) {
         when (r) {
-            PolestarTab.Row.GuideRow -> {
-                if (g.none) {
-                    drawStar(c, box.left + 34f, box.centerY(), 18f, PS_BLUE)
-                    ours(c, PolestarTab.NO_GUIDE, box.left + 66f, box.centerY() + 10f, body(28f, Theme.textDim)); return
-                }
-                drawStar(c, box.left + 34f, box.top + 38f, 18f, PS_BLUE)
-                theirs(c, PolestarTab.titled(g.title, g.lo, g.hi), box.left + 66f, box.top + 46f, body(28f, Theme.gold), box.width() - 84f)
-                val sub = when {
-                    g.complete -> Tr.t(PolestarTab.COMPLETE)
-                    g.shown != null -> Tr.t(PolestarTab.fill(PolestarTab.STEP_OF, g.shown, g.count))
-                    else -> ""
-                }
-                c.drawText(sub, box.left + 66f, box.top + 80f, body(21f, Theme.textDim))
-                val tt = g.total ?: 0; val dn = g.done ?: 0
-                if (tt > 0) {
-                    val bx0 = box.left + 66f; val bx1 = box.right - 18f; val by = box.bottom - 18f
-                    pFill.color = Theme.bronzeDim; c.drawRect(bx0, by, bx1, by + 4f, pFill)
-                    pFill.color = PS_BLUE; c.drawRect(bx0, by, bx0 + (bx1 - bx0) * (dn.toFloat() / tt).coerceIn(0f, 1f), by + 4f, pFill)
-                    val np = UiKit.numberPaint(20f, Theme.textDim)
-                    val s = "$dn / $tt"
-                    c.drawText(s, bx1 - np.measureText(s), box.top + 80f, np)
-                }
-            }
+            PolestarTab.Row.GuideRow -> {}                                   // (D7: drawn as the bar, [drawBar])
             is PolestarTab.Row.Note -> {
                 pFill.color = Theme.gold; c.drawRoundRect(RectF(box.left + 14f, box.top + 14f, box.left + 20f, box.bottom - 14f), 3f, 3f, pFill)
                 val words = PolestarTab.noteWords(r.kind, g)
@@ -267,6 +251,93 @@ class PolestarPane(private val invalidate: () -> Unit) {
             }
             PolestarTab.Row.ResetRow -> ours(c, PolestarTab.RESET_WORD, box.left + 36f, box.centerY() + 9f, body(24f, Color.rgb(230, 120, 100)))
         }
+    }
+
+    // ---------------------------------------------------------------- the guide bar (D7)
+    /**
+     * THE GUIDE BAR (the user, 2026-12-08: "I hate that I have to scroll to the top to view other guieds"; their pick "Guide bar on
+     * top"): fixed above the steps, never scrolled - Polestar's star, the guide's title and levels, its step and progress, the open
+     * guides' arrows (Left / Right on the bar; a touch on one) and Change guide (A on the bar; a touch). The cursor's stop is the whole
+     * bar (Left from any row jumps here). The flip and Change guide are grey in a fight (D3)
+     */
+    private fun drawBar(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, f: Frame, g: PolestarTab.Guide) {
+        pFill.color = Color.argb(150, 0, 0, 0); c.drawRect(x0, y0, x1, y1, pFill)
+        pFill.color = Theme.bronzeDim; c.drawRect(x0, y1 - 1f, x1, y1, pFill)
+        val box = RectF(x0 + 8f, y0 + 6f, x1 - 8f, y1 - 6f)
+        if (f.cur.sel == PolestarTab.Row.GuideRow.key && f.cur.view == PolestarTab.View.LIST) {
+            if (f.quiet) UiKit.selectedRow(c, box) else UiKit.focus(c, box)
+        }
+        val onBar = f.cur.sel == PolestarTab.Row.GuideRow.key && f.cur.view == PolestarTab.View.LIST
+        val hits = ArrayList<Pair<RectF, String>>()
+        // Change guide, right: the bar's A while the cursor is on it (the glyph then; the right pane does not repeat it)
+        val bw = 290f
+        val btn = RectF(box.right - 12f - bw, box.top + 10f, box.right - 12f, box.bottom - 10f)
+        val on = !f.fight && !f.waiting
+        val st = when { !on -> UiKit.Button.DISABLED; f.pressed == BAR_CHANGE -> UiKit.Button.DOWN; else -> UiKit.Button.UP }
+        if (onBar && f.glyphs) { UiKit.button(c, btn, PolestarTab.CHANGE_GUIDE, "rev_a", st); if (on) glyphHits["rev_a"] = BAR_CHANGE }
+        else UiKit.button(c, btn, PolestarTab.CHANGE_GUIDE, st)
+        hits.add(RectF(btn) to BAR_CHANGE)
+        var right = btn.left - 20f
+        // the open guides' arrows: only with two or more open
+        val tabs = g.tabs.orEmpty()
+        if (tabs.size >= 2) {
+            val a = ARROW
+            val cy = box.centerY()
+            val rx = right - a / 2f
+            val canR = !f.fight && PolestarTab.flipTarget(g, 1) != null
+            UiKit.arrow(c, "right", rx, cy, a, if (canR) UiKit.Button.UP else UiKit.Button.DISABLED)
+            hits.add(RectF(rx - a / 2f, box.top, rx + a / 2f, box.bottom) to "bar:next")
+            val np = UiKit.numberPaint(24f, Theme.text)
+            val s = "${g.active ?: "-"} / ${tabs.size}"
+            val wp = body(19f, Theme.dim); val word = Tr.t(PolestarTab.OPEN_WORD)
+            val tw = max(np.measureText(s), wp.measureText(word))
+            val mid = rx - a / 2f - 10f - tw / 2f
+            c.drawText(word, mid - wp.measureText(word) / 2f, cy - 8f, wp)
+            c.drawText(s, mid - np.measureText(s) / 2f, cy + 22f, np)
+            val lx = mid - tw / 2f - 10f - a / 2f
+            val canL = !f.fight && PolestarTab.flipTarget(g, -1) != null
+            UiKit.arrow(c, "left", lx, cy, a, if (canL) UiKit.Button.UP else UiKit.Button.DISABLED)
+            hits.add(RectF(lx - a / 2f, box.top, lx + a / 2f, box.bottom) to "bar:prev")
+            right = lx - a / 2f - 18f
+        }
+        // the Left hint (the user's pick, 2026-12-08: "Add a Left hint"): with the glyphs on, the D-pad Left glyph at the bar's left
+        // edge while the cursor is on a row of the list - Left jumps here (on the bar Left flips instead: no hint; its space always
+        // kept, so nothing moves as the cursor or the glyphs come and go)
+        val hintW = HINT
+        leftHint = f.glyphs && !onBar && f.cur.view == PolestarTab.View.LIST
+        if (leftHint) UiKit.pad(c, "gen_left", box.left + 6f + HINT / 2f, box.centerY(), HINT - 8f)
+        // the guide, left
+        val sx = box.left + 34f + hintW
+        val tx = box.left + 66f + hintW
+        val tw = right - tx
+        if (g.none) {
+            drawStar(c, sx, box.centerY(), 18f, PS_BLUE)
+            ours(c, PolestarTab.NO_GUIDE, tx, box.centerY() + 10f, body(28f, Theme.textDim), tw)
+        } else {
+            drawStar(c, sx, box.top + 30f, 18f, PS_BLUE)
+            theirs(c, PolestarTab.titled(g.title, g.lo, g.hi), tx, box.top + 38f, body(28f, Theme.gold), tw)
+            val sub = when {
+                g.complete -> Tr.t(PolestarTab.COMPLETE)
+                g.shown != null -> Tr.t(PolestarTab.fill(PolestarTab.STEP_OF, g.shown, g.count))
+                else -> ""
+            }
+            val sp = body(21f, Theme.textDim)
+            c.drawText(sub, tx, box.top + 70f, sp)
+            val tt = g.total ?: 0; val dn = g.done ?: 0
+            if (tt > 0) {
+                val np = UiKit.numberPaint(20f, Theme.textDim)
+                val s = "$dn / $tt"
+                val bx0 = tx + max(sp.measureText(sub), 150f) + 20f; val bx1 = right - 14f - np.measureText(s)
+                if (bx1 - bx0 > 40f) {
+                    val by = box.top + 62f
+                    pFill.color = Theme.bronzeDim; c.drawRect(bx0, by, bx1, by + 4f, pFill)
+                    pFill.color = PS_BLUE; c.drawRect(bx0, by, bx0 + (bx1 - bx0) * (dn.toFloat() / tt).coerceIn(0f, 1f), by + 4f, pFill)
+                }
+                c.drawText(s, right - 4f - np.measureText(s), box.top + 70f, np)
+            }
+        }
+        // the touches: the bar's buttons first, then the bar itself (selects it)
+        rowHits.addAll(0, hits + (RectF(box) to PolestarTab.Row.GuideRow.key))
     }
 
     // ---------------------------------------------------------------- the details (and the buttons)
@@ -336,7 +407,7 @@ class PolestarPane(private val invalidate: () -> Unit) {
             if (x == null) null else if (x.done) PolestarTab.UNTICK_WORD else PolestarTab.TICK_WORD
         }
         else -> when (row) {
-            PolestarTab.Row.GuideRow -> PolestarTab.CHANGE_GUIDE
+            PolestarTab.Row.GuideRow -> null                 // (the user's pick "Drop the duplicate": the bar's own button is its A)
             is PolestarTab.Row.Note -> PolestarTab.noteAction(row.kind, g)
             is PolestarTab.Row.DoneFold -> if (row.open) "Close" else PolestarTab.OPEN_WORD
             is PolestarTab.Row.Step -> PolestarTab.LOOK_WORD
@@ -371,6 +442,7 @@ class PolestarPane(private val invalidate: () -> Unit) {
         val words = aWord(row, g, f)
         val fightGrey = f.fight && aFightOnly(row, g, f)
         val aOn = words != null && !fightGrey && !f.waiting && !(row is PolestarTab.Row.Step && row.shown && f.cur.view == PolestarTab.View.LIST)
+        if (fightGrey && words == null) ours(c, PolestarTab.FIGHT_LINE, x0 + pad, actTop - 12f, body(20f, Color.rgb(255, 90, 70)))
         if (words == null && !xy) return
         var top = bTop
         if (words != null) {
@@ -592,6 +664,13 @@ class PolestarPane(private val invalidate: () -> Unit) {
     companion object {
         val PS_BLUE = Color.rgb(120, 200, 255)
         const val GUIDE_H = 120f
+        /** D7: the guide bar's height, and its flip arrows' size */
+        const val BAR_H = 104f
+        const val ARROW = 56f
+        /** the Left hint's width at the bar's left edge (kept with the glyphs on, drawn while the cursor is in the list) */
+        const val HINT = 44f
+        /** the bar's Change guide: its touch key, and its press feedback's (the A glyph while the cursor is on the bar) */
+        const val BAR_CHANGE = "bar:change"
         const val NOTE_H = 70f
         const val FOLD_H = 62f
         const val STEP_H = 66f

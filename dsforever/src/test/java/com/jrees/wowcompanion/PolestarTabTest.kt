@@ -237,6 +237,103 @@ class PolestarTabTest {
         assertFalse(PolestarTab.canXY(PolestarTab.Row.GuideRow, g(guide { it.put("sk", false) })))
     }
 
+    /** D7, THE GUIDE BAR (the user, 2026-12-08: "I hate that I have to scroll to the top to view other guieds"; their picks "Guide bar
+     *  on top", "Left, then Left/Right"): Left from any row jumps to the bar, Left / Right there flip the open guides (no wrap, refused
+     *  in a fight), A Change guide, Down back to the row it came from; a flip keeps the cursor on the bar */
+    @Test fun theGuideBar() {
+        val c = PolestarTab.Cursor()
+        val x = g()                                            // two open guides, the first active
+        val rows = PolestarTab.rows(x, false)
+        assertEquals("the guide row is still the list's first stop (drawn as the bar)", "guide", rows[0].key)
+        c.enter(rows)
+        assertEquals("s:4", c.sel)
+        fun k(key: String, fight: Boolean = false, rs: List<PolestarTab.Row> = rows, gg: PolestarTab.Guide = x) =
+            c.key(key, rs, emptyList(), null, null, gg, fight)
+        // Left from a step: the bar at once, no scrolling past the steps
+        assertEquals(PolestarTab.Do.Sel("guide"), k("PADDLEFT"))
+        assertEquals("guide", c.sel)
+        assertEquals("s:4", c.barFrom)
+        // on the bar: Right flips to open guide 2, Left has nothing before guide 1 (no wrap)
+        assertEquals(PolestarTab.Do.Flip(2), k("PADDRIGHT"))
+        assertTrue(c.flipping)
+        assertEquals(PolestarTab.Do.Nothing, k("PADDLEFT"))
+        assertFalse(c.flipping)
+        assertEquals("a flip is a Continue: refused in a fight (D3)", PolestarTab.Do.Refused(PolestarTab.FIGHT_LINE), k("PADDRIGHT", fight = true))
+        assertFalse(c.flipping)
+        assertTrue(PolestarTab.fightOnly(PolestarTab.Do.Flip(2)))
+        // A = Change guide (grey in a fight), X / Y = Skip / Previous as the guide row's
+        assertEquals(PolestarTab.Do.Picker, k("PAD1"))
+        assertEquals(PolestarTab.Do.Refused(PolestarTab.FIGHT_LINE), k("PAD1", fight = true))
+        assertEquals(PolestarTab.Do.Skip, k("PAD3"))
+        assertEquals("guide", c.sel)
+        // Down: back to the step it came from
+        assertEquals(PolestarTab.Do.Sel("s:4"), k("PADDDOWN"))
+        // from Reset at the bottom: Left jumps up, Down goes back to Reset
+        c.select("reset")
+        k("PADDLEFT")
+        assertEquals("guide", c.sel)
+        k("PADDDOWN")
+        assertEquals("reset", c.sel)
+        // Up from the first row under the bar lands on the bar; Down returns there; Up from the bar: the tab row
+        c.select("s:1")
+        assertEquals(PolestarTab.Do.Sel("guide"), k("PADDUP"))
+        assertEquals(PolestarTab.Do.ToTabs, k("PADDUP"))
+        k("PADDDOWN")
+        assertEquals("s:1", c.sel)
+        // a touch on the bar remembers the row too
+        c.select("s:9"); c.select("guide")
+        k("PADDDOWN")
+        assertEquals("s:9", c.sel)
+        // the row it came from went away: the shown step
+        c.select("s:12"); k("PADDLEFT")
+        val short = g(guide(n = 6, st = "dddluu"))
+        val sr = PolestarTab.rows(short, false)
+        k("PADDDOWN", rs = sr, gg = short)
+        assertEquals("s:4", c.sel)
+        // a notice: Left jumps to the bar as well
+        val away = g(guide(s = 9))
+        val ar = PolestarTab.rows(away, false)
+        c.select("n:AWAY")
+        assertEquals(PolestarTab.Do.Sel("guide"), k("PADDLEFT", rs = ar, gg = away))
+        // Right on a step stays its goals' (nothing described: nothing), never the bar
+        c.select("s:5")
+        assertEquals(PolestarTab.Do.Nothing, k("PADDRIGHT"))
+        assertEquals("s:5", c.sel)
+        // one open guide: nothing to flip; the second active: Left flips back to 1, Right nothing
+        val one = g(guide { it.put("tabs", JSONArray().put(JSONObject().put("t", "Elwynn Forest").put("s", 444).put("i", 4).put("n", 12))) })
+        c.select("guide")
+        assertEquals(PolestarTab.Do.Nothing, k("PADDRIGHT", gg = one))
+        assertEquals(PolestarTab.Do.Nothing, k("PADDLEFT", gg = one))
+        val second = g(guide { it.put("ta", 2) })
+        assertEquals(PolestarTab.Do.Flip(1), k("PADDLEFT", gg = second))
+        assertEquals(PolestarTab.Do.Nothing, k("PADDRIGHT", gg = second))
+        assertNull(PolestarTab.flipTarget(null, 1))
+        // the flipped-to guide arrives: entered on the bar (Left / Right flip on), Down lands on its shown step
+        c.enter(rows, stayOnBar = true)
+        assertEquals("guide", c.sel)
+        assertFalse(c.flipping)
+        k("PADDDOWN")
+        assertEquals("s:4", c.sel)
+        // any other new guide (Change guide's Load): entered on its shown step as before
+        c.select("guide")
+        c.enter(rows)
+        assertEquals("s:4", c.sel)
+        // no guide: Left from its notice reaches the bar (A there: Change guide)
+        val none = g(JSONObject().put("type", "pguide").put("have", true).put("none", true))
+        val nr = PolestarTab.rows(none, false)
+        c.select("n:NO_GUIDE")
+        k("PADDLEFT", rs = nr, gg = none)
+        assertEquals("guide", c.sel)
+        assertEquals(PolestarTab.Do.Picker, k("PAD1", rs = nr, gg = none))
+        // the goals keep Left as their way back (D2)
+        c.select("s:6")
+        val d = PolestarTab.StepDetail.parse(JSONObject().put("type", "pgstep").put("gs", 444).put("i", 6)
+            .put("g", JSONArray().put(JSONObject().put("g", 1).put("s", "pending").put("x", "Kill 8 wolves").put("tk", true))))!!
+        assertEquals(PolestarTab.Do.GoalsIn, c.key("PADDRIGHT", rows, emptyList(), null, d, x, false))
+        assertEquals(PolestarTab.Do.Out, c.key("PADDLEFT", rows, emptyList(), null, d, x, false))
+        assertEquals("s:6", c.sel)
+    }
+
     private fun list(): PolestarTab.GuideList {
         val gs = JSONArray()
         fun add(t: String, f: Int, extra: (JSONObject) -> Unit = {}) = gs.put(JSONObject().put("t", t).put("f", f).put("st", "n").put("lo", 1).put("hi", 10).also(extra))

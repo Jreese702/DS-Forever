@@ -12,6 +12,10 @@ import org.json.JSONObject
  *  - D4 a waiting path choice: Home's light blue row reads "Choose your path" and A opens this tab on the choice;
  *  - D5 Change guide lists the open guides, Suggested ("Here" in your zone), then folders of every guide this character can use;
  *  - D6 Home's list (and the Map room's) gets a "Polestar · <zone>" header the cursor skips ("Polestar · No guide" without a guide).
+ *  - D7 THE GUIDE BAR (the user, 2026-12-08: "I hate that I have to scroll to the top to view other guieds"; their pick "Guide bar on
+ *    top", then "Left, then Left/Right"): the guide row is a fixed bar above the steps that never scrolls (the guide's name, Change
+ *    guide, the open guides' arrows). Left from any row of the list jumps to it; on it Left / Right flip between the OPEN guides (a
+ *    Continue: refused in a fight, D3), A = Change guide, Down = back to the row it came from. LB / RB still switch the room's tabs.
  * Map.lua's WC.pg (pg1) answers {"type":"pguide" / "pgsteps" / "pglist" / "pgstep" / "pgroute" / "pgop"}; the app taps FRAMED COMMANDS
  * on the "pnav" row ([frame]): 38, 12, op, s1, s2, args, k. Skip / Previous stay 38 then 10 / 11 (Home's, the Map room's, the wheel's).
  * Polestar's own words (titles, steps, goals, pitch, pros, cons) are drawn as Polestar gives them, never through Tr.t; our labels are
@@ -318,7 +322,8 @@ object PolestarTab {
     }
 
     /**
-     * The list, top to bottom: the guide row, the notices, every step of the guide in order (done, live, upcoming, not for this
+     * The list, top to bottom: the guide row (D7: drawn as the fixed bar above the rest, never scrolled; still the list's first
+     * cursor stop), the notices, every step of the guide in order (done, live, upcoming, not for this
      * character: the row says which), Reset last. No guide: the guide row and its notice only.
      */
     fun rows(g: Guide?, foldOpen: Boolean): List<Row> {
@@ -339,6 +344,22 @@ object PolestarTab {
 
     /** the row the tab lands on when it is entered: the shown step, else the guide row */
     fun landing(rows: List<Row>): String = rows.firstOrNull { it is Row.Step && it.shown }?.key ?: rows.firstOrNull()?.key ?: Row.GuideRow.key
+
+    /** D7: the open guide Left ([dir] -1) / Right (+1) flips to from the active one (1-based, no wrap, as the room's tabs); null:
+     *  nothing to flip to (fewer than two open guides, the end of the row, no active one known) */
+    fun flipTarget(g: Guide?, dir: Int): Int? {
+        val n = g?.tabs?.size ?: return null
+        val a = g.active ?: return null
+        if (n < 2) return null
+        return (a + dir).takeIf { it in 1..n }
+    }
+
+    /** D7: where Down from the bar goes: the row the cursor came to the bar from ([from]) while it is still listed, else the shown
+     *  step, else the first row under the bar */
+    fun belowBar(rows: List<Row>, from: String?): String? {
+        if (from != null && from != Row.GuideRow.key && rows.any { it.key == from }) return from
+        return rows.firstOrNull { it is Row.Step && it.shown }?.key ?: rows.firstOrNull { it != Row.GuideRow }?.key
+    }
 
     /**
      * CURSOR STABILITY (the user's untrack complaint, the same list problem): after any refresh the cursor stays on the same key; a
@@ -424,6 +445,8 @@ object PolestarTab {
         object Fold : Do()
         data class Load(val k: Int) : Do()
         data class Cont(val t: Int) : Do()
+        /** D7: Left / Right on the guide bar: continue open guide [t] (a Continue the list stays on: the cursor keeps the bar) */
+        data class Flip(val t: Int) : Do()
         data class Choose(val o: Int) : Do()
         data class Tick(val i: Int, val g: Int) : Do()
         data class ToggleFolder(val f: Int) : Do()
@@ -446,9 +469,20 @@ object PolestarTab {
         var path = 0; private set
         var foldOpen = false
         val folders = HashSet<Int>()
+        /** D7: the row the cursor came to the guide bar from (Down goes back there) */
+        var barFrom: String? = null; private set
+        /** D7: the last press flipped open guides from the bar (the new guide keeps the cursor on the bar: [enter]'s stayOnBar) */
+        var flipping = false; private set
 
-        /** the tab was entered: the cursor on the shown step (only here, never on a refresh) */
-        fun enter(rows: List<Row>) { view = View.LIST; sel = landing(rows); goal = 0 }
+        /** the tab was entered: the cursor on the shown step (only here, never on a refresh). D7 [stayOnBar]: a flip from the bar
+         *  brought the new guide - the cursor stays on the bar (Left / Right again flips on), Down then lands on its shown step */
+        fun enter(rows: List<Row>, stayOnBar: Boolean = false) {
+            view = View.LIST; goal = 0
+            if (stayOnBar && rows.any { it == Row.GuideRow }) { sel = Row.GuideRow.key; barFrom = null } else sel = landing(rows)
+            flipping = false
+        }
+        /** the cursor to the bar from where it is (D7: Left, Up from the first row under it, a touch on the bar) */
+        private fun toBar(): Do { if (sel != Row.GuideRow.key) barFrom = sel; sel = Row.GuideRow.key; return Do.Sel(Row.GuideRow.key) }
         /**
          * after a refresh: the same key ([keep]); one exception - the cursor was on the shown step's row ([oldShown]) and Polestar shows
          * another one now ([newShown]: a Skip, a Previous, a Back), so it follows to the new shown step (X again skips the next one)
@@ -458,7 +492,7 @@ object PolestarTab {
             sel = if (follow) "s:$newShown" else keep(sel, rows)
             if (view == View.GOALS && (follow || selStep(rows) == null)) view = View.LIST
         }
-        fun select(key: String) { sel = key; if (view == View.GOALS) view = View.LIST }
+        fun select(key: String) { if (key == Row.GuideRow.key && sel != key) barFrom = sel; sel = key; if (view == View.GOALS) view = View.LIST }
         fun openPicker(rows: List<PickRow>) { view = View.PICKER; pick = pickLanding(rows) }
         fun openPath(route: Route?) { view = View.PATH; path = route?.options?.indexOfFirst { it.chosen }?.takeIf { it >= 0 }
             ?: route?.options?.indexOfFirst { it.recommended }?.takeIf { it >= 0 } ?: 0 }
@@ -479,7 +513,9 @@ object PolestarTab {
          */
         fun key(k: String, rows: List<Row>, picks: List<PickRow>, route: Route?, detail: StepDetail?, g: Guide?, fight: Boolean): Do {
             val d = press(k, rows, picks, route, detail, g)
-            return if (fight && fightOnly(d)) Do.Refused(FIGHT_LINE) else d
+            val out = if (fight && fightOnly(d)) Do.Refused(FIGHT_LINE) else d
+            flipping = out is Do.Flip
+            return out
         }
 
         private fun press(k: String, rows: List<Row>, picks: List<PickRow>, route: Route?, detail: StepDetail?, g: Guide?): Do {
@@ -527,8 +563,13 @@ object PolestarTab {
             }
             val i = rows.indexOfFirst { it.key == sel }
             val row = rows.getOrNull(i)
+            // D7: the guide bar - Left / Right flip the open guides, Down back to the row it came from; Left elsewhere jumps to it
+            if (row == Row.GuideRow) when (k) {
+                "PADDLEFT", "PADDRIGHT" -> return flipTarget(g, if (k == "PADDLEFT") -1 else 1)?.let { Do.Flip(it) } ?: Do.Nothing
+                "PADDDOWN" -> return belowBar(rows, barFrom)?.let { to -> sel = to; Do.Sel(to) } ?: Do.Nothing
+            } else if (k == "PADDLEFT" && row != null && rows.any { it == Row.GuideRow }) return toBar()
             return when (k) {
-                "PADDUP" -> if (i <= 0) Do.ToTabs else { sel = rows[i - 1].key; Do.Sel(rows[i - 1].key) }
+                "PADDUP" -> if (i <= 0) Do.ToTabs else if (rows[i - 1] == Row.GuideRow) toBar() else { sel = rows[i - 1].key; Do.Sel(rows[i - 1].key) }
                 "PADDDOWN" -> if (rows.isEmpty()) Do.Nothing else {
                     val j = if (i < 0) 0 else (i + 1).coerceAtMost(rows.size - 1)
                     if (rows[j].key != sel) { sel = rows[j].key; Do.Sel(rows[j].key) } else Do.Nothing
@@ -580,7 +621,7 @@ object PolestarTab {
         Notice.COMPLETE -> if (g.nextIndex != null) LOAD_WORD else CHANGE_GUIDE
     }
     /** a press that needs the fight to end (D3): grey with [FIGHT_LINE] */
-    fun fightOnly(d: Do): Boolean = d is Do.Picker || d is Do.Path || d is Do.AskReset || d is Do.Reset || d is Do.Load || d is Do.Cont || d is Do.Choose
+    fun fightOnly(d: Do): Boolean = d is Do.Picker || d is Do.Path || d is Do.AskReset || d is Do.Reset || d is Do.Load || d is Do.Cont || d is Do.Flip || d is Do.Choose
 
     // ---------------------------------------------------------------- one frame in flight
     /**

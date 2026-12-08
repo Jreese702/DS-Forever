@@ -76,7 +76,9 @@ class PolestarMenu(private val context: Context, private val pad: () -> JSONObje
             }
             // a new guide (loaded, continued, chosen, chained on): the menu is entered afresh, on its shown step; else the cursor keeps
             // its step (on the shown step it follows the shown step: a Skip there leaves it on the next)
-            if (before != book.guide?.stamp && shownIn != null) cur.enter(rows()) else cur.refresh(rows(), shownBefore, book.guide?.shown)
+            // (D7: a flip from the guide bar keeps the cursor on the bar)
+            if (before != book.guide?.stamp && shownIn != null) cur.enter(rows(), stayOnBar = cur.flipping && cur.sel == PolestarTab.Row.GuideRow.key)
+            else cur.refresh(rows(), shownBefore, book.guide?.shown)
         } else cur.refresh(rows())
         return true
     }
@@ -200,6 +202,7 @@ class PolestarMenu(private val context: Context, private val pad: () -> JSONObje
             PolestarTab.Do.Fold -> { cur.foldOpen = !cur.foldOpen; cur.refresh(rows()) }
             is PolestarTab.Do.Load -> book.list?.let { l -> frame(PolestarTab.LOAD, l.stamp, PolestarTab.two(d.k)); cur.toList() }
             is PolestarTab.Do.Cont -> g?.tabs?.getOrNull(d.t - 1)?.let { t -> frame(PolestarTab.CONTINUE, t.stamp, listOf(d.t)); cur.toList() }
+            is PolestarTab.Do.Flip -> g?.tabs?.getOrNull(d.t - 1)?.let { t -> frame(PolestarTab.CONTINUE, t.stamp, listOf(d.t)) }
             is PolestarTab.Do.Choose -> book.route?.let { r -> frame(PolestarTab.CHOOSE, r.stamp, listOf(d.o)); cur.toList() }
             is PolestarTab.Do.Tick -> g?.let { frame(PolestarTab.TICK, it.stamp, PolestarTab.two(d.i) + d.g) }
             is PolestarTab.Do.ToggleFolder -> { if (!cur.folders.add(d.f)) cur.folders.remove(d.f) }
@@ -209,9 +212,15 @@ class PolestarMenu(private val context: Context, private val pad: () -> JSONObje
         return Out.NONE
     }
 
-    /** a touch on one of the pane's rows ([PolestarPane.rowHits]' key): a pick / an option / a goal in its view, else a list row */
+    /** a touch on one of the pane's rows ([PolestarPane.rowHits]' key): a pick / an option / a goal in its view, the guide bar's
+     *  buttons (D7: "bar:change" / "bar:prev" / "bar:next" - the bar selected, then its A / Left / Right), else a list row */
     fun touchRow(key: String, now: Long = System.currentTimeMillis()) {
         when {
+            key.startsWith("bar:") -> {
+                if (cur.view != PolestarTab.View.LIST && cur.view != PolestarTab.View.GOALS) return
+                cur.select(PolestarTab.Row.GuideRow.key); selAt = now
+                press(when (key) { "bar:prev" -> "PADDLEFT"; "bar:next" -> "PADDRIGHT"; else -> "PAD1" }, now)
+            }
             key.startsWith("p:") -> { if (cur.view != PolestarTab.View.PICKER) return; cur.pickSel(key.removePrefix("p:")) }
             key.startsWith("o:") -> cur.pathSel(key.removePrefix("o:").toIntOrNull() ?: 0)
             key.startsWith("g:") -> { if (cur.view == PolestarTab.View.LIST) cur.toGoals(); cur.goalSel(key.removePrefix("g:").toIntOrNull() ?: 0) }
