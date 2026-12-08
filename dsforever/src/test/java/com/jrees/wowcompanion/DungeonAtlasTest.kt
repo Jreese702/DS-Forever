@@ -129,7 +129,7 @@ class DungeonAtlasTest {
     @Test fun theShippedPinsAreReadAndUnplacedIsNull() {
         val wc = atlas.byMap(43)!!
         assertTrue("the rares come with the table", wc.rares.any { it.name == "Deviate Faerie Dragon" })
-        // no position is null (drawn nowhere): every one shipped today, until the cMaNGOS pins are built
+        // no position is null (drawn nowhere): placed + unplaced add up
         assertEquals(wc.bosses.size + wc.rares.size + wc.objects.size,
             DungeonAtlas.unplaced(wc) + wc.bosses.count { it.pin != null } + wc.rares.count { it.pin != null } + wc.objects.count { it.pin != null })
     }

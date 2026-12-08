@@ -118,6 +118,9 @@ for d in DS:
 check(not missing, '4. every boss, rare and object has a pin (placed or "unplaced"), rares and objects lists', missing[:10])
 check(not pp, '4. every pin a position or "unplaced"', pp)
 print('NOTE pins: %d placed, %d unplaced' % (placed, unplaced))
+noclassic = [d['id'] for d in DS if d['kind'] == 'classic' and not any(b.get('pin') not in (None, 'unplaced') for b in d['bosses'])]
+check(not noclassic, '4. every Classic dungeon has placed bosses (cMaNGOS, built with --cmangos)', noclassic)
+check(placed >= 150, '4. the cMaNGOS pins are in (153 at the build of 2026-12-07)', placed)
 
 # ---------------------------------------------------------------- (5) Map.lua's areas
 lua = open(MAPLUA, encoding='utf-8').read()
