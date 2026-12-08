@@ -76,15 +76,19 @@ enum class EditStop {
     /** HOME MODULES: the trash in the top band's empty RIGHT corner (the owner's pick "Top band's empty corners"; "+" is [PLUS] in the
      *  LEFT one now, no longer on the ribbon): a drop target - a widget carried onto it (a finger, or A after a lifted widget's Up at its
      *  ladder's top) leaves Home; "+" brings it back. A on it does nothing */
-    TRASH;
+    TRASH,
+    /** HOME'S BAGS WIDGET (a player, relayed 2026-12-08: "user has requested a new home screen widget that acts as bags"; [HomeBags]): a
+     *  widget like the damage meter - A lifts it, Left / Right carry it to the foot of the chat's or the map's column, A drops, B puts it
+     *  back; a finger drags it; X its menu (Place). Off Home until "+" adds it; the trash takes it. One size (no Y) */
+    BAGS;
     /** one of the top bar's pieces (the band's own left-to-right walk: [HomeEditModel.BAND_ORDER]) */
     val band: Boolean get() = this == PAD_PEN || this == FACE_PEN || this == LOOK || this == EXTRAS || this == FIGHT_PEN
     /** a widget a finger or A can lift and dock elsewhere */
-    val movable: Boolean get() = this == CHAT || this == MAP || this == QUEST || this == CAST || this == PARTY || this == METER || this == BUFFS
+    val movable: Boolean get() = this == CHAT || this == MAP || this == QUEST || this == CAST || this == PARTY || this == METER || this == BUFFS || this == BAGS
     /** a widget with the red X chip (it can be taken off Home and brought back with "+") */
-    val removable: Boolean get() = this == QUEST || this == CAST || this == CHAT || this == PARTY || this == METER || this == BUFFS
+    val removable: Boolean get() = this == QUEST || this == CAST || this == CHAT || this == PARTY || this == METER || this == BUFFS || this == BAGS
     /** a widget with a menu (X; on the room bar X hides the room under the cursor instead) */
-    val hasMenu: Boolean get() = this == CHAT || this == MAP || this == QUEST || this == CAST || this == PARTY || this == METER || this == BUFFS || this == PAD_PEN ||
+    val hasMenu: Boolean get() = this == CHAT || this == MAP || this == QUEST || this == CAST || this == PARTY || this == METER || this == BUFFS || this == BAGS || this == PAD_PEN ||
         this == FACE_PEN || this == FIGHT_PEN || this == PARTY_PEN
     /** a pencil: its menu is a speech bubble popping out of its part (the band's pieces, the party list's) */
     val pencil: Boolean get() = this == PAD_PEN || this == FACE_PEN || this == FIGHT_PEN || this == PARTY_PEN
@@ -100,10 +104,11 @@ enum class EditStop {
         METER -> HomeEditMotion.METER
         BUFFS -> HomeEditMotion.BUFFS
         TRASH -> HomeEditMotion.TRASH
+        BAGS -> HomeEditMotion.BAGS
     }
     /** the tag drawn on its dashed frame (terse: the widget's name; the bar's rooms none) */
     val tag: String get() = when (this) {
-        CHAT -> "Chat"; MAP -> "Map"; QUEST -> "Quest"; CAST -> "Tap-to-cast"; PARTY -> "Party"; METER -> "Meter"; BUFFS -> "Buffs"
+        CHAT -> "Chat"; MAP -> "Map"; QUEST -> "Quest"; CAST -> "Tap-to-cast"; PARTY -> "Party"; METER -> "Meter"; BUFFS -> "Buffs"; BAGS -> "Bags"
         else -> ""
     }
 }
@@ -751,6 +756,13 @@ class HomeEditModel(
                 val to = HomeLayout.MeterDock.of(if (side == l.chatSide) HomeModule.CHAT else HomeModule.MAP)
                 if (to == l.meter) null else l.withMeterDock(to)
             }
+            // the Bags widget: as the damage meter - Left / Right the foot of the column on that side
+            EditStop.BAGS -> {
+                val m = l.mod(HomeLayout.ModId.BAGS) ?: return null
+                if (!horizontal || l.chatOff) return null
+                val to = HomeLayout.ModDock.foot(if (side == l.chatSide) HomeModule.CHAT else HomeModule.MAP)
+                if (to == m.dock) null else l.withMod(m.id, m.copy(dock = to))
+            }
             // HOME MODULES: the Buffs module - Left / Right the foot of the column on that side; Up / Down its ladder (the foot of its
             // column <-> the chat's top line <-> the line under your row; Up past it: the trash)
             EditStop.BUFFS -> {
@@ -847,6 +859,7 @@ class HomeEditModel(
             if (m == null || sizes.size < 2) listOf(Fx.Refuse(s))
             else change(page.withMod(id, m.copy(size = sizes[(sizes.indexOf(m.size) + 1) % sizes.size])), Motion.MODULE_OPEN)
         }
+        EditStop.BAGS -> listOf(Fx.Refuse(s))                              // (one size: its two rows)
         else -> emptyList()
     }
 
@@ -974,6 +987,8 @@ class HomeEditModel(
             // the damage meter's column (the foot of the chat's or the map's)
             K_METER_PLACE -> change(l.withMeterDock(HomeLayout.MeterDock.of(if (k == 0) HomeModule.CHAT else HomeModule.MAP)), Motion.MODULE_OPEN)
             // HOME MODULES: a new module's size (S / M / L) and the Buffs module's place
+            K_BAGS_PLACE -> l.mod(HomeLayout.ModId.BAGS)?.let { m -> change(l.withMod(m.id, m.copy(dock = HomeLayout.ModDock.foot(
+                if (k == 0) HomeModule.CHAT else HomeModule.MAP))), Motion.MODULE_OPEN) } ?: emptyList()
             K_METER_SIZE -> l.mod(HomeLayout.ModId.METER)?.let { m -> change(l.withMod(m.id, m.copy(size = HomeLayout.ModSize.values()[k])), Motion.MODULE_OPEN) } ?: emptyList()
             K_CARD_SIZE -> change(l.copy(cardSize = HomeLayout.ModSize.values()[k]), Motion.MODULE_OPEN)
             // HOME DOCKS: the card's place one step along [HomeWidgetMenus.CARD_STEPS] (k 0 = back, 1 = on), the places of a column or a
@@ -1115,6 +1130,9 @@ class HomeEditModel(
             EditStop.BUFFS -> change(l.withBuffsOff(false), Motion.MODULE_OPEN)
             EditStop.METER -> change(l.withMod(HomeLayout.ModId.METER, HomeLayout.Mod(HomeLayout.ModId.METER,
                 HomeLayout.ModDock.foot(if (l.chatOff) HomeModule.MAP else HomeModule.CHAT), HomeLayout.ModSize.M)), Motion.MODULE_OPEN)
+            // the Bags widget: as the damage meter, at the chat's foot (the map's, the chat off)
+            EditStop.BAGS -> change(l.withMod(HomeLayout.ModId.BAGS, HomeLayout.Mod(HomeLayout.ModId.BAGS,
+                HomeLayout.ModDock.foot(if (l.chatOff) HomeModule.MAP else HomeModule.CHAT), HomeLayout.ModSize.M)), Motion.MODULE_OPEN)
             else -> emptyList()
         }
         if (fx.isNotEmpty() && s != null) cursor = s
@@ -1146,6 +1164,7 @@ class HomeEditModel(
             EditStop.PARTY -> change(l.copy(partyOff = true), Motion.MODULE_OPEN)
             EditStop.BUFFS -> change(l.withBuffsOff(true), Motion.MODULE_OPEN)    // (HOME DOCKS: the map shows no aura rows then)
             EditStop.METER -> change(l.withMod(HomeLayout.ModId.METER, null), Motion.MODULE_OPEN)
+            EditStop.BAGS -> change(l.withMod(HomeLayout.ModId.BAGS, null), Motion.MODULE_OPEN)
             else -> return dropped + Fx.Refuse(s)
         }
         if (cursor == s) cursor = EditStop.PLUS
@@ -1428,6 +1447,13 @@ class HomeEditModel(
                 val to = sideOver(if (l.meter.column == HomeModule.CHAT) l.chatSide else mapSide)
                 l.withMeterDock(HomeLayout.MeterDock.of(if (to == l.chatSide) HomeModule.CHAT else HomeModule.MAP))
             }
+            // the Bags widget: the foot of the column under its centre, as the damage meter
+            EditStop.BAGS -> {
+                val m = l.mod(HomeLayout.ModId.BAGS) ?: return null
+                if (l.chatOff) return null
+                val to = sideOver(if (m.dock.column == HomeModule.CHAT) l.chatSide else mapSide)
+                l.withMod(m.id, m.copy(dock = HomeLayout.ModDock.foot(if (to == l.chatSide) HomeModule.CHAT else HomeModule.MAP)))
+            }
             // HOME MODULES: the Buffs module - over the party list: its line there; over the chat's upper half: the chat's top line; else
             // the foot of the column under its centre
             EditStop.BUFFS -> {
@@ -1557,7 +1583,7 @@ class HomeEditModel(
         const val K_PLACE = "place"
         /** the stops whose box can go while edit mode is open (the cursor on one is moved by [cursorCheck]) */
         val GONE_CHECKED = setOf(EditStop.QUEST, EditStop.CAST, EditStop.PARTY, EditStop.PAD_PEN, EditStop.FACE_PEN, EditStop.LOOK,
-            EditStop.EXTRAS, EditStop.FIGHT_PEN, EditStop.PARTY_PEN, EditStop.METER, EditStop.BUFFS, EditStop.CHAT)
+            EditStop.EXTRAS, EditStop.FIGHT_PEN, EditStop.PARTY_PEN, EditStop.METER, EditStop.BUFFS, EditStop.CHAT, EditStop.BAGS)
         /** the top bar's pieces left to right (P1 - P4): at rest the D-pad's pencil, the Look chip, the extras, the ABXY's pencil; with the
          *  fight preview the D-pad's pencil, the fight pencil, the ABXY's pencil (the Thin row has no extras) */
         val BAND_ORDER = listOf(EditStop.PAD_PEN, EditStop.LOOK, EditStop.FIGHT_PEN, EditStop.EXTRAS, EditStop.FACE_PEN)
@@ -1575,6 +1601,8 @@ class HomeEditModel(
         const val K_METER_SIZE = "metersize"
         const val K_BUFFS_SIZE = "buffssize"
         const val K_BUFFS_PLACE = "buffsplace"
+        /** the Bags widget's Place row (the foot of the chat's or the map's column) */
+        const val K_BAGS_PLACE = "bagsplace"
         /** the quest card's Size row (ONE S / M / L setting: the page's HomeLayout.cardSize; the map's menu and the card's own) */
         const val K_CARD_SIZE = "cardsize"
         /** HOME DOCKS: the quest card's own menu, its place stepped (− / +) */
@@ -1750,6 +1778,11 @@ object HomeWidgetMenus {
             add(onOff(HomeEditModel.K_METER_FOLD, "Folded", v.meterFolded))
             l.mod(HomeLayout.ModId.METER)?.let { add(MenuRow(HomeEditModel.K_METER_SIZE, "Size", SIZE_WORDS, it.size.ordinal)) }
         }
+        // the Bags widget (2026-12-08): its column (the foot of the chat's or the map's); no size
+        EditStop.BAGS -> buildList {
+            val m = l.mod(HomeLayout.ModId.BAGS)
+            if (!l.chatOff && m != null) add(MenuRow(HomeEditModel.K_BAGS_PLACE, "Place", PARTY_WORDS, if (m.dock.column == HomeModule.CHAT) 0 else 1))
+        }
         // HOME MODULES: the Buffs module - where (the party list's line, the chat's top line, a column's foot) and its size (S / M / L
         // for a module of its own; a line is one size)
         EditStop.BUFFS -> buildList {
@@ -1843,7 +1876,7 @@ object HomeWidgetMenus {
     /** the menu's title */
     fun title(s: EditStop): String = when (s) {
         EditStop.CHAT -> "Chat"; EditStop.MAP -> "Map"
-        EditStop.QUEST -> "Quest card"; EditStop.CAST -> "Tap-to-cast bar"; EditStop.PARTY -> "Party"; EditStop.METER -> "Damage meter"; EditStop.BUFFS -> "Buffs"
+        EditStop.QUEST -> "Quest card"; EditStop.CAST -> "Tap-to-cast bar"; EditStop.PARTY -> "Party"; EditStop.METER -> "Damage meter"; EditStop.BUFFS -> "Buffs"; EditStop.BAGS -> "Bags"
         EditStop.PAD_PEN -> "D-pad"; EditStop.FACE_PEN -> "Buttons"; EditStop.FIGHT_PEN -> "Fight"; EditStop.PARTY_PEN -> "Party list"
         else -> ""
     }

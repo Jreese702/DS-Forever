@@ -401,6 +401,8 @@ object HomeLayoutSolver {
         l.mod(HomeLayout.ModId.METER)?.let { m -> if (s.meter > 0f) r = foot(r, s, m.dock.column, HomePart.METER, s.meter, DamageMeter.ONE) }
         if (buffs != null && buffs.dock.own) r = foot(r, s, buffs.dock.column, HomePart.BUFFS, HomeModules.buffsH(buffs.size),
             HomeModules.buffsH(HomeLayout.ModSize.S))
+        // HOME'S BAGS WIDGET (2026-12-08): its two rows whole or none (they cannot shrink)
+        l.mod(HomeLayout.ModId.BAGS)?.let { m -> r = foot(r, s, m.dock.column, HomePart.BAGS, HomeBags.H, HomeBags.H) }
         return r
     }
     /**
@@ -641,7 +643,7 @@ object HomeLayoutSolver {
 
 /** Home's parts by name (HomeView's own Part enum maps to these one to one; CAST2 = Split's second half, phase 3's view; METER = the
  *  damage meter, laid only with [HomeLayoutSolver.State.meter]) */
-enum class HomePart { BARS, QUESTS, CHAT, PARTY, MAP, AURAS, STRIP, CHAT_FULL, CAST2, FIGHT_CAST, METER, BUFFS }
+enum class HomePart { BARS, QUESTS, CHAT, PARTY, MAP, AURAS, STRIP, CHAT_FULL, CAST2, FIGHT_CAST, METER, BUFFS, BAGS }
 
 /**
  * THE RULES (SPEC section 5): R0 (no fight grow while Party mode is on) is in [HomeLayoutSolver.big]; F1 / F2 fire only while Party mode

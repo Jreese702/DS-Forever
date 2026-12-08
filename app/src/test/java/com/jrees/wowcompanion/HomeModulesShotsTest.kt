@@ -220,7 +220,7 @@ class HomeModulesShotsTest {
         p.home.editAct { it.openPicker() }; settle(20)
         assertEquals(HomeEditModel.Sheet.ADD, p.home.editModel()?.sheet)
         // (HOME DOCKS, 2026-12-03: Buffs is on the map, so "+" does not list it)
-        assertEquals(listOf(EditStop.PARTY, EditStop.CHAT, EditStop.QUEST, EditStop.CAST, EditStop.METER),
+        assertEquals(listOf(EditStop.PARTY, EditStop.CHAT, EditStop.QUEST, EditStop.CAST, EditStop.METER, EditStop.BAGS),
             p.home.editModel()!!.picker.map { it.stop })
         shot(p, "02_picker")
     }

@@ -315,6 +315,8 @@ class HomeEditMotion {
         /** HOME MODULES: the Buffs module's and the band's trash's own keys, after the damage meter's */
         @JvmField val BUFFS: Int = METER + 1
         @JvmField val TRASH: Int = METER + 2
+        /** HOME'S BAGS WIDGET (2026-12-08): its own key after the trash's (still under [KEYS]) */
+        @JvmField val BAGS: Int = METER + 3
         /** the pops */
         const val MENU = 0
         const val SHEET = 1

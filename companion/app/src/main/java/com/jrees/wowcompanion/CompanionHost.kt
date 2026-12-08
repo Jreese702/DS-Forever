@@ -1124,6 +1124,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // THE CALENDAR BUTTON (the user, 2026-11-13: "The calender can be moved up to a button on the right side of the map name make it
         // small"): the small button at the right end of Home's map-name band opens the Calendar room, on the first touch in a fight too
         homeView.onCalendar = { if (room != Room.CALENDAR) show(Room.CALENDAR) }
+        // HOME'S BAGS WIDGET (2026-12-08): Y's tooltip is the game's own the Bags room kept for that slot (else the item's name and type)
+        homeView.bagsTip = { b, s -> bagsView.keptTip(b, s) }
         // THE COLLECTIONS ROOM (the user's pick "Own room, all tabs"; opened from the pause wheel's Collections slice): B at its list goes
         // HOME; its "Game window" button opens the GAME'S own Collections window the wheel's way (GameWindows), then Home, where B closes it
         collectionsView = CollectionsView(this).apply {
