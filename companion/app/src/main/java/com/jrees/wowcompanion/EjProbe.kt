@@ -3,7 +3,7 @@ package com.jrees.wowcompanion
 /**
  * feat/dungeon-atlas THE ENCOUNTER JOURNAL PROBE (TEST BUILDS ONLY; the user's pick, 2026-12-07: "the game's own Encounter Journal if
  * it works, otherwise our own table"). Once a run, when the Map room's Dungeons mode first opens in a test build ([testBuild]:
- * BuildConfig.TEST_BUILD via ThirdPartyAddons.testBuild), the app sends Book's fourth-page code 6: Map.lua's read-only probe logs
+ * BuildConfig.TEST_BUILD via ThirdPartyAddons.testBuild), the app sends Book's fourth-page code 39 (6 in the branch; Legacy's since the 1610 merge): Map.lua's read-only probe logs
  * "WCPROBE EJ" lines (which EJ_* functions and C_EncounterJournal exist, GameRulesUtil.EJIsDisabled, the tier's dungeons, and each
  * dungeon entrance's journal instance and encounters). A release build never sends it. Nothing selected, set or written.
  */

@@ -10,16 +10,19 @@ package com.jrees.wowcompanion
  * state.ctlOn, SettingsPad.held, CharGrid.enterCell / leaveCell); the Spellbook's are guarded here (its enterRoom / leaveRoom are not).
  */
 object RoomHandOver {
-    enum class Kind { SETTINGS, BAGS, SPELLBOOK, TALENTS, CONTROLLER, CHARACTER, MAP, OTHER }
+    enum class Kind { SETTINGS, BAGS, SPELLBOOK, TALENTS, CONTROLLER, CHARACTER, MAP, OTHER,
+        LEGACY }                         // feat/legacy-room: the Spells guest's third page (Book b104)
 
     enum class Tap { SETTINGS_LEAVE, BAGS_LEAVE, SPELLS_CLOSE, TALENTS_CLOSE, CONTROLLER_CLOSE, CHARACTER_CLOSE, MAP_LEAVE,
-                     SETTINGS_ENTER, BAGS_ENTER, SPELLS_OPEN, TALENTS_OPEN, CONTROLLER_OPEN, CHARACTER_OPEN, MAP_ENTER }
+                     SETTINGS_ENTER, BAGS_ENTER, SPELLS_OPEN, TALENTS_OPEN, CONTROLLER_OPEN, CHARACTER_OPEN, MAP_ENTER,
+                     LEGACY_OPEN, LEGACY_CLOSE }
 
     /** who holds now: the Spellbook's guest, whether on its Talents page, and whether on the Controller room's page ([croom]: the
      *  CONTROLLER ROOM, 2026-10-05, is the same "spells" guest on its own page, Book.lua b17 `croom`; no game window) */
-    class Held(val spells: Boolean, val talentsPage: Boolean, val croom: Boolean = false)
+    class Held(val spells: Boolean, val talentsPage: Boolean, val croom: Boolean = false, val legacyPage: Boolean = false)
 
-    private fun spells(k: Kind) = k == Kind.SPELLBOOK || k == Kind.TALENTS || k == Kind.CONTROLLER
+    /** the Spells guest's rooms (one guest, its pages): the Spellbook, Talents, the Controller room and (feat/legacy-room) Legacy */
+    private fun spells(k: Kind) = k == Kind.SPELLBOOK || k == Kind.TALENTS || k == Kind.CONTROLLER || k == Kind.LEGACY
 
     /** the let-go taps for leaving [was] for [r] ([same] = the very same room: nothing). Between the Spellbook and its Talents the
      *  controller stays (one guest, two pages: Book.lua b3s `pg`) */
@@ -32,6 +35,7 @@ object RoomHandOver {
             if (was == Kind.SPELLBOOK) out.add(Tap.SPELLS_CLOSE)
             else if (was == Kind.TALENTS) out.add(Tap.TALENTS_CLOSE)
             else if (was == Kind.CONTROLLER) out.add(Tap.CONTROLLER_CLOSE)
+            else if (was == Kind.LEGACY) out.add(Tap.LEGACY_CLOSE)
         }
         // Character's own view picks the cell or none (CharGrid.leaveCell: the window's close while it is open or the room holds)
         if (was == Kind.CHARACTER) out.add(Tap.CHARACTER_CLOSE)
@@ -77,8 +81,10 @@ object RoomHandOver {
             Kind.SETTINGS -> listOf(Tap.SETTINGS_ENTER)
             Kind.BAGS -> listOf(Tap.BAGS_ENTER)
             // from the Controller room the book is opened anew (Spells: "Opening the Spellbook ends the Controller room addon-side")
-            Kind.SPELLBOOK -> if (!h.spells || (was == Kind.TALENTS && h.talentsPage) || h.croom) listOf(Tap.SPELLS_OPEN) else emptyList()
+            Kind.SPELLBOOK -> if (!h.spells || (was == Kind.TALENTS && h.talentsPage) || h.croom || h.legacyPage) listOf(Tap.SPELLS_OPEN) else emptyList()
             Kind.TALENTS -> if (!h.spells || !h.talentsPage) listOf(Tap.TALENTS_OPEN) else emptyList()
+            // feat/legacy-room: the Legacy page (no game window: the room's own, Book's page-4 code 6 op 0), unless it is on it already
+            Kind.LEGACY -> if (!h.spells || !h.legacyPage) listOf(Tap.LEGACY_OPEN) else emptyList()
             // the Controller room's page (Spells: "enterRoom() on EVERY route in"; no game window, so nothing opens it but this),
             // unless it is on that page already
             Kind.CONTROLLER -> if (!h.spells || !h.croom) listOf(Tap.CONTROLLER_OPEN) else emptyList()

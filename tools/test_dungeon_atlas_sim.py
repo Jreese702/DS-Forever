@@ -7,7 +7,7 @@ the subzone; bosses ticked from the game's own events; the game's Encounter Jour
 quests per dungeon when present. Proves: (1) Map.lua's "dungeon" document on entering (inst, id, name, zone, sub), a new one on a subzone
 change, none for no change; (2) a boss kill from ENCOUNTER_END (success only) and BOSS_KILL counted once; a failed pull and a secret value
 count nothing; (3) leaving and coming back to the same dungeon keeps the kills, another dungeon starts over; (4) the Encounter Journal
-probe through Book's fourth-page code 6: "WCPROBE EJ" lines (start, rule, entrances, instance, encounters, end), refused while running;
+probe through Book's fourth-page code 39 (6 before the 1610 merge: Legacy's): "WCPROBE EJ" lines (start, rule, entrances, instance, encounters, end), refused while running;
 (5) Quests' "qdbdq" document from a stubbed QuestieDB: the quests of the atlas's dungeon areas only; (6) no trace: no CVar / binding /
 macro, nothing blocked. Needs lupa. Exit code 1 on any failure."""
 import os
@@ -46,7 +46,7 @@ function goto(inst, kind, name, map, zone, sub) WHERE = { inst = inst, kind = ki
 mp, bk, qs = SRC['maproom'], SRC['book'], SRC['quests']
 # ---------------------------------------------------------------- (0) the tags
 check('WC.dungeonInit = function()' in mp and 'V = "dg1"' in mp, '0. Map.lua: the dungeon block, dg1')
-check('P2.P4[6] = function()' in bk and 'WC.ejProbe' in bk, '0. Book: fourth-page code 6 runs the EJ probe')
+check('P2.P4[39] = function() if type(WC.ejProbe)' in bk, '0. Book: fourth-page code 39 runs the EJ probe (6 is Legacy's since the 1610 merge)')
 check('WC.qdbDungeonQuests = function()' in qs and 'type = "qdbdq"' in qs, '0. Quests: the qdbdq document')
 
 # ---------------------------------------------------------------- (1) entering, the floor follows the subzone

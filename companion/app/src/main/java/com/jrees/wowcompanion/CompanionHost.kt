@@ -276,6 +276,11 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     private var macWin: Boolean? = null
     /** the Talents room (spells session): its OWN room on the bar (the user 2026-09-30: "replace it with a button for the talents") */
     private lateinit var talentsView: TalentsView
+    /** feat/legacy-room: the Legacy room (the Spells guest's Legacy page, Book b104) and the add-on's last `legacy` document */
+    private lateinit var legacyView: LegacyView
+    private var lastLegacy: LegacyModel.Room? = null
+    /** the test build's first-run probe went out this run (LegacyModel.probeDue) */
+    private var legacyProbeAsked = false
     /** the bar selector (home session, LATER item 7): Select puts a controller cursor on the bar */
     private lateinit var barSelect: HomeBarSelect
 
@@ -1084,6 +1089,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         controllerView.onDpadPick = { on, sent -> lastDpad?.let { d -> dpadChoose(d, on, "the Controller room", tap = false) }
             ?: Log.w(HomeView.TAG, "dpad: the Controller room's switch to $on (tap ${if (sent) "sent" else "not sent"}) not kept: no toolbar word yet") }
         talentsView = TalentsView(this, onTap = { row, col -> talentsTap(row, col) })
+        // feat/legacy-room: the Legacy room; the Talents room's door to it (the user's pick: "a door in the Talents room")
+        legacyView = LegacyView(this, onTap = { row, col -> talentsTap(row, col) }, onOpen = { legacyOpen("a touch before the hold") })
+        talentsView.onLegacy = { if (room != Room.LEGACY) show(Room.LEGACY) }
         ProfessionsStore.init(this)
         // fix/professions-1610: the recipes the Professions room tracks in DS Forever's own tracker, kept per character in the app's files
         TrackedRecipes.init(object : TrackedRecipes.Store {
@@ -1121,7 +1129,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // THE CALENDAR BUTTON (the user, 2026-11-13: "The calender can be moved up to a button on the right side of the map name make it
         // small"): the small button at the right end of Home's map-name band opens the Calendar room, on the first touch in a fight too
         homeView.onCalendar = { if (room != Room.CALENDAR) show(Room.CALENDAR) }
-        for (v in listOf<View>(homeView, mapView, worldMapRoom, questsView, castView, spellbookView, controllerView, talentsView, professionsView, groupFinderView, characterView, bagsView, chatView, socialView, calendarView, macrosView, settingsRoom)) {
+        for (v in listOf<View>(homeView, mapView, worldMapRoom, questsView, castView, spellbookView, controllerView, talentsView, legacyView, professionsView, groupFinderView, characterView, bagsView, chatView, socialView, calendarView, macrosView, settingsRoom)) {
             // P4: every room ends at the XP track's top (935, the ruling); Home reaches under it (its frame: HomeView.trackInset)
             content.addView(v, FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply { if (v !== homeView) bottomMargin = Strip.TRACKS })
@@ -1569,6 +1577,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         pauseView.streaming = { SetupBridge.endSession != null }
         pauseView.onPower = { LauncherHooks.exitNow?.invoke(ExitNow.POWER) ?: powerOff.run() }
         pauseView.polestar = { mapView.polestarCanSkip() to mapView.polestarCanPrev() }      // pk1: its Skip / Previous step slices
+        pauseView.legacyOff = { LegacyModel.wheelOff(lastLegacy) }                           // feat/legacy-room: greyed until unlocked
         // THE TARGET RADIAL: the pause wheel's slide, close and place; a pick runs as the party menu's entries do
         targetRadial = TargetRadialView(this, strip, { questsPad }) { cells -> guestTap(cells) }
         // Quests q69: the pet's Rename types on its own keyboard (Chat's borrowed field, as the Macros room's), over the wheel
@@ -2268,6 +2277,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             Room.MAP -> worldMapRoom; Room.QUESTS -> questsView
             Room.SPELLBOOK -> spellbookView
             Room.TALENTS -> talentsView
+            Room.LEGACY -> legacyView
             Room.PROFESSIONS -> professionsView
             Room.GROUPFINDER -> groupFinderView
             Room.CHARACTER -> characterView; Room.BAGS -> bagsView; Room.CHAT -> chatView
@@ -2406,13 +2416,14 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         Room.BAGS -> RoomHandOver.Kind.BAGS
         Room.SPELLBOOK -> RoomHandOver.Kind.SPELLBOOK
         Room.TALENTS -> RoomHandOver.Kind.TALENTS
+        Room.LEGACY -> RoomHandOver.Kind.LEGACY
         Room.CONTROLLER -> RoomHandOver.Kind.CONTROLLER
         Room.CHARACTER -> RoomHandOver.Kind.CHARACTER
         Room.MAP -> RoomHandOver.Kind.MAP
         else -> RoomHandOver.Kind.OTHER
     }
 
-    private fun handHeld() = RoomHandOver.Held(spellbookView.held, talentsView.held, croom = controllerView.held)
+    private fun handHeld() = RoomHandOver.Held(spellbookView.held, talentsView.held, croom = controllerView.held, legacyPage = legacyView.held)
 
     /** each room's own cells (the owners': Bags' game doors, the Spellbook's secure open / topen / close, Character's secure grid) */
     private fun handOver(taps: List<RoomHandOver.Tap>) {
@@ -2430,6 +2441,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             RoomHandOver.Tap.CONTROLLER_OPEN -> controllerView.enterRoom()
             RoomHandOver.Tap.CHARACTER_OPEN -> characterView.touchedIn()
             RoomHandOver.Tap.MAP_ENTER -> worldMapRoom.touchedIn()
+            // feat/legacy-room: the Legacy page by Book's page-4 code 6 (no game window); its leave is the Spells room's close
+            RoomHandOver.Tap.LEGACY_OPEN -> legacyOpen("the room shown")
+            RoomHandOver.Tap.LEGACY_CLOSE -> { spellbookView.leaveRoom(); legacyView.reset() }
         }
     }
 
@@ -4696,6 +4710,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             free = when (room) {
                 Room.SPELLBOOK -> spellbookView.shouldersFree()
                 Room.TALENTS -> talentsView.held && talentsView.shouldersFree()
+                Room.LEGACY -> legacyView.held && legacyView.shouldersFree()
                 Room.MACROS -> macrosView.shouldersFree()
                 else -> true
             })
@@ -4715,6 +4730,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             Room.SOCIAL -> socialView.shoulder(right)
             Room.SPELLBOOK -> spellbookView.shoulder(right)
             Room.TALENTS -> talentsView.shoulder(right)
+            Room.LEGACY -> legacyView.shoulder(right)
             Room.MACROS -> macrosView.shoulder(right)
             else -> {}
         }
@@ -4785,7 +4801,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "map" to Pair({ room == Room.MAP }, { worldMapRoom.freeAgain() }),
             "bags" to Pair({ room == Room.BAGS }, { bagsView.freeAgain() }),
             // one guest for the Spellbook, its Talents room and the Controller tab (spells: the trainer lend shows the Spellbook room)
-            "spells" to Pair({ room == Room.SPELLBOOK || room == Room.TALENTS || room == Room.CONTROLLER },
+            "spells" to Pair({ room == Room.SPELLBOOK || room == Room.TALENTS || room == Room.CONTROLLER || room == Room.LEGACY },
                 { if (room == Room.CONTROLLER) controllerView.freeAgain() else spellbookView.freeAgain() }),
             // Interact's own hold for an NPC window: "on screen" while its pop-up or a dialog shows; after a refusal (the game's window
             // still open, a finger having dismissed the pop-up) no new try for NPC_BACKOFF
@@ -5776,14 +5792,15 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 // up; between the two rooms the page follows the bar (no taps here: see pickRoom)
                 // (the Talents page flag BEFORE the jump: show()'s hand-over reads it, so a page the game moved is not moved again)
                 talentsView.held = c.on && c.talentsPage
+                legacyView.held = c.on && c.legacyPage                  // feat/legacy-room: Book b104's Legacy page
                 if (c.on) {
-                    // the page picks the room: the Controller room's own page (b17 croom), Talents, or the book
-                    val want = if (c.croom) Room.CONTROLLER else if (c.talentsPage) Room.TALENTS else Room.SPELLBOOK
+                    // the page picks the room: the Controller room's own page (b17 croom), Talents, Legacy, or the book
+                    val want = if (c.croom) Room.CONTROLLER else if (c.talentsPage) Room.TALENTS else if (c.legacyPage) Room.LEGACY else Room.SPELLBOOK
                     // via "trainer": Context Menus' trainer lent the controller on Y (the user: "Y opens the Spellbook room; B comes back")
                     // 1.0.8-test7 (the user: "the controller room seems to open and swipe right instantly"): a page the BOOK moves inside its
                     // own rooms (Spellbook / Talents / Controller, the same add-on page following the game) is not a room change the player
                     // made, so it does not push: the old instant swap. Coming in from another room (the game's button) still pushes
-                    val inBook = room == Room.SPELLBOOK || room == Room.TALENTS || room == Room.CONTROLLER
+                    val inBook = room == Room.SPELLBOOK || room == Room.TALENTS || room == Room.CONTROLLER || room == Room.LEGACY
                     if (room != want && (c.via == "button" || c.via == "trainer" || inBook)) {
                         Log.i("WCHOME", "spellsctl: the book's page picks ${want.name} (from ${room.name}, via ${c.via}, croom=${c.croom})")
                         show(want, motion0 = !inBook)
@@ -5861,6 +5878,11 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "talentsel" -> TalentsModel.parseSel(msg)?.let { talentsView.onDetail(it) }
             "talentsctl" -> if (current) TalentsModel.parseCtl(msg)?.let { talentsView.onCtl(it) }
             "talentsack" -> if (current) TalentsModel.parseAck(msg)?.let { talentsView.onAck(it) }
+            // feat/legacy-room: the Legacy room's documents (Talents.lua's Legacy block, TalentsCtl.lua's Legacy controller half)
+            "legacy" -> LegacyModel.parse(msg)?.let { lastLegacy = it; legacyView.update(it) }
+            "legacysel" -> LegacyModel.parseSel(msg)?.let { legacyView.onDetail(it) }
+            "legacyctl" -> if (current) LegacyModel.parseCtl(msg)?.let { legacyView.onCtl(it) }
+            "legacyack" -> if (current) LegacyModel.parseAck(msg)?.let { legacyView.onAck(it) }
             // the Spellbook's Controller tab (spells session): what is on every button (replays: the last known buttons show), where the
             // controller is and the answers (control documents: current only)
             // every padmap also to Home: Cast's fight faces (armed buttons only) and B's give-back cell (HomeView.onPadMap)
@@ -7316,6 +7338,19 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
 
     private fun talentsTap(row: String, col: Int) {
         TapBridge.tap(this, talentsPad ?: spellsPad, row, col)
+    }
+
+    /**
+     * feat/legacy-room: the Legacy room's way in (every route: the wheel's slice, the Talents room's door, a touch before the hold): Book's
+     * page-4 code 6, op 0 - the Spells guest takes the controller by touch onto its Legacy page (no game window). In a TEST build the
+     * read-only first-run probe goes with it, once a run (op 14; never in a release: LegacyModel.probeDue)
+     */
+    private fun legacyOpen(why: String) {
+        val probe = LegacyModel.probeDue(runCatching { ThirdPartyAddons.testBuild() }.getOrDefault(false), legacyProbeAsked)
+        val cells = LegacyModel.opCells(LegacyModel.OP_OPEN) + if (probe) LegacyModel.opCells(LegacyModel.OP_PROBE) else emptyList()
+        val sent = TapBridge.tapsSpaced(this, talentsPad ?: spellsPad, cells, SingleTop.GAP_MS)
+        if (sent && probe) legacyProbeAsked = true
+        Log.i("WCHOME", "legacy: open ($why) ${if (sent) "tapped" else "not sent"}${if (probe && sent) " + the first-run probe" else ""}")
     }
 
     private fun spellsTap(col: Int?) {

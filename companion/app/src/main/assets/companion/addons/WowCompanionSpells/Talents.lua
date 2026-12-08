@@ -31,11 +31,12 @@ local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function" then return end
 local S, SN, CALL = WC.S, WC.SN, WC.CALL
 
-local TV = "t8"                 -- bump on every change; the app shows it, so a stale build is visible
+local TV = "t9"                 -- bump on every change; the app shows it, so a stale build is visible (t9: the Legacy block, feat/legacy-room)
 local MAX_NODES = 160           -- nodes read per tree (a class tree has 50-54; a margin for hidden ones)
 local MAX_DESC = 600            -- characters of a rank's description
 local MAX_GRID = 16             -- a node further than this many steps from its school's corner is odd: listed, not placed
-local PET_TREES = { 1187, 1188, 1189 }  -- the pet trees in this client's data (a read-only probe until the device shows them)
+-- feat/legacy-room: the old PET_TREES probe (1187-1189) was never the pet's: those are the LEGACY trees (one config for the three on the
+-- device, b113). They are read by the Legacy block at the end of this file now; the pet probe keeps only the game's pet tree name.
 
 local function real(v) return v ~= nil and v ~= WC.ABSENT and v ~= WC.SECRET and v ~= WC.THREW end
 
@@ -391,14 +392,9 @@ function WC.collectTalents()
                 lit = n.lit, pend = n.pend }
         end
     end
-    -- hunter pets: the pet's tree name, and which of the pet trees have a config (a read-only probe for the first device run)
+    -- hunter pets: the pet's tree name (read-only)
     local petTree = TS(function() return C_PetInfo.GetPetTalentTree() end)
-    local petCfg = {}
-    for _, t in ipairs(PET_TREES) do
-        local c = TN(function() return C_Traits.GetConfigIDByTreeID(t) end)
-        if c then petCfg[#petCfg + 1] = { tree = t, cfg = c } end
-    end
-    if petTree or #petCfg > 0 then doc.pet = { tree = petTree, cfgs = #petCfg > 0 and petCfg or nil } end
+    if petTree then doc.pet = { tree = petTree } end
     if type(WC.pad) == "table" and type(WC.pad.describe) == "function" then
         local okd, d = pcall(WC.pad.describe)
         if okd and type(d) == "table" then doc.pad = d end
@@ -662,8 +658,15 @@ local OPS = {
     -- a touch on Cancel in a box the controller opened (no game action)
     [10] = function() if type(WC.talentsCtl) == "table" then WC.talentsCtl.closeBox() end end,
 }
+-- t9: the Spells room shows its Legacy page (Book.lua `pg` "legacy"): the two rows below are the Legacy room's then
+local function legacyPage()
+    return type(WC.legacy) == "table" and type(WC.spellsRoom) == "table" and type(WC.spellsRoom.page) == "function" and WC.spellsRoom.page() == "legacy"
+end
 if type(WC.pad) == "table" and type(WC.pad.op) == "function" then
     local okA, rowA = pcall(WC.pad.op, "talents", "talent", function(_, col)
+        -- t9 (feat/legacy-room): while the Spells room shows its LEGACY page, columns 2-13 are the Legacy room's (the pad is full: the
+        -- page shares this row; WC.legacy.op, the Legacy block below). Columns 0 (open Talents) and 1 (close) stay as they are.
+        if type(col) == "number" and col >= 2 and col <= 13 and legacyPage() then WC.legacy.op(col) return end
         local fn = type(col) == "number" and OPS[col]
         if fn then fn() return end
         -- columns 11-39: the Spellbook's Controller tab (the pad owner's YES 2026-09-30: one owner sharing its own row)
@@ -674,6 +677,8 @@ if type(WC.pad) == "table" and type(WC.pad.op) == "function" then
         ack("pad", false, "unknown column")
     end)
     local okB, rowB = pcall(WC.pad.op, "talentn", "talentcell", function(_, col)
+        -- t9: on the Legacy page columns 0-35 are the Legacy room's no-action picks (0-15 a tree's cell, 16-35 a challenge category row)
+        if type(col) == "number" and col >= 0 and col <= 35 and legacyPage() then WC.legacy.cell(col) return end
         -- columns 36 / 37: the Spellbook's Controller tab learns the app's button layout (plain / Nintendo), a no-action pick; my own row
         if (col == 36 or col == 37) and type(WC.padTabCtl) == "table" and type(WC.padTabCtl.setLayout) == "function" then
             pcall(WC.padTabCtl.setLayout, col == 37)
@@ -739,3 +744,599 @@ if type(WC.snapshot) == "function" then
         if RIDE[reason] and (open or reason == "login" or reason == "manual") then emitTree(true); emitDetail(true) end
     end)
 end
+
+-- ================================================================ THE LEGACY ROOM'S DATA AND ACTIONS (t9, feat/legacy-room, Set 498)
+-- The user, 2026-12-08: "We need to develope the collection and legacy talent pages."; the picks: Legacy = "Own room" (Trees / Challenges /
+-- Rewards), opened from the pause wheel's Legacy slice (greyed with the game's line until Legacy is unlocked) and a door in the Talents
+-- room; "All 3 pages, in steps". Plan: C:/dsf-work/support/COLLECTIONS_LEGACY_PLAN.md.
+--
+-- WHAT THE GAME DOES (this client's Blizzard_LegacySystem, read offline, never copied):
+--   * unlocked when C_MajorFactions.GetCurrentRenownLevel(LEGACY_REWARD_TRACK_FACTION_ID) > 0 (the micro button's rule); until then the
+--     button says LEGACY_MICRO_BUTTON_LOCKED_TOOLTIP. The renown level IS the Legacy Points earned.
+--   * TREES: LegacyTreeData's three trees (Professions, Adventure, Progression), each config by C_Traits.GetConfigIDByTreeID (the device
+--     showed ONE config for all three: one pool, trait currency LEGACY_POINTS_TRAIT_CURRENCY_ID). Add = C_Traits.PurchaseRank (a choice
+--     node: SetSelection), Remove = RefundRank, Undo = RollbackConfig, Reset = C_Traits.ResetTree(config, tree) for the tree on show (hidden
+--     when the tree's info says cannotRefund), Apply = CommitConfig. All STAGED until Apply, as the class talents.
+--   * CHALLENGES: GetCategoryList() / GetCategoryInfo / GetCategoryNumAchievements / GetAchievementInfo(category, index) (wasEarnedByMe:
+--     earned by another character counts as not done here); one Legacy Point each; the bar = renown of
+--     C_Traits.GetMaxAvailableTraitCurrency(currency, false). The player's class category opens first (LEGACY_DEFAULT_CATEGORY_<CLASS>).
+--   * REWARDS: C_MajorFactions.GetRenownLevels / GetRenownRewardsForLevel of the faction (a static track of four cards).
+-- Nothing here opens, shows or hides a game window or runs the game's UI code; no CVar, binding or macro; no search string is set (the
+-- game's SetAchievementSearchString is shared state: the room lists every challenge, the game's default filters). Each action is ONE C_Traits
+-- call for ONE press (the app's touch, or the controller through Book.lua's Legacy page), refused while the game says the config cannot be
+-- edited. IN A FIGHT (l2, the user's pick 2026-12-08: "Allow staging, block Apply"): staging, unstaging (Remove of a point not yet
+-- applied, Undo of the staged changes) and Reset stay allowed; Apply and Remove of an APPLIED point refuse with the combat answer. No character or account name is ever read or sent (GetAchievementInfo's earnedBy is not kept).
+--
+-- THE FIRST-RUN PROBE (TEST BUILDS ONLY): the app's test build sends op 14 once a run, the first time the room opens; a release app never
+-- does. From then until a /reload, read-only "wcprobe" lines ("WCPROBE LEGACY ...") say what the device must confirm: each tree's config id
+-- and its plain fields (per character or per account: the same id on two characters = per account), the pool, CanEditConfig, and every
+-- action's answer (accepted or refused from add-on code), the commit events and any ADDON_ACTION_BLOCKED / FORBIDDEN. It calls nothing.
+local function legacyMain()
+    local LV = "l2"                 -- bump on every change of this block; l2 fights: staging allowed, Apply refused
+    local function K(name, fallback) return TN(function() return Constants.LegacyConsts[name] end) or fallback end
+    local FACTION = K("LEGACY_REWARD_TRACK_FACTION_ID", 2802)
+    local CURRENCY = K("LEGACY_POINTS_TRAIT_CURRENCY_ID", 4225)
+    local TREES = {
+        { id = K("LEGACY_TREE_PROFESSIONS_ID", 1187), key = "LEGACY_TREE_PROFESSIONS" },
+        { id = K("LEGACY_TREE_ADVENTURE_ID", 1188), key = "LEGACY_TREE_ADVENTURE" },
+        { id = K("LEGACY_TREE_PROGRESSION_ID", 1189), key = "LEGACY_TREE_PROGRESSION" },
+    }
+    local MAX_CATS, MAX_ACH, MAX_REWARDS = 40, 40, 8
+    local CELLS, CAT_ROW0, CAT_ROWS = 16, 16, 20          -- talentn on the Legacy page: 0-15 a tree's cell, 16-35 a category row
+
+    local st = { open = false, sec = 1, tree = 1, sel = nil, cat = nil, top = nil, pending = nil, catDefault = false,
+                 probe = false, pn = 0, last = nil, rows = {} }
+
+    -- ------------------------------------------------------------ the probe (test builds only, read-only)
+    local function say(w)
+        if not st.probe then return end
+        st.pn = st.pn + 1
+        pcall(function() WC.send(WC.encode({ type = "wcprobe", w = "WCPROBE LEGACY " .. w, n = st.pn, t = GetTime() })); WC.push() end)
+    end
+    local function plainFields(t)
+        local ks, out = {}, {}
+        if type(t) ~= "table" then return "" end
+        for k in pairs(t) do if type(k) == "string" then ks[#ks + 1] = k end end
+        table.sort(ks)
+        for _, k in ipairs(ks) do
+            local v = T(function() return t[k] end)
+            if type(v) == "number" or type(v) == "boolean" then out[#out + 1] = k .. "=" .. tostring(v)
+            elseif type(v) == "table" then out[#out + 1] = k .. "=#" .. #ids(v) end
+        end
+        return table.concat(out, " ")
+    end
+
+    -- ------------------------------------------------------------ reads
+    local function unlocked()
+        local lvl = TN(function() return C_MajorFactions.GetCurrentRenownLevel(FACTION) end)
+        return (lvl or 0) > 0, lvl or 0
+    end
+    local function lockLine() return TS(function() return LEGACY_MICRO_BUTTON_LOCKED_TOOLTIP end) end
+    local function cfgOf(i) local t = TREES[i]; return t and TN(function() return C_Traits.GetConfigIDByTreeID(t.id) end) end
+
+    local function readTree(i, doc, byID, list)
+        local t = TREES[i]
+        local cfg = cfgOf(i)
+        local out = { id = t.id, n = TS(function() return _G[t.key] end) }
+        if not cfg then return out end
+        local cur = TT(function() return C_Traits.GetTreeCurrencyInfo(cfg, t.id, false) end)
+        local c1 = cur and TT(function() return cur[1] end)
+        local qty
+        if c1 then
+            local id = TN(function() return c1.traitCurrencyID end) or CURRENCY
+            qty = { [id] = TN(function() return c1.quantity end) or 0 }
+            out.spent = TN(function() return c1.spentInTree end) or TN(function() return c1.spent end)
+            if not doc.pool then
+                doc.pool = { have = TN(function() return c1.quantity end), max = TN(function() return c1.maxQuantity end),
+                             spent = TN(function() return c1.spent end) }
+            end
+        end
+        local ti = TT(function() return C_Traits.GetTreeInfo(cfg, t.id) end)
+        if ti and TB(function() return ti.cannotRefund end) == true then out.nr = true end
+        local okS, bought, refunded = CALL(function() return C_Traits.GetStagedChanges(cfg) end)
+        local plus, minus = {}, {}
+        if okS then
+            for _, id in ipairs(ids(bought)) do plus[id] = true end
+            for _, id in ipairs(ids(refunded)) do minus[id] = true end
+        end
+        local mine = {}
+        for _, nodeID in ipairs(ids(TT(function() return C_Traits.GetTreeNodes(t.id) end))) do
+            local n = readNode(cfg, nodeID, qty)
+            if n then
+                n.t = i
+                if plus[nodeID] then n.pend = "+" elseif minus[nodeID] then n.pend = "-" end
+                local info = TT(function() return C_Traits.GetNodeInfo(cfg, nodeID) end)
+                local ty = info and TN(function() return info.type end)
+                local SEL = TN(function() return Enum.TraitNodeType.Selection end) or 2
+                if ty == SEL then n.sl = true; n.entries = ids(TT(function() return info.entryIDs end)) end
+                mine[#mine + 1] = n
+            end
+        end
+        place(mine, {})
+        for _, n in ipairs(mine) do
+            list[#list + 1] = n
+            byID[n.id] = n
+            if not out.i and n.r == 0 then out.i = n.i end
+        end
+        if not out.i and mine[1] then out.i = mine[1].i end
+        out.cfg = cfg
+        return out
+    end
+
+    -- the category rows on show: every top category with challenges (or a child with some), the open top's children under it
+    local function readCats()
+        local all, byId, tops = {}, {}, {}
+        local list = TT(function() return GetCategoryList() end)
+        for _, id in ipairs(ids(list)) do
+            if #all >= 200 then break end
+            local ok, name, parent = CALL(function() return GetCategoryInfo(id) end)
+            local okN, na, nc = CALL(function() return GetCategoryNumAchievements(id) end)
+            local e = { id = id, n = ok and WC.isPlain(name) and type(name) == "string" and name or nil,
+                        p = ok and WC.isPlain(parent) and type(parent) == "number" and parent or -1,
+                        na = okN and WC.isPlain(na) and type(na) == "number" and na or 0,
+                        nc = okN and WC.isPlain(nc) and type(nc) == "number" and nc or 0 }
+            all[#all + 1] = e
+            byId[id] = e
+        end
+        -- a category shows when it or a child has challenges (the game's HasChallenges walk, both filters on)
+        local shown = {}
+        for _, e in ipairs(all) do
+            if e.na > 0 then
+                local cur, guard = e, 0
+                while cur and not shown[cur.id] and guard < 8 do
+                    shown[cur.id] = true
+                    guard = guard + 1
+                    cur = cur.p ~= -1 and byId[cur.p] or nil
+                end
+            end
+        end
+        local kids = {}
+        for _, e in ipairs(all) do
+            if shown[e.id] then
+                if e.p == -1 or not byId[e.p] then tops[#tops + 1] = e
+                else kids[e.p] = kids[e.p] or {}; table.insert(kids[e.p], e) end
+            end
+        end
+        -- the class's own category first (the game's default), once a session
+        if not st.catDefault then
+            st.catDefault = true
+            local okC, _, token = CALL(function() return UnitClass("player") end)
+            local def = okC and WC.isPlain(token) and type(token) == "string" and K("LEGACY_DEFAULT_CATEGORY_" .. token, nil) or nil
+            if def and byId[def] then st.cat = def; st.top = byId[def].p ~= -1 and byId[def].p or def end
+        end
+        local rows = {}
+        for _, e in ipairs(tops) do
+            if #rows >= MAX_CATS then break end
+            local k = kids[e.id]
+            rows[#rows + 1] = { id = e.id, n = e.n, d = 0, na = e.na, nc = e.nc, kids = k and #k or nil, open = (k and st.top == e.id) or nil }
+            if k and st.top == e.id then
+                for _, c in ipairs(k) do
+                    if #rows >= MAX_CATS then break end
+                    rows[#rows + 1] = { id = c.id, n = c.n, d = 1, na = c.na, nc = c.nc }
+                end
+            end
+        end
+        if st.cat and not byId[st.cat] then st.cat = nil end
+        st.rows = rows
+        return rows
+    end
+
+    local function progressOf(achID)
+        local okN, num = CALL(function() return GetAchievementNumCriteria(achID) end)
+        num = okN and WC.isPlain(num) and type(num) == "number" and num or 0
+        if num <= 0 then return nil end
+        if num == 1 then
+            local ok, _, _, done, q, req = CALL(function() return GetAchievementCriteriaInfo(achID, 1) end)
+            if ok and WC.isPlain(q) and WC.isPlain(req) and type(q) == "number" and type(req) == "number" and req > 1 then
+                return { q = math.min(q, req), r = req }
+            end
+            return nil
+        end
+        local got = 0
+        for i = 1, math.min(num, 40) do
+            local ok, _, _, done = CALL(function() return GetAchievementCriteriaInfo(achID, i) end)
+            if ok and WC.isPlain(done) and done == true then got = got + 1 end
+        end
+        return { q = got, r = num }
+    end
+
+    local function readAch(cat)
+        local out = {}
+        if not cat then return out end
+        local okN, na = CALL(function() return GetCategoryNumAchievements(cat) end)
+        na = okN and WC.isPlain(na) and type(na) == "number" and na or 0
+        for i = 1, math.min(na, MAX_ACH) do
+            local ok, id, name, _, _, _, _, _, desc, _, icon, _, _, mine = CALL(function() return GetAchievementInfo(cat, i) end)
+            if ok and WC.isPlain(id) and type(id) == "number" then
+                local a = { id = id, n = WC.isPlain(name) and type(name) == "string" and name or nil,
+                            d = WC.isPlain(desc) and type(desc) == "string" and clip(desc, 300) or nil,
+                            i = WC.isPlain(icon) and type(icon) == "number" and icon or nil,
+                            done = (WC.isPlain(mine) and mine == true) or nil }
+                if not a.done then a.pr = progressOf(id) end
+                out[#out + 1] = a
+            end
+        end
+        return out
+    end
+
+    local function readRewards()
+        local out = {}
+        local levels = TT(function() return C_MajorFactions.GetRenownLevels(FACTION) end)
+        for i = 1, MAX_REWARDS do
+            local lv = levels and TT(function() return levels[i] end)
+            if not lv then break end
+            local level = TN(function() return lv.level end)
+            if level then
+                local r = { lv = level }
+                local rw = TT(function() return C_MajorFactions.GetRenownRewardsForLevel(FACTION, level) end)
+                local one = rw and TT(function() return rw[1] end)
+                if one then
+                    r.n = TS(function() return one.name end)
+                    r.i = TN(function() return one.icon end)
+                    r.d = clip(TS(function() return one.description end), 300)
+                    r.td = clip(TS(function() return one.toastDescription end), 300)
+                end
+                out[#out + 1] = r
+            end
+        end
+        return out
+    end
+
+    local function collect()
+        local u, renown = unlocked()
+        local doc = { u = u, combat = yes(inCombat()), sec = st.sec, tree = st.tree, renown = renown, sel = st.sel }
+        if not u then doc.lockw = lockLine() end
+        local byID, list, trees = {}, {}, {}
+        for i = 1, #TREES do trees[i] = readTree(i, doc, byID, list) end
+        local cfg = trees[1] and trees[1].cfg
+        doc.cfg = cfg
+        doc.cap = TN(function() return C_Traits.GetMaxAvailableTraitCurrency(CURRENCY, false) end)
+        if cfg then
+            local okE, canEdit, why = CALL(function() return C_Traits.CanEditConfig(cfg) end)
+            if okE and WC.isPlain(canEdit) and type(canEdit) == "boolean" then
+                doc.edit = canEdit
+                if not canEdit and WC.isPlain(why) and type(why) == "string" and why ~= "" then doc.why = why end
+            end
+            doc.staged = yes(TB(function() return C_Traits.ConfigHasStagedChanges(cfg) end))
+        end
+        doc.trees = {}
+        for i, t in ipairs(trees) do doc.trees[i] = { id = t.id, n = t.n, i = t.i, spent = t.spent, nr = t.nr } end
+        doc.nodes = {}
+        for _, n in ipairs(list) do
+            doc.nodes[#doc.nodes + 1] = { t = n.t, id = n.id, c = n.c, r = n.r, rk = n.rk, a = n.a, p = n.p, max = n.max, st = n.st,
+                cp = n.cp, cr = n.cr, n = n.n, i = n.i, to = n.to, lit = n.lit, pend = n.pend, sl = n.sl }
+        end
+        if st.sec == 2 then
+            doc.cats = readCats()
+            doc.cat = st.cat
+            doc.ach = readAch(st.cat)
+        end
+        if st.sec == 3 then doc.rw = readRewards() end
+        st.last = { cfg = cfg, byID = byID, list = list, trees = trees, staged = doc.staged, use = u }
+        if st.sel and not byID[st.sel] then st.sel = nil end
+        return doc
+    end
+
+    -- the selected talent's words (the game's own text, the Talents room's rules)
+    local function detail()
+        local L = st.last
+        local n = L and st.sel and L.byID[st.sel]
+        if not n then return { none = true } end
+        local d = { id = n.id, n = n.n, i = n.i, rk = n.rk, max = n.max, t = n.t }
+        local function said(s) return type(s) == "string" and s ~= "" and s or nil end
+        local function textAt(rank)
+            local t = n.e and said(TS(function() return C_Traits.GetTraitDescription(n.e, rank) end))
+            if not t and n.ne then t = said(TS(function() return C_Traits.GetTraitDescription(n.ne, rank) end)) end
+            if not t and n.s then t = said(TS(function() return C_Spell.GetSpellDescription(n.s) end)) end
+            return clip(t, MAX_DESC)
+        end
+        d.d = textAt(math.max(1, n.rk))
+        if n.rk > 0 and n.rk < n.max then d.dn = textAt(n.rk + 1) end
+        if not d.d and n.s then pcall(function() C_Spell.RequestLoadSpellData(n.s) end) end
+        local tree = L.trees[n.t]
+        local req = requirements(L.cfg, n, tree and tree.n)
+        d.req = #req > 0 and req or nil
+        return d
+    end
+
+    local lastKey, lastSelKey = nil, nil
+    local function emit(force)
+        local doc = collect()
+        local key = WC.encode(doc)
+        if key == lastKey and not force then return false end
+        lastKey = key
+        WC.send(WC.encode({ type = "legacy", v = LV, l = doc }))
+        return true
+    end
+    local function emitSel(force)
+        local d = detail()
+        local key = WC.encode(d)
+        if key == lastSelKey and not force then return false end
+        lastSelKey = key
+        WC.send(WC.encode({ type = "legacysel", v = LV, sel = d }))
+        return true
+    end
+    local queued = false
+    local function soon()
+        if queued then return end
+        queued = true
+        C_Timer.After(0.3, function()
+            queued = false
+            local a = emit(false)
+            local b = emitSel(false)
+            if a or b then WC.push() end
+        end)
+    end
+    local function now() local a = emit(false); local b = emitSel(false); if a or b then WC.push() end end
+
+    local function ack(op, ok, why, id)
+        WC.send(WC.encode({ type = "legacyack", v = LV, op = op, ok = ok and true or false, why = why, id = id }))
+        WC.push()
+    end
+
+    -- ------------------------------------------------------------ the actions (each ONE C_Traits call)
+    local function refuseFight()
+        if type(WC.spellsRefusedCombat) == "function" then WC.spellsRefusedCombat() end
+        return nil, "combat"
+    end
+    -- [fightOk]: the action only stages (the user's pick "Allow staging, block Apply"); else a fight refuses it
+    local function canChange(fightOk)
+        if not fightOk and inCombat() then return refuseFight() end
+        if not unlocked() then return nil, "not yet" end
+        local cfg = cfgOf(1)
+        if not cfg then return nil, "no config" end
+        local okE, canEdit = CALL(function() return C_Traits.CanEditConfig(cfg) end)
+        if okE and WC.isPlain(canEdit) and canEdit == false then return nil, "locked" end
+        return cfg
+    end
+    local function node() if not st.last then collect() end; return st.last and st.sel and st.last.byID[st.sel] end
+    -- the one call, its answer said to the probe (test builds) whatever it was
+    local function one(op, fn)
+        local ok, ret = pcall(fn)                     -- pcall, not CALL: a refusal's words reach the probe
+        local plain = WC.isPlain(ret)
+        local good = ok and plain and ret == true
+        say("act " .. op .. " ok=" .. tostring(ok) .. (ok and (" ret=" .. tostring(plain and ret or "?")) or (" err=" .. tostring(plain and clip(tostring(ret), 120) or "?"))))
+        return good
+    end
+
+    local A = {}
+    function A.add()
+        local cfg, why = canChange(true)
+        if not cfg then ack("add", false, why, st.sel) return false, why end
+        local n = node()
+        if not n then ack("add", false, "none") return false, "none" end
+        if not n.cp then ack("add", false, "cannot", n.id) return false, "cannot" end
+        local good
+        if n.sl and (n.rk or 0) == 0 then
+            -- a choice node: the first entry the game says is available (the room has no flyout; one entry shows per class)
+            local pick
+            for _, e in ipairs(n.entries or {}) do
+                local ei = TT(function() return C_Traits.GetEntryInfo(cfg, e) end)
+                if ei and TB(function() return ei.isAvailable end) ~= false then pick = e break end
+            end
+            if not pick then ack("add", false, "cannot", n.id) return false, "cannot" end
+            good = one("select", function() return C_Traits.SetSelection(cfg, n.id, pick) end)
+        else
+            good = one("add", function() return C_Traits.PurchaseRank(cfg, n.id) end)
+        end
+        ack("add", good, not good and "refused" or nil, n.id)
+        soon()
+        return good
+    end
+    function A.remove()
+        local cfg, why = canChange(true)
+        if not cfg then ack("remove", false, why, st.sel) return false, why end
+        local n = node()
+        if not n then ack("remove", false, "none") return false, "none" end
+        if not (n.cr and (n.p or 0) > 0) then ack("remove", false, "cannot", n.id) return false, "cannot" end
+        -- a fight: only a point not yet applied comes back (unstaging); an applied one waits for the fight's end
+        if inCombat() and (n.rk or 0) <= (n.a or 0) then refuseFight(); ack("remove", false, "combat", n.id) return false, "combat" end
+        local good
+        if n.sl then good = one("unselect", function() return C_Traits.SetSelection(cfg, n.id, nil) end)
+        else good = one("remove", function() return C_Traits.RefundRank(cfg, n.id) end) end
+        ack("remove", good, not good and "refused" or nil, n.id)
+        soon()
+        return good
+    end
+    function A.undo()
+        local cfg, why = canChange(true)
+        if not cfg then ack("undo", false, why) return false, why end
+        if TB(function() return C_Traits.ConfigHasStagedChanges(cfg) end) ~= true then ack("undo", false, "nothing") return false, "nothing" end
+        local good = one("undo", function() return C_Traits.RollbackConfig(cfg) end)
+        ack("undo", good, not good and "refused" or nil)
+        soon()
+        return good
+    end
+    function A.reset()
+        local cfg, why = canChange(true)
+        if not cfg then ack("reset", false, why) return false, why end
+        if not st.last then collect() end
+        local t = st.last and st.last.trees[st.tree]
+        if not t then ack("reset", false, "no tree") return false, "no tree" end
+        if t.nr then ack("reset", false, "cannot") return false, "cannot" end
+        if (t.spent or 0) <= 0 then ack("reset", false, "nothing") return false, "nothing" end
+        local good = one("reset", function() return C_Traits.ResetTree(cfg, t.id) end)
+        ack("reset", good, not good and "refused" or nil)
+        soon()
+        return good
+    end
+    function A.apply()
+        local cfg, why = canChange()
+        if not cfg then ack("apply", false, why) return false, why end
+        if TB(function() return C_Traits.ConfigHasStagedChanges(cfg) end) ~= true then ack("apply", false, "nothing") return false, "nothing" end
+        local good = one("apply", function() return C_Traits.CommitConfig(cfg) end)
+        ack("apply", good, not good and "refused" or nil)
+        if good then st.pending = cfg end
+        soon()
+        return good
+    end
+
+    -- ------------------------------------------------------------ the room's own picks (no game action)
+    local function showTree(i)
+        if type(i) ~= "number" or i < 1 or i > #TREES then return false end
+        st.tree = i
+        if st.last then
+            local n = st.sel and st.last.byID[st.sel]
+            if not (n and n.t == i) then st.sel = nil end
+        end
+        now()
+        return true
+    end
+    local function showSection(k)
+        if type(k) ~= "number" or k < 1 or k > 3 then return false end
+        st.sec = k
+        emit(true); emitSel(true); WC.push()
+        return true
+    end
+    local function pickNode(id)
+        if not st.last then collect() end
+        local n = st.last and st.last.byID[id]
+        if not n then return false end
+        st.sel, st.tree = id, n.t
+        now()
+        return true
+    end
+    -- a cell (column + 4 x row) of the tree on show
+    local function pickCell(cell)
+        if not st.last then collect() end
+        local c, r = cell % 4, math.floor(cell / 4)
+        for _, n in ipairs(st.last and st.last.list or {}) do
+            if n.t == st.tree and n.c == c and n.r == r then return WC.legacy.select(n.id) end
+        end
+        ack("pick", false, "empty")
+        return false
+    end
+    -- a category row: a top with children opens / folds them (and shows its own challenges when it has some), a leaf is chosen
+    local function pickCat(row)
+        local r = st.rows[row + 1]
+        if not r then ack("cat", false, "empty") return false end
+        if r.kids then
+            if st.top == r.id then st.top = nil else st.top = r.id end
+            if r.na > 0 then st.cat = r.id end
+        else
+            st.cat = r.id
+        end
+        emit(true); WC.push()
+        return true
+    end
+
+    local function startProbe()
+        if st.probe then say("again") return end
+        st.probe = true
+        local okC, _, token = CALL(function() return UnitClass("player") end)
+        local lvl = TN(function() return UnitLevel("player") end)
+        local u, renown = unlocked()
+        say("start v=" .. LV .. " class=" .. tostring(okC and WC.isPlain(token) and token or "?") .. " level=" .. tostring(lvl)
+            .. " unlocked=" .. tostring(u) .. " renown=" .. tostring(renown) .. " faction=" .. FACTION .. " currency=" .. CURRENCY)
+        for i, t in ipairs(TREES) do
+            local cfg = cfgOf(i)
+            local info = cfg and TT(function() return C_Traits.GetConfigInfo(cfg) end)
+            say("cfg tree=" .. t.id .. " cfg=" .. tostring(cfg) .. " " .. plainFields(info))
+            if cfg then
+                local okE, canEdit, why = CALL(function() return C_Traits.CanEditConfig(cfg) end)
+                say("edit tree=" .. t.id .. " ok=" .. tostring(okE) .. " can=" .. tostring(WC.isPlain(canEdit) and canEdit or "?")
+                    .. " why=" .. tostring(WC.isPlain(why) and why or ""))
+                local cur = TT(function() return C_Traits.GetTreeCurrencyInfo(cfg, t.id, false) end)
+                say("pool tree=" .. t.id .. " " .. plainFields(cur and TT(function() return cur[1] end)))
+            end
+        end
+        local types = {}
+        local et = TT(function() return Enum.TraitConfigType end)
+        if et then for k, v in pairs(et) do if type(k) == "string" and type(v) == "number" then types[#types + 1] = k .. "=" .. v end end end
+        table.sort(types)
+        say("configtypes " .. table.concat(types, " "))
+        say("cap " .. tostring(TN(function() return C_Traits.GetMaxAvailableTraitCurrency(CURRENCY, false) end)))
+    end
+
+    -- ------------------------------------------------------------ the API (the controller half, the pad rows, Book.lua's page)
+    -- op codes (the `talents` row's columns on the Legacy page, and Book's page-4 code 6 + the next padtab column):
+    --   0 open the room (take the controller by touch, the Legacy page), 1 close, 2 Add, 3 Remove, 4 Undo, 5 Apply (after the app's own box),
+    --   6-8 show tree 1-3, 9 Reset the tree on show, 10 close the controller's box, 11-13 section Trees / Challenges / Rewards,
+    --   14 the first-run probe (test builds only)
+    local OPS = {
+        [0] = function() if type(WC.spellsRoom) == "table" then WC.spellsRoom.open("legacy") end end,
+        [1] = function() if type(WC.spellsRoom) == "table" and WC.spellsRoom.page() == "legacy" then WC.spellsRoom.close() end end,
+        -- through WC.legacy, so the controller half's hooks (TalentsCtl.lua) see a finger's choice too
+        [2] = function() WC.legacy.add() end, [3] = function() WC.legacy.remove() end, [4] = function() WC.legacy.undo() end,
+        [5] = function() WC.legacy.apply() end,
+        [6] = function() WC.legacy.showTree(1) end, [7] = function() WC.legacy.showTree(2) end, [8] = function() WC.legacy.showTree(3) end,
+        [9] = function() WC.legacy.reset() end,
+        [10] = function() if type(WC.legacyCtl) == "table" then WC.legacyCtl.closeBox() end end,
+        [11] = function() WC.legacy.showSection(1) end, [12] = function() WC.legacy.showSection(2) end,
+        [13] = function() WC.legacy.showSection(3) end,
+        [14] = startProbe,
+    }
+
+    WC.legacy = {
+        version = 1,
+        setOpen = function(on) st.open = on and true or false; if st.open then emit(true); emitSel(true); WC.push() end end,
+        isOpen = function() return st.open end,
+        op = function(col) local f = type(col) == "number" and OPS[col]; if f then f() else ack("pad", false, "unknown op") end end,
+        cell = function(col)
+            if type(col) ~= "number" then return end
+            if col < CELLS then if st.sec == 1 then pickCell(col) end return end
+            if col >= CAT_ROW0 and col < CAT_ROW0 + CAT_ROWS and st.sec == 2 then WC.legacy.pickCat(col - CAT_ROW0) end
+        end,
+        -- read-only views for the controller half (TalentsCtl.lua's Legacy block)
+        nodes = function() if not st.last then collect() end return st.last and st.last.list or {} end,
+        trees = function() return #TREES end,
+        tree = function() return st.tree end,
+        section = function() return st.sec end,
+        selected = function() return st.sel end,
+        rows = function() return st.rows end,
+        cat = function() return st.cat end,
+        achCount = function() local ok, na = CALL(function() return GetCategoryNumAchievements(st.cat) end); return (st.cat and ok and type(na) == "number") and math.min(na, MAX_ACH) or 0 end,
+        rewardCount = function()
+            local lv = TT(function() return C_MajorFactions.GetRenownLevels(FACTION) end)
+            local n = 0
+            while lv and n < MAX_REWARDS and TT(function() return lv[n + 1] end) do n = n + 1 end
+            return n
+        end,
+        staged = function() if not st.last then collect() end return st.last and st.last.staged == true or false end,
+        spentHere = function() local t = st.last and st.last.trees[st.tree]; return t and t.spent or 0 end,
+        noRefund = function() local t = st.last and st.last.trees[st.tree]; return t and t.nr == true or false end,
+        busy = function() return st.pending ~= nil end,
+        locked = function() return not unlocked() end,
+        select = pickNode, showTree = showTree, showSection = showSection, pickCat = pickCat,
+        add = A.add, remove = A.remove, undo = A.undo, reset = A.reset, apply = A.apply,
+        probeOn = function() return st.probe end,
+    }
+
+    -- ------------------------------------------------------------ events
+    local f = CreateFrame("Frame")
+    f:SetScript("OnEvent", function(_, event, a1, a2)
+        if event == "CONFIG_COMMIT_FAILED" then
+            say("event CONFIG_COMMIT_FAILED cfg=" .. tostring(WC.isPlain(a1) and a1 or "?"))
+            if st.pending then st.pending = nil; ack("applied", false, "failed") end
+        elseif event == "TRAIT_CONFIG_UPDATED" then
+            local cfg = WC.isPlain(a1) and type(a1) == "number" and a1 or nil
+            if st.pending and (cfg == nil or cfg == st.pending) then
+                say("event TRAIT_CONFIG_UPDATED cfg=" .. tostring(cfg))
+                st.pending = nil; ack("applied", true)
+            end
+        elseif event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
+            say("event " .. event .. " addon=" .. tostring(WC.isPlain(a1) and a1 or "?") .. " fn=" .. tostring(WC.isPlain(a2) and a2 or "?"))
+            return
+        elseif event == "MAJOR_FACTION_RENOWN_LEVEL_CHANGED" or event == "MAJOR_FACTION_UNLOCKED" then
+            if WC.isPlain(a1) and a1 ~= FACTION then return end
+            emit(true); WC.push()                       -- the wheel's grey follows at once
+            return
+        end
+        if st.open then soon() end
+    end)
+    for _, e in ipairs({ "TRAIT_CONFIG_UPDATED", "TRAIT_NODE_CHANGED", "TRAIT_TREE_CURRENCY_INFO_UPDATED", "CONFIG_COMMIT_FAILED",
+                         "ACHIEVEMENT_EARNED", "CRITERIA_UPDATE", "MAJOR_FACTION_RENOWN_LEVEL_CHANGED", "MAJOR_FACTION_UNLOCKED",
+                         "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
+        pcall(function() f:RegisterEvent(e) end)
+    end
+
+    -- the room's document rides the core heartbeat only while open; at login / a zone / a manual snapshot it goes once anyway (small: the
+    -- three trees), so the wheel's Legacy slice knows the lock before the room is ever opened
+    local RIDE = { heartbeat = true, login = true, zone = true, manual = true }
+    if type(WC.snapshot) == "function" then
+        pcall(WC.onSnapshot or function(_, fn) hooksecurefunc(WC, "snapshot", fn) end, "legacy", function(reason)
+            if RIDE[reason] and (st.open or reason ~= "heartbeat") then emit(true); if st.open then emitSel(true) end end
+        end)
+    end
+end
+legacyMain()

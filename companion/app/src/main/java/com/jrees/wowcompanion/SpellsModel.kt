@@ -71,6 +71,7 @@ object SpellsModel {
         val note: String?,
         val mode: String = "book",  // "book", "bind" (the box waits), "result" (the box shows the answer), "confirm" (Book b42: A keeps, B undoes)
         val talentsPage: Boolean = false,   // the controller drives the room's Talents page (Book.lua b3 `pg`)
+        val legacyPage: Boolean = false,    // feat/legacy-room: the controller drives the Legacy room's page (Book.lua b104 `pg` "legacy")
         val backSelect: Boolean = false,    // the box's way back is SELECT (capture v4; the user 2026-09-30), B a place for a spell
         val ctrlTab: Boolean = false,       // the book's CONTROLLER TAB is lit or entered (Book.lua b4 `ctrl`)
         val croom: Boolean = false,         // b17: the hold is the CONTROLLER ROOM's (its own room on Home's bar), not the Spellbook's
@@ -134,6 +135,7 @@ object SpellsModel {
             note = c.optString("note", "").takeIf { it.isNotEmpty() },
             mode = c.optString("mode", "book").ifEmpty { "book" },
             talentsPage = c.optString("pg", "book") == "talents",
+            legacyPage = c.optString("pg", "book") == "legacy",
             backSelect = c.optString("bk", "") == "select",
             ctrlTab = c.optBoolean("ctrl", false),
             croom = c.optBoolean("croom", false),

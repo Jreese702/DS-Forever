@@ -4724,7 +4724,7 @@ end
 -- A run's kills are kept in memory only (a reload or a new character forgets them: nothing saved) and start over when the player
 -- enters ANOTHER dungeon (a different instance map); leaving and coming back to the same one keeps them (a wipe's run back).
 -- Never the minimap or the screen, no position (the game gives none inside), nothing set, no CVar / binding / macro, no cell.
--- THE ENCOUNTER JOURNAL PROBE (TEST BUILDS ONLY; Book's fourth-page code 6, which only the app's test build sends: EjProbe.kt): read
+-- THE ENCOUNTER JOURNAL PROBE (TEST BUILDS ONLY; Book's fourth-page code 39 (6 before the 1610 merge), which only the app's test build sends: EjProbe.kt): read
 -- only, "wcprobe" documents whose w starts "WCPROBE EJ": which EJ_* functions and C_EncounterJournal exist, GameRulesUtil.EJIsDisabled
 -- when callable, the current tier's dungeons (EJ_GetInstanceByIndex), and for every journal instance id that C_Map.GetDungeonEntrancesForMap
 -- names (the player's map and both continents) EJ_GetInstanceInfo and its encounters (EJ_GetEncounterInfoByIndex with the instance id:

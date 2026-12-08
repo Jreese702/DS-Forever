@@ -15,15 +15,16 @@ class EjProbeTest {
         repeat(3) { assertNull(EjProbe.onAtlasOpened()) }
     }
 
-    @Test fun aTestBuildSendsCode6OnceARun() {
+    @Test fun aTestBuildSendsCode39OnceARun() {
         EjProbe.resetForTest(); EjProbe.testBuild = { true }
-        assertEquals(listOf("padtab" to 39, "padtab" to 38, "padtab" to 0, "padtab" to 6), EjProbe.onAtlasOpened())
+        assertEquals(listOf("padtab" to 39, "padtab" to 38, "padtab" to 0, "padtab" to 39), EjProbe.onAtlasOpened())
         assertNull("once a run", EjProbe.onAtlasOpened())
     }
 
-    @Test fun code6IsItsOwn() {
-        assertEquals(6, PadMapModel.P4_EJ_PROBE)
+    @Test fun code39IsItsOwn() {
+        // the 1610 merge: 6 is the Legacy room's (the user: "Legacy keeps page-4 code 6 only; Collections owns 7-10")
+        assertEquals(39, PadMapModel.P4_EJ_PROBE)
         val others = PadMapModel.PAGE4_CODES.filterKeys { it != "ej probe" }.values
-        assert(others.none { 6 in it })
+        assert(others.none { 39 in it })
     }
 }

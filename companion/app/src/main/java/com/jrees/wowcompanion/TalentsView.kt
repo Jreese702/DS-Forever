@@ -40,6 +40,9 @@ class TalentsView(
     private var tree: TalentsModel.Tree? = null
     private var detail: TalentsModel.Detail? = null
     private var ctl: TalentsModel.Ctl? = null
+    /** feat/legacy-room (the user's pick: "a door in the Talents room"): the Legacy door's touch; the host shows the Legacy room */
+    var onLegacy: (() -> Unit)? = null
+
     /** the controller drives this page (the Spells room's guest holds it, on the Talents page) */
     var held = false
         set(v) { field = v; invalidate() }
@@ -119,6 +122,8 @@ class TalentsView(
         return RectF(x0 + i * (tw + 8f), 72f, x0 + i * (tw + 8f) + tw, 146f)
     }
     private val specRects = listOf(RectF(330f, 8f, 500f, 54f), RectF(512f, 8f, 762f, 54f))
+    /** the Legacy door: a third tab right of the spec tabs (the controller's spec 3, TalentsCtl c5) */
+    private val legacyDoor = RectF(774f, 8f, 944f, 54f)
     private fun x0() = split + 26f
     private fun x1() = width - 22f
     private fun addRect() = RectF(x0(), 620f, x0() + 245f, 720f)
@@ -180,9 +185,11 @@ class TalentsView(
         val t = tree
         val specGroups = t?.specGroups ?: 1
         val focus = if (held && !low()) ctl?.focus else null
-        val specAt = ((ctl?.spec ?: 1) - 1).coerceIn(0, 1)
+        val specAt = ((ctl?.spec ?: 1) - 1).coerceIn(0, 2)
         UiKit.specTab(c, specRects[0], "Primary", active = (t?.specGroup ?: 1) == 1, cursor = focus == "specs" && specAt == 0)
         UiKit.specTab(c, specRects[1], "Secondary", active = t?.specGroup == 2, locked = specGroups < 2, cursor = focus == "specs" && specAt == 1)
+        // the Legacy door (the user's pick): a finger or A on the controller's third spec place opens the Legacy room
+        UiKit.specTab(c, legacyDoor, "Legacy", active = false, cursor = (held && ctl?.focus == "specs" && specAt == 2))
         UiKit.talentPool(c, w - 16f, 31f, if (low()) 0 else t?.pool?.have ?: 0)
 
         for (i in 0 until 3) {
@@ -444,6 +451,8 @@ class TalentsView(
     }
 
     private fun tap(x: Float, y: Float) {
+        // the Legacy door answers even before talents open (Legacy says its own lock)
+        if (box() == null && legacyDoor.contains(x, y)) { onLegacy?.invoke(); return }
         val t = tree ?: return
         if (low()) return                       // greyed: nothing on the page answers
         // a box over the room: only its two buttons answer

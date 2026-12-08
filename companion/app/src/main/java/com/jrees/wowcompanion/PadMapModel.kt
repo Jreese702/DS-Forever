@@ -959,6 +959,12 @@ object PadMapModel {
     const val P4_SINGLE_OFF = 0
     const val P4_SINGLE_ON = 1
     fun page4(code: Int): List<Pair<String, Int>> = listOf(ROW_PADTAB to 39, ROW_PADTAB to 38, ROW_PADTAB to 0, ROW_PADTAB to code)
+    /** THE LEGACY ROOM (Book b104, feat/legacy-room; the user, 2026-12-08: "We need to develope the collection and legacy talent pages"):
+     *  page-4 code 6, the NEXT padtab column is the Legacy room's op (LegacyModel.opCells). Codes 7-10 are FREE (the user's pick
+     *  2026-12-08: "Legacy gives back 4"; COLLECTIONS_LEGACY_PLAN.md section 6: for the Collections room). A swallowed page pick leaves
+     *  39, 38, 6 for the SECOND page: the Controller room's chooser tab (nothing outside that room) */
+    const val P4_LEGACY = 6
+    const val P4_LEGACY_LAST = 6
     /** Book b96 (feat/wheel-game-windows): the Controller room's chooser tab 6 by touch (ChooserTabs.touchCells: Mounts' tab moved the
      *  sixth past the second page's codes 6-10) */
     const val P4_CHOOSER_TAB6 = 34
@@ -1051,10 +1057,11 @@ object PadMapModel {
     /** feat/button-modes THE LT / RT PROBE (test builds only; the user's pick 2026-12-07: "Probe it on the Thor first"): Book's
      *  fourth-page code 38 starts PadMap's read-only probe (LtRtProbe: sent by a test build only) */
     const val P4_LTRT_PROBE = 38
-    /** feat/dungeon-atlas THE ENCOUNTER JOURNAL PROBE (test builds only; Book b104): fourth-page code 6 starts Map.lua's read-only
-     *  "WCPROBE EJ" probe (EjProbe: sent by a test build only, as the Map room's Dungeons mode first opens). A swallowed page pick
-     *  leaves 39, 38, 6 for the SECOND page: a chooser tab touch (nothing outside that room) */
-    const val P4_EJ_PROBE = 6
+    /** feat/dungeon-atlas THE ENCOUNTER JOURNAL PROBE (test builds only; Book b104): fourth-page code 39 starts Map.lua's read-only
+     *  "WCPROBE EJ" probe (EjProbe: sent by a test build only, as the Map room's Dungeons mode first opens). The 1610 merge: the
+     *  branch had 6, the Legacy room's (the user: "Legacy keeps page-4 code 6 only; Collections owns 7-10"), so 39, the last free code.
+     *  A swallowed page pick leaves 39, 38, 39 for the SECOND page: no second-page code 39 (nothing runs) */
+    const val P4_EJ_PROBE = 39
     /** p69 A FINGER'S BIND (Book b102; the user, 2026-12-07: "selecting bind, the D pad seems to not move over to the side of the window
      *  to move around the binds selection"): page-4 code 2 opens the add-on's own chooser on the button (or bar slot) the room's cursor
      *  is on, as A does there - so the D-pad walks it, A picks and B backs out (no game action; the room held only) */
@@ -1073,7 +1080,8 @@ object PadMapModel {
         "smart graphics" to P4_FSG_MODE..P4_FSG_MEASURE, "app wings" to P4_APP_WINGS..P4_APP_WINGS,
         "chooser tab 6" to P4_CHOOSER_TAB6..P4_CHOOSER_TAB6, "cooldown numbers" to P4_CD_NUMBERS_OFF..P4_CD_NUMBERS_ON,
         "hold modes" to P4_HOLD_MODE..P4_HOLD_MODE, "ltrt probe" to P4_LTRT_PROBE..P4_LTRT_PROBE, "ej probe" to P4_EJ_PROBE..P4_EJ_PROBE,
-        "choose" to P4_CHOOSE..P4_CHOOSE, "general's sections" to P4_GEN_FOLD0..P4_GEN_FOLD_LAST)
+        "choose" to P4_CHOOSE..P4_CHOOSE, "general's sections" to P4_GEN_FOLD0..P4_GEN_FOLD_LAST,
+        "legacy" to P4_LEGACY..P4_LEGACY_LAST)
     fun singleCells(on: Boolean): List<Pair<String, Int>> = page4(if (on) P4_SINGLE_ON else P4_SINGLE_OFF)
     /** PadMap m210's `wp` ("20,20,20,20,20,20"): the six values, or null (none, or not six numbers 0-39) */
     fun wingsPlace(s: String?): List<Int>? {

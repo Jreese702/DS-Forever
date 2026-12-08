@@ -669,6 +669,8 @@ class HomePauseView(
     private var gameWantAt = 0L
     /** gm3: a fight (the host's): said when the game's menu does not come */
     var inFight: () -> Boolean = { false }
+    /** feat/legacy-room: the Legacy slice's grey line (LegacyModel.wheelOff of the add-on's last `legacy` document); null = live */
+    var legacyOff: () -> String? = { null }
 
     /** gm3 step 1: the game's Menu micro button, as a finger would press it (the game opens its own menu) */
     private fun gameMenuTap(why: String) {
@@ -753,6 +755,7 @@ class HomePauseView(
         // feat/wheel-game-windows: the game windows' greys follow the add-on's last `gwin` and the fight, at every frame
         val fight = runCatching { inFight() }.getOrDefault(false)
         flow.winOff = GameWindows.KEYS.mapNotNull { k -> GameWindows.offLine(k, GameWindows.doc, fight)?.let { k to it } }.toMap()
+        flow.legacyOff = runCatching { legacyOff() }.getOrNull()       // feat/legacy-room: greyed with the game's line until unlocked
     }
 
     override fun onDraw(c: Canvas) {
