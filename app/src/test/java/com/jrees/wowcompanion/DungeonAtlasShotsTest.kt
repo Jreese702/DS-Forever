@@ -154,12 +154,12 @@ class DungeonAtlasShotsTest {
         assertTrue(v.dungeons.on && v.dungeons.auto)
         assertEquals("dm", v.dungeons.shownId)
         assertEquals(DungeonAtlas.View.PAGE, v.dungeons.nav.view)
-        save("03_deadmines_entered_simple_layout.png", frames(v))
+        save("03_deadmines_entered_pin_map.png", frames(v))
         val dm = v.dungeons.atlas.byMap(36)!!
         v.onDungeon(dungeon(1, 36, "Mast Room", "kill", listOf(2741 to dm.bosses[0].name, 2742 to dm.bosses[1].name), "The Deadmines"))
         v.onDungeonQuests(JSONObject("""{"type":"qdbdq","v":"q77","a":{"1581":[[2040,"Underground Assault",20,15],[166,"The Defias Brotherhood",22,14],[214,"Red Silk Bandanas",17,14]]}}"""))
         val ticks = frames(v)
-        save("04_deadmines_two_kills_and_quests.png", ticks)
+        save("04_deadmines_two_kills_quests_pins.png", ticks)
         assertTrue(DungeonAtlas.killed(dm.bosses[0], v.dungeons.killsOf(dm)) && !DungeonAtlas.killed(dm.bosses[2], v.dungeons.killsOf(dm)))
 
         // B: the list, B again: the map; leaving the dungeon later closes nothing more
@@ -212,6 +212,26 @@ class DungeonAtlasShotsTest {
         press(v, "PADLSHOULDER")
         assertEquals("gy", v.dungeons.floor)
         save("12_pins_graveyard_framed.png", frames(v))
+    }
+
+    /** the shipped cMaNGOS pins with no plan baked: the pin map (the true places), the floor's pins framed */
+    @Test fun shippedPinsWithoutAPlan() {
+        val v = room()
+        v.onDungeon(dungeon(1, 230, "", "enter", dn = "Blackrock Depths"))
+        frames(v, 2)
+        assertEquals("brd", v.dungeons.shownId)
+        assertTrue(v.dungeons.atlas.byMap(230)!!.bosses.count { it.pin != null } >= 10)
+        save("13_brd_pin_map.png", frames(v))
+        val strat = v.dungeons.atlas.byMap(329)!!
+        v.onDungeon(dungeon(1, 329, strat.floors[1].sub.firstOrNull() ?: "", "zone", dn = "Stratholme"))
+        frames(v, 2)
+        assertEquals("strat", v.dungeons.shownId)
+        save("14_stratholme_pin_map_floor.png", frames(v))
+        val dire = v.dungeons.atlas.byMap(429)!!
+        v.onDungeon(dungeon(1, 429, dire.floors.first { it.id == "west" }.sub.first(), "zone", dn = "Dire Maul"))
+        frames(v, 2)
+        assertEquals("west", v.dungeons.floor)
+        save("15_dire_maul_west_pin_map.png", frames(v))
     }
 
     @Test fun anUnlistedForeverDungeonStillOpens() {

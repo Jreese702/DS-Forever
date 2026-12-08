@@ -143,7 +143,9 @@ class DungeonAtlasTest {
         assertEquals(1100.0, f[1], 1e-9)
         assertEquals(-275.0 + 45.0, f[2], 1e-9)          // y: -150 +- 80 = [-230, -70] -> [-230, -125]
         assertEquals(-125.0, f[3], 1e-9)
-        val sm = atlas.byMap(189)!!
+        // the shipped table places SM's bosses (cMaNGOS): start from none placed
+        val sm0 = atlas.byMap(189)!!
+        val sm = sm0.copy(bosses = sm0.bosses.map { it.copy(pin = null) }, objects = sm0.objects.map { it.copy(pin = null) })
         val placed = sm.copy(bosses = sm.bosses.mapIndexed { i, b -> if (i == 2) b.copy(pin = DungeonAtlas.Pin(1.0, 2.0, 3.0)) else b })
         assertEquals(listOf(DungeonAtlas.Pin(1.0, 2.0, 3.0)), DungeonAtlas.floorPins(placed, placed.bosses[2].floor))
         assertEquals(DungeonAtlas.unplaced(sm) - 1, DungeonAtlas.unplaced(placed))

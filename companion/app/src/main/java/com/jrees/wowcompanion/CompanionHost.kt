@@ -883,6 +883,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         mapView.onProbeOptions = { bits -> worldMapRoom.sendProbeOptions(bits) }   // Map: Sparkles to the add-on (Map.lua mp3)
         worldMapRoom.onLeave = { show(Room.HOME) }
         worldMapRoom.onPadCells = { cells -> padTabTap(cells) }   // feat/dungeon-atlas: the test builds' Encounter Journal probe (EjProbe)
+        // feat/dungeon-atlas (the user's pick, 2026-12-07): into a dungeon the Map room comes up on its page by itself; out of it the room
+        // before comes back unless the player moved meanwhile; never in a fight or over a text entry / confirm / pop-up (it waits)
+        worldMapRoom.onDungeonEdge = { into -> if (into) dungeonAuto.entered(room) else dungeonAuto.left(); dungeonAutoStep() }
+        ends.add { ui.removeCallbacks(dungeonAutoRetry) }
         worldMapRoom.onTrackPicked = { id -> mapView.playerTracked(id) }   // issue 650: the player's own track
         worldMapRoom.onFocusQuest = { id -> mapView.psRelease(); mapView.pinRelease(); homeView.focusQuest(id) { } }
         worldMapRoom.onUntrackQuest = { id -> homeView.untrackQuest(id) { } }
@@ -2113,6 +2117,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     /** [adopt] (BottomSync's rebuild, Q3): the game still holds the controller for [r] with its window open - shown with no entry tap */
     private fun show(r: Room, byB: Boolean = false, motion0: Boolean = true, adopt: Boolean = false) {
         MemWatch.room = r.name.lowercase()                                // WCMEM: what is on show
+        if (!dungeonAutoShowing) dungeonAuto.moved(r)                     // feat/dungeon-atlas: the player's own pick ends the put-back
         if (r != Room.CONTROLLER) castAddSlot = 0                         // cb20: the + 's room left: its put no longer brings Home back
         if (!adopt) restoreRoom = null                                    // BottomSync: a pick meanwhile wins over the restore
         // the 1536 DS menu: a room on the stage is pictured as it leaves (it folds into its disc / slides out); the rooms' own open /
@@ -5085,7 +5090,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             // every zone's quest markers for the Map room (Map.lua mq1; the user after b101: "I cant see the quests on the map")
             "mapquests" -> worldMapRoom.onMapQuests(msg)
             // feat/dungeon-atlas: where the player is in a dungeon and this run's kills (Map.lua dg1); QuestieDB's dungeon quests (Quests q77)
-            "dungeon" -> worldMapRoom.onDungeon(msg)
+            "dungeon" -> worldMapRoom.onDungeon(msg, current)
             "qdbdq" -> worldMapRoom.onDungeonQuests(msg)
             // Hub hub6's logout word: the world closed (character select, or the game quitting): the waiting screen at once
             // a flight master's map (Map.lua taxinet): which known nodes connect (b-route-unknown-taxi); replays too (they stay true)
@@ -8009,6 +8014,30 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     }
 
     /** the Controller tab's cells (spells' own rows `talents` 11-39 and `talentn` 36 / 37), in order: picks, then at most ONE action */
+    // ---------------------------------------------------------------- feat/dungeon-atlas: THE MAP ROOM BY ITSELF IN A DUNGEON
+    private val dungeonAuto = DungeonAutoRoom(Room.MAP)
+    private var dungeonAutoShowing = false
+    private val dungeonAutoRetry = Runnable { dungeonAutoStep() }
+
+    /** a switch waits while the player is busy: a fight, a text entry (the game's text field, the chat keyboard), a confirm or a
+     *  pop-up (the game's dialogs, the pause wheel, a radial, the sign-in prompt) */
+    private fun dungeonAutoBlocked(): Boolean =
+        (::homeView.isInitialized && homeView.inFight()) || lastBook?.combat == true ||
+            (::dialogView.isInitialized && dialogView.showing()) ||
+            (::interactKb.isInitialized && interactKb.isShown) || (::targetRadialKb.isInitialized && targetRadialKb.isShown) ||
+            (room == Room.CHAT && ::chatView.isInitialized && chatView.ownsStart()) ||
+            (::pauseView.isInitialized && pauseView.isOpen) || (::radialView.isInitialized && radialView.isOpen) ||
+            (::loginPrompt.isInitialized && loginPrompt.isOpen) || tradOpen()
+
+    private fun dungeonAutoStep() {
+        ui.removeCallbacks(dungeonAutoRetry)
+        dungeonAuto.step(room, dungeonAutoBlocked())?.let { r ->
+            dungeonAutoShowing = true
+            try { show(r) } finally { dungeonAutoShowing = false }
+        }
+        if (dungeonAuto.pending) ui.postDelayed(dungeonAutoRetry, DUNGEON_AUTO_RETRY_MS)
+    }
+
     private fun padTabTap(cells: List<Pair<String, Int>>): Boolean = TapBridge.taps(this, talentsPad ?: spellsPad, cells)
 
     /**
@@ -8317,6 +8346,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         private const val PAD_OWNER_TICK_MS = 150L
         /** a room left by the game's own B: its leave taps wait this long for the release (bPressed; the echo lands well within 1 s) */
         private const val B_LEAVE_MS = 1_000L
+        private const val DUNGEON_AUTO_RETRY_MS = 500L              // feat/dungeon-atlas: a waiting room switch asks again
         private const val SETUP_SHOW_ANYWAY_MS = 120_000L   // b138: a waiting prompt shows by now at the latest (a new character's intro ran ~85 s)
         private const val SETUP_HOLD_TRIES = 15      // b132: the D-pad prompt's first asks a second apart; b136: then every 2 s while open
         private const val GF_RELEASE_CHECK_MS = 1_000L

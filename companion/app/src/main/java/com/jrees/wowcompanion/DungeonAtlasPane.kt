@@ -223,9 +223,11 @@ class DungeonAtlasPane(
             idx++
         }
         // the plan
+        plans.want(d.map)                         // its plans (again every 30 s while none is baked: the bake builds it first now)
         val pr = RectF(lw + 16f, top + 14f, w - 16f, h - bottom - 8f)
         pFill.color = Theme.field; c.drawRoundRect(pr, 10f, 10f, pFill)
-        if (plans.map == d.map && plans.sheets.isNotEmpty()) drawPlan(c, d, pr) else drawSimple(c, d, pr)
+        if (plans.map == d.map && plans.sheets.isNotEmpty()) drawPlan(c, d, pr)
+        else if (d.bosses.any { it.pin != null }) drawPinMap(c, d, pr) else drawSimple(c, d, pr)
         // the legend
         val lg = ArrayList<Pair<List<String>, String>>()
         if (d.floors.size > 1) lg += listOf(glyph("lb"), glyph("rb")) to "Floor"
@@ -291,6 +293,52 @@ class DungeonAtlasPane(
         }
         for (t in d.rares) { val p = t.pin ?: continue; pFill.color = Color.argb(230, 200, 170, 40); c.drawCircle(sx(p.y), sy(p.x), 9f, pFill) }
         for (t in d.objects) { val p = t.pin ?: continue; pFill.color = Color.argb(230, 90, 170, 220); c.drawRect(sx(p.y) - 7f, sy(p.x) - 7f, sx(p.y) + 7f, sy(p.x) + 7f, pFill) }
+    }
+
+    /**
+     * NO BAKED PLAN BUT PLACED PINS (phase 2): the pins on the field in their true places (north up, world yards), framed on the
+     * current floor's as the plan is ([DungeonAtlas.frame]), each boss named beside its disc; the current floor's in gold. A simple
+     * layout that is still the dungeon's real shape.
+     */
+    private fun drawPinMap(c: Canvas, d: DungeonAtlas.Dungeon, r: RectF) {
+        val all = d.bosses.mapNotNull { it.pin } + d.rares.mapNotNull { it.pin } + d.objects.mapNotNull { it.pin }
+        val bound = doubleArrayOf(all.minOf { it.x } - 40.0, all.maxOf { it.x } + 40.0, all.minOf { it.y } - 40.0, all.maxOf { it.y } + 40.0)
+        val fr = DungeonAtlas.frame(bound, DungeonAtlas.floorPins(d, floor), d.floors.size)
+        val pad = 40f
+        val k = min((r.width() - 2 * pad) / max(1.0, fr[3] - fr[2]).toFloat(), (r.height() - 2 * pad) / max(1.0, fr[1] - fr[0]).toFloat())
+        val ox = r.centerX() - ((fr[3] - fr[2]).toFloat() * k) / 2f
+        val oy = r.centerY() - ((fr[1] - fr[0]).toFloat() * k) / 2f
+        fun sx(wy: Double) = ox + ((fr[3] - wy) * k).toFloat()
+        fun sy(wx: Double) = oy + ((fr[1] - wx) * k).toFloat()
+        c.save(); c.clipRect(r)
+        val lp = UiKit.bodyPaint(19f, Theme.text)
+        val dp = UiKit.bodyPaint(19f, Theme.dim)
+        // names beside their discs where they fit: right, left, above, below; a name that would cover another's or a disc is left
+        // out (the disc's number still matches the list): bosses that stand close together stay readable
+        val discs = d.bosses.mapNotNull { it.pin }.map { RectF(sx(it.y) - 18f, sy(it.x) - 18f, sx(it.y) + 18f, sy(it.x) + 18f) }
+        val taken = ArrayList<RectF>()
+        val fm = lp.fontMetrics
+        for (b in d.bosses) {
+            val p = b.pin ?: continue
+            val cx = sx(p.y); val cy = sy(p.x)
+            val t = fit(lp, b.name, 220f)
+            val tw = lp.measureText(t)
+            val spots = listOf(cx + 22f to cy + 7f, cx - 22f - tw to cy + 7f, cx - tw / 2f to cy - 24f, cx - tw / 2f to cy + 38f)
+            val at = spots.map { (x, y) -> RectF(x - 2f, y + fm.ascent, x + tw + 2f, y + fm.descent) }.firstOrNull { box ->
+                box.left >= r.left + 4f && box.right <= r.right - 4f && box.top >= r.top && box.bottom <= r.bottom - 68f &&
+                    taken.none { RectF.intersects(it, box) } &&
+                    discs.none { o ->
+                        !(o.centerX() == cx && o.centerY() == cy) && RectF.intersects(o, box) }
+            } ?: continue
+            taken.add(at)
+            c.drawText(t, at.left + 2f, at.top - fm.ascent, if (b.floor == floor || d.floors.size == 1) lp else dp)
+        }
+        drawPins(c, d, ::sx, ::sy)
+        c.restore()
+        val p = UiKit.bodyPaint(20f, Theme.dim)
+        val un = DungeonAtlas.unplaced(d)
+        c.drawText(fit(p, Tr.t(NO_PLAN_PINS), r.width() - 32f), r.left + 16f, r.bottom - 16f, p)
+        if (un > 0) c.drawText(Tr.t(UNPLACED) + " ($un)", r.left + 16f, r.bottom - 44f, p)
     }
 
     /** NO BAKED PLAN (the user's pick: "a simple layout where none exists"): the floors as boxes in a row, the current one lit, each
@@ -365,8 +413,9 @@ class DungeonAtlasPane(
         const val LEVEL = "Level"
         const val NO_TABLE = "No dungeon table"
         const val UNPLACED = "Not placed yet"
+        const val NO_PLAN_PINS = "No floor plan baked yet: the pins where they stand"
         /** every word the pane shows (i18n: es.json / fr.json carry each) */
         val WORDS = listOf(DUNGEONS, FOREVER, YOU_ARE_HERE, LEVELS, BOSSES, QUESTS, NO_BOSSES, ORDER_UNKNOWN, NO_QUESTS, NO_PLAN,
-            PLAN_LOADING, LEVEL, NO_TABLE, UNPLACED, "Open", "Back", "Floor")
+            PLAN_LOADING, LEVEL, NO_TABLE, UNPLACED, NO_PLAN_PINS, "Open", "Back", "Floor")
     }
 }

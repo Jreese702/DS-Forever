@@ -1048,13 +1048,22 @@ class WorldMapRoomView(context: Context) : View(context) {
     fun sendProbeOptions(bits: Int): Boolean = TapBridge.tapsSpaced(context, padDoc, MapRoomPad.optCells(bits), MapRoomPad.GAP_MS)
     fun onQdbNodes(d: JSONObject) { QdbPins.nodes(d)?.let { qdbNodes = it; if (isShown) invalidate() } }
     /** Map.lua's "dungeon" (dg1): where the player is and this run's kills; into a dungeon the room's Dungeons mode opens on it */
-    fun onDungeon(d: JSONObject) {
+    fun onDungeon(d: JSONObject, live: Boolean = true) {
         keep("dungeon", d)
         val was = dungeons.on
-        dungeons.onRun(DungeonAtlas.Run.of(d), isShown)
+        val before = dungeons.run
+        val run = DungeonAtlas.Run.of(d)
+        val wasIn = DungeonAtlas.here(dungeons.atlas, before)
+        val into = DungeonAtlas.opensOn(dungeons.atlas, before, run)
+        dungeons.onRun(run, isShown)
+        // the host's room switch (DungeonAutoRoom): a live document's edges only (a replay never moves rooms)
+        if (live && into != null) onDungeonEdge?.invoke(true)
+        else if (live && wasIn != null && DungeonAtlas.here(dungeons.atlas, run) == null) onDungeonEdge?.invoke(false)
         if (was != dungeons.on) syncB()
         if (isShown) invalidate()
     }
+    /** a live "dungeon" document's edge: true = into a dungeon of the atlas (or on to another), false = out of one (DungeonAutoRoom) */
+    var onDungeonEdge: ((entered: Boolean) -> Unit)? = null
     /** Quests' "qdbdq" (q77): QuestieDB's quests of every dungeon area */
     fun onDungeonQuests(d: JSONObject) { keep("qdbdq", d); dungeons.quests = DungeonAtlas.Quests.of(d); if (isShown) invalidate() }
 
