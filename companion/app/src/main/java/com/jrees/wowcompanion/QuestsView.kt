@@ -46,7 +46,7 @@ class QuestsView(
     @Suppress("unused") private val onShowOnMap: (JSONObject) -> Unit,
 ) : View(context), RoomKeep {
 
-    /** BottomSync round 2 (RoomKeep): the tab (Quests / Polestar), for a host made again - the room opens on Quests otherwise */
+    /** BottomSync round 2 (RoomKeep): the tab (Quests / Polestar / Questie), for a host made again - the room opens on Quests otherwise */
     override fun keepUi(): Map<String, String> = if (tab != 0) mapOf("tab" to tab.toString()) else emptyMap()
     override fun restoreUi(k: Map<String, String>) { k["tab"]?.toIntOrNull()?.let { switchTab(it) } }
 
@@ -184,7 +184,7 @@ class QuestsView(
     val psMenu = PolestarMenu(context) { pad() }
     private val psCur get() = psMenu.cur
     private val psPane = PolestarPane { postInvalidate() }
-    private var tab = 0                              // 0 Quests, 1 Polestar
+    private var tab = 0                              // 0 Quests, 1 Polestar, 2 Questie (feat/questie-tab): an id, not a place on the row
     private var onTabs = false                       // the cursor is on the tab row
     private var psOnShow: String? = null             // "path": the next showing opens on the path choice (Home's row, D4)
     private val tabHits = ArrayList<Pair<RectF, Int>>()
@@ -192,6 +192,31 @@ class QuestsView(
     var fight: () -> Boolean = { doc?.optBoolean("cb") == true }
     /** Skip ([prev] false) / Previous on Polestar's shown step: the host's one pnav tap (38 then 10 / 11); false = not sent */
     var onPolestarSkip: ((prev: Boolean) -> Boolean)? = null
+    // ---------------------------------------------------------------- THE QUESTIE TAB (feat/questie-tab; the user, 2026-12-08: "I want to add
+    // a tab to the quests room for questie where I can veiw the quest chains and my complete quests and stuff"; picks: Quest chains,
+    // Completed quests, Available here, Zone progress). Shown while QuestieDB is loaded (Quests.lua q83's "qie" says ok); it sits on the
+    // tab row after Polestar's place, LB / RB and Up from its view row reach the row as for Polestar. Model / controller: [QuestieTab];
+    // drawing: [QuestiePane]. It only reads: the add-on sends its documents while the room shows (the quests guest held), nothing is tapped.
+    /** the tab's documents (the host routes qie / qiedone / qiechain / qdbavail here) */
+    val qie = QuestieTab.Book()
+    private val qieCur = QuestieTab.Cursor()
+    private val qiePane = QuestiePane()
+    /** the tab shows: QuestieDB is loaded in the game */
+    fun qieShows(): Boolean = qie.shows()
+    /** {"type":"qie" / "qiedone" / "qiechain" / "qdbavail"}: into the tab's book */
+    fun onQuestieDoc(d: JSONObject) {
+        if (!qie.onDoc(d)) return
+        qieCur.settle(qie)
+        if (!qieShows() && tab == 2) { tab = 0; onTabs = false; syncB() }
+        if (isShown) postInvalidate()
+    }
+    /** the room's tabs on the row now, by id: Quests, Polestar while its tab can show, Questie while QuestieDB is loaded */
+    private fun visibleTabs(): List<Int> = buildList { add(0); if (psShows()) add(1); if (qieShows()) add(2) }
+    /** the tab row shows (more than Quests) */
+    private fun tabsOn(): Boolean = psShows() || qieShows()
+    /** the tab [t] can show now */
+    private fun tabShows(t: Int): Boolean = t == 0 || (t == 1 && psShows()) || (t == 2 && qieShows())
+
     init {
         psMenu.fight = { fight() }
         psMenu.onSkip = { prev -> onPolestarSkip?.invoke(prev) == true }
@@ -299,8 +324,8 @@ class QuestsView(
         syncB(); invalidate()
     }
 
-    /** the row's tabs now (Quests, then Polestar while its tab can show): the labels, in order */
-    private fun tabLabels(): List<String> = if (psShows()) TAB_LABELS else TAB_LABELS.take(1)
+    /** the row's tabs now (Quests, then Polestar while its tab can show, then Questie while QuestieDB is loaded): the labels, in order */
+    private fun tabLabels(): List<String> = visibleTabs().map { TAB_LABELS[it] }
 
     // ---------------------------------------------------------------- THE POD (single screen mode, SinglePod rollout step 2)
 
@@ -318,29 +343,45 @@ class QuestsView(
     fun podHead(): SinglePod.Head {
         val d = doc
         val count = if (d == null) null else if (d.has("maxQ")) "${quests.size} / ${d.optInt("maxQ")}" else "${quests.size}"
-        val tabs = if (psShows()) tabLabels() else emptyList()
-        return SinglePod.Head("Quests", count, tabs, if (tabs.isEmpty()) 0 else tab, onTabs && tabs.isNotEmpty(), podNote?.first, podNote?.second ?: true)
+        val tabs = if (tabsOn()) tabLabels() else emptyList()
+        return SinglePod.Head("Quests", count, tabs, if (tabs.isEmpty()) 0 else visibleTabs().indexOf(tab).coerceAtLeast(0), onTabs && tabs.isNotEmpty(),
+            podNote?.first, podNote?.second ?: true)
     }
 
     /** the quest picked in the list (the Quests tab), 0 = none: the docked minimap draws its area while the pod is up (the docks pass) */
     fun podQuestId(): Int = if (tab == 0 && selectedId > 0) selectedId else 0
 
-    /** a finger on the pod's tab chip [t] */
-    fun podTab(t: Int) { switchTab(t); onTabs = false; syncB(); invalidate() }
+    /** a finger on the pod's tab chip [t] (its place on the row) */
+    fun podTab(t: Int) { visibleTabs().getOrNull(t)?.let { switchTab(it) }; onTabs = false; syncB(); invalidate() }
     /** L / R: the tab before / after ([d] -1 / 1) through every tab on the row, nothing past an end */
-    private fun stepTab(d: Int) { RoomTabRow.step(tab, tabLabels().size, d)?.let { switchTab(it) } }
+    private fun stepTab(d: Int) {
+        val v = visibleTabs()
+        RoomTabRow.step(v.indexOf(tab).coerceAtLeast(0), v.size, d)?.let { switchTab(v[it]) }
+    }
 
-    /** to tab [t] (0 Quests, 1 Polestar): landing on it opens it; the Polestar tab is entered on its shown step */
+    /** to tab [t] (0 Quests, 1 Polestar, 2 Questie): landing on it opens it; the Polestar tab is entered on its shown step, the Questie
+     *  tab on its view's selection */
     private fun switchTab(t: Int) {
-        if (t == 1 && !psShows()) return
+        if (!tabShows(t)) return
         if (t == tab) return
+        val was = tab
         tab = t
         menuSel = -1
         if (t == 1) {
             psMenu.shownIn = "quests"; psMenu.note = { note(it, false) }
             psMenu.enter()
-        } else { psMenu.close(); psMenu.shownIn = null }
+        } else if (was == 1 || t == 0) { psMenu.close(); psMenu.shownIn = null }
+        if (t == 2) qieCur.enter(qie)
         syncB(); invalidate()
+    }
+
+    /** one press while the Questie tab is open (below the tab row) */
+    private fun qiePress(k: String, direct: Boolean) {
+        when (qieCur.press(k, qie)) {
+            QuestieTab.Out.UP_TOP -> onTabs = true
+            QuestieTab.Out.LEAVE -> leave(direct)
+            QuestieTab.Out.NONE -> {}
+        }
     }
 
     /** one press while the Polestar tab is open (below the tab row) */
@@ -506,6 +547,7 @@ class QuestsView(
                     val dy = lastY - e.y
                     // fix/desk-click-switch: on the Polestar tab a drag scrolls the guide's steps (it moved the hidden quest list)
                     if (tab == 1 && psShows()) psPane.scrollBy(dy, psCur.view)
+                    else if (tab == 2 && qieShows()) qiePane.scrollBy(dy, qieCur.view, inSteps = !dragList && qieCur.view == QuestieTab.View.CHAINS)
                     else if (dragList) listScroll += dy else detailScroll += dy
                     invalidate()
                 }
@@ -529,6 +571,7 @@ class QuestsView(
     private fun tap(x: Float, y: Float) {
         for ((box, t) in tabHits) if (box.contains(x, y)) { switchTab(t); onTabs = false; invalidate(); return }
         if (tab == 1 && psShows()) { psTouch(x, y); return }
+        if (tab == 2 && qieShows()) { qieTouch(x, y); return }
         if (menuSel >= 0) {
             // the More menu: a row chooses it; anywhere else closes the menu (and does nothing else)
             for ((box, i) in menuHits) if (box.contains(x, y)) { pick(i); return }
@@ -546,6 +589,13 @@ class QuestsView(
         }
         if (rewardTouch >= 0) { rewardTouch = -1; invalidate() }
         for ((box, id) in rowHits) if (box.contains(x, y)) { select(id); invalidate(); return }
+    }
+
+    /** a touch on the Questie tab: a button presses its key; a view chip opens that view; a row selects it (a chain's step in its run) */
+    private fun qieTouch(x: Float, y: Float) {
+        for ((box, key) in qiePane.btnHits) if (box.contains(x, y)) { lingerPress(key); press(key, direct = true); return }
+        for ((box, v) in qiePane.subHits) if (box.contains(x, y)) { qieCur.toView(v, qie); onTabs = false; syncB(); invalidate(); return }
+        for ((box, key) in qiePane.rowHits) if (box.contains(x, y)) { qieCur.touchRow(key, qie); onTabs = false; syncB(); invalidate(); return }
     }
 
     /** a touch on the Polestar tab: a button presses its key; a row selects it (a pick / an option / a goal in its view) */
@@ -868,9 +918,10 @@ class QuestsView(
         glyphHits[when (k) { "PAD1" -> "rev_a"; "PAD2" -> UiKit.backGlyph(); "PAD3" -> "rev_x"; "PAD4" -> "rev_y"; else -> "" }]
             ?.let { lingerPress(it) }
         if (psOnShow != null) psApplyOnShow()
-        // pg1: the tab row and LB / RB (the Polestar tab shows); the Polestar tab's own presses
-        val tabsOn = psShows()
+        // pg1: the tab row and LB / RB (the Polestar or the Questie tab shows); the Polestar / Questie tab's own presses
+        val tabsOn = tabsOn()
         if (!tabsOn && (tab != 0 || onTabs)) { tab = 0; onTabs = false }
+        if (!tabShows(tab)) { tab = 0; onTabs = false }
         // L / R (and Left / Right on the row) step the tab before / after through ALL the row's tabs, no wrap (RoomTabRow.step)
         if (tabsOn && (k == DirectPadKeys.LB || k == DirectPadKeys.RB)) {
             stepTab(if (k == DirectPadKeys.RB) 1 else -1); syncB(); invalidate(); return
@@ -885,6 +936,7 @@ class QuestsView(
             syncB(); invalidate(); return
         }
         if (tabsOn && tab == 1) { psPress(k, direct); syncB(); invalidate(); return }
+        if (tabsOn && tab == 2) { qiePress(k, direct); syncB(); invalidate(); return }
         val q = selectedQuest()
         val confirm = q != null && confirmAbandonId == q.optInt("id")
         val rows = if (menuSel >= 0 && q != null) moreItems(q, System.currentTimeMillis()).size else 0
@@ -922,7 +974,8 @@ class QuestsView(
     private fun syncB() {
         if (!held) return
         val confirm = confirmAbandonId != -1 && confirmAbandonId == selectedId
-        val where = if (onTabs) "home" else if (tab == 1 && psShows()) psCur.bLeads() else cursor.bLeads(confirm, menuSel >= 0, rewardAt >= 0)
+        val where = if (onTabs) "home" else if (tab == 1 && psShows()) psCur.bLeads() else if (tab == 2 && qieShows()) qieCur.bLeads()
+            else cursor.bLeads(confirm, menuSel >= 0, rewardAt >= 0)
         if (where != bSaid && guestTap(GuestPad.bnext(pad(), home = where == "home"))) bSaid = where
     }
 
@@ -978,8 +1031,9 @@ class QuestsView(
         val d = doc
         tabHits.clear()
         val count = if (d == null) null else if (d.has("maxQ")) "${quests.size} / ${d.optInt("maxQ")}" else "${quests.size}"
-        if (pod) { if (!psShows() && (tab != 0 || onTabs)) { tab = 0; onTabs = false } }        // (the pod frame draws the title row)
-        else if (psShows()) drawTabs(c, w, count) else { if (tab != 0 || onTabs) { tab = 0; onTabs = false }; UiKit.header(c, w, "Quests", count, HEADER) }
+        if (!tabShows(tab)) { tab = 0; onTabs = false }
+        if (pod) { if (!tabsOn() && (tab != 0 || onTabs)) { tab = 0; onTabs = false } }        // (the pod frame draws the title row)
+        else if (tabsOn()) drawTabs(c, w, count) else { if (tab != 0 || onTabs) { tab = 0; onTabs = false }; UiKit.header(c, w, "Quests", count, HEADER) }
         psMenu.tick(now, tab == 1 && isShown)
         val status: Pair<String, Int>? = when {
             noteText != null && now - noteAt < NOTE_MS -> noteText!! to (if (noteOk) Theme.ok else Theme.warn)
@@ -1003,6 +1057,13 @@ class QuestsView(
                 pressed, waiting = false, quiet = onTabs))
             for ((g, key) in psPane.glyphHits) glyphHits[g] = key
             if (isShown) redrawIn(REFRESH_MS)
+            return
+        }
+        if (tab == 2 && qieShows()) {
+            qiePane.draw(c, w, h, bodyTop, QuestiePane.Frame(qie, qieCur, held && cursor.shown && !onTabs, pressed, quiet = onTabs,
+                plv = d?.optInt("plv") ?: 0) { m, x, y -> distanceTo(m, x, y) })
+            for ((g, key) in qiePane.glyphHits) glyphHits[g] = key
+            if (isShown && qieCur.view == QuestieTab.View.HERE) redrawIn(REFRESH_MS)     // (the giver's yards and arrow follow the player)
             return
         }
         // beautify (the user, 2026-11-17: "the background on some of the OLED themes look lifeless ... I do really like having the
@@ -1041,6 +1102,7 @@ class QuestsView(
         pFill.color = Theme.panel; c.drawRect(0f, 0f, w, HEADER, pFill)
         pFill.color = Theme.bronzeDim; c.drawRect(0f, HEADER - 1.5f, w, HEADER, pFill)
         val cp = UiKit.bodyPaint(22f, Theme.dim)
+        val ids = visibleTabs()
         val labels = tabLabels()
         var x = UiKit.TAB_END_W + 8f
         for ((i, l) in labels.withIndex()) {
@@ -1048,7 +1110,7 @@ class QuestsView(
             val extra = if (i == 0 && count != null) cp.measureText(count) + 16f else 0f
             val tw = lp.measureText(Tr.t(l)) + extra + 64f
             val r = RectF(x, 6f, x + tw, HEADER - 2f)
-            val active = i == tab
+            val active = ids[i] == tab
             UiKit.tab(c, r, if (i == 0 && count != null) "" else l, active, cursor = onTabs && active, textSize = 28f)
             if (i == 0 && count != null) {
                 val p = UiKit.bodyPaint(28f, if (active) Color.WHITE else Theme.gold)
@@ -1058,7 +1120,7 @@ class QuestsView(
                 c.drawText(count, lx + p.measureText(Tr.t(l)) + 14f, ty, UiKit.numberPaint(22f, Theme.dim))
             }
             if (onTabs && active) UiKit.moveArrows(c, r, left = i > 0, right = i < labels.size - 1, words = false)
-            tabHits.add(r to i)
+            tabHits.add(r to ids[i])
             x += tw + UiKit.TAB_GAP_H                      // (room for the cursor's gold arrow between the two)
         }
         if (tabHits.size > 1) UiKit.tabEnds(c, tabHits.first().first, tabHits.last().first)
@@ -1098,7 +1160,7 @@ class QuestsView(
             val sel = q.optInt("id") == selectedId
             if (sel) y += SEL_GAP
             val box = RectF(x0, y, x1, y + ROW_H)
-            if (box.bottom > y0 - SEL_GAP && box.top < y1 + SEL_GAP) drawRow(c, q, box, up = i > 0 || psShows(), down = i < quests.size - 1)
+            if (box.bottom > y0 - SEL_GAP && box.top < y1 + SEL_GAP) drawRow(c, q, box, up = i > 0 || tabsOn(), down = i < quests.size - 1)
             if (box.bottom > y0 && box.top < y1) {
                 rowHits.add(RectF(box.left, max(box.top, y0), box.right, min(box.bottom, y1)) to q.optInt("id"))
             }
@@ -1525,8 +1587,8 @@ class QuestsView(
     }
 
     companion object {
-        /** the row's tabs in order: Quests, then Polestar (its tab shows only while it can: [tabLabels]) */
-        val TAB_LABELS = listOf("Quests", PolestarTab.TAB)
+        /** the row's tabs by id: Quests, Polestar, Questie (each but Quests shows only while it can: [tabLabels]) */
+        val TAB_LABELS = listOf("Quests", PolestarTab.TAB, QuestieTab.TAB)
         const val PRESS_MIN_MS = 160L   // a press stays visibly DOWN at least this long (Interact's)
         const val SHEET_RETRY_MS = 5_000L   // a missing POI sheet (the harvest still running) is looked for again this often
         const val LEAVE_GAP_MS = 120L   // the close, then the free (Map's MapRoomPad.GAP_MS): never two taps in the same instant

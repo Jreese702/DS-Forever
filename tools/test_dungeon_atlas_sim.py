@@ -132,7 +132,7 @@ dq = docs(Q, 0, 'qdbdq')
 check(Q.eval('WowCompanion.questiePins.state()') == 'ready' and len(dq) == 1, '5. the index built: one qdbdq document',
       [Q.eval('WowCompanion.questiePins.state()'), dq, lst(Q, 'ERRS')])
 a = dq[0].get('a', {}) if dq else {}
-check(dq and dq[0].get('v') == 'q82', '5. tagged q82 (q77 before the 1610 merge, q80 in it)', dq[:1])
+check(dq and dq[0].get('v') == 'q83', '5. tagged q83 (q77 before the 1610 merge, q80 in it, q82 in 1613)', dq[:1])
 check(sorted(a.keys()) == ['1581', '717'], '5. only the atlas\'s dungeon areas (the Deadmines, the Stockade)', a)
 check(sorted(map(tuple, a.get('1581', []))) == [(166, 'The Defias Brotherhood', 22, 14), (2040, 'Underground Assault', 20, 15)],
       '5. each quest: id, name, quest level, required level', a.get('1581'))

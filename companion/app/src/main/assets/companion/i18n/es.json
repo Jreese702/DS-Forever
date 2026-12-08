@@ -2676,7 +2676,25 @@
 "Play anyway": "Jugar igualmente",
 "Client build: update check failed": "Compilación del cliente: no se pudo buscar actualizaciones",
 "Install failed: Blizzard's patch server did not answer: it listed no download servers. Try again in a moment.": "Error de instalación: el servidor de parches de Blizzard no respondió: no indicó servidores de descarga. Inténtalo de nuevo en un momento.",
-"Update failed: Blizzard's patch server returned no build": "Actualización fallida: el servidor de parches de Blizzard no devolvió ninguna versión"
+"Update failed: Blizzard's patch server returned no build": "Actualización fallida: el servidor de parches de Blizzard no devolvió ninguna versión",
+"Quest chains": "Cadenas de misiones",
+"Available here": "Disponibles aquí",
+"Zone progress": "Progreso por zona",
+"Waiting for QuestieDB": "Esperando a QuestieDB",
+"Reading QuestieDB": "Leyendo QuestieDB",
+"No quest chains yet": "Aún no hay cadenas de misiones",
+"No completed quests yet": "Aún no hay misiones completadas",
+"Nothing new to pick up here": "Nada nuevo que aceptar aquí",
+"No zones yet": "Aún no hay zonas",
+"In your log": "En tu registro",
+"Finished": "Terminadas",
+"Look at steps": "Ver pasos",
+"Show chain": "Ver cadena",
+"Not part of a chain": "No forma parte de una cadena",
+"Current": "Actual",
+"Soon": "Pronto",
+"Low level": "Nivel bajo",
+"Repeatable": "Repetible"
 },
 "templates": {
 "Starts a quest: %s (in your log)": "Inicia una misión: %s (en tu registro)",
@@ -3011,7 +3029,9 @@
 "The sign-in page could not load (%s, code %s). Check your connection and try again.": "La página de inicio de sesión no se pudo cargar (%s, código %s). Comprueba tu conexión y vuelve a intentarlo.",
 "The sign-in page could not load (code %s). Check your connection and try again.": "La página de inicio de sesión no se pudo cargar (código %s). Comprueba tu conexión y vuelve a intentarlo.",
 "Battle.net could not complete this sign-in page (HTTP %s). Try again later.": "Battle.net no pudo completar esta página de inicio de sesión (HTTP %s). Inténtalo más tarde.",
-"The Battle.net connection ended (%s). Check your connection and try again.": "La conexión con Battle.net terminó (%s). Comprueba tu conexión y vuelve a intentarlo."
+"The Battle.net connection ended (%s). Check your connection and try again.": "La conexión con Battle.net terminó (%s). Comprueba tu conexión y vuelve a intentarlo.",
+"%s / %s done": "%s / %s completadas",
+"From %s": "De %s"
 },
 "Track recipe": "Seguir receta",
 "Untrack recipe": "Dejar de seguir receta",

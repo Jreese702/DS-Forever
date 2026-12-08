@@ -2653,7 +2653,25 @@
 "Play anyway": "Jouer quand même",
 "Client build: update check failed": "Build du client : échec de la recherche de mise à jour",
 "Install failed: Blizzard's patch server did not answer: it listed no download servers. Try again in a moment.": "Échec de l'installation : le serveur de correctifs de Blizzard n'a pas répondu : il n'a indiqué aucun serveur de téléchargement. Réessayez dans un instant.",
-"Update failed: Blizzard's patch server returned no build": "Échec de la mise à jour : le serveur de correctifs de Blizzard n'a renvoyé aucune version"
+"Update failed: Blizzard's patch server returned no build": "Échec de la mise à jour : le serveur de correctifs de Blizzard n'a renvoyé aucune version",
+"Quest chains": "Suites de quêtes",
+"Available here": "Disponibles ici",
+"Zone progress": "Progression par zone",
+"Waiting for QuestieDB": "En attente de QuestieDB",
+"Reading QuestieDB": "Lecture de QuestieDB",
+"No quest chains yet": "Pas encore de suite de quêtes",
+"No completed quests yet": "Pas encore de quête terminée",
+"Nothing new to pick up here": "Rien de nouveau à prendre ici",
+"No zones yet": "Pas encore de zone",
+"In your log": "Dans votre journal",
+"Finished": "Terminées",
+"Look at steps": "Voir les étapes",
+"Show chain": "Voir la suite",
+"Not part of a chain": "Ne fait pas partie d'une suite",
+"Current": "En cours",
+"Soon": "Bientôt",
+"Low level": "Bas niveau",
+"Repeatable": "Répétable"
 },
 "templates": {
 "Starts a quest: %s (in your log)": "Commence une quête : %s (dans votre journal)",
@@ -2991,7 +3009,9 @@
 "The sign-in page could not load (%s, code %s). Check your connection and try again.": "La page de connexion n'a pas pu se charger (%s, code %s). Vérifiez votre connexion et réessayez.",
 "The sign-in page could not load (code %s). Check your connection and try again.": "La page de connexion n'a pas pu se charger (code %s). Vérifiez votre connexion et réessayez.",
 "Battle.net could not complete this sign-in page (HTTP %s). Try again later.": "Battle.net n'a pas pu terminer cette page de connexion (HTTP %s). Réessayez plus tard.",
-"The Battle.net connection ended (%s). Check your connection and try again.": "La connexion à Battle.net s'est interrompue (%s). Vérifiez votre connexion et réessayez."
+"The Battle.net connection ended (%s). Check your connection and try again.": "La connexion à Battle.net s'est interrompue (%s). Vérifiez votre connexion et réessayez.",
+"%s / %s done": "%s / %s terminées",
+"From %s": "De %s"
 },
 "Track recipe": "Suivre la recette",
 "Untrack recipe": "Ne plus suivre la recette",
