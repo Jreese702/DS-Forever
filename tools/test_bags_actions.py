@@ -231,9 +231,20 @@ L.execute('press("PAD2"); to(6); press("PAD4"); WowCompanion._bagsTouch(27); Wow
 check(L.eval('doc().mode') == 'menu', "a finger on Compare for a non-gear item: nothing (the row is greyed)", L.eval('doc().mode'))
 L.execute('press("PAD2")')
 
-# 3. the picker's Suggested list: the ranked mix
+# 3. bags-trash1 (the user, 2026-12-07: "it opens a list for some reason even though I selected destroy on that specific Item?"): Destroy
+# on an item = THAT item's confirm at once, by touch and by the controller, even with plenty to suggest; B = No, nothing deleted
 L.execute('to(14); press("PAD4"); WowCompanion._bagsTouch(21); run(0)')
-check(L.eval('doc().mode') == 'dpick', "Destroy: the picker (something to suggest)", L.eval('doc().mode'))
+check(L.eval('doc().mode') == 'destroy' and L.eval('doc().dest.slot') == 14 and L.eval('doc().dpick') is None,
+      "bags-trash1: a finger on Destroy: the confirm for this item at once, never the picker", L.eval('doc().mode'))
+L.execute('press("PAD2")')
+check(L.eval('doc().mode') == 'grid' and L.eval('deletes()') == 0, "No (B): back to the grid, nothing deleted", L.eval('doc().mode'))
+L.execute('press("PAD4"); menuTo("destroy"); press("PAD1")')
+check(L.eval('doc().mode') == 'destroy' and L.eval('doc().dest.slot') == 14, "the controller's A on Destroy: the same confirm",
+      L.eval('doc().mode'))
+L.execute('press("PAD2")')
+# the picker's Suggested list: the ranked mix (bags-trash1: no longer opened by the menu; WC._bagsDpickOpen while the user decides)
+L.execute('WowCompanion._bagsDpickOpen(); run(0)')
+check(L.eval('doc().mode') == 'dpick', "the picker (something to suggest)", L.eval('doc().mode'))
 ids = lst(L.eval('listIds()'))
 check(ids == [602, 601, 603, 604, 607, 606, 614], "Suggested: greys by value, worse / unusable gear by value, whites by value; "
       "then the cursor's own item", ids)
@@ -269,7 +280,7 @@ L.execute('run(2)')
 check(L.eval('deletes()') == 1, "nothing more deleted later (one item per press)")
 
 # 5. a finger on a picker row: the gold row there (36 + its bmv cell); the same row again is the app's A
-L.execute('press("PAD4"); WowCompanion._bagsTouch(21); run(0)')
+L.execute('WowCompanion._bagsDpickOpen(); run(0)')
 check(L.eval('doc().mode') == 'dpick', "the picker again")
 L.execute('WowCompanion._bagsTouch(36); WowCompanion._bagsCursorTap(0, 3); run(0)')
 check(L.eval('doc().dpick.list[doc().dpick.sel].slot') == 3, "a finger on the chest's row: the gold row there",
@@ -278,7 +289,7 @@ L.execute('press("PAD2")')
 check(L.eval('doc().mode') == 'grid' and L.eval('deletes()') == 1, "B: back to the grid, nothing deleted")
 
 # 6. guards: a spell on the cursor refuses; a fight refuses; rare and better = the box, nothing deleted
-L.execute('to(1); press("PAD4"); WowCompanion._bagsTouch(21); run(0)')     # the picker: slot 1 (a grey) is suggested
+L.execute('to(1); WowCompanion._bagsDpickOpen(); run(0)')     # the picker: slot 1 (a grey) is suggested
 L.execute('while doc().dpick.list[doc().dpick.sel].slot ~= 1 do press("PADDUP") end; press("PAD1")')
 check(L.eval('doc().mode') == 'destroy', "a grey's confirm")
 L.execute('HAND.c = { kind = "spell" }; press("PAD1"); HAND.c = nil')
@@ -288,7 +299,7 @@ L.execute('press("PAD4"); COMBAT = true; WowCompanion._bagsTouch(21); run(0)')
 check(L.eval('doc().mode') == 'menu' and L.eval('deletes()') == 1, "a finger on Destroy in a fight: the greyed row does nothing")
 L.execute('SPEC.press("PAD1"); run(0)')                 # the menu's cursor is on its last usable row: never Destroy
 check(L.eval('deletes()') == 1, "in a fight: nothing deleted")
-L.execute('COMBAT = false; if doc().mode ~= "grid" then press("PAD2") end; to(12); press("PAD4"); WowCompanion._bagsTouch(21); run(0)')
+L.execute('COMBAT = false; if doc().mode ~= "grid" then press("PAD2") end; to(12); WowCompanion._bagsDpickOpen(); run(0)')
 check(L.eval('doc().mode') == 'dpick' and L.eval('doc().dpick.list[doc().dpick.sel].id') == 612, "a rare item: 'This item' in the picker")
 L.execute('press("PAD1")')
 check(L.eval('doc().mode') == 'destroy' and L.eval('doc().rare') is True, "its confirm is the box that says no")
@@ -305,7 +316,7 @@ check(L.eval('deletes()') == 2 and L.eval('lastDelete()') == 614, "Yes: that ite
 L.execute('NOW = NOW + 0.1; fire("BAG_UPDATE_DELAYED"); run(0); BAG[0] = SAVED; WowCompanion._bagsLayout = WowCompanion.collectBags().bags')
 
 # 8. a value still loading goes last in its group, and is re-ranked when it loads
-L.execute('BAG[0][7] = 607; LOADING[606] = true; to(14); press("PAD4"); WowCompanion._bagsTouch(21); run(0)')
+L.execute('BAG[0][7] = 607; LOADING[606] = true; to(14); WowCompanion._bagsDpickOpen(); run(0)')
 ids = lst(L.eval('listIds()'))
 check(ids[:6] == [602, 601, 603, 604, 607, 606] and L.eval('doc().dpick.list[6].v') is None, "loading: last of the whites, no value",
       ids)
@@ -330,7 +341,7 @@ WowCompanion.tipOf = function(key)
     return t
 end
 SAVED2 = BAG[0]; BAG[0] = { 5175, 6265, 620, 621, 601, 614 }; WowCompanion._bagsLayout = WowCompanion.collectBags().bags
-to(6); press("PAD4"); WowCompanion._bagsTouch(21); run(0)
+to(6); WowCompanion._bagsDpickOpen(); run(0)
 ''')
 ids = lst(L.eval('listIds()'))
 check(5175 not in ids and 6265 not in ids, "never suggested: a shaman's totem, a soul shard", ids)
@@ -345,7 +356,7 @@ L.execute('BAG[0][7] = 621; COMBAT = true; TIPREADS = 0; press("PAD2")')   # B i
 check(L.eval('doc().mode') == 'dpick' and L.eval('TIPREADS') == 0, "a re-rank in a fight reads no tooltips", L.eval('TIPREADS'))
 L.execute('COMBAT = false; BAG[0][7] = nil; press("PAD2")')
 # the delete's answer: a bag update with the item still there (its lock) waits; the slot empty = destroyed
-L.execute('to(5); press("PAD4"); WowCompanion._bagsTouch(21); run(0)')
+L.execute('to(5); WowCompanion._bagsDpickOpen(); run(0)')
 L.execute('while doc().dpick.list[doc().dpick.sel].slot ~= 5 do press("PADDUP") end')
 L.execute('D0 = deletes(); press("PAD1"); press("PAD1"); BAG[0][5] = 601; NOW = NOW + 0.1; fire("BAG_UPDATE_DELAYED"); run(0)')
 check(L.eval('deletes()') == L.eval('D0') + 1 and L.eval('doc().note') == 'destroying',

@@ -89,7 +89,7 @@ def runs(n0):
 
 
 # ---------------------------------------------------------------- 0. the tag and the row
-check('local QV = "q77"' in src and "it didnt work when I was the leader" in src, "Quests says q77 and quotes the user")
+check('local QV = "q78"' in src and "it didnt work when I was the leader" in src, "Quests says q77 and quotes the user")
 check(Q.eval('WowCompanion.pmenu.LEAD.kick') == 31 and Q.eval('WowCompanion.pmenu.LEAD.promote') == 32
       and Q.eval('WowCompanion.pad.rows.pfocus.n') == 33, "pfocus has 33 cells: 31 Uninvite, 32 Promote (no new pad row)")
 for col in (31, 32):

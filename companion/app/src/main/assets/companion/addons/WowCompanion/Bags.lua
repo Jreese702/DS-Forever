@@ -15,6 +15,28 @@
 -- exactly as they are, because every action works on one stack at a time. Sorting and a merged
 -- "clean" view may come later as toggles; the wire stays per-slot either way.
 --
+-- bags-trash1 (feat/bags-trash, the user 2026-12-07: "the quest Items in my bags are taking up a TON of space. when looking at a quest Item I
+-- want to be able to see what quest that its for (and that quest needs to be color coded so I know if its a low level quest. When deleting
+-- Items from my bag, it opens a list for some reason even though I selected destroy on that specific Item? I want to remove the sort button in
+-- the bags room in favor of a trash can that enters a destroy mode or lets me drag garbage up to it."):
+--   (1) A QUEST ITEM'S QUESTS: its row carries qs = Quests' WC.questsForItem (q77: the item's tooltip quest-title lines, the tracker item, the
+--       log's item objectives, QuestieDB when installed, the quest it begins), each { id, t, lv, tv }, and the document plv (the player's
+--       level) and qtr (UnitQuestTrivialLevelRange): the app colours each title as the game colours quest levels. Nothing known = no qs.
+--   (2) THE DESTROY BUG: the Y menu's Destroy opened the Destroy picker (bags-act1's Suggested list, the item last) whenever anything was
+--       suggested, so a Destroy chosen on ONE item showed a list. Destroy now goes straight to that item's confirm (ACT.confirm), the
+--       game's own dialog: A Yes = one delete (WC.bagsDestroy), B No. The picker is no longer opened from the menu; destroy mode's Y
+--       opens it (3).
+--   (3) THE TRASH CAN on the strip, right of Clean Up (BAR item "trash"; bags-trash2: Clean Up kept, the user 2026-12-07: "I still want
+--       the sort brush I meant to remove what ever that button to the right of the trash icon is" - the can takes the app's touch-only
+--       view toggle's place): A on it (the D-pad reaches it) = DESTROY MODE
+--       (ctl.trash): on the grid A = the cursor's item's confirm (one press each, back into the mode after Yes / No), B = out of the mode
+--       (not out of the room), X nothing; A on the can again = out. bags-trash2 (the user's pick: "Offer it from the trash can"): Y in the
+--       mode = the Destroy picker's Suggested list (bags-act1, ACT.openPicker); A on a row = that item's confirm, Yes / No back into the
+--       mode (not the list); B = out of the list, back into the mode; nothing suggested = no list, the note "dpick-none". By touch: bmvq 27 then BAR.TRASH_COL (11) toggles the mode; bmvq
+--       27 then BAR.TRASH_ITEM_COL (12) = the confirm for the cursor's item (the app's tap on a slot in the mode, or an item dragged onto
+--       the can: the cursor's move first, refused when that move was lost). Leaving the room ends the mode. No game action but the
+--       confirm's own Yes; nothing written (no CVar, binding or macro).
+--
 -- bags-de3 (feat/professions-pass, the user 2026-12-07 on the craft's Make Space: "I want to make an optional button at the top of it to
 -- swap to disenchant if its available on the charactor to disenchant for space"): THE DISENCHANT GRID FOR THE PROFESSIONS ROOM. A finger
 -- or the app after Make Space's Disenchant button: bmvq 27 then DE.PROF_COL opens the grid over nothing, marked for Professions; its B
@@ -1249,10 +1271,12 @@ function WC.collectBags(equipped)            -- fb1: the equipment, when the cal
                     if row.kit and WC._kitFitOf then row.kfy, row.kfn = WC._kitFitOf(id) end
                     -- a quest item or a quest starter, as the game marks it in this slot (sent only when true)
                     local okQ, qi = CALL(function() return C_Container.GetContainerItemQuestInfo(bag, slot) end)
+                    local startQ = nil                  -- bags-trash1: the quest the item begins, for its qs below
                     if okQ and type(qi) == "table" then
                         if flag(qi, "isQuestItem") == true or type(field(qi, "questID")) == "number" then row.quest = true end
                         -- bags-qstart1 (issue #252): a starter whose quest is neither taken nor done - its right-click starts it
                         local qid = field(qi, "questID")
+                        if type(qid) == "number" and qid > 0 then startQ = qid end
                         if type(qid) == "number" and qid > 0 and flag(qi, "isActive") ~= true
                            and S(function() return C_QuestLog.IsOnQuest(qid) end) ~= true
                            and S(function() return C_QuestLog.IsQuestFlaggedCompleted(qid) end) ~= true then row.qstart = true end
@@ -1276,6 +1300,11 @@ function WC.collectBags(equipped)            -- fb1: the equipment, when the cal
                             requested[id] = true
                             CALL(function() return C_Item.RequestLoadItemDataByID(id) end)
                         end
+                    end
+                    -- bags-trash1: a quest item's quests (Quests q77, read only), each with its level for the app's difficulty colour
+                    if (row.quest or row.cls == 12) and type(WC.questsForItem) == "function" then
+                        local okF, qs = pcall(WC.questsForItem, id, row.name, bag, slot, startQ)
+                        if okF and type(qs) == "table" and qs[1] then row.qs = qs end
                     end
                     items[#items + 1] = row
                 end
@@ -1307,6 +1336,10 @@ function WC.collectBags(equipped)            -- fb1: the equipment, when the cal
         pad = WC.pad and WC.pad.describe and WC.pad.describe() or nil,
         -- worn gear rides INSIDE the bags section, so the room gets it without a hub change
         equipped = equipped or (WC.collectEquipped and WC.collectEquipped()) or nil,
+        -- bags-trash1: a quest's difficulty colour is its level against these (the game's GetQuestDifficultyColor rule)
+        plv = SN(function() return UnitLevel("player") end),
+        qtr = (function() local okR, r = CALL(function() return UnitQuestTrivialLevelRange("player") end)
+                   return (okR and type(r) == "number" and WC.isPlain(r)) and r or nil end)(),
         -- the controller state rides in EVERY bags table: Core's 15 s heartbeat sends collectBags()
         -- too, and a bags section without it read as "controller off" in the app (found 2026-09-28
         -- 17:42 in the Thor's log before the user's test: the room would have left Bags every 15 s)
@@ -1939,6 +1972,7 @@ function WC._bagsCtlDoc()
     -- with col 29 instead
     -- bags-de1: resume = the Disenchant grid lost the pad to a loot pop-up and takes it back when the loot window closes
     if not ctl.on then return { on = false, note = ctl.note, seq = ctl.seq, open = ctl.open and true or false, shut = BAR.shutList(),
+                                trash = false,                   -- bags-trash1: this add-on has the trash can (its touch columns)
                                 resume = (WC._de and WC._de.resume) and true or nil,
                                 -- bags-de2 (the user, 2026-12-06: full bags: the grid stays put behind the Make Space pop-up): the waiting
                                 -- grid's own document rides along, so the room keeps drawing the grid (inert) and never the Bags grid
@@ -1965,6 +1999,7 @@ function WC._bagsCtlDoc()
         shut = BAR.shutList(),
         bar = (ctl.zone == "bar" and ctl.mode == "grid") and BAR.items()[ctl.barAt or 1] or nil,
         act = ctl.act,
+        trash = ctl.trash and true or false,            -- bags-trash1: destroy mode (false = off; absent = an add-on without the can)
         barmenu = BAR.menuDoc(),
         target = (ctl.mode == "target" and WC._kit) and WC._kit.targetDoc() or nil,   -- bags-kit3: the pick type (cx), for the report
         bulk = bulk,                                                                 -- bags-de1: the Disenchant grid
@@ -2067,6 +2102,7 @@ local function leave(why)
         if ok and done == false and how == "tap leave" then report("leave-tap-" .. tostring(why)); return end
     end
     ctl.on = false; ctl.pick = nil; ctl.mode = "grid"; ctl.passing = false; ctl.pending = nil; ctl.zone = nil
+    ctl.trash = nil                     -- bags-trash1: destroy mode ends with the room
     OPEN.under = nil                    -- bags-open1: a loot window over the room is the capture's to keep (v21's release drops the room)
     ctl.left = why                      -- the 1 s check takes it back only after a window, never after the player left
     -- bags-bindbox1: report() below sees the room off and closes a Bind box that was up (abort)
@@ -2924,6 +2960,7 @@ end
 function DE.open(fromGrid, note)
     ctl.deFrom = fromGrid and { bag = ctl.bag, slot = ctl.slot, zone = ctl.zone, barAt = ctl.barAt } or nil
     ctl.mode = "bulk"; ctl.zone = nil; ctl.pick = nil; ctl.deAsk = nil; ctl.rare = nil; ctl.dest = nil
+    ctl.trash = nil                                     -- bags-trash1: the Disenchant grid ends destroy mode
     ctl.bsel = 1; ctl.bkey = nil
     DE.resume = nil
     DE.xh, DE.xs = nil, 0                           -- bags-de3
@@ -3346,6 +3383,7 @@ function BAR.items()
     local out = {}
     for _, e in ipairs(layout()) do out[#out + 1] = { k = "bag", id = e.bag } end
     out[#out + 1] = { k = "sort" }
+    out[#out + 1] = { k = "trash" }                                 -- bags-trash1: the trash can right of Clean Up (destroy mode); bags-trash2
     if DE.known() then out[#out + 1] = { k = "de" } end            -- bags-de1: the Disenchant grid's icon (the user's pick 5a)
     out[#out + 1] = { k = "search" }
     return out
@@ -3379,6 +3417,8 @@ function BAR.act(it, voice)
         if not ok then ok = CALL(function() return SortBags() end) end
         WC.emit({ type = "cap", bagsSort = { ok = ok and true or false } })
         report(ok and "sorted" or "sort-refused")
+    elseif it.k == "trash" then
+        BAR.trashToggle()                                           -- bags-trash1: destroy mode on / off (no game action)
     elseif it.k == "de" then
         DE.fromStrip()                                              -- bags-de1: the Disenchant grid (no game action)
     elseif it.k == "search" then
@@ -3395,6 +3435,16 @@ function BAR.act(it, voice)
     end
 end
 BAR.SEARCH_TTL = 300
+-- bags-trash1: the trash can's touch columns after the "shut" prefix (bmvq 27): not bag ids (0..5), clear of 8 / 9 / 10 / 17
+BAR.TRASH_COL = 11               -- destroy mode on / off
+BAR.TRASH_ITEM_COL = 12          -- the confirm for the cursor's item (a tap in the mode, or an item dragged onto the can)
+-- destroy mode on (the cursor goes down onto the grid from the can) / off (it stays where it is)
+function BAR.trashToggle()
+    if ctl.trash then ctl.trash = nil; report("trash-off"); return end
+    ctl.trash = true; ctl.pick = nil
+    if ctl.zone == "bar" then BAR.leave() end
+    report("trash-on")
+end
 BAR.SEARCH_DONE_COL = 17         -- after the "shut" prefix (bmvq 27): not a bag id, so it can say "the keyboard closed"
 -- the keyboard closed (the app's tap, or the TTL): Bags' presses again, the cursor still on Search
 function BAR.searchDone(why)
@@ -4134,7 +4184,8 @@ function ACT.withCursor(list)
                         v = info and ACT.value(cid, SN(function() return info.stackCount end) or 1, flag(info, "hasNoValue") == true) or nil }
     return list, #list
 end
--- open the picker for the cursor's item: true = opened; false = nothing suggested (the confirm opens at once, as before)
+-- open the picker for the cursor's item: true = opened; false = nothing suggested. bags-trash1: the menu's Destroy no longer opens it
+-- (the confirm for the item at once); WC._bagsDpickOpen opens it for the tests while the user decides where it lives
 function ACT.openPicker()
     local list = ACT.suggest()
     if #list == 0 then ACT.list = nil; return false end
@@ -4198,6 +4249,20 @@ function ACT.destroy()
     if why == "combat" then fightRefused() end
     toGrid((why == "cursor" or why == "moved" or why == "empty") and why or ("destroy-" .. tostring(why)))
 end
+-- bags-trash1: the confirm for the cursor's item from destroy mode or the can (never in a fight, never an empty slot, never with
+-- something in the hand); the confirm itself is the menu's (rare and better: the box that says delete it in the game)
+function ACT.trashPick()
+    if ctl.pick then ctl.pick = nil; report("cancelled"); return end
+    if not itemAt(ctl.bag, ctl.slot) then report("empty"); return end
+    if InCombatLockdown() then report("destroy-combat"); fightRefused(); return end
+    ACT.confirm(ctl.bag, ctl.slot, false)
+end
+-- bags-trash2: destroy mode's Y = the Suggested list (nothing in the hand, never in a fight); nothing suggested = a note, no list
+function ACT.trashSuggest()
+    if ctl.pick then ctl.pick = nil; report("cancelled"); return end
+    if InCombatLockdown() then report("destroy-combat"); fightRefused(); return end
+    if ACT.openPicker() then report(nil) else report("dpick-none") end
+end
 local function menuStep(dir)
     local ok = menuUsable()
     local i = ctl.menu
@@ -4253,6 +4318,14 @@ local function onPress(key)
         if ctl.zone == "bar" and (X or Y) then return end           -- the strip has no X / Y; B leaves the room as on the grid
         if d then moveCursor(key); report(nil); return end
         local id = itemAt(ctl.bag, ctl.slot)
+        -- bags-trash1: DESTROY MODE (the trash can): A = this item's confirm (one press each; Yes / No come back here), B = out of the
+        -- mode (not out of the room), X / Y nothing
+        if ctl.trash then
+            if B then ctl.trash = nil; report("trash-off")
+            elseif A then ACT.trashPick()
+            elseif Y then ACT.trashSuggest() end                -- bags-trash2: the Suggested list
+            return
+        end
         if A then
             if not ctl.pick then
                 if not id then report("empty"); return end
@@ -4309,8 +4382,9 @@ local function onPress(key)
             if what == "destroy" then
                 -- bags-act1: never in a fight (greyed there; a press that still lands is refused and says so)
                 if InCombatLockdown() then toGrid("destroy-combat"); fightRefused(); return end
-                -- the picker with its Suggested list first; nothing to suggest = this item's confirm at once, as before
-                if ACT.openPicker() then report(nil) else ACT.confirm(ctl.bag, ctl.slot, false) end
+                -- bags-trash1 (the user, 2026-12-07: "it opens a list for some reason even though I selected destroy on that specific
+                -- Item?"): THIS item's confirm, at once (the Suggested picker opened here whenever anything was suggested)
+                ACT.confirm(ctl.bag, ctl.slot, false)
             elseif what == "compare" then
                 -- bags-act1: the app's compare sheet for this gear; nothing happens in the game
                 if not ACT.isGear(itemAt(ctl.bag, ctl.slot)) then toGrid("compare-none"); return end
@@ -4349,7 +4423,7 @@ local function onPress(key)
             if not e then toGrid("empty"); return end
             if InCombatLockdown() then toGrid("destroy-combat"); fightRefused(); return end
             if itemAt(e.bag, e.slot) ~= e.id then ACT.rebuild(); if ctl.mode == "dpick" then report("moved") end; return end
-            ACT.confirm(e.bag, e.slot, true)
+            ACT.confirm(e.bag, e.slot, not ctl.trash)           -- bags-trash2: from destroy mode, Yes / No go back into the mode
         end
     elseif ctl.mode == "compare" then
         -- bags-act1: the compare sheet. B = back to the grid; the D-pad scrolls the sheet in the app (nothing here); the item gone = closed
@@ -4544,6 +4618,7 @@ local function tryTake(viaWindow)
     local ok, got, why = pcall(cap.take, "bags", ctl.spec)
     if ok and got then
         ctl.on = true; ctl.mode = "grid"; ctl.pick = nil; ctl.left = nil; OPEN.under = nil
+        ctl.trash = nil                                 -- bags-trash1: a new hold starts out of destroy mode
         -- (review 2026-11-11, issue #126) taken while a pick is on (Disenchant cast from the bar): straight to its list, never the grid
         if KIT.on() then
             -- bags-de1: a Disenchant pick (the game opened its bags for it: any cast of the spell) = the Disenchant grid (B goes Home)
@@ -4720,6 +4795,7 @@ function WC._bagsShutTap(col)
     ctl.shutAt = nil
     if col == BAR.SEARCH_DONE_COL then BAR.searchDone(); return true end      -- the app's keyboard closed
     if col == ACT.COMPARE_COL then ACT.menuPick("compare"); return true end   -- bags-act1: the menu's Compare row by touch
+    if col == BAR.TRASH_COL or col == BAR.TRASH_ITEM_COL then WC._bagsTrashTap(col); return true end   -- bags-trash1: the can
     if col == DE.TAP_COL then                                                  -- bags-de1: a finger on the strip's Disenchant icon
         if not ctl.on then tryTake() end
         if WC._bagsHeldNow() then DE.fromStrip() end
@@ -4749,6 +4825,24 @@ local function cursorMissed()
     local miss = (ctl.missAt and (now - ctl.missAt) <= CURSOR_TTL) or (ctl.cursorAt and (now - ctl.cursorAt) <= CURSOR_TTL)
     ctl.missAt, ctl.cursorAt = nil, nil
     return miss and true or false
+end
+-- bags-trash1: a finger on the trash can (BAR.TRASH_COL: destroy mode on / off) or an item for it (BAR.TRASH_ITEM_COL: the confirm for
+-- the cursor's item, after the finger's cursor move: refused when that move was lost, so never another slot's item)
+function WC._bagsTrashTap(col)
+    local missed = (col == BAR.TRASH_ITEM_COL) and cursorMissed()
+    if not ctl.on then tryTake() end
+    if not WC._bagsHeldNow() then return end
+    if ctl.mode ~= "grid" then return end
+    if col == BAR.TRASH_COL then BAR.trashToggle(); return end
+    if missed then report("cursor-miss"); return end
+    ACT.trashPick()
+end
+-- bags-trash1: the Destroy picker (bags-act1) is no longer opened by the menu's Destroy (bags-trash2: destroy mode's Y opens it); this opens
+-- it for the tests from the plain grid
+function WC._bagsDpickOpen()
+    if not (WC._bagsHeldNow() and ctl.mode == "grid") or not itemAt(ctl.bag, ctl.slot) then return false end
+    if ACT.openPicker() then report(nil); return true end
+    return false
 end
 function WC._bagsCursorTap(bag, slot)
     if not ctl.cursorAt or (GetTime() - ctl.cursorAt) > CURSOR_TTL then return false end

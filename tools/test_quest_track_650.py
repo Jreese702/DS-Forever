@@ -147,7 +147,7 @@ def main():
     check(pk(L) == (102, 2), "q76: a focus click in the game with no quest event near it is told", pk(L))
 
     if not os.environ.get("QUESTS_LUA"):
-        check('local QV = "q77"' in open(T.QUESTS, encoding='utf-8').read(), "Quests.lua says q76")
+        check('local QV = "q78"' in open(T.QUESTS, encoding='utf-8').read(), "Quests.lua says q76")
 
     print("ALL PASS" if T.fails == 0 else ("%d FAILED" % T.fails))
     sys.exit(1 if T.fails else 0)
