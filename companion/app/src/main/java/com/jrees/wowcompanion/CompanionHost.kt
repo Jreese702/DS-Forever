@@ -4733,6 +4733,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         if (::interactView.isInitialized) interactView.onPadKey(k, down)     // 1.0.8: its keyboard, only while it is up
         if (room == Room.MACROS) macrosView.onPadKey(k, down)               // the Macros room's keyboard, only while it is up
         if (room == Room.PROFESSIONS) professionsView.onPadKey(k, down)     // voice (11-16): the search's keyboard, only while it is up
+        if (room == Room.COLLECTIONS) collectionsView.onPadKey(k, down)     // the Collections search's keyboard, only while it is up
         if (k == "PADFORWARD" && down) startPressed()
         if (k == "PAD2" && down) bPressed()
         if (down && (k == DirectPadKeys.LT || k == DirectPadKeys.RT)) menuTrigger(k == DirectPadKeys.RT)
@@ -6646,6 +6647,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         if (::interactView.isInitialized && interactView.ownsStart()) return   // an NPC window's keyboard: its Done (onPadKey had it)
         if (room == Room.MACROS && macrosView.ownsStart()) return      // the Macros room's keyboard: its Done (onPadKey had it)
         if (room == Room.PROFESSIONS && professionsView.ownsStart()) return   // the search's keyboard: its Search (onPadKey had it)
+        if (room == Room.COLLECTIONS && collectionsView.ownsStart()) return   // the Collections search's keyboard: its Search (onPadKey had it)
         // the user relaying a player (2026-11-13: "the pause radial is appearing on the top and bottom ..."): the wheel only while a
         // CURRENT padmap of this game run says Start is ours (or a guest's); else the press is the game's alone (its own radial), and
         // with the add-ons silent Home says so (StartRoute)

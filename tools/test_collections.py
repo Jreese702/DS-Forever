@@ -99,9 +99,9 @@ C_PetJournal = {
   GetOwnedPetIDs = function() return { "BattlePet-0-2", "BattlePet-0-1" } end,
   GetPetInfoTableByPetID = function(g) return PETDATA[g] end,
   GetSummonedPetGUID = function() return PET_SUMMONED end,
-  IsJournalUnlocked = function() return true end,
+  IsJournalUnlocked = function() return PET_LOCKED ~= true end,
   GetPetSummonInfo = function(g) if g == "BattlePet-0-1" then return false, 3, "This pet is resting." end; return true, 0, nil end,
-  SummonPetByGUID = W("SummonPetByGUID"), DismissSummonedPet = W("DismissSummonedPet"), SetFavorite = W("C_PetJournal.SetFavorite"), SetFilterChecked = W("C_PetJournal.SetFilterChecked"),
+  SummonPetByGUID = W("SummonPetByGUID"), SummonRandomPet = W("SummonRandomPet"), DismissSummonedPet = W("DismissSummonedPet"), SetFavorite = W("C_PetJournal.SetFavorite"), SetFilterChecked = W("C_PetJournal.SetFilterChecked"),
   SetSearchFilter = W("C_PetJournal.SetSearchFilter"),
 }
 TOYS = { [54452] = { "Ethereal Portal", 1001, true }, [44430] = { "Titanium Seal of Dalaran", 1002, false }, [1] = { "Unknown Toy", 1003, false } }
@@ -237,6 +237,18 @@ def step2(L):
     check(writes(L, w1) == ['DismissSummonedPet:BattlePet-0-2'], "the pet that is out: dismissed", writes(L, w1))
     pick('p', 1); tap(C['fav'])
     check(writes(L, w1)[-1:] == ['C_PetJournal.SetFavorite:BattlePet-0-1'], "a pet's favorite (journal unlocked)", writes(L, w1))
+    # co3, the user's pick "Add random pet": X on Pets, the game's own random FAVORITE pet (allPets false); one tap, one call
+    w1, a1 = len(list(L.eval('WRITES').values())), int(L.eval('#SENT'))
+    check(C.get('rp') == 32, "co3: the random pet cell is published (rp 32)", C.get('rp'))
+    tap(C['rp'])
+    a = acks(L, a1)
+    check(writes(L, w1) == ['SummonRandomPet:false'] and a[-1].get('op') == 'rp' and a[-1].get('ok') is True,
+          "X on Pets: ONE SummonRandomPet(false) for ONE tap, acked", (writes(L, w1), a[-1]))
+    L.execute('PET_LOCKED = true')
+    tap(C['rp'])
+    a = acks(L, a1)
+    check(writes(L, w1) == ['SummonRandomPet:false'] and a[-1].get('why') == 'locked', "a locked pet journal: refused, nothing called", a[-1])
+    L.execute('PET_LOCKED = false')
     # toys: the use cell armed with the PICKED toy, one secure press
     w1, a1 = len(list(L.eval('WRITES').values())), int(L.eval('#SENT'))
     pick('t', 1)
@@ -267,10 +279,10 @@ def step2(L):
     w1, a1 = len(list(L.eval('WRITES').values())), int(L.eval('#SENT'))
     L.execute('fire("PLAYER_REGEN_DISABLED"); COMBAT = true; runTimers(NOW + 1)')
     check(L.eval(cell + ':GetAttribute("type")') is None, "a fight starts: the toy cell is disarmed (before the lockdown)")
-    pick('m', 2); tap(C['sum']); tap(C['fav']); tap(C['rnd'])
-    a = [x for x in acks(L, a1) if x.get('op') in ('sum', 'fav', 'rnd')]
-    check(len(a) == 3 and all(x.get('why') == 'combat' and not x.get('ok') for x in a) and writes(L, w1) == [],
-          "in a fight: Summon, Favorite, Random refused, nothing called", (a, writes(L, w1)))
+    pick('m', 2); tap(C['sum']); tap(C['fav']); tap(C['rnd']); tap(C['rp'])
+    a = [x for x in acks(L, a1) if x.get('op') in ('sum', 'fav', 'rnd', 'rp')]
+    check(len(a) == 4 and all(x.get('why') == 'combat' and not x.get('ok') for x in a) and writes(L, w1) == [],
+          "in a fight: Summon, Favorite, Random mount, Random pet refused, nothing called", (a, writes(L, w1)))
     pick('t', 1)
     check(L.eval(cell + ':GetAttribute("type")') is None, "in a fight a toy pick cannot arm the cell")
     check(int(L.eval('#VIOL')) == 0, "no lockdown breach", list(L.eval('VIOL').values()))
@@ -288,7 +300,7 @@ def main():
     L, errs = boot_world(files=tuple(ALL), pre=pre, strict=True, login=LOGIN, expose=False)
     check(not errs, "every add-on file loads (no red error box)", errs)
     K = L.eval('WowCompanion.collections')
-    check(K is not None and K.V == "co2", "the block is loaded: WC.collections, version co2 (co1 the pages, co2 the actions)", K and K.V)
+    check(K is not None and K.V == "co3", "the block is loaded: WC.collections, version co3 (co1 the pages, co2 the actions, co3 the random pet)", K and K.V)
     check(L.eval('#WRITES') == 0 and L.eval('#SPY') == 0, "login: nothing written, no spy", (list(L.eval('WRITES').values()), list(L.eval('SPY').values())))
 
     # ------------------------------------------------------------ a: the parts after login

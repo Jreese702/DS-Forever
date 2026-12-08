@@ -108,7 +108,7 @@ class CollectionsShotsTest {
         val c = JSONObject().put("m", m).put("ms", ms).put("p", p).put("ps", ps).put("t", t).put("h", h).put("a", a)
             .put("ctl", JSONObject().put("held", true).put("want", true).put("n", 1)).put("str", str)
             .put("keys", JSONObject().put("row", "coll").put("on", true).put("cols", JSONObject().put("sum", 0).put("fav", 1).put("rnd", 2)
-                .put("use", 3).put("km", 4).put("kp", 5).put("kt", 6).put("h0", 7).put("t0", 12).put("o0", 22)))
+                .put("use", 3).put("km", 4).put("kp", 5).put("kt", 6).put("h0", 7).put("t0", 12).put("o0", 22).put("rp", 32)))
         return JSONObject().put("type", "coll").put("v", "co1").put("c", c)
     }
 
@@ -169,6 +169,43 @@ class CollectionsShotsTest {
         assertEquals(1, asked)
     }
 
+    @Test fun theSearchBoxTakesTheCursorAndItsKeyboard() {
+        val v = room()
+        keys(v, "PADDUP", "PADDRIGHT")
+        assertEquals("the filter row: Favorites only, then the search box", CollectionsView.Zone.SEARCH, v.zone)
+        keys(v, "PAD1")
+        assertTrue("A on the box: the keyboard", v.kbOpen)
+        assertFalse("B is the keyboard's while it is up", v.bLeadsHome())
+        v.onPad(JSONObject().put("type", "collpad").put("k", "PADDDOWN").put("n", 50))
+        assertEquals("a relayed press is dropped while the keyboard has the presses", CollectionsView.Zone.SEARCH, v.zone)
+        v.setQuery("horse")
+        assertEquals("app-side: the list holds what the words find", 3, CollectionsModel.count(v.state, v.tab, false, "horse"))
+        assertEquals("3 found", CollectionsModel.note(v.state, v.tab, false, "horse"))
+        v.closeKb()
+        assertFalse(v.kbOpen)
+        assertFalse("the B that closed it is not also a B Home", v.bLeadsHome())
+        keys(v, "PADDDOWN")
+        assertEquals(CollectionsView.Zone.LIST, v.zone)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(CollectionsView.B_AFTER_KB_MS + 50))
+        assertTrue(v.bLeadsHome())
+        // a tab change keeps each tab's own words; Heirlooms (no Favorites box): up from the list is the search box
+        keys(v, "PADRSHOULDER", "PADRSHOULDER", "PADRSHOULDER")
+        assertEquals(CollectionsModel.Tab.HEIRLOOMS, v.tab)
+        keys(v, "PADDUP")
+        assertEquals(CollectionsView.Zone.SEARCH, v.zone)
+        keys(v, "PADLSHOULDER", "PADLSHOULDER", "PADLSHOULDER")
+        assertEquals(CollectionsModel.Tab.MOUNTS, v.tab)
+        assertEquals("the Mounts list still searched", 3, CollectionsModel.count(v.state, v.tab, false, "horse"))
+    }
+
+    @Test fun xOnPetsIsTheRandomFavoritePet() {
+        val v = room()
+        keys(v, "PADRSHOULDER")
+        val b = CollectionsModel.buttons(v.state, v.tab, false, 0, false)
+        assertEquals(listOf("sum", "fav", "rp", "win"), b.map { it.key })
+        assertTrue(b[2].enabled)
+    }
+
     // ---------------------------------------------------------------- the shots (COLL_SHOTS_DIR)
 
     @Test fun shots() {
@@ -190,6 +227,11 @@ class CollectionsShotsTest {
         }, "coll_9_action_summon_refused")
         shot(room().apply { keys(this, "PADRSHOULDER", "PADRSHOULDER", "PADDRIGHT", "PADDRIGHT"); echo(this, "t", 2002, armed = 2002) },
             "coll_10_action_toy_use")
+        // the user's picks: "Add random pet" (X on Pets), "Add search" (typed words, and its keyboard)
+        shot(room().apply { keys(this, "PADRSHOULDER"); echo(this, "p", "BattlePet-0-1"); keys(this, "PADDRIGHT", "PADDDOWN") }, "coll_11_pets_random_favorite")
+        shot(room().apply { keys(this, "PADDUP", "PADDRIGHT"); setQuery("horse") }, "coll_12_search_found")
+        shot(room().apply { keys(this, "PADDUP", "PADDRIGHT", "PAD1"); setQuery("ho") }, "coll_13_search_keyboard")
+        shot(room().apply { keys(this, "PADRSHOULDER", "PADRSHOULDER", "PADRSHOULDER"); setQuery("mantle") }, "coll_14_heirlooms_search")
         // Heirlooms off (the game shows no tab): four tabs
         shot(CollectionsView(app).apply {
             onDoc(doc().apply { getJSONObject("c").put("h", JSONObject().put("on", false)) }, live = false)

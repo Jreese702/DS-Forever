@@ -6,11 +6,19 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.os.SystemClock
-import android.text.TextUtils
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
 import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
 import com.jrees.wowcompanion.CollectionsModel.State
 import com.jrees.wowcompanion.CollectionsModel.Tab
 import org.json.JSONObject
@@ -25,9 +33,11 @@ import org.json.JSONObject
  * showing, 8 on leaving, Book b104; the user: "Legacy gives back 4": no game action); every press comes back relayed (`collpad`) and the cursor is the app's own. L / R step the tabs.
  * B backs out of the details / the filter / the looks grid, then leaves for Home.
  *
- * Filters are the APP's (Favorites only): the game's journal filters are its window's saved settings and never touched.
+ * Filters are the APP's (Favorites only, and the search: the user's pick "Add search", by name): the game's journal filters and searches are
+ * its window's saved settings and never touched. The search box is Professions' / Bags' own: A on it opens Chat's controller keyboard
+ * (X its voice page), the words filter as they come, B / its Search key (Start) close it, a finger types it with Android's keyboard.
  */
-class CollectionsView(context: Context) : View(context), BLeadsHome {
+class CollectionsView(context: Context) : FrameLayout(context), BLeadsHome {
 
     /** B that leaves the room: the activity shows Home */
     var onLeave: () -> Unit = {}
@@ -46,13 +56,15 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
     var tab: Tab = Tab.MOUNTS
         private set
     private val favOnly = HashMap<Tab, Boolean>()
+    /** the search's words per tab (app-side only) */
+    private val query = HashMap<Tab, String>()
     private val sel = HashMap<Tab, Int>()
     private val first = HashMap<Tab, Int>()
     private var lookSel = 0
     private var lookFirst = 0
 
-    /** where the cursor is: the Favorites box, the list / grid, the looks grid (Appearances), the buttons */
-    enum class Zone { FILTER, LIST, LOOKS, BUTTON }
+    /** where the cursor is: the Favorites box, the search box, the list / grid, the looks grid (Appearances), the buttons */
+    enum class Zone { FILTER, SEARCH, LIST, LOOKS, BUTTON }
     var zone = Zone.LIST
         private set
     private var btn = 0
@@ -69,11 +81,146 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
     private var lastPadN = -1
     private val recheck = Runnable { reconcile() }
 
+    // ---------------------------------------------------------------- the search box and its keyboard (Professions' own pattern)
+    private val search = EditText(context)
+    /** Chat's controller keyboard with its voice page (A on the box: the keys, X: voice); the presses come from the host's own reader */
+    private val kb = ChatKeyboard(context, swap = false, voice = true).apply { visibility = View.GONE; sendWord = "Search"; voiceAppend = false; voiceMax = 64 }
+    var kbOpen = false
+        private set
+    /** a tab change lays the tab's own words in the box (not a new search: the cursor stays) */
+    private var syncing = false
+    /** the press that closed the keyboard (its relayed copy comes later and is dropped, never the room's), and when */
+    private var swallow: String? = null
+    private var swallowAt = -1_000_000L
+    private var kbClosedAt = -1_000_000L
+    private var micHit: RectF? = null
+
+    init {
+        setWillNotDraw(false)
+        search.apply {
+            background = UiKit.background { cv, r -> UiKit.searchBox(cv, r, "", "") }
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, 24f)
+            ThemeLive.fg(this, Tok.TEXT); ThemeLive.hint(this, Tok.DIM)
+            UiKit.asBody(this)
+            hint = Tr.t("Search")
+            setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT
+            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(66, 0, 16, 0)
+            addTextChangedListener(object : TextWatcher {
+                override fun afterTextChanged(e: Editable?) { if (!syncing) setQuery(e?.toString() ?: "") }
+                override fun beforeTextChanged(e: CharSequence?, a: Int, b: Int, d: Int) {}
+                override fun onTextChanged(e: CharSequence?, a: Int, b: Int, d: Int) {}
+            })
+            setOnEditorActionListener { v, _, _ ->
+                (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0)
+                v.clearFocus(); true
+            }
+        }
+        addView(search, LayoutParams(SEARCH_W.toInt(), SEARCH_H.toInt()).apply { leftMargin = SEARCH_X.toInt(); topMargin = SEARCH_Y.toInt() })
+        addView(kb, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        kb.text = { search.text?.toString() ?: "" }
+        kb.onText = { t -> search.setText(t); search.setSelection(t.length) }
+        kb.onSend = { closeKb() }
+        kb.onClose = { closeKb() }
+        kb.bindEdit(search)
+        kb.phrases = { names() }
+        kb.spaceAfterPick = false
+        layoutSearch()
+    }
+
+    /** the words typed for the tab now */
+    private fun q(t: Tab = tab): String = if (CollectionsModel.hasSearch(t)) query[t] ?: "" else ""
+
+    /** the search's words changed (the box, the keyboard, a finger): the list starts again at its top */
+    fun setQuery(text: String) {
+        if ((query[tab] ?: "") == text) return
+        query[tab] = text
+        if ((search.text?.toString() ?: "") != text) { syncing = true; search.setText(text); search.setSelection(text.length); syncing = false }
+        sel[tab] = 0; first[tab] = 0
+        wantPick()
+        invalidate()
+    }
+
+    /** the tab's names (the keyboard's suggestion strip) */
+    private fun names(): List<String> = when (tab) {
+        Tab.MOUNTS -> state?.mounts.orEmpty().map { it.name }
+        Tab.PETS -> state?.pets.orEmpty().map { it.name }
+        Tab.TOYS -> state?.toys?.list.orEmpty().map { it.name }
+        Tab.HEIRLOOMS -> state?.heir?.list.orEmpty().map { it.name }
+        Tab.LOOKS -> emptyList()
+    }.distinct()
+
+    /** the box shows on the named tabs, with that tab's own words */
+    private fun layoutSearch() {
+        val show = CollectionsModel.hasSearch(tab)
+        search.visibility = if (show) VISIBLE else GONE
+        if (!show) search.clearFocus()
+        val t = q()
+        if ((search.text?.toString() ?: "") != t) { syncing = true; search.setText(t); syncing = false }
+    }
+
+    /** A (or X: [voice]) on the search box: the keyboard along the bottom; app-side only, so a fight does not stop it */
+    fun openKb(voice: Boolean) {
+        if (!CollectionsModel.hasSearch(tab)) return
+        if (!kbOpen) {
+            kbOpen = true
+            search.clearFocus()
+            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(search.windowToken, 0)
+            kb.open(selectAll = true); kb.visibility = VISIBLE
+        }
+        if (voice) kb.startVoice(fromKeys = false)
+        invalidate()
+    }
+
+    /** the keyboard goes (its Search key, B, the room left): the words stay */
+    fun closeKb() {
+        if (!kbOpen) return
+        kbOpen = false; kbRepeat = null; removeCallbacks(kbTick)
+        kb.stopVoice(restore = false)
+        kb.visibility = GONE
+        kbClosedAt = SystemClock.uptimeMillis()
+        invalidate()
+    }
+
+    /** Start is the keyboard's Search while it is up (the host asks before the pause wheel takes Start) */
+    fun ownsStart(): Boolean = kbOpen && isShown
+
+    private var kbRepeat: String? = null
+    private val kbTick = object : Runnable {
+        override fun run() { val k = kbRepeat ?: return; kb.press(k); postDelayed(this, KB_REPEAT_MS) }
+    }
+
+    /** a controller key from the host's own reader (its unclaimed route), only while the keyboard is up; the relayed copy is dropped */
+    fun onPadKey(k: String, down: Boolean) {
+        if (!kbOpen || !isShown) return
+        val dpad = k == "PADDUP" || k == "PADDDOWN" || k == "PADDLEFT" || k == "PADDRIGHT"
+        if (!down) { if (kbRepeat == k) { kbRepeat = null; removeCallbacks(kbTick) }; return }
+        kb.press(k)
+        if (!kbOpen) { swallow = k; swallowAt = SystemClock.uptimeMillis() }       // this press closed it: its relayed copy is the keyboard's
+        if (dpad && kbOpen) { kbRepeat = k; removeCallbacks(kbTick); postDelayed(kbTick, KB_REPEAT_FIRST_MS) }
+    }
+
+    /** the search box under the cursor: the gold box over the box itself, and the microphone glyph (X) on it */
+    override fun dispatchDraw(c: Canvas) {
+        super.dispatchDraw(c)
+        micHit = null
+        if (kbOpen || search.visibility != VISIBLE || zone != Zone.SEARCH) return
+        val r = RectF(search.left.toFloat(), search.top.toFloat(), search.right.toFloat(), search.bottom.toFloat())
+        UiKit.focus(c, r)
+        micHit = VoiceUi.boxGlyphs(c, r.right - 14f, r.centerY(), 36f, VoiceUi.micShown(context)).mic
+    }
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN && !kbOpen && micHit?.contains(e.x, e.y) == true) { openKb(voice = true); return true }
+        return super.dispatchTouchEvent(e)
+    }
+
     /** a `coll` document (the host routes it here); [live] = current, not replayed from the backlog */
     fun onDoc(msg: JSONObject, live: Boolean = true) {
         if (msg.optString("type") != "coll") return
         state = CollectionsModel.merge(state, msg)
-        if (tab !in CollectionsModel.tabs(state)) { tab = Tab.MOUNTS; zone = Zone.LIST }
+        if (tab !in CollectionsModel.tabs(state)) { tab = Tab.MOUNTS; zone = Zone.LIST; layoutSearch() }
         if (live && shown && !openSent) sendOpen("on a document")
         if (live) { reconcile(); wantPick() }
         invalidate()
@@ -93,6 +240,7 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
         if (shown) { val sent = tapDoor(close = true); if (sent) closeTapAt = SystemClock.uptimeMillis(); Log.i(TAG, "hidden: close ${if (sent) "sent" else "not sent"}") }
         shown = false; openSent = false; retries = 0
         removeCallbacks(pickRun); askedFor = null
+        closeKb(); search.clearFocus()
         reconcileLater()
     }
 
@@ -139,8 +287,9 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
 
     // ---------------------------------------------------------------- B, L / R
 
-    /** B leads Home only from the list itself (else it backs out of the box / the grid / the buttons first) */
-    override fun bLeadsHome(): Boolean = zone == Zone.LIST
+    /** B leads Home only from the list itself (else it backs out of the box / the grid / the buttons first); never while the search's
+     *  keyboard is up, nor for the very B that just closed it */
+    override fun bLeadsHome(): Boolean = zone == Zone.LIST && !kbOpen && SystemClock.uptimeMillis() - kbClosedAt > B_AFTER_KB_MS
 
     /** L / R: the tab before / after (wraps), the cursor back on the list */
     fun shoulder(right: Boolean) {
@@ -149,7 +298,9 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
 
     fun setTab(t: Tab) {
         if (t == tab) return
+        closeKb()
         tab = t; zone = Zone.LIST; btn = 0; said = null
+        layoutSearch()
         wantPick()
         invalidate()
     }
@@ -157,14 +308,14 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
     // ---------------------------------------------------------------- the lists as they show now
 
     private fun fav(t: Tab = tab) = favOnly[t] == true
-    private fun n(t: Tab = tab) = CollectionsModel.count(state, t, fav(t))
+    private fun n(t: Tab = tab) = CollectionsModel.count(state, t, fav(t), q(t))
     private fun index(t: Tab = tab): Int = (sel[t] ?: 0).coerceIn(0, maxOf(0, n(t) - 1))
     private fun lookCat(): CollectionsModel.LookCat? = state?.looks?.getOrNull(index(Tab.LOOKS))
 
     private fun fight(): Boolean = inFight() || state?.combat == true
 
     /** the buttons of the details pane, in order (CollectionsModel.buttons: the actions, then the game's own window) */
-    private fun buttons(): List<CollectionsModel.Btn> = CollectionsModel.buttons(state, tab, fav(), index(), fight())
+    private fun buttons(): List<CollectionsModel.Btn> = CollectionsModel.buttons(state, tab, fav(), index(), fight(), q())
 
     /** a button pressed (A on it, a finger, or its face button): ONE tap on its cell = ONE call in the game */
     private fun press(b: CollectionsModel.Btn) {
@@ -195,14 +346,14 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
         removeCallbacks(pickRun)
         if (!shown || state?.keys?.on != true) return
         val k = CollectionsModel.kind(tab) ?: return
-        val tg = CollectionsModel.target(state, tab, fav(), index()) ?: return
+        val tg = CollectionsModel.target(state, tab, fav(), index(), q()) ?: return
         if (CollectionsModel.echoed(state, k, tg.first)) return
         postDelayed(pickRun, PICK_REST_MS)
     }
 
     private fun sendPick() {
         val k = CollectionsModel.kind(tab) ?: return
-        val tg = CollectionsModel.target(state, tab, fav(), index()) ?: return
+        val tg = CollectionsModel.target(state, tab, fav(), index(), q()) ?: return
         if (CollectionsModel.echoed(state, k, tg.first)) return
         val now = SystemClock.uptimeMillis()
         val what = "$k:${tg.first}"
@@ -231,7 +382,11 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
         if (n == lastPadN) return
         lastPadN = n
         if (msg.has("lost")) { invalidate(); return }
-        onKey(msg.optString("k"))
+        val k = msg.optString("k")
+        // the search's keyboard has the presses (from the host's own reader): their relayed copies are dropped, the closing one too
+        if (kbOpen) return
+        if (swallow != null && SystemClock.uptimeMillis() - swallowAt < SWALLOW_MS) { if (swallow == k) { swallow = null; return } } else swallow = null
+        onKey(k)
     }
 
     /** one press (relayed, or a test's) */
@@ -242,7 +397,13 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
             "PAD1" -> a()
             "PAD2" -> back()
             "PAD4" -> if (zone == Zone.LIST || zone == Zone.BUTTON) pressKey("fav")                  // Y: Favorite / Unfavorite
-            "PAD3" -> if (tab == Tab.MOUNTS && (zone == Zone.LIST || zone == Zone.BUTTON)) pressKey("rnd")   // X: random favorite
+            // X: on the search box its voice page; else the random favorite (a mount, or a pet: the user's pick "Add random pet")
+            "PAD3" -> when {
+                zone == Zone.SEARCH -> if (VoiceUi.micShown(context)) openKb(voice = true)
+                zone != Zone.LIST && zone != Zone.BUTTON -> {}
+                tab == Tab.MOUNTS -> pressKey("rnd")
+                tab == Tab.PETS -> pressKey("rp")
+            }
         }
         wantPick()
         invalidate()
@@ -255,12 +416,22 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
                 val next = CollectionsModel.step(index(), n(), cols, k)
                 if (next != null) { sel[tab] = next; return }
                 when (k) {
-                    "PADDUP" -> if (CollectionsModel.hasFavFilter(tab)) zone = Zone.FILTER
+                    "PADDUP" -> zone = when {
+                        CollectionsModel.hasFavFilter(tab) -> Zone.FILTER
+                        CollectionsModel.hasSearch(tab) -> Zone.SEARCH
+                        else -> zone
+                    }
                     "PADDRIGHT" -> zone = if (tab == Tab.LOOKS && (lookCat()?.looks?.isNotEmpty() == true)) Zone.LOOKS else Zone.BUTTON
                 }
             }
+            // the filter row: Favorites only | the search box
             Zone.FILTER -> when (k) {
                 "PADDDOWN" -> zone = Zone.LIST
+                "PADDRIGHT" -> zone = if (CollectionsModel.hasSearch(tab)) Zone.SEARCH else Zone.BUTTON
+            }
+            Zone.SEARCH -> when (k) {
+                "PADDDOWN" -> zone = Zone.LIST
+                "PADDLEFT" -> if (CollectionsModel.hasFavFilter(tab)) zone = Zone.FILTER
                 "PADDRIGHT" -> zone = Zone.BUTTON
             }
             Zone.LOOKS -> {
@@ -298,6 +469,7 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
     private fun a() {
         when (zone) {
             Zone.FILTER -> toggleFav()
+            Zone.SEARCH -> openKb(voice = false)
             Zone.LIST -> if (tab == Tab.LOOKS && lookCat()?.looks?.isNotEmpty() == true) { zone = Zone.LOOKS; lookSel = 0 } else listA()
             Zone.LOOKS -> {}
             Zone.BUTTON -> buttons().getOrNull(btn)?.let { press(it) }
@@ -337,7 +509,14 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
     private fun cy(p: Paint, y: Float) = y - (p.ascent() + p.descent()) / 2f
     private fun text(c: Canvas, s: String, x: Float, y: Float, size: Float, col: Int = Theme.text, max: Float = 9999f, right: Boolean = false) {
         val p = UiKit.bodyPaint(size, col).apply { if (right) textAlign = Paint.Align.RIGHT }
-        c.drawText(TextUtils.ellipsize(s, p, max, TextUtils.TruncateAt.END).toString(), x, cy(p, y), p)
+        c.drawText(cut(s, p, max), x, cy(p, y), p)
+    }
+    /** [s] cut to [max] with an ellipsis, measured with the paint that draws it (a long heirloom name ran off the pane) */
+    private fun cut(s: String, p: Paint, max: Float): String {
+        if (p.measureText(s) <= max) return s
+        var n = s.length
+        while (n > 0 && p.measureText(s, 0, n) + p.measureText("…") > max) n--
+        return s.substring(0, n).trimEnd() + "…"
     }
     /** a wrapped paragraph (new lines kept) up to [maxY]; returns the y under it */
     private fun para(c: Canvas, s: String, x: Float, y: Float, w: Float, size: Float, col: Int = Theme.text, maxY: Float = Float.MAX_VALUE): Float {
@@ -364,7 +543,7 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
         val h = height.toFloat().takeIf { it > 0f } ?: (1080 - Strip.HEIGHT).toFloat()
         c.drawColor(Theme.ink)
         val s = state
-        UiKit.header(c, w, Tr.t("Collections"), CollectionsModel.note(s, tab, fav()))
+        UiKit.header(c, w, Tr.t("Collections"), CollectionsModel.note(s, tab, fav(), q()))
         tabRow(c, w)
         val bottom = h - 70f
         if (s == null || !CollectionsModel.loaded(s, tab)) {
@@ -377,6 +556,7 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
         }
         val line = said?.takeIf { SystemClock.uptimeMillis() - saidAt < SAY_MS }
         if (line != null) text(c, line, 30f, h - 34f, 24f, Theme.gold, w / 2f)
+        if (kbOpen) return                                  // the keyboard covers the bottom (its own hints)
         UiKit.hints(c, w - 22f, h - 34f, "rev_rshoulder" to Tr.t("Tabs"), UiKit.backGlyph() to Tr.t(if (zone == Zone.LIST) "Home" else "Back"))
     }
 
@@ -438,7 +618,7 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
         val f = CollectionsModel.scrollFor(at, first[tab] ?: 0, visible, count)
         first[tab] = f
         listBox = RectF(10f, 222f, split - 6f, bottom)
-        if (count == 0) text(c, Tr.t(if (fav()) "No favorites" else "None collected"), 40f, 270f, 24f, Theme.dim)
+        if (count == 0) text(c, Tr.t(if (q().isNotBlank()) "No match" else if (fav()) "No favorites" else "None collected"), 40f, 270f, 24f, Theme.dim)
         for (k in 0 until visible) {
             val i = f + k
             if (i >= count) break
@@ -446,10 +626,10 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
             val r = RectF(14f, y, split - 10f, y + 72f)
             UiKit.listLine(c, r, i == at)
             val (name, ic, isFav, dim, active) = if (tab == Tab.MOUNTS) {
-                val m = CollectionsModel.mounts(s, fav())[i]
+                val m = CollectionsModel.mounts(s, fav(), q())[i]
                 Row(m.name, m.icon, m.fav, CollectionsModel.mountRefused(s, m), s.ms.active == m.id)
             } else {
-                val p = CollectionsModel.pets(s, fav())[i]
+                val p = CollectionsModel.pets(s, fav(), q())[i]
                 Row(p.name, p.icon, p.fav, CollectionsModel.petRefused(s, p), s.ps.summoned == p.guid)
             }
             UiKit.slot(c, icon(ic), r.left + 12f, r.top + 8f, 56f, dim = dim)
@@ -465,11 +645,11 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
         val btnTop = btnTop(bottom)
         if (count > 0) {
             if (tab == Tab.MOUNTS) {
-                val m = CollectionsModel.mounts(s, fav())[at]
+                val m = CollectionsModel.mounts(s, fav(), q())[at]
                 details(c, w, x0, m.icon, m.name, listOfNotNull(if (m.fav) "$STAR ${Tr.t("Favorite")}" else null).joinToString("  "),
                     CollectionsModel.mountLine(s, m), CollectionsModel.mountRefused(s, m), m.source, m.desc, btnTop)
             } else {
-                val p = CollectionsModel.pets(s, fav())[at]
+                val p = CollectionsModel.pets(s, fav(), q())[at]
                 val sub = listOfNotNull(if (p.level > 0) "${Tr.t("Level")} ${p.level}" else null,
                     if (p.fav) "$STAR ${Tr.t("Favorite")}" else null).joinToString("  ")
                 details(c, w, x0, p.icon, p.name, sub, CollectionsModel.petLine(s, p), CollectionsModel.petRefused(s, p), p.source, p.desc, btnTop,
@@ -500,7 +680,8 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
 
     private fun gridAndDetails(c: Canvas, s: State, w: Float, bottom: Float) {
         val split = 700f
-        val top = if (tab == Tab.TOYS) { favBox(c, 186f); 222f } else 156f
+        if (tab == Tab.TOYS) favBox(c, 186f)
+        val top = 222f                                      // the filter row above: Favorites only (Toys) and the search box
         UiKit.pane(c, RectF(10f, top, split - 6f, bottom))
         val cols = CollectionsModel.TOY_COLS
         val sz = 88f; val pitch = 108f
@@ -514,13 +695,13 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
         val f = CollectionsModel.scrollFor(at / cols, first[tab] ?: 0, visible, rows)
         first[tab] = f
         listBox = RectF(10f, top, split - 6f, gridBottom)
-        if (count == 0) text(c, Tr.t(if (fav()) "No favorites" else "None here"), 40f, top + 50f, 24f, Theme.dim)
+        if (count == 0) text(c, Tr.t(if (q().isNotBlank()) "No match" else if (fav()) "No favorites" else "None here"), 40f, top + 50f, 24f, Theme.dim)
         for (k in 0 until visible * cols) {
             val i = f * cols + k
             if (i >= count) break
             val x = 36f + (k % cols) * pitch; val y = top + 26f + (k / cols) * pitch
-            val (ic, has) = if (tab == Tab.TOYS) CollectionsModel.toys(s, fav())[i].let { it.icon to it.has }
-                else CollectionsModel.heirlooms(s)[i].let { it.icon to it.has }
+            val (ic, has) = if (tab == Tab.TOYS) CollectionsModel.toys(s, fav(), q())[i].let { it.icon to it.has }
+                else CollectionsModel.heirlooms(s, q())[i].let { it.icon to it.has }
             UiKit.slot(c, icon(ic), x, y, sz, dim = !has)
             val r = RectF(x - 6f, y - 6f, x + sz + 6f, y + sz + 6f)
             if (i == at && zone == Zone.LIST) UiKit.focus(c, r)
@@ -533,12 +714,12 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
         val btnTop = btnTop(bottom)
         if (count > 0) {
             if (tab == Tab.TOYS) {
-                val t = CollectionsModel.toys(s, fav())[at]
+                val t = CollectionsModel.toys(s, fav(), q())[at]
                 val sub = listOfNotNull(Tr.t("Toy"), if (t.fav) "$STAR ${Tr.t("Favorite")}" else null).joinToString("  ")
                 details(c, w, x0, t.icon, t.name, sub, if (t.has) null else Tr.t("Not collected"), !t.has, null,
                     t.tip.joinToString("\n").ifEmpty { null }, btnTop, iconSize = 130f)
             } else {
-                val e = CollectionsModel.heirlooms(s)[at]
+                val e = CollectionsModel.heirlooms(s, q())[at]
                 details(c, w, x0, e.icon, e.name, Tr.t("Heirloom"), if (e.has) Tr.t("Collected") else Tr.t("Not collected"), !e.has,
                     e.source, null, btnTop, iconSize = 130f)
             }
@@ -656,6 +837,17 @@ class CollectionsView(context: Context) : View(context), BLeadsHome {
         const val RETRY_MS = 1500L
         const val RETRY_MAX = 3
         const val SAY_MS = 4000L
+        /** the search box on the filter row (beside Favorites only; the same place on every named tab) */
+        const val SEARCH_X = 318f
+        const val SEARCH_Y = 156f
+        const val SEARCH_W = 300f
+        const val SEARCH_H = 60f
+        /** the keyboard's D-pad repeat (Professions' / Bags') */
+        const val KB_REPEAT_FIRST_MS = 280L
+        const val KB_REPEAT_MS = 70L
+        /** the B that closed the keyboard is not also a B Home, and its relayed copy is dropped within this */
+        const val B_AFTER_KB_MS = 400L
+        const val SWALLOW_MS = 3000L
         const val STAR = "★"
         val GOLD_STAR = Color.rgb(255, 210, 0)
         val GREEN = Color.rgb(30, 255, 0)

@@ -154,17 +154,28 @@ object CollectionsModel {
     /** the tabs a Favorites-only box filters (the journal's own favorite flag; Heirlooms and Appearances have none) */
     fun hasFavFilter(t: Tab): Boolean = t == Tab.MOUNTS || t == Tab.PETS || t == Tab.TOYS
 
-    fun mounts(s: State?, favOnly: Boolean): List<Mount> = s?.mounts.orEmpty().filter { !favOnly || it.fav }
-    fun pets(s: State?, favOnly: Boolean): List<Pet> = s?.pets.orEmpty().filter { !favOnly || it.fav }
-    fun toys(s: State?, favOnly: Boolean): List<Toy> = s?.toys?.list.orEmpty().filter { !favOnly || it.fav }
-    fun heirlooms(s: State?): List<Heirloom> = s?.heir?.list.orEmpty()
+    /**
+     * THE SEARCH (the user's pick "Add search": by name, app-side only): [q] keeps the entries whose name holds it (any case; a pet's own
+     * name or its species). Blank = everything. The game's own journal searches are never set
+     */
+    fun matches(q: String, vararg names: String?): Boolean {
+        val w = q.trim()
+        return w.isEmpty() || names.any { it != null && it.contains(w, ignoreCase = true) }
+    }
+    /** the tabs with a search box (the named lists; Appearances' slots have none) */
+    fun hasSearch(t: Tab): Boolean = t != Tab.LOOKS
+
+    fun mounts(s: State?, favOnly: Boolean, q: String = ""): List<Mount> = s?.mounts.orEmpty().filter { (!favOnly || it.fav) && matches(q, it.name) }
+    fun pets(s: State?, favOnly: Boolean, q: String = ""): List<Pet> = s?.pets.orEmpty().filter { (!favOnly || it.fav) && matches(q, it.name, it.species) }
+    fun toys(s: State?, favOnly: Boolean, q: String = ""): List<Toy> = s?.toys?.list.orEmpty().filter { (!favOnly || it.fav) && matches(q, it.name) }
+    fun heirlooms(s: State?, q: String = ""): List<Heirloom> = s?.heir?.list.orEmpty().filter { matches(q, it.name) }
 
     /** how many entries the tab's list holds now (the categories for Appearances) */
-    fun count(s: State?, t: Tab, favOnly: Boolean): Int = when (t) {
-        Tab.MOUNTS -> mounts(s, favOnly).size
-        Tab.PETS -> pets(s, favOnly).size
-        Tab.TOYS -> toys(s, favOnly).size
-        Tab.HEIRLOOMS -> heirlooms(s).size
+    fun count(s: State?, t: Tab, favOnly: Boolean, q: String = ""): Int = when (t) {
+        Tab.MOUNTS -> mounts(s, favOnly, q).size
+        Tab.PETS -> pets(s, favOnly, q).size
+        Tab.TOYS -> toys(s, favOnly, q).size
+        Tab.HEIRLOOMS -> heirlooms(s, q).size
         Tab.LOOKS -> s?.looks.orEmpty().size
     }
 
@@ -178,8 +189,9 @@ object CollectionsModel {
     }
 
     /** the header's note for the tab */
-    fun note(s: State?, t: Tab, favOnly: Boolean): String? {
+    fun note(s: State?, t: Tab, favOnly: Boolean, q: String = ""): String? {
         if (!loaded(s, t)) return null
+        if (q.isNotBlank() && hasSearch(t)) return "${count(s, t, favOnly, q)} ${Tr.t("found")}"
         val n = count(s, t, favOnly)
         return when (t) {
             Tab.MOUNTS -> if (favOnly) "$n ${Tr.t("favorites")}" else "$n ${Tr.t("mounts")}"
@@ -237,10 +249,10 @@ object CollectionsModel {
     fun kind(t: Tab): String? = when (t) { Tab.MOUNTS -> "m"; Tab.PETS -> "p"; Tab.TOYS -> "t"; else -> null }
 
     /** the entry at [i] of the tab's list as shown: its id (as the echo says it) and its place in the add-on's own list (unfiltered) */
-    fun target(s: State?, t: Tab, favOnly: Boolean, i: Int): Pair<String, Int>? = when (t) {
-        Tab.MOUNTS -> mounts(s, favOnly).getOrNull(i)?.let { m -> m.id.toString() to s!!.mounts!!.indexOf(m) }
-        Tab.PETS -> pets(s, favOnly).getOrNull(i)?.let { p -> p.guid to s!!.pets!!.indexOf(p) }
-        Tab.TOYS -> toys(s, favOnly).getOrNull(i)?.let { x -> x.id.toString() to s!!.toys!!.list.indexOf(x) }
+    fun target(s: State?, t: Tab, favOnly: Boolean, i: Int, q: String = ""): Pair<String, Int>? = when (t) {
+        Tab.MOUNTS -> mounts(s, favOnly, q).getOrNull(i)?.let { m -> m.id.toString() to s!!.mounts!!.indexOf(m) }
+        Tab.PETS -> pets(s, favOnly, q).getOrNull(i)?.let { p -> p.guid to s!!.pets!!.indexOf(p) }
+        Tab.TOYS -> toys(s, favOnly, q).getOrNull(i)?.let { x -> x.id.toString() to s!!.toys!!.list.indexOf(x) }
         else -> null
     }
 
@@ -256,7 +268,7 @@ object CollectionsModel {
         return listOf(ROW to kc, ROW to h0 + raw / 100, ROW to t0 + (raw / 10) % 10, ROW to o0 + raw % 10)
     }
 
-    /** an action's cell on the row ("sum", "fav", "rnd", "use") */
+    /** an action's cell on the row ("sum", "fav", "rnd", "rp", "use") */
     fun actCell(s: State?, key: String): Pair<String, Int>? {
         val k = s?.keys?.takeIf { it.on } ?: return null
         return k.cols[key]?.let { ROW to it }
@@ -267,15 +279,15 @@ object CollectionsModel {
     const val WIN = "win"
 
     /** the details pane's buttons for the entry at [i] of the tab as shown ([fight]: summons and favorites wait for its end) */
-    fun buttons(s: State?, t: Tab, favOnly: Boolean, i: Int, fight: Boolean): List<Btn> {
+    fun buttons(s: State?, t: Tab, favOnly: Boolean, i: Int, fight: Boolean, q: String = ""): List<Btn> {
         val win = Btn(WIN, "Game window", null, true)
-        val tg = target(s, t, favOnly, i)
+        val tg = target(s, t, favOnly, i, q)
         val echo = tg != null && echoed(s, kind(t), tg.first)
         val row = s?.keys?.on == true
         val wait = tg != null && !echo && !fight && row
         return when (t) {
             Tab.MOUNTS -> {
-                val m = mounts(s, favOnly).getOrNull(i)
+                val m = mounts(s, favOnly, q).getOrNull(i)
                 val out = m != null && s?.ms?.active == m.id
                 listOfNotNull(
                     m?.let { Btn("sum", if (out) "Dismiss" else "Summon", "rev_a", echo && !fight && (out || !mountRefused(s, it)), wait) },
@@ -284,15 +296,17 @@ object CollectionsModel {
                     win)
             }
             Tab.PETS -> {
-                val p = pets(s, favOnly).getOrNull(i)
+                val p = pets(s, favOnly, q).getOrNull(i)
                 val out = p != null && s?.ps?.summoned == p.guid
                 listOfNotNull(
                     p?.let { Btn("sum", if (out) "Dismiss" else "Summon", "rev_a", echo && !fight && (out || !petRefused(s, it)), wait) },
                     p?.let { Btn("fav", if (it.fav) "Unfavorite" else "Favorite", "rev_y", echo && !fight && s?.ps?.unlocked == true, wait) },
+                    // co3, the user's pick "Add random pet": the game's own random favorite pet (no pick needed, as the mount one)
+                    Btn("rp", "Random favorite", "rev_x", row && !fight && s?.ps?.unlocked == true && s.pets.orEmpty().any { it.fav }),
                     win)
             }
             Tab.TOYS -> {
-                val x = toys(s, favOnly).getOrNull(i)
+                val x = toys(s, favOnly, q).getOrNull(i)
                 listOfNotNull(
                     x?.let { Btn("use", "Use", "rev_a", echo && it.has && !fight && s?.sel?.armed == it.id, wait && it.has) },
                     x?.let { Btn("fav", if (it.fav) "Unfavorite" else "Favorite", "rev_y", echo && !fight, wait) },

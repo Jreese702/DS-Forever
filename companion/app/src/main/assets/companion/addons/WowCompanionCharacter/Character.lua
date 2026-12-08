@@ -1739,7 +1739,7 @@ WC.character = { version = CV, barsOnly = BARS_ONLY, emit = emit, collect = COLL
     -- ONE table for the file's state and helpers (the main chunk keeps few locals)
     local K = {
         P4_OPEN = 7, P4_CLOSE = 8,     -- Book b104's fourth-page codes for the door (open / close)
-        V = "co2",            -- bump on every change; co2 the actions (row "coll"); co1 THE COLLECTIONS ROOM, READ-ONLY (the user, 2026-12-08)
+        V = "co3",            -- bump on every change; co3 the random favorite PET (cell rp, the user's pick "Add random pet"); co2 the actions (row "coll"); co1 THE COLLECTIONS ROOM, READ-ONLY (the user, 2026-12-08)
         GUEST = "collections",
         HEAVY_EVERY = 4, IDLE_EVERY = 16,
         MAX_LOOKS = 120,      -- visuals per category at most (a weapon class may hold hundreds)
@@ -2176,12 +2176,13 @@ WC.character = { version = CV, barsOnly = BARS_ONLY, emit = emit, collect = COLL
     --   sum 0  A: the pick summoned, or dismissed when it is the one out (a mount / a pet)     plain, on the press
     --   fav 1  Y: the pick's favorite toggled (mount / pet / toy)                              plain
     --   rnd 2  X: the game's own random favorite mount (SummonByID 0)                          plain
+    --   rp 32  X on Pets (co3, the user's pick "Add random pet"): the game's own random favorite pet (SummonRandomPet false)  plain
     --   use 3  A on a toy: the game's own toy use, type "toy" armed with the PICKED toy        secure, on the release
     --   km 4 / kp 5 / kt 6: a pick starts (mount / pet / toy), then ONE hundreds cell (h0 + 0..4), ONE tens cell (t0 + 0..9) and ONE
     --   ones cell (o0 + 0..9) name the entry: index + 1 in the list as this file last sent it. The pick is echoed (`sel` {k, id, armed})
     --   so the app enables an action only when the echo names the entry under its cursor; a lost tap cancels the pick, never guesses.
-    K.ROW, K.SHARE, K.NCOLS = "coll", "cal", 32
-    K.COL = { sum = 0, fav = 1, rnd = 2, use = 3, km = 4, kp = 5, kt = 6, h0 = 7, t0 = 12, o0 = 22 }
+    K.ROW, K.SHARE, K.NCOLS = "coll", "cal", 33
+    K.COL = { sum = 0, fav = 1, rnd = 2, use = 3, km = 4, kp = 5, kt = 6, h0 = 7, t0 = 12, o0 = 22, rp = 32 }
     K.cells, K.sel, K.pk, K.armed = {}, nil, nil, nil
 
     function K.ack(op, id, ok, why, did)
@@ -2291,6 +2292,17 @@ WC.character = { version = CV, barsOnly = BARS_ONLY, emit = emit, collect = COLL
         return K.ack("rnd", 0, true, nil, "summon")
     end
 
+    -- co3: the game's own "summon random favorite pet" (its pet journal's button: SummonRandomPet with allPets false); refused in a
+    -- fight as Summon is, and while the journal is locked (the game's own refusal)
+    function K.randomPet()
+        if K.inCombat() then return K.ack("rp", 0, false, "combat") end
+        local okU, ul = CALL(C_PetJournal.IsJournalUnlocked)
+        if not (okU and P(ul) == true) then return K.ack("rp", 0, false, "locked") end
+        CALL(C_PetJournal.SummonRandomPet, false)
+        K.mark("ps")
+        return K.ack("rp", 0, true, nil, "summon")
+    end
+
     function K.favorite()
         local s = K.sel
         if not s then return K.ack("fav", nil, false, "nothing picked") end
@@ -2352,6 +2364,7 @@ WC.character = { version = CV, barsOnly = BARS_ONLY, emit = emit, collect = COLL
         if col == C.sum then return K.summon() end
         if col == C.fav then return K.favorite() end
         if col == C.rnd then return K.random() end
+        if col == C.rp then return K.randomPet() end
         if col == C.use then
             K.mark("t")
             return K.ack("use", K.armed, K.armed ~= nil, K.armed == nil and "not armed" or nil)

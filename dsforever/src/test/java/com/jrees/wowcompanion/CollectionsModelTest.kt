@@ -28,7 +28,7 @@ class CollectionsModelTest {
         "a":[{"c":1,"n":"Head","k":3,"l":[[502,8020],[500,8000]],"w":[502]}],
         "ctl":{"held":true,"want":true,"n":2},
         "door":{"p4":true,"open":7,"close":8,"pad":{"rows":{"padtab":40,"coll":46}}},
-        "keys":{"row":"coll","on":true,"cols":{"sum":0,"fav":1,"rnd":2,"use":3,"km":4,"kp":5,"kt":6,"h0":7,"t0":12,"o0":22}},
+        "keys":{"row":"coll","on":true,"cols":{"sum":0,"fav":1,"rnd":2,"use":3,"km":4,"kp":5,"kt":6,"h0":7,"t0":12,"o0":22,"rp":32}},
         "sel":{"k":"m","id":6},
         "str":{"MOUNTS":"Mounts","PETS":"Pets","TOY_BOX":"Toy Box","HEIRLOOMS":"Heirlooms","WARDROBE":"Appearances"}}}""")
 
@@ -213,5 +213,39 @@ class CollectionsModelTest {
         assertEquals("Hidden by the game's own mount filter: favorite it in the game's window", CollectionsModel.ackLine(ack("filtered")))
         assertNull(CollectionsModel.ackLine(CollectionsModel.parseAck(JSONObject("""{"type":"collack","op":"sum","ok":true,"id":6}"""))!!))
         assertEquals("6", CollectionsModel.parseAck(JSONObject("""{"type":"collack","op":"sum","ok":true,"id":6}"""))!!.id)
+    }
+
+    // ---------------------------------------------------------------- the user's picks: "Add random pet", "Add search"
+
+    @Test fun xOnPetsIsTheGamesRandomFavoritePet() {
+        val s = st()
+        val b = CollectionsModel.buttons(s, CollectionsModel.Tab.PETS, false, 0, fight = false)
+        assertEquals(listOf("sum", "fav", "rp", "win"), b.map { it.key })
+        assertEquals("rev_x", b[2].glyph)
+        assertTrue("no pick needed (the game picks): on with the row and a favorite pet", b[2].enabled)
+        assertEquals("coll" to 32, CollectionsModel.actCell(s, "rp"))
+        assertFalse("refused in a fight, as Summon", CollectionsModel.buttons(s, CollectionsModel.Tab.PETS, false, 0, fight = true)[2].enabled)
+        val noFav = CollectionsModel.merge(s, JSONObject("""{"type":"coll","c":{"p":[{"g":"BattlePet-0-2","n":"Cat","i":8,"lv":1}]}}"""))
+        assertFalse("no favorite pet: nothing to pick from", CollectionsModel.buttons(noFav, CollectionsModel.Tab.PETS, false, 0, false)[2].enabled)
+        val locked = CollectionsModel.merge(s, JSONObject("""{"type":"coll","c":{"ps":{"ul":false}}}"""))
+        assertFalse("the journal locked", CollectionsModel.buttons(locked, CollectionsModel.Tab.PETS, false, 0, false)[2].enabled)
+        assertEquals("The game's pet journal is locked", CollectionsModel.ackLine(CollectionsModel.parseAck(
+            JSONObject("""{"type":"collack","op":"rp","ok":false,"id":0,"why":"locked"}"""))!!))
+    }
+
+    @Test fun theSearchFiltersByNameAppSideOnly() {
+        val s = st()
+        assertEquals(listOf(6), CollectionsModel.mounts(s, false, "horse").map { it.id })
+        assertEquals(listOf(77, 6, 41), CollectionsModel.mounts(s, false, "  ").map { it.id })
+        assertEquals("a pet's species finds it too", listOf("BattlePet-0-1"), CollectionsModel.pets(s, false, "squirrel").map { it.guid })
+        assertEquals(listOf(44430), CollectionsModel.toys(s, false, "SEAL").map { it.id })
+        assertEquals(listOf(122350), CollectionsModel.heirlooms(s, "mantle").map { it.id })
+        assertEquals("with Favorites only too", 0, CollectionsModel.count(s, CollectionsModel.Tab.MOUNTS, true, "mist"))
+        assertEquals("1 found", CollectionsModel.note(s, CollectionsModel.Tab.MOUNTS, false, "horse"))
+        assertFalse("Appearances has no search box", CollectionsModel.hasSearch(CollectionsModel.Tab.LOOKS))
+        // the searched entry keeps its place in the add-on's own list (the pick names it there)
+        assertEquals("41" to 2, CollectionsModel.target(s, CollectionsModel.Tab.MOUNTS, false, 0, "mist"))
+        val b = CollectionsModel.buttons(s, CollectionsModel.Tab.MOUNTS, false, 0, false, "horse")
+        assertTrue("the echoed Brown Horse, found by the search: its actions go", b[0].enabled)
     }
 }
