@@ -37,33 +37,40 @@ class DungeonPlans(@Volatile var sourceOf: () -> Source?) {
     private var gen = 0
     private val main = Handler(Looper.getMainLooper())
     var onReady: (() -> Unit)? = null
+    /** the map whose plans are wanted now (null = none): the bake builds that dungeon first (IndoorSchedulerStep.atlasFocus) */
+    var onFocus: ((Int?) -> Unit)? = null
 
     /** the plans of [m] (a dungeon's map), loaded once; another map drops the old ones first */
     fun want(m: Int) {
-        if (m == map && (loading || sheets.isNotEmpty() || tried)) return
+        // nothing baked yet: asked again at most every [RETRY_MS] (the bake builds the shown dungeon first: its plan comes in)
+        if (m == map && (loading || sheets.isNotEmpty() || (tried && android.os.SystemClock.elapsedRealtime() - triedAt < RETRY_MS))) return
         release()
         map = m; loading = true; tried = false
+        onFocus?.invoke(m)
         val g = ++gen
         IO.execute {
             val out = runCatching { sourceOf()?.let { load(it, m) } }.getOrNull() ?: emptyList()
             main.post {
                 if (g != gen) { out.forEach { it.bmp?.recycle() }; return@post }
-                sheets = out; loading = false; tried = true
+                sheets = out; loading = false; tried = true; triedAt = android.os.SystemClock.elapsedRealtime()
                 onReady?.invoke()
             }
         }
     }
     private var tried = false
+    private var triedAt = 0L
 
     fun release() {
         gen++
         val old = sheets
+        if (map != 0) onFocus?.invoke(null)
         sheets = emptyList(); map = 0; loading = false; tried = false
         old.forEach { runCatching { it.bmp?.recycle() } }
     }
 
     companion object {
         const val MAX_PX = 768
+        const val RETRY_MS = 30_000L
         const val MAX_SHEETS = 12
         private val IO = Executors.newSingleThreadExecutor { r -> Thread(r, "dungeon-plans").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
 

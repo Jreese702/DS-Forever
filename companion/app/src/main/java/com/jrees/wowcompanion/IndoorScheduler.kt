@@ -21,7 +21,8 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
  *   one that fails otherwise is deferred for this run and retried by the next, and settled too once it failed on
  *   [IndoorDeferrals.MAX_TRIES] runs (the user's "Give up after 3 tries"; a run killed inside a building counts as a failed run);
  * - dungeons and raids last (the user's "Build last, leave out of count", 2026-11-23): a building placed only on a dungeon or raid map
- *   ([IndoorGenerator.instanceMaps]) is built after every other one and left out of the numbers: the run is FINISHED ([Phase.DONE],
+ *   ([IndoorGenerator.instanceMaps]) is built after every other one (but the dungeon the player is in, or the one the atlas shows
+ *   ([Signals.focusMap]), FIRST: the user's pick, 2026-12-07, "current dungeon first") and left out of the numbers: the run is FINISHED ([Phase.DONE],
  *   [Status.finishedFor]) once every other building is settled, and the dungeons go on building under that finished row;
  * - publish: batched (every publish rehashes the whole catalogue), but at once for the building the player is near;
  * - storage: [IndoorSchedulerCleanup] after the first and the last publication;
@@ -49,6 +50,8 @@ internal class IndoorScheduler(
     interface Signals {
         /** the player's latest position, or the last saved one; null = unknown (key order) */
         fun position(): IndoorBakeQueue.Position?
+        /** feat/dungeon-atlas: the dungeon map the Map room's atlas shows (its plan wanted now; built first), null = none */
+        fun focusMap(): Int? = null
         /** the game is fighting / loading / starting: wait */
         fun busy(): Boolean
         /** why [busy] holds it, shown as it is (#568: [PlayGate.indoorWait]'s reasons); null = not busy */
@@ -350,7 +353,9 @@ internal class IndoorScheduler(
                     // 1525: the game moved to another build meanwhile: this run's buildings are the old build's; its carry-over takes over
                     if (buildChanged()) { log("the game is now another build: this run stops"); throw IndoorGenerator.Stopped() }
                     val here = signals.position()
-                    val pick = queue.next(here) ?: break
+                    // feat/dungeon-atlas (2026-12-07): the dungeon the player stands in, or the one the atlas shows, first
+                    val focus = setOfNotNull(here?.continent?.takeIf { listed.instances?.contains(it) == true }, signals.focusMap())
+                    val pick = queue.next(here, focus) ?: break
                     // Settings' "building now": how far the nearest-first pick is from the player
                     emit(progress(IndoorProgress.nowText(if (here == null) null else kotlin.math.sqrt(queue.distance(pick, here)))))
                     val t0 = signals.now()
@@ -362,7 +367,7 @@ internal class IndoorScheduler(
                     // a kill from here to the end of the building leaves the marker: the next run counts it (IndoorDeferrals.killed)
                     if (!signals.stop()) { deferrals.attempting(pick, runId, t0); marked = deferrals to pick }
                     val done = try {
-                        runCatching { queue.runOne(here, publish = false) { w, dir -> generator.produce(w, dir, yieldPoint) } }
+                        runCatching { queue.runOne(here, publish = false, focus = focus) { w, dir -> generator.produce(w, dir, yieldPoint) } }
                     } finally { building = false; marked = null; deferrals.attempted() }
                     val failure = done.exceptionOrNull()
                     // 2026-11-24 (Build now in game): the player moved or a fight started: given up, nothing counted, built again when idle

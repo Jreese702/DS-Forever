@@ -63,7 +63,7 @@ class WorldMapRoomView(context: Context) : View(context) {
     val dungeonPlans = DungeonPlans {
         val build = runCatching { GameFiles.activeBuild(GameFiles.gameRoot(context))?.second }.getOrNull()
         if (build == null) null else DungeonPlans.of(IndoorAssets.snapshot(ArtHarvest.rootDir, build))
-    }.also { it.onReady = { if (isShown) invalidate() } }
+    }.also { it.onReady = { if (isShown) invalidate() }; it.onFocus = { m -> IndoorSchedulerStep.atlasFocus = m } }
     val dungeons = DungeonAtlasPane(dungeonPlans,
         legend = { c, ps, cx, cy -> drawLegend(c, ps.map { Prompt(it.first, it.second) }, cx, cy) }, glyph = { glyph(it) })
         .also { p -> p.onOpened = { if (isShown) EjProbe.onAtlasOpened()?.let { cells -> onPadCells?.invoke(cells) } } }
