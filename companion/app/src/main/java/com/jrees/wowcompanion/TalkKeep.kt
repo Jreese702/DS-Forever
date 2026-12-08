@@ -46,6 +46,8 @@ object TalkKeep {
         if (n != null && RealmFix.foldStore(all, n, "chat_talk")) runCatching { store?.write(all.toString()) }
         if (n == null) used = Used()                       // the k6 review (item 2): no realm yet = no character: Say, nothing saved
         load()
+        followed = null                                    // this character's kept chat follows the group as a start does
+        follow()
         changed()
     }
 
@@ -56,6 +58,36 @@ object TalkKeep {
         used = k
         save()
         changed()
+        return true
+    }
+
+    /**
+     * HOLD TO TALK FOLLOWS THE GROUP TOO (the user's pick, 2026-12-08: "Voice follows too", after "When joining a party the default chat
+     * should swap to party, instead of say"): the kept chat moves by [ChatGroupDefault]'s rules, as the Chat room's type does - joining
+     * = Party / Raid, a raid made = Raid, leaving / a disband = Say if it was Party / Raid, a whisper never; a chat picked by a send while
+     * grouped stays until the group changes. The first group learnt for a character (the app's start, a switch, a new login) counts as a
+     * change. [groupNow] = the group Chat.lua says now; [followed] = the one the kept chat last followed.
+     */
+    private var groupNow: ChatGroupDefault.Group? = null
+    private var followed: ChatGroupDefault.Group? = null
+
+    /** the group now (every chat document's `can`); the kept chat follows a change */
+    fun group(now: ChatGroupDefault.Group) {
+        groupNow = now
+        if (follow()) changed()
+    }
+
+    /** a new login (the game's bye, a client restart): its group is learnt afresh */
+    fun forgetGroup() { groupNow = null; followed = null }
+
+    private fun follow(): Boolean {
+        val g = groupNow ?: return false
+        if (g == followed) return false
+        val before = followed
+        followed = g
+        val t = ChatGroupDefault.next(before, g, used.type) ?: return false
+        used = Used(t)
+        save()
         return true
     }
 
@@ -101,5 +133,5 @@ object TalkKeep {
     }
 
     /** the tests' clean start */
-    fun reset() { store = null; all = JSONObject(); listeners.clear(); who = null; used = Used() }
+    fun reset() { store = null; all = JSONObject(); listeners.clear(); who = null; used = Used(); groupNow = null; followed = null }
 }

@@ -117,7 +117,10 @@ class HoldTalkShotsTest {
     @Test fun theHoldsSendGoesToTheLastUsedChatAndKeepsTheComposer() {
         live()
         val v = chat()
-        assertEquals("Say until a send went", "SAY", v.talkChannel().first)
+        assertEquals("grouped: Party (the chat follows the group)", "PARTY", v.talkChannel().first)
+        TalkKeep.went(TalkKeep.Used("SAY"))                             // a send on Say while grouped: a pick of its own, kept
+        idle()                                                          // (its redraw, posted, before the count below starts)
+        assertEquals("SAY", v.talkChannel().first)
         var changed = 0
         v.onTalkChannel = { changed++ }
         // the composer sends to Party: Party becomes the last used chat
@@ -398,6 +401,69 @@ class HoldTalkShotsTest {
         val n = t.now()!!
         val (_, prefix, colour) = v.talkChannel(n.key, n.whisper)
         return CastView.TalkPanel(t.tabs, t.sel, CastView.TalkFace(mode, colour, level), prefix, words, ask)
+    }
+
+    // ---------------------------------------------------------------- the kept chat follows the group (the user's pick, 2026-12-08:
+    // "Voice follows too", after "When joining a party the default chat should swap to party, instead of say")
+
+    private fun group(v: ChatView, party: Boolean, raid: Boolean = false) {
+        v.update(JSONObject().put("v", "chat43").put("s", 77L).put("n", 1).put("lines", JSONArray())
+            .put("can", JSONObject().put("party", party).put("guild", true).put("raid", raid).put("chans", JSONArray())))
+        idle()
+    }
+
+    @Test fun holdToTalkFollowsTheGroupAndAPickOfItsOwnStays() {
+        live()
+        TalkKeep.reset()
+        val v = ChatView(app) { }
+        v.tapper = { cells, _ -> taps.addAll(cells); true }
+        TalkKeep.character(WHO)
+        var changed = 0
+        v.onTalkChannel = { changed++ }
+        group(v, party = false)
+        assertEquals("solo: Say", "SAY", v.talkStart())
+        group(v, party = true)                                                  // the invite accepted
+        assertEquals("joined: Party", "PARTY", v.talkStart())
+        assertTrue("the microphone told (its colour)", changed > 0)
+        // the pop-up starts on it: Party's header and colour
+        val t = TalkTabs(); t.seed(v.talkTabs(), v.talkStart())
+        assertEquals("PARTY", t.now()!!.key)
+        assertEquals(Triple("PARTY", "Party: ", PARTY), v.talkChannel())
+        if (out != null) {
+            val (home, cast) = home()
+            cast.talk = CastView.TalkFace(CastView.TalkFace.Mode.LISTEN, PARTY, 0.7f)
+            cast.talkPanel = panel(v, t, CastView.TalkFace.Mode.LISTEN, "")
+            shot(home, "ptt_joined_party")
+        }
+        // a send on Guild while grouped (a pick of its own) stays while the group does
+        TalkKeep.went(TalkKeep.Used("GUILD"))
+        group(v, party = true); group(v, party = true)
+        assertEquals("GUILD", v.talkStart())
+        group(v, party = true, raid = true)                                     // the party made a raid: Raid
+        assertEquals("RAID", v.talkStart())
+        group(v, party = false)                                                 // the raid disbanded: Say
+        assertEquals("SAY", v.talkStart())
+        assertEquals("kept per character as Say", "SAY", TalkKeep.used.type)
+        // a whisper never moves
+        TalkKeep.went(TalkKeep.Used("WHISPER", "Mirelle"))
+        group(v, party = true)
+        assertEquals("WHISPER", TalkKeep.used.type)
+        group(v, party = false)
+        assertEquals("WHISPER", TalkKeep.used.type)
+    }
+
+    @Test fun aStartAlreadyGroupedStartsOnPartyAndANewLoginLearnsAfresh() {
+        live()
+        TalkKeep.reset()
+        val v = ChatView(app) { }
+        v.tapper = { cells, _ -> taps.addAll(cells); true }
+        group(v, party = true)                                                  // the group before the padmap names the character
+        TalkKeep.character(WHO)                                                 // its kept chat loads (Say): the group is followed again
+        assertEquals("PARTY", v.talkStart())
+        TalkKeep.went(TalkKeep.Used("GUILD"))
+        v.loggedOut()                                                           // the game's bye; the same character logs in grouped
+        group(v, party = true)
+        assertEquals("PARTY", v.talkStart())
     }
 
     @Test fun thePopUpHoldingOnPartyThenGuildTheWaitingWordsAndAWhisper() {
