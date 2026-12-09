@@ -34,7 +34,7 @@ final class PadOut {
         // TRIG_FREE, far below the game's trigger button) is never a ZL / ZR press
         o.triggerL = com.jrees.wowcompanion.HoldCast.trigOut(s.triggerL, trig, mk);
         o.triggerR = com.jrees.wowcompanion.HoldCast.trigOut(s.triggerR, trig, mk);
-        o.buttons = (short) ((s.buttons | (k & 0x0D)) & ~(m & 0x0D));
+        o.buttons = (short) ((s.buttons | (k & 0x0F)) & ~(m & 0x0F));      // A / B / X / Y (PadMap m232: B bound keeps its press too)
         // (after the buttons: they are made from s, whose L2 / R2 bits are the player's pull)
         if (trig) {
             o.setPressed(com.winlator.inputcontrols.ExternalController.IDX_BUTTON_L2, false);

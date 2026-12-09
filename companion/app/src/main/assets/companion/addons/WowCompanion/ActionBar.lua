@@ -2,6 +2,8 @@
 -- nbar1 (issue #195 "Adaptative layout for action bars port to main screen", the user 2026-11-12: a "Nintendo" choice next to On / Off /
 -- Dynamic for the top screen's action bar, DS Forever's Nintendo-layout bar REPLACING the stock one in the same spot, the live layer
 -- only, cooldown + charge sweeps by the duration-object route with a dim fallback): WC.nbar / WC.nbarSet, at "THE NINTENDO BAR" below.
+-- nbar50 B BOUND (PadMap m232; the user, 2026-12-09: "when something gets bound to it, back becomes the hold button"): the top bar's B
+-- shows its binding (In combat's on the live fight layer, Party mode's on the base layer) with "Hold B Back" under it (NB.bBack).
 -- nbar49 EACH BUTTON ITS OWN ALERT (PadMap m231; the user's pick 2026-12-09): a button wears its own place's look (its press's, or its hold
 -- spell's while that is ready and the press's is not), never another place's with the same spell.
 -- nbar48 THE SKILL ALERT (feat/ctl-skill-gear, PadMap m230; the user, 2026-12-09: "visually alerts the player when the skill is ready,
@@ -3017,7 +3019,7 @@ end
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar49", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar50", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -4091,6 +4093,17 @@ function NB.button(parent, p)
     return b
 end
 -- nbar11: the held buttons' pressed look (ring, glyph, the 2-unit drop) at once, between two redraws (the tick's poll)
+-- nbar50: B's cue under it while its binding shows (made once, on B's button only; hidden otherwise)
+NB.B_BACK = "Hold B Back"
+function NB.bBack(b, on)
+    if not on then if b.bk then b.bk:Hide() end return end
+    if not b.bk then
+        b.bk = b.top:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        b.bk:SetPoint("TOP", b, "BOTTOM", 0, -1)
+        b.bk:SetText(NB.B_BACK)
+    end
+    b.bk:Show()
+end
 function NB.pressLook(mask)
     local f = NB.f
     if not (f and f.btn) then return end
@@ -4779,6 +4792,8 @@ function NB.refresh()
         pcall(NB.castMark, b)
         NB.well(b, e.kind == "empty")                     -- nbar11: an empty slot wears its own art, its ring disabled
         NB.ring(b)
+        -- nbar50 B BOUND (PadMap m232): "Hold B Back" under B while its binding shows (the fight layer live, or Party mode's B)
+        if p == 7 then pcall(NB.bBack, b, set == 1 and ((pic ~= nil and pic.kind == "spell") or (pic == nil and fightSw and e.kind ~= "slot" and e.kind ~= "empty"))) end
         if pic then if b.hb then b.hb:Hide() end b.hold = nil else pcall(NB.holdShow, b, set, page) end     -- nbar18: its hold spell
         NB.shown[p] = { kind = e.kind, icon = e.icon, id = e.id, s = e.d and e.d.s or nil, route = route }
     end
@@ -6471,7 +6486,12 @@ function NB.partyPic(p, set, ctx)
         return { kind = "icon", icon = icon, rot = rot, alpha = moves and 1 or 0.28, noBadge = true, dir = dir, lit = moves }
     end
     local face = NB.PARTY_FACE[p]
-    if face == "b" then return { kind = "fixed" } end                       -- Back, on every layer
+    -- nbar50 (PadMap m232): B's own binding on the base layer (a tap casts it on the pick; its hold turns Party mode off), else Back
+    if face == "b" then
+        local b = type(ctx.cfg) == "table" and ctx.cfg.b or nil
+        if set == 1 and type(b) == "table" and b.id ~= nil then return { kind = "spell", id = num(b.id), icon = b.i, dim = not NB.partyLit(b, ctx.dead) } end
+        return { kind = "fixed" }                                           -- Back, on every layer
+    end
     if set == 4 then return { kind = "empty" } end                          -- both triggers: nothing
     local cfg = ctx.cfg
     if cfg == nil then

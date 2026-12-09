@@ -55,8 +55,9 @@ object SkillAlert {
     /** the alert's rows on a skill's page, in the controller's order (PadTabCtl PT_ALERT) */
     val ROWS = listOf(ROW_ON, ROW_STYLE, ROW_COLOUR, ROW_INTENSITY, ROW_SPEED, ROW_TRIGGER)
     /** ActionBar's NB.AL_COL, the same order: gold, red, green, blue, purple, white */
-    val COLOURS = intArrayOf(Color.rgb(255, 209, 64), Color.rgb(255, 64, 51), Color.rgb(77, 230, 89), Color.rgb(77, 166, 255),
-        Color.rgb(191, 102, 255), Color.rgb(255, 255, 255))
+    /** literal ARGB (never Color.rgb at class init: PadMapModel.parse loads this class in the plain JVM tests, where Color is a stub) */
+    val COLOURS = intArrayOf(0xFFFFD140.toInt(), 0xFFFF4033.toInt(), 0xFF4DE659.toInt(), 0xFF4DA6FF.toInt(),
+        0xFFBF66FF.toInt(), 0xFFFFFFFF.toInt())
     val COLOUR_WORDS = listOf("Gold", "Red", "Green", "Blue", "Purple", "White")
     val STYLE_WORDS = listOf("Glow", "Pulse", "Flash", "Outline")
     val INTENSITY_WORDS = listOf("Low", "Medium", "High")
@@ -139,8 +140,8 @@ object SkillAlert {
         return k * ALPHA[(lk.i - 1).coerceIn(0, 2)]
     }
 
-    private val pGlow = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val pLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val pGlow by lazy { Paint(Paint.ANTI_ALIAS_FLAG) }                 // lazy: no Paint at class init (the plain JVM tests)
+    private val pLine by lazy { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE } }
 
     /** the look drawn round a button of half-size [half] at ([cx], [cy]) ([circle] the face's round button): a soft halo of the colour
      *  (glow / pulse / flash) or a ring of it (outline). Redraw again in 33 ms while shown */

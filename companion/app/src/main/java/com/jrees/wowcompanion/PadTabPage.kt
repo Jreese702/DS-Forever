@@ -1922,7 +1922,9 @@ class PadTabPage(
      *  gearRows, the same rule */
     private fun gearsOf(m: PadMapModel.Map, sl: PadMapModel.Slot?): List<Int> {
         if (!holdHere(m) || !holdOn(m) || talkKind() != TALK_NONE || carryNow() != null || toolAt(shown(), pos) != null || chooserList() != null) return emptyList()
-        if (sl == null || sl.pos == 7 || sl.stick != null) return emptyList()
+        // m232 B BOUND: the bare B on the In combat tab has the one gear (its page: the locked Hold: Back, then the alert)
+        if (sl != null && sl.pos == 7) return if (view == "combat" && shown() == 1 && sl.kind == PadMapModel.Kind.FIXED) listOf(1) else emptyList()
+        if (sl == null || sl.stick != null) return emptyList()
         val hold = PadMapModel.holdable(sl) && sl.holdOf(view == "combat") != null
         return if (hold) listOf(1, 2) else if (view == "combat") listOf(1) else emptyList()
     }
@@ -1971,7 +1973,7 @@ class PadTabPage(
         return if (want in g) want else 0
     }
     private fun sheetRowsOf(m: PadMapModel.Map, sl: PadMapModel.Slot?, sheet: Int): List<String> =
-        sheetRows(sheet, gearsOf(m, sl).size > 1, view == "combat")
+        sheetRows(sheet, gearsOf(m, sl).size > 1, view == "combat", b = sl?.pos == 7)
     /** the page's rows' rects (a header's room above the alert's first row) */
     private fun sheetRowRects(rows: List<String>, w: Float): List<RectF> {
         val x0 = SPLIT + 40f; val x1 = w - 56f
@@ -2026,7 +2028,7 @@ class PadTabPage(
             host.postInvalidateDelayed(33L)
         }
         UiKit.spell(c, icon, x0 + 8f, iy, 64f, UiKit.Spell.KNOWN, rank = SpellRanks.of(ref?.spellId))
-        val kindWord = Tr.t(if (!alt) "Press" else if (md?.dt == true) "Double tap" else "Hold")
+        val kindWord = Tr.t(if (sl?.pos == 7) "Tap" else if (!alt) "Press" else if (md?.dt == true) "Double tap" else "Hold")
         c.drawText(kindWord, x0 + 90f, iy + 24f, pd)
         gear(c, RectF(x0 + 90f + pd.measureText(kindWord) + 12f, iy + 2f, x0 + 90f + pd.measureText(kindWord) + 40f, iy + 30f), false)
         val ps = UiKit.inkPaint(30f)
@@ -2058,6 +2060,10 @@ class PadTabPage(
                         pGear.style = Paint.Style.FILL
                     }
                 }
+            } else if (row == ROW_BHOLD) {
+                // m232: B's hold is Back - locked (never changed), greyed, the lock on its chip
+                UiKit.button(c, chip, sheetValue(row, md, null, sl), UiKit.Button.DISABLED, textSize = SHEET_TEXT)
+                UiKit.tex("talent_lock")?.let { c.drawBitmap(it, null, RectF(chip.right - 22f, chip.top + 6f, chip.right - 6f, chip.bottom - 6f), PBMP) }
             } else {
                 val off = m.combat || (row == ROW_SECOND && modeNoDouble(md))
                 val dim = lk == null && row in SkillAlert.ROWS && row != SkillAlert.ROW_ON
@@ -2087,6 +2093,7 @@ class PadTabPage(
     }
     private fun sheetLabel(row: String, md: ButtonModes.Mode?): String = when (row) {
         ROW_MAIN -> "Casts"
+        ROW_BHOLD -> "Hold"
         ROW_SECOND -> "Second action"
         ROW_TIME -> if (md?.dt == true) "Double tap window" else "Hold time"
         SkillAlert.ROW_ON -> "Alert"
@@ -2100,6 +2107,7 @@ class PadTabPage(
         val v = lk ?: SkillAlert.Look()
         return when (row) {
             ROW_MAIN -> if (ButtonModes.onPress(md, modeJump(sl, view == "combat"))) "On press" else "On release"
+            ROW_BHOLD -> "Back"
             ROW_SECOND -> if (md?.dt == true) "Double tap" else "Hold"
             ROW_TIME -> ButtonModes.timeWord(md, CastSettings.holdTime.ticks)
             SkillAlert.ROW_ON -> if (lk != null) "On" else "Off"
@@ -2158,6 +2166,7 @@ class PadTabPage(
             if (m.combat) { say(COMBAT); return true }
             when (rows[i]) {
                 ROW_MAIN -> modeTap(DOWN_MODE_MAIN, m)
+                ROW_BHOLD -> say(B_HOLD_LOCKED)
                 ROW_SECOND -> modeTap(DOWN_MODE_SECOND, m)
                 ROW_TIME -> modeTap(DOWN_MODE_TIME, m)
                 else -> alertTap(sl, alt, rows[i], null)
@@ -3316,14 +3325,18 @@ class PadTabPage(
         const val SHEET_COMBAT_TAB = "Skill alerts are on the In combat tab"
         const val SHEET_B = "Press B to go back"
         const val ROW_MAIN = "main"
+        /** m232: B's page's first row - its hold is Back, locked (PadTabCtl p72's "bhold") */
+        const val ROW_BHOLD = "bhold"
+        const val B_HOLD_LOCKED = "B's hold is always Back"
         const val ROW_SECOND = "second"
         const val ROW_TIME = "time"
 
         /** p71 THE SKILL'S PAGE's rows (PadTabCtl's sheetRows, the same order): the Press page ([sheet] 1) its main's On press / On
          *  release, the Hold page (2) the second action and the time - both only with a hold [hold] on the tab; on the In combat tab
          *  ([fight]) then the skill alert's six ([SkillAlert.ROWS]; the Hold page's only with a hold) */
-        fun sheetRows(sheet: Int, hold: Boolean, fight: Boolean): List<String> {
+        fun sheetRows(sheet: Int, hold: Boolean, fight: Boolean, b: Boolean = false): List<String> {
             val out = ArrayList<String>()
+            if (b) { if (sheet == 1 && fight) { out += ROW_BHOLD; out += SkillAlert.ROWS }; return out }     // m232: B's own page
             if (sheet == 1) { if (hold) out += ROW_MAIN } else if (hold) { out += ROW_SECOND; out += ROW_TIME }
             if (fight && (sheet == 1 || hold)) out += SkillAlert.ROWS
             return out

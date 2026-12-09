@@ -85,6 +85,8 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     // =================================================================== model
 
     private class Btn {
+        /** m232 B BOUND: this is B's binding (its hold is Back): "Hold B Back" under it */
+        var holdBack = false
         var p = 0                  // 1..8: D-pad left/up/right/down, face left/top/right/bottom
         var s = 0                  // storage slot (0 = reserved / scripted)
         var k = ""                 // spell | item | macro | flyout | pet | fixed | "" (empty)
@@ -381,7 +383,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
             PartyStrip.Kind.SPELL, PartyStrip.Kind.SMART -> {
                 val s = pic.spell!!
                 val b = partyBtns.getOrPut("s$src:${s.i}:${pic.lit}") {
-                    Btn().apply { p = src + 1; k = "spell"; id = s.id; icon = s.i; e = true; classify(this); unable = !pic.lit }
+                    Btn().apply { p = src + 1; k = "spell"; id = s.id; icon = s.i; e = true; classify(this); unable = !pic.lit; holdBack = src == 6 }
                 }
                 if (b.icon > 0 && b.shader == null) resolve(b, true)
                 b
@@ -1266,12 +1268,12 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
 
     /** the fight spell drawn over base-layer face slot [src] (0-based), or null to draw the game's own button */
     private fun fightOverride(li: Int, src: Int): Btn? {
-        if (!fightFaceOn || li != N || src < 4 || src == 6) return null
+        if (!fightFaceOn || li != N || src < 4) return null                  // m232: B (src 6) too, while its binding is live
         val icon = fightFace?.get(src + 1) ?: return null
         if (icon <= 0) return null
         val cached = fightBtns[src]
         if (cached != null && cached.icon == icon) { if (cached.shader == null) resolve(cached, true); cached.rk = fightRanks?.get(src + 1) ?: 0; return cached }
-        val b = Btn().apply { p = src + 1; k = "spell"; this.icon = icon; e = true }
+        val b = Btn().apply { p = src + 1; k = "spell"; this.icon = icon; e = true; holdBack = src == 6 }
         classify(b)
         resolve(b, true)
         b.rk = fightRanks?.get(src + 1) ?: 0
@@ -2950,6 +2952,13 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     private var alertSet = 0
     private var pos0 = 0
     private fun drawSlot(c: Canvas, pos: Int, cx: Float, cyIn: Float, circle: Boolean, b: Btn?,
+                         st: St?, memKey: Int, now: Long, pressed: Boolean, flash: Float,
+                         keyText: String?, fightCd: Float = -1f): Long {
+        val next = drawSlot0(c, pos, cx, cyIn, circle, b, st, memKey, now, pressed, flash, keyText, fightCd)
+        if (b?.holdBack == true && !drawCollapsed && keyText == null) drawHoldBack(c, cx, cyIn)       // m232: "Hold B Back" under B's binding
+        return next
+    }
+    private fun drawSlot0(c: Canvas, pos: Int, cx: Float, cyIn: Float, circle: Boolean, b: Btn?,
                          st: St?, memKey: Int, now: Long, pressed: Boolean, flash: Float,
                          keyText: String?, fightCd: Float = -1f): Long {
         var next = Long.MAX_VALUE
@@ -5067,6 +5076,23 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         }
     }
 
+    /** m232 B BOUND: under B's binding the cue that its hold is Back ("Hold B Back", where B's red Back showed) */
+    private fun drawHoldBack(c: Canvas, cx: Float, cy: Float) {
+        val word = Tr.t(HOLD_B_BACK)
+        pText.textSize = 7f * k
+        pText.color = Theme.text
+        val tw = pText.measureText(word)
+        // on a dark plate over the button's lower rim (inside the band: Home's band ends right under B's button)
+        val y = cy + (SLOT_R_HOLD_B - 5f) * k
+        val hh = 5.5f * k
+        rect.set(cx - tw / 2f - 3f * k, y - hh, cx + tw / 2f + 3f * k, y + hh)
+        pFill.style = Paint.Style.FILL
+        pFill.shader = null
+        pFill.color = 0xD8000000.toInt()
+        c.drawRoundRect(rect, hh, hh, pFill)
+        c.drawText(word, cx - tw / 2f, y - (pText.ascent() + pText.descent()) / 2f, pText)
+    }
+
     /** the controller reader is down: a small crossed-out pad, top right */
     private fun drawPadOff(c: Canvas) {
         c.save()
@@ -5186,6 +5212,9 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         private const val FR = 4; private const val HO = 5; private const val SC = 6
         private const val LAYERS = 7
         private const val STATE_LAYERS = 4
+        /** m232: B's cue under its binding, and how far below the slot's middle it sits (dp before k) */
+        const val HOLD_B_BACK = "Hold B Back"
+        private const val SLOT_R_HOLD_B = 21f
         private val LAYER_KEYS = arrayOf("n", "lt", "rt", "lr", "fr", "ho", "sc")
 
         // ActionBarStyles.lua, expanded bar: D-pad squares 40u (L, U, R, D), face circles 38u (L, T, R, B)

@@ -23,6 +23,7 @@ object PartyModel {
      * 2026-11-11 - all four D-pad directions move the pick). Null = a locked place.
      */
     fun slotAt(set: Int, pos: Int): String? {
+        if (pos == 7) return if (set == 1) "b" else null                  // m232: the bare B takes a binding (its hold: Party mode off)
         val f = when (pos) { 8 -> "a"; 5 -> "x"; 6 -> "y"; else -> return null }
         return when (set) { 1 -> if (f == "y") "yc" else f; 2 -> "zl$f"; 3 -> "zr$f"; else -> null }
     }
@@ -105,8 +106,10 @@ object PartyModel {
     data class Cfg(
         val v: String, val slots: Map<String, Spell?>, val yc: Spell?, val touch: Spell?, val spells: List<Spell>, val sy: SmartY,
         val pad: Pad,
+        /** PadMap m232: B's binding in Party mode (a tap casts it on the pick; its hold turns Party mode off) */
+        val b: Spell? = null,
     ) {
-        fun slot(s: String): Spell? = slots[s]
+        fun slot(s: String): Spell? = if (s == "b") b else slots[s]
     }
 
     data class Box(
@@ -175,7 +178,7 @@ object PartyModel {
             po?.int("resend"), po?.int("pbsel"), ops?.int("remove"), ops?.int("up"), ops?.int("down"), ops?.int("add"), po?.int("mdone"),
             pt?.str("row"), pt?.int("tab"), pt?.int("slot0"), pt?.int("none"), po?.int("mhold"), po?.int("pmenu"))
         Cfg(msg.optString("v", ""), slots, spell(c.optJSONObject("yc")), spell(c.optJSONObject("touch")), spells(c.optJSONArray("spells")),
-            sy, pad)
+            sy, pad, spell(c.optJSONObject("b")))
     }.getOrNull()
 
     fun parseBox(msg: JSONObject): Box? = runCatching {

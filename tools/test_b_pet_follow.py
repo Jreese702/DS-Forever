@@ -142,7 +142,7 @@ check("I want a pet class specific option where pressing B in the out of combat 
 check("the pet follow on b does not work out of combat, I wonder if we made this as an actual out of combat function" in SRC["padmap"],
       "m171: PadMap's header note quotes the user (2026-11-17)")
 check('SecureCmdOptionParse("[nocombat,@pet' not in SRC["padmap"]
-      and SRC["padmap"].count('SecureCmdOptionParse("[@pet,exists,nodead] 1") == "1"') == 2
+      and SRC["padmap"].count('SecureCmdOptionParse("[@pet,exists,nodead] 1") == "1"') == 3
       and SRC["padmap"].count('petf = "/petfollow\\n"') == 2,
       "m171: the snippet's check is OUR layout rule (rest) and a live pet, never the game's [nocombat]; the game's own /petfollow")
 check(SRC["padmap"].count('SecureCmdOptionParse("[@pettarget,exists,nodead] 1") == "1" then petf') == 2,

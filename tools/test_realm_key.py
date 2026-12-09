@@ -203,7 +203,7 @@ check('WC.KERNEL = "k12"' in TEXT["safety"] and "-- k11 (the k10 review, round 1
       "0. Safety k12 (k6-k11's notes kept): WC.charKey, the sticky realm, the note quotes the user")
 check('local BV = "b108"' in SRC["book"] and "b74 THE STICKY REALM'S QUESTION" in SRC["book"] and "P3[9] = function()" in SRC["book"],
       "0. Book b74: the third page's 9 / 10-19 (the sticky realm's question)")
-check('local PV = "m231"' in TEXT["padmap"] and "m180 THE STICKY REALM" in TEXT["padmap"] and "m181 (Safety k11" in TEXT["padmap"] and "m182 (Safety k12" in TEXT["padmap"] and 'local CBV = "cb23"' in AB and 'local SV = "s20"' in TEXT["spells"]
+check('local PV = "m232"' in TEXT["padmap"] and "m180 THE STICKY REALM" in TEXT["padmap"] and "m181 (Safety k11" in TEXT["padmap"] and "m182 (Safety k12" in TEXT["padmap"] and 'local CBV = "cb23"' in AB and 'local SV = "s20"' in TEXT["spells"]
       and 'local RV = "r35"' in TEXT["radial"] and 'local SRV = "q10"' in TEXT["radial"] and 'local PV = "p30"' in TEXT["prof"] and 'p26 NO PARTIAL CHARACTER KEY' in TEXT["prof"]
       and 'local PADV = "pad28"' in TEXT["tappad"] and 'WC.prd = { V = "prd26"' in TEXT["trail"] and 'local HV = "hub96"' in TEXT["hub"]
       and 'v = "pq2"' in TEXT["map"], "0. the tags: PadMap m182, ActionBar cb16, Spells s18, Radial r28 / q8, Professions p28 (its p26 note kept), TapPad pad27, Trail prd23, Hub hub75, Map pq2")

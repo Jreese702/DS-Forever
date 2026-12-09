@@ -112,9 +112,9 @@ LTA = 20                                    # LT + A's slot on page 1 (set 2, po
 
 # ---------------------------------------------------------------- (0) the tags
 pm, bk, ptc = SRC['padmap'], SRC['book'], SRC['padtabctl']
-check('local PV = "m231"' in pm and 'm226 BUTTON MODES' in pm and 'm225 JUMP ON THE PRESS' in pm, '0. PadMap m226 (m225 kept)')
+check('local PV = "m232"' in pm and 'm226 BUTTON MODES' in pm and 'm225 JUMP ON THE PRESS' in pm, '0. PadMap m226 (m225 kept)')
 check('local BV = "b108"' in bk and 'b101 BUTTON MODES' in bk and 'P2.P4[37] = function() P2.p4m = GetTime() end' in bk, '0. Book b101: code 37')
-check('local CV = "p71"' in ptc and 'holdMode = function(col)' in ptc and 'local function pressModes(key)' in ptc, '0. PadTabCtl p68: holdMode, the chips by the D-pad')
+check('local CV = "p72"' in ptc and 'holdMode = function(col)' in ptc and 'local function pressModes(key)' in ptc, '0. PadTabCtl p68: holdMode, the chips by the D-pad')
 
 # ---------------------------------------------------------------- (1) the store
 L = world()
@@ -404,7 +404,7 @@ r = pk(C, PM + '.placeRing(6, 1)')
 check(r[1] is False and abs((r[2] or 0) - a(C, PM + '.holdSecs()')) < 1e-9, '12. a place with nothing of its own: Settings\' point', dict(r))
 ab = open(os.path.join(HERE, '..', 'companion', 'app', 'src', 'main', 'assets', 'companion', 'addons', 'WowCompanion', 'ActionBar.lua'),
           encoding='utf-8').read()
-check('V = "nbar49"' in ab and 'pm.placeRing' in ab and 'b.hdDbl' in ab, '12. ActionBar nbar47 reads it at the press (b.hdDbl: no ring)')
+check('V = "nbar50"' in ab and 'pm.placeRing' in ab and 'b.hdDbl' in ab, '12. ActionBar nbar47 reads it at the press (b.hdDbl: no ring)')
 
 # ---------------------------------------------------------------- (13) THE SKILL ALERT (PadMap m230, Book b108, PadTabCtl p71; the user,
 # 2026-12-09: "visually alerts the player when the skill is ready, and usable (or if its used for buffs then it should flash if they
@@ -506,7 +506,7 @@ check(alof(AL, LTA)['m']['st'] == st0, '13. in a fight: the setting is refused',
 AL.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); advance(1)')
 check(a(AL, 'WowCompanion.padMap.alertSpells()[403] ~= nil') is True, '13. alertSpells: the top bar\'s list by spell id')
 ab2 = open(os.path.join(HERE, '..', 'companion', 'app', 'src', 'main', 'assets', 'companion', 'addons', 'WowCompanion', 'ActionBar.lua'), encoding='utf-8').read()
-check('V = "nbar49"' in ab2 and 'function NB.alertTick(fight)' in ab2 and 'pm.alertPlaces' in ab2 and 'isActive' in ab2,
+check('V = "nbar50"' in ab2 and 'function NB.alertTick(fight)' in ab2 and 'pm.alertPlaces' in ab2 and 'isActive' in ab2,
       '13. ActionBar nbar48 draws it on the top bar (usable + isActive, the missing buff)')
 # m231 EACH BUTTON ITS OWN: the same spell on two places, each its own look (the salert's `pl`, the top bar's alertPlaces)
 AL.execute('ACTIONINFO[32] = { "spell", 403 }; advance(0.3)')         # LT + RT... set 3 (ZR) + A: slot 32 on page 1
@@ -522,7 +522,7 @@ check(p28 is not None and p38 is not None and p28['id'] == 403 and p38['id'] == 
 d = docs(AL, n0, 'salert')[-1]
 pl = {(x['s'], x['p']): x for x in d.get('pl', [])}
 check((2, 8) in pl and (3, 8) in pl and pl[(3, 8)]['m']['c'] == 5 and pl[(2, 8)]['ida'] == 324, '13. "salert" pl: the places of the page, each its own', d.get('pl'))
-check('local PV = "m231"' in pm and 'local BV = "b108"' in bk and 'local CV = "p71"' in ptc, '13. the tags m230 / b108 / p71')
+check('local PV = "m232"' in pm and 'local BV = "b108"' in bk and 'local CV = "p72"' in ptc, '13. the tags m230 / b108 / p71')
 
 # ---------------------------------------------------------------- (9) no trace
 for W, nm in ((L, 'the store'), (M, 'out of combat'), (F, 'in a fight'), (C, 'the controller'), (AL, 'the skill alert')):

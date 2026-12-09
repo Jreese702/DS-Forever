@@ -571,13 +571,14 @@ object PadMapModel {
     fun combatable(slot: Slot?): Boolean = slot != null && (slot.kind == Kind.SPELL || slot.kind == Kind.NONE || slot.kind == Kind.COMBAT)
 
     /** A base X / Y / A (the game's Interact / Inspect / Jump): the combat view gives it a spell for fights. B (7) stays the game's Back. */
-    fun isFace(slot: Slot?): Boolean = slot != null && slot.kind == Kind.FIXED && slot.pos in FACES
+    /** m232: the bare B too - on the In combat tab it takes a binding as X / Y / A do (its hold is Back, locked) */
+    fun isFace(slot: Slot?): Boolean = slot != null && slot.kind == Kind.FIXED && (slot.pos in FACES || slot.pos == 7)
     val FACES = setOf(5, 6, 8)
     /** m75: every base position a fight spell is drawn on (the D-pad's In-combat spells and X / Y / A): their cooldowns come in `facecd` */
     val FIGHT_POS = setOf(1, 2, 3, 4, 5, 6, 8)
 
     /** A face button has a fight spell but the game had no key on it when the addon set it up: it will not cast (the room says so). */
-    fun faceUnbound(map: Map, slot: Slot?): Boolean = isFace(slot) && slot!!.fight != null && !map.facePending && map.faceKeys[slot.pos] == null
+    fun faceUnbound(map: Map, slot: Slot?): Boolean = isFace(slot) && slot!!.pos != 7 && slot.fight != null && !map.facePending && map.faceKeys[slot.pos] == null   // m232: B is the router's
 
     /** The spells already on a button, which the combat view leaves out of its list (as the addon's rows do). */
     fun onButton(slot: Slot?): Set<Int> = buildSet {

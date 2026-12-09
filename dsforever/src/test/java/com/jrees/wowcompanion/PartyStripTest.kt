@@ -30,6 +30,18 @@ class PartyStripTest {
         assertEquals(Kind.BACK, PartyStrip.face("b", Layer.ZL, cfg, dead, 2, true).kind)
     }
 
+    @Test fun bBoundInPartyMode() {
+        // PadMap m232: B's Party mode binding on the base layer is its spell (its hold turns Party mode off); with a trigger, Back
+        val sp = cfg.slots.values.firstNotNullOf { it }
+        val withB = cfg.copy(b = sp)
+        assertEquals(Kind.SPELL, PartyStrip.face("b", Layer.BASE, withB, party, 2, false).kind)
+        assertEquals(sp.id, PartyStrip.face("b", Layer.BASE, withB, party, 2, false).spell!!.id)
+        assertEquals(Kind.BACK, PartyStrip.face("b", Layer.ZL, withB, party, 2, false).kind)
+        assertEquals(Kind.BACK, PartyStrip.face("b", Layer.BASE, cfg, party, 2, false).kind)
+        assertEquals("b", com.jrees.wowcompanion.PartyModel.slotAt(1, 7)); assertEquals(null, com.jrees.wowcompanion.PartyModel.slotAt(2, 7))
+        assertEquals(sp, withB.slot("b"))
+    }
+
     @Test fun theChordLayerSwap() {
         assertEquals(331, PartyStrip.face("a", Layer.BASE, cfg, party, 1, false).spell!!.id)
         assertEquals(526, PartyStrip.face("a", Layer.ZL, cfg, party, 1, false).spell!!.id)

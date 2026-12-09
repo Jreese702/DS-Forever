@@ -1,5 +1,8 @@
 {
 "plain": {
+"Hold B Back": "Maintenir B : Retour",
+"B's hold is always Back": "Maintenir B est toujours Retour",
+"Choose B's spell with the controller: hold B is Back": "Choisissez le sort de B à la manette : maintenir B est Retour",
 "Skill alert": "Alerte de technique",
 "In fights, on this skill's buttons": "En combat, sur les boutons de cette technique",
 "Skill alerts are on the In combat tab": "Les alertes sont dans l'onglet En combat",
