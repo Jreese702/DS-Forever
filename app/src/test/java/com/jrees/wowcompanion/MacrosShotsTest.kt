@@ -117,6 +117,10 @@ class MacrosShotsTest {
         // Done, a name two macros share ("Name used twice")
         for (n in listOf("build_unsaved", "edit_unsaved", "edit_unsaved_combat", "grid_unsaved", "edit_saved", "edit_twin"))
             if (File(out, "docs/$n.json").isFile) roomShot(n)
+        // Spells s21 THE TOOLTIP SPELL (the user: "in the macro menu I am not able to set which spell to set the tooltip as."): Tooltip in
+        // + Line's Action list, its spell picker opening at once, the line with no spell (Auto) and with one, the editor with it written first
+        for (n in listOf("build_cmd_tip", "build_tip_pick", "build_tip_auto", "build_tip", "edit_tip"))
+            if (File(out, "docs/$n.json").isFile) roomShot(n)
         // (Spells s10 review) a bind of a name two macros share, refused ("Name taken"); the row made but not placed ("No pad row")
         for (n in listOf("taken", "norow")) if (File(out, "docs/$n.json").isFile) roomShot(n)
         // (Spells s13; the user, 2026-11-16: "also things like my pet attack are missing from the spells options.") the pick list with a

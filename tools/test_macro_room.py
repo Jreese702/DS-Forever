@@ -339,7 +339,7 @@ comp = lupa.LuaRuntime().eval('function(s, n) local f, e = loadstring(s, n); ret
 for k in ("spells", "book", "padmap"):
     e = comp(SRC[k], k)
     check(e is None, "a. Lua 5.1 compiles %s" % os.path.basename(F[k]), e or '')
-check('local SV = "s20"' in SRC["spells"] and 'local BV = "b107"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172,
+check('local SV = "s22"' in SRC["spells"] and 'local BV = "b107"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172,
       "a. the versions: Spells s14, Book b65, PadMap m166")
 check('s14 THE MACRO BUILDER v2 (the user, 2026-11-16: the Macros room\'s recipes "make no sense"' in SRC["spells"],
       "a. Spells s14's header note quotes the user")
@@ -650,8 +650,9 @@ b0 = bdoc(L)
 check(mdoc(L).get('mode') == 'build' and b0.get('ln') is None and b0.get('at') == 1 and (b0.get('pop') or {}).get('k') == 'cmd'
       and b0.get('h') == 'pick', "g. + Line: the builder on a new line, its Action list open; no spell yet = 'pick'", b0)
 cmds = [r.get('k') for r in (b0.get('pop') or {}).get('rows') or []]
-check(cmds[:3] == ['cast', 'use', 'seq'] and 'chat' == cmds[-1] and not any(k.startswith('pet') for k in cmds) and 'cancelform' not in cmds,
-      "g. the Action list: Cast, Use, Sequence first, Chat line last; a Shaman (no pet, no forms) has no pet order, no Leave form", cmds)
+check(cmds[:4] == ['cast', 'use', 'tip', 'seq'] and 'chat' == cmds[-1] and not any(k.startswith('pet') for k in cmds) and 'cancelform' not in cmds,
+      "g. the Action list: Cast, Use, Tooltip (s21: the macro has none yet), Sequence first, Chat line last; a Shaman (no pet, no forms) has no "
+      "pet order, no Leave form", cmds)
 pick_row(L, lambda r: r.get('k') == 'cast')
 pp = popd(L)
 check(pp.get('k') == 'arg' and pp.get('tab') == 'sp' and pp.get('base') == 6 and [r.get('n') for r in pp.get('rows')] ==
@@ -1498,6 +1499,83 @@ sel(L)
 check(mlog(L) == ['edit 1 nil #showtooltip Lightning Shield\n/cast Lightning Bolt'], "t. '#showtooltip Lightning Shield': ONE write", mlog(L))
 check(clean(L) == {}, "t. clean (the tooltip line)", clean(L))
 
+# ================================================================ t2. (Spells s21) THE TOOLTIP SPELL (the user: "in the macro menu I am not
+# able to set which spell to set the tooltip as."): "Tooltip" is an Action while the macro has no tooltip line; its spell picker opens at once;
+# Done writes it FIRST (the game reads #showtooltip only on the first line); B leaves it Auto (a bare "#showtooltip"); once a macro has one, the
+# Action list of its OTHER lines no longer offers it; the line itself keeps it (its spell changed, ONE write)
+check('s21 THE TOOLTIP SPELL' in SRC["spells"] and "not able to set which spell to set the tooltip as" in SRC["spells"],
+      "t2. Spells s21's note quotes the user")
+L = opened([("Alpha", "/cast Lightning Bolt\n/say hi")], CHAR)
+press(L, "PAD1")
+tap(L, 21); tap(L, "a")                                                     # + Line: a new line, its Action list open
+cmds = [r.get('k') for r in (popd(L).get('rows') or [])]
+check('tip' in cmds, "t2. + Line on a macro with no tooltip line: Tooltip is an Action", cmds)
+pick_row(L, lambda r: r.get('k') == 'tip')
+pp = popd(L)
+check(bdoc(L).get('c') == 'tip' and pp.get('k') == 'arg' and pp.get('tab') == 'sp' and not bdoc(L).get('h'),
+      "t2. Tooltip picked: the spell picker opens at once (its spell may be left out: no fault)", (bdoc(L).get('c'), pp.get('k'), bdoc(L).get('h')))
+pick_row(L, lambda r: r.get('n') == 'Healing Wave')
+L.execute('MLOG = {}')
+sel(L)
+check(mlog(L) == ['edit 1 nil #showtooltip Healing Wave\n/cast Lightning Bolt\n/say hi'],
+      "t2. Done: '#showtooltip Healing Wave' written as the FIRST line (added at the end, moved to the top), ONE write", mlog(L))
+check(mdoc(L).get('ef') == 'l1' or (mdoc(L).get('mode') == 'edit'), "t2. back in the editor", mdoc(L).get('ef'))
+# a macro that has one: its other lines' Action list no longer offers Tooltip; the tooltip line itself does
+press(L, "PADDDOWN"); press(L, "PAD1")                                    # from line 1 (the glow) to line 2 (/cast Lightning Bolt)
+b = bdoc(L)
+check(b.get('ln') == 2 and b.get('c') == 'cast', "t2. the /cast line opens", (b.get('ln'), b.get('c')))
+chip(L, 'cmd')
+cmds = [r.get('k') for r in (popd(L).get('rows') or [])]
+check('tip' not in cmds, "t2. a macro with a tooltip line: its other lines are not offered Tooltip (one per macro)", cmds)
+check(clean(L) == {}, "t2. clean (the tooltip spell)", clean(L))
+
+# B on the picker leaves it Auto: a bare "#showtooltip", still first
+L = opened([("Alpha", "/cast Lightning Bolt")], CHAR)
+press(L, "PAD1")
+tap(L, 21); tap(L, "a")
+pick_row(L, lambda r: r.get('k') == 'tip')
+press(L, "PAD2")                                                            # B closes the picker: no spell = Auto
+check(bdoc(L).get('c') == 'tip' and not (popd(L).get('k') == 'arg'), "t2. B on the spell picker: the Tooltip line stays, no spell (Auto)",
+      (bdoc(L).get('c'), popd(L).get('k')))
+L.execute('MLOG = {}')
+sel(L)
+check(mlog(L) == ['edit 1 nil #showtooltip\n/cast Lightning Bolt'], "t2. Done: a bare '#showtooltip' first (the game picks the spell)", mlog(L))
+
+# an old tooltip line lower down: opening it and Done moves it to the top (the game reads it only there)
+L = opened([("Alpha", "/cast Lightning Bolt\n#showtooltip")], CHAR)
+press(L, "PAD1"); press(L, "PADDDOWN"); press(L, "PADDDOWN"); press(L, "PAD1")
+check(bdoc(L).get('c') == 'tip' and bdoc(L).get('ln') == 2, "t2. the lower tooltip line opens in the builder", (bdoc(L).get('c'), bdoc(L).get('ln')))
+chip(L, 'arg'); pick_row(L, lambda r: r.get('n') == 'Lightning Shield')
+L.execute('MLOG = {}')
+sel(L)
+check(mlog(L) == ['edit 1 nil #showtooltip Lightning Shield\n/cast Lightning Bolt'], "t2. its spell picked: written FIRST, the old line gone", mlog(L))
+check(clean(L) == {}, "t2. clean (moved to the top)", clean(L))
+
+# ================================================================ t3. (Spells s22) THE TOOLTIP LINE HAS NO MOVE (the game reads it on line 1 only): on
+# it Y opens More (the document's `ym`), and another line's Move stops at line 2 (nothing goes above it)
+check('s22 THE TOOLTIP LINE STAYS FIRST' in SRC["spells"], "t3. Spells s22's note")
+L = opened([("Alpha", "#showtooltip Healing Wave\n/wave\n/dance")], CHAR)
+press(L, "PAD1"); press(L, "PADDDOWN")
+d = mdoc(L)
+check(d.get('ef') == 'l1' and d.get('ym') is True, "t3. the glow on the tooltip line: Y is More there, not Move", (d.get('ef'), d.get('ym')))
+press(L, "PAD4")
+d = mdoc(L)
+check(d.get('mode') != 'move' and not d.get('mv') and popd(L).get('k') == 'more', "t3. Y on the tooltip line: More opens, no Move",
+      (d.get('mode'), d.get('mv'), popd(L).get('k')))
+press(L, "PAD2")
+press(L, "PADDDOWN")
+d = mdoc(L)
+check(d.get('ef') == 'l2' and not d.get('ym'), "t3. the next line: Y is its Move again", (d.get('ef'), d.get('ym')))
+press(L, "PAD4"); press(L, "PADDUP")
+d = mdoc(L)
+check(d.get('mode') == 'move' and d.get('mv') == {'from': 2, 'at': 2}, "t3. Up from line 2: stops under the tooltip line", d.get('mv'))
+tap(L, 1)
+check(mdoc(L).get('mv') == {'from': 2, 'at': 2}, "t3. a finger on line 1: not a place to drop", mdoc(L).get('mv'))
+L.execute('MLOG = {}')
+press(L, "PAD2")
+check(mlog(L) == [] and L.eval('mbody("Alpha")') == '#showtooltip Healing Wave\n/wave\n/dance', "t3. nothing written")
+check(clean(L) == {}, "t3. clean", clean(L))
+
 # ================================================================ u. (s14) commands registered on this client only, and by class
 def cmd_list(L):
     press(L, "PAD1"); tap(L, 21); tap(L, "a")
@@ -2206,6 +2284,15 @@ function iconize() for _, t in ipairs({ GENM, CHARM }) do for _, m in ipairs(t) 
     for _ in range(3):
         press(LT, "PADDRIGHT")
     press(LT, "PAD1"); dump(LT, "edit_twin")
+    # (s21) THE TOOLTIP SPELL: + Line's Action list with Tooltip, its spell picker, the builder with a spell and with none (Auto), the editor after
+    LQ = opened([("Bolt", "/cast [mod:shift] Healing Wave; Lightning Bolt\n/startattack")], [], macros='BOOK = { 403, 331, 324, 8042 }')
+    LQ.execute(ICONS); LQ.execute('iconize()')
+    press(LQ, "PAD1"); tap(LQ, 21); tap(LQ, "a")
+    dump(LQ, "build_cmd_tip")
+    pick_row(LQ, lambda r: r.get('k') == 'tip'); dump(LQ, "build_tip_pick")
+    press(LQ, "PAD2"); dump(LQ, "build_tip_auto")
+    chip(LQ, 'arg'); pick_row(LQ, lambda r: r.get('n') == 'Lightning Bolt'); dump(LQ, "build_tip")
+    sel(LQ); dump(LQ, "edit_tip")
     print("dumped to", DUMP)
 
 print("\n%s (%d pass, %d fail)" % ("ALL PASS" if fails == 0 else "FAILURES", passes, fails))
