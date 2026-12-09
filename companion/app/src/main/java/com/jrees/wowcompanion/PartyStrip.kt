@@ -57,7 +57,8 @@ object PartyStrip {
      */
     fun face(face: String, layer: Layer, cfg: PartyModel.Cfg?, party: PartyModel.Party?, box: Int, fight: Boolean): Pic {
         val m = boxed(party, box)
-        if (face == "b") return Pic(Kind.BACK, null, true)
+        // PadMap m232: B bound in Party mode (the base layer): its spell (its hold turns Party mode off), else the red Back
+        if (face == "b") return if (layer == Layer.BASE && cfg?.b != null) spellPic(cfg.b, m) else Pic(Kind.BACK, null, true)
         if (layer == Layer.BOTH) return Pic(Kind.EMPTY, null, false)          // both triggers: nothing
         if (cfg == null) return if (face == "y" && layer == Layer.BASE) Pic(Kind.INSPECT, null, true) else Pic(Kind.EMPTY, null, false)
         if (face == "y" && layer == Layer.BASE) {

@@ -5563,6 +5563,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "itemcd" -> if (ItemCd.onDoc(msg, current) && current) {
                 radialView.invalidate(); radialView.underRedraw?.invoke(); bagsView.cooldowns(); homeView.invalidate()
             }
+            // m230 THE SKILL ALERT (feat/ctl-skill-gear): the In-combat alerts by spell id, the buffs missing at the fight's start, the fight
+            "salert" -> if (current && SkillAlert.onDoc(msg)) { castView.invalidate(); homeView.invalidate() }
             // m71: the spells out of mana now (Spells' PadMap): the app's spell pictures wear the game's blue
             "nomana" -> if (current && NoMana.onDoc(msg)) {
                 spellbookView.invalidate(); radialView.invalidate(); castView.invalidate(); homeView.wheelRedraw(); settingsView.invalidate()

@@ -52,8 +52,8 @@ def part_a():
     print("\n-- A the channel (Book b93 / PadMap m215)")
     pm_src = src("WowCompanionSpells", "PadMap.lua")
     bk_src = src("WowCompanionSpells", "Book.lua")
-    chk("A0. PadMap m215, Book b93 and their notes", 'local PV = "m229"' in pm_src and "m215 THE WINGS' FADE" in pm_src
-        and 'local BV = "b107"' in bk_src and "b93 THE WINGS' FADE" in bk_src)
+    chk("A0. PadMap m215, Book b93 and their notes", 'local PV = "m232"' in pm_src and "m215 THE WINGS' FADE" in pm_src
+        and 'local BV = "b108"' in bk_src and "b93 THE WINGS' FADE" in bk_src)
     W = tep.tct.boot()
     pm = 'WowCompanion.padMap'
     chk("A1. the API is there (menuFade / menuUp)", W.eval('type(%s.menuFade) == "function" and type(%s.menuUp) == "function"' % (pm, pm)) is True)
@@ -114,7 +114,7 @@ def part_a():
 def part_b():
     print("\n-- B the Wings (ActionBar nbar40)")
     ab = src("WowCompanion", "ActionBar.lua")
-    chk("B0. ActionBar nbar40 and its note", 'local NB = { V = "nbar47"' in ab and "nbar40 THE WINGS' FADE" in ab)
+    chk("B0. ActionBar nbar40 and its note", 'local NB = { V = "nbar50"' in ab and "nbar40 THE WINGS' FADE" in ab)
     L, G, tick = twr.scene(True)
     L.execute('MU = false; WowCompanion.padMap.menuUp = function() return MU end')
     tick(int(0.5 / twr.DT))

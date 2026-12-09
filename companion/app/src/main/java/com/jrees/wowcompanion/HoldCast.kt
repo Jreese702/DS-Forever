@@ -99,7 +99,7 @@ object HoldCast {
             val p = w.trim().split(':')
             if (p.size != 2) continue
             val pos = p[1].toIntOrNull() ?: continue
-            if (pos == 7) continue                                          // never B
+            if (pos == 7 && p[0] != "bare") continue                        // m232: the bare B only (bound: its hold is Back)
             keyOf(p[0], pos)?.let { out += it }
         }
         return out
@@ -185,7 +185,7 @@ object HoldCast {
          *  pass: the fire point is the launcher's own - F plus the session's bump after a SHORT fire ([HoldRelease.bump], frozen at the
          *  press as its fireAt), so the ring is full exactly when the hold casts */
         fun press(pos: Int, layer: Int, now: Long) {
-            if (pos !in 1..8 || pos == 7) return
+            if (pos !in 1..8) return                                        // m232: B too (its ring only while the map lists it)
             firedAt[pos] = -1L
             pendAt[pos] = -1L
             game[pos] = false
@@ -237,7 +237,7 @@ object HoldCast {
         /** round 1533: the launcher let the press at [pos] go for the game at its fire point (the takeover is HoldCast's): its release
          *  starts nothing, the add-on's word for it starts nothing, the ring hands over */
         fun fired(pos: Int, now: Long) {
-            if (pos !in 1..8 || pos == 7) return
+            if (pos !in 1..8) return
             firedAt[pos] = now
             lastFire = pos to now
             if (pendAt[pos] >= 0L) { t0[pos] = -1L; lay[pos] = -1; pendAt[pos] = -1L }      // let go before: the takeover has it now

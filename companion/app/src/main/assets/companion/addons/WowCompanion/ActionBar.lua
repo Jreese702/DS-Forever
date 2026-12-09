@@ -2,6 +2,17 @@
 -- nbar1 (issue #195 "Adaptative layout for action bars port to main screen", the user 2026-11-12: a "Nintendo" choice next to On / Off /
 -- Dynamic for the top screen's action bar, DS Forever's Nintendo-layout bar REPLACING the stock one in the same spot, the live layer
 -- only, cooldown + charge sweeps by the duration-object route with a dim fallback): WC.nbar / WC.nbarSet, at "THE NINTENDO BAR" below.
+-- nbar50 B BOUND (PadMap m232; the user, 2026-12-09: "when something gets bound to it, back becomes the hold button"): the top bar's B
+-- shows its binding (In combat's on the live fight layer, Party mode's on the base layer) with "Hold B Back" under it (NB.bBack).
+-- nbar49 EACH BUTTON ITS OWN ALERT (PadMap m231; the user's pick 2026-12-09): a button wears its own place's look (its press's, or its hold
+-- spell's while that is ready and the press's is not), never another place's with the same spell.
+-- nbar48 THE SKILL ALERT (feat/ctl-skill-gear, PadMap m230; the user, 2026-12-09: "visually alerts the player when the skill is ready,
+-- and usable (or if its used for buffs then it should flash if they enter combat and its missing"): in a fight, a button whose spell
+-- has an alert (WC.padMap.alertSpells, this character's) wears its look - glow / pulse / flash / outline, the colour, intensity and
+-- speed set in the Controller room - while the spell is usable (IsUsableAction / C_Spell.IsSpellUsable, plain) and off its cooldown
+-- (the cooldown's isActive, NeverSecret; the GCD does not count), or for a buff's check while PadMap says the buff was missing at
+-- the fight's start (the last read before it: a fight's auras are secret). Our own texture on our own frame (NB.alertTick); nothing
+-- of the game's is read off the screen or written.
 -- nbar47 THE RING FOLLOWS EACH BUTTON (feat/button-modes, PadMap m226; the coordinator, 2026-12-07: "The top-screen hold ring
 -- follows each button's own hold time and hides for double-tap buttons"): at a press the hold ring takes the place's own ring point
 -- (WC.padMap.placeRing: its own hold looks, else the clock's as before) and draws nothing for a double tap's place (b.hdDbl); nothing
@@ -3008,7 +3019,7 @@ end
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar47", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar50", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -3189,6 +3200,111 @@ function NB.holdBadge(b)
     hb:Hide()
     b.hb = hb
     return hb
+end
+-- nbar48 THE SKILL ALERT's look: the colours (the app's AlertLook.COLOURS, the same order), the intensity's alpha, the speed's period
+NB.AL_COL = { { 1, 0.82, 0.25 }, { 1, 0.25, 0.2 }, { 0.3, 0.9, 0.35 }, { 0.3, 0.65, 1 }, { 0.75, 0.4, 1 }, { 1, 1, 1 } }
+NB.AL_A = { 0.45, 0.7, 1 }
+NB.AL_T = { 1.4, 0.9, 0.5 }
+-- the alert's two textures, made once: the glow (the game's proc-glow-ish soft square / disc, our own colour) and the outline ring
+function NB.alertArt(b)
+    if b.alg then return b.alg end
+    local g = b.top:CreateTexture(nil, "OVERLAY", nil, 3)
+    g:SetPoint("CENTER", b, "CENTER", 0, 0)
+    g:SetSize(b.sz + 22, b.sz + 22)
+    if not NB.atlasOn(g, "gamepad-actionbar-focus-bg-" .. (b.circle and "circ" or "square")) then
+        pcall(g.SetTexture, g, "Interface\\Buttons\\UI-ActionButton-Border")
+    end
+    pcall(g.SetBlendMode, g, "ADD")
+    g:Hide()
+    local o = b.top:CreateTexture(nil, "OVERLAY", nil, 4)
+    o:SetPoint("CENTER", b, "CENTER", 0, 0)
+    o:SetSize(b.sz + 6, b.sz + 6)
+    if not NB.atlasOn(o, NB.ringAtlas(b.circle, "normal")) then pcall(o.SetColorTexture, o, 1, 1, 1, 0.5) end
+    pcall(o.SetDesaturated, o, true)
+    o:Hide()
+    b.alg, b.alo = g, o
+    return g
+end
+-- the spell [id] is ready now: usable (st.u, plain) and its cooldown not running (isActive, NeverSecret; the GCD alone does not count)
+function NB.alertReady(id, st)
+    if type(st) == "table" and st.u == 0 then return false end
+    if type(st) == "table" and st.cd == 1 then return false end
+    local cs = api("C_Spell", "GetSpellCooldown")
+    if cs then
+        local ok, c = pcall(cs, id)
+        if ok and type(c) == "table" and WC.isPlain(c) then
+            local act = tfield(c, "isActive")
+            local g = tfield(c, "isOnGCD")
+            if act == true and g ~= true then return false end
+        end
+    end
+    if type(st) ~= "table" or st.u == nil then
+        local r = PCALL(api("C_Spell", "IsSpellUsable") or _G.IsUsableSpell, id)
+        if r[1] and SV(r[2]) == false then return false end
+    end
+    return true
+end
+-- per poll: each shown button's alert (in a fight only), its look animated by the clock
+function NB.alertTick(fight)
+    local f = NB.f
+    if not (f and f.btn) then return end
+    local pm = rawget(WC, "padMap")
+    local now = SN(GetTime) or 0
+    -- the list by spell id, read again at most once a second (PadMap walks the places' spells for it)
+    -- nbar49 EACH BUTTON ITS OWN (PadMap m231): the looks by place on the page shown (set * 10 + pos), read again at most once a second
+    -- or when the page changes
+    if fight and type(pm) == "table" and type(pm.alertPlaces) == "function"
+        and (NB.alList == nil or now - (NB.alAt or 0) >= 1 or NB.alPage ~= NB.page) then
+        local ok, l = pcall(pm.alertPlaces, NB.page)
+        NB.alList, NB.alAt, NB.alPage = (ok and type(l) == "table") and l or {}, now, NB.page
+    end
+    if not fight then NB.alList = nil end
+    local list = NB.alList
+    local function miss(id) return id ~= nil and type(pm) == "table" and type(pm.alertMissing) == "function" and pm.alertMissing(id) == true end
+    for p = 1, 8 do
+        local b = f.btn[p]
+        local pl = (type(list) == "table" and b and not NB.party) and list[(NB.set or 1) * 10 + p] or nil
+        local id = b and b.csid
+        local v, on = nil, false
+        if pl and b.kind ~= "empty" then
+            -- the side the button shows now (its press, or its hold spell's face), else the buff checks, else the hold's own ready
+            local sides = { { pl.m, pl.id }, { pl.a, pl.ida } }
+            for _, sd in ipairs(sides) do
+                local lk, sid = sd[1], sd[2]
+                if not on and lk and sid and sid == id then
+                    v = lk
+                    if lk.b == 1 then on = miss(sid) else on = NB.alertReady(sid, b.tapSt) end
+                end
+            end
+            for _, sd in ipairs(sides) do
+                local lk, sid = sd[1], sd[2]
+                if not on and lk and lk.b == 1 and miss(sid) then v, on = lk, true end
+            end
+            if not on and pl.a and pl.a.b ~= 1 and pl.ida and pl.ida ~= id and NB.alertReady(pl.ida, nil) then v, on = pl.a, true end
+        end
+        if on then
+            NB.alertArt(b)
+            local col = NB.AL_COL[v.c] or NB.AL_COL[1]
+            local a = NB.AL_A[v.i] or 0.7
+            local per = NB.AL_T[v.sp] or 0.9
+            local ph = (now % per) / per
+            local k = 1
+            if v.st == 2 or v.b == 1 then k = 0.35 + 0.65 * (0.5 + 0.5 * math.cos(ph * 2 * math.pi))
+            elseif v.st == 3 then k = ph < 0.5 and 1 or 0.08 end
+            if v.b == 1 and v.st ~= 4 then k = ph < 0.5 and 1 or 0.08 end     -- a missing buff always flashes
+            local tx, other = b.alg, b.alo
+            if v.st == 4 then tx, other = b.alo, b.alg end
+            pcall(tx.SetVertexColor, tx, col[1], col[2], col[3])
+            pcall(tx.SetAlpha, tx, a * k)
+            if not tx:IsShown() then tx:Show() end
+            if other:IsShown() then other:Hide() end
+            b.alOn = true
+        elseif b and b.alOn then
+            if b.alg then b.alg:Hide() end
+            if b.alo then b.alo:Hide() end
+            b.alOn = nil
+        end
+    end
 end
 -- nbar37 THE CASTING OUTLINE (the user: "on the not hold to cast buttons they don't glow at all when casting either and I want them
 -- to"): the button whose spell is the cast shown now (noteCast's castNow: by its spell id, else by its icon) wears the takeover's gold
@@ -3977,6 +4093,17 @@ function NB.button(parent, p)
     return b
 end
 -- nbar11: the held buttons' pressed look (ring, glyph, the 2-unit drop) at once, between two redraws (the tick's poll)
+-- nbar50: B's cue under it while its binding shows (made once, on B's button only; hidden otherwise)
+NB.B_BACK = "Hold B Back"
+function NB.bBack(b, on)
+    if not on then if b.bk then b.bk:Hide() end return end
+    if not b.bk then
+        b.bk = b.top:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        b.bk:SetPoint("TOP", b, "BOTTOM", 0, -1)
+        b.bk:SetText(NB.B_BACK)
+    end
+    b.bk:Show()
+end
 function NB.pressLook(mask)
     local f = NB.f
     if not (f and f.btn) then return end
@@ -4665,6 +4792,8 @@ function NB.refresh()
         pcall(NB.castMark, b)
         NB.well(b, e.kind == "empty")                     -- nbar11: an empty slot wears its own art, its ring disabled
         NB.ring(b)
+        -- nbar50 B BOUND (PadMap m232): "Hold B Back" under B while its binding shows (the fight layer live, or Party mode's B)
+        if p == 7 then pcall(NB.bBack, b, set == 1 and ((pic ~= nil and pic.kind == "spell") or (pic == nil and fightSw and e.kind ~= "slot" and e.kind ~= "empty"))) end
         if pic then if b.hb then b.hb:Hide() end b.hold = nil else pcall(NB.holdShow, b, set, page) end     -- nbar18: its hold spell
         NB.shown[p] = { kind = e.kind, icon = e.icon, id = e.id, s = e.d and e.d.s or nil, route = route }
     end
@@ -4697,6 +4826,7 @@ function NB.tick(el)
     end
     if NB.acc < NB.POLL_S then return end
     NB.acc = 0
+    pcall(NB.alertTick, S(UnitAffectingCombat, "player") == true or S(InCombatLockdown) == true)   -- nbar48
     if NB.cdnOn then pcall(NB.cdnTick) end                              -- nbar42: the cooldown numbers (setting on only)
     local bu = barsUsable()
     if bu ~= NB.bu then                                 -- nbar2: a window taking / giving back the pad collapses the stock bar
@@ -6356,7 +6486,12 @@ function NB.partyPic(p, set, ctx)
         return { kind = "icon", icon = icon, rot = rot, alpha = moves and 1 or 0.28, noBadge = true, dir = dir, lit = moves }
     end
     local face = NB.PARTY_FACE[p]
-    if face == "b" then return { kind = "fixed" } end                       -- Back, on every layer
+    -- nbar50 (PadMap m232): B's own binding on the base layer (a tap casts it on the pick; its hold turns Party mode off), else Back
+    if face == "b" then
+        local b = type(ctx.cfg) == "table" and ctx.cfg.b or nil
+        if set == 1 and type(b) == "table" and b.id ~= nil then return { kind = "spell", id = num(b.id), icon = b.i, dim = not NB.partyLit(b, ctx.dead) } end
+        return { kind = "fixed" }                                           -- Back, on every layer
+    end
     if set == 4 then return { kind = "empty" } end                          -- both triggers: nothing
     local cfg = ctx.cfg
     if cfg == nil then

@@ -425,6 +425,15 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                     ringPath.reset(); ringPath.addRoundRect(r, 4f, 4f, Path.Direction.CW)
                     UiKit.ringEdge(c, ringPath, UiKit.RING_W, lit = down, alpha = alpha)
                 }
+                // m230 THE SKILL ALERT (feat/ctl-skill-gear): in a fight, the slot's spell with an In-combat alert wears its look while
+                // usable and off its own cooldown (not the GCD), or a buff's check while missing (SkillAlert)
+                if (s?.filled == true && s.kind != CastStripModel.Kind.ITEM) {
+                    val cooling = cds[i]?.let { cd -> !cd.gcd && CastStripModel.sweepLeft(cd, cdAt, now) > 0f } == true
+                    SkillAlert.now(s.stateId ?: 0, slotShade != HoldCast.Shade.UNUSABLE, cooling)?.let { lk ->
+                        SkillAlert.draw(c, r.centerX(), r.centerY(), minOf(r.width(), r.height()) / 2f, round, lk, now)
+                        sweeping = true
+                    }
+                }
                 // cb18 THE CAST FEEDBACK: fix/cast-glow's gold outline (being cast; an instant's moment), the red "refused" flash
                 val look = feedback.look(i, now)
                 if (!look.idle && s?.filled == true) { castLook(c, r, iconBox, look, now); sweeping = true }

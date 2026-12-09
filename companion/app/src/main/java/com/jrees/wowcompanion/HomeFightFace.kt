@@ -22,6 +22,7 @@ object HomeFightFace {
         val out = HashMap<Int, Int>()
         // PadMap m165: a macro's by the spell it casts now (Ref.stateId: `ms`), as the game's own macro button
         for (pos in PadMapModel.FACES) PadMapModel.slot(map, BASE_SET, pos)?.fight?.stateId?.takeIf { it > 0 }?.let { out[pos] = it }
+        bRef(map)?.stateId?.takeIf { it > 0 }?.let { out[B_POS] = it }          // m232: B's binding
         if (fight) for (pos in 1..4) PadMapModel.slot(map, BASE_SET, pos)?.takeIf { it.kind == PadMapModel.Kind.COMBAT && it.ov }
             ?.combat?.stateId?.takeIf { it > 0 }?.let { out[pos] = it }
         // review of m165: a form's own entry is what that button DRAWS ([icons] / [dpadIcons]), so one with no spell (a command, an item,
@@ -79,8 +80,17 @@ object HomeFightFace {
                 r != null && pos !in map.faceKeys && formFaceCarried(map) -> r.icon
                 else -> null
             }?.takeIf { it != 0 }?.let { pos to it }
-        }.toMap()
+        }.toMap() + (bRef(map)?.icon?.takeIf { it != 0 }?.let { mapOf(B_POS to it) } ?: emptyMap())
     }
+
+    /** PadMap m232 B BOUND (the user, 2026-12-09: "I want to add an option to bind B in combat and Party mode, and when something gets
+     *  bound to it, back becomes the hold button, and it cannot be changed"): the bare B's game position */
+    const val B_POS = 7
+
+    /** m232: the bare B's In combat binding while the router keeps B for it - a fight on the router's switch (nothing given back),
+     *  Combat controls on, nothing aside; its tap casts it and its hold is Back. Null = B is today's B */
+    fun bRef(map: PadMapModel.Map): PadMapModel.Ref? =
+        if (map.fight && map.combat && map.faceCc != false && map.dpad?.aside == null) PadMapModel.slot(map, BASE_SET, B_POS)?.fight else null
 
     /** issue 636: the router holds the faces it carried at the fight's start and casts a form's own text on them - in the game's fight
      *  (the carry is the fight start's: the attack's own start before it switches only the caster's chosen faces), on the router's switch

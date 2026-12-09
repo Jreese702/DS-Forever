@@ -70,7 +70,10 @@ class HoldRelease {
         fun markOf(ctl: Int): Int = 6 + ctl
 
         const val A = 0; const val X = 1; const val Y = 2; const val UP = 3; const val RIGHT = 4; const val DOWN = 5; const val LEFT = 6
-        const val CTLS = 7
+        /** PadMap m232 B BOUND: B is a control too (its fire code 13) - the add-on keeps its press only while it is bound (a fight's
+         *  layer, Party mode), the holdmap's bare:7; every other B press is never kept ([mayKeep]) */
+        const val B = 7
+        const val CTLS = 8
 
         const val IDLE = 0; const val HELD = 1; const val CONFIRMED = 2; const val FORCED = 3; const val GAVE_UP = 4
         /** a CONFIRMED press whose up Android cancelled ([cancelUp]): down for the game to its fire point ([keptMask]), physically up */
@@ -103,22 +106,22 @@ class HoldRelease {
             return ((n - 1) * TICK_MS - f - JITTER_MS).coerceAtLeast(0L)
         }
 
-        /** the game's key -> the control, -1 for none (PAD2 = B: never) */
+        /** the game's key -> the control, -1 for none (m232: PAD2 = B, kept only while bound) */
         fun ctlOfKey(key: String?): Int = when (key) {
-            "PAD1" -> A; "PAD3" -> X; "PAD4" -> Y
+            "PAD1" -> A; "PAD2" -> B; "PAD3" -> X; "PAD4" -> Y
             "PADDUP" -> UP; "PADDRIGHT" -> RIGHT; "PADDDOWN" -> DOWN; "PADDLEFT" -> LEFT
             else -> -1
         }
         /** the router's position (1 left, 2 up, 3 right, 4 down, 5 X, 6 Y, 8 A; 7 = B: never) -> the control, -1 for none */
-        fun ctlOfPos(pos: Int): Int = when (pos) { 1 -> LEFT; 2 -> UP; 3 -> RIGHT; 4 -> DOWN; 5 -> X; 6 -> Y; 8 -> A; else -> -1 }
+        fun ctlOfPos(pos: Int): Int = when (pos) { 1 -> LEFT; 2 -> UP; 3 -> RIGHT; 4 -> DOWN; 5 -> X; 6 -> Y; 7 -> B; 8 -> A; else -> -1 }
         /** the control -> the router's position, 0 for none */
-        fun posOfCtl(ctl: Int): Int = when (ctl) { LEFT -> 1; UP -> 2; RIGHT -> 3; DOWN -> 4; X -> 5; Y -> 6; A -> 8; else -> 0 }
+        fun posOfCtl(ctl: Int): Int = when (ctl) { LEFT -> 1; UP -> 2; RIGHT -> 3; DOWN -> 4; X -> 5; Y -> 6; B -> 7; A -> 8; else -> 0 }
         /** the control's mask bit */
         fun bitOf(ctl: Int): Int = when (ctl) {
-            A -> 1; X -> 1 shl 2; Y -> 1 shl 3; UP -> 1 shl 4; RIGHT -> 1 shl 5; DOWN -> 1 shl 6; LEFT -> 1 shl 7; else -> 0
+            A -> 1; B -> 1 shl 1; X -> 1 shl 2; Y -> 1 shl 3; UP -> 1 shl 4; RIGHT -> 1 shl 5; DOWN -> 1 shl 6; LEFT -> 1 shl 7; else -> 0
         }
-        /** the mask's buttons part (A / X / Y only) */
-        const val BUTTON_BITS = 0x0D
+        /** the mask's buttons part (A / B / X / Y; m232: B's bit 1) */
+        const val BUTTON_BITS = 0x0F
 
         /** GamepadState.buttons as the game gets it under [mask]: A / X / Y up where forced, down where [kept], every other bit as it is
          *  (WinHandler.holdOut writes the same) */
@@ -128,7 +131,7 @@ class HoldRelease {
             (v || (kept and (1 shl (4 + i))) != 0) && (mask and (1 shl (4 + i))) == 0
         /** a control's physical state in an input: [buttons] GamepadState's, [dpad] up / right / down / left */
         fun isDown(ctl: Int, buttons: Int, dpad: BooleanArray): Boolean = when (ctl) {
-            A -> buttons and 1 != 0; X -> buttons and (1 shl 2) != 0; Y -> buttons and (1 shl 3) != 0
+            A -> buttons and 1 != 0; B -> buttons and (1 shl 1) != 0; X -> buttons and (1 shl 2) != 0; Y -> buttons and (1 shl 3) != 0
             UP -> dpad[0]; RIGHT -> dpad[1]; DOWN -> dpad[2]; LEFT -> dpad[3]; else -> false
         }
     }
@@ -331,7 +334,8 @@ class HoldRelease {
      *  that press is now CONFIRMED (the caller schedules [nextAt]) */
     @Synchronized fun keep(key: String?, pos: Int, lay: Int, need: Int?, now: Long, mk: Boolean = false,
                            dt: Boolean = false, dw: Int? = null, own: Boolean = false): Boolean {
-        if (key == "PAD2" || pos == 7) return false                      // never B
+        // m232 B BOUND: B is kept only bare (its binding's tap, its hold Back), never a double tap; any other B: never
+        if ((key == "PAD2" || pos == 7) && (lay != 0 || dt)) return false
         val ctl = ctlOfKey(key).takeIf { it >= 0 } ?: (if (key.isNullOrEmpty()) ctlOfPos(pos) else -1)
         if (ctl < 0) return false
         // feat/button-modes: the router's word decides what the press is (its settings may be newer than our map)

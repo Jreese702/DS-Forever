@@ -1512,7 +1512,7 @@ check(picks(W9) == {"player": None, "party1": None, "party2": None}, "Smart Y of
 check(W9.eval('#SPY') == 0 and W9.eval('#VIOL') == 0, "no spied call, no lockdown breach")
 
 # ================================================================ THE PARTY TAB (PadTabCtl p33 + Book b47's padtab 26-37)
-check('local CV = "p70"' in SRC["padtabctl"] and 'local BV = "b107"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172,
+check('local CV = "p72"' in SRC["padtabctl"] and 'local BV = "b108"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172,
       "the versions: PadMap m160, PadTabCtl p54, Book b61 (b49 stance-bind #179, b50 toolbar D-pad #18/#20, b51 / m143 / m144 rank up, m160 / p54 / b61 Smart Range gone)")
 W8 = world(pre='BOOK = { 403, 331, 8004, 324, 131, 546 }')
 W8.execute('''
@@ -1600,7 +1600,9 @@ check(ctlDoc(W8)['ppos'] == 3 and ctlDoc(W8)['note'] == 'locked' and ctlDoc(W8)[
 W8.execute('pp("PADDUP"); pp("PAD1")')
 check(ctlDoc(W8)['ppos'] == 2 and ctlDoc(W8)['note'] == 'locked', "p37: the D-pad's Up: locked (it moves the pick)", ctlDoc(W8))
 W8.execute('pp("PADDDOWN"); pp("PADDRIGHT"); pp("PADDRIGHT"); pp("PADDRIGHT"); pp("PADDDOWN"); pp("PAD1")')
-check(ctlDoc(W8)['ppos'] == 7 and ctlDoc(W8)['note'] == 'locked', "p37: B: locked (the red Back)", ctlDoc(W8))
+check(ctlDoc(W8)['ppos'] == 7 and ctlDoc(W8)['note'] == 'to-pright', "p72: B takes a binding (its page; its hold is Back)", ctlDoc(W8))
+W8.execute('pp("PAD2")')
+check(ctlDoc(W8)['pfocus'] == 'diam' and ctlDoc(W8)['ppos'] == 7, "p72: ... B back on the diamonds", ctlDoc(W8))
 W8.execute('pp("PADDUP"); pp("PADDUP")')
 check(ctlDoc(W8)['pfocus'] == 'touch' and ctlDoc(W8)['ptouch'] == 1, "p37: Up off the diamonds' top: the Touch row (Touch)", ctlDoc(W8))
 W8.execute('pp("PADDRIGHT"); pp("PAD1")')

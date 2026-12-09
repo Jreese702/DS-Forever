@@ -189,7 +189,9 @@ class PartyModelTest {
     @Test fun controllerTabPlaces() {
         assertEquals("a", PartyModel.slotAt(1, 8)); assertEquals("x", PartyModel.slotAt(1, 5)); assertEquals("yc", PartyModel.slotAt(1, 6))
         assertEquals("zla", PartyModel.slotAt(2, 8)); assertEquals("zly", PartyModel.slotAt(2, 6)); assertEquals("zrx", PartyModel.slotAt(3, 5))
-        for (p in listOf(1, 2, 3, 4, 7)) assertNull(PartyModel.slotAt(1, p))
+        for (p in listOf(1, 2, 3, 4)) assertNull(PartyModel.slotAt(1, p))
+        assertEquals("p72 (B bound): B on the base layer takes a binding (its hold is Back)", "b", PartyModel.slotAt(1, 7))
+        for (set in 2..3) assertNull(PartyModel.slotAt(set, 7))
         for (p in 1..8) assertNull(PartyModel.slotAt(4, p))                                 // ZL + ZR: locked
         for (s in PartyModel.PICKS.filter { it != "touch" }) PartyModel.placeOf(s)!!.let { (set, pos) -> assertEquals(s, PartyModel.slotAt(set, pos)) }
         assertNull(PartyModel.placeOf("touch"))
