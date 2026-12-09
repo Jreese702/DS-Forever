@@ -46,4 +46,24 @@ final class PadOut {
         }
         return o;
     }
+
+    /**
+     * fix/double-tap-code: the memory file's trigger axis (SDL's signed short, -32767 = up) for player 1's value [raw] after [holdOut].
+     * The player's pull keeps the launcher's square-root curve. A value under HoldCast.TRIG_FREE is never a pull there (holdOut puts
+     * the launcher's code on every free trigger, else 0): it is the code (HoldCast.markValue = (code + 0.5) / 255) and goes on the axis
+     * LINEAR at code / 255, so the add-on's 255ths read it back whole. Through the curve the codes never landed on a whole 255th
+     * (3 read as ~29.9, 6 as ~40.7): the router never saw the armed code (every device log "mk=0") nor a double tap's code (the second
+     * action never ran: the user, "the double click visually looks like it is working, however nothing is actually happening").
+     * [coded] = false (another player's state, never through holdOut): the curve for every value, as before.
+     */
+    static short trigAxis(float raw, boolean coded) {
+        float v = Math.max(0f, Math.min(1f, raw));
+        float free;
+        try { free = com.jrees.wowcompanion.HoldCast.TRIG_FREE; } catch (Throwable t) { free = 0.1f; }
+        if (coded && v > 0f && v < free) {
+            int code = (int) Math.floor(v * 255f);
+            return (short) (Math.round(code / 255f * 65_534f) - 32_767);
+        }
+        return (short) (Math.round((float) Math.sqrt(v) * 65_534f) - 32_767);
+    }
 }

@@ -1196,15 +1196,9 @@ public class WinHandler {
         buffer.putShort(OFF_LY, (short)(state.thumbLY * 32767));
         buffer.putShort(OFF_RX, (short)(state.thumbRX * 32767));
         buffer.putShort(OFF_RY, (short)(state.thumbRY * 32767));
-        // Clamp the raw value first – some firmwares report 1.00–1.02 at the top end
-        float rawL = Math.max(0f, Math.min(1f, state.triggerL));
-        float rawR = Math.max(0f, Math.min(1f, state.triggerR));
-        float lCurve = (float)Math.sqrt(rawL);
-        float rCurve = (float)Math.sqrt(rawR);
-        int lAxis = Math.round(lCurve * 65_534f) - 32_767;  // 0 → -32 767, 1 → 32 767
-        int rAxis = Math.round(rCurve * 65_534f) - 32_767;
-        buffer.putShort(OFF_LT, (short)lAxis);
-        buffer.putShort(OFF_RT, (short)rAxis);
+        // DS Forever, fix/double-tap-code: player 1's free-trigger codes linear, every pull on the curve (PadOut.trigAxis)
+        buffer.putShort(OFF_LT, PadOut.trigAxis(state.triggerL, slot == 0));
+        buffer.putShort(OFF_RT, PadOut.trigAxis(state.triggerR, slot == 0));
 
         byte[] sdlButtons = new byte[15];
         sdlButtons[0] = state.isPressed(0) ? (byte)1 : (byte)0;  // A
@@ -1244,18 +1238,9 @@ public class WinHandler {
         buffer.putShort(OFF_RX, (short) (state.thumbRX * 32767));
         buffer.putShort(OFF_RY, (short) (state.thumbRY * 32767));
 
-        // Triggers: curve and map to signed short range like your current code
-        float rawL = Math.max(0f, Math.min(1f, state.triggerL));
-        float rawR = Math.max(0f, Math.min(1f, state.triggerR));
-
-        float lCurve = (float) Math.sqrt(rawL);
-        float rCurve = (float) Math.sqrt(rawR);
-
-        int lAxis = Math.round(lCurve * 65534f) - 32767;
-        int rAxis = Math.round(rCurve * 65534f) - 32767;
-
-        buffer.putShort(OFF_LT, (short) lAxis);
-        buffer.putShort(OFF_RT, (short) rAxis);
+        // Triggers: the curve for a pull; DS Forever, fix/double-tap-code: player 1's free-trigger codes linear (PadOut.trigAxis)
+        buffer.putShort(OFF_LT, PadOut.trigAxis(state.triggerL, slot == 0));
+        buffer.putShort(OFF_RT, PadOut.trigAxis(state.triggerR, slot == 0));
 
         // Buttons: 15 bytes starting at offset 16
         byte[] sdlButtons = new byte[15];
