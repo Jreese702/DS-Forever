@@ -128,6 +128,18 @@ class HomeBagsTest {
         assertTrue(HomeBags.HINT_H < HomeBags.ITEM / 2f)
     }
 
+    /** the user after test 1614: "The bags widgets buttons are way too small. Remove the numbers under them and make them full sized
+     *  buttons" - a bag's button is the row's whole height, square, an item slot's size; its icon nearly fills it; it still fits over
+     *  the glyphs' strip in the widget's one height */
+    @Test fun theBagButtonsAreFullSized() {
+        assertEquals("square, the row's whole height", HomeBags.ITEM, HomeBags.BAG_CELL, 0.01f)
+        assertTrue("the icon an item's icon's size or more (an item's is its slot less 4 px a side)",
+            HomeBags.BAG_ICON >= HomeBags.ITEM - 8f)
+        assertTrue("the icon nearly the whole button", HomeBags.BAG_ICON >= HomeBags.BAG_CELL - 8f)
+        assertTrue("the row over the glyphs' strip", HomeBags.rowTop() + HomeBags.BAG_CELL <= HomeBags.hintsY() - HomeBags.HINT_H / 2f + 0.5f)
+        assertEquals("the widget's height unchanged", 120f, HomeBags.H, 0.01f)
+    }
+
     @Test fun aFingerPlacesTheCursorAndNeverUses() {
         val x = d(); val st = HomeBags.State(); val sw = 300f
         st.touchItem(2, x, sw)

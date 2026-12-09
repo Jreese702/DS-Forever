@@ -223,6 +223,13 @@ class HomeBagsShotsTest {
         assertFalse("closed at first", v.state.isOpen); assertFalse(v.state.on)
         assertEquals("every bag in the row", listOf(0, 1, 2, 3), drawn(v).bagCellIds())
         assertTrue("no glyphs while the cursor is out (their strip's room kept: Home does not move)", v.chips().isEmpty())
+        // full-sized bag buttons (the user after 1614: "make them full sized buttons"): a finger's cell is the drawn button, the row's
+        // whole height, square, an item slot's size
+        for (cell in v.bagCells()) {
+            assertEquals("the row's whole height: $cell", HomeBags.ITEM, cell.height(), 0.5f)
+            assertEquals("square: $cell", cell.height(), cell.width(), 0.5f)
+            assertEquals(HomeBags.rowTop(), cell.top, 0.5f)
+        }
         shot(p, "01_closed_row_chat_foot")
         val q = page(bagsAt(HomeLayout.ModDock.FOOT_MAP))
         val bm = boxes(q.home).getValue("BAGS"); val map = boxes(q.home).getValue("MAP")
@@ -245,6 +252,7 @@ class HomeBagsShotsTest {
         assertFalse(v.sliding)
         assertEquals("the open bag alone", listOf(0), v.bagCellIds())
         assertEquals(HomeBags.rowLeft(), v.bagCells()[0].left, 0.5f)
+        assertEquals("the open bag's button as big as its items", HomeBags.ITEM, v.bagCells()[0].width(), 0.5f)
         shot(p, "03_bag_open_items_right")
         // the strip swiped left by a finger
         val y = b.top + HomeBags.rowTop() + HomeBags.ITEM / 2f

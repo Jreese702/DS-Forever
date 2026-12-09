@@ -8,7 +8,7 @@ import org.json.JSONObject
  * show, I think I actually want it to all just be one row, when selecting a bag it opens everything in it to its right and hides the
  * other bags. clicking it again closes the bag".
  *
- *   closed   one row of bag icons (the backpack, then each worn bag), each with its free and used count
+ *   closed   one row of bag buttons (the backpack, then each worn bag), full sized (the row's height), each with its free count on it
  *   open     the open bag alone at the row's left edge (lit), its items to its right in one strip that scrolls sideways (a finger's
  *            swipe, or the cursor kept in view); counts, quality borders, cooldowns; an item Home cannot use greyed. A tap on the
  *            open bag closes it and every bag comes back (the view slides between the two)
@@ -181,10 +181,13 @@ object HomeBags {
     const val H = 120f
     const val HINT_H = 28f
     const val IN = 10f
-    /** a bag's cell: its icon (its free count on it, the game's backpack button's way) and "used/slots" under it */
-    const val BAG_CELL = 58f
-    const val BAG_ICON = 44f
-    const val BAG_WORDS_H = 16f
+    /** a bag's button: FULL SIZED, the row's whole height, square, an item slot's size (the user after test 1614: "The bags widgets
+     *  buttons are way too small. Remove the numbers under them and make them full sized buttons"): no "used/slots" under it any more;
+     *  its icon fills it but for [BAG_PAD] (the open bag's lit ground shows round it), its free count on it (the game's backpack
+     *  button's way). A finger's cell is the whole button */
+    const val BAG_CELL = 66f
+    const val BAG_PAD = 3f
+    val BAG_ICON: Float get() = BAG_CELL - 2 * BAG_PAD
     const val BAG_GAP = 8f
     /** the open bag's cell and its items: this much apart */
     const val SEP = 12f
