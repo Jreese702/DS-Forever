@@ -151,7 +151,7 @@ class PerformanceTilesRoomTest {
         // every tile is a stop, Stream settings too while streaming is off (Local: dimmed, A opens its one-line page)
         val stops = r.pad.targetBoxes()
         for ((id, b) in t) assertTrue("$id is a stop", stops.any { it == b })
-        assertEquals(5, stops.size)
+        assertEquals(6, stops.size)
         // another tab and back: the Performance band is closed
         open(r, PerformanceTileModel.MEM)
         r.show(SettingsTabs.Tab.GENERAL); r.show(SettingsTabs.Tab.PERFORMANCE); lay(r)
