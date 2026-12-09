@@ -280,7 +280,9 @@ object GroupFinderModel {
         )
     }
 
-    private val LIST_KEYS = listOf("c2", "c114", "c116", "c118", "c120", "rt", "rh", "rd", "ln", "lp")
+    /** g11 (issue 672): the PICK's pages q0-q4 and places x0-x9 ride the row's fixed keys */
+    private val LIST_KEYS = listOf("c2", "c114", "c116", "c118", "c120", "rt", "rh", "rd", "ln", "lp") +
+        (0 until PICK_PAGES).map { "q$it" } + (0 until PICK_PLACES).map { "x$it" }
 
     private fun parseDraft(d: JSONObject): Draft {
         val k = d.optJSONObject("keys")
@@ -289,8 +291,8 @@ object GroupFinderModel {
         return Draft(
             category = d.intOrNull("cat"), activities = ints(d.optJSONArray("acts")), newPlayers = d.optBoolean("npf"),
             dirty = d.optBoolean("dirty"), why = d.strOrNull("why"), posting = d.optBoolean("posting"),
-            ticks = objs(d.optJSONArray("ticks")).map { Tick(it.optInt("id"), it.intOrNull("slot")) },
-            groupTicks = objs(d.optJSONArray("gticks")).map { GroupTick(it.optInt("g"), it.intOrNull("slot")) },
+            ticks = objs(d.optJSONArray("ticks")).map { Tick(it.optInt("id"), it.intOrNull("slot"), it.intOrNull("ix")) },
+            groupTicks = objs(d.optJSONArray("gticks")).map { GroupTick(it.optInt("g"), it.intOrNull("slot"), it.intOrNull("ix")) },
             keys = keys, max = d.intOrNull("max"), newPlayersDefault = d.optBoolean("npfDef"),
             descriptionTyped = if (d.has("desc")) d.optBoolean("desc") else null,
         )
@@ -518,7 +520,25 @@ object GroupFinderModel {
 
     const val LIST_ROW = "gfl"
 
-    data class Tick(val id: Int, val slot: Int?)
+    /** [ix] (addon g11): the tick's number for the PICK, when it has no column of its own ([tickTaps]) */
+    data class Tick(val id: Int, val slot: Int?, val ix: Int? = null)
+
+    const val PICK_PAGES = 5
+    const val PICK_PLACES = 10
+
+    /**
+     * THE COLUMNS ONE TICK IS PRESSED ON (issue 672, "Unable to select deadmimes in LFG - Only dungeon out of the full list that is
+     * unable to select"): this game's Dungeons list is 32 activities and its group line, more ticks than the Create Listing row has
+     * columns. A tick with a column of its own is that one tap; one without is two, the PICK's page then its place (addon g11: the
+     * number ix = page * 10 + place); empty = it cannot be pressed now (an older add-on, or the PICK's keys not placed yet).
+     */
+    fun tickTaps(slot: Int?, ix: Int?, keys: Map<String, Int>): List<Int> {
+        if (slot != null) return listOf(slot)
+        if (ix == null || ix < 0 || ix >= PICK_PAGES * PICK_PLACES) return emptyList()
+        val page = keys["q${ix / PICK_PLACES}"] ?: return emptyList()
+        val place = keys["x${ix % PICK_PLACES}"] ?: return emptyList()
+        return listOf(page, place)
+    }
 
     /**
      * The addon's draft (g4): the category, the ticked activities, New Players Welcome, whether anything changed, a post
@@ -532,7 +552,7 @@ object GroupFinderModel {
         val groupTicks: List<GroupTick> = emptyList(),      // the game's group line: ONE tick for all its activities (addon g5)
     )
 
-    data class GroupTick(val group: Int, val slot: Int?)
+    data class GroupTick(val group: Int, val slot: Int?, val ix: Int? = null)
 
     /** a category button of the Categories view: the game's rule (at least one activity at my level); greyed when it needs a description */
     data class ListingCategory(val category: Category, val needsDescription: Boolean, val slot: Int?)
