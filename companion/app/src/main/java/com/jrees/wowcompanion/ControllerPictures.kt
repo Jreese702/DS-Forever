@@ -323,6 +323,7 @@ object ControllerPictures {
     private fun pauseArt(key: String) = "ricon_" + when (key) {
         "lfd" -> "groupfinder"; "store" -> "shop"; "map" -> "quests"; "menu" -> "gamemenu"; "time" -> "clock"
         PolestarSkip.KEY_SKIP, PolestarSkip.KEY_PREV -> "quests"
+        GameWindows.DJ -> "quests"                                        // feat/dj-pad: the Dungeon Journal (no kit icon of its own)
         else -> key
     }
 

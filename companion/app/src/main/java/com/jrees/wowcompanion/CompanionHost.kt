@@ -4741,6 +4741,18 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             active = { roomTabsLive() || RoomTabsPad.heldWaiting(SystemClock.uptimeMillis()) }) { k, down, _ ->
             if (down && RoomTabsPad.take(k, roomTabsLive(), SystemClock.uptimeMillis())) roomTabsShoulder(k == DirectPadKeys.RB)
         }))
+        // feat/dj-pad (the user, 2026-12-08: "What about dungeon journal?", their pick "Make its own window pad-friendly"): while the
+        // DungeonJournal add-on's window holds the controller (the capture's guest "dj", Radial r34), LB / LT - the game's emulated Ctrl /
+        // Shift, which no frame of the add-on ever hears - go to it from the app's reader as one tap on the pause row's cell 14 / 15 (its
+        // tab step / its scroll up); every other key reaches the add-on's grab frame directly, as for every holder
+        ends.add(DirectPad.register(DirectPad.Reg(GameWindows.DJ_HOLDER, setOf(DirectPadKeys.LB, DirectPadKeys.LT),
+            active = { capHolder == GameWindows.DJ_HOLDER && !(::pauseView.isInitialized && pauseView.isOpen) }) { k, down, _ ->
+            val col = GameWindows.djShoulderCol(capHolder, k)
+            if (down && col >= 0) {
+                val sent = TapBridge.tap(this, questsPad, HomePauseModel.ROW, col) { w -> Log.i("WCHOME", "dungeon journal: $k tap refused ($w)") }
+                Log.i("WCHOME", "dungeon journal: $k -> pause $col ${if (sent) "sent" else "NOT sent"}")
+            }
+        }))
         // the launcher's key callback asks (main thread); the host only weakly (a static never keeps it: Weakly.kt)
         val me = java.lang.ref.WeakReference(this)
         SetupBridge.roomShoulders = { me.get()?.let { h -> !h.shell.hostGone() && DirectPad.healthy && h.roomTabsLive() } == true }

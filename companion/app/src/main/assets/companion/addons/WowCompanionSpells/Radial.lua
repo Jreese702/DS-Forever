@@ -19,7 +19,7 @@ local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function" then return end
 local S, SN, CALL = WC.S, WC.SN, WC.CALL
 
-local RV = "r33"                -- bump on every change; r33 THE SHOP SLICE (feat/shop-slice; the user, 2026-12-08: "make the shop button link to the shop menu on the top screen"): the "radial" row has 2 more secure cells (CELLS + 4 / + 5, both a click on StoreMicroButton: open armed while the shop is closed, close armed while it shows - the game's micro button toggles its own Shop), the `gwin` document (w2) says has / shown / why not for "store" (below at "r33"); no CVar, binding, macro, ToggleStoreUI or StoreFrame_SetShown; r32 THE TARGET WHEEL WALKS (fix/player-menu-move; the user, 2026-12-07: "I need to be able to move still"): while the guest "radial" hold is the app's TARGET wheel's (a bare Y on a target, its read src "radial" less than 4 s before the hold), the stick catch passes the LEFT stick (Left / Movement) on to the game and keeps the right one (catch.mode "walk"); the item / spell / pause / class / party wheels unchanged; no CVar, binding or macro; r31 THE PAUSE WHEEL'S GAME WINDOWS (feat/wheel-game-windows; the owner's ruling 2026-12-02, issue 651: Collections, Clock and Minimap Settings open the game's own windows): the "radial" row has 4 more secure cells after the 24 items (CELLS + 0 / 1 = a click on CollectionsMicroButton / TimeManagerClockButton, + 2 / 3 = a click on their windows' own close buttons; set out of combat, no action while the window shows), the row is built even with no item, and the `gwin` document (below at "r31") says the cells, what the game has and shows, and the minimap tracking button's box (the app presses it as a finger: a menu button opens on the press); the pause row's column 11 "wininfo" (pr4) asks for it fresh; no CVar, binding, macro or Blizzard toggle; r30 THE CHOSEN ICON ON THE BUTTON (spell radials q10, below at "q10 THE CHOSEN ICON"; r29's last-cast pick dropped); r29 THE PICKED SPELL ON THE BUTTON (spell radials q9); r28 THE PET'S HAPPINESS ON HOME (feat/extras-polish; the user, 2026-11-23: "we should add pet happiness to this and remove it from the top screen HUD"): the itemcd doc carries pet = { h } (GetPetHappiness: 1 unhappy, 2 content, 3 happy - a plain read, nothing written) while a pet with happiness is out, re-sent change-only on UNIT_HAPPINESS / UNIT_PET / PET_UI_UPDATE; the HUD's face is gone (Trail prd22); r27 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() put the radial pins and the spell radials under "Name-?"): both whoKey()s are Safety k6's WC.charKey(), nil until the realm is known (SRV q8); r26 RESET TO DEFAULTS (the user, 2026-11-19): the pause row's columns 20-27 are PadMap m175's WC.dsfReset (pr3); nothing else changed; r25 PET RECALL ONLY (the user, 2026-11-18: "I like the pet recall but I think we need to remove the pet smart attack, its obnoxious"): r24's Smart pet casts on the spell radials are gone (sradial q7 = q5's cells: a harmful spell is the plain spell cell again, no /petattack text, no WC.spResync); r23 THE 11-16 TEST BUILD MERGE: fix/party-radials and feat/class-wheel-sticks both tagged r22, both kept (r22p = the party wheels, r22c = the class wheels); r22c CLASS WHEELS AIM WITH BOTH STICKS (feat/class-wheel-sticks; the user 2026-11-16: "one other thing to note on this would be its awkward only working from the right stick. I think that either stick should work those wheels.", pick: "Both sticks aim, no walking"): while the class wheel's guest "pad:class" holds, the stick catch keeps BOTH sticks, Left / Movement too, as the item / spell / pause wheels do -- this REPLACES r15's class-only pass ("On the class radial only the right control stick should be locked"); r22p THE PARTY WHEELS (the user, 2026-11-16: "the control sticks arent working on the party inspect radials, they are still walking and looking around"): the stick catch also shows while a Party mode wheel is open (the party pad's wc-pmenu, read only; or MENU HOLD clicked, until MENU DONE), both sticks kept, at most 60 s; r21 PET SPELLS (#234, the user: "build it"): the spell radials' cells cast a PET spell by its NAME (q5); r20a (review of feat/item-cooldowns; the user 2026-11-13: "honour enable=0 (held potion: dim, no number)", "Persist the hearthstone end time per name-realm"): held only with a length (the game's duration > 0 and enable 0; an item with no cooldown never dims), the itemcd doc says whose it is (`who`, name-realm: the app never keeps one character's Hearthstone under another's name); r20: ITEM COOLDOWNS (feat/item-cooldowns; the user's picks 2026-11-13: "cooldowns on radial slices AND bag slots: dark pie sweep + seconds"; "LEARNED LENGTHS in the style of the existing facecd"; "Counts only on stackable consumables/reagents/ammo/items with charges"): the `itemcd` document (event-driven only, change-only, never collect / pad.retain / buildCells), BAG_UPDATE_COOLDOWN off the radial's rebuild list, the radial doc's items / pins carry `st` (stackable) and no `cd`; r19: SEVERAL SPELL RADIALS back (feat/multi-radial-v2): q3 = 1.0.18's q2 (6 radials x 8, 40 shared cells, the radial buttons 2..6 armed) with r17e's guard (the row rebuilt only on a change) and NO cooldown sweep (r18 / q1b: one sradialcd per cast); r18: the spell radial (q1b) has NO cooldown sweep (no SPELL_UPDATE_COOLDOWN): its cooldowns come once per cast (sradialcd); r17 (1.0.18, reverted): the spell radials (q2); r16: the gamemenu row widened to 40, cols 6-39 Smart buffs' (PadMap m62)
+local RV = "r34"                -- bump on every change; r34 THE DUNGEON JOURNAL'S WINDOW BY THE PAD (feat/dj-pad; the user, 2026-12-08: "What about dungeon journal?", their pick "Make its own window pad-friendly"): the `gwin` document's `dj` part and the pause row's columns 12-15 (djPad at the end of this file); r33 THE SHOP SLICE (feat/shop-slice; the user, 2026-12-08: "make the shop button link to the shop menu on the top screen"): the "radial" row has 2 more secure cells (CELLS + 4 / + 5, both a click on StoreMicroButton: open armed while the shop is closed, close armed while it shows - the game's micro button toggles its own Shop), the `gwin` document (w2) says has / shown / why not for "store" (below at "r33"); no CVar, binding, macro, ToggleStoreUI or StoreFrame_SetShown; r32 THE TARGET WHEEL WALKS (fix/player-menu-move; the user, 2026-12-07: "I need to be able to move still"): while the guest "radial" hold is the app's TARGET wheel's (a bare Y on a target, its read src "radial" less than 4 s before the hold), the stick catch passes the LEFT stick (Left / Movement) on to the game and keeps the right one (catch.mode "walk"); the item / spell / pause / class / party wheels unchanged; no CVar, binding or macro; r31 THE PAUSE WHEEL'S GAME WINDOWS (feat/wheel-game-windows; the owner's ruling 2026-12-02, issue 651: Collections, Clock and Minimap Settings open the game's own windows): the "radial" row has 4 more secure cells after the 24 items (CELLS + 0 / 1 = a click on CollectionsMicroButton / TimeManagerClockButton, + 2 / 3 = a click on their windows' own close buttons; set out of combat, no action while the window shows), the row is built even with no item, and the `gwin` document (below at "r31") says the cells, what the game has and shows, and the minimap tracking button's box (the app presses it as a finger: a menu button opens on the press); the pause row's column 11 "wininfo" (pr4) asks for it fresh; no CVar, binding, macro or Blizzard toggle; r30 THE CHOSEN ICON ON THE BUTTON (spell radials q10, below at "q10 THE CHOSEN ICON"; r29's last-cast pick dropped); r29 THE PICKED SPELL ON THE BUTTON (spell radials q9); r28 THE PET'S HAPPINESS ON HOME (feat/extras-polish; the user, 2026-11-23: "we should add pet happiness to this and remove it from the top screen HUD"): the itemcd doc carries pet = { h } (GetPetHappiness: 1 unhappy, 2 content, 3 happy - a plain read, nothing written) while a pet with happiness is out, re-sent change-only on UNIT_HAPPINESS / UNIT_PET / PET_UI_UPDATE; the HUD's face is gone (Trail prd22); r27 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() put the radial pins and the spell radials under "Name-?"): both whoKey()s are Safety k6's WC.charKey(), nil until the realm is known (SRV q8); r26 RESET TO DEFAULTS (the user, 2026-11-19): the pause row's columns 20-27 are PadMap m175's WC.dsfReset (pr3); nothing else changed; r25 PET RECALL ONLY (the user, 2026-11-18: "I like the pet recall but I think we need to remove the pet smart attack, its obnoxious"): r24's Smart pet casts on the spell radials are gone (sradial q7 = q5's cells: a harmful spell is the plain spell cell again, no /petattack text, no WC.spResync); r23 THE 11-16 TEST BUILD MERGE: fix/party-radials and feat/class-wheel-sticks both tagged r22, both kept (r22p = the party wheels, r22c = the class wheels); r22c CLASS WHEELS AIM WITH BOTH STICKS (feat/class-wheel-sticks; the user 2026-11-16: "one other thing to note on this would be its awkward only working from the right stick. I think that either stick should work those wheels.", pick: "Both sticks aim, no walking"): while the class wheel's guest "pad:class" holds, the stick catch keeps BOTH sticks, Left / Movement too, as the item / spell / pause wheels do -- this REPLACES r15's class-only pass ("On the class radial only the right control stick should be locked"); r22p THE PARTY WHEELS (the user, 2026-11-16: "the control sticks arent working on the party inspect radials, they are still walking and looking around"): the stick catch also shows while a Party mode wheel is open (the party pad's wc-pmenu, read only; or MENU HOLD clicked, until MENU DONE), both sticks kept, at most 60 s; r21 PET SPELLS (#234, the user: "build it"): the spell radials' cells cast a PET spell by its NAME (q5); r20a (review of feat/item-cooldowns; the user 2026-11-13: "honour enable=0 (held potion: dim, no number)", "Persist the hearthstone end time per name-realm"): held only with a length (the game's duration > 0 and enable 0; an item with no cooldown never dims), the itemcd doc says whose it is (`who`, name-realm: the app never keeps one character's Hearthstone under another's name); r20: ITEM COOLDOWNS (feat/item-cooldowns; the user's picks 2026-11-13: "cooldowns on radial slices AND bag slots: dark pie sweep + seconds"; "LEARNED LENGTHS in the style of the existing facecd"; "Counts only on stackable consumables/reagents/ammo/items with charges"): the `itemcd` document (event-driven only, change-only, never collect / pad.retain / buildCells), BAG_UPDATE_COOLDOWN off the radial's rebuild list, the radial doc's items / pins carry `st` (stackable) and no `cd`; r19: SEVERAL SPELL RADIALS back (feat/multi-radial-v2): q3 = 1.0.18's q2 (6 radials x 8, 40 shared cells, the radial buttons 2..6 armed) with r17e's guard (the row rebuilt only on a change) and NO cooldown sweep (r18 / q1b: one sradialcd per cast); r18: the spell radial (q1b) has NO cooldown sweep (no SPELL_UPDATE_COOLDOWN): its cooldowns come once per cast (sradialcd); r17 (1.0.18, reverted): the spell radials (q2); r16: the gamemenu row widened to 40, cols 6-39 Smart buffs' (PadMap m62)
 local ROW, CELLS = "radial", 24 -- the secure pad row: 24 cells = 3 pages of 8
 local PLAYER_BAGS = { 0, 1, 2, 3, 4 }
 local QUARANTINE = 30           -- seconds a freed column stays unused (as the pad's own columns)
@@ -354,7 +354,10 @@ function GW.doc(why, force)
     -- r33: why the Shop cannot open (and the game's own words for it)
     local soff = (not d.has.store) and GW.storeOff() or nil
     if soff then d.off = { store = soff }; local w = GW.storeWords(); if w then d.offt = { store = w } end end
-    local parts = { tostring(d.row), tostring(d.fight), tostring(d.has.tracking), tostring(soff), tostring(d.offt and d.offt.store) }
+    -- r34: the DungeonJournal add-on's window (djPad below): `dj` only while that add-on is loaded (absent = not installed: nothing shown)
+    if type(WC.djPad) == "table" and type(WC.djPad.into) == "function" then pcall(WC.djPad.into, d) end
+    local parts = { tostring(d.row), tostring(d.fight), tostring(d.has.tracking), tostring(soff), tostring(d.offt and d.offt.store),
+                    d.dj and (tostring(d.dj.shown) .. ":" .. tostring(d.dj.held)) or "-" }
     for _, key in ipairs(GW.KEYS) do
         parts[#parts + 1] = key .. ":" .. tostring(d.cols[key]) .. ":" .. tostring(d.x[key]) .. ":" .. tostring(d.has[key]) .. ":" .. tostring(d.shown[key])
     end
@@ -1432,9 +1435,9 @@ local function pauseRow()
     if type(WC) ~= "table" or type(WC.send) ~= "function" or type(WC.encode) ~= "function" then return end
     local pad = WC.pad
     if type(pad) ~= "table" or type(pad.op) ~= "function" then return end
-    local PRV = "pr4"   -- pr4: column 11 "wininfo" = the game windows' `gwin` document, fresh (r31; its own answer, never a pauseack); pr3: columns 20-27 = PadMap m175 RESET TO DEFAULTS (WC.dsfReset answers itself: {type = "dsfreset"})
+    local PRV = "pr5"   -- pr5: columns 12-15 = the DungeonJournal window (djPad: 12 open, 13 close, 14 LB, 15 LT, the app's reader's bumper / trigger); pr4: column 11 "wininfo" = the game windows' `gwin` document, fresh (r31; its own answer, never a pauseack); pr3: columns 20-27 = PadMap m175 RESET TO DEFAULTS (WC.dsfReset answers itself: {type = "dsfreset"})
     local EMOTES = { [2] = "Dance", [3] = "Point", [4] = "Wave", [5] = "Kneel", [6] = "Train", [7] = "Chicken", [8] = "Angry", [9] = "Cheer" }
-    local CMDS = { [0] = "sit", [1] = "pvp", [10] = "menu", [11] = "wininfo" }
+    local CMDS = { [0] = "sit", [1] = "pvp", [10] = "menu", [11] = "wininfo", [12] = "djopen", [13] = "djclose", [14] = "djlb", [15] = "djlt" }
     for c, t in pairs(EMOTES) do CMDS[c] = "emote_" .. t:lower() end
     local function inCombat() local ok, v = pcall(function() return InCombatLockdown() end); return ok and v == true end
     local function db()
@@ -1493,6 +1496,10 @@ local function pauseRow()
             -- pr4 (r31): the pause wheel's Minimap Settings asks where the game's tracking button is now (its own answer: the doc)
             if type(WC.gameWin) == "table" and type(WC.gameWin.doc) == "function" then pcall(WC.gameWin.doc, "info")
             else ack(col, { ok = false, why = "no windows" }) end
+        elseif col >= 12 and col <= 15 then
+            -- pr5 (r34): the DungeonJournal add-on's window (djPad); its own answer (the `gwin` document), never a pauseack
+            if type(WC.djPad) == "table" and type(WC.djPad.cell) == "function" then pcall(WC.djPad.cell, col)
+            else ack(col, { ok = false, why = "no journal" }) end
         elseif col >= 20 and col <= 27 then
             -- pr3: Settings > General > Reset (PadMap m175); its own answer, never a pauseack
             if type(WC.dsfReset) == "function" then WC.dsfReset(col) else ack(col, { ok = false, why = "no reset" }) end
@@ -1759,3 +1766,194 @@ local function gameMenuRow()
 end
 gameMenuRow()
 -- ==================================================================== end of the game menu row =====
+
+-- ==================================================================== THE DUNGEON JOURNAL'S WINDOW BY THE PAD (r34) =====
+-- The user, 2026-12-08: "What about dungeon journal?" (the third-party add-on DungeonJournal, folder ForeverDungeonJournal, /dj), their pick
+-- "Make its own window pad-friendly": its window stays on the top screen, the pause wheel opens it, the controller drives it. A SOFT
+-- dependency like Polestar / Questie: with that add-on absent nothing is made, hooked or sent (the `gwin` document has no `dj` part, the
+-- app hides the slice). Nothing of it is copied here: only its global names are referenced - ForeverDungeonJournalFrame (its window),
+-- ForeverDungeonJournal_Toggle (the function its own key binding and /dj run) and, while its window shows, the controller entry its own
+-- namespace offers (ForeverDungeonJournal_NS.GamePadPress: its cursor over its tabs, lists, loot and quests, A / B / Y / LB / RB / LT /
+-- RT, its own hint line under the window). What this adds:
+--   * OPEN / CLOSE: the pause row's column 12 (open, only while it is closed) and 13 (close, only while it shows), each one call of its
+--     own toggle - an insecure window, no protected action, one press = one call. Not in a fight (the app greys the slice then).
+--   * THE CONTROLLER: while the window shows (out of a fight) the shared capture holds for guest "dj" (Interact's WC.capture, the way
+--     every room and game window takes the pad: our grab frame hears the buttons first, the game gets none of them) and every press goes
+--     to the journal's own controller entry. LB and LT are the game's emulated Ctrl / Shift here (no frame ever hears them), so the app's
+--     reader sends them: column 14 = LB, 15 = LT, acted on only while "dj" holds. The capture lets go at a fight's start (noFight) and
+--     takes again after it while the window still shows; the window's hide lets go.
+--   * THE RIGHT STICK scrolls its long lists: an invisible frame of ours with stick input (Interact i190's stick catch, the same shape):
+--     the RIGHT stick answered handled (the camera holds) and stepped as LT / RT presses (up / down, one now, then every STICK_EVERY s
+--     while pushed), the LEFT passed on (the character still walks). EnableGamePadStick once, out of a fight; Show / Hide after.
+-- No CVar, no binding, no macro, nothing saved; nothing of the journal's is changed (post-hooks on its window's show / hide only).
+local function djPad()
+    local WC = _G.WowCompanion
+    if type(WC) ~= "table" or type(WC.send) ~= "function" or type(WC.encode) ~= "function" then return end
+    local DJ = { ID = "dj", OPEN = 12, CLOSE = 13, LB = 14, LT = 15, STICK_EVERY = 0.15, held = false, hooked = false,
+                 stickF = nil, stickOn = false, stickDir = 0 }
+    DJ.EXTRA = { "PADLSHOULDER", "PADRSHOULDER", "PADLTRIGGER", "PADRTRIGGER" }
+    local function inCombat() local ok, v = pcall(function() return InCombatLockdown() end); return ok and v == true end
+    function DJ.frame()
+        local f = rawget(_G, "ForeverDungeonJournalFrame")
+        if type(f) == "table" and type(f.IsShown) == "function" then return f end
+    end
+    function DJ.toggleFn()
+        local t = rawget(_G, "ForeverDungeonJournal_Toggle")
+        if type(t) == "function" then return t end
+    end
+    function DJ.present() return DJ.frame() ~= nil and DJ.toggleFn() ~= nil end
+    function DJ.shown()
+        local f = DJ.frame()
+        if not f then return false end
+        local ok, v = pcall(f.IsShown, f)
+        return ok and v == true
+    end
+    -- the journal's own controller entry (nil: a journal without one: B still closes it)
+    function DJ.entry()
+        local ns = rawget(_G, "ForeverDungeonJournal_NS")
+        if type(ns) == "table" then
+            local ok, fn = pcall(function() return ns.GamePadPress end)
+            if ok and type(fn) == "function" then return fn end
+        end
+    end
+    function DJ.holds()
+        local cap = WC.capture
+        if type(cap) ~= "table" or type(cap.state) ~= "function" then return false end
+        local ok, st = pcall(cap.state)
+        return ok and type(st) == "table" and st.holder == DJ.ID
+    end
+    -- the `gwin` document's part (GW.doc): only while the journal is there
+    function DJ.into(d)
+        if not DJ.present() then return end
+        d.dj = { open = DJ.OPEN, close = DJ.CLOSE, shown = DJ.shown() or nil, held = DJ.holds() or nil,
+                 pad = DJ.entry() ~= nil or nil }
+    end
+    function DJ.doc(why)
+        if type(WC.gameWin) == "table" and type(WC.gameWin.doc) == "function" then pcall(WC.gameWin.doc, why) end
+    end
+
+    -- the right stick (see the header): stepped as the journal's own scroll presses
+    function DJ.stickStep(d)
+        if not (DJ.held and DJ.shown()) then return end
+        local fn = DJ.entry()
+        if fn then pcall(fn, d < 0 and "PADLTRIGGER" or "PADRTRIGGER") end
+    end
+    function DJ.onStick(_, stick, _, y)
+        if type(stick) ~= "string" or not (stick:find("Right") or stick:find("Camera") or stick:find("Look")) then return true end
+        local d = (type(y) == "number" and y > 0.5) and -1 or ((type(y) == "number" and y < -0.5) and 1 or 0)
+        if d == DJ.stickDir then return false end
+        DJ.stickDir = d
+        if d == 0 then return false end
+        DJ.stickStep(d)
+        local function again()
+            if DJ.stickDir ~= d or not DJ.held then return end
+            DJ.stickStep(d)
+            pcall(C_Timer.After, DJ.STICK_EVERY, again)
+        end
+        pcall(C_Timer.After, DJ.STICK_EVERY * 2, again)
+        return false
+    end
+    function DJ.stick(on)
+        if on and not DJ.stickF then
+            local ok, f = pcall(CreateFrame, "Frame", "WowCompanionDjStick", UIParent)
+            if not (ok and type(f) == "table") then return end
+            DJ.stickF = f
+            pcall(f.Hide, f)
+            pcall(f.EnableMouse, f, false)
+            pcall(f.SetScript, f, "OnGamePadStick", DJ.onStick)
+        end
+        local f = DJ.stickF
+        if not f then return end
+        if on and not DJ.stickOn and not inCombat() then
+            local ok = pcall(f.EnableGamePadStick, f, true)
+            DJ.stickOn = ok and true or false
+        end
+        DJ.stickDir = 0
+        if on and DJ.stickOn then pcall(f.Show, f) else pcall(f.Hide, f) end
+    end
+
+    -- a press the capture hands the guest (a direction on its press, a face button / extra on its release)
+    function DJ.press(key)
+        if not DJ.shown() then return end
+        local fn = DJ.entry()
+        if fn then
+            pcall(fn, key)
+        elseif key == "PAD2" then
+            local t = DJ.toggleFn()
+            if t then pcall(t) end
+        end
+    end
+    function DJ.lost(why)
+        DJ.held = false
+        DJ.stick(false)
+        if C_Timer and C_Timer.After then C_Timer.After(0, function() DJ.doc("dj") end) end
+    end
+    function DJ.take()
+        local cap = WC.capture
+        if type(cap) ~= "table" or type(cap.take) ~= "function" then return end
+        local ok, r = pcall(cap.take, DJ.ID, { press = DJ.press, extra = DJ.EXTRA, noFight = true, window = true, lost = DJ.lost })
+        DJ.held = (ok and r) and true or false
+        if DJ.held then DJ.stick(true) end
+    end
+    function DJ.release()
+        if not DJ.held then return end
+        DJ.held = false
+        DJ.stick(false)
+        local cap = WC.capture
+        if type(cap) == "table" and type(cap.release) == "function" then pcall(cap.release, DJ.ID, "closed") end
+    end
+    -- the window shown / hidden (its own toggle, its close button, its own B, /dj, Escape): the capture follows, the doc is sent
+    function DJ.sync(why)
+        if DJ.shown() and not inCombat() then
+            if not DJ.held then DJ.take() end
+        elseif not DJ.shown() then
+            DJ.release()
+        end
+        DJ.doc(why or "dj")
+    end
+    function DJ.hook()
+        if DJ.hooked then return end
+        local f = DJ.frame()
+        if not f or type(f.HookScript) ~= "function" then return end
+        DJ.hooked = pcall(function()
+            f:HookScript("OnShow", function() C_Timer.After(0, function() pcall(DJ.sync, "djshow") end) end)
+            f:HookScript("OnHide", function() C_Timer.After(0, function() pcall(DJ.sync, "djhide") end) end)
+        end)
+    end
+    -- the pause row's columns 12-15 (Radial's pauseRow hands them here)
+    function DJ.cell(col)
+        if not DJ.present() then DJ.doc("dj") return end
+        DJ.hook()
+        local t = DJ.toggleFn()
+        if col == DJ.OPEN then
+            if not inCombat() and not DJ.shown() then pcall(t) end
+            pcall(DJ.sync, "djopen")
+        elseif col == DJ.CLOSE then
+            if DJ.shown() then pcall(t) end
+            pcall(DJ.sync, "djclose")
+        elseif (col == DJ.LB or col == DJ.LT) and DJ.held and DJ.holds() then
+            DJ.press(col == DJ.LB and "PADLSHOULDER" or "PADLTRIGGER")
+        end
+    end
+
+    local ev = CreateFrame("Frame")
+    for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
+        pcall(function() ev:RegisterEvent(e) end)
+    end
+    ev:SetScript("OnEvent", function(_, e, a1)
+        if e == "ADDON_LOADED" and a1 ~= "ForeverDungeonJournal" then return end
+        if not DJ.present() then return end
+        if e == "PLAYER_REGEN_DISABLED" then
+            -- the capture lets go by itself (noFight); the stick catch hides now (Hide works in a fight)
+            DJ.held = false
+            DJ.stick(false)
+            return
+        end
+        DJ.hook()
+        pcall(DJ.sync, e == "PLAYER_REGEN_ENABLED" and "djfight" or "djload")
+    end)
+    DJ.hook()
+    WC.djPad = { version = "dj1", into = DJ.into, cell = DJ.cell, dj = DJ }
+end
+djPad()
+-- ==================================================================== end of the dungeon journal =====

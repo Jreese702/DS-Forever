@@ -103,7 +103,7 @@ rad, ptc, book = SRC["radial"], SRC["padtabctl"], SRC["book"]
 check(int(re.search(r'local RV = "r(\d+)"', rad).group(1)) >= 33, "Radial says r33 or later (the game windows, the Shop)")
 check('GW = { V = "w2", N = 6' in rad and 'store = CELLS + 4' in rad and 'store = CELLS + 5' in rad, "gwin w2: the Shop's cells 28 / 29")
 check('const val STORE = "store"' in gw_kt() and 'SHOP_SINCE = 2' in gw_kt(), "the app knows the Shop key and that w2 brings it")
-check('local PRV = "pr4"' in rad and '[11] = "wininfo"' in rad, "the pause row says pr4, column 11 = wininfo")
+check(int(re.search(r'local PRV = "pr(\d+)"', rad).group(1)) >= 4 and '[11] = "wininfo"' in rad, "the pause row says pr4, column 11 = wininfo")
 check(int(re.search(r'local CV = "p(\d+)"', ptc).group(1)) >= 67, "PadTabCtl says p67 or later (the Mounts tab)")
 check(int(re.search(r'local BV = "b(\d+)"', book).group(1)) >= 95, "Book says b96 or later (the sixth tab's code 34)")
 gw = kt("GameWindows.kt")

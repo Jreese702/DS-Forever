@@ -144,7 +144,10 @@ object HomePauseModel {
             MACROS,
             PS_SKIP, PS_PREV,
             game("pvp", "PvP", "pvp", confirm = true),
-            null, null, null,
+            // feat/dj-pad (the user, 2026-12-08: "What about dungeon journal?"): the DungeonJournal add-on's own window on the top screen,
+            // shown only while that add-on is loaded ([Flow.djHidden])
+            window(GameWindows.DJ, "Dungeon Journal"),
+            null, null,
         )),
     )
 
@@ -245,12 +248,15 @@ object HomePauseModel {
         var winOff: Map<String, String> = emptyMap()
         /** feat/legacy-room: the Legacy slice greyed with the game's own line until Legacy is unlocked (LegacyModel.wheelOff); null = live */
         var legacyOff: String? = null
+        /** feat/dj-pad: the Dungeon Journal slice hidden (the add-on not loaded: GameWindows.djHidden); set by the view like [winOff] */
+        var djHidden = true
 
         fun slices(): List<Slice?> = if (page == EMOTE_PAGE) EMOTES else PAGES[page].map { s ->
             when (s?.key) {
                 PolestarSkip.KEY_SKIP -> s.takeIf { psSkip }
                 PolestarSkip.KEY_PREV -> if (!psSkip) null else if (psPrev) s else s.copy(off = true, offLine = NOTHING_LINE)
                 LEGACY_KEY -> legacyOff?.let { s.copy(off = true, offLine = it) } ?: s
+                GameWindows.DJ -> if (djHidden) null else winOff[s.key]?.let { s.copy(off = true, offLine = it) } ?: s
                 else -> if (s?.kind == Kind.WINDOW) winOff[s.key]?.let { s.copy(off = true, offLine = it) } ?: s else s
             }
         }

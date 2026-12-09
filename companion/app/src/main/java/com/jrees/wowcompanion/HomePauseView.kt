@@ -755,6 +755,7 @@ class HomePauseView(
         // feat/wheel-game-windows: the game windows' greys follow the add-on's last `gwin` and the fight, at every frame
         val fight = runCatching { inFight() }.getOrDefault(false)
         flow.winOff = GameWindows.KEYS.mapNotNull { k -> GameWindows.offLine(k, GameWindows.doc, fight)?.let { k to it } }.toMap()
+        flow.djHidden = GameWindows.djHidden(GameWindows.doc)                 // feat/dj-pad: no DungeonJournal, no slice
         flow.legacyOff = runCatching { legacyOff() }.getOrNull()       // feat/legacy-room: greyed with the game's line until unlocked
     }
 
