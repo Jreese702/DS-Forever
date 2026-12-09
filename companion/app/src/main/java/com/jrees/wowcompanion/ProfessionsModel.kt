@@ -417,6 +417,18 @@ object ProfessionsModel {
     }
 
     /** "seen 2 h ago" beside the title of a book that is not live (UI Art's P2, seen); null while live */
+    /** a page header's skill: rank, max, modifier */
+    data class Skill(val rank: Int, val max: Int, val mod: Int)
+
+    /**
+     * THE PAGE'S SKILL BAR (issue 669, the player: "My proffessions are not advancing. its stuck on 194 but its actually above 225"):
+     * the open book's own line while it is live (the game's crafting window's bar), else the overview's - the game's
+     * GetProfessionInfo, read again on every SKILL_LINES_CHANGED. A book kept from an earlier visit never sets it: its rank is the
+     * day it was last seen. An overview with no rank (an older add-on, nothing read yet) leaves the kept book's.
+     */
+    fun pageSkill(prof: Profession, book: Book?, live: Boolean): Skill =
+        if (book != null && (live || prof.rank <= 0)) Skill(book.rank, book.max, book.mod) else Skill(prof.rank, prof.max, prof.mod)
+
     fun seenAgo(now: Long, seenAt: Long, live: Boolean): String? {
         if (live || seenAt <= 0L) return null
         val min = maxOf(0L, now - seenAt) / 60_000L
