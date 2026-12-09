@@ -2721,9 +2721,15 @@
 "Not saved: press Done": "Sin guardar: pulsa Listo",
 "Not saved: A, then Done": "Sin guardar: A y luego Listo",
 "Name used twice": "Nombre usado dos veces",
-"Saved": "Guardado"
+"Saved": "Guardado",
+"Spirit Healer: faster, no sickness": "Ángel de la resurrección: más rápido, sin debilidad",
+"Spirit Healer: faster": "Ángel de la resurrección: más rápido",
+"Your body is inside the dungeon: run back in": "Tu cuerpo está dentro de la mazmorra: vuelve a entrar",
+"Dungeon entrance: your body is inside": "Entrada de la mazmorra: tu cuerpo está dentro",
+"Your body: faster than the Spirit Healer": "Tu cuerpo: más rápido que el Ángel de la resurrección"
 },
 "templates": {
+"Spirit Healer: faster, %s sickness": "Ángel de la resurrección: más rápido, %s de debilidad",
 "Levels %s-%s": "Niveles %s-%s",
 "%s bosses": "%s jefes",
 "%s drops": "%s objetos",

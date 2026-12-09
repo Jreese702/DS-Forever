@@ -210,7 +210,7 @@ end
 -- "we need to make a way to basically edit the UI locations on the top screen from our UI menu"): the bar's place and size are the layout's (TapPad pad22 WC.lay.get("compass"): its top-centre at (dx, 4 + dy)
 -- 1080-line pixels from the screen's top-centre, scale s % of the frame: C.place); C.lay is the piece Hub's editor gathers. The target
 -- bar follows it until the target bar is moved itself (Hub uf23).
-WC.compass = { V = "cp46" }
+WC.compass = { V = "cp47" }
 do
     local C = WC.compass
     local PI = math.pi
@@ -1733,7 +1733,13 @@ do
     function C.pathTarget(me)
         local PN, PA = WC.pnav, C.PA
         local now = (type(GetTime) == "function" and GetTime()) or 0
-        if type(PN) ~= "table" or not (PN.active or C.psHold) or type(PN.legs) ~= "table" or not num(PN.legsAt) or now - PN.legsAt > PA.STALE_S then
+        -- cp47 (Map.lua cd1): also while a ghost with Polestar holding its corpse run (the red way back, whoever set it)
+        local gh = false
+        if type(PN) == "table" and type(PN.ghostHeld) == "function" then
+            local okH, h = pcall(PN.ghostHeld)
+            gh = okH and h == true
+        end
+        if type(PN) ~= "table" or not (PN.active or C.psHold or gh) or type(PN.legs) ~= "table" or not num(PN.legsAt) or now - PN.legsAt > PA.STALE_S then
             PA.st, C.paWhy = {}, "off"
             return nil
         end

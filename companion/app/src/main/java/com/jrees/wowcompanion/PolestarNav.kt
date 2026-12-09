@@ -94,7 +94,9 @@ class PolestarNav {
             if (pts.any { it.isNaN() }) continue
             out.add(Leg(l.optString("k", "walk"), if (l.has("c")) l.optInt("c") else null, pts))
         }
-        if (!active && !psOn) return         // a late route after a cancel: not ours any more (pn4: the held row's route is)
+        // a late route after a cancel: not ours any more (pn4: the held row's route is; cd1: so is Polestar's held corpse run while its
+        // death advice stands - Map.lua sends the advice before the route)
+        if (!active && !psOn && deathNow(nowMs) == null) return
         // a new plan starts the progress again; the 10 s resends of the same plan keep it
         val same = route.size == out.size && route.zip(out).all { (a, b) -> a.kind == b.kind && a.pts.contentEquals(b.pts) }
         if (!same) liveFrom = 1
@@ -119,8 +121,15 @@ class PolestarNav {
         return listOf(Leg(f.kind, f.cont, hit.second)) + legs.drop(1)
     }
 
-    /** the route when it is current: Polestar sends it every 10 s at least while guiding */
-    fun liveRoute(nowMs: Long): List<Leg>? = route.takeIf { (active || psOn) && it.isNotEmpty() && nowMs - routeAt <= STALE_MS }
+    /** cd1 (Map.lua): Polestar's death advice while a ghost (its corpse run's end and why), null when none */
+    @Volatile var death: CorpsePath.Advice? = null
+
+    /** cd1: the advice while it is current (the add-on re-sends it every 10 s while it stands) */
+    fun deathNow(nowMs: Long): CorpsePath.Advice? = death?.takeIf { nowMs - it.atMs <= STALE_MS }
+
+    /** the route when it is current: Polestar sends it every 10 s at least while guiding (cd1: also while it holds a corpse run) */
+    fun liveRoute(nowMs: Long): List<Leg>? =
+        route.takeIf { (active || psOn || deathNow(nowMs) != null) && it.isNotEmpty() && nowMs - routeAt <= STALE_MS }
 
     companion object {
         /** Polestar's own LIVE_REACH (RouteLines.lua): progress along the path moves only while the player is this near it */
