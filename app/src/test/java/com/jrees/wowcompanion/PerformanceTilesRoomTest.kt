@@ -143,7 +143,7 @@ class PerformanceTilesRoomTest {
         assertTrue(gb.parts.single() === r.perf)
         val t = tiles(r)
         assertEquals(listOf(PerformanceTileModel.LIMIT, PerformanceTileModel.FG, PerformanceTileModel.MEM, PerformanceTileModel.INDOOR,
-            PerformanceTileModel.STREAM), t.keys.toList())
+            PerformanceTileModel.STREAM, PerformanceTileModel.SLEEP), t.keys.toList())
         assertEquals(1, t.values.take(4).map { it.top }.distinct().size)
         assertEquals(16f, t.getValue(PerformanceTileModel.LIMIT).left, 0.5f)
         assertEquals(W - 16f, t.getValue(PerformanceTileModel.INDOOR).right, 0.5f)
