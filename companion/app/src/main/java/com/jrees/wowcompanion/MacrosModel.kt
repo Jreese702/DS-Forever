@@ -45,7 +45,12 @@ object MacrosModel {
 
     data class Count(val n: Int, val max: Int)
     /** a grid cell; s14 [locked] = the companion's own macro ("DS Combat" / "DS Attack", D6): view only */
-    data class Cell(val name: String, val icon: Int, val plus: Boolean = false, val locked: Boolean = false)
+    /** s20 `ws`: this macro has an edit NOT saved (a draft its Done never wrote) */
+    data class Cell(val name: String, val icon: Int, val plus: Boolean = false, val locked: Boolean = false, val waiting: Boolean = false)
+    /** Spells s20 `ws` AN EDIT WAITING (the user on 1.0.49: "I changed a macro and its using the old ability on it, like it didn't
+     *  save"): a draft that differs from its macro is NOT in the game. [name] its macro, [line] its line (null: a new line), [why] what
+     *  refuses Done now ("combat" / "window" / "loading" / "off"; null = Done writes it) */
+    data class Waiting(val name: String, val line: Int?, val why: String?)
     data class Mac(val name: String, val icon: Int, val lines: List<String>, val len: Int, val lock: Set<Int>, val more: Boolean,
                    val locked: Boolean = false)
     data class Keys(val col: Map<String, Int>, val s0: Int, val n: Int) {
@@ -123,6 +128,10 @@ object MacrosModel {
         /** s16: the editor's line asking to be removed (X on it: Cancel [B] / Remove [A]), and the focused line's X Remove hint */
         val remLine: Int? = null,
         val xRemove: Boolean = false,
+        /** s20: an edit not saved (`ws`), the selected macro just saved (`sv`), other macros with its name (`tw`: the bar runs the first) */
+        val waiting: Waiting? = null,
+        val saved: Boolean = false,
+        val twins: Int = 0,
     ) {
         val count: Count get() = if (tab == "c") char else general
     }
@@ -205,7 +214,7 @@ object MacrosModel {
             for (i in 0 until a.length()) {
                 val o = a.optJSONObject(i) ?: continue
                 cells += if (o.optBoolean("plus", false)) Cell("", 0, plus = true)
-                         else Cell(o.optString("n", ""), o.optInt("i", 0), locked = o.optBoolean("lk", false))
+                         else Cell(o.optString("n", ""), o.optInt("i", 0), locked = o.optBoolean("lk", false), waiting = o.optBoolean("ws", false))
             }
         }
         val mac = m.optJSONObject("mac")?.let { o ->
@@ -254,6 +263,8 @@ object MacrosModel {
             builder = builder(m.optJSONObject("b")), preset = preset(m.optJSONObject("ps")),
             ym = m.optBoolean("ym", false),
             remLine = intOrNull(m, "rem"), xRemove = m.optBoolean("xr", false),
+            waiting = m.optJSONObject("ws")?.let { o -> str(o, "n")?.let { Waiting(it, intOrNull(o, "l"), str(o, "why")) } },
+            saved = m.optBoolean("sv", false), twins = m.optInt("tw", 0).coerceAtLeast(0),
         )
     }
 
@@ -335,6 +346,38 @@ object MacrosModel {
         "full" -> "Full"
         "busy" -> "Busy"
         else -> "Not done"
+    }
+
+    /** s20: the room's word for an edit NOT saved (the user on 1.0.49: "like it didn't save") - plain about what saves it: in the builder
+     *  Done (or B: the user's pick "B saves", out of combat); elsewhere A on the line, then Done; a fight (or the game's window, the
+     *  macros loading / off) refuses both until it is over, and nothing saves it by itself. null = nothing waiting */
+    fun waitWord(w: Waiting?, view: String): String? = when {
+        w == null -> null
+        w.why == "combat" -> "Not saved: Done after the fight"
+        w.why == "window" -> "Not saved: game window open"
+        w.why != null -> "Not saved"
+        view == "build" -> "Not saved: press Done"
+        else -> "Not saved: A, then Done"
+    }
+
+    /** s20: the WCMACROS log line for a `macack` (null = nothing worth a line: an answer with no write, nothing refused, nothing
+     *  waiting). A write: its index, tab, bytes, how many of our bar slots / faces / sticks run its text now and how many macros answer
+     *  to its name (2+ = a twin: the bar's by-name reads find the first); a refusal: why; an edit left waiting: its line and why.
+     *  No macro name or text (the player's own words) */
+    fun ackLine(msg: JSONObject): String? {
+        val op = msg.optString("op", "?")
+        val ok = msg.optBoolean("ok", true)
+        val w = msg.optJSONObject("w")
+        val ws = msg.optJSONObject("ws")
+        val b = StringBuilder()
+        if (!ok) b.append("refused: $op (${msg.optString("why")})")
+        else if (w != null) b.append("saved: $op macro ${w.optInt("i")} (${if (w.optString("tab") == "c") "character" else "general"}) " +
+            "${w.optInt("len")} bytes; copies now: bar ${w.optInt("r")}, faces ${w.optInt("f")}, sticks ${w.optInt("s")}; " +
+            "macros with its name ${w.optInt("t")}")
+        else if (ws == null) return null
+        else b.append(op)
+        if (ws != null) b.append("; edit NOT saved: line ${intOrNull(ws, "l") ?: "new"}${str(ws, "why")?.let { " ($it)" } ?: ""}")
+        return b.toString()
     }
 
     /** the keyboard's line label */

@@ -2715,7 +2715,13 @@
 "Current": "Actual",
 "Soon": "Pronto",
 "Low level": "Nivel bajo",
-"Repeatable": "Repetible"
+"Repeatable": "Repetible",
+"Not saved: Done after the fight": "Sin guardar: Listo tras el combate",
+"Not saved: game window open": "Sin guardar: ventana del juego abierta",
+"Not saved: press Done": "Sin guardar: pulsa Listo",
+"Not saved: A, then Done": "Sin guardar: A y luego Listo",
+"Name used twice": "Nombre usado dos veces",
+"Saved": "Guardado"
 },
 "templates": {
 "Levels %s-%s": "Niveles %s-%s",

@@ -33,7 +33,7 @@ local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function" then return end
 local S, SN, CALL = WC.S, WC.SN, WC.CALL
 
-local SV = "s19"     -- bump on every change; s19 THE PLACEMENT GATE (WC.slotGate, below; fix/1047-freeze); s18 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() keyed the pet spells and the macro room under "Name-?" / nothing): PB.db and the macro room's who() are Safety k6's WC.charKey() - nil until the realm is known; s17 BLANK FIRST IN THE PRESETS (the user, 2026-11-18: "I need a blank template option on macros to just start a fresh new blank template"): MR.PRESETS' first tile is "blank" (no picks, no lines, the default icon's picture); on an empty macro (a New's editor) A on it writes nothing (only the icon back to the default when it is not, ONE EditMacro) and the editor goes blank - no tiles for this macro (st.blank = its name), the glow on + Line, More offers Presets again; on a macro with lines (More > Presets) its preview's Done asks Replace (Cancel [B] / Replace [A] within DEL_S) and the A is ONE EditMacro(i, nil, default icon, "") - the macro's name kept; never in a fight ("combat"), the other refusals as a preset's Done; the 8 tiles include it (the "last" Mouseover heal drops first); no row and no cell added; s16 X = REMOVE IN THE MACROS ROOM'S EDITOR (the user, 2026-11-18: "in the macro menu I need a button to delete a line, maybe just on the X glyph"; the pick "X = Remove"): in the editor's line list X on the focused line REMOVES it through the same ask as the builder's Remove (Cancel [B] / Remove [A] within DEL_S, ONE EditMacro on the A; the document's `rem` = the line asking, `xr` = the focused line shows the X Remove hint); a "|" line is refused ("locked"), a fight refuses the ask ("combat", no hint then) and the A; the line gone, the glow stays in its place (the next line, else the last, else + Line) and a draft held for this macro follows (its own line gone: the draft goes); the old hidden X "a line below" is More's first row "Insert below" (`o` "ins", `l` = the line the glow was last on); A on + Line still adds at the end; the builder's X (+ Case) and the grid's X (Bind) unchanged; no row and no cell added (a finger's X hint taps the row's `x`); s15 THE MACROS ROOM'S LOOK PASS (the user, 2026-11-16: "it needs to be a bit more visually consistent and the icon needs work for the room"; the pick "Full match": the rooms' flat header with no X, normal tabs with gold arrows, Morpheus headings, one A button plus Y More like Quests, Cancel / Confirm for delete / replace, the builder's pieces in theme colours, the game's tooltip): the editor's buttons are + Line and MORE (s21, s22), the builder's Done and MORE (s19, s17); More is a one-column pop-out (`k` "more": Presets / Delete in the editor, Aa Text / Remove or Revert in the builder; a row the fight refuses says `off`); Y opens More wherever Y has no work of its own (a line's Move, a case's Remove, a chip's reset keep theirs: the document's `ym`); Delete, a stored line's Remove and a preset's Replace ASK (the app draws Cancel [B] / Confirm [A]): while one asks, A confirms, B cancels and every other press does nothing, for DEL_S = 6 s (Quests' confirm) - no relabel arm, no row and no cell added (38 columns, the Calendar row's guest still); s14 REVIEW (same branch, same tag, as s10's; the user, 2026-11-16: the recipes "make no sense"): a stored line opened and finished unchanged writes NOTHING even when its spaces differ from the composed text (MR.dirty by MR.norm, the parser's own rule: no Revert, no Draft); a fight refuses Done and a preset's Done as "combat" before any fault (the design's 7: the chips neutral); a preset's missing pick puts the cursor on THAT pick; a unit typed by name with accents (es / fr realms) reads back as a unit, not a text line; a stored line's Chat line opens its keyboard on the line's own text (an empty Done would remove it without Remove's second A); s14 THE MACRO BUILDER v2 (the user, 2026-11-16: the Macros room's recipes "make no sense" and only add lines; the picks: every RECOMMENDED option of design_macrobuilder): the block at the end of this file builds each LINE - an action and its spell, then "first try on ... if ..." / "else ..." cases (MR.parse / MR.compose / MR.check, the one grammar; the app has none) - shown as strips of icons and short tags (`ls`); PRESETS (whole macros) on a new or empty macro, replacing one with lines after a second A; Select = Done (capture v4 extra PADBACK; Start stays the pause wheel); "On" lists the controller's targets first (soft enemy / soft friend, the CVar read only), Mouseover last; the companion's own "DS Combat" / "DS Attack" macros are view only (a lock); the writes: the builder's Done, a line's Remove, a Move's drop, a preset's Done, the icon - ONE EditMacro each behind the one guard; the row's keys gain y / ok (38 columns, the Calendar row's guest still); s13 THE PET'S PICKS IN THE MACROS ROOM (the user, 2026-11-16: "the macro room needs some work- ... also things like my pet attack are missing from the spells options."): with a pet out, + Spell/Item lists the pet's commands (the game's own secure slash commands: /petattack, /petfollow, /petstay, /petpassive, /petdefensive, /petaggressive, /petdismiss, and /petmoveto / /petassist / /petdefensiveassist only when the pet bar has that button; the game's words and pet-bar pictures; row kind "p" with its line `l`) and the pet book's spells ("/cast <name>", Spells s10p's bindable ones), after the player's spells, before the bag items (MR.petPicks); a recipe takes the pet's spells, never a command; read only, nothing else changed; s12 THE MACROS ROOM'S ROW SHARED WITH THE CALENDAR'S (the 1.0.32 test build, code 1472: with six bags, the cast bar and both radials the 56-row tap pad had no row left for the lazy "mac" row, and the room said "No pad row"): "mac" is the GUEST of the Calendar room's row "cal" (TapPad pad21 opts.share; the two rooms are never on the bottom screen together), leased to the room on each ask (Book's padtab 39 then 34; the app asks on every showing: the document's `sh`), its keys only while it is on the row (MR.onRow); the game's macro window makes / takes the row only while the room wants the controller; with no Calendar row, a row of its own as before; s11 THE 1.0.32 TEST BUILD MERGE (code 1472): feat/macro-room and feat/pet-spell-binding both tagged s10, both kept (The Macros room = s10, Pet spells = s10p, its reviews = s10a / s10b; the pet branch's Book b63 / PadMap m163 are b63p / m163p in its notes); s10 THE MACROS ROOM (the user, 2026-11-13: "Lets scrap the smart ranged attack and start building a macro room. The calender can be moved up to a button on the right side of the map name make it small. Use the room slot for macros."): the block at the end of this file (WC.macroRoom: the "macros" document, the controller guest "macros", the lazy pad row "mac", the player's own New / Done / Delete, the Bind box for a macro); s10 REVIEW (same branch, same tag, as eaa3d23c did; the user's "start building a macro room"): the selection is the macro's INDEX while it still holds its name (the game lets two macros share a name: A / Delete / the preview hit the one under the glow), a write re-finds its macro by the game's own returned index; a bind of a name another macro shares is refused ("taken": our buttons find a macro by name); "#showtooltip" goes on the macro's FIRST line; `wxa` = the `wx` cell really is the window's close button (its ack says so); `norow` also when the row exists but is not placed (the smallest UI scale); our stored binds follow a rename / go with a delete only when no other macro keeps that name; a finger's a / x / b no longer claims the controller (only the capture's own press proves a hold); s10b (review of feat/pet-spell-binding, #234, the user: "build it"): a pet spell is PASSIVE as the game's own Spellbook says (its book item's isPassive / IsSpellBookItemPassive, the spell's own IsSpellPassive), never by the pet bar's state - the server packs every spell that cannot auto-cast with state 1, so the high-byte-1 / IsPetActionPassive readings made Seduction, Spell Lock and Sacrifice "passive": no number, no Bind, hidden with Hide Passives; s10a (review of feat/pet-spell-binding, #234, the user: "build it"): only a pet WITH A BOOK (the game's own Pet tab: HasPetSpells() and PetHasSpellbook()) has spells of ours - a charmed / possessed unit (Mind Control, Enslave) has pet spells but no book, so its spells are never kept as this character's pet spells (WC.spellsPetName), never numbered, and a travelling pet slot reads nothing then (WC.spellsPetAt / WC.spellsPetSlotOf): a mob's spell sharing an id with one of the player's own never turns that spell into a "pet spell" cast by bare name; s10p PET SPELLS (#234, the user: "build it"): the pet book's SPELLS get numbers (`pv`, after the player's top ranks, before the lower ranks), never its passives or its commands (Attack / Follow / Stay ... have their homes); each pet item says `cmd` (a command), `bind` (a spell that can go on a button) and `pb` (on the pet bar), its bars are the game's own FindPetActionButtons; the Pet tab is line WC.SPELLS_PET_LINE (101); a pet book slot k travels as WC.SPELLS_PET_SLOT0 + k (5000 + k) through the Bind box and the Controller room's puts (WC.spellsPetAt / WC.spellsBankSlot read it back); WC.spellsPetName(id) = the name our own secure buttons cast a pet spell by (CastSpellByName, the game's /cast), remembered per character (WowCompanionSpellsDB.petSpellBy[name-realm]); s9 RANK UP REVIEW (the user, 2026-11-12: "I know we have something in place to rank up abilities on login, but maybe for skills that are already on a bar a prompt to allow them to be ranked up when a new rank is learned is available?"): WC.spellsNewsHas(id) = that spell was learned this load (PadMap m144: rankSync leaves an entry for the rank-up prompt only then); s8 RANK UP (the user, 2026-11-12: "I know we have something in place to rank up abilities on login, but maybe for skills that are already on a bar a prompt to allow them to be ranked up when a new rank is learned is available?"): `rk` = for each just-learned spell that is the top rank now, how many lower copies are on buttons (PadMap m143 WC.rankUpList: bars, radial, In-combat), so Home can ask; s7 s7: loose fly-out members (aspects) numbered; the app shows it, so a stale build is visible
+local SV = "s20"     -- bump on every change; s20 AN EDIT WAITING SAYS SO (fix/macro-save; the user on 1.0.49: "I changed a macro and its using the old ability on it, like it didn't save"): a line built and left with B (or refused: a fight, the game's window) was only a DRAFT - the macro kept its old text and the room drew it like the rest; now the document says `ws` (an edit not saved: its macro, its line, why Done cannot write it now), the grid cell `ws`, `sv` (the selected macro was just saved), `tw` (other macros with its name: the bar runs the FIRST by name); every body write tells PadMap at once (m229 WC.padMap.macroEdited: our buttons' copies of its text set again, never waiting on UPDATE_MACROS) and its ack carries `w` (the log line); B in the builder on a changed line SAVES it out of combat like the game's window's close (the user's pick "B saves": one press, ONE EditMacro, Done's checks; a fight / the game's window: the draft kept, "Not saved"); never written by itself; s19 THE PLACEMENT GATE (WC.slotGate, below; fix/1047-freeze); s18 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() keyed the pet spells and the macro room under "Name-?" / nothing): PB.db and the macro room's who() are Safety k6's WC.charKey() - nil until the realm is known; s17 BLANK FIRST IN THE PRESETS (the user, 2026-11-18: "I need a blank template option on macros to just start a fresh new blank template"): MR.PRESETS' first tile is "blank" (no picks, no lines, the default icon's picture); on an empty macro (a New's editor) A on it writes nothing (only the icon back to the default when it is not, ONE EditMacro) and the editor goes blank - no tiles for this macro (st.blank = its name), the glow on + Line, More offers Presets again; on a macro with lines (More > Presets) its preview's Done asks Replace (Cancel [B] / Replace [A] within DEL_S) and the A is ONE EditMacro(i, nil, default icon, "") - the macro's name kept; never in a fight ("combat"), the other refusals as a preset's Done; the 8 tiles include it (the "last" Mouseover heal drops first); no row and no cell added; s16 X = REMOVE IN THE MACROS ROOM'S EDITOR (the user, 2026-11-18: "in the macro menu I need a button to delete a line, maybe just on the X glyph"; the pick "X = Remove"): in the editor's line list X on the focused line REMOVES it through the same ask as the builder's Remove (Cancel [B] / Remove [A] within DEL_S, ONE EditMacro on the A; the document's `rem` = the line asking, `xr` = the focused line shows the X Remove hint); a "|" line is refused ("locked"), a fight refuses the ask ("combat", no hint then) and the A; the line gone, the glow stays in its place (the next line, else the last, else + Line) and a draft held for this macro follows (its own line gone: the draft goes); the old hidden X "a line below" is More's first row "Insert below" (`o` "ins", `l` = the line the glow was last on); A on + Line still adds at the end; the builder's X (+ Case) and the grid's X (Bind) unchanged; no row and no cell added (a finger's X hint taps the row's `x`); s15 THE MACROS ROOM'S LOOK PASS (the user, 2026-11-16: "it needs to be a bit more visually consistent and the icon needs work for the room"; the pick "Full match": the rooms' flat header with no X, normal tabs with gold arrows, Morpheus headings, one A button plus Y More like Quests, Cancel / Confirm for delete / replace, the builder's pieces in theme colours, the game's tooltip): the editor's buttons are + Line and MORE (s21, s22), the builder's Done and MORE (s19, s17); More is a one-column pop-out (`k` "more": Presets / Delete in the editor, Aa Text / Remove or Revert in the builder; a row the fight refuses says `off`); Y opens More wherever Y has no work of its own (a line's Move, a case's Remove, a chip's reset keep theirs: the document's `ym`); Delete, a stored line's Remove and a preset's Replace ASK (the app draws Cancel [B] / Confirm [A]): while one asks, A confirms, B cancels and every other press does nothing, for DEL_S = 6 s (Quests' confirm) - no relabel arm, no row and no cell added (38 columns, the Calendar row's guest still); s14 REVIEW (same branch, same tag, as s10's; the user, 2026-11-16: the recipes "make no sense"): a stored line opened and finished unchanged writes NOTHING even when its spaces differ from the composed text (MR.dirty by MR.norm, the parser's own rule: no Revert, no Draft); a fight refuses Done and a preset's Done as "combat" before any fault (the design's 7: the chips neutral); a preset's missing pick puts the cursor on THAT pick; a unit typed by name with accents (es / fr realms) reads back as a unit, not a text line; a stored line's Chat line opens its keyboard on the line's own text (an empty Done would remove it without Remove's second A); s14 THE MACRO BUILDER v2 (the user, 2026-11-16: the Macros room's recipes "make no sense" and only add lines; the picks: every RECOMMENDED option of design_macrobuilder): the block at the end of this file builds each LINE - an action and its spell, then "first try on ... if ..." / "else ..." cases (MR.parse / MR.compose / MR.check, the one grammar; the app has none) - shown as strips of icons and short tags (`ls`); PRESETS (whole macros) on a new or empty macro, replacing one with lines after a second A; Select = Done (capture v4 extra PADBACK; Start stays the pause wheel); "On" lists the controller's targets first (soft enemy / soft friend, the CVar read only), Mouseover last; the companion's own "DS Combat" / "DS Attack" macros are view only (a lock); the writes: the builder's Done, a line's Remove, a Move's drop, a preset's Done, the icon - ONE EditMacro each behind the one guard; the row's keys gain y / ok (38 columns, the Calendar row's guest still); s13 THE PET'S PICKS IN THE MACROS ROOM (the user, 2026-11-16: "the macro room needs some work- ... also things like my pet attack are missing from the spells options."): with a pet out, + Spell/Item lists the pet's commands (the game's own secure slash commands: /petattack, /petfollow, /petstay, /petpassive, /petdefensive, /petaggressive, /petdismiss, and /petmoveto / /petassist / /petdefensiveassist only when the pet bar has that button; the game's words and pet-bar pictures; row kind "p" with its line `l`) and the pet book's spells ("/cast <name>", Spells s10p's bindable ones), after the player's spells, before the bag items (MR.petPicks); a recipe takes the pet's spells, never a command; read only, nothing else changed; s12 THE MACROS ROOM'S ROW SHARED WITH THE CALENDAR'S (the 1.0.32 test build, code 1472: with six bags, the cast bar and both radials the 56-row tap pad had no row left for the lazy "mac" row, and the room said "No pad row"): "mac" is the GUEST of the Calendar room's row "cal" (TapPad pad21 opts.share; the two rooms are never on the bottom screen together), leased to the room on each ask (Book's padtab 39 then 34; the app asks on every showing: the document's `sh`), its keys only while it is on the row (MR.onRow); the game's macro window makes / takes the row only while the room wants the controller; with no Calendar row, a row of its own as before; s11 THE 1.0.32 TEST BUILD MERGE (code 1472): feat/macro-room and feat/pet-spell-binding both tagged s10, both kept (The Macros room = s10, Pet spells = s10p, its reviews = s10a / s10b; the pet branch's Book b63 / PadMap m163 are b63p / m163p in its notes); s10 THE MACROS ROOM (the user, 2026-11-13: "Lets scrap the smart ranged attack and start building a macro room. The calender can be moved up to a button on the right side of the map name make it small. Use the room slot for macros."): the block at the end of this file (WC.macroRoom: the "macros" document, the controller guest "macros", the lazy pad row "mac", the player's own New / Done / Delete, the Bind box for a macro); s10 REVIEW (same branch, same tag, as eaa3d23c did; the user's "start building a macro room"): the selection is the macro's INDEX while it still holds its name (the game lets two macros share a name: A / Delete / the preview hit the one under the glow), a write re-finds its macro by the game's own returned index; a bind of a name another macro shares is refused ("taken": our buttons find a macro by name); "#showtooltip" goes on the macro's FIRST line; `wxa` = the `wx` cell really is the window's close button (its ack says so); `norow` also when the row exists but is not placed (the smallest UI scale); our stored binds follow a rename / go with a delete only when no other macro keeps that name; a finger's a / x / b no longer claims the controller (only the capture's own press proves a hold); s10b (review of feat/pet-spell-binding, #234, the user: "build it"): a pet spell is PASSIVE as the game's own Spellbook says (its book item's isPassive / IsSpellBookItemPassive, the spell's own IsSpellPassive), never by the pet bar's state - the server packs every spell that cannot auto-cast with state 1, so the high-byte-1 / IsPetActionPassive readings made Seduction, Spell Lock and Sacrifice "passive": no number, no Bind, hidden with Hide Passives; s10a (review of feat/pet-spell-binding, #234, the user: "build it"): only a pet WITH A BOOK (the game's own Pet tab: HasPetSpells() and PetHasSpellbook()) has spells of ours - a charmed / possessed unit (Mind Control, Enslave) has pet spells but no book, so its spells are never kept as this character's pet spells (WC.spellsPetName), never numbered, and a travelling pet slot reads nothing then (WC.spellsPetAt / WC.spellsPetSlotOf): a mob's spell sharing an id with one of the player's own never turns that spell into a "pet spell" cast by bare name; s10p PET SPELLS (#234, the user: "build it"): the pet book's SPELLS get numbers (`pv`, after the player's top ranks, before the lower ranks), never its passives or its commands (Attack / Follow / Stay ... have their homes); each pet item says `cmd` (a command), `bind` (a spell that can go on a button) and `pb` (on the pet bar), its bars are the game's own FindPetActionButtons; the Pet tab is line WC.SPELLS_PET_LINE (101); a pet book slot k travels as WC.SPELLS_PET_SLOT0 + k (5000 + k) through the Bind box and the Controller room's puts (WC.spellsPetAt / WC.spellsBankSlot read it back); WC.spellsPetName(id) = the name our own secure buttons cast a pet spell by (CastSpellByName, the game's /cast), remembered per character (WowCompanionSpellsDB.petSpellBy[name-realm]); s9 RANK UP REVIEW (the user, 2026-11-12: "I know we have something in place to rank up abilities on login, but maybe for skills that are already on a bar a prompt to allow them to be ranked up when a new rank is learned is available?"): WC.spellsNewsHas(id) = that spell was learned this load (PadMap m144: rankSync leaves an entry for the rank-up prompt only then); s8 RANK UP (the user, 2026-11-12: "I know we have something in place to rank up abilities on login, but maybe for skills that are already on a bar a prompt to allow them to be ranked up when a new rank is learned is available?"): `rk` = for each just-learned spell that is the top rank now, how many lower copies are on buttons (PadMap m143 WC.rankUpList: bars, radial, In-combat), so Home can ask; s7 s7: loose fly-out members (aspects) numbered; the app shows it, so a stale build is visible
 
 local MAX_LINES = 24        -- skill lines read (the game has General + class + a few)
 local MAX_ITEMS = 400       -- book entries read, all lines together
@@ -927,7 +927,8 @@ end
 -- loaded the macros ("loading": every read finds none until UPDATE_MACROS, PadMap m160's lesson); while the game rule turns macros off
 -- ("off"). New = CreateMacro(name, 134400, "", tab == the character's) (iconselector.lua's own call); a name's Done = EditMacro(i, name);
 -- every body change = ONE EditMacro(i, nil, nil, body) (the game's body-only form, blizzard_macroui.lua:366, MR.writeBody); Delete = More's
--- Delete, then the ask's A within DEL_S (DeleteMacro; s15). Nothing is written on B, on leaving, or by itself. The game's macro window is never opened; no
+-- Delete, then the ask's A within DEL_S (DeleteMacro; s15). Nothing is written on leaving or by itself (s20: B in the builder on a
+-- changed line = its Done, out of combat: the user's pick "B saves"). The game's macro window is never opened; no
 -- Blizzard UI Lua runs.
 -- THE STATE IS THE ADD-ON'S, as the Spellbook's and Bags' are: the capture hands the presses here and the app draws the "macros"
 -- document; a finger taps the k-th thing on show (s<k>) or A / X / B / Y / Done (a / x / b / y / ok). THE PAD ROW "mac" IS LAZY (the pad
@@ -959,7 +960,8 @@ end
 -- THE WRITES are the player's own and ONE EditMacro each, behind the one guard: the builder's Done (an unchanged draft writes nothing), a
 -- line's Remove (More's Remove, then the ask's A within DEL_S), a Move's drop, a preset's Done (a macro with lines: the ask's A), the
 -- icon picked. In a fight
--- Done is refused ("combat") and the draft is kept; B keeps the draft too. No RunMacroText, no SetBinding, no CVar write, no Blizzard
+-- Done is refused ("combat") and the draft is kept; s20: B on a changed line saves it as Done does (the player's one press, ONE
+-- EditMacro, the same guard), and in a fight / with the game's window open B keeps the draft ("Not saved"). No RunMacroText, no SetBinding, no CVar write, no Blizzard
 -- open / close. MR.CMDS / MR.CONDS / MR.PRESETS replace s10's six recipes; the row's keys gain `y` (Y) and `ok` (Done): 38 of 40 columns,
 -- no new row (the Calendar row's guest still).
 do
@@ -970,7 +972,9 @@ local MR = { GUEST = "macros", ROW = "mac", DEL_S = 6, ICON = 134400, NAME_MAX =
              -- layout; with no Calendar row (its add-on off) a row of its own as before
              SHARE = "cal",
              -- s14: at most 4 cases a line, 8 preset tiles, 18 cells in the Spell / Item grid (6 x 3), 24 in the other pop-outs
-             CASES = 4, TILES = 8, GRID = 18, POP = 24 }
+             CASES = 4, TILES = 8, GRID = 18, POP = 24,
+             -- s20: "Saved" shows this long after a body write
+             SAVED_S = 4 }
 -- the row's columns, FIXED: 0-13 the room's keys, then s0..s23 = the k-th thing on show (a grid cell, an editor row, a chip, a pop-out cell)
 MR.KEYS = { "h", "f", "fb", "a", "x", "b", "tg", "tc", "pp", "pn", "kx", "wx", "y", "ok" }
 MR.COL, MR.KEY = {}, {}
@@ -2514,6 +2518,11 @@ function MR.doc()
         local wx = MR.cells and MR.cells[MR.COL.wx]
         d.wxa = (wx and wx.wcArmed) and true or nil
     end
+    -- s20 AN EDIT WAITING (the user on 1.0.49: "I changed a macro and its using the old ability on it, like it didn't save"): a draft
+    -- that differs from its macro is NOT in the game - n = its macro, l = its line (nil: a new line), why = what refuses Done now
+    -- ("combat" / "window" / "loading" / "off"; nil = Done writes it). Never written by itself: the player's Done does
+    local wd = st.draft
+    if wd and MR.dirty(wd) and plain(wd.mac) then d.ws = { n = wd.mac, l = wd.idx, why = MR.canWrite() } end
     if not d.ready or d.off then return d end
     -- what shows under an open keyboard: the place it was opened from
     local view = (st.mode == "kbd" and st.kbd and st.kbd.back) or st.mode
@@ -2526,7 +2535,9 @@ function MR.doc()
             if it.plus then cells[k] = { plus = true }
             else
                 local n, ic, b = MR.info(it.abs)
-                cells[k] = { n = n or "", i = ic, lk = MR.isDS(n, b) or nil }
+                -- s20: this macro has an edit not saved (the draft's macro, by name: a draft follows its macro's name)
+                local wsd = st.draft and MR.dirty(st.draft) and n ~= nil and st.draft.mac == n
+                cells[k] = { n = n or "", i = ic, lk = MR.isDS(n, b) or nil, ws = wsd or nil }
             end
         end
         d.cells = cells
@@ -2540,6 +2551,10 @@ function MR.doc()
         for k, ln in ipairs(lines) do if ln:find("|", 1, true) then lock[#lock + 1] = k end end
         d.mac = { n = n, i = ic, lines = lines, len = #(b or ""), lock = (#lock > 0) and lock or nil, more = (#lines > MR.LINE_ROWS) or nil,
                   lk = MR.isDS(n, b) or nil }
+        -- s20: just saved (SAVED_S); other macros with this name (the bar's by-name reads, ours and the router's, find the FIRST)
+        if st.svAt and n and st.svName == n and GetTime() - st.svAt <= MR.SAVED_S then d.sv = true end
+        local tw = n and (MR.named(n) - 1) or 0
+        if tw > 0 then d.tw = tw end
     end
     if view == "edit" or view == "move" then
         local rows = MR.editRows()
@@ -2621,7 +2636,13 @@ end
 function MR.ack(op, ok, why)
     st.ackN = st.ackN + 1
     st.note = (not ok) and why or nil
-    pcall(function() WC.send(WC.encode({ type = "macack", v = SV, op = op, ok = ok and true or false, why = why, n = st.ackN })) end)
+    -- s20: a write's log fields (MR.written), and an edit still waiting after this answer (`ws`: its line, why Done cannot write now)
+    local w = ok and st.wlog or nil
+    st.wlog = nil
+    local d = st.draft
+    local ws = (d and (op == "keep" or not ok) and MR.dirty(d)) and { l = d.idx, why = MR.canWrite() } or nil   -- a write's own goes after it
+    pcall(function() WC.send(WC.encode({ type = "macack", v = SV, op = op, ok = ok and true or false, why = why, n = st.ackN,
+                                         w = w, ws = ws })) end)
 end
 
 -- ---------------------------------------------------------------- the controller: a guest of the shared capture (Calendar's c14 rules)
@@ -2713,7 +2734,7 @@ function MR.hold()
     end
     MR.emit()
 end
--- the room left (the app's `f`, or `fb` for B): whatever was half done goes quietly; nothing is written (the builder's draft is kept)
+-- the room left (the app's `f`, or `fb` for B at the grid): whatever was half done goes quietly; nothing is written (a draft is kept)
 function MR.free(why)
     ctlr.want = false
     if st.mode == "bind" and type(WC.spellsBindHosted) == "table" then pcall(WC.spellsBindHosted.abort, "left") end
@@ -2823,7 +2844,25 @@ function MR.writeBody(i, name, nb, icon)                                -- s17: 
     if type(nb) ~= "string" or #nb > MR.BODY_MAX then return false, "long" end
     local ok = CALL(function() return EditMacro(i, nil, icon, nb) end)
     if not ok or not MR.findAndFocus(name, i) then return false, "refused" end
+    MR.written(i, name, nb)
     return true
+end
+-- s20 (fix/macro-save; the user on 1.0.49: "I changed a macro and its using the old ability on it, like it didn't save"): a body just
+-- written - "Saved" on show for SAVED_S, PadMap's copies of the text set again at once (m229: the router's per-slot copy, the faces',
+-- the sticks'; inside this same press, out of combat), and what the ack's log line says: `w` = { i = the index written, tab, len = its
+-- bytes, r / f / s = our bar slots / faces / sticks running its text now, t = macros answering to its name (2+ = a twin: the bar's
+-- by-name reads find the FIRST) }. Nothing else is written
+function MR.written(i, name, nb)
+    st.svAt, st.svName = GetTime(), name
+    local w = { i = i, tab = (i > (MR.maxes())) and "c" or "g", len = #nb }
+    local pm = WC.padMap
+    if type(pm) == "table" and type(pm.macroEdited) == "function" then
+        local okR, r = pcall(pm.macroEdited, name)
+        if okR and type(r) == "table" then w.r, w.f, w.s, w.t = r.r, r.f, r.s, r.t end
+    end
+    if w.t == nil then w.t = MR.named(name) end
+    st.wlog = w
+    C_Timer.After(MR.SAVED_S + 0.1, function() MR.emit(true) end)
 end
 -- line [line] (1..L) becomes [text] (an emptied line goes); [at] = a NEW line at that place (past the end: the end)
 function MR.setLine(line, at, text)
@@ -2883,30 +2922,31 @@ end
 
 -- ---------------------------------------------------------------- s14 the builder's finishing presses
 -- Done (Select, the Done chip, a finger's `ok`): the hard faults refuse it (the cursor on the bad chip); a fight refuses it (the draft
--- kept); an unchanged draft writes nothing; else ONE write
-function MR.bDone()
+-- kept); an unchanged draft writes nothing; else ONE write. s20: [op] = the answer's op ("done"; "back" = B's save, MR.back)
+function MR.bDone(op)
+    op = op or "done"
     local d = st.draft
     if not d then st.mode = "edit" return end
     local i = MR.selIndex()
-    if not i then MR.ack("done", false, "missing") return end
+    if not i then MR.ack(op, false, "missing") return end
     -- (s14 review) the design's 7: in a fight the chips stay neutral and Done is refused as "combat" (the draft kept), never by a fault
-    if combat() then MR.ack("done", false, "combat") return end
+    if combat() then MR.ack(op, false, "combat") return end
     local name, _, body = MR.info(i)
     local lines = MR.lines(body)
     local nb = MR.bodyWith(d, lines)
     local h, hc = MR.hard(d.L, #nb)
-    if h then st.bc = hc or st.bc; MR.ack("done", false, h) return end
+    if h then st.bc = hc or st.bc; MR.ack(op, false, h) return end
     local why = MR.canWrite()
-    if why then MR.ack("done", false, why) return end
-    if d.idx and lines[d.idx] ~= d.orig then MR.ack("done", false, "changed") return end   -- the macro changed elsewhere meanwhile
+    if why then MR.ack(op, false, why) return end
+    if d.idx and lines[d.idx] ~= d.orig then MR.ack(op, false, "changed") return end   -- the macro changed elsewhere meanwhile
     if not MR.dirty(d) then
         st.draft, st.pop, st.mode = nil, nil, "edit"
         st.efk = "l" .. d.idx
-        MR.ack("done", true)
+        MR.ack(op, true)
         return
     end
     local ok, err = MR.writeBody(i, name, nb)
-    MR.ack("done", ok, err)
+    MR.ack(op, ok, err)
     if not ok then return end
     st.efk = "l" .. (d.idx or math.max(1, math.min(d.at or (#lines + 1), #lines + 1)))
     st.draft, st.pop, st.mode = nil, nil, "edit"
@@ -3434,8 +3474,21 @@ function MR.moveDrop()
 end
 function MR.back()
     if st.pop then MR.popClose() return end
-    if st.mode == "build" then st.mode, st.remAt = "edit", nil                -- the draft is KEPT (B in the builder)
+    if st.mode == "build" then
+        -- s20 B SAVES (the user's pick, 2026-12-08, after "I changed a macro and its using the old ability on it, like it didn't save"):
+        -- B on a CHANGED line saves it out of combat, as closing the game's own macro window does - the player's one press, ONE
+        -- EditMacro through Done's own checks (MR.bDone: the one guard, the hard faults, the macro changed elsewhere). In a fight, with
+        -- the game's window open (or the macros loading / off) nothing is tried: the draft is KEPT and the room says "Not saved"
+        local d = st.draft
+        if d and MR.dirty(d) and MR.canWrite() == nil then
+            MR.bDone("back")
+            if st.mode == "edit" and not st.draft then return end           -- saved: the editor, the glow on the line
+        end
+        local refused = st.draft and MR.dirty(st.draft) and st.note ~= nil   -- B's save refused (its answer already said why)
+        st.mode, st.remAt, st.pop = "edit", nil, nil                         -- else the draft is KEPT
         if st.draft then st.efk = st.draft.idx and ("l" .. st.draft.idx) or "add" end
+        -- s20: an edit left NOT saved says so (the ack's `ws`: the app's status and its log line)
+        if st.draft and MR.dirty(st.draft) and not refused then MR.ack("keep", true) end
     elseif st.mode == "move" then st.mode, st.mv = "edit", nil              -- nothing written
     elseif st.mode == "ps" then st.mode = (st.ps and st.ps.back == "pre") and "pre" or "edit"; st.ps = nil
     elseif st.mode == "pre" then st.mode = "edit"

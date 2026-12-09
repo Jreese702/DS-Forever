@@ -339,7 +339,7 @@ comp = lupa.LuaRuntime().eval('function(s, n) local f, e = loadstring(s, n); ret
 for k in ("spells", "book", "padmap"):
     e = comp(SRC[k], k)
     check(e is None, "a. Lua 5.1 compiles %s" % os.path.basename(F[k]), e or '')
-check('local SV = "s19"' in SRC["spells"] and 'local BV = "b107"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172,
+check('local SV = "s20"' in SRC["spells"] and 'local BV = "b107"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172,
       "a. the versions: Spells s14, Book b65, PadMap m166")
 check('s14 THE MACRO BUILDER v2 (the user, 2026-11-16: the Macros room\'s recipes "make no sense"' in SRC["spells"],
       "a. Spells s14's header note quotes the user")
@@ -695,12 +695,13 @@ b2 = bdoc(L)
 check(b2.get('t') == '/cast [help,nodead][@player] Healing Wave' and [c.get('u') for c in b2.get('cs')] == [None, 'player']
       and b2['cs'][0].get('f') == ['help', '!dead'],
       "g. Else on me: the plain step first gets the spell's own test (a friend, alive), then '@player': ONE clause (merged)", b2.get('t'))
-# B keeps the draft
-L.execute('MLOG = {}')
+# B in a fight keeps the draft (s20: out of combat B saves it - section ag)
+L.execute('MLOG = {}; ' + COMBAT_ON)
 press(L, "PAD2")
 d = mdoc(L)
 check(d.get('mode') == 'edit' and (d.get('dr') or {}).get('n') == 1 and mlog(L) == [] and L.eval('mbody("Alpha")') == '/cast Healing Wave',
-      "g. B: the editor; the draft KEPT (marked on its line), nothing written", (d.get('dr'), mlog(L)))
+      "g. B in a fight: the editor; the draft KEPT (marked on its line), nothing written", (d.get('dr'), mlog(L)))
+L.execute(COMBAT_OFF)
 press(L, "PAD1")
 check(bdoc(L).get('t') == '/cast [help,nodead][@player] Healing Wave' and bdoc(L).get('dr') is True, "g. A on the line again: the draft back")
 # Revert
@@ -831,7 +832,9 @@ L.execute('MLOG = {}')
 kbd_done(L, "Bob", allow=False)
 check(bdoc(L).get('t') == '/cast [@Bob] !Frostbolt' and mlog(L) == [] and mdoc(L).get('mode') == 'build',
       "g. ... 'Bob' typed: '@Bob' on the case, NOTHING written, back in the builder", bdoc(L).get('t'))
-press(L, "PAD2")
+L.execute('ALLOW = true'); press(L, "PAD2"); L.execute('ALLOW = false')     # s20: B on a changed line saves it (the player's press)
+check(mlog(L) == ['edit 1 nil /cast [@Bob] !Frostbolt\n/cast [harm,nodead] Lightning Bolt\n/cast [harm,nodead][] Lightning Bolt'],
+      "g. s20: B saves the changed line (ONE write)", mlog(L))
 check(clean(L) == {}, "g. clean (the typed unit)", clean(L))
 
 # ================================================================ h. Delete, and our stored binds following a rename / delete
@@ -1707,7 +1710,8 @@ chip(L, 'arg'); pick_row(L, lambda r: r.get('u') == 'name')
 kbd_done(L, "Bob", allow=False)
 check(bdoc(L).get('t') == '/target Bob' and mlog(L) == [], "ab. Name...: '/target Bob' (the command's argument, not a case's unit), nothing written",
       bdoc(L).get('t'))
-press(L, "PAD2"); L.execute('MRx.st.draft = nil')
+L.execute('ALLOW = true'); press(L, "PAD2"); L.execute('ALLOW = false')     # s20: B saves it
+check(L.eval('mbody("Alpha")') == '/target Bob', "ab. s20: B saves '/target Bob'", L.eval('mbody("Alpha")'))
 check(clean(L) == {}, "ab. clean (/target)", clean(L))
 
 # ================================================================ ac. (s14) the document's size with the builder and the strips
@@ -1910,8 +1914,8 @@ check(mdoc(L).get('mode') == 'build' and bdoc(L).get('at') == 4 and not bdoc(L).
 L.execute('MRx.st.draft = nil'); press(L, "PAD2")
 press(L, "PADDUP"); press(L, "PADDUP"); press(L, "PAD1"); chip(L, 'keep')
 check(bdoc(L).get('ln') == 2 and bdoc(L).get('dr') is True, "af. line 2 changed in the builder (a draft)", bdoc(L).get('t'))
-press(L, "PAD2")
-check(mdoc(L).get('dr') == {'n': 2} and mdoc(L).get('ef') == 'l2', "af. B: line 2's draft held", mdoc(L).get('dr'))
+L.execute(COMBAT_ON); press(L, "PAD2"); L.execute(COMBAT_OFF)               # s20: B in a fight keeps it (out of one it saves)
+check(mdoc(L).get('dr') == {'n': 2} and mdoc(L).get('ef') == 'l2', "af. B in a fight: line 2's draft held", mdoc(L).get('dr'))
 press(L, "PADDUP")
 L.execute('MLOG = {}')
 press(L, "PAD3"); pa(L)
@@ -1919,7 +1923,7 @@ check(mlog(L) == ['edit 1 nil /cast Lightning Bolt\n/wave'] and mdoc(L).get('dr'
       mdoc(L).get('dr'))
 press(L, "PAD1")
 check(bdoc(L).get('ln') == 1 and bdoc(L).get('dr') is True, "af. ... A on it: the same draft, still changed", bdoc(L).get('t'))
-press(L, "PAD2")
+L.execute(COMBAT_ON); press(L, "PAD2"); L.execute(COMBAT_OFF)               # s20: kept (a fight)
 L.execute('MLOG = {}')
 press(L, "PAD3"); pa(L)
 check(mlog(L) == ['edit 1 nil /wave'] and 'dr' not in mdoc(L), "af. the draft's own line removed: the draft goes with it", mdoc(L).get('dr'))
@@ -1942,6 +1946,98 @@ check(mdoc(L).get('note') == 'combat' and mlog(L) == [] and L.eval('mbody("Alpha
       "af. a fight started while it asked: the A refused 'combat', nothing written", (mdoc(L).get('note'), mlog(L)))
 L.execute(COMBAT_OFF)
 check(clean(L) == {}, "af. clean (the fight)", clean(L))
+
+# ================================================================ ag. (Spells s20, PadMap m229) an edit that is waiting says so; a write reaches every copy
+# the user on 1.0.49: "I changed a macro and its using the old ability on it, like it didn't save" (edited in the Macros room, pressed on
+# the game's own bar, the OLD spell cast)
+check('"I changed a macro and its using the old ability on it, like it didn\'t save"' in SRC["spells"]
+      and '"I changed a macro and its using the old ability on it,\n-- like it didn\'t save"' in SRC["padmap"],
+      "ag. Spells s20 and PadMap m229 quote the user")
+check('local PV = "m229"' in SRC["padmap"] and 'macroEdited = function(name) return OV.macEdited(name) end' in SRC["padmap"],
+      "ag. PadMap m229: WC.padMap.macroEdited")
+L = opened([("Alpha", "/cast Lightning Bolt")], CHAR)
+# the bar: Alpha on slot 1 (the game's own road), the router's per-slot copy of its text
+L.execute('ACTIONINFO[1] = { "macro", 1 }; BARTEXT[1] = "Alpha"; fire("ACTIONBAR_SLOT_CHANGED", 1); advance(1)')
+MT1 = 'rawget(_G, "WowCompanionFaceRouter").a["wc-mt-1"]'
+check(L.eval(MT1) == '/cast Lightning Bolt', "ag. the router's copy of slot 1's macro text", L.eval(MT1))
+# X on the In combat layer holds Alpha too (the base face's own wc-fight-macro)
+L.execute('WowCompanionSpellsDB.combatOn = true')
+okF = L.eval('WowCompanion.padMap.putFight(1, 1, 5, "macro", "Alpha")')
+L.execute('advance(1)')
+F5 = 'rawget(_G, "WowCompanionCombatFace5")'
+f5 = lambda: (L.eval(F5) and L.eval(F5).a["wc-fight-macro"])
+check(okF and f5() == '/cast Lightning Bolt', "ag. X's In combat macro: its face button runs a copy of the text", (okF, f5()))
+press(L, "PAD1")
+tap(L, 2); tap(L, "a")
+check(mdoc(L).get('mode') == 'build' and bdoc(L).get('ln') == 1, "ag. line 1 in the builder", bdoc(L).get('ln'))
+chip(L, 'arg')
+pick_row(L, lambda r: r.get('n') == 'Healing Wave')
+check(bdoc(L).get('t') == '/cast Healing Wave' and bdoc(L).get('dr') is True, "ag. Healing Wave picked: a changed draft", bdoc(L).get('t'))
+d = mdoc(L)
+check(d.get('ws') == {'n': 'Alpha', 'l': 1}, "ag. the document says an edit is waiting (ws: its macro, its line; Done can write it)", d.get('ws'))
+n0 = nsent(L)
+L.execute('MLOG = {}; ' + COMBAT_ON)
+press(L, "PAD2")
+acks = docs(L, n0, 'macack')
+check(mlog(L) == [] and acks and acks[-1].get('op') == 'keep' and acks[-1].get('ok') is True and acks[-1].get('ws') == {'l': 1, 'why': 'combat'},
+      "ag. B in the builder IN A FIGHT: nothing written; its answer says the edit is NOT saved (op keep, ws, combat)", acks[-1] if acks else None)
+d = mdoc(L)
+check(d.get('mode') == 'edit' and d.get('ws') == {'n': 'Alpha', 'l': 1, 'why': 'combat'} and d['mac']['lines'] == ['/cast Lightning Bolt'],
+      "ag. the editor: the macro still holds the OLD line, ws says the edit waits (combat)", (d.get('ws'), d['mac']['lines']))
+press(L, "PAD2")
+d = mdoc(L)
+check(d.get('mode') == 'grid' and (d.get('cells') or [{}])[0].get('ws') is True and 'ws' not in (d.get('cells') or [{}, {}])[1],
+      "ag. the grid: Alpha's cell says it has an edit waiting (ws), the others nothing", d.get('cells'))
+check(mlog(L) == [], "ag. ... and nothing is written by itself in the fight")
+L.execute(COMBAT_OFF)
+check(mlog(L) == [] and L.eval('mbody("Alpha")') == '/cast Lightning Bolt' and mdoc(L).get('ws', {}).get('why') is None,
+      "ag. the fight over: still nothing written (only the player's press writes)", mlog(L))
+# the game's own macro window open: B keeps the draft too ("Not saved: game window open")
+press(L, "PAD1"); tap(L, 2); tap(L, "a")
+check(bdoc(L).get('t') == '/cast Healing Wave', "ag. A on the line: the same draft again", bdoc(L).get('t'))
+L.execute('mkwin("MacroFrame", true)')
+L.execute('ALLOW = true'); press(L, "PAD2"); L.execute('ALLOW = false')
+check(mlog(L) == [] and mdoc(L).get('ws') == {'n': 'Alpha', 'l': 1, 'why': 'window'}, "ag. B with the game's window open: kept, ws.why = window",
+      mdoc(L).get('ws'))
+L.execute('MacroFrame:Hide()')
+# out of combat B SAVES (the user's pick "B saves"): ONE EditMacro; every copy follows AT ONCE (the stub's EditMacro fires no UPDATE_MACROS)
+tap(L, 2); tap(L, "a")
+n1 = nsent(L)
+L.execute('MLOG = {}; ALLOW = true'); press(L, "PAD2"); L.execute('ALLOW = false')
+acks = docs(L, n1, 'macack')
+w = (acks[-1].get('w') or {}) if acks else {}
+check(mlog(L) == ['edit 1 nil /cast Healing Wave'] and mdoc(L).get('mode') == 'edit' and mdoc(L).get('ef') == 'l1',
+      "ag. B out of combat: ONE EditMacro, the editor, the glow on the line", mlog(L))
+check(acks and acks[-1].get('op') == 'back' and acks[-1].get('ok') is True and 'ws' not in acks[-1]
+      and w.get('i') == 1 and w.get('tab') == 'g' and w.get('len') == 18 and w.get('r') == 1 and w.get('f') == 1 and w.get('s') == 0 and w.get('t') == 1,
+      "ag. its answer (op back) and log fields: index 1, General, 18 bytes, 1 bar slot + 1 face run its text now, 1 macro of that name", acks[-1] if acks else None)
+check(L.eval(MT1) == '/cast Healing Wave', "ag. the router's slot copy is the NEW text at once (not waiting on UPDATE_MACROS)", L.eval(MT1))
+check(f5() == '/cast Healing Wave', "ag. X's face copy is the NEW text at once (faceSetup again)", f5())
+d = mdoc(L)
+check('ws' not in d and d.get('sv') is True and 'tw' not in d, "ag. the document: nothing waiting, `sv` = just saved", (d.get('ws'), d.get('sv')))
+L.execute('advance(5)')
+check('sv' not in mdoc(L), "ag. ... `sv` gone after SAVED_S")
+L.execute(COMBAT_ON)
+check(L.eval(MT1) == '/cast Healing Wave' and f5() == '/cast Healing Wave', "ag. the fight's start (m218's kept walk): still the new text",
+      (L.eval(MT1), f5()))
+L.execute(COMBAT_OFF)
+# an edit in the game's own window (UPDATE_MACROS, out of combat): X's face follows too (before m229 only a login / rename did)
+L.eval('function() GENM[GetMacroIndexByName("Alpha")].body = "/cast Lightning Shield" end')()
+L.execute('fire("UPDATE_MACROS"); advance(1)')
+check(f5() == '/cast Lightning Shield' and L.eval(MT1) == '/cast Lightning Shield', "ag. edited in the game's window: UPDATE_MACROS sets X's face again",
+      (f5(), L.eval(MT1)))
+check(clean(L) == {}, "ag. clean (no write outside a press, none in the lockdown, no snippet error)", clean(L))
+# a twin: another macro answers to the selected one's name (the game's window allows it): `tw`, and the log's t
+L = opened([("Alpha", "/wave")], [("Alpha", "/dance")])
+press(L, "PAD1")
+d = mdoc(L)
+check(d.get('tw') == 1, "ag. a General and a Character macro both called Alpha: tw = 1 (the bar's by-name reads find the first)", d.get('tw'))
+check(L.eval('(function() local r = WowCompanion.padMap.macroEdited("Alpha"); return r and r.t end)()') == 2,
+      "ag. PadMap's answer counts both (t = 2)")
+L.execute(COMBAT_ON)
+check(L.eval('WowCompanion.padMap.macroEdited("Alpha")') is None, "ag. macroEdited in a fight: nothing set (nil), the faces wait")
+L.execute(COMBAT_OFF)
+check(clean(L) == {}, "ag. clean (twins)", clean(L))
 
 # ================================================================ the documents for the room's off-device render (MacrosShotsTest)
 DUMP = os.environ.get("MACRO_DUMP")
@@ -2093,6 +2189,23 @@ function iconize() for _, t in ipairs({ GENM, CHARM }) do for _, m in ipairs(t) 
                'CDS[8042] = { isActive = true, isOnGCD = true, startTime = SECRETV, duration = SECRETV }; fire("SPELL_UPDATE_COOLDOWN")')
     open(os.path.join(DUMP, "looks_padmap.json"), "w", encoding="utf-8").write(json.dumps({"type": "padmap", "v": "m165", "m": padmap(L7)}))
     open(os.path.join(DUMP, "looks_facecd.json"), "w", encoding="utf-8").write(json.dumps(docs(L7, n7, 'facecd')[-1]))
+    # (s20) an edit NOT saved: the builder, the editor (its line's tag), in a fight, the grid's mark; then Done: "Saved"; a twin name
+    LU = opened(SHOT, [("Heal", "#showtooltip\n/cast [@mouseover,help,nodead][] Healing Wave\n/say Healing %t")])
+    LU.execute(ICONS); LU.execute('iconize()')
+    press(LU, "PADDRIGHT"); press(LU, "PAD1")
+    tap(LU, 3); tap(LU, "a")
+    chip(LU, 'arg'); pick_row(LU, lambda r: r.get('n') == 'Healing Wave')
+    dump(LU, "build_unsaved")
+    LU.execute(COMBAT_ON); press(LU, "PAD2"); dump(LU, "edit_unsaved_combat")         # B in a fight: the draft kept
+    LU.execute(COMBAT_OFF); dump(LU, "edit_unsaved")
+    press(LU, "PAD2"); dump(LU, "grid_unsaved")
+    press(LU, "PAD1"); tap(LU, 3); tap(LU, "a")
+    LU.execute('ALLOW = true'); press(LU, "PAD2"); LU.execute('ALLOW = false'); dump(LU, "edit_saved")   # B saves (out of combat)
+    LT = opened(SHOT + [("Heal", "#showtooltip\n/cast Healing Wave")], [("Heal", "#showtooltip\n/cast [@mouseover,help,nodead][] Healing Wave")])
+    LT.execute(ICONS); LT.execute('iconize()')
+    for _ in range(3):
+        press(LT, "PADDRIGHT")
+    press(LT, "PAD1"); dump(LT, "edit_twin")
     print("dumped to", DUMP)
 
 print("\n%s (%d pass, %d fail)" % ("ALL PASS" if fails == 0 else "FAILURES", passes, fails))
