@@ -2810,9 +2810,11 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
             if (flash > 0f) flashing = true
             val px = if (drawCollapsed) COL_POS_X[pos] else POS_X[pos]
             val py = if (drawCollapsed) COL_POS_Y[pos] else POS_Y[pos]
+            alertSet = if (li < STATE_LAYERS) li + 1 else 0; pos0 = src          // m231: the place drawn (its own alert)
             next = min(next, drawSlot(c, pos, ox + px * k, oy - py * k, pos >= 4,
                 b, st, if (li < STATE_LAYERS) li * 8 + src else -1, now, pressed, flash, null,
                 if (li in 1 until STATE_LAYERS || (fb != null && isRadialCmd(fb))) slotFightCd(li, src, fb, now) else -1f))      // tcd1: the trigger layers' cooldowns; q9 a radial's
+            alertSet = 0
         }
         if (trig) drawTriggers(c, li, now, false)
         drawLegend(c, h)
@@ -2944,6 +2946,9 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
      * ring swaps to *-border-pressed; an expanded button keeps its size. [flash] (1 -> 0) is the
      * short bright flash right after a physical press.
      */
+    /** m231: the controller place the band's slot being drawn is ([alertSet] 1-4, 0 = not a place; [pos0] its Blizzard position 0-7) */
+    private var alertSet = 0
+    private var pos0 = 0
     private fun drawSlot(c: Canvas, pos: Int, cx: Float, cyIn: Float, circle: Boolean, b: Btn?,
                          st: St?, memKey: Int, now: Long, pressed: Boolean, flash: Float,
                          keyText: String?, fightCd: Float = -1f): Long {
@@ -2985,7 +2990,10 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         // check - while the buff was missing at the fight's start (SkillAlert)
         if (!empty && b != null) {
             val sid = if (b.rk > 0) b.rk else if (b.k == "spell") b.id else 0
-            SkillAlert.now(sid, st == null || st.u == 1, st != null && st.cd == 1)?.let { lk ->
+            val usable = st == null || st.u == 1; val cooling = st != null && st.cd == 1
+            // m231 each button its own: a controller place's own look (the band's layer and position), else - not a place - by spell
+            val lkNow = if (alertSet > 0) SkillAlert.forPlace(alertSet, pos0 + 1, sid, usable, cooling) else SkillAlert.now(sid, usable, cooling)
+            lkNow?.let { lk ->
                 SkillAlert.draw(c, cx, cy, half, circle, lk, now)
                 next = min(next, 33L)
             }

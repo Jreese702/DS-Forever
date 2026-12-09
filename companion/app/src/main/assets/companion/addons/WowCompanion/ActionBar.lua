@@ -2,6 +2,8 @@
 -- nbar1 (issue #195 "Adaptative layout for action bars port to main screen", the user 2026-11-12: a "Nintendo" choice next to On / Off /
 -- Dynamic for the top screen's action bar, DS Forever's Nintendo-layout bar REPLACING the stock one in the same spot, the live layer
 -- only, cooldown + charge sweeps by the duration-object route with a dim fallback): WC.nbar / WC.nbarSet, at "THE NINTENDO BAR" below.
+-- nbar49 EACH BUTTON ITS OWN ALERT (PadMap m231; the user's pick 2026-12-09): a button wears its own place's look (its press's, or its hold
+-- spell's while that is ready and the press's is not), never another place's with the same spell.
 -- nbar48 THE SKILL ALERT (feat/ctl-skill-gear, PadMap m230; the user, 2026-12-09: "visually alerts the player when the skill is ready,
 -- and usable (or if its used for buffs then it should flash if they enter combat and its missing"): in a fight, a button whose spell
 -- has an alert (WC.padMap.alertSpells, this character's) wears its look - glow / pulse / flash / outline, the colour, intensity and
@@ -3015,7 +3017,7 @@ end
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar48", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar49", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -3247,20 +3249,36 @@ function NB.alertTick(fight)
     local pm = rawget(WC, "padMap")
     local now = SN(GetTime) or 0
     -- the list by spell id, read again at most once a second (PadMap walks the places' spells for it)
-    if fight and type(pm) == "table" and type(pm.alertSpells) == "function" and (NB.alList == nil or now - (NB.alAt or 0) >= 1) then
-        local ok, l = pcall(pm.alertSpells)
-        NB.alList, NB.alAt = (ok and type(l) == "table") and l or {}, now
+    -- nbar49 EACH BUTTON ITS OWN (PadMap m231): the looks by place on the page shown (set * 10 + pos), read again at most once a second
+    -- or when the page changes
+    if fight and type(pm) == "table" and type(pm.alertPlaces) == "function"
+        and (NB.alList == nil or now - (NB.alAt or 0) >= 1 or NB.alPage ~= NB.page) then
+        local ok, l = pcall(pm.alertPlaces, NB.page)
+        NB.alList, NB.alAt, NB.alPage = (ok and type(l) == "table") and l or {}, now, NB.page
     end
     if not fight then NB.alList = nil end
     local list = NB.alList
+    local function miss(id) return id ~= nil and type(pm) == "table" and type(pm.alertMissing) == "function" and pm.alertMissing(id) == true end
     for p = 1, 8 do
         local b = f.btn[p]
+        local pl = (type(list) == "table" and b and not NB.party) and list[(NB.set or 1) * 10 + p] or nil
         local id = b and b.csid
-        local v = (type(list) == "table" and id) and list[id] or nil
-        local on = false
-        if v and b.kind ~= "empty" then
-            if v.b == 1 then on = type(pm.alertMissing) == "function" and pm.alertMissing(id) == true
-            else on = NB.alertReady(id, b.tapSt) end
+        local v, on = nil, false
+        if pl and b.kind ~= "empty" then
+            -- the side the button shows now (its press, or its hold spell's face), else the buff checks, else the hold's own ready
+            local sides = { { pl.m, pl.id }, { pl.a, pl.ida } }
+            for _, sd in ipairs(sides) do
+                local lk, sid = sd[1], sd[2]
+                if not on and lk and sid and sid == id then
+                    v = lk
+                    if lk.b == 1 then on = miss(sid) else on = NB.alertReady(sid, b.tapSt) end
+                end
+            end
+            for _, sd in ipairs(sides) do
+                local lk, sid = sd[1], sd[2]
+                if not on and lk and lk.b == 1 and miss(sid) then v, on = lk, true end
+            end
+            if not on and pl.a and pl.a.b ~= 1 and pl.ida and pl.ida ~= id and NB.alertReady(pl.ida, nil) then v, on = pl.a, true end
         end
         if on then
             NB.alertArt(b)

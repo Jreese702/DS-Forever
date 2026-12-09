@@ -70,6 +70,11 @@ object SkillAlert {
         private set
     @Volatile var fight = false
         private set
+    /** m231 EACH BUTTON ITS OWN (the user's pick, 2026-12-09): a controller place's looks on the page now - its press's ([m], spell
+     *  [id]) and its hold's ([a], spell [ida]) */
+    data class Place(val set: Int, val pos: Int, val id: Int, val ida: Int, val m: Look?, val a: Look?)
+    @Volatile var places: Map<Int, Place> = emptyMap()
+        private set
 
     fun parseLook(o: JSONObject?): Look? {
         if (o == null) return null
@@ -87,9 +92,28 @@ object SkillAlert {
         val ms = HashSet<Int>()
         msg.optJSONArray("ms")?.let { a -> for (k in 0 until a.length()) a.optInt(k, 0).takeIf { it > 0 }?.let { ms += it } }
         val f = msg.optBoolean("f", false)
-        if (next == looks && ms == missing && f == fight) return false
-        looks = next; missing = ms; fight = f
+        val pl = HashMap<Int, Place>()
+        msg.optJSONArray("pl")?.let { a -> for (k in 0 until a.length()) a.optJSONObject(k)?.let { o ->
+            val set = o.optInt("s", 0); val pos = o.optInt("p", 0)
+            if (set in 1..4 && pos in 1..8) pl[set * 10 + pos] = Place(set, pos, o.optInt("id", 0), o.optInt("ida", 0),
+                parseLook(o.optJSONObject("m")), parseLook(o.optJSONObject("a"))) } }
+        if (next == looks && ms == missing && f == fight && pl == places) return false
+        looks = next; missing = ms; fight = f; places = pl
         return true
+    }
+
+    /** m231: the look a controller place's button ([set] 1-4, [pos] 1-8) wears now, showing spell [id]: its own place's - the side whose
+     *  spell it shows (the press, or the hold's face) while ready, else a buff check of either side that is missing; never another
+     *  place's (a spell on two places: each its own). Null = none (a place with no alert: nothing, not the by-spell list) */
+    fun forPlace(set: Int, pos: Int, id: Int, usable: Boolean, cooling: Boolean): Look? {
+        if (!fight) return null
+        val p = places[set * 10 + pos] ?: return null
+        for ((lk, sid) in listOf(p.m to p.id, p.a to p.ida)) {
+            if (lk == null || sid <= 0 || sid != id) continue
+            if (lk.buff) { if (sid in missing) return lk } else if (usable && !cooling) return lk
+        }
+        for ((lk, sid) in listOf(p.m to p.id, p.a to p.ida)) if (lk != null && lk.buff && sid in missing) return lk
+        return null
     }
 
     /** the look spell [id] wears now (null = none): a fight, and ready ([usable] and not [cooling]: the GCD does not count) or a buff's
@@ -140,5 +164,5 @@ object SkillAlert {
     }
 
     /** tests */
-    fun reset() { looks = emptyMap(); missing = emptySet(); fight = false }
+    fun reset() { looks = emptyMap(); missing = emptySet(); fight = false; places = emptyMap() }
 }

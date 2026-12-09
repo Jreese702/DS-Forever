@@ -48,7 +48,7 @@ def done():
 
 
 # ---------------------------------------------------------------- 0. the tag
-check('local PV = "m230"' in SRC and "m212 SMART Y'S % MISSING" in SRC and "m211 THE PET ROWS ON TOP" in SRC,
+check('local PV = "m231"' in SRC and "m212 SMART Y'S % MISSING" in SRC and "m211 THE PET ROWS ON TOP" in SRC,
       "0. PadMap's tag m212 (m211's note kept)")
 
 # ---------------------------------------------------------------- 1. the choice at and around each threshold
