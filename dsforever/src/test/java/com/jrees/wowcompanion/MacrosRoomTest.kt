@@ -379,4 +379,49 @@ class MacrosRoomTest {
         assertEquals(CalendarModel.Showing.HOLD, CalendarModel.showing(padRow = true, shared = false))
         assertEquals(CalendarModel.Showing.HOLD, CalendarModel.showing(padRow = null, shared = false))
     }
+
+    // ---------------------------------------------------------------- s20 AN EDIT WAITING SAYS SO (fix/macro-save)
+    // the user on 1.0.49: "I changed a macro and its using the old ability on it, like it didn't save"
+    @Test fun anEditNotSavedIsParsedAndWorded() {
+        val s = st("""{"type": "macros", "m": {"ready": true, "mode": "edit", "view": "edit", "tab": "g", "ctl": {"want": true},
+            "ws": {"n": "Alpha", "l": 1}, "tw": 1, "mac": {"n": "Alpha", "i": 134400, "len": 20, "lines": ["/cast Lightning Bolt"]},
+            "cells": [{"n": "Alpha", "i": 134400, "ws": true}, {"n": "Bravo", "i": 134400}]}}""")
+        assertEquals(MacrosModel.Waiting("Alpha", 1, null), s.waiting)
+        assertEquals(1, s.twins)
+        assertFalse(s.saved)
+        assertEquals(listOf(true, false), s.cells.map { it.waiting })
+        // plain about what saves it: in the editor A on the line then Done; in the builder Done; a fight / the game's window refuse it
+        assertEquals("Not saved: A, then Done", MacrosModel.waitWord(s.waiting, "edit"))
+        assertEquals("Not saved: press Done", MacrosModel.waitWord(s.waiting, "build"))
+        assertEquals("Not saved: Done after the fight", MacrosModel.waitWord(MacrosModel.Waiting("Alpha", null, "combat"), "build"))
+        assertEquals("Not saved: game window open", MacrosModel.waitWord(MacrosModel.Waiting("Alpha", 2, "window"), "edit"))
+        assertEquals("Not saved", MacrosModel.waitWord(MacrosModel.Waiting("Alpha", 2, "loading"), "edit"))
+        assertNull(MacrosModel.waitWord(null, "edit"))
+        // nothing waiting, just saved
+        val t = st("""{"type": "macros", "m": {"ready": true, "mode": "edit", "tab": "g", "sv": true, "ws": {"l": 1}}}""")
+        assertNull(t.waiting)                                                                    // no macro name: not a wait
+        assertTrue(t.saved)
+        assertEquals(0, t.twins)
+        // the words are translated (es / fr), the files kept CRLF
+        val dir = listOf("../companion/app/src/main/assets/companion/i18n", "companion/app/src/main/assets/companion/i18n").map { java.io.File(it) }.first { it.isDirectory }
+        for (l in listOf("es", "fr")) {
+            val b = java.io.File(dir, "$l.json").readBytes()
+            assertEquals("$l.json stays CRLF", b.count { it == '\n'.code.toByte() }, Regex("\r\n").findAll(String(b, Charsets.UTF_8)).count())
+            Tr.load(l, String(b, Charsets.UTF_8))
+        }
+        for (w in listOf("Not saved: A, then Done", "Not saved: press Done", "Not saved: Done after the fight", "Not saved: game window open",
+                         "Name used twice", "Saved")) for (l in listOf("es", "fr")) assertTrue("$l: $w", Tr.t(w, l) != w)
+    }
+
+    @Test fun theAckLogLine() {
+        val saved = JSONObject("""{"type": "macack", "op": "done", "ok": true, "w": {"i": 121, "tab": "c", "len": 18, "r": 1, "f": 0, "s": 0, "t": 2}}""")
+        assertEquals("saved: done macro 121 (character) 18 bytes; copies now: bar 1, faces 0, sticks 0; macros with its name 2",
+            MacrosModel.ackLine(saved))
+        val refused = JSONObject("""{"type": "macack", "op": "done", "ok": false, "why": "combat", "ws": {"l": 2, "why": "combat"}}""")
+        assertEquals("refused: done (combat); edit NOT saved: line 2 (combat)", MacrosModel.ackLine(refused))
+        assertEquals("keep; edit NOT saved: line new", MacrosModel.ackLine(JSONObject("""{"type": "macack", "op": "keep", "ok": true, "ws": {}}""")))
+        assertNull(MacrosModel.ackLine(JSONObject("""{"type": "macack", "op": "icon", "ok": true}""")))
+        // the player's own words never in the line
+        assertFalse(MacrosModel.ackLine(saved)!!.contains("Alpha"))
+    }
 }
