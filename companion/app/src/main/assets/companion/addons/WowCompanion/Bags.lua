@@ -50,6 +50,10 @@
 -- bags-de6 (fix/de-stuck; the user, 2026-12-08, on test 1611: "my disenchant button is suddenlyn not working most of the time, take a
 -- look"; their pick: "Casts, then stuck"): THE DISENCHANT AFTER AN EMPTIED LOOT WINDOW. See DE.press / DE.markEmpty: a press while our
 -- window is empty (its loot taken, the game's LOOT_CLOSED still on its way) is this press's disenchant, made when the window closes.
+-- bags-de7 (fix/de-nothing; the user, 2026-12-08, on 1.0.49: "More then half the time when I disenchanted its not working still again";
+-- their pick: "Nothing happens"): THE ITEM A DISENCHANT TOOK IS GONE FROM THE GRID AT ONCE. See DE.isGone: the game keeps it in its slot,
+-- locked, until the loot is released (after LOOT_CLOSED), and the cursor stayed on it - the next press was refused ("locked") or tapped a
+-- dying item. Held presses are said (the doc's nxt: the app's "Getting ready") and never dropped silently; a voided tap is said.
 -- bags-t1611 (the test 1611 merge): both 1610 follow-ups kept, nothing else changed - bags-de5 (fix/de-loot-once: one loot window,
 -- never an empty one; see DE.takeAll / DE.pop) and bags-htip1 (feat/home-bags-widget: Home's full tooltip on demand, below).
 -- bags-htip1 (Home's Bags widget, the user's pick 2026-12-08 "Yes, full tooltip"): Home asks for ONE slot's full tooltip on demand
@@ -2780,8 +2784,10 @@ if WC.pad and WC.pad.secureRow then
         if col >= KIT.CELL0 then
             -- bags-de1: the cell's shape and item, and why it did nothing when its PreClick voided it (the tap's proof)
             local st, v = KIT.cst[col], KIT.void
+            local vw = (v and v.col == col and GetTime() - v.at < 1) and v.why or nil
             WC.emit({ type = "cap", kitTap = { cell = col, sh = st and st.sh or nil, id = st and st.id or nil,
-                void = (v and v.col == col and GetTime() - v.at < 1) and v.why or nil, combat = InCombatLockdown() and true or false } })
+                void = vw, combat = InCombatLockdown() and true or false } })
+            if vw and WC._de then pcall(WC._de.voided, col, vw) end   -- bags-de7: the grid's press that did nothing, said
             return
         end
         WC.emit({ type = "cap", kitTap = emptyFlags({ slot = col + 1, combat = InCombatLockdown() and true or false }, "w" .. (col + 1)) })
@@ -2856,9 +2862,28 @@ end
 -- LOOT_STUCK_S after it emptied (DE.stale) and a waiting press is made then. The take's "still open?" check belongs to ITS window
 -- (lootN): it never hands a LATER disenchant's loot to the pop-up. Every refused or re-routed press says why (DE.say: the doc's `why`,
 -- the app's WCDE log line), with flag names only. Loot stays apart from Disenchant (a window with loot in it: A takes it, nothing more).
+-- bags-de7 (fix/de-nothing; the user, 2026-12-08, on 1.0.49: "More then half the time when I disenchanted its not working still again";
+-- their pick: "Nothing happens" - no cast starts at all). THE ITEM A DISENCHANT TOOK STAYS IN ITS SLOT, LOCKED, UNTIL ITS LOOT IS RELEASED:
+-- the game destroys it only when the loot window closes (LOOT_CLOSED first, the item's removal a server message later). The grid kept
+-- listing it, and its cursor stayed on it through the loot. So the press for the next disenchant, made the moment the loot had gone (the
+-- bags-de6 hold, at LOOT_CLOSED) or just after, met the cursor's item still locked ("refused-locked"), or its key already gone before the
+-- bags' update ("refused-moved"), or a tap on an item destroyed before the tap landed (its cell voided at the click, unsaid) - every
+-- second press of a quick run did nothing (tools/test_disenchant_next_item.py: casts on presses 1, 3, 5 of six, against 1.0.49). And the
+-- Disenchant button stayed grey (the cursor's item locked) with no window on the screen. Now:
+--   - the item of our last successful disenchant (DE.gone) is left out of the grid at once (DE.isGone): the cursor goes to the next item
+--     while the loot shows, and the press after the loot is that item's. It comes back only if it is still in its slot GONE_S after the
+--     loot closed (or GONE_MAX after the cast when no loot ever opened): the game kept it after all;
+--   - a press the grid cannot make yet is HELD and SAID, never dropped in silence: our emptied window, or a window Auto Loot is taking (a
+--     press there went to Loot All on loot the game was already taking: no cast) waits for the close (DE.hold: the doc's nxt, the app's
+--     "Getting ready"); a hold the close never comes for is let go after QUEUE_S and said ("refused-expired") - never cast late;
+--   - a tap the cell's PreClick voided (the item left its slot between the press and the tap) is said ("void-moved"), shown as the
+--     tile's fail, and ends the press (no "busy" after it);
+--   - the drop of a held press when the grid has closed meanwhile is said too ("refused-closed").
+-- No new CVar, binding, macro or tap; one hardware press = at most one cast, as before.
 local DE = { SPELL = 13262, MAX = 100, ASK_Q = 3, REFUSE_S = 1.2, DONE_S = 3, GOT_S = 6, RESUME_S = 30, STOP_WAIT = 1.0, PEND_S = 1.0,
              TAP_COL = 9, PROF_COL = 10, refused = {}, doneN = 0, failN = 0, gotN = 0, tries = 0,
              COLS = 10, QUEUE_S = 3, LOOT_STEP = 0.15, LOOT_MAX = 20, LOOT_STUCK_S = 2.0, popN = 0, runN = 0, lootN = 0, whyN = 0,
+             GONE_S = 5, GONE_MAX = 60,                -- bags-de7: the disenchanted item's wait for its removal (DE.isGone)
              REFUSALS = { "ERR_CANT_BE_DISENCHANTED", "ERR_CANT_BE_DISENCHANTED_SKILL", "SPELL_FAILED_CANT_BE_DISENCHANTED",
                           "SPELL_FAILED_CANT_BE_DISENCHANTED_SKILL", "SPELL_FAILED_LOW_CASTLEVEL" } }
 WC._de = DE
@@ -2916,15 +2941,30 @@ function DE.up(b, s, id, loc)
     if not e or ACT.unusable(e.val) then return false end
     return DE.emptyFor(loc) or ACT.allGain(e.val)
 end
+-- bags-de7: the item our last disenchant took (DE.gone, set at its success): the game keeps it in its slot, locked, until the loot is
+-- released, then destroys it - it is never the next disenchant's, so the grid leaves it out (and its cursor moves on). Forgotten when its
+-- slot no longer holds it, or when it is still there GONE_S after the loot closed (GONE_MAX after the cast if no loot window came)
+function DE.isGone(b, s, id)
+    local g = DE.gone
+    if not g or g.b ~= b or g.s ~= s or g.id ~= id then return false end
+    local now = GetTime()
+    if bagItemID(b, s) ~= id or (g.closedAt and now - g.closedAt > DE.GONE_S) or (not g.closedAt and now - g.at > DE.GONE_MAX) then
+        DE.gone = nil
+        return false
+    end
+    return true
+end
 -- THE LIST, in bag order (the user's pick 4a)
 function DE.list()
     local out, rk = {}, DE.rank()
+    local g = DE.gone
+    if g and bagItemID(g.b, g.s) ~= g.id then DE.gone = nil end      -- bags-de7: its slot seen without it: destroyed, forgotten
     for _, e in ipairs(layout()) do
         local n = SN(function() return C_Container.GetContainerNumSlots(e.bag) end) or 0
         for s = 1, n do
             if #out >= DE.MAX then return out end
             local id = bagItemID(e.bag, s)
-            if id and not DE.refused[id .. ":" .. rk] then
+            if id and not DE.refused[id .. ":" .. rk] and not DE.isGone(e.bag, s, id) then
                 local okI, _, _, _, loc, _, cls = CALL(function() return C_Item.GetItemInfoInstant(id) end)
                 loc = okI and S(function() return loc end) or nil
                 cls = okI and SN(function() return cls end) or nil
@@ -2998,7 +3038,7 @@ end
 function DE.lootFlags()
     local out = {}
     for _, p in ipairs({ { "lootOpen", DE.lootOpen }, { "lootMine", DE.lootMine }, { "owned", DE.owned }, { "popped", DE.popped },
-                         { "taking", DE.taking }, { "stale", DE.stale }, { "queue", DE.queue } }) do
+                         { "taking", DE.taking }, { "stale", DE.stale }, { "queue", DE.queue }, { "auto", DE.lootAuto } }) do
         if p[2] then out[#out + 1] = p[1] end
     end
     if DE.lootOpen and #DE.slots() == 0 then out[#out + 1] = "empty" end
@@ -3018,6 +3058,27 @@ function DE.markEmpty()
         DE.afterLoot()                                  -- this press's one disenchant (DE.queue), as at LOOT_CLOSED
     end)
     if ctl.on and ctl.mode == "bulk" then report(nil) end      -- the button lit at once
+end
+-- bags-de7: a press now is HELD for the loot window's close (not routed to Loot All): OUR window with nothing left in it (bags-de6), or
+-- one the game's Auto Loot is taking (its loot goes to the bags without A; a press there took nothing and cast nothing)
+function DE.holdable()
+    if not (DE.lootOpen and DE.lootMine and not DE.popped and not DE.stale) then return false end
+    return DE.lootAuto == true or #DE.slots() == 0
+end
+-- bags-de7: hold this press ([e] / [asked]: the ask's Yes) for the close: made then (DE.afterLoot) with every check A has, ONE cast; said
+-- (wait-close, the doc's nxt = the app's "Getting ready"); let go and said after QUEUE_S if the close never came (never cast late)
+function DE.hold(e, asked)
+    DE.markEmpty()
+    local qd = { at = GetTime(), e = e, asked = asked }
+    DE.queue = qd
+    DE.say("wait-close", DE.lootFlags())
+    C_Timer.After(DE.QUEUE_S + 0.05, function()
+        if DE.queue ~= qd then return end
+        DE.queue = nil
+        DE.say("refused-expired", DE.lootFlags())
+        if ctl.on and ctl.mode == "bulk" then report("de-expired") end
+    end)
+    report("de-wait-close")
 end
 -- the room's document while the grid is open (bags.ctl.bulk)
 function DE.doc()
@@ -3124,13 +3185,8 @@ function DE.fire(e, asked)
     if InCombatLockdown() then DE.refuse(e, "combat"); fightRefused(); return end
     if DE.casting() or DE.pending() then DE.refuse(e, "busy"); return end
     -- bags-de6: our window left with nothing in it (LOOT_CLOSED on its way): this press's disenchant is made when it closes (DE.afterLoot)
-    if DE.ourEmpty() and not DE.stale then
-        DE.markEmpty()
-        DE.queue = { at = GetTime(), e = e, asked = asked }
-        DE.say("wait-close", DE.lootFlags())
-        report("de-wait-close")
-        return
-    end
+    -- bags-de7: ... or a window Auto Loot is taking (DE.holdable)
+    if DE.holdable() then DE.hold(e, asked); return end
     if DE.lootGates() then DE.refuse(e, "loot"); return end
     -- review of bags-de1: ANOTHER spell's pick waiting (a kit, an enchant, Feed Pet: a cast by touch on the top screen): the grid's A would
     -- answer it with this item (a "t" cell targets whatever pick waits) - refused; B stops that pick
@@ -3143,6 +3199,14 @@ function DE.fire(e, asked)
     DE.stopping = nil
     ctl.use = { cell = col, seq = ctl.seq + 1, ct = DE.spell().ct }        -- ct: the app's cast bar starts at the press (predicted)
     report(asked and "de-go-asked" or "de-go")
+end
+-- bags-de7: the tap of THIS press's cell was voided at the click (its PreClick: the item left its slot between the press and the tap):
+-- said (void-<why>), shown as the tile's fail, and the press is over (no "busy" for it)
+function DE.voided(col, why)
+    local t = DE.tap
+    if not (t and t.cell == col and not t.ended) then return end
+    DE.say("void-" .. tostring(why), "cell")
+    DE.failed(t, tostring(why))
 end
 -- the D-pad walks the grid as the app draws it: DE.COLS a row (bags-de3: 10, the full-size grid again), in list order
 function DE.move(key, list)
@@ -3213,12 +3277,10 @@ function DE.press(key)
     -- all and nothing more; the next disenchant is the next press once the window has closed (the app greys Disenchant meanwhile)
     -- bags-de6: ... while there is loot in it. With nothing left (taken, the game's LOOT_CLOSED on its way; no window drawn, the button
     -- lit) this press is the next disenchant, made when the window closes (DE.queue -> DE.afterLoot: every check A has, one cast)
+    -- bags-de7: ... and not a window Auto Loot is taking (the game takes that loot itself: this press is the next disenchant, held too)
     if DE.lootOpen and DE.lootMine and not DE.popped and not DE.stale then
-        if #DE.slots() > 0 then DE.say("loot-take", DE.lootFlags()); DE.takeAll(false); return end
-        DE.markEmpty()
-        DE.queue = { at = GetTime() }
-        DE.say("wait-close", DE.lootFlags())
-        report("de-wait-close")
+        if not DE.holdable() then DE.say("loot-take", DE.lootFlags()); DE.takeAll(false); return end
+        DE.hold(nil, nil)
         return
     end
     local e = list[at]
@@ -3324,6 +3386,7 @@ end
 -- our loot window to the ordinary pop-up (Interact v22 capture.lootPop: Make Space): bags full, the grid closing. This press's
 -- disenchant is dropped (the pop-up decides); the grid takes the pad back after it (the lootwait path, DE.resume)
 function DE.pop(why)
+    if DE.queue and why ~= "closed" then DE.say("refused-popped", tostring(why)) end     -- bags-de7: a held press let go, said
     DE.queue, DE.taking = nil, nil
     if not (DE.owned and DE.lootOpen) then return false end
     -- bags-de5: nothing left in the window (all taken, the game's LOOT_CLOSED on its way): no pop-up - it could only show an empty window
@@ -3377,8 +3440,10 @@ end
 function DE.afterLoot()
     local qd = DE.queue
     DE.queue = nil
-    if not qd or GetTime() - qd.at > DE.QUEUE_S then return end
-    if not (ctl.on and ctl.mode == "bulk") then return end
+    if not qd then return end
+    -- bags-de7: a held press let go is said (the WCDE line), never in silence
+    if GetTime() - qd.at > DE.QUEUE_S then DE.say("refused-expired", DE.lootFlags()); return end
+    if not (ctl.on and ctl.mode == "bulk") then DE.say("refused-closed", "mode"); return end
     if qd.e then DE.fire(qd.e, qd.asked); return end          -- bags-de6: the ask's Yes made while our empty window closed
     DE.press("PAD1")
 end
@@ -3436,6 +3501,7 @@ function DE.event(e, a1, a2, a3)
         DE.emptyAt, DE.stale = nil, nil
         DE.lootOpen = true
         DE.lootMine = DE.mine() or nil
+        DE.lootAuto = (S(function() return a1 end) == true) or nil     -- bags-de7: the game's Auto Loot takes this window
         if DE.lootMine then DE.readGot(S(function() return a1 end) == true) end
         -- bags-de2: A still held when OUR loot comes = take it all (no cast: the next disenchant is the next press's)
         if DE.lootMine and DE.aDown and ctl.on and ctl.mode == "bulk" and not InCombatLockdown() then
@@ -3447,6 +3513,8 @@ function DE.event(e, a1, a2, a3)
     if e == "LOOT_CLOSED" then
         DE.lootOpen, DE.lootMine, DE.owned, DE.popped, DE.taking, DE.tookAt = nil, nil, nil, nil, nil, nil
         DE.emptyAt, DE.stale = nil, nil                             -- bags-de6
+        DE.lootAuto = nil                                           -- bags-de7
+        if DE.gone and not DE.gone.closedAt then DE.gone.closedAt = now end     -- bags-de7: its item is destroyed a moment after this
         if DE.resume then DE.tries = 0; DE.queue = nil; C_Timer.After(0.1, DE.retake) end
         if ctl.on and ctl.mode == "bulk" then report("de-loot-closed") end
         DE.afterLoot()                                              -- bags-de2: this press's one disenchant
@@ -3457,6 +3525,7 @@ function DE.event(e, a1, a2, a3)
         return
     end
     if e == "PLAYER_REGEN_DISABLED" then                            -- bags-de2: a fight: our loot window to the pop-up's fight rules
+        if DE.queue then DE.say("refused-combat", "InCombatLockdown") end                 -- bags-de7: a held press let go, said
         DE.queue = nil
         DE.pop("fight")
         return
@@ -3489,6 +3558,7 @@ function DE.event(e, a1, a2, a3)
             DE.doneN = DE.doneN + 1
             DE.done = { n = DE.doneN, b = t.b, s = t.s, id = t.id }
             DE.lastDone = now
+            DE.gone = { b = t.b, s = t.s, id = t.id, at = now }      -- bags-de7: left out of the grid until it is destroyed
             if ctl.on and ctl.mode == "bulk" then report("de-done") end
         end
     else                                                            -- FAILED / FAILED_QUIET / INTERRUPTED
