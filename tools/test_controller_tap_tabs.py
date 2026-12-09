@@ -9,8 +9,9 @@ Proven here:
   b THE CELLS: the castbar row grows from 9 to 17 cells (8 slots, the pick, the 8 fight cells), within TapPad's 40 columns; each slot
     cell and each fight cell carries both things ("wc-n-*" / "wc-f-*"), a fight cell's own attributes are the fight thing; the document's
     `f` (the fight slots, their cells 9-16) and `show`;
-  c THE SWAP IN A FIGHT (D10, secure): out of combat a slot's cell AND its fight cell cast the out-of-combat thing; in a fight both cast
-    the fight thing (the pre-click snippet of our own header, [combat] read at the press), an empty fight slot keeps the slot's own
+  c THE SWAP IN A FIGHT (D10, secure; cb23: a fight cell casts its fight thing out of combat too - the app taps it only while the bar
+    shows the In-combat set; the user's pick "Bar decides always": a slot's own cell casts its own thing in a fight too): the
+    pre-click snippet of our own header reads the cell's own layer at the press, an empty fight slot keeps the slot's own
     thing, a fight slot over an empty slot works in fights only; no protected call from insecure code in the fight, no snippet error;
   d SHOW OFF HIDES IN FIGHTS (D5): padtab 39 then 3 disarms the fight set (the slots cast their own in fights), a fight-layer put is
     refused "cb-hidden", the fight slots are KEPT (store and document) and come back armed with 39 then 2;
@@ -171,15 +172,16 @@ def press(L, *keys):
 
 
 # ================================================================ a. versions, no trace in the code
-check('local CBV = "cb20"' in BLOCK and "cb14 THE IN-COMBAT LAYER" in AB, "a. ActionBar cb16 (cb14's in-combat layer note kept)")
+check('local CBV = "cb23"' in BLOCK and "cb14 THE IN-COMBAT LAYER" in AB, "a. ActionBar cb16 (cb14's in-combat layer note kept)")
 check('local CV = "p70"' in SRC["padtabctl"] and "p55 CONTROLLER | TAP TO CAST" in SRC["padtabctl"], "a. PadTabCtl p56 (p55's note kept)")
 check('local BV = "b107"' in SRC["book"] and "b70 CONTROLLER | TAP TO CAST" in SRC["book"], "a. Book b71 (b70's note kept)")
 code = "\n".join(l.split("--", 1)[0] for l in BLOCK.splitlines())
 check(not re.search(r'(?<![\w.:])SetBinding\s*\(', code) and 'SaveBindings' not in code and 'CreateMacro' not in code
       and 'EditMacro' not in code and 'PlaceAction' not in code and 'SetCVar' not in code and 'PickupAction' not in code
       and 'SetOverrideBinding' not in code, "a. the cast bar code writes nothing of the player's (no binding, macro, bar slot or CVar)")
-check('SecureCmdOptionParse("[combat] 1")' in BLOCK and 'SecureHandlerWrapScript, btn, "OnClick"' in BLOCK,
-      "a. the fight swap is a pre-click snippet reading [combat] at the press (our own header)")
+check('self:GetAttribute("wc-own") == "f"' in BLOCK and 'SecureCmdOptionParse("[combat] 1")' not in BLOCK
+      and 'SecureHandlerWrapScript, btn, "OnClick"' in BLOCK,
+      "a. the fight swap is a pre-click snippet reading the cell's own layer at the press (cb23: the bar decides, no [combat] read)")
 
 # ================================================================ b. the cells
 W = boot()
@@ -207,25 +209,29 @@ check(cell(W, 8, "type") is None and cell(W, 8, "wc-n-type") is None, "b. the pi
 check(cell(W, 11, "type") is None, "b. an unset fight slot's cell (11) has no action")
 d = bar(W)
 fe = {x['s']: x for x in d.get('f', [])}
-check(d.get('v') == 'cb20' and d.get('show') == 1 and d.get('fl') == 1 and fe.get(1, {}).get('id') == 331 and fe[1].get('c') == 9
+check(d.get('v') == 'cb23' and d.get('show') == 1 and d.get('fl') == 1 and fe.get(1, {}).get('id') == 331 and fe[1].get('c') == 9
       and fe.get(2, {}).get('k') == 'command' and fe[2].get('c') == 10, "b. the document: `f` with cells 9 / 10, show = 1", d.get('f'))
 check(W.eval('WowCompanion.pad.describe().rows.castbar') is not None, "b. described (the app's TapBridge finds the row)")
 clean(W, "b")
 
 # ================================================================ c. the swap in a fight (secure)
-check(tapcell(W, 0) == ("spell", 403) and tapcell(W, 9) == ("spell", 403), "c. out of combat: slot 1's cell and its fight cell cast slot 1's own",
+check(tapcell(W, 0) == ("spell", 403) and tapcell(W, 9) == ("spell", 331),
+      "c. out of combat: slot 1's cell casts slot 1's own, its fight cell (tapped only while the bar shows In combat) the fight spell (cb23)",
       (tapcell(W, 0), tapcell(W, 9)))
-check(tapcell(W, 1) is None and tapcell(W, 10) is None, "c. out of combat: slot 2 (empty) does nothing, its fight cell neither")
+check(tapcell(W, 1) is None and tapcell(W, 10) == ("macroline", "/targetenemy"),
+      "c. out of combat: slot 2 (empty) does nothing, its fight cell its fight command (cb23)", (tapcell(W, 1), tapcell(W, 10)))
 W.execute('fightOn()')
-check(tapcell(W, 0) == ("spell", 331) and tapcell(W, 9) == ("spell", 331), "c. in a fight: both cast the fight spell (Healing Wave)",
+check(tapcell(W, 0) == ("spell", 403) and tapcell(W, 9) == ("spell", 331),
+      "c. in a fight: the slot's own cell its own spell, its fight cell the fight spell (cb23: the bar decides which is tapped)",
       (tapcell(W, 0), tapcell(W, 9)))
-check(tapcell(W, 10) == ("macroline", "/targetenemy") and tapcell(W, 1) == ("macroline", "/targetenemy"),
-      "c. in a fight: fight slot 2 over an empty slot runs its command")
+check(tapcell(W, 10) == ("macroline", "/targetenemy") and tapcell(W, 1) is None,
+      "c. in a fight: fight slot 2 over an empty slot runs its command on its fight cell, the empty slot's own cell nothing")
 check(tapcell(W, 2) == ("item", "item:118"), "c. in a fight: slot 3 (no fight thing) keeps its own (the potion)")
 check(W.eval('#VIOL') == 0 and W.eval('#SNIPERR') == 0, "c. no protected call from insecure code in the fight, no snippet error",
       (W.eval('VIOL[1]'), W.eval('SNIPERR[1]')))
 W.execute('fightOff()')
-check(tapcell(W, 0) == ("spell", 403) and tapcell(W, 9) == ("spell", 403), "c. after the fight: slot 1's own again")
+check(tapcell(W, 0) == ("spell", 403) and tapcell(W, 9) == ("spell", 331), "c. after the fight: slot 1's own again (its fight cell: the fight spell)",
+      (tapcell(W, 0), tapcell(W, 9)))
 clean(W, "c")
 
 # ================================================================ d. Show off hides in fights (D5)

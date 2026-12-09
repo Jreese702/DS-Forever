@@ -403,7 +403,7 @@ check(C.eval('WowCompanion.pad.rows.castbar') is not None and C.eval('WowCompani
       "f. the realm empty: the cast bar's row casts the REAL castBar's spell (403), not the orphan's")
 check(C.eval('WowCompanionSpellsDB.castBar["Korvash-?"]') is None, "f. the castBar \"Korvash-?\" orphan folded away")
 cb = [d for d in docs(C, 'castbar')]
-check(cb and cb[-1].get('v') == 'cb20', "f. the cast bar document: cb16", cb[-1].get('v') if cb else None)
+check(cb and cb[-1].get('v') == 'cb23', "f. the cast bar document: cb16", cb[-1].get('v') if cb else None)
 clean(C, "f")
 
 # ================================================================ g the realm back (live) with orphans from before

@@ -189,7 +189,7 @@ def party_on(L, on=True):
 
 
 # ================================================================ a. versions, the note, no trace
-check('local CBV = "cb20"' in BLOCK and "cb15 THE PARTY MODE LAYER" in AB, "a. ActionBar cb16 (cb15's header note kept)")
+check('local CBV = "cb23"' in BLOCK and "cb15 THE PARTY MODE LAYER" in AB, "a. ActionBar cb16 (cb15's header note kept)")
 check('local CV = "p70"' in SRC["padtabctl"] and "p56 SITUATIONS FIRST" in SRC["padtabctl"], "a. PadTabCtl p56 and its note")
 check('local BV = "b107"' in SRC["book"] and "b71 SITUATIONS FIRST" in SRC["book"], "a. Book b71 and its note")
 code = "\n".join(l.split("--", 1)[0] for l in BLOCK.splitlines())
@@ -198,9 +198,9 @@ check(not re.search(r'(?<![\w.:])SetBinding\s*\(', code) and 'SaveBindings' not 
       and 'SetOverrideBinding' not in code, "a. the cast bar code writes nothing of the player's (no binding, macro, bar slot or CVar)")
 swap = re.search(r'CB\.SWAP = \[=\[(.*?)\]=\]', BLOCK, re.S).group(1)
 check('GetFrameRef("wc-pad")' in swap and 'pad:GetAttribute("wc-party")' in swap and 'pad:GetAttribute("wc-u")' in swap
-      and 'SecureCmdOptionParse("[combat] 1")' in swap and 'SetAttribute("unit"' in swap,
-      "a. the swap reads Party mode's pad (wc-party, wc-u) by a frame ref at the press, then [combat]; sets the unit")
-check(swap.index('wc-p-') < swap.index('[combat]'), "a. Party is decided before In combat (Party > In combat > own)")
+      and 'self:GetAttribute("wc-own") == "f"' in swap and 'SetAttribute("unit"' in swap,
+      "a. the swap reads Party mode's pad (wc-party, wc-u) by a frame ref at the press, then the cell's own layer (cb23); sets the unit")
+check(swap.index('wc-p-') < swap.index('wc-own'), "a. Party is decided before In combat (Party > In combat > own)")
 
 # ================================================================ b. the cells
 W = boot()
@@ -236,7 +236,7 @@ check(cell(W, 3, "type") is None and cell(W, 3, "wc-p-spell") == 8017 and cell(W
 check(cell(W, 18, "type") is None and cell(W, 8, "type") is None, "b. an unset party slot's cell (18) and the pick cell have no action")
 d = bar(W)
 pe = {x['s']: x for x in d.get('p', [])}
-check(d.get('v') == 'cb20' and d.get('ps') == 1 and d.get('pl') == 1 and pe.get(1, {}).get('c') == 17 and pe.get(4, {}).get('c') == 20
+check(d.get('v') == 'cb23' and d.get('ps') == 1 and d.get('pl') == 1 and pe.get(1, {}).get('c') == 17 and pe.get(4, {}).get('c') == 20
       and pe.get(5, {}).get('k') == 'item', "b. the document: `p` with cells 17 / 20, ps = 1, pl = 1", d.get('p'))
 clean(W, "b")
 
@@ -251,15 +251,18 @@ def row4(L):
 
 check(row4(W) == [403, 331, "/targetenemy", None], "c. Out of combat: the slots' own (slot 4: nothing)", row4(W))
 W.execute('fightOn()')
-check(row4(W) == [8004, 324, "/targetenemy", None], "c. In a fight: Lesser Healing Wave, Lightning Shield (fight), slot 3 its own", row4(W))
+check(row4(W) == [403, 331, "/targetenemy", None] and tapcell(W, 9)[1] == 8004 and tapcell(W, 10)[1] == 324,
+      "c. In a fight: the slots' own cells their own, the fight cells (the app's, while it shows In combat) Lesser Healing Wave, "
+      "Lightning Shield (cb23: the bar decides)", (row4(W), tapcell(W, 9), tapcell(W, 10)))
 W.execute('fightOff()')
 party_on(W)
 check(W.eval('PADA("wc-party")') is True, "c. Party mode on (the pad's wc-party)")
 check(row4(W) == [331, 331, "/targetenemy", 8017], "c. Party mode: Healing Wave on 1 (party), slot 2 its own, slot 4 the party spell",
       row4(W))
 W.execute('fightOn()')
-check(row4(W) == [331, 324, "/targetenemy", 8017], "c. Party mode in a fight: party 1, FIGHT 2 (falls through to In combat), own 3, party 4",
-      row4(W))
+check(row4(W) == [331, 331, "/targetenemy", 8017] and tapcell(W, 10)[1] == 324,
+      "c. Party mode in a fight: party 1, own 2 on its own cell / FIGHT 2 on its fight cell (falls through to In combat), own 3, party 4",
+      (row4(W), tapcell(W, 10)))
 check(tapcell(W, 17)[1] == 331 and tapcell(W, 9)[1] == 331 and tapcell(W, 10)[1] == 324,
       "c. the party / fight cells decide the same way (whichever the app taps)", (tapcell(W, 17), tapcell(W, 9), tapcell(W, 10)))
 check(W.eval('#VIOL') == 0 and W.eval('#SNIPERR') == 0, "c. no protected call from insecure code in the fight, no snippet error",
@@ -282,7 +285,7 @@ r5 = tapcell(W, 4)
 check(r5 is not None and r5[0] == "item" and r5[2] is None, "d. an item on a party slot is used as normal (no unit)", r5)
 W.execute('fightOn()')
 check(tapcell(W, 0) == ("spell", 331, "party2"), "d. in a fight too (the pick read at the press)", tapcell(W, 0))
-check(tapcell(W, 1) == ("spell", 324, None), "d. a fall-through fight slot: no unit", tapcell(W, 1))
+check(tapcell(W, 10) == ("spell", 324, None), "d. a fall-through fight slot (its fight cell): no unit", tapcell(W, 10))
 W.execute('fightOff()')
 party_on(W, False)
 check(tapcell(W, 0) == ("spell", 403, None), "d. Party mode off: slot 1 its own again, no unit", tapcell(W, 0))

@@ -181,7 +181,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
         val fn = fighting && CastStripModel.showOf(mode)                  // cb14: Show in combat on and Home shows a fight
         fightRaw = fighting                                               // cb20: no edit in a fight
         if (fighting && (gesture.lifted || handed)) dropTouch()                 // cb21: the wide edit's held skill too
-        if (fn != fightNow) { fightNow = fn; invalidate() }
+        if (fn != fightNow) { fightNow = fn; invalidate(); android.util.Log.i("WCHOME", CastStripModel.swapLine(fn, fightWhy)) }   // cb23: the WC log line
         if (partyKeep != partyNow) { partyNow = partyKeep; invalidate() }
         // cb15: Party mode on with Bar in Party mode on: the bar stays in fights (party heals reachable) whatever Show in combat says.
         // EDIT TABS (2026-11-24): Home says whether the bar lies slid away ([hidden]: the tab it lays has its bar Off) - the gate follows it
@@ -213,6 +213,8 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
      *  ([CastStripModel.shownSlot] / [CastStripModel.tapCell] with fight = true) */
     var fightNow = false
         private set
+    /** cb23: Home's reason for its fight, set just before [fight] (the WC log line's) */
+    var fightWhy: String? = null
     /** cb15: Party mode is on with Bar in Party mode on: a set party slot shows and casts in its slot's place (on Party mode's pick) */
     var partyNow = false
         private set

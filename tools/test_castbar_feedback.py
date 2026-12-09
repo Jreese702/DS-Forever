@@ -164,7 +164,7 @@ n0 = nsent(L)
 L.execute('CASTING = { 257044, NOW * 1000, NOW * 1000 + 2000, true }; fire("UNIT_SPELLCAST_CHANNEL_START", "player", "cast-3", 257044)')
 e = last(L, "castev", n0)
 check(e is not None and e.get("e") == "start" and e.get("s") == [3] and e.get("c") == [3] and e.get("h") == 1
-      and abs(e.get("d", 0) - 2) < 1e-6 and abs(e.get("l", 0) - 2) < 0.01 and e.get("v") == "cb20",
+      and abs(e.get("d", 0) - 2) < 1e-6 and abs(e.get("l", 0) - 2) < 0.01 and e.get("v") == "cb23",
       "b1 Rapid Fire's channel starts: start, slot 3, being cast (2 s, a channel)", e)
 L.execute('fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-3", 257044)')
 e = last(L, "castev", n0)
@@ -208,7 +208,7 @@ check(m and m[0].get("ms") == 8042, "c3 the castbar document names a macro slot'
 check(len(L.eval('SPY')) == 0, "d1 no SetBinding / macro / CVar / Blizzard window call", list(L.eval('SPY').values()))
 check(len(L.eval('VIOL')) == 0, "d1 nothing secure touched in the fight", list(L.eval('VIOL').values()))
 check(len(L.eval('ERRS')) == 0, "d1 no error (no secret compared)", list(L.eval('ERRS').values()))
-check('local CBV = "cb20"' in BLOCK, "d2 the tag cb18")
+check('local CBV = "cb23"' in BLOCK, "d2 the tag cb18")
 
 print('\n%d passed, %d failed' % (passes[0], len(fails)))
 sys.exit(1 if fails else 0)

@@ -230,6 +230,20 @@ object CastStripModel {
         if (fight && b.show && b.fslots.getOrNull(i)?.filled == true) return "f"
         return null
     }
+    /** fix/attack-start-set (ActionBar cb23; the user on 1.0.49: "When I start my attack but don't actually enter combat yet my tap
+     *  to cast bar shows in combat which is good but casts the out of combat stuff which is bad"): the WC log's word for the set slot
+     *  [i] shows, and so casts - the add-on casts a fight cell's own fight thing whether the game's lockdown holds yet or not */
+    fun layerWord(layer: String?): String = when (layer) { "p" -> "Party mode set"; "f" -> "In-combat set"; else -> "own set" }
+    /** the WC log line when the bar's shown set switches ([fight] = it shows the In-combat set now; [why] = Home's reason): the cells
+     *  tapped from now on. cb23 (b) THE BAR DECIDES: a slot's own cell casts its own thing, a fight cell its fight thing, always */
+    fun swapLine(fight: Boolean, why: String? = null): String =
+        (if (fight) "cast bar: shows the In-combat set (a set fight slot taps its fight cell)"
+        else "cast bar: shows the out-of-combat set (the slots' own cells)") + (why?.let { " - $it" } ?: "")
+    /** Home's reason for its fight now: the game's fight word (hudS c / quests cb: PLAYER_REGEN_DISABLED reached the app), else the
+     *  takeover alone (an attack / auto-repeat armed, the router's switch) */
+    fun fightWhy(fightWord: Boolean, takeover: Boolean): String =
+        if (fightWord) "the fight word (combat)" else if (takeover) "an attack armed, no combat yet" else "no fight"
+
     /** cb15: the bar in a fight is hidden by [castBarCombat] HIDE unless Party mode is on with Bar in Party mode on (heals reachable) */
     fun hiddenIn(mode: Combat, fighting: Boolean, partyOn: Boolean, partyShow: Boolean): Boolean =
         hiddenIn(mode, fighting) && !(partyOn && partyShow)

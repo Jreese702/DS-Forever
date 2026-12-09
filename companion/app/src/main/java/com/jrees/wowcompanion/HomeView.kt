@@ -2886,7 +2886,8 @@ class HomeView(
         }
         TapAim.tapped(cell, now)
         val sent = pad != null && TapBridge.tap(context, pad, cell.first, cell.second) { }
-        Log.i(TAG, "cast bar: slot ${i + 1} -> ${cell.first} ${cell.second} ${if (sent) "tapped" else "not sent"}")
+        val set = CastStripModel.layerWord(CastStripModel.shownLayer(CastStripModel.Live.bar, i, castStrip.fightNow, castStrip.partyNow))
+        Log.i(TAG, "cast bar: slot ${i + 1} ($set) -> ${cell.first} ${cell.second} ${if (sent) "tapped" else "not sent"}")
     }
 
     /** cb20 THE BAR'S OWN EDITS (CastBarArrange): a + tap = the Controller room's chooser on that slot (the host: [onCastAdd]); a
@@ -3085,7 +3086,8 @@ class HomeView(
         if (fightShown() && onDockEdit != null && dockEditor.isOpen) dockEditor.fightClose()     // cb23: the corner's too
         // the vision's corner clusters (lent): the player's In combat setting itself (the user's pick: "Follow the setting")
         if (SingleVision.on && docked(castStrip)) { val h = dockCastHidden(); for (st in strips) st.fight(HomeSettings.castBarCombat, fightShown(), castPartyKeep(), h); return }
-        val h = castHiddenNow(); for (st in strips) st.fight(castCombatNow(), fightShown(), castPartyKeep(), h)
+        val why = CastStripModel.fightWhy(grow.fighting(System.currentTimeMillis()), flow.takeover)    // cb23: the WC log line's reason
+        val h = castHiddenNow(); for (st in strips) { st.fightWhy = why; st.fight(castCombatNow(), fightShown(), castPartyKeep(), h) }
     }
     /** cb15 (Option C, Bar in Party mode): Party mode on and its bar setting on: the bar stays in fights and its Party layer shows */
     private fun castPartyKeep(): Boolean = renderLook?.castSide == null && party.party?.onLive == true && HomeSettings.castBarPartyShow
