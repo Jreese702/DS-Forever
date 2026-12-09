@@ -1,5 +1,6 @@
 package com.jrees.wowcompanion
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
@@ -355,9 +356,11 @@ class DungeonAtlasPane(
         headBack(c, w)
     }
 
-    /** today's drawing: the baked plan, else the pins where they stand, else the simple layout */
+    /** today's drawing: our own map of a Forever dungeon when made, else the baked plan, else the pins where they stand, else the simple layout */
     private fun drawOurs(c: Canvas, d: DungeonAtlas.Dungeon, pr: RectF) {
-        if (plans.map == d.map && plans.sheets.isNotEmpty()) drawPlan(c, d, pr)
+        val fa = if (d.forever) foreverArt(d.map) else null
+        if (fa != null) drawForever(c, d, pr, fa)
+        else if (plans.map == d.map && plans.sheets.isNotEmpty()) drawPlan(c, d, pr)
         else if (d.bosses.any { it.pin != null }) drawPinMap(c, d, pr) else drawSimple(c, d, pr)
     }
 
@@ -413,6 +416,32 @@ class DungeonAtlasPane(
         }
     }
     private val artRect = RectF()
+
+    // ---------------------------------------------------------------- feat/forever-dungeon-art: our own maps of Forever's dungeons
+    private var fArtMap = 0
+    private var fArtStamp = 0L
+    private var fArt: Bitmap? = null
+    /** our map of [map] ([ForeverDungeonArt]: made on this device from the dungeon's own geometry), read again when its file changes */
+    private fun foreverArt(map: Int): Bitmap? {
+        val f = ForeverDungeonArt.file(map)
+        val stamp = if (f != null && f.isFile) f.lastModified() else 0L
+        if (map != fArtMap || stamp != fArtStamp) {
+            fArt?.recycle()
+            fArt = if (stamp != 0L) ForeverDungeonArt.load(map) else null
+            fArtMap = map; fArtStamp = stamp
+        }
+        return fArt
+    }
+    /** our map fitted into [r] (its shape kept); the bosses it has no spot for are counted under it */
+    private fun drawForever(c: Canvas, d: DungeonAtlas.Dungeon, r: RectF, b: Bitmap) {
+        val pad = 12f
+        val k = min((r.width() - 2 * pad) / b.width, (r.height() - 2 * pad) / b.height)
+        val dw = b.width * k; val dh = b.height * k
+        artRect.set(r.centerX() - dw / 2f, r.centerY() - dh / 2f, r.centerX() + dw / 2f, r.centerY() + dh / 2f)
+        c.drawBitmap(b, null, artRect, pBmp)
+        val un = d.bosses.count { it.pin == null } + d.rares.count { it.pin == null }
+        if (un > 0) c.drawText(Tr.t(UNPLACED) + " ($un)", r.left + 16f, r.bottom - 16f, UiKit.bodyPaint(20f, Theme.dim))
+    }
 
     /** a plain line over the drawing's top left, on a dark plate */
     private fun note(c: Canvas, r: RectF, t: String) {
