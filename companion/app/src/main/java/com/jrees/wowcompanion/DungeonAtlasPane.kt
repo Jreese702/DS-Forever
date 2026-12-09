@@ -356,10 +356,15 @@ class DungeonAtlasPane(
         headBack(c, w)
     }
 
-    /** today's drawing: our own map of a Forever dungeon when made, else the baked plan, else the pins where they stand, else the simple layout */
+    /**
+     * today's drawing: Santiago Reyes's map of the four Forever dungeons he painted ([SreyesMaps], the user's pick "His maps + ours
+     * for the rest"), else our own map of a Forever dungeon when made, else the baked plan, else the pins where they stand, else the simple layout */
     private fun drawOurs(c: Canvas, d: DungeonAtlas.Dungeon, pr: RectF) {
-        val fa = if (d.forever) foreverArt(d.map) else null
-        if (fa != null) drawForever(c, d, pr, fa)
+        val pick = drawingOf(d.forever, d.id)
+        val sr = if (pick == Drawing.SREYES) sreyesArt(d.id) else null
+        val fa = if (pick == Drawing.OURS) foreverArt(d.map) else null
+        if (sr != null) drawSreyes(c, d, pr, sr)
+        else if (fa != null) drawForever(c, d, pr, fa)
         else if (plans.map == d.map && plans.sheets.isNotEmpty()) drawPlan(c, d, pr)
         else if (d.bosses.any { it.pin != null }) drawPinMap(c, d, pr) else drawSimple(c, d, pr)
     }
@@ -432,6 +437,33 @@ class DungeonAtlasPane(
         }
         return fArt
     }
+    /** the app's assets, for [SreyesMaps] (set by the room) */
+    var assets: android.content.res.AssetManager? = null
+    private var srId: String? = null
+    private var sr: Bitmap? = null
+    /** Santiago Reyes's map of dungeon [id] ([SreyesMaps]), null for every other dungeon */
+    private fun sreyesArt(id: String): Bitmap? {
+        if (!SreyesMaps.has(id)) return null
+        if (id != srId) { sr?.recycle(); sr = assets?.let { SreyesMaps.load(it, id) }; srId = id }
+        return sr
+    }
+    /**
+     * his map fitted into [r] above its credit line (the whole picture scaled, its shape kept: his watermark and credits untouched),
+     * the credit under it; no boss pins on it for now, the bosses still to place counted
+     */
+    private fun drawSreyes(c: Canvas, d: DungeonAtlas.Dungeon, r: RectF, b: Bitmap) {
+        val pad = 12f; val creditH = 30f
+        val k = min((r.width() - 2 * pad) / b.width, (r.height() - 2 * pad - creditH) / b.height)
+        val dw = b.width * k; val dh = b.height * k
+        val top = r.top + pad + (r.height() - 2 * pad - creditH - dh) / 2f
+        artRect.set(r.centerX() - dw / 2f, top, r.centerX() + dw / 2f, top + dh)
+        c.drawBitmap(b, null, artRect, pBmp)
+        val cp = UiKit.bodyPaint(19f, Theme.dim).apply { textAlign = Paint.Align.CENTER }
+        c.drawText(SreyesMaps.CREDIT, r.centerX(), artRect.bottom + 22f, cp)
+        val un = d.bosses.size + d.rares.count { it.pin == null }
+        if (un > 0) c.drawText(Tr.t(UNPLACED) + " ($un)", r.left + 16f, r.bottom - 10f, UiKit.bodyPaint(18f, Theme.dim))
+    }
+
     /** our map fitted into [r] (its shape kept); the bosses it has no spot for are counted under it */
     private fun drawForever(c: Canvas, d: DungeonAtlas.Dungeon, r: RectF, b: Bitmap) {
         val pad = 12f
@@ -622,7 +654,16 @@ class DungeonAtlasPane(
     /** 1616: what a page with the game's map still to make says ([artWait]) */
     enum class ArtWait { WHILE_CLOSED, MAKING, FAILED }
 
+    /** a Forever dungeon's drawing ([drawingOf]): his map, ours, or (not Forever) the plan / the game's map as before */
+    enum class Drawing { SREYES, OURS, PLAN }
+
     companion object {
+        /** pure: Santiago Reyes's map for the four he painted, ours for every other Forever dungeon, the plan for the rest */
+        fun drawingOf(forever: Boolean, id: String): Drawing = when {
+            forever && SreyesMaps.has(id) -> Drawing.SREYES
+            forever -> Drawing.OURS
+            else -> Drawing.PLAN
+        }
         const val DUNGEONS = "Dungeons"
         const val FOREVER = "Forever"
         const val YOU_ARE_HERE = "You are here"

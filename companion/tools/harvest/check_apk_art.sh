@@ -26,11 +26,14 @@ PICS=$(printf '%s\n' "$LIST" | grep -E '^assets/.*\.(png|webp|jpg|jpeg|tga|ktx|d
     | grep -v -E '^assets/inputcontrols/' \
     | grep -v -E '^assets/harvest/[a-z0-9_]+\.json$|^assets/harvest/(orig|own)/|^assets/own/' \
     | grep -v -E '^assets/ui/npc_kinds\.json$' \
-    | grep -v -E '^assets/dungeons/dungeons\.json$' \
+    | grep -v -E '^assets/dungeons/dungeons\.json$'     | grep -v -E '^assets/thirdparty/sreyes/(ruins-of-lordaeron|city-of-dalaran|hall-of-thanes|excavation-site-wetlands)\.jpg$' \
     | grep -v -E '^assets/companion/i18n/[a-z]{2}\.json$' \
     | grep -v -E '^assets/companion/single_layout_default\.json$' \
     | grep -v -E '^assets/[a-z_]+_download\.json$|^assets/(common_dlls|gpu_cards)\.json$' \
     | grep -v -E '^assets/(lsfg_vk|wincomponents)/' || true)          # GameNative's runtime component manifests
+# assets/thirdparty/sreyes: THIRD-PARTY, CREDITED, NOT GAME-DERIVED - Santiago Reyes's own published maps (Atlas de Azeroth: Forever),
+# shipped byte for byte with his watermark and credits, under his published terms (THIRD_PARTY_NOTICES, SreyesMaps.kt; the user's pick
+# 2026-12-09 "His maps + ours for the rest"). Exactly these four files; SreyesMapsTest pins their sha256.
 # what is already listed as game-derived is not repeated
 [ -n "$BAD" ] && PICS=$(printf '%s\n' "$PICS" | grep -v -x -F "$BAD" || true)
 echo "APK: $APK"

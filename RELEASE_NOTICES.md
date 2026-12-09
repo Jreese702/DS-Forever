@@ -204,6 +204,15 @@ and old private Git history are absent. Extracted notices/profile metadata are
 not game-derived pictures/data. Source and APK zero-art checks are necessary,
 but they do not clear the remaining proprietary/source/asset rights listed above.
 
+Third-party, credited (not game-derived): `assets/thirdparty/sreyes/` carries four
+dungeon maps by Santiago Reyes (Atlas de Azeroth: Forever, https://sreyesmaps.com/),
+downloaded from his own map pages and shipped byte for byte (watermark and credits
+untouched, sha256 pinned in SreyesMaps.kt), credited under each map. His terms
+(https://sreyesmaps.com/post/proyecto-atlas-de-azeroth-forever): free use by all
+projects and add-ons; keep the watermarks and credits; credit him; no profiting
+from selling the maps or from EULA-banned services. See THIRD_PARTY_NOTICES. The
+zero-art check allows exactly these four files.
+
 No repo creation, push or publication is authorised by this inventory. Final
 public release is held until those issues and the user's separate approval are
 resolved. Do not promise an upstream source offer on behalf of DS Forever.

@@ -753,3 +753,29 @@ ONLY when the player picks Sound path: Direct. The default, Standard (PulseAudio
   the release that carries this component; until then it is GameNative's, at the repository above. Before a public release the
   binary must be matched to that revision (rebuild and `pack-alsa-asset.sh --check`), or GameNative's exact revision obtained.
 - No permission is used: AAudio output needs none, the plugin opens output streams only (no microphone, no RECORD_AUDIO).
+
+---
+
+## Atlas de Azeroth: Forever — dungeon maps by Santiago Reyes
+
+**Component:** four illustrated dungeon maps (Ruins of Lordaeron, City of Dalaran,
+Hall of Thanes, Excavation Site: Wetlands)
+**Location:** `companion/app/src/main/assets/thirdparty/sreyes/*.jpg`
+**Author:** Santiago Reyes — https://sreyesmaps.com/
+**Source:** the author's own map pages ("Descargar"), e.g.
+https://sreyesmaps.com/mapas/las-ruinas-de-lordaeron ; shipped byte for byte as
+published (3000 x 2000 JPEG, sha256 pinned in SreyesMaps.kt).
+**Terms:** https://sreyesmaps.com/post/proyecto-atlas-de-azeroth-forever
+(section "PROCLAMA PARA ADDONS Y/O PROYECTOS INFORMATIVOS"). In summary: all
+projects and add-ons are authorised to use the maps, free of charge, at the
+published resolution; the watermarks and credits must not be modified; the
+author must be credited; a project that profits from selling the maps, or from
+services the game's EULA prohibits, loses that permission. The maps are the
+author's own reinterpretations, not official World of Warcraft art, and the
+author is not affiliated with Blizzard.
+
+DS Forever shows each map whole (scaled only), watermark and credits untouched,
+with the line "Map by Santiago Reyes — Atlas de Azeroth: Forever" under it. The
+maps are not sold and are not used for any EULA-banned service. All other
+Forever dungeon maps in the app are drawn by the app itself and carry no credit
+to him.

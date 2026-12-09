@@ -128,7 +128,9 @@ class ForeverDungeonArtShotsTest {
         v.layout(0, 0, W, H)
         v.onShown()
         frames(v, 6)
-        for ((id, shot) in listOf("lordaeron" to "lordaeron_dungeons_page.png", "dalaran" to "dalaran_dungeons_page.png")) {
+        // his map for his four (SreyesMaps), ours / the plan for every other Forever dungeon (dfc: no map of ours made on this PC)
+        for ((id, shot) in listOf("lordaeron" to "lordaeron_dungeons_page.png", "dalaran" to "dalaran_dungeons_page.png",
+                "thanes" to "thanes_dungeons_page.png", "wetdig" to "wetdig_dungeons_page.png", "dfc" to "dfc_dungeons_page.png")) {
             val d = v.dungeons.atlas.byId(id) ?: continue
             v.dungeons.openOn(d, auto = false)
             save(shot, frames(v, 4))
