@@ -359,6 +359,8 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
 
     private fun tap(col: Int?): Boolean = tapOn(GroupFinderModel.PAD_ROW, col)
     private fun ltap(col: Int?): Boolean = tapOn(GroupFinderModel.LIST_ROW, col)
+    /** a tick's taps in order (issue 672: the PICK's page, then its place); nothing when it has none */
+    private fun ltaps(cols: List<Int>?): Boolean = !cols.isNullOrEmpty() && cols.all { ltap(it) }
     private fun wtap(col: Int?): Boolean = tapOn(GroupFinderModel.WHO_ROW, col)
 
     /** a tab: by A on it, a touch, LB / RB, or the game's own window. Menus close; the glow goes to the tab when it was on */
@@ -1017,8 +1019,9 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         actBox = area
         if (cat != null && foldedFor != cat.id) { foldedGroups = GroupFinderModel.foldedAtStart(cat, catalogue?.level); foldedFor = cat.id }
         val rows = GroupFinderModel.listingRows(cat, foldedGroups)
-        val tickCol = d.ticks.associate { it.id to it.slot }
-        val groupCol = d.groupTicks.associate { it.group to it.slot }
+        // issue 672: a tick with no column of its own is the PICK's two taps (GroupFinderModel.tickTaps)
+        val tickCol = d.ticks.associate { it.id to GroupFinderModel.tickTaps(it.slot, it.ix, d.keys) }
+        val groupCol = d.groupTicks.associate { it.group to GroupFinderModel.tickTaps(it.slot, it.ix, d.keys) }
         val on = d.activities.toSet()
         var y = area.top - actScroll
         c.save(); c.clipRect(area)
@@ -1030,7 +1033,7 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
                     val gid = row.group.id
                     if (visible) UiKit.activityRow(c, r, row.group.name, null, row.activities.any { it.id in on }, group = true, open = row.open,
                         foldable = row.foldable)
-                    addClipped(Fk.Act("g$gid"), r, area) { ltap(groupCol[gid]) }
+                    addClipped(Fk.Act("g$gid"), r, area) { ltaps(groupCol[gid]) }
                     if (row.foldable) {
                         // the game's minus / plus: folds the group (the app's alone); the finger's box over it wins over the tick
                         val fold = RectF(r.left, r.top, r.left + 50f, r.bottom)
@@ -1044,7 +1047,7 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
                 is ListingRow.One -> {
                     val a = row.activity
                     if (visible) UiKit.activityRow(c, r, a.name, GroupFinderModel.levelText(a), a.id in on, saved = a.saved)
-                    addClipped(Fk.Act("a${a.id}"), r, area) { ltap(tickCol[a.id]) }
+                    addClipped(Fk.Act("a${a.id}"), r, area) { ltaps(tickCol[a.id]) }
                 }
             }
             y += 64f

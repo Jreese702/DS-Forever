@@ -82,7 +82,7 @@ local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function" then return end
 local S, SN, CALL = WC.S, WC.SN, WC.CALL
 
-local GV = "g10"    -- bump on every change; the app shows it, so a stale build is visible
+local GV = "g11"    -- bump on every change; the app shows it, so a stale build is visible. g11 (issue 672, "Unable to select deadmimes in LFG - Only dungeon out of the full list that is unable to select"): this game's Dungeons category has 32 activities and the Dungeons group line, 33 keys, while the Create Listing row had 30 columns left after its ten fixed keys, so with the level filter off some ticks had no column and their touch did nothing. Now 15 columns are a PICK (five pages q0-q4, ten places x0-x9): every tick carries its number (ix) and a tick with no column of its own is two taps, its page then its place (no game action either way, the page kept 3 s); the first 15 keys keep a column of their own
 local MAX_RES = 40  -- results sent; the pad row has 40 columns and the invite key takes one each
 local MAX_MEM = 10  -- the game lists the members of a group of up to ten, and none of a larger one (UI Art's SPEC 5)
 local SEARCH_TIMEOUT = 15
@@ -212,8 +212,15 @@ end
 -- pad owner's rule: while the union fits (LTICK_MAX columns) every category's tick keys stay slotted, so a column never moves
 local tickable, tickUnion = {}, {}          -- tickUnion: the KEYS ("t<activityID>", "g<groupID>") of every tickable category
 local tickGroups = {}                        -- [categoryID] = { [groupID] = { activityIDs } }: one tick for a whole activity group
-local LTICK_MAX = 30
 local LFIXED = { "c2", "c114", "c116", "c118", "c120", "rt", "rh", "rd", "ln", "lp" }
+-- g11 (issue 672): the PICK - a tick by its number (ix) as two taps, its page then its place: 5 x 10 = 50 ticks, whatever the category
+local LPAGES, LPLACES = 5, 10
+local LPICK = {}
+for p = 0, LPAGES - 1 do LPICK[#LPICK + 1] = "q" .. p end
+for x = 0, LPLACES - 1 do LPICK[#LPICK + 1] = "x" .. x end
+for _, k in ipairs(LPICK) do LFIXED[#LFIXED + 1] = k end
+local LTICK_MAX = 40 - #LFIXED          -- the ticks that keep a column of their own (15)
+local PICK_KEEP = 3                     -- seconds a page waits for its place
 
 function WC.collectGfCatalogue()
     tally = { s = 0, t = 0 }
@@ -714,6 +721,17 @@ local function descTyped()
     return TB(function() return fr.EditBox:GetText() ~= "" end)
 end
 
+-- g11: the draft category's tick keys in the doc's order (activities, then the group lines): a key's place here is its ix
+local function draftOrder(cid)
+    local order = {}
+    for _, id in ipairs(tickable[cid] or {}) do order[#order + 1] = "t" .. id end
+    local gs = {}
+    for gid in pairs(tickGroups[cid] or {}) do gs[#gs + 1] = gid end
+    table.sort(gs)
+    for _, gid in ipairs(gs) do order[#order + 1] = "g" .. gid end
+    return order
+end
+local pick = { list = {}, page = nil, at = 0 }      -- g11: the last doc's order (what an ix names) and the page tapped
 local function isTickable(cid, id)
     for _, x in ipairs(tickable[cid] or {}) do if x == id then return true end end
     return false
@@ -739,16 +757,18 @@ local function draftDoc()
             for id in pairs(listedActivities()) do draft.acts[id] = true end
         end
     end
-    local ticks = {}
-    for _, id in ipairs(tickable[draft.cat] or {}) do
-        ticks[#ticks + 1] = { id = id, slot = WC.pad and WC.pad.slotFor("gfl", "t" .. id) or nil }
+    -- g11 (issue 672): every tick has its number (ix, its place in draftOrder); the first LTICK_MAX keep a column of their own, the
+    -- rest are the PICK's two taps. One tick for a whole activity group (the game's group line) is a key like any other
+    local ticks, gticks = {}, {}
+    local order = draftOrder(draft.cat)
+    pick.list = order
+    for i, k in ipairs(order) do
+        local slot = (i <= LTICK_MAX and WC.pad) and WC.pad.slotFor("gfl", k) or nil
+        local ix = (i <= LPAGES * LPLACES) and (i - 1) or nil
+        local n = tonumber(k:sub(2))
+        if k:sub(1, 1) == "t" then ticks[#ticks + 1] = { id = n, slot = slot, ix = ix }
+        else gticks[#gticks + 1] = { g = n, slot = slot, ix = ix } end
     end
-    -- one tick for a whole activity group (the game's group line): its own column, so one touch is one tap
-    local gticks = {}
-    for gid in pairs(tickGroups[draft.cat] or {}) do
-        gticks[#gticks + 1] = { g = gid, slot = WC.pad and WC.pad.slotFor("gfl", "g" .. gid) or nil }
-    end
-    table.sort(gticks, function(a, b) return a.g < b.g end)
     local acts = {}
     for id, on in pairs(draft.acts) do if on then acts[#acts + 1] = id end end
     table.sort(acts)
@@ -782,8 +802,7 @@ function WC.collectGf()
         if #tickUnion <= LTICK_MAX then
             for _, k in ipairs(tickUnion) do lkeep[k] = true end
         else
-            for _, id in ipairs(tickable[draft.cat] or {}) do lkeep["t" .. id] = true end
-            for gid in pairs(tickGroups[draft.cat] or {}) do lkeep["g" .. gid] = true end
+            for i, k in ipairs(draftOrder(draft.cat)) do if i <= LTICK_MAX then lkeep[k] = true end end    -- g11: the rest are the PICK's
         end
         WC.pad.retain("gfl", lkeep)
     end
@@ -1548,7 +1567,18 @@ if WC.pad then
         elseif key == "lp" then fn = LOPS.post
         elseif kind == "c" then fn, arg = LOPS.cat, tonumber(rest)
         elseif kind == "t" then fn, arg = LOPS.tick, tonumber(rest)
-        elseif kind == "g" then fn, arg = LOPS.group, tonumber(rest) end
+        elseif kind == "g" then fn, arg = LOPS.group, tonumber(rest)
+        elseif kind == "q" then pick.page, pick.at = tonumber(rest), GetTime(); return     -- g11: a page, for the place that follows
+        elseif kind == "x" then
+            -- g11: the place: the page tapped just before names the tick (draftOrder's ix = page * LPLACES + place)
+            local p, x = pick.page, tonumber(rest)
+            pick.page = nil
+            if not p or not x or GetTime() - pick.at > PICK_KEEP then return ack("lpick", key, false, "tap the tick again") end
+            local k = pick.list[p * LPLACES + x + 1]
+            if not k then return ack("lpick", key, false, "not a tick of this category") end
+            kind, rest = k:sub(1, 1), k:sub(2)
+            if kind == "t" then fn, arg = LOPS.tick, tonumber(rest) else fn, arg = LOPS.group, tonumber(rest) end
+        end
         if not fn then return ack("?", key, false, "unknown key") end
         local ok = pcall(fn, arg, key)
         if not ok then ack("?", key, false, "failed") end
