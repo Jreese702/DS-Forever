@@ -1,5 +1,5 @@
 set 519
-ea9947c88eb9e7dd5c8638b3abd3f23f  WowCompanion/ActionBar.lua
+05a2e966a8fee1f6324a033eaaecab2e  WowCompanion/ActionBar.lua
 a2f89fb725687c288c40bc5da37995bd  WowCompanion/Bags.lua
 21afacd84c935ce467f76c376be823dc  WowCompanion/Chat.lua
 922cc518a3522afacf7f7387a47dd4c2  WowCompanion/Coords.lua
@@ -61,3 +61,4 @@ ae422d1c9d36fd291fa9be363bb886b6  WowCompanionSpells/PadTabCtl.lua
 87884804f075e38c646d1f5dd96e5fdf  WowCompanionSpells/Talents.lua
 a0008c397d552bcc3e4132ae49a0c46a  WowCompanionSpells/TalentsCtl.lua
 a35dca9bd736174ce207434b0cc23818  WowCompanionSpells/WowCompanionSpells.toc
+d97d3c1b78e577c6fdb65c17544b07ba  WowCompanion/Media/home_red_swirl.tga

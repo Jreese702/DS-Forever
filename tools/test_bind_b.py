@@ -153,8 +153,13 @@ check('if tc.view == "combat" and isFace(h) then' in ptc, '6. A on B (In combat)
 # ---------------------------------------------------------------- (6b) THE TOP BAR (ActionBar nbar50)
 ab = open(os.path.join(os.path.dirname(HERE), 'companion', 'app', 'src', 'main', 'assets', 'companion', 'addons', 'WowCompanion',
                        'ActionBar.lua'), encoding='utf-8').read()
-check('V = "nbar50"' in ab and 'NB.B_BACK = "Hold B Back"' in ab and 'pcall(NB.bBack, b, set == 1 and' in ab,
-      '6b. the top bar: "Hold B Back" under B while its binding shows')
+check('V = "nbar50"' in ab and ('Media' + chr(92) * 2 + 'home_red_swirl"') in ab and 'pcall(NB.bBack, b, set == 1 and' in ab
+      and ab.index('pcall(NB.holdShow, b, set, page)') < ab.index('pcall(NB.bBack, b, set == 1 and'),
+      "6b. the top bar: B's hold badge is the red Home swirl while its binding shows (after holdShow, which hides it)")
+tga = os.path.join(os.path.dirname(HERE), 'companion', 'app', 'src', 'main', 'assets', 'companion', 'addons', 'WowCompanion', 'Media',
+                   'home_red_swirl.tga')
+hd = open(tga, 'rb').read(18) if os.path.exists(tga) else b''
+check(len(hd) == 18 and hd[2] == 2 and hd[12:16] == bytes([64, 0, 64, 0]) and hd[16] == 32, "6b. Media/home_red_swirl.tga: 64 x 64, 32-bit")
 check('if set == 1 and type(b) == "table" and b.id ~= nil then return { kind = "spell", id = num(b.id)' in ab,
       "6b. Party mode's B on the base layer: its spell (else Back)")
 

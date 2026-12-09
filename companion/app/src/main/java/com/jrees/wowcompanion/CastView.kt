@@ -2955,7 +2955,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
                          st: St?, memKey: Int, now: Long, pressed: Boolean, flash: Float,
                          keyText: String?, fightCd: Float = -1f): Long {
         val next = drawSlot0(c, pos, cx, cyIn, circle, b, st, memKey, now, pressed, flash, keyText, fightCd)
-        if (b?.holdBack == true && !drawCollapsed && keyText == null) drawHoldBack(c, cx, cyIn)       // m232: "Hold B Back" under B's binding
+        if (b?.holdBack == true && !drawCollapsed && keyText == null) drawHoldBack(c, cx, cyIn, b.p)  // m232: B's hold badge: the red Home swirl
         return next
     }
     private fun drawSlot0(c: Canvas, pos: Int, cx: Float, cyIn: Float, circle: Boolean, b: Btn?,
@@ -5077,20 +5077,15 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     }
 
     /** m232 B BOUND: under B's binding the cue that its hold is Back ("Hold B Back", where B's red Back showed) */
-    private fun drawHoldBack(c: Canvas, cx: Float, cy: Float) {
-        val word = Tr.t(HOLD_B_BACK)
-        pText.textSize = 7f * k
-        pText.color = Theme.text
-        val tw = pText.measureText(word)
-        // on a dark plate over the button's lower rim (inside the band: Home's band ends right under B's button)
-        val y = cy + (SLOT_R_HOLD_B - 5f) * k
-        val hh = 5.5f * k
-        rect.set(cx - tw / 2f - 3f * k, y - hh, cx + tw / 2f + 3f * k, y + hh)
-        pFill.style = Paint.Style.FILL
-        pFill.shader = null
-        pFill.color = 0xD8000000.toInt()
-        c.drawRoundRect(rect, hh, hh, pFill)
-        c.drawText(word, cx - tw / 2f, y - (pText.ascent() + pText.descent()) / 2f, pText)
+    /** m232 B BOUND (the user on test 1634: "For the hold b back it should show the little red home spiral as its hold icon"): B's hold
+     *  badge, as any button's hold spell wears it ([drawSetHold]'s corner and size), with the bar Home button's red swirl in it */
+    private fun drawHoldBack(c: Canvas, cx: Float, cy: Float, drawn: Int) {
+        val s = c.save()
+        c.translate(cx, cy)
+        val iconHalf = 38f * k / 2f - 3f * k
+        val (ox, oy) = HoldArt.outer(drawn)
+        HoldArt.badge(c, ox * 0.703f * iconHalf, oy * 0.581f * iconHalf, 0.486f * iconHalf, HoldArt.bBackIcon(), -1f, lit = false)
+        c.restoreToCount(s)
     }
 
     /** the controller reader is down: a small crossed-out pad, top right */
@@ -5214,7 +5209,6 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         private const val STATE_LAYERS = 4
         /** m232: B's cue under its binding, and how far below the slot's middle it sits (dp before k) */
         const val HOLD_B_BACK = "Hold B Back"
-        private const val SLOT_R_HOLD_B = 21f
         private val LAYER_KEYS = arrayOf("n", "lt", "rt", "lr", "fr", "ho", "sc")
 
         // ActionBarStyles.lua, expanded bar: D-pad squares 40u (L, U, R, D), face circles 38u (L, T, R, B)
