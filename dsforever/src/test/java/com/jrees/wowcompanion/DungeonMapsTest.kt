@@ -51,7 +51,7 @@ class DungeonMapsTest {
         val strings = ArrayList<String>()
         fun walk(v: Any?, path: String) {
             when (v) {
-                is JSONObject -> for (k in v.keys()) { if (k.toIntOrNull() == null && k !in setOf("about", "v", "dungeons", "floors", "ui", "w", "h", "tile", "tiles", "box", "wmo", "g")) strings += "$path.$k (key)"; walk(v.get(k), "$path.$k") }
+                is JSONObject -> for (k in v.keys()) { if (k.toIntOrNull() == null && k !in setOf("about", "v", "dungeons", "floors", "ui", "w", "h", "tile", "tiles", "box", "wmo", "g", "hand", "n", "at")) strings += "$path.$k (key)"; walk(v.get(k), "$path.$k") }
                 is org.json.JSONArray -> for (i in 0 until v.length()) walk(v.get(i), "$path[$i]")
                 is String -> if (path != ".about") strings += path
             }
@@ -110,6 +110,59 @@ class DungeonMapsTest {
         // Lower Blackrock Spire: six floors with one box and no rooms of Forever's: kept on each the wing allows, not guessed
         assertEquals(6, floorsOf("brs", "Highlord Omokk").size)
         assertEquals("an Upper Spire boss: the floors whose rooms name that wing", 2, floorsOf("brs", "General Drakkisath").size)
+    }
+
+    /**
+     * HAND PLACEMENTS (the user's pick, "Hand-place their pins", for Wailing Caverns and Blackrock Spire): ours beat the computed
+     * floors; each Lower Spire boss on ONE floor, the Upper Spire's on none (the art has no floor of it), Wailing Caverns' two that fell
+     * off the art on its floor; a boss not listed keeps the computed placement; a changed boss list ignores the table
+     */
+    @Test fun handPlacementsBeatTheComputedOnes() {
+        val brs = atlas.byId("brs")!!
+        val fl = recipe.floors(brs.map)
+        fun on(d: DungeonAtlas.Dungeon, name: String): List<Int>? {
+            val i = d.bosses.indexOfFirst { it.name == name }
+            return DungeonMaps.bossFloors(recipe, d, i, recipe.floors(d.map), d.bosses[i].floor.takeIf { d.floors.size > 1 }) { DungeonMaps.wingsOf(it, d) }
+                ?.map { recipe.floors(d.map)[it].ui }
+        }
+        assertEquals(6, fl.size)
+        for (b in brs.bosses) {
+            val got = on(brs, b.name)!!
+            if (b.floor == "lower") assertEquals("${b.name}: one floor", 1, got.size) else assertEquals("${b.name}: Upper Spire, no art", emptyList<Int>(), got)
+        }
+        assertEquals(listOf(252), on(brs, "Highlord Omokk"))
+        assertEquals(listOf(250), on(brs, "War Master Voone"))
+        assertEquals(listOf(251), on(brs, "Mother Smolderweb"))
+        assertEquals(listOf(254), on(brs, "Halycon"))
+        assertEquals(listOf(255), on(brs, "Overlord Wyrmthalak"))
+        assertEquals("unplaced in the atlas, placed by hand", listOf(253), on(brs, "Urok Doomhowl"))
+        assertEquals("the computed rule alone kept Omokk on all six", 6, floorsOf("brs", "Highlord Omokk").size)
+        for (b in brs.bosses) recipe.hand(brs, brs.bosses.indexOf(b))?.takeIf { it.ui > 0 }?.let { h ->
+            assertTrue(b.name, h.x in 0.05..0.95 && h.y in 0.05..0.95)
+        }
+        val wc = atlas.byId("wc")!!
+        assertEquals(listOf(279), on(wc, "Lord Pythas"))
+        assertEquals(listOf(279), on(wc, "Skum"))
+        assertNull("not listed: the computed placement stands", recipe.hand(wc, wc.bosses.indexOfFirst { it.name == "Lord Cobrahn" }))
+        assertEquals(listOf(279), on(wc, "Lord Cobrahn"))
+        assertNull("no spot and not placed by hand: unplaced", on(wc, "Lady Anacondra"))
+        val wcHand = recipe.hand(wc, wc.bosses.indexOfFirst { it.name == "Skum" })!!
+        assertEquals(0.619, wcHand.x, 1e-9); assertEquals(0.737, wcHand.y, 1e-9)
+        // the computed rule put Skum off the drawn caves (outside the picture's art); ours is on it
+        val p = wc.bosses.first { it.name == "Skum" }.pin!!
+        assertTrue(DungeonMaps.place(recipe.floors(43)[0], p.x, p.y)!![0] > 0.9)
+        // a boss list of another length: the table is not used
+        val fewer = brs.copy(bosses = brs.bosses.dropLast(1))
+        assertNull(recipe.hand(fewer, 0))
+        assertEquals("no other dungeon has hand placements", setOf(43, 229), recipe.hands.keys)
+    }
+
+    @Test fun aBadHandTableIsIgnored() {
+        val r = DungeonMaps.parse("""{"dungeons":{"5":{"floors":[{"ui":7,"tiles":[[0,0,1]]}],"hand":{"n":2,"at":[[0,7,0.5,0.5],[1,7,1.5,0.5],[2,-1,0,0],"x"]}}}}""")
+        assertTrue(r.hands.isEmpty())
+        val ok = DungeonMaps.parse("""{"dungeons":{"5":{"floors":[{"ui":7,"tiles":[[0,0,1]]}],"hand":{"n":2,"at":[[2,0,0,0],[1,7,0.25,0.75]]}}}}""")
+        assertEquals(0, ok.hands[5]!!.at[1]!!.ui)
+        assertEquals(0.75, ok.hands[5]!!.at[0]!!.y, 1e-9)
     }
 
     @Test fun aSpotOutsideEveryFloorIsOnNone() {

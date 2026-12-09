@@ -24,7 +24,13 @@ SOURCES (read only; the research of 2026-12-08, E:/dj-study/uimap-check):
   Blackrock Spire / Depths, Stratholme, the outdoor ones) a floor has no "g" and the app places by the floor's box alone.
 Rules: a dungeon whose floors are a uiMap group keeps the group's members in the group's order (Dire Maul's ungrouped overview, with
 no world region, is left out); [SKIP] maps are left out (they keep the baked plan / simple layout). A floor with no world region
-keeps its art but no "box" (nothing is placed on it). --check rebuilds and compares with the shipped file (exit 1 on a difference)."""
+keeps its art but no "box" (nothing is placed on it). --check rebuilds and compares with the shipped file (exit 1 on a difference).
+
+HAND PLACEMENTS ([HAND]; the user's pick 2026-12-08, "Hand-place their pins", for Wailing Caverns and Blackrock Spire, where Forever's
+building is not the one the art was drawn for): ours, judged by eye on the PC-stitched floors, numbers only: a dungeon's "hand" is
+{n: its boss count in the shipped atlas (dungeons.json; a different count = the list changed, the app ignores the table), at: [boss
+(1-based, the atlas's order), uiMap, x, y (0..1 on that floor's picture)]}; uiMap 0 = not on the game's art (drawn on no floor). A
+hand placement beats the computed one; a boss not listed keeps it."""
 import json
 import math
 import os
@@ -35,6 +41,7 @@ from collections import Counter
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 OUT = os.path.join(ROOT, 'companion', 'app', 'src', 'main', 'assets', 'harvest', 'dungeonmap.json')
+ATLAS = os.path.join(ROOT, 'companion', 'app', 'src', 'main', 'assets', 'dungeons', 'dungeons.json')
 STUDY = 'E:/dj-study/uimap-check'
 RETAIL = STUDY + '/retail'
 FOREVER_DB2 = 'E:/safepath-work/db2'
@@ -244,14 +251,52 @@ def build():
             if best is not None and gs & {u for u, _ in best[4]}:
                 f['g'] = sorted(Geometry.world(best[1], best[2], best[3], bb) for u, bb in best[4] if u in gs)
         out[str(mp)] = {'floors': floors}
+    hands(out)
     return {
         'about': 'each dungeon map with the game\'s own dungeon map art: its floors in the game\'s order, each {ui: the uiMap, w / h: '
                  'the picture, tile: px, tiles: [row, col, fileDataID], box: world [top, bottom, left, right] (x north, y west), '
                  'wmo: the WMOAreaTable rows of its rooms, g: its rooms\' world boxes [x0, x1, y0, y1, z0, z1] where Forever\'s building '
-                 'is the floor\'s} (tools/dungeon_map_recipe.py; numbers only, the names are read on the device)',
+                 'is the floor\'s}; hand: our own boss placements [boss, uiMap, x, y] where the computed ones miss the art (uiMap 0: on '
+                 'none) (tools/dungeon_map_recipe.py; numbers only, the names are read on the device)',
         'v': VERSION,
         'dungeons': out,
     }
+
+
+# map -> (the atlas dungeon's id, its boss count, [(boss 1-based, uiMap, x, y)]); uiMap 0: on none of the art's floors
+HAND = {
+    # Wailing Caverns: Forever's caverns are a later building; Lord Pythas and Skum fell off the drawn caves. Each on the art's skull
+    # that keeps the bosses' north-to-south order (Pythas the most northern, Skum the most southern). Lady Anacondra and Mutanus
+    # stay unplaced (the atlas has no spot for them; the art alone does not say which skull).
+    43: ('wc', 8, [(4, 279, 0.344, 0.135), (5, 279, 0.619, 0.737)]),
+    # Blackrock Spire: the art is Lower Blackrock Spire's six floors over one box; each boss on the floor whose room is its own (the
+    # labelled rooms and the art's skulls, which match the computed spots). Upper Spire has no floor in the art: its bosses on none.
+    229: ('brs', 14, [
+        (1, 252, 0.384, 0.588),   # Highlord Omokk: Mok'Doom
+        (2, 251, 0.552, 0.696),   # Shadow Hunter Vosh'gajin: below Tazz'Alor
+        (3, 250, 0.519, 0.546),   # War Master Voone: Tazz'Alor
+        (4, 251, 0.617, 0.738),   # Mother Smolderweb: the Skitterweb Tunnels
+        (5, 253, 0.454, 0.551),   # Urok Doomhowl: the Skitterweb Tunnels' upper hall (the one skull left)
+        (6, 254, 0.539, 0.846),   # Quartermaster Zigris: the Storehouse
+        (7, 254, 0.377, 0.838),   # Halycon: Halycon's Lair
+        (8, 254, 0.396, 0.817),   # Gizrul the Slavener: comes to Halycon's Lair
+        (9, 255, 0.576, 0.606),   # Overlord Wyrmthalak: the Chamber of Battle
+        (10, 0, 0, 0), (11, 0, 0, 0), (12, 0, 0, 0), (13, 0, 0, 0), (14, 0, 0, 0),   # Upper Spire
+    ]),
+}
+
+
+def hands(out):
+    """[HAND] into the dungeons, checked: the atlas's boss count, the floors exist, x / y inside the picture"""
+    atlas = {d['id']: d for d in json.load(open(ATLAS, encoding='utf-8'))['dungeons']}
+    for mp, (did, n, at) in HAND.items():
+        d = out[str(mp)]
+        assert len(atlas[did]['bosses']) == n, (did, len(atlas[did]['bosses']), n)
+        uis = {f['ui'] for f in d['floors']}
+        for b, ui, x, y in at:
+            assert 1 <= b <= n and (ui == 0 or (ui in uis and 0 < x < 1 and 0 < y < 1)), (mp, b, ui, x, y)
+        assert len({b for b, _, _, _ in at}) == len(at)
+        d['hand'] = {'n': n, 'at': [[b, ui, x, y] for b, ui, x, y in sorted(at)]}
 
 
 def dump(doc):
@@ -262,7 +307,8 @@ def dump(doc):
         lines.append(json.dumps(mp) + ': {"floors": [')
         for j, f in enumerate(d['floors']):
             lines.append(json.dumps(f, separators=(',', ':')) + (',' if j + 1 < len(d['floors']) else ''))
-        lines.append(']}' + (',' if i + 1 < len(ms) else ''))
+        lines.append(']' + (', "hand": ' + json.dumps(d['hand'], separators=(',', ':')) if 'hand' in d else '') + '}'
+                     + (',' if i + 1 < len(ms) else ''))
     lines += ['}', '}']
     return '\n'.join(lines) + '\n'
 

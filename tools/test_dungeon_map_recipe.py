@@ -62,7 +62,7 @@ walk({k: v for k, v in doc.items() if k != 'about'}, '')
 check(not strings, '0. no string but "about"', strings[:5])
 check(set(doc) == {'about', 'v', 'dungeons'}, '0. top keys', sorted(doc))
 check(all(re.fullmatch(r'\d+', k) for k in D), '0. dungeons keyed by map id')
-check(all(set(d) == {'floors'} for d in D.values()), '0. a dungeon is its floors')
+check(all(set(d) <= {'floors', 'hand'} and 'floors' in d for d in D.values()), '0. a dungeon is its floors (and our hand placements)')
 check(all(set(f) <= FLOOR_KEYS for d in D.values() for f in d['floors']), '0. floor keys')
 check(not re.search(r'(?i)\.blp|interface[\\/]|worldmap[\\/]', raw.decode('utf-8')), '0. no texture path')
 check('numbers only' in doc['about'] and 'read on the device' in doc['about'], '0. the about says so')
@@ -110,6 +110,21 @@ for did, boss, ui in [('dm', 'Edwin VanCleef', 292), ('wc', 'Lord Cobrahn', 279)
                       ('scholo', 'Jandice Barov', 308), ('brd', 'Emperor Dagran Thaurissan', 243), ('dire', 'King Gordok', 235)]:
     got = boxes_holding(did, boss)
     check(ui in got, '3. %s: %s inside floor %d' % (did, boss, ui), got)
+
+# ---------------------------------------------------------------- (3b) our hand placements (the user's pick: "Hand-place their pins")
+H = {m: d['hand'] for m, d in D.items() if 'hand' in d}
+check(set(H) == {'43', '229'}, '3b. hand placements for Wailing Caverns and Blackrock Spire only', sorted(H))
+for m, h in H.items():
+    did = {'43': 'wc', '229': 'brs'}[m]
+    uis = {f['ui'] for f in D[m]['floors']}
+    check(h['n'] == len(atlas[did]['bosses']), '3b. %s: the atlas boss count' % did, h['n'])
+    check(all(1 <= b <= h['n'] and (ui == 0 or (ui in uis and 0.05 < x < 0.95 and 0.05 < y < 0.95)) for b, ui, x, y in h['at']),
+          '3b. %s: each on a floor of its own, inside the picture' % did)
+    check(len({a[0] for a in h['at']}) == len(h['at']), '3b. %s: each boss once' % did)
+brs = {b: ui for b, ui, _, _ in H['229']['at']}
+low = [i + 1 for i, b in enumerate(atlas['brs']['bosses']) if b['f'] == 'lower']
+check(all(brs.get(i, 0) > 0 for i in low), '3b. every Lower Spire boss on one floor')
+check(all(brs.get(i + 1) == 0 for i, b in enumerate(atlas['brs']['bosses']) if b['f'] == 'upper'), '3b. Upper Spire: on none (no art)')
 
 # ---------------------------------------------------------------- (4) the file
 check(b'\r\n' not in raw and raw.endswith(b'\n'), '4. LF')

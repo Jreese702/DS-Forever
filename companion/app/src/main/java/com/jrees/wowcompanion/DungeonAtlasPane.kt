@@ -64,6 +64,9 @@ class DungeonAtlasPane(
     /** the game floors a pin of [wing] is drawn on ([DungeonMaps.pinFloors]; the wing counts only where the dungeon has several) */
     fun pinFloorsOf(d: DungeonAtlas.Dungeon, p: DungeonAtlas.Pin, wing: String?): List<Int> =
         DungeonMaps.pinFloors(gameFloors(d), p.x, p.y, p.z, wing?.takeIf { d.floors.size > 1 }, wingsFn(d))
+    /** 1616 hand placements: the game floors boss [i] is drawn on (ours first; [DungeonMaps.bossFloors]; null = unplaced) */
+    fun bossFloorsOf(d: DungeonAtlas.Dungeon, i: Int): List<Int>? =
+        DungeonMaps.bossFloors(maps, d, i, gameFloors(d), d.bosses.getOrNull(i)?.floor?.takeIf { d.floors.size > 1 }, wingsFn(d))
     /** a game floor's tab: the wing it is (where the dungeon has several and the floor's rooms name one), else "Floor N" */
     fun floorLabel(d: DungeonAtlas.Dungeon, i: Int): String {
         val gf = gameFloors(d)
@@ -126,8 +129,8 @@ class DungeonAtlasPane(
                 DungeonAtlas.lastKillFloor(here, r.kills)?.let { floor = it }
                 // 1616: the game floor of the last kill's boss pin, when it is on one
                 val k = r.kills.lastOrNull()?.n
-                here.bosses.firstOrNull { k != null && DungeonAtlas.norm(it.name) == DungeonAtlas.norm(k) }?.let { b ->
-                    b.pin?.let { pinFloorsOf(here, it, b.floor).firstOrNull() }?.let { gfloor = it }
+                here.bosses.indexOfFirst { k != null && DungeonAtlas.norm(it.name) == DungeonAtlas.norm(k) }.takeIf { it >= 0 }?.let { bi ->
+                    bossFloorsOf(here, bi)?.firstOrNull()?.let { gfloor = it }
                 }
             }
         }
@@ -291,7 +294,7 @@ class DungeonAtlasPane(
                 val k = DungeonAtlas.killed(b, kills)
                 UiKit.check(c, 36f, r.centerY(), 30f, k)
                 // 1616: on the game's map a boss is on another floor when its pin is drawn on others only (its tab's name beside it)
-                val onGame = if (gf.size > 1) b.pin?.let { pinFloorsOf(d, it, b.floor) }?.takeIf { it.isNotEmpty() } else null
+                val onGame = if (gf.size > 1) bossFloorsOf(d, d.bosses.indexOf(b))?.takeIf { it.isNotEmpty() } else null
                 val other = if (gf.isNotEmpty()) onGame != null && gfloor !in onGame else b.floor != floor && d.floors.size > 1
                 val p = if (k || other) dp else tp
                 val fn = if (!other) null else if (onGame != null) floorLabel(d, onGame.first()) else d.floor(b.floor)?.name
@@ -370,7 +373,15 @@ class DungeonAtlasPane(
             fun sx(wy: Double) = left + ((box[2] - wy) / (box[2] - box[3]) * dw).toFloat()
             fun sy(wx: Double) = top + ((box[0] - wx) / (box[0] - box[1]) * dh).toFloat()
             c.save(); c.clipRect(r)
-            drawPins(c, d, ::sx, ::sy) { p, wing -> gfloor in pinFloorsOf(d, p, wing) }
+            // the bosses: our hand placement on its floor's picture, else the pin by the box (the floors it lands on)
+            drawPins(c, d, ::sx, ::sy, bossAt = { i, b ->
+                val h = maps.hand(d, i)
+                when {
+                    h != null -> if (h.ui == f.ui) (left + (h.x * dw).toFloat()) to (top + (h.y * dh).toFloat()) else null
+                    b.pin != null && gfloor in (bossFloorsOf(d, i) ?: emptyList()) -> sx(b.pin.y) to sy(b.pin.x)
+                    else -> null
+                }
+            }) { p, wing -> gfloor in pinFloorsOf(d, p, wing) }
             // the player, when the game gives a place here (it gives none inside a dungeon on this client: nothing is drawn then)
             val m = me
             if (m != null && m[0].toInt() == d.map && android.os.SystemClock.uptimeMillis() - meAt < ME_FRESH_MS && DungeonMaps.inBox(f, m[1], m[2])) {
@@ -380,7 +391,8 @@ class DungeonAtlasPane(
             }
             c.restore()
         }
-        val un = DungeonAtlas.unplaced(d)
+        // what is on none of the game's floors (no spot, or ours says the art has no room for it: Upper Blackrock Spire) is said
+        val un = d.bosses.indices.count { bossFloorsOf(d, it).isNullOrEmpty() } + d.rares.count { it.pin == null } + d.objects.count { it.pin == null }
         if (un > 0) {
             val p = UiKit.bodyPaint(20f, Theme.dim)
             c.drawText(Tr.t(UNPLACED) + " ($un)", r.left + 16f, r.bottom - 16f, p)
@@ -442,12 +454,12 @@ class DungeonAtlasPane(
 
     /** the placed bosses / rares / objects over the plan (phase 2; an "unplaced" one has no pin and is not drawn) */
     private fun drawPins(c: Canvas, d: DungeonAtlas.Dungeon, sx: (Double) -> Float, sy: (Double) -> Float,
+                         bossAt: ((Int, DungeonAtlas.Boss) -> Pair<Float, Float>?)? = null,
                          on: (DungeonAtlas.Pin, String?) -> Boolean = { _, _ -> true }) {
         val np = UiKit.numberPaint(20f, Theme.text).apply { textAlign = Paint.Align.CENTER }
         for ((i, b) in d.bosses.withIndex()) {
-            val p = b.pin ?: continue
-            if (!on(p, b.floor)) continue
-            val x = sx(p.y); val y = sy(p.x)
+            val (x, y) = if (bossAt != null) bossAt(i, b) ?: continue
+                else { val p = b.pin ?: continue; if (!on(p, b.floor)) continue; sx(p.y) to sy(p.x) }
             val k = DungeonAtlas.killed(b, killsOf(d))
             pFill.color = if (k) Color.argb(220, 60, 60, 60) else Color.argb(235, 150, 20, 16)
             c.drawCircle(x, y, 17f, pFill)

@@ -38,8 +38,15 @@ object DungeonMaps {
         fun area(): Double = box?.let { (it[0] - it[1]) * (it[2] - it[3]) } ?: Double.MAX_VALUE
     }
 
-    class Recipe(val maps: Map<Int, List<Floor>>) {
+    /** our own placement of a boss (the user's pick, "Hand-place their pins"): on floor [ui] (0: on none of the art) at [x], [y] (0..1) */
+    class Hand(val ui: Int, val x: Double, val y: Double)
+    /** a dungeon's hand placements: [n] = its boss count when they were made (another count: the list changed, they are not used) */
+    class Hands(val n: Int, val at: Map<Int, Hand>)
+
+    class Recipe(val maps: Map<Int, List<Floor>>, val hands: Map<Int, Hands> = emptyMap()) {
         fun floors(map: Int): List<Floor> = maps[map].orEmpty()
+        /** boss [i] (0-based, the atlas's order) of [d]: our placement, or null (the computed one stands) */
+        fun hand(d: DungeonAtlas.Dungeon, i: Int): Hand? = hands[d.map]?.takeIf { it.n == d.bosses.size }?.at?.get(i)
         val all: List<Floor> get() = maps.values.flatten()
     }
     val NONE = Recipe(emptyMap())
@@ -49,6 +56,7 @@ object DungeonMaps {
     fun parse(o: JSONObject): Recipe {
         val d = o.optJSONObject("dungeons") ?: return NONE
         val out = LinkedHashMap<Int, List<Floor>>()
+        val hands = HashMap<Int, Hands>()
         for (k in d.keys()) {
             val map = k.toIntOrNull() ?: continue
             val fa = d.optJSONObject(k)?.optJSONArray("floors") ?: continue
@@ -69,12 +77,34 @@ object DungeonMaps {
                     ints(f.optJSONArray("wmo")), rooms)
             }
             if (floors.isNotEmpty()) out[map] = floors
+            d.optJSONObject(k)?.optJSONObject("hand")?.let { h ->
+                val at = h.optJSONArray("at") ?: return@let
+                val m = HashMap<Int, Hand>()
+                for (j in 0 until at.length()) {
+                    val a = at.optJSONArray(j)?.takeIf { it.length() >= 4 } ?: continue
+                    val b = a.optInt(0); val ui = a.optInt(1); val x = a.optDouble(2); val y = a.optDouble(3)
+                    if (b < 1 || ui < 0 || (ui > 0 && (x !in 0.0..1.0 || y !in 0.0..1.0))) continue
+                    m[b - 1] = Hand(ui, x, y)
+                }
+                if (h.optInt("n", 0) > 0 && m.isNotEmpty()) hands[map] = Hands(h.optInt("n"), m)
+            }
         }
-        return Recipe(out)
+        return Recipe(out, hands)
     }
 
     /** the recipe's fingerprint: the step's inputs (a new recipe builds again) and its stamp ([DungeonMapStep]) */
     fun fingerprint(bytes: ByteArray): String = MessageDigest.getInstance("MD5").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    /**
+     * the game floors (indexes into [floors]) boss [i] of [d] is drawn on: our hand placement first (its floor, or none), else its pin's
+     * ([pinFloors]); null = it has no pin and no placement (unplaced)
+     */
+    fun bossFloors(recipe: Recipe, d: DungeonAtlas.Dungeon, i: Int, floors: List<Floor>, wing: String?,
+                   wingsOf: (Floor) -> List<String>): List<Int>? {
+        recipe.hand(d, i)?.let { h -> return if (h.ui == 0) emptyList() else listOfNotNull(floors.indexOfFirst { it.ui == h.ui }.takeIf { it >= 0 }) }
+        val p = d.bosses.getOrNull(i)?.pin ?: return null
+        return pinFloors(floors, p.x, p.y, p.z, wing, wingsOf)
+    }
 
     // ---------------------------------------------------------------- placing
     /** a world spot (x north, y west) on [f]'s picture, as fractions 0..1 of its width / height (null: no box) */

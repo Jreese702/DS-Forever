@@ -400,6 +400,9 @@ class DungeonAtlasShotsTest {
         save("31_shadowfang_floor6_game_map.png", frames(v))
         v.onDungeon(dungeon(1, 229, "", "enter", dn = "Blackrock Spire")); settleArt(v)
         save("32_lbrs_floor1_game_map.png", frames(v))
+        // our hand placements (the user's pick): each Lower Spire boss on its one floor, the Upper Spire's on none
+        for (n in 2..6) { press(v, "PADRSHOULDER"); settleArt(v); save("32_lbrs_floor${n}_game_map.png", frames(v)) }
+        assertEquals(5, v.dungeons.gfloor)
         // a dungeon the game has no map art for: unchanged, nothing said
         v.onDungeon(dungeon(1, 2784, "", "enter", dn = "Demon Fall Canyon"))
         frames(v, 2)
