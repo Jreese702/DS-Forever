@@ -54,7 +54,7 @@ object ForeverDungeonArt {
     private val GOLD = Color.rgb(246, 196, 70)
     private val GOLD_DEEP = Color.rgb(196, 126, 22)
     /** the surface sections (ground, streets, roofed floors, water): grass green, pale tan, stone grey, teal - muted to sit on the ochre */
-    private val SURFACES = intArrayOf(Color.rgb(146, 150, 88), FLOOR, Color.rgb(170, 164, 146), Color.rgb(98, 138, 128))
+    private val SURFACES = intArrayOf(Color.rgb(146, 150, 88), FLOOR, Color.rgb(170, 164, 146), Color.rgb(98, 138, 128), Color.rgb(204, 178, 118))
     /** the buildings and walls: a darker stone brown, its bevel's light and dark */
     private val STONE = Color.rgb(146, 112, 64)
     private val STONE_LIGHT = Color.rgb(214, 186, 128)
@@ -222,15 +222,26 @@ object ForeverDungeonArt {
         val isl = dropSpecks(BooleanArray(n) { (wf[it] > 0f || (!holes[it] && plan.zone[it] != 0)) && !solid[it] }, nx, ny, cells(4f) * cells(4f))
         val walk = BooleanArray(n) { isl[it] || solid[it] }
         // each floor cell's surface, smoothed the same way (a majority of its neighbours), so the sections are clean shapes
-        val surf = ByteArray(n) { idx -> if (broad[idx] > 0f && kind[idx] != ForeverDungeonPlan.Kind.WATER) S_ROOM.toByte() else surfaceOf(kind[idx]) }
+        val surf = ByteArray(n) { idx ->
+            when {
+                kind[idx] == ForeverDungeonPlan.Kind.WATER -> S_WATER
+                // any floor of a building (roofed or open, raised or not) is building: stone grey, outlined
+                kind[idx] == ForeverDungeonPlan.Kind.ROOM || kind[idx] == ForeverDungeonPlan.Kind.PAVED || broad[idx] > 0f -> S_ROOM
+                plan.path[idx] -> S_PATH
+                else -> S_GROUND
+            }.toByte()
+        }
         for (pass in 0..1) {
-            val counts = Array(4) { s -> blur(FloatArray(n) { if (surf[it].toInt() == s) 1f else 0f }, nx, ny, 2) }
+            val counts = Array(5) { s -> blur(FloatArray(n) { if (surf[it].toInt() == s) 1f else 0f }, nx, ny, 2) }
             for (idx in 0 until n) if (isl[idx]) {
                 var best = surf[idx].toInt(); var bv = -1f
-                for (s in 0..3) if (counts[s][idx] > bv) { bv = counts[s][idx]; best = s }
+                for (s in 0..4) if (counts[s][idx] > bv) { bv = counts[s][idx]; best = s }
                 surf[idx] = best.toByte()
             }
         }
+        // a path is a path: its scraps (under about 5 x 5 pixels, mostly the cobble left showing at a wall's foot) go back to grass
+        val keepPath = dropSpecks(BooleanArray(n) { surf[it].toInt() == S_PATH && !solid[it] }, nx, ny, cells(5f) * cells(5f))
+        for (idx in 0 until n) if (surf[idx].toInt() == S_PATH && !keepPath[idx]) surf[idx] = S_GROUND.toByte()
         // the dungeon's border: a fade, a little ragged
         val inside = FloatArray(n) { if (plan.zone[it] != 0) 1f else 0f }
         val fr = max(3, (9.0 / plan.cell).toInt())
@@ -301,15 +312,9 @@ object ForeverDungeonArt {
     }
 
     private const val S_GROUND = 0
-    private const val S_PAVED = 1
     private const val S_ROOM = 2
     private const val S_WATER = 3
-    private fun surfaceOf(k: Byte): Byte = when (k) {
-        ForeverDungeonPlan.Kind.PAVED -> S_PAVED
-        ForeverDungeonPlan.Kind.ROOM -> S_ROOM
-        ForeverDungeonPlan.Kind.WATER -> S_WATER
-        else -> S_GROUND
-    }.toByte()
+    private const val S_PATH = 4
 
     /**
      * one cell of a building or wall: stone brown, mottled, a light bevel on its upper-left edge, a darker one on its lower-right, a

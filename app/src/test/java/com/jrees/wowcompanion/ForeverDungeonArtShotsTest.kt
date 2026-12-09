@@ -63,7 +63,8 @@ class ForeverDungeonArtShotsTest {
         val ts = man.getJSONArray("tiles")
         val tiles = (0 until ts.length()).map { ts.getJSONObject(it) }.filter { it.optBoolean("ok") }.map {
             ForeverDungeonPlan.Tile(it.getInt("col"), it.getInt("row"), File(f, it.getInt("root").toString()).readBytes(),
-                File(f, it.getInt("obj0").toString()).takeIf { o -> o.isFile }?.readBytes())
+                File(f, it.getInt("obj0").toString()).takeIf { o -> o.isFile }?.readBytes(),
+                it.optInt("tex").takeIf { t -> t != 0 }?.let { t -> File(f, t.toString()).takeIf { o -> o.isFile }?.readBytes() })
         }
         val aj = JSONObject(File(f, "areas.json").readText())
         val areas = aj.keys().asSequence().associate { k -> val a = aj.getJSONArray(k); k.toInt() to PlaceNames.Area(a.getString(0), a.getInt(1)) }
@@ -71,7 +72,7 @@ class ForeverDungeonArtShotsTest {
         val p = ForeverDungeonPlan.build(tiles, { fid -> File(f, fid.toString()).takeIf { it.isFile }?.readBytes() }, areas)
         println("FDA plan $name: ${p?.nx}x${p?.ny} cells of ${p?.cell} yd in ${(System.nanoTime() - t0) / 1_000_000} ms; ground ${p?.count(ForeverDungeonPlan.Kind.GROUND)}" +
             " rooms ${p?.count(ForeverDungeonPlan.Kind.ROOM)} paved ${p?.count(ForeverDungeonPlan.Kind.PAVED)} water ${p?.count(ForeverDungeonPlan.Kind.WATER)}" +
-            " steep ${p?.count(ForeverDungeonPlan.Kind.STEEP)} walls ${p?.wall?.count { it }} labels ${p?.labels?.map { it.name }}")
+            " steep ${p?.count(ForeverDungeonPlan.Kind.STEEP)} walls ${p?.wall?.count { it }} path ${p?.path?.count { it }} labels ${p?.labels?.map { it.name }}")
         if (p != null) {
             // each area's cells: how many, and their bounding box in fractions of the plan (to check the names' places)
             val by = HashMap<Int, IntArray>()

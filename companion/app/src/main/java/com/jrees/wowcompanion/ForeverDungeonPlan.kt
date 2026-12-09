@@ -21,8 +21,11 @@ import kotlin.math.sqrt
  * subzone of the map gets its name placed on its own ground ([Plan.labels]). Pure: bytes in, a plan out; the art is [ForeverDungeonArt].
  */
 object ForeverDungeonPlan {
-    /** one ADT tile of the map: its column and row (the WDT's MAID), the root ADT's bytes and its obj0 ADT's (the WMO placements) */
-    class Tile(val col: Int, val row: Int, val root: ByteArray, val obj0: ByteArray?)
+    /**
+     * one ADT tile of the map: its column and row (the WDT's MAID), the root ADT's bytes and its obj0 ADT's (the WMO placements);
+     * [tex] its baked ground texture (the WDT MAID's 6th id: the terrain's texture layers blended into one BLP), for the paths
+     */
+    class Tile(val col: Int, val row: Int, val root: ByteArray, val obj0: ByteArray?, val tex: ByteArray? = null)
 
     /** what a cell is */
     object Kind {
@@ -45,7 +48,9 @@ object ForeverDungeonPlan {
     class Plan(val t: Double, val l: Double, val cell: Double, val nx: Int, val ny: Int, val kind: ByteArray, val z: FloatArray,
                val zone: IntArray, val wall: BooleanArray, val labels: List<Label>, val zoneId: Int,
                /** a built floor standing well above the ground (a rampart's walk, a tower's top): [RAISED_YD] */
-               val raised: BooleanArray = BooleanArray(nx * ny)) {
+               val raised: BooleanArray = BooleanArray(nx * ny),
+               /** open ground the terrain's own texture paves (a cobbled or dirt path): [pathShare] */
+               val path: BooleanArray = BooleanArray(nx * ny)) {
         fun wx(j: Int) = t - (j + 0.5) * cell
         fun wy(i: Int) = l - (i + 0.5) * cell
         /** world (x, y) as fractional cell (i, j) */
@@ -119,13 +124,25 @@ object ForeverDungeonPlan {
 
         val n = nx * ny
         val kind = ByteArray(n); val z = FloatArray(n) { Float.NaN }; val zone = IntArray(n); val terrain = FloatArray(n) { Float.NaN }
-        val floorZ = FloatArray(n) { Float.NaN }; val floorIn = BooleanArray(n); val raised = BooleanArray(n)
+        val floorZ = FloatArray(n) { Float.NaN }; val floorIn = BooleanArray(n); val raised = BooleanArray(n); val path = BooleanArray(n)
         val liquidZ = FloatArray(n) { Float.NaN }      // the buildings' own water (fountains, canals): its surface, highest
         for (j in 0 until ny) for (i in 0 until nx) {
             val wx = top - (j + 0.5) * cell; val wy = left - (i + 0.5) * cell
             val gx = floor((32 * ADT - wy) / CHUNK).toInt(); val gy = floor((32 * ADT - wx) / CHUNK).toInt()
             zone[j * nx + i] = chunkArea[key(gx, gy)] ?: 0
             terrain[j * nx + i] = ground(wx, wy)
+        }
+
+        // the paths: where the tile's baked ground texture shows path (cobble, dirt) rather than grass ([pathShare])
+        val pathOf = HashMap<Long, Pair<Int, FloatArray>>()
+        for (tl in tiles) { val im = tl.tex?.let { Blp.decode(it) } ?: continue; if (im.w == im.h) pathOf[key(tl.col, tl.row)] = im.w to pathShare(im) }
+        val onPath = BooleanArray(n)
+        if (pathOf.isNotEmpty()) for (j in 0 until ny) for (i in 0 until nx) {
+            val wx = top - (j + 0.5) * cell; val wy = left - (i + 0.5) * cell
+            val fc = (32 * ADT - wy) / ADT; val fr = (32 * ADT - wx) / ADT
+            val (w, d) = pathOf[key(floor(fc).toInt(), floor(fr).toInt())] ?: continue
+            val px = ((fc - floor(fc)) * w).toInt().coerceIn(0, w - 1); val py = ((fr - floor(fr)) * w).toInt().coerceIn(0, w - 1)
+            onPath[j * nx + i] = d[py * w + px] >= PATH_SHARE
         }
 
         // the placed buildings' floors (the one nearest the terrain in each cell)
@@ -189,7 +206,7 @@ object ForeverDungeonPlan {
                 tz.isNaN() || hole -> kind[idx] = Kind.STEEP
                 !wet.isNaN() && wet > tz + WADE_YD -> { kind[idx] = Kind.WATER; z[idx] = wet }
                 slopeDeg(wx, wy) >= STEEP_DEG -> { kind[idx] = Kind.STEEP; z[idx] = tz }
-                else -> { kind[idx] = Kind.GROUND; z[idx] = tz }
+                else -> { kind[idx] = Kind.GROUND; z[idx] = tz; path[idx] = onPath[idx] }
             }
         }
 
@@ -239,7 +256,7 @@ object ForeverDungeonPlan {
             labels += Label(ar.name, top - (best / nx + 0.5) * cell, left - (best % nx + 0.5) * cell, a, s[2].toInt())
         }
         labels.sortByDescending { it.cells }
-        return Plan(top, left, cell, nx, ny, kind, z, zone, wall, labels, main, raised)
+        return Plan(top, left, cell, nx, ny, kind, z, zone, wall, labels, main, raised, path)
     }
 
     /** a floor this far under the terrain is a cellar under the ground drawn, not the ground's floor */
@@ -287,6 +304,28 @@ object ForeverDungeonPlan {
         return FloatArray(0) to FloatArray(0)
     }
     const val WALL_DEG = 70.0
+    /** a pixel of the baked ground is path when this share of the pixels about it are path-coloured ([pathShare]) */
+    const val PATH_SHARE = 0.3f
+
+    /**
+     * each pixel of a tile's baked ground [im]: the share of the pixels within about 3 of it (at 512 a tile) that are path-coloured -
+     * cobble or packed dirt: grey to grey-brown, blue about two thirds of green or more, red no more than green (so not the purple and
+     * pink flowers), not dark. The grasses are yellow-green, their blue well under that. The cobble's checker needs the share, not the pixel.
+     */
+    fun pathShare(im: Blp.Image): FloatArray {
+        val w = im.w; val h = im.h
+        val p = FloatArray(w * h) { k ->
+            val c = im.argb[k]; val r = (c shr 16) and 0xFF; val g = (c shr 8) and 0xFF; val b = c and 0xFF
+            if (g >= 70 && b * 100 >= g * 68 && r <= g + 8) 1f else 0f
+        }
+        val rad = max(1, w / 170)
+        val t = FloatArray(w * h); val o = FloatArray(w * h); val d = (2 * rad + 1).toFloat()
+        for (y in 0 until h) { var s = 0f; for (x in -rad..rad) s += p[y * w + x.coerceIn(0, w - 1)]
+            for (x in 0 until w) { t[y * w + x] = s / d; s += p[y * w + (x + rad + 1).coerceIn(0, w - 1)] - p[y * w + (x - rad).coerceIn(0, w - 1)] } }
+        for (x in 0 until w) { var s = 0f; for (y in -rad..rad) s += t[y.coerceIn(0, h - 1) * w + x]
+            for (y in 0 until h) { o[y * w + x] = s / d; s += t[(y + rad + 1).coerceIn(0, h - 1) * w + x] - t[(y - rad).coerceIn(0, h - 1) * w + x] } }
+        return o
+    }
     /** a building's water shows where its surface stands this far above the floor under it */
     const val LIQUID_YD = 0.15
 
