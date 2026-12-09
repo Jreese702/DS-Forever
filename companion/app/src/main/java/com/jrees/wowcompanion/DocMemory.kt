@@ -30,6 +30,7 @@ object DocMemory {
         "legacy", "legacysel",                                        // feat/legacy-room (the 1610 merge): the Legacy page's state, as "talents" / "talentsel"
         "qie", "qiedone", "qiechain",                                 // feat/questie-tab: the Questie tab's header and its pages (one key per page)
         "djt", "djtd",                                                // feat/dj-pad part two: the Journal tab's header and its dungeons (one key each)
+        "salert",                                                     // feat/ctl-skill-gear: the In-combat skill alerts + the buffs missing at the fight's start (the last one wins)
     )
 
     /** answers, presses, events and current-only words: never kept (a replayed one does nothing, or acts only while current) */
