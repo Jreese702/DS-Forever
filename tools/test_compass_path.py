@@ -326,6 +326,24 @@ def main():
     C.draw()
     chk("guidance off: hidden", C.pa_ is None and not any(ln.shown for ln in lines))
     chk("cp43: guidance off: the dots hidden too", not any(o.dot[i].shown or o.dsh[i].shown for i in range(1, PA.NDOT + 1)))
+    # cp47 (Map.lua cd1; the user, 2026-12-09: "would it be possible to have the dead pathing use polestars paths instead of pointing
+    # straight to my body?"): guidance not ours, but a ghost with Polestar holding its corpse run -> the path marker shows, red
+    L.execute("WowCompanion.pnav.legsAt = GAME.t; GH = true; WowCompanion.pnav.ghostHeld = function() return GH end")
+    G.dead = True
+    G.ghost = True
+    C.draw()
+    chk("cp47: tag cp47 or later", int(C.V[2:]) >= 47)
+    chk("cp47: a ghost, Polestar holding (no GO of ours): the path marker shows, red", C.pa_ is not None
+        and sum(1 for ln in lines if ln.shown) >= 2 and o.red)
+    L.execute("GH = false")
+    C.draw()
+    chk("cp47: Polestar not holding: hidden again", C.pa_ is None and not any(ln.shown for ln in lines))
+    L.execute("WowCompanion.pnav.ghostHeld = function() error('boom') end")
+    C.draw()
+    chk("cp47: a failing ghostHeld: hidden, no error", C.pa_ is None)
+    L.execute("WowCompanion.pnav.ghostHeld = nil")
+    G.dead = False
+    G.ghost = False
     C.diagAt = -100
     C.draw()
     chk("the diag line: pa = off", C.lastDiag is not None and C.lastDiag.pa == "off")
@@ -532,6 +550,68 @@ def main():
     d = pnavt()
     chk("pn5: Polestar gives no geometry: gw none", d is not None and d.gm == "nil" and d.gw == "none")
     M.execute("WC.pnav.cancel('test'); WC.pstep = nil")
+
+    # ------------------------------------------------------------------ cd1: the corpse run through Polestar (r1664)
+    # As a ghost Polestar's death helper holds its arrow (Nav.Hold) on the faster of the corpse and the Spirit Healer: Active() names
+    # no owner. geom() reads that route while a ghost with Polestar holding; the advice goes to the app as "pdeath"; alive: "none".
+    M.execute(r'''
+        GHOST = false; HELD = false; ADV = nil
+        function UnitIsGhost() return GHOST end
+        Polestar.Nav.IsHeld = function() return HELD end
+        Polestar.QoL = { GetDeathAdvice = function() return ADV end }
+        GEOM = { legs = { { kind = "walk", pts = { { 0, 1, 2 }, { 0, 50, 2 }, { 0, 90, 40 } } } } }
+        ACTIVE = true; OWNER = nil
+    ''')
+    chk("cd1: alive, Polestar holding: geom() still refuses another owner's target", M.eval("WC.pnav.geom()") is None
+        and M.eval("WC.pnav.geomWhy") == "owner")
+    M.execute("GHOST = true; HELD = false")
+    chk("cd1: a ghost, Polestar NOT holding: refused", M.eval("WC.pnav.geom()") is None and M.eval("WC.pnav.ghostHeld()") is False)
+    M.execute("HELD = true")
+    chk("cd1: a ghost, Polestar holding: ghostHeld", M.eval("WC.pnav.ghostHeld()") is True)
+    chk("cd1: ... geom() reads the held route whoever set it", M.eval("WC.pnav.geom()") is not None and M.eval("WC.pnav.geomWhy") == "ok")
+    M.execute(r'''
+        ADV = { choice = "healer", sickness = 600, healerWX = 90.04, healerWY = 40, healerC = 0, healerYards = 88.6, corpseYards = 412 }
+        SAID = {}; T = 700; TICK()
+    ''')
+    said = [M.eval("SAID")[i] for i in range(1, len(M.eval("SAID")) + 1)]
+    routes = [s for s in said if s.type == "pnavroute"]
+    deaths = [s for s in said if s.type == "pdeath"]
+    chk("cd1: the ticker reads and sends the held route (no GO of ours, no row word)", len(routes) == 1
+        and M.eval("WC.pnav.legs") is not None and M.eval("WC.pnav.active") is False and M.eval("WC.pnav.psOn()") is False)
+    d = deaths[0] if deaths else None
+    chk("cd1: the advice sent: healer, 600 s, its end (world yd, continent), the yards", d is not None and d.v == "cd1" and d.c == "healer"
+        and d.s == 600 and near(d.x, 90.0) and d.y == 40 and d.cn == 0 and d.hy == 89 and d.cy == 412 and d.via is None)
+    M.execute("SAID = {}; T = 701; TICK()")
+    chk("cd1: unchanged advice: not sent again within 10 s", not any(M.eval("SAID")[i].type == "pdeath"
+        for i in range(1, len(M.eval("SAID")) + 1)))
+    M.execute("SAID = {}; T = 712; TICK()")
+    chk("cd1: ... sent again after 10 s", any(M.eval("SAID")[i].type == "pdeath" for i in range(1, len(M.eval("SAID")) + 1)))
+    M.execute(r'''
+        ADV = { choice = "corpse", via = "Deadmines", corpseWX = 5, corpseWY = 6, corpseC = 0, corpseYards = 30 }
+        SAID = {}; T = 713; TICK()
+    ''')
+    d = [M.eval("SAID")[i] for i in range(1, len(M.eval("SAID")) + 1) if M.eval("SAID")[i].type == "pdeath"]
+    chk("cd1: a corpse inside a dungeon: corpse + via, the entrance as the end, no name sent", len(d) == 1 and d[0].c == "corpse"
+        and d[0].via == 1 and d[0].x == 5 and d[0].y == 6 and d[0].hy is None)
+    M.execute("ADV = { choice = 'inside', via = 'Somewhere' }; SAID = {}; T = 714; TICK()")
+    d = [M.eval("SAID")[i] for i in range(1, len(M.eval("SAID")) + 1) if M.eval("SAID")[i].type == "pdeath"]
+    chk("cd1: inside with no entrance known: no end point", len(d) == 1 and d[0].c == "inside" and d[0].x is None)
+    M.execute("ADV = { choice = 'corpse', corpseWX = 0/0, corpseWY = 1 }; SAID = {}; T = 715; TICK()")
+    d = [M.eval("SAID")[i] for i in range(1, len(M.eval("SAID")) + 1) if M.eval("SAID")[i].type == "pdeath"]
+    chk("cd1: a NaN end is not sent", len(d) == 1 and d[0].x is None)
+    M.execute("ADV = { choice = 'what' }; SAID = {}; T = 716; TICK()")
+    d = [M.eval("SAID")[i] for i in range(1, len(M.eval("SAID")) + 1) if M.eval("SAID")[i].type == "pdeath"]
+    chk("cd1: an unknown choice: 'none' once", len(d) == 1 and d[0].none is True)
+    M.execute("SAID = {}; T = 717; TICK()")
+    chk("cd1: ... and only once", not any(M.eval("SAID")[i].type == "pdeath" for i in range(1, len(M.eval("SAID")) + 1)))
+    M.execute("ADV = { choice = 'corpse', corpseWX = 1, corpseWY = 2 }; T = 718; TICK(); GHOST = false; HELD = false; ADV = nil; SAID = {}; T = 719; TICK()")
+    said = [M.eval("SAID")[i] for i in range(1, len(M.eval("SAID")) + 1)]
+    chk("cd1: alive again: 'none' sent, the route dropped", any(s.type == "pdeath" and s.none is True for s in said)
+        and M.eval("WC.pnav.legs") is None)
+    M.execute("Polestar.QoL = { GetDeathAdvice = function() error('boom') end }; GHOST = true; HELD = true; SAID = {}; T = 720; TICK()")
+    chk("cd1: a failing GetDeathAdvice: no advice, the route still read", not any(M.eval("SAID")[i].type == "pdeath"
+        for i in range(1, len(M.eval("SAID")) + 1)) and M.eval("WC.pnav.legs") is not None)
+    M.execute("Polestar.QoL = nil; GHOST = false; HELD = false; T = 721; TICK()")
 
     print("failed: %d" % len(fails))
     sys.exit(1 if fails else 0)

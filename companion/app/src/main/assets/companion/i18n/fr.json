@@ -2721,9 +2721,15 @@
 "Not saved: press Done": "Non enregistré : appuyez sur Terminé",
 "Not saved: A, then Done": "Non enregistré : A, puis Terminé",
 "Name used twice": "Nom utilisé deux fois",
-"Saved": "Enregistré"
+"Saved": "Enregistré",
+"Spirit Healer: faster, no sickness": "Esprit guérisseur : plus rapide, sans mal de résurrection",
+"Spirit Healer: faster": "Esprit guérisseur : plus rapide",
+"Your body is inside the dungeon: run back in": "Votre corps est dans le donjon : retournez-y",
+"Dungeon entrance: your body is inside": "Entrée du donjon : votre corps est à l'intérieur",
+"Your body: faster than the Spirit Healer": "Votre corps : plus rapide que l'Esprit guérisseur"
 },
 "templates": {
+"Spirit Healer: faster, %s sickness": "Esprit guérisseur : plus rapide, %s de mal de résurrection",
 "Levels %s-%s": "Niveaux %s-%s",
 "%s bosses": "%s boss",
 "%s drops": "%s objets",

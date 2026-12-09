@@ -230,6 +230,54 @@ chk("C. A's probe: the event, the game showed it once, the game's pop-up listed 
 local p2 = probes[2]
 chk("C. B's probe: no show by the game, none shown, ours offered", p2 and p2.shows == 0 and p2.game == false and #p2.pops == 0 and p2.ours == true)
 
+-- ======== D. d37 (the user, 2026-12-09: "the reserect prompt is defaulting with the - to use controller thing and I hate it I want it to try
+-- to be a first"): a room holds the controller (a ghost reading the map), a player's res offer comes. A capture of v20 or later: an
+-- ordinary take behind a room is QUEUED (the box would show the game's "focus the UI" key); an OVERLAY take is granted at once (the room
+-- suspended). The res offer takes as an overlay; a party invite still queues; the death / res pop-up comes first among the unfocused.
+DEFS.RESURRECT = { b = { "Accept", "Decline" }, accept = function() GAME.rez = (GAME.rez or 0) + 1 end }
+DEFS.PARTY_INVITE = { b = { "Accept", "Decline" }, accept = function() GAME.joined = true end }
+local CAPV, take0 = WowCompanion.capture.version, WowCompanion.capture.take
+WowCompanion.capture.version = 24
+WowCompanion.capture.take = function(id, spec)
+    if CAP.holder and CAP.holder ~= id and not spec.overlay then CAP.queued = id; return true, "queued" end
+    if spec.overlay and CAP.holder and CAP.holder ~= id then CAP.under = CAP.holder end
+    CAP.takes = CAP.takes + 1; CAP.spec = spec; CAP.holder = id; return true, nil
+end
+local rel0 = WowCompanion.capture.release
+WowCompanion.capture.release = function(id) if CAP.holder == id then CAP.holder = CAP.under; CAP.spec = nil; CAP.under = nil end end
+CAP.holder, CAP.spec, CAP.under, CAP.queued = "map", nil, nil, nil
+GAME.dead, GAME.ghost = false, true
+StaticPopup_Show("PARTY_INVITE"); FLUSH()
+local pi = FIND(DOC(), "PARTY_INVITE")
+chk("D. a party invite behind the room: queued as before (its box: not focused, the game's focus key)", CAP.holder == "map"
+    and CAP.queued == "dialogs" and pi and pi.focus ~= true)
+StaticPopup_Hide("PARTY_INVITE"); FLUSH(); CAP.queued = nil
+WowCompanion.dialogs.setMode(false); FLUSH(); WowCompanion.dialogs.setMode(true); FLUSH()
+StaticPopup_Show("PARTY_INVITE"); StaticPopup_Show("RESURRECT"); FLUSH()
+local rz = FIND(DOC(), "RESURRECT")
+chk("D. the res offer: taken over the room at once (an overlay), the room kept under it", CAP.holder == "dialogs" and CAP.under == "map"
+    and CAP.spec and CAP.spec.overlay == true)
+chk("D. ... before the party invite listed first: A aimed at the res offer's Accept (its first button)", rz and
+    _G.WowCompanionDlgA.attr.clickbutton == POP[rz.i].btns[1] and CAP.spec.a == "WowCompanionDlgA" and CAP.spec.back == "WowCompanionDlgB")
+chk("D. its box: focused, A on Accept, B on Decline, no focus key", rz and rz.focus == true and rz.fkey == nil
+    and rz.buttons[1].key == "PAD1" and rz.buttons[2].key == "PAD2")
+chk("D. nothing pressed by itself", (GAME.rez or 0) == 0 and GAME.joined ~= true)
+PRESSA()
+chk("D. one A: the res offer's Accept once, the pop-up gone", GAME.rez == 1 and FIND(DOC(), "RESURRECT") == nil)
+local pi2 = FIND(DOC(), "PARTY_INVITE")
+chk("D. the party invite left: the dialogs hold on for it (no overlay), A aimed at ITS Accept, the room still under", pi2
+    and CAP.holder == "dialogs" and CAP.spec.overlay == nil and _G.WowCompanionDlgA.attr.clickbutton == POP[pi2.i].btns[1] and CAP.under == "map")
+StaticPopup_Hide("PARTY_INVITE"); FLUSH()
+chk("D. all gone: the room resumes", CAP.holder == "map")
+-- in a fight nothing changes (no binding may change there): the box keeps the game's focus key
+CAP.holder = nil
+GAME.combat = true
+StaticPopup_Show("RESURRECT"); FLUSH()
+rz = FIND(DOC(), "RESURRECT")
+chk("D. in a fight: no take (as before)", CAP.holder == nil and rz and rz.focus ~= true)
+StaticPopup_Hide("RESURRECT"); GAME.combat = false; FLUSH()
+WowCompanion.capture.version, WowCompanion.capture.take, WowCompanion.capture.release = CAPV, take0, rel0
+
 -- the invariant over all of it: no pop-up frame of the game left at alpha 0 while hidden, none dimmed without the app's word
 local bad = false
 for i = 1, 4 do if (not POP[i].shown) and POP[i].alpha == 0 then bad = true end end
@@ -260,8 +308,8 @@ def static_checks():
                     bad.append('%s:%d' % (fn, n))
     out.append(('PASS ' if not bad else 'FAIL ') + 'no add-on code shows a game pop-up itself (StaticPopup_Show)' + (' (%s)' % ', '.join(bad) if bad else ''))
     src = open(SRC, encoding='utf-8').read()
-    ok = 'local DV = "d36"' in src and 'I just got back to my body and the pop up to accept a res is missing' in src
-    out.append(('PASS ' if ok else 'FAIL ') + 'Dialogs d36, its note quotes the user')
+    ok = 'local DV = "d37"' in src and 'I just got back to my body and the pop up to accept a res is missing' in src         and 'I want it to try to be a first' in src
+    out.append(('PASS ' if ok else 'FAIL ') + 'Dialogs d37 (d36 kept), its notes quote the user')
     return "\n".join(out)
 
 

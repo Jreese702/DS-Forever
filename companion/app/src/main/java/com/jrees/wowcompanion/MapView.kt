@@ -2823,12 +2823,24 @@ class MapView(context: Context) : View(context) {
     private var corpseSrc: CorpseRoute.Src? = null
     /** r1557 (CorpsePath): Polestar's live route when it is the corpse's (Polestar tracking, its walk ending at the corpse), else null */
     private fun polestarCorpseLegs(): List<PolestarNav.Leg>? {
+        polestarGhostLegs()?.let { return it }                           // cd1: Polestar's own held corpse run, its advice's end
         if (Settings.questTracking != "polestar" || !corpseOnMap()) return null
         val r = rect?.takeIf { it.valid } ?: return null
         val legs = polestar.liveRoute(android.os.SystemClock.elapsedRealtime()) ?: return null
         return legs.takeIf { CorpsePath.endsAtCorpse(it, r.continent, { wx, wy -> doubleArrayOf(r.nx(wy), r.ny(wx)) }, corpseX, corpseY,
             r.width, r.height) }
     }
+    /** cd1 (r1664, CorpsePath.endsAt; the user, 2026-12-09: "would it be possible to have the dead pathing use polestars paths instead
+     *  of pointing straight to my body?"): as a ghost in Polestar's mode, Polestar's held corpse run - to the corpse, the Spirit Healer
+     *  it found faster, or a dungeon's entrance, on this map or not - when its route ends where its advice says; else null */
+    private fun polestarGhostLegs(): List<PolestarNav.Leg>? {
+        if (Settings.questTracking != "polestar" || !ghost) return null
+        val now = android.os.SystemClock.elapsedRealtime()
+        val a = polestar.deathNow(now) ?: return null
+        return polestar.liveRoute(now)?.takeIf { CorpsePath.endsAt(it, a) }
+    }
+    /** cd1: the way back is on (quest lines stand down): a corpse known, or Polestar's death advice standing */
+    private fun ghostRun() = corpseKnown() || (ghost && polestar.deathNow(android.os.SystemClock.elapsedRealtime()) != null)
     /** the corpse path's source at the last draw (null: none shown); for the checks */
     var lastCorpseSrc: CorpsePath.Src? = null; private set
     private fun dropCorpseLeg() {
@@ -5148,6 +5160,8 @@ class MapView(context: Context) : View(context) {
         // r1557 (the user, 2026-12-02: "I want the path back to my body to show with the polestar pathing"): while a ghost with the
         // corpse on this map, the corpse is Polestar's goal - the body first, ahead of any quest or Polestar step (CorpsePath.goal)
         map?.let { m -> CorpsePath.goal(Settings.questTracking, corpseOnMap(), m.optInt("mapID", 0), corpseX, corpseY)?.let { return it } }
+        // cd1: a ghost whose corpse is off this map (another zone, a dungeon) with Polestar running the corpse run: no quest's GO
+        if (ghostRun()) return null
         // ps3: a held step with no spot of its own sends no goal (no GO, no route): Polestar guides it itself, the quest's goals are not it
         // ps4 (the user, 2026-11-11: "My current polestar objective does not give any direction on where to go"; the approved fallback):
         // ... unless its quest is in the log - then that quest's objective areas, exactly as a focused quest's; Polestar's point wins
@@ -8441,7 +8455,7 @@ class MapView(context: Context) : View(context) {
         // map module instead of our arrow and dots"): its golden path as it draws it on the minimap, then on to its target; the module
         // and Home's small map; our line, dots and rim arrow give way to it
         goldenShown = false
-        if (!morphOn && !corpseKnown() && !px.isNaN() && !py.isNaN() && Settings.questTracking == "questtrail") {
+        if (!morphOn && !ghostRun() && !px.isNaN() && !py.isNaN() && Settings.questTracking == "questtrail") {
             val fb = top + fh - (if (hintsOn() && !compact) HINT_BAND else 0f)
             val save = c.save()
             c.clipRect(left, top, left + fw, fb)                 // r1556: on under the host's zone band and card ([compactTop]'s note)
@@ -8451,7 +8465,7 @@ class MapView(context: Context) : View(context) {
             if (!goldenShown && target != null) drawQtTarget(c, sx(px), sy(py), sx(target.x), sy(target.y))
             c.restoreToCount(save)
         }
-        val route = if (!compact && !morphOn && !corpseKnown() && !px.isNaN() && !py.isNaN()) cursorRoute() else null
+        val route = if (!compact && !morphOn && !ghostRun() && !px.isNaN() && !py.isNaN()) cursorRoute() else null
         // Polestar's own walking route for the focused quest, when it is the router and has one (b-route-polestar)
         val poleOn = Settings.questTracking == "polestar"
         val qtOn = Settings.questTracking == "questtrail"
@@ -8465,7 +8479,7 @@ class MapView(context: Context) : View(context) {
                 val np = UiKit.bodyPaint(18f, Color.rgb(230, 210, 160)).apply { setShadowLayer(3f, 0f, 0f, Color.BLACK) }
                 c.drawText(Tr.t("QuestTrail's arrow is not showing"), left + 16f, top + 30f, np)
             }
-        } else if (poleOn && !compact && !morphOn && !corpseKnown() && !px.isNaN() && !py.isNaN() && (route == null || psHolds() || selQuest() == qtOrGameFocus()) && run {
+        } else if (poleOn && !compact && !morphOn && !ghostRun() && !px.isNaN() && !py.isNaN() && (route == null || psHolds() || selQuest() == qtOrGameFocus()) && run {
                 // the user, 2026-11-11 ("the polestar option ... should also show the path on the bottom map"): Polestar's own path
                 // stands alone - it was drawn only while DS Forever's own route existed too, so with none of ours it never showed
                 val fb = top + fh - (if (hintsOn()) HINT_BAND else 0f)
@@ -8533,7 +8547,7 @@ class MapView(context: Context) : View(context) {
         } else pathFor = 0
         // ---- HOME'S SMALL MAP: the focused quest's checkpoints too (test48: "I cannot see the checkpoint flags when the map module
         // is not full screen") - the flags, the stretch to the next one, faint dots past it; no words (the arrow and the module say them)
-        if (compact && !morphOn && !corpseKnown() && !px.isNaN() && !py.isNaN() && focusQid > 0 && Settings.questTracking == "safepath" &&
+        if (compact && !morphOn && !ghostRun() && !px.isNaN() && !py.isNaN() && focusQid > 0 && Settings.questTracking == "safepath" &&
             !arrivedInFocusArea()) {
             routeFor(focusQid)?.let { r0 ->
                 val leg = dangerLeg(focusQid, r0)
@@ -8570,7 +8584,7 @@ class MapView(context: Context) : View(context) {
         // ---- HOME'S SMALL MAP, POLESTAR (the user, 2026-11-11: "the polestar option in quest tracking in home should also show the path
         // on the bottom map sort of like safe path does"): Polestar's own walking path, its gold dots, in the small field as SafePath's
         // checkpoints are above
-        if (compact && !morphOn && !corpseKnown() && !px.isNaN() && !py.isNaN() && Settings.questTracking == "polestar" && !pinHolds()) {
+        if (compact && !morphOn && !ghostRun() && !px.isNaN() && !py.isNaN() && Settings.questTracking == "polestar" && !pinHolds()) {
             val save = c.save()
             c.clipRect(left, top, left + fw, top + fh)               // r1556: on under the host's zone band and card ([compactTop]'s note)
             drawPolestarRoute(c, sx(px), sy(py), ::sx, ::sy)
@@ -8578,7 +8592,7 @@ class MapView(context: Context) : View(context) {
         }
         // ---- THE CUSTOM PIN'S WAY (CustomPin): while it is the focus, the route's marching dots and blue arrows (RouteArrows) straight
         // from the player to it, on Home's small map and the full one (the app's own way: no route through the game)
-        if (!morphOn && !corpseKnown() && !px.isNaN() && !py.isNaN() && pinHolds()) pinSpot()?.let { p ->
+        if (!morphOn && !ghostRun() && !px.isNaN() && !py.isNaN() && pinHolds()) pinSpot()?.let { p ->
             val fb = top + fh - (if (hintsOn() && !compact) HINT_BAND else 0f)
             val save = c.save()
             c.clipRect(left, top, left + fw, fb)                 // r1556: on under the host's zone band and card ([compactTop]'s note)
@@ -8597,10 +8611,12 @@ class MapView(context: Context) : View(context) {
         // Before r1557: only the SafePath leg's checkpoint stretches (gold dots, blue chevrons, fading past the first), and only in
         // SafePath tracking - no longer a choice, so the run showed no line at all (the red rim arrow alone).
         lastCorpseSrc = null
-        if (!morphOn && !px.isNaN() && !py.isNaN() && corpseOnMap()) {
-            val psLegs = polestarCorpseLegs()
+        // cd1: Polestar's own held corpse run is drawn wherever it ends (the corpse, the Spirit Healer, a dungeon's entrance; this map or not)
+        val ghostLegs = if (!morphOn && !px.isNaN() && !py.isNaN()) polestarGhostLegs() else null
+        if (!morphOn && !px.isNaN() && !py.isNaN() && (corpseOnMap() || ghostLegs != null)) {
+            val psLegs = ghostLegs ?: polestarCorpseLegs()
             val leg = if (psLegs == null) corpseLeg() else null
-            val src = CorpsePath.source(Settings.questTracking, corpseOnMap(), psLegs != null, leg != null)
+            val src = CorpsePath.source(Settings.questTracking, corpseOnMap(), psLegs != null, leg != null, ghostLegs != null)
             lastCorpseSrc = src
             val fb = top + fh - (if (hintsOn() && !compact) HINT_BAND else 0f)
             val save = c.save()
@@ -8626,6 +8642,9 @@ class MapView(context: Context) : View(context) {
             c.restoreToCount(save)
             postInvalidateOnAnimation()
         }
+        // cd1: why this way back (Polestar's death advice): "Spirit Healer: faster, 10 min sickness", "Dungeon entrance: ...", in the note's place
+        if (dangerNote == null && ghost && Settings.questTracking == "polestar")
+            dangerNote = CorpsePath.note(polestar.deathNow(android.os.SystemClock.elapsedRealtime()))
         // the shipped network's file is for another game build (ShippedNets: still used): said, in the note's place
         if (dangerNote == null && !compact && Settings.questTracking == "safepath" && shipShown && shipStale != null)
             dangerNote = "SafePath's network for this zone may be out of date (the game was updated)"

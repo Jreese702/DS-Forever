@@ -1,5 +1,6 @@
 package com.jrees.wowcompanion
 
+import org.json.JSONObject
 import kotlin.math.hypot
 
 /**
@@ -39,6 +40,11 @@ object CorpsePath {
         else -> Src.STRAIGHT
     }
 
+    /** cd1: the corpse path's source when Polestar's own corpse run is read ([ghostRoute]: a ghost, Polestar holding, its route ending
+     *  where its advice says - the corpse, the Spirit Healer or a dungeon's entrance, on this map or not): Polestar's, else [source] */
+    fun source(mode: String, onMap: Boolean, polestarReady: Boolean, safeLeg: Boolean, ghostRoute: Boolean): Src? =
+        if (ghostRoute && mode == "polestar") Src.POLESTAR else source(mode, onMap, polestarReady, safeLeg)
+
     /** the SafePath corpse leg is planned only in its own mode (Polestar's mode never wakes SafePath's planners) */
     fun safeWanted(mode: String, onMap: Boolean): Boolean = onMap && mode == "safepath"
 
@@ -66,4 +72,55 @@ object CorpsePath {
         val e = toMap(p[p.size - 2], p[p.size - 1])
         return hypot((e[0] - cx) * w, (e[1] - cy) * h) <= tolYd
     }
+
+    // ---- cd1 THE CORPSE RUN THROUGH POLESTAR (r1664; the user, 2026-12-09: "would it be possible to have the dead pathing use polestars
+    // paths instead of pointing straight to my body?"; their pick: follow Polestar's own corpse run and say why). As a ghost Polestar's
+    // death helper holds its arrow on the faster of the corpse and the nearest Spirit Healer (a corpse inside a dungeon: its entrance);
+    // Map.lua sends its advice ("pdeath") and reads that held route. The route is drawn when it ends where the advice says ([endsAt]),
+    // on this map or not, and the map says why in one line ([note]).
+
+    /** Polestar's death advice: [choice] "corpse" / "healer" / "inside", [sickness] s (null unknown), [via] the corpse is inside a
+     *  dungeon (its entrance stands for it), the walk's end [ex], [ey] (world yards, NaN none) on continent [cont], [atMs] when heard */
+    class Advice(val choice: String, val sickness: Int?, val via: Boolean, val ex: Double, val ey: Double, val cont: Int?,
+                 val healerYd: Int?, val corpseYd: Int?, val atMs: Long) {
+        val hasEnd get() = !ex.isNaN() && !ey.isNaN()
+
+        companion object {
+            /** Map.lua's {"type":"pdeath", v, c, s, via, x, y, cn, hy, cy} (none = true, or a choice not known: null) */
+            fun parse(d: JSONObject, nowMs: Long): Advice? {
+                if (d.optBoolean("none", false)) return null
+                val c = d.optString("c", "")
+                if (c != "corpse" && c != "healer" && c != "inside") return null
+                fun int(k: String) = if (d.has(k)) d.optInt(k, Int.MIN_VALUE).takeIf { it != Int.MIN_VALUE } else null
+                return Advice(c, int("s"), d.optInt("via", 0) == 1, d.optDouble("x", Double.NaN), d.optDouble("y", Double.NaN), int("cn"),
+                    int("hy"), int("cy"), nowMs)
+            }
+        }
+    }
+
+    /** Polestar's [legs] are its held corpse run: every leg a walk (a ghost walks), the last one on the advice's continent where both
+     *  are known, its last point within [tolYd] of the advice's end ([a]: world yards) */
+    fun endsAt(legs: List<PolestarNav.Leg>?, a: Advice?, tolYd: Double = END_YD): Boolean {
+        if (legs.isNullOrEmpty() || a == null || !a.hasEnd) return false
+        for (l in legs) if (l.kind != "walk") return false
+        val last = legs.last()
+        if (last.cont != null && a.cont != null && last.cont != a.cont) return false
+        val p = last.pts
+        if (p.size < 2) return false
+        return hypot(p[p.size - 2] - a.ex, p[p.size - 1] - a.ey) <= tolYd
+    }
+
+    /** the map's one line of why (English: the map's note is translated whole, Tr): null when there is nothing to say */
+    fun note(a: Advice?): String? = when {
+        a == null -> null
+        a.choice == "healer" -> a.sickness?.let { s -> if (s <= 0) "Spirit Healer: faster, no sickness" else "Spirit Healer: faster, ${duration(s)} sickness" }
+            ?: "Spirit Healer: faster"
+        a.choice == "inside" -> "Your body is inside the dungeon: run back in"
+        a.via -> "Dungeon entrance: your body is inside"
+        a.healerYd != null -> "Your body: faster than the Spirit Healer"
+        else -> null
+    }
+
+    /** a sickness length, terse: "10 min", "90 s" */
+    fun duration(s: Int): String = if (s >= 60 && s % 60 == 0) "${s / 60} min" else if (s >= 60) "${(s + 30) / 60} min" else "$s s"
 }

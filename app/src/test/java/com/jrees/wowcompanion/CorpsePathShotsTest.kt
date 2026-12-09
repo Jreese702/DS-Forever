@@ -239,4 +239,61 @@ class CorpsePathShotsTest {
         assertTrue("red chevrons straight to the body", blobs(b, none, ::red) >= 1)
         save(b, "6_home_small_corpse_vanilla_straight")
     }
+
+    // ---- cd1 (r1664; the user, 2026-12-09: "would it be possible to have the dead pathing use polestars paths instead of pointing
+    // straight to my body?"; their pick: follow Polestar's own corpse run and say why). Polestar's death helper holds its arrow on the
+    // faster of the corpse and the Spirit Healer (a dungeon's entrance for a corpse inside): Map.lua reads that held route and sends
+    // the advice ("pdeath"); the map draws the route wherever it ends, red, and says why in one line.
+    private fun adviceDoc(c: String, end: DoubleArray?, extra: (JSONObject) -> Unit = {}): JSONObject {
+        val d = JSONObject().put("type", "pdeath").put("v", "cd1").put("c", c)
+        end?.let { val w = world(it[0], it[1]); d.put("x", w[0]).put("y", w[1]).put("cn", 0) }
+        extra(d)
+        return d
+    }
+
+    @Test fun cd1PolestarHeldRunToTheSpiritHealerRedWithItsLine() {
+        val p = page()
+        feed(p, ghost = false)
+        assertTrue(p.home.openMapModule()); settle(); lay(p.home)
+        val none = draw(p.home)
+        feed(p, ghost = true)
+        val healer = doubleArrayOf(0.30, 0.40)
+        // the corpse is the GO, but Polestar holds the Spirit Healer it found faster (its walk ends there, not at the corpse)
+        p.map.polestar.tick(p.map.polestarGoal(), now, p.map.polestarHolds())
+        p.map.polestar.death = CorpsePath.Advice.parse(adviceDoc("healer", healer) { it.put("s", 600).put("hy", 120).put("cy", 900) }, now)
+        p.map.polestar.onRoute(walk(healer), now)
+        settle(4)
+        val b = draw(p.home)
+        assertEquals("before cd1 this was STRAIGHT (the route does not end at the corpse): now Polestar's", CorpsePath.Src.POLESTAR,
+            p.map.lastCorpseSrc)
+        assertTrue("red chevrons along Polestar's walk", blobs(b, none, ::red) >= 2)
+        assertEquals("no blue", 0, blobs(b, none, ::blue))
+        assertEquals("Spirit Healer: faster, 10 min sickness", CorpsePath.note(p.map.polestar.deathNow(now)))
+        save(b, "7_open_map_spirit_healer_red_with_line")
+        save(crop(p, b), "7_open_map_spirit_healer_red_with_line_map")
+    }
+
+    @Test fun cd1PolestarHeldRunWithTheCorpseOffThisMap() {
+        val p = page()
+        feed(p, ghost = false)
+        val none = draw(p.home)
+        // a ghost whose corpse is in a dungeon (no corpse on this map): Polestar holds the entrance
+        val d = mapDoc(false).put("ghost", true)
+        p.map.update(d, 0); p.room.update(d); p.home.tick(); settle(); lay(p.home)
+        val entrance = doubleArrayOf(0.70, 0.20)
+        p.map.polestar.death = CorpsePath.Advice.parse(adviceDoc("corpse", entrance) { it.put("via", 1) }, now)
+        assertNull("no quest GO while Polestar runs the corpse run", p.map.polestarGoal())
+        p.map.polestar.onRoute(walk(entrance), now)
+        settle(4)
+        val b = draw(p.home)
+        assertEquals("the corpse off this map: Polestar's held run still drawn", CorpsePath.Src.POLESTAR, p.map.lastCorpseSrc)
+        assertTrue("red chevrons to the entrance", blobs(b, none, ::red) >= 2)
+        assertEquals("Dungeon entrance: your body is inside", CorpsePath.note(p.map.polestar.deathNow(now)))
+        save(b, "8_home_small_dungeon_entrance_red")
+        // the advice goes (alive again): nothing drawn
+        p.map.polestar.death = null
+        feed(p, ghost = false)
+        draw(p.home)
+        assertNull(p.map.lastCorpseSrc)
+    }
 }

@@ -751,7 +751,17 @@ class DialogView(context: Context) : View(context) {
      * game's "focus the UI" key (`fkey`, read by the addon). The mirror draws it the same way: no
      * glyph on the buttons, and one line with that key. A touch works either way.
      */
-    private fun focusLine(d: Dlg): String? = if (!d.focus && d.buttons.isNotEmpty()) glyphOf(d.fkey) else null
+    private fun focusLine(d: Dlg): String? = if (!d.focus && d.buttons.isNotEmpty() && !appOwnsPad()) glyphOf(d.fkey) else null
+
+    /** Dialogs d37 (the user, 2026-12-09: "the reserect prompt is defaulting with the - to use controller thing and I hate it I want it
+     *  to try to be a first"): in a fight with the app holding the pad (room mode) [fightPress] answers A on the first button and B on the
+     *  second (DialogPad) - so the box shows THOSE glyphs, never the game's "focus the UI" key the press does not need */
+    private fun keyOn(d: Dlg, b: Btn): String? {
+        if (d.focus || !appOwnsPad()) return b.key
+        val bs = d.buttons.map { DialogPad.B(it.k, it.on, it.cell) }
+        val delayed = secondsOf(d.delay) > 0
+        return listOf("PAD1", "PAD2").firstOrNull { DialogPad.dialogButton(it, bs, delayed, d.which == "QUIT", d.safe, d.never) == b.k }
+    }
 
     private fun button(c: Canvas, r: RectF, label: String, key: String?, on: Boolean, hit: String) {
         val st = when {
@@ -893,7 +903,7 @@ class DialogView(context: Context) : View(context) {
                 val x0 = cx - rowW / 2f + col * (bw + 28f)
                 val by = y + row * (111f + 18f)
                 val on = b.on && !(delayed && b.k == 1)
-                button(c, RectF(x0, by, x0 + bw, by + 111f), b.label, if (fg != null) null else b.key, on, "b${b.k}")
+                button(c, RectF(x0, by, x0 + bw, by + 111f), b.label, if (fg != null) null else keyOn(d, b), on, "b${b.k}")
             }
             y += pl.rows * 111f + (pl.rows - 1) * 18f
         }

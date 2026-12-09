@@ -79,4 +79,73 @@ class CorpsePathTest {
         assertArrayEquals("the compass's red is the same (Trail.lua C.PA.RED)", intArrayOf(255, 60, 45), CorpsePath.ARROW_RED_RGB)
         assertTrue("red: far more red than green or blue", (r shr 16 and 0xFF) > 3 * (r shr 8 and 0xFF))
     }
+
+    // ---- cd1 THE CORPSE RUN THROUGH POLESTAR (r1664; the user, 2026-12-09: "would it be possible to have the dead pathing use polestars
+    // paths instead of pointing straight to my body?"; their pick: follow Polestar's own corpse run and say why)
+    private fun advice(json: String, now: Long = 1000L) = CorpsePath.Advice.parse(org.json.JSONObject(json), now)
+
+    @Test fun cd1TheAdviceDoc() {
+        val a = advice("""{"type":"pdeath","v":"cd1","c":"healer","s":600,"x":90.0,"y":40.0,"cn":0,"hy":89,"cy":412}""")!!
+        assertEquals("healer", a.choice); assertEquals(600, a.sickness); assertFalse(a.via)
+        assertEquals(90.0, a.ex, 1e-9); assertEquals(40.0, a.ey, 1e-9); assertEquals(0, a.cont)
+        assertEquals(89, a.healerYd); assertEquals(412, a.corpseYd); assertTrue(a.hasEnd)
+        val inside = advice("""{"type":"pdeath","v":"cd1","c":"inside"}""")!!
+        assertFalse("inside, no entrance known: no end", inside.hasEnd); assertNull(inside.sickness); assertNull(inside.cont)
+        assertNull("none = no advice", advice("""{"type":"pdeath","v":"cd1","none":true}"""))
+        assertNull("an unknown choice: none", advice("""{"type":"pdeath","v":"cd1","c":"what"}"""))
+    }
+
+    @Test fun cd1PolestarsHeldRunIsDrawnWhereverItEnds() {
+        val corpse = advice("""{"c":"corpse","x":100.0,"y":200.0,"cn":0}""")
+        val healer = advice("""{"c":"healer","s":600,"x":500.0,"y":500.0,"cn":0}""")
+        val entrance = advice("""{"c":"corpse","via":1,"x":-3000.0,"y":4000.0,"cn":0}""")
+        val run = listOf(walk(doubleArrayOf(0.0, 0.0), doubleArrayOf(50.0, 100.0), doubleArrayOf(110.0, 205.0)))
+        assertTrue("ends at the corpse (11 yd)", CorpsePath.endsAt(run, corpse))
+        assertFalse("not the healer's", CorpsePath.endsAt(run, healer))
+        val toHealer = listOf(walk(doubleArrayOf(0.0, 0.0), doubleArrayOf(495.0, 498.0)))
+        assertTrue("the Spirit Healer Polestar found faster: its route taken", CorpsePath.endsAt(toHealer, healer))
+        val toEntrance = listOf(walk(doubleArrayOf(0.0, 0.0), doubleArrayOf(-2990.0, 3990.0)))
+        assertTrue("a dungeon's entrance, far off this map: taken", CorpsePath.endsAt(toEntrance, entrance))
+        assertFalse("a flight in it: not a ghost's run", CorpsePath.endsAt(toHealer + walk(doubleArrayOf(495.0, 498.0),
+            doubleArrayOf(500.0, 500.0), kind = "fly"), healer))
+        assertFalse("another continent's end", CorpsePath.endsAt(listOf(walk(doubleArrayOf(0.0, 0.0), doubleArrayOf(500.0, 500.0), cont = 1)), healer))
+        assertFalse("no advice: none", CorpsePath.endsAt(toHealer, null))
+        assertFalse("advice with no end (inside): none", CorpsePath.endsAt(toHealer, advice("""{"c":"inside"}""")))
+        assertFalse("no route: none", CorpsePath.endsAt(emptyList(), healer))
+    }
+
+    @Test fun cd1TheSourceWithPolestarsHeldRun() {
+        assertEquals("off this map, Polestar's held run: Polestar's", CorpsePath.Src.POLESTAR,
+            CorpsePath.source("polestar", onMap = false, polestarReady = false, safeLeg = false, ghostRoute = true))
+        assertEquals("on this map too", CorpsePath.Src.POLESTAR,
+            CorpsePath.source("polestar", onMap = true, polestarReady = false, safeLeg = false, ghostRoute = true))
+        assertEquals("Vanilla tracking: never Polestar's", CorpsePath.Src.STRAIGHT,
+            CorpsePath.source("vanilla", onMap = true, polestarReady = false, safeLeg = false, ghostRoute = true))
+        assertNull("no held run, off this map: none", CorpsePath.source("polestar", onMap = false, polestarReady = false, safeLeg = false,
+            ghostRoute = false))
+    }
+
+    @Test fun cd1TheLineSaysWhy() {
+        assertEquals("Spirit Healer: faster, 10 min sickness", CorpsePath.note(advice("""{"c":"healer","s":600,"x":1,"y":2}""")))
+        assertEquals("Spirit Healer: faster, no sickness", CorpsePath.note(advice("""{"c":"healer","s":0,"x":1,"y":2}""")))
+        assertEquals("Spirit Healer: faster", CorpsePath.note(advice("""{"c":"healer","x":1,"y":2}""")))
+        assertEquals("Spirit Healer: faster, 2 min sickness", CorpsePath.note(advice("""{"c":"healer","s":90}""")))
+        assertEquals("Dungeon entrance: your body is inside", CorpsePath.note(advice("""{"c":"corpse","via":1,"x":1,"y":2}""")))
+        assertEquals("Your body is inside the dungeon: run back in", CorpsePath.note(advice("""{"c":"inside"}""")))
+        assertEquals("Your body: faster than the Spirit Healer", CorpsePath.note(advice("""{"c":"corpse","x":1,"y":2,"hy":300,"cy":100}""")))
+        assertNull("the corpse with no healer to compare: nothing to say", CorpsePath.note(advice("""{"c":"corpse","x":1,"y":2}""")))
+        assertNull(CorpsePath.note(null))
+        assertEquals("45 s", CorpsePath.duration(45))
+    }
+
+    @Test fun cd1TheAdviceGoesStale() {
+        val p = PolestarNav()
+        p.death = advice("""{"c":"corpse","x":1,"y":2}""", now = 1000L)
+        assertTrue(p.deathNow(1000L + PolestarNav.STALE_MS) != null)
+        assertNull("not heard for STALE_MS: gone", p.deathNow(1001L + PolestarNav.STALE_MS))
+        p.onRoute(org.json.JSONObject("""{"legs":[{"k":"walk","c":0,"p":[0,0,1,2]}]}"""), 1000L)
+        assertTrue("the held run's route is live while the advice stands (no GO of ours)", p.liveRoute(1000L) != null)
+        p.death = null
+        assertNull("no advice, no GO: not live", p.liveRoute(1000L))
+    }
 }

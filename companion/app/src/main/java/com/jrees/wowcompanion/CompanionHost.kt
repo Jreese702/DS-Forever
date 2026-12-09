@@ -5424,6 +5424,13 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 mapView.invalidate()
             }
             "pnavroute" -> if (current) { mapView.polestar.onRoute(msg, SystemClock.elapsedRealtime()); mapView.invalidate() }
+            // cd1 (Map.lua): Polestar's death advice - the corpse run's end and why (CorpsePath.note)
+            "pdeath" -> if (current) {
+                val d = CorpsePath.Advice.parse(msg, SystemClock.elapsedRealtime())
+                if (d?.choice != mapView.polestar.death?.choice) Log.i("WCMAP", "polestar death advice: ${d?.choice ?: "none"}")
+                mapView.polestar.death = d
+                mapView.invalidate()
+            }
             "pqol" -> if (current) { PolestarQol.onDoc(msg); if (::settingsView.isInitialized) settingsView.postInvalidate() }     // pq1: Polestar's automation
             "pstep" -> if (current) {
                 // ps9: each change of what the step doc says (built or none, and why), one WCMAP line, no names
