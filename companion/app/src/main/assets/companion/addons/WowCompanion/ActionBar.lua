@@ -3019,7 +3019,7 @@ end
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar50", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar51", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -7030,7 +7030,7 @@ function NB.cbGeo(b, W, H, kk, timeOn)
     return { x = x, y = y, w = bw + tw, h = h, cx = x + bw / 2, cy = y + (swu + C.BORDER + C.H / 2) * kk, kk = kk, H = H }
 end
 -- the block [b] with the bar's room over it (only while wanted): the union, the bar's spot, the block's own middle
--- nbar48 (issue 620, "top screen castbar doesn't appear in the layout editor to move around"): a layout entry ("cbar", NB.cbLay) moves
+-- nbar51 (issue 620, "top screen castbar doesn't appear in the layout editor to move around"): a layout entry ("cbar", NB.cbLay) moves
 -- the bar off its Auto spot; a moved bar keeps its own room (no union: a far spot would make the HUD block huge), the Wings keep clear
 -- of it where it stands (NB.cbNowRect, as Party mode's glide)
 function NB.cbRoom(b)
@@ -7042,7 +7042,7 @@ function NB.cbRoom(b)
     if m ~= g then return b, m, b.y + b.h / 2 end
     return NB.union(b, g), g, b.y + b.h / 2
 end
--- nbar48: the layout entry's offset on the bar's spot [g] (pure but for WC.lay.get), kept on the [W] x [H] screen; [g] itself when none
+-- nbar51: the layout entry's offset on the bar's spot [g] (pure but for WC.lay.get), kept on the [W] x [H] screen; [g] itself when none
 function NB.cbMove(g, W, H, e)
     if e == nil then
         local L = WC.lay
@@ -7060,7 +7060,7 @@ function NB.cbMove(g, W, H, e)
     m.x, m.y, m.cx, m.cy, m.moved = x, y, g.cx + (x - g.x), g.cy + (y - g.y), true
     return m
 end
--- nbar48 THE TOP CAST BAR AS A LAYOUT PIECE (issue 620; Hub's editor gathers it as "cbar"): moved only (its size is the game's own
+-- nbar51 THE TOP CAST BAR AS A LAYOUT PIECE (issue 620; Hub's editor gathers it as "cbar"): moved only (its size is the game's own
 -- casting bar's), its anchor the bar's centre on its Auto spot (over the HUD block), 1080-line pixels from the top-left. Listed while
 -- the bar is wanted (the Wings' switch on and "Cast bar in fights: Top screen"); shown only while it shows a cast, so the editor draws
 -- its box dashed out of a fight. Nothing of the game's written: the entry is WowCompanionDB.lay's, per character, as every piece.

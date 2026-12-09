@@ -404,7 +404,7 @@ r = pk(C, PM + '.placeRing(6, 1)')
 check(r[1] is False and abs((r[2] or 0) - a(C, PM + '.holdSecs()')) < 1e-9, '12. a place with nothing of its own: Settings\' point', dict(r))
 ab = open(os.path.join(HERE, '..', 'companion', 'app', 'src', 'main', 'assets', 'companion', 'addons', 'WowCompanion', 'ActionBar.lua'),
           encoding='utf-8').read()
-check('V = "nbar50"' in ab and 'pm.placeRing' in ab and 'b.hdDbl' in ab, '12. ActionBar nbar47 reads it at the press (b.hdDbl: no ring)')
+check('V = "nbar51"' in ab and 'pm.placeRing' in ab and 'b.hdDbl' in ab, '12. ActionBar nbar47 reads it at the press (b.hdDbl: no ring)')
 
 # ---------------------------------------------------------------- (13) THE SKILL ALERT (PadMap m230, Book b108, PadTabCtl p71; the user,
 # 2026-12-09: "visually alerts the player when the skill is ready, and usable (or if its used for buffs then it should flash if they
@@ -506,7 +506,7 @@ check(alof(AL, LTA)['m']['st'] == st0, '13. in a fight: the setting is refused',
 AL.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); advance(1)')
 check(a(AL, 'WowCompanion.padMap.alertSpells()[403] ~= nil') is True, '13. alertSpells: the top bar\'s list by spell id')
 ab2 = open(os.path.join(HERE, '..', 'companion', 'app', 'src', 'main', 'assets', 'companion', 'addons', 'WowCompanion', 'ActionBar.lua'), encoding='utf-8').read()
-check('V = "nbar50"' in ab2 and 'function NB.alertTick(fight)' in ab2 and 'pm.alertPlaces' in ab2 and 'isActive' in ab2,
+check('V = "nbar51"' in ab2 and 'function NB.alertTick(fight)' in ab2 and 'pm.alertPlaces' in ab2 and 'isActive' in ab2,
       '13. ActionBar nbar48 draws it on the top bar (usable + isActive, the missing buff)')
 # m231 EACH BUTTON ITS OWN: the same spell on two places, each its own look (the salert's `pl`, the top bar's alertPlaces)
 AL.execute('ACTIONINFO[32] = { "spell", 403 }; advance(0.3)')         # LT + RT... set 3 (ZR) + A: slot 32 on page 1

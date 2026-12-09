@@ -126,7 +126,7 @@ def settle(G, tick, combat):
 def part_b():
     print("\n-- B the Wings (ActionBar nbar37)")
     ab = src("WowCompanion", "ActionBar.lua")
-    chk("B0. ActionBar nbar37 and its note", 'local NB = { V = "nbar50"' in ab and "nbar37 SINGLE SCREEN MODE'S LAYOUT EDITOR" in ab)
+    chk("B0. ActionBar nbar37 and its note", 'local NB = { V = "nbar51"' in ab and "nbar37 SINGLE SCREEN MODE'S LAYOUT EDITOR" in ab)
     # the plain place (all 20) at rest and in a fight
     L0, G0, t0 = scene(True, [20] * 6)
     rest0 = twr.last(G0)
