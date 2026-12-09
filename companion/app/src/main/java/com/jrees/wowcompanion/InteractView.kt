@@ -1269,6 +1269,11 @@ class InteractView(context: Context) : View(context) {
                 if (kbField != "ahtext") searchAfterField = true
                 if (fieldStream.send()) { removeCallbacks(fieldTick); postDelayed(fieldTick, 500L) }
             }
+            hit.startsWith("sec:") -> {
+                // a cell of one of the add-on's SECURE rows (issue 667: the bank's Purchase, a click of the game's own button)
+                val parts = hit.substring(4).split('|')
+                TapBridge.tap(context, doc?.optJSONObject("pad"), parts[0], parts[1].toInt()) { why -> post { note(why, false) } }
+            }
             hit.startsWith("act:") -> {
                 // a fixed action of the window: accept, decline, continue, repair, junk
                 val parts = hit.substring(4).split('|')
@@ -5732,8 +5737,11 @@ class InteractView(context: Context) : View(context) {
             c.drawText(Tr.t("Cost:"), bkr.left + 22f, cy0 + 8f, gold24)
             UiKit.money(c, cost, bkr.left + 100f, cy0, 26f, if (cost <= purse) Theme.text else Theme.unusable)
             val pb = RectF(bkr.right - tabW - 250f, cy0 - 40f, bkr.right - tabW - 16f, cy0 + 40f)
-            UiKit.button(c, pb, "Purchase", "rev_x", if (cost <= purse) UiKit.Button.UP else UiKit.Button.DISABLED)
-            act?.let { slotOf(it, "box") }?.let { if (it >= 0 && cost <= purse) hits.add(pb to "act:bkbox|$it") }
+            // issue 667 (Interact i192): Purchase is ONE secure click of the game's own Purchase button (the add-on's itrain cell 2, armed
+            // only while it would buy this tab: bank.buy); the game asks its own "purchase a Bank tab" and the player's Yes there buys
+            val canBuy = bk.optBoolean("buy") && cost <= purse
+            UiKit.button(c, pb, "Purchase", "rev_x", kitState("sec:itrain|2", if (canBuy) UiKit.Button.UP else UiKit.Button.DISABLED))
+            if (canBuy) hits.add(pb to "sec:itrain|$BANK_BUY_COL")
         }
 
         // ---- right: your bags, in the Bags room's own tiles (BagsView.drawSlot), 7 to a row; they scroll with the cursor
@@ -6247,6 +6255,8 @@ class InteractView(context: Context) : View(context) {
         private const val K_CHOICE = 3; private const val K_BUY = 4; private const val K_SELL = 5
         /** i141: the pet trainer's secure Train click waits this long after the select */
         private const val PET_TRAIN_MS = 300L
+        /** issue 667 (Interact i192): the bank's Purchase, the add-on's itrain row's third cell (the game's own Purchase button) */
+        const val BANK_BUY_COL = 2
         /** i142: the gap between the game's row click and its Train button (the selection lands in between) */
         private const val PET_ROW_MS = 350L
         /** feat/text-input: the auction house's search bar row over the categories and the results (its 84 px and the gap under it) */
