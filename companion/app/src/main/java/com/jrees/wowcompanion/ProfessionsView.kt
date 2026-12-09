@@ -704,7 +704,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
 
         // ---- a crafting page (SPEC 4)
         private fun drawPage(c: Canvas, ov: M.Overview?, prof: M.Profession, book: M.Book?, right: Float, h: Float) {
-            val rank = book?.rank ?: prof.rank; val max = book?.max ?: prof.max; val mod = book?.mod ?: prof.mod
+            val (rank, max, mod) = M.pageSkill(prof, book, book != null && live(book.id))
             // in the header (the page is drawn RoomTabRow.DY lower: the bar stays where the header is)
             UiKit.skillBar(c, RectF(right - 430f, 10f - RoomTabRow.DY, right - 20f, 52f - RoomTabRow.DY), fill(rank, max), skillLabel(rank, max, mod), 24f)
             val foot = h - 158f                     // SPEC 4 (UI Art 3ccc4af): the foot ends 35 px over the bar, clear of Home's raised button
