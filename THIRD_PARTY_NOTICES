@@ -622,9 +622,22 @@ it by itself. It is not part of DS Forever and is not in the APK: the app downlo
 (220,654 bytes, SHA-256 c92a8a374c94d78d7aec61e018351fe27a5bfc626b2bb37bbd55984c1a8d7d7e) from the project's own
 release, and its LICENSE goes into the game's AddOns with it.
 
+## LevelSmith (optional add-on; PR 668 by its author, 2026-12-06)
+
+LevelSmith 1.13.0 (github.com/tsnider92/LevelSmith; by Pythagorean, tsnider92 on GitHub; "All rights reserved": its
+LICENSE lets a player download it and use it for their own play, and forbids redistribution) is offered in Settings >
+Add-ons, off until the player presses Install. It is NOT part of DS Forever, is NOT in the APK and is NOT redistributed by
+us: the app downloads LevelSmith-DSForever-1.13.0.zip (144,548 bytes, SHA-256
+aa8f5d9d1891ff42824314a9e50d5c06de364b0eefab50c5b159158d64b3968b) from the author's own GitHub release when the player
+presses Install, and its LICENSE goes into the game's AddOns with it. The zip holds LevelSmith and its LevelSmith_DSForever
+bridge, which feeds the Professions room's guide card.
+DS Forever's side (the Professions room's guide card, the Install card, `ProfessionsGuideTest`) is ported from DS Forever
+PR 668 by tsnider92 (GPL-3.0, as DS Forever), rebased by us onto 1.0.49's Professions room, with our own changes: the card's
+words in Spanish and French, a shorter heading, the 1.13.0 pin, and the Hub's public `WC.guideStepAside` hook (hub97).
+
 The add-ons themselves (Polestar: GPL-3.0, fitzforge; Spoken: MIT, Rusty Key; Manners: MIT, Sacha, with the
 libraries and fonts its THIRD-PARTY-NOTICES.md lists, LibSharedMedia under LGPL-2.1, its fonts under the SIL OFL 1.1;
-QuestTrail: MIT, Krom; Forever Loot Sparkles: GPL-3.0-or-later, Sven; Forever Smart Graphics: MIT, HouseLegend) are not
+QuestTrail: MIT, Krom; Forever Loot Sparkles: GPL-3.0-or-later, Sven; Forever Smart Graphics: MIT, HouseLegend; LevelSmith: all rights reserved, Pythagorean) are not
 part of DS Forever and are not in the APK: the app downloads each from its publisher's own release when the player
 installs it, and its licence files go into the game's AddOns with it. Versions, sources and SHA-256 values are
 listed in RELEASE_NOTICES.md.

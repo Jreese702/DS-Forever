@@ -44,6 +44,12 @@ check(fsg["repo"] == "racha/forever-smart-graphics" and fsg["version"] == "1.1.0
       and fsg["pkgs"][0].get("asset") == "ForeverSmartGraphics-v1.1.0.zip" and fsg["pkgs"][0].get("bytes") == 220654
       and fsg["pkgs"][0].get("sha256") == FSG_SHA and fsg["pkgs"][0].get("follow") == ("v", "ForeverSmartGraphics-v")
       and fsg["pkgs"][0].get("suffix") == ".zip", "Forever Smart Graphics' pin and track: %s" % fsg["pkgs"])
+# LevelSmith (feat/levelsmith, PR 668 rebased by us; 1.13.0 since 2026-12-09): bare tags, its DS Forever zip
+ls = pins.get("levelsmith") or {"repo": None, "pkgs": [{}]}
+LS_SHA = "aa8f5d9d1891ff42824314a9e50d5c06de364b0eefab50c5b159158d64b3968b"
+check(ls["repo"] == "tsnider92/LevelSmith" and ls["pkgs"][0].get("tag") == "1.13.0"
+      and ls["pkgs"][0].get("asset") == "LevelSmith-DSForever-1.13.0.zip" and ls["pkgs"][0].get("bytes") == 144548
+      and ls["pkgs"][0].get("sha256") == LS_SHA, "LevelSmith's pin: %s" % ls["pkgs"])
 # a prerelease orders below its plain version; numbers padded (1.0 = 1.0.0)
 check(cap.vkey("1.1.0") > cap.vkey("1.1.0-beta.3") > cap.vkey("1.0.9") and cap.vkey("1.1.0-beta.4") > cap.vkey("1.1.0-beta.3")
       and cap.vkey("1.1.0-rc1") > cap.vkey("1.1.0-beta.9") and cap.vkey("1.0") == cap.vkey("1.0.0") and cap.vkey("0.4.10") > cap.vkey("0.4.9"),
@@ -93,6 +99,11 @@ RELS = {
         rel("v1.1.0-beta.2", "OtherAddon-v1.1.0-beta.2.zip", pre=True, by="racha"),
         rel("v1.0.0", "ForeverSmartGraphics-v1.0.0.zip", by="racha"),
     ],
+    # LevelSmith (feat/levelsmith, PR 668): bare version tags, its DS Forever zip beside its plain one in each release
+    "/repos/tsnider92/LevelSmith/releases?per_page=100": [
+        rel("1.13.0", "LevelSmith-DSForever-1.13.0.zip", size=144548, sha=LS_SHA, by="github-actions[bot]"),
+        rel("1.12.0", "LevelSmith-DSForever-1.12.0.zip", by="github-actions[bot]"),
+    ],
 }
 calls = []
 
@@ -130,7 +141,10 @@ g = by.get(("foreversmartgraphics", "core"), {})
 check(g.get("pin_check") == "ok" and g.get("state") == "up to date" and "lines" not in g,
       "Forever Smart Graphics: its plain pin ok and up to date; the older plain 1.0.0 is not newer, a later beta never said: %s / %s"
       % (g.get("pin_check"), g.get("state")))
-check(sum(1 for c in calls if c.endswith("releases?per_page=100")) == 5, "one releases call per repo: %s" % calls)
+lsr = by.get(("levelsmith", "core"), {})
+check(lsr.get("pin_check") == "ok" and lsr.get("state") == "up to date", "LevelSmith: pin ok, up to date: %s / %s"
+      % (lsr.get("pin_check"), lsr.get("state")))
+check(sum(1 for c in calls if c.endswith("releases?per_page=100")) == 6, "one releases call per repo (LevelSmith the 6th): %s" % calls)
 check(all(c.startswith("/repos/") for c in calls), "only GitHub's read API paths")
 out = cap.report(rows)
 check("2 package(s) with a newer release" in out and "Polestar  pin v0.4.4.2" in out, "the report's lines")
