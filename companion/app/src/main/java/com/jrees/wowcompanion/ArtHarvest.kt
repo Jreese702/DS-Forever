@@ -121,8 +121,26 @@ object ArtHarvest {
         // The maps go first now ([mapsFirst]); an icon not packed yet is still asked for on its own (IconRequirements)
         // 1525: the indoor maps' carry-over after a game update right after the maps ([carryAfterMaps])
         // issue 654 (the owner's ruling 2026-12-02, "16 GB: build in play"): the all-icons packs go ahead of Home's map ([iconsBeforeHomeMap])
-        carryAfterMaps(iconsBeforeHomeMap(mapsFirst(listOf<Step>(KitSteps.Kit, KitSteps.Cast, KitSteps.Icons, AllIconsStep) + MapHarvestSteps.STEPS + IndoorSchedulerStep) { it.id }) { it.id },
-            IndoorCarryStep) { it.id }
+        // fix/atlas-ready (the user's pick 2026-12-08, "Clear message + run it first"): the dungeon read first of the background art ([dungeonsFirst])
+        dungeonsFirst(carryAfterMaps(iconsBeforeHomeMap(mapsFirst(listOf<Step>(KitSteps.Kit, KitSteps.Cast, KitSteps.Icons, AllIconsStep) + MapHarvestSteps.STEPS + IndoorSchedulerStep) { it.id }) { it.id },
+            IndoorCarryStep) { it.id }) { it.id }
+    }
+
+    /**
+     * THE DUNGEON READ FIRST (fix/atlas-ready; the user, 2026-12-08: "How does this atlas button work? Its just blank?", their pick
+     * "Clear message + run it first"): the Map room's Dungeons list stays empty until [DungeonAtlasStep] has read the names from the
+     * game files, a few seconds of work that waited behind every map and icon pack in the short game-closed windows. It moves to just
+     * before the world map, the first step that is always background art (the ones ahead of it are the before-Play kit), so it runs
+     * the first time the game closes on every device. Every other step keeps its order ([mapsFirst], [iconsBeforeHomeMap],
+     * [carryAfterMaps] unchanged); the before-Play queue never holds it (a background step). Pure, for the tests; nothing moves when
+     * either is missing or it is already ahead.
+     */
+    internal fun <T> dungeonsFirst(steps: List<T>, id: (T) -> String): List<T> {
+        val d = steps.indexOfFirst { id(it) == DungeonAtlasStep.ID }
+        val map = steps.indexOfFirst { id(it) == MAPS_FIRST.first() }
+        if (d < 0 || map < 0 || d < map) return steps
+        val rest = steps.filterIndexed { i, _ -> i != d }
+        return rest.subList(0, map) + steps[d] + rest.subList(map, rest.size)
     }
 
     /**

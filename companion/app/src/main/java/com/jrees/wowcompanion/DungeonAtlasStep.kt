@@ -30,13 +30,20 @@ object DungeonAtlasStep : ArtHarvest.Step {
 
     /** the shipped table's hash: a new table reads the game's again */
     override fun inputs(ctx: Context, build: String): String? = runCatching {
-        val b = ctx.assets.open(ASSET).use { it.readBytes() }
-        MessageDigest.getInstance("MD5").digest(b).joinToString("") { "%02x".format(it) }
+        inputsOf(ctx.assets.open(ASSET).use { it.readBytes() })
     }.getOrNull()
+
+    /** the shipped table's fingerprint ([inputs]; pure, for the tests) */
+    fun inputsOf(shippedBytes: ByteArray): String =
+        MessageDigest.getInstance("MD5").digest(shippedBytes).joinToString("") { "%02x".format(it) }
 
     override fun run(job: ArtHarvest.Job) {
         val g = job.game
-        val shipped = DungeonAtlas.parse(job.ctx.assets.open(ASSET).use { it.readBytes().toString(Charsets.UTF_8) })
+        val bytes = job.ctx.assets.open(ASSET).use { it.readBytes() }
+        // the 1614 Thor read (2026-12-08): stamped without its inputs, the step stayed stale ([ArtHarvest.inputsStale]) and ran again at
+        // every game close; the stamp now carries the same fingerprint [inputs] compares against
+        job.inputKey = inputsOf(bytes)
+        val shipped = DungeonAtlas.parse(bytes.toString(Charsets.UTF_8))
         check(shipped.isNotEmpty()) { "the shipped dungeon table did not read" }
         val maps = g.db2(MapHarvest.DB_MAP)?.rows(strings = setOf(MAP_NAME))
             ?.map { DungeonAtlas.MapRow(it.id, it.str(MAP_NAME), it.int(MAP_TYPE), it.int(MAP_AREA)) }

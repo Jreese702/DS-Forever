@@ -131,12 +131,14 @@ class DungeonAtlasPane(
         if (nav.sel >= listTop + n) listTop = nav.sel - n + 1
         listTop = listTop.coerceIn(0, max(0, l.size - n))
         val tp = UiKit.bodyPaint(30f, Theme.text); val dp = UiKit.bodyPaint(24f, Theme.dim); val gp = UiKit.bodyPaint(24f, Theme.gold)
-        // the 1613 runtime split: the dungeons' names come from the player's own game files; until that read has run (a first launch,
-        // no game files yet) the list says so plainly (nothing opens by itself meanwhile: DungeonAtlas.here finds nothing)
+        // the 1613 runtime split: the dungeons' names come from the player's own game files; until that read has run the list says
+        // plainly what it waits for ([waitFor]; nothing opens by itself meanwhile: DungeonAtlas.here finds nothing)
         if (l.isEmpty()) {
             if (!atlas.ready && atlas.shipped > 0) {
-                c.drawText(fit(tp, Tr.t(NOT_READY), w - 64f), 32f, y0 + 40f, tp)
-                c.drawText(fit(dp, Tr.t(NOT_READY_WHY), w - 64f), 32f, y0 + 84f, dp)
+                val (title, why) = words(waitFor(PlayGate.gameActiveNow(), ArtHarvest.currentStep,
+                    ArtHarvest.state is ArtHarvest.State.Running, ArtHarvest.lastFailure?.first))
+                c.drawText(fit(tp, Tr.t(title), w - 64f), 32f, y0 + 40f, tp)
+                c.drawText(fit(dp, Tr.t(why), w - 64f), 32f, y0 + 84f, dp)
             } else c.drawText(Tr.t(NO_TABLE), 32f, y0 + 40f, dp)
         }
         for (i in listTop until min(l.size, listTop + n)) {
@@ -406,6 +408,9 @@ class DungeonAtlasPane(
         return true
     }
 
+    /** what the list waits for before the runtime read ([DungeonAtlasStep]) has run */
+    enum class Wait { CLOSE_GAME, READING, FAILED }
+
     companion object {
         const val DUNGEONS = "Dungeons"
         const val FOREVER = "Forever"
@@ -420,12 +425,37 @@ class DungeonAtlasPane(
         const val PLAN_LOADING = "Loading the floor plan"
         const val LEVEL = "Level"
         const val NO_TABLE = "No dungeon table"
-        const val NOT_READY = "Dungeons are not ready yet"
-        const val NOT_READY_WHY = "Their names are read from your game files the first time the game art is prepared"
+        // fix/atlas-ready (the user, 2026-12-08: "How does this atlas button work? Its just blank?"; their pick "Clear message + run it
+        // first"): the read waits for the game to close (PlayGate) and now runs first of the background art, so the list says that
+        const val WAIT_CLOSE = "Dungeons will be ready after the game closes"
+        const val WAIT_CLOSE_WHY = "Close WoW once and their names are read from your game files (a few seconds)"
+        const val READING = "Reading the dungeons now"
+        const val READING_WHY = "Their names come from your game files (a few seconds)"
+        const val READ_FAILED = "The dungeons could not be read"
+        const val READ_FAILED_WHY = "They are read again the next time WoW closes"
         const val UNPLACED = "Not placed yet"
         const val NO_PLAN_PINS = "No floor plan baked yet: the pins where they stand"
         /** every word the pane shows (i18n: es.json / fr.json carry each) */
         val WORDS = listOf(DUNGEONS, FOREVER, YOU_ARE_HERE, LEVELS, BOSSES, QUESTS, NO_BOSSES, ORDER_UNKNOWN, NO_QUESTS, NO_PLAN,
-            PLAN_LOADING, LEVEL, NO_TABLE, UNPLACED, NO_PLAN_PINS, NOT_READY, NOT_READY_WHY, "Open", "Back", "Floor")
+            PLAN_LOADING, LEVEL, NO_TABLE, UNPLACED, NO_PLAN_PINS, WAIT_CLOSE, WAIT_CLOSE_WHY, READING, READING_WHY, READ_FAILED,
+            READ_FAILED_WHY, "Open", "Back", "Floor")
+
+        /**
+         * Pure, for the tests. [failure] = ArtHarvest.lastFailure's text: the dungeon step's own ("could not build dungeons: ...") and
+         * not running again now = it failed. Else, with the game closed ([gameActive] false), the dungeon step running ([step]) or any
+         * art running ([artRunning]: the dungeons are next, the first background step) = it is being read now. Else close the game.
+         */
+        fun waitFor(gameActive: Boolean, step: String?, artRunning: Boolean, failure: String?): Wait = when {
+            step != DungeonAtlasStep.ID && failure?.startsWith("could not build ${DungeonAtlasStep.ID}:") == true -> Wait.FAILED
+            !gameActive && (step == DungeonAtlasStep.ID || artRunning) -> Wait.READING
+            else -> Wait.CLOSE_GAME
+        }
+
+        /** the title and the line for [w] (English: drawn through Tr) */
+        fun words(w: Wait): Pair<String, String> = when (w) {
+            Wait.CLOSE_GAME -> WAIT_CLOSE to WAIT_CLOSE_WHY
+            Wait.READING -> READING to READING_WHY
+            Wait.FAILED -> READ_FAILED to READ_FAILED_WHY
+        }
     }
 }

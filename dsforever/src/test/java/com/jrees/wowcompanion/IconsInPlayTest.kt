@@ -18,25 +18,26 @@ class IconsInPlayTest {
     private val src = listOf("../companion/app/src/main/java/com/jrees/wowcompanion", "companion/app/src/main/java/com/jrees/wowcompanion")
         .map { File(it) }.first { it.isDirectory }
 
-    /** ArtHarvest.STEPS' ids as the base build lists them (ArtMapsFirstTest's list) */
+    /** ArtHarvest.STEPS' ids as the base build lists them (ArtMapsFirstTest's list; test 1613 added the dungeon read after areas) */
     private val base = listOf("kit", "cast", "icons", "allicons", "worldmap", "poiicons", "npcicons", "minimap", "transports",
-        "travelicons", "wmominimap", "areas", "terrain", "groundtex", "seamless", "safepathzones", "climb", "interiors")
+        "travelicons", "wmominimap", "areas", "dungeons", "terrain", "groundtex", "seamless", "safepathzones", "climb", "interiors")
 
-    private fun order(steps: List<String>) =
-        ArtHarvest.carryAfterMaps(ArtHarvest.iconsBeforeHomeMap(ArtHarvest.mapsFirst(steps) { it }) { it }, "interiorscarry") { it }
+    private fun order(steps: List<String>) = ArtHarvest.dungeonsFirst(
+        ArtHarvest.carryAfterMaps(ArtHarvest.iconsBeforeHomeMap(ArtHarvest.mapsFirst(steps) { it }) { it }, "interiorscarry") { it }) { it }
 
     // ------------------------------------------------------------------ the step order (every device)
 
     @Test fun theIconPacksGoAheadOfHomesMapOnEveryDevice() {
         val got = order(base)
-        assertEquals(listOf("kit", "cast", "icons", "worldmap", "interiorscarry", "allicons", "minimap", "poiicons", "npcicons",
+        // fix/atlas-ready (2026-12-08, "Clear message + run it first"): the dungeon read ahead of the world map
+        assertEquals(listOf("kit", "cast", "icons", "dungeons", "worldmap", "interiorscarry", "allicons", "minimap", "poiicons", "npcicons",
             "transports", "travelicons", "wmominimap", "areas", "terrain", "groundtex", "seamless", "safepathzones", "climb", "interiors"), got)
         assertTrue("all-icons before the minimap", got.indexOf("allicons") < got.indexOf("minimap"))
         assertTrue("the world map keeps its place first", got.indexOf("worldmap") < got.indexOf("allicons"))
         assertTrue("the carry-over never waits for ~30,000 icons", got.indexOf("interiorscarry") < got.indexOf("allicons"))
         assertEquals("nothing lost or doubled", (base + "interiorscarry").sorted(), got.sorted())
-        assertEquals("every other step keeps its order", base.filter { it != "allicons" && it != "minimap" },
-            got.filter { it != "allicons" && it != "minimap" && it != "interiorscarry" })
+        assertEquals("every other step keeps its order", base.filter { it != "allicons" && it != "minimap" && it != "dungeons" },
+            got.filter { it != "allicons" && it != "minimap" && it != "interiorscarry" && it != "dungeons" })
     }
 
     @Test fun theMoveIsPureAndLeavesOtherListsAlone() {
@@ -53,8 +54,9 @@ class IconsInPlayTest {
 
     @Test fun theRealStepListGoesThroughIt() {
         val a = File(src, "ArtHarvest.kt").readText()
-        assertTrue(a.contains("carryAfterMaps(iconsBeforeHomeMap(mapsFirst(listOf<Step>(KitSteps.Kit, KitSteps.Cast, KitSteps.Icons, AllIconsStep) + " +
+        assertTrue(a.contains("dungeonsFirst(carryAfterMaps(iconsBeforeHomeMap(mapsFirst(listOf<Step>(KitSteps.Kit, KitSteps.Cast, KitSteps.Icons, AllIconsStep) + " +
             "MapHarvestSteps.STEPS + IndoorSchedulerStep) { it.id }) { it.id },"))
+        assertTrue(a.contains("IndoorCarryStep) { it.id }) { it.id }"))
         assertTrue(File(src, "MapHarvestSteps.kt").readText().contains("override val id = \"minimap\""))
     }
 

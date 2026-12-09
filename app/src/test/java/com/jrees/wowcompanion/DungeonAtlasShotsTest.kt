@@ -252,7 +252,17 @@ class DungeonAtlasShotsTest {
         assertFalse(v.dungeons.atlas.ready)
         press(v, "PADDDOWN")
         assertTrue(v.dungeons.on)
+        // fix/atlas-ready (2026-12-08, "Clear message + run it first"): the list says what it waits for
+        assertEquals(DungeonAtlasPane.Wait.CLOSE_GAME, DungeonAtlasPane.waitFor(gameActive = false, step = ArtHarvest.currentStep,
+            artRunning = ArtHarvest.state is ArtHarvest.State.Running, failure = ArtHarvest.lastFailure?.first))
         save("16_not_ready_list.png", frames(v))
+        try {
+            ArtHarvest.currentStep = DungeonAtlasStep.ID                      // the game closed: the read runs now
+            save("16b_not_ready_reading_now.png", frames(v))
+            ArtHarvest.currentStep = null
+            ArtHarvest.lastFailure = "could not build dungeons: Map unreadable" to System.currentTimeMillis()
+            save("16c_not_ready_read_failed.png", frames(v))
+        } finally { ArtHarvest.currentStep = null; ArtHarvest.lastFailure = null }
         press(v, "PAD2")
         assertFalse(v.dungeons.on)
         v.onDungeon(dungeon(1, 36, "Mast Room", "enter", dn = "Deadmines"))
