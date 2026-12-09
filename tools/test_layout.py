@@ -250,8 +250,9 @@ fixture(L, "lay_closed")
 
 # ================================================================ c. the document's pieces
 ids = [p["id"] for p in doc["p"]]
-check(ids == ["hud", "compass", "target", "party", "nbar", "chat", "psarrow", "psguide"], "c. eight pieces, in order (hub58: Polestar's two last)", ids)
-check([p["c"] for p in doc["p"]] == [0, 1, 2, 3, 4, 5, 6, 7], "c. their select columns 0-7", [p["c"] for p in doc["p"]])
+check(ids == ["hud", "compass", "target", "party", "nbar", "chat", "psarrow", "psguide", "cbar"],
+      "c. nine pieces, in order (hub58: Polestar's two; issue 620: the top cast bar last)", ids)
+check([p["c"] for p in doc["p"]] == [0, 1, 2, 3, 4, 5, 6, 7, 8], "c. their select columns 0-8", [p["c"] for p in doc["p"]])
 check([p["id"] for p in doc["p"] if p["on"]] == ["hud", "compass", "target", "party", "nbar", "chat"],
       "c. hub58: our six listed (turned on), Polestar's two not (not loaded)", [(p["id"], p["on"]) for p in doc["p"]])
 check(piece(doc, "party")["vis"] is False and piece(doc, "chat")["vis"] is False and piece(doc, "compass")["vis"] is True,
@@ -833,9 +834,9 @@ L5.execute('tick(0.25)')
 d = fresh(L5)
 gp = [p for p in d["p"] if p.get("g")]
 listed = [(p["id"], p.get("c"), p.get("k")) for p in gp if p["on"]]
-check(listed == [("g.PlayerFrame", 8, "u"), ("g.GamepadMainActionBarFrame", 9, "b"), ("g.MinimapCluster", 10, "o"),
-                 ("g.BuffFrame", 11, "o"), ("g.DamageMeter", 12, "o")],
-      "n. the game's frames that are shown, unit frames and bars first, columns 8.. in order (the damage meter too)", listed)
+check(listed == [("g.PlayerFrame", 9, "u"), ("g.GamepadMainActionBarFrame", 10, "b"), ("g.MinimapCluster", 11, "o"),
+                 ("g.BuffFrame", 12, "o"), ("g.DamageMeter", 13, "o")],
+      "n. the game's frames that are shown, unit frames and bars first, columns 9.. in order (issue 620: 8 the top cast bar's)", listed)
 off = [p["id"] for p in gp if not p["on"]]
 check("g.TargetFrame" in off and "g.EssentialCooldownViewer" in off and piece(d, "g.TargetFrame").get("c") is None,
       "n. a hidden frame (the target frame) and one at alpha 0 (a Cooldown Manager bar our switch hides) not listed, no column", off)
@@ -845,10 +846,10 @@ check(pf["pr"] is True and piece(d, "g.MinimapCluster").get("pr") in (False, Non
 check(abs(pf["ax"] - 268 * k5) < 0.05 and abs(pf["ay"] - 850 * k5) < 0.05 and abs(pf["w"] - 232 * k5) < 0.05,
       "n. its pin = its own TOPLEFT point where the game put it (%.1f, %.1f)" % (pf["ax"], pf["ay"]))
 check(list(L5.eval('PLAIN').values()) == [], "n. nothing touched yet (no entry: never moved)")
-# open, the player frame (8), a spot, a size
+# open, the player frame (9), a spot, a size
 cell(L5, 37)
-cell(L5, 8)
-check(last(L5)["sel"] == "g.PlayerFrame", "n. select the player frame (8)")
+cell(L5, 9)
+check(last(L5)["sel"] == "g.PlayerFrame", "n. select the player frame (9)")
 catch(L5, 500, 700)
 ease(L5)
 cell(L5, 33)
@@ -860,10 +861,10 @@ check(p1 == want and abs(L5.eval('PlayerFrame._scale') - 1.1) < 1e-9,
       "n. moved and 110 %: its own point + our offset, its own scale x 1.1, through the Base methods", (p1, want))
 check(list(L5.eval('PLAIN').values()) == [] and int(L5.eval('#VIOL')) == 0,
       "n. never the plain SetPoint / ClearAllPoints / SetScale of a system (no manager taint), no breach")
-cell(L5, 10)
+cell(L5, 11)
 catch(L5, 1500, 200)
 ease(L5)
-cell(L5, 9)
+cell(L5, 10)
 catch(L5, 960, 900)
 ease(L5)
 gb = gpts(L5, "GamepadMainActionBarFrame")
@@ -911,7 +912,7 @@ L5.execute('tick(0.25)')
 check(last_full(L5)["queued"] == 0, "n. ... nothing queued now")
 # Reset per piece (the controller bar), then Reset game UI (29) + Save: every game entry gone, every frame at the game's place
 cell(L5, 37)
-cell(L5, 9)
+cell(L5, 10)
 cell(L5, 34)
 ease(L5)
 check(gpts(L5, "GamepadMainActionBarFrame") == ("BOTTOM", "BOTTOM", 0, 110), "n. Reset (34): the controller bar at the game's place")
@@ -1287,6 +1288,44 @@ L10.execute('WowCompanion.hudHide(); WowCompanion.snapshot("heartbeat"); advance
 check(alpha(L10, "GamepadMainActionBarFrame") == 0, "p. no word: the heartbeat never touches a part (/wchud hide stays)")
 check(lua_errors(L9, errs9) == [] and lua_errors(L10, errs10) == [], "p. clean (stored)", (lua_errors(L9, errs9)[:3], lua_errors(L10, errs10)[:3]))
 
+# ================================================================ q. issue 620: the top cast bar (ActionBar nbar48's NB.cbLay, "cbar")
+# "top screen castbar doesn't appear in the layout editor to move around or resize": a piece of its own, column 8, listed while the bar
+# is wanted (the Wings' switch and Cast bar in fights = Top screen), moved only; a moved bar leaves the HUD block's room as it was
+Lq, errsq = world()
+NBq = 'WowCompanion.nbar'
+Lq.execute(NBq + '.top.flag = true; ' + NBq + '.top.castTop = true')
+dq = fresh(Lq)
+cq = piece(dq, "cbar")
+check(cq is not None and cq["c"] == 8 and cq["on"] is True and cq["vis"] is False and cq["sn"] == 100 and cq["sx"] == 100,
+      "q. wanted: listed at column 8, not shown out of a fight (the app draws it dashed), moved only (100 %)", cq)
+blk = '{ x = 760, y = 700, w = 400, h = 120 }'
+g0 = Lq.eval('(function() local b = %s; local u, g = %s.cbRoom(b); return { u.y, u.h, g.cx, g.cy, g.y } end)()' % (blk, NBq))
+g0 = [g0[i] for i in range(1, 6)]
+check(abs(g0[2] - 960) < 0.01 and g0[4] < 700 and abs(g0[0] - g0[4]) < 0.01,
+      "q. no entry: the Auto spot over the HUD block, its room part of the block", g0)
+dq = fresh(Lq)
+cq = piece(dq, "cbar")
+check(abs(cq["ax"] - g0[2]) < 0.06 and abs(cq["ay"] - g0[3]) < 0.06, "q. its anchor = the bar's centre on the Auto spot", (cq["ax"], cq["ay"], g0))
+hold(Lq)
+cell(Lq, 37)
+cell(Lq, 8)
+check(last(Lq)["sel"] == "cbar", "q. select the top cast bar (8)", last(Lq).get("sel"))
+catch(Lq, 960, 300)
+ease(Lq)
+g1 = Lq.eval('(function() local b = %s; local u, g = %s.cbRoom(b); return { u.y, u.h, g.cx, g.cy, g.moved == true } end)()' % (blk, NBq))
+g1 = [g1[i] for i in range(1, 6)]
+check(g1[4] is True and abs(g1[3] - 300) < 0.6 and abs(g1[2] - 960) < 0.6 and abs(g1[0] - 700) < 0.01 and abs(g1[1] - 120) < 0.01,
+      "q. a spot moves the bar's centre there; the HUD block's room is the block alone", g1)
+fixture(Lq, "lay_castbar")
+cell(Lq, 36)
+saved = Lq.eval('(function() local t = WowCompanion.lay.saved("cbar"); return t and { t.dx, t.dy } or nil end)()')
+check(saved is not None and abs(saved[2] - round(300 - g0[3])) <= 1, "q. Save keeps it per character (WowCompanionDB.lay)", saved and (saved[1], saved[2]))
+mv = Lq.eval('(function() local g = { x = 100, y = 50, w = 220, h = 60, cx = 210, cy = 70 }; local m = %s.cbMove(g, 1920, 1080, { dx = -500, dy = 5000 }); return { m.x, m.y, m.cx, m.cy } end)()' % NBq)
+check([mv[i] for i in range(1, 5)] == [0, 1020, 110, 1040], "q. kept on the screen", [mv[i] for i in range(1, 5)])
+Lq.execute(NBq + '.top.flag = false')
+check(piece(fresh(Lq), "cbar")["on"] is False, "q. the Wings' switch off (or Cast bar = Bottom screen): not listed")
+check(lua_errors(Lq, errsq) == [], "q. clean", lua_errors(Lq, errsq)[:3])
+
 # ================================================================ the fixtures (the app's LayoutModelTest / LayoutShotsTest read them)
 os.makedirs(FIXDIR, exist_ok=True)
 stale = []
@@ -1298,7 +1337,7 @@ for name, text in sorted(FIX.items()):
             fh.write(text)
     elif old != text:
         stale.append(name)
-check(len(FIX) == 13 and not stale, "the committed fixtures equal what the add-on sends now (%d files; PARTY_FIXTURES_WRITE=1 rewrites)" % len(FIX),
+check(len(FIX) == 14 and not stale, "the committed fixtures equal what the add-on sends now (%d files; PARTY_FIXTURES_WRITE=1 rewrites)" % len(FIX),
       stale[:4])
 
 print("%s (%d pass, %d fail)" % ("ALL PASS" if fails == 0 else "FAILURES", passes, fails))
