@@ -15,6 +15,7 @@ Book, PadMap, PadTabCtl) under the stubbed game, the app modelled by the documen
     nothing (no rebuild, no attribute written); the fight's end while still swinging keeps casting the fight thing; the target's death
     (the attack over, no fight) = the slots' own; a target dying mid-fight keeps the fight set until the fight's end; an attack
     stopped with no fight; the display not yet switched (or B's give-back) taps the slot's own cell = its own thing, as shown;
+    combat starting before the bar switches (the user's pick "Bar decides always") = the out-of-combat thing, as shown;
     a slot with no fight thing keeps its own; an empty slot under a fight command runs the command; Party mode still first;
   d no protected call from insecure code in a fight, no snippet error, nothing of the player's written; the attack events build
     nothing (the row's signature and every cell attribute unchanged).
@@ -153,8 +154,8 @@ def clean(L, name):
 check('local CBV = "cb23"' in BLOCK and "cb23 WHAT IS SHOWN IS WHAT IS CAST" in BLOCK and "When I start my attack" in BLOCK,
       "a. ActionBar cast bar cb23 and its note (the user's words)")
 swap = re.search(r'CB\.SWAP = \[=\[(.*?)\]=\]', BLOCK, re.S).group(1)
-check('self:GetAttribute("wc-own") == "f"' in swap and 'SecureCmdOptionParse("[combat] 1")' in swap
-      and swap.index('wc-p-') < swap.index('wc-own'), "a. the snippet: Party first, then a fight cell's own layer or [combat]")
+check('self:GetAttribute("wc-own") == "f"' in swap and 'SecureCmdOptionParse' not in swap
+      and swap.index('wc-p-') < swap.index('wc-own'), "a. the snippet: Party first, then the cell's own layer; no [combat] read")
 code = "\n".join(l.split("--", 1)[0] for l in BLOCK.splitlines())
 check(not re.search(r'(?<![\w.:])SetBinding\s*\(', code) and 'SaveBindings' not in code and 'CreateMacro' not in code
       and 'SetCVar' not in code and 'PlaceAction' not in code and 'SetOverrideBinding' not in code,
@@ -183,6 +184,14 @@ before = attrs(W)
 sig0 = W.eval('WowCompanion.castBar.sig')
 check(app_tap(W, 1, False) == 403 and app_tap(W, 3, False) == "item:118" and app_tap(W, 2, False) is None,
       "c1. at rest: the slots' own (slot 2 has none)")
+# 0 COMBAT STARTS BEFORE THE BAR SWITCHES (a mob pulls, no attack of ours; PLAYER_REGEN_DISABLED not yet through to the app): the bar
+#   still shows the out-of-combat set and its tap casts the out-of-combat thing - as shown; once it switches, the fight thing
+W.execute('fightOn()')
+check(W.eval('InCombatLockdown()') is True and app_tap(W, 1, False) == 403 and app_tap(W, 3, False) == "item:118",
+      "c0. combat started, the bar not switched yet: the out-of-combat thing, as shown (cb23 (b): the bar decides)")
+check(app_tap(W, 1, True) == 331 and app_tap(W, 2, True) == "/targetenemy", "c0. the bar switched (the fight word arrived): the fight set")
+W.execute('fightOff()')
+check(app_tap(W, 1, False) == 403, "c0. the fight over: its own")
 # 1 the attack started before the pull: the app shows the fight set at once (hudS aa)
 W.execute('attackOn()')
 check(W.eval('InCombatLockdown()') is False, "c2. (the attack armed, no lockdown yet)")
@@ -195,7 +204,7 @@ check(app_tap(W, 1, False) == 403, "c2. the display not switched yet (or B gave 
 W.execute('NOW = NOW + 0.2; fightOn()')
 check(W.eval('InCombatLockdown()') is True and app_tap(W, 1, True) == 331 and app_tap(W, 2, True) == "/targetenemy",
       "c3. the pull 0.2 s later: still the fight set (no double swap)")
-check(app_tap(W, 1, False) == 331, "c3. in the lockdown the slot's own cell casts the fight spell too (cb14's rule, unchanged)")
+check(app_tap(W, 1, False) == 403, "c3. in the lockdown the slot's own cell (the bar still showing its own set) casts its own spell")
 check(W.eval('WowCompanion.castBar.sig') == sig0 and attrs(W) == before, "c3. no rebuild, no attribute written on the attack / pull edges")
 # 3 the fight ends while still swinging
 W.execute('fightOff()')

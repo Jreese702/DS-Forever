@@ -10,8 +10,8 @@ Proven here:
     cell and each fight cell carries both things ("wc-n-*" / "wc-f-*"), a fight cell's own attributes are the fight thing; the document's
     `f` (the fight slots, their cells 9-16) and `show`;
   c THE SWAP IN A FIGHT (D10, secure; cb23: a fight cell casts its fight thing out of combat too - the app taps it only while the bar
-    shows the In-combat set): out of combat a slot's cell casts the out-of-combat thing; in a fight both cast
-    the fight thing (the pre-click snippet of our own header, [combat] read at the press), an empty fight slot keeps the slot's own
+    shows the In-combat set; the user's pick "Bar decides always": a slot's own cell casts its own thing in a fight too): the
+    pre-click snippet of our own header reads the cell's own layer at the press, an empty fight slot keeps the slot's own
     thing, a fight slot over an empty slot works in fights only; no protected call from insecure code in the fight, no snippet error;
   d SHOW OFF HIDES IN FIGHTS (D5): padtab 39 then 3 disarms the fight set (the slots cast their own in fights), a fight-layer put is
     refused "cb-hidden", the fight slots are KEPT (store and document) and come back armed with 39 then 2;
@@ -179,8 +179,9 @@ code = "\n".join(l.split("--", 1)[0] for l in BLOCK.splitlines())
 check(not re.search(r'(?<![\w.:])SetBinding\s*\(', code) and 'SaveBindings' not in code and 'CreateMacro' not in code
       and 'EditMacro' not in code and 'PlaceAction' not in code and 'SetCVar' not in code and 'PickupAction' not in code
       and 'SetOverrideBinding' not in code, "a. the cast bar code writes nothing of the player's (no binding, macro, bar slot or CVar)")
-check('SecureCmdOptionParse("[combat] 1")' in BLOCK and 'SecureHandlerWrapScript, btn, "OnClick"' in BLOCK,
-      "a. the fight swap is a pre-click snippet reading [combat] at the press (our own header)")
+check('self:GetAttribute("wc-own") == "f"' in BLOCK and 'SecureCmdOptionParse("[combat] 1")' not in BLOCK
+      and 'SecureHandlerWrapScript, btn, "OnClick"' in BLOCK,
+      "a. the fight swap is a pre-click snippet reading the cell's own layer at the press (cb23: the bar decides, no [combat] read)")
 
 # ================================================================ b. the cells
 W = boot()
@@ -220,10 +221,11 @@ check(tapcell(W, 0) == ("spell", 403) and tapcell(W, 9) == ("spell", 331),
 check(tapcell(W, 1) is None and tapcell(W, 10) == ("macroline", "/targetenemy"),
       "c. out of combat: slot 2 (empty) does nothing, its fight cell its fight command (cb23)", (tapcell(W, 1), tapcell(W, 10)))
 W.execute('fightOn()')
-check(tapcell(W, 0) == ("spell", 331) and tapcell(W, 9) == ("spell", 331), "c. in a fight: both cast the fight spell (Healing Wave)",
+check(tapcell(W, 0) == ("spell", 403) and tapcell(W, 9) == ("spell", 331),
+      "c. in a fight: the slot's own cell its own spell, its fight cell the fight spell (cb23: the bar decides which is tapped)",
       (tapcell(W, 0), tapcell(W, 9)))
-check(tapcell(W, 10) == ("macroline", "/targetenemy") and tapcell(W, 1) == ("macroline", "/targetenemy"),
-      "c. in a fight: fight slot 2 over an empty slot runs its command")
+check(tapcell(W, 10) == ("macroline", "/targetenemy") and tapcell(W, 1) is None,
+      "c. in a fight: fight slot 2 over an empty slot runs its command on its fight cell, the empty slot's own cell nothing")
 check(tapcell(W, 2) == ("item", "item:118"), "c. in a fight: slot 3 (no fight thing) keeps its own (the potion)")
 check(W.eval('#VIOL') == 0 and W.eval('#SNIPERR') == 0, "c. no protected call from insecure code in the fight, no snippet error",
       (W.eval('VIOL[1]'), W.eval('SNIPERR[1]')))

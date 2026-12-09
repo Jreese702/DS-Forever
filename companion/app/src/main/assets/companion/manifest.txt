@@ -1,5 +1,5 @@
 set 514
-9482b928fe4c19f33a6516025e8760e0  WowCompanion/ActionBar.lua
+60648efa67d2b0fa566b7ae86883dc22  WowCompanion/ActionBar.lua
 ee4e9d35e15376d0546d6b94d689b626  WowCompanion/Bags.lua
 21afacd84c935ce467f76c376be823dc  WowCompanion/Chat.lua
 922cc518a3522afacf7f7387a47dd4c2  WowCompanion/Coords.lua

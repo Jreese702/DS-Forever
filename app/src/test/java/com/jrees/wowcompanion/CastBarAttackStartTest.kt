@@ -93,6 +93,7 @@ class CastBarAttackStartTest {
         assertEquals(0, cellOf(home, 0)); assertEquals(1, cellOf(home, 1))
         state(home, c = false, aa = true)                                   // the attack starts, no combat yet
         assertTrue("the attack armed: the bar shows the In-combat set", strip(home).fightNow)
+        assertEquals("an attack armed, no combat yet", strip(home).fightWhy)
         assertEquals("slot 1 taps its fight cell (cast as the fight thing by cb23)", 9, cellOf(home, 0))
         assertEquals("slot 2 (no fight thing) keeps its own cell", 1, cellOf(home, 1))
         assertEquals("f", CastStripModel.shownLayer(CastStripModel.Live.bar, 0, true, false))
@@ -113,11 +114,28 @@ class CastBarAttackStartTest {
         assertFalse(strip(home).fightNow); assertEquals(0, cellOf(home, 0))
     }
 
+    /** cb23 (b) "Bar decides always": a slot's own cell casts its own thing even in combat, so the bar must switch at the fight's
+     *  start at once - the ONE state document that says c (PLAYER_REGEN_DISABLED's edge, sent outside the state window) does it */
+    @Test fun combatStartSwitchesTheBarOnTheFirstFightWord() {
+        val home = page()
+        assertEquals("before the fight word reaches the app: the own cell (the add-on casts the own thing, as shown)", 0, cellOf(home, 0))
+        state(home, c = true, aa = false)                                   // a mob pulls: no attack of ours, the fight word only
+        assertTrue("the first fight word: the In-combat set at once", strip(home).fightNow)
+        assertEquals(9, cellOf(home, 0)); assertEquals(1, cellOf(home, 1))
+        assertEquals("the fight word (combat)", strip(home).fightWhy)
+        state(home, c = false, aa = false)
+        assertFalse(strip(home).fightNow); assertEquals(0, cellOf(home, 0))
+    }
+
     @Test fun theWcLogWords() {
         assertEquals("In-combat set", CastStripModel.layerWord("f"))
         assertEquals("Party mode set", CastStripModel.layerWord("p"))
         assertEquals("own set", CastStripModel.layerWord(null))
         assertTrue(CastStripModel.swapLine(true).startsWith("cast bar: shows the In-combat set"))
         assertTrue(CastStripModel.swapLine(false).startsWith("cast bar: shows the out-of-combat set"))
+        assertTrue(CastStripModel.swapLine(true, "the fight word (combat)").endsWith(" - the fight word (combat)"))
+        assertEquals("the fight word (combat)", CastStripModel.fightWhy(fightWord = true, takeover = true))
+        assertEquals("an attack armed, no combat yet", CastStripModel.fightWhy(fightWord = false, takeover = true))
+        assertEquals("no fight", CastStripModel.fightWhy(fightWord = false, takeover = false))
     }
 }
