@@ -23,6 +23,11 @@ import kotlin.math.sign
  *   LIST  D-pad up / down: the rows; left: back to the map. A: a header opens / closes its group, a quest is tracked + focused.
  *         X: track or untrack. Y on a quest: its options, the game's quest-log menu ([questOptions]; the user after b108: "When
  *         browsing the quests pane, Y should have a more options on the quest like with wow to share and abandon quests"). B: Home.
+ *   THE QUEST PANEL (A on a quest marker; the view's QuestPanel): its A / X / Y on its own quest, B closes it. The D-pad is never its
+ *         (fix/maplist-up, the user's pick "Always to the list" after 1.0.49's "Pressing up on the dpad in my map home menu is not
+ *         letting me scroll up on the quests like it should?"): D-pad right is the quest list with it open too (no "Into the quest"),
+ *         the panel follows the list's quest (a header row leaves it), and its text scrolls on the right stick while it is longer than
+ *         its box (the zoom then; LB / RB still zoom).
  * A menu (Show:, More actions / a breadcrumb's list, a quest's options, Abandon's question) takes the keys first while it is open
  * (the view; [menuMove] for the lists).
  */

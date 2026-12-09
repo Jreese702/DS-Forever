@@ -1449,6 +1449,8 @@ class WorldMapRoomView(context: Context) : View(context) {
         val rows = listRows()
         listIndex = listIndex.coerceIn(0, max(0, rows.size - 1))
         selQuest = (rows.getOrNull(listIndex) as? MapQuestBook.Row.Quest)?.id ?: 0
+        // fix/maplist-up (the user's pick): the open quest panel follows the list's quest (a header, Polestar's or the pin's row leaves it)
+        if (qp.isOpen && selQuest != 0 && selQuest != qp.id) qp.open(selQuest)
         removeCallbacks(followRow)
         if (follow && selQuest != 0) postDelayed(followRow, UiKit.TipFade.DELAY)
     }
@@ -1650,6 +1652,9 @@ class WorldMapRoomView(context: Context) : View(context) {
             invalidate()
         }
         override fun zoomBy(f: Float, dtS: Float) {
+            // fix/maplist-up (the user's pick "Always to the list"): the open quest panel's text is not on the D-pad any more; while
+            // it is longer than its box the right stick scrolls it (up: up) instead of zooming - LB / RB still zoom
+            if (panelScrolls()) { qp.scroll = (qp.scroll - ln(f) / MapRoomKeys.ZOOM_STICK_RATE * PANEL_STICK_PX_S).coerceIn(0f, qp.contentH - qp.viewH); invalidate(); return }
             flyZ = Float.NaN; flyDone = null; hereTarget = 0
             zoom *= f
             if (f > 1f) { val k = min(1f, dtS * 3f); panX += (ccx - panX) * k; panY += (ccy - panY) * k }   // in: toward the cursor
@@ -2730,10 +2735,13 @@ class WorldMapRoomView(context: Context) : View(context) {
      * A and B Close; Abandon's question: none (its buttons carry the glyphs).
      */
     private fun legendPrompts(): List<Prompt> {
-        // the quest panel (b-maproom-quests): its own keys
-        // (its buttons carry A / X / Y: the user, 2026-11-17)
-        if (qp.isOpen) return if (qp.focus < 0) listOf(Prompt(listOf(glyph("right")), "Into the quest"), Prompt(listOf(glyph("b")), "Close"))
-            else listOf(Prompt(listOf(glyph("up"), glyph("down")), "Scroll"), Prompt(listOf(glyph("b")), "Back"))
+        // the quest panel (b-maproom-quests; its buttons carry A / X / Y: the user, 2026-11-17). fix/maplist-up (the user's pick
+        // "Always to the list"): no "Into the quest" - on the map D-pad right Quests (the list), the right stick Scroll while its text
+        // is longer than its box, B Close; in the list the list's own prompts with the same two added
+        val panelTail = if (qp.isOpen) listOfNotNull(Prompt(listOf(MapRoomKeys.ZOOM_GLYPH), "Scroll").takeIf { panelScrolls() },
+            Prompt(listOf(glyph("b")), "Close")) else emptyList()
+        if (qp.isOpen && region == MapRoomKeys.Region.MAP && !modal())
+            return listOfNotNull(prompt(MapRoomKeys.Prompt.QUESTS).takeIf { keyCtx().listHasQuests }) + panelTail
         if (psOpen) return emptyList()              // pm1: the menu's own buttons carry their glyphs
         if (skipOpen) return listOf(Prompt(listOf(glyph("a")), "Select"), Prompt(listOf(glyph("b")), "Close"))
         if (confirmId != 0) return emptyList()      // the question's own buttons say A Yes / B No (UI Art: the clutter rule)
@@ -2761,7 +2769,8 @@ class WorldMapRoomView(context: Context) : View(context) {
                 }
                 null -> {}
             }
-            // (no B Back: B is Home here, the room bar's swirl carries it; fix/room-glyphs)
+            // (no B Back: B is Home here, the room bar's swirl carries it; fix/room-glyphs - but B closes an open quest panel first)
+            out += panelTail
             out += Prompt(listOf(glyph("left")), "World Map")
             return out
         }
@@ -3179,8 +3188,11 @@ class WorldMapRoomView(context: Context) : View(context) {
             when (k) { "PAD1" -> confirmAbandon(); "PAD2", "PAD4" -> confirmId = 0 }
             return false
         }
-        // the quest panel (b-maproom-quests): Right into it, Up / Down / A in it, Left / B out, B on the map closes it
-        if (qp.isOpen && qp.key(k)) return false
+        // the quest panel (b-maproom-quests): its A / X / Y on its own quest, B closes it. fix/maplist-up (the user's pick on 1.0.49,
+        // "Always to the list": "Pressing up on the dpad in my map home menu is not letting me scroll up on the quests like it should?"):
+        // the D-pad is never the panel's - Right is the quest list even with the panel open (it was "Into the quest", and Up / Down then
+        // scrolled its text while the list's row looked selected); the panel follows the list's quest; its text scrolls on the right stick
+        if (qp.isOpen && k !in DPAD && qp.key(k)) return false
         if (optQuest != 0) {
             val os = opts(optQuest)
             when (k) {
@@ -3229,7 +3241,9 @@ class WorldMapRoomView(context: Context) : View(context) {
             MapRoomKeys.Do.ToList -> {
                 region = MapRoomKeys.Region.LIST
                 val rows = listRows()
-                val onLit = rows.indexOfFirst { it is MapQuestBook.Row.Quest && it.id == hoverQuest }
+                // fix/maplist-up: with the quest panel open, onto its quest's row (showInList opened its group)
+                val want = if (qp.isOpen) qp.id else hoverQuest
+                val onLit = rows.indexOfFirst { it is MapQuestBook.Row.Quest && it.id == want }
                 listIndex = if (onLit >= 0) onLit else rows.indexOfFirst { it is MapQuestBook.Row.Quest }.coerceAtLeast(0)
                 setListCursor(follow = false)
             }
@@ -3263,6 +3277,8 @@ class WorldMapRoomView(context: Context) : View(context) {
     }
 
     private fun moveQuest(d: Int) = moveList(d)
+    /** the open quest panel's text is longer than its box: the right stick scrolls it (fix/maplist-up) */
+    private fun panelScrolls(): Boolean = qp.isOpen && qp.contentH > qp.viewH + 1f
 
     /** D-pad down / the Dungeons button: the mode, on the player's dungeon when inside one, else its list */
     private fun openDungeons() {
@@ -3491,6 +3507,10 @@ class WorldMapRoomView(context: Context) : View(context) {
     }
 
     companion object {
+        /** fix/maplist-up: the open quest panel's text under the right stick, px a second at full tilt */
+        const val PANEL_STICK_PX_S = 900f
+        /** the D-pad's four: never the quest panel's (the user's pick "Always to the list") */
+        private val DPAD = setOf("PADDUP", "PADDDOWN", "PADDLEFT", "PADDRIGHT")
         /** a continent's painting fades into its smooth copy from this many screen px a picture px (all of it by twice that) */
         const val SOFT_FROM = 3f
         const val SOFT_W = 64

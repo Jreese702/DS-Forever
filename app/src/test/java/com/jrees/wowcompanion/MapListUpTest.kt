@@ -68,13 +68,15 @@ class MapListUpTest {
     }
 
     /** eight quests in each of three zones (ids 101..124), each with two objective lines (tall rows: the list scrolls) */
+    private val longDesc = (1..14).joinToString(" ") { "The kobolds have been seen near the old mine again, and the marshal wants them gone before nightfall." }
     private fun questsDoc(): JSONObject {
         val a = JSONArray()
         var id = 100
         for ((zi, z) in zones.withIndex()) for (i in 0 until 8) {
             a.put(JSONObject().put("id", ++id).put("title", "Quest ${zi + 1}-${i + 1}").put("zone", z).put("lv", 8).put("slot", a.length() + 1)
                 .put("watch", 1).put("obj", JSONArray().put(JSONObject().put("t", "Kobold Vermin slain: 4/10").put("have", 4).put("need", 10))
-                    .put(JSONObject().put("t", "Candles: 1/8").put("have", 1).put("need", 8))))
+                    .put(JSONObject().put("t", "Candles: 1/8").put("have", 1).put("need", 8)))
+                .also { if (id == 103) it.put("desc", longDesc) })      // a panel longer than its box: the right stick scrolls it
         }
         return JSONObject().put("list", a).put("plv", 9).put("maxQ", 25)
     }
@@ -213,32 +215,94 @@ class MapListUpTest {
         }
     }
 
-    /**
-     * THE CAUSE: A on a quest marker opens the quest panel; leaving the room any way but B (Start, the room bar, the game's M) left it
-     * open, and it came back with the room. Its "Into the quest" then took D-pad Right (not the side bar's list), and Up / Down scrolled
-     * its text - Up at the top: nothing, the list's row still lit. Now the room opens without it (onShown: nothing browsed yet).
-     */
-    @Test fun aQuestPanelLeftOpenNoLongerTakesTheListsUp() {
-        val r = Route.DIRECT
-        val v = room()
+    /** the legend's words this frame */
+    private fun legend(v: WorldMapRoomView): List<String> {
+        val ps = WorldMapRoomView::class.java.getDeclaredMethod("legendPrompts").apply { isAccessible = true }.invoke(v) as List<*>
+        return ps.map { p -> p!!.javaClass.getDeclaredField("text").apply { isAccessible = true }.get(p) as String }
+    }
+    /** A on quest 103's marker (under the opening cursor): its panel */
+    private fun openPanel(v: WorldMapRoomView, r: Route): QuestPanel {
         v.onMapQuests(JSONObject().put("maps", JSONObject().put("1429", JSONArray().put(JSONObject().put("q", 103).put("x", 0.5).put("y", 0.5)))))
         frames(v, 20)
         val qp = field<QuestPanel>(v, "qp")
-        if (field<Int?>(v, "hoverQuest") == 103) press(v, r, "PAD1")      // A on the marker: its panel
-        else { qp.open(103); frames(v) }                                    // (the same open, where the made-up map puts no marker under it)
+        if (field<Int?>(v, "hoverQuest") == 103) press(v, r, "PAD1")
+        else { qp.open(103); frames(v) }                                    // (the same open, should the made-up map put no marker there)
         assertTrue("the quest panel is open", qp.isOpen)
-        shot(v, "05_quest_panel_open")
+        assertEquals(103, qp.id)
+        return qp
+    }
+
+    /**
+     * THE CAUSE: with a quest panel open (A on a quest marker), D-pad Right was the panel's "Into the quest", not the side bar's list:
+     * Up / Down then scrolled its text - Up at the top: nothing - while its quest's row in the list stayed lit. And a panel left open
+     * when the room was last left (any way but B) came back with the room. The user's pick, "Always to the list": Right is the list
+     * with the panel open, Up / Down move the list, the panel follows the list's quest (a header leaves it), its text scrolls on the
+     * right stick; the room opens without an old panel.
+     */
+    @Test fun rightWithAQuestPanelOpenIsTheListAndUpMovesIt() {
+        for (r in Route.values()) {
+            val v = room()
+            val qp = openPanel(v, r)
+            assertFalse("$r: no Into the quest", legend(v).contains("Into the quest"))
+            assertTrue("$r: D-pad right Quests and B Close on the map with the panel open (${legend(v)})",
+                legend(v).containsAll(listOf("Quests", "Close")))
+            if (r == Route.DIRECT) shot(v, "05_quest_panel_open")
+            press(v, r, "PADDRIGHT")
+            assertEquals("$r: Right with the panel open: the list", "LIST", region(v))
+            val on = rows(v)[idx(v)]
+            assertTrue("$r: onto the panel's quest's row ($on)", on is MapQuestBook.Row.Quest && on.id == 103)
+            assertEquals("$r: the panel stays open", 103, qp.id)
+            assertTrue("$r: never inside the panel", qp.focus < 0)
+            val at = idx(v)
+            press(v, r, "PADDUP")
+            assertEquals("$r: Up moves the list", at - 1, idx(v))
+            assertEquals("$r: the panel follows the list's quest", 102, qp.id)
+            if (r == Route.DIRECT) shot(v, "06_panel_follows_up")
+            press(v, r, "PADDUP"); press(v, r, "PADDUP")
+            assertTrue("$r: on the group's header", rows(v)[idx(v)] is MapQuestBook.Row.Header)
+            assertEquals("$r: a header leaves the panel as it is", 101, qp.id)
+            press(v, r, "PADDDOWN"); press(v, r, "PADDDOWN"); press(v, r, "PADDDOWN")
+            assertEquals("$r: down again, the panel follows", 103, qp.id)
+            assertTrue("$r: list prompts with the panel's Scroll and Close (${legend(v)})",
+                legend(v).containsAll(listOf("Options", "Scroll", "Close", "World Map")))
+            if (r == Route.DIRECT) shot(v, "07_list_with_long_panel")
+            // its long text: the right stick scrolls it (the map's zoom stays put), down then up
+            val sticks = field<Any>(v, "sticks")
+            val host = field<MapStickDriver.Host>(sticks, "host")
+            val zoom = field<Float>(v, "zoom")
+            repeat(20) { host.zoomBy(MapRoomKeys.stickZoom(1f, 1f / 60f), 1f / 60f) }        // the stick held down
+            frames(v)
+            val down = qp.scroll
+            assertTrue("$r: the right stick down scrolls the panel ($down)", down > 50f)
+            assertEquals("$r: the map did not zoom", zoom, field<Float>(v, "zoom"), 0.0001f)
+            repeat(5) { host.zoomBy(MapRoomKeys.stickZoom(-1f, 1f / 60f), 1f / 60f) }       // up
+            assertTrue("$r: the right stick up scrolls it back", qp.scroll < down)
+            if (r == Route.DIRECT) shot(v, "08_panel_scrolled_by_right_stick")
+            // B: the panel closes, the cursor stays in the list; Up still moves it
+            press(v, r, "PAD2")
+            assertFalse("$r: B closes the panel", qp.isOpen)
+            assertEquals("LIST", region(v))
+            val at2 = idx(v)
+            press(v, r, "PADDUP")
+            assertEquals("$r: Up after the panel closed", at2 - 1, idx(v))
+        }
+    }
+
+    @Test fun aQuestPanelLeftOpenDoesNotComeBackWithTheRoom() {
+        val r = Route.DIRECT
+        val v = room()
+        val qp = openPanel(v, r)
         // out without B (the room bar / Start / M), and back in
         v.onHidden()
         v.onShown()
         frames(v, 4)
         assertFalse("the room opens without the old panel", qp.isOpen)
         press(v, r, "PADDRIGHT")
-        assertEquals("Right: the side bar's list (not into the old panel)", "LIST", region(v))
+        assertEquals("Right: the side bar's list", "LIST", region(v))
         repeat(3) { press(v, r, "PADDDOWN") }
         val at = idx(v)
         press(v, r, "PADDUP")
         assertEquals("Up moves the list's cursor", at - 1, idx(v))
-        shot(v, "06_back_in_list_up")
+        shot(v, "09_back_in_list_up")
     }
 }
