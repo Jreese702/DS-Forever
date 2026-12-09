@@ -98,4 +98,14 @@ class DungeonAtlasReadyTest {
             assertTrue("$l: the old lines are gone", !text.contains("Dungeons are not ready yet"))
         }
     }
+
+    /** the 1614 Thor read: the "dungeons" stamp had no inputs, so [ArtHarvest.inputsStale] kept it pending and it ran at every close */
+    @Test fun theStampCarriesItsInputs() {
+        val fp = DungeonAtlasStep.inputsOf("table".toByteArray())
+        assertTrue("without inputs the step is stale forever", ArtHarvest.inputsStale(null, fp))
+        assertEquals("stamped with them it is not", false, ArtHarvest.inputsStale(fp, fp))
+        assertEquals("a new table reads again", true, ArtHarvest.inputsStale(fp, DungeonAtlasStep.inputsOf("table2".toByteArray())))
+        val run = File(src, "DungeonAtlasStep.kt").readText().substringAfter("override fun run(")
+        assertTrue("run() stamps the same fingerprint", run.contains("job.inputKey = inputsOf(bytes)"))
+    }
 }
