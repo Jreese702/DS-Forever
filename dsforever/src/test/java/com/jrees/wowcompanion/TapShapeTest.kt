@@ -38,4 +38,18 @@ class TapShapeTest {
         // no mode
         assertEquals("display 0's mode is 0x1080", TapShape.panelRefusal(0, 1080, null, emptyList()))
     }
+
+    // issue 595: a Retroid Pocket Nova swapped (display 0 1280x960, the game on the 1920x1080 add-on): the taps' shape guard takes the
+    // game's own display; the old guard still holds when not swapped, and a mismatch on both still refuses
+    @Test fun swappedNovaTakesTaps() {
+        assertTrue(TapShape.shapeOk(1280, 960, 1280.0, 720.0, 1920.0 / 1080.0))
+        assertFalse(TapShape.shapeOk(1280, 960, 1280.0, 720.0, null))
+        assertTrue(TapShape.shapeOk(1920, 1080, 1280.0, 720.0, null))
+        assertFalse("the #305 case still refused", TapShape.shapeOk(1920, 1080, 1542.0, 1080.0, null))
+        assertFalse(TapShape.shapeOk(1280, 960, 1542.0, 1080.0, 1920.0 / 1080.0))
+        assertFalse(TapShape.shapeOk(0, 960, 1280.0, 720.0, 1.78))
+        // the tap stays exact: display 0 pixels are a fraction of the game's screen (InputSink divides by display 0 again)
+        val (x, y) = TapShape.displayOf(640.0, 360.0, 1280.0, 720.0, 1280, 960)
+        assertTrue(x / 1280f == 0.5f && y / 960f == 0.5f)
+    }
 }

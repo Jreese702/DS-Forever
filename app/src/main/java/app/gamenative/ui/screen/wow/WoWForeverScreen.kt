@@ -1327,7 +1327,7 @@ private data class GpuProfile(val driver: String, val tuDebug: String, val scree
          */
         fun detect(context: Context): GpuProfile =
             profileFor(context).let { p ->
-                val panel = runCatching { PluviaApp.getDefaultScreenSize() }.getOrNull()
+                val panel = containerPanel(context)
                 val fit = PanelFit.fit(p.screenSize, panel)
                 if (fit != p.screenSize) Timber.i("Container screen size %s does not fit the panel: using %s", p.screenSize, fit)
                 p.copy(screenSize = fit)
@@ -1548,7 +1548,7 @@ private fun withRenderSize(context: Context, p: GpuProfile): GpuProfile {
     // all"; SmartGraphics.renderAside): the add-on's own RenderScale works inside this size
     com.jrees.wowcompanion.Settings.init(context)
     val lines = com.jrees.wowcompanion.Settings.renderSize
-    val panel = runCatching { PluviaApp.getDefaultScreenSize() }.getOrNull()
+    val panel = containerPanel(context)
     val screen = PanelFit.renderScreen(lines, panel)
     com.jrees.wowcompanion.RenderSize.launched = lines
     Timber.i("Render size %s (%s): container screen %s (profile %s)", com.jrees.wowcompanion.RenderSize.label(lines),
@@ -1623,6 +1623,23 @@ private fun gameScreenSize(context: Context): String? = runCatching {
     val d = dm.getDisplay(com.jrees.wowcompanion.ScreenSwap.gameDisplay) ?: dm.getDisplay(android.view.Display.DEFAULT_DISPLAY)
     d?.mode?.let { com.jrees.wowcompanion.GameConfigWtf.screenSize(it.physicalWidth, it.physicalHeight) }
 }.getOrNull()
+
+/**
+ * Issue 595: the panel the container's shape follows (PanelFit.containerPanel): display 0's default size as before, or with Swap
+ * screens on a device that is not a Thor the default size for the game's own display (ScreenSwap.gameDisplay, its physical mode)
+ */
+private fun containerPanel(context: Context): String? {
+    val d0 = runCatching { PluviaApp.getDefaultScreenSize() }.getOrNull()
+    val id = com.jrees.wowcompanion.ScreenSwap.gameDisplay
+    val swapped = if (id == android.view.Display.DEFAULT_DISPLAY) null else runCatching {
+        context.getSystemService(android.hardware.display.DisplayManager::class.java)?.getDisplay(id)?.mode
+            ?.let { PanelFit.defaultFor(it.physicalWidth, it.physicalHeight) }
+    }.getOrNull()
+    val thor = GpuProfilePick.isAyn(Build.MANUFACTURER)
+    val panel = PanelFit.containerPanel(d0, swapped, thor)
+    if (panel != d0) Timber.i("Container shape: the game's display %d (%s), not display 0's (%s): Swap screens", id, panel, d0)
+    return panel
+}
 
 /** #56 G1 + G3: this launch's video memory cap and BCn emulation (GameVideoMemory), logged and kept for the WCMEM lines */
 private class VideoMemoryChoice(val env: String, val bcn: String, val vk: com.jrees.wowcompanion.GameVideoMemory.VkBc? = null,

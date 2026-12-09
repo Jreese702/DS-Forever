@@ -40,6 +40,18 @@ object TapShape {
         else -> null
     }
 
+    /**
+     * Issue 595: may a [pw] x [ph] game screen take taps through a [dw] x [dh] display 0? Its own shape within 0.02 as before, or, with
+     * Swap screens moving the game to another display, that display's shape ([swapped], landscape ratio; null = not swapped). The tap
+     * itself is exact either way (display 0's pixels are a fraction of the game's screen: InputSink divides by display 0's size again);
+     * the wrong read this guard catches (display 0 answering with the companion screen's size) is [panelRefusal]'s. Pure.
+     */
+    fun shapeOk(dw: Int, dh: Int, pw: Double, ph: Double, swapped: Double?): Boolean {
+        if (dw <= 0 || dh <= 0 || pw <= 0 || ph <= 0) return false
+        val game = pw / ph
+        return kotlin.math.abs(dw.toDouble() / dh - game) <= 0.02 || (swapped != null && kotlin.math.abs(swapped - game) <= 0.02)
+    }
+
     /** tests */
     @Synchronized internal fun reset() { refused = 0; game = ""; top = "" }
 

@@ -178,6 +178,16 @@ object TapBridge {
         return p
     }
 
+    /** issue 595: the landscape shape of the display Swap screens moved the game to, null when the game is on display 0 (or unreadable) */
+    private fun swappedShape(ctx: Context): Double? {
+        val id = ScreenSwap.gameDisplay
+        if (id == Display.DEFAULT_DISPLAY) return null
+        return runCatching {
+            ctx.getSystemService(DisplayManager::class.java)?.getDisplay(id)?.mode
+                ?.let { m -> maxOf(m.physicalWidth, m.physicalHeight).toDouble() / minOf(m.physicalWidth, m.physicalHeight) }
+        }.getOrNull()
+    }
+
     /** display-pixel centre of cell [op, col], or null when the pad does not describe it */
     fun cellCentre(ctx: Context, pad: JSONObject?, op: String, col: Int): PointF? = cellAim(ctx, pad, op, col)?.first
 
@@ -232,7 +242,8 @@ object TapBridge {
         // The game fills the top screen (960x540 scaled 2x), so both must have the SAME SHAPE. A mismatch
         // means the size is wrong -- the old bug gave 1240x1080 (1.15) against the game's 1.78 -- and a tap
         // would land on the game world instead of the grid. Refuse rather than misfire.
-        if (abs(d.x.toDouble() / d.y - pw / ph) > 0.02) {
+        // issue 595: with Swap screens the game's own display's shape counts too (TapShape.shapeOk)
+        if (!TapShape.shapeOk(d.x, d.y, pw, ph, swappedShape(ctx))) {
             Log.w(TAG, "refused: display ${d.x}x${d.y} does not match the game's ${pw.toInt()}x${ph.toInt()}")
             // #305 (1.0.32: "controls not working on bottom screen"; its pad said pw=1542 ph=1080 on a 1920x1080 top screen): every tap
             // refused here, so no room could take the controller - and the report never said why (TapBridge's tag is not in it)
