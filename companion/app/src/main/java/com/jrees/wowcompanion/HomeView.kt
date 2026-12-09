@@ -2886,7 +2886,8 @@ class HomeView(
         }
         TapAim.tapped(cell, now)
         val sent = pad != null && TapBridge.tap(context, pad, cell.first, cell.second) { }
-        Log.i(TAG, "cast bar: slot ${i + 1} -> ${cell.first} ${cell.second} ${if (sent) "tapped" else "not sent"}")
+        val set = CastStripModel.layerWord(CastStripModel.shownLayer(CastStripModel.Live.bar, i, castStrip.fightNow, castStrip.partyNow))
+        Log.i(TAG, "cast bar: slot ${i + 1} ($set) -> ${cell.first} ${cell.second} ${if (sent) "tapped" else "not sent"}")
     }
 
     /** cb20 THE BAR'S OWN EDITS (CastBarArrange): a + tap = the Controller room's chooser on that slot (the host: [onCastAdd]); a

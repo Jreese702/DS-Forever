@@ -230,6 +230,15 @@ object CastStripModel {
         if (fight && b.show && b.fslots.getOrNull(i)?.filled == true) return "f"
         return null
     }
+    /** fix/attack-start-set (ActionBar cb23; the user on 1.0.49: "When I start my attack but don't actually enter combat yet my tap
+     *  to cast bar shows in combat which is good but casts the out of combat stuff which is bad"): the WC log's word for the set slot
+     *  [i] shows, and so casts - the add-on casts a fight cell's own fight thing whether the game's lockdown holds yet or not */
+    fun layerWord(layer: String?): String = when (layer) { "p" -> "Party mode set"; "f" -> "In-combat set"; else -> "own set" }
+    /** the WC log line when the bar's shown set switches ([fight] = it shows the In-combat set now): the cells tapped from now on */
+    fun swapLine(fight: Boolean): String =
+        if (fight) "cast bar: shows the In-combat set (a set fight slot taps its fight cell, in combat or not)"
+        else "cast bar: shows the out-of-combat set (the slots' own cells)"
+
     /** cb15: the bar in a fight is hidden by [castBarCombat] HIDE unless Party mode is on with Bar in Party mode on (heals reachable) */
     fun hiddenIn(mode: Combat, fighting: Boolean, partyOn: Boolean, partyShow: Boolean): Boolean =
         hiddenIn(mode, fighting) && !(partyOn && partyShow)

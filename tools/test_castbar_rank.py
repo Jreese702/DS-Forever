@@ -133,7 +133,7 @@ check(L.eval('WowCompanion.castBar.cdSpell({ k = "spell", id = 2108 })') == 3104
 
 # ================================================================ g no trace, the tag
 check(int(L.eval('#SPIED')) == 0, "g. no binding, macro, CVar or action-bar write", [L.eval('SPIED')[i] for i in range(1, int(L.eval('#SPIED')) + 1)])
-check('local CBV = "cb20"' in BLOCK and "cb20 THE RANK THAT CASTS" in BLOCK, "g. ActionBar's cast bar tag cb20")
+check('local CBV = "cb23"' in BLOCK and "cb20 THE RANK THAT CASTS" in BLOCK, "g. ActionBar's cast bar tag cb20")
 
 print('\n%d passed, %d failed' % (passes, fails))
 sys.exit(1 if fails else 0)

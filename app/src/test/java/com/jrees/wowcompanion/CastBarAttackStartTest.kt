@@ -1,0 +1,123 @@
+package com.jrees.wowcompanion
+
+import android.view.View
+import android.widget.FrameLayout
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+import org.robolectric.shadows.ShadowLooper
+
+/**
+ * fix/attack-start-set (ActionBar cb23; the user on 1.0.49: "When I start my attack but don't actually enter combat yet my tap to cast
+ * bar shows in combat which is good but casts the out of combat stuff which is bad"): the app half of "what is shown is what is cast".
+ * The real [HomeView] fed an auto-attack armed BEFORE the pull (hudS aa = true, c = false: no lockdown yet) shows the In-combat set
+ * (Show in combat On) and a slot with a set fight thing taps ITS FIGHT CELL (9 + slot), which the add-on now casts as the fight thing
+ * whether the game's lockdown holds yet or not; a slot with no fight thing keeps its own cell; the attack stopped with no fight = the
+ * slots' own cells again; the fight's end while still swinging keeps the fight cells. Plus the WC log words.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
+class CastBarAttackStartTest {
+    private val app get() = RuntimeEnvironment.getApplication()
+
+    @After fun down() {
+        CastStripModel.Live.pos = 0f; CastStripModel.Live.side = null
+        HomeSettings.init(app); HomeSettings.castBarCombat = CastStripModel.Combat.HIDE; HomeSettings.castBarSide = CastStripModel.Side.OFF
+    }
+
+    // slot 1: Lightning Bolt, its fight slot Healing Wave (cell 9); slot 2: Healing Wave, no fight thing; Show in combat on
+    private val doc = JSONObject("""{"type":"castbar","v":"cb23","n":8,"pick":8,"pp":[39,19],"show":1,"fl":1,"e":[
+        {"s":1,"id":403,"i":136048,"c":0},{"s":2,"id":331,"i":136052,"c":1}],
+        "f":[{"s":1,"id":331,"i":136052,"c":9}]}""")
+    private val bar get() = CastStripModel.parse(doc)!!
+
+    private fun lay(v: View, w: Int, h: Int) {
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+        v.layout(0, 0, w, h)
+    }
+
+    private fun page(): HomeView {
+        HomeSettings.init(app)
+        HomeSettings.castBarSide = CastStripModel.Side.LEFT
+        HomeSettings.castBarCombat = CastStripModel.Combat.STAY
+        val holder = FrameLayout(app)
+        val map = MapView(app); val cast = CastView(app) { }; val chat = ChatView(app) { }
+        holder.addView(map); holder.addView(cast); holder.addView(chat)
+        val home = HomeView(app, map, cast, chat) { }
+        home.borrow()
+        lay(home, 1240, 1080 - Strip.HEIGHT)
+        cast.update(JSONObject().put("hud", JSONObject().put("ok", true).put("page", 1)
+            .put("pages", JSONArray().put(true).put(true).put(true)).put("L", JSONObject().put("n", JSONArray()))))
+        CastStripModel.Live.set(bar)
+        home.onCastBar(bar)
+        home.tick()
+        ShadowLooper.idleMainLooper()
+        lay(home, 1240, 1080 - Strip.HEIGHT)
+        return home
+    }
+
+    /** the add-on's state part: [c] = the game's lockdown (hudS c), [aa] = the auto-attack armed (PLAYER_ENTER_COMBAT) */
+    private fun state(home: HomeView, c: Boolean, aa: Boolean) {
+        home.onFull(JSONObject().put("type", "full").put("actionbar", JSONObject().put("hud", JSONObject().put("ok", true))
+            .put("hudS", JSONObject().put("c", c).put("aa", aa))), true)
+        home.tick()
+        ShadowLooper.idleMainLooper()
+    }
+
+    private fun strip(home: HomeView): CastStripView {
+        val f = HomeView::class.java.getDeclaredField("castStrip"); f.isAccessible = true
+        return f.get(home) as CastStripView
+    }
+
+    /** the cell Home's castStripTap sends for slot [i] now (the same call) */
+    private fun cellOf(home: HomeView, i: Int): Int? {
+        val s = strip(home)
+        return CastStripModel.tapCell(CastStripModel.Live.bar, i, s.fightNow, s.partyNow)?.second
+    }
+
+    @Test fun anAttackBeforeThePullShowsAndTapsTheFightSet() {
+        val home = page()
+        assertFalse("at rest: the out-of-combat set", strip(home).fightNow)
+        assertEquals(0, cellOf(home, 0)); assertEquals(1, cellOf(home, 1))
+        state(home, c = false, aa = true)                                   // the attack starts, no combat yet
+        assertTrue("the attack armed: the bar shows the In-combat set", strip(home).fightNow)
+        assertEquals("slot 1 taps its fight cell (cast as the fight thing by cb23)", 9, cellOf(home, 0))
+        assertEquals("slot 2 (no fight thing) keeps its own cell", 1, cellOf(home, 1))
+        assertEquals("f", CastStripModel.shownLayer(CastStripModel.Live.bar, 0, true, false))
+        state(home, c = true, aa = true)                                    // the pull a split second later: nothing changes
+        assertTrue(strip(home).fightNow); assertEquals(9, cellOf(home, 0))
+        state(home, c = false, aa = true)                                   // the fight ends while still swinging
+        assertTrue("still swinging: still the In-combat set", strip(home).fightNow); assertEquals(9, cellOf(home, 0))
+        state(home, c = false, aa = false)                                  // the target died: the attack stops, no fight
+        assertFalse("the attack over: the out-of-combat set again", strip(home).fightNow)
+        assertEquals(0, cellOf(home, 0))
+    }
+
+    @Test fun anAttackStoppedWithNoFightGoesBackToTheOwnSet() {
+        val home = page()
+        state(home, c = false, aa = true)
+        assertEquals(9, cellOf(home, 0))
+        state(home, c = false, aa = false)
+        assertFalse(strip(home).fightNow); assertEquals(0, cellOf(home, 0))
+    }
+
+    @Test fun theWcLogWords() {
+        assertEquals("In-combat set", CastStripModel.layerWord("f"))
+        assertEquals("Party mode set", CastStripModel.layerWord("p"))
+        assertEquals("own set", CastStripModel.layerWord(null))
+        assertTrue(CastStripModel.swapLine(true).startsWith("cast bar: shows the In-combat set"))
+        assertTrue(CastStripModel.swapLine(false).startsWith("cast bar: shows the out-of-combat set"))
+    }
+}
