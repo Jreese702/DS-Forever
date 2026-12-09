@@ -122,7 +122,7 @@ class ConfigResampleTest {
     @Test fun theLauncherWritesItAndNoAddOnDoes() {
         val screen = listOf("../app/src/main/java/app/gamenative/ui/screen/wow/WoWForeverScreen.kt", "app/src/main/java/app/gamenative/ui/screen/wow/WoWForeverScreen.kt")
             .map { File(it) }.first { it.isFile }.readText()
-        assertTrue("resample = resampleAsk)" in screen)
+        assertTrue("resample = resampleAsk" in screen)
         assertTrue("com.jrees.wowcompanion.Settings.resampleTaken(resampleAsk)" in screen)
         val addons = listOf("../companion/app/src/main/assets", "companion/app/src/main/assets").map { File(it) }.first { it.isDirectory }
         val lua = addons.walkTopDown().filter { it.isFile && it.name.endsWith(".lua") }.filter { "ResampleQuality" in it.readText() }.map { it.name }.toList()

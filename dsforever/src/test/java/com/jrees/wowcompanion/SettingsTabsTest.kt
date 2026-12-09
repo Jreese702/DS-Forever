@@ -98,7 +98,7 @@ class SettingsTabsTest {
                 "Player frame", "Target frame", "Controller UI", "Buffs", "XP bar",
                 // hub61: the damage meter, the Cooldown Manager and its four parts
                 "Damage meter", "Cooldown Manager", "Essential", "Utility", "Buff icons", "Buff bars"),
-            G.BUTTONS to listOf("ABXY location", "Button glyphs", "Hold time", "Cooldown numbers", "B: pet recall"),   // 2026-12-05: Cooldown numbers   // 2026-11-24: hold to cast's hold time       // 2026-11-18: B: pet recall (was Smart pet / B: pet follow), a pet class only
+            G.BUTTONS to listOf("ABXY location", "Button glyphs", "Hold time", "Cooldown numbers", "Tooltip at the reticle", "B: pet recall"),   // 2026-12-05: Cooldown numbers   // 2026-11-24: hold to cast's hold time       // 2026-11-18: B: pet recall (was Smart pet / B: pet follow), a pet class only
             G.WHEELS to listOf("Pause menu: open", "Pause menu: pick", "Start over game windows", "Item wheel: open", "Item wheel: pick", "Spell wheel: open",
                 "Spell wheel: pick", "Left class radial: open", "Left class radial: pick", "Right class radial: open", "Right class radial: pick"),
             G.SMART_Y to listOf("Smart Y"),
@@ -182,6 +182,8 @@ class SettingsTabsTest {
             // the user, 2026-12-05 ("We need to add a setting to show cooldown numbers on both the tap to cast bar and action bar"):
             // Controller > Buttons, after Hold time (off by default)
             listOf("Cooldown numbers") +
+            // issue 566 (the user's pick 2026-12-09, "Option, default ON"): Controller > Buttons, after Cooldown numbers
+            listOf("Tooltip at the reticle") +
             // the user's pick 2026-11-16 (voice to text): General > Look > Voice typing
             listOf("Voice typing") +
             // the user, 2026-11-16 ("we could make the per languege downloads part of the addons folder"): Add-ons > Voice

@@ -1440,7 +1440,9 @@ private fun prepareLaunch(context: Context, gameRoot: File, detected: GpuProfile
             // The pick is still LEARNED above from a mark the game wrote itself; Ask each time still clears a marked list
             // Smart Graphics (2026-12-03): low-memory graphics apply as if it were not there (SmartGraphics.lowMemAside: false)
             accountPick = null, graphicsAside = com.jrees.wowcompanion.SmartGraphics.lowMemLaunched == true,
-            lowMemory8 = com.jrees.wowcompanion.DeviceTier.lowMemCuts(), resample = resampleAsk)
+            lowMemory8 = com.jrees.wowcompanion.DeviceTier.lowMemCuts(), resample = resampleAsk,
+            // issue 566 (the user's pick 2026-12-09, "Option, default ON"): the unit tooltip under the reticle
+            reticleTooltip = com.jrees.wowcompanion.Settings.reticleTooltip)
         if (resampleAsk != null) {
             com.jrees.wowcompanion.Settings.resampleTaken(resampleAsk)
             Timber.i("Config.wtf: resample quality %s (the recommended settings)",

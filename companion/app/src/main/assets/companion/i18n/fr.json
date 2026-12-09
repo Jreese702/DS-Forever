@@ -170,6 +170,8 @@
 "Hold time": "Durée de maintien",
 "Cooldown numbers": "Chiffres de recharge",
 "Seconds left on cooling buttons, both bars": "Secondes restantes sur les boutons en recharge, sur les deux barres",
+"Tooltip at the reticle": "Infobulle au réticule",
+"Unit tooltip follows the camera stick": "L'infobulle suit le stick de la caméra",
 "casts when full": "se lance une fois plein",
 "Normal": "Normal",
 "Combat bars": "Barres de combat",

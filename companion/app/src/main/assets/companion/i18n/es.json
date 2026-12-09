@@ -170,6 +170,8 @@
 "Hold time": "Tiempo de mantener",
 "Cooldown numbers": "Números de reutilización",
 "Seconds left on cooling buttons, both bars": "Segundos restantes en los botones en reutilización, en ambas barras",
+"Tooltip at the reticle": "Descripción en la retícula",
+"Unit tooltip follows the camera stick": "La descripción sigue al stick de la cámara",
 "casts when full": "se lanza al llenarse",
 "Normal": "Normal",
 "Combat bars": "Barras de combate",

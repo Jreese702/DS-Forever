@@ -249,7 +249,8 @@ object GameConfigWtf {
      */
     fun ensure(root: File, product: WowProduct, row: Map<String, String>?, region: String? = null, lowMemory: Boolean = false,
                askAccount: Boolean = false, screen: String? = null, lowMemory8: Boolean = false, accountPick: String? = null,
-               graphicsAside: Boolean = false, resample: Resample? = null): List<String> {
+               graphicsAside: Boolean = false, resample: Resample? = null, reticleTooltip: Boolean = true): List<String> {
+        // [reticleTooltip]: Settings.reticleTooltip (issue 566) - GamePadCursorCentering 1 on, no line off ([withCentering])
         // [graphicsAside]: Forever Smart Graphics is in charge (the owner, 2026-12-01: "It takes over"; SmartGraphics): the low-memory
         // graphics ([LOW_MEMORY_GRAPHICS], [LOW_MEMORY_8GB]) step aside - neither written nor given back, their record and marker
         // left as they are for the first start without it (then exactly as before). Every other key as ever. Since 2026-12-03 (the user:
@@ -312,7 +313,7 @@ object GameConfigWtf {
             // feat/recommended-settings: a new file with FidelityFX asked: its own value (the default) kept for the Undo first
             val step0 = resample?.let { resampleStep(it, baseLines, onceValues(baseLines)[RESAMPLE_KEY], null, resampleSaved) }
             step0?.save?.let { sv -> if (!resampleFile.exists()) { configWtf.parentFile?.mkdirs(); WowSwitch.replace(resampleFile, savedText(sv).toByteArray()) } }
-            val newLines = step0?.lines ?: baseLines
+            val newLines = withCentering(step0?.lines ?: baseLines, reticleTooltip)
             WowSwitch.replace(configWtf, (newLines.joinToString("\n") + "\n").toByteArray())
             // issue 652: what we wrote, so a later different value is the player's (after Config.wtf: a stop between finds no record)
             runCatching { WowSwitch.replace(oursFile, savedText(oursRecord(onceValues(newLines), emptySet(), null, graphicsAside).also { r ->
@@ -400,7 +401,7 @@ object GameConfigWtf {
         // file and the record held before is saved first (a stop between the two finds the record, never our line without one)
         val step = resample?.let { resampleStep(it, updated, onceValues(kept)[RESAMPLE_KEY], oursRec, resampleSaved) }
         step?.save?.let { sv -> if (!resampleFile.exists()) WowSwitch.replace(resampleFile, savedText(sv).toByteArray()) }
-        val written = step?.lines ?: updated
+        val written = withCentering(step?.lines ?: updated, reticleTooltip)
         if (written != original) {
             WowSwitch.replace(configWtf, (written.joinToString("\n") + "\n").toByteArray())
         }
@@ -415,6 +416,23 @@ object GameConfigWtf {
     }
 
     private val SIZE = Regex("[1-9][0-9]{2,4}x[1-9][0-9]{2,4}")
+
+    /**
+     * TOOLTIP AT THE RETICLE (issue 566, Settings.reticleTooltip): the game's GamePadCursorCentering ("When using GamePad, center the
+     * cursor"). [on]: the first line in any spelling set to "1" (added when missing), any other dropped; off: every line goes (the
+     * game's default). GamePadCursorCenteredEmulation (mouse clicks at the centre) is never written. Pure
+     */
+    const val CENTERING_KEY = "GamePadCursorCentering"
+    internal fun withCentering(lines: List<String>, on: Boolean): List<String> {
+        var done = false
+        val out = lines.mapNotNull { l ->
+            val k = l.trim().takeIf { it.startsWith("SET ", ignoreCase = true) }?.drop(4)?.trim()?.split(" ", limit = 2)?.firstOrNull()
+            if (k == null || !k.equals(CENTERING_KEY, ignoreCase = true)) l
+            else if (done || !on) null
+            else { done = true; "SET $CENTERING_KEY \"1\"" }
+        }
+        return if (on && !done) out + "SET $CENTERING_KEY \"1\"" else out
+    }
 
     /**
      * RESAMPLE QUALITY FIDELITYFX (feat/recommended-settings; the user, 2026-12-06: "I have tried a different in game setting for resample
