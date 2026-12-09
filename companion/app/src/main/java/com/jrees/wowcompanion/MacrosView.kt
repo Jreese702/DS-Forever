@@ -977,8 +977,10 @@ class MacrosView(c: Context) : FrameLayout(c), BLeadsHome {
                 return
             }
             val name = look?.name?.takeIf { it.isNotEmpty() }?.let { (if (b.bang) "!" else "") + it }
-            chip(c, r, name ?: Tr.t("Pick"), look?.icon ?: 0, lit = lit, bad = bad, warn = warn && name != null, tr = false,
-                 small = b.slot?.let { Tr.t("Slot") + " $it" })
+            // Spells s21: the tooltip line with no spell is Auto (the game shows what the macro would cast), under the word "Shows"
+            val tip = b.cmd == "tip"
+            chip(c, r, name ?: Tr.t(if (tip) "Auto" else "Pick"), look?.icon ?: 0, lit = lit, bad = bad, warn = warn && name != null, tr = false,
+                 small = b.slot?.let { Tr.t("Slot") + " $it" } ?: (if (tip) "Shows" else null))
         }
 
         // ---- THE POP-OUTS: each slides out of its chip (UiKit.slideOut); a finger outside it closes it (B); A Choose / B Back under it
