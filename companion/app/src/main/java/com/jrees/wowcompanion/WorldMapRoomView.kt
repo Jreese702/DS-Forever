@@ -66,7 +66,7 @@ class WorldMapRoomView(context: Context) : View(context) {
     }.also { it.onReady = { if (isShown) invalidate() }; it.onFocus = { m -> IndoorSchedulerStep.atlasFocus = m } }
     val dungeons = DungeonAtlasPane(dungeonPlans,
         legend = { c, ps, cx, cy -> drawLegend(c, ps.map { Prompt(it.first, it.second) }, cx, cy) }, glyph = { glyph(it) })
-        .also { it.headBack = { c, w -> headBack(c, w) } }
+        .also { it.headBack = { c, w -> headBack(c, w) }; it.mapArt.onReady = { if (isShown) invalidate() } }
     private val dungeonsR = RectF()
     private val bmps = object : LruCache<String, Bitmap>(72 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
@@ -130,9 +130,13 @@ class WorldMapRoomView(context: Context) : View(context) {
         val shipped = runCatching { context.assets.open(DungeonAtlasStep.ASSET).use { DungeonAtlas.parse(it.readBytes().toString(Charsets.UTF_8)) } }
             .getOrDefault(emptyList())
         val atlas = DungeonAtlas.resolve(shipped, DungeonAtlasStep.read())
-        post { dungeons.atlas = atlas; if (isShown) invalidate() }
+        // 1616: the game's own dungeon maps: the recipe (numbers only) and what DungeonMapStep made on this device
+        val recipe = runCatching { context.assets.open(DungeonMaps.ASSET).use { DungeonMaps.parse(it.readBytes().toString(Charsets.UTF_8)) } }
+            .getOrDefault(DungeonMaps.NONE)
+        val made = runCatching { DungeonMapStep.read() }.getOrNull()
+        post { dungeons.atlas = atlas; dungeons.maps = recipe; dungeons.mapIndex = made; if (isShown) invalidate() }
     }
-    /** the runtime read has just been made (the art step "dungeons" is stamped): the table again */
+    /** the runtime read has just been made (the art step "dungeons" is stamped), or the game's dungeon maps (1616, "dungeonmap"): the table again */
     fun reloadAtlas() { io.execute { readAtlas() } }
 
     /** read the art set's manifest and indexes off the UI thread (60 small files) */
@@ -846,6 +850,8 @@ class WorldMapRoomView(context: Context) : View(context) {
         if (mid != playerMap) { playerMap = mid; mapDoc?.put("mapID", mid) }
         px = pos.optDouble("x", Double.NaN).toFloat(); py = pos.optDouble("y", Double.NaN).toFloat()
         facing = pos.optDouble("facing", facing.toDouble()).toFloat()
+        // 1616: the player's world place for the Dungeons page's game map (the game gives none inside a dungeon on this client)
+        if (pos.has("wx") && pos.has("wy") && pos.has("cont")) dungeons.onPos(pos.optInt("cont"), pos.optDouble("wx"), pos.optDouble("wy"))
         if (pos.has("grpN")) {                                                       // the group (b-group-map)
             group = GroupMembers.parse(pos.optJSONArray("grp")); groupAt = SystemClock.uptimeMillis()
             // (issue #30, 2026-11-11) a redraw just after the members would age out, so a group nobody re-sends leaves the map
@@ -1722,6 +1728,7 @@ class WorldMapRoomView(context: Context) : View(context) {
         claim.hidden()
         closePsMenu(); stepChoice.close()                    // pm1: the add-on told the Polestar menu is closed
         dungeonPlans.release()                               // feat/dungeon-atlas: the shown dungeon's plans (read again on the way back)
+        dungeons.mapArt.release()                            // 1616: and its game map's floor picture
         holdAsk.hidden(); removeCallbacks(holdTick); removeCallbacks(roundEnd)     // the let-go itself is the hand-over's (touchedOut)
         stopStick()
     }

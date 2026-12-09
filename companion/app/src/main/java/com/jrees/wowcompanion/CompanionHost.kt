@@ -296,6 +296,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         if (id == "worldmap") ui.post { if (::worldMapRoom.isInitialized) worldMapRoom.reloadArtIfMissing() }
         // the 1613 runtime split: the dungeons' names read from the player's game files: the Map room's atlas joins them now
         if (id == DungeonAtlasStep.ID) ui.post { if (::worldMapRoom.isInitialized) worldMapRoom.reloadAtlas() }
+        // 1616: the game's own dungeon maps were made: the Dungeons page draws them now
+        if (id == DungeonMapStep.ID) ui.post { if (::worldMapRoom.isInitialized) worldMapRoom.reloadAtlas() }
     }
     /** the art step's state in DiagLog (named: the review - an anonymous one was never let go, and held every host made again) */
     private val artStateLog: (ArtHarvest.State) -> Unit = { s ->

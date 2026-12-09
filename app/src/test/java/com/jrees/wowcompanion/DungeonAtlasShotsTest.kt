@@ -55,7 +55,7 @@ class DungeonAtlasShotsTest {
         dst.parentFile?.mkdirs(); src.copyTo(dst, overwrite = true)
     }
 
-    private fun art(runtime: Boolean = true): File {
+    private fun art(runtime: Boolean = true, gameMaps: Map<Int, List<String>>? = null, made: Set<Int>? = null): File {
         val root = File("build/tmp/datlas-art").absoluteFile
         System.getenv("DA_ART_ROOT")?.let { src ->
             for (d in listOf("ui", "fonts")) if (!File(root, d).isDirectory) File(src, d).takeIf { it.isDirectory }?.copyRecursively(File(root, d))
@@ -72,7 +72,38 @@ class DungeonAtlasShotsTest {
         }
         ArtHarvest::class.java.getDeclaredField("rootDir").apply { isAccessible = true }.set(null, root)
         runtimeFixture(root, runtime)
+        gameMapsFixture(root, gameMaps, made)
         return root
+    }
+
+    /**
+     * 1616: what DungeonMapStep would make, for the floors of [gameMaps] (uiMap -> its room names; null = the step has not run): each
+     * floor's base.webp is a PLAIN TEST PICTURE drawn here (a parchment sheet with a grid and the floor's number: no game art in the repo)
+     * unless DA_GAME_MAPS names a folder of <uiMap>.webp pictures stitched on this PC from its own game files (outside the repo), for
+     * the real-art shots. [made] = the floors the index lists (default all of them).
+     */
+    private fun gameMapsFixture(root: File, gameMaps: Map<Int, List<String>>?, made: Set<Int>?) {
+        val dir = File(root, DungeonMaps.DIR)
+        dir.deleteRecursively()
+        if (gameMaps == null) return
+        val real = System.getenv("DA_GAME_MAPS")?.let { File(it) }?.takeIf { it.isDirectory }
+        val listed = made ?: gameMaps.keys
+        for (ui in listed) {
+            val f = File(dir, "$ui/base.webp").apply { parentFile?.mkdirs() }
+            val pic = real?.let { File(it, "$ui.webp") }?.takeIf { it.isFile }
+            if (pic != null) { pic.copyTo(f, overwrite = true); continue }
+            val b = Bitmap.createBitmap(1002, 668, Bitmap.Config.ARGB_8888)
+            val c = Canvas(b)
+            c.drawColor(Color.rgb(196, 170, 120))
+            val line = Paint().apply { color = Color.rgb(150, 124, 84); strokeWidth = 2f }
+            for (x in 0..1002 step 100) c.drawLine(x.toFloat(), 0f, x.toFloat(), 668f, line)
+            for (y in 0..668 step 100) c.drawLine(0f, y.toFloat(), 1002f, y.toFloat(), line)
+            c.drawRect(8f, 8f, 994f, 660f, Paint().apply { style = Paint.Style.STROKE; strokeWidth = 10f; color = Color.rgb(96, 70, 40) })
+            c.drawText("TEST PICTURE  uiMap $ui", 40f, 80f, Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 46f; color = Color.rgb(70, 50, 28) })
+            f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            b.recycle()
+        }
+        File(root, DungeonMaps.INDEX).writeText(DungeonMaps.Index(listed, gameMaps.filterKeys { it in listed }).toJson().toString())
     }
 
     /** a made-up bake of Scarlet Monastery (map 189): one building, two storeys, in the pre-generation layout (models.json / places.json) */
@@ -111,8 +142,8 @@ class DungeonAtlasShotsTest {
         return b
     }
 
-    private fun room(runtime: Boolean = true): WorldMapRoomView {
-        art(runtime)
+    private fun room(runtime: Boolean = true, gameMaps: Map<Int, List<String>>? = null, made: Set<Int>? = null): WorldMapRoomView {
+        art(runtime, gameMaps, made)
         Settings.init(app)
         Settings.polestarGuide = PolestarGuide.OFF
         val act = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
@@ -120,7 +151,7 @@ class DungeonAtlasShotsTest {
         act.setContentView(v)
         v.loadArt()
         val until = System.currentTimeMillis() + 10_000L
-        while ((!field<Boolean>(v, "artReady") || v.dungeons.atlas.shipped == 0) && System.currentTimeMillis() < until) {
+        while ((!field<Boolean>(v, "artReady") || v.dungeons.atlas.shipped == 0 || v.dungeons.maps.maps.isEmpty()) && System.currentTimeMillis() < until) {
             ShadowLooper.idleMainLooper(); Thread.sleep(10)
         }
         v.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
@@ -292,5 +323,117 @@ class DungeonAtlasShotsTest {
         frames(v, 2)
         assertEquals(lordaeron.id, v.dungeons.shownId)
         save("10_forever_ruins_of_lordaeron.png", frames(v))
+    }
+    // ------------------------------------------------------------------ 1616: the game's own dungeon maps
+
+    /** every floor of [maps] made (no room names but [subs]) */
+    private fun floorsOf(vararg maps: Int, subs: Map<Int, List<String>> = emptyMap()): Map<Int, List<String>> {
+        val r = DungeonMaps.parse(listOf(File("../companion/app/src/main/assets/${DungeonMaps.ASSET}"), File("companion/app/src/main/assets/${DungeonMaps.ASSET}"))
+            .first { it.isFile }.readText())
+        return maps.flatMap { m -> r.floors(m).map { it.ui to (subs[it.ui] ?: emptyList()) } }.toMap()
+    }
+    /** the picture of the shown floor decoded (the loader's thread) */
+    private fun settleArt(v: WorldMapRoomView) {
+        val until = System.currentTimeMillis() + 5_000L
+        do { frames(v, 1); Thread.sleep(10) } while ((v.dungeons.mapArt.loading || v.dungeons.mapArt.bmp == null && !v.dungeons.mapArt.missing) && System.currentTimeMillis() < until)
+        frames(v, 2)
+    }
+
+    @Test fun theGameMapsDraw() {
+        val smLib = DungeonAtlas.resolve(DungeonAtlas.parse(app.assets.open(DungeonAtlasStep.ASSET).use { it.readBytes().toString(Charsets.UTF_8) }),
+            DungeonAtlasStep.read(art())).byMap(189)!!.floors.first { it.id == "lib" }.sub.first()
+        val v = room(gameMaps = floorsOf(36, 43, 189, 289, 230, 429, 229, 33, subs = mapOf(303 to listOf(smLib))))
+        assertEquals(26, v.dungeons.maps.maps.size)
+        // the Deadmines: the game's own map, its two floors as tabs, the bosses on theirs
+        v.onDungeon(dungeon(1, 36, "Mast Room", "enter", dn = "The Deadmines"))
+        settleArt(v)
+        val dm = v.dungeons.shown()!!
+        assertEquals(DungeonMaps.Show.ART, v.dungeons.showOf(dm))
+        assertEquals(0, v.dungeons.gfloor)
+        save("20_deadmines_game_map_floor1.png", frames(v))
+        press(v, "PADRSHOULDER"); settleArt(v)
+        assertEquals("RB: the game's next floor", 1, v.dungeons.gfloor)
+        // the player's place, when the game gives one (it gives none inside on this client): VanCleef's spot
+        val vc = dm.bosses.first { it.name == "Edwin VanCleef" }.pin!!
+        v.dungeons.onPos(36, vc.x - 25.0, vc.y + 30.0)
+        save("21_deadmines_game_map_floor2_player.png", frames(v))
+        v.onDungeon(dungeon(1, 36, "Mast Room", "kill", listOf(639 to "Edwin VanCleef"), "The Deadmines"))
+        assertEquals("the last kill's floor", 1, v.dungeons.gfloor)
+        press(v, "PADRSHOULDER")
+        assertEquals("RB wraps", 0, v.dungeons.gfloor)
+        press(v, "PAD2"); press(v, "PAD2")
+        assertFalse(v.dungeons.on)
+
+        // Scarlet Monastery: the Library's subzone puts the page on the Library's game floor, its wing with it
+        v.onDungeon(dungeon(1, 189, smLib, "enter", dn = "Scarlet Monastery"))
+        settleArt(v)
+        assertEquals(1, v.dungeons.gfloor)
+        assertEquals("lib", v.dungeons.floor)
+        save("22_scarlet_library_game_map.png", frames(v))
+        press(v, "PADRSHOULDER"); settleArt(v)
+        assertEquals("arm", v.dungeons.floor)
+        save("23_scarlet_armory_game_map.png", frames(v))
+
+        // Scholomance: its stacked floors, each boss on its own (the rooms' boxes)
+        v.onDungeon(dungeon(1, 289, "", "enter", dn = "Scholomance"))
+        press(v, "PADRSHOULDER"); press(v, "PADRSHOULDER"); settleArt(v)
+        assertEquals(2, v.dungeons.gfloor)
+        save("24_scholomance_floor3_game_map.png", frames(v))
+        press(v, "PADRSHOULDER"); settleArt(v)
+        save("25_scholomance_floor4_game_map.png", frames(v))
+
+        // Blackrock Depths, Dire Maul (six floors), Wailing Caverns, Shadowfang Keep, Lower Blackrock Spire
+        v.onDungeon(dungeon(1, 230, "", "enter", dn = "Blackrock Depths")); settleArt(v)
+        save("26_brd_floor1_game_map.png", frames(v))
+        press(v, "PADRSHOULDER"); settleArt(v)
+        save("27_brd_floor2_game_map.png", frames(v))
+        v.onDungeon(dungeon(1, 429, "", "enter", dn = "Dire Maul")); settleArt(v)
+        assertEquals(6, v.dungeons.gameFloors(v.dungeons.shown()!!).size)
+        save("28_dire_maul_floor1_game_map.png", frames(v))
+        press(v, "PADLSHOULDER"); settleArt(v)
+        assertEquals("LB wraps to the last", 5, v.dungeons.gfloor)
+        save("29_dire_maul_floor6_game_map.png", frames(v))
+        v.onDungeon(dungeon(1, 43, "", "enter", dn = "Wailing Caverns")); settleArt(v)
+        save("30_wailing_caverns_game_map.png", frames(v))
+        v.onDungeon(dungeon(1, 33, "", "enter", dn = "Shadowfang Keep"))
+        repeat(5) { press(v, "PADRSHOULDER") }; settleArt(v)
+        save("31_shadowfang_floor6_game_map.png", frames(v))
+        v.onDungeon(dungeon(1, 229, "", "enter", dn = "Blackrock Spire")); settleArt(v)
+        save("32_lbrs_floor1_game_map.png", frames(v))
+        // our hand placements (the user's pick): each Lower Spire boss on its one floor, the Upper Spire's on none
+        for (n in 2..6) { press(v, "PADRSHOULDER"); settleArt(v); save("32_lbrs_floor${n}_game_map.png", frames(v)) }
+        assertEquals(5, v.dungeons.gfloor)
+        // a dungeon the game has no map art for: unchanged, nothing said
+        v.onDungeon(dungeon(1, 2784, "", "enter", dn = "Demon Fall Canyon"))
+        frames(v, 2)
+        assertEquals(DungeonMaps.Show.NONE, v.dungeons.showOf(v.dungeons.shown()!!))
+        save("33_forever_dungeon_no_game_art.png", frames(v))
+    }
+
+    /** before the step has made them: today's drawing, and a plain line saying the game's map comes while WoW is closed */
+    @Test fun whileTheGameMapsBuild() {
+        val v = room(gameMaps = null)
+        v.onDungeon(dungeon(1, 36, "Mast Room", "enter", dn = "The Deadmines"))
+        frames(v, 2)
+        assertEquals(DungeonMaps.Show.BUILDING, v.dungeons.showOf(v.dungeons.shown()!!))
+        save("34_deadmines_building_while_closed.png", frames(v))
+        try {
+            ArtHarvest.currentStep = DungeonMapStep.ID
+            save("35_deadmines_building_now.png", frames(v))
+            ArtHarvest.currentStep = null
+            ArtHarvest.lastFailure = "could not build ${DungeonMapStep.ID}: no dungeon map floor could be read" to System.currentTimeMillis()
+            save("36_deadmines_building_failed.png", frames(v))
+        } finally { ArtHarvest.currentStep = null; ArtHarvest.lastFailure = null }
+    }
+
+    /** a floor whose picture did not read: today's drawing for it, said so; the other floor draws the game's map */
+    @Test fun aFloorThatDidNotRead() {
+        val v = room(gameMaps = floorsOf(36), made = setOf(291))
+        v.onDungeon(dungeon(1, 36, "Mast Room", "enter", dn = "The Deadmines"))
+        settleArt(v)
+        assertEquals(DungeonMaps.Show.ART, v.dungeons.showOf(v.dungeons.shown()!!))
+        press(v, "PADRSHOULDER"); frames(v, 2)
+        assertEquals(1, v.dungeons.gfloor)
+        save("37_deadmines_floor2_not_read.png", frames(v))
     }
 }
