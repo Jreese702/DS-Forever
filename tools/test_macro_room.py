@@ -339,7 +339,7 @@ comp = lupa.LuaRuntime().eval('function(s, n) local f, e = loadstring(s, n); ret
 for k in ("spells", "book", "padmap"):
     e = comp(SRC[k], k)
     check(e is None, "a. Lua 5.1 compiles %s" % os.path.basename(F[k]), e or '')
-check('local SV = "s21"' in SRC["spells"] and 'local BV = "b107"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172,
+check('local SV = "s22"' in SRC["spells"] and 'local BV = "b107"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172,
       "a. the versions: Spells s14, Book b65, PadMap m166")
 check('s14 THE MACRO BUILDER v2 (the user, 2026-11-16: the Macros room\'s recipes "make no sense"' in SRC["spells"],
       "a. Spells s14's header note quotes the user")
@@ -1550,6 +1550,31 @@ L.execute('MLOG = {}')
 sel(L)
 check(mlog(L) == ['edit 1 nil #showtooltip Lightning Shield\n/cast Lightning Bolt'], "t2. its spell picked: written FIRST, the old line gone", mlog(L))
 check(clean(L) == {}, "t2. clean (moved to the top)", clean(L))
+
+# ================================================================ t3. (Spells s22) THE TOOLTIP LINE HAS NO MOVE (the game reads it on line 1 only): on
+# it Y opens More (the document's `ym`), and another line's Move stops at line 2 (nothing goes above it)
+check('s22 THE TOOLTIP LINE STAYS FIRST' in SRC["spells"], "t3. Spells s22's note")
+L = opened([("Alpha", "#showtooltip Healing Wave\n/wave\n/dance")], CHAR)
+press(L, "PAD1"); press(L, "PADDDOWN")
+d = mdoc(L)
+check(d.get('ef') == 'l1' and d.get('ym') is True, "t3. the glow on the tooltip line: Y is More there, not Move", (d.get('ef'), d.get('ym')))
+press(L, "PAD4")
+d = mdoc(L)
+check(d.get('mode') != 'move' and not d.get('mv') and popd(L).get('k') == 'more', "t3. Y on the tooltip line: More opens, no Move",
+      (d.get('mode'), d.get('mv'), popd(L).get('k')))
+press(L, "PAD2")
+press(L, "PADDDOWN")
+d = mdoc(L)
+check(d.get('ef') == 'l2' and not d.get('ym'), "t3. the next line: Y is its Move again", (d.get('ef'), d.get('ym')))
+press(L, "PAD4"); press(L, "PADDUP")
+d = mdoc(L)
+check(d.get('mode') == 'move' and d.get('mv') == {'from': 2, 'at': 2}, "t3. Up from line 2: stops under the tooltip line", d.get('mv'))
+tap(L, 1)
+check(mdoc(L).get('mv') == {'from': 2, 'at': 2}, "t3. a finger on line 1: not a place to drop", mdoc(L).get('mv'))
+L.execute('MLOG = {}')
+press(L, "PAD2")
+check(mlog(L) == [] and L.eval('mbody("Alpha")') == '#showtooltip Healing Wave\n/wave\n/dance', "t3. nothing written")
+check(clean(L) == {}, "t3. clean", clean(L))
 
 # ================================================================ u. (s14) commands registered on this client only, and by class
 def cmd_list(L):
