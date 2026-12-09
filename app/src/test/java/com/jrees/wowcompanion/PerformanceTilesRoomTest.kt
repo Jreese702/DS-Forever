@@ -161,7 +161,7 @@ class PerformanceTilesRoomTest {
     /** the stream's side of the band (StreamTop's in the app): what it was told, and a test's rows on demand */
     private class FakeLink(var q: com.jrees.wowcompanion.stream.StreamQuality = com.jrees.wowcompanion.stream.StreamQuality(),
                            val can120: Boolean = false) : StreamSettingsLink {
-        var opens = 0; var closes = 0; var tests = 0; var test: StreamTest? = null; var restarts = false
+        var opens = 0; var closes = 0; var tests = 0; var pairs = 0; var test: StreamTest? = null; var restarts = false
         val changes = ArrayList<com.jrees.wowcompanion.stream.StreamQuality>()
         override fun quality() = q
         override fun can120(q: com.jrees.wowcompanion.stream.StreamQuality) = can120
@@ -171,6 +171,7 @@ class PerformanceTilesRoomTest {
         override fun test() { tests++ }
         override fun tested() = test
         override fun restartsOnClose() = restarts
+        override fun pairAnother() { pairs++ }
     }
 
     /**
@@ -190,7 +191,7 @@ class PerformanceTilesRoomTest {
             r.pad.onLeave = { left = true }
             r.perf.requestLayout(); lay(r)
             assertEquals(listOf(PerformanceTileModel.LIMIT, PerformanceTileModel.FG, PerformanceTileModel.MEM, PerformanceTileModel.INDOOR,
-                PerformanceTileModel.STREAM), r.perf.tileIds())
+                PerformanceTileModel.STREAM, PerformanceTileModel.SLEEP), r.perf.tileIds())
             val t = tiles(r)
             val st = t.getValue(PerformanceTileModel.STREAM)
             assertEquals(16f, st.left, 0.5f)
@@ -235,6 +236,8 @@ class PerformanceTilesRoomTest {
             assertTrue(r.perf.bandBox()!!.height() > h0)
             assertTrue("Test waits while it runs", PerformanceTileModel.lines(PerformanceTileModel.STREAM, r.perf.state()).last().off == setOf(1))
             tapLine(PerformanceTileModel.L_TOOLS, 0); assertEquals(com.jrees.wowcompanion.stream.StreamQuality(), link.q)
+            assertEquals("Pair another PC is the tools' third press", "Pair another PC",
+                PerformanceTileModel.lines(PerformanceTileModel.STREAM, r.perf.state()).last().words[2])
             // B: the band closes (the stream told), the cursor back on the tile; then the tab row, then Home
             press(r, "PAD2")
             assertNull(r.perf.openTile)
@@ -255,6 +258,13 @@ class PerformanceTilesRoomTest {
             press(r, "PADLSHOULDER")
             assertNull(r.perf.openTile); assertEquals(2, link.closes)
             // the stream gone (back to Local): an open band closes with it
+            r.openStreamSettings(); lay(r)
+            assertEquals(PerformanceTileModel.STREAM, r.perf.openTile)
+            // issue 688: Pair another PC closes the band (the controller back to the top screen's code entry) and tells the stream
+            tapLine(PerformanceTileModel.L_TOOLS, 2)
+            assertEquals(1, link.pairs)
+            assertNull("the band closes for the top screen's code entry", r.perf.openTile)
+            assertEquals(3, link.closes)
             r.openStreamSettings(); lay(r)
             assertEquals(PerformanceTileModel.STREAM, r.perf.openTile)
             SetupBridge.streamSettings = null

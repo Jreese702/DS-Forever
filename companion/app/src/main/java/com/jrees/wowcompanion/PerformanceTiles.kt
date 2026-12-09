@@ -171,6 +171,8 @@ object PerformanceTileModel {
     const val L_BUILD = "build"; const val L_DEFERRED = "deferred"; const val L_NOW = "buildnow"
     const val L_CODEC = "codec"; const val L_RES = "res"; const val L_FPS = "fps"; const val L_RATE = "rate"; const val L_SOUND = "sound"
     const val L_TOOLS = "tools"
+    /** the stream band's third tool (issue 688): the top screen's code entry for another PC */
+    const val PAIR_ANOTHER = "Pair another PC"
     const val L_SG_MODE = "sgmode"; const val L_SG_OW = "sgow"; const val L_SG_CITY = "sgcity"
     const val L_SG_DEFAULT = "sgdefault"
     const val L_SLEEP = "sleep"; const val L_SLEEP_REST = "sleeprest"; const val L_SLEEP_ELSE = "sleepelse"
@@ -281,8 +283,9 @@ object PerformanceTileModel {
                 off = setOfNotNull(0.takeIf { q.bitrateKbps <= StreamQuality.BITRATES_KBPS.first() },
                     1.takeIf { q.bitrateKbps >= StreamQuality.BITRATES_KBPS.last() })),
             Line(L_SOUND, "Sound", null, listOf("Thor", "PC"), if (q.audioOnThor) 0 else 1, Kind.CHOICE),
-            // presses, not states (quiet plates); Test connection waits while a test runs
-            Line(L_TOOLS, null, null, listOf("Defaults", "Test connection"), -1, Kind.STEPPER,
+            // presses, not states (quiet plates); Test connection waits while a test runs. Pair another PC (issue 688: "it cannot find
+            // my PC and gives no option to put in a code") opens the top screen's code entry whatever the remembered PC does
+            Line(L_TOOLS, null, null, listOf("Defaults", "Test connection", PAIR_ANOTHER), -1, Kind.STEPPER,
                 off = if (st.test?.running == true) setOf(1) else emptySet()),
         ) } ?: emptyList()
         SG -> s.sg?.let { sgLines(it) } ?: emptyList()
@@ -958,7 +961,7 @@ class PerformanceTiles(context: Context, private val host: SettingsView) : View(
             M.L_RATE -> StreamQuality.BITRATES_KBPS.let { b -> val i = b.indexOf(q.bitrateKbps).coerceAtLeast(0)
                 q.copy(bitrateKbps = b[(i + if (k == 0) -1 else 1).coerceIn(0, b.size - 1)]) }
             M.L_SOUND -> q.copy(audioOnThor = k == 0)
-            else -> if (k == 0) StreamQuality() else { link.test(); null }
+            else -> when (k) { 0 -> StreamQuality(); 1 -> { link.test(); null }; else -> { closeSelection(); link.pairAnother(); null } }
         } ?: return
         if (n != q) link.change(n)
     }
