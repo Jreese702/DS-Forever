@@ -92,7 +92,7 @@ class ForeverDungeonArtShotsTest {
             val p = plan(name) ?: continue
             assertTrue("$name: walkable ground read", p.kind.count { ForeverDungeonPlan.Kind.walkable(it) } > 1000)
             val t0 = System.nanoTime()
-            val b = ForeverDungeonArt.render(p, title, emptyList(), UiKit.title, UiKit.body, seed = map.toLong())
+            val b = ForeverDungeonArt.render(p, title, emptyList(), UiKit.body, UiKit.body, seed = map.toLong())
             println("FDA art $name: ${(System.nanoTime() - t0) / 1_000_000} ms")
             save("${name}_map_1002x668.png", b)
             ForeverDungeonArt.save(map, b)
@@ -100,7 +100,7 @@ class ForeverDungeonArtShotsTest {
             if (name == "lordaeron") {
                 val l = p.labels
                 val made = l.take(2).mapIndexed { i, lb -> ForeverDungeonArt.Mark(if (i == 0) "Rath'mael" else "The Baron", lb.wx - 18, lb.wy + 10) }
-                save("${name}_style_preview_MADE_UP_skull_spots.png", ForeverDungeonArt.render(p, title, made, UiKit.title, UiKit.body, seed = map.toLong()))
+                save("${name}_style_preview_MADE_UP_skull_spots.png", ForeverDungeonArt.render(p, title, made, UiKit.body, UiKit.body, seed = map.toLong()))
             }
         }
         // the Dungeons page with Ruins of Lordaeron shown
