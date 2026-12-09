@@ -1,5 +1,16 @@
 {
 "plain": {
+"Journal": "Journal",
+"For your level": "Pour votre niveau",
+"All dungeons": "Tous les donjons",
+"See drops": "Voir le butin",
+"Show on map": "Voir sur la carte",
+"No map spot": "Aucun point sur la carte",
+"Waiting for DungeonJournal": "En attente de DungeonJournal",
+"No drops listed": "Aucun butin listé",
+"No quests listed": "Aucune quête listée",
+"Drops": "Butin",
+"Not yet": "Pas encore",
 "Starts a quest": "Commence une quête",
 "Starts a quest (in your log)": "Commence une quête (dans votre journal)",
 "Starts a quest (already done)": "Commence une quête (déjà accomplie)",
@@ -2674,6 +2685,9 @@
 "Repeatable": "Répétable"
 },
 "templates": {
+"Levels %s-%s": "Niveaux %s-%s",
+"%s bosses": "%s boss",
+"%s drops": "%s objets",
 "Starts a quest: %s (in your log)": "Commence une quête : %s (dans votre journal)",
 "Starts a quest: %s (already done)": "Commence une quête : %s (déjà accomplie)",
 "Starts a quest: %s": "Commence une quête : %s",

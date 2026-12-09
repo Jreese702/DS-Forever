@@ -29,6 +29,7 @@ object DocMemory {
         "dungeon", "qdbdq",                                           // feat/dungeon-atlas: where the player is + the run's kills; QuestieDB's dungeon quests
         "legacy", "legacysel",                                        // feat/legacy-room (the 1610 merge): the Legacy page's state, as "talents" / "talentsel"
         "qie", "qiedone", "qiechain",                                 // feat/questie-tab: the Questie tab's header and its pages (one key per page)
+        "djt", "djtd",                                                // feat/dj-pad part two: the Journal tab's header and its dungeons (one key each)
     )
 
     /** answers, presses, events and current-only words: never kept (a replayed one does nothing, or acts only while current) */
@@ -59,6 +60,7 @@ object DocMemory {
     fun key(type: String, msg: JSONObject): String = when (type) {
         "profrec" -> "profrec#" + (msg.optJSONObject("p")?.optInt("id", 0) ?: 0)
         "qiedone", "qiechain" -> type + "#" + msg.optInt("p", 0)       // feat/questie-tab: each page of the set
+        "djtd" -> type + "#" + msg.optInt("k", 0)                      // feat/dj-pad part two: each dungeon of the set
         else -> type
     }
 

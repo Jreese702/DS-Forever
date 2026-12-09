@@ -1,5 +1,16 @@
 {
 "plain": {
+"Journal": "Diario",
+"For your level": "Para tu nivel",
+"All dungeons": "Todas las mazmorras",
+"See drops": "Ver botín",
+"Show on map": "Ver en el mapa",
+"No map spot": "Sin punto en el mapa",
+"Waiting for DungeonJournal": "Esperando a DungeonJournal",
+"No drops listed": "Sin botín en la lista",
+"No quests listed": "Sin misiones en la lista",
+"Drops": "Botín",
+"Not yet": "Aún no",
 "Starts a quest": "Inicia una misión",
 "Starts a quest (in your log)": "Inicia una misión (en tu registro)",
 "Starts a quest (already done)": "Inicia una misión (ya completada)",
@@ -2697,6 +2708,9 @@
 "Repeatable": "Repetible"
 },
 "templates": {
+"Levels %s-%s": "Niveles %s-%s",
+"%s bosses": "%s jefes",
+"%s drops": "%s objetos",
 "Starts a quest: %s (in your log)": "Inicia una misión: %s (en tu registro)",
 "Starts a quest: %s (already done)": "Inicia una misión: %s (ya completada)",
 "Starts a quest: %s": "Inicia una misión: %s",

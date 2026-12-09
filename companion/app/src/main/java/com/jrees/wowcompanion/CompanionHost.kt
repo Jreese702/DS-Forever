@@ -927,6 +927,17 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // pg1: the Polestar tab's X / Y (the one pnav Skip / Previous tap), its fight state, and Home's / the Map room's "Choose your
         // path" row (D4): the Quests room straight on the choice
         questsView.onPolestarSkip = { prev -> polestarSkipTap(prev) }
+        // feat/dj-pad part two (the user, 2026-12-08: "I want to add the dungeon journal page as a tab to the quest room"): A on a
+        // journal quest pins its start spot (our custom pin, focused) and opens the Map room; a dungeon opened asks for its items' tooltips
+        questsView.onJournalMap = { sp ->
+            val cont = sp.cont
+            if (cont != null && !sp.wx.isNaN() && !sp.wy.isNaN()) {
+                CustomPin.set(CustomPin.Pin(cont, sp.wx, sp.wy, sp.map, sp.x, sp.y, sp.words ?: "", System.currentTimeMillis()))
+                Log.i("WCMAP", "journal: quest start pinned on map ${sp.map}")
+                show(Room.MAP)
+            }
+        }
+        questsView.onJournalTips = { k -> journalTipsTap(k) }
         questsView.fight = { homeView.inFight() }
         mapView.onPolestarChoose = { questsView.openPolestar(path = true); show(Room.QUESTS) }
         worldMapRoom.onPolestarChoose = { questsView.openPolestar(path = true); show(Room.QUESTS) }
@@ -5345,6 +5356,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "qdbavail" -> { mapView.onQdbAvail(msg); questsView.onQuestieDoc(msg) }   // Map: QuestieDB's available quests, Home's "!" layer (Quests' add-on); the Questie tab's Available here
             // feat/questie-tab: the Quests room's Questie tab (Quests q83: zone progress, the completed quests' and the chains' pages)
             "qie", "qiedone", "qiechain" -> questsView.onQuestieDoc(msg)
+            "djt", "djtd" -> questsView.onJournalDoc(msg)      // feat/dj-pad part two: the Quests room's Journal tab (Quests.lua q84)
             "qdbareas" -> mapView.onQdbAreas(msg)            // Map: QuestieDB's objective spawns, Home's quest areas (Quests' add-on)
             "padkeytest" -> TapBridge.onKeyTest(msg, current)  // Quests: L1's handshake + sweep trace (TapPad pad10c)
             // the Map room's painted world map: what this character has explored (Map.lua mapexpl)
@@ -8427,6 +8439,15 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
 
     /** pk1: one Skip ([prev] false) or Previous on Map.lua's "pnav" row (38 then 10 / 11; the one tap worker keeps it apart from
      *  PolestarNav's batches). False = not sent (an older add-on, the game not live) */
+    /** the Journal tab's dungeon [k]: its item tooltips asked for on the pause row (Radial pr6: the bank, then the column) */
+    private fun journalTipsTap(k: Int): Boolean {
+        val pad = questsPad ?: return false
+        val (bank, col) = DjTab.tipCols(k) ?: return false
+        return TapBridge.tapsSpaced(this, pad, listOf(HomePauseModel.ROW to bank, HomePauseModel.ROW to col), 120L) { why ->
+            Log.i("WCMAP", "journal tooltips: tap failed: $why")
+        }
+    }
+
     private fun polestarSkipTap(prev: Boolean): Boolean {
         val pad = questsPad ?: return false
         if (pad.optJSONObject("rows")?.has(PolestarNav.ROW) != true) return false

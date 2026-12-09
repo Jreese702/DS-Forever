@@ -96,7 +96,7 @@ def stick(L, name, y):
 
 # ---------------------------------------------------------------- (0) the tags
 rad = SRC["radial"]
-check('local RV = "r34"' in rad and 'local PRV = "pr5"' in rad, "Radial says r34, the pause row pr5")
+check('local RV = "r35"' in rad and 'local PRV = "pr6"' in rad, "Radial says r35, the pause row pr6 (r34 / pr5 below)")
 check('[12] = "djopen", [13] = "djclose", [14] = "djlb", [15] = "djlt"' in rad, "the pause row names columns 12-15")
 code = "\n".join(l.split("--", 1)[0] for l in rad[rad.index("local function djPad()"):].splitlines())
 for bad in ("SetBinding", "SetOverrideBinding", "SetCVar", "CreateMacro", "EditMacro", "SetPropagateKeyboardInput", "EnableGamePadButton"):
