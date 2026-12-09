@@ -69,8 +69,9 @@ object MapHarvestSteps {
 
     /** tiles at (col * [tile], row * [tile]) on one canvas, cropped to [w] x [h]; null when not one tile could be read. Memory relief 2
      *  (the user's picks, 2026-11-14: "lets go of the game files within one file ... and frees its buffers"): [check] before each tile's
-     *  read (Job.checkpoint: it may stop the run); a stop frees the picture made so far at once (its pixels are native) */
-    private fun stitch(game: GameFiles, tiles: List<MapHarvest.Tile>, tile: Int, w: Int, h: Int, check: () -> Unit = {}): Bitmap? {
+     *  read (Job.checkpoint: it may stop the run); a stop frees the picture made so far at once (its pixels are native). 1616: the
+     *  dungeon maps' step ([DungeonMapStep]) stitches its floors with it too */
+    internal fun stitch(game: GameFiles, tiles: List<MapHarvest.Tile>, tile: Int, w: Int, h: Int, check: () -> Unit = {}): Bitmap? {
         val cols = (w + tile - 1) / tile; val rows = (h + tile - 1) / tile
         val canvas = Bitmap.createBitmap(maxOf(1, cols * tile), maxOf(1, rows * tile), Bitmap.Config.ARGB_8888)
         val cv = Canvas(canvas)
@@ -589,5 +590,5 @@ object MapHarvestSteps {
         }
     }
 
-    val STEPS: List<ArtHarvest.Step> = listOf(WORLD_MAP, POI_ICONS, NPC_ICONS, MINIMAP, TRANSPORTS, TRAVEL_ICONS, WMO_MINIMAP, DangerStore.AREAS_STEP, DungeonAtlasStep, Terrain.STEP, Roads.STEP, Seamless.STEP, SafePath.ZONES_STEP, ClimbStep)
+    val STEPS: List<ArtHarvest.Step> = listOf(WORLD_MAP, DungeonMapStep, POI_ICONS, NPC_ICONS, MINIMAP, TRANSPORTS, TRAVEL_ICONS, WMO_MINIMAP, DangerStore.AREAS_STEP, DungeonAtlasStep, Terrain.STEP, Roads.STEP, Seamless.STEP, SafePath.ZONES_STEP, ClimbStep)
 }

@@ -16,6 +16,11 @@ import kotlin.math.min
  *
  * Drawn over the whole room by [WorldMapRoomView] while [on]; its keys ([key]) and touches ([touch]) are its own. B steps back: the
  * page to the list, the list to the map.
+ *
+ * 1616 (the user: "Can't we just use the in game map files???", then "Yes, build it"): a dungeon the game has map art for draws the
+ * game's own floor pictures once [DungeonMapStep] has made them ([DungeonMaps]): the floor tabs are the game's floors (LB / RB), the
+ * bosses' pins and the player placed with each floor's world box. Until they are made (or for a floor that did not read) the page
+ * draws as before and says plainly that the game's map comes while WoW is closed; the dungeons the game has no art for are unchanged.
  */
 class DungeonAtlasPane(
     private val plans: DungeonPlans,
@@ -36,6 +41,50 @@ class DungeonAtlasPane(
     var floor: String? = null; private set
     var storey = 0; private set
 
+    // ---------------------------------------------------------------- 1616: the game's own dungeon maps
+    /** the recipe (assets/harvest/dungeonmap.json) and what [DungeonMapStep] made on this device (null: nothing yet) */
+    var maps: DungeonMaps.Recipe = DungeonMaps.NONE
+    var mapIndex: DungeonMaps.Index? = null
+    /** the shown game floor's picture */
+    val mapArt = DungeonMapArt()
+    /** the game floor shown (an index of the shown dungeon's [gameFloors]) */
+    var gfloor = 0; private set
+    /** the player's last world spot (its map, x, y) and when ([onPos]): the game gives none inside a dungeon on this client, so it is
+     *  drawn only when one comes */
+    private var me: DoubleArray? = null
+    private var meAt = 0L
+
+    fun onPos(map: Int, x: Double, y: Double) { me = doubleArrayOf(map.toDouble(), x, y); meAt = android.os.SystemClock.uptimeMillis() }
+    /** [d]'s floors with game art (the recipe's; empty = none) */
+    fun gameFloors(d: DungeonAtlas.Dungeon): List<DungeonMaps.Floor> = maps.floors(d.map)
+    /** what [d]'s page draws (DungeonMaps.show) */
+    fun showOf(d: DungeonAtlas.Dungeon): DungeonMaps.Show = DungeonMaps.show(maps, mapIndex, d.map)
+    private fun artOn(d: DungeonAtlas.Dungeon) = showOf(d) == DungeonMaps.Show.ART
+    private fun wingsFn(d: DungeonAtlas.Dungeon): (DungeonMaps.Floor) -> List<String> = { f -> DungeonMaps.wingsOf(f, d) }
+    /** the game floors a pin of [wing] is drawn on ([DungeonMaps.pinFloors]; the wing counts only where the dungeon has several) */
+    fun pinFloorsOf(d: DungeonAtlas.Dungeon, p: DungeonAtlas.Pin, wing: String?): List<Int> =
+        DungeonMaps.pinFloors(gameFloors(d), p.x, p.y, p.z, wing?.takeIf { d.floors.size > 1 }, wingsFn(d))
+    /** a game floor's tab: the wing it is (where the dungeon has several and the floor's rooms name one), else "Floor N" */
+    fun floorLabel(d: DungeonAtlas.Dungeon, i: Int): String {
+        val gf = gameFloors(d)
+        val w = gf.getOrNull(i)?.let { DungeonMaps.wingsOf(it, d).firstOrNull() }?.takeIf { d.floors.size > 1 }?.let { d.floor(it) }
+            ?: return Tr.t(FLOOR) + " ${i + 1}"
+        val same = gf.indices.filter { j -> DungeonMaps.wingsOf(gf[j], d).firstOrNull() == w.id }
+        return d.floorName(w) + if (same.size > 1) " ${same.indexOf(i) + 1}" else ""
+    }
+    /** the wing ([floor]) follows the game floor shown, when its rooms name one */
+    private fun wingFromGame(d: DungeonAtlas.Dungeon) {
+        gameFloors(d).getOrNull(gfloor)?.let { DungeonMaps.wingsOf(it, d).firstOrNull() }?.let { floor = it }
+    }
+    /** the game floor follows the player: the subzone's floor, else the wing's ([DungeonMaps.floorFor]) */
+    private fun gameFloorFromRun(d: DungeonAtlas.Dungeon, sub: String?) {
+        val gf = gameFloors(d)
+        if (gf.isEmpty()) return
+        gfloor = DungeonMaps.floorFor(gf, mapIndex?.subs.orEmpty(), sub, floor?.takeIf { d.floors.size > 1 }, gfloor, wingsFn(d))
+    }
+    /** the baked plans are read only where the game's picture is not drawn */
+    private fun wantPlans(d: DungeonAtlas.Dungeon) { if (!artOn(d)) plans.want(d.map) }
+
     fun listed(): List<DungeonAtlas.Dungeon> = atlas.listed()
     /** the page's dungeon (the list's row; one not listed, an unconfirmed Forever dungeon the player is in, is shown too) */
     var shownId: String? = null; private set
@@ -43,19 +92,21 @@ class DungeonAtlasPane(
 
     fun open(auto: Boolean = false) {
         on = true; this.auto = auto
-        if (nav.view == DungeonAtlas.View.PAGE) shown()?.let { plans.want(it.map) }
+        if (nav.view == DungeonAtlas.View.PAGE) shown()?.let { wantPlans(it) }
     }
-    fun close() { on = false; auto = false; plans.release() }
+    fun close() { on = false; auto = false; plans.release(); mapArt.release() }
 
     /** onto [d]'s page (the room opening on the player's dungeon, or A on the list) */
     fun openOn(d: DungeonAtlas.Dungeon, auto: Boolean) {
         val i = listed().indexOfFirst { it.id == d.id }
         nav.openOn(max(0, i))
-        if (shownId != d.id) { storey = 0; floor = null }
+        if (shownId != d.id) { storey = 0; floor = null; gfloor = 0; mapArt.release() }
         shownId = d.id
-        floor = if (DungeonAtlas.here(atlas, run)?.id == d.id) DungeonAtlas.floorFor(d, run.sub, floor) else (floor ?: d.floors[0].id)
+        val inside = DungeonAtlas.here(atlas, run)?.id == d.id
+        floor = if (inside) DungeonAtlas.floorFor(d, run.sub, floor) else (floor ?: d.floors[0].id)
+        if (inside) gameFloorFromRun(d, run.sub)
         open(auto)
-        plans.want(d.map)
+        wantPlans(d)
     }
 
     /**
@@ -70,7 +121,15 @@ class DungeonAtlasPane(
         val here = DungeonAtlas.here(atlas, r)
         if (here != null && here.id == shownId) {
             floor = DungeonAtlas.floorFor(here, r.sub, floor)
-            if (r.ev == "kill") DungeonAtlas.lastKillFloor(here, r.kills)?.let { floor = it }
+            gameFloorFromRun(here, r.sub)
+            if (r.ev == "kill") {
+                DungeonAtlas.lastKillFloor(here, r.kills)?.let { floor = it }
+                // 1616: the game floor of the last kill's boss pin, when it is on one
+                val k = r.kills.lastOrNull()?.n
+                here.bosses.firstOrNull { k != null && DungeonAtlas.norm(it.name) == DungeonAtlas.norm(k) }?.let { b ->
+                    b.pin?.let { pinFloorsOf(here, it, b.floor).firstOrNull() }?.let { gfloor = it }
+                }
+            }
         }
         if (here == null && auto && on) close()
         return true
@@ -90,8 +149,13 @@ class DungeonAtlasPane(
         when (val d = nav.press(k, l.size, pageRows(shown()))) {
             DungeonAtlas.Do.Leave -> { close(); return true }
             is DungeonAtlas.Do.Open -> l.getOrNull(d.index)?.let { openOn(it, auto = false) }
-            DungeonAtlas.Do.Back -> { plans.release(); auto = false }
-            is DungeonAtlas.Do.Floor -> shown()?.let { s -> if (s.floors.size > 1) floor = DungeonAtlas.stepFloor(s, floor, d.d) }
+            DungeonAtlas.Do.Back -> { plans.release(); mapArt.release(); auto = false }
+            is DungeonAtlas.Do.Floor -> shown()?.let { s ->
+                val gf = gameFloors(s)
+                // 1616: on the game's map LB / RB step its floors (the wing follows)
+                if (artOn(s)) { if (gf.size > 1) { gfloor = ((gfloor + d.d) % gf.size + gf.size) % gf.size; wingFromGame(s) } }
+                else if (s.floors.size > 1) floor = DungeonAtlas.stepFloor(s, floor, d.d)
+            }
             DungeonAtlas.Do.Storey -> { val n = storeys().size; if (n > 1) storey = (storey + 1) % n }
             DungeonAtlas.Do.None -> {}
         }
@@ -110,6 +174,7 @@ class DungeonAtlasPane(
     private val dst = FloatArray(6)
     private val listHits = ArrayList<Pair<RectF, Int>>()
     private val tabHits = ArrayList<Pair<RectF, String>>()
+    private val gtabHits = ArrayList<Pair<RectF, Int>>()
     private val backHit = RectF()
     private val storeyHit = RectF()
     private var listTop = 0                   // the list's first drawn row
@@ -117,7 +182,7 @@ class DungeonAtlasPane(
 
     fun draw(c: Canvas, w: Float, h: Float, top: Float, bottom: Float) {
         pFill.color = Theme.ink; c.drawRect(0f, 0f, w, h, pFill)
-        listHits.clear(); tabHits.clear(); backHit.setEmpty(); storeyHit.setEmpty()
+        listHits.clear(); tabHits.clear(); gtabHits.clear(); backHit.setEmpty(); storeyHit.setEmpty()
         val d = shown()
         if (nav.view == DungeonAtlas.View.PAGE && d != null) drawPage(c, d, w, h, top, bottom) else drawList(c, w, h, top, bottom)
     }
@@ -173,8 +238,24 @@ class DungeonAtlasPane(
         backHit.set(0f, 0f, w * 0.4f, top)
         val lw = min(600f, w * 0.42f)
         var y = top + 14f
+        // 1616: the game's floors as tabs where its map is drawn
+        val gf = if (artOn(d)) gameFloors(d) else emptyList()
+        if (gf.isNotEmpty()) gfloor = gfloor.coerceIn(0, gf.size - 1)
+        if (gf.size > 1) {
+            val tw = (lw - 24f) / gf.size
+            var ts = if (gf.size > 3) 19f else 22f
+            val labels = gf.indices.map { floorLabel(d, it) }
+            val longest = labels.maxOf { UiKit.bodyPaint(ts, Theme.text).measureText(it) }
+            if (longest > tw - 26f) ts = max(13f, ts * (tw - 26f) / longest)
+            for (i in gf.indices) {
+                val r = RectF(16f + i * tw, y, 16f + (i + 1) * tw - 6f, y + 52f)
+                UiKit.tab(c, r, labels[i], active = i == gfloor, textSize = ts)
+                gtabHits += r to i
+            }
+            y += 64f
+        }
         // the floors (wings) as tabs, when there are more than one
-        if (d.floors.size > 1) {
+        else if (gf.isEmpty() && d.floors.size > 1) {
             val tw = (lw - 24f) / d.floors.size
             // the wings' names fit their tabs (the 1613 names are ours: "Graveyard wing" ...): the size steps down to the longest
             var ts = if (d.floors.size > 3) 19f else 22f
@@ -209,9 +290,11 @@ class DungeonAtlasPane(
                 if (idx == nav.row) { pFill.color = Theme.selected; c.drawRoundRect(r, 6f, 6f, pFill) }
                 val k = DungeonAtlas.killed(b, kills)
                 UiKit.check(c, 36f, r.centerY(), 30f, k)
-                val other = b.floor != floor && d.floors.size > 1
+                // 1616: on the game's map a boss is on another floor when its pin is drawn on others only (its tab's name beside it)
+                val onGame = if (gf.size > 1) b.pin?.let { pinFloorsOf(d, it, b.floor) }?.takeIf { it.isNotEmpty() } else null
+                val other = if (gf.isNotEmpty()) onGame != null && gfloor !in onGame else b.floor != floor && d.floors.size > 1
                 val p = if (k || other) dp else tp
-                val fn = if (other) d.floor(b.floor)?.name else null
+                val fn = if (!other) null else if (onGame != null) floorLabel(d, onGame.first()) else d.floor(b.floor)?.name
                 val fw = fn?.let { dp.measureText(it) + 16f } ?: 0f
                 val t = fit(p, (if (d.orderKnown) "${i + 1}. " else "") + b.name, lw - 12f - fw - 62f)
                 c.drawText(t, 62f, r.centerY() - (p.ascent() + p.descent()) / 2f, p)
@@ -236,17 +319,82 @@ class DungeonAtlasPane(
             idx++
         }
         // the plan
-        plans.want(d.map)                         // its plans (again every 30 s while none is baked: the bake builds it first now)
         val pr = RectF(lw + 16f, top + 14f, w - 16f, h - bottom - 8f)
         pFill.color = Theme.field; c.drawRoundRect(pr, 10f, 10f, pFill)
-        if (plans.map == d.map && plans.sheets.isNotEmpty()) drawPlan(c, d, pr)
-        else if (d.bosses.any { it.pin != null }) drawPinMap(c, d, pr) else drawSimple(c, d, pr)
+        val show = showOf(d)
+        if (show == DungeonMaps.Show.ART) drawArt(c, d, pr, gf)
+        else {
+            plans.want(d.map)                     // its plans (again every 30 s while none is baked: the bake builds it first now)
+            drawOurs(c, d, pr)
+            // 1616: the game has a map of this dungeon that is not made yet: said plainly, over today's drawing
+            if (show == DungeonMaps.Show.BUILDING) note(c, pr, Tr.t(artWords(artWait(PlayGate.gameActiveNow(), ArtHarvest.currentStep,
+                ArtHarvest.lastFailure?.first))))
+        }
         // the legend
         val lg = ArrayList<Pair<List<String>, String>>()
-        if (d.floors.size > 1) lg += listOf(glyph("lb"), glyph("rb")) to "Floor"
-        if (storeys().size > 1 && plans.map == d.map) lg += listOf(glyph("x")) to "Level"
+        if (if (gf.isNotEmpty()) gf.size > 1 else d.floors.size > 1) lg += listOf(glyph("lb"), glyph("rb")) to "Floor"
+        if (gf.isEmpty() && storeys().size > 1 && plans.map == d.map) lg += listOf(glyph("x")) to "Level"
         if (lg.isNotEmpty()) legend(c, lg, w / 2f, h - bottom / 2f)
         headBack(c, w)
+    }
+
+    /** today's drawing: the baked plan, else the pins where they stand, else the simple layout */
+    private fun drawOurs(c: Canvas, d: DungeonAtlas.Dungeon, pr: RectF) {
+        if (plans.map == d.map && plans.sheets.isNotEmpty()) drawPlan(c, d, pr)
+        else if (d.bosses.any { it.pin != null }) drawPinMap(c, d, pr) else drawSimple(c, d, pr)
+    }
+
+    /**
+     * 1616: THE GAME'S OWN MAP of the shown game floor, fitted into [r] (its shape kept), the pins on it placed with the floor's world box
+     * ([DungeonMaps.place]); a floor whose picture did not read draws today's drawing with a line saying so
+     */
+    private fun drawArt(c: Canvas, d: DungeonAtlas.Dungeon, r: RectF, gf: List<DungeonMaps.Floor>) {
+        val f = gf.getOrNull(gfloor) ?: return
+        if (mapIndex?.made?.contains(f.ui) != true) {
+            plans.want(d.map); drawOurs(c, d, r); note(c, r, Tr.t(ART_FLOOR_MISSING)); return
+        }
+        mapArt.want(f)
+        val pad = 12f
+        val k = min((r.width() - 2 * pad) / f.w, (r.height() - 2 * pad) / f.h)
+        val dw = f.w * k; val dh = f.h * k
+        val left = r.centerX() - dw / 2f; val top = r.centerY() - dh / 2f
+        artRect.set(left, top, left + dw, top + dh)
+        val b = mapArt.bmp
+        if (b != null && mapArt.ui == f.ui) c.drawBitmap(b, null, artRect, pBmp)
+        else {
+            val p = UiKit.bodyPaint(24f, Theme.dim).apply { textAlign = Paint.Align.CENTER }
+            c.drawText(Tr.t(if (mapArt.missing) ART_FLOOR_MISSING else ART_LOADING), r.centerX(), r.centerY(), p)
+        }
+        val box = f.box
+        if (box != null) {
+            fun sx(wy: Double) = left + ((box[2] - wy) / (box[2] - box[3]) * dw).toFloat()
+            fun sy(wx: Double) = top + ((box[0] - wx) / (box[0] - box[1]) * dh).toFloat()
+            c.save(); c.clipRect(r)
+            drawPins(c, d, ::sx, ::sy) { p, wing -> gfloor in pinFloorsOf(d, p, wing) }
+            // the player, when the game gives a place here (it gives none inside a dungeon on this client: nothing is drawn then)
+            val m = me
+            if (m != null && m[0].toInt() == d.map && android.os.SystemClock.uptimeMillis() - meAt < ME_FRESH_MS && DungeonMaps.inBox(f, m[1], m[2])) {
+                val x = sx(m[2]); val y = sy(m[1])
+                pFill.color = Color.argb(255, 250, 220, 60); c.drawCircle(x, y, 11f, pFill)
+                pLine.color = Color.argb(255, 20, 14, 8); c.drawCircle(x, y, 11f, pLine)
+            }
+            c.restore()
+        }
+        val un = DungeonAtlas.unplaced(d)
+        if (un > 0) {
+            val p = UiKit.bodyPaint(20f, Theme.dim)
+            c.drawText(Tr.t(UNPLACED) + " ($un)", r.left + 16f, r.bottom - 16f, p)
+        }
+    }
+    private val artRect = RectF()
+
+    /** a plain line over the drawing's top left, on a dark plate */
+    private fun note(c: Canvas, r: RectF, t: String) {
+        val p = UiKit.bodyPaint(21f, Theme.text)
+        val s = fit(p, t, r.width() - 48f)
+        val box = RectF(r.left + 12f, r.top + 12f, r.left + 12f + p.measureText(s) + 24f, r.top + 50f)
+        pFill.color = Color.argb(215, 8, 6, 4); c.drawRoundRect(box, 6f, 6f, pFill)
+        c.drawText(s, box.left + 12f, box.centerY() - (p.ascent() + p.descent()) / 2f, p)
     }
 
     /** the baked storeys framed into [r] (north up: screen x from -worldY, y from -worldX); the chosen storey full, the others faint */
@@ -293,10 +441,12 @@ class DungeonAtlasPane(
     }
 
     /** the placed bosses / rares / objects over the plan (phase 2; an "unplaced" one has no pin and is not drawn) */
-    private fun drawPins(c: Canvas, d: DungeonAtlas.Dungeon, sx: (Double) -> Float, sy: (Double) -> Float) {
+    private fun drawPins(c: Canvas, d: DungeonAtlas.Dungeon, sx: (Double) -> Float, sy: (Double) -> Float,
+                         on: (DungeonAtlas.Pin, String?) -> Boolean = { _, _ -> true }) {
         val np = UiKit.numberPaint(20f, Theme.text).apply { textAlign = Paint.Align.CENTER }
         for ((i, b) in d.bosses.withIndex()) {
             val p = b.pin ?: continue
+            if (!on(p, b.floor)) continue
             val x = sx(p.y); val y = sy(p.x)
             val k = DungeonAtlas.killed(b, killsOf(d))
             pFill.color = if (k) Color.argb(220, 60, 60, 60) else Color.argb(235, 150, 20, 16)
@@ -304,8 +454,8 @@ class DungeonAtlasPane(
             pLine.color = if (b.floor == floor) Theme.gold else Theme.bronzeDim; c.drawCircle(x, y, 17f, pLine)
             c.drawText(if (d.orderKnown) "${i + 1}" else "!", x, y - (np.ascent() + np.descent()) / 2f, np)
         }
-        for (t in d.rares) { val p = t.pin ?: continue; pFill.color = Color.argb(230, 200, 170, 40); c.drawCircle(sx(p.y), sy(p.x), 9f, pFill) }
-        for (t in d.objects) { val p = t.pin ?: continue; pFill.color = Color.argb(230, 90, 170, 220); c.drawRect(sx(p.y) - 7f, sy(p.x) - 7f, sx(p.y) + 7f, sy(p.x) + 7f, pFill) }
+        for (t in d.rares) { val p = t.pin?.takeIf { on(it, t.floor) } ?: continue; pFill.color = Color.argb(230, 200, 170, 40); c.drawCircle(sx(p.y), sy(p.x), 9f, pFill) }
+        for (t in d.objects) { val p = t.pin?.takeIf { on(it, t.floor) } ?: continue; pFill.color = Color.argb(230, 90, 170, 220); c.drawRect(sx(p.y) - 7f, sy(p.x) - 7f, sx(p.y) + 7f, sy(p.x) + 7f, pFill) }
     }
 
     /**
@@ -399,13 +549,14 @@ class DungeonAtlasPane(
     fun touch(x: Float, y: Float): Boolean {
         if (!on) return false
         if (backHit.contains(x, y)) {
-            if (nav.view == DungeonAtlas.View.PAGE) { nav.view = DungeonAtlas.View.LIST; plans.release(); auto = false } else close()
+            if (nav.view == DungeonAtlas.View.PAGE) { nav.view = DungeonAtlas.View.LIST; plans.release(); mapArt.release(); auto = false } else close()
             return true
         }
         if (nav.view == DungeonAtlas.View.LIST) {
             listHits.firstOrNull { it.first.contains(x, y) }?.let { (_, i) -> nav.sel = i; listed().getOrNull(i)?.let { openOn(it, auto = false) } }
             return true
         }
+        gtabHits.firstOrNull { it.first.contains(x, y) }?.let { (_, i) -> gfloor = i; shown()?.let { wingFromGame(it) }; return true }
         tabHits.firstOrNull { it.first.contains(x, y) }?.let { (_, f) -> floor = f; return true }
         if (storeyHit.contains(x, y)) { key("PAD3"); return true }
         return true
@@ -413,6 +564,8 @@ class DungeonAtlasPane(
 
     /** what the list waits for before the runtime read ([DungeonAtlasStep]) has run */
     enum class Wait { CLOSE_GAME, READING, FAILED }
+    /** 1616: what a page with the game's map still to make says ([artWait]) */
+    enum class ArtWait { WHILE_CLOSED, MAKING, FAILED }
 
     companion object {
         const val DUNGEONS = "Dungeons"
@@ -438,10 +591,19 @@ class DungeonAtlasPane(
         const val READ_FAILED_WHY = "They are read again the next time WoW closes"
         const val UNPLACED = "Not placed yet"
         const val NO_PLAN_PINS = "No floor plan baked yet: the pins where they stand"
+        // 1616 (the user: "Can't we just use the in game map files???"): the game's own map, while it is still to be made
+        const val ART_WHILE_CLOSED = "The game's map of this dungeon is made while WoW is closed"
+        const val ART_MAKING = "Making the game's map of this dungeon now"
+        const val ART_FAILED = "The game's map could not be made: it is tried again when WoW closes"
+        const val ART_FLOOR_MISSING = "This floor's game map did not read: our plan instead"
+        const val ART_LOADING = "Loading the game's map"
+        const val FLOOR = "Floor"
+        /** a player's place older than this is not drawn */
+        const val ME_FRESH_MS = 10_000L
         /** every word the pane shows (i18n: es.json / fr.json carry each) */
         val WORDS = listOf(DUNGEONS, FOREVER, YOU_ARE_HERE, LEVELS, BOSSES, QUESTS, NO_BOSSES, ORDER_UNKNOWN, NO_QUESTS, NO_PLAN,
             PLAN_LOADING, LEVEL, NO_TABLE, UNPLACED, NO_PLAN_PINS, WAIT_CLOSE, WAIT_CLOSE_WHY, READING, READING_WHY, READ_FAILED,
-            READ_FAILED_WHY, "Open", "Back", "Floor")
+            READ_FAILED_WHY, "Open", "Back", FLOOR, ART_WHILE_CLOSED, ART_MAKING, ART_FAILED, ART_FLOOR_MISSING, ART_LOADING)
 
         /**
          * Pure, for the tests. [failure] = ArtHarvest.lastFailure's text: the dungeon step's own ("could not build dungeons: ...") and
@@ -452,6 +614,21 @@ class DungeonAtlasPane(
             step != DungeonAtlasStep.ID && failure?.startsWith("could not build ${DungeonAtlasStep.ID}:") == true -> Wait.FAILED
             !gameActive && (step == DungeonAtlasStep.ID || artRunning) -> Wait.READING
             else -> Wait.CLOSE_GAME
+        }
+
+        /**
+         * 1616, pure: [failure] the dungeon map step's own and it not running now = it failed; the game closed and that step running =
+         * it is being made now; else it is made while WoW is closed (the background art waits for the game to close: PlayGate)
+         */
+        fun artWait(gameActive: Boolean, step: String?, failure: String?): ArtWait = when {
+            step != DungeonMapStep.ID && failure?.startsWith("could not build ${DungeonMapStep.ID}:") == true -> ArtWait.FAILED
+            !gameActive && step == DungeonMapStep.ID -> ArtWait.MAKING
+            else -> ArtWait.WHILE_CLOSED
+        }
+        fun artWords(w: ArtWait): String = when (w) {
+            ArtWait.WHILE_CLOSED -> ART_WHILE_CLOSED
+            ArtWait.MAKING -> ART_MAKING
+            ArtWait.FAILED -> ART_FAILED
         }
 
         /** the title and the line for [w] (English: drawn through Tr) */

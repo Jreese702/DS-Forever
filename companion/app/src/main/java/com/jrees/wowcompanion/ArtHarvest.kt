@@ -122,8 +122,23 @@ object ArtHarvest {
         // 1525: the indoor maps' carry-over after a game update right after the maps ([carryAfterMaps])
         // issue 654 (the owner's ruling 2026-12-02, "16 GB: build in play"): the all-icons packs go ahead of Home's map ([iconsBeforeHomeMap])
         // fix/atlas-ready (the user's pick 2026-12-08, "Clear message + run it first"): the dungeon read first of the background art ([dungeonsFirst])
-        dungeonsFirst(carryAfterMaps(iconsBeforeHomeMap(mapsFirst(listOf<Step>(KitSteps.Kit, KitSteps.Cast, KitSteps.Icons, AllIconsStep) + MapHarvestSteps.STEPS + IndoorSchedulerStep) { it.id }) { it.id },
-            IndoorCarryStep) { it.id }) { it.id }
+        // 1616 (the user's "Yes, build it": the game's own dungeon maps): their step right after the world map ([dungeonMapsAfterWorld])
+        dungeonMapsAfterWorld(dungeonsFirst(carryAfterMaps(iconsBeforeHomeMap(mapsFirst(listOf<Step>(KitSteps.Kit, KitSteps.Cast, KitSteps.Icons, AllIconsStep) + MapHarvestSteps.STEPS + IndoorSchedulerStep) { it.id }) { it.id },
+            IndoorCarryStep) { it.id }) { it.id }) { it.id }
+    }
+
+    /**
+     * THE GAME'S DUNGEON MAPS AFTER THE WORLD MAP (1616; the user: "Can't we just use the in game map files???", then "Yes, build it"):
+     * [DungeonMapStep] goes right after the world map and before the indoor maps (the carry-over and the bake), the brief's order; the
+     * dungeon names' read stays first ([dungeonsFirst]). Pure, for the tests; nothing moves when either is missing.
+     */
+    internal fun <T> dungeonMapsAfterWorld(steps: List<T>, id: (T) -> String): List<T> {
+        val d = steps.indexOfFirst { id(it) == DungeonMapStep.ID }
+        val world = steps.indexOfFirst { id(it) == MAPS_FIRST.first() }
+        if (d < 0 || world < 0) return steps
+        val rest = steps.filterIndexed { i, _ -> i != d }
+        val at = rest.indexOfFirst { id(it) == MAPS_FIRST.first() } + 1
+        return rest.subList(0, at) + steps[d] + rest.subList(at, rest.size)
     }
 
     /**
