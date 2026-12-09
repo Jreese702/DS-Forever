@@ -88,7 +88,7 @@ local function svcOf(doc, name, sub)
 end
 local function cmdOf(sv) return "train " .. sv.i .. " " .. sv.k end
 
-chk("i170: the itrain row is registered (2 cells)", SR ~= nil and SR.n == 2)
+chk("i170: the itrain row is registered (2 cells; i192: a third, the bank's Purchase)", SR ~= nil and SR.n == 3)
 chk("i170 cause 3: the Train cell starts DISARMED (no type), its macro set", CELL[0].a.type == nil and CELL[0].a.macrotext == "/click ClassTrainerTrainButton")
 
 -- ---- identity
