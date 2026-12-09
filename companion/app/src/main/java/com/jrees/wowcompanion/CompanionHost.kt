@@ -5934,6 +5934,11 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "profrec" -> msg.optJSONObject("p")?.let { if (ProfessionsStore.onBook(it, System.currentTimeMillis())) professionsView.refresh() }
             "profack" -> { ProfessionsStore.onAck(msg); professionsView.onAck(msg, live = current) }
             "profmade" -> { ProfessionsStore.onMade(msg); professionsView.refresh() }
+            // LevelSmith's guide (add-on LevelSmith_DSForever): the card at the top of that profession's recipe list
+            "lsguide" -> if (ProfessionsStore.onGuide(msg)) professionsView.refresh()
+            // a recipe the player picked in LevelSmith on the top screen: chosen in the room too (a press: live ones only)
+            "lspick" -> if (current) professionsView.pickFromLevelSmith(msg.optInt("rid"),
+                msg.optString("name").takeIf { it.isNotEmpty() && it[0].code > 3 }, msg.optInt("need", 0).takeIf { it > 0 })
             // never an old, replayed press; a live press while the room is not shown (the addon still holds the controller for it,
             // e.g. after the app was killed) hands the controller back: the player's own press, one no-action tap
             "profpad" -> if (current) { if (room == Room.PROFESSIONS) { if (!relayedShoulderDropped(msg)) professionsView.onPad(msg) } else professionsView.orphanPress() }

@@ -101,7 +101,7 @@ def fresh_doc(L):
 
 # ================================================================ A the tag
 HUB = open(os.path.join(ADDONS, "WowCompanionHub", "Hub.lua"), encoding="utf-8").read()
-check(re.search(r'local HV = "hub96"', HUB) is not None and "hub94 SMART GRAPHICS' PROFILE HERE" in HUB
+check(re.search(r'local HV = "hub97"', HUB) is not None and "hub94 SMART GRAPHICS' PROFILE HERE" in HUB
       and "hub93 THE ADD-ON COST READOUT" in HUB and "hub91 THE OPEN WORLD / CITY PRESETS" in HUB, "A1. Hub hub95 now, hub94's note kept (hub93's, hub91's too)")
 
 L, errs = boot_world(pre=GAMEPRE + FSG + V110)
@@ -110,7 +110,7 @@ L.execute('WowCompanion.snapshot("login"); runTimers(NOW + 1)')
 
 # ================================================================ B the document
 d = fresh_doc(L)
-check(d.get("ps") == "default" and d.get("pd") == 1 and d.get("pn") == "Default" and d.get("v") == "hub96", "B1. Default here", d)
+check(d.get("ps") == "default" and d.get("pd") == 1 and d.get("pn") == "Default" and d.get("v") == "hub97", "B1. Default here", d)
 L.execute('PLACE = { key = "city", overrideKey = "map:84", parentKey = "map:1429", name = "Stormwind City", mapID = 84 }'
           '; ForeverSmartGraphicsDB.overrides["map:84"] = { profile = "p9", name = "Stormwind City" }')
 d = fresh_doc(L)

@@ -26,7 +26,7 @@ def chk(name, ok, got=""):
 
 def main():
     src = open(tpt.HUB, encoding="utf-8").read()
-    chk("0. Hub hub96 and its note", 'local HV = "hub96"' in src and "hub96 THE APP'S PARTY OVERLAY" in src)
+    chk("0. Hub hub96 and its note", 'local HV = "hub97"' in src and "hub96 THE APP'S PARTY OVERLAY" in src)
     L = lupa.LuaRuntime()
     L.execute(tpt.STUB)
     L.execute('''
@@ -107,7 +107,7 @@ WowCompanion.nbar = {
     ds = geo_docs(n0)
     d = ds[-1] if ds else None
     chk("A1. single screen mode, Party mode on: a pfgeo document, on, the screen 1920 x 1080",
-        d is not None and d["on"] == 1 and d["W"] == 1920 and d["H"] == 1080 and d["v"] == "hub96", d and dict(d))
+        d is not None and d["on"] == 1 and d["W"] == 1920 and d["H"] == 1080 and d["v"] == "hub97", d and dict(d))
     rows = [d["r"][i] for i in range(1, len(d["r"]) + 1)] if d is not None else []
     chk("A2. ... a row each for party1 and party2: the frame, the HP bar, the power bar (layout only: u, f, hp, mp)",
         [r["u"] for r in rows] == ["party1", "party2"] and all(sorted(dict(r).keys()) == ["f", "hp", "mp", "u"] for r in rows)

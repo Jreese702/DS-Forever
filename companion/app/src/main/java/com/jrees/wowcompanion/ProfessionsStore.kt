@@ -57,6 +57,21 @@ object ProfessionsStore {
     /** the results the game reported since the last Create, newest last (the game's output log) */
     val made = ArrayList<JSONObject>()
 
+    /** LevelSmith's guide (add-on LevelSmith_DSForever, `lsguide`): the last one, in memory only (the add-on repeats it every 15 s) */
+    var guide: ProfessionsModel.Guide? = null
+        private set
+    private var guideJson: String? = null
+
+    /** an `lsguide` message. Returns true when the room must redraw. */
+    fun onGuide(msg: JSONObject): Boolean {
+        val g = ProfessionsModel.parseGuide(msg) ?: return false
+        val j = msg.toString()
+        if (j == guideJson) return false
+        guideJson = j
+        guide = g
+        return true
+    }
+
     fun init(c: Context) {
         ctx = c.applicationContext
         books.clear()

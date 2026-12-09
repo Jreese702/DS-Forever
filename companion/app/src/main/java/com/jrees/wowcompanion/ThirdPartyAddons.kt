@@ -309,8 +309,24 @@ object ThirdPartyAddons {
         note = "While its smart mode is on it sets the game's frame rate: DS Forever's frame limit steps aside. Render size " +
             "and low-memory graphics stay yours. Type /fsg in the game to open it.")
 
+    /**
+     * LEVELSMITH (tsnider92/LevelSmith; all rights reserved, by Pythagorean): a step-by-step 1-300 leveling guide for the eight crafting
+     * professions, and its LevelSmith_DSForever bridge, which feeds the Professions room's guide card (its `lsguide` document). One
+     * package with both folders, LevelSmith-DSForever-<version>.zip, from its own GitHub releases (GitHub's size and digest); never
+     * inside our APK. Optional and OFF until the player's Install. What DS Forever reads from it (the bridge's "lsguide" document type)
+     * is checked in every package before it goes in. Its tags are the plain version ("1.4.0").
+     */
+    val LEVELSMITH = Addon(
+        id = "levelsmith", title = "LevelSmith",
+        what = "Step-by-step profession leveling, 1 to 300; its guide card shows in the Professions room",
+        by = "Pythagorean", license = "All rights reserved", repo = "tsnider92/LevelSmith", version = "1.13.0",
+        // 1.13.0 (2026-12-09, ours: the PR pinned 1.4.0): GitHub's size and digest; a TEST build first (the owner's rule)
+        core = Pkg("1.13.0", "LevelSmith-DSForever-1.13.0.zip", 144_548L, "aa8f5d9d1891ff42824314a9e50d5c06de364b0eefab50c5b159158d64b3968b",
+            listOf("LevelSmith", "LevelSmith_DSForever"), follow = follow("", "LevelSmith-DSForever-")),
+        space = Regex("""LevelSmith(_DSForever)?"""), scan = listOf("LevelSmith_DSForever"), needs = quoted("lsguide"))
+
     /** the registry as it ships (the off-device tests put [ALL] back to it) */
-    internal val PINNED: List<Addon> = listOf(SPOKEN, POLESTAR, QUESTTRAIL, MANNERS, SPARKLES, SMART_GRAPHICS)
+    internal val PINNED: List<Addon> = listOf(SPOKEN, POLESTAR, QUESTTRAIL, MANNERS, SPARKLES, SMART_GRAPHICS, LEVELSMITH)
     var ALL: List<Addon> = PINNED
         internal set                                            // the off-device test swaps in its own
 

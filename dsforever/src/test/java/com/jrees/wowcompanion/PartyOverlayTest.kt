@@ -105,7 +105,7 @@ class PartyOverlayTest {
 
     @Test fun theHubSendsLayoutOnly() {
         val hub = addon("WowCompanionHub/Hub.lua")
-        assertTrue(hub.contains("local HV = \"hub96\""))
+        assertTrue(hub.contains("local HV = \"hub97\""))
         assertTrue(hub.contains("return { type = \"pfgeo\", v = HV, on = 1, W = math.floor(W + 0.5), H = math.floor(H + 0.5), r = rows, tg = tg }"))
         assertTrue(hub.contains("rows[#rows + 1] = { u = f.unit, f = fr, hp = hp, mp = mp }"))
         val geo = hub.substringAfter("function PF.geoDoc(pm)").substringBefore("function PF.geoKey(d)")
