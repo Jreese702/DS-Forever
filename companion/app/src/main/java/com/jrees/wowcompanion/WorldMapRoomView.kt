@@ -66,7 +66,9 @@ class WorldMapRoomView(context: Context) : View(context) {
     }.also { it.onReady = { if (isShown) invalidate() }; it.onFocus = { m -> IndoorSchedulerStep.atlasFocus = m } }
     val dungeons = DungeonAtlasPane(dungeonPlans,
         legend = { c, ps, cx, cy -> drawLegend(c, ps.map { Prompt(it.first, it.second) }, cx, cy) }, glyph = { glyph(it) })
-        .also { it.headBack = { c, w -> headBack(c, w) }; it.mapArt.onReady = { if (isShown) invalidate() }; it.assets = context.assets }
+        .also { it.headBack = { c, w -> headBack(c, w) }; it.mapArt.onReady = { if (isShown) invalidate() }; it.assets = context.assets
+            // the user's pick "I place them by hand": the boss spots on his maps, in the app's own preferences
+            it.pins = SreyesPins.Store(SreyesPins.PrefsKv(context.getSharedPreferences(SreyesPins.PREFS, Context.MODE_PRIVATE))) }
     private val dungeonsR = RectF()
     private val bmps = object : LruCache<String, Bitmap>(72 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
@@ -1638,10 +1640,13 @@ class WorldMapRoomView(context: Context) : View(context) {
     // zoom in and out"): up in, down out, by how far, smoothly - in toward the cursor, out about the view; LB / RB keep their 1.6x steps
     private val sticks = MapStickDriver(this, CURSOR_PX_S, object : MapStickDriver.Host {
         // #584: only while the room holds the controller (MapHoldClaim): else the stick is the game's and the cursor stays
-        override fun sticksLive() = isShown && !modal() && claimLive()
-        override fun cursorLive() = region == MapRoomKeys.Region.MAP
+        // the Dungeons page's edit mode: the left stick moves the carried boss pin (SreyesPins), nothing else
+        override fun sticksLive() = isShown && (!modal() || dungeons.stickCarries) && claimLive()
+        override fun zoomLive() = !dungeons.on
+        override fun cursorLive() = dungeons.stickCarries || region == MapRoomKeys.Region.MAP
         override fun overMarker() = hoverQuest != null
         override fun moveCursor(dx: Float, dy: Float) {
+            if (dungeons.on) { if (dungeons.stickCarries) { dungeons.nudge(dx * PIN_STICK, dy * PIN_STICK); invalidate() }; return }
             if (artR.width() > 0f) {
                 ccx = (ccx + dx / (artR.width() * zoom)).coerceIn(0f, 1f)        // in the canvas's frame: across every layer
                 ccy = (ccy + dy / (artR.height() * zoom)).coerceIn(0f, 1f)
@@ -3390,6 +3395,8 @@ class WorldMapRoomView(context: Context) : View(context) {
     // ---------------------------------------------------------------- touch: the same things a finger can reach
     private var psDownY = 0f; private var psLastY = 0f; private var psDragging = false
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        // the Dungeons page's edit mode: a boss dragged from the list onto Santiago Reyes's map (down / move / up)
+        if (dungeons.on && dungeons.drag(e.actionMasked, e.x, e.y)) { if (e.actionMasked == MotionEvent.ACTION_DOWN) downAt = e.eventTime; invalidate(); return true }
         if (e.action == MotionEvent.ACTION_DOWN) { downAt = e.eventTime; psDownY = e.y; psLastY = e.y; psDragging = false; return true }
         // fix/desk-click-switch (the user, 2026-11-19: "when opening it I STILL cant see all of the steps"): the Polestar menu's list
         // follows a finger; a drag is never a tap
@@ -3552,6 +3559,8 @@ class WorldMapRoomView(context: Context) : View(context) {
         const val PRESS_MS = 160L         // the toggle's pressed picture after Y / a touch
         const val QUEST_GAP_MS = 150L     // track + focus = two pick + act pairs: the pick cell twice, 0.3 s apart (the pad's guard)
         const val CURSOR_PX_S = 900f      // the cursor at full tilt (the game's SoftCursor max speed at our scale: the map in ~1.3 s)
+        /** the Dungeons edit mode's carried pin under the stick: half the cursor's speed (a pin wants a fine place) */
+        const val PIN_STICK = 0.5f
         /** #584: a round of hold asks went unanswered (once a show; es / fr in i18n) */
         const val NO_HOLD_NOTE = "The game kept the controller: press B to go Home"
         const val RETICLE_PX = 54f        // the game's 30 px reticle at our scale (UI Art: x1.8)

@@ -17,7 +17,7 @@ import android.graphics.BitmapFactory
  * services the game's EULA bans. The credit line [CREDIT] shows under each of his maps. THIRD_PARTY_NOTICES and RELEASE_NOTICES.md
  * carry the entry; the zero-art check allows exactly [FILES] under [DIR], and SreyesMapsTest pins their sha256 to what he published.
  *
- * Boss pins are not drawn on his maps for now (the list still names them).
+ * Boss pins on his maps are placed by hand by the player ([SreyesPins]: the page's edit mode); his picture is never drawn into.
  */
 object SreyesMaps {
     const val DIR = "thirdparty/sreyes"
