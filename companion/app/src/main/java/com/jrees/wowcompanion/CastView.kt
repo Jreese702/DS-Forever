@@ -2979,6 +2979,17 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
             drawMask(c, if (circle) maskCiWide else maskSqWide, cx, cy, Color.argb((pulse * 230f).toInt(), 255, 214, 60))
             next = 33L
         }
+        // m230 THE SKILL ALERT (feat/ctl-skill-gear; the user, 2026-12-09: "visually alerts the player when the skill is ready, and
+        // usable"): in a fight, the button's spell (a fight face's own override, else its spell) with an alert set in the Controller
+        // room's In combat page wears its look while usable and off its cooldown (the add-on's plain flags; not the GCD), or - a buff's
+        // check - while the buff was missing at the fight's start (SkillAlert)
+        if (!empty && b != null) {
+            val sid = if (b.rk > 0) b.rk else if (b.k == "spell") b.id else 0
+            SkillAlert.now(sid, st == null || st.u == 1, st != null && st.cd == 1)?.let { lk ->
+                SkillAlert.draw(c, cx, cy, half, circle, lk, now)
+                next = min(next, 33L)
+            }
+        }
         // fix/cast-glow (the user: "on the not hold to cast buttons they don't glow at all when casting either and I want them to"): the
         // button whose spell is the cast running now wears hold to cast's casting gold - the checked ring (below) - over a steady soft
         // gold glow behind it, until the cast ends

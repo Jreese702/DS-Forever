@@ -55,8 +55,8 @@ def part_a():
     print("\n-- A the channel (Book b98 / PadMap m221)")
     pm_src = src("WowCompanionSpells", "PadMap.lua")
     bk_src = src("WowCompanionSpells", "Book.lua")
-    chk("A0. PadMap m221, Book b98 and their notes", 'local PV = "m229"' in pm_src and "m221 COOLDOWN NUMBERS" in pm_src
-        and 'local BV = "b107"' in bk_src and "b98 COOLDOWN NUMBERS" in bk_src)
+    chk("A0. PadMap m221, Book b98 and their notes", 'local PV = "m230"' in pm_src and "m221 COOLDOWN NUMBERS" in pm_src
+        and 'local BV = "b108"' in bk_src and "b98 COOLDOWN NUMBERS" in bk_src)
     W = tep.tct.boot()
     pm = 'WowCompanion.padMap'
     chk("A1. the API is there (cdNumbers / cdNumbersOn)",
@@ -113,7 +113,7 @@ function ACD(slot, st, du) C_ActionBar.GetActionCooldown = function(s)
 def part_b_c():
     print("\n-- B the bar, off (ActionBar nbar42)")
     ab = src("WowCompanion", "ActionBar.lua")
-    chk("B0. ActionBar nbar42 and its note", 'local NB = { V = "nbar47"' in ab and "nbar42 COOLDOWN NUMBERS" in ab)
+    chk("B0. ActionBar nbar42 and its note", 'local NB = { V = "nbar48"' in ab and "nbar42 COOLDOWN NUMBERS" in ab)
     L = tnb.boot(with_hub=False)
     G = L.globals()
     WC = G.WowCompanion

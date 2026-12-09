@@ -112,9 +112,9 @@ LTA = 20                                    # LT + A's slot on page 1 (set 2, po
 
 # ---------------------------------------------------------------- (0) the tags
 pm, bk, ptc = SRC['padmap'], SRC['book'], SRC['padtabctl']
-check('local PV = "m229"' in pm and 'm226 BUTTON MODES' in pm and 'm225 JUMP ON THE PRESS' in pm, '0. PadMap m226 (m225 kept)')
-check('local BV = "b107"' in bk and 'b101 BUTTON MODES' in bk and 'P2.P4[37] = function() P2.p4m = GetTime() end' in bk, '0. Book b101: code 37')
-check('local CV = "p70"' in ptc and 'holdMode = function(col)' in ptc and 'local function pressModes(key)' in ptc, '0. PadTabCtl p68: holdMode, the chips by the D-pad')
+check('local PV = "m230"' in pm and 'm226 BUTTON MODES' in pm and 'm225 JUMP ON THE PRESS' in pm, '0. PadMap m226 (m225 kept)')
+check('local BV = "b108"' in bk and 'b101 BUTTON MODES' in bk and 'P2.P4[37] = function() P2.p4m = GetTime() end' in bk, '0. Book b101: code 37')
+check('local CV = "p71"' in ptc and 'holdMode = function(col)' in ptc and 'local function pressModes(key)' in ptc, '0. PadTabCtl p68: holdMode, the chips by the D-pad')
 
 # ---------------------------------------------------------------- (1) the store
 L = world()
@@ -305,10 +305,11 @@ check(casts(u) == ['/cast Healing Wave'] and bars(u3) == [('GPLeft8', True), ('G
       '8. in a fight, LT + A (On release, double tap): the coded release = the second action; a plain one = the main', (u, u3))
 check(len(lst(F, 'VIOL')) == v0, '8. nothing blocked in the fight', lst(F, 'VIOL'))
 
-# ---------------------------------------------------------------- (10) the controller (the coordinator, 2026-12-07: "Make the new buttons
-# reachable with the D-pad, the same way as the rest of the room's controls"): Right past the grid's right edge = the chips (focus
-# "modes", mrow 1 the main, 2 the second action, 3 the time); Up / Down / Left / Right among them, Left off the row's left end back to
-# the grid; A steps the value (WC.padMap.holdModeStep); B back to the grid; refused in a fight; none without a hold
+# ---------------------------------------------------------------- (10) the controller: THE SKILL GEAR (PadTabCtl p71; the user,
+# 2026-12-09: "a little settings gear next to each skill so that we can have more space for the individual settings"): Right past the
+# grid's right edge = the gears (focus "modes", mrow 1 the Press row's, 2 the Hold row's); A / Right opens that skill's page (focus
+# "sheet", srow its rows: the Press page the main; the Hold page the second action and the time); A steps the value
+# (WC.padMap.holdModeStep); B back to the gear, B again back to the grid; refused in a fight; no gear without a hold out of combat
 C = world()
 C.execute(PM + '.putHold(1, 1, 8, "spell", 1); ' + PM + '.putHold(1, 2, 8, "spell", 2); advance(1)')
 C.execute('local ctl = WowCompanion._spellsBook.ctl; ctl.croom, ctl.ctrlTab, ctl.onTabs = true, true, true; WowCompanion.padTabCtl.enter()')
@@ -330,42 +331,52 @@ for _ in range(6):
 c = ctlc(C)
 check(c.get('pos') == 8 and c.get('focus') == 'buttons', '10. the cursor on the bare A', c)
 c = press(C, 'PADDRIGHT')
-check(c.get('focus') == 'modes' and c.get('mrow') == 1 and c.get('pos') == 8, '10. Right past the grid: the chips, the main first', c)
+check(c.get('focus') == 'modes' and c.get('mrow') == 1 and c.get('pos') == 8, '10. Right past the grid: the gears, the Press row\'s first', c)
+c = press(C, 'PAD1')
+check(c.get('focus') == 'sheet' and c.get('sheet') == 1 and c.get('srow') == 1, '10. A on the Press gear: its page, the main row', c)
 press(C, 'PAD1')
 check(a(C, 'HDB()["f8"].fm') == 'r', '10. A on the main: the Jump\'s On press -> On release', a(C, 'HDB()["f8"].fm'))
 c = press(C, 'PADDDOWN')
-check(c.get('focus') == 'modes' and c.get('mrow') == 2, '10. Down: the second action', c)
+check(c.get('srow') == 1, '10. Down on the Press page out of combat: one row only (no alert out of combat)', c)
+c = press(C, 'PAD2')
+check(c.get('focus') == 'modes' and c.get('mrow') == 1, '10. B on the page: back to its gear', c)
+c = press(C, 'PADDDOWN')
+check(c.get('focus') == 'modes' and c.get('mrow') == 2, '10. Down: the Hold row\'s gear', c)
+c = press(C, 'PADDRIGHT')
+check(c.get('focus') == 'sheet' and c.get('sheet') == 2 and c.get('srow') == 1, '10. Right on the Hold gear: its page, the second action', c)
 press(C, 'PAD1')
 check(a(C, 'HDB()["f8"].dt') is True, '10. A: Hold -> Double tap')
-c = press(C, 'PADDRIGHT')
-check(c.get('mrow') == 3, '10. Right: the time', c)
+c = press(C, 'PADDDOWN')
+check(c.get('srow') == 2, '10. Down: the time', c)
 press(C, 'PAD1')
 check(a(C, 'HDB()["f8"].dw') == 350, '10. A on the time (a double tap): its window 300 -> 350 ms', a(C, 'HDB()["f8"].dw'))
-c = press(C, 'PADDLEFT')
-check(c.get('mrow') == 2, '10. Left: back to the second action', c)
+c = press(C, 'PADDUP')
+check(c.get('srow') == 1, '10. Up: back to the second action', c)
 press(C, 'PAD1')
 check(a(C, 'HDB()["f8"].dt') is None, '10. A: Double tap -> Hold')
-press(C, 'PADDRIGHT')
+press(C, 'PADDDOWN')
 press(C, 'PAD1')
 check(a(C, 'HDB()["f8"].hn') == 4, '10. A on the time (a hold): Settings\' 3 looks -> 4 (0.6 s)', a(C, 'HDB()["f8"].hn'))
-c = press(C, 'PADDUP')
-check(c.get('mrow') == 1, '10. Up: the main', c)
-c = press(C, 'PADDLEFT')
-check(c.get('focus') == 'buttons' and c.get('pos') == 8, '10. Left off the main: back to the grid, the same button', c)
-press(C, 'PADDRIGHT')
 c = press(C, 'PAD2')
-check(c.get('focus') == 'buttons' and c.get('pos') == 8, '10. B in the chips: back to the grid (not the tabs)', c)
+check(c.get('focus') == 'modes' and c.get('mrow') == 2, '10. B: back to the Hold gear', c)
+c = press(C, 'PAD2')
+check(c.get('focus') == 'buttons' and c.get('pos') == 8, '10. B on the gears: back to the grid (not the tabs)', c)
+press(C, 'PADDRIGHT')
+c = press(C, 'PADDLEFT')
+check(c.get('focus') == 'buttons' and c.get('pos') == 8, '10. Left off the gears: back to the grid, the same button', c)
 # in a fight: refused, nothing changes
 press(C, 'PADDRIGHT')
+press(C, 'PAD1')
 C.execute('fire("PLAYER_REGEN_DISABLED"); COMBAT = true; advance(0.2)')
 press(C, 'PAD1')
 check(a(C, 'HDB()["f8"].fm') == 'r', '10. A in a fight: refused (nothing changes)', a(C, 'HDB()["f8"].fm'))
 C.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); advance(1)')
 press(C, 'PAD2')
-# no hold on the place: no chips
+press(C, 'PAD2')
+# no hold on the place: no gears out of combat
 C.execute('HDB()["f8"] = nil; WowCompanion.padMap.emit(true); advance(1)')
 c = press(C, 'PADDRIGHT')
-check(c.get('focus') == 'buttons', '10. a place with no hold: Right stays on the grid', c)
+check(c.get('focus') == 'buttons', '10. a place with no hold (Out of combat): Right stays on the grid', c)
 C.execute('WowCompanion.padTabCtl.leave(); advance(1)')
 
 # ---------------------------------------------------------------- (11) LT + RT: no double tap (the coordinator, 2026-12-07: "the
@@ -393,10 +404,114 @@ r = pk(C, PM + '.placeRing(6, 1)')
 check(r[1] is False and abs((r[2] or 0) - a(C, PM + '.holdSecs()')) < 1e-9, '12. a place with nothing of its own: Settings\' point', dict(r))
 ab = open(os.path.join(HERE, '..', 'companion', 'app', 'src', 'main', 'assets', 'companion', 'addons', 'WowCompanion', 'ActionBar.lua'),
           encoding='utf-8').read()
-check('V = "nbar47"' in ab and 'pm.placeRing' in ab and 'b.hdDbl' in ab, '12. ActionBar nbar47 reads it at the press (b.hdDbl: no ring)')
+check('V = "nbar48"' in ab and 'pm.placeRing' in ab and 'b.hdDbl' in ab, '12. ActionBar nbar47 reads it at the press (b.hdDbl: no ring)')
+
+# ---------------------------------------------------------------- (13) THE SKILL ALERT (PadMap m230, Book b108, PadTabCtl p71; the user,
+# 2026-12-09: "visually alerts the player when the skill is ready, and usable (or if its used for buffs then it should flash if they
+# enter combat and its missing since we cant see buffs in combat)"): per character, per place, In combat only; the touch path (padtab
+# 39, 38, 0, 37 then 20 / 21 then the op), the controller's page (the In combat tab: the alert's six rows), the padmap's `al`, the app's
+# "salert" document; a buff's check = the last out-of-combat read carried into the fight, its own cast clears it
+AL = world()
+AL.execute('ACTIONINFO[20] = { "spell", 403 }; advance(0.5)')
+check(a(AL, PM + '.putHold(1, 2, 8, "spell", 3, "combat")') is True, '13. LT + A: an In combat hold (Lightning Shield)')
+n0 = nsent(AL)
+padtab(AL, 39, 38, 0, 37, 20, 1)
+AL.execute('advance(1)')
+check(a(AL, 'WowCompanionSpellsDB.alertBy == nil') is True, '13. with the room not entered (no cursor): nothing stored')
+
+
+def alof(W, k):
+    return W.eval('(function() for _, t in pairs(WowCompanionSpellsDB.alertBy or {}) do return t[%s] end end)()' % k)
+
+
+# the cursor is the room's: open it on LT + A first (touch's code 37 goes to the button the cursor is on)
+AL.execute('local ctl = WowCompanion._spellsBook.ctl; ctl.croom, ctl.ctrlTab, ctl.onTabs = true, true, true; WowCompanion.padTabCtl.enter()')
+for _ in range(10):
+    c = ctlc(AL)
+    if c.get('set') == 2 and c.get('pos') == 8 and c.get('focus') == 'buttons':
+        break
+    if c.get('focus') != 'buttons':
+        press(AL, 'PADDDOWN')
+    elif c.get('set') != 2:
+        AL.execute('WowCompanion.padTabCtl.state().set = 2')
+        press(AL, 'PADDLEFT')
+    else:
+        press(AL, 'PADDRIGHT')
+AL.execute('local t = WowCompanion.padTabCtl.state(); t.set, t.pos, t.focus = 2, 8, "buttons"')
+AL.execute('WowCompanion.padTabCtl.press("PADRSHOULDER"); NOW = NOW + 0.1')
+c = ctlc(AL)
+check(c.get('view') == 'combat' and c.get('shown') == 2 and c.get('pos') == 8, '13. the room on the In combat tab, LT + A', c)
+padtab(AL, 39, 38, 0, 37, 20, 1)
+AL.execute('advance(1)')
+m = alof(AL, LTA)
+check(m is not None and m['m'] is not None and m['m']['st'] == 1 and m['m']['c'] == 1 and m['m']['i'] == 2,
+      '13. touch: code 37, 20, 1 = the Press alert on (glow, gold, medium)', m and dict(m['m'] or {}))
+for op, field, want in ((4, 'st', 3), (8, 'c', 3), (14, 'i', 3), (17, 'sp', 3)):
+    padtab(AL, 39, 38, 0, 37, 20, op)
+    AL.execute('advance(0.3)')
+    got = alof(AL, LTA)['m'][field]
+    check(got == want, '13. touch op %d: %s = %d' % (op, field, want), got)
+padtab(AL, 39, 38, 0, 37, 21, 19)
+AL.execute('advance(0.3)')
+al = alof(AL, LTA)['a']
+check(al is not None and al['b'] == 1, '13. touch: 21 then 19 = the hold\'s alert on, a buff\'s check', al and dict(al))
+pm_doc = (docs(AL, 0, 'padmap') or [{}])[-1].get('m') or {}
+sets = pm_doc.get('sets') or []
+sl2 = [x for x in sets if isinstance(x, dict) and x.get('set') == 2]
+slot = ([y for y in sl2[0]['slots'] if isinstance(y, dict) and y.get('pos') == 8] or [{}])[0] if sl2 else {}
+check(isinstance(slot, dict) and (slot.get('al') or {}).get('a', {}).get('b') == 1 and (slot.get('al') or {}).get('m', {}).get('st') == 3,
+      '13. the padmap slot carries `al` (m and a)', slot.get('al') if isinstance(slot, dict) else slot)
+# the controller's page on the In combat tab: Right = the gears, A = the Press page: the main, then the alert's six rows
+c = press(AL, 'PADDRIGHT')
+check(c.get('focus') == 'modes' and c.get('mrow') == 1, '13. the gears (In combat tab)', c)
+c = press(AL, 'PAD1')
+check(c.get('focus') == 'sheet' and c.get('sheet') == 1, '13. A: the Press page', c)
+c = press(AL, 'PADDDOWN')       # aon
+c = press(AL, 'PADDDOWN')       # ast
+press(AL, 'PAD1')
+check(alof(AL, LTA)['m']['st'] == 4, '13. A on the style: flash -> outline', alof(AL, LTA)['m']['st'])
+press(AL, 'PADDLEFT')
+check(alof(AL, LTA)['m']['st'] == 3, '13. Left on the style: outline -> flash', alof(AL, LTA)['m']['st'])
+for _ in range(10):
+    press(AL, 'PADDDOWN')
+c = ctlc(AL)
+check(c.get('srow') == 7, '13. the Press page has seven rows (the main, the alert\'s six)', c)
+press(AL, 'PADDUP'); press(AL, 'PADDUP'); press(AL, 'PADDUP'); press(AL, 'PADDUP'); press(AL, 'PADDUP')
+c = press(AL, 'PAD1')
+check(c.get('srow') == 2 and alof(AL, LTA)['m'] is None, '13. A on the alert\'s On row: off', alof(AL, LTA))
+press(AL, 'PAD1')
+check(alof(AL, LTA)['m'] is not None, '13. A again: on')
+press(AL, 'PAD2'); press(AL, 'PAD2')
+# the app's document: the spells and the missing buffs
+d = (docs(AL, n0, 'salert') or [None])[-1]
+check(d is not None and {x['id'] for x in d['a']} == {403, 324} and d['ms'] == [], '13. "salert": Lightning Bolt and Lightning Shield, none missing', d)
+# a fight starting with Lightning Shield missing (the last read out of combat had none): it is missing; its cast clears it
+AL.execute('AURAS.player = {}; fire("UNIT_AURA", "player"); fire("PLAYER_REGEN_DISABLED"); COMBAT = true; advance(0.2)')
+d = docs(AL, n0, 'salert')[-1]
+check(d['ms'] == [324], '13. the fight starts without the buff: Lightning Shield missing', d)
+check(a(AL, PM + '.alertMissing(324)') is True and a(AL, PM + '.alertMissing(403)') is not True, '13. alertMissing: the buff only')
+AL.execute('AURAS.player = { secret = true, "x" }; fire("UNIT_AURA", "player"); advance(0.2)')
+check(a(AL, PM + '.alertMissing(324)') is True, '13. a fight\'s (secret) auras are never read: still missing')
+AL.execute('fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 324); advance(0.2)')
+d = docs(AL, n0, 'salert')[-1]
+check(d['ms'] == [] and a(AL, PM + '.alertMissing(324)') is not True, '13. its cast in the fight clears it', d)
+AL.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); advance(1)')
+# the buff up before the fight: not missing
+AL.execute('AURAS.player = { "Lightning Shield" }; fire("UNIT_AURA", "player"); fire("PLAYER_REGEN_DISABLED"); COMBAT = true; advance(0.2)')
+check(a(AL, PM + '.alertMissing(324)') is not True, '13. the buff up at the fight\'s start: not missing')
+st0 = alof(AL, LTA)['m']['st']
+padtab(AL, 39, 38, 0, 37, 20, 4 if st0 != 3 else 5)
+AL.execute('advance(0.3)')
+check(alof(AL, LTA)['m']['st'] == st0, '13. in a fight: the setting is refused', alof(AL, LTA)['m']['st'])
+AL.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); advance(1)')
+check(a(AL, 'WowCompanion.padMap.alertSpells()[403] ~= nil') is True, '13. alertSpells: the top bar\'s list by spell id')
+ab2 = ab
+check('V = "nbar48"' in ab2 and 'function NB.alertTick(fight)' in ab2 and 'pm.alertSpells' in ab2 and 'isActive' in ab2,
+      '13. ActionBar nbar48 draws it on the top bar (usable + isActive, the missing buff)')
+check('local PV = "m230"' in pm and 'local BV = "b108"' in bk and 'local CV = "p71"' in ptc, '13. the tags m230 / b108 / p71')
 
 # ---------------------------------------------------------------- (9) no trace
-for W, nm in ((L, 'the store'), (M, 'out of combat'), (F, 'in a fight'), (C, 'the controller')):
+for W, nm in ((L, 'the store'), (M, 'out of combat'), (F, 'in a fight'), (C, 'the controller'), (AL, 'the skill alert')):
     check(not lst(W, 'SPY') and not lst(W, 'SNIPERR') and not lst(W, 'HANDLEERR') and not lst(W, 'ERRS'),
           '9. ' + nm + ': no SetBinding / SetCVar / macro write, no snippet / handle / event error', clean(W))
 

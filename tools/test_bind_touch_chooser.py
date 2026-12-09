@@ -138,8 +138,8 @@ check(ctl(R).get('chooser') is None and ctl(R).get('cbon') == n, "c. the bar Off
       (ctl(R).get('chooser'), n, ctl(R).get('cbon')))
 
 # ================================================================ d. the tags
-check('local CV = "p70"' in SRC["padtabctl"] and "p69 A FINGER'S BIND" in SRC["padtabctl"], "d. PadTabCtl p69 and its note")
-check('local BV = "b107"' in SRC["book"] and "b102 A FINGER'S BIND" in SRC["book"], "d. Book b102 and its note")
+check('local CV = "p71"' in SRC["padtabctl"] and "p69 A FINGER'S BIND" in SRC["padtabctl"], "d. PadTabCtl p69 and its note")
+check('local BV = "b108"' in SRC["book"] and "b102 A FINGER'S BIND" in SRC["book"], "d. Book b102 and its note")
 
 print("\n%d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)

@@ -67,7 +67,12 @@ object PadMapModel {
                     val hold: Ref? = null,
                     /** m190 PER TAB (the user on test 1528: "It should be seperate"): In combat's hold spell (the padmap's `hc`); [hold] is
                      *  Out of combat's */
-                    val holdCombat: Ref? = null) {
+                    val holdCombat: Ref? = null,
+                    /** m230 THE SKILL ALERT (the padmap's `al`): In combat's alert on the press ([alertMain]) and on the hold / double
+                     *  tap ([alertAlt]); null = none */
+                    val alertMain: SkillAlert.Look? = null, val alertAlt: SkillAlert.Look? = null) {
+        /** the alert of side [alt] (the Hold row's) */
+        fun alertOf(alt: Boolean): SkillAlert.Look? = if (alt) alertAlt else alertMain
         /** the hold spell of tab [combat] (In combat / Out of combat) */
         fun holdOf(combat: Boolean): Ref? = if (combat) holdCombat else hold
     }
@@ -245,7 +250,9 @@ object PadMapModel {
                 PadSet(s.optInt("set", 0), objects(s.optJSONArray("slots")).map { o ->
                     Slot(o.optInt("pos", 0), intOrNull(o, "s"), kind(o.optString("kind", "")), intOrNull(o, "id"), textOrNull(o, "n"), o.optInt("i", 0),
                         ref(o.optJSONObject("c")), ref(o.optJSONObject("o")), ref(o.optJSONObject("cf")), o.optBoolean("sa", false), key = textOrNull(o, "key"),
-                        ov = o.optBoolean("ov", false), overMacro = o.optBoolean("um", false), hold = ref(o.optJSONObject("h")), holdCombat = ref(o.optJSONObject("hc")))
+                        ov = o.optBoolean("ov", false), overMacro = o.optBoolean("um", false), hold = ref(o.optJSONObject("h")), holdCombat = ref(o.optJSONObject("hc")),
+                        alertMain = SkillAlert.parseLook(o.optJSONObject("al")?.optJSONObject("m")),
+                        alertAlt = SkillAlert.parseLook(o.optJSONObject("al")?.optJSONObject("a")))
                 })
             },
             general = count(macros?.optJSONObject("general")),
@@ -672,9 +679,13 @@ object PadMapModel {
         val rslots: List<Int> = emptyList(),
         val rplate: Int = 1,
         val rrow: Int = 1,
-        /** feat/button-modes (PadTabCtl p68): the chip under the controller's cursor while the focus is "modes" (1 the main action, 2 the
-         *  second action, 3 the time), 0 none */
+        /** feat/button-modes (PadTabCtl p68) -> feat/ctl-skill-gear (p71): the gear under the controller's cursor while the focus is
+         *  "modes" (1 the Press row's, 2 the Hold row's), 0 none */
         val mrow: Int = 0,
+        /** p71 THE SKILL'S PAGE: open by the controller (focus "sheet"): 1 the Press skill's, 2 the Hold skill's (0 none), and its row
+         *  under the cursor (1-based, PadTabPage.sheetRows' order) */
+        val sheet: Int = 0,
+        val srow: Int = 0,
         val rbox: String? = null,
         val revn: Int = 0,
         val rev: String? = null,
@@ -761,6 +772,8 @@ object PadMapModel {
             rplate = c.optInt("rplate", 1).coerceIn(1, 7),
             rrow = c.optInt("rrow", 1).coerceIn(1, 4),
             mrow = c.optInt("mrow", 0).coerceIn(0, 3),
+            sheet = c.optInt("sheet", 0).coerceIn(0, 2),
+            srow = c.optInt("srow", 0).coerceIn(0, 9),
             rbox = textOrNull(c, "rbox"),
             revn = c.optInt("revn", 0),
             rev = textOrNull(c, "rev"),
@@ -1060,6 +1073,9 @@ object PadMapModel {
      *  page pick leaves 39, 38, 37 for the SECOND page: the Spellbook room's tab touch (nothing outside that room) */
     const val P4_HOLD_MODE = 37
     fun holdModeCells(v: Int): List<Pair<String, Int>> = page4(P4_HOLD_MODE) + (ROW_PADTAB to v)
+    /** m230 THE SKILL ALERT (Book b108): code 37, then 20 (the Press skill's) / 21 (the Hold skill's), then the op (PadMap OV.alert.OPS:
+     *  0 off, 1 on, 2-5 the style, 6-11 the colour, 12-14 the intensity, 15-17 the speed, 18 ready, 19 a buff missing) */
+    fun alertCells(alt: Boolean, op: Int): List<Pair<String, Int>> = page4(P4_HOLD_MODE) + (ROW_PADTAB to (if (alt) 21 else 20)) + (ROW_PADTAB to op)
     /** feat/button-modes THE LT / RT PROBE (test builds only; the user's pick 2026-12-07: "Probe it on the Thor first"): Book's
      *  fourth-page code 38 starts PadMap's read-only probe (LtRtProbe: sent by a test build only) */
     const val P4_LTRT_PROBE = 38

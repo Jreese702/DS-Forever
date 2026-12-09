@@ -37,7 +37,7 @@ def done():
     sys.exit(1 if fails else 0)
 
 
-check('local PV = "m229"' in SRC and 'm215 CALL PET FIRST' in SRC, "0. PadMap's tag m215 and its note")
+check('local PV = "m230"' in SRC and 'm215 CALL PET FIRST' in SRC, "0. PadMap's tag m215 and its note")
 
 pet = re.search(r'-- PET-BEGIN[^\n]*\n(.*?)-- PET-END', SRC, re.S)
 glue = re.search(r'(-- the character\'s class token \(plain\).*?)-- m211 END', SRC, re.S)

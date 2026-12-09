@@ -151,8 +151,8 @@ def fsglog(L):
 HUB, BOOK = src("WowCompanionHub", "Hub.lua"), src("WowCompanionSpells", "Book.lua")
 check(re.search(r'local HV = "hub96"', HUB) is not None and "hub95 SMART GRAPHICS' OFF PUTS THE RENDER SCALE BACK" in HUB
       and "hub91 THE OPEN WORLD / CITY PRESETS" in HUB and "hub90 SMART GRAPHICS' MENU" in HUB, "A1. Hub hub95 and its note (hub90's, hub91's kept)")
-check(re.search(r'local BV = "b107"', BOOK) is not None and "b95 THE OPEN WORLD / CITY PRESETS" in BOOK, "A2. Book b96 (b95's note kept)")
-check(re.search(r'local BV = "b107"', BOOK) is not None and "b94 SMART GRAPHICS' MENU" in BOOK, "A2. Book b94 and its note")
+check(re.search(r'local BV = "b108"', BOOK) is not None and "b95 THE OPEN WORLD / CITY PRESETS" in BOOK, "A2. Book b96 (b95's note kept)")
+check(re.search(r'local BV = "b108"', BOOK) is not None and "b94 SMART GRAPHICS' MENU" in BOOK, "A2. Book b94 and its note")
 check(len(re.findall(r'(?m)^local ', BOOK)) == 114, "A3. Book's main chunk adds no local", len(re.findall(r'(?m)^local ', BOOK)))
 
 # ================================================================ B present

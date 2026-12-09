@@ -339,7 +339,7 @@ comp = lupa.LuaRuntime().eval('function(s, n) local f, e = loadstring(s, n); ret
 for k in ("spells", "book", "padmap"):
     e = comp(SRC[k], k)
     check(e is None, "a. Lua 5.1 compiles %s" % os.path.basename(F[k]), e or '')
-check('local SV = "s20"' in SRC["spells"] and 'local BV = "b107"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172,
+check('local SV = "s20"' in SRC["spells"] and 'local BV = "b108"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172,
       "a. the versions: Spells s14, Book b65, PadMap m166")
 check('s14 THE MACRO BUILDER v2 (the user, 2026-11-16: the Macros room\'s recipes "make no sense"' in SRC["spells"],
       "a. Spells s14's header note quotes the user")
@@ -1953,7 +1953,7 @@ check(clean(L) == {}, "af. clean (the fight)", clean(L))
 check('"I changed a macro and its using the old ability on it, like it didn\'t save"' in SRC["spells"]
       and '"I changed a macro and its using the old ability on it,\n-- like it didn\'t save"' in SRC["padmap"],
       "ag. Spells s20 and PadMap m229 quote the user")
-check('local PV = "m229"' in SRC["padmap"] and 'macroEdited = function(name) return OV.macEdited(name) end' in SRC["padmap"],
+check('local PV = "m230"' in SRC["padmap"] and 'macroEdited = function(name) return OV.macEdited(name) end' in SRC["padmap"],
       "ag. PadMap m229: WC.padMap.macroEdited")
 L = opened([("Alpha", "/cast Lightning Bolt")], CHAR)
 # the bar: Alpha on slot 1 (the game's own road), the router's per-slot copy of its text

@@ -148,7 +148,7 @@ for want in ('OV.gateLater("attack", function() pcall(attackApply); R.edgeEmit(t
              'OV.gateLater("attack", function() pcall(attackApply); pcall(emit, true); WC.push() end)'):
     check(want in padmap, "g3. automatic: " + want[:70])
 check('doc.pg = WC.slotGate.doc()' in padmap, "g5. the padmap document carries pg")
-check('local SV = "s20"' in spells and 'local BV = "b107"' in book and 'local PV = "m229"' in padmap, "g6. Spells s19, Book b101, PadMap m226")
+check('local SV = "s20"' in spells and 'local BV = "b108"' in book and 'local PV = "m230"' in padmap, "g6. Spells s19, Book b101, PadMap m226")
 check(not re.search(r'\b(SetCVar|SetBinding|SaveBindings|CreateMacro|EditMacro|hooksecurefunc|SetScript)\b', re.sub(r'--[^\n]*', '', m.group(0))),
       "g7. the gate writes no CVar, binding or macro and hooks nothing")
 
