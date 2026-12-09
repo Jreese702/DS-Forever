@@ -167,11 +167,20 @@ def part1(chk):
     chk("Edit Mode preview off on every container", hud.edit is False and hdeb.edit is False and tdeb.edit is False and tbuf.edit is False)
     hg, hdg = lst(hud.groups), lst(hdeb.groups)
     # prd26 (the 1.0.38 report: buffs and debuffs on one side since prd20): the buffs on the left, the debuffs on the right, as before
-    chk("HUD: the buffs' container (HELPFUL, at most BUFF_MAX, lasting BUFF_DUR or less) and the debuffs' own (HARMFUL with a duration, at most DEBUFF_MAX)",
-        [g.key for g in hg] == ["buffs"] and [g.filter for g in hg] == ["HELPFUL"] and [g.key for g in hdg] == ["debuffs"]
-        and [g.filter for g in hdg] == ["HARMFUL"] and hg[0].opts.maxFrameCount == P.BUFF_MAX and hdg[0].opts.maxFrameCount == P.DEBUFF_MAX
-        and hg[0].opts.candidateFilters.maxDuration == P.BUFF_DUR and hdg[0].opts.candidateFilters.maxDuration == float("inf"),
+    # prd27 (the user on 1.0.49: Rapid Fire missing more than half the time): your own short buffs get their own slots FIRST, then the
+    # rest; the two filters are complements ("!" negates), so no aura can sit in both
+    chk("HUD: the buffs' container = YOUR short buffs first (HELPFUL|PLAYER, at most MINE_MAX) then the others' (HELPFUL|!PLAYER, at most "
+        "OTHER_MAX), both lasting BUFF_DUR or less; the debuffs' own (HARMFUL with a duration, at most DEBUFF_MAX)",
+        [g.key for g in hg] == ["mine", "buffs"] and [g.filter for g in hg] == ["HELPFUL|PLAYER", "HELPFUL|!PLAYER"]
+        and [g.key for g in hdg] == ["debuffs"] and [g.filter for g in hdg] == ["HARMFUL"]
+        and hg[0].opts.maxFrameCount == P.MINE_MAX and hg[1].opts.maxFrameCount == P.OTHER_MAX and hdg[0].opts.maxFrameCount == P.DEBUFF_MAX
+        and hg[0].opts.candidateFilters.maxDuration == P.BUFF_DUR and hg[1].opts.candidateFilters.maxDuration == P.BUFF_DUR
+        and hdg[0].opts.candidateFilters.maxDuration == float("inf"),
         ([(g.key, g.filter) for g in hg], [(g.key, g.filter) for g in hdg]))
+    uk0 = A.boxes.hud.host.w / P.W
+    per = int((hud.fline / uk0 + P.IGAP + 1e-6) // (P.ICON + P.IGAP))
+    chk("HUD: MINE_MAX + OTHER_MAX fit the buffs' two lines (%d a line)" % per, P.MINE_MAX + P.OTHER_MAX <= 2 * per and P.MINE_MAX <= per,
+        (per, P.MINE_MAX, P.OTHER_MAX))
     hw = A.boxes.hud.host.w
     uk = hw / P.W                                   # Trail's u(): the bar's width in UI units over its width in 1080-line px
     chk("HUD: the buffs flow from the bar's left edge, growing right then down",
@@ -336,7 +345,7 @@ def part1(chk):
     chk("the hub document's word (abox): every piece ok", w.v == "ab1" and w.b.hud == "ok" and w.b.hdeb == "ok" and w.b.tdeb == "ok" and w.b.tbuf == "ok", dict(w.b))
     # TAGS
     hub = open(os.path.join(ADDONS, "WowCompanionHub", "Hub.lua"), encoding="utf-8").read()
-    chk("tags: Trail prd23 / ab1 / tt6, Hub hub75 / uf26", P.V == "prd26" and A.V == "ab1" and T.V == "tt6" and UF.V == "uf26"
+    chk("tags: Trail prd23 / ab1 / tt6, Hub hub75 / uf26", P.V == "prd27" and A.V == "ab1" and T.V == "tt6" and UF.V == "uf26"
         and re.search(r'local HV = "hub96"', hub) is not None, (P.V, A.V, T.V, UF.V))
 
     # A CLIENT WITHOUT THE CONTAINER (CreateFrame refuses the type): the old rows, as before, and the probe says so
