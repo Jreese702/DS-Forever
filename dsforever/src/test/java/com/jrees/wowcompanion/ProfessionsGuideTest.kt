@@ -66,10 +66,10 @@ class ProfessionsGuideTest {
     @Test fun wordsTheCard() {
         val l = M.guideLines(M.parseGuide(guide(train = JSONObject().put("rank", "Expert").put("st", "ready").put("at", 150)
             .put("who", "Kitta Firewind").put("zone", "Elwynn Forest")))!!)
-        assertEquals("Craft Runed Copper Rod ×7  (to 145)", l.main)
+        assertEquals("Craft Runed Copper Rod ×7 (to 145)", l.main)
         assertEquals("Need 3 Copper Bar", l.mats); assertTrue(l.matsShort)
         assertEquals("Train Expert now: Kitta Firewind, Elwynn Forest", l.train); assertTrue(l.trainNow)
-        assertTrue(l.head.contains("step 12 of 40"))
+        assertTrue(l.head.contains("Step 12/40"))
         val ready = M.guideLines(M.parseGuide(guide(mats = JSONArray().put(JSONObject().put("name", "Copper Bar").put("need", 2).put("have", 5))))!!)
         assertEquals("Materials ready", ready.mats); assertFalse(ready.matsShort); assertNull(ready.train)
         val book = M.guideLines(M.parseGuide(guide(train = JSONObject().put("rank", "Expert").put("st", "level").put("lvl", 20)
@@ -82,5 +82,22 @@ class ProfessionsGuideTest {
         assertTrue(grey.main.endsWith("(grey)")); assertEquals("Grey now (no more points). Try Linen Bag (orange)", grey.mats); assertTrue(grey.matsShort)
         val done = M.guideLines(M.parseGuide(guide(done = true))!!)
         assertEquals("Route complete", done.main); assertNull(done.mats)
+    }
+
+    private fun asset(name: String): String {
+        val rel = "companion/app/src/main/assets/companion/$name"
+        return listOf(java.io.File(rel), java.io.File("../$rel"), java.io.File("../../$rel")).first { it.isFile }.readText()
+    }
+
+    /** the card's words in Spanish and French (DS Forever's i18n files: whole sentences, so a translation can reorder them) */
+    @Test fun cardWordsTranslate() {
+        Tr.load("es", asset("i18n/es.json")); Tr.load("fr", asset("i18n/fr.json"))
+        assertEquals("Fabrica Runed Copper Rod ×7 (hasta 145)", Tr.t("Craft Runed Copper Rod ×7 (to 145)", "es"))
+        assertEquals("Paso 12/40", Tr.t("Step 12/40", "es"))
+        assertEquals("Faltan 3 Copper Bar", Tr.t("Need 3 Copper Bar", "es"))
+        assertEquals("Entrena Expert ya: Kitta Firewind, Elwynn Forest", Tr.t(Tr.t("Train Expert", "es") + " now: Kitta Firewind, Elwynn Forest", "es"))
+        assertEquals("Composants prêts", Tr.t("Materials ready", "fr"))
+        assertEquals("Pas encore dans la liste : ouvrez Tailoring dans le jeu", Tr.t("Not in this list yet: open Tailoring in the game", "fr"))
+        assertEquals("Apprenez-la d'abord : Pattern: Linen Bag", Tr.t("Learn it first: Pattern: Linen Bag", "fr"))
     }
 }

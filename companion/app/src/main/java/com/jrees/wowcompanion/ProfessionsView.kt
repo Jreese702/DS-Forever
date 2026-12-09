@@ -875,20 +875,23 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             UiKit.listLine(c, box, gr != null && gr.id == recipe?.id)
             c.drawRect(box.left + 2f, box.top + 8f, box.left + 7f, box.bottom - 8f, guideMark)
             val x = box.left + 22f; val w = box.right - 16f - x
-            val ph = UiKit.bodyPaint(20f, Theme.gold)
-            c.drawText(fit(lines.head, ph, w), x, box.top + 32f, ph)
-            val pm = fitted(lines.main, UiKit.bodyPaint(26f, if (g.done) Theme.dim else Theme.text), w, 19f)
-            c.drawText(fit(lines.main, pm, w), x, box.top + 68f, pm)
+            // the card's lines are already in the player's language (guideLines): shrunk a little, then cut with a measured "…"
+            fun line(t: String, p: Paint, min: Float, ly: Float) {
+                fitted(t, p, w, min)
+                val s = if (p.measureText(t) <= w) t
+                    else t.substring(0, p.breakText(t, true, maxOf(0f, w - p.measureText("…")), null)).trimEnd() + "…"
+                c.drawText(s, x, ly, p)
+            }
+            line(lines.head, UiKit.bodyPaint(20f, Theme.gold), 17f, box.top + 32f)
+            line(lines.main, UiKit.bodyPaint(26f, if (g.done) Theme.dim else Theme.text), 19f, box.top + 68f)
             var ly = box.top + 68f
             lines.mats?.let { t ->
                 ly += 30f
-                val p = UiKit.bodyPaint(21f, if (lines.matsShort) Theme.unusable else Theme.dim)
-                c.drawText(fit(t, p, w), x, ly, p)
+                line(t, UiKit.bodyPaint(21f, if (lines.matsShort) Theme.unusable else Theme.dim), 17f, ly)
             }
             lines.train?.let { t ->
                 ly += 30f
-                val p = UiKit.bodyPaint(21f, if (lines.trainNow) Theme.gold else Theme.dim)
-                c.drawText(fit(t, p, w), x, ly, p)
+                line(t, UiKit.bodyPaint(21f, if (lines.trainNow) Theme.gold else Theme.dim), 17f, ly)
             }
             val act = {
                 if (gr != null) {
@@ -896,11 +899,14 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                     if (!g.grey && g.crafts > 0) count[gr.id] = minOf(g.crafts, M.MAKE_MAX)
                     showRecipe(book, gr.id)
                     choose(book, gr.id)
+                    // the cursor onto the guided recipe, as the add-on's own pick does (pickFromLevelSmith)
+                    focus = Fk.Rec(gr.id); lastRow = focus
+                    postDelayed({ keepInView(); invalidate() }, 60)
                 } else {
                     message = when {
-                        g.done -> "LevelSmith: route complete"
-                        !g.learned -> "Learn it first" + (g.get?.let { ": $it" } ?: "")
-                        else -> "Not in this list yet: open ${book.name} in the game"
+                        g.done -> Tr.t("LevelSmith: route complete")
+                        !g.learned -> g.get?.let { Tr.t("Learn it first: $it") } ?: Tr.t("Learn it first")
+                        else -> Tr.t("Not in this list yet: open ${book.name} in the game")
                     }
                     messageAt = SystemClock.uptimeMillis()
                     postInvalidateDelayed(MESSAGE_MS + 50)

@@ -756,35 +756,40 @@ object ProfessionsModel {
     /** the card's lines: heading, what to craft, materials, training (the last two may be null) */
     class GuideLines(val head: String, val main: String, val mats: String?, val matsShort: Boolean, val train: String?, val trainNow: Boolean)
 
+    /**
+     * The card's words go through [Tr] (es / fr: whole sentences, as plain words or templates, so a translation can reorder them);
+     * the heading is short (terse page text): "LevelSmith · Step 12/40 · 150/300".
+     */
     fun guideLines(g: Guide): GuideLines {
-        val head = if (g.steps > 0 && !g.done) "LevelSmith  ·  step ${g.stepNo} of ${g.steps}  ·  ${g.skill} / ${g.total}"
-                   else "LevelSmith  ·  ${g.skill} / ${g.total}"
+        val head = if (g.steps > 0 && !g.done) "LevelSmith  ·  " + Tr.t("Step ${g.stepNo}/${g.steps}") + "  ·  ${g.skill}/${g.total}"
+                   else "LevelSmith  ·  ${g.skill}/${g.total}"
         val main = when {
-            g.done -> "Route complete"
-            g.recipe == null -> "Next step not matched yet"
-            g.crafts > 0 -> "Craft ${g.recipe} ×${g.crafts}" + (if (g.to > 0) "  (to ${g.to})" else "")
-            else -> "Craft ${g.recipe}"
+            g.done -> Tr.t("Route complete")
+            g.recipe == null -> Tr.t("Next step not matched yet")
+            g.crafts > 0 && g.to > 0 -> Tr.t("Craft ${g.recipe} ×${g.crafts} (to ${g.to})")
+            g.crafts > 0 -> Tr.t("Craft ${g.recipe} ×${g.crafts}")
+            else -> Tr.t("Craft ${g.recipe}")
         }
         val short = g.mats.filter { it.have < it.need }
         val mats = when {
-            g.grey && !g.done -> g.alt ?: "Grey now: no more points from this"
+            g.grey && !g.done -> g.alt ?: Tr.t("Grey now: no more points from this")
             g.done || g.mats.isEmpty() -> null
-            short.isEmpty() -> "Materials ready"
-            else -> "Need " + short.joinToString(", ") { "${it.need - it.have} ${it.name ?: "item ${it.item}"}" }
+            short.isEmpty() -> Tr.t("Materials ready")
+            else -> Tr.t("Need " + short.joinToString(", ") { "${it.need - it.have} ${it.name ?: Tr.t("item ${it.item}")}" })
         }
         val t = g.train
         val train = t?.let {
             val where = listOfNotNull(it.trainer, it.zone).joinToString(", ")
-            val what = it.how ?: "Train ${it.rank}"
+            val what = it.how ?: Tr.t("Train ${it.rank}")
             when (it.status) {
-                "ready" -> "$what now" + (if (where.isNotEmpty()) ": $where" else "")
-                "level" -> "$what at level ${it.level}"
-                else -> "$what at skill ${it.at}"
+                "ready" -> if (where.isNotEmpty()) Tr.t("$what now: $where") else Tr.t("$what now")
+                "level" -> Tr.t("$what at level ${it.level}")
+                else -> Tr.t("$what at skill ${it.at}")
             }
         }
         val mainShown = when {
-            !g.learned && !g.done && g.recipe != null -> "$main  (not learned)"
-            g.grey && !g.done -> "$main  (grey)"
+            !g.learned && !g.done && g.recipe != null -> Tr.t("$main (not learned)")
+            g.grey && !g.done -> Tr.t("$main (grey)")
             else -> main
         }
         return GuideLines(head, mainShown, mats, short.isNotEmpty() || (g.grey && !g.done), train, t?.status == "ready")
