@@ -187,6 +187,18 @@ object Settings {
         set(v) { if (v != lighterMode) { prefs?.edit()?.putBoolean("lighterMode", v)?.apply(); changed() } }
 
     /**
+     * TOOLTIP AT THE RETICLE (issue 566; the user's pick 2026-12-09, "Option, default ON"): the game drops its pointer on camera-stick
+     * input (GamePadCursorAutoDisableSticks), so a unit's tooltip closed and none showed under the camera. On, the game's own
+     * GamePadCursorCentering 1 is written into Config.wtf at the next start (GameConfigWtf.ensure's reticleTooltip): with the controller
+     * the pointer sits at the screen's centre, so the unit under the reticle gets its tooltip as in the game's own controller mode. Off,
+     * the line goes. Default on, for players who never touched it too; their choice wins. Never GamePadCursorCenteredEmulation (clicks).
+     * No add-on writes it.
+     */
+    var reticleTooltip: Boolean
+        get() = prefs?.getBoolean("reticleTooltip", true) ?: true
+        set(v) { if (v != reticleTooltip) { prefs?.edit()?.putBoolean("reticleTooltip", v)?.apply(); changed() } }
+
+    /**
      * HOME MAP: FULL DETAIL (the user, 2026-11-17: "turn this into a Thor based toggle"): Home's open map zooms out past its zone onto the
      * Map room's art, down to the whole world. Unset = DeviceTier.homeMapFullDetail (on for the 16 GB Thor Max, off for the smaller
      * Thors and an unknown RAM). Off = today's lighter map (the zone's minimap tiles, no zoom past the zone); the map controls stay.

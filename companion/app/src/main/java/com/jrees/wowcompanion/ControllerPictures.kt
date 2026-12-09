@@ -42,7 +42,7 @@ object ControllerPictures {
 
     /** the ids with a picture of their own (every Controller tile) */
     val IDS = setOf(ABXY, GLYPHS, PET_B, SMART_Y, PAUSE, ITEM, SPELL, CLASS_L, CLASS_R, GameUi.PMODE_ID, GameUi.SRES_ID, GameUi.ATK_ID,
-        ATTACK_CAST, GameUi.SHOT_ID, HOLD_TIME, CD_NUMBERS)
+        ATTACK_CAST, GameUi.SHOT_ID, HOLD_TIME, CD_NUMBERS, RETICLE_TIP)
 
     const val ABXY = "abxy"; const val GLYPHS = "glyphs"; const val PET_B = "petb"; const val SMART_Y = "smarty"
     const val PAUSE = "pause"; const val ITEM = "item"; const val SPELL = "spell"; const val CLASS_L = "classL"; const val CLASS_R = "classR"
@@ -51,6 +51,8 @@ object ControllerPictures {
     const val HOLD_TIME = "holdtime"
     /** Settings' "Cooldown numbers" tile (the user, 2026-12-05: On / Off, off by default; CastSettings.cdNumbers) */
     const val CD_NUMBERS = "cdnumbers"
+    /** issue 566: Settings' "Tooltip at the reticle" tile (On / Off, on by default; Settings.reticleTooltip) */
+    const val RETICLE_TIP = "reticletip"
 
     /** sample icons (icons.pak file ids; never the player's own): food, water and three buffs for Smart Y, a few consumables and spells
      *  for the wheels, the res, the pet, Auto Shot, a harmful spell */
@@ -117,6 +119,7 @@ object ControllerPictures {
             GameUi.SHOT_ID -> autoShot(c, look)
             HOLD_TIME -> holdTime(c, look)
             CD_NUMBERS -> cdNumbers(c, look)
+            RETICLE_TIP -> reticleTip(c, look)
         }
     }
 
@@ -148,6 +151,23 @@ object ControllerPictures {
     }
     /** Cooldown numbers (the user, 2026-12-05): three sample buttons, two cooling under the game's dark sweep - with [Look.on] their
      *  seconds in the middle (white over a dark edge, as the bars draw them), Off the sweep alone; the band's clock counts them down */
+    /** issue 566: a reticle at the centre and, while on, a unit tooltip beside it (a name line and two grey lines) */
+    private fun reticleTip(c: Canvas, look: Look) {
+        val cx = 70f; val cy = H / 2f; val r = 18f
+        pS.color = if (look.on) Color.WHITE else Color.argb(150, 255, 255, 255); pS.strokeWidth = 3f
+        c.drawCircle(cx, cy, r, pS)
+        c.drawLine(cx - r - 8f, cy, cx - r + 6f, cy, pS); c.drawLine(cx + r - 6f, cy, cx + r + 8f, cy, pS)
+        c.drawLine(cx, cy - r - 8f, cx, cy - r + 6f, pS); c.drawLine(cx, cy + r - 6f, cx, cy + r + 8f, pS)
+        if (!look.on) return
+        val box = RectF(cx + r + 16f, cy - 30f, cx + r + 120f, cy + 26f)
+        pF.color = Color.argb(225, 10, 12, 30); c.drawRoundRect(box, 5f, 5f, pF)
+        pS.strokeWidth = 2f; pS.color = Color.argb(200, 150, 150, 160); c.drawRoundRect(box, 5f, 5f, pS)
+        pF.color = Color.rgb(255, 210, 0); c.drawRect(box.left + 8f, box.top + 9f, box.left + 74f, box.top + 17f, pF)
+        pF.color = Color.argb(200, 220, 220, 220)
+        c.drawRect(box.left + 8f, box.top + 25f, box.left + 92f, box.top + 31f, pF)
+        c.drawRect(box.left + 8f, box.top + 38f, box.left + 60f, box.top + 44f, pF)
+    }
+
     private fun cdNumbers(c: Canvas, look: Look) {
         val s = 52f; val y = (H - s) / 2f
         val lefts = floatArrayOf(0.62f, 0.25f, 0f)

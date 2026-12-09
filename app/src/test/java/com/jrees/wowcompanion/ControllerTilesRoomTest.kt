@@ -158,7 +158,7 @@ class ControllerTilesRoomTest {
         assertEquals(listOf(SettingsTabs.Group.BUTTONS, SettingsTabs.Group.WHEELS, SettingsTabs.Group.COMBAT), groups)
         for (gb in r.groupBoxes.filter { it.group in groups }) assertTrue("${gb.group}", gb.parts.single() is ControllerTiles)
         assertEquals(View.GONE, r.groupBoxes.first { it.group == SettingsTabs.Group.SMART_Y }.box.visibility)
-        assertEquals(listOf("abxy", "glyphs", "smarty", "holdtime", "cdnumbers"), partOf(r, "abxy").tileIds())      // no pet class: no B tile; m190: Hold time last
+        assertEquals(listOf("abxy", "glyphs", "smarty", "holdtime", "cdnumbers", "reticletip"), partOf(r, "abxy").tileIds())      // no pet class: no B tile; m190: Hold time last
         assertEquals(listOf("pause", "item", "spell", "classL", "classR"), partOf(r, "pause").tileIds())
         // no class known yet: every helper's slot is there (dim "..." tiles until the game says)
         assertEquals(listOf(GameUi.PMODE_ID, GameUi.SRES_ID, GameUi.ATK_ID, "attackcast", GameUi.SHOT_ID), partOf(r, GameUi.ATK_ID).tileIds())
@@ -179,7 +179,7 @@ class ControllerTilesRoomTest {
         // with the pet's tile: the wide one at columns 4-5, ending at the page's margin
         pet = PadMapModel.PetB(on = true, cls = true, pet = true, bound = true)
         partOf(r, "abxy").refresh(); lay(r)
-        assertEquals(listOf("abxy", "glyphs", "petb", "smarty", "holdtime", "cdnumbers"), partOf(r, "abxy").tileIds())
+        assertEquals(listOf("abxy", "glyphs", "petb", "smarty", "holdtime", "cdnumbers", "reticletip"), partOf(r, "abxy").tileIds())
         assertEquals(W - 16f, tileBoxes(r).getValue("smarty").right, 0.5f)
     }
 
@@ -217,6 +217,21 @@ class ControllerTilesRoomTest {
         assertEquals(tile, r.pad.focusBox())
         press(r, "PAD2"); assertTrue(r.pad.onTabRow); assertFalse(left)
         press(r, "PAD2"); assertTrue("B on the tab row leaves (Home)", left)
+    }
+
+    /** issue 566: Tooltip at the reticle - on by default, its band's Off / On write Settings.reticleTooltip (the next start's Config.wtf) */
+    @Test fun reticleTooltipTile() {
+        val r = room(); openAll(r)
+        app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).edit().remove("reticleTooltip").commit()
+        val p = partOf(r, "reticletip")
+        assertTrue("on by default", Settings.reticleTooltip)
+        assertEquals("On", p.value("reticletip"))
+        assertEquals("Tooltip at the reticle", ControllerTiles.NAMES[ControllerPictures.RETICLE_TIP])
+        assertEquals(ControllerTiles.RETICLE_TIP_LINE, p.status("reticletip"))
+        p.press("reticletip", "reticletip", 1)
+        assertFalse(Settings.reticleTooltip); assertTrue(p.dimmed("reticletip"))
+        p.press("reticletip", "reticletip", 0)
+        assertTrue(Settings.reticleTooltip); assertFalse(p.dimmed("reticletip"))
     }
 
     /** a wheel's band: Open (Tap / Hold), Pick (A / Release), the Pause menu's Over game windows; each the old row's HomeSettings value */
@@ -413,6 +428,7 @@ class ControllerTilesRoomTest {
         close(); open("glyphs"); shot("ctl_6_band_glyphs")
         close(); open("petb"); shot("ctl_7_band_pet_recall")
         close(); open("smarty"); shot("ctl_8_band_smart_y")
+        close(); open("reticletip"); shot("ctl_9_band_reticle_tooltip")      // issue 566
         close(); open("pause"); shot("ctl_10_band_pause")
         close(); open("item"); shot("ctl_11_band_item_wheel")
         close(); open("classL"); shot("ctl_12_band_left_class")
