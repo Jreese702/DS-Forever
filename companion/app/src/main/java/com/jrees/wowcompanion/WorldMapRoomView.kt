@@ -1691,6 +1691,11 @@ class WorldMapRoomView(context: Context) : View(context) {
         history.clear()
         cursor = null; menuOpen = false; crumbMenu = null
         closePsMenu(); stepChoice.close()
+        // fix/maplist-up (the user on 1.0.49: "Pressing up on the dpad in my map home menu is not letting me scroll up on the quests
+        // like it should?"): a quest panel left open when the room was last left (A on a quest marker, then out by Start, the room
+        // bar or the game's M - only B closed it) came back with the room and took the D-pad: Right went "Into the quest" instead of
+        // to the side bar's list, and Up / Down then scrolled the panel's text (Up at its top: nothing) while the list's row stayed lit
+        qp.close()
         jumpTo(startMap())
         region = MapRoomKeys.Region.MAP
         selQuest = 0
