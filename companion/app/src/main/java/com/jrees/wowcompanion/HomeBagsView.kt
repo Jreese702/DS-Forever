@@ -15,7 +15,8 @@ import org.json.JSONObject
  * HOME'S BAGS WIDGET, its view ([HomeBags] is the model). ONE row (the user's redesign after test 1611: "I dont want both rows to always
  * show, I think I actually want it to all just be one row, when selecting a bag it opens everything in it to its right and hides the
  * other bags. clicking it again closes the bag"), a module at the foot of the chat's or the map's column ([HomeBags.H] tall):
- *  - closed: the bags' icons along the row (the backpack the game's own button), each with its free count on it and "used/slots" under;
+ *  - closed: the bags along the row as full-sized buttons (the backpack the game's own button), each with its free count on it (no
+ *    "used/slots" under it: the user after 1614, "Remove the numbers under them and make them full sized buttons");
  *  - open: the open bag slides to the row's left edge, lit, the other bags fade and slide away, and its items slide in to its right
  *    ([BagsView.drawSlot]: quality border, count, ItemCd's cooldown; greyed where A cannot use the item, [HomeBags.use]) as a strip a
  *    finger's swipe scrolls; a tap on the open bag closes it and the other bags slide back. Fades at the strip's cut edges.
@@ -94,7 +95,6 @@ class HomeBagsView(context: Context) : View(context) {
         val top = HomeBags.rowTop()
         val left = HomeBags.rowLeft()
         // ---- the bags: the open one slides to the left edge, the others fade and slide away to the right
-        val wp = UiKit.numberPaint(17f, Theme.textDim).apply { textAlign = Paint.Align.CENTER }
         for ((i, b) in d.bags.withIndex()) {
             val closedX = HomeBags.bagX(i)
             val mine = i == shownBag
@@ -102,8 +102,7 @@ class HomeBagsView(context: Context) : View(context) {
             val alpha = if (mine) 255 else ((1f - a) * 255f).toInt()
             if (alpha <= 2) continue
             val cell = RectF(x, top, x + HomeBags.BAG_CELL, top + HomeBags.ITEM)
-            val il = x + (HomeBags.BAG_CELL - HomeBags.BAG_ICON) / 2f
-            val box = RectF(il, top + 2f, il + HomeBags.BAG_ICON, top + 2f + HomeBags.BAG_ICON)
+            val box = RectF(cell.left + HomeBags.BAG_PAD, cell.top + HomeBags.BAG_PAD, cell.right - HomeBags.BAG_PAD, cell.bottom - HomeBags.BAG_PAD)
             val layer = if (alpha < 255) c.saveLayerAlpha(RectF(cell.left - 6f, cell.top - 6f, cell.right + 6f, cell.bottom + 6f), alpha) else -1
             val lit = state.isOpen && i == state.open
             if (lit) UiKit.selectedRow(c, RectF(cell.left - 2f, cell.top - 2f, cell.right + 2f, cell.bottom + 2f))
@@ -111,8 +110,6 @@ class HomeBagsView(context: Context) : View(context) {
             val icon = backpack ?: Icons.getOrUnknown(b.icon)
             if (icon != null) c.drawBitmap(icon, null, box, pBmp) else c.drawRoundRect(box, 6f, 6f, p.empty)
             BagsView.drawCount(c, box, b.free, p)
-            wp.color = if (lit) Theme.gold else Theme.textDim
-            c.drawText(Tr.t("${b.used}/${b.slots}"), box.centerX(), box.bottom + HomeBags.BAG_WORDS_H - 1f, wp)
             if (state.on && state.row == HomeBags.Row.BAGS && i == (if (state.isOpen) state.open else state.bag)) UiKit.slotFocus(c, box)
             if (layer >= 0) c.restoreToCount(layer)
         }
