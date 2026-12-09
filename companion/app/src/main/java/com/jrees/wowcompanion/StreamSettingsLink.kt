@@ -24,6 +24,8 @@ interface StreamSettingsLink {
     fun tested(): StreamTest?
     /** a change waits for the close: the stream connects again then */
     fun restartsOnClose(): Boolean
+    /** Pair another PC (issue 688): the top screen's code entry, even while the remembered PC is off or asleep */
+    fun pairAnother() {}
     /** a test line in the player's language (its words translated, its numbers kept) */
     fun say(line: String): String = Tr.t(line)
 }

@@ -116,6 +116,22 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         override fun tested(): StreamTest? = bandTest
         override fun restartsOnClose(): Boolean = bandOpen && screen == Screen.STREAMING && session != null && quality != qualityAtOpen
         override fun say(line: String): String = TestView.trHead(line)
+        override fun pairAnother() { main.post { pairAnother("Stream settings") } }
+    }
+
+    /**
+     * PAIR ANOTHER PC (issue 688, the player: "cannot stream from a computer after connecting to different pc. Just says it cannot
+     * find my PC and gives no option to put in a code"): the code entry on the top screen at once, whatever the remembered PC does -
+     * the retries stop, the remembered PC stays until a new pairing replaces it. From the problem screen's X and Stream settings.
+     */
+    private fun pairAnother(from: String) {
+        if (!isOpen) return
+        Log.i(TAG, "pair another PC ($from)")
+        main.removeCallbacks(retryTick); retryAt = 0
+        stopStream("pair another PC")
+        pairing.reset()
+        show(Screen.PAIRING)
+        showPc()
     }
     private var screen = Screen.CONNECTING
     private var beforeQuality = Screen.CONNECTING
@@ -161,7 +177,7 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         overlay = FrameLayout(activity)
         view.addView(overlay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         pairing = PairingView(activity, onPair = { pair(it) }, onBack = { back() }, onQuality = { openQuality() }, onPcStep = { stepPc(it) })
-        status = StatusView(activity, onRetry = { retryNow(byHand = true) }, onPairAgain = { show(Screen.PAIRING) }, onQuality = { openQuality() }, onBack = { back() })
+        status = StatusView(activity, onRetry = { retryNow(byHand = true) }, onPairAgain = { pairAnother("a tap") }, onQuality = { openQuality() }, onBack = { back() })
         overlay.centered(pairing, 640f)
         overlay.centered(status, 760f)
         // "Starting WoW on your PC…" over the stream (S3's wow message)
@@ -306,7 +322,7 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         banner.visibility = View.VISIBLE
         banner.bringToFront()
         if (state == "start_failed") main.postDelayed(hideBanner, 12_000)
-        if (screen == Screen.CONNECTING) status.show("Connecting to ${host?.name ?: "the PC"}…", text, "", withButtons = false)
+        if (screen == Screen.CONNECTING) status.show("Connecting to ${host?.name ?: "the PC"}…", text, "", withButtons = false, pairOnly = true)
     }
 
     /** Streaming's top screen came up: the mode, discovery, then the pairing screen or straight to the PC */
@@ -320,7 +336,7 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         discovery = Discovery(activity, preferSubnet = { NetProbe.subnet(activity) }) { pcs -> found = pcs; onFound() }.also { it.start() }
         watchNetwork()
         if (!MoonBridge.loaded) { problem("Streaming isn't in this build", "This DS Forever was built without Moonlight's core.", auto = false); return }
-        if (host == null) show(Screen.PAIRING) else { show(Screen.CONNECTING); status.show("Connecting to ${host!!.name}…", "", "", withButtons = false); connect() }
+        if (host == null) show(Screen.PAIRING) else { show(Screen.CONNECTING); status.show("Connecting to ${host!!.name}…", "", "", withButtons = false, pairOnly = true); connect() }
     }
 
     /** it went (back to the chooser, or the activity is gone): the stream, discovery and the bridge stop; the mode is Local again */
@@ -542,7 +558,7 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         main.removeCallbacks(retryRoute)
         main.removeCallbacks(portsTick); portsWait = null
         show(Screen.CONNECTING)
-        status.show("Connecting to ${h.name}…", quality.label, "", withButtons = false)
+        status.show("Connecting to ${h.name}…", quality.label, "", withButtons = false, pairOnly = true)
         val thorNet = NetProbe.subnet(activity)
         val seen = found.filter { (h.desktopId.isNotEmpty() && it.desktopId == h.desktopId) || (h.uuid.isNotEmpty() && it.sunshineId == h.uuid) }
             .map { it.address }
@@ -657,7 +673,7 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
     }
 
     private val events = object : StreamSession.Events {
-        override fun stage(text: String) = main.post { if (screen == Screen.CONNECTING) status.show("Connecting to ${host?.name ?: "the PC"}…", text, "", false) }.let {}
+        override fun stage(text: String) = main.post { if (screen == Screen.CONNECTING) status.show("Connecting to ${host?.name ?: "the PC"}…", text, "", false, pairOnly = true) }.let {}
         override fun started(width: Int, height: Int) = main.post { onStarted(width, height) }.let {}
         override fun ended(error: Int, notPaired: Boolean, message: String) = main.post { onEnded(error, notPaired, message) }.let {}
         override fun poorConnection(poor: Boolean) {}
@@ -737,7 +753,7 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
     private fun diagnose(message: String) {
         val h = host ?: return show(Screen.PAIRING)
         show(Screen.PROBLEM)
-        status.show("Checking the connection…", message, "", withButtons = false)
+        status.show("Checking the connection…", message, "", withButtons = false, pairOnly = true)
         val seen = found
         worker.execute {
             val reason = Diagnosis.reason(NetProbe.probe(activity, h, seen))
@@ -1437,7 +1453,7 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         Screen.TEST -> testView?.pad(code) == true
         Screen.PROBLEM, Screen.CONNECTING, Screen.PIN -> when (code) {
             KeyEvent.KEYCODE_BUTTON_A -> { if (screen == Screen.PROBLEM) retryNow(byHand = true); true }
-            KeyEvent.KEYCODE_BUTTON_X -> { stopStream("pair again"); show(Screen.PAIRING); true }
+            KeyEvent.KEYCODE_BUTTON_X -> { pairAnother("X"); true }
             KeyEvent.KEYCODE_BUTTON_Y -> { openQuality(); true }
             KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> { back(); true }
             else -> false

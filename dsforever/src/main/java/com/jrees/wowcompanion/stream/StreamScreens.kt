@@ -239,13 +239,15 @@ class PairingView(ctx: Context, private val onPair: (String) -> Unit, private va
     }
 }
 
-/** connecting / a problem: a title, the reason, and what the player can do (A Retry, X Pair again, Y Stream quality, B Back) */
-internal class StatusView(ctx: Context, onRetry: () -> Unit, onPairAgain: () -> Unit, onQuality: () -> Unit, onBack: () -> Unit) : LinearLayout(ctx) {
+/** connecting / a problem: a title, the reason, and what the player can do (A Retry, X Pair another PC, Y Stream quality, B Back) */
+class StatusView(ctx: Context, onRetry: () -> Unit, onPairAgain: () -> Unit, onQuality: () -> Unit, onBack: () -> Unit) : LinearLayout(ctx) {
     private val title = StreamLook.text(ctx, 26f, StreamLook.GOLD, bold = true)
     private val detail = StreamLook.text(ctx, 17f)
     private val note = StreamLook.text(ctx, 14f, StreamLook.DIM)
-    private val buttons = StreamLook.row(ctx, StreamLook.button(ctx, "Retry (A)", onRetry), StreamLook.button(ctx, "Pair again (X)", onPairAgain),
-        StreamLook.button(ctx, "Stream quality (Y)", onQuality), StreamLook.button(ctx, "Back (B)", onBack))
+    private val retry = StreamLook.button(ctx, "Retry (A)", onRetry)
+    private val quality = StreamLook.button(ctx, "Stream quality (Y)", onQuality)
+    private val buttons = StreamLook.row(ctx, retry, StreamLook.button(ctx, "Pair another PC (X)", onPairAgain), quality,
+        StreamLook.button(ctx, "Back (B)", onBack))
 
     init {
         orientation = VERTICAL; gravity = Gravity.CENTER
@@ -254,8 +256,15 @@ internal class StatusView(ctx: Context, onRetry: () -> Unit, onPairAgain: () -> 
         addView(title); addView(detail); addView(note); addView(buttons)
     }
 
-    fun show(t: String, d: String, n: String = "", withButtons: Boolean = true) = post {
-        title.text = t; detail.text = d; note.text = n; buttons.visibility = if (withButtons) View.VISIBLE else View.GONE
+    /**
+     * [pairOnly] (issue 688, the player: "Just says it cannot find my PC and gives no option to put in a code"): while it connects or
+     * checks, Pair another PC (X) and Back (B) still show - a remembered PC that is off never hides the way to another one
+     */
+    fun show(t: String, d: String, n: String = "", withButtons: Boolean = true, pairOnly: Boolean = false) = post {
+        title.text = t; detail.text = d; note.text = n
+        buttons.visibility = if (withButtons || pairOnly) View.VISIBLE else View.GONE
+        retry.visibility = if (withButtons) View.VISIBLE else View.GONE
+        quality.visibility = if (withButtons) View.VISIBLE else View.GONE
     }
 }
 

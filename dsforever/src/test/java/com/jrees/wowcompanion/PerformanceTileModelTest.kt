@@ -93,7 +93,7 @@ class PerformanceTileModelTest {
         assertEquals(listOf("30 fps", "60 fps"), lines[2].words); assertEquals(1, lines[2].chosen)
         assertEquals("20 Mbps", lines[3].value); assertEquals(PerformanceTileModel.Kind.STEPPER, lines[3].kind); assertTrue(lines[3].off.isEmpty())
         assertEquals(listOf("Thor", "PC"), lines[4].words); assertEquals(0, lines[4].chosen)
-        assertEquals(listOf("Defaults", "Test connection"), lines[5].words); assertNull(lines[5].label)
+        assertEquals(listOf("Defaults", "Test connection", "Pair another PC"), lines[5].words); assertNull(lines[5].label)
         assertTrue(lines.drop(3).none { l -> l.kind == PerformanceTileModel.Kind.STEPPER && (0 until l.words.size).any { M.lit(l, it) } })
         assertEquals("1080p 60", M.value(M.STREAM, s))
         assertTrue(!M.dimmed(M.STREAM, s))
