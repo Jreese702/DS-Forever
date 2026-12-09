@@ -157,6 +157,17 @@ class DungeonMapsTest {
         assertEquals("no other dungeon has hand placements", setOf(43, 229), recipe.hands.keys)
     }
 
+    /** many floors: the tabs shortened, not squeezed (the shared words once above the row) */
+    @Test fun longTabsAreShortenedNotSqueezed() {
+        assertEquals((1..6).map { "$it" } to "Lower Spire", DungeonAtlasPane.shortTabs((1..6).map { "Lower Spire $it" }).first())
+        assertEquals("the shared last word dropped", listOf("Graveyard", "Library", "Armory", "Cathedral") to "",
+            DungeonAtlasPane.shortTabs(listOf("Graveyard wing", "Library wing", "Armory wing", "Cathedral wing")).first())
+        assertEquals(listOf("1", "2", "3") to null, DungeonAtlasPane.shortTabs(listOf("East wing", "West wing 1", "West wing 2")).single())
+        assertEquals(listOf(listOf("1", "2") to "Floor", listOf("1", "2") to null), DungeonAtlasPane.shortTabs(listOf("Floor 1", "Floor 2")))
+        assertTrue("numbers are always the last resort", DungeonAtlasPane.shortTabs(listOf("a b", "c b")).last().second == null)
+        assertTrue(DungeonAtlasPane.TAB_MIN_TEXT >= 17f)
+    }
+
     @Test fun aBadHandTableIsIgnored() {
         val r = DungeonMaps.parse("""{"dungeons":{"5":{"floors":[{"ui":7,"tiles":[[0,0,1]]}],"hand":{"n":2,"at":[[0,7,0.5,0.5],[1,7,1.5,0.5],[2,-1,0,0],"x"]}}}}""")
         assertTrue(r.hands.isEmpty())

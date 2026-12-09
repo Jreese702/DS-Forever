@@ -247,9 +247,19 @@ class DungeonAtlasPane(
         if (gf.size > 1) {
             val tw = (lw - 24f) / gf.size
             var ts = if (gf.size > 3) 19f else 22f
-            val labels = gf.indices.map { floorLabel(d, it) }
-            val longest = labels.maxOf { UiKit.bodyPaint(ts, Theme.text).measureText(it) }
-            if (longest > tw - 26f) ts = max(13f, ts * (tw - 26f) / longest)
+            var labels = gf.indices.map { floorLabel(d, it) }
+            fun longest(l: List<String>) = l.maxOf { UiKit.bodyPaint(ts, Theme.text).measureText(it) }
+            // too long for their tabs at a readable size (many floors: Blackrock Spire, Dire Maul, Shadowfang Keep): shortened, not
+            // squeezed: the shared words said once above the row ("Lower Spire" / "Floor"), the tabs their numbers
+            fun fits(l: List<String>) = longest(l) <= (tw - 26f) * ts / TAB_MIN_TEXT
+            if (!fits(labels)) {
+                val opts = shortTabs(labels)
+                val (short, shared) = opts.firstOrNull { fits(it.first) } ?: opts.last()
+                labels = short
+                if (shared != "") { c.drawText(shared ?: Tr.t(FLOOR), 20f, y + 22f, UiKit.bodyPaint(21f, Theme.dim)); y += 30f }
+            }
+            val lg = longest(labels)
+            if (lg > tw - 26f) ts = max(13f, ts * (tw - 26f) / lg)
             for (i in gf.indices) {
                 val r = RectF(16f + i * tw, y, 16f + (i + 1) * tw - 6f, y + 52f)
                 UiKit.tab(c, r, labels[i], active = i == gfloor, textSize = ts)
@@ -296,7 +306,9 @@ class DungeonAtlasPane(
                 // 1616: on the game's map a boss is on another floor when its pin is drawn on others only (its tab's name beside it)
                 val onGame = if (gf.size > 1) bossFloorsOf(d, d.bosses.indexOf(b))?.takeIf { it.isNotEmpty() } else null
                 val other = if (gf.isNotEmpty()) onGame != null && gfloor !in onGame else b.floor != floor && d.floors.size > 1
-                val p = if (k || other) dp else tp
+                // on none of the game's floors (no spot, or Upper Blackrock Spire, which the art has no floor of): dimmed, as unplaced
+                val nowhere = gf.isNotEmpty() && bossFloorsOf(d, d.bosses.indexOf(b)).isNullOrEmpty()
+                val p = if (k || other || nowhere) dp else tp
                 val fn = if (!other) null else if (onGame != null) floorLabel(d, onGame.first()) else d.floor(b.floor)?.name
                 val fw = fn?.let { dp.measureText(it) + 16f } ?: 0f
                 val t = fit(p, (if (d.orderKnown) "${i + 1}. " else "") + b.name, lw - 12f - fw - 62f)
@@ -636,6 +648,26 @@ class DungeonAtlasPane(
             step != DungeonMapStep.ID && failure?.startsWith("could not build ${DungeonMapStep.ID}:") == true -> ArtWait.FAILED
             !gameActive && step == DungeonMapStep.ID -> ArtWait.MAKING
             else -> ArtWait.WHILE_CLOSED
+        }
+        /** a floor tab's text below this size is shortened rather than squeezed */
+        const val TAB_MIN_TEXT = 19f
+        /**
+         * tab labels too long for their row, the shorter forms to try in order: the words they all share before a number said once
+         * ("Lower Spire 1".."6" -> "1".."6", "Lower Spire"); the word they all end with dropped ("Graveyard wing" -> "Graveyard", the
+         * word not said again); last just the numbers (null: the caller says "Floor")
+         */
+        fun shortTabs(labels: List<String>): List<Pair<List<String>, String?>> {
+            val out = ArrayList<Pair<List<String>, String?>>()
+            val m = labels.map { Regex("""^(.*\S)\s+(\d+)$""").find(it.trim()) }
+            if (m.all { it != null } && m.map { it!!.groupValues[1] }.distinct().size == 1)
+                out += m.map { it!!.groupValues[2] } to m[0]!!.groupValues[1]
+            val words = labels.map { it.trim().split(Regex("""\s+""")) }
+            if (words.all { it.size > 1 } && words.map { it.last() }.distinct().size == 1) {
+                val cut = words.map { it.dropLast(1).joinToString(" ") }
+                if (cut.distinct().size == cut.size) out += cut to ""
+            }
+            out += labels.indices.map { "${it + 1}" } to null
+            return out
         }
         fun artWords(w: ArtWait): String = when (w) {
             ArtWait.WHILE_CLOSED -> ART_WHILE_CLOSED
