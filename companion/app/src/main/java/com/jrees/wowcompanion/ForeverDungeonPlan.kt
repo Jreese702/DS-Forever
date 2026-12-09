@@ -43,7 +43,9 @@ object ForeverDungeonPlan {
      * [z] its surface height (NaN unknown), [zone] its area id, [wall] whether a wall stands there.
      */
     class Plan(val t: Double, val l: Double, val cell: Double, val nx: Int, val ny: Int, val kind: ByteArray, val z: FloatArray,
-               val zone: IntArray, val wall: BooleanArray, val labels: List<Label>, val zoneId: Int) {
+               val zone: IntArray, val wall: BooleanArray, val labels: List<Label>, val zoneId: Int,
+               /** a built floor standing well above the ground (a rampart's walk, a tower's top): [RAISED_YD] */
+               val raised: BooleanArray = BooleanArray(nx * ny)) {
         fun wx(j: Int) = t - (j + 0.5) * cell
         fun wy(i: Int) = l - (i + 0.5) * cell
         /** world (x, y) as fractional cell (i, j) */
@@ -117,7 +119,8 @@ object ForeverDungeonPlan {
 
         val n = nx * ny
         val kind = ByteArray(n); val z = FloatArray(n) { Float.NaN }; val zone = IntArray(n); val terrain = FloatArray(n) { Float.NaN }
-        val floorZ = FloatArray(n) { Float.NaN }; val floorIn = BooleanArray(n)
+        val floorZ = FloatArray(n) { Float.NaN }; val floorIn = BooleanArray(n); val raised = BooleanArray(n)
+        val liquidZ = FloatArray(n) { Float.NaN }      // the buildings' own water (fountains, canals): its surface, highest
         for (j in 0 until ny) for (i in 0 until nx) {
             val wx = top - (j + 0.5) * cell; val wy = left - (i + 0.5) * cell
             val gx = floor((32 * ADT - wy) / CHUNK).toInt(); val gy = floor((32 * ADT - wx) / CHUNK).toInt()
@@ -141,6 +144,12 @@ object ForeverDungeonPlan {
             for ((k, g) in gs.withIndex()) {
                 val bytes = files[k].takeIf { it != 0 }?.let(read) ?: continue
                 val (fl, wl) = groupTris(bytes)
+                val lq = groupLiquid(bytes)
+                for (q in 0 until lq.size / 9) {
+                    val w = DoubleArray(9)
+                    for (c in 0..2) { val v = p.world(lq[q * 9 + c * 3].toDouble(), lq[q * 9 + c * 3 + 1].toDouble(), lq[q * 9 + c * 3 + 2].toDouble()); w[c * 3] = v[0]; w[c * 3 + 1] = v[1]; w[c * 3 + 2] = v[2] }
+                    fillTri(w, top, left, cell, nx, ny) { idx, zz -> if (liquidZ[idx].isNaN() || zz > liquidZ[idx]) liquidZ[idx] = zz.toFloat() }
+                }
                 for (q in 0 until fl.size / 9) {
                     val w = DoubleArray(9)
                     for (c in 0..2) { val v = p.world(fl[q * 9 + c * 3].toDouble(), fl[q * 9 + c * 3 + 1].toDouble(), fl[q * 9 + c * 3 + 2].toDouble()); w[c * 3] = v[0]; w[c * 3 + 1] = v[1]; w[c * 3 + 2] = v[2] }
@@ -172,8 +181,11 @@ object ForeverDungeonPlan {
             val hole = cellOf(holes, wx, wy)?.let { (k, c) -> holes[k]!![c] } ?: false
             val wet = cellOf(water, wx, wy)?.let { (k, c) -> water[k]!![c] } ?: Float.NaN
             val built = !fz.isNaN() && (tz.isNaN() || hole || fz >= tz - BURIED_YD)
+            val lz = liquidZ[idx]
+            val under = if (built) fz else tz
             when {
-                built -> { kind[idx] = if (floorIn[idx]) Kind.ROOM else Kind.PAVED; z[idx] = fz }
+                !lz.isNaN() && !under.isNaN() && lz > under + LIQUID_YD && lz < under + 6 -> { kind[idx] = Kind.WATER; z[idx] = lz }
+                built -> { kind[idx] = if (floorIn[idx]) Kind.ROOM else Kind.PAVED; z[idx] = fz; if (!tz.isNaN() && fz > tz + RAISED_YD) raised[idx] = true }
                 tz.isNaN() || hole -> kind[idx] = Kind.STEEP
                 !wet.isNaN() && wet > tz + WADE_YD -> { kind[idx] = Kind.WATER; z[idx] = wet }
                 slopeDeg(wx, wy) >= STEEP_DEG -> { kind[idx] = Kind.STEEP; z[idx] = tz }
@@ -227,12 +239,13 @@ object ForeverDungeonPlan {
             labels += Label(ar.name, top - (best / nx + 0.5) * cell, left - (best % nx + 0.5) * cell, a, s[2].toInt())
         }
         labels.sortByDescending { it.cells }
-        return Plan(top, left, cell, nx, ny, kind, z, zone, wall, labels, main)
+        return Plan(top, left, cell, nx, ny, kind, z, zone, wall, labels, main, raised)
     }
 
     /** a floor this far under the terrain is a cellar under the ground drawn, not the ground's floor */
     const val BURIED_YD = 3.0f
-    const val WADE_YD = 1.2f
+    const val WADE_YD = 0.35f
+    const val RAISED_YD = 2.5f
     const val WALL_FOOT_YD = 1.0
     const val WALL_HEAD_YD = 2.5
     const val MIN_LABEL_CELLS = 120.0
@@ -274,6 +287,50 @@ object ForeverDungeonPlan {
         return FloatArray(0) to FloatArray(0)
     }
     const val WALL_DEG = 70.0
+    /** a building's water shows where its surface stands this far above the floor under it */
+    const val LIQUID_YD = 0.15
+
+    /**
+     * a WMO group's liquid (MLIQ) as triangles in the group's own space: two per wet tile (a tile's low nibble 0x0F = none); the
+     * tiles are [LIQ_UNIT] yards, laid from the header's corner, each vertex carrying its own height
+     */
+    fun groupLiquid(group: ByteArray): FloatArray {
+        var o = 0
+        while (o + 8 <= group.size) {
+            val n = Db2.le32(group, o + 4); if (n < 0 || o + 8 + n > group.size) break
+            if (tag(group, o) == "MOGP") {
+                var q = o + 8 + 0x44; val end = o + 8 + n
+                while (q + 8 <= end) {
+                    val m = Db2.le32(group, q + 4); if (m < 0 || q + 8 + m > end) break
+                    if (tag(group, q) == "MLIQ" && m >= 0x1E) return liquidIn(group, q + 8, m)
+                    q += 8 + m
+                }
+                return FloatArray(0)
+            }
+            o += 8 + n
+        }
+        return FloatArray(0)
+    }
+    const val LIQ_UNIT = 4.1666625f
+
+    private fun liquidIn(b: ByteArray, at: Int, size: Int): FloatArray {
+        fun f(o: Int) = java.lang.Float.intBitsToFloat(Db2.le32(b, o))
+        val xv = Db2.le32(b, at); val yv = Db2.le32(b, at + 4); val xt = Db2.le32(b, at + 8); val yt = Db2.le32(b, at + 12)
+        if (xv <= 0 || yv <= 0 || xt <= 0 || yt <= 0 || xv > 4096 || yv > 4096) return FloatArray(0)
+        val cx = f(at + 16); val cy = f(at + 20)
+        val verts = at + 0x1E; val tiles = verts + xv * yv * 8
+        if (tiles + xt * yt > at + size) return FloatArray(0)
+        fun h(i: Int, j: Int) = f(verts + (j * xv + i) * 8 + 4)
+        val out = ArrayList<Float>()
+        for (j in 0 until yt) for (i in 0 until xt) {
+            if (b[tiles + j * xt + i].toInt() and 0x0F == 0x0F) continue
+            if (i + 1 >= xv || j + 1 >= yv) continue
+            val x0 = cx + i * LIQ_UNIT; val y0 = cy + j * LIQ_UNIT; val x1 = x0 + LIQ_UNIT; val y1 = y0 + LIQ_UNIT
+            out.addAll(listOf(x0, y0, h(i, j), x1, y0, h(i + 1, j), x1, y1, h(i + 1, j + 1)))
+            out.addAll(listOf(x0, y0, h(i, j), x1, y1, h(i + 1, j + 1), x0, y1, h(i, j + 1)))
+        }
+        return out.toFloatArray()
+    }
 
     private fun trisIn(b: ByteArray, from: Int, end: Int): Pair<FloatArray, FloatArray> {
         var mopy = -1; var nPoly = 0; var stride = 2; var movi = -1; var nIdx = 0; var movt = -1; var nVert = 0

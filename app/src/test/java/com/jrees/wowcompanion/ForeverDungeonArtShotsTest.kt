@@ -72,6 +72,17 @@ class ForeverDungeonArtShotsTest {
         println("FDA plan $name: ${p?.nx}x${p?.ny} cells of ${p?.cell} yd in ${(System.nanoTime() - t0) / 1_000_000} ms; ground ${p?.count(ForeverDungeonPlan.Kind.GROUND)}" +
             " rooms ${p?.count(ForeverDungeonPlan.Kind.ROOM)} paved ${p?.count(ForeverDungeonPlan.Kind.PAVED)} water ${p?.count(ForeverDungeonPlan.Kind.WATER)}" +
             " steep ${p?.count(ForeverDungeonPlan.Kind.STEEP)} walls ${p?.wall?.count { it }} labels ${p?.labels?.map { it.name }}")
+        if (p != null) {
+            // each area's cells: how many, and their bounding box in fractions of the plan (to check the names' places)
+            val by = HashMap<Int, IntArray>()
+            for (j in 0 until p.ny) for (i in 0 until p.nx) {
+                val a = p.zone[j * p.nx + i]; if (a == 0) continue
+                val r = by.getOrPut(a) { intArrayOf(0, Int.MAX_VALUE, -1, Int.MAX_VALUE, -1, 0, 0) }
+                r[0]++; r[1] = minOf(r[1], i); r[2] = maxOf(r[2], i); r[3] = minOf(r[3], j); r[4] = maxOf(r[4], j); r[5] += i; r[6] += j
+            }
+            for ((a, r) in by) println("FDA area $name $a ${areas[a]?.name}: ${r[0]} cells, x ${r[1] * 100 / p.nx}-${r[2] * 100 / p.nx}%, y ${r[3] * 100 / p.ny}-${r[4] * 100 / p.ny}%, centre ${r[5].toLong() * 100 / r[0] / p.nx}%,${r[6].toLong() * 100 / r[0] / p.ny}%")
+            for (l in p.labels) println("FDA label $name ${l.name} at ${(p.ci(l.wy) * 100 / p.nx).toInt()}%,${(p.cj(l.wx) * 100 / p.ny).toInt()}%")
+        }
         return p
     }
 

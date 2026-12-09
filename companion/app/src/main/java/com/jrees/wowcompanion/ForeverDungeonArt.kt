@@ -53,12 +53,8 @@ object ForeverDungeonArt {
     private val GLOW = Color.rgb(255, 226, 120)
     private val GOLD = Color.rgb(246, 196, 70)
     private val GOLD_DEEP = Color.rgb(196, 126, 22)
-    /** the floor of each subzone, in turn: the main floor's tan first, then faint tints (green, gold, blue-grey, rose) */
-    private val ZONES = intArrayOf(FLOOR, Color.rgb(170, 178, 112), Color.rgb(214, 178, 96), Color.rgb(170, 170, 148),
-        Color.rgb(200, 160, 124), Color.rgb(186, 176, 128)).map { mix(FLOOR, it, 0.4f) }.toIntArray()
-    private val ROOM = Color.rgb(202, 180, 132)
-    private val PAVED = Color.rgb(190, 168, 122)
-    private val WATER = Color.rgb(116, 136, 118)
+    /** the surface sections (ground, streets, roofed floors, water): grass green, pale tan, stone grey, teal - muted to sit on the ochre */
+    private val SURFACES = intArrayOf(Color.rgb(146, 150, 88), FLOOR, Color.rgb(170, 164, 146), Color.rgb(98, 138, 128))
     /** the buildings and walls: a darker stone brown, its bevel's light and dark */
     private val STONE = Color.rgb(146, 112, 64)
     private val STONE_LIGHT = Color.rgb(214, 186, 128)
@@ -199,33 +195,42 @@ object ForeverDungeonArt {
     // ---------------------------------------------------------------- the plan
 
     /**
-     * the plan's floor painted as the game's maps paint theirs: flat pale tan (each subzone faintly tinted, water a muted green-blue),
-     * mottled, a soft shade inside along its edge, a thin dark brown edge, and a brown halo sunk into the parchment around it. The
-     * buildings and walls stand on it as solid closed shapes (round towers, continuous bands): stone brown, a light top bevel, a dark
-     * outline, a soft shadow cast down-right ([stone]). The dungeon's own square border (the chunks the map names) gets no edge: the floor fades
-     * into the parchment there.
+     * the plan painted as the game's maps paint theirs, each surface its own colour section: open ground a muted grass green, the
+     * streets and courts (the buildings' open floors) a pale tan, the roofed floors a cool stone grey, water (the lake, and the
+     * fountains and canals the buildings hold) a muted teal; each mottled, a soft shade inside along its edge. A roofed floor and the
+     * water get a thin dark outline. The walls stand on it as solid bands ([stone]): only where the geometry has a wall, the pieces
+     * joined across gaps under about a pixel and specks dropped - no gap is ever sealed into a room that is not there. Around the
+     * whole a brown halo sunk into the parchment; the dungeon's own square border fades into the parchment.
      */
     private fun ground(c: Canvas, plan: ForeverDungeonPlan.Plan, dst: RectF, seed: Long) {
         val nx = plan.nx; val ny = plan.ny; val n = nx * ny
         val kind = plan.kind
-        // scale: one cell is this many pixels
         val ppc = dst.width() / nx
         fun cells(px: Float) = max(1, Math.round(px / ppc))
-        // the buildings and walls: one solid mask (the walls and the roofed floors), its pieces merged (closed: grown then shrunk
-        // back), its specks dropped - the game's maps paint clean, confident shapes, never dashes
-        var st = FloatArray(n) { if (plan.wall[it] || kind[it] == ForeverDungeonPlan.Kind.ROOM) 1f else 0f }
-        st = close(st, nx, ny, cells(6f))
-        st = open(st, nx, ny, cells(1.5f))       // the spurs and teeth trimmed off
-        repeat(2) { val r = blur(st, nx, ny, cells(1.5f)); st = FloatArray(n) { if (r[it] >= 0.5f) 1f else 0f } }    // the steps rounded
-        val solid = dropSpecks(BooleanArray(n) { st[it] > 0f }, nx, ny, cells(7f) * cells(7f))
-        // the floor: what is walkable and not built on, its specks smoothed away (a majority over each cell's neighbours, twice)
-        var wf = FloatArray(n) { if (ForeverDungeonPlan.Kind.walkable(kind[it]) && !solid[it]) 1f else 0f }
+        // the walls: the geometry's own wall cells, joined across tiny gaps only, specks dropped
+        // a raised floor: narrow (a rampart's walk, a tower's top) stands as wall; broad (a keep's floor on its mound) is a stone court
+        val rf = FloatArray(n) { if (plan.raised[it]) 1f else 0f }
+        val broad = open(rf, nx, ny, cells(7f))
+        // the walls (and the narrow raised walks and tower tops), grown to a band about two pixels wide so a wall reads as a wall
+        var st = close(FloatArray(n) { if (plan.wall[it] || (plan.raised[it] && broad[it] == 0f)) 1f else 0f }, nx, ny, cells(0.8f))
+        st = blur(st, nx, ny, cells(0.7f)).let { b -> FloatArray(n) { if (b[it] > 0.001f) 1f else 0f } }
+        val solid = dropSpecks(BooleanArray(n) { st[it] > 0f }, nx, ny, cells(4f) * cells(4f))
+        // the floor: what is walkable, its specks smoothed (a majority, twice); small holes filled, small islands dropped
+        var wf = FloatArray(n) { if (ForeverDungeonPlan.Kind.walkable(kind[it])) 1f else 0f }
         repeat(2) { val b = blur(wf, nx, ny, 2); wf = FloatArray(n) { if (b[it] >= 0.5f) 1f else 0f } }
-        // small holes in the floor filled, small islands of floor dropped: no scattered specks either way
-        val holes = dropSpecks(BooleanArray(n) { wf[it] == 0f && !solid[it] && plan.zone[it] != 0 }, nx, ny, cells(9f) * cells(9f))
-        val isl = dropSpecks(BooleanArray(n) { (wf[it] > 0f || (!holes[it] && plan.zone[it] != 0)) && !solid[it] }, nx, ny, cells(6f) * cells(6f))
-        wf = FloatArray(n) { if (isl[it]) 1f else 0f }
-        val walk = BooleanArray(n) { wf[it] > 0f || solid[it] }
+        val holes = dropSpecks(BooleanArray(n) { wf[it] == 0f && !solid[it] && plan.zone[it] != 0 }, nx, ny, cells(5f) * cells(5f))
+        val isl = dropSpecks(BooleanArray(n) { (wf[it] > 0f || (!holes[it] && plan.zone[it] != 0)) && !solid[it] }, nx, ny, cells(4f) * cells(4f))
+        val walk = BooleanArray(n) { isl[it] || solid[it] }
+        // each floor cell's surface, smoothed the same way (a majority of its neighbours), so the sections are clean shapes
+        val surf = ByteArray(n) { idx -> if (broad[idx] > 0f && kind[idx] != ForeverDungeonPlan.Kind.WATER) S_ROOM.toByte() else surfaceOf(kind[idx]) }
+        for (pass in 0..1) {
+            val counts = Array(4) { s -> blur(FloatArray(n) { if (surf[it].toInt() == s) 1f else 0f }, nx, ny, 2) }
+            for (idx in 0 until n) if (isl[idx]) {
+                var best = surf[idx].toInt(); var bv = -1f
+                for (s in 0..3) if (counts[s][idx] > bv) { bv = counts[s][idx]; best = s }
+                surf[idx] = best.toByte()
+            }
+        }
         // the dungeon's border: a fade, a little ragged
         val inside = FloatArray(n) { if (plan.zone[it] != 0) 1f else 0f }
         val fr = max(3, (9.0 / plan.cell).toInt())
@@ -234,67 +239,59 @@ object ForeverDungeonArt {
         val rnd = java.util.Random(seed * 3 + nx)
         val rough = FloatArray(nw * (ny / 8 + 2)) { rnd.nextFloat() }
         val fade = FloatArray(n) { idx -> (((soft[idx] - 0.5f) / 0.42f) + (rough[(idx / nx / 8) * nw + (idx % nx) / 8] - 0.5f) * 0.5f).coerceIn(0f, 1f) }
-        val sOff = cells(3f)
-        val sb = blur(blur(FloatArray(n) { if (solid[it]) 1f else 0f }, nx, ny, cells(2f)), nx, ny, cells(2f))
+        val wfl = FloatArray(n) { if (walk[it]) 1f else 0f }
+        val inner = blur(blur(wfl, nx, ny, cells(2.5f)), nx, ny, cells(2.5f))
+        val halo = blur(blur(wfl, nx, ny, cells(4.5f)), nx, ny, cells(4.5f))
+        val sOff = cells(2f)
+        val sb = blur(FloatArray(n) { if (solid[it]) 1f else 0f }, nx, ny, cells(1.5f))
         val shade = FloatArray(n) { idx -> val i = idx % nx - sOff; val j = idx / nx - sOff; if (i < 0 || j < 0) 0f else sb[j * nx + i] }
-        val inner = blur(blur(wf, nx, ny, cells(2.5f)), nx, ny, cells(2.5f))        // the inner shade
-        val halo = blur(blur(wf, nx, ny, cells(4.5f)), nx, ny, cells(4.5f))         // the halo outside
-        // the colours
-        val zoneCol = HashMap<Int, Int>()
-        zoneCol[plan.zoneId] = ZONES[0]
-        for (lb in plan.labels.sortedBy { it.area }) if (lb.area !in zoneCol) zoneCol[lb.area] = ZONES[zoneCol.size % ZONES.size]
-        val mott = noise(nx / 4 + 1, ny / 4 + 1, 10, 3, seed * 5 + 9)
         val mw = nx / 4 + 1
+        val mott = noise(mw, ny / 4 + 1, 10, 3, seed * 5 + 9)
         val px = IntArray(n)
         for (j in 0 until ny) for (i in 0 until nx) {
             val idx = j * nx + i
             val f = fade[idx]
             if (f <= 0f) continue
+            val m = mott[(j / 4) * mw + i / 4]
             if (solid[idx]) {
-                px[idx] = (stone(solid, nx, ny, i, j, cells(1.2f), cells(2f), mott[(j / 4) * (nx / 4 + 1) + i / 4]) and 0xFFFFFF) or ((255 * f).toInt() shl 24)
+                px[idx] = (stone(solid, nx, ny, i, j, cells(1f), cells(1.2f), m) and 0xFFFFFF) or ((255 * f).toInt() shl 24)
             } else if (walk[idx]) {
-                var col = when (kind[idx]) {
-                    ForeverDungeonPlan.Kind.ROOM -> ROOM
-                    ForeverDungeonPlan.Kind.PAVED -> PAVED
-                    ForeverDungeonPlan.Kind.WATER -> WATER
-                    else -> zoneCol.getOrPut(plan.zone[idx]) { ZONES[zoneCol.size % ZONES.size] }
-                }
-                // a whisper of the ground's fall, the mottle, the inner shade near the edge
-                if (kind[idx] != ForeverDungeonPlan.Kind.WATER) {
+                val s = surf[idx].toInt()
+                var col = SURFACES[s]
+                // a whisper of the ground's fall
+                if (s != S_WATER) {
                     val z = plan.z
                     val zl = z[j * nx + max(0, i - 1)]; val zr = z[j * nx + min(nx - 1, i + 1)]
                     val zu = z[max(0, j - 1) * nx + i]; val zd = z[min(ny - 1, j + 1) * nx + i]
                     if (!zl.isNaN() && !zr.isNaN() && !zu.isNaN() && !zd.isNaN()) {
                         val g = (((zl - zr) + (zu - zd)) / (2f * plan.cell.toFloat())).coerceIn(-1f, 1f)
-                        col = if (g > 0) mix(col, Color.rgb(222, 202, 150), g * 0.25f) else mix(col, Color.rgb(150, 124, 76), -g * 0.25f)
+                        col = if (g > 0) mix(col, Color.WHITE, g * 0.12f) else mix(col, Color.rgb(60, 44, 20), -g * 0.15f)
                     }
                 }
-                val m = mott[(j / 4) * mw + i / 4]
-                col = if (m < 0.5f) mix(col, Color.rgb(160, 132, 80), (0.5f - m) * 0.55f) else mix(col, Color.rgb(214, 192, 140), (m - 0.5f) * 0.45f)
-                col = mix(col, Color.rgb(130, 98, 48), ((1f - inner[idx]) * 1.3f).coerceIn(0f, 0.55f))
-                // the soft shadow a building casts down-right onto the floor
-                val sh = shade[idx]
-                if (sh > 0f) col = mix(col, Color.rgb(92, 64, 26), sh * 0.55f)
+                col = if (m < 0.5f) mix(col, Color.rgb(90, 70, 30), (0.5f - m) * 0.35f) else mix(col, Color.rgb(236, 220, 170), (m - 0.5f) * 0.3f)
+                col = mix(col, Color.rgb(110, 82, 36), ((1f - inner[idx]) * 1.3f).coerceIn(0f, 0.5f))
+                if (shade[idx] > 0f) col = mix(col, Color.rgb(70, 50, 20), shade[idx] * 0.45f)
                 px[idx] = (col and 0xFFFFFF) or ((255 * f).toInt() shl 24)
             } else {
-                // the halo: brown sunk into the parchment beside the floor
                 val h = (halo[idx] * 1.7f).coerceIn(0f, 0.62f) * f
                 if (h > 0.01f) px[idx] = (HALO and 0xFFFFFF) or ((255 * h).toInt() shl 24)
             }
         }
-        // the edge: a floor cell beside a gap (not beside the outside of the dungeon)
+        // the outlines: the floor's edge against a gap, and a roofed floor's or the water's edge against another surface
         val ink = IntArray(n)
         for (j in 0 until ny) for (i in 0 until nx) {
             val idx = j * nx + i
             if (!walk[idx] || solid[idx]) continue
-            var e = false
+            val s = surf[idx].toInt()
+            var e = 0
             for (dj in -1..1) for (di in -1..1) {
                 val ii = i + di; val jj = j + dj
                 if (ii !in 0 until nx || jj !in 0 until ny) continue
                 val q = jj * nx + ii
-                if (!walk[q] && plan.zone[q] != 0) e = true
+                if (!walk[q] && plan.zone[q] != 0) e = max(e, 215)
+                else if (walk[q] && !solid[q] && surf[q].toInt() != s && (s == S_ROOM || s == S_WATER)) e = max(e, 190)
             }
-            if (e) ink[idx] = (EDGE and 0xFFFFFF) or ((215 * fade[idx]).toInt() shl 24)
+            if (e > 0) ink[idx] = (EDGE and 0xFFFFFF) or ((e * fade[idx]).toInt() shl 24)
         }
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         val gb = Bitmap.createBitmap(px, nx, ny, Bitmap.Config.ARGB_8888)
@@ -302,6 +299,17 @@ object ForeverDungeonArt {
         val ib = Bitmap.createBitmap(ink, nx, ny, Bitmap.Config.ARGB_8888)
         c.drawBitmap(ib, null, dst, paint); ib.recycle()
     }
+
+    private const val S_GROUND = 0
+    private const val S_PAVED = 1
+    private const val S_ROOM = 2
+    private const val S_WATER = 3
+    private fun surfaceOf(k: Byte): Byte = when (k) {
+        ForeverDungeonPlan.Kind.PAVED -> S_PAVED
+        ForeverDungeonPlan.Kind.ROOM -> S_ROOM
+        ForeverDungeonPlan.Kind.WATER -> S_WATER
+        else -> S_GROUND
+    }.toByte()
 
     /**
      * one cell of a building or wall: stone brown, mottled, a light bevel on its upper-left edge, a darker one on its lower-right, a
