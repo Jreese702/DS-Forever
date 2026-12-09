@@ -17,6 +17,12 @@ import org.json.JSONObject
  *   store, so this click is its only route (never ToggleStoreUI from add-on code); its close cell clicks the same button again (the game's
  *   toggle). Radial.lua r33 / gwin w2; greyed with why when the game says no ([Doc.off]: kiosk, unavailable, hidden; [Doc.offText] the
  *   game's own words); an older add-on (w1) has no Shop: [NO_ADDON_LINE].
+ * - Dungeon Journal (feat/dj-pad; the user, 2026-12-08: "What about dungeon journal?", their pick "Make its own window pad-friendly") = the
+ *   third-party add-on DungeonJournal's own window on the top screen, opened and closed by the pause row's insecure cells 12 / 13 (Radial
+ *   r34's djPad: one call of that add-on's own toggle); the doc's `dj` part exists only while that add-on is loaded, and the slice is
+ *   HIDDEN without it ([djHidden]). While its window shows the add-on's capture holds for guest [DJ_HOLDER] and its controller drives the
+ *   window there; the app only sends LB / LT ([DJ_LB_COL] / [DJ_LT_COL]: the game's emulated Ctrl / Shift, never heard by a frame). B is the
+ *   window's own (its back, then its close), never Home's close cell. Greyed in a fight.
  * In a fight: the Clock opens (a plain window the game shows in fights); Collections, the Shop and Minimap Settings say "After the fight" on the
  * wheel's line and the wheel stays (the journal loads on demand with protected toy buttons; the tracking box is read and pressed
  * through the screen). B on Home closes a window the wheel opened (a tap on the cell that clicks the window's own close button), as B
@@ -29,7 +35,13 @@ object GameWindows {
     const val TRACKING = "tracking"
     /** feat/shop-slice: the game's Shop (the pause wheel's "store" slice) */
     const val STORE = "store"
-    val KEYS = setOf(COLLECTIONS, CLOCK, TRACKING, STORE)
+    /** feat/dj-pad: the DungeonJournal add-on's window */
+    const val DJ = "dj"
+    val KEYS = setOf(COLLECTIONS, CLOCK, TRACKING, STORE, DJ)
+    /** feat/dj-pad: the capture's guest id while the journal's window holds the controller, and the pause row's LB / LT cells */
+    const val DJ_HOLDER = "dj"
+    const val DJ_LB_COL = 14
+    const val DJ_LT_COL = 15
     /** the `gwin` version that brings the Shop (Radial.lua r33: "w2") */
     const val SHOP_SINCE = 2
     /** the Shop greyed: the game's kiosk mode, the game's shop off (its button disabled) */
@@ -61,7 +73,19 @@ object GameWindows {
         /** feat/shop-slice: why a window cannot open (key -> "kiosk" | "unavailable" | "hidden") and the game's own words for it */
         val off: Map<String, String> = emptyMap(),
         val offText: Map<String, String> = emptyMap(),
+        /** feat/dj-pad: the DungeonJournal add-on's window, null = that add-on is not loaded (the slice hidden) */
+        val dj: Dj? = null,
     )
+
+    /** feat/dj-pad: the doc's `dj` part: its open / close cells on the pause row, shown, our capture holding it, its own controller entry */
+    data class Dj(val open: Int, val close: Int, val shown: Boolean, val held: Boolean, val pad: Boolean)
+
+    fun parseDj(o: JSONObject?): Dj? {
+        if (o == null) return null
+        val open = o.optInt("open", -1); val close = o.optInt("close", -1)
+        if (open < 0 || close < 0) return null
+        return Dj(open, close, o.optBoolean("shown", false), o.optBoolean("held", false), o.optBoolean("pad", false))
+    }
 
     fun parse(o: JSONObject?): Doc? {
         if (o == null || o.optString("type") != "gwin") return null
@@ -79,7 +103,7 @@ object GameWindows {
         }
         val ver = Regex("""^w(\d+)$""").find(o.optString("v"))?.groupValues?.get(1)?.toIntOrNull() ?: 1
         return Doc(o.optString("row", "").ifEmpty { null }, ints("cols"), ints("x"), flags("has"), flags("shown"),
-            GameMenuModel.box(o.optJSONObject("trk")), o.optString("why"), ver, words("off"), words("offt"))
+            GameMenuModel.box(o.optJSONObject("trk")), o.optString("why"), ver, words("off"), words("offt"), parseDj(o.optJSONObject("dj")))
     }
 
     /** feat/shop-slice: the Shop's grey line: the game's own words when short, else ours by the add-on's reason */
@@ -108,6 +132,11 @@ object GameWindows {
     fun open(key: String, doc: Doc?, fight: Boolean): Open {
         if (key !in KEYS) return Open.Refuse(NOT_HERE_LINE)
         if (doc == null) return Open.Refuse(NO_ADDON_LINE)
+        if (key == DJ) {
+            val dj = doc.dj ?: return Open.Refuse(NOT_HERE_LINE)
+            if (fight) return Open.Refuse(FIGHT_LINE)
+            return if (dj.shown) Open.Shown else Open.Cell(HomePauseModel.ROW, dj.open)
+        }
         if (key == STORE && doc.ver < SHOP_SINCE) return Open.Refuse(NO_ADDON_LINE)
         if (fight && key != CLOCK) return Open.Refuse(FIGHT_LINE)
         if (key == TRACKING) return if (TRACKING in doc.has) Open.Info else Open.Refuse(NOT_HERE_LINE)
@@ -120,6 +149,18 @@ object GameWindows {
 
     /** the wheel's grey for [key] now (the pick's refusal), null = it can be picked */
     fun offLine(key: String, doc: Doc?, fight: Boolean): String? = (open(key, doc, fight) as? Open.Refuse)?.line
+
+    /** feat/dj-pad: the journal's slice is hidden (not greyed): the DungeonJournal add-on is not loaded, or no document yet */
+    fun djHidden(doc: Doc?): Boolean = doc?.dj == null
+
+    /** feat/dj-pad: the pause row's cell the app's own LB / LT go to while the journal's window holds the controller ([holder] = the
+     *  capture's), or -1 (not the journal's: the key is left to whoever has it) */
+    fun djShoulderCol(holder: String, key: String): Int = when {
+        holder != DJ_HOLDER -> -1
+        key == DirectPadKeys.LB -> DJ_LB_COL
+        key == DirectPadKeys.LT -> DJ_LT_COL
+        else -> -1
+    }
 
     /** the Minimap Settings box from a fresh document (why "info"), or null */
     fun trackingBox(doc: Doc?): GameMenuModel.Box? = doc?.trk?.takeIf { TRACKING in doc.has }

@@ -75,7 +75,7 @@ def shown(L):
 
 
 # ---------------------------------------------------------------- 0. the header
-check('local RV = "r33"' in SRC, "Radial.lua's tag is r33")
+check('local RV = "r35"' in SRC, "Radial.lua's tag is r33")
 check("I need to be able to move still" in SRC and "r32 THE TARGET WHEEL WALKS" in SRC, "the header quotes the user")
 
 L = world()

@@ -83,7 +83,7 @@ LibQuestieDB = {
 '''
 
 qs = SRC['quests']
-check('local QV = "q83"' in qs and 'I want to add a tab to the quests room for questie' in qs, '0. Quests.lua says q83 and quotes the user')
+check('local QV = "q84"' in qs and 'I want to add a tab to the quests room for questie' in qs, '0. Quests.lua says q84 (q83 below) and quotes the user')
 
 # ---------------------------------------------------------------- (1) no QuestieDB
 N = boot(['safety', 'maproom', 'quests'])
