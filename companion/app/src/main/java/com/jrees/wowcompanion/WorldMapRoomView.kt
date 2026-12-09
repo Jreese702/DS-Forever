@@ -66,6 +66,7 @@ class WorldMapRoomView(context: Context) : View(context) {
     }.also { it.onReady = { if (isShown) invalidate() }; it.onFocus = { m -> IndoorSchedulerStep.atlasFocus = m } }
     val dungeons = DungeonAtlasPane(dungeonPlans,
         legend = { c, ps, cx, cy -> drawLegend(c, ps.map { Prompt(it.first, it.second) }, cx, cy) }, glyph = { glyph(it) })
+        .also { it.headBack = { c, w -> headBack(c, w) } }
     private val dungeonsR = RectF()
     private val bmps = object : LruCache<String, Bitmap>(72 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
@@ -2711,12 +2712,12 @@ class WorldMapRoomView(context: Context) : View(context) {
     /**
      * The legend's prompts. The map side: the game's (MapRoomKeys.legend): "A/X Change map", or on a quest marker the user's words
      * (MapRoomKeys.questPrompts: A "Focus/Track" while untracked, "Focus" while tracked, none on the focused one; X "Track" /
-     * "Untrack"); "B Back" (it goes Home, the same as leaving the map); "D-pad right Quests" while the panel is out. The list: A on
-     * its row (a quest's in the same words), Y Options on a quest, B, "D-pad left World Map" (the game's quest-log footer). A menu:
+     * "Untrack"); "D-pad right Quests" while the panel is out. The list: A on its row (a quest's in the same words), Y Options on a
+     * quest, "D-pad left World Map" (the game's quest-log footer). No "B Back" on either: B goes Home there and the room bar's swirl
+     * already carries that B (the user: "The back glyph in the map room is redundant"). A menu:
      * A and B Close; Abandon's question: none (its buttons carry the glyphs).
      */
     private fun legendPrompts(): List<Prompt> {
-        val back = Prompt(listOf(glyph("b")), "Back")
         // the quest panel (b-maproom-quests): its own keys
         // (its buttons carry A / X / Y: the user, 2026-11-17)
         if (qp.isOpen) return if (qp.focus < 0) listOf(Prompt(listOf(glyph("right")), "Into the quest"), Prompt(listOf(glyph("b")), "Close"))
@@ -2748,7 +2749,7 @@ class WorldMapRoomView(context: Context) : View(context) {
                 }
                 null -> {}
             }
-            out += back
+            // (no B Back: B is Home here, the room bar's swirl carries it; fix/room-glyphs)
             out += Prompt(listOf(glyph("left")), "World Map")
             return out
         }
@@ -2957,7 +2958,10 @@ class WorldMapRoomView(context: Context) : View(context) {
             "rb" -> "shp_rshoulder"; "right" -> "shp_right"; "left" -> "shp_left"; "down" -> "shp_down"; else -> "shp_up" }
         else -> when (k) {
             "a" -> "rev_a"; "b" -> "rev_b"; "x" -> "rev_x"; "y" -> "rev_y"; "lb" -> "rev_lshoulder"; "rb" -> "rev_rshoulder"
-            "right" -> "rev_right"; "left" -> "rev_left"; "down" -> "rev_down"
+            // fix/room-glyphs (the user: "the left and right button glyphs are missing for map and quests"): the kit has no rev_left /
+            // rev_right / rev_down, so "D-pad right Quests", "D-pad left World Map" and the Dungeons button drew no button: the
+            // Nintendo set's D-pad is the generic one, as Home's map (MapView.glyph) and gen_up here always had it
+            "right" -> "gen_right"; "left" -> "gen_left"; "down" -> "gen_down"
             else -> "gen_up" }
     }
 
@@ -3309,6 +3313,19 @@ class WorldMapRoomView(context: Context) : View(context) {
     /** Y: the Next / Previous step choice under the row (pm3: [PolestarStepChoice], shared with Home's map) */
     private fun openSkips() { optQuest = 0; stepChoice.open() }
 
+    /**
+     * A SUB-VIEW'S WAY OUT IN ITS HEADER (pm2 review; fix/room-glyphs for the Dungeons mode): "B Back" in the legend's look at the
+     * header's right end, for a view whose B steps back inside the room (the Polestar menu, the Dungeons list and pages). Never in the
+     * bubble over the room bar: B that goes Home is the bar's swirl's own B (the user: "The back glyph in the map room is redundant").
+     * Returns the legend's width.
+     */
+    private fun headBack(c: Canvas, w: Float): Float {
+        val back = listOf(Prompt(listOf(glyph("b")), "Back"))
+        val lw = legendW(back)
+        drawLegend(c, back, w - 20f - lw / 2f, TOP / 2f)
+        return lw
+    }
+
     /** the Polestar menu over the whole room: its header, the Quests room's pane under it, a refusal's line in the header */
     private fun drawPsMenu(c: Canvas) {
         val m = psMenu
@@ -3318,9 +3335,7 @@ class WorldMapRoomView(context: Context) : View(context) {
         UiKit.header(c, w, PolestarTab.TAB, null, TOP)
         psPane.draw(c, w, h, TOP, PolestarPane.Frame(m.book, m.cur, m.rows(), m.picks(), m.fight(), held, psPressed, waiting = false))
         // pm2 review: the way out shows in the header (B Back: a sub-view one step, the list back to the map)
-        val back = listOf(Prompt(listOf(glyph("b")), "Back"))
-        val lw = legendW(back)
-        drawLegend(c, back, w - 20f - lw / 2f, TOP / 2f)
+        val lw = headBack(c, w)
         note?.takeIf { System.currentTimeMillis() - noteAt < 4000L }?.let { n ->
             val tp = UiKit.bodyPaint(22f, Theme.warn)
             val t = ellipsize(tp, Tr.t(n), w * 0.5f - lw)

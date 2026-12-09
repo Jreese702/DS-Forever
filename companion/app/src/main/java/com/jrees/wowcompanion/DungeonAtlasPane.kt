@@ -23,6 +23,9 @@ class DungeonAtlasPane(
     private val legend: (Canvas, List<Pair<List<String>, String>>, Float, Float) -> Unit,
     private val glyph: (String) -> String,
 ) {
+    /** fix/room-glyphs: "B Back" at the header's right end (the room's sub-view look, as its Polestar menu): B steps back here, the
+     *  page to the list, the list to the map - not the room bar's B (Home), so it is said, but in the header, not over the bar */
+    var headBack: (Canvas, Float) -> Unit = { _, _ -> }
     var atlas: DungeonAtlas.Atlas = DungeonAtlas.EMPTY
     var run: DungeonAtlas.Run = DungeonAtlas.Run.NONE; private set
     var quests: DungeonAtlas.Quests = DungeonAtlas.Quests.NONE
@@ -159,8 +162,8 @@ class DungeonAtlasPane(
         }
         val pr = ArrayList<Pair<List<String>, String>>()
         if (l.isNotEmpty()) pr += listOf(glyph("a")) to "Open"
-        pr += listOf(glyph("b")) to "Back"
-        legend(c, pr, w / 2f, h - bottom / 2f)
+        if (pr.isNotEmpty()) legend(c, pr, w / 2f, h - bottom / 2f)
+        headBack(c, w)
     }
 
     private fun drawPage(c: Canvas, d: DungeonAtlas.Dungeon, w: Float, h: Float, top: Float, bottom: Float) {
@@ -242,8 +245,8 @@ class DungeonAtlasPane(
         val lg = ArrayList<Pair<List<String>, String>>()
         if (d.floors.size > 1) lg += listOf(glyph("lb"), glyph("rb")) to "Floor"
         if (storeys().size > 1 && plans.map == d.map) lg += listOf(glyph("x")) to "Level"
-        lg += listOf(glyph("b")) to "Back"
-        legend(c, lg, w / 2f, h - bottom / 2f)
+        if (lg.isNotEmpty()) legend(c, lg, w / 2f, h - bottom / 2f)
+        headBack(c, w)
     }
 
     /** the baked storeys framed into [r] (north up: screen x from -worldY, y from -worldX); the chosen storey full, the others faint */

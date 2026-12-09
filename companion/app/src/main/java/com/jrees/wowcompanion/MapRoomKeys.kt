@@ -205,7 +205,7 @@ object MapRoomKeys {
         SET_PIN, CLEAR_PIN }
 
     /** the map side's legend, the current mapping (the user on test61: "the glyphs need to be updated"): A Open / Open quest, X Show /
-     *  Hide quests (the side bar; not on the world), Y More actions, B Back, the right stick up / down Zoom (LB / RB still step it; the
+     *  Hide quests (the side bar; not on the world), Y More actions, the right stick up / down Zoom (LB / RB still step it; the
      *  user after test12: "the Right stick Icon with little white arrows over and under it"), D-pad right Quests */
     fun legend(c: Ctx): List<Prompt> {
         val out = ArrayList<Prompt>()
@@ -219,7 +219,7 @@ object MapRoomKeys {
         if (c.sideBarHere) out += if (c.sideBarOn) Prompt.HIDE_QUESTS else Prompt.SHOW_QUESTS
         if (c.hasParent) out += Prompt.MORE
         out += Prompt.ZOOM
-        out += Prompt.BACK
+        // (no BACK: B is Home on the map, the room bar's swirl carries it; the user: "The back glyph in the map room is redundant")
         if (c.listHasQuests) out += Prompt.QUESTS
         return out
     }
