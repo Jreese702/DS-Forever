@@ -58,6 +58,7 @@ check('d.type, d.v = "pstep", "ps9"' in src("WowCompanion/Map.lua"), "d. Map pst
 check('local CV = "p70"' in src("WowCompanionSpells/PadTabCtl.lua"), "d. PadTabCtl p66 (fix/bind-lr-tabs: L / R step the Controller room's chooser tabs while it is open)")
 check("-- bags-t1611 " in src("WowCompanion/Bags.lua"), "d. Bags bags-t1611 (the test 1611 merge of bags-de5 and bags-htip1, both kept; bags-cur1 before them)")
 check("-- bags-de6 " in src("WowCompanion/Bags.lua"), "d. Bags bags-de6 (fix/de-stuck: a press while our emptied loot window closes is its disenchant; set 508)")
+check("-- bags-de7 " in src("WowCompanion/Bags.lua"), "d. Bags bags-de7 (fix/de-nothing: the disenchanted item left out of the grid until it is destroyed; a held press said; set 512)")
 
 print("\n%d failure(s)" % len(FAILS))
 sys.exit(1 if FAILS else 0)

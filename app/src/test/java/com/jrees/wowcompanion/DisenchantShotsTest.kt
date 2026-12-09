@@ -294,6 +294,21 @@ class DisenchantShotsTest {
         assertTrue(other.loot.isEmpty)
     }
 
+    // fix/de-nothing (the user, 2026-12-08, on 1.0.49: "More then half the time when I disenchanted its not working still again"; their pick
+    // "Nothing happens"): a press the add-on HOLDS for the loot window's close (Bags.lua bags-de7: the doc's nxt) says "Getting ready" on
+    // the button, lit; the plain grid says the spell
+    @Test fun aHeldPressSaysGettingReady() {
+        art(); Tr.init(app); Tr.setChoice(app, "en")
+        val held = shot("de7_held.png", doc(2, JSONObject().put("nxt", true))).deGeom
+        assertEquals("held: the button says so", "Getting ready", held.aLabel)
+        assertTrue("held: the button lit (the press is on its way)", held.aOn)
+        val rest = shot("de7_rest.png", doc(2, JSONObject())).deGeom
+        assertEquals("nothing held: the spell", "Disenchant", rest.aLabel)
+        Tr.setChoice(app, "es")
+        assertEquals("translated", "Preparando", shot("de7_held_es.png", doc(2, JSONObject().put("nxt", true))).deGeom.aLabel)
+        Tr.setChoice(app, "en")
+    }
+
     // the user's ruling, 2026-12-06: "Full bags: fix the flash now. The grid stays put behind the Make Space pop-up, with no swap to the
     // normal Bags grid" (Bags.lua: the lootwait's off document carries resume + the grid's bulk)
     @Test fun theFullBagsWaitKeepsTheGridBehindThePopUp() {

@@ -24,6 +24,19 @@ class DeWhyTest {
         assertEquals("de 7: press refused: loot; flags: none", DeWhy.line(why(7, "refused-loot", ""), 6))
     }
 
+    // fix/de-nothing (the user, 2026-12-08, on 1.0.49: "More then half the time when I disenchanted its not working still again"): bags-de7
+    @Test fun bagsDe7Words() {
+        assertEquals("de 8: press tapped, voided at the click: moved (nothing cast); flags: cell",
+            DeWhy.line(why(8, "void-moved", "cell"), 7))
+        assertEquals("de 9: press refused: expired; flags: lootOpen lootMine auto", DeWhy.line(why(9, "refused-expired", "lootOpen lootMine auto"), 8))
+        assertEquals("de 10: press refused: closed; flags: mode", DeWhy.line(why(10, "refused-closed", "mode"), 9))
+    }
+
+    @Test fun tapNotSent() {
+        assertNull(DeWhy.tapLine("binv", 21, true))
+        assertEquals("de: tap binv:21 not sent (the game not live, or the pad gives no place for it): no cast", DeWhy.tapLine("binv", 21, false))
+    }
+
     @Test fun onceEach() {
         assertNull(DeWhy.line(why(3, "wait-close", "lootOpen"), 3))
         assertNull(DeWhy.line(null, -1))

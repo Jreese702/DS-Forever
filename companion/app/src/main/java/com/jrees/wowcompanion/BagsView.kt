@@ -1409,7 +1409,10 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             // out when the loot window pops up."): the foot's button is the spell alone, greyed while ANY loot window is open; the loot
             // window's own Loot All (A, or a finger on it) takes the loot (Bags.lua DE.takeAll, no disenchant behind it)
             val aOk = curE != null && !fight && !busy && !loot && !ourLoot && !curE.optBoolean("lk")
-            val aLabel = spell
+            // fix/de-nothing (the user, 2026-12-08, on 1.0.49: "More then half the time when I disenchanted its not working still again"):
+            // a press the add-on HOLDS for the loot window's close (Bags.lua bags-de7 DE.hold: the doc's nxt) says so on the button - made
+            // at the close, one cast; never a press that seems to do nothing
+            val aLabel = if (b.optBoolean("nxt")) Tr.t("Getting ready") else spell
             deGeom.aLabel = aLabel; deGeom.aOn = aOk
             spellButton(c, aR, aLabel, "rev_a", when {
                 !aOk -> UiKit.Button.DISABLED
@@ -2170,7 +2173,13 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         val key = if (c != null && u != null) "${c.optLong("sid")}:${u.optInt("seq")}" else null
         val a = c?.optJSONObject("act")
         val akey = if (c != null && a != null) "${c.optLong("sid")}:${a.optInt("seq")}" else null
-        if (!ctlBaseline) { ctlBaseline = true; useSeen = key; actSeen = akey; return }
+        if (!ctlBaseline) {
+            ctlBaseline = true; useSeen = key; actSeen = akey
+            // fix/de-nothing: the first live document is only a baseline (never a replayed tap); a grid press in it is not tapped - said
+            if (c?.optString("mode") == "bulk" && u != null)
+                android.util.Log.i(DeWhy.TAG, "de: the first live document's use is only a baseline (not tapped: an earlier press, or one as the app started)")
+            return
+        }
         if (on && a != null && akey != actSeen) {
             actSeen = akey
             if (a.optString("k") == "search") openKeyboard()
@@ -2185,7 +2194,9 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         // B in "Choose an item": the game's own cancel (binv 19 = /stopspelltarget; SpellStopTargeting is forbidden to add-ons); a bag
         // gear target its own /use cell, binv 20..39 (issue #126, 2026-11-11: the bag cell equipped it instead of disenchanting)
         KitTarget.ofUse(u)?.let { (row, col) ->
-            GameInput.tap(context, state.pad, row, col)
+            val sent = GameInput.tap(context, state.pad, row, col)
+            // fix/de-nothing: a Disenchant press whose tap did not go out says so (WCDE), for the next report
+            if (c?.optString("mode") == "bulk") DeWhy.tapLine(row, col, sent)?.let { android.util.Log.i(DeWhy.TAG, it) }
             // bags-de1: the Disenchant grid's A: the cast bar starts from the press (the request's cast time), the game's start takes over
             if (c?.optString("mode") == "bulk" && u.has("ct")) castPredict?.invoke(u.optInt("ct"))
             return
