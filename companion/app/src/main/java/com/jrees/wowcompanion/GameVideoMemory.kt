@@ -224,6 +224,49 @@ object GameVideoMemory {
         else -> "video memory budget cap none (${totalMb} MB RAM, $deviceName)"
     }
 
+    /**
+     * ISSUE 687 (a 12 GB Thor Pro, 1.0.48: "Every time I enter thunderbluff the application crashes"). Its report: DS Forever itself
+     * ~290 MB the whole time, but Android's swap already 3.4-3.7 of 4 GB used BEFORE the game started (other apps; our own swap 6 MB),
+     * then free memory 4.8 GB -> 130 MB in about 20 s as the game loaded the city, and Android's low-memory kill (twice, 58 s and ~70 s
+     * into the world). With no swap left there is nowhere for the city's load to go. A 12 GB release build hands the game the driver's
+     * whole budget (no [budgetCapMb] there), and the game sizes what it keeps on the GPU to that budget ([BUDGET_CAP_MB]'s notes; on the
+     * Duo the smaller budget held ~800 MB less in a city). So, read at Play: a device under [DeviceTier.LOW_MB] (the 8 and 12 GB classes)
+     * whose swap has less than [TIGHT_SWAP_MB] free gets the 8 GB class's protections for THIS launch only, in every build, the player's
+     * Video memory cap setting on: the budget cap ([tightBudgetMb]) and Light 8's two DXVK options. Only reported sizes change (never a
+     * refused allocation) and nothing of the game's is written; a roomy swap = exactly as before.
+     */
+    const val TIGHT_SWAP_MB = 1024L
+    const val BUDGET_CAP_12GB_MB = 3072
+
+    /** the swap is tight at Play (pure): the 8 / 12 GB classes only, a known swap with under [TIGHT_SWAP_MB] free */
+    fun tightSwap(totalMb: Long, swapTotalMb: Long, swapFreeMb: Long): Boolean =
+        totalMb in 1 until DeviceTier.LOW_MB && swapTotalMb > 0 && swapFreeMb in 0 until TIGHT_SWAP_MB
+
+    /** the budget cap a tight swap brings (pure): the Duo's own, the 8 GB class's, else the 12 GB class's */
+    fun tightBudgetMb(totalMb: Long, lite: Boolean, deviceName: String?): Int = when {
+        isDuo(deviceName) -> BUDGET_CAP_DUO_MB
+        eightGbClass(totalMb, lite, deviceName) -> BUDGET_CAP_MB
+        else -> BUDGET_CAP_12GB_MB
+    }
+
+    /** this launch's budget cap with the swap read (pure): a tight swap ([tight]) with the setting on takes the smaller of the two */
+    fun budgetWithSwap(budgetMb: Int?, tight: Boolean, on: Boolean, totalMb: Long, lite: Boolean, deviceName: String?): Int? {
+        if (!(tight && on)) return budgetMb
+        val t = tightBudgetMb(totalMb, lite, deviceName)
+        return if (budgetMb == null) t else minOf(budgetMb, t)
+    }
+
+    /** the launch's swap line (mem.log + mem.txt): "swap at Play: 3432 of 4096 MB used: tight, the 8 GB protections for this launch" */
+    fun swapLine(swapTotalMb: Long, swapFreeMb: Long, tight: Boolean, on: Boolean): String {
+        if (swapTotalMb <= 0 || swapFreeMb < 0) return "swap at Play: unknown"
+        val used = "swap at Play: ${swapTotalMb - swapFreeMb} of $swapTotalMb MB used"
+        return when {
+            !tight -> "$used (room)"
+            !on -> "$used: tight, Video memory cap off (nothing changed)"
+            else -> "$used: tight (other apps hold it), the 8 GB protections for this launch (budget cap, Light 8)"
+        }
+    }
+
     /** the WCMEM lines' short part with the budget cap: "vcap 2048, vbud 2560" */
     fun short(capMb: Int?, on: Boolean, budgetMb: Int?): String = short(capMb, on) + if (budgetMb != null) ", vbud $budgetMb" else ""
 }

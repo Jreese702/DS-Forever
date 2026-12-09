@@ -1649,9 +1649,20 @@ private fun videoMemoryChoice(context: Context, gpu: GpuProfile): VideoMemoryCho
     com.jrees.wowcompanion.MemWatch.note("launch: $line")
     // Light 8 (LIGHT8_PLAN.md change 5; the user's answer Q2 2026-11-21): the 8 GB Thors' two DXVK options beside the cap, read live and
     // logged once per launch with the exact DXVK_CONFIG; every other Thor's environment is test build 1516's (G.env(cap, on))
-    val light8 = runCatching { tier.light8() }.getOrDefault(false)
     val test = runCatching { com.jrees.wowcompanion.ThirdPartyAddons.testBuild() }.getOrDefault(false)
     val name = "${Build.MANUFACTURER} ${Build.MODEL}"
+    // issue 687 (a 12 GB Thor killed in Thunder Bluff with Android's swap already ~3.5 of 4 GB used before Play): a tight swap at Play
+    // brings the 8 GB class's protections for this launch (GameVideoMemory.tightSwap: Light 8's options, the budget cap)
+    val (swapT, swapF) = runCatching {
+        val mem = File("/proc/meminfo").readLines()
+        fun mb(k: String) = mem.firstOrNull { it.startsWith("$k:") }?.split(Regex("\\s+"))?.getOrNull(1)?.toLongOrNull()?.div(1024L) ?: -1L
+        mb("SwapTotal") to mb("SwapFree")
+    }.getOrDefault(-1L to -1L)
+    val tight = G.tightSwap(total, swapT, swapF)
+    val swapLine = G.swapLine(swapT, swapF, tight, on)
+    Timber.i("Container graphics: %s", swapLine)
+    com.jrees.wowcompanion.MemWatch.note("launch: $swapLine")
+    val light8 = runCatching { tier.light8() }.getOrDefault(false) || (tight && on)
     // fix/duo-dxvk-gpl (the owner 2026-12-03 after the Duo's Ironforge kill: "we really need to build a fix for that. its a critical
     // stopper" / "in game settings are probably not going to be a long term fix. you need to get creative and pioneer this"; on 1562 /
     // 1563 its kgsl still climbs 1.37 -> ~2.0 GB at ~20 fps with 50 ms+ hitches): the Retroid Pocket Duo only, test builds, the cap
@@ -1665,7 +1676,8 @@ private fun videoMemoryChoice(context: Context, gpu: GpuProfile): VideoMemoryCho
     }
     // fix/duo-vmem-budget (the user's pick 2026-12-02 "Cap the driver's report"): the 8 GB class (the Duo, the 8 GB Thors), test builds
     // only - the Wrapper reports a 2560 MB heap and hides VK_EXT_memory_budget, so the game's budget is 2.5 GB, not the driver's 11 GB
-    val budget = G.budgetCapMb(total, runCatching { tier.isLite() }.getOrDefault(false), name, test, on)
+    val lite = runCatching { tier.isLite() }.getOrDefault(false)
+    val budget = G.budgetWithSwap(G.budgetCapMb(total, lite, name, test, on), tight, on, total, lite, name)
     val budgetLine = G.budgetLine(budget, total, name, test)
     Timber.i("Container graphics: %s", budgetLine)
     com.jrees.wowcompanion.MemWatch.note("launch: $budgetLine")
