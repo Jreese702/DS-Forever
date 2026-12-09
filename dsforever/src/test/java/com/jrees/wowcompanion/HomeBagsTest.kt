@@ -137,7 +137,52 @@ class HomeBagsTest {
             HomeBags.BAG_ICON >= HomeBags.ITEM - 8f)
         assertTrue("the icon nearly the whole button", HomeBags.BAG_ICON >= HomeBags.BAG_CELL - 8f)
         assertTrue("the row over the glyphs' strip", HomeBags.rowTop() + HomeBags.BAG_CELL <= HomeBags.hintsY() - HomeBags.HINT_H / 2f + 0.5f)
-        assertEquals("the widget's height unchanged", 120f, HomeBags.H, 0.01f)
+    }
+
+    /** the user after test 1615: "These bags still looking small as fuck. It needs to be FULL SIZE PLEASE", the pick "Bag buttons =
+     *  action-bar size": a bag's button and an item slot are EXACTLY the side Home's bars band draws its face buttons at rest (the
+     *  band's DIAMONDS: CastBarPlace.slot over the band's rest height), and the widget grows to hold the row and the glyphs' strip */
+    @Test fun theBagButtonsAreTheActionBarsSize() {
+        val out = FloatArray(3)
+        val rest = HomeView.REST_DIAMONDS_BARS
+        for (face in 4..7) {
+            CastBarPlace.slot(face, true, 1f, rest / CastBarPlace.TAKE_H, 0f, 0f, CastBarPlace.FRAME_W, out)
+            assertEquals("face slot $face", out[2], HomeBags.ACTION_BUTTON, 0.01f)
+        }
+        assertEquals(156f * 200f / 354f, HomeBags.ACTION_BUTTON, 0.01f)
+        assertEquals(HomeBags.ACTION_BUTTON, HomeBags.BAG_CELL, 0.001f)
+        assertEquals(HomeBags.ACTION_BUTTON, HomeBags.ITEM, 0.001f)
+        assertTrue("bigger than 1615's 66 px", HomeBags.BAG_CELL > 80f)
+        // the widget's height: the row, the glyphs' strip under it and the edge, whole px; the row and the strip never overlap
+        val rowBottom = HomeBags.rowTop() + HomeBags.ITEM
+        val stripTop = HomeBags.hintsY() - HomeBags.HINT_H / 2f
+        val stripBottom = HomeBags.hintsY() + HomeBags.HINT_H / 2f
+        assertTrue("strip under the row: $rowBottom / $stripTop", stripTop >= rowBottom)
+        assertTrue("strip inside the edge: $stripBottom / ${HomeBags.H}", stripBottom <= HomeBags.H - HomeBags.IN / 2f)
+        assertEquals("whole px", kotlin.math.ceil(HomeBags.H), HomeBags.H, 0f)
+        assertEquals(143f, HomeBags.H, 0.01f)
+    }
+
+    /** "bags shouldn't be a default widget. People can add that shit if they want it": no default record, tab or reset has it; "+"
+     *  offers it; a record that has it (a player added it) keeps it through the JSON */
+    @Test fun noDefaultLayoutHasTheBagsWidgetAndPlusOffersIt() {
+        val fresh = HomeLayout()
+        val seen = listOf(fresh, HomeLayoutJson.parse(null), HomeLayoutJson.parse("{}"), fresh.classic(),
+            fresh.withMod(HomeLayout.ModId.BAGS, HomeLayout.Mod(HomeLayout.ModId.BAGS, HomeLayout.ModDock.FOOT_CHAT)).classic())
+        for (l in seen) {
+            assertNull("$l", l.mod(HomeLayout.ModId.BAGS))
+            for (t in HomeTab.values()) {
+                assertNull("$t", l.forTab(t).mod(HomeLayout.ModId.BAGS))
+                assertFalse("$t", HomeModules.onHome(EditStop.BAGS, l.forTab(t)))
+                assertNull("$t", HomeLayoutSolver.places(l.forTab(t), HomeLayoutSolver.State()).boxes[HomePart.BAGS])
+            }
+        }
+        assertTrue("\"+\" offers it", HomeModules.picker(true, fresh).any { it.stop == EditStop.BAGS })
+        assertTrue(HomeModules.picker(false, fresh).any { it.stop == EditStop.BAGS })
+        val added = fresh.withMod(HomeLayout.ModId.BAGS, HomeLayout.Mod(HomeLayout.ModId.BAGS, HomeLayout.ModDock.FOOT_MAP))
+        assertEquals("a player's own pick is kept", added, HomeLayoutJson.parse(HomeLayoutJson.json(added)))
+        val laid = HomeLayoutSolver.places(added, HomeLayoutSolver.State()).boxes[HomePart.BAGS]
+        assertEquals("laid whole at its grown height", HomeBags.H, laid!!.h, 0.5f)
     }
 
     @Test fun aFingerPlacesTheCursorAndNeverUses() {
