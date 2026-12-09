@@ -59,6 +59,10 @@ object ForeverDungeonArt {
     private val ROOM = Color.rgb(202, 180, 132)
     private val PAVED = Color.rgb(190, 168, 122)
     private val WATER = Color.rgb(116, 136, 118)
+    /** the buildings and walls: a darker stone brown, its bevel's light and dark */
+    private val STONE = Color.rgb(146, 112, 64)
+    private val STONE_LIGHT = Color.rgb(214, 186, 128)
+    private val STONE_DARK = Color.rgb(98, 70, 32)
 
     /**
      * the dungeon's map: [plan] fitted under the title, [title] on the plaque, [marks] its bosses (where placed); [titleFace] /
@@ -70,12 +74,19 @@ object ForeverDungeonArt {
         val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
         parchment(c, seed)
-        // the plan's place: under the title, inside the torn edge, its shape kept
-        val area = RectF(46f, 96f, W - 46f, H - 40f)
-        val k = min(area.width() / plan.nx, area.height() / plan.ny)
-        val dw = plan.nx * k; val dh = plan.ny * k
-        val dst = RectF(area.centerX() - dw / 2f, area.centerY() - dh / 2f, area.centerX() + dw / 2f, area.centerY() + dh / 2f)
+        // the plan's place: under the title, inside the worn edge, its shape kept; the dungeon's own cells (not the plan's padding) fill it
+        val area = RectF(32f, 88f, W - 32f, H - 26f)
+        var i0 = plan.nx; var i1 = -1; var j0 = plan.ny; var j1 = -1
+        for (j in 0 until plan.ny) for (i in 0 until plan.nx) if (plan.zone[j * plan.nx + i] != 0) {
+            if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j
+        }
+        if (i1 < 0) { i0 = 0; i1 = plan.nx - 1; j0 = 0; j1 = plan.ny - 1 }
+        val k = min(area.width() / (i1 - i0 + 1), area.height() / (j1 - j0 + 1))
+        val left = area.centerX() - (i0 + i1 + 1) * k / 2f; val top = area.centerY() - (j0 + j1 + 1) * k / 2f
+        val dst = RectF(left, top, left + plan.nx * k, top + plan.ny * k)
+        c.save(); c.clipRect(area)
         ground(c, plan, dst, seed)
+        c.restore()
         val sx = { wy: Double -> dst.left + (plan.ci(wy) * k).toFloat() }
         val sy = { wx: Double -> dst.top + (plan.cj(wx) * k).toFloat() }
         labels(c, plan, sx, sy, bodyFace)
@@ -160,7 +171,7 @@ object ForeverDungeonArt {
         repeat(5) { p.color = Color.argb(140, 60, 38, 10); c.drawCircle(60 + rnd.nextFloat() * (W - 120), 60 + rnd.nextFloat() * (H - 120), 1.5f + rnd.nextFloat() * 2f, p) }
     }
 
-    /** the torn edge: a ragged border burnt dark brown, its shade bleeding inward; gold corner pieces at the four corners */
+    /** the worn edge: a plain ragged border burnt dark brown, its shade bleeding inward (no ornament, as the game's maps) */
     private fun edges(c: Canvas, seed: Long) {
         val rnd = java.util.Random(seed * 17 + 5)
         val path = Path()
@@ -183,45 +194,38 @@ object ForeverDungeonArt {
         p.maskFilter = BlurMaskFilter(14f, BlurMaskFilter.Blur.NORMAL); c.drawPath(path, p); p.maskFilter = null
         p.strokeWidth = 3f; p.color = Color.argb(200, 60, 38, 8); c.drawPath(path, p)
         p.style = Paint.Style.FILL; p.color = BURNT; c.drawPath(outside, p)
-        // the corner pieces: a gold scroll-curl in each corner
-        for ((cx, cy) in listOf(0f to 0f, W.toFloat() to 0f, 0f to H.toFloat(), W.toFloat() to H.toFloat())) corner(c, cx, cy)
-    }
-
-    private fun corner(c: Canvas, cx: Float, cy: Float) {
-        val sx = if (cx == 0f) 1f else -1f; val sy = if (cy == 0f) 1f else -1f
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-        val arm = Path().apply {
-            moveTo(cx, cy + sy * 70f); quadTo(cx + sx * 6f, cy + sy * 14f, cx + sx * 14f, cy + sy * 14f)
-            quadTo(cx + sx * 14f, cy + sy * 6f, cx + sx * 70f, cy)
-        }
-        val curl = Path().apply {
-            addCircle(cx + sx * 26f, cy + sy * 26f, 9f, Path.Direction.CW)
-            moveTo(cx + sx * 14f, cy + sy * 14f); lineTo(cx + sx * 20f, cy + sy * 20f)
-        }
-        for ((w, col) in listOf(9f to Color.rgb(54, 34, 4), 6f to GOLD_DEEP, 2.5f to GOLD)) {
-            p.strokeWidth = w; p.color = col; c.drawPath(arm, p); c.drawPath(curl, p)
-        }
     }
 
     // ---------------------------------------------------------------- the plan
 
     /**
      * the plan's floor painted as the game's maps paint theirs: flat pale tan (each subzone faintly tinted, water a muted green-blue),
-     * mottled, a soft shade inside along its edge, a thin dark brown edge, and a brown halo sunk into the parchment around it. Walls
-     * are gaps in the floor, edged the same way. The dungeon's own square border (the chunks the map names) gets no edge: the floor fades
+     * mottled, a soft shade inside along its edge, a thin dark brown edge, and a brown halo sunk into the parchment around it. The
+     * buildings and walls stand on it as solid closed shapes (round towers, continuous bands): stone brown, a light top bevel, a dark
+     * outline, a soft shadow cast down-right ([stone]). The dungeon's own square border (the chunks the map names) gets no edge: the floor fades
      * into the parchment there.
      */
     private fun ground(c: Canvas, plan: ForeverDungeonPlan.Plan, dst: RectF, seed: Long) {
         val nx = plan.nx; val ny = plan.ny; val n = nx * ny
         val kind = plan.kind
-        // the floor, its specks smoothed away (a majority over each cell's neighbours, twice): the game's maps paint clean shapes
-        // the walls cut the floor (a cell wider each way), so rooms and streets read as shapes
-        val cut = BooleanArray(n)
-        for (j in 0 until ny) for (i in 0 until nx) if (plan.wall[j * nx + i])
-            for (dj in -1..1) for (di in -1..1) { val ii = i + di; val jj = j + dj; if (ii in 0 until nx && jj in 0 until ny) cut[jj * nx + ii] = true }
-        var wf = FloatArray(n) { if (ForeverDungeonPlan.Kind.walkable(kind[it]) && !cut[it]) 1f else 0f }
+        // scale: one cell is this many pixels
+        val ppc = dst.width() / nx
+        fun cells(px: Float) = max(1, Math.round(px / ppc))
+        // the buildings and walls: one solid mask (the walls and the roofed floors), its pieces merged (closed: grown then shrunk
+        // back), its specks dropped - the game's maps paint clean, confident shapes, never dashes
+        var st = FloatArray(n) { if (plan.wall[it] || kind[it] == ForeverDungeonPlan.Kind.ROOM) 1f else 0f }
+        st = close(st, nx, ny, cells(6f))
+        st = open(st, nx, ny, cells(1.5f))       // the spurs and teeth trimmed off
+        repeat(2) { val r = blur(st, nx, ny, cells(1.5f)); st = FloatArray(n) { if (r[it] >= 0.5f) 1f else 0f } }    // the steps rounded
+        val solid = dropSpecks(BooleanArray(n) { st[it] > 0f }, nx, ny, cells(7f) * cells(7f))
+        // the floor: what is walkable and not built on, its specks smoothed away (a majority over each cell's neighbours, twice)
+        var wf = FloatArray(n) { if (ForeverDungeonPlan.Kind.walkable(kind[it]) && !solid[it]) 1f else 0f }
         repeat(2) { val b = blur(wf, nx, ny, 2); wf = FloatArray(n) { if (b[it] >= 0.5f) 1f else 0f } }
-        val walk = BooleanArray(n) { wf[it] > 0f }
+        // small holes in the floor filled, small islands of floor dropped: no scattered specks either way
+        val holes = dropSpecks(BooleanArray(n) { wf[it] == 0f && !solid[it] && plan.zone[it] != 0 }, nx, ny, cells(9f) * cells(9f))
+        val isl = dropSpecks(BooleanArray(n) { (wf[it] > 0f || (!holes[it] && plan.zone[it] != 0)) && !solid[it] }, nx, ny, cells(6f) * cells(6f))
+        wf = FloatArray(n) { if (isl[it]) 1f else 0f }
+        val walk = BooleanArray(n) { wf[it] > 0f || solid[it] }
         // the dungeon's border: a fade, a little ragged
         val inside = FloatArray(n) { if (plan.zone[it] != 0) 1f else 0f }
         val fr = max(3, (9.0 / plan.cell).toInt())
@@ -230,9 +234,9 @@ object ForeverDungeonArt {
         val rnd = java.util.Random(seed * 3 + nx)
         val rough = FloatArray(nw * (ny / 8 + 2)) { rnd.nextFloat() }
         val fade = FloatArray(n) { idx -> (((soft[idx] - 0.5f) / 0.42f) + (rough[(idx / nx / 8) * nw + (idx % nx) / 8] - 0.5f) * 0.5f).coerceIn(0f, 1f) }
-        // scale: one cell is this many pixels
-        val ppc = dst.width() / nx
-        fun cells(px: Float) = max(1, (px / ppc).toInt())
+        val sOff = cells(3f)
+        val sb = blur(blur(FloatArray(n) { if (solid[it]) 1f else 0f }, nx, ny, cells(2f)), nx, ny, cells(2f))
+        val shade = FloatArray(n) { idx -> val i = idx % nx - sOff; val j = idx / nx - sOff; if (i < 0 || j < 0) 0f else sb[j * nx + i] }
         val inner = blur(blur(wf, nx, ny, cells(2.5f)), nx, ny, cells(2.5f))        // the inner shade
         val halo = blur(blur(wf, nx, ny, cells(4.5f)), nx, ny, cells(4.5f))         // the halo outside
         // the colours
@@ -246,7 +250,9 @@ object ForeverDungeonArt {
             val idx = j * nx + i
             val f = fade[idx]
             if (f <= 0f) continue
-            if (walk[idx]) {
+            if (solid[idx]) {
+                px[idx] = (stone(solid, nx, ny, i, j, cells(1.2f), cells(2f), mott[(j / 4) * (nx / 4 + 1) + i / 4]) and 0xFFFFFF) or ((255 * f).toInt() shl 24)
+            } else if (walk[idx]) {
                 var col = when (kind[idx]) {
                     ForeverDungeonPlan.Kind.ROOM -> ROOM
                     ForeverDungeonPlan.Kind.PAVED -> PAVED
@@ -266,6 +272,9 @@ object ForeverDungeonArt {
                 val m = mott[(j / 4) * mw + i / 4]
                 col = if (m < 0.5f) mix(col, Color.rgb(160, 132, 80), (0.5f - m) * 0.55f) else mix(col, Color.rgb(214, 192, 140), (m - 0.5f) * 0.45f)
                 col = mix(col, Color.rgb(130, 98, 48), ((1f - inner[idx]) * 1.3f).coerceIn(0f, 0.55f))
+                // the soft shadow a building casts down-right onto the floor
+                val sh = shade[idx]
+                if (sh > 0f) col = mix(col, Color.rgb(92, 64, 26), sh * 0.55f)
                 px[idx] = (col and 0xFFFFFF) or ((255 * f).toInt() shl 24)
             } else {
                 // the halo: brown sunk into the parchment beside the floor
@@ -277,7 +286,7 @@ object ForeverDungeonArt {
         val ink = IntArray(n)
         for (j in 0 until ny) for (i in 0 until nx) {
             val idx = j * nx + i
-            if (!walk[idx]) continue
+            if (!walk[idx] || solid[idx]) continue
             var e = false
             for (dj in -1..1) for (di in -1..1) {
                 val ii = i + di; val jj = j + dj
@@ -292,6 +301,51 @@ object ForeverDungeonArt {
         c.drawBitmap(gb, null, dst, paint); gb.recycle()
         val ib = Bitmap.createBitmap(ink, nx, ny, Bitmap.Config.ARGB_8888)
         c.drawBitmap(ib, null, dst, paint); ib.recycle()
+    }
+
+    /**
+     * one cell of a building or wall: stone brown, mottled, a light bevel on its upper-left edge, a darker one on its lower-right, a
+     * clean dark outline [ow] cells wide all round ([bw] the bevel's width)
+     */
+    private fun stone(solid: BooleanArray, nx: Int, ny: Int, i: Int, j: Int, ow: Int, bw: Int, m: Float): Int {
+        fun at(ii: Int, jj: Int) = ii in 0 until nx && jj in 0 until ny && solid[jj * nx + ii]
+        for (d in 1..ow) if (!at(i - d, j) || !at(i + d, j) || !at(i, j - d) || !at(i, j + d)) return EDGE
+        var col = mix(STONE, if (m < 0.5f) Color.rgb(118, 88, 46) else Color.rgb(176, 146, 96), Math.abs(m - 0.5f) * 0.6f)
+        for (d in 1..ow + bw) {
+            if (!at(i - d, j - d) || !at(i - d, j) || !at(i, j - d)) return mix(col, STONE_LIGHT, 0.85f)
+            if (!at(i + d, j + d) || !at(i + d, j) || !at(i, j + d)) return mix(col, STONE_DARK, 0.7f)
+        }
+        return col
+    }
+
+    /** closing: [a] grown by [r] cells, then shrunk back by [r] (gaps under 2r cells close; the outline stays where it was) */
+    private fun close(a: FloatArray, w: Int, h: Int, r: Int): FloatArray {
+        val g = blur(a, w, h, r).let { b -> FloatArray(b.size) { if (b[it] > 0.001f) 1f else 0f } }
+        return blur(g, w, h, r).let { b -> FloatArray(b.size) { if (b[it] > 0.999f) 1f else 0f } }
+    }
+
+    /** opening: [a] shrunk by [r] cells, then grown back by [r] (bits under 2r cells thin go) */
+    private fun open(a: FloatArray, w: Int, h: Int, r: Int): FloatArray {
+        val e = blur(a, w, h, r).let { b -> FloatArray(b.size) { if (b[it] > 0.999f) 1f else 0f } }
+        return blur(e, w, h, r).let { b -> FloatArray(b.size) { if (b[it] > 0.001f) 1f else 0f } }
+    }
+
+    /** [m] without its pieces smaller than [min] cells (4-connected) */
+    private fun dropSpecks(m: BooleanArray, w: Int, h: Int, min: Int): BooleanArray {
+        val seen = BooleanArray(m.size); val q = IntArray(m.size)
+        for (s in m.indices) {
+            if (!m[s] || seen[s]) continue
+            var head = 0; var tail = 0; q[tail++] = s; seen[s] = true
+            while (head < tail) {
+                val v = q[head++]; val i = v % w; val j = v / w
+                if (i > 0 && m[v - 1] && !seen[v - 1]) { seen[v - 1] = true; q[tail++] = v - 1 }
+                if (i < w - 1 && m[v + 1] && !seen[v + 1]) { seen[v + 1] = true; q[tail++] = v + 1 }
+                if (j > 0 && m[v - w] && !seen[v - w]) { seen[v - w] = true; q[tail++] = v - w }
+                if (j < h - 1 && m[v + w] && !seen[v + w]) { seen[v + w] = true; q[tail++] = v + w }
+            }
+            if (tail < min) for (t in 0 until tail) m[q[t]] = false
+        }
+        return m
     }
 
     /** a box blur of [a] ([w] x [h]) by [r] cells, both ways */
