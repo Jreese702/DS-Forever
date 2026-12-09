@@ -94,7 +94,7 @@ class HomeBagsShotsTest {
             .put("items", items).put("pad", JSONObject(PAD.toString()).put("rows", rows))
     }
 
-    private class Page(val home: HomeView, val strip: Strip)
+    private class Page(val home: HomeView, val strip: Strip, val cast: CastView)
 
     private fun art() { System.getenv("HOME_LAYOUT_ART")?.let { root ->
         ArtHarvest::class.java.getDeclaredField("rootDir").apply { isAccessible = true }.set(null, File(root)) } }
@@ -145,7 +145,7 @@ class HomeBagsShotsTest {
         }
         home.roomBar = strip
         strip.showOrder(RoomBar.shown(HomeSettings.layout), 0L)
-        return Page(home, strip)
+        return Page(home, strip, cast)
     }
 
     /** draws the page twice, the shared tooltip's fade waited out between (the tooltip's window is known after it) */
@@ -203,6 +203,95 @@ class HomeBagsShotsTest {
         val cell = drawn(p.home.bagsWidget()).bagCells()[k]
         tap(p.home, b.left + cell.centerX(), b.top + cell.centerY())
         drawn(p.home.bagsWidget()); settle(30); drawn(p.home.bagsWidget())
+    }
+
+    // ---------------------------------------------------------------- ACTION-BAR SIZE (the user after test 1615)
+
+    /** the face button (slot 4: face left) the bars band draws now, in Home's px: CastView's own slot box ([CastView.bandSlot]) */
+    private fun faceSlot(p: Page): RectF {
+        val out = FloatArray(3)
+        CastView::class.java.getDeclaredMethod("bandSlot", Int::class.javaPrimitiveType, FloatArray::class.java)
+            .apply { isAccessible = true }.invoke(p.cast, 4, out)
+        val bars = boxes(p.home).getValue("BARS")
+        val ox = bars.left + p.cast.left + p.cast.translationX; val oy = bars.top + p.cast.top + p.cast.translationY
+        return RectF(ox + out[0] - out[2] / 2f, oy + out[1] - out[2] / 2f, ox + out[0] + out[2] / 2f, oy + out[1] + out[2] / 2f)
+    }
+    /** the page drawn as [shot] draws it */
+    private fun pageBitmap(p: Page): Bitmap {
+        val b = Bitmap.createBitmap(W, 1080, Bitmap.Config.ARGB_8888)
+        for (pass in 0..1) {
+            setField(p.home, "clockText", "10:07 AM"); setField(p.home, "batteryPct", 85)
+            lay(p.home)
+            val c = Canvas(b); c.drawColor(Theme.ink)
+            p.home.draw(c)
+            p.strip.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(Strip.HEIGHT, View.MeasureSpec.EXACTLY))
+            p.strip.layout(0, 0, W, Strip.HEIGHT)
+            c.save(); c.translate(0f, H.toFloat()); p.strip.draw(c); c.restore()
+            if (pass == 0) settle(30)
+        }
+        return b
+    }
+    /**
+     * The size match, side by side: the whole page ([name]) and a close-up ([name]_compare): the Bags widget cut out of the page with the
+     * bars band's face button (cut out of the same page) set beside it, and two gold lines across both at the bag button's top and foot
+     */
+    private fun sizeShot(p: Page, name: String) {
+        val o = out ?: return
+        val page = pageBitmap(p)
+        File(o, "$name.png").outputStream().use { page.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val bags = boxes(p.home).getValue("BAGS"); val face = faceSlot(p)
+        val cell = drawn(p.home.bagsWidget()).bagCells().first()
+        val m = 16
+        val fw = face.width().toInt() + 2 * m
+        val outW = bags.width().toInt() + 24 + fw; val outH = maxOf(bags.height().toInt(), face.height().toInt() + 2 * m) + 40
+        val cmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val c = Canvas(cmp); c.drawColor(Theme.ink)
+        val src = android.graphics.Rect(bags.left.toInt(), bags.top.toInt(), bags.right.toInt(), bags.bottom.toInt())
+        c.drawBitmap(page, src, android.graphics.Rect(0, 20, src.width(), 20 + src.height()), null)
+        val fx = bags.width().toInt() + 24
+        val fy = (20 + cell.top - m).toInt()
+        val fs = android.graphics.Rect(face.left.toInt() - m, face.top.toInt() - m, face.right.toInt() + m, face.bottom.toInt() + m)
+        c.drawBitmap(page, fs, android.graphics.Rect(fx, fy, fx + fs.width(), fy + fs.height()), null)
+        val gold = android.graphics.Paint().apply { color = Theme.gold; strokeWidth = 1f }
+        for (y in listOf(20 + cell.top, 20 + cell.bottom)) c.drawLine(0f, y, outW.toFloat(), y, gold)
+        val tp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Theme.gold; textSize = 16f }
+        c.drawText("bag button ${"%.1f".format(cell.width())} px   |   band face button ${"%.1f".format(face.width())} px", 8f, 15f, tp)
+        File(o, "${name}_compare.png").outputStream().use { cmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        cmp.recycle(); page.recycle()
+    }
+
+    /** the user after test 1615: "These bags still looking small as fuck. It needs to be FULL SIZE PLEASE", the pick "Bag buttons =
+     *  action-bar size": on the real page the bag buttons and the open bag's item slots are exactly the side the bars band draws its
+     *  face buttons, and the widget holds them whole; the shots closed, a bag open, the cursor and Edit Home's "+" list with Bags */
+    @Test fun theBagButtonsAreTheActionBarsSizeOnThePage() {
+        val p = page(bagsAt(HomeLayout.ModDock.FOOT_CHAT))
+        val v = p.home.bagsWidget()
+        val face = faceSlot(p)
+        val bags = boxes(p.home).getValue("BAGS")
+        sizeShot(p, "a1_closed")
+        val closed = drawn(v).bagCells()
+        tapBag(p, 0)
+        sizeShot(p, "a2_bag_open")
+        val open = drawn(v).bagCells()
+        val (x, y) = itemCentre(p, 1)
+        tap(p.home, x, y); drawn(v)
+        sizeShot(p, "a3_cursor")
+        val q = page(HomeLayout(cast = HomeLayout.CastDock.ACROSS))
+        assertTrue(q.home.editOpen(EditStop.CHAT)); settle(40)
+        q.home.editAct { it.openPicker() }; settle(10)
+        val offered = q.home.editModel()!!.picker.any { it.stop == EditStop.BAGS }
+        q.home.editAct { m -> m.trayPick(m.picker.indexOfFirst { it.stop == EditStop.BAGS }); emptyList() }; settle(10)
+        shot(q, "a4_edit_home_add_list")
+        // (asserted after the shots: the same test draws the before pictures on the old build)
+        assertTrue("\"+\" lists Bags", offered)
+        for (cell in closed + open) {
+            assertEquals("a bag button as wide as the band's face button: $cell / $face", face.width(), cell.width(), 0.5f)
+            assertEquals("and as tall", face.height(), cell.height(), 0.5f)
+            assertTrue("inside the widget: $cell / $bags", cell.top >= 0f && cell.bottom <= bags.height())
+        }
+        assertEquals("an item slot the same size", face.width(), v.cursorBox.width(), 0.5f)
+        assertEquals(face.height(), v.cursorBox.height(), 0.5f)
+        assertTrue("the glyphs under the row, inside the widget", v.chips().all { it.first.top >= open[0].bottom - 6f && it.first.bottom <= bags.height() + 6f })
     }
 
     // ----------------------------------------------------------------

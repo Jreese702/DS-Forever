@@ -174,31 +174,46 @@ object HomeBags {
 
     // ---------------------------------------------------------------- the widget's geometry (its own px)
 
-    /** the widget's height: ONE row inside the kit's module edge (the user, 2026-12-08: "I think I actually want it to all just be one
-     *  row"; no sizes) and under it the glyphs' thin strip ([HINT_H]; the user: "the Glyph lables can be at the bottom of the menu and be a
-     *  bit smaller, they dont need to take spacein the middle"). The strip's room is kept always, so Home never moves when the cursor
-     *  comes in or leaves (the glyphs show in it only while the cursor is in) */
-    const val H = 120f
+    /**
+     * ACTION-BAR SIZE (the user after test 1615: "These bags still looking small as fuck. It needs to be FULL SIZE PLEASE"; asked what
+     * full size means, the pick "Bag buttons = action-bar size": keep the strip, the bag buttons as big as the action buttons Home draws,
+     * the strip growing to fit). Exactly the side Home's bars band draws its face buttons at rest: the band's DIAMONDS (CastView /
+     * [CastBarPlace.slot]) scale the TAKEOVER table's face slot (156 frame px) to the band's rest height ([HomeView.REST_DIAMONDS_BARS],
+     * 200 of [CastBarPlace.TAKE_H] 354): 88.1 px. A bag's button and an open bag's item slot are both this size
+     */
+    val ACTION_BUTTON: Float = CastBarPlace.TAKE_SLOT[FACE_SLOT * 3 + 2] * HomeView.REST_DIAMONDS_BARS / CastBarPlace.TAKE_H
+    /** the band's first face slot (face left; the four face slots are one size) */
+    const val FACE_SLOT = 4
+
     const val HINT_H = 28f
     const val IN = 10f
-    /** a bag's button: FULL SIZED, the row's whole height, square, an item slot's size (the user after test 1614: "The bags widgets
-     *  buttons are way too small. Remove the numbers under them and make them full sized buttons"): no "used/slots" under it any more;
-     *  its icon fills it but for [BAG_PAD] (the open bag's lit ground shows round it), its free count on it (the game's backpack
-     *  button's way). A finger's cell is the whole button */
-    const val BAG_CELL = 66f
+    /** the room between the row's foot and the glyphs' strip, and under the strip */
+    const val ROW_GAP = 5f
+    const val FOOT = 2f
+    /** a bag's button: FULL SIZED, the row's whole height, square, an item slot's size - the action-bar size ([ACTION_BUTTON]); no
+     *  "used/slots" under it (the user after test 1614: "Remove the numbers under them and make them full sized buttons"); its icon
+     *  fills it but for [BAG_PAD] (the open bag's lit ground shows round it), its free count on it (the game's backpack button's way).
+     *  A finger's cell is the whole button */
+    val BAG_CELL: Float = ACTION_BUTTON
     const val BAG_PAD = 3f
     val BAG_ICON: Float get() = BAG_CELL - 2 * BAG_PAD
     const val BAG_GAP = 8f
     /** the open bag's cell and its items: this much apart */
     const val SEP = 12f
-    const val ITEM = 66f
+    /** an open bag's item slot: the action-bar size too ([ACTION_BUTTON]) */
+    val ITEM: Float = ACTION_BUTTON
     const val ITEM_GAP = 6f
+    /** the widget's height: ONE row inside the kit's module edge (the user, 2026-12-08: "I think I actually want it to all just be one
+     *  row") and under it the glyphs' thin strip ([HINT_H]; the user: "the Glyph lables can be at the bottom of the menu and be a bit
+     *  smaller, they dont need to take spacein the middle"), grown to fit the action-bar-sized row (whole px). The strip's room is kept
+     *  always, so Home never moves when the cursor comes in or leaves (the glyphs show in it only while the cursor is in) */
+    val H: Float = kotlin.math.ceil(IN + 4f + ITEM + ROW_GAP + HINT_H + FOOT + IN / 2f)
     val STEP: Float get() = ITEM + ITEM_GAP
 
     /** the row's top (an item's; a bag's cell is as tall) */
     fun rowTop(): Float = IN + 4f
     /** the glyphs' strip along the widget's bottom edge: its centre line */
-    fun hintsY(): Float = H - IN / 2f - HINT_H / 2f - 2f
+    fun hintsY(): Float = H - IN / 2f - HINT_H / 2f - FOOT
     /** the row's left: the first bag's cell (the open bag's, while one is open) */
     fun rowLeft(): Float = IN + 8f
     /** bag [i]'s cell's left while the bags are closed (all of them in the row) */
@@ -235,7 +250,7 @@ object HomeBags {
     /** the items whole or partly in view: first .. last ([n] items, a strip [sw] wide) */
     fun visible(scroll: Float, n: Int, sw: Float): IntRange {
         if (n <= 0) return IntRange.EMPTY
-        val a = (scroll / STEP).toInt().coerceIn(0, n - 1)
+        val a = ((scroll + 0.01f) / STEP).toInt().coerceIn(0, n - 1)        // (a hair: the action-bar size's step is no whole px)
         val b = ((scroll + sw) / STEP).toInt().coerceIn(0, n - 1)
         return a..b
     }

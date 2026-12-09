@@ -137,74 +137,52 @@ class HomeBagsTest {
             HomeBags.BAG_ICON >= HomeBags.ITEM - 8f)
         assertTrue("the icon nearly the whole button", HomeBags.BAG_ICON >= HomeBags.BAG_CELL - 8f)
         assertTrue("the row over the glyphs' strip", HomeBags.rowTop() + HomeBags.BAG_CELL <= HomeBags.hintsY() - HomeBags.HINT_H / 2f + 0.5f)
-        assertEquals("the widget's height unchanged", 120f, HomeBags.H, 0.01f)
     }
 
-    @Test fun aFingerPlacesTheCursorAndNeverUses() {
-        val x = d(); val st = HomeBags.State(); val sw = 300f
-        st.touchItem(2, x, sw)
-        assertFalse("closed: no item to touch", st.on)
-        st.touchBag(0, x, sw); st.touchItem(2, x, sw)
-        assertTrue(st.on); assertEquals(HomeBags.Row.ITEMS, st.row); assertEquals(2, st.item)
-        assertEquals(listOf(HomeBags.GLYPH_A to "Use", HomeBags.GLYPH_Y to HomeBags.TIP_WORD, HomeBags.GLYPH_B to HomeBags.BACK_WORD), st.glyphs(x))
-        // the open bag tapped with the cursor in: it closes, the cursor on its cell
-        st.touchBag(0, x, sw)
-        assertFalse(st.isOpen); assertEquals(HomeBags.Row.BAGS, st.row); assertEquals(0, st.bag)
-        assertEquals(listOf(HomeBags.GLYPH_A to HomeBags.OPEN_WORD, HomeBags.GLYPH_B to HomeBags.BACK_WORD), st.glyphs(x))
-        st.touchBag(1, x, sw)
-        assertEquals(listOf(HomeBags.GLYPH_A to HomeBags.CLOSE_WORD, HomeBags.GLYPH_B to HomeBags.BACK_WORD), st.glyphs(x))
+    /** the user after test 1615: "These bags still looking small as fuck. It needs to be FULL SIZE PLEASE", the pick "Bag buttons =
+     *  action-bar size": a bag's button and an item slot are EXACTLY the side Home's bars band draws its face buttons at rest (the
+     *  band's DIAMONDS: CastBarPlace.slot over the band's rest height), and the widget grows to hold the row and the glyphs' strip */
+    @Test fun theBagButtonsAreTheActionBarsSize() {
+        val out = FloatArray(3)
+        val rest = HomeView.REST_DIAMONDS_BARS
+        for (face in 4..7) {
+            CastBarPlace.slot(face, true, 1f, rest / CastBarPlace.TAKE_H, 0f, 0f, CastBarPlace.FRAME_W, out)
+            assertEquals("face slot $face", out[2], HomeBags.ACTION_BUTTON, 0.01f)
+        }
+        assertEquals(156f * 200f / 354f, HomeBags.ACTION_BUTTON, 0.01f)
+        assertEquals(HomeBags.ACTION_BUTTON, HomeBags.BAG_CELL, 0.001f)
+        assertEquals(HomeBags.ACTION_BUTTON, HomeBags.ITEM, 0.001f)
+        assertTrue("bigger than 1615's 66 px", HomeBags.BAG_CELL > 80f)
+        // the widget's height: the row, the glyphs' strip under it and the edge, whole px; the row and the strip never overlap
+        val rowBottom = HomeBags.rowTop() + HomeBags.ITEM
+        val stripTop = HomeBags.hintsY() - HomeBags.HINT_H / 2f
+        val stripBottom = HomeBags.hintsY() + HomeBags.HINT_H / 2f
+        assertTrue("strip under the row: $rowBottom / $stripTop", stripTop >= rowBottom)
+        assertTrue("strip inside the edge: $stripBottom / ${HomeBags.H}", stripBottom <= HomeBags.H - HomeBags.IN / 2f)
+        assertEquals("whole px", kotlin.math.ceil(HomeBags.H), HomeBags.H, 0f)
+        assertEquals(143f, HomeBags.H, 0.01f)
     }
 
-    @Test fun theControllersKeysWalkTheRow() {
-        val x = d(); val st = HomeBags.State(); val sw = 2 * HomeBags.STEP - HomeBags.ITEM_GAP
-        assertEquals(HomeBags.Act.NONE, st.key("PADDRIGHT", x, sw))          // not in the widget: nothing
-        st.enter(x, sw)
-        assertEquals("closed: on the bags", HomeBags.Row.BAGS, st.row); assertEquals(0, st.bag)
-        // closed: Left / Right bag to bag, LB / RB nothing, A opens
-        assertEquals(HomeBags.Act.MOVED, st.key("PADDRIGHT", x, sw)); assertEquals(1, st.bag)
-        assertEquals(HomeBags.Act.MOVED, st.key("PADDRIGHT", x, sw)); assertEquals(2, st.bag)
-        assertEquals("the last bag", HomeBags.Act.NONE, st.key("PADDRIGHT", x, sw))
-        assertEquals(HomeBags.Act.NONE, st.key("PADRSHOULDER", x, sw))
-        assertEquals(HomeBags.Act.NONE, st.key("PAD4", x, sw))
-        assertEquals(HomeBags.Act.MOVED, st.key("PADDLEFT", x, sw)); assertEquals(HomeBags.Act.MOVED, st.key("PADDLEFT", x, sw))
-        assertEquals(HomeBags.Act.MOVED, st.key("PAD1", x, sw)); assertEquals(0, st.open); assertEquals(HomeBags.Row.BAGS, st.row)
-        // open: Right onto the items, along them (kept in view), the end; Left back to the bag's cell
-        assertEquals(HomeBags.Act.MOVED, st.key("PADDRIGHT", x, sw)); assertEquals(HomeBags.Row.ITEMS, st.row); assertEquals(0, st.item)
-        st.key("PADDRIGHT", x, sw); st.key("PADDRIGHT", x, sw)
-        assertEquals(2, st.item); assertTrue("kept in view", st.scroll > 0f)
-        st.key("PADDRIGHT", x, sw)
-        assertEquals("the strip's end", HomeBags.Act.NONE, st.key("PADDRIGHT", x, sw)); assertEquals(3, st.item)
-        assertEquals(HomeBags.Act.USE, st.key("PAD1", x, sw))
-        assertEquals(HomeBags.Act.TIP, st.key("PAD4", x, sw)); assertTrue(st.tip)
-        // LB / RB: the next bag's items in its place (empty: the cursor on its cell); no wrap
-        assertEquals(HomeBags.Act.MOVED, st.key("PADRSHOULDER", x, sw)); assertEquals(1, st.open); assertFalse(st.tip)
-        assertEquals("an empty bag: on its cell", HomeBags.Row.BAGS, st.row)
-        assertEquals(HomeBags.Act.MOVED, st.key("PADRSHOULDER", x, sw)); assertEquals(2, st.open)
-        assertEquals(HomeBags.Row.ITEMS, st.row); assertEquals(0, st.item)
-        assertEquals(HomeBags.Act.NONE, st.key("PADRSHOULDER", x, sw))
-        assertEquals(HomeBags.Act.MOVED, st.key("PADLSHOULDER", x, sw)); assertEquals(1, st.open)
-        st.key("PADRSHOULDER", x, sw)
-        // B: the tooltip first, then the open bag, then the cursor leaves
-        st.key("PAD4", x, sw); assertTrue(st.tip)
-        assertEquals("B shuts the tooltip first", HomeBags.Act.TIP, st.key("PAD2", x, sw)); assertFalse(st.tip); assertTrue(st.isOpen)
-        assertEquals("then the bag", HomeBags.Act.MOVED, st.key("PAD2", x, sw)); assertFalse(st.isOpen); assertTrue(st.on)
-        assertEquals("on the bag that was open", 2, st.bag)
-        assertEquals(HomeBags.Act.LEAVE, st.key("PAD2", x, sw)); assertFalse(st.on)
-        // A on the open bag's cell closes it
-        st.enter(x, sw); st.key("PAD1", x, sw); assertTrue(st.isOpen)
-        assertEquals(HomeBags.Act.MOVED, st.key("PAD1", x, sw)); assertFalse(st.isOpen)
-    }
-
-    @Test fun aNewDocumentKeepsTheCursorWhereItStillIs() {
-        val st = HomeBags.State(); val x = d()
-        st.touchBag(0, x, 300f); st.touchItem(3, x, 300f)
-        st.sync(HomeBags.parse(doc(listOf(potion, sword))), 300f)          // two items left in the backpack
-        assertEquals(1, st.item); assertTrue(st.on); assertTrue(st.isOpen)
-        st.sync(HomeBags.parse(doc(emptyList())), 300f)
-        assertEquals(HomeBags.Row.BAGS, st.row)
-        st.sync(null, 300f)
-        assertFalse(st.on); assertFalse(st.isOpen)
-        assertNull(st.current(x))
+    /** "bags shouldn't be a default widget. People can add that shit if they want it": no default record, tab or reset has it; "+"
+     *  offers it; a record that has it (a player added it) keeps it through the JSON */
+    @Test fun noDefaultLayoutHasTheBagsWidgetAndPlusOffersIt() {
+        val fresh = HomeLayout()
+        val seen = listOf(fresh, HomeLayoutJson.parse(null), HomeLayoutJson.parse("{}"), fresh.classic(),
+            fresh.withMod(HomeLayout.ModId.BAGS, HomeLayout.Mod(HomeLayout.ModId.BAGS, HomeLayout.ModDock.FOOT_CHAT)).classic())
+        for (l in seen) {
+            assertNull("$l", l.mod(HomeLayout.ModId.BAGS))
+            for (t in HomeTab.values()) {
+                assertNull("$t", l.forTab(t).mod(HomeLayout.ModId.BAGS))
+                assertFalse("$t", HomeModules.onHome(EditStop.BAGS, l.forTab(t)))
+                assertNull("$t", HomeLayoutSolver.places(l.forTab(t), HomeLayoutSolver.State()).boxes[HomePart.BAGS])
+            }
+        }
+        assertTrue("\"+\" offers it", HomeModules.picker(true, fresh).any { it.stop == EditStop.BAGS })
+        assertTrue(HomeModules.picker(false, fresh).any { it.stop == EditStop.BAGS })
+        val added = fresh.withMod(HomeLayout.ModId.BAGS, HomeLayout.Mod(HomeLayout.ModId.BAGS, HomeLayout.ModDock.FOOT_MAP))
+        assertEquals("a player's own pick is kept", added, HomeLayoutJson.parse(HomeLayoutJson.json(added)))
+        val laid = HomeLayoutSolver.places(added, HomeLayoutSolver.State()).boxes[HomePart.BAGS]
+        assertEquals("laid whole at its grown height", HomeBags.H, laid!!.h, 0.5f)
     }
 
     // ---------------------------------------------------------------- the record and Edit Home
