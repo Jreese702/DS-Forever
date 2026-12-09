@@ -102,6 +102,16 @@ class LayoutShotsTest {
         return boxes.first { it.second == id }.first
     }
 
+    // ---------------------------------------------------------------- issue 620: the top cast bar is a piece
+    // ("top screen castbar doesn't appear in the layout editor to move around or resize"; tools/test_layout.py q: wanted, picked, moved)
+    @Test fun theTopCastBarIsListedAndPicked() {
+        val v = page("lay_castbar")
+        val e = v.editor
+        assertTrue(v.isOpen)
+        assertTrue("its tile, in the Bars group", e.tiles().any { it.id == "cbar" })
+        shot(v, "layout_castbar")
+    }
+
     // ---------------------------------------------------------------- the controller
     @Test fun theControllerPicksMovesAndSteps() {
         val v = page("lay_moved")

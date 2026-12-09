@@ -4525,7 +4525,7 @@ end
 --   only; their save a Character copy of the layout in use, C_EditMode.SaveLayouts then ReloadUI); every piece says g = false today.
 do
     local L = WC.lay
-    local LAY = { V = "lay1", ROW = "lay", HOST = "cal", COLS = 40, C_CHAR = 24, CHARS = 5, C_RESET_GAME = 29, G_FIRST = 8, G_LAST = 23, C_REACH_OFF = 30, C_REACH_ON = 31,
+    local LAY = { V = "lay1", ROW = "lay", HOST = "cal", COLS = 40, C_CHAR = 24, CHARS = 5, C_RESET_GAME = 29, G_FIRST = 9, G_LAST = 23, C_REACH_OFF = 30, C_REACH_ON = 31,
                   C_SMALLER = 32, C_BIGGER = 33, C_RESET = 34, C_REVERT = 35, C_SAVE = 36, C_OPEN_GRID = 37, C_OPEN = 38, C_CLOSE = 39,
                   EASE_S = 0.12, EMIT_S = 0.1, AWAY_S = 1.0, TICK_S = 0.25, MT_GRACE_S = 3, closedAt = nil, mtDrop = 0,
                   HS_GRACE_S = 2, openedAt = nil, hsDrop = 0,
@@ -4533,8 +4533,10 @@ do
                   n = 0, taps = 0, cells = 0, saves = 0, pieces = {}, order = {}, chars = {}, game = nil }
     WC.layEditor = LAY
     -- hub58: Polestar's arrow and guide (the block above, WC.psLay) after our own six; stage 2 would take 8-23
-    LAY.ORDER = { "hud", "compass", "target", "party", "nbar", "chat", "psarrow", "psguide" }
-    LAY.SLOT = { hud = 0, compass = 1, target = 2, party = 3, nbar = 4, chat = 5, psarrow = 6, psguide = 7 }
+    -- hub97 (issue 620: "top screen castbar doesn't appear in the layout editor"): ActionBar's top cast bar (nbar48, "cbar") takes
+    -- column 8; the game's own frames 9-23
+    LAY.ORDER = { "hud", "compass", "target", "party", "nbar", "chat", "psarrow", "psguide", "cbar" }
+    LAY.SLOT = { hud = 0, compass = 1, target = 2, party = 3, nbar = 4, chat = 5, psarrow = 6, psguide = 7, cbar = 8 }
     if type(L) ~= "table" then return end                                -- an older TapPad: no editor
     local function num(v) return L.num(v) end
     local function round(v) return math.floor((tonumber(v) or 0) + 0.5) end
@@ -4547,7 +4549,8 @@ do
                       target = type(WC.uf) == "table" and WC.uf.layTarget or nil, party = type(WC.uf) == "table" and WC.uf.layParty or nil,
                       nbar = type(WC.nbar) == "table" and WC.nbar.lay or nil, chat = type(WC.chatTop) == "table" and WC.chatTop.lay or nil,
                       psarrow = type(WC.psLay) == "table" and WC.psLay.pieces.psarrow or nil,
-                      psguide = type(WC.psLay) == "table" and WC.psLay.pieces.psguide or nil }
+                      psguide = type(WC.psLay) == "table" and WC.psLay.pieces.psguide or nil,
+                      cbar = type(WC.nbar) == "table" and WC.nbar.cbLay or nil }
         LAY.pieces, LAY.order, LAY.bySlot = {}, {}, {}
         for _, id in ipairs(LAY.ORDER) do
             local p = src[id]

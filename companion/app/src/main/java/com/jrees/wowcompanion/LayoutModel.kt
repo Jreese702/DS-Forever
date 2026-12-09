@@ -186,7 +186,7 @@ object LayoutModel {
     fun groupOf(p: Piece): Group = if (p.game) when (p.kind) { "u" -> Group.UNITS; "b" -> Group.GAME_BARS; else -> Group.GAME } else when (p.id) {
         "hud" -> Group.HUD; "target" -> Group.TARGET; "party" -> Group.PARTY; "compass" -> Group.NAVIGATION
         "psarrow", "psguide" -> Group.POLESTAR
-        "nbar", "chat" -> Group.BARS; else -> Group.GAME
+        "nbar", "chat", "cbar" -> Group.BARS; else -> Group.GAME
     }
 
     /** hub59: the game frames' names (the add-on's G.REG; the app's words) */
@@ -209,7 +209,9 @@ object LayoutModel {
     /** the piece's name (the app's words: Tr.t at the draw) */
     fun labelOf(id: String): String = if (id.startsWith("g.")) GAME_LABELS[id.substring(2)] ?: id.substring(2) else when (id) {
         "hud" -> "HUD"; "compass" -> "Compass"; "target" -> "Target bar"; "party" -> "Party frames"; "nbar" -> "Combat bar"
-        "chat" -> "Top chat"; "psarrow" -> "Polestar arrow"; "psguide" -> "Polestar guide"; else -> id
+        "chat" -> "Top chat"; "psarrow" -> "Polestar arrow"; "psguide" -> "Polestar guide"
+        // issue 620: ActionBar's top cast bar (nbar48; Hub hub97 gives it column 8, the game's frames 9-23)
+        "cbar" -> "Top cast bar"; else -> id
     }
 
     /** hub58: the pieces on the page (the miniature, the snap lines, a finger's pick): only the listed ones */

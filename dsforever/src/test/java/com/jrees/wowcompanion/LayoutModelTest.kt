@@ -43,8 +43,9 @@ class LayoutModelTest {
     @Test fun theDocumentAtLogin() {
         val d = doc("lay_closed")
         assertFalse(d.open); assertTrue(d.held); assertTrue("the row on the pad", d.ready)
-        assertEquals(listOf("hud", "compass", "target", "party", "nbar", "chat", "psarrow", "psguide"), d.pieces.map { it.id })
-        assertEquals(listOf(0, 1, 2, 3, 4, 5, 6, 7), d.pieces.map { it.col })
+        // issue 620: the top cast bar ("cbar", column 8) last; not listed while the Wings' top cast bar is not wanted
+        assertEquals(listOf("hud", "compass", "target", "party", "nbar", "chat", "psarrow", "psguide", "cbar"), d.pieces.map { it.id })
+        assertEquals(listOf(0, 1, 2, 3, 4, 5, 6, 7, 8), d.pieces.map { it.col })
         // hub58: our six listed (turned on); Polestar's two not (not loaded); the party block solo and the chat strip listed, not shown
         assertEquals(listOf("hud", "compass", "target", "party", "nbar", "chat"), LayoutModel.listed(d).map { it.id })
         assertFalse(d.piece("party")!!.vis); assertFalse(d.piece("chat")!!.vis); assertTrue(d.piece("compass")!!.vis)
@@ -155,7 +156,7 @@ class LayoutModelTest {
         assertEquals(listOf("Unit frames", "Action bars", "Game UI", "Game UI", "Game UI"),
             t.filter { it.game }.map { LayoutModel.groupOf(it).label })
         assertEquals(listOf("Player", "Controller bar", "Minimap", "Buffs", "Damage meter"), t.filter { it.game }.map { LayoutModel.labelOf(it.id) })
-        assertEquals(listOf(8, 9, 10, 11, 12), t.filter { it.game }.map { it.col })
+        assertEquals(listOf(9, 10, 11, 12, 13), t.filter { it.game }.map { it.col })
         assertTrue("the player frame is protected", d.piece("g.PlayerFrame")!!.prot)
         assertFalse(d.piece("g.MinimapCluster")!!.prot)
         assertTrue("moved and resized like ours", d.piece("g.PlayerFrame")!!.sizable)
@@ -231,7 +232,7 @@ class LayoutModelTest {
         e.nudge(3, 0)
         val p = d.piece("g.PlayerFrame")!!
         assertEquals((p.ax + 3).roundToInt().toDouble(), e.want!!.first, 0.0)
-        assertEquals("its select column first", LayoutModel.Send.Cell(8), e.next(20_000))
+        assertEquals("its select column first", LayoutModel.Send.Cell(9), e.next(20_000))
     }
 
     // ---------------------------------------------------------------- the taps
@@ -482,12 +483,21 @@ class LayoutModelTest {
         assertTrue("the row's taps are spaced (a size step right behind its answer)", LayoutModel.ROW in TapSpacing.ROWS)
     }
 
+    // issue 620 ("top screen castbar doesn't appear in the layout editor to move around or resize"): its own piece in the Bars group
+    @Test fun theTopCastBarIsAPiece() {
+        assertEquals("Top cast bar", LayoutModel.labelOf("cbar"))
+        val p = doc("lay_closed").piece("cbar")!!
+        assertEquals(LayoutModel.Group.BARS, LayoutModel.groupOf(p))
+        assertEquals(8, p.col)
+        assertFalse("moved only (the game's own bar size)", p.sizable)
+    }
+
     @Test fun everyNewWordIsTranslated() {
         val words = listOf("Layout", "Edit layout", "Move and size the top screen's pieces.", "Bars", "HUD", "Compass", "Combat bar",
             "Top chat", "Unsaved", "Size", "Snap", "Grid", "Revert", "Copy", "Drop", "Step", "Game's Edit Mode is open", "Unsaved changes",
             "Discard", "Copy from", "Open", "Your HUD", "Target", "Party", "Navigation", "Target bar", "Party frames", "Waiting for the game",
             "Reset", "Save", "Pick", "Back", "No pad row", "In combat", "Cancel", "Polestar", "Polestar arrow", "Polestar guide",
-            "Unit frames", "Action bars", "Game UI", "Moves after the fight") + LayoutModel.GAME_LABELS.values
+            "Unit frames", "Action bars", "Game UI", "Moves after the fight", "Top cast bar") + LayoutModel.GAME_LABELS.values
         val dir = listOf("../companion/app/src/main/assets/companion/i18n", "companion/app/src/main/assets/companion/i18n").map { File(it) }.first { it.isDirectory }
         for (l in listOf("es", "fr")) {
             val raw = File(dir, "$l.json").readBytes()

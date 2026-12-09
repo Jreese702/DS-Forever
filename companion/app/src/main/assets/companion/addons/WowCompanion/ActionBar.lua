@@ -6889,12 +6889,55 @@ function NB.cbGeo(b, W, H, kk, timeOn)
     return { x = x, y = y, w = bw + tw, h = h, cx = x + bw / 2, cy = y + (swu + C.BORDER + C.H / 2) * kk, kk = kk, H = H }
 end
 -- the block [b] with the bar's room over it (only while wanted): the union, the bar's spot, the block's own middle
+-- nbar48 (issue 620, "top screen castbar doesn't appear in the layout editor to move around"): a layout entry ("cbar", NB.cbLay) moves
+-- the bar off its Auto spot; a moved bar keeps its own room (no union: a far spot would make the HUD block huge), the Wings keep clear
+-- of it where it stands (NB.cbNowRect, as Party mode's glide)
 function NB.cbRoom(b)
     if not (b and NB.cbWanted()) then return b, nil, nil end
     local W, H, kk = NB.topScreen()
     local g = NB.cbGeo(b, W, H, kk, NB.cbTimeOn())
+    NB.top.cbAuto = g
+    local m = NB.cbMove(g, W, H)
+    if m ~= g then return b, m, b.y + b.h / 2 end
     return NB.union(b, g), g, b.y + b.h / 2
 end
+-- nbar48: the layout entry's offset on the bar's spot [g] (pure but for WC.lay.get), kept on the [W] x [H] screen; [g] itself when none
+function NB.cbMove(g, W, H, e)
+    if e == nil then
+        local L = WC.lay
+        if type(L) ~= "table" or type(L.get) ~= "function" then return g end
+        local ok, v = pcall(L.get, "cbar")
+        e = ok and v or nil
+    end
+    local dx, dy = type(e) == "table" and num(e.dx) or 0, type(e) == "table" and num(e.dy) or 0
+    if not g or (dx == 0 and dy == 0) then return g end
+    W, H = W or 1920, H or 1080
+    local x = math.max(0, math.min(W - g.w, g.x + dx))
+    local y = math.max(0, math.min(H - g.h, g.y + dy))
+    local m = {}
+    for k, v in pairs(g) do m[k] = v end
+    m.x, m.y, m.cx, m.cy, m.moved = x, y, g.cx + (x - g.x), g.cy + (y - g.y), true
+    return m
+end
+-- nbar48 THE TOP CAST BAR AS A LAYOUT PIECE (issue 620; Hub's editor gathers it as "cbar"): moved only (its size is the game's own
+-- casting bar's), its anchor the bar's centre on its Auto spot (over the HUD block), 1080-line pixels from the top-left. Listed while
+-- the bar is wanted (the Wings' switch on and "Cast bar in fights: Top screen"); shown only while it shows a cast, so the editor draws
+-- its box dashed out of a fight. Nothing of the game's written: the entry is WowCompanionDB.lay's, per character, as every piece.
+local function cbAutoNow()
+    local T = NB.top
+    if T and T.cbAuto then return T.cbAuto end
+    local W, H, kk = NB.topScreen()
+    return NB.cbGeo(nil, W, H, kk, NB.cbTimeOn())
+end
+NB.cbLay = {
+    id = "cbar", sn = 100, sx = 100, ss = 10,
+    base = function() local g = cbAutoNow(); return g.cx, g.cy end,
+    size = function() local g = cbAutoNow(); return g.w, g.h end,
+    off = function() local g = cbAutoNow(); return g.x - g.cx, g.y - g.cy end,
+    on = function() local cb = NB.cb; return cb ~= nil and cb.vis == true end,
+    want = function() return NB.cbWanted() end,
+    apply = function() local T = NB.top; if T then T.dirty, T.inKey = true, nil end end,
+}
 -- the bar's box where it stands NOW (shown, mid-glide: Party mode's centring) - kept clear too; nil when not shown
 function NB.cbNowRect()
     local cb, at = NB.cb, NB.top.cbAt
