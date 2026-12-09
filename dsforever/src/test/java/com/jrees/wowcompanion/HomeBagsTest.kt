@@ -185,6 +185,73 @@ class HomeBagsTest {
         assertEquals("laid whole at its grown height", HomeBags.H, laid!!.h, 0.5f)
     }
 
+    @Test fun aFingerPlacesTheCursorAndNeverUses() {
+        val x = d(); val st = HomeBags.State(); val sw = 300f
+        st.touchItem(2, x, sw)
+        assertFalse("closed: no item to touch", st.on)
+        st.touchBag(0, x, sw); st.touchItem(2, x, sw)
+        assertTrue(st.on); assertEquals(HomeBags.Row.ITEMS, st.row); assertEquals(2, st.item)
+        assertEquals(listOf(HomeBags.GLYPH_A to "Use", HomeBags.GLYPH_Y to HomeBags.TIP_WORD, HomeBags.GLYPH_B to HomeBags.BACK_WORD), st.glyphs(x))
+        // the open bag tapped with the cursor in: it closes, the cursor on its cell
+        st.touchBag(0, x, sw)
+        assertFalse(st.isOpen); assertEquals(HomeBags.Row.BAGS, st.row); assertEquals(0, st.bag)
+        assertEquals(listOf(HomeBags.GLYPH_A to HomeBags.OPEN_WORD, HomeBags.GLYPH_B to HomeBags.BACK_WORD), st.glyphs(x))
+        st.touchBag(1, x, sw)
+        assertEquals(listOf(HomeBags.GLYPH_A to HomeBags.CLOSE_WORD, HomeBags.GLYPH_B to HomeBags.BACK_WORD), st.glyphs(x))
+    }
+
+    @Test fun theControllersKeysWalkTheRow() {
+        val x = d(); val st = HomeBags.State(); val sw = 2 * HomeBags.STEP - HomeBags.ITEM_GAP
+        assertEquals(HomeBags.Act.NONE, st.key("PADDRIGHT", x, sw))          // not in the widget: nothing
+        st.enter(x, sw)
+        assertEquals("closed: on the bags", HomeBags.Row.BAGS, st.row); assertEquals(0, st.bag)
+        // closed: Left / Right bag to bag, LB / RB nothing, A opens
+        assertEquals(HomeBags.Act.MOVED, st.key("PADDRIGHT", x, sw)); assertEquals(1, st.bag)
+        assertEquals(HomeBags.Act.MOVED, st.key("PADDRIGHT", x, sw)); assertEquals(2, st.bag)
+        assertEquals("the last bag", HomeBags.Act.NONE, st.key("PADDRIGHT", x, sw))
+        assertEquals(HomeBags.Act.NONE, st.key("PADRSHOULDER", x, sw))
+        assertEquals(HomeBags.Act.NONE, st.key("PAD4", x, sw))
+        assertEquals(HomeBags.Act.MOVED, st.key("PADDLEFT", x, sw)); assertEquals(HomeBags.Act.MOVED, st.key("PADDLEFT", x, sw))
+        assertEquals(HomeBags.Act.MOVED, st.key("PAD1", x, sw)); assertEquals(0, st.open); assertEquals(HomeBags.Row.BAGS, st.row)
+        // open: Right onto the items, along them (kept in view), the end; Left back to the bag's cell
+        assertEquals(HomeBags.Act.MOVED, st.key("PADDRIGHT", x, sw)); assertEquals(HomeBags.Row.ITEMS, st.row); assertEquals(0, st.item)
+        st.key("PADDRIGHT", x, sw); st.key("PADDRIGHT", x, sw)
+        assertEquals(2, st.item); assertTrue("kept in view", st.scroll > 0f)
+        st.key("PADDRIGHT", x, sw)
+        assertEquals("the strip's end", HomeBags.Act.NONE, st.key("PADDRIGHT", x, sw)); assertEquals(3, st.item)
+        assertEquals(HomeBags.Act.USE, st.key("PAD1", x, sw))
+        assertEquals(HomeBags.Act.TIP, st.key("PAD4", x, sw)); assertTrue(st.tip)
+        // LB / RB: the next bag's items in its place (empty: the cursor on its cell); no wrap
+        assertEquals(HomeBags.Act.MOVED, st.key("PADRSHOULDER", x, sw)); assertEquals(1, st.open); assertFalse(st.tip)
+        assertEquals("an empty bag: on its cell", HomeBags.Row.BAGS, st.row)
+        assertEquals(HomeBags.Act.MOVED, st.key("PADRSHOULDER", x, sw)); assertEquals(2, st.open)
+        assertEquals(HomeBags.Row.ITEMS, st.row); assertEquals(0, st.item)
+        assertEquals(HomeBags.Act.NONE, st.key("PADRSHOULDER", x, sw))
+        assertEquals(HomeBags.Act.MOVED, st.key("PADLSHOULDER", x, sw)); assertEquals(1, st.open)
+        st.key("PADRSHOULDER", x, sw)
+        // B: the tooltip first, then the open bag, then the cursor leaves
+        st.key("PAD4", x, sw); assertTrue(st.tip)
+        assertEquals("B shuts the tooltip first", HomeBags.Act.TIP, st.key("PAD2", x, sw)); assertFalse(st.tip); assertTrue(st.isOpen)
+        assertEquals("then the bag", HomeBags.Act.MOVED, st.key("PAD2", x, sw)); assertFalse(st.isOpen); assertTrue(st.on)
+        assertEquals("on the bag that was open", 2, st.bag)
+        assertEquals(HomeBags.Act.LEAVE, st.key("PAD2", x, sw)); assertFalse(st.on)
+        // A on the open bag's cell closes it
+        st.enter(x, sw); st.key("PAD1", x, sw); assertTrue(st.isOpen)
+        assertEquals(HomeBags.Act.MOVED, st.key("PAD1", x, sw)); assertFalse(st.isOpen)
+    }
+
+    @Test fun aNewDocumentKeepsTheCursorWhereItStillIs() {
+        val st = HomeBags.State(); val x = d()
+        st.touchBag(0, x, 300f); st.touchItem(3, x, 300f)
+        st.sync(HomeBags.parse(doc(listOf(potion, sword))), 300f)          // two items left in the backpack
+        assertEquals(1, st.item); assertTrue(st.on); assertTrue(st.isOpen)
+        st.sync(HomeBags.parse(doc(emptyList())), 300f)
+        assertEquals(HomeBags.Row.BAGS, st.row)
+        st.sync(null, 300f)
+        assertFalse(st.on); assertFalse(st.isOpen)
+        assertNull(st.current(x))
+    }
+
     // ---------------------------------------------------------------- the record and Edit Home
 
     @Test fun theRecordHasOneSizeAndTwoDocks() {
