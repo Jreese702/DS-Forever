@@ -417,6 +417,12 @@ class MacrosRoomTest {
         val saved = JSONObject("""{"type": "macack", "op": "done", "ok": true, "w": {"i": 121, "tab": "c", "len": 18, "r": 1, "f": 0, "s": 0, "t": 2}}""")
         assertEquals("saved: done macro 121 (character) 18 bytes; copies now: bar 1, faces 0, sticks 0; macros with its name 2",
             MacrosModel.ackLine(saved))
+        // the user's pick "B saves": B on a changed line out of combat answers op "back" with the same write fields
+        val byB = JSONObject("""{"type": "macack", "op": "back", "ok": true, "w": {"i": 1, "tab": "g", "len": 18, "r": 1, "f": 1, "s": 0, "t": 1}}""")
+        assertEquals("saved: back macro 1 (general) 18 bytes; copies now: bar 1, faces 1, sticks 0; macros with its name 1", MacrosModel.ackLine(byB))
+        // B in a fight keeps the draft: op keep, the wait and why
+        assertEquals("keep; edit NOT saved: line 1 (combat)",
+            MacrosModel.ackLine(JSONObject("""{"type": "macack", "op": "keep", "ok": true, "ws": {"l": 1, "why": "combat"}}""")))
         val refused = JSONObject("""{"type": "macack", "op": "done", "ok": false, "why": "combat", "ws": {"l": 2, "why": "combat"}}""")
         assertEquals("refused: done (combat); edit NOT saved: line 2 (combat)", MacrosModel.ackLine(refused))
         assertEquals("keep; edit NOT saved: line new", MacrosModel.ackLine(JSONObject("""{"type": "macack", "op": "keep", "ok": true, "ws": {}}""")))

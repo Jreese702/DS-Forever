@@ -349,8 +349,8 @@ object MacrosModel {
     }
 
     /** s20: the room's word for an edit NOT saved (the user on 1.0.49: "like it didn't save") - plain about what saves it: in the builder
-     *  Done; elsewhere A on the line, then Done; a fight (or the game's window, the macros loading / off) refuses Done until it is over,
-     *  and nothing saves it by itself. null = nothing waiting */
+     *  Done (or B: the user's pick "B saves", out of combat); elsewhere A on the line, then Done; a fight (or the game's window, the
+     *  macros loading / off) refuses both until it is over, and nothing saves it by itself. null = nothing waiting */
     fun waitWord(w: Waiting?, view: String): String? = when {
         w == null -> null
         w.why == "combat" -> "Not saved: Done after the fight"
