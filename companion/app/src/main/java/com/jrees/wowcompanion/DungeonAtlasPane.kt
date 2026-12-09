@@ -215,9 +215,11 @@ class DungeonAtlasPane(
         for (i in listTop until min(l.size, listTop + n)) {
             val d = l[i]
             val r = RectF(24f, y0 + (i - listTop) * rowH, w - 24f, y0 + (i - listTop + 1) * rowH - 6f)
-            pFill.color = if (i == nav.sel) Theme.selected else Theme.raised
+            // the user, 2026-12-08: "the highlight cursor bar is like waaaaaaay too big" - checkedGlow is the item SLOT's glow (it
+            // grows by a fifth of the width on every side: ~240 px on a list row); a list row takes the room lists' own highlight bar
+            pFill.color = Theme.raised
             c.drawRoundRect(r, 8f, 8f, pFill)
-            if (i == nav.sel) UiKit.checkedGlow(c, r)
+            if (i == nav.sel) UiKit.focus(c, r)
             val ty = r.centerY() - (tp.ascent() + tp.descent()) / 2f
             c.drawText(d.name, r.left + 20f, ty, tp)
             var x = r.left + 32f + tp.measureText(d.name)
