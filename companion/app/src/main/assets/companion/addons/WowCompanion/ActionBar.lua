@@ -3,7 +3,7 @@
 -- Dynamic for the top screen's action bar, DS Forever's Nintendo-layout bar REPLACING the stock one in the same spot, the live layer
 -- only, cooldown + charge sweeps by the duration-object route with a dim fallback): WC.nbar / WC.nbarSet, at "THE NINTENDO BAR" below.
 -- nbar50 B BOUND (PadMap m232; the user, 2026-12-09: "when something gets bound to it, back becomes the hold button"): the top bar's B
--- shows its binding (In combat's on the live fight layer, Party mode's on the base layer) with "Hold B Back" under it (NB.bBack).
+-- shows its binding (In combat's on the live fight layer, Party mode's on the base layer) with the red Home swirl as its hold badge.
 -- nbar49 EACH BUTTON ITS OWN ALERT (PadMap m231; the user's pick 2026-12-09): a button wears its own place's look (its press's, or its hold
 -- spell's while that is ready and the press's is not), never another place's with the same spell.
 -- nbar48 THE SKILL ALERT (feat/ctl-skill-gear, PadMap m230; the user, 2026-12-09: "visually alerts the player when the skill is ready,
@@ -4093,16 +4093,21 @@ function NB.button(parent, p)
     return b
 end
 -- nbar11: the held buttons' pressed look (ring, glyph, the 2-unit drop) at once, between two redraws (the tick's poll)
--- nbar50: B's cue under it while its binding shows (made once, on B's button only; hidden otherwise)
-NB.B_BACK = "Hold B Back"
+-- nbar50: B's hold badge while its binding shows (the user on test 1634: "For the hold b back it should show the little red home spiral
+-- as its hold icon"): the hold badge every button's hold spell wears (NB.holdBadge, its corner), with our red Home swirl in it; no
+-- cooldown, no shade. Not shown: holdShow has already hidden it (B takes no hold spell)
+NB.B_BACK_TEX = "tex:Interface\\AddOns\\WowCompanion\\Media\\home_red_swirl"
 function NB.bBack(b, on)
-    if not on then if b.bk then b.bk:Hide() end return end
-    if not b.bk then
-        b.bk = b.top:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        b.bk:SetPoint("TOP", b, "BOTTOM", 0, -1)
-        b.bk:SetText(NB.B_BACK)
-    end
-    b.bk:Show()
+    if not on then return end
+    local hb = NB.holdBadge(b)
+    local x, y = NB.holdSpot(b, NB.layout())
+    b.hbx, b.hby, b.hbAt = x, y, nil
+    NB.hbPlace(b, b.hbV or b.hmV or 0)
+    NB.paint(hb.icon, NB.B_BACK_TEX)
+    pcall(hb.icon.SetVertexColor, hb.icon, 1, 1, 1)
+    pcall(hb.icon.SetDesaturated, hb.icon, false)
+    pcall(hb.cd.Clear, hb.cd)
+    hb:Show()
 end
 function NB.pressLook(mask)
     local f = NB.f
@@ -4792,9 +4797,10 @@ function NB.refresh()
         pcall(NB.castMark, b)
         NB.well(b, e.kind == "empty")                     -- nbar11: an empty slot wears its own art, its ring disabled
         NB.ring(b)
-        -- nbar50 B BOUND (PadMap m232): "Hold B Back" under B while its binding shows (the fight layer live, or Party mode's B)
-        if p == 7 then pcall(NB.bBack, b, set == 1 and ((pic ~= nil and pic.kind == "spell") or (pic == nil and fightSw and e.kind ~= "slot" and e.kind ~= "empty"))) end
         if pic then if b.hb then b.hb:Hide() end b.hold = nil else pcall(NB.holdShow, b, set, page) end     -- nbar18: its hold spell
+        -- nbar50 B BOUND (PadMap m232): B's hold badge is the red Home swirl while its binding shows (the fight layer live, or Party
+        -- mode's B); after holdShow, which hides a badge with no hold spell
+        if p == 7 then pcall(NB.bBack, b, set == 1 and ((pic ~= nil and pic.kind == "spell") or (pic == nil and fightSw and e.kind ~= "slot" and e.kind ~= "empty"))) end
         NB.shown[p] = { kind = e.kind, icon = e.icon, id = e.id, s = e.d and e.d.s or nil, route = route }
     end
     NB.probe(fight)

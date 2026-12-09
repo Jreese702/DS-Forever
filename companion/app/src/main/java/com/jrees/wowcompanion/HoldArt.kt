@@ -31,6 +31,11 @@ import android.graphics.RectF
  */
 object HoldArt {
 
+    /** m232 B BOUND (the user on test 1634: "For the hold b back it should show the little red home spiral as its hold icon"): B's hold
+     *  badge is the bar Home button's red swirl (Strip's light red disc, while B leads Home) - wherever B is bound and its hold is Back */
+    const val B_BACK_ART = "home_live_red_base"
+    fun bBackIcon(): android.graphics.Bitmap? = UiKit.tex(B_BACK_ART)
+
     private val GOLD_HI = Color.rgb(255, 226, 140)
     private val GOLD_GLOW = Color.argb(170, 255, 200, 80)
     private val BADGE_FILL = Color.rgb(40, 34, 26)

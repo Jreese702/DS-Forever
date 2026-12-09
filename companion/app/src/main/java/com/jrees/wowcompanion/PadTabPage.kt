@@ -1126,6 +1126,11 @@ class PadTabPage(
             val r = ctlSquare(p); val k = r.width() / 80f
             HoldArt.badge(c, r.left + 12f * k, r.top + 12f * k, 15f * k, Icons.get(hr.icon), -1f, lit = false)
         }
+        // m232: B bound on the In combat tab: its hold is Back - the red Home swirl on its badge (the user on test 1634)
+        if (!onBar && cv() == "combat" && s == 1) PadMapModel.slot(m, 1, 7)?.takeIf { PadMapModel.fightRef(it) != null }?.let {
+            val r = ctlSquare(7); val k = r.width() / 80f
+            HoldArt.badge(c, r.left + 12f * k, r.top + 12f * k, 15f * k, HoldArt.bBackIcon(), -1f, lit = false)
+        }
         // p9 CARRYING: the place it left, a faint ghost; what is under the cursor shows the game's swap mark when it is taken
         if (carry != null && carry.set == s && !onBar) {
             val r = square(carry.pos)
@@ -2063,6 +2068,8 @@ class PadTabPage(
             } else if (row == ROW_BHOLD) {
                 // m232: B's hold is Back - locked (never changed), greyed, the lock on its chip
                 UiKit.button(c, chip, sheetValue(row, md, null, sl), UiKit.Button.DISABLED, textSize = SHEET_TEXT)
+                // its hold icon: the red Home swirl (the user on test 1634), as a hold spell's icon sits on its row
+                HoldArt.badge(c, chip.left + chip.height() / 2f + 2f, chip.centerY(), chip.height() / 2f - 2f, HoldArt.bBackIcon(), -1f, lit = false)
                 UiKit.tex("talent_lock")?.let { c.drawBitmap(it, null, RectF(chip.right - 22f, chip.top + 6f, chip.right - 6f, chip.bottom - 6f), PBMP) }
             } else {
                 val off = m.combat || (row == ROW_SECOND && modeNoDouble(md))

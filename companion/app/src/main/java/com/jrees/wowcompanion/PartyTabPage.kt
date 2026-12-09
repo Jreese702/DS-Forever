@@ -191,7 +191,8 @@ class PartyTabPage(
             q == 7 && s == 1 && cfg?.b != null -> {
                 val sp = cfg.b
                 UiKit.spell(c, icon(sp), r.left, r.top, 80f, if (!sp.k) UiKit.Spell.LEVEL else UiKit.Spell.KNOWN)
-                UiKit.tex("square_exit_up")?.let { c.drawBitmap(it, null, RectF(r.right - 34f, r.bottom - 34f, r.right - 4f, r.bottom - 4f), pBmp) }
+                // its hold badge: the red Home swirl (the user on test 1634), where any button's hold spell sits
+                HoldArt.badge(c, r.left + 12f, r.top + 12f, 15f, HoldArt.bBackIcon(), -1f, lit = false)
             }
             q == 7 -> { UiKit.spell(c, UiKit.tex("square_exit_up"), r.left, r.top, 80f, UiKit.Spell.KNOWN); if (s != 1) lock(c, r) }
             else -> {
