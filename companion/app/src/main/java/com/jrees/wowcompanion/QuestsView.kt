@@ -211,32 +211,60 @@ class QuestsView(
         if (isShown) postInvalidate()
     }
     // ---------------------------------------------------------------- THE DUNGEON JOURNAL TAB (feat/dj-pad part two; the user, 2026-12-08: "I
-    // want to add the dungeon journal page as a tab to the quest room"; picks: Boss loot, Dungeon quests, Current dungeon first, Mirror
-    // DJ's own tabs). Shown while the DungeonJournal add-on is loaded (Quests.lua q84's "djt" says ok), after Questie's place on the row.
-    // Model / controller: [DjTab]; drawing: [DjPane]. Its documents come while the room shows; A on a quest puts our pin on its start
-    // spot and opens the Map room ([onJournalMap]); opening a dungeon asks for its items' tooltips ([onJournalTips]).
-    val dj = DjTab.Book()
-    private val djCur = DjTab.Cursor()
-    private val djPane = DjPane()
+    // want to add the dungeon journal page as a tab to the quest room"). feat/dungeon-journal (the user, 2026-12-10: "...the journal
+    // tab- which should be named dungeon journal ... we ned to find a way to ties this together better likd dungeon journal"; their pick
+    // "One Dungeon Journal"): the tab is THE Dungeon Journal - the very view the Map room's Dungeons button opens ([DungeonAtlasPane];
+    // the host hands this room the Map room's: [useJournal]), drawn under the tab row. Shown while the journal add-on is loaded (Quests.lua's
+    // "djt" says ok) or the dungeon atlas lists any dungeon. Its quests' Track is this room's track route; Show on map pins the start
+    // spot and opens the Map room ([onJournalMap]); a dungeon opened asks for its items' tooltips ([onJournalTips]).
+    var djPane = DungeonAtlasPane(DungeonPlans { null },
+        legend = { c, ps, cx, cy -> if (ps.isNotEmpty()) UiKit.hints(c, cx + 360f, cy, *ps.map { it.first.first() to it.second }.toTypedArray()) },
+        glyph = { k -> when (k) { "a" -> "rev_a"; "b" -> UiKit.backGlyph(); "x" -> "rev_x"; "y" -> "rev_y"; "lb" -> "rev_lshoulder"
+            "rb" -> "rev_rshoulder"; "right" -> "gen_right"; "left" -> "gen_left"; "down" -> "gen_down"; else -> "gen_up" } })
+        private set
+    /** the journal's book (the pane's: one for both rooms) */
+    val dj: DjTab.Book get() = djPane.journal
+    /** the host's one view (the Map room's): this room's tab draws it from now on, the book it had so far kept */
+    fun useJournal(p: DungeonAtlasPane) {
+        if (p === djPane) return
+        if (p.journal.ok != true && djPane.journal.ok == true) p.journal = djPane.journal
+        djPane = p
+    }
     /** a quest's start spot to show on the map (the host pins it and opens the Map room) */
     var onJournalMap: ((DjTab.Spot) -> Unit)? = null
     /** dungeon k's item tooltips wanted (the host's two pause-row taps) */
     var onJournalTips: ((Int) -> Unit)? = null
-    fun djShows(): Boolean = dj.shows()
-    /** {"type":"djt" / "djtd"}: into the tab's book */
+    fun djShows(): Boolean = dj.shows() || djPane.atlas.listed().isNotEmpty()
+    /** {"type":"djt" / "djtd"}: into the journal's book (whichever room shows it) */
     fun onJournalDoc(d: JSONObject) {
         if (!dj.onDoc(d)) return
-        djCur.settle(dj)
+        djPane.settle()
         if (!djShows() && tab == 3) { tab = 0; onTabs = false; syncB() }
         if (isShown) postInvalidate()
     }
-    private fun djAsks() {
-        for (a in djCur.asks) when (a) {
-            is DjTab.Ask.Map -> a.q.spot?.let { onJournalMap?.invoke(it) }
-            is DjTab.Ask.Tips -> onJournalTips?.invoke(a.k)
+    /** what the journal asks of this room while its tab shows */
+    private val djHost = object : DungeonAtlasPane.Host {
+        override fun logQuest(id: Int): JSONObject? = quests.firstOrNull { it.optInt("id") == id }
+        override fun track(id: Int, on: Boolean) { journalTrack(id, on) }
+        override fun showOnMap(spot: DjTab.Spot) { onJournalMap?.invoke(spot) }
+        override fun tips(k: Int) { onJournalTips?.invoke(k) }
+        override fun itemTip(c: Canvas, item: DjTab.Item?, box: RectF?, bounds: RectF) {
+            if (item == null || box == null) tipStack.forget() else journalTip(c, item, box, bounds)
         }
-        djCur.asks.clear()
+        override fun plv(): Int = doc?.optInt("plv") ?: 0
     }
+    /** Track / Untrack on the journal's quest card: the log's own track route (the quest's tap-pad column) */
+    private fun journalTrack(id: Int, on: Boolean) {
+        val q = quests.firstOrNull { it.optInt("id") == id } ?: return
+        blocked(System.currentTimeMillis())?.let { note(it, false); return }
+        val slot = slotOf(q)
+        if (slot < 0) { note("This quest has no place on the game's tap pad yet", false); return }
+        if (tracked(q) == on) return
+        if (on) onTrackPicked?.invoke(id)
+        send(if (on) QuestPad.Act.WATCH else QuestPad.Act.UNWATCH, slot, id)
+        invalidate()
+    }
+    init { DjPortraits.onReady += { if (isShown && tab == 3) invalidate() } }
     /** the room's tabs on the row now, by id: Quests, Polestar while its tab can show, Questie while QuestieDB is loaded, Journal while
      *  the DungeonJournal add-on is */
     private fun visibleTabs(): List<Int> = buildList { add(0); if (psShows()) add(1); if (qieShows()) add(2); if (djShows()) add(3) }
@@ -400,7 +428,8 @@ class QuestsView(
             psMenu.enter()
         } else if (was == 1 || t == 0) { psMenu.close(); psMenu.shownIn = null }
         if (t == 2) qieCur.enter(qie)
-        if (t == 3) { djCur.enter(dj); djAsks() }
+        if (t == 3) { djPane.host = djHost; djPane.enterHere() }
+        else if (was == 3 && !djPane.on) djPane.release()
         syncB(); invalidate()
     }
 
@@ -413,14 +442,14 @@ class QuestsView(
         }
     }
 
-    /** one press while the Journal tab is open (below the tab row) */
+    /** one press while the Dungeon Journal tab is open (below the tab row): Up past the top to the tabs, B on the list Home */
     private fun djPress(k: String, direct: Boolean) {
-        when (djCur.press(k, dj)) {
-            DjTab.Out.UP_TOP -> onTabs = true
-            DjTab.Out.LEAVE -> leave(direct)
-            DjTab.Out.NONE -> {}
+        djPane.host = djHost
+        when (djPane.press(k)) {
+            DungeonAtlas.Do.Top -> onTabs = true
+            DungeonAtlas.Do.Leave -> leave(direct)
+            else -> {}
         }
-        djAsks()
     }
 
     /** one press while the Polestar tab is open (below the tab row) */
@@ -587,7 +616,6 @@ class QuestsView(
                     // fix/desk-click-switch: on the Polestar tab a drag scrolls the guide's steps (it moved the hidden quest list)
                     if (tab == 1 && psShows()) psPane.scrollBy(dy, psCur.view)
                     else if (tab == 2 && qieShows()) qiePane.scrollBy(dy, qieCur.view, inSteps = !dragList && qieCur.view == QuestieTab.View.CHAINS)
-                    else if (tab == 3 && djShows()) djPane.scrollBy(dy, djCur)
                     else if (dragList) listScroll += dy else detailScroll += dy
                     invalidate()
                 }
@@ -632,15 +660,10 @@ class QuestsView(
         for ((box, id) in rowHits) if (box.contains(x, y)) { select(id); invalidate(); return }
     }
 
-    /** a touch on the Journal tab: a button presses its key; the crumb goes back to the dungeons, a page chip opens that page; a row
-     *  selects it (an item: the cursor on it, its tooltip shows) */
+    /** a touch on the Dungeon Journal tab: the view's own ([DungeonAtlasPane.touch]) */
     private fun djTouch(x: Float, y: Float) {
-        for ((box, key) in djPane.btnHits) if (box.contains(x, y)) { lingerPress(key); press(key, direct = true); return }
-        for ((box, k) in djPane.subHits) if (box.contains(x, y)) {
-            if (k == "list") djCur.toList(dj) else djCur.toPage(k, dj)
-            onTabs = false; syncB(); invalidate(); return
-        }
-        for ((box, key) in djPane.rowHits) if (box.contains(x, y)) { djCur.touchRow(key, dj); onTabs = false; syncB(); invalidate(); return }
+        djPane.host = djHost
+        djPane.touch(x, y); onTabs = false; syncB(); invalidate()
     }
 
     /** a touch on the Questie tab: a button presses its key; a view chip opens that view; a row selects it (a chain's step in its run) */
@@ -863,6 +886,7 @@ class QuestsView(
 
     fun onHidden() {
         if (tab == 1) { psMenu.close(); psMenu.shownIn = null }
+        if (tab == 3 && !djPane.on) djPane.release()          // the journal's pictures (the Map room's mode keeps its own)
         tab = 0; onTabs = false
         holdAsk.hidden(); removeCallbacks(holdTick)
         padNow.setActive(false)
@@ -1028,7 +1052,7 @@ class QuestsView(
         if (!held) return
         val confirm = confirmAbandonId != -1 && confirmAbandonId == selectedId
         val where = if (onTabs) "home" else if (tab == 1 && psShows()) psCur.bLeads() else if (tab == 2 && qieShows()) qieCur.bLeads()
-            else if (tab == 3 && djShows()) djCur.bLeads()
+            else if (tab == 3 && djShows()) (if (djPane.nav.view == DungeonAtlas.View.LIST && djPane.nav.card == DungeonAtlas.Card.NONE) "home" else "back")
             else cursor.bLeads(confirm, menuSel >= 0, rewardAt >= 0)
         if (where != bSaid && guestTap(GuestPad.bnext(pad(), home = where == "home"))) bSaid = where
     }
@@ -1121,11 +1145,9 @@ class QuestsView(
             return
         }
         if (tab == 3 && djShows()) {
-            djPane.draw(c, w, h, bodyTop, DjPane.Frame(dj, djCur, held && cursor.shown && !onTabs, pressed, quiet = onTabs) { item, box ->
-                if (item == null || box == null) tipStack.forget() else journalTip(c, item, box, bodyTop + DjPane.SUB_H, h)
-            })
-            for ((g, key) in djPane.glyphHits) glyphHits[g] = key
-            if (isShown && djCur.item >= 0 && QuestRewardTips.of(djCur.itemNow(dj)?.id ?: 0) == null) redrawIn(REFRESH_MS)   // (its lines come)
+            djPane.host = djHost; djPane.framed = false; djPane.quiet = onTabs
+            djPane.draw(c, w, h, bodyTop, DJ_FOOT)
+            if (isShown) redrawIn(REFRESH_MS)       // (item icons, portraits and tooltip lines come in after the first frame)
             return
         }
         // beautify (the user, 2026-11-17: "the background on some of the OLED themes look lifeless ... I do really like having the
@@ -1606,12 +1628,13 @@ class QuestsView(
 
     /** the Journal tab's item under the cursor: its game tooltip (the reward tooltips' qrtip, the 1611 cap and right-stick scroll:
      *  TipStack) over the list's half beside it */
-    private fun journalTip(c: Canvas, it: DjTab.Item, box: RectF, top: Float, bottom: Float) {
+    private fun journalTip(c: Canvas, it: DjTab.Item, box: RectF, bounds: RectF) {
         val got = QuestRewardTips.of(it.id)
         val tip = JSONObject().put("key", "dj ${it.id}").put("lines", got?.optJSONArray("lines") ?: org.json.JSONArray())
-        val w = min(REWARD_TIP_W, splitX - 24f)
-        val x = splitX - 12f - w
-        tipStack.draw(c, x, box.top, w, it.name.ifEmpty { "\u2026" }, it.quality, tip, top + 8f, bottom - 8f, x + w + 12f, compareHeld = false, hint = false)
+        // beside the open boss card, over the map's side (the card is at the right)
+        val w = min(REWARD_TIP_W, max(240f, box.left - bounds.left - 24f))
+        val x = max(bounds.left + 12f, box.left - 12f - w)
+        tipStack.draw(c, x, box.top, w, it.name.ifEmpty { "\u2026" }, it.quality, tip, bounds.top + 8f, bounds.bottom - 8f, box.left, compareHeld = false, hint = false)
     }
 
     /** every action is the game's red button (user ruling 2026-09-27), with the controller's [glyph] while the room holds it */
@@ -1661,6 +1684,8 @@ class QuestsView(
     companion object {
         /** the row's tabs by id: Quests, Polestar, Questie (each but Quests shows only while it can: [tabLabels]) */
         val TAB_LABELS = listOf("Quests", PolestarTab.TAB, QuestieTab.TAB, DjTab.TAB)
+        /** the Dungeon Journal tab's prompt row at the foot */
+        const val DJ_FOOT = 60f
         const val PRESS_MIN_MS = 160L   // a press stays visibly DOWN at least this long (Interact's)
         const val SHEET_RETRY_MS = 5_000L   // a missing POI sheet (the harvest still running) is looked for again this often
         const val LEAVE_GAP_MS = 120L   // the close, then the free (Map's MapRoomPad.GAP_MS): never two taps in the same instant

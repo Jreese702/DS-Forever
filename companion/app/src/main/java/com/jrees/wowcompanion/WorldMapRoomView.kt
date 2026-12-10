@@ -67,8 +67,32 @@ class WorldMapRoomView(context: Context) : View(context) {
     val dungeons = DungeonAtlasPane(dungeonPlans,
         legend = { c, ps, cx, cy -> drawLegend(c, ps.map { Prompt(it.first, it.second) }, cx, cy) }, glyph = { glyph(it) })
         .also { it.headBack = { c, w -> headBack(c, w) }; it.mapArt.onReady = { if (isShown) invalidate() }; it.assets = context.assets
-            // the user's pick "I place them by hand": the boss spots on his maps, in the app's own preferences
+            // the boss spots on Santiago Reyes's maps: the defaults, and a player's own placed before the edit mode went (read only;
+            // feat/dungeon-journal, the user's pick: placing pins by hand is removed)
             it.pins = SreyesPins.Store(SreyesPins.PrefsKv(context.getSharedPreferences(SreyesPins.PREFS, Context.MODE_PRIVATE))) }
+    /**
+     * feat/dungeon-journal (the user's pick "One Dungeon Journal"): the Dungeons button opens THE Dungeon Journal - this very view is
+     * the Quests room's "Dungeon Journal" tab too (the host hands it over: QuestsView.useJournal). While this room shows it, its
+     * actions are this room's: a quest's log entry and Track (this room's track route), Show on map (the pin, the dungeons closed, the
+     * world map on its zone), the journal's item tooltips asked for ([onJournalTips])
+     */
+    private val journalHost = object : DungeonAtlasPane.Host {
+        override fun logQuest(id: Int): JSONObject? = logEntry(id)
+        override fun tracked(id: Int): Boolean = logEntry(id)?.let { trackedQ(it) } ?: false
+        override fun track(id: Int, on: Boolean) { if (tracked(id) != on) toggleTrack(id); invalidate() }
+        override fun showOnMap(spot: DjTab.Spot) {
+            val cont = spot.cont ?: return
+            if (spot.wx.isNaN() || spot.wy.isNaN()) return
+            CustomPin.set(CustomPin.Pin(cont, spot.wx, spot.wy, spot.map, spot.x, spot.y, spot.words ?: "", System.currentTimeMillis()))
+            dungeons.close(); syncB()
+            jumpTo(spot.map)
+            invalidate()
+        }
+        override fun tips(k: Int) { onJournalTips?.invoke(k) }
+    }
+    /** dungeon k's item tooltips wanted (the host's two pause-row taps, as the Quests room's) */
+    var onJournalTips: ((Int) -> Unit)? = null
+    init { DjPortraits.onReady += { if (isShown) invalidate() } }
     private val dungeonsR = RectF()
     private val bmps = object : LruCache<String, Bitmap>(72 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
@@ -1640,13 +1664,12 @@ class WorldMapRoomView(context: Context) : View(context) {
     // zoom in and out"): up in, down out, by how far, smoothly - in toward the cursor, out about the view; LB / RB keep their 1.6x steps
     private val sticks = MapStickDriver(this, CURSOR_PX_S, object : MapStickDriver.Host {
         // #584: only while the room holds the controller (MapHoldClaim): else the stick is the game's and the cursor stays
-        // the Dungeons page's edit mode: the left stick moves the carried boss pin (SreyesPins), nothing else
-        override fun sticksLive() = isShown && (!modal() || dungeons.stickCarries) && claimLive()
+        override fun sticksLive() = isShown && !modal() && claimLive()
         override fun zoomLive() = !dungeons.on
-        override fun cursorLive() = dungeons.stickCarries || region == MapRoomKeys.Region.MAP
+        override fun cursorLive() = region == MapRoomKeys.Region.MAP
         override fun overMarker() = hoverQuest != null
         override fun moveCursor(dx: Float, dy: Float) {
-            if (dungeons.on) { if (dungeons.stickCarries) { dungeons.nudge(dx * PIN_STICK, dy * PIN_STICK); invalidate() }; return }
+            if (dungeons.on) return
             if (artR.width() > 0f) {
                 ccx = (ccx + dx / (artR.width() * zoom)).coerceIn(0f, 1f)        // in the canvas's frame: across every layer
                 ccy = (ccy + dy / (artR.height() * zoom)).coerceIn(0f, 1f)
@@ -1877,7 +1900,10 @@ class WorldMapRoomView(context: Context) : View(context) {
 
     override fun onDraw(c: Canvas) {
         layout()
-        if (dungeons.on) { dungeons.draw(c, width.toFloat(), height.toFloat(), TOP, BOTTOM); return }
+        if (dungeons.on) {
+            dungeons.host = journalHost; dungeons.framed = true; dungeons.quiet = false
+            dungeons.draw(c, width.toFloat(), height.toFloat(), TOP, BOTTOM); return
+        }
         c.drawColor(if (Theme.classic) Color.rgb(16, 12, 9) else Theme.field)   // a theme's field (2026-11-12)
         if (!artReady || model.maps.isEmpty()) {
             val p = UiKit.bodyPaint(30f, Theme.text).apply { textAlign = Paint.Align.CENTER }
@@ -3185,7 +3211,7 @@ class WorldMapRoomView(context: Context) : View(context) {
     /** one press; true = B with nothing left to close or step back from (the room leaves) */
     private fun key(k: String): Boolean {
         // feat/dungeon-atlas: the Dungeons mode takes every press while it shows; B on its list is the map again (not Home)
-        if (dungeons.on) { if (dungeons.key(k)) syncB(); return false }
+        if (dungeons.on) { dungeons.host = journalHost; if (dungeons.key(k)) syncB(); return false }
         // pm1: the Polestar menu, then the skip choice, take every press while they show
         if (psOpen) { psKey(k); return false }
         if (skipOpen) { stepChoice.key(k); return false }
@@ -3288,7 +3314,11 @@ class WorldMapRoomView(context: Context) : View(context) {
     /** D-pad down / the Dungeons button: the mode, on the player's dungeon when inside one, else its list */
     private fun openDungeons() {
         val h = DungeonAtlas.here(dungeons.atlas, dungeons.run)
-        if (h != null) dungeons.openOn(h, auto = false) else { dungeons.nav.view = DungeonAtlas.View.LIST; dungeons.open() }
+        // the one Dungeon Journal (feat/dungeon-journal): the page or the list it was left on (the Quests room's tab may have moved
+        // it), the player's own dungeon first while they are in one
+        dungeons.host = journalHost
+        if (h != null) dungeons.openOn(h, auto = false)
+        else { if (dungeons.nav.view == DungeonAtlas.View.PAGE && dungeons.shownEntry() == null) dungeons.nav.view = DungeonAtlas.View.LIST; dungeons.open() }
         syncB()
     }
 
@@ -3395,8 +3425,6 @@ class WorldMapRoomView(context: Context) : View(context) {
     // ---------------------------------------------------------------- touch: the same things a finger can reach
     private var psDownY = 0f; private var psLastY = 0f; private var psDragging = false
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        // the Dungeons page's edit mode: a boss dragged from the list onto Santiago Reyes's map (down / move / up)
-        if (dungeons.on && dungeons.drag(e.actionMasked, e.x, e.y)) { if (e.actionMasked == MotionEvent.ACTION_DOWN) downAt = e.eventTime; invalidate(); return true }
         if (e.action == MotionEvent.ACTION_DOWN) { downAt = e.eventTime; psDownY = e.y; psLastY = e.y; psDragging = false; return true }
         // fix/desk-click-switch (the user, 2026-11-19: "when opening it I STILL cant see all of the steps"): the Polestar menu's list
         // follows a finger; a drag is never a tap
@@ -3409,7 +3437,7 @@ class WorldMapRoomView(context: Context) : View(context) {
         if (e.action != MotionEvent.ACTION_UP) return true
         if (psOpen && psDragging) { psDragging = false; return true }
         val x = e.x; val y = e.y
-        if (dungeons.on) { dungeons.touch(x, y); if (!dungeons.on) syncB(); invalidate(); return true }
+        if (dungeons.on) { dungeons.host = journalHost; dungeons.touch(x, y); if (!dungeons.on) syncB(); invalidate(); return true }
         val long = e.eventTime - downAt >= LONG_PRESS_MS
         // pm1: the Polestar menu: a button presses its key, a row selects it, the header goes back to the map
         if (psOpen) {
@@ -3559,8 +3587,6 @@ class WorldMapRoomView(context: Context) : View(context) {
         const val PRESS_MS = 160L         // the toggle's pressed picture after Y / a touch
         const val QUEST_GAP_MS = 150L     // track + focus = two pick + act pairs: the pick cell twice, 0.3 s apart (the pad's guard)
         const val CURSOR_PX_S = 900f      // the cursor at full tilt (the game's SoftCursor max speed at our scale: the map in ~1.3 s)
-        /** the Dungeons edit mode's carried pin under the stick: half the cursor's speed (a pin wants a fine place) */
-        const val PIN_STICK = 0.5f
         /** #584: a round of hold asks went unanswered (once a show; es / fr in i18n) */
         const val NO_HOLD_NOTE = "The game kept the controller: press B to go Home"
         const val RETICLE_PX = 54f        // the game's 30 px reticle at our scale (UI Art: x1.8)

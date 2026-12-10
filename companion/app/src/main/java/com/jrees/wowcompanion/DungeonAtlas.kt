@@ -278,43 +278,79 @@ object DungeonAtlas {
 
     // ---------------------------------------------------------------- the keys
     /**
-     * THE DUNGEONS MODE'S KEYS (the Map room's way: B one step back, D-pad up / down the rows). LIST: up / down the dungeons, A opens
-     * one, B back to the map. PAGE: up / down the boss and quest rows, LB / RB the floor (wing), X the plan's storey, B back to the
-     * list. Y and the sticks: nothing here (the map's own). [Do.Leave] = B on the list: the room's map again.
+     * THE DUNGEON JOURNAL'S KEYS (the Map room's Dungeons button and the Quests room's Dungeon Journal tab: the same view; B one step
+     * back). LIST: Up / Down the dungeons (Up past the first: [Do.Top], the Quests room's tab row), A opens one, B leaves (the Map room's
+     * map / Home). PAGE: Up / Down the boss and quest rows (the selected boss's pin lights), A picks the row ([Do.Pick]: its CARD opens -
+     * a boss's portrait and loot, a quest's details with Track and Show on map), Left / Right and LB / RB the floor (wing), X the plan's
+     * storey, B back to the list. A BOSS CARD: Up / Down walk its loot, B steps out of the loot, then closes the card ([Do.Close]). A
+     * QUEST CARD: Left / Right its buttons, A presses one ([Do.Act]), B closes it. (feat/dungeon-journal; the user, 2026-12-10: "clicking
+     * on bosses and quests dont do anything"; Y placed boss pins by hand until then: gone, the user's pick.)
      */
     enum class View { LIST, PAGE }
+    enum class Card { NONE, BOSS, QUEST }
     sealed class Do {
         object None : Do()
         object Leave : Do()
+        object Top : Do()
         data class Open(val index: Int) : Do()
         object Back : Do()
         data class Floor(val d: Int) : Do()
         object Storey : Do()
+        data class Pick(val row: Int) : Do()
+        object Close : Do()
+        data class Act(val btn: Int) : Do()
     }
     class Nav {
         var view = View.LIST
-        var sel = 0                 // the list's row
+        var sel = 0                 // the list's row (its dungeons only, not its headings)
         var row = 0                 // the page's row (bosses then quests)
-        fun press(k: String, listSize: Int, pageRows: Int): Do = when (view) {
+        var card = Card.NONE        // the picked row's card
+        var item = -1               // a boss card's loot under the cursor (-1: none)
+        var btn = 0                 // a quest card's button under the cursor
+
+        /** one press: [bossRows] of the [pageRows] are bosses (then quests); [items] the open boss card's loot, [btns] the open quest
+         *  card's buttons */
+        fun press(k: String, listSize: Int, pageRows: Int, bossRows: Int = pageRows, items: Int = 0, btns: Int = 0): Do = when (view) {
             View.LIST -> when (k) {
-                "PADDUP" -> { if (listSize > 0) sel = (sel - 1 + listSize) % listSize; Do.None }
-                "PADDDOWN" -> { if (listSize > 0) sel = (sel + 1) % listSize; Do.None }
-                "PAD1" -> if (sel in 0 until listSize) { view = View.PAGE; row = 0; Do.Open(sel) } else Do.None
+                "PADDUP" -> if (sel <= 0) { sel = 0; Do.Top } else { sel = (sel - 1).coerceAtMost(maxOf(0, listSize - 1)); Do.None }
+                "PADDDOWN" -> { if (listSize > 0) sel = (sel + 1).coerceAtMost(listSize - 1); Do.None }
+                "PAD1", "PADDRIGHT" -> if (sel in 0 until listSize) { view = View.PAGE; row = 0; closeCard(); Do.Open(sel) } else Do.None
                 "PAD2" -> Do.Leave
                 else -> Do.None
             }
-            View.PAGE -> when (k) {
-                "PADDUP" -> { if (pageRows > 0) row = (row - 1).coerceAtLeast(0); Do.None }
-                "PADDDOWN" -> { if (pageRows > 0) row = (row + 1).coerceAtMost(pageRows - 1); Do.None }
-                "PADLSHOULDER" -> Do.Floor(-1)
-                "PADRSHOULDER" -> Do.Floor(1)
-                "PAD3" -> Do.Storey
-                "PAD2" -> { view = View.LIST; Do.Back }
-                else -> Do.None
+            View.PAGE -> when (card) {
+                Card.NONE -> when (k) {
+                    "PADDUP" -> if (row <= 0 || pageRows == 0) { row = 0; Do.Top } else { row = (row - 1).coerceAtMost(pageRows - 1); Do.None }
+                    "PADDDOWN" -> { if (pageRows > 0) row = (row + 1).coerceAtMost(pageRows - 1); Do.None }
+                    "PAD1" -> if (row in 0 until pageRows) { pick(row, bossRows); Do.Pick(row) } else Do.None
+                    "PADLSHOULDER", "PADDLEFT" -> Do.Floor(-1)
+                    "PADRSHOULDER", "PADDRIGHT" -> Do.Floor(1)
+                    "PAD3" -> Do.Storey
+                    "PAD2" -> { view = View.LIST; Do.Back }
+                    else -> Do.None
+                }
+                Card.BOSS -> when (k) {
+                    "PADDUP" -> { if (item >= 0) item--; Do.None }
+                    "PADDDOWN" -> { if (items > 0) item = (item + 1).coerceAtMost(items - 1); Do.None }
+                    "PAD2", "PADDLEFT" -> if (item >= 0) { item = -1; Do.None } else { closeCard(); Do.Close }
+                    "PADLSHOULDER" -> Do.Floor(-1)
+                    "PADRSHOULDER" -> Do.Floor(1)
+                    else -> Do.None
+                }
+                Card.QUEST -> when (k) {
+                    "PADDLEFT" -> { btn = (btn - 1).coerceAtLeast(0); Do.None }
+                    "PADDRIGHT" -> { if (btns > 0) btn = (btn + 1).coerceAtMost(btns - 1); Do.None }
+                    "PAD1" -> if (btns > 0) Do.Act(btn.coerceIn(0, btns - 1)) else Do.None
+                    "PAD2" -> { closeCard(); Do.Close }
+                    else -> Do.None
+                }
             }
         }
+        /** the card of page row [r] open (a finger on it, or A) */
+        fun pick(r: Int, bossRows: Int) { row = r; card = if (r < bossRows) Card.BOSS else Card.QUEST; item = -1; btn = 0 }
+        fun closeCard() { card = Card.NONE; item = -1; btn = 0 }
         /** straight onto [index]'s page (the room opening on the dungeon the player is in) */
-        fun openOn(index: Int) { sel = index.coerceAtLeast(0); view = View.PAGE; row = 0 }
+        fun openOn(index: Int) { sel = index.coerceAtLeast(0); view = View.PAGE; row = 0; closeCard() }
     }
 
     /** the floor [d] steps from [current] (LB / RB), wrapping */

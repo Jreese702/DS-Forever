@@ -10,9 +10,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * feat/dj-pad part two (the user, 2026-12-08: "I want to add the dungeon journal page as a tab to the quest room"; picks: Boss loot,
- * Dungeon quests, Current dungeon first, Mirror DJ's own tabs): the Journal tab's model and controller, off the device - Quests.lua q84's
- * documents into the book, the list and page rows, the cursor's presses. Every dungeon, boss, item and quest here is MADE UP: none of the
+ * feat/dj-pad part two (the user, 2026-12-08: "I want to add the dungeon journal page as a tab to the quest room"), then
+ * feat/dungeon-journal (2026-12-10: the one Dungeon Journal; its keys and rows: DungeonJournalTest / DungeonAtlasTest.theKeys): the
+ * journal add-on's documents into the book, off the device - Quests.lua q84 / q85's header and pages, the pictures' fields, our words. Every dungeon, boss, item and quest here is MADE UP: none of the
  * third-party add-on's data.
  */
 class DjTabTest {
@@ -43,90 +43,39 @@ class DjTabTest {
         b.onDoc(header(ok = false)); assertFalse("gone again: no tab", b.shows())
     }
 
-    @Test fun mirrorsItsPagesInItsOrderAndWords() {
-        val b = book()
-        assertEquals("its order, the map page left out", listOf("quests", "bosses"), b.pages.map { it.key })
-        assertEquals("Quest Pages", b.pages[0].words)
-        val none = DjTab.Book().apply { onDoc(header().put("tabs", JSONArray())) }
-        assertEquals("none said: ours", listOf("bosses", "quests"), none.pages.map { it.key })
-    }
-
-    @Test fun listPutsYourLevelFirst() {
-        val b = book()
-        val keys = b.listRows().map { it.key }
-        assertEquals(listOf("h:fit", "g:2", "h:all", "g:1", "g:3"), keys)
-        val here = book(cur = 3, why = "here")
-        assertEquals(listOf("h:here", "g:3", "h:fit", "g:2", "h:all", "g:1"), here.listRows().map { it.key })
-    }
-
-    @Test fun opensInTheCurrentDungeon() {
+    @Test fun readsTheHeaderAndPages() {
         val b = book(cur = 2, why = "here")
-        val c = DjTab.Cursor()
-        c.enter(b)
-        assertEquals("inside: the tab opens in it", 2, c.dg)
-        assertEquals("on its first page with rows (its own order: quests)", "quests", c.page)
-        assertEquals("q:0", c.sel())
-        assertTrue("its tooltips asked", c.asks.any { it is DjTab.Ask.Tips && it.k == 2 })
-        c.press("PAD2", b)
-        assertEquals("B: the list", 0, c.dg)
-        c.enter(b)
-        assertEquals("the same set: not again", 0, c.dg)
-        val out = book(cur = 2, why = "level")
-        val d = DjTab.Cursor(); d.enter(out)
-        assertEquals("outside: the list, on the level's dungeon", 0, d.dg)
-        assertEquals("g:2", d.sel())
+        assertEquals(listOf("Early Cave", "Testing Halls", "Late Keep"), b.dungeons.map { it.name })
+        assertEquals(DjTab.Dungeon(2, "Testing Halls", 15, 21, "Under the bench", 2, 2, 0), b.dungeon(2))
+        assertEquals(2, b.cur); assertEquals("here", b.why); assertEquals(18, b.plv)
+        assertTrue(b.dungeon(2)!!.fits(18)); assertFalse(b.dungeon(3)!!.fits(18))
+        val d = b.detail(2)!!
+        assertEquals("Clockwork Tester", d.bosses[0].name); assertEquals(16, d.bosses[0].lv)
+        assertEquals(DjTab.Item(4001, "Gearbox Ring", "Finger", 3), d.bosses[0].drops[0])
+        val q = d.quests[0]
+        assertEquals(901, q.id); assertEquals(2, q.st); assertEquals(750.0, q.spot!!.wx, 1e-9); assertEquals("By the gate", q.spot!!.words)
+        assertEquals(DjTab.Item(4101, "Made-up Cloak", "", 3), q.rewards[0])
+        assertNull("no spot sent: none", d.quests[1].spot)
+        assertFalse(DjTab.pinnable(d.quests[1].spot)); assertTrue(DjTab.pinnable(q.spot))
     }
 
-    @Test fun bossLootWalk() {
-        val b = book()
-        val c = DjTab.Cursor(); c.enter(b)
-        c.press("PAD1", b)
-        assertEquals(2, c.dg)
-        c.press("PADDUP", b); assertTrue("Up from the top: the view row", c.onSub)
-        c.press("PADDRIGHT", b); assertEquals("bosses", c.page)
-        c.press("PADDDOWN", b); assertFalse(c.onSub)
-        assertEquals("b:0", c.sel())
-        assertEquals(DjTab.SEE_DROPS to true, DjTab.aWord(b, c))
-        c.press("PAD1", b); assertEquals("A: its drops", 0, c.item)
-        assertEquals(4001, c.itemNow(b)?.id)
-        c.press("PADDDOWN", b); c.press("PADDDOWN", b); assertEquals("held at the last", 1, c.item)
-        assertEquals("back", c.bLeads())
-        c.press("PAD2", b); assertEquals(-1, c.item)
-        c.press("PADDDOWN", b); assertEquals("b:1", c.sel())
-        assertEquals("no drops: A greyed", DjTab.SEE_DROPS to false, DjTab.aWord(b, c))
-        c.press("PAD1", b); assertEquals(-1, c.item)
-        c.press("PADDUP", b); c.press("PADDUP", b); assertTrue(c.onSub)
-        assertEquals("Up from the view row: the room's tabs", DjTab.Out.UP_TOP, c.press("PADDUP", b))
-    }
-
-    @Test fun questShowsOnMap() {
-        val b = book()
-        val c = DjTab.Cursor(); c.enter(b)
-        c.press("PAD1", b)
-        c.toPage("quests", b)
-        assertEquals("q:0", c.sel())
-        assertEquals(DjTab.SHOW_ON_MAP to true, DjTab.aWord(b, c))
-        c.asks.clear()
-        c.press("PAD1", b)
-        val m = c.asks.filterIsInstance<DjTab.Ask.Map>().single()
-        assertEquals(901, m.q.id)
-        assertEquals(750.0, m.q.spot!!.wx, 1e-9)
-        c.press("PADDRIGHT", b); assertEquals("Right: its rewards", 0, c.item); assertEquals(4101, c.itemNow(b)?.id)
-        c.press("PADDLEFT", b); c.press("PADDDOWN", b)
-        assertEquals(DjTab.NO_SPOT to false, DjTab.aWord(b, c))
-        c.asks.clear(); c.press("PAD1", b); assertTrue("no spot: nothing asked", c.asks.isEmpty())
-        val st = b.pageRows(2, "quests").map { (it as DjTab.Row.QuestRow).q.st }
-        assertEquals(listOf(2, 0), st)
-    }
-
-    @Test fun listAndLeave() {
-        val b = book()
-        val c = DjTab.Cursor(); c.enter(b)
-        assertEquals("first stop is the level's dungeon", "g:2", c.sel())
-        assertEquals(DjTab.Out.UP_TOP, c.press("PADDUP", b))
-        c.press("PADDDOWN", b); assertEquals("g:1", c.sel())
-        assertEquals("home", c.bLeads())
-        assertEquals(DjTab.Out.LEAVE, c.press("PAD2", b))
+    @Test fun q85ThePictures() {
+        // feat/dungeon-journal (the user, 2026-12-10: "it needs their pictures"): the dungeon's icon, the items' icons, the boss's npc id,
+        // its portrait path (the add-on's own, under AddOns) or a game icon; older documents (q84) read as before, nothing pictured
+        val b = DjTab.Book()
+        b.onDoc(header().put("d", arr(arr("Testing Halls", 15, 21, "Under the bench", 2, 1, 136001))))
+        b.onDoc(JSONObject().put("type", "djtd").put("set", 7001).put("k", 1)
+            .put("b", arr(arr("Clockwork Tester", 16, arr(arr(4001, "Gearbox Ring", "Finger", 3, 134001)), 8001, "MadeUpJournal/Pics/7001", 0),
+                arr("Chest", 0, arr(), 0, "", 135000), arr("Old Row", 0, arr()), arr("Bad Path", 0, arr(), 0, false, 0)))
+            .put("q", arr(arr(901, "Done Already", 16, "Do the thing", 2, "Both", arr(arr(4101, "Made-up Cloak", 3, 134101)), "", JSONObject.NULL))))
+        assertEquals(136001, b.dungeon(1)!!.icon)
+        val bs = b.detail(1)!!.bosses
+        assertEquals(DjTab.Boss("Clockwork Tester", 16, listOf(DjTab.Item(4001, "Gearbox Ring", "Finger", 3, 134001)), 8001, "MadeUpJournal/Pics/7001", 0), bs[0])
+        assertEquals("a game icon instead", 135000, bs[1].pic); assertEquals("", bs[1].portrait)
+        assertEquals("a q84 row: nothing pictured", DjTab.Boss("Old Row", 0, emptyList()), bs[2])
+        assertEquals("not a path: none", "", bs[3].portrait)
+        assertEquals(134101, b.detail(1)!!.quests[0].rewards[0].icon)
+        assertEquals("a q84 dungeon row: no icon", 0, book().dungeon(1)!!.icon)
     }
 
     @Test fun aNewSetDropsOldPages() {
@@ -160,10 +109,13 @@ class DjTabTest {
 
     @Test fun noJournalDataShipped() {
         // nothing of the third-party add-on in the APK: the model has no table of dungeons, only what the add-on sends at runtime
-        for (f in listOf("DjTab.kt", "DjPane.kt")) {
+        for (f in listOf("DjTab.kt", "DungeonJournal.kt")) {
             val src = java.io.File(srcDir(), f).readText()
             for (bad in listOf("Deadmines", "Wailing Caverns", "Ragefire", "Shadowfang", "ForeverDungeonJournal")) assertFalse("$f: $bad", src.contains(bad))
         }
+        // the pictures: read from the player's install by the add-on's own paths (q85), never a name of its folder or its art in our code
+        for (f in listOf("DjPortraits.kt", "DungeonAtlasPane.kt", "TgaFile.kt")) assertFalse(f, java.io.File(srcDir(), f).readText().contains("ForeverDungeonJournal"))
+        assertFalse("the old pane is gone", java.io.File(srcDir(), "DjPane.kt").exists())
     }
 
     private fun i18nDir(): java.io.File {

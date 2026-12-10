@@ -36,6 +36,11 @@
 "Slow": "Lente",
 "Fast": "Rapide",
 "Journal": "Journal",
+"Dungeon Journal": "Journal des donjons",
+"Details": "Détails",
+"Killed": "Vaincu",
+"No map of this dungeon yet": "Pas encore de carte de ce donjon",
+"Waiting for the journal": "En attente du journal",
 "For your level": "Pour votre niveau",
 "All dungeons": "Tous les donjons",
 "See drops": "Voir le butin",
@@ -2766,6 +2771,7 @@
 "Step-by-step profession leveling, 1 to 300, in the Professions room's Guide tab; track it on Home": "Montée des métiers pas à pas, de 1 à 300, dans l'onglet Guide de la salle des Métiers ; suivez-la sur l'accueil"
 },
 "templates": {
+"Needs level %s": "Niveau %s requis",
 "Spirit Healer: faster, %s sickness": "Esprit guérisseur : plus rapide, %s de mal de résurrection",
 "Levels %s-%s": "Niveaux %s-%s",
 "%s bosses": "%s boss",
