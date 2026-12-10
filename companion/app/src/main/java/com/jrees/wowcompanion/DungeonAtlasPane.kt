@@ -3,25 +3,42 @@ package com.jrees.wowcompanion
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
+import android.text.TextPaint
+import android.text.TextUtils
+import org.json.JSONObject
 import kotlin.math.max
 import kotlin.math.min
 
 /**
- * THE MAP ROOM'S DUNGEONS MODE (feat/dungeon-atlas; the user's picks, 2026-12-07): the list of dungeons, then a page per dungeon: its
- * floor plan (our baked interiors, [DungeonPlans]; a simple layout of its floors where none is baked), its bosses with this run's kills
- * ticked (the game's own ENCOUNTER_END / BOSS_KILL, Map.lua dg1) and its quests (QuestieDB's, when present). The room opens it on the
- * dungeon the player enters; the floor follows the subzone. No live player dot (the game gives no position inside).
+ * THE DUNGEON JOURNAL (feat/dungeon-journal; the user, 2026-12-10, testing 1644: "in the maps why can we still place bosses? also it
+ * needs their pictures- same thing in the journal tab- which should be named dungeon journal, everything in there needs a facelift its
+ * missing boss pictures and icons. in side of the dingeons maps what purpose is the left bar serving? clicking on bosses and quests dont
+ * do anything and the map is smaller... we ned to find a way to ties this together better likd dungeon journal because right now it
+ * feels like a shit deadend, especially the quests"). Their picks: ONE Dungeon Journal - this view, the same instance and state in both
+ * rooms: the Map room's Dungeons button (drawn over the whole room while [on]) and the Quests room's "Dungeon Journal" tab (drawn under
+ * its tab row: [framed] false); boss PORTRAITS read from the journal add-on the player installed in the game ([DjPortraits]; our own
+ * drawn skull without it); placing boss pins by hand REMOVED (pins sit on their default spots; spots a player moved before are kept).
  *
- * Drawn over the whole room by [WorldMapRoomView] while [on]; its keys ([key]) and touches ([touch]) are its own. B steps back: the
- * page to the list, the list to the map.
+ * THE LIST: every dungeon of the atlas and of the journal ([DungeonJournal.entries]): the one the player is in, their level's, then
+ * all; each with the journal's icon (else our own mark), its levels, Forever's tag, its boss and quest counts.
+ * A DUNGEON'S PAGE: the MAP takes most of the page (feat/dungeon-atlas's drawings: the game's own floor maps, Santiago Reyes's maps for
+ * the four he painted - his watermark and credit untouched - our Forever maps, the baked plan, the pins, the simple layout); a slim column
+ * beside it lists the bosses (portrait, this run's kill) then the quests (the journal's and QuestieDB's, each once). The selected boss's
+ * pin LIGHTS and a small card under the map says who it is and what it drops; A (or a finger on the row, or on its pin) opens its CARD:
+ * portrait, name, level, its loot with item icons and quality colours (Up / Down walk it; its tooltip where the room shows them). A on a
+ * quest opens ITS card: level, state, objective, the log's objectives while it is in the log, the start spot, rewards, and the buttons
+ * Track (in the log) and Show on map (a start spot known). The keys: [DungeonAtlas.Nav]; B steps back one level everywhere.
  *
  * 1616 (the user: "Can't we just use the in game map files???", then "Yes, build it"): a dungeon the game has map art for draws the
- * game's own floor pictures once [DungeonMapStep] has made them ([DungeonMaps]): the floor tabs are the game's floors (LB / RB), the
- * bosses' pins and the player placed with each floor's world box. Until they are made (or for a floor that did not read) the page
- * draws as before and says plainly that the game's map comes while WoW is closed; the dungeons the game has no art for are unchanged.
+ * game's own floor pictures once [DungeonMapStep] has made them ([DungeonMaps]): the floor tabs are the game's floors, the bosses'
+ * pins with each floor's world box. Until they are made the page draws as before and says plainly that the game's map comes while WoW
+ * is closed.
  */
 class DungeonAtlasPane(
     private val plans: DungeonPlans,
@@ -35,12 +52,36 @@ class DungeonAtlasPane(
     var atlas: DungeonAtlas.Atlas = DungeonAtlas.EMPTY
     var run: DungeonAtlas.Run = DungeonAtlas.Run.NONE; private set
     var quests: DungeonAtlas.Quests = DungeonAtlas.Quests.NONE
+    /** the journal add-on's half (Quests.lua's djt / djtd documents: the Quests room routes them here, whichever room shows) */
+    var journal = DjTab.Book()
     val nav = DungeonAtlas.Nav()
+    /** the Map room's Dungeons mode is up (the Quests room's tab draws the view without it) */
     var on = false; private set
     /** the mode opened by itself (the player entered a dungeon): leaving it closes it again */
     var auto = false; private set
     var floor: String? = null; private set
     var storey = 0; private set
+
+    /**
+     * THE ROOM SHOWING THE VIEW NOW (each room hands its own before it draws): what the view cannot do itself - a quest's log entry and
+     * Track, a start spot shown on the world map, the journal's item tooltips asked for and drawn, a line said
+     */
+    interface Host {
+        fun logQuest(id: Int): JSONObject? = null
+        fun tracked(id: Int): Boolean = logQuest(id)?.let { it.has("watch") && !it.isNull("watch") } ?: false
+        fun track(id: Int, on: Boolean) {}
+        fun showOnMap(spot: DjTab.Spot) {}
+        /** dungeon [k]'s item tooltips wanted (the journal's numbering) */
+        fun tips(k: Int) {}
+        /** the game tooltip of [item] beside [box] inside [bounds]; null item = none under the cursor */
+        fun itemTip(c: Canvas, item: DjTab.Item?, box: RectF?, bounds: RectF) {}
+        /** the player's level (the journal's when the room knows none) */
+        fun plv(): Int = 0
+    }
+    var host: Host = object : Host {}
+    /** drawn under a room's own tab row (the Quests room): a crumb row instead of the header; [quiet] = the cursor is on that tab row */
+    var framed = true
+    var quiet = false
 
     // ---------------------------------------------------------------- 1616: the game's own dungeon maps
     /** the recipe (assets/harvest/dungeonmap.json) and what [DungeonMapStep] made on this device (null: nothing yet) */
@@ -89,28 +130,93 @@ class DungeonAtlasPane(
     /** the baked plans are read only where the game's picture is not drawn */
     private fun wantPlans(d: DungeonAtlas.Dungeon) { if (!artOn(d)) plans.want(d.map) }
 
-    fun listed(): List<DungeonAtlas.Dungeon> = atlas.listed()
-    /** the page's dungeon (the list's row; one not listed, an unconfirmed Forever dungeon the player is in, is shown too) */
+    // ---------------------------------------------------------------- the one list (the atlas joined with the journal)
+    private var entriesKey: Any? = null
+    private var entriesNow: List<DungeonJournal.Entry> = emptyList()
+    /** every dungeon of both halves, joined ([DungeonJournal.entries]) */
+    fun entries(): List<DungeonJournal.Entry> {
+        val k = Triple(atlas, journal.rev, journal)
+        if (k != entriesKey) { entriesNow = DungeonJournal.entries(atlas, journal); entriesKey = k }
+        return entriesNow
+    }
+    /** the entry the player is in: the atlas's dungeon of this run, else the journal's "here" */
+    fun hereEntry(): DungeonJournal.Entry? {
+        val es = entries()
+        DungeonAtlas.here(atlas, run)?.let { d -> return entryOf(d) }
+        if (journal.why == "here" && journal.cur > 0) return es.firstOrNull { it.dj?.k == journal.cur }
+        return null
+    }
+    private fun plv(): Int = host.plv().takeIf { it > 0 } ?: journal.plv
+    /** the list's rows: headings and dungeons */
+    fun listRows(): List<DungeonJournal.Row> = DungeonJournal.rows(entries(), hereEntry()?.key, plv())
+    /** the list's dungeons in their order ([DungeonAtlas.Nav.sel] counts them) */
+    fun listed(): List<DungeonJournal.Entry> = listRows().filterIsInstance<DungeonJournal.Row.Dg>().map { it.e }
+    /** the entry of atlas dungeon [d]: the one joined by its very name first, else any joined to it, else its own (an unlisted one) */
+    fun entryOf(d: DungeonAtlas.Dungeon): DungeonJournal.Entry {
+        val es = entries().filter { it.atlas?.id == d.id }
+        return es.firstOrNull { it.dj == null || DungeonAtlas.norm(it.dj.name) == DungeonAtlas.norm(d.name) } ?: es.firstOrNull()
+            ?: DungeonJournal.Entry(d, DungeonJournal.djOf(d, journal))
+    }
+
+    /** the page's dungeon: its atlas id (null: a journal-only dungeon) and its entry's key */
     var shownId: String? = null; private set
-    fun shown(): DungeonAtlas.Dungeon? = shownId?.let { atlas.byId(it) }
+    var shownKey: String? = null; private set
+    /** the page's atlas dungeon (its map), null for a journal-only one */
+    fun shown(): DungeonAtlas.Dungeon? = shownEntry()?.atlas ?: shownId?.let { atlas.byId(it) }
+    fun shownEntry(): DungeonJournal.Entry? {
+        val es = entries()
+        es.firstOrNull { it.key == shownKey }?.let { return it }
+        val id = shownId ?: return null
+        val d = atlas.byId(id) ?: return null
+        return entryOf(d).also { shownKey = it.key }
+    }
 
     fun open(auto: Boolean = false) {
         on = true; this.auto = auto
         if (nav.view == DungeonAtlas.View.PAGE) shown()?.let { wantPlans(it) }
     }
-    fun close() { on = false; auto = false; plans.release(); mapArt.release(); edit.close() }
+    fun close() { on = false; auto = false; release() }
+    /** the pictures let go (the mode closed, the Quests room's tab left) */
+    fun release() { plans.release(); mapArt.release() }
 
     /** onto [d]'s page (the room opening on the player's dungeon, or A on the list) */
-    fun openOn(d: DungeonAtlas.Dungeon, auto: Boolean) {
-        val i = listed().indexOfFirst { it.id == d.id }
+    fun openOn(d: DungeonAtlas.Dungeon, auto: Boolean) = openEntry(entryOf(d), auto)
+
+    fun openEntry(e: DungeonJournal.Entry, auto: Boolean = false, openMode: Boolean = true) {
+        val i = listed().indexOfFirst { it.key == e.key }
         nav.openOn(max(0, i))
-        if (shownId != d.id) { storey = 0; floor = null; gfloor = 0; mapArt.release(); edit.close() }
-        shownId = d.id
-        val inside = DungeonAtlas.here(atlas, run)?.id == d.id
-        floor = if (inside) DungeonAtlas.floorFor(d, run.sub, floor) else (floor ?: d.floors[0].id)
-        if (inside) gameFloorFromRun(d, run.sub)
-        open(auto)
-        wantPlans(d)
+        if (shownKey != e.key) { storey = 0; floor = null; gfloor = 0; mapArt.release(); pageScroll = 0f }
+        shownKey = e.key; shownId = e.atlas?.id
+        e.atlas?.let { d ->
+            val inside = DungeonAtlas.here(atlas, run)?.id == d.id
+            floor = if (inside) DungeonAtlas.floorFor(d, run.sub, floor) else (floor ?: d.floors[0].id)
+            if (inside) gameFloorFromRun(d, run.sub)
+        }
+        if (openMode) open(auto)
+        e.atlas?.let { wantPlans(it) }
+        e.dj?.let { host.tips(it.k) }
+    }
+
+    /** the Quests room's tab entered: on the dungeon the player is in, once per dungeon they enter (backed out, the list stays) */
+    private var enteredHere: String? = null
+    fun enterHere() {
+        val h = hereEntry()
+        if (h != null && h.key != enteredHere) { enteredHere = h.key; openEntry(h, openMode = false); return }
+        if (h == null) enteredHere = null
+        if (nav.view == DungeonAtlas.View.PAGE) { if (shownEntry() == null) nav.view = DungeonAtlas.View.LIST else shown()?.let { wantPlans(it) } }
+        settle()
+    }
+    /** the cursor kept on what is there (the list or the page changed under it) */
+    fun settle() {
+        val n = listed().size
+        if (nav.sel >= n) nav.sel = max(0, n - 1)
+        if (nav.view == DungeonAtlas.View.PAGE) {
+            val e = shownEntry()
+            if (e == null) { nav.view = DungeonAtlas.View.LIST; nav.closeCard(); return }
+            val rows = bossesOf(e).size + questsOf(e).size
+            if (nav.row >= rows) nav.row = max(0, rows - 1)
+            if (rows == 0) nav.closeCard()
+        }
     }
 
     /**
@@ -145,35 +251,88 @@ class DungeonAtlasPane(
     /** this run's kills, when the run is in [d] (another dungeon's page ticks nothing) */
     fun killsOf(d: DungeonAtlas.Dungeon): List<DungeonAtlas.Kill> = if (run.id == d.map) run.kills else emptyList()
 
-    private fun pageRows(d: DungeonAtlas.Dungeon?): Int = if (d == null) 0 else d.bosses.size + quests.of(d).size
+    // ---------------------------------------------------------------- the page's rows
+    private var rowsKey: Any? = null
+    private var bossesNow: List<DungeonJournal.Boss> = emptyList()
+    private var questsNow: List<DungeonJournal.Quest> = emptyList()
+    private fun rowsOf(e: DungeonJournal.Entry) {
+        val k = listOf(e.key, e.atlas, journal.rev, quests)
+        if (k == rowsKey) return
+        bossesNow = DungeonJournal.bosses(e, journal); questsNow = DungeonJournal.quests(e, journal, quests); rowsKey = k
+    }
+    fun bossesOf(e: DungeonJournal.Entry): List<DungeonJournal.Boss> { rowsOf(e); return bossesNow }
+    fun questsOf(e: DungeonJournal.Entry): List<DungeonJournal.Quest> { rowsOf(e); return questsNow }
+    /** the boss on the page's row [r] (null: a quest row) */
+    private fun bossAt(e: DungeonJournal.Entry, r: Int): DungeonJournal.Boss? = bossesOf(e).getOrNull(r)
+    private fun questAt(e: DungeonJournal.Entry, r: Int): DungeonJournal.Quest? = questsOf(e).getOrNull(r - bossesOf(e).size)
+    /** [b] was killed on this run (its atlas dungeon's; by name) */
+    private fun killed(e: DungeonJournal.Entry, b: DungeonJournal.Boss): Boolean {
+        val d = e.atlas ?: return false
+        return DungeonAtlas.killed(DungeonAtlas.Boss(b.name, ""), killsOf(d))
+    }
+    /** the atlas boss whose pin lights: the selected row's boss (-1: none) */
+    private fun litAt(e: DungeonJournal.Entry): Int =
+        if (nav.view == DungeonAtlas.View.PAGE && nav.row < bossesOf(e).size) bossAt(e, nav.row)?.at ?: -1 else -1
 
-    /** one press while [on]; true = B on the list (back to the map) */
+    /** a quest card's buttons: Track while the quest is in the log, Show on map when its start spot is known */
+    fun questButtons(q: DungeonJournal.Quest?): List<String> = buildList {
+        if (q == null) return@buildList
+        if (q.id > 0 && host.logQuest(q.id) != null) add(BTN_TRACK)
+        if (DjTab.pinnable(q.dj?.spot)) add(BTN_MAP)
+    }
+
+    // ---------------------------------------------------------------- the keys
+    /** one press while [on] (the Map room); true = B on the list (back to the map) */
     fun key(k: String): Boolean {
-        val l = listed()
-        // the user's pick "I place them by hand": the edit mode on his maps takes every press while it is on (B leaves it, not the page)
-        val s0 = shown()
-        if (edit.on) {
-            val st = pins
-            if (s0 == null || st == null || edit.id != s0.id || nav.view != DungeonAtlas.View.PAGE) edit.close()
-            else { edit.key(k, s0.bosses.map { it.name }, st); nav.row = edit.sel; return false }
-        }
-        if (k == "PAD4" && nav.view == DungeonAtlas.View.PAGE && s0 != null && canPlace(s0)) {
-            edit.open(s0.id, s0.bosses.map { it.name }, pins!!); nav.row = edit.sel; return false
-        }
-        when (val d = nav.press(k, l.size, pageRows(shown()))) {
-            DungeonAtlas.Do.Leave -> { close(); return true }
-            is DungeonAtlas.Do.Open -> l.getOrNull(d.index)?.let { openOn(it, auto = false) }
-            DungeonAtlas.Do.Back -> { plans.release(); mapArt.release(); auto = false; edit.close() }
-            is DungeonAtlas.Do.Floor -> shown()?.let { s ->
-                val gf = gameFloors(s)
-                // 1616: on the game's map LB / RB step its floors (the wing follows)
-                if (artOn(s)) { if (gf.size > 1) { gfloor = ((gfloor + d.d) % gf.size + gf.size) % gf.size; wingFromGame(s) } }
-                else if (s.floors.size > 1) floor = DungeonAtlas.stepFloor(s, floor, d.d)
-            }
-            DungeonAtlas.Do.Storey -> { val n = storeys().size; if (n > 1) storey = (storey + 1) % n }
-            DungeonAtlas.Do.None -> {}
-        }
+        val d = press(k)
+        if (d == DungeonAtlas.Do.Leave) { close(); return true }
         return false
+    }
+
+    /** one press (either room): what it asked of the room ([DungeonAtlas.Do.Leave] B on the list, [DungeonAtlas.Do.Top] Up past the top) */
+    fun press(k: String): DungeonAtlas.Do {
+        val l = listed()
+        val e = if (nav.view == DungeonAtlas.View.PAGE) shownEntry() else null
+        val nb = e?.let { bossesOf(it).size } ?: 0
+        val rows = nb + (e?.let { questsOf(it).size } ?: 0)
+        val items = if (e != null && nav.card == DungeonAtlas.Card.BOSS) bossAt(e, nav.row)?.drops?.size ?: 0 else 0
+        val btns = if (e != null && nav.card == DungeonAtlas.Card.QUEST) questButtons(questAt(e, nav.row)).size else 0
+        val d = nav.press(k, l.size, rows, nb, items, btns)
+        when (d) {
+            is DungeonAtlas.Do.Open -> l.getOrNull(d.index)?.let { openEntry(it, auto = false, openMode = on) }
+            DungeonAtlas.Do.Back -> { release(); auto = false; pageScroll = 0f }
+            is DungeonAtlas.Do.Floor -> stepFloor(d.d)
+            DungeonAtlas.Do.Storey -> { val n = storeys().size; if (n > 1) storey = (storey + 1) % n }
+            is DungeonAtlas.Do.Act -> e?.let { act(it, d.btn) }
+            is DungeonAtlas.Do.Pick -> e?.let { picked(it) }
+            else -> {}
+        }
+        return d
+    }
+
+    /** a row picked: a boss on another floor brings its floor (its lit pin is seen) */
+    private fun picked(e: DungeonJournal.Entry) {
+        val d = e.atlas ?: return
+        val at = litAt(e).takeIf { it >= 0 } ?: return
+        if (artOn(d)) bossFloorsOf(d, at)?.takeIf { it.isNotEmpty() && gfloor !in it }?.let { gfloor = it.first(); wingFromGame(d) }
+        else d.bosses.getOrNull(at)?.floor?.takeIf { d.floors.size > 1 && it != floor }?.let { floor = it }
+    }
+
+    private fun stepFloor(step: Int) {
+        val s = shown() ?: return
+        val gf = gameFloors(s)
+        // 1616: on the game's map the floor steps are its floors (the wing follows)
+        if (artOn(s)) { if (gf.size > 1) { gfloor = ((gfloor + step) % gf.size + gf.size) % gf.size; wingFromGame(s) } }
+        else if (s.floors.size > 1) floor = DungeonAtlas.stepFloor(s, floor, step)
+    }
+
+    /** a quest card's button [i] pressed */
+    private fun act(e: DungeonJournal.Entry, i: Int) {
+        val q = questAt(e, nav.row) ?: return
+        when (questButtons(q).getOrNull(i)) {
+            BTN_TRACK -> host.track(q.id, !host.tracked(q.id))
+            BTN_MAP -> q.dj?.spot?.let { host.showOnMap(it) }
+        }
     }
 
     /** the plan's storeys: its sheets grouped by height (each placed building's storey j together) */
@@ -182,38 +341,81 @@ class DungeonAtlasPane(
     // ---------------------------------------------------------------- drawing
     private val pFill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f }
-    private val pBmp = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val pBmp = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val pGrey = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
+        colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) }); alpha = 170
+    }
     private val mx = Matrix()
     private val src = FloatArray(6)
     private val dst = FloatArray(6)
     private val listHits = ArrayList<Pair<RectF, Int>>()
     private val tabHits = ArrayList<Pair<RectF, String>>()
     private val gtabHits = ArrayList<Pair<RectF, Int>>()
+    private val rowHits = ArrayList<Pair<RectF, Int>>()
+    private val itemHits = ArrayList<Pair<RectF, Int>>()
+    private val btnHits = ArrayList<Pair<RectF, Int>>()
+    /** the boss pins drawn this frame: (x, y) -> the atlas boss's place */
+    private val pinHits = ArrayList<Triple<Float, Float, Int>>()
     private val backHit = RectF()
     private val storeyHit = RectF()
-    private var listTop = 0                   // the list's first drawn row
-    private var pageTop = 0                   // the page's first drawn row
+    private val mapHit = RectF()
+    private val cardHit = RectF()
+    private var listScroll = 0f
+    private var pageScroll = 0f
+
+    private fun ours(c: Canvas, s: String, x: Float, y: Float, p: Paint, w: Float = 4000f) = c.drawText(fit(p, Tr.t(s), w), x, y, p)
+    private fun theirs(c: Canvas, s: String, x: Float, y: Float, p: Paint, w: Float) = c.drawText(fit(p, s, w), x, y, p)
+    private fun mid(p: Paint, cy: Float) = cy - (p.ascent() + p.descent()) / 2f
 
     fun draw(c: Canvas, w: Float, h: Float, top: Float, bottom: Float) {
-        pFill.color = Theme.ink; c.drawRect(0f, 0f, w, h, pFill)
-        listHits.clear(); tabHits.clear(); gtabHits.clear(); backHit.setEmpty(); storeyHit.setEmpty()
-        bossHits.clear(); placeHit.setEmpty(); sreyesRect.setEmpty()
-        val d = shown()
-        if (nav.view == DungeonAtlas.View.PAGE && d != null) drawPage(c, d, w, h, top, bottom) else drawList(c, w, h, top, bottom)
+        pFill.color = Theme.ink; c.drawRect(0f, if (framed) 0f else top, w, h, pFill)
+        listHits.clear(); tabHits.clear(); gtabHits.clear(); backHit.setEmpty(); storeyHit.setEmpty(); rowHits.clear(); itemHits.clear()
+        btnHits.clear(); pinHits.clear(); mapHit.setEmpty(); cardHit.setEmpty()
+        settle()
+        val e = if (nav.view == DungeonAtlas.View.PAGE) shownEntry() else null
+        if (e != null) drawPage(c, e, w, h, top, bottom) else { nav.view = DungeonAtlas.View.LIST; drawList(c, w, h, top, bottom) }
     }
 
+    /** the top: the room's header (the Map room) or a crumb row under the Quests room's tabs; returns where the content starts */
+    private fun drawTop(c: Canvas, w: Float, top: Float, title: String, note: String?, page: Boolean): Float {
+        if (framed) {
+            UiKit.header(c, w, title, note, top)
+            backHit.set(0f, 0f, w * 0.4f, top)
+            return top
+        }
+        val tp = UiKit.bodyPaint(24f, Color.WHITE)
+        var x = 16f
+        val crumb = Tr.t(DjTab.TAB)
+        val r = RectF(x, top + 6f, x + tp.measureText(crumb) + 48f, top + CRUMB_H - 6f)
+        UiKit.tab(c, r, crumb, active = !page, textSize = 24f)
+        if (page) backHit.set(r)
+        x = r.right + 18f
+        if (page) {
+            val t = fit(UiKit.titlePaint(28f), title, w * 0.5f)
+            val r2 = RectF(x, top + 6f, min(w - 16f, x + UiKit.titlePaint(28f).measureText(t) + 48f), top + CRUMB_H - 6f)
+            UiKit.tab(c, r2, t, active = true, textSize = 24f)
+            x = r2.right + 18f
+        }
+        note?.let { theirs(c, it, x, mid(UiKit.bodyPaint(21f), top + CRUMB_H / 2f), UiKit.bodyPaint(21f, Theme.textDim), w - x - 16f) }
+        pFill.color = Theme.bronzeDim; c.drawRect(0f, top + CRUMB_H - 1f, w, top + CRUMB_H, pFill)
+        return top + CRUMB_H
+    }
+
+    /** the prompts at the foot: the room's legend; under the Quests room's tabs B's way back is said there too */
+    private fun drawFoot(c: Canvas, w: Float, h: Float, bottom: Float, lg: List<Pair<List<String>, String>>, back: Boolean) {
+        val all = if (!framed && back) lg + (listOf(glyph("b")) to "Back") else lg
+        if (all.isNotEmpty()) legend(c, all, w / 2f, h - bottom / 2f)
+        if (framed) headBack(c, w)
+    }
+
+    // ---------------------------------------------------------------- the list
     private fun drawList(c: Canvas, w: Float, h: Float, top: Float, bottom: Float) {
-        UiKit.header(c, w, DUNGEONS, null, top)
-        backHit.set(0f, 0f, w * 0.4f, top)
+        val y0 = drawTop(c, w, top, Tr.t(DjTab.TAB), null, page = false) + 8f
+        val y1 = h - bottom - 4f
+        UiKit.pane(c, RectF(0f, y0 - 8f, w, y1 + 4f))
+        val rows = listRows()
         val l = listed()
-        val here = DungeonAtlas.here(atlas, run)
-        val rowH = 62f
-        val y0 = top + 12f
-        val n = max(1, ((h - bottom - y0) / rowH).toInt())
-        if (nav.sel < listTop) listTop = nav.sel
-        if (nav.sel >= listTop + n) listTop = nav.sel - n + 1
-        listTop = listTop.coerceIn(0, max(0, l.size - n))
-        val tp = UiKit.bodyPaint(30f, Theme.text); val dp = UiKit.bodyPaint(24f, Theme.dim); val gp = UiKit.bodyPaint(24f, Theme.gold)
+        val tp = UiKit.bodyPaint(30f, Theme.text); val dp = UiKit.bodyPaint(24f, Theme.dim)
         // the 1613 runtime split: the dungeons' names come from the player's own game files; until that read has run the list says
         // plainly what it waits for ([waitFor]; nothing opens by itself meanwhile: DungeonAtlas.here finds nothing)
         if (l.isEmpty()) {
@@ -222,137 +424,234 @@ class DungeonAtlasPane(
                     ArtHarvest.state is ArtHarvest.State.Running, ArtHarvest.lastFailure?.first))
                 c.drawText(fit(tp, Tr.t(title), w - 64f), 32f, y0 + 40f, tp)
                 c.drawText(fit(dp, Tr.t(why), w - 64f), 32f, y0 + 84f, dp)
-            } else c.drawText(Tr.t(NO_TABLE), 32f, y0 + 40f, dp)
+            } else ours(c, NO_TABLE, 32f, y0 + 40f, dp)
+            drawFoot(c, w, h, bottom, emptyList(), back = true)
+            return
         }
-        for (i in listTop until min(l.size, listTop + n)) {
-            val d = l[i]
-            val r = RectF(24f, y0 + (i - listTop) * rowH, w - 24f, y0 + (i - listTop + 1) * rowH - 6f)
-            // the user, 2026-12-08: "the highlight cursor bar is like waaaaaaay too big" - checkedGlow is the item SLOT's glow (it
-            // grows by a fifth of the width on every side: ~240 px on a list row); a list row takes the room lists' own highlight bar
-            pFill.color = Theme.raised
-            c.drawRoundRect(r, 8f, 8f, pFill)
-            if (i == nav.sel) UiKit.focus(c, r)
-            val ty = r.centerY() - (tp.ascent() + tp.descent()) / 2f
-            c.drawText(d.name, r.left + 20f, ty, tp)
-            var x = r.left + 32f + tp.measureText(d.name)
-            if (d.forever) { c.drawText(Tr.t(FOREVER), x, ty, gp); x += gp.measureText(Tr.t(FOREVER)) + 16f }
-            if (here?.id == d.id) c.drawText(Tr.t(YOU_ARE_HERE), x, ty, UiKit.bodyPaint(24f, Theme.ok))
-            val lv = d.levels().ifEmpty { "-" }
-            val lw = dp.measureText(lv)
-            c.drawText(Tr.t(lv), r.right - 20f - lw, ty, dp)
-            listHits += r to i
+        nav.sel = nav.sel.coerceIn(0, l.size - 1)
+        val selKey = l[nav.sel].key
+        // the selected row kept in view (rows are laid out first, then scrolled)
+        var y = 0f
+        var selTop = 0f; var selBot = 0f
+        for (r in rows) {
+            val rh = if (r is DungeonJournal.Row.Head) LIST_HEAD_H else LIST_ROW_H
+            if (r.key == selKey) { selTop = y; selBot = y + rh }
+            y += rh
         }
-        val pr = ArrayList<Pair<List<String>, String>>()
-        if (l.isNotEmpty()) pr += listOf(glyph("a")) to "Open"
-        if (pr.isNotEmpty()) legend(c, pr, w / 2f, h - bottom / 2f)
-        headBack(c, w)
+        val view = y1 - y0
+        if (selTop < listScroll) listScroll = selTop
+        if (selBot > listScroll + view) listScroll = selBot - view
+        listScroll = listScroll.coerceIn(0f, max(0f, y - view))
+        c.save(); c.clipRect(0f, y0, w, y1)
+        y = y0 - listScroll
+        var stop = 0
+        for (r in rows) {
+            when (r) {
+                is DungeonJournal.Row.Head -> {
+                    if (y + LIST_HEAD_H > y0 && y < y1) {
+                        ours(c, r.words, 30f, y + 32f, UiKit.titlePaint(26f), w * 0.6f)
+                        val np = UiKit.numberPaint(22f, Theme.dim)
+                        c.drawText(r.count.toString(), w - 30f - np.measureText(r.count.toString()), y + 32f, np)
+                        UiKit.paneRule(c, 24f, y + LIST_HEAD_H - 14f, w - 24f)
+                    }
+                    y += LIST_HEAD_H
+                }
+                is DungeonJournal.Row.Dg -> {
+                    val i = stop++
+                    val box = RectF(20f, y + 4f, w - 20f, y + LIST_ROW_H - 4f)
+                    if (box.bottom > y0 && box.top < y1) {
+                        drawDungeonRow(c, box, r.e, r.here, i == nav.sel)
+                        listHits += RectF(box.left, max(box.top, y0), box.right, min(box.bottom, y1)) to i
+                    }
+                    y += LIST_ROW_H
+                }
+            }
+        }
+        c.restore()
+        if (listScroll + view < y - y0 - 1f) UiKit.moveArrowsUpDown(c, RectF(0f, y0, w, y1 - 8f), up = false, down = true, size = 18f, width = 26f, around = true)
+        drawFoot(c, w, h, bottom, listOf(listOf(glyph("a")) to "Open"), back = true)
     }
 
-    private fun drawPage(c: Canvas, d: DungeonAtlas.Dungeon, w: Float, h: Float, top: Float, bottom: Float) {
-        val note = listOfNotNull(d.levels().takeIf { it.isNotEmpty() }?.let { Tr.t(LEVELS) + " " + it },
-            if (d.forever) Tr.t(FOREVER) else null).joinToString("  ")
-        UiKit.header(c, w, d.name, note.ifEmpty { null }, top)
-        backHit.set(0f, 0f, w * 0.4f, top)
-        val lw = min(600f, w * 0.42f)
-        var y = top + 14f
-        // 1616: the game's floors as tabs where its map is drawn
-        val gf = if (artOn(d)) gameFloors(d) else emptyList()
+    private fun drawDungeonRow(c: Canvas, box: RectF, e: DungeonJournal.Entry, here: Boolean, sel: Boolean) {
+        pFill.color = Theme.raised; c.drawRoundRect(box, 8f, 8f, pFill)
+        if (sel && !quiet) UiKit.focus(c, box) else if (sel) UiKit.selectedRow(c, box)
+        val s = box.height() - 16f
+        val ir = RectF(box.left + 12f, box.top + 8f, box.left + 12f + s, box.top + 8f + s)
+        dungeonIcon(c, ir, e)
+        val tx = ir.right + 18f
+        val tp = UiKit.bodyPaint(28f, Theme.text)
+        val right = box.right - 16f
+        var tagW = 0f
+        if (here) {
+            val hp = UiKit.bodyPaint(22f, Theme.ok)
+            val t = Tr.t(DungeonJournal.HERE)
+            tagW = hp.measureText(t) + 20f
+            c.drawText(t, right - hp.measureText(t), box.top + 38f, hp)
+        }
+        theirs(c, e.name, tx, box.top + 38f, tp, right - tagW - tx)
+        val sub = buildList {
+            if (e.levels().isNotEmpty()) add(Tr.t(LEVELS) + " " + e.levels())
+            if (e.forever) add(Tr.t(FOREVER))
+            val nb = e.dj?.bosses ?: e.atlas?.bosses?.size ?: 0
+            if (nb > 0) add(Tr.t(DjTab.fill(DjTab.BOSSES_N, nb)))
+            val nq = e.dj?.quests ?: 0
+            if (nq > 0) add(Tr.t(DjTab.fill(DjTab.QUESTS_N, nq)))
+        }.joinToString("  ·  ")
+        c.drawText(fit(UiKit.bodyPaint(21f, Theme.textDim), sub, right - tx), tx, box.top + 70f, UiKit.bodyPaint(21f, Theme.textDim))
+        e.dj?.place?.takeIf { it.isNotEmpty() && box.width() > 900f }?.let { pl ->
+            val pp = UiKit.bodyPaint(20f, Theme.dim)
+            val pw = min(pp.measureText(pl), box.width() * 0.32f)
+            c.drawText(fit(pp, pl, pw), right - pw, box.top + 70f, pp)
+        }
+    }
+
+    /** the journal's icon of the dungeon (the game's icon art), else our own mark: a gate under a crown of the level colour */
+    private fun dungeonIcon(c: Canvas, r: RectF, e: DungeonJournal.Entry) {
+        val b = Icons.get(e.icon)
+        if (b != null) {
+            UiKit.slot(c, b, r.left, r.top, r.width(), Theme.bronze)
+            return
+        }
+        pFill.color = Color.argb(255, 26, 20, 14); c.drawRoundRect(r, 8f, 8f, pFill)
+        val cx = r.centerX(); val bot = r.bottom - r.height() * 0.18f
+        val gw = r.width() * 0.46f; val gh = r.height() * 0.52f
+        val arch = Path().apply {
+            moveTo(cx - gw / 2f, bot); lineTo(cx - gw / 2f, bot - gh * 0.55f)
+            quadTo(cx - gw / 2f, bot - gh, cx, bot - gh); quadTo(cx + gw / 2f, bot - gh, cx + gw / 2f, bot - gh * 0.55f)
+            lineTo(cx + gw / 2f, bot); close()
+        }
+        pFill.color = if (e.forever) Color.rgb(64, 38, 92) else Color.rgb(70, 46, 26); c.drawPath(arch, pFill)
+        pLine.color = Theme.gold; pLine.strokeWidth = 2.5f; c.drawPath(arch, pLine)
+        pLine.strokeWidth = 2f
+        for (k in 1..2) { val x = cx - gw / 2f + gw * k / 3f; c.drawLine(x, bot - gh * 0.62f, x, bot, pLine) }
+        pLine.strokeWidth = 3f
+        pLine.color = Theme.bronzeDim; c.drawRoundRect(r, 8f, 8f, pLine)
+    }
+
+    // ---------------------------------------------------------------- a dungeon's page
+    private fun drawPage(c: Canvas, e: DungeonJournal.Entry, w: Float, h: Float, top: Float, bottom: Float) {
+        val d = e.atlas
+        val note = listOfNotNull(e.levels().takeIf { it.isNotEmpty() }?.let { Tr.t(LEVELS) + " " + it },
+            if (e.forever) Tr.t(FOREVER) else null).joinToString("  ")
+        val y0 = drawTop(c, w, top, e.name, note.ifEmpty { null }, page = true)
+        val y1 = h - bottom
+        val lw = min(COLUMN_W, w * 0.3f)
+        UiKit.pane(c, RectF(0f, y0, lw, y1))
+        UiKit.paneDivider(c, lw, y0, y1)
+        drawColumn(c, e, 0f, y0 + 6f, lw - 6f, y1 - 4f)
+        // the map's side: floor tabs over it (several floors), the map, a card
+        val area = RectF(lw + 12f, y0 + 10f, w - 12f, y1 - 6f)
+        pFill.color = Theme.field; c.drawRoundRect(area, 10f, 10f, pFill)
+        var mapTop = area.top
+        val gf = if (d != null && artOn(d)) gameFloors(d) else emptyList()
+        if (d != null) mapTop = drawFloorTabs(c, d, gf, area) ?: mapTop
+        val card = nav.card
+        val bigCard = card != DungeonAtlas.Card.NONE
+        val sel = nav.row
+        val selBoss = bossAt(e, sel)
+        val selQuest = if (selBoss == null) questAt(e, sel) else null
+        var mapR = RectF(area.left + 6f, mapTop + 6f, area.right - 6f, area.bottom - 6f)
+        var cardR: RectF? = null
+        if (bigCard) {
+            // the open card: beside the map (the map keeps the rest, its lit pin in view)
+            val cw = min(CARD_W, mapR.width() * 0.5f)
+            cardR = RectF(mapR.right - cw, mapR.top, mapR.right, mapR.bottom)
+            mapR = RectF(mapR.left, mapR.top, cardR.left - 12f, mapR.bottom)
+        } else if ((selBoss != null || selQuest != null) && !quiet) {
+            // the small card: in the room the picture leaves under it, else over the map's foot
+            val asp = d?.let { pictureAspect(it, gf) }
+            val picH = if (asp != null) min(mapR.height(), mapR.width() / asp) else mapR.height()
+            val ch = PEEK_H
+            cardR = if (mapR.height() - picH >= ch + 10f) {
+                mapR = RectF(mapR.left, mapR.top, mapR.right, mapR.bottom - ch - 10f)
+                RectF(mapR.left, mapR.bottom + 10f, mapR.right, mapR.bottom + 10f + ch)
+            } else RectF(mapR.left + 10f, mapR.bottom - ch - 10f, mapR.right - 10f, mapR.bottom - 10f)
+        }
+        mapHit.set(mapR)
+        val lit = litAt(e)
+        if (d != null) {
+            c.save(); c.clipRect(mapR.left - 4f, mapR.top - 4f, mapR.right + 4f, mapR.bottom + 4f)
+            litNow = lit
+            drawMap(c, d, mapR, gf)
+            c.restore()
+        } else drawNoMap(c, e, mapR)
+        cardR?.let { r ->
+            cardHit.set(r)
+            when {
+                bigCard && card == DungeonAtlas.Card.BOSS && selBoss != null -> bossCard(c, e, selBoss, r, RectF(0f, y0, w, y1))
+                bigCard && card == DungeonAtlas.Card.QUEST && selQuest != null -> questCard(c, selQuest, r)
+                selBoss != null -> bossPeek(c, e, selBoss, r)
+                selQuest != null -> questPeek(c, selQuest, r)
+            }
+        }
+        if (!(bigCard && card == DungeonAtlas.Card.BOSS)) host.itemTip(c, null, null, RectF())
+        // the prompts
+        val lg = ArrayList<Pair<List<String>, String>>()
+        when (card) {
+            DungeonAtlas.Card.BOSS -> {
+                if ((selBoss?.drops?.size ?: 0) > 0) lg += listOf(glyph("up"), glyph("down")) to LOOT
+                lg += listOf(glyph("b")) to (if (nav.item >= 0) "Back" else "Close")
+            }
+            DungeonAtlas.Card.QUEST -> {
+                if (questButtons(selQuest).isNotEmpty()) lg += listOf(glyph("a")) to "Select"
+                lg += listOf(glyph("b")) to "Close"
+            }
+            DungeonAtlas.Card.NONE -> {
+                if (selBoss != null || selQuest != null) lg += listOf(glyph("a")) to DjTab.DETAILS
+                val floors = if (gf.isNotEmpty()) gf.size else d?.floors?.size ?: 0
+                if (floors > 1) lg += (if (framed) listOf(glyph("lb"), glyph("rb")) else listOf(glyph("left"), glyph("right"))) to FLOOR
+                if (d != null && gf.isEmpty() && storeys().size > 1 && plans.map == d.map) lg += listOf(glyph("x")) to LEVEL
+            }
+        }
+        drawFoot(c, w, h, bottom, lg, back = card == DungeonAtlas.Card.NONE)
+    }
+
+    /** the game's floors / the wings as tabs along the map's top (several only); returns the map's new top, null = none drawn */
+    private fun drawFloorTabs(c: Canvas, d: DungeonAtlas.Dungeon, gf: List<DungeonMaps.Floor>, area: RectF): Float? {
+        val n = if (gf.isNotEmpty()) gf.size else d.floors.size
+        if (n <= 1) return null
         if (gf.isNotEmpty()) gfloor = gfloor.coerceIn(0, gf.size - 1)
-        if (gf.size > 1) {
-            val tw = (lw - 24f) / gf.size
-            var ts = if (gf.size > 3) 19f else 22f
-            var labels = gf.indices.map { floorLabel(d, it) }
-            fun longest(l: List<String>) = l.maxOf { UiKit.bodyPaint(ts, Theme.text).measureText(it) }
-            // too long for their tabs at a readable size (many floors: Blackrock Spire, Dire Maul, Shadowfang Keep): shortened, not
-            // squeezed: the shared words said once above the row ("Lower Spire" / "Floor"), the tabs their numbers
-            fun fits(l: List<String>) = longest(l) <= (tw - 26f) * ts / TAB_MIN_TEXT
-            if (!fits(labels)) {
-                val opts = shortTabs(labels)
-                val (short, shared) = opts.firstOrNull { fits(it.first) } ?: opts.last()
-                labels = short
-                if (shared != "") { c.drawText(shared ?: Tr.t(FLOOR), 20f, y + 22f, UiKit.bodyPaint(21f, Theme.dim)); y += 30f }
-            }
-            val lg = longest(labels)
-            if (lg > tw - 26f) ts = max(13f, ts * (tw - 26f) / lg)
-            for (i in gf.indices) {
-                val r = RectF(16f + i * tw, y, 16f + (i + 1) * tw - 6f, y + 52f)
-                UiKit.tab(c, r, labels[i], active = i == gfloor, textSize = ts)
-                gtabHits += r to i
-            }
-            y += 64f
+        var labels = if (gf.isNotEmpty()) gf.indices.map { floorLabel(d, it) } else d.floors.map { d.floorName(it) }
+        val tw = min(260f, (area.width() - 24f) / n)
+        var ts = 22f
+        fun longest(l: List<String>) = l.maxOf { UiKit.bodyPaint(ts, Theme.text).measureText(it) }
+        var shared: String? = ""
+        // too long for their tabs at a readable size (many floors: Blackrock Spire, Dire Maul, Shadowfang Keep): shortened, not
+        // squeezed: the shared words said once beside the row ("Lower Spire" / "Floor"), the tabs their numbers
+        fun fits(l: List<String>) = longest(l) <= (tw - 26f) * ts / TAB_MIN_TEXT
+        if (gf.isNotEmpty() && !fits(labels)) {
+            val opts = shortTabs(labels)
+            val (short, sh) = opts.firstOrNull { fits(it.first) } ?: opts.last()
+            labels = short; shared = sh
         }
-        // the floors (wings) as tabs, when there are more than one
-        else if (gf.isEmpty() && d.floors.size > 1) {
-            val tw = (lw - 24f) / d.floors.size
-            // the wings' names fit their tabs (the 1613 names are ours: "Graveyard wing" ...): the size steps down to the longest
-            var ts = if (d.floors.size > 3) 19f else 22f
-            val longest = d.floors.maxOf { UiKit.bodyPaint(ts, Theme.text).measureText(d.floorName(it)) }
-            if (longest > tw - 26f) ts = max(13f, ts * (tw - 26f) / longest)
-            for ((i, f) in d.floors.withIndex()) {
-                val r = RectF(16f + i * tw, y, 16f + (i + 1) * tw - 6f, y + 52f)
-                UiKit.tab(c, r, d.floorName(f), active = f.id == floor, textSize = ts)
-                tabHits += r to f.id
-            }
-            y += 64f
+        val lg = longest(labels)
+        if (lg > tw - 26f) ts = max(13f, ts * (tw - 26f) / lg)
+        var x = area.left + 12f
+        if (shared != "") {
+            val sp = UiKit.bodyPaint(20f, Theme.dim)
+            val t = shared ?: Tr.t(FLOOR)
+            c.drawText(t, x, mid(sp, area.top + 34f), sp); x += sp.measureText(t) + 14f
         }
-        // the rows: bosses (a tick when this run killed it), then quests
-        val qs = quests.of(d)
-        val bossesHere = d.bosses
-        val rowH = 44f
-        val avail = max(1, ((h - bottom - y - 2 * 40f) / rowH).toInt())
-        if (nav.row < pageTop) pageTop = nav.row
-        if (nav.row >= pageTop + avail) pageTop = nav.row - avail + 1
-        val hp = UiKit.titlePaint(26f); val tp = UiKit.bodyPaint(25f, Theme.text); val dp = UiKit.bodyPaint(24f, Theme.dim)
-        val kills = killsOf(d)
-        val inRun = run.id == d.map
-        var idx = 0
-        fun visible(i: Int) = i >= pageTop && i < pageTop + avail
-        c.drawText(Tr.t(BOSSES) + if (inRun) "  ${bossesHere.count { DungeonAtlas.killed(it, kills) }}/${bossesHere.size}" else "",
-            20f, y + 30f, hp)
-        y += 40f
-        if (bossesHere.isEmpty()) { c.drawText(Tr.t(NO_BOSSES), 28f, y + 28f, dp); y += rowH }
-        for ((i, b) in bossesHere.withIndex()) {
-            if (visible(idx)) {
-                val r = RectF(12f, y, lw, y + rowH - 4f)
-                if (idx == nav.row) { pFill.color = Theme.selected; c.drawRoundRect(r, 6f, 6f, pFill) }
-                bossHits += r to i
-                // edit mode: a placed boss shows its small pin at the row's end
-                if (edit.on && b.name in placedOf(d)) { pFill.color = PIN_RED; c.drawCircle(lw - 22f, r.centerY(), 8f, pFill); pLine.color = Theme.gold; pLine.strokeWidth = 2f; c.drawCircle(lw - 22f, r.centerY(), 8f, pLine); pLine.strokeWidth = 3f }
-                val k = DungeonAtlas.killed(b, kills)
-                UiKit.check(c, 36f, r.centerY(), 30f, k)
-                // 1616: on the game's map a boss is on another floor when its pin is drawn on others only (its tab's name beside it)
-                val onGame = if (gf.size > 1) bossFloorsOf(d, d.bosses.indexOf(b))?.takeIf { it.isNotEmpty() } else null
-                val other = if (gf.isNotEmpty()) onGame != null && gfloor !in onGame else b.floor != floor && d.floors.size > 1
-                // on none of the game's floors (no spot, or Upper Blackrock Spire, which the art has no floor of): dimmed, as unplaced
-                val nowhere = gf.isNotEmpty() && bossFloorsOf(d, d.bosses.indexOf(b)).isNullOrEmpty()
-                val p = if (k || other || nowhere) dp else tp
-                val fn = if (!other) null else if (onGame != null) floorLabel(d, onGame.first()) else d.floor(b.floor)?.name
-                val fw = fn?.let { dp.measureText(it) + 16f } ?: 0f
-                val t = fit(p, (if (d.orderKnown) "${i + 1}. " else "") + b.name, lw - 12f - fw - 62f)
-                c.drawText(t, 62f, r.centerY() - (p.ascent() + p.descent()) / 2f, p)
-                if (fn != null) c.drawText(fn, lw - 12f - fw + 16f, r.centerY() - (dp.ascent() + dp.descent()) / 2f, dp)
-                y += rowH
-            }
-            idx++
+        val tw2 = min(tw, (area.right - 12f - x) / n)
+        for (i in 0 until n) {
+            val r = RectF(x + i * tw2, area.top + 8f, x + (i + 1) * tw2 - 6f, area.top + 60f)
+            if (gf.isNotEmpty()) { UiKit.tab(c, r, labels[i], active = i == gfloor, textSize = ts); gtabHits += r to i }
+            else { val f = d.floors[i]; UiKit.tab(c, r, labels[i], active = f.id == floor, textSize = ts); tabHits += r to f.id }
         }
-        if (!d.orderKnown && bossesHere.isNotEmpty()) { c.drawText(Tr.t(ORDER_UNKNOWN), 28f, y + 24f, UiKit.bodyPaint(20f, Theme.dim)); y += 30f }
-        y += 8f
-        c.drawText(Tr.t(QUESTS), 20f, y + 30f, hp)
-        y += 40f
-        if (qs.isEmpty()) c.drawText(Tr.t(NO_QUESTS), 28f, y + 28f, dp)
-        for (q in qs) {
-            if (visible(idx) && y + rowH <= h - bottom) {
-                val r = RectF(12f, y, lw, y + rowH - 4f)
-                if (idx == nav.row) { pFill.color = Theme.selected; c.drawRoundRect(r, 6f, 6f, pFill) }
-                val lv = if (q.level > 0) "[${q.level}] " else ""
-                c.drawText(fit(tp, lv + q.name, lw - 40f), 28f, r.centerY() - (tp.ascent() + tp.descent()) / 2f, tp)
-                y += rowH
-            }
-            idx++
+        return area.top + 64f
+    }
+
+    /** the shape of the picture the page draws for [d] (across / down), null = a drawing that fills its box */
+    private fun pictureAspect(d: DungeonAtlas.Dungeon, gf: List<DungeonMaps.Floor>): Float? {
+        if (gf.isNotEmpty()) return gf.getOrNull(gfloor)?.let { it.w.toFloat() / it.h }
+        return when (drawingOf(d.forever, d.id)) {
+            Drawing.SREYES -> sreyesArt(d.id)?.let { it.width.toFloat() / (it.height + 30f * it.height / 600f) }
+            Drawing.OURS -> foreverArt(d.map)?.let { it.width.toFloat() / it.height }
+            Drawing.PLAN -> null
         }
-        // the plan
-        val pr = RectF(lw + 16f, top + 14f, w - 16f, h - bottom - 8f)
-        pFill.color = Theme.field; c.drawRoundRect(pr, 10f, 10f, pFill)
+    }
+
+    private fun drawMap(c: Canvas, d: DungeonAtlas.Dungeon, pr: RectF, gf: List<DungeonMaps.Floor>) {
         val show = showOf(d)
         if (show == DungeonMaps.Show.ART) drawArt(c, d, pr, gf)
         else {
@@ -362,19 +661,364 @@ class DungeonAtlasPane(
             if (show == DungeonMaps.Show.BUILDING) note(c, pr, Tr.t(artWords(artWait(PlayGate.gameActiveNow(), ArtHarvest.currentStep,
                 ArtHarvest.lastFailure?.first))))
         }
-        // the legend
-        val lg = ArrayList<Pair<List<String>, String>>()
-        if (if (gf.isNotEmpty()) gf.size > 1 else d.floors.size > 1) lg += listOf(glyph("lb"), glyph("rb")) to "Floor"
-        if (gf.isEmpty() && storeys().size > 1 && plans.map == d.map) lg += listOf(glyph("x")) to "Level"
-        if (edit.on) {
-            lg.clear()
-            if (edit.confirmReset) { lg += listOf(glyph("a")) to "Yes"; lg += listOf(glyph("b")) to "No" }
-            else if (edit.carrying) { lg += listOf(glyph("up"), glyph("down")) to "Move"; lg += listOf(glyph("a")) to "Drop"; lg += listOf(glyph("b")) to "Cancel" }
-            else { lg += listOf(glyph("a")) to "Pick"; if (pins?.own(d.id)?.isNotEmpty() == true) lg += listOf(glyph("x")) to "Reset"; lg += listOf(glyph("b")) to "Done" }
-        } else if (canPlace(d) && sreyesArt(d.id) != null) lg += listOf(glyph("y")) to PLACE
-        if (lg.isNotEmpty()) legend(c, lg, w / 2f, h - bottom / 2f)
-        headBack(c, w)
     }
+
+    /** a journal-only dungeon (no map of ours): its icon large, its place, said plainly */
+    private fun drawNoMap(c: Canvas, e: DungeonJournal.Entry, r: RectF) {
+        val s = min(160f, r.height() * 0.3f)
+        val ir = RectF(r.centerX() - s / 2f, r.centerY() - s, r.centerX() + s / 2f, r.centerY())
+        dungeonIcon(c, ir, e)
+        val tp = UiKit.titlePaint(30f).apply { textAlign = Paint.Align.CENTER }
+        c.drawText(fit(tp, e.name, r.width() - 40f), r.centerX(), ir.bottom + 50f, tp)
+        val dp = UiKit.bodyPaint(22f, Theme.textDim).apply { textAlign = Paint.Align.CENTER }
+        e.dj?.place?.takeIf { it.isNotEmpty() }?.let { c.drawText(fit(dp, it, r.width() - 40f), r.centerX(), ir.bottom + 90f, dp) }
+        c.drawText(fit(dp, Tr.t(NO_MAP), r.width() - 40f), r.centerX(), ir.bottom + 128f, UiKit.bodyPaint(21f, Theme.dim).apply { textAlign = Paint.Align.CENTER })
+    }
+
+    // ---------------------------------------------------------------- the slim column: bosses, then quests
+    private fun drawColumn(c: Canvas, e: DungeonJournal.Entry, x0: Float, y0: Float, x1: Float, y1: Float) {
+        val bosses = bossesOf(e)
+        val qs = questsOf(e)
+        val kills = e.atlas?.let { killsOf(it) }.orEmpty()
+        val inRun = e.atlas != null && run.id == e.atlas.map
+        data class Line(val kind: Int, val row: Int, val h: Float)     // kind 0 heading bosses, 1 boss, 2 heading quests, 3 quest, 4 note
+        val lines = ArrayList<Line>()
+        lines += Line(0, -1, COL_HEAD_H)
+        if (bosses.isEmpty()) lines += Line(4, 0, 40f)
+        bosses.indices.forEach { lines += Line(1, it, BOSS_ROW_H) }
+        lines += Line(2, -1, COL_HEAD_H)
+        if (qs.isEmpty()) lines += Line(4, 1, 40f)
+        qs.indices.forEach { lines += Line(3, bosses.size + it, QUEST_ROW_H) }
+        // the selected row kept in view
+        var y = 0f
+        for (l in lines) {
+            if ((l.kind == 1 || l.kind == 3) && l.row == nav.row) {
+                if (y < pageScroll) pageScroll = max(0f, y - COL_HEAD_H)
+                if (y + l.h > pageScroll + (y1 - y0)) pageScroll = y + l.h - (y1 - y0)
+            }
+            y += l.h
+        }
+        pageScroll = pageScroll.coerceIn(0f, max(0f, y - (y1 - y0)))
+        c.save(); c.clipRect(x0, y0, x1, y1)
+        y = y0 - pageScroll
+        val hp = UiKit.titlePaint(25f)
+        val np = UiKit.numberPaint(21f, Theme.dim)
+        for (l in lines) {
+            if (y + l.h > y0 && y < y1) when (l.kind) {
+                0 -> {
+                    ours(c, BOSSES, x0 + 16f, y + 30f, hp, x1 - x0 - 90f)
+                    if (bosses.isNotEmpty()) {
+                        val t = if (inRun) "${bosses.count { killed(e, it) }}/${bosses.size}" else "${bosses.size}"
+                        c.drawText(t, x1 - 12f - np.measureText(t), y + 30f, np)
+                    }
+                }
+                2 -> {
+                    ours(c, QUESTS, x0 + 16f, y + 30f, hp, x1 - x0 - 90f)
+                    if (qs.isNotEmpty()) c.drawText("${qs.size}", x1 - 12f - np.measureText("${qs.size}"), y + 30f, np)
+                }
+                4 -> ours(c, if (l.row == 0) NO_BOSSES else if (e.dj != null && journal.detail(e.dj.k) == null) WAITING else NO_QUESTS,
+                    x0 + 20f, y + 26f, UiKit.bodyPaint(19f, Theme.dim), x1 - x0 - 30f)
+                1 -> bossRow(c, e, bosses[l.row], l.row, RectF(x0 + 6f, y + 2f, x1, y + l.h - 2f), kills)
+                3 -> questRow(c, qs[l.row - bosses.size], l.row, RectF(x0 + 6f, y + 2f, x1, y + l.h - 2f))
+            }
+            if ((l.kind == 1 || l.kind == 3)) rowHits += RectF(x0, max(y, y0), x1, min(y + l.h, y1)) to l.row
+            y += l.h
+        }
+        c.restore()
+        if (pageScroll + (y1 - y0) < y - y0 + pageScroll - 1f) UiKit.moveArrowsUpDown(c, RectF(x0, y0, x1, y1 - 6f), up = false, down = true, size = 16f, width = 24f, around = true)
+    }
+
+    private fun rowFocus(c: Canvas, box: RectF, sel: Boolean) {
+        if (!sel) return
+        if (quiet || nav.card != DungeonAtlas.Card.NONE) UiKit.selectedRow(c, box) else UiKit.focus(c, box)
+    }
+
+    private fun bossRow(c: Canvas, e: DungeonJournal.Entry, b: DungeonJournal.Boss, row: Int, box: RectF, kills: List<DungeonAtlas.Kill>) {
+        val sel = row == nav.row
+        rowFocus(c, box, sel)
+        val k = killed(e, b)
+        val s = box.height() - 12f
+        val pr = RectF(box.left + 6f, box.top + 6f, box.left + 6f + s, box.top + 6f + s)
+        portrait(c, pr, b, k)
+        val tx = pr.right + 12f
+        val tp = UiKit.bodyPaint(23f, if (k) Theme.dim else Theme.text)
+        val num = if (e.atlas?.orderKnown == true && b.at >= 0) "${b.at + 1}. " else ""
+        c.drawText(fit(tp, num + b.name, box.right - 8f - tx), tx, box.top + 30f, tp)
+        val sub = buildList {
+            if (k) add(Tr.t(DjTab.KILLED))
+            if (b.level > 0) add(Tr.t(DjTab.fill(DjTab.LEVEL_N, b.level)))
+            if (b.drops.isNotEmpty()) add(Tr.t(DjTab.fill(DjTab.DROPS_N, b.drops.size)))
+            if (b.at < 0 && e.atlas != null) add(Tr.t(NO_PIN))
+        }.joinToString("  ·  ")
+        val sp = UiKit.bodyPaint(18f, if (k) Theme.ok else Theme.textDim)
+        c.drawText(fit(sp, sub, box.right - 8f - tx), tx, box.top + 56f, sp)
+    }
+
+    private fun questRow(c: Canvas, q: DungeonJournal.Quest, row: Int, box: RectF) {
+        rowFocus(c, box, row == nav.row)
+        val st = questState(q)
+        questMark(c, box.left + 24f, box.centerY(), st)
+        val tx = box.left + 48f
+        val tp = UiKit.bodyPaint(22f, if (st == 2) Theme.dim else Theme.text)
+        c.drawText(fit(tp, q.name, box.right - 8f - tx), tx, box.top + 27f, tp)
+        val sub = buildList {
+            if (q.level > 0) add(Tr.t(DjTab.fill(DjTab.LEVEL_N, q.level)))
+            add(Tr.t(stWord(st)))
+        }.joinToString("  ·  ")
+        val sp = UiKit.bodyPaint(18f, Theme.textDim)
+        c.drawText(fit(sp, sub, box.right - 8f - tx), tx, box.top + 50f, sp)
+    }
+
+    /** a quest's state: the journal's (2 done, 1 in the log, 0 not yet), the log's when the journal has none */
+    private fun questState(q: DungeonJournal.Quest): Int = q.dj?.st ?: if (host.logQuest(q.id) != null) 1 else 0
+    private fun stWord(st: Int) = when (st) { 2 -> DjTab.DONE; 1 -> DjTab.IN_LOG; else -> DjTab.NOT_YET }
+
+    // ---------------------------------------------------------------- the pictures
+    /**
+     * a boss's portrait in [r]: the journal add-on's own picture of it (read from the player's install: [DjPortraits]), else the game
+     * icon it shows for it, else our own skull; greyed with a tick once this run killed it
+     */
+    private fun portrait(c: Canvas, r: RectF, b: DungeonJournal.Boss, killed: Boolean) {
+        val bmp = b.dj?.let { DjPortraits.get(it.portrait.ifEmpty { null }) ?: Icons.get(it.pic) }
+        val rr = r.width() * 0.16f
+        pFill.color = Color.argb(255, 14, 10, 8); c.drawRoundRect(r, rr, rr, pFill)
+        if (bmp != null) {
+            c.save()
+            c.clipPath(Path().apply { addRoundRect(r, rr, rr, Path.Direction.CW) })
+            c.drawBitmap(bmp, null, r, if (killed) pGrey else pBmp)
+            c.restore()
+        } else skull(c, r, killed)
+        pLine.color = if (killed) Theme.bronzeDim else Theme.gold; pLine.strokeWidth = max(2f, r.width() / 28f)
+        c.drawRoundRect(r, rr, rr, pLine); pLine.strokeWidth = 3f
+        if (killed) {
+            val cx = r.right - r.width() * 0.2f; val cy = r.bottom - r.height() * 0.2f; val s = r.width() * 0.16f
+            pFill.color = Color.argb(230, 20, 40, 16); c.drawCircle(cx, cy, s * 1.25f, pFill)
+            pLine.color = Theme.ok; pLine.strokeWidth = max(2.5f, s * 0.35f)
+            c.drawPath(Path().apply { moveTo(cx - s * 0.6f, cy); lineTo(cx - s * 0.15f, cy + s * 0.5f); lineTo(cx + s * 0.7f, cy - s * 0.55f) }, pLine)
+            pLine.strokeWidth = 3f
+        }
+    }
+
+    /** our own skull (drawn: no art of the add-on's, none of the game's), for a boss without a portrait */
+    private fun skull(c: Canvas, r: RectF, dim: Boolean) {
+        val cx = r.centerX(); val s = r.width()
+        val bone = if (dim) Color.rgb(120, 112, 98) else Color.rgb(226, 214, 186)
+        val shade = Color.argb(255, 30, 22, 16)
+        // a dim red ground
+        pFill.color = if (dim) Color.rgb(40, 34, 30) else Color.rgb(72, 22, 16)
+        c.drawCircle(cx, r.centerY(), s * 0.42f, pFill)
+        // the cranium and the jaw
+        pFill.color = bone
+        c.drawOval(RectF(cx - s * 0.27f, r.top + s * 0.16f, cx + s * 0.27f, r.top + s * 0.66f), pFill)
+        c.drawRoundRect(RectF(cx - s * 0.16f, r.top + s * 0.56f, cx + s * 0.16f, r.top + s * 0.8f), s * 0.05f, s * 0.05f, pFill)
+        // the eyes and the nose
+        pFill.color = shade
+        c.drawOval(RectF(cx - s * 0.2f, r.top + s * 0.38f, cx - s * 0.05f, r.top + s * 0.52f), pFill)
+        c.drawOval(RectF(cx + s * 0.05f, r.top + s * 0.38f, cx + s * 0.2f, r.top + s * 0.52f), pFill)
+        c.drawPath(Path().apply { moveTo(cx, r.top + s * 0.53f); lineTo(cx - s * 0.04f, r.top + s * 0.61f); lineTo(cx + s * 0.04f, r.top + s * 0.61f); close() }, pFill)
+        // the teeth
+        pLine.color = shade; pLine.strokeWidth = max(1.5f, s / 40f)
+        for (k in -1..1) { val x = cx + k * s * 0.06f; c.drawLine(x, r.top + s * 0.66f, x, r.top + s * 0.79f, pLine) }
+        pLine.strokeWidth = 3f
+    }
+
+    /** an item's icon (the game's art from the icon pack), its quality's edge; a plain dark square while the icon is not there */
+    private fun itemIcon(c: Canvas, x: Float, y: Float, s: Float, it: DjTab.Item) {
+        val q = quality(it.quality)
+        pFill.color = Color.argb(255, 18, 14, 10); c.drawRect(x, y, x + s, y + s, pFill)
+        val b = if (it.icon > 0) Icons.get(it.icon) else null
+        UiKit.slot(c, b, x, y, s, q)
+    }
+
+    private fun questMark(c: Canvas, cx: Float, cy: Float, st: Int) {
+        when (st) {
+            2 -> { pLine.color = Theme.ok; pLine.strokeWidth = 3.2f
+                c.drawPath(Path().apply { moveTo(cx - 9f, cy); lineTo(cx - 3f, cy + 7f); lineTo(cx + 10f, cy - 8f) }, pLine); pLine.strokeWidth = 3f }
+            1 -> { val p = Path().apply { moveTo(cx, cy - 11f); lineTo(cx + 11f, cy); lineTo(cx, cy + 11f); lineTo(cx - 11f, cy); close() }
+                pFill.color = Theme.gold; c.drawPath(p, pFill) }
+            else -> { val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(255, 209, 0); isFakeBoldText = true
+                textAlign = Paint.Align.CENTER; textSize = 32f; setShadowLayer(3f, 0f, 1f, Color.BLACK) }
+                c.drawText("!", cx, mid(p, cy), p) }
+        }
+    }
+
+    private fun quality(q: Int): Int = when (q) {
+        0 -> Color.rgb(157, 157, 157); 1 -> Color.WHITE; 2 -> Color.rgb(30, 255, 0); 3 -> Color.rgb(0, 112, 221)
+        4 -> Color.rgb(163, 53, 238); 5 -> Color.rgb(255, 128, 0); else -> Theme.text
+    }
+
+    // ---------------------------------------------------------------- the cards
+    /** the small card of the selected boss: its portrait, name, level, state and its loot's icons */
+    private fun bossPeek(c: Canvas, e: DungeonJournal.Entry, b: DungeonJournal.Boss, r: RectF) {
+        val inner = UiKit.menu(c, r, solid = false)
+        val k = killed(e, b)
+        val s = inner.height() - 8f
+        val pr = RectF(inner.left + 4f, inner.top + 4f, inner.left + 4f + s, inner.top + 4f + s)
+        portrait(c, pr, b, k)
+        val tx = pr.right + 16f
+        theirs(c, b.name, tx, inner.top + 34f, UiKit.titlePaint(28f), inner.right - tx - 8f)
+        val meta = buildList {
+            if (b.level > 0) add(Tr.t(DjTab.fill(DjTab.LEVEL_N, b.level)))
+            if (k) add(Tr.t(DjTab.KILLED))
+            if (b.drops.isNotEmpty()) add(Tr.t(DjTab.fill(DjTab.DROPS_N, b.drops.size)))
+        }.joinToString("  ·  ")
+        c.drawText(fit(UiKit.bodyPaint(20f, Theme.textDim), meta, inner.right - tx - 8f), tx, inner.top + 62f, UiKit.bodyPaint(20f, Theme.textDim))
+        val isz = 44f
+        var x = tx
+        val iy = inner.bottom - isz - 6f
+        for (it in b.drops) {
+            if (x + isz > inner.right - 6f) break
+            itemIcon(c, x, iy, isz, it); x += isz + 8f
+        }
+        if (b.drops.isEmpty()) ours(c, DjTab.NO_DROPS, tx, inner.bottom - 22f, UiKit.bodyPaint(19f, Theme.dim), inner.right - tx)
+    }
+
+    /** the small card of the selected quest: its state, name, level and objective's first line */
+    private fun questPeek(c: Canvas, q: DungeonJournal.Quest, r: RectF) {
+        val inner = UiKit.menu(c, r, solid = false)
+        val st = questState(q)
+        questMark(c, inner.left + 26f, inner.top + 30f, st)
+        val tx = inner.left + 52f
+        theirs(c, q.name, tx, inner.top + 38f, UiKit.titlePaint(28f), inner.right - tx - 8f)
+        val meta = questMeta(q, st)
+        c.drawText(fit(UiKit.bodyPaint(20f, Theme.textDim), meta, inner.right - tx - 8f), tx, inner.top + 66f, UiKit.bodyPaint(20f, Theme.textDim))
+        q.dj?.objective?.takeIf { it.isNotEmpty() }?.let { wrap(c, it, tx, inner.top + 76f, inner.right - tx - 8f, UiKit.bodyPaint(20f, Theme.text), 2) }
+    }
+
+    private fun questMeta(q: DungeonJournal.Quest, st: Int): String = buildList {
+        if (q.level > 0) add(Tr.t(DjTab.fill(DjTab.LEVEL_N, q.level)))
+        add(Tr.t(stWord(st)))
+        if (q.min > 0) add(Tr.t(DjTab.fill(DjTab.MIN_LEVEL_N, q.min)))
+        q.dj?.faction?.takeIf { it.isNotEmpty() }?.let { add(it) }
+    }.joinToString("  ·  ")
+
+    /** the open boss card: portrait, name, level, state; its loot as the game lists it (icon, quality name, slot), walked with Up / Down */
+    private fun bossCard(c: Canvas, e: DungeonJournal.Entry, b: DungeonJournal.Boss, r: RectF, bounds: RectF) {
+        val inner = UiKit.menu(c, r, solid = true)
+        val k = killed(e, b)
+        val ps = min(128f, inner.width() * 0.32f)
+        val pr = RectF(inner.left + 8f, inner.top + 8f, inner.left + 8f + ps, inner.top + 8f + ps)
+        portrait(c, pr, b, k)
+        val tx = pr.right + 16f
+        val tw = inner.right - tx - 8f
+        val tp = UiKit.titlePaint(30f)
+        var y = inner.top + 8f + wrapTitle(c, b.name, tx, inner.top + 8f, tw, tp)
+        val meta = buildList {
+            if (b.level > 0) add(Tr.t(DjTab.fill(DjTab.LEVEL_N, b.level)))
+            if (k) add(Tr.t(DjTab.KILLED))
+        }.joinToString("  ·  ")
+        if (meta.isNotEmpty()) { c.drawText(fit(UiKit.bodyPaint(21f, Theme.textDim), meta, tw), tx, y + 24f, UiKit.bodyPaint(21f, Theme.textDim)); y += 34f }
+        y = max(y, pr.bottom) + 14f
+        ours(c, DjTab.DROPS, inner.left + 12f, y + 24f, UiKit.titlePaint(24f)); y += 34f
+        UiKit.paneRule(c, inner.left + 8f, y - 6f, inner.right - 8f)
+        if (b.drops.isEmpty()) { ours(c, DjTab.NO_DROPS, inner.left + 14f, y + 28f, UiKit.bodyPaint(20f, Theme.dim)); host.itemTip(c, null, null, bounds); return }
+        val top = y + 4f
+        val bot = inner.bottom - 4f
+        val view = bot - top
+        val at = nav.item
+        var s = if (at >= 0) max(0f, (at + 1) * LOOT_H - view) else 0f
+        s = s.coerceIn(0f, max(0f, b.drops.size * LOOT_H - view))
+        c.save(); c.clipRect(inner.left, top, inner.right, bot)
+        var tipItem: DjTab.Item? = null
+        var tipBox: RectF? = null
+        y = top - s
+        for ((i, it) in b.drops.withIndex()) {
+            val box = RectF(inner.left + 4f, y + 2f, inner.right - 4f, y + LOOT_H - 2f)
+            if (box.bottom > top && box.top < bot) {
+                if (i == at) { UiKit.focus(c, box); tipItem = it; tipBox = RectF(box) }
+                val isz = LOOT_H - 12f
+                itemIcon(c, box.left + 6f, box.top + 4f, isz, it)
+                val nx = box.left + isz + 18f
+                val sp = UiKit.bodyPaint(17f, Theme.dim)
+                val slotW = if (it.slot.isNotEmpty()) min(sp.measureText(it.slot) + 10f, box.width() * 0.34f) else 0f
+                theirs(c, it.name.ifEmpty { "…" }, nx, mid(UiKit.bodyPaint(21f), box.centerY()), UiKit.bodyPaint(21f, quality(it.quality)), box.right - nx - slotW - 10f)
+                if (slotW > 0f) theirs(c, it.slot, box.right - slotW, mid(sp, box.centerY()), sp, slotW - 6f)
+                itemHits += RectF(box.left, max(box.top, top), box.right, min(box.bottom, bot)) to i
+            }
+            y += LOOT_H
+        }
+        c.restore()
+        if (b.drops.size * LOOT_H - s > view + 1f) UiKit.moveArrowsUpDown(c, RectF(inner.left, top, inner.right, bot - 4f), up = false, down = true, size = 16f, width = 24f, around = true)
+        host.itemTip(c, tipItem, tipBox, bounds)
+    }
+
+    /** the open quest card: name, level / state / faction, objective, the log's objectives, start spot, rewards; Track / Show on map */
+    private fun questCard(c: Canvas, q: DungeonJournal.Quest, r: RectF) {
+        val inner = UiKit.menu(c, r, solid = true)
+        val st = questState(q)
+        val x = inner.left + 12f
+        val tw = inner.width() - 24f
+        var y = inner.top + 8f + wrapTitle(c, q.name, x, inner.top + 8f, tw, UiKit.titlePaint(30f))
+        c.drawText(fit(UiKit.bodyPaint(21f, Theme.textDim), questMeta(q, st), tw), x, y + 22f, UiKit.bodyPaint(21f, Theme.textDim)); y += 36f
+        UiKit.paneRule(c, inner.left + 8f, y, inner.right - 8f); y += 16f
+        val btnTop = inner.bottom - BTN_H - 8f
+        c.save(); c.clipRect(inner.left, y, inner.right, btnTop - 6f)
+        q.dj?.objective?.takeIf { it.isNotEmpty() }?.let { y = wrap(c, it, x, y, tw, UiKit.bodyPaint(21f, Theme.text), 6) }
+        // the log's objectives (the quest is in the log)
+        host.logQuest(q.id)?.optJSONArray("obj")?.let { a ->
+            for (i in 0 until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                val done = o.optInt("need", 0) > 0 && o.optInt("have", 0) >= o.optInt("need", 0)
+                val t = o.optString("t")
+                if (t.isEmpty()) continue
+                questMark(c, x + 10f, y + 16f, if (done) 2 else 1)
+                theirs(c, t, x + 30f, y + 24f, UiKit.bodyPaint(20f, if (done) Theme.dim else Theme.text), tw - 30f); y += 32f
+            }
+        }
+        q.dj?.spot?.words?.let { theirs(c, it, x, y + 24f, UiKit.bodyPaint(19f, Theme.dim), tw); y += 36f }
+        val rw = q.dj?.rewards.orEmpty()
+        if (rw.isNotEmpty() || q.dj?.rewardWords?.isNotEmpty() == true) {
+            ours(c, DjTab.REWARDS, x, y + 26f, UiKit.titlePaint(24f)); y += 36f
+            q.dj?.rewardWords?.takeIf { it.isNotEmpty() }?.let { theirs(c, it, x, y + 18f, UiKit.bodyPaint(18f, Theme.textDim), tw); y += 28f }
+            for (it in rw) {
+                val isz = 40f
+                itemIcon(c, x, y + 2f, isz, it)
+                theirs(c, it.name.ifEmpty { "…" }, x + isz + 12f, mid(UiKit.bodyPaint(20f), y + 2f + isz / 2f), UiKit.bodyPaint(20f, quality(it.quality)), tw - isz - 14f)
+                y += isz + 8f
+            }
+        }
+        c.restore()
+        // the buttons
+        val btns = questButtons(q)
+        if (btns.isEmpty()) return
+        val gap = 10f
+        val bw = (inner.width() - 16f - gap * (btns.size - 1)) / btns.size
+        for ((i, key) in btns.withIndex()) {
+            val br = RectF(inner.left + 8f + i * (bw + gap), btnTop, inner.left + 8f + i * (bw + gap) + bw, btnTop + BTN_H)
+            val label = when (key) { BTN_TRACK -> if (host.tracked(q.id)) DjTab.UNTRACK else DjTab.TRACK; else -> DjTab.SHOW_ON_MAP }
+            val focus = i == nav.btn.coerceIn(0, btns.size - 1) && !quiet
+            if (focus) UiKit.button(c, br, label, glyph("a")) else UiKit.button(c, br, label)
+            if (focus) UiKit.focus(c, br)
+            btnHits += br to i
+        }
+    }
+
+    /** a title over at most two lines; returns its height */
+    private fun wrapTitle(c: Canvas, s: String, x: Float, y: Float, w: Float, p: Paint): Float {
+        val tp = TextPaint(p)
+        if (tp.measureText(s) <= w) { c.drawText(s, x, y + 30f, tp); return 40f }
+        val end = wrap(c, s, x, y - 2f, w, tp, 2, step = 34f)
+        return end - y
+    }
+
+    /** words over at most [lines] lines; returns the y under them */
+    private fun wrap(c: Canvas, s: String, x: Float, y0: Float, tw: Float, p: Paint, lines: Int, step: Float = 28f): Float {
+        val tp = TextPaint(p)
+        var y = y0
+        var rest = s.trim()
+        var n = 0
+        while (rest.isNotEmpty() && n < lines) {
+            var cut = tp.breakText(rest, true, tw, null)
+            if (cut < rest.length) { val sp = rest.lastIndexOf(' ', cut); if (sp > 0) cut = sp }
+            val line = if (n == lines - 1 && cut < rest.length) TextUtils.ellipsize(rest, tp, tw, TextUtils.TruncateAt.END).toString() else rest.substring(0, cut)
+            c.drawText(line, x, y + 24f, tp)
+            rest = rest.substring(min(cut, rest.length)).trim(); n++; y += step
+        }
+        return y + 8f
+    }
+
+    /** the atlas boss whose pin is lit this frame (-1 none): the map's drawings read it */
+    private var litNow = -1
 
     /**
      * today's drawing: Santiago Reyes's map of the four Forever dungeons he painted ([SreyesMaps], the user's pick "His maps + ours
@@ -469,7 +1113,8 @@ class DungeonAtlasPane(
     }
     /**
      * his map fitted into [r] above its credit line (the whole picture scaled, its shape kept: his watermark and credits untouched),
-     * the credit under it; the boss pins the player placed by hand on it ([SreyesPins]), the edit mode over it, the bosses still to place counted
+     * the credit under it; the boss pins on their default spots ([SreyesPins]; a spot a player moved before the edit mode went is kept),
+     * the selected boss's lit; the bosses with no spot counted
      */
     private fun drawSreyes(c: Canvas, d: DungeonAtlas.Dungeon, r: RectF, b: Bitmap) {
         val pad = 12f; val creditH = 30f
@@ -479,102 +1124,46 @@ class DungeonAtlasPane(
         artRect.set(r.centerX() - dw / 2f, top, r.centerX() + dw / 2f, top + dh)
         sreyesRect.set(artRect)
         c.drawBitmap(b, null, artRect, pBmp)
+        // his credit, whole, under his map (smaller rather than cut when the map is small: an open card beside it)
         val cp = UiKit.bodyPaint(19f, Theme.dim).apply { textAlign = Paint.Align.CENTER }
+        val cw = cp.measureText(SreyesMaps.CREDIT)
+        if (cw > r.width() - 8f) cp.textSize = max(9f, 19f * (r.width() - 8f) / cw)
         c.drawText(SreyesMaps.CREDIT, r.centerX(), artRect.bottom + 22f, cp)
-        val editing = edit.on && edit.id == d.id
-        // edit mode: where no pin may go (his watermark; the painted frame) said by a thin dashed line only: his picture stays as it is
-        if (editing) {
-            pMark.color = Color.argb(200, 150, 20, 16)
-            for (m in SreyesPins.marks(d.id)) {
-                val l = max(m.l, SreyesPins.FRAME.l); val t = max(m.t, SreyesPins.FRAME.t)
-                val rr = min(m.r, SreyesPins.FRAME.r); val bb = min(m.b, SreyesPins.FRAME.b)
-                c.drawRect(fx(l), fy(t), fx(rr), fy(bb), pMark)
-            }
-            pMark.color = Color.argb(140, 60, 40, 20)
-            c.drawRect(fx(SreyesPins.FRAME.l), fy(SreyesPins.FRAME.t), fx(SreyesPins.FRAME.r), fy(SreyesPins.FRAME.b), pMark)
-        }
         // the way in: our own small marker (a green door arch)
         SreyesPins.entrance(d.id)?.let { (ex, ey) ->
             val x = fx(ex); val y = fy(ey)
-            val path = android.graphics.Path().apply { moveTo(x - 9f, y + 9f); lineTo(x - 9f, y - 2f); quadTo(x - 9f, y - 11f, x, y - 11f)
+            val path = Path().apply { moveTo(x - 9f, y + 9f); lineTo(x - 9f, y - 2f); quadTo(x - 9f, y - 11f, x, y - 11f)
                 quadTo(x + 9f, y - 11f, x + 9f, y - 2f); lineTo(x + 9f, y + 9f); close() }
             pFill.color = ENTRANCE_GREEN; c.drawPath(path, pFill)
             pLine.color = Theme.gold; pLine.strokeWidth = 2f; c.drawPath(path, pLine); pLine.strokeWidth = 3f
         }
-        // the pins (the defaults, the player's own over them): small, numbered as the list (the carried one drawn where it is going)
+        // the pins: small, numbered as the list (the order not known: the boss's initial); the lit one last, over the others
         val placed = placedOf(d)
         val np = UiKit.numberPaint(13f, Theme.text).apply { textAlign = Paint.Align.CENTER }
         for ((i, bo) in d.bosses.withIndex()) {
-            if (editing && edit.carrying && edit.sel == i) continue
+            if (i == litNow) continue
             val p = placed[bo.name] ?: continue
             pin(c, fx(p.first), fy(p.second), i, d, DungeonAtlas.killed(bo, killsOf(d)), np, big = false)
         }
-        if (editing && edit.carrying && (!edit.finger || edit.fingerOnMap)) {
-            val x = fx(edit.x); val y = fy(edit.y)
-            pLine.color = Theme.gold; pLine.strokeWidth = 2f
-            c.drawLine(x - 30f, y, x - 16f, y, pLine); c.drawLine(x + 16f, y, x + 30f, y, pLine)
-            c.drawLine(x, y - 30f, x, y - 16f, pLine); c.drawLine(x, y + 16f, x, y + 30f, pLine)
-            pLine.strokeWidth = 3f
-            pin(c, x, y, edit.sel, d, false, UiKit.numberPaint(17f, Theme.text).apply { textAlign = Paint.Align.CENTER }, big = true)
-            d.bosses.getOrNull(edit.sel)?.let { bo ->
-                val tp = UiKit.bodyPaint(20f, Theme.text)
-                val tw = tp.measureText(bo.name)
-                val lx = if (x + 24f + tw + 12f > artRect.right) x - 24f - tw - 12f else x + 24f
-                pFill.color = Color.argb(215, 20, 14, 8); c.drawRoundRect(lx - 6f, y - 40f, lx + tw + 6f, y - 14f, 5f, 5f, pFill)
-                c.drawText(bo.name, lx, y - 20f, tp)
+        d.bosses.getOrNull(litNow)?.let { bo ->
+            placed[bo.name]?.let { p ->
+                litMark(c, fx(p.first), fy(p.second), bo.name, artRect)
+                pin(c, fx(p.first), fy(p.second), litNow, d, DungeonAtlas.killed(bo, killsOf(d)),
+                    UiKit.numberPaint(17f, Theme.text).apply { textAlign = Paint.Align.CENTER }, big = true)
             }
         }
-        // what is still to place; in edit mode the how, and the reset's question
         val un = SreyesPins.unplaced(d.bosses.map { it.name }, placed)
-        val dp = UiKit.bodyPaint(18f, Theme.dim)
-        if (un > 0) c.drawText(Tr.t(UNPLACED) + " ($un)", r.left + 16f, r.bottom - 10f, dp)
-        placeHit.setEmpty(); yesHit.setEmpty(); noHit.setEmpty()
-        if (!canPlace(d)) return
-        val bp = UiKit.bodyPaint(19f, Theme.text)
-        val label = Tr.t(if (editing) "Done" else PLACE)
-        val bw = bp.measureText(label) + 28f
-        placeHit.set(r.right - 12f - bw, r.top + 10f, r.right - 12f, r.top + 50f)
-        pFill.color = if (editing) Theme.selected else Color.argb(220, 30, 22, 12); c.drawRoundRect(placeHit, 8f, 8f, pFill)
-        pLine.color = Theme.gold; pLine.strokeWidth = 2f; c.drawRoundRect(placeHit, 8f, 8f, pLine); pLine.strokeWidth = 3f
-        c.drawText(label, placeHit.left + 14f, placeHit.centerY() - (bp.ascent() + bp.descent()) / 2f, bp)
-        if (editing && !edit.carrying && !edit.confirmReset) {
-            val hp = UiKit.bodyPaint(19f, Theme.text)
-            // beside the button, off his picture (his title stays clear)
-            c.drawText(fit(hp, Tr.t(PLACE_HOW), placeHit.left - r.left - 32f), r.left + 16f, placeHit.centerY() - (hp.ascent() + hp.descent()) / 2f, hp)
-        }
-        if (editing && edit.confirmReset) {
-            val hp = UiKit.bodyPaint(22f, Theme.text)
-            val t = Tr.t(RESET_ASK); val tw = max(hp.measureText(t), 260f)
-            val box = RectF(artRect.centerX() - tw / 2f - 20f, artRect.centerY() - 60f, artRect.centerX() + tw / 2f + 20f, artRect.centerY() + 60f)
-            pFill.color = Color.argb(235, 20, 14, 8); c.drawRoundRect(box, 10f, 10f, pFill)
-            pLine.color = Theme.gold; c.drawRoundRect(box, 10f, 10f, pLine)
-            c.drawText(t, box.centerX() - hp.measureText(t) / 2f, box.top + 38f, hp)
-            yesHit.set(box.centerX() - 130f, box.top + 58f, box.centerX() - 10f, box.top + 100f)
-            noHit.set(box.centerX() + 10f, box.top + 58f, box.centerX() + 130f, box.top + 100f)
-            UiKit.tab(c, yesHit, Tr.t("Yes"), active = true, textSize = 20f)
-            UiKit.tab(c, noHit, Tr.t("No"), active = false, textSize = 20f)
-        }
+        if (un > 0) c.drawText(Tr.t(UNPLACED) + " ($un)", r.left + 16f, r.bottom - 10f, UiKit.bodyPaint(18f, Theme.dim))
     }
 
-    // ---------------------------------------------------------------- the user's pick "I place them by hand": pins on his maps
-    /** the hand-placed spots ([SreyesPins.Store]: the app's own preferences; set by the room) */
+    // ---------------------------------------------------------------- the pins on his maps (their default spots; read only)
+    /** the spots ([SreyesPins.Store]: the defaults, a player's earlier own over them; set by the room) */
     var pins: SreyesPins.Store? = null
-    /** the edit mode (Y on his map, or its "Place bosses" button) */
-    val edit = SreyesPins.Editor()
     private val sreyesRect = RectF()
-    private val placeHit = RectF()
-    private val yesHit = RectF()
-    private val noHit = RectF()
-    private val bossHits = ArrayList<Pair<RectF, Int>>()
-    private val pMark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = 2f; pathEffect = android.graphics.DashPathEffect(floatArrayOf(8f, 6f), 0f)
-    }
     private fun fx(f: Double) = sreyesRect.left + (f * sreyesRect.width()).toFloat()
     private fun fy(f: Double) = sreyesRect.top + (f * sreyesRect.height()).toFloat()
-    /** [d]'s hand-placed spots (none without a store) */
-    fun placedOf(d: DungeonAtlas.Dungeon): Map<String, Pair<Double, Double>> = pins?.of(d.id) ?: emptyMap()
-    /** his map is shown for [d] and it has bosses to place */
-    fun canPlace(d: DungeonAtlas.Dungeon) = pins != null && d.bosses.isNotEmpty() && drawingOf(d.forever, d.id) == Drawing.SREYES
+    /** [d]'s spots on his map: the defaults, a player's own over them ([SreyesPins.defaultsOf] without a store) */
+    fun placedOf(d: DungeonAtlas.Dungeon): Map<String, Pair<Double, Double>> = pins?.of(d.id) ?: SreyesPins.defaultsOf(d.id)
     private fun pin(c: Canvas, x: Float, y: Float, i: Int, d: DungeonAtlas.Dungeon, killed: Boolean, np: Paint, big: Boolean) {
         val rad = if (big) 15f else 10f
         pFill.color = if (killed) Color.argb(225, 60, 60, 60) else PIN_RED
@@ -583,48 +1172,22 @@ class DungeonAtlasPane(
         // the order not known (Forever's): the boss's initial, so two pins are told apart
         val t = if (d.orderKnown) "${i + 1}" else d.bosses.getOrNull(i)?.name?.firstOrNull { it.isLetter() }?.uppercase() ?: "!"
         c.drawText(t, x, y - (np.ascent() + np.descent()) / 2f, np)
+        pinHits += Triple(x, y, i)
     }
-    /** the stick while a pin is carried: screen px into his picture's fractions */
-    fun nudge(dxPx: Float, dyPx: Float) {
-        if (sreyesRect.width() <= 0f) return
-        edit.nudge((dxPx / sreyesRect.width()).toDouble(), (dyPx / sreyesRect.height()).toDouble())
-    }
-    /** the edit mode carries a pin the stick moves */
-    val stickCarries get() = on && edit.on && edit.carrying && !edit.finger
-    /**
-     * a finger's down / move / up while the edit mode is on ([android.view.MotionEvent]'s action): down on a boss row or a placed pin
-     * picks it, the pin follows over the map, up drops it there (off the map: cancelled). True = it was the edit mode's (the room's
-     * tap handling skips it).
-     */
-    fun drag(action: Int, x: Float, y: Float): Boolean {
-        val d = shown() ?: return false
-        val st = pins ?: return false
-        if (!on || !edit.on || edit.id != d.id || edit.confirmReset) return false
-        val names = d.bosses.map { it.name }
-        when (action) {
-            android.view.MotionEvent.ACTION_DOWN -> {
-                bossHits.firstOrNull { it.first.contains(x, y) }?.let { (_, i) -> edit.touchPick(i, names, st); nav.row = edit.sel; return true }
-                val placed = st.of(d.id)
-                val near = d.bosses.indices.filter { names[it] in placed }.minByOrNull { i ->
-                    val p = placed.getValue(names[i]); val dx = fx(p.first) - x; val dy = fy(p.second) - y; dx * dx + dy * dy
-                }?.takeIf { i -> val p = placed.getValue(names[i]); val dx = fx(p.first) - x; val dy = fy(p.second) - y; dx * dx + dy * dy <= 26f * 26f }
-                if (near != null) { edit.touchPick(near, names, st); nav.row = edit.sel; drag(android.view.MotionEvent.ACTION_MOVE, x, y); return true }
-                return false
-            }
-            android.view.MotionEvent.ACTION_MOVE -> {
-                if (!edit.carrying || !edit.finger) return false
-                if (sreyesRect.contains(x, y)) edit.touchMove(((x - sreyesRect.left) / sreyesRect.width()).toDouble(), ((y - sreyesRect.top) / sreyesRect.height()).toDouble())
-                else edit.touchMove(null, null)
-                return true
-            }
-            android.view.MotionEvent.ACTION_UP -> {
-                if (!edit.carrying || !edit.finger) return false
-                drag(android.view.MotionEvent.ACTION_MOVE, x, y)
-                edit.touchUp(names, st); nav.row = edit.sel
-                return true
-            }
-        }
-        return false
+
+    /** the lit pin's look: a glowing gold ring round it and the boss's name on a dark plate beside it (kept inside [bounds]) */
+    private fun litMark(c: Canvas, x: Float, y: Float, name: String, bounds: RectF) {
+        for ((rad, a) in listOf(34f to 60, 27f to 110)) { pFill.color = Color.argb(a, 255, 209, 80); c.drawCircle(x, y, rad, pFill) }
+        pLine.color = Color.rgb(255, 224, 120); pLine.strokeWidth = 3f; c.drawCircle(x, y, 24f, pLine)
+        val tp = UiKit.bodyPaint(20f, Color.WHITE)
+        val t = fit(tp, name, 280f)
+        val tw = tp.measureText(t)
+        var lx = x + 32f
+        if (lx + tw + 12f > bounds.right) lx = x - 32f - tw
+        val ly = (y - 30f).coerceIn(bounds.top + 4f, bounds.bottom - 34f)
+        pFill.color = Color.argb(225, 16, 11, 7); c.drawRoundRect(lx - 8f, ly, lx + tw + 8f, ly + 30f, 6f, 6f, pFill)
+        pLine.color = Theme.gold; pLine.strokeWidth = 1.5f; c.drawRoundRect(lx - 8f, ly, lx + tw + 8f, ly + 30f, 6f, 6f, pLine); pLine.strokeWidth = 3f
+        c.drawText(t, lx, ly + 22f, tp)
     }
 
     /** our map fitted into [r] (its shape kept); the bosses it has no spot for are counted under it */
@@ -695,17 +1258,31 @@ class DungeonAtlasPane(
                          bossAt: ((Int, DungeonAtlas.Boss) -> Pair<Float, Float>?)? = null,
                          on: (DungeonAtlas.Pin, String?) -> Boolean = { _, _ -> true }) {
         val np = UiKit.numberPaint(20f, Theme.text).apply { textAlign = Paint.Align.CENTER }
+        var lit: Triple<Float, Float, String>? = null
         for ((i, b) in d.bosses.withIndex()) {
             val (x, y) = if (bossAt != null) bossAt(i, b) ?: continue
                 else { val p = b.pin ?: continue; if (!on(p, b.floor)) continue; sx(p.y) to sy(p.x) }
             val k = DungeonAtlas.killed(b, killsOf(d))
+            if (i == litNow) { lit = Triple(x, y, b.name); continue }
             pFill.color = if (k) Color.argb(220, 60, 60, 60) else Color.argb(235, 150, 20, 16)
             c.drawCircle(x, y, 17f, pFill)
             pLine.color = if (b.floor == floor) Theme.gold else Theme.bronzeDim; c.drawCircle(x, y, 17f, pLine)
             c.drawText(if (d.orderKnown) "${i + 1}" else "!", x, y - (np.ascent() + np.descent()) / 2f, np)
+            pinHits += Triple(x, y, i)
         }
         for (t in d.rares) { val p = t.pin?.takeIf { on(it, t.floor) } ?: continue; pFill.color = Color.argb(230, 200, 170, 40); c.drawCircle(sx(p.y), sy(p.x), 9f, pFill) }
         for (t in d.objects) { val p = t.pin?.takeIf { on(it, t.floor) } ?: continue; pFill.color = Color.argb(230, 90, 170, 220); c.drawRect(sx(p.y) - 7f, sy(p.x) - 7f, sx(p.y) + 7f, sy(p.x) + 7f, pFill) }
+        // the selected boss's pin lit, over everything
+        lit?.let { (x, y, name) ->
+            val b = d.bosses[litNow]
+            litMark(c, x, y, name, RectF(c.clipBounds))
+            pFill.color = if (DungeonAtlas.killed(b, killsOf(d))) Color.argb(230, 60, 60, 60) else Color.argb(245, 170, 24, 18)
+            c.drawCircle(x, y, 21f, pFill)
+            pLine.color = Color.rgb(255, 224, 120); c.drawCircle(x, y, 21f, pLine)
+            val bp = UiKit.numberPaint(24f, Theme.text).apply { textAlign = Paint.Align.CENTER }
+            c.drawText(if (d.orderKnown) "${litNow + 1}" else "!", x, y - (bp.ascent() + bp.descent()) / 2f, bp)
+            pinHits += Triple(x, y, litNow)
+        }
     }
 
     /**
@@ -778,7 +1355,9 @@ class DungeonAtlasPane(
                 if (y > b.bottom - 10f) break
                 val k = DungeonAtlas.killed(bo, killsOf(d))
                 UiKit.check(c, b.left + 30f, y - 8f, 24f, k)
-                c.drawText((if (d.orderKnown) "${j + 1}. " else "") + bo.name, b.left + 52f, y, if (k) dp else bp)
+                // the selected boss: lit in gold
+                if (j == litNow) { pFill.color = Color.argb(90, 255, 209, 80); c.drawRoundRect(b.left + 8f, y - 28f, b.right - 8f, y + 8f, 6f, 6f, pFill) }
+                c.drawText((if (d.orderKnown) "${j + 1}. " else "") + bo.name, b.left + 52f, y, if (j == litNow) UiKit.bodyPaint(22f, Theme.gold) else if (k) dp else bp)
                 y += 32f
             }
             tabHits += b to f.id
@@ -795,29 +1374,46 @@ class DungeonAtlasPane(
         return t.substring(0, n).trimEnd() + "…"
     }
 
-    /** a finger; true when it was the pane's (always, while on: the map under it takes none) */
+    /** a finger; true when it was the pane's (always: the room under it takes none) */
     fun touch(x: Float, y: Float): Boolean {
-        if (!on) return false
-        if (backHit.contains(x, y)) {
-            if (nav.view == DungeonAtlas.View.PAGE) { nav.view = DungeonAtlas.View.LIST; plans.release(); mapArt.release(); auto = false } else close()
-            return true
-        }
+        if (backHit.contains(x, y)) { back(); return true }
         if (nav.view == DungeonAtlas.View.LIST) {
-            listHits.firstOrNull { it.first.contains(x, y) }?.let { (_, i) -> nav.sel = i; listed().getOrNull(i)?.let { openOn(it, auto = false) } }
+            listHits.firstOrNull { it.first.contains(x, y) }?.let { (_, i) -> nav.sel = i; listed().getOrNull(i)?.let { openEntry(it, openMode = on) } }
             return true
         }
-        shown()?.let { d ->
-            if (!placeHit.isEmpty && placeHit.contains(x, y)) { if (edit.on) edit.close() else key("PAD4"); return true }
-            if (edit.on && edit.confirmReset) {
-                if (yesHit.contains(x, y)) key("PAD1") else if (noHit.contains(x, y)) key("PAD2")
-                return true
-            }
-            if (edit.on && edit.id == d.id) return true      // a tap in the edit mode: only a drag places (drag)
+        val e = shownEntry() ?: return true
+        val nb = bossesOf(e).size
+        btnHits.firstOrNull { it.first.contains(x, y) }?.let { (_, i) -> nav.btn = i; act(e, i); return true }
+        itemHits.firstOrNull { it.first.contains(x, y) }?.let { (_, i) -> nav.item = if (nav.item == i) -1 else i; return true }
+        rowHits.firstOrNull { it.first.contains(x, y) }?.let { (_, r) ->
+            if (nav.row == r && nav.card != DungeonAtlas.Card.NONE) nav.closeCard() else { nav.pick(r, nb); picked(e) }
+            return true
         }
         gtabHits.firstOrNull { it.first.contains(x, y) }?.let { (_, i) -> gfloor = i; shown()?.let { wingFromGame(it) }; return true }
         tabHits.firstOrNull { it.first.contains(x, y) }?.let { (_, f) -> floor = f; return true }
-        if (storeyHit.contains(x, y)) { key("PAD3"); return true }
+        if (storeyHit.contains(x, y)) { val n = storeys().size; if (n > 1) storey = (storey + 1) % n; return true }
+        if (!cardHit.isEmpty && cardHit.contains(x, y)) {
+            // the small card: a finger opens its row's card
+            if (nav.card == DungeonAtlas.Card.NONE && nav.row < nb + questsOf(e).size) nav.pick(nav.row, nb)
+            return true
+        }
+        if (mapHit.contains(x, y)) {
+            // a boss's pin: its row picked; anywhere else on the map closes a card
+            val near = pinHits.minByOrNull { (px, py, _) -> (px - x) * (px - x) + (py - y) * (py - y) }
+                ?.takeIf { (px, py, _) -> (px - x) * (px - x) + (py - y) * (py - y) <= PIN_TOUCH * PIN_TOUCH }
+            val row = near?.let { (_, _, at) -> bossesOf(e).indexOfFirst { it.at == at } } ?: -1
+            if (row >= 0) nav.pick(row, nb) else nav.closeCard()
+        }
         return true
+    }
+
+    /** a finger on the way back (the header / the crumb): the card closes, the page goes to the list, the list (Map room) to the map */
+    private fun back() {
+        when {
+            nav.card != DungeonAtlas.Card.NONE -> nav.closeCard()
+            nav.view == DungeonAtlas.View.PAGE -> { nav.view = DungeonAtlas.View.LIST; release(); auto = false; pageScroll = 0f }
+            framed -> close()
+        }
     }
 
     /** what the list waits for before the runtime read ([DungeonAtlasStep]) has run */
@@ -857,10 +1453,28 @@ class DungeonAtlasPane(
         const val READ_FAILED = "The dungeons could not be read"
         const val READ_FAILED_WHY = "They are read again the next time WoW closes"
         const val UNPLACED = "Not placed yet"
-        // the user's pick "I place them by hand" (2026-12-09): the edit mode on Santiago Reyes's maps
-        const val PLACE = "Place bosses"
-        const val PLACE_HOW = "Drag a boss from the list onto the map"
-        const val RESET_ASK = "Reset this dungeon's pins?"
+        // feat/dungeon-journal (the user, 2026-12-10): the one Dungeon Journal's words
+        const val NO_MAP = "No map of this dungeon yet"
+        const val NO_PIN = "No map spot"
+        const val LOOT = "Loot"
+        const val WAITING = "Waiting for the journal"
+        const val BTN_TRACK = "track"
+        const val BTN_MAP = "map"
+        /** the slim column's width (the map takes the rest), its rows' heights */
+        const val COLUMN_W = 340f
+        const val COL_HEAD_H = 44f
+        const val BOSS_ROW_H = 72f
+        const val QUEST_ROW_H = 62f
+        const val LIST_HEAD_H = 52f
+        const val LIST_ROW_H = 92f
+        const val CRUMB_H = 62f
+        /** the small card under / over the map, the open card's width, a loot row, a card button */
+        const val PEEK_H = 150f
+        const val CARD_W = 460f
+        const val LOOT_H = 54f
+        const val BTN_H = 64f
+        /** how near a finger finds a pin */
+        const val PIN_TOUCH = 34f
         private const val ENTRANCE_GREEN = 0xEB2E7D46.toInt() // argb(235, 46, 125, 70): the entrance marker
         private const val PIN_RED = 0xEB961410.toInt()      // argb(235, 150, 20, 16): the pins' red (a plain int: the companion stays pure)
         const val NO_PLAN_PINS = "No floor plan baked yet: the pins where they stand"
@@ -876,8 +1490,8 @@ class DungeonAtlasPane(
         /** every word the pane shows (i18n: es.json / fr.json carry each) */
         val WORDS = listOf(DUNGEONS, FOREVER, YOU_ARE_HERE, LEVELS, BOSSES, QUESTS, NO_BOSSES, ORDER_UNKNOWN, NO_QUESTS, NO_PLAN,
             PLAN_LOADING, LEVEL, NO_TABLE, UNPLACED, NO_PLAN_PINS, WAIT_CLOSE, WAIT_CLOSE_WHY, READING, READING_WHY, READ_FAILED,
-            READ_FAILED_WHY, "Open", "Back", FLOOR, ART_WHILE_CLOSED, ART_MAKING, ART_FAILED, ART_FLOOR_MISSING, ART_LOADING, PLACE, PLACE_HOW,
-            RESET_ASK, "Pick", "Drop", "Move", "Cancel", "Done", "Reset", "Yes", "No")
+            READ_FAILED_WHY, "Open", "Back", "Close", "Select", FLOOR, ART_WHILE_CLOSED, ART_MAKING, ART_FAILED, ART_FLOOR_MISSING, ART_LOADING,
+            NO_MAP, NO_PIN, LOOT, WAITING, DungeonJournal.HERE, DungeonJournal.FOR_LEVEL, DungeonJournal.ALL)
 
         /**
          * Pure, for the tests. [failure] = ArtHarvest.lastFailure's text: the dungeon step's own ("could not build dungeons: ...") and

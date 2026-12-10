@@ -940,6 +940,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             }
         }
         questsView.onJournalTips = { k -> journalTipsTap(k) }
+        // feat/dungeon-journal (the user's pick "One Dungeon Journal"): ONE view for both rooms - the Map room's Dungeons mode is the
+        // Quests room's Dungeon Journal tab (the same instance: the same dungeon, page and cursor in both)
+        questsView.useJournal(worldMapRoom.dungeons)
+        worldMapRoom.onJournalTips = { k -> journalTipsTap(k) }
         questsView.fight = { homeView.inFight() }
         mapView.onPolestarChoose = { questsView.openPolestar(path = true); show(Room.QUESTS) }
         worldMapRoom.onPolestarChoose = { questsView.openPolestar(path = true); show(Room.QUESTS) }
@@ -5358,7 +5362,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "qdbavail" -> { mapView.onQdbAvail(msg); questsView.onQuestieDoc(msg) }   // Map: QuestieDB's available quests, Home's "!" layer (Quests' add-on); the Questie tab's Available here
             // feat/questie-tab: the Quests room's Questie tab (Quests q83: zone progress, the completed quests' and the chains' pages)
             "qie", "qiedone", "qiechain" -> questsView.onQuestieDoc(msg)
-            "djt", "djtd" -> questsView.onJournalDoc(msg)      // feat/dj-pad part two: the Quests room's Journal tab (Quests.lua q84)
+            // feat/dj-pad part two, feat/dungeon-journal: the one Dungeon Journal's book (Quests.lua q85), drawn by either room
+            "djt", "djtd" -> { questsView.onJournalDoc(msg); if (worldMapRoom.dungeons.on) worldMapRoom.postInvalidate() }
             "qdbareas" -> mapView.onQdbAreas(msg)            // Map: QuestieDB's objective spawns, Home's quest areas (Quests' add-on)
             "padkeytest" -> TapBridge.onKeyTest(msg, current)  // Quests: L1's handshake + sweep trace (TapPad pad10c)
             // the Map room's painted world map: what this character has explored (Map.lua mapexpl)

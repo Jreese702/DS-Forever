@@ -36,6 +36,11 @@
 "Slow": "Lenta",
 "Fast": "Rápida",
 "Journal": "Diario",
+"Dungeon Journal": "Diario de mazmorras",
+"Details": "Detalles",
+"Killed": "Derrotado",
+"No map of this dungeon yet": "Aún no hay mapa de esta mazmorra",
+"Waiting for the journal": "Esperando al diario",
 "For your level": "Para tu nivel",
 "All dungeons": "Todas las mazmorras",
 "See drops": "Ver botín",
@@ -2782,6 +2787,7 @@
 "Step-by-step profession leveling, 1 to 300; its guide card shows in the Professions room": "Subida de profesiones paso a paso, de 1 a 300; su tarjeta guía aparece en la sala de Profesiones"
 },
 "templates": {
+"Needs level %s": "Requiere nivel %s",
 "Spirit Healer: faster, %s sickness": "Ángel de la resurrección: más rápido, %s de debilidad",
 "Levels %s-%s": "Niveles %s-%s",
 "%s bosses": "%s jefes",
