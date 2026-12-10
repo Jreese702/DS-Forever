@@ -1080,8 +1080,20 @@ class HomeView(
         val b = PadInput.isHeld(held, PadInput.SLOT_FACE_RIGHT)
         val was = bWasHeld
         bWasHeld = b                                           // before acting: onB may stop the reader that called us
-        if (b && !was) onB()
+        if (b && !was) {
+            // fix/b-bound-tap (the user on test 1642: "when b is bound, pressing B is still returning home instead of holding B"): B bound
+            // in a fight (PadMap m232: the router keeps it - its tap casts the binding, its hold is Back) - Home's B (the shrink / the
+            // close) waits for the hold's fire point, as the add-on's Back does; a tap is the binding's alone. A layer's B (ZL / ZR held)
+            // is never Home's anyway (onB's own rule)
+            val bound = padMap?.let { HomeFightFace.bRef(it) } != null && !(lent(castView) && castView.triggerHeld())
+            if (!bound) { onB(); return }
+            val seq = ++bSeq
+            val ms = HoldRelease.fireMs(HoldCast.need(), HoldCast.release.ft)
+            postDelayed({ if (seq == bSeq && bWasHeld) onB() }, ms)
+        } else if (!b && was) bSeq++                           // let go first: a tap (nothing of Home's)
     }
+    /** fix/b-bound-tap: the bound B's press now (a later press or its release voids the wait) */
+    private var bSeq = 0
 
     private fun onB() {
         if (typeWanted) return                                            // the tool's B comes through the guest (it closes the tool)
