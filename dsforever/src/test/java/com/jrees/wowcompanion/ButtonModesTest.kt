@@ -190,13 +190,13 @@ class ButtonModesTest {
             "md":{"lt:5":{"p":0,"d":1,"w":300}}}"""))
         val l2 = 1 shl 10
         HoldCast.padIn(1 shl 2, false, false, false, false, 1000)        // the bare X: no setting of its own
-        assertTrue(HoldCast.release.state(X) != HoldRelease.DT_HELD)
+        assertTrue(HoldCast.release.state(X) != HoldRelease.DP_DOWN)
         HoldCast.padIn(0, false, false, false, false, 1050)
         HoldCast.padIn(l2, false, false, false, false, 1100)              // LT down, then X
         HoldCast.padIn(l2 or (1 shl 2), false, false, false, false, 1120)
-        assertEquals("LT + X: its double tap", HoldRelease.DT_HELD, HoldCast.release.state(X))
+        assertEquals("LT + X: its double tap (watched for the picture; the router times it)", HoldRelease.DP_DOWN, HoldCast.release.state(X))
         HoldCast.padIn(l2, false, false, false, false, 1200)
-        assertEquals(HoldRelease.bitOf(X), HoldCast.keptMask())
+        assertEquals("its release passes as made (fix/dt-addon-clock)", 0, HoldCast.keptMask())
     }
 
     @Test fun theWatchDrawsNoRingForADoubleTapAndPacesItsOwnTime() {
