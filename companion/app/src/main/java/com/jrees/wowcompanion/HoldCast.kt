@@ -590,6 +590,9 @@ object HoldCast {
         val hk = msg.optString("hk")
         val now = clock()
         unanswered(now)
+        // PadMap m233 (fix/trig-code-mid): what the router read on the triggers' axes at a hold / double tap place's key-down, its
+        // keep, or a kept press's release - one WCHOLD line each ("ax pos=8 down L5:6.2/R6:6.2/c6/h6"), read only
+        axWord(msg.optString("ax", ""))?.let { log("ax pos=$pos ${if (hk == "keep" || hk == "rel") hk else "down"} $it") }
         // m206 THE FIRE AT THE LOOK: the clock's first look (the ring's real full point) and its need-th (the fire now)
         if (hk == "look") {
             val dt = msg.optDouble("dt", Double.NaN)
@@ -708,6 +711,9 @@ object HoldCast {
     @JvmStatic fun trigIn(l: Float, r: Float) { trigL = l; trigR = r }
     /** WinHandler.holdOut: the code for the free triggers now (0 none; [HoldRelease.markCode]); one call per write */
     @JvmStatic fun markCode(): Int = if (PlayModes.current == PlayMode.STREAM) 0 else release.markCode(clock())
+    /** PadMap m233: the router's trigger read word ("L5:6.2/R6:6.2/c6/h6", "L-/R-/c-/h6/a0,0,0", "none"); null for anything else */
+    fun axWord(w: String?): String? = w?.takeIf { it.length in 1..160 && AX_WORD.matches(it) }
+    private val AX_WORD = Regex("none|L(-|\\d{1,2}:(-?\\d{1,5}(\\.\\d+)?|\\?))/R(-|\\d{1,2}:(-?\\d{1,5}(\\.\\d+)?|\\?))/c(-|\\d{1,3})/h(-|\\d{1,2})(/a(-?\\d{1,5}(\\.\\d+)?)?(,-?\\d{1,5}(\\.\\d+)?)*)?")
     /** the analog value WinHandler writes for code [code] on a free trigger (0 = none): (code + 0.5) / 255, so the byte is the code */
     @JvmStatic fun markValue(code: Int): Float = if (code <= 0) 0f else (code + 0.5f) / 255f
     /**
