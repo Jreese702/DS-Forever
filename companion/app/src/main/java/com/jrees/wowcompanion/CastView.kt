@@ -874,8 +874,16 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         val icon = Icons.get(ref.icon)
         val hst = ref.stateId?.let { fightStates[it] }
         val sw = holdCdLeft(key, now)
+        // THE ALTERNATE'S ALERT (the user on test 1636: "I set one up on my alternate for my y button ... the small circle for my Y
+        // button did not [light]"): the hold's own look (its place and side, SkillAlert.forPlace alt) round this small circle, sized for
+        // it, under the badge - while the hold spell is ready (its state's usable bit, off its own cooldown) or its buff check is missing
+        val alk = if (ba > 0.004f) SkillAlert.forPlace(li + 1, pos, alt = true, id = ref.stateId ?: 0,
+            usable = hst == null || hst.u == 1, cooling = (hst != null && hst.cd == 1) || sw > 0f) else null
+        if (alk != null) next = min(next, 33L)
         if (ba > 0.004f) {
-            val bs = if (ba < 1f) c.saveLayerAlpha(bx - 2f * r, by - 2f * r, bx + 2f * r, by + 2f * r, (255 * ba).toInt()) else -1
+            val lr = if (alk != null) SkillAlert.SMALL_GLOW * r else 2f * r
+            val bs = if (ba < 1f) c.saveLayerAlpha(bx - lr, by - lr, bx + lr, by + lr, (255 * ba).toInt()) else -1
+            alk?.let { SkillAlert.draw(c, bx, by, r, true, it, now, small = true) }
             HoldArt.badge(c, bx, by, r, icon, sw, lit = ch >= 0f, filter = hst?.let { HoldArt.stateFilter(it.u, it.m, it.r) })
             if (bs >= 0) c.restoreToCount(bs)
         }
@@ -3000,8 +3008,10 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         if (!empty && b != null) {
             val sid = if (b.rk > 0) b.rk else if (b.k == "spell") b.id else 0
             val usable = st == null || st.u == 1; val cooling = st != null && st.cd == 1
-            // m231 each button its own: a controller place's own look (the band's layer and position), else - not a place - by spell
-            val lkNow = if (alertSet > 0) SkillAlert.forPlace(alertSet, pos0 + 1, sid, usable, cooling) else SkillAlert.now(sid, usable, cooling)
+            // m231 each button its own: a controller place's own look (the band's layer and position). The side (test 1636): the big
+            // face wears its PRESS's look only - a hold's look is its small circle's ([drawHold]); not a place (a takeover's face, a legacy
+            // key): none - never by spell (another button with the same spell is not this one)
+            val lkNow = if (alertSet > 0) SkillAlert.forPlace(alertSet, pos0 + 1, alt = false, id = sid, usable = usable, cooling = cooling) else null
             lkNow?.let { lk ->
                 SkillAlert.draw(c, cx, cy, half, circle, lk, now)
                 next = min(next, 33L)
@@ -3869,9 +3879,13 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
             if (tm >= 0.999f) c.clipRect(0f, 0f, 0f, 0f)                                       // all gone: drawn into nothing
             else c.saveLayerAlpha(-60f * k, -60f * k, 60f * k, 60f * k, (255 * HoldMorph.tapAlpha(tm)).toInt())
         }
+        // the 1636 fix: Home's band is a place too (its own alert by place and side; it used to fall back to the by-spell list, which
+        // lit every button showing a spell some other place's hold had an alert on)
+        alertSet = if (li < STATE_LAYERS) li + 1 else 0; pos0 = src
         next = min(next, drawSlot(c, pos, 0f, 0f, circle, b, stDraw,
             if (li < STATE_LAYERS) li * 8 + src else -1, now, pressed, flash, null,
             slotFightCd(li, src, fb, now)))                               // tcd1: a trigger layer's own (trigcd) too
+        alertSet = 0
         if (tapSave >= 0) c.restoreToCount(tapSave)
         next = min(next, drawTakeover(c, pos, src, li, circle, now))     // m195: a fired hold has the big face until its GCD ends
         next = min(next, drawHold(c, pos, src, li, circle, b, now))         // m190 / m195: the hold spell's badge, its charge ring

@@ -255,6 +255,59 @@ class SkillGearShotsTest {
         assertTrue("the greyed row sends nothing", cells.isEmpty())
     }
 
+    /** THE ALERT'S PREVIEW (the user on test 1636: "the alerts are hard to know what it looks like in the the settings without an
+     *  example"): the In combat page shows the button as Home draws it wearing the alert as set - the big face on the Press page, the
+     *  small hold circle on the Hold page - changed at once by a tap, and nothing of the real band's state touched (alerts2/ap*.png) */
+    @Test fun theAlertPreview() {
+        val dir = System.getenv("SKILL_GEAR_SHOTS")?.let { File(it, "alerts2").also { d -> d.mkdirs() } }
+        fun keep(b: Bitmap, n: String) { dir?.let { File(it, "$n.png").outputStream().use { o -> b.compress(Bitmap.CompressFormat.PNG, 100, o) } } }
+        // the preview's box: the skill row's right end (x 1080 .. 1184, y 272 .. 364 at 1240 wide)
+        val bx0 = 1080; val by0 = 272; val bx1 = 1184; val by1 = 364
+        fun count(b: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int, f: (Int, Int, Int) -> Boolean): Int {
+            var n = 0
+            for (y in y0 until y1) for (x in x0 until x1) { val p = b.getPixel(x, y); if (f((p shr 16) and 255, (p shr 8) and 255, p and 255)) n++ }
+            return n
+        }
+        val red = { r: Int, g: Int, b: Int -> r > 150 && g < 90 && b < 90 }
+        val blue = { r: Int, g: Int, b: Int -> b > 150 && r < 110 && g in 80..200 && b > g + 30 }
+        val green = { r: Int, g: Int, b: Int -> g > 140 && r < 120 && b < 140 && g > r + 50 }
+        val v = room(al = JSONObject().put("m", JSONObject().put("st", 1).put("c", 2).put("i", 3).put("sp", 2))
+            .put("a", JSONObject().put("st", 1).put("c", 3).put("i", 3).put("sp", 2)))
+        v.onPadTabCtl(ctl("combat", 2, 8))
+        touch(v, gearX, pressGearY)
+        val p1 = shot(v, "sg_ap_tmp"); keep(p1, "ap1_press_page_preview_main_glow_red")
+        assertTrue("the Press page's preview: the big face in red", count(p1, bx0, by0, bx1, by1, red) > 40)
+        touch(v, 994f + 3 * 32.5f + 13f, rowY(3, 1))                           // the fourth swatch: blue
+        assertEquals(PadMapModel.alertCells(false, 9), cells.last())
+        val p2 = shot(v, "sg_ap_tmp"); keep(p2, "ap2_press_page_preview_after_blue_tap")
+        assertTrue("a tap changes the preview at once (blue, no red)", count(p2, bx0, by0, bx1, by1, blue) > 40 && count(p2, bx0, by0, bx1, by1, red) == 0)
+        touch(v, chipX, rowY(2, 1))                                             // the style: glow -> pulse
+        val p3 = shot(v, "sg_ap_tmp"); keep(p3, "ap3_press_page_preview_pulse_blue")
+        touch(v, backX, backY)
+        touch(v, gearX, holdGearY)
+        val h1 = shot(v, "sg_ap_tmp"); keep(h1, "ap4_hold_page_preview_small_circle_glow_green")
+        // A (position 8) is the diamond's bottom: its small circle on the lower left (HoldArt.outer(7))
+        val mx = (bx0 + bx1) / 2; val my = by0 + 12 + 26 + 6
+        assertTrue("the Hold page's preview: green round the small circle (lower left)", count(h1, bx0, my, mx, by1, green) > 25)
+        assertEquals("and not round the big face's far side (upper right)", 0, count(h1, mx + 10, by0, bx1, my - 10, green))
+        // its own alert off: the preview plain
+        val o = room(al = JSONObject().put("m", JSONObject().put("st", 1).put("c", 2).put("i", 3).put("sp", 2)))
+        o.onPadTabCtl(ctl("combat", 2, 8))
+        touch(o, gearX, holdGearY)
+        val h2 = shot(o, "sg_ap_tmp"); keep(h2, "ap5_hold_page_preview_off")
+        assertEquals("off: no colour in the preview", 0, count(h2, bx0, by0, bx1, by1 - 20) { r, g, b -> green(r, g, b) || red(r, g, b) })      // (the spells' own icons are blue)
+        // ES / FR: the preview's word
+        for (l in listOf("es", "fr")) {
+            lang(l)
+            val t = room(al = JSONObject().put("a", JSONObject().put("st", 4).put("c", 5).put("i", 3).put("sp", 2)))
+            t.onPadTabCtl(ctl("combat", 2, 8)); touch(t, gearX, holdGearY)
+            keep(shot(t, "sg_ap_tmp"), "ap6_hold_page_preview_outline_purple_$l")
+        }
+        lang("en")
+        assertTrue("the real band is not lit by the preview (no fight, no places)", !SkillAlert.fight && SkillAlert.places.isEmpty() && SkillAlert.looks.isEmpty())
+        out?.let { File(it, "sg_ap_tmp.png").delete() }
+    }
+
     /** the add-on's `salert` document: the looks by spell id, the missing buffs, the fight; ready = usable and not cooling (not the
      *  GCD); a buff's check only while missing; nothing out of a fight */
     @Test fun theAlertDocument() {
@@ -277,13 +330,16 @@ class SkillGearShotsTest {
                 .put("m", JSONObject().put("st", 2).put("c", 2)).put("a", JSONObject().put("st", 3).put("c", 4).put("b", 1)))
             .put(JSONObject().put("s", 3).put("p", 8).put("id", 403).put("m", JSONObject().put("st", 1).put("c", 3)))
         SkillAlert.onDoc(JSONObject(d.toString()).put("f", true).put("ms", JSONArray()).put("pl", pl))
-        assertEquals(2, SkillAlert.forPlace(2, 8, 403, usable = true, cooling = false)?.c)
-        assertEquals(3, SkillAlert.forPlace(3, 8, 403, usable = true, cooling = false)?.c)
-        assertNull("a place with no alert", SkillAlert.forPlace(2, 5, 403, usable = true, cooling = false))
-        assertNull("not ready", SkillAlert.forPlace(3, 8, 403, usable = true, cooling = true))
+        assertEquals(2, SkillAlert.forPlace(2, 8, false, 403, usable = true, cooling = false)?.c)
+        assertEquals(3, SkillAlert.forPlace(3, 8, false, 403, usable = true, cooling = false)?.c)
+        assertNull("a place with no alert", SkillAlert.forPlace(2, 5, false, 403, usable = true, cooling = false))
+        assertNull("not ready", SkillAlert.forPlace(3, 8, false, 403, usable = true, cooling = true))
         SkillAlert.onDoc(JSONObject(d.toString()).put("f", true).put("ms", JSONArray().put(324)).put("pl", pl))
-        assertEquals("the hold's buff check, missing: its look on its own button", 4, SkillAlert.forPlace(2, 8, 403, usable = false, cooling = true)?.c)
-        assertNull("not on the other place", SkillAlert.forPlace(3, 8, 403, usable = false, cooling = true))
+        // the 1636 fix (button, side): the hold's buff check lights the hold's small circle only, never the big face
+        assertEquals("the hold's buff check, missing: its look on its own small circle", 4, SkillAlert.forPlace(2, 8, true, 324, usable = false, cooling = true)?.c)
+        assertEquals("the big face keeps the press's own look (ready)", 2, SkillAlert.forPlace(2, 8, false, 403, usable = true, cooling = false)?.c)
+        assertNull("the big face never wears the hold's look", SkillAlert.forPlace(2, 8, false, 403, usable = false, cooling = true))
+        assertNull("not on the other place", SkillAlert.forPlace(3, 8, true, 324, usable = false, cooling = true))
         // the ops (PadMap OV.alert.apply's)
         val lk = SkillAlert.Look()
         assertEquals(3, lk.opFor(SkillAlert.ROW_STYLE)); assertEquals(2, lk.copy(st = 4).opFor(SkillAlert.ROW_STYLE)); assertEquals(4, lk.copy(st = 4).opFor(SkillAlert.ROW_STYLE, -1))

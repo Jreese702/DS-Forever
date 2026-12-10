@@ -2,6 +2,11 @@
 -- nbar1 (issue #195 "Adaptative layout for action bars port to main screen", the user 2026-11-12: a "Nintendo" choice next to On / Off /
 -- Dynamic for the top screen's action bar, DS Forever's Nintendo-layout bar REPLACING the stock one in the same spot, the live layer
 -- only, cooldown + charge sweeps by the duration-object route with a dim fallback): WC.nbar / WC.nbarSet, at "THE NINTENDO BAR" below.
+-- nbar52 THE ALTERNATE'S ALERT ON ITS SMALL CIRCLE (the user on test 1636, 2026-12-09: "I set one up on my alternate for my y button
+-- but I also happen to have that skill on my dpad down. The dpad down lit up but the small circle for my Y button did not"): an alert is
+-- keyed by (button, main | alternate) - the main's look lights the button's big face only, the alternate's (hold / double tap) look
+-- lights only its small hold circle (hb.alg / hb.alo: our own textures under the badge's disc, sized for the circle), never the big
+-- face and never another button that shows the same spell. Same legal reads as nbar48 (usable / isActive, the missing buff).
 -- nbar50 B BOUND (PadMap m232; the user, 2026-12-09: "when something gets bound to it, back becomes the hold button"): the top bar's B
 -- shows its binding (In combat's on the live fight layer, Party mode's on the base layer) with the red Home swirl as its hold badge.
 -- nbar49 EACH BUTTON ITS OWN ALERT (PadMap m231; the user's pick 2026-12-09): a button wears its own place's look (its press's, or its hold
@@ -3019,7 +3024,7 @@ end
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar51", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar52", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -3265,46 +3270,86 @@ function NB.alertTick(fight)
         local b = f.btn[p]
         local pl = (type(list) == "table" and b and not NB.party) and list[(NB.set or 1) * 10 + p] or nil
         local id = b and b.csid
-        local v, on = nil, false
+        local v, on, va, onA = nil, false, nil, false
         if pl and b.kind ~= "empty" then
-            -- the side the button shows now (its press, or its hold spell's face), else the buff checks, else the hold's own ready
-            local sides = { { pl.m, pl.id }, { pl.a, pl.ida } }
-            for _, sd in ipairs(sides) do
-                local lk, sid = sd[1], sd[2]
-                if not on and lk and sid and sid == id then
-                    v = lk
-                    if lk.b == 1 then on = miss(sid) else on = NB.alertReady(sid, b.tapSt) end
-                end
+            -- nbar52 (button, main | alternate): the main's look on the big face while ITS spell is shown and ready (or its buff check is
+            -- missing); the alternate's look on the small hold circle while the hold's spell is ready (or its buff check is missing).
+            -- Never one side's look on the other's spot, never by spell on another button
+            if pl.m then
+                if pl.m.b == 1 then on = miss(pl.id) else on = pl.id ~= nil and pl.id == id and NB.alertReady(pl.id, b.tapSt) end
+                v = pl.m
             end
-            for _, sd in ipairs(sides) do
-                local lk, sid = sd[1], sd[2]
-                if not on and lk and lk.b == 1 and miss(sid) then v, on = lk, true end
+            if pl.a and b.hb and b.hold and b.hb:IsShown() then
+                if pl.a.b == 1 then onA = miss(pl.ida) else onA = pl.ida ~= nil and NB.alertReady(pl.ida, nil) end
+                va = pl.a
             end
-            if not on and pl.a and pl.a.b ~= 1 and pl.ida and pl.ida ~= id and NB.alertReady(pl.ida, nil) then v, on = pl.a, true end
         end
         if on then
             NB.alertArt(b)
-            local col = NB.AL_COL[v.c] or NB.AL_COL[1]
-            local a = NB.AL_A[v.i] or 0.7
-            local per = NB.AL_T[v.sp] or 0.9
-            local ph = (now % per) / per
-            local k = 1
-            if v.st == 2 or v.b == 1 then k = 0.35 + 0.65 * (0.5 + 0.5 * math.cos(ph * 2 * math.pi))
-            elseif v.st == 3 then k = ph < 0.5 and 1 or 0.08 end
-            if v.b == 1 and v.st ~= 4 then k = ph < 0.5 and 1 or 0.08 end     -- a missing buff always flashes
-            local tx, other = b.alg, b.alo
-            if v.st == 4 then tx, other = b.alo, b.alg end
-            pcall(tx.SetVertexColor, tx, col[1], col[2], col[3])
-            pcall(tx.SetAlpha, tx, a * k)
-            if not tx:IsShown() then tx:Show() end
-            if other:IsShown() then other:Hide() end
+            NB.alertPaint(b.alg, b.alo, v, now)
             b.alOn = true
         elseif b and b.alOn then
             if b.alg then b.alg:Hide() end
             if b.alo then b.alo:Hide() end
             b.alOn = nil
         end
+        if onA then
+            local hb = b.hb
+            NB.alertHoldArt(b)
+            NB.alertPaint(hb.alg, hb.alo, va, now)
+            b.alAOn = true
+        elseif b and b.alAOn then
+            if b.hb and b.hb.alg then b.hb.alg:Hide() end
+            if b.hb and b.hb.alo then b.hb.alo:Hide() end
+            b.alAOn = nil
+        end
     end
+end
+-- the look [v] at [now] on the glow [g] or the ring [o] (the other hidden): its colour, the intensity's alpha, the style's wave
+function NB.alertPaint(g, o, v, now)
+    local col = NB.AL_COL[v.c] or NB.AL_COL[1]
+    local a = NB.AL_A[v.i] or 0.7
+    local per = NB.AL_T[v.sp] or 0.9
+    local ph = (now % per) / per
+    local k = 1
+    if v.st == 2 or v.b == 1 then k = 0.35 + 0.65 * (0.5 + 0.5 * math.cos(ph * 2 * math.pi))
+    elseif v.st == 3 then k = ph < 0.5 and 1 or 0.08 end
+    if v.b == 1 and v.st ~= 4 then k = ph < 0.5 and 1 or 0.08 end     -- a missing buff always flashes
+    local tx, other = g, o
+    if v.st == 4 then tx, other = o, g end
+    pcall(tx.SetVertexColor, tx, col[1], col[2], col[3])
+    pcall(tx.SetAlpha, tx, a * k)
+    if not tx:IsShown() then tx:Show() end
+    if other:IsShown() then other:Hide() end
+end
+-- nbar52: the small hold circle's alert textures, made once, ON the badge (so they ride its morph and scale): a round glow (the circle
+-- mask, ADD) well beyond the badge and a round ring just beyond it, both under its disc (the badge's icon stays readable)
+NB.AL_HOLD_GLOW, NB.AL_HOLD_RING = 16, 6
+function NB.alertHoldArt(b)
+    local hb = b.hb
+    if hb.alg then return hb.alg end
+    local function circled(t)
+        local okM, m = pcall(function() return hb:CreateMaskTexture() end)
+        if okM and type(m) == "table" then
+            pcall(m.SetAllPoints, m, t)
+            if pcall(m.SetTexture, m, NB.MASK_FILE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE") then pcall(t.AddMaskTexture, t, m) end
+        end
+    end
+    local g = hb:CreateTexture(nil, "BACKGROUND", nil, 0)
+    g:SetPoint("CENTER", hb, "CENTER", 0, 0)
+    g:SetSize(NB.HOLD_R + NB.AL_HOLD_GLOW, NB.HOLD_R + NB.AL_HOLD_GLOW)
+    pcall(g.SetColorTexture, g, 1, 1, 1, 1)
+    circled(g)
+    pcall(g.SetBlendMode, g, "ADD")
+    g:Hide()
+    local o = hb:CreateTexture(nil, "BORDER", nil, 0)
+    o:SetPoint("CENTER", hb, "CENTER", 0, 0)
+    o:SetSize(NB.HOLD_R + NB.AL_HOLD_RING, NB.HOLD_R + NB.AL_HOLD_RING)
+    pcall(o.SetColorTexture, o, 1, 1, 1, 1)
+    circled(o)
+    o:Hide()
+    hb.alg, hb.alo = g, o
+    return g
 end
 -- nbar37 THE CASTING OUTLINE (the user: "on the not hold to cast buttons they don't glow at all when casting either and I want them
 -- to"): the button whose spell is the cast shown now (noteCast's castNow: by its spell id, else by its icon) wears the takeover's gold

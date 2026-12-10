@@ -18,8 +18,8 @@ import kotlin.math.cos
  *
  * The add-on's `salert` document: every In-combat alert of this character by spell id ([looks]), the buffs its last OUT-of-combat read
  * did not have at the fight's start ([missing]; a fight's auras are secret - the buff's own cast in the fight clears it) and whether a
- * fight runs ([fight]). The bottom screen's buttons (Home's band, tap to cast) wear the look while [fight] and the spell is usable and
- * off its cooldown (the add-on's plain usable bit and NeverSecret cooldown flag), or - a buff's check - while it is missing. Main thread.
+ * fight runs ([fight]). The bottom screen's buttons (Home's band by place and side: [forPlace]; tap to cast by spell) wear the look while
+ * [fight] and the spell is usable and off its cooldown (the add-on's plain usable bit and NeverSecret cooldown flag), or - a buff's check - while it is missing. Main thread.
  */
 object SkillAlert {
     /** [st] 1 glow / 2 pulse / 3 flash / 4 outline, [c] 1-6 the colour ([COLOURS]), [i] 1-3 the intensity, [sp] 1-3 the speed, [buff] a
@@ -103,18 +103,20 @@ object SkillAlert {
         return true
     }
 
-    /** m231: the look a controller place's button ([set] 1-4, [pos] 1-8) wears now, showing spell [id]: its own place's - the side whose
-     *  spell it shows (the press, or the hold's face) while ready, else a buff check of either side that is missing; never another
-     *  place's (a spell on two places: each its own). Null = none (a place with no alert: nothing, not the by-spell list) */
-    fun forPlace(set: Int, pos: Int, id: Int, usable: Boolean, cooling: Boolean): Look? {
+    /** m231 + THE SIDE (the user on test 1636, 2026-12-09: "I set one up on my alternate for my y button but I also happen to have that
+     *  skill on my dpad down. The dpad down lit up but the small circle for my Y button did not"): the look a controller place's button
+     *  ([set] 1-4, [pos] 1-8) wears now on ONE spot - its big face ([alt] false: the press's look, while the face shows the press's spell
+     *  [id] and it is ready, or its buff check is missing) or its small hold circle ([alt] true: the hold's look, [id] the hold's spell,
+     *  while ready or its buff check missing). Keyed by (button, side): never the other side's look, never another place's with the
+     *  same spell, never the by-spell list. Null = none */
+    fun forPlace(set: Int, pos: Int, alt: Boolean, id: Int, usable: Boolean, cooling: Boolean): Look? {
         if (!fight) return null
         val p = places[set * 10 + pos] ?: return null
-        for ((lk, sid) in listOf(p.m to p.id, p.a to p.ida)) {
-            if (lk == null || sid <= 0 || sid != id) continue
-            if (lk.buff) { if (sid in missing) return lk } else if (usable && !cooling) return lk
-        }
-        for ((lk, sid) in listOf(p.m to p.id, p.a to p.ida)) if (lk != null && lk.buff && sid in missing) return lk
-        return null
+        val lk = (if (alt) p.a else p.m) ?: return null
+        val sid = if (alt) p.ida else p.id
+        if (sid <= 0) return null
+        if (lk.buff) return lk.takeIf { sid in missing }
+        return lk.takeIf { sid == id && usable && !cooling }
     }
 
     /** the look spell [id] wears now (null = none): a fight, and ready ([usable] and not [cooling]: the GCD does not count) or a buff's
@@ -144,25 +146,30 @@ object SkillAlert {
     private val pLine by lazy { Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE } }
 
     /** the look drawn round a button of half-size [half] at ([cx], [cy]) ([circle] the face's round button): a soft halo of the colour
-     *  (glow / pulse / flash) or a ring of it (outline). Redraw again in 33 ms while shown */
-    fun draw(c: Canvas, cx: Float, cy: Float, half: Float, circle: Boolean, lk: Look, nowMs: Long) {
+     *  (glow / pulse / flash) or a ring of it (outline). [small]: the small hold circle of radius [half] - a wider halo and a thicker ring
+     *  for its size, so a few pixels' circle still shows it plainly. Redraw again in 33 ms while shown */
+    fun draw(c: Canvas, cx: Float, cy: Float, half: Float, circle: Boolean, lk: Look, nowMs: Long, small: Boolean = false) {
         val col = COLOURS[(lk.c - 1).coerceIn(0, 5)]
         val a = (strength(lk, nowMs) * 255f).toInt().coerceIn(0, 255)
         if (lk.st == 4) {
-            pLine.color = col; pLine.alpha = a; pLine.strokeWidth = half * 0.16f
-            val r = half + half * 0.12f
+            pLine.color = col; pLine.alpha = a; pLine.strokeWidth = half * (if (small) 0.34f else 0.16f)
+            val r = half + half * (if (small) 0.24f else 0.12f)
             if (circle) c.drawCircle(cx, cy, r, pLine)
             else c.drawRoundRect(RectF(cx - r, cy - r, cx + r, cy + r), half * 0.3f, half * 0.3f, pLine)
             return
         }
-        val r = half * 1.55f
+        val r = half * (if (small) SMALL_GLOW else 1.55f)
         val solid = Color.argb(a, Color.red(col), Color.green(col), Color.blue(col))
         val clear = Color.argb(0, Color.red(col), Color.green(col), Color.blue(col))
-        // a band of the colour round the button's edge (clear over the icon's middle: the spell stays readable)
-        pGlow.shader = RadialGradient(cx, cy, r, intArrayOf(clear, clear, solid, clear), floatArrayOf(0f, 0.42f, 0.66f, 1f), Shader.TileMode.CLAMP)
+        // a band of the colour round the button's edge (clear over the icon's middle: the spell stays readable); the small circle's band
+        // starts at its own edge (1 / SMALL_GLOW of the halo) and is wider
+        val stops = if (small) floatArrayOf(0f, 0.40f, 0.56f, 1f) else floatArrayOf(0f, 0.42f, 0.66f, 1f)
+        pGlow.shader = RadialGradient(cx, cy, r, intArrayOf(clear, clear, solid, clear), stops, Shader.TileMode.CLAMP)
         c.drawCircle(cx, cy, r, pGlow)
         pGlow.shader = null
     }
+    /** the small hold circle's halo, x its radius */
+    const val SMALL_GLOW = 2.4f
 
     /** tests */
     fun reset() { looks = emptyMap(); missing = emptySet(); fight = false; places = emptyMap() }

@@ -153,7 +153,7 @@ check('if tc.view == "combat" and isFace(h) then' in ptc, '6. A on B (In combat)
 # ---------------------------------------------------------------- (6b) THE TOP BAR (ActionBar nbar50)
 ab = open(os.path.join(os.path.dirname(HERE), 'companion', 'app', 'src', 'main', 'assets', 'companion', 'addons', 'WowCompanion',
                        'ActionBar.lua'), encoding='utf-8').read()
-check('V = "nbar51"' in ab and ('Media' + chr(92) * 2 + 'home_red_swirl"') in ab and 'pcall(NB.bBack, b, set == 1 and' in ab
+check('V = "nbar52"' in ab and ('Media' + chr(92) * 2 + 'home_red_swirl"') in ab and 'pcall(NB.bBack, b, set == 1 and' in ab
       and ab.index('pcall(NB.holdShow, b, set, page)') < ab.index('pcall(NB.bBack, b, set == 1 and'),
       "6b. the top bar: B's hold badge is the red Home swirl while its binding shows (after holdShow, which hides it)")
 tga = os.path.join(os.path.dirname(HERE), 'companion', 'app', 'src', 'main', 'assets', 'companion', 'addons', 'WowCompanion', 'Media',

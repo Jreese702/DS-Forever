@@ -2027,19 +2027,17 @@ class PadTabPage(
         val icon = ref?.let { Icons.get(it.icon) } ?: if (!alt) iconOf(m, sl, pos) else null
         val name = ref?.name ?: if (!alt) nameOf(m, sl) else "Nothing"
         val iy = top + 92f
-        val look = if (fightTab) alertNow(sl, alt) else null
-        if (look != null) {
-            SkillAlert.draw(c, x0 + 8f + 32f, iy + 32f, 32f, false, look, SystemClock.uptimeMillis())
-            host.postInvalidateDelayed(33L)
-        }
+        // the rows (asked here: the alert's PREVIEW takes the skill row's right end when the page has the alert)
+        val rows = sheetRowsOf(m, sl, sheet)
+        val preview = fightTab && SkillAlert.ROW_ON in rows
         UiKit.spell(c, icon, x0 + 8f, iy, 64f, UiKit.Spell.KNOWN, rank = SpellRanks.of(ref?.spellId))
         val kindWord = Tr.t(if (sl?.pos == 7) "Tap" else if (!alt) "Press" else if (md?.dt == true) "Double tap" else "Hold")
         c.drawText(kindWord, x0 + 90f, iy + 24f, pd)
         gear(c, RectF(x0 + 90f + pd.measureText(kindWord) + 12f, iy + 2f, x0 + 90f + pd.measureText(kindWord) + 40f, iy + 30f), false)
         val ps = UiKit.inkPaint(30f)
-        c.drawText(TextUtils.ellipsize(Tr.t(name), TextPaint(ps), x1 - x0 - 98f, TextUtils.TruncateAt.END).toString(), x0 + 90f, iy + 60f, ps)
+        c.drawText(TextUtils.ellipsize(Tr.t(name), TextPaint(ps), x1 - x0 - 98f - (if (preview) PREVIEW_W + 10f else 0f), TextUtils.TruncateAt.END).toString(), x0 + 90f, iy + 60f, ps)
+        if (preview) drawAlertPreview(c, m, sl, alt, RectF(x1 - PREVIEW_W, iy - 8f, x1, iy + PREVIEW_H - 8f))
         // the rows
-        val rows = sheetRowsOf(m, sl, sheet)
         val rects = sheetRowRects(rows, w)
         val pl = UiKit.inkPaint(SHEET_TEXT + 2f)
         for ((i, row) in rows.withIndex()) {
@@ -2097,6 +2095,51 @@ class PadTabPage(
             c.drawText(TextUtils.ellipsize(Tr.t(it), TextPaint(pw), x1 - x0, TextUtils.TruncateAt.END).toString(), act.centerX(), act.top - 18f, pw)
         }
         UiKit.button(c, act, "Back", glyph(7), if (isDown(DOWN_SHEET_BACK)) UiKit.Button.DOWN else UiKit.Button.UP)
+    }
+    /**
+     * THE ALERT'S PREVIEW (the user on test 1636, 2026-12-09: "the alerts are hard to know what it looks like in the the settings without an
+     * example"): in [box], on Home's dark ground, the button as Home's band draws it - the D-pad's square or the face's round button
+     * with the press's spell - wearing the alert AS SET NOW (the echo of a tap at once, else the padmap's): on the Press page round the
+     * big face, on the Hold / Double tap page round the button's SMALL hold circle (the hold spell's badge on its cluster's outer side),
+     * at the band's proportions, animated by the same painter (SkillAlert.draw). Drawn here only: nothing is sent, the real band and the
+     * top screen are not lit (they light in a fight alone). Off: the button plain
+     */
+    private fun drawAlertPreview(c: Canvas, m: PadMapModel.Map, sl: PadMapModel.Slot?, alt: Boolean, box: RectF) {
+        val now = SystemClock.uptimeMillis()
+        val look = alertNow(sl, alt)
+        pGear.style = Paint.Style.FILL; pGear.color = Theme.ink
+        c.drawRoundRect(box, 10f, 10f, pGear)
+        pGear.style = Paint.Style.STROKE; pGear.strokeWidth = 2f; pGear.color = Theme.bronze
+        c.drawRoundRect(box, 10f, 10f, pGear)
+        pGear.style = Paint.Style.FILL
+        val circle = pos >= 5
+        val half = PREVIEW_HALF
+        val iconHalf = half - 3f * (half / 19f)                     // the band's 38-unit button, its icon 3 units in
+        val cx = box.centerX(); val cy = box.top + 12f + half + 6f
+        val faceRef = PadMapModel.fightRef(sl)
+        val faceIcon = faceRef?.let { Icons.get(it.icon) } ?: iconOf(m, sl, pos)
+        // the press's look: round the big face (a halo under it, an outline over it, as the band draws it)
+        if (look != null && !alt && look.st != 4) SkillAlert.draw(c, cx, cy, half, circle, look, now)
+        pGear.color = 0xFF14100C.toInt()
+        if (circle) c.drawCircle(cx, cy, half, pGear) else c.drawRoundRect(RectF(cx - half, cy - half, cx + half, cy + half), half / 7f, half / 7f, pGear)
+        HoldArt.bigFace(c, cx, cy, iconHalf, faceIcon, circle)
+        pGear.style = Paint.Style.STROKE; pGear.strokeWidth = 2.5f; pGear.color = Theme.bronze
+        if (circle) c.drawCircle(cx, cy, iconHalf + 1f, pGear) else c.drawRoundRect(RectF(cx - iconHalf - 1f, cy - iconHalf - 1f, cx + iconHalf + 1f, cy + iconHalf + 1f), half / 7f, half / 7f, pGear)
+        pGear.style = Paint.Style.FILL
+        if (look != null && !alt && look.st == 4) SkillAlert.draw(c, cx, cy, half, circle, look, now)
+        // the hold's small circle (the Hold / Double tap page, or any button with a hold): the band's badge at its place and size
+        val hold = sl?.holdOf(true)
+        if (alt || hold != null) {
+            val (ox, oy) = HoldArt.outer(pos - 1)
+            val bx = cx + ox * (if (circle) 0.703f else 0.662f) * iconHalf
+            val by = cy + oy * (if (circle) 0.581f else 0.727f) * iconHalf
+            val r = (if (circle) 0.486f else 0.468f) * iconHalf
+            if (look != null && alt) SkillAlert.draw(c, bx, by, r, true, look, now, small = true)
+            HoldArt.badge(c, bx, by, r, hold?.let { Icons.get(it.icon) }, -1f, lit = false)
+        }
+        val pc = UiKit.bodyPaint(15f, if (look != null) Theme.parchment else Theme.dim).apply { textAlign = Paint.Align.CENTER }
+        c.drawText(UiKit.fitEnd(Tr.t(if (look != null) "Preview" else "Off"), pc, box.width() - 8f), box.centerX(), box.bottom - 8f, pc)
+        if (look != null) host.postInvalidateDelayed(33L)
     }
     private fun sheetLabel(row: String, md: ButtonModes.Mode?): String = when (row) {
         ROW_MAIN -> "Casts"
@@ -3328,6 +3371,10 @@ class PadTabPage(
         private const val SHEET_TEXT = 22f
         private const val SHEET_TOP = 364f
         private const val SHEET_HEAD = 40f
+        /** the alert's preview box (the skill row's right end) and its button's half size (the band's button at about its size on Home) */
+        const val PREVIEW_W = 104f
+        const val PREVIEW_H = 92f
+        const val PREVIEW_HALF = 26f
         const val SHEET_ALERT_NOTE = "In fights, on this skill's buttons"
         const val SHEET_COMBAT_TAB = "Skill alerts are on the In combat tab"
         const val SHEET_B = "Press B to go back"
