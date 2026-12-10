@@ -178,22 +178,48 @@ class DungeonAtlasTest {
     }
 
     @Test fun theKeys() {
+        // feat/dungeon-journal: the one Dungeon Journal's keys - Up at the top hands the cursor up (the Quests room's tab row), never wraps
         val n = DungeonAtlas.Nav()
-        assertEquals(DungeonAtlas.Do.None, n.press("PADDUP", 5, 0))
-        assertEquals("up wraps to the last", 4, n.sel)
-        n.press("PADDDOWN", 5, 0)
+        assertEquals("Up at the top: the room's", DungeonAtlas.Do.Top, n.press("PADDUP", 5, 0))
         assertEquals(0, n.sel)
+        n.press("PADDDOWN", 5, 0); n.press("PADDDOWN", 5, 0)
+        assertEquals(2, n.sel)
+        repeat(5) { n.press("PADDDOWN", 5, 0) }
+        assertEquals("the list stops at the last", 4, n.sel)
+        n.sel = 0
         assertEquals(DungeonAtlas.Do.Open(0), n.press("PAD1", 5, 0))
         assertEquals(DungeonAtlas.View.PAGE, n.view)
-        n.press("PADDDOWN", 5, 3); n.press("PADDDOWN", 5, 3); n.press("PADDDOWN", 5, 3)
+        // the page: 2 bosses then 1 quest
+        n.press("PADDDOWN", 5, 3, 2); n.press("PADDDOWN", 5, 3, 2); n.press("PADDDOWN", 5, 3, 2)
         assertEquals("the page's rows stop at the last", 2, n.row)
-        assertEquals(DungeonAtlas.Do.Floor(1), n.press("PADRSHOULDER", 5, 3))
-        assertEquals(DungeonAtlas.Do.Floor(-1), n.press("PADLSHOULDER", 5, 3))
-        assertEquals(DungeonAtlas.Do.Storey, n.press("PAD3", 5, 3))
-        assertEquals("B: the page back to the list", DungeonAtlas.Do.Back, n.press("PAD2", 5, 3))
+        assertEquals(DungeonAtlas.Do.Floor(1), n.press("PADRSHOULDER", 5, 3, 2))
+        assertEquals(DungeonAtlas.Do.Floor(-1), n.press("PADDLEFT", 5, 3, 2))
+        assertEquals(DungeonAtlas.Do.Storey, n.press("PAD3", 5, 3, 2))
+        // A on the quest: its card, its buttons walked with Left / Right, A acts
+        assertEquals(DungeonAtlas.Do.Pick(2), n.press("PAD1", 5, 3, 2))
+        assertEquals(DungeonAtlas.Card.QUEST, n.card)
+        n.press("PADDRIGHT", 5, 3, 2, btns = 2); assertEquals(1, n.btn)
+        n.press("PADDRIGHT", 5, 3, 2, btns = 2); assertEquals("held at the last button", 1, n.btn)
+        assertEquals(DungeonAtlas.Do.Act(1), n.press("PAD1", 5, 3, 2, btns = 2))
+        assertEquals("B: the card closes (one level)", DungeonAtlas.Do.Close, n.press("PAD2", 5, 3, 2, btns = 2))
+        assertEquals(DungeonAtlas.Card.NONE, n.card)
+        // A on a boss: its card, Up / Down walk the loot; B first leaves the loot, then the card
+        n.press("PADDUP", 5, 3, 2); n.press("PADDUP", 5, 3, 2)
+        assertEquals(0, n.row)
+        assertEquals(DungeonAtlas.Do.Pick(0), n.press("PAD1", 5, 3, 2))
+        assertEquals(DungeonAtlas.Card.BOSS, n.card)
+        n.press("PADDDOWN", 5, 3, 2, items = 2); n.press("PADDDOWN", 5, 3, 2, items = 2); n.press("PADDDOWN", 5, 3, 2, items = 2)
+        assertEquals("the loot stops at the last", 1, n.item)
+        assertEquals(DungeonAtlas.Do.None, n.press("PAD2", 5, 3, 2, items = 2)); assertEquals(-1, n.item)
+        assertEquals(DungeonAtlas.Do.Close, n.press("PAD2", 5, 3, 2, items = 2))
+        assertEquals("Up at the page's top: the room's", DungeonAtlas.Do.Top, n.press("PADDUP", 5, 3, 2))
+        assertEquals("B: the page back to the list", DungeonAtlas.Do.Back, n.press("PAD2", 5, 3, 2))
         assertEquals(DungeonAtlas.View.LIST, n.view)
-        assertEquals("B on the list: the map", DungeonAtlas.Do.Leave, n.press("PAD2", 5, 0))
+        assertEquals("B on the list: the room's (the map / Home)", DungeonAtlas.Do.Leave, n.press("PAD2", 5, 0))
         assertEquals(DungeonAtlas.Do.None, n.press("PAD1", 0, 0))
+        // a finger on a row: its card straight away
+        n.openOn(1); n.pick(2, 2)
+        assertEquals(DungeonAtlas.Card.QUEST, n.card)
     }
 
     @Test fun floorsStepAndWrap() {
