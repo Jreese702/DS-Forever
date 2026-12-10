@@ -49,6 +49,36 @@ object SreyesPins {
         return px to py
     }
 
+    /**
+     * DEFAULT SPOTS (the user, 2026-12-09: "can you just pin the bosses for me based on dungeon journal?"): where each boss stands on
+     * his picture, as fractions of it; the player's own hand-placed spot overrides a boss's, and Reset returns to these.
+     * Boss spots checked against the community DungeonJournal add-on.
+     * City of Dalaran: his map is the city above; Atrexis the Grave Knight and Lyn the Ignored are in the Underbelly below it, which
+     * his map does not show, so they have no default (the player may still place them).
+     */
+    val DEFAULTS: Map<String, Map<String, Pair<Double, Double>>> = mapOf(
+        "lordaeron" to mapOf(
+            "Witherfang" to (0.7048 to 0.3690), "The Baron" to (0.6157 to 0.6504), "Viktor the Vile" to (0.3768 to 0.6652),
+            "The Abandoned" to (0.4194 to 0.5248), "Bjork" to (0.3458 to 0.2202), "Rath'mael" to (0.4604 to 0.6215),
+            "Lordaeron Captain" to (0.5006 to 0.3006)),
+        "thanes" to mapOf(
+            "Faldrim Anvilmar" to (0.5099 to 0.6682), "Magmatus" to (0.7482 to 0.4781), "Plunder" to (0.5109 to 0.5154),
+            "Durgen Dirgehammer" to (0.5093 to 0.1703)),
+        "dalaran" to mapOf(
+            "Mana Devourer" to (0.4163 to 0.7309), "Fel Ancient" to (0.5140 to 0.5493), "Unstable Sentinel" to (0.6148 to 0.4131),
+            "Arcanic Enigma" to (0.6693 to 0.5036), "Arcane Anomaly" to (0.5274 to 0.8438), "Shade of the Archmage" to (0.5201 to 0.2404)),
+        "wetdig" to mapOf(
+            "Saltspine" to (0.5503 to 0.3616), "Shadetooth" to (0.2989 to 0.4942), "Relic Guardian" to (0.3245 to 0.6875),
+            "Highland Horror" to (0.0824 to 0.4059)),
+    )
+    /** the way in, where his map shows it (Dalaran's is in the Underbelly: none) */
+    val ENTRANCES: Map<String, Pair<Double, Double>> = mapOf(
+        "lordaeron" to (0.6124 to 0.2144), "thanes" to (0.5110 to 0.9442), "wetdig" to (0.8888 to 0.2583))
+    /** [id]'s default spots, clamped as every spot is */
+    fun defaultsOf(id: String): Map<String, Pair<Double, Double>> = DEFAULTS[id].orEmpty().mapValues { (_, p) -> clamp(id, p.first, p.second) }
+    /** [id]'s entrance, clamped (null: none on his map) */
+    fun entrance(id: String): Pair<Double, Double>? = ENTRANCES[id]?.let { clamp(id, it.first, it.second) }
+
     /** the bosses of [names] with no spot in [placed] */
     fun unplaced(names: List<String>, placed: Map<String, Pair<Double, Double>>): Int = names.count { it !in placed }
 
@@ -60,16 +90,19 @@ object SreyesPins {
         override fun remove(k: String) { p.edit().remove(k).apply() }
     }
 
-    /** the hand-placed spots, per dungeon: boss name -> (x, y) fractions of his picture */
-    class Store(private val kv: Kv) {
+    /** the spots, per dungeon: boss name -> (x, y) fractions of his picture: the [defaults], each overridden by the player's own */
+    class Store(private val kv: Kv, private val defaults: (String) -> Map<String, Pair<Double, Double>> = ::defaultsOf) {
         private val cache = HashMap<String, Map<String, Pair<Double, Double>>>()
-        fun of(id: String): Map<String, Pair<Double, Double>> = cache.getOrPut(id) { decode(kv.get(key(id))) }
+        /** the player's own (hand-placed) spots only */
+        fun own(id: String): Map<String, Pair<Double, Double>> = cache.getOrPut(id) { decode(kv.get(key(id))) }
+        /** every spot shown: the defaults, the player's own over them */
+        fun of(id: String): Map<String, Pair<Double, Double>> = defaults(id) + own(id)
         fun put(id: String, boss: String, x: Double, y: Double) {
             val (cx, cy) = clamp(id, x, y)
-            val m = of(id) + (boss to (cx to cy))
+            val m = own(id) + (boss to (cx to cy))
             cache[id] = m; kv.put(key(id), encode(m))
         }
-        /** the dungeon's every spot gone (its own reset; the other dungeons keep theirs) */
+        /** the player's spots of the dungeon gone: back to the defaults (its own reset; the other dungeons keep theirs) */
         fun reset(id: String) { cache[id] = emptyMap(); kv.remove(key(id)) }
         private fun key(id: String) = "pins.$id"
         companion object {
@@ -130,7 +163,7 @@ object SreyesPins {
                 "PADDUP" -> if (names.isNotEmpty()) sel = (sel - 1).coerceAtLeast(0)
                 "PADDDOWN" -> if (names.isNotEmpty()) sel = (sel + 1).coerceAtMost(names.size - 1)
                 "PAD1" -> names.getOrNull(sel)?.let { pick(sel, it, store) }
-                "PAD3" -> if (store.of(id).isNotEmpty()) confirmReset = true
+                "PAD3" -> if (store.own(id).isNotEmpty()) confirmReset = true
                 "PAD2", "PAD4" -> close()
             }
             return true

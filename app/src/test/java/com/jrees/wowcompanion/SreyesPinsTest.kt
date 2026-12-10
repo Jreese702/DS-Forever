@@ -63,21 +63,46 @@ class SreyesPinsTest {
         assertEquals(2, SreyesPins.marks("wetdig").size)
     }
 
+    @Test fun defaultSpotsForHisFourOverriddenByTheirOwn() {
+        val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "companion/app/src/main/assets").isDirectory }
+        val table = org.json.JSONObject(File(root, "companion/app/src/main/assets/dungeons/dungeons.json").readText()).getJSONArray("dungeons")
+        val bosses = (0 until table.length()).map { table.getJSONObject(it) }.associate { o ->
+            o.getString("id") to o.getJSONArray("bosses").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("n") } } }
+        val want = mapOf("lordaeron" to 7, "thanes" to 4, "dalaran" to 6, "wetdig" to 4)
+        for ((id, n) in want) {
+            val d = SreyesPins.defaultsOf(id)
+            assertEquals(id, n, d.size)
+            for (name in d.keys) assertTrue("$id: $name is in the boss list", name in bosses.getValue(id))
+            for ((_, p) in d) for (m in SreyesPins.marks(id)) assertFalse("$id off the watermark", m.grow(SreyesPins.PIN_R - 1e-6).has(p.first, p.second))
+        }
+        assertEquals(listOf("Witherfang", "The Baron", "Viktor the Vile", "The Abandoned", "Bjork", "Rath'mael", "Lordaeron Captain"), bosses["lordaeron"])
+        assertEquals(8, bosses.getValue("dalaran").size)                 // two in the Underbelly: no default spot
+        assertEquals(2, SreyesPins.unplaced(bosses.getValue("dalaran"), SreyesPins.defaultsOf("dalaran")))
+        assertNotNull(SreyesPins.entrance("lordaeron")); assertNotNull(SreyesPins.entrance("thanes")); assertNull(SreyesPins.entrance("dalaran"))
+        // the player's own spot wins for that boss; Reset is back to the defaults, not empty
+        val st = SreyesPins.Store(MapKv())
+        assertEquals(7, st.of("lordaeron").size); assertTrue(st.own("lordaeron").isEmpty())
+        st.put("lordaeron", "Bjork", 0.5, 0.5)
+        assertEquals(0.5 to 0.5, st.of("lordaeron")["Bjork"]); assertEquals(7, st.of("lordaeron").size)
+        st.reset("lordaeron")
+        assertEquals(SreyesPins.defaultsOf("lordaeron"), st.of("lordaeron"))
+    }
+
     @Test fun keptPerDungeonAsFractionsAndReset() {
         val kv = MapKv()
         val st = SreyesPins.Store(kv)
-        st.put("lordaeron", "First Boss", 0.25, 0.40)
-        st.put("dalaran", "Second Boss", 0.5, 0.5)
+        st.put("dunA", "First Boss", 0.25, 0.40)
+        st.put("dunB", "Second Boss", 0.5, 0.5)
         // a fresh store over the same preferences reads them back (the app restarted)
         val again = SreyesPins.Store(kv)
-        assertEquals(0.25 to 0.40, again.of("lordaeron")["First Boss"])
-        assertNull(again.of("lordaeron")["Second Boss"])
-        assertEquals(2, SreyesPins.unplaced(names, again.of("lordaeron")))
-        again.reset("lordaeron")
-        assertTrue(SreyesPins.Store(kv).of("lordaeron").isEmpty())
-        assertEquals("the other dungeon keeps its pins", 0.5 to 0.5, SreyesPins.Store(kv).of("dalaran")["Second Boss"])
+        assertEquals(0.25 to 0.40, again.of("dunA")["First Boss"])
+        assertNull(again.of("dunA")["Second Boss"])
+        assertEquals(2, SreyesPins.unplaced(names, again.of("dunA")))
+        again.reset("dunA")
+        assertTrue(SreyesPins.Store(kv).of("dunA").isEmpty())
+        assertEquals("the other dungeon keeps its pins", 0.5 to 0.5, SreyesPins.Store(kv).of("dunB")["Second Boss"])
         // only the app's own key per dungeon
-        assertEquals(setOf("pins.dalaran"), kv.m.keys)
+        assertEquals(setOf("pins.dunB"), kv.m.keys)
         // a name with spaces and quotes round-trips; junk lines are dropped
         val m = mapOf("Lord \"X\", the 2nd" to (0.1 to 0.9))
         assertEquals(m, SreyesPins.Store.decode(SreyesPins.Store.encode(m)))
@@ -87,7 +112,7 @@ class SreyesPinsTest {
     @Test fun controllerPicksMovesDropsCancelsResets() {
         val st = SreyesPins.Store(MapKv())
         val e = SreyesPins.Editor()
-        e.open("lordaeron", names, st)
+        e.open("dunA", names, st)
         assertEquals(0, e.sel)
         e.key("PAD1", names, st)                              // A picks the first: it starts in the middle
         assertTrue(e.carrying); assertEquals(0.5, e.x, 1e-9)
@@ -96,32 +121,32 @@ class SreyesPinsTest {
         assertEquals(0.6, e.x, 1e-9); assertEquals(0.44, e.y, 1e-9)
         e.key("PAD1", names, st)                              // A drops: saved, the next boss selected
         assertFalse(e.carrying)
-        assertEquals(0.6, st.of("lordaeron")["First Boss"]!!.first, 1e-9)
+        assertEquals(0.6, st.of("dunA")["First Boss"]!!.first, 1e-9)
         assertEquals(1, e.sel)
         e.key("PAD1", names, st); e.key("PADDLEFT", names, st); e.key("PAD2", names, st)   // B cancels: nothing saved
-        assertFalse(e.carrying); assertNull(st.of("lordaeron")["Second Boss"])
+        assertFalse(e.carrying); assertNull(st.of("dunA")["Second Boss"])
         e.key("PAD1", names, st); e.nudge(0.9, 0.9); e.key("PAD1", names, st)               // the stick into the watermark: clamped
-        val p = st.of("lordaeron")["Second Boss"]!!
+        val p = st.of("dunA")["Second Boss"]!!
         assertFalse(SreyesPins.MARK_BOTTOM_RIGHT.grow(SreyesPins.PIN_R - 1e-6).has(p.first, p.second))
         // A on a placed boss picks it up where it is
         e.sel = 0; e.key("PAD1", names, st); assertEquals(0.6, e.x, 1e-9); e.key("PAD2", names, st)
         e.key("PAD3", names, st); assertTrue(e.confirmReset)  // X asks; B says no
-        e.key("PAD2", names, st); assertFalse(e.confirmReset); assertEquals(2, st.of("lordaeron").size)
+        e.key("PAD2", names, st); assertFalse(e.confirmReset); assertEquals(2, st.of("dunA").size)
         e.key("PAD3", names, st); e.key("PAD1", names, st)    // X, then A: this dungeon's pins gone
-        assertTrue(st.of("lordaeron").isEmpty())
+        assertTrue(st.of("dunA").isEmpty())
         e.key("PAD2", names, st); assertFalse(e.on)           // B leaves the edit mode
     }
 
     @Test fun fingerDragsFromTheListOntoTheMap() {
         val st = SreyesPins.Store(MapKv())
         val e = SreyesPins.Editor()
-        e.open("thanes", names, st)
+        e.open("dunC", names, st)
         e.touchPick(2, names, st)
         assertTrue(e.carrying && e.finger && !e.fingerOnMap)
         e.touchMove(0.3, 0.3); e.touchUp(names, st)
-        assertEquals(0.3 to 0.3, st.of("thanes")["Third Boss"])
+        assertEquals(0.3 to 0.3, st.of("dunC")["Third Boss"])
         e.touchPick(0, names, st); e.touchMove(0.3, 0.3); e.touchMove(null, null); e.touchUp(names, st)  // lifted off the map
-        assertFalse(e.carrying); assertNull(st.of("thanes")["First Boss"])
+        assertFalse(e.carrying); assertNull(st.of("dunC")["First Boss"])
     }
 
     // ---------------------------------------------------------------- the page, through the real room
@@ -161,46 +186,43 @@ class SreyesPinsTest {
         val d = p.atlas.byId("lordaeron")
         assertNotNull("Ruins of Lordaeron in the table", d); d!!
         assertTrue("it has bosses to place", d.bosses.isNotEmpty())
+        // his four with the default pins (and the entrance where his map shows it)
+        for (id in listOf("lordaeron", "thanes", "dalaran", "wetdig")) {
+            val dd = p.atlas.byId(id) ?: continue
+            p.openOn(dd, auto = false)
+            assertEquals(id, SreyesPins.defaultsOf(id), p.placedOf(dd))
+            save("dj_default_pins_$id.png", frames(v))
+        }
         p.openOn(d, auto = false)
-        save("pins_0_his_map_nothing_placed.png", frames(v))
         assertTrue(p.canPlace(d))
-        // Y: the edit mode
+        // Y: the edit mode; A picks the first boss (from its default spot), the D-pad moves it, A drops: the player's own spot
         p.key("PAD4"); assertTrue(p.edit.on)
         save("pins_1_edit_mode.png", frames(v))
-        // A picks the first boss, the D-pad carries it (made-up spot, for the look)
-        p.key("PAD1"); repeat(14) { p.key("PADDLEFT") }; repeat(6) { p.key("PADDUP") }
+        val first = d.bosses[0].name
+        val was = p.placedOf(d).getValue(first)
+        p.key("PAD1"); repeat(8) { p.key("PADDLEFT") }
         save("pins_2_carrying_first_boss.png", frames(v))
         p.key("PAD1")
-        // the rest by a finger's drag from its row (made-up spots)
-        val spots = listOf(0.62 to 0.30, 0.48 to 0.66, 0.74 to 0.58, 0.30 to 0.70, 0.55 to 0.45)
-        val r = android.graphics.RectF()
+        assertEquals(was.first - 0.08, p.placedOf(d).getValue(first).first, 1e-9)
+        // a finger drags the second from its row
+        frames(v, 1)
         val art = p.javaClass.getDeclaredField("sreyesRect").apply { isAccessible = true }.get(p) as android.graphics.RectF
         @Suppress("UNCHECKED_CAST")
         val rows = p.javaClass.getDeclaredField("bossHits").apply { isAccessible = true }.get(p) as ArrayList<Pair<android.graphics.RectF, Int>>
-        for ((k, s) in spots.withIndex()) {
-            val i = k + 1
-            if (i >= d.bosses.size) break
-            frames(v, 1)
-            val row = rows.firstOrNull { it.second == i }?.first ?: break
-            r.set(row)
-            assertTrue(p.drag(MotionEvent.ACTION_DOWN, r.centerX(), r.centerY()))
-            val x = art.left + (s.first * art.width()).toFloat(); val y = art.top + (s.second * art.height()).toFloat()
-            p.drag(MotionEvent.ACTION_MOVE, x, y)
-            if (k == 0) save("pins_3_finger_drag.png", frames(v))
-            assertTrue(p.drag(MotionEvent.ACTION_UP, x, y))
-        }
-        val placed = p.placedOf(d)
-        assertEquals(minOf(d.bosses.size, 1 + spots.size), placed.size)
-        for ((_, at) in placed) for (m in SreyesPins.marks("lordaeron")) assertFalse(m.grow(SreyesPins.PIN_R - 1e-6).has(at.first, at.second))
-        // B: out of the edit mode, the pins stay (and in the app's own preferences)
+        val row = rows.first { it.second == 1 }.first
+        assertTrue(p.drag(MotionEvent.ACTION_DOWN, row.centerX(), row.centerY()))
+        val x = art.left + 0.30f * art.width(); val y = art.top + 0.45f * art.height()
+        p.drag(MotionEvent.ACTION_MOVE, x, y)
+        save("pins_3_finger_drag.png", frames(v))
+        assertTrue(p.drag(MotionEvent.ACTION_UP, x, y))
         p.key("PAD2"); assertFalse(p.edit.on)
-        save("pins_4_placed.png", frames(v))
+        save("pins_4_two_moved.png", frames(v))
         val again = SreyesPins.Store(SreyesPins.PrefsKv(app.getSharedPreferences(SreyesPins.PREFS, android.content.Context.MODE_PRIVATE)))
-        assertEquals(placed, again.of("lordaeron"))
-        // the reset question, then the reset
+        assertEquals(2, again.own("lordaeron").size)
+        // Reset: back to the defaults
         p.key("PAD4"); p.key("PAD3")
         save("pins_5_reset_question.png", frames(v))
-        p.key("PAD1"); assertTrue(p.placedOf(d).isEmpty()); p.key("PAD2")
+        p.key("PAD1"); assertEquals(SreyesPins.defaultsOf("lordaeron"), p.placedOf(d)); p.key("PAD2")
         println("SREYES PINS: lordaeron bosses ${d.bosses.size}: ${d.bosses.map { it.name }}")
     }
 }

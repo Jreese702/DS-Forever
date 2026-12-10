@@ -370,7 +370,7 @@ class DungeonAtlasPane(
             lg.clear()
             if (edit.confirmReset) { lg += listOf(glyph("a")) to "Yes"; lg += listOf(glyph("b")) to "No" }
             else if (edit.carrying) { lg += listOf(glyph("up"), glyph("down")) to "Move"; lg += listOf(glyph("a")) to "Drop"; lg += listOf(glyph("b")) to "Cancel" }
-            else { lg += listOf(glyph("a")) to "Pick"; if (placedOf(d).isNotEmpty()) lg += listOf(glyph("x")) to "Reset"; lg += listOf(glyph("b")) to "Done" }
+            else { lg += listOf(glyph("a")) to "Pick"; if (pins?.own(d.id)?.isNotEmpty() == true) lg += listOf(glyph("x")) to "Reset"; lg += listOf(glyph("b")) to "Done" }
         } else if (canPlace(d) && sreyesArt(d.id) != null) lg += listOf(glyph("y")) to PLACE
         if (lg.isNotEmpty()) legend(c, lg, w / 2f, h - bottom / 2f)
         headBack(c, w)
@@ -493,7 +493,15 @@ class DungeonAtlasPane(
             pMark.color = Color.argb(140, 60, 40, 20)
             c.drawRect(fx(SreyesPins.FRAME.l), fy(SreyesPins.FRAME.t), fx(SreyesPins.FRAME.r), fy(SreyesPins.FRAME.b), pMark)
         }
-        // the hand-placed pins: small, numbered as the list (the carried one drawn where it is going)
+        // the way in: our own small marker (a green door arch)
+        SreyesPins.entrance(d.id)?.let { (ex, ey) ->
+            val x = fx(ex); val y = fy(ey)
+            val path = android.graphics.Path().apply { moveTo(x - 9f, y + 9f); lineTo(x - 9f, y - 2f); quadTo(x - 9f, y - 11f, x, y - 11f)
+                quadTo(x + 9f, y - 11f, x + 9f, y - 2f); lineTo(x + 9f, y + 9f); close() }
+            pFill.color = ENTRANCE_GREEN; c.drawPath(path, pFill)
+            pLine.color = Theme.gold; pLine.strokeWidth = 2f; c.drawPath(path, pLine); pLine.strokeWidth = 3f
+        }
+        // the pins (the defaults, the player's own over them): small, numbered as the list (the carried one drawn where it is going)
         val placed = placedOf(d)
         val np = UiKit.numberPaint(13f, Theme.text).apply { textAlign = Paint.Align.CENTER }
         for ((i, bo) in d.bosses.withIndex()) {
@@ -853,6 +861,7 @@ class DungeonAtlasPane(
         const val PLACE = "Place bosses"
         const val PLACE_HOW = "Drag a boss from the list onto the map"
         const val RESET_ASK = "Reset this dungeon's pins?"
+        private const val ENTRANCE_GREEN = 0xEB2E7D46.toInt() // argb(235, 46, 125, 70): the entrance marker
         private const val PIN_RED = 0xEB961410.toInt()      // argb(235, 150, 20, 16): the pins' red (a plain int: the companion stays pure)
         const val NO_PLAN_PINS = "No floor plan baked yet: the pins where they stand"
         // 1616 (the user: "Can't we just use the in game map files???"): the game's own map, while it is still to be made
