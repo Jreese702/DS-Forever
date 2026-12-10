@@ -1,5 +1,6 @@
 package com.jrees.wowcompanion
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
@@ -97,13 +98,13 @@ class DungeonAtlasPane(
         on = true; this.auto = auto
         if (nav.view == DungeonAtlas.View.PAGE) shown()?.let { wantPlans(it) }
     }
-    fun close() { on = false; auto = false; plans.release(); mapArt.release() }
+    fun close() { on = false; auto = false; plans.release(); mapArt.release(); edit.close() }
 
     /** onto [d]'s page (the room opening on the player's dungeon, or A on the list) */
     fun openOn(d: DungeonAtlas.Dungeon, auto: Boolean) {
         val i = listed().indexOfFirst { it.id == d.id }
         nav.openOn(max(0, i))
-        if (shownId != d.id) { storey = 0; floor = null; gfloor = 0; mapArt.release() }
+        if (shownId != d.id) { storey = 0; floor = null; gfloor = 0; mapArt.release(); edit.close() }
         shownId = d.id
         val inside = DungeonAtlas.here(atlas, run)?.id == d.id
         floor = if (inside) DungeonAtlas.floorFor(d, run.sub, floor) else (floor ?: d.floors[0].id)
@@ -149,10 +150,20 @@ class DungeonAtlasPane(
     /** one press while [on]; true = B on the list (back to the map) */
     fun key(k: String): Boolean {
         val l = listed()
+        // the user's pick "I place them by hand": the edit mode on his maps takes every press while it is on (B leaves it, not the page)
+        val s0 = shown()
+        if (edit.on) {
+            val st = pins
+            if (s0 == null || st == null || edit.id != s0.id || nav.view != DungeonAtlas.View.PAGE) edit.close()
+            else { edit.key(k, s0.bosses.map { it.name }, st); nav.row = edit.sel; return false }
+        }
+        if (k == "PAD4" && nav.view == DungeonAtlas.View.PAGE && s0 != null && canPlace(s0)) {
+            edit.open(s0.id, s0.bosses.map { it.name }, pins!!); nav.row = edit.sel; return false
+        }
         when (val d = nav.press(k, l.size, pageRows(shown()))) {
             DungeonAtlas.Do.Leave -> { close(); return true }
             is DungeonAtlas.Do.Open -> l.getOrNull(d.index)?.let { openOn(it, auto = false) }
-            DungeonAtlas.Do.Back -> { plans.release(); mapArt.release(); auto = false }
+            DungeonAtlas.Do.Back -> { plans.release(); mapArt.release(); auto = false; edit.close() }
             is DungeonAtlas.Do.Floor -> shown()?.let { s ->
                 val gf = gameFloors(s)
                 // 1616: on the game's map LB / RB step its floors (the wing follows)
@@ -186,6 +197,7 @@ class DungeonAtlasPane(
     fun draw(c: Canvas, w: Float, h: Float, top: Float, bottom: Float) {
         pFill.color = Theme.ink; c.drawRect(0f, 0f, w, h, pFill)
         listHits.clear(); tabHits.clear(); gtabHits.clear(); backHit.setEmpty(); storeyHit.setEmpty()
+        bossHits.clear(); placeHit.setEmpty(); sreyesRect.setEmpty()
         val d = shown()
         if (nav.view == DungeonAtlas.View.PAGE && d != null) drawPage(c, d, w, h, top, bottom) else drawList(c, w, h, top, bottom)
     }
@@ -303,6 +315,9 @@ class DungeonAtlasPane(
             if (visible(idx)) {
                 val r = RectF(12f, y, lw, y + rowH - 4f)
                 if (idx == nav.row) { pFill.color = Theme.selected; c.drawRoundRect(r, 6f, 6f, pFill) }
+                bossHits += r to i
+                // edit mode: a placed boss shows its small pin at the row's end
+                if (edit.on && b.name in placedOf(d)) { pFill.color = PIN_RED; c.drawCircle(lw - 22f, r.centerY(), 8f, pFill); pLine.color = Theme.gold; pLine.strokeWidth = 2f; c.drawCircle(lw - 22f, r.centerY(), 8f, pLine); pLine.strokeWidth = 3f }
                 val k = DungeonAtlas.killed(b, kills)
                 UiKit.check(c, 36f, r.centerY(), 30f, k)
                 // 1616: on the game's map a boss is on another floor when its pin is drawn on others only (its tab's name beside it)
@@ -351,13 +366,26 @@ class DungeonAtlasPane(
         val lg = ArrayList<Pair<List<String>, String>>()
         if (if (gf.isNotEmpty()) gf.size > 1 else d.floors.size > 1) lg += listOf(glyph("lb"), glyph("rb")) to "Floor"
         if (gf.isEmpty() && storeys().size > 1 && plans.map == d.map) lg += listOf(glyph("x")) to "Level"
+        if (edit.on) {
+            lg.clear()
+            if (edit.confirmReset) { lg += listOf(glyph("a")) to "Yes"; lg += listOf(glyph("b")) to "No" }
+            else if (edit.carrying) { lg += listOf(glyph("up"), glyph("down")) to "Move"; lg += listOf(glyph("a")) to "Drop"; lg += listOf(glyph("b")) to "Cancel" }
+            else { lg += listOf(glyph("a")) to "Pick"; if (placedOf(d).isNotEmpty()) lg += listOf(glyph("x")) to "Reset"; lg += listOf(glyph("b")) to "Done" }
+        } else if (canPlace(d) && sreyesArt(d.id) != null) lg += listOf(glyph("y")) to PLACE
         if (lg.isNotEmpty()) legend(c, lg, w / 2f, h - bottom / 2f)
         headBack(c, w)
     }
 
-    /** today's drawing: the baked plan, else the pins where they stand, else the simple layout */
+    /**
+     * today's drawing: Santiago Reyes's map of the four Forever dungeons he painted ([SreyesMaps], the user's pick "His maps + ours
+     * for the rest"), else our own map of a Forever dungeon when made, else the baked plan, else the pins where they stand, else the simple layout */
     private fun drawOurs(c: Canvas, d: DungeonAtlas.Dungeon, pr: RectF) {
-        if (plans.map == d.map && plans.sheets.isNotEmpty()) drawPlan(c, d, pr)
+        val pick = drawingOf(d.forever, d.id)
+        val sr = if (pick == Drawing.SREYES) sreyesArt(d.id) else null
+        val fa = if (pick == Drawing.OURS) foreverArt(d.map) else null
+        if (sr != null) drawSreyes(c, d, pr, sr)
+        else if (fa != null) drawForever(c, d, pr, fa)
+        else if (plans.map == d.map && plans.sheets.isNotEmpty()) drawPlan(c, d, pr)
         else if (d.bosses.any { it.pin != null }) drawPinMap(c, d, pr) else drawSimple(c, d, pr)
     }
 
@@ -413,6 +441,194 @@ class DungeonAtlasPane(
         }
     }
     private val artRect = RectF()
+
+    // ---------------------------------------------------------------- feat/forever-dungeon-art: our own maps of Forever's dungeons
+    private var fArtMap = 0
+    private var fArtStamp = 0L
+    private var fArt: Bitmap? = null
+    /** our map of [map] ([ForeverDungeonArt]: made on this device from the dungeon's own geometry), read again when its file changes */
+    private fun foreverArt(map: Int): Bitmap? {
+        val f = ForeverDungeonArt.file(map)
+        val stamp = if (f != null && f.isFile) f.lastModified() else 0L
+        if (map != fArtMap || stamp != fArtStamp) {
+            fArt?.recycle()
+            fArt = if (stamp != 0L) ForeverDungeonArt.load(map) else null
+            fArtMap = map; fArtStamp = stamp
+        }
+        return fArt
+    }
+    /** the app's assets, for [SreyesMaps] (set by the room) */
+    var assets: android.content.res.AssetManager? = null
+    private var srId: String? = null
+    private var sr: Bitmap? = null
+    /** Santiago Reyes's map of dungeon [id] ([SreyesMaps]), null for every other dungeon */
+    private fun sreyesArt(id: String): Bitmap? {
+        if (!SreyesMaps.has(id)) return null
+        if (id != srId) { sr?.recycle(); sr = assets?.let { SreyesMaps.load(it, id) }; srId = id }
+        return sr
+    }
+    /**
+     * his map fitted into [r] above its credit line (the whole picture scaled, its shape kept: his watermark and credits untouched),
+     * the credit under it; the boss pins the player placed by hand on it ([SreyesPins]), the edit mode over it, the bosses still to place counted
+     */
+    private fun drawSreyes(c: Canvas, d: DungeonAtlas.Dungeon, r: RectF, b: Bitmap) {
+        val pad = 12f; val creditH = 30f
+        val k = min((r.width() - 2 * pad) / b.width, (r.height() - 2 * pad - creditH) / b.height)
+        val dw = b.width * k; val dh = b.height * k
+        val top = r.top + pad + (r.height() - 2 * pad - creditH - dh) / 2f
+        artRect.set(r.centerX() - dw / 2f, top, r.centerX() + dw / 2f, top + dh)
+        sreyesRect.set(artRect)
+        c.drawBitmap(b, null, artRect, pBmp)
+        val cp = UiKit.bodyPaint(19f, Theme.dim).apply { textAlign = Paint.Align.CENTER }
+        c.drawText(SreyesMaps.CREDIT, r.centerX(), artRect.bottom + 22f, cp)
+        val editing = edit.on && edit.id == d.id
+        // edit mode: where no pin may go (his watermark; the painted frame) said by a thin dashed line only: his picture stays as it is
+        if (editing) {
+            pMark.color = Color.argb(200, 150, 20, 16)
+            for (m in SreyesPins.marks(d.id)) {
+                val l = max(m.l, SreyesPins.FRAME.l); val t = max(m.t, SreyesPins.FRAME.t)
+                val rr = min(m.r, SreyesPins.FRAME.r); val bb = min(m.b, SreyesPins.FRAME.b)
+                c.drawRect(fx(l), fy(t), fx(rr), fy(bb), pMark)
+            }
+            pMark.color = Color.argb(140, 60, 40, 20)
+            c.drawRect(fx(SreyesPins.FRAME.l), fy(SreyesPins.FRAME.t), fx(SreyesPins.FRAME.r), fy(SreyesPins.FRAME.b), pMark)
+        }
+        // the hand-placed pins: small, numbered as the list (the carried one drawn where it is going)
+        val placed = placedOf(d)
+        val np = UiKit.numberPaint(13f, Theme.text).apply { textAlign = Paint.Align.CENTER }
+        for ((i, bo) in d.bosses.withIndex()) {
+            if (editing && edit.carrying && edit.sel == i) continue
+            val p = placed[bo.name] ?: continue
+            pin(c, fx(p.first), fy(p.second), i, d, DungeonAtlas.killed(bo, killsOf(d)), np, big = false)
+        }
+        if (editing && edit.carrying && (!edit.finger || edit.fingerOnMap)) {
+            val x = fx(edit.x); val y = fy(edit.y)
+            pLine.color = Theme.gold; pLine.strokeWidth = 2f
+            c.drawLine(x - 30f, y, x - 16f, y, pLine); c.drawLine(x + 16f, y, x + 30f, y, pLine)
+            c.drawLine(x, y - 30f, x, y - 16f, pLine); c.drawLine(x, y + 16f, x, y + 30f, pLine)
+            pLine.strokeWidth = 3f
+            pin(c, x, y, edit.sel, d, false, UiKit.numberPaint(17f, Theme.text).apply { textAlign = Paint.Align.CENTER }, big = true)
+            d.bosses.getOrNull(edit.sel)?.let { bo ->
+                val tp = UiKit.bodyPaint(20f, Theme.text)
+                val tw = tp.measureText(bo.name)
+                val lx = if (x + 24f + tw + 12f > artRect.right) x - 24f - tw - 12f else x + 24f
+                pFill.color = Color.argb(215, 20, 14, 8); c.drawRoundRect(lx - 6f, y - 40f, lx + tw + 6f, y - 14f, 5f, 5f, pFill)
+                c.drawText(bo.name, lx, y - 20f, tp)
+            }
+        }
+        // what is still to place; in edit mode the how, and the reset's question
+        val un = SreyesPins.unplaced(d.bosses.map { it.name }, placed)
+        val dp = UiKit.bodyPaint(18f, Theme.dim)
+        if (un > 0) c.drawText(Tr.t(UNPLACED) + " ($un)", r.left + 16f, r.bottom - 10f, dp)
+        placeHit.setEmpty(); yesHit.setEmpty(); noHit.setEmpty()
+        if (!canPlace(d)) return
+        val bp = UiKit.bodyPaint(19f, Theme.text)
+        val label = Tr.t(if (editing) "Done" else PLACE)
+        val bw = bp.measureText(label) + 28f
+        placeHit.set(r.right - 12f - bw, r.top + 10f, r.right - 12f, r.top + 50f)
+        pFill.color = if (editing) Theme.selected else Color.argb(220, 30, 22, 12); c.drawRoundRect(placeHit, 8f, 8f, pFill)
+        pLine.color = Theme.gold; pLine.strokeWidth = 2f; c.drawRoundRect(placeHit, 8f, 8f, pLine); pLine.strokeWidth = 3f
+        c.drawText(label, placeHit.left + 14f, placeHit.centerY() - (bp.ascent() + bp.descent()) / 2f, bp)
+        if (editing && !edit.carrying && !edit.confirmReset) {
+            val hp = UiKit.bodyPaint(19f, Theme.text)
+            // beside the button, off his picture (his title stays clear)
+            c.drawText(fit(hp, Tr.t(PLACE_HOW), placeHit.left - r.left - 32f), r.left + 16f, placeHit.centerY() - (hp.ascent() + hp.descent()) / 2f, hp)
+        }
+        if (editing && edit.confirmReset) {
+            val hp = UiKit.bodyPaint(22f, Theme.text)
+            val t = Tr.t(RESET_ASK); val tw = max(hp.measureText(t), 260f)
+            val box = RectF(artRect.centerX() - tw / 2f - 20f, artRect.centerY() - 60f, artRect.centerX() + tw / 2f + 20f, artRect.centerY() + 60f)
+            pFill.color = Color.argb(235, 20, 14, 8); c.drawRoundRect(box, 10f, 10f, pFill)
+            pLine.color = Theme.gold; c.drawRoundRect(box, 10f, 10f, pLine)
+            c.drawText(t, box.centerX() - hp.measureText(t) / 2f, box.top + 38f, hp)
+            yesHit.set(box.centerX() - 130f, box.top + 58f, box.centerX() - 10f, box.top + 100f)
+            noHit.set(box.centerX() + 10f, box.top + 58f, box.centerX() + 130f, box.top + 100f)
+            UiKit.tab(c, yesHit, Tr.t("Yes"), active = true, textSize = 20f)
+            UiKit.tab(c, noHit, Tr.t("No"), active = false, textSize = 20f)
+        }
+    }
+
+    // ---------------------------------------------------------------- the user's pick "I place them by hand": pins on his maps
+    /** the hand-placed spots ([SreyesPins.Store]: the app's own preferences; set by the room) */
+    var pins: SreyesPins.Store? = null
+    /** the edit mode (Y on his map, or its "Place bosses" button) */
+    val edit = SreyesPins.Editor()
+    private val sreyesRect = RectF()
+    private val placeHit = RectF()
+    private val yesHit = RectF()
+    private val noHit = RectF()
+    private val bossHits = ArrayList<Pair<RectF, Int>>()
+    private val pMark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 2f; pathEffect = android.graphics.DashPathEffect(floatArrayOf(8f, 6f), 0f)
+    }
+    private fun fx(f: Double) = sreyesRect.left + (f * sreyesRect.width()).toFloat()
+    private fun fy(f: Double) = sreyesRect.top + (f * sreyesRect.height()).toFloat()
+    /** [d]'s hand-placed spots (none without a store) */
+    fun placedOf(d: DungeonAtlas.Dungeon): Map<String, Pair<Double, Double>> = pins?.of(d.id) ?: emptyMap()
+    /** his map is shown for [d] and it has bosses to place */
+    fun canPlace(d: DungeonAtlas.Dungeon) = pins != null && d.bosses.isNotEmpty() && drawingOf(d.forever, d.id) == Drawing.SREYES
+    private fun pin(c: Canvas, x: Float, y: Float, i: Int, d: DungeonAtlas.Dungeon, killed: Boolean, np: Paint, big: Boolean) {
+        val rad = if (big) 15f else 10f
+        pFill.color = if (killed) Color.argb(225, 60, 60, 60) else PIN_RED
+        c.drawCircle(x, y, rad, pFill)
+        pLine.color = Theme.gold; pLine.strokeWidth = if (big) 3f else 2f; c.drawCircle(x, y, rad, pLine); pLine.strokeWidth = 3f
+        // the order not known (Forever's): the boss's initial, so two pins are told apart
+        val t = if (d.orderKnown) "${i + 1}" else d.bosses.getOrNull(i)?.name?.firstOrNull { it.isLetter() }?.uppercase() ?: "!"
+        c.drawText(t, x, y - (np.ascent() + np.descent()) / 2f, np)
+    }
+    /** the stick while a pin is carried: screen px into his picture's fractions */
+    fun nudge(dxPx: Float, dyPx: Float) {
+        if (sreyesRect.width() <= 0f) return
+        edit.nudge((dxPx / sreyesRect.width()).toDouble(), (dyPx / sreyesRect.height()).toDouble())
+    }
+    /** the edit mode carries a pin the stick moves */
+    val stickCarries get() = on && edit.on && edit.carrying && !edit.finger
+    /**
+     * a finger's down / move / up while the edit mode is on ([android.view.MotionEvent]'s action): down on a boss row or a placed pin
+     * picks it, the pin follows over the map, up drops it there (off the map: cancelled). True = it was the edit mode's (the room's
+     * tap handling skips it).
+     */
+    fun drag(action: Int, x: Float, y: Float): Boolean {
+        val d = shown() ?: return false
+        val st = pins ?: return false
+        if (!on || !edit.on || edit.id != d.id || edit.confirmReset) return false
+        val names = d.bosses.map { it.name }
+        when (action) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                bossHits.firstOrNull { it.first.contains(x, y) }?.let { (_, i) -> edit.touchPick(i, names, st); nav.row = edit.sel; return true }
+                val placed = st.of(d.id)
+                val near = d.bosses.indices.filter { names[it] in placed }.minByOrNull { i ->
+                    val p = placed.getValue(names[i]); val dx = fx(p.first) - x; val dy = fy(p.second) - y; dx * dx + dy * dy
+                }?.takeIf { i -> val p = placed.getValue(names[i]); val dx = fx(p.first) - x; val dy = fy(p.second) - y; dx * dx + dy * dy <= 26f * 26f }
+                if (near != null) { edit.touchPick(near, names, st); nav.row = edit.sel; drag(android.view.MotionEvent.ACTION_MOVE, x, y); return true }
+                return false
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                if (!edit.carrying || !edit.finger) return false
+                if (sreyesRect.contains(x, y)) edit.touchMove(((x - sreyesRect.left) / sreyesRect.width()).toDouble(), ((y - sreyesRect.top) / sreyesRect.height()).toDouble())
+                else edit.touchMove(null, null)
+                return true
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                if (!edit.carrying || !edit.finger) return false
+                drag(android.view.MotionEvent.ACTION_MOVE, x, y)
+                edit.touchUp(names, st); nav.row = edit.sel
+                return true
+            }
+        }
+        return false
+    }
+
+    /** our map fitted into [r] (its shape kept); the bosses it has no spot for are counted under it */
+    private fun drawForever(c: Canvas, d: DungeonAtlas.Dungeon, r: RectF, b: Bitmap) {
+        val pad = 12f
+        val k = min((r.width() - 2 * pad) / b.width, (r.height() - 2 * pad) / b.height)
+        val dw = b.width * k; val dh = b.height * k
+        artRect.set(r.centerX() - dw / 2f, r.centerY() - dh / 2f, r.centerX() + dw / 2f, r.centerY() + dh / 2f)
+        c.drawBitmap(b, null, artRect, pBmp)
+        val un = d.bosses.count { it.pin == null } + d.rares.count { it.pin == null }
+        if (un > 0) c.drawText(Tr.t(UNPLACED) + " ($un)", r.left + 16f, r.bottom - 16f, UiKit.bodyPaint(20f, Theme.dim))
+    }
 
     /** a plain line over the drawing's top left, on a dark plate */
     private fun note(c: Canvas, r: RectF, t: String) {
@@ -582,6 +798,14 @@ class DungeonAtlasPane(
             listHits.firstOrNull { it.first.contains(x, y) }?.let { (_, i) -> nav.sel = i; listed().getOrNull(i)?.let { openOn(it, auto = false) } }
             return true
         }
+        shown()?.let { d ->
+            if (!placeHit.isEmpty && placeHit.contains(x, y)) { if (edit.on) edit.close() else key("PAD4"); return true }
+            if (edit.on && edit.confirmReset) {
+                if (yesHit.contains(x, y)) key("PAD1") else if (noHit.contains(x, y)) key("PAD2")
+                return true
+            }
+            if (edit.on && edit.id == d.id) return true      // a tap in the edit mode: only a drag places (drag)
+        }
         gtabHits.firstOrNull { it.first.contains(x, y) }?.let { (_, i) -> gfloor = i; shown()?.let { wingFromGame(it) }; return true }
         tabHits.firstOrNull { it.first.contains(x, y) }?.let { (_, f) -> floor = f; return true }
         if (storeyHit.contains(x, y)) { key("PAD3"); return true }
@@ -593,7 +817,16 @@ class DungeonAtlasPane(
     /** 1616: what a page with the game's map still to make says ([artWait]) */
     enum class ArtWait { WHILE_CLOSED, MAKING, FAILED }
 
+    /** a Forever dungeon's drawing ([drawingOf]): his map, ours, or (not Forever) the plan / the game's map as before */
+    enum class Drawing { SREYES, OURS, PLAN }
+
     companion object {
+        /** pure: Santiago Reyes's map for the four he painted, ours for every other Forever dungeon, the plan for the rest */
+        fun drawingOf(forever: Boolean, id: String): Drawing = when {
+            forever && SreyesMaps.has(id) -> Drawing.SREYES
+            forever -> Drawing.OURS
+            else -> Drawing.PLAN
+        }
         const val DUNGEONS = "Dungeons"
         const val FOREVER = "Forever"
         const val YOU_ARE_HERE = "You are here"
@@ -616,6 +849,11 @@ class DungeonAtlasPane(
         const val READ_FAILED = "The dungeons could not be read"
         const val READ_FAILED_WHY = "They are read again the next time WoW closes"
         const val UNPLACED = "Not placed yet"
+        // the user's pick "I place them by hand" (2026-12-09): the edit mode on Santiago Reyes's maps
+        const val PLACE = "Place bosses"
+        const val PLACE_HOW = "Drag a boss from the list onto the map"
+        const val RESET_ASK = "Reset this dungeon's pins?"
+        private const val PIN_RED = 0xEB961410.toInt()      // argb(235, 150, 20, 16): the pins' red (a plain int: the companion stays pure)
         const val NO_PLAN_PINS = "No floor plan baked yet: the pins where they stand"
         // 1616 (the user: "Can't we just use the in game map files???"): the game's own map, while it is still to be made
         const val ART_WHILE_CLOSED = "The game's map of this dungeon is made while WoW is closed"
@@ -629,7 +867,8 @@ class DungeonAtlasPane(
         /** every word the pane shows (i18n: es.json / fr.json carry each) */
         val WORDS = listOf(DUNGEONS, FOREVER, YOU_ARE_HERE, LEVELS, BOSSES, QUESTS, NO_BOSSES, ORDER_UNKNOWN, NO_QUESTS, NO_PLAN,
             PLAN_LOADING, LEVEL, NO_TABLE, UNPLACED, NO_PLAN_PINS, WAIT_CLOSE, WAIT_CLOSE_WHY, READING, READING_WHY, READ_FAILED,
-            READ_FAILED_WHY, "Open", "Back", FLOOR, ART_WHILE_CLOSED, ART_MAKING, ART_FAILED, ART_FLOOR_MISSING, ART_LOADING)
+            READ_FAILED_WHY, "Open", "Back", FLOOR, ART_WHILE_CLOSED, ART_MAKING, ART_FAILED, ART_FLOOR_MISSING, ART_LOADING, PLACE, PLACE_HOW,
+            RESET_ASK, "Pick", "Drop", "Move", "Cancel", "Done", "Reset", "Yes", "No")
 
         /**
          * Pure, for the tests. [failure] = ArtHarvest.lastFailure's text: the dungeon step's own ("could not build dungeons: ...") and
