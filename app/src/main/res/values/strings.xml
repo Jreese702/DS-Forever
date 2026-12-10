@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">DS Forever</string>
+    <string name="app_name" translatable="false">DS Forever</string>
     <string name="home">Home</string>
     <string name="download">Download</string>
     <string name="install">Install</string>
