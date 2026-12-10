@@ -55,14 +55,23 @@ final class PadOut {
      * (3 read as ~29.9, 6 as ~40.7): the router never saw the armed code (every device log "mk=0") nor a double tap's code (the second
      * action never ran: the user, "the double click visually looks like it is working, however nothing is actually happening").
      * [coded] = false (another player's state, never through holdOut): the curve for every value, as before.
+     * fix/trig-code-mid (1636 still "Button lights, nothing casts", mk=0 on every fire): the code sat EXACTLY on its 255th, and the
+     * game's road takes it from there with truncations - SDL's own trigger mapping drops the fraction ((int) of the 0..32767 trigger),
+     * which leaves every odd code a hair UNDER its whole value (3 -> 2.996, 7 -> 6.996), so any later floor (a byte by division, a
+     * 16-bit to 8-bit shift) reads it one lower: the armed 3 as 2 (never "armed": mk=0) and X's 7 as 6, the A's own code. The code now
+     * sits a quarter of a 255th ABOVE its whole value ([CODE_LIFT]): a floor reads it whole, a rounding reads it whole, and the add-on's
+     * float read (|x - c| < 0.35) still matches it.
      */
+    static final float CODE_LIFT = 0.25f;
+
     static short trigAxis(float raw, boolean coded) {
         float v = Math.max(0f, Math.min(1f, raw));
         float free;
         try { free = com.jrees.wowcompanion.HoldCast.TRIG_FREE; } catch (Throwable t) { free = 0.1f; }
         if (coded && v > 0f && v < free) {
             int code = (int) Math.floor(v * 255f);
-            return (short) (Math.round(code / 255f * 65_534f) - 32_767);
+            if (code <= 0) return (short) -32_767;
+            return (short) (Math.round((code + CODE_LIFT) / 255f * 65_534f) - 32_767);
         }
         return (short) (Math.round((float) Math.sqrt(v) * 65_534f) - 32_767);
     }

@@ -35,8 +35,11 @@ class PhysicalControllerHandler(
     private val gyroStickMixer: ((Binding, Boolean, Float, Int) -> Float)? = null,
     private val gamepadStateSender: (GamepadState?) -> Unit = { state ->
         xServer?.winHandler?.let { winHandler ->
-            winHandler.sendGamepadState()
+            // DS Forever, fix/trig-code-mid: the memory file's write FIRST - it hands this state's edges to hold to cast
+            // (WinHandler.holdFeed); the UDP packet (queued, written on WinHandler's own thread) then carries the code they make
+            // (a double tap's second press, the armed press) with the same press, never the state before them
             winHandler.sendVirtualGamepadState(state)
+            winHandler.sendGamepadState()
         }
     },
 ) {
