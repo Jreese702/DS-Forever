@@ -1995,7 +1995,7 @@ class PadTabPage(
         sheetRows(sheet, gearsOf(m, sl).size > 1, view == "combat", b = sl?.pos == 7)
     /** the page's rows' rects (a header's room above the alert's first row) */
     private fun sheetRowRects(rows: List<String>, w: Float): List<RectF> {
-        val x0 = SPLIT + 40f; val x1 = w - 56f
+        val x0 = SHEET_L0; val x1 = SPLIT - 40f                          // the user's pick 2026-12-10: the settings on the LEFT page
         var y = SHEET_TOP
         return rows.map { r ->
             if (r == SkillAlert.ROW_ON) y += SHEET_HEAD
@@ -2023,10 +2023,10 @@ class PadTabPage(
     /** THE SKILL'S PAGE: the button and the tab, the skill (its picture wearing its alert's look), its rows (a label, the value's chip;
      *  the colour's six swatches), B Back */
     private fun drawSheet(c: Canvas, m: PadMapModel.Map, s: Int, sl: PadMapModel.Slot?, w: Float, h: Float, sheet: Int) {
-        val x0 = SPLIT + 40f; val x1 = w - 56f
-        // feat/ctl-sheet-front: the title, the skill and the alert's preview on the LEFT page (over the controller's picture); the rows
-        // on the right
-        val lx0 = SHEET_L0; val lx1 = SPLIT - 40f; val top = SHEET_L_TOP
+        // feat/ctl-sheet-front (the user, 2026-12-10: "I want the preview on the right and all of the settings on the left"): the rows on
+        // the LEFT page (over the controller's picture); the title, the skill and the alert's big preview on the right, over Back
+        val x0 = SHEET_L0; val x1 = SPLIT - 40f
+        val lx0 = SPLIT + 40f; val lx1 = w - 56f; val top = SHEET_R_TOP
         val fightTab = view == "combat"
         val alt = sheet == 2
         val shortButton = if (pos <= 4) arrayOf("Left", "Up", "Right", "Down")[pos - 1] else buttonWord(pos)
@@ -2053,7 +2053,7 @@ class PadTabPage(
         gear(c, RectF(lx0 + 90f + pd.measureText(kindWord) + 12f, iy + 2f, lx0 + 90f + pd.measureText(kindWord) + 40f, iy + 30f), false)
         val ps = UiKit.inkPaint(30f)
         c.drawText(TextUtils.ellipsize(Tr.t(name), TextPaint(ps), lx1 - lx0 - 98f, TextUtils.TruncateAt.END).toString(), lx0 + 90f, iy + 60f, ps)
-        // the alert's preview: a big box under the skill, centred on the left page
+        // the alert's preview: a big box under the skill, centred on the right page
         if (preview) {
             val pcx = (lx0 + lx1) / 2f; val pTop = iy + 100f
             drawAlertPreview(c, m, sl, alt, RectF(pcx - PREVIEW_BIG_W / 2f, pTop, pcx + PREVIEW_BIG_W / 2f, pTop + PREVIEW_BIG_H), PREVIEW_BIG_HALF)
@@ -2992,7 +2992,7 @@ class PadTabPage(
             }
             return
         }
-        if (x < SPLIT) { if (!sheetOpenHere(m)) tapLeft(x, y, h, m); return }      // feat/ctl-sheet-front: the page covers the controller
+        if (x < SPLIT && !sheetOpenHere(m)) { tapLeft(x, y, h, m); return }      // feat/ctl-sheet-front: an open page's rows are on the left
         if (castBar() && cbLocked()) {                                      // p55: Turn on (D2: the host sets the bar on), else said
             if (was == DOWN_TURNON && cbOff() && actRect(w, h).contains(x, y)) onTurnOn() else if (cbHidden()) say(hiddenWord())
             return
@@ -3389,11 +3389,11 @@ class PadTabPage(
         const val SHEET_ROW_H = 54f
         private const val SHEET_CHIP_W = 206f
         private const val SHEET_TEXT = 24f
-        private const val SHEET_TOP = 208f
+        private const val SHEET_TOP = 250f
         private const val SHEET_HEAD = 50f
-        /** feat/ctl-sheet-front: the page's left half (title, skill, the big preview) over the controller's picture */
+        /** feat/ctl-sheet-front: the rows' left page (over the controller's picture) and the right page's header (title, skill, preview) */
         private const val SHEET_L0 = 60f
-        private const val SHEET_L_TOP = 236f
+        private const val SHEET_R_TOP = 188f
         const val PREVIEW_BIG_W = 300f
         const val PREVIEW_BIG_H = 300f
         const val PREVIEW_BIG_HALF = 80f
