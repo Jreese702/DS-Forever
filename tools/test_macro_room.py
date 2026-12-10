@@ -2031,7 +2031,7 @@ check(clean(L) == {}, "af. clean (the fight)", clean(L))
 check('"I changed a macro and its using the old ability on it, like it didn\'t save"' in SRC["spells"]
       and '"I changed a macro and its using the old ability on it,\n-- like it didn\'t save"' in SRC["padmap"],
       "ag. Spells s20 and PadMap m229 quote the user")
-check('local PV = "m237"' in SRC["padmap"] and 'macroEdited = function(name) return OV.macEdited(name) end' in SRC["padmap"],
+check('local PV = "m238"' in SRC["padmap"] and 'macroEdited = function(name) return OV.macEdited(name) end' in SRC["padmap"],
       "ag. PadMap m229: WC.padMap.macroEdited")
 L = opened([("Alpha", "/cast Lightning Bolt")], CHAR)
 # the bar: Alpha on slot 1 (the game's own road), the router's per-slot copy of its text

@@ -157,7 +157,7 @@ comp = lupa.LuaRuntime().eval('function(s, n) local f, e = loadstring(s, n); ret
 for k in ("padmap", "padtabctl"):
     e = comp(SRC[k], k)
     check(e is None, "Lua 5.1 compiles %s (200 locals, 60 upvalues)" % os.path.basename(F[k]), e or '')
-check(int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172 and 'local CV = "p72"' in SRC["padtabctl"], "the versions: PadMap m160, PadTabCtl p54 (Smart Range gone)")
+check(int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172 and 'local CV = "p74"' in SRC["padtabctl"], "the versions: PadMap m160, PadTabCtl p54 (Smart Range gone)")
 ONF = re.search(r'local ONFIGHT = \[=\[(.*?)\]=\]', SRC["padmap"], re.S).group(1)
 check(not re.search(r'\bfunction\b', ONF), "the header's ONFIGHT snippet holds no 'function' (the game refuses it)")
 FBS = re.search(r'function OV\.fbSnip\(fbf\)\n    return .*?\[=\[(.*?)\]=\]', SRC["padmap"], re.S).group(1)
@@ -220,6 +220,11 @@ check(ft(W, 1).get('n') == 'Lightning Bolt' and ft(W, 1).get('t') is None and W.
 W.execute('WowCompanion.padTabCtl.enter("buttons"); pp("PADRSHOULDER")')
 
 
+# p74: A on a button = its skills (focus "skills"), A there = the chooser (the old A on the button); from the skills (a chooser just
+# closed) the one A opens it
+A2 = 'pp("PAD1"); if WowCompanion.padTabCtl.state().focus == "skills" and not WowCompanion.padTabCtl.state().chooser then pp("PAD1") end'
+
+
 def ctl(L):
     return docs(L, 'padtabctl')[-1]['c']
 
@@ -231,7 +236,7 @@ for _ in range(12):
     W.execute('pp("PADDLEFT")')
     c = ctl(W)
 check(c['view'] == 'combat' and c['pos'] == 1, "the In combat tab, the bare D-pad Left", c)
-W.execute('pp("PAD1")')
+W.execute(A2)
 NAV = Nav(W, ctl)
 NAV.tab("extra")                                                     # p58: DS Forever is Extra's category
 check(ctl(W).get('chooser', {}).get('list') == 'extra', "its chooser's Extra tab (DS Forever's category in it)", ctl(W).get('chooser'))
@@ -245,12 +250,12 @@ check(ft(W, 1).get('t') == 'command' and ft(W, 1).get('key') == 'DSCHAT' and not
       "Replace's one yes: Open Chat on the fight layer; Healing Wave untouched out of combat", (ft(W, 1), ctl(W).get('box')))
 # an empty fight layer: straight on (no box)
 W.execute('WowCompanion.padMap.clearCombat(1, 1, 1)')
-W.execute('pp("PAD1")')
+W.execute(A2)
 NAV.tab("extra"); NAV.goto('DSMAP')
 W.execute('pp("PAD1")')
 check(not ctl(W).get('box') and ft(W, 1).get('key') == 'DSMAP', "an empty fight layer: Open Map goes straight on (no box)", (ctl(W).get('box'), ft(W, 1)))
 # Clear combat spell from the chooser's last row
-W.execute('pp("PAD1")')
+W.execute(A2)
 NAV.tab("extra"); NAV.goto('uncombat')
 check(ctl(W)['chooser']['id'] == 'uncombat', "the chooser's last row: Clear combat spell", ctl(W)['chooser'])
 W.execute('pp("PAD1")')

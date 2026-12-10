@@ -56,17 +56,21 @@ def world():
 
 # ================================================================ a. tags and tabs
 src = SRC["padtabctl"]
-check('local CV = "p72"' in src and "p70 GENERAL, PROFESSIONS AND MOUNTS AS ONE TAB" in src and "p69 A FINGER'S BIND" in src,
+check('local CV = "p74"' in src and "p70 GENERAL, PROFESSIONS AND MOUNTS AS ONE TAB" in src and "p69 A FINGER'S BIND" in src,
       "a. PadTabCtl p70 and its note (p69's kept)")
 check('local BV = "b108"' in SRC["book"] and "b103 GENERAL'S SECTIONS BY TOUCH" in SRC["book"] and "b102 A FINGER'S BIND" in SRC["book"],
       "a. Book b103 and its note (b102's kept)")
 check('local CTABS = { "spells", "general", "extra", "macros" }' in src, "a. CTABS: Spells, General, Extra, Macros")
 
+# p74: A on a button = its skills (focus "skills"), A there = the chooser (the old A on the button); from the skills (a chooser just
+# closed) the one A opens it
+A2 = 'pp("PAD1"); if WowCompanion.padTabCtl.state().focus == "skills" and not WowCompanion.padTabCtl.state().chooser then pp("PAD1") end'
+
 W = world()
 check(list(W.eval('ERRS').values()) == [], "a. the world loads", list(W.eval('ERRS').values())[:2])
 NAV = Nav(W, ctl)
 W.execute('WowCompanion.padTabCtl.enter("tabs"); WowCompanion.padTabCtl.touchTab(1); WowCompanion.padTabCtl.touchPos(2)')
-W.execute('pp("PAD1")')
+W.execute(A2)
 NAV.to_tabs()
 seen = []
 for i in range(6):
@@ -131,12 +135,12 @@ check(ctl(W).get('gf') is None, "d. ... and again opens it", ctl(W).get('gf'))
 NAV.goto(8690)
 W.execute('pp("PAD1")')
 check(len(puts(W)) == 1 and puts(W)[0].startswith('putSpell(') and ch(W) == {}, "e. A on a General spell: put (putSpell), the chooser closes", puts(W))
-W.execute('WowCompanion.padTabCtl.touchPos(3); pp("PAD1")')
+W.execute('WowCompanion.padTabCtl.touchPos(3); ' + A2)
 NAV.tab("general")
 NAV.goto(3273)
 W.execute('pp("PAD1")')
 check(len(puts(W)) == 2 and puts(W)[1].startswith('putSpell('), "e. a profession: put the same way", puts(W))
-W.execute('WowCompanion.padTabCtl.touchPos(4); pp("PAD1")')
+W.execute('WowCompanion.padTabCtl.touchPos(4); ' + A2)
 NAV.tab("general")
 NAV.goto('m:7')
 W.execute('pp("PAD1")')
@@ -148,7 +152,7 @@ S.execute('WowCompanion.padTabCtl.enter("tabs"); WowCompanion.padTabCtl.touchTab
 S.execute('local pm = WowCompanion.padMap; local f = pm.slotAt; '
           'pm.slotAt = function(pg, st, ps) if st == 1 and ps == 2 then return { kind = "combat", id = 403, c = { id = 403 }, o = { id = 331 } } end '
           'return f(pg, st, ps) end')
-S.execute('pp("PAD1")')
+S.execute(A2)
 SN = Nav(S, ctl)
 SN.to_tabs()
 seen = []

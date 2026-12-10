@@ -1512,7 +1512,7 @@ check(picks(W9) == {"player": None, "party1": None, "party2": None}, "Smart Y of
 check(W9.eval('#SPY') == 0 and W9.eval('#VIOL') == 0, "no spied call, no lockdown breach")
 
 # ================================================================ THE PARTY TAB (PadTabCtl p33 + Book b47's padtab 26-37)
-check('local CV = "p72"' in SRC["padtabctl"] and 'local BV = "b108"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172,
+check('local CV = "p74"' in SRC["padtabctl"] and 'local BV = "b108"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172,
       "the versions: PadMap m160, PadTabCtl p54, Book b61 (b49 stance-bind #179, b50 toolbar D-pad #18/#20, b51 / m143 / m144 rank up, m160 / p54 / b61 Smart Range gone)")
 W8 = world(pre='BOOK = { 403, 331, 8004, 324, 131, 546 }')
 W8.execute('''
@@ -2233,18 +2233,26 @@ c = ctlDoc(WT)
 check(c['view'] == 'combat' and c['pos'] == 1 and c['shown'] == 1, "p36: RB to In combat, still the bare D-pad Left", c)
 WT.execute('pp("PAD1")')
 c = ctlDoc(WT)
+check(c.get('note') == 'to-skills' and c.get('focus') == 'skills', "p36 / p74: toolbar on, In combat: A on the D-pad = its skills (not dpad-bar)", c)
+WT.execute('pp("PAD1")')
+c = ctlDoc(WT)
 check(c.get('note') != 'dpad-bar' and c.get('chooser'), "p36: toolbar on, In combat: A on the D-pad opens the chooser", c)
 WT.execute('pp("PAD2")')
 check(not ctlDoc(WT).get('chooser'), "p36: B closes it", ctlDoc(WT).get('chooser'))
+WT.execute('pp("PAD2")')
+check(ctlDoc(WT).get('focus') == 'buttons', "p74: B again: the skills -> the buttons", ctlDoc(WT).get('focus'))
 WT.execute('pp("PADLSHOULDER")')
 c = ctlDoc(WT)
 check(c['view'] == 'normal' and c['pos'] == 1 and c['shown'] == 1, "p36: LB back to WoW Defaults' D-pad Left", c)
 # the toolbar off: the button is the player's again, and the chooser has the DS tab
-WT.execute('WowCompanion.padMap.dpadBar(false); pp("PAD1")')
+WT.execute('WowCompanion.padMap.dpadBar(false); pp("PAD1"); pp("PAD1")')
 c = ctlDoc(WT)
-check(WT.eval('want()') is False and c.get('chooser') and c['chooser']['list'] == 'spells', "p34: toolbar off: A opens the chooser", c.get('chooser'))
+check(WT.eval('want()') is False and c.get('chooser') and c['chooser']['list'] == 'spells', "p34: toolbar off: A, A (p74: its skills, Press) opens the chooser", c.get('chooser'))
 
 
+# p74: A on a button = its skills (focus "skills"), A there = the chooser (the old A on the button); from the skills (a chooser just
+# closed) the one A opens it
+A2 = 'pp("PAD1"); if WowCompanion.padTabCtl.state().focus == "skills" and not WowCompanion.padTabCtl.state().chooser then pp("PAD1") end'
 NAV = Nav(WT, ctlDoc)
 
 
@@ -2297,7 +2305,7 @@ check(WT.eval('#SPY') == 0 and WT.eval('#VIOL') == 0, "p34: no spied call, no lo
 WT.execute('pp("PADRSHOULDER")')
 c = ctlDoc(WT)
 check(c['view'] == 'combat' and c['pos'] == 1 and c['shown'] == 1 and WT.eval('want()') is False, "p39: In combat, the bare D-pad Left, toolbar off", c)
-WT.execute('pp("PAD1")')
+WT.execute(A2)
 check(ctlDoc(WT).get('chooser') and ctlDoc(WT)['chooser']['list'] == 'spells', "p39: A opens In combat's chooser on Spells", ctlDoc(WT).get('chooser'))
 seen = []
 NAV.to_tabs()
@@ -2319,7 +2327,7 @@ WT.execute('PUTS = {}; CLR = {}; FIGHTS = {}; local pm = WowCompanion.padMap; lo
            'pm.clearCombat = function(pg, st, ps) CLR[#CLR + 1] = st .. ":" .. ps; return g(pg, st, ps) end; '
            'local h = pm.putFight; pm.putFight = function(pg, st, ps, k, v, fm) FIGHTS[#FIGHTS + 1] = st .. ":" .. ps .. ":" .. k .. ":" .. tostring(v) '
            '.. (fm and (":" .. fm) or ""); return h(pg, st, ps, k, v, fm) end')
-WT.execute('pp("PAD1")')
+WT.execute(A2)
 NAV.tab("extra")
 check(ctlDoc(WT)['chooser']['list'] == 'extra', "p39: In combat on a fight-spell button: Extra (DS Forever's category) is there too", ctlDoc(WT)['chooser'])
 NAV.goto('DSMAP')
@@ -2338,7 +2346,7 @@ check(fights == ['1:1:command:DSMAP'] and puts == [] and clr == [] and not ctlDo
 # p41: an EMPTY fight layer on the In combat tab: a DS entry goes straight on (the fight layer only: nothing out of combat changes)
 WT.execute('local pm = WowCompanion.padMap; pm.slotAt = function(pg, st, ps) '
            'if st == 1 and ps == 1 then return { kind = "none" } end return SLOTAT0(pg, st, ps) end')
-WT.execute('PUTS = {}; CLR = {}; FIGHTS = {}; pp("PAD1")')
+WT.execute('PUTS = {}; CLR = {}; FIGHTS = {}; ' + A2)
 NAV.tab("extra"); NAV.goto('DSMAP')
 WT.execute('pp("PAD1")')
 b = ctlDoc(WT).get('box')
@@ -2351,7 +2359,7 @@ WT.execute('WowCompanion.padMap.slotAt = SLOTAT0')
 # tabs", then the pick "All 5 on every button"): EVERY In combat button lists all five tabs - the base X / Y / A, a form's own set, the
 # bare D-pad with and without the DS WoW toolbar, ZL / ZR / ZL + ZR (B stays the game's Back: no chooser)
 def tabs_here(L):
-    L.execute('pp("PAD1")')
+    L.execute(A2)
     for _ in range(3):
         if ctlDoc(L).get('box'):
             L.execute('pp("PAD2")')
@@ -2394,7 +2402,7 @@ WT.execute('WowCompanion.padMap.dpadBar(false)')
 check(bad == [], "p43: In combat, every button (sets 1-4, the D-pad and A / X / Y, a form's set, the toolbar on and off) lists all five tabs", bad)
 # p43: an Extra / DS entry on base A goes on A's FIGHT LAYER (PadMap.putFight on set 1 position 8); WoW Defaults (the game's Jump) stays
 at(WT, 1, 8)
-WT.execute('FIGHTS = {}; PUTS = {}; pp("PAD1")')
+WT.execute('FIGHTS = {}; PUTS = {}; ' + A2)
 NAV.tab("extra")
 check(ctlDoc(WT)['chooser']['list'] == 'extra', "p43: base A's chooser on Extra", ctlDoc(WT)['chooser'])
 NAV.goto('DSMAP')
@@ -2410,7 +2418,7 @@ check(a8.kind == 'fixed' and a8.cf is not None and a8.cf.key == 'DSMAP',
       "p43: WoW Defaults stays: A is still the game's own button (fixed); Open Map is only its In combat entry", (a8.kind, a8.n))
 WT.execute('WowCompanion.padMap.emit(true)')
 at(WT, 1, 8)
-WT.execute('pp("PAD1"); pp("PAD2"); pp("PAD1")')
+WT.execute(A2 + '; pp("PAD2"); ' + A2)
 NAV.tab("macros", down=False)
 ctl_dump('padmap_combat_a', WT, 'padmap'); ctl_dump('ctl_combat_a', WT, 'padtabctl')
 check(ctlDoc(WT)['chooser']['list'] == 'macros' and ctlDoc(WT)['pos'] == 8, "p43 / p58: base A (with its fight-layer command): the 5th tab (Macros) again",
@@ -2420,13 +2428,13 @@ NAV.tab("extra")
 check(ctlDoc(WT)['chooser']['list'] == 'extra', "p43: base A's Extra tab", ctlDoc(WT)['chooser'])
 NAV.goto('JUMP')
 if ctlDoc(WT)['chooser']['id'] == 'JUMP':
-    WT.execute('FIGHTS = {}; pp("PAD1")')
+    WT.execute('FIGHTS = {}; ' + A2)
     check(ctlDoc(WT).get('note') == 'bind-fixed' and int(WT.eval('#FIGHTS')) == 0, "p43: Jump on base A: refused, bind-fixed (nothing put)",
           ctlDoc(WT).get('note'))
 WT.execute('pp("PAD2"); WowCompanion.padMap.clearCombatFace(8)')
 # a form's set: a binding refused (bind-form), an Extra entry goes on the form's fight layer (putFight with the form)
 at(WT, 1, 5, 768)
-WT.execute('FIGHTS = {}; pp("PAD1")')
+WT.execute('FIGHTS = {}; ' + A2)
 NAV.tab("extra"); NAV.goto('JUMP')
 WT.execute('pp("PAD1")')
 check(ctlDoc(WT).get('note') == 'bind-form' and int(WT.eval('#FIGHTS')) == 0, "p43: Jump on a form's X: refused, bind-form", ctlDoc(WT).get('note'))
@@ -2438,7 +2446,7 @@ for _ in range(12):
     if ctlDoc(WT)['pos'] == 2:
         break
     WT.execute('pp("PADDLEFT")')
-WT.execute('pp("PAD1")')
+WT.execute(A2)
 for _ in range(3):
     if ctlDoc(WT).get('box'):
         WT.execute('pp("PAD2")')

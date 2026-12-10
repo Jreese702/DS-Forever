@@ -77,7 +77,9 @@ check(c.get('view') == 'combat' and c.get('focus') == 'switches', "a. from the t
 R = room()
 press(R, "PADDDOWN", "PADDDOWN", "PADDDOWN")                  # Out of combat's buttons
 R.execute('WowCompanion.padTabCtl.touchPos(4)')
-press(R, "PAD1")                                              # A: the chooser, on Spells
+press(R, "PAD1")                                              # p74: A = the button's skills
+check(ctl(R).get('focus') == 'skills' and ctl(R).get('krow') == 1, "b. A on the button: its skills (the Press row)", ctl(R))
+press(R, "PAD1")                                              # A on the Press skill: the chooser, on Spells
 c = ctl(R)
 check((c.get('chooser') or {}).get('list') == 'spells', "b. A opens the chooser on Spells", c.get('chooser'))
 press(R, "PADDRIGHT", "PADDRIGHT")                            # p58: the grid - the cursor on Spells' third cell
@@ -160,7 +162,7 @@ if len(T) >= 2:
     check(B.eval('BK.ctl.tab') == t0, "c. the Controller room holding the controller: a book tab code changes nothing", B.eval('BK.ctl.tab'))
 
 # ================================================================ d. the tags
-check('local CV = "p72"' in SRC["padtabctl"] and "p57 A FINGER ON A CHOOSER TAB" in SRC["padtabctl"], "d. PadTabCtl p57 and its note")
+check('local CV = "p74"' in SRC["padtabctl"] and "p57 A FINGER ON A CHOOSER TAB" in SRC["padtabctl"], "d. PadTabCtl p57 and its note")
 check('local BV = "b108"' in SRC["book"] and "b72 A FINGER ON A TAB MOVES THE CURSOR'S TAB TOO" in SRC["book"], "d. Book b72 and its note")
 
 print("\n%d passed, %d failed" % (passes, fails))

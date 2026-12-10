@@ -200,11 +200,11 @@ def tapped(u, btn):
 pm, ptc, bk = SRC['padmap'], SRC['padtabctl'], SRC['book']
 ab = open(os.path.join(os.path.dirname(HERE), 'companion', 'app', 'src', 'main', 'assets', 'companion', 'addons', 'WowCompanion',
                        'ActionBar.lua'), encoding='utf-8').read()
-check('local PV = "m237"' in pm and 'm204 THE RING AND THE CAST AGREE' in pm and 'm203 THE int/1533 REVIEW, ROUND 2' in pm and 'm199 HOLD TO CAST ROUND 1533, THE FIRE AT THE THRESHOLD' in pm and 'm198 EDIT HOME' in pm
+check('local PV = "m238"' in pm and 'm204 THE RING AND THE CAST AGREE' in pm and 'm203 THE int/1533 REVIEW, ROUND 2' in pm and 'm199 HOLD TO CAST ROUND 1533, THE FIRE AT THE THRESHOLD' in pm and 'm198 EDIT HOME' in pm
       and 'm197 THE 1531 MERGE OF feat/hold-cast' in pm and 'm196 THE 1530 MERGE OF TEST 1529' in pm
       and 'm195 THE HOLD SPELL TAKES THE BUTTON' in pm and 'm194 HOLD TO CAST IN THE GAME' in pm and 'm193 THE 1528b MERGE OF feat/hold-cast' in pm
       and 'm190 HOLD TO CAST' in pm and 'm189 THE 1523 TEST BUILD MERGE' in pm, '0. PadMap m199 (m198, m197, m196, m195 / m194, m193, m190, m189 kept)')
-check('local CV = "p72"' in ptc and 'p63 THE 1531 MERGE OF feat/hold-cast' in ptc and 'p62 HOLD TO CAST IN THE GAME' in ptc
+check('local CV = "p74"' in ptc and 'p63 THE 1531 MERGE OF feat/hold-cast' in ptc and 'p62 HOLD TO CAST IN THE GAME' in ptc
       and 'p61 THE 1528b MERGE OF feat/hold-cast' in ptc and 'p60 THE HOLD SPELL BUTTON' in ptc and 'p59 HOLD TO CAST' in ptc,
       '0. PadTabCtl p63 (p62, p61, p60, p59 kept)')
 check('local BV = "b108"' in bk and 'b84 THE 1531 MERGE OF feat/hold-cast' in bk and 'b83 THE 1530 MERGE OF TEST 1529' in bk
@@ -471,9 +471,9 @@ for _ in range(6):
     if (ctl(L).get('pos') or 0) == 8:
         break
     L.execute('WowCompanion.padTabCtl.press("PADDRIGHT")')
-L.execute('WowCompanion.padTabCtl.press("PAD4")')
+L.execute('WowCompanion.padTabCtl.press("PAD1"); WowCompanion.padTabCtl.press("PADDDOWN"); WowCompanion.padTabCtl.press("PAD1")')
 c = ctl(L)
-check((c.get('chooser') or {}).get('hold') is True, "7. Y on a button: its HOLD chooser (no probe in the way)", c)
+check((c.get('chooser') or {}).get('hold') is True, "7. (p74) A, Down, A on a button (its Hold skill): its HOLD chooser (no probe in the way)", c)
 L.execute('WowCompanion.padTabCtl.press("PAD1")')
 check(a(L, 'HDB()["f8"].n') == 'Lightning Bolt', '7. A on a row: the hold spell put')
 L.execute('WowCompanion.padTabCtl.press("PAD2"); WowCompanion.padTabCtl.leave()')
@@ -484,8 +484,8 @@ ok_bind = a(L, 'WowCompanion.padMap.putBind(1, 2, 2, "JUMP")')
 L.execute('WowCompanion.padMapHold().tick(); advance(1)')
 check(ok_bind is True and a(L, 'WowCompanion.padMap.holdOk(1, 2, 2)') is False and a(L, 'HDB()[14]') is None,
       '7. a game binding put on it: no hold there (holdOk false) and its hold dropped', (ok_bind, a(L, 'HDB()[14]')))
-check('if type(hv) == "table" and hv.kind == "bind" then report("hold-bind") return true end' in ptc,
-      '7. the room: Y on a game binding says hold-bind, nothing opens')
+check('if type(hv) == "table" and hv.kind == "bind" then report("hold-bind") return end' in ptc,
+      '7. the room: A on the Hold skill of a game binding says hold-bind, nothing opens')
 
 # ---------------------------------------------------------------- (8) THE BIND BOX: its own timing
 LB = world('C_GamepadUI = { GetFirstGamepadActionBarStorageSlotIndexForActiveStance = function() return 0 end, IsValidGamepadActionStorageSlotIndex = function() return true end }')

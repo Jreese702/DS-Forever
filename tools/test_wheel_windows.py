@@ -321,11 +321,14 @@ def cctl(C):
     return out[-1]['c'] if out else {}
 
 
+# p74: A on a button = its skills (focus "skills"), A there = the chooser (the old A on the button); from the skills (a chooser just
+# closed) the one A opens it
+A2 = 'pp("PAD1"); if WowCompanion.padTabCtl.state().focus == "skills" and not WowCompanion.padTabCtl.state().chooser then pp("PAD1") end'
 C = cboot()
 check(list(C.eval('ERRS').values()) == [], "(6) the chooser's world loads", list(C.eval('ERRS').values())[:2])
 NAV = Nav(C, cctl)
 C.execute('WowCompanion.padTabCtl.enter("tabs"); WowCompanion.padTabCtl.touchTab(1); WowCompanion.padTabCtl.touchPos(2)')
-C.execute('pp("PAD1")')
+C.execute(A2)
 check((cctl(C).get('chooser') or {}).get('list') == 'spells', "(6) A on an empty button: the chooser opens on Spells", cctl(C).get('chooser'))
 check(NAV.tab("general"), "(6) Right along the tab row reaches General (p70: Mounts is its section)", (cctl(C).get('chooser') or {}).get('list'))
 rows = NAV.rows()
@@ -350,7 +353,7 @@ bad = [x for x in spy if x in ("SetBinding", "SaveBindings", "CreateMacro", "Edi
 check(bad == [] and C.eval('#VIOL') == 0, "(6) no SetBinding, macro or CVar, no lockdown breach (the bar slot is the game's own cursor "
       "road, PickupSpell + PlaceAction, as Extra's mounts always were)", (spy, C.eval('VIOL[1]')))
 # the last tab by touch (p70: the fourth, padtab 39, 38 then 9; b96's code 34 has no sixth tab left), with the chooser open again
-C.execute('WowCompanion.padTabCtl.touchPos(3); pp("PAD1")')
+C.execute('WowCompanion.padTabCtl.touchPos(3); ' + A2)
 for col in (39, 38, 9):
     C.execute('WowCompanion.pad.rows["padtab"].handler(nil, %d); NOW = NOW + 0.1' % col)
 C.execute('runTimers(NOW + 0.5)')

@@ -273,7 +273,7 @@ for k in ("padmap", "padtabctl", "book"):
     check(e is None, "a. Lua 5.1 compiles %s (200 locals, 60 upvalues)" % os.path.basename(F[k]), e or '')
 # (the Macros room, Spells s10, bumped PadMap to m163 and Book to b63: Smart Range's own notes stay, so any later tag counts)
 _pv = int(re.search(r'local PV = "m(\d+)"', SRC["padmap"]).group(1)); _bv = int(re.search(r'local BV = "b(\d+)"', SRC["book"]).group(1))
-check(_pv >= 162 and 'local CV = "p72"' in SRC["padtabctl"] and _bv >= 62 and "m160b" in SRC["padmap"] and "b61b" in SRC["book"],
+check(_pv >= 162 and 'local CV = "p74"' in SRC["padtabctl"] and _bv >= 62 and "m160b" in SRC["padmap"] and "b61b" in SRC["book"],
       "a. the versions: PadMap m162 or later, PadTabCtl p54, Book b62 or later (m160b / b61b + the 1.0.32 merge)", (_pv, _bv))
 check(all('"Lets scrap the smart ranged attack"' in SRC[k] for k in ("padmap", "padtabctl", "book")),
       "a. each changed file's header note quotes the user")
@@ -431,7 +431,10 @@ check(c.get('view') == 'combat' and not [d for d in docs(I, 'padack', n0)] and I
       "i. Y on the In combat tab: nothing (no box, no answer, nothing stored)", c.get('note'))
 I.execute('pp("PAD1")')
 c = docs(I, 'padtabctl')[-1]['c']
-check(c.get('chooser') is not None, "i. A opens the chooser for the button's fight spell", c.get('note'))
+check(c.get('focus') == 'skills' and c.get('chooser') is None, "i. (p74) A on the button: its skills (no chooser yet)", c.get('note'))
+I.execute('pp("PAD1")')
+c = docs(I, 'padtabctl')[-1]['c']
+check(c.get('chooser') is not None, "i. A on its Press skill opens the chooser for the button's fight spell", c.get('note'))
 I.execute('PT.leave(); PM.putCombat(1, 3, 2, 3)')                   # Serpent Sting (book slot 3) onto ZR + Up
 e = tbl(I.eval('FT(%d)' % S))
 check(e and e.get('n') == "Serpent Sting" and not (SRF & set(e)), "i. a fight spell goes on as before (no Smart Range fields)", e)

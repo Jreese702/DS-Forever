@@ -272,7 +272,7 @@ def room(form_k, set_, pos):
 
 
 def put_row(ident, tab="spells"):
-    W.execute('pp("PAD1")')
+    W.execute('pp("PAD1"); pp("PAD1")')            # p74: A = the button's skills, A on the Press skill = the chooser
     NAV.tab(tab)
     got = NAV.goto(ident)
     W.execute('pp("PAD1")')

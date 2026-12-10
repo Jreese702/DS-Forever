@@ -114,9 +114,9 @@ LTA = 20                                    # LT + A's slot on page 1 (set 2, po
 
 # ---------------------------------------------------------------- (0) the tags
 pm, bk, ptc = SRC['padmap'], SRC['book'], SRC['padtabctl']
-check('local PV = "m237"' in pm and 'm226 BUTTON MODES' in pm and 'm225 JUMP ON THE PRESS' in pm, '0. PadMap m226 (m225 kept)')
+check('local PV = "m238"' in pm and 'm226 BUTTON MODES' in pm and 'm225 JUMP ON THE PRESS' in pm, '0. PadMap m226 (m225 kept)')
 check('local BV = "b108"' in bk and 'b101 BUTTON MODES' in bk and 'P2.P4[37] = function() P2.p4m = GetTime() end' in bk, '0. Book b101: code 37')
-check('local CV = "p72"' in ptc and 'holdMode = function(col)' in ptc and 'local function pressModes(key)' in ptc, '0. PadTabCtl p68: holdMode, the chips by the D-pad')
+check('local CV = "p74"' in ptc and 'holdMode = function(col)' in ptc and 'local function pressModes(key)' in ptc, '0. PadTabCtl p68: holdMode, the chips by the D-pad')
 
 # ---------------------------------------------------------------- (1) the store
 L = world()
@@ -352,7 +352,10 @@ for _ in range(6):
 c = ctlc(C)
 check(c.get('pos') == 8 and c.get('focus') == 'buttons', '10. the cursor on the bare A', c)
 c = press(C, 'PADDRIGHT')
-check(c.get('focus') == 'modes' and c.get('mrow') == 1 and c.get('pos') == 8, '10. Right past the grid: the gears, the Press row\'s first', c)
+check(c.get('focus') == 'skills' and c.get('krow') == 1 and c.get('pos') == 8 and c.get('note') == 'to-skills',
+      '10. (p74) Right past the grid: the skills, the Press row', c)
+c = press(C, 'PADDRIGHT')
+check(c.get('focus') == 'modes' and c.get('mrow') == 1 and c.get('pos') == 8, '10. Right on the skills: the gears, the Press row\'s first', c)
 c = press(C, 'PAD1')
 check(c.get('focus') == 'sheet' and c.get('sheet') == 1 and c.get('srow') == 1, '10. A on the Press gear: its page, the main row', c)
 press(C, 'PAD1')
@@ -403,11 +406,18 @@ press(C, 'PADDDOWN')
 c = press(C, 'PAD2')
 check(c.get('focus') == 'modes' and c.get('mrow') == 2, '10. B: back to the Hold gear', c)
 c = press(C, 'PAD2')
-check(c.get('focus') == 'buttons' and c.get('pos') == 8, '10. B on the gears: back to the grid (not the tabs)', c)
+check(c.get('focus') == 'skills' and c.get('krow') == 2 and c.get('pos') == 8,
+      '10. (p74) B on the gears: back to the skills, the gear\'s row (Hold)', c)
+c = press(C, 'PAD2')
+check(c.get('focus') == 'buttons' and c.get('pos') == 8, '10. B on the skills: back to the grid (not the tabs)', c)
+press(C, 'PADDRIGHT')
 press(C, 'PADDRIGHT')
 c = press(C, 'PADDLEFT')
-check(c.get('focus') == 'buttons' and c.get('pos') == 8, '10. Left off the gears: back to the grid, the same button', c)
+check(c.get('focus') == 'skills' and c.get('krow') == 1 and c.get('pos') == 8, '10. (p74) Left off the gears: back to the skills, the Press row', c)
+c = press(C, 'PADDLEFT')
+check(c.get('focus') == 'buttons' and c.get('pos') == 8, '10. Left off the skills: back to the grid, the same button', c)
 # in a fight: refused, nothing changes
+press(C, 'PADDRIGHT')
 press(C, 'PADDRIGHT')
 press(C, 'PAD1')
 C.execute('fire("PLAYER_REGEN_DISABLED"); COMBAT = true; advance(0.2)')
@@ -416,10 +426,14 @@ check(a(C, 'HDB()["f8"].fm') == 'r', '10. A in a fight: refused (nothing changes
 C.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); advance(1)')
 press(C, 'PAD2')
 press(C, 'PAD2')
+press(C, 'PAD2')
 # no hold on the place: no gears out of combat
 C.execute('HDB()["f8"] = nil; WowCompanion.padMap.emit(true); advance(1)')
 c = press(C, 'PADDRIGHT')
-check(c.get('focus') == 'buttons', '10. a place with no hold (Out of combat): Right stays on the grid', c)
+check(c.get('focus') == 'skills', '10. a place with no hold (Out of combat): Right reaches the skills', c)
+c = press(C, 'PADDRIGHT')
+check(c.get('focus') == 'skills', '10. ... and Right there stays on the skills (no gear without a hold)', c)
+press(C, 'PAD2')
 C.execute('WowCompanion.padTabCtl.leave(); advance(1)')
 
 # ---------------------------------------------------------------- (11) LT + RT: no double tap (the coordinator, 2026-12-07: "the
@@ -506,6 +520,8 @@ check(isinstance(slot, dict) and (slot.get('al') or {}).get('a', {}).get('b') ==
       '13. the padmap slot carries `al` (m and a)', slot.get('al') if isinstance(slot, dict) else slot)
 # the controller's page on the In combat tab: Right = the gears, A = the Press page: the main, then the alert's six rows
 c = press(AL, 'PADDRIGHT')
+check(c.get('focus') == 'skills' and c.get('krow') == 1, '13. (p74) Right: the skills (In combat tab)', c)
+c = press(AL, 'PADDRIGHT')
 check(c.get('focus') == 'modes' and c.get('mrow') == 1, '13. the gears (In combat tab)', c)
 c = press(AL, 'PAD1')
 check(c.get('focus') == 'sheet' and c.get('sheet') == 1, '13. A: the Press page', c)
@@ -524,7 +540,7 @@ c = press(AL, 'PAD1')
 check(c.get('srow') == 2 and alof(AL, LTA)['m'] is None, '13. A on the alert\'s On row: off', alof(AL, LTA))
 press(AL, 'PAD1')
 check(alof(AL, LTA)['m'] is not None, '13. A again: on')
-press(AL, 'PAD2'); press(AL, 'PAD2')
+press(AL, 'PAD2'); press(AL, 'PAD2'); press(AL, 'PAD2')
 # the app's document: the spells and the missing buffs
 d = (docs(AL, n0, 'salert') or [None])[-1]
 check(d is not None and {x['id'] for x in d['a']} == {403, 324} and d['ms'] == [], '13. "salert": Lightning Bolt and Lightning Shield, none missing', d)
@@ -565,10 +581,88 @@ check(p28 is not None and p38 is not None and p28['id'] == 403 and p38['id'] == 
 d = docs(AL, n0, 'salert')[-1]
 pl = {(x['s'], x['p']): x for x in d.get('pl', [])}
 check((2, 8) in pl and (3, 8) in pl and pl[(3, 8)]['m']['c'] == 5 and pl[(2, 8)]['ida'] == 324, '13. "salert" pl: the places of the page, each its own', d.get('pl'))
-check('local PV = "m237"' in pm and 'local BV = "b108"' in bk and 'local CV = "p72"' in ptc, '13. the tags m230 / b108 / p71')
+check('local PV = "m238"' in pm and 'local BV = "b108"' in bk and 'local CV = "p74"' in ptc, '13. the tags m230 / b108 / p71')
+
+# ---------------------------------------------------------------- (14) THE SKILLS (PadTabCtl p74; the user on test 1642: "make it an A
+# to select the button and then the cursor moves over to the right"): A on a button = its skills (krow 1 Press, 2 Hold when a hold can
+# go there); Up / Down between them, Right the row's gear, B from the gear back to the skills, B / Left from the skills to the grid, Y a
+# carry (focus back on the grid); X / Y on the buttons nothing on the Out of combat / In combat tabs
+K = world()
+K.execute(PM + '.putHold(1, 1, 8, "spell", 1); advance(1)')
+K.execute('local ctl = WowCompanion._spellsBook.ctl; ctl.croom, ctl.ctrlTab, ctl.onTabs = true, true, true; WowCompanion.padTabCtl.enter()')
+K.execute('local t = WowCompanion.padTabCtl.state(); t.pos, t.focus = 8, "buttons"')
+c = press(K, 'PAD4')
+check(c.get('focus') == 'buttons' and not c.get('chooser') and not c.get('carry'), '14. Y on a button (Out of combat): nothing (no hold chooser)', c)
+c = press(K, 'PAD3')
+check(c.get('focus') == 'buttons' and not c.get('carry'), '14. X on a button (Out of combat): nothing (no carry)', c)
+c = press(K, 'PAD1')
+check(c.get('focus') == 'skills' and c.get('krow') == 1 and c.get('pos') == 8 and c.get('note') == 'to-skills' and not c.get('chooser'),
+      '14. A on a button: its skills, the Press row (no chooser yet)', c)
+c = press(K, 'PADDUP')
+check(c.get('focus') == 'skills' and c.get('krow') == 1, '14. Up on the Press row: stays', c)
+c = press(K, 'PADDDOWN')
+check(c.get('focus') == 'skills' and c.get('krow') == 2, '14. Down: the Hold row (a hold can go on the bare A)', c)
+c = press(K, 'PADDDOWN')
+check(c.get('krow') == 2, '14. Down on the Hold row: stays (two rows)', c)
+c = press(K, 'PADDRIGHT')
+check(c.get('focus') == 'modes' and c.get('mrow') == 2 and c.get('pos') == 8, '14. Right on the Hold row: its own gear (mrow 2)', c)
+c = press(K, 'PAD2')
+check(c.get('focus') == 'skills' and c.get('krow') == 2, '14. B on the gear: back to the skills, its row', c)
+c = press(K, 'PADDUP')
+check(c.get('krow') == 1, '14. Up: the Press row', c)
+c = press(K, 'PADDRIGHT')
+check(c.get('focus') == 'modes' and c.get('mrow') == 1, '14. Right on the Press row: its gear (mrow 1)', c)
+c = press(K, 'PADDLEFT')
+check(c.get('focus') == 'skills' and c.get('krow') == 1, '14. Left on the gear: back to the skills, its row', c)
+c = press(K, 'PAD2')
+check(c.get('focus') == 'buttons' and c.get('pos') == 8 and c.get('note') == 'to-buttons', '14. B on the skills: the grid, the same button', c)
+press(K, 'PAD1')
+c = press(K, 'PAD1')
+check(c.get('focus') == 'skills' and not c.get('chooser') and c.get('note') == 'locked',
+      '14. A on the bare A\'s Press row (the Jump, fixed): "locked" (the old A)', c)
+press(K, 'PADDDOWN')
+c = press(K, 'PAD1')
+check((c.get('chooser') or {}).get('hold') is True, '14. A on the Hold row: the HOLD chooser (the old Y)', c)
+c = press(K, 'PAD2')
+check(c.get('focus') == 'skills' and not c.get('chooser'), '14. B closes the chooser: back on the skills', c)
+press(K, 'PAD2')
+K.execute('local t = WowCompanion.padTabCtl.state(); t.pos, t.focus = 1, "buttons"')
+press(K, 'PAD1')
+c = press(K, 'PAD1')
+check(c.get('focus') == 'skills' and (c.get('chooser') or {}).get('list') is not None and not (c.get('chooser') or {}).get('hold'),
+      '14. A on a changeable button\'s Press row: the chooser (the old A)', c)
+press(K, 'PAD2')
+c = press(K, 'PAD4')
+check(c.get('focus') == 'skills' and not c.get('carry') and c.get('note') == 'nothing-to-move',
+      '14. Y on an empty button\'s skills: nothing to move (the old X), the cursor stays', c)
+press(K, 'PAD2')
+K.execute('ACTIONINFO[1] = { "spell", 403 }; advance(0.5)')
+press(K, 'PAD1')
+c = press(K, 'PAD4')
+check(c.get('focus') == 'buttons' and (c.get('carry') or {}).get('pos') == 1 and c.get('note') == 'carry',
+      '14. Y on the skills: a carry of the button, the cursor back on the grid (the old X)', c)
+c = press(K, 'PAD2')
+check(not c.get('carry') and c.get('focus') == 'buttons', '14. B: the carry put back', c)
+# a button with no Hold row (B on the Out of combat tab: its hold is Back, no hold chooser): Down stays on the Press row
+K.execute('local t = WowCompanion.padTabCtl.state(); t.pos, t.focus = 7, "buttons"')
+c = press(K, 'PAD1')
+check(c.get('focus') == 'skills' and c.get('krow') == 1 and c.get('pos') == 7, '14. A on B: its skills', c)
+c = press(K, 'PADDDOWN')
+check(c.get('focus') == 'skills' and c.get('krow') == 1, '14. Down on B (no Hold row out of combat): stays on the Press row', c)
+press(K, 'PAD2')
+# the In combat tab: X / Y on the buttons nothing, A the skills
+K.execute('WowCompanion.padTabCtl.press("PADRSHOULDER"); NOW = NOW + 0.1')
+K.execute('local t = WowCompanion.padTabCtl.state(); t.pos, t.focus = 8, "buttons"')
+c = press(K, 'PAD4')
+check(c.get('view') == 'combat' and c.get('focus') == 'buttons' and not c.get('chooser'), '14. Y on a button (In combat tab): nothing', c)
+c = press(K, 'PAD3')
+check(c.get('focus') == 'buttons' and not c.get('carry'), '14. X on a button (In combat tab): nothing', c)
+c = press(K, 'PAD1')
+check(c.get('focus') == 'skills' and c.get('krow') == 1, '14. A on a button (In combat tab): its skills', c)
+K.execute('WowCompanion.padTabCtl.leave(); advance(1)')
 
 # ---------------------------------------------------------------- (9) no trace
-for W, nm in ((L, 'the store'), (M, 'out of combat'), (F, 'in a fight'), (C, 'the controller'), (AL, 'the skill alert')):
+for W, nm in ((L, 'the store'), (M, 'out of combat'), (F, 'in a fight'), (C, 'the controller'), (AL, 'the skill alert'), (K, 'the skills')):
     check(not lst(W, 'SPY') and not lst(W, 'SNIPERR') and not lst(W, 'HANDLEERR') and not lst(W, 'ERRS'),
           '9. ' + nm + ': no SetBinding / SetCVar / macro write, no snippet / handle / event error', clean(W))
 

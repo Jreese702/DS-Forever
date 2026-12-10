@@ -224,8 +224,18 @@ class PadTabPage(
         if (chooserList() != null || view == "ds") return null
         if (carryNow() != null) return when (key) { "PAD1" -> DOWN_PLACE; "PAD2" -> DOWN_CANCEL; else -> null }
         if (key == "PAD4" && k.focus == "buttons" && talkKind() != TALK_NONE) return DOWN_TALK          // m170: the talk rows (fights too)
-        if (key == "PAD4" && k.focus == "buttons" && !m.combat && holdButtonShown(m)) return DOWN_HOLD   // m190: Y Hold spell, pushed at the press
+        // p74 THE SKILLS: A binds the skill under the cursor, Y moves the button's spell; on the buttons A only selects (no X / Y)
+        if (k.focus == "skills" && !m.combat) {
+            val sk = slotOf(m, shown(), pos)
+            val movable = sk != null && sk.kind != PadMapModel.Kind.NONE && sk.kind != PadMapModel.Kind.FIXED && sk.kind != PadMapModel.Kind.BIND
+            return when (key) {
+                "PAD1" -> if (k.krow == 2) (if (holdButtonShown(m)) DOWN_HOLD else null) else DOWN_CHANGE
+                "PAD4" -> if (movable) DOWN_MOVE else null
+                else -> null
+            }
+        }
         if (k.focus != "buttons" || m.combat) return null
+        if (view == "normal" || view == "combat") return null
         if (toolAt(shown(), pos) != null) return null                                       // p34: the toolbar's
         if (view == "radial") return when (key) { "PAD1" -> DOWN_CHANGE; "PAD3" -> if (radId(pos) != 0) DOWN_MOVE else null; else -> null }   // p16
         val sl = slotOf(m, shown(), pos) ?: return null
@@ -460,6 +470,7 @@ class PadTabPage(
         if (c.note == "stays-back") say("${buttonWord(7)} stays the game's Back")
         if (c.note == "fixed") say("The game keeps that button for itself out of combat")
         if (c.note == "locked") say("The game keeps that button for itself")
+        if (c.note == "hold-b") say(B_HOLD_LOCKED)                       // p74: A on B's locked Hold row
         if (c.note == "nothing-to-move") say("Nothing on this button to move")
         // m34 / p15: a binding where the router cannot reach, and a binding never moves
         if (c.note == "bind-layer") say("Only on a button with no trigger, or with ${setWord(2)}")
@@ -2408,6 +2419,10 @@ class PadTabPage(
         val pl = UiKit.inkPaint(24f).apply { color = Theme.parchmentInkDim }
         val ps = UiKit.inkPaint(32f)
         val r1 = top + PANE_ROW1
+        // p74 THE SKILLS (the user on test 1642: "make it so that the cursor highlights the skills ... a prompt should show up for a to
+        // bind or y to move"): the controller's cursor on a skill row - the gold bar under it, the prompt at its right (clear of the gear)
+        val skillK = ctl?.takeIf { it.on && it.focus == "skills" && !m.combat }?.krow ?: 0
+        if (skillK != 0) UiKit.focus(c, RectF(x0 - 4f, r1 + (skillK - 1) * PANE_ROW_STEP, x1 - GEAR_W - 18f, r1 + (skillK - 1) * PANE_ROW_STEP + 100f), onPaper = true)
         UiKit.spell(c, pressIcon, x0 + 8f, r1 + 8f, 80f, if (pressLevel) UiKit.Spell.LEVEL else UiKit.Spell.KNOWN, rank = pressRank)
         val pressWord = Tr.t("Press")
         c.drawText(pressWord, x0 + 112f, r1 + 34f, pl)
@@ -2435,6 +2450,17 @@ class PadTabPage(
             }
             if (hr != null) c.drawText(TextUtils.ellipsize(Tr.t(hr.name), TextPaint(ps), x1 - x0 - 128f - (if (gears.size > 1) GEAR_W else 0f), TextUtils.TruncateAt.END).toString(), x0 + 112f, r2 + 80f, ps)
         }
+        // p74 (the user on test 1642: "if somthing is bount to B I want it to vcery clearly show the alt skill as back to home and cant be
+        // changed"): B bound on the In combat tab - its Hold row: the red Home swirl, "Back to Home", the lock, "Can't be changed"
+        if (sl?.pos == 7 && fightTab && shown() == 1 && entry != null) {
+            val hb = HoldArt.bBackIcon()
+            UiKit.spell(c, hb, x0 + 8f, r2 + 8f, 80f, UiKit.Spell.KNOWN)
+            val holdWord = Tr.t("Hold")
+            c.drawText(holdWord, x0 + 112f, r2 + 34f, pl)
+            UiKit.tex("talent_lock")?.let { c.drawBitmap(it, null, RectF(x0 + 112f + pl.measureText(holdWord) + 14f, r2 + 12f, x0 + 112f + pl.measureText(holdWord) + 38f, r2 + 38f), PBMP) }
+            c.drawText(Tr.t(B_BACK_HOME), x0 + 112f, r2 + 80f, ps)
+            c.drawText(Tr.t(B_CANT_CHANGE), x0 + 112f, r2 + HOLD_HINT_LINE, pd)
+        }
         drawGears(c, m, sl, gears)
         // the red line over the buttons: a note (a refusal, a fight), else a real problem of a base face
         val act = actRect(w, h)
@@ -2448,22 +2474,46 @@ class PadTabPage(
         } else null
         val note = flash?.takeIf { SystemClock.uptimeMillis() < flashUntil } ?: if (m.combat && (!fixed || face)) COMBAT
             else if (sl?.taken == true) "The game keeps this key" else problem
+        // p74: the skill's prompt on the line over the buttons, centred (a note takes the line while it shows)
+        if (note == null && skillK != 0) drawSkillPrompt(c, sl, skillK, act.centerX() + skillPromptW(sl, skillK) / 2f - 11f, above - 22f)
         note?.let {
             val pw = UiKit.inkPaint(24f).apply { color = Color.rgb(150, 30, 20); textAlign = Paint.Align.CENTER }
             c.drawText(TextUtils.ellipsize(Tr.t(it), TextPaint(pw), x1 - x0, TextUtils.TruncateAt.END).toString(), act.centerX(), above - 22f, pw)
         }
         // the buttons: Y Hold spell / Change hold, X Move, A Change (the kit's red buttons, one size)
-        if (holdBtn) UiKit.button(c, holdRect(m, w, h), if (dtHere()) HOLD_BIND_DT else HOLD_BIND, glyph(6), when {
+        val gHold = if (skillK == 2) glyph(8) else null; val gMove = if (skillK != 0) glyph(6) else null; val gBind = if (skillK == 1) glyph(8) else null
+        if (holdBtn) padBtn(c, holdRect(m, w, h), if (dtHere()) HOLD_BIND_DT else HOLD_BIND, gHold, when {
             m.combat -> UiKit.Button.DISABLED; isDown(DOWN_HOLD) -> UiKit.Button.DOWN; else -> UiKit.Button.UP })
         val moveOff = m.combat || sl?.storage == null || sl.kind == PadMapModel.Kind.BIND
-        if (filled) UiKit.button(c, moveAt(w, h), "Move", glyph(5), when {
+        if (filled) padBtn(c, moveAt(w, h), "Move", gMove, when {
             moveOff -> UiKit.Button.DISABLED; isDown(DOWN_MOVE) -> UiKit.Button.DOWN; else -> UiKit.Button.UP })
         val canChange = if (face && fightTab) !m.combat else !fixed && sl?.storage != null && !m.combat && !(fightTab && m.paused)
-        if (!fixed || (face && fightTab)) UiKit.button(c, act, if (fightTab) "Bind combat spell" else "Bind", glyph(8), when {
+        if (!fixed || (face && fightTab)) padBtn(c, act, if (fightTab) "Bind combat spell" else "Bind", gBind, when {
             !canChange || !changeHere() -> UiKit.Button.DISABLED
             isDown(DOWN_CHANGE) -> UiKit.Button.DOWN
             else -> UiKit.Button.UP
         })
+    }
+
+    /** p74: a pane button with the pad's glyph where the pad does it now, plain where it does not */
+    private fun padBtn(c: Canvas, r: RectF, label: String, g: String?, state: UiKit.Button) =
+        if (g != null) UiKit.button(c, r, label, g, state) else UiKit.button(c, r, Tr.t(label), state)
+    private val pPrompt = UiKit.inkPaint(28f)
+    private fun skillPromptParts(sl: PadMapModel.Slot?, k: Int): List<Pair<String, String>> {
+        if (sl?.pos == 7 && k == 2) return emptyList()                               // B's hold: locked, nothing to do
+        val movable = sl != null && sl.kind != PadMapModel.Kind.NONE && sl.kind != PadMapModel.Kind.FIXED && sl.kind != PadMapModel.Kind.BIND
+        return listOfNotNull(glyph(8) to Tr.t("Bind"), if (movable) glyph(6) to Tr.t("Move") else null)
+    }
+    private fun skillPromptW(sl: PadMapModel.Slot?, k: Int): Float =
+        skillPromptParts(sl, k).sumOf { (_, t) -> (34f + 8f + pPrompt.measureText(t) + 22f).toDouble() }.toFloat()
+    /** p74: "(A) Bind  (Y) Move" right-aligned to [right] on the skill row's label line [baseY] */
+    private fun drawSkillPrompt(c: Canvas, sl: PadMapModel.Slot?, k: Int, right: Float, baseY: Float) {
+        var x = right - skillPromptW(sl, k) + 22f
+        for ((g, t) in skillPromptParts(sl, k)) {
+            UiKit.pad(c, g, x + 17f, baseY - 8f, 34f)
+            c.drawText(t, x + 34f + 8f, baseY, pPrompt)
+            x += 34f + 8f + pPrompt.measureText(t) + 22f
+        }
     }
 
     /** p56 (Mock C3): a Party mode slot's spell casts on Party mode's pick: the line, then the party as plates (class icon, name in its
@@ -3222,7 +3272,7 @@ class PadTabPage(
     private var fingerOnButton = false
     private fun changeHere(): Boolean {
         val k = ctl?.takeIf { it.on } ?: return true                    // touch only: a button is always the chosen one
-        return k.focus == "buttons" || (fingerOnButton && SystemClock.uptimeMillis() < pickUntil)
+        return k.focus == "buttons" || k.focus == "skills" || (fingerOnButton && SystemClock.uptimeMillis() < pickUntil)
     }
 
     private fun pick(s: Int, p: Int) {
@@ -3507,6 +3557,9 @@ class PadTabPage(
         /** m232: B's page's first row - its hold is Back, locked (PadTabCtl p72's "bhold") */
         const val ROW_BHOLD = "bhold"
         const val B_HOLD_LOCKED = "B's hold is always Back"
+        /** p74: B bound - its Hold row */
+        const val B_BACK_HOME = "Back to Home"
+        const val B_CANT_CHANGE = "Can't be changed"
         const val ROW_SECOND = "second"
         const val ROW_TIME = "time"
 

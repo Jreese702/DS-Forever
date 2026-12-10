@@ -170,16 +170,17 @@ class HoldCastUiTest {
         assertFalse("no over-macro line in the pane (the grid's mark says it)", pane.contains("overMacro"))
         assertTrue(pane.contains("Tr.t(\"Press\")") && pane.contains("Tr.t(\"Hold\")"))
         // the user, 2026-11-24: "Use the word bind instead of change"; "the bind hold should be under the move"
-        assertTrue("Y Bind hold: the kit's button", pane.contains("UiKit.button(c, holdRect(m, w, h), if (dtHere()) HOLD_BIND_DT else HOLD_BIND, glyph(6)"))
-        assertTrue("A Bind", pane.contains("if (fightTab) \"Bind combat spell\" else \"Bind\", glyph(8)") && !pane.contains("\"Change"))
+        // p74 THE SKILLS (the user on test 1642): the pad's glyph only where the pad does it now (A on the skill row, Y Move)
+        assertTrue("Bind hold: the kit's button", pane.contains("padBtn(c, holdRect(m, w, h), if (dtHere()) HOLD_BIND_DT else HOLD_BIND, gHold"))
+        assertTrue("A Bind", pane.contains("if (fightTab) \"Bind combat spell\" else \"Bind\", gBind") && !pane.contains("\"Change"))
         assertTrue("the order: X Move above Y Bind hold above A Bind (the hold in Move's own place, Move one step up)",
             room.contains("private fun holdRect(m: PadMapModel.Map, w: Float, h: Float): RectF = moveRect(w, h)")
-                && pane.contains("UiKit.button(c, moveAt(w, h), \"Move\""))
+                && pane.contains("padBtn(c, moveAt(w, h), \"Move\""))
         assertTrue("its touch: Book b83's page-3 code 28 (b80 on the 1528b and 1529 merges: 26 / 27 are feat/top-castbar's swing off / on)",
             room.contains("tap(PadMapModel.holdCells())") && PadMapModel.holdCells().last() == (PadMapModel.ROW_PADTAB to 28))
         assertEquals("the hold chooser's code is its own", 28..28, PadMapModel.PAGE3_CODES["hold chooser"])
         assertEquals("the swing keeps 26 / 27", 26..27, PadMapModel.PAGE3_CODES["top bar swing"])
-        assertTrue("the controller's Y pushes it", room.contains("return DOWN_HOLD   // m190: Y Hold spell, pushed at the press"))
+        assertTrue("the controller's A on the Hold skill pushes it (p74)", room.contains("\"PAD1\" -> if (k.krow == 2) (if (holdButtonShown(m)) DOWN_HOLD else null) else DOWN_CHANGE"))
         assertTrue(room.contains("HoldArt.badge(c, r.left + 12f * k, r.top + 12f * k, 15f * k, Icons.get(hr.icon), -1f, lit = false)"))
         assertTrue("the chooser's Clear: the tab's own hold", room.contains("if (holdChooser()) return if (sl?.holdOf(fight()) != null) Thing.Unhold else null"))
         assertTrue("the room shows each tab's own Hold row", room.contains("val hr = sl?.holdOf(fightTab)"))

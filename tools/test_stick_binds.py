@@ -172,7 +172,7 @@ comp = lupa.LuaRuntime().eval('function(s, n) local f, e = loadstring(s, n); ret
 for k in ("padmap", "padtabctl"):
     e = comp(SRC[k], k)
     check(e is None, "Lua 5.1 compiles %s (200 locals, 60 upvalues)" % os.path.basename(F[k]), e or '')
-check(int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172 and 'local CV = "p72"' in SRC["padtabctl"], "the versions: PadMap m157, PadTabCtl p52 (stick buttons)")
+check(int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172 and 'local CV = "p74"' in SRC["padtabctl"], "the versions: PadMap m157, PadTabCtl p52 (stick buttons)")
 STK = "\n".join(l.split("--", 1)[0] for l in
                 SRC["padmap"].split('-- m150 STICK BUTTONS (GitHub #78)\n', 1)[1].split('\nWC.padMap = {', 1)[0].splitlines())
 check(not re.search(r'(?<![\w.:])SetBinding\s*\(', STK) and 'SaveBindings' not in STK and 'SetOverrideBinding' in STK,
@@ -344,8 +344,12 @@ NAV.goto('TOGGLEAUTORUN')
 R.execute('pp("PAD1")')
 check(bind(R, "PADLSTICK") == "TOGGLEAUTORUN" and store(R).get("1:9") == "TOGGLEAUTORUN",
       "choosing Auto Run there binds bare L3 (the controller's route)", (bind(R, "PADLSTICK"), store(R)))
+n0 = ctl_doc(R).get('note')
 R.execute('pp("PAD3")')
-check(ctl_doc(R).get('note') == 'bind-move' and not ctl_doc(R).get('carry'), "X (Move) on a stick: refused (it rides the key)",
+check(ctl_doc(R).get('note') == n0 and not ctl_doc(R).get('carry'), "(p74) X on a stick (Out of combat tab): nothing (no carry)",
+      ctl_doc(R).get('note'))
+R.execute('WowCompanion.padTabCtl.touchCarry()')
+check(ctl_doc(R).get('note') == 'bind-move' and not ctl_doc(R).get('carry'), "Move on a stick: refused (it rides the key)",
       ctl_doc(R).get('note'))
 R.execute('WowCompanion.padTabCtl.touchTab(3)')
 c = ctl_doc(R)

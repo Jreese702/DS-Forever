@@ -23,7 +23,7 @@ def check(ok, what, extra=None):
 
 
 pm = open(PM, encoding="utf-8").read()
-check('local PV = "m237"' in pm and "m233 THE TRIGGER READ, SAID" in pm, "1. PadMap m233 and its note")
+check('local PV = "m238"' in pm and "m233 THE TRIGGER READ, SAID" in pm, "1. PadMap m233 and its note")
 
 pre = re.search(r'local PRE = \[=\[(.*?)\]=\]', pm, re.S).group(1)
 blocks = re.findall(r'\n    do\n        local ax1, ax2 = self:GetAttribute\("wc-axl"\).*?\n        self:SetAttribute\("wc-ax", w\)\n    end\n', pre, re.S)

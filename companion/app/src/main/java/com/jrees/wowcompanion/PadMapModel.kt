@@ -683,6 +683,8 @@ object PadMapModel {
         /** feat/button-modes (PadTabCtl p68) -> feat/ctl-skill-gear (p71): the gear under the controller's cursor while the focus is
          *  "modes" (1 the Press row's, 2 the Hold row's), 0 none */
         val mrow: Int = 0,
+        /** p74 THE SKILLS: the skill under the controller's cursor while the focus is "skills" (1 Press, 2 Hold), 0 none */
+        val krow: Int = 0,
         /** p71 THE SKILL'S PAGE: open by the controller (focus "sheet"): 1 the Press skill's, 2 the Hold skill's (0 none), and its row
          *  under the cursor (1-based, PadTabPage.sheetRows' order) */
         val sheet: Int = 0,
@@ -773,6 +775,7 @@ object PadMapModel {
             rplate = c.optInt("rplate", 1).coerceIn(1, 7),
             rrow = c.optInt("rrow", 1).coerceIn(1, 4),
             mrow = c.optInt("mrow", 0).coerceIn(0, 3),
+            krow = c.optInt("krow", 0).coerceIn(0, 2),
             sheet = c.optInt("sheet", 0).coerceIn(0, 2),
             srow = c.optInt("srow", 0).coerceIn(0, 9),
             rbox = textOrNull(c, "rbox"),

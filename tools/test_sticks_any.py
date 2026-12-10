@@ -147,7 +147,7 @@ def ctl_doc(L):
 
 
 CLICK = "CLICK %s:LeftButton"
-check(int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172 and 'local CV = "p72"' in SRC["padtabctl"] and 'local BV = "b108"' in SRC["book"],
+check(int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172 and 'local CV = "p74"' in SRC["padtabctl"] and 'local BV = "b108"' in SRC["book"],
       "the versions: PadMap m157, PadTabCtl p52, Book b57")
 STK = "\n".join(l.split("--", 1)[0] for l in
                 SRC["padmap"].split('-- m150 STICK BUTTONS (GitHub #78)\n', 1)[1].split('\nWC.padMap = {', 1)[0].splitlines())
@@ -319,8 +319,12 @@ check(ctl_doc(R)['chooser'].get('list') == 'spells' and ctl_doc(R)['chooser'].ge
 R.execute('pp("PAD1")')
 check(entries(R).get("1:9", {}).get('id') == 403 and bind(R, "PADLSTICK") == CLICK % "WowCompanionStickL3",
       "A on it: Lightning Bolt goes on bare L3 (the controller's route)", entries(R).get("1:9"))
+n0 = ctl_doc(R).get('note')
 R.execute('pp("PAD3")')
-check(ctl_doc(R).get('note') == 'bind-move' and not ctl_doc(R).get('carry'), "X (Move) on a stick: refused (no bar slot)",
+check(ctl_doc(R).get('note') == n0 and not ctl_doc(R).get('carry'), "(p74) X on a stick (Out of combat tab): nothing (no carry)",
+      ctl_doc(R).get('note'))
+R.execute('WowCompanion.padTabCtl.touchCarry()')
+check(ctl_doc(R).get('note') == 'bind-move' and not ctl_doc(R).get('carry'), "Move on a stick: refused (no bar slot)",
       ctl_doc(R).get('note'))
 R.execute('WowCompanion.padTabCtl.commandsFrom12(); WowCompanion.padTabCtl.touchPos(2)')
 check(ctl_doc(R).get('pos') == 10, "by touch: R3 picked", ctl_doc(R).get('pos'))

@@ -190,7 +190,7 @@ def party_on(L, on=True):
 
 # ================================================================ a. versions, the note, no trace
 check('local CBV = "cb23"' in BLOCK and "cb15 THE PARTY MODE LAYER" in AB, "a. ActionBar cb16 (cb15's header note kept)")
-check('local CV = "p72"' in SRC["padtabctl"] and "p56 SITUATIONS FIRST" in SRC["padtabctl"], "a. PadTabCtl p56 and its note")
+check('local CV = "p74"' in SRC["padtabctl"] and "p56 SITUATIONS FIRST" in SRC["padtabctl"], "a. PadTabCtl p56 and its note")
 check('local BV = "b108"' in SRC["book"] and "b71 SITUATIONS FIRST" in SRC["book"], "a. Book b71 and its note")
 code = "\n".join(l.split("--", 1)[0] for l in BLOCK.splitlines())
 check(not re.search(r'(?<![\w.:])SetBinding\s*\(', code) and 'SaveBindings' not in code and 'CreateMacro' not in code
@@ -508,8 +508,10 @@ press(I, "PADDDOWN", "PADDDOWN", "PADDDOWN")
 I.execute('WowCompanion.padTabCtl.touchPos(4)')
 check(ctl(I).get('focus') == 'buttons' and ctl(I).get('view') == 'normal', "i. on Out of combat's buttons", ctl(I))
 press(I, "PAD1")
+check(ctl(I).get('focus') == 'skills' and ctl(I).get('chooser') is None, "i. (p74) A: the button's skills", ctl(I))
+press(I, "PAD1")
 ch = ctl(I).get('chooser') or {}
-check(ch.get('list') == 'spells' and ctl(I).get('view') == 'normal', "i. A: the chooser on Spells", ctl(I))
+check(ch.get('list') == 'spells' and ctl(I).get('view') == 'normal', "i. A on its Press skill: the chooser on Spells", ctl(I))
 lists = []
 for _ in range(6):
     press(I, "PADRSHOULDER")
@@ -517,8 +519,8 @@ for _ in range(6):
 check(lists == ['general', 'extra', 'macros', 'macros', 'macros', 'macros'],
       "i. RB steps the chooser's tabs (Spells > General > Extra > Macros; p70), no wrap", lists)
 c = ctl(I)
-check(c.get('view') == 'normal' and c.get('top') == 'normal' and c.get('focus') == 'buttons',
-      "i. ... the room's situation unchanged (Out of combat), the chooser still open", c)
+check(c.get('view') == 'normal' and c.get('top') == 'normal' and c.get('focus') == 'skills',
+      "i. ... the room's situation unchanged (Out of combat; p74: the focus the skills'), the chooser still open", c)
 press(I, "PADLSHOULDER")
 check((ctl(I).get('chooser') or {}).get('list') == 'extra', "i. LB: the chooser's tab before (Extra)")
 I.execute('WowCompanion.padTabCtl.touchShoulder(-1)')
@@ -546,20 +548,20 @@ press(I, "PADLSHOULDER")
 check(ctl(I).get('view') == 'normal', "i. ... LB: Out of combat")
 # B (cancel): the same
 I.execute('WowCompanion.padTabCtl.touchPos(4)')
-press(I, "PAD1")
-check(ctl(I).get('chooser') is not None, "i. the chooser again (Change)")
+press(I, "PAD1", "PAD1")
+check(ctl(I).get('chooser') is not None, "i. the chooser again (Change; p74: A, A)")
 press(I, "PADRSHOULDER")
 check((ctl(I).get('chooser') or {}).get('list') == 'general' and ctl(I).get('view') == 'normal', "i. RB: its General tab")
 press(I, "PAD2")
-check(ctl(I).get('chooser') is None and ctl(I).get('focus') == 'buttons', "i. B: the chooser closed, the page")
+check(ctl(I).get('chooser') is None and ctl(I).get('focus') == 'skills', "i. B: the chooser closed, the page (p74: back on the skills)")
 press(I, "PADRSHOULDER")
 check(ctl(I).get('view') == 'combat', "i. after B RB is the room's again: In combat", ctl(I).get('view'))
 I.execute('WowCompanion.padTabCtl.touchShoulder(-1)')
 check(ctl(I).get('view') == 'normal', "i. ... and the app's LB tap: Out of combat")
 # a box over the chooser (its "full" / Replace / Make asks): LB / RB do nothing there, the box waits
 I.execute('WowCompanion.padTabCtl.touchPos(4)')
-press(I, "PAD1")
-check(ctl(I).get('chooser') is not None, "i. A on the filled button: Change (the chooser)")
+press(I, "PAD1", "PAD1")
+check(ctl(I).get('chooser') is not None, "i. A, A on the filled button: Change (the chooser)")
 I.execute('WowCompanion.padTabCtl.state().box = { kind = "full" }')
 press(I, "PADRSHOULDER", "PADLSHOULDER")
 I.execute('WowCompanion.padTabCtl.touchShoulder(1)')

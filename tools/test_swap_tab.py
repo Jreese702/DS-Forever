@@ -93,10 +93,10 @@ def at(L, pos):
 
 
 def swap(L, view, set_, a, b, form_k=0):
-    """X on (set, a), A on (set, b) on that tab: the room's own carry and place"""
+    """Move on (set, a) (p74: A = its skills, Y = the carry), A on (set, b) on that tab: the room's own carry and place"""
     room(L, view, set_, a, form_k)
     L.execute('CURSOR = {}')
-    L.execute('pp("PAD3")')
+    L.execute('pp("PAD1"); pp("PAD4")')
     at(L, b)
     L.execute('pp("PAD1"); runTimers(NOW + 1)')
     return list(L.eval('CURSOR').values())
@@ -121,7 +121,7 @@ W.execute('SPY = {}')
 
 # ---------------------------------------------------------------- (1) the In combat tab: a swap of two In-combat spells
 cur = swap(W, "combat", 1, 1, 2)
-check(ftn(W, 1) == "Mangle" and ftn(W, 2) == "Moonfire", "(1) In combat tab, X on Left, A on Up: the In-combat spells swap",
+check(ftn(W, 1) == "Mangle" and ftn(W, 2) == "Moonfire", "(1) In combat tab, Move (A, Y) on Left, A on Up: the In-combat spells swap",
       (ftn(W, 1), ftn(W, 2)))
 check(W.eval('BARID(1)') == WRATH and W.eval('BARID(2)') == SHRED, "(1) ... the Out of combat bar is untouched (Wrath / Shred)",
       (W.eval('BARID(1)'), W.eval('BARID(2)')))
@@ -139,11 +139,11 @@ check(W.eval('BARID(1)') == WRATH and W.eval('BARID(3)') == CLAW and not any(c.s
 # ---------------------------------------------------------------- (3) a button with only an Out of combat spell: nothing to move there
 cur = swap(W, "combat", 1, 1, 2)
 check(W.eval('BARID(1)') == WRATH and W.eval('BARID(2)') == SHRED and ftn(W, 2) == "Moonfire" and ftn(W, 1) is None,
-      "(3) In combat tab, X on Left (no In-combat spell): nothing moves", (W.eval('BARID(1)'), W.eval('BARID(2)'), ftn(W, 1), ftn(W, 2)))
+      "(3) In combat tab, Move (A, Y) on Left (no In-combat spell): nothing moves", (W.eval('BARID(1)'), W.eval('BARID(2)'), ftn(W, 1), ftn(W, 2)))
 
 # ---------------------------------------------------------------- (4) the Out of combat tab: the bar swaps, the fight layer stays
 cur = swap(W, "normal", 1, 2, 3)
-check(W.eval('BARID(2)') == CLAW and W.eval('BARID(3)') == SHRED, "(4) Out of combat tab, X on Up, A on Right: the bar spells swap",
+check(W.eval('BARID(2)') == CLAW and W.eval('BARID(3)') == SHRED, "(4) Out of combat tab, Move (A, Y) on Up, A on Right: the bar spells swap",
       (W.eval('BARID(2)'), W.eval('BARID(3)')))
 check(ftn(W, 2) == "Moonfire" and ftn(W, 3) == "Mangle", "(4) ... the In-combat spells stay on their buttons (Moonfire / Mangle)",
       (ftn(W, 2), ftn(W, 3)))
@@ -154,7 +154,7 @@ check(W.eval(pm + '.putCombatForm(%d, 1, 2)' % CAT) is True and W.eval(pm + '.pu
       "(5) setup: Cat Form's own D-pad Left = Shred, D-pad Up = Maul")
 W.execute('SPY = {}')
 cur = swap(W, "combat", 1, 1, 2, form_k=2)
-check(ffn(W, CAT, 1) == "Maul" and ffn(W, CAT, 2) == "Shred", "(5) Cat Form chosen, X on Left, A on Up: Cat Form's own spells swap",
+check(ffn(W, CAT, 1) == "Maul" and ffn(W, CAT, 2) == "Shred", "(5) Cat Form chosen, Move (A, Y) on Left, A on Up: Cat Form's own spells swap",
       (ffn(W, CAT, 1), ffn(W, CAT, 2)))
 check(ftn(W, 1) is None and ftn(W, 2) == "Moonfire" and W.eval('BARID(1)') == WRATH and W.eval('BARID(2)') == CLAW
       and not any(c.startswith('pick') or c.startswith('place') for c in cur),

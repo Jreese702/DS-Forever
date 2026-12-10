@@ -61,7 +61,7 @@ class SkillGearShotsTest {
 
     /** LT + A Lightning Bolt, hold Chain Lightning on both tabs ([ltA]'s settings on the Out of combat one; [al] its In-combat alerts);
      *  LT + X Lesser Healing Wave, no hold; LT + RT + A Lightning Bolt, hold Chain Lightning */
-    private fun padmap(ltA: JSONObject? = null, combat: Boolean = false, al: JSONObject? = null): JSONObject {
+    private fun padmap(ltA: JSONObject? = null, combat: Boolean = false, al: JSONObject? = null, bBound: Boolean = false): JSONObject {
         fun h(n: String, id: Int, i: Int) = JSONObject().put("n", n).put("id", id).put("i", i)
         val sets = JSONArray()
         for (set in 1..4) {
@@ -81,6 +81,7 @@ class SkillGearShotsTest {
                 4 -> a.put(7, JSONObject().put("pos", 8).put("s", 44).put("kind", "spell").put("n", "Lightning Bolt").put("id", 403).put("i", 136048)
                     .put("h", h("Chain Lightning", 421, 136015)))
             }
+            if (set == 1 && bBound) a.put(6, JSONObject().put("pos", 7).put("kind", "fixed").put("n", "Back").put("cf", h("Earth Shock", 8042, 136026)))
             sets.put(JSONObject().put("set", set).put("slots", a))
         }
         val m = JSONObject().put("page", 1).put("pages", 3).put("sets", sets).put("face", JSONObject().put("cc", true))
@@ -88,19 +89,20 @@ class SkillGearShotsTest {
         return JSONObject().put("type", "padmap").put("v", "m230").put("m", m)
     }
 
-    private fun ctl(view: String, set: Int, pos: Int, focus: String = "buttons", mrow: Int = 0, sheet: Int = 0, srow: Int = 0): PadMapModel.Ctl {
+    private fun ctl(view: String, set: Int, pos: Int, focus: String = "buttons", mrow: Int = 0, sheet: Int = 0, srow: Int = 0, krow: Int = 0): PadMapModel.Ctl {
         val top = PadMapModel.topOf(view)
         val c = JSONObject().put("on", true).put("view", view).put("top", top).put("focus", focus).put("pos", pos).put("mrow", mrow)
             .put("tcur", PadMapModel.TABS.indexOf(top) + 1).put("set", set).put("shown", set).put("lay", "swap").put("cbpn", 0).put("cbps", 1)
         if (sheet > 0) c.put("sheet", sheet).put("srow", srow)
+        if (krow > 0) c.put("krow", krow)
         return PadMapModel.parseCtl(JSONObject().put("type", "padtabctl").put("v", "p71").put("c", c))!!
     }
 
     private val cells = ArrayList<List<Pair<String, Int>>>()
-    private fun room(ltA: JSONObject? = null, combat: Boolean = false, al: JSONObject? = null): ControllerView {
+    private fun room(ltA: JSONObject? = null, combat: Boolean = false, al: JSONObject? = null, bBound: Boolean = false): ControllerView {
         val v = ControllerView(app, { c -> cells += c; true })
         v.update(SpellsModel.parse(JSONObject(book))!!)
-        v.onPadMap(PadMapModel.parse(padmap(ltA, combat, al))!!)
+        v.onPadMap(PadMapModel.parse(padmap(ltA, combat, al, bBound))!!)
         v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
         v.layout(0, 0, w, h)
         return v
@@ -269,6 +271,23 @@ class SkillGearShotsTest {
         // B (the add-on's) closes it: the controller's focus back on the gear = the pane
         v.onPadTabCtl(ctl("combat", 2, 8, "modes", 2)); val back = shot(v, "sg21_b_back_to_the_gear")
         assertTrue(differ(g2, back, 60, 260, 1184, 800) == 0)
+    }
+
+    /** p74 THE SKILLS (the user on test 1642): A on a button puts the cursor on its skills - the gold bar on the row, "(A) Bind (Y) Move"
+     *  at its right; B bound on the In combat tab: its Hold row is Back to Home, locked */
+    @Test fun theCursorOnTheSkills() {
+        val v = room()
+        v.onPadTabCtl(ctl("combat", 2, 8)); val none = shot(v, "sk1_cursor_on_the_grid")
+        v.onPadTabCtl(ctl("combat", 2, 8, "skills", krow = 1)); val k1 = shot(v, "sk2_cursor_on_the_press_skill")
+        v.onPadTabCtl(ctl("combat", 2, 8, "skills", krow = 2)); val k2 = shot(v, "sk3_cursor_on_the_hold_skill")
+        assertTrue("krow 1: the Press row lit", differ(none, k1, 780, 300, 1090, 380) > 500)
+        assertTrue("krow 2: the Hold row lit, the Press row not", differ(none, k2, 780, 420, 1090, 500) > 500 && differ(none, k2, 780, 300, 1090, 380) == 0)
+        assertTrue("the gears untouched", differ(none, k1, 1110, 296, 1196, 374) == 0)
+        val b = room(bBound = true)
+        b.onPadTabCtl(ctl("combat", 1, 7)); val bb = shot(b, "sk4_b_bound_back_to_home")
+        val nb = room()
+        nb.onPadTabCtl(ctl("combat", 1, 7)); val bn = shot(nb, "sk5_b_not_bound")
+        assertTrue("B bound: its Hold row drawn (Back to Home, locked)", differ(bn, bb, 780, 410, 1180, 540) > 2000)
     }
 
     @Test fun inAFightNothingIsSent() {

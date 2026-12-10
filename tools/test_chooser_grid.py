@@ -158,18 +158,22 @@ def clean(L, name):
 
 
 # ================================================================ a. tags
-check('local CV = "p72"' in SRC["padtabctl"] and "p58 THE CHOOSER AS A GRID" in SRC["padtabctl"] and "p57 A FINGER ON A CHOOSER TAB" in SRC["padtabctl"],
+check('local CV = "p74"' in SRC["padtabctl"] and "p58 THE CHOOSER AS A GRID" in SRC["padtabctl"] and "p57 A FINGER ON A CHOOSER TAB" in SRC["padtabctl"],
       "a. PadTabCtl p58 and its note (p57's kept)")
 check('local BV = "b108"' in SRC["book"] and "b73 THE CHOOSER AS A GRID" in SRC["book"] and "b72 A FINGER ON A TAB" in SRC["book"],
       "a. Book b73 and its note (b72's kept)")
-check('local PV = "m237"' in SRC["padmap"] and "m177 MACROS IN THE CONTROLLER ROOM'S CHOOSER" in SRC["padmap"], "a. PadMap m182 (m177's note kept)")
+check('local PV = "m238"' in SRC["padmap"] and "m177 MACROS IN THE CONTROLLER ROOM'S CHOOSER" in SRC["padmap"], "a. PadMap m182 (m177's note kept)")
 check('"dstool"' not in SRC["padtabctl"].split("local CTABS", 1)[1].split("--", 1)[0], "a. CTABS has no dstool")
+
+# p74: A on a button = its skills (focus "skills"), A there = the chooser (the old A on the button); from the skills (a chooser just
+# closed) the one A opens it
+A2 = 'pp("PAD1"); if WowCompanion.padTabCtl.state().focus == "skills" and not WowCompanion.padTabCtl.state().chooser then pp("PAD1") end'
 
 W = boot()
 check(list(W.eval('ERRS').values()) == [], "a. the world loads", list(W.eval('ERRS').values())[:2])
 NAV = Nav(W, ctl)
 W.execute('WowCompanion.padTabCtl.enter("tabs"); WowCompanion.padTabCtl.touchTab(1); WowCompanion.padTabCtl.touchPos(2)')
-W.execute('pp("PAD1")')
+W.execute(A2)
 check(ch(W).get('list') == 'spells' and ch(W).get('row') == 1, "a. A on an empty button: the chooser on Spells, its first cell", ch(W))
 NAV.to_tabs()
 seen = []
@@ -228,7 +232,7 @@ spy_puts(W)
 W.execute('WowCompanion.padMap.slotAt0 = WowCompanion.padMap.slotAt; local pm = WowCompanion.padMap; local f = pm.slotAt; '
           'pm.slotAt = function(pg, st, ps) if st == 1 and ps == 2 then return { kind = "spell", id = 403, n = "Lightning Bolt", i = 1 } end '
           'return f(pg, st, ps) end')
-W.execute('pp("PAD1")')
+W.execute(A2)
 rows = NAV.rows()
 check(rows[-1] == 'clear', "b. a filled button: Clear pinned under the grid", rows[-3:])
 NAV.goto(cells[-1] if cells[-1] in rows else rows[-2])
@@ -241,7 +245,7 @@ W.execute('WowCompanion.padMap.slotAt = WowCompanion.padMap.slotAt0')
 check(puts(W) == [], "b. walking puts nothing", puts(W))
 
 # ================================================================ c. category folding
-W.execute('pp("PAD1")')
+W.execute(A2)
 NAV.tab("extra")
 rows = NAV.rows()
 heads = [r for r in rows if isinstance(r, str) and r.startswith('h:')]
@@ -268,7 +272,7 @@ check(ch(W).get('list') == 'general', "c. the list's Left: the neighbour tab (Ge
 W.execute('pp("PAD2")')
 
 # ================================================================ d. the DS commands under Extra
-W.execute('pp("PAD1")')
+W.execute(A2)
 NAV.tab("extra")
 ok = NAV.goto('DSMAP')
 check(ok and 'ds' in (ctl(W).get('xo') or '').split(','), "d. Open Map is under Extra's DS Forever category", (ch(W), ctl(W).get('xo')))
@@ -277,7 +281,7 @@ for _ in range(3):
     if ctl(W).get('box'):
         W.execute('pp("PAD1")')
 check(puts(W) == ['putCommand(1,1,2,DSMAP)'], "d. chosen there: putCommand on the button, as the old DS tab did", puts(W))
-W.execute('pp("PAD1")')
+W.execute(A2)
 padtab(W, 39, 38, 9)
 c = ch(W)
 check(c.get('list') == 'macros' and c.get('tabs') is True and c.get('row') == 1, "d / f. padtab 39, 38 then 9 (tab 4 since p70): Macros, the cursor on its tab", c)
@@ -295,7 +299,7 @@ for _ in range(3):
         W.execute('pp("PAD1")')
 check(puts(W) == ['putMacro(1,1,2,Totems)'] and not ch(W), "e. A on Totems: PadMap.putMacro on the WoW Defaults button, by name", puts(W))
 # In combat: the fight layer
-W.execute('WowCompanion.padTabCtl.touchTab(3); WowCompanion.padTabCtl.touchPos(2); PUTS = {}; pp("PAD1")')
+W.execute('WowCompanion.padTabCtl.touchTab(3); WowCompanion.padTabCtl.touchPos(2); PUTS = {}; ' + A2)
 NAV.tab("macros")
 NAV.goto('mc:Heal Me')
 W.execute('pp("PAD1")')
@@ -322,7 +326,7 @@ L2 = boot()
 L2.execute('WowCompanion.padTabCtl.enter("tabs")')
 padtab(L2, 39, 30)
 padtab(L2, 39, 29)
-L2.execute('WowCompanion.padTabCtl.touchPos(5); pp("PAD1")')
+L2.execute('WowCompanion.padTabCtl.touchPos(5); ' + A2)
 n2 = Nav(L2, ctl)
 n2.tab("macros"); n2.goto('mc:Totems')
 L2.execute('pp("PAD1")')
