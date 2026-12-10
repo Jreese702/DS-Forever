@@ -42,7 +42,7 @@ def done():
 
 
 # ---------------------------------------------------------------- 0. the tag
-check('local PV = "m236"' in SRC and "m210 SMART Y'S PET ROWS" in SRC and "m211 THE PET ROWS ON TOP" in SRC, "0. PadMap's tag m211 (m210's note kept)")
+check('local PV = "m237"' in SRC and "m210 SMART Y'S PET ROWS" in SRC and "m211 THE PET ROWS ON TOP" in SRC, "0. PadMap's tag m211 (m210's note kept)")
 
 # ---------------------------------------------------------------- 1. the snippet
 L = lupa.LuaRuntime(unpack_returned_tuples=True)
