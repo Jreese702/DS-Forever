@@ -1,4 +1,5 @@
-"""THE DUNGEON JOURNAL TAB'S DOCUMENTS (feat/dj-pad part two, Quests.lua q84 WC.djt; Radial pr6's tooltip ask), off-device: the REAL
+"""THE DUNGEON JOURNAL'S DOCUMENTS (feat/dj-pad part two, Quests.lua q84 WC.djt; Radial pr6's tooltip ask; feat/dungeon-journal q85's
+pictures), off-device: the REAL
 add-on files under tools/wowstub.py's game.
 
     python -B tools/test_dj_tab.py
@@ -13,7 +14,12 @@ order on the screen with their own words, the player's level; (3) current dungeo
 outside the first one the level fits ("level"), none fitting 0; its page goes out first; (4) each dungeon page: bosses (levels from the
 boss table), drops with slot and quality, quests with st (2 done / 1 in the log / 0), rewards, the start spot with world yards; lists
 capped, texts cut; (5) nothing changed soon after: nothing sent; (6) the tooltips: the pause row's bank + column ask for dungeon k's drops'
-and rewards' qrtip; a lone column does nothing; (7) no trace (no CVar / binding / macro spied, no error). Needs lupa. Exit 1 on a failure."""
+and rewards' qrtip; a lone column does nothing; (7) no trace (no CVar / binding / macro spied, no error); (8) q85 (the user, 2026-12-10:
+"also it needs their pictures- same thing in the journal tab- which should be named dungeon journal"): each dungeon row's icon file id, each
+drop's / reward's icon, each boss's npc id, its portrait as the journal's OWN baked path inside AddOns (from its own path function: a
+made-up folder here, never a name of ours) - the boss's display id, else its npc's from the static table, else from the ids the journal
+saved; its larger picture where the table says 2; a game-icon mark (custom icon, trash) as a pic; nothing baked: none; the map guest asks
+for the documents too. Needs lupa. Exit 1 on a failure."""
 import os
 import sys
 
@@ -54,23 +60,38 @@ ql.GetLogIndexForQuestID = function(q) for i, d in ipairs(LOG) do if d == q then
 ql.GetAllCompletedQuestIDs = function() local o = {}; for q in pairs(DONE) do o[#o + 1] = q end; return o end
 ql.GetNumQuestLogEntries = function() return #LOG end
 WowCompanion.mapToWorld = function(r, nx, ny) return r.top - ny * r.height, r.left - nx * r.width end
+-- q85: the game's icon calls (made-up file ids: a path's length + 100000, an item's id + 130000)
+GetFileIDFromPath = function(path) if type(path) == "string" and path:find("^Interface\\Icons\\") then return 100000 + #path end end
+local ci = rawget(_G, "C_Item") or {}
+rawset(_G, "C_Item", ci)
+ci.GetItemInfoInstant = function(id) if id == 4002 then return nil end; return id, "Armor", "Misc", "", 130000 + id end
+ci.GetItemIconByID = function(id) if id == 4002 then return 777 end end
 local long = string.rep("word ", 100)
 local loot = {}
 for i = 1, 55 do loot[i] = { 5000 + i, "Made-up Drop " .. i, "Slot " .. i, 3 } end
 ForeverDungeonJournal_NS = {
     BOSS_LEVELS = { ["Testing Halls"] = { ["Clockwork Tester"] = "16" } },
     DB = {
-        ["Testing Halls"] = { level = "15-21", location = "Under the test bench",
-            bosses = { { name = "Clockwork Tester", loot = { { 4001, "Gearbox Ring", "Finger", 3 }, { 4002, "Spring Boots", "Feet, Cloth", 2 } } },
-                       { name = "Many Drops", loot = loot } },
+        ["Testing Halls"] = { level = "15-21", location = "Under the test bench", icon = "Interface\\Icons\\INV_Made_Up_Gate",
+            bosses = { { name = "Clockwork Tester", displayID = 7001, loot = { { 4001, "Gearbox Ring", "Finger", 3 }, { 4002, "Spring Boots", "Feet, Cloth", 2 } } },
+                       { name = "Many Drops", npcID = 8001, loot = loot } },
             quests = { { id = 901, name = "Done Already", level = 16, objective = long, rewards = "Choose one", rewardItems = { { 4101, "Made-up Cloak", 3 } },
                          faction = "Both", startMap = { mapID = 1429, x = 0.5, y = 0.25, label = "By the gate" } },
                        { id = 902, name = "In The Log", level = 17, objective = "Do it", rewardItems = {} },
                        { id = 903, name = "Not Yet", level = 18, objective = "Later" } } },
         ["Early Cave"] = { level = "10-16", location = "A cave", bosses = {}, quests = {} },
-        ["Late Keep"] = { level = "40-50", location = "A keep", bosses = { { name = "Keeper", loot = { { 4201, "Keep Key", "Quest Item", 1 } } } }, quests = {} },
+        ["Late Keep"] = { level = "40-50", location = "A keep", bosses = { { name = "Keeper", customIcon = "Interface\\Icons\\INV_Made_Up_Key", loot = { { 4201, "Keep Key", "Quest Item", 1 } } },
+                                                                          { name = "Leftovers", trash = true, loot = {} },
+                                                                          { name = "Saved One", portraitNpcID = 8002, loot = {} },
+                                                                          { name = "Own Picture", customIcon = "Interface\\AddOns\\MadeUpJournal\\Pics\\Own.tga", loot = {} },
+                                                                          { name = "No Picture", displayID = 9999, loot = {} } }, quests = {} },
     },
+    -- q85: the made-up journal's portrait tables (invented numbers, a made-up folder: none of the add-on's)
+    BAKED_PORTRAITS = { [7001] = true, [7002] = 2, [7003] = true },
+    STATIC_DISPLAY_IDS = { [8001] = 7002 },
+    BakedPortraitPath = function(texture, did) return "Interface\\AddOns\\MadeUpJournal\\Pics\\" .. did end,
 }
+ForeverDungeonJournalDB = { displayIDs = { [8002] = 7003 } }
 ForeverDungeonJournalFrame = CreateFrame("Frame", "ForeverDungeonJournalFrame", UIParent)
 local function tab(k, words, x)
     local b = CreateFrame("Button", nil, ForeverDungeonJournalFrame)
@@ -101,8 +122,11 @@ def shown(L):
 
 
 qs = SRC['quests']
-check('local QV = "q84"' in qs and 'I want to add the dungeon journal page as a tab to the quest room' in qs, '0. Quests.lua says q84, quotes the user')
+check('local QV = "q85"' in qs and 'I want to add the dungeon journal page as a tab to the quest room' in qs, '0. Quests.lua says q84, quotes the user')
 check('pcall(WC.djt.shown)' in qs, '0. the room\'s show asks for the tab\'s documents')
+check('(id == "quests" or id == "map") and type(WC.djt) == "table" then pcall(WC.djt.shown)' in qs,
+      '0. q85: the map guest asks for them too (the Map room\'s Dungeons button opens the same Dungeon Journal)')
+check('local QV = "q85"' in qs and 'which should be named dungeon journal' in qs, '0. q85 quotes the user')
 
 # (1) no add-on
 L = world(fix=False)
@@ -115,7 +139,9 @@ r, h, d = shown(L)
 hd = h[-1] if h else {}
 names = [x[0] for x in hd.get('d', [])]
 check(r == 'build' and hd.get('ok') is True and names == ['Early Cave', 'Testing Halls', 'Late Keep'], '2. dungeons by level', names)
-check(hd.get('d', [[]])[1][1:] == [15, 21, 'Under the test bench', 2, 3], '2. a dungeon row: range, place, bosses, quests', hd.get('d'))
+check(hd.get('d', [[]])[1][1:] == [15, 21, 'Under the test bench', 2, 3, 100000 + len('Interface\\Icons\\INV_Made_Up_Gate')],
+      '2. a dungeon row: range, place, bosses, quests, q85 its icon file id', hd.get('d'))
+check(hd.get('d', [[]])[0][6] == 0, '8. a dungeon without an icon: 0', hd.get('d', [[]])[0])
 check(hd.get('tabs') == [['map', 'Map Page'], ['bosses', 'Boss Pages'], ['quests', 'Quest Pages']], '2. the page buttons in screen order, own words', hd.get('tabs'))
 check(hd.get('cur') == 2 and hd.get('why') == 'level' and hd.get('plv') == 18, '3. outside: the level\'s dungeon (2, "level")', (hd.get('cur'), hd.get('why')))
 check(d and d[0].get('k') == 2 and sorted(x.get('k') for x in d) == [1, 2, 3], '3. its page first, then every dungeon\'s', [x.get('k') for x in d])
@@ -124,12 +150,21 @@ check(all(x.get('set') == hd.get('set') for x in d), '3. every page carries the 
 # (4) a dungeon page
 p = [x for x in d if x.get('k') == 2][0]
 b = p.get('b', [])
-check(b[0][0] == 'Clockwork Tester' and b[0][1] == 16 and b[0][2][0] == [4001, 'Gearbox Ring', 'Finger', 3], '4. a boss, its level, a drop', b[0])
+check(b[0][0] == 'Clockwork Tester' and b[0][1] == 16 and b[0][2][0] == [4001, 'Gearbox Ring', 'Finger', 3, 134001], '4. a boss, its level, a drop (q85: its icon)', b[0])
+check(b[0][2][1][4] == 777, '8. an icon the instant info lacks: the icon call\'s', b[0][2][1])
+check(b[0][3:] == [0, 'MadeUpJournal/Pics/7001', 0], '8. the boss\'s display id baked: the journal\'s own path inside AddOns', b[0][3:])
+check(b[1][3:] == [8001, 'MadeUpJournal/Pics/128/7002', 0], '8. the npc\'s display id (static table), its larger picture (2)', b[1][3:])
 check(len(b[1][2]) == 40, '4. drops capped at L_MAX', len(b[1][2]))
 q = {x[0]: x for x in p.get('q', [])}
 check(q[901][4] == 2 and q[902][4] == 1 and q[903][4] == 0, '4. st: done 2, in the log 1, not yet 0', [q[i][4] for i in (901, 902, 903)])
 check(len(q[901][3]) <= 240, '4. text cut at TXT', len(q[901][3]))
-check(q[901][6] == [[4101, 'Made-up Cloak', 3]] and q[901][7] == 'Choose one', '4. rewards and their words', q[901][6:8])
+check(q[901][6] == [[4101, 'Made-up Cloak', 3, 134101]] and q[901][7] == 'Choose one', '4. rewards and their words (q85: icons)', q[901][6:8])
+lk = {x[0]: x for x in [y for y in d if y.get('k') == 3][0].get('b', [])}
+check(lk['Keeper'][3:] == [0, '', 100000 + len('Interface\\Icons\\INV_Made_Up_Key')], '8. a game-icon custom icon: its file id as pic', lk['Keeper'][3:])
+check(lk['Leftovers'][4] == '' and lk['Leftovers'][5] > 100000, '8. trash: a game icon as pic', lk['Leftovers'])
+check(lk['Saved One'][3:] == [8002, 'MadeUpJournal/Pics/7003', 0], '8. the display id the journal saved for the npc', lk['Saved One'][3:])
+check(lk['Own Picture'][3:] == [0, 'MadeUpJournal/Pics/Own', 0], '8. a custom picture of its own add-on: its path, no extension', lk['Own Picture'][3:])
+check(lk['No Picture'][3:] == [0, '', 0], '8. nothing baked: no portrait (the app draws its own skull)', lk['No Picture'][3:])
 sp = q[901][8] if len(q[901]) > 8 else None
 check(isinstance(sp, dict) and sp.get('m') == 1429 and sp.get('c') == 0 and abs(sp.get('wx') - 750) < 1e-6 and abs(sp.get('wy') - 1000) < 1e-6
       and sp.get('t') == 'By the gate', '4. the start spot with world yards (WC.mapToWorld)', sp)
@@ -164,7 +199,7 @@ check(h and h[-1].get('cur') == 0 and h[-1].get('why') == '', '3. no dungeon fit
 check(not list(L.eval('SPY').values()), '7. nothing spied', list(L.eval('SPY').values())[:4])
 check(list(L.eval('ERRS').values()) == [], '7. no Lua error', list(L.eval('ERRS').values())[:2])
 code = "\n".join(line.split("--", 1)[0] for line in qs[qs.index("WC.djt = (function()"):qs.index('SLASH_WCQ1')].splitlines())
-for bad in ("SetCVar", "SetBinding", "CreateMacro", "SetUserWaypoint", ":Click(", ":Show(", ":Hide("):
+for bad in ("SetCVar", "SetBinding", "CreateMacro", "SetUserWaypoint", ":Click(", ":Show(", ":Hide(", "SetTexture", "ForeverDungeonJournal\\"):
     check(bad not in code, '7. WC.djt calls no ' + bad)
 
 print("\n%d passed, %d failed" % (passes, fails))
