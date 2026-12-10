@@ -309,7 +309,9 @@ class HoldReleaseTest {
         now = 10_678L; HoldCast.fireNow(now)
         assertEquals("fired: the state sent again", 1, resent)
         assertEquals("the takeover starts at the fire", 5, HoldCast.takeover.pos)
-        assertEquals("the ring hands over", -1f, HoldCast.watch.charge(5, now + 10), 0f)
+        // fix/ring-full-at-fire: full round at the fire, then it hands over
+        assertEquals("the ring full at the fire", 1f, HoldCast.watch.charge(5, now + 10), 0f)
+        assertEquals("the ring hands over", -1f, HoldCast.watch.charge(5, now + HoldCast.FIRE_FLASH_MS), 0f)
         // the add-on answered with the TAP (the up beat the 3rd look): back at once, later fires wait 34 ms more
         now += 120
         HoldCast.onFacecast(JSONObject().put("type", "facecast").put("pos", 5).put("hk", "rel").put("kind", "native").put("down", true)

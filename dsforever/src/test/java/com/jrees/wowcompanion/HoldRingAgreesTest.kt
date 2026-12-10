@@ -83,7 +83,8 @@ class HoldRingAgreesTest {
         assertFalse(e.due(1677)); assertTrue(e.due(1678))
         assertEquals("let go for the game at F: the hold casts", 0, e.keptMask); assertEquals(listOf(8), fires)
         w.fired(8, 1678)
-        assertEquals("the takeover has it", -1f, w.charge(8, 1679), 0f)
+        assertEquals("fix/ring-full-at-fire: full round at the fire", 1f, w.charge(8, 1679), 0f)
+        assertEquals("the takeover has it", -1f, w.charge(8, 1678 + HoldCast.FIRE_FLASH_MS), 0f)
         assertEquals("nothing held for the picture", -1, w.layerOf(8))
     }
 

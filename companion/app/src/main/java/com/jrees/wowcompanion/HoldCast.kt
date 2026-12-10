@@ -44,6 +44,13 @@ object HoldCast {
     const val GAME_HOLD = 0.94f
     /** the charge ring shows from this long held (quick taps show nothing) */
     const val RING_DELAY_MS = 100L
+    /**
+     * fix/ring-full-at-fire (the user on 1636: "When doing a hold to cast the highlight doesnt go around the full circle it stops just
+     * short at lik 90% visually"): the ring is drawn FULL (charged) this long from the hold's fire, then hands over. Before, the fire hid
+     * it at once wherever it was - with the game's pace (m206) held at [GAME_HOLD] until the need-th look's word, which comes over the
+     * log after the fire, it never got past ~94 %; with no early fire it reached 1 in the same frame the fire hid it
+     */
+    const val FIRE_FLASH_MS = 150L
 
     /** held less than this: always the tap (the N-th look cannot have come) */
     fun tapBelowMs(n: Int): Long = (n - 1) * TICK_MS
@@ -171,6 +178,13 @@ object HoldCast {
         /** the last hold that fired: (game position, when) */
         var lastFire: Pair<Int, Long>? = null
             private set
+        /** fix/ring-full-at-fire: the ring drawn full for [FIRE_FLASH_MS] from a fire - its position, layer and time (-1 none) */
+        private var flashPos = -1
+        private var flashLay = -1
+        private var flashAt = -1L
+        private fun flash(pos: Int, layer: Int, now: Long) { if (!box && layer >= 0) { flashPos = pos; flashLay = layer; flashAt = now } }
+        /** fix/ring-full-at-fire: the ring at [pos] is in its full flash at [now] (the hold fired, under [FIRE_FLASH_MS] ago) */
+        fun flashing(pos: Int, now: Long): Boolean = flashPos == pos && flashAt >= 0L && now - flashAt in 0 until FIRE_FLASH_MS
         /** a hold fired at (game position, its layer) on the release (the fallback: no early fire): the takeover starts */
         var onFire: ((Int, Int) -> Unit)? = null
         /** the fix pass: how long before [onFire] the physical release it answers came (0 for a sure release, the rel word's lag for
@@ -187,6 +201,7 @@ object HoldCast {
         fun press(pos: Int, layer: Int, now: Long) {
             if (pos !in 1..8) return                                        // m232: B too (its ring only while the map lists it)
             firedAt[pos] = -1L
+            if (flashPos == pos) { flashPos = -1; flashAt = -1L }           // fix/ring-full-at-fire: a new press is its own ring
             pendAt[pos] = -1L
             game[pos] = false
             val md = modes[key(layer, pos)]
@@ -240,6 +255,7 @@ object HoldCast {
             if (pos !in 1..8) return
             firedAt[pos] = now
             lastFire = pos to now
+            flash(pos, lay[pos], now)                                       // fix/ring-full-at-fire: full round at the fire
             if (pendAt[pos] >= 0L) { t0[pos] = -1L; lay[pos] = -1; pendAt[pos] = -1L }      // let go before: the takeover has it now
         }
         private fun firedNow(pos: Int): Boolean { val f = firedAt.getOrElse(pos) { -1L }; return f >= 0L && f >= t0[pos] }
@@ -262,7 +278,12 @@ object HoldCast {
             if (s < 0L) return false
             if (was) { relAt[pos] = -1L; return false }                    // fired at the fill: letting go does nothing
             relAt[pos] = now; relLay[pos] = l
-            if (now - s >= full[pos]) { lastFire = pos to now; relSure[pos] = !box; fireLag = 0L; if (!box) onFire?.invoke(pos, l); return true }
+            if (now - s >= full[pos]) {
+                lastFire = pos to now; relSure[pos] = !box; fireLag = 0L
+                flash(pos, l, now)                                          // fix/ring-full-at-fire: the release's fire, full round too
+                if (!box) onFire?.invoke(pos, l)
+                return true
+            }
             return false
         }
 
@@ -303,6 +324,8 @@ object HoldCast {
          * fire waits for a late keep word, or there is no early fire: an old add-on, a gate - let go now and it is the hold)
          */
         fun charge(pos: Int, now: Long): Float {
+            if (flashing(pos, now)) return 1f                              // fix/ring-full-at-fire
+            if (flashPos == pos && flashAt >= 0L && now - flashAt >= FIRE_FLASH_MS) { flashPos = -1; flashAt = -1L }   // (its end)
             val s = t0.getOrElse(pos) { -1L }
             if (s < 0L || firedNow(pos)) return -1f
             if (pendAt[pos] >= 0L) return if (waiting(pos, now)) 1f else -1f
@@ -313,18 +336,19 @@ object HoldCast {
             return ((held - RING_DELAY_MS).toFloat() / (ring[pos] - RING_DELAY_MS).coerceAtLeast(1L)).coerceIn(0f, 1f)
         }
         /** held past the ring's full point and not fired (the ring's "charged" look: the hold is sure) */
-        fun charged(pos: Int, now: Long): Boolean =
+        fun charged(pos: Int, now: Long): Boolean = flashing(pos, now) ||
             t0.getOrElse(pos) { -1L }.let { it >= 0L && now - it >= ring[pos] } && !firedNow(pos) &&
                 (pendAt.getOrElse(pos) { -1L } < 0L || waiting(pos, now))
 
         /** fix/charge-ring: when the button held at [pos] went down (uptime ms), -1 when none */
         fun pressedAt(pos: Int): Long = t0.getOrElse(pos) { -1L }
 
-        /** the layer the held button at [pos] was pressed on, -1 when none */
-        fun layerOf(pos: Int): Int = if (t0.getOrElse(pos) { -1L } >= 0L) lay[pos] else -1
+        /** the layer the held button at [pos] was pressed on, -1 when none; fix/ring-full-at-fire: a fired ring's layer until [charge]
+         *  reads its flash over (the picture keeps drawing it full to the flash's end) */
+        fun layerOf(pos: Int): Int = if (t0.getOrElse(pos) { -1L } >= 0L) lay[pos] else if (flashPos == pos && flashAt >= 0L) flashLay else -1
 
         /** nothing held any more, nothing just released (the pad went away; tests) */
-        fun reset() { t0.fill(-1L); lay.fill(-1); pendAt.fill(-1L); relAt.fill(-1L); relLay.fill(-1); relSure.fill(false); firedAt.fill(-1L); lastFire = null; box = false }
+        fun reset() { t0.fill(-1L); lay.fill(-1); pendAt.fill(-1L); relAt.fill(-1L); relLay.fill(-1); relSure.fill(false); firedAt.fill(-1L); lastFire = null; box = false; flashPos = -1; flashAt = -1L }
     }
 
     val watch = Watch()
