@@ -1,16 +1,20 @@
-"""Interact i189 MAKE SPACE: FIRE AT THE FILL, TEST BUILDS ONLY (fix/hold-delete-anim; the user on test 1610: "on the deleting Items though it
-like charges the bar and then it looks like nothing happens and then does it deleting after like a second of nothing"; their pick: "Test
-fire-at-fill on the Thor"). Off-device, the REAL Interact.lua under tools/wowstub.py's STRICT game: Make Space's A (LOOT.msPad, from the
-PAD1 edges) with WC.bagsDestroy stood in for (it records the calls and plays the game's answer) -
+"""Interact i189 / i193 MAKE SPACE'S HOLD-TO-DELETE: THE DELETE RUNS ON A's KEY-UP, NEVER AT THE FILL (fix/bags-hold-delete). The user on
+test 1636: "I'm trying to hold to delete but I keeps saying the game kept thay item"; the device: "WCPROBE FILL fired-at-fill ... (A still
+held)" then "WowCompanion blocked: DeleteCursorItem()" - the fill's C_Timer is no hardware event, so this client blocks DeleteCursorItem
+there (ADDON_ACTION_BLOCKED). Off-device, the REAL Interact.lua under tools/wowstub.py's STRICT game: Make Space's A (LOOT.msPad, from the
+PAD1 edges = padGrab's OnGamePadButtonDown / Up, the game's hardware event) with WC.bagsDestroy stood in for. THE DEVICE'S RULE, modelled:
+the stand-in deletes only while HW is set (inside pad(), a key edge); anywhere else (a C_Timer) it is BLOCKED as the Thor blocked it -
 
-  - the switch OFF (a release, and a test build before its tap): held past the fill, nothing until the release; the release deletes once;
+  - the switch OFF (a release; a test build before its tap): held past the fill, nothing until the release; the release deletes once;
   - the release guard: the add-on starts OFF, only ACT.lootfill (the screen's "lootfill" cell, which only the app's TEST build taps:
     MakeSpaceFill.kt) turns it on, nothing else in the file sets it, and build_release.py builds with the test flag off unless --test-build;
-  - the switch ON: the delete runs the moment the hold fills, A still held, ONCE; the release does nothing more; let go sooner = nothing;
-    a blue / purple item: its Yes / No opens at the fill (no delete);
-  - the logs: "WCPROBE FILL fired-at-fill ..." then "WCPROBE FILL destroyed ..." (the slot empty);
+  - the switch ON (now the probe's logging only): the fill makes NO game call ("held-to-fill" logged, the hold kept); the release (A's
+    key-up, a hardware event) deletes ONCE; let go sooner = nothing; a blue / purple item: its Yes / No opens on the release (no delete);
+  - every delete ran inside a key edge (never from a timer);
+  - the logs: "held-to-fill", "fired-at-release ... (A key-up)" then "destroyed" (the slot empty);
   - refused: the game's ADDON_ACTION_BLOCKED words in the line, the item left ON the cursor is cleared (it goes back to its slot), the
-    line says "refused ... cursor cleared, item back in the bag";
+    line says "refused ... cursor cleared, item back in the bag"; the player is told WHY: "the game blocked the delete (ADDON_ACTION_BLOCKED)",
+    and "the game kept that item" only for a refusal with no blocked word;
   - no Lua error, no lockdown breach.
 
     python -B tools/test_ms_fill.py
@@ -55,11 +59,13 @@ L, errs = boot_world(pre=PRE)
 check(not errs, "the add-ons load", errs)
 L.execute('''
 -- Bags' delete, stood in for: the pick-up, then the game deletes (the slot empties) or refuses (the item stays on the cursor: the
--- worst case, Bags' own settle not run)
+-- worst case, Bags' own settle not run). THE DEVICE'S RULE: DeleteCursorItem outside a hardware event (HW unset: a C_Timer) is BLOCKED
+HW, NOTHW = false, 0
 WowCompanion.bagsDestroy = function(bag, sl, id, rare)
     DESTROYS[#DESTROYS + 1] = bag .. " " .. sl .. " " .. id
+    if not HW then NOTHW = NOTHW + 1 end
     HELD = id
-    if GAME_REFUSES then
+    if GAME_REFUSES or not HW then
         fire("ADDON_ACTION_BLOCKED", "WowCompanion", "DeleteCursorItem()")
         return false, "refused"
     end
@@ -74,7 +80,8 @@ CUR = "bag 0 3 2589"
 RUNS = {}
 function cur() return CUR end
 function run(cmd) RUNS[#RUNS + 1] = cmd; __IN.ACT[cmd:match("^(%S+)")](cmd:match("^%S+ (%S+) (%S+) (%S+)")) end
-function pad(down) LOOT.msPad(down, cur, run) end
+-- one key edge: the game's hardware event lasts exactly as long as the handler (padGrab's OnGamePadButtonDown / Up)
+function pad(down) HW = true; LOOT.msPad(down, cur, run); HW = false end
 ''')
 n = lambda: int(L.eval('#DESTROYS'))
 
@@ -116,50 +123,82 @@ check('((findProperty("dsfTestBuild") as String?) == "true")' in gr, "2f. BuildC
 L.execute('LOOT.full = false; __IN.ACT.lootfill(); LOOT.full = true')
 check(L.eval('LOOT.FILL.on') is False, "2g. the command refuses with no Make Space screen up")
 
-# 3. THE SWITCH ON: at the fill, A still held, once
+# 3. THE SWITCH ON (the test build's probe): the fill makes no game call; A's key-up deletes, once
 L.execute('BAG["0 3"] = { id = 2589, q = 1 }; DESTROYS = {}; SENT = {}; __IN.ACT.lootfill()')
 check(L.eval('LOOT.FILL.on') is True, "3a. the test build's cell turns it on")
 check([w for w in probes() if 'switch on' in w], "3b. logged: WCPROBE FILL switch on", probes())
 L.execute('pad(true); advance(0.5)')
 check(n() == 0, "3c. half a second held: nothing yet", n())
 L.execute('advance(0.55)')
-check(n() == 1 and L.eval('DESTROYS[1]') == "0 3 2589", "3d. the fill: the delete runs while A is still held", n())
-check(L.eval('LOOT.hold') is None, "3e. the hold is spent at the fill")
+check(n() == 0, "3d. the fill (A still held): NO delete from the fill's timer (the device blocks it there)", n())
+check(L.eval('LOOT.hold and LOOT.hold.id') == "bag 0 3 2589", "3e. the hold is kept to the release (the app's ring stays full)")
+check(any(w.startswith('WCPROBE FILL held-to-fill bag 0 3 item 2589') for w in probes()), "3f. logged: held-to-fill", probes())
 L.execute('advance(2); pad(false)')
-check(n() == 1, "3f. the release after the fill does nothing more", n())
+check(n() == 1 and L.eval('DESTROYS[1]') == "0 3 2589", "3g. the release (A's key-up) deletes, once", n())
+check(int(L.eval('NOTHW')) == 0, "3h. the delete ran inside the key edge (a hardware event), never from a timer", L.eval('NOTHW'))
+L.execute('advance(2)')
 p = probes()
-check(any(w.startswith('WCPROBE FILL fired-at-fill bag 0 3 item 2589') for w in p), "3g. logged: fired-at-fill", p)
-check(any(w.startswith('WCPROBE FILL destroyed bag 0 3 item 2589') for w in p), "3h. logged: destroyed", p)
+check(any(w.startswith('WCPROBE FILL fired-at-release bag 0 3 item 2589') and 'key-up' in w for w in p), "3i. logged: fired-at-release", p)
+check(any(w.startswith('WCPROBE FILL destroyed bag 0 3 item 2589') for w in p), "3j. logged: destroyed", p)
+check(not any('fired-at-fill' in w for w in p), "3k. never fired at the fill", p)
 
 # 4. let go sooner: nothing, and that press's timer never fires later
 L.execute('BAG["0 3"] = { id = 2589, q = 1 }; DESTROYS = {}; pad(true); advance(0.6); pad(false); advance(2)')
 check(n() == 0, "4a. let go sooner: no delete, then or later", n())
-# moved off the item before the fill: nothing
+# moved off the item before the release: nothing
 L.execute('pad(true); advance(0.5); CUR = "bag 0 4 7000"; advance(1); pad(false); CUR = "bag 0 3 2589"')
-check(n() == 0, "4b. the cursor moved off before the fill: nothing", n())
+check(n() == 0, "4b. the cursor moved off before the release: nothing", n())
 
-# 5. blue / purple: the Yes / No opens at the fill (no delete)
+# 5. blue / purple: nothing at the fill; the release opens the Yes / No (no delete) - its Yes is the NEXT press
 L.execute('CUR = "bag 0 4 7000"; pad(true); advance(1.05)')
-check(n() == 0 and L.eval('LOOT.rare and LOOT.rare.id') == 7000, "5a. rare: its Yes / No at the fill, nothing deleted", n())
-L.execute('pad(false); LOOT.rare = nil; CUR = "bag 0 3 2589"')
-check(n() == 0, "5b. rare: the release deletes nothing", n())
+check(n() == 0 and L.eval('LOOT.rare') is None, "5a. rare: nothing at the fill", n())
+L.execute('pad(false)')
+check(n() == 0 and L.eval('LOOT.rare and LOOT.rare.id') == 7000, "5b. rare: the release opens its Yes / No, nothing deleted", n())
+L.execute('LOOT.rare = nil; CUR = "bag 0 3 2589"')
 
-# 6. REFUSED, THEN CLEAN: the game's words logged, the item never left on the cursor
-L.execute('SENT = {}; GAME_REFUSES = true; CLEARS = 0; pad(true); advance(1.05)')
-check(n() == 1, "6a. refused: the one delete tried at the fill", n())
+# 6. REFUSED ON THE RELEASE (the game says no anyway): its words logged, the item never left on the cursor, the player told why
+L.execute('SENT = {}; GAME_REFUSES = true; CLEARS = 0; pad(true); advance(1.05); pad(false)')
+check(n() == 1, "6a. refused: the one delete tried at the release", n())
 check(L.eval("HELD") is False and int(L.eval('CLEARS')) >= 1, "6b. the item left on the cursor is cleared at once (back in its slot)")
 check(L.eval('BAG["0 3"] and BAG["0 3"].id') == 2589, "6c. the item is still in the bag")
-L.execute('advance(2); pad(false)')
+L.execute('advance(2)')
 p = probes()
 ref = [w for w in p if w.startswith('WCPROBE FILL refused bag 0 3 item 2589')]
 check(ref and 'ADDON_ACTION_BLOCKED WowCompanion DeleteCursorItem()' in ref[0], "6d. logged: refused, with the game's blocked words", p)
 check(ref and 'refused' in ref[0] and 'cursor' in ref[0], "6e. the line says where the item is", ref)
-check(n() == 1, "6f. the release after a refused fire does nothing more", n())
+L.execute('pad(true); advance(0.2); pad(false)')
+check(n() == 1, "6f. a short press after a refusal does nothing more", n())
+
+
+def acks(cmd):
+    out = []
+    for i in range(1, int(L.eval('#SENT')) + 1):
+        try:
+            d = json.loads(L.eval('SENT[%d]' % i))
+        except Exception:
+            continue
+        if isinstance(d, dict) and d.get('type') == 'interactack' and d.get('cmd') == cmd:
+            out.append(d)
+    return out
+
+
+bad = [d for d in acks('lootdel 0 3 2589') if d.get('ok') is False]
+check(bad and bad[-1].get('why') == "the game blocked the delete (ADDON_ACTION_BLOCKED)",
+      "6g. the player is told the game BLOCKED it (not 'kept that item')", bad)
 # a refusal that left the cursor busy only at the answer (the game's pick-up landed late): cleared there
 L.execute('SENT = {}; GAME_REFUSES = false; local w = { bag = 0, slot = 3, id = 2589, ok = true }; HELD = 2589; CLEARS = 0; LOOT.fillAnswer(w)')
 p = probes()
 check(L.eval("HELD") is False and int(L.eval('CLEARS')) == 1 and any('cursor cleared' in w for w in p),
-      "6g. an item still on the cursor at the answer: cleared, said", p)
+      "6h. an item still on the cursor at the answer: cleared, said", p)
+# a refusal with no blocked word (the item locked, ...): "the game kept that item"
+L.execute("""SENT = {}; HELD = false
+local real = WowCompanion.bagsDestroy
+WowCompanion.bagsDestroy = function() return false, "refused" end
+HW = true; __IN.ACT.lootdel("0", "3", "2589"); HW = false
+WowCompanion.bagsDestroy = real
+advance(1)""")
+bad = [d for d in acks('lootdel 0 3 2589') if d.get('ok') is False]
+check(bad and bad[-1].get('why') == "the game kept that item", "6i. no blocked word: 'the game kept that item'", bad)
 
 # 7. no error, no breach
 check(int(L.eval('#ERRS')) == 0, "7a. no Lua error", L.eval('ERRS[1]'))

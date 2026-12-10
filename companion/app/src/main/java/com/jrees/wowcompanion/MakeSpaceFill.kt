@@ -19,6 +19,16 @@ object MakeSpaceFill {
     fun due(test: Boolean, on: Boolean, cell: Int, now: Long, lastAt: Long): Boolean =
         test && !on && cell >= 0 && (lastAt == 0L || now - lastAt >= AGAIN_MS)
 
+    /**
+     * fix/bags-hold-delete (Interact i193; the user on test 1636: "I'm trying to hold to delete but I keeps saying the game kept thay item"):
+     * the game blocks a delete that is not inside a real press, so the controller's delete runs on A's KEY-UP after the full second, in every
+     * build. The button says so once the controller's hold ([ctlHeld]: the add-on's, [padHeld]: the app's own reading) is full; a finger's
+     * hold fires at its full second (its tap is the press) and keeps "Hold to delete".
+     */
+    const val HOLD = "Hold to delete"
+    const val LET_GO = "Let go to delete"
+    fun label(ctlHeld: Float, padHeld: Float): String = if (ctlHeld >= 1f || padHeld >= 1f) LET_GO else HOLD
+
     /** the same with this build's own flag */
     fun dueHere(on: Boolean, cell: Int, now: Long, lastAt: Long): Boolean =
         due(runCatching { testBuild() }.getOrDefault(false), on, cell, now, lastAt)

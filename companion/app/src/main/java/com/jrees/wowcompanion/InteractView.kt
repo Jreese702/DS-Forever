@@ -5141,7 +5141,7 @@ class InteractView(context: Context) : View(context) {
         // and fades (CAST_FINISH_MS); the item above breaks meanwhile (UiKit.itemBreak). The glyph and the words stay on top.
         val finishT = if (dzFireAt > 0L) now - dzFireAt else -1L
         val finish = if (finishT in 0 until CAST_FINISH_MS) finishT.toFloat() / CAST_FINISH_MS else -1f
-        UiKit.buttonCastFill(c, del, "Hold to delete", "rev_a",
+        UiKit.buttonCastFill(c, del, MakeSpaceFill.label(ctlHeld, padHeld), "rev_a",
             if (!canDel) UiKit.Button.DISABLED else if (held > 0f) UiKit.Button.DOWN else UiKit.Button.UP,
             if (finish >= 0f) 1f else held, finish)
         if (canDel) hits.add(del to "lt:hold")
