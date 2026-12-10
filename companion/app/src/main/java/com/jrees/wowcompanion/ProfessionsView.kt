@@ -117,9 +117,11 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         object Guide : Fk()
         /** the Guide tab's materials and its training: stops for the cursor (the page scrolls to them), nothing to press */
         object GuideMats : Fk(); object GuideTrain : Fk()
+        /** the Guide tab's "Track guide" box ([TrackedTasks]): A turns it */
+        object GuideTrack : Fk()
     }
     /** a stop in the list at the right: a recipe, the guide card, or a block of the Guide tab */
-    private fun isRow(k: Fk?) = k == Fk.Guide || k is Fk.Rec || k == Fk.GuideMats || k == Fk.GuideTrain
+    private fun isRow(k: Fk?) = k == Fk.Guide || k is Fk.Rec || k == Fk.GuideMats || k == Fk.GuideTrain || k == Fk.GuideTrack
     private var focus: Fk? = null
     private var lastRow: Fk? = null
     private var lastPadN = -1
@@ -573,7 +575,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             when (f) {
                 is Fk.Btn -> {}                                        // professionButton(chosen) draws the game's own glow
                 is Fk.Tab -> {}                                        // LATER 19: the tab draws its own cursor (sideTab cursor)
-                is Fk.Rec, Fk.Guide, Fk.GuideMats, Fk.GuideTrain -> { c.save(); c.clipRect(listBox); UiKit.focus(c, n.r); c.restore() }
+                is Fk.Rec, Fk.Guide, Fk.GuideMats, Fk.GuideTrain, Fk.GuideTrack -> { c.save(); c.clipRect(listBox); UiKit.focus(c, n.r); c.restore() }
                 is Fk.Cat -> { c.save(); c.clipRect(railBox); UiKit.focus(c, n.r); c.restore() }
                 is Fk.Track -> { c.save(); c.clipRect(detailBox); UiKit.focus(c, n.r); c.restore() }
                 Fk.Search -> {}                                        // drawn over the search box itself (dispatchDraw)
@@ -1004,7 +1006,30 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             }
             addHit(listBox, box, Fk.Guide, act)
             nav(Fk.Guide, box, act, y + listScroll - LIST_TOP, bh + 8f)
-            y += bh + 16f
+            y += bh + 12f
+            // TRACK GUIDE (the user, 2026-12-10: "I think that it makes sense for us to be able to track things like the guied in
+            // professions and that tracking should become the active focused ttask/quest on the home"): the check box puts this
+            // profession's guide in DS Forever's own tracker ([TrackedTasks]; it follows LevelSmith's current step) and makes it Home's
+            // focused task; again takes it out. A or a touch; nothing goes to the game. Per character (the add-on's name-realm)
+            val who = ProfessionsStore.who
+            val gTracked = TrackedTasks.isGuideTracked(who, g.prof)
+            val canTrack = who.isNotEmpty() && !book.foreign
+            val tRow = RectF(RAIL_W + 18f, y, SPLIT - 16f, y + 64f)
+            UiKit.pressed(c, RectF(x0, y + 6f, x0 + 52f, y + 58f), canTrack && isDown(Fk.GuideTrack)) {
+                UiKit.check(c, x0 + 26f, y + 32f, 48f, gTracked, canTrack)
+            }
+            val ptk = UiKit.bodyPaint(23f, if (canTrack) Theme.text else Theme.dim)
+            val tw0 = x1 - (x0 + 64f)
+            c.drawText(fit(Tr.t(if (gTracked) TrackedTasks.UNTRACK_WORD else TrackedTasks.TRACK_WORD), ptk, tw0), x0 + 64f,
+                y + (if (gTracked) 22f else 32f) - (ptk.ascent() + ptk.descent()) / 2f, ptk)
+            if (gTracked) {
+                val pq = UiKit.bodyPaint(19f, Theme.dim)
+                c.drawText(fit(Tr.t("In your quest tracker"), pq, tw0), x0 + 64f, y + 46f - (pq.ascent() + pq.descent()) / 2f, pq)
+            }
+            val tAct = { trackGuide(book, g, !gTracked) }
+            if (canTrack) addHit(listBox, tRow, Fk.GuideTrack, tAct)
+            nav(Fk.GuideTrack, tRow, if (canTrack) tAct else null, y + listScroll - LIST_TOP, 72f)
+            y += 64f + 12f
             // the game shows it grey: no more points; LevelSmith's own advice under it
             page.grey?.let { t ->
                 for (l in wrap(t, pu, w, 2)) { c.drawText(l, x0, y - pu.ascent(), pu); y += 27f }
@@ -1351,8 +1376,23 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         applyRecipe(prof, id)
     }
 
+    /** feat/levelsmith-hide: profession [prof]'s Guide tab (A on the tracked guide's row, or on Home's focused guide), its step's recipe
+     *  chosen beside it; a profession whose guide is not here shows its page as last chosen */
+    fun showGuide(prof: Int, entering: Boolean) {
+        if (entering) wantRecipe = prof to 0
+        applyRecipe(prof, 0)
+    }
+
     private fun applyRecipe(prof: Int, id: Int) {
         if (ProfessionsStore.book(prof) == null) return
+        if (id == 0) {                          // the Guide tab (showGuide)
+            goTo(prof)
+            railAt[prof] = M.GUIDE; chosen.remove(prof)
+            listScroll = 0f; detailScroll = 0f; lastRow = null; focus = null
+            syncSelection()
+            board.invalidate()
+            return
+        }
         goTo(prof)
         chosen[prof] = id
         railAt.remove(prof)                     // the chosen recipe's category is the rail entry shown
@@ -1627,7 +1667,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                     dx > 0 -> { lastRow = null; rows.firstOrNull()?.let { focus = it.key } }
                 }
             }
-            is Fk.Rec, Fk.Guide, Fk.GuideMats, Fk.GuideTrain -> {
+            is Fk.Rec, Fk.Guide, Fk.GuideMats, Fk.GuideTrain, Fk.GuideTrack -> {
                 val i = rows.indexOfFirst { it.key == f }
                 when {
                     dy < 0 && i == 0 && has(Fk.Search) -> { lastRow = f; focus = Fk.Search }
@@ -1709,10 +1749,20 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         board.invalidate()
     }
 
-    /** fix/professions-1610: the recipe into DS Forever's own tracker ([want]) or out of it; nothing is sent to the game */
+    /** fix/professions-1610: the recipe into DS Forever's own tracker ([want]) or out of it; nothing is sent to the game.
+     *  feat/levelsmith-hide: a recipe tracked here is the focused task (Home's card; latest wins, [TrackedTasks]) */
     private fun track(book: M.Book, r: M.Recipe, want: Boolean) {
         if (book.foreign) return
-        TrackedRecipes.set(ProfessionsStore.who, book.id, r.id, r.name, r.icon, want)
+        if (TrackedRecipes.set(ProfessionsStore.who, book.id, r.id, r.name, r.icon, want) && want) TrackedTasks.focusRecipe(ProfessionsStore.who, r.id)
+        board.invalidate()
+    }
+
+    /** feat/levelsmith-hide: this profession's LevelSmith guide into DS Forever's own tracker ([want]: and Home's focused task) or out of it */
+    private fun trackGuide(book: M.Book, g: M.Guide, want: Boolean) {
+        if (book.foreign) return
+        val icon = profession(book.id)?.icon ?: 0
+        val doc = if (ProfessionsStore.guide === g) ProfessionsStore.guideDoc() else null
+        TrackedTasks.setGuide(ProfessionsStore.who, book.id, g.prof, icon, doc, want)
         board.invalidate()
     }
 

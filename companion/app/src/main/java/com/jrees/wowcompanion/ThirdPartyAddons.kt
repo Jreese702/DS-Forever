@@ -318,7 +318,7 @@ object ThirdPartyAddons {
      */
     val LEVELSMITH = Addon(
         id = "levelsmith", title = "LevelSmith",
-        what = "Step-by-step profession leveling, 1 to 300; its guide card shows in the Professions room",
+        what = "Step-by-step profession leveling, 1 to 300, in the Professions room's Guide tab; track it on Home",
         by = "Pythagorean", license = "All rights reserved", repo = "tsnider92/LevelSmith", version = "1.13.0",
         // 1.13.0 (2026-12-09, ours: the PR pinned 1.4.0): GitHub's size and digest; a TEST build first (the owner's rule)
         core = Pkg("1.13.0", "LevelSmith-DSForever-1.13.0.zip", 144_548L, "aa8f5d9d1891ff42824314a9e50d5c06de364b0eefab50c5b159158d64b3968b",

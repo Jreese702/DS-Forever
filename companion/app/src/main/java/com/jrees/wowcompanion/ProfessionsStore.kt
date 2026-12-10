@@ -62,6 +62,9 @@ object ProfessionsStore {
         private set
     private var guideJson: String? = null
 
+    /** the last `lsguide` document as it came (the tracked guide keeps it: TrackedTasks) */
+    fun guideDoc(): String? = guideJson
+
     /** an `lsguide` message. Returns true when the room must redraw. */
     fun onGuide(msg: JSONObject): Boolean {
         val g = ProfessionsModel.parseGuide(msg) ?: return false
@@ -69,6 +72,8 @@ object ProfessionsStore {
         if (j == guideJson) return false
         guideJson = j
         guide = g
+        // feat/levelsmith-hide: the tracked guide of this profession follows LevelSmith's current step (TrackedTasks)
+        TrackedTasks.onGuide(g.who.ifEmpty { who }, g, j)
         return true
     }
 

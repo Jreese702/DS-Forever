@@ -49,6 +49,10 @@ class MapCursor {
         data class RecipeOpen(val id: Int) : Do()
         /** X on a tracked recipe's row: untrack it (as X untracks a quest) */
         data class RecipeUntrack(val id: Int) : Do()
+        /** A on the tracked LevelSmith guide's row ([TrackedTasks]): its Guide tab in the Professions room */
+        object GuideOpen : Do()
+        /** X on the tracked guide's row: untrack it */
+        object GuideUntrack : Do()
         /** A on an untracked tab: open / close it */
         data class Toggle(val key: Int) : Do()
         /** A on an untracked quest: the game's tracker takes it, and the game's focus (the user, 2026-10-16: "A to track and Focus") */
@@ -207,6 +211,7 @@ class MapCursor {
                 sel == MapList.POLESTAR -> Do.Polestar
                 sel == MapList.PIN -> Do.PinFocus
                 MapList.isRecipe(sel) -> Do.RecipeOpen(MapList.recipeId(sel))
+                sel == MapList.GUIDE -> Do.GuideOpen
                 MapList.isGroup(sel) -> Do.Toggle(sel)
                 sel in untracked -> Do.Track(sel)
                 sel == focusId -> Do.Unfocus(sel)
@@ -217,6 +222,7 @@ class MapCursor {
                 sel == MapList.POLESTAR -> if (psMenu) Do.PsMenu else Do.Nothing
                 sel == MapList.PIN -> Do.PinClear
                 MapList.isRecipe(sel) -> Do.RecipeUntrack(MapList.recipeId(sel))
+                sel == MapList.GUIDE -> Do.GuideUntrack
                 sel <= 0 -> Do.Nothing
                 sel in untracked -> Do.Watch(sel)
                 else -> Do.Untrack(sel)

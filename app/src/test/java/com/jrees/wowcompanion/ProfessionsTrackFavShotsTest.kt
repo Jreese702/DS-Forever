@@ -162,8 +162,11 @@ class ProfessionsTrackFavShotsTest {
         ShadowLooper.idleMainLooper()
     }
 
-    @Before fun fresh() { TrackedRecipes.reset(); Tr.init(app); Settings.init(app); Tr.setChoice(app, "en"); artRoot() }
-    @After fun done() { TrackedRecipes.reset(); Tr.setChoice(app, "auto") }
+    @Before fun fresh() { TrackedRecipes.reset(); TrackedTasks.reset(); Tr.init(app); Settings.init(app); Tr.setChoice(app, "en"); artRoot() }
+    @After fun done() {
+        TrackedRecipes.reset(); TrackedTasks.reset(); Tr.setChoice(app, "auto")
+        for (f in listOf("guide", "guideJson")) ProfessionsStore::class.java.getDeclaredField(f).apply { isAccessible = true }.set(ProfessionsStore, null)
+    }
 
     // ---------------------------------------------------------------- Track recipe -> our tracker (the room's half)
 
@@ -367,5 +370,121 @@ class ProfessionsTrackFavShotsTest {
         assertFalse("its row is gone", vest in map.listItemKeys())
         assertTrue("the other one stays", kit in map.listItemKeys())
         assertNotNull(map.recipeCardNow(2152))
+    }
+
+    // ---------------------------------------------------------------- the tracked guide and the focused task (feat/levelsmith-hide)
+    // the user, 2026-12-10: "I think that it makes sense for us to be able to track things like the guied in professions and that
+    // tracking should become the active focused ttask/quest on the home"
+
+    /** LevelSmith's step for Leatherworking, as LevelSmith_DSForever sends it ([n] of 31; [rid] / [name] the step's recipe) */
+    private fun lsguide(n: Int = 6, rid: Int = 2152, name: String = "Light Armor Kit", crafts: Int = 8, to: Int = 100, have: Int = 3) {
+        val p = JSONObject().put("prof", "Leatherworking").put("skill", 92).put("total", 300).put("done", false).put("n", n).put("of", 31)
+            .put("step", JSONObject().put("n", crafts).put("to", to).put("learned", true).put("rid", rid).put("name", name))
+            .put("mats", JSONArray().put(JSONObject().put("id", 2318).put("name", "Light Leather").put("need", 8).put("have", have)))
+        ProfessionsStore.onGuide(JSONObject().put("type", "lsguide").put("v", "lsds1").put("who", WHO).put("p", p))
+    }
+    private fun fk(name: String) = Class.forName("com.jrees.wowcompanion.ProfessionsView\$Fk\$$name").getDeclaredField("INSTANCE")
+        .apply { isAccessible = true }.get(null)
+
+    @Test fun theTrackGuideBoxOnTheGuideTab() {
+        store(); lsguide()
+        val v = room(chosen = 2152, rail = ProfessionsModel.GUIDE)
+        page(v)
+        assertFalse(TrackedTasks.isGuideTracked(WHO, "Leatherworking"))
+        val sent = ArrayList<ProfessionsModel.Tap>()
+        v.tapSink = { sent.add(it); true }
+        pfield("focus").set(v, fk("GuideTrack"))
+        press(v, "PAD1")
+        assertTrue("A on the box: the guide is tracked", TrackedTasks.isGuideTracked(WHO, "Leatherworking"))
+        assertEquals("... and it is the focused task", TrackedTasks.Focus.Guide, TrackedTasks.focus(WHO))
+        assertTrue("nothing went to the game (${sent.map { "${it.row}:${it.col}" }})", sent.isEmpty())
+        assertEquals("per character", null, TrackedTasks.guide("Alt-Realm"))
+        save(page(v), "track_guide_1_tab_on")
+        press(v, "PAD1")
+        assertFalse("A again: untracked", TrackedTasks.isGuideTracked(WHO, "Leatherworking"))
+        assertNull("... its focus with it", TrackedTasks.focus(WHO))
+        // the recipe page's Track recipe makes the recipe the focused task (latest wins)
+        val w = room(chosen = 2160)
+        page(w)
+        press(w, "PAD4")
+        assertTrue(TrackedRecipes.isTracked(WHO, 2160))
+        assertEquals(TrackedTasks.Focus.Recipe(2160), TrackedTasks.focus(WHO))
+    }
+
+    @Test fun theTrackedGuideIsHomesFocusedTaskUntilAQuestIsPicked() {
+        store(); lsguide()
+        TrackedTasks.setGuide(WHO, 165, "Leatherworking", 133611, ProfessionsStore.guideDoc(), on = true)
+        val (home, map) = home()
+        drawHome(home); drawHome(home)
+        assertEquals("the guide holds the focus", TrackedTasks.Focus.Guide, map.taskNow())
+        val card = map.focusedCard()!!
+        assertEquals("Home's card: the step's recipe", "Light Armor Kit", card.title)
+        assertEquals(listOf("Craft 8 more (to skill 100)" to false, "3/8 Light Leather" to false), card.objectives)
+        assertEquals("Step 6/31", card.tag)
+        assertTrue("the focused gold", card.focused)
+        val keys = map.listItemKeys()
+        assertTrue("the guide's row in the focused quest's spot, above the quest ($keys)", keys.indexOf(MapList.GUIDE) in 0 until keys.indexOf(7))
+        homeShot(home, "track_guide_2_home_guide_focused")
+        // LevelSmith moves on: the card follows its current step
+        lsguide(n = 7, rid = 2165, name = "Medium Armor Kit", crafts = 5, to = 115, have = 8)
+        drawHome(home)
+        assertEquals("Medium Armor Kit", map.focusedCard()!!.title)
+        assertEquals("8/8 Light Leather" to true, map.focusedCard()!!.objectives[1])
+        assertEquals("Step 7/31", map.focusedCard()!!.tag)
+        // A on its row opens its Guide tab
+        var opened = 0
+        map.onGuideOpen = { opened = it }
+        var guard = 0
+        while (map.listSel() != MapList.GUIDE && guard++ < 12) key(home, if (guard < 6) "PADDUP" else "PADDDOWN")
+        assertEquals(MapList.GUIDE, map.listSel())
+        key(home, "PAD1")
+        assertEquals("A: Leatherworking's Guide tab", 165, opened)
+        // latest wins: A on the quest's row focuses it (the game's focus already: nothing sent) and the guide lets go
+        guard = 0
+        while (map.listSel() != 7 && guard++ < 10) key(home, "PADDDOWN")
+        assertEquals(7, map.listSel())
+        key(home, "PAD1")
+        assertNull("a quest picked later: the task lets go", map.taskNow())
+        assertEquals("Home's card is the quest again", "Kobold Camp Cleanup", map.focusedCard()!!.title)
+        assertTrue("the guide is still tracked", TrackedTasks.isGuideTracked(WHO, "Leatherworking") && MapList.GUIDE in map.listItemKeys())
+        // tracked again: the focus again; X on its row untracks it and the quest is the focus
+        TrackedTasks.setGuide(WHO, 165, "Leatherworking", 133611, null, on = true)
+        drawHome(home)
+        assertEquals("Medium Armor Kit", map.focusedCard()!!.title)
+        guard = 0
+        while (map.listSel() != MapList.GUIDE && guard++ < 12) key(home, if (guard < 6) "PADDUP" else "PADDDOWN")
+        key(home, "PAD3")
+        assertFalse(TrackedTasks.isGuideTracked(WHO, "Leatherworking"))
+        drawHome(home)
+        assertEquals("Kobold Camp Cleanup", map.focusedCard()!!.title)
+        assertFalse(MapList.GUIDE in map.listItemKeys())
+    }
+
+    @Test fun aTrackedRecipeIsHomesFocusedTaskAndUntrackingGivesItBack() {
+        store(); lsguide()
+        TrackedTasks.setGuide(WHO, 165, "Leatherworking", 133611, ProfessionsStore.guideDoc(), on = true)
+        TrackedRecipes.set(WHO, 165, 2160, "Embossed Leather Vest", 132719, on = true)
+        TrackedTasks.focusRecipe(WHO, 2160)                     // as the room's Track recipe does: the recipe tracked last wins
+        val (home, map) = home()
+        drawHome(home); drawHome(home)
+        assertEquals(TrackedTasks.Focus.Recipe(2160), map.taskNow())
+        val card = map.focusedCard()!!
+        assertEquals("Embossed Leather Vest", card.title)
+        assertEquals(listOf("5/8 Light Leather" to false, "4/4 Coarse Thread" to true), card.objectives)
+        val keys = map.listItemKeys()
+        assertTrue("the recipe's row on top, the guide's under the quest ($keys)",
+            keys.indexOf(MapList.recipeKey(2160)) < keys.indexOf(7) && keys.indexOf(7) < keys.indexOf(MapList.GUIDE))
+        homeShot(home, "track_guide_3_home_recipe_focused")
+        // untracked (the room's box or X on the row): the focus goes back to the game's quest, not to the guide
+        TrackedRecipes.set(WHO, 165, 2160, "Embossed Leather Vest", 132719, on = false)
+        drawHome(home)
+        assertNull(map.taskNow())
+        assertEquals("Kobold Camp Cleanup", map.focusedCard()!!.title)
+        // the custom pin focused later lets a task go too
+        TrackedTasks.setGuide(WHO, 165, "Leatherworking", 133611, null, on = true)
+        assertEquals(TrackedTasks.Focus.Guide, TrackedTasks.focus(WHO))
+        CustomPin.set(CustomPin.Pin(0, -9000.0, 0.0, 1429, 0.5, 0.5, "Elwynn Forest", 0L))
+        assertNull("a pin set later wins", TrackedTasks.focus(WHO))
+        CustomPin.clear()
     }
 }

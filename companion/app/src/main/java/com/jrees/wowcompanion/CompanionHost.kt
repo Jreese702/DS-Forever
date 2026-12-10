@@ -855,6 +855,12 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             if (entering) show(Room.PROFESSIONS)
             professionsView.showRecipe(prof, id, entering)
         }
+        // feat/levelsmith-hide: A on the tracked guide's row (or Home's focused task) opens that profession's Guide tab
+        mapView.onGuideOpen = { prof ->
+            val entering = room != Room.PROFESSIONS
+            if (entering) show(Room.PROFESSIONS)
+            professionsView.showGuide(prof, entering)
+        }
         // A on the focused quest clears the focus (Quests q9, qact 39)
         mapView.onUnfocusQuest = { id -> homeView.unfocusQuest(id) { mapView.note(it) } }
         // the map module's Untracked tabs and its portrait (the user, 2026-10-16): A tracks an untracked quest, A on the portrait opens
@@ -1114,6 +1120,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // fix/professions-1610: the recipes the Professions room tracks in DS Forever's own tracker, kept per character in the app's files
         // (the 1610 merge: a store that holds only its files, never the host: TrackedRecipes is a static, HostsReleasedTest)
         TrackedRecipes.init(TrackedRecipes.FileStore(java.io.File(filesDir, TrackedRecipes.FILE)))
+        // feat/levelsmith-hide: the tracked LevelSmith guide and the focused task (the recipe / guide tracked last), per character, app-side
+        TrackedTasks.init(TrackedRecipes.FileStore(java.io.File(filesDir, TrackedTasks.FILE)))
         // B that leaves the Professions room goes HOME (user ruling 2026-09-28 23:12: "Pressing be to leave the cursor should take
         // me back to the home by default for everything")
         professionsView = ProfessionsView(this).apply { onLeave = { roomLeft(Room.PROFESSIONS) }; lastHandOverAt = { capHolderAt }

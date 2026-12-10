@@ -176,9 +176,10 @@ object CustomPin {
     @Synchronized fun reset(store: Store = mem) { inited = false; model = Model(store) }
 
     @Synchronized fun character(k: String?) = model.character(k)
-    @Synchronized fun set(p: Pin) = model.set(p)
+    // feat/levelsmith-hide: a pin set or focused later wins over a focused task (a tracked recipe / guide: TrackedTasks), latest wins
+    @Synchronized fun set(p: Pin) { model.set(p); TrackedTasks.releaseNow() }
     @Synchronized fun clear() = model.clear()
-    @Synchronized fun focus(on: Boolean) = model.focus(on)
+    @Synchronized fun focus(on: Boolean) { model.focus(on); if (on && model.focused) TrackedTasks.releaseNow() }
     @Synchronized fun onPlayer(cont: Int?, wx: Double, wy: Double): Boolean = model.onPlayer(cont, wx, wy)
     val pin: Pin? @Synchronized get() = model.pin
     /** the pin is the focus */

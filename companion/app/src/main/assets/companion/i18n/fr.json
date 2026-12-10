@@ -2756,11 +2756,14 @@
 "Grey now: no more points from this": "Grise : ne rapporte plus de points",
 "LevelSmith: route complete": "LevelSmith : parcours terminé",
 "Learn it first": "Apprenez-la d'abord",
+"Track guide": "Suivre le guide",
+"Untrack guide": "Ne plus suivre le guide",
+"Open the Guide tab": "Ouvrez l'onglet Guide",
 "Guide": "Guide",
 "Materials": "Composants",
 "Training": "Entraînement",
 "Choose the step's recipe": "Choisir la recette de l'étape",
-"Step-by-step profession leveling, 1 to 300; its guide card shows in the Professions room": "Montée des métiers pas à pas, de 1 à 300 ; sa carte guide s'affiche dans la salle des Métiers"
+"Step-by-step profession leveling, 1 to 300, in the Professions room's Guide tab; track it on Home": "Montée des métiers pas à pas, de 1 à 300, dans l'onglet Guide de la salle des Métiers ; suivez-la sur l'accueil"
 },
 "templates": {
 "Spirit Healer: faster, %s sickness": "Esprit guérisseur : plus rapide, %s de mal de résurrection",
@@ -3122,7 +3125,8 @@
 "Not in this list yet: open %s in the game": "Pas encore dans la liste : ouvrez %s dans le jeu",
 "Craft %s more": "Fabriquez-en encore %s",
 "Skill %s to %s": "Compétence %s à %s",
-"Until skill %s": "Jusqu'à la compétence %s"
+"Until skill %s": "Jusqu'à la compétence %s",
+"Craft %s more (to skill %s)": "Fabriquez-en encore %s (jusqu'à la compétence %s)"
 },
 "Track recipe": "Suivre la recette",
 "Untrack recipe": "Ne plus suivre la recette",

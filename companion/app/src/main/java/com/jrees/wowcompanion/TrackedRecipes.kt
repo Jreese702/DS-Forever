@@ -106,6 +106,7 @@ object TrackedRecipes {
             if (at < 0) return false
             l.removeAt(at)
             if (l.isEmpty()) byWho.remove(who)
+            TrackedTasks.recipeGone(who, id)                   // feat/levelsmith-hide: the focused task untracked: the quest's focus again
         }
         save()
         version++
