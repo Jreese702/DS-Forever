@@ -114,7 +114,7 @@ LTA = 20                                    # LT + A's slot on page 1 (set 2, po
 
 # ---------------------------------------------------------------- (0) the tags
 pm, bk, ptc = SRC['padmap'], SRC['book'], SRC['padtabctl']
-check('local PV = "m238"' in pm and 'm226 BUTTON MODES' in pm and 'm225 JUMP ON THE PRESS' in pm, '0. PadMap m226 (m225 kept)')
+check('local PV = "m239"' in pm and 'm226 BUTTON MODES' in pm and 'm225 JUMP ON THE PRESS' in pm, '0. PadMap m226 (m225 kept)')
 check('local BV = "b108"' in bk and 'b101 BUTTON MODES' in bk and 'P2.P4[37] = function() P2.p4m = GetTime() end' in bk, '0. Book b101: code 37')
 check('local CV = "p74"' in ptc and 'holdMode = function(col)' in ptc and 'local function pressModes(key)' in ptc, '0. PadTabCtl p68: holdMode, the chips by the D-pad')
 
@@ -581,7 +581,7 @@ check(p28 is not None and p38 is not None and p28['id'] == 403 and p38['id'] == 
 d = docs(AL, n0, 'salert')[-1]
 pl = {(x['s'], x['p']): x for x in d.get('pl', [])}
 check((2, 8) in pl and (3, 8) in pl and pl[(3, 8)]['m']['c'] == 5 and pl[(2, 8)]['ida'] == 324, '13. "salert" pl: the places of the page, each its own', d.get('pl'))
-check('local PV = "m238"' in pm and 'local BV = "b108"' in bk and 'local CV = "p74"' in ptc, '13. the tags m230 / b108 / p71')
+check('local PV = "m239"' in pm and 'local BV = "b108"' in bk and 'local CV = "p74"' in ptc, '13. the tags m230 / b108 / p71')
 
 # ---------------------------------------------------------------- (14) THE SKILLS (PadTabCtl p74; the user on test 1642: "make it an A
 # to select the button and then the cursor moves over to the right"): A on a button = its skills (krow 1 Press, 2 Hold when a hold can

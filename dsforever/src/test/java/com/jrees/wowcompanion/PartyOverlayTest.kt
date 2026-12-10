@@ -100,7 +100,7 @@ class PartyOverlayTest {
         val pm = addon("WowCompanionSpells/PadMap.lua")
         assertTrue(pm.contains("PM.POD_HOLDERS = { [\"pad:quests\"] = true, [\"pad:map\"] = true, map = true, bags = true }"))
         assertEquals(setOf("pad:quests", "pad:map", "map", "bags"), PartyOverlay.POD_HOLDERS)
-        assertTrue(pm.contains("local PV = \"m238\""))
+        assertTrue(pm.contains("local PV = \"m239\""))
     }
 
     @Test fun theHubSendsLayoutOnly() {
