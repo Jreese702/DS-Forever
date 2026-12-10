@@ -270,9 +270,10 @@ class CastBarEditShotsTest {
             v.openOnCastBar("castbar", 5, chooser = true)
             assertTrue(v.enterRoom())
             val open = cells.first { it.contains("spells" to 5) }
-            val i = open.indexOf("spells" to 5)
-            assertEquals("the room's own open, then WoW Defaults > Tap to cast and slot 5",
-                CastStripModel.ctlTabCells() + (PadMapModel.ROW to PadMapModel.colPos(5)), open.subList(i + 1, open.size))
+            val tail = CastStripModel.ctlTabCells() + (PadMapModel.ROW to PadMapModel.colPos(5))
+            assertEquals("the room's own open (its hold first), then WoW Defaults > Tap to cast and slot 5",
+                "spells" to 5, open.first())
+            assertEquals(tail, open.takeLast(tail.size))
             assertEquals("castbar", v.page().currentView())
             assertFalse("not before the room says so", v.page().chooserOpen())
             v.onPadTabCtl(ctl(1, note = "tab"))

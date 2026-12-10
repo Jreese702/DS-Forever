@@ -25,6 +25,7 @@ _src = open(SIT, encoding="utf-8").read()
 _g = {"__file__": SIT, "__name__": "test_controller_situations_helpers"}
 exec(compile(_src[:_src.index("# ================================================================ a.")], SIT, "exec"), _g)
 boot, press, ctl, store, clean, docs = _g["boot"], _g["press"], _g["ctl"], _g["store"], _g["clean"], _g["docs"]
+sctl = _g["sctl"]
 ROOT = os.path.dirname(HERE)
 KT = os.path.join(ROOT, "companion", "app", "src", "main", "java", "com", "jrees", "wowcompanion")
 fails = 0
@@ -82,8 +83,10 @@ def run(R, cells, spaced, last=None):
 
 def open_batch(R, slot):
     croom = int(R.eval('WowCompanion.spellsWinCols.croom'))
-    return [("padtab", 39), ("padtab", 30), ("padtab", 39), ("padtab", 2), ("padtab", 39), ("padtab", 38), ("padtab", 2),
-            ("spells", croom), ("padtab", 39), ("padtab", 29), ("talents", 14 + slot)]
+    # the room's hold FIRST (the user on test 1636: "I taped on the controller menu and pressed right and it opened the home map"):
+    # behind the spaced settings it came ~0.8 s after the touch, and the router's bare D-pad Right was Home's map meanwhile
+    return [("spells", croom), ("padtab", 39), ("padtab", 30), ("padtab", 39), ("padtab", 2), ("padtab", 39), ("padtab", 38),
+            ("padtab", 2), ("padtab", 39), ("padtab", 29), ("talents", 14 + slot)]
 
 
 CHOOSE = [("padtab", 39), ("padtab", 38), ("padtab", 0), ("padtab", 2)]
@@ -103,8 +106,8 @@ def ch(R):
 R = room()
 run(R, open_batch(R, 5), set())
 c = ctl(R)
-check(c.get('view') == 'normal' and c.get('pos') == 5,
-      "a. (the bug) the batch unspaced: the repeated 39s fall in the guard, the room stays on Out of combat", (c.get('view'), c.get('pos')))
+check(c.get('view') != 'castbar',
+      "a. (the bug) the batch unspaced: the repeated 39s fall in the guard, the room never reaches Tap to cast", (c.get('view'), c.get('pos')))
 
 # ================================================================ b. spaced: the slot, its chooser, a pick
 R = room()
@@ -137,6 +140,23 @@ c = ctl(R)
 check(c.get('chooser') is None and c.get('pos') == 3 and c.get('view') == 'castbar' and store(R).get(3) is None,
       "c. B backs out: nothing put, the slot kept", (c.get('chooser'), c.get('pos'), store(R)))
 clean(R, "c")
+
+# ================================================================ e. the room holds with the open's first tap (test 1636)
+R = room()
+batch = open_batch(R, 5)
+last = run(R, batch[:1], SPACED)
+s = sctl(R)
+# (this stub has no capture, so Book says "croom-nopad": the take itself is Interact's; what is proven is that the croom tap alone
+# opens the room - nothing in front of it is needed)
+check(s.get('croom') and s.get('note') in ('croom', 'croom-nopad'),
+      "e. the first tap alone: the Controller room's take runs (no settings needed first)", s)
+run(R, batch[1:], SPACED, last)
+c = ctl(R)
+check(c.get('on') and c.get('view') == 'castbar' and c.get('pos') == 5 and sctl(R).get('croom'),
+      "e. the settings after the hold still land, then Tap to cast slot 5", (c.get('on'), c.get('view'), c.get('pos')))
+check(R.eval('WowCompanionSpellsDB.castBarTab') is True,
+      "e. the bar's setting (padtab 39 30) was taken after the hold")
+clean(R, "e")
 
 # ================================================================ d. the app spaces the padtab row
 ts = open(os.path.join(KT, "TapSpacing.kt"), encoding="utf-8").read()
