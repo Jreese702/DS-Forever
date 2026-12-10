@@ -283,6 +283,11 @@ class SkillGearShotsTest {
         assertTrue("krow 1: the Press row lit", differ(none, k1, 780, 300, 1090, 380) > 500)
         assertTrue("krow 2: the Hold row lit, the Press row not", differ(none, k2, 780, 420, 1090, 500) > 500 && differ(none, k2, 780, 300, 1090, 380) == 0)
         assertTrue("the gears untouched", differ(none, k1, 1110, 296, 1196, 374) == 0)
+        // p74b (the user on test 1643): the pad leads - back on the buttons one "Select" (A), on a gear no buttons
+        v.onPadTabCtl(ctl("combat", 2, 8)); val sel = shot(v, "sk6_pad_on_the_grid_select")
+        v.onPadTabCtl(ctl("combat", 2, 8, "modes", 1)); val gear = shot(v, "sk7_pad_on_the_gear_no_buttons")
+        assertTrue("Select differs from the skill's Bind / Move", differ(k1, sel, 780, 600, 1184, 930) > 500)
+        assertTrue("on a gear: no buttons", differ(sel, gear, 780, 820, 1184, 930) > 500)
         val b = room(bBound = true)
         b.onPadTabCtl(ctl("combat", 1, 7)); val bb = shot(b, "sk4_b_bound_back_to_home")
         val nb = room()
