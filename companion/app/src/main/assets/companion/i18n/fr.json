@@ -2756,6 +2756,10 @@
 "Grey now: no more points from this": "Grise : ne rapporte plus de points",
 "LevelSmith: route complete": "LevelSmith : parcours terminé",
 "Learn it first": "Apprenez-la d'abord",
+"Guide": "Guide",
+"Materials": "Composants",
+"Training": "Entraînement",
+"Choose the step's recipe": "Choisir la recette de l'étape",
 "Step-by-step profession leveling, 1 to 300; its guide card shows in the Professions room": "Montée des métiers pas à pas, de 1 à 300 ; sa carte guide s'affiche dans la salle des Métiers"
 },
 "templates": {
@@ -3115,7 +3119,10 @@
 "%s at level %s": "%s au niveau %s",
 "%s at skill %s": "%s à la compétence %s",
 "Learn it first: %s": "Apprenez-la d'abord : %s",
-"Not in this list yet: open %s in the game": "Pas encore dans la liste : ouvrez %s dans le jeu"
+"Not in this list yet: open %s in the game": "Pas encore dans la liste : ouvrez %s dans le jeu",
+"Craft %s more": "Fabriquez-en encore %s",
+"Skill %s to %s": "Compétence %s à %s",
+"Until skill %s": "Jusqu'à la compétence %s"
 },
 "Track recipe": "Suivre la recette",
 "Untrack recipe": "Ne plus suivre la recette",

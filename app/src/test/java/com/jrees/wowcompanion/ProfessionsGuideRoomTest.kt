@@ -28,7 +28,13 @@ import java.io.File
  *  - A on the card: the guided recipe's category on the rail, the recipe chosen (its select tap) and the cursor on it;
  *  - B on the card goes Home like on any row (BLeadsHome; the room's onLeave), with no tap to the game;
  *  - Down from the card reaches the recipes, Up from the first recipe comes back.
- * With LS_SHOTS_DIR set, the card is drawn in English, Spanish and French into that folder (PROF_ART_ROOT = an art root).
+ * feat/levelsmith-hide (the user, 2026-12-10: "Level smith opens a window on the top screen. it should not do that it should be hidden
+ * and integrated into a tab on the bottom screen"; the pick "Hide it + a Guide tab"): THE GUIDE TAB, the rail's first entry while the
+ * guide is here:
+ *  - the page opens on it, the step's recipe chosen beside it (its count box at what the step needs) and the cursor on its recipe;
+ *  - A on the recipe chooses it and the tab stays; Down walks the materials and the training, then the foot; Left reaches the rail;
+ *  - the rail reaches it from a category (Up past Favorites), and a guide gone takes the entry away.
+ * With LS_SHOTS_DIR set, the card and the tab are drawn in English, Spanish and French into that folder (PROF_ART_ROOT = an art root).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -86,14 +92,14 @@ class ProfessionsGuideRoomTest {
         repeat(6) { if (!onCard(v)) press(v, "PADDUP") }
     }
 
-    /** the room on screen on Leatherworking, Materials shown (not the guided recipe's category) */
-    private fun room(): ProfessionsView {
+    /** the room on screen on Leatherworking, Materials shown (not the guided recipe's category); [landing] = nothing picked (the Guide) */
+    private fun room(landing: Boolean = false): ProfessionsView {
         val act = Robolectric.buildActivity(Activity::class.java).setup().get()
         val v = ProfessionsView(act)
         v.tapSink = { t -> taps.add(t.row to t.col); true }
         v.onLeave = { left++ }
         @Suppress("UNCHECKED_CAST")
-        (field("railAt").get(v) as HashMap<Int, Int>)[165] = 1
+        if (!landing) (field("railAt").get(v) as HashMap<Int, Int>)[165] = 1
         ProfessionsView::class.java.getDeclaredMethod("goTo", Int::class.javaPrimitiveType).apply { isAccessible = true }.invoke(v, 165)
         act.setContentView(v)
         ShadowLooper.idleMainLooper()
@@ -165,5 +171,90 @@ class ProfessionsGuideRoomTest {
             draw(v, "3-card-$lang")
             assertTrue(onCard(v))
         }
+    }
+
+    // ---- the Guide tab (feat/levelsmith-hide)
+
+    /** the rail entry shown, as the room works it out (with the guide: its Guide entry) */
+    private fun shown(v: ProfessionsView): Int {
+        val b = ProfessionsStore.book(165)!!
+        return ProfessionsView::class.java.getDeclaredMethod("railOf", ProfessionsModel.Book::class.java, List::class.java)
+            .apply { isAccessible = true }.invoke(v, b, M.rail(b, ProfessionsStore.counts, true, ProfessionsModel.Filter(), ProfessionsStore.guide)) as Int
+    }
+    @Suppress("UNCHECKED_CAST")
+    private fun chosen(v: ProfessionsView) = (field("chosen").get(v) as HashMap<Int, Int>)[165]
+    @Suppress("UNCHECKED_CAST")
+    private fun count(v: ProfessionsView, rid: Int) = (field("count").get(v) as HashMap<Int, Int>)[rid]
+
+    @Test fun thePageOpensOnTheGuideTab() {
+        val v = room(landing = true)
+        assertEquals("the Guide shown", M.GUIDE, shown(v))
+        assertEquals("the step's recipe chosen beside it", 2152, chosen(v))
+        assertEquals("... its count box at what the step needs", 8, count(v, 2152))
+        assertTrue("the cursor on the step's recipe (${focus(v)})", focus(v).endsWith("Guide") || focus(v).contains("\$Guide@"))
+        draw(v, "4-guide-tab-en")
+        press(v, "PAD1")
+        assertEquals("A: the tab stays", M.GUIDE, shown(v))
+        assertEquals("... the recipe chosen", 2152, chosen(v))
+        assertEquals("... and the game's selection follows it (its select tap went out on landing; A sends no second one)", 2152,
+            field("selSentFor").get(v))
+    }
+
+    @Test fun theCursorWalksTheGuideTab() {
+        val v = room(landing = true)
+        press(v, "PADDDOWN")
+        assertTrue("Down: the materials (${focus(v)})", focus(v).contains("GuideMats"))
+        press(v, "PADDDOWN")
+        assertTrue("Down: the training (${focus(v)})", focus(v).contains("GuideTrain"))
+        press(v, "PADDUP"); press(v, "PADDUP")
+        assertTrue("Up twice: the recipe again (${focus(v)})", onCard(v) && !focus(v).contains("GuideMats") && !focus(v).contains("GuideTrain"))
+        press(v, "PADDLEFT")
+        assertEquals("Left: the rail's Guide entry", "Cat(id=${M.GUIDE})", focus(v))
+        press(v, "PADDDOWN")
+        assertEquals("Down the rail: Favorites shown at once", M.FAVORITES, shown(v))
+        press(v, "PADDUP")
+        assertEquals("Up again: the Guide", M.GUIDE, shown(v))
+    }
+
+    @Test fun levelSmithsOwnPickOfTheStepStaysOnTheTab() {
+        val v = room(landing = true)
+        v.pickFromLevelSmith(2152, "Light Armor Kit", 8)            // /ls open or its key binding (its window is hidden now)
+        draw(v)
+        assertEquals("the step's recipe: the tab stays", M.GUIDE, shown(v))
+        assertEquals(2152, chosen(v))
+        v.pickFromLevelSmith(2881, "Light Leather")                 // another recipe: its category, as before
+        draw(v)
+        assertEquals("another recipe: its own category", 1, shown(v))
+        assertEquals(2881, chosen(v))
+    }
+
+    @Test fun theGuideGoneTakesTheTabAway() {
+        val v = room(landing = true)
+        assertEquals(M.GUIDE, shown(v))
+        for (f in listOf("guide", "guideJson")) ProfessionsStore::class.java.getDeclaredField(f).apply { isAccessible = true }.set(ProfessionsStore, null)
+        draw(v)
+        assertEquals("the chosen recipe's category", 2, shown(v))
+    }
+
+    @Test fun theGuideTabInSpanishAndFrenchAndGrey() {
+        for (lang in listOf("es", "fr")) {
+            Tr.setChoice(app, lang)
+            val v = room(landing = true)
+            draw(v, "4-guide-tab-$lang")
+            assertEquals(M.GUIDE, shown(v))
+        }
+        Tr.setChoice(app, "en")
+        val p = JSONObject().put("prof", "Leatherworking").put("skill", 118).put("total", 300).put("done", false).put("n", 9).put("of", 31)
+            .put("step", JSONObject().put("n", 4).put("from", 115).put("to", 125).put("learned", true).put("rid", 2165).put("name", "Medium Armor Kit")
+                .put("grey", true).put("alt", "Grey now (no more points). Try Embossed Leather Vest (yellow): 6 crafts"))
+            .put("mats", JSONArray().put(JSONObject().put("id", 2319).put("name", "Medium Leather").put("need", 12).put("have", 12))
+                .put(JSONObject().put("id", 2321).put("name", "Fine Thread").put("need", 4).put("have", 1)))
+            .put("train", JSONObject().put("rank", "Expert").put("st", "level").put("lvl", 20))
+        ProfessionsStore.onGuide(JSONObject().put("type", "lsguide").put("v", "lsds1").put("who", "").put("p", p))
+        val v = room(landing = true)
+        assertEquals(M.GUIDE, shown(v))
+        assertEquals("a grey step: chosen, the count left alone", 2165, chosen(v))
+        assertEquals(null, count(v, 2165))
+        draw(v, "5-guide-tab-grey")
     }
 }

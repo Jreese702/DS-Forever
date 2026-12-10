@@ -100,4 +100,63 @@ class ProfessionsGuideTest {
         assertEquals("Pas encore dans la liste : ouvrez Tailoring dans le jeu", Tr.t("Not in this list yet: open Tailoring in the game", "fr"))
         assertEquals("Apprenez-la d'abord : Pattern: Linen Bag", Tr.t("Learn it first: Pattern: Linen Bag", "fr"))
     }
+
+    // ---- the Guide tab (feat/levelsmith-hide; the user, 2026-12-10: "it should be hidden and integrated into a tab on the bottom screen")
+
+    private fun catBook() = M.parseBook(JSONObject().put("id", 333).put("name", "Enchanting").put("rank", 140).put("max", 150)
+        .put("cats", JSONArray().put(JSONObject().put("id", 1).put("name", "Rods").put("ord", 0)))
+        .put("r", JSONArray().put(JSONObject().put("id", 7795).put("name", "Runed Copper Rod").put("cat", 1))))
+
+    @Test fun theRailHasAGuideEntryOnlyWithAGuide() {
+        val b = catBook()
+        val none = M.rail(b, emptyMap(), true, ProfessionsModel.Filter())
+        assertFalse(none.any { it.id == M.GUIDE })
+        val with = M.rail(b, emptyMap(), true, ProfessionsModel.Filter(), M.parseGuide(guide()))
+        assertEquals("the Guide first", M.GUIDE, with[0].id); assertEquals("Guide", with[0].name)
+        assertEquals("then Favorites, as before", M.FAVORITES, with[1].id)
+        assertTrue("no recipes of its own", M.railItems(b, M.GUIDE, emptyMap(), true, ProfessionsModel.Filter()).isEmpty())
+    }
+
+    @Test fun thePageLandsOnTheGuide() {
+        val rail = M.rail(catBook(), emptyMap(), true, ProfessionsModel.Filter(), M.parseGuide(guide()))
+        assertEquals("nothing picked, nothing chosen: the Guide", M.GUIDE, M.railPick(rail, null, null))
+        assertEquals("a picked entry stays", 1, M.railPick(rail, 1, null))
+        assertEquals("the Guide picked stays", M.GUIDE, M.railPick(rail, M.GUIDE, 1))
+        assertEquals("a chosen recipe's category still wins over the landing", 1, M.railPick(rail, null, 1))
+        val gone = M.rail(catBook(), emptyMap(), true, ProfessionsModel.Filter())
+        assertEquals("the guide gone: the first category", 1, M.railPick(gone, M.GUIDE, null))
+    }
+
+    @Test fun parsesTheStepsRangeAndWordsThePage() {
+        val doc = guide(train = JSONObject().put("rank", "Expert").put("st", "ready").put("who", "Kitta Firewind").put("zone", "Elwynn Forest"))
+        doc.getJSONObject("p").getJSONObject("step").put("from", 135).put("diff", "orange")
+        val g = M.parseGuide(doc)!!
+        assertEquals(135, g.from); assertEquals("orange", g.diff)
+        val p = M.guidePage(g)
+        assertEquals("Step 12/40", p.step)
+        assertEquals("Craft 7 more", p.craft)
+        assertEquals("Skill 135 to 145", p.range)
+        assertNull(p.learn); assertNull(p.grey); assertNull(p.alt)
+        assertEquals("Train Expert now: Kitta Firewind, Elwynn Forest", p.train); assertTrue(p.trainNow)
+        assertEquals("no from: until", "Until skill 145", M.guidePage(M.parseGuide(guide())!!).range)
+        val unlearned = guide(learned = false); unlearned.getJSONObject("p").getJSONObject("step").put("get", "Trainer")
+        assertEquals("Learn it first: Trainer", M.guidePage(M.parseGuide(unlearned)!!).learn)
+        val greyDoc = guide(); greyDoc.getJSONObject("p").getJSONObject("step").put("grey", true).put("alt", "Try Linen Bag (orange)")
+        val grey = M.guidePage(M.parseGuide(greyDoc)!!)
+        assertEquals("Grey now: no more points from this", grey.grey); assertEquals("Try Linen Bag (orange)", grey.alt)
+        val done = M.guidePage(M.parseGuide(guide(done = true))!!)
+        assertEquals("Route complete", done.craft); assertNull(done.step); assertNull(done.range)
+        assertEquals("Next step not matched yet", M.guidePage(M.parseGuide(guide(rid = null, name = null))!!).craft)
+    }
+
+    @Test fun theTabsWordsTranslate() {
+        Tr.load("es", asset("i18n/es.json")); Tr.load("fr", asset("i18n/fr.json"))
+        assertEquals("Guía", Tr.t("Guide", "es")); assertEquals("Guide", Tr.t("Guide", "fr"))
+        assertEquals("Materiales", Tr.t("Materials", "es")); assertEquals("Composants", Tr.t("Materials", "fr"))
+        assertEquals("Entrenamiento", Tr.t("Training", "es")); assertEquals("Entraînement", Tr.t("Training", "fr"))
+        assertEquals("Elige la receta del paso", Tr.t("Choose the step's recipe", "es"))
+        assertEquals("Fabrica 7 más", Tr.t("Craft 7 more", "es")); assertEquals("Fabriquez-en encore 7", Tr.t("Craft 7 more", "fr"))
+        assertEquals("Habilidad 135 a 145", Tr.t("Skill 135 to 145", "es")); assertEquals("Compétence 135 à 145", Tr.t("Skill 135 to 145", "fr"))
+        assertEquals("Hasta habilidad 145", Tr.t("Until skill 145", "es")); assertEquals("Jusqu'à la compétence 145", Tr.t("Until skill 145", "fr"))
+    }
 }

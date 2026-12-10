@@ -343,6 +343,12 @@ object ProfessionsModel {
     const val FAVORITES = -1
     /** recipes whose category never arrived: one "Other" entry at the end, never lost */
     const val OTHER = -2
+    /**
+     * feat/levelsmith-hide (the user, 2026-12-10: "Level smith opens a window on the top screen. it should not do that it should be hidden
+     * and integrated into a tab on the bottom screen"; the pick "Hide it + a Guide tab"): LevelSmith's guide as the rail's first entry,
+     * only while its `lsguide` is here for this page. Its page is the current step in full (no recipes of its own)
+     */
+    const val GUIDE = -3
 
     class RailEntry(val id: Int, val name: String, val count: Int)
 
@@ -358,10 +364,11 @@ object ProfessionsModel {
      * The rail: Favorites (always; its count the marked recipes the filter keeps), then every category with a recipe the filter keeps,
      * in the game's order (`ord`, then the name; the game's own list drops categories with no recipe of their own the same way)
      */
-    fun rail(book: Book, counts: Map<Int, Int>, live: Boolean, filter: Filter): List<RailEntry> {
+    fun rail(book: Book, counts: Map<Int, Int>, live: Boolean, filter: Filter, guide: Guide? = null): List<RailEntry> {
         val kept = kept(book, counts, live, filter)
         val byCat = kept.groupBy { it.cat }
         val out = ArrayList<RailEntry>()
+        if (guide != null) out.add(RailEntry(GUIDE, "Guide", 0))                    // LevelSmith's step, first (feat/levelsmith-hide)
         out.add(RailEntry(FAVORITES, "Favorites", kept.count { it.id in book.fav }))
         val known = book.cats.associateBy { it.id }
         for (c in book.cats.filter { byCat.containsKey(it.id) }.sortedWith(catOrder)) out.add(RailEntry(c.id, c.name, byCat[c.id]!!.size))
@@ -380,11 +387,14 @@ object ProfessionsModel {
 
     /**
      * The rail entry to show: [current] while the rail still has it (Favorites even when empty: its hint); else the chosen recipe's
-     * category [chosenCat]; else the first category with recipes (never an empty Favorites); Favorites when nothing else is left
+     * category [chosenCat]; else LevelSmith's Guide when the rail has it (feat/levelsmith-hide: the page opens on the step, where
+     * LevelSmith's own window used to come up beside the game's); else the first category with recipes (never an empty Favorites);
+     * Favorites when nothing else is left
      */
     fun railPick(rail: List<RailEntry>, current: Int?, chosenCat: Int?): Int {
         if (current != null && rail.any { it.id == current }) return current
         if (chosenCat != null && rail.any { it.id == chosenCat }) return chosenCat
+        if (rail.any { it.id == GUIDE }) return GUIDE
         return rail.firstOrNull { it.id != FAVORITES && it.count > 0 }?.id ?: rail.firstOrNull { it.count > 0 }?.id ?: FAVORITES
     }
 
@@ -724,7 +734,9 @@ object ProfessionsModel {
                 val recipe: String?, val rid: Int?, val crafts: Int, val to: Int, val learned: Boolean, val get: String?,
                 val mats: List<GuideMat>, val train: GuideTrain?,
                 /** the game shows the step's recipe grey already (no more points): [alt] = LevelSmith's live advice */
-                val grey: Boolean = false, val alt: String? = null)
+                val grey: Boolean = false, val alt: String? = null,
+                /** the step's skill range starts here (0 = not said); [diff] its difficulty word ("orange", "yellow", ...) */
+                val from: Int = 0, val diff: String? = null)
 
     /** an `lsguide` message, or null when it is not one this room understands */
     fun parseGuide(msg: JSONObject): Guide? {
@@ -746,7 +758,7 @@ object ProfessionsModel {
         return Guide(msg.str("who") ?: "", prof, p.int("skill") ?: 0, p.int("total") ?: 300, p.optBoolean("done"),
             p.int("n") ?: 0, p.int("of") ?: 0, step?.str("name"), step?.int("rid")?.takeIf { it > 0 }, step?.int("n") ?: 0,
             step?.int("to") ?: 0, step?.optBoolean("learned", true) ?: true, step?.str("get"), mats, train,
-            step?.optBoolean("grey") ?: false, step?.str("alt"))
+            step?.optBoolean("grey") ?: false, step?.str("alt"), step?.int("from") ?: 0, step?.str("diff"))
     }
 
     /** the guide for [prof]'s page: same profession (by name) and, when both say, the same character */
@@ -805,5 +817,37 @@ object ProfessionsModel {
             else -> main
         }
         return GuideLines(head, mainShown, mats, short.isNotEmpty() || (g.grey && !g.done), train, t?.status == "ready")
+    }
+
+    // ---------------------------------------------------------------- the Guide tab (feat/levelsmith-hide)
+
+    /**
+     * THE GUIDE TAB's words (the rail's Guide entry: the current step in full; LevelSmith's own window stays off the top screen, Hub
+     * hub98). Every line through [Tr] (es / fr); null = not shown. [craft] how many more to make, [range] the step's skill range,
+     * [learn] the recipe is not learned yet (where to get it), [grey] + [alt] the game shows it grey already (LevelSmith's own advice
+     * in its words), [train] the next training as the card says it
+     */
+    class GuidePage(val step: String?, val craft: String?, val range: String?, val learn: String?, val grey: String?, val alt: String?,
+                    val train: String?, val trainNow: Boolean)
+
+    fun guidePage(g: Guide): GuidePage {
+        val lines = guideLines(g)
+        val live = !g.done
+        val step = if (g.steps > 0 && live) Tr.t("Step ${g.stepNo}/${g.steps}") else null
+        val craft = when {
+            !live -> Tr.t("Route complete")
+            g.recipe == null -> Tr.t("Next step not matched yet")
+            g.crafts > 0 -> Tr.t("Craft ${g.crafts} more")
+            else -> null
+        }
+        val range = when {
+            !live || g.to <= 0 -> null
+            g.from > 0 -> Tr.t("Skill ${g.from} to ${g.to}")
+            else -> Tr.t("Until skill ${g.to}")
+        }
+        val learn = if (live && !g.learned && g.recipe != null) (g.get?.let { Tr.t("Learn it first: $it") } ?: Tr.t("Learn it first")) else null
+        val grey = if (live && g.grey) Tr.t("Grey now: no more points from this") else null
+        val alt = if (live && g.grey) g.alt else null
+        return GuidePage(step, craft, range, learn, grey, alt, lines.train, lines.trainNow)
     }
 }
