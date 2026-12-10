@@ -114,7 +114,7 @@ LTA = 20                                    # LT + A's slot on page 1 (set 2, po
 
 # ---------------------------------------------------------------- (0) the tags
 pm, bk, ptc = SRC['padmap'], SRC['book'], SRC['padtabctl']
-check('local PV = "m235"' in pm and 'm226 BUTTON MODES' in pm and 'm225 JUMP ON THE PRESS' in pm, '0. PadMap m226 (m225 kept)')
+check('local PV = "m236"' in pm and 'm226 BUTTON MODES' in pm and 'm225 JUMP ON THE PRESS' in pm, '0. PadMap m226 (m225 kept)')
 check('local BV = "b108"' in bk and 'b101 BUTTON MODES' in bk and 'P2.P4[37] = function() P2.p4m = GetTime() end' in bk, '0. Book b101: code 37')
 check('local CV = "p72"' in ptc and 'holdMode = function(col)' in ptc and 'local function pressModes(key)' in ptc, '0. PadTabCtl p68: holdMode, the chips by the D-pad')
 
@@ -354,6 +354,12 @@ c = press(C, 'PAD1')
 check(c.get('focus') == 'sheet' and c.get('sheet') == 1 and c.get('srow') == 1, '10. A on the Press gear: its page, the main row', c)
 press(C, 'PAD1')
 check(a(C, 'HDB()["f8"].fm') == 'r', '10. A on the main: the Jump\'s On press -> On release', a(C, 'HDB()["f8"].fm'))
+press(C, 'PADDLEFT')
+check(a(C, 'HDB()["f8"].fm') == 'p', '10b. Left on the main: On press (the left choice)', a(C, 'HDB()["f8"].fm'))
+press(C, 'PADDLEFT')
+check(a(C, 'HDB()["f8"].fm') == 'p', '10b. Left again: still On press', a(C, 'HDB()["f8"].fm'))
+press(C, 'PADDRIGHT')
+check(a(C, 'HDB()["f8"].fm') == 'r', '10b. Right: On release', a(C, 'HDB()["f8"].fm'))
 c = press(C, 'PADDDOWN')
 check(c.get('srow') == 1, '10. Down on the Press page out of combat: one row only (no alert out of combat)', c)
 c = press(C, 'PAD2')
@@ -375,6 +381,22 @@ check(a(C, 'HDB()["f8"].dt') is None, '10. A: Double tap -> Hold')
 press(C, 'PADDDOWN')
 press(C, 'PAD1')
 check(a(C, 'HDB()["f8"].hn') == 4, '10. A on the time (a hold): Settings\' 3 looks -> 4 (0.6 s)', a(C, 'HDB()["f8"].hn'))
+# feat/ctl-sheet-choices (m236): Left / Right walk the choices side by side, stopping at the row's ends; A still the next round
+press(C, 'PADDRIGHT')
+check(a(C, 'HDB()["f8"].hn') == 5, '10b. Right on the time: 4 -> 5 looks', a(C, 'HDB()["f8"].hn'))
+press(C, 'PADDLEFT'); press(C, 'PADDLEFT')
+check(a(C, 'HDB()["f8"].hn') == 3, '10b. Left twice: 5 -> 3 looks (down, not round)', a(C, 'HDB()["f8"].hn'))
+for _ in range(4):
+    press(C, 'PADDLEFT')
+check(a(C, 'HDB()["f8"].hn') == 2, '10b. Left past the first: it stops at 2 looks (0.2 s)', a(C, 'HDB()["f8"].hn'))
+press(C, 'PADDUP')
+press(C, 'PADDRIGHT')
+check(a(C, 'HDB()["f8"].dt') is True, '10b. Right on the second spell: Double tap')
+press(C, 'PADDRIGHT')
+check(a(C, 'HDB()["f8"].dt') is True, '10b. Right again: stays Double tap (the end)')
+press(C, 'PADDLEFT')
+check(a(C, 'HDB()["f8"].dt') is None, '10b. Left: Hold')
+press(C, 'PADDDOWN')
 c = press(C, 'PAD2')
 check(c.get('focus') == 'modes' and c.get('mrow') == 2, '10. B: back to the Hold gear', c)
 c = press(C, 'PAD2')
@@ -540,7 +562,7 @@ check(p28 is not None and p38 is not None and p28['id'] == 403 and p38['id'] == 
 d = docs(AL, n0, 'salert')[-1]
 pl = {(x['s'], x['p']): x for x in d.get('pl', [])}
 check((2, 8) in pl and (3, 8) in pl and pl[(3, 8)]['m']['c'] == 5 and pl[(2, 8)]['ida'] == 324, '13. "salert" pl: the places of the page, each its own', d.get('pl'))
-check('local PV = "m235"' in pm and 'local BV = "b108"' in bk and 'local CV = "p72"' in ptc, '13. the tags m230 / b108 / p71')
+check('local PV = "m236"' in pm and 'local BV = "b108"' in bk and 'local CV = "p72"' in ptc, '13. the tags m230 / b108 / p71')
 
 # ---------------------------------------------------------------- (9) no trace
 for W, nm in ((L, 'the store'), (M, 'out of combat'), (F, 'in a fight'), (C, 'the controller'), (AL, 'the skill alert')):

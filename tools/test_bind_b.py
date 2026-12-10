@@ -28,7 +28,7 @@ exec(compile(_src[:_cut], 'test_hold_cast_preamble', 'exec'))
 pm, ptc = SRC['padmap'], SRC['padtabctl']
 
 # ---------------------------------------------------------------- (0) the tags
-check('local PV = "m235"' in pm and 'm232 B BOUND' in pm and 'OV.hold.MARK_CTL = { PAD1 = 0, PAD3 = 1, PAD4 = 2, PADDUP = 3, PADDRIGHT = 4, PADDDOWN = 5, PADDLEFT = 6, PAD2 = 7 }' in pm,
+check('local PV = "m236"' in pm and 'm232 B BOUND' in pm and 'OV.hold.MARK_CTL = { PAD1 = 0, PAD3 = 1, PAD4 = 2, PADDUP = 3, PADDRIGHT = 4, PADDDOWN = 5, PADDLEFT = 6, PAD2 = 7 }' in pm,
       '0. PadMap m232: B BOUND; B is control 7 (its fire code 13)')
 check('local CV = "p72"' in ptc and 'p72 B BOUND' in ptc, '0. PadTabCtl p72')
 

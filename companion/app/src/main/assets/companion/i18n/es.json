@@ -1,5 +1,18 @@
 {
 "plain": {
+"Second spell": "Segundo hechizo",
+"Taps within": "Toques en",
+"Hold for": "Mantener",
+"Strength": "Fuerza",
+"When": "Cuándo",
+"Casts as soon as you press the button.": "Lanza en cuanto pulsas el botón.",
+"Casts when you let go of the button.": "Lanza al soltar el botón.",
+"Double-tap to cast %s.": "Toca dos veces para lanzar %s.",
+"Hold the button to cast %s.": "Mantén el botón para lanzar %s.",
+"The most time between your two taps.": "El tiempo máximo entre tus dos toques.",
+"How long to hold before it casts.": "Cuánto mantener antes de lanzar.",
+"Lights up while the buff is missing.": "Se ilumina mientras falta la mejora.",
+"Lights up when the spell is ready to cast.": "Se ilumina cuando el hechizo está listo.",
 "Hold B Back": "Mantén B: Atrás",
 "B's hold is always Back": "Mantener B es siempre Atrás",
 "Choose B's spell with the controller: hold B is Back": "Elige el hechizo de B con el mando: mantener B es Atrás",

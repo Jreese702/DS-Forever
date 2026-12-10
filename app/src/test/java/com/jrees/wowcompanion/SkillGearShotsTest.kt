@@ -138,10 +138,20 @@ class SkillGearShotsTest {
     private val gearX = 1155f
     private val pressGearY = 335f
     private val holdGearY = 451f
-    private val chipX = 597f                                     // feat/ctl-sheet-front: the 206-wide chips, on the LEFT page (494 .. 700)
-    private fun rowY(i: Int, alertFrom: Int = Int.MAX_VALUE) = 250f + 27f + 54f * i + (if (i >= alertFrom) 50f else 0f)
-    /** the fourth colour swatch's middle (the chip 494 .. 700) */
-    private val blueX = 494f + 3 * (181f / 6f + 5f) + 15f
+    /** feat/ctl-sheet-choices: choice [j] of [n] side by side on the left page (the strip 250 .. 700, 6 apart) */
+    private fun segX(j: Int, n: Int): Float { val w = (450f - 6f * (n - 1)) / n; return 250f + j * (w + 6f) + w / 2f }
+    /** row [i]'s choices' middle: from 250, a help line's rows (the button's, the alert's When) 78 high, the others 54, the alert's
+     *  header 50 above its first row ([alertFrom]) */
+    private fun rowY(i: Int, alertFrom: Int = Int.MAX_VALUE): Float {
+        var y = 250f
+        for (k in 0..i) {
+            if (k == alertFrom) y += 50f
+            if (k < i) y += if (k < alertFrom || k == alertFrom + 5) 78f else 54f
+        }
+        return y + 27f
+    }
+    /** the fourth colour swatch's middle (the strip 250 .. 700) */
+    private val blueX = 250f + 3 * ((450f - 25f) / 6f + 5f) + (450f - 25f) / 12f
     private val backX = 982f
     private val backY = 875f
 
@@ -182,13 +192,13 @@ class SkillGearShotsTest {
         val page = shot(v, "sg10_press_page_open")
         assertTrue("the gear opens the page", differ(pane, page, 780, 260, 1184, 800) > 2000)
         assertTrue("a gear alone sends nothing", cells.isEmpty())
-        touch(v, chipX, rowY(0))
+        touch(v, segX(0, 2), rowY(0))
         assertEquals("On release -> On press", listOf(PadMapModel.holdModeCells(ButtonModes.V_PRESS)), cells)
         touch(v, backX, backY)
         touch(v, gearX, holdGearY)
-        touch(v, chipX, rowY(0))
+        touch(v, segX(1, 2), rowY(0))
         assertEquals("Hold -> Double tap", PadMapModel.holdModeCells(ButtonModes.V_DOUBLE), cells.last())
-        touch(v, chipX, rowY(1))
+        touch(v, segX(3, 6), rowY(1))
         assertEquals("the double tap's window 0.3 s -> 0.35 s", PadMapModel.holdModeCells(ButtonModes.V_WINDOW_0 + 4), cells.last())
         shot(v, "sg11_hold_page_after_taps_double_035")
         touch(v, backX, backY)
@@ -218,27 +228,27 @@ class SkillGearShotsTest {
         val v = room(); v.onPadTabCtl(ctl("combat", 2, 8))
         touch(v, gearX, pressGearY)
         val off = shot(v, "sg13_alert_off")
-        touch(v, chipX, rowY(1, 1))                                     // the alert's On row
+        touch(v, segX(1, 2), rowY(1, 1))                                     // the alert's On row
         assertEquals("On: 20 then 1", listOf(PadMapModel.alertCells(false, 1)), cells)
         val on = shot(v, "sg14_alert_on_glow_gold")
         assertTrue("shown at once", differ(off, on, 780, 260, 1184, 800) > 300)
-        touch(v, chipX, rowY(2, 1))                                     // the style: pulse (m235's default) -> flash
+        touch(v, segX(2, 4), rowY(2, 1))                                 // the look: Flash
         assertEquals(PadMapModel.alertCells(false, 4), cells.last())
         val swY = rowY(3, 1)
         touch(v, blueX, swY)                           // the fourth swatch: blue
         assertEquals(PadMapModel.alertCells(false, 9), cells.last())
-        touch(v, chipX, rowY(4, 1))                                     // intensity medium -> high
+        touch(v, segX(2, 3), rowY(4, 1))                                     // intensity medium -> high
         assertEquals(PadMapModel.alertCells(false, 14), cells.last())
-        touch(v, chipX, rowY(5, 1))                                     // speed normal -> fast
+        touch(v, segX(2, 3), rowY(5, 1))                                     // speed normal -> fast
         assertEquals(PadMapModel.alertCells(false, 17), cells.last())
-        touch(v, chipX, rowY(6, 1))                                     // Ready -> Buff missing
+        touch(v, segX(1, 2), rowY(6, 1))                                     // Ready -> Buff missing
         assertEquals(PadMapModel.alertCells(false, 19), cells.last())
         shot(v, "sg15_alert_pulse_blue_high_fast_buff")
         touch(v, backX, backY)
         touch(v, gearX, holdGearY)
-        touch(v, chipX, rowY(2, 2))                                     // the Hold page: its alert's On row (21)
+        touch(v, segX(1, 2), rowY(2, 2))                                     // the Hold page: its alert's On row (21)
         assertEquals(PadMapModel.alertCells(true, 1), cells.last())
-        touch(v, chipX, rowY(2, 2))
+        touch(v, segX(0, 2), rowY(2, 2))
         assertEquals("Off: 21 then 0", PadMapModel.alertCells(true, 0), cells.last())
         assertEquals(listOf(ROW_P4, ROW_P4, ROW_P4, ROW_P4, ROW_P4, ROW_P4), PadMapModel.alertCells(true, 0).map { it.first })
         assertEquals(listOf(39, 38, 0, 37, 21, 0), PadMapModel.alertCells(true, 0).map { it.second })
@@ -264,14 +274,14 @@ class SkillGearShotsTest {
     @Test fun inAFightNothingIsSent() {
         val v = room(combat = true); v.onPadTabCtl(ctl("combat", 2, 8))
         touch(v, gearX, pressGearY); shot(v, "sg22_in_a_fight_greyed")
-        touch(v, chipX, rowY(0)); touch(v, chipX, rowY(1, 1))
+        touch(v, segX(0, 2), rowY(0)); touch(v, segX(1, 2), rowY(1, 1))
         assertTrue("not while in combat", cells.isEmpty())
     }
 
     @Test fun ltRtGreysDoubleTap() {
         val v = room(); v.onPadTabCtl(ctl("normal", 4, 8))
         touch(v, gearX, holdGearY); shot(v, "sg23_ltrt_hold_page_no_double_tap")
-        touch(v, chipX, rowY(0))
+        touch(v, segX(1, 2), rowY(0))
         assertTrue("the greyed row sends nothing", cells.isEmpty())
     }
 
@@ -301,7 +311,7 @@ class SkillGearShotsTest {
         assertEquals(PadMapModel.alertCells(false, 9), cells.last())
         val p2 = shot(v, "sg_ap_tmp"); keep(p2, "ap2_press_page_preview_after_blue_tap")
         assertTrue("a tap changes the preview at once (blue, no red)", count(p2, bx0, by0, bx1, by1, blue) > 40 && count(p2, bx0, by0, bx1, by1, red) == 0)
-        touch(v, chipX, rowY(2, 1))                                             // the style: glow -> pulse
+        touch(v, segX(1, 4), rowY(2, 1))                                         // the look: Pulse
         val p3 = shot(v, "sg_ap_tmp"); keep(p3, "ap3_press_page_preview_pulse_blue")
         touch(v, backX, backY)
         touch(v, gearX, holdGearY)

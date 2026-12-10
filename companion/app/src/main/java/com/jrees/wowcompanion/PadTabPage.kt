@@ -1999,10 +1999,65 @@ class PadTabPage(
         var y = SHEET_TOP
         return rows.map { r ->
             if (r == SkillAlert.ROW_ON) y += SHEET_HEAD
-            RectF(x0, y, x1, y + SHEET_ROW_H).also { y += SHEET_ROW_H }
+            val hh = SHEET_ROW_H + (if (r in HELP_ROWS) SHEET_HELP_H else 0f)
+            RectF(x0, y, x1, y + hh).also { y += hh }
         }
     }
-    private fun sheetChip(r: RectF) = RectF(r.right - SHEET_CHIP_W, r.top + 6f, r.right, r.bottom - 6f)
+    /** feat/ctl-sheet-choices: a row's choices' strip (right of its word, the row's top part; a help line under it) */
+    private fun sheetChip(r: RectF) = RectF(r.left + SHEET_LABEL_W, r.top + 6f, r.right, r.top + SHEET_ROW_H - 6f)
+    /** the [n] choices' rects of row [r], side by side */
+    private fun segRects(r: RectF, n: Int): List<RectF> {
+        val chip = sheetChip(r)
+        val w = (chip.width() - SEG_GAP * (n - 1)) / n
+        return (0 until n).map { j -> RectF(chip.left + j * (w + SEG_GAP), chip.top, chip.left + j * (w + SEG_GAP) + w, chip.bottom) }
+    }
+    /** one choice: its word and the value it sends (a ButtonModes value for the button's rows, an alert op for the alert's) */
+    private class Seg(val word: String, val v: Int, val off: Boolean = false)
+    /** feat/ctl-sheet-choices (the user, 2026-12-10: "A bunch of buttons with words like dont mean anything and tapping to cycle
+     *  through options sucks"; their pick: every choice side by side, the current one lit): row [row]'s choices and the lit one */
+    private fun segsOf(row: String, md: ButtonModes.Mode?, lk: SkillAlert.Look?, sl: PadMapModel.Slot?): Pair<List<Seg>, Int> {
+        val v = lk ?: SkillAlert.Look()
+        return when (row) {
+            ROW_MAIN -> listOf(Seg("On press", ButtonModes.V_PRESS), Seg("On release", ButtonModes.V_RELEASE)) to
+                (if (ButtonModes.onPress(md, modeJump(sl, view == "combat"))) 0 else 1)
+            ROW_SECOND -> listOf(Seg("Hold", ButtonModes.V_HOLD), Seg("Double tap", ButtonModes.V_DOUBLE, off = modeNoDouble(md))) to
+                (if (md?.dt == true) 1 else 0)
+            ROW_TIME -> if (md?.dt == true) {
+                val cur = ButtonModes.window(md)
+                val shown = (SEG_WINDOWS + cur).distinct().sorted()
+                shown.map { ms -> Seg(secs(ms), ButtonModes.V_WINDOW_0 + ButtonModes.WINDOWS.indexOf(ms)) } to shown.indexOf(cur)
+            } else {
+                val cur = ButtonModes.looks(md, CastSettings.holdTime.ticks)
+                (ButtonModes.LOOKS_MIN..ButtonModes.LOOKS_MAX).map { n -> Seg(secs((n - 1) * 200), ButtonModes.V_LOOKS_0 + n - ButtonModes.LOOKS_MIN) } to
+                    (cur - ButtonModes.LOOKS_MIN)
+            }
+            SkillAlert.ROW_ON -> listOf(Seg("Off", 0), Seg("On", 1)) to (if (lk != null) 1 else 0)
+            SkillAlert.ROW_STYLE -> SkillAlert.STYLE_WORDS.mapIndexed { i, w -> Seg(w, 2 + i) } to (v.st - 1)
+            SkillAlert.ROW_INTENSITY -> SkillAlert.INTENSITY_WORDS.mapIndexed { i, w -> Seg(w, 12 + i) } to (v.i - 1)
+            SkillAlert.ROW_SPEED -> SkillAlert.SPEED_WORDS.mapIndexed { i, w -> Seg(w, 15 + i) } to (v.sp - 1)
+            SkillAlert.ROW_TRIGGER -> listOf(Seg("Ready", 18), Seg("Buff missing", 19)) to (if (v.buff) 1 else 0)
+            else -> emptyList<Seg>() to -1
+        }
+    }
+    /** a choice's word size: the page's, smaller till it fits [r] */
+    private fun segText(word: String, r: RectF): Float {
+        val p = UiKit.inkPaint(SHEET_TEXT)
+        var t = SHEET_TEXT
+        while (t > 15f) { p.textSize = t; if (p.measureText(word) <= r.width() - 12f) break; t -= 1f }
+        return t
+    }
+    private fun secs(ms: Int) = String.format(java.util.Locale.US, if (ms % 100 == 0) "%.1fs" else "%.2fs", ms / 1000.0)
+    /** the help line under row [row] (what the lit choice does), null = none */
+    private fun helpOf(row: String, md: ButtonModes.Mode?, lk: SkillAlert.Look?, sl: PadMapModel.Slot?): String? {
+        val holdName = sl?.holdOf(view == "combat")?.name
+        return when (row) {
+            ROW_MAIN -> Tr.t(if (ButtonModes.onPress(md, modeJump(sl, view == "combat"))) "Casts as soon as you press the button." else "Casts when you let go of the button.")
+            ROW_SECOND -> if (holdName == null) null else String.format(Tr.t(if (md?.dt == true) "Double-tap to cast %s." else "Hold the button to cast %s."), Tr.t(holdName))
+            ROW_TIME -> Tr.t(if (md?.dt == true) "The most time between your two taps." else "How long to hold before it casts.")
+            SkillAlert.ROW_TRIGGER -> Tr.t(if ((lk ?: SkillAlert.Look()).buff) "Lights up while the buff is missing." else "Lights up when the spell is ready to cast.")
+            else -> null
+        }
+    }
     private fun swatchRects(r: RectF): List<RectF> {
         val chip = sheetChip(r)
         val gap = 5f
@@ -2070,7 +2125,7 @@ class PadTabPage(
                     TextUtils.TruncateAt.END).toString(), x0 + 8f + ph.measureText(Tr.t("Skill alert")) + 16f, r.top - 12f, Paint(pd).apply { textSize = 18f })
             }
             val chip = sheetChip(r)
-            c.drawText(UiKit.fitEnd(Tr.t(sheetLabel(row, md)), pl, chip.left - x0 - 18f), x0 + 8f, r.centerY() + 8f, pl)
+            c.drawText(UiKit.fitEnd(Tr.t(sheetLabel(row, md)), pl, chip.left - x0 - 18f), x0 + 8f, chip.centerY() + 8f, pl)
             val lk = if (row in SkillAlert.ROWS) alertNow(sl, alt) else null
             if (row == SkillAlert.ROW_COLOUR) {
                 for ((ci, sr) in swatchRects(r).withIndex()) {
@@ -2086,18 +2141,35 @@ class PadTabPage(
                 }
             } else if (row == ROW_BHOLD) {
                 // m232: B's hold is Back - locked (never changed), greyed, the lock on its chip
-                UiKit.button(c, chip, sheetValue(row, md, null, sl), UiKit.Button.DISABLED, textSize = SHEET_TEXT)
+                val bc = RectF(chip.right - SHEET_CHIP_W, chip.top, chip.right, chip.bottom)
+                UiKit.button(c, bc, sheetValue(row, md, null, sl), UiKit.Button.DISABLED, textSize = SHEET_TEXT)
                 // its hold icon: the red Home swirl (the user on test 1634), as a hold spell's icon sits on its row
-                HoldArt.badge(c, chip.left + chip.height() / 2f + 2f, chip.centerY(), chip.height() / 2f - 2f, HoldArt.bBackIcon(), -1f, lit = false)
-                UiKit.tex("talent_lock")?.let { c.drawBitmap(it, null, RectF(chip.right - 22f, chip.top + 6f, chip.right - 6f, chip.bottom - 6f), PBMP) }
+                HoldArt.badge(c, bc.left + bc.height() / 2f + 2f, bc.centerY(), bc.height() / 2f - 2f, HoldArt.bBackIcon(), -1f, lit = false)
+                UiKit.tex("talent_lock")?.let { c.drawBitmap(it, null, RectF(bc.right - 22f, bc.top + 6f, bc.right - 6f, bc.bottom - 6f), PBMP) }
             } else {
-                val off = m.combat || (row == ROW_SECOND && modeNoDouble(md))
-                val dim = lk == null && row in SkillAlert.ROWS && row != SkillAlert.ROW_ON
-                UiKit.button(c, chip, sheetValue(row, md, lk, sl), when {
-                    off -> UiKit.Button.DISABLED
-                    isDown(DOWN_SHEET_ROW + i) -> UiKit.Button.DOWN
-                    dim -> UiKit.Button.DISABLED
-                    else -> UiKit.Button.UP }, textSize = SHEET_TEXT)
+                // feat/ctl-sheet-choices: every choice side by side, the lit one the red plate; the others plain on the paper
+                val (segs, lit) = segsOf(row, md, lk, sl)
+                val dim = m.combat || (lk == null && row in SkillAlert.ROWS && row != SkillAlert.ROW_ON)
+                for ((j, sr) in segRects(r, segs.size).withIndex()) {
+                    val sg = segs[j]
+                    val down = isDown(DOWN_SEG + i * 16 + j)
+                    if (j == lit && !dim) UiKit.choiceButton(c, sr, Tr.t(sg.word), if (down) UiKit.Button.DOWN else UiKit.Button.UP, segText(Tr.t(sg.word), sr))
+                    else {
+                        pGear.style = Paint.Style.FILL; pGear.color = if (down) Color.argb(60, 60, 30, 10) else Color.argb(22, 60, 30, 10)
+                        c.drawRoundRect(sr, 7f, 7f, pGear)
+                        pGear.style = Paint.Style.STROKE; pGear.strokeWidth = if (j == lit) 3f else 1.5f
+                        pGear.color = if (j == lit) Theme.ink else Theme.parchmentInkDim
+                        c.drawRoundRect(sr, 7f, 7f, pGear); pGear.style = Paint.Style.FILL
+                        val sp = UiKit.inkPaint(segText(Tr.t(sg.word), sr)).apply {
+                            textAlign = Paint.Align.CENTER; color = if (sg.off || dim) Theme.parchmentInkDim else Theme.ink
+                            if (sg.off || dim) alpha = 150 }
+                        c.drawText(Tr.t(sg.word), sr.centerX(), sr.centerY() + sp.textSize * 0.35f, sp)
+                    }
+                }
+                helpOf(row, md, lk, sl)?.let { hl ->
+                    val hp = UiKit.inkPaint(19f).apply { color = Theme.parchmentInkDim }
+                    c.drawText(TextUtils.ellipsize(hl, TextPaint(hp), r.right - chip.left, TextUtils.TruncateAt.END).toString(), chip.left, r.bottom - 6f, hp)
+                }
             }
         }
         // the controller's cursor on a row (focus "sheet", srow)
@@ -2164,14 +2236,14 @@ class PadTabPage(
     private fun sheetLabel(row: String, md: ButtonModes.Mode?): String = when (row) {
         ROW_MAIN -> "Casts"
         ROW_BHOLD -> "Hold"
-        ROW_SECOND -> "Second action"
-        ROW_TIME -> if (md?.dt == true) "Double tap window" else "Hold time"
+        ROW_SECOND -> "Second spell"                                          // feat/ctl-sheet-choices: plain words
+        ROW_TIME -> if (md?.dt == true) "Taps within" else "Hold for"
         SkillAlert.ROW_ON -> "Alert"
-        SkillAlert.ROW_STYLE -> "Style"
+        SkillAlert.ROW_STYLE -> "Look"
         SkillAlert.ROW_COLOUR -> "Colour"
-        SkillAlert.ROW_INTENSITY -> "Intensity"
+        SkillAlert.ROW_INTENSITY -> "Strength"
         SkillAlert.ROW_SPEED -> "Speed"
-        else -> "Alerts when"
+        else -> "When"
     }
     private fun sheetValue(row: String, md: ButtonModes.Mode?, lk: SkillAlert.Look?, sl: PadMapModel.Slot?): String {
         val v = lk ?: SkillAlert.Look()
@@ -2200,7 +2272,12 @@ class PadTabPage(
         for ((i, r) in rects.withIndex()) {
             if (!r.contains(x, y)) continue
             if (rows[i] == SkillAlert.ROW_COLOUR) return swatchRects(r).indexOfFirst { it.contains(x, y) }.takeIf { it >= 0 }?.let { DOWN_SWATCH + it + 1 } ?: DOWN_NONE
-            return DOWN_SHEET_ROW + i
+            if (rows[i] == ROW_BHOLD) return DOWN_SHEET_ROW + i
+            // feat/ctl-sheet-choices: the choice under the finger
+            val alt = sheet == 2
+            val lk = if (rows[i] in SkillAlert.ROWS) alertNow(sl, alt) else null
+            val n = segsOf(rows[i], modeNow(sl, view == "combat"), lk, sl).first.size
+            return segRects(r, n).indexOfFirst { it.contains(x, y) }.takeIf { it >= 0 }?.let { DOWN_SEG + i * 16 + it } ?: DOWN_NONE
         }
         return DOWN_NONE
     }
@@ -2232,14 +2309,28 @@ class PadTabPage(
             return true
         }
         val i = was - DOWN_SHEET_ROW
-        if (i in rows.indices && rects[i].contains(x, y)) {
+        if (i in rows.indices && rows[i] == ROW_BHOLD) { if (rects[i].contains(x, y)) say(B_HOLD_LOCKED); return true }
+        // feat/ctl-sheet-choices: a choice picked: its own value, at once (never "the next one round")
+        val si = (was - DOWN_SEG) / 16; val sj = (was - DOWN_SEG) % 16
+        if (was >= DOWN_SEG && si in rows.indices) {
+            val row = rows[si]
+            val fightTab = view == "combat"
+            val md = modeNow(sl, fightTab)
+            val lk = if (row in SkillAlert.ROWS) alertNow(sl, alt) else null
+            val (segs, lit) = segsOf(row, md, lk, sl)
+            val sr = segRects(rects[si], segs.size).getOrNull(sj) ?: return true
+            if (!sr.contains(x, y)) return true
             if (m.combat) { say(COMBAT); return true }
-            when (rows[i]) {
-                ROW_MAIN -> modeTap(DOWN_MODE_MAIN, m)
-                ROW_BHOLD -> say(B_HOLD_LOCKED)
-                ROW_SECOND -> modeTap(DOWN_MODE_SECOND, m)
-                ROW_TIME -> modeTap(DOWN_MODE_TIME, m)
-                else -> alertTap(sl, alt, rows[i], null)
+            val sg = segs[sj]
+            if (sg.off) { say(MODE_LTRT); return true }
+            if (row in SkillAlert.ROWS) {
+                // an alert that is off: a choice in its rows turns it on first (as its rows' chips did)
+                if (row != SkillAlert.ROW_ON && lk == null) alertTap(sl, alt, SkillAlert.ROW_ON, 1)
+                else if (sj != lit || row == SkillAlert.ROW_ON) alertTap(sl, alt, row, sg.v)
+            } else if (sj != lit) {
+                tap(PadMapModel.holdModeCells(sg.v))
+                modeWant = modeKey(fightTab) to ButtonModes.apply(md, sg.v); modeUntil = SystemClock.uptimeMillis() + ECHO_MS
+                host.invalidate()
             }
         }
         return true
@@ -3388,6 +3479,14 @@ class PadTabPage(
         const val GEAR_W = 64f
         const val SHEET_ROW_H = 54f
         private const val SHEET_CHIP_W = 206f
+        /** feat/ctl-sheet-choices: the rows' words' column, the choices' gap, a help line's room, the rows with one */
+        private const val SHEET_LABEL_W = 190f
+        private const val SEG_GAP = 6f
+        const val SHEET_HELP_H = 24f
+        private val HELP_ROWS = setOf(ROW_MAIN, ROW_SECOND, ROW_TIME, SkillAlert.ROW_TRIGGER)
+        /** the double tap's windows shown (its own, if another, joins them) */
+        private val SEG_WINDOWS = listOf(200, 250, 300, 350, 400, 500)
+        private const val DOWN_SEG = 2000
         private const val SHEET_TEXT = 24f
         private const val SHEET_TOP = 250f
         private const val SHEET_HEAD = 50f

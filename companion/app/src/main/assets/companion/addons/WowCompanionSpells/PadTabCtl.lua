@@ -914,6 +914,7 @@ local function pressModes(key)
 end
 -- p71 THE SKILL'S PAGE: Up / Down its rows, A / Right the next value, Left the one before (the alert's rows; a setting of two the
 -- other one), B back to its gear; out of combat only (as the chips were)
+-- p73: Left / Right the choice beside (the row's ends stop it), A the next value round
 local function pressSheet(key)
     if not modesThere() then tc.focus, tc.sheet = "buttons", nil; report("to-buttons") return true end
     local rows = sheetRows(tc.sheet)
@@ -928,11 +929,13 @@ local function pressSheet(key)
         local row = rows[tc.srow]
         local ok, why
         if row == "bhold" then report("locked") return true end        -- p72: B's hold is Back, always
+        -- p73 (feat/ctl-sheet-choices: every choice side by side): Left / Right walk the row's choices, stopping at its ends; A the next round
+        local dir = (key == "PADDLEFT" and -1) or (key == "PADDRIGHT" and 1) or nil
         if PT_SHEET[row] then
-            ok, why = pm.holdModeStep(pm.page(), shownSet(), tc.pos, fightView() and "combat" or "normal", PT_SHEET[row])
+            ok, why = pm.holdModeStep(pm.page(), shownSet(), tc.pos, fightView() and "combat" or "normal", PT_SHEET[row], dir)
             report(ok and "holdmode" or ("holdmode-" .. tostring(why)))
         elseif type(pm.alertStep) == "function" then
-            ok, why = pm.alertStep(pm.page(), shownSet(), tc.pos, tc.sheet, row, key == "PADDLEFT" and -1 or 1)
+            ok, why = pm.alertStep(pm.page(), shownSet(), tc.pos, tc.sheet, row, dir or 1, dir == nil)
             report(ok and "alert" or ("alert-" .. tostring(why)))
         end
     end

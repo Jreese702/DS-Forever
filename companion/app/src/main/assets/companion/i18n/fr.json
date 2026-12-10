@@ -1,5 +1,18 @@
 {
 "plain": {
+"Second spell": "Second sort",
+"Taps within": "Appuis en",
+"Hold for": "Maintenir",
+"Strength": "Force",
+"When": "Quand",
+"Casts as soon as you press the button.": "Lance dès que vous appuyez sur le bouton.",
+"Casts when you let go of the button.": "Lance quand vous relâchez le bouton.",
+"Double-tap to cast %s.": "Appuyez deux fois pour lancer %s.",
+"Hold the button to cast %s.": "Maintenez le bouton pour lancer %s.",
+"The most time between your two taps.": "Le temps maximal entre vos deux appuis.",
+"How long to hold before it casts.": "Durée de maintien avant le lancement.",
+"Lights up while the buff is missing.": "S'allume tant que l'amélioration est absente.",
+"Lights up when the spell is ready to cast.": "S'allume quand le sort est prêt.",
 "Hold B Back": "Maintenir B : Retour",
 "B's hold is always Back": "Maintenir B est toujours Retour",
 "Choose B's spell with the controller: hold B is Back": "Choisissez le sort de B à la manette : maintenir B est Retour",

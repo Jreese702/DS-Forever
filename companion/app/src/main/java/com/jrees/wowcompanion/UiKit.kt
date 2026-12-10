@@ -297,6 +297,13 @@ object UiKit {
         }
         if (waiting) waitOnButton(c, r)
     }
+    /** feat/ctl-sheet-choices: [button] for a narrow choice (a skill page's lit choice): its word kept at [textSize], 6 px in */
+    fun choiceButton(c: Canvas, r: RectF, label: String, state: Button, textSize: Float) {
+        pressed(c, r, state == Button.DOWN) {
+            buttonPlate(c, r, state)
+            buttonLabel(c, r, label, state, textSize, r.left + 6f, r.right - 6f)
+        }
+    }
 
     /**
      * THE PRESS, ONE LOOK FOR EVERY PRESSABLE PIECE (the user, 2026-10-07, after Interact's pop-ups: "Popups working, all other
