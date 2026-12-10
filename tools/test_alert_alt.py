@@ -48,7 +48,7 @@ def lit(t):
 
 def main():
     ab = open(tnb.AB, encoding="utf-8").read()
-    chk("0. ActionBar nbar51 and its note", 'local NB = { V = "nbar52"' in ab and "nbar52 THE ALTERNATE'S ALERT ON ITS SMALL CIRCLE" in ab)
+    chk("0. ActionBar nbar51 and its note", 'local NB = { V = "nbar53"' in ab and "nbar52 THE ALTERNATE'S ALERT ON ITS SMALL CIRCLE" in ab)
     L, G = thw.boot(PRE)
     L.execute(POST)
     L.execute("TICK(0.3)")

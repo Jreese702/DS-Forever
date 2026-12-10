@@ -138,8 +138,10 @@ class SkillGearShotsTest {
     private val gearX = 1155f
     private val pressGearY = 335f
     private val holdGearY = 451f
-    private val chipX = 1089f
-    private fun rowY(i: Int, alertFrom: Int = Int.MAX_VALUE) = 364f + 23f + 46f * i + (if (i >= alertFrom) 40f else 0f)
+    private val chipX = 597f                                     // feat/ctl-sheet-front: the 206-wide chips, on the LEFT page (494 .. 700)
+    private fun rowY(i: Int, alertFrom: Int = Int.MAX_VALUE) = 250f + 27f + 54f * i + (if (i >= alertFrom) 50f else 0f)
+    /** the fourth colour swatch's middle (the chip 494 .. 700) */
+    private val blueX = 494f + 3 * (181f / 6f + 5f) + 15f
     private val backX = 982f
     private val backY = 875f
 
@@ -194,6 +196,24 @@ class SkillGearShotsTest {
         assertTrue("Back: the pane again", differ(pane, back, 780, 260, 1184, 400) < 2000)
     }
 
+    /** feat/ctl-sheet-front (the user on test 1637, 2026-12-10: "The button settings menu stays open when returning to the controller
+     *  menu on that button. It should close thay menu when you leave it" / "let's have it sit in front of the main controller buttons
+     *  area"): the page covers the controller's picture, a tap there does nothing, and leaving the button closes it */
+    @Test fun thePageCoversTheControllerAndClosesWhenLeft() {
+        val v = room(); v.onPadTabCtl(ctl("normal", 2, 8))
+        val pane = shot(v, "sg24_pane_before")
+        touch(v, gearX, pressGearY)
+        val page = shot(v, "sg25_page_over_the_controller")
+        assertTrue("the controller's picture is covered (the left page changed)", differ(pane, page, 60, 300, 700, 700) > 2000)
+        touch(v, 200f, 520f)                                                     // the left page under the rows, where the D-pad was
+        assertTrue("a tap on the covered controller (between the rows) sends nothing", cells.isEmpty())
+        assertTrue("and the page stays", differ(page, shot(v, "sg_tmp"), 60, 260, 1184, 800) < 200)
+        v.onPadTabCtl(ctl("normal", 2, 5))                                       // the cursor leaves for LT + X ...
+        v.onPadTabCtl(ctl("normal", 2, 8))                                       // ... and comes back to LT + A
+        val again = shot(v, "sg26_back_on_the_button_page_closed")
+        assertTrue("the page closed when its button was left", differ(pane, again, 60, 260, 1184, 800) < 2000)
+    }
+
     @Test fun theAlertByTouch() {
         val v = room(); v.onPadTabCtl(ctl("combat", 2, 8))
         touch(v, gearX, pressGearY)
@@ -202,10 +222,10 @@ class SkillGearShotsTest {
         assertEquals("On: 20 then 1", listOf(PadMapModel.alertCells(false, 1)), cells)
         val on = shot(v, "sg14_alert_on_glow_gold")
         assertTrue("shown at once", differ(off, on, 780, 260, 1184, 800) > 300)
-        touch(v, chipX, rowY(2, 1))                                     // the style: glow -> pulse
-        assertEquals(PadMapModel.alertCells(false, 3), cells.last())
+        touch(v, chipX, rowY(2, 1))                                     // the style: pulse (m235's default) -> flash
+        assertEquals(PadMapModel.alertCells(false, 4), cells.last())
         val swY = rowY(3, 1)
-        touch(v, 994f + 3 * 32.5f + 13f, swY)                           // the fourth swatch: blue
+        touch(v, blueX, swY)                           // the fourth swatch: blue
         assertEquals(PadMapModel.alertCells(false, 9), cells.last())
         touch(v, chipX, rowY(4, 1))                                     // intensity medium -> high
         assertEquals(PadMapModel.alertCells(false, 14), cells.last())
@@ -235,10 +255,10 @@ class SkillGearShotsTest {
         v.onPadTabCtl(ctl("combat", 2, 8, "sheet", sheet = 2, srow = 1)); val s1 = shot(v, "sg19_cursor_hold_page_row1")
         v.onPadTabCtl(ctl("combat", 2, 8, "sheet", sheet = 2, srow = 5)); val s5 = shot(v, "sg20_cursor_hold_page_row5_colour")
         assertTrue("the controller's page is shown", differ(none, s1, 780, 260, 1184, 800) > 2000)
-        assertTrue("srow 5: the box moves", differ(s1, s5, 780, 364, 1184, 800) > 300)
+        assertTrue("srow 5: the box moves (the rows on the left page)", differ(s1, s5, 60, 250, 700, 800) > 300)
         // B (the add-on's) closes it: the controller's focus back on the gear = the pane
         v.onPadTabCtl(ctl("combat", 2, 8, "modes", 2)); val back = shot(v, "sg21_b_back_to_the_gear")
-        assertTrue(differ(g2, back, 780, 260, 1184, 800) == 0)
+        assertTrue(differ(g2, back, 60, 260, 1184, 800) == 0)
     }
 
     @Test fun inAFightNothingIsSent() {
@@ -261,8 +281,8 @@ class SkillGearShotsTest {
     @Test fun theAlertPreview() {
         val dir = System.getenv("SKILL_GEAR_SHOTS")?.let { File(it, "alerts2").also { d -> d.mkdirs() } }
         fun keep(b: Bitmap, n: String) { dir?.let { File(it, "$n.png").outputStream().use { o -> b.compress(Bitmap.CompressFormat.PNG, 100, o) } } }
-        // the preview's box: the skill row's right end (x 1080 .. 1184, y 272 .. 364 at 1240 wide)
-        val bx0 = 1080; val by0 = 272; val bx1 = 1184; val by1 = 364
+        // the preview's box (feat/ctl-sheet-front): big, under the skill on the RIGHT page (x 832 .. 1132, y 380 .. 680 at 1240 wide)
+        val bx0 = 832; val by0 = 380; val bx1 = 1132; val by1 = 680
         fun count(b: Bitmap, x0: Int, y0: Int, x1: Int, y1: Int, f: (Int, Int, Int) -> Boolean): Int {
             var n = 0
             for (y in y0 until y1) for (x in x0 until x1) { val p = b.getPixel(x, y); if (f((p shr 16) and 255, (p shr 8) and 255, p and 255)) n++ }
@@ -277,7 +297,7 @@ class SkillGearShotsTest {
         touch(v, gearX, pressGearY)
         val p1 = shot(v, "sg_ap_tmp"); keep(p1, "ap1_press_page_preview_main_glow_red")
         assertTrue("the Press page's preview: the big face in red", count(p1, bx0, by0, bx1, by1, red) > 40)
-        touch(v, 994f + 3 * 32.5f + 13f, rowY(3, 1))                           // the fourth swatch: blue
+        touch(v, blueX, rowY(3, 1))                           // the fourth swatch: blue
         assertEquals(PadMapModel.alertCells(false, 9), cells.last())
         val p2 = shot(v, "sg_ap_tmp"); keep(p2, "ap2_press_page_preview_after_blue_tap")
         assertTrue("a tap changes the preview at once (blue, no red)", count(p2, bx0, by0, bx1, by1, blue) > 40 && count(p2, bx0, by0, bx1, by1, red) == 0)
@@ -287,7 +307,7 @@ class SkillGearShotsTest {
         touch(v, gearX, holdGearY)
         val h1 = shot(v, "sg_ap_tmp"); keep(h1, "ap4_hold_page_preview_small_circle_glow_green")
         // A (position 8) is the diamond's bottom: its small circle on the lower left (HoldArt.outer(7))
-        val mx = (bx0 + bx1) / 2; val my = by0 + 12 + 26 + 6
+        val mx = (bx0 + bx1) / 2; val my = by0 + (300 - 24) / 2 + 4
         assertTrue("the Hold page's preview: green round the small circle (lower left)", count(h1, bx0, my, mx, by1, green) > 25)
         assertEquals("and not round the big face's far side (upper right)", 0, count(h1, mx + 10, by0, bx1, my - 10, green))
         // its own alert off: the preview plain
@@ -341,7 +361,8 @@ class SkillGearShotsTest {
         assertNull("the big face never wears the hold's look", SkillAlert.forPlace(2, 8, false, 403, usable = false, cooling = true))
         assertNull("not on the other place", SkillAlert.forPlace(3, 8, true, 324, usable = false, cooling = true))
         // the ops (PadMap OV.alert.apply's)
-        val lk = SkillAlert.Look()
+        assertEquals("a new alert pulses (m235)", 2, SkillAlert.Look().st)
+        val lk = SkillAlert.Look(st = 1)
         assertEquals(3, lk.opFor(SkillAlert.ROW_STYLE)); assertEquals(2, lk.copy(st = 4).opFor(SkillAlert.ROW_STYLE)); assertEquals(4, lk.copy(st = 4).opFor(SkillAlert.ROW_STYLE, -1))
         assertEquals(7, lk.opFor(SkillAlert.ROW_COLOUR)); assertEquals(6, lk.copy(c = 6).opFor(SkillAlert.ROW_COLOUR))
         assertEquals(19, lk.opFor(SkillAlert.ROW_TRIGGER)); assertEquals(18, lk.copy(buff = true).opFor(SkillAlert.ROW_TRIGGER))

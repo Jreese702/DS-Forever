@@ -3024,7 +3024,7 @@ end
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar52", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar53", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -3296,7 +3296,7 @@ function NB.alertTick(fight)
         if onA then
             local hb = b.hb
             NB.alertHoldArt(b)
-            NB.alertPaint(hb.alg, hb.alo, va, now)
+            NB.alertPaint(hb.alg, hb.alo, va, now, NB.AL_HOLD_A)
             b.alAOn = true
         elseif b and b.alAOn then
             if b.hb and b.hb.alg then b.hb.alg:Hide() end
@@ -3306,7 +3306,7 @@ function NB.alertTick(fight)
     end
 end
 -- the look [v] at [now] on the glow [g] or the ring [o] (the other hidden): its colour, the intensity's alpha, the style's wave
-function NB.alertPaint(g, o, v, now)
+function NB.alertPaint(g, o, v, now, soft)
     local col = NB.AL_COL[v.c] or NB.AL_COL[1]
     local a = NB.AL_A[v.i] or 0.7
     local per = NB.AL_T[v.sp] or 0.9
@@ -3318,13 +3318,15 @@ function NB.alertPaint(g, o, v, now)
     local tx, other = g, o
     if v.st == 4 then tx, other = o, g end
     pcall(tx.SetVertexColor, tx, col[1], col[2], col[3])
-    pcall(tx.SetAlpha, tx, a * k)
+    pcall(tx.SetAlpha, tx, a * k * (soft or 1))
     if not tx:IsShown() then tx:Show() end
     if other:IsShown() then other:Hide() end
 end
 -- nbar52: the small hold circle's alert textures, made once, ON the badge (so they ride its morph and scale): a round glow (the circle
 -- mask, ADD) well beyond the badge and a round ring just beyond it, both under its disc (the badge's icon stays readable)
-NB.AL_HOLD_GLOW, NB.AL_HOLD_RING = 16, 6
+-- nbar53 TONED DOWN (the user on test 1637, 2026-12-10: "on the small alt pictures it looks like WAAAAY too big and too much"): a thin
+-- glow and ring, at NB.AL_HOLD_A of the look's strength
+NB.AL_HOLD_GLOW, NB.AL_HOLD_RING, NB.AL_HOLD_A = 6, 3, 0.55
 function NB.alertHoldArt(b)
     local hb = b.hb
     if hb.alg then return hb.alg end

@@ -453,6 +453,8 @@ class PadTabPage(
         chooserEcho(c, now)                                                  // cb20: Home's + asked for the chooser on this slot
         // the tab is the addon's (p9); a finger's own pick wins until its echo
         if (now >= viewUntil || c.view == view) { view = c.view; viewUntil = 0L }
+        // feat/ctl-sheet-front: the cursor left a finger's page's place: the page closes (it never comes back with the place)
+        if (touchSheet != 0 && touchSheetKey != sheetKey()) { touchSheet = 0; touchSheetKey = "" }
         if (c.note == "combat") say(COMBAT)
         if (c.note == "spell-not-in-book") say("That spell is not in the book now")
         if (c.note == "stays-back") say("${buttonWord(7)} stays the game's Back")
@@ -534,6 +536,7 @@ class PadTabPage(
 
     /** the tab is shown (true) or not: the triggers are read only while it is, and nothing of the app's own stays open after it */
     fun setActive(on: Boolean) {
+        touchSheet = 0; touchSheetKey = ""                                  // feat/ctl-sheet-front: the room opened / left closes a page
         if (on && reader == null && !otherReader()) {
             reader = PadInput(onPad = { l, r, lb, _ ->
                 // p40: ZL / ZR are the game's Shift / Ctrl (never the add-on's presses): the keyboard's Backspace / Shift, the grid's page
@@ -1069,15 +1072,19 @@ class PadTabPage(
         lastBook = book ?: lastBook
         if (top() == "party") { drawBar(c); if (castBar()) drawBarRight(c, w, h, book); return }   // p56: the host draws Party mode's controller
         // p56: BOTH devices on the page - the controller (its section, then its picture at 0.8), then the situation's bar
-        SituationPage.section(c, "Controller", SituationPage.Icon.PAD, SituationPage.CTL_HEAD_Y, x1 = if (m.pages > 1) PAGE_CX - PAGE_DX - 34f else SituationPage.RULE_X1,
-            lit = !castBar())
-        drawPaging(c, m.pages.coerceIn(1, 3))
-        drawController(c, m, book)
-        formNote?.let {
-            val p = UiKit.inkPaint(20f).apply { color = Theme.parchmentInkDim; textAlign = Paint.Align.CENTER }
-            c.drawText(it, SPLIT / 2f, FORM_NOTE_Y, p)
+        // feat/ctl-sheet-front (the user on test 1637, 2026-12-10: "the button settings menu is too cramped, let's have it sit in front of
+        // the main controller buttons area since. Thats dead while in this menu anyways"): a skill's page open takes the left page too
+        if (!sheetOpenHere(m)) {
+            SituationPage.section(c, "Controller", SituationPage.Icon.PAD, SituationPage.CTL_HEAD_Y, x1 = if (m.pages > 1) PAGE_CX - PAGE_DX - 34f else SituationPage.RULE_X1,
+                lit = !castBar())
+            drawPaging(c, m.pages.coerceIn(1, 3))
+            drawController(c, m, book)
+            formNote?.let {
+                val p = UiKit.inkPaint(20f).apply { color = Theme.parchmentInkDim; textAlign = Paint.Align.CENTER }
+                c.drawText(it, SPLIT / 2f, FORM_NOTE_Y, p)
+            }
+            drawBar(c)
         }
-        drawBar(c)
         if (castBar()) { drawBarRight(c, w, h, book); return }
         val s = shown()
         drawRight(c, m, s, w, h)
@@ -1971,17 +1978,24 @@ class PadTabPage(
     private fun sheetKey() = "${shown()}:$pos:$view"
     /** the page on show: the controller's (focus "sheet"), else a finger's on this place; 0 none (or no such gear here) */
     private fun sheetNow(m: PadMapModel.Map, sl: PadMapModel.Slot?): Int {
+        // feat/ctl-sheet-front (the user on test 1637: "The button settings menu stays open when returning to the controller menu on
+        // that button. It should close thay menu when you leave it"): a finger's page is forgotten once its place is left (first: a
+        // place with no gear is a place left too)
+        if (touchSheet != 0 && touchSheetKey != sheetKey()) { touchSheet = 0; touchSheetKey = "" }
         val g = gearsOf(m, sl)
         if (g.isEmpty()) return 0
         val k = ctl
         val want = if (k != null && k.on && k.focus == "sheet") k.sheet else if (touchSheetKey == sheetKey()) touchSheet else 0
         return if (want in g) want else 0
     }
+    /** feat/ctl-sheet-front: a skill's page is open on the controller's normal pages (it takes both pages) */
+    private fun sheetOpenHere(m: PadMapModel.Map): Boolean =
+        view != "radial" && !castBar() && chooserList() == null && sheetNow(m, slotOf(m, shown(), pos)) != 0
     private fun sheetRowsOf(m: PadMapModel.Map, sl: PadMapModel.Slot?, sheet: Int): List<String> =
         sheetRows(sheet, gearsOf(m, sl).size > 1, view == "combat", b = sl?.pos == 7)
     /** the page's rows' rects (a header's room above the alert's first row) */
     private fun sheetRowRects(rows: List<String>, w: Float): List<RectF> {
-        val x0 = SPLIT + 40f; val x1 = w - 56f
+        val x0 = SHEET_L0; val x1 = SPLIT - 40f                          // the user's pick 2026-12-10: the settings on the LEFT page
         var y = SHEET_TOP
         return rows.map { r ->
             if (r == SkillAlert.ROW_ON) y += SHEET_HEAD
@@ -2009,18 +2023,21 @@ class PadTabPage(
     /** THE SKILL'S PAGE: the button and the tab, the skill (its picture wearing its alert's look), its rows (a label, the value's chip;
      *  the colour's six swatches), B Back */
     private fun drawSheet(c: Canvas, m: PadMapModel.Map, s: Int, sl: PadMapModel.Slot?, w: Float, h: Float, sheet: Int) {
-        val x0 = SPLIT + 40f; val x1 = w - 56f; val top = 188f
+        // feat/ctl-sheet-front (the user, 2026-12-10: "I want the preview on the right and all of the settings on the left"): the rows on
+        // the LEFT page (over the controller's picture); the title, the skill and the alert's big preview on the right, over Back
+        val x0 = SHEET_L0; val x1 = SPLIT - 40f
+        val lx0 = SPLIT + 40f; val lx1 = w - 56f; val top = SHEET_R_TOP
         val fightTab = view == "combat"
         val alt = sheet == 2
         val shortButton = if (pos <= 4) arrayOf("Left", "Up", "Right", "Down")[pos - 1] else buttonWord(pos)
         val title = Tr.t((if (s == 1) "" else setWord(s) + " + ") + shortButton)
         val pt = UiKit.inkPaint(36f)
-        c.drawText(title, x0 + 8f, top + 46f, pt)
+        c.drawText(title, lx0 + 8f, top + 46f, pt)
         val pd = UiKit.inkPaint(24f).apply { color = Theme.parchmentInkDim }
         val tabWord = Tr.t(if (fightTab) "In combat" else "Out of combat")
-        c.drawText(tabWord, x0 + 8f + pt.measureText(title) + 22f, top + 46f, pd)
-        if (fightTab) swords(c, x0 + 8f + pt.measureText(title) + 22f + pd.measureText(tabWord) + 24f, top + 38f, 28f)
-        UiKit.tex("book_divider")?.let { c.drawBitmap(it, null, RectF(x0, top + 70f, x1, top + 81f), PBMP) }
+        c.drawText(tabWord, lx0 + 8f + pt.measureText(title) + 22f, top + 46f, pd)
+        if (fightTab) swords(c, lx0 + 8f + pt.measureText(title) + 22f + pd.measureText(tabWord) + 24f, top + 38f, 28f)
+        UiKit.tex("book_divider")?.let { c.drawBitmap(it, null, RectF(lx0, top + 70f, lx1, top + 81f), PBMP) }
         // the skill: its picture (its alert's look round it, animated), what it is (Press / Hold / Double tap) and its name
         val md = modeNow(sl, fightTab)
         val ref = if (alt) sl?.holdOf(fightTab) else (if (fightTab) PadMapModel.fightRef(sl) else if (sl?.kind == PadMapModel.Kind.COMBAT) sl.otherwise else null)
@@ -2030,13 +2047,17 @@ class PadTabPage(
         // the rows (asked here: the alert's PREVIEW takes the skill row's right end when the page has the alert)
         val rows = sheetRowsOf(m, sl, sheet)
         val preview = fightTab && SkillAlert.ROW_ON in rows
-        UiKit.spell(c, icon, x0 + 8f, iy, 64f, UiKit.Spell.KNOWN, rank = SpellRanks.of(ref?.spellId))
+        UiKit.spell(c, icon, lx0 + 8f, iy, 64f, UiKit.Spell.KNOWN, rank = SpellRanks.of(ref?.spellId))
         val kindWord = Tr.t(if (sl?.pos == 7) "Tap" else if (!alt) "Press" else if (md?.dt == true) "Double tap" else "Hold")
-        c.drawText(kindWord, x0 + 90f, iy + 24f, pd)
-        gear(c, RectF(x0 + 90f + pd.measureText(kindWord) + 12f, iy + 2f, x0 + 90f + pd.measureText(kindWord) + 40f, iy + 30f), false)
+        c.drawText(kindWord, lx0 + 90f, iy + 24f, pd)
+        gear(c, RectF(lx0 + 90f + pd.measureText(kindWord) + 12f, iy + 2f, lx0 + 90f + pd.measureText(kindWord) + 40f, iy + 30f), false)
         val ps = UiKit.inkPaint(30f)
-        c.drawText(TextUtils.ellipsize(Tr.t(name), TextPaint(ps), x1 - x0 - 98f - (if (preview) PREVIEW_W + 10f else 0f), TextUtils.TruncateAt.END).toString(), x0 + 90f, iy + 60f, ps)
-        if (preview) drawAlertPreview(c, m, sl, alt, RectF(x1 - PREVIEW_W, iy - 8f, x1, iy + PREVIEW_H - 8f))
+        c.drawText(TextUtils.ellipsize(Tr.t(name), TextPaint(ps), lx1 - lx0 - 98f, TextUtils.TruncateAt.END).toString(), lx0 + 90f, iy + 60f, ps)
+        // the alert's preview: a big box under the skill, centred on the right page
+        if (preview) {
+            val pcx = (lx0 + lx1) / 2f; val pTop = iy + 100f
+            drawAlertPreview(c, m, sl, alt, RectF(pcx - PREVIEW_BIG_W / 2f, pTop, pcx + PREVIEW_BIG_W / 2f, pTop + PREVIEW_BIG_H), PREVIEW_BIG_HALF)
+        }
         // the rows
         val rects = sheetRowRects(rows, w)
         val pl = UiKit.inkPaint(SHEET_TEXT + 2f)
@@ -2104,7 +2125,7 @@ class PadTabPage(
      * at the band's proportions, animated by the same painter (SkillAlert.draw). Drawn here only: nothing is sent, the real band and the
      * top screen are not lit (they light in a fight alone). Off: the button plain
      */
-    private fun drawAlertPreview(c: Canvas, m: PadMapModel.Map, sl: PadMapModel.Slot?, alt: Boolean, box: RectF) {
+    private fun drawAlertPreview(c: Canvas, m: PadMapModel.Map, sl: PadMapModel.Slot?, alt: Boolean, box: RectF, half: Float = PREVIEW_HALF) {
         val now = SystemClock.uptimeMillis()
         val look = alertNow(sl, alt)
         pGear.style = Paint.Style.FILL; pGear.color = Theme.ink
@@ -2113,9 +2134,8 @@ class PadTabPage(
         c.drawRoundRect(box, 10f, 10f, pGear)
         pGear.style = Paint.Style.FILL
         val circle = pos >= 5
-        val half = PREVIEW_HALF
         val iconHalf = half - 3f * (half / 19f)                     // the band's 38-unit button, its icon 3 units in
-        val cx = box.centerX(); val cy = box.top + 12f + half + 6f
+        val cx = box.centerX(); val cy = box.top + (box.height() - 24f) / 2f + 4f
         val faceRef = PadMapModel.fightRef(sl)
         val faceIcon = faceRef?.let { Icons.get(it.icon) } ?: iconOf(m, sl, pos)
         // the press's look: round the big face (a halo under it, an outline over it, as the band draws it)
@@ -2137,7 +2157,7 @@ class PadTabPage(
             if (look != null && alt) SkillAlert.draw(c, bx, by, r, true, look, now, small = true)
             HoldArt.badge(c, bx, by, r, hold?.let { Icons.get(it.icon) }, -1f, lit = false)
         }
-        val pc = UiKit.bodyPaint(15f, if (look != null) Theme.parchment else Theme.dim).apply { textAlign = Paint.Align.CENTER }
+        val pc = UiKit.bodyPaint(if (half > 40f) 20f else 15f, if (look != null) Theme.parchment else Theme.dim).apply { textAlign = Paint.Align.CENTER }
         c.drawText(UiKit.fitEnd(Tr.t(if (look != null) "Preview" else "Off"), pc, box.width() - 8f), box.centerX(), box.bottom - 8f, pc)
         if (look != null) host.postInvalidateDelayed(33L)
     }
@@ -2972,7 +2992,7 @@ class PadTabPage(
             }
             return
         }
-        if (x < SPLIT) { tapLeft(x, y, h, m); return }
+        if (x < SPLIT && !sheetOpenHere(m)) { tapLeft(x, y, h, m); return }      // feat/ctl-sheet-front: an open page's rows are on the left
         if (castBar() && cbLocked()) {                                      // p55: Turn on (D2: the host sets the bar on), else said
             if (was == DOWN_TURNON && cbOff() && actRect(w, h).contains(x, y)) onTurnOn() else if (cbHidden()) say(hiddenWord())
             return
@@ -3366,11 +3386,17 @@ class PadTabPage(
         private const val DOWN_SHEET_ROW = 980
         private const val DOWN_SWATCH = 1000
         const val GEAR_W = 64f
-        const val SHEET_ROW_H = 46f
-        private const val SHEET_CHIP_W = 190f
-        private const val SHEET_TEXT = 22f
-        private const val SHEET_TOP = 364f
-        private const val SHEET_HEAD = 40f
+        const val SHEET_ROW_H = 54f
+        private const val SHEET_CHIP_W = 206f
+        private const val SHEET_TEXT = 24f
+        private const val SHEET_TOP = 250f
+        private const val SHEET_HEAD = 50f
+        /** feat/ctl-sheet-front: the rows' left page (over the controller's picture) and the right page's header (title, skill, preview) */
+        private const val SHEET_L0 = 60f
+        private const val SHEET_R_TOP = 188f
+        const val PREVIEW_BIG_W = 300f
+        const val PREVIEW_BIG_H = 300f
+        const val PREVIEW_BIG_HALF = 80f
         /** the alert's preview box (the skill row's right end) and its button's half size (the band's button at about its size on Home) */
         const val PREVIEW_W = 104f
         const val PREVIEW_H = 92f
