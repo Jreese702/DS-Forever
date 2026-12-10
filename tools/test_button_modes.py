@@ -15,10 +15,12 @@ one; Book's fourth-page code 37 + the value reaches the room's chosen button; (2
 button goes down on the key-down, still kept; a tap's release only lets it go; a hold's release lets it go and casts the hold; (3) MAIN
 ON THE RELEASE for the bare A (explicit): kept whole, the jump at the release (m194 as before m225); (4) ITS OWN HOLD TIME: 5 looks on LT
 + A (3 looks = the tap, 5 = the hold; the clock keeps going to 5; the keep word's need 5); (5) DOUBLE TAP, MAIN ON THE RELEASE (LT +
-A): kept, no clock, the keep word says dt and dw; any number of looks then a release without the launcher's code = the tap (never the
-hold); the launcher's code on the release = the hold text; (6) DOUBLE TAP, MAIN ON THE PRESS (the bare A: the Jump's default): never
-kept, the Jump at once; a key-down with A's code = the hold text alone (no Jump, nothing on its release); the next plain press jumps
-again; (7) the holdmap's md; (8) in a fight: both double taps, nothing blocked; (9) no trace. Needs lupa. Exit code 1 on any failure."""
+A): kept, no clock while held, the keep word says dt and dw; its release = the main (never the hold) and opens the window (PadMap m234:
+the router times it, 300 ms = 2 of the clock's looks); a key-down inside it = the second action on that key-down, its release nothing;
+the press after a double, or after the window shut, is a first press again; (6) DOUBLE TAP, MAIN ON THE PRESS (the bare A: the Jump's
+default): never kept, the Jump at once; a key-down inside the window = the hold text alone (no Jump, nothing on its release); the next
+plain press jumps again; a code on a trigger's axis means nothing now; (7) the holdmap's md; (8) in a fight: both double taps, nothing
+blocked; (9) no trace. Needs lupa. Exit code 1 on any failure."""
 import os
 import re
 import sys
@@ -112,7 +114,7 @@ LTA = 20                                    # LT + A's slot on page 1 (set 2, po
 
 # ---------------------------------------------------------------- (0) the tags
 pm, bk, ptc = SRC['padmap'], SRC['book'], SRC['padtabctl']
-check('local PV = "m233"' in pm and 'm226 BUTTON MODES' in pm and 'm225 JUMP ON THE PRESS' in pm, '0. PadMap m226 (m225 kept)')
+check('local PV = "m234"' in pm and 'm226 BUTTON MODES' in pm and 'm225 JUMP ON THE PRESS' in pm, '0. PadMap m226 (m225 kept)')
 check('local BV = "b108"' in bk and 'b101 BUTTON MODES' in bk and 'P2.P4[37] = function() P2.p4m = GetTime() end' in bk, '0. Book b101: code 37')
 check('local CV = "p72"' in ptc and 'holdMode = function(col)' in ptc and 'local function pressModes(key)' in ptc, '0. PadTabCtl p68: holdMode, the chips by the D-pad')
 
@@ -134,7 +136,8 @@ for bad in (0, 20, 39, -1):
     check(a(L, '(' + PM + '.holdMode(1, 2, 8, "normal", %d))' % bad) is False, '1. value %d refused' % bad)
 check(a(L, 'HDBC() == nil or HDBC()[%d] == nil' % LTA) is True, '1. per tab: In combat\'s LT + A untouched (no hold there)')
 L.execute(PM + '.holdMode(1, 2, 8, "normal", 2); ' + PM + '.holdMode(1, 2, 8, "normal", 4); ' + PM + '.holdMode(1, 2, 8, "normal", 8); advance(1)')
-check(a(L, 'HDR("wc-htx-%d")' % LTA) == 2 + 4 + 8 * 5, '1. the router\'s number: on the press 2 + double tap 4 + 5 looks x 8 = 46',
+check(a(L, 'HDR("wc-htx-%d")' % LTA) == 2 + 4 + 8 * 5 + 64 * 5,
+      '1. the router\'s number: on the press 2 + double tap 4 + 5 looks x 8 + the 1000 ms window\'s 5 looks x 64 = 366',
       a(L, 'HDR("wc-htx-%d")' % LTA))
 check(a(L, PM + '.putHold(1, 2, 8, "spell", 1)') is True and a(L, 'HDB()[%d].n' % LTA) == 'Lightning Bolt'
       and a(L, 'HDB()[%d].fm' % LTA) == 'p' and a(L, 'HDB()[%d].dt' % LTA) is True and a(L, 'HDB()[%d].hn' % LTA) == 5
@@ -225,46 +228,65 @@ check(a(M, 'HB("WowCompanionCombatFace8").a["wc-hk-t"]') == 0, '5. no clock for 
       a(M, 'HB("WowCompanionCombatFace8").a["wc-hk-t"]'))
 u = edge(M, 'PAD1', False, lt=True)
 check(u['kind'] != 'slothold' and bars(u) == [('GPLeft8', True), ('GPLeft8', False)] and not casts(u),
-      '5. let go with no code (the window passed, however long it was held): the main, never the hold', u)
+      '5. its release (however long it was held): the main, never the hold', u)
+check(a(M, 'HB("WowCompanionCombatFace8").a["wc-dt-o"]') == '/cast Healing Wave' and a(M, 'HB("WowCompanionCombatFace8").a["wc-dt-w"]') == 2,
+      '5. ... and it opens the window (300 ms = 2 looks)', (a(M, 'HB("WowCompanionCombatFace8").a["wc-dt-o"]'),
+                                                            a(M, 'HB("WowCompanionCombatFace8").a["wc-dt-w"]')))
+d = edge(M, 'PAD1', True, lt=True)
+check(d['kind'] == 'slothold' and not bars(d) and casts(d) == ['/cast Healing Wave'],
+      '5. a key-down inside the window: the second action alone, on that key-down', d)
+u = edge(M, 'PAD1', False, lt=True)
+check(not bars(u) and not casts(u), '5. ... its release: nothing', u)
+d = edge(M, 'PAD1', True, lt=True)
+u = edge(M, 'PAD1', False, lt=True)
+check(d['kind'] == 'holdkeep' and bars(u) == [('GPLeft8', True), ('GPLeft8', False)] and not casts(u),
+      '5. the press after a double: a first press again (kept, the main at its release)', (d, u))
+M.execute('LOOK(1)')
+d = edge(M, 'PAD1', True, lt=True)
+edge(M, 'PAD1', False, lt=True)
+check(d['kind'] == 'slothold' and casts(d) == ['/cast Healing Wave'],
+      '5. one look after the release: still inside the 2 looks - the second action', d)
+d = edge(M, 'PAD1', True, lt=True)
+edge(M, 'PAD1', False, lt=True)
+M.execute('LOOK(2)')
+check(a(M, 'HB("WowCompanionCombatFace8").a["wc-dt-o"]') is None, '5. two looks: the clock shut the window',
+      a(M, 'HB("WowCompanionCombatFace8").a["wc-dt-o"]'))
 d = edge(M, 'PAD1', True, lt=True)
 mark(M, l=6)
 u = edge(M, 'PAD1', False, lt=True)
 mark(M)
-check(u['kind'] == 'slothold' and not bars(u) and casts(u) == ['/cast Healing Wave'],
-      '5. let go with A\'s code (the launcher: a second press inside the window): the second action alone', u)
-d = edge(M, 'PAD1', True, lt=True)
-mark(M, r=7)
-u = edge(M, 'PAD1', False, lt=True)
-mark(M)
-check(u['kind'] != 'slothold' and not casts(u), '5. another control\'s code (X\'s 7): not this press\'s - the main', u)
+check(d['kind'] == 'holdkeep' and not casts(d) and bars(u) == [('GPLeft8', True), ('GPLeft8', False)],
+      '5. after the window: a first press (kept, the main)', (d, u))
+M.execute('LOOK(2)')
 
 # ---------------------------------------------------------------- (6) double tap, main on the press (the bare A: the Jump's default)
 M.execute(PM + '.holdMode(1, 1, 8, "normal", 4); advance(1)')
 M.execute('HDB()["f8"].fm = nil; WowCompanion.padMap.emit(true)')
 M.execute(PM + '.holdMode(1, 1, 8, "normal", 13); advance(1)')        # (re-arms the router)
-check(a(M, 'HDR("wc-hfx-8")') == 4, '6. the bare A: double tap, main as before (the Jump: the press): number 4', a(M, 'HDR("wc-hfx-8")'))
+check(a(M, 'HDR("wc-hfx-8")') == 4 + 64 * 2, '6. the bare A: double tap, main as before (the Jump: the press), 300 ms: number 4 + 2 x 64',
+      a(M, 'HDR("wc-hfx-8")'))
 n0 = nsent(M)
 d = edge(M, 'PAD1', True)
 check(bars(d) == [('GPTop8', True)] and d['kind'] == 'native' and not keeps(M, n0),
       '6. the first press: the Jump at once, never kept (no keep word)', d)
 u = edge(M, 'PAD1', False)
 check(bars(u) == [('GPTop8', False)] and not casts(u), '6. ... its release lets it go', u)
-mark(M, l=6)
 d = edge(M, 'PAD1', True)
 check(d['kind'] == 'slothold' and not bars(d) and casts(d) == ['/cast Lightning Bolt'],
-      '6. the second press with A\'s code: the second action alone, on its key-down (no Jump)', d)
-mark(M)
+      '6. the second press inside the window (no trigger code): the second action alone, on its key-down (no Jump)', d)
 u = edge(M, 'PAD1', False)
 check(not bars(u) and not casts(u), '6. ... its release: nothing', u)
 d = edge(M, 'PAD1', True)
 u = edge(M, 'PAD1', False)
 check(bars(d) == [('GPTop8', True)] and bars(u) == [('GPTop8', False)] and not casts(d) and not casts(u),
       '6. the next plain press: the Jump again (one press, one action)', (d, u))
-mark(M, l=3)
+M.execute('LOOK(2)')
+mark(M, l=6)
 d = edge(M, 'PAD1', True)
 mark(M)
 edge(M, 'PAD1', False)
-check(bars(d) == [('GPTop8', True)] and not casts(d), '6. the armed code (3) is not a double tap', d)
+check(bars(d) == [('GPTop8', True)] and not casts(d), '6. two looks after the release: the window shut - the Jump (A\'s old code on an axis means nothing now)', d)
+M.execute('LOOK(2)')
 
 # ---------------------------------------------------------------- (7) the holdmap's md
 n0 = nsent(M)
@@ -289,20 +311,16 @@ F.execute('for _, n in ipairs({ "WowCompanionCombatFace5", "WowCompanionCombatFa
 v0 = len(lst(F, 'VIOL'))
 d = edge(F, 'PAD1', True)
 u = edge(F, 'PAD1', False)
-mark(F, l=6)
 d2 = edge(F, 'PAD1', True)
-mark(F)
 u2 = edge(F, 'PAD1', False)
 check(bars(d) == [('GPTop8', True)] and bars(u) == [('GPTop8', False)] and casts(d2) == ['/cast Lightning Bolt'] and not bars(d2)
-      and not casts(u2), '8. in a fight, the bare A (On press, double tap): Jump, then the second action on the coded press', (d, u, d2, u2))
+      and not casts(u2), '8. in a fight, the bare A (On press, double tap): Jump, then the second action on the second press', (d, u, d2, u2))
 d = edge(F, 'PAD1', True, lt=True)
-mark(F, l=6)
 u = edge(F, 'PAD1', False, lt=True)
-mark(F)
 d3 = edge(F, 'PAD1', True, lt=True)
 u3 = edge(F, 'PAD1', False, lt=True)
-check(casts(u) == ['/cast Healing Wave'] and bars(u3) == [('GPLeft8', True), ('GPLeft8', False)] and not casts(u3),
-      '8. in a fight, LT + A (On release, double tap): the coded release = the second action; a plain one = the main', (u, u3))
+check(bars(u) == [('GPLeft8', True), ('GPLeft8', False)] and not casts(u) and casts(d3) == ['/cast Healing Wave'] and not casts(u3),
+      '8. in a fight, LT + A (On release, double tap): the main at the first release, the second action on the second press', (u, d3, u3))
 check(len(lst(F, 'VIOL')) == v0, '8. nothing blocked in the fight', lst(F, 'VIOL'))
 
 # ---------------------------------------------------------------- (10) the controller: THE SKILL GEAR (PadTabCtl p71; the user,
@@ -522,7 +540,7 @@ check(p28 is not None and p38 is not None and p28['id'] == 403 and p38['id'] == 
 d = docs(AL, n0, 'salert')[-1]
 pl = {(x['s'], x['p']): x for x in d.get('pl', [])}
 check((2, 8) in pl and (3, 8) in pl and pl[(3, 8)]['m']['c'] == 5 and pl[(2, 8)]['ida'] == 324, '13. "salert" pl: the places of the page, each its own', d.get('pl'))
-check('local PV = "m233"' in pm and 'local BV = "b108"' in bk and 'local CV = "p72"' in ptc, '13. the tags m230 / b108 / p71')
+check('local PV = "m234"' in pm and 'local BV = "b108"' in bk and 'local CV = "p72"' in ptc, '13. the tags m230 / b108 / p71')
 
 # ---------------------------------------------------------------- (9) no trace
 for W, nm in ((L, 'the store'), (M, 'out of combat'), (F, 'in a fight'), (C, 'the controller'), (AL, 'the skill alert')):

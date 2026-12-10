@@ -317,12 +317,15 @@ class HoldRelease {
         t0[c] = now; kpos[c] = 0; klay[c] = 0; markOk[c] = false; fillSaid[c] = false; ownNeed[c] = false
         fireAt[c] = NEVER; ringAt[c] = NEVER; fullAt[c] = NEVER
         dtW[c] = m.windowMs
-        if (!m.press) { st[c] = DT_HELD; dpUp[c] = Long.MIN_VALUE; return true }
+        // fix/dt-addon-clock (PadMap m234; 1637 "Double tap still isnt working": the code on a trigger's axis never reached the game,
+        // every read "L9:0/R10:0/c-"): the router times the double tap itself in its hold clock's looks, so BOTH mains (On press and
+        // On release) are passed as they are - nothing held back, nothing forced up, no code. This only draws the double's picture
+        // (the user's pick 2026-12-10 "Both actions": the first press's main, then the second action)
         st[c] = DP_DOWN
         val up = dpUp[c]
         dpUp[c] = Long.MIN_VALUE
-        if (up != Long.MIN_VALUE && now - up in 0..m.windowMs && trigFree()) {
-            dpSec[c] = true; dblCtl = c
+        if (up != Long.MIN_VALUE && now - up in 0..m.windowMs) {
+            dpSec[c] = true
             onDouble?.invoke(posOfCtl(c), layNow().coerceIn(0, 3))
         }
         return true
@@ -352,12 +355,12 @@ class HoldRelease {
                 return false
             }
             HELD, LATE -> if (dt) {
-                // a double tap's keep for a press our map did not know: its release is held back for the window
-                kpos[ctl] = pos; klay[ctl] = lay.coerceIn(0, 3); dtW[ctl] = w ?: DW_DEFAULT; ownNeed[ctl] = false
-                fireAt[ctl] = NEVER; ringAt[ctl] = NEVER; fullAt[ctl] = NEVER; markOk[ctl] = false
-                if (st[ctl] == HELD) { st[ctl] = DT_HELD; return false }
-                st[ctl] = DT_WAIT; dtUntil[ctl] = now + dtW[ctl]
-                return true
+                // a double tap's keep for a press our map did not know: fix/dt-addon-clock - the router times it, so the press goes as
+                // it is (no fire at a fill, nothing held back)
+                ringAt[ctl] = NEVER; fullAt[ctl] = NEVER; markOk[ctl] = false
+                if (st[ctl] == LATE) { letGo(ctl); return true }
+                giveUp(ctl)
+                return false
             }
         }
         if (st[ctl] != HELD && st[ctl] != LATE) return false
