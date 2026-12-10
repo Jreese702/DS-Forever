@@ -1,5 +1,11 @@
 {
 "plain": {
+"Track recipe": "Suivre la recette",
+"Untrack recipe": "Ne plus suivre la recette",
+"In your quest tracker": "Dans votre suivi de quêtes",
+"Open it in the Professions room": "Ouvrez-la dans la salle des Métiers",
+"Back to Home": "Retour à l'accueil",
+"Can't be changed": "Ne peut pas être modifié",
 "Second spell": "Second sort",
 "Taps within": "Appuis en",
 "Hold for": "Maintenir",
@@ -3131,14 +3137,7 @@
 "Not in this list yet: open %s in the game": "Pas encore dans la liste : ouvrez %s dans le jeu",
 "Craft %s more": "Fabriquez-en encore %s",
 "Skill %s to %s": "Compétence %s à %s",
-"Until skill %s": "Jusqu'à la compétence %s",
+"Until skill %s": "Jusqu'à la compétence %s",
 "Craft %s more (to skill %s)": "Fabriquez-en encore %s (jusqu'à la compétence %s)"
-},
-"Track recipe": "Suivre la recette",
-"Untrack recipe": "Ne plus suivre la recette",
-"In your quest tracker": "Dans votre suivi de quêtes",
-"Open it in the Professions room": "Ouvrez-la dans la salle des Métiers",
-  "Back to Home": "Retour à l'accueil",
-  "Can't be changed": "Ne peut pas être modifié",
-  "Select": "Sélectionner"
+}
 }

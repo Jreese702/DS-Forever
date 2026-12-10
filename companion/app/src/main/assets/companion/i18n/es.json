@@ -1,5 +1,11 @@
 {
 "plain": {
+"Track recipe": "Seguir receta",
+"Untrack recipe": "Dejar de seguir receta",
+"In your quest tracker": "En tu seguimiento de misiones",
+"Open it in the Professions room": "Ábrela en la sala de Profesiones",
+"Back to Home": "Volver al inicio",
+"Can't be changed": "No se puede cambiar",
 "Second spell": "Segundo hechizo",
 "Taps within": "Toques en",
 "Hold for": "Mantener",
@@ -3151,14 +3157,7 @@
 "Not in this list yet: open %s in the game": "Aún no está en la lista: abre %s en el juego",
 "Craft %s more": "Fabrica %s más",
 "Skill %s to %s": "Habilidad %s a %s",
-"Until skill %s": "Hasta habilidad %s",
+"Until skill %s": "Hasta habilidad %s",
 "Craft %s more (to skill %s)": "Fabrica %s más (hasta habilidad %s)"
-},
-"Track recipe": "Seguir receta",
-"Untrack recipe": "Dejar de seguir receta",
-"In your quest tracker": "En tu seguimiento de misiones",
-"Open it in the Professions room": "Ábrela en la sala de Profesiones",
-  "Back to Home": "Volver al inicio",
-  "Can't be changed": "No se puede cambiar",
-  "Select": "Seleccionar"
+}
 }
