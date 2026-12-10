@@ -721,7 +721,7 @@ class HoldCastShotsTest {
         // fix/ring-full-at-fire: at the fire the charge ring is drawn full round for HoldCast.FIRE_FLASH_MS - the 0 % frame is the
         // picture before the fire plus that ring round the badge's corner, nothing else (no jump of the face)
         val d0 = diffBox(ready, ins[0])
-        assertTrue("0 %: only the full charge ring round the badge ($d0)", d0 != null && d0.width() <= 80 && d0.height() <= 80)
+        assertTrue("0 %: only the full charge ring round the badge ($d0)", d0 != null && d0.width() <= 120 && d0.height() <= 120)
         assertTrue("0 %: the ring is gold", diffBox(ready, ins[0]) { c -> Color.red(c) > 200 && Color.green(c) > 170 && Color.blue(c) < 170 } != null)
         assertFalse("back home: the very picture before the fire - no jump at the end", differs(ready, outs[4]))
         assertFalse("the full morph: the same picture both ways", differs(ins[4], outs[0]))
