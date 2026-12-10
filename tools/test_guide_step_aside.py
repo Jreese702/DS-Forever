@@ -28,7 +28,7 @@ def main():
     L, G = po.boot()
     gf = lambda: float(L.eval("GF:GetAlpha()"))
     rec = lambda: L.eval("WowCompanionDB and WowCompanionDB.psOwnHide and WowCompanionDB.psOwnHide[KEY]")
-    chk("0. Hub hub97 and the hook", 'local HV = "hub97"' in open(po.HUB, encoding="utf-8").read()
+    chk("0. Hub hub97 and the hook", 'local HV = "hub98"' in open(po.HUB, encoding="utf-8").read()
         and L.eval("type(WowCompanion.guideStepAside)") == "function")
 
     chk("A1. an owner's ask: true", L.eval('WowCompanion.guideStepAside("LevelSmith", true)') is True)
