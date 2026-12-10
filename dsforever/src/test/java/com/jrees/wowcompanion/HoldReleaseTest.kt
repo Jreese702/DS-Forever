@@ -32,6 +32,28 @@ class HoldReleaseTest {
     }
 
     // 1
+    /** fix/hold-safety (test 1640: the bare A dead after its double tap): a kept bit always has a moment to be let go by, its line in
+     *  the log says what held it, and a physical up never leaves a forced bit */
+    @Test fun nothingStaysHeldForTheGame() {
+        val e = engine()
+        val lines = ArrayList<String>()
+        e.trace = { lines += it }
+        e.edge(X, true, 1000)
+        assertTrue(e.keep("PAD3", 5, 0, 3, 1150))
+        e.cancelUp(X, 1100)
+        assertTrue("X kept down for the game", e.keptMask != 0)
+        assertTrue("a moment to let it go by (its fire point or 2.5 s at most)", e.nextAt() <= 1100 + HoldRelease.KEPT_MAX_MS)
+        e.due(1100 + HoldRelease.KEPT_MAX_MS)
+        assertEquals("let go", 0, e.keptMask)
+        assertTrue("the log says it", lines.any { it.startsWith("hr X") })
+        // forced at the fire, then the physical up: no forced bit left
+        val f = engine()
+        f.edge(X, true, 1000); f.keep("PAD3", 5, 0, 3, 1150); f.due(1678)
+        assertTrue(f.forcedMask != 0)
+        f.edge(X, false, 1900)
+        assertEquals(0, f.forcedMask)
+    }
+
     @Test fun aKeptPressIsLetGoForTheGameAtItsFirePoint() {
         val e = engine()
         val fires = ArrayList<Pair<Int, Int>>()

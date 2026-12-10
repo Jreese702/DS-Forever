@@ -688,6 +688,7 @@ object HoldCast {
     init {
         release.gatesOpen = { gates() }
         release.onFire = { pos, layer -> fired(pos, layer) }
+        release.trace = { l -> log(l) }                                 // fix/hold-safety: the 1640 dead A's trail
         release.onFill = { pos, layer -> filled(pos, layer) }
         // fix/hold-tweaks: a press let go after its ring filled before its keep word waits for it only where the add-on keeps now
         release.mayKeep = { ctl -> val p = HoldRelease.posOfCtl(ctl); p > 0 && watch.map.any { it % 8 == p - 1 } }

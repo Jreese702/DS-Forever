@@ -59,6 +59,12 @@ class HoldRelease {
         const val FT_UNKNOWN = 25
         /** a keep word may come this long after the fire point and still fire (a slow log flush) */
         const val KEEP_LATE_MS = 300L
+        /** fix/hold-safety (test 1640: A dead after its double tap - kept / forced for the game with nothing to let it go): no control
+         *  stays down for the game, physically up, longer than this; then its up goes as it is (and the log says so) */
+        const val KEPT_MAX_MS = 2500L
+        private val NAMES = arrayOf("A", "X", "Y", "Up", "Right", "Down", "Left", "B")
+        private val STATES = arrayOf("idle", "held", "confirmed", "forced", "gave-up", "kept", "withheld", "late", "dt-held", "dt-wait", "dp-down", "dt-second")
+        fun stateName(s: Int): String = STATES.getOrElse(s) { s.toString() }
         const val BUMP_STEP_MS = 34L
         const val BUMP_MAX_MS = 102L
         const val NEVER = Long.MAX_VALUE
@@ -237,6 +243,23 @@ class HoldRelease {
     /** the control [ctl] went down / up at [now] (the write that carries it follows at once) */
     @Synchronized fun edge(ctl: Int, down: Boolean, now: Long) {
         if (ctl !in 0 until CTLS) return
+        phys[ctl] = down
+        val s0 = st[ctl]; val k0 = keptMask; val f0 = forcedMask
+        edgeBody(ctl, down, now)
+        // fix/hold-safety: a control physically up is never forced up for the game any more (nothing left to hide)
+        if (!down && (forcedMask and bitOf(ctl)) != 0) { unforce(ctl); say("$ctl up: its forced bit dropped (${stateName(st[ctl])})", ctl) }
+        if (k0 != 0 || f0 != 0 || keptMask != 0 || forcedMask != 0 || s0 >= GAVE_UP || st[ctl] >= GAVE_UP || modeOf(ctl) != null)
+            say("${NAMES[ctl]} ${if (down) "down" else "up"} ${stateName(s0)}->${stateName(st[ctl])} kept=$keptMask forced=$forcedMask", ctl)
+    }
+    /** fix/hold-safety: the log's line for a control (the 1640 dead A: what held it) */
+    var trace: ((String) -> Unit)? = null
+    private fun say(l: String, ctl: Int) { trace?.invoke("hr " + l.replaceFirst(Regex("^$ctl "), NAMES[ctl] + " ")) }
+    /** fix/hold-safety: each control's physical state, and when its kept bit went on */
+    private val phys = BooleanArray(CTLS)
+    private val keptSince = LongArray(CTLS) { NEVER }
+    private fun holdBit(c: Int, now: Long) { keptMask = keptMask or bitOf(c); keptSince[c] = now; timerWish = true }
+
+    private fun edgeBody(ctl: Int, down: Boolean, now: Long) {
         if (dblEdge(ctl, down, now)) return
         if (st[ctl] == KEPT || st[ctl] == WITHHELD || st[ctl] == LATE) {
             // the keys back and pressed again before the fire point: the same press for the game (it never saw an up), fired at its
@@ -262,7 +285,7 @@ class HoldRelease {
             if (fireAt[ctl] != NEVER && now >= ringAt[ctl] && !paused && (st[ctl] == CONFIRMED || (st[ctl] == HELD && mayKeep(ctl))) &&
                 gatesOpen()) {
                 st[ctl] = if (st[ctl] == CONFIRMED) WITHHELD else LATE
-                keptMask = keptMask or bitOf(ctl)
+                holdBit(ctl, now)
                 return
             }
             st[ctl] = IDLE; fireAt[ctl] = NEVER
@@ -303,7 +326,7 @@ class HoldRelease {
             DT_HELD -> if (!down) {
                 // the release: held back for the game for the window (gates closed / away: as it is - the main)
                 if (paused || !gatesOpen()) { st[c] = IDLE; return true }
-                st[c] = DT_WAIT; dtUntil[c] = now + dtW[c]; keptMask = keptMask or bitOf(c); timerWish = true
+                st[c] = DT_WAIT; dtUntil[c] = now + dtW[c]; holdBit(c, now)
                 return true
             }
         }
@@ -341,6 +364,7 @@ class HoldRelease {
         if ((key == "PAD2" || pos == 7) && (lay != 0 || dt)) return false
         val ctl = ctlOfKey(key).takeIf { it >= 0 } ?: (if (key.isNullOrEmpty()) ctlOfPos(pos) else -1)
         if (ctl < 0) return false
+        say("${NAMES[ctl]} keep word pos=$pos lay=$lay need=$need dt=$dt in ${stateName(st[ctl])}", ctl)
         // feat/button-modes: the router's word decides what the press is (its settings may be newer than our map)
         val w = dw?.takeIf { it in 100..2000 }?.toLong()
         when (st[ctl]) {
@@ -389,8 +413,10 @@ class HoldRelease {
     @Synchronized fun cancelUp(ctl: Int, now: Long) {
         if (ctl !in 0 until CTLS) return
         if (st[ctl] != CONFIRMED) { edge(ctl, false, now); return }
+        phys[ctl] = false
         st[ctl] = KEPT
-        keptMask = keptMask or bitOf(ctl)
+        holdBit(ctl, now)
+        say("${NAMES[ctl]} up cancelled: kept for the game", ctl)
     }
 
     /**
@@ -422,6 +448,11 @@ class HoldRelease {
     /** the fires due at [now]; true = the output changed (send the state again) */
     @Synchronized fun due(now: Long): Boolean {
         var changed = false
+        // fix/hold-safety: a control down for the game, physically up, past KEPT_MAX_MS: let go whatever its state says
+        for (c in 0 until CTLS) if ((keptMask and bitOf(c)) != 0 && !phys[c] && keptSince[c] != NEVER && now - keptSince[c] >= KEPT_MAX_MS) {
+            say("${NAMES[c]} safety: let go after ${now - keptSince[c]} ms kept (${stateName(st[c])})", c)
+            letGo(c); keptSince[c] = NEVER; changed = true
+        }
         for (c in 0 until CTLS) {
             when (st[c]) {
                 CONFIRMED -> if (now < fireAt[c]) {
@@ -485,6 +516,8 @@ class HoldRelease {
             if ((st[c] == CONFIRMED || st[c] == KEPT || st[c] == WITHHELD) && fireAt[c] < n) n = fireAt[c]
             if (st[c] == DT_WAIT && dtUntil[c] < n) n = dtUntil[c]
             if (st[c] == LATE && fireAt[c] != NEVER && fireAt[c] + KEEP_LATE_MS + 1 < n) n = fireAt[c] + KEEP_LATE_MS + 1
+            // fix/hold-safety: a kept bit's last moment
+            if ((keptMask and bitOf(c)) != 0 && keptSince[c] != NEVER && keptSince[c] + KEPT_MAX_MS < n) n = keptSince[c] + KEPT_MAX_MS
         }
         return n
     }
