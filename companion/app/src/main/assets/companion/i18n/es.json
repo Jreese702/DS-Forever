@@ -1,5 +1,16 @@
 {
 "plain": {
+"Recent Allies": "Aliados recientes",
+"Friend Requests": "Solicitudes de amistad",
+"Friend request": "Solicitud de amistad",
+"No friend requests": "No hay solicitudes",
+"No recent allies": "No hay aliados recientes",
+"Decline this friend request?": "¿Rechazar esta solicitud de amistad?",
+"Today": "Hoy",
+"1 day ago": "Hace 1 día",
+"Activity": "Actividad",
+"Last met": "Último encuentro",
+"Pinned": "Fijado",
 "Track recipe": "Seguir receta",
 "Untrack recipe": "Dejar de seguir receta",
 "In your quest tracker": "En tu seguimiento de misiones",
@@ -2800,6 +2811,8 @@
 "Step-by-step profession leveling, 1 to 300, in the Professions room's Guide tab; track it on Home": "Subida de profesiones paso a paso, de 1 a 300, en la pestaña Guía de la sala de Profesiones; síguela en el inicio"
 },
 "templates": {
+"Requests (%s)": "Solicitudes (%s)",
+"%s days ago": "Hace %s días",
 "Needs level %s": "Requiere nivel %s",
 "Spirit Healer: faster, %s sickness": "Ángel de la resurrección: más rápido, %s de debilidad",
 "Levels %s-%s": "Niveles %s-%s",
