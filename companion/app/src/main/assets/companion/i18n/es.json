@@ -1,6 +1,17 @@
 {
 "plain": {
 "The game asks first": "El juego pregunta primero",
+"Recent Allies": "Aliados recientes",
+"Friend Requests": "Solicitudes de amistad",
+"Friend request": "Solicitud de amistad",
+"No friend requests": "No hay solicitudes",
+"No recent allies": "No hay aliados recientes",
+"Decline this friend request?": "¿Rechazar esta solicitud de amistad?",
+"Today": "Hoy",
+"1 day ago": "Hace 1 día",
+"Activity": "Actividad",
+"Last met": "Último encuentro",
+"Pinned": "Fijado",
 "Track recipe": "Seguir receta",
 "Untrack recipe": "Dejar de seguir receta",
 "In your quest tracker": "En tu seguimiento de misiones",
@@ -2802,6 +2813,8 @@
 },
 "templates": {
 "You need more %s": "Necesitas más %s",
+"Requests (%s)": "Solicitudes (%s)",
+"%s days ago": "Hace %s días",
 "Needs level %s": "Requiere nivel %s",
 "Spirit Healer: faster, %s sickness": "Ángel de la resurrección: más rápido, %s de debilidad",
 "Levels %s-%s": "Niveles %s-%s",

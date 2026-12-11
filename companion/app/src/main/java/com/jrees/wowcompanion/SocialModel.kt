@@ -24,7 +24,10 @@ class SocialModel {
 
     enum class Tab(val part: String, val viewCode: String) {
         FRIENDS("friends", "vfriends"), IGNORE("ignore", "vignore"), GUILD("guild", "vguild"),
-        RAID("group", "vgroup");
+        RAID("group", "vgroup"),
+        // add-on so16 (issues 692 + 624): sub-views of the Friends page, opened from its header as Ignore is. REQUESTS = the Battle.net
+        // friend requests waiting (anonymous rows: the sender's name is protected text the add-on never reads); ALLIES = Recent Allies
+        REQUESTS("requests", "vreq"), ALLIES("allies", "vallies");
 
         companion object { fun ofPart(p: String) = values().firstOrNull { it.part == p } }
     }
@@ -43,7 +46,9 @@ class SocialModel {
         TO_RAID("toraid", onRoom = true), TO_PARTY("toparty", onRoom = true), ALL_ASSIST("allassist", onRoom = true),
         // the add-on's so15 (a player's report on 1.0.39: "I cannot leave the party through the Social menu"): the game's own
         // leave-party call, on the player's own line's More menu, confirmed first; the room's action (no pick needed)
-        LEAVE("leave", confirm = true, onRoom = true, word = "Leave Group");
+        LEAVE("leave", confirm = true, onRoom = true, word = "Leave Group"),
+        // add-on so16: answer a friend request picked from the Requests list (the add-on re-reads the invite list at the tap)
+        ACCEPT("accept", word = "Accept"), DECLINE("decline", confirm = true, word = "Decline");
 
         companion object {
             fun moveTo(group: Int) = values().first { it.code == "group$group" }
@@ -82,6 +87,12 @@ class SocialModel {
         val pet: String? = null,    // group: the hunter's or warlock's pet out now ("" = one without a name yet)
         val mainTank: Boolean = false,   // raid marks, as the game's raid window's Main Tank / Main Assist buttons
         val mainAssist: Boolean = false,
+        val reqKey: Int? = null,    // a friend request: the add-on's own row number (`rk`; the request's id never leaves the game)
+        val days: Int? = null,      // a friend request: sent this many days ago
+        val pinned: Boolean = false, // a recent ally the player pinned
+        val what: String? = null,   // a recent ally: the last thing done together (the game's own words)
+        /** what the room keys a line by (chosen, the cursor): the label, or the request's row number (anonymous rows share a label) */
+        val id: String = if (reqKey != null) "req:$reqKey" else label,
     )
 
     /** One tap: the pad row's NAME and the column. */
@@ -95,6 +106,8 @@ class SocialModel {
     var pickedName: String? = null; private set
     var pickedTag: String? = null; private set
     var pickedTab: Tab? = null; private set
+    /** the add-on's row number of the picked friend request (so16), else null */
+    var pickedKey: Int? = null; private set
     private var pickedAtMs = 0L
     var answer: Answer? = null; private set
 
@@ -125,6 +138,7 @@ class SocialModel {
                 pickedName = name
                 pickedTag = if (a.has("tag")) a.optString("tag") else null
                 pickedTab = Tab.ofPart(a.optString("k"))
+                pickedKey = if (a.has("rk")) a.optInt("rk") else null
                 pickedAtMs = nowMs
             } else clearPick()
             "view" -> clearPick()
@@ -137,7 +151,7 @@ class SocialModel {
         }
     }
 
-    private fun clearPick() { pickedName = null; pickedTag = null; pickedTab = null; pickedAtMs = 0L }
+    private fun clearPick() { pickedName = null; pickedTag = null; pickedTab = null; pickedKey = null; pickedAtMs = 0L }
 
     // ---------------------------------------------------------------- the addon's state
 
@@ -179,6 +193,17 @@ class SocialModel {
     val gameOpenedN: Int get() = me?.optInt("openN", 0) ?: 0
     private fun guildCan(k: String) = parts["guild"]?.optJSONObject("can")?.optBoolean(k, false) ?: false
 
+    // ---------------------------------------------------------------- so16: friend requests + Recent Allies
+    /** the friend requests waiting: the requests list's count, else the friends document's (any add-on since so2 sends it) */
+    val requestCount: Int get() = parts["requests"]?.optInt("n", 0) ?: parts["friends"]?.optInt("req", 0) ?: 0
+    /** the add-on can show the requests list (an older add-on has no `vreq` code: no Requests button) */
+    val hasRequests: Boolean get() = codeCol(Tab.REQUESTS.viewCode) != null
+    /** Recent Allies: the add-on has the view AND the game's system is on (me.sys.recentAllies) */
+    val hasAllies: Boolean get() = codeCol(Tab.ALLIES.viewCode) != null &&
+        (me?.optJSONObject("sys")?.optBoolean("recentAllies", false) ?: false)
+    /** the game is still gathering its Recent Allies (asked when the list opened) */
+    val alliesLoading: Boolean get() = parts["allies"]?.let { it.optBoolean("on", false) && !it.optBoolean("ready", false) } ?: true
+
     /** The code's column on `sact`, from the addon's own table; null when this build does not know it. */
     fun codeCol(code: String): Int? {
         val c = me?.optJSONObject("codes") ?: return null
@@ -217,6 +242,15 @@ class SocialModel {
             }
             "ignore" -> objs(s.optJSONArray("list")).map { i ->
                 Row(Tab.IGNORE, i.optString("n"), i.optString("n"), slotOf(i), false)
+            }
+            "requests" -> objs(s.optJSONArray("list")).map { q ->
+                val rk = if (q.has("rk")) q.optInt("rk") else null
+                Row(Tab.REQUESTS, "Friend request", null, slotOf(q), false, note = str(q, "note"), reqKey = rk, days = int(q, "days"))
+            }
+            "allies" -> objs(s.optJSONArray("list")).map { a ->
+                Row(Tab.ALLIES, a.optString("n"), a.optString("n"), slotOf(a), a.optBoolean("on", false), level = int(a, "lvl"),
+                    cls = str(a, "cls"), zone = str(a, "zone"), afk = a.optBoolean("afk", false), dnd = a.optBoolean("dnd", false),
+                    note = str(a, "note"), hoursAgo = int(a, "ago"), pinned = a.optBoolean("pin", false), what = str(a, "what"))
             }
             "guild" -> objs(s.optJSONArray("list")).map { g ->
                 // the player's own line: shown, never acted on (the guild's roster does not mark it; the name does)
@@ -257,6 +291,8 @@ class SocialModel {
             Tab.GUILD -> listOf(Act.WHISPER, Act.INVITE, Act.ADD_FRIEND, Act.GUILD_PROMOTE, Act.GUILD_DEMOTE, Act.GUILD_REMOVE)
             Tab.RAID -> listOf(Act.WHISPER, Act.ADD_FRIEND, Act.LEADER, Act.ASSIST, Act.DEMOTE, Act.UNINVITE, Act.LEAVE)
             Tab.IGNORE -> listOf(Act.UNIGNORE)
+            Tab.REQUESTS -> listOf(Act.ACCEPT, Act.DECLINE)
+            Tab.ALLIES -> listOf(Act.WHISPER, Act.INVITE, Act.ADD_FRIEND, Act.IGNORE)
         }
         return order.filter { it in can }.take(6)
     }
@@ -272,7 +308,7 @@ class SocialModel {
         if (r.me) return if (r.tab == Tab.RAID && groupKind != "none" && codeCol(Act.LEAVE.code) != null) listOf(Act.LEAVE) else emptyList()
         val out = ArrayList<Act>()
         val playing = r.actName != null
-        if (playing && r.online && r.tab != Tab.IGNORE) out += Act.WHISPER
+        if (playing && r.online && r.tab != Tab.IGNORE && r.tab != Tab.REQUESTS) out += Act.WHISPER
         when (r.tab) {
             Tab.RAID -> {
                 if (canAddFriend && !isFriend(r.actName)) out += Act.ADD_FRIEND
@@ -290,6 +326,16 @@ class SocialModel {
                 if (playing && r.online && guildCan("invite") && !isGuildmate(r.actName)) out += Act.GUILD_INVITE
             }
             Tab.IGNORE -> out += Act.UNIGNORE
+            // so16: only on a request row the add-on numbered, and only when the add-on has the code (an older one: no buttons)
+            Tab.REQUESTS -> if (r.reqKey != null) {
+                if (codeCol(Act.ACCEPT.code) != null) out += Act.ACCEPT
+                if (codeCol(Act.DECLINE.code) != null) out += Act.DECLINE
+            }
+            Tab.ALLIES -> if (playing) {
+                if (r.online && canInvite && !isGroupmate(r.actName)) out += Act.INVITE
+                if (canAddFriend && !isFriend(r.actName)) out += Act.ADD_FRIEND
+                out += Act.IGNORE
+            }
             Tab.GUILD -> {
                 if (r.online && canInvite && !isGroupmate(r.actName)) out += Act.INVITE
                 if (canAddFriend && !isFriend(r.actName)) out += Act.ADD_FRIEND
@@ -307,6 +353,7 @@ class SocialModel {
         val a = actions(r)
         val first = when (r.tab) {
             Tab.IGNORE -> Act.UNIGNORE
+            Tab.REQUESTS -> Act.ACCEPT
             else -> Act.WHISPER
         }
         return if (first in a) first else a.firstOrNull()
@@ -349,7 +396,11 @@ class SocialModel {
 
     /** Is the addon's last pick THIS row, and still fresh for [act]? Only then may the action be sent. */
     fun pickMatches(r: Row, act: Act, nowMs: Long): Boolean {
-        if (pickedTab != r.tab || pickedName == null) return false
+        if (pickedTab != r.tab) return false
+        val limit = (if (act.confirm) PICK_MS_HARD else PICK_MS) - MARGIN_MS
+        // so16: a friend request has no name: the add-on's row number names it
+        if (r.tab == Tab.REQUESTS) return r.reqKey != null && pickedKey == r.reqKey && nowMs - pickedAtMs <= limit
+        if (pickedName == null) return false
         val same = if (r.bnTag != null) pickedTag == r.bnTag && pickedName == r.actName else pickedName == r.actName
         val limitMs = (if (act.confirm) PICK_MS_HARD else PICK_MS) - MARGIN_MS
         return same && nowMs - pickedAtMs <= limitMs

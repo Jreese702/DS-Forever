@@ -37,14 +37,16 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
     /** BottomSync round 2 (RoomKeep): the page (and the Ignore list) and each list's scroll, for a host made again */
     override fun keepUi(): Map<String, String> = buildMap {
         put("page", page.name)
-        if (ignoreOpen) put("ignore", "1")
+        sub?.let { put("sub", it.name) }
+        if (sub == Tab.IGNORE) put("ignore", "1")
         for ((k, v) in scroll) put("scroll.$k", v.toString())
     }
     /** that page again (its view tap: no game action - the add-on lists its rows), the scrolls laid back */
     override fun restoreUi(k: Map<String, String>) {
         val p = k["page"]?.let { n -> Page.values().firstOrNull { it.name == n } } ?: return
         goTo(p)
-        if (k["ignore"] == "1" && page == Page.FRIENDS && !ignoreOpen) { ignoreOpen = true; chosen.remove(Tab.IGNORE); sendView() }
+        val keptSub = k["sub"]?.let { n -> SUBS.firstOrNull { it.name == n } } ?: if (k["ignore"] == "1") Tab.IGNORE else null
+        if (keptSub != null && page == Page.FRIENDS && sub == null && subShown(keptSub)) { sub = keptSub; chosen.remove(keptSub); sendView() }
         for ((key, v) in k) if (key.startsWith("scroll.")) v.toFloatOrNull()?.let { scroll[key.removePrefix("scroll.")] = it }
         if (!menuOpen && confirm == null) focus = Fk.Tab(page.ordinal)
         invalidate()
@@ -59,12 +61,13 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
     private enum class Page(val tex: String) { FRIENDS("tab_friends"), GUILD("tab_guild"), RAID("tab_raid") }
 
     private var page = Page.FRIENDS
-    private var ignoreOpen = false
+    /** the Friends page's sub-view opened from its header (the Ignore list; so16: Friend Requests, Recent Allies), else null */
+    private var sub: Tab? = null
     /** the chosen player of each list, by the name the row shows (rows re-order; names do not) */
     private val chosen = HashMap<Tab, String>()
     private var menuOpen = false
     private var confirm: Act? = null
-    private var confirmLabel: String? = null
+    private var confirmLabel: String? = null      // the confirmed row's id (Row.id: its label, or a request's row number)
     private val scroll = HashMap<String, Float>()
     private val content = HashMap<String, Float>()
 
@@ -121,7 +124,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
     }
 
     private fun listTab(): Tab = when (page) {
-        Page.FRIENDS -> if (ignoreOpen) Tab.IGNORE else Tab.FRIENDS
+        Page.FRIENDS -> sub ?: Tab.FRIENDS
         Page.GUILD -> Tab.GUILD; Page.RAID -> Tab.RAID
     }
 
@@ -135,8 +138,8 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
     }
 
     private fun goTo(p: Page) {
-        if (p == page && !ignoreOpen) return
-        page = p; ignoreOpen = false
+        if (p == page && sub == null) return
+        page = p; sub = null
         chosen.remove(listTab())                        // a page just opened chooses nobody (SPEC 5)
         focus = Fk.Tab(p.ordinal)                       // the cursor rests on the page's tab (LATER item 19)
         sendView()
@@ -146,11 +149,11 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
     private fun chosenRow(): Row? {
         val t = listTab()
         val name = chosen[t] ?: return null
-        return model.rows(t).firstOrNull { it.label == name }
+        return model.rows(t).firstOrNull { it.id == name }
     }
 
     private fun choose(r: Row) {
-        chosen[r.tab] = r.label
+        chosen[r.tab] = r.id
         syncPick()
         invalidate()
     }
@@ -159,7 +162,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
     private fun syncPick() {
         val r = chosenRow() ?: return
         if (model.shown != r.tab || r.slot == null) return
-        val key = "${r.tab}:${r.label}:${r.slot}"
+        val key = "${r.tab}:${r.id}:${r.slot}"
         if (key == lastPickKey || model.pickMatches(r, Act.INVITE, System.currentTimeMillis())) return
         if (send(model.selectTap(r))) lastPickKey = key
     }
@@ -167,7 +170,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
     private fun runPending(now: Long) {
         val p = pending ?: return
         if (now - p.at > 4000) { pending = null; return }
-        val r = model.rows(p.tab).firstOrNull { it.label == p.label } ?: return
+        val r = model.rows(p.tab).firstOrNull { it.id == p.label } ?: return
         if (model.pickMatches(r, p.act, now)) { pending = null; send(model.actTapUnchecked(p.act)) }
     }
 
@@ -176,7 +179,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
         val now = System.currentTimeMillis()
         if (act == Act.WHISPER) { r.actName?.let { if (canWhisper(it)) onWhisper(it) }; return }
         if (act.confirm && confirm == null) {
-            confirm = act; confirmLabel = r.label; menuOpen = false
+            confirm = act; confirmLabel = r.id; menuOpen = false
             if (!act.onRoom && !model.pickMatches(r, act, now)) { lastPickKey = null; send(model.selectTap(r)) }
             focus = Fk.Yes
             invalidate(); return
@@ -185,7 +188,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
         // a confirmed ROOM action (Leave Group): the one tap, no pick
         if (act.onRoom) { send(model.actionTap(null, act, now)); menuOpen = false; invalidate(); return }
         if (model.pickMatches(r, act, now)) send(model.actionTap(r, act, now))
-        else if (send(model.selectTap(r))) pending = Pending(act, r.label, r.tab, now)
+        else if (send(model.selectTap(r))) pending = Pending(act, r.id, r.tab, now)
         menuOpen = false
         invalidate()
     }
@@ -228,7 +231,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
     }
 
     private fun nameColour(r: Row): Int = when {
-        r.bnTag != null -> Theme.battleNet
+        r.bnTag != null || r.tab == Tab.REQUESTS -> Theme.battleNet
         !r.online -> Theme.offline
         else -> Theme.classColourOf(r.cls)
     }
@@ -243,7 +246,11 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
         Tab.GUILD -> listOfNotNull(levelClassNoRace(r), if (r.online) r.zone else r.hoursAgo?.let { "last online " + ago(it) }).joinToString("   ")
         Tab.RAID -> listOfNotNull(levelClassNoRace(r), r.zone).joinToString("   ")
         Tab.IGNORE -> ""
+        Tab.REQUESTS -> listOfNotNull(r.days?.let { daysAgo(it) }, r.note).joinToString("   ")
+        Tab.ALLIES -> listOfNotNull(levelClassNoRace(r), if (r.online) r.zone else r.hoursAgo?.let { ago(it) }).joinToString("   ")
     }
+
+    private fun daysAgo(d: Int): String = when { d <= 0 -> "Today"; d == 1 -> "1 day ago"; else -> "$d days ago" }
 
     private fun levelClassNoRace(r: Row): String? =
         listOfNotNull(r.level?.let { "Level $it" }, r.cls?.let { className(it) }).joinToString(" ").takeIf { it.isNotEmpty() }
@@ -265,13 +272,16 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
                 add("Role", when (r.role) { "TANK" -> "Tank"; "HEALER" -> "Healer"; "DAMAGER" -> "Damage"; else -> null })
                 add("Guild", r.guild); add("Pet", r.pet?.ifEmpty { "Yes" }) }
             Tab.IGNORE -> {}
+            Tab.REQUESTS -> { add("Sent", r.days?.let { daysAgo(it) }); add("Note", r.note) }
+            Tab.ALLIES -> { add("Level", lc); add("Zone", if (r.online) r.zone else null); add("Activity", r.what)
+                add("Last met", r.hoursAgo?.let { ago(it) }); add("Pinned", if (r.pinned) "Yes" else null); add("Note", r.note) }
         }
         return out
     }
 
     /** the ONE action: Whisper (Unignore on the ignore list), DISABLED when it cannot be done */
     private fun oneAction(r: Row): Pair<Act, Boolean> {
-        val act = when (r.tab) { Tab.IGNORE -> Act.UNIGNORE; else -> Act.WHISPER }
+        val act = when (r.tab) { Tab.IGNORE -> Act.UNIGNORE; Tab.REQUESTS -> Act.ACCEPT; else -> Act.WHISPER }
         val allowed = act in model.actions(r) && (act != Act.WHISPER || r.actName?.let(canWhisper) == true)
         return act to allowed
     }
@@ -283,6 +293,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
         Act.LEADER -> "Make $name the group leader?"
         Act.UNINVITE -> "Remove $name from the group?"
         Act.LEAVE -> "Leave the group?"
+        Act.DECLINE -> "Decline this friend request?"
         else -> "${act.word} $name?"
     }
 
@@ -291,6 +302,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
     private sealed class Fk {
         data class Line(val label: String) : Fk()
         object More : Fk(); object Action : Fk(); object IgnoreBtn : Fk(); object Convert : Fk()
+        object ReqBtn : Fk(); object AlliesBtn : Fk()
         data class Tab(val i: Int) : Fk()
         data class MenuRow(val i: Int) : Fk()
         object Yes : Fk(); object No : Fk()
@@ -310,7 +322,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
     private var lingerUntil = 0L
     private fun pushable(k: Fk?): Boolean = when (k) {
         is Fk.MenuRow -> true
-        Fk.Action, Fk.More, Fk.Convert, Fk.Yes, Fk.IgnoreBtn -> true
+        Fk.Action, Fk.More, Fk.Convert, Fk.Yes, Fk.IgnoreBtn, Fk.ReqBtn, Fk.AlliesBtn -> true
         Fk.No -> confirm != null
         else -> false
     }
@@ -396,7 +408,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
         if (wide) raid(c, right, h, split)
         else {
             when (page) {
-                Page.FRIENDS -> if (ignoreOpen) ignoreList(c, list) else friends(c, list)
+                Page.FRIENDS -> sub?.let { subList(c, list, it) } ?: friends(c, list)
                 Page.GUILD -> guild(c, list)
                 Page.RAID -> party(c, list, h)
             }
@@ -441,7 +453,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
         val sel = chosen[listTab()]
         // the cursor's line is kept in view when the controller moved it
         (focus as? Fk.Line)?.takeIf { padSteered }?.let { f ->
-            val i = rows.indexOfFirst { it.label == f.label }
+            val i = rows.indexOfFirst { it.id == f.label }
             if (i >= 0) {
                 val y0 = top + i * 100f - s
                 if (y0 < top) scroll[key] = i * 100f
@@ -454,10 +466,10 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
             val y = top + i * 100f - sc
             if (y + 100f < clip.top || y > clip.bottom) continue
             val box = RectF(12f, y, r.right - 12f, y + 100f)
-            UiKit.playerLine(c, box, status(row), row.label, nameColour(row), line2(row), row.label == sel,
+            UiKit.playerLine(c, box, status(row), row.label, nameColour(row), line2(row), row.id == sel,
                 word = word(row), mark = mark(row), mark2 = mark2(row), nameMark = nameMark(row))
             val vis = RectF(box.left, maxOf(box.top, clip.top), box.right, minOf(box.bottom, clip.bottom))
-            if (vis.height() > 20f) target(Fk.Line(row.label), vis) { choose(row) }
+            if (vis.height() > 20f) target(Fk.Line(row.id), vis) { choose(row) }
         }
         c.restore()
     }
@@ -474,17 +486,83 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
         val online = model.rows(Tab.FRIENDS).count { it.online }
         val pc = UiKit.bodyPaint(25f, Theme.dim)
         c.drawText(Tr.t("$online online"), 24f, r.top + 32f - (pc.ascent() + pc.descent()) / 2f, pc)
-        menuButton(c, r, Fk.IgnoreBtn, false) { ignoreOpen = true; chosen.remove(Tab.IGNORE); focus = Fk.IgnoreBtn; sendView(); invalidate() }
+        friendsHeader(c, r)
         // a favourite (the game's accountInfo.isFavorite) wears the game's own star RIGHT AFTER THE NAME, as the game's friends list
         // draws it (UI Art's kit: atlas friendslist-favorite -> mark_favourite; UiKit.playerLine nameMark). No picture yet = no star.
         lines(c, "friends", r, r.top + 76f, model.rows(Tab.FRIENDS),
             nameMark = { if (it.favourite) "mark_favourite" else null })
     }
 
-    private fun ignoreList(c: Canvas, r: RectF) {
-        head(c, r, "Ignored", null)
-        menuButton(c, r, Fk.IgnoreBtn, true) { ignoreOpen = false; focus = Fk.IgnoreBtn; sendView(); invalidate() }
-        lines(c, "ignore", r, r.top + 76f, model.rows(Tab.IGNORE))
+    /**
+     * The Friends page's header buttons (so16, issues 692 + 624: "Fully incorporated friends window into the Friends Room"): Requests (n)
+     * with its count badge and Recent Allies left of the Ignore button, each opening its list IN the page the way Ignore does (no page
+     * tab of its own); the open one shows pushed and a touch on it closes it. An add-on without the codes (older than so16) shows
+     * neither; Recent Allies also hides while the game's system is off.
+     */
+    private fun friendsHeader(c: Canvas, r: RectF) {
+        menuButton(c, r, Fk.IgnoreBtn, sub == Tab.IGNORE) { toggleSub(Tab.IGNORE) }
+        var x = r.right - 130f
+        val bw = 200f
+        if (subShown(Tab.ALLIES)) {
+            val b = RectF(x - bw, r.top + 8f, x, r.top + 66f)
+            UiKit.button(c, b, "Recent Allies", if (sub == Tab.ALLIES) UiKit.Button.DOWN else btnState(Fk.AlliesBtn), 22f)
+            target(Fk.AlliesBtn, b) { toggleSub(Tab.ALLIES) }
+            x -= bw + 12f
+        }
+        if (subShown(Tab.REQUESTS)) {
+            val n = model.requestCount
+            val b = RectF(x - bw, r.top + 8f, x, r.top + 66f)
+            UiKit.button(c, b, "Requests ($n)", if (sub == Tab.REQUESTS) UiKit.Button.DOWN else btnState(Fk.ReqBtn), 22f)
+            if (n > 0) countBadge(c, b.right - 6f, b.top + 4f, n)
+            target(Fk.ReqBtn, b) { toggleSub(Tab.REQUESTS) }
+        }
+    }
+
+    /** the waiting count on the Requests button: the game's red dot with the number */
+    private fun countBadge(c: Canvas, cx: Float, cy: Float, n: Int) {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Theme.unusable }
+        c.drawCircle(cx, cy, 17f, p)
+        val t = UiKit.bodyPaint(20f, Color.WHITE).apply { textAlign = Paint.Align.CENTER }
+        c.drawText(if (n > 99) "99+" else "$n", cx, cy - (t.ascent() + t.descent()) / 2f, t)
+    }
+
+    /** can this sub-view be offered now (the add-on's code; Recent Allies: the game's system on) */
+    private fun subShown(t: Tab): Boolean = when (t) {
+        Tab.IGNORE -> true
+        Tab.REQUESTS -> model.hasRequests
+        Tab.ALLIES -> model.hasAllies
+        else -> false
+    }
+
+    private fun subKey(t: Tab?): Fk? = when (t) { Tab.IGNORE -> Fk.IgnoreBtn; Tab.REQUESTS -> Fk.ReqBtn; Tab.ALLIES -> Fk.AlliesBtn; else -> null }
+
+    /** open [t] in the Friends page (its view tap: no game action), or close it when it is the open one */
+    private fun toggleSub(t: Tab) {
+        if (sub == t) { closeSub(); return }
+        sub = t; chosen.remove(t); focus = subKey(t); sendView(); invalidate()
+    }
+
+    private fun closeSub() {
+        focus = subKey(sub) ?: focus
+        sub = null; sendView(); invalidate()
+    }
+
+    private fun subList(c: Canvas, r: RectF, t: Tab) {
+        // a sub-view the add-on no longer offers (Recent Allies switched off) closes itself
+        if (!subShown(t)) { sub = null; friends(c, r); sendView(); return }
+        if (t == Tab.IGNORE) head(c, r, "Ignored", null)
+        else {
+            val pc = UiKit.bodyPaint(25f, Theme.dim)
+            c.drawText(Tr.t(if (t == Tab.REQUESTS) "Friend Requests" else "Recent Allies"), 24f, r.top + 32f - (pc.ascent() + pc.descent()) / 2f, pc)
+        }
+        friendsHeader(c, r)
+        val rows = model.rows(t)
+        when {
+            t == Tab.ALLIES && model.alliesLoading -> message(c, r, "Loading")
+            t == Tab.REQUESTS && rows.isEmpty() -> message(c, r, "No friend requests")
+            t == Tab.ALLIES && rows.isEmpty() -> message(c, r, "No recent allies")
+        }
+        lines(c, t.part, r, r.top + 76f, rows, word = { if (it.pinned) "Pinned" else null })
     }
 
     private fun guild(c: Canvas, r: RectF) {
@@ -541,7 +619,10 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
         target(Fk.Action, actBox) { if (ok) perform(act, row) }
         if (row.tab != Tab.IGNORE && model.menu(row).isNotEmpty()) {
             val moreBox = RectF(r.left, r.bottom - 236f, r.right, r.bottom - 125f)
-            UiKit.button(c, moreBox, "More", "rev_y", btnState(Fk.More))
+            // so16: a friend request's second button is Decline itself (asked first), not a menu
+            val declineOnly = row.tab == Tab.REQUESTS
+            if (declineOnly && Act.DECLINE !in model.actions(row)) return
+            UiKit.button(c, moreBox, if (declineOnly) Act.DECLINE.word else "More", "rev_y", btnState(Fk.More))
             target(Fk.More, moreBox) { openMenu() }
         }
     }
@@ -630,6 +711,8 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
     private fun openMenu() {
         val r = chosenRow() ?: return
         if (model.menu(r).isEmpty()) return
+        // so16: on a friend request Y / the second button IS Decline (confirmed first)
+        if (r.tab == Tab.REQUESTS) { if (Act.DECLINE in model.actions(r)) perform(Act.DECLINE, r); return }
         menuOpen = true; menuSel = 0; focus = Fk.MenuRow(0)
         invalidate()
     }
@@ -669,10 +752,10 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
     private fun dialog(c: Canvas, act: Act, w: Float, h: Float) {
         nav.clear(); hits.clear()
         val now = System.currentTimeMillis()
-        val r = model.rows(listTab()).firstOrNull { it.label == confirmLabel }
+        val r = model.rows(listTab()).firstOrNull { it.id == confirmLabel }
         // the name the addon itself resolved; until it answers, the row's own name, and Yes waits
         val sure = r != null && (act.onRoom || model.pickMatches(r, act, now))      // a room action (Leave Group) needs no pick
-        val name = if (sure) (model.pickedTag ?: model.pickedName ?: r!!.label) else (confirmLabel ?: "")
+        val name = if (sure) (model.pickedTag ?: model.pickedName ?: r!!.label) else (r?.label ?: confirmLabel ?: "")
         UiKit.cover(c, RectF(0f, -RoomTabRow.DY, w, h))          // the whole view: the page is drawn RoomTabRow.DY lower
         val text = confirmText(act, name)
         val tp = TextPaint(UiKit.bodyPaint(42f, Color.WHITE))
@@ -706,7 +789,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
         menuOpen || confirm != null -> null
         page == Page.RAID && model.inRaid -> null
         !listBox.contains(x, y) -> null
-        page == Page.FRIENDS -> if (ignoreOpen) "ignore" else "friends"
+        page == Page.FRIENDS -> sub?.part ?: "friends"
         page == Page.GUILD -> "guild"; else -> "party"
     }
 
@@ -815,7 +898,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
     private fun firstTarget(): Fk? = when {
         confirm != null -> Fk.Yes
         menuOpen -> Fk.MenuRow(0)
-        else -> chosenRow()?.let { Fk.Line(it.label) } ?: Fk.Tab(page.ordinal)
+        else -> chosenRow()?.let { Fk.Line(it.id) } ?: Fk.Tab(page.ordinal)
     }
 
     /** where the cursor rests when its target is gone: what is selected if it is on screen, else the page's tab, else anything */
@@ -845,7 +928,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
     /** RC3: the app goes Home on the B press when the next B leaves the room (Social's own chain: [bHome]) */
     override fun bLeadsHome(): Boolean = bHome()
 
-    private fun bHome(): Boolean = confirm == null && !menuOpen && !ignoreOpen && chosen[listTab()] == null
+    private fun bHome(): Boolean = confirm == null && !menuOpen && sub == null && chosen[listTab()] == null
 
     /** tell the addon where B leads (no game action): while it leads Home, B closes the game's window through the capture */
     private fun syncB() {
@@ -859,8 +942,8 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
         when {
             confirm != null -> { confirm = null; confirmLabel = null; focus = Fk.More }
             menuOpen -> { menuOpen = false; focus = Fk.More }
-            ignoreOpen -> { ignoreOpen = false; focus = Fk.IgnoreBtn; sendView() }
-            chosen[listTab()] != null -> { focus = chosenRow()?.let { Fk.Line(it.label) }; chosen.remove(listTab()) }
+            chosen[listTab()] != null -> { focus = chosenRow()?.let { Fk.Line(it.id) }; chosen.remove(listTab()) }
+            sub != null -> closeSub()
             else -> onLeave()
         }
     }
@@ -894,6 +977,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
 
     companion object {
         private const val TAG = "WCSOCIAL"
+        private val SUBS = listOf(Tab.IGNORE, Tab.REQUESTS, Tab.ALLIES)
         const val PRESS_MIN_MS = 160L         // a press stays visibly DOWN at least this long (Interact's PRESS_MIN_MS)
     }
 }

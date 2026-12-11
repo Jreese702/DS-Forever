@@ -1,6 +1,17 @@
 {
 "plain": {
 "The game asks first": "Le jeu demande d'abord",
+"Recent Allies": "Alliés récents",
+"Friend Requests": "Demandes d'ami",
+"Friend request": "Demande d'ami",
+"No friend requests": "Aucune demande d'ami",
+"No recent allies": "Aucun allié récent",
+"Decline this friend request?": "Refuser cette demande d'ami ?",
+"Today": "Aujourd'hui",
+"1 day ago": "Il y a 1 jour",
+"Activity": "Activité",
+"Last met": "Dernière rencontre",
+"Pinned": "Épinglé",
 "Track recipe": "Suivre la recette",
 "Untrack recipe": "Ne plus suivre la recette",
 "In your quest tracker": "Dans votre suivi de quêtes",
@@ -2779,6 +2790,8 @@
 },
 "templates": {
 "You need more %s": "Il vous faut plus de %s",
+"Requests (%s)": "Demandes (%s)",
+"%s days ago": "Il y a %s jours",
 "Needs level %s": "Niveau %s requis",
 "Spirit Healer: faster, %s sickness": "Esprit guérisseur : plus rapide, %s de mal de résurrection",
 "Levels %s-%s": "Niveaux %s-%s",
