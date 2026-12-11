@@ -49,12 +49,12 @@ class ChatShotsTest {
     private val H = 1080 - Strip.HEIGHT
 
     @Before fun clean() {
-        ChatFilter.reset()
+        ChatFilter.reset(); ChatTabKeep.reset()
         System.getenv("CHAT_ART_ROOT")?.let { root ->
             ArtHarvest::class.java.getDeclaredField("rootDir").apply { isAccessible = true }.set(null, File(root)) }
     }
 
-    @After fun after() { ChatFilter.reset() }
+    @After fun after() { ChatFilter.reset(); ChatTabKeep.reset() }
 
     private fun lay(v: View, w: Int = W, h: Int = H) {
         v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
@@ -150,10 +150,13 @@ class ChatShotsTest {
     }
 
     /** the field's words and the colour of its first character */
+    /** issue 693: the chip left of the field says where the message goes (the game's header for it, its colour); the field holds the
+     *  words only, in the same colour. Read as one line, as the field read before: "Party: need one more" */
     private fun fieldText(v: ChatView): Pair<String, Int> {
         val t = input(v).text
-        val c = (t as? Spanned)?.getSpans(0, 1, ForegroundColorSpan::class.java)?.firstOrNull()?.foregroundColor ?: 0
-        return t.toString() to c
+        val c = if (t.isNotEmpty() && field<String>(v, "typed").isNotEmpty())
+            (t as? Spanned)?.getSpans(0, 1, ForegroundColorSpan::class.java)?.firstOrNull()?.foregroundColor ?: 0 else v.chipColour()
+        return (v.headerText() + " " + t) to c
     }
 
     // ---------------------------------------------------------------- the header and its colour
@@ -164,14 +167,17 @@ class ChatShotsTest {
         watch(v)
         assertEquals("Say: Message" to Color.WHITE, fieldText(v))
         shot(v, "chat_log_say")
-        // RB: the next type, Party (the header and the words in the party's colour)
+        // RB: the next tab (issue 693: All | Say | Party ...): RB twice, the Party tab (the chip and the words in the party's colour)
         press(v, "PADRSHOULDER")
+        assertEquals("SAY", field<String>(v, "tabId"))
+        press(v, "PADRSHOULDER")
+        assertEquals("PARTY", field<String>(v, "tabId"))
         call(v, "setTyped", "need one more for DM")
         val (t, c) = fieldText(v)
         assertEquals("Party: need one more for DM", t)
         assertEquals(Color.parseColor("#AAABFE"), c)
         val sp = input(v).text as Spanned
-        assertTrue("the words in the type's colour too", sp.getSpans(t.length - 3, t.length, ForegroundColorSpan::class.java)
+        assertTrue("the words in the type's colour too", sp.getSpans(sp.length - 3, sp.length, ForegroundColorSpan::class.java)
             .any { it.foregroundColor == Color.parseColor("#AAABFE") })
         shot(v, "chat_log_party")
         // a whisper: "Tell Name:" in the whisper's pink
@@ -302,14 +308,20 @@ class ChatShotsTest {
 
     @Test fun aChannelsHeaderNamesThatChannelNeverAnEarlierOneOnItsNumber() {
         val v = chat()
-        ChatView::class.java.getDeclaredField("type").apply { isAccessible = true }.set(v, "CHANNEL:2")
-        call(v, "applyType")
+        call(v, "chooseType", "CHANNEL:2")                    // All's target: Trade (kept by its NAME, issue 693)
         assertTrue(fieldText(v).first, fieldText(v).first.startsWith("2. Trade - City: "))
-        // Trade left, another channel joined on its number: the header names the new one, not the log's last Trade line
+        assertEquals("Trade", v.chipLabel())
+        // Trade left, another channel joined on its number: never sent to the new one by Trade's old number: Say again
         val chans = JSONArray().put(JSONObject().put("i", 1).put("n", "General")).put(JSONObject().put("i", 2).put("n", "Crafters"))
         v.update(JSONObject().put("can", JSONObject().put("party", true).put("guild", true).put("raid", false).put("chans", chans)))
         idle(); lay(v)
-        assertTrue(fieldText(v).first, fieldText(v).first.startsWith("2. Crafters: "))
+        assertTrue(fieldText(v).first, fieldText(v).first.startsWith("Say: "))
+        // Trade on a new number: its tab and target follow the name
+        val moved = JSONArray().put(JSONObject().put("i", 1).put("n", "General")).put(JSONObject().put("i", 5).put("n", "Trade"))
+        v.update(JSONObject().put("can", JSONObject().put("party", true).put("guild", true).put("raid", false).put("chans", moved)))
+        idle(); lay(v)
+        call(v, "chooseType", "CHANNEL:Trade")
+        assertEquals("CHANNEL:5", field<String>(v, "type"))
     }
 
     @Test fun theFieldShowsTheEndOfALongMessageAfterTheBoardTurns() {

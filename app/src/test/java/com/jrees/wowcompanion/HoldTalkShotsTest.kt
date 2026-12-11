@@ -348,10 +348,11 @@ class HoldTalkShotsTest {
     /** a chat in a group and a guild, General and Trade joined, Mirelle whispered */
     private fun chatWithChannels(): ChatView {
         val v = chat()
-        v.update(JSONObject().put("v", "chat37").put("s", 77L).put("n", 1).put("lines", JSONArray())
+        // issue 693: the whisper's tab is a whisper partner's (Mirelle whispered): the chip's list, hold to talk's tabs
+        v.update(JSONObject().put("v", "chat37").put("s", 77L).put("n", 1).put("lines", JSONArray()
+            .put(JSONObject().put("i", 900).put("ch", "whisper").put("who", "Mirelle").put("text", "hi")))
             .put("can", JSONObject().put("party", true).put("guild", true).put("raid", false).put("chans", JSONArray()
                 .put(JSONObject().put("i", 1).put("n", "General - Elwynn Forest")).put(JSONObject().put("i", 2).put("n", "Trade - City")))))
-        set(v, "whisperName", "Mirelle")
         idle()
         return v
     }
@@ -361,8 +362,9 @@ class HoldTalkShotsTest {
         TalkKeep.reset()
         val v = chatWithChannels()
         val tabs = v.talkTabs()
-        assertEquals(listOf("SAY", "PARTY", "GUILD", "YELL", "CHANNEL:1", "CHANNEL:2", "WHISPER"), tabs.map { it.key })
-        assertEquals(listOf("Say", "Party", "Guild", "Yell", "General", "Trade", "→ Mirelle"), tabs.map { it.label })
+        // issue 693: the chip's own list and order (Say, Yell, the group's, the channels, the whisper partners)
+        assertEquals(listOf("SAY", "YELL", "PARTY", "GUILD", "CHANNEL:1", "CHANNEL:2", "WHISPER"), tabs.map { it.key })
+        assertEquals(listOf("Say", "Yell", "Party", "Guild", "General", "Trade", "→ Mirelle"), tabs.map { it.label })
         assertFalse("never an invented Officer tab", tabs.any { it.key == "OFFICER" })
         // the last used chat: Party (the composer's send)
         set(v, "type", "PARTY"); call(v, "applyType"); call(v, "setTyped", "omw"); call(v, "doSend")
@@ -498,7 +500,7 @@ class HoldTalkShotsTest {
         cast.onTalkTab = { picked = it }
         val (wKey, wBox) = cast.talkTabBoxes.last()
         assertTrue(cast.talkPanelTouch(wBox.centerX(), wBox.centerY()))
-        assertEquals("WHISPER", wKey); assertEquals("WHISPER", picked)
+        assertEquals("WHISPER:Mirelle", wKey); assertEquals("WHISPER:Mirelle", picked)      // a whisper tab by its person (issue 693)
         assertTrue(t.pick("WHISPER"))
         val tell = v.talkChannel("WHISPER", "Mirelle")
         assertEquals("Tell Mirelle: ", tell.second)

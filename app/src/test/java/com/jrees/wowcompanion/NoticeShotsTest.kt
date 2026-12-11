@@ -234,7 +234,10 @@ class NoticeShotsTest {
         // the refresh ended: its button goes, a touch there is the Chat room's again
         home.onNotice(JSONObject().put("type", "notice").put("kind", "shard").put("id", "1-1").put("ended", true)); drawPane(home)
         assertTrue(bang(home).isEmpty)
-        rooms.clear(); touch(pane(home), b.centerX(), b.centerY())
+        // (issue 693: the chat tab button now stands at the top of the well where the notice was: a touch under it)
+        val tb = pane(home).javaClass.getDeclaredField("tabBtn").apply { isAccessible = true }.get(pane(home)) as RectF
+        val y = if (RectF(tb).apply { inset(-8f, -8f) }.contains(b.centerX(), b.centerY())) tb.bottom + 40f else b.centerY()
+        rooms.clear(); touch(pane(home), b.centerX(), y)
         assertEquals(listOf(Room.CHAT), rooms.toList())
     }
 

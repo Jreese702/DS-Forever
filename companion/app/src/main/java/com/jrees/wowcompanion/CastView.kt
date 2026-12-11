@@ -595,7 +595,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
             val label = android.text.TextUtils.ellipsize(Tr.t(t.label), android.text.TextPaint(tp), fitW,
                 android.text.TextUtils.TruncateAt.END).toString()
             c.drawText(label, r.centerX(), r.centerY() + 10f, tp)
-            hits += t.key to RectF(r)
+            hits += t.id to RectF(r)                 // a whisper by its person (TalkTabs.Tab.id)
         }
         talkTabBoxes = hits
         UiKit.moveArrows(c, rects[sel], left = p.tabs.size > 1, right = p.tabs.size > 1, words = false)     // "Wrap around" (2026-11-17)

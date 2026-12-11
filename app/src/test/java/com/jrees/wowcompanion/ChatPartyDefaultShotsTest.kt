@@ -43,12 +43,12 @@ class ChatPartyDefaultShotsTest {
     private val H = 1080 - Strip.HEIGHT
 
     @Before fun clean() {
-        ChatFilter.reset()
+        ChatFilter.reset(); ChatTabKeep.reset()
         System.getenv("CHAT_ART_ROOT")?.let { root ->
             ArtHarvest::class.java.getDeclaredField("rootDir").apply { isAccessible = true }.set(null, File(root)) }
     }
 
-    @After fun after() { ChatFilter.reset() }
+    @After fun after() { ChatFilter.reset(); ChatTabKeep.reset() }
 
     private fun lay(v: View, w: Int = W, h: Int = H) {
         v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
@@ -104,11 +104,9 @@ class ChatPartyDefaultShotsTest {
     /** the player's pick by hand (RB / LB on the type row, a tap on its tab) */
     private fun pick(v: ChatView, key: String) { call(v, "chooseType", key); idle(); lay(v) }
 
-    private fun fieldText(v: ChatView): Pair<String, Int> {
-        val t = field<EditText>(v, "input").text
-        val c = (t as? Spanned)?.getSpans(0, 1, ForegroundColorSpan::class.java)?.firstOrNull()?.foregroundColor ?: 0
-        return t.toString() to c
-    }
+    /** issue 693: where the message goes is the CHIP left of the field now (its words, the game's header for it, its colour); the field
+     *  holds the words only. Read as one line, as the field read before: "Party: Message" */
+    private fun fieldText(v: ChatView): Pair<String, Int> = (v.headerText() + " " + field<EditText>(v, "input").text) to v.chipColour()
 
     private fun shot(v: View, name: String) {
         val d = out ?: return
@@ -223,5 +221,39 @@ class ChatPartyDefaultShotsTest {
         feed(v, party = true)
         assertEquals("PARTY", type(v))
         assertTrue("the add-on learns it at the next landing or send, not now: $taps", taps.isEmpty())
+    }
+
+    // ---------------------------------------------------------------- issue 693: the group moves All's target, never the tab
+
+    private fun tab(v: ChatView): String = field(v, "tabId")
+    private fun openTab(v: ChatView, id: String) { call(v, "openTab", id, true); idle(); lay(v) }
+
+    @Test fun aGroupJoinMovesAllsTargetNotTheTab() {
+        val v = chat(party = false)
+        openTab(v, "GUILD")
+        feed(v, party = true)                                    // joined a party while reading the Guild tab
+        assertEquals("the tab stays", "GUILD", tab(v))
+        assertEquals("the Guild tab sends to Guild", "GUILD", type(v))
+        openTab(v, "ALL")
+        assertEquals("All's own target moved to Party", "PARTY", type(v))
+        shot(v, "chat693_all_party_after_join")
+    }
+
+    @Test fun allsTargetSurvivesTabSwitching() {
+        val v = chat(party = true)
+        pick(v, "GUILD")                                         // All's target by hand
+        openTab(v, "SAY"); assertEquals("SAY", type(v))
+        openTab(v, "PARTY"); assertEquals("PARTY", type(v))
+        openTab(v, "ALL")
+        assertEquals("GUILD", type(v))
+        assertEquals("Guild", v.chipLabel())
+    }
+
+    @Test fun aTabThatWentFallsBackToAll() {
+        val v = chat(party = true)
+        openTab(v, "PARTY")
+        feed(v, party = false)                                   // left the group: the Party tab went
+        assertEquals("ALL", tab(v))
+        assertEquals("SAY", type(v))
     }
 }
