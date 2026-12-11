@@ -7102,11 +7102,11 @@ function MERCH.buy(i, info, k, price, stack, left)
         local done, err = run(function() BuyMerchantItem(i, n) end)
         return done, err, n or stack
     end
-    local refundable = TB(function() return C_MerchantFrame.IsMerchantItemRefundable(i) end)
+    -- the game's own button (vanilla MerchantFrame.lua MerchantFrame_UpdateMerchantInfo) sets showNonrefundablePrompt = isHeirloom,
+    -- which this client hard-codes false: so never set here (a non-refundable flag would show the wrong question)
     local button = {
         count = stack, price = price, link = TS(function() return GetMerchantItemLink(i) end),
         texture = TN(function() return info.texture end), name = TS(function() return info.name end),
-        showNonrefundablePrompt = (refundable == false) or nil,
     }
     function button.GetID() return i end
     local done, err = run(function() confirm(button, n) end)
