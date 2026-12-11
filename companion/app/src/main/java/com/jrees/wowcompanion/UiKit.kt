@@ -742,6 +742,41 @@ object UiKit {
         if (focus) focus(c, r)
     }
 
+    /**
+     * issue 693: HOME'S CHAT TAB BAND, the twin of the map's zone band beside it (the owner: "make sure that it looks fancy and fits
+     * esthetically"): the open tab's name ([label], already translated) centred in its chat [colour] on the game's zone bar plate, and
+     * at its right end a square button of the same plate with a gold chevron (down; up while the list is [open], a soft gold wash then),
+     * a gold dot on its corner while another tab has something unread ([unread]). [r] is the whole band, button included.
+     */
+    fun chatTabBand(c: Canvas, r: RectF, label: String, colour: Int, open: Boolean, unread: Boolean, down: Boolean = false) {
+        val bs = r.height()
+        val btn = RectF(r.right - bs, r.top, r.right, r.bottom)
+        val band = RectF(r.left, r.top, btn.left - 6f, r.bottom)
+        bandPlate(c, band)
+        val p = bodyPaint(zoneTextSize(label, band.width(), band.height()), colour).apply {
+            textAlign = Paint.Align.CENTER; setShadowLayer(3f, 0f, 1f, Color.BLACK)
+        }
+        c.drawText(fitEnd(label, p, band.width() - ZONE_TEXT_INSET), band.centerX(), band.centerY() - (p.ascent() + p.descent()) / 2f, p)
+        pressed(c, btn, down) {
+            bandPlate(c, btn)
+            if (open) glow(c, RectF(btn.left + bs * 0.16f, btn.top + bs * 0.16f, btn.right - bs * 0.16f, btn.bottom - bs * 0.16f), SOFT_GOLD, 0.7f)
+            val cx = btn.centerX(); val cy = btn.centerY(); val a = bs * 0.17f
+            chev.reset()
+            if (open) { chev.moveTo(cx - a, cy + a * 0.5f); chev.lineTo(cx + a, cy + a * 0.5f); chev.lineTo(cx, cy - a * 0.6f) }
+            else { chev.moveTo(cx - a, cy - a * 0.5f); chev.lineTo(cx + a, cy - a * 0.5f); chev.lineTo(cx, cy + a * 0.6f) }
+            chev.close()
+            pFlat.style = Paint.Style.FILL; pFlat.color = Color.BLACK; pFlat.alpha = 150
+            c.save(); c.translate(0f, 2f); c.drawPath(chev, pFlat); c.restore()
+            pFlat.alpha = 255; pFlat.color = Theme.gold; c.drawPath(chev, pFlat)
+            pFlat.style = Paint.Style.STROKE; pFlat.strokeWidth = 1.5f; pFlat.color = Color.rgb(120, 84, 20); c.drawPath(chev, pFlat)
+        }
+        if (unread) {
+            pFlat.style = Paint.Style.FILL; pFlat.color = Color.BLACK; c.drawCircle(btn.right - 9f, btn.top + 9f, 9f, pFlat)
+            pFlat.color = Theme.gold; c.drawCircle(btn.right - 9f, btn.top + 9f, 7f, pFlat)
+        }
+    }
+    private val chev = android.graphics.Path()
+
     /** a drawn envelope in the HUD's colours (no kit picture on the device yet): the parchment body, its flap's V, a gold edge */
     private fun envelope(c: Canvas, b: RectF) {
         pFlat.style = Paint.Style.FILL; pFlat.color = Color.rgb(222, 205, 168)

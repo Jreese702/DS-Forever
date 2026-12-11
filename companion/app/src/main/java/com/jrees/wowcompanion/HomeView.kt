@@ -6241,26 +6241,12 @@ class HomeView(
          * when another tab has something unread. Returns its box
          */
         private fun drawTabButton(c: Canvas, x: Float, y: Float): RectF {
+            // the map's zone band's twin (UiKit.chatTabBand): the same plate, height and square button as the zone name and Calendar
             val f = chatView.tabFace()
-            val p = UiKit.bodyPaint(25f, f.colour).apply { textAlign = Paint.Align.LEFT; setShadowLayer(3f, 0f, 1f, Color.BLACK) }
-            val words = Tr.t(f.label)
-            val w = (p.measureText(words) + 84f).coerceIn(130f, width - 2f * x)
-            val r = RectF(x, y, x + w, y + 50f)
-            UiKit.tab(c, r, "", chatTabsOpen, onTop = false)
-            val ty = r.centerY() - 5f - (p.ascent() + p.descent()) / 2f
-            c.drawText(android.text.TextUtils.ellipsize(words, TextPaint(p), w - 76f, TextUtils.TruncateAt.END).toString(), r.left + 28f, ty, p)
-            // the chevron: down when closed, up when its pop-up is open
-            val cx = r.right - 30f; val cy = r.centerY() - 5f
-            chev.reset()
-            if (chatTabsOpen) { chev.moveTo(cx - 9f, cy + 5f); chev.lineTo(cx + 9f, cy + 5f); chev.lineTo(cx, cy - 6f) }
-            else { chev.moveTo(cx - 9f, cy - 5f); chev.lineTo(cx + 9f, cy - 5f); chev.lineTo(cx, cy + 6f) }
-            chev.close()
-            chevPaint.color = Theme.gold; c.drawPath(chev, chevPaint)
-            if (chatView.otherTabUnread()) { chevPaint.color = Theme.gold; c.drawCircle(r.right - 10f, r.top + 10f, 7f, chevPaint) }
+            val r = RectF(x, y, width - x, y + (ZONE_BAND_BOTTOM - ZONE_BAND_TOP))
+            UiKit.chatTabBand(c, r, Tr.t(f.label), f.colour, chatTabsOpen, chatView.otherTabUnread(), down = onTabBtn)
             return r
         }
-        private val chev = android.graphics.Path()
-        private val chevPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         /** P2: ([x], [y]) in the pane's px is on the "!" button (a hold there is the button's, never edit mode's) */
         fun onBang(x: Float, y: Float): Boolean = !bang.isEmpty && notice != null && RectF(bang).apply { inset(-10f, -10f) }.contains(x, y)
         private var onBang = false
@@ -6276,10 +6262,13 @@ class HomeView(
                 return true
             }
             // issue 693: a touch that starts on the tab button opens (or closes) its pop-up, never the Chat room
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) onTabBtn = !tabBtn.isEmpty && RectF(tabBtn).apply { inset(-8f, -8f) }.contains(e.x, e.y)
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                onTabBtn = !tabBtn.isEmpty && RectF(tabBtn).apply { inset(-8f, -8f) }.contains(e.x, e.y)
+                if (onTabBtn) invalidate()                  // the button's pressed look
+            }
             if (onTabBtn) {
-                if (e.actionMasked == MotionEvent.ACTION_UP) { onTabBtn = false; chatTabs(!chatTabsOpen) }
-                if (e.actionMasked == MotionEvent.ACTION_CANCEL) onTabBtn = false
+                if (e.actionMasked == MotionEvent.ACTION_UP) { onTabBtn = false; invalidate(); chatTabs(!chatTabsOpen) }
+                if (e.actionMasked == MotionEvent.ACTION_CANCEL) { onTabBtn = false; invalidate() }
                 return true
             }
             // a tap opens the full CHAT ROOM (the user, 2026-10-05: "Tap Home's chat panel", now that the Controller room has Chat's
@@ -6327,9 +6316,11 @@ class HomeView(
         // rows as tall as the room under the button allows (58 px, down to 46), so the list hangs from the button and leaves it in sight
         val roomBelow = height - 8f - (btn.bottom + 4f)
         val rowH = ((roomBelow - 38f - titleH) / faces.size.coerceAtLeast(1)).coerceIn(46f, 58f)
-        // as wide as its longest name needs (the dot and the swatch beside it), never past the page
+        // the band's own width (the list drops from the whole band, as the game's drop-downs do), never narrower than its longest
+        // name needs (the swatch and the dot beside it), never past the page
         val probe = UiKit.bodyPaint(28f, Color.WHITE)
-        val w = (faces.maxOfOrNull { probe.measureText(Tr.t(it.label)) } ?: 0f).plus(130f).coerceIn(maxOf(320f, btn.width() + 60f), 520f)
+        val need = (faces.maxOfOrNull { probe.measureText(Tr.t(it.label)) } ?: 0f) + 130f
+        val w = maxOf(btn.width(), need, 320f).coerceAtMost(width - 16f)
         val h = 24f + titleH + rowH * faces.size + 14f
         val left = btn.left.coerceIn(8f, width - w - 8f)
         // hanging from the button, over the parts below it (the owner: "It can open and overlay the other home elements for space"); a
