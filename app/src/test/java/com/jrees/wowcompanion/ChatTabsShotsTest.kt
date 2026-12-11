@@ -278,6 +278,8 @@ class ChatTabsShotsTest {
         lay(v); idle(); lay(v)
         openTab(v, "WHISPER:Jaina-Proudmoore")
         shot(v, "chat693_narrow_row")
+        // the row is laid out as it draws: draw it here too (shot() draws only when a shots folder is given)
+        v.draw(Canvas(Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)))
         val keys = field<List<String>>(field<Any>(v, "head"), "keys")
         assertEquals("ALL", keys.first())
         assertTrue(keys.contains("WHISPER:Jaina-Proudmoore"))
