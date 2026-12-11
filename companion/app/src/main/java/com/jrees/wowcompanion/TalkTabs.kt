@@ -12,7 +12,10 @@ package com.jrees.wowcompanion
  */
 class TalkTabs {
     /** one tab: [key] the composer's type (SAY .. WHISPER, "CHANNEL:<n>"), [label] the Chat room's tab name, [whisper] its person */
-    data class Tab(val key: String, val label: String, val colour: Int, val whisper: String = "")
+    data class Tab(val key: String, val label: String, val colour: Int, val whisper: String = "") {
+        /** one tab of the panel: a whisper by its person (issue 693: a tab per recent whisper partner), the rest by their key */
+        val id: String get() = if (key == "WHISPER" && whisper.isNotEmpty()) "WHISPER:$whisper" else key
+    }
 
     var tabs: List<Tab> = emptyList(); private set
     var sel = 0; private set
@@ -45,7 +48,7 @@ class TalkTabs {
 
     /** the chats changed while the panel is up: the chosen one stays if it is still there, else Say */
     fun refresh(ts: List<Tab>) {
-        val k = now()?.key
+        val k = now()?.id
         tabs = ts
         sel = k?.let { index(it) } ?: index(TalkKeep.SAY) ?: 0
     }
@@ -55,5 +58,7 @@ class TalkTabs {
 
     fun clear() { tabs = emptyList(); sel = 0 }
 
-    private fun index(key: String): Int? = tabs.indexOfFirst { it.key == key }.takeIf { it >= 0 }
+    /** a tab by its [Tab.id], else by its key (a bare "WHISPER": the first whisper's tab) */
+    private fun index(key: String): Int? = (tabs.indexOfFirst { it.id == key }.takeIf { it >= 0 }
+        ?: tabs.indexOfFirst { it.key == key }.takeIf { it >= 0 })
 }

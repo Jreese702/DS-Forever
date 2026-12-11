@@ -52,6 +52,10 @@ class ChatPad {
         object Send : Focus() { override fun toString() = "Send" }
         /** chat40: the world-refresh notice's "!" over the log (while [Scene.notice]) */
         object Notice : Focus() { override fun toString() = "Notice" }
+        /** issue 693: the send-target chip left of the message bar (a stop only on the All tab: [Scene.chip]) */
+        object Chip : Focus() { override fun toString() = "Chip" }
+        /** the chip's picker, its row [i] (while [Scene.picker]) */
+        data class Pick(val i: Int) : Focus()
     }
 
     /** What the module shows right now, as far as the controller needs it. */
@@ -68,6 +72,11 @@ class ChatPad {
         val defaultBoard: Board = Board.KEYS,   // what A on the bar opens (the Settings choice, the user's default: the keyboard)
         val voice: Boolean = false,             // X is voice's (Voice typing on, a microphone): X on the log screen starts it
         val notice: Boolean = false,            // chat40: the world-refresh notice and its "!" show over the log (the log screen)
+        val chip: Boolean = false,              // issue 693: the chip can be pressed (the All tab); else it is no stop
+        val picker: Boolean = false,            // the chip's picker is open
+        val picks: Int = 0,                     // its rows
+        val pickNow: Int = 0,                   // the row of All's target now (the picker opens there)
+        val filter: Boolean = true,             // the checklist is offered (the All tab only: the owner, "The chat filter should only show in the all tab")
     ) {
         /** the checklist's boxes: All and every column's */
         val menuItems: Int get() = 1 + menuCols.sum()
@@ -94,6 +103,10 @@ class ChatPad {
         object Voice : Act() { override fun toString() = "Voice" }
         /** chat40: the "!" pressed: the game's Refresh now (Home's route, Chat's chcmd column 1) */
         object NoticeGo : Act() { override fun toString() = "NoticeGo" }
+        /** issue 693: the chip's picker opens / closes */
+        data class Picker(val open: Boolean) : Act()
+        /** the picker's row [i] chosen: All's target now (the picker closes) */
+        data class Target(val i: Int) : Act()
     }
 
     /** where the cursor is; null before the module shows */
@@ -105,7 +118,7 @@ class ChatPad {
     private var menuCol = 0
 
     /** B leads Home (nothing open that B would close first): the Home button shows it */
-    fun leadsHome(s: Scene) = !s.menu && !s.view && s.board == Board.NONE && s.selected == null
+    fun leadsHome(s: Scene) = !s.menu && !s.view && !s.picker && s.board == Board.NONE && s.selected == null
 
     /**
      * The module opens: the cursor is there at once, on what is chosen (the standing rule, 09-30). Quick chat is up from the start
@@ -141,21 +154,26 @@ class ChatPad {
             Focus.Send -> if (s.board == Board.QUICK) Focus.Send else Focus.Field
             // the notice went (or a board / the menu covers it): the top line, else the bar
             Focus.Notice -> if (noticeStop(s)) Focus.Notice else if (s.lines > 0) lineFocus(0, s) else Focus.Field
+            // the chip is a stop only where it can be pressed (the All tab), and not under the keyboard
+            Focus.Chip -> if (s.chip && s.board != Board.KEYS) Focus.Chip else Focus.Field
+            is Focus.Pick -> if (!s.picker || s.picks == 0) (if (s.chip) Focus.Chip else Focus.Field) else Focus.Pick(f.i.coerceIn(0, s.picks - 1))
         }
         if (s.menu && focus !is Focus.Menu) focus = Focus.Menu(lastMenu.coerceIn(0, s.menuItems - 1))
+        if (s.picker && !s.menu && focus !is Focus.Pick && s.picks > 0) focus = Focus.Pick(s.pickNow.coerceIn(0, s.picks - 1))
     }
 
     /** One press. Returns what the module is to do, in order; the cursor has already moved. */
     fun press(key: String, s: Scene): List<Act> {
         settle(s)
         val f = focus ?: Focus.Field.also { focus = it }       // never waits for a second press
+        if (s.picker) return picker(key, f, s)
         return when (key) {
             "PADLSHOULDER" -> listOf(Act.Type(-1))
             "PADRSHOULDER" -> listOf(Act.Type(1))
             // the user, 10-09: Start opens Home's pause wheel in every room, so the filter menu is on Select / View; Start reaches
             // the room only while the keyboard is up (Home asks ownsStart()), and the keyboard takes it as Send. The input up: no
             // filters there (the user, b121)
-            "PADBACK" -> if (s.board != Board.NONE) emptyList() else menu(f, s)
+            "PADBACK" -> if (s.board != Board.NONE || (!s.filter && !s.menu)) emptyList() else menu(f, s)
             // Start: Send while quick chat is up (the keyboard takes its own Start before this); the room has it only then
             "PADFORWARD" -> if (s.board == Board.QUICK && !s.menu) listOf(Act.Send) else emptyList()
             // VOICE (the user's pick 2026-11-16, "X starts voice everywhere in Chat; from a chat line, the cursor jumps to the message bar.
@@ -172,6 +190,23 @@ class ChatPad {
             "PAD2" -> b(f, s)
             "PAD4" -> bar(s)
             else -> emptyList()
+        }
+    }
+
+    /**
+     * issue 693: THE CHIP'S PICKER while it is open: up / down its rows, A picks (All's target; the picker closes, the cursor back on the
+     * chip), B / Y / the chip's own A again close it; LB / RB still change the tab (the picker closes with it)
+     */
+    private fun picker(key: String, f: Focus, s: Scene): List<Act> {
+        val i = (f as? Focus.Pick)?.i ?: s.pickNow.coerceIn(0, maxOf(0, s.picks - 1))
+        return when (key) {
+            "PADDUP" -> { focus = Focus.Pick(maxOf(0, i - 1)); listOf(Act.Glow) }
+            "PADDDOWN" -> { focus = Focus.Pick(minOf(s.picks - 1, i + 1)); listOf(Act.Glow) }
+            "PAD1" -> { focus = Focus.Chip; listOf(Act.Target(i), Act.Picker(false)) }
+            "PAD2", "PAD4" -> { focus = Focus.Chip; listOf(Act.Picker(false)) }
+            "PADLSHOULDER" -> { focus = Focus.Field; listOf(Act.Picker(false), Act.Type(-1)) }
+            "PADRSHOULDER" -> { focus = Focus.Field; listOf(Act.Picker(false), Act.Type(1)) }
+            else -> listOf(Act.Glow)
         }
     }
 
@@ -266,6 +301,8 @@ class ChatPad {
         Focus.Field -> if (s.lines > 0) lineFocus(s.lines - 1, s) else if (noticeStop(s)) Focus.Notice else f
         Focus.Send -> if (s.lines > 0) lineFocus(s.lines - 1, s) else f
         Focus.Notice -> f
+        Focus.Chip -> if (s.lines > 0) lineFocus(s.lines - 1, s) else f
+        is Focus.Pick -> f
     }
 
     private fun down(f: Focus, s: Scene): Focus = when (f) {
@@ -279,6 +316,8 @@ class ChatPad {
         // down from Send: back to the phrase picked last (where the cursor came from)
         Focus.Send -> Focus.Quick(lastQuick.coerceIn(0, s.quickTiles - 1))
         Focus.Notice -> if (s.lines > 0) lineFocus(0, s) else Focus.Field
+        Focus.Chip -> if (s.board == Board.QUICK) Focus.Quick(lastQuick.coerceIn(0, s.quickTiles - 1)) else f
+        is Focus.Pick -> f
     }
 
     private fun side(f: Focus, s: Scene, step: Int): List<Act> {
@@ -295,8 +334,12 @@ class ChatPad {
             is Focus.Menu -> focus = Focus.Menu(menuMove(f.m, s, step, 0))
             // the bar with quick chat up: the field and its Send, side by side
             Focus.Send -> if (step < 0) focus = Focus.Field
-            Focus.Field -> if (s.board == Board.QUICK) { if (step > 0) focus = Focus.Send }
+            // issue 693: left from the field onto the chip where it can be pressed (the All tab: the first tab, so left had nothing to do)
+            Focus.Field -> if (step < 0 && s.chip && !s.menu && s.board != Board.KEYS) focus = Focus.Chip
+                           else if (s.board == Board.QUICK) { if (step > 0) focus = Focus.Send }
                            else if (!s.menu && s.board == Board.NONE) return listOf(Act.Type(step))
+            Focus.Chip -> if (step > 0) focus = Focus.Field
+            is Focus.Pick -> {}
             // THE TYPE ON THE D-PAD TOO (the user: "before opening the message window, I want the message type tabs to be able to be
             // changed by left and right on the Dpad in the chat module"): on the log screen, from the bar or a line; a SELECTED
             // line keeps left / right for its links (above)
@@ -326,6 +369,8 @@ class ChatPad {
         is Focus.Menu -> listOf(Act.Filter(f.m))
         Focus.Send -> listOf(Act.Send)
         Focus.Notice -> listOf(Act.NoticeGo)
+        Focus.Chip -> if (s.chip) { focus = Focus.Pick(s.pickNow.coerceIn(0, maxOf(0, s.picks - 1))); listOf(Act.Picker(true)) } else listOf(Act.Glow)
+        is Focus.Pick -> listOf(Act.Target(f.i), Act.Picker(false))
         // A on the bar: THE INPUT, the one the Settings name (the user, b121: "it should still open with A after opening it"); with
         // quick chat already up, the keyboard (what a phrase put in the bar can be changed there)
         Focus.Field -> when {

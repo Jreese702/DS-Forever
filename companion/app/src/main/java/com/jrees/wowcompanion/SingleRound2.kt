@@ -19,18 +19,22 @@ import android.graphics.RectF
  *    map shows them, on the glass
  */
 object SingleRound2 {
-    /** the chat sheet's chips (L / R step them): their words and the chat types each shows (null = every line the checklist shows) */
-    val CHIPS: List<Pair<String, Set<String>?>> = listOf("All" to null, "Guild" to setOf("guild", "officer"),
-        "Party" to setOf("party", "party_leader", "raid", "raid_leader", "raid_warning", "instance_chat", "instance_chat_leader"),
-        "Whisper" to setOf("whisper", "whisper_inform", "bn_whisper", "bn_whisper_inform"),
-        "Say" to setOf("say", "yell", "emote", "text_emote"), "Trade" to emptySet())
+    /**
+     * the chat sheet's chips (L / R step them): their words and the [ChatTabs] kind each shows (issue 693: the chat tabs' own filters;
+     * the old sets named kinds Chat.lua never sends, such as "whisper_inform" and "instance_chat"); All = every line the checklist shows.
+     * Party covers the raid too (the sheet has no Raid chip); Trade = the joined channel named Trade
+     */
+    val CHIPS: List<Pair<String, ChatTabs.Kind>> = listOf("All" to ChatTabs.Kind.ALL, "Guild" to ChatTabs.Kind.GUILD,
+        "Party" to ChatTabs.Kind.PARTY, "Whisper" to ChatTabs.Kind.WHISPER, "Say" to ChatTabs.Kind.SAY, "Trade" to ChatTabs.Kind.CHANNEL)
 
-    /** chip [i] shows a line of type [ch] in channel [chan] (Trade: the numbered channel named Trade) */
+    /** chip [i] shows a line of type [ch] in channel [chan] */
     fun chipShows(i: Int, ch: String, chan: String): Boolean {
-        val c = CHIPS.getOrNull(i) ?: return true
-        val set = c.second ?: return true
-        if (c.first == "Trade") return ch == "channel" && chan.contains("Trade")
-        return ch in set
+        val (name, kind) = CHIPS.getOrNull(i) ?: return true
+        return when (kind) {
+            ChatTabs.Kind.CHANNEL -> ChatTabs.kindShows(kind, ch, chan, channel = name)
+            ChatTabs.Kind.PARTY -> ChatTabs.kindShows(kind, ch, chan) || ChatTabs.kindShows(ChatTabs.Kind.RAID, ch, chan)
+            else -> ChatTabs.kindShows(kind, ch, chan)
+        }
     }
 
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)

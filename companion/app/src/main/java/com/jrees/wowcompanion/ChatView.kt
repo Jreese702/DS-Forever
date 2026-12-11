@@ -56,6 +56,8 @@ private const val BAR_H = 80
 private const val TAB_LEFT = 16f
 private const val TAB_W = 170f
 private const val TABS_RIGHT = 150f
+/** issue 693: the narrowest a tab of the row gets before tabs are left out (ChatTabs.window) */
+private const val TAB_MIN_W = 150f
 
 private fun lp(w: Int, h: Int, weight: Float = 0f) =
     LinearLayout.LayoutParams(w, h).apply { if (weight > 0f) this.weight = weight }
@@ -157,18 +159,23 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
      */
     override fun keepUi(): Map<String, String> = buildMap {
         if (typed.isNotEmpty()) put("typed", typed)
-        put("type", type)
-        if (whisperName.isNotEmpty()) put("whisper", whisperName)
+        // issue 693: the tab open, All's own target, and this login's whisper partners (a whisper opened from another room has no line yet)
+        put("tab", tabId)
+        put("allTarget", allTarget.id)
+        if (partners.list.isNotEmpty()) put("partners", partners.list.joinToString("\n"))
         if (board != Board.NONE) put("board", board.name)
         group?.let { put("group", it.name) }        // a rebuild is not a group change: a pick by hand while grouped stays
     }
     override fun restoreUi(k: Map<String, String>) {
         post {
-            k["whisper"]?.let { w -> if (ChatNames.canWhisper(w)) whisperName = w }
-            k["type"]?.let { t -> if (t != "WHISPER" || whisperName.isNotEmpty()) type = t }
+            k["partners"]?.split("\n")?.asReversed()?.forEach { partners.touch(it) }
+            k["allTarget"]?.let { id -> ChatTabs.Target.fromKey(id, chans = chans)?.let { allTarget = it } }
+            // the tab only when it is still there (ChatTabs.find: gone = All)
+            k["tab"]?.let { id -> tabId = ChatTabs.find(id, tabsNow()).id }
             k["typed"]?.let { typed = it }
             k["group"]?.let { g -> ChatGroupDefault.Group.values().firstOrNull { it.name == g }?.let { group = it } }
-            applyType()
+            syncTarget(tell = true)
+            refill()
             val b = k["board"]?.let { n -> Board.values().firstOrNull { it.name == n } } ?: Board.NONE
             if (b != Board.NONE) { setBoard(b, animate = false); pad.focus = if (b == Board.QUICK) pad.quickFocus(scene()) else Focus.Field }
             showTyped(); invalidate()
@@ -228,7 +235,21 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     private var legacyN = -1    // an addon from before line numbers: the last document's count
 
     // ---- where the message goes
+    /**
+     * the composer's key now (SAY .. WHISPER, "CHANNEL:<n>"): ALWAYS what the open tab sends to ([syncTarget]: the tab's own target, or
+     * on All its [allTarget]); hold to talk swaps it for its send and puts it back
+     */
     private var type = "SAY"
+    /** issue 693: the tab open ([ChatTabs.Tab.id]); All by default, a tab that went falls back to All */
+    private var tabId = ChatTabs.ALL_ID
+    /** All's own send target, chosen on the chip; the group moves it ([ChatGroupDefault]), never the tab; Say when it is not there */
+    private var allTarget = ChatTabs.Target.SAY
+    /** this login's whisper partners, newest first (whisper lines either way, a whisper opened from another room) */
+    private val partners = ChatTabs.Partners()
+    /** the tabs whose lines for the player arrived unseen: a dot on the tab until it is opened */
+    private val tabUnread = HashSet<String>()
+    /** the chip's picker is open (the All tab) */
+    private var pickerOpen = false
     private var replyTo = ""        // the last person who whispered the player (the add-on keeps its own for Reply)
     private var whisperName = ""    // the person the WHISPER type goes to (a selected line's sender, another room's door)
     private var canParty = true
@@ -239,22 +260,124 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     /** the channels the player has joined (Chat.lua chat16 `can.chans`): their numbers and names */
     private var chans: List<Pair<Int, String>> = emptyList()
 
-    /**
-     * THE TYPES IN THEIR FIXED PLACES (the user: "they should be in static positions"): Say, Party, Raid, Guild, Yell, Reply
-     * always, greyed in place when the player cannot talk there; the whisper "-> Name" last, once there is somebody to whisper.
-     */
-    private fun kinds(): List<Kind> = buildList {
-        add(Kind("SAY", "Say", colour("say")))
-        if (canParty) add(Kind("PARTY", "Party", colour("party")))
-        if (canRaid) add(Kind("RAID", "Raid", colour("raid")))
-        if (canGuild) add(Kind("GUILD", "Guild", colour("guild")))
-        add(Kind("YELL", "Yell", colour("yell")))
-        if (replyTo.isNotEmpty()) add(Kind("REPLY", "Reply", colour("whisper")))
-        // the joined channels (the user, b123: "its also mising the chat channels in citys like general and Trade"), in their
-        // log colours, by their short names
-        for ((i, n) in chans) add(Kind("CHANNEL:$i", chanLabel(n), NUMBERED[i] ?: Color.rgb(255, 192, 192)))
-        if (whisperName.isNotEmpty()) add(Kind("WHISPER", "→ $whisperName", colour("whisper")))
+    private fun can() = ChatTabs.Can(canParty, canRaid, canGuild, chans)
+    private fun tabsNow(): List<ChatTabs.Tab> = ChatTabs.tabs(can(), partners.list)
+    private fun tabNow(): ChatTabs.Tab = ChatTabs.find(tabId, tabsNow())
+    private fun targetsNow(): List<ChatTabs.Target> = ChatTabs.targets(can(), partners.list)
+
+    /** the tab row as drawn: each tab's words and colour ([Kind.key] = the tab's id) */
+    private fun kinds(): List<Kind> = tabsNow().map { Kind(it.id, tabLabel(it), tabColour(it)) }
+
+    private fun tabLabel(t: ChatTabs.Tab): String = when (t.kind) {
+        ChatTabs.Kind.ALL -> "All"
+        ChatTabs.Kind.CHANNEL -> chanLabel(t.name)
+        ChatTabs.Kind.WHISPER -> t.name
+        else -> t.kind.name.lowercase().replaceFirstChar { it.uppercase() }
     }
+
+    private fun tabColour(t: ChatTabs.Tab): Int = t.target?.let { targetColour(it) } ?: Theme.text
+
+    /** a target's words on the chip and in its picker: Say, Party, a channel's short name, "→ Name" */
+    private fun targetLabel(t: ChatTabs.Target): String = when (t.type) {
+        "CHANNEL" -> chanLabel(t.name)
+        "WHISPER" -> "→ ${t.name}"
+        else -> t.type.lowercase().replaceFirstChar { it.uppercase() }
+    }
+
+    /** a target's chat colour: a channel's by its number now (the log's), a whisper's pink */
+    private fun targetColour(t: ChatTabs.Target): Int = when (t.type) {
+        "CHANNEL" -> t.key(chans)?.substringAfter(":")?.toIntOrNull()?.let { NUMBERED[it] } ?: Color.rgb(255, 192, 192)
+        else -> colour(t.type.lowercase())
+    }
+
+    /** a composer key's colour (hold to talk's tabs, the field's words) */
+    private fun keyColour(t: String): Int = when {
+        t == "WHISPER" || t == "REPLY" -> colour("whisper")
+        t.startsWith("CHANNEL:") -> NUMBERED[t.substringAfter(":").toIntOrNull() ?: 0] ?: Color.rgb(255, 192, 192)
+        else -> colour(t.lowercase())
+    }
+
+    /** where the open tab sends now */
+    private fun targetNow(): ChatTabs.Target = ChatTabs.sendTarget(tabNow(), allTarget)
+
+    /**
+     * The composer's key from the open tab ([ChatTabs.sendTarget]): a tab that went falls back to All, All's target that went to Say.
+     * [tell]: the add-on learns it (no game action) when it changed, or always when [always].
+     */
+    private fun syncTarget(tell: Boolean = true, always: Boolean = false) {
+        val tab = tabNow()
+        if (tab.id != tabId) { tabId = tab.id; if (!tab.filters) { menuOpen = false } }
+        if (!tab.chipPressable) pickerOpen = false
+        allTarget = ChatTabs.orSay(allTarget, can())
+        val t = ChatTabs.sendTarget(tab, allTarget)
+        val key = t.key(chans) ?: "SAY"
+        val changed = key != type || (key == "WHISPER" && t.name != whisperName)
+        type = key
+        if (key == "WHISPER") whisperName = t.name
+        if (tell && (changed || always)) tellType()
+        head.invalidate()
+        chip.requestLayout(); chip.invalidate()
+        showTyped()
+    }
+
+    /** a tab opened (LB / RB, the D-pad, a finger, Home's pane): its lines, its target, its dot gone; kept per character ([ChatTabKeep]) */
+    private fun openTab(id: String, save: Boolean = true) {
+        val tab = ChatTabs.find(id, tabsNow())
+        if (save) { wantedTab = null; ChatTabKeep.pick(tab.id) }
+        val dot = tabUnread.remove(tab.id)
+        if (tab.id == tabId) { head.invalidate(); if (dot) onTabs(); return }
+        tabId = tab.id
+        if (!tab.filters) menuOpen = false
+        if (!tab.chipPressable) pickerOpen = false
+        viewOpen = false
+        syncTarget(tell = isShown, always = true)          // away (Home's pane picked it): the add-on learns it at the landing
+        refill()
+        if (selected?.let { s -> shown.none { it === s } } == true) select(null)
+        list.setSelection(adapter.count - 1)
+        onTabs()
+    }
+
+    /**
+     * the character's kept tab ([ChatTabKeep]) that is not there yet (its group, its channel not learnt): opened once it is, unless the
+     * player picks another first
+     */
+    private var wantedTab: String? = null
+
+    /** the kept tab changed (a character named, a pick on Home's pane): the room opens it, or waits for it ([wantedTab]) */
+    private fun keptTabChanged() {
+        val id = ChatTabKeep.tab
+        if (id == tabId) return
+        val tab = ChatTabs.find(id, tabsNow())
+        if (tab.id == id) openTab(id) else { wantedTab = id; if (tabId != ChatTabs.ALL_ID) openTab(ChatTabs.ALL_ID, save = false) }
+    }
+
+    // ---- HOME'S CHAT PANE (issue 693, the owner: a button on the pane with the tab, a pop-up of the same tabs): it shows the room's tab
+
+    /** one tab as Home's pop-up draws it */
+    class TabFace(val id: String, val label: String, val colour: Int, val unread: Boolean)
+
+    /** the tabs now, in their order, with their dots */
+    fun tabFaces(): List<TabFace> = tabsNow().map { TabFace(it.id, tabLabel(it), tabColour(it), it.id in tabUnread) }
+
+    /** the tab open now */
+    fun tabFace(): TabFace = tabNow().let { TabFace(it.id, tabLabel(it), tabColour(it), false) }
+
+    /** any tab but the open one has an unread dot */
+    fun otherTabUnread(): Boolean = tabUnread.any { it != tabId }
+
+    /** the chip's words and colour now (where the next message goes) */
+    fun chipLabel(): String = targetLabel(targetNow())
+    fun chipColour(): Int = targetColour(targetNow())
+
+    /** a pick on Home's pop-up: the room's tab too (they stay in step) */
+    fun pickTab(id: String) = openTab(id)
+
+    /** a line of Home's pane shows on the tab open now (All: the checklist) */
+    fun tabShows(ch: String, chan: String, who: String): Boolean =
+        ChatTabs.shows(tabNow(), ch, chan, who) { c, n -> ChatFilter.shows(c, n) }
+
+    /** the tabs, the tab open or a dot changed (Home's pane redraws) */
+    var onTabs: () -> Unit = {}
 
     /** a channel's tab name: the game's long ones shortened (LocalDefense, LookingForGroup), a custom one as it is */
     private fun chanLabel(n: String): String = when (n.substringBefore(" - ")) {
@@ -309,6 +432,8 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     private val newest = GlyphButton(c, Glyph.DOWN, "")
     private val input = EditText(c)
     private val composer = LinearLayout(c)
+    /** issue 693: the send-target chip left of the field */
+    private val chip = Chip(c)
     private val boardBox = LinearLayout(c)
     private val quick = QuickTiles(c)
     // the companion's own keyboard (the user's pick 2026-09-30): what a controller types with; its VOICE page too (the user's pick
@@ -438,7 +563,9 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         // measured again, so the end of a long message stays in view
         input.addOnLayoutChangeListener { _, l, _, r, _, ol, _, or, _ -> if (r - l != or - ol) main.post { showTyped() } }
         input.gravity = Gravity.CENTER_VERTICAL
-        composer.addView(input, lp(0, MATCH, 1f).apply { leftMargin = 16; topMargin = 5; bottomMargin = 5 })
+        // issue 693: THE CHIP left of the field: where the message goes, in its colour; on All a finger (or A on it) opens its picker
+        composer.addView(chip, lp(WRAP, MATCH).apply { leftMargin = 12; topMargin = 5; bottomMargin = 5 })
+        composer.addView(input, lp(0, MATCH, 1f).apply { leftMargin = 8; topMargin = 5; bottomMargin = 5 })
         barSend.visibility = View.GONE
         barSend.setOnClickListener { pad.focus = Focus.Send; doSend(); afterAct() }
         composer.addView(barSend, lp(SEND_W, MATCH).apply { leftMargin = 2 })
@@ -461,7 +588,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         keyboard.onSwap = { setBoard(Board.QUICK); pad.focus = pad.quickFocus(scene()); afterAct() }
         keyboard.voiceAppend = true
         keyboard.voiceMax = MAX_MESSAGE
-        keyboard.voicePrefix = { prefixFor(type) to (kinds().firstOrNull { it.key == type }?.colour ?: Theme.text) }
+        keyboard.voicePrefix = { prefixFor(type) to keyColour(type) }
         keyboard.copyLeftMs = { stream.copyLeftMs() }
         keyboard.onVoice = { refreshBack() }
         boardBox.addView(keyboard, lp(MATCH, MATCH))
@@ -484,7 +611,15 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             override fun write(s: String) { talkPrefs.edit().putString("all", s).apply() }
         })
         context.atHostEnd(TalkKeep.onChange(weakly(this) { v -> v.main.post { v.onTalkChannel() } }))
+        // issue 693: the tab picked, per character (the room and Home's pane share it)
+        val tabPrefs = c.applicationContext.getSharedPreferences("chat_tabs", Context.MODE_PRIVATE)
+        ChatTabKeep.init(object : ChatTabKeep.Store {
+            override fun read(): String? = tabPrefs.getString("all", null)
+            override fun write(s: String) { tabPrefs.edit().putString("all", s).apply() }
+        })
+        context.atHostEnd(ChatTabKeep.onChange(weakly(this) { v -> if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) v.keptTabChanged() else v.main.post { v.keptTabChanged() } }))
         applySendState()
+        keptTabChanged()                                   // a room made again opens on the kept tab (or waits for it)
     }
 
     /**
@@ -536,11 +671,12 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             } ?: emptyList()
             if (party != canParty || guild != canGuild || raid != canRaid || cs != chans) {
                 canParty = party; canGuild = guild; canRaid = raid; chans = cs
-                // a type that has just gone away cannot stay chosen
-                if (kinds().none { it.key == type }) { type = "SAY"; stream.setType(type) }      // gone (left the group / city)
+                // a tab or a target that has just gone away cannot stay chosen: the tab falls back to All, All's target to Say
+                val wasTab = tabId
+                syncTarget(tell = isShown)
+                if (tabId != wasTab) { refill(); onTabs() }
+                wantedTab?.let { w -> if (ChatTabs.find(w, tabsNow()).id == w) openTab(w) }
                 onTalkChannel()                                  // hold to talk's chat may be there now, or gone (Say)
-                head.invalidate()
-                showTyped()
             }
             groupChanged(ChatGroupDefault.of(party, raid))
             TalkKeep.group(ChatGroupDefault.of(party, raid))    // hold to talk's kept chat follows too ("Voice follows too")
@@ -576,6 +712,10 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
 
         // A dot on the funnel means "something for you arrived where you were not looking". Only whispers and group chat earn one.
         val looking = isShown
+        // issue 693: a whisper either way makes its person a partner (their tab, newest first)
+        for (l in fresh) if (l.ch == "whisper" && l.who.isNotEmpty()) partners.touch(l.who)
+        val tabs = tabsNow()
+        val open = tabNow()
         for (l in fresh) {
             if (l.me || l.out) continue
             if (l.ch == "whisper" && l.who.isNotEmpty() && l.who != replyTo) {
@@ -584,7 +724,14 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             }
             val key = ChatFilter.keyOf(l.ch, l.chan)
             if (key in ALERT && !(looking && ChatFilter.shows(l.ch, l.chan))) unread.add(key)
+            // the tab dots: the line's own tabs (else All), not the one being looked at
+            if (key in ALERT) tabUnread.addAll(ChatTabs.unreadFor(tabs, if (looking) open else null, l.ch, l.chan, l.who))
         }
+        if (fresh.any { it.ch == "whisper" }) {
+            syncTarget(tell = false)                                          // a new partner's tab
+            wantedTab?.let { w -> if (ChatTabs.find(w, tabsNow()).id == w) openTab(w) }
+        }
+        onTabs()
         head.invalidate()
         refill()
         showTyped()                             // the header may name what changed (Reply's person, a channel's name)
@@ -600,17 +747,12 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         val before = group
         if (before == now) return
         group = now
-        val kept = talkKept
-        if (kept != null) {
-            ChatGroupDefault.next(before, now, kept.first)?.let { t -> talkKept = Triple(t, kept.second, kept.third) }
-            return
-        }
-        val t = ChatGroupDefault.next(before, now, type) ?: return
-        if (kinds().none { it.key == t }) return
-        type = t
-        if (isShown) tellType()
-        head.invalidate()
-        showTyped()
+        // issue 693: All's own target moves, never the open tab (a Guild tab stays Guild)
+        val t = ChatTabs.groupMove(before, now, allTarget) ?: return
+        if (!ChatTabs.available(t, can())) return
+        allTarget = t
+        if (talkKept != null) { talkResync = true; return }      // a hold-to-talk send on its way: the composer follows when it is done
+        syncTarget(tell = isShown)
     }
 
     /**
@@ -630,22 +772,31 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         whisperName = ""
         group = null                            // the next login's group is learnt afresh (already grouped: Party)
         TalkKeep.forgetGroup()                  // hold to talk's too
-        if (kinds().none { it.key == type }) { type = "SAY"; stream.setType(type) }      // Reply / the whisper went with them
-        head.invalidate()
-        refill()
+        // the partners are this login's: only what is left of the log names them again (a whisper tab that went falls back to All)
+        tabUnread.clear()
+        partners.clear()
+        for (l in history) if (l.ch == "whisper" && l.who.isNotEmpty()) partners.touch(l.who)
+        val t = type
+        syncTarget(tell = false)
+        if (type != t) stream.setType(type)
         showTyped()
     }
 
+    /** issue 693: the open tab's lines; the checklist only on All (the owner's pick: a specific tab shows all of its own) */
+    private fun lineShows(l: Line, tab: ChatTabs.Tab = tabNow()): Boolean =
+        ChatTabs.shows(tab, l.ch, l.chan, l.who) { ch, chan -> ChatFilter.shows(ch, chan) }
+
     private fun refill() {
         shown.clear()
-        for (l in history) if (ChatFilter.shows(l.ch, l.chan)) shown.add(l)
+        val tab = tabNow()
+        for (l in history) if (lineShows(l, tab)) shown.add(l)
         adapter.notifyDataSetChanged()
     }
 
     /** the checklist changed (a tick here, another character's ticks): the list shows only the ticked types */
     private fun filterChanged() {
         unread.removeAll { ChatFilter.ticked(it) }
-        if (selected?.let { !ChatFilter.shows(it.ch, it.chan) } == true) select(null)
+        if (selected?.let { !lineShows(it) } == true) select(null)
         head.invalidate()
         refill()
         list.setSelection(adapter.count - 1)
@@ -773,19 +924,36 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
 
     /** LB / RB: the next type the player can use, that way; at the end of the row it stays (the user: no cycling) */
     private fun stepType(step: Int) {
-        val ks = kinds()
-        var i = ks.indexOfFirst { it.key == type }.let { if (it < 0) 0 else it } + step
-        while (i in ks.indices && !ks[i].usable) i += step
-        if (i !in ks.indices) return
-        type = ks[i].key
-        applyType()
+        val ts = tabsNow()
+        val i = ts.indexOfFirst { it.id == tabId }.let { if (it < 0) 0 else it } + step
+        if (i !in ts.indices) return
+        openTab(ts[i].id)
     }
 
-    /** a finger on a type in the row */
+    /**
+     * ALL'S TARGET picked (the chip's picker; [key] a composer key "SAY", "CHANNEL:2", or a target's id "WHISPER:Name"): only All's
+     * target changes, the tab stays (the owner's pick), remembered for the session
+     */
     private fun chooseType(key: String) {
-        if (kinds().none { it.key == key && it.usable } || key == type) return
-        type = key
-        applyType()
+        val t = ChatTabs.Target.fromKey(key, whisperName, chans) ?: return
+        if (!ChatTabs.available(t, can())) return
+        allTarget = t
+        syncTarget(tell = true, always = true)
+    }
+
+    /** the picker's row [i] chosen */
+    private fun chooseTarget(i: Int) {
+        val t = targetsNow().getOrNull(i) ?: return
+        chooseType(t.id)
+    }
+
+    private fun setPicker(open: Boolean) {
+        val on = open && tabNow().chipPressable
+        if (on == pickerOpen) return
+        pickerOpen = on
+        if (on) { menuOpen = false; viewOpen = false }
+        invalidate()
+        refreshBack()
     }
 
     /** the type to the add-on at once (no game action); a whisper spells its person first */
@@ -813,22 +981,23 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     fun whisperTo(name: String, keyboard: Boolean = true): Boolean {
         val who = name.trim()
         if (!ChatNames.canWhisper(who)) return false
-        whisperName = who
-        type = "WHISPER"
-        applyType()
+        // issue 693: their whisper tab (first among the partners) opens
+        partners.touch(who)
+        openTab("WHISPER:$who")
         viewOpen = false
         if (keyboard && sendEnabled) { setBoard(Board.KEYS); pad.focus = Focus.Field }      // writing to a person: the keyboard
         afterAct()
         return true
     }
 
-    /** MOVABLE HOME P2: Home's edit mode's chat menu, "Filters": the room opens on its checklist */
-    fun openFilters() = setMenu(true)
+    /** MOVABLE HOME P2: Home's edit mode's chat menu, "Filters": the room opens on its checklist (on the All tab, its only home) */
+    fun openFilters() { if (!tabNow().filters) openTab(ChatTabs.ALL_ID); setMenu(true) }
 
     private fun setMenu(open: Boolean) {
+        if (open && !tabNow().filters) return            // the checklist is All's only (the owner)
         if (open == menuOpen) return
         menuOpen = open
-        if (open) viewOpen = false
+        if (open) { viewOpen = false; pickerOpen = false }
         head.invalidate()
         invalidate()
         refreshBack()
@@ -977,7 +1146,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         // the type's word in the app's language, as its tab above shows it (review: "Say:" stood under the "Decir" tab); names as they are
         t == "WHISPER" -> "${Tr.t("Tell")} $whisperName: "
         t.startsWith("CHANNEL:") -> t.substringAfter(":").let { i -> "$i. ${chans.firstOrNull { it.first.toString() == i }?.second?.let { chanLabel(it) } ?: ""}: " }
-        else -> Tr.t(kinds().firstOrNull { it.key == t }?.label ?: "Say") + ": "
+        else -> Tr.t(t.lowercase().replaceFirstChar { it.uppercase() }.takeIf { t in setOf("SAY", "YELL", "PARTY", "RAID", "GUILD") } ?: "Say") + ": "
     }
 
     /** the names voice may hear here (the on-device recognizer's hints): who wrote lately, who is whispered; never logged */
@@ -1025,7 +1194,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         stream.clean(if (base.isBlank()) phrase else base.trimEnd() + " " + phrase)
 
     /** the composer's type now as a kind of the row (its colour); the first when it is gone */
-    private fun kindNow(): Kind? = kinds().let { ks -> ks.firstOrNull { it.key == type } ?: ks.firstOrNull() }
+    private fun kindNow(): Kind = Kind(type, "", keyColour(type))
 
     /** the channel's name for the header: as the game's lines name it ("Trade - City"), else as the joined list does ("Trade") */
     private fun chanName(t: String): String {
@@ -1038,12 +1207,16 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         return joined
     }
 
-    /** the game's edit box header for the type now (ChatHeader): "Say: ", "Tell Name: ", "2. Trade - City: " */
-    private fun headerNow(): String = ChatHeader.shown(type, when (type) {
-        "WHISPER" -> whisperName
-        "REPLY" -> replyTo
-        else -> ""
-    }, if (type.startsWith("CHANNEL:")) chanName(type) else "") { Tr.t(it) } + " "
+    /**
+     * the game's edit box header for the type now (ChatHeader: "Say: ", "Tell Name: ", "2. Trade - City: "). Issue 693: the CHIP left of
+     * the bar says where the message goes now (the owner: "a button to the left of the message bar that indicates where I am currently
+     * typing"), so the field draws no header: its words only, in the target's colour
+     */
+    private fun headerNow(): String = ""
+
+    /** the game's header for the target now (the chip's long form, the tests' check) */
+    fun headerText(): String = ChatHeader.shown(type, if (type == "WHISPER") whisperName else "",
+        if (type.startsWith("CHANNEL:")) chanName(type) else "") { Tr.t(it) }
 
     /**
      * The field shows THE GAME'S HEADER and then what is written, both in the type's chat colour (the user, 2026-11-16: "I want the added
@@ -1056,7 +1229,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         val lines = if (board == Board.NONE) 1 else 2
         val room = input.width - input.totalPaddingLeft - input.totalPaddingRight
         val header = headerNow()
-        val colour = kindNow()?.colour ?: colour("say")
+        val colour = kindNow().colour
         var body = typed
         var from = 0                                      // the index in what is written of the body's first letter (after "…")
         if (room > 0 && typed.isNotEmpty()) {
@@ -1118,7 +1291,8 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     // ---------------------------------------------------------------- hold to talk (the DS toolbar's Chat held: HoldTalk)
 
     /** the chat the player's last send went to (type, whisper name) as it is now: TalkKeep's, per character; Say until one went */
-    private fun usedNow(): Pair<String, String> = TalkKeep.resolve(TalkKeep.used, kinds().map { it.key }.toSet(), chans)
+    private fun usedNow(): Pair<String, String> =
+        TalkKeep.resolve(TalkKeep.used, targetsNow().filter { it.type != "CHANNEL" && it.type != "WHISPER" }.map { it.type }.toSet(), chans)
     /** the chat a send on its way uses (kept in TalkKeep once it went) */
     private var sendingTo: Pair<String, String>? = null
     /** the last used chat changed (hold to talk's microphone takes its colour) */
@@ -1135,13 +1309,17 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
      * person (TalkKeep), else the room's whisper. Officer is not here: the room cannot send to it (no send cell), so no tab invents it.
      */
     fun talkTabs(): List<TalkTabs.Tab> {
-        val ks = kinds().filter { it.usable && it.key != "WHISPER" }.map { TalkTabs.Tab(it.key, it.label, it.colour) }
-        val w = TalkKeep.used.takeIf { it.type == "WHISPER" }?.whisper?.takeIf { it.isNotEmpty() } ?: whisperName
-        return if (w.isEmpty()) ks else ks + TalkTabs.Tab("WHISPER", "→ $w", colour("whisper"), w)
+        // issue 693: the chip's own list (Say, Yell, the group's, the channels, the recent whisper partners); the last whispered person too
+        val ts = targetsNow().mapNotNull { t ->
+            t.key(chans)?.let { k -> TalkTabs.Tab(k, targetLabel(t), targetColour(t), if (t.type == "WHISPER") t.name else "") }
+        }
+        val w = TalkKeep.used.takeIf { it.type == "WHISPER" }?.whisper?.takeIf { it.isNotEmpty() }
+        return if (w == null || ts.any { it.key == "WHISPER" && ChatTabs.sameName(it.whisper, w) }) ts
+            else ts + TalkTabs.Tab("WHISPER", "→ $w", colour("whisper"), w)
     }
 
-    /** the tab the hold starts on: the last used chat as it is now */
-    fun talkStart(): String = usedNow().first
+    /** the tab the hold starts on: the last used chat as it is now (a whisper by its person: [TalkTabs.Tab.id]) */
+    fun talkStart(): String = usedNow().let { (t, w) -> if (t == "WHISPER") "WHISPER:$w" else t }
 
     /** the last used chat: its key, the game's header for it ("Party: ", "Tell Name: ") and its colour */
     fun talkChannel(): Triple<String, String, Int> = usedNow().let { (t, w) -> talkChannel(t, w) }
@@ -1152,11 +1330,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         if (t == "WHISPER") whisperName = usedW
         val prefix = prefixFor(t)
         whisperName = keepW
-        val colour = kinds().firstOrNull { it.key == t }?.colour ?: when {
-            t == "WHISPER" || t == "REPLY" -> colour("whisper")
-            t.startsWith("CHANNEL:") -> NUMBERED[t.substringAfter(":").toIntOrNull() ?: 0] ?: Color.rgb(255, 192, 192)
-            else -> colour(t.lowercase())
-        }
+        val colour = keyColour(t)
         return Triple(t, prefix, colour)
     }
 
@@ -1183,6 +1357,14 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         stream.setBody(body)
         if (!stream.send()) { talkEnd(false, "The game is not ready"); return false }
         return true
+    }
+
+    /** the group moved All's target while a hold-to-talk line was on its way: the composer takes its tab's target after it */
+    private var talkResync = false
+
+    /** a hold's line done (sent, refused, dropped): the composer's own type is back; a group change meanwhile is followed now */
+    private fun talkBack() {
+        if (talkResync) { talkResync = false; syncTarget(tell = false) } else { head.invalidate(); chip.invalidate(); showTyped() }
     }
 
     /** the words of a waiting line are in the add-on's buffer ([talkPrefill]), not sent */
@@ -1213,7 +1395,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     fun talkUnfill() {
         if (!talkFilled || talkDone != null) return
         talkFilled = false
-        talkKept?.let { (t, w, draft) -> type = t; whisperName = w; tellType(); stream.setBody(draft); head.invalidate(); showTyped() }
+        talkKept?.let { (t, w, draft) -> type = t; whisperName = w; talkKept = null; talkBack(); tellType(); stream.setBody(draft) }
         talkKept = null
     }
 
@@ -1226,7 +1408,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         val d = talkDone ?: return
         talkDone = null
         talkTo = null
-        talkKept?.let { (t, w, draft) -> type = t; whisperName = w; tellType(); stream.setBody(draft); head.invalidate(); showTyped() }
+        talkKept?.let { (t, w, draft) -> type = t; whisperName = w; talkKept = null; talkBack(); tellType(); stream.setBody(draft) }
         talkKept = null
         d(ok, why)
     }
@@ -1310,7 +1492,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         val a = if (!on) 1f else if (opening) kk else 1f - kk
         head.alpha = a
         composer.alpha = a
-        if (on && !morphOn) { menuOpen = false; viewOpen = false; noticeUntil = 0 }
+        if (on && !morphOn) { menuOpen = false; viewOpen = false; pickerOpen = false; noticeUntil = 0 }
         if (on != morphOn) { morphOn = on; adapter.notifyDataSetChanged(); if (!on) restartBlink() }
         invalidate()
     }
@@ -1336,6 +1518,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         }
         if (visibility == View.VISIBLE && isShown) {
             unread.removeAll { ChatFilter.ticked(it) }
+            tabUnread.remove(tabId)         // the tab open is looked at now
             head.invalidate()
             padField()                      // Settings > Voice typing may have changed: the bar's microphone comes or goes
             // A new hold starts with B leading Home, so B's state is said again once the hub has asked for the controller
@@ -1355,7 +1538,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             tellType()                      // the add-on may have reloaded: it learns the type again (no game action)
         } else if (visibility != View.VISIBLE) {
             setBoard(Board.NONE)
-            menuOpen = false; viewOpen = false
+            menuOpen = false; viewOpen = false; pickerOpen = false
             stream.setTop(false)            // the add-on also hides it by itself when the module lets the controller go
             pad.focus = null
             lastPadN = -1       // the press counter starts again after a /reload
@@ -1381,6 +1564,11 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             defaultBoard = defaultBoard(),
             voice = VoiceUi.micShown(context),
             notice = !morphOn && world?.live() == true,
+            chip = tabNow().chipPressable,
+            picker = pickerOpen,
+            picks = targetsNow().size,
+            pickNow = targetsNow().indexOfFirst { it.id == allTarget.id }.coerceAtLeast(0),
+            filter = tabNow().filters,
         )
     }
 
@@ -1441,6 +1629,8 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             ChatPad.Act.Leave -> onLeave()
             ChatPad.Act.Voice -> startVoice()
             ChatPad.Act.NoticeGo -> world?.go()
+            is ChatPad.Act.Picker -> setPicker(act.open)
+            is ChatPad.Act.Target -> chooseTarget(act.i)
         }
         afterAct()
     }
@@ -1453,6 +1643,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         if (i >= 0 && (i < list.firstVisiblePosition || i > list.lastVisiblePosition - 1)) list.smoothScrollToPosition(i)
         quick.invalidate()
         barSend.invalidate()
+        chip.invalidate()
         head.invalidate()
         refreshBack()
         restartBlink()
@@ -1512,6 +1703,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         drawWorld(canvas)
         drawView(canvas)
         drawMenu(canvas)
+        drawPicker(canvas)
         drawNotice(canvas)
     }
 
@@ -1707,6 +1899,52 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         UiKit.hints(c, inner.right - 24f, inner.bottom - hintsH / 2f, "rev_a" to "Tick", UiKit.backGlyph() to "Back")
     }
 
+    private val pickRows = ArrayList<RectF>()
+    private var pickerBox: RectF? = null
+
+    private fun chipRect(): RectF {
+        chip.getDrawingRect(glowRect)
+        offsetDescendantRectToMyCoords(chip, glowRect)
+        return RectF(glowRect)
+    }
+
+    /**
+     * issue 693: THE CHIP'S PICKER, standing on the chip over the log (the menu's frame): every place All can send to now, each in its
+     * chat colour; All's target now carries the gold mark. A or a finger picks it (the picker closes), B closes it.
+     */
+    private fun drawPicker(c: Canvas) {
+        pickRows.clear(); pickerBox = null
+        if (!pickerOpen) return
+        val ts = targetsNow()
+        if (ts.isEmpty()) return
+        val anchor = chipRect()
+        val bottom = composer.top + composer.translationY - 6f
+        val titleH = 64f
+        val log = logRect()
+        val rowH = minOf(66f, (bottom - log.top - 8f - titleH - 40f) / ts.size).coerceAtLeast(34f)
+        val h = titleH + rowH * ts.size + 40f
+        val w = 420f
+        val left = anchor.left.coerceIn(12f, width - w - 12f)
+        val box = RectF(left, bottom - h, left + w, bottom)
+        pickerBox = box
+        val inner = UiKit.menu(c, box, solid = true)
+        val tp = UiKit.bodyPaint(28f, Theme.gold)
+        c.drawText(Tr.t("Send to"), inner.left + 22f, inner.top + titleH / 2f - (tp.ascent() + tp.descent()) / 2f, tp)
+        UiKit.divider(c, inner.left + 14f, inner.top + titleH, inner.right - 14f, inner.top + titleH)
+        val cur = (pad.focus as? Focus.Pick)?.i
+        for ((i, t) in ts.withIndex()) {
+            val r = RectF(inner.left + 6f, inner.top + titleH + 6f + i * rowH, inner.right - 6f, inner.top + titleH + 6f + (i + 1) * rowH)
+            if (cur == i) UiKit.focus(c, RectF(r.left + 4f, r.top + 3f, r.right - 4f, r.bottom - 3f))
+            val on = t.id == allTarget.id
+            if (on) { dot.color = Theme.gold; c.drawCircle(r.left + 26f, r.centerY(), 8f, dot) }
+            val p = UiKit.bodyPaint(minOf(30f, rowH * 0.5f), targetColour(t))
+            val words = android.text.TextUtils.ellipsize(Tr.t(targetLabel(t)), android.text.TextPaint(p), r.width() - 70f,
+                android.text.TextUtils.TruncateAt.END).toString()
+            c.drawText(words, r.left + 50f, r.centerY() - (p.ascent() + p.descent()) / 2f, p)
+            pickRows.add(r)
+        }
+    }
+
     /** one box of the checklist: the game's check box, the word in the type's colour (dimmed when unticked); [dot]: unread waits */
     private fun checkRow(c: Canvas, r: RectF, label: String, colour: Int, on: Boolean, selected: Boolean, dot: Boolean) {
         if (selected) UiKit.focus(c, RectF(r.left + 4f, r.top + 5f, r.right - 4f, r.bottom - 5f))
@@ -1783,6 +2021,12 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
                 if (!box.contains(e.x, e.y) && !head.funnelHit(e.x, e.y - head.top)) { setMenu(false); afterAct(); return true }
                 if (box.contains(e.x, e.y)) return true
             }
+            pickerBox?.let { box ->
+                val i = pickRows.indexOfFirst { it.contains(e.x, e.y) }
+                if (i >= 0) { chooseTarget(i); setPicker(false); pad.focus = Focus.Chip; afterAct(); return true }
+                if (box.contains(e.x, e.y)) return true
+                if (!chipRect().contains(e.x, e.y)) { setPicker(false); afterAct(); return true }
+            }
             whisperCell?.let { if (it.contains(e.x, e.y)) { (pad.focus as? Focus.Link)?.let { f -> viewAction(f.k) }; return true } }
             viewBox?.let { if (it.contains(e.x, e.y)) return true }
         }
@@ -1808,13 +2052,15 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         /** 0: the log screen's row; 1: the input screen's (104 px tabs, the full width, no Start / funnel: the user, b121) */
         var k = 0f
 
-        fun funnelHit(x: Float, y: Float) = k < 0.5f && RectF(funnel.left - 60f, 0f, width.toFloat(), height.toFloat()).contains(x, y)
+        /** the funnel (the checklist) is the All tab's only (the owner: "The chat filter should only show in the all tab") */
+        fun funnelHit(x: Float, y: Float) = k < 0.5f && tabNow().filters &&
+            RectF(funnel.left - 60f, 0f, width.toFloat(), height.toFloat()).contains(x, y)
 
         override fun onTouchEvent(e: MotionEvent): Boolean {
             if (e.actionMasked != MotionEvent.ACTION_DOWN) return true
             if (funnelHit(e.x, e.y)) { onFunnel(); afterAct(); return true }
             val i = boxes.indexOfFirst { it.contains(e.x, e.y) }
-            if (i >= 0) { chooseType(keys[i]); afterAct() }
+            if (i >= 0) { openTab(keys[i]); afterAct() }
             return true
         }
 
@@ -1822,23 +2068,28 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             val w = width.toFloat()
             fill.color = Theme.panel
             c.drawRect(0f, 0f, w, height.toFloat(), fill)
-            val ks = kinds()
+            val all = kinds()
+            val sel = all.indexOfFirst { it.key == tabId }.let { if (it < 0) 0 else it }
+            // issue 693: a row too narrow for every tab keeps All and the chosen one (ChatTabs.window), the chosen one's neighbours after
+            val right = w - lerp(TABS_RIGHT, 16f, k)
+            val fit = ((right - TAB_LEFT - 120f) / TAB_MIN_W).toInt().coerceAtLeast(2)
+            val idx = ChatTabs.window(all.size, sel, fit)
+            val ks = idx.map { all[it] }
             keys = ks.map { it.key }
-            val chosen = ks.indexOfFirst { it.key == type }.let { if (it < 0) 0 else it }
-            boxes = gaps.row(ks.size, TAB_LEFT, w - lerp(TABS_RIGHT, 16f, k), lerp(14f, 12f, k), lerp(70f, 104f, k), lerp(TAB_W, 200f, k), chosen, this)
+            val chosen = idx.indexOf(sel).coerceAtLeast(0)
+            boxes = gaps.row(ks.size, TAB_LEFT, right, lerp(14f, 12f, k), lerp(70f, 104f, k), lerp(TAB_W, 200f, k), chosen, this)
             // ONE SIZE FOR THE ROW'S WORDS (UI Art, measured on the Thor: "General", "Defense", "Services" ran past their tabs while
             // only "TradeLocal" shrank): the hanging tab's art is ~35 px narrower than its box, so a word must fit the ART; every
             // label drops to the size where the longest fits (the chosen one too); a whisper's name is
             // left out of the rule and cut instead (one long name must not shrink the whole row)
             val fitW = (boxes.minOfOrNull { it.width() } ?: 0f) - 44f
             val probe = UiKit.bodyPaint(lerp(26f, 31f, this@Head.k), Color.WHITE)
-            val rowLabels = ks.filter { it.key != "WHISPER" }.map { it.label }
+            val rowLabels = ks.filter { !it.key.startsWith("WHISPER:") }.map { Tr.t(it.label) }
             while (rowLabels.any { probe.measureText(it) > fitW } && probe.textSize > 18f) probe.textSize -= 1f
             val rowSize = probe.textSize
             for ((i, k) in ks.withIndex()) {
                 UiKit.tab(c, boxes[i], "", i == chosen, onTop = false)
                 val col = when {
-                    !k.usable -> Theme.dim
                     i == chosen -> k.colour
                     else -> Color.argb(170, Color.red(k.colour), Color.green(k.colour), Color.blue(k.colour))
                 }
@@ -1847,10 +2098,12 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
                 val p = UiKit.bodyPaint(rowSize, col).apply { textAlign = Paint.Align.CENTER }
                 val label = android.text.TextUtils.ellipsize(Tr.t(k.label), android.text.TextPaint(p), fitW,
                     android.text.TextUtils.TruncateAt.END).toString()
-                c.drawText(Tr.t(label), boxes[i].centerX(), boxes[i].centerY() + 10f, p)
+                c.drawText(label, boxes[i].centerX(), boxes[i].centerY() + 10f, p)
+                // unread for the player waits on this tab
+                if (k.key in tabUnread && i != chosen) { fill.color = Theme.gold; c.drawCircle(boxes[i].right - 22f, boxes[i].top + 14f, 7f, fill) }
             }
-            val canL = ks.take(chosen).any { it.usable }
-            val canR = ks.drop(chosen + 1).any { it.usable }
+            val canL = sel > 0
+            val canR = sel < all.size - 1
             // THE GOLD ARROWS where the D-pad changes the type (the user: "im missing the gold arrows instead of L and R on the chat
             // tabs ... there are no obvious uses for Left and right D-pad when entering the room until selecting someones chat"):
             // the Controller room's arrows (no words) beside the chosen tab. Where left / right do something else (a selected line's
@@ -1861,7 +2114,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             gaps.badges(c)
             // Select's glyph and the funnel: the log screen's only (no filters on the input screen: the user, b121); they fade with the move
             funnel.set(w - 84f, 18f, w - 22f, 80f)
-            val fa = ((1f - k) * 255).toInt()
+            val fa = if (tabNow().filters) ((1f - k) * 255).toInt() else 0      // the checklist: the All tab's only
             if (fa > 0) {
                 val layer = c.saveLayerAlpha(funnel.left - 60f, 0f, w, height.toFloat(), fa)
                 UiKit.tex(if (menuOpen) "map_filter_btn_down" else "map_filter_btn")?.let { c.drawBitmap(it, null, funnel, bmp) }
@@ -1869,6 +2122,51 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
                 if (unread.isNotEmpty()) { fill.color = Theme.gold; c.drawCircle(funnel.right - 6f, funnel.top + 8f, 7f, fill) }
                 c.restoreToCount(layer)
             }
+        }
+    }
+
+    /**
+     * ISSUE 693'S CHIP, left of the message bar (the owner: "a button to the left of the message bar that indicates where I am currently
+     * typing to that can be changed if I don't have a tab selected"): where the message goes now, in its chat colour, on the keyboard's
+     * dark key. On the All tab it is pressed (a finger, or A with the cursor on it) to open its picker, the small gold arrow says so; on
+     * any other tab it is dimmed and inert (the tab is where it goes).
+     */
+    private inner class Chip(context: Context) : View(context) {
+        private val arrow = Path()
+
+        private fun words(): String = Tr.t(targetLabel(targetNow()))
+
+        override fun onMeasure(wSpec: Int, hSpec: Int) {
+            val p = UiKit.bodyPaint(CHIP_TEXT, Color.WHITE)
+            val w = (p.measureText(words()) + 40f + (if (tabNow().chipPressable) 30f else 0f)).toInt().coerceIn(CHIP_MIN, CHIP_MAX)
+            setMeasuredDimension(w, MeasureSpec.getSize(hSpec))
+        }
+
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            if (!tabNow().chipPressable) return false
+            if (e.actionMasked == MotionEvent.ACTION_UP) { pad.focus = Focus.Chip; setPicker(!pickerOpen); afterAct() }
+            return true
+        }
+
+        override fun onDraw(c: Canvas) {
+            val live = tabNow().chipPressable
+            val r = RectF(8f, 8f, width - 8f, height - 8f)
+            val layer = if (live) -1 else c.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), 120)
+            UiKit.keyCap(c, r, "", ChatKeyboard.LOOK, mod = true, on = pickerOpen)
+            val t = targetNow()
+            val p = UiKit.bodyPaint(CHIP_TEXT, targetColour(t)).apply { textAlign = Paint.Align.CENTER }
+            val room = r.width() - 24f - (if (live) 26f else 0f)
+            val line = android.text.TextUtils.ellipsize(words(), android.text.TextPaint(p), room, android.text.TextUtils.TruncateAt.END).toString()
+            val cx = r.left + 12f + room / 2f
+            c.drawText(line, cx, r.centerY() - (p.ascent() + p.descent()) / 2f, p)
+            if (live) {
+                // the gold arrow: it opens (up, as the picker opens above it)
+                val ax = r.right - 22f; val ay = r.centerY()
+                arrow.reset(); arrow.moveTo(ax - 8f, ay + 4f); arrow.lineTo(ax + 8f, ay + 4f); arrow.lineTo(ax, ay - 6f); arrow.close()
+                dot.color = Theme.gold; c.drawPath(arrow, dot)
+            }
+            if (layer >= 0) c.restoreToCount(layer)
+            if (pad.focus == Focus.Chip && !morphOn) UiKit.focus(c, RectF(r.left + 2f, r.top + 2f, r.right - 2f, r.bottom - 2f))
         }
     }
 
@@ -1933,6 +2231,11 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     private companion object {
 
         const val KEEP = 500
+
+        /** issue 693's chip: its words' size and its width's bounds */
+        const val CHIP_TEXT = 26f
+        const val CHIP_MIN = 120
+        const val CHIP_MAX = 300
 
         /** the boxes whose lines earn the funnel's dot when they arrive unseen: whispers and group chat */
         val ALERT = setOf("whisper", "party", "raid", "guild", "officer")

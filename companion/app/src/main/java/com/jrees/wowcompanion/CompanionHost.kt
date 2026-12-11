@@ -6056,7 +6056,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                     // (every padmap in its order, a replayed one too: the chat documents around it are that character's)
                     if (named) { chatView.character(ck); homeView.chatCharacter(ck) }
                     // the chat's message-type checklist, per character (the user, 2026-11-16: "mix and match my preferences"); hold to talk's last used chat too (TalkKeep)
-                    if (current && named) ui.post { ChatFilter.character(ck); TalkKeep.character(ck) }
+                    if (current && named) ui.post { ChatFilter.character(ck); TalkKeep.character(ck); ChatTabKeep.character(ck) }      // issue 693: the chat tab too
                     lastDpad = d; settings.homeSection.dpadChanged()
                     // MOVABLE HOME (SPEC section 9, D5): the character's own layout; the DS toolbar's sides follow it (ToolbarMirror)
                     // the 1514 merge (CharKey): the WHOLE key only; named with no realm = pending (no record read or written, the

@@ -100,7 +100,8 @@ class TalkKeepTest {
         val h = File(src, "CompanionHost.kt").readText()
         assertTrue("restored when the padmap names the character (its whole key: CharKey)", h.contains("TalkKeep.character(ck)"))
         val c = File(src, "ChatView.kt").readText()
-        assertTrue(c.contains("TalkKeep.resolve(TalkKeep.used, kinds().map { it.key }.toSet(), chans)"))
+        // issue 693: the kinds the chip can send to now (the joined channels and whispers are resolved by name / person)
+        assertTrue(c.contains("TalkKeep.resolve(TalkKeep.used, targetsNow().filter { it.type != \"CHANNEL\" && it.type != \"WHISPER\" }.map { it.type }.toSet(), chans)"))
         assertTrue(c.contains("TalkKeep.went(TalkKeep.Used(t, if (t == \"WHISPER\") w else \"\", chan))"))
         assertFalse("no in-memory last chat left", c.contains("usedType"))
     }
