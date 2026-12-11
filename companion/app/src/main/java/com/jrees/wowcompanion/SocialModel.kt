@@ -141,7 +141,7 @@ class SocialModel {
                 pickedKey = if (a.has("rk")) a.optInt("rk") else null
                 pickedAtMs = nowMs
             } else clearPick()
-            "view" -> clearPick()
+            "view", "slots" -> clearPick()           // so17: a slide of the pick window voids the pick too
             else -> {
                 answer = Answer(op, name, ok, if (a.has("why")) a.optString("why") else null,
                     if (a.has("said")) a.optString("said") else answer?.takeIf { it.op == op && it.name == name }?.said)
@@ -211,6 +211,29 @@ class SocialModel {
     }
 
     private fun hasSlots(part: String): Boolean = rowsOfPart(part).any { it.slot != null }
+
+    // ---------------------------------------------------------------- so17: the pick window on a long list
+    /** the add-on can slide its 40 pick slots down / up the shown list (swdn / swup); older add-ons slot the first 40 only */
+    val canSlide: Boolean get() = codeCol("swdn") != null && codeCol("swup") != null
+    /** the slide tap (no game action): the shown part comes back with its slots 20 actable rows further down / up */
+    fun slideTap(down: Boolean): Tap? = if (!rowsGranted) null else codeCol(if (down) "swdn" else "swup")?.let { Tap("sact", it) }
+    /** the window's first actable row (`sb`) of the part [tab] shows, 0 when not said */
+    fun slotBase(tab: Tab): Int = parts[tab.part]?.optInt("sb", 0) ?: 0
+
+    /**
+     * Which way the window must slide so [r] gets a slot: true = down, false = up, null = it has one, its list is not the shown one,
+     * or it cannot be acted on at all (a row between two slotted ones without a slot: the player's own line, an offline Battle.net
+     * friend). The rows are in the add-on's order (the room may show them sorted: the slots follow the document).
+     */
+    fun slideToward(r: Row): Boolean? {
+        if (r.slot != null || shown != r.tab || !canSlide) return null
+        val rows = rows(r.tab)
+        val i = rows.indexOfFirst { it.id == r.id }.takeIf { it >= 0 } ?: return null
+        val first = rows.indexOfFirst { it.slot != null }
+        val last = rows.indexOfLast { it.slot != null }
+        if (first < 0) return if (slotBase(r.tab) > 0) false else null
+        return when { i > last -> true; i < first -> false; else -> null }
+    }
 
     // ---------------------------------------------------------------- lists
 

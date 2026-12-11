@@ -89,8 +89,8 @@
 --     in this file (a pick's context); the wire carries a local row number `rk` instead. `accept` / `decline` act only on a row
 --     picked from this list, and at the tap the invite list is read again: an id no longer there is refused, nothing called.
 --   * `allies`: the game's Recent Allies (C_RecentAllies.GetRecentAllies, while IsSystemEnabled and IsRecentAllyDataReady; the
---     game's own order, pinned first). TryRequestRecentAlliesData is asked only when the room opens that list (`vallies`), as the
---     game's own panel asks on show. Invite / Add Friend / Ignore work on a row of it (the character's full name, as the game's
+--     game's own order, pinned first). TryRequestRecentAlliesData is NEVER called (so17: the game keeps it for its own UI and
+--     blocked the add-on for it); the list is what the game already holds. Invite / Add Friend / Ignore work on a row of it (the character's full name, as the game's
 --     own Recent Allies buttons use).
 --   The four codes reuse four of the six retired Who columns (whozone 24 -> vreq, wholevel 25 -> vallies, whoboth 26 -> accept,
 --   vwho 31 -> decline): the row stays 40 cells, and the app looks codes up BY NAME, so an app meets an older add-on with no
@@ -105,18 +105,19 @@ local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function" then return end
 local S, SN, CALL = WC.S, WC.SN, WC.CALL
 
-local SOV = "so16"   -- so16: friend requests (Accept / Decline, anonymous rows) + Recent Allies, on four retired Who columns (issues 692 + 624); so15: Leave Group - the room code "leave" (appended: column 39) runs the game's own leave-party call while in a group (a player's report on 1.0.39); so14: the guild MOTD is not read during a fight or a chat messaging lockdown (this client BLOCKS GetMOTD then: ADDON_ACTION_BLOCKED, the user on 1.0.18-test6: "a ton of lua errors"); the last one read is kept; so13: a Battle.net friend is invited by their game account (C_BattleNet.InviteFriend); bump on every change; the app shows it, so a stale build is visible
+local SOV = "so17"   -- so17: Recent Allies no longer asks the game for fresh data (a protected call: the "blocked" dialog on test 1648); the 40 pick slots slide down a long list (swdn / swup on the two retired Who columns 34-35: no game action), Battle.net friends read up to 500 (a player with 207 lost 7); so16: friend requests (Accept / Decline, anonymous rows) + Recent Allies, on four retired Who columns (issues 692 + 624); so15: Leave Group - the room code "leave" (appended: column 39) runs the game's own leave-party call while in a group (a player's report on 1.0.39); so14: the guild MOTD is not read during a fight or a chat messaging lockdown (this client BLOCKS GetMOTD then: ADDON_ACTION_BLOCKED, the user on 1.0.18-test6: "a ton of lua errors"); the last one read is kept; so13: a Battle.net friend is invited by their game account (C_BattleNet.InviteFriend); bump on every change; the app shows it, so a stale build is visible
 
 local MAX_GROUP = 40        -- a raid
 local MAX_FRIENDS = 100     -- the game's cap on character friends
-local MAX_BN = 200          -- Battle.net friends read
+local MAX_BN = 500          -- Battle.net friends read (so17: 200 cut a real list of 207)
 local MAX_IGNORE = 100
 local MAX_GUILD = 600       -- guild rows sent, online first (the game allows 1,000 members)
 local MAX_NOTE = 60         -- characters of a friend's or guildmate's note
 local MAX_MOTD = 255
 local MAX_REQ = 40          -- friend requests read
 local MAX_ALLIES = 100      -- recent allies sent
-local SLOTS = 40            -- pad columns: the first 40 rows of the shown list can be acted on
+local SLOTS = 40            -- pad columns: 40 rows of the shown list can be acted on, from slotBase on (so17)
+local SLOT_STEP = 20        -- so17: swdn / swup move the window by this many actable rows
 local GUILD_MIN_GAP = 5     -- seconds between two guild documents (GUILD_ROSTER_UPDATE is chatty)
 local GUILD_RIDE = 4        -- the guild rides every 4th heartbeat (60 s)
 local ROSTER_ASK_GAP = 60   -- seconds between two requests for fresh guild data
@@ -181,7 +182,8 @@ local CODES = {
     -- which list the room shows (no game action); so16: column 31 was the retired Who view, now Decline on a picked request
     "vgroup", "vfriends", "vignore", "vguild", "decline",
     -- so4: the controller while the room shows (no game action), the Who filter (its view: no game action; the search: ONE)
-    "hold", "free", "vwhof", "whosearch",
+    -- so17: columns 34-35 were the retired Who filter / search; now the pick window down / up (no game action)
+    "hold", "free", "swdn", "swup",
     -- so7: open the game's own Friends window (a secure click, armed only while holding), where the room's next B leads
     "wopen", "bh", "bb",
     -- so15: one game action on the room: leave the party / raid (the game's own leave-party call; the app confirms first)
@@ -189,7 +191,7 @@ local CODES = {
 }
 -- so6: Who is the Group Finder room's (the user's answer 2026-09-30). These codes keep their columns and are refused.
 -- so16: four of the six columns are reused (see the head of the file); the two left stay refused
-local RETIRED = { vwhof = true, whosearch = true }
+local RETIRED = {}   -- so17: none left (vwhof / whosearch became swdn / swup)
 local CODE_COL = {}
 for i, c in ipairs(CODES) do CODE_COL[c] = i - 1 end
 local VIEW_OF = { vgroup = "group", vfriends = "friends", vignore = "ignore", vguild = "guild", vreq = "requests", vallies = "allies" }
@@ -212,6 +214,7 @@ local HARD = { uninvite = true, leader = true, unfriend = true, ignore = true, g
 
 local view = "group"        -- the list the room shows; its rows carry slots
 local slotted = {}          -- [col] = the context of the row at that slot in the shown list
+local slotBase = 0          -- so17: the first actable row of the shown list that gets slot 0 (a multiple of SLOT_STEP)
 local picked = nil          -- { part, ctx, at }
 local rowsOK = nil          -- whether the pad granted both rows at load
 local ctlr = { want = false, held = false, why = nil, n = 0,     -- the controller (a guest of the shared capture)
@@ -776,16 +779,28 @@ end
 local function finish(part, doc)
     local rows = rowsOf(part, doc)
     local shown = (part == view)
-    if shown then slotted = {} end
-    local col = 0
+    -- the player's own line and a Battle.net friend who is not in a game cannot be acted on
+    local function actable(c) return c and not c.me and (c.n or c.bn or c.req) end
+    if shown then
+        slotted = {}
+        -- so17: a list that got shorter pulls the window back so it still holds rows
+        local total = 0
+        for _, r in ipairs(rows) do if actable(r._c) then total = total + 1 end end
+        while slotBase > 0 and slotBase >= total do slotBase = slotBase - SLOT_STEP end
+        if slotBase < 0 then slotBase = 0 end
+        doc.sb, doc.sn = slotBase, total
+    end
+    local k = 0
     for _, r in ipairs(rows) do
         local c = r._c
         r._c = nil
-        -- the player's own line and a Battle.net friend who is not in a game cannot be acted on
-        if shown and c and not c.me and (c.n or c.bn or c.req) and col < SLOTS then
-            r.slot = col
-            slotted[col] = c
-            col = col + 1
+        if shown and actable(c) then
+            local col = k - slotBase
+            if col >= 0 and col < SLOTS then
+                r.slot = col
+                slotted[col] = c
+            end
+            k = k + 1
         end
     end
     return doc
@@ -1279,12 +1294,22 @@ local function onAct(_, col)
         local old = view
         view = v
         picked = nil
-        -- so16: the game's own Recent Allies panel asks for fresh data when it shows; the room asks when it opens that list
-        if v == "allies" and TB(function() return C_RecentAllies.IsSystemEnabled() end) then
-            CALL(function() C_RecentAllies.TryRequestRecentAlliesData() end)
-        end
+        slotBase = 0
+        -- so17: NOT C_RecentAllies.TryRequestRecentAlliesData() - the game keeps that call for its own UI (the user on test 1648:
+        -- "social had a lua error": "WowCompanionSocial has been blocked from an action only available to the Blizzard UI" as
+        -- Recent Allies opened). The list is whatever the game already holds (it fills it itself; its own panel asks for more)
         mark(old, v, "me")
         return ack("view", nil, true, nil, { k = v })
+    end
+    -- so17: slide the 40 pick slots down / up the shown list (no game action; the shown part is re-sent with its new slots)
+    if code == "swdn" or code == "swup" then
+        local before = slotBase
+        if code == "swup" then slotBase = math.max(0, slotBase - SLOT_STEP) else slotBase = slotBase + SLOT_STEP end
+        picked = nil
+        -- sent now (not through mark: the guild's 5 s gap would hold a slide that long); the window is clamped by finish()
+        emitPart(view, true)
+        mark("me")
+        return ack("slots", nil, true, nil, { k = view, sb = slotBase, was = before })
     end
     if ROOM[code] then
         local okR, ok, why, extra = pcall(ROOM[code])

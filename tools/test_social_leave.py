@@ -39,8 +39,8 @@ CODES = re.findall(r'"([a-z0-9]+)"', re.search(r'local CODES = [{](.*?)\n[}]', S
 # the columns 1.0.42's add-on set 434 shipped (append only: none may move); so16 reused four retired Who columns (24-26, 31) by name
 SHIPPED = ["invite", "uninvite", "leader", "assist", "demote", "addfriend", "unfriend", "ignore", "unignore", "ginvite", "gremove",
            "gpromote", "gdemote", "group1", "group2", "group3", "group4", "group5", "group6", "group7", "group8", "toraid", "toparty",
-           "allassist", "vreq", "vallies", "accept", "vgroup", "vfriends", "vignore", "vguild", "decline", "hold", "free", "vwhof",
-           "whosearch", "wopen", "bh", "bb"]
+           "allassist", "vreq", "vallies", "accept", "vgroup", "vfriends", "vignore", "vguild", "decline", "hold", "free", "swdn",
+           "swup", "wopen", "bh", "bb"]   # so17: the last two retired Who columns (34-35) became the pick window's swdn / swup
 
 PRE = r'''
 LEFT = {}

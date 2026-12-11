@@ -13,7 +13,7 @@ requests list: anonymous rows (no name), days ago, the note only as a plain stri
 record's TYPE shape without the account name; the account name field is never indexed at run time; (3) Accept on a row picked from
 the requests list = BNAcceptFriendInvite(that id) once; (4) Decline on a request gone since the pick = refused, nothing called; Decline
 on a live one = BNDeclineFriendInvite(that id) once; (5) Accept on a row picked from ANOTHER list = refused, nothing called; (6) opening
-Recent Allies asks TryRequestRecentAlliesData once; its rows carry name-realm, class file, level, online, zone, hours since, pinned;
+Recent Allies never calls TryRequestRecentAlliesData (so17: protected); its rows carry name-realm, class file, level, online, zone, hours since, pinned;
 (7) Invite / Add Friend / Ignore on an ally = the game's calls with the full name; (8) no spied call (no binding, macro or CVar), no
 load or snippet error. Needs lupa. Exit code 1 on any failure."""
 import json
@@ -51,10 +51,10 @@ BEFORE = ["invite", "uninvite", "leader", "assist", "demote", "addfriend", "unfr
           "gpromote", "gdemote", "group1", "group2", "group3", "group4", "group5", "group6", "group7", "group8", "toraid", "toparty",
           "allassist", "whozone", "wholevel", "whoboth", "vgroup", "vfriends", "vignore", "vguild", "vwho", "hold", "free", "vwhof",
           "whosearch", "wopen", "bh", "bb", "leave"]
-REUSED = {24: "vreq", 25: "vallies", 26: "accept", 31: "decline"}
+REUSED = {24: "vreq", 25: "vallies", 26: "accept", 31: "decline", 34: "swdn", 35: "swup"}   # so17: 34-35 = the pick window
 check(len(CODES) == 40, "(S2) the sact row keeps 40 codes (the full TapPad row)", len(CODES))
 check(all(CODES[i] == (REUSED.get(i) or BEFORE[i]) for i in range(min(40, len(CODES)))),
-      "(S2) only the four retired Who columns changed, to vreq / vallies / accept / decline", CODES)
+      "(S2) only the retired Who columns changed, to vreq / vallies / accept / decline (so17: swdn / swup)", CODES)
 
 ID_A, ID_B = 50101, 50202
 PRE = r'''
@@ -201,8 +201,9 @@ check(lst(X, 'ACCEPTED') == [] and any(a.get('op') == 'accept' and a.get('ok') i
 # ---------------------------------------------------------------- (6) Recent Allies
 A = world()
 check(A.eval('ASKED') == 0, "(6) no data request before the list is opened", A.eval('ASKED'))
+A.execute('ALLIES_READY = true')     # the game fills its own list (so17: the room never asks: a protected call)
 tap(A, "sact", code("vallies"))
-check(A.eval('ASKED') == 1, "(6) opening Recent Allies asks TryRequestRecentAlliesData once", A.eval('ASKED'))
+check(A.eval('ASKED') == 0, "(6) opening Recent Allies never calls TryRequestRecentAlliesData (Blizzard UI only: test 1648's dialog)", A.eval('ASKED'))
 al = sent(A, 'social', 'allies')
 ad = (al[-1].get('s') if al else {}) or {}
 ar = ad.get('list') or []

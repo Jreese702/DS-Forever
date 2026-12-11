@@ -6755,10 +6755,17 @@ object UiKit {
      * "role_tank", "mark_leader", "ready_yes" ...) or both (the mark left of the word's place).
      */
     fun playerLine(c: Canvas, r: RectF, status: String, name: String, colour: Int, line2: String, chosen: Boolean,
-                   word: String? = null, mark: String? = null, mark2: String? = null, nameMark: String? = null) {
+                   word: String? = null, mark: String? = null, mark2: String? = null, nameMark: String? = null, classFile: String? = null) {
         listLine(c, r, chosen)
         tex("status_$status")?.let { c.drawBitmap(it, null, RectF(r.left + 22f, r.centerY() - 15f, r.left + 52f, r.centerY() + 15f), pixel) }
         var right = r.right - 24f
+        // the friends screens (2026-12-11, the user: "look like the game's window"): the class's picture at the right end of a player
+        // who is in the game, as the game's friends list shows the character's class; the word and the marks stand left of it
+        if (classFile != null) classIcon(classFile)?.let {
+            val s = minOf(56f, r.height() - 36f)
+            c.drawBitmap(it, null, RectF(right - s, r.centerY() - s / 2f, right, r.centerY() + s / 2f), pBmp)
+            right -= s + 16f
+        }
         if (word != null && word.isNotEmpty()) {
             val pw = bodyPaint(23f, Theme.dim).apply { textAlign = Paint.Align.RIGHT }
             c.drawText(Tr.t(word), right, r.centerY() - (pw.ascent() + pw.descent()) / 2f, pw)
@@ -6774,14 +6781,31 @@ object UiKit {
         // Favorite, anchored to the name's right): 30 px (the game's 17 at our scale), 8 px after the name; the name gives up its room
         val nm = nameMark?.let { tex(it) }
         val shown = TextUtils.ellipsize(Tr.t(name), pn, if (nm != null) room - 38f else room, TextUtils.TruncateAt.END).toString()
-        c.drawText(Tr.t(shown), r.left + 68f, r.top + 34f - (pn.ascent() + pn.descent()) / 2f, pn)
+        val y1 = r.centerY() - 16f; val y2 = r.centerY() + 18f        // a 100 px row: 34 / 68 from its top, as before
+        c.drawText(Tr.t(shown), r.left + 68f, y1 - (pn.ascent() + pn.descent()) / 2f, pn)
         if (nm != null) {
             val x = r.left + 68f + pn.measureText(shown) + 8f
-            c.drawBitmap(nm, null, RectF(x, r.top + 34f - 15f, x + 30f, r.top + 34f + 15f), pBmp)
+            c.drawBitmap(nm, null, RectF(x, y1 - 15f, x + 30f, y1 + 15f), pBmp)
         }
         val p2 = bodyPaint(22f, Theme.dim)
         c.drawText(Tr.t(TextUtils.ellipsize(line2, p2, room, TextUtils.TruncateAt.END).toString()), r.left + 68f,
-            r.top + 68f - (p2.ascent() + p2.descent()) / 2f, p2)
+            y2 - (p2.ascent() + p2.descent()) / 2f, p2)
+    }
+
+    /**
+     * A SECTION HEAD of a player list over [r] (the game's friends list: its Online / Offline groups): the words in gold at the left,
+     * the count in grey after them, a thin rule to the right end.
+     */
+    fun listSection(c: Canvas, r: RectF, label: String, count: Int) {
+        val p = bodyPaint(24f, Theme.gold)
+        val cy = r.centerY() + 2f
+        val txt = Tr.t(label)
+        c.drawText(txt, r.left + 22f, cy - (p.ascent() + p.descent()) / 2f, p)
+        val x = r.left + 22f + p.measureText(txt) + 12f
+        val pc = bodyPaint(22f, Theme.dim)
+        c.drawText("$count", x, cy - (pc.ascent() + pc.descent()) / 2f, pc)
+        val x2 = x + pc.measureText("$count") + 16f
+        if (x2 < r.right - 20f) paneRule(c, x2, cy, r.right - 12f)
     }
 
     /**
