@@ -81,6 +81,23 @@
 -- set by a post-hook on the cells' OnClick for the press too (it runs in the same click as the secure action, before any later
 -- frame), and the B decision waits 0.3 s.
 --
+-- so16 (issues 692 + 624, a player's words: "it misses some things like recent allies and I cannot seem to easily, if at all, accept
+-- friend requests"): two more lists, each its own PART with slots when shown, as Ignore is:
+--   * `requests`: the Battle.net friend requests waiting (BNGetNumFriendInvites; each read with C_BattleNet.GetFriendInviteInfo, else
+--     the older BNGetFriendInviteInfo). The SENDER IS NEVER READ: the record's account name is protected text, so every row is
+--     anonymous ("Friend request", how many days ago, its note only when the API gives a plain string). The request's own id stays
+--     in this file (a pick's context); the wire carries a local row number `rk` instead. `accept` / `decline` act only on a row
+--     picked from this list, and at the tap the invite list is read again: an id no longer there is refused, nothing called.
+--   * `allies`: the game's Recent Allies (C_RecentAllies.GetRecentAllies, while IsSystemEnabled and IsRecentAllyDataReady; the
+--     game's own order, pinned first). TryRequestRecentAlliesData is asked only when the room opens that list (`vallies`), as the
+--     game's own panel asks on show. Invite / Add Friend / Ignore work on a row of it (the character's full name, as the game's
+--     own Recent Allies buttons use).
+--   The four codes reuse four of the six retired Who columns (whozone 24 -> vreq, wholevel 25 -> vallies, whoboth 26 -> accept,
+--   vwho 31 -> decline): the row stays 40 cells, and the app looks codes up BY NAME, so an app meets an older add-on with no
+--   such names and shows no such buttons. Each tap is one press; no CVar, binding or macro; nothing read off the screen.
+--   `requests.api` / `allies.api` say which of the calls this client has, `requests.shape` the TYPES (never the values) of the
+--   first request record's fields other than the account name.
+--
 -- Every value goes through S()/SN() or pl() (which tests plainness), so nothing raw is ever concatenated.
 
 local ADDON = ...
@@ -88,7 +105,7 @@ local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function" then return end
 local S, SN, CALL = WC.S, WC.SN, WC.CALL
 
-local SOV = "so15"   -- so15: Leave Group - the room code "leave" (appended: column 39) runs the game's own leave-party call while in a group (a player's report on 1.0.39); so14: the guild MOTD is not read during a fight or a chat messaging lockdown (this client BLOCKS GetMOTD then: ADDON_ACTION_BLOCKED, the user on 1.0.18-test6: "a ton of lua errors"); the last one read is kept; so13: a Battle.net friend is invited by their game account (C_BattleNet.InviteFriend); bump on every change; the app shows it, so a stale build is visible
+local SOV = "so16"   -- so16: friend requests (Accept / Decline, anonymous rows) + Recent Allies, on four retired Who columns (issues 692 + 624); so15: Leave Group - the room code "leave" (appended: column 39) runs the game's own leave-party call while in a group (a player's report on 1.0.39); so14: the guild MOTD is not read during a fight or a chat messaging lockdown (this client BLOCKS GetMOTD then: ADDON_ACTION_BLOCKED, the user on 1.0.18-test6: "a ton of lua errors"); the last one read is kept; so13: a Battle.net friend is invited by their game account (C_BattleNet.InviteFriend); bump on every change; the app shows it, so a stale build is visible
 
 local MAX_GROUP = 40        -- a raid
 local MAX_FRIENDS = 100     -- the game's cap on character friends
@@ -97,6 +114,8 @@ local MAX_IGNORE = 100
 local MAX_GUILD = 600       -- guild rows sent, online first (the game allows 1,000 members)
 local MAX_NOTE = 60         -- characters of a friend's or guildmate's note
 local MAX_MOTD = 255
+local MAX_REQ = 40          -- friend requests read
+local MAX_ALLIES = 100      -- recent allies sent
 local SLOTS = 40            -- pad columns: the first 40 rows of the shown list can be acted on
 local GUILD_MIN_GAP = 5     -- seconds between two guild documents (GUILD_ROSTER_UPDATE is chatty)
 local GUILD_RIDE = 4        -- the guild rides every 4th heartbeat (60 s)
@@ -157,9 +176,10 @@ local CODES = {
     "ginvite", "gremove", "gpromote", "gdemote",
     "group1", "group2", "group3", "group4", "group5", "group6", "group7", "group8",
     -- one game action on the room (no pick)
-    "toraid", "toparty", "allassist", "whozone", "wholevel", "whoboth",
-    -- which list the room shows (no game action)
-    "vgroup", "vfriends", "vignore", "vguild", "vwho",
+    -- (so16: columns 24-26 were the retired Who searches; now the Requests / Recent Allies views and Accept / Decline on a request)
+    "toraid", "toparty", "allassist", "vreq", "vallies", "accept",
+    -- which list the room shows (no game action); so16: column 31 was the retired Who view, now Decline on a picked request
+    "vgroup", "vfriends", "vignore", "vguild", "decline",
     -- so4: the controller while the room shows (no game action), the Who filter (its view: no game action; the search: ONE)
     "hold", "free", "vwhof", "whosearch",
     -- so7: open the game's own Friends window (a secure click, armed only while holding), where the room's next B leads
@@ -168,24 +188,27 @@ local CODES = {
     "leave",
 }
 -- so6: Who is the Group Finder room's (the user's answer 2026-09-30). These codes keep their columns and are refused.
-local RETIRED = { whozone = true, wholevel = true, whoboth = true, vwho = true, vwhof = true, whosearch = true }
+-- so16: four of the six columns are reused (see the head of the file); the two left stay refused
+local RETIRED = { vwhof = true, whosearch = true }
 local CODE_COL = {}
 for i, c in ipairs(CODES) do CODE_COL[c] = i - 1 end
-local VIEW_OF = { vgroup = "group", vfriends = "friends", vignore = "ignore", vguild = "guild" }
+local VIEW_OF = { vgroup = "group", vfriends = "friends", vignore = "ignore", vguild = "guild", vreq = "requests", vallies = "allies" }
 -- which list a player must have been picked from for each player action
 local FITS = {
-    invite = { friends = true, guild = true },
+    invite = { friends = true, guild = true, allies = true },
     uninvite = { group = true }, leader = { group = true }, assist = { group = true }, demote = { group = true },
-    addfriend = { group = true, guild = true },
+    addfriend = { group = true, guild = true, allies = true },
     unfriend = { friends = true },
-    ignore = { group = true, friends = true, guild = true },
+    ignore = { group = true, friends = true, guild = true, allies = true },
+    -- so16: a friend request is answered only from the requests list
+    accept = { requests = true }, decline = { requests = true },
     unignore = { ignore = true },
     ginvite = { group = true, friends = true },
     gremove = { guild = true }, gpromote = { guild = true }, gdemote = { guild = true },
 }
 for k = 1, 8 do FITS["group" .. k] = { group = true } end
 -- the actions the room confirms first: their pick must be fresher
-local HARD = { uninvite = true, leader = true, unfriend = true, ignore = true, gremove = true }
+local HARD = { uninvite = true, leader = true, unfriend = true, ignore = true, gremove = true, decline = true }
 
 local view = "group"        -- the list the room shows; its rows carry slots
 local slotted = {}          -- [col] = the context of the row at that slot in the shown list
@@ -512,6 +535,147 @@ local function collectIgnore()
     return out
 end
 
+-- ---------------------------------------------------------------- so16: friend requests
+-- The sender is NEVER read (the record's account name is protected text): a row is anonymous. Fields are read by name, one at a
+-- time, so the protected one is never touched; the older multi-return call is read past its second value with select().
+local function fnIn(t, k) return type(t) == "table" and type(t[k]) == "function" end
+local function reqApi()
+    return {
+        cInfo = fnIn(_G.C_BattleNet, "GetFriendInviteInfo"), info = type(_G.BNGetFriendInviteInfo) == "function",
+        num = type(_G.BNGetNumFriendInvites) == "function",
+        accept = type(_G.BNAcceptFriendInvite) == "function", decline = type(_G.BNDeclineFriendInvite) == "function",
+    }
+end
+local SHAPE_KEYS = { "inviteID", "creationTimestamp", "friendLevel", "message", "note" }
+-- one request by index: { id, ts, note } (ts = the game's time stamp, note = a plain string or nil); `shape` gets the TYPES only
+local function readInvite(i, shape)
+    if fnIn(_G.C_BattleNet, "GetFriendInviteInfo") then
+        local info = T(function() return C_BattleNet.GetFriendInviteInfo(i) end)
+        if type(info) ~= "table" then return nil end
+        if shape then
+            for _, k in ipairs(SHAPE_KEYS) do
+                local ok, v = CALL(function() return info[k] end)
+                shape[k] = ok and type(v) or "threw"
+            end
+        end
+        return { id = TN(function() return info.inviteID end), ts = TN(function() return info.creationTimestamp end),
+                 note = TS(function() return info.message end) or TS(function() return info.note end) }
+    end
+    if type(_G.BNGetFriendInviteInfo) == "function" then
+        -- the older call: inviteID, (the protected name: skipped), isBattleTag, message, sentTime
+        local okI, id = CT(function() return (BNGetFriendInviteInfo(i)) end)
+        local okR, isTag, msg, sent = CT(function() return select(3, BNGetFriendInviteInfo(i)) end)
+        if shape then
+            shape.legacy = true
+            shape.inviteID = okI and type(id) or "threw"
+            shape.isBattleTag, shape.message, shape.sentTime = okR and type(isTag) or "threw", okR and type(msg) or "threw", okR and type(sent) or "threw"
+        end
+        return { id = okI and pl(id, "number") or nil, ts = okR and pl(sent, "number") or nil, note = okR and pl(msg, "string") or nil }
+    end
+end
+-- the request's own id at index i, read again (the tap's check)
+local function inviteIdAt(i) local r = readInvite(i, nil); return r and r.id end
+local function inviteThere(id)
+    local n = TN(function() return BNGetNumFriendInvites() end) or 0
+    for i = 1, math.min(n, MAX_REQ) do if inviteIdAt(i) == id then return true end end
+    return false
+end
+local reqSeq, rkOf = 0, {}     -- a local row number per request id (the id itself is never sent)
+local function collectRequests()
+    local out = { list = {}, api = reqApi() }
+    local n = TN(function() return BNGetNumFriendInvites() end)
+    out.n = n or 0
+    local now = TN(function() return GetServerTime() end)
+    local shape = {}
+    local seen = {}
+    for i = 1, math.min(out.n, MAX_REQ) do
+        local r = readInvite(i, (i == 1) and shape or nil)
+        if r and r.id then
+            seen[r.id] = true
+            if not rkOf[r.id] then reqSeq = reqSeq + 1; rkOf[r.id] = reqSeq end
+            local row = { rk = rkOf[r.id], note = cut(r.note, MAX_NOTE) }
+            -- a time stamp in seconds since 1970 (anything else is not shown)
+            if now and r.ts and r.ts > 1e9 and r.ts <= now + 86400 then row.days = math.max(0, math.floor((now - r.ts) / 86400)) end
+            row._c = { req = r.id, rk = row.rk }
+            out.list[#out.list + 1] = row
+        end
+    end
+    if n then for id in pairs(rkOf) do if not seen[id] then rkOf[id] = nil end end end
+    if next(shape) then out.shape = shape end
+    return out
+end
+
+-- ---------------------------------------------------------------- so16: recent allies
+local function alliesApi()
+    local t = _G.C_RecentAllies
+    if type(t) ~= "table" then return nil end
+    local names = {}
+    for k, v in pairs(t) do if type(k) == "string" and type(v) == "function" then names[#names + 1] = k end end
+    table.sort(names)
+    return names
+end
+local function classOfId(id)
+    if type(id) ~= "number" then return nil end
+    local ok, _, file = CT(function() return GetClassInfo(id) end)
+    return ok and pl(file, "string") or nil
+end
+local function allyRow(a, now)
+    local cd = T(function() return a.characterData end)
+    if type(cd) ~= "table" then return nil end
+    local name = TS(function() return cd.fullName end) or TS(function() return cd.name end)
+    if not name then return nil end
+    local r = {
+        n = name,
+        lvl = TN(function() return cd.level end),
+        cls = classOfId(TN(function() return cd.classID end)),
+        on = false,
+    }
+    local sd = T(function() return a.stateData end)
+    if type(sd) == "table" then
+        r.on = TB(function() return sd.isOnline end) or false
+        r.afk = TB(function() return sd.isAFK end) or nil
+        r.dnd = TB(function() return sd.isDND end) or nil
+        r.zone = TS(function() return sd.currentLocation end)
+        r.pin = (TN(function() return sd.pinExpirationDate end) ~= nil) or nil
+    end
+    local idata = T(function() return a.interactionData end)
+    if type(idata) == "table" then
+        local list = T(function() return idata.interactions end)
+        local first = type(list) == "table" and T(function() return list[1] end) or nil
+        if type(first) == "table" then
+            r.what = cut(TS(function() return first.description end), MAX_NOTE)
+            local ts = TN(function() return first.timestamp end)
+            if now and ts and ts > 1e9 and ts <= now + 86400 then r.ago = math.max(0, math.floor((now - ts) / 3600)) end
+        end
+        r.note = cut(TS(function() return idata.note end), MAX_NOTE)
+    end
+    r._c = { n = name }
+    return r
+end
+local function collectAllies()
+    local out = { on = TB(function() return C_RecentAllies.IsSystemEnabled() end) or false, api = alliesApi() }
+    if not out.on then return out end
+    out.ready = TB(function() return C_RecentAllies.IsRecentAllyDataReady() end) or false
+    if not out.ready then return out end
+    local all = T(function() return C_RecentAllies.GetRecentAllies() end)
+    out.list = {}
+    if type(all) ~= "table" then return out end
+    local now = TN(function() return GetServerTime() end)
+    local n = 0
+    for i = 1, 1000 do
+        local a = T(function() return all[i] end)
+        if type(a) ~= "table" then break end
+        n = n + 1
+        if #out.list < MAX_ALLIES then
+            local r = allyRow(a, now)
+            if r then out.list[#out.list + 1] = r end
+        end
+    end
+    out.n = n
+    if n > #out.list then out.cut = n - #out.list end
+    return out
+end
+
 -- ---------------------------------------------------------------- guild
 local lastRosterAsk = -math.huge
 local function askRoster()
@@ -618,7 +782,7 @@ local function finish(part, doc)
         local c = r._c
         r._c = nil
         -- the player's own line and a Battle.net friend who is not in a game cannot be acted on
-        if shown and c and not c.me and (c.n or c.bn) and col < SLOTS then
+        if shown and c and not c.me and (c.n or c.bn or c.req) and col < SLOTS then
             r.slot = col
             slotted[col] = c
             col = col + 1
@@ -628,9 +792,9 @@ local function finish(part, doc)
 end
 
 -- ---------------------------------------------------------------- emission
-local PARTS = { "me", "group", "friends", "ignore", "guild" }
+local PARTS = { "me", "group", "friends", "ignore", "guild", "requests", "allies" }
 local COLLECT = { me = collectMe, group = collectGroup, friends = collectFriends, ignore = collectIgnore,
-                  guild = collectGuild }
+                  guild = collectGuild, requests = collectRequests, allies = collectAllies }
 local lastKey, lastSent = {}, {}
 
 function WC.collectSocial(part)
@@ -699,6 +863,7 @@ local function ack(op, n, ok, why, extra)
 end
 
 local function roleName(c) return c and (c.n or c.tag) or nil end
+local function pickExtra(c, t) if c and c.rk then t.rk = c.rk end return t end
 
 -- the raid index of a name, looked up now (a roster can reorder between the document and the tap)
 local function raidIndexOf(name)
@@ -750,6 +915,18 @@ ACT.gremove = function(c)
 end
 ACT.gpromote = function(c) CALL(function() C_GuildInfo.Promote(c.n) end) return true end
 ACT.gdemote = function(c) CALL(function() C_GuildInfo.Demote(c.n) end) return true end
+-- so16: a friend request, answered the game's way (its Accept button / Decline menu row: BNAcceptFriendInvite / BNDeclineFriendInvite
+-- on the request's id), only when the invite list still has that id now
+local function answerInvite(c, fnName)
+    if not c.req then return false, "not a friend request" end
+    if type(_G[fnName]) ~= "function" then return false, "this client has no " .. fnName end
+    if not inviteThere(c.req) then return false, "that request is gone" end
+    local ok = CALL(function() _G[fnName](c.req) end)
+    if not ok then return false, "threw" end
+    return true
+end
+ACT.accept = function(c) return answerInvite(c, "BNAcceptFriendInvite") end
+ACT.decline = function(c) return answerInvite(c, "BNDeclineFriendInvite") end
 for k = 1, 8 do
     ACT["group" .. k] = function(c)
         if not TB(function() return IsInRaid() end) then return false, "not in a raid" end
@@ -1089,7 +1266,7 @@ local function onPick(_, col)
     local c = type(col) == "number" and slotted[col] or nil
     if not c then return ack("pick", nil, false, "no one at that column", { col = col, k = view }) end
     picked = { part = view, ctx = c, at = GetTime() }
-    ack("pick", roleName(c), true, nil, { col = col, k = view, tag = c.tag })
+    ack("pick", roleName(c), true, nil, pickExtra(c, { col = col, k = view, tag = c.tag }))
 end
 
 local function onAct(_, col)
@@ -1102,6 +1279,10 @@ local function onAct(_, col)
         local old = view
         view = v
         picked = nil
+        -- so16: the game's own Recent Allies panel asks for fresh data when it shows; the room asks when it opens that list
+        if v == "allies" and TB(function() return C_RecentAllies.IsSystemEnabled() end) then
+            CALL(function() C_RecentAllies.TryRequestRecentAlliesData() end)
+        end
         mark(old, v, "me")
         return ack("view", nil, true, nil, { k = v })
     end
@@ -1124,7 +1305,7 @@ local function onAct(_, col)
     if not (FITS[code] and FITS[code][p.part]) then
         return ack(code, roleName(p.ctx), false, "not for someone on that list", { k = p.part })
     end
-    if not p.ctx.n then
+    if not p.ctx.n and not p.ctx.req then
         return ack(code, roleName(p.ctx), false, "not playing a character now")
     end
     local okA, ok, why, extra = pcall(fn, p.ctx)
@@ -1133,7 +1314,8 @@ local function onAct(_, col)
     if HARD[code] then picked = nil end
     listening = ok and { op = code, n = p.ctx.n, at = GetTime() } or nil
     mark(p.part, "me")
-    local out = { k = p.part }
+    if p.part == "requests" then mark("friends"); if ok then picked = nil end end
+    local out = pickExtra(p.ctx, { k = p.part })
     if type(extra) == "table" then for k, v in pairs(extra) do out[k] = v end end
     ack(code, roleName(p.ctx), ok, why, out)
 end
@@ -1220,8 +1402,11 @@ local EVENTS = {
     BN_FRIEND_INFO_CHANGED = { "friends" }, BN_FRIEND_LIST_SIZE_CHANGED = { "friends" },
     BN_FRIEND_ACCOUNT_ONLINE = { "friends" }, BN_FRIEND_ACCOUNT_OFFLINE = { "friends" },
     BN_CONNECTED = { "friends", "me" }, BN_DISCONNECTED = { "friends", "me" },
-    BN_FRIEND_INVITE_ADDED = { "friends" }, BN_FRIEND_INVITE_REMOVED = { "friends" },
-    BN_FRIEND_INVITE_LIST_INITIALIZED = { "friends" }, BN_BLOCK_LIST_UPDATED = { "ignore" },
+    BN_FRIEND_INVITE_ADDED = { "friends", "requests" }, BN_FRIEND_INVITE_REMOVED = { "friends", "requests" },
+    BN_FRIEND_INVITE_LIST_INITIALIZED = { "friends", "requests" }, BN_BLOCK_LIST_UPDATED = { "ignore" },
+    -- so16: the game's Recent Allies (a client without them lists these as missing on the `cap` line)
+    RECENT_ALLIES_CACHE_UPDATE = { "allies" }, RECENT_ALLIES_DATA_READY = { "allies" }, RECENT_ALLY_DATA_UPDATED = { "allies" },
+    RECENT_ALLIES_SYSTEM_STATUS_UPDATED = { "allies", "me" },
     GUILD_ROSTER_UPDATE = { "guild" }, PLAYER_GUILD_UPDATE = { "guild", "me" },
     GUILD_MOTD = { "guild" }, GUILD_RANKS_UPDATE = { "guild", "me" },
     PLAYER_REGEN_DISABLED = { "me" }, PLAYER_REGEN_ENABLED = { "me" }, PLAYER_LEVEL_UP = { "me" },
@@ -1266,7 +1451,8 @@ if type(WC.snapshot) == "function" then
             withGuild = (beats % GUILD_RIDE) == 0
         end
         for _, part in ipairs(PARTS) do
-            if part ~= "guild" or withGuild then
+            -- so16: the allies list (up to 100 rows) rides like the guild, or every beat while it is the shown list
+            if (part ~= "guild" and part ~= "allies") or withGuild or (part == "allies" and view == "allies") then
                 dirty[part] = nil
                 emitPart(part, true)
             end
