@@ -1311,7 +1311,8 @@ object UiKit {
     fun itemPlate(c: Canvas, r: RectF, icon: Bitmap?, name: String, colour: Int = Theme.text, count: Int = 0,
                   price: Long = -1, affordable: Boolean = true, selected: Boolean = false, unusable: Boolean = false,
                   edge: Int = 0, available: Boolean = true, qty: Int = 0, canLess: Boolean = true,
-                  canMore: Boolean = true, lessGlyph: String? = null, moreGlyph: String? = null) {
+                  canMore: Boolean = true, lessGlyph: String? = null, moreGlyph: String? = null,
+                  costs: List<Pair<Bitmap?, String>>? = null) {
         val s = r.height() - 20f
         if (selected) glow(c, RectF(r.left - 8f, r.top - 8f, r.right + 8f, r.bottom + 8f), Theme.gold, 0.6f)
         val plate = tex("plate")
@@ -1322,11 +1323,24 @@ object UiKit {
         val tx = r.left + s + 18f
         val room = r.right - 22f - tx
         val p = bodyPaint(27f, when { !available -> Theme.dim; unusable -> Theme.unusable; else -> colour })
-        if (price >= 0) {
+        if (price >= 0 || costs != null) {
             val shown = TextUtils.ellipsize(Tr.t(name), p, room, TextUtils.TruncateAt.END).toString()
             c.drawText(Tr.t(shown), tx, r.top + 24f - p.ascent() * 0.78f, p)
-            money(c, price, tx, r.bottom - 38f, 27f,
-                when { !available -> Theme.dim; affordable -> Theme.text; else -> Theme.unusable })
+            val tone = when { !available -> Theme.dim; affordable -> Theme.text; else -> Theme.unusable }
+            var mx = tx
+            if (costs == null || price > 0) mx = money(c, maxOf(0L, price), tx, r.bottom - 38f, 27f, tone) + 16f
+            // fix/trade-currency (Interact i194): what it costs besides money, each its icon and amount (VendorCosts), in the price's tone
+            if (costs != null) {
+                val cy = r.bottom - 38f; val ic = 32f
+                val pn = numberPaint(27f, tone)
+                for ((bmp, words) in costs) {
+                    if (mx + ic + 6f + pn.measureText(words) > r.right - 22f) break
+                    if (bmp != null) c.drawBitmap(bmp, null, RectF(mx, cy - ic / 2f, mx + ic, cy + ic / 2f), if (!available) pGrey else pBmp)
+                    mx += ic + 6f
+                    c.drawText(words, mx, cy - (pn.ascent() + pn.descent()) / 2f, pn)
+                    mx += pn.measureText(words) + 16f
+                }
+            }
         } else if (p.measureText(name) <= room) {
             c.drawText(Tr.t(name), tx, r.centerY() - (p.ascent() + p.descent()) / 2f, p)
         } else {

@@ -793,6 +793,8 @@ class InteractView(context: Context) : View(context) {
         pendingCmd = null
         if (!msg.optBoolean("ok")) { note("Refused: " + msg.optString("why", "no reason given"), false); return }
         if (cmd.startsWith("qf")) return            // Interact i175: the quest log screen's own state says what happened
+        // fix/trade-currency (Interact i194): a currency purchase the game asks about first: its own question is up, nothing bought yet
+        if (cmd.startsWith("buy ") && msg.optString("why") == "asks") { note("The game asks first", true); return }
         if (cmd.startsWith("buy ") && msg.has("n")) {
             // the addon says how many it bought: a lost count tap shows up here, not in the purse
             val n = msg.optInt("n")
@@ -6058,7 +6060,9 @@ class InteractView(context: Context) : View(context) {
             val buyable = e.kind != K_BUY || (o.optBoolean("buyable", true) && o.optInt("avail", -1) != 0)
             val n = if (e.kind == K_BUY) o.optInt("stack", 1) else o.optInt("n", 1)
             val unit = o.optLong("price", 0)
-            val price = if (o.optBoolean("ext")) -1L else if (e.kind == K_SELL) unit * max(1, n) else unit
+            // fix/trade-currency (Interact i194): a currency / item cost is drawn (icon + amount) beside any money part; red when short
+            val costs = if (e.kind == K_BUY && o.optBoolean("ext")) VendorCosts.of(o) else emptyList()
+            val price = if (o.optBoolean("ext") && costs.isEmpty()) -1L else if (e.kind == K_SELL) unit * max(1, n) else unit
             var name = o.optString("name", "Item")
             if (e.kind == K_BUY && o.optInt("avail", -1) > 0) name += " (${o.optInt("avail")})"
             // THE QUANTITY LIVES ON THE ITEM (user, 2026-09-29 11:36: "move the quantity buttons to live on
@@ -6073,9 +6077,10 @@ class InteractView(context: Context) : View(context) {
             // the press (a finger, or A on it: the user, b114 "Sell and buy with vendors still arent doing it") pushes the tile in
             UiKit.pressed(c, row, isPressed("sel:${e.cmd}")) {
                 UiKit.itemPlate(c, row, itemIcon(o), name, Theme.quality(o.optInt("q", 1)), if (q > 0) n * q else n, shown,
-                    affordable = e.kind == K_SELL || shown <= purse, selected = e.cmd == selected, unusable = !usable,
-                    available = buyable, qty = q, canLess = q > 1, canMore = q < most,
-                    lessGlyph = "rev_x".takeIf { pad && q > 0 }, moreGlyph = "rev_y".takeIf { pad && q > 0 })
+                    affordable = e.kind == K_SELL || (shown <= purse && VendorCosts.short(costs) == null), selected = e.cmd == selected,
+                    unusable = !usable, available = buyable, qty = q, canLess = q > 1, canMore = q < most,
+                    lessGlyph = "rev_x".takeIf { pad && q > 0 }, moreGlyph = "rev_y".takeIf { pad && q > 0 },
+                    costs = costs.takeIf { it.isNotEmpty() }?.map { Icons.getOrUnknown(it.icon.takeIf { i -> i > 0 }) to VendorCosts.num(it.n) })
                 if (cur == e.cmd) UiKit.focus(c, row)
             }
             ownPress.add("sel:${e.cmd}")
@@ -6134,8 +6139,9 @@ class InteractView(context: Context) : View(context) {
             qtyMost = mostOf(m, e, purse)
             qty = qty.coerceIn(1, qtyMost)
             val price = when (e.kind) { K_SELL -> unit * max(1, o.optInt("n", 1)); K_BUY -> unit * qty; else -> unit }
+            val short = if (e.kind == K_BUY && o.optBoolean("ext")) VendorCosts.short(VendorCosts.of(o), qty) else null
             val why = when {
-                e.kind == K_BUY && o.optBoolean("ext") -> "This costs more than money: buy it on the top screen"
+                short != null -> VendorCosts.shortWords(short)
                 e.kind == K_BUY && !o.optBoolean("buyable", true) -> "The vendor will not sell you this"
                 e.kind == K_BUY && o.optInt("avail", -1) == 0 -> "Sold out"
                 e.kind != K_SELL && price > purse -> "Not enough money"

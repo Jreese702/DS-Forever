@@ -1,5 +1,6 @@
 {
 "plain": {
+"The game asks first": "El juego pregunta primero",
 "Track recipe": "Seguir receta",
 "Untrack recipe": "Dejar de seguir receta",
 "In your quest tracker": "En tu seguimiento de misiones",
@@ -2800,6 +2801,7 @@
 "Step-by-step profession leveling, 1 to 300, in the Professions room's Guide tab; track it on Home": "Subida de profesiones paso a paso, de 1 a 300, en la pestaña Guía de la sala de Profesiones; síguela en el inicio"
 },
 "templates": {
+"You need more %s": "Necesitas más %s",
 "Needs level %s": "Requiere nivel %s",
 "Spirit Healer: faster, %s sickness": "Ángel de la resurrección: más rápido, %s de debilidad",
 "Levels %s-%s": "Niveles %s-%s",
