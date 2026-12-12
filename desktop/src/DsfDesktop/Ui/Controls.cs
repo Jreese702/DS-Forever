@@ -272,11 +272,38 @@ namespace DsfDesktop.Ui
             BackColor = Color.Transparent;
             Font = Theme.Body(9.75f);
             FlatStyle = FlatStyle.Flat;
-            FlatAppearance.BorderColor = Theme.Bronze;
-            FlatAppearance.CheckedBackColor = Theme.Selected;
-            FlatAppearance.MouseOverBackColor = Theme.Selected;
             Margin = new Padding(0, 6, 22, 6);
             Cursor = Cursors.Hand;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            if (SystemInformation.HighContrast) return;
+
+            // Cover only the flat glyph; WinForms lays out the label and draws its focus cue.
+            var g = e.Graphics;
+            float scale = g.DpiX / 96f;
+            int size = (int)(11 * scale);
+            int frame = Math.Max(1, (int)Math.Round(scale));
+            var box = new Rectangle(0, (ClientSize.Height - size) / 2, size, size);
+            bool hovered = Enabled && ClientRectangle.Contains(PointToClient(MousePosition));
+            using var border = new SolidBrush(Enabled ? Theme.Bronze : Theme.BronzeDim);
+            using var fill = new SolidBrush(hovered ? Theme.Selected : Theme.Field);
+            g.FillRectangle(border, box);
+            g.FillRectangle(fill, Rectangle.Inflate(box, -frame, -frame));
+            if (!Checked) return;
+
+            var smoothing = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using var mark = new Pen(Enabled ? Theme.Gold : Theme.Dim, 1.6f * scale) { LineJoin = LineJoin.Round };
+            g.DrawLines(mark, new[]
+            {
+                new PointF(size * .25f, box.Top + size * .5f),
+                new PointF(size * .44f, box.Top + size * .69f),
+                new PointF(size * .76f, box.Top + size * .31f)
+            });
+            g.SmoothingMode = smoothing;
         }
     }
 
