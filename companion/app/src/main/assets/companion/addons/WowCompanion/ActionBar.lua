@@ -3870,9 +3870,18 @@ end
 -- PAD3 X, PAD4 Y - the user, m119: "the inspect glyph is Y not X"; the app's harvested rev_a / rev_b / rev_x / rev_y art is keyed the
 -- same, Back = rev_b); the layout setting picks the set: "plain" the lettered Ltr_*, else the white Nintendo Rev_* (m120). Where the
 -- letter is drawn is the ABXY location (NB.AT_SWAP), never a relabel. The D-pad: the generic arrows.
-function WC.padGlyphAtlas(key)
+-- THE GLYPH SET ITS OWN (issue 699: one screen mode showed Nintendo buttons with Xbox chosen - the glyphs followed the ABXY
+-- location): the app's Button glyphs setting arrives as db.padGlyphs ("rev" Nintendo, "ltr" Xbox, "shp" PlayStation: the lettered set,
+-- the game has no PlayStation faces here), sent after Book b99's code 33; none yet = the old rule (the layout's)
+function WC.padGlyphsPlain()
     local db = rawget(_G, "WowCompanionSpellsDB")
-    local set = (type(db) == "table" and db.padLayout == "plain") and "Ltr_" or "Rev_"
+    if type(db) ~= "table" then return false end
+    if db.padGlyphs == "rev" then return false end
+    if db.padGlyphs == "ltr" or db.padGlyphs == "shp" then return true end
+    return db.padLayout == "plain"
+end
+function WC.padGlyphAtlas(key)
+    local set = WC.padGlyphsPlain() and "Ltr_" or "Rev_"
     local letter = ({ PAD1 = "A", PAD2 = "B", PAD3 = "X", PAD4 = "Y" })[key]
     if letter then return { "Gamepad_" .. set .. letter .. "_64" } end
     local d = ({ PADDUP = "Up", PADDDOWN = "Down", PADDLEFT = "Left", PADDRIGHT = "Right" })[key]
@@ -3885,8 +3894,7 @@ end
 NB.RING_FACE = { PAD1 = "a", PAD2 = "b", PAD3 = "x", PAD4 = "y" }
 NB.RING_DIR = { PADDLEFT = "left", PADDUP = "up", PADDRIGHT = "right", PADDDOWN = "down" }
 function NB.RING_GLYPH(key, pressed)
-    local db = rawget(_G, "WowCompanionSpellsDB")
-    local plain = type(db) == "table" and db.padLayout == "plain"
+    local plain = WC.padGlyphsPlain()
     local l = NB.RING_FACE[key]
     if l then
         if plain then return "gamepad-xbox1-button" .. l .. (pressed and "-down" or "-normal") end

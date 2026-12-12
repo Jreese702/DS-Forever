@@ -356,6 +356,7 @@ object PadMapModel {
                     mu = if (d.has("mu")) d.optInt("mu", 0) == 1 else null,
                     cn = if (d.has("cn")) d.optInt("cn", 0) == 1 else null,
                     aw = if (d.has("aw")) d.optInt("aw", 0) == 1 else null,
+                    gs = if (d.has("gs")) d.optInt("gs", -1) else null,
                     realmSource = who?.let { textOrNull(it, "rs") },
                     realmHint = who?.let { textOrNull(it, "rh") },
                     cls = who?.let { textOrNull(it, "c") },
@@ -416,6 +417,8 @@ object PadMapModel {
                     val cn: Boolean? = null,
                     /** PadMap m224: the app draws the top screen's Wings (the add-on's lease, [P4_APP_WINGS]); null = an older add-on */
                     val aw: Boolean? = null,
+                    /** issue 699: the Button glyphs the add-on draws ([glyphCode]; -1 none sent yet); null = an older add-on */
+                    val gs: Int? = null,
                     /** PadMap m178: where the add-on's realm came from ("live" / "kept" / "none"; m180, Safety k10: "guid", "guid-id",
                      *  "sticky", "live", "hint", "picked", "new", "ask", "none"), null from an older add-on. [realm] is the STORED key's */
                     val realmSource: String? = null,
@@ -1004,6 +1007,14 @@ object PadMapModel {
      *  39, 38, 33 for the SECOND page: the Spellbook room's tab touch (nothing outside that room) */
     const val P4_APP_WINGS = 33
     fun appWingsCells(on: Boolean): List<Pair<String, Int>> = page4(P4_APP_WINGS) + (ROW_PADTAB to if (on) 1 else 0)
+    /** issue 699 (one screen mode drew Nintendo faces with Xbox chosen): the Button glyphs ride code 33's value as 10 + [glyphCode]
+     *  (the add-on keeps it in its own saved table; display only); said back in dpadState's `gs` */
+    fun glyphCode(layout: CastSettings.ButtonLayout): Int = when (layout) {
+        CastSettings.ButtonLayout.NINTENDO -> 0
+        CastSettings.ButtonLayout.XBOX -> 1
+        CastSettings.ButtonLayout.PLAYSTATION -> 2
+    }
+    fun glyphCells(code: Int): List<Pair<String, Int>> = page4(P4_APP_WINGS) + (ROW_PADTAB to 10 + code.coerceIn(0, 2))
     /** the int/1533 review (Book b87, PadMap m202): the app's session bump after a SHORT fire (HoldRelease.bump, 0-3 steps of 34 ms),
      *  page-4 codes - the add-on's fire point adds it, so the top screen's ring fills when the launcher lets the press go. Round 2
      *  (Book b88): codes 11-14, were 2-5 - a swallowed pick (TapPad's 0.25 s repeat guard took the batch's 0: a column-0 tab touch just

@@ -745,7 +745,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // feat/tooltip-scroll: a room's cut tooltip holds the camera while its stick scrolls it (TipHold -> Book b107's code 39)
         ends.add(TipHold.onChange(weakly(this) { h -> h.ui.post { h.tipHoldSend("a tooltip ${if (TipHold.wanted) "cut" else "gone"}") } }))
         // Cooldown numbers (12-05): the setting goes to the add-on's top-screen bar too (PadMap m221), at its change
-        ends.add(CastSettings.onChange(weakly(this) { h -> h.ui.post { if (!h.shell.hostGone()) h.lastDpad?.let { h.cdNumbersCheck(it) } } }))
+        ends.add(CastSettings.onChange(weakly(this) { h -> h.ui.post { if (!h.shell.hostGone()) h.lastDpad?.let { h.cdNumbersCheck(it); h.glyphCheck(it) } } }))
         // feat/app-wings: "Top bar drawn by" / In fights / the layout changed - the app's wish for its own top Wings worked out again
         ends.add(HomeSettings.onChange(weakly(this) { h -> h.ui.post { if (!h.shell.hostGone()) h.lastDpad?.let { h.appWingsCheck(it) } } }))
         characterView = CharacterView(this)
@@ -3582,6 +3582,35 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         }
     }
 
+    // ---- THE BUTTON GLYPHS FOR THE ADD-ON (issue 699, 1.0.51: one screen mode drew Nintendo faces with Xbox chosen - the add-on's glyphs
+    // followed the ABXY location, sent only on a touch-open): the Button glyphs setting told after Book b99's code 33 (, then 10 + the set),
+    // dpadState's `gs` said back; checked at every current padmap and a setting change; at most GS_TRIES sends per wish; an add-on
+    // without `gs` gets nothing. Display only (nothing protected), in fights too as the Wings' lease
+    private var gsSentAt: Long? = null
+    private var gsWant = -1
+    private var gsTries = 0
+    private val gsAgain = Runnable { lastDpad?.let { glyphCheck(it) } }
+    private val GS_RESEND_MS = 4_000L
+    private val GS_TRIES = 3
+
+    private fun glyphCheck(d: PadMapModel.Dpad) {
+        if (sendsGone()) return
+        ui.removeCallbacks(gsAgain)
+        val have = d.gs ?: return
+        val want = PadMapModel.glyphCode(CastSettings.buttonLayout)
+        if (want != gsWant) { gsWant = want; gsTries = 0 }
+        if (have == want) { gsTries = 0; return }
+        if (gsTries >= GS_TRIES) return
+        val now = SystemClock.elapsedRealtime()
+        if (gsSentAt?.let { now - it < GS_RESEND_MS } == true || page3Busy(now, "gs") || !GameInput.live(System.currentTimeMillis())) {
+            ui.postDelayed(gsAgain, GS_RESEND_MS); return
+        }
+        val sent = TapBridge.tapsSpaced(this, talentsPad ?: spellsPad, PadMapModel.glyphCells(want), SingleTop.GAP_MS)
+        Log.i(HomeView.TAG, "button glyphs $want for the add-on (gs says $have) ${if (sent) "sent" else "not sent"}")
+        if (sent) { gsSentAt = now + 4 * SingleTop.GAP_MS; gsTries++ }
+        ui.postDelayed(gsAgain, GS_RESEND_MS)
+    }
+
     // ---- THE TOOLTIP'S STICK HOLD (feat/tooltip-scroll; the user's pick 2026-12-08: "contextual, hold the camera if the tooltip calls for
     // it"): while a room's tooltip is cut at the cap and its right stick scrolls it ([TipHold]), Book b107's fourth-page code 39 then 1 -
     // Interact i190's stick catch keeps the right stick from the camera (the left still walks) - renewed every TipHold.RENEW_MS (the
@@ -6062,7 +6091,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                     // the 1514 merge (CharKey): the WHOLE key only; named with no realm = pending (no record read or written, the
                     // previous character's key let go; an edit meanwhile is laid on the real record once the key comes)
                     if (current && named) HomeLayoutStore.character(ck, d.name)
-                    if (current) { mirrorCurrent = true; mirrorCheck(d); topCheck(d); castCheck(d); swingCheck(d); previewCheck(d); singleTopCheck(d); wingsCheck(d); wingsFadeCheck(d); cdNumbersCheck(d); appWingsCheck(d) }
+                    if (current) { mirrorCurrent = true; mirrorCheck(d); topCheck(d); castCheck(d); swingCheck(d); previewCheck(d); singleTopCheck(d); wingsCheck(d); wingsFadeCheck(d); cdNumbersCheck(d); appWingsCheck(d); glyphCheck(d) }
                     // single screen mode, a new host (a switch, a launcher resume): the replayed state already sends ON (SingleTop; the review)
                     else if (!mirrorCurrent && SingleScreen.inUse) singleTopCheck(d, fresh = false)
                     // Quests q35: the rooms' guests keep Start from the game while the toolbar is on (our wheel), and let it through while
@@ -7881,7 +7910,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     private fun page3Busy(now: Long, mine: String): Boolean =
         listOf("mirror" to mirrorSentAt, "top" to topSentAt, "cast" to castSentAt, "swing" to swingSentAt, "pv" to pvSentAt, "hold" to holdSentAt,
             "ss" to ssSentAt, "bump" to bumpSentAt, "ricon" to riconSentAt, "wp" to wpSentAt, "mu" to muSentAt, "fsg" to fsgSentAt, "cn" to cnSentAt,
-            "aw" to awSentAt, "th" to thSentAt)
+            "aw" to awSentAt, "th" to thSentAt, "gs" to gsSentAt)
             .any { (k, t) -> k != mine && t != null && now - t < CAST_AFTER_TOP_MS }
 
     /** TopCombatBar.castWanted ("Cast bar in fights: Top screen" with In fights = Top screen) vs the add-on's `cc`: [topCheck]'s rules

@@ -31,6 +31,17 @@ class BottomAnchorTest {
         assertFalse(d(up).refusal)
     }
 
+    /** issue 697: an AYANEO Pocket DS got "no focused window" ANRs every few seconds from the anchor - it is the Duo's fix only */
+    @Test fun onlyOnTheDuo() {
+        val other = play.copy(duo = false)
+        assertEquals("not the Retroid Pocket Duo", BottomAnchor.notWanted(other))
+        assertEquals(Step.NONE, d(other).step)
+        assertEquals("one already up elsewhere is finished", Step.FINISH, d(up.copy(duo = false)).step)
+        assertTrue(com.jrees.wowcompanion.GameVideoMemory.isDuo("Retroid Retroid Pocket Duo"))
+        assertFalse(com.jrees.wowcompanion.GameVideoMemory.isDuo("AYANEO Pocket DS"))
+        assertFalse(com.jrees.wowcompanion.GameVideoMemory.isDuo("AYN AYN Thor"))
+    }
+
     @Test fun neverWhereItDoesNotBelong() {
         for ((s, why) in listOf(play.copy(thor = true) to "the Thor", play.copy(sdk = 28) to "Android 28", play.copy(stream = true) to "Streaming",
                 play.copy(single = true) to "one screen mode", play.copy(swap = true) to "Swap screens", play.copy(gameOn = false) to "no game",

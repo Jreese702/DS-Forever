@@ -1058,7 +1058,7 @@ class DsForeverScreen(private val context: Context) {
     /** the state [BottomAnchor.decide] looks at, read now (main thread) */
     private fun anchorState(a: Activity): BottomAnchor.State {
         val w = shown
-        return BottomAnchor.State(thor = padOff, sdk = android.os.Build.VERSION.SDK_INT, single = SingleScreen.inUse,
+        return BottomAnchor.State(thor = padOff, sdk = android.os.Build.VERSION.SDK_INT, duo = duoDevice, single = SingleScreen.inUse,
             swap = ScreenSwap.inUse(context),
             stream = streamOwned || com.jrees.wowcompanion.PlayModes.current == com.jrees.wowcompanion.PlayMode.STREAM,
             gameDisplay = gameDisplay(), bottomDisplay = w?.displayId, presentation = w is HostPresentation,

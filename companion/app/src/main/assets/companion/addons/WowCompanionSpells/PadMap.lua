@@ -1613,6 +1613,7 @@ OV.tg.atlasOf = function()
     -- the Nintendo glyphs (swap) the white Rev_Y, the plain layout the lettered Ltr_Y
     local db = _G.WowCompanionSpellsDB
     local plain = type(db) == "table" and db.padLayout == "plain"
+    if type(WC.padGlyphsPlain) == "function" then plain = WC.padGlyphsPlain() end       -- issue 699: the glyph setting's own
     return plain and "Gamepad_Ltr_Y_64" or "Gamepad_Rev_Y_64"
 end
 -- m155: under Hub's target bar (its uf22 layer: MEDIUM, level 40), the size Hub's (0.85 of the bar's glyph), else OV.tg.SIZE UI units
@@ -4505,6 +4506,21 @@ R.preview = function()
     return R.PV_OUT[p.c]
 end
 R.pvCode = function() R.preview(); return R.pv and R.pv.c or 0 end     -- (the code shown or hidden by the layout editor; 0 = none)
+-- issue 699: the glyph set the app sent (after Book b99's code 33, WowCompanionSpellsDB.padGlyphs): 0 Nintendo, 1 Xbox, 2 PlayStation, -1 none yet
+function R.glyphSet()
+    local db = _G.WowCompanionSpellsDB
+    local g = type(db) == "table" and db.padGlyphs
+    return g == "rev" and 0 or g == "ltr" and 1 or g == "shp" and 2 or -1
+end
+-- ... set by the app (Book b99's code 33 then 10 + [code]): 0 Nintendo, 1 Xbox, 2 PlayStation; kept in the add-on's own saved table
+function R.glyphSetTo(code)
+    local v = ({ [0] = "rev", [1] = "ltr", [2] = "shp" })[code]
+    if not v then return false end
+    if type(_G.WowCompanionSpellsDB) ~= "table" then _G.WowCompanionSpellsDB = {} end
+    _G.WowCompanionSpellsDB.padGlyphs = v
+    return true
+end
+
 -- m199 SINGLE SCREEN MODE (the user, 2026-11-25: "a single screen mode where the game shifts to the top screen when a button is pushed. We
 -- need to rebuild all of our menus and features to work on the top screen when single screen mode is selected"): the app runs DS
 -- Forever on the TOP screen, over the game, and no bottom screen carries the cast bar or the band. The app tells the MODE by Book b86's
@@ -4680,6 +4696,7 @@ dpadState = function()
              mu = R.menuUp() and 1 or 0,                                          -- m215: the Wings faded out for an app menu (in memory only)
              cn = R.cdn.on and 1 or 0,                                            -- m221: the cooldown numbers (the app's, in memory only)
              aw = R.appWingsOn() and 1 or 0,                                      -- m224: the app draws the top Wings (a lease, in memory only)
+             gs = R.glyphSet(),                                                   -- issue 699: the Button glyphs the app sent (issue 699; -1 none yet)
              aside = (want == true and R.aside) or nil, undone = type(z) == "table" and #z.undone > 0 and z.undone or nil }
 end
 
@@ -6666,6 +6683,7 @@ WC.padMap = {
     cdNumbersOn = function() return R.cdn.on == true end,               -- m221: the switch as held now
     appWings = function(on) return R.appWings(on) end,                  -- m224: Book b99's fourth-page code 33 and its value
     appWingsOn = function() return R.appWingsOn() end,                  -- m224: the app's top Wings held now (ActionBar nbar45 reads it)
+    glyphSetTo = function(code) return R.glyphSetTo(code) end,           -- issue 699: the Button glyphs after Book b99's code 33 (10 + code)
     SS_TTL = R.SS_TTL,
     zlClean = function() return zlClean() end,
     -- m45: the m23 class starter "suggestion" is gone (the user: remove it): nothing is ever suggested; empty means empty

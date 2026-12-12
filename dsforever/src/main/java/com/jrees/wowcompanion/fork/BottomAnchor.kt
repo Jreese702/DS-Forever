@@ -111,6 +111,10 @@ object BottomAnchor {
     data class State(
         val thor: Boolean,
         val sdk: Int,
+        /** the Retroid Pocket Duo by name (DsForeverScreen.duoDevice): the anchor is the Duo's fix and runs nowhere else. Issue 697 (an
+         *  AYANEO Pocket DS, 1.0.51): there the anchor took the top at every bottom-screen touch, the moves never gave the keys back, and
+         *  display 2 held only windows that can't take keys - "Input dispatching timed out (no focused window)" every few seconds */
+        val duo: Boolean = true,
         val single: Boolean,
         val swap: Boolean,
         val stream: Boolean,
@@ -149,6 +153,7 @@ object BottomAnchor {
     /** null = the anchor belongs on the bottom screen now; else why not (pure) */
     fun notWanted(s: State): String? = when {
         s.thor -> "the Thor"
+        !s.duo -> "not the Retroid Pocket Duo"
         s.sdk < MIN_SDK -> "Android ${s.sdk}"
         s.stream -> "Streaming"
         s.single -> "one screen mode"

@@ -2810,6 +2810,7 @@ do
         if not atlas(t.lock, "Forge-Lock") then t.lock:SetTexture("Interface\\LFGFrame\\UI-LFG-ICON-LOCK") end
         local db = _G.WowCompanionSpellsDB
         local plain = type(db) == "table" and db.padLayout == "plain"
+        if type(WC.padGlyphsPlain) == "function" then plain = WC.padGlyphsPlain() end   -- issue 699: the glyph setting's own
         local names = plain and { "Gamepad_Ltr_View_64", "Gamepad_Ltr_Minus_64", "Gamepad_Gen_Minus_64" }
                              or { "Gamepad_Rev_Minus_64", "Gamepad_Gen_Minus_64" }
         t.hasSel = false
