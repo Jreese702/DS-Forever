@@ -616,6 +616,35 @@ WC.talents = {
         soon()
         return good
     end,
+    -- SPEC SWITCH (issue 694, a player: "cant ... change talent spec"): make spec group [g] the active one, the game's own
+    -- "Activate Primary / Secondary Spec" (its cast runs in the game). Out of a fight only, only with two groups learned, never the
+    -- active one, and never over staged changes (they would be lost: Apply or Undo first). ONE game call per press.
+    spec = function(g)
+        if inCombat() then
+            if type(WC.spellsRefusedCombat) == "function" then WC.spellsRefusedCombat() end
+            ack("spec", false, "combat", g) return false, "combat"
+        end
+        local n = TN(function() return GetNumSpecGroups() end) or 1
+        if type(g) ~= "number" or g < 1 or g > n then ack("spec", false, "not learned", g) return false, "not learned" end
+        local cfg = current()
+        -- the active group read on its own (current() answers nothing at all when the group has no config yet)
+        local active = TN(function() return C_SpecializationInfo.GetActiveSpecGroup() end)
+            or TN(function() return GetActiveTalentGroup() end)
+        if active == g then ack("spec", false, "already", g) return false, "already" end
+        if cfg and TB(function() return C_Traits.ConfigHasStagedChanges(cfg) end) == true then
+            ack("spec", false, "staged", g) return false, "staged"
+        end
+        local ok = false
+        local SI = _G.C_SpecializationInfo
+        if type(SI) == "table" and type(SI.SetActiveSpecGroup) == "function" then
+            ok = CALL(function() return SI.SetActiveSpecGroup(g) end)
+        elseif type(_G.SetActiveTalentGroup) == "function" then
+            ok = CALL(function() return _G.SetActiveTalentGroup(g) end)
+        end
+        ack("spec", ok and true or false, not ok and "refused" or nil, g)
+        soon()
+        return ok and true or false
+    end,
     -- make the staged changes the character's (the game's Apply). The room asks first, naming the changes; this is called after the yes.
     -- The request is answered at once ("apply"), the game's verdict later ("applied": TRAIT_CONFIG_UPDATED or CONFIG_COMMIT_FAILED).
     apply = function()

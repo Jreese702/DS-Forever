@@ -6556,6 +6556,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         if (room == Room.HOME && ExitGuard.retry(true, homeView.inFight(), now - guardAskAt)) { guardAskAt = now; homeView.guardReask() }
         // #584: the Map room with nobody holding asks for its hold again too (its cursor waits meanwhile: MapHoldClaim)
         if (room == Room.MAP && ExitGuard.retry(true, homeView.inFight(), now - guardAskAt)) { guardAskAt = now; worldMapRoom.guardReask() }
+        // issue 694: the Professions room shown with nobody holding asks for its hold again too (only its hold's tap, no game action)
+        if (room == Room.PROFESSIONS && ExitGuard.retry(true, homeView.inFight(), now - guardAskAt)) { guardAskAt = now; professionsView.guardReask() }
     }
     private fun guardOn() {
         if (guardReader != null) return

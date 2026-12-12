@@ -80,8 +80,18 @@ class TalentsView(
 
     fun onAck(a: TalentsModel.Ack) {
         if (a.op == "applied" || (a.op == "apply" && !a.ok)) applying = false
+        // issue 694: the spec switch (A on Primary / Secondary) says what happened for a moment
+        if (a.op == "spec") {
+            specNote = TalentsModel.specNote(a.ok, a.why, a.id)
+            specNoteAt = android.os.SystemClock.uptimeMillis()
+            postInvalidateDelayed(SPEC_NOTE_MS + 50)
+        }
         invalidate()
     }
+
+    private var specNote: String? = null
+    private var specNoteAt = 0L
+    private val SPEC_NOTE_MS = 3_000L
 
     /** L / R step the school tabs across the top now (not while the Apply / Undo box is up: B cancels it) */
     fun shouldersFree(): Boolean = ctl?.box == null && touchBox == null
@@ -191,6 +201,10 @@ class TalentsView(
         // the Legacy door (the user's pick): a finger or A on the controller's third spec place opens the Legacy room
         UiKit.specTab(c, legacyDoor, "Legacy", active = false, cursor = (held && ctl?.focus == "specs" && specAt == 2))
         UiKit.talentPool(c, w - 16f, 31f, if (low()) 0 else t?.pool?.have ?: 0)
+        specNote?.takeIf { android.os.SystemClock.uptimeMillis() - specNoteAt < SPEC_NOTE_MS }?.let { line ->
+            val p = UiKit.bodyPaint(22f, Theme.gold).apply { textAlign = Paint.Align.CENTER }
+            c.drawText(Tr.t(line), w / 2f, h - 22f, p)
+        }
 
         for (i in 0 until 3) {
             val s = t?.schools?.getOrNull(i)

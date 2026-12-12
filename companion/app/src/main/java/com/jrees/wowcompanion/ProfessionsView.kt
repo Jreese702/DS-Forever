@@ -67,6 +67,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
     // ------------------------------------------------------------ the room's own state (nothing of it reaches the game)
     /** 0 = the book; otherwise the profession (skill line) whose page is shown */
     private var viewed = 0
+    private var heldSeen = false                              // issue 694: the first held is logged once
     private val chosen = HashMap<Int, Int>()                  // profession -> chosen recipe
     private val count = HashMap<Int, Int>()                   // recipe -> the count box
     // THE CATEGORY RAIL (the user, 2026-12-07: "I HATE the collapsible tabs", then option A: "a but also let me mark favorites"):
@@ -263,6 +264,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
     /** the store changed (a prof / profrec document, the bags); redraw, and keep the addon's selection in step */
     fun refresh() {
         val ov = ProfessionsStore.overview
+        if (ov?.held == true && !heldSeen) { heldSeen = true; Log.i(TAG, "held: the room has the controller") }
+        else if (ov?.held != true) heldSeen = false
         if (bookPendingAt != 0L && ov?.held == true) sendBook()            // held after a retry (another room let go)
         if (opening != 0 && (ov?.open == opening || SystemClock.uptimeMillis() - openingAt > OPEN_WAIT)) opening = 0
         if (ov?.busy == null && pendingTap != 0L && SystemClock.uptimeMillis() - pendingTap > 800) pendingTap = 0L
@@ -295,6 +298,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         }
         // the addon's answer to the entry: "open now" (or held) -> the ONE book tap; `noopen` (queued behind another room, or a fight's
         // pending take) -> never open the window then (p19)
+        if (live && (op == "book" || op == "page"))
+            Log.i(TAG, "hold answer: $op ok=${msg.optBoolean("ok")} why=${msg.optString("why")} await=${msg.optBoolean("await")} noopen=${msg.optBoolean("noopen")}")
         if ((op == "book" || op == "page") && msg.optBoolean("noopen")) bookPendingAt = 0L
         else if ((op == "book" || op == "page") && msg.optBoolean("ok")) sendBook()
         // Make Space's own ends (B, the Disenchant button, a fight) are no refusal to show
@@ -1445,6 +1450,23 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         val sent = send(M.closeTap(ProfessionsStore.overview))
         Log.i(TAG, "pickEndedAway: the enchant's pick ended in another room: close ${if (sent) "sent" else "NOT sent"}")
         return sent
+    }
+
+    /**
+     * Issue 694 (and 669 / 670: "cant select proffesions", the log: "PROFESSIONS has no controller hold" and A going to the game): the
+     * host's exit guard found the room shown with NOBODY holding the controller. Out of a fight (the host checks), every RETRY_MS, the
+     * room asks for its hold again: ONLY the hold's tap (the add-on's ctl `book` / `page`, no game action). It never re-sends the book
+     * tap (the entry's one game action): an entry still fresh sends it on the hold's yes as before; a stale one never does (the
+     * add-on's await then takes after its moment, and a finger or A on a profession opens it). Returns true when the tap went out.
+     */
+    fun guardReask(): Boolean {
+        val ov = ProfessionsStore.overview ?: return false
+        if (!isShown || kbOpen || leaveForPick || ov.held) return false
+        val t = M.enterTap(ov, viewed == 0) ?: return false
+        if (!send(t)) return false
+        modeSent = if (viewed == 0) "book" else "page"; modeSentAt = SystemClock.uptimeMillis()
+        Log.i(TAG, "guard re-ask: no controller hold, asked again (${modeSent})")
+        return true
     }
 
     /** uptime ms of the shared controller's last holder change (MainActivity); 0 = unknown */

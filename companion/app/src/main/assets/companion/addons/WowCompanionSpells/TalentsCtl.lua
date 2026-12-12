@@ -13,7 +13,7 @@
 --   schools  Left / Right OPEN the tab the cursor lands on (c4, the user 2026-10-07: "the character tabs auto open to the tab that the
 --            cursor is on- I REALLY like this and want to make the other tabs consistent with this behavior"; the cursor stays on the tab;
 --            no game action: the room's own view); A goes into it (its first talent); Down back to the grid; Up the spec tabs.
---   specs    shown only in this build (dual spec is not learned): A does nothing; Down back to the school tabs.
+--   specs    A on Primary / Secondary switches to that spec (issue 694; out of a fight, both learned); Down back to the school tabs.
 -- NO DOOR (the user 2026-09-30: Talents gets its own button on the bar, "remove the buttons for the spells and talents in those rooms").
 --          c5 (2026-12-08): except the LEGACY door, the specs' third place (the user's pick "a door in the Talents room").
 --   foot     Left / Right: Undo, Reset, Apply; A presses the lit one; Up back to the talent it came from.
@@ -199,7 +199,13 @@ local function pressSpecs(key)
     elseif key == "PAD1" and tc.spec == 3 then
         if type(WC.spellsRoom) == "table" then WC.spellsRoom.setPage("legacy") end
         return true
-    elseif key == "PAD1" or key == "PADDUP" then return true    -- shown only in this build (dual spec not learned)
+    elseif key == "PAD1" and (tc.spec == 1 or tc.spec == 2) then
+        -- issue 694: A on Primary / Secondary switches to that spec (WC.talents.spec: out of a fight, two specs learned, no staged
+        -- changes; the game's own spec switch, ONE call per press)
+        local t = T()
+        if t and type(t.spec) == "function" then t.spec(tc.spec) end
+        return true
+    elseif key == "PAD1" or key == "PADDUP" then return true
     else return false end
     return true
 end
