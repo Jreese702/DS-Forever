@@ -1111,6 +1111,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         spellbookView = SpellbookView(this, onBind = { e -> spellsCells(e) },
             // the Controller tab (spells session): its cells on spells' own pad rows; it reads ZL / ZR only while no other reader runs
             onPadTab = { cells -> padTabTap(cells) }, otherReader = { castView.isShown })
+        spellbookView.onCast = { e -> spellsCast(e) }
         // the Controller room: the same "spells" guest on its own page (b17 croom), the same wiring as the Spellbook's tab
         controllerView = ControllerView(this, onPadCells = { cells -> padTabTap(cells) }, onBind = { e -> spellsCells(e) },
             otherReader = { castView.isShown })
@@ -7527,6 +7528,13 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     private fun spellsCells(e: SpellsModel.Entry) {
         val cells = lastBook?.let { SpellsModel.bindCells(it, e) } ?: return
         TapBridge.taps(this, spellsPad, cells)
+    }
+
+    /** issue 695: the Spellbook's Cast: the pick, the spell's taps (they arm the add-on's cast cell), then that cell, in one batch */
+    private fun spellsCast(e: SpellsModel.Entry) {
+        val cells = lastBook?.let { SpellsModel.castCells(it, e) } ?: return
+        val pad = listOf(spellsPad, questsPad).firstOrNull { it?.optJSONObject("rows")?.has("tcast") == true } ?: spellsPad
+        TapBridge.taps(this, pad, cells) { why -> Log.i("WCLOG", "spellbook cast refused ($why)") }
     }
 
     // ---------------------------------------------------------------- the D-pad room bar (Home, 2026-10-02; Spells' padmap m25)

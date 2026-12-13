@@ -308,7 +308,8 @@ object SpellsModel {
                 // b17: "croom" = the Controller room's own way in (ControllerView.enterRoom); dropping it sent b47 to the old tab fallback
                 // b37: "bfon" / "bfoff" the Bind box's Normal / In combat by touch
                 // b38: "vb0".."vb12" / "vo0".."vo12" a spell's two taps (bindCells)
-                (listOf("open", "close", "topen", "croom", "bfon", "bfoff") + (0 until PV_GROUPS).map { "vb$it" } +
+                // issue 695: "cast" the Cast pick on `spells`, "tc" the cast cell on `tcast` (castCells)
+                (listOf("open", "close", "topen", "croom", "bfon", "bfoff", "cast", "tc") + (0 until PV_GROUPS).map { "vb$it" } +
                     (0 until PV_PER).map { "vo$it" }).mapNotNull { k -> if (w.has(k)) w.optInt(k, -1).takeIf { it in 0..39 }?.let { k to it } else null }.toMap()
             } ?: emptyMap(),
             rankUps = objects(s.optJSONArray("rk")).mapNotNull { o ->
@@ -439,6 +440,20 @@ object SpellsModel {
         }
         return e.padColumn?.let { listOf("spells" to it) }
     }
+    /**
+     * Issue 695 CAST FROM THE SPELLBOOK (a player: portals and teleports from the book, outside of combat): ONE batch - the Cast pick on
+     * `spells`, the spell's own taps ([bindCells]: they ARM the add-on's cast cell with it instead of opening Bind), then the cast cell on
+     * `tcast` (its tap casts it: one finger press, one cast). A known, active spell of the player's own (never a pet's); null = no Cast
+     * (an older add-on without the cells, or a spell that cannot be cast this way)
+     */
+    fun castCells(book: Book, e: Entry): List<Pair<String, Int>>? {
+        val pick = book.win["cast"] ?: return null
+        val cell = book.win["tc"] ?: return null
+        if (e.pet || status(book, e) != Status.KNOWN || !bindable(book, e)) return null
+        val spell = bindCells(book, e) ?: return null
+        return listOf("spells" to pick) + spell + listOf("tcast" to cell)
+    }
+
     /** Book b38: thirteen groups of thirteen numbers (the row's 26 free columns) */
     private const val PV_GROUPS = 13
     private const val PV_PER = 13

@@ -1836,6 +1836,10 @@ local FIXED_KEYS = { "open", "close", "giveback", "sa-on", "sa-off", "topen", "s
 for g = 0, V_GROUPS - 1 do FIXED_KEYS[#FIXED_KEYS + 1] = "vb" .. g end
 for k = 0, V_PER - 1 do FIXED_KEYS[#FIXED_KEYS + 1] = "vo" .. k end
 local VIDX = { byId = {}, byIdx = {}, freedAt = {}, pick = nil }
+-- issue 695 CAST FROM THE SPELLBOOK: the retired "suggest" column is the Cast PICK (a no-action pick, fresh for V_PICK_S); the spell's
+-- two taps that follow it ARM ActionBar's cast cell (row "tcast", WC.touchCastArm) with that spell instead of opening Bind, and the
+-- app's tap on that cell casts it: one finger press, one cast, out of combat only. No pick, a stale one, or a fight: nothing is armed
+local CAST = { pick = nil }
 local secureRowOk = type(pad) == "table" and type(pad.secureRow) == "function"
 local onCell
 local function cellInit(btn, col)
@@ -1872,6 +1876,8 @@ if type(pad) == "table" and type(pad.slotFor) == "function" and (secureRowOk or 
                          bfon = fixedCols["bf-on"], bfoff = fixedCols["bf-off"] }
     for g = 0, V_GROUPS - 1 do WC.spellsWinCols["vb" .. g] = fixedCols["vb" .. g] end      -- b38: the two taps' columns
     for k = 0, V_PER - 1 do WC.spellsWinCols["vo" .. k] = fixedCols["vo" .. k] end
+    -- issue 695: the Cast pick's column and the cast cell's column on "tcast" (none = an older core: the app shows no Cast)
+    if type(WC.touchCastBookCol) == "number" then WC.spellsWinCols.cast, WC.spellsWinCols.tc = fixedCols.suggest, WC.touchCastBookCol end
     local function handle(key)
         if key == nil then report("pad-unknown") return end
         -- OPEN (the Spellbook / Talents face): the secure click has opened the window (its OnShow took the controller as the window's);
@@ -1905,7 +1911,7 @@ if type(pad) == "table" and type(pad.slotFor) == "function" and (secureRowOk or 
             if type(WC.padMap) == "table" and type(WC.padMap.dpadBar) == "function" then pcall(WC.padMap.dpadBar, key == "dpad-on") end
             return
         end
-        if key == "suggest" then return end                              -- b34: retired (nothing is ever suggested)
+        if key == "suggest" then CAST.pick = GetTime() return end         -- b34: retired; issue 695: the Cast pick (see CAST)
         -- b38: a spell by two taps: the group (a pick, fresh for V_PICK_S), then the offset = the spell's number
         if type(key) == "string" and key:match("^vb%d+$") then VIDX.pick = { g = tonumber(key:sub(3)), at = GetTime() } return end
         if type(key) == "string" and key:match("^vo%d+$") then
@@ -1943,6 +1949,28 @@ if type(pad) == "table" and type(pad.slotFor) == "function" and (secureRowOk or 
         end
         -- a spell: Bind by touch. The controller is taken for the press if the room does not hold it yet.
         if type(key) ~= "number" then report("pad-unknown") return end
+        -- issue 695: a fresh Cast pick before this spell's taps: arm the cast cell with it (a known, non-passive spell of the player's own)
+        local castPick = CAST.pick
+        CAST.pick = nil
+        if castPick and GetTime() - castPick <= V_PICK_S then
+            if fightNow or TB(function() return InCombatLockdown() end) then report("cast-combat") return end
+            if type(WC.touchCastArm) ~= "function" then report("cast-no-cell") return end
+            for _, t in ipairs(clamp()) do
+                for _, e in ipairs(t.list) do
+                    local m = nil
+                    if (e.a or e.id) == key or e.id == key then m = e end
+                    if not m and e.ranks then for _, r in ipairs(e.ranks) do if (r.a or r.id) == key or r.id == key then m = r end end end
+                    if m then
+                        if m.pet or not bindable(m) or type(m.id) ~= "number" then report("cast-not-castable") return end
+                        local okA, armed = pcall(WC.touchCastArm, m.id)
+                        report((okA and armed) and "cast-armed" or "cast-not-armed")
+                        return
+                    end
+                end
+            end
+            report("cast-not-in-book")
+            return
+        end
         -- b53: the Spellbook's "Cast bar" picked the castbar row's pick cell just before (its fresh pick): on or off the cast bar (ActionBar cb1)
         if type(WC.castBarWants) == "function" and WC.castBarWants() then pcall(WC.castBarSpell, key) return end
         -- b51: Home's rank-up prompt picked padtab 38 just before (its fresh pick): that spell's lower copies become it (PadMap m143)

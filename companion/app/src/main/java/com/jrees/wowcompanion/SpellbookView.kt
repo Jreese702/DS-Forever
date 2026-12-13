@@ -294,7 +294,20 @@ class SpellbookView(
     }
     // GitHub #43 cb3 (the user, 2026-11-13: "to assign to the bar, in the bind menu ... we will add a third tab"): the Spellbook's own
     // Cast bar button beside Bind is gone; Bind's box has the Cast bar tab (SpellsOverlay) while the bar is on in Settings
-    private fun bindRect(w: Float, h: Float) = RectF(SPLIT + 40f, h - 30f - 111f, w - 56f, h - 30f)
+    /** Bind's place: the page's foot, its right half when Cast stands beside it (issue 695) */
+    private fun bindRect(w: Float, h: Float) =
+        RectF(if (castOn) (SPLIT + 40f + w - 56f) / 2f + 8f else SPLIT + 40f, h - 30f - 111f, w - 56f, h - 30f)
+    /** issue 695: Cast's place, the foot's left half (only while [castOn]) */
+    private fun castRect(w: Float, h: Float) = RectF(SPLIT + 40f, h - 30f - 111f, (SPLIT + 40f + w - 56f) / 2f - 8f, h - 30f)
+
+    /**
+     * Issue 695 CAST FROM THE SPELLBOOK: a finger on Cast hands the chosen spell here (the host taps [SpellsModel.castCells]: one finger
+     * press, one cast). Touch only, out of combat only; null = no Cast button
+     */
+    var onCast: ((SpellsModel.Entry) -> Unit)? = null
+    /** Cast stands beside Bind on the page drawn last */
+    private var castOn = false
+    private var castDown = false
 
     // ---------------------------------------------------------------- drawing
 
@@ -405,7 +418,7 @@ class SpellbookView(
     /** the right page while the cursor is on a tab: the line's picture and name, what it holds, and what is not on a button yet (the
      *  spell page's places: picture, name, sub line, the button line, the divider, the facts) */
     private fun drawTabPage(c: Canvas, b: SpellsModel.Book, tab: SpellsModel.Tab, w: Float) {
-        bindLive = false; descMax = 0f; descBox.setEmpty()
+        bindLive = false; castOn = false; descMax = 0f; descBox.setEmpty()
         val x0 = SPLIT + 40f; val x1 = w - 56f; val top = 188f
         UiKit.spell(c, tabIcon(tab), x0 + 36f, top + 16f, 96f)
         val nameLeft = x0 + 158f
@@ -570,14 +583,20 @@ class SpellbookView(
         }
 
         // Bind: a known active spell only (SPEC 2.4); grey in combat with the reason over it
-        val bind = bindRect(w, h)
         val canBind = st == SpellsModel.Status.KNOWN && SpellsModel.bindable(b, e)
+        // issue 695: Cast beside Bind (a finger only: no glyph), grey in combat as Bind is
+        castOn = canBind && onCast != null && SpellsModel.castCells(b, e) != null
+        val bind = bindRect(w, h)
+        if (castOn) {
+            UiKit.button(c, castRect(w, h), "Cast", if (b.combat) UiKit.Button.DISABLED else if (castDown) UiKit.Button.DOWN else UiKit.Button.UP)
+        }
         if (canBind) {
             val glyph = glyph(8)                                // b25: A binds (the user 2026-10-07)
             if (b.combat) {
                 UiKit.button(c, bind, "Bind", glyph, UiKit.Button.DISABLED)
                 val pw = UiKit.inkPaint(24f).apply { color = Color.rgb(150, 30, 20); textAlign = Paint.Align.CENTER }
-                c.drawText(Tr.t("Not while in combat"), bind.centerX(), bind.top - 22f, pw)
+                val mid = if (castOn) (castRect(w, h).left + bind.right) / 2f else bind.centerX()
+                c.drawText(Tr.t("Not while in combat"), mid, bind.top - 22f, pw)
             } else UiKit.button(c, bind, "Bind", glyph, if (bindDown || press.isDown("bind")) UiKit.Button.DOWN else UiKit.Button.UP)
         }
         // the controller's A works Bind right now (the addon's book page, its glow on a spell): its press pushes the button in at once
@@ -643,6 +662,8 @@ class SpellbookView(
             MotionEvent.ACTION_DOWN -> {
                 downX = ev.x; downY = ev.y; lastY = ev.y; dragging = DRAG_NONE
                 bindDown = bindRect(w, h).contains(ev.x, ev.y)
+                castDown = castOn && castRect(w, h).contains(ev.x, ev.y)
+                if (castDown) invalidate()
                 rankDown = if (rankFam.size > 1 && rankRow.contains(ev.x, ev.y)) (if (ev.x < rankRow.centerX()) "rkL" else "rkR") else null
                 press.finger(if (bindDown) "bind" else rankDown)
                 doorDown = onDoor != null && RectF(w - 136f, 62f, w - 12f, 173f).contains(ev.x, ev.y)
@@ -657,7 +678,7 @@ class SpellbookView(
                         downX < SPLIT && downY > 190f && abs(dx) > abs(dy) -> DRAG_SWIPE
                         else -> DRAG_OTHER
                     }
-                    if (bindDown || doorDown) { bindDown = false; doorDown = false; invalidate() }
+                    if (bindDown || doorDown || castDown) { bindDown = false; doorDown = false; castDown = false; invalidate() }
                     rankDown = null
                     press.finger(null)
                 }
@@ -670,6 +691,9 @@ class SpellbookView(
             }
             MotionEvent.ACTION_UP -> {
                 val wasBind = bindDown; val wasDoor = doorDown; val wasRank = rankDown
+                val wasCast = castDown
+                castDown = false
+                if (wasCast && dragging == DRAG_NONE && castOn && castRect(w, h).contains(ev.x, ev.y)) castChosen()
                 press.lift(dragging == DRAG_NONE && ((wasBind && bindRect(w, h).contains(ev.x, ev.y)) ||
                     (wasRank != null && rankRow.contains(ev.x, ev.y))))
                 bindDown = false; doorDown = false; rankDown = null
@@ -683,7 +707,7 @@ class SpellbookView(
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
-                bindDown = false; doorDown = false; rankDown = null; dragging = DRAG_NONE; press.finger(null); invalidate(); return true
+                bindDown = false; doorDown = false; castDown = false; rankDown = null; dragging = DRAG_NONE; press.finger(null); invalidate(); return true
             }
         }
         return super.onTouchEvent(ev)
@@ -741,6 +765,17 @@ class SpellbookView(
             val e = tab.entries.firstOrNull { idOf(it) == chosenId } ?: return
             if (SpellsModel.status(b, e) == SpellsModel.Status.KNOWN && SpellsModel.bindable(b, e) && !b.combat) onBind(e)
         }
+    }
+
+    /** issue 695: Cast for the chosen spell (known, castable, out of combat): the host's taps arm the add-on's cell and press it */
+    private fun castChosen() {
+        val b = book ?: return
+        if (b.combat) return
+        val tab = SpellsModel.tabs(b).firstOrNull { it.key == tabKey } ?: return
+        val e = tab.entries.firstOrNull { idOf(it) == chosenId } ?: rankFam.firstOrNull { idOf(it) == chosenId } ?: return
+        if (SpellsModel.castCells(b, e) == null) return
+        Log.i(TAG, "cast by touch: spell ${e.spellId}")
+        onCast?.invoke(e)
     }
 
     private fun turn(d: Int) {
