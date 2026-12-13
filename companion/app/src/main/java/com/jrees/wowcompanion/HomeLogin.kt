@@ -100,6 +100,10 @@ object HomeLogin {
         data class Failed(val reason: String) : Event()
         /** issue 569: the sign-in form came with a captcha (the game's "logon form received ... hasCaptcha="true""); it lasts 1 minute */
         object Captcha : Event()
+        /** the user, 2026-12-13 (issue 696, a Reddit report: "It asks me to accept Eula on every launch and it opens a page that stays
+         *  blank"): Blizzard asks this account to accept an updated agreement (the sign-in answer's legalRequired="true"). The game's own
+         *  agreement page loads blank here; accepting it in the Battle.net app or at battle.net clears it (confirmed by the player) */
+        object Legal : Event()
         /** a companion addon line (WCB1): addons run only in the world, so the login is behind us */
         object World : Event()
     }
@@ -108,6 +112,7 @@ object HomeLogin {
     private val QUEUE = Regex("""logon queue update received position="(\d+)"""")
     private val FATAL = Regex("""Fatal login error received result="([^"]*)"""")
     private val FORM = Regex("""logon form submission response received result="([^"]*)".*?authenticatorRequired="(true|false)"""")
+    private val LEGAL = Regex("""logon form submission response received\b.*?\blegalRequired="true"""")
     private val CAPTCHA = Regex("""logon form received\b.*?\bhasCaptcha="true"""")
 
     /** one General.log line -> what it says about signing in, or null */
@@ -119,6 +124,7 @@ object HomeLogin {
         QUEUE.find(line)?.let { m -> return m.groupValues[1].toIntOrNull()?.let { Event.Queue(it, clock(line)) } }
         FATAL.find(line)?.let { return Event.Failed(reason(it.groupValues[1])) }
         FORM.find(line)?.let { if (it.groupValues[2] == "true") return Event.Authenticator }
+        if (LEGAL.containsMatchIn(line)) return Event.Legal
         if (CAPTCHA.containsMatchIn(line)) return Event.Captcha
         return null
     }
@@ -129,7 +135,7 @@ object HomeLogin {
      */
     fun connectionEvents(text: String): List<Event> = text.split('\n').mapNotNull { raw ->
         val line = raw.trimEnd('\r').let { if ("[Connection]" in it) it else "[Connection] $it" }
-        parse(line)?.takeIf { it is Event.Authenticator || it is Event.Failed || it is Event.Queue || it is Event.Captcha }
+        parse(line)?.takeIf { it is Event.Authenticator || it is Event.Failed || it is Event.Queue || it is Event.Captcha || it is Event.Legal }
     }
 
     /** "10/5 17:47:34.789  [N]..." -> "17:47", or "" */
@@ -179,6 +185,10 @@ object HomeLogin {
         val at = TRAIL_CLOCK.find(line)?.groupValues?.get(1)
         return "sign-in trail" + (at?.let { " (game $it)" } ?: "") + ": " + say
     }
+
+    /** the start screen's line while Blizzard asks for its updated agreement ([State.legal]), and the hint under it */
+    const val LEGAL_LINE = "Blizzard needs you to accept an updated agreement"
+    const val LEGAL_HINT = "Accept it in the Battle.net app or at battle.net, then restart the game"
 
     /** the game's log: its realm connection is up (the sign-in is done; NativeLogin deletes a read login.txt then). Pure. */
     fun realmUp(raw: String): Boolean = "Realm connection connected" in raw
@@ -284,6 +294,8 @@ object HomeLogin {
         var quiet = false; private set
         /** issue 569: this sign-in's form asked for a captcha ([Event.Captcha]); a new sign-in ("Glue login started") starts without */
         var captcha = false; private set
+        /** this client run's sign-in asked for Blizzard's updated agreement ([Event.Legal]); kept until the client restarts or signs in */
+        var legal = false; private set
         val atLogin get() = screen == LOGIN_SCREEN
         val showRow get() = clientUp && !inWorld && ((beforeWorld && screenUp) || atLogin)
         /**
@@ -319,7 +331,7 @@ object HomeLogin {
 
         fun note(e: Event): Boolean {
             // issue 569: the captcha counts as a change (the offer's line reads it)
-            val before = listOf(screen, phase, queue, queueAt, reason, inWorld, signingIn, captcha)
+            val before = listOf(screen, phase, queue, queueAt, reason, inWorld, signingIn, captcha, legal)
             when (e) {
                 is Event.Screen -> {
                     // another screen: whatever ran is over (it signed in, or the game moved on); the login screen again keeps a failure
@@ -330,19 +342,20 @@ object HomeLogin {
                 }
                 Event.Started -> { phase = Phase.RUNNING; reason = ""; started = true; signingIn = true; captcha = false }
                 Event.Captcha -> captcha = true
+                Event.Legal -> legal = true
                 is Event.Queue -> { phase = Phase.QUEUE; queue = e.position; queueAt = e.at; signingIn = true }
                 Event.Authenticator -> { phase = Phase.AUTH; signingIn = true }
                 is Event.Failed -> { phase = Phase.FAILED; reason = e.reason; signingIn = false }
-                Event.World -> { inWorld = true; pastLogin = true; phase = Phase.IDLE }
+                Event.World -> { inWorld = true; pastLogin = true; phase = Phase.IDLE; legal = false }
             }
-            return before != listOf(screen, phase, queue, queueAt, reason, inWorld, signingIn, captcha)
+            return before != listOf(screen, phase, queue, queueAt, reason, inWorld, signingIn, captcha, legal)
         }
 
         /** a new log (the client restarted, or no game runs): nothing known until it says so */
         fun reset() {
             screen = null; phase = Phase.IDLE; queue = 0; queueAt = ""; reason = ""; started = false
             clientUp = false; beforeWorld = false; inWorld = false; signingIn = false; realm = false; screenUp = false
-            pastLogin = false; quiet = false; captcha = false
+            pastLogin = false; quiet = false; captcha = false; legal = false
         }
 
         /**

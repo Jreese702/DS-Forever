@@ -6725,6 +6725,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
      * test as [nativeRow]'s error line). Never during a reload, never a button, never a switch.
      */
     private fun signInHint(s: HomeLogin.State) {
+        // 2026-12-13 (issue 696): Blizzard's updated agreement asked - how to accept it, under nativeRow's line
+        if (LauncherHooks.pkg != null && reloadAt == 0L && !s.realm && s.legal && s.clientUp) { startView.hint = HomeLogin.LEGAL_HINT; return }
         startView.hint = if (LauncherHooks.pkg == null || reloadAt != 0L || s.realm) null else BrowserLogin.startHint(
             failed = s.clientUp && s.phase == HomeLogin.Phase.FAILED, reason = s.reason, captcha = s.captcha,
             browserOn = Settings.browserLogin || NativeLogin.browserMode, restarting = SetupBridge.restarting,
@@ -7300,6 +7302,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
      */
     private fun nativeRow(s: HomeLogin.State): Pair<StartView.Login, String>? = when {
         s.realm -> null
+        // 2026-12-13 (issue 696, a Reddit report): the agreement Blizzard asks for - its page loads blank in the game - is accepted
+        // in the Battle.net app or at battle.net (confirmed by the player); said here, the hint under it says how
+        s.legal && s.clientUp -> StartView.Login.NONE to HomeLogin.LEGAL_LINE
         // the user, 2026-11-18: a BLZ51914400 refusal offers Browser login (one button: it turns it on and restarts the game); issue 569:
         // a captcha that ran out of time (325) too. Issue 237: asked BEFORE NativeLogin.pastLogin - a download's traffic can set that
         // with the game still at its login screen (1.0.37 / 1.0.38), and the game's refusal itself says it is back there

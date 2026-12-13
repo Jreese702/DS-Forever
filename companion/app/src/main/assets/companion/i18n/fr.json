@@ -3030,6 +3030,8 @@
 "Shift into %s once: the game then shows its bar here": "Passez en %s une fois : le jeu affichera alors sa barre ici",
 "Shipped network: may be out of date (%s)": "Réseau intégré : peut-être obsolète (%s)",
 "Sign-in failed: %s": "Échec de la connexion : %s",
+"Blizzard needs you to accept an updated agreement": "Blizzard vous demande d'accepter un contrat mis à jour",
+"Accept it in the Battle.net app or at battle.net, then restart the game": "Acceptez-le dans l'app Battle.net ou sur battle.net, puis relancez le jeu",
 "Signed up (%s)": "Inscrit (%s)",
 "Slice %s, page %s": "Secteur %s, page %s",
 "Spell %s": "Sort %s",
