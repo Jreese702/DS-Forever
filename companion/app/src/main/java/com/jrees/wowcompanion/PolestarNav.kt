@@ -58,7 +58,9 @@ class PolestarNav {
         val moved = !active || s == null || s[0] != want[0] || abs(want[1] - s[1]) > MOVE || abs(want[2] - s[2]) > MOVE
         if (moved && nowMs - setAt >= SET_EVERY_MS) {
             active = true; sent = want.copyOf(); setAt = nowMs; keepAt = nowMs
-            if (s != null && s[0] != want[0]) route = emptyList()
+            // a goal on another map, or far from the one sent (another goal: a quest's for the custom pin's, 2026-12-12): the old route is
+            // not drawn meanwhile (the old route led to the old goal); a goal that only crept on keeps its route until the new one comes
+            if (s != null && (s[0] != want[0] || abs(want[1] - s[1]) > FAR || abs(want[2] - s[2]) > FAR)) { route = emptyList(); liveFrom = 1 }
             return listOf(GO) + mapDigits(want[0].toInt()) + RouteWaypoint.digits(want[1]) + RouteWaypoint.digits(want[2])
         }
         if (active && nowMs - keepAt >= KEEP_EVERY_MS) { keepAt = nowMs; return listOf(KEEP) }
@@ -165,6 +167,8 @@ class PolestarNav {
         const val PS_SAY = 38; const val PS_ON = 8; const val PS_OFF = 9
         const val ROW = "pnav"
         const val MOVE = 0.004
+        /** a goal this far (0..1 of its map) from the one sent is another goal: its old route goes at once */
+        const val FAR = 0.03
         const val SET_EVERY_MS = 2_000L
         const val KEEP_EVERY_MS = 20_000L      // well inside Map.lua's 60 s KEEP_S
         const val REFUSED_MS = 60_000L

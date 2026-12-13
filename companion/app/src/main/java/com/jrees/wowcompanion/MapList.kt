@@ -8,6 +8,7 @@ import kotlin.math.abs
  * sorted by Current zone->Class/Profession quests->closest to current level. above the quests should be my own Character Portrait".
  *
  *   [Item.Me]         the player's portrait (highlighted: the map centres on the player; A: the game's own player menu)
+ *   [Item.Member]     the party's members (2026-12-12), each a row: A puts the custom pin on them, and it follows them
  *   [Item.PsHead]     pg1 / D6: "Polestar · No guide" (or the guide's zone) while Polestar has no row - a header, not a cursor stop
  *   [Item.Polestar]   Polestar's objective, the light blue row (its own ribbon heads it: "Polestar · <zone>")
  *   [Item.Pin]        the custom pin ([CustomPin]): "Custom pin", its zone and distance; A focus / unfocus, X clear
@@ -43,11 +44,19 @@ object MapList {
     const val RECIPE_BASE = -1_200_000_000
     fun recipeKey(id: Int): Int = RECIPE_BASE - id
     fun isRecipe(key: Int): Boolean = key <= RECIPE_BASE && key > RECIPE_BASE - 100_000_000
+    /** a party member's row ([Item.Member]; the user, 2026-12-12: "can we add party members to my list of things below myself in my
+     *  map module. I want to be able to select them as a custom pin"): [MEMBER_BASE] - its name's hash, so the cursor stays on that
+     *  member when others join or leave (below every tab's key, between the recipes' and Polestar's) */
+    const val MEMBER_BASE = -1_500_000_000
+    fun memberKey(name: String): Int = MEMBER_BASE - (name.hashCode() and 0xFFFFFF)
+    fun isMember(key: Int): Boolean = key <= MEMBER_BASE && key > MEMBER_BASE - 0x1000000
     fun recipeId(key: Int): Int = if (isRecipe(key)) RECIPE_BASE - key else 0
 
     sealed class Item {
         abstract val key: Int
         object Me : Item() { override val key = ME }
+        /** a party member, by name: right under the portrait */
+        data class Member(val name: String) : Item() { override val key get() = memberKey(name) }
         object Polestar : Item() { override val key = POLESTAR }
         object PsHead : Item() { override val key = PS_HEAD }
         /** the custom pin ([CustomPin]): under Polestar's row, above the tracked quests */
@@ -69,7 +78,8 @@ object MapList {
     fun groupKey(zone: String): Int = -(3 + (zone.hashCode() and 0x3fffffff))
 
     /** a key that is a tab's */
-    fun isGroup(key: Int): Boolean = key <= -3 && key != POLESTAR && key != PS_HEAD && key != PIN && key != GUIDE && !isRecipe(key)
+    fun isGroup(key: Int): Boolean = key <= -3 && key != POLESTAR && key != PS_HEAD && key != PIN && key != GUIDE && !isRecipe(key) &&
+        !isMember(key)
 
     private fun gap(e: Entry, plv: Int?): Int = if (e.level == null || plv == null) Int.MAX_VALUE else abs(e.level - plv)
 
@@ -102,11 +112,12 @@ object MapList {
      */
     fun items(me: Boolean, tracked: List<Int>, groups: List<Pair<String, List<Int>>>, polestar: Boolean = false,
               merged: Int = 0, psHead: Boolean = false, pin: Boolean = false, recipes: List<Int> = emptyList(),
-              guide: Boolean = false, task: Int = 0, isOpen: (String) -> Boolean): List<Item> {
+              guide: Boolean = false, task: Int = 0, members: List<String> = emptyList(), isOpen: (String) -> Boolean): List<Item> {
         val out = ArrayList<Item>()
         val m = if (polestar) merged else 0
         val tabs = if (m > 0) groups.map { (z, ids) -> z to ids.filter { it != m } }.filter { it.second.isNotEmpty() } else groups
         if (me) out.add(Item.Me)
+        for (n in members.distinct()) if (n.isNotEmpty()) out.add(Item.Member(n))   // the party, under the portrait
         if (polestar) out.add(Item.Polestar)            // above the tracked quests: Polestar's objective, the light blue row
         else if (psHead) out.add(Item.PsHead)           // pg1: no row, the header alone (never a stop)
         if (pin) out.add(Item.Pin)                      // the custom pin (CustomPin): like Polestar's objective, above the quests

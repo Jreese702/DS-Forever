@@ -45,6 +45,8 @@ class MapCursor {
         object PinFocus : Do()
         /** X on the custom pin's row: clear it (X removes a row, as it untracks a quest) */
         object PinClear : Do()
+        /** A on a party member's row: the custom pin on them (again: cleared) */
+        data class MemberPin(val key: Int) : Do()
         /** A on a tracked recipe's row ([TrackedRecipes]): the recipe in the Professions room */
         data class RecipeOpen(val id: Int) : Do()
         /** X on a tracked recipe's row: untrack it (as X untracks a quest) */
@@ -210,6 +212,7 @@ class MapCursor {
                 sel == MapList.ME -> Do.PlayerMenu
                 sel == MapList.POLESTAR -> Do.Polestar
                 sel == MapList.PIN -> Do.PinFocus
+                MapList.isMember(sel) -> Do.MemberPin(sel)
                 MapList.isRecipe(sel) -> Do.RecipeOpen(MapList.recipeId(sel))
                 sel == MapList.GUIDE -> Do.GuideOpen
                 MapList.isGroup(sel) -> Do.Toggle(sel)

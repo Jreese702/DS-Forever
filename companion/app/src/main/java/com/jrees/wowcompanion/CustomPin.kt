@@ -40,9 +40,11 @@ object CustomPin {
     /** the gold of the pin's art and its card */
     const val GOLD = 0xFFFFD100.toInt()
 
-    class Pin(val cont: Int, val wx: Double, val wy: Double, val map: Int, val x: Double, val y: Double, val zone: String, val at: Long) {
+    /** [who] (2026-12-12, the party's rows: [MapList.Item.Member]): the party member the pin follows, null = a spot of the map */
+    class Pin(val cont: Int, val wx: Double, val wy: Double, val map: Int, val x: Double, val y: Double, val zone: String, val at: Long,
+              val who: String? = null) {
         fun json(): JSONObject = JSONObject().put("c", cont).put("wx", wx).put("wy", wy).put("m", map).put("x", x).put("y", y)
-            .put("z", zone).put("at", at)
+            .put("z", zone).put("at", at).apply { if (who != null) put("w", who) }
 
         companion object {
             /** a kept pin, or null (none, or not a whole one) */
@@ -51,7 +53,7 @@ object CustomPin {
                 val wx = o.optDouble("wx", Double.NaN); val wy = o.optDouble("wy", Double.NaN)
                 if (wx.isNaN() || wy.isNaN()) return null
                 return Pin(o.optInt("c"), wx, wy, o.optInt("m", 0), o.optDouble("x", Double.NaN), o.optDouble("y", Double.NaN),
-                    o.optString("z", ""), o.optLong("at", 0L))
+                    o.optString("z", ""), o.optLong("at", 0L), o.optString("w", "").ifEmpty { null })
             }
         }
     }
@@ -65,6 +67,22 @@ object CustomPin {
 
     /** the row's distance line: "123 yd", or [OTHER_ZONE] */
     fun distanceLine(d: Double?): String = if (d == null) OTHER_ZONE else "${d.roundToInt()} yd"
+
+    // ---- A PIN ON A PARTY MEMBER (the user, 2026-12-12: "can we add party members to my list of things below myself in my map module.
+    // I want to be able to select them as a custom pin"): the pin stands where they are and moves with them - not every step (each move
+    // is said again to the compass and to Polestar, taps on the add-on's row): once they are [FOLLOW_YD] from it, at most every
+    // [FOLLOW_MS]. On another continent / instance, or gone from the party, it stays where they were last seen.
+    const val FOLLOW_YD = 20.0
+    const val FOLLOW_MS = 8_000L
+
+    /** the pin following someone should move to where they are now ([cont], [wx], [wy]); [sinceMs] since it last moved */
+    fun shouldFollow(p: Pin?, cont: Int?, wx: Double, wy: Double, sinceMs: Long): Boolean {
+        if (p?.who == null || cont == null || cont != p.cont || wx.isNaN() || wy.isNaN()) return false
+        return sinceMs >= FOLLOW_MS && hypot(p.wx - wx, p.wy - wy) >= FOLLOW_YD
+    }
+
+    /** the card's line for a pin on [who] */
+    fun followLine(who: String): String = "Following $who"
 
     /** what A (or a long press) on a map spot does */
     enum class Press { PASS, SET, CLEAR }
@@ -139,6 +157,13 @@ object CustomPin {
             save(); changed()
         }
 
+        /** the followed member moved ([shouldFollow]): the pin goes with them, its focus and arming kept */
+        fun move(p: Pin) {
+            if (pin == null) return
+            pin = p
+            save(); changed()
+        }
+
         fun focus(on: Boolean) {
             val f = on && pin != null
             if (f == focused) return
@@ -179,6 +204,7 @@ object CustomPin {
     // feat/levelsmith-hide: a pin set or focused later wins over a focused task (a tracked recipe / guide: TrackedTasks), latest wins
     @Synchronized fun set(p: Pin) { model.set(p); TrackedTasks.releaseNow() }
     @Synchronized fun clear() = model.clear()
+    @Synchronized fun move(p: Pin) = model.move(p)
     @Synchronized fun focus(on: Boolean) { model.focus(on); if (on && model.focused) TrackedTasks.releaseNow() }
     @Synchronized fun onPlayer(cont: Int?, wx: Double, wy: Double): Boolean = model.onPlayer(cont, wx, wy)
     val pin: Pin? @Synchronized get() = model.pin
