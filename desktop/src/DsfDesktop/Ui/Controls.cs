@@ -12,7 +12,19 @@ namespace DsfDesktop.Ui
     {
         public readonly TableLayoutPanel Body;
         public string Title;
-        public string Tag2;   // small right-aligned note in the title row (e.g. "1 connected")
+        string tag2;
+
+        /// <summary>the small right-aligned note in the title row (e.g. "1 connected")</summary>
+        public string Tag2
+        {
+            get => tag2;
+            set
+            {
+                if (value == tag2) return;
+                tag2 = value;
+                Invalidate(new Rectangle(0, 0, ClientSize.Width, Padding.Top));
+            }
+        }
 
         public Card(string title)
         {
@@ -216,12 +228,20 @@ namespace DsfDesktop.Ui
             Margin = new Padding(0, 4, 0, 8);
         }
 
-        public void SetRows(List<DeviceRow> r)
+        public void SetRows(List<DeviceRow> nextRows)
         {
-            rows = r;
+            bool changed = rows.Count != nextRows.Count;
+            for (int i = 0; i < nextRows.Count && !changed; i++)
+            {
+                var previous = rows[i];
+                var next = nextRows[i];
+                changed = previous.Id != next.Id || previous.Name != next.Name || previous.Meta != next.Meta
+                    || previous.Online != next.Online || previous.Stream != next.Stream;
+            }
+            rows = nextRows;
             if (SelectedId != null && !rows.Exists(x => x.Id == SelectedId)) { SelectedId = null; SelectionChanged?.Invoke(); }
             Height = RowH * Math.Max(1, Math.Min(4, rows.Count)) + 4;
-            Invalidate();
+            if (changed) Invalidate();
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
