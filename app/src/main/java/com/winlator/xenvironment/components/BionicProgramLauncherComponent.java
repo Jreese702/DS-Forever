@@ -444,6 +444,14 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
             FileUtils.chmod(box64File, 0755);
         }
 
+        // issue 703 (DS Forever): #577's output capture (GuestOutput) was only on GuestProgramLauncherComponent, and the game starts
+        // here, so a game that closed as it started always reported "its output: none". The game's start keeps its output's last
+        // lines here too (drained to GuestOutput; ProcessHelper waits for the readers before the termination callback)
+        Callback<String> output = null;
+        if (terminationCallback != null) {
+            com.jrees.wowcompanion.GuestOutput.started();
+            output = com.jrees.wowcompanion.GuestOutput::line;
+        }
         return ProcessHelper.exec(command, envVars.toStringArray(), workingDir != null ? workingDir : rootDir, (status) -> {
             synchronized (lock) {
                 pid = -1;
@@ -453,7 +461,7 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
                 if (terminationCallback != null)
                     terminationCallback.call(status);
             }
-        });
+        }, output);
     }
 
     @NonNull
