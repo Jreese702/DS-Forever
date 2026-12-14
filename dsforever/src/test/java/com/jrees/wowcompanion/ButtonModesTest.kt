@@ -179,7 +179,10 @@ class ButtonModesTest {
         assertEquals(HoldRelease.PlaceMode(true, true, 250L, null), m[HoldCast.key(0, 8)])
         assertEquals(HoldRelease.PlaceMode(false, true, 300L, 5), m[HoldCast.key(1, 5)])
         assertEquals(HoldRelease.PlaceMode(false, false, 300L, 4), m[HoldCast.key(2, 6)])
-        assertNull("B never", HoldCast.parseModes(JSONObject("""{"type":"holdmap","on":true,"md":{"bare:7":{"d":1}}}"""))[HoldCast.key(0, 7)])
+        // PadMap m242: the bare B's Back on a double tap (its binding cast on the press) - parsed, so Home draws no ring for B; on a layer never
+        assertEquals("the bare B's double tap (m242)", HoldRelease.PlaceMode(true, true, 400L, null),
+            HoldCast.parseModes(JSONObject("""{"type":"holdmap","on":true,"md":{"bare:7":{"p":1,"d":1,"w":400}}}"""))[HoldCast.key(0, 7)])
+        assertNull("LT + B never", HoldCast.parseModes(JSONObject("""{"type":"holdmap","on":true,"md":{"lt:7":{"d":1}}}"""))[HoldCast.key(1, 7)])
         assertTrue("an old add-on (no md): none", HoldCast.parseModes(JSONObject("""{"type":"holdmap","on":true,"b":"bare:8"}""")).isEmpty())
         assertTrue("a bad window falls back to 300", HoldCast.parseModes(JSONObject("""{"type":"holdmap","on":true,"md":{"bare:8":{"p":1,"d":1,"w":5}}}"""))[HoldCast.key(0, 8)]!!.windowMs == 300L)
     }

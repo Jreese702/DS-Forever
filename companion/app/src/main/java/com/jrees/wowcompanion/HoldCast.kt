@@ -40,17 +40,24 @@ object HoldCast {
     const val TICK_MS = 200L
     /** the add-on's word that a release ran the hold, waited for this long after it */
     const val CONFIRM_MS = 1_500L
-    /** m206: the most the ring shows before the game's need-th look (its fill is the cast) */
-    const val GAME_HOLD = 0.94f
     /** the charge ring shows from this long held (quick taps show nothing) */
     const val RING_DELAY_MS = 100L
     /**
-     * fix/ring-full-at-fire (the user on 1636: "When doing a hold to cast the highlight doesnt go around the full circle it stops just
-     * short at lik 90% visually"): the ring is drawn FULL (charged) this long from the hold's fire, then hands over. Before, the fire hid
-     * it at once wherever it was - with the game's pace (m206) held at [GAME_HOLD] until the need-th look's word, which comes over the
-     * log after the fire, it never got past ~94 %; with no early fire it reached 1 in the same frame the fire hid it
+     * fix/hold-ring-full (test 1668; the user on 1667: "the charging effect does not go 100% around the icon, it stops short", as on 1636:
+     * "the highlight doesnt go around the full circle it stops just short at lik 90% visually"). 1637's fix/ring-full-at-fire drew the ring
+     * full for 150 ms from the fire - on the MOVING, FADING morph circle (the badge flies into the big face from the fire), so what the eye
+     * caught was the m206 ring held at 94 % until the fire, then a badge leaving. Now:
+     *  - NO CAP (m206's GAME_HOLD 0.94 retired): the ring fills steadily to the moment the hold is SURE - the fire point F (the
+     *    launcher's fire, where it was: [HoldRelease.look] returns F as the ring's pace), so FULL, THE FIRE AND THE CASTING LOOK ARE ONE
+     *    MOMENT; the need-th look's word ([Watch.ready]) fills it and fires at once if it comes first. (The 1668 review: no earlier fire
+     *    at the need-th look's computed latest time - it dropped F's slack for a long frame, a full ring over a tap.)
+     *  - THE BEAT: from the fire (or a release that surely ran the hold) the complete ring stays STILL round the badge at its corner -
+     *    with the badge's own picture in it - for [FIRE_HOLD_MS], then fades over [FIRE_FADE_MS]; the morph (the casting look) runs from the
+     *    fire as before, out of it. [FIRE_FLASH_MS] is the whole of it.
      */
-    const val FIRE_FLASH_MS = 150L
+    const val FIRE_HOLD_MS = 220L
+    const val FIRE_FADE_MS = 130L
+    const val FIRE_FLASH_MS = FIRE_HOLD_MS + FIRE_FADE_MS
 
     /** held less than this: always the tap (the N-th look cannot have come) */
     fun tapBelowMs(n: Int): Long = (n - 1) * TICK_MS
@@ -115,7 +122,8 @@ object HoldCast {
     /**
      * feat/button-modes (PadMap m226): the holdmap's `md` ({ "lt:5": { p, d, w, n } }) - the places with settings of their own: p = 1
      * the main on the press, d = 1 the second action on a double tap, w its window (ms; 300 when absent or odd), n the hold's own looks
-     * (2..6). B never. An add-on before m226 sends none: empty (every press as before)
+     * (2..6). B never - PadMap m242: but the bare B's own ("bare:7" d 1: its Back on a double tap, its binding cast on the press), so
+     * Home's charge ring stays off for it. An add-on before m226 sends none: empty (every press as before)
      */
     fun parseModes(msg: JSONObject): Map<Int, HoldRelease.PlaceMode> {
         val md = msg.optJSONObject("md") ?: return emptyMap()
@@ -124,7 +132,7 @@ object HoldCast {
             val p = k.split(':')
             if (p.size != 2) continue
             val pos = p[1].toIntOrNull() ?: continue
-            if (pos == 7) continue                                          // never B
+            if (pos == 7 && p[0] != "bare") continue                        // never B on a layer (m242: the bare B's Back on a double tap)
             val key = keyOf(p[0], pos) ?: continue
             val o = md.optJSONObject(k) ?: continue
             val w = o.optInt("w", 0).takeIf { it in 100..2000 }?.toLong() ?: HoldRelease.DW_DEFAULT
@@ -153,7 +161,9 @@ object HoldCast {
                 /** fix/hold-tweaks: the press at a position was let go after its ring filled and waits for its fire point */
                 private val waitsOf: (Int) -> Boolean = { release.waitsPos(it) },
                 /** m206: the add-on says its clock's looks: the ring is the game's from the press */
-                private val gameOf: () -> Boolean = { release.looksSaid }) {
+                private val gameOf: () -> Boolean = { release.looksSaid },
+                /** fix/hold-ring-full: the caller's clock for a word that brings none ([look] re-paces from where the ring is now) */
+                private val nowOf: () -> Long = { clock() }) {
         /** the places the add-on keeps now (the `holdmap`) */
         var map: Set<Int> = emptySet()
         /** feat/button-modes: the places' own settings (a double tap draws no ring; a hold time of its own paces it) */
@@ -162,9 +172,14 @@ object HoldCast {
         val ticks: Int get() = ticksOf()
         private val t0 = LongArray(9) { -1L }
         private val lay = IntArray(9) { -1 }
-        /** m206: the ring is the game's (its pace below), short of full until the need-th look's word */
+        /** m206: the ring is the game's - fix/hold-ring-full: filling steadily to [pace], the moment the hold is SURE (the fire point F;
+         *  [look] re-paces from where it is to the pace its word brings), never held short of full */
         private val game = BooleanArray(9)
         private val pace = LongArray(9)
+        /** fix/hold-ring-full: the ring's first pace (F) and where a first-look word re-paced it from (ms held, the fill then; -1 none) */
+        private val pre = LongArray(9)
+        private val repAt = LongArray(9) { -1L }
+        private val repQ = FloatArray(9)
         private val full = LongArray(9) { HoldRelease.fireMs(3, null) }
         /** fix/hold-tweaks: the ring's full point of each press (R with the early fire, else F), frozen at the press */
         private val ring = LongArray(9) { HoldRelease.fireMs(3, null) }
@@ -185,6 +200,13 @@ object HoldCast {
         private fun flash(pos: Int, layer: Int, now: Long) { if (!box && layer >= 0) { flashPos = pos; flashLay = layer; flashAt = now } }
         /** fix/ring-full-at-fire: the ring at [pos] is in its full flash at [now] (the hold fired, under [FIRE_FLASH_MS] ago) */
         fun flashing(pos: Int, now: Long): Boolean = flashPos == pos && flashAt >= 0L && now - flashAt in 0 until FIRE_FLASH_MS
+        /** fix/hold-ring-full THE BEAT: the complete ring's alpha at [pos] at [now] - 1 still round the badge's corner for [FIRE_HOLD_MS]
+         *  from the fire, then fading over [FIRE_FADE_MS]; 0 when there is none */
+        fun flashAlpha(pos: Int, now: Long): Float {
+            if (!flashing(pos, now)) return 0f
+            val d = now - flashAt
+            return if (d < FIRE_HOLD_MS) 1f else (1f - (d - FIRE_HOLD_MS).toFloat() / FIRE_FADE_MS).coerceIn(0f, 1f)
+        }
         /** a hold fired at (game position, its layer) on the release (the fallback: no early fire): the takeover starts */
         var onFire: ((Int, Int) -> Unit)? = null
         /** the fix pass: how long before [onFire] the physical release it answers came (0 for a sure release, the rel word's lag for
@@ -203,18 +225,18 @@ object HoldCast {
             firedAt[pos] = -1L
             if (flashPos == pos) { flashPos = -1; flashAt = -1L }           // fix/ring-full-at-fire: a new press is its own ring
             pendAt[pos] = -1L
-            game[pos] = false
+            game[pos] = false; repAt[pos] = -1L
             val md = modes[key(layer, pos)]
             if (key(layer, pos) in map && md?.dbl != true) {
                 t0[pos] = now; lay[pos] = layer
                 val n = md?.need ?: ticks; val f = ftOf()
                 full[pos] = HoldRelease.fireMs(n, f) + bumpOf().coerceAtLeast(0L)
                 ring[pos] = if (earlyOf()) HoldRelease.ringMs(n, f) else full[pos]
-                // m206: paced to the need-th look expected (a frame to the keep, half the 0.2 s phase, n - 1 looks), full at its word
+                // m206: the game's ring. fix/hold-ring-full: filling to the fire point F (the hold sure whatever the clock's phase) (the
+                // first look's word: [look]) - no 94 % cap, never full before the hold is sure
                 if (gameOf() && earlyOf()) {
-                    val ff = (f?.takeIf { it > 0 } ?: HoldRelease.FT_UNKNOWN).toLong()
                     game[pos] = true; ring[pos] = full[pos]
-                    pace[pos] = (ff + 100L + (n - 1) * (HoldRelease.TICK_MS + ff / 2)).coerceIn(RING_DELAY_MS + 1L, full[pos])
+                    pre[pos] = full[pos]; pace[pos] = full[pos]
                 }
             }
             else { t0[pos] = -1L; lay[pos] = -1 }
@@ -224,12 +246,18 @@ object HoldCast {
         fun fullMs(pos: Int): Long = full.getOrElse(pos) { HoldRelease.fireMs(3, null) }
         /** fix/hold-tweaks: the ring's full point of the press held at [pos] (ms after its press), frozen at the press */
         fun ringMs(pos: Int): Long = ring.getOrElse(pos) { HoldRelease.fireMs(3, null) }
-        /** m206: the game has the ring now - its pace [ms] (the need-th look expected, ms after the press), short of full until [ready] */
-        fun look(pos: Int, ms: Long) {
+        /** m206: the game has the ring now. fix/hold-ring-full: [ms] = the moment the hold is SURE (ms after the press: the fire point F,
+         *  [HoldRelease.look]) - the ring goes on from where it is at [now] to full there (passed: full now) */
+        fun look(pos: Int, ms: Long) = look(pos, ms, nowOf())
+        fun look(pos: Int, ms: Long, now: Long) {
             if (pos !in 1..8 || t0[pos] < 0L || (ring[pos] >= full[pos] && !game[pos])) return
-            game[pos] = true
-            pace[pos] = ms.coerceIn(RING_DELAY_MS + 1L, full[pos])
-            ring[pos] = full[pos]
+            val held = now - t0[pos]
+            val q = if (game[pos]) fill(pos, held)
+                else ((held - RING_DELAY_MS).toFloat() / (ring[pos] - RING_DELAY_MS).coerceAtLeast(1L)).coerceIn(0f, 0.9f)
+            if (!game[pos]) { game[pos] = true; ring[pos] = full[pos]; pre[pos] = full[pos] }
+            val s = ms.coerceIn(RING_DELAY_MS + 1L, full[pos])
+            if (s <= held) { pace[pos] = held.coerceAtLeast(RING_DELAY_MS + 1L); repAt[pos] = -1L; return }
+            pace[pos] = s; repAt[pos] = held; repQ[pos] = q
         }
         /** m206: the need-th look came: the ring is full now (its fire goes now) */
         fun ready(pos: Int, now: Long) {
@@ -237,6 +265,16 @@ object HoldCast {
             game[pos] = false
             ring[pos] = (now - t0[pos]).coerceAtLeast(RING_DELAY_MS + 1L)
         }
+        /** fix/hold-ring-full: the game's ring at [held] ms (0..1, 1 = the hold is sure): steady from [RING_DELAY_MS] to its first pace,
+         *  and from a first-look word on, from the fill then to 1 at its pace */
+        private fun fill(pos: Int, held: Long): Float {
+            if (held >= pace[pos]) return 1f
+            val ra = repAt[pos]
+            if (ra >= 0L && held >= ra) return (repQ[pos] + (1f - repQ[pos]) * (held - ra).toFloat() / (pace[pos] - ra).coerceAtLeast(1L)).coerceIn(0f, 1f)
+            return ((held - RING_DELAY_MS).toFloat() / (pre[pos] - RING_DELAY_MS).coerceAtLeast(1L)).coerceIn(0f, 1f)
+        }
+        /** fix/hold-ring-full: the press at [pos]'s ring is full (the hold sure) from this long held */
+        private fun fullAt(pos: Int): Long = if (game[pos]) pace[pos] else ring[pos]
         /** fix/hold-tweaks: the press at [pos] was let go after its ring filled and its fire has not come yet (the ring stays full) */
         fun waiting(pos: Int, now: Long): Boolean {
             if (pos !in 1..8) return false
@@ -259,6 +297,8 @@ object HoldCast {
             if (pendAt[pos] >= 0L) { t0[pos] = -1L; lay[pos] = -1; pendAt[pos] = -1L }      // let go before: the takeover has it now
         }
         private fun firedNow(pos: Int): Boolean { val f = firedAt.getOrElse(pos) { -1L }; return f >= 0L && f >= t0[pos] }
+        /** fix/hold-ring-full (the 1668 review): the press at [pos] is still held after its hold fired (B: its Back ran at F while held) */
+        fun firedHeld(pos: Int): Boolean = pos in 1..8 && t0[pos] >= 0L && firedNow(pos)
 
         /** the button at [pos] came up at [now]; true = the hold surely fired on this release (no early fire: the takeover starts now) */
         fun release(pos: Int, now: Long): Boolean {
@@ -314,7 +354,7 @@ object HoldCast {
             val s = t0.getOrElse(pos) { -1L }
             if (s < 0L) return -1f
             if (pendAt[pos] >= 0L && !waiting(pos, now)) return -1f
-            if (game[pos]) return ((now - s).toFloat() / pace[pos]).coerceIn(0f, GAME_HOLD)
+            if (game[pos]) return ((now - s).toFloat() / pace[pos]).coerceIn(0f, 1f)
             return ((now - s).toFloat() / ring[pos]).coerceIn(0f, 1f)
         }
 
@@ -331,13 +371,13 @@ object HoldCast {
             if (pendAt[pos] >= 0L) return if (waiting(pos, now)) 1f else -1f
             val held = now - s
             if (held < RING_DELAY_MS) return -1f
-            // m206: paced to the need-th look expected, never full before the game's word
-            if (game[pos]) return ((held - RING_DELAY_MS).toFloat() / (pace[pos] - RING_DELAY_MS).coerceAtLeast(1L)).coerceIn(0f, GAME_HOLD)
+            // m206: fix/hold-ring-full - steadily to the moment the hold is sure, full there (no cap short of it)
+            if (game[pos]) return fill(pos, held)
             return ((held - RING_DELAY_MS).toFloat() / (ring[pos] - RING_DELAY_MS).coerceAtLeast(1L)).coerceIn(0f, 1f)
         }
         /** held past the ring's full point and not fired (the ring's "charged" look: the hold is sure) */
         fun charged(pos: Int, now: Long): Boolean = flashing(pos, now) ||
-            t0.getOrElse(pos) { -1L }.let { it >= 0L && now - it >= ring[pos] } && !firedNow(pos) &&
+            t0.getOrElse(pos) { -1L }.let { it >= 0L && now - it >= fullAt(pos) } && !firedNow(pos) &&
                 (pendAt.getOrElse(pos) { -1L } < 0L || waiting(pos, now))
 
         /** fix/charge-ring: when the button held at [pos] went down (uptime ms), -1 when none */
@@ -348,7 +388,7 @@ object HoldCast {
         fun layerOf(pos: Int): Int = if (t0.getOrElse(pos) { -1L } >= 0L) lay[pos] else if (flashPos == pos && flashAt >= 0L) flashLay else -1
 
         /** nothing held any more, nothing just released (the pad went away; tests) */
-        fun reset() { t0.fill(-1L); lay.fill(-1); pendAt.fill(-1L); relAt.fill(-1L); relLay.fill(-1); relSure.fill(false); firedAt.fill(-1L); lastFire = null; box = false; flashPos = -1; flashAt = -1L }
+        fun reset() { t0.fill(-1L); lay.fill(-1); pendAt.fill(-1L); repAt.fill(-1L); game.fill(false); relAt.fill(-1L); relLay.fill(-1); relSure.fill(false); firedAt.fill(-1L); lastFire = null; box = false; flashPos = -1; flashAt = -1L }
     }
 
     val watch = Watch()
@@ -578,8 +618,9 @@ object HoldCast {
         release.cn = msg.optInt("cn", 0).takeIf { it in 2..4 }
         // m206: an add-on that says its clock's looks
         release.looksSaid = (msg.optString("v").removePrefix("m").toIntOrNull() ?: 0) >= 206
-        // feat/button-modes: the places' own settings (only while the router keeps presses for the game: "on")
-        val md = if (PlayModes.current == PlayMode.STREAM || mapWhy != "on") emptyMap() else parseModes(msg)
+        // feat/button-modes: the places' own settings (only while the router keeps presses for the game: "on"; PadMap m242: Party
+        // mode's too - its md is the bare B's Back alone)
+        val md = if (PlayModes.current == PlayMode.STREAM || (mapWhy != "on" && mapWhy != "party")) emptyMap() else parseModes(msg)
         modes = md; watch.modes = md
     }
 

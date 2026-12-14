@@ -531,17 +531,23 @@ class HoldRelease {
      * release before the need-th look is let go at once: the router's looks say tap), the ring's pace the need-th look's expected time
      * (the return, ms after the press); [ready] at the need-th look fills the ring and fires at once - the up goes in the next write,
      * the game reads it in its next frame and its looks already count the hold. The fill, the casting look and the cast: one moment.
+     * fix/hold-ring-full (test 1668): the ring is no longer held short of full (m206's 94 % cap): it fills steadily to the fire point
+     * F and is full there - [look] returns F (ms after the press) as the ring's pace, the fire stays where it was (F, or [ready]'s need-th
+     * look when its word comes first). The 1668 review: an earlier fire at the need-th look's computed latest time (f + dt + (n - 1) x
+     * (200 + f) + 10) dropped F's slack of a look's phase (200 + f - dt) - one long frame in the hold and its up beat the need-th look,
+     * so the ring went full and the casting look started while the router ran the TAP. So no fire before F without the look's own word.
      */
     @Synchronized fun look(key: String?, pos: Int, dtMs: Long, now: Long): Long? {
-        val c = ctlFor(key, pos)
+        // fix/hold-ring-full: B's press too (its ring's pace only: B's own fire and release stay as they are)
+        val b = key == "PAD2" || pos == 7
+        val c = if (b) B else ctlFor(key, pos)
         if (c < 0 || st[c] !in setOf(HELD, CONFIRMED, WITHHELD, LATE) || ringAt[c] == NEVER) return null
-        val n = cnAt[c].takeIf { it > 0 } ?: return null
-        val f = (ft?.takeIf { it > 0 } ?: FT_UNKNOWN).toLong()
-        // the need-th look expected: the first one's frame (a frame after the press) + (n - 1) looks of 0.2 s and half a frame
-        val expect = (dtMs.coerceAtLeast(0L) + f + (n - 1) * (TICK_MS + f / 2)).coerceAtMost(fullAt[c] - t0[c])
+        if (cnAt[c] <= 0) return null
+        val f = fullAt[c] - t0[c]
+        if (b) return f
         ringAt[c] = fullAt[c]
         if (st[c] == CONFIRMED) { markOk[c] = false; fireAt[c] = fullAt[c] }
-        return expect
+        return f
     }
     /** the add-on's need-th look came for the press on [key] / [pos]: its fire now. True = a fire is due now */
     @Synchronized fun ready(key: String?, pos: Int, now: Long): Boolean {
