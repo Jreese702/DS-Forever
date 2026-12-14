@@ -72,8 +72,9 @@ object SkillAlert {
     @Volatile var fight = false
         private set
     /** m231 EACH BUTTON ITS OWN (the user's pick, 2026-12-09): a controller place's looks on the page now - its press's ([m], spell
-     *  [id]) and its hold's ([a], spell [ida]) */
-    data class Place(val set: Int, val pos: Int, val id: Int, val ida: Int, val m: Look?, val a: Look?)
+     *  [id]) and its hold's ([a], spell [ida]); p76: its In melee spell's ([xm], spell [idx]: worn while the face shows that spell, the
+     *  swap on) */
+    data class Place(val set: Int, val pos: Int, val id: Int, val ida: Int, val m: Look?, val a: Look?, val idx: Int = 0, val xm: Look? = null)
     @Volatile var places: Map<Int, Place> = emptyMap()
         private set
 
@@ -97,7 +98,7 @@ object SkillAlert {
         msg.optJSONArray("pl")?.let { a -> for (k in 0 until a.length()) a.optJSONObject(k)?.let { o ->
             val set = o.optInt("s", 0); val pos = o.optInt("p", 0)
             if (set in 1..4 && pos in 1..8) pl[set * 10 + pos] = Place(set, pos, o.optInt("id", 0), o.optInt("ida", 0),
-                parseLook(o.optJSONObject("m")), parseLook(o.optJSONObject("a"))) } }
+                parseLook(o.optJSONObject("m")), parseLook(o.optJSONObject("a")), o.optInt("idx", 0), parseLook(o.optJSONObject("xm"))) } }
         if (next == looks && ms == missing && f == fight && pl == places) return false
         looks = next; missing = ms; fight = f; places = pl
         return true
@@ -112,6 +113,12 @@ object SkillAlert {
     fun forPlace(set: Int, pos: Int, alt: Boolean, id: Int, usable: Boolean, cooling: Boolean): Look? {
         if (!fight) return null
         val p = places[set * 10 + pos] ?: return null
+        // p76 THE IN MELEE ROW'S GEAR (the user, 2026-12-13: "we still need a settings button on the melee one"): the big face showing
+        // the place's In melee spell (the swap on: CastView's swapped face) wears that spell's own look
+        if (!alt && p.xm != null && p.idx > 0 && id == p.idx) {
+            val x = p.xm
+            return if (x.buff) x.takeIf { p.idx in missing } else x.takeIf { usable && !cooling }
+        }
         val lk = (if (alt) p.a else p.m) ?: return null
         val sid = if (alt) p.ida else p.id
         if (sid <= 0) return null

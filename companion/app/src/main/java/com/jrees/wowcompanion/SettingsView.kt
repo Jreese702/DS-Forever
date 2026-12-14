@@ -280,6 +280,13 @@ class SettingsView(context: Context, val onReload: () -> Unit) : View(context) {
     /** m165: the last current padmap's B pet follow (`pf`: a pet class shows the row); null = no game yet, or an add-on before m165 */
     var petB: () -> PadMapModel.PetB? = { null }
         get() = hub?.petB ?: field
+    /** m240 THE MELEE / RANGE SWAP: the last padmap's way round and the class's own (`xw` / `xcw`: "near" / "far" / "off"); null = no
+     *  game yet, or an add-on before m240 */
+    var swapDoc: () -> PadMapModel.SwapDoc? = { null }
+        get() = hub?.swapDoc ?: field
+    /** m240: sends one batch of padtab taps (the host's padTabTap: the talents pad); false = not sent */
+    var padTabTaps: (List<Pair<String, Int>>) -> Boolean = { false }
+        get() = hub?.padTabTaps ?: field
     /** m127: the kind of what Y would do now (the padmap's `smarty` k: food / drink / buff / or / manners); null = nothing */
     var smartNow: () -> String? = { null }
         get() = hub?.smartNow ?: field

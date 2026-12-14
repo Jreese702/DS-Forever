@@ -42,6 +42,7 @@ class ControllerTilesRoomTest {
     private val H = 1080 - Strip.HEIGHT
     private var doc: SmartYModel.Doc? = null
     private var pet: PadMapModel.PetB? = null
+    private var swap: PadMapModel.SwapDoc? = null                       // p75 / p76: In melee spells On / Off (null: no game yet)
     private val sent = ArrayList<List<Pair<String, Int>>>()
     private var live = true
 
@@ -61,6 +62,8 @@ class ControllerTilesRoomTest {
         v.smartDoc = { doc }
         v.petB = { pet }
         v.smartTaps = { t -> sent.add(t); live }
+        v.swapDoc = { swap }
+        v.padTabTaps = { t -> sent.add(t); live }
         return SettingsRoom(app, v) { null }.also { it.show(SettingsTabs.Tab.CONTROLLER); lay(it) }
     }
 
@@ -144,7 +147,7 @@ class ControllerTilesRoomTest {
         GameUi.character = null
         GameUi.resetSeenForTest()
         HomeAttackSwitch::class.java.getDeclaredField("state").apply { isAccessible = true }.set(HomeAttackSwitch, null)
-        doc = null; pet = null; live = true
+        doc = null; pet = null; swap = null; live = true
         Tr.setChoice(app, "auto")
         Theme.use(ThemePresets.CLASSIC.id)
     }
@@ -158,7 +161,7 @@ class ControllerTilesRoomTest {
         assertEquals(listOf(SettingsTabs.Group.BUTTONS, SettingsTabs.Group.WHEELS, SettingsTabs.Group.COMBAT), groups)
         for (gb in r.groupBoxes.filter { it.group in groups }) assertTrue("${gb.group}", gb.parts.single() is ControllerTiles)
         assertEquals(View.GONE, r.groupBoxes.first { it.group == SettingsTabs.Group.SMART_Y }.box.visibility)
-        assertEquals(listOf("abxy", "glyphs", "smarty", "holdtime", "cdnumbers", "reticletip"), partOf(r, "abxy").tileIds())      // no pet class: no B tile; m190: Hold time last
+        assertEquals(listOf("abxy", "glyphs", "smarty", "holdtime", "meleeswap", "cdnumbers", "reticletip"), partOf(r, "abxy").tileIds())      // no pet class: no B tile; m190: Hold time last
         assertEquals(listOf("pause", "item", "spell", "classL", "classR"), partOf(r, "pause").tileIds())
         // no class known yet: every helper's slot is there (dim "..." tiles until the game says)
         assertEquals(listOf(GameUi.PMODE_ID, GameUi.SRES_ID, GameUi.ATK_ID, "attackcast", GameUi.SHOT_ID), partOf(r, GameUi.ATK_ID).tileIds())
@@ -179,7 +182,7 @@ class ControllerTilesRoomTest {
         // with the pet's tile: the wide one at columns 4-5, ending at the page's margin
         pet = PadMapModel.PetB(on = true, cls = true, pet = true, bound = true)
         partOf(r, "abxy").refresh(); lay(r)
-        assertEquals(listOf("abxy", "glyphs", "petb", "smarty", "holdtime", "cdnumbers", "reticletip"), partOf(r, "abxy").tileIds())
+        assertEquals(listOf("abxy", "glyphs", "petb", "smarty", "holdtime", "meleeswap", "cdnumbers", "reticletip"), partOf(r, "abxy").tileIds())
         assertEquals(W - 16f, tileBoxes(r).getValue("smarty").right, 0.5f)
     }
 
@@ -419,6 +422,7 @@ class ControllerTilesRoomTest {
         shot("ctl_1_no_game")
         openAll(r); shot("ctl_2_all_groups_no_game")
         game(); doc = smartDoc(); pet = PadMapModel.PetB(on = true, cls = true, pet = true, bound = true)
+        swap = PadMapModel.SwapDoc("near", "near", false)
         GameUi.setSwitch(GameUi.SW_ATK, true)                                   // sent, the game not caught up: the hourglass
         r.ctlTiles.forEach { it.refresh() }; lay(r)
         scroll(0); shot("ctl_3_reported")
@@ -429,6 +433,7 @@ class ControllerTilesRoomTest {
         close(); open("petb"); shot("ctl_7_band_pet_recall")
         close(); open("smarty"); shot("ctl_8_band_smart_y")
         close(); open("reticletip"); shot("ctl_9_band_reticle_tooltip")      // issue 566
+        close(); open("meleeswap"); shot("ctl_9b_band_melee_swap")           // p76: In melee spells On / Off
         close(); open("pause"); shot("ctl_10_band_pause")
         close(); open("item"); shot("ctl_11_band_item_wheel")
         close(); open("classL"); shot("ctl_12_band_left_class")

@@ -52,6 +52,7 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
         SettingsTabs.Group.BUTTONS -> listOfNotNull(Slot(ControllerPictures.ABXY), Slot(ControllerPictures.GLYPHS),
             Slot(ControllerPictures.PET_B).takeIf { PetRecall.shown(hub.petB()) }, Slot(ControllerPictures.SMART_Y, wide = true),
             Slot(ControllerPictures.HOLD_TIME),                                  // m190: hold to cast's hold time (app-wide), last: Smart Y keeps its place
+            Slot(ControllerPictures.MELEE_SWAP),                                 // m240: the melee / range swap's way round (per character)
             Slot(ControllerPictures.CD_NUMBERS),                                 // the user, 2026-12-05: Cooldown numbers (app-wide, off by default)
             Slot(ControllerPictures.RETICLE_TIP))                                // issue 566: Tooltip at the reticle (app-wide, on by default)
         // one tile per wheel block (SettingsTabs.Block: a later radial adds a tile, not a redesign)
@@ -76,6 +77,7 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
         ControllerPictures.CD_NUMBERS -> onOff(CastSettings.cdNumbers)
         ControllerPictures.RETICLE_TIP -> onOff(Settings.reticleTooltip)
         ControllerPictures.PET_B -> onOff(HomeSettings.petRecall(GameUi.character))
+        ControllerPictures.MELEE_SWAP -> swapWayNow()?.let { onOff(it != "off") } ?: WAIT
         ControllerPictures.SMART_Y -> hub.smartDoc()?.let { onOff(it.on) } ?: WAIT
         ControllerPictures.ATTACK_CAST -> HomeAttackSwitch.state?.let { onOff(it.on) } ?: WAIT
         GameUi.SHOT_ID -> if (rowOf(id) == null) WAIT else GameUi.SHOT_WORDS[GameUi.shotMode().coerceIn(0, 2)]
@@ -91,6 +93,8 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
         ControllerPictures.CD_NUMBERS -> listOf(onOffLine(id, CastSettings.cdNumbers, true))
         ControllerPictures.RETICLE_TIP -> listOf(onOffLine(id, Settings.reticleTooltip, true))
         ControllerPictures.PET_B -> listOf(onOffLine(id, HomeSettings.petRecall(GameUi.character), GameUi.character != null))
+        ControllerPictures.MELEE_SWAP -> swapWayNow().let { w -> listOf(Line(id, null, SWAP_WORDS, if (w == null) -1 else if (w == "off") 1 else 0, w != null,
+            listOf(UiMode.ON, UiMode.OFF))) }
         ControllerPictures.SMART_Y -> hub.smartDoc().let { d -> listOf(onOffLine(id, d?.on == true, d != null), Line(LIST, null, listOf("List"), -1)) }
         ControllerPictures.ATTACK_CAST -> HomeAttackSwitch.state.let { s -> listOf(onOffLine(id, s?.on == true, s != null && !s.paused).let {
             if (s == null || s.paused) Line(it.key, null, it.words, -1, false, it.modes) else it }) }
@@ -107,6 +111,7 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
 
     /** the 36 px badge: the game's state for the add-on's switches (Top's set), none for the app's own settings */
     fun badge(id: String): GameUiTiles.Badge? = when (id) {
+        ControllerPictures.MELEE_SWAP -> swapWayNow()?.let { if (it == "off") GameUiTiles.Badge.OFF else GameUiTiles.Badge.ON } ?: GameUiTiles.Badge.WAITING
         ControllerPictures.SMART_Y -> hub.smartDoc()?.let { if (it.on) GameUiTiles.Badge.ON else GameUiTiles.Badge.OFF } ?: GameUiTiles.Badge.WAITING
         in GAME_ROWS -> GameUiTiles.badge(rowOf(id))
         else -> null
@@ -114,6 +119,7 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
 
     /** the game has not said yet (a dim "..." tile, its choices greyed) */
     fun waiting(id: String): Boolean = when (id) {
+        ControllerPictures.MELEE_SWAP -> swapWayNow() == null
         ControllerPictures.SMART_Y -> hub.smartDoc() == null
         ControllerPictures.ATTACK_CAST -> HomeAttackSwitch.state == null
         in GAME_ROWS -> rowOf(id).let { it == null || !it.known }
@@ -123,6 +129,7 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
     /** the picture is dimmed: the choice is Off, or the game has not said */
     fun dimmed(id: String): Boolean = waiting(id) || when (id) {
         ControllerPictures.PET_B -> !HomeSettings.petRecall(GameUi.character)
+        ControllerPictures.MELEE_SWAP -> swapWayNow() == "off"
         ControllerPictures.CD_NUMBERS -> !CastSettings.cdNumbers
         ControllerPictures.RETICLE_TIP -> !Settings.reticleTooltip
         ControllerPictures.SMART_Y -> hub.smartDoc()?.on != true
@@ -136,6 +143,7 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
     fun status(id: String): String? = when (id) {
         ControllerPictures.CD_NUMBERS -> CD_NUMBERS_LINE                      // its short description line (the brief's one)
         ControllerPictures.RETICLE_TIP -> RETICLE_TIP_LINE                    // issue 566: takes effect at the next game start
+        ControllerPictures.MELEE_SWAP -> swapStatus()
         ControllerPictures.SMART_Y -> if (hub.smartDoc() == null) "Waiting for the game" else smartNote
         ControllerPictures.ATTACK_CAST -> HomeAttackSwitch.state.let { s -> when {
             s == null -> "Waiting for the game"; s.paused -> "Coming back later"; s.pending -> "Sent"; else -> null } }
@@ -164,6 +172,7 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
                 ControllerPictures.CD_NUMBERS -> (k == 0).let { on -> if (CastSettings.cdNumbers != on) CastSettings.cdNumbers = on }
                 ControllerPictures.RETICLE_TIP -> (k == 0).let { on -> if (Settings.reticleTooltip != on) Settings.reticleTooltip = on }
                 ControllerPictures.PET_B -> HomeSettings.setPetRecall(GameUi.character, k == 0)
+                ControllerPictures.MELEE_SWAP -> SWAP_WAYS.getOrNull(k)?.let { w -> swapSend(w) }
                 ControllerPictures.SMART_Y -> hub.smartDoc()?.let { d -> val on = k == 0; if (d.on != on) smartSend(SmartYModel.toggleTaps(d, on)) }
                 ControllerPictures.ATTACK_CAST -> HomeAttackSwitch.state?.let { s -> if (!s.paused) HomeAttackSwitch.turn(context, k == 0) }
                 GameUi.SHOT_ID -> if (GameUi.shotThree()) GameUi.setShotMode(k) else GameUi.setSwitch(GameUi.SW_SHOT, k == 0)
@@ -172,6 +181,36 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
                 GameUi.ATK_ID -> GameUi.setSwitch(GameUi.SW_ATK, k == 0)
             }
         }
+    }
+
+    // ---------------------------------------------------------------- m240 THE MELEE / RANGE SWAP -> THE IN MELEE SPELLS (PadMap m240,
+    // Book b110; the user, 2026-12-13: "I want you to really think about how to integrate this for all classes and build it into our
+    // settings and controller menus in an intuitive way", then "No wrong this needs to be in combat ONLY"): this character's In melee
+    // spells On (a button's In melee spell casts while the target is in melee range, in a fight; every class the same) or Off (none
+    // anywhere; the Controller room has no In melee row). The add-on keeps Off per character; a press sends Book's code 37 then 23 / 26,
+    // refused in a fight. The tile echoes the press until the padmap says it ([SWAP_ECHO_MS])
+    private var swapWant: String? = null
+    private var swapWantAt = 0L
+    /** the way round on show: a press's echo, else the padmap's; null = the game has not said (an add-on before m240) */
+    private fun swapWayNow(): String? {
+        val doc = hub.swapDoc()
+        val want = swapWant
+        if (want != null && SystemClock.uptimeMillis() - swapWantAt < SWAP_ECHO_MS && doc?.way != want) return want
+        swapWant = null
+        return doc?.way
+    }
+    private var swapNote: String? = null
+    /** the band's line: the press not sent / refused in a fight, else where the spells are set */
+    private fun swapStatus(): String? {
+        hub.swapDoc() ?: return "Waiting for the game"
+        return swapNote ?: SWAP_LINE
+    }
+    private fun swapSend(w: String) {
+        val doc = hub.swapDoc() ?: return
+        if (doc.combat) { swapNote = "Not in a fight"; return }
+        swapNote = null
+        if (hub.padTabTaps(PadMapModel.swapWayCells(w))) { swapWant = w; swapWantAt = SystemClock.uptimeMillis() }
+        else swapNote = "Game not live"
     }
 
     /** the Smart Y list's "List" was pressed: the room opens the list as a sub-page (SmartYPage) */
@@ -225,6 +264,7 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
             ControllerPictures.ABXY -> ControllerPictures.Look(nintendo = CastSettings.faceSwap, prevNintendo = if (glide < 1f) glideFrom else CastSettings.faceSwap,
                 glide = glide, t = t)
             ControllerPictures.PET_B -> ControllerPictures.Look(on = HomeSettings.petRecall(GameUi.character), t = t)
+            ControllerPictures.MELEE_SWAP -> ControllerPictures.Look(on = swapWayNow() != "off", t = t)
             ControllerPictures.CD_NUMBERS -> ControllerPictures.Look(on = CastSettings.cdNumbers, t = t)
             ControllerPictures.RETICLE_TIP -> ControllerPictures.Look(on = Settings.reticleTooltip, t = t)
             ControllerPictures.SMART_Y -> ControllerPictures.Look(on = d?.on ?: true, t = t,
@@ -594,7 +634,15 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
         /** the add-on's switches (their badges are the game's state, as on Top screen) */
         private val GAME_ROWS = setOf(GameUi.PMODE_ID, GameUi.SRES_ID, GameUi.ATK_ID, GameUi.SHOT_ID)
         /** the band pictures that move */
-        private val ANIMATED = WHEEL_IDS + setOf(ControllerPictures.PET_B, ControllerPictures.ATTACK_CAST, GameUi.SHOT_ID, ControllerPictures.CD_NUMBERS)
+        private val ANIMATED = WHEEL_IDS + setOf(ControllerPictures.PET_B, ControllerPictures.ATTACK_CAST, GameUi.SHOT_ID, ControllerPictures.CD_NUMBERS,
+            ControllerPictures.MELEE_SWAP)
+        /** m240 -> p76: On / Off (the add-on's words "near" / "off") and their words, in the band's order */
+        val SWAP_WAYS = listOf("near", "off")
+        val SWAP_WORDS = listOf("On", "Off")
+        /** p76: the band's line - where the spells are set */
+        const val SWAP_LINE = "Set on a button's In melee row, In combat tab"
+        /** m240: a press's echo lasts until the padmap says it, or this long */
+        const val SWAP_ECHO_MS = 4000L
 
         /** the Cooldown numbers band's one line (what the switch does: the terse rule's one sentence) */
         const val CD_NUMBERS_LINE = "Seconds left on cooling buttons, both bars"
@@ -604,6 +652,7 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
         val NAMES: Map<String, String> = mapOf(
             ControllerPictures.ABXY to "ABXY location", ControllerPictures.GLYPHS to "Button glyphs", ControllerPictures.PET_B to PetRecall.ROW_ID,
             ControllerPictures.HOLD_TIME to "Hold time", ControllerPictures.CD_NUMBERS to "Cooldown numbers",
+            ControllerPictures.MELEE_SWAP to "In melee spells",
             ControllerPictures.RETICLE_TIP to "Tooltip at the reticle",
             ControllerPictures.SMART_Y to "Smart Y", ControllerPictures.PAUSE to "Pause menu", ControllerPictures.ITEM to "Item wheel",
             ControllerPictures.SPELL to "Spell wheel", ControllerPictures.CLASS_L to "Left class wheel", ControllerPictures.CLASS_R to "Right class wheel",

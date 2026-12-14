@@ -2810,7 +2810,15 @@
 "Materials": "Materiales",
 "Training": "Entrenamiento",
 "Choose the step's recipe": "Elige la receta del paso",
-"Step-by-step profession leveling, 1 to 300, in the Professions room's Guide tab; track it on Home": "Subida de profesiones paso a paso, de 1 a 300, en la pestaña Guía de la sala de Profesiones; síguela en el inicio"
+"Step-by-step profession leveling, 1 to 300, in the Professions room's Guide tab; track it on Home": "Subida de profesiones paso a paso, de 1 a 300, en la pestaña Guía de la sala de Profesiones; síguela en el inicio",
+"In melee": "En cuerpo a cuerpo",
+"Same as Press": "Igual que Pulsar",
+"Clear in melee spell": "Quitar hechizo cuerpo a cuerpo",
+"In melee spells": "Hechizos cuerpo a cuerpo",
+"Set on a button's In melee row, In combat tab": "En la fila En cuerpo a cuerpo de un botón, pestaña En combate",
+"Move is X on the button": "Mover es X sobre el botón",
+"In melee spells go on the In combat tab": "Los hechizos cuerpo a cuerpo van en la pestaña En combate",
+"In melee spells are off: Settings, Controller": "Hechizos cuerpo a cuerpo desactivados: Ajustes, Mando"
 },
 "templates": {
 "You need more %s": "Necesitas más %s",
@@ -3176,6 +3184,9 @@
 "Craft %s more": "Fabrica %s más",
 "Skill %s to %s": "Habilidad %s a %s",
 "Until skill %s": "Hasta habilidad %s",
-"Craft %s more (to skill %s)": "Fabrica %s más (hasta habilidad %s)"
+"Craft %s more (to skill %s)": "Fabrica %s más (hasta habilidad %s)",
+"%s is %s's in melee spell.": "%s es el hechizo cuerpo a cuerpo de %s.",
+"%s is %s's hold spell.": "%s es el hechizo al mantener de %s.",
+"%s is %s's double tap spell.": "%s es el hechizo de doble toque de %s."
 }
 }

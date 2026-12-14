@@ -101,6 +101,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         var unable = false         // an "Unable..." cursor / crosshair: drawn faded
         var c = -1                 // 1.0.19: the add-on's touch-cast cell on row "tcast" (-1 = none)
         var ds = false             // holds one of the companion's "DS Bar ..." macros (drives the bottom screen)
+        var swapped = false        // p75: the melee / range swap's picture (the press casts the swap now): its reach mark
         var kit: String? = null    // a UiKit picture drawn in the slot (the D-pad toolbar's map / chat / Home swirl)
         var kitScale = 0.62f       // ... its size inside the slot
         var wheel = false          // the D-pad toolbar's consumables radial: a mini radial wheel
@@ -756,6 +757,34 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
      * cooldown over its icon until it runs out. A new call replaces the old one (a longer cooldown after a GCD, a reset).
      * [pos] = game position 5 / 6 / 8. durMs <= 0 clears it.
      */
+    // ================================================================ p75 THE MELEE / RANGE SWAP (PadMap m240; the user, 2026-12-13: "I
+    // want you to really think about how to integrate this for all classes and build it into our settings and controller menus in an
+    // intuitive way", then "No wrong this needs to be in combat ONLY"): while the swap is on (the add-on's `swap` word: in a fight, the
+    // target in melee range) a place with an In melee spell wears its picture and the reach mark - the press casts it now, as the router
+    // does (p76: and that spell's own skill alert, SkillAlert.forPlace's In melee look)
+    /** every place's swap (PadMapModel.swapRefs: layer * 8 + position - 1, the tab the press takes now); null = none / Off */
+    var swapRefs: Map<Int, PadMapModel.Ref>? = null
+        set(v) { if (field != v) { field = v; swapBtns.fill(null); invalidate() } }
+    /** the swap is on now (the add-on's `swap` word) */
+    var swapLive = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+    private val swapBtns = arrayOfNulls<Btn>(32)
+    private fun swapOverride(li: Int, src: Int): Btn? {
+        if (!swapLive || li !in 0 until STATE_LAYERS || src == 6) return null
+        if (li == N && ((barArrows && (src == 0 || src == 2)) || (roomBarLive() && src <= 3))) return null   // the room bar's (no swap there)
+        val at = li * 8 + src
+        val r = swapRefs?.get(at) ?: return null
+        val icon = r.icon.takeIf { it > 0 } ?: return null
+        val cached = swapBtns[at]
+        if (cached != null && cached.icon == icon) { if (cached.shader == null) resolve(cached, src >= 4); return cached }
+        val b = Btn().apply { p = src + 1; k = if (r.item || r.layer == "item") "item" else "spell"; this.icon = icon; e = true; id = r.stateId ?: 0; swapped = true }
+        classify(b)
+        resolve(b, src >= 4)
+        b.rk = r.spellId ?: 0
+        swapBtns[at] = b
+        return b
+    }
+
     // ================================================================ m190 HOLD TO CAST (the user's pick 2026-11-24, "A: corner badge")
     /** every place's hold spell (PadMapModel.holdRefs: layer * 8 + position - 1); the button wears it as a corner badge (HoldArt) */
     var holdRefs: Map<Int, PadMapModel.Ref>? = null
@@ -1771,6 +1800,18 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     init { context.atHostEnd(MemWatch.source("cast") { swirlCache.values.sumOf { it.byteCount.toLong() } + iconReady.values.sumOf { it.byteCount.toLong() } }) }
 
     /** the companion mark on a "DS Bar" slot: a dark gold-rimmed disc with two small stacked screens in it */
+    /** p75: the melee / range swap's mark (the Controller room's badge, small): a dark disc, a gold dashed reach ring, the foe's red dot */
+    private val swapDash = android.graphics.DashPathEffect(floatArrayOf(3f, 2.4f), 0f)
+    private fun drawSwapMark(c: Canvas, cx: Float, cy: Float, r: Float) {
+        pFill.color = Color.argb(230, 20, 16, 10)
+        c.drawCircle(cx, cy, r, pFill)
+        pStroke.color = Theme.gold; pStroke.strokeWidth = max(1f, r * 0.14f)
+        pStroke.pathEffect = swapDash
+        c.drawCircle(cx, cy, r * 0.7f, pStroke)
+        pStroke.pathEffect = null
+        pFill.color = Color.rgb(200, 50, 36)
+        c.drawCircle(cx + r * 0.16f, cy - r * 0.1f, r * 0.24f, pFill)
+    }
     private fun drawDsMark(c: Canvas, cx: Float, cy: Float, r: Float) {
         pFill.color = Color.argb(230, 20, 16, 10)
         c.drawCircle(cx, cy, r, pFill)
@@ -2587,7 +2628,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         val li = layer
         if (li >= STATE_LAYERS || pos !in 0 until 8) return -1
         val src = srcOf[pos]
-        val fb = partyOverride(h, src) ?: dpadFightOverride(li, src) ?: roomOverride(li, src) ?: fightOverride(li, src) ?: trigFightOverride(li, src) ?: commandOverride(li, src) ?: fishOverride(li, src)
+        val fb = partyOverride(h, src) ?: swapOverride(li, src) ?: dpadFightOverride(li, src) ?: roomOverride(li, src) ?: fightOverride(li, src) ?: trigFightOverride(li, src) ?: commandOverride(li, src) ?: fishOverride(li, src)
         if (fb != null) return -1
         return h.layers[li][src]?.c ?: -1
     }
@@ -2804,7 +2845,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         var flashing = false
         for (pos in 0 until 8) {
             val src = srcOf[pos]                 // drawn at slot pos, taken from Blizzard position src
-            val fb = dpadFightOverride(li, src) ?: fightOverride(li, src) ?: trigFightOverride(li, src) ?: commandOverride(li, src) ?: fishOverride(li, src)
+            val fb = swapOverride(li, src) ?: dpadFightOverride(li, src) ?: fightOverride(li, src) ?: trigFightOverride(li, src) ?: commandOverride(li, src) ?: fishOverride(li, src)
             val b = fb ?: h.layers[li][src]
             val st = if (fb == null && li < STATE_LAYERS && hasState) state[li][h.indexOfPos[li][src]] else fightStateOf(fb, src)
             // pushed: a touch on the replica, or the PHYSICAL button at this position held
@@ -3260,6 +3301,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         // its page arrows): the press goes to Party mode / the room there, never to the slot's macro or our overlay on it
         val over = memKey >= 0 && overMacro?.contains(memKey) == true && !(drawCollapsed && keyText == null) && overSlotDrawn(b)
         if (over) UiKit.overMark(c, cx - iconHalf * 0.62f, cy + iconHalf * 0.62f, iconHalf * 0.36f)
+        else if (b != null && b.swapped && !(drawCollapsed && keyText == null)) drawSwapMark(c, cx - iconHalf * 0.62f, cy + iconHalf * 0.62f, iconHalf * 0.34f)
         else if (b != null && b.ds) drawDsMark(c, cx - iconHalf * 0.62f, cy + iconHalf * 0.62f, iconHalf * 0.34f)
         // #471 the rank badge, top LEFT (the glyph is top right, a reagent count bottom right, the DS mark a macro's): a ranked spell only
         if (b != null && !empty && (b.k == "spell" || isRadialCmd(b)) && !(drawCollapsed && keyText == null)) SpellRanks.of(if (b.rk > 0) b.rk else b.id)?.let { rb ->
@@ -3835,7 +3877,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         val src = srcOf[pos]
         // in a fight a D-pad In-combat spell beats DS Forever's layout picture (that press casts it)
         // PARTY MODE first (PARTY_BUILD.md 4.3): its pictures beat every other override while it is on
-        val fb = partyOverride(h, src) ?: dpadFightOverride(li, src) ?: roomOverride(li, src) ?: fightOverride(li, src) ?: trigFightOverride(li, src) ?: commandOverride(li, src) ?: fishOverride(li, src)
+        val fb = partyOverride(h, src) ?: swapOverride(li, src) ?: dpadFightOverride(li, src) ?: roomOverride(li, src) ?: fightOverride(li, src) ?: trigFightOverride(li, src) ?: commandOverride(li, src) ?: fishOverride(li, src)
         if (fb != null && fb.icon > 0 && fb.shader == null) resolve(fb, pos >= 4)   // built now, at this frame's scale
         val b = fb ?: h.layers[li][src]
         val st = if (fb == null && li < STATE_LAYERS && hasState) state[li][h.indexOfPos[li][src]] else fightStateOf(fb, src)

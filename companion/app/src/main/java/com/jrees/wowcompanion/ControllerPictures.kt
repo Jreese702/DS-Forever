@@ -42,7 +42,7 @@ object ControllerPictures {
 
     /** the ids with a picture of their own (every Controller tile) */
     val IDS = setOf(ABXY, GLYPHS, PET_B, SMART_Y, PAUSE, ITEM, SPELL, CLASS_L, CLASS_R, GameUi.PMODE_ID, GameUi.SRES_ID, GameUi.ATK_ID,
-        ATTACK_CAST, GameUi.SHOT_ID, HOLD_TIME, CD_NUMBERS, RETICLE_TIP)
+        ATTACK_CAST, GameUi.SHOT_ID, HOLD_TIME, CD_NUMBERS, RETICLE_TIP, MELEE_SWAP)
 
     const val ABXY = "abxy"; const val GLYPHS = "glyphs"; const val PET_B = "petb"; const val SMART_Y = "smarty"
     const val PAUSE = "pause"; const val ITEM = "item"; const val SPELL = "spell"; const val CLASS_L = "classL"; const val CLASS_R = "classR"
@@ -53,6 +53,11 @@ object ControllerPictures {
     const val CD_NUMBERS = "cdnumbers"
     /** issue 566: Settings' "Tooltip at the reticle" tile (On / Off, on by default; Settings.reticleTooltip) */
     const val RETICLE_TIP = "reticletip"
+    /** m240 -> p76: Settings' "In melee spells" tile (On / Off: this character's In melee spells, In combat only) */
+    const val MELEE_SWAP = "meleeswap"
+    /** m240's picture: a melee strike and a ranged shot (icons.pak file ids: Raptor Strike's and Arcane Shot's; samples only) */
+    const val ICON_MELEE = 132223
+    const val ICON_RANGED = 132218
 
     /** sample icons (icons.pak file ids; never the player's own): food, water and three buffs for Smart Y, a few consumables and spells
      *  for the wheels, the res, the pet, Auto Shot, a harmful spell */
@@ -120,6 +125,48 @@ object ControllerPictures {
             HOLD_TIME -> holdTime(c, look)
             CD_NUMBERS -> cdNumbers(c, look)
             RETICLE_TIP -> reticleTip(c, look)
+            MELEE_SWAP -> meleeSwap(c, look)
+        }
+    }
+
+    /** m240 Melee / range swap: a character with its melee reach drawn round its feet, a foe walking into that reach and back out
+     *  again (the band's clock; the still frame: in reach), and the button beside them wearing the ranged shot while the foe is out
+     *  of reach, the melee strike while it is in - the swap; Off: the button keeps its own spell whatever the distance */
+    private fun meleeSwap(c: Canvas, look: Look) {
+        val p = if (look.t > 0f) (look.t % 4f) / 4f else 0.6f
+        val far = when { p < 0.3f -> 1f; p < 0.45f -> 1f - (p - 0.3f) / 0.15f; p < 0.8f -> 0f; else -> (p - 0.8f) / 0.2f }
+        val inReach = far < 0.5f
+        // the melee reach: a dashed ring on the ground round the character, lit while the foe stands in it
+        pS.color = if (inReach && look.on) Color.argb(200, 226, 190, 110) else Color.argb(110, 226, 190, 110); pS.strokeWidth = 1.6f
+        pS.pathEffect = android.graphics.DashPathEffect(floatArrayOf(4f, 4f), 0f)
+        c.drawOval(RectF(4f, 80f, 76f, 96f), pS); pS.pathEffect = null
+        figure(c, 30f, 88f, 46f, Color.rgb(212, 186, 120))
+        // the foe: a red body under its bar, from in reach (x 62) out to range (x 116)
+        val fx = 62f + 54f * far
+        pF.color = Color.rgb(150, 50, 40); c.drawCircle(fx, 74f, 12f, pF)
+        pF.color = Color.rgb(40, 20, 16); c.drawRect(fx - 17f, 52f, fx + 17f, 58f, pF)
+        pF.color = Color.rgb(200, 40, 30); c.drawRect(fx - 16f, 53f, fx + 16f, 57f, pF)
+        if (inReach && look.on) {                                               // the strike
+            pS.color = Theme.gold; pS.strokeWidth = 1.8f
+            c.drawLine(fx - 12f, 70f, fx - 4f, 62f, pS); c.drawLine(fx - 10f, 78f, fx - 1f, 69f, pS)
+        } else if (!inReach) {                                                  // the shot's line
+            pS.color = Color.argb(150, 160, 210, 240); pS.strokeWidth = 1.4f
+            pS.pathEffect = android.graphics.DashPathEffect(floatArrayOf(3f, 4f), 0f)
+            c.drawLine(44f, 66f, fx - 14f, 72f, pS); pS.pathEffect = null
+        }
+        // the button: X's glyph, the spell it casts now (the swap in reach; Off: always its own)
+        val melee = look.on && inReach
+        glyph(c, "x", 144f, 22f, 26f)
+        icon(c, if (melee) ICON_MELEE else ICON_RANGED, 132f, 38f, 52f,
+            if (melee) Color.rgb(170, 60, 40) else Color.rgb(60, 130, 170), dim = !look.on)
+        // the other spell, small, under the swap mark (what the button casts at the other distance)
+        if (look.on) {
+            // the trade: an up arrow and a down arrow side by side, over the small spell (the two change places)
+            pS.color = Theme.gold; pS.strokeWidth = 1.8f
+            c.drawLine(193f, 70f, 193f, 52f, pS); c.drawLine(193f, 52f, 189.5f, 56.5f, pS); c.drawLine(193f, 52f, 196.5f, 56.5f, pS)
+            c.drawLine(201f, 52f, 201f, 70f, pS); c.drawLine(201f, 70f, 197.5f, 65.5f, pS); c.drawLine(201f, 70f, 204.5f, 65.5f, pS)
+            icon(c, if (melee) ICON_RANGED else ICON_MELEE, 187f, 74f, 20f,
+                if (melee) Color.rgb(60, 130, 170) else Color.rgb(170, 60, 40), dim = true)
         }
     }
 

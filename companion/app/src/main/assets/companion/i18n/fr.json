@@ -2787,7 +2787,15 @@
 "Materials": "Composants",
 "Training": "Entraînement",
 "Choose the step's recipe": "Choisir la recette de l'étape",
-"Step-by-step profession leveling, 1 to 300, in the Professions room's Guide tab; track it on Home": "Montée des métiers pas à pas, de 1 à 300, dans l'onglet Guide de la salle des Métiers ; suivez-la sur l'accueil"
+"Step-by-step profession leveling, 1 to 300, in the Professions room's Guide tab; track it on Home": "Montée des métiers pas à pas, de 1 à 300, dans l'onglet Guide de la salle des Métiers ; suivez-la sur l'accueil",
+"In melee": "Au corps à corps",
+"Same as Press": "Comme Appuyer",
+"Clear in melee spell": "Retirer le sort au corps à corps",
+"In melee spells": "Sorts au corps à corps",
+"Set on a button's In melee row, In combat tab": "Sur la ligne Au corps à corps d'un bouton, onglet En combat",
+"Move is X on the button": "Déplacer se fait avec X sur le bouton",
+"In melee spells go on the In combat tab": "Les sorts au corps à corps vont dans l'onglet En combat",
+"In melee spells are off: Settings, Controller": "Sorts au corps à corps désactivés : Paramètres, Manette"
 },
 "templates": {
 "You need more %s": "Il vous faut plus de %s",
@@ -3156,6 +3164,9 @@
 "Craft %s more": "Fabriquez-en encore %s",
 "Skill %s to %s": "Compétence %s à %s",
 "Until skill %s": "Jusqu'à la compétence %s",
-"Craft %s more (to skill %s)": "Fabriquez-en encore %s (jusqu'à la compétence %s)"
+"Craft %s more (to skill %s)": "Fabriquez-en encore %s (jusqu'à la compétence %s)",
+"%s is %s's in melee spell.": "%s est le sort au corps à corps de %s.",
+"%s is %s's hold spell.": "%s est le sort maintenu de %s.",
+"%s is %s's double tap spell.": "%s est le sort 2 appuis de %s."
 }
 }

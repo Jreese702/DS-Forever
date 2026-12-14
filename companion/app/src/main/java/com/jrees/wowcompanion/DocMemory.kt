@@ -44,6 +44,7 @@ object DocMemory {
         "gfcat", "gfack", "gfpad", "spellsctl", "spellsack", "profack", "profmade", "profpad", "calack", "macack", "macpad", "calpad",
         "talentsctl", "talentsack", "castcd", "castbarack", "facecd", "trigcd", "facewatch", "facecast", "holdmap", "holdcast", "holdcd",
         "faceswap", "smartyack", "padack", "svkeep", "dsfreset", "padclean", "padtabctl",
+        "swap",                                                       // PadMap m240: the melee / range swap on / off (current only; resent while armed)
         "lspick",                                                     // LevelSmith_DSForever: a pick, a press (current only)
         "mirror",                                                     // hub81: current only (the add-on resyncs a running timer every 5 s)
         "pfgeo",                                                      // hub96: current only (the party rows' layout; resent every 5 s while on)

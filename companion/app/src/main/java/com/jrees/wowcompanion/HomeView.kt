@@ -1239,8 +1239,16 @@ class HomeView(
      *  (the 1530 audit: Party mode has no holds - PadMap's OV.hold.mapNow says "party" - so a badge there would promise nothing) */
     private fun holdApply() {
         val map = padMap ?: return
-        castView.holdRefs = PadMapModel.holdRefs(map, combat = fightNow && map.faceCc != false).takeIf { map.holdOn != false && !partyOnHere() }
+        val cc = fightNow && map.faceCc != false
+        castView.holdRefs = PadMapModel.holdRefs(map, combat = cc).takeIf { map.holdOn != false && !partyOnHere() }
+        // p75 THE MELEE / RANGE SWAP -> p76 THE IN MELEE SPELLS: In combat's (the only tab with them: out of a fight the padmap has none);
+        // drawn while the add-on's `swap` word says on ([onSwapWord]); none while they are Off or Party mode is on (it takes every press)
+        castView.swapRefs = PadMapModel.swapRefs(map, combat = cc).takeIf { map.swapOn && !partyOnHere() }
     }
+
+    /** p75: the add-on's `swap` word (PadMap m240's OV.ms.flip: on each change, at each arm, and every few seconds while armed) - the
+     *  buttons with a swap wear it on Home while it is on, as the press casts it then */
+    fun onSwapWord(on: Boolean) { castView.swapLive = on }
 
     /** every CURRENT `trigcd` (ActionBar tcd1, issues 602 / 630): the trigger layers' cooldowns and GCD onto the band's sweeps */
     fun onTrigCd(cds: Map<Int, PadMapModel.FaceCd>) = castView.trigCooldowns(cds, android.os.SystemClock.elapsedRealtime())

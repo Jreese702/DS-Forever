@@ -1392,6 +1392,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // m62 Smart buffs: the Settings section reads the latest padmap, edits by taps, names a spell by the book's two taps
         settingsView.smartDoc = { lastPadMap?.smartBuffs }
         settingsView.petB = { petBNow }                                     // B: pet follow's row (a pet class only)
+        settingsView.swapDoc = { PadMapModel.swapDoc(lastPadMap) }          // m240: the melee / range swap's tile
+        settingsView.padTabTaps = { cells -> padTabTap(cells) }
         settingsView.smartNow = { lastPadMap?.smartY?.kind }                // m127: the row Y would act on now
         settingsView.smartTaps = { cells -> TapBridge.tapsSpaced(this, spellsPad ?: questsPad, cells, 120L) }   // the user 11-11: Pick added nothing - a repeated cell inside 0.25 s was swallowed (as Polestar's digits)
         settingsView.smartSpellCells = { name ->
@@ -6149,6 +6151,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "wingsplan" -> WingsPlan.parse(msg)?.let { TopWings.plan(it) }
             "holdcast" -> if (current) HoldCast.onHoldCast(msg)             // m195: the fired hold's own cast (the takeover's end)
             "holdcd" -> if (current) PadMapModel.parseHoldCd(msg)?.let { homeView.onHoldCd(it) }
+            // p75 THE MELEE / RANGE SWAP (PadMap m240): the swap on / off now - Home's buttons wear their swaps while it is on
+            "swap" -> if (current) homeView.onSwapWord(msg.optBoolean("on", false))
             "faceswap" -> if (current) PressLog.swap(msg)?.let { l -> Log.i("WCPAD", l); DiagLog.event("pad", l) }
             // m127: Smart Y's list edits answered (a refusal said on its Add row; the user, 2026-11-11: it was never read)
             "smartyack" -> if (current && ::settingsView.isInitialized) settingsView.onSmartAck(msg.optString("op"), msg.optBoolean("ok", false), msg.optString("why").ifEmpty { null })
