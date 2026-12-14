@@ -831,6 +831,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     /** tcd1: the fight-cooldown fraction for the slot drawn at layer [li], position [src] with override [fb]: the bare layer's fight
      *  faces (facecd), else a trigger layer's own slot or In-combat spell (trigcd); nothing for a command / Party mode / toolbar picture */
     private fun slotFightCd(li: Int, src: Int, fb: Btn?, now: Long): Float = when {
+        fb != null && fb.swapped -> swapCdLeft(li * 8 + src)                // the 1667 review: the In melee spell's own, never its Press's
         fb != null && isRadialCmd(fb) -> radialCmdCd(fb.id, li, src, now)
         fb != null && fb.k == "spell" && !isTrigFight(fb) -> fightCdLeft(src, now)
         li in 1 until STATE_LAYERS && (fb == null || isTrigFight(fb)) -> trigCdLeft(li * 8 + src, now)
@@ -845,6 +846,20 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         val len = RadialModel.Cd.len(id)
         if (len > 0.0) RadialModel.Cd.left(id).let { l -> return fcSaidS(l, len, (l / len).toFloat().coerceIn(0f, 1f)) }
         return if (li in 1 until STATE_LAYERS) trigCdLeft(li * 8 + src, now) else fcNone()
+    }
+
+    /** the 1667 review: the face wearing the In melee spell ([swapOverride]) never shows its PRESS's cooldown (facecd / trigcd are the
+     *  press's place's); the In melee spell's own where the add-on says one - an item's (or a macro's item now) from the `itemcd`
+     *  document, as a bag item's hold has - else none (no document carries an In melee spell's cooldown) */
+    private fun swapCdLeft(key: Int): Float {
+        val r = swapRefs?.get(key) ?: return fcNone()
+        val item = when {
+            r.layer == "item" -> r.key?.removePrefix("i:")?.toIntOrNull()
+            r.item -> r.id
+            else -> r.mt
+        } ?: return fcNone()
+        val len = ItemCd.len(item); val l = ItemCd.left(item)
+        return if (len > 0.0 && l > 0.0) fcSaidS(l, len, (l / len).toFloat().coerceIn(0f, 1f)) else fcNone()
     }
 
     private fun holdCdLeft(key: Int, now: Long): Float {
@@ -1236,6 +1251,9 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     private val fightCt = HashMap<Int, Int>()
     private fun fightStateOf(fb: Btn?, src: Int): St? {
         if (fb != null && isRadialCmd(fb)) return fightStates[fb.id]             // q9: a spell radial's command: its shown spell's
+        // the 1667 review: the face wearing the In melee spell takes THAT spell's state by its id (hudS.fs lists the In melee spells:
+        // PadMap's padMapFightSpells, m240), as a hold's badge does - it was drawn with none (never tinted), and never the press's
+        if (fb != null && fb.swapped) return fb.id.takeIf { it > 0 }?.let { fightStates[it] }
         if (fb == null || fb.k != "spell") return null
         val ti = trigBtns.indexOfFirst { it === fb }
         if (ti >= 0) return trigFights?.get(ti)?.second?.takeIf { it > 0 }?.let { fightStates[it] }
@@ -2864,7 +2882,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
             alertSet = if (li < STATE_LAYERS) li + 1 else 0; pos0 = src          // m231: the place drawn (its own alert)
             next = min(next, drawSlot(c, pos, ox + px * k, oy - py * k, pos >= 4,
                 b, st, if (li < STATE_LAYERS) li * 8 + src else -1, now, pressed, flash, null,
-                if (li in 1 until STATE_LAYERS || (fb != null && isRadialCmd(fb))) slotFightCd(li, src, fb, now) else -1f))      // tcd1: the trigger layers' cooldowns; q9 a radial's
+                if (li in 1 until STATE_LAYERS || (fb != null && (isRadialCmd(fb) || fb.swapped))) slotFightCd(li, src, fb, now) else -1f))      // tcd1: the trigger layers' cooldowns; q9 a radial's; the 1667 review: an In melee spell's own
             alertSet = 0
         }
         if (trig) drawTriggers(c, li, now, false)
@@ -3048,7 +3066,9 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         // check - while the buff was missing at the fight's start (SkillAlert)
         if (!empty && b != null) {
             val sid = if (b.rk > 0) b.rk else if (b.k == "spell") b.id else 0
-            val usable = st == null || st.u == 1; val cooling = st != null && st.cd == 1
+            // the 1667 review: the In melee spell's face is ready by ITS state ([fightStateOf]) and its own cooldown ([swapCdLeft]), as
+            // a hold's badge is - never its Press's
+            val usable = st == null || st.u == 1; val cooling = (st != null && st.cd == 1) || (b.swapped && fightCd > 0f)
             // m231 each button its own: a controller place's own look (the band's layer and position). The side (test 1636): the big
             // face wears its PRESS's look only - a hold's look is its small circle's ([drawHold]); not a place (a takeover's face, a legacy
             // key): none - never by spell (another button with the same spell is not this one)

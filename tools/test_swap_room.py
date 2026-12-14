@@ -1,4 +1,4 @@
-"""THE IN MELEE ROW IN THE CONTROLLER ROOM (PadTabCtl p76, Book b110, PadMap m240), off-device: the REAL add-on files under
+"""THE IN MELEE ROW IN THE CONTROLLER ROOM (PadTabCtl p76 / p77, Book b110, PadMap m240 / m241), off-device: the REAL add-on files under
 tools/wowstub.py's game with STRICT laid over it, the world tools/test_melee_set.py makes (its PRE: the class's book, the soft enemy).
 
     python -B tools/test_swap_room.py
@@ -16,7 +16,8 @@ untouched), Right on its colour the next one, B back to that gear, Up the Press 
 a hold there the gears 1, 2, 3; (4) MOVE ON X: X on a button = a carry, B puts it back; X / Y on the skills move nothing ("move-x"); (5)
 THE CHOOSER'S CLEAR: pinned only with an In melee spell, asks first, then clears it; no spell = no gear on the row; (6) BY TOUCH: code 37
 then 22 = the chooser (In combat only: Out of combat "swap-combat-tab"), the cursor on the row, a finger's spell puts it; code 37 then 27
-then the op = the In melee alert (side 3); 20 then the op the press's own still; (7) SETTINGS ON / OFF by code 37 then 26 / 23: Off = no
+then the op = the In melee alert (side 3); 20 then the op the press's own still; p77: a finger on B, 20 then the op = its press's alert
+(21, a hold's side, still refused by PadMap); (7) SETTINGS ON / OFF by code 37 then 26 / 23: Off = no
 In melee row (xr gone, Down stops on Hold); (8) no trace. Needs lupa. Exit code 1 on any failure."""
 import os
 import re
@@ -152,9 +153,10 @@ def casts(r):
 
 # ---------------------------------------------------------------- (0) the tags
 ptc, bk, pm = SRC['padtabctl'], SRC['book'], SRC['padmap']
-check('local CV = "p76"' in ptc and 'p76 THE IN MELEE ROW, ITS GEAR, MOVE ON X, IN COMBAT ONLY' in ptc and 'p75 THE MELEE / RANGE SWAP' in ptc
+check('local CV = "p77"' in ptc and "p77 B'S ALERT BY TOUCH" in ptc
+      and 'p76 THE IN MELEE ROW, ITS GEAR, MOVE ON X, IN COMBAT ONLY' in ptc and 'p75 THE MELEE / RANGE SWAP' in ptc
       and 'function PTX.meleeThere()' in ptc and 'function PTX.rows()' in ptc and 'PTX.tab(' not in ptc and 'mtab' not in ptc
-      and 'meleeTab' not in ptc, "0. PadTabCtl p76: the third row again, its gear, Move on X (p75's note kept; no tabs)")
+      and 'meleeTab' not in ptc, "0. PadTabCtl p77 (p76: the third row again, its gear, Move on X; p75's note kept; no tabs)")
 check('local BV = "b110"' in bk and 'b110 THE IN MELEE ROW' in bk and 'b109 THE MELEE / RANGE SWAP' in bk and 'pt.swapOpen' in bk
       and 'meleeTab' not in bk and 'if col == 27 then P2.p4al = { w = 3, at = GetTime() } return end' in bk,
       "0. Book b110: code 37 then 27 = the In melee alert (b109's 22-26 kept)")
@@ -349,6 +351,30 @@ L.execute('advance(0.3)')
 p = place(L)
 check(p is not None and p['m'] is not None and p['m']['c'] == 2 and p['xm'] is not None and p['xm']['c'] == xc,
       "6. code 37 then 20 then 7: the press's own colour (side 1); the In melee look kept", dict(p) if p else None)
+# p77 (the 1666 review): B's press alert by touch - WC.padTabCtl.alertSet no longer refuses B; WC.padMap.alertSet keeps it to side 1
+L.execute(CTL + '.touchPos(7)')
+check(ctl(L).get('pos') == 7, "6. (p77) a finger on B (In combat)", ctl(L).get('pos'))
+check(L.eval('%s.alertPlaces()[17]' % PM) is None, "6. (p77) ... no look on B yet")
+padtab(L, 39, 38, 0, 37)
+padtab(L, 20)
+padtab(L, 1)
+L.execute('advance(0.3)')
+pb = L.eval('%s.alertPlaces()[17]' % PM)
+check(pb is not None and pb['m'] is not None and pb['a'] is None and pb['xm'] is None,
+      "6. (p77) code 37 then 20 then 1 on B: its press's alert on (side 1), as the controller's A on its row", dict(pb) if pb else None)
+padtab(L, 39, 38, 0, 37)
+padtab(L, 21)
+padtab(L, 1)
+L.execute('advance(0.3)')
+pb2 = L.eval('%s.alertPlaces()[17]' % PM)
+check(pb2 is not None and pb2['a'] is None and pb2['m'] is not None,
+      "6. (p77) ... 21 then 1 on B (a hold's side): still refused by PadMap (B takes no hold)", dict(pb2) if pb2 else None)
+padtab(L, 39, 38, 0, 37)
+padtab(L, 20)
+padtab(L, 0)
+L.execute('advance(0.3)')
+check(L.eval('%s.alertPlaces()[17]' % PM) is None, "6. (p77) ... 20 then 0: B's alert off")
+L.execute(CTL + '.touchPos(8)')
 leave(L)
 
 # ---------------------------------------------------------------- (7) Settings: On / Off

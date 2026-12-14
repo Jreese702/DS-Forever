@@ -3187,6 +3187,8 @@
 "Craft %s more (to skill %s)": "Fabrica %s más (hasta habilidad %s)",
 "%s is %s's in melee spell.": "%s es el hechizo cuerpo a cuerpo de %s.",
 "%s is %s's hold spell.": "%s es el hechizo al mantener de %s.",
-"%s is %s's double tap spell.": "%s es el hechizo de doble toque de %s."
+"%s is %s's double tap spell.": "%s es el hechizo de doble toque de %s.",
+"%s is %s's combat spell.": "%s es el hechizo de combate de %s.",
+"%s is this button's combat spell.": "%s es el hechizo de combate de este botón."
 }
 }

@@ -3167,6 +3167,8 @@
 "Craft %s more (to skill %s)": "Fabriquez-en encore %s (jusqu'à la compétence %s)",
 "%s is %s's in melee spell.": "%s est le sort au corps à corps de %s.",
 "%s is %s's hold spell.": "%s est le sort maintenu de %s.",
-"%s is %s's double tap spell.": "%s est le sort 2 appuis de %s."
+"%s is %s's double tap spell.": "%s est le sort 2 appuis de %s.",
+"%s is %s's combat spell.": "%s est le sort de combat de %s.",
+"%s is this button's combat spell.": "%s est le sort de combat de ce bouton."
 }
 }

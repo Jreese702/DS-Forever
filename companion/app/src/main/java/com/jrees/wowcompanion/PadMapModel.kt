@@ -78,7 +78,10 @@ object PadMapModel {
                      *  null = none */
                     val swap: Ref? = null, val swapCombat: Ref? = null,
                     /** p76: the In melee spell's own skill alert (the padmap's `al.xm`: its gear's page) */
-                    val alertMelee: SkillAlert.Look? = null) {
+                    val alertMelee: SkillAlert.Look? = null,
+                    /** PadMap m204 / PadTabCtl p64, the 1667 review: a chosen FORM's entry ([formSlot]) - its PLACE may take a hold (the
+                     *  add-on's holdOk reads the bar's own slot there, never the form's entry); null = the slot's own kind says ([holdable]) */
+                    val placeHold: Boolean? = null) {
         /** m240: the swap of tab [combat] (In combat / Out of combat) */
         fun swapOf(combat: Boolean): Ref? = if (combat) swapCombat else swap
         /** the alert of side [alt] (the Hold row's) */
@@ -542,9 +545,9 @@ object PadMapModel {
     /** m190 (the user, 2026-11-24: "You should only be able to bind a hold on a button that has something already"): the button does
      *  something - its own spell / item / macro / command, an In combat entry, or a base face's game action (PadMap holdOk). m194: never
      *  a game binding there (Bind's "a binding on a button": its chord is the game's own command, the add-on's router never hears that
-     *  press, so a hold could never fire) and never B */
-    fun holdable(sl: Slot?): Boolean = sl != null && sl.pos != 7 && sl.kind != Kind.BIND &&
-        (sl.kind != Kind.NONE || sl.fight != null || sl.combat != null)
+     *  press, so a hold could never fire) and never B. A chosen form's entry: its place's ([Slot.placeHold], the 1667 review) */
+    fun holdable(sl: Slot?): Boolean = sl != null && sl.pos != 7 && (sl.placeHold ?: (sl.kind != Kind.BIND &&
+        (sl.kind != Kind.NONE || sl.fight != null || sl.combat != null)))
 
     /** m190: the hold spell at set (1-4) / position (1-8) of [map] (its slot's `h`), or null */
     fun holdAt(map: Map, set: Int, pos: Int): Ref? = slot(map, set, pos)?.hold
@@ -957,12 +960,19 @@ object PadMapModel {
         map.formFights.firstOrNull { it.form == form && it.pos == pos && it.set == set }?.ref
 
     /** PadMap m204 / PadTabCtl p64: the Controller room's In combat button [p] of set [s] with form [form] chosen - that form's own entry
-     *  (empty = the caster's fights there); B on the bare set stays the game's Back (null: the bar's own slot) */
+     *  (empty = the caster's fights there); B on the bare set stays the game's Back (null: the bar's own slot). The 1667 review: its
+     *  Press is the form's, and everything the add-on keeps by PLACE (OV.hold.key, whatever the form) is the place's own - its hold
+     *  spells with their settings (`h` / `hc`), its skill alerts (`al`: the press's, the hold's, the In melee spell's), its In melee
+     *  spell (`xc`) - and whether the place may take a hold (holdOk: the bar's own slot), so the In melee row, the Hold row, their gears,
+     *  pages and the choosers' Clear say what the add-on does */
     fun formSlot(map: Map, form: Int, s: Int, p: Int): Slot? {
         if (s == 1 && p == 7) return null
         val r = formFight(map, form, p, s)
-        return if (r != null) Slot(p, null, Kind.COMBAT, r.id, r.name, r.icon, combat = r, ov = true)
-               else Slot(p, null, Kind.NONE, null, null, 0)
+        val own = if (r != null) Slot(p, null, Kind.COMBAT, r.id, r.name, r.icon, combat = r, ov = true)
+                  else Slot(p, null, Kind.NONE, null, null, 0)
+        val place = slot(map, s, p)
+        return own.copy(hold = place?.hold, holdCombat = place?.holdCombat, alertMain = place?.alertMain, alertAlt = place?.alertAlt,
+            swap = place?.swap, swapCombat = place?.swapCombat, alertMelee = place?.alertMelee, placeHold = holdable(place))
     }
 
     /** b27 / p13: LB, tapped by the app on the bumper's release (LB is the game's emulated Ctrl on this device: the capture never hears it) */

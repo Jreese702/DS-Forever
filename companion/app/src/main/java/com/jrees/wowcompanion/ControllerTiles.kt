@@ -200,14 +200,16 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
         return doc?.way
     }
     private var swapNote: String? = null
-    /** the band's line: the press not sent / refused in a fight, else where the spells are set */
+    /** the band's line: the press not sent / refused in a fight, else where the spells are set. The 1667 review: the fight's refusal
+     *  only while the padmap still says the fight (it stayed after the fight ended, until the next press) */
     private fun swapStatus(): String? {
-        hub.swapDoc() ?: return "Waiting for the game"
+        val doc = hub.swapDoc() ?: return "Waiting for the game"
+        if (swapNote == SWAP_FIGHT && !doc.combat) swapNote = null
         return swapNote ?: SWAP_LINE
     }
     private fun swapSend(w: String) {
         val doc = hub.swapDoc() ?: return
-        if (doc.combat) { swapNote = "Not in a fight"; return }
+        if (doc.combat) { swapNote = SWAP_FIGHT; return }
         swapNote = null
         if (hub.padTabTaps(PadMapModel.swapWayCells(w))) { swapWant = w; swapWantAt = SystemClock.uptimeMillis() }
         else swapNote = "Game not live"
@@ -641,6 +643,8 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
         val SWAP_WORDS = listOf("On", "Off")
         /** p76: the band's line - where the spells are set */
         const val SWAP_LINE = "Set on a button's In melee row, In combat tab"
+        /** m240: a press refused in a fight (said while the padmap says the fight: the 1667 review) */
+        const val SWAP_FIGHT = "Not in a fight"
         /** m240: a press's echo lasts until the padmap says it, or this long */
         const val SWAP_ECHO_MS = 4000L
 
