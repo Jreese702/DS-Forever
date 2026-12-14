@@ -3,7 +3,9 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using DsfDesktop.Sunshine;
 
 namespace DsfDesktop.Ui
 {
@@ -57,14 +59,14 @@ namespace DsfDesktop.Ui
         readonly GoldButton vsTurnOn = new GoldButton("Turn on", primary: true), vsInstall = new GoldButton("Install driver", primary: true),
             vsTest = new GoldButton("Test virtual screen");
         readonly Note vsFixNote = new Note("", 9f, Theme.TextDim), vsResult = new Note("", 9.25f, Theme.Gold),
-            vsSignInNote = new Note(DsfDesktop.Sunshine.ScreenSetup.SignInNote, 9f, Theme.TextDim);
-        readonly Toggle vsStartAtSignIn = new Toggle(DsfDesktop.Sunshine.ScreenSetup.StartAtSignIn);
+            vsSignInNote = new Note(ScreenSetup.SignInNote, 9f, Theme.TextDim);
+        readonly Toggle vsStartAtSignIn = new Toggle(ScreenSetup.StartAtSignIn);
         TableLayoutPanel grid;
         /// <summary>the section's row height, and how much the window grew for it (given back when it hides)</summary>
         const int VsRowHeight = 190;
         static readonly Size BaseMin = new Size(940, 700);
         int vsGrew;
-        bool vsRunning;
+        bool virtualScreenShown, vsRunning;
         readonly Timer tick = new Timer { Interval = 1000 };
 
         public MainForm(Func<ViewState> state, IDesktopActions act)
@@ -109,7 +111,13 @@ namespace DsfDesktop.Ui
             otherBoxes.Margin = new Padding(0, 2, 0, 2);
             otherBoxes.Visible = false;
             pairCard.Add(otherBoxes);
+            // The countdown changes every second. Keep its row at the same size unless the text needs to wrap.
+            codeHint.AutoSize = false;
+            codeHint.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right;
             codeHint.Margin = new Padding(0, 2, 0, 2);
+            codeHint.TextChanged += (s, e) => FitCodeHint();
+            codeHint.ClientSizeChanged += (s, e) => FitCodeHint();
+            codeHint.FontChanged += (s, e) => FitCodeHint();
             pairCard.Add(codeHint);
             // Remove device beside the "Paired devices" heading (it was under the list, and cut off at the minimum window size)
             var devHead = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, RowCount = 1, BackColor = Color.Transparent, Dock = DockStyle.Top,
@@ -255,18 +263,18 @@ namespace DsfDesktop.Ui
         /// <summary>the section shown or hidden: its row, and the window taller by it (given back when it goes) when the screen has room</summary>
         void ShowVirtualScreen(bool on)
         {
-            if (vsCard.Visible == on) return;
+            virtualScreenShown = on;
             vsCard.Visible = on;
             grid.RowStyles[2].Height = on ? VsRowHeight : 0;
-            var area = Screen.FromControl(this).WorkingArea;
             if (on)
             {
+                var area = Screen.FromControl(this).WorkingArea;
                 if (WindowState == FormWindowState.Normal)
                 {
-                    int room = Math.Max(0, area.Bottom - Bottom);
-                    vsGrew = Math.Min(VsRowHeight, room + Math.Max(0, Top - area.Top));
-                    if (vsGrew > room) Top = Math.Max(area.Top, Top - (vsGrew - room));
-                    Height += vsGrew;
+                    int roomBelow = Math.Max(0, area.Bottom - Bottom);
+                    vsGrew = Math.Min(VsRowHeight, roomBelow + Math.Max(0, Top - area.Top));
+                    int top = Top - Math.Max(0, vsGrew - roomBelow);
+                    Bounds = new Rectangle(Left, top, Width, Height + vsGrew);
                 }
                 // the cards keep their room (never shrunk under the section), as far as the screen allows
                 MinimumSize = new Size(BaseMin.Width, Math.Min(BaseMin.Height + VsRowHeight, Math.Max(BaseMin.Height, area.Height)));
@@ -277,6 +285,7 @@ namespace DsfDesktop.Ui
                 if (WindowState == FormWindowState.Normal && vsGrew > 0) Height -= vsGrew;
                 vsGrew = 0;
             }
+            FitHeight();
         }
 
         void Wire()
@@ -345,7 +354,7 @@ namespace DsfDesktop.Ui
             {
                 if (applying || act == null) return;
                 try { act.SetStartWithWindows(vsStartAtSignIn.Checked); }
-                catch (Exception ex) { MessageBox.Show(this, "Couldn't change " + DsfDesktop.Sunshine.ScreenSetup.StartAtSignIn + ": " + ex.Message, Text); }
+                catch (Exception ex) { MessageBox.Show(this, "Couldn't change " + ScreenSetup.StartAtSignIn + ": " + ex.Message, Text); }
                 Pull();
             };
             testPage.LinkClicked += (s, e) => { if (v.BridgePort > 0) Process.Start("http://localhost:" + v.BridgePort + "/test"); };
@@ -373,13 +382,51 @@ namespace DsfDesktop.Ui
         string shownUpdate;
 
         /// <summary>shows a snapshot (also how the mockups are drawn)</summary>
-
         public void Apply(ViewState s)
+        {
+            var vs = s.VScreen ?? new VScreenView();
+            bool showVirtualScreen = vs.Panel != ScreenSetup.Panel.Hidden;
+            bool changingSection = showVirtualScreen != virtualScreenShown;
+            // Layout suspension alone leaves the resized native window free to paint intermediate frames.
+            var window = changingSection && Visible && IsHandleCreated && WindowState != FormWindowState.Minimized
+                ? Handle : IntPtr.Zero;
+            if (window != IntPtr.Zero) SendMessageW(window, WmSetRedraw, IntPtr.Zero, IntPtr.Zero);
+            applying = true;
+            try
+            {
+                SuspendLayout();
+                if (changingSection) grid.SuspendLayout();
+                try
+                {
+                    ApplySnapshot(s);
+                    if (changingSection) ShowVirtualScreen(showVirtualScreen);
+                }
+                finally
+                {
+                    // Dock the grid at its final size before it lays out the rows.
+                    try { ResumeLayout(true); }
+                    finally { if (changingSection) grid.ResumeLayout(true); }
+                }
+
+                // The driver line measures its text against the laid-out column width.
+                if (showVirtualScreen) ApplyVirtualScreen(vs, s.StartWithWindows);
+            }
+            finally
+            {
+                applying = false;
+                if (window != IntPtr.Zero && IsHandleCreated && Handle == window)
+                {
+                    SendMessageW(window, WmSetRedraw, new IntPtr(1), IntPtr.Zero);
+                    RedrawWindow(window, IntPtr.Zero, IntPtr.Zero,
+                        RedrawInvalidate | RedrawErase | RedrawAllChildren | RedrawUpdateNow | RedrawFrame);
+                }
+            }
+        }
+
+        void ApplySnapshot(ViewState s)
         {
             v = s;
             if (header != null && s.Update != shownUpdate) { shownUpdate = s.Update; header.Invalidate(); }
-            applying = true;
-            SuspendLayout();
             // "482 913 · 100 279": the secret's boxes beside New code, the network code's under "Other network" (PairAddress)
             var cut = s.CodeLocked ? -1 : (s.Code ?? "").IndexOf(" · ", StringComparison.Ordinal);
             code.Text = s.CodeLocked ? s.Code : "";
@@ -421,38 +468,40 @@ namespace DsfDesktop.Ui
             startWow.Checked = s.StartWow;
             matchStream.Checked = s.MatchStream;
             ownScreen.Checked = s.OwnScreen;
-            ApplyVirtualScreen(s);
-            ResumeLayout(true);
-            foreach (Control c in new Control[] { pairCard, thorCard }) c.Invalidate();
-            applying = false;
         }
 
-        void ApplyVirtualScreen(ViewState s)
+        void ApplyVirtualScreen(VScreenView vs, bool startWithWindows)
         {
-            var vs = s.VScreen ?? new VScreenView();
-            var P = DsfDesktop.Sunshine.ScreenSetup.Panel.Hidden;
-            ShowVirtualScreen(vs.Panel != P);
-            if (vs.Panel == P) return;
-            vsCard.Tag2 = DsfDesktop.Sunshine.ScreenSetup.Why(!vs.Headless);
+            vsCard.Tag2 = ScreenSetup.Why(!vs.Headless);
             var p = vs.Panel;
-            var dot = p == DsfDesktop.Sunshine.ScreenSetup.Panel.Ready ? Theme.Ok : p == DsfDesktop.Sunshine.ScreenSetup.Panel.Checking
-                || p == DsfDesktop.Sunshine.ScreenSetup.Panel.Installing ? Theme.Gold : Theme.Warn;
-            vsDriver.Set(DsfDesktop.Sunshine.ScreenSetup.Line(p), dot);
-            vsTurnOn.Visible = p == DsfDesktop.Sunshine.ScreenSetup.Panel.TurnOn;
-            vsInstall.Visible = p == DsfDesktop.Sunshine.ScreenSetup.Panel.Offer;
-            vsTest.Visible = p == DsfDesktop.Sunshine.ScreenSetup.Panel.Ready;
+            var dot = p == ScreenSetup.Panel.Ready ? Theme.Ok : p == ScreenSetup.Panel.Checking
+                || p == ScreenSetup.Panel.Installing ? Theme.Gold : Theme.Warn;
+            vsDriver.Set(ScreenSetup.Line(p), dot);
+            vsTurnOn.Visible = p == ScreenSetup.Panel.TurnOn;
+            vsInstall.Visible = p == ScreenSetup.Panel.Offer;
+            vsTest.Visible = p == ScreenSetup.Panel.Ready;
             vsTurnOn.Enabled = vsInstall.Enabled = vsTest.Enabled = !vs.Busy && !vsRunning;
-            vsFixNote.Text = p == DsfDesktop.Sunshine.ScreenSetup.Panel.TurnOn ? DsfDesktop.Sunshine.ScreenSetup.TurnOnNote
-                : p == DsfDesktop.Sunshine.ScreenSetup.Panel.Offer ? DsfDesktop.Sunshine.ScreenSetup.OfferNote : "";
+            vsFixNote.Text = p == ScreenSetup.Panel.TurnOn ? ScreenSetup.TurnOnNote
+                : p == ScreenSetup.Panel.Offer ? ScreenSetup.OfferNote : "";
             vsFixNote.Visible = vsFixNote.Text.Length > 0;
             vsResult.Text = vs.Result ?? "";
             vsResult.Visible = vsResult.Text.Length > 0;
-            vsStartAtSignIn.Checked = s.StartWithWindows;
-            vsCard.Invalidate();
+            vsStartAtSignIn.Checked = startWithWindows;
         }
 
+        const uint WmSetRedraw = 0x000B;
+        const uint RedrawInvalidate = 0x0001, RedrawErase = 0x0004, RedrawAllChildren = 0x0080,
+            RedrawUpdateNow = 0x0100, RedrawFrame = 0x0400;
+
+        [DllImport("user32.dll", ExactSpelling = true)]
+        static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll", ExactSpelling = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        static extern bool RedrawWindow(IntPtr window, IntPtr rect, IntPtr region, uint flags);
+
         // a dark title bar to match (Windows 10 20H1+ / 11), and on 11 the caption in the header's colour
-        [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+        [DllImport("dwmapi.dll")]
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
         static int Ref(Color c) => c.R | (c.G << 8) | (c.B << 16);   // a COLORREF is 0x00BBGGRR
@@ -476,6 +525,12 @@ namespace DsfDesktop.Ui
         Card streamCard, gameCard;
         bool? compact;
 
+        void FitCodeHint()
+        {
+            int height = codeHint.GetPreferredSize(new Size(codeHint.ClientSize.Width, 0)).Height;
+            if (codeHint.Height != height) codeHint.Height = height;
+        }
+
         /// <summary>
         /// Near the minimum size (940 x 700) the four cards are short: the code's boxes a little smaller and the status lines 22 px
         /// instead of 26, so the pairing card keeps its list and Remove device, and Streaming / Game keep their buttons (the pairing
@@ -483,7 +538,8 @@ namespace DsfDesktop.Ui
         /// </summary>
         void FitHeight()
         {
-            bool c = ClientSize.Height < 730;
+            int virtualScreenHeight = virtualScreenShown ? (int)grid.RowStyles[2].Height : 0;
+            bool c = ClientSize.Height - virtualScreenHeight < 730;
             if (compact == c) return;
             compact = c;
             SuspendLayout();
