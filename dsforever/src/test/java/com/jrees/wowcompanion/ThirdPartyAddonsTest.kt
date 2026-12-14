@@ -284,7 +284,7 @@ class ThirdPartyAddonsTest {
         assertEquals("spoken/v3.13.2", ThirdPartyAddons.SPOKEN.core.tag)
         assertEquals(listOf("quests", "places", "readables", "bosses"), ThirdPartyAddons.SPOKEN.modules.map { it.id })
         assertTrue(ThirdPartyAddons.SPOKEN.core.former.containsAll(listOf("SpokenPlayer", "Spoken_Books", "Spoken_Zones")))
-        assertEquals("v0.4.4.2", ThirdPartyAddons.POLESTAR.core.tag)
+        assertEquals("v0.4.5.2", ThirdPartyAddons.POLESTAR.core.tag)
         // QuestTrail stays exactly as it was: CurseForge's CDN, its pin
         assertEquals("3.2.1", ThirdPartyAddons.QUESTTRAIL.core.tag)
         assertEquals(7_656_314L, ThirdPartyAddons.QUESTTRAIL.core.bytes)
@@ -293,7 +293,7 @@ class ThirdPartyAddonsTest {
         assertEquals(null, ThirdPartyAddons.MANNERS.core.url)
         assertEquals("Manners", ThirdPartyAddons.MANNERS.core.folders.first())
         assertEquals(6, ThirdPartyAddons.MANNERS.core.folders.size)
-        assertEquals(20_661_874L, ThirdPartyAddons.MANNERS.core.bytes)
+        assertEquals(20_674_937L, ThirdPartyAddons.MANNERS.core.bytes)
         // the add-ons DS Forever calls into carry what it calls
         assertTrue(ThirdPartyAddons.POLESTAR.needs.size > 40)
         assertTrue(ThirdPartyAddons.SPOKEN.needs.any { it.what == "Spoken.StopAll" })
@@ -1245,17 +1245,17 @@ class ThirdPartyAddonsTest {
         val a = ThirdPartyAddons.SMART_GRAPHICS
         assertTrue("in the registry", ThirdPartyAddons.PINNED.any { it.id == "foreversmartgraphics" })
         assertEquals("racha/forever-smart-graphics", a.repo)
-        assertEquals("1.1.0", a.version)
-        assertEquals("v1.1.0", a.core.tag)
-        assertEquals("ForeverSmartGraphics-v1.1.0.zip", a.core.asset)
-        assertEquals(220_654L, a.core.bytes)
-        assertEquals("c92a8a374c94d78d7aec61e018351fe27a5bfc626b2bb37bbd55984c1a8d7d7e", a.core.sha256)
+        assertEquals("1.1.1", a.version)
+        assertEquals("v1.1.1", a.core.tag)
+        assertEquals("ForeverSmartGraphics-v1.1.1.zip", a.core.asset)
+        assertEquals(223_284L, a.core.bytes)
+        assertEquals("bf4394cf607390c0fb35afa887c43a269f90572488d501c4242026346801d505", a.core.sha256)
         assertEquals(listOf("ForeverSmartGraphics"), a.core.folders)
         assertEquals(null, a.core.url)
         assertEquals("MIT", a.license); assertEquals("HouseLegend", a.by)
         assertTrue(a.testOnly); assertFalse(a.base); assertNull(a.inUse); assertTrue(a.modules.isEmpty()); assertTrue(a.needs.isEmpty())
         assertEquals(null, a.held); assertTrue("it follows its releases", a.follows(a.core))
-        assertEquals("the version shown", "1.1.0", ThirdPartyAddons.versionOf(a.core.tag))
+        assertEquals("the version shown", "1.1.1", ThirdPartyAddons.versionOf(a.core.tag))
         assertTrue("only Smart Graphics is test-only", ThirdPartyAddons.PINNED.filter { it.testOnly } == listOf(a))
         // every other add-on: nothing changed by the test flag
         val was = ThirdPartyAddons.testBuild

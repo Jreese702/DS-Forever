@@ -596,7 +596,7 @@ Ported from DS Forever PR 628 ("Add-ons kept up to date from GitHub") by divines
 our own changes where noted:
 - `ThirdPartyAddons.kt`: the newer pins (Polestar 0.4.3.1, Spoken 3.13.2 and its Quests / Places / Readables /
   Bosses packs, Manners 1.12.6 from its own GitHub releases; Manners since 1.15.6, ours, 2026-11-30; Polestar 0.4.4.2 and
-  Manners 1.15.14, ours, 2026-12-03; Manners 1.15.21, ours, 2026-12-06; Manners 1.15.23, ours, 2026-12-07; Manners 1.15.25, ours, 2026-12-08); from PR by divinesitcom.
+  Manners 1.15.14, ours, 2026-12-03; Manners 1.15.21, ours, 2026-12-06; Manners 1.15.23, ours, 2026-12-07; Manners 1.15.25, ours, 2026-12-08; Polestar 0.4.5.2 and Manners 1.15.26, ours, 2026-12-13); from PR by divinesitcom.
 - `ThirdPartyAddons.kt`: the checks before an add-on goes in (only the add-on's own folders, made for WoW Forever,
   every name DS Forever's add-ons call in it still there), an older version's leftover folders to the backup,
   Spoken's renamed packs carrying the player's choice over, the larger unpack limit, the post-move check; from PR
@@ -616,24 +616,24 @@ and its LICENSE goes into the game's AddOns with it. DS Forever Desktop takes th
 
 ## Forever Smart Graphics (test-build add-on, 2026-12-01)
 
-Forever Smart Graphics v1.1.0 (github.com/racha/forever-smart-graphics; by HouseLegend, CurseForge project
+Forever Smart Graphics v1.1.1 (github.com/racha/forever-smart-graphics; by HouseLegend, CurseForge project
 1812448; MIT) is installed for everyone only in DS Forever test builds, to measure it; a release build never installs
-it by itself. It is not part of DS Forever and is not in the APK: the app downloads ForeverSmartGraphics-v1.1.0.zip
-(220,654 bytes, SHA-256 c92a8a374c94d78d7aec61e018351fe27a5bfc626b2bb37bbd55984c1a8d7d7e) from the project's own
+it by itself. It is not part of DS Forever and is not in the APK: the app downloads ForeverSmartGraphics-v1.1.1.zip
+(223,284 bytes, SHA-256 bf4394cf607390c0fb35afa887c43a269f90572488d501c4242026346801d505) from the project's own
 release, and its LICENSE goes into the game's AddOns with it.
 
 ## LevelSmith (optional add-on; PR 668 by its author, 2026-12-06)
 
-LevelSmith 1.13.0 (github.com/tsnider92/LevelSmith; by Pythagorean, tsnider92 on GitHub; "All rights reserved": its
+LevelSmith 1.17.0 (github.com/tsnider92/LevelSmith; by Pythagorean, tsnider92 on GitHub; "All rights reserved": its
 LICENSE lets a player download it and use it for their own play, and forbids redistribution) is offered in Settings >
 Add-ons, off until the player presses Install. It is NOT part of DS Forever, is NOT in the APK and is NOT redistributed by
-us: the app downloads LevelSmith-DSForever-1.13.0.zip (144,548 bytes, SHA-256
-aa8f5d9d1891ff42824314a9e50d5c06de364b0eefab50c5b159158d64b3968b) from the author's own GitHub release when the player
+us: the app downloads LevelSmith-DSForever-1.17.0.zip (167,648 bytes, SHA-256
+451851d9780f13ade174b7e700202ba48c32388c681c768f121d068e362a4a20) from the author's own GitHub release when the player
 presses Install, and its LICENSE goes into the game's AddOns with it. The zip holds LevelSmith and its LevelSmith_DSForever
 bridge, which feeds the Professions room's guide card.
 DS Forever's side (the Professions room's guide card, the Install card, `ProfessionsGuideTest`) is ported from DS Forever
 PR 668 by tsnider92 (GPL-3.0, as DS Forever), rebased by us onto 1.0.49's Professions room, with our own changes: the card's
-words in Spanish and French, a shorter heading, the 1.13.0 pin, and the Hub's public `WC.guideStepAside` hook (hub97).
+words in Spanish and French, a shorter heading, the 1.13.0 pin (1.17.0 since 2026-12-13), and the Hub's public `WC.guideStepAside` hook (hub97).
 
 The add-ons themselves (Polestar: GPL-3.0, fitzforge; Spoken: MIT, Rusty Key; Manners: MIT, Sacha, with the
 libraries and fonts its THIRD-PARTY-NOTICES.md lists, LibSharedMedia under LGPL-2.1, its fonts under the SIL OFL 1.1;

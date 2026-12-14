@@ -169,6 +169,11 @@ object ThirdPartyAddons {
      * v0.4.4.2 since test 1573 (2026-12-03; newer third-party versions go into a test build first): one new folder, Polestar_FreeMode
      * (load on demand; its Core/Data.lua counts it as a required companion beside Polestar_Guides, Polestar_Codex and Polestar_Options);
      * the same saved variables; every name above still defined (the pin guard run on the 0.4.4.2 source).
+     * v0.4.5.2 since test 1665 (2026-12-13): four new folders, Polestar_GroundTrail and Polestar_GroupFinder (load on demand; their
+     * features are off by default: nav.worldTrail, groupFinder.enabled), Polestar_Language (the Language setting's early copy, one
+     * new saved variable PolestarLanguageEarly) and Polestar_trTR (Turkish, load on demand); Core/Data.lua counts the first three as
+     * companions. Every name above still defined (the pin guard run on the 0.4.5.2 source). Its one new macro write is its own
+     * "PolestarTarget macro" option (qol.targetMacro, off by default); no new CVar or binding writes.
      * BASE INSTALL since 2026-11-12 (the user: "Lets start including this addon to the base install like questie and give a prompt"):
      * [Addon.base], switched by [PolestarGuide] (the launcher's prompt, Settings > Add-ons, Quest tracking). Still downloaded from the
      * project's own release (pinned tag, size and sha256), NEVER inside our APK (GPL-3.0: we do not redistribute it); its licence and
@@ -190,12 +195,13 @@ object ThirdPartyAddons {
         words("autoAccept", "autoTurnin", "sellJunk", "buyGoals", "autoRepair", "arrowPos")
     val POLESTAR = Addon(
         id = "polestar", title = "Polestar", what = "Walking routes to your quest goals (Shortest Path Forever's router)", by = "fitzforge",
-        license = "GPL-3.0-only", repo = "fitzforge/polestar", version = "0.4.4.2",
-        core = Pkg("v0.4.4.2", "Polestar-0.4.4.2.zip", 96_185_201L, "def673c031fddb5f36ef5943f252b413b8376e4a2375759114ad10c421aab9ec",
+        license = "GPL-3.0-only", repo = "fitzforge/polestar", version = "0.4.5.2",
+        core = Pkg("v0.4.5.2", "Polestar-0.4.5.2.zip", 98_939_128L, "342826f8197266251b4053b13fb42716512a233a49d17e964b5d5d16fc6477f3",
             listOf("Polestar", "Polestar_Nav", "Polestar_Arcade", "Polestar_Codex", "Polestar_FreeMode", "Polestar_Guides",
                 "Polestar_Guides_Alliance", "Polestar_Guides_Horde", "Polestar_ItemDB", "Polestar_Nav_EK", "Polestar_Nav_Kalimdor",
-                "Polestar_Options", "Polestar_QuestDB", "Polestar_Skins", "Polestar_deDE", "Polestar_esES", "Polestar_esMX", "Polestar_frFR",
-                "Polestar_koKR", "Polestar_ptBR", "Polestar_ruRU", "Polestar_zhCN", "Polestar_zhTW"),
+                "Polestar_Options", "Polestar_QuestDB", "Polestar_Skins", "Polestar_GroundTrail", "Polestar_GroupFinder", "Polestar_Language",
+                "Polestar_deDE", "Polestar_esES", "Polestar_esMX", "Polestar_frFR", "Polestar_koKR", "Polestar_ptBR", "Polestar_ruRU",
+                "Polestar_trTR", "Polestar_zhCN", "Polestar_zhTW"),
             // 0.2.x's guide and name packs per language (0.3 moved them into Polestar_deDE ...)
             former = listOf("deDE", "esES", "esMX", "frFR", "koKR", "ptBR", "ruRU", "zhCN", "zhTW")
                 .flatMap { listOf("Polestar_Guides_$it", "Polestar_Names_$it") }, follow = follow("v", "Polestar-")),
@@ -249,11 +255,14 @@ object ThirdPartyAddons {
      * macrotext, MannersOptions, ModuleWelcomeOpen / DismissModuleWelcome, moduleWelcome1125 untouched), no new CVar or binding writes;
      * the cure-in-a-fight person row's line and placement, the thank / companion emote echo counts, an options-window switch fix, and
      * a battleground debug line (the game hides the team's buffs there), nothing PadMap reads.
+     * v1.15.26 since test 1665 (2026-12-13): the same six folders and saved variables, every name above still there, no new CVar,
+     * binding or macro writes; a fight-button move fix, battleground group buffs, campsite buffs left alone, a "no thanks in a raid"
+     * switch (off), Fire / Frost Ward keys of their own; nothing PadMap reads.
      */
     val MANNERS = Addon(
         id = "manners", title = "Manners", what = "On Smart Y: buffs other players back, and those missing your buff",
-        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.15.25",
-        core = Pkg("v1.15.25", "Manners-v1.15.25.zip", 20_661_874L, "212bc5e01c5baa97f912b3a338b33bcdf034535d83caba4c4cab42ab4b3470a5",
+        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.15.26",
+        core = Pkg("v1.15.26", "Manners-v1.15.26.zip", 20_674_937L, "d6867cd8dd6643d9a2f20759c382b302ea4bdcafa096df11b44a1f83b940bfa1",
             listOf("Manners", "Manners_Achievements", "Manners_Combat", "Manners_MyBuffs", "Manners_Pets", "Manners_Services"),
             follow = follow("v", "Manners-v")),
         space = Regex("""Manners(_\w+)?"""), scan = listOf("Manners"), needs = quoted("MannersPrompt", "macrotext"))
@@ -302,8 +311,8 @@ object ThirdPartyAddons {
     val SMART_GRAPHICS = Addon(
         id = "foreversmartgraphics", title = "Smart Graphics",
         what = "Graphics that adjust themselves to your target FPS, place by place",
-        by = "HouseLegend", license = "MIT", repo = "racha/forever-smart-graphics", version = "1.1.0",
-        core = Pkg("v1.1.0", "ForeverSmartGraphics-v1.1.0.zip", 220_654L, "c92a8a374c94d78d7aec61e018351fe27a5bfc626b2bb37bbd55984c1a8d7d7e",
+        by = "HouseLegend", license = "MIT", repo = "racha/forever-smart-graphics", version = "1.1.1",
+        core = Pkg("v1.1.1", "ForeverSmartGraphics-v1.1.1.zip", 223_284L, "bf4394cf607390c0fb35afa887c43a269f90572488d501c4242026346801d505",
             listOf("ForeverSmartGraphics"), follow = follow("v", "ForeverSmartGraphics-v")),
         space = Regex("""ForeverSmartGraphics"""), scan = listOf("ForeverSmartGraphics"), testOnly = true,
         note = "While its smart mode is on it sets the game's frame rate: DS Forever's frame limit steps aside. Render size " +
@@ -319,9 +328,12 @@ object ThirdPartyAddons {
     val LEVELSMITH = Addon(
         id = "levelsmith", title = "LevelSmith",
         what = "Step-by-step profession leveling, 1 to 300, in the Professions room's Guide tab; track it on Home",
-        by = "Pythagorean", license = "All rights reserved", repo = "tsnider92/LevelSmith", version = "1.13.0",
-        // 1.13.0 (2026-12-09, ours: the PR pinned 1.4.0): GitHub's size and digest; a TEST build first (the owner's rule)
-        core = Pkg("1.13.0", "LevelSmith-DSForever-1.13.0.zip", 144_548L, "aa8f5d9d1891ff42824314a9e50d5c06de364b0eefab50c5b159158d64b3968b",
+        by = "Pythagorean", license = "All rights reserved", repo = "tsnider92/LevelSmith", version = "1.17.0",
+        // 1.13.0 (2026-12-09, ours: the PR pinned 1.4.0): GitHub's size and digest; a TEST build first (the owner's rule).
+        // 1.17.0 (2026-12-13, test 1665): the same two folders and LevelSmithDB; every name the Hub's hide uses still there
+        // (LevelSmithFrame / Arrow / Welcome, LevelSmithAPI WindowOpen / RegisterCallback / Refresh, LevelSmith_Binding, the
+        // LEVELSMITH command, welcomed / newsSeen); no CVar, binding or macro writes
+        core = Pkg("1.17.0", "LevelSmith-DSForever-1.17.0.zip", 167_648L, "451851d9780f13ade174b7e700202ba48c32388c681c768f121d068e362a4a20",
             listOf("LevelSmith", "LevelSmith_DSForever"), follow = follow("", "LevelSmith-DSForever-")),
         space = Regex("""LevelSmith(_DSForever)?"""), scan = listOf("LevelSmith_DSForever"), needs = quoted("lsguide"))
 

@@ -115,21 +115,21 @@ what ships.
 Settings > Add-ons downloads these from their own publishers' releases only when the player installs them
 (Polestar: the quest-guide prompt), each checked for its pinned size and SHA-256 before it goes in. None is
 inside the APK or redistributed by DS Forever; each package's own licence and notice files go into the game's
-AddOns with it. Pins as of 2026-12-08 (sizes and digests are GitHub's own, read from the GitHub API; the
+AddOns with it. Pins as of 2026-12-13 (sizes and digests are GitHub's own, read from the GitHub API; the
 Polestar, Spoken and Manners pins were brought up to date by PR 628 by divinesitcom):
 
 | Add-on | Version (tag) | Asset | Bytes | SHA-256 | Source | Licence |
 |---|---|---|---|---|---|---|
-| Polestar (was v0.4.3.1) | v0.4.4.2 | Polestar-0.4.4.2.zip | 96,185,201 | def673c031fddb5f36ef5943f252b413b8376e4a2375759114ad10c421aab9ec | github.com/fitzforge/polestar releases | GPL-3.0 (Polestar_Nav GPL-3.0-or-later), with its section 7 exceptions; its node spawn data MIT (Lvcid; Wuild), in its LICENSE-NODES.txt |
+| Polestar (was v0.4.4.2) | v0.4.5.2 | Polestar-0.4.5.2.zip | 98,939,128 | 342826f8197266251b4053b13fb42716512a233a49d17e964b5d5d16fc6477f3 | github.com/fitzforge/polestar releases | GPL-3.0 (Polestar_Nav GPL-3.0-or-later), with its section 7 exceptions; its node spawn data MIT (Lvcid; Wuild), in its LICENSE-NODES.txt |
 | Spoken | spoken/v3.13.2 | Spoken-3.13.2.zip | 72,638,495 | d3861be4c71648ed48de56e1bb62e127a3f140f4f7b275fa76c3182e398c4808 | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
 | Spoken Quests | quests-audio/v2.5.0 | SpokenQuestsAudioAll-2.5.0.zip | 1,479,966,451 | bbe702b71f00f8c3586b6fd1c7d74ba67581449513b558627dfdc9787b0eb790 | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
 | Spoken Places (was Zones) | places-audio/v2.1.0 | SpokenPlacesAudio-2.1.0.zip | 456,216,109 | dc61d74619f40d7f91fa2ab8e547046a43dadac82d6095e07dd82ea335196e4b | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
 | Spoken Readables (was Books) | readables-audio/v2.3.0 | SpokenReadablesAudio-2.3.0.zip | 475,448,118 | 7ef8d681a54b8b36c3096763795d45ec85f086df1135a70668f9fe7695bebbfa | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
 | Spoken Bosses (new, opt-in) | bosses-audio/v1.0.0 | SpokenBossesAudio-1.0.0.zip | 157,070,901 | 9d023d923bbf7894d0f92fec025ff99bbfb64cba42b86d1659874f422e1e71d6 | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
-| Manners (was v1.15.23) | v1.15.25 | Manners-v1.15.25.zip | 20,661,874 | 212bc5e01c5baa97f912b3a338b33bcdf034535d83caba4c4cab42ab4b3470a5 | github.com/fpsacha/Manners releases (was CurseForge's CDN) | MIT (Sacha); bundled Ace3, LibStub, LibDataBroker, LibDBIcon, LibRangeCheck, LibSharedMedia (LGPL-2.1), and since 1.15.19 four fonts (Cinzel, Alegreya, MedievalSharp, IM Fell English; SIL OFL 1.1, each licence beside it in its Fonts folder), listed in its THIRD-PARTY-NOTICES.md |
+| Manners (was v1.15.25) | v1.15.26 | Manners-v1.15.26.zip | 20,674,937 | d6867cd8dd6643d9a2f20759c382b302ea4bdcafa096df11b44a1f83b940bfa1 | github.com/fpsacha/Manners releases (was CurseForge's CDN) | MIT (Sacha); bundled Ace3, LibStub, LibDataBroker, LibDBIcon, LibRangeCheck, LibSharedMedia (LGPL-2.1), and since 1.15.19 four fonts (Cinzel, Alegreya, MedievalSharp, IM Fell English; SIL OFL 1.1, each licence beside it in its Fonts folder), listed in its THIRD-PARTY-NOTICES.md |
 | Forever Loot Sparkles (optional, off; was v2.1.0) | v2.2.0 | ForeverLootSparkles-v2.2.0-forever.zip | 28,288 | b546e46b0bc1c70c6bfd506678f1ac7e82fe1be8814e0aeba9d06d7fac437aec | github.com/svengabr/ForeverLootSparkles releases | GPL-3.0-or-later (Sven, "conoar" on CurseForge; LICENSE is the GPL-3.0 text) |
-| Forever Smart Graphics (TEST BUILDS ONLY; was v1.1.0-beta.3) | v1.1.0 | ForeverSmartGraphics-v1.1.0.zip | 220,654 | c92a8a374c94d78d7aec61e018351fe27a5bfc626b2bb37bbd55984c1a8d7d7e | github.com/racha/forever-smart-graphics releases | MIT (HouseLegend) |
-| LevelSmith (optional, off; new, TEST BUILD first) | 1.13.0 | LevelSmith-DSForever-1.13.0.zip | 144,548 | aa8f5d9d1891ff42824314a9e50d5c06de364b0eefab50c5b159158d64b3968b | github.com/tsnider92/LevelSmith releases | All rights reserved (Pythagorean): download for your own play, no redistribution; fetched from the author's release on the player's Install, never in the APK |
+| Forever Smart Graphics (TEST BUILDS ONLY; was v1.1.0) | v1.1.1 | ForeverSmartGraphics-v1.1.1.zip | 223,284 | bf4394cf607390c0fb35afa887c43a269f90572488d501c4242026346801d505 | github.com/racha/forever-smart-graphics releases | MIT (HouseLegend) |
+| LevelSmith (optional, off; was 1.13.0) | 1.17.0 | LevelSmith-DSForever-1.17.0.zip | 167,648 | 451851d9780f13ade174b7e700202ba48c32388c681c768f121d068e362a4a20 | github.com/tsnider92/LevelSmith releases | All rights reserved (Pythagorean): download for your own play, no redistribution; fetched from the author's release on the player's Install, never in the APK |
 | QuestTrail (unchanged) | 3.2.1 | QuestTrail-3.2.1.zip | 7,656,314 | 3e1c72b7a159d2d895d8bee46c059d49c02fe0d54e3098b4abe5342fd98ad8b2 | CurseForge file CDN, file 9234965 | MIT (Krom) |
 
 Forever Loot Sparkles (added 2026-11-30; CurseForge project 1729017, its .toc's X-Curse-Project-ID; the repo's README
@@ -152,6 +152,16 @@ C:/dsf-work/thirdparty-review/fsg-1.1.0/REVIEW.md, on the build PC).
 
 Manners' GitHub v1.11.0 asset digest equals the old CurseForge pin's (20dc080b...), so the source move keeps the
 same publisher.
+
+Polestar v0.4.5.2, Manners v1.15.26, Forever Smart Graphics v1.1.1 and LevelSmith 1.17.0 (2026-12-13, test 1665; were
+v0.4.4.2, v1.15.25, v1.1.0 and 1.13.0): GitHub's sizes and digests from tools/check_addon_pins.py, each recomputed from one
+download of the pinned zip; every licence file unchanged from the version before. Polestar adds four folders:
+Polestar_GroundTrail and Polestar_GroupFinder (load on demand, their features off by default), Polestar_Language (one new
+saved variable, PolestarLanguageEarly) and Polestar_trTR (Turkish, load on demand). Every name DS Forever calls in it is still
+there (tools/test_polestar_tab.py's pin guard and the device's pre-install list, both run on the 0.4.5.2 source); its one new
+macro write is its own "PolestarTarget macro" option, off by default; no new CVar or binding writes. Manners, Forever Smart
+Graphics and LevelSmith: the same folders and saved variables, every name DS Forever uses still there, and no CVar, binding or
+macro writes beyond the version before (each source compared with the pinned one).
 
 Manners v1.15.6 (2026-11-30, test 1548; was v1.12.6): GitHub's size and digest from tools/check_addon_pins.py, MIT as before;
 its source at the tag was read for what DS Forever's PadMap calls (MannersPrompt's macro and macrotext, MannersOptions,
