@@ -118,7 +118,7 @@ class HoldReleaseTest {
     // 6
     @Test fun bOnlyWhileBound() {
         // PadMap m232 (the user, 2026-12-09: "when something gets bound to it, back becomes the hold button"): B is control 7, its
-        // fire code 13, its mask bit 1 (B); kept only bare and never as a double tap
+        // fire code 13, its mask bit 1 (B); kept only bare (PadMap m242: its double tap's keep word taken as any double tap's - below)
         assertEquals(HoldRelease.B, HoldRelease.ctlOfKey("PAD2")); assertEquals(HoldRelease.B, HoldRelease.ctlOfPos(7))
         assertEquals(7, HoldRelease.posOfCtl(HoldRelease.B)); assertEquals(13, HoldRelease.markOf(HoldRelease.B))
         assertEquals("B's bit in the mask", 2, HoldRelease.BUTTON_BITS and 2)
@@ -126,8 +126,18 @@ class HoldReleaseTest {
         val e = engine()
         e.edge(HoldRelease.B, true, 1000)
         assertFalse("LT + B: never kept", e.keep("PAD2", 7, 1, 3, 1100))
-        assertFalse("a double tap on B: never", e.keep("PAD2", 7, 0, 3, 1100, dt = true))
         assertTrue("the bare B, bound: kept (its hold is Back)", e.keep("PAD2", 7, 0, 3, 1100))
+        // PadMap m242 B'S BACK ON A DOUBLE TAP (the user, 2026-12-14: "I want to be able to change the B buttons back from hold to double
+        // tap as an option"): a double tap's keep word on the bare B is a double tap's (the router times it, the press goes as it is) -
+        // never held for a fire at a fill; LT + B's: still never
+        val d = engine()
+        d.edge(HoldRelease.B, true, 1000)
+        assertFalse("LT + B's double tap: never", d.keep("PAD2", 7, 1, 3, 1100, dt = true))
+        assertEquals("... refused before anything (B as it was)", HoldRelease.HELD, d.state(HoldRelease.B))
+        assertFalse("the bare B's double tap: taken (nothing confirmed)", d.keep("PAD2", 7, 0, 3, 1100, dt = true))
+        assertEquals("... its press given up: never fired at a fill", HoldRelease.GAVE_UP, d.state(HoldRelease.B))
+        d.edge(HoldRelease.B, false, 2000)
+        assertEquals("its up as made (nothing held for the game)", 0, d.forcedMask or d.keptMask)
     }
 
     // 7

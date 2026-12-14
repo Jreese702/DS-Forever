@@ -1961,6 +1961,7 @@ class PadTabPage(
     private fun modeNow(sl: PadMapModel.Slot?, fightTab: Boolean): ButtonModes.Mode? {
         val e = modeWant
         if (e != null && e.first == modeKey(fightTab) && SystemClock.uptimeMillis() < modeUntil) return e.second
+        if (sl?.pos == 7) return map?.bBack                                 // m242: B's Back (one choice per character)
         return sl?.holdOf(fightTab)?.mode
     }
     /** the user, 2026-12-07 ("If it set to tap then the button saying "bind hold" don't make sense. Make it consistent"): the chosen
@@ -2157,7 +2158,7 @@ class PadTabPage(
     private fun sheetOpenHere(m: PadMapModel.Map): Boolean =
         view != "radial" && !castBar() && chooserList() == null && sheetNow(m, slotOf(m, shown(), pos)) != 0
     private fun sheetRowsOf(m: PadMapModel.Map, sl: PadMapModel.Slot?, sheet: Int): List<String> =
-        sheetRows(sheet, 2 in gearsOf(m, sl), view == "combat", b = sl?.pos == 7)
+        sheetRows(sheet, 2 in gearsOf(m, sl), view == "combat", b = sl?.pos == 7, bDt = sl?.pos == 7 && modeNow(sl, view == "combat")?.dt == true)
     /** the page's rows' rects (a header's room above the alert's first row) */
     private fun sheetRowRects(rows: List<String>, w: Float): List<RectF> {
         val x0 = SHEET_L0; val x1 = SPLIT - 40f                          // the user's pick 2026-12-10: the settings on the LEFT page
@@ -2187,7 +2188,8 @@ class PadTabPage(
                 (if (ButtonModes.onPress(md, modeJump(sl, view == "combat"))) 0 else 1)
             ROW_SECOND -> listOf(Seg("Hold", ButtonModes.V_HOLD), Seg("Double tap", ButtonModes.V_DOUBLE, off = modeNoDouble(md))) to
                 (if (md?.dt == true) 1 else 0)
-            ROW_TIME -> if (md?.dt == true) {
+            ROW_BHOLD -> listOf(Seg("Hold", ButtonModes.V_HOLD), Seg("Double tap", ButtonModes.V_DOUBLE)) to (if (md?.dt == true) 1 else 0)   // p78
+            ROW_TIME, ROW_BTIME -> if (md?.dt == true) {
                 val cur = ButtonModes.window(md)
                 val shown = (SEG_WINDOWS + cur).distinct().sorted()
                 shown.map { ms -> Seg(secs(ms), ButtonModes.V_WINDOW_0 + ButtonModes.WINDOWS.indexOf(ms)) } to shown.indexOf(cur)
@@ -2219,6 +2221,8 @@ class PadTabPage(
             ROW_MAIN -> Tr.t(if (ButtonModes.onPress(md, modeJump(sl, view == "combat"))) "Casts as soon as you press the button." else "Casts when you let go of the button.")
             ROW_SECOND -> if (holdName == null) null else String.format(Tr.t(if (md?.dt == true) "Double-tap to cast %s." else "Hold the button to cast %s."), Tr.t(holdName))
             ROW_TIME -> Tr.t(if (md?.dt == true) "The most time between your two taps." else "How long to hold before it casts.")
+            ROW_BHOLD -> Tr.t(if (md?.dt == true) B_DT_HELP else B_HOLD_HELP)                               // p78
+            ROW_BTIME -> Tr.t("The most time between your two taps.")
             SkillAlert.ROW_TRIGGER -> Tr.t(if ((lk ?: SkillAlert.Look()).buff) "Lights up while the buff is missing." else "Lights up when the spell is ready to cast.")
             else -> null
         }
@@ -2271,7 +2275,7 @@ class PadTabPage(
         val rows = sheetRowsOf(m, sl, sheet)
         val preview = fightTab && SkillAlert.ROW_ON in rows
         UiKit.spell(c, icon, lx0 + 8f, iy, 64f, UiKit.Spell.KNOWN, rank = SpellRanks.of(ref?.spellId))
-        val kindWord = Tr.t(if (sl?.pos == 7) "Tap" else if (melee) SWAP_NEAR else if (!alt) "Press" else if (md?.dt == true) "Double tap" else "Hold")
+        val kindWord = Tr.t(if (sl?.pos == 7) (if (md?.dt == true) "Press" else "Tap") else if (melee) SWAP_NEAR else if (!alt) "Press" else if (md?.dt == true) "Double tap" else "Hold")
         c.drawText(kindWord, lx0 + 90f, iy + 24f, pd)
         gear(c, RectF(lx0 + 90f + pd.measureText(kindWord) + 12f, iy + 2f, lx0 + 90f + pd.measureText(kindWord) + 40f, iy + 30f), false)
         val ps = UiKit.inkPaint(30f)
@@ -2307,13 +2311,6 @@ class PadTabPage(
                         pGear.style = Paint.Style.FILL
                     }
                 }
-            } else if (row == ROW_BHOLD) {
-                // m232: B's hold is Back - locked (never changed), greyed, the lock on its chip
-                val bc = RectF(chip.right - SHEET_CHIP_W, chip.top, chip.right, chip.bottom)
-                UiKit.button(c, bc, sheetValue(row, md, null, sl), UiKit.Button.DISABLED, textSize = SHEET_TEXT)
-                // its hold icon: the red Home swirl (the user on test 1634), as a hold spell's icon sits on its row
-                HoldArt.badge(c, bc.left + bc.height() / 2f + 2f, bc.centerY(), bc.height() / 2f - 2f, HoldArt.bBackIcon(), -1f, lit = false)
-                UiKit.tex("talent_lock")?.let { c.drawBitmap(it, null, RectF(bc.right - 22f, bc.top + 6f, bc.right - 6f, bc.bottom - 6f), PBMP) }
             } else {
                 // feat/ctl-sheet-choices: every choice side by side, the lit one the red plate; the others plain on the paper
                 val (segs, lit) = segsOf(row, md, lk, sl)
@@ -2405,7 +2402,8 @@ class PadTabPage(
     }
     private fun sheetLabel(row: String, md: ButtonModes.Mode?): String = when (row) {
         ROW_MAIN -> "Casts"
-        ROW_BHOLD -> "Hold"
+        ROW_BHOLD -> "Back"                                                   // p78: B's Back (Hold | Double tap)
+        ROW_BTIME -> "Taps within"
         ROW_SECOND -> "Second spell"                                          // feat/ctl-sheet-choices: plain words
         ROW_TIME -> if (md?.dt == true) "Taps within" else "Hold for"
         SkillAlert.ROW_ON -> "Alert"
@@ -2419,8 +2417,8 @@ class PadTabPage(
         val v = lk ?: SkillAlert.Look()
         return when (row) {
             ROW_MAIN -> if (ButtonModes.onPress(md, modeJump(sl, view == "combat"))) "On press" else "On release"
-            ROW_BHOLD -> "Back"
-            ROW_SECOND -> if (md?.dt == true) "Double tap" else "Hold"
+            ROW_BHOLD, ROW_SECOND -> if (md?.dt == true) "Double tap" else "Hold"
+            ROW_BTIME -> ButtonModes.timeWord(md, CastSettings.holdTime.ticks)
             ROW_TIME -> ButtonModes.timeWord(md, CastSettings.holdTime.ticks)
             SkillAlert.ROW_ON -> if (lk != null) "On" else "Off"
             SkillAlert.ROW_STYLE -> SkillAlert.STYLE_WORDS[v.st - 1]
@@ -2442,7 +2440,6 @@ class PadTabPage(
         for ((i, r) in rects.withIndex()) {
             if (!r.contains(x, y)) continue
             if (rows[i] == SkillAlert.ROW_COLOUR) return swatchRects(r).indexOfFirst { it.contains(x, y) }.takeIf { it >= 0 }?.let { DOWN_SWATCH + it + 1 } ?: DOWN_NONE
-            if (rows[i] == ROW_BHOLD) return DOWN_SHEET_ROW + i
             // feat/ctl-sheet-choices: the choice under the finger
             val lk = if (rows[i] in SkillAlert.ROWS) alertNow(sl, sheet) else null
             val n = segsOf(rows[i], modeNow(sl, view == "combat"), lk, sl).first.size
@@ -2477,8 +2474,6 @@ class PadTabPage(
             }
             return true
         }
-        val i = was - DOWN_SHEET_ROW
-        if (i in rows.indices && rows[i] == ROW_BHOLD) { if (rects[i].contains(x, y)) say(B_HOLD_LOCKED); return true }
         // feat/ctl-sheet-choices: a choice picked: its own value, at once (never "the next one round")
         val si = (was - DOWN_SEG) / 16; val sj = (was - DOWN_SEG) % 16
         if (was >= DOWN_SEG && si in rows.indices) {
@@ -2619,11 +2614,12 @@ class PadTabPage(
         if (sl?.pos == 7 && fightTab && shown() == 1 && entry != null) {
             val hb = HoldArt.bBackIcon()
             UiKit.spell(c, hb, x0 + 8f, r2 + 8f, 80f, UiKit.Spell.KNOWN)
-            val holdWord = Tr.t("Hold")
+            // PadMap m242 / p78 (the user, 2026-12-14: "I want to be able to change the B buttons back from hold to double tap as an
+            // option"): the row names B's Back as set - Hold or Double tap (its gear's page sets it; the Back itself stays)
+            val holdWord = Tr.t(if (modeNow(sl, true)?.dt == true) "Double tap" else "Hold")
             c.drawText(holdWord, x0 + 112f, r2 + 34f, pl)
-            UiKit.tex("talent_lock")?.let { c.drawBitmap(it, null, RectF(x0 + 112f + pl.measureText(holdWord) + 14f, r2 + 12f, x0 + 112f + pl.measureText(holdWord) + 38f, r2 + 38f), PBMP) }
             c.drawText(Tr.t(B_BACK_HOME), x0 + 112f, r2 + 80f, ps)
-            c.drawText(Tr.t(B_CANT_CHANGE), x0 + 112f, r2 + HOLD_HINT_LINE, pd)
+            c.drawText(UiKit.fitEnd(Tr.t(B_BACK_GEAR), pd, x1 - x0 - 128f), x0 + 112f, r2 + HOLD_HINT_LINE, pd)
         }
         drawSwapRow(c, m, sl, w)                                            // p75 / p76: the In melee row (the In combat tab's)
         drawGears(c, m, sl, gears)
@@ -3797,7 +3793,6 @@ class PadTabPage(
         private const val DOWN_GEAR_PRESS = 974
         private const val DOWN_GEAR_HOLD = 975
         private const val DOWN_SHEET_BACK = 976
-        private const val DOWN_SHEET_ROW = 980
         private const val DOWN_SWATCH = 1000
         const val GEAR_W = 64f
         const val SHEET_ROW_H = 54f
@@ -3806,7 +3801,7 @@ class PadTabPage(
         private const val SHEET_LABEL_W = 190f
         private const val SEG_GAP = 6f
         const val SHEET_HELP_H = 24f
-        private val HELP_ROWS = setOf(ROW_MAIN, ROW_SECOND, ROW_TIME, SkillAlert.ROW_TRIGGER)
+        private val HELP_ROWS = setOf(ROW_MAIN, ROW_SECOND, ROW_TIME, ROW_BHOLD, ROW_BTIME, SkillAlert.ROW_TRIGGER)
         /** the double tap's windows shown (its own, if another, joins them) */
         private val SEG_WINDOWS = listOf(200, 250, 300, 350, 400, 500)
         private const val DOWN_SEG = 2000
@@ -3827,9 +3822,18 @@ class PadTabPage(
         const val SHEET_COMBAT_TAB = "Skill alerts are on the In combat tab"
         const val SHEET_B = "Press B to go back"
         const val ROW_MAIN = "main"
-        /** m232: B's page's first row - its hold is Back, locked (PadTabCtl p72's "bhold") */
+        /** m232: B's page's first row - its Back (PadTabCtl p72's "bhold"); PadMap m242 / p78 (the user, 2026-12-14: "I want to be able
+         *  to change the B buttons back from hold to double tap as an option"): Hold | Double tap, the window ([ROW_BTIME]) under it on a
+         *  double tap - one choice per character, used by B in fights and in Party mode */
         const val ROW_BHOLD = "bhold"
-        const val B_HOLD_LOCKED = "B's hold is always Back"
+        /** p78: B's double tap's window (PadTabCtl's "btime") */
+        const val ROW_BTIME = "btime"
+        /** p74 / p78: A on B's Hold skill row (its Back is set on its gear's page) */
+        const val B_HOLD_LOCKED = "B's Back: Hold or Double tap, on its gear's page"
+        /** p78: B's Back's help lines (its page) and its pane row's hint */
+        const val B_HOLD_HELP = "Hold B to go Back. A tap casts it."
+        const val B_DT_HELP = "Double-tap B to go Back. A press casts it at once."
+        const val B_BACK_GEAR = "Hold or Double tap: its gear"
         /** p74: B bound - its Hold row */
         const val B_BACK_HOME = "Back to Home"
         /** p74b: the pad's pane buttons */
@@ -3842,9 +3846,10 @@ class PadTabPage(
         /** p71 THE SKILL'S PAGE's rows (PadTabCtl's sheetRows, the same order): the Press page ([sheet] 1) its main's On press / On
          *  release, the Hold page (2) the second action and the time - both only with a hold [hold] on the tab; on the In combat tab
          *  ([fight]) then the skill alert's six ([SkillAlert.ROWS]; the Hold page's only with a hold) */
-        fun sheetRows(sheet: Int, hold: Boolean, fight: Boolean, b: Boolean = false): List<String> {
+        fun sheetRows(sheet: Int, hold: Boolean, fight: Boolean, b: Boolean = false, bDt: Boolean = false): List<String> {
             val out = ArrayList<String>()
-            if (b) { if (sheet == 1 && fight) { out += ROW_BHOLD; out += SkillAlert.ROWS }; return out }     // m232: B's own page
+            // m232: B's own page; p78: its Back's Hold | Double tap, the window on a double tap ([bDt])
+            if (b) { if (sheet == 1 && fight) { out += ROW_BHOLD; if (bDt) out += ROW_BTIME; out += SkillAlert.ROWS }; return out }
             if (sheet == 3) { if (fight) out += SkillAlert.ROWS; return out }                              // p76: the In melee spell's alert
             if (sheet == 1) { if (hold) out += ROW_MAIN } else if (hold) { out += ROW_SECOND; out += ROW_TIME }
             if (fight && (sheet == 1 || hold)) out += SkillAlert.ROWS

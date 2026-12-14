@@ -115,7 +115,8 @@ object HoldCast {
     /**
      * feat/button-modes (PadMap m226): the holdmap's `md` ({ "lt:5": { p, d, w, n } }) - the places with settings of their own: p = 1
      * the main on the press, d = 1 the second action on a double tap, w its window (ms; 300 when absent or odd), n the hold's own looks
-     * (2..6). B never. An add-on before m226 sends none: empty (every press as before)
+     * (2..6). B never - PadMap m242: but the bare B's own ("bare:7" d 1: its Back on a double tap, its binding cast on the press), so
+     * Home's charge ring stays off for it. An add-on before m226 sends none: empty (every press as before)
      */
     fun parseModes(msg: JSONObject): Map<Int, HoldRelease.PlaceMode> {
         val md = msg.optJSONObject("md") ?: return emptyMap()
@@ -124,7 +125,7 @@ object HoldCast {
             val p = k.split(':')
             if (p.size != 2) continue
             val pos = p[1].toIntOrNull() ?: continue
-            if (pos == 7) continue                                          // never B
+            if (pos == 7 && p[0] != "bare") continue                        // never B on a layer (m242: the bare B's Back on a double tap)
             val key = keyOf(p[0], pos) ?: continue
             val o = md.optJSONObject(k) ?: continue
             val w = o.optInt("w", 0).takeIf { it in 100..2000 }?.toLong() ?: HoldRelease.DW_DEFAULT
@@ -578,8 +579,9 @@ object HoldCast {
         release.cn = msg.optInt("cn", 0).takeIf { it in 2..4 }
         // m206: an add-on that says its clock's looks
         release.looksSaid = (msg.optString("v").removePrefix("m").toIntOrNull() ?: 0) >= 206
-        // feat/button-modes: the places' own settings (only while the router keeps presses for the game: "on")
-        val md = if (PlayModes.current == PlayMode.STREAM || mapWhy != "on") emptyMap() else parseModes(msg)
+        // feat/button-modes: the places' own settings (only while the router keeps presses for the game: "on"; PadMap m242: Party
+        // mode's too - its md is the bare B's Back alone)
+        val md = if (PlayModes.current == PlayMode.STREAM || (mapWhy != "on" && mapWhy != "party")) emptyMap() else parseModes(msg)
         modes = md; watch.modes = md
     }
 
@@ -831,6 +833,7 @@ object HoldCast {
     private fun doubled(pos: Int, layer: Int) {
         log("double pos=$pos lay=$layer")
         if (watch.box) return
+        if (pos == 7) return                                                // PadMap m242: B's second tap is Back (no spell to show)
         takeover.start(pos, layer, bandClock())
         onChange?.invoke()
     }

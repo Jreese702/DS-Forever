@@ -360,8 +360,9 @@ class HoldRelease {
      *  that press is now CONFIRMED (the caller schedules [nextAt]) */
     @Synchronized fun keep(key: String?, pos: Int, lay: Int, need: Int?, now: Long, mk: Boolean = false,
                            dt: Boolean = false, dw: Int? = null, own: Boolean = false): Boolean {
-        // m232 B BOUND: B is kept only bare (its binding's tap, its hold Back), never a double tap; any other B: never
-        if ((key == "PAD2" || pos == 7) && (lay != 0 || dt)) return false
+        // m232 B BOUND: B is kept only bare (its binding's tap, its hold Back); any other B: never. PadMap m242: a bare B's double tap
+        // too (its Back on a double tap: the router times it, so the press goes as it is - the dt path below)
+        if ((key == "PAD2" || pos == 7) && lay != 0) return false
         val ctl = ctlOfKey(key).takeIf { it >= 0 } ?: (if (key.isNullOrEmpty()) ctlOfPos(pos) else -1)
         if (ctl < 0) return false
         say("${NAMES[ctl]} keep word pos=$pos lay=$lay need=$need dt=$dt in ${stateName(st[ctl])}", ctl)

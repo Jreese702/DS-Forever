@@ -3023,6 +3023,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
                          keyText: String?, fightCd: Float = -1f): Long {
         val next = drawSlot0(c, pos, cx, cyIn, circle, b, st, memKey, now, pressed, flash, keyText, fightCd)
         if (b?.holdBack == true && !drawCollapsed && keyText == null) drawHoldBack(c, cx, cyIn, b.p)  // m232: B's hold badge: the red Home swirl
+        if (b?.holdBack == true && !drawCollapsed && keyText == null && bBackDt()) drawBackDt(c, cx, cyIn, b.p)   // m242: ... on a double tap
         return next
     }
     private fun drawSlot0(c: Canvas, pos: Int, cx: Float, cyIn: Float, circle: Boolean, b: Btn?,
@@ -5164,6 +5165,28 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         c.restoreToCount(s)
     }
 
+    /** PadMap m242 B'S BACK ON A DOUBLE TAP (the user, 2026-12-14: "I want to be able to change the B buttons back from hold to double tap
+     *  as an option"): the holdmap's md says the bare B's Back is a double tap now (fights and Party mode: [HoldCast.modes], bare:7 d 1) */
+    private fun bBackDt(): Boolean = HoldCast.modes[HoldCast.key(0, 7)]?.dbl == true
+    private val pBDt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD }
+    /** m242: B's cue on a double tap ([DT_B_BACK]: "2x" beside the red swirl badge - double-tap B for Back), never a ring there */
+    private fun drawBackDt(c: Canvas, cx: Float, cy: Float, drawn: Int) {
+        val iconHalf = 38f * k / 2f - 3f * k
+        val (ox, oy) = HoldArt.outer(drawn)
+        val r = 0.486f * iconHalf
+        val bx = cx + ox * 0.703f * iconHalf
+        val by = cy + oy * 0.581f * iconHalf
+        val word = Tr.t(DT_B_BACK)
+        pBDt.textSize = r * 1.15f
+        // left of the badge (below it runs off the band's bottom), its middle on the badge's
+        val tx = bx - r - pBDt.measureText(word) / 2f - 2f * k
+        val ty = by + pBDt.textSize * 0.36f
+        pBDt.style = Paint.Style.STROKE; pBDt.strokeWidth = 2.6f * k / 3f + 1.5f; pBDt.color = 0xFF14100C.toInt()
+        c.drawText(word, tx, ty, pBDt)
+        pBDt.style = Paint.Style.FILL; pBDt.color = Theme.parchment
+        c.drawText(word, tx, ty, pBDt)
+    }
+
     /** the controller reader is down: a small crossed-out pad, top right */
     private fun drawPadOff(c: Canvas) {
         c.save()
@@ -5285,6 +5308,8 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         private const val STATE_LAYERS = 4
         /** m232: B's cue under its binding, and how far below the slot's middle it sits (dp before k) */
         const val HOLD_B_BACK = "Hold B Back"
+        /** PadMap m242: B's cue when its Back is a double tap (two taps: Back) */
+        const val DT_B_BACK = "2x"
         private val LAYER_KEYS = arrayOf("n", "lt", "rt", "lr", "fr", "ho", "sc")
 
         // ActionBarStyles.lua, expanded bar: D-pad squares 40u (L, U, R, D), face circles 38u (L, T, R, B)

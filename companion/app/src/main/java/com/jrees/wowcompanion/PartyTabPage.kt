@@ -289,6 +289,12 @@ class PartyTabPage(
         UiKit.spell(c, icon(sp), 838f, 422f, 58f, if (sp != null && !sp.k) UiKit.Spell.LEVEL else UiKit.Spell.KNOWN)
         if (sp == null && slot == "touch") PartyArt.targetRing(c, 867f, 451f, 21f)
         c.drawText(Tr.t(sp?.n ?: if (slot == "touch") "Target" else "Empty"), 910f, 461f, ink)
+        if (slot == "b" && sp != null) {
+            // PadMap m242: B's Back as set on B's page in the Controller room (one choice, fights and Party mode): read only here
+            section(c, "Back", 556f)
+            UiKit.spell(c, HoldArt.bBackIcon(), 838f, 598f, 58f, UiKit.Spell.KNOWN)
+            c.drawText(Tr.t(if (cfg.bDt) "Double tap" else "Hold"), 910f, 637f, ink)
+        }
         button(c, "Change", true)
     }
 
@@ -424,7 +430,7 @@ class PartyTabPage(
                         val s = set(ctl)
                         localPos = downPlace; localSet = s; localTouch = false; localRight = 0; localUntil = now + ECHO_MS
                         PartyModel.slotAt(s, downPlace)?.let { slot ->
-                            if (slot == "b") say(B_BY_PAD)                                     // m232: B's binding is the controller's to choose
+                            if (slot == "b") say(if (cfg?.bDt == true) B_BY_PAD_DT else B_BY_PAD)   // m232: B's binding is the controller's to choose
                             else PartyTaps.pick(cfg, slot)?.let { tap(it) }
                         }
                     }
@@ -474,6 +480,8 @@ class PartyTabPage(
     companion object {
         /** m232: a finger on B - its binding is chosen with the controller (A on B on this tab); its hold is always Back */
         const val B_BY_PAD = "Choose B's spell with the controller: hold B is Back"
+        /** PadMap m242: B's Back on a double tap (set on B's page in the Controller room's In combat tab) */
+        const val B_BY_PAD_DT = "Choose B's spell with the controller: double-tap B is Back"
         const val LIST_TOP = 410f
         const val ROW_H = 111f
         const val CHOOSE_TOP = 280f

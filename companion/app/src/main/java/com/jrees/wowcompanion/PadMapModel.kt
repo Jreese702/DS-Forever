@@ -210,7 +210,14 @@ object PadMapModel {
         /** m240: the class's own way round (what Settings' "Class default" means): "near" for Hunter, Mage, Priest, Warlock; "far" for
          *  the rest */
         val swapClassWay: String? = null,
+        /** PadMap m242 B'S BACK ON A DOUBLE TAP (the user, 2026-12-14: "I want to be able to change the B buttons back from hold to double
+         *  tap as an option"): the padmap's `bd` - [ButtonModes.Mode.dt] = B's Back on a double tap (its binding casts on the press, a
+         *  second B inside [ButtonModes.window] goes Back), else a Hold (as before); one choice per character, used by B in fights and in
+         *  Party mode; null = a Hold with nothing of its own (or an add-on before m242) */
+        val bBack: ButtonModes.Mode? = null,
     ) {
+        /** m242: B's Back is a double tap */
+        val bBackDt: Boolean get() = bBack?.dt == true
         /** m240: the swap may be set (an add-on with it, and its way not Off) */
         val swapOn: Boolean get() = swapWay == "near" || swapWay == "far"
         /** m55: the form the character is in now (null: none / caster) */
@@ -313,6 +320,7 @@ object PadMapModel {
             holdHb = m.optJSONObject("hold")?.takeIf { it.has("hb") }?.optInt("hb", 0)?.coerceIn(0, 3),                           // m202
             swapWay = textOrNull(m, "xw")?.takeIf { it == "near" || it == "far" || it == "off" },                                // m240
             swapClassWay = textOrNull(m, "xcw")?.takeIf { it == "near" || it == "far" },
+            bBack = ButtonModes.parse(m.optJSONObject("bd")),                                                                // m242
             forms = objects(m.optJSONArray("forms")).mapNotNull { o ->
                 val id = o.optInt("id", 0)
                 if (id <= 0) null else Form(o.optInt("x", 0), id, o.optString("n", ""), o.optInt("i", 0), o.optBoolean("on", false),
