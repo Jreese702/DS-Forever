@@ -88,7 +88,7 @@ def check(ok, name, got=''):
 
 # each class's book (slot order) and the spells it knows
 BOOKS = {
-    "HUNTER": [(2973, "Raptor Strike"), (2974, "Wing Clip"), (1495, "Mongoose Bite"), (3044, "Arcane Shot"), (75, "Auto Shot")],
+    "HUNTER": [(2973, "Raptor Strike"), (2974, "Wing Clip"), (1495, "Mongoose Bite"), (3044, "Arcane Shot")],
     "WARRIOR": [(100, "Charge"), (2764, "Throw"), (772, "Rend"), (78, "Heroic Strike")],
     "MAGE": [(122, "Frost Nova"), (116, "Frostbolt")],
 }
@@ -107,7 +107,6 @@ function CheckInteractDistance(u, i)
     local x = UNITS[u]
     CIDASK[#CIDASK + 1] = u .. "/" .. tostring(x and x.foe and x.alive and true or false)
     if CIDBLOCK and COMBAT then fire("ADDON_ACTION_" .. CIDBLOCK, "WowCompanionSpells", "UNKNOWN()"); return nil end
-    if CIDNEAR ~= "range" then return CIDNEAR end    -- m243: the interact distance on its own (the hunter's dead zone)
     return RANGE[u] == true
 end
 function UnitCanAttack(a, u) local x = UNITS[u]; return x ~= nil and x.foe == true end
@@ -116,7 +115,6 @@ function UnitCanAttack(a, u) local x = UNITS[u]; return x ~= nil and x.foe == tr
 -- read); NORANGE = the range read answers nothing (nil); RANGEASK = every range read asked by name
 STANCE = false                                   -- "battle" / "defensive" / "berserker" / "cat" / "bear"; false = none (caster form)
 NEEDS, POWER, NORANGE, RANGEASK = {}, {}, {}, {}
-SPELLRANGE, CIDNEAR = {}, "range"              -- m243: a spell's own range answer by name; the interact distance's own ("range" = RANGE)
 local function sname(s) return type(s) == "number" and SPELLNAME[s] or s end
 local function fits(n) local need = NEEDS[n]; return need == nil or (STANCE and need[STANCE] == true) or false end
 C_Spell.IsSpellUsable = function(s)
@@ -130,7 +128,6 @@ C_Spell.IsSpellInRange = function(s, u)
     if type(s) == "string" then RANGEASK[#RANGEASK + 1] = s end      -- (by name: OV.ms.read's; the bars ask by id)
     if n and not fits(n) then return false end
     if n and NORANGE[n] then return nil end
-    if n and SPELLRANGE[n] ~= nil then return SPELLRANGE[n] end    -- m243: one spell's own answer (a shot too close)
     return RANGE[u]
 end
 CV = { SoftTargetWithLocked = "1" }
@@ -1527,73 +1524,11 @@ fight(H, False)
 check(H.eval('CV.SoftTargetWithLocked') == "2", "20. ... the fight's end: the player's 2", temp(H)[-2:])
 check(clean(H) == {}, "8. no trace in the player's-own-2 world", clean(H))
 
-# ---------------------------------------------------------------- (21) m243 THE HUNTER'S DEAD ZONE (the user's pick: hunters only)
-# the dead zone: every melee spell "out of range" (beyond melee reach), every shot "out of range" (too close: the game's one answer for
-# too close and too far), the interact distance near = in melee: the swap on (2), A = its In melee spell; a shot in range (past the
-# minimum) or the interact distance far (too far) = not; the 2-read debounce kept; a Warrior / a Mage the same place: unchanged
-def zone(L, melee, shots, cid):
-    L.execute('SPELLRANGE = { ["Wing Clip"] = %s, ["Mongoose Bite"] = %s, ["Arcane Shot"] = %s, ["Auto Shot"] = %s }; CIDNEAR = %s; SOFTNOW()'
-              % (melee, melee, shots, shots, cid))
-
-
-check("SHOTS = { HUNTER = { 75, 3044, 1978, 5116 } }" in CODE and "if said then return OV.ms.deadZone(fn) end" in BLOCK
-      and "return OV.ms.cid() == true" in BLOCK,
-      "21. (m243) the shots are the hunter's only; the dead zone read after every melee spell said out of range, by the interact distance")
-Z = world()
-check(put(Z, 1, 1, 8, 3) is True, "21. a Hunter: the bare A's In melee spell Mongoose Bite")
-Z.execute('advance(1)')
-target(Z, near=False)
-zone(Z, 'false', 'true', 'false')               # 20 yd: the shots reach
-look(Z)
-fight(Z)
-check(temp(Z) == ["SoftTargetWithLocked=0"] and not casts(press(Z)), "21. at range (a shot in range): 0, A not the swap", temp(Z))
-zone(Z, 'false', 'true', 'true')                # 9 yd: past the shots' minimum, inside the interact distance
-look(Z)
-check(temp(Z)[-1] == "SoftTargetWithLocked=0" and not casts(press(Z)), "21. a shot still in range, inside 10 yd: not the dead zone", temp(Z))
-n21 = nsent(Z)
-zone(Z, 'false', 'false', 'true')               # 6 yd: the dead zone
-Z.execute('tick(0.05)')
-check(temp(Z)[-1] == "SoftTargetWithLocked=0", "21. the dead zone's first read: nothing yet (the 2-read debounce)", temp(Z))
-look(Z)
-check(temp(Z)[-1] == "SoftTargetWithLocked=2", "21. (m243) the dead zone held 2 reads: in melee - 2", temp(Z))
-sw = word(Z, n21)
-check(sw and sw[-1].get('on') is True, "21. ... Home's swap word on", sw)
-check(is_cast(press(Z), "Mongoose Bite"), "21. ... A = the In melee spell (Mongoose Bite)")
-zone(Z, 'false', 'false', 'false')              # 40 yd: too far for the shots, far for the interact distance
-look(Z)
-check(temp(Z)[-1] == "SoftTargetWithLocked=0" and not casts(press(Z)), "21. too far for every shot: not the dead zone - 0", temp(Z))
-zone(Z, 'true', 'false', 'true')                # in melee
-look(Z)
-check(temp(Z)[-1] == "SoftTargetWithLocked=2", "21. in melee: 2 as ever", temp(Z))
-zone(Z, 'false', 'false', 'true')               # no shot answers (no ranged weapon): unchanged - not melee
-Z.execute('NORANGE["Arcane Shot"] = true; NORANGE["Auto Shot"] = true')
-look(Z)
-check(temp(Z)[-1] == "SoftTargetWithLocked=0", "21. no shot answering: not the dead zone", temp(Z))
-Z.execute('NORANGE = {}')
-zone(Z, 'false', 'false', 'true')
-look(Z)
-check(temp(Z)[-1] == "SoftTargetWithLocked=2", "21. the dead zone again: 2", temp(Z))
-Z.execute('CIDBLOCK = "BLOCKED"')
-look(Z)
-check(temp(Z)[-1] == "SoftTargetWithLocked=0", "21. the interact distance blocked: the dead zone unknown - not melee (0)", temp(Z))
-fight(Z, False)
-check(all(t.startswith("SoftTargetWithLocked=") for t in temp(Z)) and Z.eval('CV.SoftTargetWithLocked') == "1",
-      "21. the fight's end: the player's own value back; no other setting written", temp(Z))
-Z.execute('CIDBLOCK = false')
-check(clean(Z) == {}, "8. no trace in the dead zone's world", clean(Z))
-# a Warrior in the same place: the melee spell out of range, Throw (no shot of a hunter's) - not melee; a Mage: its interact distance
-for cls, slot in (("WARRIOR", 3), ("MAGE", 1)):
-    X = world(cls)
-    check(put(X, 1, 1, 8, slot) is True, "21. a %s: the bare A's In melee spell" % cls)
-    X.execute('advance(1)')
-    target(X, near=False)
-    fight(X)
-    X.execute('SPELLRANGE = { ["Rend"] = false, ["Auto Shot"] = false, ["Arcane Shot"] = false }; CIDNEAR = true; SOFTNOW()')
-    look(X)
-    want = "SoftTargetWithLocked=0" if cls == "WARRIOR" else "SoftTargetWithLocked=2"
-    check(temp(X)[-1] == want, "21. a %s at 6 yd: %s as before (the dead zone is the hunter's only)" % (cls, want), temp(X))
-    fight(X, False)
-    check(clean(X) == {}, "8. no trace in the %s's world" % cls, clean(X))
+# ---------------------------------------------------------------- (21) the hunter's dead zone stays NOT in melee (the user, 2026-12-14:
+# "I actually think that it should just show the ranged stuff to be consistant"): no shots asked, no dead-zone read - the range read is
+# 1668's (any melee spell in range = near; all of them out of range = not near)
+check("SHOTS" not in BLOCK and "deadZone" not in CODE and "if said then return false end" in BLOCK,
+      "21. no hunter dead-zone read: every melee spell out of range = not in melee (the ranged spell stays)")
 
 # ---------------------------------------------------------------- (22) m243 THE IN MELEE SPELL'S OWN COOLDOWN (holdcd's x)
 C = world()
