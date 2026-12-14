@@ -108,7 +108,12 @@ object PartyModel {
         val pad: Pad,
         /** PadMap m232: B's binding in Party mode (a tap casts it on the pick; its hold turns Party mode off) */
         val b: Spell? = null,
+        /** PadMap m242: B's Back (partycfg's `bd`, the one choice per character on B's page in the Controller room): [ButtonModes.Mode.dt]
+         *  = a double tap (B's spell casts on the press, a second B inside the window turns Party mode off), else a Hold */
+        val bBack: ButtonModes.Mode? = null,
     ) {
+        /** m242: B's Back is a double tap */
+        val bDt: Boolean get() = bBack?.dt == true
         fun slot(s: String): Spell? = if (s == "b") b else slots[s]
     }
 
@@ -178,7 +183,7 @@ object PartyModel {
             po?.int("resend"), po?.int("pbsel"), ops?.int("remove"), ops?.int("up"), ops?.int("down"), ops?.int("add"), po?.int("mdone"),
             pt?.str("row"), pt?.int("tab"), pt?.int("slot0"), pt?.int("none"), po?.int("mhold"), po?.int("pmenu"))
         Cfg(msg.optString("v", ""), slots, spell(c.optJSONObject("yc")), spell(c.optJSONObject("touch")), spells(c.optJSONArray("spells")),
-            sy, pad, spell(c.optJSONObject("b")))
+            sy, pad, spell(c.optJSONObject("b")), ButtonModes.parse(c.optJSONObject("bd")))
     }.getOrNull()
 
     fun parseBox(msg: JSONObject): Box? = runCatching {

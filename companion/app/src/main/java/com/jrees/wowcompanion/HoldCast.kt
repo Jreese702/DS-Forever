@@ -872,6 +872,7 @@ object HoldCast {
     private fun doubled(pos: Int, layer: Int) {
         log("double pos=$pos lay=$layer")
         if (watch.box) return
+        if (pos == 7) return                                                // PadMap m242: B's second tap is Back (no spell to show)
         takeover.start(pos, layer, bandClock())
         onChange?.invoke()
     }

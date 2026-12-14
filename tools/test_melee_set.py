@@ -293,7 +293,7 @@ GAME = []                                        # a key the router does not hol
 
 # ---------------------------------------------------------------- (0) the version, the notes, the rule, the only writes
 pm = SRC["padmap"]
-check('local PV = "m241"' in pm and "m241 THE IN MELEE ROW'S REVIEW" in pm and "m240 THE IN MELEE ROW, IN COMBAT ONLY" in pm
+check('local PV = "m242"' in pm and "m241 THE IN MELEE ROW'S REVIEW" in pm and "m240 THE IN MELEE ROW, IN COMBAT ONLY" in pm
       and "m240 THE MELEE / RANGE SWAP" in pm, "0. PadMap m241 (m240's notes kept)")
 check("Plan our own version" in pm and "Allow it" in pm and "Hunters first" in pm and "integrate this for all classes" in pm
       and "No wrong this needs to be in combat ONLY" in pm and "we still need a settings button on the melee one" in pm
