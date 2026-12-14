@@ -189,21 +189,68 @@ class BBackDtShotsTest {
     /** the review of 1668: an add-on older than p78 refuses B's holdMode - B's Double tap is dim there and sends nothing (no pick that
      *  snaps back with no word); Hold stays as it is */
     @Test fun anOldAddOnKeepsBsDoubleTapDim() {
-        cells.clear()
-        val v = room()
-        v.onPadTabCtl(ctl("combat", 1, 7, v = "p77"))
-        touch(v, gearX, pressGearY)
-        val page = shot(v, "bdt10_b_page_old_addon")
-        touch(v, segX(1, 2), row0Y)
-        assertTrue("p77: Double tap sends nothing", cells.isEmpty())
-        val said = shot(v, "bdt11_b_page_old_addon_said")
-        assertTrue("it says why", differ(page, said, 0, 0, w, h) > 200)
-        // p78: the same finger sends code 37 then 4
-        val n = room()
-        n.onPadTabCtl(ctl("combat", 1, 7))
-        touch(n, gearX, pressGearY)
-        touch(n, segX(1, 2), row0Y)
-        assertEquals(PadMapModel.holdModeCells(ButtonModes.V_DOUBLE), cells.last())
+        for (l in listOf("en", "es", "fr")) {
+            lang(l)
+            val sfx = if (l == "en") "" else "_$l"
+            cells.clear()
+            // p78: no note over Back (the picture the old add-on's page is held against)
+            val n = room()
+            n.onPadTabCtl(ctl("combat", 1, 7))
+            touch(n, gearX, pressGearY)
+            val fresh = shot(n, "bdt12_b_page_new_addon$sfx")
+            val v = room()
+            v.onPadTabCtl(ctl("combat", 1, 7, v = "p77"))
+            touch(v, gearX, pressGearY)
+            val page = shot(v, "bdt10_b_page_old_addon$sfx")
+            // the 1668 recheck (R3): the dim Double tap's reason stands over Back (as ZL + ZR's MODE_LTRT), not only after a finger
+            assertTrue("$l: the standing note over Back", differ(fresh, page, 780, 730, 1184, 815) > 200)
+            touch(v, segX(1, 2), row0Y)
+            assertTrue("$l: p77: Double tap sends nothing", cells.isEmpty())
+            // (R2) the finger's word is the old add-ons' one (not ZL + ZR's)
+            assertEquals("$l: what it says", PadTabPage.B_DT_OLD, said(v))
+            val shown = shot(v, "bdt11_b_page_old_addon_said$sfx")
+            assertTrue("$l: it says why (in red)", differ(page, shown, 780, 730, 1184, 815) > 200)
+            // (R1) the note stays on its own page: nothing over the spine / the left page or past the right page's edge
+            for (b in listOf(page, shown)) {
+                assertEquals("$l: the left page and the spine untouched", 0, differ(fresh, b, 0, 700, 775, 820))
+                assertEquals("$l: past the right page", 0, differ(fresh, b, 1190, 700, w, 820))
+            }
+            if (l == "en") {
+                // p78: the same finger sends code 37 then 4
+                touch(n, segX(1, 2), row0Y)
+                assertEquals(PadMapModel.holdModeCells(ButtonModes.V_DOUBLE), cells.last())
+            }
+        }
+    }
+
+    /** the 1668 recheck (R1): every note over the gear page's Back fits Back's width (404 px here) whole in en / es / fr - smaller or on
+     *  two lines, never cut, "/reload" kept - and the page draws it through sheetNote at Back's width */
+    @Test fun theNoteOverBackFitsItsPage() {
+        val maxW = (w - 56f) - (740f + 40f)
+        for (l in listOf("en", "es", "fr")) {
+            lang(l)
+            for (k in listOf(PadTabPage.B_DT_OLD, PadTabPage.MODE_LTRT, PadTabPage.SHEET_COMBAT_TAB, "Not while in combat")) {
+                val t = Tr.t(k)
+                if (l != "en" && k == PadTabPage.B_DT_OLD) assertFalse("$l: translated", t == k)
+                val base = UiKit.inkPaint(22f)
+                val nf = PadTabPage.sheetNote(t, base, maxW)
+                val p = android.graphics.Paint(base).apply { textSize = nf.size }
+                assertTrue("$l '$k': one or two lines", nf.lines.size in 1..2)
+                for (line in nf.lines) assertTrue("$l '$line' fits ${p.measureText(line)} <= $maxW", p.measureText(line) <= maxW)
+                assertEquals("$l '$k': whole, not cut", t, nf.lines.joinToString(" "))
+                assertTrue("$l '$k': no smaller than the least", nf.size >= PadTabPage.SHEET_NOTE_MIN_PX)
+                if (k == PadTabPage.B_DT_OLD) assertTrue("$l: /reload kept", nf.lines.last().contains("/reload"))
+            }
+        }
+        val src = listOf(File("../companion/app/src/main/java/com/jrees/wowcompanion/PadTabPage.kt"),
+            File("companion/app/src/main/java/com/jrees/wowcompanion/PadTabPage.kt")).first { it.canRead() }.readText()
+        assertTrue("the page draws it at Back's width", src.contains("val nf = sheetNote(Tr.t(it), pw, act.width())"))
+    }
+
+    /** the page's last word (PadTabPage's flash) */
+    private fun said(v: ControllerView): String? {
+        val pg = ControllerView::class.java.getDeclaredField("page").apply { isAccessible = true }.get(v)
+        return PadTabPage::class.java.getDeclaredField("flash").apply { isAccessible = true }.get(pg) as String?
     }
 
     @Test fun theRoom() {

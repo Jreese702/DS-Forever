@@ -2345,13 +2345,17 @@ class PadTabPage(
         val note = flash?.takeIf { SystemClock.uptimeMillis() < flashUntil } ?: if (m.combat) COMBAT else null
         val dimNote = when {
             note != null -> null
+            ROW_BHOLD in rows && bDtOld() && md?.dt != true -> B_DT_OLD          // the 1668 recheck: why B's Double tap is dim, standing
             ROW_SECOND in rows && modeNoDouble(md) -> MODE_LTRT
             !fightTab -> SHEET_COMBAT_TAB
             else -> null
         }
         (note ?: dimNote)?.let {
             val pw = UiKit.inkPaint(22f).apply { color = if (note == null) Theme.parchmentInkDim else Color.rgb(150, 30, 20); textAlign = Paint.Align.CENTER }
-            c.drawText(TextUtils.ellipsize(Tr.t(it), TextPaint(pw), x1 - x0, TextUtils.TruncateAt.END).toString(), act.centerX(), act.top - 18f, pw)
+            // the 1668 recheck: fitted to the right page's own width (Back's), smaller or on two lines - never over the spine, never cut
+            val nf = sheetNote(Tr.t(it), pw, act.width())
+            pw.textSize = nf.size
+            for ((k, line) in nf.lines.withIndex()) c.drawText(line, act.centerX(), act.top - 18f - (nf.lines.size - 1 - k) * nf.size * 1.25f, pw)
         }
         UiKit.button(c, act, "Back", glyph(7), if (isDown(DOWN_SHEET_BACK)) UiKit.Button.DOWN else UiKit.Button.UP)
     }
@@ -3778,6 +3782,33 @@ class PadTabPage(
             shrinkTo(text, p, x1 - x0 - 128f, HOLD_HINT_MIN_PX)
             return HoldHint(UiKit.fitEnd(text, p, x1 - x0 - 128f), x0 + 112f, HOLD_HINT_LINE, p.textSize)
         }
+        /** the gear page's note over Back at its smallest on one line (and on each of two) */
+        const val SHEET_NOTE_MIN_PX = 18f
+        /** where the gear page's note over Back is drawn: [lines] (one or two, centred on Back, the last on the note's line) at [size] px */
+        data class SheetNote(val lines: List<String>, val size: Float)
+        /**
+         * THE GEAR PAGE'S NOTE OVER BACK (the 1668 recheck: B_DT_OLD was centred on the right page's Back but cut to the LEFT page's width,
+         * so en / es / fr ran over the spine and off the view, es / fr losing "/reload"): [text] on one line at [base]'s size or smaller down
+         * to [SHEET_NOTE_MIN_PX]; else on two lines (split at the space that balances them best) at [base]'s size or smaller; only past
+         * that is the FIRST line cut, the second (the note's end - what to do) always kept whole. [maxW] Back's width (the right page's)
+         */
+        fun sheetNote(text: String, base: Paint, maxW: Float): SheetNote {
+            val p = Paint(base)
+            if (shrinkTo(text, p, maxW, SHEET_NOTE_MIN_PX)) return SheetNote(listOf(text), p.textSize)
+            val cuts = text.indices.filter { text[it] == ' ' }
+            fun split(i: Int) = listOf(text.substring(0, i).trimEnd(), text.substring(i + 1).trimStart())
+            p.textSize = base.textSize
+            while (true) {
+                val best = cuts.map(::split).filter { l -> l.all { it.isNotEmpty() && p.measureText(it) <= maxW } }
+                    .minByOrNull { l -> maxOf(p.measureText(l[0]), p.measureText(l[1])) }
+                if (best != null) return SheetNote(best, p.textSize)
+                if (p.textSize <= SHEET_NOTE_MIN_PX) break
+                p.textSize = maxOf(SHEET_NOTE_MIN_PX, p.textSize - 1f)
+            }
+            // too long for two lines at the least: the longest end that fits keeps line 2, the head is cut
+            val tail = cuts.map(::split).firstOrNull { p.measureText(it[1]) <= maxW } ?: return SheetNote(listOf(UiKit.fitEnd(text, p, maxW)), p.textSize)
+            return SheetNote(listOf(UiKit.fitEnd(tail[0], p, maxW), tail[1]), p.textSize)
+        }
         /** m190: the Hold spell button (touch: Book b80's page-3 code 28 opens the add-on's hold chooser) */
         private const val DOWN_HOLD = 970
         /** p75 THE MELEE / RANGE SWAP: its row's Bind chip (press id), the chip's size, the row's words, the room the Hold hint's own
@@ -3849,7 +3880,7 @@ class PadTabPage(
         const val B_DT_HELP = "Double-tap B to go Back. A press casts it at once."
         const val B_BACK_GEAR = "Hold or Double tap: its gear"
         /** the review of 1668: B's Double tap picked while the add-ons are older than this app's (PadTabCtl before p78) */
-        const val B_DT_OLD = "B's double tap needs the new add-ons: /reload the game"
+        const val B_DT_OLD = "B's double tap needs the new add-ons: /reload"
         /** p74: B bound - its Hold row */
         const val B_BACK_HOME = "Back to Home"
         /** p74b: the pad's pane buttons */
