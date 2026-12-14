@@ -317,6 +317,8 @@ class HomeEditMotion {
         @JvmField val TRASH: Int = METER + 2
         /** HOME'S BAGS WIDGET (2026-12-08): its own key after the trash's (still under [KEYS]) */
         @JvmField val BAGS: Int = METER + 3
+        /** HOME'S TRACK PAD WIDGET (issue 552): its own key after the Bags widget's (still under [KEYS]) */
+        @JvmField val TRACKPAD: Int = METER + 4
         /** the pops */
         const val MENU = 0
         const val SHEET = 1

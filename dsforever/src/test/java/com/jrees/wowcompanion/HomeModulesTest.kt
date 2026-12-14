@@ -239,7 +239,7 @@ class HomeModulesTest {
         assertFalse(m.overTrash)
         assertFalse(EditStop.MAP.removable)
         // and everything comes back from "+": the picker lists them all as Off Home
-        assertEquals(listOf(EditStop.PARTY, EditStop.CHAT, EditStop.QUEST, EditStop.CAST, EditStop.BUFFS, EditStop.METER, EditStop.BAGS), m.removed)
+        assertEquals(listOf(EditStop.PARTY, EditStop.CHAT, EditStop.QUEST, EditStop.CAST, EditStop.BUFFS, EditStop.METER, EditStop.BAGS, EditStop.TRACKPAD), m.removed)
         m.press("PAD2")                                                   // drop the map where it is
         for (s in m.removed.toList()) {
             m.openPicker()

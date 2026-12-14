@@ -172,6 +172,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         p[HomePart.METER]?.let { putBox(EditStop.METER, it) }
         // the Bags widget (2026-12-08): a widget at the foot of the chat's or the map's column
         p[HomePart.BAGS]?.let { putBox(EditStop.BAGS, it) }
+        p[HomePart.TRACKPAD]?.let { putBox(EditStop.TRACKPAD, it) }
         // HOME MODULES: the Buffs module (its own box, or its line in the party list)
         (p[HomePart.BUFFS] ?: host.buffsLine())?.let { putBox(EditStop.BUFFS, it) }
         val bs = castNow(p)
@@ -468,6 +469,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         EditStop.PARTY -> HomePart.PARTY
         EditStop.METER -> HomePart.METER
         EditStop.BAGS -> HomePart.BAGS
+        EditStop.TRACKPAD -> HomePart.TRACKPAD
         EditStop.BUFFS -> if (host.parts().containsKey(HomePart.BUFFS)) HomePart.BUFFS else if (host.buffsOnMap()) HomePart.AURAS else HomePart.PARTY
         else -> null
     }
@@ -633,6 +635,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
             EditStop.PARTY -> b[HomePart.PARTY]?.let { listOf(r(it)) }
             EditStop.METER -> b[HomePart.METER]?.let { listOf(r(it)) }
             EditStop.BAGS -> b[HomePart.BAGS]?.let { listOf(r(it)) }
+            EditStop.TRACKPAD -> b[HomePart.TRACKPAD]?.let { listOf(r(it)) }
             // HOME MODULES: the Buffs module's own box, else (its line in the party list) the list's
             // (HOME DOCKS: on the map - the map's top under its zone band, where its rows lie)
             EditStop.BUFFS -> (b[HomePart.BUFFS] ?: if (l.buffsDock == HomeLayout.ModDock.ON_MAP) b[HomePart.MAP]?.let { m ->
@@ -672,7 +675,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
     /** where each widget's tag stands (clear of what it shows) */
     private val CORNERS = mapOf(EditStop.CHAT to Corner.TOP_RIGHT, EditStop.MAP to Corner.BOTTOM_LEFT, EditStop.QUEST to Corner.TOP_RIGHT,
         EditStop.CAST to Corner.TOP_EDGE, EditStop.PARTY to Corner.TOP_RIGHT, EditStop.METER to Corner.TOP_EDGE_RIGHT,
-        EditStop.BUFFS to Corner.TOP_EDGE_RIGHT, EditStop.BAGS to Corner.TOP_EDGE_RIGHT)
+        EditStop.BUFFS to Corner.TOP_EDGE_RIGHT, EditStop.BAGS to Corner.TOP_EDGE_RIGHT, EditStop.TRACKPAD to Corner.TOP_EDGE_RIGHT)
 
     /** fix round 1: where [s]'s tag stands on its box [r]: the chat's and the card's top right inside a wide column, ON the frame's top
      *  edge in a narrow one (a third: the card's title and the chat's lines reach that corner there; the tag must hide nothing) */
@@ -682,7 +685,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         // the party list's inside its rows' top right at any width (its top edge may be the band's foot, 8 px over it)
         if (s == EditStop.PARTY) return Corner.TOP_RIGHT
         // the damage meter's ON its top edge at any width (its head line's words reach both its top corners: one line tall in a fight)
-        if (s == EditStop.METER || s == EditStop.BUFFS || s == EditStop.BAGS) return Corner.TOP_EDGE_RIGHT
+        if (s == EditStop.METER || s == EditStop.BUFFS || s == EditStop.BAGS || s == EditStop.TRACKPAD) return Corner.TOP_EDGE_RIGHT
         val at = CORNERS[s] ?: Corner.TOP_LEFT
         return if (at == Corner.TOP_RIGHT && r.width() < NARROW_TAG_W) Corner.TOP_EDGE_RIGHT else at
     }
@@ -837,7 +840,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         val top = max(bars?.bottom ?: 226f, 0f) + g
         // (HOME DOCKS: the card's menu over the column it is not in - any of its places in the chat's column, the map's otherwise)
         val cardHost = if (host.model?.page?.let { it.card.column(it) } == HomeModule.CHAT) map else chat
-        val column = s == EditStop.CHAT || s == EditStop.MAP || s == EditStop.QUEST || s == EditStop.PARTY || s == EditStop.METER || s == EditStop.BUFFS || s == EditStop.BAGS
+        val column = s == EditStop.CHAT || s == EditStop.MAP || s == EditStop.QUEST || s == EditStop.PARTY || s == EditStop.METER || s == EditStop.BUFFS || s == EditStop.BAGS || s == EditStop.TRACKPAD
         val bubbleOf = if (s.pencil && s != EditStop.PARTY_PEN) bandBox(s) else null
         // the party list's over the column it is not in
         val partyHost = if (host.model?.page?.party?.column == HomeModule.MAP) chat else map
@@ -849,8 +852,9 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         val buffsHost = if (buffsCol == HomeModule.MAP) (chat ?: map) else map
         // the Bags widget's over the column it is not in, as the damage meter's
         val bagsHost = if (host.model?.page?.mod(HomeLayout.ModId.BAGS)?.dock?.column == HomeModule.MAP) chat else map
+        val padHost = if (host.model?.page?.mod(HomeLayout.ModId.TRACKPAD)?.dock?.column == HomeModule.MAP) chat else map
         val hostCol = when (s) { EditStop.CHAT -> map; EditStop.MAP -> chat ?: map; EditStop.QUEST -> cardHost; EditStop.PARTY -> partyHost
-            EditStop.METER -> meterHost; EditStop.BUFFS -> buffsHost; EditStop.BAGS -> bagsHost; else -> null }
+            EditStop.METER -> meterHost; EditStop.BUFFS -> buffsHost; EditStop.BAGS -> bagsHost; EditStop.TRACKPAD -> padHost; else -> null }
         val topBar = topCastBox(p)
         // the horizontal extent and the room it has vertically
         var box: RectF
@@ -1174,6 +1178,10 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
                 pLine.color = Color.rgb(200, 40, 40); pLine.strokeWidth = 3f; c.drawRect(RectF(r.right - 30f, r.centerY() - 11f, r.right - 8f, r.centerY() + 11f), pLine) }
             // ONE row (the user's redesign after 1611): the bags' icons along it
             EditStop.BAGS -> for (k in 0..3) { val x = r.left + 10f + k * 34f; bar(x, r.centerY() - 14f, x + 28f, r.centerY() + 14f, Color.rgb(110, 80, 50)) }
+            // the Track Pad: its well over its two click buttons
+            EditStop.TRACKPAD -> { bar(r.left + 8f, r.top + 8f, r.right - 8f, r.bottom - 26f, Color.rgb(40, 36, 30))
+                val w = (r.width() - 20f) / 2f
+                for (k in 0..1) bar(r.left + 8f + k * (w + 4f), r.bottom - 20f, r.left + 8f + k * (w + 4f) + w, r.bottom - 8f, Color.rgb(90, 70, 45)) }
             EditStop.METER -> for (k in 0..2) { val t = r.top + 8f + k * (rowH + 2f)
                 bar(r.left + 8f, t, r.left + 8f + (r.width() - 16f) * (1f - k * 0.3f), t + rowH - 4f, cls[k]) }
             else -> {}
@@ -2195,7 +2203,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
 
     companion object {
         /** the stops a finger finds, first first (the riders over the modules; the band's pieces before them all: [bandAt]) */
-        private val TOUCH_ORDER = listOf(EditStop.QUEST, EditStop.CAST, EditStop.BUFFS, EditStop.PARTY, EditStop.METER, EditStop.BAGS, EditStop.CHAT, EditStop.MAP)
+        private val TOUCH_ORDER = listOf(EditStop.QUEST, EditStop.CAST, EditStop.BUFFS, EditStop.PARTY, EditStop.METER, EditStop.BAGS, EditStop.TRACKPAD, EditStop.CHAT, EditStop.MAP)
         /** EDIT TABS: the tab row's height over Home's frame (the page zoomed out under it), its tabs' place and size */
         const val TAB_ROW = 76f
         const val TAB_TOP = 6f

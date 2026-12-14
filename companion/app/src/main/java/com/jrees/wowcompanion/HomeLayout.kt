@@ -349,7 +349,9 @@ data class HomeLayout(
         METER(listOf(ModDock.FOOT_CHAT, ModDock.FOOT_MAP)),
         /** HOME'S BAGS WIDGET (a player, relayed 2026-12-08; [HomeBags]): the foot of the chat's or the map's column; one size (its ONE
          *  row, the user's redesign after 1611: "I think I actually want it to all just be one row" - no S / M / L), written M */
-        BAGS(listOf(ModDock.FOOT_CHAT, ModDock.FOOT_MAP));
+        BAGS(listOf(ModDock.FOOT_CHAT, ModDock.FOOT_MAP)),
+        /** HOME'S TRACK PAD WIDGET (issue 552; the user 2026-12-13; [HomeTrackpadView]): the foot of the chat's or the map's column, S / M / L */
+        TRACKPAD(listOf(ModDock.FOOT_CHAT, ModDock.FOOT_MAP));
         /** the sizes dock [d] allows: a line in the party list or the chat is one line (S); a module of its own S / M / L (Bags: M only) */
         fun sizes(d: ModDock): List<ModSize> = if (this == BAGS) listOf(ModSize.M)
             else if (d == ModDock.IN_PARTY || d == ModDock.IN_CHAT || d == ModDock.ON_MAP) listOf(ModSize.S) else ModSize.values().toList()

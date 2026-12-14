@@ -81,7 +81,7 @@ class HomeView(
     /** the controller layout has come at least once: until then the Cast view says "Waiting" where the clock would stand */
     private var barsSeen = false
 
-    private enum class Part { BARS, QUESTS, CHAT, PARTY, MAP, AURAS, STRIP, CHAT_FULL, CAST2, FIGHT_CAST, METER, BUFFS, BAGS }
+    private enum class Part { BARS, QUESTS, CHAT, PARTY, MAP, AURAS, STRIP, CHAT_FULL, CAST2, FIGHT_CAST, METER, BUFFS, BAGS, TRACKPAD }
 
     private val questPane = QuestPane(context)
     private val chatPane = ChatPane(context)
@@ -110,6 +110,9 @@ class HomeView(
      *  ONE row (the bags; an open bag alone with its items to its right) at the foot of the chat's or the map's column, off Home until
      *  Edit Home's "+" adds it */
     private val bagsView = HomeBagsView(context)
+    /** HOME'S TRACK PAD WIDGET (issue 552; the user 2026-12-13: "The track pad should be a new home widget"): the Track Pad tool's pad
+     *  at the foot of the chat's or the map's column, off Home until Edit Home's "+" adds it */
+    private val trackpadView = HomeTrackpadView(context)
     /**
      * THE CHAT'S GLIDE (b-chat-slide; the user's pick: chat going full screen should move like the map's morph). The full chat is laid
      * out ONCE at its full size and its box glides between the chat pane's place and the frame, as the map's does: a rounded window
@@ -142,7 +145,7 @@ class HomeView(
     // CLOSE is added last, so it is drawn above the module it closes
     private val views: Map<Part, View> = linkedMapOf(
         Part.BARS to barsSlot, Part.QUESTS to questPane, Part.CHAT to chatPane, Part.PARTY to partyView, Part.MAP to mapSlot,
-        Part.AURAS to auraPane, Part.METER to meterView, Part.BUFFS to buffsView, Part.BAGS to bagsView, Part.STRIP to castStrip, Part.CAST2 to castStrip2, Part.CHAT_FULL to chatSlot,
+        Part.AURAS to auraPane, Part.METER to meterView, Part.BUFFS to buffsView, Part.BAGS to bagsView, Part.TRACKPAD to trackpadView, Part.STRIP to castStrip, Part.CAST2 to castStrip2, Part.CHAT_FULL to chatSlot,
         Part.FIGHT_CAST to fightStrip,
     )
 
@@ -238,6 +241,8 @@ class HomeView(
         bagsView.onEnter = { bagsEnter() }
         bagsView.onChip = { k -> bagsKey(k) }
         bagsView.onMoved = { invalidate() }
+        trackpadView.busy = { typeWanted }
+        trackpadView.editingNow = { edit != null }
         meterView.folded = { HomeSettings.meterMin }
         // the card's CONTENT is the map's (its focus, its default focus): a change there re-lays Home when the card comes or goes
         // (p-card-invisible: it only redrew, and a pane laid without a card stayed GONE until a later quests document)
@@ -2265,6 +2270,8 @@ class HomeView(
 
     /** the off-device tests and the preview harness: the widget's view (its state, its document) */
     fun bagsWidget(): HomeBagsView = bagsView
+    /** the tests: the Track Pad widget */
+    fun trackpadWidget(): HomeTrackpadView = trackpadView
     /** the preview harness / tests: the bags document as [onFull] takes it */
     fun previewBags(bg: JSONObject) = bagsDoc(bg)
     /** the preview harness / tests: a controller press on the widget (no game: a use taps nothing without a pad) */
@@ -2707,6 +2714,7 @@ class HomeView(
         buffsView.inChat = bm?.dock == HomeLayout.ModDock.IN_CHAT
         buffsView.editing = edit != null
         bagsView.editing = edit != null
+        if (edit != null) trackpadView.arrowDone()
         val full = s.full != null && !s.takeover
         var partyIn: HomeLayoutSolver.Party? = null
         // the damage meter's wanted height (none under a module full screen: its close lays it again)
@@ -4827,7 +4835,7 @@ class HomeView(
         val c = stopBox(s) ?: return null
         val cx = c.centerX(); val cy = c.centerY()
         val pts = ArrayList<Triple<Int, Float, Float>>()
-        for (k in listOf(EditStop.CHAT, EditStop.MAP, EditStop.QUEST, EditStop.CAST, EditStop.PARTY, EditStop.METER, EditStop.BUFFS, EditStop.BAGS))
+        for (k in listOf(EditStop.CHAT, EditStop.MAP, EditStop.QUEST, EditStop.CAST, EditStop.PARTY, EditStop.METER, EditStop.BUFFS, EditStop.BAGS, EditStop.TRACKPAD))
             stopBox(k)?.let { pts += Triple(k.key, it.centerX(), it.centerY()) }
         val bar = roomBar
         val xs = bar?.slotCentres().orEmpty()
@@ -4846,6 +4854,7 @@ class HomeView(
         EditStop.PARTY -> now[Part.PARTY]
         EditStop.METER -> now[Part.METER]
         EditStop.BAGS -> now[Part.BAGS]
+        EditStop.TRACKPAD -> now[Part.TRACKPAD]
         EditStop.BUFFS -> buffsBox()
         EditStop.DIVIDER -> editView.dividerBox()
         else -> null
@@ -4853,7 +4862,7 @@ class HomeView(
     /** the part whose pose [s]'s chrome is drawn through (HomeEditView.poseOf's) */
     private fun stopPart(s: EditStop): Part? = when (s) {
         EditStop.CHAT -> Part.CHAT; EditStop.MAP -> Part.MAP; EditStop.QUEST -> Part.QUESTS
-        EditStop.CAST -> Part.STRIP; EditStop.PARTY -> Part.PARTY; EditStop.METER -> Part.METER; EditStop.BAGS -> Part.BAGS
+        EditStop.CAST -> Part.STRIP; EditStop.PARTY -> Part.PARTY; EditStop.METER -> Part.METER; EditStop.BAGS -> Part.BAGS; EditStop.TRACKPAD -> Part.TRACKPAD
         EditStop.BUFFS -> if (now.containsKey(Part.BUFFS)) Part.BUFFS else if (buffsOnMapNow()) Part.AURAS else Part.PARTY
         else -> null
     }
@@ -5000,6 +5009,7 @@ class HomeView(
         Part.METER -> HomeEditMotion.METER
         Part.BUFFS -> HomeEditMotion.BUFFS
         Part.BAGS -> HomeEditMotion.BAGS
+        Part.TRACKPAD -> HomeEditMotion.TRACKPAD
     }
     /** the box [p]'s pose turns about (its key's widget: the map for its riders, both halves for a Split bar) into [out] */
     private fun ownerBox(p: Part, out: RectF): Boolean {
@@ -5270,6 +5280,7 @@ class HomeView(
         EditStop.CHAT -> now[Part.CHAT]; EditStop.MAP -> now[Part.MAP]; EditStop.QUEST -> now[Part.QUESTS]
         EditStop.CAST -> now[Part.STRIP]; EditStop.PARTY -> now[Part.PARTY]; EditStop.METER -> now[Part.METER]
         EditStop.BAGS -> now[Part.BAGS]
+        EditStop.TRACKPAD -> now[Part.TRACKPAD]
         EditStop.BUFFS -> now[Part.BUFFS] ?: buffsBox(); else -> null
     }
     /** the parts a widget moves with it (the map takes its buffs and the card over it) */
@@ -5281,6 +5292,7 @@ class HomeView(
         EditStop.PARTY -> p == Part.PARTY
         EditStop.METER -> p == Part.METER
         EditStop.BAGS -> p == Part.BAGS
+        EditStop.TRACKPAD -> p == Part.TRACKPAD
         EditStop.BUFFS -> p == Part.BUFFS || (p == Part.AURAS && buffsOnMapNow())     // (HOME DOCKS: the map's rows carried out)
         else -> false
     }
@@ -5460,6 +5472,7 @@ class HomeView(
         on(Part.BUFFS, buffsView)?.let { return EditStop.BUFFS }
         on(Part.METER, meterView)?.let { return EditStop.METER }
         on(Part.BAGS, bagsView)?.let { return EditStop.BAGS }
+        on(Part.TRACKPAD, trackpadView)?.let { return EditStop.TRACKPAD }
         on(Part.PARTY, partyView)?.let {
             val bx = lx(partyView); val by = ly(partyView)
             // the Buffs piece's line in the list (HOME MODULES): the Buffs piece, not the list (a widget of its own, so in Party mode too)
