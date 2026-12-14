@@ -5174,8 +5174,8 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
      *  badge, as any button's hold spell wears it ([drawSetHold]'s corner and size), with the bar Home button's red swirl in it */
     /** fix/hold-ring-full (test 1668; the user on 1667: "the charging hold effect is missing on the B button"): B's charge ring round its
      *  swirl while B's press is kept for its hold (HoldCast.watch: the holdmap's bare:7, B's Back on HOLD - a double tap draws none, the
-     *  watch's own check), filling to the moment letting go surely runs Back, full ("charged") from there while held, gone on the release;
-     *  the beat as any hold's when B's Back fires. Its big face never changes (Back is no spell: no takeover is drawn). The ms to the
+     *  watch's own check), filling to the moment letting go surely runs Back, full ("charged") from there while held, gone AT the
+     *  release (the 1668 review: no beat after it). Its big face never changes (Back is no spell: no takeover is drawn). The ms to the
      *  next frame it needs */
     private fun drawHoldBack(c: Canvas, cx: Float, cy: Float, drawn: Int): Long {
         val s = c.save()
@@ -5186,12 +5186,13 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         val w = HoldCast.watch
         val up = SystemClock.uptimeMillis()
         val pos = HoldRelease.posOfCtl(HoldRelease.B)
-        val mine = w.layerOf(pos) >= 0
-        val ch = if (mine) w.charge(pos, up) else -1f
-        val fl = if (mine) w.flashAlpha(pos, up) else 0f
+        // the 1668 review: only while B is HELD - gone at the release (no beat after it: Back has run, nothing is left to show), and
+        // full ("charged") while still held after B's own fire at F (its Back ran then)
+        val mine = w.pressedAt(pos) >= 0L && !w.waiting(pos, up)               // (let go and waiting for its fire: up, gone)
+        val fh = mine && w.firedHeld(pos)
+        val ch = if (!mine) -1f else if (fh) 1f else w.charge(pos, up)
         HoldArt.badge(c, bx, by, br, HoldArt.bBackIcon(), -1f, lit = ch >= 0f)
-        if (fl > 0f) holdBeat(c, bx, by, br, HoldArt.bBackIcon(), fl)
-        else if (ch >= 0f) HoldArt.chargeRing(c, bx, by, br, ch, w.charged(pos, up))
+        if (ch >= 0f) HoldArt.chargeRing(c, bx, by, br, ch, fh || w.charged(pos, up))
         c.restoreToCount(s)
         return if (mine) 16L else Long.MAX_VALUE
     }

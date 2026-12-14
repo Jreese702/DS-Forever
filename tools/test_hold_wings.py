@@ -78,7 +78,7 @@ pm.holdOn = function() return true end
 pm.holdTab = function() return "normal" end
 pm.holdAt = function(page, set, pos, tab) if set == 1 then return HOLDS[pos] end end
 pm.holdSecs = function() return SECS end
-WowCompanion.padMapKept = function(p) return KEPT[p] == true end
+WowCompanion.padMapKept = function(p) return p ~= 7 and KEPT[p] == true end     -- as PadMap's own: it never reads B
 function TICK(s, step)
     step = step or 0.05
     local t = 0
@@ -98,7 +98,7 @@ def boot(pre=""):
 
 def main():
     ab = open(tnb.AB, encoding="utf-8").read()
-    chk("0. ActionBar nbar25 and its note (nbar21, nbar18 kept)", 'local NB = { V = "nbar54"' in ab and "nbar25 HOLD TO CAST'S VISUALS, ROUND 1533" in ab
+    chk("0. ActionBar nbar25 and its note (nbar21, nbar18 kept)", 'local NB = { V = "nbar55"' in ab and "nbar25 HOLD TO CAST'S VISUALS, ROUND 1533" in ab
         and "nbar21 THE HOLD SPELL ON THE TOP SCREEN" in ab and "nbar18 HOLD TO CAST" in ab)
     chk("0. no beads any more", "HOLD_BEADS" not in ab and "hb.beads" not in ab)
     L, G = boot()
@@ -762,7 +762,7 @@ LOOK1, LOOKN, BDBL = {}, {}, false
 pm.holdLookAt = function(p) return LOOK1[p], LOOKN[p], 3 end
 pm.fireSecs = function() return 0.678 end
 pm.ft = 17
-pm.placeRing = function(pos, set) if pos == 7 and BDBL then return true end return false, SECS end
+pm.placeRing = function(pos, set) if pos == 7 and BDBL then return true end if pos == 8 and OWNR then return false, OWNR end return false, SECS end
 local ob = WowCompanion.nbar.bBack
 WowCompanion.nbar.bBack = function(b, on) return ob(b, on or (FORCEB == true and b.p == 7)) end
 '''
@@ -797,9 +797,13 @@ def the_game_ring_and_b():
     L.execute('LOOK1[8] = %r' % (hd + 0.06))
     q0 = fr[-1][1]
     fr2 = []
-    for i in range(22):
+    cdr = b.hb.ring.cd
+    end = None
+    for i in range(30):
         L.execute('TICK(%r, %r)' % (0.02, 0.02))
         fr2.append((round(float(G.NOW) - hd, 3), frac(), b.hcharge == "charged"))
+        if end is None and b.hdGame:
+            end = float(cdr.cdStart) + float(cdr.cdDur) - hd         # the sweep as the first look re-paced it
     before = [f for t, f, c in fr2 if t < 0.494 - 1e-6]
     # (the bar's poll steps it: never still over a poll and a bit)
     chk("9. ... re-paced at the first look from where it was (no jump back, never still)", before and before[0] >= q0
@@ -807,13 +811,17 @@ def the_game_ring_and_b():
         (q0, fr2))
     # the sweep the client draws (the ring's Cooldown, every frame): re-paced at the first look to end AT the need-th look's latest
     # time (0.06 + 2 x 0.217 = 0.494 s) - nbar30 stretched it by 1 / 0.94 so it stood at 94 % there
-    cdr = b.hb.ring.cd
-    end = float(cdr.cdStart) + float(cdr.cdDur) - hd
     swept = [f for t, f, c in fr2 if not c]
-    chk("9. ... no cap: the sweep reaches 100 %% at the need-th look's latest time (ends %.3f s; 0.494)" % end,
-        abs(end - 0.494) < 0.004 and max(swept) > 0.8, (end, swept))
-    chk("9. ... never charged before the need-th look's latest time (0.494 s) with no need-th look said",
-        all(not c for t, f, c in fr2 if t < 0.494 - 1e-6) and any(c for t, f, c in fr2), fr2)
+    chk("9. ... no cap: the sweep reaches 100 %% at the need-th look's latest time (ends %.3f s; 0.494)" % (end or -1),
+        end is not None and abs(end - 0.494) < 0.004 and max(swept) > 0.8, (end, swept))
+    # nbar55 (the 1668 review): with no need-th look counted (a long frame put it past its latest time) never charged before F (0.678 s,
+    # the launcher's fire) - the sweep creeps on (rising, never full, never back) - and charged at F
+    late = [(t, f) for t, f, c in fr2 if 0.494 <= t < 0.678 - 1e-6]
+    chk("9. nbar55: no need-th look counted - never charged before F (0.678 s), charged at F",
+        all(not c for t, f, c in fr2 if t < 0.678 - 1e-6) and any(c for t, f, c in fr2 if t < 0.678 + 0.07), fr2)
+    chk("9. nbar55: ... past the latest time the sweep creeps on: rising, short of full, never an empty track",
+        late and all(late[i + 1][1] >= late[i][1] for i in range(len(late) - 1)) and late[-1][1] > late[0][1]
+        and all(0.9 < f < 1 for t, f in late) and float(cdr.cdStart) + float(cdr.cdDur) - hd <= 0.678 + 1e-6, late)
     rg = b.hb.ring
     L.execute('HELD.PAD1 = nil; TICK(0.5)')
     # a need-th look seen before its latest time: full AT it (a snap: the router counts it now)
@@ -825,34 +833,57 @@ def the_game_ring_and_b():
     chk("9. the need-th look (the router's count): charged at its next read (the bar's poll)", c1 != "charged" and b.hcharge == "charged" and rg.full.shown is True,
         (c1, b.hcharge))
     L.execute('HELD.PAD1 = nil; LOOK1[8] = nil; LOOKN[8] = nil; TICK(0.8)')
-
     # (2) B bound: the ring round its red swirl
     L.execute('FORCEB = true; TICK(0.1)')
     bb = NB.f.btn[7]
     chk("9. B bound: its red Home swirl badge (nbar50)", bb.bkOn is True and bb.hb is not None and bb.hb.shown is True
         and "home_red_swirl" in str(bb.hb.icon.tex), (bb.bkOn, bb.hb and bb.hb.icon.tex))
-    L.execute('KEPT[7] = true; HELD.PAD2 = true; TICK(0.05, 0.05)')
+    L.execute('KEPT[7] = true; HELD.PAD2 = true; TICK(0.15, 0.05)')
     hb7 = float(bb.hdAt)
-    L.execute('LOOK1[7] = %r; TICK(0.2, 0.05)' % (hb7 + 0.06))
     brg = bb.hb.ring if bb.hb is not None else None
+    chk("9. nbar55: B held, its press not yet looked at by the clock (padMapKept never reads B): no ring yet",
+        brg.shown is not True and bb.hcharge == 0, (brg.shown, bb.hcharge))
+    L.execute('LOOK1[7] = %r; TICK(0.1, 0.05)' % (hb7 + 0.06))
     c7 = bb.hcharge
-    chk("9. B held, kept: its ring fills round the swirl", brg.shown is True and isinstance(c7, float) and 0 < c7 < 1, (brg.shown, c7))
+    chk("9. B held, kept (the clock's first look at THIS press): its ring fills round the swirl", brg.shown is True and isinstance(c7, float) and 0 < c7 < 1, (brg.shown, c7))
     L.execute('LOOKN[7] = %r; TICK(0.05, 0.05)' % float(G.NOW))
     chk("9. ... charged at its need-th look (letting go now surely runs Back)", bb.hcharge == "charged" and brg.full.shown is True
         and brg.copy is not None and brg.copy.shown is True and "home_red_swirl" in str(brg.copy.tex), (bb.hcharge, brg.copy and brg.copy.tex))
-    L.execute('TICK(0.6, 0.05)')
-    chk("9. ... and stays charged while held (0.6 s on: no fade - Back has no casting look)", bb.hcharge == "charged" and brg.shown is True
+    L.execute('TICK(0.3, 0.05)')
+    # B's Back runs at F while held: the router lets the press go (its clock marks cleared) - still held, still charged
+    L.execute('LOOK1[7] = nil; LOOKN[7] = nil; TICK(0.3, 0.05)')
+    chk("9. ... and stays charged while held (0.6 s on, past its Back at F: no fade - Back has no casting look)", bb.hcharge == "charged" and brg.shown is True
         and abs(float(brg.alpha if brg.alpha is not None else 1) - 1) < 1e-9, (bb.hcharge, brg.shown, brg.alpha))
     chk("9. ... nothing on B's big face (no takeover: Back is no spell)", bb.hto is None and not (bb.hflash and bb.hflash.shown),
         (bb.hto, bb.hflash and bb.hflash.shown))
     L.execute('HELD.PAD2 = nil; TICK(0.05, 0.05)')
     chk("9. ... let go: gone", brg.shown is not True and bb.hcharge == 0, (brg.shown, bb.hcharge))
+    # nbar55 (the 1668 review): let go just after it came full (inside a hold's beat): gone AT the release all the same
+    L.execute('TICK(0.3); HELD.PAD2 = true; TICK(0.05, 0.05)')
+    hb7 = float(bb.hdAt)
+    L.execute('LOOK1[7] = %r; TICK(0.3, 0.05); LOOKN[7] = NOW; TICK(0.05, 0.05)' % (hb7 + 0.06))
+    c8 = bb.hcharge
+    L.execute('TICK(0.05, 0.05); HELD.PAD2 = nil; TICK(0.05, 0.05)')
+    chk("9. nbar55: B let go 0.05 s after its ring came full: gone at once (no beat after B's release)",
+        c8 == "charged" and brg.shown is not True and bb.hcharge == 0, (c8, brg.shown, bb.hcharge))
     L.execute('LOOK1[7] = nil; LOOKN[7] = nil; TICK(0.3)')
     # (3) B's Back on a double tap: no ring at all
     L.execute('BDBL = true; HELD.PAD2 = true; TICK(0.8, 0.05)')
     chk("9. B's Back on a double tap (placeRing's dbl): no ring while held", bb.hdDbl is True and brg.shown is not True and bb.hcharge == 0,
         (bb.hdDbl, brg.shown, bb.hcharge))
     L.execute('HELD.PAD2 = nil; BDBL = false; TICK(0.3)')
+    # nbar55: a place with its own hold time (5 looks: R 0.773 s at 17 ms frames; the clock's own 3: R 0.373, F 0.678) - its F is its own
+    # (5 x 0.217 + 0.027 = 1.112 s): with no need-th look counted, never charged before it
+    L.execute('OWNR = 0.773; HELD.PAD1 = true; TICK(0.05, 0.05)')
+    hd = float(b.hdAt)
+    L.execute('LOOK1[8] = %r' % (hd + 0.06))
+    own = []
+    for i in range(30):
+        L.execute('TICK(0.05, 0.05)')
+        own.append((round(float(G.NOW) - hd, 3), b.hcharge == "charged"))
+    chk("9. nbar55: a place's own hold time (5 looks): never charged before its own F (1.112 s) with no need-th look, charged at it",
+        abs(float(b.hdPre) - 1.112) < 0.002 and all(not c for t, c in own if t < 1.112 - 1e-6) and any(c for t, c in own if t < 1.2), (b.hdPre, own))
+    L.execute('HELD.PAD1 = nil; LOOK1[8] = nil; OWNR = nil; TICK(0.8)')
     # the source: the ring's code calls nothing protected
     import re
     src = open(tnb.AB, encoding="utf-8").read().replace("\r\n", "\n")

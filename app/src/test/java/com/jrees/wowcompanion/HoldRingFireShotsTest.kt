@@ -30,7 +30,7 @@ import kotlin.math.hypot
  * doing a hold to cast the highlight doesnt go around the full circle it stops just short at lik 90% visually"). 1637's
  * fix/ring-full-at-fire drew the ring full for 150 ms from the fire on the moving, fading morph circle - the eye caught the m206 ring
  * held at 94 % until the fire, then a badge flying off. Now the game-paced ring has no cap: it fills steadily to the moment the hold is
- * sure (F, re-paced to S by the first look's word) where the launcher fires, and the COMPLETE ring then stays still round the badge's
+ * sure (F, the launcher's fire, where it was: the 1668 review) where it fires, and the COMPLETE ring then stays still round the badge's
  * corner (the badge's picture in it) for HoldCast.FIRE_HOLD_MS before it fades - the morph running from the fire as ever.
  * HOLD_RING_SHOTS_DIR: the renders (home_ring_*: Home's A through a Normal hold, up to and past the fire).
  */
@@ -107,14 +107,15 @@ class HoldRingFireShotsTest {
     }
 
     @Test fun theFirstLookRePacesFromWhereItIs() {
-        // the first look's word at +200 says the clock's phase: S = 50 + 60 + 2 x 250 + 10 = 620 ms (F = 810): on from there, full at S
+        // a look word's pace of 620 ms at +200 (F = 810; [HoldRelease.look] gives F itself now - the watch takes any pace): on from
+        // where it is, full there
         val w = gameWatch()
         w.press(8, 0, 1_000)
         val before = w.charge(8, 1_200)
         w.look(8, 620, 1_200)
         assertEquals("no jump at the word", before, w.charge(8, 1_200), 1e-4f)
         assertTrue("faster now, still short of full just before S", w.charge(8, 1_619) in 0.99f..0.9999f)
-        assertEquals("full at S (the hold sure: the launcher fires there)", 1f, w.charge(8, 1_620), 0f)
+        assertEquals("full at its pace", 1f, w.charge(8, 1_620), 0f)
         assertTrue(w.charged(8, 1_620))
         // a word that comes after S: full at once
         val l = gameWatch(); l.press(8, 0, 1_000)
@@ -188,8 +189,8 @@ class HoldRingFireShotsTest {
 
     /**
      * Home's A (the bare Jump, its hold Lightning Shield) through a NORMAL hold at 60 fps with the m206 add-on's words: the keep, the
-     * first look 60 ms after it (S = 17 + 60 + 2 x 217 + 10 = 521 ms; F 678) - the ring at 0 / 25 / 50 / 75 / 99 % of the way, the fire
-     * at S (the launcher's, the takeover's morph from it), the complete ring still round the badge's corner through FIRE_HOLD_MS, fading,
+     * first look 60 ms after it (F 678: the 1668 review, the fire stays there) - the ring at 0 / 25 / 50 / 75 / 99 % of the way, the
+     * fire at F (the launcher's, the takeover's morph from it), the complete ring still round the badge's corner through FIRE_HOLD_MS, fading,
      * gone. Each frame's gold is counted round the ring by 15-degree sectors.
      */
     @Test fun homeNormalHoldFrames() {
@@ -229,13 +230,13 @@ class HoldRingFireShotsTest {
             .put("lay", "bare").put("key", "PAD1").put("need", 3))
         to(102)
         HoldCast.onFacecast(JSONObject().put("type", "facecast").put("pos", 8).put("hk", "look").put("key", "PAD1").put("dt", 0.06))
-        val s = 17L + 60L + 2 * 217L + 10L
-        assertEquals("the launcher's fire moved to S", t0 + s, HoldCast.release.fireAtOf(HoldRelease.A))
-        // the fill: 0 / 25 / 50 / 75 / 99 % of the way from the ring's start to S
+        val s = HoldRelease.fireMs(3, 17)
+        assertEquals("the launcher's fire stays at F (the 1668 review)", t0 + s, HoldCast.release.fireAtOf(HoldRelease.A))
+        // the fill: 0 / 25 / 50 / 75 / 99 % of the way from the ring's start to F
         val d0 = HoldCast.RING_DELAY_MS
         val fills = listOf(0, 25, 50, 75, 99).map { pc ->
             to(if (pc == 0) d0 + 1 else maxOf(103L, d0 + (s - d0) * pc / 100)); val c = HoldCast.watch.charge(8, SystemClock.uptimeMillis()); pc to (c to draw()) }
-        // the fire at S (the launcher's timer), then the beat
+        // the fire at F (the launcher's timer), then the beat
         to(s); HoldCast.fireNow(SystemClock.uptimeMillis())
         assertEquals("the fire started the takeover", 8, HoldCast.takeover.pos)
         val after = listOf(0L, 60L, 150L, HoldCast.FIRE_HOLD_MS - 5, HoldCast.FIRE_HOLD_MS + HoldCast.FIRE_FADE_MS / 4, HoldCast.FIRE_FLASH_MS + 20)

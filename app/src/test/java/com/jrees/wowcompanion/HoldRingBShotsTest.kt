@@ -27,10 +27,10 @@ import kotlin.math.hypot
 /**
  * fix/hold-ring-full (test 1668; the user on 1667, 2026-12-14: "the charging hold effect is missing on the B button"): B bound in a fight
  * (PadMap m232: its In combat binding; its hold is Back, the red Home swirl badge, test 1634) - while B's press is kept for its hold the
- * charge ring fills round the swirl, full where letting go surely runs Back (the first look's sure point S, or the need-th look's word),
- * "charged" from there while held, and when B's own fire goes (F, unchanged) the complete ring stays still round the swirl for the beat,
- * then fades. B's big face never changes for it (Back is no spell: no takeover drawn). B's Back on a double tap (the holdmap's md for
- * bare:7, HoldCast.watch.modes): no ring at all. HOLD_RING_SHOTS_DIR: the renders (home_b_ring_*).
+ * charge ring fills round the swirl, full where letting go surely runs Back (B's own fire F, unchanged, or the need-th look's word),
+ * "charged" from there while held - its Back run at F, still held: still charged - and gone AT the release (the 1668 review: no beat
+ * after it). B's big face never changes for it (Back is no spell: no takeover drawn). B's Back on a double tap (the holdmap's md for
+ * bare:7, through HoldCast.parseModes): no ring at all. HOLD_RING_SHOTS_DIR: the renders (home_b_ring_*).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -155,57 +155,93 @@ class HoldRingBShotsTest {
             .put("lay", "bare").put("key", "PAD2").put("need", 3))
         to(102)
         HoldCast.onFacecast(JSONObject().put("type", "facecast").put("pos", 7).put("hk", "look").put("key", "PAD2").put("dt", 0.06))
-        val s = 17L + 60L + 2 * 217L + 10L
         val f = HoldRelease.fireMs(3, 17)
         assertEquals("B's own fire stays at F", t0 + f, HoldCast.release.fireAtOf(HoldRelease.B))
         val d0 = HoldCast.RING_DELAY_MS
-        val fills = listOf(25, 50, 75).map { pc -> to(maxOf(103L, d0 + (s - d0) * pc / 100)); pc to (HoldCast.watch.charge(7, SystemClock.uptimeMillis()) to draw()) }
-        to(s)
-        assertEquals("full at S: letting go now surely runs Back", 1f, HoldCast.watch.charge(7, SystemClock.uptimeMillis()), 0f)
-        to(s + 80)
-        assertTrue("charged while held", HoldCast.watch.charged(7, SystemClock.uptimeMillis()))
-        val charged = draw()
-        // B's own fire at F (the launcher's timer): Back - the beat round the swirl, nothing on B's big face
-        to(f); HoldCast.fireNow(SystemClock.uptimeMillis())
+        val fills = listOf(25, 50, 75).map { pc -> to(maxOf(103L, d0 + (f - d0) * pc / 100)); pc to (HoldCast.watch.charge(7, SystemClock.uptimeMillis()) to draw()) }
+        to(f - 2)
+        assertTrue("short of full just before F", HoldCast.watch.charge(7, SystemClock.uptimeMillis()) < 1f)
+        to(f)
+        assertEquals("full at F: letting go now surely runs Back", 1f, HoldCast.watch.charge(7, SystemClock.uptimeMillis()), 0f)
+        assertTrue("charged", HoldCast.watch.charged(7, SystemClock.uptimeMillis()))
+        val full = draw()                                               // held, full, before B's own fire
+        // B's own fire at F (the launcher's timer): Back - still held, still charged (no beat, no fade); nothing on B's big face
+        HoldCast.fireNow(SystemClock.uptimeMillis())
         assertTrue("B forced up for the game at F", HoldCast.forcedMask() and 2 != 0)
-        val beat = listOf(0L, 100L, HoldCast.FIRE_HOLD_MS - 5).map { d -> to(f + d); d to draw() }
-        to(f + HoldCast.FIRE_FLASH_MS + 30)
-        val after = draw()
+        val held = listOf(0L, 100L, HoldCast.FIRE_FLASH_MS + 30, 900L).map { d -> to(f + d); d to draw() }
         buttons.invoke(cast, 0); HoldCast.padIn(0, false, false, false, false, SystemClock.uptimeMillis())
-        to(f + 900)
+        val gone = draw()                                               // the very moment B is let go
+        to(f + 1_800)
         val home = draw()
 
-        // where B's ring is: the beat against the picture after it (B up for the game in both: only the ring and the badge's lit stroke)
-        val rb = diffBox(after, beat[1].second)!!
+        // where B's ring is: the full frame against B held with no ring (only the ring and the badge's lit stroke differ)
+        val rb = diffBox(pressed, full)!!
         val cx = rb.exactCenterX().toDouble(); val cy = rb.exactCenterY().toDouble()
         val kk = CastView::class.java.getDeclaredField("k").apply { isAccessible = true }.getFloat(cast).toDouble()
         val cr = 0.486 * 16.0 * kk
         val pad = android.graphics.Rect((cx - 6 * cr).toInt(), (cy - 6 * cr).toInt(), (cx + 6 * cr).toInt(), (cy + 6 * cr).toInt())
         save(crop(held0, pad), "home_b_ring_held_000")
         for ((pc, v) in fills) save(crop(v.second, pad), "home_b_ring_fill_%03d".format(pc))
-        save(crop(charged, pad), "home_b_ring_charged")
-        for ((d, b) in beat) save(crop(b, pad), "home_b_ring_fire_plus_%03dms".format(d))
-        save(crop(after, pad), "home_b_ring_after"); save(crop(home, pad), "home_b_ring_home")
+        for ((d, b) in held) save(crop(b, pad), "home_b_ring_fire_plus_%03dms_held".format(d))
+        save(crop(gone, pad), "home_b_ring_let_go"); save(crop(home, pad), "home_b_ring_home")
         fun sec(base: Bitmap, b: Bitmap) = sectors(base, b, cx, cy, cr * 1.03, cr * (1.0 + HoldArt.RING_W))
         val fs = fills.map { (pc, v) -> Triple(pc, v.first, sec(pressed, v.second)) }
-        println("B: centre $cx, $cy r $cr; fill $fs; charged ${sec(pressed, charged)}; beat ${beat.map { it.first to sec(ready, it.second) }}; after ${sec(ready, after)}")
+        println("B: centre $cx, $cy r $cr; fill $fs; full ${sec(pressed, full)}; held after its Back ${held.map { it.first to sec(ready, it.second) }}; let go ${sec(ready, gone)}")
         assertTrue("B's ring fills round its swirl (${fs.map { it.third }})", fs[0].third in 1..fs[1].third - 1 && fs[1].third < fs[2].third)
-        assertEquals("charged: the complete ring round the swirl", 24, sec(pressed, charged))
-        for ((d, b) in beat) assertEquals("the beat after B's fire: the complete ring, still (+$d ms)", 24, sec(ready, b))
-        assertEquals("then gone", 0, sec(ready, after))
+        assertEquals("full at F: the complete ring round the swirl", 24, sec(pressed, full))
+        // (B up for the game from its fire: its face as before the press - the base is the ready picture)
+        for ((d, b) in held) assertEquals("charged while held, its Back run at F: the complete ring (+$d ms)", 24, sec(ready, b))
+        assertEquals("let go: gone AT the release (no beat after it)", 0, sec(ready, gone))
         // B's big face: never changed by its Back (no takeover - Back is no spell); the ring stays round the swirl's corner
         val face = android.graphics.Rect((rb.left - 4 * cr).toInt(), (rb.top - 4 * cr).toInt(), (rb.right + 4 * cr).toInt(), (rb.bottom + 4 * cr).toInt())
-        for ((d, b) in beat) {
+        for ((d, b) in held) {
             val dd = diffBox(ready, b, face.left.coerceAtLeast(0), face.top.coerceAtLeast(0), face.right.coerceAtMost(bd.ww), face.bottom.coerceAtMost(bd.hh))
             assertTrue("+$d ms: only round the swirl changed ($dd vs the ring's $rb)", dd != null && dd.width() <= rb.width() + 6 && dd.height() <= rb.height() + 6)
         }
         assertEquals("let go, home: the very picture before the press", null, diffBox(ready, home))
     }
 
+    @Test fun bsRingGoesAtTheReleaseEvenWhenTheReleaseIsTheFire() {
+        // the 1668 review: no early fire (an add-on without the clock's looks): B let go past F is its Back's own moment (a "sure"
+        // release) - the ring goes AT it all the same (no beat drawn round the swirl after B is up)
+        val bd = band(); val cast = bd.cast
+        HoldCast.watch.reset(); HoldCast.watch.map = setOf(HoldCast.key(0, 7)); HoldCast.watch.modes = emptyMap()
+        HoldCast.takeover.clear()
+        HoldCast.release.cn = null; HoldCast.release.ft = 17; HoldCast.release.looksSaid = false
+        HoldCast.schedule = { }; HoldCast.later = { _, _ -> }; HoldCast.gates = { true }
+        val buttons = CastView::class.java.getDeclaredMethod("onButtons", Int::class.java).apply { isAccessible = true }
+        fun draw(): Bitmap { val b = Bitmap.createBitmap(bd.ww, bd.hh, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(Theme.ink); cast.draw(c); return b }
+        val ready = draw()
+        HoldCast.watch.map = emptySet()
+        buttons.invoke(cast, 1 shl PadInput.SLOT_FACE_RIGHT)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(300))
+        val pressed = draw()
+        buttons.invoke(cast, 0)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(600))
+        HoldCast.watch.map = setOf(HoldCast.key(0, 7))
+        buttons.invoke(cast, 1 shl PadInput.SLOT_FACE_RIGHT)
+        val full = HoldCast.watch.fullMs(7)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(full + 50))
+        assertTrue("held past F: charged", HoldCast.watch.charged(7, SystemClock.uptimeMillis()))
+        val charged = draw()
+        buttons.invoke(cast, 0)
+        assertEquals("let go past F: the release is B's Back (sure)", 7, HoldCast.watch.lastFire?.first)
+        ShadowSystemClock.advanceBy(Duration.ofMillis(16))
+        val gone = draw()
+        val rb = diffBox(pressed, charged)!!
+        val cx = rb.exactCenterX().toDouble(); val cy = rb.exactCenterY().toDouble()
+        val kk = CastView::class.java.getDeclaredField("k").apply { isAccessible = true }.getFloat(cast).toDouble()
+        val cr = 0.486 * 16.0 * kk
+        fun sec(base: Bitmap, b: Bitmap) = sectors(base, b, cx, cy, cr * 1.03, cr * (1.0 + HoldArt.RING_W))
+        assertEquals("charged while held: the complete ring", 24, sec(pressed, charged))
+        assertEquals("let go: gone at once (no beat round the swirl)", 0, sec(ready, gone))
+    }
+
     @Test fun bsBackOnADoubleTapShowsNoRing() {
         val bd = band(); val cast = bd.cast
         HoldCast.watch.reset(); HoldCast.watch.map = setOf(HoldCast.key(0, 7))
-        HoldCast.watch.modes = mapOf(HoldCast.key(0, 7) to HoldRelease.PlaceMode(press = false, dbl = true))
+        // the 1668 review: the holdmap's own md for B (PadMap m242's "bare:7" d 1), through the real parse
+        HoldCast.watch.modes = HoldCast.parseModes(JSONObject("""{"type":"holdmap","on":true,"b":"bare:7","md":{"bare:7":{"p":1,"d":1,"w":300}}}"""))
         HoldCast.release.cn = 3; HoldCast.release.ft = 17; HoldCast.release.looksSaid = true
         HoldCast.schedule = { }; HoldCast.later = { _, _ -> }; HoldCast.gates = { true }
         val buttons = CastView::class.java.getDeclaredMethod("onButtons", Int::class.java).apply { isAccessible = true }

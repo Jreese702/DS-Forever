@@ -531,35 +531,23 @@ class HoldRelease {
      * release before the need-th look is let go at once: the router's looks say tap), the ring's pace the need-th look's expected time
      * (the return, ms after the press); [ready] at the need-th look fills the ring and fires at once - the up goes in the next write,
      * the game reads it in its next frame and its looks already count the hold. The fill, the casting look and the cast: one moment.
-     * fix/hold-ring-full (test 1668): the need-th look's word comes over the log (its flush, 0.15 s and more) - mostly after F, so the
-     * fire waited for F and the ring (held at 94 % until then) never looked full. [look] now returns THE SURE POINT S ([sureMs]) and the
-     * fire goes there (S <= F; S is at most n frames and 10 ms past the need-th look, so before its word whenever the log lags more): the ring fills to it.
+     * fix/hold-ring-full (test 1668): the ring is no longer held short of full (m206's 94 % cap): it fills steadily to the fire point
+     * F and is full there - [look] returns F (ms after the press) as the ring's pace, the fire stays where it was (F, or [ready]'s need-th
+     * look when its word comes first). The 1668 review: an earlier fire at the need-th look's computed latest time (f + dt + (n - 1) x
+     * (200 + f) + 10) dropped F's slack of a look's phase (200 + f - dt) - one long frame in the hold and its up beat the need-th look,
+     * so the ring went full and the casting look started while the router ran the TAP. So no fire before F without the look's own word.
      */
     @Synchronized fun look(key: String?, pos: Int, dtMs: Long, now: Long): Long? {
-        // fix/hold-ring-full: B's press too (its ring only: B's own fire and release stay as they are)
+        // fix/hold-ring-full: B's press too (its ring's pace only: B's own fire and release stay as they are)
         val b = key == "PAD2" || pos == 7
         val c = if (b) B else ctlFor(key, pos)
         if (c < 0 || st[c] !in setOf(HELD, CONFIRMED, WITHHELD, LATE) || ringAt[c] == NEVER) return null
-        val n = cnAt[c].takeIf { it > 0 } ?: return null
-        val s = sureMs(n, dtMs, fullAt[c] - t0[c])
-        if (b) return s
+        if (cnAt[c] <= 0) return null
+        val f = fullAt[c] - t0[c]
+        if (b) return f
         ringAt[c] = fullAt[c]
-        // fix/hold-ring-full: the fire at S - the need-th look has surely come (S <= F: the cast never later than before)
-        if (st[c] == CONFIRMED) markOk[c] = false
-        fireAt[c] = minOf(fireAt[c], t0[c] + s)
-        return s
-    }
-    /**
-     * fix/hold-ring-full: THE SURE POINT S (ms after the press) from the first look's word - [dtMs] the game's own time from the keep (the
-     * frame that read the down, no later than a frame f after the press) to the clock's first look; each later look comes on the first
-     * frame past 0.2 s, so the need-th is no later than f + dt + (n - 1) x (200 + f) after the press, and an up the launcher writes 10 ms
-     * past it is read after it (the frame of the look reads its input first): S = f + dt + (n - 1) x (200 + f) + 10 + the session's bump,
-     * never past [cap] (F + the bump: dt is under 200 + f). F's own assumption (no frame longer than f), one look's phase less of slack.
-     * Normal at 60 fps: 444 + dt (444 - 661 ms; F 678); at the Thor's 134 ms frames: 812 + dt (812 - 1146 ms; F 1146)
-     */
-    fun sureMs(n: Int, dtMs: Long, cap: Long): Long {
-        val f = (ft?.takeIf { it > 0 } ?: FT_UNKNOWN).toLong()
-        return (f + dtMs.coerceAtLeast(0L) + (n - 1) * (TICK_MS + f) + JITTER_MS + bump).coerceAtMost(cap)
+        if (st[c] == CONFIRMED) { markOk[c] = false; fireAt[c] = fullAt[c] }
+        return f
     }
     /** the add-on's need-th look came for the press on [key] / [pos]: its fire now. True = a fire is due now */
     @Synchronized fun ready(key: String?, pos: Int, now: Long): Boolean {

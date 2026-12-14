@@ -16,7 +16,8 @@ import org.junit.Test
  *  - let go at any moment: ring full -> the hold, always; ring not full -> the tap, but for an up let go after the need-th look and
  *    before the ring could know it - a window inside 1667's own (its ring was not full until the word or F either) and never longer;
  *  - B (bound, its hold Back): the same ring, full where letting go surely runs Back, charged until B's own fire (F, unchanged), and
- *    no ring at all when B's Back is on a double tap (the watch's generic double tap check).
+ *    no ring at all when B's Back is on a double tap (the watch's generic double tap check, from the holdmap's own md);
+ *  - the 1668 review: no fire before F without the need-th look's word (F keeps its slack for a long frame in the hold).
  */
 class HoldRingFullTest {
     private class Run(val hold: Boolean, val gameUp: Long, val fire: Long, val ringFull: Long, val needLook: Long, val oldFull: Long,
@@ -28,7 +29,7 @@ class HoldRingFullTest {
      * One press at [press] (the launcher's write and the band's reading: the same moment) of A (or B: [b]) held until [rel] (Long.MAX =
      * held on). [k] the keep's frame after the press (1..f), [j1] the frame of the clock's first look after it, [lag] the words' trip
      */
-    private fun run(n: Int, f: Int, k: Long, j1: Int, lag: Long, rel: Long, b: Boolean = false): Run {
+    private fun run(n: Int, f: Int, k: Long, j1: Int, lag: Long, rel: Long, b: Boolean = false, hitch: Long = 0L): Run {
         val ctl = if (b) HoldRelease.B else HoldRelease.A
         val pos = if (b) 7 else 8
         val key = if (b) "PAD2" else "PAD1"
@@ -37,9 +38,13 @@ class HoldRingFullTest {
         val w = HoldCast.Watch({ n }, { f }, { 0L }, { true }, { e.waitsPos(it) }, { true }, { error("the sim gives every word its time") })
             .apply { map = setOf(HoldCast.key(0, pos)) }
         val g0 = press + k
+        // the game's frames: every f ms from the keep's - the 1668 review: the one in which the second look falls due [hitch] ms longer
+        // (a long frame: that look, and every one after it, comes that much later)
+        val hIdx = j1 + (200 + f - 1) / f - 1
+        fun frame(i: Int): Long = g0 + i * f + (if (i > hIdx) hitch else 0L)
         val looks = ArrayList<Long>()
-        looks += g0 + j1 * f
-        while (looks.size < n) { val prev = looks.last(); var t = g0; while (t < prev + 200) t += f; looks += t }
+        looks += frame(j1)
+        while (looks.size < n) { val prev = looks.last(); var i = 0; while (frame(i) < prev + 200) i++; looks += frame(i) }
         val tn = looks[n - 1]
         val words = sortedMapOf<Long, MutableList<(Long) -> Unit>>()
         fun at(t: Long, fn: (Long) -> Unit) { words.getOrPut(t) { ArrayList() }.add(fn) }
@@ -75,7 +80,8 @@ class HoldRingFullTest {
             if (gameUp >= 0L && t > maxOf(gameUp, ringFull) + HoldCast.FIRE_FLASH_MS + 10) break
             t++
         }
-        var read = g0; while (read <= gameUp) read += f                  // the frame that reads the up
+        var ri = 0; while (frame(ri) <= gameUp) ri++
+        val read = frame(ri)                                             // the frame that reads the up
         val hold = looks.count { it < read } >= n
         val oldFull = minOf(tn + lag, fF)                                // 1667: full (and the fire) at the need-th look's word, or F
         return Run(hold, gameUp, fire, ringFull, tn, oldFull, plateau, beat, fullAtRel)
@@ -144,24 +150,54 @@ class HoldRingFullTest {
         }
     }
 
-    @Test fun bsLookWordNeverMovesBsFire() {
+    @Test fun theLookWordNeverMovesAFireBeforeF() {
+        // the 1668 review: the first look's word paces the ring to F and leaves every fire where it was (F; the need-th look's own
+        // word, [HoldRelease.ready], is the only earlier one) - an earlier fire at the need-th look's computed latest time dropped F's
+        // slack for a long frame (a full ring and the casting look over a TAP)
         val e = HoldRelease().apply { cn = 3; ft = 17; looksSaid = true }
         e.edge(HoldRelease.B, true, 1_000)
         assertTrue(e.keep("PAD2", 7, 0, 3, 1_030))
         val f0 = e.fireAtOf(HoldRelease.B)
-        val s = e.look("PAD2", 7, 60, 1_090)
-        assertEquals("B: its sure point for the ring (f + dt + 2 x 217 + 10)", 17L + 60L + 2 * 217L + 10L, s)
+        val fB = e.look("PAD2", 7, 60, 1_090)
+        assertEquals("B: the ring's pace is F", HoldRelease.fireMs(3, 17), fB)
         assertEquals("... and its fire where it was (F)", f0, e.fireAtOf(HoldRelease.B))
-        val a = HoldRelease().apply { cn = 3; ft = 17; looksSaid = true }
-        a.edge(HoldRelease.A, true, 1_000); a.keep("PAD1", 8, 0, 3, 1_030)
-        assertEquals("A: the same sure point", s, a.look("PAD1", 8, 60, 1_090))
-        assertEquals("... and A fires there", 1_000L + s!!, a.fireAtOf(HoldRelease.A))
+        for (dt in listOf(0L, 60L, 150L, 216L)) {
+            val a = HoldRelease().apply { cn = 3; ft = 17; looksSaid = true }
+            a.edge(HoldRelease.A, true, 1_000); a.keep("PAD1", 8, 0, 3, 1_030)
+            assertEquals("A (dt $dt): the ring's pace is F", HoldRelease.fireMs(3, 17), a.look("PAD1", 8, dt, 1_090))
+            assertEquals("... and A fires at F, never sooner without the need-th look's word", 1_000L + HoldRelease.fireMs(3, 17), a.fireAtOf(HoldRelease.A))
+        }
+    }
+
+    @Test fun aLongFrameInTheHoldStillGivesTheHoldWhereTheRingIsFull() {
+        // the 1668 review's case: Normal at the Thor's 134 ms frames, the first look 60 ms from the keep would put the need-th look's
+        // latest time at 872 ms; one long frame after the first look puts the third look past it. F (1146 ms) still waits for it: the
+        // ring full (and the casting look) only where the hold is sure, held on or let go
+        var past = 0
+        for ((n, f, h) in listOf(Triple(3, 134, 200L), Triple(3, 134, 150L), Triple(2, 134, 150L), Triple(3, 17, 60L), Triple(3, 17, 120L), Triple(4, 33, 80L)))
+            for (lag in lags(f)) for (j1 in firsts(f)) {
+                val k = f.toLong()
+                val fF = press + HoldRelease.fireMs(n, f)
+                val held = run(n, f, k, j1, lag, Long.MAX_VALUE, hitch = h)
+                if (held.needLook + f > fF) continue                     // past F's own slack too (no fire point can know it)
+                val dt = j1 * f.toLong()                                 // the first look's time from the keep
+                if (held.needLook > press + f + dt + (n - 1) * (200 + f)) past++
+                val tag = "n=$n f=$f hitch=$h lag=$lag j1=$j1"
+                assertTrue("$tag: held on, the hold (need-th look +${held.needLook - press}, fire +${held.fire - press})", held.hold)
+                for (rel in (press + HoldCast.RING_DELAY_MS)..(held.ringFull + 40L) step 9L) {
+                    val r = run(n, f, k, j1, lag, rel, hitch = h)
+                    assertTrue("$tag rel=+${rel - press}: ring full -> the hold", !r.fullAtRel || r.hold)
+                }
+            }
+        assertTrue("the long frames put the need-th look past its computed latest time ($past cases)", past > 0)
     }
 
     @Test fun bsBackOnADoubleTapDrawsNoRing() {
+        // the 1668 review: through the holdmap's own md (PadMap m242: "bare:7" d 1) - parseModes used to drop every B entry
+        val md = HoldCast.parseModes(org.json.JSONObject("""{"type":"holdmap","on":true,"b":"bare:7","md":{"bare:7":{"p":1,"d":1,"w":300}}}"""))
         val w = HoldCast.Watch({ 3 }, { 17 }, { 0L }, { true }, { false }, { true }, { 0L }).apply {
             map = setOf(HoldCast.key(0, 7))
-            modes = mapOf(HoldCast.key(0, 7) to HoldRelease.PlaceMode(press = false, dbl = true))
+            modes = md
         }
         w.press(7, 0, 1_000)
         for (t in 1_000L..2_000L step 25L) assertEquals("B's Back on a double tap: no ring at +${t - 1_000}", -1f, w.charge(7, t), 0f)
@@ -171,14 +207,20 @@ class HoldRingFullTest {
         assertTrue("on hold again: its ring", w.charge(7, 3_300) in 0f..1f)
     }
 
-    @Test fun theSurePointsInNumbers() {
-        // S = f + dt + (n - 1) x (200 + f) + 10 (dt 0 .. 200 + f); F = n x (200 + f) + f + 10
-        val e = HoldRelease()
-        for ((n, f) in listOf(2 to 17, 3 to 17, 4 to 17, 2 to 134, 3 to 134, 4 to 134)) {
-            e.ft = f
-            val lo = e.sureMs(n, 0L, Long.MAX_VALUE); val hi = e.sureMs(n, (200 + f).toLong(), Long.MAX_VALUE)
-            println("n=$n ft=$f: S ${lo}..${hi} ms, F ${HoldRelease.fireMs(n, f)} ms")
-            assertEquals("S never past F", HoldRelease.fireMs(n, f), hi)
+    @Test fun aReleaseBeforeFIsNeverSureByItself() {
+        // the 1668 review: a word that paces the ring short of F (none now does) never makes an earlier release "sure" (its takeover - and
+        // B's ghosting of another button's - starts only from F or the add-on's own word)
+        val w = HoldCast.Watch({ 3 }, { 17 }, { 0L }, { true }, { false }, { true }, { 0L }).apply { map = setOf(HoldCast.key(0, 7), HoldCast.key(0, 8)) }
+        var fired = 0
+        w.onFire = { _, _ -> fired++ }
+        val f = HoldRelease.fireMs(3, 17)
+        for (pos in listOf(7, 8)) {
+            w.press(pos, 0, 1_000)
+            w.look(pos, 500L, 1_100)
+            assertTrue("pos $pos: let go at +600 (short of F $f) is no sure release", !w.release(pos, 1_600))
+            w.press(pos, 0, 3_000)
+            assertTrue("pos $pos: let go at F, sure", w.release(pos, 3_000 + f))
         }
+        assertEquals(2, fired)
     }
 }
