@@ -684,4 +684,36 @@ class HoldCastTest {
         assertTrue("round 2: the tries start again per load / per minute", chk.contains("HoldCast.bumpTriesAgain(bumpSentWant != want, m.holdLooks, bumpLk"))
         assertTrue("the SHORT fire's ask, weakly held", host.contains("HoldCast.onBumpWanted = { me.get()?.let { h -> h.ui.post { h.lastPadMap?.let { m -> h.holdBumpCheck(m) } } } }"))
     }
+
+    /** the review of 1668: B's second tap inside the window is Back - Home starts no takeover (the casting look of a spell that never
+     *  cast); X's double tap still starts its own (the harness reaches HoldCast.doubled) */
+    @Test fun bsSecondTapStartsNoTakeover() {
+        val log0 = HoldCast.log
+        val g0 = HoldCast.gates; val s0 = HoldCast.schedule; val l0 = HoldCast.later
+        var now = 80_000L
+        try {
+            HoldCast.log = { }
+            HoldCast.clock = { now }; HoldCast.bandClock = { now }
+            HoldCast.gates = { true }; HoldCast.schedule = { }; HoldCast.later = { _, _ -> }
+            HoldCast.padReset(true); HoldCast.watch.reset(); HoldCast.takeover.clear()
+            HoldCast.onMap(JSONObject("""{"type":"holdmap","v":"m242","on":true,"b":"bare:7","why":"on","cn":3,"ft":17,
+                "md":{"bare:7":{"p":1,"d":1,"w":300},"bare:5":{"p":1,"d":1,"w":300}}}"""))
+            fun tapTwice(bit: Int) {
+                HoldCast.padIn(bit, false, false, false, false, now); now += 80
+                HoldCast.padIn(0, false, false, false, false, now); now += 120
+                HoldCast.padIn(bit, false, false, false, false, now); now += 80
+                HoldCast.padIn(0, false, false, false, false, now); now += 1000
+            }
+            tapTwice(1 shl 1)
+            assertEquals("B's second tap (Back): no takeover on Home", -1, HoldCast.takeover.pos)
+            tapTwice(1 shl 2)
+            assertEquals("X's second tap: its takeover as before", 5, HoldCast.takeover.pos)
+        } finally {
+            HoldCast.log = log0; HoldCast.padReset(true)
+            HoldCast.gates = g0; HoldCast.schedule = s0; HoldCast.later = l0
+            HoldCast.release.cn = null; HoldCast.release.ft = null; HoldCast.watch.reset(); HoldCast.takeover.clear()
+            HoldCast.clock = { android.os.SystemClock.uptimeMillis() }; HoldCast.bandClock = { android.os.SystemClock.elapsedRealtime() }
+            HoldCast.onMap(JSONObject("""{"type":"holdmap","v":"m242","why":"none"}"""))
+        }
+    }
 }

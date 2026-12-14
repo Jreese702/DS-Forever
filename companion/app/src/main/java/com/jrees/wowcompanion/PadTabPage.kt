@@ -2188,7 +2188,8 @@ class PadTabPage(
                 (if (ButtonModes.onPress(md, modeJump(sl, view == "combat"))) 0 else 1)
             ROW_SECOND -> listOf(Seg("Hold", ButtonModes.V_HOLD), Seg("Double tap", ButtonModes.V_DOUBLE, off = modeNoDouble(md))) to
                 (if (md?.dt == true) 1 else 0)
-            ROW_BHOLD -> listOf(Seg("Hold", ButtonModes.V_HOLD), Seg("Double tap", ButtonModes.V_DOUBLE)) to (if (md?.dt == true) 1 else 0)   // p78
+            ROW_BHOLD -> listOf(Seg("Hold", ButtonModes.V_HOLD), Seg("Double tap", ButtonModes.V_DOUBLE, off = bDtOld() && md?.dt != true)) to
+                (if (md?.dt == true) 1 else 0)                                // p78 (dim on a pre-p78 add-on: it refuses B)
             ROW_TIME, ROW_BTIME -> if (md?.dt == true) {
                 val cur = ButtonModes.window(md)
                 val shown = (SEG_WINDOWS + cur).distinct().sorted()
@@ -2486,7 +2487,7 @@ class PadTabPage(
             if (!sr.contains(x, y)) return true
             if (m.combat) { say(COMBAT); return true }
             val sg = segs[sj]
-            if (sg.off) { say(MODE_LTRT); return true }
+            if (sg.off) { say(if (row == ROW_BHOLD) B_DT_OLD else MODE_LTRT); return true }
             if (row in SkillAlert.ROWS) {
                 // an alert that is off: a choice in its rows turns it on first (as its rows' chips did)
                 if (row != SkillAlert.ROW_ON && lk == null) alertTap(sl, side, SkillAlert.ROW_ON, 1)
@@ -2516,6 +2517,9 @@ class PadTabPage(
     /** LT + RT (ZL + ZR): both triggers held, none free for the launcher's code - no double tap there (the coordinator, 2026-12-07:
      *  "For those buttons, grey out Double tap with a short note") */
     private fun modeNoDouble(md: ButtonModes.Mode?): Boolean = shown() == 4 && md?.dt != true
+    /** the review of 1668: the add-on's PadTabCtl is older than p78 (its holdMode refuses B: the pick would snap back with no word) -
+     *  B's Double tap is dim and says why; an unknown version (no padtabctl yet) is taken as new */
+    private fun bDtOld(): Boolean = ctl?.cv?.let { it < 78 } == true
     /** a finger on chip [id]: its next value to the add-on, shown at once */
     private fun modeTap(id: Int, m: PadMapModel.Map) {
         if (m.combat) { say(COMBAT); return }
@@ -2610,7 +2614,8 @@ class PadTabPage(
             if (hr != null) c.drawText(TextUtils.ellipsize(Tr.t(hr.name), TextPaint(ps), x1 - x0 - 128f - (if (gears.any { it.first == DOWN_GEAR_HOLD }) GEAR_W else 0f), TextUtils.TruncateAt.END).toString(), x0 + 112f, r2 + 80f, ps)
         }
         // p74 (the user on test 1642: "if somthing is bount to B I want it to vcery clearly show the alt skill as back to home and cant be
-        // changed"): B bound on the In combat tab - its Hold row: the red Home swirl, "Back to Home", the lock, "Can't be changed"
+        // changed"): B bound on the In combat tab - its Hold row: the red Home swirl, "Back to Home"
+        // (p78: the lock is gone - the row names B's Back as set, its gear changes it)
         if (sl?.pos == 7 && fightTab && shown() == 1 && entry != null) {
             val hb = HoldArt.bBackIcon()
             UiKit.spell(c, hb, x0 + 8f, r2 + 8f, 80f, UiKit.Spell.KNOWN)
@@ -2619,7 +2624,8 @@ class PadTabPage(
             val holdWord = Tr.t(if (modeNow(sl, true)?.dt == true) "Double tap" else "Hold")
             c.drawText(holdWord, x0 + 112f, r2 + 34f, pl)
             c.drawText(Tr.t(B_BACK_HOME), x0 + 112f, r2 + 80f, ps)
-            c.drawText(UiKit.fitEnd(Tr.t(B_BACK_GEAR), pd, x1 - x0 - 128f), x0 + 112f, r2 + HOLD_HINT_LINE, pd)
+            val bg = bGearHint(Tr.t(B_BACK_GEAR), pd, w)                    // (the review of 1668: es / fr shrink to fit, not cut)
+            c.drawText(bg.text, bg.x, r2 + bg.dy, Paint(pd).apply { textSize = bg.size })
         }
         drawSwapRow(c, m, sl, w)                                            // p75 / p76: the In melee row (the In combat tab's)
         drawGears(c, m, sl, gears)
@@ -3764,6 +3770,14 @@ class PadTabPage(
             while (p.measureText(text) > maxW && p.textSize > minPx) p.textSize = maxOf(minPx, p.textSize - 1f)
             return p.measureText(text) <= maxW
         }
+        /** p78: the pane's line under B's "Back to Home" ([B_BACK_GEAR]) - on its own line under the name, its size or smaller down to
+         *  [HOLD_HINT_MIN_PX] so the es / fr words keep their end (where to change it), cut only past that (the review of 1668) */
+        fun bGearHint(text: String, base: Paint, w: Float): HoldHint {
+            val x0 = SPLIT + 40f; val x1 = w - 56f
+            val p = Paint(base)
+            shrinkTo(text, p, x1 - x0 - 128f, HOLD_HINT_MIN_PX)
+            return HoldHint(UiKit.fitEnd(text, p, x1 - x0 - 128f), x0 + 112f, HOLD_HINT_LINE, p.textSize)
+        }
         /** m190: the Hold spell button (touch: Book b80's page-3 code 28 opens the add-on's hold chooser) */
         private const val DOWN_HOLD = 970
         /** p75 THE MELEE / RANGE SWAP: its row's Bind chip (press id), the chip's size, the row's words, the room the Hold hint's own
@@ -3834,12 +3848,13 @@ class PadTabPage(
         const val B_HOLD_HELP = "Hold B to go Back. A tap casts it."
         const val B_DT_HELP = "Double-tap B to go Back. A press casts it at once."
         const val B_BACK_GEAR = "Hold or Double tap: its gear"
+        /** the review of 1668: B's Double tap picked while the add-ons are older than this app's (PadTabCtl before p78) */
+        const val B_DT_OLD = "B's double tap needs the new add-ons: /reload the game"
         /** p74: B bound - its Hold row */
         const val B_BACK_HOME = "Back to Home"
         /** p74b: the pad's pane buttons */
         private const val PP_SELECT = 1; private const val PP_SKILL = 2; private const val PP_GEAR = 3
         private const val DOWN_SELECT = 961
-        const val B_CANT_CHANGE = "Can't be changed"
         const val ROW_SECOND = "second"
         const val ROW_TIME = "time"
 

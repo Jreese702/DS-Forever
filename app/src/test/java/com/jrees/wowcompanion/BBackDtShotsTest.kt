@@ -78,11 +78,11 @@ class BBackDtShotsTest {
     }
     private val dt300 get() = JSONObject().put("dt", 1)
 
-    private fun ctl(view: String, set: Int, pos: Int): PadMapModel.Ctl {
+    private fun ctl(view: String, set: Int, pos: Int, v: String = "p78"): PadMapModel.Ctl {
         val top = PadMapModel.topOf(view)
         val c = JSONObject().put("on", true).put("view", view).put("top", top).put("focus", "buttons").put("pos", pos).put("mrow", 0)
             .put("tcur", PadMapModel.TABS.indexOf(top) + 1).put("set", set).put("shown", set).put("lay", "swap").put("cbpn", 0).put("cbps", 1)
-        return PadMapModel.parseCtl(JSONObject().put("type", "padtabctl").put("v", "p78").put("c", c))!!
+        return PadMapModel.parseCtl(JSONObject().put("type", "padtabctl").put("v", v).put("c", c))!!
     }
 
     private val cells = ArrayList<List<Pair<String, Int>>>()
@@ -159,6 +159,51 @@ class BBackDtShotsTest {
         HoldCast.onMap(JSONObject("""{"type":"holdmap","v":"m242","on":true,"b":"bare:7","why":"on","cn":3,"ft":17}"""))
         assertTrue("Hold: none (B's ring as before)", HoldCast.modes.isEmpty())
         HoldCast.onMap(JSONObject("""{"type":"holdmap","v":"m242","why":"none"}"""))
+    }
+
+    /** the review of 1668: the pane's line under B's "Back to Home" keeps its end in es / fr (shrunk to fit, not cut) */
+    @Test fun theGearLineFitsEveryLanguage() {
+        val pd = UiKit.inkPaint(24f)
+        for (l in listOf("en", "es", "fr")) {
+            lang(l)
+            val t = Tr.t(PadTabPage.B_BACK_GEAR)
+            if (l != "en") assertFalse("$l: translated", t == PadTabPage.B_BACK_GEAR)
+            val hint = PadTabPage.bGearHint(t, pd, w.toFloat())
+            assertEquals("$l: the whole line (where to change it)", t, hint.text)
+            assertTrue("$l: no smaller than the hints' least", hint.size >= PadTabPage.HOLD_HINT_MIN_PX)
+        }
+        val src = listOf(File("../companion/app/src/main/java/com/jrees/wowcompanion/PadTabPage.kt"),
+            File("companion/app/src/main/java/com/jrees/wowcompanion/PadTabPage.kt")).first { it.canRead() }.readText()
+        assertTrue("the pane draws it through bGearHint", src.contains("val bg = bGearHint(Tr.t(B_BACK_GEAR), pd, w)"))
+        assertFalse("no plain cut of it left", src.contains("UiKit.fitEnd(Tr.t(B_BACK_GEAR)"))
+        // the old locked row's words are gone (the app's and the es / fr files')
+        assertFalse(src.contains("B_CANT_CHANGE"))
+        for (l in listOf("es", "fr")) {
+            val j = listOf(File("../companion/app/src/main/assets/companion/i18n/$l.json"), File("companion/app/src/main/assets/companion/i18n/$l.json"))
+                .first { it.canRead() }.readText()
+            assertFalse("$l: the old lock's words", j.contains("\"B's hold is always Back\"") || j.contains("\"Can't be changed\""))
+            assertTrue("$l: the old add-ons' word", j.contains("\"${PadTabPage.B_DT_OLD}\""))
+        }
+    }
+
+    /** the review of 1668: an add-on older than p78 refuses B's holdMode - B's Double tap is dim there and sends nothing (no pick that
+     *  snaps back with no word); Hold stays as it is */
+    @Test fun anOldAddOnKeepsBsDoubleTapDim() {
+        cells.clear()
+        val v = room()
+        v.onPadTabCtl(ctl("combat", 1, 7, v = "p77"))
+        touch(v, gearX, pressGearY)
+        val page = shot(v, "bdt10_b_page_old_addon")
+        touch(v, segX(1, 2), row0Y)
+        assertTrue("p77: Double tap sends nothing", cells.isEmpty())
+        val said = shot(v, "bdt11_b_page_old_addon_said")
+        assertTrue("it says why", differ(page, said, 0, 0, w, h) > 200)
+        // p78: the same finger sends code 37 then 4
+        val n = room()
+        n.onPadTabCtl(ctl("combat", 1, 7))
+        touch(n, gearX, pressGearY)
+        touch(n, segX(1, 2), row0Y)
+        assertEquals(PadMapModel.holdModeCells(ButtonModes.V_DOUBLE), cells.last())
     }
 
     @Test fun theRoom() {
