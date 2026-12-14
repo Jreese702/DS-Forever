@@ -831,7 +831,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     /** tcd1: the fight-cooldown fraction for the slot drawn at layer [li], position [src] with override [fb]: the bare layer's fight
      *  faces (facecd), else a trigger layer's own slot or In-combat spell (trigcd); nothing for a command / Party mode / toolbar picture */
     private fun slotFightCd(li: Int, src: Int, fb: Btn?, now: Long): Float = when {
-        fb != null && fb.swapped -> swapCdLeft(li * 8 + src)                // the 1667 review: the In melee spell's own, never its Press's
+        fb != null && fb.swapped -> swapCdLeft(li * 8 + src, now)              // the 1667 review: the In melee spell's own, never its Press's
         fb != null && isRadialCmd(fb) -> radialCmdCd(fb.id, li, src, now)
         fb != null && fb.k == "spell" && !isTrigFight(fb) -> fightCdLeft(src, now)
         li in 1 until STATE_LAYERS && (fb == null || isTrigFight(fb)) -> trigCdLeft(li * 8 + src, now)
@@ -848,11 +848,25 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         return if (li in 1 until STATE_LAYERS) trigCdLeft(li * 8 + src, now) else fcNone()
     }
 
+    /** PadMap m243 (the user, 2026-12-14: "finish those other things"): every CURRENT `holdcd`'s `x` - each place's In melee spell's own
+     *  cooldown (a spell, a macro's spell now) on the app's clock, the key as [swapRefs]' */
+    private val swapCdStart = LongArray(32)
+    private val swapCdDur = LongArray(32)
+    fun swapCooldowns(cds: Map<Int, PadMapModel.FaceCd>, arrivalMs: Long) {
+        swapCdDur.fill(0L)
+        for ((key, cd) in cds) if (key in 0..31) { swapCdStart[key] = PadMapModel.cdStartMs(cd, arrivalMs); swapCdDur[key] = PadMapModel.cdDurMs(cd) }
+        invalidate()
+    }
     /** the 1667 review: the face wearing the In melee spell ([swapOverride]) never shows its PRESS's cooldown (facecd / trigcd are the
-     *  press's place's); the In melee spell's own where the add-on says one - an item's (or a macro's item now) from the `itemcd`
-     *  document, as a bag item's hold has - else none (no document carries an In melee spell's cooldown) */
-    private fun swapCdLeft(key: Int): Float {
+     *  press's place's); the In melee spell's own: m243 a spell's from `holdcd`'s `x` ([swapCooldowns]), an item's (or a macro's item
+     *  now) from the `itemcd` document, as a bag item's hold has - else none */
+    private fun swapCdLeft(key: Int, now: Long): Float {
         val r = swapRefs?.get(key) ?: return fcNone()
+        val d = swapCdDur.getOrNull(key) ?: 0L
+        if (d > 0L) {
+            val left = swapCdStart[key] + d - now
+            if (left > 0L) return fcSaid(left, d, (left.toFloat() / d).coerceIn(0f, 1f))
+        }
         val item = when {
             r.layer == "item" -> r.key?.removePrefix("i:")?.toIntOrNull()
             r.item -> r.id

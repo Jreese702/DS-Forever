@@ -515,9 +515,16 @@ object PadMapModel {
      * m190 HOLD TO CAST: the `holdcd` message - each hold spell's running cooldown by its place ("<layer>:<pos>", layer bare / lt / rt /
      * ltrt) -> the key layer * 8 + position - 1 (Home's band index); EMPTY = none runs. Null when it is not one. The whole state each time.
      */
-    fun parseHoldCd(msg: JSONObject): kotlin.collections.Map<Int, FaceCd>? {
+    fun parseHoldCd(msg: JSONObject): kotlin.collections.Map<Int, FaceCd>? = parsePlaceCds(msg, "k")
+
+    /** PadMap m243 (the user, 2026-12-14: "finish those other things"): the same `holdcd` message's `x` - each place's IN MELEE spell's
+     *  own running cooldown (In combat's; a spell, a macro's spell now) by the same keys; EMPTY = none runs (an add-on before m243 too).
+     *  Home's face wearing the In melee spell sweeps by it, never by its Press's ([CastView.swapCooldowns]) */
+    fun parseSwapCd(msg: JSONObject): kotlin.collections.Map<Int, FaceCd>? = parsePlaceCds(msg, "x")
+
+    private fun parsePlaceCds(msg: JSONObject, field: String): kotlin.collections.Map<Int, FaceCd>? {
         if (msg.optString("type") != "holdcd") return null
-        val k = msg.optJSONObject("k") ?: return emptyMap()
+        val k = msg.optJSONObject(field) ?: return emptyMap()
         val out = HashMap<Int, FaceCd>()
         for (place in k.keys()) {
             val parts = place.split(':')

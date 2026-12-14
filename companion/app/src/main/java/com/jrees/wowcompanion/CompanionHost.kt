@@ -6150,7 +6150,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             // replayed one counts, the last one wins)
             "wingsplan" -> WingsPlan.parse(msg)?.let { TopWings.plan(it) }
             "holdcast" -> if (current) HoldCast.onHoldCast(msg)             // m195: the fired hold's own cast (the takeover's end)
-            "holdcd" -> if (current) PadMapModel.parseHoldCd(msg)?.let { homeView.onHoldCd(it) }
+            "holdcd" -> if (current) {
+                PadMapModel.parseHoldCd(msg)?.let { homeView.onHoldCd(it) }
+                PadMapModel.parseSwapCd(msg)?.let { homeView.onSwapCd(it) }          // PadMap m243: the In melee spells' own (`x`)
+            }
             // p75 THE MELEE / RANGE SWAP (PadMap m240): the swap on / off now - Home's buttons wear their swaps while it is on
             "swap" -> if (current) homeView.onSwapWord(msg.optBoolean("on", false))
             "faceswap" -> if (current) PressLog.swap(msg)?.let { l -> Log.i("WCPAD", l); DiagLog.event("pad", l) }

@@ -187,9 +187,21 @@ class HoldCastUiTest {
         assertTrue(kt("SpellsOverlay.kt").contains("holdHint(c, box.left + 80f, HINT_Y)"))
         val host = kt("CompanionHost.kt")
         assertTrue(host.contains("\"holdmap\" -> if (current) HoldCast.onMap(msg)") && !host.contains("holdprobe") && host.contains("HoldCast.onFacecast(msg)")
-            && host.contains("\"holdcd\" -> if (current) PadMapModel.parseHoldCd(msg)?.let { homeView.onHoldCd(it) }")
+            && host.contains("\"holdcd\" -> if (current) {") && host.contains("PadMapModel.parseHoldCd(msg)?.let { homeView.onHoldCd(it) }")
             && host.contains("\"holdcast\" -> if (current) HoldCast.onHoldCast(msg)"))
         assertTrue("the press log knows the hold way", PressLog.PATHS.contains("slothold"))
+    }
+
+    /** PadMap m243: the holdcd routing on its own (theDrawingHooks stops earlier at its PER TAB check): the holds' own and the In melee spells' own (`x`) */
+    @Test fun theHoldCdRouting() {
+        val host = kt("CompanionHost.kt").replace("\r\n", "\n")
+        val at = host.indexOf("\"holdcd\" -> if (current) {")
+        assertTrue("the holdcd word is routed while current", at >= 0)
+        val end = host.indexOf("\n            }\n", at)
+        assertTrue("the holdcd block closes", end > at)
+        val body = host.substring(at, end)
+        assertTrue("the holds' own cooldowns reach Home", body.contains("PadMapModel.parseHoldCd(msg)?.let { homeView.onHoldCd(it) }"))
+        assertTrue("the In melee spells' own cooldowns reach Home", body.contains("PadMapModel.parseSwapCd(msg)?.let { homeView.onSwapCd(it) }"))
     }
 
     /** 19: round 1533 (the user: "The red outline is an eyesore we should just shade the ability like we do with the glyphs"): one shade

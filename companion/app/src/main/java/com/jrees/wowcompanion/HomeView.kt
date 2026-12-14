@@ -1256,6 +1256,9 @@ class HomeView(
     /** every CURRENT `holdcd` (PadMap m190): the hold spells' own cooldowns onto their badges */
     fun onHoldCd(cds: Map<Int, PadMapModel.FaceCd>) = castView.holdCooldowns(cds, android.os.SystemClock.elapsedRealtime())
 
+    /** PadMap m243: the same `holdcd`'s `x` - the In melee spells' own cooldowns onto the swapped faces' sweeps */
+    fun onSwapCd(cds: Map<Int, PadMapModel.FaceCd>) = castView.swapCooldowns(cds, android.os.SystemClock.elapsedRealtime())
+
     /** the fight as the latest word says it: the padmap's `combat`, or a newer CURRENT `facewatch`'s `fight` (Tracking after test18:
      *  "have the app also honour the fight flag from faceswap/facewatch"; faceswap carries none) */
     private var fightNow = false

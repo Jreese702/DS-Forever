@@ -2048,9 +2048,9 @@ class PadTabPage(
         if (sl == null || !holdHere(m) || talkKind() != TALK_NONE || carryNow() != null || toolAt(shown(), pos) != null ||
             chooserList() != null || sheetNow(m, sl) != 0) return null
         if (sl.kind == PadMapModel.Kind.FIXED && !(PadMapModel.isFace(sl) && view == "combat")) return null
-        // where its Bind is off for want of a bar slot (a chosen form's own In combat entry: bindTap does nothing there) the row is no
-        // Bind either - no tint, nothing sent (the 1667 review)
-        if (sl.kind != PadMapModel.Kind.FIXED && sl.storage == null && !stickHere()) return null
+        // where its Bind is off for want of a bar slot the row is no Bind either - no tint, nothing sent (the 1667 review); test 1669: a
+        // chosen form's own place binds by touch as the pad's A does ([formBindable])
+        if (sl.kind != PadMapModel.Kind.FIXED && sl.storage == null && !stickHere() && !formBindable(sl)) return null
         val y = 188f + PANE_ROW1
         return RectF(SPLIT + 40f, y, w - 56f - GEAR_W - 8f, y + 100f)
     }
@@ -2657,7 +2657,7 @@ class PadTabPage(
         val moveOff = touchMoveOff(m, sl)
         if (filled) padBtn(c, moveAt(w, h), "Move", gMove, when {
             moveOff -> UiKit.Button.DISABLED; isDown(DOWN_MOVE) -> UiKit.Button.DOWN; else -> UiKit.Button.UP })
-        val canChange = if (face && fightTab) !m.combat else !fixed && sl?.storage != null && !m.combat && !(fightTab && m.paused)
+        val canChange = if (face && fightTab) !m.combat else !fixed && (sl?.storage != null || formBindable(sl)) && !m.combat && !(fightTab && m.paused)
         if (!fixed || (face && fightTab)) padBtn(c, act, if (fightTab) "Bind combat spell" else "Bind", gBind, when {
             !canChange || !changeHere() -> UiKit.Button.DISABLED
             isDown(DOWN_CHANGE) -> UiKit.Button.DOWN
@@ -2672,6 +2672,20 @@ class PadTabPage(
         val formOwn = view == "combat" && sl?.kind == PadMapModel.Kind.COMBAT && sl.storage == null && sl.stick == null
         return m.combat || (sl?.storage == null && !formOwn) || sl?.kind == PadMapModel.Kind.BIND
     }
+    /** test 1669 (the user, 2026-12-14: "finish those other things and include them too"; MELEE_SET_PLAN's "Not in this build": "On touch,
+     *  a chosen form's own In combat entry cannot be bound (its Bind is off); the pad's A can"): a chosen form's own place on the In
+     *  combat tab (its own entry, or none yet - no bar slot of its own: storage null) binds by touch as the pad's A does - Bind and its
+     *  Press row send Book's page-4 code 2 ([fingerChooser]: PadTabCtl's chooseOpen runs bindMain, the A that opens the chooser on the
+     *  place with the form named; out of combat only, as every bind). Only while the room holds the controller (chooseOpen needs it);
+     *  never B on the bare set (the game's Back), a stick, a binding or a base face */
+    private fun formBindable(sl: PadMapModel.Slot?): Boolean =
+        sl != null && ctl?.on == true && view == "combat" && formNow() != null && sl.storage == null && sl.stick == null &&
+            (sl.kind == PadMapModel.Kind.COMBAT || sl.kind == PadMapModel.Kind.NONE) && !(shown() == 1 && pos == 7)
+    /** (tests) the touch set's Bind lit now */
+    fun touchBindLit(): Boolean = map?.let { m ->
+        val sl = slotOf(m, shown(), pos); val fixed = sl?.kind == PadMapModel.Kind.FIXED
+        !fixed && (sl?.storage != null || formBindable(sl)) && !m.combat && !(view == "combat" && m.paused) && changeHere()
+    } == true
     /** (tests) the touch set's Move lit now */
     fun touchMoveLit(): Boolean = map?.let { m -> !touchMoveOff(m, slotOf(m, shown(), pos)) } == true
 
@@ -2717,7 +2731,7 @@ class PadTabPage(
                 else {
                     val fixed = sl?.kind == PadMapModel.Kind.FIXED
                     val face = PadMapModel.isFace(sl)
-                    val canChange = if (face && view == "combat") !m.combat else !fixed && sl?.storage != null && !m.combat && !(view == "combat" && m.paused)
+                    val canChange = if (face && view == "combat") !m.combat else !fixed && (sl?.storage != null || formBindable(sl)) && !m.combat && !(view == "combat" && m.paused)
                     if (!fixed || (face && view == "combat")) UiKit.button(c, act, "Bind", glyph(8), when {
                         !canChange -> UiKit.Button.DISABLED; isDown(DOWN_CHANGE) -> UiKit.Button.DOWN; else -> UiKit.Button.UP })
                 }
@@ -3435,7 +3449,7 @@ class PadTabPage(
             sl.kind == PadMapModel.Kind.FIXED && !(view == "combat" && PadMapModel.isFace(sl)) -> {}
             m.combat -> say(COMBAT)
             stickHere() -> fingerChooser(shown())                                             // p52: the eight's chooser
-            sl.kind != PadMapModel.Kind.FIXED && sl.storage == null -> {}
+            sl.kind != PadMapModel.Kind.FIXED && sl.storage == null && !formBindable(sl) -> {}     // test 1669: a form's own place binds
             view == "combat" && m.paused && !PadMapModel.isFace(sl) -> say(PAUSED_LINE)              // m40
             // b-bind-hold-triggers: the set on show NOW (a trigger held) is the one it goes on, released or not
             else -> fingerChooser(shown())                                                    // p69: the add-on's too

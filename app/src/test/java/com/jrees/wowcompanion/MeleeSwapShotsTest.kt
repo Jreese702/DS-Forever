@@ -103,9 +103,10 @@ class MeleeSwapShotsTest {
     /** the add-on's padtabctl (p76; [ver] another's): `xr` on the In combat tab only (PTX.meleeThere), `mg` the gear's own row while the
      *  focus is "modes"; [form] the In combat tab's chosen form (0 = Caster) */
     private fun ctl(view: String, set: Int, pos: Int, focus: String = "buttons", krow: Int = 0, mrow: Int = 0, mg: Int = 0, sheet: Int = 0,
-                    srow: Int = 0, note: String? = null, chooser: JSONObject? = null, form: Int = 0, ver: String = "p76"): PadMapModel.Ctl {
+                    srow: Int = 0, note: String? = null, chooser: JSONObject? = null, form: Int = 0, ver: String = "p76",
+                    on: Boolean = true): PadMapModel.Ctl {
         val top = PadMapModel.topOf(view)
-        val c = JSONObject().put("on", true).put("view", view).put("top", top).put("focus", focus).put("pos", pos)
+        val c = JSONObject().put("on", on).put("view", view).put("top", top).put("focus", focus).put("pos", pos)
             .put("tcur", PadMapModel.TABS.indexOf(top) + 1).put("set", set).put("shown", set).put("lay", "swap").put("cbpn", 0).put("cbps", 1)
         if (krow > 0) c.put("krow", krow)
         if (mrow > 0) c.put("mrow", mrow)
@@ -491,9 +492,12 @@ class MeleeSwapShotsTest {
         } finally { ItemCd.reset() }
     }
 
-    /** the 1667 review's two touch nits: a chosen form's own In combat entry (no bar slot) - its Press row is no Bind (its Bind is off:
-     *  no tint, nothing sent) and the touch Move is lit and carries it (the add-on's carryStart does, p65); the caster's own entry and
-     *  the place's other rows unchanged */
+    /** the 1667 review: a chosen form's own In combat entry (no bar slot) - the touch Move is lit and carries it (the add-on's carryStart
+     *  does, p65). Test 1669 (the user, 2026-12-14: "finish those other things and include them too"; the plan's "On touch, a chosen
+     *  form's own In combat entry cannot be bound (its Bind is off); the pad's A can"): its Bind and its Press row bind it by touch as
+     *  the pad's A does - Book's page-4 code 2 (PadTabCtl's chooseOpen: bindMain on the form's place) - and the app's chooser opens; a
+     *  form's place with no entry yet the same; never in a fight, never while the room does not hold the controller; the caster's own
+     *  entry and the place's other rows unchanged */
     @Test fun aFormsOwnEntryByTouch() {
         val v = room(forms = true)
         val pg = v.page()
@@ -502,19 +506,79 @@ class MeleeSwapShotsTest {
         v.onPadTabCtl(ctl("combat", 2, 5, form = CAT)); cells.clear()
         val before = shot(v, "ms36_cat_form_claw_touch_move_lit")
         assertTrue("the form's own Claw: the touch Move lit", pg.touchMoveLit())
+        assertTrue("test 1669: the form's own Claw: its Bind lit", pg.touchBindLit())
         ev(v, MotionEvent.ACTION_DOWN, rowX, rowY(292f)); pause(40)
-        assertEquals("no tint on the form's own Press row", 0, differ(before, shot(v, "ms_tmp2"), 780, 292, 1100, 392))
+        val tint = shot(v, "ms_tmp2")
+        assertTrue("test 1669: a finger on the form's own Press row tints it", differ(before, tint, 780, 292, 1100, 392) > 200)
         ev(v, MotionEvent.ACTION_UP, rowX, rowY(292f)); pause(60)
-        assertTrue("the form's own Press row: nothing ($cells)", cells.isEmpty())
-        touch(v, 878f, 754f)
+        assertEquals("test 1669: the form's own Press row = A's Bind (page-4 code 2)", listOf(PadMapModel.chooseCells()), cells)
+        shot(v, "ms37_cat_form_claw_press_row_bind_by_touch_chooser")
+        // the Bind button itself (a fresh room: the chooser above is open)
+        val b = room(forms = true); b.onPadTabCtl(ctl("combat", 2, 5, form = CAT)); cells.clear()
+        shot(b, "ms38_cat_form_claw_bind_lit")
+        touch(b, 1000f, 875f)
+        assertEquals("test 1669: the Bind button = A's Bind", listOf(PadMapModel.chooseCells()), cells)
+        // LT + Y: no entry of the form's yet - bound the same way (the pad's A opens the chooser there too)
+        val e = room(forms = true); e.onPadTabCtl(ctl("combat", 2, 6, form = CAT)); cells.clear()
+        assertTrue("test 1669: the form's empty place: its Bind lit", e.page().touchBindLit())
+        touch(e, 1000f, 875f)
+        assertEquals(listOf(PadMapModel.chooseCells()), cells)
+        // the touch Move carries it
+        val mv = room(forms = true); mv.onPadTabCtl(ctl("combat", 2, 5, form = CAT)); cells.clear()
+        touch(mv, 878f, 754f)
         assertEquals("the touch Move carries it", listOf(listOf(PadMapModel.ROW_PADTAB to PadMapModel.COL_CARRY)), cells)
-        // the place's own Hold row still binds its hold (a fresh room: the Move above left the button carried)
+        // the place's own Hold row still binds its hold
         val r = room(forms = true); r.onPadTabCtl(ctl("combat", 2, 5, form = CAT)); cells.clear()
         touch(r, rowX, rowY(408f))
         assertEquals(listOf(PadMapModel.holdCells()), cells)
-        // a fight: the Move off
-        val f = room(combat = true, forms = true); f.onPadTabCtl(ctl("combat", 2, 5, form = CAT))
+        // a fight: the Move and the Bind off, a finger on the Press row sends nothing
+        val f = room(combat = true, forms = true); f.onPadTabCtl(ctl("combat", 2, 5, form = CAT)); cells.clear()
         assertFalse(f.page().touchMoveLit())
+        assertFalse("a fight: no Bind", f.page().touchBindLit())
+        touch(f, rowX, rowY(292f)); touch(f, 1000f, 875f)
+        assertTrue("a fight: nothing ($cells)", cells.isEmpty())
+        // the room not holding the controller (its sync only): the form's place stays unbound by touch (chooseOpen needs the room on)
+        val off = room(forms = true); off.onPadTabCtl(ctl("combat", 2, 5, form = CAT, on = false)); cells.clear()
+        assertFalse(off.page().touchBindLit())
+        touch(off, rowX, rowY(292f))
+        assertTrue("not held: nothing ($cells)", cells.none { it == PadMapModel.chooseCells() })
+    }
+
+    /** test 1669 (PadMap m243; the plan's "a spell In melee spell has no cooldown sweep (no document carries its cooldown)"): the
+     *  `holdcd` document's `x` carries each place's In melee spell's own cooldown; Home's face wearing it sweeps by it - never the
+     *  Press's (facecd), nor the place's hold's (`k`) */
+    @Test fun homesInMeleeFaceSweepsByItsOwnCooldown() {
+        lang("en")
+        val doc = JSONObject().put("type", "holdcd").put("v", "m243")
+            .put("k", JSONObject().put("bare:8", JSONObject().put("d", 20).put("l", 10)))
+            .put("x", JSONObject().put("bare:8", JSONObject().put("d", 30).put("l", 15)).put("lt:5", JSONObject().put("d", 10).put("l", 5)))
+        assertEquals("x: the bare A (7) and LT + X (12)", setOf(7, 12), PadMapModel.parseSwapCd(doc)!!.keys)
+        assertEquals(30.0, PadMapModel.parseSwapCd(doc)!![7]!!.dur, 0.001)
+        assertEquals("k stays the holds'", setOf(7), PadMapModel.parseHoldCd(doc)!!.keys)
+        assertEquals("an add-on before m243: none", emptyMap<Int, PadMapModel.FaceCd>(),
+            PadMapModel.parseSwapCd(JSONObject().put("type", "holdcd").put("v", "m242")))
+        assertNull(PadMapModel.parseSwapCd(JSONObject().put("type", "facecd")))
+        val cast = homeBand()
+        cast.swapRefs = PadMapModel.swapRefs(PadMapModel.parse(padmap())!!, combat = true)
+        cast.swapLive = true                                                // the bare A wears Raptor Strike, LT + X Mongoose Bite
+        val ready = bandShot(cast); save(ready, "ms39_home_in_melee_faces_ready")
+        // the holds' cooldowns alone (k): never on the swapped big face
+        cast.holdCooldowns(PadMapModel.parseHoldCd(doc)!!, SystemClock.elapsedRealtime())
+        val holdOnly = bandShot(cast)
+        cast.holdCooldowns(emptyMap(), SystemClock.elapsedRealtime())
+        cast.swapCooldowns(PadMapModel.parseSwapCd(doc)!!, SystemClock.elapsedRealtime())
+        val sweep = bandShot(cast); save(sweep, "ms40_home_in_melee_face_its_own_cooldown_sweep")
+        assertTrue("the In melee spell's own sweep", differ(ready, sweep, 0, 0, bandW, bandH) > 400)
+        assertTrue("not the hold's picture", differ(holdOnly, sweep, 0, 0, bandW, bandH) > 400)
+        // the swap off: the game's own face, no sweep of the In melee spell's
+        cast.swapLive = false
+        val own = bandShot(cast)
+        cast.swapCooldowns(emptyMap(), SystemClock.elapsedRealtime())
+        assertEquals("the swap off: the In melee cooldown never drawn", 0, differ(own, bandShot(cast), 0, 0, bandW, bandH))
+        // run out: none
+        cast.swapLive = true
+        cast.swapCooldowns(PadMapModel.parseSwapCd(doc)!!, SystemClock.elapsedRealtime() - 40_000L)
+        assertEquals("run out: ready again", 0, differ(ready, bandShot(cast), 0, 0, bandW, bandH))
     }
 
     /** the 1667 review (PadTabCtl p76 carryStart): X on a chosen form's own In combat entry moves it - the pane's Move (X) and X's press
