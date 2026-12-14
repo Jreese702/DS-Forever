@@ -3310,8 +3310,7 @@ class MapView(context: Context) : View(context) {
 
     /** the party's names, in the game's order: none in a raid (more than four others) */
     private fun partyNames(): List<String> {
-        val g = liveGroup()
-        return if (g.size in 1..4) g.map { it.name }.filter { it.isNotEmpty() && it != "?" }.distinct() else emptyList()
+        return GroupMembers.party(liveGroup())
     }
 
     private fun memberOf(key: Int): GroupMembers.Member? = liveGroup().firstOrNull { MapList.memberKey(it.name) == key }
@@ -3330,13 +3329,9 @@ class MapView(context: Context) : View(context) {
 
     /** the row's second line: how far they are, or why not */
     private fun memberLine(mem: GroupMembers.Member?): String {
-        if (mem == null) return "Not in range"
-        if (mem.offline) return "Offline"
         val r = rect?.takeIf { it.valid }
         val wx = map?.optDouble("wx", Double.NaN) ?: Double.NaN; val wy = map?.optDouble("wy", Double.NaN) ?: Double.NaN
-        val far = if (r == null || mem.cont == null || mem.cont != r.continent || wx.isNaN() || wy.isNaN()) CustomPin.OTHER_ZONE
-            else "${hypot(mem.wx - wx, mem.wy - wy).roundToInt()} yd"
-        return if (mem.dead) "Dead · $far" else far
+        return GroupMembers.line(mem, r?.continent, wx, wy)
     }
 
     /** the pin on that member ([key]), focused and following them; on them already: cleared */

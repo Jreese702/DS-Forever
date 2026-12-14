@@ -374,6 +374,46 @@ class CustomPinShotsTest {
         return v
     }
 
+    /** the user's pick 2026-12-13 ("Party rows in the Map room"): Home's party rows (1655) in the room's list too */
+    @Test fun mapRoomListsThePartyAndAOnAMemberPinsThem() {
+        val v = room()
+        fun mem(n: String, x: Double, y: Double, cls: String, col: String) =
+            JSONObject().put("n", n).put("c", cls).put("col", col).put("wx", wx(y)).put("wy", wy(x)).put("cont", 0)
+        fun pos(vararg g: JSONObject) {
+            val a = JSONArray(); for (m in g) a.put(m)
+            v.updatePos(JSONObject().put("x", PX).put("y", PY).put("mapID", 1429).put("grp", a).put("grpN", g.size)); frames(v, 2)
+        }
+        val anna = mem("Anna", 0.50, 0.55, "PRIEST", "ffffffff"); val bert = mem("Bert", 0.30, 0.70, "WARRIOR", "ffc69b6d")
+        pos(anna, bert)
+        assertEquals(listOf("Anna", "Bert"), v.listMembers())
+        rkey(v, "PADDRIGHT")
+        repeat(6) { if (field<Int>(v, "listIndex") != 0) rkey(v, "PADDUP") }
+        assertEquals("no pin, no Polestar: Anna heads the list", 0, field<Int>(v, "listIndex"))
+        pos(anna, bert)
+        roomShot(v, "08_map_room_party_rows")
+        rkey(v, "PAD1")
+        val p = CustomPin.pin
+        assertNotNull("A on Anna's row: the pin on her", p)
+        assertEquals("Anna", p!!.who); assertTrue(CustomPin.focused)
+        assertEquals(1429, p.map); assertEquals(0.50, p.x, 1e-3); assertEquals(0.55, p.y, 1e-3)
+        assertEquals(wx(0.55), p.wx, 0.5); assertEquals(wy(0.50), p.wy, 0.5)
+        assertEquals("the cursor stays on her row (the pin's row came above it)", 1, field<Int>(v, "listIndex"))
+        pos(anna, bert)
+        roomShot(v, "09_map_room_pin_on_anna")
+        rkey(v, "PAD1")
+        assertNull("A again clears it", CustomPin.pin)
+        assertEquals(0, field<Int>(v, "listIndex"))
+        // another continent: no pin, a line instead
+        pos(mem("Anna", 0.5, 0.5, "PRIEST", "ffffffff").put("cont", 1))
+        rkey(v, "PAD1")
+        assertNull("in another zone: no pin", CustomPin.pin)
+        // a raid's many: no rows; the party gone: none
+        pos(*Array(5) { mem("R$it", 0.5, 0.5, "MAGE", "ff3fc7eb") })
+        assertTrue(v.listMembers().isEmpty())
+        pos()
+        assertTrue("the party went: its rows go", v.listMembers().isEmpty())
+    }
+
     @Test fun mapRoomAOnAnEmptySpotSetsThePinOnItClearsItAndItsRowFocusesAndClears() {
         val v = room()
         val c0 = v.cursorNow()

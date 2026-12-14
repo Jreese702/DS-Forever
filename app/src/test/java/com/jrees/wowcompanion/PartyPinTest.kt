@@ -155,7 +155,21 @@ class PartyPinTest {
     private val homes = ArrayList<Pair<HomeView, MapView>>()
     private var trackingWas = "vanilla"
 
-    @Before fun fresh() { CustomPin.reset() }
+    /** pictures only when PARTY_SHOTS_DIR is set (PARTY_ART_ROOT = an art root laid out like the app's) */
+    private val out: java.io.File? = System.getenv("PARTY_SHOTS_DIR")?.let { java.io.File(it).also { d -> d.mkdirs() } }
+    private fun shot(r: Rig, name: String) {
+        val d = out ?: return
+        settle(); lay(r.home, W, H)
+        val bm = android.graphics.Bitmap.createBitmap(W, H, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bm); c.drawColor(Theme.ink); r.home.draw(c)
+        java.io.File(d, "$name.png").outputStream().use { bm.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Before fun fresh() {
+        CustomPin.reset()
+        System.getenv("PARTY_ART_ROOT")?.let { root ->
+            ArtHarvest::class.java.getDeclaredField("rootDir").apply { isAccessible = true }.set(null, java.io.File(root)) }
+    }
     @After fun done() {
         for ((h, m) in homes) { m.worldDone(); h.giveBack() }
         homes.clear()
@@ -234,7 +248,9 @@ class PartyPinTest {
         repeat(8) { if (r.map.listSel() != ka) key(r, "PADDUP") }
         if (r.map.listSel() != ka) repeat(8) { if (r.map.listSel() != ka) key(r, "PADDDOWN") }
         assertEquals(ka, r.map.listSel())
+        shot(r, "01_home_party_rows")
         key(r, "PAD1")
+        shot(r, "02_home_pin_on_anna")
         val p = CustomPin.pin
         assertNotNull("A on Anna: the pin", p)
         assertEquals("Anna", p!!.who)

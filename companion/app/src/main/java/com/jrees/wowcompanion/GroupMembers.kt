@@ -1,6 +1,7 @@
 package com.jrees.wowcompanion
 
 import org.json.JSONArray
+import kotlin.math.roundToInt
 
 /**
  * THE GROUP ON THE MAP (b-group-map; the user: party / raid members on the Map room, the map module and Home's small map, in their
@@ -18,6 +19,20 @@ object GroupMembers {
      * this are gone, so one lost "no group" document (or a stream that stopped) can never keep a dot on the map.
      */
     const val STALE_MS = 3000L
+
+    /** the party's names for a list's rows (Home's map module and the Map room), in the game's order: none in a raid (more than
+     *  four others) - forty rows would bury the quests */
+    fun party(live: List<Member>): List<String> =
+        if (live.size in 1..4) live.map { it.name }.filter { it.isNotEmpty() && it != "?" }.distinct() else emptyList()
+
+    /** a member row's second line: how far from the player (on [cont] at [wx] / [wy]; NaN = not known), or why not */
+    fun line(mem: Member?, cont: Int?, wx: Double, wy: Double): String {
+        if (mem == null) return "Not in range"
+        if (mem.offline) return "Offline"
+        val far = if (cont == null || mem.cont == null || mem.cont != cont || wx.isNaN() || wy.isNaN()) CustomPin.OTHER_ZONE
+            else "${kotlin.math.hypot(mem.wx - wx, mem.wy - wy).roundToInt()} yd"
+        return if (mem.dead) "Dead \u00b7 $far" else far
+    }
 
     /** the members still drawn at [nowMs] when [members] came at [atMs] (both on one clock, e.g. SystemClock.uptimeMillis) */
     fun live(members: List<Member>, atMs: Long, nowMs: Long): List<Member> =

@@ -1385,7 +1385,8 @@ class WorldMapRoomView(context: Context) : View(context) {
             listHeader = header, hoverCity = hoverCity ?: hoverNear, hoverFocused = hoverQuest != null && hoverQuest == focusQid,
             hoverTracked = hoverQuest?.let { q -> logEntry(q)?.let { trackedQ(it) } } ?: false, sideBarOn = sideBarOn(), sideBarHere = sideBarHere(),
             hoverOther = region == MapRoomKeys.Region.MAP && (travelHover() != null || gossipUnder()), pinUnder = pinUnder(), pinCan = pinCan(),
-            listPin = region == MapRoomKeys.Region.LIST && rows.getOrNull(listIndex) == MapQuestBook.Row.Pin)
+            listPin = region == MapRoomKeys.Region.LIST && rows.getOrNull(listIndex) == MapQuestBook.Row.Pin,
+            listMember = (rows.getOrNull(listIndex) as? MapQuestBook.Row.Member)?.name?.takeIf { region == MapRoomKeys.Region.LIST })
     }
 
     // ---------------------------------------------------------------- THE CUSTOM PIN ([CustomPin]; the user, 2026-11-30: "On both maps I
@@ -1455,12 +1456,75 @@ class WorldMapRoomView(context: Context) : View(context) {
     /** the tests: the pin's point drawn last frame (null: none) */
     fun pinDrawn(): FloatArray? = pinAtPx
 
+    // ---------------------------------------------------------------- THE PARTY IN THE LIST (the user's pick 2026-12-13, after Home's
+    // map module got them in 1655): a row per party member under the pin's row, as Home's ([GroupMembers.party]: none in a raid); A on
+    // it sets the custom pin on them - focused, following them (Home's map module moves it: [CustomPin.shouldFollow]) - A again clears
+    // it. Read only: the group the position ticks already send.
+    private fun liveGroup(): List<GroupMembers.Member> = GroupMembers.live(group, groupAt, SystemClock.uptimeMillis())
+    private fun memberPinned(name: String): Boolean = CustomPin.pin?.who == name
+    /** the player's continent and world yards (the room's own spot through its map's rect), or null */
+    private fun playerWorld(): Triple<Int, Double, Double>? {
+        if (px.isNaN() || playerMap == 0) return null
+        val w = model.world(playerMap)?.takeIf { it.valid } ?: return null
+        return Triple(w.continent, w.wx(py.toDouble()), w.wy(px.toDouble()))
+    }
+    private fun memberPin(name: String) {
+        memberPinDo(name)
+        // the cursor stays on their row (the pin's row comes and goes above it)
+        if (region == MapRoomKeys.Region.LIST) listRows().indexOf(MapQuestBook.Row.Member(name)).takeIf { it >= 0 }?.let { listIndex = it }
+        invalidate()
+    }
+    private fun memberPinDo(name: String) {
+        if (memberPinned(name)) { pinClear(); return }
+        val mem = liveGroup().firstOrNull { it.name == name } ?: return
+        val w = if (playerMap == 0) null else model.world(playerMap)?.takeIf { it.valid }
+        if (w == null || mem.cont == null || mem.cont != w.continent) { say("$name is in another zone"); return }
+        val u = w.nx(mem.wy); val v = w.ny(mem.wx)
+        val inZone = u in 0.0..1.0 && v in 0.0..1.0
+        CustomPin.set(CustomPin.Pin(w.continent, mem.wx, mem.wy, playerMap, u, v, if (inZone) model.name(playerMap) else "",
+            System.currentTimeMillis(), who = mem.name))
+        android.util.Log.i("WCMAP", "custom pin: set on a party member in the Map room")
+        say(CustomPin.SET_LINE)
+        onPinChanged?.invoke()
+    }
+    private val pRingM = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 3f }
+    private val clipM = Path()
+    /** a party member's row (Home's MapView.drawMember in the room's row frame): their class picture in a ring of their class colour,
+     *  the name in it, how far ("Other zone", "Dead", "Offline"); the gold pin at the right while the custom pin follows them */
+    private fun drawMemberRow(c: Canvas, name: String, row: RectF, i: Int) {
+        if (region == MapRoomKeys.Region.LIST && i == listIndex && optQuest == 0 && confirmId == 0) UiKit.focus(c, row)
+        val mem = liveGroup().firstOrNull { it.name == name }
+        val col = mem?.color ?: Theme.dim
+        val rad = 22f; val cx = row.left + 12f + rad; val cy = row.centerY()
+        pFill.color = Color.argb(255, 8, 6, 4); c.drawCircle(cx, cy, rad, pFill)
+        mem?.cls?.let { UiKit.classIcon(it) }?.let { b ->
+            val save = c.save()
+            clipM.reset(); clipM.addCircle(cx, cy, rad - 2f, Path.Direction.CW); c.clipPath(clipM)
+            c.drawBitmap(b, null, RectF(cx - rad, cy - rad, cx + rad, cy + rad), pBmp)
+            c.restoreToCount(save)
+        }
+        pRingM.color = col; c.drawCircle(cx, cy, rad, pRingM)
+        val pinned = memberPinned(name)
+        val tx = cx + rad + 14f; val tw = row.right - 12f - tx - (if (pinned) 40f else 0f)
+        val np = UiKit.bodyPaint(24f, col)
+        c.drawText(ellipsize(np, name, tw), tx, row.top + 34f, np)
+        val pw = playerWorld()
+        val lp = UiKit.bodyPaint(20f, Theme.text)
+        c.drawText(Tr.t(ellipsize(lp, GroupMembers.line(mem, pw?.first, pw?.second ?: Double.NaN, pw?.third ?: Double.NaN), tw)),
+            tx, row.top + 34f + 26f, lp)
+        if (pinned) CustomPinArt.draw(c, row.right - 26f, row.bottom - 12f, 38f, glow = CustomPin.focused)
+        rowHits.add(row to i)
+    }
+    /** the tests: the list's party rows (names, in order) */
+    fun listMembers(): List<String> = listRows().mapNotNull { (it as? MapQuestBook.Row.Member)?.name }
+
     // ---------------------------------------------------------------- THE QUEST BOOK (the user after b104: every quest, by zone)
     private val book = MapQuestBook()
     private var listIndex = 0
     private var listScroll = 0f
     private fun entries() = questLog.map { MapQuestBook.Entry(it.optInt("id", 0), it.optString("zone", "")) }
-    private fun listRows() = book.rows(entries(), polestar = runCatching { polestar() }.getOrNull() != null, pin = CustomPin.pin != null)
+    private fun listRows() = book.rows(entries(), polestar = runCatching { polestar() }.getOrNull() != null, pin = CustomPin.pin != null,
+        members = GroupMembers.party(liveGroup()))
 
     /** the shown map's headers first and open (its quests' headers, then its own name); the map's side only */
     private fun refreshTop() {
@@ -2534,6 +2598,7 @@ class WorldMapRoomView(context: Context) : View(context) {
                 is MapQuestBook.Row.Quest -> drawQuestRow(c, r.id, RectF(panelR.left + 8f, y, panelR.right - 8f, y + h), i, numbers)
                 MapQuestBook.Row.Polestar -> drawPolestarRow(c, RectF(panelR.left + 8f, y, panelR.right - 8f, y + h), i)
                 MapQuestBook.Row.Pin -> drawPinRow(c, RectF(panelR.left + 8f, y, panelR.right - 8f, y + h), i)
+                is MapQuestBook.Row.Member -> drawMemberRow(c, r.name, RectF(panelR.left + 8f, y, panelR.right - 8f, y + h), i)
             }
             y += h + ROW_GAP
         }
@@ -2574,6 +2639,7 @@ class WorldMapRoomView(context: Context) : View(context) {
         is MapQuestBook.Row.Quest -> 12f + max(CHECK_PX, titleLayout(r.id, titleWFor(r.id)).height.toFloat()) + objLines(r.id) * 26f + 8f
         MapQuestBook.Row.Polestar -> 12f + 30f + (if (runCatching { polestar() }.getOrNull()?.words != null) 26f else 0f) + 8f
         MapQuestBook.Row.Pin -> 12f + 30f + 26f + 8f
+        is MapQuestBook.Row.Member -> 12f + 30f + 26f + 8f
     }
 
     /** pg1 / D6: Polestar's header line ("Polestar · Westfall"): the star and the words in its light blue, a hairline under them */
@@ -2621,7 +2687,9 @@ class WorldMapRoomView(context: Context) : View(context) {
         CustomPinArt.draw(c, row.left + 34f, row.top + 44f, 38f, glow = false)
         val tp = UiKit.bodyPaint(24f, CustomPin.GOLD)
         c.drawText(Tr.t(ellipsize(tp, Tr.t(CustomPin.WORD), row.width() - 80f)), row.left + 60f, row.top + 34f, tp)
-        val line = listOf(p.zone, Tr.t(CustomPin.distanceLine(pinYd()))).filter { it.isNotEmpty() }.joinToString(" \u00b7 ")
+        // on a party member: whom it follows (Home's card says the same), else its zone
+        val line = listOf(p.who?.let { CustomPin.followLine(it) } ?: p.zone, Tr.t(CustomPin.distanceLine(pinYd()))).filter { it.isNotEmpty() }
+            .joinToString(" \u00b7 ")
         val wp = UiKit.bodyPaint(20f, Theme.text)
         c.drawText(ellipsize(wp, line, row.width() - 80f), row.left + 60f, row.top + 34f + 26f, wp)
         rowHits.add(row to i)
@@ -2798,6 +2866,8 @@ class WorldMapRoomView(context: Context) : View(context) {
                     out += Prompt(listOf(glyph("a")), if (CustomPin.focused) "Unfocus" else "Focus")
                     out += Prompt(listOf(glyph("x")), CustomPin.CLEAR_WORD)
                 }
+                // a party member's row: A sets the pin on them / clears it (as Home's list)
+                is MapQuestBook.Row.Member -> out += Prompt(listOf(glyph("a")), if (memberPinned(row.name)) CustomPin.CLEAR_WORD else CustomPin.SET_WORD)
                 null -> {}
             }
             // (no B Back: B is Home here, the room bar's swirl carries it; fix/room-glyphs - but B closes an open quest panel first)
@@ -3301,6 +3371,7 @@ class WorldMapRoomView(context: Context) : View(context) {
             MapRoomKeys.Do.ClearPin -> pinClear()
             MapRoomKeys.Do.PinFocus -> pinToggle()
             MapRoomKeys.Do.PinClear -> pinClear()
+            is MapRoomKeys.Do.MemberPin -> memberPin(d.name)
             MapRoomKeys.Do.Dungeons -> openDungeons()
             MapRoomKeys.Do.None -> {}
         }
@@ -3503,6 +3574,12 @@ class WorldMapRoomView(context: Context) : View(context) {
                     val sel = listIndex == i && region == MapRoomKeys.Region.LIST
                     region = MapRoomKeys.Region.LIST; listIndex = i; setListCursor(follow = false)
                     if (long) pinClear() else if (sel) pinToggle()
+                }
+                // a party member's row: a touch selects it, a second one (or a long press) is A
+                is MapQuestBook.Row.Member -> {
+                    val sel = listIndex == i && region == MapRoomKeys.Region.LIST
+                    region = MapRoomKeys.Region.LIST; listIndex = i; setListCursor(follow = false)
+                    if (sel || long) memberPin(r.name)
                 }
                 null -> {}
             }

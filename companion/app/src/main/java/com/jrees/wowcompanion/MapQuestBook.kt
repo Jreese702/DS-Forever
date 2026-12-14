@@ -19,6 +19,8 @@ class MapQuestBook {
         object Polestar : Row()
         /** the custom pin ([CustomPin]): under Polestar's row (A focus / unfocus, X clear) */
         object Pin : Row()
+        /** a party member (the user's pick 2026-12-13, as Home's list): under the pin's row; A sets the pin on them / clears it */
+        data class Member(val name: String) : Row()
     }
 
     /** one quest of the log as the book needs it */
@@ -46,11 +48,12 @@ class MapQuestBook {
         return tops + all.filter { it.first !in topZones }
     }
 
-    /** [polestar]: a Polestar step is shown - its row first; [pin]: the custom pin's row under it */
-    fun rows(log: List<Entry>, polestar: Boolean = false, pin: Boolean = false): List<Row> {
+    /** [polestar]: a Polestar step is shown - its row first; [pin]: the custom pin's row under it; [members]: the party under them */
+    fun rows(log: List<Entry>, polestar: Boolean = false, pin: Boolean = false, members: List<String> = emptyList()): List<Row> {
         val out = ArrayList<Row>()
         if (polestar) out.add(Row.Polestar)
         if (pin) out.add(Row.Pin)
+        for (m in members) out.add(Row.Member(m))
         for ((zone, ids) in groups(log)) {
             val open = isOpen(zone)
             out.add(Row.Header(zone, ids.size, open))

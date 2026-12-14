@@ -64,6 +64,8 @@ object MapRoomKeys {
         object PinFocus : Do()
         /** X on the pin's list row: it goes */
         object PinClear : Do()
+        /** A on a party member's list row: the pin on them, following them (on them already: cleared) */
+        data class MemberPin(val name: String) : Do()
         /** D-pad down on the map (feat/dungeon-atlas): the Dungeons mode ([DungeonAtlasPane]) */
         object Dungeons : Do()
     }
@@ -84,6 +86,8 @@ object MapRoomKeys {
          *  the custom pin is under the cursor; [pinCan] = the shown map turns a spot into world yards; [listPin] = the list cursor is on
          *  the pin's row */
         val hoverOther: Boolean = false, val pinUnder: Boolean = false, val pinCan: Boolean = false, val listPin: Boolean = false,
+        /** the list cursor is on this party member's row */
+        val listMember: String? = null,
     )
 
     fun press(k: String, c: Ctx): Do {
@@ -91,9 +95,9 @@ object MapRoomKeys {
         if (k == "PAD2") return Do.Home
         // the user after b107: Y on the map = the game's "More actions" (the shown map's drop-down of its neighbours; none on the
         // world); in the list (after b108) Y on a quest = its options (the game's OpenQuestOptions), on a header nothing
-        if (c.region == Region.LIST && c.listPin) return when (k) {
-            "PAD1" -> Do.PinFocus
-            "PAD3" -> Do.PinClear
+        if (c.region == Region.LIST && (c.listPin || c.listMember != null)) return when (k) {
+            "PAD1" -> c.listMember?.let { Do.MemberPin(it) } ?: Do.PinFocus
+            "PAD3" -> if (c.listMember != null) Do.None else Do.PinClear
             "PADDUP" -> Do.ListMove(-1)
             "PADDDOWN" -> Do.ListMove(1)
             "PADDLEFT" -> Do.ToMap
