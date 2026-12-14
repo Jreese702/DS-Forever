@@ -130,7 +130,7 @@ class GamePageOutTest {
         val l = PageOut.Limiter(G.WORLD_EVERY_MS, G.WORLD_MAX_EVERY_MS)
         l.done(1_000, p.pagedKb, 0); assertEquals(20_000L, l.every)
         val gpo = src("../companion/app/src/main/java/com/jrees/wowcompanion/GamePageOut.kt", "companion/app/src/main/java/com/jrees/wowcompanion/GamePageOut.kt")
-        assertTrue("worldLimit.done(now, ps.pagedKb, " in gpo)
+        assertTrue("passLimit.done(now, ps.pagedKb, " in gpo)
     }
 
     /** review 2026-11-23: a request goes to an idle thread only, never to the process (the kernel gives that to the main thread) */
@@ -198,8 +198,8 @@ class GamePageOutTest {
         assertEquals("the kernel's pressure", "psi full 12.50, free 1300 MB", why(1300, psi = 12.5))
         assertNull("low pressure", why(1300, psi = 0.49))
         assertNull("pressure with plenty free", why(1600, psi = 30.0))
-        // the 12 / 16 GB devices: only the old triggers (GamePageOut is off there anyway)
-        assertNull(why(1000, drop = 900, psi = 50.0, total = 11265))
+        // the 12 / 16 GB devices (issue 56): not the 8 GB class's early marks, their own steady pass
+        assertEquals("steady (12 / 16 GB), free 1000 MB", why(1000, drop = 900, psi = 50.0, total = 11265))
         // never on a loading screen, never before the world
         assertNull(why(300, loading = true)); assertNull(why(957, drop = 900, world = false))
         // the fall over a 30 s window
@@ -345,8 +345,10 @@ class GamePageOutTest {
         assertTrue("the Retroid Pocket Duo (7.2 GB)", G.onFor(7350, true))
         assertTrue("one 8 GB report", G.onFor(7700, true))
         assertFalse("the setting off", G.onFor(7191, false))
-        assertFalse("12 GB Pro", G.onFor(11265, true))
-        assertFalse("16 GB Max", G.onFor(15255, true))
+        // issue 56 (the user's pick 2026-12-13): the 12 / 16 GB devices too, with the setting
+        assertTrue("12 GB Pro", G.onFor(11265, true))
+        assertTrue("16 GB Max", G.onFor(15255, true))
+        assertFalse("12 GB Pro, the setting off", G.onFor(11265, false))
         assertFalse("the RAM unknown", G.onFor(0, true))
         assertFalse("the tests' device: RAM unknown", G.on)
         G.forceOn = true; try { assertTrue(G.on) } finally { G.forceOn = null }

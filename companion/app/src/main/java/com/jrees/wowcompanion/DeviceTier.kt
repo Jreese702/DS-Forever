@@ -98,7 +98,10 @@ object DeviceTier {
      * ([eightGb]: Base, Lite), where the reports' free memory reaches 317 MB and the kills cost most; off for the 12 / 16 GB Thors (their
      * lowest free memory in the reports stays above the trigger anyway) and an unknown RAM until device reports measure it
      */
-    fun pageOutDefault(mb: Long, lite: Boolean = false): Boolean = eightGb(mb, lite)
+    fun pageOutDefault(mb: Long, lite: Boolean = false): Boolean = eightGb(mb, lite) || mb >= GamePageOut.ON_BELOW_MB
+    // issue 56 (the user's pick 2026-12-13, "Yes, test build for 12/16 GB"): the 12 / 16 GB Thors too. Android's memory killer's
+    // records (the owner's Thor, 12-13): a "critical pressure" burst kills every app, DS Forever with them, within ~2 s at 270 - 700 MB
+    // free while 7.4 of 8 GB of the compressed swap is still free - the kernel never moves the game's idle memory there by itself
     fun pageOutDefault(): Boolean = pageOutDefault(totalMb, runCatching { isLite() }.getOrDefault(false))
 
     /**

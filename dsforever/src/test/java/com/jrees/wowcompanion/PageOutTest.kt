@@ -145,7 +145,8 @@ class PageOutTest {
 
     @Test fun onByDefaultOnThe8GbThorsOnly() {
         assertTrue(DeviceTier.pageOutDefault(7191)); assertTrue(DeviceTier.pageOutDefault(7700))
-        assertFalse(DeviceTier.pageOutDefault(11265)); assertFalse(DeviceTier.pageOutDefault(15255)); assertFalse(DeviceTier.pageOutDefault(0))
+        // issue 56 (the user's pick 2026-12-13): the 12 / 16 GB Thors too; an unknown RAM stays off
+        assertTrue(DeviceTier.pageOutDefault(11265)); assertTrue(DeviceTier.pageOutDefault(15255)); assertFalse(DeviceTier.pageOutDefault(0))
         assertTrue("the Lite once its RAM is known", DeviceTier.pageOutDefault(11000, lite = true))
         assertFalse(DeviceTier.pageOutDefault(0, lite = true))
     }

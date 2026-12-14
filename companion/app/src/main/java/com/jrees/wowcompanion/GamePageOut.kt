@@ -54,8 +54,23 @@ object GamePageOut {
      * the launch, the preload installs nothing in the game, and [tick] is never asked.
      */
     const val ON_BELOW_MB = 9_216L
-    /** the game's cold-only passes on a device of [totalMb] with Compress idle memory [compressOn] (pure) */
-    fun onFor(totalMb: Long, compressOn: Boolean): Boolean = compressOn && totalMb in 1 until ON_BELOW_MB
+    /**
+     * the game's cold-only passes on a device of [totalMb] with Compress idle memory [compressOn] (pure). Issue 56 (the user's pick
+     * 2026-12-13, "Yes, test build for 12/16 GB"): every size now - the 12 / 16 GB Thors' kills came at 270 - 700 MB free with ~93 %
+     * of their zram unused (the owner's lmkd records); there the passes are [big]'s (STEADY in the world, the character select one
+     * always)
+     */
+    fun onFor(totalMb: Long, compressOn: Boolean): Boolean = compressOn && totalMb > 0
+    /** issue 56: the 12 / 16 GB class (at or over [ON_BELOW_MB]): its MemAvailable counts gigabytes of file cache, so free-memory marks
+     *  never fire before lmkd's bursts there; its passes are paced instead ([STEADY_EVERY_MS]) (pure) */
+    fun big(totalMb: Long): Boolean = totalMb >= ON_BELOW_MB
+    /** issue 56: the big class's steady world pass: at most once per this, doubling up to [STEADY_MAX_EVERY_MS] while the pages come
+     *  straight back or nothing is cold (cold-only, at most [WORLD_PASS_KIB] a pass, sized to the swap as every pass) */
+    const val STEADY_EVERY_MS = 60_000L
+    const val STEADY_MAX_EVERY_MS = 480_000L
+    /** the words a steady pass's reason starts with */
+    const val STEADY = "steady"
+
     /** the tests' seam: null = [onFor] this device and its setting */
     @Volatile var forceOn: Boolean? = null
     /** the game's cold-only passes now ([onFor]) */
@@ -162,6 +177,7 @@ object GamePageOut {
         if (done || !gameUp || startedAtMs <= 0L || inWorld) return null
         if (totalMb <= 0 || availKb < 0) return null                   // the swap: [passCapKib] sizes (or skips) the pass
         if (charselectWait(availKb, totalMb, startedAtMs, nowMs, signedIn, rssKb, steady) != null) return null
+        if (big(totalMb)) return "12 / 16 GB: every game run, free ${MemWatch.mb(availKb)} MB"
         return "free ${MemWatch.mb(availKb)} MB < ${charselectBelowMb(totalMb)}"
     }
 
@@ -184,7 +200,9 @@ object GamePageOut {
             !signedIn && nowMs - startedAtMs < CHARSELECT_FALLBACK_MS ->
                 Wait("login", "not past the login screen yet (${(nowMs - startedAtMs).coerceAtLeast(0) / 1000} s since Play; " +
                     "the fallback at ${CHARSELECT_FALLBACK_MS / 1000} s)")
-            availKb >= charselectBelowMb(totalMb) * 1024 -> Wait("roomy", "free ${m(availKb)} MB >= ${charselectBelowMb(totalMb)} (the world fits)")
+            // issue 56: the big class always (its MemAvailable is no guide: lmkd took the game with gigabytes "available")
+            !big(totalMb) && availKb >= charselectBelowMb(totalMb) * 1024 ->
+                Wait("roomy", "free ${m(availKb)} MB >= ${charselectBelowMb(totalMb)} (the world fits)")
             else -> null
         }
     }
@@ -263,6 +281,8 @@ object GamePageOut {
                 "gpu rise +${MemWatch.mb(gpuRiseKb)} MB in ${(gpuRiseMs + 500) / 1000} s, free ${MemWatch.mb(availKb)} MB"
             early && psiSomeMsPerS >= PSI_SOME_MS_PER_S && availKb < floor * RISE_BELOW_X * 1024 ->
                 "psi some ${Math.round(psiSomeMsPerS)} ms/s, free ${MemWatch.mb(availKb)} MB"
+            // issue 56: the big class pages its cold memory out steadily while in the world (paced by the steady limiter, see tick)
+            big(totalMb) -> "$STEADY (12 / 16 GB), free ${MemWatch.mb(availKb)} MB"
             else -> null
         }
     }
@@ -567,6 +587,10 @@ object GamePageOut {
     private var pidScanAt = 0L
     private val trend = Trend()
     private val worldLimit = PageOut.Limiter(WORLD_EVERY_MS, WORLD_MAX_EVERY_MS)
+    /** issue 56: the big class's steady passes' own pace (a critical reason still uses [worldLimit]) */
+    private val steadyLimit = PageOut.Limiter(STEADY_EVERY_MS, STEADY_MAX_EVERY_MS)
+    /** the limiter the running world pass answers to */
+    private var passLimit: PageOut.Limiter = worldLimit
     private var pass: Pass? = null
     private var passSeq = 0L
     private var checkBackKb = 0L
@@ -771,7 +795,9 @@ object GamePageOut {
         val rise = if (sampling) gpuRise.rise() else null
         val why = criticalWhy(s.availKb, s.swapFreeKb, DeviceTier.totalMb, warnAgoMs, gameUp, inWorld, GameLife.loadingNow, GameLife.awayNow,
             drop.fallKb(), psiFull, rise?.kb ?: -1L, rise?.ms ?: -1L, if (sampling) stall.someMsPerS() else -1.0) ?: return
-        if (!worldGo(why, worldLimit, now)) return                     // every reason waits for the same gap and back-off
+        val limit = if (why.startsWith(STEADY)) steadyLimit else worldLimit   // issue 56: a steady pass keeps its own slower pace
+        if (!worldGo(why, limit, now)) return                          // every reason waits for the same gap and back-off
+        passLimit = limit
         val cap = passCapKib(Phase.WORLD, s.swapFreeKb)
         if (cap == null) {                                              // the zram nearly full: said at most once a minute
             if (worldSkipNotedAt == 0L || now - worldSkipNotedAt >= 60_000L) { worldSkipNotedAt = now; skipped++; noteSkip(Phase.WORLD, why, s.swapFreeKb) }
@@ -874,7 +900,7 @@ object GamePageOut {
         passes++; pagedKb += ps.totalKb
         val n = passes
         // the commits' pages only: a pass that sent out its probe's samples and found nothing cold backs off like one that paged nothing
-        if (run.phase == Phase.WORLD) worldLimit.done(now, ps.pagedKb, ps.backKb + checkBackKb)
+        if (run.phase == Phase.WORLD) passLimit.done(now, ps.pagedKb, ps.backKb + checkBackKb)
         checkBackKb = 0L
         val l = passLine(n, run.why, ps, run.rssBefore, rssKb(run.pid), run.swapBefore, swapUsed(), end, run.threadChanged)
         if (run.phase == Phase.WORLD && run.freeBefore >= 0) {

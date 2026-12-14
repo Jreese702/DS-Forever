@@ -64,7 +64,7 @@ class GamePageOutGpuTriggerTest {
         assertNull("under 150 MB", why(1250, 149, 5_000))
         assertNull("slower than 20 s", why(1250, 641, 20_001))
         assertNull("no fire above 3 x the floor (2217 MB)", why(2217, 641, 5_000))
-        assertNull("a 12 GB device", why(1250, 641, 5_000, total = 11265))
+        assertEquals("a 12 GB device: not the rise, its steady pass (issue 56)", "steady (12 / 16 GB), free 1250 MB", why(1250, 641, 5_000, total = 11265))
         assertNull("never on a loading screen", why(1250, 641, 5_000, loading = true))
         assertNull("never out of the world", why(1250, 641, 5_000, world = false))
         assertNull("no sample (a release build): -1", G.criticalWhy(1250 * 1024, 5_000_000, duo, -1, true, true, false, false))
@@ -92,7 +92,7 @@ class GamePageOutGpuTriggerTest {
         assertEquals("psi some 100 ms/s, free 2216 MB", why(2216, 100.0))
         assertNull("under 100 ms/s", why(1500, 99.4))
         assertNull("no fire above 3 x the floor", why(2300, 400.0))
-        assertNull("a 12 GB device", why(1500, 400.0, total = 11265))
+        assertEquals("a 12 GB device: not the stall, its steady pass (issue 56)", "steady (12 / 16 GB), free 1500 MB", why(1500, 400.0, total = 11265))
     }
 
     @Test fun theRateLimitHoldsForTheNewReasons() {
@@ -109,8 +109,8 @@ class GamePageOutGpuTriggerTest {
         val gpo = File(listOf("../companion/app/src/main/java/com/jrees/wowcompanion/GamePageOut.kt",
             "companion/app/src/main/java/com/jrees/wowcompanion/GamePageOut.kt").first { File(it).isFile }).readText()
         assertTrue("rise?.kb ?: -1L, rise?.ms ?: -1L, if (sampling) stall.someMsPerS() else -1.0) ?: return" in gpo)
-        assertTrue("if (!worldGo(why, worldLimit, now)) return" in gpo)
-        assertTrue("gpuRise.restart()" in gpo.substringAfter("if (!worldGo(why, worldLimit, now)) return").substringBefore("start(Phase.WORLD"))
+        assertTrue("if (!worldGo(why, limit, now)) return" in gpo)
+        assertTrue("gpuRise.restart()" in gpo.substringAfter("if (!worldGo(why, limit, now)) return").substringBefore("start(Phase.WORLD"))
         assertFalse("the old limiter check is gone, not doubled", "if (!worldLimit.due(now)) return" in gpo)
     }
 
