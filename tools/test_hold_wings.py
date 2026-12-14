@@ -98,7 +98,7 @@ def boot(pre=""):
 
 def main():
     ab = open(tnb.AB, encoding="utf-8").read()
-    chk("0. ActionBar nbar25 and its note (nbar21, nbar18 kept)", 'local NB = { V = "nbar55"' in ab and "nbar25 HOLD TO CAST'S VISUALS, ROUND 1533" in ab
+    chk("0. ActionBar nbar25 and its note (nbar21, nbar18 kept)", 'local NB = { V = "nbar56"' in ab and "nbar25 HOLD TO CAST'S VISUALS, ROUND 1533" in ab
         and "nbar21 THE HOLD SPELL ON THE TOP SCREEN" in ab and "nbar18 HOLD TO CAST" in ab)
     chk("0. no beads any more", "HOLD_BEADS" not in ab and "hb.beads" not in ab)
     L, G = boot()
@@ -404,6 +404,7 @@ WC.gcdRun = nil; LT = nil; TICK(0.1); WC.holdFired(5, "lt"); TICK(0.1)''')
     the_morph_in_combat()
     the_charge_ring()
     the_game_ring_and_b()
+    the_ring_at_real_frames()
 
     if "--shots" in sys.argv:
         shots(sys.argv[sys.argv.index("--shots") + 1])
@@ -841,8 +842,9 @@ def the_game_ring_and_b():
     L.execute('KEPT[7] = true; HELD.PAD2 = true; TICK(0.15, 0.05)')
     hb7 = float(bb.hdAt)
     brg = bb.hb.ring if bb.hb is not None else None
-    chk("9. nbar55: B held, its press not yet looked at by the clock (padMapKept never reads B): no ring yet",
-        brg.shown is not True and bb.hcharge == 0, (brg.shown, bb.hcharge))
+    # nbar56 (the 1668 recheck, R4): from the press on, empty at 0.1 s as every ring, before the clock's first look (nbar55 hid it)
+    chk("9. nbar56: B held, its press not yet looked at by the clock: its ring already filling (from empty, toward F), not charged",
+        brg.shown is True and isinstance(bb.hcharge, float) and 0 < bb.hcharge < 0.2, (brg.shown, bb.hcharge))
     L.execute('LOOK1[7] = %r; TICK(0.1, 0.05)' % (hb7 + 0.06))
     c7 = bb.hcharge
     chk("9. B held, kept (the clock's first look at THIS press): its ring fills round the swirl", brg.shown is True and isinstance(c7, float) and 0 < c7 < 1, (brg.shown, c7))
@@ -898,6 +900,110 @@ def the_game_ring_and_b():
                 bad.append(name + ": " + word)
     chk("9. nbar54: the ring's functions call nothing protected (no attribute / binding / CVar / macro / click)", not bad, bad)
     chk("9. nbar54: nbar30's 94 % cap retired", "NB.HOLD_GAME_MAX =" not in src and "and NB.HOLD_GAME_MAX" not in src, None)
+
+
+# nbar56 (the 1668 recheck): the client's drawn sweep (the ring's Cooldown, drawn every frame - looked at every 1 ms here) with the bar
+# polling on the client's real frames: 17 ms (60 fps) and the Thor's 134 ms, the clock's first look early (0.06 s: before the ring
+# shows) and late (after it shows)
+def ring_run(ft, F, look, pos, lookN=None, until=None, kept=True, dbl=False):
+    """[ft] ms frames, F s the fire point; the clock's first look [look] s after the press (None: never), its need-th [lookN] (None:
+    never); B ([pos] 7) bound. Rows (t since the press, drawn sweep or None, rg.charged, shown) every 1 ms, and the sweep's Cooldown
+    start relative to the press at its first show"""
+    L, G = boot()
+    L.execute(GAME_POST)
+    step = ft / 1000.0
+    L.execute("pm = WowCompanion.padMap; pm.ft = %d; pm.fireSecs = function() return %r end; BDBL = %s" % (ft, F, "true" if dbl else "false"))
+    NB = G.WowCompanion.nbar
+    L.execute('WC = WowCompanion; WC.gcdRun = nil; SPELLS[370].nomana = nil; FORCEB = %s; TICK(0.3)' % ("true" if pos == 7 else "nil"))
+    key = {8: "PAD1", 7: "PAD2"}[pos]
+    b = NB.f.btn[pos]
+    L.execute('KEPT[%d] = %s; HELD.%s = true' % (pos, "true" if kept else "nil", key))
+    while b.hdAt is None or not b.hdDown:                             # to the bar's poll that reads the press
+        L.execute('TICK(%r, %r)' % (step, step))
+    hd = float(b.hdAt)
+    s1 = sN = False
+    rows, first = [], None
+    nextf, t = float(G.NOW) + step, float(G.NOW)
+    stop = hd + (until or (F + 0.25))
+    while t < stop:
+        t += 0.001
+        if t >= nextf - 1e-9:
+            if look is not None and not s1 and nextf - hd >= look - 1e-9:
+                L.execute('LOOK1[%d] = %r' % (pos, hd + look)); s1 = True
+            if lookN is not None and not sN and nextf - hd >= lookN - 1e-9:
+                L.execute('LOOKN[%d] = %r' % (pos, hd + lookN)); sN = True
+            L.execute('NOW = %r; WowCompanion.nbar.tick(%r)' % (nextf, step))
+            nextf += step
+        rg = b.hb.ring if b.hb is not None else None
+        cd = rg and rg.cd
+        on = bool(rg and rg.shown)
+        vis = (t - float(cd.cdStart)) / float(cd.cdDur) if (on and cd.cdStart is not None and not rg.charged) else None
+        if vis is not None and first is None:
+            first = (t - hd, vis)
+        rows.append((t - hd, vis, bool(rg and rg.charged), on))
+    L.execute('HELD.%s = nil; TICK(0.5)' % key)
+    return rows, first
+
+
+def the_ring_at_real_frames():
+    """(10) nbar56 (the 1668 recheck): R1 the ring's first show on the pace of b.hcharge (a clock's first look before it: the drawn
+    sweep never jumps); R2 the drawn sweep never complete before charged (F, or the router's count of the need-th look), at 17 ms and
+    the Thor's 134 ms frames alike; R4 B's ring from the press, empty at 0.1 s, before the clock looks (gone if it never does; none on a
+    double tap or an unbound B)"""
+    cases = [(17, 0.678), (134, 1.146)]
+    for ft, F in cases:
+        for look in (0.06, 0.25):
+            for pos in (8, 7):
+                tag = "%d ms frames, F %.3f, first look %.2f s, %s" % (ft, F, look, "A (a hold spell)" if pos == 8 else "B (bound)")
+                rows, first = ring_run(ft, F, look, pos)
+                # R1: the drawn sweep is one continuous line - no step at any re-pace (the first show, the look, the creep)
+                jumps = [(round(rows[i + 1][0], 3), round(rows[i][1], 3), round(rows[i + 1][1], 3)) for i in range(len(rows) - 1)
+                         if rows[i][1] is not None and rows[i + 1][1] is not None and abs(rows[i + 1][1] - rows[i][1]) > 0.02]
+                chk("10. R1 %s: the drawn sweep never jumps (no step at its first show, the look, or the creep)" % tag, not jumps, jumps[:4])
+                # (and it starts near empty, at the bar's first poll past 0.1 s - before the clock's late look for B too)
+                chk("10. R1/R4 %s: the ring shows at the first poll past 0.1 s, near empty (%.3f s, %.3f)" % (tag, first[0] if first else -1,
+                    first[1] if first else -1), first is not None and first[0] < 0.1 + ft / 1000.0 + 0.051
+                    and first[1] <= (first[0] - 0.1) / (min(F, look + 2 * (0.2 + ft / 1000.0)) - 0.1) + 0.02, first)
+                # R2: no need-th look counted - the sweep is complete (99.9 %) no earlier than F, and not charged before it
+                full = [r[0] for r in rows if r[1] is not None and r[1] >= 0.999]
+                early = [round(x, 3) for x in full if x < F - 0.006]
+                chk("10. R2 %s, no need-th look: never complete before F (first %s)" % (tag, early[:1] or (full[:1] and round(full[0], 3))),
+                    not early, early[:3])
+                chk("10. R2 %s: never charged before F" % tag, all(not c for x, v, c, o in rows if x < F - 1e-6), None)
+                # (it does go on: past 85 % by F)
+                last = [v for x, v, c, o in rows if v is not None and x < F]
+                chk("10. R2 %s: still rising to F (past 85 %% before it)" % tag, last and last[-1] > 0.85, last[-1:] if last else None)
+            # the need-th look counted at its latest time (l1 + 2 x (0.2 + a frame)): complete no earlier than the look, charged soon after
+            for pos in (8, 7):
+                look = 0.06
+                ln = look + 2 * (0.2 + ft / 1000.0)
+                tag = "%d ms frames, need-th look at %.3f s, %s" % (ft, ln, "A" if pos == 8 else "B")
+                rows, first = ring_run(ft, F, look, pos, lookN=ln)
+                full = [r[0] for r in rows if r[1] is not None and r[1] >= 0.999]
+                early = [round(x, 3) for x in full if x < ln - 0.006]
+                ch = [x for x, v, c, o in rows if c]
+                pre = [v for x, v, c, o in rows if v is not None and x < (ch[0] if ch else 9)]
+                chk("10. R2 %s: never complete before the look, charged at the poll that reads it, high just before (%s)"
+                    % (tag, round(pre[-1], 3) if pre else None),
+                    not early and ch and ln - 1e-6 <= ch[0] <= ln + ft / 1000.0 + 0.051 and pre and pre[-1] > 0.8, (early[:3], ch[:1]))
+    # R4: B's ring that the clock never looks at (its press not kept): shown from 0.1 s, gone by the first look's due time, never charged
+    for ft, F in cases:
+        rows, first = ring_run(ft, F, None, 7, until=F + 0.3)
+        s0 = [x for x, v, c, o in rows if o]
+        gone = [x for x, v, c, o in rows if s0 and not o and x > s0[0]]
+        dl = 0.1 + 0.2 + ft / 1000.0 + 4 * max(0.05, ft / 1000.0) + ft / 1000.0
+        chk("10. R4 %d ms frames: B never looked at by the clock - its ring gone by the first look's due time, never charged" % ft,
+            s0 and gone and gone[0] <= dl and all(not o for x, v, c, o in rows if x > gone[0]) and not any(c for x, v, c, o in rows),
+            (gone[:1], dl))
+    # R4: no ring on B's double tap, nor on an unbound B
+    rows, first = ring_run(17, 0.678, 0.06, 7, dbl=True)
+    chk("10. R4: B's Back on a double tap: no ring at all", not any(o for x, v, c, o in rows), None)
+    L, G = boot()
+    L.execute(GAME_POST)
+    bb = G.WowCompanion.nbar.f.btn[7]
+    L.execute('FORCEB = nil; TICK(0.3); KEPT[7] = true; HELD.PAD2 = true; TICK(0.6, 0.017); LOOK1[7] = NOW; TICK(0.3, 0.017)')
+    chk("10. R4: an unbound B: no ring", not (bb.hb is not None and bb.hb.ring is not None and bb.hb.ring.shown), None)
+    L.execute('HELD.PAD2 = nil; TICK(0.3)')
 
 
 def charge_shots(out):

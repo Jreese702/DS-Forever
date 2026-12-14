@@ -2,6 +2,14 @@
 -- nbar1 (issue #195 "Adaptative layout for action bars port to main screen", the user 2026-11-12: a "Nintendo" choice next to On / Off /
 -- Dynamic for the top screen's action bar, DS Forever's Nintendo-layout bar REPLACING the stock one in the same spot, the live layer
 -- only, cooldown + charge sweeps by the duration-object route with a dim fallback): WC.nbar / WC.nbarSet, at "THE NINTENDO BAR" below.
+-- nbar56 THE 1668 RECHECK OF nbar55 (fix/hold-ring-full): (1) ONE PACE - the ring's Cooldown is set from the same line as b.hcharge at
+-- its first show too (NB.holdSweep / NB.holdDraw): a clock's first look before the ring shows (always so for B) re-paced b.hcharge to
+-- the look while the first show started the sweep toward F, and the drawn ring jumped ~1/3 of a circle near its end; (2) NEVER
+-- COMPLETE BEFORE CHARGED, whatever the poll gap: the sweep's end is never nearer than two of the bar's last poll gaps (NB.holdMargin;
+-- the Thor's 134 ms frames missed nbar55's last-50-ms creep and the client drew the ring complete ~0.4 s before charged) unless it is
+-- F itself, nearer it creeps on toward F; (3) B's ring from its press (empty at NB.HOLD_DELAY, paced to F, never charged on F alone)
+-- until the clock's first look is due - no look by then: not kept, gone; none on a double tap or an unbound B, as before. Fire timing
+-- untouched (the launcher's F). Our own frames' looks only: nothing protected, no binding, CVar or macro.
 -- nbar55 THE 1668 REVIEW OF nbar54 (fix/hold-ring-full): (1) the ring is "charged" only at the router's own count of the need-th look
 -- (holdLookAt's ln) or at F (pm.fireSecs, the launcher's fire; a place's own hold time moves it by its looks) - never at the need-th
 -- look's computed latest time alone (one long frame puts the look past it: a full ring over a TAP); the sweep still ends there, and
@@ -3073,7 +3081,7 @@ end
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar55", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar56", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -3835,6 +3843,22 @@ end
 -- the charge ring at [b] now: hidden before NB.HOLD_DELAY s held, filling to [sure] s (the fire point), all bright from it; only while
 -- the router keeps that press (its badge shown, no takeover running). nbar25: THE GLOWING RING (hb.ring) - b.hcharge = 0..1 of the way
 -- (or "charged"); its Cooldown started once as it appears (from NB.HOLD_DELAY s after the press to [sure]), the glow brightening
+-- nbar56 THE DRAWN SWEEP, ONE PACE: (b.hdRa, b.hdRq, b.hdEnd) - at hdRa s held it stands at hdRq, full at hdEnd; none set: from
+-- NB.HOLD_DELAY (empty) to [fe] (the sure moment: F, or the place's hold point). The ring's Cooldown is always set from it (NB.holdDraw),
+-- at its first show too, so the client's sweep and b.hcharge are the same line
+function NB.holdSweep(b, t, fe)
+    local ra, rq, e = b.hdRa or NB.HOLD_DELAY, b.hdRq or 0, b.hdEnd or fe
+    return math.max(0, math.min(1, rq + (1 - rq) * (t - ra) / math.max(0.01, e - ra)))
+end
+function NB.holdDraw(rg, now, t, q, e)
+    local dur = (e - t) / math.max(0.001, 1 - q)
+    pcall(rg.cd.SetCooldown, rg.cd, now - q * dur, math.max(0.01, dur))
+end
+-- nbar56: the guard against a full-looking ring before charged - twice the bar's last poll gap (NB.hdGap: the client's frames, 17 ms or
+-- the Thor's 134 ms; never under NB.POLL_S)
+function NB.holdMargin()
+    return 2 * math.max(NB.POLL_S, tonumber(NB.hdGap) or NB.POLL_S)
+end
 function NB.holdCharge(b, now, sure)
     local hb = b.hb
     local rg = hb and hb.ring
@@ -3843,8 +3867,18 @@ function NB.holdCharge(b, now, sure)
     local kept = type(WC.padMapKept) ~= "function" or WC.padMapKept(b.p) == true
     -- nbar55 (the 1668 review): B's press is never in PadMap's padMapKept (its read skips B) - B's is kept when the clock counts THIS
     -- press (holdLookAt(7)'s first look since its down: the clock looks only at kept presses, b.hdGame), and a charged B stays while
-    -- held (its Back ran at F: the router let it go, the clock's marks with it)
-    if not kept and b.p == 7 and b.bkOn and not b.hold then kept = b.hdGame == true or (rg.charged == true and b.hdDown == true) end
+    -- held (its Back ran at F: the router let it go, the clock's marks with it). nbar56 (the 1668 recheck): from the press on too, empty
+    -- at NB.HOLD_DELAY as every ring (bWait: paced to F, never charged on F alone), until the clock's first look is due (one look's
+    -- period 0.2 s + a frame, and two polls) - no look by then: not kept, gone
+    local bWait = false
+    if not kept and b.p == 7 and b.bkOn and not b.hold then
+        kept = b.hdGame == true or (rg.charged == true and b.hdDown == true)
+        if not kept and b.hdM206 and not b.hdGame and not rg.charged then
+            local pm = rawget(WC, "padMap")
+            local fts = (type(pm) == "table" and tonumber(pm.ft) or 25) / 1000
+            if t < NB.HOLD_DELAY + 0.2 + fts + NB.holdMargin() then kept, bWait = true, true end
+        end
+    end
     local frac, charged = nil, false
     -- (nbar22, the 1531 audit: only on the layer the press took - the router keeps that layer's press, its release runs that hold)
     -- nbar33: or a press that came after the takeover started (the same button held again: its ring, as Home's)
@@ -3854,19 +3888,25 @@ function NB.holdCharge(b, now, sure)
         -- nbar54: no cap - charged at the need-th look (the router's own count); else filling toward it. nbar55 (the 1668 review): never
         -- charged at the need-th look's computed latest time alone (a long frame puts the look past it: a full ring over a TAP) - only
         -- the router's count or F (the launcher's fire, b.hdPre)
-        if b.hdReady or (t >= sure and not b.hdM206) or (b.hdPre and t >= b.hdPre) then charged, frac = true, 1
-        elseif b.hdRa and b.hdEnd and t >= b.hdRa then frac = math.max(0, math.min(1, b.hdRq + (1 - b.hdRq) * (t - b.hdRa) / math.max(0.01, b.hdEnd - b.hdRa)))
-        else frac = math.max(0, math.min(1, (t - NB.HOLD_DELAY) / math.max(0.01, (b.hdPre or sure) - NB.HOLD_DELAY))) end
-        if not charged and frac >= 1 then frac = 0.999 end             -- (full is the hold's sure moment only)
-        -- nbar55: the need-th look not read by its latest time (a long frame, the bar's poll): the sweep goes on as a creep (half of what
-        -- is left each poll: never full, never run out to an empty track) until the router's count or F
-        if not charged and b.hdGame and b.hdEnd and b.hdPre and b.hdEnd < b.hdPre and t >= b.hdEnd - NB.POLL_S then
-            local e2 = math.min(b.hdPre, t + 2 * NB.POLL_S)
-            b.hdRa, b.hdRq, b.hdEnd = t, frac, e2
-            if rg.on and not rg.charged then
-                local dur = (e2 - t) / math.max(0.001, 1 - frac)
-                pcall(rg.cd.SetCooldown, rg.cd, now - frac * dur, math.max(0.01, dur))
+        local fe = b.hdPre or sure
+        if b.hdReady or (t >= sure and not b.hdM206) or (b.hdPre and t >= b.hdPre and not bWait) then charged, frac = true, 1
+        else frac = NB.holdSweep(b, t, fe) end
+        -- nbar56 (the 1668 recheck, R2): the drawn sweep never looks complete before charged, whatever the poll gap (the Thor's 134 ms
+        -- frames miss nbar55's last-50-ms creep, and the client ran the sweep to 100 % at the need-th look's latest time ~0.4 s before
+        -- charged). The sweep's end is never nearer than NB.holdMargin() (two of the last poll gaps) unless it is the sure moment itself
+        -- (F: a full ring there is the truth); nearer, it creeps on from where it is (half of what is left each poll) toward F. A frame
+        -- that overshot (a hitch past the margin) takes back no more than half of what was left at the last poll (never full, never back)
+        if not charged then
+            local e, g = b.hdEnd or fe, NB.holdMargin()
+            if frac >= 1 or (e < fe - 1e-6 and e < t + g) then
+                local lq = tonumber(b.hdLastQ) or 0
+                local q = math.max(lq, math.min(frac, 1 - (1 - lq) * 0.5, 0.999))
+                local e2 = math.max(t + 0.01, math.min(fe, t + g))
+                if frac >= 1 then e2 = math.max(e2, t + g) end           -- (past the sure moment, not charged: B waiting for its look)
+                b.hdRa, b.hdRq, b.hdEnd, frac = t, q, e2, q
+                if rg.on and not rg.charged then NB.holdDraw(rg, now, t, q, e2) end
             end
+            b.hdLastQ = frac
         end
     end
     if not frac then
@@ -3891,14 +3931,16 @@ function NB.holdCharge(b, now, sure)
         rg.fullAt, rg.beatA = nil, nil
         if rg.copy then rg.copy:Hide(); rg.cbg:Hide() end
         rg.full:Hide()
-        pcall(rg.cd.SetCooldown, rg.cd, b.hdAt + NB.HOLD_DELAY, math.max(0.01, (b.hdPre or sure) - NB.HOLD_DELAY))
+        NB.holdDraw(rg, now, t, frac, b.hdEnd or b.hdPre or sure)      -- nbar56: the one pace (NB.holdSweep's)
         rg.cd:Show()
     end
     if not rg.on then
         rg.on = true
         rg.fullAt, rg.beatA = nil, nil
         rg:Show()
-        pcall(rg.cd.SetCooldown, rg.cd, b.hdAt + NB.HOLD_DELAY, math.max(0.01, (b.hdPre or sure) - NB.HOLD_DELAY))
+        -- nbar56 (the 1668 recheck, R1): the first show on the pace b.hcharge is on - a clock's first look before it (t < HOLD_DELAY:
+        -- always so for B) re-paced the sweep to the look (hdEnd) while this started the Cooldown toward F: ~1/3 of a circle's jump
+        NB.holdDraw(rg, now, t, frac, b.hdEnd or b.hdPre or sure)
         rg.cd:Show()
     end
     if charged and not rg.charged then
@@ -3937,13 +3979,17 @@ function NB.holdTick(held)
     held = held or NB.held or 0
     local pm = rawget(WC, "padMap")
     local sure = (type(pm) == "table" and type(pm.holdSecs) == "function" and tonumber((select(2, pcall(pm.holdSecs))))) or 0.65
+    -- nbar56: the gap since the last poll (the client's frames: the bar polls on the first frame past NB.POLL_S), for NB.holdMargin
+    local gap = NB.hdTickAt and (now - NB.hdTickAt) or NB.POLL_S
+    NB.hdTickAt = now
+    NB.hdGap = math.max(NB.POLL_S, math.min(1, gap))
     for p = 1, 8 do
         local b = f.btn[p]
         if b then
             local down = (math.floor(held / 2 ^ (p - 1)) % 2) == 1
             if down and not b.hdDown then
                 b.hdAt = now - NB.POLL_S * 0.5; b.hdSet = NB.set or 1; b.hdSure = sure; b.hdReady = nil; b.hdGame = nil
-                b.hdRa, b.hdRq, b.hdPre, b.hdM206, b.hdEnd = nil, nil, nil, nil, nil
+                b.hdRa, b.hdRq, b.hdPre, b.hdM206, b.hdEnd, b.hdLastQ = nil, nil, nil, nil, nil, nil
                 local rg0 = b.hb and b.hb.ring
                 if rg0 and rg0.charged then rg0.charged = nil end              -- nbar54: a new press: the last beat hands over
                 if b.hto and b.hto.opt and not b.hto.fail then b.hto.fail = now end      -- nbar30: a fill's look not cast: out
@@ -3978,18 +4024,17 @@ function NB.holdTick(held)
                     -- nbar54: the need-th look's LATEST time (each look on the first frame past 0.2 s), re-paced from where the ring is
                     local s2 = math.max(NB.HOLD_DELAY + 0.02, l1 + ((tonumber(need) or 3) - 1) * (0.2 + fts) - b.hdAt)
                     local t = now - b.hdAt
-                    local q = math.max(0, math.min(0.999, (t - NB.HOLD_DELAY) / math.max(0.01, (b.hdPre or b.hdSure or sure) - NB.HOLD_DELAY)))
+                    -- nbar56: from where the drawn sweep is (its one pace; a creep before the look included)
+                    local q = math.min(0.999, NB.holdSweep(b, t, b.hdPre or b.hdSure or sure))
                     b.hdGame = true
                     b.hdSure = s2
-                    -- nbar55: the sweep's end (s2; a word read after it: a poll on - the creep in NB.holdCharge takes it from there)
-                    local e = math.max(s2, t + NB.POLL_S)
+                    -- nbar55: the sweep's end (s2; a word read after it: on - the creep in NB.holdCharge takes it from there). nbar56: no
+                    -- nearer than NB.holdMargin() (two poll gaps: at 134 ms frames one poll is not enough), unless it is F itself
+                    local e = math.max(s2, t + NB.holdMargin())
                     if b.hdPre then e = math.min(e, b.hdPre) end
                     b.hdRa, b.hdRq, b.hdEnd = math.max(t, NB.HOLD_DELAY), q, e
                     local rg = b.hb and b.hb.ring
-                    if rg and rg.on and not rg.charged and e > t then
-                        local dur = (e - t) / math.max(0.001, 1 - q)
-                        pcall(rg.cd.SetCooldown, rg.cd, now - q * dur, math.max(0.01, dur))
-                    end
+                    if rg and rg.on and not rg.charged and e > t then NB.holdDraw(rg, now, t, q, e) end
                 end
                 if okL and type(ln) == "number" and ln >= b.hdAt - 0.05 then b.hdReady = true end
             end   -- pressed within the last poll: its middle; its layer (nbar22); nbar27: its fill point, frozen
