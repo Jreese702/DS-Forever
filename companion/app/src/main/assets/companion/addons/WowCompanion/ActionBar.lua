@@ -2,6 +2,18 @@
 -- nbar1 (issue #195 "Adaptative layout for action bars port to main screen", the user 2026-11-12: a "Nintendo" choice next to On / Off /
 -- Dynamic for the top screen's action bar, DS Forever's Nintendo-layout bar REPLACING the stock one in the same spot, the live layer
 -- only, cooldown + charge sweeps by the duration-object route with a dim fallback): WC.nbar / WC.nbarSet, at "THE NINTENDO BAR" below.
+-- nbar54 THE CHARGE RING ALL THE WAY ROUND, AND B's (fix/hold-ring-full, test 1668; the user on 1667, 2026-12-14: "the charging effect
+-- does not go 100% around the icon, it stops short", "the charging hold effect is missing on the B button"): (1) no cap - nbar30's ring
+-- held at NB.HOLD_GAME_MAX (0.94) until the need-th look is retired: from the press it fills toward the fire point F (pm.fireSecs: the
+-- hold sure whatever the clock's phase), from the clock's first look (holdLookAt's l1) on toward that look's latest need-th time (l1 +
+-- (n - 1) x (0.2 s + a frame)), re-paced from where it is (no jump, no stall), and it is full ("charged") at the need-th look itself
+-- (holdLookAt's ln: the router's own count - a release from that frame on is the hold, before it the tap); (2) THE BEAT: from "charged"
+-- the complete ring stays STILL round the badge's corner - the badge's picture in it (hb.ring.copy) while the badge morphs into the face
+-- (the casting look at the fill, as nbar30) - for NB.HOLD_FULL_S, then fades over NB.HOLD_FULL_FADE (nbar33's ring riding the growing
+-- badge, gone by 0.4 of its morph - about 30 ms - is retired: it was never seen full); (3) B: while B is bound (NB.bBack shows its red
+-- Home swirl, b.bkOn) and the router keeps its press, the same ring round the swirl, charged where letting go surely runs Back (B's
+-- need-th look), the beat after it; B's Back on a double tap (placeRing's dbl, b.hdDbl): no ring, as any double tap place. Our own
+-- frames' looks only (shown / hidden / alpha / a Cooldown): nothing protected, no binding, CVar or macro.
 -- nbar52 THE ALTERNATE'S ALERT ON ITS SMALL CIRCLE (the user on test 1636, 2026-12-09: "I set one up on my alternate for my y button
 -- but I also happen to have that skill on my dpad down. The dpad down lit up but the small circle for my Y button did not"): an alert is
 -- keyed by (button, main | alternate) - the main's look lights the button's big face only, the alternate's (hold / double tap) look
@@ -3054,7 +3066,7 @@ end
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar53", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar54", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -3112,6 +3124,9 @@ NB.HOLD_OUT = { [0] = { -1, -1 }, [1] = { -1, 1 }, [2] = { 1, 1 } }          -- 
 NB.HOLD_MORPH_IN, NB.HOLD_MORPH_OUT, NB.HOLD_MORPH_FACE, NB.HOLD_TAP_SHRINK = 0.18, 0.2, 0.6, 0.4
 NB.HOLD_BROWN = { 110 / 255, 89 / 255, 66 / 255 }
 NB.HOLD_RING_FADE = 0.4                                                 -- nbar33: the riding charge ring gone by this much of the morph
+-- nbar54 THE BEAT: the complete ring still round the badge's corner this long from "charged", then fading over this long (s; Home's
+-- HoldCast.FIRE_HOLD_MS / FIRE_FADE_MS)
+NB.HOLD_FULL_S, NB.HOLD_FULL_FADE = 0.22, 0.13
 function NB.holdSpot(b, lay)
     local a = (lay == "swap" and NB.AT_SWAP[b.p]) or NB.AT[b.p]
     local k = (a[2] == 1 and 0) or (a[1] == 1 and 2) or 1                  -- top / up; right; left / bottom / down
@@ -3192,6 +3207,18 @@ function NB.holdBadge(b)
     pcall(rg.full.SetColorTexture, rg.full, NB.HOLD_FULL[1], NB.HOLD_FULL[2], NB.HOLD_FULL[3], 1)
     circled(rg.full)
     rg.full:Hide()
+    -- nbar54: the badge's picture inside the complete ring while the badge itself morphs into the face (the beat)
+    rg.cbg = rg:CreateTexture(nil, "ARTWORK", nil, 2)                   -- (the badge's brown disc, as hb.disc)
+    rg.cbg:SetPoint("CENTER", rg, "CENTER", 0, 0)
+    rg.cbg:SetSize(NB.HOLD_R, NB.HOLD_R)
+    pcall(rg.cbg.SetColorTexture, rg.cbg, 110 / 255, 89 / 255, 66 / 255, 1)
+    circled(rg.cbg)
+    rg.cbg:Hide()
+    rg.copy = rg:CreateTexture(nil, "ARTWORK", nil, 3)
+    rg.copy:SetPoint("CENTER", rg, "CENTER", 0, 0)
+    rg.copy:SetSize(NB.HOLD_R - 3, NB.HOLD_R - 3)
+    circled(rg.copy)
+    rg.copy:Hide()
     rg:Hide()
     hb.ring = rg
     -- the takeover: the hold spell over the big face
@@ -3531,8 +3558,6 @@ function NB.holdOfSet(pos, set)
     local ok, r = pcall(pm.holdAt, NB.page or 1, set, pos, okT and tab or nil)
     return (ok and type(r) == "table") and r or nil
 end
--- nbar30: the most the game's ring shows before its need-th look (its fill is the cast)
-NB.HOLD_GAME_MAX = 0.94
 -- nbar30: a kept press's release ran the TAP (PadMap m206): a casting look shown at the fill eases out quietly
 WC.holdTapped = function(pos)
     local f = NB.f
@@ -3707,8 +3732,8 @@ function NB.ringPlace(b)
     if not rg then return end
     -- (riding only once THIS press's fill started the takeover - a previous one still easing on the face is not its)
     -- nbar33: or the badge's own morph this press's fill started over a takeover still on the face (b.hbm)
-    local own = rg.charged and b.hdAt and ((b.hto and b.hto.t >= b.hdAt) or b.hbmAt == b.hdAt)
-    local fill = rg.on == true and not own
+    -- nbar54: never riding any more - the complete ring stays round the corner for its beat (rg.beatA), the badge morphs out of it
+    local fill = rg.on == true
     if rg.place ~= fill or (fill and (rg.px ~= b.hbx or rg.py ~= b.hby)) then
         rg.place, rg.px, rg.py = fill, b.hbx, b.hby
         pcall(rg.ClearAllPoints, rg)
@@ -3718,7 +3743,7 @@ function NB.ringPlace(b)
     local s = fill and 1 or (b.hbS or 1)
     if rg.sc ~= s then rg.sc = s; pcall(rg.SetScale, rg, s) end
     -- nbar33 (the user's pick: "FADE the charge ring out quickly as it grows"): gone by NB.HOLD_RING_FADE of the badge's morph
-    local a = (fill or not rg.on) and 1 or (1 - (b.hfa or 0)) * (1 - NB.smooth((b.hbV or 0) / NB.HOLD_RING_FADE))
+    local a = (fill and rg.beatA) or 1
     if rg.al ~= a then rg.al = a; pcall(rg.SetAlpha, rg, a) end
 end
 -- the tap's icon at morph [m]: smaller (its box inset) and fading out; its cooldown sweeps follow it (anchored to it)
@@ -3813,29 +3838,63 @@ function NB.holdCharge(b, now, sure)
     -- (nbar22, the 1531 audit: only on the layer the press took - the router keeps that layer's press, its release runs that hold)
     -- nbar33: or a press that came after the takeover started (the same button held again: its ring, as Home's)
     local again = b.hto and not b.hto.opt and b.hdAt and b.hdAt > b.hto.t
-    if b.hold and not b.hdDbl and (not b.hto or b.hto.opt or again) and kept and t >= NB.HOLD_DELAY and hb:IsShown() and (b.hdSet == nil or b.hdSet == (NB.set or 1)) then
-        if b.hdReady or (t >= sure and not b.hdGame) then charged, frac = true, 1
-        else frac = math.max(0, math.min(b.hdGame and NB.HOLD_GAME_MAX or 1, (t - NB.HOLD_DELAY) / math.max(0.01, sure - NB.HOLD_DELAY))) end
+    -- nbar54: B's ring too, round its red Home swirl while it is bound (b.bkOn: NB.bBack shows it)
+    if (b.hold or b.bkOn) and not b.hdDbl and (not b.hto or b.hto.opt or again) and kept and t >= NB.HOLD_DELAY and hb:IsShown() and (b.hdSet == nil or b.hdSet == (NB.set or 1)) then
+        -- nbar54: no cap - charged at the need-th look (the router's own count), or past its latest time; else filling toward it
+        if b.hdReady or (t >= sure and (not b.hdM206 or b.hdGame)) or (b.hdPre and t >= b.hdPre) then charged, frac = true, 1
+        elseif b.hdRa and t >= b.hdRa then frac = math.max(0, math.min(1, b.hdRq + (1 - b.hdRq) * (t - b.hdRa) / math.max(0.01, sure - b.hdRa)))
+        else frac = math.max(0, math.min(1, (t - NB.HOLD_DELAY) / math.max(0.01, (b.hdPre or sure) - NB.HOLD_DELAY))) end
+        if not charged and frac >= 1 then frac = 0.999 end             -- (full is the hold's sure moment only)
     end
     if not frac then
-        if rg.on then rg.on = nil; rg.charged = nil; pcall(rg.cd.Clear, rg.cd); rg.full:Hide(); rg:Hide() end
+        -- nbar54 THE BEAT: a ring that came full stays (complete, still, at the corner) for NB.HOLD_FULL_S, then fades - the release
+        -- or the fire does not cut it short
+        local since = rg.fullAt and (now - rg.fullAt) or nil
+        if rg.on and rg.charged and since and since < NB.HOLD_FULL_S + NB.HOLD_FULL_FADE and (b.hdSet == nil or b.hdSet == (NB.set or 1)) then
+            rg.beatA = (since < NB.HOLD_FULL_S) and 1 or math.max(0, 1 - (since - NB.HOLD_FULL_S) / NB.HOLD_FULL_FADE)
+            b.hcharge = "charged"
+            NB.ringPlace(b)
+            return
+        end
+        if rg.on then rg.on = nil; rg.charged = nil; pcall(rg.cd.Clear, rg.cd); rg.full:Hide(); if rg.copy then rg.copy:Hide(); rg.cbg:Hide() end; rg:Hide() end
+        rg.fullAt, rg.beatA = nil, nil
         b.hcharge = 0
         NB.holdPeel(b, false, now)                                      -- nbar33: a press held again let go before its fill
         NB.ringPlace(b)                                                 -- nbar32: back on the badge, alpha 1
         return
     end
+    if rg.on and rg.fullAt and not rg.charged then                      -- nbar54: a new press over the last one's beat: its own ring
+        rg.fullAt, rg.beatA = nil, nil
+        if rg.copy then rg.copy:Hide(); rg.cbg:Hide() end
+        rg.full:Hide()
+        pcall(rg.cd.SetCooldown, rg.cd, b.hdAt + NB.HOLD_DELAY, math.max(0.01, (b.hdPre or sure) - NB.HOLD_DELAY))
+        rg.cd:Show()
+    end
     if not rg.on then
         rg.on = true
+        rg.fullAt, rg.beatA = nil, nil
         rg:Show()
-        pcall(rg.cd.SetCooldown, rg.cd, b.hdAt + NB.HOLD_DELAY, math.max(0.01, sure - NB.HOLD_DELAY))
+        pcall(rg.cd.SetCooldown, rg.cd, b.hdAt + NB.HOLD_DELAY, math.max(0.01, (b.hdPre or sure) - NB.HOLD_DELAY))
         rg.cd:Show()
     end
     if charged and not rg.charged then
         rg.charged = true
+        rg.fullAt, rg.beatA = now, 1                                    -- nbar54: the beat starts
         pcall(rg.cd.Clear, rg.cd)
         rg.full:Show()
+        if rg.copy then
+            NB.paint(rg.copy, b.hold and NB.holdIcon(b.hold) or NB.B_BACK_TEX)
+            rg.copy:Show(); rg.cbg:Show()
+        end
         -- nbar30: the casting look at the fill, held (the takeover, opt: its own words follow it, a tap's word takes it back)
         if b.hdDown and not b.hto and type(WC.holdFired) == "function" then pcall(WC.holdFired, b.p, nil, true) end
+    end
+    -- nbar54: a hold spell's complete ring, still held, fades after its beat too (the casting look has the face since the fill); B's
+    -- (no spell, no takeover) stays charged while held - let go: gone
+    if charged and rg.fullAt then
+        local since = now - rg.fullAt
+        if b.hold then rg.beatA = (since < NB.HOLD_FULL_S) and 1 or math.max(0, 1 - (since - NB.HOLD_FULL_S) / NB.HOLD_FULL_FADE) end
+        if rg.beatA == 0 then rg:Hide() end
     end
     NB.holdPeel(b, again and not rg.charged or false, now)              -- nbar33: its badge at the corner while it fills
     NB.ringPlace(b)                                                     -- nbar32: filling round the corner, from the fill on the badge
@@ -3860,6 +3919,9 @@ function NB.holdTick(held)
             local down = (math.floor(held / 2 ^ (p - 1)) % 2) == 1
             if down and not b.hdDown then
                 b.hdAt = now - NB.POLL_S * 0.5; b.hdSet = NB.set or 1; b.hdSure = sure; b.hdReady = nil; b.hdGame = nil
+                b.hdRa, b.hdRq, b.hdPre, b.hdM206 = nil, nil, nil, nil
+                local rg0 = b.hb and b.hb.ring
+                if rg0 and rg0.charged then rg0.charged = nil end              -- nbar54: a new press: the last beat hands over
                 if b.hto and b.hto.opt and not b.hto.fail then b.hto.fail = now end      -- nbar30: a fill's look not cast: out
                 -- nbar47: the place's own ring point, or no ring at all for a double tap (PadMap m226's placeRing; frozen at the press)
                 b.hdDbl = nil
@@ -3868,17 +3930,31 @@ function NB.holdTick(held)
                     if okR and dbl == true then b.hdDbl = true
                     elseif okR and type(secs) == "number" then b.hdSure = secs end
                 end
+                -- nbar54: an add-on that says its looks (holdLookAt): until the first look the ring fills toward F (the hold sure
+                -- whatever the clock's phase), never charged before the clock says so
+                if type(pm) == "table" and type(pm.holdLookAt) == "function" then
+                    b.hdM206 = true
+                    local okF, fs = pcall(pm.fireSecs)
+                    b.hdPre = math.max(b.hdSure or sure, (okF and tonumber(fs)) or 0)
+                end
             end
             -- nbar30: the clock's real phase (PadMap m206): full no earlier than the need-th look's first chance, at once on that look
             if down and b.hdAt and type(pm) == "table" and type(pm.holdLookAt) == "function" then
                 local okL, l1, ln, need = pcall(pm.holdLookAt, p)
                 if okL and type(l1) == "number" and l1 >= b.hdAt - 0.05 and not b.hdGame then
                     local fts = (tonumber(pm.ft) or 25) / 1000
-                    local s2 = math.max(NB.HOLD_DELAY + 0.02, l1 + ((tonumber(need) or 3) - 1) * (0.2 + fts / 2) - b.hdAt)
+                    -- nbar54: the need-th look's LATEST time (each look on the first frame past 0.2 s), re-paced from where the ring is
+                    local s2 = math.max(NB.HOLD_DELAY + 0.02, l1 + ((tonumber(need) or 3) - 1) * (0.2 + fts) - b.hdAt)
+                    local t = now - b.hdAt
+                    local q = math.max(0, math.min(0.999, (t - NB.HOLD_DELAY) / math.max(0.01, (b.hdPre or b.hdSure or sure) - NB.HOLD_DELAY)))
                     b.hdGame = true
                     b.hdSure = s2
+                    b.hdRa, b.hdRq = math.max(t, NB.HOLD_DELAY), q
                     local rg = b.hb and b.hb.ring
-                    if rg and rg.on and not rg.charged then pcall(rg.cd.SetCooldown, rg.cd, b.hdAt + NB.HOLD_DELAY, math.max(0.01, (s2 - NB.HOLD_DELAY) / NB.HOLD_GAME_MAX)) end
+                    if rg and rg.on and not rg.charged and s2 > t then
+                        local dur = (s2 - t) / math.max(0.001, 1 - q)
+                        pcall(rg.cd.SetCooldown, rg.cd, now - q * dur, math.max(0.01, dur))
+                    end
                 end
                 if okL and type(ln) == "number" and ln >= b.hdAt - 0.05 then b.hdReady = true end
             end   -- pressed within the last poll: its middle; its layer (nbar22); nbar27: its fill point, frozen
@@ -4183,6 +4259,7 @@ end
 -- cooldown, no shade. Not shown: holdShow has already hidden it (B takes no hold spell)
 NB.B_BACK_TEX = "tex:Interface\\AddOns\\WowCompanion\\Media\\home_red_swirl"
 function NB.bBack(b, on)
+    b.bkOn = (on == true) or nil                                         -- nbar54: B's ring round the swirl while it shows
     if not on then return end
     local hb = NB.holdBadge(b)
     local x, y = NB.holdSpot(b, NB.layout())

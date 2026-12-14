@@ -924,6 +924,14 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         val alk = if (ba > 0.004f) SkillAlert.forPlace(li + 1, pos, alt = true, id = ref.stateId ?: 0,
             usable = hst == null || hst.u == 1, cooling = (hst != null && hst.cd == 1) || sw > 0f) else null
         if (alk != null) next = min(next, 33L)
+        // fix/hold-ring-full THE BEAT (the user on 1667: "the charging effect does not go 100% around the icon, it stops short"): from the
+        // fire the complete ring stays STILL round the badge at its corner, the badge's picture in it, then fades
+        // (HoldCast.Watch.flashAlpha) - the morph below runs from the fire as ever, out of it (the casting look never waits)
+        val fl = if (heldHere) w.flashAlpha(pos, up) else 0f
+        if (fl > 0f) {
+            holdBeat(c, cbx, cby, cr, icon, fl, hst?.let { HoldArt.stateFilter(it.u, it.m, it.r) })
+            next = min(next, 16L)
+        }
         if (ba > 0.004f) {
             val lr = if (alk != null) SkillAlert.SMALL_GLOW * r else 2f * r
             val bs = if (ba < 1f) c.saveLayerAlpha(bx - lr, by - lr, bx + lr, by + lr, (255 * ba).toInt()) else -1
@@ -937,7 +945,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         // FILLS it is drawn round the badge's corner at its own size in full - int/1539's look, whatever the morph is doing; from the
         // fill (charged, and the takeover THIS press's fill started: not a previous one still on the face) it rides the moving circle
         // and hands its gold to the checked face's ring as that fades in (1 - its share, [HoldMorph.faceShare])
-        if (ch >= 0f) {
+        if (ch >= 0f && fl <= 0f) {
             val t = HoldCast.takeover
             val own = charged && t.pos == pos && t.startedAt >= now - (up - w.pressedAt(pos))
             if (!own) HoldArt.chargeRing(c, cbx, cby, cr, ch, charged)
@@ -950,6 +958,15 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         if (sw > 0f) next = min(next, 33L)
         if (tm > 0f || HoldCast.takeover.morphing(now)) next = min(next, HoldCast.takeover.morphNextMs(now))
         return next
+    }
+
+    /** fix/hold-ring-full THE BEAT: the complete charge ring round a still copy of the badge at ([x], [y]) radius [r], at alpha [a] */
+    private fun holdBeat(c: Canvas, x: Float, y: Float, r: Float, icon: android.graphics.Bitmap?, a: Float, filter: android.graphics.ColorFilter? = null) {
+        val lr = 2.2f * r
+        val s = if (a < 1f) c.saveLayerAlpha(x - lr, y - lr, x + lr, y + lr, (255 * a).toInt()) else -1
+        HoldArt.badge(c, x, y, r, icon, -1f, lit = true, filter = filter)
+        HoldArt.chargeRing(c, x, y, r, 1f, true)
+        if (s >= 0) c.restoreToCount(s)
     }
 
     /** feat/hold-morph: the morph over the tap's slot at [src] on layer [li] now (0 = none: the tap as ever) - only where a takeover's
@@ -3022,7 +3039,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
                          st: St?, memKey: Int, now: Long, pressed: Boolean, flash: Float,
                          keyText: String?, fightCd: Float = -1f): Long {
         val next = drawSlot0(c, pos, cx, cyIn, circle, b, st, memKey, now, pressed, flash, keyText, fightCd)
-        if (b?.holdBack == true && !drawCollapsed && keyText == null) drawHoldBack(c, cx, cyIn, b.p)  // m232: B's hold badge: the red Home swirl
+        if (b?.holdBack == true && !drawCollapsed && keyText == null) return min(next, drawHoldBack(c, cx, cyIn, b.p))  // m232: B's hold badge: the red Home swirl
         return next
     }
     private fun drawSlot0(c: Canvas, pos: Int, cx: Float, cyIn: Float, circle: Boolean, b: Btn?,
@@ -5155,13 +5172,28 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     /** m232 B BOUND: under B's binding the cue that its hold is Back ("Hold B Back", where B's red Back showed) */
     /** m232 B BOUND (the user on test 1634: "For the hold b back it should show the little red home spiral as its hold icon"): B's hold
      *  badge, as any button's hold spell wears it ([drawSetHold]'s corner and size), with the bar Home button's red swirl in it */
-    private fun drawHoldBack(c: Canvas, cx: Float, cy: Float, drawn: Int) {
+    /** fix/hold-ring-full (test 1668; the user on 1667: "the charging hold effect is missing on the B button"): B's charge ring round its
+     *  swirl while B's press is kept for its hold (HoldCast.watch: the holdmap's bare:7, B's Back on HOLD - a double tap draws none, the
+     *  watch's own check), filling to the moment letting go surely runs Back, full ("charged") from there while held, gone on the release;
+     *  the beat as any hold's when B's Back fires. Its big face never changes (Back is no spell: no takeover is drawn). The ms to the
+     *  next frame it needs */
+    private fun drawHoldBack(c: Canvas, cx: Float, cy: Float, drawn: Int): Long {
         val s = c.save()
         c.translate(cx, cy)
         val iconHalf = 38f * k / 2f - 3f * k
         val (ox, oy) = HoldArt.outer(drawn)
-        HoldArt.badge(c, ox * 0.703f * iconHalf, oy * 0.581f * iconHalf, 0.486f * iconHalf, HoldArt.bBackIcon(), -1f, lit = false)
+        val bx = ox * 0.703f * iconHalf; val by = oy * 0.581f * iconHalf; val br = 0.486f * iconHalf
+        val w = HoldCast.watch
+        val up = SystemClock.uptimeMillis()
+        val pos = HoldRelease.posOfCtl(HoldRelease.B)
+        val mine = w.layerOf(pos) >= 0
+        val ch = if (mine) w.charge(pos, up) else -1f
+        val fl = if (mine) w.flashAlpha(pos, up) else 0f
+        HoldArt.badge(c, bx, by, br, HoldArt.bBackIcon(), -1f, lit = ch >= 0f)
+        if (fl > 0f) holdBeat(c, bx, by, br, HoldArt.bBackIcon(), fl)
+        else if (ch >= 0f) HoldArt.chargeRing(c, bx, by, br, ch, w.charged(pos, up))
         c.restoreToCount(s)
+        return if (mine) 16L else Long.MAX_VALUE
     }
 
     /** the controller reader is down: a small crossed-out pad, top right */

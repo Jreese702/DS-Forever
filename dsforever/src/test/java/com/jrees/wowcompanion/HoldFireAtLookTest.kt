@@ -35,7 +35,7 @@ class HoldFireAtLookTest {
         fun at(t: Long, f: () -> Unit) { events.getOrPut(t) { ArrayList() }.add(f) }
         at(keepFrame + wordLag(ft)) { e.keep("PAD1", 8, 0, n, keepFrame + wordLag(ft)) }
         if (words) {
-            at(lookTimes[0] + wordLag(ft)) { e.look("PAD1", 8, lookTimes[0] - keepFrame, lookTimes[0] + wordLag(ft))?.let { w.look(8, it) } }
+            at(lookTimes[0] + wordLag(ft)) { e.look("PAD1", 8, lookTimes[0] - keepFrame, lookTimes[0] + wordLag(ft))?.let { w.look(8, it, lookTimes[0] + wordLag(ft)) } }
             at(lookTimes[n - 1] + wordLag(ft)) { w.ready(8, lookTimes[n - 1] + wordLag(ft)); e.ready("PAD1", 8, lookTimes[n - 1] + wordLag(ft)) }
         }
         var gameUp = -1L

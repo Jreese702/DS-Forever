@@ -694,6 +694,8 @@ class HoldCastShotsTest {
         val ins = ArrayList<Bitmap>(); val outs = ArrayList<Bitmap>()
         val mIn = ArrayList<Float>(); val mOut = ArrayList<Float>()
         for (pc in listOf(0, 25, 50, 75, 100)) { to(s0 + inAt(pc / 100.0)); ins += draw(); mIn += HoldCast.takeover.morphAt(8, 0, SystemClock.elapsedRealtime()) }
+        // fix/hold-ring-full: the full morph once the beat (the complete ring still round the corner) is over
+        to(s0 + HoldCast.FIRE_FLASH_MS + 10); val inFull = draw()
         // let go (nothing new for the game: the fire was at the fill); the 0.6 s cast ends: back
         buttons.invoke(cast, 0); HoldCast.padIn(0, false, false, false, false, SystemClock.uptimeMillis())
         val e = s0 + 600
@@ -718,13 +720,17 @@ class HoldCastShotsTest {
             save(sheet, "app_morph_sheet")
         }
         // the checks (after the frames are saved)
-        // fix/ring-full-at-fire: at the fire the charge ring is drawn full round for HoldCast.FIRE_FLASH_MS - the 0 % frame is the
-        // picture before the fire plus that ring round the badge's corner, nothing else (no jump of the face)
+        // fix/ring-full-at-fire: at the fire the charge ring is drawn full round - the 0 % frame is the picture before the fire plus that
+        // ring round the badge's corner, nothing else (no jump of the face). fix/hold-ring-full: it stays there, still, through the morph's
+        // frames (HoldCast.FIRE_HOLD_MS), round a still copy of the badge, then fades (HoldCast.FIRE_FLASH_MS)
         val d0 = diffBox(ready, ins[0])
         assertTrue("0 %: only the full charge ring round the badge ($d0)", d0 != null && d0.width() <= 120 && d0.height() <= 120)
         assertTrue("0 %: the ring is gold", diffBox(ready, ins[0]) { c -> Color.red(c) > 200 && Color.green(c) > 170 && Color.blue(c) < 170 } != null)
         assertFalse("back home: the very picture before the fire - no jump at the end", differs(ready, outs[4]))
-        assertFalse("the full morph: the same picture both ways", differs(ins[4], outs[0]))
+        assertFalse("the full morph (the beat over): the same picture both ways", differs(inFull, outs[0]))
+        val beat = diffBox(inFull, ins[4])
+        assertTrue("the full morph inside the beat: only the complete ring round the corner more ($beat vs the 0 % frame's $d0)",
+            beat != null && d0 != null && beat.width() <= d0.width() + 4 && beat.height() <= d0.height() + 4)
         // the frames are the morph's own 0 / 25 / 50 / 75 / 100 % (its clock is the takeover's: the band drew them at those values)
         listOf(0f, 0.25f, 0.5f, 0.75f, 1f).forEachIndexed { i, v -> assertEquals("in $v", v, mIn[i], 0.02f) }
         listOf(1f, 0.75f, 0.5f, 0.25f, 0f).forEachIndexed { i, v -> assertEquals("back $v", v, mOut[i], 0.02f) }
@@ -739,7 +745,8 @@ class HoldCastShotsTest {
      * circle?"): the charge ring is the HOLD's, not the morph's. (1) While a button is held its ring fills round the badge's corner from
      * 0 to 100 % in the casting gold, exactly as before the morph (int/1539) - also when the button's previous takeover still has the big
      * face (1540 drew the ring inside the badge's fade: with the badge grown into the face, no ring at all); (2) at the fill the morph
-     * runs and the full ring rides the growing circle into the checked face's gold ring; (3) back home: no stray ring. With
+     * runs and the full ring rides the growing circle into the checked face's gold ring (fix/hold-ring-full: it stays still round the
+     * badge's corner for its beat instead, the badge morphing out of it); (3) back home: no stray ring. With
      * HOLD_SHOTS_DIR set, the frames (charge_*) are saved for the sheet.
      */
     @Test fun theChargeRingThroughTheMorph() {
@@ -828,10 +835,10 @@ class HoldCastShotsTest {
         assertTrue("(1) the cast's takeover has the face (its gold checked ring)", ringGold(ready, take) > 150)
         assertTrue("(1) held again over the takeover: the ring at 50 % is drawn, as on a fresh press ($a50 vs $f50)", a50 * 10 >= f50 * 6)
         assertTrue("(1) ... and fills to 100 % ($a100 vs $f100)", a100 * 10 >= f100 * 6 && a100 > a50)
-        // (2) the fill: the gold rides the growing circle into the checked face's ring - gold all the way (never a gap)
+        // (2) the fill: the complete gold ring stays round the corner through the morph (fix/hold-ring-full's beat) - never a gap
         for ((i, v) in listOf(0.3, 0.6).withIndex()) {
             val g = ringPx(ready, fill[i])
-            assertTrue("(2) the morph at $v: the gold ring rides it ($g px; the full ring $f100)", g * 10 >= f100 * 5)
+            assertTrue("(2) the morph at $v: the complete gold ring still there ($g px; the full ring $f100)", g * 10 >= f100 * 5)
         }
         assertTrue("(2) in: the checked face's gold ring", ringGold(ready, fill[2]) > 150)
         // (3) home: nothing left over

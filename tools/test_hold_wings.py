@@ -98,7 +98,7 @@ def boot(pre=""):
 
 def main():
     ab = open(tnb.AB, encoding="utf-8").read()
-    chk("0. ActionBar nbar25 and its note (nbar21, nbar18 kept)", 'local NB = { V = "nbar53"' in ab and "nbar25 HOLD TO CAST'S VISUALS, ROUND 1533" in ab
+    chk("0. ActionBar nbar25 and its note (nbar21, nbar18 kept)", 'local NB = { V = "nbar54"' in ab and "nbar25 HOLD TO CAST'S VISUALS, ROUND 1533" in ab
         and "nbar21 THE HOLD SPELL ON THE TOP SCREEN" in ab and "nbar18 HOLD TO CAST" in ab)
     chk("0. no beads any more", "HOLD_BEADS" not in ab and "hb.beads" not in ab)
     L, G = boot()
@@ -194,7 +194,11 @@ def main():
     chk("2. past the ring's full point: CHARGED - full and bright, the glow 0.95 (the hold is sure; the app holds a release down to F)",
         b[2].hcharge == "charged" and rg2.full.shown is True and abs(float(rg2.glow.ga) - 0.95) < 1e-9, (b[2].hcharge, rg2.full.shown, rg2.glow.ga))
     L.execute('HELD.PADDUP = nil; TICK(0.1)')
-    chk("2. let go (the game read it up): gone (the Cooldown cleared, full hidden)", not lit(2) and rg2.full.shown is False and (rg2.cd.cleared or 0) >= 1)
+    # nbar54 THE BEAT: a ring that came full stays, complete and still, NB.HOLD_FULL_S from its fill, then fades - the release does not
+    # cut it short
+    chk("2. nbar54: let go just after the fill: the complete ring still there (its beat)", lit(2) and rg2.full.shown is True, (lit(2), rg2.full.shown))
+    L.execute('TICK(0.35)')
+    chk("2. ... then gone (the Cooldown cleared, full hidden)", not lit(2) and rg2.full.shown is False and (rg2.cd.cleared or 0) >= 1)
     L.execute('HELD.PADDUP = true; TICK(0.2); HELD.PADDUP = nil; TICK(0.1)')
     chk("2. an early release (0.2 s): the ring vanishes (a tap)", not lit(2) and b[2].hcharge == 0)
     L.execute('KEPT[2] = nil; HELD.PADDUP = true; TICK(0.8)')
@@ -399,6 +403,7 @@ WC.gcdRun = nil; LT = nil; TICK(0.1); WC.holdFired(5, "lt"); TICK(0.1)''')
     the_morph()
     the_morph_in_combat()
     the_charge_ring()
+    the_game_ring_and_b()
 
     if "--shots" in sys.argv:
         shots(sys.argv[sys.argv.index("--shots") + 1])
@@ -678,19 +683,25 @@ def the_charge_ring():
     mid = [q for q in fresh if isinstance(q["c"], float) and 0.3 <= q["c"] <= 0.7]
     chk("8. fresh press: the ring fills round the badge's corner (alpha 1, its own size) from 0 to 100 %",
         fresh and mid and all(corner(q) for q in fresh), [(q["c"], q["a"], q["s"]) for q in fresh])
-    # (2) the fill: nbar30's casting look starts the morph, the button still held - the full ring rides the growing badge
+    # (2) the fill: nbar30's casting look starts the morph, the button still held. nbar54 THE BEAT (the user on 1667: "the charging
+    # effect does not go 100% around the icon, it stops short" - nbar33's ring riding the growing badge was gone by 0.4 of its morph,
+    # about 30 ms): the complete ring stays STILL round the badge's corner, the badge's picture in it, for NB.HOLD_FULL_S while the
+    # badge morphs out of it, then fades over NB.HOLD_FULL_FADE
     m = []
-    for _ in range(12):
+    t_fill = float(G.NOW)
+    for _ in range(24):
         L.execute('TICK(%r, %r)' % (FPS, FPS))
-        q = ring_state(b)
-        hp = b.hb.pts[1]
-        hs = float(b.hb.scale or 1)
-        m.append((badge_m(b), q, float(hp[4]) * hs, float(hp[5]) * hs, hs, float(b.hflash.alpha) if b.hflash.shown else 0.0))
-    ride = all(q["on"] and q["full"] and abs(q["s"] - hs) < 1e-9 and abs(q["x"] - bx) < 1e-6 and abs(q["y"] - by) < 1e-6 for _, q, bx, by, hs, _ in m)
-    chk("8. the fill: the full ring rides the growing badge (its centre, its scale)", ride, [(round(v, 2), q["s"], hs) for v, q, _, _, hs, _ in m])
-    chk("8. ... and FADES OUT quickly as it grows: alpha 1 - smooth(m / 0.4), gone by 0.4 of the morph (the casting ring takes over)",
-        any(0 < q["a"] < 1 for _, q, _, _, _, _ in m) and all(abs(q["a"] - fade(v)) < 1e-6 for v, q, _, _, _, _ in m)
-        and all(q["a"] == 0 for v, q, _, _, _, _ in m if v >= 0.4), [(round(v, 2), round(q["a"], 2)) for v, q, _, _, _, _ in m])
+        m.append((badge_m(b), ring_state(b), float(G.NOW) - t_fill, (b.hb.ring.copy is not None and b.hb.ring.copy.shown is True)))
+    hold_s, fade_s = float(NB.HOLD_FULL_S or 0.22), float(NB.HOLD_FULL_FADE or 0.13)
+    still = [(v, q, dt, cp) for v, q, dt, cp in m if dt < hold_s - 0.03]
+    chk("8. nbar54: the fill - the complete ring still round the badge's CORNER (alpha 1, its own size) while the badge morphs into the face",
+        len(still) >= 10 and all(corner(q) and q["full"] for _, q, _, _ in still) and still[-1][0] > 0.9,
+        [(round(v, 2), round(dt, 3), q["a"], q["s"]) for v, q, dt, _ in still])
+    chk("8. ... the badge's picture inside it (hb.ring.copy: Purge)", all(cp for _, _, _, cp in still) and b.hb.ring.copy.tex == 136075,
+        (b.hb.ring.copy and b.hb.ring.copy.tex, [cp for _, _, _, cp in still]))
+    fading = [(dt, q["a"]) for v, q, dt, _ in m if hold_s + 0.02 < dt < hold_s + fade_s - 0.02]
+    chk("8. ... then it fades (still held: the casting look has the face)", fading and all(0 < a < 1 for _, a in fading)
+        and all(fading[i + 1][1] <= fading[i][1] for i in range(len(fading) - 1)), fading)
     # the router's release casts it (2 s); the button up
     L.execute('HELD.PAD1 = nil; WC.holdFired(8, "bare"); WC.holdCast(8, "cast", 3.0); TICK(0.3)')
     q = ring_state(b)
@@ -710,7 +721,7 @@ def the_charge_ring():
     chk("8. ... the badge back at its corner (its size, alpha 1) while it fills, the face kept in full", bool(again)
         and all(abs(bx - cx) < 1e-6 and abs(by - cy) < 1e-6 and bs == 1 and ba == 1 and fa == 1 and hm == 1 for _, (bx, by, bs, ba), fa, hm in again),
         [(round(bx, 1), round(by, 1), round(bs, 2), round(ba, 2), fa, hm) for _, (bx, by, bs, ba), fa, hm in again])
-    # its fill (still held): the badge runs the morph into the face again, the ring riding it and fading out
+    # its fill (still held): the badge runs the morph into the face again; nbar54: the complete ring still at the corner for its beat
     while ring_state(b)["c"] != "charged":
         L.execute('TICK(0.025, 0.025)')
     seq = []
@@ -720,8 +731,7 @@ def the_charge_ring():
     bms = [v for v, _, _ in seq]
     chk("8. ... its fill: the badge morphs into the face again (0 -> 1, smoothly, every frame)", bms[0] < 0.4 and bms[-1] == 1
         and all(bms[i + 1] >= bms[i] for i in range(len(bms) - 1)), [round(v, 2) for v in bms])
-    chk("8. ... the ring riding it and fading out by 0.4 of it", all(abs(q["a"] - fade(v)) < 1e-6 and abs(q["s"] - at[2]) < 1e-9
-        for v, q, at in seq if q["on"]) and all(q["a"] == 0 or not q["on"] for v, q, _ in seq if v >= 0.4),
+    chk("8. ... nbar54: the complete ring still round the corner meanwhile (its beat)", all(corner(q) and q["full"] for _, q, _ in seq),
         [(round(v, 2), round(q["a"], 2), q["on"]) for v, q, _ in seq])
     L.execute('TICK(0.3, 0.025)')
     q = ring_state(b)
@@ -743,6 +753,120 @@ def the_charge_ring():
     q = ring_state(b)
     chk("8. ... and the next press fills round the corner as ever", corner(q) and isinstance(q["c"], float) and 0 < q["c"] < 1, q)
     L.execute('HELD.PAD1 = nil; TICK(0.5)')
+
+
+# nbar54: an add-on that says its looks (PadMap m206: holdLookAt's first / need-th look, fireSecs F) and B bound (its red Home swirl)
+GAME_POST = r'''
+local pm = WowCompanion.padMap
+LOOK1, LOOKN, BDBL = {}, {}, false
+pm.holdLookAt = function(p) return LOOK1[p], LOOKN[p], 3 end
+pm.fireSecs = function() return 0.678 end
+pm.ft = 17
+pm.placeRing = function(pos, set) if pos == 7 and BDBL then return true end return false, SECS end
+local ob = WowCompanion.nbar.bBack
+WowCompanion.nbar.bBack = function(b, on) return ob(b, on or (FORCEB == true and b.p == 7)) end
+'''
+
+
+def the_game_ring_and_b():
+    """(9) nbar54 (fix/hold-ring-full, test 1668; the user on 1667: "the charging effect does not go 100% around the icon, it stops
+    short", "the charging hold effect is missing on the B button"): (1) the game's ring has no cap - it fills toward F until the clock's
+    first look, then toward that look's latest need-th time, re-paced from where it is (no jump, never still), past nbar30's 94 %, and it
+    is full ("charged") at the need-th look itself (or past its latest time); never before it; (2) B bound: the same ring round its red
+    swirl, charged at its need-th look and kept while held (Back has no spell: no takeover on its face), gone when let go; (3) B's Back
+    on a double tap (placeRing's dbl): no ring"""
+    L, G = boot()
+    L.execute(GAME_POST)
+    NB = G.WowCompanion.nbar
+    b = NB.f.btn[8]
+    L.execute('WC = WowCompanion; WC.gcdRun = nil; SPELLS[370].nomana = nil; KEPT[8] = true; HELD.PAD1 = true; TICK(0.05, 0.05)')
+    hd = float(b.hdAt)
+
+    def frac():
+        c = b.hcharge
+        return 1.0 if c == "charged" else float(c or 0)
+    fr = []
+    for i in range(9):                                                  # to 0.2 s held: toward F (0.678 s)
+        L.execute('TICK(%r, %r)' % (0.02, 0.02))
+        fr.append((float(G.NOW) - hd, frac()))
+    pre = [f for t, f in fr if t > 0.12]
+    exp = (fr[-1][0] - 0.1) / (0.678 - 0.1)
+    chk("9. m206, before the first look: filling toward F (0.678 s) - %.2f at %.2f s" % (exp, fr[-1][0]),
+        pre and all(pre[i + 1] >= pre[i] for i in range(len(pre) - 1)) and pre[-1] > pre[0] and abs(fr[-1][1] - exp) < 0.03, fr)
+    # the first look 60 ms after the press: its latest need-th time 0.06 + 2 x (0.2 + 0.017) = 0.494 s
+    L.execute('LOOK1[8] = %r' % (hd + 0.06))
+    q0 = fr[-1][1]
+    fr2 = []
+    for i in range(22):
+        L.execute('TICK(%r, %r)' % (0.02, 0.02))
+        fr2.append((round(float(G.NOW) - hd, 3), frac(), b.hcharge == "charged"))
+    before = [f for t, f, c in fr2 if t < 0.494 - 1e-6]
+    # (the bar's poll steps it: never still over a poll and a bit)
+    chk("9. ... re-paced at the first look from where it was (no jump back, never still)", before and before[0] >= q0
+        and all(before[i + 1] >= before[i] for i in range(len(before) - 1)) and all(before[i + 4] > before[i] for i in range(len(before) - 4)),
+        (q0, fr2))
+    # the sweep the client draws (the ring's Cooldown, every frame): re-paced at the first look to end AT the need-th look's latest
+    # time (0.06 + 2 x 0.217 = 0.494 s) - nbar30 stretched it by 1 / 0.94 so it stood at 94 % there
+    cdr = b.hb.ring.cd
+    end = float(cdr.cdStart) + float(cdr.cdDur) - hd
+    swept = [f for t, f, c in fr2 if not c]
+    chk("9. ... no cap: the sweep reaches 100 %% at the need-th look's latest time (ends %.3f s; 0.494)" % end,
+        abs(end - 0.494) < 0.004 and max(swept) > 0.8, (end, swept))
+    chk("9. ... never charged before the need-th look's latest time (0.494 s) with no need-th look said",
+        all(not c for t, f, c in fr2 if t < 0.494 - 1e-6) and any(c for t, f, c in fr2), fr2)
+    rg = b.hb.ring
+    L.execute('HELD.PAD1 = nil; TICK(0.5)')
+    # a need-th look seen before its latest time: full AT it (a snap: the router counts it now)
+    L.execute('HELD.PAD1 = true; TICK(0.05, 0.05)')
+    hd = float(b.hdAt)
+    L.execute('LOOK1[8] = %r; TICK(0.25, 0.05)' % (hd + 0.03))
+    c1 = b.hcharge
+    L.execute('LOOKN[8] = %r; TICK(0.1, 0.02)' % float(G.NOW))
+    chk("9. the need-th look (the router's count): charged at its next read (the bar's poll)", c1 != "charged" and b.hcharge == "charged" and rg.full.shown is True,
+        (c1, b.hcharge))
+    L.execute('HELD.PAD1 = nil; LOOK1[8] = nil; LOOKN[8] = nil; TICK(0.8)')
+
+    # (2) B bound: the ring round its red swirl
+    L.execute('FORCEB = true; TICK(0.1)')
+    bb = NB.f.btn[7]
+    chk("9. B bound: its red Home swirl badge (nbar50)", bb.bkOn is True and bb.hb is not None and bb.hb.shown is True
+        and "home_red_swirl" in str(bb.hb.icon.tex), (bb.bkOn, bb.hb and bb.hb.icon.tex))
+    L.execute('KEPT[7] = true; HELD.PAD2 = true; TICK(0.05, 0.05)')
+    hb7 = float(bb.hdAt)
+    L.execute('LOOK1[7] = %r; TICK(0.2, 0.05)' % (hb7 + 0.06))
+    brg = bb.hb.ring if bb.hb is not None else None
+    c7 = bb.hcharge
+    chk("9. B held, kept: its ring fills round the swirl", brg.shown is True and isinstance(c7, float) and 0 < c7 < 1, (brg.shown, c7))
+    L.execute('LOOKN[7] = %r; TICK(0.05, 0.05)' % float(G.NOW))
+    chk("9. ... charged at its need-th look (letting go now surely runs Back)", bb.hcharge == "charged" and brg.full.shown is True
+        and brg.copy is not None and brg.copy.shown is True and "home_red_swirl" in str(brg.copy.tex), (bb.hcharge, brg.copy and brg.copy.tex))
+    L.execute('TICK(0.6, 0.05)')
+    chk("9. ... and stays charged while held (0.6 s on: no fade - Back has no casting look)", bb.hcharge == "charged" and brg.shown is True
+        and abs(float(brg.alpha if brg.alpha is not None else 1) - 1) < 1e-9, (bb.hcharge, brg.shown, brg.alpha))
+    chk("9. ... nothing on B's big face (no takeover: Back is no spell)", bb.hto is None and not (bb.hflash and bb.hflash.shown),
+        (bb.hto, bb.hflash and bb.hflash.shown))
+    L.execute('HELD.PAD2 = nil; TICK(0.05, 0.05)')
+    chk("9. ... let go: gone", brg.shown is not True and bb.hcharge == 0, (brg.shown, bb.hcharge))
+    L.execute('LOOK1[7] = nil; LOOKN[7] = nil; TICK(0.3)')
+    # (3) B's Back on a double tap: no ring at all
+    L.execute('BDBL = true; HELD.PAD2 = true; TICK(0.8, 0.05)')
+    chk("9. B's Back on a double tap (placeRing's dbl): no ring while held", bb.hdDbl is True and brg.shown is not True and bb.hcharge == 0,
+        (bb.hdDbl, brg.shown, bb.hcharge))
+    L.execute('HELD.PAD2 = nil; BDBL = false; TICK(0.3)')
+    # the source: the ring's code calls nothing protected
+    import re
+    src = open(tnb.AB, encoding="utf-8").read().replace("\r\n", "\n")
+    bad = []
+    for name in ("NB.holdCharge", "NB.holdTick", "NB.ringPlace", "NB.bBack"):
+        mm = re.search(r"\nfunction " + name.replace(".", r"\.") + r"\(.*?\nend", src, re.S)
+        if not mm:
+            bad.append(name + " missing")
+            continue
+        for word in ("SetBinding", "SetCVar", "CreateMacro", "EditMacro", "SetAttribute", ":Click", "RegisterStateDriver", "SecureHandler"):
+            if word in mm.group(0):
+                bad.append(name + ": " + word)
+    chk("9. nbar54: the ring's functions call nothing protected (no attribute / binding / CVar / macro / click)", not bad, bad)
+    chk("9. nbar54: nbar30's 94 % cap retired", "NB.HOLD_GAME_MAX =" not in src and "and NB.HOLD_GAME_MAX" not in src, None)
 
 
 def charge_shots(out):
@@ -790,6 +914,17 @@ def charge_shots(out):
         r["frame"]("top_charge_again_fill_m%03d" % int(v * 100), [(b, 8, "again: its fill, morph %d%%" % int(v * 100))], 1)
     L.execute('HELD.PAD1 = nil; TICK(2.6)')
     r["frame"]("top_charge_home", [(b, 8, "home")], 1)
+    # nbar54: B bound - its ring round the red swirl (half way, charged at its need-th look, the beat)
+    L.execute(GAME_POST)
+    L.execute('FORCEB = true; TICK(0.1); KEPT[7] = true; HELD.PAD2 = true; TICK(0.05, 0.05)')
+    bb = NB.f.btn[7]
+    h7 = float(bb.hdAt)
+    L.execute('LOOK1[7] = %r; TICK(0.25, 0.05)' % (h7 + 0.05))
+    r["frame"]("top_charge_b_fill", [(bb, 7, "B kept: %s" % (bb.hcharge if bb.hcharge == "charged" else "%.2f" % float(bb.hcharge or 0)))], 1)
+    L.execute('LOOKN[7] = %r; TICK(0.05, 0.05)' % float(G.NOW))
+    r["frame"]("top_charge_b_charged", [(bb, 7, "B charged (%s)" % bb.hcharge)], 1)
+    L.execute('HELD.PAD2 = nil; TICK(0.1)')
+    r["frame"]("top_charge_b_let_go", [(bb, 7, "B let go")], 1)
     print("charge shots in", out)
 
 
@@ -1004,6 +1139,18 @@ def renderer(out):
             elif frac > 0:
                 od.pieslice((gx - rr, gy - rr, gx + rr, gy + rr), -90, -90 + 360 * frac, fill=(246, 214, 56, 242))
             img.alpha_composite(ov)
+            if rg.copy is not None and rg.copy.shown:                              # nbar54: the badge's picture inside (its beat)
+                cr = float(rg.cbg.w) / 2 * rs * SC["S"]
+                ImageDraw.Draw(img).ellipse((gx - cr, gy - cr, gx + cr, gy + cr), fill=(110, 89, 66, 255))
+                ct = rg.copy.tex
+                ci = None
+                if isinstance(ct, str) and ct.endswith("home_red_swirl"):
+                    ci = Image.open(os.path.join(os.path.dirname(tnb.AB), "Media", "home_red_swirl.tga")).convert("RGBA")
+                elif ct:
+                    ci = pak.get(int(ct))
+                if ci is not None:
+                    ci = circ(ci, int(float(rg.copy.w) * rs * SC["S"]))
+                    img.alpha_composite(ci, (int(gx - ci.width / 2), int(gy - ci.height / 2)))
             rga = q["a"]
             if rga < 1:
                 img.paste(Image.blend(before_ring, img, max(0.0, rga)))
@@ -1017,7 +1164,11 @@ def renderer(out):
             col = tuple(int(float(v) * 255) for v in list(hb.disc.color.values())[:3])
             dr.ellipse((bx - R, by - R, bx + R, by + R), fill=col + (255,))
             hid = hb.icon.tex
-            hi = pak.get(int(hid)) if hid else None
+            hi = None
+            if isinstance(hid, str) and hid.endswith("home_red_swirl"):                 # nbar54: B's red Home swirl (our own art)
+                hi = Image.open(os.path.join(os.path.dirname(tnb.AB), "Media", "home_red_swirl.tga")).convert("RGBA")
+            elif hid:
+                hi = pak.get(int(hid))
             if hi is not None:
                 ii = circ(hi, int(2 * (R - 1.5 * hs * SC["S"])))
                 ii = tint(ii, [float(v) for v in hb.icon.vc.values()] if hb.icon.vc else None, hb.icon.desat is True)
