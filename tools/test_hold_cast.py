@@ -1022,7 +1022,8 @@ check(not lst(M28, 'SNIPERR') and not lst(M28, 'VIOL') and not lst(M28, 'SPY'), 
 check(not lst(L, 'SPY'), '9. no SetBinding / SetCVar / macro write / game window call', lst(L, 'SPY'))
 check(not lst(L, 'SNIPERR') and not lst(L, 'HANDLEERR') and not lst(L, 'ERRS'), '9. no snippet / handle / event error',
       (lst(L, 'SNIPERR'), lst(L, 'HANDLEERR'), lst(L, 'ERRS')))
-check('"castBar", "castBarFight", "castBarParty", "holdBy" }' in pm, '9. Settings > Reset skills clears the hold spells (holdBy)')
+check('"castBar", "castBarFight", "castBarParty", "holdBy",' in pm and '"castBar2", "castBar3" },' in pm,
+      '9. Settings > Reset skills clears the hold spells (holdBy; More bars: castBar2 / castBar3 after it)')
 
 print('%d passed, %d failed' % (passes, fails))
 sys.exit(1 if fails else 0)
