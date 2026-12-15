@@ -104,6 +104,9 @@ object HomeLogin {
          *  blank"): Blizzard asks this account to accept an updated agreement (the sign-in answer's legalRequired="true"). The game's own
          *  agreement page loads blank here; accepting it in the Battle.net app or at battle.net clears it (confirmed by the player) */
         object Legal : Event()
+        /** issue 704: Battle.net's sign-in went through ("Battle.net logon completed result="ERROR_OK""): the agreement step is behind
+         *  this run unless it asked ([Legal]); comes well before the realm line, which the buffered log may hold back for a long time */
+        object SignedIn : Event()
         /** a companion addon line (WCB1): addons run only in the world, so the login is behind us */
         object World : Event()
     }
@@ -113,6 +116,7 @@ object HomeLogin {
     private val FATAL = Regex("""Fatal login error received result="([^"]*)"""")
     private val FORM = Regex("""logon form submission response received result="([^"]*)".*?authenticatorRequired="(true|false)"""")
     private val LEGAL = Regex("""logon form submission response received\b.*?\blegalRequired="true"""")
+    private val SIGNED_IN = Regex("""Battle\.net logon completed result="ERROR_OK\b""")
     private val CAPTCHA = Regex("""logon form received\b.*?\bhasCaptcha="true"""")
 
     /** one General.log line -> what it says about signing in, or null */
@@ -126,6 +130,7 @@ object HomeLogin {
         FORM.find(line)?.let { if (it.groupValues[2] == "true") return Event.Authenticator }
         if (LEGAL.containsMatchIn(line)) return Event.Legal
         if (CAPTCHA.containsMatchIn(line)) return Event.Captcha
+        if (SIGNED_IN.containsMatchIn(line)) return Event.SignedIn
         return null
     }
 
@@ -135,7 +140,8 @@ object HomeLogin {
      */
     fun connectionEvents(text: String): List<Event> = text.split('\n').mapNotNull { raw ->
         val line = raw.trimEnd('\r').let { if ("[Connection]" in it) it else "[Connection] $it" }
-        parse(line)?.takeIf { it is Event.Authenticator || it is Event.Failed || it is Event.Queue || it is Event.Captcha || it is Event.Legal }
+        parse(line)?.takeIf { it is Event.Authenticator || it is Event.Failed || it is Event.Queue || it is Event.Captcha || it is Event.Legal ||
+            it is Event.SignedIn }
     }
 
     /** "10/5 17:47:34.789  [N]..." -> "17:47", or "" */
@@ -197,6 +203,9 @@ object HomeLogin {
      * next runs never signed in far enough to say it again. So the ask is KEPT between client runs ([LegalMemo], with the time it
      * was seen) and shown from the next run's start until a run reaches its realm or the world ([State.legalDone]), or for at most
      * [LEGAL_KEEP_MS].
+     * The review of 1670: the earlier run's ask must never stand over THIS run's own answer. A sign-in that went through without
+     * asking ([Event.SignedIn]) clears it as the realm does (sooner: the realm line may be held in the buffered log); a refusal
+     * ([Event.Failed], or our own [State.fail]) without this run's ask hides it for the run, so the refusal's own line shows.
      */
     const val LEGAL_KEEP_MS = 7L * 24 * 60 * 60 * 1000
 
@@ -319,12 +328,15 @@ object HomeLogin {
         var legal = false; private set
         /** issue 704: an EARLIER client run's ask ([LegalMemo]), when it was seen; 0 = none or done */
         var legalSavedAt = runCatching { memo?.savedAt() ?: 0L }.getOrDefault(0L); private set
+        /** the review of 1670: this run's sign-in got an answer other than the agreement (a refusal): the saved ask stays hidden for it */
+        var legalOther = false; private set
         /**
          * THE START SCREEN'S AGREEMENT LINE AND HINT (issue 704): the client runs, it holds no realm connection, and this run's sign-in
          * asked ([legal]) or an earlier run's did within [LEGAL_KEEP_MS] - shown from the run's start, without waiting for this run's
          * buffered log to say it again
          */
-        val legalAsked get() = clientUp && !realm && !inWorld && (legal || legalKept(legalSavedAt, now()))
+        val legalAsked get() = clientUp && !realm && !inWorld &&
+            (legal || (!legalOther && phase != Phase.FAILED && legalKept(legalSavedAt, now())))
         val atLogin get() = screen == LOGIN_SCREEN
         val showRow get() = clientUp && !inWorld && ((beforeWorld && screenUp) || atLogin)
         /**
@@ -360,7 +372,7 @@ object HomeLogin {
 
         fun note(e: Event): Boolean {
             // issue 569: the captcha counts as a change (the offer's line reads it)
-            val before = listOf(screen, phase, queue, queueAt, reason, inWorld, signingIn, captcha, legal)
+            val before = listOf(screen, phase, queue, queueAt, reason, inWorld, signingIn, captcha, legal, legalAsked)
             when (e) {
                 is Event.Screen -> {
                     // another screen: whatever ran is over (it signed in, or the game moved on); the login screen again keeps a failure
@@ -374,17 +386,19 @@ object HomeLogin {
                 Event.Legal -> { legal = true; legalSavedAt = now(); runCatching { memo?.save(legalSavedAt) } }
                 is Event.Queue -> { phase = Phase.QUEUE; queue = e.position; queueAt = e.at; signingIn = true }
                 Event.Authenticator -> { phase = Phase.AUTH; signingIn = true }
-                is Event.Failed -> { phase = Phase.FAILED; reason = e.reason; signingIn = false }
+                is Event.Failed -> { phase = Phase.FAILED; reason = e.reason; signingIn = false; if (!legal) legalOther = true }
+                // issue 704 (the review of 1670): through without this run asking - accepted, as at the realm; this run's own ask stays
+                Event.SignedIn -> if (!legal) legalDone()
                 Event.World -> { inWorld = true; pastLogin = true; phase = Phase.IDLE; legalDone() }
             }
-            return before != listOf(screen, phase, queue, queueAt, reason, inWorld, signingIn, captcha, legal)
+            return before != listOf(screen, phase, queue, queueAt, reason, inWorld, signingIn, captcha, legal, legalAsked)
         }
 
         /** a new log (the client restarted, or no game runs): nothing known until it says so */
         fun reset() {
             screen = null; phase = Phase.IDLE; queue = 0; queueAt = ""; reason = ""; started = false
             clientUp = false; beforeWorld = false; inWorld = false; signingIn = false; realm = false; screenUp = false
-            pastLogin = false; quiet = false; captcha = false; legal = false
+            pastLogin = false; quiet = false; captcha = false; legal = false; legalOther = false
             // issue 704: the saved ask is NOT this run's to drop - the next run shows it again from its start
             legalSavedAt = runCatching { memo?.savedAt() ?: 0L }.getOrDefault(0L)
         }

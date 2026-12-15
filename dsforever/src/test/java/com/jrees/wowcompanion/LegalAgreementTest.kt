@@ -96,6 +96,60 @@ class LegalAgreementTest {
         assertFalse(w.legalAsked); assertEquals(0L, memo.at)
     }
 
+    // ---- the review of 1670: the earlier run's ask never stands over THIS run's own answer
+
+    private fun completed(result: String) = "12/14 01:02:03.456  [N][Connection] Battle.net logon completed result=\"$result\" numGameAccounts=\"1\""
+
+    @Test fun thisRunsRefusalIsNotHiddenByTheSavedAsk() {
+        val memo = Memo(5_000L)
+        val s = HomeLogin.State(memo) { 6_000L }
+        s.client(up = true, preWorldRow = true, logSize = 0L)
+        assertTrue("from the run's start", s.legalAsked)
+        s.note(HomeLogin.Event.Started)
+        assertTrue("signing in: still shown", s.legalAsked)
+        assertTrue("a change for the viewer", s.note(HomeLogin.Event.Failed("(309)")))
+        assertFalse("the server's 309 shows instead", s.legalAsked)
+        assertEquals("the failure is the row's", HomeLogin.Phase.FAILED, s.phase)
+        s.note(HomeLogin.Event.Started)
+        assertFalse("the game's next try this run: still not the agreement", s.legalAsked)
+        assertEquals("only hidden: a refusal says nothing of the agreement", 5_000L, memo.at)
+        s.reset(); s.client(up = true, preWorldRow = true, logSize = 0L)
+        assertTrue("the next run shows it from its start again", s.legalAsked)
+        // our own run's failure or no answer (State.fail) hides it too
+        s.fail("no answer")
+        assertFalse(s.legalAsked)
+        // this run's OWN ask stays, refusal or not
+        val t = HomeLogin.State(Memo()) { 6_000L }
+        t.client(up = true, preWorldRow = true, logSize = 0L)
+        t.note(HomeLogin.Event.Legal)
+        t.note(HomeLogin.Event.Failed("Status has no name (14400)"))
+        assertTrue("asked in this run", t.legalAsked)
+    }
+
+    @Test fun aSignInThatWentThroughClearsItBeforeTheRealmLine() {
+        assertEquals(HomeLogin.Event.SignedIn, HomeLogin.parse(completed("ERROR_OK (0)")))
+        assertNull("a failed logon is not through", HomeLogin.parse(completed("ERROR_DENIED (3)")))
+        assertEquals("Connection.log's line too", listOf(HomeLogin.Event.SignedIn),
+            HomeLogin.connectionEvents("Battle.net logon completed result=\"ERROR_OK (0)\" numGameAccounts=\"2\""))
+        val memo = Memo(5_000L)
+        val s = HomeLogin.State(memo) { 6_000L }
+        s.client(up = true, preWorldRow = true, logSize = 0L)
+        s.note(HomeLogin.Event.Started)
+        assertTrue(s.legalAsked)
+        assertTrue("a change for the viewer", s.note(HomeLogin.Event.SignedIn))
+        assertFalse("through without asking: accepted, no realm line needed", s.legalAsked)
+        assertEquals("the saved ask is gone", 0L, memo.at)
+        s.reset(); s.client(up = true, preWorldRow = true, logSize = 0L)
+        assertFalse("the next run starts without it", s.legalAsked)
+        // this run asked: its sign-in line does not clear it (only the realm or the world)
+        val m2 = Memo()
+        val t = HomeLogin.State(m2) { 6_000L }
+        t.client(up = true, preWorldRow = true, logSize = 0L)
+        t.note(HomeLogin.Event.Legal)
+        t.note(HomeLogin.Event.SignedIn)
+        assertTrue(t.legalAsked); assertEquals(6_000L, m2.at)
+    }
+
     @Test fun theSavedAskExpiresAfterAboutAWeek() {
         val memo = Memo(10 * day)
         var now = 10 * day + 6 * day
