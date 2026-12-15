@@ -123,18 +123,20 @@ def edit(L, slot, to):
     padtab(L, 39, 38, 0, 15, slot, to)
 
 
-def ser(L):
+def ser(L, bars=False):
+    """the saved variables but the bar's store (bars: and bars 2 / 3's, b111)"""
+    skip = '(k ~= "castBar" and k ~= "castBar2" and k ~= "castBar3")' if bars else 'k ~= "castBar"'
     return L.eval('(function() local function s(v, d) if type(v) ~= "table" then return tostring(v) end; if d > 8 then return "?" end; '
                   'local ks = {}; for k in pairs(v) do ks[#ks + 1] = tostring(k) end; table.sort(ks); local o = {}; '
                   'for _, k in ipairs(ks) do local x = v[k]; if x == nil then x = v[tonumber(k)] end; '
-                  'if k ~= "castBar" then o[#o + 1] = k .. "=" .. s(x, d + 1) end end; '
+                  'if ' + skip + ' then o[#o + 1] = k .. "=" .. s(x, d + 1) end end; '
                   'return "{" .. table.concat(o, ",") .. "}" end; return s(WowCompanionSpellsDB, 0) end)()')
 
 
 def part_a(W):
     print("\n-- A the channel (Book b100)")
     bk = SRC["book"]
-    chk("A0. Book b100 and its note", 'local BV = "b110"' in bk and "b100 THE CAST BAR'S OWN EDITS FROM HOME" in bk)
+    chk("A0. Book b100 and its note", 'local BV = "b111"' in bk and "b100 THE CAST BAR'S OWN EDITS FROM HOME" in bk)
     W.execute('WowCompanion.castBar.put(1, "spell", 403)')                  # Lightning Bolt
     W.execute('WowCompanion.castBar.put(2, "item", 118)')                    # a potion
     W.execute('WowCompanion.castBar.put(4, "command", "TARGETNEARESTENEMY")')
@@ -177,10 +179,10 @@ def part_b(W):
     W.execute('NOW = NOW + 3')
     padtab(W, 1, 22)
     chk("B2. a slot more than 2 s after the pick: nothing", store(W) == s0, store(W))
-    padtab(W, 39, 38, 0, 15, 12, 1, 22)
-    chk("B3. a slot column outside 1-8 ends it (the next two are their own): nothing", store(W) == s0, store(W))
-    padtab(W, 39, 38, 0, 15, 1, 30, 22)
-    chk("B4. a target outside 20-28 ends it: nothing", store(W) == s0, store(W))
+    padtab(W, 39, 38, 0, 15, 25, 1, 22)
+    chk("B3. a slot column outside 1-24 (b111: the global slots) ends it (the next two are their own): nothing", store(W) == s0, store(W))
+    padtab(W, 39, 38, 0, 15, 1, 29, 22)
+    chk("B4. a target outside 20-28 / 30-31 ends it: nothing", store(W) == s0, store(W))
     edit(W, 1, 21)
     a = docs(W, 'castbarack')[-1]
     chk("B5. dropped on itself: nothing (refused 'same')", store(W) == s0 and a.get('ok') is False and a.get('why') == 'same', a)
@@ -218,17 +220,81 @@ def part_d():
     body = bk.split("P2.P4[15] = function()", 1)[1].split("\nend", 1)[0]
     chk("D2. the new code: no CVar, binding, macro or secure attribute",
         not re.search(r'SetCVar|SetBinding|SaveBindings|CreateMacro|EditMacro|SetAttribute|RunMacro', body), body[:200])
-    chk("D3. it calls the bar's existing edits only (clear / move, no layer)",
-        'pcall(cb.clear, e.a)' in body and 'pcall(cb.move, e.a, col - 20)' in body)
+    chk("D3. it calls the bar's existing edits only (clear / move; b111: the bar's layer, nil for bar 1, 2 / 3 for bars 2 / 3)",
+        'pcall(cb.clear, s, layer)' in body and 'pcall(cb.move, s, col - 20, layer)' in body and 'local layer = b > 1 and b or nil' in body)
     raw = open(F["book"], 'rb').read()
     new = raw.split(b"P2.P4[15] = function()", 1)[1].split(b"\nend", 1)[0]
     chk("D4. the new lines keep CRLF", new.count(b'\n') == new.count(b'\r\n') and new.count(b'\n') > 5)
+
+
+def xstore(L, b):
+    return store(L, "castBar%d" % b)
+
+
+def part_e(W):
+    print("\n-- E b111 bars 2 / 3 (global slots 9-24), More bars (code 15, first operand 25-27), the room by code 15 then 30 / 31")
+    W.execute('WowCompanion.castBar.put(1, "spell", 403)')
+    W.execute('WowCompanion.castBar.put(1, "spell", 331, 2); WowCompanion.castBar.put(3, "item", 118, 2)')
+    W.execute('WowCompanion.castBar.put(8, "spell", 324, 3)')
+    s1, db0 = store(W), ser(W, True)
+    n_acks = len(docs(W, 'castbarack'))
+    edit(W, 9, 23)
+    chk("E1. global slot 9 (bar 2's slot 1) dropped on 23: a swap on bar 2 (slots 1 / 3)",
+        xstore(W, 2) == {1: ('item', 118), 3: ('spell', 331)} and store(W) == s1, (xstore(W, 2), store(W)))
+    a = docs(W, 'castbarack')[n_acks:]
+    chk("E2. ... answered: castbarack swap ok, slot 3, b = 2", len(a) == 1 and a[0].get('op') == 'swap' and a[0].get('s') == 3 and a[0].get('b') == 2, a)
+    edit(W, 11, 20)
+    chk("E3. global 11 (bar 2's slot 3) off the bar (20): cleared on bar 2 only", xstore(W, 2) == {1: ('item', 118)} and store(W) == s1, xstore(W, 2))
+    edit(W, 24, 21)
+    chk("E4. global 24 (bar 3's slot 8) onto 21: moved to bar 3's slot 1 (never another bar)",
+        xstore(W, 3) == {1: ('spell', 324)} and xstore(W, 2) == {1: ('item', 118)} and store(W) == s1, xstore(W, 3))
+    x = {b['b']: {e['s']: e for e in b['e']} for b in (docs(W, 'castbar')[-1].get('x') or [])}
+    chk("E5. the document's x: bar 2 slot 1 (cell 25), bar 3 slot 1 (cell 33)", x.get(2, {}).get(1, {}).get('c') == 25 and x.get(3, {}).get(1, {}).get('c') == 33, x)
+    chk("E6. nothing else saved but the bars' stores", ser(W, True) == db0, ser(W, True))
+    # code 15, first operand 25-27: More bars 0-2, ONE operand, no room needed (codes 7-10 stay the Collections room's)
+    s2, x2, x3 = store(W), xstore(W, 2), xstore(W, 3)
+    padtab(W, 39, 38, 0, 15, 27)
+    chk("E7. code 15 then 27: the add-on keeps More bars = 2 (in memory)", int(W.eval('WowCompanion.padTabCtl.cbMore()')) == 2)
+    padtab(W, 39, 38, 0, 15, 25)
+    chk("E7b. code 15 then 25: More bars = 0", int(W.eval('WowCompanion.padTabCtl.cbMore()')) == 0)
+    padtab(W, 39, 38, 0, 15, 26, 20)
+    chk("E7c. code 15 then 26: More bars = 1; ONE operand: the 20 after it is no edit (no bar touched)",
+        int(W.eval('WowCompanion.padTabCtl.cbMore()')) == 1
+        and store(W) == s2 and xstore(W, 2) == x2 and xstore(W, 3) == x3, (store(W), xstore(W, 2), xstore(W, 3)))
+    padtab(W, 39, 38, 0, 15, 27)
+    padtab(W, 39, 38, 0, 15, 28)
+    chk("E8. code 15 then 28 (no slot, no count): ignored (still 2), no bar touched",
+        int(W.eval('WowCompanion.padTabCtl.cbMore()')) == 2 and store(W) == s2 and xstore(W, 2) == x2 and xstore(W, 3) == x3)
+    padtab(W, 39, 38, 0, 9, 1)
+    chk("E8b. page-4 code 9 is no More bars (codes 7-10 are the Collections room's)", int(W.eval('WowCompanion.padTabCtl.cbMore()')) == 2)
+    chk("E9. More bars is never saved", 'cbMore' not in ser(W) and 'cbmore' not in ser(W))
+    # 30 / 31 without the room held: nothing opens
+    W.execute('WowCompanion._spellsBook.ctl.croom = false')
+    view0 = (docs(W, 'padtabctl') or [{'c': {}}])[-1]['c'].get('view')
+    padtab(W, 39, 38, 0, 15, 10, 30)
+    view1 = (docs(W, 'padtabctl') or [{'c': {}}])[-1]['c'].get('view')
+    chk("E10. code 15, global 10, then 30 without the Controller room: no page opened", view1 == view0 and view1 != 'castbar2', (view0, view1))
+    W.execute('WowCompanion._spellsBook.ctl.croom = true; WowCompanion.padTabCtl.enter("tabs")')
+    padtab(W, 39, 38, 0, 15, 10, 30)
+    c = docs(W, 'padtabctl')[-1]['c']
+    chk("E11. ... with the room: bar 2's page at slot 2, no chooser", c.get('view') == 'castbar2' and c.get('pos') == 2 and not c.get('chooser'), c)
+    padtab(W, 39, 38, 0, 15, 18, 31)
+    c = docs(W, 'padtabctl')[-1]['c']
+    chk("E12. code 15, global 18, then 31: bar 3's page at slot 2, its chooser open (Home's +)",
+        c.get('view') == 'castbar3' and c.get('pos') == 2 and (c.get('chooser') or {}).get('list') == 'spells', c)
+    n = len(docs(W, 'castbarack'))
+    W.execute('WowCompanion.padTabCtl.touchSpell(403)')
+    a = docs(W, 'castbarack')[n:]
+    chk("E13. the chooser's put lands on bar 3's slot 2 (castbarack put, s 2, b 3)",
+        xstore(W, 3).get(2) == ('spell', 403) and len(a) == 1 and a[0].get('op') == 'put' and a[0].get('s') == 2 and a[0].get('b') == 3, (xstore(W, 3), a))
+    chk("E14. no SetCVar / binding / macro call", W.eval('SPYN') == 0, W.eval('SPYN'))
 
 
 W = boot()
 part_a(W)
 part_b(W)
 part_c(boot())
+part_e(boot())
 part_d()
 print("\n%d passed, %d failed" % (passes, len(fails)))
 for f in fails:

@@ -151,7 +151,7 @@ def clean(L, name):
 
 
 # ================================================================ a. the tag, the snippet
-check('local CBV = "cb23"' in BLOCK and "cb23 WHAT IS SHOWN IS WHAT IS CAST" in BLOCK and "When I start my attack" in BLOCK,
+check('local CBV = "cb24"' in BLOCK and "cb23 WHAT IS SHOWN IS WHAT IS CAST" in BLOCK and "When I start my attack" in BLOCK,
       "a. ActionBar cast bar cb23 and its note (the user's words)")
 swap = re.search(r'CB\.SWAP = \[=\[(.*?)\]=\]', BLOCK, re.S).group(1)
 check('self:GetAttribute("wc-own") == "f"' in swap and 'SecureCmdOptionParse' not in swap
@@ -172,7 +172,7 @@ W.execute('WowCompanion.castBar.put(1, "spell", 331, "f")')                # fig
 W.execute('WowCompanion.castBar.put(2, "command", "TARGETNEARESTENEMY", "f")')   # fight slot 2 over an empty slot
 W.execute('WowCompanion.castBar.put(3, "item", 118)')                      # slot 3: a potion, no fight thing
 d = bar(W)
-check(d.get('v') == 'cb23' and d.get('show') == 1 and app_cell(d, 1, True) == 9 and app_cell(d, 1, False) == 0
+check(d.get('v') == 'cb24' and d.get('show') == 1 and app_cell(d, 1, True) == 9 and app_cell(d, 1, False) == 0
       and app_cell(d, 2, True) == 10 and app_cell(d, 2, False) is None and app_cell(d, 3, True) == 2,
       "b. the document: fight cells 9 / 10 built out of combat, slot 3 its own cell in both views", (d.get('e'), d.get('f')))
 check(cell(W, 9, "wc-own") == "f" and cell(W, 10, "wc-own") == "f" and cell(W, 0, "wc-own") is None and cell(W, 2, "wc-own") is None,

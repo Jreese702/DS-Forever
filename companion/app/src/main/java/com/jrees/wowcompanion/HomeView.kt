@@ -81,7 +81,7 @@ class HomeView(
     /** the controller layout has come at least once: until then the Cast view says "Waiting" where the clock would stand */
     private var barsSeen = false
 
-    private enum class Part { BARS, QUESTS, CHAT, PARTY, MAP, AURAS, STRIP, CHAT_FULL, CAST2, FIGHT_CAST, METER, BUFFS, BAGS, TRACKPAD }
+    private enum class Part { BARS, QUESTS, CHAT, PARTY, MAP, AURAS, STRIP, CHAT_FULL, CAST2, FIGHT_CAST, METER, BUFFS, BAGS, TRACKPAD, CASTX2, CASTX3 }
 
     private val questPane = QuestPane(context)
     private val chatPane = ChatPane(context)
@@ -129,6 +129,14 @@ class HomeView(
      *  castbar cells 1-8: no new cell, nothing new in the add-on */
     private val castStrip2 = CastStripView(context) { i -> castStripTap(i) }.apply { splitHalf = 2 }
     private val strips get() = listOf(castStrip, castStrip2)
+    /** MORE BARS (issue 653; the user, 2026-12-15: "I want to entertain that user request for multiple tap to cast bars"): bars 2 and 3,
+     *  each its own strip on its own cells of the castbar row (CastStripModel.xCells) - one set each, a tap casts the cell's own thing.
+     *  Laid by the solver at their own places (HomePart.CASTX2 / CASTX3), only while More bars covers them and the add-on has them (xl) */
+    private val castStripX2 = CastStripView(context) { i -> castXTap(2, i) }.apply { barNo = 2 }
+    private val castStripX3 = CastStripView(context) { i -> castXTap(3, i) }.apply { barNo = 3 }
+    private val xstrips get() = listOf(castStripX2, castStripX3)
+    /** the strip of More bar [b] */
+    private fun xstrip(b: Int): CastStripView = if (b == 3) castStripX3 else castStripX2
     /** THE CAST BAR IN A TOP-SCREEN FIGHT (the user's ruling 2026-11-23; HomeLayoutSolver.hasFightStrip): the band's own cast bar and
      *  swing timer drawn across the top of Home while the band is away ([FightCastStripView], the Cast view's painter) */
     private val fightStrip = FightCastStripView(context, castView)
@@ -145,7 +153,7 @@ class HomeView(
     // CLOSE is added last, so it is drawn above the module it closes
     private val views: Map<Part, View> = linkedMapOf(
         Part.BARS to barsSlot, Part.QUESTS to questPane, Part.CHAT to chatPane, Part.PARTY to partyView, Part.MAP to mapSlot,
-        Part.AURAS to auraPane, Part.METER to meterView, Part.BUFFS to buffsView, Part.BAGS to bagsView, Part.TRACKPAD to trackpadView, Part.STRIP to castStrip, Part.CAST2 to castStrip2, Part.CHAT_FULL to chatSlot,
+        Part.AURAS to auraPane, Part.METER to meterView, Part.BUFFS to buffsView, Part.BAGS to bagsView, Part.TRACKPAD to trackpadView, Part.STRIP to castStrip, Part.CAST2 to castStrip2, Part.CASTX2 to castStripX2, Part.CASTX3 to castStripX3, Part.CHAT_FULL to chatSlot,
         Part.FIGHT_CAST to fightStrip,
     )
 
@@ -221,6 +229,7 @@ class HomeView(
         for ((_, v) in views) { addView(v); v.visibility = View.GONE }
         for (st in strips) st.onEdit = { a -> castEdit(st, a) }            // cb20: the bar's own edits (+ and hold to move)
         for (st in strips) st.onArm = { _ -> castHoldHint(st) }             // cb23: the first + ever: "Hold a skill to edit", once
+        for (st in xstrips) { st.onEdit = { a -> castEdit(st, a) }; st.onArm = { _ -> castHoldHint(st) } }    // MORE BARS: the same edits
         castStrip.sibling = { castStrip2.takeIf { castStrip.splitHalf != 0 } }; castStrip2.sibling = { castStrip.takeIf { it.splitHalf != 0 } }
         addView(partyMenu); partyMenu.visibility = View.GONE; partyMenu.translationZ = PARTY_MENU_Z
         addView(targetMenu); targetMenu.visibility = View.GONE; targetMenu.translationZ = PARTY_MENU_Z
@@ -2778,6 +2787,10 @@ class HomeView(
             else if (r.castSide != CastStripModel.Side.OFF) castStrip.side = r.castSide
             partyView.tabRight = r.partyTabRight
             laidChatRight = r.partyTabRight
+            // MORE BARS: each laid bar's geometric side (a column's four in view scroll, across shows all eight)
+            for (b in 2..CastStripModel.BARS) r.boxes[HomeLayoutSolver.xPart(b)]?.let { x ->
+                xstrip(b).side = if (x.w > w / 2f + 1f) CastStripModel.Side.BOTH else if (x.cx < w / 2f) CastStripModel.Side.LEFT else CastStripModel.Side.RIGHT }
+            laidXUnlaid = r.xUnlaid
             laidPartyInMap = l.party.column == HomeModule.MAP
         }
         val out = LinkedHashMap<Part, RectF>()
@@ -2793,6 +2806,9 @@ class HomeView(
     }
     /** the layout record the page was last laid with (a change of it glides the page there) */
     private var laidLayout: HomeLayout? = null
+    /** MORE BARS: the placed More bars the last page found no room for (Edit Home's one-line note) */
+    private var laidXUnlaid: Set<Int> = emptySet()
+    fun xUnlaid(): Set<Int> = laidXUnlaid
     /** In fights = Top screen: the page [apply] laid last has the band above the page (the fight's takeover with the Wings on: TopSlide);
      *  [placedAway] the last [places]' answer (chatPaneBox asks places too: only apply moves [laidAway]) */
     private var laidAway = false
@@ -2877,6 +2893,8 @@ class HomeView(
             // P4: the room bar's fields are the bar's, not the page's (its order glides in the Strip; the XP track's place is [trackInset])
             .copy(rooms = RoomBar.DEFAULT, xpBar = true, hidden = emptyList())
         if (s != null) l = l.copy(rest = s.rest)
+        // MORE BARS: none laid while the add-on has no bars 2 and 3 (xl): an older add-on or Desktop set
+        if (CastStripModel.moreBarsNow(l.moreBars, CastStripModel.Live.bar) != l.moreBars) l = l.noMoreBars()
         // the 1515 merge's review (P5): Top screen only while the add-on's Wings are on (`ct` 1); no key / not confirmed = Grow. The
         // Fight preview (the 1519 audit) lays what the first fight after Done lays: Top screen whenever the add-on has the flag
         val d = padMap?.dpad
@@ -2910,6 +2928,7 @@ class HomeView(
 
     /** a finger on slot [i]: the slot's cell on the "castbar" row (nothing for an empty / waiting slot) */
     private fun castStripTap(i: Int) {
+        if (docked(castStrip) && dockCastBar > 1) { castXTap(dockCastBar, i); return }      // MORE BARS: the corner on a More bar
         val cell = CastStripModel.tapCell(CastStripModel.Live.bar, i, castStrip.fightNow, castStrip.partyNow) ?: return   // cb14 / cb15: the layer's cell
         // TapAim (TapPad pad28, the user 2026-12-05: "the second click is what places it and it's not working 90% of the time"): the
         // game aims a placement this slot's last tap started: this tap is a plain click on the 3D world at the park point, not the cell
@@ -2925,15 +2944,30 @@ class HomeView(
         Log.i(TAG, "cast bar: slot ${i + 1} ($set) -> ${cell.first} ${cell.second} ${if (sent) "tapped" else "not sent"}")
     }
 
+    /** MORE BARS: a finger on More bar [b]'s slot [i]: that slot's own cell (one set, no layers: CastStripModel.xbar) */
+    private fun castXTap(b: Int, i: Int) {
+        val cell = CastStripModel.tapCell(CastStripModel.xbar(CastStripModel.Live.bar, b), i) ?: return
+        val sent = pad != null && TapBridge.tap(context, pad, cell.first, cell.second) { }
+        Log.i(TAG, "cast bar $b: slot ${i + 1} -> ${cell.first} ${cell.second} ${if (sent) "tapped" else "not sent"}")
+    }
+    /** the bar (1-3) a strip shows */
+    private fun barOfStrip(v: CastStripView): Int = if (v === castStrip && docked(v) && dockCastBar > 1) dockCastBar else v.barNo
+    /** MORE BARS: Home's + on More bar [b]'s slot [i] (the host: the Controller room's chooser on that bar's view, page-4 code 15 then 31) */
+    var onCastAddBar: ((Int, Int) -> Unit)? = null
+    /** MORE BARS: Edit Home's "Edit slots" on More bar [b] (the host: the Controller room on that bar's view) */
+    var onEditSlotsBar: ((Int) -> Unit)? = null
+
     /** cb20 THE BAR'S OWN EDITS (CastBarArrange): a + tap = the Controller room's chooser on that slot (the host: [onCastAdd]); a
      *  lifted slot's drop = the add-on's move / clear (Book b100's fourth-page code); in a fight only the short hint */
     var onCastAdd: ((Int) -> Unit)? = null
     private fun castEdit(from: CastStripView, a: CastBarArrange.Act) {
+        val b = barOfStrip(from)
         when (a) {
-            is CastBarArrange.Act.Add -> { Log.i(TAG, "cast bar: + on slot ${a.i + 1} - the chooser"); onCastAdd?.invoke(a.i) }
+            is CastBarArrange.Act.Add -> { Log.i(TAG, "cast bar${if (b > 1) " $b" else ""}: + on slot ${a.i + 1} - the chooser")
+                if (b > 1) onCastAddBar?.invoke(b, a.i) else onCastAdd?.invoke(a.i) }
             CastBarArrange.Act.Fight -> castHint(from, CastBarArrange.FIGHT_HINT)
             is CastBarArrange.Act.Move, is CastBarArrange.Act.Remove -> {
-                val cells = CastBarArrange.cells(a) ?: return
+                val cells = CastBarArrange.cells(a, b) ?: return
                 val sent = pad != null && TapBridge.taps(context, pad, cells) { }
                 Log.i(TAG, "cast bar: $a ${if (sent) "tapped" else "not sent"}")
             }
@@ -2950,9 +2984,17 @@ class HomeView(
      * half sent; its drops and its + go through [castEdit] as the bar's always did.
      */
     private val castEditor: CastBarEditView by lazy { CastBarEditView(context).also { v ->
-        v.onAct = { a -> castEdit(castStrip, a) }
-        v.onClosed = { for (st in strips) st.underEdit = false }
+        v.onAct = { a -> castEdit(editFrom ?: castStrip, a) }
+        v.onClosed = { for (st in strips + xstrips) st.underEdit = false; endXEdit(v) }
     } }
+    /** MORE BARS: the strip whose bar the wide edit shows now (a More bar's; null = bar 1) */
+    private var editFrom: CastStripView? = null
+    /** the wide edit closed: a More bar's edit hands the view back to bar 1's slots */
+    private fun endXEdit(v: CastBarEditView) {
+        if (editFrom == null) return
+        editFrom = null
+        CastStripModel.Live.bar?.let { v.update(it) }
+    }
     init { addView(castEditor); castEditor.translationZ = EDIT_Z + 4f }
     /** cb22: the bar's wide edit is on screen (tests) */
     fun castEditOpen(): Boolean = castEditor.isOpen
@@ -2997,11 +3039,14 @@ class HomeView(
             if (dock && (onDockEdit == null || dockEditW <= 0f || dockCastHidden())) return false
             if (!dock && (!isShown || castEditor.width <= 0)) return false
             val ed = editorFor(from)
-            if (dock) CastStripModel.Live.bar?.let { ed.update(it) }            // (the corner's view hears the documents only while it is wired)
+            val xb = barOfStrip(from)
+            // MORE BARS: a More bar's hold edits that bar (its own slots in the wide edit, its edits sent with its global slots)
+            if (xb > 1) { editFrom = from; CastStripModel.xbar(CastStripModel.Live.bar, xb)?.let { ed.update(it) } } else editFrom = null
+            if (dock && xb == 1) CastStripModel.Live.bar?.let { ed.update(it) }            // (the corner's view hears the documents only while it is wired)
             if (dock) onDockEdit?.invoke(true)                                // the full-screen window first (its origin: the screen's)
             val me = origin(ed)
             val o = IntArray(2)
-            val laid = strips.filter { it.visibility == View.VISIBLE && it.width > 0 && docked(it) == dock }
+            val laid = if (xb > 1) listOf(from) else strips.filter { it.visibility == View.VISIBLE && it.width > 0 && docked(it) == dock }
             val boxes = arrayOfNulls<RectF>(CastStripModel.SLOTS)
             var whole: RectF? = null
             for (st in laid) {
@@ -3017,8 +3062,8 @@ class HomeView(
                 from.getLocationOnScreen(o)
                 for (i in boxes.indices) if (boxes[i] == null) boxes[i] = from.slotRect(i).apply { offset((o[0] - me[0]).toFloat(), (o[1] - me[1]).toFloat()) }
             }
-            for (st in strips) if (st !== from) st.disarm()
-            val box = whole ?: run { if (dock) onDockEdit?.invoke(false); return false }
+            for (st in strips + xstrips) if (st !== from) st.disarm()
+            val box = whole ?: run { if (dock) onDockEdit?.invoke(false); endXEdit(ed); return false }
             val wide = if (dock) CastBarArrange.cornerWide(dockEditW, dockEditH, CastStripModel.Box(box.left, box.top, box.right, box.bottom), UiKit.MODULE_GAP)
                 .let { RectF(it.l, it.t, it.r, it.b) } else null
             ed.open(box, boxes.toList(), slot, rawX - me[0], rawY - me[1], wide)
@@ -3036,7 +3081,7 @@ class HomeView(
     // cb23 (the user on test 1609: "You didn't finish what I asked you to do on editing skills on the tap to cast bar"): the hand is
     // given to the bars HERE, after it exists. 1609 gave it in homeInitRest (the constructor's first init, ~2,500 lines above this
     // property), when it was still null - so a held skill never widened the bar on Home: the old lift inside the bar ran instead
-    init { for (st in strips) st.editHand = castEditHand }
+    init { for (st in strips + xstrips) st.editHand = castEditHand }
 
     /**
      * cb23 THE ONE-TIME NOTE (the user's pick 2026-12-08, "One-time hint"): the first + ever shown on the tap-to-cast bar (Home's, or the
@@ -3088,17 +3133,36 @@ class HomeView(
 
     /** every `castbar` document (the host keeps [CastStripModel.Live]): the slots, and the page again when the strip comes or goes */
     fun onCastBar(b: CastStripModel.Bar) {
-        for (st in strips) st.update(b)
-        castEditor.update(b)                                                 // cb22: the wide edit's slots (the add-on's lockdown ends it)
-        if (onDockEdit != null) dockEditor.update(b)                         // cb23: the corner's too
+        for (st in strips) st.update(if (docked(st) && st === castStrip && dockCastBar > 1) CastStripModel.xbar(b, dockCastBar) ?: b else b)
+        // MORE BARS: bars 2 and 3 from the same document; the wide edit shows the bar it edits
+        for ((i, st) in xstrips.withIndex()) CastStripModel.xbar(b, i + 2)?.let { st.update(it) }
+        val eb = editFrom?.let { barOfStrip(it) } ?: 1
+        val xb = CastStripModel.xbar(b, eb) ?: b
+        castEditor.update(xb)                                                // cb22: the wide edit's slots (the add-on's lockdown ends it)
+        if (onDockEdit != null) dockEditor.update(if (dockCastBar > 1) CastStripModel.xbar(b, dockCastBar) ?: b else xb)   // cb23: the corner's too
+        val laidX = (2..CastStripModel.BARS).count { HomeSettings.layout.moreBars >= it - 1 }
+        if (b.xl != xlSeen) { xlSeen = b.xl; if (laidX > 0) shown?.let { apply(it, animate = isShown) } }    // the add-on's bars 2 / 3 came or went
         castStripRelay()
     }
+    /** MORE BARS: the last document's xl (a change lays the page again: More bars laid or not) */
+    private var xlSeen = false
 
     /** every CURRENT `castcd` (ActionBar cb1, the whole state): the slots' sweeps on the app's clock */
-    fun onCastCd(m: Map<Int, PadMapModel.FaceCd>) { for (st in strips) st.onCd(m) }
+    fun onCastCd(m: Map<Int, PadMapModel.FaceCd>) { lastCd1 = m; for (st in strips) if (!(docked(st) && dockCastBar > 1)) st.onCd(m) }
+    /** MORE BARS: every CURRENT `castcd` with its GLOBAL slots (bars 2 and 3 read theirs; the corner's lent strip on a More bar too) */
+    fun onCastCdAll(all: Map<Int, PadMapModel.FaceCd>) {
+        lastCdAll = all
+        for ((i, st) in xstrips.withIndex()) st.onCd(CastStripModel.cdOfBar(all, i + 2))
+        if (docked(castStrip) && dockCastBar > 1) castStrip.onCd(CastStripModel.cdOfBar(all, dockCastBar))
+    }
 
     /** cb18: every CURRENT `castev` (ActionBar cb18): the slots' cast feedback (the pulse, the refused flash, the casting ring) */
-    fun onCastEv(ev: CastStripModel.CastEv) { for (st in strips) st.onCastEv(ev) }
+    fun onCastEv(ev: CastStripModel.CastEv) { for (st in strips) if (!(docked(st) && dockCastBar > 1)) st.onCastEv(ev) }
+    /** MORE BARS: every CURRENT `castev` with its GLOBAL slots */
+    fun onCastEvAll(ev: CastStripModel.CastEv) {
+        for ((i, st) in xstrips.withIndex()) st.onCastEv(CastStripModel.evOfBar(ev, i + 2))
+        if (docked(castStrip) && dockCastBar > 1) castStrip.onCastEv(CastStripModel.evOfBar(ev, dockCastBar))
+    }
 
     /**
      * THE BAR IN A FIGHT (Settings > Tap-to-cast bar > In combat; the user 2026-11-13: "a settings toggle to make them Hide/stay in
@@ -3123,6 +3187,8 @@ class HomeView(
         if (SingleVision.on && docked(castStrip)) { val h = dockCastHidden(); for (st in strips) st.fight(HomeSettings.castBarCombat, fightShown(), castPartyKeep(), h); return }
         val why = CastStripModel.fightWhy(grow.fighting(System.currentTimeMillis()), flow.takeover)    // cb23: the WC log line's reason
         val h = castHiddenNow(); for (st in strips) { st.fightWhy = why; st.fight(castCombatNow(), fightShown(), castPartyKeep(), h) }
+        // MORE BARS: never slid away by the fight (a tab shows its More bar or has it Off): its edits locked in a fight, as bar 1's
+        for (st in xstrips) st.fight(CastStripModel.Combat.STAY, fightShown(), false, false)
     }
     /** cb15 (Option C, Bar in Party mode): Party mode on and its bar setting on: the bar stays in fights and its Party layer shows */
     private fun castPartyKeep(): Boolean = renderLook?.castSide == null && party.party?.onLive == true && HomeSettings.castBarPartyShow
@@ -4430,7 +4496,8 @@ class HomeView(
             toolbarOn = d?.want == true, toolbarAvail = d?.colOn != null, rest = HomeSettings.rest, rankBadges = HomeSettings.rankBadges,
             fightBand = HomeSettings.fightBand, swing = HomeSettings.swingTimer, ct = d?.ct, fightCast = HomeSettings.fightCast, cc = d?.cc,
             meter = true, meterFolded = HomeSettings.meterMin,
-            fightPreview = edit?.fightPreview == true)
+            fightPreview = edit?.fightPreview == true,
+            xl = CastStripModel.Live.bar?.xl == true, xUnlaid = laidXUnlaid)
     }
     private fun editMenuRows(s: EditStop): List<MenuRow> {
         val m = edit ?: chromeModel ?: return emptyList()
@@ -4452,6 +4519,7 @@ class HomeView(
         val saved = HomeSettings.layout
         chromeModel = null
         val m = HomeEditModel(saved, start, HomeTab.opening(partyOnHere()), PARTY_MODULE)
+        m.moreBarsOffered = CastStripModel.Live.bar?.xl == true             // (MORE BARS: an older add-on - no bars 2 and 3 in "+")
         m.cardFold = HomeSettings.questSize
         editBandFeed(m)
         edit = m
@@ -4791,6 +4859,7 @@ class HomeView(
             // the bar's slots / the chat's filters (another room): the draft is saved first; a session that changed nothing ends, one
             // that did WAITS (the room's giveBack parks it, editAwayPark) so Discard can still put it back, and edit mode is back where
             // it was with Home
+            is HomeEditModel.Fx.EditSlotsBar -> { m?.let { editPersist(it) }; if (m?.changed != true) editEnd(discard = false); onEditSlotsBar?.invoke(f.bar); return }
             HomeEditModel.Fx.EditSlots -> { m?.let { editPersist(it) }; if (m?.changed != true) editEnd(discard = false); onEditSlots?.invoke(m?.tab ?: HomeTab.OUT); return }
             HomeEditModel.Fx.Filters -> { m?.let { editPersist(it) }; if (m?.changed != true) editEnd(discard = false); onEditFilters?.invoke(); return }
             is HomeEditModel.Fx.Refuse -> editRefuse(f.stop)
@@ -4846,7 +4915,8 @@ class HomeView(
         val c = stopBox(s) ?: return null
         val cx = c.centerX(); val cy = c.centerY()
         val pts = ArrayList<Triple<Int, Float, Float>>()
-        for (k in listOf(EditStop.CHAT, EditStop.MAP, EditStop.QUEST, EditStop.CAST, EditStop.PARTY, EditStop.METER, EditStop.BUFFS, EditStop.BAGS, EditStop.TRACKPAD))
+        for (k in listOf(EditStop.CHAT, EditStop.MAP, EditStop.QUEST, EditStop.CAST, EditStop.PARTY, EditStop.METER, EditStop.BUFFS, EditStop.BAGS, EditStop.TRACKPAD,
+                EditStop.CAST_X2, EditStop.CAST_X3))
             stopBox(k)?.let { pts += Triple(k.key, it.centerX(), it.centerY()) }
         val bar = roomBar
         val xs = bar?.slotCentres().orEmpty()
@@ -4866,6 +4936,8 @@ class HomeView(
         EditStop.METER -> now[Part.METER]
         EditStop.BAGS -> now[Part.BAGS]
         EditStop.TRACKPAD -> now[Part.TRACKPAD]
+        EditStop.CAST_X2 -> now[Part.CASTX2]
+        EditStop.CAST_X3 -> now[Part.CASTX3]
         EditStop.BUFFS -> buffsBox()
         EditStop.DIVIDER -> editView.dividerBox()
         else -> null
@@ -4874,6 +4946,7 @@ class HomeView(
     private fun stopPart(s: EditStop): Part? = when (s) {
         EditStop.CHAT -> Part.CHAT; EditStop.MAP -> Part.MAP; EditStop.QUEST -> Part.QUESTS
         EditStop.CAST -> Part.STRIP; EditStop.PARTY -> Part.PARTY; EditStop.METER -> Part.METER; EditStop.BAGS -> Part.BAGS; EditStop.TRACKPAD -> Part.TRACKPAD
+        EditStop.CAST_X2 -> Part.CASTX2; EditStop.CAST_X3 -> Part.CASTX3
         EditStop.BUFFS -> if (now.containsKey(Part.BUFFS)) Part.BUFFS else if (buffsOnMapNow()) Part.AURAS else Part.PARTY
         else -> null
     }
@@ -5021,6 +5094,8 @@ class HomeView(
         Part.BUFFS -> HomeEditMotion.BUFFS
         Part.BAGS -> HomeEditMotion.BAGS
         Part.TRACKPAD -> HomeEditMotion.TRACKPAD
+        Part.CASTX2 -> EditStop.CAST_X2.key
+        Part.CASTX3 -> EditStop.CAST_X3.key
     }
     /** the box [p]'s pose turns about (its key's widget: the map for its riders, both halves for a Split bar) into [out] */
     private fun ownerBox(p: Part, out: RectF): Boolean {
@@ -5137,6 +5212,9 @@ class HomeView(
             HomeEditModel.K_METER_FOLD -> HomeSettings.meterMin = k == 0
             HomeEditModel.K_CAST_FIGHT -> HomeSettings.castBarCombat = if (k == 0) CastStripModel.Combat.STAY else CastStripModel.Combat.HIDE
             HomeEditModel.K_CAST_PARTY -> HomeSettings.castBarPartyShow = k == 0
+            // MORE BARS: the record already holds the count (the edit's draft); the host tells the add-on (page-4 code 15, 25-27) so Y in the
+            // Controller room steps through the bars that are on
+            HomeEditModel.K_MORE_BARS -> HomeSettings.onMoreBars?.invoke(k)
             else -> onEditPress?.invoke(key, k) ?: BottomTiles.press("", key, k, BottomTiles.Env(padMap?.dpad, GameUi.character)) { }
         }
         val m = edit
@@ -5292,6 +5370,7 @@ class HomeView(
         EditStop.CAST -> now[Part.STRIP]; EditStop.PARTY -> now[Part.PARTY]; EditStop.METER -> now[Part.METER]
         EditStop.BAGS -> now[Part.BAGS]
         EditStop.TRACKPAD -> now[Part.TRACKPAD]
+        EditStop.CAST_X2 -> now[Part.CASTX2]; EditStop.CAST_X3 -> now[Part.CASTX3]
         EditStop.BUFFS -> now[Part.BUFFS] ?: buffsBox(); else -> null
     }
     /** the parts a widget moves with it (the map takes its buffs and the card over it) */
@@ -5304,6 +5383,8 @@ class HomeView(
         EditStop.METER -> p == Part.METER
         EditStop.BAGS -> p == Part.BAGS
         EditStop.TRACKPAD -> p == Part.TRACKPAD
+        EditStop.CAST_X2 -> p == Part.CASTX2
+        EditStop.CAST_X3 -> p == Part.CASTX3
         EditStop.BUFFS -> p == Part.BUFFS || (p == Part.AURAS && buffsOnMapNow())     // (HOME DOCKS: the map's rows carried out)
         else -> false
     }
@@ -5479,6 +5560,10 @@ class HomeView(
         for ((p, v) in listOf(Part.STRIP to castStrip, Part.CAST2 to castStrip2)) on(p, v)?.let {
             // a strip that takes no finger now (slid away, dropped for a radial): the touch is what lies under it
             if (v.takesTouch) return if (v.holdIsOwn(lx(v), ly(v))) null else EditStop.CAST
+        }
+        // MORE BARS: a hold on a More bar is its own (its slot's edit), else the bar's widget
+        for ((p, v, st) in listOf(Triple(Part.CASTX2, castStripX2, EditStop.CAST_X2), Triple(Part.CASTX3, castStripX3, EditStop.CAST_X3))) on(p, v)?.let {
+            if (v.takesTouch) return if (v.holdIsOwn(lx(v), ly(v))) null else st
         }
         on(Part.BUFFS, buffsView)?.let { return EditStop.BUFFS }
         on(Part.METER, meterView)?.let { return EditStop.METER }
@@ -7519,6 +7604,32 @@ class HomeView(
             castStrip.side = if (dockCastPage == 2) CastStripModel.Side.RIGHT else CastStripModel.Side.LEFT
         }
     }
+    /** MORE BARS (the user's pick 2026-12-15: single screen mode "Yes, via the page tab"): the bar the corner cluster shows (1-3) */
+    var dockCastBar = 1
+        private set
+    /** the bars the page tab steps through: bar 1, then the More bars on (and the add-on has: xl) */
+    fun dockCastBars(): Int = 1 + CastStripModel.moreBarsNow(HomeSettings.layout.moreBars, CastStripModel.Live.bar)
+    /** the page tab / a swipe asked for half [p] (the other one): bar 1's slots 1-4, 5-8, then bar 2's halves, then bar 3's, round again
+     *  (bars that are on only; with More bars None exactly the old two pages) */
+    fun dockCastStep(p: Int) {
+        if (p == 2) { dockCastPage(2); return }
+        val bars = dockCastBars()
+        dockCastBarTo(if (dockCastPage == 2) dockCastBar % bars + 1 else dockCastBar.coerceIn(1, bars))
+        dockCastPage(1)
+    }
+    /** the corner's lent strip shows bar [b] now (its slots, cooldowns and cast words; its taps and edits that bar's) */
+    private fun dockCastBarTo(b: Int) {
+        if (b == dockCastBar) return
+        dockCastBar = b
+        val doc = CastStripModel.Live.bar
+        (if (b > 1) CastStripModel.xbar(doc, b) else doc)?.let { castStrip.update(it) }
+        castStrip.onCd(if (b > 1) CastStripModel.cdOfBar(lastCdAll, b) else lastCd1)
+        castStrip.invalidate()
+        Log.i(TAG, "cast bar: the corner shows bar $b")
+    }
+    /** the last `castcd`s (bar 1's, every bar's): the corner's bar switch shows its cooldowns at once */
+    private var lastCd1: Map<Int, PadMapModel.FaceCd> = emptyMap()
+    private var lastCdAll: Map<Int, PadMapModel.FaceCd> = emptyMap()
 
     /** round 2's map sheet: what its side column shows (Home's open map's own auras, mail and Calendar stops, and its cursor) */
     data class SheetSide(val zone: String, val buffs: List<Int?>, val debuffs: List<Int?>, val cursor: Int, val mail: Boolean, val cal: Boolean,
@@ -7588,7 +7699,7 @@ class HomeView(
             castStrip.splitHalf = dockCastPage; castStrip.side = if (dockCastPage == 2) CastStripModel.Side.RIGHT else CastStripModel.Side.LEFT
             castStrip.grid = true; castStrip.glass = true; castStrip.roundSlots = false; castStrip.visibility = View.VISIBLE
             castStrip.pageTab = SingleVision.R2_TAB.toFloat()
-            castStrip.onPage = { p -> dockCastPage(p) }
+            castStrip.onPage = { p -> dockCastStep(p) }
         } else if (cast != null && castR != null && SingleVision.on) {
             // THE VISION'S CORNER CLUSTERS (the user's pick 2026-12-01: "two 2x2 tap to cast cluster grids that is just the tap to cast bar
             // but instead its 2x2 buttons in the corners"): Home's two split halves (slots 1-4, 5-8), each a 2 x 2 grid on the glass -
@@ -7633,6 +7744,7 @@ class HomeView(
         castLoanSide?.let { castStrip.side = it; castStrip.splitHalf = castLoanHalf; castLoanSide = null }
         castLoan2Side?.let { castStrip2.splitHalf = 2; castStrip2.side = it; castLoan2Side = null }
         castStrip.pageTab = 0f; castStrip.onPage = null
+        dockCastBarTo(1)                                                  // (MORE BARS: Home's own strip is bar 1's again)
         for (st in strips) { st.grid = false; st.roundSlots = true; st.alpha = 1f; st.scaleX = 1f; st.scaleY = 1f }
         castStrip.glass = false; castStrip2.glass = false
         questPane.translationZ = restZ(Part.QUESTS)

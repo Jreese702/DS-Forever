@@ -448,10 +448,11 @@ class HomeEditTabsTest {
     @Test fun theBarsMenuHasSlotsOnTheFightTabsOnly() {
         val v = HomeWidgetMenus.Values(ct = 1, cc = 1)
         val out = HomeWidgetMenus.rows(EditStop.CAST, classic, v, O)
-        assertEquals(listOf(HomeEditModel.K_PLACE, HomeEditModel.K_CAST_EDGE, HomeEditModel.K_SLOTS), out.map { it.key })
+        // (MORE BARS, issue 653: the "More bars" row closes the menu on every tab)
+        assertEquals(listOf(HomeEditModel.K_PLACE, HomeEditModel.K_CAST_EDGE, HomeEditModel.K_SLOTS, HomeEditModel.K_MORE_BARS), out.map { it.key })
         for (t in listOf(C, P)) {
             val r = HomeWidgetMenus.rows(EditStop.CAST, classic, v, t)
-            assertEquals(t.name, listOf(HomeEditModel.K_PLACE, HomeEditModel.K_CAST_EDGE, HomeEditModel.K_GROW, HomeEditModel.K_SLOTS), r.map { it.key })
+            assertEquals(t.name, listOf(HomeEditModel.K_PLACE, HomeEditModel.K_CAST_EDGE, HomeEditModel.K_GROW, HomeEditModel.K_SLOTS, HomeEditModel.K_MORE_BARS), r.map { it.key })
             assertEquals(listOf("Grow", "Same size"), r[2].words); assertEquals("Slots", r[2].label); assertEquals(1, r[2].picked)
         }
         assertTrue(HomeWidgetMenus.rows(EditStop.CAST, HomeLayout(), v, C).none { it.key == HomeEditModel.K_GROW })

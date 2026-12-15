@@ -815,7 +815,7 @@ object PadMapModel {
             box = bx?.let { b -> textOrNull(b, "kind")?.let { Box(it, textOrNull(b, "what"), textOrNull(b, "thing")) } },
             swap = c.optString("lay", "swap") != "plain",
             note = textOrNull(c, "note"),
-            view = when (c.optString("view", "normal")) { "combat" -> "combat"; "ds" -> "ds"; "radial" -> "radial"; "party" -> "party"; "castbar" -> "castbar"; "cbfight" -> "cbfight"; "pbar" -> "pbar"; else -> "normal" },
+            view = when (c.optString("view", "normal")) { "combat" -> "combat"; "ds" -> "ds"; "radial" -> "radial"; "party" -> "party"; "castbar" -> "castbar"; "cbfight" -> "cbfight"; "pbar" -> "pbar"; "castbar2" -> "castbar2"; "castbar3" -> "castbar3"; else -> "normal" },
             tcur = c.optInt("tcur", 1).coerceIn(1, TABS.size),
             sw = c.optInt("sw", 1).coerceAtLeast(1),
             scur = c.optInt("scur", 2).coerceIn(2, 4),
@@ -858,10 +858,10 @@ object PadMapModel {
     }
 
     /** p55: a view's top tab (its situation); p56: a situation's bar view belongs to it ("pbar" = Party mode's) */
-    fun topOf(view: String): String = when (view) { "castbar", "ds" -> "normal"; "cbfight" -> "combat"; "pbar" -> "party"; else -> view }
+    fun topOf(view: String): String = when (view) { "castbar", "castbar2", "castbar3", "ds" -> "normal"; "cbfight" -> "combat"; "pbar" -> "party"; else -> view }
     /** p56: the bar view of situation [top] (null: the Spell radial has none) and its controller view */
     fun barOf(top: String): String? = when (top) { "normal" -> "castbar"; "combat" -> "cbfight"; "party" -> "pbar"; else -> null }
-    fun isBar(view: String): Boolean = view == "castbar" || view == "cbfight" || view == "pbar"
+    fun isBar(view: String): Boolean = view == "castbar" || view == "cbfight" || view == "pbar" || view == "castbar2" || view == "castbar3"
 
     /** A note the addon writes for a TOUCH pick or action (the app's own): the app's open chooser or box stays. Any other note is the
      *  controller's, and the controller wins. */
@@ -1196,6 +1196,9 @@ object PadMapModel {
         "hold modes" to P4_HOLD_MODE..P4_HOLD_MODE, "ltrt probe" to P4_LTRT_PROBE..P4_LTRT_PROBE,
         "choose" to P4_CHOOSE..P4_CHOOSE, "general's sections" to P4_GEN_FOLD0..P4_GEN_FOLD_LAST,
         "legacy" to P4_LEGACY..P4_LEGACY_LAST, "collections" to P4_COLL_OPEN..P4_COLL_LAST,
+        // MORE BARS (issue 653): P2.cbEdit (bar 1's own edits since cb20, bars 2 and 3 since cb24, the More bars count as its first
+        // operand 25-27: CastStripModel.MORE_OP0)
+        "cast bar edit" to CastStripModel.P4_EDIT..CastStripModel.P4_EDIT,
         "tooltip stick hold" to P4_TIP_HOLD..P4_TIP_HOLD)
     /** THE TOOLTIP'S STICK HOLD (feat/tooltip-scroll: Book b107, Interact i190; the user's pick 2026-12-08: "contextual, hold the camera if
      *  the tooltip calls for it"): page-4 code 39 (free again since b106), then the NEXT padtab column 1 = a room's cut tooltip scrolls by
@@ -1215,9 +1218,11 @@ object PadMapModel {
     fun fightCastCells(top: Boolean): List<Pair<String, Int>> = page3(if (top) P3_CAST_ON else P3_CAST_OFF)
     fun fightSwingCells(on: Boolean): List<Pair<String, Int>> = page3(if (on) P3_SWING_ON else P3_SWING_OFF)
     /** the tab's index (1-4) by its name */
-    fun tabOf(view: String) = when (view) { "ds" -> 2; "combat" -> 3; "radial" -> 4; "party" -> 5; "castbar" -> 6; "cbfight" -> 7; "pbar" -> 8; else -> 1 }
+    fun tabOf(view: String) = when (view) { "ds" -> 2; "combat" -> 3; "radial" -> 4; "party" -> 5; "castbar" -> 6; "cbfight" -> 7; "pbar" -> 8
+        "castbar2" -> 9; "castbar3" -> 10; else -> 1 }
     /** the room's tabs in order (PadTabCtl's TABS; p33: the 5th, Party mode; p53: the 6th, the Cast bar, opened by padtab 39 then 29) */
-    val TABS = listOf("normal", "ds", "combat", "radial", "party", "castbar", "cbfight", "pbar")   // p55: the 7th, In combat > Tap to cast; p56: Party mode's bar
+    val TABS = listOf("normal", "ds", "combat", "radial", "party", "castbar", "cbfight", "pbar",   // p55: the 7th, In combat > Tap to cast; p56: Party mode's bar
+        "castbar2", "castbar3")                                                                     // MORE BARS (issue 653): hidden, bar pages of 8
 
     /** The cells that put command [index] (1-based, the list's order): a pick first for 12 and up, then the ONE action */
     fun commandCells(index: Int): List<Pair<String, Int>> =

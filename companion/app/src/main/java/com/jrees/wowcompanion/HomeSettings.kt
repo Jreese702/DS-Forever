@@ -271,6 +271,20 @@ object HomeSettings {
     /** (edit tabs, 2026-11-24: the In combat tab's Combat bars - the record's own field. The older routes' facades change the record as
      *  they always did: a fight tab still a copy of the Out of combat places - Party mode's Combat bars still following In combat's -
      *  follows them; Edit Home's tabs are the ones kept apart: HomeLayout.withTab) */
+    /** MORE BARS (issue 653; the user's pick 2026-12-15: the switch in "Edit Home + Settings"): how many More bars this character has on
+     *  (0 None, 1, 2) - the record's own value (HomeLayout.moreBars; a bar newly on goes next to bar 1 on the In combat tab:
+     *  HomeLayout.withMoreBars). The add-on hears it (page-4 code 15 then 25-27) through [onMoreBars] */
+    var moreBars: Int
+        get() = layout.moreBars
+        set(v) {
+            val n = v.coerceIn(0, CastStripModel.MORE_MAX)
+            if (n == moreBars) return
+            HomeLayoutStore.update { it.withMoreBars(n) }
+            onMoreBars?.invoke(n)
+        }
+    /** the host's hook: the add-on hears a More bars change (CompanionHost sends page-4 code 15 then 25-27) */
+    @Volatile var onMoreBars: ((Int) -> Unit)? = null
+
     var fightBand: HomeLayout.FightBand
         get() = layout.fight
         set(v) {
@@ -812,6 +826,12 @@ class HomeSettingsSection(context: Context,
         val modes = CastStripModel.Combat.values()
         y = row(c, y + GAP, "Show in combat", listOf("Off: the bar slides away in a fight."),     // cb14 (D5b)
             modes.map { it.label }, modes.indexOf(HomeSettings.castBarCombat), modes.map { m -> { HomeSettings.castBarCombat = m } })
+        // MORE BARS (issue 653; the user's pick 2026-12-15, "Edit Home + Settings"): up to two more bars; place them in Edit Home. Not
+        // switchable (acts null) while the add-on has no bars 2 and 3 (the castbar document's xl)
+        val xl = CastStripModel.Live.bar?.xl == true
+        y = row(c, y + GAP, HomeWidgetMenus.MORE_BARS_LABEL, listOf(if (xl) "Up to two more bars. Place them in Edit Home." else HomeWidgetMenus.MORE_BARS_NOTE),
+            HomeWidgetMenus.MORE_BARS_WORDS, HomeSettings.moreBars,
+            if (xl) HomeWidgetMenus.MORE_BARS_WORDS.indices.map { n -> { HomeSettings.moreBars = n } } else null)
         // the focused quest's place (the user 2026-10-09): over the minimap (today's) or at the top of the chat
         y = row(c, y + GAP, "Focused quest", listOf("Where Home shows the quest you focus. Tap it to fold it."),
             // the user 2026-10-09: "Above Chat" first; the default stays Above Minimap

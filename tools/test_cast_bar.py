@@ -112,7 +112,8 @@ nreg0 = int(L.eval(NREG))
 check(L.eval('WowCompanion.pad.rows.castbar') is None, "cb2: an empty bar at the login registers NO castbar row")
 d = last(L, "castbar")
 check(d is not None and d.get("pick") is None and d.get("nopad") == 1 and d.get("pp") == [39, 19] and d.get("e") in ([], {})
-      and d.get("v") == "cb23" and d.get("n") == N, "the first document: an empty bar, no pick cell (nopad), the padtab pick 39 then 19", d)
+      and d.get("v") == "cb24" and d.get("n") == N and d.get("xl") == 1 and d.get("x") is None,
+      "the first document: an empty bar, no pick cell (nopad), the padtab pick 39 then 19; cb24: xl = 1, no extra bar (x)", d)
 check(L.eval('WowCompanion.pad.describe().rows.castbar') is None, "describe() has no castbar row yet")
 L.execute('WowCompanion.castBar.sync(); fire("PLAYER_REGEN_ENABLED"); runTimers(NOW + 5)')
 check(L.eval('WowCompanion.pad.rows.castbar') is None, "a sync / fight's end with an empty bar: still no row")
@@ -122,7 +123,7 @@ L.execute('QSOON = 0; WowCompanion.questsSoon = function() QSOON = QSOON + 1 end
 edit(L, 403)
 check(int(L.eval('QSOON')) == 1, "cb2b: the row registered mid-session asks for the quests document again once (Home's pad copy)", L.eval('QSOON'))
 row = L.eval('WowCompanion.pad.rows.castbar')
-check(row is not None and bool(row.secure) and int(row.n) == 3 * N + 1, "cb6 / cb14 / cb15: the first edit registers the row 'castbar': 25 secure cells (8 + the pick + the 8 fight + the 8 party cells)", row and (row.secure, row.n))
+check(row is not None and bool(row.secure) and int(row.n) == 5 * N, "cb6 / cb14 / cb15 / cb24: the first edit registers the row 'castbar': 40 secure cells (8 + cell 8 + the 8 fight + the 8 party + bars 2 / 3)", row and (row.secure, row.n))
 # (TapPad pad26: a ranked row takes its own row - ORDER - so the pad's nrows need not grow; the count of rows does, by one)
 check(row is not None and int(row.row) < int(L.eval('WowCompanion.pad.nrows')) <= 56 and int(L.eval(NREG)) == nreg0 + 1
       and (L.eval('WowCompanion.pad.SLOT') is None or int(row.row) == int(L.eval('WowCompanion.pad.SLOT.castbar'))),
@@ -134,14 +135,14 @@ check(store(L) == {1: 403}, "the pick then Lightning Bolt: slot 1, the character
 check(L.eval('WowCompanion.pad.rows.castbar.cells[0].a["type"]') == "spell"
       and L.eval('WowCompanion.pad.rows.castbar.cells[0].a["spell"]') == 403, "slot 1's cell: type spell, the spell's id")
 d = last(L, "castbar")
-check(d["e"] == [{"s": 1, "id": 403, "i": 130403, "c": 0}] and d.get("pick") == PICK and d.get("nopad") is None,
-      "the document: slot 1, its icon and its cell; the row's pick cell 8", d)
+check(d["e"] == [{"s": 1, "id": 403, "i": 130403, "c": 0}] and d.get("pick") is None and d.get("nopad") is None,
+      "the document: slot 1, its icon and its cell; cb24: no pick cell (retired)", d)
 a = last(L, "castbarack")
 check(a and a["ok"] is True and a["op"] == "add" and a["s"] == 1, "answered: added on slot 1", a)
-edit(L, 331, cell=True)
+edit(L, 331)
 edit(L, 324)
 check(int(L.eval('QSOON')) == 1, "cb2b: later edits (the row already there) do not ask again", L.eval('QSOON'))
-check(store(L) == {1: 403, 2: 331, 3: 324}, "two more (one by the row's own pick cell 8): slots 2 and 3", store(L))
+check(store(L) == {1: 403, 2: 331, 3: 324}, "two more: slots 2 and 3", store(L))
 edit(L, 331)
 check(store(L) == {1: 403, 3: 324}, "Healing Wave again: taken off (the slot left empty, the others stay)", store(L))
 check(L.eval('WowCompanion.pad.rows.castbar.cells[1].a["type"]') is None, "its cell has no action any more")
@@ -153,7 +154,7 @@ check(len(store(L)) == N and store(L)[8] == 50008, "cb6: 8 slots full", store(L)
 edit(L, 50013)
 a = last(L, "castbarack")
 check(a["ok"] is False and a["why"] == "full" and 50013 not in store(L).values(), "a 9th: refused (full)", a)
-check(L.eval('WowCompanion.pad.rows.castbar.cells[8].a["type"]') is None, "the pick cell 8 has no action")
+check(L.eval('WowCompanion.pad.rows.castbar.cells[8].a["type"]') is None, "cell 8 (cb24: bar 3's slot 8, empty) has no action")
 check(L.eval('WowCompanion.pad.rows.castbar.cells[7].a["spell"]') == 50008, "cb6: slot 8's cell (7) casts its spell")
 edit(L, 9999)
 check(last(L, "castbarack")["why"] == "passive", "a passive: refused (spells you cast only)")
@@ -167,8 +168,8 @@ acts = [dict(x) for x in L.eval('ACTIONS').values()]
 check(len(acts) == 1 and acts[0]["kind"] == "spell" and acts[0]["spell"] == 403, "a tap on slot 1: one cast of Lightning Bolt", acts)
 L.execute('ACTIONS = {}')
 tap(L, PICK)
-check(len(L.eval('ACTIONS')) == 0 and L.eval('WowCompanion.castBarWants()') is True, "the pick cell: no game action, the pick armed")
-L.execute('NOW = NOW + 2.5')
+check(len(L.eval('ACTIONS')) == 0 and L.eval('WowCompanion.castBarWants()') is False, "cb24: cell 8 (bar 3's empty slot 8): no game action, no pick armed")
+L.execute('WowCompanion.castBarPick(); NOW = NOW + 2.5')
 check(L.eval('WowCompanion.castBarWants()') is False, "the pick is stale after 2 s")
 
 # ================================================================ d in a fight
@@ -214,7 +215,7 @@ edit(E, 403)
 check(store(E) == {} and E.eval('WowCompanion.pad.rows.castbar') is not None and E.eval('WowCompanion.pad.rows.castbar.cells[0].a["type"]') is None,
       "cb2: emptied again: the row stays (until a reload), its cells have no action", store(E))
 d = last(E, "castbar")
-check(d.get("pick") == PICK and d["e"] == [], "its document: the row's pick cell, no slots", d)
+check(d.get("pick") is None and d.get("nopad") is None and d["e"] == [], "its document: the row there, no slots (cb24: no pick cell)", d)
 # cb2: a login with stored slots registers the row at once
 R = boot(["safety", "tappad"], pre=PRE + '\nWowCompanionSpellsDB = { castBar = { ["Korvash-Realm"] = { [1] = 403 } } }\n')
 load_block(R)
@@ -259,8 +260,10 @@ check(W.eval('WowCompanion.pad.rows.castbar') is not None, "the castbar row regi
 W.execute('NOW = NOW + 3; WowCompanion.pad.rows["padtab"].handler(nil, 39); WowCompanion.pad.rows["padtab"].handler(nil, 3); NOW = NOW + 0.3')
 check(W.eval('WowCompanion.castBarWants()') is False, "39 then another code: not the cast bar's pick")
 W.execute('NOW = NOW + 3; local c = WowCompanion.pad.rows.castbar.cells[8]; doClick(c, "LeftButton", true); doClick(c, "LeftButton", false); NOW = NOW + 0.3')
+check(W.eval('WowCompanion.castBarWants()') is False, "cb24: a tap on cell 8 (the retired pick cell) arms no pick")
+W.execute('WowCompanion.pad.rows["padtab"].handler(nil, 39); WowCompanion.pad.rows["padtab"].handler(nil, 19); NOW = NOW + 0.3')
 W.execute('WowCompanion._spellsBookKey(331)')
-check(store(W) == {1: 403, 2: 331}, "the row's own pick cell 8 still works once the row exists", store(W))
+check(store(W) == {1: 403, 2: 331}, "the padtab pick (39 then 19) still works once the row exists", store(W))
 check(W.eval('WowCompanion._spellsBook.ctl.mode') != "bind", "no Bind box opened")
 W.execute('NOW = NOW + 3; WowCompanion._spellsBookKey(403)')
 check(store(W) == {1: 403, 2: 331}, "a later tap with no fresh pick: the book's own (the bar untouched)", store(W))
@@ -374,6 +377,104 @@ B.execute(PT % 39 + PT % 28 + 'NOW = NOW + 0.3; WowCompanion._spellsBookKey(5000
 check(store(B).get(8) == 50004, "no box: 39 then 28 is the slot pick for the spell's two taps that follow (slot 8)", store(B))
 B.execute('NOW = NOW + 3; ' + PT % 27 + 'NOW = NOW + 0.3')
 check(B.eval('WowCompanion.castBarWants()') is False, "27 without the pick: not a cast bar slot pick (Party mode's own code)")
+
+# ================================================================ k cb24 MORE TAP-TO-CAST BARS (issue 653; the user, 2026-12-15: "I want to
+# entertain that user request for multiple tap to cast bars"): bars 2 / 3 on the same row, one set each, their own per-character stores
+X = boot(["safety", "tappad"], pre=PRE + '\nWowCompanionPartyPad = CreateFrame("Frame", "WowCompanionPartyPad")\n')
+load_block(X)
+X.execute('fire("PLAYER_LOGIN"); fire("PLAYER_ENTERING_WORLD", true, false); WowCompanion.pad.layout(); runTimers(NOW + 5)')
+
+
+def xstore(L, b, who="Korvash-Realm"):
+    t = L.eval('((WowCompanionSpellsDB or {})["castBar%d"] or {})["%s"]' % (b, who))
+    return {} if t is None else {int(k): (int(v["id"]) if v["k"] == "spell" else (v["k"], v.get("key") or v.get("id"))) for k, v in t.items()}
+
+
+def xcell(L, col, k):
+    return L.eval('(function() local r = WowCompanion.pad.rows.castbar; local c = r and r.cells[%d]; return c and c.a["%s"] end)()' % (col, k))
+
+
+def xdoc(L):
+    L.execute('WowCompanion.castBar.send(true)')
+    d = last(L, "castbar")
+    return d, {x["b"]: {e["s"]: e for e in x["e"]} for x in (d.get("x") or [])}
+
+
+check([int(X.eval('WowCompanion.castBar.xcol(2, %d)' % i)) for i in range(1, 9)] == list(range(25, 33))
+      and [int(X.eval('WowCompanion.castBar.xcol(3, %d)' % i)) for i in range(1, 9)] == [33, 34, 35, 36, 37, 38, 39, 8],
+      "k. the cells: bar 2 = 25-32, bar 3 = 33-39 then cell 8")
+X.execute('WowCompanion.castBar.put(1, "spell", 403, 2)')
+a = last(X, "castbarack")
+check(xstore(X, 2) == {1: 403} and store(X) == {} and a["ok"] is True and a.get("b") == 2 and a["s"] == 1,
+      "k. a put on bar 2 (layer 2, no Show in combat needed): its own store castBar2, bar 1 untouched, the ack says b = 2", (xstore(X, 2), store(X), a))
+check(X.eval('WowCompanion.pad.rows.castbar') is not None and int(X.eval('WowCompanion.pad.rows.castbar.n')) == 40,
+      "k. bar 2 alone registers the lazy row (40 cells)")
+check(xcell(X, 25, "type") == "spell" and xcell(X, 25, "spell") == 403 and xcell(X, 25, "wc-n-type") == "spell"
+      and xcell(X, 25, "wc-own") is None and xcell(X, 25, "wc-f-type") is None and xcell(X, 25, "wc-p-type") is None,
+      "k. bar 2 slot 1's cell (25): its own spell, wc-n-* only, wc-own none (not taken for a party cell)",
+      [xcell(X, 25, k) for k in ("type", "spell", "wc-n-type", "wc-own", "wc-f-type", "wc-p-type")])
+check(xcell(X, 30, "wc-own") is None and xcell(X, 0, "type") is None, "k. an empty bar-2 cell (30) has no layer either; bar 1's slot 1 empty")
+d, xs = xdoc(X)
+check(d["e"] == [] and list(xs) == [2] and xs[2] == {1: {"s": 1, "id": 403, "i": 130403, "c": 25}} and d.get("xl") == 1,
+      "k. the document: x = [{b = 2, e = [slot 1, cell 25]}], bar 3 absent (empty)", d.get("x"))
+X.execute('WowCompanion.castBar.put(8, "spell", 331, 3); WowCompanion.castBar.put(1, "spell", 324, 3)')
+check(xstore(X, 3) == {8: 331, 1: 324} and xcell(X, 8, "spell") == 331 and xcell(X, 33, "spell") == 324,
+      "k. bar 3: slot 8 on cell 8, slot 1 on cell 33", (xstore(X, 3), xcell(X, 8, "spell"), xcell(X, 33, "spell")))
+d, xs = xdoc(X)
+check(sorted(xs) == [2, 3] and xs[3][8]["c"] == 8 and xs[3][1]["c"] == 33, "k. the document: bar 3's slots and their cells", d.get("x"))
+# a tap = one cast of the cell's own thing
+X.execute('ACTIONS = {}')
+tap(X, 25)
+tap(X, 8)
+acts = [dict(x) for x in X.eval('ACTIONS').values()]
+check([(x["kind"], x["spell"]) for x in acts] == [("spell", 403), ("spell", 331)], "k. a tap on cell 25 / cell 8: one cast each, the cell's own spell", acts)
+# Party mode on: an extra cell still casts its own thing (no party layer)
+X.execute('WowCompanionPartyPad:SetAttribute("wc-party", true); WowCompanionPartyPad:SetAttribute("wc-u", "party1"); ACTIONS = {}')
+tap(X, 25)
+acts = [dict(x) for x in X.eval('ACTIONS').values()]
+check(len(acts) == 1 and acts[0]["spell"] == 403 and acts[0].get("unit") is None, "k. Party mode on: bar 2's cell casts its own spell (no unit)", acts)
+X.execute('WowCompanionPartyPad:SetAttribute("wc-party", nil)')
+# move / clear within a bar
+X.execute('WowCompanion.castBar.move(1, 4, 2)')
+check(xstore(X, 2) == {4: 403} and xcell(X, 28, "spell") == 403 and xcell(X, 25, "type") is None and store(X) == {},
+      "k. a move on bar 2: slot 1 -> 4 (cell 28), bar 1 untouched", xstore(X, 2))
+X.execute('WowCompanion.castBar.clear(4, 2)')
+d, xs = xdoc(X)
+check(xstore(X, 2) == {} and xcell(X, 28, "type") is None and list(xs) == [3], "k. cleared: bar 2 empty, gone from x (bar 3 stays)", d.get("x"))
+X.execute('WowCompanion.castBar.put(1, "spell", 403, 4)')
+check(store(X) == {1: 403} and xstore(X, 2) == {}, "k. an unknown layer is the bar's own (as before)", store(X))
+# global slots: castcd / castev / slotsOf, the glow on both bars
+X.execute('WowCompanion.castBar.put(3, "spell", 403, 2)')
+check(sorted(int(v) for v in X.eval('WowCompanion.castBar.slotsOf(403)').values()) == [1, 11], "k. slotsOf: bar 1's slot 1 and bar 2's slot 3 (global 11)")
+X.execute('CD[403] = { isActive = true, isOnGCD = true, duration = 1.5, startTime = NOW }; CD[324] = { isActive = true, isOnGCD = true, duration = 1.5, startTime = NOW }; fire("SPELL_UPDATE_COOLDOWN")')
+c = last(X, "castcd")
+check(sorted((c.get("k") or {}).keys(), key=int) == ["1", "11", "17"], "k. castcd: global slots 1 (bar 1), 11 (bar 2 slot 3), 17 (bar 3 slot 1)", c)
+X.execute('NOW = NOW + 2; CD[403] = { isActive = false }; CD[324] = { isActive = false }; fire("SPELL_UPDATE_COOLDOWN")')
+X.execute('fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 403)')
+e = last(X, "castev")
+check(e and e["e"] == "ok" and e["s"] == [1, 11], "k. castev: the same spell on two bars = both global slots", e)
+sp = [int(v) for v in X.eval('WowCompanion.castBarStateSpells()').values()]
+check(403 in sp and 331 in sp and 324 in sp, "k. the bar states' spells: bars 2 / 3 too", sp)
+# in a fight: queued per bar, applied at its end (CB.flushQueue: layers 2 / 3 too)
+X.execute('COMBAT = true; VIOL = {}; fire("PLAYER_REGEN_DISABLED")')
+X.execute('WowCompanion.castBar.put(2, "spell", 324, 2); WowCompanion.castBar.clear(8, 3)')
+a = last(X, "castbarack")
+check(a["ok"] is True and a.get("q") == 1 and a.get("b") == 3, "k. in a fight: a bar-3 clear queued (q, b = 3)", a)
+check(xstore(X, 2) == {3: 403} and xstore(X, 3) == {8: 331, 1: 324}, "k. the stores unchanged until the fight ends", (xstore(X, 2), xstore(X, 3)))
+d, xs = xdoc(X)
+check(xs[2][2] == {"s": 2, "id": 324, "i": 130324, "q": 1} and xs[3][8] == {"s": 8, "q": 1} and "c" in xs[2][3],
+      "k. the queued slots dimmed (q, no cell), the others keep their cells", d.get("x"))
+check(len(X.eval('VIOL')) == 0, "k. no secure call in the fight")
+X.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED")')
+check(xstore(X, 2) == {2: 324, 3: 403} and xstore(X, 3) == {1: 324} and xcell(X, 26, "spell") == 324 and xcell(X, 8, "type") is None
+      and store(X) == {1: 403}, "k. after the fight: both bars' queued edits applied (cell 26 built, cell 8 emptied), bar 1 as it was",
+      (xstore(X, 2), xstore(X, 3), store(X)))
+check(len(X.eval('ERRS')) == 0 and [x for x in X.eval('SPY').values()] == [], "k. no error, no trace", list(X.eval('ERRS').values()))
+# a login with only bar 3 stored registers the row at once
+R3 = boot(["safety", "tappad"], pre=PRE + '\nWowCompanionSpellsDB = { castBar3 = { ["Korvash-Realm"] = { [8] = { k = "spell", id = 403 } } } }\n')
+load_block(R3)
+R3.execute('fire("PLAYER_LOGIN"); fire("PLAYER_ENTERING_WORLD", true, false); WowCompanion.pad.layout(); runTimers(NOW + 5)')
+check(R3.eval('WowCompanion.pad.rows.castbar') is not None and xcell(R3, 8, "spell") == 403, "k. a login with bar 3's slot 8 stored: the row at once, cell 8 casting it")
 
 # ================================================================ h no trace
 spy = [x for x in L.eval('SPY').values()]

@@ -146,10 +146,17 @@ class ControllerView(
         val cbOn = barOn()
         val show = showOn()
         val pshow = HomeSettings.castBarPartyShow
-        val pre = CastStripModel.ctlSettingCells(cbOn) + CastStripModel.showCells(show) + CastStripModel.partyShowCells(pshow)
+        // MORE BARS (issue 653): how many More bars are on (page-4 code 15 then 25-27), so Y in the room steps through them - only to an add-on
+        // with bars 2 and 3 (the castbar document's xl: an older one ends code 15 at 25-27 and reads that column as a padtab press)
+        val more = moreBarsNow()
+        val pre = CastStripModel.ctlSettingCells(cbOn) + CastStripModel.showCells(show) + CastStripModel.partyShowCells(pshow) +
+            (more?.let { CastStripModel.moreBarsCells(it) } ?: emptyList())
         // the try prompt's Yes: WoW Defaults > Tap to cast, slot 1, after the open (the room's own open route: B goes back as from any tab)
         val toCb = col != null && castBarWanted && cbTabOn()
-        val after = if (toCb) viewCells(castBarView) + (PadMapModel.ROW to PadMapModel.colPos(castBarSlot)) else emptyList()
+        val xb = CastStripModel.barOfView(castBarView)
+        // (MORE BARS: a More bar's page opens by page-4 code 15 on its slot - 30, or 31 with the chooser open: the add-on puts the cursor)
+        val after = if (!toCb) emptyList() else if (xb > 1) CastStripModel.xOpenCells(xb, castBarSlot, castBarChooser)
+            else viewCells(castBarView) + (PadMapModel.ROW to PadMapModel.colPos(castBarSlot))
         // THE HOLD FIRST (the user on test 1636: "I taped on the controller menu and pressed right and it opened the home map"): since
         // cb23 the padtab row is spaced (TapSpacing.ROWS), so the settings' three 39s put a croom tap behind them ~0.8 s after the
         // touch - nobody held the controller meanwhile and the router's bare D-pad Right was the toolbar's "map" (Home's map module).
@@ -157,11 +164,11 @@ class ControllerView(
         val cells = if (col != null) listOf("spells" to col) + pre + after
                     else (if (page.needsLayout()) listOf(page.layoutCell()) else emptyList()) + (PadMapModel.ROW to PadMapModel.COL_OPENED)
         val sent = onPadCells(cells)
-        if (sent && col != null) { cbSent = cbOn; showSent = show; pshowSent = pshow }
+        if (sent && col != null) { cbSent = cbOn; showSent = show; pshowSent = pshow; if (more != null) moreSent = more }
         if (sent && col != null) castBarWanted = false                    // once: this open (on the tab when it shows)
         if (sent && col != null) { lastCbsn = null; lastCbon = null; lastCbpn = null }       // p56: the counts start again
         if (sent && col != null) page.showTabLocal(if (toCb) castBarView else PadMapModel.TABS[0])      // p17: it opens on WoW Defaults, shown at the tap
-        if (sent && toCb && castBarChooser) page.chooserOnEcho(castBarView, castBarSlot)              // cb20: Home's + : its chooser at once
+        if (sent && toCb && castBarChooser && xb <= 1) page.chooserOnEcho(castBarView, castBarSlot)              // cb20: Home's + : its chooser at once
         if (sent && col != null) { castBarSlot = 1; castBarChooser = false }
         Log.i(TAG, "controller room enter: ${cells.last()} ${if (sent) "tapped" else "not sent"}")
         page.setActive(isShown)
@@ -199,13 +206,28 @@ class ControllerView(
     private var castBarChooser = false
     fun openOnCastBar(view: String = "castbar", slot: Int = 1, chooser: Boolean = false) {
         castBarWanted = true
-        castBarView = view.takeIf { it == "cbfight" || (it == "pbar" && GameUi.partyModeOn()) } ?: "castbar"
+        castBarView = view.takeIf { it == "cbfight" || (it == "pbar" && GameUi.partyModeOn()) ||
+            // MORE BARS: a More bar's page while More bars covers it and the add-on has it
+            (CastStripModel.barOfView(it) > 1 && CastStripModel.barOfView(it) - 1 <= (moreBarsNow() ?: 0)) } ?: "castbar"
         castBarSlot = slot.coerceIn(1, CastStripModel.SLOTS); castBarChooser = chooser
     }
     /** the Yes's open is still owed (tests) */
     val castBarOwed: Boolean get() = castBarWanted
     /** p53: the Tap to cast sub-tabs are there (the add-on's bar takes every kind); p55 (D2): the bar Off no longer hides them */
     private fun cbTabOn(): Boolean = CastStripModel.ctlTab(CastStripModel.Live.bar)
+    /** MORE BARS: the More bars on now for the add-on (null = an add-on without bars 2 and 3: nothing sent) */
+    private fun moreBarsNow(): Int? = CastStripModel.Live.bar?.takeIf { it.xl }?.let { CastStripModel.moreBarsNow(HomeSettings.moreBars, it) }
+    /** what the add-on was last told of More bars (null = nothing yet) */
+    private var moreSent: Int? = null
+    /** MORE BARS: tell the add-on the count when it changed (Edit Home's row, Settings' row; [force] = always). True = sent or nothing owed */
+    fun moreBarsSync(force: Boolean = false): Boolean {
+        val n = moreBarsNow() ?: return true
+        if (!force && moreSent == n) return true
+        val sent = onPadCells(CastStripModel.moreBarsCells(n))
+        if (sent) moreSent = n
+        Log.i(TAG, "controller: more bars $n ${if (sent) "sent" else "not sent"}")
+        return sent
+    }
     /** the bar is on in Settings (not Off) */
     private fun barOn(): Boolean = HomeSettings.castBarOnAnyTab           // (edit tabs: a bar on any tab of Home is on - the review)
     /** p55 (D4): Show in combat = castBarCombat STAY */
@@ -315,6 +337,7 @@ class ControllerView(
         "castbar" -> CastStripModel.ctlTabCells()                                // p53: padtab 39 then 29
         "cbfight" -> CastStripModel.ctlFightCells()                              // p55: padtab 39 then 1
         "pbar" -> CastStripModel.ctlPartyCells()                                 // p56: padtab 39, 38 then 1
+        "castbar2", "castbar3" -> CastStripModel.xOpenCells(CastStripModel.barOfView(v), 1, false)     // MORE BARS: page-4 code 15 then 30
         "party" -> PartyTaps.tab(PartyModel.live.cfg) ?: listOf(PadMapModel.ROW_PADTAB to PadMapModel.colTab(PadMapModel.tabOf(v)))
         else -> listOf(PadMapModel.ROW_PADTAB to PadMapModel.colTab(PadMapModel.tabOf(v)))
     }

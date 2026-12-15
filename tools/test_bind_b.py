@@ -30,7 +30,7 @@ pm, ptc = SRC['padmap'], SRC['padtabctl']
 # ---------------------------------------------------------------- (0) the tags
 check('local PV = "m243"' in pm and 'm232 B BOUND' in pm and 'OV.hold.MARK_CTL = { PAD1 = 0, PAD3 = 1, PAD4 = 2, PADDUP = 3, PADDRIGHT = 4, PADDDOWN = 5, PADDLEFT = 6, PAD2 = 7 }' in pm,
       '0. PadMap m232: B BOUND; B is control 7 (its fire code 13)')
-check('local CV = "p78"' in ptc and 'p72 B BOUND' in ptc, '0. PadTabCtl p72')
+check('local CV = "p79"' in ptc and 'p72 B BOUND' in ptc, '0. PadTabCtl p72')
 
 L = world('WowCompanion.partyOk = true')
 L.execute('function clickName(n, down) doClick(rawget(_G, n), "LeftButton", down) end')

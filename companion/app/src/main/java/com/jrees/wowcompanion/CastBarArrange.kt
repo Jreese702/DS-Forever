@@ -222,15 +222,17 @@ object CastBarArrange {
     }
 
     /** the taps that send [a] to the add-on (Book b100); null = nothing to send */
-    fun cells(a: Act): List<Pair<String, Int>>? {
+    fun cells(a: Act, bar: Int = 1): List<Pair<String, Int>>? {
         val (from, to) = when (a) {
             is Act.Move -> a.from to TO0 + a.to + 1
             is Act.Remove -> a.from to TO0
             else -> return null
         }
-        if (from !in 0 until CastStripModel.SLOTS) return null
+        if (from !in 0 until CastStripModel.SLOTS || bar !in 1..CastStripModel.BARS) return null
         val p = CastStripModel.PADTAB
-        return PadMapModel.page4(P4_EDIT) + listOf(p to from + 1, p to to)       // Book b86's fourth page (PadMapModel's other P4_ codes)
+        // cb24 MORE BARS: the first operand is the GLOBAL slot (bar 2's slot 1 = 9, bar 3's = 17); bar 1's stay 1-8, unchanged; the
+        // second stays within the bar (21-28)
+        return PadMapModel.page4(P4_EDIT) + listOf(p to CastStripModel.slotGlobal(bar, from) + 1, p to to)       // Book b86's fourth page (PadMapModel's other P4_ codes)
     }
 
     /** the bar as it will be once the add-on has [a] (shown at the drop, ActionBar cbApply's own rule): a swap / move of the own slots,
@@ -289,8 +291,10 @@ object CastBarArrange {
 
     /** the add-on's `castbarack` ends Home's + : a put ([op]) taken ([ok]) on the very slot ([s], 1-8) the + opened the chooser for
      *  ([want]; 0 = none), on the out-of-combat bar (not a layer's: [layer]) - Home comes back */
-    fun addDone(want: Int, op: String?, ok: Boolean, s: Int, layer: Boolean): Boolean =
-        want in 1..CastStripModel.SLOTS && op == "put" && ok && s == want && !layer
+    fun addDone(want: Int, op: String?, ok: Boolean, s: Int, layer: Boolean, bar: Int = 1, ackBar: Int = 1): Boolean =
+        want in 1..CastStripModel.SLOTS && op == "put" && ok && !layer && bar == ackBar &&
+            // cb24: a More bar's put names its bar (`b`); its slot within the bar, or (either way) its global slot
+            (s == want || (bar > 1 && s == CastStripModel.slotGlobal(bar, want - 1) + 1))
 
     /** the hint's alpha [ms] after it was asked (0 once gone) */
     fun hintAlpha(ms: Long, life: Long = HINT_MS): Float = when {
