@@ -185,7 +185,7 @@ class SignInMenuTest {
 
     @Test fun aServerRefusalSaysTryAgainLaterNotBlizzardsPage() {
         fun advised(raw: String) = BrowserLogin.advise(true, HomeLogin.reason(raw), false, false, false, true)
-        for (raw in listOf("(309)", "Status has no name. (309)", "(308)")) {
+        for (raw in listOf("(309)", "Status has no name. (309)")) {
             val r = HomeLogin.reason(raw)
             assertFalse("$raw: no Blizzard's page advice", advised(raw))
             assertTrue(raw, BrowserLogin.isServerRefusal(r))
@@ -193,6 +193,7 @@ class SignInMenuTest {
             assertEquals(raw, BrowserLogin.SERVER_HINT, BrowserLogin.startHint(true, r, false, browserOn = false, restarting = false,
                 saved = true, gameUp = true, launched = false, chosen = false))
         }
+        assertFalse("308 is a verify-it's-you step, not a server refusal", BrowserLogin.isServerRefusal(HomeLogin.reason("(308)")))
         assertEquals("Blizzard's server turned the connection away (309)", BrowserLogin.serverLine(HomeLogin.reason("(309)")))
         assertEquals("Try again later: this usually clears by itself", BrowserLogin.SERVER_HINT)
         // whichever way signed in (Blizzard's page too), but not without a refusal or during a restart

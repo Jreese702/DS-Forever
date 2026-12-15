@@ -114,10 +114,11 @@ object BrowserLogin {
 
     /**
      * the game's own codes for a refusal by its server after a good Battle.net sign-in: 309 (measured in issue 707's log, and
-     * Desktop's "WoW can't reach its servers (309)") and 308 (Desktop's same refusal). NOT 14500: that is the wrong login
+     * Desktop's "WoW can't reach its servers (309)"). NOT 308: Desktop's WowFlow reads that as Battle.net wanting a verify-it's-you
+     * step, which keeps Blizzard's page advice. NOT 14500: that is the wrong login
      * ([WRONG_LOGIN_14500]), which keeps its own advice
      */
-    val SERVER_CODES = listOf("308", "309")
+    val SERVER_CODES = listOf("309")
 
     /** the hint under [serverLine] */
     const val SERVER_HINT = "Try again later: this usually clears by itself"
