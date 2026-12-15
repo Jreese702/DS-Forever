@@ -85,7 +85,7 @@ class SettingsTabsTest {
                 "Free bag slots", "Ammo", "Pet happiness", "DS WoW toolbar", "Spell rank badges", "Hunter pet buffs", "Hold to talk", "On release"),   // feat/clock-extras-v2: Ammo; 11-16: hold to talk; 11-20: rank badges; feat/extras-polish: Pet happiness
             // party sizing (the user, 2026-11-23): the party list's tile's two picks (one "Size in fights" since test 1523)
             G.PARTY_LIST to listOf("Grows", "Size in fights"),
-            G.CAST_BAR to listOf("Tap-to-cast bar", "Show in combat"),     // cb14 (D5b): the row renamed
+            G.CAST_BAR to listOf("Tap-to-cast bar", "Show in combat", "More bars"),     // cb14 (D5b): the row renamed; More bars (issue 653, 2026-12-15)
             G.MAP to listOf("Minimap zoom outdoors", "Minimap zoom indoors", "World map"),
             G.CHAT to listOf("Message input"),
             // the layout editor's row; HUD height and HUD scale moved into its page (the width stays a row)
@@ -213,7 +213,9 @@ class SettingsTabsTest {
             // "just consolidate that into one setting")
             listOf("Grows", "Size in fights") +
             // Sleep (the user's ruling 2026-12-05): Performance, after Stream settings
-            listOf("Sleep", "Rested area", "Elsewhere")
+            listOf("Sleep", "Rested area", "Elsewhere") +
+            // More bars (issue 653, the user 2026-12-15): Bottom screen > Tap-to-cast bar, after Show in combat
+            listOf("More bars")
         val now = B.values().flatMap { it.rows }
         // split-hud (the user, 2026-11-17: "we need to split out the Buffs controller UI and XP bar"): one row is three
         val split = before - "Controller bars, buffs and XP" + listOf("Controller UI", "Buffs", "XP bar")

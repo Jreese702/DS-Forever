@@ -68,7 +68,8 @@ class RoomBarWiringTest {
         assertTrue(k("HomeView.kt").contains("motion.pose(HomeEditMotion.PLUS_ROOM, motionNow(), ROOM_HALF_DIAG, pose)"))
         // the bar's menu is gone (XP bar moved to Settings > Bottom screen's Home tiles; Order: Reset dropped: Discard / Reset Home)
         val model = k("HomeEditModel.kt")
-        for (bad in listOf("K_XP", "K_ORDER", "\"Room bar\"")) assertFalse(bad, model.contains(bad))
+        // (a whole name: More bars' K_XPLACE is not the XP bar's K_XP)
+        for (bad in listOf("K_XP", "K_ORDER", "\"Room bar\"")) assertFalse(bad, Regex(Regex.escape(bad) + "(?!\\w)").containsMatchIn(model))
         assertTrue(k("BottomTiles.kt").contains("XP -> HomeLayoutStore.update { it.copy(xpBar = k == 0) }"))
     }
 

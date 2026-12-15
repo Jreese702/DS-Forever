@@ -140,7 +140,7 @@ class CastBarCombatTest {
     }
 
     @Test fun theRowAndItsPicture() {
-        assertEquals(listOf("Tap-to-cast bar", "Show in combat"), SettingsTabs.Block.CAST_BAR.rows)      // cb14 (D5b)
+        assertEquals(listOf("Tap-to-cast bar", "Show in combat", "More bars"), SettingsTabs.Block.CAST_BAR.rows)      // cb14 (D5b); More bars (issue 653)
         val hs = src("HomeSettings.kt")
         assertTrue(hs.contains("row(c, y + GAP, \"Show in combat\""))
         assertTrue(hs.indexOf("\"Tap-to-cast bar\", listOf(") < hs.indexOf("\"Show in combat\", listOf("))

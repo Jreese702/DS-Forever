@@ -73,9 +73,10 @@ class HomeEditBandTest {
             EditStop.values().take(9).map { it.key })
         assertEquals(EditStop.values().size, EditStop.values().map { it.key }.toSet().size)
         // (every key under the rooms' is taken: the damage meter's - a player, 2026-11-08 - is its own after the extras' "+")
-        assertTrue("every key under the rooms' but the damage meter's, the Buffs module's, the trash's, the Bags and Track Pad widgets'",
-            EditStop.values().filter { it != EditStop.METER && it != EditStop.BUFFS && it != EditStop.TRASH && it != EditStop.BAGS && it != EditStop.TRACKPAD }.all { it.key < HomeEditMotion.roomKey(0) })
-        assertTrue(listOf(HomeEditMotion.BUFFS, HomeEditMotion.TRASH, HomeEditMotion.BAGS, HomeEditMotion.TRACKPAD).all { it in (HomeEditMotion.PLUS_EXTRA + 1) until HomeEditMotion.KEYS })
+        assertTrue("every key under the rooms' but the damage meter's, the Buffs module's, the trash's, the Bags and Track Pad widgets' and the More bars'",
+            EditStop.values().filter { it != EditStop.METER && it != EditStop.BUFFS && it != EditStop.TRASH && it != EditStop.BAGS && it != EditStop.TRACKPAD &&
+                it != EditStop.CAST_X2 && it != EditStop.CAST_X3 }.all { it.key < HomeEditMotion.roomKey(0) })
+        assertTrue(listOf(HomeEditMotion.BUFFS, HomeEditMotion.TRASH, HomeEditMotion.BAGS, HomeEditMotion.TRACKPAD, HomeEditMotion.CAST_X2, HomeEditMotion.CAST_X3).all { it in (HomeEditMotion.PLUS_EXTRA + 1) until HomeEditMotion.KEYS })
         assertTrue("the damage meter's key is no room's and no extra's", HomeEditMotion.METER in (HomeEditMotion.PLUS_EXTRA + 1) until HomeEditMotion.KEYS)
         assertTrue("nothing on the band moves or is removed", band.none { it.movable || it.removable } && !EditStop.FIGHT.movable)
         // (party sizing, 2026-11-23: the party list's own pencil too - no band piece)
