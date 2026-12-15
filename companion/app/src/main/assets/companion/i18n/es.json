@@ -3060,7 +3060,7 @@
 "Setup stopped: %s": "Configuración detenida: %s",
 "Share Quest: %s": "Compartir misión: %s",
 "Shift into %s once: the game then shows its bar here": "Cambia a %s una vez: el juego mostrará su barra aquí",
-"Switch to %s once so the game shows its bar": "Cambia a %s una vez para que el juego muestre su barra",
+"Switch to %s once first": "Cambia a %s una vez primero",
 "Shipped network: may be out of date (%s)": "Red incluida: puede estar desactualizada (%s)",
 "Sign-in failed: %s": "Error al iniciar sesión: %s",
 "Blizzard needs you to accept an updated agreement": "Blizzard necesita que aceptes un acuerdo actualizado",

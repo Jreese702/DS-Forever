@@ -2647,7 +2647,8 @@ class PadTabPage(
             else if (sl?.taken == true) "The game keeps this key" else problem ?: unlearnedForm(m, sl)?.let { UNLEARNED_BIND.replace("%s", it.name) }
         note?.let {
             val pw = UiKit.inkPaint(24f).apply { color = Color.rgb(150, 30, 20); textAlign = Paint.Align.CENTER }
-            c.drawText(TextUtils.ellipsize(Tr.t(it), TextPaint(pw), x1 - x0, TextUtils.TruncateAt.END).toString(), act.centerX(), above - 22f, pw)
+            val rn = redNote(Tr.t(it), pw, w)                                // (the 1670 review: fitted to the pane, not spilt over the fold)
+            c.drawText(rn.text, act.centerX(), above - 22f, Paint(pw).apply { textSize = rn.size })
         }
         // the buttons: Y Hold spell / Change hold, X Move, A Change (the kit's red buttons, one size)
         padPane(m)?.let { pp -> drawPadPane(c, m, sl, pp, w, h); return }
@@ -3801,6 +3802,22 @@ class PadTabPage(
             while (p.measureText(text) > maxW && p.textSize > minPx) p.textSize = maxOf(minPx, p.textSize - 1f)
             return p.measureText(text) <= maxW
         }
+        /** the red line over Bind at its smallest before it is cut */
+        const val RED_NOTE_MIN_PX = 18f
+        /** the red line over Bind as drawn: [text] as fitted, at [size] px */
+        data class RedNote(val text: String, val size: Float)
+        /**
+         * THE RED LINE OVER BIND (the 1670 review: issue 705's "Switch to Berserker Stance once so the game shows its bar" needed about
+         * 630 px of the pane's 404, so a device cut it mid-word and the reason was lost; the test's renderer does not cut, so it ran over
+         * the page fold and off the view): [text] across the pane (x0 to x1, Bind's width) at [base]'s size or smaller down to
+         * [RED_NOTE_MIN_PX], cut with an ellipsis only past that. [w] the view's width
+         */
+        fun redNote(text: String, base: Paint, w: Float): RedNote {
+            val maxW = (w - 56f) - (SPLIT + 40f)
+            val p = Paint(base)
+            shrinkTo(text, p, maxW, RED_NOTE_MIN_PX)
+            return RedNote(UiKit.fitEnd(text, p, maxW), p.textSize)
+        }
         /** p78: the pane's line under B's "Back to Home" ([B_BACK_GEAR]) - on its own line under the name, its size or smaller down to
          *  [HOLD_HINT_MIN_PX] so the es / fr words keep their end (where to change it), cut only past that (the review of 1668) */
         fun bGearHint(text: String, base: Paint, w: Float): HoldHint {
@@ -3905,7 +3922,7 @@ class PadTabPage(
         /** p78: B's Back's help lines (its page) and its pane row's hint */
         const val B_HOLD_HELP = "Hold B to go Back. A tap casts it."
         /** issue 705: the red line over an unlearned stance's grey Bind (Out of combat); "%s" the stance / form's name */
-        const val UNLEARNED_BIND = "Switch to %s once so the game shows its bar"
+        const val UNLEARNED_BIND = "Switch to %s once first"
         const val B_DT_HELP = "Double-tap B to go Back. A press casts it at once."
         const val B_BACK_GEAR = "Hold or Double tap: its gear"
         /** the review of 1668: B's Double tap picked while the add-ons are older than this app's (PadTabCtl before p78) */

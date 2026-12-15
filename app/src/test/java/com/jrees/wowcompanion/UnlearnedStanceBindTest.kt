@@ -25,8 +25,8 @@ import java.time.Duration
  * Issue 705's follow-up (the 12-14 review: "on the Out of combat tab, a stance whose bar was never learned stays grey with only the small
  * 'Shift into X once' note"): a Warrior with three stances - Battle and Defensive learned (the player has been in them: PadMap m57 knows
  * their bars), Berserker never. On the Out of combat tab with Berserker chosen, the set its stance bar lies over has no bar slot, so Bind
- * stays off, and now the red line over Bind says why ("Switch to Berserker Stance once so the game shows its bar") on the touch set and
- * in the pad's pane alike. A learned stance and the In combat tab (test 1669's formBindable: a chosen form's own place binds) are as before.
+ * stays off, and now the red line over Bind says why ("Switch to Berserker Stance once first") on the touch set and
+ * in the pad's pane alike. The 1670 review: that line fits the pane whole (en / es / fr), never over the page fold or off the view. A learned stance and the In combat tab (test 1669's formBindable: a chosen form's own place binds) are as before.
  * UNLEARNED_STANCE_SHOTS: the renders are saved there.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -119,7 +119,19 @@ class UnlearnedStanceBindTest {
         Tr.setChoice(app, l)
     }
 
-    private val WHY = "Switch to Berserker Stance once so the game shows its bar"
+    private val WHY = "Switch to Berserker Stance once first"
+
+    /** the 1670 review: red ink where the line over Bind must never be - left of the pane (over the page fold; x0 = SPLIT + 40 = 780)
+     *  or right of it (x1 = w - 56), on the note's band */
+    private fun redSpill(b: Bitmap): Int {
+        var n = 0
+        for (y in 740 until 815) for (x in (600 until 776) + (w - 50 until w)) {
+            val c = b.getPixel(x, y)
+            val r = (c shr 16) and 255; val g = (c shr 8) and 255; val bl = c and 255
+            if (r in 110..190 && g < 70 && bl < 60 && r - g > 80) n++
+        }
+        return n
+    }
 
     @Test fun anUnlearnedStanceSaysWhyBindIsOff() {
         val v = room(BERSERKER)
@@ -135,6 +147,7 @@ class UnlearnedStanceBindTest {
         assertTrue("a learned stance: Bind lit", d.page().touchBindLit())
         assertNull(d.page().unlearnedBindNote())
         assertTrue("the reason is drawn over Bind (red ink ${redInk(b)} vs ${redInk(db)})", redInk(b) > redInk(db) + 150)
+        assertEquals("the 1670 review: the reason stays inside the pane", 0, redSpill(b))
     }
 
     @Test fun thePadsPaneSaysItToo() {
@@ -149,6 +162,24 @@ class UnlearnedStanceBindTest {
         val db = shot(d, "us4_battle_learned_pad_pane")
         assertNull(d.page().unlearnedBindNote())
         assertTrue("the pad's pane: the reason over its Bind (red ink ${redInk(b)} vs ${redInk(db)})", redInk(b) > redInk(db) + 150)
+        assertEquals("the 1670 review: the pad's pane's reason stays inside the pane", 0, redSpill(b))
+    }
+
+    /** the 1670 review: the line over Bind is the pane's width (x1 - x0 = w - 56 - 780 = 404 px at w 1240); the reason fits there whole
+     *  at a readable size in en, es and fr (measured with the red line's own paint), for the warrior's and the druid's long names */
+    @Test fun theReasonFitsOverBindWhole() {
+        val maxW = w - 56f - 780f
+        for (l in listOf("en", "es", "fr")) {
+            if (l == "en") Tr.setChoice(app, "auto") else lang(l)
+            for (name in listOf("Berserker Stance", "Defensive Stance", "Dire Bear Form", "Moonkin Form")) {
+                val t = Tr.t(PadTabPage.UNLEARNED_BIND.replace("%s", name))
+                val rn = PadTabPage.redNote(t, UiKit.inkPaint(24f), w.toFloat())
+                assertEquals("$l: '$t' is not cut", t, rn.text)
+                assertTrue("$l: '$t' at ${rn.size} px is readable", rn.size >= PadTabPage.RED_NOTE_MIN_PX)
+                val px = android.graphics.Paint(UiKit.inkPaint(24f)).apply { textSize = rn.size }.measureText(rn.text)
+                assertTrue("$l: '$t' is $px px, the pane $maxW", px <= maxW)
+            }
+        }
     }
 
     @Test fun onlyTheStanceBarsSetAndOnlyOutOfCombatTab() {
@@ -174,8 +205,20 @@ class UnlearnedStanceBindTest {
 
     @Test fun theReasonSpeaksEsAndFr() {
         lang("es")
-        assertEquals("Cambia a Berserker Stance una vez para que el juego muestre su barra", Tr.t(WHY))
+        assertEquals("Cambia a Berserker Stance una vez primero", Tr.t(WHY))
         lang("fr")
-        assertEquals("Passez en Berserker Stance une fois pour que le jeu affiche sa barre", Tr.t(WHY))
+        assertEquals("Passez en Berserker Stance une fois d'abord", Tr.t(WHY))
+    }
+
+    /** the 1670 review: es / fr drawn - the red line stays inside the pane (fitted, not spilt over the fold or off the view) */
+    @Test fun theReasonStaysInThePaneInEsAndFr() {
+        for (l in listOf("es", "fr")) {
+            lang(l)
+            val v = room(BERSERKER)
+            v.onPadTabCtl(ctl("normal", 1, 1, BERSERKER))
+            val b = shot(v, "us5_berserker_unlearned_touch_$l")
+            assertTrue("$l: the reason is drawn (red ink ${redInk(b)})", redInk(b) > 150)
+            assertEquals("$l: the reason stays inside the pane", 0, redSpill(b))
+        }
     }
 }
