@@ -55,6 +55,7 @@ android {
         jniLibs.srcDirs("$dsAppDir/jniLibs")
     }
     lint { abortOnError = false; checkReleaseBuilds = false }
+    testOptions { unitTests { isIncludeAndroidResources = true } }
 }
 
 tasks.named("preBuild") { dependsOn(syncShared) }
@@ -66,4 +67,7 @@ dependencies {
     testImplementation(libs.junit)
     // the real org.json for those tests (android.jar's is a stub that throws "not mocked"): the quests / pmenu documents' models
     testImplementation("org.json:json:20231013")
+    // a companion view driven off the device (issue 706: the sign-in board's ChatKeyboard, key by key; its test runs with
+    // @ConscryptMode OFF, so Robolectric never puts Conscrypt in front of the JVM's TLS that NvHttpTest's plain-JVM HTTPS uses)
+    testImplementation(libs.robolectric)
 }

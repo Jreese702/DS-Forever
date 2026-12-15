@@ -495,11 +495,16 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
         if (w.length >= 2) runCatching { TypingWords.ask(context, w) }
     }
 
-    /** the box now holds [full], the caret at [at] (the host may have cleaned it: then at its end) */
+    /**
+     * the box now holds [full], the caret at [at] (the host may have cleaned it: then at its end). A sign-in board's text is a stand-in
+     * (StreamSignIn's "x": every key goes to the game at once), so its caret always ends at the stand-in's end: issue 706, after Back
+     * put("", 0) left it at 0 and the next letter's text was the stand-in itself, so "x" was sent instead of the letter.
+     */
     private fun put(full: String, at: Int) {
         onText(full)
         val now = text()
-        caret.set(now, if (now.length >= at && now.regionMatches(0, full, 0, at)) at else now.length)
+        if (signInBoard) caret.toEnd(now)
+        else caret.set(now, if (now.length >= at && now.regionMatches(0, full, 0, at)) at else now.length)
         stripAt = -1
         invalidate()
     }

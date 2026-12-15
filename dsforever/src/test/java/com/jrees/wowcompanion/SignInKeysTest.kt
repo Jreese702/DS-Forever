@@ -104,3 +104,77 @@ class SignInKeysTest {
         assertEquals("sign-in: keyboard (bottom) closed, shifted keys none, not sent 2", GameTyping.boardClosedLine(false, 2))
     }
 }
+
+/**
+ * Issue 706 (1.0.56: after a Backspace the sign-in keyboard sent "x" for every letter): the board's text is the stand-in "x"
+ * (SignInBoard's HELD), so after Back put("", 0) left the caret at 0, the next letter's text was "x" again and the stand-in itself was
+ * sent. The real ChatKeyboard (signIn = true) driven by the controller, its onText deciding through GameTyping.signInOp as SignInBoard's.
+ */
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(sdk = [34])
+@org.robolectric.annotation.ConscryptMode(org.robolectric.annotation.ConscryptMode.Mode.OFF)   // the JVM's own TLS stays (NvHttpTest)
+class SignInBoardKeysTest {
+    private val app get() = org.robolectric.RuntimeEnvironment.getApplication()
+    private val ops = ArrayList<GameTyping.SignInOp>()
+
+    /** a sign-in board as SignInBoard builds it (the stand-in text, every change one op), or a chat board for the control */
+    private fun board(signIn: Boolean = true): ChatKeyboard {
+        val kb = ChatKeyboard(app, signIn = signIn)
+        kb.typing = false
+        kb.text = { "x" }
+        kb.onText = { new -> ops += GameTyping.signInOp("x", new, toPc = false) }
+        kb.open()
+        return kb
+    }
+
+    /** the controller's cursor to [c]'s key, then A */
+    private fun ChatKeyboard.type(c: Char) {
+        val r = keys.layoutRows().indexOfFirst { row -> row.cells.any { it.key == ChatKeys.Key.Ch(c.lowercaseChar()) } }
+        assertTrue("'$c' on the letters page", r >= 0)
+        repeat(10) { if (keys.row < r) press("PADDDOWN") else if (keys.row > r) press("PADDUP") }
+        assertEquals(r, keys.row)
+        repeat(20) { if (keys.key != ChatKeys.Key.Ch(c.lowercaseChar())) press("PADDRIGHT") }
+        assertEquals(ChatKeys.Key.Ch(c.lowercaseChar()), keys.key)
+        press("PAD1")
+    }
+    private fun send(c: Char) = GameTyping.SignInOp.Send(c)
+    private val back = GameTyping.SignInOp.Back
+
+    @Test fun backThenALetterSendsTheLetterNeverTheStandIn() {
+        val kb = board()
+        kb.type('a'); kb.type('b'); kb.press("PADLTRIGGER"); kb.press("PADLTRIGGER"); kb.type('c')
+        assertEquals(listOf(send('a'), send('b'), back, back, send('c')), ops)
+        assertFalse(ops.contains(send('x')))
+    }
+
+    @Test fun manyBacksInARowStillEachSendBack() {
+        val kb = board()
+        repeat(3) { kb.press("PADLTRIGGER") }
+        kb.type('d'); kb.press("PADLTRIGGER"); kb.type('e')
+        assertEquals(listOf(back, back, back, send('d'), back, send('e')), ops)
+    }
+
+    @Test fun shiftLettersAndSpaceAfterBackAreUnchanged() {
+        val kb = board()
+        kb.press("PADRTRIGGER"); kb.type('q')                 // Shift once: Q
+        kb.press("PADLTRIGGER")
+        kb.press("PAD4")                                      // Space
+        kb.press("PADRTRIGGER"); kb.type('w')
+        kb.type('e')
+        assertEquals(listOf(send('Q'), back, send(' '), send('W'), send('e')), ops)
+    }
+
+    @Test fun aChatBoardStillEditsAtItsCaret() {
+        // the caret rule stays for every other board: a chat box's text is real, the caret where the edit left it
+        var text = ""
+        val kb = ChatKeyboard(app, swap = false)
+        kb.typing = false
+        kb.text = { text }; kb.onText = { text = it }
+        kb.open()
+        kb.type('a'); kb.type('b'); kb.press("PADLTRIGGER"); kb.type('c')
+        assertEquals("ac", text)
+        kb.placeCaret(1); kb.type('d')
+        assertEquals("adc", text)
+        assertEquals(2, kb.caret.at)
+    }
+}

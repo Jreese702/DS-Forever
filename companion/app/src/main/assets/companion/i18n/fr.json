@@ -3043,6 +3043,7 @@
 "Setup stopped: %s": "Configuration interrompue : %s",
 "Share Quest: %s": "Partager la quête : %s",
 "Shift into %s once: the game then shows its bar here": "Passez en %s une fois : le jeu affichera alors sa barre ici",
+"Switch to %s once first": "Passez en %s une fois d'abord",
 "Shipped network: may be out of date (%s)": "Réseau intégré : peut-être obsolète (%s)",
 "Sign-in failed: %s": "Échec de la connexion : %s",
 "Blizzard needs you to accept an updated agreement": "Blizzard vous demande d'accepter un contrat mis à jour",
