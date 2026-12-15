@@ -1552,8 +1552,17 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // the room's put lands there and Home comes back once the add-on says so ([castAddSlot], the castbarack)
         homeView.onCastAdd = { i ->
             if (homeView.inFight()) homeView.castHint(null, CastBarArrange.FIGHT_HINT)
-            else { castAddSlot = i + 1; controllerView.openOnCastBar("castbar", i + 1, chooser = true); pickRoom(Room.CONTROLLER) }
+            else { castAddSlot = i + 1; castAddBar = 1; controllerView.openOnCastBar("castbar", i + 1, chooser = true); pickRoom(Room.CONTROLLER) }
         }
+        // MORE BARS (issue 653): a More bar's + - the room on that bar's page with its chooser open on the slot (page-4 code 15, 31: the
+        // add-on opens it, so no second pick follows); its Edit slots - the same page, no chooser (15, 30)
+        homeView.onCastAddBar = { b, i ->
+            if (homeView.inFight()) homeView.castHint(null, CastBarArrange.FIGHT_HINT)
+            else { castAddSlot = i + 1; castAddBar = b; controllerView.openOnCastBar(CastStripModel.xView(b), i + 1, chooser = true); pickRoom(Room.CONTROLLER) }
+        }
+        homeView.onEditSlotsBar = { b -> controllerView.openOnCastBar(CastStripModel.xView(b)); pickRoom(Room.CONTROLLER) }
+        // the More bars count from Edit Home or Settings: the add-on hears it at once (Y in the room steps the bars that are on)
+        HomeSettings.onMoreBars = { _ -> ui.post { controllerView.moreBarsSync() } }
         homeView.onEditFilters = { showChatRoom(); chatView.post { chatView.openFilters() } }
         // 1518 (the autosave): the add-on hears the record's D-pad sides and fight bar only once edit mode is not live (Done, Discard,
         // a fight, another room); while it is, the pictures preview the draft
@@ -6119,18 +6128,24 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             // GitHub #43 THE TAP-TO-CAST BAR (ActionBar cb1): the slots (a state: a replayed one counts, the last one wins); its cooldowns
             // current only (as facecd); the edit's answer only logged (the next castbar document shows it)
             "castbar" -> CastStripModel.parse(msg)?.let { CastStripModel.Live.set(it); homeView.onCastBar(it); if (current) desktopOlderCheck() }
-            "castcd" -> if (current) CastStripModel.parseCd(msg)?.let { homeView.onCastCd(it) }
+            "castcd" -> if (current) {
+                CastStripModel.parseCd(msg)?.let { homeView.onCastCd(it) }
+                CastStripModel.parseCdAll(msg)?.let { homeView.onCastCdAll(it) }        // MORE BARS: the global slots 9-24 (bars 2 and 3)
+            }
             // cb18: the game's word on a cast of a bar slot's thing (a replayed one is the past: never flashed)
-            "castev" -> if (current) CastStripModel.parseCastEv(msg)?.let { homeView.onCastEv(it) }
+            "castev" -> if (current) {
+                CastStripModel.parseCastEv(msg)?.let { homeView.onCastEv(it) }
+                CastStripModel.parseCastEvAll(msg)?.let { homeView.onCastEvAll(it) }    // MORE BARS: the global slots
+            }
             // TapPad pad28: the game aims a placement (or stopped): the cast bar's same slot then places it (TapAim); current only
             "padaim" -> if (current) TapAim.onDoc(msg, System.currentTimeMillis())?.let { l -> Log.i(HomeView.TAG, "cast bar: $l") }
             "castbarack" -> if (current) {
-                Log.i(HomeView.TAG, "cast bar: ${msg.optString("op")} ok=${msg.optBoolean("ok")} slot=${msg.optInt("s")} " +
+                Log.i(HomeView.TAG, "cast bar: ${msg.optString("op")} ok=${msg.optBoolean("ok")} bar=${msg.optInt("b", 1)} slot=${msg.optInt("s")} " +
                     "queued=${msg.optInt("q") == 1} ${msg.optString("why")}")
                 // cb20: the + 's pick is on its slot (the out-of-combat bar): back Home, where it shows
                 if (CastBarArrange.addDone(castAddSlot, msg.optString("op"), msg.optBoolean("ok"), msg.optInt("s"),
-                        msg.optInt("f") == 1 || msg.optInt("p") == 1)) {
-                    castAddSlot = 0
+                        msg.optInt("f") == 1 || msg.optInt("p") == 1, bar = castAddBar, ackBar = msg.optInt("b", 1))) {
+                    castAddSlot = 0; castAddBar = 1
                     if (room == Room.CONTROLLER) show(Room.HOME)
                 }
             }
@@ -7764,6 +7779,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         Log.i(HomeView.TAG, "cast bar ask: waits for the controller")
         ui.postDelayed({ if (wait == castAskWaitId && castAskOpen && setupWaiting === show) setupShowAnyway("cast bar ask: no hold") }, 6_000L)
     }
+    /** MORE BARS: the bar (1-3) that + is on (the castbarack names its bar: `b`) */
+    private var castAddBar = 1
 
     /** Yes = the bar under both columns, Hide in combat; No = it stays Off. Never asked again either way */
     private fun castBarAnswer(yes: Boolean) {

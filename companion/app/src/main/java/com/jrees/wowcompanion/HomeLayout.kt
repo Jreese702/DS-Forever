@@ -133,6 +133,27 @@ data class HomeLayout(
      * ("clook"), so a Classic record's text is unchanged; an older build ignores it and reads the size. A tab's own, as [cardSize]
      */
     val cardLook: QuestCardSize? = null,
+    /**
+     * MORE BARS (issue 653; the user, 2026-12-15: "I want to entertain that user request for multiple tap to cast bars. We would need a
+     * setting to turn them on and then menus support for them."; the picks: up to 2 simple bars, the switch in Edit Home + Settings): how
+     * many More bars this character has on - 0 None (the default), 1 (bar 2), 2 (bars 2 and 3). Its own value, never derived from the
+     * docks: a bar taken to the trash on a tab is Off THERE ([cast2] / [cast3]) and the "+" offers it back while this covers it.
+     * Written only when not 0 ("xbars"), so every record from before reads, and writes, exactly as it did. Shared by the tabs
+     */
+    val moreBars: Int = 0,
+    /** bar 2's place on this tab's page ([XDock]; Off = not on this tab); a tab's own, as [cast] */
+    val cast2: XDock = XDock.OFF,
+    /** bar 3's place on this tab's page */
+    val cast3: XDock = XDock.OFF,
+    /** MORE BARS: the In combat tab's own places of bars 2 and 3. Kept OUTSIDE [combat] on purpose (the review): a More bar placed on
+     *  the In combat tab - More bars turned on puts bar 2 there - never makes that tab a copy of its own, so a tab that still follows
+     *  the Out of combat places ([combat] null) keeps following them for bar 1, the chat, the card and the rest. [own] reads them over
+     *  the tab's places; [withOwn] stores them here; a [TabPlaces]' own cast2 / cast3 inside [combat] are never read */
+    val combatX2: XDock = XDock.OFF,
+    val combatX3: XDock = XDock.OFF,
+    /** the Party mode tab's own places of bars 2 and 3 (as [combatX2]: never a reason for [partyTab] or [partyPicked]) */
+    val partyX2: XDock = XDock.OFF,
+    val partyX3: XDock = XDock.OFF,
 ) {
     /**
      * A FIGHT TAB'S OWN PLACES (edit tabs, 2026-11-24): the page's places (chat side and width, the quest card, the tap-to-cast bar and
@@ -143,16 +164,25 @@ data class HomeLayout(
                          val cast: CastDock = CastDock.OFF, val party: PartyDock = PartyDock.ABOVE_CHAT, val grow: Boolean = false,
                          val badges: List<String>? = null, val mods: List<Mod> = emptyList(), val chatOff: Boolean = false,
                          val partyOff: Boolean = false, val buffsOff: Boolean = false, val cardSize: ModSize? = null,
-                         val cardLook: QuestCardSize? = null) {
+                         val cardLook: QuestCardSize? = null,
+                         /** MORE BARS: bars 2 and 3's places on this tab ([HomeLayout.cast2] / [HomeLayout.cast3]) */
+                         val cast2: XDock = XDock.OFF, val cast3: XDock = XDock.OFF) {
+        /** MORE BARS: this tab's More bar [b]'s place */
+        fun xdock(b: Int): XDock = when (b) { 2 -> cast2; 3 -> cast3; else -> XDock.OFF }
+        fun withXdock(b: Int, d: XDock): TabPlaces = when (b) { 2 -> copy(cast2 = d); 3 -> copy(cast3 = d); else -> this }
+        /** these places with [b]'s More bar places: the same places but for bars 2 and 3 (a fight tab's follow ignores them) */
+        fun sansX(b: TabPlaces): TabPlaces = if (cast2 == b.cast2 && cast3 == b.cast3) this else copy(cast2 = b.cast2, cast3 = b.cast3)
         companion object {
             /** [l]'s Out of combat places as a fight tab's (a fresh copy: no Grow, the badges as Settings has them) */
             fun of(l: HomeLayout): TabPlaces = TabPlaces(l.chatSide, l.chatShare, l.card, l.cast, l.party, mods = l.mods,
-                chatOff = l.chatOff, partyOff = l.partyOff, buffsOff = l.buffsOff, cardSize = l.cardSize, cardLook = l.cardLook)
+                chatOff = l.chatOff, partyOff = l.partyOff, buffsOff = l.buffsOff, cardSize = l.cardSize, cardLook = l.cardLook,
+                cast2 = l.cast2, cast3 = l.cast3)
         }
     }
 
     /** what one tab owns ([own] / [withOwn]): its places, and (the fight tabs) its Combat bars and Cast bar */
     data class Own(val places: TabPlaces, val fight: FightBand?, val fightCast: FightCast?)
+
 
     /** the Party mode tab's Combat bars as the page lays them */
     val partyFightNow: FightBand get() = partyFight ?: if (fight == FightBand.TOP) FightBand.TOP else FightBand.SAME
@@ -162,21 +192,23 @@ data class HomeLayout(
     /** [t]'s own values (a null copy read as the Out of combat places it still is) */
     fun own(t: HomeTab): Own = when (t) {
         HomeTab.OUT -> Own(TabPlaces.of(this), null, null)
-        HomeTab.COMBAT -> Own(combat ?: TabPlaces.of(this), fight, fightCast)
-        HomeTab.PARTY -> Own(partyTab ?: TabPlaces.of(this), partyFightNow, partyCastNow)
+        HomeTab.COMBAT -> Own((combat ?: TabPlaces.of(this)).copy(cast2 = combatX2, cast3 = combatX3), fight, fightCast)
+        HomeTab.PARTY -> Own((partyTab ?: TabPlaces.of(this)).copy(cast2 = partyX2, cast3 = partyX3), partyFightNow, partyCastNow)
     }
 
     /** [t]'s own values set to [o] (raw: nothing else pinned; [withTab] is the editor's way) */
     fun withOwn(t: HomeTab, o: Own): HomeLayout = when (t) {
         HomeTab.OUT -> copy(chatSide = o.places.chatSide, chatShare = o.places.chatShare, card = o.places.card, cast = o.places.cast,
             party = o.places.party, mods = o.places.mods, chatOff = o.places.chatOff, partyOff = o.places.partyOff,
-            buffsOff = o.places.buffsOff, cardSize = o.places.cardSize, cardLook = o.places.cardLook)
-        HomeTab.COMBAT -> copy(combat = o.places, fight = o.fight ?: fight, fightCast = o.fightCast ?: fightCast)
+            buffsOff = o.places.buffsOff, cardSize = o.places.cardSize, cardLook = o.places.cardLook, cast2 = o.places.cast2,
+            cast3 = o.places.cast3)
+        HomeTab.COMBAT -> copy(combat = o.places.copy(cast2 = XDock.OFF, cast3 = XDock.OFF), fight = o.fight ?: fight, fightCast = o.fightCast ?: fightCast,
+            combatX2 = o.places.cast2, combatX3 = o.places.cast3)
         // "KEEP MY PICK" (the user's ruling, 2026-11-25): a Combat bars / Cast bar that still follows In combat (null) stays following
         // when [o] carries what it follows now (every road that writes the tab's places back reads it through [own]); anything else is
         // Party mode's own - kept, even when it equals In combat's ([canonical] never folds it)
         // (its places: [canonical] folds a copy equal to Out of combat's back into following - never a pick, [partyPicked])
-        HomeTab.PARTY -> copy(partyTab = o.places,
+        HomeTab.PARTY -> copy(partyTab = o.places.copy(cast2 = XDock.OFF, cast3 = XDock.OFF), partyX2 = o.places.cast2, partyX3 = o.places.cast3,
             partyFight = if (o.fight == null || (partyFight == null && o.fight == partyFightNow)) partyFight else o.fight,
             partyCast = if (o.fightCast == null || (partyCast == null && o.fightCast == partyCastNow)) partyCast else o.fightCast)
     }.canonical()
@@ -196,7 +228,8 @@ data class HomeLayout(
         val o = own(t)
         val p = o.places
         return copy(chatSide = p.chatSide, chatShare = p.chatShare, card = p.card, cast = p.cast, party = p.party, grow = p.grow,
-            mods = p.mods, chatOff = p.chatOff, partyOff = p.partyOff, buffsOff = p.buffsOff, cardSize = p.cardSize, cardLook = p.cardLook, fight = o.fight ?: fight, fightCast = o.fightCast ?: fightCast, partyBand = t == HomeTab.PARTY && o.fight == FightBand.GROW)
+            mods = p.mods, chatOff = p.chatOff, partyOff = p.partyOff, buffsOff = p.buffsOff, cardSize = p.cardSize, cardLook = p.cardLook,
+            cast2 = p.cast2, cast3 = p.cast3, fight = o.fight ?: fight, fightCast = o.fightCast ?: fightCast, partyBand = t == HomeTab.PARTY && o.fight == FightBand.GROW)
     }
 
     /**
@@ -209,12 +242,14 @@ data class HomeLayout(
         val before = HomeTab.values().associateWith { own(it) }
         val mine = Own(TabPlaces(page.chatSide, page.chatShare, page.card, page.cast, page.party, page.grow && t != HomeTab.OUT,
             (if (t == HomeTab.OUT) null else own(t).places.badges), page.mods, page.chatOff, page.partyOff, page.buffsOff, page.cardSize,
-            page.cardLook),
+            page.cardLook, page.cast2, page.cast3),
             if (t == HomeTab.OUT) null else page.fight, if (t == HomeTab.OUT) null else page.fightCast)
         // RULING B (2026-11-25, "Keep my pick here too"): the Party mode tab's places changed on that tab are its pick ([partyPicked])
-        val picked = partyPicked || (t == HomeTab.PARTY && mine.places != before.getValue(HomeTab.PARTY).places)
+        // (MORE BARS: bars 2 and 3's places are no pick - they are the tab's own anyway: [partyX2])
+        val picked = partyPicked || (t == HomeTab.PARTY &&
+            mine.places.sansX(TabPlaces.of(this)) != before.getValue(HomeTab.PARTY).places.sansX(TabPlaces.of(this)))
         var r = copy(rest = page.rest, xpBar = page.xpBar, rooms = page.rooms, hidden = page.hidden, extras = page.extras,
-            partyGrow = page.partyGrow, partySize = page.partySize, partyPicked = picked).withOwn(t, mine)
+            partyGrow = page.partyGrow, partySize = page.partySize, partyPicked = picked, moreBars = page.moreBars).withOwn(t, mine)
         for (o in HomeTab.values()) if (o != t && r.own(o) != before.getValue(o)) r = r.withOwn(o, before.getValue(o))
         return r
     }
@@ -237,8 +272,9 @@ data class HomeLayout(
      *  in Settings carried them along); a copy another tab's change made folds as before. null = follows Out of combat */
     fun canonical(): HomeLayout {
         val base = TabPlaces.of(this)
-        val c = combat?.takeIf { it != base }
-        val p = partyTab?.takeIf { it != base || partyPicked }
+        // (MORE BARS: a tab's places that differ only in bars 2 and 3 still follow - those are [combatX2] / [partyX2])
+        val c = combat?.takeIf { it.sansX(base) != base }
+        val p = partyTab?.takeIf { it.sansX(base) != base || partyPicked }
         val pk = partyPicked && p != null
         return if (c === combat && p === partyTab && pk == partyPicked && !grow && !partyBand) this
             else copy(combat = c, partyTab = p, partyPicked = pk, grow = false, partyBand = false)
@@ -307,6 +343,36 @@ data class HomeLayout(
             else -> this
         }
     }
+    /**
+     * MORE BARS: a More bar's place on a tab's page (issue 653). [WITH] = right next to bar 1 (over it at the foot, its width; Split's
+     * two halves: across); with bar 1 Off on the page, at the top of a column or slid away, WITH lies across the width at the foot (the
+     * spec's fallback). [UNDER_CHAT] / [UNDER_MAP] the foot of that column (it names a module: a swap carries it), [ACROSS] across both
+     * at the foot. The More bars lie at the FOOT (bar 1 keeps the top docks); HomeLayoutSolver lays them after bar 1 and falls back to
+     * across, then to not laid, where a column would go under its minimum ([HomeLayoutSolver.Result.xUnlaid])
+     */
+    enum class XDock {
+        OFF, WITH, UNDER_CHAT, UNDER_MAP, ACROSS;
+        /** the module whose column it lies in (null: off, with bar 1, across) */
+        val column: HomeModule? get() = when (this) { UNDER_CHAT -> HomeModule.CHAT; UNDER_MAP -> HomeModule.MAP; else -> null }
+    }
+    /** MORE BARS: More bar [b]'s (2 or 3) place on this page */
+    fun xdock(b: Int): XDock = when (b) { 2 -> cast2; 3 -> cast3; else -> XDock.OFF }
+    /** the page with More bar [b]'s place [d] */
+    fun withXdock(b: Int, d: XDock): HomeLayout = when (b) { 2 -> copy(cast2 = d); 3 -> copy(cast3 = d); else -> this }
+    /** More bar [b] is covered by [moreBars] and placed on this page (laid by the solver: [HomeLayoutSolver]) */
+    fun xOn(b: Int): Boolean = b in 2..CastStripModel.BARS && moreBars >= b - 1 && xdock(b) != XDock.OFF
+    /** the same page with no More bars (an add-on with no bars 2 and 3: CastStripModel.moreBarsNow) */
+    fun noMoreBars(): HomeLayout = if (moreBars == 0) this else copy(moreBars = 0)
+    /** [n] More bars on ([moreBars]); a bar newly covered that is Off on EVERY tab goes next to bar 1 on the In combat tab (the 653 combat
+     *  bar; the other tabs keep Off) */
+    fun withMoreBars(n: Int): HomeLayout {
+        val want = n.coerceIn(0, CastStripModel.MORE_MAX)
+        var r = copy(moreBars = want)
+        for (b in 2..want + 1) if (b - 1 > moreBars && HomeTab.values().all { own(it).places.xdock(b) == XDock.OFF })
+            r = r.withOwn(HomeTab.COMBAT, r.own(HomeTab.COMBAT).let { o -> o.copy(places = o.places.withXdock(b, XDock.WITH)) })
+        return r
+    }
+
     /** the party list's dock: the top or the foot of the chat's or the map's column (its Select tab on that column's outer screen edge) */
     enum class PartyDock {
         ABOVE_CHAT, UNDER_CHAT, ABOVE_MAP, UNDER_MAP;
@@ -440,7 +506,7 @@ data class HomeLayout(
         // EDIT TABS (2026-11-24): all three tabs back to Classic - each fight tab's own bar kept in its column (Off stays Off), its
         // Slots back to Same size, its badges back to Settings' own; Party mode's Combat bars / Cast bar follow In combat's again
         fun bar(c: CastDock) = if (c == CastDock.SPLIT) CastDock.UNDER_CHAT else c.withTop(false)
-        fun tab(p: TabPlaces?) = p?.let { TabPlaces(cast = bar(it.cast)) }     // (HOME MODULES: no mods, the chat and the list on)
+        fun tab(p: TabPlaces?) = p?.let { TabPlaces(cast = bar(it.cast), cast2 = it.cast2, cast3 = it.cast3) }     // (HOME MODULES: no mods, the chat and the list on; MORE BARS: their places kept, as bar 1's)
         return copy(name = LEGACY_CLASSIC, chatSide = Side.LEFT, chatShare = Share.HALF, card = CardDock.ON_MAP,
             rest = HomeRest.DIAMONDS, cast = bar(cast),
             fight = if (fight == FightBand.TOP) FightBand.GROW else fight, xpBar = true, rooms = RoomBar.DEFAULT, hidden = emptyList(),
@@ -492,6 +558,10 @@ object HomeLayoutJson {
         .also { o -> if (l.buffsOff) o.put("buffsOff", true) }
         .also { o -> l.cardSize?.let { o.put("csize", it.name) } }
         .also { o -> l.cardLook?.let { o.put("clook", it.name) } }
+        // MORE BARS (issue 653): how many and the Out of combat tab's places, only when not the default (a Classic record's text unchanged)
+        .also { o -> if (l.moreBars != 0) o.put("xbars", l.moreBars) }
+        .also { o -> if (l.cast2 != HomeLayout.XDock.OFF) o.put("cast2", l.cast2.name) }
+        .also { o -> if (l.cast3 != HomeLayout.XDock.OFF) o.put("cast3", l.cast3.name) }
         // feat/extras-polish: the extras' order only when it is not today's (a Classic record's text is unchanged)
         .also { o -> if (!ClockBand.isDefault(l.extras)) o.put("extras", org.json.JSONArray(ClockBand.order(l.extras))) }
         // the cast bar's screen in a Top-screen fight only when it is not the bottom's (a Classic record's text is unchanged)
@@ -521,6 +591,10 @@ object HomeLayoutJson {
             if (all || own.chatShare != base.chatShare) o.put(pre + "share", own.chatShare.name)
             if (all || own.card != base.card) o.put(pre + "card", own.card.name)
             if (all || own.cast != base.cast) o.put(pre + "cast", own.cast.name)
+            // MORE BARS: a fight tab's own places of bars 2 / 3 (HomeLayout.combatX2: never part of the follow; written only when not
+            // Off - no key on a record with none)
+            if (full || own.cast2 != HomeLayout.XDock.OFF) o.put(pre + "cast2", own.cast2.name)
+            if (full || own.cast3 != HomeLayout.XDock.OFF) o.put(pre + "cast3", own.cast3.name)
             if (all || own.party != base.party) o.put(pre + "party", own.party.name)
             if (all || own.mods != base.mods) o.put(pre + "mods", org.json.JSONArray(own.mods.map { it.key }))
             if (all || own.chatOff != base.chatOff) o.put(pre + "chatOff", own.chatOff)
@@ -571,6 +645,9 @@ object HomeLayoutJson {
                 buffsOff = o.optBoolean("buffsOff", d.buffsOff),
                 cardSize = HomeLayout.ModSize.values().firstOrNull { it.name == o.optString("csize", "") } ?: d.cardSize,
                 cardLook = QuestCardSize.values().firstOrNull { it.name == o.optString("clook", "") } ?: d.cardLook,
+                moreBars = o.optInt("xbars", d.moreBars).coerceIn(0, CastStripModel.MORE_MAX),
+                cast2 = en(HomeLayout.XDock.values(), "cast2", d.cast2),
+                cast3 = en(HomeLayout.XDock.values(), "cast3", d.cast3),
             ).let { base -> tabsOf(o, base) }
         } catch (e: Exception) { fallback }
     }
@@ -579,7 +656,9 @@ object HomeLayoutJson {
     private fun tabsOf(o: JSONObject, base: HomeLayout): HomeLayout {
         fun <E : Enum<E>> en(values: Array<E>, key: String, def: E): E = o.optString(key, "").let { w -> values.firstOrNull { it.name == w } } ?: def
         fun places(pre: String): HomeLayout.TabPlaces? {
-            if (o.keys().asSequence().none { it.startsWith(pre) && it != "p.fight" && it != "p.fcast" && it != "p.pick" }) return null
+            // (MORE BARS: a tab's cast2 / cast3 alone is no copy of its own: [xOf])
+            if (o.keys().asSequence().none { it.startsWith(pre) && it != "p.fight" && it != "p.fcast" && it != "p.pick" &&
+                    it != pre + "cast2" && it != pre + "cast3" }) return null
             val b = HomeLayout.TabPlaces.of(base)
             val badges = o.optJSONArray(pre + "badges")?.let { a -> (0 until a.length()).map { a.optString(it, "") }
                 .filter { it in HomeEditModel.EXTRA_KEYS }.distinct() }
@@ -588,10 +667,13 @@ object HomeLayoutJson {
                 en(HomeLayout.PartyDock.values(), pre + "party", b.party), o.optBoolean(pre + "grow", false), badges,
                 modsOf(o, pre + "mods", b.mods), o.optBoolean(pre + "chatOff", b.chatOff), o.optBoolean(pre + "partyOff", b.partyOff),
                 o.optBoolean(pre + "buffsOff", b.buffsOff), if (o.has(pre + "csize")) HomeLayout.ModSize.values().firstOrNull { it.name == o.optString(pre + "csize", "") } else b.cardSize,
-                if (o.has(pre + "clook")) QuestCardSize.values().firstOrNull { it.name == o.optString(pre + "clook", "") } else b.cardLook)
+                if (o.has(pre + "clook")) QuestCardSize.values().firstOrNull { it.name == o.optString(pre + "clook", "") } else b.cardLook,
+                HomeLayout.XDock.OFF, HomeLayout.XDock.OFF)
         }
+        fun xOf(key: String) = en(HomeLayout.XDock.values(), key, HomeLayout.XDock.OFF)
         val pt = places("p.")
         return base.copy(combat = places("c."), partyTab = pt, partyPicked = pt != null && o.optBoolean("p.pick", false),
+            combatX2 = xOf("c.cast2"), combatX3 = xOf("c.cast3"), partyX2 = xOf("p.cast2"), partyX3 = xOf("p.cast3"),
             partyFight = if (o.has("p.fight")) en(HomeLayout.FightBand.values(), "p.fight", base.partyFightNow) else null,
             partyCast = if (o.has("p.fcast")) en(HomeLayout.FightCast.values(), "p.fcast", base.partyCastNow) else null).canonical()
     }

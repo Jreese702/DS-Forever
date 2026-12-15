@@ -8,6 +8,8 @@ import android.view.View
 import android.widget.FrameLayout
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -114,7 +116,9 @@ class HomePlacesGoldenTest {
         MinimapTiles.refresh()
     }
 
-    private fun page(s: St): Page {
+    /** MORE BARS (issue 653): [more] changes the record after today's settings (null = today's page, the four goldens'), [doc] the
+     *  castbar document (null = [castDoc]: no xl) */
+    private fun page(s: St, more: ((HomeLayout) -> HomeLayout)? = null, doc: JSONObject? = null): Page {
         noArt()
         // HomeSettings, Settings and CastSettings keep the JVM's FIRST app's prefs (init only fills a null), so clearing this app's prefs
         // alone kept what a test run earlier in the full suite wrote there (an ABXY location of Nintendo left by an earlier test moved
@@ -134,6 +138,7 @@ class HomePlacesGoldenTest {
         HomeSettings.questOverMap = s.card != Card.ABOVE
         HomeSettings.castBarSide = s.side
         HomeSettings.castBarCombat = s.combat
+        more?.let { HomeLayoutStore.update(it) }
         CastStripModel.Live.pos = 0f; CastStripModel.Live.side = null
         setField(PartyModel.live, "party", null)
         val fight = s.fight != Fight.NONE
@@ -146,7 +151,7 @@ class HomePlacesGoldenTest {
         lay(home)
         cast.update(JSONObject().put("hud", JSONObject().put("ok", true).put("page", 1)
             .put("pages", JSONArray().put(true).put(true).put(true)).put("L", JSONObject().put("n", JSONArray()))))
-        val bar = CastStripModel.parse(castDoc)!!
+        val bar = CastStripModel.parse(doc ?: castDoc)!!
         CastStripModel.Live.set(bar)
         home.onCastBar(bar)
         home.onFull(JSONObject().put("type", "full").put("map", JSONObject().put("zone", "Elwynn Forest").put("pvp", "contested"))
@@ -223,6 +228,71 @@ class HomePlacesGoldenTest {
         val lines = ArrayList<String>()
         for (s in matrix()) lines.add("${s.key} :: ${placesLine(page(s))}")
         golden("places.txt", lines)
+    }
+
+    /** MORE BARS (issue 653): bars 2 and 3 at every place by each bar 1 place, at rest, in a fight (Grow / Same size: the In combat
+     *  tab's own places) and with Party mode's rows - each part's box, visibility, the pane and the band (recorded on purpose with
+     *  HOME_GOLDEN_RECORD, as the four above; those stay byte-identical: More bars None lays nothing new) */
+    @Test fun extrasPlaces() {
+        val lines = ArrayList<String>()
+        val D = HomeRest.DIAMONDS; val HIDE = CastStripModel.Combat.HIDE
+        for (side in CastStripModel.Side.values()) for (x2 in HomeLayout.XDock.values().filter { it != HomeLayout.XDock.OFF })
+            for ((fight, party) in listOf(Fight.NONE to Party.NONE, Fight.GROW to Party.NONE, Fight.SAME to Party.OFF3, Fight.NONE to Party.ON3)) {
+                val s = St(D, fight, party, side, HIDE, Card.OVER)
+                val x3 = if (x2 == HomeLayout.XDock.ACROSS) HomeLayout.XDock.WITH else HomeLayout.XDock.ACROSS
+                val p = page(s, { l -> moreOn(l, x2, x3) }, xlDoc)
+                lines.add("${s.key} x2=${x2.name} x3=${x3.name} :: ${placesLine(p)}")
+            }
+        golden("extras.txt", lines)
+    }
+
+    /** both More bars placed on every tab */
+    private fun moreOn(l: HomeLayout, x2: HomeLayout.XDock, x3: HomeLayout.XDock): HomeLayout {
+        var r = l.withMoreBars(2)
+        for (t in HomeTab.values()) r = r.withOwn(t, r.own(t).let { o -> o.copy(places = o.places.withXdock(2, x2).withXdock(3, x3)) })
+        return r
+    }
+    /** the castbar document of an add-on with bars 2 and 3 (cb24: xl, x; no pick) */
+    private val xlDoc: JSONObject get() = JSONObject(castDoc.toString()).apply {
+        remove("pick"); put("v", "cb24"); put("xl", 1)
+        put("x", JSONArray().put(JSONObject().put("b", 2).put("e", JSONArray().put(JSONObject().put("s", 1).put("id", 5394).put("i", 135127).put("c", 25))))
+            .put(JSONObject().put("b", 3).put("e", JSONArray().put(JSONObject().put("s", 8).put("id", 2645).put("i", 136095).put("c", 8)))))
+    }
+
+    /** MORE BARS: an add-on without bars 2 and 3 (no xl) lays none of them, whatever the record holds: the page is today's */
+    @Test fun noMoreBarsWithoutTheNewAddOn() {
+        val s = St(HomeRest.DIAMONDS, Fight.NONE, Party.NONE, CastStripModel.Side.LEFT, CastStripModel.Combat.HIDE, Card.OVER)
+        val today = placesLine(page(s))
+        val old = page(s, { l -> moreOn(l, HomeLayout.XDock.WITH, HomeLayout.XDock.ACROSS) })
+        assertEquals("no xl: today's page", today, placesLine(old))
+        val now = page(s, { l -> moreOn(l, HomeLayout.XDock.WITH, HomeLayout.XDock.ACROSS) }, xlDoc)
+        val b = boxes(now.home)
+        assertTrue("bar 2 laid: ${b.keys}", "CASTX2" in b.keys); assertTrue("CASTX3" in b.keys)
+        assertEquals(View.VISIBLE, views(now.home).getValue("CASTX2").visibility)
+        assertTrue(b.getValue("CASTX2").bottom <= b.getValue("STRIP").top + 0.5f)
+        assertEquals("today's page with xl and More bars None", today, placesLine(page(s, null, xlDoc)))
+    }
+
+    /** MORE BARS in single screen mode (the user's pick "Yes, via the page tab"): the page tab steps bar 1's halves, then bar 2's, then
+     *  bar 3's, round again - the bars that are on only; with More bars None exactly the two pages */
+    @Test fun thePageTabStepsThroughTheBars() {
+        val s = St(HomeRest.DIAMONDS, Fight.NONE, Party.NONE, CastStripModel.Side.LEFT, CastStripModel.Combat.HIDE, Card.OVER)
+        fun walk(p: Page): List<String> {
+            val out = ArrayList<String>()
+            for (i in 0 until 7) {
+                val half = field(p.home, "dockCastPage") as Int
+                out += "${p.home.dockCastBar}.$half"
+                p.home.dockCastStep(if (half == 2) 1 else 2)
+            }
+            return out
+        }
+        assertEquals(listOf("1.1", "1.2", "1.1", "1.2", "1.1", "1.2", "1.1"), walk(page(s)))
+        assertEquals(listOf("1.1", "1.2", "2.1", "2.2", "3.1", "3.2", "1.1"),
+            walk(page(s, { l -> moreOn(l, HomeLayout.XDock.WITH, HomeLayout.XDock.ACROSS) }, xlDoc)))
+        assertEquals("no xl: bar 1 only", listOf("1.1", "1.2", "1.1", "1.2", "1.1", "1.2", "1.1"),
+            walk(page(s, { l -> moreOn(l, HomeLayout.XDock.WITH, HomeLayout.XDock.ACROSS) })))
+        HomeLayoutStore.update { it.withMoreBars(1) }
+        assertEquals(2, page(s, { l -> l.withMoreBars(1) }, xlDoc).home.dockCastBars())
     }
 
     /** the side slides: the LB picture, the pause wheel, the class wheels (LB+LT left, RB+RT right): every part's offset */

@@ -165,6 +165,9 @@ object BottomTiles {
                 // cb14 (D5b): the same setting as the Controller room's In combat > "Show tap-to-cast" check box (D4), its mirror here
                 out += Line("castcombat", "Show in combat", m.map { it.label }, m.indexOf(HomeSettings.castBarCombat))
             }
+            // MORE BARS (issue 653): the Edit Home menu's row, the same setter (dimmed while the add-on has no bars 2 and 3)
+            val xl = CastStripModel.Live.bar?.xl == true
+            out += Line(HomeEditModel.K_MORE_BARS, HomeWidgetMenus.MORE_BARS_LABEL, HomeWidgetMenus.MORE_BARS_WORDS, HomeSettings.moreBars, enabled = xl)
             out
         }
         ZOOM -> listOf(Line("out", "Outdoors", listOf("−", "+"), -1, value = "${Settings.minimapYd} yd", stepper = true),
@@ -295,6 +298,7 @@ object BottomTiles {
                 ?: if (d == HomeLayout.CastDock.ACROSS) d.withTop(HomeSettings.castDock.top) else d }
             CAST_EDGE -> HomeSettings.castDock = HomeSettings.castDock.withTop(k == 0)
             "castcombat" -> HomeSettings.castBarCombat = CastStripModel.Combat.values()[k]
+            HomeEditModel.K_MORE_BARS -> if (CastStripModel.Live.bar?.xl == true) HomeSettings.moreBars = k
             "out" -> Settings.minimapYd = Settings.stepYd(Settings.minimapYd, if (k == 0) -1 else 1)
             "in" -> Settings.minimapIndoorYd = Settings.stepYd(Settings.minimapIndoorYd, if (k == 0) -1 else 1)
             WORLD -> Settings.worldMapFog = if (k == 0) "all" else "explored"

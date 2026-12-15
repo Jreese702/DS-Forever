@@ -12,7 +12,7 @@ package com.jrees.wowcompanion
  *  WowCompanionSpellsDB  SKILLS  (per char) faceBy, fightBy, formFightBy, cmdBy, binds, stickBy, attackBy, ccOff, lowPickBy, smartOn,
  *                                 smartBuffs, partyBy, radialPins, sradials (+ the legacy sradial it is rebuilt from), castBar,
  *                                 castBarFight (cb14: the tap-to-cast bar's in-combat layer, next to castBar), castBarParty (cb15: its
- *                                 Party mode layer, the user's Option C, 2026-11-20)
+ *                                 Party mode layer, the user's Option C, 2026-11-20), castBar2, castBar3 (cb24, issue 653: the More bars)
  *                        LAYOUTS (per char) dpad (the DS WoW toolbar; back to its default ON, never "not asked": the prompt stays answered),
  *                                 rbm (movable Home, PadMap m178: the toolbar's mirror bit; a reset = Left is the chat again, mirror 0),
  *                                 ctop (movable Home phase 3, PadMap m179: the top-screen combat bar's flag; a reset = off, the band grows)
@@ -103,7 +103,7 @@ object ResetPlan {
 
     val SV_KEYS: List<SvKey> = listOf(
         *listOf("faceBy", "fightBy", "formFightBy", "cmdBy", "binds", "stickBy", "attackBy", "ccOff", "lowPickBy", "smartOn", "smartBuffs",
-            "partyBy", "radialPins", "sradials", "sradial", "castBar", "castBarFight", "castBarParty", "holdBy").map { SvKey(SPELLS, it, Kind.SKILLS, true) }.toTypedArray(),
+            "partyBy", "radialPins", "sradials", "sradial", "castBar", "castBarFight", "castBarParty", "castBar2", "castBar3", "holdBy").map { SvKey(SPELLS, it, Kind.SKILLS, true) }.toTypedArray(),
         SvKey(SPELLS, "dpad", Kind.LAYOUTS, true, default = true),
         SvKey(SPELLS, "rbm", Kind.LAYOUTS, true),                                   // movable Home: the DS toolbar's mirror bit (none = off)
         SvKey(SPELLS, "ctop", Kind.LAYOUTS, true),                                  // movable Home phase 3: the top-screen combat bar (none = off)

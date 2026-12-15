@@ -9957,7 +9957,8 @@ do
     local SPELLS = {
         layouts = { "dpad", "rbm", "ctop", "ctcb", "ctsw" },                      -- m178: the DS toolbar's mirror bit (none = off); m179: the top-screen combat bar's flag; m187: its cast bar's screen; m190: its swing
         skills = { "faceBy", "fightBy", "formFightBy", "cmdBy", "binds", "stickBy", "attackBy", "ccOff", "lowPickBy", "smartOn",
-                   "smartBuffs", "partyBy", "radialPins", "sradials", "sradial", "castBar", "castBarFight", "castBarParty", "holdBy" },   -- m176; m190: the hold spells
+                   "smartBuffs", "partyBy", "radialPins", "sradials", "sradial", "castBar", "castBarFight", "castBarParty", "holdBy",
+                   "castBar2", "castBar3" },   -- m176; m190: the hold spells; More bars: tap-to-cast bars 2 and 3
     }
     local DBK = {
         layouts = { "lay", "hubSw", "hubLy", "meters", "prdY", "prdS", "prdW" },

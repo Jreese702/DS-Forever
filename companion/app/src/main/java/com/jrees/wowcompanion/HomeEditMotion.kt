@@ -319,6 +319,9 @@ class HomeEditMotion {
         @JvmField val BAGS: Int = METER + 3
         /** HOME'S TRACK PAD WIDGET (issue 552): its own key after the Bags widget's (still under [KEYS]) */
         @JvmField val TRACKPAD: Int = METER + 4
+        /** MORE BARS (issue 653): tap-to-cast bars 2 and 3, the last two keys under [KEYS] */
+        @JvmField val CAST_X2: Int = METER + 5
+        @JvmField val CAST_X3: Int = METER + 6
         /** the pops */
         const val MENU = 0
         const val SHEET = 1

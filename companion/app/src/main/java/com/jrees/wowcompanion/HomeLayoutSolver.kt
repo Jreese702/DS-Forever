@@ -48,7 +48,10 @@ object HomeLayoutSolver {
                       val fightStrip: Boolean = false, val partyWide: Boolean = false, val partyRowH: Float = 0f,
                       val emptyBand: Box? = null,
                       /** HOME MODULES: the buff line laid in the party list (PartyLayout.LINE; 0 = none - not docked there, or no room) */
-                      val partyLine: Float = 0f)
+                      val partyLine: Float = 0f,
+                      /** MORE BARS: the More bars placed on the page that found no room (a column would go under its minimum even
+                       *  across): Edit Home's one-line note */
+                      val xUnlaid: Set<Int> = emptySet())
 
     /** the band's bottom: the fight's grow (only GROW), the diamonds or the thin row at rest. EDIT TABS (the user, 2026-11-24: the Party
      *  mode tab gets "Combat bars: Top screen / Bottom screen / No grow" as In combat's): R0 is lifted for the Party mode tab's own
@@ -113,17 +116,95 @@ object HomeLayoutSolver {
         val l = chatless(l0)
         val s = if (l.partyOff) s0.copy(party = null) else s0.copy(party = s0.party?.copy(line =
             if (l.mod(HomeLayout.ModId.BUFFS)?.dock == HomeLayout.ModDock.IN_PARTY) PartyLayout.LINE else 0f))
-        var r = withMods(l, s, placesNoMeter(l, s))
+        // MORE BARS (issue 653): bars 2 and 3 where they hold (none with More bars None: every page exactly as before)
+        val (xs, unlaid) = xLaid(l, s)
+        var r = withMods(l, s, placesNoMeter(l, s, xs))
         val line = s.party?.line ?: 0f
         if (line > 0f) {
             // the buff line in the party list only where the page has the room: a page the line would break (the map or the chat under
             // its minimum - a five-row list in the map's column in the takeover) lays the list without it, and the buffs go back to the
             // small map (Home reads [Result.partyLine])
             val sNo = s.copy(party = s.party?.copy(line = 0f))
-            val rNo = withMods(l, sNo, placesNoMeter(l, sNo))
+            val rNo = withMods(l, sNo, placesNoMeter(l, sNo, xs))
             r = if (lineFits(l, s, r, sNo, rNo)) r.copy(partyLine = line) else rNo
         }
+        if (unlaid.isNotEmpty()) r = r.copy(xUnlaid = unlaid)
         return if (l.chatOff) r.copy(boxes = LinkedHashMap(r.boxes).apply { remove(HomePart.CHAT) }) else r
+    }
+
+    /**
+     * MORE BARS (issue 653): which More bars the page lays, and where - each placed bar ([HomeLayout.xOn]) at its place, else ACROSS,
+     * else not at all ([Result.xUnlaid]) - so a More bar never sends the chat under [HomeLayoutRules.CHAT_MIN] or the map under
+     * [HomeLayoutRules.MAP_MIN] (one already under it stays as it was), never fires a fallback bar 1's page does not, and never breaks a
+     * rule ([HomeLayoutRules.problems]) the page without it keeps. The chat off Home: a bar under the chat goes under the map
+     */
+    private fun xLaid(l: HomeLayout, s: State): Pair<List<Pair<Int, HomeLayout.XDock>>, Set<Int>> {
+        val want = (2..CastStripModel.BARS).filter { l.xOn(it) }
+        if (want.isEmpty() || (s.full != null && !s.takeover)) return emptyList<Pair<Int, HomeLayout.XDock>>() to emptySet()
+        val base = placesNoMeter(l, s)
+        fun strip(x: Result) = if (l.chatOff) x.copy(boxes = LinkedHashMap(x.boxes).apply { remove(HomePart.CHAT) }) else x
+        val baseProblems = HomeLayoutRules.problems(l, s, strip(base)).toSet()
+        var lay = emptyList<Pair<Int, HomeLayout.XDock>>()
+        val unlaid = LinkedHashSet<Int>()
+        for (b in want) {
+            val d = l.xdock(b).let { if (l.chatOff && it == HomeLayout.XDock.UNDER_CHAT) HomeLayout.XDock.UNDER_MAP else it }
+            val fit = listOf(d, HomeLayout.XDock.ACROSS).distinct().firstOrNull { t ->
+                val r = placesNoMeter(l, s, lay + (b to t))
+                xHolds(base, r) && HomeLayoutRules.problems(l, s, strip(r)).all { it in baseProblems }
+            }
+            if (fit == null) unlaid += b else lay = lay + (b to fit)
+        }
+        return lay to unlaid
+    }
+    /** a page with More bars [r] keeps [base]'s fallbacks and the columns' minimums */
+    private fun xHolds(base: Result, r: Result): Boolean {
+        if (r.f1 != base.f1 || r.f2 != base.f2 || r.f3 != base.f3 || r.castHidden != base.castHidden) return false
+        val c = r.boxes[HomePart.CHAT]; val c0 = base.boxes[HomePart.CHAT]
+        if (c != null && c0 != null && c.h < minOf(HomeLayoutRules.CHAT_MIN, c0.h) - 0.01f) return false
+        val m = r.boxes[HomePart.MAP]; val m0 = base.boxes[HomePart.MAP]
+        if (m != null && m0 != null && m.h < minOf(HomeLayoutRules.MAP_MIN, m0.h) - 0.01f) return false
+        val p = r.boxes[HomePart.PARTY]; val p0 = base.boxes[HomePart.PARTY]
+        if (p != null && p0 != null && p.h < p0.h - 0.01f) return false                  // the party list is moved, never squashed
+        return true
+    }
+    /** More bar [b]'s part on Home */
+    fun xPart(b: Int): HomePart = if (b == 3) HomePart.CASTX3 else HomePart.CASTX2
+
+    /**
+     * MORE BARS: the More bars [xs] laid at the FOOT, after bar 1 cut the columns and before a foot party list (which then sits over
+     * them, as over a foot bar 1): each one over whatever bar already lies at the foot of its width - WITH right over bar 1 at bar 1's
+     * width (Split's halves: across; bar 1 Off, at the top or slid away: across); a column's at that column's foot; ACROSS over both.
+     * The parts over it end a gap above it, as bar 1 cuts them. Never hidden: a More bar's tab shows it or the tab has it Off (no
+     * slide of its own), so it stays in a fight - with In fights = Top screen too, under the fight strip with the columns
+     */
+    private fun layExtras(l: HomeLayout, s: State, out: LinkedHashMap<HomePart, Box>, xs: List<Pair<Int, HomeLayout.XDock>>, wide: Boolean,
+                          barFoot: List<Box>) {
+        if (xs.isEmpty()) return
+        val w = s.w; val h = s.h; val g = s.gap
+        val (lc, rc) = columns(l, w, g)
+        val chatCol = if (l.chatSide == HomeLayout.Side.LEFT) lc else rc
+        val mapCol = if (l.chatSide == HomeLayout.Side.LEFT) rc else lc
+        val placed = ArrayList(barFoot)
+        for ((b, d0) in xs) {
+            val d = if (d0 == HomeLayout.XDock.WITH && barFoot.isEmpty()) HomeLayout.XDock.ACROSS else d0
+            val (x0, x1) = when (d) {
+                HomeLayout.XDock.WITH -> barFoot.minOf { it.l } to barFoot.maxOf { it.r }
+                HomeLayout.XDock.UNDER_CHAT -> chatCol
+                HomeLayout.XDock.UNDER_MAP -> mapCol
+                else -> g to w - g
+            }
+            val n = if (x1 - x0 > w / 2f + 1f) CastStripModel.SLOTS else CastStripModel.VISIBLE
+            val bh = CastStripModel.slotSide(n, x1 - x0, CastStripModel.MAX_SIDE) + 2 * CastStripModel.PAD
+            val foot = placed.filter { it.l < x1 && x0 < it.r }.minOfOrNull { it.t }?.let { it - g } ?: (h - g)
+            val box = Box(x0, foot - bh, x1, foot)
+            out[xPart(b)] = box
+            placed += box
+            for (p in CUT_ORDER) {
+                val r = out[p] ?: continue
+                if (!(p == HomePart.PARTY && wide) && (r.cx < box.l || r.cx > box.r)) continue
+                if (r.b > box.t - g) out[p] = r.copy(b = maxOf(r.t + 1f, box.t - g))
+            }
+        }
     }
     /** the page with the buff line ([r]) keeps every rule the page without it ([rNo]) keeps */
     private fun lineFits(l: HomeLayout, s: State, r: Result, sNo: State, rNo: Result): Boolean {
@@ -161,12 +242,12 @@ object HomeLayoutSolver {
             } })
     }
 
-    private fun placesNoMeter(l0: HomeLayout, s: State): Result {
-        if (!l0.grow || l0.cast == HomeLayout.CastDock.OFF) return placesAt(l0, s, CastStripModel.MAX_SIDE)
-        val same = placesAt(l0, s, CastStripModel.MAX_SIDE)
+    private fun placesNoMeter(l0: HomeLayout, s: State, xs: List<Pair<Int, HomeLayout.XDock>> = emptyList()): Result {
+        if (!l0.grow || l0.cast == HomeLayout.CastDock.OFF) return placesAt(l0, s, CastStripModel.MAX_SIDE, xs)
+        val same = placesAt(l0, s, CastStripModel.MAX_SIDE, xs)
         var cap = CastStripModel.GROW_MAX
         while (cap > CastStripModel.MAX_SIDE) {
-            val r = placesAt(l0, s, cap)
+            val r = placesAt(l0, s, cap, xs)
             if (growHolds(s, r, same)) return r
             cap -= GROW_STEP
         }
@@ -187,7 +268,7 @@ object HomeLayoutSolver {
     /** Grow's step back toward Same size (px of the slot's cap) */
     const val GROW_STEP = 8f
 
-    private fun placesAt(l0: HomeLayout, s: State, cap: Float): Result {
+    private fun placesAt(l0: HomeLayout, s: State, cap: Float, xs: List<Pair<Int, HomeLayout.XDock>> = emptyList()): Result {
         // THE PARTY BARS FILL THE STRIP (ruling C; the 1519 integration: for EVERY party dock): the Party-mode fight's page with the
         // band on it first (b1e28506's: the module's rows FIGHT_ON high, its F1 / F2 / F3), then the band away - the strip the band freed
         // goes to the party list in ITS column (the chat's or the map's, either side), the column's other part keeps the height it had
@@ -199,25 +280,25 @@ object HomeLayoutSolver {
         // the away page with the record's rest rows, the columns growing up as in any Top fight)
         if (partyAway(l0, s) && s.party != null && s.party.rowH == null && PartyLayout.sizedH(s.party.mode, s.partyOn, l0) == null) {
             val ref = placesAt(l0, s.copy(partyFight = false, party = s.party.copy(mode = PartyLayout.Mode.FIGHT_ON, rowH = PartyLayout.FIGHT_H)), cap)
-            return solve(l0, s, ref.f1, ref.f2, ref.f3, fill = ref, cap = cap)
+            return solve(l0, s, ref.f1, ref.f2, ref.f3, fill = ref, cap = cap, xs = xs)
         }
-        val r = placesF12(l0, s, cap)
+        val r = placesF12(l0, s, cap, xs)
         // F3 (after 1518: the party list in the map's column): the map under its 240 minimum (the takeover's party rows over a bar shown
         // in combat in the map's column, or across): the bar's part in the map's column slides away until the fight ends. Never with the
         // party list in the chat's column (Classic: the golden's 630 states)
         if (!HomeLayoutRules.mapShort(l0, r, s)) return r
-        return solve(l0, s, f1 = r.f1, f2 = r.f2, f3 = true, cap = cap)
+        return solve(l0, s, f1 = r.f1, f2 = r.f2, f3 = true, cap = cap, xs = xs)
     }
 
-    private fun placesF12(l0: HomeLayout, s: State, cap: Float): Result {
-        val first = solve(l0, s, f1 = false, f2 = false, cap = cap)
+    private fun placesF12(l0: HomeLayout, s: State, cap: Float, xs: List<Pair<Int, HomeLayout.XDock>> = emptyList()): Result {
+        val first = solve(l0, s, f1 = false, f2 = false, cap = cap, xs = xs)
         if (!HomeLayoutRules.cramped(first, s)) return first
         // F1: an "Above chat" card shows on the map while Party mode is on and the chat's column is too short
-        val withF1 = if (l0.card == HomeLayout.CardDock.ABOVE_CHAT) solve(l0, s, f1 = true, f2 = false, cap = cap) else first
+        val withF1 = if (l0.card == HomeLayout.CardDock.ABOVE_CHAT) solve(l0, s, f1 = true, f2 = false, cap = cap, xs = xs) else first
         if (!HomeLayoutRules.cramped(withF1, s)) return withF1
         // F2: still too short: the bar's part in the chat's column slides away (under it: behind the room bar, today's hide motion; above
         // it: up behind the band) until Party mode ends
-        return if (HomeLayoutRules.cutsChat(l0)) solve(l0, s, f1 = withF1.f1, f2 = true, cap = cap) else withF1
+        return if (HomeLayoutRules.cutsChat(l0)) solve(l0, s, f1 = withF1.f1, f2 = true, cap = cap, xs = xs) else withF1
     }
 
     /**
@@ -244,7 +325,7 @@ object HomeLayoutSolver {
 
     /** [fill] = the Party-mode Top fight's reference page (the band on it): the party list fills the strip the band freed (ruling C) */
     private fun solve(l: HomeLayout, s: State, f1: Boolean, f2: Boolean, f3: Boolean = false, fill: Result? = null,
-                      cap: Float = CastStripModel.MAX_SIDE): Result {
+                      cap: Float = CastStripModel.MAX_SIDE, xs: List<Pair<Int, HomeLayout.XDock>> = emptyList()): Result {
         val w = s.w; val h = s.h; val g = s.gap
         val chatLeft = l.chatSide == HomeLayout.Side.LEFT
         val pRight = partyRight(l)
@@ -356,12 +437,13 @@ object HomeLayoutSolver {
             val hideFrom = if (strip || colTop != top) castBoxes(l, w, h, g, if (strip) bb + g else top, cap).first() else aboveBar
             out[HomePart.STRIP] = if (hidden) CastStripModel.hiddenAbove(CastStripModel.Box(hideFrom.l, hideFrom.t, hideFrom.r, hideFrom.b), g)
                 .let { Box(it.l, it.t, it.r, it.b) } else aboveBar
+            layExtras(l, s, out, xs, wide, emptyList())                 // (MORE BARS: bar 1 at the top - WITH lies across at the foot)
             partyUnder(l, s, out, pRight, w, fill, rowH)
             return Result(out, side, pRight, card, hidden, f1, f2, bb, castTop = true, f3 = f3, away = away, fightStrip = strip,
                 partyWide = wide, partyRowH = laidRowH(party, out, rowH), emptyBand = emptyBand)
         }
         val bars = castBoxes(l, w, h, g, cap = cap)
-        if (bars.isEmpty()) { partyUnder(l, s, out, pRight, w, fill, rowH); return Result(out, side, pRight, card, false, f1, f2, bb, f3 = f3,
+        if (bars.isEmpty()) { layExtras(l, s, out, xs, wide, emptyList()); partyUnder(l, s, out, pRight, w, fill, rowH); return Result(out, side, pRight, card, false, f1, f2, bb, f3 = f3,
             away = away, fightStrip = strip, partyWide = wide, partyRowH = laidRowH(party, out, rowH), emptyBand = emptyBand) }
         val base = LinkedHashMap(out)
         for ((i, b0) in bars.withIndex()) {
@@ -375,6 +457,7 @@ object HomeLayoutSolver {
                 if (r.b > top0 - g) out[p] = r.copy(b = CastStripModel.columnBottom(maxOf(r.t + 1f, top0 - g), r.b, hidden))
             }
         }
+        layExtras(l, s, out, xs, wide, if (hidden) emptyList() else bars)
         partyUnder(l, s, out, pRight, w, fill, rowH)
         return Result(out, side, pRight, card, hidden, f1, f2, bb, f3 = f3, away = away, fightStrip = strip,
             partyWide = wide, partyRowH = laidRowH(party, out, rowH), emptyBand = emptyBand)
@@ -646,7 +729,9 @@ object HomeLayoutSolver {
 
 /** Home's parts by name (HomeView's own Part enum maps to these one to one; CAST2 = Split's second half, phase 3's view; METER = the
  *  damage meter, laid only with [HomeLayoutSolver.State.meter]) */
-enum class HomePart { BARS, QUESTS, CHAT, PARTY, MAP, AURAS, STRIP, CHAT_FULL, CAST2, FIGHT_CAST, METER, BUFFS, BAGS, TRACKPAD }
+enum class HomePart { BARS, QUESTS, CHAT, PARTY, MAP, AURAS, STRIP, CHAT_FULL, CAST2, FIGHT_CAST, METER, BUFFS, BAGS, TRACKPAD,
+    /** MORE BARS (issue 653): bars 2 and 3 (HomeLayoutSolver.layExtras) */
+    CASTX2, CASTX3 }
 
 /**
  * THE RULES (SPEC section 5): R0 (no fight grow while Party mode is on) is in [HomeLayoutSolver.big]; F1 / F2 fire only while Party mode

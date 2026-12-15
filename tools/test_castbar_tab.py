@@ -134,8 +134,8 @@ def clean(L, name):
           (L.eval('SPY[1]'), L.eval('VIOL[1]'), L.eval('SNIPERR[1]'), list(L.eval('ERRS').values())[:2]))
 
 
-check('local CV = "p78"' in SRC["padtabctl"] and 'local BV = "b110"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172
-      and 'local CBV = "cb23"' in BLOCK, "the versions: PadTabCtl p55, Book b70, PadMap m172+, ActionBar cb14")
+check('local CV = "p79"' in SRC["padtabctl"] and 'local BV = "b111"' in SRC["book"] and int(SRC["padmap"].split('local PV = "m', 1)[1].split('"', 1)[0]) >= 172
+      and 'local CBV = "cb24"' in BLOCK, "the versions: PadTabCtl p55, Book b70, PadMap m172+, ActionBar cb14")
 code = "\n".join(l.split("--", 1)[0] for l in BLOCK.splitlines())
 check(not re.search(r'(?<![\w.:])SetBinding\s*\(', code) and 'SaveBindings' not in code and 'CreateMacro' not in code
       and 'EditMacro' not in code and 'PlaceAction' not in code and 'SetCVar' not in code and 'PickupAction' not in code,
@@ -238,7 +238,7 @@ if bi is not None:
     W.eval('WowCompanion.padTabCtl.touchExtra(%d)' % (bi % 40))
     check(store(W).get(8) is None and ctl(W).get('note') == 'cb-bind', "a game binding by touch is refused (cb-bind)", ctl(W).get('note'))
 e, d = bar(W)
-check(d.get('v') == 'cb23' and d.get('any') == 1, "the document: cb9, any = 1", d.get('v'))
+check(d.get('v') == 'cb24' and d.get('any') == 1, "the document: cb9, any = 1", d.get('v'))
 check(e[1].get('id') == 403 and 'k' not in e[1] and e[1].get('c') == 0, "slot 1: a spell as before (no k)", e[1])
 check(e[3].get('k') == 'command' and e[3].get('key') == 'TARGETNEARESTENEMY' and e[3].get('n') and e[3].get('i') == 132212 and e[3].get('c') == 2,
       "slot 3: kind command, key, name, icon, its cell", e[3])
@@ -311,6 +311,78 @@ check(store(M).get(4) == ('spell', 324) and store(M).get(2) == ('command', 'DSMA
 M.execute('WowCompanion.castBarPick(); NOW = NOW + 0.1; WowCompanion.castBarSpell(403)')
 check(store(M).get(1) is None, "the same spell again: taken off (the toggle)", store(M))
 clean(M, "6")
+
+# ================================================================ 7. p79 / cb24 / b111 MORE BARS (issue 653; the user, 2026-12-15: "Yes, Y switches
+# bars"): the views castbar2 / castbar3 (hidden, Out of combat's); Y on a bar page steps among the bars the app has on (page-4 code 15, first operand 25-27)
+def xstore(L, b):
+    t = L.eval('((WowCompanionSpellsDB or {})["castBar%d"] or {})[WHO .. "-" .. REALM]' % b)
+    return {} if t is None else {int(k): (v['k'], v['key'] if v['k'] == 'command' else int(v['id'])) for k, v in t.items()}
+
+
+Y = boot()
+Y.execute('WowCompanion.padTabCtl.enter("tabs")')
+padtab(Y, 39, 30, 39, 29)
+check(ctl(Y).get('view') == 'castbar' and ctl(Y).get('cbm') is None, "7. bar 1's page; the app's More bars not told (none)", ctl(Y))
+Y.execute('pp("PAD4")')
+check(ctl(Y).get('view') == 'castbar' and ctl(Y).get('note') == 'cb-one-bar', "7. Y with no extra bar on: stays on bar 1 (said)", ctl(Y).get('note'))
+padtab(Y, 39, 38, 0, 15, 27)
+check(int(Y.eval('WowCompanion.padTabCtl.cbMore()')) == 2 and ctl(Y).get('cbm') == 2, "7. page-4 code 15 then 27: two extra bars on (cbm)", ctl(Y))
+Y.execute('WowCompanion.padTabCtl.touchPos(3); pp("PAD4")')
+c = ctl(Y)
+check(c.get('view') == 'castbar2' and c.get('top') == 'normal' and c.get('focus') == 'buttons' and c.get('pos') == 3 and c.get('tcur') == 1,
+      "7. Y: bar 2's page (Out of combat's top tab, the slot kept)", c)
+Y.execute('pp("PAD4")')
+check(ctl(Y).get('view') == 'castbar3', "7. Y again: bar 3", ctl(Y).get('view'))
+Y.execute('pp("PAD4")')
+check(ctl(Y).get('view') == 'castbar', "7. Y again: round to bar 1", ctl(Y).get('view'))
+padtab(Y, 39, 38, 0, 15, 26)
+Y.execute('pp("PAD4"); pp("PAD4")')
+check(ctl(Y).get('view') == 'castbar', "7. More bars 1: Y steps bar 1 -> bar 2 -> bar 1 (bar 3 skipped)", ctl(Y).get('view'))
+Y.execute('pp("PAD4")')
+check(ctl(Y).get('view') == 'castbar2', "7. ... on bar 2", ctl(Y).get('view'))
+# the pad on bar 2's page: A = the chooser, its put goes on bar 2 (layer 2)
+Y.execute('WowCompanion.padTabCtl.touchPos(1); pp("PAD1")')
+check((ctl(Y).get('chooser') or {}).get('list') == 'spells', "7. A on bar 2's empty slot 1: the chooser", ctl(Y).get('chooser'))
+Y.execute('pp("PAD1")')
+check(xstore(Y, 2).get(1) == ('spell', 403) and store(Y).get(1) is None and cell(Y, 25, "spell") == 403,
+      "7. A: Lightning Bolt on bar 2's slot 1 (castBar2, cell 25), bar 1 untouched", (xstore(Y, 2), store(Y)))
+Y.execute('WowCompanion.padTabCtl.touchPos(4); WowCompanion.padTabCtl.touchSpell(331)')
+check(xstore(Y, 2).get(4) == ('spell', 331), "7. by touch: slot 4 of bar 2", xstore(Y, 2))
+Y.execute('WowCompanion.padTabCtl.touchPos(4); pp("PAD3"); pp("PADDRIGHT"); pp("PAD1")')
+check(xstore(Y, 2) == {1: ('spell', 403), 5: ('spell', 331)} and ctl(Y).get('note') == 'moved', "7. X then A: moved on bar 2 (slot 4 -> 5)", xstore(Y, 2))
+Y.execute('WowCompanion.padTabCtl.touchPos(5); pp("PAD3"); pp("PAD4")')
+check(ctl(Y).get('view') == 'castbar2' and ctl(Y).get('carry'), "7. Y while carrying: the carried slot stays on its bar", ctl(Y))
+Y.execute('pp("PAD2")')
+# the app turns bar 3 off while its page shows: back to bar 1's
+padtab(Y, 39, 38, 0, 15, 27)
+Y.execute('WowCompanion.padTabCtl.touchPos(2); pp("PAD4")')
+check(ctl(Y).get('view') == 'castbar3', "7. More bars 2 again: Y to bar 3", ctl(Y).get('view'))
+padtab(Y, 39, 38, 0, 15, 26)
+check(ctl(Y).get('view') == 'castbar', "7. More bars 1 while bar 3's page shows: back to bar 1's", ctl(Y).get('view'))
+# In combat's bar: Y steps nothing
+padtab(Y, 39, 1)
+Y.execute('pp("PAD4")')
+check(ctl(Y).get('view') == 'cbfight', "7. Y on In combat's bar: nothing (bars 2 / 3 are one set each)", ctl(Y).get('view'))
+# Bar 1 Off (39 then 31): bars 2 / 3 are never locked
+padtab(Y, 39, 31, 39, 38, 0, 15, 12, 30)
+c = ctl(Y)
+check(c.get('view') == 'castbar2' and c.get('pos') == 4 and c.get('cboff') == 1, "7. b111: code 15, global slot 12, then 30: bar 2's page at slot 4", c)
+Y.execute('pp("PAD1")')
+check((ctl(Y).get('chooser') or {}).get('list') == 'spells', "7. bar 2 with bar 1 Off: not locked (A = the chooser)", ctl(Y))
+Y.execute('pp("PAD2")')
+padtab(Y, 39, 30, 39, 38, 0, 15, 22, 31)
+c = ctl(Y)
+check(c.get('view') == 'castbar3' and c.get('pos') == 6 and (c.get('chooser') or {}).get('list') == 'spells' and c.get('cbm') == 2,
+      "7. code 15, global 22, then 31: bar 3's page at slot 6 with its chooser (More bars raised to 2)", c)
+Y.execute('pp("PAD2")')
+padtab(Y, 39, 38, 0, 15, 3, 31)
+c = ctl(Y)
+check(c.get('view') == 'castbar' and c.get('pos') == 3 and (c.get('chooser') or {}).get('list') == 'spells',
+      "7. code 15, slot 3, then 31: bar 1's page at slot 3 with its chooser", c)
+Y.execute('pp("PAD2")')
+Y.execute('WowCompanion.padTabCtl.leave(); WowCompanion.padTabCtl.enter()')
+check(ctl(Y).get('view') == 'castbar', "7. the room again: the last page", ctl(Y).get('view'))
+clean(Y, "7")
 
 print("%d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)

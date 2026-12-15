@@ -587,11 +587,15 @@ class HomeEditModelTest {
      *  HomeEditBandTest) - none movable, none removable - and the 1518 stops keep the motion keys they had (their wiggle phases and paces) */
     @Test fun theBandHasNoMovingStopsAndTheKeysStay() {
         assertEquals(listOf("CHAT", "MAP", "QUEST", "DIVIDER", "CAST", "PARTY", "PLUS", "ROOMS", "DONE", "PAD_PEN", "FACE_PEN", "LOOK",
-            "EXTRAS", "FIGHT_PEN", "FIGHT", "PARTY_PEN", "METER", "BUFFS", "TRASH", "BAGS", "TRACKPAD"), EditStop.values().map { it.name })
+            "EXTRAS", "FIGHT_PEN", "FIGHT", "PARTY_PEN", "METER", "BUFFS", "TRASH", "BAGS", "TRACKPAD",
+            "CAST_X2", "CAST_X3"), EditStop.values().map { it.name })                // MORE BARS (issue 653): bars 2 and 3 appended
         // (party sizing, 2026-11-23: the party list's pencil on the one key left free under 16)
         // (the damage meter, a player's 2026-11-08: none was left under 16 - its own after the extras')
         assertEquals("the party list keeps the key it wiggled on in 1518", listOf(2, 3, 4, 5, 6, HomeEditMotion.PARTY, 7, 8, 13, 9, 11, 12, 14, 1, 15, 0,
-            HomeEditMotion.METER, HomeEditMotion.BUFFS, HomeEditMotion.TRASH, HomeEditMotion.BAGS, HomeEditMotion.TRACKPAD), EditStop.values().map { it.key })
+            HomeEditMotion.METER, HomeEditMotion.BUFFS, HomeEditMotion.TRASH, HomeEditMotion.BAGS, HomeEditMotion.TRACKPAD,
+            HomeEditMotion.CAST_X2, HomeEditMotion.CAST_X3), EditStop.values().map { it.key })
+        assertEquals("the More bars' keys: 46 and 47, the last two under KEYS", listOf(46, 47), listOf(EditStop.CAST_X2.key, EditStop.CAST_X3.key))
+        assertTrue(EditStop.values().all { it.key < HomeEditMotion.KEYS })
         assertEquals(EditStop.values().size, EditStop.values().map { it.key }.toSet().size)
         assertTrue(HomeEditModel.GONE_CHECKED.containsAll(setOf(EditStop.QUEST, EditStop.CAST, EditStop.PARTY)))
         assertTrue("no band piece moves", EditStop.values().filter { it.band }.none { it.movable || it.removable })

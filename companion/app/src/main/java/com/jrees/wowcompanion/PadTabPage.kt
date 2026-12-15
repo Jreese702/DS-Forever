@@ -434,7 +434,7 @@ class PadTabPage(
     /** m150 STICK BUTTONS (GitHub #78): L3 / R3 are WoW Defaults' only (In combat, the radial and Party show the eight) */
     private fun sticksShown() = cv() == "normal"
     /** p56: the situation's CONTROLLER view (the page draws it whether the cursor is on the controller or on the bar) */
-    private fun cv(): String = when (view) { "castbar" -> "normal"; "cbfight" -> "combat"; "pbar" -> "party"; else -> view }
+    private fun cv(): String = when (view) { "castbar", "castbar2", "castbar3" -> "normal"; "cbfight" -> "combat"; "pbar" -> "party"; else -> view }
     /** the chosen button is a stick (p52: its chooser is the eight's, all five tabs; no Move: no bar slot) */
     private fun stickHere() = sticksShown() && PadMapModel.isStick(pos)
 
@@ -495,6 +495,7 @@ class PadTabPage(
         if (c.note == "cb-hidden") say(HIDDEN_LINE)                                                 // p55 (D5): Show in combat off
         if (c.note == "cb-phidden") say(PARTY_OFF_LINE)                                             // p56: Bar in Party mode off
         if (c.note == "cb-off") say("Bar is off")                                                   // p55 (D2)
+        if (c.note == "cb-one-bar") say("Turn on More bars to switch bars")                          // p79: Y with bar 1 the only bar on
         if (c.note == "move-refused") say("The game did not move it")
         if (c.note == "not-on-radial") say("The spell radial takes spells only")
         if (c.note == "paused") say(PAUSED_LINE)                            // m40 / p18
@@ -647,14 +648,40 @@ class PadTabPage(
     private fun castBar() = PadMapModel.isBar(view)
     /** p56: the situation on show and its bar's layer ("castbar" own, "cbfight" the fight layer, "pbar" Party mode's) */
     private fun top() = PadMapModel.topOf(view)
-    private fun barView(): String? = PadMapModel.barOf(top())
+    /** (MORE BARS, issue 653: a More bar's page - "castbar2" / "castbar3" - is its own bar view) */
+    private fun barView(): String? = if (CastStripModel.barOfView(view) > 1) view else PadMapModel.barOf(top())
+    /** MORE BARS: the bar (1-3) the section shows */
+    private fun barNo(): Int = barView()?.let { CastStripModel.barOfView(it) } ?: 1
+    /** MORE BARS: the More bars on (the add-on has them: xl) - the section's bar chips while any is on (Out of combat only) */
+    private fun moreOn(): Int = if (top() == "normal") CastStripModel.moreBarsNow(HomeSettings.moreBars, CastStripModel.Live.bar) else 0
+    /** the slots of bar [b] (bar 1: its layer for the situation; a More bar: its one set) */
+    private fun barSlots(bv: String): List<CastStripModel.Slot>? {
+        val bar = CastStripModel.Live.bar
+        val b = CastStripModel.barOfView(bv)
+        return if (b > 1) CastStripModel.xbar(bar, b)?.slots else when (bv) { "cbfight" -> bar?.fslots; "pbar" -> bar?.pslots; else -> bar?.slots }
+    }
+    /** MORE BARS: chip [b]'s place on the section's heading line (bars 1 to 1 + [moreOn]), right-aligned to the rule's end */
+    private fun barChip(b: Int, n: Int): RectF {
+        val w = 64f; val g = 10f
+        val x1 = SituationPage.RULE_X1 - (n - b) * (w + g)
+        return RectF(x1 - w, SituationPage.BAR_HEAD_Y - 24f, x1, SituationPage.BAR_HEAD_Y + 24f)
+    }
+    /** a finger on bar chip [b]: that bar's page (bar 1 by padtab 39 then 29; a More bar by page-4 code 15 then 30) */
+    private fun tapBarChip(b: Int): Boolean {
+        if (!CastStripModel.ctlTab(CastStripModel.Live.bar)) return false
+        val v = CastStripModel.xView(b)
+        fingerOnButton = true
+        tap(if (b > 1) CastStripModel.xOpenCells(b, 1, false) else CastStripModel.ctlTabCells())
+        showTabLocal(v)
+        return true
+    }
     /** p55: In combat > Tap to cast, the bar's in-combat layer (p56: In combat's bar, the cursor there or not) */
     private fun cbFight() = barView() == "cbfight"
     /** p56: Party mode's bar */
     private fun cbParty() = barView() == "pbar"
     /** p55 (D2): the bar is Off in Settings: the bar veiled, "Turn on" */
     private fun barOffNow() = !HomeSettings.castBarOnAnyTab                 // (edit tabs: Off on every tab of Home - the review)
-    private fun cbOff() = castBar() && barOffNow()
+    private fun cbOff() = castBar() && barNo() == 1 && barOffNow()      // (MORE BARS: bars 2 and 3 never lock, as the add-on)
     /** p55 (D5): Show in combat off: In combat's bar is locked ("Hidden in fights"); p56: Bar in Party mode off: Party mode's */
     private fun barHidden() = (cbFight() && !CastStripModel.showOf(HomeSettings.castBarCombat)) || (cbParty() && !HomeSettings.castBarPartyShow)
     private fun cbHidden() = castBar() && barHidden()
@@ -664,8 +691,7 @@ class PadTabPage(
     private fun cbLocked() = cbOff() || cbHidden()
     /** cast bar slot [p] (1-8) as one of the page's slots (a storage of its own: Change / Move work on it as on a button) */
     private fun cbSlot(p: Int): PadMapModel.Slot {
-        val b = CastStripModel.Live.bar
-        val s = (if (cbFight()) b?.fslots else if (cbParty()) b?.pslots else b?.slots)?.getOrNull(p - 1)   // p55 / p56: the layer's
+        val s = barView()?.let { barSlots(it) }?.getOrNull(p - 1)        // p55 / p56: the layer's (MORE BARS: a More bar's own set)
         if (s == null || !s.filled) return PadMapModel.Slot(p, p, PadMapModel.Kind.NONE, null, null, 0)
         val kind = when (s.kind) {
             CastStripModel.Kind.SPELL -> PadMapModel.Kind.SPELL; CastStripModel.Kind.ITEM -> PadMapModel.Kind.ITEM
@@ -693,12 +719,22 @@ class PadTabPage(
         val onBar = castBar()
         val k = ctl?.takeIf { it.on }
         val open = chooserList() != null || tBox != null || ctlBox() != null
-        SituationPage.section(c, "Tap-to-cast bar", SituationPage.Icon.TAP, SituationPage.BAR_HEAD_Y, lit = onBar)
+        // MORE BARS (issue 653; the user's pick 2026-12-15: "Yes, Y switches bars"): with More bars on, the heading names the bar and the
+        // bars' chips (1 2 3) stand on its line - a finger picks one, Y steps them (the add-on's own walk: code 15's 25-27 told it how many)
+        val more = moreOn()
+        val bn = barNo()
+        val head = if (more > 0) "Tap-to-cast bar $bn" else "Tap-to-cast bar"
+        val chipsAt = if (more > 0) barChip(1, 1 + more).left - 12f else SituationPage.RULE_X1
+        SituationPage.section(c, head, SituationPage.Icon.TAP, SituationPage.BAR_HEAD_Y, x1 = chipsAt, lit = onBar)
+        if (more > 0) {
+            for (b in 1..1 + more) UiKit.choice(c, barChip(b, 1 + more), b.toString(), b == bn)
+            val ph = UiKit.inkPaint(22f).apply { color = Theme.parchmentInkDim; textAlign = Paint.Align.RIGHT }
+            if (onBar) c.drawText(Tr.t(NEXT_BAR_HINT), SituationPage.RULE_X1, SituationPage.NUM_Y + 34f, ph)
+        }
         UiKit.module(c, cbWell())
-        val bar = CastStripModel.Live.bar
         val pn = UiKit.inkPaint(24f).apply { color = Theme.parchmentInkDim; textAlign = Paint.Align.CENTER }
-        val locked = barOffNow() || barHidden()
-        val layer = when (bv) { "cbfight" -> bar?.fslots; "pbar" -> bar?.pslots; else -> bar?.slots }
+        val locked = (barOffNow() || barHidden()) && bn == 1
+        val layer = barSlots(bv)
         for (p in 1..8) {
             val r = cbTile(p)
             val bs = layer?.getOrNull(p - 1)?.takeIf { it.filled }
@@ -3476,6 +3512,9 @@ class PadTabPage(
     fun tapBar(p: Int): Boolean {
         val bv = barView() ?: return false
         if (!CastStripModel.ctlTab(CastStripModel.Live.bar)) return false
+        // MORE BARS: a More bar's slot from the controller - its page opened on that slot (page-4 code 15, 30), no pick after it
+        val xb = CastStripModel.barOfView(bv)
+        if (xb > 1 && !castBar()) { fingerOnButton = true; pick(1, p); tap(CastStripModel.xOpenCells(xb, p, false)); showTabLocal(bv); return true }
         val open = if (castBar()) emptyList() else when (bv) {
             "cbfight" -> CastStripModel.ctlFightCells(); "pbar" -> CastStripModel.ctlPartyCells(); else -> CastStripModel.ctlTabCells() }
         if (!castBar()) showTabLocal(bv)
@@ -3486,6 +3525,11 @@ class PadTabPage(
 
     private fun tapLeft(xs: Float, y0: Float, h: Float, m: PadMapModel.Map) {
         if (view != "radial") {
+            // MORE BARS: the bars' chips on the section's heading line
+            val more = moreOn()
+            if (more > 0) for (b in 1..1 + more) if (barChip(b, 1 + more).let { r -> xs >= r.left && xs <= r.right && y0 >= r.top - 8f && y0 <= r.bottom + 8f }) {
+                tapBarChip(b); return
+            }
             val bp = SituationPage.barHit(xs, y0)                            // p56: the bar's slots (screen), then the controller (local)
             if (bp > 0) { tapBar(bp); return }
             if (abs(y0 - SituationPage.CTL_HEAD_Y) <= 30f && m.pages > 1) {      // p56: the page arrows on the heading's line
@@ -3742,6 +3786,8 @@ class PadTabPage(
         private const val DOWN_TURNON = 960
         /** p55 (D5): the one terse line of a locked In combat > Tap to cast */
         const val HIDDEN_LINE = "Hidden in fights"
+        /** MORE BARS: the bar section's hint while More bars are on (Y steps the bars: the add-on's walk) */
+        const val NEXT_BAR_HINT = "(Y) Next bar"
         private const val DOWN_MOVE = 4; private const val DOWN_PLACE = 5; private const val DOWN_CANCEL = 6
         private const val FLY_MS = 280L
         /** the base set's fixed face buttons (positions 5-8: the game's PAD3 / PAD4 / PAD2 / PAD1), the game's own pictures */

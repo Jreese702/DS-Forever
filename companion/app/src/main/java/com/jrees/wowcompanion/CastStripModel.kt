@@ -129,7 +129,13 @@ object CastStripModel {
                    /** cb15: the add-on arms Party mode's layer (the app's Bar in Party mode on, `ps` = 1) */
                    val pshow: Boolean = false,
                    /** cb15: this add-on has Party mode's layer (`pl` = 1) */
-                   val partyLayer: Boolean = false) {
+                   val partyLayer: Boolean = false,
+                   /** cb24 MORE BARS: this add-on has bars 2 and 3 (`xl` = 1); with none the app offers no More bars and sends none of
+                    *  their codes (an older add-on, or an older Desktop add-on set) */
+                   val xl: Boolean = false,
+                   /** cb24: bars 2 and 3's own 8 each (the document's `x`, only a bar holding something; none = all empty). One set each:
+                    *  no In combat or Party mode layer - a tap casts the cell's own thing. [Slot.cell] = its cell ([xCells]) */
+                   val extra: Map<Int, List<Slot>> = emptyMap()) {
         /** a pick can be sent: the padtab pick (cb2) or the row's own pick cell */
         val pickable: Boolean get() = padPick != null || pick != null
         /** cb3: the add-on takes a pick for one slot (the Bind box's Cast bar tab, Book b56) */
@@ -157,10 +163,105 @@ object CastStripModel {
         val pick = if (msg.has("pick")) msg.optInt("pick", -1).takeIf { it >= 0 } else null
         val pp = msg.optJSONArray("pp")?.let { a -> (0 until a.length()).map { a.optInt(it, -1) } }
             ?.takeIf { l -> l.isNotEmpty() && l.size <= 4 && l.all { it in 0 until 40 } }
+        val xl = msg.optInt("xl", 0) == 1
+        // cb24 MORE BARS: `x` = [{b = 2, e = [...]}, {b = 3, e = [...]}], each bar's slots with their own cells (only with xl)
+        val extra = HashMap<Int, List<Slot>>()
+        if (xl) msg.optJSONArray("x")?.let { a ->
+            for (k in 0 until a.length()) {
+                val o = a.optJSONObject(k) ?: continue
+                val b = o.optInt("b", 0)
+                if (b !in 2..BARS || extra.containsKey(b)) continue
+                extra[b] = slotsOf(o.optJSONArray("e"), xCells(b))
+            }
+        }
         return Bar(slots, pick, msg.optBoolean("fight", false), msg.optString("v", ""), pp, msg.optInt("n", 12), msg.optInt("any", 0) == 1,
             msg.optInt("mac", 0) == 1, fslots, msg.optInt("show", 0) == 1, msg.optInt("fl", 0) == 1,
-            pslots, msg.optInt("ps", 0) == 1, msg.optInt("pl", 0) == 1)
+            pslots, msg.optInt("ps", 0) == 1, msg.optInt("pl", 0) == 1, xl, extra)
     }
+
+    // ---------------------------------------------------------------- cb24 MORE BARS (issue 653)
+    // (the user, 2026-12-15: "I want to entertain that user request for multiple tap to cast bars. We would need a setting to turn them on
+    // and then menus support for them."; the picks: up to 2 simple bars, the switch in Edit Home + Settings, Y switches bars in the
+    // Controller room, single screen mode via the page tab). Bars 2 and 3 ride the same "castbar" row: bar 2 on cells 25-32, bar 3 on
+    // cells 33-39 then 8 (the retired pick cell). One set each. Their cooldowns and cast words use GLOBAL slots: 1-8 bar 1, 9-16 bar 2,
+    // 17-24 bar 3 (an older app reads 1-8 only).
+
+    /** the bars in all: bar 1 and the two More bars */
+    const val BARS = 3
+    /** the most More bars (Settings' "More bars: None / 1 / 2") */
+    const val MORE_MAX = BARS - 1
+    /** bar [b]'s cells in slot order (bar 1: its own 0-7) */
+    fun xCells(b: Int): List<Int> = when (b) {
+        2 -> (25..32).toList()
+        3 -> (33..39).toList() + 8
+        else -> (0 until SLOTS).toList()
+    }
+    /** the global slot (0-based, 0..23) of bar [b]'s slot [i] (0..7) */
+    fun slotGlobal(b: Int, i: Int): Int = (b.coerceIn(1, BARS) - 1) * SLOTS + i
+    /** the bar (1-3) of global slot [g] (0-based) */
+    fun barOfGlobal(g: Int): Int = g / SLOTS + 1
+    /** bar [b] of [bar] as a plain bar of its own (bar 1: [bar] itself): its 8 slots, no layers, the document's other words kept - so
+     *  [CastStripView], [tapCell] and [CastBarArrange] read it as any bar. Null = no document, or [b] past what the add-on has (no xl) */
+    fun xbar(bar: Bar?, b: Int): Bar? {
+        val d = bar ?: return null
+        if (b <= 1) return d
+        if (!d.xl || b > BARS) return null
+        return Bar(d.extra[b] ?: List(SLOTS) { Slot(it, null, null, null, false) }, null, d.fight, d.version, d.padPick, SLOTS,
+            d.anyKind, d.macros, xl = true)
+    }
+
+    /** the `castcd` message, every bar's: GLOBAL slot (0..23) -> its cooldown ([parseCd] reads bar 1's alone, as an older app does) */
+    fun parseCdAll(msg: JSONObject): Map<Int, PadMapModel.FaceCd>? {
+        if (msg.optString("type") != "castcd") return null
+        val k = msg.optJSONObject("k") ?: return emptyMap()
+        val out = HashMap<Int, PadMapModel.FaceCd>()
+        for (s in 1..SLOTS * BARS) {
+            val o = k.optJSONObject(s.toString()) ?: continue
+            val d = o.optDouble("d", 0.0); val l = o.optDouble("l", 0.0)
+            if (d > 0 && l > 0 && l <= d + 0.001) out[s - 1] = PadMapModel.FaceCd(d, l, o.optBoolean("g", false), o.optBoolean("e", false))
+        }
+        return out
+    }
+    /** bar [b]'s cooldowns out of [all] (global slots), by its own slot 0..7 */
+    fun cdOfBar(all: Map<Int, PadMapModel.FaceCd>, b: Int): Map<Int, PadMapModel.FaceCd> {
+        val from = slotGlobal(b, 0)
+        return all.filterKeys { it in from until from + SLOTS }.mapKeys { it.key - from }
+    }
+    /** the `castev` message with GLOBAL slots (0..23) */
+    fun parseCastEvAll(msg: JSONObject): CastEv? {
+        if (msg.optString("type") != "castev") return null
+        fun list(k: String) = msg.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optInt(it, 0) - 1 }.filter { it in 0 until SLOTS * BARS } }
+            ?: emptyList()
+        return CastEv(msg.optString("e", ""), list("s"), list("c"), msg.optDouble("d", Double.NaN), msg.optDouble("l", Double.NaN),
+            msg.optInt("h", 0) == 1)
+    }
+    /** [ev] (global slots) as bar [b]'s own (its slots 0..7; the other bars' dropped) */
+    fun evOfBar(ev: CastEv, b: Int): CastEv {
+        val from = slotGlobal(b, 0)
+        fun mine(l: List<Int>) = l.filter { it in from until from + SLOTS }.map { it - from }
+        return ev.copy(slots = mine(ev.slots), casting = mine(ev.casting))
+    }
+    /** the More bars the app may lay now: [want] (the record's), none while the add-on has no bars 2 and 3 ([Bar.xl]) */
+    fun moreBarsNow(want: Int, bar: Bar?): Int = if (bar?.xl == true) want.coerceIn(0, MORE_MAX) else 0
+    /** the Controller room's bar view of bar [b] (1: "castbar") and back */
+    fun xView(b: Int): String = if (b <= 1) "castbar" else "castbar$b"
+    fun barOfView(v: String?): Int = when (v) { "castbar2" -> 2; "castbar3" -> 3; else -> 1 }
+
+    /** PAGE-4 CODE 15 (Book's P2.cbEdit, cb24): the first operand is the GLOBAL slot 1-24; the second 20 = clear, 21-28 = move / swap to
+     *  slot 1-8 of the same bar, 30 = the Controller room on that bar's view at that slot, 31 = the same with the chooser open. Or the
+     *  first operand alone 25-27 = the More bars count ([moreBarsCells]) */
+    const val P4_EDIT = 15
+    const val EDIT_OPEN = 30
+    const val EDIT_OPEN_CHOOSER = 31
+    /** the taps that open the Controller room on bar [b]'s view at its slot [slot] (1-8), [chooser] = its chooser open (Home's +) */
+    fun xOpenCells(b: Int, slot: Int, chooser: Boolean): List<Pair<String, Int>> = PadMapModel.page4(P4_EDIT) +
+        (PADTAB to slotGlobal(b, slot.coerceIn(1, SLOTS) - 1) + 1) + (PADTAB to if (chooser) EDIT_OPEN_CHOOSER else EDIT_OPEN)
+    /** THE MORE BARS COUNT (cb24, Book b111): page-4 code 15 again, then ONE operand [MORE_OP0] + 0 / 1 / 2 = how many More bars the
+     *  app has on (the add-on keeps it, not saved: Y in the room steps castbar -> castbar2 -> castbar3 among those on). Past the slots
+     *  (1-24), so an older app never sent it; page-4 codes 7-10 stay the Collections room's (the user: "Legacy gives back 4"). Sent when
+     *  the room opens and when More bars changes */
+    const val MORE_OP0 = 25
+    fun moreBarsCells(n: Int): List<Pair<String, Int>> = PadMapModel.page4(P4_EDIT) + (PADTAB to MORE_OP0 + n.coerceIn(0, MORE_MAX))
 
     /** cb14: a fight slot's cell is the pick cell's next: fight slot i (0..7) = cell [FIGHT_CELL0] + 1 + i */
     const val FIGHT_CELL0 = SLOTS
@@ -168,7 +269,8 @@ object CastStripModel {
     const val PARTY_CELL0 = SLOTS + SLOTS
 
     /** one list of the document's slots ([cells] = the cell numbers a built slot may carry) */
-    private fun slotsOf(a: org.json.JSONArray?, cells: IntRange): List<Slot> {
+    private fun slotsOf(a: org.json.JSONArray?, cells: IntRange): List<Slot> = slotsOf(a, cells.toList())
+    private fun slotsOf(a: org.json.JSONArray?, cells: Collection<Int>): List<Slot> {
         val bySlot = HashMap<Int, Slot>()
         a?.let { a ->
             for (k in 0 until a.length()) {

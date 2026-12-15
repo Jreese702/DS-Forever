@@ -189,9 +189,9 @@ def party_on(L, on=True):
 
 
 # ================================================================ a. versions, the note, no trace
-check('local CBV = "cb23"' in BLOCK and "cb15 THE PARTY MODE LAYER" in AB, "a. ActionBar cb16 (cb15's header note kept)")
-check('local CV = "p78"' in SRC["padtabctl"] and "p56 SITUATIONS FIRST" in SRC["padtabctl"], "a. PadTabCtl p56 and its note")
-check('local BV = "b110"' in SRC["book"] and "b71 SITUATIONS FIRST" in SRC["book"], "a. Book b71 and its note")
+check('local CBV = "cb24"' in BLOCK and "cb15 THE PARTY MODE LAYER" in AB, "a. ActionBar cb16 (cb15's header note kept)")
+check('local CV = "p79"' in SRC["padtabctl"] and "p56 SITUATIONS FIRST" in SRC["padtabctl"], "a. PadTabCtl p56 and its note")
+check('local BV = "b111"' in SRC["book"] and "b71 SITUATIONS FIRST" in SRC["book"], "a. Book b71 and its note")
 code = "\n".join(l.split("--", 1)[0] for l in BLOCK.splitlines())
 check(not re.search(r'(?<![\w.:])SetBinding\s*\(', code) and 'SaveBindings' not in code and 'CreateMacro' not in code
       and 'EditMacro' not in code and 'PlaceAction' not in code and 'SetCVar' not in code and 'PickupAction' not in code
@@ -222,7 +222,7 @@ check(store(W) == {1: ('spell', 403), 2: ('spell', 331), 3: ('command', 'TARGETN
       and pstore(W) == {1: ('spell', 331), 4: ('spell', 8017), 5: ('item', 118)},
       "b. three per-character stores: castBar, castBarFight, castBarParty", (store(W), fstore(W), pstore(W)))
 row = W.eval('WowCompanion.pad.rows.castbar')
-check(row is not None and int(row.n) == 25 and int(row.n) <= 40, "b. the castbar row: 25 secure cells (8 + the pick + 8 + 8), within 40",
+check(row is not None and int(row.n) == 40 and int(row.n) <= 40, "b. the castbar row: 40 secure cells (cb24: 8 + cell 8 + 8 + 8 + bars 2 / 3's 15), within 40",
       row and row.n)
 check(cell(W, 0, "wc-n-spell") == 403 and cell(W, 0, "wc-f-spell") == 8004 and cell(W, 0, "wc-p-spell") == 331
       and cell(W, 0, "wc-p-type") == "spell", "b. slot 1's cell: all three things as attributes",
@@ -233,10 +233,10 @@ check(cellref(W, 0, "wc-pad") == "WowCompanionPartyPad" and cellref(W, 17, "wc-p
       "b. the frame ref wc-pad = Party mode's pad (set out of combat)", (cellref(W, 0, "wc-pad"), cellref(W, 17, "wc-pad")))
 check(cell(W, 3, "type") is None and cell(W, 3, "wc-p-spell") == 8017 and cell(W, 20, "spell") == 8017,
       "b. slot 4: no own action, the party spell on its party cell (20)")
-check(cell(W, 18, "type") is None and cell(W, 8, "type") is None, "b. an unset party slot's cell (18) and the pick cell have no action")
+check(cell(W, 18, "type") is None and cell(W, 8, "type") is None, "b. an unset party slot's cell (18) and cell 8 (cb24: bar 3's empty slot 8) have no action")
 d = bar(W)
 pe = {x['s']: x for x in d.get('p', [])}
-check(d.get('v') == 'cb23' and d.get('ps') == 1 and d.get('pl') == 1 and pe.get(1, {}).get('c') == 17 and pe.get(4, {}).get('c') == 20
+check(d.get('v') == 'cb24' and d.get('ps') == 1 and d.get('pl') == 1 and pe.get(1, {}).get('c') == 17 and pe.get(4, {}).get('c') == 20
       and pe.get(5, {}).get('k') == 'item', "b. the document: `p` with cells 17 / 20, ps = 1, pl = 1", d.get('p'))
 clean(W, "b")
 

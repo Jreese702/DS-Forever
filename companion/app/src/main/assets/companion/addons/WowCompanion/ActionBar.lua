@@ -1237,14 +1237,24 @@ end
 -- party set is never armed and a party-layer edit is refused "cb-phidden"; the party slots are KEPT (the D5 rule). The document says
 -- `p` (the party slots, their cells 17-24 while built), `ps` = 1 while Bar in Party mode is on, `pl` = 1 (this add-on has the layer).
 do
-local CBV = "cb23"     -- cb23 WHAT IS SHOWN IS WHAT IS CAST (fix/attack-start-set; the user on 1.0.49: "When I start my attack but don't actually enter combat yet my tap to cast bar shows in combat which is good but casts the out of combat stuff which is bad"): a FIGHT CELL (9-16) casts its own fight thing at every press, in a fight or not - the app taps it only while its bar SHOWS the In-combat set (Home's fight: an auto-attack / auto-repeat armed, the router's switch or the fight word), and cb14's snippet turned that press back into the out-of-combat thing until [combat] (the game's lockdown) held, so the first presses of an attack started before the pull cast the wrong set. The snippet now reads the cell's own layer (`wc-own`, set out of combat with the other attributes): "f" = the fight set always, none (a slot's own cell) = its own set always, [combat] no longer read (the user's pick "Bar decides always": what is cast follows the bar both ways; the bar switches at the fight's start as soon as PLAYER_REGEN_DISABLED reaches the app, nbar11's edge); Party mode keeps cb15's first word. Nothing is written in a fight, no swap is timed on the attack events (no race with PLAYER_REGEN_DISABLED, the fight's end while still swinging or a target's death: the app's own display picks the cell); cb22 / cb21 are the app's CastBarArrange notes, skipped here; cb20 THE RANK THAT CASTS (fix/profession-open; the user on test 1608, 2026-12-07: "my leatherworking button doesnt open my leatherworking at all now"): a slot keeps the spell id it was put with, and on this client a profession's rank REPLACES the one before it (Leatherworking Apprentice 2108 -> Journeyman 3104 -> Expert 3811 -> Artisan 10662): once a higher rank is trained the stored id is no longer known and the cell's type=spell click cast nothing at all, silently (no cast, no error, no castev). Now a stored id the character does NOT know casts the rank its name resolves to now (CB.castId: C_Spell.GetSpellInfo(name), the same name, known); a rank still known is cast as it is (a lower rank kept on purpose stays). The cell's signature carries that id, so SPELLS_CHANGED (a rank trained) builds the cell again at once out of combat (a fight: at its end, as every rebuild); the store is never rewritten (no re-bind needed), the cooldown / castev follow the id that casts; cb19 A SPELL RADIAL ON THE BAR WEARS ITS PICK (PadMap m210, Radial q9): a radial command's slot carries its shown spell (`ms`), and CB.cdSpell gives it (its cooldown, its state); cb18 THE CAST FEEDBACK (the 1545 hunter: Rapid Fire showed no cooldown, no sign of a cast, no low mana): the tooltip's length (CB.tip, out of a fight, prefetched) in castcd's estimate as trigcd's; `castev` (start / ok / fail / cut / stop, the slots cast now); the bar's spells in hudS.fs (WC.castBarStateSpells); a macro slot's `ms`; cb17 EVERY KIND'S COOLDOWN (issues 602 / 630): castcd for a macro's spell, a mount's summon spell and a pet's spell (the pet bar's plain read; its cast landing on the pet's UNIT_SPELLCAST_SUCCEEDED) as for a spell; cb16 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() put castBar / castBarFight / castBarParty under "Name-?"): cbWho() is Safety k6's WC.charKey(), nil until the realm is known; cb15 THE PARTY MODE LAYER (header: castBarParty, 25 cells, the secure Party > In combat > own swap, unit = Party mode's pick, `p` / `ps` / `pl`); cb14 THE IN-COMBAT LAYER (header: castBarFight, 17 cells, the secure [combat] swap, `f` / `show`); cb13 A PLAYER'S MACRO (#553): { k = "macro", n } by name, its own text as our cell's macrotext (Book b69 puts it, WC.castBarMacro); cb12 PET RECALL ONLY (header: cb11's Smart pet casts removed, cb10's cells again); cb10 PET SPELLS (#234, the user: "build it"): a pet's spell on the bar (the Bind box's Cast bar tab, the Controller room's chooser) is cast by its NAME (CastSpellByName, the game's own /cast; WC.spellsPetName from Spells s10), never CastSpellByID
+local CBV = "cb24"     -- cb24 MORE TAP-TO-CAST BARS (feat/more-castbars, issue 653; the user, 2026-12-15: "I want to entertain that user request for multiple tap to cast bars. We would need a setting to turn them on and then menus support for them"; the picks: "Up to 2 simple bars", Y switches bars in the room): bars 2 and 3, 8 slots each, ONE set each (no In combat / Party mode layer of their own), on the SAME secure row "castbar" (no new pad row, ORDER untouched): the row grows from 25 cells to all 40 - bar 2 = cells 25-32, bar 3 = cells 33-39 then cell 8 (the old pick cell, retired: the app never tapped it, the Spellbook's pick is padtab 39 then 19 since cb2; the document's `pick` is gone). Their stores are per character, WowCompanionSpellsDB.castBar2 / castBar3[name-realm][1..8] (the same entries as castBar); the room's edits take the layer 2 / 3 (CB.put / clear / move, queued in a fight and applied at its end as the others), never locked. An extra cell carries its own thing only (wc-n-*, wc-own nil: CB.SWAP casts it as it is, Party mode or not). The document says `xl` = 1 (this add-on has the extra bars) and `x` = { { b = 2, e = ... }, { b = 3, e = ... } } (a bar only while it holds something; each entry as `e`'s, `c` its cell); castcd / castev count GLOBAL slots: 1-8 bar 1, 9-16 bar 2, 17-24 bar 3 (one spell on two bars glows on both); castbarack says `b` = 2 / 3 for those bars (none = bar 1). Whether a bar SHOWS is the app's alone (Home's places); nothing is bound, no macro, no CVar; cb23 WHAT IS SHOWN IS WHAT IS CAST (fix/attack-start-set; the user on 1.0.49: "When I start my attack but don't actually enter combat yet my tap to cast bar shows in combat which is good but casts the out of combat stuff which is bad"): a FIGHT CELL (9-16) casts its own fight thing at every press, in a fight or not - the app taps it only while its bar SHOWS the In-combat set (Home's fight: an auto-attack / auto-repeat armed, the router's switch or the fight word), and cb14's snippet turned that press back into the out-of-combat thing until [combat] (the game's lockdown) held, so the first presses of an attack started before the pull cast the wrong set. The snippet now reads the cell's own layer (`wc-own`, set out of combat with the other attributes): "f" = the fight set always, none (a slot's own cell) = its own set always, [combat] no longer read (the user's pick "Bar decides always": what is cast follows the bar both ways; the bar switches at the fight's start as soon as PLAYER_REGEN_DISABLED reaches the app, nbar11's edge); Party mode keeps cb15's first word. Nothing is written in a fight, no swap is timed on the attack events (no race with PLAYER_REGEN_DISABLED, the fight's end while still swinging or a target's death: the app's own display picks the cell); cb22 / cb21 are the app's CastBarArrange notes, skipped here; cb20 THE RANK THAT CASTS (fix/profession-open; the user on test 1608, 2026-12-07: "my leatherworking button doesnt open my leatherworking at all now"): a slot keeps the spell id it was put with, and on this client a profession's rank REPLACES the one before it (Leatherworking Apprentice 2108 -> Journeyman 3104 -> Expert 3811 -> Artisan 10662): once a higher rank is trained the stored id is no longer known and the cell's type=spell click cast nothing at all, silently (no cast, no error, no castev). Now a stored id the character does NOT know casts the rank its name resolves to now (CB.castId: C_Spell.GetSpellInfo(name), the same name, known); a rank still known is cast as it is (a lower rank kept on purpose stays). The cell's signature carries that id, so SPELLS_CHANGED (a rank trained) builds the cell again at once out of combat (a fight: at its end, as every rebuild); the store is never rewritten (no re-bind needed), the cooldown / castev follow the id that casts; cb19 A SPELL RADIAL ON THE BAR WEARS ITS PICK (PadMap m210, Radial q9): a radial command's slot carries its shown spell (`ms`), and CB.cdSpell gives it (its cooldown, its state); cb18 THE CAST FEEDBACK (the 1545 hunter: Rapid Fire showed no cooldown, no sign of a cast, no low mana): the tooltip's length (CB.tip, out of a fight, prefetched) in castcd's estimate as trigcd's; `castev` (start / ok / fail / cut / stop, the slots cast now); the bar's spells in hudS.fs (WC.castBarStateSpells); a macro slot's `ms`; cb17 EVERY KIND'S COOLDOWN (issues 602 / 630): castcd for a macro's spell, a mount's summon spell and a pet's spell (the pet bar's plain read; its cast landing on the pet's UNIT_SPELLCAST_SUCCEEDED) as for a spell; cb16 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() put castBar / castBarFight / castBarParty under "Name-?"): cbWho() is Safety k6's WC.charKey(), nil until the realm is known; cb15 THE PARTY MODE LAYER (header: castBarParty, 25 cells, the secure Party > In combat > own swap, unit = Party mode's pick, `p` / `ps` / `pl`); cb14 THE IN-COMBAT LAYER (header: castBarFight, 17 cells, the secure [combat] swap, `f` / `show`); cb13 A PLAYER'S MACRO (#553): { k = "macro", n } by name, its own text as our cell's macrotext (Book b69 puts it, WC.castBarMacro); cb12 PET RECALL ONLY (header: cb11's Smart pet casts removed, cb10's cells again); cb10 PET SPELLS (#234, the user: "build it"): a pet's spell on the bar (the Bind box's Cast bar tab, the Controller room's chooser) is cast by its NAME (CastSpellByName, the game's own /cast; WC.spellsPetName from Spells s10), never CastSpellByID
 local CB_PADTAB_PICK = { 39, 19 }        -- cb2: padtab 39 (the one-shot pick) then 19 (its cast bar code): Book b55 -> WC.castBarPick
-local CB_N, CB_PICK_COL, CB_PICK_S = 8, 8, 2   -- cb6: 8 slots (cells 0-7), the pick cell 8
+local CB_N, CB_PICK_COL, CB_PICK_S = 8, 8, 2   -- cb6: 8 slots (cells 0-7), the pick cell 8 (cb24: retired, bar 3's slot 8 now)
 local CB_OLD_N = 12                      -- cb3: the slots a cb1 / cb2 store may hold (cb6: migrated to the first 8)
 local CB_F0 = CB_N                       -- cb14: fight slot i's cell = CB_F0 + i (9-16)
 local CB_P0 = CB_N + CB_N                -- cb15: party slot i's cell = CB_P0 + i (17-24)
-local CB_CELLS = CB_N + 1 + CB_N + CB_N  -- cb15: 25 cells (the slots, the pick, the fight slots, the party slots); cb14's 17
-local CB_FIELD = { f = "castBarFight", p = "castBarParty" }  -- cb14 / cb15: the layer's store (nil = the out-of-combat bar, castBar)
+local CB_X0 = CB_P0 + CB_N                -- cb24: bar 2's slot i's cell = CB_X0 + i (25-32); bar 3's = CB_X0 + CB_N + i (33-39), slot 8 = cell 8
+local CB_CELLS = CB_X0 + CB_N + CB_N     -- cb24: all 40 cells (cb15's 25: the slots, the pick, the fight slots, the party slots)
+local CB_XN = 3 * CB_N                   -- cb24: the global slots (1-8 bar 1, 9-16 bar 2, 17-24 bar 3): castcd / castev
+local CB_FIELD = { f = "castBarFight", p = "castBarParty", [2] = "castBar2", [3] = "castBar3" }  -- cb14 / cb15: the layer's store (nil = the out-of-combat bar, castBar); cb24: bars 2 / 3
+-- cb24: bar [b]'s (2 / 3) slot [i]'s cell, and back (a cell of an extra bar -> { b, i })
+local function cbXCol(b, i)
+    if b == 2 then return CB_X0 + i end
+    if i == CB_N then return CB_PICK_COL end
+    return CB_X0 + CB_N + i
+end
+local CB_XOF = {}
+for b = 2, 3 do for i = 1, CB_N do CB_XOF[cbXCol(b, i)] = { b = b, i = i } end end
 local CB_PAD = "WowCompanionPartyPad"    -- cb15: Party mode's pad (PadMap m77): "wc-party" on / off, "wc-u" the pick
 local S, SN, CALL = WC.S, WC.SN, WC.CALL
 local CB = { want = {}, frozen = {}, row = nil, sig = nil, pick = nil, queue = {}, ready = false, cd = {}, learned = {}, last = nil,
@@ -1379,6 +1389,15 @@ local function cbMigrate()
         local v = rawget(s, i)
         if v ~= nil and type(v) ~= "table" then s[i] = cbKeep(cbEntry(v)); changed = true end
     end
+    for b = 2, 3 do                                                     -- cb24: bars 2 / 3 keep the same { k, id } entries
+        local x = cbStore(false, b)
+        if x then
+            for i = 1, CB_N do
+                local v = rawget(x, i)
+                if v ~= nil and type(v) ~= "table" then x[i] = cbKeep(cbEntry(v)); changed = true end
+            end
+        end
+    end
     return changed
 end
 CB.migrate = cbMigrate
@@ -1448,6 +1467,17 @@ local function cbLiveView()
     return v
 end
 CB.liveView = function() local v = cbLiveView(); local out = {}; for i = 1, CB_N do out[i] = cbKeep(v[i]) end; return out end
+-- cb24: every bar's slots by GLOBAL slot (1-8 bar 1 as it casts now, 9-16 bar 2, 17-24 bar 3: one set each)
+local function cbAllLive()
+    local out, v = {}, cbLiveView()
+    for i = 1, CB_N do out[i] = v[i] end
+    for b = 2, 3 do
+        local x = cbView(b)
+        for i = 1, CB_N do out[(b - 1) * CB_N + i] = x[i] end
+    end
+    return out
+end
+CB.xcol = cbXCol
 
 -- cb9: what a thing is called and looks like (read live; nil when the game does not say it plainly)
 local function cbNum(fn) local v = SN(fn); if cbId(v) then return v end end
@@ -1509,7 +1539,7 @@ local function cbLine(e)
     return nil
 end
 
--- the cells: 0-7 the slots' things, 8 the pick (no action: it runs on the press, as a plain cell); cb14: 9-16 the fight slots
+-- the cells: 0-7 the slots' things, 8 the pick (cb24: bar 3's slot 8); cb14: 9-16 the fight slots; cb15: 17-24 the party slots; cb24: 25-39 bars 2 / 3
 -- a thing's secure attributes: type, spell, item, macrotext (all nil = no action)
 local function cbAttrs(e, line)
     if e and e.k == "spell" then
@@ -1563,11 +1593,12 @@ local function cbWrap(btn)
 end
 local function cbInit(btn, col)
     local w = CB.want[col]
+    local xcell = CB_XOF[col] ~= nil                                   -- cb24: bar 2 / 3's cell (its own thing only)
     local nt, ns, ni, nm = cbAttrs(w and w.e, w and w.line)
-    local ft, fs, fi, fm = cbAttrs(w and w.fe, w and w.fline)
-    local pt, ps, pi, pm = cbAttrs(w and w.pe, w and w.pline)          -- cb15: the party thing
-    local fightCell = col > CB_F0 and col <= CB_P0
-    local partyCell = col > CB_P0                                      -- cb15: a party cell's own: the party thing
+    local ft, fs, fi, fm = cbAttrs((not xcell) and w and w.fe or nil, w and w.fline)
+    local pt, ps, pi, pm = cbAttrs((not xcell) and w and w.pe or nil, w and w.pline)          -- cb15: the party thing
+    local fightCell = not xcell and col > CB_F0 and col <= CB_P0       -- cb24: 9-16 only
+    local partyCell = not xcell and col > CB_P0 and col <= CB_P0 + CB_N   -- cb15: a party cell's own: the party thing (cb24: 17-24 only)
     local typ = partyCell and pt or fightCell and ft or nt             -- a fight cell's own: the fight thing
     btn:SetAttribute("type", typ)
     btn:SetAttribute("spell", partyCell and ps or fightCell and fs or ns)
@@ -1575,15 +1606,17 @@ local function cbInit(btn, col)
     btn:SetAttribute("macrotext", partyCell and pm or fightCell and fm or nm)
     btn:SetAttribute("unit", nil)
     btn:SetAttribute("wc-own", partyCell and "p" or fightCell and "f" or nil)   -- cb23: the cell's own layer, read by the snippet
-    if col ~= CB_PICK_COL then
-        btn:SetAttribute("wc-n-type", nt); btn:SetAttribute("wc-n-spell", ns); btn:SetAttribute("wc-n-item", ni); btn:SetAttribute("wc-n-macrotext", nm)
-        btn:SetAttribute("wc-f-type", ft); btn:SetAttribute("wc-f-spell", fs); btn:SetAttribute("wc-f-item", fi); btn:SetAttribute("wc-f-macrotext", fm)
-        btn:SetAttribute("wc-p-type", pt); btn:SetAttribute("wc-p-spell", ps); btn:SetAttribute("wc-p-item", pi); btn:SetAttribute("wc-p-macrotext", pm)
+    -- cb24: every cell carries its things (cell 8, the retired pick, is bar 3's slot 8 now); an extra bar's cell its own thing only
+    -- (no wc-f-* / wc-p-*, wc-own nil: the snippet copies wc-n-*), no frame ref to Party mode's pad
+    btn:SetAttribute("wc-n-type", nt); btn:SetAttribute("wc-n-spell", ns); btn:SetAttribute("wc-n-item", ni); btn:SetAttribute("wc-n-macrotext", nm)
+    btn:SetAttribute("wc-f-type", ft); btn:SetAttribute("wc-f-spell", fs); btn:SetAttribute("wc-f-item", fi); btn:SetAttribute("wc-f-macrotext", fm)
+    btn:SetAttribute("wc-p-type", pt); btn:SetAttribute("wc-p-spell", ps); btn:SetAttribute("wc-p-item", pi); btn:SetAttribute("wc-p-macrotext", pm)
+    if not xcell then
         -- cb15: Party mode's pad by a frame ref (set out of combat, here only), read by the snippet at the press
         local pad, ref = cbPad(), rawget(_G, "SecureHandlerSetFrameRef")
         if pad and type(ref) == "function" then pcall(ref, btn, "wc-pad", pad) end
-        cbWrap(btn)
     end
+    cbWrap(btn)
     CB.frozen[col] = (typ or ft or pt) and w.sig or nil
     -- review: TapPad runs init only once the pad has its place, which may be long after CB.sync (a late layout, a fight's queue):
     -- the document's cells follow the cells really built, so it goes out again just after (once per build, CB.send drops a repeat)
@@ -1592,9 +1625,8 @@ local function cbInit(btn, col)
         C_Timer.After(0, function() CB.resend = nil; if type(CB.send) == "function" then pcall(CB.send) end end)
     end
 end
-local function cbClick(col)
-    if col == CB_PICK_COL then CB.pick = cbNow() end
-end
+-- cb24: no cell arms the pick any more (cell 8 is bar 3's slot 8); the Spellbook's pick is padtab 39 then 19 (WC.castBarPick)
+local function cbClick(col) end
 -- the thing's signature on its cell (a macro kind's line in it: a changed line builds again)
 local function cbSig(e, line)
     if e.k == "command" then return "c" .. e.key .. "|" .. (line or "") end
@@ -1627,6 +1659,18 @@ function CB.sync()
             if pe then want[CB_P0 + i] = w; anyP = true end             -- cb15: the party cell, the same things
         end
     end
+    for b = 2, 3 do                                                     -- cb24: bars 2 / 3, one set each, their own cells
+        local xs = cbSlots(b)
+        for i = 1, CB_N do
+            local e = xs[i]
+            if e then
+                local col, line = cbXCol(b, i), lineOf(e)
+                local sig = cbSig(e, line)
+                want[col] = { e = e, line = line, sig = sig, x = b }
+                parts[#parts + 1] = col .. "=" .. sig
+            end
+        end
+    end
     -- cb15: Party mode's pad made since the last build (PadMap makes it out of combat, maybe after this row): built again for its ref
     local sig = table.concat(parts, ",") .. ((anyP and cbPad()) and "|P" or "")
     if CB.row and sig == CB.sig then return true end
@@ -1650,9 +1694,10 @@ local function cbEntries(layer)
     local e = {}
     for i = 1, CB_N do
         local x = v[i]
-        local col = layer == "f" and (CB_F0 + i) or layer == "p" and (CB_P0 + i) or (i - 1)        -- cb15: the party cells 17-24
+        local xb = layer == 2 or layer == 3                              -- cb24: bar 2 / 3's own cells
+        local col = xb and cbXCol(layer, i) or layer == "f" and (CB_F0 + i) or layer == "p" and (CB_P0 + i) or (i - 1)        -- cb15: the party cells 17-24
         local w = CB.want[col]
-        local built = x ~= nil and w ~= nil and cbSame(layer == "f" and w.fe or layer == "p" and w.pe or w.e, x) and CB.frozen[col] == w.sig
+        local built = x ~= nil and w ~= nil and cbSame((not xb) and (layer == "f" and w.fe or layer == "p" and w.pe) or w.e, x) and CB.frozen[col] == w.sig
         if x then
             local r = { s = i, c = (built and not q[i]) and col or nil, q = (q[i] or not built) and 1 or nil }
             if x.k == "spell" then
@@ -1684,9 +1729,15 @@ function CB.doc()
     -- cb14: `f` the fight slots (their cells 9-16 while built: armed only with Show on), `show` = 1 while Show in combat is on,
     -- `fl` = 1 this add-on has the in-combat layer; cb15: `p` the party slots (cells 17-24 while built: armed only with Bar in Party
     -- mode on), `ps` = 1 while it is on, `pl` = 1 this add-on has the party layer
-    return { type = "castbar", v = CBV, n = CB_N, any = 1, mac = 1, pick = CB.row and CB_PICK_COL or nil, fight = cbFight() or nil,
+    -- cb24: no `pick` (the cell is bar 3's slot 8); `xl` = 1 this add-on has bars 2 / 3, `x` the extra bars holding something
+    local x = nil
+    for b = 2, 3 do
+        local e = cbEntries(b)
+        if #e > 0 then x = x or {}; x[#x + 1] = { b = b, e = e } end
+    end
+    return { type = "castbar", v = CBV, n = CB_N, any = 1, mac = 1, fight = cbFight() or nil,
              nopad = (not CB.row) and 1 or nil, pp = CB_PADTAB_PICK, e = cbEntries(nil), f = cbEntries("f"), show = cbShow() and 1 or nil,
-             fl = 1, p = cbEntries("p"), ps = cbPShow() and 1 or nil, pl = 1 }
+             fl = 1, p = cbEntries("p"), ps = cbPShow() and 1 or nil, pl = 1, xl = 1, x = x }
 end
 function CB.send(force)
     if type(WC.encode) ~= "function" or type(WC.send) ~= "function" then return end
@@ -1700,7 +1751,7 @@ end
 local function cbAck(ok, why, op, slot, queued, layer)
     if type(WC.encode) ~= "function" or type(WC.send) ~= "function" then return ok end
     WC.send(WC.encode({ type = "castbarack", v = CBV, ok = ok and true or false, why = why, op = op, s = slot, q = queued and 1 or nil,
-                        f = layer == "f" and 1 or nil, p = layer == "p" and 1 or nil }))
+                        f = layer == "f" and 1 or nil, p = layer == "p" and 1 or nil, b = (layer == 2 or layer == 3) and layer or nil }))
     return ok
 end
 
@@ -1756,7 +1807,7 @@ local function cbLocked(layer)
     if layer == "p" and not cbPShow() then return "cb-phidden" end
     return nil
 end
-local CB_LAYERS = { f = true, p = true }
+local CB_LAYERS = { f = true, p = true, [2] = true, [3] = true }   -- cb24: bars 2 / 3 (never locked: cbLocked)
 function CB.put(slot, kind, v, layer)
     if layer ~= nil and not CB_LAYERS[layer] then layer = nil end
     if not cbSlotOk(slot) then return cbAck(false, "slot", "put", nil, nil, layer) end
@@ -1843,7 +1894,7 @@ function CB.flushQueue()
         for _, ed in ipairs(q) do if edLayer(ed) == nil then cbApply(v, ed) end end
         for i = 1, CB_N do s[i] = cbKeep(v[i]) end
     end
-    for _, L in ipairs({ "f", "p" }) do                   -- cb14 / cb15: the in-combat and the Party mode layers' queued edits
+    for _, L in ipairs({ "f", "p", 2, 3 }) do             -- cb14 / cb15: the in-combat and the Party mode layers' queued edits; cb24: bars 2 / 3
         local lq = {}
         for _, ed in ipairs(q) do if edLayer(ed) == L then lq[#lq + 1] = ed end end
         local ls = #lq > 0 and cbStore(true, L) or nil
@@ -1937,7 +1988,7 @@ end
 -- first edge PLAYER_REGEN_DISABLED, before the lockdown): the bar's own slots, its In-combat and Party mode slots
 function CB.prefetch()
     if S(InCombatLockdown) ~= false then return end
-    for _, layer in ipairs({ false, "f", "p" }) do
+    for _, layer in ipairs({ false, "f", "p", 2, 3 }) do              -- cb24: bars 2 / 3 too
         local v = cbView(layer or nil)
         for i = 1, CB_N do
             local id = CB.cdSpell(v[i])
@@ -1995,9 +2046,9 @@ end
 function CB.cooldowns()
     local now, changed = cbNow(), false
     CB.prefetch()                                        -- cb18: the tooltip lengths while out of a fight (cached: no read twice)
-    local v = cbLiveView()                               -- cb14: a fight's set slot casts its fight spell
+    local v = cbAllLive()                                -- cb14: a fight's set slot casts its fight spell; cb24: every bar, global slots
     local get = cbSpellApi("GetSpellCooldown")
-    for i = 1, CB_N do
+    for i = 1, CB_XN do
         local id, cur = CB.cdSpell(v[i]), CB.cd[i]
         if cur and (cur.id ~= id or now >= cur.t0 + cur.d) then CB.cd[i] = nil; cur = nil; changed = true end
         if id then
@@ -2041,8 +2092,8 @@ function CB.castLanded(spellID)
     local id = SN(function() return spellID end)
     if not id then return end
     local now, hit = cbNow(), false
-    local v = cbLiveView()
-    for i = 1, CB_N do
+    local v = cbAllLive()                                -- cb24: every bar (global slots)
+    for i = 1, CB_XN do
         local sid = CB.cdSpell(v[i])
         if CB.casts(sid, id) then                        -- cb18: its override too (a talent's replacement lands by its own id)
             local d = cbLearned(id) or (sid ~= id and cbLearned(sid)) or nil
@@ -2060,11 +2111,11 @@ function CB.casts(sid, id)
     local ov = cbSpellApi("GetOverrideSpell")
     return type(ov) == "function" and cbNum(function() return ov(sid) end) == id
 end
--- cb18: the slots (1-8, in order) whose thing casts [id] now; nil = none
+-- cb18: the slots (1-8, in order) whose thing casts [id] now; nil = none. cb24: GLOBAL slots, every bar (9-16 bar 2, 17-24 bar 3)
 function CB.slotsOf(id)
     if not id then return nil end
-    local v, out = cbLiveView(), nil
-    for i = 1, CB_N do
+    local v, out = cbAllLive(), nil
+    for i = 1, CB_XN do
         if CB.casts(CB.cdSpell(v[i]), id) then out = out or {}; out[#out + 1] = i end
     end
     return out
@@ -2120,8 +2171,8 @@ end
 -- the In-combat spells' own fields and range poll): the bar's own slots, its In-combat ones with Show on, its Party mode ones with that on
 function WC.castBarStateSpells()
     local out, seen = {}, {}
-    for _, layer in ipairs({ false, "f", "p" }) do
-        if not layer or (layer == "f" and cbShow()) or (layer == "p" and cbPShow()) then
+    for _, layer in ipairs({ false, "f", "p", 2, 3 }) do              -- cb24: bars 2 / 3 always (one set each)
+        if not layer or layer == 2 or layer == 3 or (layer == "f" and cbShow()) or (layer == "p" and cbPShow()) then
             local v = cbView(layer or nil)
             for i = 1, CB_N do
                 local id = CB.cdSpell(v[i])
