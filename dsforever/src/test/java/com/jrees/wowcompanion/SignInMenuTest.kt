@@ -180,4 +180,45 @@ class SignInMenuTest {
         }
         assertEquals("Skip (Blizzard's page)", GeneralTiles.REMEMBERED)
     }
+
+    // ---- issue 707: the game's server turned a good sign-in away (309): no advice to use Blizzard's page
+
+    @Test fun aServerRefusalSaysTryAgainLaterNotBlizzardsPage() {
+        fun advised(raw: String) = BrowserLogin.advise(true, HomeLogin.reason(raw), false, false, false, true)
+        for (raw in listOf("(309)", "Status has no name. (309)", "(308)")) {
+            val r = HomeLogin.reason(raw)
+            assertFalse("$raw: no Blizzard's page advice", advised(raw))
+            assertTrue(raw, BrowserLogin.isServerRefusal(r))
+            assertTrue(raw, BrowserLogin.serverRefusal(failed = true, reason = r, restarting = false))
+            assertEquals(raw, BrowserLogin.SERVER_HINT, BrowserLogin.startHint(true, r, false, browserOn = false, restarting = false,
+                saved = true, gameUp = true, launched = false, chosen = false))
+        }
+        assertEquals("Blizzard's server turned the connection away (309)", BrowserLogin.serverLine(HomeLogin.reason("(309)")))
+        assertEquals("Try again later: this usually clears by itself", BrowserLogin.SERVER_HINT)
+        // whichever way signed in (Blizzard's page too), but not without a refusal or during a restart
+        assertTrue(BrowserLogin.serverRefusal(true, "(309)", restarting = false))
+        assertFalse(BrowserLogin.serverRefusal(false, "(309)", restarting = false))
+        assertFalse(BrowserLogin.serverRefusal(true, "(309)", restarting = true))
+        // 14500 is the wrong login, not the server: no server line, and still no advice (its own fix: Change login / the right code)
+        assertFalse(BrowserLogin.isServerRefusal("WOW_ERROR (14500)"))
+        assertFalse(advised("WOW_ERROR (14500)"))
+        assertNull(BrowserLogin.startHint(true, "WOW_ERROR (14500)", false, false, false, true, true, false, false))
+        // near misses keep the advice
+        for (raw in listOf("(3090)", "Status has no name. (14309)", "ERROR_DENIED (3)")) {
+            assertFalse(raw, BrowserLogin.isServerRefusal(HomeLogin.reason(raw)))
+            assertTrue(raw, advised(raw))
+        }
+        // the start screen: after the advice's row, before the past-login row (issue 237's reason); the words translated
+        val row = read("CompanionHost.kt").substringAfter("private fun nativeRow(").substringBefore("private var loginRevealed")
+        val server = row.indexOf("BrowserLogin.serverRefusal(s.phase == HomeLogin.Phase.FAILED, s.reason, SetupBridge.restarting) ->")
+        assertTrue(row, server > row.indexOf("BrowserLogin.advise(") && server < row.indexOf("NativeLogin.pastLogin -> null") &&
+            server < row.indexOf("NativeLogin.browserMode -> null"))
+        assertTrue("StartView.Login.NONE to BrowserLogin.serverLine(s.reason)" in row)
+        val dir = listOf("../companion/app/src/main/assets/companion/i18n", "companion/app/src/main/assets/companion/i18n").map { File(it) }.first { it.isDirectory }
+        for (l in listOf("es", "fr")) {
+            val o = org.json.JSONObject(File(dir, "$l.json").readText())
+            assertTrue(l, o.getJSONObject("plain").has(BrowserLogin.SERVER_HINT) && o.getJSONObject("plain").has(BrowserLogin.SERVER_LINE))
+            assertTrue(l, o.getJSONObject("templates").has(BrowserLogin.SERVER_LINE_CODE))
+        }
+    }
 }

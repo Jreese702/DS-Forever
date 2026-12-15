@@ -188,7 +188,28 @@ object HomeLogin {
 
     /** the start screen's line while Blizzard asks for its updated agreement ([State.legal]), and the hint under it */
     const val LEGAL_LINE = "Blizzard needs you to accept an updated agreement"
-    const val LEGAL_HINT = "Accept it in the Battle.net app or at battle.net, then restart the game"
+    /** issue 704: the Battle.net app first (its own page loads blank in the game; the app is what players confirmed works) */
+    const val LEGAL_HINT = "Open the Battle.net app on a phone or PC, accept the agreement there, then restart the game"
+
+    /**
+     * ISSUE 704 (1.0.56, "eula agree in browser not loading"): the agreement line barely showed. The game's General.log is
+     * block-buffered, so legalRequired="true" arrived only near the end of the run, and [State.reset] cleared it at the restart; the
+     * next runs never signed in far enough to say it again. So the ask is KEPT between client runs ([LegalMemo], with the time it
+     * was seen) and shown from the next run's start until a run reaches its realm or the world ([State.legalDone]), or for at most
+     * [LEGAL_KEEP_MS].
+     */
+    const val LEGAL_KEEP_MS = 7L * 24 * 60 * 60 * 1000
+
+    /** a saved ask from [savedAt] still holds at [now] (0 = none; a time in the future = a clock that moved back: dropped). Pure. */
+    fun legalKept(savedAt: Long, now: Long): Boolean = savedAt > 0L && now >= savedAt && now - savedAt < LEGAL_KEEP_MS
+
+    /** where [State] keeps the agreement's ask between client runs (prefs on the device, a plain field in the tests) */
+    interface LegalMemo {
+        /** when the ask was last seen, 0 = none */
+        fun savedAt(): Long
+        fun save(at: Long)
+        fun clear()
+    }
 
     /** the game's log: its realm connection is up (the sign-in is done; NativeLogin deletes a read login.txt then). Pure. */
     fun realmUp(raw: String): Boolean = "Realm connection connected" in raw
@@ -263,7 +284,7 @@ object HomeLogin {
      * line, or a log past [SMALL_LOG]); the user presses it on the login screen. For any other game only when the log PROVES the
      * login screen ([atLogin]): GameNative signs in through its launcher and skips that screen.
      */
-    class State {
+    class State(private val memo: LegalMemo? = null, private val now: () -> Long = System::currentTimeMillis) {
         var screen: String? = null; private set
         var phase = Phase.IDLE; private set
         var queue = 0; private set
@@ -294,8 +315,16 @@ object HomeLogin {
         var quiet = false; private set
         /** issue 569: this sign-in's form asked for a captcha ([Event.Captcha]); a new sign-in ("Glue login started") starts without */
         var captcha = false; private set
-        /** this client run's sign-in asked for Blizzard's updated agreement ([Event.Legal]); kept until the client restarts or signs in */
+        /** this client run's sign-in asked for Blizzard's updated agreement ([Event.Legal]); kept until the world or the realm */
         var legal = false; private set
+        /** issue 704: an EARLIER client run's ask ([LegalMemo]), when it was seen; 0 = none or done */
+        var legalSavedAt = runCatching { memo?.savedAt() ?: 0L }.getOrDefault(0L); private set
+        /**
+         * THE START SCREEN'S AGREEMENT LINE AND HINT (issue 704): the client runs, it holds no realm connection, and this run's sign-in
+         * asked ([legal]) or an earlier run's did within [LEGAL_KEEP_MS] - shown from the run's start, without waiting for this run's
+         * buffered log to say it again
+         */
+        val legalAsked get() = clientUp && !realm && !inWorld && (legal || legalKept(legalSavedAt, now()))
         val atLogin get() = screen == LOGIN_SCREEN
         val showRow get() = clientUp && !inWorld && ((beforeWorld && screenUp) || atLogin)
         /**
@@ -325,7 +354,7 @@ object HomeLogin {
             realm = realmUp
             // a realm connection = signed in: our run (or the game's) is over and it worked; Login stays shut until it drops
             if (realmUp) { signingIn = true; if (phase == Phase.RUNNING || phase == Phase.UNSURE) phase = Phase.IDLE }
-            if (realmUp || inWorld) pastLogin = true
+            if (realmUp || inWorld) { pastLogin = true; legalDone() }
             return before != listOf(clientUp, beforeWorld, inWorld, realm, phase, signingIn, screenUp, quiet)
         }
 
@@ -342,11 +371,11 @@ object HomeLogin {
                 }
                 Event.Started -> { phase = Phase.RUNNING; reason = ""; started = true; signingIn = true; captcha = false }
                 Event.Captcha -> captcha = true
-                Event.Legal -> legal = true
+                Event.Legal -> { legal = true; legalSavedAt = now(); runCatching { memo?.save(legalSavedAt) } }
                 is Event.Queue -> { phase = Phase.QUEUE; queue = e.position; queueAt = e.at; signingIn = true }
                 Event.Authenticator -> { phase = Phase.AUTH; signingIn = true }
                 is Event.Failed -> { phase = Phase.FAILED; reason = e.reason; signingIn = false }
-                Event.World -> { inWorld = true; pastLogin = true; phase = Phase.IDLE; legal = false }
+                Event.World -> { inWorld = true; pastLogin = true; phase = Phase.IDLE; legalDone() }
             }
             return before != listOf(screen, phase, queue, queueAt, reason, inWorld, signingIn, captcha, legal)
         }
@@ -356,6 +385,20 @@ object HomeLogin {
             screen = null; phase = Phase.IDLE; queue = 0; queueAt = ""; reason = ""; started = false
             clientUp = false; beforeWorld = false; inWorld = false; signingIn = false; realm = false; screenUp = false
             pastLogin = false; quiet = false; captcha = false; legal = false
+            // issue 704: the saved ask is NOT this run's to drop - the next run shows it again from its start
+            legalSavedAt = runCatching { memo?.savedAt() ?: 0L }.getOrDefault(0L)
+        }
+
+        /**
+         * issue 704: this run got past its sign-in (its realm connection - the watcher's network count or the log's "Realm connection
+         * connected" line - or the world): the agreement was accepted, the saved ask goes. True when something a viewer draws changed.
+         */
+        fun legalDone(): Boolean {
+            val was = legalAsked
+            val had = legal || legalSavedAt != 0L
+            legal = false; legalSavedAt = 0L
+            if (had) runCatching { memo?.clear() }
+            return was
         }
 
         /**

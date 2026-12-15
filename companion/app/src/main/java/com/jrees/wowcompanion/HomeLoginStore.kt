@@ -33,6 +33,17 @@ object HomeLoginStore {
     fun autoLogin(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_AUTO, true)
     fun setAutoLogin(ctx: Context, on: Boolean) { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_AUTO, on).apply() }
 
+    /** issue 704: when Blizzard's updated agreement was last asked at sign-in (HomeLogin.LegalMemo; no account, only a time) */
+    private const val KEY_LEGAL_AT = "legal_asked_at"
+    fun legalMemo(ctx: Context): HomeLogin.LegalMemo {
+        val prefs = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return object : HomeLogin.LegalMemo {
+            override fun savedAt() = prefs.getLong(KEY_LEGAL_AT, 0L)
+            override fun save(at: Long) { prefs.edit().putLong(KEY_LEGAL_AT, at).apply() }
+            override fun clear() { prefs.edit().remove(KEY_LEGAL_AT).apply() }
+        }
+    }
+
     /** the saved login for a login.txt; null while Auto login is off */
     fun forAutoLogin(ctx: Context): Login? = if (autoLogin(ctx) && !SetupBridge.seeding) load(ctx) else null
 

@@ -88,6 +88,7 @@ object BrowserLogin {
      */
     fun notTheWay(reason: String): Boolean {
         if (Regex("""\(\s*$WRONG_LOGIN_14500\s*\)""").containsMatchIn(reason)) return true
+        if (isServerRefusal(reason)) return true
         val r = reason.lowercase()
         return NOT_THE_WAY.any { it in r }
     }
@@ -107,6 +108,38 @@ object BrowserLogin {
         return !offer(true, r, false, false, captcha) && !notTheWay(r)
     }
 
+    // ---- the game's server turned the sign-in away (issue 707, 1.0.56: "cant login says sever down"; Battle.net accepted the login
+    // and the authenticator code, then the game's refusal (309) came, four tries in a row). Nothing on the device or in the sign-in
+    // way is wrong, so Blizzard's page is not the advice: the start screen says it is Blizzard's server and to try again later
+
+    /**
+     * the game's own codes for a refusal by its server after a good Battle.net sign-in: 309 (measured in issue 707's log, and
+     * Desktop's "WoW can't reach its servers (309)") and 308 (Desktop's same refusal). NOT 14500: that is the wrong login
+     * ([WRONG_LOGIN_14500]), which keeps its own advice
+     */
+    val SERVER_CODES = listOf("308", "309")
+
+    /** the hint under [serverLine] */
+    const val SERVER_HINT = "Try again later: this usually clears by itself"
+
+    /** [reason] is one of [SERVER_CODES] ("(309)", "Status has no name (309)"). Pure. */
+    fun isServerRefusal(reason: String?): Boolean {
+        val r = reason ?: return false
+        return SERVER_CODES.any { Regex("""\(\s*$it\s*\)""").containsMatchIn(r) }
+    }
+
+    /** the start screen says the server turned the connection away: the game refused this run's sign-in ([failed]) with one of
+     *  [SERVER_CODES], whichever sign-in way was used, and no restart is under way. Pure. */
+    fun serverRefusal(failed: Boolean, reason: String?, restarting: Boolean): Boolean = failed && !restarting && isServerRefusal(reason)
+
+    /** the start screen's line for a server refusal, with the game's code ("... away (309)"; English: the drawing translates). Pure. */
+    fun serverLine(reason: String?): String {
+        val code = SERVER_CODES.firstOrNull { reason != null && Regex("""\(\s*$it\s*\)""").containsMatchIn(reason) }
+        return if (code != null) SERVER_LINE_CODE.replace("%s", code) else SERVER_LINE
+    }
+    const val SERVER_LINE = "Blizzard's server turned the connection away"
+    const val SERVER_LINE_CODE = "Blizzard's server turned the connection away (%s)"
+
     /** the start screen's line for an advised refusal (the game's short reason; English: the drawing translates). Pure. */
     fun failedLine(reason: String): String = "Sign-in failed: $reason"
 
@@ -117,6 +150,7 @@ object BrowserLogin {
     fun startHint(failed: Boolean, reason: String?, captcha: Boolean, browserOn: Boolean, restarting: Boolean, saved: Boolean,
                   gameUp: Boolean, launched: Boolean?, chosen: Boolean): String? = when {
         showRestart(gameUp, restarting, launched, chosen) -> if (chosen) RESTART_PAGE else RESTART_SAVED
+        serverRefusal(failed, reason, restarting) -> SERVER_HINT
         advise(failed, reason, browserOn, restarting, captcha, saved) -> ADVICE_LINE
         else -> null
     }
