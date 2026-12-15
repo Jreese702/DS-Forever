@@ -22,8 +22,8 @@ text = open(cap.SRC, encoding="utf-8").read()
 pins = {a["id"]: a for a in cap.parse_pins(text)}
 check(set(pins) >= {"spoken", "polestar", "questtrail", "manners"}, "the registry's add-ons are read: %s" % sorted(pins))
 pole = pins["polestar"]
-check(pole["repo"] == "fitzforge/polestar" and pole["version"] == "0.4.5.2", "Polestar's repo and version")
-check(len(pole["pkgs"]) == 1 and pole["pkgs"][0]["tag"] == "v0.4.5.2" and pole["pkgs"][0]["bytes"] == 98939128
+check(pole["repo"] == "fitzforge/polestar" and pole["version"] == "0.5.0.2", "Polestar's repo and version")
+check(len(pole["pkgs"]) == 1 and pole["pkgs"][0]["tag"] == "v0.5.0.2" and pole["pkgs"][0]["bytes"] == 115355962
       and pole["pkgs"][0]["follow"] == ("v", "Polestar-"), "Polestar's pin and track: %s" % pole["pkgs"])
 sp = pins["spoken"]
 check([p["key"] for p in sp["pkgs"]] == ["core", "quests", "places", "readables", "bosses"], "Spoken's core and packs, each its key: %s"
@@ -69,14 +69,14 @@ def rel(tag, asset, size=1000, sha="b" * 64, pre=False, draft=False, by="fitzfor
 
 RELS = {
     "/repos/fitzforge/polestar/releases?per_page=100": [
-        rel("v0.5.0-beta.1", "Polestar-0.5.0-beta.1.zip", pre=True),
-        rel("v0.4.9", "Polestar-0.4.9.zip", draft=True),
+        rel("v0.5.1-beta.1", "Polestar-0.5.1-beta.1.zip", pre=True),
+        rel("v0.5.0.9", "Polestar-0.5.0.9.zip", draft=True),
         rel("client-v9.0", "Polestar-9.0.zip"),
-        rel("v0.4.10", "Polestar-0.4.10.zip", size=96000000, sha="c" * 64),
-        rel("v0.4.4", "Polestar-0.4.4.zip"),
-        rel("v0.4.5.2", "Polestar-0.4.5.2.zip", size=pin["bytes"], sha=pin["sha256"]),
+        rel("v0.5.0.10", "Polestar-0.5.0.10.zip", size=96000000, sha="c" * 64),
+        rel("v0.4.5.2", "Polestar-0.4.5.2.zip"),
+        rel("v0.5.0.2", "Polestar-0.5.0.2.zip", size=pin["bytes"], sha=pin["sha256"]),
     ],
-    "/repos/fitzforge/polestar/license?ref=v0.4.10": {"license": {"spdx_id": "NOASSERTION"}, "path": "LICENSE"},
+    "/repos/fitzforge/polestar/license?ref=v0.5.0.10": {"license": {"spdx_id": "NOASSERTION"}, "path": "LICENSE"},
     # Spoken: nothing newer; its core's pinned asset edited on GitHub (another digest)
     "/repos/rusty-key/spoken-wow/releases?per_page=100": [
         rel(p["tag"], p["asset"], size=p["bytes"], sha=(p["sha256"] if p["key"] != "core" else "d" * 64), by="rusty-key") for p in sp["pkgs"]],
@@ -118,10 +118,10 @@ def fake(path):
 rows = cap.check(text, fake)
 by = {(r["id"], r["key"]): r for r in rows}
 r = by[("polestar", "core")]
-check(r["newest"]["version"] == "0.4.10", "the newest plain release on the track, numbers not text (0.4.10 > 0.4.9 draft, beta, other track): %s"
+check(r["newest"]["version"] == "0.5.0.10", "the newest plain release on the track, numbers not text (0.5.0.10 > 0.5.0.9 draft, beta, other track): %s"
       % r["newest"])
-check(r["state"].startswith("NEWER: 0.4.10"), "a newer one is said: " + r["state"])
-check(r["lines"] == ['Pkg("v0.4.10", "Polestar-0.4.10.zip", 96_000_000L, "%s",' % ("c" * 64), 'version = "0.4.10"'],
+check(r["state"].startswith("NEWER: 0.5.0.10"), "a newer one is said: " + r["state"])
+check(r["lines"] == ['Pkg("v0.5.0.10", "Polestar-0.5.0.10.zip", 96_000_000L, "%s",' % ("c" * 64), 'version = "0.5.0.10"'],
       "the exact pin lines: %s" % r["lines"])
 check(r["pin_check"] == "ok", "the pinned release still as pinned")
 check(r["license"].startswith("NOASSERTION"), "the licence at the newest tag: " + r["license"])
@@ -147,7 +147,7 @@ check(lsr.get("pin_check") == "ok" and lsr.get("state") == "up to date", "LevelS
 check(sum(1 for c in calls if c.endswith("releases?per_page=100")) == 6, "one releases call per repo (LevelSmith the 6th): %s" % calls)
 check(all(c.startswith("/repos/") for c in calls), "only GitHub's read API paths")
 out = cap.report(rows)
-check("2 package(s) with a newer release" in out and "Polestar  pin v0.4.5.2" in out, "the report's lines")
+check("2 package(s) with a newer release" in out and "Polestar  pin v0.5.0.2" in out, "the report's lines")
 # a newer plain 1.2.0 out: said as NEWER with its pin lines
 RELS["/repos/racha/forever-smart-graphics/releases?per_page=100"] = [
     rel("v1.2.0", "ForeverSmartGraphics-v1.2.0.zip", size=222000, sha="a" * 64, by="racha"),

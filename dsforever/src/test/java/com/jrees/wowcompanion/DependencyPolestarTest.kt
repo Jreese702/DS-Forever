@@ -7,25 +7,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Polestar (the user, 2026-10-17), now a third-party add-on of the registry (Map's word, 1.0.9): pinned (v0.4.5.2 since 2026-12-13, test 1665; v0.4.4.2 from 2026-12-03, test 1573; v0.4.3.1 from 2026-11-27; its
+ * Polestar (the user, 2026-10-17), now a third-party add-on of the registry (Map's word, 1.0.9): pinned (v0.5.0.2 since 2026-12-15, test 1673; v0.4.5.2 from 2026-12-13, test 1665; v0.4.4.2 from 2026-12-03, test 1573; v0.4.3.1 from 2026-11-27; its
  * size and sha256), its package's folders, switched by Map's "Quest tracking"; the SHA256SUMS reader stays DependencyAddons' own
  */
 class DependencyPolestarTest {
     private val pole = ThirdPartyAddons.POLESTAR
 
     @Test fun pinnedTheZipNotTheRecorder() {
-        assertEquals("Polestar-0.4.5.2.zip", pole.core.asset)
-        assertEquals(98_939_128L, pole.core.bytes)
+        assertEquals("Polestar-0.5.0.2.zip", pole.core.asset)
+        assertEquals(115_355_962L, pole.core.bytes)
         assertTrue(pole.core.sha256.matches(Regex("[0-9a-f]{64}")))
-        // 0.4.5.2's 27 add-on folders (0.4.4.2's 23 and GroundTrail, GroupFinder, Language, trTR), Polestar first (its main one);
-        // the recorder is never among them
-        assertEquals(27, pole.core.folders.size)
+        // 0.5.0.2's 25 add-on folders (0.4.5.2's 27 less Arcade, now its own release, and GroupFinder, folded into Polestar),
+        // Polestar first (its main one); the recorder is never among them
+        assertEquals(25, pole.core.folders.size)
         assertTrue("Polestar_FreeMode" in pole.core.folders)
-        assertTrue(listOf("Polestar_GroundTrail", "Polestar_GroupFinder", "Polestar_Language", "Polestar_trTR").all { it in pole.core.folders })
+        assertTrue(listOf("Polestar_GroundTrail", "Polestar_Language", "Polestar_trTR").all { it in pole.core.folders })
+        assertTrue(listOf("Polestar_Arcade", "Polestar_GroupFinder").none { it in pole.core.folders })
         assertEquals(listOf("Polestar", "Polestar_Nav"), pole.core.folders.take(2))
         assertTrue(pole.core.folders.none { it.contains("Recorder") })
-        // 0.2's per-language guide and name packs go to the backup when 0.4 moves in
-        assertEquals(18, pole.core.former.size)
+        // 0.2's per-language guide and name packs, and 0.4.5.2's Arcade and GroupFinder, go to the backup when 0.5 moves in
+        assertEquals(20, pole.core.former.size)
+        assertTrue(pole.core.former.containsAll(listOf("Polestar_Arcade", "Polestar_GroupFinder")))
         assertTrue(pole.core.former.none { it in pole.core.folders })
         assertTrue(pole.modules.isEmpty() && pole.inUse != null)
         assertTrue(DependencyAddons.DEPS.none { it.folder == "Polestar" })        // one path in, never two
@@ -57,12 +59,12 @@ class DependencyPolestarTest {
         assertTrue(qt in ThirdPartyAddons.ALL)                                  // an installed copy can still go out by its Uninstall
     }
     /** pg1 (the Polestar tab, design_polestar A3: "Engine is internal, not a documented API"): Map.lua's WC.pg calls Polestar's private
-     *  Engine / Guides, checked name by name against the pinned v0.4.5.2 source by tools/test_polestar_tab.py's pin guard (run on
-     *  0.4.3.1, 2026-11-27, on 0.4.4.2, 2026-12-03, and on 0.4.5.2, 2026-12-13: none missing). A pin bump fails here first: re-run that guard on the new source (POLESTAR_SRC) before moving
+     *  Engine / Guides, checked name by name against the pinned v0.5.0.2 source by tools/test_polestar_tab.py's pin guard (run on
+     *  0.4.3.1, 2026-11-27, on 0.4.4.2, 2026-12-03, on 0.4.5.2, 2026-12-13, and on 0.5.0.2, 2026-12-15: none missing). A pin bump fails here first: re-run that guard on the new source (POLESTAR_SRC) before moving
      *  this line. Every package is also checked on the device before it goes in ([ThirdPartyAddons.POLESTAR_NEEDS]; PR 628 by divinesitcom) */
     @Test fun thePolestarTabsNamesAreGuardedAtThisPin() {
-        assertEquals("re-run tools/test_polestar_tab.py's pin guard on the new Polestar, then update this pin", "0.4.5.2", pole.version)
-        assertEquals("v0.4.5.2", pole.core.tag)
+        assertEquals("re-run tools/test_polestar_tab.py's pin guard on the new Polestar, then update this pin", "0.5.0.2", pole.version)
+        assertEquals("v0.5.0.2", pole.core.tag)
         // the device's own check carries the pin guard's names (Engine / Guides / ns / Compat) and Map.lua's Nav API
         val needs = pole.needs.map { it.what }.toSet()
         for (n in listOf("Engine.GetWaypoint", "Engine.Skip", "Engine.SetGuide", "Guides.GuideMatches", "ns.On", "ns.Set", "Compat.MapName",

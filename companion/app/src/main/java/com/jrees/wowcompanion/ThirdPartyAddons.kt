@@ -174,6 +174,11 @@ object ThirdPartyAddons {
      * new saved variable PolestarLanguageEarly) and Polestar_trTR (Turkish, load on demand); Core/Data.lua counts the first three as
      * companions. Every name above still defined (the pin guard run on the 0.4.5.2 source). Its one new macro write is its own
      * "PolestarTarget macro" option (qol.targetMacro, off by default); no new CVar or binding writes.
+     * v0.5.0.2 since test 1673 (2026-12-15): two folders fewer and none new: Polestar_GroupFinder is folded into Polestar (its own
+     * login check names a leftover copy to delete) and Polestar_Arcade now ships on its own (Polestar_ArcadeDB / Polestar_TetrisDB go
+     * with it); both are [Pkg.former], so an older copy goes to the backup. The same other saved variables; every name above still
+     * defined (the pin guard run on the 0.5.0.2 source); no new CVar, binding or macro writes (sources compared). Its releases now
+     * live at Polestar-Guides/polestar (GitHub forwards fitzforge/polestar there).
      * BASE INSTALL since 2026-11-12 (the user: "Lets start including this addon to the base install like questie and give a prompt"):
      * [Addon.base], switched by [PolestarGuide] (the launcher's prompt, Settings > Add-ons, Quest tracking). Still downloaded from the
      * project's own release (pinned tag, size and sha256), NEVER inside our APK (GPL-3.0: we do not redistribute it); its licence and
@@ -195,16 +200,17 @@ object ThirdPartyAddons {
         words("autoAccept", "autoTurnin", "sellJunk", "buyGoals", "autoRepair", "arrowPos")
     val POLESTAR = Addon(
         id = "polestar", title = "Polestar", what = "Walking routes to your quest goals (Shortest Path Forever's router)", by = "fitzforge",
-        license = "GPL-3.0-only", repo = "fitzforge/polestar", version = "0.4.5.2",
-        core = Pkg("v0.4.5.2", "Polestar-0.4.5.2.zip", 98_939_128L, "342826f8197266251b4053b13fb42716512a233a49d17e964b5d5d16fc6477f3",
-            listOf("Polestar", "Polestar_Nav", "Polestar_Arcade", "Polestar_Codex", "Polestar_FreeMode", "Polestar_Guides",
+        license = "GPL-3.0-only", repo = "fitzforge/polestar", version = "0.5.0.2",
+        core = Pkg("v0.5.0.2", "Polestar-0.5.0.2.zip", 115_355_962L, "afe9f0398551767efaea38a59ecd04513e26fb17ce75cf37fc7588d026fe8606",
+            listOf("Polestar", "Polestar_Nav", "Polestar_Codex", "Polestar_FreeMode", "Polestar_Guides",
                 "Polestar_Guides_Alliance", "Polestar_Guides_Horde", "Polestar_ItemDB", "Polestar_Nav_EK", "Polestar_Nav_Kalimdor",
-                "Polestar_Options", "Polestar_QuestDB", "Polestar_Skins", "Polestar_GroundTrail", "Polestar_GroupFinder", "Polestar_Language",
+                "Polestar_Options", "Polestar_QuestDB", "Polestar_Skins", "Polestar_GroundTrail", "Polestar_Language",
                 "Polestar_deDE", "Polestar_esES", "Polestar_esMX", "Polestar_frFR", "Polestar_koKR", "Polestar_ptBR", "Polestar_ruRU",
                 "Polestar_trTR", "Polestar_zhCN", "Polestar_zhTW"),
-            // 0.2.x's guide and name packs per language (0.3 moved them into Polestar_deDE ...)
+            // 0.2.x's guide and name packs per language (0.3 moved them into Polestar_deDE ...); 0.4.5.2's Arcade and GroupFinder
             former = listOf("deDE", "esES", "esMX", "frFR", "koKR", "ptBR", "ruRU", "zhCN", "zhTW")
-                .flatMap { listOf("Polestar_Guides_$it", "Polestar_Names_$it") }, follow = follow("v", "Polestar-")),
+                .flatMap { listOf("Polestar_Guides_$it", "Polestar_Names_$it") } + listOf("Polestar_Arcade", "Polestar_GroupFinder"),
+            follow = follow("v", "Polestar-")),
         inUse = { Settings.questTracking == "polestar" }, usedIn = "Add-ons › Polestar › Quest tracking", base = true,
         space = Regex("""Polestar(_\w+)?"""), scan = listOf("Polestar"), needs = POLESTAR_NEEDS)
 
@@ -258,11 +264,15 @@ object ThirdPartyAddons {
      * v1.15.26 since test 1665 (2026-12-13): the same six folders and saved variables, every name above still there, no new CVar,
      * binding or macro writes; a fight-button move fix, battleground group buffs, campsite buffs left alone, a "no thanks in a raid"
      * switch (off), Fire / Frost Ward keys of their own; nothing PadMap reads.
+     * v1.15.27 since test 1673 (2026-12-15; 1.15.28 is out, not taken: the owner's pick): the same six folders and saved variables,
+     * every name above still there, no new CVar, binding or macro writes (sources compared); hunter pets fed / revived / praised from
+     * its bar macro, an in-character interval fix, the fishing-lure reminder, /manners in a fight no longer blocked, "skip passers-by
+     * above my level" off by default, fight and cure button fixes; nothing PadMap reads.
      */
     val MANNERS = Addon(
         id = "manners", title = "Manners", what = "On Smart Y: buffs other players back, and those missing your buff",
-        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.15.26",
-        core = Pkg("v1.15.26", "Manners-v1.15.26.zip", 20_674_937L, "d6867cd8dd6643d9a2f20759c382b302ea4bdcafa096df11b44a1f83b940bfa1",
+        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.15.27",
+        core = Pkg("v1.15.27", "Manners-v1.15.27.zip", 20_679_502L, "8660408bb6636adbe0ca76d732e870fdb0ff797aa590648b8752e9be73250323",
             listOf("Manners", "Manners_Achievements", "Manners_Combat", "Manners_MyBuffs", "Manners_Pets", "Manners_Services"),
             follow = follow("v", "Manners-v")),
         space = Regex("""Manners(_\w+)?"""), scan = listOf("Manners"), needs = quoted("MannersPrompt", "macrotext"))
