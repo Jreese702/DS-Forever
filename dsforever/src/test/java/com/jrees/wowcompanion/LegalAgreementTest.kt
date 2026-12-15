@@ -115,6 +115,10 @@ class LegalAgreementTest {
         assertTrue("the line from the kept ask", "s.legalAsked -> StartView.Login.NONE to HomeLogin.LEGAL_LINE" in src)
         assertTrue("the hint from the kept ask", "s.legalAsked) { startView.hint = HomeLogin.LEGAL_HINT" in src)
         assertTrue("prefs keep it", "memo = HomeLoginStore.legalMemo(this)" in src)
+        val watch = java.io.File(listOf("../companion/app/src/main/java/com/jrees/wowcompanion/HomeLoginWatch.kt",
+            "companion/app/src/main/java/com/jrees/wowcompanion/HomeLoginWatch.kt").first { java.io.File(it).isFile }).readText()
+        assertTrue("the log's realm line clears it (no root: no network count)", "if (HomeLogin.realmUp(line) && state.legalDone()) publish()" in watch)
+        assertTrue("the watcher's State keeps it", "val state = HomeLogin.State(memo)" in watch)
         for (l in listOf("es", "fr")) {
             val json = java.io.File(listOf("../companion/app/src/main/assets/companion/i18n/$l.json",
                 "companion/app/src/main/assets/companion/i18n/$l.json").first { java.io.File(it).isFile }).readText()

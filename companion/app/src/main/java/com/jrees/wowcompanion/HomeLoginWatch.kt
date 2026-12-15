@@ -72,11 +72,9 @@ class HomeLoginWatch(
         while (trailSeen.size > TRAIL_KEEP) trailSeen.remove(trailSeen.first())
         NativeLogin.logEvent(t)
         // the game's realm connection: the saved sign-in file goes then at the latest (once per line: both logs carry the same lines)
-        if (HomeLogin.realmUp(line)) {
-            NativeLogin.realmUp("the game's log")
-            // issue 704: signed in, so the agreement was accepted (without root this line is the only realm signal)
-            if (state.legalDone()) publish()
-        }
+        if (HomeLogin.realmUp(line)) NativeLogin.realmUp("the game's log")
+        // issue 704: signed in, so the agreement was accepted (without root this line is the only realm signal)
+        if (HomeLogin.realmUp(line) && state.legalDone()) publish()
     }
 
     fun start() {
