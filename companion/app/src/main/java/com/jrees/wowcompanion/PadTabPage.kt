@@ -2644,7 +2644,7 @@ class PadTabPage(
             else -> null
         } else null
         val note = flash?.takeIf { SystemClock.uptimeMillis() < flashUntil } ?: if (m.combat && (!fixed || face)) COMBAT
-            else if (sl?.taken == true) "The game keeps this key" else problem
+            else if (sl?.taken == true) "The game keeps this key" else problem ?: unlearnedForm(m, sl)?.let { UNLEARNED_BIND.replace("%s", it.name) }
         note?.let {
             val pw = UiKit.inkPaint(24f).apply { color = Color.rgb(150, 30, 20); textAlign = Paint.Align.CENTER }
             c.drawText(TextUtils.ellipsize(Tr.t(it), TextPaint(pw), x1 - x0, TextUtils.TruncateAt.END).toString(), act.centerX(), above - 22f, pw)
@@ -2681,6 +2681,19 @@ class PadTabPage(
     private fun formBindable(sl: PadMapModel.Slot?): Boolean =
         sl != null && ctl?.on == true && view == "combat" && formNow() != null && sl.storage == null && sl.stick == null &&
             (sl.kind == PadMapModel.Kind.COMBAT || sl.kind == PadMapModel.Kind.NONE) && !(shown() == 1 && pos == 7)
+    /** issue 705's follow-up (the 12-14 review: "on the Out of combat tab, a stance whose bar was never learned stays grey with only the
+     *  small 'Shift into X once' note"): the Out of combat tab with a stance / form chosen whose own bar the game has never shown (PadMap
+     *  m57: no slots known until the player has been in it once) - the set the stance bar lies over has no bar slot there, so Bind is off;
+     *  the form it is ([UNLEARNED_BIND] says why on the red line over Bind, the touch set's and the pad's pane alike), null anywhere else */
+    private fun unlearnedForm(m: PadMapModel.Map, sl: PadMapModel.Slot?): PadMapModel.Form? {
+        if (view != "normal" || sl == null || sl.kind == PadMapModel.Kind.FIXED || sl.storage != null || stickHere()) return null
+        val st = m.stance ?: return null
+        if (st.page != page() || st.set != shown()) return null
+        val fo = m.forms.firstOrNull { it.id == (ctl?.form ?: 0) } ?: return null
+        return fo.takeIf { !it.bar }
+    }
+    /** (tests) the reason the red line over Bind gives now for an unlearned stance's place (issue 705), null none */
+    fun unlearnedBindNote(): String? = map?.let { m -> unlearnedForm(m, slotOf(m, shown(), pos))?.let { UNLEARNED_BIND.replace("%s", it.name) } }
     /** (tests) the touch set's Bind lit now */
     fun touchBindLit(): Boolean = map?.let { m ->
         val sl = slotOf(m, shown(), pos); val fixed = sl?.kind == PadMapModel.Kind.FIXED
@@ -3891,6 +3904,8 @@ class PadTabPage(
         const val B_HOLD_LOCKED = "B's Back: Hold or Double tap, on its gear's page"
         /** p78: B's Back's help lines (its page) and its pane row's hint */
         const val B_HOLD_HELP = "Hold B to go Back. A tap casts it."
+        /** issue 705: the red line over an unlearned stance's grey Bind (Out of combat); "%s" the stance / form's name */
+        const val UNLEARNED_BIND = "Switch to %s once so the game shows its bar"
         const val B_DT_HELP = "Double-tap B to go Back. A press casts it at once."
         const val B_BACK_GEAR = "Hold or Double tap: its gear"
         /** the review of 1668: B's Double tap picked while the add-ons are older than this app's (PadTabCtl before p78) */
