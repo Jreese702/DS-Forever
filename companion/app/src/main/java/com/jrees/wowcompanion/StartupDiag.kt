@@ -277,8 +277,21 @@ object StartupDiag {
             "Game closed note: ${i.gameClosed ?: "none"}; saved report: ${i.reportSaved ?: "none"}",
             "The last stage reached: ${StartupTrace.last() ?: "?"}",
             bottomLine(bottomAtReport),
-        )
+        ) + listOfNotNull(runCatching {
+            val started = GameLife.startedAtMs
+            bufferedLogNote(if (LauncherHooks.gameUp() && started > 0L) System.currentTimeMillis() - started else 0L, i.signIn,
+                HomeLoginWatch.readThisRun)
+        }.getOrNull())
     }
+
+    /** issue 710: the game up this long with no sign-in result and nothing read from General.log gets [BUFFERED_LOG_NOTE] */
+    const val BUFFERED_LOG_AFTER_MS = 60_000L
+    const val BUFFERED_LOG_NOTE = "Note: the game's sign-in result had not reached its log yet (the log is buffered)"
+
+    /** issue 710 (a BLZ51914400 report with no sign-in line): [BUFFERED_LOG_NOTE] when the game has been up [BUFFERED_LOG_AFTER_MS] or
+     *  more ([upMs]; 0 = not up), the sign-in result is NONE and nothing was read from General.log in this run ([logRead] bytes). Pure. */
+    fun bufferedLogNote(upMs: Long, signIn: SetupFlow.SignIn, logRead: Long): String? =
+        if (upMs >= BUFFERED_LOG_AFTER_MS && signIn == SetupFlow.SignIn.NONE && logRead <= 0L) BUFFERED_LOG_NOTE else null
 
     private fun updates(now: Long): List<String> = listOf(
         "App update check: " + (AppUpdate.lastCheck?.let { (c, at) -> "$c at ${ago(at, now)}" } ?: "(not run in this process)"),

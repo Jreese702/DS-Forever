@@ -2711,6 +2711,7 @@
 "Open the Battle.net app on a phone or PC, accept the agreement there, then restart the game": "Abre la app de Battle.net en un móvil o PC, acepta allí el acuerdo y reinicia el juego",
 "Blizzard's server turned the connection away": "El servidor de Blizzard rechazó la conexión",
 "Try again later: this usually clears by itself": "Inténtalo más tarde: suele arreglarse solo",
+"Battle.net turned the sign-in away (BLZ51914400)": "Battle.net rechazó el inicio de sesión (BLZ51914400)",
 "Restart game (Menu) to use Blizzard's page": "Reiniciar juego (Menú) para usar la página de Blizzard",
 "Restart game (Menu) to use the saved login": "Reiniciar juego (Menú) para usar la cuenta guardada",
 "Install failed: Blizzard's patch server did not answer: its name could not be found. Check the Wi-Fi, a VPN or an ad blocker.": "Error de instalación: el servidor de parches de Blizzard no respondió: no se encontró su nombre. Revisa el Wi-Fi, una VPN o un bloqueador de anuncios.",

@@ -140,6 +140,7 @@ class HomeLoginWatch(
         if (p != path || pid != client) {                  // another game, or a new run of its client (its log starts empty)
             path = p; client = pid; carry = ""; state.reset(); clientSeenAt = android.os.SystemClock.elapsedRealtime(); outPolls = 0
             connOffset = -1L; connCarry = ""; clientStartSec = b[6]; trailSeen.clear(); GameAccountDiag.newRun()
+            readThisRun = 0L
             // A LOG OLDER THAN THIS CLIENT is the previous run's (2026-10-05 22:01, b46: the new client was seen ~5 s before it emptied
             // the log, the old in-world log was read, and "in the world" latched for the new run - no Login row): skipped, and it does
             // not count as size, until the client empties it (then everything in it is this run's)
@@ -172,6 +173,7 @@ class HomeLoginWatch(
             try { Base64.decode(b64, Base64.DEFAULT) } catch (_: Throwable) { return }
         }
         offset += bytes.size
+        readThisRun += bytes.size
         val text = carry + String(bytes, Charsets.UTF_8).replace("\u0000", "")
         val cut = text.lastIndexOf('\n')
         carry = if (cut < 0) text.takeLast(4096) else text.substring(cut + 1).takeLast(4096)
@@ -264,6 +266,10 @@ class HomeLoginWatch(
         const val MAX_READ = 256L * 1024
         /** the trail lines remembered per client run (a sign-in writes ~10; a run with many retries stays bounded) */
         const val TRAIL_KEEP = 200
+        /** issue 710 (the report): General.log bytes read in this client run (0 = nothing yet: the game's log is block-buffered, so a
+         *  sign-in result may not have reached it); kept for the report after the client ends */
+        @Volatile var readThisRun = 0L
+            private set
     }
 }
 

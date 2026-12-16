@@ -44,7 +44,7 @@ class BrowserLoginTest {
         // issue 569: the line is BLZ51914400's or the captcha timeout's (BrowserLogin.offerLine)
         assertTrue("the offer row", offer > 0 && "StartView.Login.BROWSER to BrowserLogin.offerLine(s.reason, s.captcha)" in row)
         assertTrue("before the first-time row", offer < row.indexOf("StartView.Login.FIRST"))
-        assertTrue("browser login: no saved-login rows", row.indexOf("NativeLogin.browserMode -> null") in offer until row.indexOf("StartView.Login.FIRST"))
+        assertTrue("browser login: no saved-login rows", row.indexOf("NativeLogin.browserMode -> BrowserLogin.pageFailedLine(") in offer until row.indexOf("StartView.Login.FIRST"))
         // the button turns Browser login on and restarts the game through the launcher's own restart
         val press = host.substringAfter("startView.onBrowserLogin = {").substringBefore("\n        }\n")
         assertTrue("Settings.browserLogin = true" in press)

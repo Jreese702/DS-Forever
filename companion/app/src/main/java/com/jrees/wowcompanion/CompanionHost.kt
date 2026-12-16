@@ -7348,9 +7348,15 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // (signInHint); asked before NativeLogin.pastLogin for the same reason as the offer
         BrowserLogin.serverRefusal(s.phase == HomeLogin.Phase.FAILED, s.reason, SetupBridge.restarting) ->
             StartView.Login.NONE to BrowserLogin.serverLine(s.reason)
+        // issue 710: Blizzard's page was used and the game still said BLZ51914400 - the start screen sat on "Waiting for the game";
+        // now the refusal and "try again later" (signInHint). Asked before NativeLogin.pastLogin for the same reason as the offer
+        BrowserLogin.pageRefusal(s.phase == HomeLogin.Phase.FAILED, s.reason, Settings.browserLogin || NativeLogin.browserMode,
+            SetupBridge.restarting) -> StartView.Login.NONE to BrowserLogin.PAGE_14400_LINE
         NativeLogin.pastLogin -> null
-        // browser login: no saved-login row (the sign-in is Blizzard's page on this screen, BattleNetBrowserLogin)
-        NativeLogin.browserMode -> null
+        // browser login: no saved-login row (the sign-in is Blizzard's page on this screen, BattleNetBrowserLogin); issue 710: a
+        // refusal shows the game's own reason instead of nothing
+        NativeLogin.browserMode -> BrowserLogin.pageFailedLine(s.phase == HomeLogin.Phase.FAILED, s.reason, SetupBridge.restarting)
+            ?.let { StartView.Login.NONE to it }
         // 2026-11-07 (the user: "the sign in prompts are still appearing ... if I dont push anything fast enough"): no authenticator,
         // failure or "not signed in yet" lines either - account select read as "not signed in"; the Menu and Keyboard are the way
         !HomeLoginStore.has(this) -> StartView.Login.FIRST to "Save it once and the game signs in by itself."

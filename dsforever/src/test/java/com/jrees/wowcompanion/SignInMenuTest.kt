@@ -213,7 +213,7 @@ class SignInMenuTest {
         val row = read("CompanionHost.kt").substringAfter("private fun nativeRow(").substringBefore("private var loginRevealed")
         val server = row.indexOf("BrowserLogin.serverRefusal(s.phase == HomeLogin.Phase.FAILED, s.reason, SetupBridge.restarting) ->")
         assertTrue(row, server > row.indexOf("BrowserLogin.advise(") && server < row.indexOf("NativeLogin.pastLogin -> null") &&
-            server < row.indexOf("NativeLogin.browserMode -> null"))
+            server < row.indexOf("NativeLogin.browserMode -> BrowserLogin.pageFailedLine("))
         assertTrue("StartView.Login.NONE to BrowserLogin.serverLine(s.reason)" in row)
         val dir = listOf("../companion/app/src/main/assets/companion/i18n", "companion/app/src/main/assets/companion/i18n").map { File(it) }.first { it.isDirectory }
         for (l in listOf("es", "fr")) {
