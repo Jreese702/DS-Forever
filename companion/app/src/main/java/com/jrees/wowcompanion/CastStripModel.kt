@@ -243,6 +243,14 @@ object CastStripModel {
     }
     /** the More bars the app may lay now: [want] (the record's), none while the add-on has no bars 2 and 3 ([Bar.xl]) */
     fun moreBarsNow(want: Int, bar: Bar?): Int = if (bar?.xl == true) want.coerceIn(0, MORE_MAX) else 0
+    /** MORE BARS, single screen mode's corner (the user's pick 2026-12-15: "via the page tab"): the corner shows half [page] (1 = slots
+     *  1-4, 2 = 5-8) of bar [bar]; the page tab / a swipe asks for half [ask]. Answer: the (half, bar) shown next - bar 1's halves, then
+     *  bar 2's, then bar 3's, round again, over the [bars] that are on (1 = exactly the old two pages) */
+    fun cornerStep(page: Int, bar: Int, bars: Int, ask: Int): Pair<Int, Int> {
+        val n = bars.coerceIn(1, BARS)
+        if (ask == 2) return 2 to bar.coerceIn(1, n)
+        return 1 to (if (page == 2) bar.coerceIn(1, n) % n + 1 else bar.coerceIn(1, n))
+    }
     /** the Controller room's bar view of bar [b] (1: "castbar") and back */
     fun xView(b: Int): String = if (b <= 1) "castbar" else "castbar$b"
     fun barOfView(v: String?): Int = when (v) { "castbar2" -> 2; "castbar3" -> 3; else -> 1 }

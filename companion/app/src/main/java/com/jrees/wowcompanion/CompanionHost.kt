@@ -1562,7 +1562,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         }
         homeView.onEditSlotsBar = { b -> controllerView.openOnCastBar(CastStripModel.xView(b)); pickRoom(Room.CONTROLLER) }
         // the More bars count from Edit Home or Settings: the add-on hears it at once (Y in the room steps the bars that are on)
-        HomeSettings.onMoreBars = { _ -> ui.post { controllerView.moreBarsSync() } }
+        HomeSettings.onMoreBars = { _ -> ui.post { controllerView.moreBarsSync(); homeView.dockCastTabSync() } }
         homeView.onEditFilters = { showChatRoom(); chatView.post { chatView.openFilters() } }
         // 1518 (the autosave): the add-on hears the record's D-pad sides and fight bar only once edit mode is not live (Done, Discard,
         // a fight, another room); while it is, the pictures preview the draft
