@@ -3094,6 +3094,8 @@ class HomeView(
      * cb23 THE ONE-TIME NOTE (the user's pick 2026-12-08, "One-time hint"): the first + ever shown on the tap-to-cast bar (Home's, or the
      * corner's in single screen mode) says "Hold a skill to edit" once - Home's short pill over the bar, the corner's on the top screen's
      * hint plate ([onDockHint]) - and the app's prefs remember it: never again.
+     * MORE BARS (resume of 653): bars 2 and 3 show it too, on purpose - the hold it names works there (castEditHand opens the wide edit
+     * on the held bar's own slots, its drops sent with that bar's global slots), and its words name no bar (MoreCastBarsHoldHintTest)
      */
     private fun castHoldHint(from: CastStripView) {
         if (!CastBarArrange.holdHintNow(CastBarArrange.Act.Arm(0), HomeSettings.castEditHinted)) return
