@@ -141,8 +141,24 @@ object BrowserLogin {
     const val SERVER_LINE = "Blizzard's server turned the connection away"
     const val SERVER_LINE_CODE = "Blizzard's server turned the connection away (%s)"
 
+    // ---- issue 710: Blizzard's page was used and the game still refused the sign-in with BLZ51914400. The offer ([offer]) is only
+    // for the saved login, so the start screen used to stay on "Waiting for the game". Now it says so and to try again later
+    // (SERVER_HINT under it); never the Windows ID switch (the user: not recommended for 14400)
+
+    /** the start screen's line after a BLZ51914400 refusal while Blizzard's page was used (English: the drawing translates) */
+    const val PAGE_14400_LINE = "Battle.net turned the sign-in away (BLZ51914400)"
+
+    /** the start screen says [PAGE_14400_LINE]: the game refused this run's sign-in ([failed]) with BLZ51914400, Blizzard's page was
+     *  used ([browserOn]: chosen, or this run's way) and no restart is under way. Pure. */
+    fun pageRefusal(failed: Boolean, reason: String?, browserOn: Boolean, restarting: Boolean): Boolean =
+        failed && browserOn && !restarting && isBlz14400(reason)
+
     /** the start screen's line for an advised refusal (the game's short reason; English: the drawing translates). Pure. */
     fun failedLine(reason: String): String = "Sign-in failed: $reason"
+
+    /** issue 710: Blizzard's page's row after any OTHER refusal: the game's own reason ([failedLine]), else null (no row, as before). Pure. */
+    fun pageFailedLine(failed: Boolean, reason: String?, restarting: Boolean): String? =
+        reason?.takeIf { failed && !restarting && it.isNotBlank() }?.let(::failedLine)
 
     /**
      * the one line under the start screen's line, or null: [RESTART_PAGE] / [RESTART_SAVED] while the running game started the other
@@ -152,6 +168,7 @@ object BrowserLogin {
                   gameUp: Boolean, launched: Boolean?, chosen: Boolean): String? = when {
         showRestart(gameUp, restarting, launched, chosen) -> if (chosen) RESTART_PAGE else RESTART_SAVED
         serverRefusal(failed, reason, restarting) -> SERVER_HINT
+        pageRefusal(failed, reason, browserOn, restarting) -> SERVER_HINT
         advise(failed, reason, browserOn, restarting, captcha, saved) -> ADVICE_LINE
         else -> null
     }

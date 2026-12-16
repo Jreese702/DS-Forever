@@ -67,7 +67,8 @@ class RadialCooldownTest {
         BlockTally.note(JSONObject("""{"ev":"other","n":3}"""))
         assertEquals(1, BlockTally.forbidden)
         assertEquals(1, BlockTally.blocked)
-        assertEquals("Blocked actions this run: forbidden 1, blocked 1 (last: WowCompanionSocial blocked GetMOTD())", BlockTally.line())
+        // issue 708: the line goes on with when / which room and the top functions
+        assertTrue(BlockTally.line(), BlockTally.line().startsWith("Blocked actions this run: forbidden 1, blocked 1 (last: WowCompanionSocial blocked GetMOTD()); first "))
         BlockTally.note(JSONObject("""{"ev":"forbidden","who":"WowCompanionSpells","fn":"X()","n":20}"""))
         assertTrue(BlockTally.line().contains("maybe more"))
     }

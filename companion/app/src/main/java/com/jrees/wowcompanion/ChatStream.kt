@@ -36,6 +36,8 @@ class ChatStream(
     private val now: () -> Long = { System.currentTimeMillis() },
     val field: Boolean = false,
     private val maxLen: Int = MAX,
+    /** issue 708: the game is streamed from a PC (PlayGate.streamingNow): answers take longer, so the wait is longer and a lost check is asked again */
+    private val streaming: () -> Boolean = { false },
 ) {
     companion object {
         const val BACK = 12; const val CLEAR = 13; const val TGT = 14; const val BODY = 15; const val SEND = 23
@@ -49,6 +51,14 @@ class ChatStream(
         const val REST_MS = 80L
         /** how long a check (15) or a send (23) may go unanswered before the send is given up, the text kept */
         const val ANSWER_MS = 4000L
+        /** issue 708: the same wait while the game is streamed from a PC (the stream's own delay both ways) */
+        const val STREAM_ANSWER_MS = 7000L
+        /** issue 708: the refusals' wording (never "the add-on" alone: a player read that as "the add-on is not working") */
+        const val NO_ANSWER = "No answer from the game. Try Send again."
+        const val LETTERS_LOST = "Some letters were lost on the way. Try Send again."
+        /** the same for a [field] stream (a rename, the mail field): those rooms have no Send button, so no "Try Send again" */
+        const val NO_ANSWER_FIELD = "No answer from the game"
+        const val LETTERS_LOST_FIELD = "Some letters were lost on the way"
         const val MAX = 255
         const val TARGET_MAX = 48
         /** the types and their cells; WHISPER goes to the spelt target */
@@ -123,6 +133,12 @@ class ChatStream(
                      /** chat32: the add-on armed its /command cell with this body (the check's answer) */
                      val cmd: Boolean = false)
 
+    /**
+     * Issue 708: what the last refusal was, for the WCCHAT log line and the problem report (ChatRefusals). Never the text, never the
+     * game's own reason (it can name a player): a short code, the step it stopped at, the full re-types, ms since the tap, stream or not.
+     */
+    data class Refusal(val reason: String, val step: String, val retypes: Int, val sinceTapMs: Long, val streaming: Boolean, val asked: Int)
+
     sealed class Event {
         object Sent : Event() { override fun toString() = "Sent" }
         data class Refused(val why: String) : Event()
@@ -130,6 +146,21 @@ class ChatStream(
     }
 
     var onEvent: (Event) -> Unit = {}
+
+    /** issue 708: the last refusal's facts, set just before its [Event.Refused] */
+    var lastRefusal: Refusal? = null; private set
+
+    /** issue 708: how long a check or a send may go unanswered: longer while streaming, today's timing on the device */
+    fun answerMs(): Long = if (isStreaming()) STREAM_ANSWER_MS else ANSWER_MS
+    /** issue 708: the no-answer wording: Chat's own sends say "Try Send again", a [field] stream the plain words */
+    private fun noAnswer() = if (field) NO_ANSWER_FIELD else NO_ANSWER
+    private fun isStreaming(): Boolean = try { streaming() } catch (_: Throwable) { false }
+
+    /** a refusal: its facts kept ([lastRefusal]), then the event; [reason] a short code, [at] when the tap was */
+    private fun refuse(why: String, reason: String, stepName: String, at: Long) {
+        lastRefusal = Refusal(reason, stepName, lastRetypes, (now() - at).coerceAtLeast(0L), isStreaming(), checkAsks)
+        onEvent(Event.Refused(why))
+    }
 
     // ---- what the add-on will hold once every tap so far has landed (the optimistic mirror)
     var body = ""; private set
@@ -151,6 +182,9 @@ class ChatStream(
     private var step = Step.NONE
     private var stepAt = 0L
     private var tries = 0
+    /** issue 708: checks (15) asked for this send; while streaming a check nobody answered is asked once more */
+    private var checkAsks = 0
+    private var reasked = false
     private var pendingQuick = -1        // a preset waiting for its type to be confirmed
     // 15s handed over and not answered yet: a check's answer is the one that answers the LAST 15 (a resync taps one of its own)
     private var pendingBody = 0
@@ -313,14 +347,14 @@ class ChatStream(
      */
     fun send(): Boolean {
         if (sending || body.isBlank()) return false
-        tries = 0
+        tries = 0; checkAsks = 0; reasked = false
         lastCheckMs = -1L; lastSendMs = -1L; lastRetypes = 0; lastQueuedMs = copyLeftMs(); checkStart = now()
         return check()
     }
 
     private fun check(): Boolean {
-        step = Step.CHECK; stepAt = now()
-        if (!go(listOf("chq" to BODY))) { step = Step.NONE; onEvent(Event.Refused("The game is not ready")); return false }
+        step = Step.CHECK; stepAt = now(); checkAsks++
+        if (!go(listOf("chq" to BODY))) { step = Step.NONE; refuse("The game is not ready", "not_ready", "check", checkStart); return false }
         into = "body"
         return true
     }
@@ -329,7 +363,7 @@ class ChatStream(
     fun quick(k: Int): Boolean {
         if (k !in ChatLinks.PRESETS.indices || sending) return false
         if (heardType == type) return go(listOf("chq" to k)).also { if (it) onEvent(Event.QuickSent(k)) }
-        pendingQuick = k; quickAt = now()
+        pendingQuick = k; quickAt = now(); lastRetypes = 0; checkAsks = 0   // a quick refusal's facts are its own, not the last send's
         return go(listOf("chq" to (TYPES[type] ?: 16)))
     }
 
@@ -340,7 +374,7 @@ class ChatStream(
             if (h.op == "type" && pendingQuick >= 0 && h.ty == type) {
                 val k = pendingQuick; pendingQuick = -1
                 if (go(listOf("chq" to k))) onEvent(Event.QuickSent(k))
-            } else if (h.op == "send" && !h.ok) onEvent(Event.Refused(h.why ?: "The game refused it"))
+            } else if (h.op == "send" && !h.ok) refuse(h.why ?: "The game refused it", "game_refused", "quick", quickAt)
             return
         }
         heardT = h
@@ -356,18 +390,18 @@ class ChatStream(
             // not running"): the add-on's own reason at once, never two more full re-types ending in "did not get all the letters"
             step == Step.CHECK && h.op == "body" && !h.ok -> {
                 step = Step.NONE
-                onEvent(Event.Refused(h.why ?: "The game refused it"))
+                refuse(h.why ?: "The game refused it", "check_refused", "check", checkStart)
             }
             step == Step.CHECK && h.op == "body" -> {
                 if (matches(h)) {
                     // chat32: a /command runs from the add-on's command cell (as the game's chat box would run it), never Send
                     val command = !field && body.startsWith("/")
-                    if (command && !h.cmd) { step = Step.NONE; onEvent(Event.Refused("Commands can't be sent during a fight")); return }
+                    if (command && !h.cmd) { step = Step.NONE; refuse("Commands can't be sent during a fight", "command_fight", "check", checkStart); return }
                     step = Step.SEND; stepAt = now(); lastCheckMs = stepAt - checkStart
-                    if (!go(listOf(if (command) "chcmd" to 0 else "chq" to SEND))) { step = Step.NONE; onEvent(Event.Refused("The game is not ready")) }
+                    if (!go(listOf(if (command) "chcmd" to 0 else "chq" to SEND))) { step = Step.NONE; refuse("The game is not ready", "not_ready", "send", checkStart) }
                 } else if (++tries > 2) {
                     step = Step.NONE
-                    onEvent(Event.Refused("The add-on did not get all the letters"))
+                    refuse(if (field) LETTERS_LOST_FIELD else LETTERS_LOST, "letters_lost", "check", checkStart)
                 } else {
                     lastRetypes++
                     resync(); check()
@@ -379,7 +413,7 @@ class ChatStream(
                 if (h.ok) {
                     body = ""
                     onEvent(Event.Sent)
-                } else onEvent(Event.Refused(h.why ?: "The game refused it"))
+                } else refuse(h.why ?: "The game refused it", "game_refused", "send", checkStart)
             }
         }
     }
@@ -387,14 +421,20 @@ class ChatStream(
     /** the view's clock tick: a check or send nobody answered is given up, the text kept */
     fun tick() {
         val t = now()
-        if (step != Step.NONE && t - stepAt > ANSWER_MS) {
-            step = Step.NONE
+        val wait = answerMs()
+        if (step != Step.NONE && t - stepAt > wait) {
+            val was = step
             pendingBody = 0             // whatever was lost stays lost: the next send starts counting afresh
-            onEvent(Event.Refused("No answer from the add-on"))
+            // issue 708: while streaming, a check nobody answered is asked ONCE more (a check is no game action; a Send never is)
+            if (was == Step.CHECK && isStreaming() && !reasked) { reasked = true; check() }
+            else {
+                step = Step.NONE
+                refuse(noAnswer(), "no_answer", if (was == Step.CHECK) "check" else "send", checkStart)
+            }
         }
-        if (pendingQuick >= 0 && t - quickAt > ANSWER_MS) {
+        if (pendingQuick >= 0 && t - quickAt > wait) {
             pendingQuick = -1
-            onEvent(Event.Refused("No answer from the add-on"))
+            refuse(noAnswer(), "no_answer", "quick", quickAt)
         }
     }
 

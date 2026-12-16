@@ -73,7 +73,7 @@ def game_closes(L):
 
 # ---------------------------------------------------------------- 1. dark from the first frame, then the room's take holds it
 L = boot()
-check(L.eval('WowCompanion.capture.version') == 24, "the capture is version 24 (preHide)", L.eval('WowCompanion.capture.version'))
+check(L.eval('WowCompanion.capture.version') >= 24, "the capture is version 24 or later (preHide)", L.eval('WowCompanion.capture.version'))
 check(alpha(L) == 1.0 and not shown(L), "before: the game's window closed, alpha 1", (alpha(L), shown(L)))
 game_opens(L, ours_first=True)
 check(shown(L) and alpha(L) == 0.0, "THE GAME OPENS IT (our event first): dark at once, before any timer or document", (shown(L), alpha(L)))

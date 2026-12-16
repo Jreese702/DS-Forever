@@ -98,4 +98,18 @@ class LogSieveTest {
         val ns = LogSieve.compactFrames(nat)
         assertEquals(listOf(nat[0], nat[1], nat[2], "  native: #02-#09 (8 more native frames)", nat.last()), ns)
     }
+    /** issue 709: the blocked actions and our Lua errors (W level) are important: never trimmed with the ordinary lines */
+    @Test fun blockedActionsAndLuaErrorsAreImportant() {
+        val lines = buildList {
+            add(l("02:00:00.000", 3000, 'W', "WCBLOCK", "WowCompanionInteract blocked: RollOnLoot() (n 1)"))
+            add(l("02:00:01.000", 3000, 'W', "WCLUAERR", "Blizzard_GroupLoot: x.lua:1: bad (1 this load)"))
+            for (i in 0 until LogSieve.MAX_ORDINARY + 50) add(l("02:01:%02d.%03d".format(i / 10 % 60, i % 1000), 3000, 'I', "WCROLL", "roll $i start"))
+        }
+        val s = LogSieve.sieve(lines)
+        val head = s.indexOf("===== errors, crashes, exits, setup and sign-in =====")
+        assertTrue(head > 0)
+        assertTrue(s.indexOf("RollOnLoot()") > head)
+        assertTrue(s.indexOf("Blizzard_GroupLoot") > head)
+        assertTrue(s.contains("[50 older lines cut]"))                     // the roll lines are ordinary: the newest kept
+    }
 }

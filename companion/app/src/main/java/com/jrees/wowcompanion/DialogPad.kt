@@ -38,21 +38,4 @@ object DialogPad {
      * AddOns list stays the player's way to turn an add-on off). The words a finger on Disable gets.
      */
     const val NEVER_NOTE = "Turn add-ons off in AddOns at character select."
-
-
-    /** the roll kind [key] answers on a roll that allows [need] / [greed] / [transmog], or null */
-    fun rollKind(key: String, need: Boolean, greed: Boolean, transmog: Boolean): String? = when (key) {
-        "PAD1" -> if (need) "need" else null
-        "PAD3" -> if (greed) "greed" else if (transmog) "transmog" else null
-        "PAD2" -> "pass"
-        else -> null
-    }
-
-    /** Left / Right: the roll id to show next among [ids] from [cur] (no wrap), or null when [key] is no move */
-    fun rollMove(key: String, ids: List<Int>, cur: Int): Int? {
-        val d = when (key) { "PADDLEFT" -> -1; "PADDRIGHT" -> 1; else -> return null }
-        if (ids.isEmpty()) return null
-        val i = ids.indexOf(cur).coerceAtLeast(0)
-        return ids[(i + d).coerceIn(0, ids.size - 1)]
-    }
 }

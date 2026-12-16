@@ -293,6 +293,43 @@ chk("d34: answered, the game still offering it: a document without the roll, the
 gf.shown = false
 DROP(51)
 chk("the game drops it (its frame hides itself): undimmed (" .. tostring(gf.alpha) .. ")", gf.alpha == 1)
+
+-- 11. d38 / i195 (issue 709: errors on the roll window, could not Need / Greed, the report's log had rolled past): ONE SHORT LINE PER ROLL
+-- EVENT for the app - start, our press (who held A / X), each answer the game took, the bind confirm, the drop; never an item name
+local function RL() local t = {}; for _, x in ipairs(SENT) do if type(x) == "table" and x.type == "cap" and x.probe == "roll" then t[#t + 1] = x.roll end end; return t end
+local function SEQ(l) local t = {}; for _, r in ipairs(l) do t[#t + 1] = r.ev .. ":" .. tostring(r.id) .. (r.kind and (":" .. r.kind) or "")
+    .. (r.pad and (":" .. r.pad) or "") .. (r.ok and (":ok" .. r.ok) or "") .. (r.asked and ":asked" or "") .. (r.res and (":" .. r.res) or "") end
+    return table.concat(t, " | ") end
+SENT = {}
+START({ id = 61, name = "Odd Ring", q = 2 })
+ACT.roll(61, "greed")
+ACT.roll(61, "need")
+DROP(61)
+local s1 = SEQ(RL())
+-- d40 (the rolls hold takes the controller by itself the moment a roll is listed out of a fight): the first press finds "dialogs" holding;
+-- the roll answered (none listed any more), it has let go: the second finds the game
+chk("d38: start, our press (d40: the rolls hold held A / X), the answer, a second press refused, the drop (" .. s1 .. ")",
+    s1 == "start:61 | press:61:greed:dialogs:pressed | answer:61:greed:ok0 | press:61:need:game:already rolled | drop:61")
+-- a bind-on-pickup Need: the game asks first, the confirm's Okay is the answer; one of our holders held the pad at the press
+local realState = WowCompanion.capture.state
+WowCompanion.capture.state = function() return { holder = "pad:bags" } end
+SENT = {}
+START({ id = 62, name = "Odd Helm", q = 3, bop = true })
+ACT.roll(62, "need")
+ConfirmLootRoll(62, 1)
+DROP(62)
+WowCompanion.capture.state = realState
+local s2 = SEQ(RL())
+chk("d38: a BoP Need - press (our holder pad:bags), the game's ask, the asked answer, the confirmed answer, the drop (" .. s2 .. ")",
+    s2 == "start:62 | press:62:need:pad:bags:pressed | ask:62:need | answer:62:need:ok0:asked | answer:62:need:ok1 | drop:62")
+local named = false
+for _, r in ipairs(RL()) do for _, v in pairs(r) do if type(v) == "string" and v:find("Odd") then named = true end end end
+chk("d38: no item name in any roll line", not named)
+-- at most D.ROLL_LOG_CAP (300) a UI load
+SENT = {}
+for _ = 1, 400 do WowCompanion.dialogs.rollLog("start", 70) end
+local l3 = RL()
+chk("d38: capped at 300 a UI load (" .. #l3 .. " more, last n " .. tostring(l3[#l3] and l3[#l3].n) .. ")", #l3 > 0 and l3[#l3].n == 300)
 return table.concat(out, "\n")
 '''
 
