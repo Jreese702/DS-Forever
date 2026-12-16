@@ -351,9 +351,34 @@ data class HomeLayout(
      * across, then to not laid, where a column would go under its minimum ([HomeLayoutSolver.Result.xUnlaid])
      */
     enum class XDock {
-        OFF, WITH, UNDER_CHAT, UNDER_MAP, ACROSS;
+        OFF, WITH, UNDER_CHAT, UNDER_MAP, ACROSS,
+        /** MORE BARS at the TOP (resume of 653, the brief's item 2: "placed at the TOP and dragged in Edit Home, the same way bar 1
+         *  can"): the top of the chat's / the map's column, or across both at the top - under the band (and under bar 1 when it lies at
+         *  the top of the same width), the column's parts stacked under it. Added LAST: a record's words are names, an older build
+         *  reads these as Off */
+        ABOVE_CHAT, ABOVE_MAP, ACROSS_TOP;
         /** the module whose column it lies in (null: off, with bar 1, across) */
-        val column: HomeModule? get() = when (this) { UNDER_CHAT -> HomeModule.CHAT; UNDER_MAP -> HomeModule.MAP; else -> null }
+        val column: HomeModule? get() = when (this) {
+            UNDER_CHAT, ABOVE_CHAT -> HomeModule.CHAT
+            UNDER_MAP, ABOVE_MAP -> HomeModule.MAP
+            else -> null
+        }
+        /** at the TOP of its column(s), not the foot */
+        val top: Boolean get() = this == ABOVE_CHAT || this == ABOVE_MAP || this == ACROSS_TOP
+        /** an Above / Below edge to pick (a column's place, or Across) - as bar 1's [CastDock.hasEdge] */
+        val hasEdge: Boolean get() = column != null || this == ACROSS || this == ACROSS_TOP
+        /** the same place at the top ([b]) or the foot (Off and With bar 1 unchanged) */
+        fun withTop(b: Boolean): XDock = when (column) {
+            HomeModule.CHAT -> if (b) ABOVE_CHAT else UNDER_CHAT
+            HomeModule.MAP -> if (b) ABOVE_MAP else UNDER_MAP
+            else -> when (this) { ACROSS, ACROSS_TOP -> if (b) ACROSS_TOP else ACROSS; else -> this }
+        }
+        /** the place in [c]'s column keeping its edge (from Off, With bar 1 or Across: Across's edge, else the foot) */
+        fun withColumn(c: HomeModule): XDock = when (c) {
+            HomeModule.CHAT -> if (top) ABOVE_CHAT else UNDER_CHAT
+            HomeModule.MAP -> if (top) ABOVE_MAP else UNDER_MAP
+            else -> this
+        }
     }
     /** MORE BARS: More bar [b]'s (2 or 3) place on this page */
     fun xdock(b: Int): XDock = when (b) { 2 -> cast2; 3 -> cast3; else -> XDock.OFF }

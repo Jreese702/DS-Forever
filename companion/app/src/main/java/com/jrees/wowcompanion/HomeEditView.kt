@@ -177,6 +177,10 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         (p[HomePart.BUFFS] ?: host.buffsLine())?.let { putBox(EditStop.BUFFS, it) }
         val bs = castNow(p)
         if (bs.isNotEmpty()) { val o = putBox(EditStop.CAST, bs[0]); for (i in 1 until bs.size) o.union(bs[i]) }
+        // MORE BARS (resume of 653): bars 2 and 3 are widgets as bar 1 is - framed, a cursor stop, a finger lifts and drags them (laid
+        // only while More bars covers them: no box, no widget)
+        p[HomePart.CASTX2]?.let { putBox(EditStop.CAST_X2, it) }
+        p[HomePart.CASTX3]?.let { putBox(EditStop.CAST_X3, it) }
         return wbNow
     }
     private val wbNow = LinkedHashMap<EditStop, RectF>()
@@ -636,6 +640,8 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
             EditStop.METER -> b[HomePart.METER]?.let { listOf(r(it)) }
             EditStop.BAGS -> b[HomePart.BAGS]?.let { listOf(r(it)) }
             EditStop.TRACKPAD -> b[HomePart.TRACKPAD]?.let { listOf(r(it)) }
+            EditStop.CAST_X2 -> b[HomePart.CASTX2]?.let { listOf(r(it)) }
+            EditStop.CAST_X3 -> b[HomePart.CASTX3]?.let { listOf(r(it)) }
             // HOME MODULES: the Buffs module's own box, else (its line in the party list) the list's
             // (HOME DOCKS: on the map - the map's top under its zone band, where its rows lie)
             EditStop.BUFFS -> (b[HomePart.BUFFS] ?: if (l.buffsDock == HomeLayout.ModDock.ON_MAP) b[HomePart.MAP]?.let { m ->
@@ -2203,7 +2209,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
 
     companion object {
         /** the stops a finger finds, first first (the riders over the modules; the band's pieces before them all: [bandAt]) */
-        private val TOUCH_ORDER = listOf(EditStop.QUEST, EditStop.CAST, EditStop.BUFFS, EditStop.PARTY, EditStop.METER, EditStop.BAGS, EditStop.TRACKPAD, EditStop.CHAT, EditStop.MAP)
+        private val TOUCH_ORDER = listOf(EditStop.QUEST, EditStop.CAST, EditStop.CAST_X2, EditStop.CAST_X3, EditStop.BUFFS, EditStop.PARTY, EditStop.METER, EditStop.BAGS, EditStop.TRACKPAD, EditStop.CHAT, EditStop.MAP)
         /** EDIT TABS: the tab row's height over Home's frame (the page zoomed out under it), its tabs' place and size */
         const val TAB_ROW = 76f
         const val TAB_TOP = 6f
