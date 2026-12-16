@@ -147,8 +147,10 @@ object HomeLayoutSolver {
         var lay = emptyList<Pair<Int, HomeLayout.XDock>>()
         val unlaid = LinkedHashSet<Int>()
         for (b in want) {
-            val d = l.xdock(b).let { if (l.chatOff && it == HomeLayout.XDock.UNDER_CHAT) HomeLayout.XDock.UNDER_MAP else it }
-            val fit = listOf(d, HomeLayout.XDock.ACROSS).distinct().firstOrNull { t ->
+            // (the chat off Home: a bar in the chat's column goes to the map's, at the same edge)
+            val d = l.xdock(b).let { if (l.chatOff && it.column == HomeModule.CHAT) it.withColumn(HomeModule.MAP) else it }
+            // (a TOP place falls back to across at the top first, then across at the foot)
+            val fit = listOf(d, if (d.top) HomeLayout.XDock.ACROSS_TOP else HomeLayout.XDock.ACROSS, HomeLayout.XDock.ACROSS).distinct().firstOrNull { t ->
                 val r = placesNoMeter(l, s, lay + (b to t))
                 xHolds(base, r) && HomeLayoutRules.problems(l, s, strip(r)).all { it in baseProblems }
             }
@@ -167,8 +169,66 @@ object HomeLayoutSolver {
         if (p != null && p0 != null && p.h < p0.h - 0.01f) return false                  // the party list is moved, never squashed
         return true
     }
+    /**
+     * MORE BARS, OUTSIDE EDIT HOME (resume of 653, the brief's item 3): bar 1 never says anything about room outside Edit Home (it
+     * falls back or slides away), so a More bar placed where it finds no room is named next to Settings' More bars row instead. The
+     * More bars (2, 3) placed on ANY tab of record [rec] that its page cannot lay ([Result.xUnlaid]) - each tab's page as Home lays it:
+     * Out of combat at rest, In combat in the fight's takeover, Party mode with Party mode on. [s] = Home's state now (its size, the
+     * card, the party list); empty with More bars None
+     */
+    fun xNoRoom(rec: HomeLayout, s: State): Set<Int> {
+        if (rec.moreBars <= 0) return emptySet()
+        val out = sortedSetOf<Int>()
+        for (t in HomeTab.values()) {
+            val p = rec.forTab(t)
+            if ((2..CastStripModel.BARS).none { p.xOn(it) }) continue
+            val st = when (t) {
+                HomeTab.OUT -> s.copy(full = null, takeover = false, partyFight = false, keepBand = false)
+                HomeTab.COMBAT -> s.copy(full = null, takeover = true, partyFight = false, keepBand = false)
+                HomeTab.PARTY -> s.copy(full = null, takeover = false, partyOn = s.party != null, keepBand = false)
+            }
+            out += places(p, st).xUnlaid
+        }
+        return out
+    }
+
     /** More bar [b]'s part on Home */
     fun xPart(b: Int): HomePart = if (b == 3) HomePart.CASTX3 else HomePart.CASTX2
+
+    /** a More bar's height over [x0]..[x1] (a column's four slots, or all eight past half the page) */
+    private fun xBarH(s: State, x0: Float, x1: Float): Float {
+        val n = if (x1 - x0 > s.w / 2f + 1f) CastStripModel.SLOTS else CastStripModel.VISIBLE
+        return CastStripModel.slotSide(n, x1 - x0, CastStripModel.MAX_SIDE) + 2 * CastStripModel.PAD
+    }
+
+    /**
+     * MORE BARS AT THE TOP (resume of 653: "placed at the TOP and dragged in Edit Home, the same way bar 1 can"): the More bars [xs] at
+     * a top place, laid FIRST in their column(s) from [colTop] - under bar 1 when it lies at the top over the same width ([bar1], null
+     * when it is not there or slid away) and under an earlier top More bar - so the column's parts (a top party list, the card, the
+     * chat, the map) are stacked under them as under bar 1 at the top. Never slid away (a tab shows its More bar or has it Off)
+     */
+    private fun topExtras(l: HomeLayout, s: State, xs: List<Pair<Int, HomeLayout.XDock>>, colTop: Float, bar1: Box?): Map<Int, Box> {
+        val tops = xs.filter { it.second.top }
+        if (tops.isEmpty()) return emptyMap()
+        val w = s.w; val g = s.gap
+        val (lc, rc) = columns(l, w, g)
+        val chatCol = if (l.chatSide == HomeLayout.Side.LEFT) lc else rc
+        val mapCol = if (l.chatSide == HomeLayout.Side.LEFT) rc else lc
+        val placed = ArrayList<Box>().apply { bar1?.let { add(it) } }
+        val out = LinkedHashMap<Int, Box>()
+        for ((b, d) in tops) {
+            val (x0, x1) = when (d) {
+                HomeLayout.XDock.ABOVE_CHAT -> chatCol
+                HomeLayout.XDock.ABOVE_MAP -> mapCol
+                else -> g to w - g
+            }
+            val t = placed.filter { it.l < x1 && x0 < it.r }.maxOfOrNull { it.b + g } ?: colTop
+            val box = Box(x0, t, x1, t + xBarH(s, x0, x1))
+            out[b] = box
+            placed += box
+        }
+        return out
+    }
 
     /**
      * MORE BARS: the More bars [xs] laid at the FOOT, after bar 1 cut the columns and before a foot party list (which then sits over
@@ -186,6 +246,7 @@ object HomeLayoutSolver {
         val mapCol = if (l.chatSide == HomeLayout.Side.LEFT) rc else lc
         val placed = ArrayList(barFoot)
         for ((b, d0) in xs) {
+            if (d0.top) continue                                         // (the TOP places: [topExtras], laid with the columns)
             val d = if (d0 == HomeLayout.XDock.WITH && barFoot.isEmpty()) HomeLayout.XDock.ACROSS else d0
             val (x0, x1) = when (d) {
                 HomeLayout.XDock.WITH -> barFoot.minOf { it.l } to barFoot.maxOf { it.r }
@@ -193,8 +254,7 @@ object HomeLayoutSolver {
                 HomeLayout.XDock.UNDER_MAP -> mapCol
                 else -> g to w - g
             }
-            val n = if (x1 - x0 > w / 2f + 1f) CastStripModel.SLOTS else CastStripModel.VISIBLE
-            val bh = CastStripModel.slotSide(n, x1 - x0, CastStripModel.MAX_SIDE) + 2 * CastStripModel.PAD
+            val bh = xBarH(s, x0, x1)
             val foot = placed.filter { it.l < x1 && x0 < it.r }.minOfOrNull { it.t }?.let { it - g } ?: (h - g)
             val box = Box(x0, foot - bh, x1, foot)
             out[xPart(b)] = box
@@ -388,8 +448,13 @@ object HomeLayoutSolver {
         val across = acrossTop
         val aboveCol = l.cast.column
         val lift = if (aboveBar != null && !hidden && !listUnderBar) aboveBar.h + g else 0f
-        var map = Box(mapCol.first, colTop + if (aboveCol == HomeModule.MAP || across) lift else 0f, mapCol.second, h - g)
-        var chat = Box(chatCol.first, colTop + if (aboveCol == HomeModule.CHAT || across) lift else 0f, chatCol.second, h - g)
+        // MORE BARS: a More bar at the top of a column (or across at the top) - under bar 1 at the top of that width; the column's
+        // parts start a gap under the lowest one over it (none placed at the top: every page exactly as before)
+        val xTop = topExtras(l, s, xs, colTop, aboveBar?.takeIf { !hidden && !listUnderBar })
+        fun xUnder(c: Pair<Float, Float>): Float = xTop.values.filter { it.l < c.second && c.first < it.r }.maxOfOrNull { it.b + g } ?: 0f
+        var map = Box(mapCol.first, maxOf(colTop + if (aboveCol == HomeModule.MAP || across) lift else 0f, xUnder(mapCol)), mapCol.second, h - g)
+        var chat = Box(chatCol.first, maxOf(colTop + if (aboveCol == HomeModule.CHAT || across) lift else 0f, xUnder(chatCol)), chatCol.second, h - g)
+        val xOverMap = xUnder(mapCol) > 0f
         // after 1518: the party list at the TOP of the map's column - under a bar above the map, over the map (the card's zone band
         // follows the map's top down)
         if (party != null && !wide && l.party == HomeLayout.PartyDock.ABOVE_MAP) {
@@ -404,7 +469,7 @@ object HomeLayoutSolver {
                 val qTop = map.t + HomeView.ZONE_BAND_BOTTOM + 4f
                 // a bar above the map pushes the card down: it ends at the map's foot as a bar under the map would cut it (the party
                 // list in the map's column too)
-                val qBottom = if ((aboveCol == HomeModule.MAP || across) && lift > 0f || partyInMap) maxOf(qTop + 1f, minOf(qTop + s.cardH, map.b))
+                val qBottom = if ((aboveCol == HomeModule.MAP || across) && lift > 0f || partyInMap || xOverMap) maxOf(qTop + 1f, minOf(qTop + s.cardH, map.b))
                     else qTop + s.cardH
                 out[HomePart.QUESTS] = Box(map.l + 8f, qTop, map.r - 8f, qBottom)
             }
@@ -419,6 +484,7 @@ object HomeLayoutSolver {
         out[HomePart.CHAT] = chat
         out[HomePart.MAP] = map
         out[HomePart.AURAS] = map
+        for ((b, x) in xTop) out[xPart(b)] = x                          // (MORE BARS: the top ones, laid with the columns)
         // THE PARTY MODULE (m134): the top of the chat's column (Classic's dock), its Select tab flush on the screen's OUTER edge of that
         // column
         if (l.party == HomeLayout.PartyDock.ABOVE_CHAT && !wide) party?.let { p ->

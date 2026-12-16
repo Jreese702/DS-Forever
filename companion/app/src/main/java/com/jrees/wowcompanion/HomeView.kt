@@ -2809,6 +2809,13 @@ class HomeView(
     /** MORE BARS: the placed More bars the last page found no room for (Edit Home's one-line note) */
     private var laidXUnlaid: Set<Int> = emptySet()
     fun xUnlaid(): Set<Int> = laidXUnlaid
+    /** MORE BARS (resume of 653): the placed More bars this Home has no room for on ANY tab of the record now (Settings' More bars
+     *  line: HomeSettings.xNoRoom); none before the page has a size, or while the add-on has no bars 2 and 3 */
+    fun xNoRoomNow(): Set<Int> {
+        val rec = HomeSettings.layout
+        if (width <= 0 || frameH <= 0f || CastStripModel.moreBarsNow(rec.moreBars, CastStripModel.Live.bar) == 0) return emptySet()
+        return HomeLayoutSolver.xNoRoom(HomeLayoutRules.shown(rec.copy(rest = flow.rest)), solveState(rec))
+    }
     /** In fights = Top screen: the page [apply] laid last has the band above the page (the fight's takeover with the Wings on: TopSlide);
      *  [placedAway] the last [places]' answer (chatPaneBox asks places too: only apply moves [laidAway]) */
     private var laidAway = false
@@ -3087,6 +3094,8 @@ class HomeView(
      * cb23 THE ONE-TIME NOTE (the user's pick 2026-12-08, "One-time hint"): the first + ever shown on the tap-to-cast bar (Home's, or the
      * corner's in single screen mode) says "Hold a skill to edit" once - Home's short pill over the bar, the corner's on the top screen's
      * hint plate ([onDockHint]) - and the app's prefs remember it: never again.
+     * MORE BARS (resume of 653): bars 2 and 3 show it too, on purpose - the hold it names works there (castEditHand opens the wide edit
+     * on the held bar's own slots, its drops sent with that bar's global slots), and its words name no bar (MoreCastBarsHoldHintTest)
      */
     private fun castHoldHint(from: CastStripView) {
         if (!CastBarArrange.holdHintNow(CastBarArrange.Act.Arm(0), HomeSettings.castEditHinted)) return
@@ -3142,6 +3151,7 @@ class HomeView(
         if (onDockEdit != null) dockEditor.update(if (dockCastBar > 1) CastStripModel.xbar(b, dockCastBar) ?: b else xb)   // cb23: the corner's too
         val laidX = (2..CastStripModel.BARS).count { HomeSettings.layout.moreBars >= it - 1 }
         if (b.xl != xlSeen) { xlSeen = b.xl; if (laidX > 0) shown?.let { apply(it, animate = isShown) } }    // the add-on's bars 2 / 3 came or went
+        dockCastTabSync()                                                    // (the corner's page tab: the bars on now)
         castStripRelay()
     }
     /** MORE BARS: the last document's xl (a change lays the page again: More bars laid or not) */
@@ -7612,10 +7622,18 @@ class HomeView(
     /** the page tab / a swipe asked for half [p] (the other one): bar 1's slots 1-4, 5-8, then bar 2's halves, then bar 3's, round again
      *  (bars that are on only; with More bars None exactly the old two pages) */
     fun dockCastStep(p: Int) {
-        if (p == 2) { dockCastPage(2); return }
+        val (half, bar) = CastStripModel.cornerStep(dockCastPage, dockCastBar, dockCastBars(), p)
+        dockCastBarTo(bar)
+        dockCastPage(half)
+        dockCastTabSync()
+    }
+    /** MORE BARS: the page tab names the bar the corner shows while More bars are on (bar 1 alone: the old "1-4" / "5-8" tab); a bar
+     *  turned off under the corner hands it back to bar 1 */
+    fun dockCastTabSync() {
+        if (!docked(castStrip)) return
         val bars = dockCastBars()
-        dockCastBarTo(if (dockCastPage == 2) dockCastBar % bars + 1 else dockCastBar.coerceIn(1, bars))
-        dockCastPage(1)
+        if (dockCastBar > bars) { dockCastBarTo(1); dockCastPage(1) }
+        castStrip.pageBars = bars; castStrip.pageBar = dockCastBar
     }
     /** the corner's lent strip shows bar [b] now (its slots, cooldowns and cast words; its taps and edits that bar's) */
     private fun dockCastBarTo(b: Int) {
@@ -7700,6 +7718,7 @@ class HomeView(
             castStrip.grid = true; castStrip.glass = true; castStrip.roundSlots = false; castStrip.visibility = View.VISIBLE
             castStrip.pageTab = SingleVision.R2_TAB.toFloat()
             castStrip.onPage = { p -> dockCastStep(p) }
+            dockCastTabSync()
         } else if (cast != null && castR != null && SingleVision.on) {
             // THE VISION'S CORNER CLUSTERS (the user's pick 2026-12-01: "two 2x2 tap to cast cluster grids that is just the tap to cast bar
             // but instead its 2x2 buttons in the corners"): Home's two split halves (slots 1-4, 5-8), each a 2 x 2 grid on the glass -
@@ -7744,7 +7763,7 @@ class HomeView(
         castLoanSide?.let { castStrip.side = it; castStrip.splitHalf = castLoanHalf; castLoanSide = null }
         castLoan2Side?.let { castStrip2.splitHalf = 2; castStrip2.side = it; castLoan2Side = null }
         castStrip.pageTab = 0f; castStrip.onPage = null
-        dockCastBarTo(1)                                                  // (MORE BARS: Home's own strip is bar 1's again)
+        dockCastBarTo(1); castStrip.pageBar = 1; castStrip.pageBars = 1                                                  // (MORE BARS: Home's own strip is bar 1's again)
         for (st in strips) { st.grid = false; st.roundSlots = true; st.alpha = 1f; st.scaleX = 1f; st.scaleY = 1f }
         castStrip.glass = false; castStrip2.glass = false
         questPane.translationZ = restZ(Part.QUESTS)

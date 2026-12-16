@@ -40,8 +40,23 @@ object SingleRound2 {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
 
-    /** the cluster's page tab in [r] (screen px): page [page] of 2 lit */
-    fun pageTab(c: Canvas, r: RectF, page: Int) {
+    /**
+     * MORE BARS (issue 653; the user's pick 2026-12-15, single screen mode "via the page tab"): the page tab's words - the half shown
+     * ("1-4" / "5-8") and, while More bars are on ([bars] > 1), the bar it belongs to ("Bar 2 · 5-8"), so stepping through the bars'
+     * halves always says which bar is in the corner. With bar 1 alone the words are exactly the old ones. [tr] translates "Bar %d"
+     */
+    fun pageWords(page: Int, bar: Int = 1, bars: Int = 1, tr: (String) -> String = { it }): String {
+        val half = if (page == 2) "5-8" else "1-4"
+        if (bars <= 1) return half
+        return String.format(tr(BAR_WORD), bar.coerceIn(1, bars)) + " · " + half
+    }
+    /** the bar's name on the page tab ("Bar 2") */
+    const val BAR_WORD = "Bar %d"
+
+    /** the cluster's page tab in [r] (screen px): page [page] of 2 lit; [bar] of [bars] the bar shown (MORE BARS: named only when
+     *  [bars] > 1 - then the words name the bar and the half, and the two half dots give way to them) */
+    fun pageTab(c: Canvas, r: RectF, page: Int, bar: Int = 1, bars: Int = 1) {
+        if (bars > 1) { pageTabBars(c, r, page, bar, bars); return }
         UiKit.glass(c, r, SingleVision.Surface.SHEET)
         val cy = r.centerY()
         // the two dots, the lit one gold
@@ -62,6 +77,25 @@ object SingleRound2 {
         val tp = UiKit.bodyPaint(SingleType.SMALL, Theme.text).apply { textAlign = Paint.Align.LEFT }
         val words = if (page == 2) "5-8" else "1-4"
         c.drawText(words, r.left + 44f, cy - (tp.ascent() + tp.descent()) / 2f, tp)
+    }
+    /** MORE BARS: the tab with More bars on - the swap arrows, and the bar's name with the half between them (the type steps down to
+     *  fit a narrow cluster; never under 16 px) */
+    private fun pageTabBars(c: Canvas, r: RectF, page: Int, bar: Int, bars: Int) {
+        UiKit.glass(c, r, SingleVision.Surface.SHEET)
+        val cy = r.centerY()
+        for (left in listOf(true, false)) {
+            val x = if (left) r.left + 22f else r.right - 22f
+            path.reset()
+            if (left) { path.moveTo(x + 7f, cy - 9f); path.lineTo(x - 7f, cy); path.lineTo(x + 7f, cy + 9f) }
+            else { path.moveTo(x - 7f, cy - 9f); path.lineTo(x + 7f, cy); path.lineTo(x - 7f, cy + 9f) }
+            path.close()
+            p.style = Paint.Style.FILL; p.color = Theme.gold; c.drawPath(path, p)
+        }
+        val tp = UiKit.bodyPaint(SingleType.SMALL, Theme.text).apply { textAlign = Paint.Align.CENTER }
+        val words = pageWords(page, bar, bars) { Tr.t(it) }
+        val room = r.width() - 88f
+        while (tp.textSize > 16f && tp.measureText(words) > room) tp.textSize -= 1f
+        c.drawText(words, r.centerX(), cy - (tp.ascent() + tp.descent()) / 2f, tp)
     }
 
     /** Q3 "A": the chat sheet's Type button's width (its A glyph and the word, SMALL) */

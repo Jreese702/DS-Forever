@@ -234,7 +234,9 @@ class MoreCastBarsTest {
         assertFalse(HomeModules.onHome(EditStop.CAST_X2, m.page))
         m.pick(EditStop.CAST_X2)
         assertEquals(HomeLayout.XDock.WITH, m.draft.own(HomeTab.COMBAT).places.cast2)
-        assertNull("placed by its menu: no lift", m.lifted)
+        // (resume of 653: a More bar is dragged as bar 1 is - "+" brings it back lifted, as every movable widget)
+        assertEquals(EditStop.CAST_X2, m.lifted)
+        m.drop()
         // an older add-on (no xl): "+" offers neither
         m.moreBarsOffered = false
         assertTrue(m.picker.none { it.stop.xbar > 1 })

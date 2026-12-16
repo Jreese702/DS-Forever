@@ -1,5 +1,9 @@
 {
 "plain": {
+"Bar 2 has no room on Home. Move it in Edit Home.": "La barre 2 n'a pas de place sur l'accueil. Déplacez-la dans Modifier l'accueil.",
+"Bar 3 has no room on Home. Move it in Edit Home.": "La barre 3 n'a pas de place sur l'accueil. Déplacez-la dans Modifier l'accueil.",
+"Bars 2 and 3 have no room on Home. Move them in Edit Home.": "Les barres 2 et 3 n'ont pas de place sur l'accueil. Déplacez-les dans Modifier l'accueil.",
+"Bar %d": "Barre %d",
 "More bars": "Barres en plus",
 "Tap-to-cast bar 1": "Barre de lancement tactile 1",
 "Tap-to-cast bar 2": "Barre de lancement tactile 2",

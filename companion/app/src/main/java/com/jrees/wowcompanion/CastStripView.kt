@@ -162,6 +162,11 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
     var pageTab = 0f
         set(v) { if (field != v) { field = v; invalidate() } }
     var onPage: ((Int) -> Unit)? = null
+    /** MORE BARS (issue 653): the page tab names the bar shown ([pageBar] of [pageBars]) while More bars are on; 1 of 1 = the old tab */
+    var pageBar = 1
+        set(v) { if (field != v) { field = v; invalidate() } }
+    var pageBars = 1
+        set(v) { if (field != v) { field = v; invalidate() } }
     private var tabDown = false
     private val round: Boolean get() = glass && roundSlots
     private val roundClip = Path()
@@ -346,7 +351,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
         var sweeping = false
         // cb8: ONE well, every side (LEFT / RIGHT the strip scrolling inside it; BOTH all 8 across the whole width, no split)
         val top = if (gridOn) pageTab else 0f
-        if (top > 0f) SingleRound2.pageTab(c, RectF(0f, 0f, w, top - 8f), splitHalf)
+        if (top > 0f) SingleRound2.pageTab(c, RectF(0f, 0f, w, top - 8f), splitHalf, pageBar, pageBars)
         if (glass) UiKit.glass(c, RectF(0f, top, w, h)) else UiKit.module(c, RectF(0f, 0f, w, h))
         val (wl, wr) = CastStripModel.window(w)
         c.save()
