@@ -162,7 +162,8 @@ return table.concat(out, "\n")
 '''
 
 
-def main():
+def run(test):
+    """the stub game with Chat, Interact, Dialogs loaded; [test] = the Lua checks ("PASS ..." / "FAIL ..." lines); returns the lines"""
     chat = open(os.path.join(ADDONS, 'WowCompanion', 'Chat.lua'), encoding='utf-8').read()
     inter = open(os.path.join(ADDONS, 'WowCompanionInteract', 'Interact.lua'), encoding='utf-8').read()
     noack = 'w[1] == "rollpad"' in inter
@@ -176,13 +177,18 @@ def main():
     L.execute(inter)
     L.execute(dlg)
     L.execute("__ROLLPAD_NOACK = %s" % ("true" if noack else "false"))
-    res = str(L.execute(TEST))
+    res = str(L.execute(test))
     # PadMap: the roll frames stay prompts (suspend Party mode) and "dialogs" stays a prompt holder - the rolls hold is that holder
     lines = res.split("\n")
     prompts_ok = ('PM.PROMPTS = { GamepadGroupLootRollFrame = true, GroupLootFrame1 = true, GroupLootFrame2 = true, GroupLootFrame3 = true,'
                   in padmap and 'PM.PROMPT_HOLDERS = { dialogs = true }' in padmap)
     lines.append(("PASS " if prompts_ok else "FAIL ") + "PadMap: the roll frames are still PM.PROMPTS and \"dialogs\" a prompt holder "
                  "(the rolls hold only suspends Party mode)")
+    return lines
+
+
+def main():
+    lines = run(TEST)
     print("\n".join(lines))
     fails = sum(1 for x in lines if x.startswith("FAIL "))
     print("failed: %d" % fails)

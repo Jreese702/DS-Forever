@@ -38,7 +38,7 @@ local S = WC.S
 
 -- d30 (int/1429): combat-nav d27-d28 (the idlg leave cells 33-39, WC.dialogs.mirrored) + starter-prompt d27-d29 (the quest starter
 -- prompt, its Start / Not now now on the charter's Sign / Offer cells 28 / 29: the row stays 40 columns)
-local DV = "d40"         -- bump on every change; d40 (review of d39; the user's follow-up pick "Keep A/B/X while rolls wait"): THE ROLLS HOLD NEEDS NO TAP OF THE APP'S - out of a fight, with D.mode on, it takes the controller by itself the moment rolls are listed (no `rollpad on` round trip, so the game's hidden roll frame never gets the first A / B: at the first open, after a fight's end, with no iact column) and keeps it while ANY roll is open, minimised too; it sinks only A, B and X (Y passes), plus the D-pad while the app's big window shows (`rollpad on` = big, `rollpad off` = the pill: the D-pad back to the game, capture.pass); NOT an overlay any more (it queues behind a holding room, as the fight path leaves rooms alone); a LEASE (D.RP.LEASE s): no sign of the app (its `rollpad` refresh, `alive`, `stay`) for that long lets go and gives the keys back, taken again when the app is back; let go at a fight's start (noFight), at the last roll, with D.mode off. doc.rpad = { on, off, full, held }; d39 (the roll cursor, the user 2026-12-16: "maybe instead of loot buttons we minimize it with B and then tap it to make it big and then we add a cursor with greed on default"; pick "Same cursor everywhere"): THE ROLLS HOLD - out of a fight, while the app shows its FULL roll window (its `rollpad on` / `rollpad off` iact cells, Interact i196: D.rpWant) and no pop-up of ours is mirrored, the dialogs take the controller (capture "dialogs", an overlay from v20) with every one of the eight keys sunk (no a / back / pass: nothing of the game's is clicked, nothing written): the game's own roll frame gets no A / B / X / D-pad, the app reads the pad itself and answers with its roll cells (ACT.roll); a fight lets it go (noFight), no rolls / the app's off / D.mode off release it; the document says doc.rpad = { on, off, want, held }; d38 (issue 709: a player could not Need / Greed and the report's log had rolled past it): ONE SHORT "cap" probe per loot-roll event (D.rollLog: start, each answer the game took, a press of our roll cell with who held A / X, the drop), roll ids and our own words only, at most D.ROLL_LOG_CAP a UI load; d37 (fix/corpse-polestar-path, the user 2026-12-09: "the reserect prompt is defaulting with the - to use controller thing and I hate it I want it to try to be a first": the death and res pop-ups take A on their first button at once, D.REZ / D.padSync); d36 (fix/res-popup, the user 2026-12-02 on test 1554: "I just got back to my body and the pop up to accept a res is missing"; the log: no dialogs holder and no sign of life after the release, so no StaticPopup held RECOVER_CORPSE): THE CORPSE IS NEVER LEFT WITHOUT ITS ACCEPT - CORPSE_IN_RANGE / CORPSE_OUT_OF_RANGE are watched here too; while the player is a ghost with the corpse in range and NO game pop-up holds RECOVER_CORPSE for D.CORPSE.wait s, the document carries a RECOVER_CORPSE of ours (i = POOL + 3, the game's own words and its Accept, grey for GetCorpseRecoveryDelay()): A = a binding click of our own button, a finger = the trade window's Trade cell (no trade is possible while dead; its secure click is disarmed while ours shows), both call the game's RetrieveCorpse; the game's own pop-up, when it shows, always wins; and one "cap" probe { corpse } per range entry says what the game did (the event, its StaticPopup_Show / _Hide calls for it, the pop-ups shown, ours offered), names of the game's dialogs and numbers only; d35 (fix/stream-cursor, the user 2026-11-19 streaming: "the cursor keeps randomly showing on the game"; the taps.log: the app's sign of life, a posted click every 5 s under "Resurrect now?", each one a cursor on the stream): THE STAY CELL - on a stream the app taps `stay` (doc.life.stay, an iact cell of Interact's) ONCE per newly drawn set instead of `alive` every LIFE_EVERY s; every dialog shown at that tap stays invisible on the top screen (and shielded) until it goes, until another dialog takes its frame, or until a REAL mouse moves (TapPad pad25's WC.pad.humanAt: a cursor move no pad press explains - the PC's own user, a touch on the stream) - then it is back on the top screen as before; `alive` and LIFE are unchanged (Local, an older app); d34 (loot-pop, the user 2026-11-16: "I have also noticed that the loot roll window is delayed and buggy, sometimes making me press the button twice to move on or even just taking like 2 second after accepting an input to move on"): A ROLL ANSWERED LEAVES THE DOCUMENT IN THAT VERY FRAME - the game's own RollOnLoot / ConfirmLootRoll are watched with secure post-hooks (whoever made the call: our cell, the game's own roll frame, its confirm's Okay) and the roll is held out (D.rolled) until the game drops it (CANCEL_LOOT_ROLL / it leaves GetActiveLootRollIDs) or D.ROLL_KEEP s pass with the game still offering it; the GAME'S BIND CONFIRM rides its roll (CONFIRM_LOOT_ROLL / CONFIRM_DISENCHANT_ROLL: r.ask = the roll asked for, r.askI = its pop-up's slot, the pop-up says roll = the roll id) so the app draws it on the roll with the dialog's own cells; Cancel gives the roll back; the game's selection on an answered roll is read as the one its frame takes next; the game's roll frame stays dimmed while an answered roll waits; a roll confirm is not counted in mirrored() (the rolls never claim A / B from a holding room); review: the bind confirm of a roll the game has just taken (ConfirmLootRoll from its Okay, whose pop-up hides only after the hook's document) is never listed, so that document never shows it as a box; d33 (issue #278, the user's pick "Yes, protect", 2026-11-13): the game's "<a DS Forever add-on> has been blocked from an action" pop-up (ADDON_ACTION_FORBIDDEN / ADDON_ACTION_BLOCKED, button 1 = Disable: C_AddOns.DisableAddOn + ReloadUI in the game's own code) is GUARDED for our own add-ons: A and B press Ignore (button 2), Disable is never pressed by DS Forever (not A, not our copy, not a finger on our copy; the AddOns list stays the player's); d32 (issue camp-exit, build 1462, the user: "when exiting the game and the timer pops up it doesnt have the 'exit now' option that it normally should"): the QUIT countdown's "Exit Now" (the game's button 1, its OnAccept = ForceQuit in the game's own code) is mirrored again with its touch cell, a secure click on the game's own button; A stays bound to nothing on it (d22's guard: never pressed by the controller, the app's fallback or the safe close); CAMP has no button 1, so it still shows Cancel alone; d31 (issue #69, 1.0.18: "tried to sign a guild chart didnt work"; the offline harness signs by touch and by A, the report's log has no trace of the charter): DIAGNOSTICS ONLY, nothing pressed or written - the charter's Sign is followed for 4 s and one "cap" document says what came of it (petSign: by touch / A, signatures before / after, the window closed, the game's UI error id, which petition system message by its place in D.PETMSG, a pop-up shown), numbers only; d30 int/1429: the quest starter's Start / Not now SHARE the charter's Sign / Offer cells (idlg 28 / 29: the prompt never shows with the charter open, PETITION_SHOW disarms it and gives the cells back), so the row keeps combat-nav's seven leave cells (33-39) at 40 columns; d29 (starter-prompt): the quest starter prompt ONLY when a starter is NEWLY LOOTED this session (the user, 2026-11-11, asked how long "Not now" lasts: "Only when newly looted"): a baseline of the bags' item counts at login / reload, a prompt only for a count rising above it (never for what was already there, a /reload or a move between bags), Not now = that one prompt; d28 (starter-prompt): the quest starter's Start is DISARMED on the very event a vendor / bank / mail / trade / NPC window opens (a bag item used at a vendor is sold) and aimed by item id, not bag and slot; a Start on a disarmed button is no answer; d27 (starter-prompt): A QUEST STARTER IN THE BAGS ASKS "Start quest?" (the user, 2026-11-11: "If I pick up a quest item like that we should make a prompt asking if we want to start that quest"; [Ripped Missive]): a dialog of ours, QUEST_START, A = a secure use of the item, B = Not now (see D.QS below); d28 (combat-nav): WC.dialogs.mirrored() - the pop-ups the app shows as its box (Interact's fight sink leaves A / B to the app while one shows: the review of combat_nav, the user's decision 1, 2026-11-11); d27 (combat-nav): the idlg row's last seven columns (33-39, the row grows to 40: no new row) are the capture's per-window leave cells (combat_nav_design Step 5c, the user 2026-11-11), aimed by Interact (WC.dialogs.leaveCell); d26: while the trade window is open EVERY dialog with an inserted frame is mirrored (the user: trading a green gave an "are you sure" on the top screen)
+local DV = "d41"         -- bump on every change; d41 (review of d40; the user's pick "Keep A/B/X while rolls wait"): A ROOM COMES FIRST - the rolls hold YIELDS (capture v25 spec.yield): a room opened while rolls wait (Bags from the app) takes the controller at once, the rolls hold queues behind it and is back when the room lets go (the room's own sink keeps A / B / X from the game's roll frame meanwhile); a roll's bind confirm is never a pop-up target (the rolls hold keeps A / B: the app's guarded cursor answers it), and a pop-up that is not the target never drops the rolls hold; THE GAME'S ROLL FRAME IS DIMMED out of a fight only while the app is alive (the lease) and nothing leaves it A / B / X (the rolls hold, a pop-up of ours holding with X kept while rolls are open, or a room / NPC window that passes none of them) - else it is back on the top screen at once; a STREAM's `stay` (the app's one sign per drawn set) holds the lease for that set of rolls until the set changes or a real mouse moves (WC.pad.humanAt), so the app needs no periodic tap there; a new set of rolls starts its own lease; d40 (review of d39; the user's follow-up pick "Keep A/B/X while rolls wait"): THE ROLLS HOLD NEEDS NO TAP OF THE APP'S - out of a fight, with D.mode on, it takes the controller by itself the moment rolls are listed (no `rollpad on` round trip, so the game's hidden roll frame never gets the first A / B: at the first open, after a fight's end, with no iact column) and keeps it while ANY roll is open, minimised too; it sinks only A, B and X (Y passes), plus the D-pad while the app's big window shows (`rollpad on` = big, `rollpad off` = the pill: the D-pad back to the game, capture.pass); NOT an overlay any more (it queues behind a holding room, as the fight path leaves rooms alone); a LEASE (D.RP.LEASE s): no sign of the app (its `rollpad` refresh, `alive`, `stay`) for that long lets go and gives the keys back, taken again when the app is back; let go at a fight's start (noFight), at the last roll, with D.mode off. doc.rpad = { on, off, full, held }; d39 (the roll cursor, the user 2026-12-16: "maybe instead of loot buttons we minimize it with B and then tap it to make it big and then we add a cursor with greed on default"; pick "Same cursor everywhere"): THE ROLLS HOLD - out of a fight, while the app shows its FULL roll window (its `rollpad on` / `rollpad off` iact cells, Interact i196: D.rpWant) and no pop-up of ours is mirrored, the dialogs take the controller (capture "dialogs", an overlay from v20) with every one of the eight keys sunk (no a / back / pass: nothing of the game's is clicked, nothing written): the game's own roll frame gets no A / B / X / D-pad, the app reads the pad itself and answers with its roll cells (ACT.roll); a fight lets it go (noFight), no rolls / the app's off / D.mode off release it; the document says doc.rpad = { on, off, want, held }; d38 (issue 709: a player could not Need / Greed and the report's log had rolled past it): ONE SHORT "cap" probe per loot-roll event (D.rollLog: start, each answer the game took, a press of our roll cell with who held A / X, the drop), roll ids and our own words only, at most D.ROLL_LOG_CAP a UI load; d37 (fix/corpse-polestar-path, the user 2026-12-09: "the reserect prompt is defaulting with the - to use controller thing and I hate it I want it to try to be a first": the death and res pop-ups take A on their first button at once, D.REZ / D.padSync); d36 (fix/res-popup, the user 2026-12-02 on test 1554: "I just got back to my body and the pop up to accept a res is missing"; the log: no dialogs holder and no sign of life after the release, so no StaticPopup held RECOVER_CORPSE): THE CORPSE IS NEVER LEFT WITHOUT ITS ACCEPT - CORPSE_IN_RANGE / CORPSE_OUT_OF_RANGE are watched here too; while the player is a ghost with the corpse in range and NO game pop-up holds RECOVER_CORPSE for D.CORPSE.wait s, the document carries a RECOVER_CORPSE of ours (i = POOL + 3, the game's own words and its Accept, grey for GetCorpseRecoveryDelay()): A = a binding click of our own button, a finger = the trade window's Trade cell (no trade is possible while dead; its secure click is disarmed while ours shows), both call the game's RetrieveCorpse; the game's own pop-up, when it shows, always wins; and one "cap" probe { corpse } per range entry says what the game did (the event, its StaticPopup_Show / _Hide calls for it, the pop-ups shown, ours offered), names of the game's dialogs and numbers only; d35 (fix/stream-cursor, the user 2026-11-19 streaming: "the cursor keeps randomly showing on the game"; the taps.log: the app's sign of life, a posted click every 5 s under "Resurrect now?", each one a cursor on the stream): THE STAY CELL - on a stream the app taps `stay` (doc.life.stay, an iact cell of Interact's) ONCE per newly drawn set instead of `alive` every LIFE_EVERY s; every dialog shown at that tap stays invisible on the top screen (and shielded) until it goes, until another dialog takes its frame, or until a REAL mouse moves (TapPad pad25's WC.pad.humanAt: a cursor move no pad press explains - the PC's own user, a touch on the stream) - then it is back on the top screen as before; `alive` and LIFE are unchanged (Local, an older app); d34 (loot-pop, the user 2026-11-16: "I have also noticed that the loot roll window is delayed and buggy, sometimes making me press the button twice to move on or even just taking like 2 second after accepting an input to move on"): A ROLL ANSWERED LEAVES THE DOCUMENT IN THAT VERY FRAME - the game's own RollOnLoot / ConfirmLootRoll are watched with secure post-hooks (whoever made the call: our cell, the game's own roll frame, its confirm's Okay) and the roll is held out (D.rolled) until the game drops it (CANCEL_LOOT_ROLL / it leaves GetActiveLootRollIDs) or D.ROLL_KEEP s pass with the game still offering it; the GAME'S BIND CONFIRM rides its roll (CONFIRM_LOOT_ROLL / CONFIRM_DISENCHANT_ROLL: r.ask = the roll asked for, r.askI = its pop-up's slot, the pop-up says roll = the roll id) so the app draws it on the roll with the dialog's own cells; Cancel gives the roll back; the game's selection on an answered roll is read as the one its frame takes next; the game's roll frame stays dimmed while an answered roll waits; a roll confirm is not counted in mirrored() (the rolls never claim A / B from a holding room); review: the bind confirm of a roll the game has just taken (ConfirmLootRoll from its Okay, whose pop-up hides only after the hook's document) is never listed, so that document never shows it as a box; d33 (issue #278, the user's pick "Yes, protect", 2026-11-13): the game's "<a DS Forever add-on> has been blocked from an action" pop-up (ADDON_ACTION_FORBIDDEN / ADDON_ACTION_BLOCKED, button 1 = Disable: C_AddOns.DisableAddOn + ReloadUI in the game's own code) is GUARDED for our own add-ons: A and B press Ignore (button 2), Disable is never pressed by DS Forever (not A, not our copy, not a finger on our copy; the AddOns list stays the player's); d32 (issue camp-exit, build 1462, the user: "when exiting the game and the timer pops up it doesnt have the 'exit now' option that it normally should"): the QUIT countdown's "Exit Now" (the game's button 1, its OnAccept = ForceQuit in the game's own code) is mirrored again with its touch cell, a secure click on the game's own button; A stays bound to nothing on it (d22's guard: never pressed by the controller, the app's fallback or the safe close); CAMP has no button 1, so it still shows Cancel alone; d31 (issue #69, 1.0.18: "tried to sign a guild chart didnt work"; the offline harness signs by touch and by A, the report's log has no trace of the charter): DIAGNOSTICS ONLY, nothing pressed or written - the charter's Sign is followed for 4 s and one "cap" document says what came of it (petSign: by touch / A, signatures before / after, the window closed, the game's UI error id, which petition system message by its place in D.PETMSG, a pop-up shown), numbers only; d30 int/1429: the quest starter's Start / Not now SHARE the charter's Sign / Offer cells (idlg 28 / 29: the prompt never shows with the charter open, PETITION_SHOW disarms it and gives the cells back), so the row keeps combat-nav's seven leave cells (33-39) at 40 columns; d29 (starter-prompt): the quest starter prompt ONLY when a starter is NEWLY LOOTED this session (the user, 2026-11-11, asked how long "Not now" lasts: "Only when newly looted"): a baseline of the bags' item counts at login / reload, a prompt only for a count rising above it (never for what was already there, a /reload or a move between bags), Not now = that one prompt; d28 (starter-prompt): the quest starter's Start is DISARMED on the very event a vendor / bank / mail / trade / NPC window opens (a bag item used at a vendor is sold) and aimed by item id, not bag and slot; a Start on a disarmed button is no answer; d27 (starter-prompt): A QUEST STARTER IN THE BAGS ASKS "Start quest?" (the user, 2026-11-11: "If I pick up a quest item like that we should make a prompt asking if we want to start that quest"; [Ripped Missive]): a dialog of ours, QUEST_START, A = a secure use of the item, B = Not now (see D.QS below); d28 (combat-nav): WC.dialogs.mirrored() - the pop-ups the app shows as its box (Interact's fight sink leaves A / B to the app while one shows: the review of combat_nav, the user's decision 1, 2026-11-11); d27 (combat-nav): the idlg row's last seven columns (33-39, the row grows to 40: no new row) are the capture's per-window leave cells (combat_nav_design Step 5c, the user 2026-11-11), aimed by Interact (WC.dialogs.leaveCell); d26: while the trade window is open EVERY dialog with an inserted frame is mirrored (the user: trading a green gave an "are you sure" on the top screen)
 local POOL = 4          -- StaticPopup1 .. StaticPopup4
 local CELLS = 6         -- per dialog: buttons 1-4, the extra button, the close X
 local ROW = "idlg"
@@ -440,12 +440,15 @@ local function readRolls()
     end
     return out
 end
--- the game's roll frames: invisible while the app shows the rolls (the dialogs' own rule), back otherwise
-local function hideRolls(any)
+-- the game's roll frames: invisible while the app shows the rolls (the dialogs' own rule), back otherwise. d41 (review of d40): out
+-- of a fight only while D.rollsCovered (no key of A / B / X reaches the frame and the app is alive): an invisible frame never answers
+-- a press, and a stalled app never leaves the game's A on a frame nobody sees
+local function hideRolls(any, rolls)
+    local covered = any and D.rollsCovered(rolls)
     for _, n in ipairs(ROLL_FRAMES) do
         local f = _G[n]
         if type(f) == "table" then
-            if any and ROLLS_HIDE and D.mode and shown(f) and shownByApp(f, "roll") then dim(f)
+            if covered and ROLLS_HIDE and D.mode and shown(f) and shownByApp(f, "roll") then dim(f)
             else
                 if not shown(f) then D.since[f] = nil end
                 undim(f)
@@ -973,6 +976,8 @@ local function dlgButtons()
     return DLG.a ~= nil and DLG.b ~= nil
 end
 local DLG_PASS = { "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD3", "PAD4" }
+-- d41 ("Keep A/B/X while rolls wait"): while rolls are open out of a fight a pop-up of ours keeps X too (the game's roll frame: Greed)
+D.DLG_PASS_ROLLS = { "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD4" }
 -- d37 THE DEATH AND RES POP-UPS TAKE A AT ONCE (the user, 2026-12-09: "the reserect prompt is defaulting with the - to use controller thing
 -- and I hate it I want it to try to be a first"). A pop-up the game shows unfocused got A / B here only when nothing else held the
 -- controller: with a room or a Home module holding (a ghost reading the map on the way back) the take was QUEUED and the box showed the
@@ -992,6 +997,8 @@ D.REZ = { DEATH = true, RESURRECT = true, RESURRECT_NO_SICKNESS = true, RESURREC
 -- for RP.LEASE seconds (a stalled / gone app, a lost stream) and the hold lets go, the keys the game's again; the next sign takes it
 -- again while rolls are open. A set of rolls starts its own lease (RP.since), so the hold is there at once. Fields of D only.
 D.RP = { LEASE = 3, full = true, at = nil, since = nil,
+         set = nil,         -- d41: the open rolls' ids ("1,4,7"): a new set starts its own lease
+         stay = nil,        -- d41: { at, set } the stream's `stay` for that set: the lease holds until the set changes or a real mouse moves
          -- the keys that stay the game's while the rolls hold: Y always; the D-pad too while the app's window is minimised
          PASS_FULL = { "PAD4" }, PASS_MIN = { "PAD4", "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN" } }
 function D.rollPad(on)
@@ -1002,17 +1009,41 @@ function D.rollPad(on)
     return true
 end
 -- the app's last sign of life for the rolls hold: its rollpad taps, the dialogs' own `alive` / `stay`, else the set's start
+-- d41 (review of d40): on a stream the app taps no periodic sign (every posted click can show the PC's cursor): its ONE `stay` for the
+-- drawn set holds the lease for that very set of rolls until the set changes or a real mouse moves (WC.pad.humanAt, as d35's stay)
 function D.rpLeaseOk(t)
+    local st = D.RP.stay
+    if st and st.set ~= nil and st.set == D.RP.set then
+        local h = WC.pad and WC.pad.humanAt
+        if type(h) == "number" and h > st.at then D.RP.stay = nil else return true end
+    end
     local last = math.max(D.RP.at or -1e9, D.lifeAt or -1e9, D.RP.since or -1e9)
     return t - last <= D.RP.LEASE
 end
 -- the rolls hold may take the controller now: out of a fight, the companion in charge, rolls listed, the app alive (the lease), and no
 -- pop-up of ours mirrored as the box (a loot roll's own bind confirm rides its roll: d34) - a pop-up's A / B always come first
+-- d41 (review of d40): only the pop-up D.padSync TARGETS comes first (it is asked only when there is none): a listed pop-up that is not
+-- the target (no buttons, or the game has focused it) no longer drops the hold - that left X to the game's roll frame
 function D.rollsHoldOk(list, rolls, fight)
     if fight or not D.mode or rolls == nil then return false end
     if not D.rpLeaseOk(now()) then return false end
-    for _, d in ipairs(list or {}) do if d.top == nil and d.roll == nil then return false end end
     return true
+end
+-- d41: may the game's roll frame be dimmed now? In a fight as before (the fight's rules); with only answered rolls waiting (d34: no
+-- flash on top); out of a fight while the app is alive (the lease) and no key of A / B / X reaches the frame: the rolls hold, a pop-up
+-- of ours holding while rolls are open (its A / B, X kept: D.DLG_PASS_ROLLS), or a room / NPC window that passes none of them
+function D.rollsCovered(rolls)
+    if TB(function() return InCombatLockdown() end) == true then return true end
+    if rolls == nil then return true end
+    if not D.mode or not D.rpLeaseOk(now()) then return false end
+    if D.held == "rolls" then return true end
+    if D.held ~= nil then return D.dlgPass == "rolls" end
+    local cap = WC.capture
+    if type(cap) ~= "table" or type(cap.state) ~= "function" then return false end
+    local ok, st = pcall(cap.state)
+    if not (ok and type(st) == "table") or st.holder == nil or st.holder == "dialogs" then return false end
+    local p = st.pass
+    return not (type(p) == "table" and (p.PAD1 or p.PAD2 or p.PAD3))
 end
 -- the keys the game keeps while the rolls hold (Y; the D-pad too while the app shows the pill), set again when that changes
 function D.rpPassSync(cap)
@@ -1027,11 +1058,13 @@ function D.padSync(list, rolls)
     local target
     if D.mode and not fight and type(cap) == "table" and (cap.version or 0) >= 19 then
         for _, d in ipairs(list) do      -- d37: a death / res pop-up first
-            if not d.focus and d.top == nil and #d.buttons >= 1 and D.REZ[d.which] and not d.guard then target = d; break end
+            if not d.focus and d.top == nil and #d.buttons >= 1 and D.REZ[d.which] and not d.guard and d.roll == nil then target = d; break end
         end
         if not target then
             for _, d in ipairs(list) do
-                if (not d.focus or d.guard) and d.top == nil and #d.buttons >= 1 then target = d; break end
+                -- d41: never a roll's bind confirm (d34: it rides its roll): the rolls hold keeps A / B and the app's guarded cursor
+                -- answers it (an unfocused CONFIRM_LOOT_ROLL bound A to the game's Okay, past the app's guard)
+                if (not d.focus or d.guard) and d.top == nil and #d.buttons >= 1 and d.roll == nil then target = d; break end
             end
         end
     end
@@ -1043,7 +1076,18 @@ function D.padSync(list, rolls)
     -- rolls are listed out of a fight; NOT an overlay (d40, review): behind a holding room (Bags, a vendor, an NPC window) it is queued,
     -- the room keeps every key meanwhile, as the fight path leaves rooms alone
     if fight then D.RP.since, D.RP.full = nil, true end                -- the window grows at the fight's end: big, a fresh lease then
-    if rolls == nil then D.RP.since, D.RP.full = nil, true end
+    if rolls == nil then D.RP.since, D.RP.full, D.RP.set, D.RP.stay = nil, true, nil, nil end
+    if rolls ~= nil then
+        -- d41: the open rolls' ids; a NEW set starts its own lease (the app's sign for it is on the way: a stream's `stay` per drawn set)
+        local ids = {}
+        for _, r in ipairs(rolls) do ids[#ids + 1] = tonumber(r.id) or 0 end
+        table.sort(ids)
+        local set = table.concat(ids, ",")
+        if set ~= D.RP.set then
+            D.RP.set = set
+            if not fight then D.RP.since = now() end
+        end
+    end
     if rolls ~= nil and not fight and D.RP.since == nil then D.RP.since = now() end
     if not target and type(cap) == "table" and (cap.version or 0) >= 19 and D.rollsHoldOk(list, rolls, fight) then
         if D.held == "rolls" then D.rpPassSync(cap); return end
@@ -1053,7 +1097,9 @@ function D.padSync(list, rolls)
             D.rpPassSync(cap)
         elseif D.queued ~= "rolls" then
             local full = D.RP.full
-            local spec = { press = function() end, lost = function() D.held, D.queued = nil, nil end, noFight = true,
+            -- d41 (review of d40): it YIELDS (capture v25): a room's take pre-empts it (lost: it queues behind the room at the next
+            -- document and is back when the room lets go)
+            local spec = { press = function() end, lost = function() D.held, D.queued = nil, nil end, noFight = true, yield = true,
                            pass = full and D.RP.PASS_FULL or D.RP.PASS_MIN }
             local ok, got, why = pcall(cap.take, "dialogs", spec)
             if ok and got and why == nil then D.held, D.queued, D.rpPass = "rolls", nil, full and "full" or "min"
@@ -1071,6 +1117,8 @@ function D.padSync(list, rolls)
     local b1, b2 = buttonsOf(target)
     if not (b1 and dlgButtons()) then return end
     local want = target.i .. ":" .. tostring(target.which)
+    -- d41: while rolls are open out of a fight a pop-up of ours keeps X from the game too (its roll frame's Greed)
+    local dlgPass = (rolls ~= nil and not fight) and "rolls" or "plain"
     if D.held ~= want then
         local okS, st = pcall(cap.state)
         if D.queued == want and okS and type(st) == "table" and st.holder == "dialogs" then
@@ -1089,15 +1137,20 @@ function D.padSync(list, rolls)
             local spec = { press = function() end, lost = function() D.held, D.queued = nil, nil end,
                            a = qs and D.QS.use or corpse and D.CORPSE.a or (target.safe == 2 and shown(b2) and "WowCompanionDlgB")
                                or ((not target.guard) and "WowCompanionDlgA" or nil),
-                           back = qs and D.QS.no or (shown(b2) and "WowCompanionDlgB" or nil), noFight = true, pass = DLG_PASS,
+                           back = qs and D.QS.no or (shown(b2) and "WowCompanionDlgB" or nil), noFight = true,
+                           pass = dlgPass == "rolls" and D.DLG_PASS_ROLLS or DLG_PASS,
                            overlay = (D.REZ[target.which] and (cap.version or 0) >= 20) or nil }      -- d37: over a holding room
             local ok, got, why = pcall(cap.take, "dialogs", spec)
             -- d37: a take granted outright forgets an older queued one (else that one, "granted" later by the holder's name alone,
             -- would keep A aimed at this pop-up's buttons)
-            if ok and got and why == nil then D.held, D.queued = want, nil
-            elseif ok and got then D.queued = want end      -- queued behind a room / an NPC window: as before until then
+            if ok and got and why == nil then D.held, D.queued, D.dlgPass = want, nil, dlgPass
+            elseif ok and got then D.queued, D.dlgPass = want, dlgPass end      -- queued behind a room / an NPC window: as before until then
         end
         if D.held ~= want then return end
+    end
+    if D.dlgPass ~= dlgPass and type(cap.pass) == "function" then
+        local okP, gotP = pcall(cap.pass, "dialogs", dlgPass == "rolls" and D.DLG_PASS_ROLLS or DLG_PASS)
+        if okP and gotP then D.dlgPass = dlgPass end
     end
     -- the mirror: A on the first button, B on the second, as if the game had focused it
     target.focus, target.fkey, target.padAB = true, nil, true
@@ -1113,7 +1166,7 @@ local function build()
     pcall(D.qsOffer, list, rolls)       -- d27: a quest starter's prompt, when nothing else is up
     pcall(D.corpseOffer, list)          -- d36: the corpse's Accept, when the game shows none
     pcall(D.padSync, list, rolls)
-    hideRolls(rolls ~= nil or D.rollsWait == true)      -- d34: also while an answered roll waits for the game's word (no flash on top)
+    hideRolls(rolls ~= nil or D.rollsWait == true, rolls)      -- d34: also while an answered roll waits for the game's word (no flash on top)
     -- touch = false: this pad has no room for the dialogs' cells; they are answered with the controller
     local doc = { type = "dialogs", dv = DV, mode = D.mode or nil, list = list, touch = D.touch, rolls = rolls,
                   rollsMore = rolls and D.rollsMore or nil }
@@ -1713,6 +1766,8 @@ WC.dialogs = { version = DV, setMode = setMode, look = look,
                    D.lifeAt = t
                    look()                                          -- every dialog shown now has its entry (D.since)
                    for f, e in pairs(D.since) do if shown(f) then e.stay = t end end
+                   -- d41: the rolls hold's lease for this very set of rolls (D.rpLeaseOk): until it changes or a real mouse moves
+                   if D.RP.set ~= nil then D.RP.stay = { at = t, set = D.RP.set } end
                    look()
                    pcall(emit, true)
                end }

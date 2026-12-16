@@ -105,7 +105,7 @@ N, ACT = IN.N, IN.ACT
 src = SRC['interact']
 
 # ---- 0: the tag
-check(re.search(r'local IV = "i196"', src) is not None, '0 Interact is i194')
+check(re.search(r'local IV = "i197"', src) is not None, '0 Interact is i194')
 check('i193 MAKE SPACE DELETES' in src, "0 i193's note kept")
 
 # ---- A: the trade's bags
