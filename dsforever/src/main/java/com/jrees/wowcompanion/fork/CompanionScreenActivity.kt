@@ -103,6 +103,8 @@ class CompanionScreenActivity : Activity(), HostShell {
 
     override fun onDestroy() {
         host?.onDestroy(); host = null
+        // issue 56: gone while still the top resumed one - never a stale "b" in the kill logging (a newer window's own call stands)
+        if (topResumed) com.jrees.wowcompanion.WinFocus.bottomTop = false
         board = null
         pageSlot.drop()
         screen?.released(this)

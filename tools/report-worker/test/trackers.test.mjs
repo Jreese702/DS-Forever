@@ -212,9 +212,9 @@ test("memory work #56 (D5): a low-memory comment quotes the killed run's memory 
 
 const NL = String.fromCharCode(10);
 test("issue 56 (12-16): a low-memory comment quotes the exit's description and the last sample's kill priority", () => {
-  const mem = ["Mem stamp: dsf 1763600000 pss 390 j 31 n 210 gx 40 game 4120 | +3 fr 310 fc 1800 sh 120 sf 3100 a50 i125 c0 f- g880 | av 2615",
+  const mem = ["Mem stamp: dsf 1763600000 pss 390 j 31 n 210 gx 40 game 4120 | +3 fr 310 fc 1800 sh 120 sf 3100 a50 i125 f- g880 | av 2615",
     "Mem exit: lmk (low memory killer): min2x adj 50; importance 125, pss 900 MB",
-    "Mem kill: 18:50:13 who adj 50 max 200 imp 125 rc 0 lru 0 trim 0 fo -; vm as 0 pd 3400 rfa 120 pi 30 po 400 cs 2",
+    "Mem kill: 18:50:13 who adj 50 max 200 imp 125 rc 0 trim 0 fo -; vm as 0 pd 3400 rfa 120 pi 30 po 400 cs 2",
     "Mem line: 18:50:13 pss 390 (j 31 n 210 gx 40) game 4120 free 216 | scenes 41 kit 6"];
   const r = validate(report(LOWMEM, { diag: DIAG + NL + mem.join(NL) })).report;
   const c = buildComment(r, classify(r), safe, 0);

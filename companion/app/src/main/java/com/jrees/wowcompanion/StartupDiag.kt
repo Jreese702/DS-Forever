@@ -438,9 +438,9 @@ object StartupDiag {
     }
 
     /** "lmk (low memory killer): min2x adj 50 ...; importance 125, pss 900 MB" - an exit record's description and place (pure);
-     *  null = no description */
-    fun exitLine(description: String?, importance: Int, pssKb: Long): String? {
-        val d = description?.filter { it.code in 32..126 }?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+     *  null = no description, or "-" for it with [dash] (LastRun.exitNote's diag log line) */
+    fun exitLine(description: String?, importance: Int, pssKb: Long, dash: Boolean = false): String? {
+        val d = description?.filter { it.code in 32..126 }?.trim()?.takeIf { it.isNotEmpty() } ?: if (dash) "-" else return null
         return "$d; importance $importance, pss ${(pssKb + 512) / 1024} MB"
     }
 

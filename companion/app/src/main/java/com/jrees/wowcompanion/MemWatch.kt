@@ -216,11 +216,11 @@ object MemWatch {
      * process's kill priority, focus, swap size, GPU memory every second and the kernel's stall counters, so the next reports settle
      * why Android picks us"). The 12 GB Thors' lmkd records killed DS Forever at adj 50 while only adj 0 survived the vendor ratchet.
      * Each 1 s sample: our own /proc/self/oom_score_adj ([adj]), Android's view of us (ActivityManager.getMyMemoryState: [importance],
-     * [reason] = importanceReasonCode, [lru], [trim] = lastTrimLevel) and which of our windows has Android's focus ([focus]:
+     * [reason] = importanceReasonCode, [trim] = lastTrimLevel; not its lru: AOSP never fills it in) and which of our windows has Android's focus ([focus]:
      * WinFocus.letters). Into the exit stamp every second ([whoStamp]) and the 5 s line ([whoPart]). Reads only; one failed read of
      * either source and it is not read again this process (one logcat line says so).
      */
-    class Who(val adj: Int, val importance: Int, val reason: Int, val lru: Int, val trim: Int, val focus: String)
+    class Who(val adj: Int, val importance: Int, val reason: Int, val trim: Int, val focus: String)
     const val ADJ_UNKNOWN = Int.MIN_VALUE
     @Volatile private var whoLast: Who? = null
     @Volatile private var adjMax = ADJ_UNKNOWN
@@ -238,38 +238,37 @@ object MemWatch {
             adj = t.getOrNull()?.trim()?.toIntOrNull() ?: ADJ_UNKNOWN
             if (adj == ADJ_UNKNOWN) { adjDead = true; Log.i(TAG, "kill logging: /proc/self/oom_score_adj unreadable (${t.exceptionOrNull()?.javaClass?.simpleName ?: "no number"}); not read again") }
         }
-        var imp = -1; var rc = -1; var lru = -1; var trim = -1
+        var imp = -1; var rc = -1; var trim = -1
         if (!impDead) runCatching {
             val i = procInfo
             android.app.ActivityManager.getMyMemoryState(i)
-            imp = i.importance; rc = i.importanceReasonCode; lru = i.lru; trim = i.lastTrimLevel
+            imp = i.importance; rc = i.importanceReasonCode; trim = i.lastTrimLevel
         }.onFailure { impDead = true; Log.i(TAG, "kill logging: getMyMemoryState failed (${it.javaClass.simpleName}); not asked again") }
         if (adj == ADJ_UNKNOWN && imp < 0) return null
-        return Who(adj, imp, rc, lru, trim, runCatching { WinFocus.letters() }.getOrDefault("?"))
+        return Who(adj, imp, rc, trim, runCatching { WinFocus.letters() }.getOrDefault("?"))
     }
 
-    /** the exit stamp's per-second part (pure): " a50 i125 c0 fwr g880" - adj, importance, its reason code, the focus letters, the
-     *  GPU total (MB); each left out when unknown; "" = nothing known */
-    fun whoStamp(w: Who?, gpuMb: Long): String {
-        val sb = StringBuilder()
+    /** the exit stamp's per-second part (pure): " a50 i125 fwr g880" - adj, importance, the focus letters, the GPU total (MB); each
+     *  left out when unknown; "" = nothing known. The importance's reason code only in the 5 s line ([whoPart]): the stamp's 128 bytes */
+    fun whoStamp(w: Who?, gpuMb: Long): String = whoWords(w, gpuMb).joinToString("")
+    /** [whoStamp]'s parts, each with its leading space, in the order the stamp drops them from the end (pure) */
+    private fun whoWords(w: Who?, gpuMb: Long): List<String> = buildList {
         if (w != null) {
-            if (w.adj != ADJ_UNKNOWN) sb.append(" a").append(w.adj)
-            if (w.importance >= 0) sb.append(" i").append(w.importance).append(" c").append(w.reason)
-            sb.append(" f").append(w.focus)
+            if (w.adj != ADJ_UNKNOWN) add(" a${w.adj}")
+            if (w.importance >= 0) add(" i${w.importance}")
+            add(" f${w.focus}")
         }
-        if (gpuMb >= 0) sb.append(" g").append(gpuMb)
-        return sb.toString()
+        if (gpuMb >= 0) add(" g$gpuMb")
     }
 
-    /** the 5 s line's part (pure): "who adj 50 max 200 imp 125 rc 0 lru 0 trim 0 fo wr" - the newest second, [adjMax] the highest
+    /** the 5 s line's part (pure): "who adj 50 max 200 imp 125 rc 0 trim 0 fo wr" - the newest second, [adjMax] the highest
      *  adj since the last line (left out when it is the newest's); "" = none read */
     fun whoPart(w: Who?, adjMax: Int): String {
         if (w == null) return ""
         val sb = StringBuilder("who adj ")
         sb.append(if (w.adj == ADJ_UNKNOWN) "?" else w.adj.toString())
         if (adjMax != ADJ_UNKNOWN && adjMax != w.adj) sb.append(" max ").append(adjMax)
-        if (w.importance >= 0) sb.append(" imp ").append(w.importance).append(" rc ").append(w.reason).append(" lru ").append(w.lru)
-            .append(" trim ").append(w.trim)
+        if (w.importance >= 0) sb.append(" imp ").append(w.importance).append(" rc ").append(w.reason).append(" trim ").append(w.trim)
         sb.append(" fo ").append(w.focus)
         return sb.toString()
     }
@@ -335,21 +334,26 @@ object MemWatch {
     /**
      * THE EXIT STAMP WITH THE LAST SECONDS (#56, 11-23), at most [SUMMARY_MAX] bytes: [head] (the 5 s line's [stateSummary], no free /
      * low / caches: the mem.log lines carry those), then the newest second's killer numbers "| +3 fr 310 fc 1800 sh 120 sf 3100" (+3 =
-     * seconds after the head's line), then MemAvailable newest first, one a second, as many as fit: "| av 2615 2610 2577 ...". [ring]
-     * oldest first; empty = the head alone. Pure (the tests).
+     * seconds after the head's line) and who we are to the killer then ([whoStamp]), then MemAvailable newest first, one a second, as
+     * many as fit: "| av 2615 2610 2577 ...". The 12-16 review: the newest MemAvailable is kept ahead of the who part - its parts are
+     * dropped from the end (the GPU first) until one av value fits. [ring] oldest first; empty = the head alone. Pure (the tests).
      */
     fun ringStamp(head: String, headUpS: Long, ring: List<Lmk>): String {
         val last = ring.lastOrNull() ?: return head.take(SUMMARY_MAX)
         fun m(kb: Long) = if (kb < 0) "?" else mb(kb).toString()
-        val now = "$head | +${(last.upS - headUpS).coerceAtLeast(0L)} fr ${m(last.freeKb)} fc ${m(last.fileKb)} sh ${m(last.shmemKb)} sf ${m(last.swapFreeKb)}" +
-            whoStamp(last.who, last.gpuMb)                            // issue 56 (12-16): who we are to the killer this second
-        if (now.length > SUMMARY_MAX) return now.take(SUMMARY_MAX).substringBeforeLast(' ')
-        val out = StringBuilder(now)
-        var any = false
-        for (s in ring.asReversed()) {
-            val add = (if (!any) " | av " else " ") + m(s.availKb)
+        val base = "$head | +${(last.upS - headUpS).coerceAtLeast(0L)} fr ${m(last.freeKb)} fc ${m(last.fileKb)} sh ${m(last.shmemKb)} sf ${m(last.swapFreeKb)}"
+        val firstAv = " | av " + m(last.availKb)
+        if (base.length + firstAv.length > SUMMARY_MAX) return base.take(SUMMARY_MAX).substringBeforeLast(' ')
+        // issue 56 (12-16): who we are to the killer this second, as much of it as leaves room for the newest av
+        val who = whoWords(last.who, last.gpuMb).toMutableList()
+        while (who.isNotEmpty() && base.length + who.sumOf { it.length } + firstAv.length > SUMMARY_MAX) who.removeAt(who.size - 1)
+        val out = StringBuilder(base)
+        who.forEach { out.append(it) }
+        out.append(firstAv)
+        for (s in ring.asReversed().drop(1)) {
+            val add = " " + m(s.availKb)
             if (out.length + add.length > SUMMARY_MAX) break
-            out.append(add); any = true
+            out.append(add)
         }
         return out.toString()
     }
@@ -893,7 +897,7 @@ full ... total=3456" -> (some, full) in MICROSECONDS since boot (full -1 when
     }
     /**
      * issue 56 (12-16): a sample's "who ..." and "vm ..." parts in short for the report's key lines (pure): "HH:mm:ss who adj 50 max
-     * 200 imp 125 rc 0 lru 0 trim 0 fo wr; vm as 0 pd 3400 rfa 120 pi 30 po 400 cs 2"; null = not a sample, or neither part there
+     * 200 imp 125 rc 0 trim 0 fo wr; vm as 0 pd 3400 rfa 120 pi 30 po 400 cs 2"; null = not a sample, or neither part there
      */
     fun killLine(stamped: String): String? {
         if (stamped.length < 16) return null

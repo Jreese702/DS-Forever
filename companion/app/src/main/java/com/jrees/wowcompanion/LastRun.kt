@@ -176,9 +176,10 @@ object LastRun {
         else -> (now - runningAt).coerceAtLeast(0L)
     }
 
-    /** "Android's exit record: reason 3 (lmk ...), importance 125, pss 900 MB" (pure; issue 56, 12-16) */
+    /** "Android's exit record: reason 3: lmk ...; importance 125, pss 900 MB" (pure; issue 56, 12-16): the report's own formatter
+     *  ([StartupDiag.exitLine]) after the reason, "-" for no description */
     fun exitNote(reason: Int, description: String?, importance: Int, pssKb: Long): String =
-        "Android's exit record: reason $reason (${description?.trim()?.ifEmpty { null } ?: "-"}), importance $importance, pss ${(pssKb + 512) / 1024} MB"
+        "Android's exit record: reason $reason: " + StartupDiag.exitLine(description, importance, pssKb, dash = true)
 
     const val TITLE = "Your last session ended unexpectedly"
     fun text(why: String) = "$why Send a report so we can find out why? It includes the device details and recent logs (no logins or chat)."
