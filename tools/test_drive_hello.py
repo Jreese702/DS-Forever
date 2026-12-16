@@ -15,6 +15,9 @@ D. a hello in a fight: nothing bound in the fight, no blocked action; the fight'
 E. the keytest cell 0 click (the app's fallback) is a hello too, and its answer says the keys are bound.
 F. Core.lua's F12 reload override: not at a plain login, bound at the hello; a hello in a fight binds it at the fight's end.
 G. sparkles asked for before the hello wait for it.
+H. (the dr1 review) the GIVE-BACKS still run on a plain PC session: values of ours left from before (a crash; WowSvSync copies the records
+   to the PC) - the enemy plates (Trail npEnemies), On's friendly plates (npFriends), Off's 0s (npFriendsOff), Advanced Combat Logging
+   (PadMap aclOurs, at every world entry, a fight's one at the next) - go back to the player's own; nothing of ours is set.
 Exit code 1 on a failure."""
 import json
 import os
@@ -54,6 +57,7 @@ ResetCursor = function() end
 GetCursorPosition = function() return 960, 600 end
 GetMouseFocus = function() return nil end
 WowCompanionDB = { bagBinds = { ["Korvash-Realm"] = { ["SHIFT-PAD1"] = 6948 } } }
+WowCompanionSpellsDB = { aclReset1 = true }      -- (1.0.17's one-time Advanced Combat Logging reset seen long ago: H covers the give-back)
 '''
 
 
@@ -66,8 +70,8 @@ def chk(name, ok, got=''):
         fails.append(name)
 
 
-def world(driven):
-    pre = PRE + ('WowCompanion.driven = true' if driven else 'WowCompanion.driven = nil')
+def world(driven, extra=''):
+    pre = PRE + extra + ('\nWowCompanion.driven = true' if driven else '\nWowCompanion.driven = nil')
     L, errs = boot_world(files=FILES, pre=pre)
     L.execute('fire("VARIABLES_LOADED"); runTimers(NOW + 10); for _ = 1, 30 do tick(0.2); tick(1.0); advance(0.25) end')
     return L, errs
@@ -174,6 +178,41 @@ def run():
     L.execute('WowCompanion.hello("restore")')
     settle(L)
     chk("G: at the hello the sparkle settings are on", "SoftTargetIconGameObject=1" in cvw(L), cvw(L))
+
+    # ---------------------------------------------------------------- H. the give-backs on a plain PC session
+    LEFT = r'''
+CV.nameplateShowEnemies = "1"; WowCompanionDB.npEnemies = { orig = "0", at = 1 }
+CV.nameplateShowFriendlyNPCs = "1"; CV.nameplateNotSelectedAlpha = "0"
+WowCompanionDB.npFriends = { orig = { nameplateShowFriendlyNPCs = "0", nameplateNotSelectedAlpha = "1" } }
+CV.nameplateShowFriendlyPlayers = "0"; WowCompanionDB.npFriendsOff = { orig = { nameplateShowFriendlyPlayers = "1" } }
+WowCompanionSpellsDB.aclOurs = true
+'''
+    L, errs = world(False, LEFT)
+    chk("H: the files load", errs == [], errs)
+    L.execute('for _ = 1, 100 do for _, f in ipairs(ALLF) do local u = f.scripts.OnUpdate; if u then pcall(u, f, 0.2) end end; '
+              'advance(0.2); runTimers(NOW) end')
+    cv = {k: L.eval('CV.%s' % k) for k in ("nameplateShowEnemies", "nameplateShowFriendlyNPCs", "nameplateNotSelectedAlpha",
+                                          "nameplateShowFriendlyPlayers", "advancedCombatLogging")}
+    chk("H: still idle", L.eval('WowCompanion.driven') is False)
+    chk("H: every value of ours left from before is the player's own again",
+        cv == {"nameplateShowEnemies": "0", "nameplateShowFriendlyNPCs": "0", "nameplateNotSelectedAlpha": "1",
+               "nameplateShowFriendlyPlayers": "1", "advancedCombatLogging": "0"}, cv)
+    chk("H: the records are gone", L.eval('WowCompanionDB.npEnemies == nil and WowCompanionDB.npFriends == nil and '
+                                          'WowCompanionDB.npFriendsOff == nil and WowCompanionSpellsDB.aclOurs == nil') is True)
+    chk("H: no override binding", binds(L) == {}, sorted(binds(L)))
+    chk("H: no blocked action, no error", int(L.eval('#VIOL')) == 0 and int(L.eval('#ERRS')) == 0, (L.eval('VIOL[1]'), L.eval('ERRS[1]')))
+    # nothing of ours set afterwards (the give-backs only): the player turns friendly players off again, enemy plates off - left so
+    w0 = len(cvw(L))
+    L.execute('CV.nameplateShowFriendlyPlayers = "1"; for _ = 1, 50 do for _, f in ipairs(ALLF) do local u = f.scripts.OnUpdate; '
+              'if u then pcall(u, f, 0.2) end end; advance(0.2) end; fire("PLAYER_LOGOUT")')
+    chk("H: after them nothing is written (Off's 0s are not set before the hello; log out has nothing to give back)",
+        cvw(L)[w0:] == [], cvw(L)[w0:])
+    # a world entry in a fight: the Advanced Combat Logging give-back at the next world entry out of one (every entry, as before m244)
+    L, errs = world(False, 'COMBAT = true\nWowCompanionSpellsDB.aclOurs = true')
+    chk("H: a login in a fight: Advanced Combat Logging untouched", L.eval('CV.advancedCombatLogging') == "1")
+    L.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); fire("PLAYER_ENTERING_WORLD", false, false); runTimers(NOW + 5)')
+    chk("H: ... given back at the next world entry (still idle)", L.eval('CV.advancedCombatLogging') == "0"
+        and L.eval('WowCompanion.driven') is False, L.eval('CV.advancedCombatLogging'))
 
     core_world()
 
