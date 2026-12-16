@@ -6218,6 +6218,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
 
     /** a "full" document (the Core snapshot, a Bags or ActionBar part): the map, the bars, the bags, Home (issue 657: out of handleMessage
      *  so a held one is handed over at the fight motion's end, [parkFull]) */
+    private val mmHideLog = MinimapHideLog.Watch()
     private fun handleFull(msg: JSONObject, current: Boolean) {
         msg.optJSONObject("map")?.let {
             // the addon's session list heals a lost "poi" line; then the stored list
@@ -6227,6 +6228,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             if (current) mapView.learnExit(it)          // the ways out of a map, learned from live play only (CityExits.Learner)
             if (current) routePinTick()
             if (current) GameUi.onTracking(it.optJSONObject("track"))     // LATER 25: the "While tracking" minimap
+            if (current) mmHideLog.next(it)?.let { l -> Log.i("WCMAP", l) }   // Map.lua mh1: the hidden minimap's put-backs, on change
         }
         msg.optJSONObject("actionbar")?.let { castView.update(it); bagsView.castTick() }      // bags-de1: the grid's bar too
         // PadMap m187's report: a WoW Stance / Possess Bar setting moved onto LT / RT for this character: Home's note, once
