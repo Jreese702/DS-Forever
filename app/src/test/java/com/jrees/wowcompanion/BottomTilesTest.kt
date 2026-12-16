@@ -167,11 +167,12 @@ class BottomTilesTest {
         HomeSettings.setHoldTalk("Sample-Realm", false)
         // the cast bar: In combat only while the bar is on
         HomeSettings.castBarSide = CastStripModel.Side.OFF
-        assertEquals(1, BottomTiles.lines(BottomTiles.CASTBAR, on).size)
+        // (More bars, issue 653: its row always last, dimmed while the add-on has no bars 2 and 3)
+        assertEquals(listOf(BottomTiles.CASTBAR, HomeEditModel.K_MORE_BARS), BottomTiles.lines(BottomTiles.CASTBAR, on).map { it.key })
         BottomTiles.press(BottomTiles.CASTBAR, BottomTiles.CASTBAR, 3, on) { }
         assertEquals(CastStripModel.Side.BOTH, HomeSettings.castBarSide)
         // (fix/cast-glow: Across has its Above / Below line too - full width at the top or the foot)
-        assertEquals("the place, its edge and Show in combat (edit tabs: no size)", 3, BottomTiles.lines(BottomTiles.CASTBAR, on).size)
+        assertEquals("the place, its edge, Show in combat and More bars (edit tabs: no size)", 4, BottomTiles.lines(BottomTiles.CASTBAR, on).size)
         HomeSettings.castBarSide = CastStripModel.Side.OFF
         // the clock band: six On / Off lines with their icons (feat/extras-polish: the pet's happiness)
         assertEquals(6, BottomTiles.lines(BottomTiles.CLOCK, on).size)
