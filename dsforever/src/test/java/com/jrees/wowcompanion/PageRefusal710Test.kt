@@ -53,7 +53,7 @@ class PageRefusal710Test {
         assertTrue(row, page > row.indexOf("BrowserLogin.serverRefusal(") && page < row.indexOf("NativeLogin.pastLogin -> null"))
         assertTrue("StartView.Login.NONE to BrowserLogin.PAGE_14400_LINE" in row)
         // review: the other refusals' row is asked before NativeLogin.pastLogin too (like the BLZ51914400 row)
-        val failedRow = row.indexOf("NativeLogin.browserMode && pageFailedRow(s) != null -> StartView.Login.NONE to pageFailedRow(s)!!")
+        val failedRow = row.indexOf("NativeLogin.browserMode && pageFailed != null -> StartView.Login.NONE to pageFailed")
         assertTrue(row, failedRow > page && failedRow < row.indexOf("NativeLogin.pastLogin -> null"))
         val dir = listOf("../companion/app/src/main/assets/companion/i18n", "companion/app/src/main/assets/companion/i18n").map { File(it) }.first { it.isDirectory }
         for (l in listOf("es", "fr")) {
