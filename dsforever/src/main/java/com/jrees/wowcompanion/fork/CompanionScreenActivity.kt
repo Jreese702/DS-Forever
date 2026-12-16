@@ -91,6 +91,7 @@ class CompanionScreenActivity : Activity(), HostShell {
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
         super.onTopResumedActivityChanged(isTopResumedActivity)
         topResumed = isTopResumedActivity
+        com.jrees.wowcompanion.WinFocus.bottomTop = isTopResumedActivity    // issue 56: the kill logging's focus (MemWatch's 1 s sample)
         if (holdsKeys) screen?.gameToFront("bottom screen took the keys")
     }
 

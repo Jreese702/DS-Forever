@@ -138,7 +138,9 @@ class GameOwnersTest {
         assertTrue("noteGameOwners(p, \"world entry\")" in gpo)
         assertTrue("noteGameOwners(run.pid, \"after world pass \$n\")" in gpo)
         assertTrue("worldDiagTail(run.freeBefore, memFreeNow(), ps.totalKb, adj)" in gpo)
-        assertTrue("if (phase == Phase.WORLD && runCatching { diagNow() }.getOrDefault(false)) run.freeBefore = memFreeNow()" in gpo)
+        // issue 56 (12-16): the tail on the 12 / 16 GB class too; the owners read stays the 8 GB class's test builds'
+        assertTrue("if (phase == Phase.WORLD && (runCatching { diagNow() }.getOrDefault(false) || big(DeviceTier.totalMb))) run.freeBefore = memFreeNow()" in gpo)
+        assertTrue("if (runCatching { diagNow() }.getOrDefault(false) && File(\"/proc/\${run.pid}/status\").isFile) noteGameOwners(" in gpo)
         assertTrue("diagOn(runCatching { ThirdPartyAddons.testBuild() }.getOrDefault(false), DeviceTier.totalMb)" in gpo)
     }
 }

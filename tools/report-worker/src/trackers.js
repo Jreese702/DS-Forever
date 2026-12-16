@@ -13,8 +13,9 @@ export const TYPED_MAX = 300;
 /** at most this many key lines in a comment */
 export const KEY_LINES = 12;
 /** the memory lines a low-memory comment quotes at most (memory work #56: the stamp, 3 samples, 6 trims and reliefs; 11-23: and the
- *  last 2 "Mem owners" lines, DS Forever's memory by owner) */
-export const MEM_KEY_LINES = 12;
+ *  last 2 "Mem owners" lines, DS Forever's memory by owner; issue 56, 12-16: and "Mem exit" (the exit record's description) and
+ *  "Mem kill" (the last sample's kill priority, focus and reclaim counters)) */
+export const MEM_KEY_LINES = 14;
 /** at most this many key lines in a freeze comment (#153, 11-23: 12 cut the main thread before its first frame in our code) */
 export const ANR_KEY_LINES = 20;
 
@@ -36,7 +37,7 @@ export const TRACKERS = [
     maxKeys: 24,
     keys: (r) => [
       ...diagLines(r.diag, [/^RAM: /, /^Thor model: /, /^Exits Android recorded/, /^ {2}\S.*: LOW_MEMORY /]),
-      ...diagLines(r.diag, [/^Mem (stamp|line|event|owners): /], MEM_KEY_LINES),
+      ...diagLines(r.diag, [/^Mem (stamp|exit|kill|line|event|owners): /], MEM_KEY_LINES),
     ],
   },
   {

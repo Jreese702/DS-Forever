@@ -313,6 +313,7 @@ class MainActivity : ComponentActivity() {
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
         super.onTopResumedActivityChanged(isTopResumedActivity)
         com.jrees.wowcompanion.fork.DsForeverScreen.topResumedFor(this, isTopResumedActivity)
+        com.jrees.wowcompanion.WinFocus.gameTop = isTopResumedActivity      // issue 56: the kill logging's focus (MemWatch's 1 s sample)
     }
 
     override fun onStop() {
@@ -420,6 +421,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        com.jrees.wowcompanion.WinFocus.gameWindow = hasFocus                // issue 56: the kill logging's focus (MemWatch's 1 s sample)
         if (hasFocus && !desiredSystemUiVisible) {
             applyImmersiveMode()
         }
