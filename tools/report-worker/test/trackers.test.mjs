@@ -211,6 +211,15 @@ test("memory work #56 (D5): a low-memory comment quotes the killed run's memory 
 });
 
 const NL = String.fromCharCode(10);
+test("issue 56 (12-16): a low-memory comment quotes the exit's description and the last sample's kill priority", () => {
+  const mem = ["Mem stamp: dsf 1763600000 pss 390 j 31 n 210 gx 40 game 4120 | +3 fr 310 fc 1800 sh 120 sf 3100 a50 i125 f- g880 | av 2615",
+    "Mem exit: lmk (low memory killer): min2x adj 50; importance 125, pss 900 MB",
+    "Mem kill: 18:50:13 who adj 50 max 200 imp 125 rc 0 trim 0 fo -; vm as 0 pd 3400 rfa 120 pi 30 po 400 cs 2",
+    "Mem line: 18:50:13 pss 390 (j 31 n 210 gx 40) game 4120 free 216 | scenes 41 kit 6"];
+  const r = validate(report(LOWMEM, { diag: DIAG + NL + mem.join(NL) })).report;
+  const c = buildComment(r, classify(r), safe, 0);
+  for (const l of mem) assert.ok(c.includes(l), l);
+});
 test("11-23: the low-memory comment carries the Low-memory graphics line, the memory owners, and a freeze comment 20 lines", () => {
   // the app's real line (StartupDiag.interiors): the old /^low-memory graphics / pattern never matched it
   const r = validate(report(LOWMEM)).report;
@@ -219,11 +228,11 @@ test("11-23: the low-memory comment carries the Low-memory graphics line, the me
   const owners = ["Mem owners: 18:45:00 owners (pss+swap MB): scudo 180, kgsl 140, anon 60; rest 40; 3456 maps in 38 ms",
     "Mem owners: 18:50:00 owners (pss+swap MB): scudo 260, kgsl 150, anon 61; rest 41; 3480 maps in 40 ms"];
   const mem = ["Mem stamp: dsf 1763600000 pss 390 j 31 n 210 gx 40 game 4120 gpu 880 | +3 fr 310 fc 1800 sh 120 sf 3100 | av 2615 2610",
-    ...Array.from({ length: 10 }, (_, i) => `Mem event: 18:4${i}:10 relief (world): let go voice ${i} MB`), ...owners];
+    ...Array.from({ length: 12 }, (_, i) => `Mem event: 18:${40 + i}:10 relief (world): let go voice ${i} MB`), ...owners];
   const r2 = validate(report(LOWMEM, { diag: DIAG + NL + mem.join(NL) })).report;
   const c2 = buildComment(r2, classify(r2), safe, 0);
   assert.ok(c2.includes(mem[0]), "the stamp");
-  // 12 memory lines at most: the stamp, the first 10 events and the first owners line fit; the second does not
+  // 14 memory lines at most (issue 56, 12-16: was 12): the stamp, the first 12 events and the first owners line fit; the second does not
   assert.ok(c2.includes(owners[0]));
   assert.ok(!c2.includes(owners[1]));
   // a freeze: 20 key lines, the garbage collector's thread among them

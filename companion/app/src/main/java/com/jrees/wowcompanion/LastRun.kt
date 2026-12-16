@@ -154,6 +154,8 @@ object LastRun {
                 android.util.Log.i("WCLASTRUN", "last exit: reason ${last.reason} (${last.description ?: "-"}), status ${last.status}, " +
                     "importance ${last.importance}, pss ${last.pss / 1024} MB; game running $runningAt" +
                     (if (ours) "; no report (DS Forever closed itself)" else if (worth) "" else "; no report (a background clean-up)"))
+                // issue 56 (12-16): the exit's description (lmkd's words) into the report's own log too, not only logcat
+                runCatching { DiagLog.event("last exit", exitNote(last.reason, last.description, last.importance, last.pss)) }
             }
             if (ownAt > 0L) p.edit().remove(KEY_OWN_EXIT).apply()
         }
@@ -173,6 +175,11 @@ object LastRun {
         exitAt >= runningAt -> exitAt - runningAt
         else -> (now - runningAt).coerceAtLeast(0L)
     }
+
+    /** "Android's exit record: reason 3: lmk ...; importance 125, pss 900 MB" (pure; issue 56, 12-16): the report's own formatter
+     *  ([StartupDiag.exitLine]) after the reason, "-" for no description */
+    fun exitNote(reason: Int, description: String?, importance: Int, pssKb: Long): String =
+        "Android's exit record: reason $reason: " + StartupDiag.exitLine(description, importance, pssKb, dash = true)
 
     const val TITLE = "Your last session ended unexpectedly"
     fun text(why: String) = "$why Send a report so we can find out why? It includes the device details and recent logs (no logins or chat)."

@@ -166,10 +166,10 @@ class MemKillerNumbersTest {
         assertTrue(d[1].startsWith("Mem event: "))
         assertEquals("Mem owners: 18:10:00 $ownersB", d[2])
         assertTrue(d.drop(3).all { it.startsWith("Mem line: ") })
-        // the report receiver quotes them (tools/report-worker trackers.js: /^Mem (stamp|line|event|owners): /)
-        assertTrue(d.all { Regex("^Mem (stamp|line|event|owners): ").containsMatchIn(it) })
+        // the report receiver quotes them (tools/report-worker trackers.js; issue 56, 12-16: and "Mem exit" / "Mem kill")
+        assertTrue(d.all { Regex("^Mem (stamp|exit|kill|line|event|owners): ").containsMatchIn(it) })
         val worker = listOf("../tools/report-worker/src/trackers.js", "tools/report-worker/src/trackers.js").map { File(it) }.first { it.isFile }.readText()
-        assertTrue(worker.contains("/^Mem (stamp|line|event|owners): /"))
+        assertTrue(worker.contains("/^Mem (stamp|exit|kill|line|event|owners): /"))
     }
 
     @Test fun anEarlierOwnersLineStaysInTheKilledRunsRecord() {

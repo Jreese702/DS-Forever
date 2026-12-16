@@ -420,18 +420,81 @@ object GamePageOut {
     fun climbing(beforeKb: Long, nowKb: Long, sentKb: Long): Boolean =
         beforeKb >= 0 && nowKb >= 0 && nowKb - (beforeKb - sentKb.coerceAtLeast(0)) > STEADY_KB
 
-    /** the game client's private memory over the last seconds: [steady] when it moved by at most [STEADY_KB] over [STEADY_MS] (pure) */
-    class Trend {
+    /** the game client's private memory over the last seconds: [steady] when it moved by at most [kb] (default [STEADY_KB]) over
+     *  [windowMs] (default [STEADY_MS]) (pure) */
+    class Trend(val windowMs: Long = STEADY_MS, val kb: Long = STEADY_KB) {
         private val at = ArrayDeque<Pair<Long, Long>>()
         fun add(nowMs: Long, kb: Long) {
             at.addLast(nowMs to kb)
-            while (at.size > 1 && nowMs - at[1].first >= STEADY_MS) at.removeFirst()
+            while (at.size > 1 && nowMs - at[1].first >= windowMs) at.removeFirst()
         }
         fun steady(nowMs: Long): Boolean {
-            if (at.isEmpty() || nowMs - at.first().first < STEADY_MS) return false
-            return at.maxOf { it.second } - at.minOf { it.second } <= STEADY_KB
+            if (at.isEmpty() || nowMs - at.first().first < windowMs) return false
+            return at.maxOf { it.second } - at.minOf { it.second } <= kb
+        }
+        /** issue 56 (the world-load hold): the newest sample less the lowest in the window (kB; a fall counts as 0), -1 = less than
+         *  [windowMs] watched yet */
+        fun riseKb(nowMs: Long): Long {
+            if (at.isEmpty() || nowMs - at.first().first < windowMs) return -1L
+            return (at.last().second - at.minOf { it.second }).coerceAtLeast(0L)
         }
         fun reset() = at.clear()
+    }
+
+    /**
+     * THE WORLD-LOAD HOLD (issue 56, the user's pick 2026-12-16 "Wait out the world load (Recommended)": "Hold the in-world memory move
+     * until 60-90 s after entering the world and the game's memory is steady (low risk)"). The 12 GB Thors' records: the steady world
+     * pass fired on the first world tick, into the world entry's own burst - "07:20:23 pass rss anon 2337 -> 2879 MB; paged 511 MB ...
+     * 429 in use", psi full 1.90 at 07:20:26, killed at 07:20:30. Now a STEADY pass (the big class's paced one; never a critical reason:
+     * free memory under the marks, Android's warning, the 8 GB class's early triggers) waits after each world entry or return from a
+     * loading screen (or a logout) until at least [HOLD_MIN_MS] have passed AND the game client's private memory rose by at most
+     * [HOLD_STEADY_KB] over the last [HOLD_STEADY_MS] ([Trend.riseKb]); at [HOLD_MAX_MS] it waits no longer (the old behaviour from
+     * there). The character select pass is unchanged.
+     */
+    const val HOLD_MIN_MS = 60_000L
+    const val HOLD_MAX_MS = 180_000L
+    const val HOLD_STEADY_MS = 20_000L
+    const val HOLD_STEADY_KB = 64L * 1024
+
+    /** why a steady pass waits for the world load now (pure): [sinceMs] since the world (re-)entry, [riseKb] [Trend.riseKb] of the
+     *  game client's memory (-1 = not watched for [HOLD_STEADY_MS] yet); null = it may go (steady, or the [HOLD_MAX_MS] ceiling) */
+    fun worldHold(sinceMs: Long, riseKb: Long): Wait? = if (!holding(sinceMs, riseKb)) null else when {
+        sinceMs < HOLD_MIN_MS -> Wait("early", "${sinceMs.coerceAtLeast(0) / 1000} s since the world < ${HOLD_MIN_MS / 1000}")
+        riseKb < 0 -> Wait("unwatched", "the game's memory not watched for ${HOLD_STEADY_MS / 1000} s yet")
+        else -> Wait("moving", "the game's memory +${MemWatch.mb(riseKb)} MB in ${HOLD_STEADY_MS / 1000} s")
+    }
+
+    /** the hold still on (pure): [worldHold] without building its words (MemWatch's 1 s tick asks this) */
+    fun holding(sinceMs: Long, riseKb: Long): Boolean =
+        sinceMs < HOLD_MAX_MS && (sinceMs < HOLD_MIN_MS || riseKb < 0 || riseKb > HOLD_STEADY_KB)
+
+    /** what a due world pass does about the world-load hold ([holdStep]) */
+    enum class HoldStep { GO, WAIT, END }
+
+    /**
+     * a due world pass's [why] against the world-load hold (pure): a critical reason, or the hold over for this world entry
+     * ([holdOver]), GOes; a steady one WAITs while [holding] - and while [worldSinceMs] is 0 (not settled in the world by this tick's
+     * GameLife flags: the 12-16 review's race, a world entry seen by the reason but not by the settle check, must never fire straight
+     * into the world entry's burst); END = the hold ends now (its one line, then the pass). [riseKb] [Trend.riseKb]
+     */
+    fun holdStep(why: String, holdOver: Boolean, worldSinceMs: Long, nowMs: Long, riseKb: Long): HoldStep = when {
+        !why.startsWith(STEADY) || holdOver -> HoldStep.GO
+        worldSinceMs == 0L -> HoldStep.WAIT
+        holding(nowMs - worldSinceMs, riseKb) -> HoldStep.WAIT
+        else -> HoldStep.END
+    }
+
+    /** settled in the world (pure): a game run [started], in the world, no loading screen, not logged out - the world-load hold's
+     *  clock runs only while this holds; [criticalWhy] with the same flags is never due outside it */
+    fun settledIn(started: Long, world: Boolean, loading: Boolean, away: Boolean): Boolean = started != 0L && world && !loading && !away
+
+    /** the hold's one line when it ends (pure): "pageout (game, world hold): the steady pass held for the world load until 74 s since
+     *  the world; game +12 MB in 20 s (steady)" - or "(the 180 s ceiling)"; "?" = the game's memory not watched */
+    fun holdLine(sinceMs: Long, riseKb: Long): String {
+        val rise = if (riseKb < 0) "?" else "+${MemWatch.mb(riseKb)}"
+        val end = if (sinceMs >= HOLD_MAX_MS) "the ${HOLD_MAX_MS / 1000} s ceiling" else "steady"
+        return "pageout (game, world hold): the steady pass held for the world load until ${sinceMs.coerceAtLeast(0) / 1000} s since the " +
+            "world; game $rise MB in ${HOLD_STEADY_MS / 1000} s ($end)"
     }
 
     /** one thread of the game ([state] from its stat, [cpuTicks] utime + stime, [blocksUrg] SIGURG in its SigBlk) */
@@ -549,7 +612,7 @@ object GamePageOut {
      * first idle thread ended during the pass and another one took the rest
      */
     fun passLine(n: Int, why: String, p: Pass, rssBeforeKb: Long, rssAfterKb: Long, swapBeforeKb: Long, swapAfterKb: Long, end: String,
-                 threadChanged: Boolean = false): String {
+                 threadChanged: Boolean = false, worldS: Long = -1L, passMs: Long = -1L): String {
         fun m(kb: Long) = if (kb < 0) "?" else MemWatch.mb(kb).toString()
         return buildString {
             append("pageout (game, ").append(p.phase.words).append(", ").append(n).append(", ").append(why).append("): ")
@@ -562,8 +625,36 @@ object GamePageOut {
             append("; cap ").append(p.capKib / 1024).append(" MB")
             if (threadChanged) append("; thread re-picked")
             if (end != "done") append("; ").append(end)
+            append(timesPart(worldS, passMs, rssBeforeKb, rssAfterKb, p.totalKb))
         }
     }
+
+    /**
+     * issue 56 (the kill logging): a pass line's times and the game's own change ([passLine]'s tail, pure): "; 45 s in the world, the
+     * pass 8 s: game +542 MB (+1053 with the paged)" - [worldS] since the world's (re-)entry (-1 = not in the world: left out),
+     * [passMs] the pass's length (-1 = the whole part left out), the game client's private memory before / after and what the pass sent
+     * out (the paged memory added back: how much the game itself took meanwhile)
+     */
+    fun timesPart(worldS: Long, passMs: Long, rssBeforeKb: Long, rssAfterKb: Long, totalKb: Long): String {
+        if (passMs < 0) return ""
+        val sb = StringBuilder("; ")
+        if (worldS >= 0) sb.append(worldS).append(" s in the world, ")
+        sb.append("the pass ").append((passMs + 500) / 1000).append(" s")
+        if (rssBeforeKb >= 0 && rssAfterKb >= 0) {
+            fun signed(mb: Long) = if (mb >= 0) "+$mb" else "$mb"
+            val d = MemWatch.mb(rssAfterKb) - MemWatch.mb(rssBeforeKb)
+            sb.append(": game ").append(signed(d)).append(" MB (").append(signed(d + MemWatch.mb(totalKb.coerceAtLeast(0)))).append(" with the paged)")
+        }
+        return sb.toString()
+    }
+
+    /** a pass line's length part (pure): a world pass's [nowMs] less its [startAtMs] (0 = unknown: -1); a character select pass -1,
+     *  its line as before ([timesPart] then adds nothing) */
+    fun passMsFor(phase: Phase, startAtMs: Long, nowMs: Long): Long = if (phase == Phase.WORLD && startAtMs > 0L) nowMs - startAtMs else -1L
+
+    /** a world pass's net line, [NET_AFTER_MS] after its pass line (pure): "pageout (game, world-critical 3, net after 3 s): net free +240 MB
+     *  (MemFree 610 -> 850), paged 47 %; adj 0" - [tail] [worldDiagTail] */
+    fun netLine(n: Int, tail: String): String = "pageout (game, ${Phase.WORLD.words} $n, net after ${NET_AFTER_MS / 1000} s): " + tail.removePrefix("; ")
 
     /** "pageout (game, check after charselect 1): came back 12 MB of 240 MB in 15 s" (pure) */
     fun checkLine(phase: Phase, n: Int, backKb: Long, totalKb: Long, afterMs: Long): String =
@@ -586,6 +677,11 @@ object GamePageOut {
     private var pid = 0
     private var pidScanAt = 0L
     private val trend = Trend()
+    // issue 56: the world-load hold ([worldHold]): the world's (re-)entry (uptime ms, 0 = not settled in the world), the game's memory
+    // since then, the hold over for this entry
+    private val worldTrend = Trend(HOLD_STEADY_MS, HOLD_STEADY_KB)
+    @Volatile private var worldSince = 0L
+    private var holdOver = false
     private val worldLimit = PageOut.Limiter(WORLD_EVERY_MS, WORLD_MAX_EVERY_MS)
     /** issue 56: the big class's steady passes' own pace (a critical reason still uses [worldLimit]) */
     private val steadyLimit = PageOut.Limiter(STEADY_EVERY_MS, STEADY_MAX_EVERY_MS)
@@ -734,10 +830,18 @@ object GamePageOut {
             pidWhy = "no game client process of ours yet"; diagPid = 0; diagWords = ""; threadWhy = ""
             sampleReset()
             worldOwnersNoted = false
+            worldSince = 0L; holdOver = false; worldTrend.reset()
         }
+        // the 12-16 review: GameLife's flags read ONCE a tick - the settle check, the sample, the trigger and its reason all see the
+        // same world (a world entry between two reads left the hold's clock unset while the reason was already due)
+        val world = GameLife.worldNow; val loading = GameLife.loadingNow; val away = GameLife.awayNow
+        // issue 56: the world's (re-)entry - settled in the world, no loading screen, not logged out - starts the world-load hold again
+        val settled = settledIn(started, world, loading, away)
+        if (!settled) worldSince = 0L
+        else if (worldSince == 0L) { worldSince = SystemClock.uptimeMillis(); holdOver = false; worldTrend.reset() }
         // fix/duo-kgsl-trigger: the 2 s world sample, before the pass / silence checks (the line's stall numbers keep coming during a
         // pass); only in the world with no loading screen, in a test build on the 8 GB class - anywhere else the rings start again
-        val sampling = started != 0L && GameLife.worldNow && !GameLife.loadingNow && !GameLife.awayNow &&
+        val sampling = settled &&
             sampleFor(DeviceTier.totalMb, runCatching { testBuild() }.getOrDefault(false), duoDevice)
         val psiText = if (sampling) runCatching { sampleWorld(SystemClock.uptimeMillis()) }.getOrNull()
             else { if (sampleAt != 0L) sampleReset(); null }
@@ -745,7 +849,7 @@ object GamePageOut {
         val gameUp = runCatching { LauncherHooks.gameUp() }.getOrDefault(false)
         if (!gameUp) return
         val now = SystemClock.uptimeMillis()
-        val inWorld = GameLife.worldNow
+        val inWorld = world
         if (!inWorld) drop.reset()
         if (!inWorld && !charselectDone) {
             val p = clientPid(now, dir)
@@ -781,7 +885,7 @@ object GamePageOut {
             runCatching { DiagLog.event("memory", l.take(600)) }
         }
         // fix/duo-game-owners (test builds, the 8 GB class): the game's owners once at world entry, its loading screen down
-        if (!worldOwnersNoted && !GameLife.loadingNow && runCatching { diagNow() }.getOrDefault(false)) {
+        if (!worldOwnersNoted && !loading && runCatching { diagNow() }.getOrDefault(false)) {
             val p = clientPid(now, dir)
             if (p > 0) { worldOwnersNoted = true; noteGameOwners(p, "world entry") }
         }
@@ -793,8 +897,24 @@ object GamePageOut {
             else runCatching { psiFullOf(MemWatch.psiNow()) }.getOrDefault(-1.0)
         // fix/duo-kgsl-trigger: the graphics memory's rise and the stall time (both -1 without the test build's sample)
         val rise = if (sampling) gpuRise.rise() else null
-        val why = criticalWhy(s.availKb, s.swapFreeKb, DeviceTier.totalMb, warnAgoMs, gameUp, inWorld, GameLife.loadingNow, GameLife.awayNow,
+        val why = criticalWhy(s.availKb, s.swapFreeKb, DeviceTier.totalMb, warnAgoMs, gameUp, inWorld, loading, away,
             drop.fallKb(), psiFull, rise?.kb ?: -1L, rise?.ms ?: -1L, if (sampling) stall.someMsPerS() else -1.0) ?: return
+        // issue 56: a steady pass waits out the world load ([worldHold]); the game's memory watched only while the hold lasts
+        if (why.startsWith(STEADY) && !holdOver) {
+            val ws = worldSince
+            if (ws != 0L) { val hp = clientPid(now, dir); if (hp > 0) { val r = rssKb(hp); if (r >= 0) worldTrend.add(now, r) } }
+            val rise = worldTrend.riseKb(now)
+            when (holdStep(why, holdOver, ws, now, rise)) {
+                HoldStep.WAIT -> return
+                HoldStep.END -> {
+                    holdOver = true
+                    val l = holdLine(now - ws, rise)
+                    MemWatch.note(l)
+                    runCatching { DiagLog.event("memory", l.take(600)) }
+                }
+                HoldStep.GO -> Unit
+            }
+        }
         val limit = if (why.startsWith(STEADY)) steadyLimit else worldLimit   // issue 56: a steady pass keeps its own slower pace
         if (!worldGo(why, limit, now)) return                          // every reason waits for the same gap and back-off
         passLimit = limit
@@ -837,6 +957,9 @@ object GamePageOut {
 
     private class Run(val phase: Phase, val why: String, val pid: Int, var tid: Int, val dir: File, val rssBefore: Long, val swapBefore: Long) {
         var threadChanged = false
+        /** issue 56: the pass's start (uptime ms) and the seconds since the world's (re-)entry then (-1 = not in the world) */
+        var startAt = 0L
+        var worldS = -1L
         /** fix/duo-game-owners: MemFree at the start ([diagNow] world passes only; -1 = not read) */
         var freeBefore = -1L
     }
@@ -845,7 +968,11 @@ object GamePageOut {
         val ps = Pass(phase, capKib)
         pass = ps
         val run = Run(phase, why, p, tid, dir, rssKb(p), swapUsed())
-        if (phase == Phase.WORLD && runCatching { diagNow() }.getOrDefault(false)) run.freeBefore = memFreeNow()
+        run.startAt = SystemClock.uptimeMillis()
+        val ws = worldSince
+        if (phase == Phase.WORLD && ws != 0L) run.worldS = (run.startAt - ws) / 1000
+        // issue 56: the net-free tail on the 12 / 16 GB class too (every build), as on the 8 GB class's test builds ([worldDiagTail])
+        if (phase == Phase.WORLD && (runCatching { diagNow() }.getOrDefault(false) || big(DeviceTier.totalMb))) run.freeBefore = memFreeNow()
         send(ps.first(), ps, run, h)
     }
 
@@ -902,22 +1029,25 @@ object GamePageOut {
         // the commits' pages only: a pass that sent out its probe's samples and found nothing cold backs off like one that paged nothing
         if (run.phase == Phase.WORLD) passLimit.done(now, ps.pagedKb, ps.backKb + checkBackKb)
         checkBackKb = 0L
-        val l = passLine(n, run.why, ps, run.rssBefore, rssKb(run.pid), run.swapBefore, swapUsed(), end, run.threadChanged)
+        // issue 56: a world pass's times and the game's change ([timesPart]); the character select line as before (no times)
+        val l = passLine(n, run.why, ps, run.rssBefore, rssKb(run.pid), run.swapBefore, swapUsed(), end, run.threadChanged,
+            run.worldS, passMsFor(run.phase, run.startAt, now))
+        // the 12-16 review: the pass line at once, always (a kill within [NET_AFTER_MS] must not lose it)
+        MemWatch.note(l)
+        runCatching { DiagLog.event("memory", l.take(600)) }
         if (run.phase == Phase.WORLD && run.freeBefore >= 0) {
-            // fix/duo-game-owners (test builds, the 8 GB class): the line [NET_AFTER_MS] later with the net free memory and the
-            // game's oom_score_adj, then the game's owners after this pass
+            // fix/duo-game-owners: [NET_AFTER_MS] later its own short line with the net free memory and the game's oom_score_adj
+            // ([netLine]), then (the 8 GB class's test builds) the game's owners after this pass
             h.postDelayed({
                 runCatching {
                     val adj = adjOf(runCatching { File("/proc/${run.pid}/oom_score_adj").readText() }.getOrNull())
-                    val w = l + worldDiagTail(run.freeBefore, memFreeNow(), ps.totalKb, adj)
+                    val w = netLine(n, worldDiagTail(run.freeBefore, memFreeNow(), ps.totalKb, adj))
                     MemWatch.note(w)
                     runCatching { DiagLog.event("memory", w.take(600)) }
-                    if (File("/proc/${run.pid}/status").isFile) noteGameOwners(run.pid, "after world pass $n")
+                    // the owners read stays the 8 GB class's test builds' ([diagOn]): the net line alone on the 12 / 16 GB class
+                    if (runCatching { diagNow() }.getOrDefault(false) && File("/proc/${run.pid}/status").isFile) noteGameOwners(run.pid, "after world pass $n")
                 }
             }, NET_AFTER_MS)
-        } else {
-            MemWatch.note(l)
-            runCatching { DiagLog.event("memory", l.take(600)) }
         }
         if (unsupported) MemWatch.note("pageout: this kernel has no MADV_PAGEOUT; off for this run")
         if (ps.pagedKb <= 0L || silent) return
@@ -961,7 +1091,7 @@ object GamePageOut {
      *    180 ms (world entry)"; bounded ([GAME_OWNERS_MAX_MAPS] maps, [GAME_OWNERS_MAX_MS] ms; "stopped at ..." says so);
      *  - on each world pass's line ([worldDiagTail]): "; net free +240 MB (MemFree 610 -> 850), paged 47 %; adj 0": MemFree before the
      *    pass vs [NET_AFTER_MS] after it, as a share of the MB paged (how much real RAM the zram gives back), and the game client's
-     *    oom_score_adj. That line is written [NET_AFTER_MS] later than before, the rest of the pass (its limiter, its check) unchanged.
+     *    oom_score_adj - since the 12-16 review its own line ([netLine]) [NET_AFTER_MS] after the pass line, which is written at once.
      * The smaps read walks the game's mappings (the kernel takes its mmap lock for reading per few mappings): a handful of reads a
      * session, test builds only.
      */

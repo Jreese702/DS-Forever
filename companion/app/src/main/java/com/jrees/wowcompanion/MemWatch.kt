@@ -144,6 +144,11 @@ object MemWatch {
     private val SPACES = Regex("\\s+")
     private fun sampleFree() {
         val s = java.io.File("/proc/meminfo").useLines { lmkOf(it, SystemClock.uptimeMillis() / 1000) } ?: return
+        // issue 56 (the user's pick 2026-12-16, "More kill logging"): who we are to the killer this second, and the GPU's last total
+        val w = runCatching { whoNow() }.getOrNull()
+        s.who = w; s.gpuMb = gpuLast?.let { mbB(it) } ?: -1L
+        if (w != null) { whoLast = w; if (w.adj != ADJ_UNKNOWN && (adjMax == ADJ_UNKNOWN || w.adj > adjMax)) adjMax = w.adj }
+        stNowKb = s.swapTotalKb
         lowKb = lowest(lowKb, s.availKb)
         handler?.let { h -> runCatching { PageOut.tick(s, h) } }      // 2026-11-23: idle memory into zram when short (PageOut)
         // #56 (11-23): the killer's own numbers, the last [RING] seconds, and their lows since the last line
@@ -164,7 +169,13 @@ object MemWatch {
      * read - no new file, no new read. The kernel's pressure stays at the trims and reliefs only ([psiNow]: a denial is logged even
      * when its read works). kB. [upS] = uptime seconds.
      */
-    class Lmk(val upS: Long, val availKb: Long, val freeKb: Long, val fileKb: Long, val shmemKb: Long, val swapFreeKb: Long)
+    class Lmk(val upS: Long, val availKb: Long, val freeKb: Long, val fileKb: Long, val shmemKb: Long, val swapFreeKb: Long,
+              val swapTotalKb: Long = -1L) {
+        /** issue 56: who DS Forever is to the killer this second ([Who]), null = not read */
+        @Volatile var who: Who? = null
+        /** issue 56: the GPU driver's total (MB) as last read ([gpuBytes]), -1 = none */
+        @Volatile var gpuMb: Long = -1L
+    }
     /** the last [RING] seconds of [Lmk] samples, oldest first */
     const val RING = 10
     private val ring = ArrayDeque<Lmk>()
@@ -172,10 +183,11 @@ object MemWatch {
     @Volatile private var fcLowKb = -1L
     @Volatile private var sfLowKb = -1L
     @Volatile private var shNowKb = -1L
+    @Volatile private var stNowKb = -1L
 
     /** /proc/meminfo's lines -> one [Lmk] (the file cache = Active(file) + Inactive(file)); null = no MemAvailable. Pure (the tests) */
     fun lmkOf(lines: Sequence<String>, upS: Long): Lmk? {
-        val want = setOf("MemAvailable", "MemFree", "Active(file)", "Inactive(file)", "Shmem", "SwapFree")
+        val want = LMK_KEYS
         val v = HashMap<String, Long>()
         for (l in lines) {
             val k = l.substringBefore(':', "")
@@ -185,34 +197,163 @@ object MemWatch {
         }
         val avail = v["MemAvailable"] ?: return null
         val file = if (v["Active(file)"] == null && v["Inactive(file)"] == null) -1L else (v["Active(file)"] ?: 0L) + (v["Inactive(file)"] ?: 0L)
-        return Lmk(upS, avail, v["MemFree"] ?: -1L, file, v["Shmem"] ?: -1L, v["SwapFree"] ?: -1L)
+        return Lmk(upS, avail, v["MemFree"] ?: -1L, file, v["Shmem"] ?: -1L, v["SwapFree"] ?: -1L, v["SwapTotal"] ?: -1L)
     }
+    private val LMK_KEYS = setOf("MemAvailable", "MemFree", "Active(file)", "Inactive(file)", "Shmem", "SwapTotal", "SwapFree")
 
     /** the 5 s line's part: the lows since the last line (free, file cache, free swap) and shared memory now, MB:
-     *  "lmk fr 310 fc 1800 sh 120 sf 3100"; "" = no sample yet. Pure */
-    fun lmkPart(frLowKb: Long, fcLowKb: Long, shKb: Long, sfLowKb: Long): String {
+     *  "lmk fr 310 fc 1800 sh 120 sf 3100"; issue 56 (12-16): the swap's size after the free swap when known ([stKb]):
+     *  "... sf 3100/8192"; "" = no sample yet. Pure */
+    fun lmkPart(frLowKb: Long, fcLowKb: Long, shKb: Long, sfLowKb: Long, stKb: Long = -1L): String {
         if (frLowKb < 0) return ""
         fun m(kb: Long) = if (kb < 0) "?" else mb(kb).toString()
-        return "lmk fr ${m(frLowKb)} fc ${m(fcLowKb)} sh ${m(shKb)} sf ${m(sfLowKb)}"
+        return "lmk fr ${m(frLowKb)} fc ${m(fcLowKb)} sh ${m(shKb)} sf ${m(sfLowKb)}" + (if (stKb >= 0) "/${m(stKb)}" else "")
+    }
+
+    // ---------------------------------------------------------------- issue 56 (12-16): why Android picks us
+    /**
+     * WHO DS FOREVER IS TO THE KILLER, EVERY SECOND (issue 56, the user's pick 2026-12-16 "More kill logging (Recommended)": "Log our
+     * process's kill priority, focus, swap size, GPU memory every second and the kernel's stall counters, so the next reports settle
+     * why Android picks us"). The 12 GB Thors' lmkd records killed DS Forever at adj 50 while only adj 0 survived the vendor ratchet.
+     * Each 1 s sample: our own /proc/self/oom_score_adj ([adj]), Android's view of us (ActivityManager.getMyMemoryState: [importance],
+     * [reason] = importanceReasonCode, [trim] = lastTrimLevel; not its lru: AOSP never fills it in) and which of our windows has Android's focus ([focus]:
+     * WinFocus.letters). Into the exit stamp every second ([whoStamp]) and the 5 s line ([whoPart]). Reads only; one failed read of
+     * either source and it is not read again this process (one logcat line says so).
+     */
+    class Who(val adj: Int, val importance: Int, val reason: Int, val trim: Int, val focus: String)
+    const val ADJ_UNKNOWN = Int.MIN_VALUE
+    @Volatile private var whoLast: Who? = null
+    @Volatile private var adjMax = ADJ_UNKNOWN
+    @Volatile internal var adjDead = false
+    @Volatile internal var impDead = false
+    private val procInfo by lazy { android.app.ActivityManager.RunningAppProcessInfo() }
+    /** the tests' seam: our oom_score_adj file's text */
+    internal var adjRead: () -> String? = { java.io.File("/proc/self/oom_score_adj").readText() }
+
+    /** this second's [Who] (this watch's thread), null = neither source readable */
+    private fun whoNow(): Who? {
+        var adj = ADJ_UNKNOWN
+        if (!adjDead) {
+            val t = runCatching { adjRead() }
+            adj = t.getOrNull()?.trim()?.toIntOrNull() ?: ADJ_UNKNOWN
+            if (adj == ADJ_UNKNOWN) { adjDead = true; Log.i(TAG, "kill logging: /proc/self/oom_score_adj unreadable (${t.exceptionOrNull()?.javaClass?.simpleName ?: "no number"}); not read again") }
+        }
+        var imp = -1; var rc = -1; var trim = -1
+        if (!impDead) runCatching {
+            val i = procInfo
+            android.app.ActivityManager.getMyMemoryState(i)
+            imp = i.importance; rc = i.importanceReasonCode; trim = i.lastTrimLevel
+        }.onFailure { impDead = true; Log.i(TAG, "kill logging: getMyMemoryState failed (${it.javaClass.simpleName}); not asked again") }
+        if (adj == ADJ_UNKNOWN && imp < 0) return null
+        return Who(adj, imp, rc, trim, runCatching { WinFocus.letters() }.getOrDefault("?"))
+    }
+
+    /** the exit stamp's per-second part (pure): " a50 i125 fwr g880" - adj, importance, the focus letters, the GPU total (MB); each
+     *  left out when unknown; "" = nothing known. The importance's reason code only in the 5 s line ([whoPart]): the stamp's 128 bytes */
+    fun whoStamp(w: Who?, gpuMb: Long): String = whoWords(w, gpuMb).joinToString("")
+    /** [whoStamp]'s parts, each with its leading space, in the order the stamp drops them from the end (pure) */
+    private fun whoWords(w: Who?, gpuMb: Long): List<String> = buildList {
+        if (w != null) {
+            if (w.adj != ADJ_UNKNOWN) add(" a${w.adj}")
+            if (w.importance >= 0) add(" i${w.importance}")
+            add(" f${w.focus}")
+        }
+        if (gpuMb >= 0) add(" g$gpuMb")
+    }
+
+    /** the 5 s line's part (pure): "who adj 50 max 200 imp 125 rc 0 trim 0 fo wr" - the newest second, [adjMax] the highest
+     *  adj since the last line (left out when it is the newest's); "" = none read */
+    fun whoPart(w: Who?, adjMax: Int): String {
+        if (w == null) return ""
+        val sb = StringBuilder("who adj ")
+        sb.append(if (w.adj == ADJ_UNKNOWN) "?" else w.adj.toString())
+        if (adjMax != ADJ_UNKNOWN && adjMax != w.adj) sb.append(" max ").append(adjMax)
+        if (w.importance >= 0) sb.append(" imp ").append(w.importance).append(" rc ").append(w.reason).append(" trim ").append(w.trim)
+        sb.append(" fo ").append(w.focus)
+        return sb.toString()
+    }
+
+    /**
+     * THE KERNEL'S RECLAIM COUNTERS (issue 56, 12-16): /proc/vmstat's direct reclaim stalls (allocstall*, summed), direct scans
+     * (pgscan_direct*, not the throttle count), anonymous refaults (workingset_refault_anon; the older kernels' workingset_refault
+     * when there is none: "rf"), swap-ins and -outs (pswpin / pswpout, pages) and compaction stalls (compact_stall), read at each 5 s
+     * line: their rise since the last line ([vmPart]): "vm as 0 pd 3400 rfa 120 pi 30 po 400 cs 2". One failed read and never again
+     * this process (one logcat line). [vmOf] -> [VM_N] values, -1 = not in this kernel's file.
+     */
+    const val VM_AS = 0; const val VM_PD = 1; const val VM_RFA = 2; const val VM_PI = 3; const val VM_PO = 4; const val VM_CS = 5; const val VM_RF = 6
+    const val VM_N = 7
+    /** /proc/vmstat's lines -> the counters ([VM_AS] ...), null = none of them there (pure) */
+    fun vmOf(lines: Sequence<String>): LongArray? {
+        val v = LongArray(VM_N) { -1L }
+        var any = false
+        for (l in lines) {
+            val sp = l.indexOf(' ')
+            if (sp <= 0) continue
+            val k = l.substring(0, sp)
+            val i = when {
+                k.startsWith("allocstall") -> VM_AS
+                k.startsWith("pgscan_direct") && k != "pgscan_direct_throttle" -> VM_PD
+                k == "workingset_refault_anon" -> VM_RFA
+                k == "workingset_refault" -> VM_RF
+                k == "pswpin" -> VM_PI
+                k == "pswpout" -> VM_PO
+                k == "compact_stall" -> VM_CS
+                else -> continue
+            }
+            val n = l.substring(sp + 1).trim().toLongOrNull() ?: continue
+            v[i] = (if (v[i] < 0) 0L else v[i]) + n
+            any = true
+        }
+        return if (any) v else null
+    }
+    /** the counters' rise from [prev] to [now] (pure): "vm as 0 pd 3400 rfa 120 pi 30 po 400 cs 2" ("?" = not in the file or gone
+     *  backwards); "" = no earlier read */
+    fun vmPart(prev: LongArray?, now: LongArray?): String {
+        if (prev == null || now == null) return ""
+        fun d(i: Int) = if (prev[i] < 0 || now[i] < 0 || now[i] < prev[i]) "?" else (now[i] - prev[i]).toString()
+        val rf = if (now[VM_RFA] >= 0) "rfa ${d(VM_RFA)}" else "rf ${d(VM_RF)}"
+        return "vm as ${d(VM_AS)} pd ${d(VM_PD)} $rf pi ${d(VM_PI)} po ${d(VM_PO)} cs ${d(VM_CS)}"
+    }
+    @Volatile internal var vmDead = false
+    private var vmPrev: LongArray? = null
+    /** the 5 s line's [vmPart] (this watch's thread): the counters now against the last line's */
+    private fun vmNow(): String {
+        if (vmDead) return ""
+        val r = runCatching { java.io.File("/proc/vmstat").useLines { vmOf(it) } }
+        val now = r.getOrNull()
+        if (now == null) {
+            vmDead = true
+            Log.i(TAG, "kill logging: /proc/vmstat unreadable (${r.exceptionOrNull()?.javaClass?.simpleName ?: "no counters"}); not read again")
+            return ""
+        }
+        val part = vmPart(vmPrev, now)
+        vmPrev = now
+        return part
     }
 
     /**
      * THE EXIT STAMP WITH THE LAST SECONDS (#56, 11-23), at most [SUMMARY_MAX] bytes: [head] (the 5 s line's [stateSummary], no free /
      * low / caches: the mem.log lines carry those), then the newest second's killer numbers "| +3 fr 310 fc 1800 sh 120 sf 3100" (+3 =
-     * seconds after the head's line), then MemAvailable newest first, one a second, as many as fit: "| av 2615 2610 2577 ...". [ring]
-     * oldest first; empty = the head alone. Pure (the tests).
+     * seconds after the head's line) and who we are to the killer then ([whoStamp]), then MemAvailable newest first, one a second, as
+     * many as fit: "| av 2615 2610 2577 ...". The 12-16 review: the newest MemAvailable is kept ahead of the who part - its parts are
+     * dropped from the end (the GPU first) until one av value fits. [ring] oldest first; empty = the head alone. Pure (the tests).
      */
     fun ringStamp(head: String, headUpS: Long, ring: List<Lmk>): String {
         val last = ring.lastOrNull() ?: return head.take(SUMMARY_MAX)
         fun m(kb: Long) = if (kb < 0) "?" else mb(kb).toString()
-        val now = "$head | +${(last.upS - headUpS).coerceAtLeast(0L)} fr ${m(last.freeKb)} fc ${m(last.fileKb)} sh ${m(last.shmemKb)} sf ${m(last.swapFreeKb)}"
-        if (now.length > SUMMARY_MAX) return now.take(SUMMARY_MAX).substringBeforeLast(' ')
-        val out = StringBuilder(now)
-        var any = false
-        for (s in ring.asReversed()) {
-            val add = (if (!any) " | av " else " ") + m(s.availKb)
+        val base = "$head | +${(last.upS - headUpS).coerceAtLeast(0L)} fr ${m(last.freeKb)} fc ${m(last.fileKb)} sh ${m(last.shmemKb)} sf ${m(last.swapFreeKb)}"
+        val firstAv = " | av " + m(last.availKb)
+        if (base.length + firstAv.length > SUMMARY_MAX) return base.take(SUMMARY_MAX).substringBeforeLast(' ')
+        // issue 56 (12-16): who we are to the killer this second, as much of it as leaves room for the newest av
+        val who = whoWords(last.who, last.gpuMb).toMutableList()
+        while (who.isNotEmpty() && base.length + who.sumOf { it.length } + firstAv.length > SUMMARY_MAX) who.removeAt(who.size - 1)
+        val out = StringBuilder(base)
+        who.forEach { out.append(it) }
+        out.append(firstAv)
+        for (s in ring.asReversed().drop(1)) {
+            val add = " " + m(s.availKb)
             if (out.length + add.length > SUMMARY_MAX) break
-            out.append(add); any = true
+            out.append(add)
         }
         return out.toString()
     }
@@ -618,9 +759,17 @@ full ... total=3456" -> (some, full) in MICROSECONDS since boot (full -1 when
     @Volatile private var gpuAt = Long.MIN_VALUE / 2
     @Volatile private var gpuLast: Long? = null
     const val GPU_EVERY_MS = 60_000L
+    /**
+     * issue 56 (12-16, "GPU memory every second"): while the game is in the world on this device ([gameInWorldNow]) the total is read
+     * at each 5 s line instead (the 1 s sample carries the last read into the exit stamp). Not every second: a device that refuses the
+     * file logs its SELinux denial at each read (the 1.0.29 key-lag review), so 5 s is the cheapest that still sees a world's burst
+     */
+    const val GPU_WORLD_MS = 4_500L
+    /** the gap between two reads now (pure) */
+    fun gpuEveryMs(inWorld: Boolean): Long = if (inWorld) GPU_WORLD_MS else GPU_EVERY_MS
     internal fun gpuBytes(now: Long = SystemClock.uptimeMillis()): Long? {
         if (gpuDead) return null
-        if (now - gpuAt < GPU_EVERY_MS) return gpuLast
+        if (now - gpuAt < gpuEveryMs(runCatching { gameInWorldNow() }.getOrDefault(false))) return gpuLast
         return gpuBytesNow(now)
     }
     /**
@@ -643,12 +792,15 @@ full ... total=3456" -> (some, full) in MICROSECONDS since boot (full -1 when
     /** the line's last part: "low 317 MB, jheap 133/512 MB, gpu 880 MB, trim running-low 12 s ago" (pure: the tests); [stall]:
      *  fix/duo-kgsl-trigger's "stall some 120 full 40 ms/s" (GamePageOut.stallPart: in the world on the 8 GB class in a test build,
      *  else "") after the killer's numbers */
-    fun extras(lowKb: Long, jUsed: Long, jMax: Long, gpu: Long?, trimLevel: Int, trimAgoMs: Long, lmk: String = "", stall: String = ""): String = buildList {
+    fun extras(lowKb: Long, jUsed: Long, jMax: Long, gpu: Long?, trimLevel: Int, trimAgoMs: Long, lmk: String = "", stall: String = "",
+               who: String = "", vm: String = ""): String = buildList {
         if (lowKb >= 0) add("low ${mb(lowKb)} MB")
         add("jheap ${mbB(jUsed)}/${mbB(jMax)} MB")
         gpu?.let { add("gpu ${mbB(it)} MB") }
         if (trimLevel >= 0) add("trim ${trimName(trimLevel)} ${trimAgoMs / 1000} s ago")
         if (lmk.isNotEmpty()) add(lmk)                                // #56 (11-23): [lmkPart]
+        if (who.isNotEmpty()) add(who)                                // issue 56 (12-16): [whoPart]
+        if (vm.isNotEmpty()) add(vm)                                  // issue 56 (12-16): [vmPart]
         if (stall.isNotEmpty()) add(stall)                            // fix/duo-kgsl-trigger: [GamePageOut.stallPart]
     }.joinToString(", ")
 
@@ -743,6 +895,22 @@ full ... total=3456" -> (some, full) in MICROSECONDS since boot (full -1 when
             if (caches.isNotEmpty()) append(" | ").append(caches.joinToString(" ") { "${it.first} ${it.second}" })
         }
     }
+    /**
+     * issue 56 (12-16): a sample's "who ..." and "vm ..." parts in short for the report's key lines (pure): "HH:mm:ss who adj 50 max
+     * 200 imp 125 rc 0 trim 0 fo wr; vm as 0 pd 3400 rfa 120 pi 30 po 400 cs 2"; null = not a sample, or neither part there
+     */
+    fun killLine(stamped: String): String? {
+        if (stamped.length < 16) return null
+        val l = stamped.substring(15)
+        if (!l.startsWith("pss ")) return null
+        val who = WHO_RE.find(l)?.value?.trim()
+        val vm = VM_RE.find(l)?.value?.trim()
+        if (who == null && vm == null) return null
+        return stamped.substring(6, 14) + " " + listOfNotNull(who, vm).joinToString("; ")
+    }
+    private val WHO_RE = Regex("who adj [^,|]+")
+    private val VM_RE = Regex("vm as [^,|]+")
+
     /** a trim from Android or a relief (the lines the low-memory reports need beside the samples) */
     fun isEvent(l: String): Boolean = l.startsWith("trim from Android") || l.startsWith("relief (") || l.startsWith("pageout (")
 
@@ -867,8 +1035,9 @@ full ... total=3456" -> (some, full) in MICROSECONDS since boot (full -1 when
             val epoch = System.currentTimeMillis() / 1000
             val gpuMb = gpuBytes()?.let { mbB(it) } ?: -1L
             // #56 (11-23): the stamp's head (no free / low / caches: the 1 s sampler puts the last seconds' numbers after it, [ringStamp])
+            // issue 56 (12-16): the GPU total moved to the per-second part ([whoStamp]), leaving room for who we are to the killer
             summaryHead = stateSummary(epoch, mb(pss), mb(stat("summary.java-heap")), mb(stat("summary.native-heap")), mb(stat("summary.graphics")),
-                gameMb, -1L, -1L, gpuMb, emptyList(), swp)
+                gameMb, -1L, -1L, -1L, emptyList(), swp)
             summaryHeadUpS = SystemClock.uptimeMillis() / 1000
             val ringNow = synchronized(ring) { ring.toList() }
             summaryNow = if (ringNow.isEmpty()) stateSummary(epoch, mb(pss), mb(stat("summary.java-heap")), mb(stat("summary.native-heap")),
@@ -876,10 +1045,13 @@ full ... total=3456" -> (some, full) in MICROSECONDS since boot (full -1 when
             else ringStamp(summaryHead, summaryHeadUpS, ringNow)
         }
         // #56 (11-23): the killer's numbers since the last line, then the next window
-        val lmk = lmkPart(frLowKb, fcLowKb, shNowKb, sfLowKb); frLowKb = -1L; fcLowKb = -1L; sfLowKb = -1L
+        val lmk = lmkPart(frLowKb, fcLowKb, shNowKb, sfLowKb, stNowKb); frLowKb = -1L; fcLowKb = -1L; sfLowKb = -1L
+        // issue 56 (12-16): who we are to the killer (the newest second, the highest adj since the last line) and the reclaim counters
+        val who = whoPart(whoLast, adjMax); adjMax = ADJ_UNKNOWN
+        val vm = runCatching { vmNow() }.getOrDefault("")
         val more = extras(low, rt.totalMemory() - rt.freeMemory(), rt.maxMemory(), gpuBytes(), trimLevel,
             if (trimAt > 0L) SystemClock.uptimeMillis() - trimAt else 0L, lmk,
-            runCatching { GamePageOut.stallPart(SystemClock.uptimeMillis()) }.getOrDefault(""))
+            runCatching { GamePageOut.stallPart(SystemClock.uptimeMillis()) }.getOrDefault(""), who, vm)
         val bm = beatMax; beatMax = 0L                                // issue #230: the main thread's worst beat and touch since the last line
         val lag = listOf(beatNote(bm), runCatching { TouchLag.take() }.getOrDefault("")).filter { it.isNotEmpty() }.joinToString(", ")
         if (lag.isNotEmpty()) return "pss ${mb(pss)} MB ($parts) $heap | $dev | $caches | $doing | $more$split, $lag"

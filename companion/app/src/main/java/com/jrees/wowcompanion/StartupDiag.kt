@@ -390,12 +390,15 @@ object StartupDiag {
         files.firstOrNull()?.let { f -> runCatching { f.bufferedReader().use { r -> crashExcerpt(r.lineSequence()).forEach { out += "  | $it" } } } }
         // memory work #56 (D5): the newest record's memory in short, the #56 comments' key lines (tools/report-worker trackers.js)
         var stamp: String? = null
+        var exitWords: String? = null
         if (Build.VERSION.SDK_INT >= 30) runCatching {
             val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            stamp = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 6).firstOrNull { it.reason == 3 }
-                ?.let { e -> runCatching { e.processStateSummary }.getOrNull()?.toString(Charsets.UTF_8) }
+            val e = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 6).firstOrNull { it.reason == 3 }
+            stamp = e?.let { runCatching { it.processStateSummary }.getOrNull()?.toString(Charsets.UTF_8) }
+            // issue 56 (12-16): that exit's own description (lmkd's words: the kill's reason, its adj) into the key lines too
+            exitWords = e?.let { exitLine(it.description, it.importance, it.pss) }
         }
-        runCatching { out += memKeyLines(files.firstOrNull()?.let { f -> runCatching { f.readText() }.getOrNull() }, stamp) }
+        runCatching { out += memKeyLines(files.firstOrNull()?.let { f -> runCatching { f.readText() }.getOrNull() }, stamp, exitWords) }
         if (Build.VERSION.SDK_INT >= 30) runCatching {
             val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             val exits = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 6)
@@ -413,18 +416,32 @@ object StartupDiag {
      * the end" line), then the record's last 3 memory lines and its last trims and reliefs (MemWatch.keyLines), each "Mem ...: " and at
      * most 230 characters (the comments cut at 240). [record] = the newest crash record's text, null = none. Pure (the tests).
      */
-    fun memKeyLines(record: String?, stamp: String?): List<String> {
+    fun memKeyLines(record: String?, stamp: String?, exit: String? = null): List<String> {
         val out = ArrayList<String>()
         val st = stamp?.filter { it.code in 32..126 }?.trim()?.takeIf { it.isNotEmpty() }
             ?: record?.lineSequence()?.firstOrNull { it.startsWith("State at the end: ") }?.removePrefix("State at the end: ")?.trim()
         st?.let { out += "Mem stamp: $it" }
+        // issue 56 (12-16): the exit record's own description ([exitLine]; else the crash record's "Description: " line)
+        val ex = exit?.filter { it.code in 32..126 }?.trim()?.takeIf { it.isNotEmpty() }
+            ?: record?.lineSequence()?.firstOrNull { it.startsWith("Description: ") }?.removePrefix("Description: ")?.trim()
+                ?.takeIf { it.isNotEmpty() && it != "null" }
+        ex?.let { out += "Mem exit: $it" }
         val mem = record?.let { ReportUpload.splitMemory(it).second }
+        // issue 56 (12-16): the newest sample's "who" and "vm" parts (MemWatch.killLine): our kill priority, focus, the reclaim counters
+        mem?.lines()?.filter { it.isNotBlank() }?.asReversed()?.firstNotNullOfOrNull { MemWatch.killLine(it) }?.let { out += "Mem kill: $it" }
         if (mem != null) for (l in MemWatch.keyLines(mem.lines().filter { it.isNotBlank() })) {
             val e = l.length > 9 && MemWatch.isEvent(l.substring(9))
             val o = l.length > 9 && MemWatch.isOwners(l.substring(9))         // #56 (11-23): DS Forever's memory by owner
             out += (if (e) "Mem event: " else if (o) "Mem owners: " else "Mem line: ") + l
         }
         return out.map { it.take(230) }
+    }
+
+    /** "lmk (low memory killer): min2x adj 50 ...; importance 125, pss 900 MB" - an exit record's description and place (pure);
+     *  null = no description, or "-" for it with [dash] (LastRun.exitNote's diag log line) */
+    fun exitLine(description: String?, importance: Int, pssKb: Long, dash: Boolean = false): String? {
+        val d = description?.filter { it.code in 32..126 }?.trim()?.takeIf { it.isNotEmpty() } ?: if (dash) "-" else return null
+        return "$d; importance $importance, pss ${(pssKb + 512) / 1024} MB"
     }
 
     private fun exitReason(r: Int): String = when (r) {
