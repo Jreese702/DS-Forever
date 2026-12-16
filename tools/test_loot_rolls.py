@@ -306,8 +306,10 @@ ACT.roll(61, "greed")
 ACT.roll(61, "need")
 DROP(61)
 local s1 = SEQ(RL())
-chk("d38: start, our press (the game held A / X), the answer, a second press refused, the drop (" .. s1 .. ")",
-    s1 == "start:61 | press:61:greed:game:pressed | answer:61:greed:ok0 | press:61:need:game:already rolled | drop:61")
+-- d40 (the rolls hold takes the controller by itself the moment a roll is listed out of a fight): the first press finds "dialogs" holding;
+-- the roll answered (none listed any more), it has let go: the second finds the game
+chk("d38: start, our press (d40: the rolls hold held A / X), the answer, a second press refused, the drop (" .. s1 .. ")",
+    s1 == "start:61 | press:61:greed:dialogs:pressed | answer:61:greed:ok0 | press:61:need:game:already rolled | drop:61")
 -- a bind-on-pickup Need: the game asks first, the confirm's Okay is the answer; one of our holders held the pad at the press
 local realState = WowCompanion.capture.state
 WowCompanion.capture.state = function() return { holder = "pad:bags" } end
