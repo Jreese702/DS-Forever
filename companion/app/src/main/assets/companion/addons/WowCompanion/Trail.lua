@@ -2373,7 +2373,7 @@ end
 -- ShouldUseSilverUnitFrame puts every rare in silver, and the user asked for silver; this game's plates draw no rarity icon at all:
 -- camelot NameplatesOverrides.ShowRarityIconInfoDisplayOption). As the game's classification frame, none while the unit wears a raid
 -- marker (GetRaidTargetIndex). The dragon and the quest '!' side by side when both show. A.tgtIcons = { cl, q, tok }.
-WC.live = { V = "ag14", MAX = 24, REUSE_S = 10, SCAN_S = 0.2, FULL_S = 5, STILL_S = 1, slot = {}, byTok = {}, toks = {}, freeAt = {},
+WC.live = { V = "ag16", MAX = 24, REUSE_S = 10, SCAN_S = 0.2, FULL_S = 5, STILL_S = 1, slot = {}, byTok = {}, toks = {}, freeAt = {},
             q = 0, bands = {}, ghosts = {}, pulls = {}, sent = { full = 0, same = 0, still = 0, off = 0 } }
 do
     local A = WC.live
@@ -3047,6 +3047,15 @@ do
             WowCompanionDB.npFriendsSet = nil
             WowCompanionDB.npFriends = WowCompanionDB.npFriends or { orig = { nameplateShowFriends = "0", nameplateShowFriendlyNPCs = "0" } }
         end
+        -- ag16 (the dr1 review): before DS Forever's hello (Safety dr1) nothing is switched on or off; a value of ours left from before
+        -- (On's npFriends, Off's npFriendsOff) goes back to the player's own, out of a fight, once the game's own options are in place
+        if WC.driven == false then
+            A.friendWas = nil
+            if pv(InCombatLockdown) == true or not A.cvReady() then return end
+            if type(WowCompanionDB.npFriends) == "table" then A.friendsRestore("idle") end
+            if type(WowCompanionDB.npFriendsOff) == "table" then A.friendsOffRestore("idle") end
+            return
+        end
         if not A.FRIENDS_ON then
             A.friendWas = nil
             if pv(InCombatLockdown) == true then return end
@@ -3089,7 +3098,8 @@ do
         local npw = type(WC.npWant) == "table" and WC.npWant or {}
         local npOn = npw.np
         if npOn == nil then npOn = npw.hud == true end
-        local want = A.routing() or npOn == true
+        -- ag16: before DS Forever's hello nothing is wanted (Safety dr1): only a value of ours left from before is given back
+        local want = WC.driven ~= false and (A.routing() or npOn == true)
         local saved = A.npSaved()
         if want then
             A.np.offSince = nil
@@ -3358,7 +3368,10 @@ do
         local ok, err = pcall(function()
             if e == "NAME_PLATE_UNIT_ADDED" then A.onAdded(a1)
             elseif e == "NAME_PLATE_UNIT_REMOVED" then A.onRemoved(a1)
-            elseif e == "PLAYER_LOGOUT" then A.npRestore("logout"); pcall(A.friendsRestore, "logout"); pcall(A.friendsOffRestore, "logout")
+            elseif e == "PLAYER_LOGOUT" then
+                -- ag16 (the dr1 review): give-backs only (a value of ours on record, left from before: WowSvSync copies the records
+                -- to the PC), so a session DS Forever never said hello to runs them too; idle, nothing of ours was set this session
+                A.npRestore("logout"); pcall(A.friendsRestore, "logout"); pcall(A.friendsOffRestore, "logout")
             elseif e == "PLAYER_REGEN_DISABLED" then
                 -- a fight: the player's plate values back now (no friendly-target change sticks through a fight); re-decided after it
                 pcall(A.friendsRestore, "combat"); A.friendWas = nil
@@ -3397,6 +3410,10 @@ do
             if A.rebuildAt and t >= A.rebuildAt then A.rebuildAt = nil; A.buildBands() end
             if A.covAt and t >= A.covAt then A.covAt = nil; A.coverage() end
             if A.covDirty and not A.covAt then A.covAt = t + 0.5 end
+            -- ag15 (a player, 2026-12-15: PC controls changed until DS Forever was disabled; the user's pick "Idle until DS Forever",
+            -- Safety dr1): before the hello no nameplate setting of ours is SET (enemy plates, friendly plates On / Off); ag16 (the dr1
+            -- review): the give-backs still run (a value of ours left from before - a crash, the Thor's records WowSvSync copies -
+            -- goes back to the player's own, as at any login: npStep with nothing wanted, friendsStep's idle path)
             A.npStep()
             A.friendsStep()
             A.scan()

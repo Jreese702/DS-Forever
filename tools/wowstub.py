@@ -381,7 +381,8 @@ function UnitBuff() return nil end
 -- the add-on core's sink: every line in order; WC.push / pushThrottled counted
 SENT, PUSHES, TPUSHES = {}, 0, 0
 WowCompanion = { push = function() PUSHES = PUSHES + 1 end, pushThrottled = function() TPUSHES = TPUSHES + 1 end,
-                 snapshotSoon = function() end, VERSION = "test" }
+                 snapshotSoon = function() end, VERSION = "test",
+                 driven = true }       -- Safety dr1: these worlds start after DS Forever's hello (test_drive_hello.py starts idle)
 WowCompanion.send = function(s) SENT[#SENT + 1] = s end
 WowCompanion.emit = function(t) SENT[#SENT + 1] = WowCompanion.encode(t) end
 function WowCompanion.snapshot(reason) SNAPS[#SNAPS + 1] = reason end

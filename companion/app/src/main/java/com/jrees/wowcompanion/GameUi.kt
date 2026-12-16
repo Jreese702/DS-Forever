@@ -184,7 +184,27 @@ object GameUi {
     /** when the top-screen taps may start: never under a loading screen, then SETTLE_MS after the hello or LOAD_SETTLE_MS after the
      *  loading screen went, whichever is later ([LoadGate]: the login's restore tap was lost under its loading screen) */
     private fun settleAt(): Long = GameInput.load.settleAt(System.currentTimeMillis(), helloAt, GameUiPolicy.SETTLE_MS, LOAD_SETTLE_MS)
-    fun onHello() { helloAt = System.currentTimeMillis(); GameInput.load.hello(helloAt); policy.freshLogin(); castBar.freshLogin(); restore.freshLogin(); swBack.clear(); hudBack.clear() }
+    fun onHello() { helloAt = System.currentTimeMillis(); GameInput.load.hello(helloAt); policy.freshLogin(); castBar.freshLogin(); restore.freshLogin(); swBack.clear(); hudBack.clear(); drive.freshLogin() }
+
+    /** Safety dr1: the add-ons idle until DS Forever's hello (the restore tap); [DriveHello] is the fallback when it never lands */
+    private val drive = DriveHello()
+
+    /** a "drive" document (TapPad pad29): idle at a world entry, or driven at the hello */
+    fun onDrive(msg: JSONObject, current: Boolean) {
+        val was = drive.idle
+        drive.onDrive(msg, current, System.currentTimeMillis())
+        if (current && drive.idle != was) Log.i("WCHUB", "drive: ${if (drive.idle == true) "idle (waiting for the hello)" else "on via ${msg.optString("via", "?")}"}")
+    }
+
+    /** the fallback hello: keytest cell 0, once the restore tap's own window has passed with the add-ons still idle */
+    private fun driveStep(now: Long) {
+        val ctx = appCtx ?: return
+        if (tapsHeld(now) || now < settleAt() || !drive.due(now, GameInput.live(now))) return
+        val p = pad ?: drive.pad
+        val sent = GameInput.tap(ctx, p, "keytest", 0)
+        Log.i("WCHUB", "drive: still idle after the restore tap; the keytest hello ${if (sent) "sent" else "not sent (${noTapWhy("keytest")})"}")
+        TapBridge.note("drive: keytest hello ${if (sent) "sent" else "not sent"}")
+    }
 
     /**
      * HUB17 THE HUD-MODE SPLIT (the user: the player frame, the target frame and the enemy nameplates on Top screen, the resource bar on
@@ -911,6 +931,7 @@ object GameUi {
     /** once a second: the game becoming live, and a reply that never came */
     fun tick() {
         val before = last
+        driveStep(System.currentTimeMillis())
         reconcile()
         if (last != before) changed()
     }

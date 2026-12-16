@@ -342,6 +342,41 @@ end
 -- this name's In-combat backup under another realm into the key (only a fresh key nobody chose: never after the question).
 WC.KERNEL = "k12"
 
+-- dr1 IDLE UNTIL DS FOREVER SAYS HELLO (a player, 2026-12-15: "When I switch to my pc I notice my controls are messed up until I
+-- disable wow ds forever"; the user's pick: "Idle until DS Forever" - nothing for the player to press, no command). The add-ons cannot
+-- tell a plain PC session from a DS Forever one, so every login set up the controller layer and the mouse helpers. Now each part that
+-- changes the player's controls or a game setting waits for this session's HELLO: WC.driven is false at every login / reload (a new
+-- Lua state), and WC.hello(via) turns it on ONCE, running every part held with WC.onDriven(fn) in the order they asked (each under
+-- pcall; a part that must wait for a fight's end keeps its own rule). THE HELLO is what the app already sends at the start of every
+-- load: its ONE restore tap on Hub's "ui" row (column 34, hub67; Thor native and the Desktop stream alike, again after each /reload),
+-- or - the app's fallback when that never comes (Hub not loaded) - a click on TapPad's keytest cell 0. A plain PC session sends
+-- neither. Repeats are harmless (counted, nothing run twice). What keeps loading untouched: the pad grid and its cells, the keytest
+-- row, Hub's restore cell, the log channel, PadMap's faceRestore (it only undoes old swap records). The app hears the state as a
+-- tiny {"type":"drive", on, via, n} document (TapPad: at each world entry while idle, and at the hello). No CVar, binding or macro.
+WC.drive = { V = "dr1", fns = {}, n = 0, via = nil }
+WC.driven = WC.driven == true              -- false in the game (a fresh Lua state at every login / reload); a harness may start driven
+function WC.onDriven(fn)
+    if type(fn) ~= "function" then return false end
+    if WC.driven then pcall(fn, WC.drive.via); return true end
+    local l = WC.drive.fns
+    l[#l + 1] = fn
+    return false
+end
+function WC.hello(via)
+    local D = WC.drive
+    D.n = D.n + 1
+    if WC.driven then return false end
+    WC.driven, D.via = true, type(via) == "string" and via or "?"
+    local l = D.fns
+    D.fns = {}
+    for _, fn in ipairs(l) do pcall(fn, D.via) end
+    pcall(function()
+        WC.send(WC.encode({ type = "drive", v = D.V, on = true, via = D.via, n = D.n }))
+        if type(WC.push) == "function" then WC.push() end
+    end)
+    return true
+end
+
 local function blocked(f)
     return not pcall(f)
 end

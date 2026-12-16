@@ -115,7 +115,7 @@ WC.minimapIconsOff = false     -- what the last hide / show did to the markers (
 -- transparent minimap picture (533894, ui-questblobminimap-inside: alpha 0 on every pixel); shown again it is MASK_ON, the atlas
 -- camelot's Skin.lua sets in both rotate modes. With the markers' icon scale beside it. A property setter, runtime only.
 -- KEEPING IT: the hub hides the minimap ONCE (Hub.lua's apply never asks again while it says hidden), and Skin.lua puts its own
--- mask back on a rotateMinimap change, so while the hub's hide stands (not the death peek, not in combat) both are said again on
+-- mask back on a rotateMinimap change, so while the hub's hide stands (not the death peek; mh1: in fights too) both are said again on
 -- the quest / zone / POI / loading events, at combat's end and every REASSERT_S on WC.mmp's frame. The map document carries
 -- mmk / mmi (the mask / icon scale taken) and mmf (the frame the hub hid) while hidden. In WC (Map.lua's main chunk is at Lua
 -- 5.1's 200-local limit).
@@ -123,15 +123,36 @@ WC.minimapIconsOff = false     -- what the last hide / show did to the markers (
 -- on the hidden minimap's rim). It is the blob RING, the client's interface/minimap/ui-questblob-minimapring (533893, a grey-white
 -- diamond lattice; bonus objectives 1117898, dig sites 533890), which the engine draws on the rim where an area runs past the
 -- minimap, so the mask does not clip it. While hidden each ring's picture is the client's fully transparent 533894; shown again it
--- is the client's own again (exact: no scalar or alpha is touched). The pictures change on a hide / show / the events, not on the
--- 1 s tick. mmg = the ring pictures taken (0..3).
-WC.mmHide = { REASSERT_S = 1.0, at = -1000, i = false, k = false, g = 0,
+-- is the client's own again (exact: no scalar or alpha is touched). mmg = the ring pictures taken (0..3).
+-- mh1 (a player, 2026-12-15: "I have the mini map disabled on the top screen but it still shows the layout of the quest area on my
+-- top screen"; the user's pick: fix + log it): IN FIGHTS TOO and THE PUT-BACK HOOKS. Every re-assert was refused in a fight, and
+-- the 1 s tick never said the rings, so a mask / ring the game (Skin.lua) or another add-on put back stayed until the next quest /
+-- zone event or the fight's end. Now, while the hub's hide stands and no death peek is on: (1) the re-assert says the mask, the
+-- three rings and the icon scale in fights too (these runtime texture / scale setters only: the cluster's alpha hide and
+-- showMinimap stay refused in a fight, as before), the rings on the 1 s tick too; (2) a post-hook (hooksecurefunc) on the
+-- widget's SetMaskTexture and the three ring setters puts the transparent picture back at once when anyone else sets another
+-- (H.busy: our own calls, the show path's and the put-back's, never loop); (3) each put-back is counted by setter, out of / in a
+-- fight (H.pb: k = the mask, q / t / a = the quest / bonus-objective / dig-site ring), and the map document carries the counts as
+-- mmpb beside mmk / mmg, so the app's log names which layer came back and when. Every setter under pcall. Nothing saved, no CVar,
+-- binding or macro.
+WC.mmHide = { V = "mh1", REASSERT_S = 1.0, at = -1000, i = false, k = false, g = 0, busy = false, hooked = false,
               MASK_OFF = 533894, MASK_ON = "ui-hud-minimap-frame-generic-mask",
-              RINGS = { { "SetQuestBlobRingTexture", 533893 }, { "SetTaskBlobRingTexture", 1117898 },
-                        { "SetArchBlobRingTexture", 533890 } } }
+              RINGS = { { "SetQuestBlobRingTexture", 533893, "q" }, { "SetTaskBlobRingTexture", 1117898, "t" },
+                        { "SetArchBlobRingTexture", 533890, "a" } },
+              pb = { k = { 0, 0 }, q = { 0, 0 }, t = { 0, 0 }, a = { 0, 0 } } }      -- put-backs: [1] out of a fight, [2] in one
 
--- the minimap's engine-drawn layers off ([off]) or back to the game's own; [rings]: the ring pictures too (not on the 1 s tick)
+-- the minimap's engine-drawn layers off ([off]) or back to the game's own; [rings] false: not the ring pictures. Busy meanwhile, so
+-- the put-back hooks (WC.mmHide.hook) leave our own calls alone
 function WC.mmHide.layers(off, rings)
+    local H = WC.mmHide
+    local was = H.busy
+    H.busy = true
+    local ok = pcall(H.apply, off, rings)
+    H.busy = was
+    return ok
+end
+
+function WC.mmHide.apply(off, rings)
     local H, mm = WC.mmHide, _G.Minimap
     H.i = setIcons(off and ICONS_OFF or gameIconScale())
     H.k = false
@@ -149,15 +170,60 @@ function WC.mmHide.layers(off, rings)
     if off then WC.minimapIconsOff = H.i elseif H.i then WC.minimapIconsOff = false end
 end
 
+-- mh1: in fights too (only these texture / scale setters; the alpha hide stays out of fights), the rings on the 1 s tick too
 function WC.mmHide.reassert(force)
     local H = WC.mmHide
     if not hiddenFrame or peek then return false end
-    if type(InCombatLockdown) == "function" and InCombatLockdown() then return false end
     local t = (type(GetTime) == "function") and GetTime() or 0
     if not force and t - H.at < H.REASSERT_S then return false end
     H.at = t
-    H.layers(true, force == true)
+    H.layers(true, true)
     return true
+end
+
+-- mh1 THE PUT-BACK: someone else set the mask / ring [key] (setter [name]) to [tex] while the hub's hide stands and no peek is on:
+-- the transparent picture again at once, counted
+function WC.mmHide.onSet(key, name, tex)
+    local H = WC.mmHide
+    if H.busy or not hiddenFrame or peek then return false end
+    if tex == H.MASK_OFF then return false end
+    local mm = _G.Minimap
+    local fn = mm and mm[name]
+    if type(fn) ~= "function" then return false end
+    H.busy = true
+    local ok = pcall(fn, mm, H.MASK_OFF)
+    H.busy = false
+    local c = H.pb[key]
+    if c then
+        local fight = type(InCombatLockdown) == "function" and InCombatLockdown() and 2 or 1
+        c[fight] = c[fight] + 1
+    end
+    if key == "k" then H.k = ok and true or false end
+    return ok
+end
+
+-- the post-hooks, once (hooksecurefunc: the game's own call runs untouched, ours after it)
+function WC.mmHide.hook()
+    local H, mm = WC.mmHide, _G.Minimap
+    if H.hooked or not mm or type(hooksecurefunc) ~= "function" then return false end
+    H.hooked = true
+    if type(mm.SetMaskTexture) == "function" then
+        pcall(hooksecurefunc, mm, "SetMaskTexture", function(_, tex) pcall(WC.mmHide.onSet, "k", "SetMaskTexture", tex) end)
+    end
+    for _, e in ipairs(H.RINGS) do
+        local name, key = e[1], e[3]
+        if type(mm[name]) == "function" then
+            pcall(hooksecurefunc, mm, name, function(_, tex) pcall(WC.mmHide.onSet, key, name, tex) end)
+        end
+    end
+    return true
+end
+
+-- the map document's put-back counts (mmpb): k / q / t / a out of a fight, kc / qc / tc / ac in one
+function WC.mmHide.counts()
+    local p, out = WC.mmHide.pb, {}
+    for _, key in ipairs({ "k", "q", "t", "a" }) do out[key], out[key .. "c"] = p[key][1], p[key][2] end
+    return out
 end
 
 function WC.hideMinimap()
@@ -1151,6 +1217,7 @@ function WC.collectMap()
     -- the hidden minimap at the last re-assert (WC.mmHide; absent = shown): the mask and the icon scale taken (1 / 0), the frame
     if hiddenFrame and not peek then
         out.mmk, out.mmi, out.mmf, out.mmg = WC.mmHide.k and 1 or 0, WC.mmHide.i and 1 or 0, hiddenFrame, WC.mmHide.g
+        out.mmpb, out.mmv = WC.mmHide.counts(), WC.mmHide.V          -- mh1: the put-backs so far (WC.mmHide.onSet)
     end
 
     out.ok = true
@@ -2352,9 +2419,11 @@ WC.mapRoomCell = function(col) return mrOnCell(col) end   -- for tools/test_map_
 --   Controller UI's own SoftTargetInteract is left alone when it is on. Bars, bindings and macros are never touched. Bits 1 / 2 (the
 --   old probe / auto-switch) are read as nothing. The option rides the map snapshot as `mpo` (the app re-sends it after a reload).
 --   THE HIDDEN MINIMAP'S RE-ASSERT (WC.mmHide) on this frame's OnUpdate and its events.
+-- mp4 (a player, 2026-12-15: PC controls changed until DS Forever was disabled; the user's pick "Idle until DS Forever", Safety dr1):
+-- SPARKLES' settings are never turned on before this session's hello (WC.onDriven): an option that came first is applied at the hello.
 -- All of it lives in WC.mmp: Map.lua's main chunk is at Lua 5.1's 200-local limit (no new top-level local).
 WC.mmp = {
-    V = "mp3",
+    V = "mp4",
     SPARKLE_BIT = 4,
     SPARKLES = { { "SoftTargetIconGameObject", "1" }, { "SoftTargetInteractArc", "2" }, { "SoftTargetInteractRange", "30" } },
     opt = 0,                  -- sparkles off until the app says otherwise
@@ -2373,6 +2442,7 @@ function WC.mmp.sparkles(on)
     local P = WC.mmp
     if type(C_CVar) ~= "table" or type(C_CVar.SetCVar) ~= "function" then return end
     if type(InCombatLockdown) == "function" and InCombatLockdown() then P.pend = true; return end
+    if on and WC.driven == false then P.helloPend = true; return end           -- mp4: not before the hello (WC.mmp.init's WC.onDriven)
     P.pend = false
     if on then
         -- the Controller UI turns SoftTargetInteract on itself: only when it is off is it turned on (and remembered)
@@ -2417,7 +2487,7 @@ function WC.mmp.setOpt(bits)
 end
 
 function WC.mmp.tick()
-    pcall(WC.mmHide.reassert, false)                               -- the hidden minimap's mask stays on (see WC.mmHide)
+    pcall(WC.mmHide.reassert, false)                               -- the hidden minimap's mask and rings stay on (see WC.mmHide)
 end
 
 function WC.mmp.init()
@@ -2426,6 +2496,10 @@ function WC.mmp.init()
     local ok, f = pcall(CreateFrame, "Frame")
     if not ok or not f then return end
     P.frame = f
+    pcall(WC.onDriven or pcall, function()                                         -- mp4: an option the app set before its hello, applied now
+        if P.helloPend then P.helloPend = nil; P.sparkles(P.opt >= P.SPARKLE_BIT) end
+    end)
+    pcall(WC.mmHide.hook)                                          -- mh1: the put-back hooks on the minimap's setters
     pcall(function()
         f:SetScript("OnUpdate", function() pcall(WC.mmp.tick) end)
         f:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -2438,7 +2512,7 @@ function WC.mmp.init()
             if event ~= "PLAYER_REGEN_ENABLED" and event ~= "PLAYER_LOGOUT" then
                 pcall(WC.mmHide.reassert, true)
             elseif event == "PLAYER_REGEN_ENABLED" then
-                pcall(WC.mmHide.reassert, true)                    -- combat held the re-assert back
+                pcall(WC.mmHide.reassert, true)                    -- the fight's end: said again (mh1: fights no longer hold it)
                 if WC.mmp.pend then WC.mmp.sparkles(WC.mmp.opt >= WC.mmp.SPARKLE_BIT) end
             elseif event == "PLAYER_LOGOUT" then
                 -- the game as it was: a disabled add-on (or a changed option) leaves nothing behind for the next session

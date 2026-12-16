@@ -44,7 +44,9 @@ local WC = _G.WowCompanion
 -- core6 (int/1577: core5 + fix/addon-frame-budget's fb1): the coalesced chain (WC.snapshotLater, the fight's end) encodes once
 -- (WC.sendFull, the bags take stage 2's equipment) and its riders go through Sink.lua's queue (WC.runRiders(reason, true)): one rider
 -- per frame, each once; a fight that begins mid-drain holds them (the heartbeat owed, as a heartbeat's riders), a zone's keep draining.
-local COREV = "core6"
+-- core7 (a player, 2026-12-15: PC controls changed until DS Forever was disabled; the user's pick "Idle until DS Forever", Safety dr1):
+-- the F12 reload override waits for this session's hello (WC.onDriven); a hello in a fight binds it at the fight's end, as before.
+local COREV = "core7"
 function WC.onLoadingScreen(on)
     WC.send(WC.encode({ type = "load", on = on and true or false, v = COREV }))
     if on then WC.flush() else WC.push() end
@@ -506,7 +508,10 @@ reloadBtn:SetScript("OnClick", function() ReloadUI() end)
 local rk = CreateFrame("Frame")
 rk:RegisterEvent("PLAYER_LOGIN")
 rk:RegisterEvent("PLAYER_REGEN_ENABLED")
+-- core7: not before DS Forever's hello (a plain PC session keeps its own F12)
+pcall(WC.onDriven or pcall, function() if rk:GetScript("OnEvent") then pcall(rk:GetScript("OnEvent"), rk, "HELLO") end end)
 rk:SetScript("OnEvent", function()
+    if WC.driven == false then return end
     if InCombatLockdown() then return end
     SetOverrideBindingClick(rk, true, RELOAD_KEY, "WowCompanionReloadButton")
     rk:UnregisterEvent("PLAYER_REGEN_ENABLED")

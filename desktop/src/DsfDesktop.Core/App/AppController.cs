@@ -82,8 +82,9 @@ namespace DsfDesktop.App
             SaveSettings();
             Devices = new DeviceStore(paths.Devices);
             MakeStarter();
+            // the grace only while a Thor is connected (it may reconnect or Retry): with none the player's own lines go back at once
             ConfigKeep = new WowConfigKeep(Path.Combine(paths.DataDir, "wowconfig"), WowWindow.ProcessRunning,
-                () => Stream == StreamState.Streaming || Starter.State == WowState.Starting);
+                () => Stream == StreamState.Streaming || Starter.State == WowState.Starting, thorHere: () => Bridge != null && Bridge.Sessions().Count > 0);
             ScreenKeep = new DisplayKeep(Path.Combine(paths.DataDir, "display_keep.json"), new VddScreen.Native());
             MakeSupervisor();
             var adbPath = DsfDesktop.Thor.AdbProcess.Locate(paths.AppDir);
@@ -167,6 +168,8 @@ namespace DsfDesktop.App
             if (loginFileAt.HasValue && FlavorDirOrNull != null) WowLoginFile.Delete(FlavorDirOrNull);
             running = false;
             slowTimer?.Dispose();
+            // the player's own controller settings back before Desktop goes (WoW closed; WoW open = after Desktop's next start)
+            try { ConfigKeep?.PutBackAtExit(); } catch (Exception) { }
             try { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged; } catch (Exception) { }
             try { screens?.Remove("Desktop closing"); } catch (Exception) { }
             // WoW back where the player had it (it was only queued after the screen went)

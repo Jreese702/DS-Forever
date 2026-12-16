@@ -1637,6 +1637,8 @@ function BB.save()
     WowCompanionDB.bagBinds[me] = next(out) and out or nil
 end
 
+pcall(WC.onDriven or pcall, function() if BB.helloWait then BB.helloWait = nil; pcall(BB.apply) end end)     -- bags-hello1: the hello
+
 -- one secure item button per chord, made out of combat, off screen, never under a finger (no art: nothing to see)
 function BB.button(chord)
     local b = BB.buttons[chord]
@@ -1650,7 +1652,11 @@ function BB.button(chord)
 end
 
 -- our overrides as BB.binds says (out of combat; in a fight it waits for PLAYER_REGEN_ENABLED)
+-- bags-hello1 (a player, 2026-12-15: PC controls changed until DS Forever was disabled; the user's pick "Idle until DS Forever",
+-- Safety dr1): the Bind to a Button overrides are put back only after this session's hello (WC.onDriven below); a plain PC session's
+-- buttons stay the player's own
 function BB.apply()
+    if WC.driven == false then BB.helloWait = true; return false end
     if InCombatLockdown() then BB.pending = true; return false end
     BB.pending = nil
     BB.owner = BB.owner or CreateFrame("Frame", "WowCompanionBagBinds", UIParent)
