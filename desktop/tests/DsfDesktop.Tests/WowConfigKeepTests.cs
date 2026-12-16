@@ -24,6 +24,9 @@ namespace DsfDesktop.Tests
                 Keep = Make();
             }
             public WowConfigKeep Make() => new WowConfigKeep(T.P("data", "wowconfig"), () => Wow, () => Session, () => Now);
+            /// <summary>Desktop's own: the grace only while a Thor is connected ([Thor])</summary>
+            public bool Thor;
+            public WowConfigKeep MakeThor() => new WowConfigKeep(T.P("data", "wowconfig"), () => Wow, () => Session, () => Now, () => Thor);
             public string Text => System.Text.Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(Cfg));
             /// <summary>a quiet tick, then one after the grace</summary>
             public void Quiet(WowConfigKeep k = null) { k = k ?? Keep; k.Tick(); Now += k.Grace + TimeSpan.FromSeconds(1); k.Tick(); }
@@ -179,6 +182,150 @@ namespace DsfDesktop.Tests
                 A.False(rec.Contains("fake@"), "no account line");
                 A.False(rec.Contains("locale"));
                 A.True(Path.GetFileName(r.Keep.RecordPath(r.Cfg)).StartsWith("controller-_retail_-"), "one per flavor folder");
+            }
+        }
+
+        // ---------------------------------------------------------------- put back sooner (a player, 2026-12-15: PC controls changed after a stream)
+
+        [Test]
+        public static void NoThorConnectedNoGrace()
+        {
+            using (var r = new Rig(Cfg))
+            {
+                var k = r.MakeThor();
+                WowConfig.Ensure(r.Cfg, k);
+                k.Tick();
+                A.Eq(Cfg, r.Text, "WoW closed, no stream, no Thor: back at the first tick (before the PC's own next start)");
+                A.False(k.Pending);
+            }
+        }
+
+        [Test]
+        public static void AConnectedThorKeepsTheGrace()
+        {
+            using (var r = new Rig(Cfg))
+            {
+                r.Thor = true;
+                var k = r.MakeThor();
+                WowConfig.Ensure(r.Cfg, k);
+                var on = r.Text;
+                k.Tick(); r.Now += TimeSpan.FromSeconds(10); k.Tick();
+                A.Eq(on, r.Text, "a Thor that may come back: the grace");
+                r.Thor = false; k.Tick();
+                A.Eq(Cfg, r.Text, "the Thor gone: back at once");
+            }
+        }
+
+        [Test]
+        public static void AWowDesktopDidNotStartPutsBackAsItCloses()
+        {
+            using (var r = new Rig(Cfg))
+            {
+                r.Thor = true;
+                var k = r.MakeThor();
+                WowConfig.Ensure(r.Cfg, k);
+                var on = r.Text;
+                // the stream ends with WoW open; the Thor goes; the player plays on the PC
+                r.Wow = true; k.Tick();
+                A.False(k.ForeignStartSeen, "the stream's own WoW (a Thor was here)");
+                r.Thor = false; r.Wow = false; r.Session = false;
+                // the player closes it and starts WoW on the PC at once: the record went back before (no Thor, WoW closed)
+                k.Tick();
+                A.Eq(Cfg, r.Text, "back before the PC's own start");
+            }
+            using (var r = new Rig(Cfg))
+            {
+                var k = r.MakeThor();
+                WowConfig.Ensure(r.Cfg, k);
+                var on = r.Text;
+                // a WoW started outside DS Forever while the record waited (e.g. Desktop started after it): never touched while it runs
+                r.Wow = true; k.Tick(); r.Now += TimeSpan.FromMinutes(5); k.Tick();
+                A.True(k.ForeignStartSeen, "noted");
+                A.Eq(on, r.Text, "not while it runs");
+                A.True(k.Pending);
+                // a Thor connects meanwhile, the player closes WoW: back at once all the same (WoW's own last write settled)
+                r.Thor = true; r.Wow = false; k.Tick();
+                A.Eq(Cfg, r.Text, "back as it closes, no grace");
+                A.False(k.ForeignStartSeen, "reset once back");
+            }
+        }
+
+        [Test]
+        public static void DesktopsOwnStartIsNotForeign()
+        {
+            using (var r = new Rig(Cfg))
+            {
+                var k = r.MakeThor();
+                WowConfig.Ensure(r.Cfg, k);
+                var on = r.Text;
+                r.Session = true; r.Wow = true; k.Tick(); r.Now += TimeSpan.FromMinutes(1); k.Tick();
+                A.False(k.ForeignStartSeen, "Desktop starting WoW / a stream");
+                A.Eq(on, r.Text);
+                r.Session = false; r.Wow = false; k.Tick();
+                A.Eq(Cfg, r.Text, "the session over, no Thor: back");
+            }
+        }
+
+        [Test]
+        public static void APlayersChangeIsKeptOnTheSoonerPaths()
+        {
+            using (var r = new Rig(Cfg))
+            {
+                var k = r.MakeThor();
+                WowConfig.Ensure(r.Cfg, k);
+                r.Wow = true; k.Tick();
+                var played = r.Text.Replace("SET GamePadEnable \"1\"", "SET GamePadEnable \"2\"");
+                File.WriteAllText(r.Cfg, played);
+                r.Wow = false; k.Tick();
+                A.True(r.Text.Contains("SET GamePadEnable \"2\""), "the player's own value stays");
+                A.False(r.Text.Contains("InputDeviceInterfaceStyle"), "Desktop's other line still goes");
+            }
+            using (var r = new Rig(Cfg))
+            {
+                var k = r.MakeThor();
+                WowConfig.Ensure(r.Cfg, k);
+                var played = r.Text.Replace("SET InputDeviceInterfaceStyle \"1\"", "SET InputDeviceInterfaceStyle \"2\"");
+                File.WriteAllText(r.Cfg, played);
+                r.Now = DateTime.UtcNow.AddMinutes(10);
+                A.True(k.PutBackAtExit(0, _ => { }));
+                A.True(r.Text.Contains("SET InputDeviceInterfaceStyle \"2\"") && r.Text.Contains("SET GamePadEnable \"0\""), "exit: theirs kept, ours back");
+            }
+        }
+
+        [Test]
+        public static void DesktopsExitPutsBackWithWowClosed()
+        {
+            using (var r = new Rig(Cfg))
+            {
+                r.Thor = true; r.Session = true;    // even mid-stream: Desktop is going, the stream with it
+                WowConfig.Ensure(r.Cfg, r.Keep);
+                A.True(r.Keep.PutBackAtExit(0, _ => { }));
+                A.Eq(Cfg, r.Text, "back at the exit");
+                A.False(r.Keep.Pending);
+                A.True(r.Keep.PutBackAtExit(0, _ => { }), "nothing left: true");
+            }
+            using (var r = new Rig(Cfg))
+            {
+                WowConfig.Ensure(r.Cfg, r.Keep);
+                var on = r.Text;
+                r.Wow = true;
+                A.False(r.Keep.PutBackAtExit(0, _ => { }));
+                A.Eq(on, r.Text, "WoW open: never touched");
+                A.True(r.Keep.Pending, "the record waits for Desktop's next start");
+                r.Wow = false;
+                var next = r.MakeThor();
+                next.Tick();
+                A.Eq(Cfg, r.Text, "the next Desktop, no Thor: back at its first tick");
+            }
+            using (var r = new Rig(Cfg))
+            {
+                WowConfig.Ensure(r.Cfg, r.Keep);
+                // WoW just closed (its own write a moment ago): the exit waits for the file to settle
+                r.Now = File.GetLastWriteTimeUtc(r.Cfg);
+                int slept = 0;
+                A.True(r.Keep.PutBackAtExit(8000, ms => { slept += ms; r.Now += TimeSpan.FromMilliseconds(ms); }));
+                A.True(slept >= 5000 && slept <= 6000, "waited for the settle: " + slept);
+                A.Eq(Cfg, r.Text);
             }
         }
     }

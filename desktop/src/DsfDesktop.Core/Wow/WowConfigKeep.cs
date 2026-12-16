@@ -31,6 +31,13 @@ namespace DsfDesktop.Wow
     ///    the PC's own back after the session"): <see cref="UiScaleKeys"/> (useUiScale, uiScale) are recorded the same way, only when the
     ///    Thor said its own (<see cref="RecordUiScale"/>, before Desktop writes them), and put back by the window's rule: always.
     ///  - The log names the keys and their values only (never another line).
+    ///  - PUT BACK SOONER (a player, 2026-12-15: "When I switch to my pc I notice my controls are messed up until I disable wow ds
+    ///    forever"; the user's pick: Desktop reliably restores the PC's own controller settings after a stream). The grace is only for a
+    ///    Thor that may come back, so it applies only while a Thor is still connected (<c>thorHere</c>): with none, the record goes back
+    ///    as soon as WoW is closed and the file has settled - before the PC's own next start. A WoW start Desktop did not make while a
+    ///    record waits (no session, Desktop not starting one, no Thor connected) is noted, and the record goes back the moment that WoW closes, no grace
+    ///    (a running WoW has read the file already and rewrites it as it exits: never touched while it runs). Desktop's exit puts back
+    ///    at once too when WoW is closed (<see cref="PutBackAtExit"/>); WoW still open = the record waits for Desktop's next start.
     /// </summary>
     public sealed class WowConfigKeep
     {
@@ -38,8 +45,12 @@ namespace DsfDesktop.Wow
         readonly Func<bool> wowRunning;
         readonly Func<bool> sessionActive;
         readonly Func<DateTime> now;
+        readonly Func<bool> thorHere;
         readonly object gate = new object();
         DateTime? quietSince;
+        /// <summary>a WoW Desktop did not start ran while a record waited: it goes back when that WoW closes, no grace</summary>
+        bool foreign;
+        bool wowWas;
 
         /// <summary>no session and no WoW for this long before anything is put back (a Thor reconnecting, a Retry's restart)</summary>
         public TimeSpan Grace = TimeSpan.FromSeconds(30);
@@ -55,11 +66,16 @@ namespace DsfDesktop.Wow
 
         static readonly Encoding Bytes = Encoding.GetEncoding(28591);   // Latin-1: every byte round-trips unchanged
 
-        public WowConfigKeep(string dir, Func<bool> wowRunning, Func<bool> sessionActive, Func<DateTime> now = null)
+        /// <param name="thorHere">a Thor is connected to Desktop (it may reconnect or Retry): only then the grace; null = always (the grace as before)</param>
+        public WowConfigKeep(string dir, Func<bool> wowRunning, Func<bool> sessionActive, Func<DateTime> now = null, Func<bool> thorHere = null)
         {
             this.dir = dir; this.wowRunning = wowRunning; this.sessionActive = sessionActive;
             this.now = now ?? (() => DateTime.UtcNow);
+            this.thorHere = thorHere ?? (() => true);
         }
+
+        /// <summary>a WoW Desktop did not start was seen while a record waited (reset once put back)</summary>
+        public bool ForeignStartSeen { get { lock (gate) return foreign; } }
 
         /// <summary>the record file for [config] (its flavor folder's name and a short hash of the whole path)</summary>
         public string RecordPath(string config)
@@ -206,18 +222,38 @@ namespace DsfDesktop.Wow
         {
             lock (gate)
             {
-                if (!Directory.Exists(dir)) { quietSince = null; return; }
-                if (wowRunning() || sessionActive()) { quietSince = null; return; }
+                if (!Directory.Exists(dir)) { quietSince = null; foreign = false; wowWas = false; return; }
+                bool wow = wowRunning(), session = sessionActive();
+                // a WoW appearing that Desktop is not starting, no stream, no Thor to Retry: the player's own start (it read the file already)
+                if (wow && !wowWas && !session && !foreign && Pending && !thorHere())
+                {
+                    foreign = true;
+                    Log.I("WoW config: a WoW started outside DS Forever with the stream's controller mode still on: put back as it closes");
+                }
+                wowWas = wow;
+                if (wow || session) { quietSince = null; return; }
                 var t = now();
-                if (quietSince == null) { quietSince = t; return; }
-                if (t - quietSince.Value < Grace) return;
+                if (quietSince == null) quietSince = t;
+                // the grace only while a Thor may come back; a foreign WoW's close or no Thor at all: as soon as the file has settled
+                if (!foreign && thorHere() && t - quietSince.Value < Grace) return;
                 foreach (var file in Directory.GetFiles(dir, "controller-*.json"))
                 {
                     if (wowRunning() || sessionActive()) { quietSince = null; return; }
                     try { PutBack(file, t); }
                     catch (Exception e) { Log.I("WoW config: controller mode not put back (" + e.GetType().Name + ")"); }
                 }
+                if (!Pending) foreign = false;
             }
+        }
+
+        /// <summary>Desktop is closing: with WoW closed, everything goes back now (waiting up to [waitMs] for WoW's own last write to
+        /// settle); with WoW open nothing is touched and the record waits for Desktop's next start. True = nothing is left to put back</summary>
+        public bool PutBackAtExit(int waitMs = 6000, Action<int> sleep = null)
+        {
+            if (!Pending) return true;
+            if (wowRunning()) { Log.I("WoW config: Desktop closing with WoW open: controller mode goes back after Desktop's next start"); return false; }
+            Log.I("WoW config: Desktop closing: the player's controller settings go back now");
+            return PutBackNow(waitMs, sleep);
         }
 
         /// <summary>
@@ -243,7 +279,7 @@ namespace DsfDesktop.Wow
                         try { PutBack(file, t, now: true); }
                         catch (Exception e) { Log.I("WoW config: controller mode not put back (" + e.GetType().Name + ")"); }
                     }
-                    if (Directory.GetFiles(dir, "controller-*.json").Length == 0) { quietSince = null; return true; }
+                    if (Directory.GetFiles(dir, "controller-*.json").Length == 0) { quietSince = null; foreign = false; return true; }
                 }
                 if (waited >= waitMs) { Log.I("WoW config: not put back yet (Config.wtf still settling): the usual put-back follows"); return false; }
                 sleep(500); waited += 500;
