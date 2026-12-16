@@ -30,11 +30,14 @@ import java.time.Duration
  * 2026-11-16) the panel's rows had their own buttons acting on the first touch, and the open corner sat over the first row's Pass.
  *  - the fight's SMALL PANEL: no roll buttons; a tap anywhere on it opens the window; wants no controller; covers nothing;
  *  - the fight's end: the panel GROWS into the window, the cursor on Greed;
- *  - the window: a finger selects, a finger on the highlighted choice rolls, never inside the guard after the layout changed;
+ *  - the window: a finger selects, a finger on the highlighted choice rolls - only where the player put the highlight (armed: never the
+ *    default Greed), never inside the guard after the layout changed;
  *  - the pad (in a fight's room mode, or out of one with the add-on's rolls hold): D-pad chooses, A rolls once, B minimises (never Pass);
- *  - out of a fight the window asks the add-on for the rolls hold (`rollpad on`), the pill lets it go (`rollpad off`); without it the game's
- *    own frame answers and the app never guesses a roll;
- *  - the game's bind confirm: A Okay / B Cancel (the player's own answer), its pop-up's cell the moment it is known.
+ *  - out of a fight the add-on holds by itself (Dialogs d40); the app's `rollpad on` / `off` say big window / pill and refresh its lease;
+ *    the cursor's highlight and hints only while it holds ("Getting the controller..." before); the pill while held: A opens the window,
+ *    B / X nothing; without the hold the game's own frame answers and the app never guesses a roll;
+ *  - the game's bind confirm: A Okay / B Cancel (the player's own answer, never a bounced second press inside the guard), its pop-up's
+ *    cell the moment it is known.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -53,13 +56,13 @@ class DialogViewRollsTest {
         .put("cells", JSONObject().put("need", id * 10 + 1).put("greed", id * 10 + 2).put("pass", id * 10))
         .apply { if (ask != null) put("ask", ask).put("askI", 1) }
 
-    /** a dialogs document; [hold] = the add-on's rolls hold word (Dialogs d39: null = an add-on without it) */
-    private fun doc(v: DialogView, rolls: List<JSONObject>, list: JSONArray = JSONArray(), hold: Boolean? = null, want: Boolean = hold ?: false) =
-        JSONObject().put("type", "dialogs").put("dv", "d39")
+    /** a dialogs document; [hold] = the add-on's rolls hold word (Dialogs d40: null = an add-on without it), [full] its big-window word */
+    private fun doc(v: DialogView, rolls: List<JSONObject>, list: JSONArray = JSONArray(), hold: Boolean? = null, full: Boolean = true) =
+        JSONObject().put("type", "dialogs").put("dv", "d40")
         .put("mode", true).put("list", list).put("touch", true)
         .put("rolls", JSONArray().also { a -> rolls.forEachIndexed { i, r -> a.put(r.put("sel", i == 0)) } })
         .put("life", JSONObject().put("col", 3).put("every", 5)).put("pad", JSONObject().put("rows", JSONObject().put("isell", 16).put("idlg", 18).put("iact", 14)))
-        .apply { if (hold != null) put("rpad", JSONObject().put("on", 5).put("off", 6).put("want", want).put("held", hold)) }
+        .apply { if (hold != null) put("rpad", JSONObject().put("on", 5).put("off", 6).put("full", full).put("held", hold)) }
         .put("_gt", gameNow(v))
 
     /** the game's bind confirm in the dialogs list (Dialogs d34: names its roll; slot 1's cells 0 / 1) */
@@ -170,7 +173,23 @@ class DialogViewRollsTest {
         assertEquals("inside the guard: no roll", 1, v.rollSent.size)
         later(RollCursor.GUARD_MS + 20); draw(v)
         tap(v, hit(v, "roll:2:greed"))
-        assertEquals("past the guard the highlighted Greed rolls", "isell 22 roll greed on 2", v.rollSent.last())
+        assertEquals("past the guard a finger on the DEFAULT Greed only arms it (review of 12-16)", 1, v.rollSent.size)
+        later(150); draw(v)
+        tap(v, hit(v, "roll:2:greed"))
+        assertEquals("the armed Greed touched again: the roll", "isell 22 roll greed on 2", v.rollSent.last())
+    }
+
+    /** review of 12-16: after a fight's end grow, a second "make it bigger" tap on the default-highlighted Greed (past the guard) rolls nothing */
+    @Test fun aSecondMakeItBiggerTapOnTheDefaultGreedRollsNothing() {
+        val v = view(fight = true)
+        v.update(doc(v, listOf(roll(1), roll(2)), hold = true), true)
+        draw(v); later(300); draw(v)
+        fightState = false
+        draw(v)
+        later(DialogView.GROW_MS + RollCursor.GUARD_MS + 40); draw(v)
+        assertEquals("greed", cursor(v).choice)
+        tap(v, hit(v, "roll:1:greed"))
+        assertTrue("one tap on the default Greed: no roll", v.rollSent.isEmpty())
     }
 
     @Test fun theAppsControllerInAFightDpadChoosesARollsOnceAndBMinimisesNeverPasses() {
@@ -196,16 +215,19 @@ class DialogViewRollsTest {
         assertEquals("X is no roll any more", 2, v.rollSent.size)
     }
 
-    @Test fun outOfAFightTheWindowAsksForTheRollsHoldAndThenAnswersThePadItself() {
+    @Test fun outOfAFightTheCursorAnswersThePadOnlyOnceTheAddOnHolds() {
         val v = view(fight = false)
         v.update(doc(v, listOf(roll(1), roll(2)), hold = false), true)
-        draw(v)
-        assertEquals("the full window asks the add-on for the pad", listOf("on"), v.rollPadSent)
-        later(300)
+        openFull(v)
+        assertEquals("the big window's word and the lease's first sign", "on", v.rollPadSent.first())
+        assertEquals("not held yet: the neutral line, no A / B / X promised", "wait", v.hintsDrawn)
+        assertEquals("not held yet: no cursor highlight", null, v.litDrawn)
         press(v, PadInput.SLOT_FACE_BOTTOM)
         assertTrue("not held yet: the press is the game's frame's, the app never guesses a roll", v.rollSent.isEmpty())
         v.update(doc(v, listOf(roll(1), roll(2)), hold = true), true)
-        openFull(v)
+        draw(v)
+        assertEquals("held: the cursor's hints", "roll", v.hintsDrawn)
+        assertEquals("held: Greed highlighted", "greed", v.litDrawn)
         press(v, PadInput.SLOT_FACE_BOTTOM)
         assertEquals("held: A rolls the highlighted Greed at once through its cell", listOf("isell 12 roll greed on 1"), v.rollSent)
         later(200)
@@ -214,7 +236,78 @@ class DialogViewRollsTest {
         assertEquals(1, v.rollSent.size)
         later(DialogView.ROLLPAD_RETRY_MS + 20)
         v.update(doc(v, listOf(roll(2)), hold = true), true)
-        assertEquals("the pill lets the pad go", "off", v.rollPadSent.last())
+        assertEquals("the pill says so (the D-pad back to the game; A / B / X still held)", "off", v.rollPadSent.last())
+    }
+
+    /** the follow-up pick "Keep A/B/X while rolls wait": the pill while the add-on holds - A opens the window, B and X do nothing */
+    @Test fun thePillWhileHeldAOpensTheWindowBAndXDoNothing() {
+        val v = view(fight = false)
+        v.update(doc(v, listOf(roll(1), roll(2)), hold = true), true)
+        openFull(v)
+        press(v, PadInput.SLOT_FACE_RIGHT)
+        draw(v)
+        assertEquals(DialogView.RollMode.PILL, v.rollMode())
+        v.update(doc(v, listOf(roll(1), roll(2)), hold = true, full = false), true)
+        assertTrue("the pill reads the pad while held", v.padTakes())
+        held(v, bit(PadInput.SLOT_FACE_RIGHT)); held(v, 0)
+        assertEquals("B on the pill: nothing", DialogView.RollMode.PILL, v.rollMode())
+        held(v, bit(PadInput.SLOT_FACE_LEFT)); held(v, 0)
+        assertEquals("X on the pill: nothing", DialogView.RollMode.PILL, v.rollMode())
+        held(v, bit(PadInput.SLOT_DPAD_LEFT)); held(v, 0)
+        assertTrue("nothing rolled", v.rollSent.isEmpty())
+        held(v, bit(PadInput.SLOT_FACE_BOTTOM)); held(v, 0)
+        assertEquals("A on the pill: the window again", DialogView.RollMode.FULL, v.rollMode())
+        draw(v)
+        held(v, bit(PadInput.SLOT_FACE_BOTTOM)); held(v, 0)
+        assertTrue("a second A mashed onto it rolls nothing", v.rollSent.isEmpty())
+        assertEquals("the cursor on Greed", "greed", cursor(v).choice)
+        later(RollCursor.GUARD_MS + 20); draw(v)
+        held(v, bit(PadInput.SLOT_FACE_BOTTOM)); held(v, 0)
+        assertEquals("then A rolls the highlighted Greed", listOf("isell 12 roll greed on 1"), v.rollSent)
+        // without the hold the pill reads nothing (the game's own frame has the keys)
+        press(v, PadInput.SLOT_FACE_RIGHT); draw(v)
+        v.update(doc(v, listOf(roll(2)), hold = false, full = false), true)
+        assertEquals(DialogView.RollMode.PILL, v.rollMode())
+        assertFalse("not held: the pill reads no press", v.padTakes())
+    }
+
+    /** the lease (Dialogs d40 lets go ~3 s after the app's last sign): the app refreshes it while rolls are open out of a fight, not in one */
+    @Test fun theLeaseIsRefreshedWhileRollsAreOpenAndNotInAFight() {
+        val v = view(fight = false)
+        v.update(doc(v, listOf(roll(1)), hold = true), true)
+        openFull(v)
+        val n0 = v.rollPadSent.size
+        assertTrue("a sign at once", n0 >= 1)
+        later(DialogView.ROLLPAD_REFRESH_MS + 20)
+        v.update(doc(v, listOf(roll(1)), hold = true), true)
+        assertEquals("one refresh a second, the same word", listOf("on"), v.rollPadSent.drop(n0))
+        assertTrue("the refresh comes sooner than the add-on's ~3 s lease", DialogView.ROLLPAD_REFRESH_MS * 2 < 3_000L)
+        fightState = true
+        val n1 = v.rollPadSent.size
+        later(DialogView.ROLLPAD_REFRESH_MS + 20)
+        v.update(doc(v, listOf(roll(1)), hold = false), true)
+        assertEquals("in a fight: no taps (the add-on holds nothing for the rolls there)", n1, v.rollPadSent.size)
+    }
+
+    /** a fight starting while the rolls hold: the add-on lets go (noFight); the window answers no press of the hold's any more */
+    @Test fun aFightStartingWhileHeldGivesThePadBack() {
+        val v = view(fight = false)
+        v.update(doc(v, listOf(roll(1), roll(2)), hold = true), true)
+        openFull(v)
+        assertEquals("roll", v.hintsDrawn)
+        fightState = true
+        v.update(doc(v, listOf(roll(1), roll(2)), hold = false), true)
+        draw(v)
+        assertEquals(DialogView.RollMode.COMPACT, v.rollMode())
+        assertFalse("the small panel reads no press", v.padTakes())
+        held(v, bit(PadInput.SLOT_FACE_BOTTOM)); held(v, 0)
+        assertTrue("A is the fight's: nothing rolled", v.rollSent.isEmpty())
+        // a stale document still saying held: in a fight it counts for nothing
+        v.update(doc(v, listOf(roll(1), roll(2)), hold = true), true)
+        tap(v, hit(v, "rolls:full")); draw(v); later(DialogView.GROW_MS + RollCursor.GUARD_MS + 40); draw(v)
+        assertEquals("the window opened in the fight, the app not in room mode: the neutral line", "wait", v.hintsDrawn)
+        press(v, PadInput.SLOT_FACE_BOTTOM)
+        assertTrue("no roll", v.rollSent.isEmpty())
     }
 
     @Test fun withoutTheRollsHoldTheGamesFrameAnswersAndNothingIsTappedLater() {
@@ -240,11 +333,16 @@ class DialogViewRollsTest {
         tap(v, hit(v, "ask:5:cancel"))
         draw(v)
         assertTrue("a finger the confirm just slid under: no answer (the confirm still shows)", has(v, "ask:5:ok"))
-        later(150)
+        // review of 12-16: a bounced / mashed second A (or B) inside the guard is never the confirm's Okay (Cancel)
         press(v, PadInput.SLOT_FACE_BOTTOM)
-        assertEquals("A = Okay, before the pop-up is known: nothing tapped yet", 1, v.rollSent.size)
+        press(v, PadInput.SLOT_FACE_RIGHT)
         v.update(doc(v, listOf(roll(5, bop = true, ask = "need"), roll(6)), confirm(5), hold = true), true)
-        assertEquals("the document with the game's pop-up: its Okay cell now", "idlg 0 confirm ok", v.rollSent.last())
+        assertEquals("A / B inside the guard: no confirm answered", listOf("isell 51 roll need on 5"), v.rollSent)
+        draw(v)
+        assertTrue("the confirm still shows", has(v, "ask:5:ok"))
+        later(RollCursor.GUARD_MS + 20); draw(v)
+        press(v, PadInput.SLOT_FACE_BOTTOM)
+        assertEquals("past the guard A = Okay: its pop-up's cell", "idlg 0 confirm ok", v.rollSent.last())
     }
 
     @Test fun aButtonHeldThroughTheFightsEndIsNoPressOfTheWindow() {

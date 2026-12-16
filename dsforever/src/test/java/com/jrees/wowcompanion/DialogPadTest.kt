@@ -45,20 +45,4 @@ class DialogPadTest {
         assertTrue("another dialog's first button", DialogPad.mayPress("DEATH", 1, finger = false))
         assertNull("A never answers Exit Now with the pad", DialogPad.dialogButton("PAD1", two, delayed = false, quit = true))
     }
-
-    @Test fun theRollKeys() {
-        assertEquals("need", DialogPad.rollKind("PAD1", need = true, greed = true, transmog = false))
-        assertNull(DialogPad.rollKind("PAD1", need = false, greed = true, transmog = false))
-        assertEquals("greed", DialogPad.rollKind("PAD3", need = false, greed = true, transmog = true))
-        assertEquals("transmog", DialogPad.rollKind("PAD3", need = false, greed = false, transmog = true))
-        assertEquals("pass", DialogPad.rollKind("PAD2", need = false, greed = false, transmog = false))
-    }
-
-    @Test fun leftAndRightBetweenRolls() {
-        val ids = listOf(7, 8, 9)
-        assertEquals(9, DialogPad.rollMove("PADDRIGHT", ids, 8))
-        assertEquals(9, DialogPad.rollMove("PADDRIGHT", ids, 9))         // no wrap
-        assertEquals(7, DialogPad.rollMove("PADDLEFT", ids, 8))
-        assertNull(DialogPad.rollMove("PAD1", ids, 8))
-    }
 }

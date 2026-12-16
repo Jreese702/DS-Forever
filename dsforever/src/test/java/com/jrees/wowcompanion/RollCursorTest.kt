@@ -1,6 +1,7 @@
 package com.jrees.wowcompanion
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -102,8 +103,10 @@ class RollCursorTest {
         assertEquals(2, c.rollId); assertEquals("greed", c.choice)
         assertEquals("a finger aimed at roll 2's Greed a moment after the shift: selects, never rolls", RollCursor.Act.Select,
             c.tap(2, "greed", two, t + 50 + RollCursor.GUARD_MS - 1))
-        assertEquals("past the guard the highlighted Greed rolls", RollCursor.Act.Roll(2, "greed"),
+        assertEquals("past the guard a finger on the (default) highlighted Greed only arms it", RollCursor.Act.Select,
             c.tap(2, "greed", two, t + 50 + RollCursor.GUARD_MS))
+        assertTrue(c.armed)
+        assertEquals("... and the next one rolls it", RollCursor.Act.Roll(2, "greed"), c.tap(2, "greed", two, t + 50 + RollCursor.GUARD_MS + 100))
         c.changed(5_000L)
         assertTrue(c.guarded(5_000L + RollCursor.GUARD_MS - 1))
     }
@@ -130,6 +133,42 @@ class RollCursorTest {
         assertEquals("de", c.choice)
         c.sync(listOf(item(1, de = false)), 10L)
         assertEquals("greed", c.choice)
+    }
+
+    /** review of 12-16: one tap on the DEFAULT highlight (Greed at the open, after a fight's grow - "a second make-it-bigger tap") never
+     *  rolls; only a highlight the player put there (a finger past the guard, the D-pad's Left / Right) is armed. A rolls the default */
+    @Test fun theDefaultHighlightIsNeverArmed() {
+        val c = RollCursor()
+        c.reset(three, 0L)
+        val t = RollCursor.GUARD_MS + 10
+        assertFalse("the default placement is not armed", c.armed)
+        assertEquals("one tap on the default Greed past the guard: only arms it", RollCursor.Act.Select, c.tap(1, "greed", three, t))
+        assertTrue(c.armed)
+        c.reset(three, t + 100)                                           // the window grows again (a fight's end): the default again
+        assertFalse("a reset disarms", c.armed)
+        assertEquals(RollCursor.Act.Select, c.tap(1, "greed", three, t + 100 + RollCursor.GUARD_MS + 10))
+        // inside the guard a tap moves the highlight but never arms it
+        c.changed(5_000L)
+        assertEquals(RollCursor.Act.Select, c.tap(1, "need", three, 5_000L + 10))
+        assertEquals("need", c.choice); assertFalse("inside the guard: not armed", c.armed)
+        assertEquals("so the next tap past the guard only arms", RollCursor.Act.Select, c.tap(1, "need", three, 5_000L + RollCursor.GUARD_MS + 1))
+        assertEquals(RollCursor.Act.Roll(1, "need"), c.tap(1, "need", three, 5_000L + RollCursor.GUARD_MS + 50))
+        // the D-pad: Left / Right arm (the player chose it), Up / Down land on the next roll's default (not armed)
+        c.reset(three, 10_000L)
+        c.key("PADDDOWN", three)
+        assertEquals(2, c.rollId); assertFalse("Down: the next roll's default, not armed", c.armed)
+        c.key("PADDLEFT", three)
+        assertTrue("Left: armed", c.armed)
+        assertEquals("a finger on the D-pad's choice rolls it", RollCursor.Act.Roll(2, "need"), c.tap(2, "need", three, 10_000L + RollCursor.GUARD_MS + 5))
+        // a card tap on another roll: its default, not armed; A still rolls the default
+        c.reset(three, 20_000L)
+        c.pick(3, three)
+        assertEquals(3, c.rollId); assertFalse(c.armed)
+        assertEquals("A rolls the default (armed or not)", RollCursor.Act.Roll(3, "greed"), c.key("PAD1", three))
+        // a roll leaving gives the next one its default, disarmed
+        c.key("PADDRIGHT", three); assertTrue(c.armed)
+        c.sync(listOf(item(1), item(2)), 30_000L)
+        assertFalse("the roll that took its place: the default, not armed", c.armed)
     }
 
     @Test fun theGamesConfirmShowsItsRoll() {

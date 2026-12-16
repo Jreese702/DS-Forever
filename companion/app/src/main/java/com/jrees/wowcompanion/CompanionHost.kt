@@ -7348,7 +7348,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     private fun pageFailedRow(s: HomeLogin.State): String? =
         BrowserLogin.pageFailedLine(s.phase == HomeLogin.Phase.FAILED, s.reason, SetupBridge.restarting)
 
-    private fun nativeRow(s: HomeLogin.State): Pair<StartView.Login, String>? = when {
+    // issue 710's row (pageFailedRow) worked out once per call
+    private fun nativeRow(s: HomeLogin.State): Pair<StartView.Login, String>? = pageFailedRow(s).let { pageFailed -> when {
         s.realm -> null
         // 2026-12-13 (issue 696, a Reddit report): the agreement Blizzard asks for - its page loads blank in the game - is accepted
         // in the Battle.net app or at battle.net (confirmed by the player); said here, the hint under it says how
@@ -7373,7 +7374,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             SetupBridge.restarting) -> StartView.Login.NONE to BrowserLogin.PAGE_14400_LINE
         // issue 710: on Blizzard's page any other refusal shows the game's own reason instead of nothing; asked before
         // NativeLogin.pastLogin for the same reason as the BLZ51914400 row above
-        NativeLogin.browserMode && pageFailedRow(s) != null -> StartView.Login.NONE to pageFailedRow(s)!!
+        NativeLogin.browserMode && pageFailed != null -> StartView.Login.NONE to pageFailed
         NativeLogin.pastLogin -> null
         // browser login: no saved-login row (the sign-in is Blizzard's page on this screen, BattleNetBrowserLogin)
         NativeLogin.browserMode -> null
@@ -7382,7 +7383,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         !HomeLoginStore.has(this) -> StartView.Login.FIRST to "Save it once and the game signs in by itself."
         HomeLogin.signingIn(NativeLogin.firstReadAt > 0L, NativeLogin.active, s.phase) -> StartView.Login.NONE to "Signing in…"
         else -> null
-    }
+    } }
     private var loginRevealed = false
 
     /**

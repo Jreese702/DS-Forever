@@ -127,9 +127,11 @@ class DialogView(context: Context) : View(context) {
         }
     }
 
-    /** the host: this view reads the controller now - its box, its full roll window, or the small panel's bind confirm the GAME's pop-up
-     *  has the controller's focus for (A Okay / B Cancel are the game's then, as on its own screen: one press, one answer) */
-    fun padTakes(): Boolean = covers() || focusedConfirm() != null
+    /** the host: this view reads the controller now - its box, its full roll window, the small panel's bind confirm the GAME's pop-up
+     *  has the controller's focus for (A Okay / B Cancel are the game's then, as on its own screen: one press, one answer), or the pill
+     *  while the add-on's rolls hold keeps A / B / X from the game (the follow-up pick "Keep A/B/X while rolls wait": A opens the window,
+     *  B and X do nothing) */
+    fun padTakes(): Boolean = covers() || focusedConfirm() != null || (rollPadHeld() && rollMode() == RollMode.PILL)
 
     /** the fight's small panel: the roll showing the game's bind confirm whose pop-up has the GAME's controller focus (CONFIRM_LOOT_ROLL
      *  is not one the game skips: it takes A / B in a fight too, while we draw it on the row) */
@@ -233,8 +235,10 @@ class DialogView(context: Context) : View(context) {
     /** the rolls hold the pad OUT of a fight for the full window (Dialogs d39: doc.rpad.held, the add-on's word on its capture) */
     private fun rollPadHeld(): Boolean = !fightNow() && doc?.optJSONObject("rpad")?.optBoolean("held") == true
 
-    /** the full window's cursor has the pad now: in a fight's room mode (nothing of a room's holding) or out of one by the rolls hold */
-    private fun cursorPad(): Boolean = (appOwnsPad() && rollsOwnPad()) || rollPadHeld()
+    /** the full window's cursor has the pad now: in a fight's room mode (nothing of a room's holding) or out of one by the rolls hold
+     *  (doc.rpad.held). Only then are the cursor's highlight and its A / B / D-pad hints drawn (review of 12-16: before the hold, the
+     *  window promised presses the game's own roll frame would answer) */
+    private fun cursorHasPad(): Boolean = (appOwnsPad() && rollsOwnPad()) || rollPadHeld()
 
     /**
      * A press for the full roll window's cursor (in a fight's room mode, or out of one with the rolls hold): the D-pad moves it, A rolls
@@ -243,11 +247,26 @@ class DialogView(context: Context) : View(context) {
      */
     private fun cursorPress(key: String): Boolean {
         if (rolls.isEmpty()) return false
-        if (rollMode() != RollMode.FULL) return false       // the fight's small panel / the pill: the presses are the fight's (wantsPad)
+        val now = System.currentTimeMillis()
+        // the pill out of a fight while the rolls hold keeps A / B / X from the game (follow-up pick "Keep A/B/X while rolls wait"):
+        // A opens the window again (the cursor on Greed), B and X do nothing - never a roll, never the game's roll frame
+        if (rollMode() == RollMode.PILL) {
+            return when (key) {
+                "PAD1" -> { android.util.Log.i("WCDLG", "controller A on the pill: the roll window opens"); pillOpenAt = now; rollsMin = false; refresh(); true }
+                "PAD2", "PAD3" -> true
+                else -> false
+            }
+        }
+        if (rollMode() != RollMode.FULL) return false       // the fight's small panel: the presses are the fight's (wantsPad)
         if (growing()) return false                         // review: the window opening from the panel is not readable yet
+        // a second A mashed onto the pill's A (the window it just opened) is no roll
+        if (key == "PAD1" && now - pillOpenAt < RollCursor.GUARD_MS) return true
         val r = shownRoll() ?: return false
         if (book.rowOf(r) == RollBook.Row.CONFIRM) {
             val ok = when (key) { "PAD1" -> true; "PAD2" -> false; else -> return false }
+            // review of 12-16: a bounced / mashed second A (or B) right after the answer that brought the bind confirm is never its
+            // Okay (Cancel): inside the guard the press is eaten
+            if (cursor.guarded(now)) { android.util.Log.i("WCDLG", "controller $key on roll ${r.id}'s confirm inside the guard: no press"); return true }
             padHit = "ask:${r.id}:" + (if (ok) "ok" else "cancel"); padKey = key
             confirmPress(r.id, ok)
             return true
@@ -266,6 +285,9 @@ class DialogView(context: Context) : View(context) {
             }
         }
     }
+
+    /** when the pill's A opened the window (a second A mashed onto it rolls nothing) */
+    private var pillOpenAt = 0L
 
     /** the window folds: in a fight back into the small panel over the minimap, else into the pill (the old top-right button's way) */
     private fun minimise() {
@@ -604,25 +626,33 @@ class DialogView(context: Context) : View(context) {
         postInvalidateOnAnimation()
     }
 
-    // ---- THE ROLLS HOLD (2026-12-16, "Same cursor everywhere"): out of a fight the full window asks the add-on to hold the pad for it
-    // (Dialogs d39: the "dialogs" capture with every one of the eight keys sunk - the game's own roll frame gets no A / B / X / D-pad,
-    // the app reads them itself); the pill, the fight's small panel or no rolls let it go. One tap of Interact's `rollpad on` / `rollpad
-    // off` iact cell (doc.rpad) each time what the app wants differs from what the add-on says it wants - retried, never in a loop
+    // ---- THE ROLLS HOLD (2026-12-16, "Same cursor everywhere"; review + follow-up pick "Keep A/B/X while rolls wait"): out of a fight
+    // the add-on holds A / B / X for the app by ITSELF while any roll is open (Dialogs d40 - no tap of ours starts it), the D-pad too
+    // while the big window shows. Interact's `rollpad on` / `rollpad off` iact cells (doc.rpad) say which (on = the big window, off = the
+    // pill) and are the add-on's LEASE: tapped again every ROLLPAD_REFRESH_MS while rolls are open out of a fight (sooner, ROLLPAD_RETRY_MS,
+    // while the add-on's word differs); a stalled / gone app stops them and the add-on gives the keys back within its lease (~3 s)
+    /** the off-device tests read these: the roll window's hint line as last drawn ("wait": the neutral line, "roll", "ask") and the
+     *  choice drawn highlighted on its strip (null: none) */
+    var hintsDrawn = ""
+        private set
+    var litDrawn: String? = null
+        private set
     /** the preview harness / the off-device tests read this: every rolls-hold tap ("on" / "off") */
     val rollPadSent = ArrayList<String>()
     private var rollPadTapAt = 0L
 
     private fun rollPadSync() {
         val rp = doc?.optJSONObject("rpad") ?: return
-        val want = visibility == VISIBLE && rolls.isNotEmpty() && rollMode() == RollMode.FULL && !fightNow()
-        if (rp.optBoolean("want") == want) return
-        val now = System.currentTimeMillis()
-        if (now - rollPadTapAt < ROLLPAD_RETRY_MS || !docCurrent || ageMs() > LIVE_MS) return
-        val col = rp.optInt(if (want) "on" else "off", -1)
+        if (visibility != VISIBLE || rolls.isEmpty() || fightNow()) return     // in a fight the add-on holds nothing for the rolls
+        val full = rollMode() == RollMode.FULL
+        val col = rp.optInt(if (full) "on" else "off", -1)
         if (col < 0) return
+        val differs = rp.optBoolean("full", true) != full
+        val now = System.currentTimeMillis()
+        if (now - rollPadTapAt < (if (differs) ROLLPAD_RETRY_MS else ROLLPAD_REFRESH_MS) || !docCurrent || ageMs() > LIVE_MS) return
         rollPadTapAt = now
-        rollPadSent.add(if (want) "on" else "off")
-        android.util.Log.i("WCDLG", "rolls hold: ${if (want) "on (the full window)" else "off"} - iact $col")
+        rollPadSent.add(if (full) "on" else "off")
+        if (differs) android.util.Log.i("WCDLG", "rolls hold: ${if (full) "on (the big window)" else "off (the pill)"} - iact $col")
         if (dryRun) return
         TapBridge.tap(context, doc?.optJSONObject("pad"), "iact", col) { }
     }
@@ -1128,6 +1158,7 @@ class DialogView(context: Context) : View(context) {
         val ch = 92f; val cw = ch * 277f / 67f
         val cx0 = inner.left + 14f
         val shown = shownRoll()
+        litDrawn = null
         for ((i, rl) in rolls.withIndex()) {
             if (i >= 4) break
             val y = top + i * (ch + 26f)
@@ -1142,7 +1173,12 @@ class DialogView(context: Context) : View(context) {
         val sSig = shown?.let { "${it.id}:${book.rowOf(it)}" } ?: ""
         if (sSig != stripSig) { if (stripSig.isNotEmpty()) cursor.changed(System.currentTimeMillis()); stripSig = sSig }
         // what the pad does here (2026-12-16: D-pad choose, A roll, B minimise), under the cards
-        rollHints(c, cx0, top + 4 * (ch + 26f) + 62f, shown != null && book.rowOf(shown) == RollBook.Row.CONFIRM)
+        // review of 12-16: only while the cursor really has the pad (else a neutral line: the game's own frame would answer the press);
+        // the bind confirm's A / B also while the game's own pop-up has the controller's focus (its A / B are the game's then)
+        val asking = shown != null && book.rowOf(shown) == RollBook.Row.CONFIRM
+        val padHere = cursorHasPad()
+        rollHints(c, cx0, top + 4 * (ch + 26f) + 62f, asking,
+            padHere || (asking && list.any { it.roll == shown?.id && it.focus }))
         // the chosen roll's tooltip; gear with a worn item in that slot: Currently Equipped beside it (two worn: one under the other).
         // feat/tooltip-scroll: the shared TipStack, so the cap (TipCap.MAX_H) and its right stick / finger scroll hold here too
         if (shown != null) {
@@ -1181,7 +1217,9 @@ class DialogView(context: Context) : View(context) {
             val id = shown.id
             // the cursor (2026-12-16, "Cursor + A, taps select"): the highlighted choice in the game's highlight (UiKit.focus) behind its
             // button; no key glyph on the buttons any more (A rolls whichever is highlighted, B minimises: the hints under the cards)
-            val sel = if (cursor.rollId == id) cursor.choice else null
+            // review of 12-16: the highlight only while the cursor has the pad, or where a finger armed it (the finger's own choice)
+            val sel = if (cursor.rollId == id && (padHere || cursor.armed)) cursor.choice else null
+            litDrawn = sel
             fun lit(kind: String, x: Float) { if (sel == kind) UiKit.focus(c, RectF(x - 66f, by - 58f, x + 66f, by + 76f)) }
             // right to left: Pass, Disenchant (when the game allows it), Greed (or Transmog), Need
             var x = bx - 70f
@@ -1223,9 +1261,15 @@ class DialogView(context: Context) : View(context) {
     }
 
     /** the full window's pad hints, one per line from [x], [y0]: D-pad choose, A roll, B minimise (on the game's bind confirm: A Okay,
-     *  B Cancel - the game's own question, answered by the player) */
-    private fun rollHints(c: Canvas, x: Float, y0: Float, asking: Boolean) {
+     *  B Cancel - the game's own question, answered by the player). Not [live] (the rolls hold not there yet, a fight's ENTER not landed):
+     *  one neutral line and no glyph - no press is promised that the game's own frame would answer */
+    private fun rollHints(c: Canvas, x: Float, y0: Float, asking: Boolean, live: Boolean) {
         val p = UiKit.bodyPaint(26f, Theme.text)
+        hintsDrawn = if (!live) "wait" else if (asking) "ask" else "roll"
+        if (!live) {
+            c.drawText(Tr.t(WAIT_PAD_HINT), x + 8f, y0 - (p.ascent() + p.descent()) / 2f, UiKit.bodyPaint(26f, Theme.dim))
+            return
+        }
         val lines = if (asking) listOf(UiKit.okGlyph() to "Okay", UiKit.backGlyph() to "Cancel")
             else listOf("gen_left" to "Choose", UiKit.okGlyph() to "Roll", UiKit.backGlyph() to "Minimise")
         var y = y0
@@ -1476,6 +1520,10 @@ class DialogView(context: Context) : View(context) {
         const val REFUSE_POKE_MS = 150L
         /** the rolls hold's on / off tap again at most this often while the add-on's word still differs (its document on the way) */
         const val ROLLPAD_RETRY_MS = 700L
+        /** the rolls hold's lease refresh (Dialogs d40 lets go ~3 s after the app's last sign): one tap this often while rolls are open */
+        const val ROLLPAD_REFRESH_MS = 1_000L
+        /** the roll window's hint line while the cursor does not have the pad yet */
+        const val WAIT_PAD_HINT = "Getting the controller..."
         /** the game's Disenchant spell icon (INV_Enchant_Disenchant): the Disenchant roll's button */
         const val DISENCHANT_ICON = 132878
     }
