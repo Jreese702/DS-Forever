@@ -188,8 +188,8 @@ check("/petattack [pet" not in CODE and "OV.SPET" not in CODE and "smartPet" not
       and "petattack" not in CODE.replace('body = "/petattack"', "").replace("PETATTACK", ""),
       "no /petattack line, no OV.SPET / spCast / spMacro / atkPre, no smartPet hook, no spResync, no wc-spet in PadMap's code")
 check(PM.count('body = "/petattack"') == 1, "the player's own Pet Attack command (a button they place) is untouched")
-check('local function attackBody(name) return "#showtooltip\\n" .. attackLines("") .. "/cast " .. name end' in PM,
-      "the saved \"DS Attack\" body is exactly as before")
+check('local function attackBody' not in CODE and 'local function parseAttack(body)' in PM and 'isAttackName(n) and parseAttack(body) and ownBody(body)' in PM,
+      "m247: the \"DS Attack\" maker is gone; the clean-up still recognises an old one (parseAttack + ownBody)")
 
 # ---------------------------------------------------------------- (1) no word: the texts
 W = world()
