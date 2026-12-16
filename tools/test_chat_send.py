@@ -232,4 +232,25 @@ for k in range(5):
 ok(int(L.eval('#WowCompanion.ourErrors')) == 3, "three errors at most")
 ok(L.eval('#SPY') == 0, "no trace")
 
+# ---------------------------------------------------------------- 5. chat45 (issue 709): every Lua error also reaches the app, capped
+# (a "cap" { luaErr = { msg, addon, n } }: the first 200 bytes, the add-on its path names, at most 10 a UI load)
+L7 = world()
+L7.execute('raise("Interface/AddOns/WowCompanionInteract/Dialogs.lua:300: attempt to index a nil value")')
+L7.execute('raise("Interface/AddOns/Blizzard_GroupLoot/grouplootframe.lua:12: bad roll")')
+L7.execute('raise("[string \\"x\\"]:1: no path here")')
+L7.execute('raise("Interface\\\\AddOns\\\\Other_Addon\\\\o.lua:1: " .. string.rep("y", 400))')
+errs = [d["luaErr"] for d in docs(L7) if isinstance(d.get("luaErr"), dict)]
+ok(len(errs) == 4, "each error sent once: %r" % errs)
+ok(errs[0]["addon"] == "WowCompanionInteract" and "Dialogs.lua:300" in errs[0]["msg"] and errs[0]["n"] == 1, "ours named: %r" % errs[0])
+ok(errs[1]["addon"] == "Blizzard_GroupLoot", "the game's own roll frame named: %r" % errs[1])
+ok(errs[2]["addon"] == "?", "no path: ?: %r" % errs[2])
+ok(errs[3]["addon"] == "Other_Addon" and len(errs[3]["msg"]) == 200, "backslash path named, the first 200 bytes: %r" % errs[3]["addon"])
+ok(all(e["v"] == "chat45" for e in errs), "chat45")
+for k in range(20):
+    L7.execute('raise("Interface/AddOns/WowCompanion/Chat.lua:%d: again")' % k)
+errs = [d["luaErr"] for d in docs(L7) if isinstance(d.get("luaErr"), dict)]
+ok(len(errs) == 10 and errs[-1]["n"] == 10, "at most 10 a UI load: %d" % len(errs))
+ok(int(L7.eval('#GAMEERR')) == 24, "the game's own handler still got every one")
+ok(L7.eval('#SPY') == 0, "no trace (nothing written to the game)")
+
 print("test_chat_send: %d checks passed" % passed)

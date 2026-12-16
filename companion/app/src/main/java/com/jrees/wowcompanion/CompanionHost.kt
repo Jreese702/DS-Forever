@@ -5330,8 +5330,19 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         msg.optJSONObject("map")?.let { if (it.has("inst")) Scene.note(it.optInt("inst", -1)) }
         // the game's "has been blocked from an action" pop-up names no function: the add-on's report does (ActionBar onBlocked)
         msg.optJSONObject("hudBlocked")?.let {
-            Log.w("WCBLOCK", "${it.optString("who")} ${it.optString("ev")}: ${it.optString("fn")} (#${it.optInt("n")})")
+            val blockLine = "${it.optString("who")} ${it.optString("ev")}: ${it.optString("fn")} (#${it.optInt("n")})"
+            Log.w("WCBLOCK", blockLine)
             if (current) BlockTally.note(it, room.name)      // the loot test's report line (counts; issue 708: when, which room, top 3)
+            // issue 709: also in the rolling diag file and kept for the whole run (the report's logcat had rolled past the moment)
+            if (current) { runCatching { DiagLog.event("block", blockLine) }; RunErrors.block(blockLine) }
+        }
+        // issue 709: a Lua error the add-on's error-frame hook saw (Chat.lua chat45: anyone's, the first 200 bytes, at most 10 a load)
+        msg.optJSONObject("luaErr")?.let {
+            if (current) RunErrors.luaErr(it).let { l -> Log.w("WCLUAERR", l); runCatching { DiagLog.event("luaerr", l) } }
+        }
+        // issue 709: one short line per loot-roll event (Dialogs d38 / Interact i195: roll ids and our own words, never a name)
+        if (msg.optString("probe") == "roll" && current) msg.optJSONObject("roll")?.let {
+            RunErrors.roll(it).let { l -> Log.i("WCROLL", l); runCatching { DiagLog.event("roll", l) } }
         }
         // m85: Party mode's own errors (a member it could not read, or the whole document), once each
         // pad15: DS Forever add-ons the game had switched off (the "blocked" pop-up's Disable) were switched back on: one reload loads them

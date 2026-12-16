@@ -27,6 +27,8 @@ object LogSieve {
 
     private val CRASH_TAGS = setOf("AndroidRuntime", "libc", "DEBUG", "crash_dump64", "crash_dump32", "tombstoned")
     private val SETUP_TAGS = setOf("WCSETUP", "WCLOGIN", "DSFORK", "WCREPORT", "WCMEM")      // WCMEM: the memory watch, never trimmed
+    /** issue 709: the game's "blocked" against our add-ons and the Lua errors the add-on saw (W level: kept, never trimmed as ordinary) */
+    private val ERROR_TAGS = setOf("WCBLOCK", "WCLUAERR")
     private val IMPORTANT_WORDS = Regex("""(?i)terminated|crash|fatal|exception|\banr\b|exit(ed)?\b|killed|died|error status|out of memory|failed to launch""")
 
     /** the launcher's own Timber lines in release: no tag, the message starts with its level ("I: …", ReleaseTree) */
@@ -44,7 +46,7 @@ object LogSieve {
     }
 
     fun important(l: Line): Boolean = l.level == 'E' || l.level == 'F' || l.level == 'A' || l.tag in CRASH_TAGS ||
-        l.tag in SETUP_TAGS || IMPORTANT_WORDS.containsMatchIn(l.msg)
+        l.tag in SETUP_TAGS || l.tag in ERROR_TAGS || IMPORTANT_WORDS.containsMatchIn(l.msg)
 
     /** logs.txt's logcat part from the raw lines (oldest first); [prefix] is put before each kept line */
     fun sieve(raw: List<String>, prefix: String = "log   "): String {

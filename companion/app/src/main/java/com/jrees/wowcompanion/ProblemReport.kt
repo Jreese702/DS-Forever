@@ -180,6 +180,7 @@ object ProblemReport {
             SmartRangeGone.line()?.let { add(it) }               // PadMap m160: what the Smart Range clean-up removed (counts only)
             CastDiag.line()?.let { add(it) }                    // p-bars-grey (1.0.8): what Home's bars decided at their last draw
             runCatching { addAll(ChatRefusals.reportLines()) }  // issue 708: "Chat sends refused", the last 5 (never the text)
+            runCatching { addAll(RunErrors.reportLines()) }     // issue 709: blocked actions, Lua errors and loot rolls, the whole run
         }
         return Facts(app, addons, game, device, settings)
     }
