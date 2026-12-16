@@ -57,13 +57,14 @@ class DialogViewRollsTest {
         .apply { if (ask != null) put("ask", ask).put("askI", 1) }
 
     /** a dialogs document; [hold] = the add-on's rolls hold word (Dialogs d40: null = an add-on without it), [full] its big-window word */
-    private fun doc(v: DialogView, rolls: List<JSONObject>, list: JSONArray = JSONArray(), hold: Boolean? = null, full: Boolean = true) =
-        JSONObject().put("type", "dialogs").put("dv", "d40")
+    private fun doc(v: DialogView, rolls: List<JSONObject>, list: JSONArray = JSONArray(), hold: Boolean? = null, full: Boolean = true,
+                    stay: Boolean = false, oldMs: Long = 0L) =
+        JSONObject().put("type", "dialogs").put("dv", "d41")
         .put("mode", true).put("list", list).put("touch", true)
         .put("rolls", JSONArray().also { a -> rolls.forEachIndexed { i, r -> a.put(r.put("sel", i == 0)) } })
-        .put("life", JSONObject().put("col", 3).put("every", 5)).put("pad", JSONObject().put("rows", JSONObject().put("isell", 16).put("idlg", 18).put("iact", 14)))
+        .put("life", JSONObject().put("col", 3).put("every", 5).apply { if (stay) put("stay", 4) }).put("pad", JSONObject().put("rows", JSONObject().put("isell", 16).put("idlg", 18).put("iact", 14)))
         .apply { if (hold != null) put("rpad", JSONObject().put("on", 5).put("off", 6).put("full", full).put("held", hold)) }
-        .put("_gt", gameNow(v))
+        .put("_gt", gameNow(v) - oldMs)
 
     /** the game's bind confirm in the dialogs list (Dialogs d34: names its roll; slot 1's cells 0 / 1) */
     private fun confirm(id: Int) = JSONArray().put(JSONObject().put("i", 1).put("which", "CONFIRM_LOOT_ROLL").put("roll", id).put("rollType", 1)
@@ -381,5 +382,82 @@ class DialogViewRollsTest {
         assertTrue("no button on the panel: a tap opens the window", hits(v).none { it.second.startsWith("ask:") })
         held(v, bit(PadInput.SLOT_FACE_BOTTOM)); held(v, 0)
         assertTrue("A = the game's own Okay (its pop-up answers it): nothing tapped", v.rollSent.isEmpty())
+    }
+
+    /** review of 12-16 (Dialogs d41): a "held" the app can no longer vouch for never rolls through the cursor's cell - the add-on, its
+     *  lease run out, may have given A back to the game's own roll frame (one press, two rolls) */
+    @Test fun aStaleHeldWordIsNotTheCursorsPad() {
+        val v = view(fight = false)
+        v.update(doc(v, listOf(roll(1), roll(2)), hold = true), false)          // a document replayed from the backlog
+        openFull(v)
+        press(v, PadInput.SLOT_FACE_BOTTOM)
+        assertTrue("a replayed document's held: no roll", v.rollSent.isEmpty())
+        assertEquals("the neutral line", "wait", v.hintsDrawn)
+        v.update(doc(v, listOf(roll(1), roll(2)), hold = true, oldMs = 5_000L), true)   // live, but 5 s old and no lease tap of ours yet
+        draw(v)
+        press(v, PadInput.SLOT_FACE_BOTTOM)
+        assertTrue("an old held word with no unbroken lease taps behind it: no roll", v.rollSent.isEmpty())
+        assertEquals("wait", v.hintsDrawn)
+        // a fresh word: the cursor's again; our lease taps then keep it believed past the trust window, no new document needed
+        val word = doc(v, listOf(roll(1), roll(2)), hold = true)
+        v.update(word, true)
+        draw(v)
+        assertEquals("roll", v.hintsDrawn)
+        // the same document again and again (the add-on writes no new one while nothing changes): each look taps the lease
+        repeat(3) { later(DialogView.ROLLPAD_REFRESH_MS + 50); v.update(word, true); draw(v) }
+        assertTrue("the document is older than the trust window now", DialogView.ROLLPAD_TRUST_MS < 3 * DialogView.ROLLPAD_REFRESH_MS)
+        assertEquals("unbroken lease taps: still the cursor's", "roll", v.hintsDrawn)
+        press(v, PadInput.SLOT_FACE_BOTTOM)
+        assertEquals(listOf("isell 12 roll greed on 1"), v.rollSent)
+        // the app stalls past the trust window (no tap): the add-on may have let go - not believed until a document written after
+        later(DialogView.ROLLPAD_TRUST_MS + 600); draw(v)
+        assertEquals("after a gap: the neutral line", "wait", v.hintsDrawn)
+        later(RollCursor.GUARD_MS + 20)
+        press(v, PadInput.SLOT_FACE_BOTTOM)
+        assertEquals("after a gap: A rolls nothing", 1, v.rollSent.size)
+        v.update(doc(v, listOf(roll(2)), hold = true), true)
+        draw(v)
+        assertEquals("a fresh word after the gap: the cursor's again", "roll", v.hintsDrawn)
+    }
+
+    /** review of 12-16 (the d35 complaint): on a stream every posted click can show the PC's cursor - the rolls hold's lease rides the
+     *  one `stay` per drawn set (Dialogs d41), so `rollpad` is tapped only when its word must change, never as a refresh */
+    @Test fun onTheDesktopRouteTheLeaseIsTheStayAndRollpadOnlyWhenTheWordChanges() {
+        val v = view(fight = false)
+        v.deskRoute = { true }
+        v.update(doc(v, listOf(roll(1), roll(2)), hold = true, stay = true), true)
+        openFull(v)
+        assertEquals("the stream's one sign for the drawn set: stay", "stay", v.lastSent)
+        assertTrue("the add-on already says big window: no rollpad tap", v.rollPadSent.isEmpty())
+        repeat(3) { later(DialogView.ROLLPAD_REFRESH_MS + 50); v.update(doc(v, listOf(roll(1), roll(2)), hold = true, stay = true), true); draw(v) }
+        assertTrue("no periodic rollpad tap on a stream", v.rollPadSent.isEmpty())
+        assertEquals("held (a live document): the cursor's", "roll", v.hintsDrawn)
+        later(DialogView.ROLLPAD_TRUST_MS + 200); draw(v)
+        assertEquals("on a stream the live document is enough (the stay holds the lease)", "roll", v.hintsDrawn)
+        press(v, PadInput.SLOT_FACE_RIGHT)
+        assertEquals("B: the pill", DialogView.RollMode.PILL, v.rollMode())
+        assertEquals("the word changed: one tap, at once", listOf("off"), v.rollPadSent)
+        v.update(doc(v, listOf(roll(1), roll(2)), hold = true, full = false, stay = true), true)
+        repeat(2) { later(DialogView.ROLLPAD_REFRESH_MS + 50); draw(v) }
+        assertEquals("the add-on agrees: no more taps", listOf("off"), v.rollPadSent)
+        held(v, bit(PadInput.SLOT_FACE_BOTTOM)); held(v, 0)
+        assertEquals("A on the pill: the window", DialogView.RollMode.FULL, v.rollMode())
+        assertEquals("the word changed again: one tap, at once", listOf("off", "on"), v.rollPadSent)
+        assertTrue("nothing rolled", v.rollSent.isEmpty())
+    }
+
+    /** review of 12-16 (the D-pad gap): B's minimise and the pill's A tell the add-on at once, not up to a second later */
+    @Test fun minimiseAndThePillsATapRollpadAtOnce() {
+        val v = view(fight = false)
+        v.update(doc(v, listOf(roll(1), roll(2)), hold = true), true)
+        openFull(v)
+        val n0 = v.rollPadSent.size
+        press(v, PadInput.SLOT_FACE_RIGHT)
+        assertEquals(DialogView.RollMode.PILL, v.rollMode())
+        assertEquals("B: `rollpad off` in the same moment", listOf("off"), v.rollPadSent.drop(n0))
+        v.update(doc(v, listOf(roll(1), roll(2)), hold = true, full = false), true)
+        held(v, bit(PadInput.SLOT_FACE_BOTTOM)); held(v, 0)
+        assertEquals(DialogView.RollMode.FULL, v.rollMode())
+        assertEquals("the pill's A: `rollpad on` in the same moment", listOf("off", "on"), v.rollPadSent.drop(n0))
     }
 }

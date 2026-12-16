@@ -232,8 +232,29 @@ class DialogView(context: Context) : View(context) {
         return cursorPress(key)
     }
 
-    /** the rolls hold the pad OUT of a fight for the full window (Dialogs d39: doc.rpad.held, the add-on's word on its capture) */
-    private fun rollPadHeld(): Boolean = !fightNow() && doc?.optJSONObject("rpad")?.optBoolean("held") == true
+    /** the rolls hold the pad OUT of a fight for the full window (Dialogs d39: doc.rpad.held, the add-on's word on its capture) - and
+     *  only while that word is still CURRENT ([rollHoldCurrent]): a stale "held" must never make the cursor roll through its cell while
+     *  the add-on, its lease run out, has given A back to the game's own roll frame (one press, two rolls) */
+    private fun rollPadHeld(): Boolean = !fightNow() && doc?.optJSONObject("rpad")?.optBoolean("held") == true && rollHoldCurrent()
+
+    /**
+     * review of 12-16 (Dialogs d41): is the add-on's "held" still true now? Never on a replayed document. On a stream (Desktop clicks) the
+     * add-on's lease is the app's one `stay` for the drawn set (no periodic tap): while the document is live. Else the lease is our
+     * `rollpad` taps: the word counts while the document is fresh (ROLLPAD_TRUST_MS), or while our taps have gone out without a gap
+     * longer than that since before the document was written (the add-on's lease, RP.LEASE ~3 s, never ran out in between).
+     */
+    private fun rollHoldCurrent(): Boolean {
+        if (!docCurrent) return false
+        if (rollPadDesk()) return ageMs() <= LIVE_MS
+        if (ageMs() <= ROLLPAD_TRUST_MS) return true
+        return gameNow() - rollPadOkGt <= ROLLPAD_TRUST_MS && docGt >= 0 && rollPadChainGt <= docGt + ROLLPAD_TRUST_MS
+    }
+
+    /** set by the host / the tests: the pad's presses are Desktop's posted clicks (a stream): every tap can show the PC's cursor */
+    var deskRoute: () -> Boolean = { DeskClicks.route() == DeskClicks.Route.DESKTOP }
+
+    /** the rolls hold's lease rides the stream's one `stay` per drawn set (Dialogs d41): a stream with the add-on's stay cell */
+    private fun rollPadDesk(): Boolean = deskRoute() && (doc?.optJSONObject("life")?.optInt("stay", -1) ?: -1) >= 0
 
     /** the full window's cursor has the pad now: in a fight's room mode (nothing of a room's holding) or out of one by the rolls hold
      *  (doc.rpad.held). Only then are the cursor's highlight and its A / B / D-pad hints drawn (review of 12-16: before the hold, the
@@ -252,7 +273,12 @@ class DialogView(context: Context) : View(context) {
         // A opens the window again (the cursor on Greed), B and X do nothing - never a roll, never the game's roll frame
         if (rollMode() == RollMode.PILL) {
             return when (key) {
-                "PAD1" -> { android.util.Log.i("WCDLG", "controller A on the pill: the roll window opens"); pillOpenAt = now; rollsMin = false; refresh(); true }
+                "PAD1" -> {
+                    android.util.Log.i("WCDLG", "controller A on the pill: the roll window opens")
+                    pillOpenAt = now; rollsMin = false
+                    rollPadTapAt = 0L           // review: the add-on hears "the big window" at once (its D-pad), not up to a second later
+                    refresh(); true
+                }
                 "PAD2", "PAD3" -> true
                 else -> false
             }
@@ -292,6 +318,7 @@ class DialogView(context: Context) : View(context) {
     /** the window folds: in a fight back into the small panel over the minimap, else into the pill (the old top-right button's way) */
     private fun minimise() {
         if (fightNow()) openedInFight = false else rollsMin = true
+        rollPadTapAt = 0L                       // review: the add-on hears "the pill" at once (the D-pad back to the game)
         refresh()
     }
 
@@ -531,7 +558,7 @@ class DialogView(context: Context) : View(context) {
         val now = System.currentTimeMillis()
         val fresh = drawnSig != lifeSig
         // fix/stream-cursor: on a stream (Desktop posts the pad's clicks) the sign is ONE tap per newly drawn set, never the periodic one
-        val pick = LifeSign.pick(fresh, now - lifeAt, every, DeskClicks.route() == DeskClicks.Route.DESKTOP, col, life.optInt("stay", -1))
+        val pick = LifeSign.pick(fresh, now - lifeAt, every, deskRoute(), col, life.optInt("stay", -1))
             ?: return
         drawnSig = lifeSig
         lifeAt = now
@@ -640,6 +667,9 @@ class DialogView(context: Context) : View(context) {
     /** the preview harness / the off-device tests read this: every rolls-hold tap ("on" / "off") */
     val rollPadSent = ArrayList<String>()
     private var rollPadTapAt = 0L
+    /** game clock of our last `rollpad` tap that went out, and of the first tap of the unbroken run it ends ([rollHoldCurrent]) */
+    private var rollPadOkGt = Long.MIN_VALUE / 2
+    private var rollPadChainGt = Long.MAX_VALUE / 2
 
     private fun rollPadSync() {
         val rp = doc?.optJSONObject("rpad") ?: return
@@ -648,10 +678,20 @@ class DialogView(context: Context) : View(context) {
         val col = rp.optInt(if (full) "on" else "off", -1)
         if (col < 0) return
         val differs = rp.optBoolean("full", true) != full
+        // review (the d35 complaint): on a stream every posted click can show the PC's cursor - the lease rides the one `stay` per drawn
+        // set there (Dialogs d41), so a tap only when the word must change (the big window / the pill)
+        if (!differs && rollPadDesk()) return
         val now = System.currentTimeMillis()
         if (now - rollPadTapAt < (if (differs) ROLLPAD_RETRY_MS else ROLLPAD_REFRESH_MS) || !docCurrent || ageMs() > LIVE_MS) return
         rollPadTapAt = now
         rollPadSent.add(if (full) "on" else "off")
+        val gt = gameNow()
+        // a gap longer than the trust window: the add-on may have let go meanwhile - its word is believed again only from a document
+        // written after this run began; one is asked for now (the sign of life)
+        val broken = gt - rollPadOkGt > ROLLPAD_TRUST_MS
+        if (broken) rollPadChainGt = gt
+        rollPadOkGt = gt
+        if (broken && !rollPadDesk()) pokeSoon(0L)
         if (differs) android.util.Log.i("WCDLG", "rolls hold: ${if (full) "on (the big window)" else "off (the pill)"} - iact $col")
         if (dryRun) return
         TapBridge.tap(context, doc?.optJSONObject("pad"), "iact", col) { }
@@ -1522,6 +1562,8 @@ class DialogView(context: Context) : View(context) {
         const val ROLLPAD_RETRY_MS = 700L
         /** the rolls hold's lease refresh (Dialogs d40 lets go ~3 s after the app's last sign): one tap this often while rolls are open */
         const val ROLLPAD_REFRESH_MS = 1_000L
+        /** the add-on's "held" is believed this long after its document, or while our lease taps had no longer gap (its lease is ~3 s) */
+        const val ROLLPAD_TRUST_MS = 2_000L
         /** the roll window's hint line while the cursor does not have the pad yet */
         const val WAIT_PAD_HINT = "Getting the controller..."
         /** the game's Disenchant spell icon (INV_Enchant_Disenchant): the Disenchant roll's button */
