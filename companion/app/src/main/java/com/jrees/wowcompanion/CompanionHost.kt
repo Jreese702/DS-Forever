@@ -5331,7 +5331,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // the game's "has been blocked from an action" pop-up names no function: the add-on's report does (ActionBar onBlocked)
         msg.optJSONObject("hudBlocked")?.let {
             Log.w("WCBLOCK", "${it.optString("who")} ${it.optString("ev")}: ${it.optString("fn")} (#${it.optInt("n")})")
-            if (current) BlockTally.note(it)                 // the loot test's report line (forbidden / blocked counts)
+            if (current) BlockTally.note(it, room.name)      // the loot test's report line (counts; issue 708: when, which room, top 3)
         }
         // m85: Party mode's own errors (a member it could not read, or the whole document), once each
         // pad15: DS Forever add-ons the game had switched off (the "blocked" pop-up's Disable) were switched back on: one reload loads them

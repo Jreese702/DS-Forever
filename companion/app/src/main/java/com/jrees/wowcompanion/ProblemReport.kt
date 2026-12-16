@@ -179,6 +179,7 @@ object ProblemReport {
             runCatching { add(BlockTally.line()) }              // feat/multi-radial-v2's loot test: the game's blocked / forbidden, counted
             SmartRangeGone.line()?.let { add(it) }               // PadMap m160: what the Smart Range clean-up removed (counts only)
             CastDiag.line()?.let { add(it) }                    // p-bars-grey (1.0.8): what Home's bars decided at their last draw
+            runCatching { addAll(ChatRefusals.reportLines()) }  // issue 708: "Chat sends refused", the last 5 (never the text)
         }
         return Facts(app, addons, game, device, settings)
     }

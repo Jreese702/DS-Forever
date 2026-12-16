@@ -11,6 +11,7 @@ import android.text.Editable
 import android.text.SpannableStringBuilder
 import android.text.TextWatcher
 import android.text.style.ForegroundColorSpan
+import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -395,7 +396,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     // ---- the add-on's half
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val tips = ChatLinks.Tips<JSONObject>(300)
-    private val stream = ChatStream({ cells, gap -> tapper(cells, gap) })
+    private val stream = ChatStream({ cells, gap -> tapper(cells, gap) }, streaming = { PlayGate.streamingNow() })
     private var notice = ""
     private var noticeUntil = 0L
 
@@ -1420,6 +1421,10 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     }
 
     private fun onStream(e: ChatStream.Event) {
+        // issue 708: one WCCHAT line a refusal (reason, type, step, re-types, ms, stream or local; never the text), kept for the report
+        if (e is ChatStream.Event.Refused) stream.lastRefusal?.let { r ->
+            runCatching { Log.w("WCCHAT", "not sent: " + ChatRefusals.note(r, stream.type)) }
+        }
         if (talkDone != null) {
             // the hold's own send: the chat it went to (the panel's tab) becomes the last used one; the composer is not touched
             when (e) {
