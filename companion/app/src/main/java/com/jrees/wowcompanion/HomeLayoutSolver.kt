@@ -169,6 +169,29 @@ object HomeLayoutSolver {
         if (p != null && p0 != null && p.h < p0.h - 0.01f) return false                  // the party list is moved, never squashed
         return true
     }
+    /**
+     * MORE BARS, OUTSIDE EDIT HOME (resume of 653, the brief's item 3): bar 1 never says anything about room outside Edit Home (it
+     * falls back or slides away), so a More bar placed where it finds no room is named next to Settings' More bars row instead. The
+     * More bars (2, 3) placed on ANY tab of record [rec] that its page cannot lay ([Result.xUnlaid]) - each tab's page as Home lays it:
+     * Out of combat at rest, In combat in the fight's takeover, Party mode with Party mode on. [s] = Home's state now (its size, the
+     * card, the party list); empty with More bars None
+     */
+    fun xNoRoom(rec: HomeLayout, s: State): Set<Int> {
+        if (rec.moreBars <= 0) return emptySet()
+        val out = sortedSetOf<Int>()
+        for (t in HomeTab.values()) {
+            val p = rec.forTab(t)
+            if ((2..CastStripModel.BARS).none { p.xOn(it) }) continue
+            val st = when (t) {
+                HomeTab.OUT -> s.copy(full = null, takeover = false, partyFight = false, keepBand = false)
+                HomeTab.COMBAT -> s.copy(full = null, takeover = true, partyFight = false, keepBand = false)
+                HomeTab.PARTY -> s.copy(full = null, takeover = false, partyOn = s.party != null, keepBand = false)
+            }
+            out += places(p, st).xUnlaid
+        }
+        return out
+    }
+
     /** More bar [b]'s part on Home */
     fun xPart(b: Int): HomePart = if (b == 3) HomePart.CASTX3 else HomePart.CASTX2
 

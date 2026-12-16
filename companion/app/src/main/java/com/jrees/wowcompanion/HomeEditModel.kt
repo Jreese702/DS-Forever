@@ -1978,6 +1978,15 @@ object HomeWidgetMenus {
     const val MORE_BARS_NOTE = "Needs the newer add-on"
     /** a placed More bar with no room on this page (it would squash the chat or the map) */
     const val X_UNLAID_NOTE = "No room here. Pick another place."
+    /** MORE BARS, outside Edit Home (resume of 653): Settings' More bars line when a placed bar finds no room on Home
+     *  (HomeLayoutSolver.xNoRoom) - else its help line */
+    const val MORE_BARS_HELP = "Up to two more bars. Place them in Edit Home."
+    val X_NO_ROOM_WORDS = mapOf(setOf(2) to "Bar 2 has no room on Home. Move it in Edit Home.",
+        setOf(3) to "Bar 3 has no room on Home. Move it in Edit Home.",
+        setOf(2, 3) to "Bars 2 and 3 have no room on Home. Move them in Edit Home.")
+    /** the line under Settings' More bars row: the add-on's note (no bars 2 and 3), the no-room note, or the help */
+    fun moreBarsLine(xl: Boolean, noRoom: Set<Int>): String =
+        if (!xl) MORE_BARS_NOTE else X_NO_ROOM_WORDS[noRoom.filter { it in 2..CastStripModel.BARS }.toSet()] ?: MORE_BARS_HELP
     /** the "More bars" row (bar 1's menu, Settings' line): dimmed with its note while the add-on has no bars 2 and 3 */
     fun moreBarsRow(n: Int, xl: Boolean): MenuRow = MenuRow(HomeEditModel.K_MORE_BARS, MORE_BARS_LABEL, MORE_BARS_WORDS, n.coerceIn(0, 2),
         enabled = xl, note = if (xl) null else MORE_BARS_NOTE)

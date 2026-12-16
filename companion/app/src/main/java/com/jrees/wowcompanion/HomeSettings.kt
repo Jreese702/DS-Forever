@@ -284,6 +284,9 @@ object HomeSettings {
         }
     /** the host's hook: the add-on hears a More bars change (CompanionHost sends page-4 code 15 then 25-27) */
     @Volatile var onMoreBars: ((Int) -> Unit)? = null
+    /** MORE BARS (resume of 653): the placed More bars Home has no room for on any tab (HomeView.xNoRoomNow; the host wires it) -
+     *  Settings' More bars line names them */
+    @Volatile var xNoRoom: (() -> Set<Int>)? = null
 
     var fightBand: HomeLayout.FightBand
         get() = layout.fight
@@ -829,7 +832,9 @@ class HomeSettingsSection(context: Context,
         // MORE BARS (issue 653; the user's pick 2026-12-15, "Edit Home + Settings"): up to two more bars; place them in Edit Home. Not
         // switchable (acts null) while the add-on has no bars 2 and 3 (the castbar document's xl)
         val xl = CastStripModel.Live.bar?.xl == true
-        y = row(c, y + GAP, HomeWidgetMenus.MORE_BARS_LABEL, listOf(if (xl) "Up to two more bars. Place them in Edit Home." else HomeWidgetMenus.MORE_BARS_NOTE),
+        // (resume of 653: a placed bar Home has no room for is named here - bar 1 has no note of its own outside Edit Home)
+        val noRoom = if (xl && HomeSettings.moreBars > 0) HomeSettings.xNoRoom?.invoke().orEmpty() else emptySet()
+        y = row(c, y + GAP, HomeWidgetMenus.MORE_BARS_LABEL, listOf(HomeWidgetMenus.moreBarsLine(xl, noRoom)),
             HomeWidgetMenus.MORE_BARS_WORDS, HomeSettings.moreBars,
             if (xl) HomeWidgetMenus.MORE_BARS_WORDS.indices.map { n -> { HomeSettings.moreBars = n } } else null)
         // the focused quest's place (the user 2026-10-09): over the minimap (today's) or at the top of the chat

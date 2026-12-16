@@ -2809,6 +2809,13 @@ class HomeView(
     /** MORE BARS: the placed More bars the last page found no room for (Edit Home's one-line note) */
     private var laidXUnlaid: Set<Int> = emptySet()
     fun xUnlaid(): Set<Int> = laidXUnlaid
+    /** MORE BARS (resume of 653): the placed More bars this Home has no room for on ANY tab of the record now (Settings' More bars
+     *  line: HomeSettings.xNoRoom); none before the page has a size, or while the add-on has no bars 2 and 3 */
+    fun xNoRoomNow(): Set<Int> {
+        val rec = HomeSettings.layout
+        if (width <= 0 || frameH <= 0f || CastStripModel.moreBarsNow(rec.moreBars, CastStripModel.Live.bar) == 0) return emptySet()
+        return HomeLayoutSolver.xNoRoom(HomeLayoutRules.shown(rec.copy(rest = flow.rest)), solveState(rec))
+    }
     /** In fights = Top screen: the page [apply] laid last has the band above the page (the fight's takeover with the Wings on: TopSlide);
      *  [placedAway] the last [places]' answer (chatPaneBox asks places too: only apply moves [laidAway]) */
     private var laidAway = false

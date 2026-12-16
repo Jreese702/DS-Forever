@@ -1,5 +1,8 @@
 {
 "plain": {
+"Bar 2 has no room on Home. Move it in Edit Home.": "La barra 2 no cabe en Inicio. Muévela en Editar Inicio.",
+"Bar 3 has no room on Home. Move it in Edit Home.": "La barra 3 no cabe en Inicio. Muévela en Editar Inicio.",
+"Bars 2 and 3 have no room on Home. Move them in Edit Home.": "Las barras 2 y 3 no caben en Inicio. Muévelas en Editar Inicio.",
 "Bar %d": "Barra %d",
 "More bars": "Más barras",
 "Tap-to-cast bar 1": "Barra de toque para lanzar 1",
@@ -10,7 +13,7 @@
 "No room here. Pick another place.": "No hay espacio aquí. Elige otro lugar.",
 "(Y) Next bar": "(Y) Barra siguiente",
 "Turn on More bars to switch bars": "Activa Más barras para cambiar de barra",
-"Up to two more bars. Place them in Edit Home.": "Hasta dos barras más. Colócalas en Editar inicio.",
+"Up to two more bars. Place them in Edit Home.": "Hasta dos barras más. Colócalas en Editar Inicio.",
 "The game asks first": "El juego pregunta primero",
 "Recent Allies": "Aliados recientes",
 "Friend Requests": "Solicitudes de amistad",
