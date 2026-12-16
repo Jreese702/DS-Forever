@@ -92,6 +92,8 @@ class DialogViewRollsProofTest {
         draw(v)
         assertEquals("the window shows roll 1's Need", 1, need(v).second)
         later(800)
+        // the roll cursor (2026-12-16, "Cursor + A, taps select"): the first finger on Need moves the highlight, the second rolls it
+        tap(v, need(v).first)
         tap(v, need(v).first)
         assertEquals("Need on roll 1: its cell tapped", "roll need", v.lastSent?.substringBefore(" on ")?.substringBefore(" cell"))
         draw(v)
@@ -112,7 +114,8 @@ class DialogViewRollsProofTest {
         draw(v)
         later(200)
         v.lastSent = null
-        tap(v, need(v).first)
+        tap(v, need(v).first)                              // the roll cursor: the highlight on Need ...
+        tap(v, need(v).first)                              // ... and the roll
         val note = DialogView::class.java.getDeclaredField("noteText").apply { isAccessible = true }.get(v)
         assertEquals("THE DOUBLE PRESS: Need on roll 2, 200 ms after the roll set changed, is tapped (the base refused it: One moment) " +
             "- sent: ${v.lastSent}, the view said: $note", true, v.lastSent != null && v.lastSent != first && v.lastSent!!.contains("21"))

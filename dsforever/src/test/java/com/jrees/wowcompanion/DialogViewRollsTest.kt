@@ -23,17 +23,18 @@ import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
 
 /**
- * loot-pop (the user, 2026-11-16: "The loot roll pop up is WAY too intrusive during a fight / there should be a smaller version that pops
- * up over the minimap and gets bigger when transitioning out of combat. / during combat it should accept touch input and show things per
- * item/roll"): the real DialogView in a fight -
- *  - the SMALL PANEL over the minimap: wants no controller (no ENTER: the fight keeps its presses), covers nothing, a touch outside it
- *    reaches Home, a finger on a row's Need answers THAT roll on the first touch and the next row moves up at once;
- *  - its open button: the full window (the controller then: wantsPad);
- *  - the fight's end: the panel GROWS into the full window;
- *  - a bind-on-pickup Need: the game's confirm on its row; Okay pressed before the add-on's document carries the pop-up goes the moment
- *    it does (the pop-up's own cell), never lost;
- *  - the app's controller in a fight (full window, room mode): A twice = two rolls, no lock between them;
- *  - out of a fight the controller's A is the game's first: shown at once, its cell tapped only if the game did not take it.
+ * THE ROLL CURSOR on the real DialogView (the user, 2026-12-16: "I constantly accidentally click the wrong button, especially when im
+ * trying to make the small loot window bigger after a fight. like maybe instead of loot buttons we minimize it with B and then tap it to
+ * make it big and then we add a cursor with greed on default, and then make the player choose which one with the D-pad?"; picks: the small
+ * panel "tap = bigger", "Cursor + A, taps select", B minimises, "Keep growing after fights", "Same cursor everywhere"). Before it (loot-pop,
+ * 2026-11-16) the panel's rows had their own buttons acting on the first touch, and the open corner sat over the first row's Pass.
+ *  - the fight's SMALL PANEL: no roll buttons; a tap anywhere on it opens the window; wants no controller; covers nothing;
+ *  - the fight's end: the panel GROWS into the window, the cursor on Greed;
+ *  - the window: a finger selects, a finger on the highlighted choice rolls, never inside the guard after the layout changed;
+ *  - the pad (in a fight's room mode, or out of one with the add-on's rolls hold): D-pad chooses, A rolls once, B minimises (never Pass);
+ *  - out of a fight the window asks the add-on for the rolls hold (`rollpad on`), the pill lets it go (`rollpad off`); without it the game's
+ *    own frame answers and the app never guesses a roll;
+ *  - the game's bind confirm: A Okay / B Cancel (the player's own answer), its pop-up's cell the moment it is known.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -47,15 +48,18 @@ class DialogViewRollsTest {
     private fun gameNow(v: DialogView): Long =
         DialogView::class.java.getDeclaredMethod("gameNow").apply { isAccessible = true }.invoke(v) as Long
 
-    private fun roll(id: Int, bop: Boolean = false, ask: String? = null) = JSONObject().put("id", id).put("name", "Item $id").put("q", 2)
-        .put("need", true).put("greed", true).put("left", 55).put("dur", 60).put("icon", 135274).put("bop", bop)
+    private fun roll(id: Int, bop: Boolean = false, ask: String? = null, need: Boolean = true) = JSONObject().put("id", id).put("name", "Item $id")
+        .put("q", 2).put("need", need).put("greed", true).put("left", 55).put("dur", 60).put("icon", 135274).put("bop", bop)
         .put("cells", JSONObject().put("need", id * 10 + 1).put("greed", id * 10 + 2).put("pass", id * 10))
         .apply { if (ask != null) put("ask", ask).put("askI", 1) }
 
-    private fun doc(v: DialogView, rolls: List<JSONObject>, list: JSONArray = JSONArray()) = JSONObject().put("type", "dialogs").put("dv", "d34")
+    /** a dialogs document; [hold] = the add-on's rolls hold word (Dialogs d39: null = an add-on without it) */
+    private fun doc(v: DialogView, rolls: List<JSONObject>, list: JSONArray = JSONArray(), hold: Boolean? = null, want: Boolean = hold ?: false) =
+        JSONObject().put("type", "dialogs").put("dv", "d39")
         .put("mode", true).put("list", list).put("touch", true)
         .put("rolls", JSONArray().also { a -> rolls.forEachIndexed { i, r -> a.put(r.put("sel", i == 0)) } })
         .put("life", JSONObject().put("col", 3).put("every", 5)).put("pad", JSONObject().put("rows", JSONObject().put("isell", 16).put("idlg", 18).put("iact", 14)))
+        .apply { if (hold != null) put("rpad", JSONObject().put("on", 5).put("off", 6).put("want", want).put("held", hold)) }
         .put("_gt", gameNow(v))
 
     /** the game's bind confirm in the dialogs list (Dialogs d34: names its roll; slot 1's cells 0 / 1) */
@@ -87,6 +91,7 @@ class DialogViewRollsTest {
         (DialogView::class.java.getDeclaredField("hits").apply { isAccessible = true }.get(v) as ArrayList<Pair<RectF, String>>).toList()
     private fun hit(v: DialogView, name: String): RectF = hits(v).last { it.second == name }.first
     private fun has(v: DialogView, name: String) = hits(v).any { it.second == name }
+    private fun cursor(v: DialogView): RollCursor = DialogView::class.java.getDeclaredField("cursor").apply { isAccessible = true }.get(v) as RollCursor
 
     /** a finger: DOWN and UP at [x], [y]; the DOWN's answer (false = the view took no touch: it reaches what is behind) */
     private fun tap(v: DialogView, x: Float, y: Float): Boolean {
@@ -101,43 +106,38 @@ class DialogViewRollsTest {
     // both clocks: the shadowed one (the view's System.currentTimeMillis) and the real one (its game clock is java.util.Calendar's)
     private fun later(ms: Long) { ShadowSystemClock.advanceBy(Duration.ofMillis(ms)); Thread.sleep(ms); ShadowLooper.idleMainLooper() }
     private fun press(v: DialogView, slot: Int) { v.onPadHeld(1 shl slot); v.onPadHeld(0) }
+    /** the host's routing (CompanionHost.onPadHeldAny): the view reads the presses while it takes them, else it only SEES the mask */
+    private fun held(v: DialogView, m: Int) { if (v.padTakes()) v.onPadHeld(m) else v.padSeen(m) }
+    private fun bit(slot: Int) = 1 shl slot
 
-    @Test fun inAFightTheSmallPanelOverTheMinimapAnswersOnTheFirstTouch() {
+    /** the full window, grown and past the guard */
+    private fun openFull(v: DialogView) {
+        draw(v)
+        if (v.rollMode() == DialogView.RollMode.COMPACT) { tap(v, hit(v, "rolls:full")); draw(v) }
+        later(DialogView.GROW_MS + RollCursor.GUARD_MS + 40); draw(v)
+    }
+
+    @Test fun theSmallPanelHasNoRollButtonsAndATapAnywhereOnItOpensTheWindow() {
         val v = view(fight = true)
         v.update(doc(v, listOf(roll(1), roll(2), roll(3))), true)
-        draw(v)
+        draw(v); later(400); draw(v)
         assertEquals(DialogView.RollMode.COMPACT, v.rollMode())
         assertFalse("the fight keeps its controller: no ENTER", v.wantsPad())
         assertFalse("it covers nothing", v.covers())
+        assertTrue("no roll button on the panel any more", hits(v).none { it.second.startsWith("roll:") || it.second.startsWith("ask:") })
+        assertEquals("one tap target: the whole panel", listOf("rolls:full"), hits(v).map { it.second })
         assertTrue("it stands over the minimap", hits(v).all { map.contains(it.first.centerX(), it.first.centerY()) })
         assertFalse("a touch outside the panel reaches Home", tap(v, 200f, 600f))
-        assertTrue("one row per roll, each with its own buttons", has(v, "roll:1:need") && has(v, "roll:2:greed") && has(v, "roll:3:pass"))
-        val row2 = hit(v, "roll:2:need")
-        assertTrue(tap(v, hit(v, "roll:1:need")))
-        assertEquals("the first touch: roll 1's Need cell", listOf("isell 11 roll need on 1"), v.rollSent)
-        draw(v)
-        assertFalse("roll 1 gone at once", has(v, "roll:1:need"))
-        assertTrue("roll 2 moved up into its place", hit(v, "roll:2:need").top < row2.top)
-        later(150)
-        assertTrue(tap(v, hit(v, "roll:2:pass")))
-        assertEquals("the next touch 150 ms later answers roll 2 (no lock)", "isell 20 roll pass on 2", v.rollSent.last())
-    }
-
-    @Test fun theOpenButtonGivesTheWindowAndTheController() {
-        val v = view(fight = true)
-        v.update(doc(v, listOf(roll(1))), true)
-        draw(v)
-        tap(v, hit(v, "rolls:full"))
+        val panel = hit(v, "rolls:full")
+        // where the first row's Pass used to be (its right end, under the old open corner): the window opens, nothing is rolled
+        assertTrue(tap(v, panel.right - 20f, panel.top + DialogView.C_HEAD + 30f))
         draw(v)
         assertEquals(DialogView.RollMode.FULL, v.rollMode())
+        assertTrue("no roll ever fires from the panel", v.rollSent.isEmpty())
         assertTrue("opened by the player: the controller now", v.wantsPad())
-        // its minimize: back to the small panel (still the fight)
-        later(400); draw(v)
-        tap(v, hit(v, "rolls:min"))
-        assertEquals(DialogView.RollMode.COMPACT, v.rollMode())
     }
 
-    @Test fun theFightsEndGrowsThePanelIntoTheWindow() {
+    @Test fun theFightsEndGrowsThePanelIntoTheWindowWithTheCursorOnGreed() {
         val v = view(fight = true)
         v.update(doc(v, listOf(roll(1), roll(2))), true)
         draw(v)
@@ -148,81 +148,108 @@ class DialogViewRollsTest {
         assertTrue("mid-grow: no touch taken", hits(v).isEmpty())
         later(DialogView.GROW_MS + 20); draw(v)
         assertTrue("grown: the window's own buttons", has(v, "roll:1:need") && has(v, "rolls:min"))
+        assertEquals(1, cursor(v).rollId)
+        assertEquals("the cursor starts on Greed", "greed", cursor(v).choice)
     }
 
-    @Test fun aBindOnPickupNeedShowsTheGamesConfirmAndOkayWaitsForIt() {
-        val v = view(fight = true)
-        v.update(doc(v, listOf(roll(5, bop = true), roll(6))), true)
+    @Test fun aFingerSelectsAndAFingerOnTheHighlightedChoiceRolls() {
+        val v = view(fight = false)
+        v.update(doc(v, listOf(roll(1), roll(2))), true)
+        openFull(v)
+        tap(v, hit(v, "roll:1:need"))
+        assertTrue("the first touch only moves the highlight", v.rollSent.isEmpty())
+        assertEquals("need", cursor(v).choice)
+        later(150); draw(v)
+        tap(v, hit(v, "roll:1:need"))
+        assertEquals("the highlighted Need touched again: the roll", listOf("isell 11 roll need on 1"), v.rollSent)
         draw(v)
-        tap(v, hit(v, "roll:5:need"))
-        draw(v)
-        assertTrue("the game's confirm on roll 5 at once", has(v, "ask:5:ok") && has(v, "ask:5:cancel"))
-        later(150)
-        tap(v, hit(v, "ask:5:ok"))
-        assertEquals("Okay before the pop-up is known: nothing tapped yet", listOf("isell 51 roll need on 5"), v.rollSent)
-        draw(v)
-        assertFalse("roll 5 gone at once", has(v, "ask:5:ok") || has(v, "roll:5:need"))
-        later(150)
-        v.update(doc(v, listOf(roll(5, bop = true, ask = "need"), roll(6)), confirm(5)), true)
-        assertEquals("the document with the game's pop-up: its Okay cell now", "idlg 0 confirm ok", v.rollSent.last())
-        draw(v)
-        assertFalse("never a box over the fight", has(v, "b1"))
+        assertFalse("roll 1 gone at once", has(v, "card:1"))
+        assertEquals("the cursor on the roll that took its place, on Greed", 2 to "greed", cursor(v).rollId to cursor(v).choice)
+        // roll 2's Greed sits where roll 1's buttons were: a finger a moment after the shift only selects
+        tap(v, hit(v, "roll:2:greed"))
+        assertEquals("inside the guard: no roll", 1, v.rollSent.size)
+        later(RollCursor.GUARD_MS + 20); draw(v)
+        tap(v, hit(v, "roll:2:greed"))
+        assertEquals("past the guard the highlighted Greed rolls", "isell 22 roll greed on 2", v.rollSent.last())
     }
 
-    @Test fun theAppsControllerInAFightAnswersTwoRollsInARow() {
+    @Test fun theAppsControllerInAFightDpadChoosesARollsOnceAndBMinimisesNeverPasses() {
         val v = view(fight = true)
         v.appOwnsPad = { true }
         v.update(doc(v, listOf(roll(1), roll(2), roll(3))), true)
-        draw(v)
-        tap(v, hit(v, "rolls:full"))
-        draw(v)
-        later(300)
+        openFull(v)
+        press(v, PadInput.SLOT_FACE_RIGHT)
+        assertEquals("B: back to the small panel", DialogView.RollMode.COMPACT, v.rollMode())
+        assertTrue("B never passed", v.rollSent.isEmpty())
+        openFull(v)
+        press(v, PadInput.SLOT_DPAD_RIGHT)
+        assertEquals("pass", cursor(v).choice)
         press(v, PadInput.SLOT_FACE_BOTTOM)
+        assertEquals("A on the highlighted Pass", listOf("isell 10 roll pass on 1"), v.rollSent)
         later(200)
+        press(v, PadInput.SLOT_DPAD_DOWN)
+        assertEquals("Down: the next roll, on Greed", 3 to "greed", cursor(v).rollId to cursor(v).choice)
+        press(v, PadInput.SLOT_DPAD_LEFT)
         press(v, PadInput.SLOT_FACE_BOTTOM)
-        assertEquals("A, A: Need on 1 then Need on 2, no lock", listOf("isell 11 roll need on 1", "isell 21 roll need on 2"), v.rollSent)
+        assertEquals("A: Need on 3 - one press, one roll", listOf("isell 10 roll pass on 1", "isell 31 roll need on 3"), v.rollSent)
+        press(v, PadInput.SLOT_FACE_LEFT)
+        assertEquals("X is no roll any more", 2, v.rollSent.size)
     }
 
-    @Test fun outOfAFightTheControllersAIsTheGamesFirst() {
+    @Test fun outOfAFightTheWindowAsksForTheRollsHoldAndThenAnswersThePadItself() {
         val v = view(fight = false)
-        v.update(doc(v, listOf(roll(1), roll(2))), true)
+        v.update(doc(v, listOf(roll(1), roll(2)), hold = false), true)
         draw(v)
+        assertEquals("the full window asks the add-on for the pad", listOf("on"), v.rollPadSent)
         later(300)
         press(v, PadInput.SLOT_FACE_BOTTOM)
-        assertTrue("the game's own frame answers: nothing tapped", v.rollSent.isEmpty())
-        draw(v)
-        assertFalse("shown as answered at once", has(v, "card:1"))
-        later(500)
-        v.update(doc(v, listOf(roll(1), roll(2))), true)                     // still offered 500 ms later: the game did not take it
-        assertEquals(listOf("isell 11 roll need (the game did not take the controller's)"), v.rollSent)
+        assertTrue("not held yet: the press is the game's frame's, the app never guesses a roll", v.rollSent.isEmpty())
+        v.update(doc(v, listOf(roll(1), roll(2)), hold = true), true)
+        openFull(v)
+        press(v, PadInput.SLOT_FACE_BOTTOM)
+        assertEquals("held: A rolls the highlighted Greed at once through its cell", listOf("isell 12 roll greed on 1"), v.rollSent)
+        later(200)
+        press(v, PadInput.SLOT_FACE_RIGHT)
+        assertEquals("B: the pill (never Pass)", DialogView.RollMode.PILL, v.rollMode())
+        assertEquals(1, v.rollSent.size)
+        later(DialogView.ROLLPAD_RETRY_MS + 20)
+        v.update(doc(v, listOf(roll(2)), hold = true), true)
+        assertEquals("the pill lets the pad go", "off", v.rollPadSent.last())
     }
 
-    // ---------------------------------------------------------------- the review's
-    /** the host's routing (CompanionHost.onPadHeldAny): the view reads the presses while it takes them, else it only SEES the mask */
-    private fun held(v: DialogView, m: Int) { if (v.padTakes()) v.onPadHeld(m) else v.padSeen(m) }
-    private fun bit(slot: Int) = 1 shl slot
-
-    @Test fun theReleaseOfThePressThatAnsweredTheLastRollNeverSwallowsTheNextPress() {
+    @Test fun withoutTheRollsHoldTheGamesFrameAnswersAndNothingIsTappedLater() {
         val v = view(fight = false)
-        v.update(doc(v, listOf(roll(1))), true)
+        v.update(doc(v, listOf(roll(1), roll(2))), true)                 // an add-on before d39: no rpad
+        openFull(v)
+        press(v, PadInput.SLOT_FACE_BOTTOM)
+        later(600)
+        v.update(doc(v, listOf(roll(1), roll(2))), true)                 // still offered: the game did not take it - nothing guessed
+        assertTrue(v.rollSent.isEmpty())
+        assertTrue("no hold asked of an add-on that has none", v.rollPadSent.isEmpty())
+    }
+
+    @Test fun aBindOnPickupNeedTheConfirmIsGuardedAndAnsweredWithA() {
+        val v = view(fight = false)
+        v.update(doc(v, listOf(roll(5, bop = true), roll(6)), hold = true), true)
+        openFull(v)
+        press(v, PadInput.SLOT_DPAD_LEFT)
+        press(v, PadInput.SLOT_FACE_BOTTOM)
+        assertEquals(listOf("isell 51 roll need on 5"), v.rollSent)
         draw(v)
-        later(300)
-        held(v, bit(PadInput.SLOT_FACE_BOTTOM))                                 // A down: Need on the last roll, gone at once
+        assertTrue("the game's confirm on roll 5 at once, in the strip", has(v, "ask:5:ok") && has(v, "ask:5:cancel"))
+        tap(v, hit(v, "ask:5:cancel"))
         draw(v)
-        assertFalse("roll 1 answered: the view covers nothing now", v.covers())
-        held(v, 0)                                                              // A up, while the view reads no press
-        later(100)
-        v.update(doc(v, listOf(roll(2))), true)                                  // the game had it; a new roll
-        draw(v)
-        later(300)
-        held(v, bit(PadInput.SLOT_FACE_BOTTOM)); held(v, 0)                     // A: Need on roll 2 - the FIRST press counts
-        draw(v)
-        assertFalse("the next press of A answered roll 2 at once (not swallowed)", has(v, "card:2"))
+        assertTrue("a finger the confirm just slid under: no answer (the confirm still shows)", has(v, "ask:5:ok"))
+        later(150)
+        press(v, PadInput.SLOT_FACE_BOTTOM)
+        assertEquals("A = Okay, before the pop-up is known: nothing tapped yet", 1, v.rollSent.size)
+        v.update(doc(v, listOf(roll(5, bop = true, ask = "need"), roll(6)), confirm(5), hold = true), true)
+        assertEquals("the document with the game's pop-up: its Okay cell now", "idlg 0 confirm ok", v.rollSent.last())
     }
 
     @Test fun aButtonHeldThroughTheFightsEndIsNoPressOfTheWindow() {
         val v = view(fight = true)
-        v.update(doc(v, listOf(roll(1), roll(2))), true)
+        v.update(doc(v, listOf(roll(1), roll(2)), hold = true), true)
         draw(v)
         later(300)
         held(v, bit(PadInput.SLOT_FACE_LEFT))                                   // X held for the fight (the small panel reads nothing)
@@ -230,12 +257,10 @@ class DialogViewRollsTest {
         draw(v)                                                                 // the panel grows into the window
         held(v, bit(PadInput.SLOT_FACE_LEFT) or bit(PadInput.SLOT_FACE_RIGHT)) // B pressed mid-grow, X still held
         later(DialogView.GROW_MS + 40); draw(v)
+        assertEquals("B mid-grow minimised nothing", DialogView.RollMode.FULL, v.rollMode())
         assertTrue("grown, nothing answered: both rolls still shown", has(v, "card:1") && has(v, "card:2"))
         held(v, bit(PadInput.SLOT_FACE_LEFT) or bit(PadInput.SLOT_FACE_RIGHT) or bit(PadInput.SLOT_FACE_BOTTOM))   // A pressed
-        later(500)
-        v.update(doc(v, listOf(roll(1), roll(2))), true)                     // the game took none of them
-        assertEquals("only A's edge was a press: Need on roll 1 (X held through the end and B mid-grow never rolled)",
-            listOf("isell 11 roll need (the game did not take the controller's)"), v.rollSent)
+        assertEquals("only A's edge was a press: Greed (the cursor's) on roll 1", listOf("isell 12 roll greed on 1"), v.rollSent)
     }
 
     @Test fun theSmallPanelStaysInsideAShortMinimapModuleAboveTheCastBar() {
@@ -246,43 +271,17 @@ class DialogViewRollsTest {
         draw(v)
         later(400); draw(v)
         assertTrue("every touch of the panel inside the module", hits(v).all { it.first.bottom <= short.bottom + 0.5f })
-        assertTrue("the rows that fit have their buttons", has(v, "roll:1:need") && has(v, "roll:2:need"))
-        assertFalse("the fourth is counted, not drawn past the module", has(v, "roll:4:need"))
         assertFalse("a touch just under the module (the cast bar) reaches Home", tap(v, 900f, short.bottom + 30f))
     }
 
     @Test fun inAFightTheGamesFocusedBindConfirmTakesAAndBOnThePanelAlone() {
         val v = view(fight = true)
-        v.update(doc(v, listOf(roll(5, bop = true), roll(6))), true)
-        draw(v)
-        later(400); draw(v)
-        tap(v, hit(v, "roll:5:need"))
-        later(150)
         v.update(doc(v, listOf(roll(5, bop = true, ask = "need"), roll(6)), confirm(5)), true)
-        draw(v)
+        draw(v); later(400); draw(v)
         assertFalse("the panel still wants no controller", v.wantsPad())
-        assertTrue("but the game's pop-up has the focus: A / B are its, read here (never the loot window's under it)", v.padTakes())
-        later(150)
+        assertTrue("but the game's pop-up has the focus: A / B are its, read here", v.padTakes())
+        assertTrue("no button on the panel: a tap opens the window", hits(v).none { it.second.startsWith("ask:") })
         held(v, bit(PadInput.SLOT_FACE_BOTTOM)); held(v, 0)
-        draw(v)
-        assertFalse("A = the game's Okay: the row gone at once", has(v, "ask:5:ok"))
-        assertEquals("nothing tapped: the game's own pop-up answers its A", listOf("isell 51 roll need on 5"), v.rollSent)
-    }
-
-    @Test fun aRowMovingUnderTheFingerKeepsItsPress() {
-        val v = view(fight = true)
-        v.update(doc(v, listOf(roll(1), roll(2), roll(3))), true)
-        draw(v)
-        later(400); draw(v)
-        val at = hit(v, "roll:2:need")
-        val t0 = SystemClock.uptimeMillis()
-        val d = MotionEvent.obtain(t0, t0, MotionEvent.ACTION_DOWN, at.centerX(), at.centerY(), 0)
-        assertTrue(v.dispatchTouchEvent(d)); d.recycle()
-        v.update(doc(v, listOf(roll(2), roll(3))), true)                       // roll 1 ended mid-press: the rows move up
-        draw(v)
-        val u = MotionEvent.obtain(t0, t0 + 60, MotionEvent.ACTION_UP, at.centerX(), at.centerY(), 0)
-        v.dispatchTouchEvent(u); u.recycle()
-        assertEquals("the press went to roll 2 (its button when the finger went down), never roll 3 under it now",
-            listOf("isell 21 roll need on 2"), v.rollSent)
+        assertTrue("A = the game's own Okay (its pop-up answers it): nothing tapped", v.rollSent.isEmpty())
     }
 }

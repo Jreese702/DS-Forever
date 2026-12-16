@@ -60,8 +60,23 @@ class DialogView(context: Context) : View(context) {
     private var rollsMore = 0
     private var rollsAt = 0L                   // when the rolls' seconds were read
     private var rollGameSel = -1               // the roll the game has chosen (its D-pad)
-    private var rollPick = -1                  // a finger's choice of card, the app's alone (the game's is never written)
     private var gameGuess = -1                 // after a controller answer out of a fight: the roll the game's frame takes next (RemoveRoll)
+    // ---- THE ROLL CURSOR (the user, 2026-12-16: "we minimize it with B and then tap it to make it big and then we add a cursor with greed
+    // on default, and then make the player choose which one with the D-pad"; picks "Cursor + A, taps select", "Same cursor everywhere"):
+    // the full window's highlight - one roll, one of its choices; a finger selects, a finger on the highlighted one (past the guard) or A
+    // rolls it, B minimises. The app's alone: the game's own selection is never written
+    private val cursor = RollCursor()
+    private fun cursorItems() = rolls.map { RollCursor.Item(it.id, it.need, it.greed, it.transmog, it.de) }
+    /** the cursor follows the rolls on screen (an answered / gone roll gives it to the next, on Greed); a bind confirm the game asks
+     *  shows its roll */
+    private fun cursorSync() {
+        val items = cursorItems()
+        val now = System.currentTimeMillis()
+        cursor.sync(items, now)
+        confirmRoll()?.let { cursor.force(it.id, items, now) }
+    }
+    /** what the shown roll's strip was last drawn as (its id and whether it showed the game's confirm): a change = the guard */
+    private var stripSig = ""
 
     // ---- PRESS FEEDBACK + CLOSE ON SELECT (the user, 2026-10-07: "the buttons don't really look like they are always getting
     // pressed ... missing a feedback layer" / "I dont like when the context menu stays open after making a selection (the spirit
@@ -143,6 +158,9 @@ class DialogView(context: Context) : View(context) {
             // combat_nav (the user's decision 1, 2026-11-11: pop-ups and loot rolls in a fight "should be built on the bottom screen"): while
             // the app has the pad in a fight (PadOwnerSync's room mode) the game never sees the press, so it answers the mirror at once
             if (appOwnsPad()) { if (fightPress(key, d)) changed = true; continue }
+            // "Same cursor everywhere" (2026-12-16): out of a fight the add-on holds the pad for the full roll window (Dialogs d39's rolls
+            // hold, doc.rpad.held): the game's own roll frame never sees the press, the cursor answers it - one press, one action
+            if (d == null && rollPadHeld()) { if (cursorPress(key)) changed = true; continue }
             if (d != null) {
                 // the game answers only the dialog it focuses, with the key it gives each button
                 if (!d.focus || foldOf(d) > 0f) continue
@@ -175,13 +193,13 @@ class DialogView(context: Context) : View(context) {
                     }
                     continue
                 }
-                val kind = DialogPad.rollKind(key, r.need, r.greed, r.transmog) ?: continue
-                val ids = rolls.map { it.id }
-                if (!book.answer(r.id, kind, gameNow(), gameFirst = true)) continue
-                padHit = "roll:${r.id}:$kind"; padKey = key; changed = true
-                android.util.Log.i("WCDLG", "controller $key: $kind on roll ${r.id}: shown at once, the game's first")
-                gameGuess = RollBook.nextAfter(ids, r.id) ?: -1; rollPick = -1
-                pokeSoon()
+                // the cursor (2026-12-16): the full window's A / B / D-pad are the CURSOR's, which needs the pad held for it (the rolls
+                // hold, a moment after the window shows; an add-on before d39 never holds). Until then the press is the game's own roll
+                // frame's alone: the app never guesses a roll the player did not aim at (no fallback tap) - the game's answer leaves
+                // the document by itself (Dialogs d34's hooks)
+                if (key == "PAD2" && rollMode() == RollMode.FULL && confirmRoll() == null) {
+                    android.util.Log.i("WCDLG", "controller B on the roll window before the rolls hold: the game's own frame has it (not ours)")
+                }
             }
         }
         if (changed) postInvalidateOnAnimation()
@@ -195,8 +213,8 @@ class DialogView(context: Context) : View(context) {
      *  that holds gets every press through the add-on, so the rolls must not answer the same press (the review of 2026-11-11) */
     var rollsOwnPad: () -> Boolean = { true }
 
-    /** a press while the app owns the pad in a fight: A / B on the dialog's buttons (DialogPad's rule), else A Need / X Greed or
-     *  Transmog / B Pass on the shown roll, Left / Right between rolls - each one tap on its own cell, as a finger's; true = answered */
+    /** a press while the app owns the pad in a fight: A / B on the dialog's buttons (DialogPad's rule), else the full roll window's
+     *  cursor (2026-12-16: the D-pad chooses, A rolls the highlighted choice, B minimises - [cursorPress]); true = answered */
     private fun fightPress(key: String, d: Dlg?): Boolean {
         if (d != null) {
             if (foldOf(d) > 0f) return false
@@ -208,25 +226,51 @@ class DialogView(context: Context) : View(context) {
             if (send(b.label, b.cell)) chose("b$k", d)
             return true
         }
-        if (rolls.isEmpty()) return false
-        if (rollMode() != RollMode.FULL) return false     // the fight's small panel / the pill: the presses are the fight's (wantsPad)
-        if (growing()) return false                         // review: the window opening from the panel is not readable yet
         if (!rollsOwnPad()) return false       // a room / the loot holds: its presses, the rolls by touch (one press, one answer)
-        val ids = rolls.map { it.id }
+        return cursorPress(key)
+    }
+
+    /** the rolls hold the pad OUT of a fight for the full window (Dialogs d39: doc.rpad.held, the add-on's word on its capture) */
+    private fun rollPadHeld(): Boolean = !fightNow() && doc?.optJSONObject("rpad")?.optBoolean("held") == true
+
+    /** the full window's cursor has the pad now: in a fight's room mode (nothing of a room's holding) or out of one by the rolls hold */
+    private fun cursorPad(): Boolean = (appOwnsPad() && rollsOwnPad()) || rollPadHeld()
+
+    /**
+     * A press for the full roll window's cursor (in a fight's room mode, or out of one with the rolls hold): the D-pad moves it, A rolls
+     * the highlighted choice (one press, one roll), B minimises - never a Pass. On a roll showing the game's bind confirm A is its Okay
+     * and B its Cancel (the player answers the game's own question, as on the game's pop-up). True = the press was the window's.
+     */
+    private fun cursorPress(key: String): Boolean {
+        if (rolls.isEmpty()) return false
+        if (rollMode() != RollMode.FULL) return false       // the fight's small panel / the pill: the presses are the fight's (wantsPad)
+        if (growing()) return false                         // review: the window opening from the panel is not readable yet
         val r = shownRoll() ?: return false
         if (book.rowOf(r) == RollBook.Row.CONFIRM) {
-            // the game's bind confirm on this roll: A Okay, B Cancel (its own pop-up's cells, at once or the moment it is known)
             val ok = when (key) { "PAD1" -> true; "PAD2" -> false; else -> return false }
             padHit = "ask:${r.id}:" + (if (ok) "ok" else "cancel"); padKey = key
             confirmPress(r.id, ok)
             return true
         }
-        val move = DialogPad.rollMove(key, ids, r.id)
-        if (move != null) { rollPick = move; return true }
-        val kind = DialogPad.rollKind(key, r.need, r.greed, r.transmog) ?: return false
-        padHit = "roll:${r.id}:$kind"; padKey = key
-        rollAnswer(r, kind)
-        return true
+        val items = cursorItems()
+        cursor.sync(items, System.currentTimeMillis())
+        return when (val a = cursor.key(key, items)) {
+            null -> false
+            RollCursor.Act.Minimise -> { android.util.Log.i("WCDLG", "controller B: the roll window minimised (never a Pass)"); minimise(); true }
+            RollCursor.Act.Select -> { postInvalidateOnAnimation(); true }
+            is RollCursor.Act.Roll -> {
+                val rr = rolls.firstOrNull { it.id == a.id } ?: return false
+                padHit = "roll:${rr.id}:${a.kind}"; padKey = key
+                rollAnswer(rr, a.kind)
+                true
+            }
+        }
+    }
+
+    /** the window folds: in a fight back into the small panel over the minimap, else into the pill (the old top-right button's way) */
+    private fun minimise() {
+        if (fightNow()) openedInFight = false else rollsMin = true
+        refresh()
     }
 
     // ---- A THE GAME DID NOT TAKE (b-release-spirit, 1.0.8 test16/17: the user's A on Release Spirit / Accept res "presses but nothing
@@ -351,9 +395,9 @@ class DialogView(context: Context) : View(context) {
             rollTaps()
         } else book.taps()                                                  // a replayed document never taps
         val gameSel = rl.firstOrNull { it.sel }?.id ?: -1
-        if (gameSel != rollGameSel) { rollGameSel = gameSel; rollPick = -1 }     // the controller moved: its choice wins
+        rollGameSel = gameSel                                                // (the game's own selection: read, never the cursor's)
         if (rolls.any { it.id == gameSel }) gameGuess = -1                   // the game's own word on its selection
-        if (rolls.none { it.id == rollPick }) rollPick = -1
+        cursorSync()
         // the game asks (its bind confirm): a folded window opens to show it (its pop-up on the top screen stays hidden while we draw it)
         if (rollsMin && confirmRoll() != null) rollsMin = false
         // the box's lock (SETTLE) follows the BOX dialogs only: a roll coming or going never locks a press (loot-pop), and a finger held
@@ -443,6 +487,7 @@ class DialogView(context: Context) : View(context) {
         padSubSync(want)
         if (!want) drawnSig = ""
         if (rolls.isEmpty() && book.rolls.isEmpty()) { rollsMin = false; openedInFight = false }
+        rollPadSync()
         // the rolls look a fight's end up four times a second (the small panel grows into the window then)
         if (list.isNotEmpty() || rolls.isNotEmpty()) postDelayed(ticker, if (rolls.isNotEmpty()) 250L else 500L)
         invalidate()
@@ -534,12 +579,12 @@ class DialogView(context: Context) : View(context) {
         rollGate(gt)?.let { if (it.isNotEmpty()) note(it); return false }
         val cell = r.cell(kind)
         if (cell < 0) { note("The game gave this no tap cell"); return false }
-        val ids = rolls.map { it.id }
-        val wasShown = shownRoll()?.id == r.id
         if (!book.answer(r.id, kind, gt)) return false
         if (!rollTap("isell", cell, "roll $kind on ${r.id}")) { book.forget(r.id); return false }
-        // the window moves on as the game's own frame does (the one before, else the first); a bind-on-pickup one stays for its confirm
-        if (wasShown && book.rowOf(r) == null) rollPick = RollBook.nextAfter(ids, r.id) ?: -1
+        // the cursor moves on to the roll that takes this one's place, on Greed (RollCursor.sync); a bind-on-pickup one stays for its
+        // confirm - and either way the layout changed: a tap in the next GUARD_MS only selects
+        cursorSync()
+        cursor.changed(System.currentTimeMillis())
         lingerHit = "roll:${r.id}:$kind"; lingerUntil = System.currentTimeMillis() + PRESS_MIN_MS
         // review: a tap the game never got changes nothing in the add-on, so no document would come to bring the roll back (the last roll
         // answered: no sign of life either, only the 15 s heartbeat) - a fresh one is asked for once the game's word is due
@@ -553,9 +598,33 @@ class DialogView(context: Context) : View(context) {
         val gt = gameNow()
         rollGate(gt)?.let { if (it.isNotEmpty()) note(it); return }
         if (!book.confirm(id, ok, gt)) return
+        cursorSync(); cursor.changed(System.currentTimeMillis())
         rollTaps()
         pokeSoon(RollBook.REFUSE_MS + REFUSE_POKE_MS)        // review: the game's word on it, even when nothing changed (as rollAnswer)
         postInvalidateOnAnimation()
+    }
+
+    // ---- THE ROLLS HOLD (2026-12-16, "Same cursor everywhere"): out of a fight the full window asks the add-on to hold the pad for it
+    // (Dialogs d39: the "dialogs" capture with every one of the eight keys sunk - the game's own roll frame gets no A / B / X / D-pad,
+    // the app reads them itself); the pill, the fight's small panel or no rolls let it go. One tap of Interact's `rollpad on` / `rollpad
+    // off` iact cell (doc.rpad) each time what the app wants differs from what the add-on says it wants - retried, never in a loop
+    /** the preview harness / the off-device tests read this: every rolls-hold tap ("on" / "off") */
+    val rollPadSent = ArrayList<String>()
+    private var rollPadTapAt = 0L
+
+    private fun rollPadSync() {
+        val rp = doc?.optJSONObject("rpad") ?: return
+        val want = visibility == VISIBLE && rolls.isNotEmpty() && rollMode() == RollMode.FULL && !fightNow()
+        if (rp.optBoolean("want") == want) return
+        val now = System.currentTimeMillis()
+        if (now - rollPadTapAt < ROLLPAD_RETRY_MS || !docCurrent || ageMs() > LIVE_MS) return
+        val col = rp.optInt(if (want) "on" else "off", -1)
+        if (col < 0) return
+        rollPadTapAt = now
+        rollPadSent.add(if (want) "on" else "off")
+        android.util.Log.i("WCDLG", "rolls hold: ${if (want) "on (the full window)" else "off"} - iact $col")
+        if (dryRun) return
+        TapBridge.tap(context, doc?.optJSONObject("pad"), "iact", col) { }
     }
 
     /** the book's taps due now (a confirm's answer, the controller's roll the game did not take) */
@@ -598,23 +667,29 @@ class DialogView(context: Context) : View(context) {
     }
 
     private fun tap(hit: String) {
-        if (hit == "rolls:min") {
-            // the window folds: in a fight back into the small panel over the minimap, else into the pill
-            if (fightNow()) openedInFight = false else rollsMin = true
-            refresh(); return
-        }
+        if (hit == "rolls:min") { minimise(); return }      // the window folds: in a fight the small panel over the minimap, else the pill
         if (hit == "rolls:open") { rollsMin = false; refresh(); return }
-        if (hit == "rolls:full") { if (fightNow()) openedInFight = true else rollsMin = false; refresh(); return }    // the player opens it
-        if (hit.startsWith("card:")) { rollPick = hit.substring(5).toIntOrNull() ?: -1; invalidate(); return }
+        // the small panel is ONE tap target (2026-12-16, "tap = bigger"): anywhere on it opens the window; no roll ever fires from it
+        if (hit == "rolls:full") { if (fightNow()) openedInFight = true else rollsMin = false; refresh(); return }
+        if (hit.startsWith("card:")) { cursor.pick(hit.substring(5).toIntOrNull() ?: -1, cursorItems()); invalidate(); return }
         if (hit.startsWith("roll:")) {
-            // "roll:<id>:<kind>": the game's own RollOnLoot through Interact's cell on the isell row - on the first touch
+            // "roll:<id>:<kind>" ("Cursor + A, taps select"): a finger MOVES the highlight; a finger on the highlighted choice rolls it
+            // (the game's own RollOnLoot through Interact's isell cell) - never within the guard after the layout changed
             val parts = hit.split(':')
-            val r = rolls.firstOrNull { it.id == parts.getOrNull(1)?.toIntOrNull() } ?: return
-            rollAnswer(r, parts.getOrNull(2) ?: return)
+            val id = parts.getOrNull(1)?.toIntOrNull() ?: return
+            val kind = parts.getOrNull(2) ?: return
+            val items = cursorItems()
+            cursor.sync(items, System.currentTimeMillis())
+            when (val a = cursor.tap(id, kind, items, System.currentTimeMillis())) {
+                is RollCursor.Act.Roll -> rolls.firstOrNull { it.id == a.id }?.let { rollAnswer(it, a.kind) }
+                else -> invalidate()
+            }
             return
         }
         if (hit.startsWith("ask:")) {
-            // "ask:<id>:ok|cancel": the game's bind confirm on that roll, through its pop-up's own cell
+            // "ask:<id>:ok|cancel": the game's bind confirm on that roll, through its pop-up's own cell - never a finger that was aimed at
+            // the roll buttons the confirm just replaced (the guard)
+            if (cursor.guarded(System.currentTimeMillis())) { android.util.Log.i("WCDLG", "finger on '$hit' inside the guard: no press"); return }
             val parts = hit.split(':')
             confirmPress(parts.getOrNull(1)?.toIntOrNull() ?: return, parts.getOrNull(2) == "ok")
             return
@@ -953,6 +1028,12 @@ class DialogView(context: Context) : View(context) {
     // first touch); the controller stays the fight's (no ENTER: [wantsPad] false) unless the player opens the window (the panel's open
     // button). When the fight ends the panel GROWS into the full window. Out of a fight the full window, as before (its minimize: the
     // pill). The game's bind confirm is drawn ON ITS ROLL (Okay / Cancel), never a box over the fight.
+    //
+    // THE ROLL CURSOR (the user, 2026-12-16: "I constantly accidentally click the wrong button, especially when im trying to make the small
+    // loot window bigger after a fight"): the small panel has NO roll buttons any more - all of it is one tap that opens the window (its
+    // rows show the icon, name and timer; a bind confirm's words); the window has a cursor (RollCursor: Greed first, the D-pad chooses,
+    // A rolls, a finger selects and a finger on the highlighted choice rolls, B minimises and never passes), in a fight (room mode) and
+    // out of one alike (Dialogs d39's rolls hold: the game's own roll frame never sees the press).
 
     enum class RollMode { NONE, COMPACT, FULL, PILL }
 
@@ -992,6 +1073,9 @@ class DialogView(context: Context) : View(context) {
     private fun modeChanged(from: RollMode, to: RollMode, now: Long) {
         android.util.Log.i("WCDLG", "rolls: $from -> $to")
         if (from == RollMode.COMPACT && to == RollMode.FULL && compactRect.width() > 0f) { growAt = now; growFrom = RectF(compactRect) }
+        // the window opens / grows ("Keep growing after fights"): the cursor on Greed, and a tap only selects for a moment
+        if (to == RollMode.FULL) cursor.reset(cursorItems(), System.currentTimeMillis())
+        rollPadSync()
         if (to == RollMode.COMPACT) popAt = now
         if (to == RollMode.NONE) { growAt = 0L; popAt = 0L }
     }
@@ -1012,8 +1096,8 @@ class DialogView(context: Context) : View(context) {
     }
 
     /** the roll the window shows: one showing the game's bind confirm (the game's pop-up has the controller then, as in the game), else
-     *  the finger's pick, else the game's own selection */
-    private fun shownRoll(): RollBook.Roll? = confirmRoll() ?: rolls.firstOrNull { it.id == rollPick } ?: gameRoll()
+     *  the cursor's, else the first */
+    private fun shownRoll(): RollBook.Roll? = confirmRoll() ?: rolls.firstOrNull { it.id == cursor.rollId } ?: rolls.firstOrNull()
 
     /** the roll showing the game's bind confirm (A Okay / B Cancel answer it before anything else) */
     private fun confirmRoll(): RollBook.Roll? = rolls.firstOrNull { book.rowOf(it) == RollBook.Row.CONFIRM }
@@ -1054,6 +1138,11 @@ class DialogView(context: Context) : View(context) {
             hits.add(card to "card:${rl.id}")
         }
         if (rollsMore > 0) c.drawText(Tr.t("+$rollsMore more"), cx0 + 12f, top + min(4, rolls.size) * (ch + 26f) + 18f, UiKit.bodyPaint(24f, Theme.dim))
+        // the strip's layout changed under a finger (another roll shown, its bind confirm came or went): taps only select for a moment
+        val sSig = shown?.let { "${it.id}:${book.rowOf(it)}" } ?: ""
+        if (sSig != stripSig) { if (stripSig.isNotEmpty()) cursor.changed(System.currentTimeMillis()); stripSig = sSig }
+        // what the pad does here (2026-12-16: D-pad choose, A roll, B minimise), under the cards
+        rollHints(c, cx0, top + 4 * (ch + 26f) + 62f, shown != null && book.rowOf(shown) == RollBook.Row.CONFIRM)
         // the chosen roll's tooltip; gear with a worn item in that slot: Currently Equipped beside it (two worn: one under the other).
         // feat/tooltip-scroll: the shared TipStack, so the cap (TipCap.MAX_H) and its right stick / finger scroll hold here too
         if (shown != null) {
@@ -1090,21 +1179,29 @@ class DialogView(context: Context) : View(context) {
             val canNeed = shown.need; val canGreed = shown.greed; val tm = shown.transmog
             val gKind = shown.xKind
             val id = shown.id
-            // right to left: Pass, Disenchant (when the game allows it: touch only, as the game's own frame has no key for it), Greed, Need
+            // the cursor (2026-12-16, "Cursor + A, taps select"): the highlighted choice in the game's highlight (UiKit.focus) behind its
+            // button; no key glyph on the buttons any more (A rolls whichever is highlighted, B minimises: the hints under the cards)
+            val sel = if (cursor.rollId == id) cursor.choice else null
+            fun lit(kind: String, x: Float) { if (sel == kind) UiKit.focus(c, RectF(x - 66f, by - 58f, x + 66f, by + 76f)) }
+            // right to left: Pass, Disenchant (when the game allows it), Greed (or Transmog), Need
             var x = bx - 70f
-            UiKit.rollButton(c, x, by, bs, "pass", UiKit.backGlyph(), true, downStarts("roll:$id:pass"), label = "Pass")
+            lit("pass", x)
+            UiKit.rollButton(c, x, by, bs, "pass", null, true, downStarts("roll:$id:pass"), lit = sel == "pass", label = "Pass")
             hits.add(RectF(x - 60f, by - 60f, x + 60f, by + 74f) to "roll:$id:pass")
             if (shown.de) {
                 x -= 160f
+                lit("de", x)
                 deButton(c, x, by, bs, true, downStarts("roll:$id:de"), label = "Disenchant")
                 hits.add(RectF(x - 60f, by - 60f, x + 60f, by + 74f) to "roll:$id:de")
             }
             x -= 160f
-            UiKit.rollButton(c, x, by, bs, gKind, UiKit.xGlyph(), canGreed || tm, downStarts("roll:$id:$gKind"),
+            lit(gKind, x)
+            UiKit.rollButton(c, x, by, bs, gKind, null, canGreed || tm, downStarts("roll:$id:$gKind"), lit = sel == gKind,
                 label = if (gKind == "transmog") "Transmog" else "Greed")
             if (canGreed || tm) hits.add(RectF(x - 60f, by - 60f, x + 60f, by + 74f) to "roll:$id:$gKind")
             x -= 160f
-            UiKit.rollButton(c, x, by, bs, "need", UiKit.okGlyph(), canNeed, downStarts("roll:$id:need"), label = "Need")
+            lit("need", x)
+            UiKit.rollButton(c, x, by, bs, "need", null, canNeed, downStarts("roll:$id:need"), lit = sel == "need", label = "Need")
             if (canNeed) hits.add(RectF(x - 60f, by - 60f, x + 60f, by + 74f) to "roll:$id:need")
             // a grey one: the game's reason, at the strip's left
             val why = shown.o.optJSONObject("why")
@@ -1123,6 +1220,20 @@ class DialogView(context: Context) : View(context) {
         c.drawLine(mb.left + 24f, mb.centerY(), mb.right - 24f, mb.centerY(), UiKit.bodyPaint(26f, Theme.gold).apply { strokeWidth = 6f })
         hits.add(mb to "rolls:min")
         if (System.currentTimeMillis() < lingerUntil) postInvalidateOnAnimation()
+    }
+
+    /** the full window's pad hints, one per line from [x], [y0]: D-pad choose, A roll, B minimise (on the game's bind confirm: A Okay,
+     *  B Cancel - the game's own question, answered by the player) */
+    private fun rollHints(c: Canvas, x: Float, y0: Float, asking: Boolean) {
+        val p = UiKit.bodyPaint(26f, Theme.text)
+        val lines = if (asking) listOf(UiKit.okGlyph() to "Okay", UiKit.backGlyph() to "Cancel")
+            else listOf("gen_left" to "Choose", UiKit.okGlyph() to "Roll", UiKit.backGlyph() to "Minimise")
+        var y = y0
+        for ((g, word) in lines) {
+            UiKit.pad(c, g, x + 22f, y, 44f)
+            c.drawText(Tr.t(word), x + 54f, y - (p.ascent() + p.descent()) / 2f, p)
+            y += 50f
+        }
     }
 
     /** the Disenchant roll button: the game's own disenchant art is not harvested, so its spell icon in the roll buttons' place */
@@ -1216,7 +1327,10 @@ class DialogView(context: Context) : View(context) {
             moveTo(ob.left + pad + 9f, ob.bottom - pad); lineTo(ob.left + pad, ob.bottom - pad); lineTo(ob.left + pad, ob.bottom - pad - 9f)
         }
         c.drawPath(g, ring)
-        if (interactive) hits.add(RectF(ob.left - 30f, r.top, r.right, inner.top + C_HEAD - 6f) to "rolls:full")
+        // 2026-12-16 (the user: "after combat ends you can make it expand to be bigger but generally yeah tap= bigger"): the WHOLE panel
+        // is one tap target that opens the window - no roll buttons on it any more, so no roll ever fires from it (the mis-taps: the
+        // open corner sat over the first row's Pass)
+        if (interactive) hits.add(RectF(r) to "rolls:full")
         // the rows
         var y = inner.top + C_HEAD - 6f
         val (fit, more) = compactFit(compactHost())
@@ -1256,63 +1370,46 @@ class DialogView(context: Context) : View(context) {
         c.restore()
     }
 
-    /** an open roll: icon, name, the timer under it, the game's buttons at the right - each one acts on the first touch */
+    /** an open roll: icon, name, the timer under it (2026-12-16: no buttons - the panel is one tap that opens the window) */
+    @Suppress("UNUSED_PARAMETER")
     private fun compactRow(c: Canvas, row: RectF, rl: RollBook.Roll, interactive: Boolean) {
         val wl = compactItem(c, row, rl)
-        val kinds = ArrayList<String>()
-        kinds.add("need"); kinds.add(rl.xKind)
-        if (rl.de) kinds.add("de")
-        kinds.add("pass")
-        val bs = 54f; val pitch = 62f
-        val bx0 = row.right - kinds.size * pitch
-        compactName(c, rl, wl, bx0 - 10f, row.top + 26f)
+        compactName(c, rl, wl, row.right - 10f, row.top + 26f)
         // the timer: the game's yellow bar draining, under the name
-        val tr = RectF(wl, row.top + 48f, bx0 - 14f, row.top + 56f)
+        val tr = RectF(wl, row.top + 48f, row.right - 14f, row.top + 56f)
         timerPaint.color = Color.BLACK; c.drawRect(tr, timerPaint)
         val tw = tr.width() * timerOf(rl)
         if (tw > 0.5f) {
             timerPaint.color = Color.rgb(230, 200, 0); c.drawRect(tr.left, tr.top, tr.left + tw, tr.bottom, timerPaint)
             timerPaint.color = Color.rgb(255, 236, 90); c.drawRect(tr.left, tr.top, tr.left + tw, tr.centerY(), timerPaint)
         }
-        for ((i, kind) in kinds.withIndex()) {
-            val cx = bx0 + i * pitch + pitch / 2f
-            val on = rl.can(kind)
-            val hit = "roll:${rl.id}:$kind"
-            if (kind == "de") deButton(c, cx, row.centerY(), bs, on, isDown(hit), null)
-            else UiKit.rollButton(c, cx, row.centerY(), bs, kind, null, on, isDown(hit))
-            if (interactive && on) hits.add(RectF(cx - pitch / 2f, row.top, cx + pitch / 2f, row.bottom) to hit)
-        }
     }
     private val timerPaint = Paint().apply { style = Paint.Style.FILL }
 
-    /** a bind-on-pickup roll the game asks about: its words, the game's Okay / Cancel (its pop-up's own cells) */
+    /** a bind-on-pickup roll the game asks about: its words (2026-12-16: no buttons - a tap opens the window, whose strip has the game's
+     *  Okay / Cancel); while the game's pop-up has the controller's focus its A / B answer it (the game's own: focusedConfirm), so their
+     *  glyphs show at the row's right */
+    @Suppress("UNUSED_PARAMETER")
     private fun compactConfirm(c: Canvas, row: RectF, rl: RollBook.Roll, interactive: Boolean) {
         val wl = compactItem(c, row, rl)
-        val ask = book.askOf(rl.id)
-        val bw = 112f; val bh = 58f
-        val okR = RectF(row.right - 2 * bw - 10f, row.centerY() - bh / 2f, row.right - bw - 10f, row.centerY() + bh / 2f)
-        val noR = RectF(row.right - bw, row.centerY() - bh / 2f, row.right, row.centerY() + bh / 2f)
         // review: the game's pop-up has the controller's focus (it takes A / B in a fight too, hidden while we draw it here)
         val focused = list.any { it.roll == rl.id && it.focus }
-        val wordsR = okR.left - (if (focused) 28f else 10f)              // clear of the A badge
-        compactName(c, rl, wl, okR.left - 10f, row.top + 26f)
+        val ask = book.askOf(rl.id)
+        val kp = UiKit.bodyPaint(20f, Theme.gold)
+        var right = row.right - 8f
+        if (focused) {
+            val no = ask?.cancelLabel ?: "Cancel"; val ok = ask?.okLabel ?: "Okay"
+            right -= kp.measureText(Tr.t(no)); c.drawText(Tr.t(no), right, row.centerY() - (kp.ascent() + kp.descent()) / 2f, kp)
+            right -= 22f; UiKit.pad(c, UiKit.backGlyph(), right, row.centerY(), 34f); right -= 30f
+            right -= kp.measureText(Tr.t(ok)); c.drawText(Tr.t(ok), right, row.centerY() - (kp.ascent() + kp.descent()) / 2f, kp)
+            right -= 22f; UiKit.pad(c, UiKit.okGlyph(), right, row.centerY(), 34f); right -= 30f
+        }
+        compactName(c, rl, wl, right - 10f, row.top + 26f)
         val p = UiKit.bodyPaint(19f, Theme.gold)
-        val words = android.text.TextUtils.ellipsize(askWords(rl), android.text.TextPaint(p), max(40f, wordsR - wl), android.text.TextUtils.TruncateAt.END).toString()
-        c.save(); c.clipRect(wl, row.top, max(wl + 40f, wordsR), row.bottom)       // review: never under the buttons, however long
+        val words = android.text.TextUtils.ellipsize(askWords(rl), android.text.TextPaint(p), max(40f, right - 10f - wl), android.text.TextUtils.TruncateAt.END).toString()
+        c.save(); c.clipRect(wl, row.top, max(wl + 40f, right - 10f), row.bottom)       // review: never under the glyphs, however long
         c.drawText(words, wl, row.top + 54f - (p.ascent() + p.descent()) / 2f, p)
         c.restore()
-        val okHit = "ask:${rl.id}:ok"; val noHit = "ask:${rl.id}:cancel"
-        UiKit.button(c, okR, ask?.okLabel ?: "Okay", if (isDown(okHit)) UiKit.Button.DOWN else UiKit.Button.UP, textSize = 24f)
-        UiKit.button(c, noR, ask?.cancelLabel ?: "Cancel", if (isDown(noHit)) UiKit.Button.DOWN else UiKit.Button.UP, textSize = 24f)
-        // ... its keys on its buttons then, as the game shows them (the roll buttons' badge, at the bottom left)
-        if (focused) {
-            UiKit.pad(c, UiKit.okGlyph(), okR.left + 4f, okR.bottom - 8f, 30f)
-            UiKit.pad(c, UiKit.backGlyph(), noR.left + 4f, noR.bottom - 8f, 30f)
-        }
-        if (interactive) {
-            hits.add(RectF(okR.left - 4f, row.top, okR.right + 4f, row.bottom) to okHit)
-            hits.add(RectF(noR.left - 4f, row.top, noR.right + 4f, row.bottom) to noHit)
-        }
     }
 
     // ---- THE GROW (a fight's end, or the player opening the panel): the small panel's box grows into the window, the window's picture
@@ -1365,8 +1462,9 @@ class DialogView(context: Context) : View(context) {
         const val PAD_POKE_MS = 450L          // the sign of life that asks the add-on for that document     // a document this much newer that still lists the dialog = the game refused
         private val PAD_SLOTS = listOf(PadInput.SLOT_FACE_BOTTOM to "PAD1", PadInput.SLOT_FACE_RIGHT to "PAD2",
                                        PadInput.SLOT_FACE_LEFT to "PAD3", PadInput.SLOT_FACE_TOP to "PAD4",
-                                       // combat_nav: Left / Right between the loot rolls while the app has the pad in a fight (fightPress)
-                                       PadInput.SLOT_DPAD_LEFT to "PADDLEFT", PadInput.SLOT_DPAD_RIGHT to "PADDRIGHT")
+                                       // the roll cursor (2026-12-16): Left / Right the choice, Up / Down the roll (cursorPress)
+                                       PadInput.SLOT_DPAD_LEFT to "PADDLEFT", PadInput.SLOT_DPAD_RIGHT to "PADDRIGHT",
+                                       PadInput.SLOT_DPAD_UP to "PADDUP", PadInput.SLOT_DPAD_DOWN to "PADDDOWN")
         const val MIN_LIFE_GAP_MS = 1_000L    // never more than one sign of life a second
         private val DAYS_BEFORE = intArrayOf(0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334)
         // loot-pop: the fight's small roll panel (px) and its grow into the window
@@ -1376,6 +1474,8 @@ class DialogView(context: Context) : View(context) {
         const val GROW_MS = 280L              // the panel growing into the window (a fight's end)
         /** review: after a finger's answer a fresh document is asked for this long after RollBook.REFUSE_MS (a lost tap comes back) */
         const val REFUSE_POKE_MS = 150L
+        /** the rolls hold's on / off tap again at most this often while the add-on's word still differs (its document on the way) */
+        const val ROLLPAD_RETRY_MS = 700L
         /** the game's Disenchant spell icon (INV_Enchant_Disenchant): the Disenchant roll's button */
         const val DISENCHANT_ICON = 132878
     }
