@@ -25,10 +25,12 @@ object RunErrors {
 
     private fun clean(s: String, max: Int) = s.replace('\n', ' ').replace('\r', ' ').trim().take(max)
 
-    /** the WCLUAERR line of a `luaErr` object: "<addon>: <message> (<n> this load)" */
-    fun luaErrLine(o: JSONObject): String {
+    /** the WCLUAERR line of a `luaErr` object: "<addon>: <message> (<n> this load)"; [redact] runs over the message first (the host
+     *  passes Redact's known names: a Lua error can quote a player's or a character's name) */
+    fun luaErrLine(o: JSONObject, redact: (String) -> String = { it }): String {
         val addon = clean(o.optString("addon"), 60).ifEmpty { "?" }
-        return "$addon: ${clean(o.optString("msg"), 200)} (${o.optInt("n", 0)} this load)"
+        val msg = clean(o.optString("msg"), 200).let { m -> runCatching { redact(m) }.getOrDefault(m) }
+        return "$addon: $msg (${o.optInt("n", 0)} this load)"
     }
 
     /** the WCROLL line of a `roll` probe: "roll <id> <ev>[ <kind>][ confirmed| not confirmed][ asked first][ pad=<who>][: <res>]" */
@@ -53,8 +55,8 @@ object RunErrors {
     }
 
     /** a `luaErr` object: kept, its WCLUAERR line returned */
-    @Synchronized fun luaErr(o: JSONObject, atMs: Long = System.currentTimeMillis()): String {
-        val l = luaErrLine(o)
+    @Synchronized fun luaErr(o: JSONObject, atMs: Long = System.currentTimeMillis(), redact: (String) -> String = { it }): String {
+        val l = luaErrLine(o, redact)
         errorTotal++; keep(errors, "${stamp(atMs)} Lua error: $l")
         return l
     }

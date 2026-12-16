@@ -66,6 +66,9 @@ object GameLife {
         // issue triage 2026-11-14 (the 1.0.29 - 1.0.31 low-memory cluster; the user: "yes on the triage things"): the game is about to
         // take gigabytes; DS Forever lets go of what is not on show and collects first (nothing when the watch is not running)
         MemWatch.relieve("game start")
+        // review of issues 708 / 709: the report's "this run" lines (blocked actions, Lua errors, loot rolls, refused chat sends) start
+        // afresh with each game run, not with the app's process
+        runCatching { RunErrors.reset(); ChatRefusals.reset(); BlockTally.reset() }
         tell("started")
     }
 

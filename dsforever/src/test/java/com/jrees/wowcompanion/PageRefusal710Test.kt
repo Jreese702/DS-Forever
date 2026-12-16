@@ -52,7 +52,9 @@ class PageRefusal710Test {
         val page = row.indexOf("BrowserLogin.pageRefusal(s.phase == HomeLogin.Phase.FAILED, s.reason, Settings.browserLogin || NativeLogin.browserMode,")
         assertTrue(row, page > row.indexOf("BrowserLogin.serverRefusal(") && page < row.indexOf("NativeLogin.pastLogin -> null"))
         assertTrue("StartView.Login.NONE to BrowserLogin.PAGE_14400_LINE" in row)
-        assertTrue(row.indexOf("NativeLogin.browserMode -> BrowserLogin.pageFailedLine(") > page)
+        // review: the other refusals' row is asked before NativeLogin.pastLogin too (like the BLZ51914400 row)
+        val failedRow = row.indexOf("NativeLogin.browserMode && pageFailedRow(s) != null -> StartView.Login.NONE to pageFailedRow(s)!!")
+        assertTrue(row, failedRow > page && failedRow < row.indexOf("NativeLogin.pastLogin -> null"))
         val dir = listOf("../companion/app/src/main/assets/companion/i18n", "companion/app/src/main/assets/companion/i18n").map { File(it) }.first { it.isDirectory }
         for (l in listOf("es", "fr")) {
             val plain = org.json.JSONObject(File(dir, "$l.json").readText()).getJSONObject("plain")
@@ -69,8 +71,12 @@ class PageRefusal710Test {
         assertNull("game not up", StartupDiag.bufferedLogNote(0L, SetupFlow.SignIn.NONE, 0L))
         assertNull("a result came", StartupDiag.bufferedLogNote(120_000L, SetupFlow.SignIn.FAILED, 0L))
         assertNull("the log was read", StartupDiag.bufferedLogNote(120_000L, SetupFlow.SignIn.NONE, 4096L))
+        // review: never once the game is past its login (in the world, or NativeLogin.pastLogin): the sign-in plainly went through
+        assertNull("past login", StartupDiag.bufferedLogNote(300_000L, SetupFlow.SignIn.NONE, 0L, pastLogin = true))
+        assertEquals(note, StartupDiag.bufferedLogNote(300_000L, SetupFlow.SignIn.NONE, 0L, pastLogin = false))
         val diag = read("StartupDiag.kt")
         assertTrue("HomeLoginWatch.readThisRun" in diag && "GameLife.startedAtMs" in diag)
+        assertTrue("GameLife.worldNow || NativeLogin.pastLogin" in diag)
         val watch = read("HomeLoginWatch.kt")
         assertTrue("readThisRun += bytes.size" in watch && "readThisRun = 0L" in watch)
     }

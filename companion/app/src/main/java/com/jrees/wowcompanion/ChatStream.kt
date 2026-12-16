@@ -56,6 +56,9 @@ class ChatStream(
         /** issue 708: the refusals' wording (never "the add-on" alone: a player read that as "the add-on is not working") */
         const val NO_ANSWER = "No answer from the game. Try Send again."
         const val LETTERS_LOST = "Some letters were lost on the way. Try Send again."
+        /** the same for a [field] stream (a rename, the mail field): those rooms have no Send button, so no "Try Send again" */
+        const val NO_ANSWER_FIELD = "No answer from the game"
+        const val LETTERS_LOST_FIELD = "Some letters were lost on the way"
         const val MAX = 255
         const val TARGET_MAX = 48
         /** the types and their cells; WHISPER goes to the spelt target */
@@ -149,6 +152,8 @@ class ChatStream(
 
     /** issue 708: how long a check or a send may go unanswered: longer while streaming, today's timing on the device */
     fun answerMs(): Long = if (isStreaming()) STREAM_ANSWER_MS else ANSWER_MS
+    /** issue 708: the no-answer wording: Chat's own sends say "Try Send again", a [field] stream the plain words */
+    private fun noAnswer() = if (field) NO_ANSWER_FIELD else NO_ANSWER
     private fun isStreaming(): Boolean = try { streaming() } catch (_: Throwable) { false }
 
     /** a refusal: its facts kept ([lastRefusal]), then the event; [reason] a short code, [at] when the tap was */
@@ -358,7 +363,7 @@ class ChatStream(
     fun quick(k: Int): Boolean {
         if (k !in ChatLinks.PRESETS.indices || sending) return false
         if (heardType == type) return go(listOf("chq" to k)).also { if (it) onEvent(Event.QuickSent(k)) }
-        pendingQuick = k; quickAt = now()
+        pendingQuick = k; quickAt = now(); lastRetypes = 0; checkAsks = 0   // a quick refusal's facts are its own, not the last send's
         return go(listOf("chq" to (TYPES[type] ?: 16)))
     }
 
@@ -396,7 +401,7 @@ class ChatStream(
                     if (!go(listOf(if (command) "chcmd" to 0 else "chq" to SEND))) { step = Step.NONE; refuse("The game is not ready", "not_ready", "send", checkStart) }
                 } else if (++tries > 2) {
                     step = Step.NONE
-                    refuse(LETTERS_LOST, "letters_lost", "check", checkStart)
+                    refuse(if (field) LETTERS_LOST_FIELD else LETTERS_LOST, "letters_lost", "check", checkStart)
                 } else {
                     lastRetypes++
                     resync(); check()
@@ -424,12 +429,12 @@ class ChatStream(
             if (was == Step.CHECK && isStreaming() && !reasked) { reasked = true; check() }
             else {
                 step = Step.NONE
-                refuse(NO_ANSWER, "no_answer", if (was == Step.CHECK) "check" else "send", checkStart)
+                refuse(noAnswer(), "no_answer", if (was == Step.CHECK) "check" else "send", checkStart)
             }
         }
         if (pendingQuick >= 0 && t - quickAt > wait) {
             pendingQuick = -1
-            refuse(NO_ANSWER, "no_answer", "quick", quickAt)
+            refuse(noAnswer(), "no_answer", "quick", quickAt)
         }
     }
 

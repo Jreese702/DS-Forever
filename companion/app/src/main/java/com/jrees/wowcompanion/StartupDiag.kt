@@ -280,7 +280,7 @@ object StartupDiag {
         ) + listOfNotNull(runCatching {
             val started = GameLife.startedAtMs
             bufferedLogNote(if (LauncherHooks.gameUp() && started > 0L) System.currentTimeMillis() - started else 0L, i.signIn,
-                HomeLoginWatch.readThisRun)
+                HomeLoginWatch.readThisRun, GameLife.worldNow || NativeLogin.pastLogin)
         }.getOrNull())
     }
 
@@ -289,9 +289,11 @@ object StartupDiag {
     const val BUFFERED_LOG_NOTE = "Note: the game's sign-in result had not reached its log yet (the log is buffered)"
 
     /** issue 710 (a BLZ51914400 report with no sign-in line): [BUFFERED_LOG_NOTE] when the game has been up [BUFFERED_LOG_AFTER_MS] or
-     *  more ([upMs]; 0 = not up), the sign-in result is NONE and nothing was read from General.log in this run ([logRead] bytes). Pure. */
-    fun bufferedLogNote(upMs: Long, signIn: SetupFlow.SignIn, logRead: Long): String? =
-        if (upMs >= BUFFERED_LOG_AFTER_MS && signIn == SetupFlow.SignIn.NONE && logRead <= 0L) BUFFERED_LOG_NOTE else null
+     *  more ([upMs]; 0 = not up), the sign-in result is NONE and nothing was read from General.log in this run ([logRead] bytes);
+     *  never once the game is past its login ([pastLogin]: in the world, GameLife.worldNow, or NativeLogin.pastLogin) - the sign-in
+     *  plainly went through then, whatever the log says. Pure. */
+    fun bufferedLogNote(upMs: Long, signIn: SetupFlow.SignIn, logRead: Long, pastLogin: Boolean = false): String? =
+        if (!pastLogin && upMs >= BUFFERED_LOG_AFTER_MS && signIn == SetupFlow.SignIn.NONE && logRead <= 0L) BUFFERED_LOG_NOTE else null
 
     private fun updates(now: Long): List<String> = listOf(
         "App update check: " + (AppUpdate.lastCheck?.let { (c, at) -> "$c at ${ago(at, now)}" } ?: "(not run in this process)"),

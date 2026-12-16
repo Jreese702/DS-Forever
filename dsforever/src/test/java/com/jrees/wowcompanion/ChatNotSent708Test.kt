@@ -155,6 +155,80 @@ class ChatNotSent708Test {
         assertEquals("abc", s.body)
     }
 
+    @Test fun aQuickPresetWaitsFourSecondsLocallyAndSevenWhileStreaming() {
+        for (stream in listOf(false, true)) {
+            streaming = stream
+            clock = 0L
+            val f = Quiet()
+            val s = stream(f)
+            val events = ArrayList<ChatStream.Event>()
+            s.onEvent = { events.add(it) }
+            s.setType("PARTY")
+            assertTrue(s.quick(0))                 // the type is not confirmed yet: the preset waits for the add-on's answer
+            val wait = if (stream) ChatStream.STREAM_ANSWER_MS else ChatStream.ANSWER_MS
+            assertEquals(wait, if (stream) 7000L else 4000L)
+            clock += wait
+            s.tick()
+            assertTrue("stream=$stream: not given up at the wait itself", events.isEmpty())
+            clock += 1
+            s.tick()
+            assertEquals("stream=$stream", listOf<ChatStream.Event>(ChatStream.Event.Refused(ChatStream.NO_ANSWER)), events)
+            val r = s.lastRefusal!!
+            assertEquals("quick", r.step); assertEquals(stream, r.streaming); assertEquals(wait + 1, r.sinceTapMs)
+        }
+    }
+
+    @Test fun aQuickRefusalDoesNotCarryTheLastSendsCounts() {
+        val f = Quiet()
+        val s = stream(f)
+        val events = ArrayList<ChatStream.Event>()
+        s.onEvent = { events.add(it) }
+        f.loseLetters = true
+        f.answers = true
+        s.setBody("abc")
+        assertTrue(s.send())
+        repeat(5) { f.deliver() }
+        assertEquals(2, s.lastRefusal!!.retypes)
+        f.answers = false
+        s.setType("GUILD")
+        assertTrue(s.quick(1))
+        clock += ChatStream.ANSWER_MS + 1
+        s.tick()
+        val r = s.lastRefusal!!
+        assertEquals("quick", r.step); assertEquals(0, r.retypes); assertEquals(0, r.asked)
+    }
+
+    @Test fun fieldStreamsHaveNoSendToTryAgain() {
+        val f = Quiet()
+        val s = ChatStream({ cells, _ -> cells.forEach { f.tap(it) }; true }, { clock }, field = true)
+        f.s = s
+        val events = ArrayList<ChatStream.Event>()
+        s.onEvent = { events.add(it) }
+        s.setBody("Bob")
+        assertTrue(s.send())
+        clock += ChatStream.ANSWER_MS + 1
+        s.tick()
+        assertEquals(listOf<ChatStream.Event>(ChatStream.Event.Refused("No answer from the game")), events)
+        val g = Quiet()
+        val t = ChatStream({ cells, _ -> cells.forEach { g.tap(it) }; true }, { clock }, field = true)
+        g.s = t
+        val lost = ArrayList<ChatStream.Event>()
+        t.onEvent = { lost.add(it) }
+        g.loseLetters = true
+        g.answers = true
+        t.setBody("Bob")
+        assertTrue(t.send())
+        repeat(5) { g.deliver() }
+        assertEquals(listOf<ChatStream.Event>(ChatStream.Event.Refused("Some letters were lost on the way")), lost)
+        val dir = listOf("../companion/app/src/main/assets/companion/i18n", "companion/app/src/main/assets/companion/i18n")
+            .map { java.io.File(it) }.first { it.isDirectory }
+        for (l in listOf("es", "fr")) {
+            val plain = JSONObject(java.io.File(dir, "$l.json").readText()).getJSONObject("plain")
+            for (w in listOf(ChatStream.NO_ANSWER, ChatStream.LETTERS_LOST, ChatStream.NO_ANSWER_FIELD, ChatStream.LETTERS_LOST_FIELD))
+                assertTrue("$l: $w", plain.has(w) && plain.getString(w) != w)
+        }
+    }
+
     @Test fun theLogLineNeverHoldsTheTextAndTheReportKeepsFive() {
         val r = ChatStream.Refusal("no_answer", "check", 1, 7012, true, 2)
         val at = 1_700_000_000_000L

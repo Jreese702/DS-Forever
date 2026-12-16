@@ -5330,15 +5330,19 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         msg.optJSONObject("map")?.let { if (it.has("inst")) Scene.note(it.optInt("inst", -1)) }
         // the game's "has been blocked from an action" pop-up names no function: the add-on's report does (ActionBar onBlocked)
         msg.optJSONObject("hudBlocked")?.let {
-            val blockLine = "${it.optString("who")} ${it.optString("ev")}: ${it.optString("fn")} (#${it.optInt("n")})"
-            Log.w("WCBLOCK", blockLine)
+            val blockHead = "${it.optString("who")} ${it.optString("ev")}: ${it.optString("fn")}"
+            Log.w("WCBLOCK", "$blockHead (#${it.optInt("n")})")
             if (current) BlockTally.note(it, room.name)      // the loot test's report line (counts; issue 708: when, which room, top 3)
-            // issue 709: also in the rolling diag file and kept for the whole run (the report's logcat had rolled past the moment)
+            // issue 709: also in the rolling diag file and kept for the whole run (the report's logcat had rolled past the moment);
+            // there the count reads "(n=3)": a hash and a number in a report or a diag file reads as an issue link
+            val blockLine = "$blockHead (n=${it.optInt("n")})"
             if (current) { runCatching { DiagLog.event("block", blockLine) }; RunErrors.block(blockLine) }
         }
         // issue 709: a Lua error the add-on's error-frame hook saw (Chat.lua chat45: anyone's, the first 200 bytes, at most 10 a load)
         msg.optJSONObject("luaErr")?.let {
-            if (current) RunErrors.luaErr(it).let { l -> Log.w("WCLUAERR", l); runCatching { DiagLog.event("luaerr", l) } }
+            // the message can quote a player's or a character's name: the known names are redacted before any log or the report
+            if (current) RunErrors.luaErr(it, redact = { m -> Redact.text(m, Redact.names()) })
+                .let { l -> Log.w("WCLUAERR", l); runCatching { DiagLog.event("luaerr", l) } }
         }
         // issue 709: one short line per loot-roll event (Dialogs d38 / Interact i195: roll ids and our own words, never a name)
         if (msg.optString("probe") == "roll" && current) msg.optJSONObject("roll")?.let {
@@ -7340,6 +7344,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
      * private login.txt (NativeLogin); nothing is ever typed. null = no row (character select, the world, after a sign-in, or a saved
      * login whose game has not reached its login screen yet). The saved login is changed in Settings.
      */
+    /** issue 710: Blizzard's page's row after a refusal other than BLZ51914400 (BrowserLogin.pageFailedLine), or null */
+    private fun pageFailedRow(s: HomeLogin.State): String? =
+        BrowserLogin.pageFailedLine(s.phase == HomeLogin.Phase.FAILED, s.reason, SetupBridge.restarting)
+
     private fun nativeRow(s: HomeLogin.State): Pair<StartView.Login, String>? = when {
         s.realm -> null
         // 2026-12-13 (issue 696, a Reddit report): the agreement Blizzard asks for - its page loads blank in the game - is accepted
@@ -7363,11 +7371,12 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // now the refusal and "try again later" (signInHint). Asked before NativeLogin.pastLogin for the same reason as the offer
         BrowserLogin.pageRefusal(s.phase == HomeLogin.Phase.FAILED, s.reason, Settings.browserLogin || NativeLogin.browserMode,
             SetupBridge.restarting) -> StartView.Login.NONE to BrowserLogin.PAGE_14400_LINE
+        // issue 710: on Blizzard's page any other refusal shows the game's own reason instead of nothing; asked before
+        // NativeLogin.pastLogin for the same reason as the BLZ51914400 row above
+        NativeLogin.browserMode && pageFailedRow(s) != null -> StartView.Login.NONE to pageFailedRow(s)!!
         NativeLogin.pastLogin -> null
-        // browser login: no saved-login row (the sign-in is Blizzard's page on this screen, BattleNetBrowserLogin); issue 710: a
-        // refusal shows the game's own reason instead of nothing
-        NativeLogin.browserMode -> BrowserLogin.pageFailedLine(s.phase == HomeLogin.Phase.FAILED, s.reason, SetupBridge.restarting)
-            ?.let { StartView.Login.NONE to it }
+        // browser login: no saved-login row (the sign-in is Blizzard's page on this screen, BattleNetBrowserLogin)
+        NativeLogin.browserMode -> null
         // 2026-11-07 (the user: "the sign in prompts are still appearing ... if I dont push anything fast enough"): no authenticator,
         // failure or "not signed in yet" lines either - account select read as "not signed in"; the Menu and Keyboard are the way
         !HomeLoginStore.has(this) -> StartView.Login.FIRST to "Save it once and the game signs in by itself."
