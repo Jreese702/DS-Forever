@@ -1,4 +1,4 @@
-"""THE ROLLS HOLD, review of Dialogs d40 (Dialogs d41, Interact i197 / capture v25), off-device under test_loot_rolls.py's stub game
+"""THE ROLLS HOLD, review of Dialogs d40 and d41 (Dialogs d42, Interact i198 / capture v26), off-device under test_loot_rolls.py's stub game
 (the same harness as test_roll_cursor_hold.py). The user's picks (2026-12-16): loot rolls must never fire by accident; "Keep A/B/X while
 rolls wait": while any roll is open out of a fight, DS Forever keeps A, B and X; A reopens the big window, B does nothing.
 
@@ -19,6 +19,12 @@ The checks:
      ends the stay's hold (back to the timed lease: let go at once when the app's last sign is older); a later `stay` holds again.
   5. A POP-UP THAT IS NOT THE TARGET (no buttons; or the game has focused it) never drops the rolls hold (X stays ours); a pop-up that
      IS the target holds A / B on its own buttons and keeps X from the game while rolls are open; gone: the rolls hold again.
+  6. HOME'S BAR CURSOR (i198): the rolls hold queues behind the bar and never pushes it aside, poll after poll (no flap).
+  7. d42: doc.rpad.held (and who = "rolls") only while the rolls hold IS the capture's holder: a room pushing it aside, the pause wheel's
+     overlay over it and a fight's start each send a document at once that says not held; back, held again.
+  1l-1o (d42 / capture v26): while a roll is open out of a fight no room's pass leaves A / B / X to the game: Character's B is a click on
+     its own close, its "game asks" A / B and Professions' early B the room's sink; the roll frame stays dimmed; the rolls gone, the pass
+     is the room's again.
 Needs lupa. Exit code 1 on any failure."""
 import os
 import sys
@@ -87,16 +93,39 @@ WowCompanion.capture.release("vendor")
 WowCompanion.capture.release("bags")
 d = FRESH()
 chk("1k. both rooms gone: the rolls hold again (" .. tostring(holder()) .. ")", holder() == "dialogs" and d.rpad.held == true)
--- a room that leaves B to the game (Character): the game's roll frame is back on top while it holds
-WowCompanion.capture.take("character", { press = function() end, pass = { "PAD2" } })
+-- d42 / capture v26: a room that leaves B to the game (Character's window: pass = { "PAD2" }, leave = its close button) keeps no key of
+-- A / B / X from us while a roll is open: B is a click on the room's own close (B still closes Character, in the game's own code), A / X
+-- the room's sink; the game's roll frame stays dimmed
+local cw = CreateFrame("Frame", "CharacterFrame"); cw.shown = true
+local cb = CreateFrame("Button", "CharacterFrameCloseButton", cw); cb.shown = true
+local okC = WowCompanion.capture.take("character", { press = function() end, pass = { "PAD2" }, leave = "CharacterFrameCloseButton", window = true })
 GAME.t = GAME.t + 0.5; d = FRESH()
-chk("1l. a room that passes B to the game: the roll frame on the top screen meanwhile (holder " .. tostring(holder()) .. ", alpha "
-    .. tostring(gf.alpha) .. ")", holder() == "character" and gf.alpha == 1)
+local stC = WowCompanion.capture.state()
+chk("1l. Character (passes B) while a roll is open: B is a click on its own close, not the game's (B " .. tostring(BINDS.PAD2) .. ")",
+    okC == true and holder() == "character" and BINDS.PAD2 == "CharacterFrameCloseButton:LeftButton")
+chk("1l. A / X the room's sink, nothing left to the game (state().pass " .. tostring(stC and stC.pass) .. ", keys " .. keys() .. ")",
+    ours("PAD1") and ours("PAD3") and stC.pass == nil)
+chk("1l. the roll frame stays dimmed under it (alpha " .. tostring(gf.alpha) .. ")", gf.alpha == 0)
+-- Character's "game asks" (its own question over the room: A / B passed to the game)
+WowCompanion.capture.pass("character", { "PAD1", "PAD2" })
+d = FRESH()
+chk("1l. Character's game asks (A / B passed) while a roll is open: A and B the room's sink, X too (A " .. tostring(BINDS.PAD1) .. ", B "
+    .. tostring(BINDS.PAD2) .. ")", ours("PAD1") and ours("PAD2") and ours("PAD3") and gf.alpha == 0)
+WowCompanion.capture.pass("character", { "PAD2" })
 WowCompanion.capture.release("character")
+cw.shown = false
 d = FRESH()
 chk("1m. that room gone: held and dimmed again (" .. tostring(holder()) .. ", alpha " .. tostring(gf.alpha) .. ")",
     holder() == "dialogs" and gf.alpha == 0)
+-- Professions before its close button loads: B passed, no leave - the room's sink while a roll is open
+WowCompanion.capture.take("professions", { press = function() end, pass = { "PAD2" } })
+GAME.t = GAME.t + 0.5; d = FRESH()
+chk("1n. Professions (B passed, no close button yet) while a roll is open: B the room's sink (" .. tostring(BINDS.PAD2) .. "), dimmed",
+    holder() == "professions" and ours("PAD2") and ours("PAD1") and ours("PAD3") and gf.alpha == 0)
 DROP(11); LOOK()
+chk("1o. the rolls gone: the room's pass is what it asked for, B the game's again (B " .. tostring(BINDS.PAD2) .. ")",
+    holder() == "professions" and BINDS.PAD2 == nil and ours("PAD1"))
+WowCompanion.capture.release("professions"); LOOK()
 
 -- 2. A ROLL'S BIND CONFIRM, focused or not
 GAME.t = GAME.t + 10
@@ -186,6 +215,55 @@ f.btns[1].shown, f.btns[2].shown = true, true
 d = FRESH()
 chk("5f. no rolls: a pop-up's X is the game's again (" .. tostring(BINDS.PAD3) .. ")", not ours("PAD3"))
 f.shown = false; f.btns[1].shown = false; f.btns[2].shown = false; FRESH()
+
+-- 6. HOME'S BAR CURSOR (i198): the rolls hold queues behind the bar, it never pushes the bar aside (no flap at every poll)
+GAME.t = GAME.t + 10
+START({ id = 61, name = "Gloves", q = 2 })
+d = FRESH()
+chk("6a. held (" .. tostring(holder()) .. ")", holder() == "dialogs" and d.rpad.held == true)
+local barLost = 0
+local okB = WowCompanion.capture.take("pad:bar", { press = function() end, lost = function() barLost = barLost + 1 end })
+d = FRESH()
+chk("6b. the bar opened over the rolls hold: the bar holds (" .. tostring(holder()) .. ")", okB == true and holder() == "pad:bar")
+for _ = 1, 4 do GAME.t = GAME.t + 0.3; d = FRESH() end
+chk("6c. four Dialogs polls later: the bar still holds, never told lost (holder " .. tostring(holder()) .. ", lost " .. barLost
+    .. ", held " .. tostring(d.rpad.held) .. ")", holder() == "pad:bar" and barLost == 0 and d.rpad.held == false and d.rpad.who == nil)
+WowCompanion.capture.release("pad:bar")
+d = FRESH()
+chk("6d. the bar picked / closed: the rolls hold is back (" .. tostring(holder()) .. ")", holder() == "dialogs" and d.rpad.held == true)
+
+-- 7. `held` ONLY WHILE THE ROLLS HOLD IS THE HOLDER (d42), and a document at once when it is not
+-- a room pushes it aside
+local n0 = #SENT
+WowCompanion.capture.take("bags", { press = function() end })
+FLUSH(); d = DOC()
+chk("7a. a room pushed the rolls hold aside: a dialogs document at once says not held (held " .. tostring(d.rpad.held) .. ", who "
+    .. tostring(d.rpad.who) .. ")", #SENT > n0 and d.rpad.held == false and d.rpad.who == nil and holder() == "bags")
+WowCompanion.capture.release("bags")
+d = FRESH()
+chk("7b. the room gone: held, who = rolls", holder() == "dialogs" and d.rpad.held == true and d.rpad.who == "rolls")
+-- the pause wheel over it (an overlay: the rolls hold suspended, told nothing)
+local okW = WowCompanion.capture.take("radial", { press = function() end, overlay = true })
+FLUSH(); d = DOC()
+local stW = WowCompanion.capture.state()
+chk("7c. the pause wheel over the rolls hold: not held for the app (holder " .. tostring(stW.holder) .. ", under " .. tostring(stW.under)
+    .. ", held " .. tostring(d.rpad.held) .. ", who " .. tostring(d.rpad.who) .. ")",
+    okW == true and stW.holder == "radial" and stW.under == "dialogs" and d.rpad.held == false and d.rpad.who == nil)
+WowCompanion.capture.release("radial")
+FLUSH(); d = DOC()
+chk("7d. the wheel closed: the rolls hold resumes, held again at once (" .. tostring(holder()) .. ", held " .. tostring(d.rpad.held) .. ")",
+    holder() == "dialogs" and d.rpad.held == true and d.rpad.who == "rolls")
+-- a fight's start
+n0 = #SENT
+GAME.combat = true; FIRE("PLAYER_REGEN_DISABLED")
+d = DOC()
+chk("7e. a fight's start: the rolls hold let go and a document at once says not held (holder " .. tostring(holder()) .. ", held "
+    .. tostring(d.rpad and d.rpad.held) .. ")", #SENT > n0 and holder() ~= "dialogs" and (d.rpad == nil or d.rpad.held == false))
+GAME.combat = false; FIRE("PLAYER_REGEN_ENABLED")
+d = FRESH()
+chk("7f. the fight over: held again", holder() == "dialogs" and d.rpad.held == true and d.rpad.who == "rolls")
+DROP(61); LOOK()
+chk("7g. the last roll gone: nobody holds", holder() == nil)
 return table.concat(out, "\n")
 '''
 

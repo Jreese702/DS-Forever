@@ -58,12 +58,12 @@ class DialogViewRollsTest {
 
     /** a dialogs document; [hold] = the add-on's rolls hold word (Dialogs d40: null = an add-on without it), [full] its big-window word */
     private fun doc(v: DialogView, rolls: List<JSONObject>, list: JSONArray = JSONArray(), hold: Boolean? = null, full: Boolean = true,
-                    stay: Boolean = false, oldMs: Long = 0L) =
-        JSONObject().put("type", "dialogs").put("dv", "d41")
+                    stay: Boolean = false, oldMs: Long = 0L, who: String? = if (hold == true) "rolls" else null) =
+        JSONObject().put("type", "dialogs").put("dv", "d42")
         .put("mode", true).put("list", list).put("touch", true)
         .put("rolls", JSONArray().also { a -> rolls.forEachIndexed { i, r -> a.put(r.put("sel", i == 0)) } })
         .put("life", JSONObject().put("col", 3).put("every", 5).apply { if (stay) put("stay", 4) }).put("pad", JSONObject().put("rows", JSONObject().put("isell", 16).put("idlg", 18).put("iact", 14)))
-        .apply { if (hold != null) put("rpad", JSONObject().put("on", 5).put("off", 6).put("full", full).put("held", hold)) }
+        .apply { if (hold != null) put("rpad", JSONObject().put("on", 5).put("off", 6).put("full", full).put("held", hold).apply { if (who != null) put("who", who) }) }
         .put("_gt", gameNow(v) - oldMs)
 
     /** the game's bind confirm in the dialogs list (Dialogs d34: names its roll; slot 1's cells 0 / 1) */
@@ -444,6 +444,28 @@ class DialogViewRollsTest {
         assertEquals("A on the pill: the window", DialogView.RollMode.FULL, v.rollMode())
         assertEquals("the word changed again: one tap, at once", listOf("off", "on"), v.rollPadSent)
         assertTrue("nothing rolled", v.rollSent.isEmpty())
+    }
+
+    /** review of 12-16 (Dialogs d42): "held" alone is not enough - the document must say the rolls hold IS the capture's holder
+     *  (who = "rolls"). A room that pushed it aside, a fight's start or the pause wheel over it: A never rolls through the cursor */
+    @Test fun heldWithoutTheRollsHoldAsHolderIsNotTheCursorsPad() {
+        val v = view(fight = false)
+        v.update(doc(v, listOf(roll(1), roll(2)), hold = true, who = null), true)           // an add-on's held with no word on who holds
+        openFull(v)
+        press(v, PadInput.SLOT_FACE_BOTTOM)
+        assertTrue("held but no who: no roll", v.rollSent.isEmpty())
+        assertEquals("the neutral line", "wait", v.hintsDrawn)
+        v.update(doc(v, listOf(roll(1), roll(2)), hold = true, who = "radial"), true)       // the pause wheel holds over the rolls hold
+        draw(v)
+        later(RollCursor.GUARD_MS + 20)
+        press(v, PadInput.SLOT_FACE_BOTTOM)
+        assertTrue("the pause wheel holds: no roll", v.rollSent.isEmpty())
+        v.update(doc(v, listOf(roll(1), roll(2)), hold = true), true)                       // the rolls hold is the holder again
+        draw(v)
+        assertEquals("the cursor's again", "roll", v.hintsDrawn)
+        later(RollCursor.GUARD_MS + 20)
+        press(v, PadInput.SLOT_FACE_BOTTOM)
+        assertEquals(listOf("isell 12 roll greed on 1"), v.rollSent)
     }
 
     /** review of 12-16 (the D-pad gap): B's minimise and the pill's A tell the add-on at once, not up to a second later */

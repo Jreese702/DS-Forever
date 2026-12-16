@@ -235,7 +235,13 @@ class DialogView(context: Context) : View(context) {
     /** the rolls hold the pad OUT of a fight for the full window (Dialogs d39: doc.rpad.held, the add-on's word on its capture) - and
      *  only while that word is still CURRENT ([rollHoldCurrent]): a stale "held" must never make the cursor roll through its cell while
      *  the add-on, its lease run out, has given A back to the game's own roll frame (one press, two rolls) */
-    private fun rollPadHeld(): Boolean = !fightNow() && doc?.optJSONObject("rpad")?.optBoolean("held") == true && rollHoldCurrent()
+    private fun rollPadHeld(): Boolean {
+        if (fightNow()) return false
+        val rp = doc?.optJSONObject("rpad") ?: return false
+        // review of 12-16 (Dialogs d42): the document must say the rolls hold IS the capture's holder (who = "rolls"), not only "held":
+        // a room that pushed it aside, a fight's start or the pause wheel over it leave A to someone else, and the cursor must not roll then
+        return rp.optBoolean("held") && rp.optString("who") == "rolls" && rollHoldCurrent()
+    }
 
     /**
      * review of 12-16 (Dialogs d41): is the add-on's "held" still true now? Never on a replayed document. On a stream (Desktop clicks) the
