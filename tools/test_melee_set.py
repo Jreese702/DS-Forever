@@ -206,10 +206,12 @@ def clean(L):
                               ("SNIPERR", lst(L, 'SNIPERR')), ("ERRS", lst(L, 'ERRS')), ("LOADERRS", lst(L, 'LOADERRS'))) if v}
 
 
-def world(cls="HUNTER", spells=None):
-    """the class's world; [spells] = its book instead of BOOKS[cls] (m241: a Fury warrior, a Druid)"""
+def world(cls="HUNTER", spells=None, idle=False):
+    """the class's world; [spells] = its book instead of BOOKS[cls] (m241: a Fury warrior, a Druid); [idle] = a plain PC session
+    (m245: no DS Forever hello yet, Safety dr1's WC.driven false)"""
     book = "{" + ", ".join('{ %d, "%s" }' % (i, n) for i, n in (spells or BOOKS[cls])) + "}"
-    L, errs = boot_world(pre=BARS + PADS + PRE.replace("@@CLASS@@", cls).replace("@@BOOK@@", book))
+    L, errs = boot_world(pre=BARS + PADS + PRE.replace("@@CLASS@@", cls).replace("@@BOOK@@", book)
+                         + ("\nWowCompanion.driven = nil\n" if idle else ""))
     L.execute('LOADERRS = {}')
     for e in errs:
         L.eval('function(s) LOADERRS[#LOADERRS + 1] = s end')(e)
@@ -293,7 +295,7 @@ GAME = []                                        # a key the router does not hol
 
 # ---------------------------------------------------------------- (0) the version, the notes, the rule, the only writes
 pm = SRC["padmap"]
-check('local PV = "m244"' in pm and "m243 THE IN MELEE LEFTOVERS" in pm and "m241 THE IN MELEE ROW'S REVIEW" in pm and "m240 THE IN MELEE ROW, IN COMBAT ONLY" in pm
+check('local PV = "m245"' in pm and "m243 THE IN MELEE LEFTOVERS" in pm and "m241 THE IN MELEE ROW'S REVIEW" in pm and "m240 THE IN MELEE ROW, IN COMBAT ONLY" in pm
       and "m240 THE MELEE / RANGE SWAP" in pm, "0. PadMap m243 (m240's and m241's notes kept)")
 check("Plan our own version" in pm and "Allow it" in pm and "Hunters first" in pm and "integrate this for all classes" in pm
       and "No wrong this needs to be in combat ONLY" in pm and "we still need a settings button on the melee one" in pm
@@ -316,7 +318,7 @@ check(re.search(r'local xsw = \(self:GetAttribute\("wc-state"\) == "fight" or se
       "0. (m241) the snippet's swap switch: never on the press that re-arms after B's give-back (as the fight path's)")
 check('find("CheckInteractDistance"' not in CODE and "OV.ms.probing = true" in BLOCK and '"ADDON_ACTION_FORBIDDEN"' in BLOCK,
       "0. (m241) the interact distance's block: a flag around our own call (BLOCKED / FORBIDDEN), never the call's name")
-check("OV.ms.armed = (OV.ms.live() and combatOn() and OV.ms.any()) or nil" in BLOCK and "function OV.ms.hdb() return {} end" in BLOCK,
+check("OV.ms.armed = (WC.driven ~= false and OV.ms.live() and combatOn() and OV.ms.any()) or nil" in BLOCK and "function OV.ms.hdb() return {} end" in BLOCK,
       "0. (m241) armed only with Combat controls on; the Melee holds' store read nowhere")
 
 # ---------------------------------------------------------------- (1) the store
@@ -1558,6 +1560,45 @@ C.execute('fire("SPELL_UPDATE_COOLDOWN")')
 hc = docs(C, n22, 'holdcd')
 check(not hc or not hc[-1].get('x'), "22. cleared and run out: x none", hc[-1:] if hc else hc)
 check(clean(C) == {}, "8. no trace in the cooldowns' world", clean(C))
+
+# ---------------------------------------------------------------- (23) m245 A PLAIN PC SESSION: NOTHING ARMED BEFORE THE HELLO (the dr1
+# review: the In melee spells come over from the Thor in the saved data, and every fight with a living enemy in melee wrote
+# SoftTargetWithLocked on the PC with no DS Forever there)
+I = world(idle=True)
+check(I.eval('WowCompanion.driven') is False, "23. a plain PC session: idle (no hello)")
+check(put(I, 1, 1, 8, 3) is True, "23. the saved In melee spell (Mongoose Bite) is there")
+I.execute('runTimers(NOW + 1); advance(1)')
+check(I.eval('WowCompanion.padMap.swapAt(1, 1, 8, "combat") ~= nil') is True, "23. ... kept in the store")
+target(I, near=True)
+fight(I)
+move(I, False)
+move(I, True)
+check(temp(I) == [], "23. a fight in melee before the hello: no setting written", temp(I))
+fight(I, False)
+check(temp(I) == [], "23. ... nor at its end", temp(I))
+# a hello in a fight: armed at the fight's end (as every change), the next fight swaps
+target(I, near=True)
+fight(I)
+I.execute('WowCompanion.hello("restore"); runTimers(NOW + 1)')
+look(I)
+check(I.eval('WowCompanion.driven') is True and temp(I) == [], "23. a hello in a fight: nothing written in that fight", temp(I))
+fight(I, False)
+I.execute('runTimers(NOW + 1); advance(1)')
+fight(I)
+move(I, True)
+check(temp(I) and temp(I)[-1] == "SoftTargetWithLocked=2", "23. after the hello the next fight swaps as ever (2 in melee)", temp(I))
+fight(I, False)
+check(temp(I)[-1] == "SoftTargetWithLocked=1", "23. ... given back at its end", temp(I))
+# a hello out of a fight: armed at once
+J = world(idle=True)
+put(J, 1, 1, 8, 3)
+J.execute('WowCompanion.hello("restore"); runTimers(NOW + 1); advance(1)')
+target(J, near=True)
+fight(J)
+move(J, True)
+check(temp(J) and temp(J)[-1] == "SoftTargetWithLocked=2", "23. a hello out of a fight: the first fight swaps", temp(J))
+fight(J, False)
+check(clean(I) == {} and clean(J) == {}, "8. no trace in the idle worlds", (clean(I), clean(J)))
 
 print("\n%d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)
