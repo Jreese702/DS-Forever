@@ -158,7 +158,7 @@ the owner's pick): GitHub's sizes and digests from tools/check_addon_pins.py and
 of the pinned zip; every licence file unchanged from the version before (Polestar's data licences only recount their records).
 Polestar brings two folders fewer and none new: Polestar_GroupFinder is folded into Polestar (its own login check names a leftover
 copy to delete) and Polestar_Arcade now ships on its own (its saved variables Polestar_ArcadeDB and Polestar_TetrisDB go with it);
-an older copy of either goes to the backup when 0.5.0.2 moves in. Its releases now live at Polestar-Guides/polestar (GitHub
+an older GroupFinder goes to the backup when 0.5.0.2 moves in, and an Arcade a player has stays where it is (0.5.0.2 still loads it). Its releases now live at Polestar-Guides/polestar (GitHub
 forwards the old address). Every name DS Forever calls in it is still there (tools/test_polestar_tab.py's pin guard and the
 device's pre-install list, both run on the 0.5.0.2 source). Manners: the same six folders and saved variables, every name PadMap
 uses still there. Neither adds a CVar, binding or macro write (each source compared with the pinned one).

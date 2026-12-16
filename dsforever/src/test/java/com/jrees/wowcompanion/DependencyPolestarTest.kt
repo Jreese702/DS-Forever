@@ -25,9 +25,11 @@ class DependencyPolestarTest {
         assertTrue(listOf("Polestar_Arcade", "Polestar_GroupFinder").none { it in pole.core.folders })
         assertEquals(listOf("Polestar", "Polestar_Nav"), pole.core.folders.take(2))
         assertTrue(pole.core.folders.none { it.contains("Recorder") })
-        // 0.2's per-language guide and name packs, and 0.4.5.2's Arcade and GroupFinder, go to the backup when 0.5 moves in
-        assertEquals(20, pole.core.former.size)
-        assertTrue(pole.core.former.containsAll(listOf("Polestar_Arcade", "Polestar_GroupFinder")))
+        // 0.2's per-language guide and name packs, and 0.4.5.2's GroupFinder, go to the backup when 0.5 moves in; Arcade (now its
+        // own release) stays where it is (the owner, 2026-12-15)
+        assertEquals(19, pole.core.former.size)
+        assertTrue("Polestar_GroupFinder" in pole.core.former && "Polestar_Arcade" !in pole.core.former)
+        assertEquals(listOf("Polestar_Arcade"), pole.core.kept)
         assertTrue(pole.core.former.none { it in pole.core.folders })
         assertTrue(pole.modules.isEmpty() && pole.inUse != null)
         assertTrue(DependencyAddons.DEPS.none { it.folder == "Polestar" })        // one path in, never two

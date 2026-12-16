@@ -54,10 +54,13 @@ object ThirdPartyAddons {
      * pinned size and hash the only check (the host publishes none), and no newer one is ever looked for (a new version = we test it
      * and bump the pin). [former]: folders an OLDER version of it had and this one has not (Spoken 3.4's SpokenPlayer, Polestar 0.2's
      * language packs): they go to the backup when it moves in, even when this install never recorded them (an app reinstalled, its
-     * records gone); only names listed here, never a guess (PR 628 by divinesitcom, 2026-11-27).
+     * records gone); only names listed here, never a guess (PR 628 by divinesitcom, 2026-11-27). [kept]: folders an older version
+     * brought that now ship on their own (Polestar 0.5's Arcade): never moved to the backup, even when this install's record names
+     * them (the owner, 2026-12-15: leave it in place).
      */
     data class Pkg(val tag: String, val asset: String, val bytes: Long, val sha256: String, val folders: List<String>,
-                   val url: String? = null, val former: List<String> = emptyList(), val follow: Follow? = null) {
+                   val url: String? = null, val former: List<String> = emptyList(), val follow: Follow? = null,
+                   val kept: List<String> = emptyList()) {
         val mb: Int get() = ((bytes + 999_999) / 1_000_000).toInt()
     }
     /** a GitHub package's newer releases: their tags and their zip's name, each with ONE group, the version */
@@ -176,7 +179,8 @@ object ThirdPartyAddons {
      * "PolestarTarget macro" option (qol.targetMacro, off by default); no new CVar or binding writes.
      * v0.5.0.2 since test 1673 (2026-12-15): two folders fewer and none new: Polestar_GroupFinder is folded into Polestar (its own
      * login check names a leftover copy to delete) and Polestar_Arcade now ships on its own (Polestar_ArcadeDB / Polestar_TetrisDB go
-     * with it); both are [Pkg.former], so an older copy goes to the backup. The same other saved variables; every name above still
+     * with it). GroupFinder is [Pkg.former], so an older copy goes to the backup; Arcade is [Pkg.kept], so a copy a player has stays
+     * where it is (the owner, 2026-12-15: "Leave it in place"; 0.5 still loads it). The same other saved variables; every name above still
      * defined (the pin guard run on the 0.5.0.2 source); no new CVar, binding or macro writes (sources compared). Its releases now
      * live at Polestar-Guides/polestar (GitHub forwards fitzforge/polestar there).
      * BASE INSTALL since 2026-11-12 (the user: "Lets start including this addon to the base install like questie and give a prompt"):
@@ -207,10 +211,10 @@ object ThirdPartyAddons {
                 "Polestar_Options", "Polestar_QuestDB", "Polestar_Skins", "Polestar_GroundTrail", "Polestar_Language",
                 "Polestar_deDE", "Polestar_esES", "Polestar_esMX", "Polestar_frFR", "Polestar_koKR", "Polestar_ptBR", "Polestar_ruRU",
                 "Polestar_trTR", "Polestar_zhCN", "Polestar_zhTW"),
-            // 0.2.x's guide and name packs per language (0.3 moved them into Polestar_deDE ...); 0.4.5.2's Arcade and GroupFinder
+            // 0.2.x's guide and name packs per language (0.3 moved them into Polestar_deDE ...); 0.4.5.2's GroupFinder
             former = listOf("deDE", "esES", "esMX", "frFR", "koKR", "ptBR", "ruRU", "zhCN", "zhTW")
-                .flatMap { listOf("Polestar_Guides_$it", "Polestar_Names_$it") } + listOf("Polestar_Arcade", "Polestar_GroupFinder"),
-            follow = follow("v", "Polestar-")),
+                .flatMap { listOf("Polestar_Guides_$it", "Polestar_Names_$it") } + listOf("Polestar_GroupFinder"),
+            follow = follow("v", "Polestar-"), kept = listOf("Polestar_Arcade")),
         inUse = { Settings.questTracking == "polestar" }, usedIn = "Add-ons › Polestar › Quest tracking", base = true,
         space = Regex("""Polestar(_\w+)?"""), scan = listOf("Polestar"), needs = POLESTAR_NEEDS)
 
@@ -506,7 +510,7 @@ object ThirdPartyAddons {
         val v = fo.tag.matchEntire(tag)?.groupValues?.get(1) ?: return null
         if (fo.asset.matchEntire(asset)?.groupValues?.get(1) != v || !sha.matches(SHA) || !sane(pin, bytes)) return null
         // its main folder only: the checks ([verify]) want it there; its other folders are its own (within the add-on's space)
-        return Pkg(tag, asset, bytes, sha, pin.folders.take(1), former = pin.former, follow = fo)
+        return Pkg(tag, asset, bytes, sha, pin.folders.take(1), former = pin.former, follow = fo, kept = pin.kept)
     }
     @Synchronized private fun stateObj(k: String): JSONObject? {
         val f = dir?.let { File(it, "state.json") }
@@ -1341,7 +1345,7 @@ object ThirdPartyAddons {
             if (update && was.optString("in") == pinOf(a, key)?.tag) for ((t, old) in done) if (old != null) dirs.put(t.name, old.name)
             val oldFolders = was.optJSONArray("folders")?.let { j -> (0 until j.length()).map { j.optString(it) } } ?: emptyList()
             for (n in (oldFolders + p.former).distinct()) {
-                if (n.isEmpty() || folders.any { it.name.equals(n, true) }) continue
+                if (n.isEmpty() || folders.any { it.name.equals(n, true) } || p.kept.any { it.equals(n, true) }) continue
                 val f = File(addons, n)
                 if (f.exists()) runCatching { backup(iface, f, stamp) }.onSuccess { b -> if (update) dirs.put(n, b.name); log("add-ons: ${a.id}-$key: $n (an older version's) moved to the backup") }
                     .onFailure { log("add-ons: ${a.id}-$key: $n (an older version's) not moved to the backup: ${it.message}") }

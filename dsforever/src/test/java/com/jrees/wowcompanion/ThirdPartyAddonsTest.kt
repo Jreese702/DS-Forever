@@ -415,6 +415,20 @@ class ThirdPartyAddonsTest {
         assertTrue("anything not named stays", File(addons, "Unrelated/Unrelated.toc").isFile)
     }
 
+    /** a folder an older version brought that now ships on its own ([ThirdPartyAddons.Pkg.kept], Polestar 0.5's Arcade) stays
+     *  where it is, even when our record of the older version names it (the owner, 2026-12-15: "Leave it in place") */
+    @Test fun keptFoldersStayEvenWhenOurRecordNamesThem() {
+        val a = addon(zipBytes).let { it.copy(core = it.core.copy(former = listOf("OldPlayer"), kept = listOf("OwnNow"))) }
+        ThirdPartyAddons.ALL = listOf(a)
+        File(addons, "OldPlayer").mkdirs(); File(addons, "OldPlayer/OldPlayer.toc").writeText("## Version: 0.9\n")
+        File(addons, "OwnNow").mkdirs(); File(addons, "OwnNow/OwnNow.toc").writeText("## Version: 1\n")
+        choices["t.core"] = true; ThirdPartyAddons.fetchNow(a, "core"); ThirdPartyAddons.applyAtStart(game)
+        assertTrue(ThirdPartyAddons.coreInstalled(a))
+        assertFalse("a former folder is retired", File(addons, "OldPlayer").exists())
+        assertTrue("a kept folder stays", File(addons, "OwnNow/OwnNow.toc").isFile)
+        assertTrue(backupDir.listFiles()!!.none { it.name.startsWith("OwnNow-") })
+    }
+
     /**
      * THE REAL PINS against their checks (PR 628; run with ADDON_PINS="polestar=<unpacked Polestar-0.4.4.2.zip>;spoken=...;manners=..."):
      * every pin passes its own checks. Skipped without the variable (no zip is downloaded by the tests)
