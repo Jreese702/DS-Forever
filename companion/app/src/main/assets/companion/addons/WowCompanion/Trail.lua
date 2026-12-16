@@ -2373,7 +2373,7 @@ end
 -- ShouldUseSilverUnitFrame puts every rare in silver, and the user asked for silver; this game's plates draw no rarity icon at all:
 -- camelot NameplatesOverrides.ShowRarityIconInfoDisplayOption). As the game's classification frame, none while the unit wears a raid
 -- marker (GetRaidTargetIndex). The dragon and the quest '!' side by side when both show. A.tgtIcons = { cl, q, tok }.
-WC.live = { V = "ag14", MAX = 24, REUSE_S = 10, SCAN_S = 0.2, FULL_S = 5, STILL_S = 1, slot = {}, byTok = {}, toks = {}, freeAt = {},
+WC.live = { V = "ag15", MAX = 24, REUSE_S = 10, SCAN_S = 0.2, FULL_S = 5, STILL_S = 1, slot = {}, byTok = {}, toks = {}, freeAt = {},
             q = 0, bands = {}, ghosts = {}, pulls = {}, sent = { full = 0, same = 0, still = 0, off = 0 } }
 do
     local A = WC.live
@@ -3358,7 +3358,10 @@ do
         local ok, err = pcall(function()
             if e == "NAME_PLATE_UNIT_ADDED" then A.onAdded(a1)
             elseif e == "NAME_PLATE_UNIT_REMOVED" then A.onRemoved(a1)
-            elseif e == "PLAYER_LOGOUT" then A.npRestore("logout"); pcall(A.friendsRestore, "logout"); pcall(A.friendsOffRestore, "logout")
+            elseif e == "PLAYER_LOGOUT" then
+                -- ag15: a session DS Forever never said hello to wrote no nameplate setting: nothing to give back either
+                if WC.driven ~= false then A.npRestore("logout"); pcall(A.friendsRestore, "logout"); pcall(A.friendsOffRestore, "logout") end
+            elseif e == "PLAYER_REGEN_DISABLED" and WC.driven == false then
             elseif e == "PLAYER_REGEN_DISABLED" then
                 -- a fight: the player's plate values back now (no friendly-target change sticks through a fight); re-decided after it
                 pcall(A.friendsRestore, "combat"); A.friendWas = nil
@@ -3397,8 +3400,12 @@ do
             if A.rebuildAt and t >= A.rebuildAt then A.rebuildAt = nil; A.buildBands() end
             if A.covAt and t >= A.covAt then A.covAt = nil; A.coverage() end
             if A.covDirty and not A.covAt then A.covAt = t + 0.5 end
-            A.npStep()
-            A.friendsStep()
+            -- ag15 (a player, 2026-12-15: PC controls changed until DS Forever was disabled; the user's pick "Idle until DS Forever",
+            -- Safety dr1): the nameplate settings (enemy plates, friendly plates On / Off) are not read or written before the hello
+            if WC.driven ~= false then
+                A.npStep()
+                A.friendsStep()
+            end
             A.scan()
             -- the picks' iact cells come with the layer: Interact's document rebuilt when that changes (ag3)
             local tw = A.tapsWanted()

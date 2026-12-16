@@ -2419,9 +2419,11 @@ WC.mapRoomCell = function(col) return mrOnCell(col) end   -- for tools/test_map_
 --   Controller UI's own SoftTargetInteract is left alone when it is on. Bars, bindings and macros are never touched. Bits 1 / 2 (the
 --   old probe / auto-switch) are read as nothing. The option rides the map snapshot as `mpo` (the app re-sends it after a reload).
 --   THE HIDDEN MINIMAP'S RE-ASSERT (WC.mmHide) on this frame's OnUpdate and its events.
+-- mp4 (a player, 2026-12-15: PC controls changed until DS Forever was disabled; the user's pick "Idle until DS Forever", Safety dr1):
+-- SPARKLES' settings are never turned on before this session's hello (WC.onDriven): an option that came first is applied at the hello.
 -- All of it lives in WC.mmp: Map.lua's main chunk is at Lua 5.1's 200-local limit (no new top-level local).
 WC.mmp = {
-    V = "mp3",
+    V = "mp4",
     SPARKLE_BIT = 4,
     SPARKLES = { { "SoftTargetIconGameObject", "1" }, { "SoftTargetInteractArc", "2" }, { "SoftTargetInteractRange", "30" } },
     opt = 0,                  -- sparkles off until the app says otherwise
@@ -2440,6 +2442,7 @@ function WC.mmp.sparkles(on)
     local P = WC.mmp
     if type(C_CVar) ~= "table" or type(C_CVar.SetCVar) ~= "function" then return end
     if type(InCombatLockdown) == "function" and InCombatLockdown() then P.pend = true; return end
+    if on and WC.driven == false then P.helloPend = true; return end           -- mp4: not before the hello (WC.mmp.init's WC.onDriven)
     P.pend = false
     if on then
         -- the Controller UI turns SoftTargetInteract on itself: only when it is off is it turned on (and remembered)
@@ -2493,6 +2496,9 @@ function WC.mmp.init()
     local ok, f = pcall(CreateFrame, "Frame")
     if not ok or not f then return end
     P.frame = f
+    pcall(WC.onDriven or pcall, function()                                         -- mp4: an option the app set before its hello, applied now
+        if P.helloPend then P.helloPend = nil; P.sparkles(P.opt >= P.SPARKLE_BIT) end
+    end)
     pcall(WC.mmHide.hook)                                          -- mh1: the put-back hooks on the minimap's setters
     pcall(function()
         f:SetScript("OnUpdate", function() pcall(WC.mmp.tick) end)

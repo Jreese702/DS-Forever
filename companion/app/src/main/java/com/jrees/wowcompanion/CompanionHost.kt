@@ -5874,6 +5874,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 }
             }
             "padrx" -> GameUi.onPadRx(msg, current)           // fix/desk-click-switch: Hub hub70, a press's word at once
+            "drive" -> GameUi.onDrive(msg, current)          // Safety dr1 / TapPad pad29: the add-ons idle until the hello, or on
             // the layout editor (Hub hub55): its document, CURRENT or replayed (a replay only shows; the page taps only while it is open)
             "lay" -> LayoutModel.Live.note(msg)
             // hub22: a new hostile target with Start attack on: the secure /startattack cell (a live document only, never a replay)
