@@ -171,6 +171,18 @@ class HostEndsTest {
         for (u in uses) assertTrue("off at the host's end: $u", u.contains("context.atHostEnd(DjPortraits.onReady {"))
     }
 
+    /**
+     * MORE BARS (a691f712d / 55f3122a4, 12-15): HomeSettings' two hooks (the More bars count's sync, Settings' no-room line) hold the
+     * host that set them, and nothing took them off: every host that went stayed reachable (HostsReleasedTest, every test, 12-17).
+     * Set once each, owned
+     */
+    @Test fun theMoreBarsHooksEndWithTheirHost() {
+        val host = File(srcDir(), "CompanionHost.kt").readText()
+        assertTrue(host.contains("ends.own(HomeSettings::onMoreBars, null); ends.own(HomeSettings::xNoRoom, null)"))
+        assertEquals("onMoreBars set once", 1, Regex("HomeSettings\\.onMoreBars = ").findAll(host).count())
+        assertEquals("xNoRoom set once", 1, Regex("HomeSettings\\.xNoRoom = ").findAll(host).count())
+    }
+
     private fun srcDir(): File = listOf(File("../companion/app/src/main/java/com/jrees/wowcompanion"), File("companion/app/src/main/java/com/jrees/wowcompanion"))
         .first { it.isDirectory }
     private fun fork(name: String): String =

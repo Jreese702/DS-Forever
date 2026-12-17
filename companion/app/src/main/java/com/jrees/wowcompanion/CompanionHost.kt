@@ -1571,6 +1571,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // the More bars count from Edit Home or Settings: the add-on hears it at once (Y in the room steps the bars that are on)
         HomeSettings.onMoreBars = { _ -> ui.post { controllerView.moreBarsSync(); homeView.dockCastTabSync() } }
         HomeSettings.xNoRoom = { homeView.xNoRoomNow() }                // (Settings' More bars line: a placed bar with no room on Home)
+        // both are process-wide hooks that hold this host: owned, so its end takes them off (HostsReleasedTest, 12-17: every host that
+        // went stayed reachable through them, a host let go for memory too)
+        ends.own(HomeSettings::onMoreBars, null); ends.own(HomeSettings::xNoRoom, null)
         homeView.onEditFilters = { showChatRoom(); chatView.post { chatView.openFilters() } }
         // 1518 (the autosave): the add-on hears the record's D-pad sides and fight bar only once edit mode is not live (Done, Discard,
         // a fight, another room); while it is, the pictures preview the draft
