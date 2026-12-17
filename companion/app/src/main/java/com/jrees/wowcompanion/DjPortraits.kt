@@ -26,8 +26,15 @@ object DjPortraits {
     @Volatile var root: () -> File? = { LauncherHooks.flavorRoot()?.let { File(it, "Interface/AddOns") } }
     /** decode on the caller's thread (the off-device renders) */
     @Volatile var sync = false
-    /** a picture read and decoded: the rooms showing the journal redraw */
-    val onReady = CopyOnWriteArrayList<() -> Unit>()
+    /** a picture read and decoded: the rooms showing the journal redraw ([onReady]) */
+    private val ready = CopyOnWriteArrayList<() -> Unit>()
+
+    /**
+     * [l] runs on the main thread when a picture was read and decoded; returns its removal, which the Map and Quests rooms hand to
+     * their host's end (HostEnds). Before (12-10 to 12-15) they added to a public list and nothing took them off: every host that went
+     * stayed whole in it, its rooms, Home, map and art (HostsReleasedTest)
+     */
+    fun onReady(l: () -> Unit): () -> Unit { ready.add(l); return { ready.remove(l) } }
 
     private val cache = object : LruCache<String, Bitmap>(4 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
@@ -72,7 +79,7 @@ object DjPortraits {
         io.execute {
             val ok = readNow(s) != null
             synchronized(this) { loading.remove(s) }
-            if (ok) main.post { for (l in onReady) runCatching { l() } }
+            if (ok) main.post { for (l in ready) runCatching { l() } }
         }
         return null
     }

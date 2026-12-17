@@ -2005,7 +2005,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // int/1549: the layout editor's Wings sender (wpAgain) and fix/radial-icons' (riconAgain) end with their host as well
         // the vision's Wings' fade (muAgain) too
         // Cooldown numbers' sender (cnAgain, 12-05) too; feat/app-wings' top Wings wish (awAgain)
-        listOf(mirrorAgain, mirrorGiveUp, topAgain, castAgain, swingAgain, pvAgain, ssAgain, wpAgain, riconAgain, muAgain, cnAgain, awAgain) + holdSends()
+        // the tooltip's stick hold (thAgain, feat/tooltip-scroll) and the button glyphs (gsAgain, issue 699): left queued before (12-15),
+        // their host kept until they ran once more (each one's first line stops it for a host that went)
+        listOf(mirrorAgain, mirrorGiveUp, topAgain, castAgain, swingAgain, pvAgain, ssAgain, wpAgain, riconAgain, muAgain, cnAgain, awAgain,
+            thAgain, gsAgain) + holdSends()
     /** hold to cast's senders (the hold time, m194; test 1533's bump, m202): every current padmap runs both checks again, so a park
      *  stops them and the return needs no restart of its own (the int/1534 review: and neither check runs while parked - a document
      *  posted before the park would start them again) */

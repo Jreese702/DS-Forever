@@ -138,8 +138,10 @@ class HostEndsTest {
         assertTrue(host.contains("private fun sendsGone(): Boolean = ends.ended"))
         // every self-reposting sender's check (the function its "<name>Again" runnable runs), and the key question
         val checks = Regex("private val \\w+Again = Runnable \\{ last(?:Dpad|PadMap)\\?\\.let \\{ (\\w+)\\(it").findAll(host).map { it.groupValues[1] }.toSet()
+        // int/1549: the layout editor's Wings sender; 12-05: Cooldown numbers; feat/app-wings: the top Wings wish;
+        // issue 699: the button glyphs
         assertEquals(setOf("singleTopCheck", "mirrorCheck", "topCheck", "castCheck", "swingCheck", "previewCheck", "holdTicksCheck", "holdBumpCheck",
-            "wingsCheck", "cdNumbersCheck", "appWingsCheck"), checks)                  // int/1549: the layout editor's Wings sender; 12-05: Cooldown numbers; feat/app-wings: the top Wings wish
+            "wingsCheck", "cdNumbersCheck", "appWingsCheck", "glyphCheck"), checks)
         for (f in checks + "keyAsk") {
             val body = host.substringAfter("    private fun $f(").substringAfter("{\n").substringBefore("\n    }\n")
             val first = body.lines().map { it.trim() }.first { it.isNotEmpty() && !it.startsWith("//") }
@@ -150,6 +152,23 @@ class HostEndsTest {
         }
         // (singleTopCheck: the add-on's mode is process-wide - the game's cast bar - so a late document still sets it first)
         assertTrue(host.substringAfter("    private fun singleTopCheck(").substringAfter("{\n").trim().startsWith("SingleUi.addonSingle = d.ss == 1"))
+    }
+
+    /**
+     * THE BOSS PORTRAITS' REDRAW (feat/dungeon-journal, 12-10): the Map and Quests rooms ask DjPortraits to redraw them when a picture
+     * is read. That list is process-wide, and nothing took them off: every host that went stayed whole in it (HostsReleasedTest, every
+     * test, 12-15). Only the registry adds to it, and every room's registration ends with its host
+     */
+    @Test fun theBossPortraitsRedrawEndsWithItsHost() {
+        val dj = File(srcDir(), "DjPortraits.kt").readText()
+        assertTrue("the list is the registry's own", dj.contains("private val ready = CopyOnWriteArrayList<() -> Unit>()"))
+        assertTrue("it hands back the removal",
+            dj.contains("fun onReady(l: () -> Unit): () -> Unit { ready.add(l); return { ready.remove(l) } }"))
+        fun code(l: String) = "DjPortraits.onReady" in l && !l.startsWith("//") && !l.startsWith("*")
+        val uses = srcDir().walkTopDown().filter { it.isFile && it.name.endsWith(".kt") && it.name != "DjPortraits.kt" }
+            .flatMap { f -> f.readLines().map { it.trim() }.filter(::code).map { "${f.name}: $it" } }.toList()
+        assertTrue("the rooms use it", uses.isNotEmpty())
+        for (u in uses) assertTrue("off at the host's end: $u", u.contains("context.atHostEnd(DjPortraits.onReady {"))
     }
 
     private fun srcDir(): File = listOf(File("../companion/app/src/main/java/com/jrees/wowcompanion"), File("companion/app/src/main/java/com/jrees/wowcompanion"))

@@ -264,7 +264,8 @@ class QuestsView(
         send(if (on) QuestPad.Act.WATCH else QuestPad.Act.UNWATCH, slot, id)
         invalidate()
     }
-    init { DjPortraits.onReady += { if (isShown && tab == 3) invalidate() } }
+    // a boss portrait read: the Journal tab redrawn while shown; off at the host's end (as the Map room's)
+    init { context.atHostEnd(DjPortraits.onReady { if (isShown && tab == 3) invalidate() }) }
     /** the room's tabs on the row now, by id: Quests, Polestar while its tab can show, Questie while QuestieDB is loaded, Journal while
      *  the DungeonJournal add-on is */
     private fun visibleTabs(): List<Int> = buildList { add(0); if (psShows()) add(1); if (qieShows()) add(2); if (djShows()) add(3) }

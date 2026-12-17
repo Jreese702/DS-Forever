@@ -92,7 +92,8 @@ class WorldMapRoomView(context: Context) : View(context) {
     }
     /** dungeon k's item tooltips wanted (the host's two pause-row taps, as the Quests room's) */
     var onJournalTips: ((Int) -> Unit)? = null
-    init { DjPortraits.onReady += { if (isShown) invalidate() } }
+    // a boss portrait read: redrawn while shown; off at the host's end (the list is process-wide: it kept every host that went)
+    init { context.atHostEnd(DjPortraits.onReady { if (isShown) invalidate() }) }
     private val dungeonsR = RectF()
     private val bmps = object : LruCache<String, Bitmap>(72 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
