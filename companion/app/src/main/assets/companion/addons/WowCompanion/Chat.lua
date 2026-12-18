@@ -1774,9 +1774,14 @@ WC.chatField = {
 -- message; the 255 limit counts the links ("too long with the links": nothing sent, the text kept). Never builds a link by hand; every
 -- game call in a pcall; no CVar, binding or macro. (A WC field, not a chunk local: this file is near Lua's 200.)
 WC.chatLink = { keep = {}, order = {}, KEEP = 8, MAX = 5 }
+-- a link's plain name: retail puts a crafting quality icon inside the brackets ("[Ore |A:...Tier2...|a]"); the icon is dropped, so
+-- keep keys, compares and the app's "[Name]" are the plain name (the swap still sends the whole link, icon included)
 function WC.chatLink.text(link)
     if type(link) ~= "string" then return nil end
-    return link:match("|h%[(.-)%]|h")
+    local n = link:match("|h%[(.-)%]|h")
+    if not n then return nil end
+    n = n:gsub("%s*|A.-|a", ""):gsub("%s*|T.-|t", "")
+    return (n:match("^%s*(.-)%s*$"))
 end
 -- remember a link the player picked (Bags "Link in Chat"); true when it had a name
 function WC.chatLinkKeep(link)

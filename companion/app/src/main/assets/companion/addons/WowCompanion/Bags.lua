@@ -4641,6 +4641,8 @@ local function onPress(key)
                 -- links at Send after the item moved or was sold. No game action (one request, keyed by sid + seq like Search)
                 local l = TIP.link(ctl.bag, ctl.slot)
                 local name = type(l) == "string" and l:match("|h%[(.-)%]|h") or nil
+                -- retail's crafting quality icon sits inside the brackets: drop it, so the name is the plain one (Chat.lua's text())
+                if name then name = name:gsub("%s*|A.-|a", ""):gsub("%s*|T.-|t", ""):match("^%s*(.-)%s*$") end
                 if not name or name == "" then toGrid("link-none"); return end
                 if type(WC.chatLinkKeep) == "function" then pcall(WC.chatLinkKeep, l) end
                 ctl.act = { k = "link", seq = ctl.seq + 1, name = name }

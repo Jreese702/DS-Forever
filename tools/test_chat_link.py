@@ -2,6 +2,7 @@
 Safety.lua and TapPad.lua) under tools/wowstub.py, through the real pad cells. The app types a plain token "[Exact Name]" like any other
 text; at Send, sendLine swaps each token for the game's own link of that name (WC.chatLinkSwap) and sends ONCE:
 - a quest title in the log links (GetQuestLink by quest ID; else by log index), a bag item and a worn item link by their link's text;
+- a crafting quality item (its quality icon inside the brackets) links by its plain name; the whole link is sent;
 - a name the Bags room's Link in Chat kept (WC.chatLinkKeep) links even when it is no longer in the bags;
 - an unknown token stays as typed; at most 5 tokens a message are swapped;
 - a message that grows past 255 with its links is refused "too long with the links": nothing sent, the text kept;
@@ -50,7 +51,8 @@ function GetQuestLink(x)
 end
 -- the bags and worn gear
 NUM_BAG_SLOTS = 4
-BAGS = { [0] = { [3] = "|cffffffff|Hitem:2589::::::::30|h[Linen Cloth]|h|r" } }
+BAGS = { [0] = { [3] = "|cffffffff|Hitem:2589::::::::30|h[Linen Cloth]|h|r",
+                 [5] = "|cffffffff|Hitem:7001::::::::30|h[Tier Ore |A:Professions-ChatIcon-Quality-Tier2:17:15::1|a]|h|r" } }
 C_Container = { GetContainerNumSlots = function(b) return (b <= 4) and 16 or 0 end,
                 GetContainerItemLink = function(b, s) return BAGS[b] and BAGS[b][s] or nil end }
 WORN = { [16] = "|cff1eff00|Hitem:5000::::::::30|h[Sturdy Blade]|h|r" }
@@ -143,6 +145,20 @@ ok(last(L, "chatt")["ok"] is True and last(L, "chatt")["len"] == 0, "the send an
 type_text(L, "wts [Linen Cloth] and [Sturdy Blade]")
 send(L)
 ok(sentchat(L)[-1] == "GUILD|nil|wts " + CLOTH + " and " + BLADE, "bag + worn links: %r" % sentchat(L)[-1])
+
+# (b2) a crafting quality item: the icon inside the brackets is not part of the name; the whole link (icon included) is sent
+TIER = "|cffffffff|Hitem:7001::::::::30|h[Tier Ore |A:Professions-ChatIcon-Quality-Tier2:17:15::1|a]|h|r"
+ok(L.eval('WowCompanion.chatLink.text("%s")' % TIER) == "Tier Ore", "the plain name: %r" % L.eval('WowCompanion.chatLink.text("%s")' % TIER))
+type_text(L, "wts [Tier Ore]")
+send(L)
+ok(sentchat(L)[-1] == "GUILD|nil|wts " + TIER, "the quality item linked: %r" % sentchat(L)[-1])
+# kept under its plain name too (Bags' Link in Chat), and used though it has left the bags
+TIER3 = "|cffffffff|Hitem:7003::::::::30|h[Tier Herb |A:Professions-ChatIcon-Quality-Tier3:17:15::1|a]|h|r"
+ok(L.eval('WowCompanion.chatLinkKeep("%s")' % TIER3) is True and L.eval('WowCompanion.chatLink.keep["Tier Herb"]') == TIER3,
+   "kept under the plain name")
+type_text(L, "[Tier Herb]")
+send(L)
+ok(sentchat(L)[-1] == "GUILD|nil|" + TIER3, "the kept quality link was used: %r" % sentchat(L)[-1])
 
 # (c) an unknown token stays as typed (a | the player typed is still escaped)
 type_text(L, "what is [nope]")

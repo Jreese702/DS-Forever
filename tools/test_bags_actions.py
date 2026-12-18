@@ -422,7 +422,17 @@ check(L.eval('doc().usable[4]') is True, "Link can be used in a fight")
 L.execute('menuTo("link"); press("PAD1"); run(0)')
 check(L.eval('doc().act.name') == 'Thing 601' and L.eval('doc().act.seq') > L.eval('S1') and L.eval('doc().mode') == 'grid',
       "Link in a fight works (a new act)")
-L.execute('COMBAT = false; C_Container.GetContainerItemLink = REAL_LINK')
+# a crafting quality item: retail puts the quality icon inside the brackets; the act's name is the plain name, the whole link is kept
+L.execute('''COMBAT = false
+C_Container.GetContainerItemLink = function(b, s) local id = itemAt(b, s)
+    if id then return "|cffffffff|Hitem:" .. id .. "|h[Ore " .. id .. " |A:Professions-ChatIcon-Quality-Tier2:17:15::1|a]|h|r" end end
+S2 = doc().act.seq; press("PAD4")''')
+L.execute('menuTo("link"); press("PAD1"); run(0)')
+check(L.eval('doc().act.name') == 'Ore 601' and L.eval('doc().act.seq') > L.eval('S2'),
+      "a quality item: the act carries the plain name (no icon markup)", L.eval('doc().act and doc().act.name'))
+check(L.eval('KEPT[#KEPT]') == '|cffffffff|Hitem:601|h[Ore 601 |A:Professions-ChatIcon-Quality-Tier2:17:15::1|a]|h|r',
+      "Chat keeps the whole quality link", L.eval('KEPT[#KEPT]'))
+L.execute('C_Container.GetContainerItemLink = REAL_LINK')
 
 check(int(L.eval('#TRACE')) == 0, "no trace: no StaticPopup / SetBinding / SaveBindings / macro / CVar / window call",
       list(L.eval('TRACE').values()))
