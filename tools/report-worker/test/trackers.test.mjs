@@ -204,7 +204,9 @@ test("memory work #56 (D5): a low-memory comment quotes the killed run's memory 
   const c = buildComment(r, classify(r), safe, 0);
   assert.ok(c.includes(": LOW_MEMORY (status 0"), "the exits still");
   for (const l of mem) assert.ok(c.includes(l), l);
-  assert.ok(c.indexOf("LOW_MEMORY (status 0") < c.indexOf("Mem stamp: "), "the exits first");
+  // issue 56 (12-18): the stamp ahead of the exit list, the samples after it
+  assert.ok(c.indexOf("Mem stamp: ") < c.indexOf("LOW_MEMORY (status 0"), "the stamp first");
+  assert.ok(c.indexOf("LOW_MEMORY (status 0") < c.indexOf("Mem event: "), "then the exits, then the samples");
   // an older app's diagnostics: no memory lines, the comment as before
   const old = buildComment(validate(report(LOWMEM)).report, classify(validate(report(LOWMEM)).report), safe, 0);
   assert.ok(!old.includes("Mem "));
@@ -219,6 +221,22 @@ test("issue 56 (12-16): a low-memory comment quotes the exit's description and t
   const r = validate(report(LOWMEM, { diag: DIAG + NL + mem.join(NL) })).report;
   const c = buildComment(r, classify(r), safe, 0);
   for (const l of mem) assert.ok(c.includes(l), l);
+});
+test("issue 56 (12-18): the kill's own lines come first and survive a long list of samples", () => {
+  // the app (12-18) puts them in their own section near the top; an older app's order (samples first) is reordered here too
+  const samples = Array.from({ length: 20 }, (_, i) => `Mem event: 18:${10 + i}:10 relief (world): let go voice ${i} MB`);
+  const own = ["Mem stamp: dsf 1 pss 404 game 2715 | +0 fr 667 | av 7228",
+    "Mem exit: -; importance 100, pss 404 MB",
+    "Mem kill: 06:45:47 who adj 0 imp 100 rc 0 trim 15 fo wr; vm as 0 pd 0 rfa 173 rff 900 mj 40 pi 190 po 0 cs 0 ks 9000 kt 8000"];
+  const r = validate(report(LOWMEM, { diag: [DIAG, ...samples, ...own].join(NL) })).report;
+  const t = classify(r);
+  const keys = t.keys(r);
+  assert.deepEqual(keys.slice(2, 5), own, "right after RAM and the Thor model");
+  assert.ok(keys.length <= t.maxKeys);
+  assert.equal(keys.filter((l) => l.startsWith("Mem ")).length, 14, "14 memory lines in all");
+  const c = buildComment(r, t, safe, 0);
+  for (const l of own) assert.ok(c.includes(l), l);
+  assert.ok(c.indexOf(own[2]) < c.indexOf(": LOW_MEMORY (status 0"));
 });
 test("11-23: the low-memory comment carries the Low-memory graphics line, the memory owners, and a freeze comment 20 lines", () => {
   // the app's real line (StartupDiag.interiors): the old /^low-memory graphics / pattern never matched it

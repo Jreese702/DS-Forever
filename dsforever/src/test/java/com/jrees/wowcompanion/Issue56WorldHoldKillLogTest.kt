@@ -250,18 +250,23 @@ class Issue56WorldHoldKillLogTest {
     @Test fun theReclaimCounters() {
         val a = MemWatch.vmOf(sequenceOf("nr_free_pages 1000", "allocstall_dma 0", "allocstall_normal 10", "allocstall_movable 5",
             "pgscan_direct 3000", "pgscan_direct_throttle 99", "workingset_refault_anon 100", "workingset_refault_file 900", "pswpin 20",
-            "pswpout 300", "compact_stall 1"))!!
+            "pswpout 300", "compact_stall 1", "pgmajfault 50", "pgscan_kswapd 7000", "pgsteal_kswapd 6000"))!!
         val b = MemWatch.vmOf(sequenceOf("allocstall_dma 0", "allocstall_normal 12", "allocstall_movable 5", "pgscan_direct 6400",
-            "pgscan_direct_throttle 100", "workingset_refault_anon 220", "pswpin 50", "pswpout 700", "compact_stall 3"))!!
+            "pgscan_direct_throttle 100", "workingset_refault_anon 220", "workingset_refault_file 1800", "pswpin 50", "pswpout 700",
+            "compact_stall 3", "pgmajfault 90", "pgscan_kswapd 16000", "pgsteal_kswapd 14000"))!!
         assertEquals(15L, a[MemWatch.VM_AS])
         assertEquals("the throttle count is no scan", 3000L, a[MemWatch.VM_PD])
-        assertEquals("vm as 2 pd 3400 rfa 120 pi 30 po 400 cs 2", MemWatch.vmPart(a, b))
+        // issue 56 (12-18): the file refaults, the major faults and kswapd's scans and steals too
+        assertEquals("vm as 2 pd 3400 rfa 120 rff 900 mj 40 pi 30 po 400 cs 2 ks 9000 kt 8000", MemWatch.vmPart(a, b))
         assertEquals("no earlier read", "", MemWatch.vmPart(null, b))
-        // an older kernel: one allocstall, pgscan_direct per zone, workingset_refault with no anon split
-        val o1 = MemWatch.vmOf(sequenceOf("allocstall 4", "pgscan_direct_normal 10", "pgscan_direct_movable 5", "workingset_refault 7"))!!
-        val o2 = MemWatch.vmOf(sequenceOf("allocstall 6", "pgscan_direct_normal 20", "pgscan_direct_movable 5", "workingset_refault 9"))!!
-        assertEquals("vm as 2 pd 10 rf 2 pi ? po ? cs ?", MemWatch.vmPart(o1, o2))
-        assertEquals("gone backwards", "vm as ? pd ? rf ? pi ? po ? cs ?", MemWatch.vmPart(o2, o1))
+        // an older kernel: one allocstall, pgscan_direct / pgscan_kswapd per zone, workingset_refault with no anon split
+        val o1 = MemWatch.vmOf(sequenceOf("allocstall 4", "pgscan_direct_normal 10", "pgscan_direct_movable 5", "workingset_refault 7",
+            "pgscan_kswapd_normal 100", "pgscan_kswapd_movable 20"))!!
+        val o2 = MemWatch.vmOf(sequenceOf("allocstall 6", "pgscan_direct_normal 20", "pgscan_direct_movable 5", "workingset_refault 9",
+            "pgscan_kswapd_normal 150", "pgscan_kswapd_movable 30"))!!
+        assertEquals(120L, o1[MemWatch.VM_KS])
+        assertEquals("vm as 2 pd 10 rf 2 mj ? pi ? po ? cs ? ks 60 kt ?", MemWatch.vmPart(o1, o2))
+        assertEquals("gone backwards", "vm as ? pd ? rf ? mj ? pi ? po ? cs ? ks ? kt ?", MemWatch.vmPart(o2, o1))
         assertNull("not that file", MemWatch.vmOf(sequenceOf("some avg10=0.00", "")))
     }
 
@@ -286,6 +291,31 @@ class Issue56WorldHoldKillLogTest {
         assertTrue("a null description is none", StartupDiag.memKeyLines("Description: null", null).isEmpty())
         assertNull(StartupDiag.exitLine(null, 125, 0)); assertNull(StartupDiag.exitLine("  ", 125, 0))
         assertTrue(k.all { it.length <= 230 })
+        // issue 56 (12-18): the Thors' lmkd gives no description - the exit still makes a line ("-", its importance and pss), after
+        // the crash record's own description when that has one
+        val none = StartupDiag.exitLine(null, 100, 413_696, dash = true)
+        assertEquals("Mem exit: -; importance 100, pss 404 MB", StartupDiag.memKeyLines("Description: null", "dsf 1", none)[1])
+        assertEquals("Mem exit: lmk (low memory killer): min2x adj 50", StartupDiag.memKeyLines(record, null, none)[0])
+        // the 12-18 kill line, whole, within the key line's 230
+        val longSample = "12-18 06:45:47 pss 404 MB (java 1) | low 337 MB, jheap 84/512 MB, lmk fr 667 fc 6293 sh 8 sf 3613/8192, " +
+            "who adj 0 max 200 imp 100 rc 0 trim 15 fo wr, vm as 0 pd 0 rfa 173 rff 123456 mj 12345 pi 190 po 0 cs 0 ks 1234567 kt 1234567"
+        val kl = StartupDiag.memKeyLines(ReportUpload.MEMORY_MARK + "\n" + longSample, null).first { it.startsWith("Mem kill: ") }
+        assertTrue(kl, kl.endsWith("kt 1234567") && kl.length <= 230)
+    }
+
+    // ---------------------------------------------------------------- 12-18: the key lines' own section, near the top
+
+    @Test fun theKeyLinesHaveTheirOwnSectionAheadOfTheCrashRecord() {
+        val diag = File(src, "StartupDiag.kt").readText()
+        val own = diag.indexOf("sec(MEM_SECTION) { memExits(ctx, now) }")
+        assertTrue("its own section", own > 0)
+        assertTrue("ahead of the crash record's 30 lines", own < diag.indexOf("sec(\"Crashes and exits\") { crashes(ctx, now) }"))
+        assertTrue("after the device's RAM line", own > diag.indexOf("sec(\"Device\") { device(ctx) }"))
+        // the exit with no description still makes its line
+        assertTrue("exitLine(it.description, it.importance, it.pss, dash = true)" in diag)
+        // a long crash record no longer cuts them: the section holds the key lines and the exit list only
+        val crashes = diag.substringAfter("private fun crashes(ctx: Context, now: Long)").substringBefore("\n    }\n")
+        assertFalse("memKeyLines" in crashes)
         // one formatter for both (StartupDiag.exitLine)
         assertEquals("Android's exit record: reason 3: lmk adj 50; importance 125, pss 900 MB", LastRun.exitNote(3, "lmk adj 50", 125, 921_600))
         assertEquals("Android's exit record: reason 3: -; importance 400, pss 0 MB", LastRun.exitNote(3, null, 400, 0))
