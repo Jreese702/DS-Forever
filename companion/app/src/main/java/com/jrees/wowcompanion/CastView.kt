@@ -943,14 +943,14 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         // (HoldCast.Watch.flashAlpha) - the morph below runs from the fire as ever, out of it (the casting look never waits)
         val fl = if (heldHere) w.flashAlpha(pos, up) else 0f
         if (fl > 0f) {
-            holdBeat(c, cbx, cby, cr, icon, fl, hst?.let { HoldArt.stateFilter(it.u, it.m, it.r) })
+            holdBeat(c, cbx, cby, cr, icon, fl, hst?.let { HoldArt.stateFilter(it.u, it.m, it.r, cooling = sw > 0f) })
             next = min(next, 16L)
         }
         if (ba > 0.004f) {
             val lr = if (alk != null) SkillAlert.SMALL_GLOW * r else 2f * r
             val bs = if (ba < 1f) c.saveLayerAlpha(bx - lr, by - lr, bx + lr, by + lr, (255 * ba).toInt()) else -1
             alk?.let { SkillAlert.draw(c, bx, by, r, true, it, now, small = true) }
-            HoldArt.badge(c, bx, by, r, icon, sw, lit = ch >= 0f, filter = hst?.let { HoldArt.stateFilter(it.u, it.m, it.r) })
+            HoldArt.badge(c, bx, by, r, icon, sw, lit = ch >= 0f, filter = hst?.let { HoldArt.stateFilter(it.u, it.m, it.r, cooling = sw > 0f) })
             if (bs >= 0) c.restoreToCount(bs)
         }
         // fix/charge-ring (the user on test 1540: "So for some reason with the new hold to cast animation we removed the charge up
@@ -3173,9 +3173,13 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
             next = min(next, 33L)
             cdLeftS = fcLeftMs / 1000.0; cdTotS = fcDurMs / 1000.0                    // its helper said them as it answered
         }
-        // COOLDOWN NUMBERS (CastSettings.cdNumbers, off by default): the seconds over a cooling button - not the GCD's, not an empty or
-        // unusable one; the words kept by CdNumbers, the redraws the sweep's own
-        val cdWords = if (cdLeftS > 0.0 && !empty && (st == null || st.u == 1) && CastSettings.cdNumbers) CdNumbers.words(cdLeftS, cdTotS) else null
+        // issue 720: the button's OWN cooldown runs (the add-on's cd bit - never the GCD - or a fight face's): a reactive spell (Revenge)
+        // reads not usable all through it, and the grey under the sweep hid the cooldown - while it runs the icon is drawn as a cooling
+        // usable spell (CoolingLook)
+        val ownCooling = !empty && ((st != null && st.cd == 1) || fightCd > 0f)
+        // COOLDOWN NUMBERS (CastSettings.cdNumbers, off by default): the seconds over a cooling button - not the GCD's, not an empty
+        // one; since issue 720 an unusable one cooling its own cooldown too; the words kept by CdNumbers, the redraws the sweep's own
+        val cdWords = if (cdLeftS > 0.0 && CoolingLook.numbers(ownCooling, CastSettings.cdNumbers)) CdNumbers.words(cdLeftS, cdTotS) else null
 
         // ---- content
         if (empty) {
@@ -3185,7 +3189,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
                 shape(c, cx, cy, half * 0.36f, corner * 0.5f, circle, pStroke)
             }
         } else if (b != null) {
-            val usable = st == null || st.u == 1
+            val usable = st == null || CoolingLook.usable(st.u, ownCooling)     // issue 720: cooling its own cooldown = drawn usable
             val mana = st != null && st.m == 1
             val filter: ColorFilter? = when {
                 mana -> if (dim) cfManaDim else cfMana

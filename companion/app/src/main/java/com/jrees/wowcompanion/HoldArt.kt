@@ -54,8 +54,9 @@ object HoldArt {
     val cfRange = android.graphics.LightingColorFilter(0xFF524C, 0)
     val cfMana = android.graphics.LightingColorFilter(0x8080FF, 0)
     /** the hold spell's state ([u] usable, [m] not enough power, [r] in range: the add-on's hudS.fs) as the badge icon's one shade
-     *  (HoldCast.badgeShade's order: grey, then red, then blue), null = none */
-    fun stateFilter(u: Int, m: Int, r: Int): ColorFilter? = when (HoldCast.badgeShade(u, m, r)) {
+     *  (HoldCast.badgeShade's order: grey, then red, then blue), null = none. Issue 720: [cooling] (the hold spell's own cooldown
+     *  sweeping on the badge) takes the not-usable grey away, so a reactive spell's cooldown shows (CoolingLook) */
+    fun stateFilter(u: Int, m: Int, r: Int, cooling: Boolean = false): ColorFilter? = when (CoolingLook.shade(HoldCast.badgeShade(u, m, r), cooling)) {
         HoldCast.Shade.UNUSABLE -> cfUnusable
         HoldCast.Shade.RANGE -> cfRange
         HoldCast.Shade.MANA -> cfMana

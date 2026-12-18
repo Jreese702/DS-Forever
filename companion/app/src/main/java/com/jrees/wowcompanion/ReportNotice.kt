@@ -36,7 +36,14 @@ class ReportNotice(c: Context) : View(c) {
         const val OK = "OK"
         const val HOW = "How"
         const val ADDONS_TITLE = "DS Forever add-ons aren't running"
-        const val ADDONS_DEFAULT = "Enable them in AddOns at character select."
+        /**
+         * ISSUE 711 (a slow world load: "gives tip about enabling DS Forever addons that are already enables"): with no cause known
+         * the silence may still be the world loading (the add-ons' first documents sit in the game's log buffer until it flushes), so
+         * the card no longer says flatly that they are off - it says no word came yet, and where to look if the world is up. A known
+         * cause (AddonSilence.cause / offCause: a failed install, an add-on the game did not load) keeps the plain title and its words
+         */
+        const val ADDONS_UNSURE_TITLE = "No word from DS Forever's add-ons yet"
+        const val ADDONS_UNSURE = "If you're already in the world, check AddOns at character select."
         const val ADDONS_HOW = "Character select: AddOns, tick every DS Forever add-on and Load out of date AddOns, then Okay."
         const val RESTART_ANYWAY = "Restart anyway"
         const val WAIT = "Wait"
@@ -52,8 +59,10 @@ class ReportNotice(c: Context) : View(c) {
             is State.SendFailed -> Card("Couldn't send the report", "${s.why}. Saved to Documents/DS Forever/reports.", listOf(OPEN, OK))
             is State.Ready -> Card("Report ready", "Saved in Documents/DS Forever/reports. Open the GitHub issue to post it.", listOf(OPEN, OK))
             is State.Failed -> Card("Couldn't save the report", s.why, listOf(OK))
-            is State.AddonsOff -> if (s.how) Card(ADDONS_TITLE, ADDONS_HOW, listOf(OK))
-                else Card(ADDONS_TITLE, s.cause ?: ADDONS_DEFAULT, listOf(HOW, OK))
+            is State.AddonsOff -> {
+                val title = if (s.cause == null) ADDONS_UNSURE_TITLE else ADDONS_TITLE
+                if (s.how) Card(title, ADDONS_HOW, listOf(OK)) else Card(title, s.cause ?: ADDONS_UNSURE, listOf(HOW, OK))
+            }
             State.RestartDownloading -> Card(RESTART_TITLE, RESTART_TEXT, listOf(WAIT, RESTART_ANYWAY))
         }
     }

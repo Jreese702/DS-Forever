@@ -2768,14 +2768,20 @@ class InteractView(context: Context) : View(context) {
         val tradeB = RectF(inner.right - 8f - 300f, cy - 50f, inner.right - 8f, cy + 50f)
         stripButton(c, tradeB, if (acc) "Accepted" else "Trade", if (aCell0 >= 0) "pet:$aCell0" else "why:Press Trade with the controller",
             aCell0 >= 0, false, UiKit.xGlyph(), always = true)
-        if (!resultLine(c, inner.left + 24f, tradeB.left - 24f, cy, now)) {
+        // ISSUE 718 (a player: "when trading you cant select A to confirm. it keeps selecting items from bag"): the owner's i138 pick
+        // keeps Trade on X and Cancel on B (no cursor stops), and A is the cursor's pick - on an empty slot of yours it goes into the
+        // bags, on a bag item it adds it. Nothing on the screen said so: the controller's words now sit beside Trade, the game's
+        // controller-bar way (UiKit.hints), in the layout Settings chose. The add-on's routing is unchanged
+        val hl = UiKit.hints(c, tradeB.left - 24f, cy, UiKit.xGlyph() to "Trade", UiKit.okGlyph() to "Add item", UiKit.backGlyph() to "Cancel")
+        if (!resultLine(c, inner.left + 24f, hl - 24f, cy, now)) {
             val words = when {
                 tacc && !acc -> "$who has accepted"
                 acc && !tacc -> "Waiting for $who"
                 acc && tacc -> "Both accepted"
                 else -> ""
             }
-            if (words.isNotEmpty()) c.drawText(Tr.t(fit(UiKit.bodyPaint(25f, Theme.gold), Tr.t(words), tradeB.left - 48f - inner.left)), inner.left + 24f, cy + 9f, UiKit.bodyPaint(25f, Theme.gold))
+            if (words.isNotEmpty() && hl - 48f - inner.left > 60f)
+                c.drawText(Tr.t(fit(UiKit.bodyPaint(25f, Theme.gold), Tr.t(words), hl - 48f - inner.left)), inner.left + 24f, cy + 9f, UiKit.bodyPaint(25f, Theme.gold))
         }
         // ---- the frame, its X (= Cancel, B), and Trade beside it (X glyph): the game's own two buttons
         UiKit.windowFrame(c, r, "Trade", UiKit.tex("portrait_quest"), Theme.gold, closeDown = pressed == "x", closeB = 1)
