@@ -71,7 +71,11 @@ object GeneralTiles {
 
     /** the compact rows, in their groups' order */
     enum class Row(val label: String) {
-        LANGUAGE("Language"), LOGIN("Battle.net login"), GAME_ACCOUNT("Game account"), WINDOWS_ID(WindowsId.ROW_ID),
+        LANGUAGE("Language"),
+        // issue 717 (the user's picks 12-18): Off / On, only on a near-square screen with no other screen (SplitScreen.offered), from
+        // the next game start
+        SPLIT_SCREEN(SplitScreen.ROW_ID),
+        LOGIN("Battle.net login"), GAME_ACCOUNT("Game account"), WINDOWS_ID(WindowsId.ROW_ID),
         // the user, 2026-11-18 (upstream v2.4.5's Browser login, opt-in): Off / On, from the next game start; 2026-11-24 its words are
         // the start screen Menu's: "Battle.net sign-in: Saved login / Blizzard's page" (one setting)
         BROWSER_LOGIN(BrowserLogin.ROW_ID),
@@ -92,11 +96,11 @@ object GeneralTiles {
     /** [g]'s compact rows now: the login row only when the host has it; Restart the game only while the running game used the other ID
      *  or signed in the other way (Browser login), and under Graphics driver while it started with the other driver ([driverRestart]);
      *  Graphics driver only where a test driver applies ([GraphicsDriver.rowShown]); Shader cache inside the launcher only
-     *  ([ShaderCache.rowShown]) */
+     *  ([ShaderCache.rowShown]); Split screen only on a near-square screen with no other screen ([SplitScreen.offered]) */
     fun rows(g: SettingsTabs.Group, loginRow: Boolean, winIdRestart: Boolean, driverRestart: Boolean = false,
              driverRow: Boolean = GraphicsDriver.rowShown(), pageSignOut: Boolean = false,
-             shaderRow: Boolean = ShaderCache.rowShown()): List<Row> = when (g) {
-        SettingsTabs.Group.LOOK -> listOf(Row.LANGUAGE)
+             shaderRow: Boolean = ShaderCache.rowShown(), splitRow: Boolean = SplitScreen.offered): List<Row> = when (g) {
+        SettingsTabs.Group.LOOK -> listOfNotNull(Row.LANGUAGE, if (splitRow) Row.SPLIT_SCREEN else null)
         SettingsTabs.Group.ACCOUNT -> listOfNotNull(if (loginRow) Row.LOGIN else null, Row.GAME_ACCOUNT, Row.WINDOWS_ID,
             Row.BROWSER_LOGIN, if (pageSignOut) Row.PAGE_SIGN_OUT else null, if (winIdRestart) Row.WINDOWS_RESTART else null)
         SettingsTabs.Group.GRAPHICS -> (if (!driverRow) emptyList() else listOfNotNull(Row.GRAPHICS_DRIVER, if (driverRestart) Row.WINDOWS_RESTART else null)) +
@@ -305,6 +309,10 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
 
     private fun winIdRestart(): Boolean = WindowsId.showRestart(host.gameRunning(), SetupBridge.restarting, WindowsId.launched, Settings.windowsId) ||
         BrowserLogin.showRestart(host.gameRunning(), SetupBridge.restarting, BrowserLogin.launched, Settings.browserLogin)
+    /** issue 717: Split screen's choice is not the one the running game started with (it applies at the next game start) */
+    private fun splitPending(): Boolean = SplitScreen.pending(Settings.splitScreen, host.gameRunning())
+    /** Split screen's words beside its row now (English, Tr'd by the drawer), null = none */
+    fun splitNote(): String? = if (splitPending()) SplitScreen.NEXT_START else null
     private fun swapPending(): ScreenSwap.Pending =
         ScreenSwap.pending(Settings.swapScreens, ScreenSwap.inUseNow, host.gameRunning(), ScreenSwap.restart != null)
 
@@ -414,6 +422,12 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
                     out += Control(r, b, { Settings.windowsId = WindowsId.VALUES[k] }) }
                 GeneralTiles.Row.BROWSER_LOGIN -> segs(room, BrowserLogin.SEGMENTS).forEachIndexed { k, b ->
                     out += Control(r, b, { Settings.browserLogin = k == 1 }) }
+                GeneralTiles.Row.SPLIT_SCREEN -> segs(room, SPLIT_SEGMENTS).forEachIndexed { k, b ->
+                    out += Control(r, b, {
+                        val on = k == 1
+                        if (on != Settings.splitScreen) DiagLog.event("app", "Split screen set ${if (on) "on" else "off"} (from the next game start)")
+                        Settings.splitScreen = on
+                    }) }
                 GeneralTiles.Row.GRAPHICS_DRIVER -> GraphicsDriver.offered().let { list ->
                     segs(room, list.map { GraphicsDriver.words(it) }).forEachIndexed { k, b ->
                         out += Control(r, b, {
@@ -700,6 +714,11 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
             GeneralTiles.Row.WINDOWS_ID -> seg(c, cs, WindowsId.SEGMENTS, WindowsId.VALUES.indexOf(Settings.windowsId))
             GeneralTiles.Row.LOGIN -> UiKit.button(c, cs[0], if (host.loginSaved()) "Change" else "Save", UiKit.Button.UP)
             GeneralTiles.Row.BROWSER_LOGIN -> seg(c, cs, BrowserLogin.SEGMENTS, if (Settings.browserLogin) 1 else 0)
+            GeneralTiles.Row.SPLIT_SCREEN -> {
+                seg(c, cs, SPLIT_SEGMENTS, if (Settings.splitScreen) 1 else 0)
+                // a change applies at the next game start: said beside the row while the running game started with the other choice
+                splitNote()?.let { valueWord(c, it, cs[0].left - 20f, box.cy) }
+            }
             GeneralTiles.Row.GRAPHICS_DRIVER -> GraphicsDriver.offered().let { list ->
                 seg(c, cs, list.map { GraphicsDriver.words(it) }, GraphicsDriver.segment(Settings.graphicsDriver, list))
                 // the generic Adreno 7xx profile (the owner, 2026-12-01): the test driver is an experiment there, said beside the row
@@ -905,5 +924,7 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
         // the user's ruling 2026-11-23: the remembered one is handed over on Browser login only (the saved login still shows the
         // game's list), so the second word says where it skips (GameAccountHandover); its prefs value stays gameAccountAsk = false
         val GAME_ACCOUNT = listOf("Ask each time", GeneralTiles.REMEMBERED)
+        /** issue 717: Split screen's segments, Off first (the default, as Browser login's) */
+        val SPLIT_SEGMENTS = listOf("Off", "On")
     }
 }

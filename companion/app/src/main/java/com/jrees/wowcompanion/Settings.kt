@@ -322,6 +322,14 @@ object Settings {
         set(v) { if (v != swapScreens) { prefs?.edit()?.putBoolean(ScreenSwap.PREF, v)?.remove(ScreenSwap.FAILS_PREF)?.apply(); changed() } }
 
     /**
+     * SPLIT SCREEN (issue 717, the user's picks 12-18; SplitScreen): true = on a near-square screen (a Fold, unfolded) the game in the
+     * top half, DS Forever in the bottom half. Off by default (the floating panel). Applies at the next game start (SplitScreen.begin).
+     */
+    var splitScreen: Boolean
+        get() = prefs?.getBoolean(SplitScreen.PREF, false) ?: false
+        set(v) { if (v != splitScreen) { prefs?.edit()?.putBoolean(SplitScreen.PREF, v)?.apply(); changed() } }
+
+    /**
      * VOICE TYPING (the user's pick 2026-11-16: "On the Thor only by default. Online is used only after you pick it once"): This device
      * (the default), Online (the player's pick: here, or the voice sheet's "Use online voice"), Off (no X / mic on any box). App-wide,
      * like Language, not per character.

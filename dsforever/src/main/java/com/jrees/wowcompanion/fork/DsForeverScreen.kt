@@ -27,6 +27,7 @@ import com.jrees.wowcompanion.TapSinks
 import com.jrees.wowcompanion.RootPolicy
 import com.jrees.wowcompanion.ScreenSwap
 import com.jrees.wowcompanion.SingleScreen
+import com.jrees.wowcompanion.SplitScreen
 
 /**
  * ALL OF DS FOREVER ON THE BOTTOM SCREEN, DRAWN BY THE LAUNCHER ITSELF (the private fork; the rooms refactor S2, 2026-10-08: the user
@@ -118,6 +119,7 @@ class DsForeverScreen(private val context: Context) {
         running = true
         SingleScreen.request = singleHook                    // single screen mode: the wheel's button asks this DS Forever
         SingleScreen.keysAgain = keysAgainHook               // NPC: our activity on the other screen closed: the keys looked at again
+        splitOff = SplitScreen.onChange(splitHook)           // issue 717: the split starts / ends: the top window made again (update)
         // SLEEP (the user's ruling 2026-12-05): the lid's watcher, once per process (LidSleepRun)
         com.jrees.wowcompanion.LidSleepRun.start(context)
         // F8: a second built-in screen seen by this app before (saved): a two-screen device, never single screen mode by itself (a crash
@@ -156,6 +158,7 @@ class DsForeverScreen(private val context: Context) {
         if (ScreenSwap.restart === restartHook) ScreenSwap.restart = null
         if (SingleScreen.request === singleHook) SingleScreen.request = null
         if (SingleScreen.keysAgain === keysAgainHook) SingleScreen.keysAgain = null
+        splitOff?.invoke(); splitOff = null
         // the leak fix's review: the launcher's two hooks go back to "no game, not in front" (what they answered by now anyway: the game
         // detached above, the activity going) while still this DS Forever's - they kept it, and the launcher's activity it was made on,
         // until the next start (a back-out with the process kept, Streaming's end)
@@ -272,6 +275,8 @@ class DsForeverScreen(private val context: Context) {
         if (!relaunching) { com.jrees.wowcompanion.BottomSync.drop(); com.jrees.wowcompanion.DocMemory.shared.clear() }
         // issue 649: the bottom screen's waits on the game (the first-time D-pad prompt's "Loading your character") end with it
         if (!relaunching) runCatching { com.jrees.wowcompanion.GameLife.screenGone() }
+        // issue 717: the split ends with the game (a configuration relaunch keeps it: the same game goes on)
+        if (!relaunching) SplitScreen.end()
         // #568: the indoor maps may build from now on (once nobody looks at the launcher); a step that ended meanwhile starts again
         runCatching { com.jrees.wowcompanion.IndoorSchedulerStep.gameClosed(context) }
         Log.i(TAG, "game detached")
@@ -454,6 +459,7 @@ class DsForeverScreen(private val context: Context) {
             SingleStep.NONE -> {}
         }
         SingleScreen.offered = pick != null
+        splitLook(pick != null)
         if (SingleScreen.inUse) {
             anchorFinish("one screen mode")                          // the bottom screen is Android's launcher in the mode
             // (the review: a top window made at another size or on another display than the activity's now is made again)
@@ -726,6 +732,29 @@ class DsForeverScreen(private val context: Context) {
         savedTwo = true
         runCatching { context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean(TWO_SCREENS_SEEN, true).apply() }
         Log.i(TAG, "a second built-in screen: saved (no single screen mode by itself on this device)")
+    }
+
+    /** issue 717 (SplitScreen): the split's start / end heard (any thread): the windows looked at on the main thread */
+    private val splitHook: () -> Unit = { main.post { update() } }
+    private var splitOff: (() -> Unit)? = null
+
+    /**
+     * issue 717 SPLIT SCREEN, every [update]: the Look row shows on a near-square display 0 with no other screen ([SplitScreen.offeredFor];
+     * a device that showed a second built-in screen never), and a split in use ends for the run when a second screen comes or display 0
+     * is not near-square any more (the Fold folded): today's layout, one log line. Never anything on a device with the setting Off
+     */
+    private fun splitLook(other: Boolean) {
+        val m = runCatching { dm?.getDisplay(Display.DEFAULT_DISPLAY)?.mode }.getOrNull()
+        val w = m?.physicalWidth ?: 0
+        val h = m?.physicalHeight ?: 0
+        SplitScreen.offered = SplitScreen.offeredFor(w, h, other || sawSecond)
+        if (!SplitScreen.inUse) return
+        val why = when {
+            other -> SplitScreen.OTHER_SCREEN
+            m != null && !com.jrees.wowcompanion.TapShape.nearSquare(w, h) -> "${SplitScreen.NOT_NEAR_SQUARE} (${w}x$h)"
+            else -> null
+        } ?: return
+        if (SplitScreen.fallBack(why)) com.jrees.wowcompanion.DiagLog.event("app", "screens: split screen ended: $why")
     }
 
     /** our window is down: TapBridge has no companion screen to exclude */

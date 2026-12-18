@@ -265,6 +265,7 @@ object ProblemReport {
             runCatching { add("Game art: ${ArtHarvest.state.javaClass.simpleName}" + ((ArtHarvest.state as? ArtHarvest.State.Failed)?.let { " (${it.why})" } ?: "")) }
             add("Game running: ${LauncherHooks.gameUp()}")
             runCatching { add(ScreenSwap.line(Settings.swapScreens)) }   // #232: Swap screens and the display ids chosen
+            runCatching { add(SplitScreen.line(Settings.splitScreen)) }   // issue 717: the split, in use or why not
             runCatching { add(SingleScreen.line()) }            // single screen mode (11-25): on / off, why, the controller's trips
             runCatching { add(BottomSync.line()) }              // the bottom screen comes straight back (11-25): kept, shown again, rebuilt and why
             runCatching { add(PadDiag.line()) }                 // issues #16 / #84 / #116 / #147: did any press reach DS Forever

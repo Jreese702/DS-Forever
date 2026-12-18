@@ -16,10 +16,10 @@ import com.jrees.wowcompanion.SingleSub
 /**
  * SINGLE SCREEN MODE'S SMALL WINDOWS (SingleShell.sub: PLAY's docks, NPC's strip, CORE's hint plate): one more never-focused Dialog on
  * the launcher's activity (display 0, over the top window: made later, stacked above it), WRAP-sized, placed by [place] in top-screen
- * px with ONE window update, shown / gone by its decor's visibility (gone = no surface). It hosts one view ([put]). Never a display mode
+ * px with ONE window update (issue 717 split screen: the host's px are the bottom half's, [dy] = its top on display 0; 0 otherwise), shown / gone by its decor's visibility (gone = no surface). It hosts one view ([put]). Never a display mode
  * or a frame rate of its own (the game's panel mode is StreamRate's alone).
  */
-internal class SubWindow(activity: Activity, private val id: String, private val onDown: () -> Unit = {}) :
+internal class SubWindow(activity: Activity, private val id: String, private val dy: Int = 0, private val onDown: () -> Unit = {}) :
     android.app.Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen), SingleSub {
     private val slot = FrameLayout(activity)
     /** the 1535 polish (SingleFade): the root (the slot and its ghost), the last picture fading out, the fade running */
@@ -51,7 +51,7 @@ internal class SubWindow(activity: Activity, private val id: String, private val
             a.gravity = Gravity.TOP or Gravity.START
             a.windowAnimations = 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) a.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            a.x = bounds[0]; a.y = bounds[1]
+            a.x = bounds[0]; a.y = bounds[1] + dy
             a.width = (bounds[2] - bounds[0]).coerceAtLeast(1); a.height = (bounds[3] - bounds[1]).coerceAtLeast(1)
             a.title = "DSF one screen $id"
         }
@@ -78,7 +78,7 @@ internal class SubWindow(activity: Activity, private val id: String, private val
         if (bounds[0] == l && bounds[1] == t && bounds[2] == r && bounds[3] == b) return
         bounds = intArrayOf(l, t, r, b)
         val w = window ?: return
-        w.attributes = w.attributes.also { a -> a.x = l; a.y = t; a.width = (r - l).coerceAtLeast(1); a.height = (b - t).coerceAtLeast(1) }
+        w.attributes = w.attributes.also { a -> a.x = l; a.y = t + dy; a.width = (r - l).coerceAtLeast(1); a.height = (b - t).coerceAtLeast(1) }
     }
 
     /** added to the window manager on the first [shown] true; after that its decor's visibility alone */
