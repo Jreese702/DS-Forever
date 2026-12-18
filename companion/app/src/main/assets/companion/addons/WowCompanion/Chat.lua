@@ -1764,6 +1764,98 @@ WC.chatField = {
     name = function() return field and field.name or nil end,
 }
 
+-- issue 712 (a player: link a quest or an item in chat, to ask General or Guild for help with an elite quest): the app types a plain
+-- token "[Exact Name]" like any other text (so the buffer's length + hash check is unchanged and no new wire message exists); at Send,
+-- sendLine swaps each token for the game's own hyperlink of that name and sends ONCE, inside the player's press. A link is never typed
+-- by a simulated key and never sits in the buffer. Where a name's link comes from, in order: the Bags room's recent "Link in Chat"
+-- picks (WC.chatLinkKeep: so a picked item still links after it moved or was sold; this session only, never saved), the quest log
+-- (GetQuestLink: the quest ID form, else the log index form; the link's own text must equal the title), the bags, then worn gear (the
+-- link's text equals the name). No match: the text stays as typed. A player can also type "[Exact Name]" by hand. At most MAX links a
+-- message; the 255 limit counts the links ("too long with the links": nothing sent, the text kept). Never builds a link by hand; every
+-- game call in a pcall; no CVar, binding or macro. (A WC field, not a chunk local: this file is near Lua's 200.)
+WC.chatLink = { keep = {}, order = {}, KEEP = 8, MAX = 5 }
+function WC.chatLink.text(link)
+    if type(link) ~= "string" then return nil end
+    return link:match("|h%[(.-)%]|h")
+end
+-- remember a link the player picked (Bags "Link in Chat"); true when it had a name
+function WC.chatLinkKeep(link)
+    local L = WC.chatLink
+    local name = L.text(link)
+    if not name or name == "" then return false end
+    L.keep[name] = link
+    for i = #L.order, 1, -1 do if L.order[i] == name then table.remove(L.order, i) end end
+    table.insert(L.order, 1, name)
+    while #L.order > L.KEEP do L.keep[table.remove(L.order)] = nil end
+    return true
+end
+function WC.chatLink.quest(title)
+    local L = WC.chatLink
+    if type(C_QuestLog) ~= "table" then return nil end
+    local okN, n = pcall(C_QuestLog.GetNumQuestLogEntries)
+    if not okN or type(n) ~= "number" then return nil end
+    for i = 1, n do
+        local ok, info = pcall(C_QuestLog.GetInfo, i)
+        if ok and type(info) == "table" and not info.isHeader then
+            local qid = info.questID
+            local t = info.title
+            if type(t) ~= "string" and qid and type(C_QuestLog.GetTitleForQuestID) == "function" then
+                local okT, tt = pcall(C_QuestLog.GetTitleForQuestID, qid); t = okT and tt or nil
+            end
+            if t == title and type(GetQuestLink) == "function" then
+                for _, arg in ipairs({ qid or false, i }) do
+                    if arg then
+                        local okL, l = pcall(GetQuestLink, arg)
+                        if okL and L.text(l) == title then return l end
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+function WC.chatLink.item(name)
+    local L = WC.chatLink
+    local C = type(C_Container) == "table" and C_Container or nil
+    if C and type(C.GetContainerItemLink) == "function" and type(C.GetContainerNumSlots) == "function" then
+        local bags = {}
+        for b = 0, tonumber(NUM_BAG_SLOTS) or 4 do bags[#bags + 1] = b end
+        local ok5, n5 = pcall(C.GetContainerNumSlots, 5)
+        if ok5 and type(n5) == "number" and n5 > 0 then bags[#bags + 1] = 5 end
+        for _, b in ipairs(bags) do
+            local okN, n = pcall(C.GetContainerNumSlots, b)
+            for s = 1, (okN and type(n) == "number") and n or 0 do
+                local ok, l = pcall(C.GetContainerItemLink, b, s)
+                if ok and L.text(l) == name then return l end
+            end
+        end
+    end
+    if type(GetInventoryItemLink) == "function" then
+        for s = 1, 19 do
+            local ok, l = pcall(GetInventoryItemLink, "player", s)
+            if ok and L.text(l) == name then return l end
+        end
+    end
+    return nil
+end
+function WC.chatLink.resolve(name)
+    local L = WC.chatLink
+    return L.keep[name] or L.quest(name) or L.item(name)
+end
+-- out (its | already escaped) -> out with up to MAX tokens swapped for links, and how many
+function WC.chatLinkSwap(out)
+    local L = WC.chatLink
+    if type(out) ~= "string" or not out:find("[", 1, true) then return out, 0 end
+    local count = 0
+    out = out:gsub("%[([^%[%]|]+)%]", function(n)
+        if count >= L.MAX then return nil end
+        local ok, l = pcall(L.resolve, n)
+        if ok and type(l) == "string" then count = count + 1; return l end
+        return nil
+    end)
+    return out, count
+end
+
 -- returns ok, why
 local function sendLine(text, kind)
     local target = nil
@@ -1786,7 +1878,8 @@ local function sendLine(text, kind)
     if kind == "GUILD" and not yes(IsInGuild) then return false, "not in a guild" end
     -- a lone | starts an escape code in chat; || is the character itself (UNMEASURED on this build: the harness only)
     local out = text:gsub("|", "||")
-    if #out > TYPED_MAX then return false, "too long" end
+    local nl; out, nl = WC.chatLinkSwap(out)        -- issue 712: after the escape, so a link's own | is never doubled
+    if #out > TYPED_MAX then return false, nl > 0 and "too long with the links" or "too long" end
     local fn = (type(C_ChatInfo) == "table" and C_ChatInfo.SendChatMessage) or SendChatMessage
     if type(fn) ~= "function" then return false, "this build cannot send" end
     local ok = pcall(fn, out, kind, nil, target)

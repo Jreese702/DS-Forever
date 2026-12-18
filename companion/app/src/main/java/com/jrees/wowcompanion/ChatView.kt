@@ -997,6 +997,25 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         return true
     }
 
+    /**
+     * Issue 712: Link in Chat (the Quests room's More, the Bags room's Y): "[name]" into the composer at the caret, on the tab already
+     * open (the player picks General / Guild with the chip as usual). The add-on swaps it for the game's link at Send. [name] is the
+     * game's own (never translated). False (and a word why) when it cannot be typed or there is no room.
+     */
+    fun insertLink(name: String): Boolean {
+        val tok = ChatLinkToken.token(name) ?: run { say("This name can't be typed in chat"); return false }
+        keyboard.caret.sync(typed)
+        val (t, at) = ChatLinkToken.insert(typed, keyboard.caret.at, tok)
+            ?: run { say("No room for the link in this message"); return false }
+        viewOpen = false
+        quickFill = -1
+        if (sendEnabled) { setBoard(Board.KEYS); pad.focus = Focus.Field }
+        keyboard.caret.set(t, at)
+        setTyped(t)
+        afterAct()
+        return true
+    }
+
     /** MOVABLE HOME P2: Home's edit mode's chat menu, "Filters": the room opens on its checklist (on the All tab, its only home) */
     fun openFilters() { if (!tabNow().filters) openTab(ChatTabs.ALL_ID); setMenu(true) }
 

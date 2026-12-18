@@ -723,6 +723,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         bagsView = BagsView(this)
         // bags controller mode (bags session, AGENT_LOG 2026-09-28): the Bags room while the addon holds the controller
         bagsView.onController = { on, why -> onBagsController(on, why) }
+        // issue 712: Y > Link in Chat: the Chat room opens with "[Item Name]" in the composer (the add-on links it at Send)
+        bagsView.onLinkPicked = { n -> ui.post { showChatRoom(); chatView.insertLink(n) } }
         // bags-de1 (the user's list 2026-11-16: "The disenchant cast bar is visible"): the Disenchant grid's foot is Home's own cast bar,
         // painted by CastView from the same actionbar document; the grid's A starts it at the press
         bagsView.castBar = { c, r, now -> castView.drawCastInto(c, r, now) }
@@ -932,6 +934,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         questsView.psMenu.onPress = { psHandoff.playerPressed() }          // fix/desk-click-switch: the player's press ends the hand-off
         questsView.onFocusPicked = { id, on -> mapView.psRelease(); if (on) { mapView.pinRelease(); mapView.focusPicked(id) } else mapView.focusCleared(id) }
         questsView.onTrackPicked = { id -> mapView.playerTracked(id) }     // issue 650: the player's own track
+        // issue 712: More > Link in Chat: the Chat room opens with "[Quest Title]" in the composer (the add-on links it at Send)
+        questsView.onLinkPicked = { n -> ui.post { showChatRoom(); chatView.insertLink(n) } }
         // pg1: the Polestar tab's X / Y (the one pnav Skip / Previous tap), its fight state, and Home's / the Map room's "Choose your
         // path" row (D4): the Quests room straight on the choice
         questsView.onPolestarSkip = { prev -> polestarSkipTap(prev) }

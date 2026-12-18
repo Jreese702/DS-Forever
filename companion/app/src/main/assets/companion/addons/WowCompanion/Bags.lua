@@ -1776,10 +1776,12 @@ do
     end)
 end
 local COLS = 10                   -- the app's grid (v3, the room's full width: 10 to a row): the D-pad walks the same columns
--- USER PICK 2026-09-28 17:05: the destructive one last. bags-act1 (the user's pick 2026-11-13): Compare (gear only) before it
-local MENU = { "split", "bind", "compare", "destroy" }
+-- USER PICK 2026-09-28 17:05: the destructive one last. bags-act1 (the user's pick 2026-11-13): Compare (gear only) before it.
+-- issue 712: "Link in Chat" before Destroy (any item with a link; a fight too): no game action, the app's Chat composer gets the name
+local MENU = { "split", "bind", "compare", "link", "destroy" }
 -- bags-act1: Compare and the Destroy picker (one table: the main chunk's local count). Filled in below the menu.
-local ACT = { COMPARE_COL = 8, MAX = 40 }
+-- issue 712: LINK_COL = the menu's Link row by touch (bmvq 27, then column 13)
+local ACT = { COMPARE_COL = 8, LINK_COL = 13, MAX = 40 }
 local ctl = { on = false, mode = "grid", bag = 0, slot = 1, pick = nil, menu = 1, amount = 1,
               seq = 0, mv = 0, note = nil, use = nil, open = false, shut = {} }
 -- a /reload starts seq at 0 again; the app keys "have I tapped this use yet" on (sid, use.seq)
@@ -4195,7 +4197,8 @@ menuUsable = function()
     local info = infoAt(ctl.bag, ctl.slot)
     local n = info and SN(function() return info.stackCount end) or 1
     local cap = capture()
-    return { n > 1, cap ~= nil and type(WC.spellsBindItem) == "function", ACT.isGear(itemAt(ctl.bag, ctl.slot)), not InCombatLockdown() }
+    return { n > 1, cap ~= nil and type(WC.spellsBindItem) == "function", ACT.isGear(itemAt(ctl.bag, ctl.slot)),
+             TIP.link(ctl.bag, ctl.slot) ~= nil, not InCombatLockdown() }
 end
 
 -- ---------------------------------------------------------------- bags-act1: COMPARE + THE DESTROY PICKER (see the header)
@@ -4633,6 +4636,15 @@ local function onPress(key)
                 ctl.armId = itemAt(ctl.bag, ctl.slot); ctl.amount = 1; ctl.mode = "split"; report(nil)
             elseif what == "bind" then
                 ACT.bindBox()                                   -- bags-bindbox1: the Spellbook's Bind box for this item
+            elseif what == "link" then
+                -- issue 712: the item's name goes to the app's Chat composer as "[Name]"; Chat.lua keeps the link, so the name still
+                -- links at Send after the item moved or was sold. No game action (one request, keyed by sid + seq like Search)
+                local l = TIP.link(ctl.bag, ctl.slot)
+                local name = type(l) == "string" and l:match("|h%[(.-)%]|h") or nil
+                if not name or name == "" then toGrid("link-none"); return end
+                if type(WC.chatLinkKeep) == "function" then pcall(WC.chatLinkKeep, l) end
+                ctl.act = { k = "link", seq = ctl.seq + 1, name = name }
+                toGrid("link")
             end
         end
     elseif ctl.mode == "bindbox" then
@@ -5088,6 +5100,7 @@ function WC._bagsShutTap(col)
     if col == HT.COL then HT.armAt = GetTime(); return true end              -- bags-htip1: Home's tooltip ask, its slot tap next
     if col == BAR.SEARCH_DONE_COL then BAR.searchDone(); return true end      -- the app's keyboard closed
     if col == ACT.COMPARE_COL then ACT.menuPick("compare"); return true end   -- bags-act1: the menu's Compare row by touch
+    if col == ACT.LINK_COL then ACT.menuPick("link"); return true end         -- issue 712: the menu's Link in Chat row by touch
     if col == BAR.TRASH_COL or col == BAR.TRASH_ITEM_COL then WC._bagsTrashTap(col); return true end   -- bags-trash1: the can
     if col == DE.TAP_COL then                                                  -- bags-de1: a finger on the strip's Disenchant icon
         if not ctl.on then tryTake() end
