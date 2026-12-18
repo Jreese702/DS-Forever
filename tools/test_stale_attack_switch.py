@@ -239,6 +239,17 @@ check(off(A), "(7) Auto Shot said not running: the switch let go", pre(A))
 check("repeat-stale" in swaps(A, n0), "(7) a faceswap says why: repeat-stale", swaps(A, n0))
 check(clean(A) == {}, "(7) clean", clean(A))
 
+# ---------------------------------------------------------------- (7b) a classic Shoot Bow with Throw known (the review)
+B = world()
+B.execute('KNOWN[2764] = true; REPEAT[2764] = false; KNOWN[2480] = true; REPEAT[2480] = true')   # Throw known but idle, Shoot Bow running
+start(B, "START_AUTOREPEAT_SPELL")
+wait(B, 3)
+check(on(B), "(7b) Shoot Bow running (Throw known, idle) on a living enemy: stays on", pre(B))
+B.execute('REPEAT[2480] = false')
+wait(B, 1.2)
+check(off(B), "(7b) Shoot Bow said not running: the switch let go", pre(B))
+check(clean(B) == {}, "(7b) clean", clean(B))
+
 # ---------------------------------------------------------------- (8) the game cannot say: nothing cleared
 N = world()
 N.execute('CANSAY = false')               # no IsCurrentSpell answer (CUR empty) and UnitCanAttack answers nothing

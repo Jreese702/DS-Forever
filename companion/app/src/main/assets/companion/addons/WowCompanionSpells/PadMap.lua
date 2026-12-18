@@ -7022,7 +7022,9 @@ WC.padMap = {
 -- An answer the game cannot give (no such function, no such spell known) clears nothing. READ ONLY: no CVar, binding or macro is written
 -- (PV stays "m247" in this branch: the tools tests pin it; the test build's merge moves PV and the pins together)
 R.AA_GONE = 2
-R.AR_IDS = { 75, 5019, 3018, 2764 }                                   -- Auto Shot, Shoot (wand), Shoot (bow / gun), Throw
+-- Auto Shot, Shoot (wand), Shoot (one ranged spell), Throw, and the per-weapon Shoot Bow / Shoot Gun / Shoot Crossbow a classic
+-- warrior or rogue knows instead of 3018 (the review: one known-but-idle Throw would otherwise say "not running" while a Shoot Bow ran)
+R.AR_IDS = { 75, 5019, 3018, 2764, 2480, 7918, 7919 }
 -- Auto Attack current? true / false, or nil when the game cannot say
 R.aaCur = function()
     local v = TB(function() return C_Spell.IsCurrentSpell(6603) end)

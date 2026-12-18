@@ -130,15 +130,17 @@ class LogSieveTest {
             }
             add(l("23:14:00.000", 4000, 'W', "WCMEM", "main thread stalled 2400 ms"))
             add(l("23:14:01.000", 4000, 'I', "WCMEM", "kill logging: the game was killed by lmkd (adj 0)"))
+            // review: a one-off WCMEM line from the session's start (the launch settings) is not a repeating line: important, kept
+            add(0, l("22:58:57.000", 4000, 'I', "WCMEM", "launch: video memory cap 1536 MB (12 GB device)"))
         }
         val s = LogSieve.sieve(lines)
         val pssKept = s.lines().count { it.contains("I WCMEM: pss ") }
         val memKept = s.lines().count { it.contains(" WCMEM: ") && !it.startsWith("  ") }
-        assertTrue("WCMEM capped: $memKept", memKept <= LogSieve.MAX_MEM + 2)          // + the stall and the kill (important)
+        assertTrue("WCMEM capped: $memKept", memKept <= LogSieve.MAX_MEM + 3)          // + the stall, the kill and the launch line (important)
         assertTrue(pssKept in 1..LogSieve.MAX_MEM)
         assertTrue(s.contains("WCMEM: $pss #159"))                                            // the newest kept
         assertFalse(s.contains("WCMEM: $pss #0\n"))                                           // the oldest cut
-        val memHead = s.indexOf("===== memory watch, the newest ${LogSieve.MAX_MEM} =====")
+        val memHead = s.indexOf("===== memory watch (its repeating lines), the newest ${LogSieve.MAX_MEM} =====")
         val impHead = s.indexOf("===== errors, crashes, exits, setup and sign-in =====")
         assertTrue(memHead in 0 until impHead)
         assertTrue(s.contains("older ones cut]"))
@@ -146,6 +148,7 @@ class LogSieveTest {
         assertTrue(s.indexOf("main thread stalled") > impHead)                             // W level: important as before
         assertTrue(s.indexOf("was killed by lmkd") > impHead)                              // a kill: important as before
         assertTrue(s.indexOf("settings backup") > impHead)
+        assertTrue(s.indexOf("launch: video memory cap") > impHead)                        // a one-off WCMEM line: important, not capped
         // every pad / bar line kept (ordinary), and with the memory part and the important part the newest of them sit within the
         // report worker's ~65 KB comment cut, counted from the end
         assertEquals(40, s.lines().count { it.contains("WCPAD: faceswap") })

@@ -14,8 +14,8 @@ package com.jrees.wowcompanion
  *   and its pss line every 5 s (with the pageout lines and Android's avc refusals of its sysfs reads, logged under its name) filled the
  *   whole uploaded logs.txt - 159 WCMEM lines, and not one WCPAD / WCLOG / recording line of the 5 minutes the player recorded. Now
  *   WCMEM's routine lines keep only their newest [MAX_MEM] in their own part, between the summary and the important part; its avc
- *   refusals are summarised as noise; a WCMEM line at W / E level or with an important word (a kill, a crash, out of memory) stays in
- *   the important part as before.
+ *   refusals are summarised as noise; a WCMEM line at W / E level or with an important word (a kill, a crash, out of memory), and every
+ *   one-off WCMEM line (launch settings, trims, reliefs: not a pss / owners / pageout line), stays in the important part as before.
  */
 object LogSieve {
     const val MAX_ORDINARY = 1_500
@@ -57,9 +57,13 @@ object LogSieve {
         else -> null
     }
 
-    /** the memory watch's routine line (pss, pageout, relief, owners): kept in its own part, the newest [MAX_MEM] */
+    /** the memory watch's REPEATING lines (the 5 s pss sample, the owners line, the pageout lines) - the ones that filled the upload */
+    private val MEM_ROUTINE = listOf("pss ", "owners (", "pageout (")
+    /** the memory watch's routine line: kept in its own part, the newest [MAX_MEM]. Review: only the repeating lines - the one-off
+     *  WCMEM lines (the launch settings, a trim from Android, a relief, loading screens, the kill logging state) are rare and say what
+     *  a long session's memory story needs, so they stay in the important part as before and are not pushed out by the pss samples */
     fun memWatch(l: Line): Boolean = l.tag == MEM_TAG && l.level != 'W' && l.level != 'E' && l.level != 'F' && l.level != 'A' &&
-        !IMPORTANT_WORDS.containsMatchIn(l.msg)
+        MEM_ROUTINE.any { l.msg.startsWith(it) } && !IMPORTANT_WORDS.containsMatchIn(l.msg)
 
     fun important(l: Line): Boolean = l.level == 'E' || l.level == 'F' || l.level == 'A' || l.tag in CRASH_TAGS ||
         l.tag in SETUP_TAGS || l.tag in ERROR_TAGS || l.tag == MEM_TAG || IMPORTANT_WORDS.containsMatchIn(l.msg)   // WCMEM: what memWatch leaves (W level, a kill)
@@ -95,7 +99,7 @@ object LogSieve {
             }
         }
         if (mem.isNotEmpty()) {
-            out.append("\n===== memory watch, the newest $MAX_MEM =====\n")
+            out.append("\n===== memory watch (its repeating lines), the newest $MAX_MEM =====\n")
             if (mem.size > MAX_MEM) out.append("[${mem.size - MAX_MEM} older ones cut]\n")
             mem.takeLast(MAX_MEM).forEach { out.append(it).append('\n') }
         }
