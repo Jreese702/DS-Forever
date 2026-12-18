@@ -548,6 +548,18 @@ namespace DsfDesktop.Tests
             }
         }
 
+        /// <summary>THE UNPACK LIMIT is the Thor's (ThirdPartyAddons.unpackMax): Manners' textures unpack 5x, past the old x1.5 + 50 MB
+        /// ("Manners failed (the package unpacks too large)"); a tenfold zip is still refused; nothing past 4 GB</summary>
+        [Test]
+        public static void TheUnpackLimitFitsMannersNotBombs()
+        {
+            A.True(PcAddons.UnpackMax(20_683_466L) >= 105_257_962L, "Manners 1.15.28: 20.7 MB unpacks to 105.3 MB");
+            A.True(PcAddons.UnpackMax(1_479_966_451L) >= 1_479_966_451L, "Spoken Quests' 1.48 GB audio");
+            A.True(PcAddons.UnpackMax(17_465_672L) < 17_465_672L * 10, "tenfold is a bomb");
+            A.Eq(PcAddons.MaxUnpack, PcAddons.UnpackMax(1_999_000_000L));
+            A.Eq(51_500_000L, PcAddons.UnpackMax(1_000_000L));                         // a small one: x1.5 + 50 MB is still the floor
+        }
+
         static string Stamp(DateTime utc) => utc.ToLocalTime().ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
 
         static string Bk(string iface, string name)

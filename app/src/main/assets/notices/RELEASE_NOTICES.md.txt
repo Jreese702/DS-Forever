@@ -115,7 +115,7 @@ what ships.
 Settings > Add-ons downloads these from their own publishers' releases only when the player installs them
 (Polestar: the quest-guide prompt), each checked for its pinned size and SHA-256 before it goes in. None is
 inside the APK or redistributed by DS Forever; each package's own licence and notice files go into the game's
-AddOns with it. Pins as of 2026-12-15 (sizes and digests are GitHub's own, read from the GitHub API; the
+AddOns with it. Pins as of 2026-12-18 (sizes and digests are GitHub's own, read from the GitHub API; the
 Polestar, Spoken and Manners pins were brought up to date by PR 628 by divinesitcom):
 
 | Add-on | Version (tag) | Asset | Bytes | SHA-256 | Source | Licence |
@@ -126,7 +126,7 @@ Polestar, Spoken and Manners pins were brought up to date by PR 628 by divinesit
 | Spoken Places (was Zones) | places-audio/v2.1.0 | SpokenPlacesAudio-2.1.0.zip | 456,216,109 | dc61d74619f40d7f91fa2ab8e547046a43dadac82d6095e07dd82ea335196e4b | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
 | Spoken Readables (was Books) | readables-audio/v2.3.0 | SpokenReadablesAudio-2.3.0.zip | 475,448,118 | 7ef8d681a54b8b36c3096763795d45ec85f086df1135a70668f9fe7695bebbfa | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
 | Spoken Bosses (new, opt-in) | bosses-audio/v1.0.0 | SpokenBossesAudio-1.0.0.zip | 157,070,901 | 9d023d923bbf7894d0f92fec025ff99bbfb64cba42b86d1659874f422e1e71d6 | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
-| Manners (was v1.15.26) | v1.15.27 | Manners-v1.15.27.zip | 20,679,502 | 8660408bb6636adbe0ca76d732e870fdb0ff797aa590648b8752e9be73250323 | github.com/fpsacha/Manners releases (was CurseForge's CDN) | MIT (Sacha); bundled Ace3, LibStub, LibDataBroker, LibDBIcon, LibRangeCheck, LibSharedMedia (LGPL-2.1), and since 1.15.19 four fonts (Cinzel, Alegreya, MedievalSharp, IM Fell English; SIL OFL 1.1, each licence beside it in its Fonts folder), listed in its THIRD-PARTY-NOTICES.md |
+| Manners (was v1.15.27) | v1.15.28 | Manners-v1.15.28.zip | 20,683,466 | 4fea09901fbe67aaa55b316c810ed6c7edcf619229340ac9c353e518920c4dbb | github.com/fpsacha/Manners releases (was CurseForge's CDN) | MIT (Sacha); bundled Ace3, LibStub, LibDataBroker, LibDBIcon, LibRangeCheck, LibSharedMedia (LGPL-2.1), and since 1.15.19 four fonts (Cinzel, Alegreya, MedievalSharp, IM Fell English; SIL OFL 1.1, each licence beside it in its Fonts folder), listed in its THIRD-PARTY-NOTICES.md |
 | Forever Loot Sparkles (optional, off; was v2.1.0) | v2.2.0 | ForeverLootSparkles-v2.2.0-forever.zip | 28,288 | b546e46b0bc1c70c6bfd506678f1ac7e82fe1be8814e0aeba9d06d7fac437aec | github.com/svengabr/ForeverLootSparkles releases | GPL-3.0-or-later (Sven, "conoar" on CurseForge; LICENSE is the GPL-3.0 text) |
 | Forever Smart Graphics (TEST BUILDS ONLY; was v1.1.0) | v1.1.1 | ForeverSmartGraphics-v1.1.1.zip | 223,284 | bf4394cf607390c0fb35afa887c43a269f90572488d501c4242026346801d505 | github.com/racha/forever-smart-graphics releases | MIT (HouseLegend) |
 | QuestTrail (unchanged) | 3.2.1 | QuestTrail-3.2.1.zip | 7,656,314 | 3e1c72b7a159d2d895d8bee46c059d49c02fe0d54e3098b4abe5342fd98ad8b2 | CurseForge file CDN, file 9234965 | MIT (Krom) |
@@ -151,6 +151,14 @@ C:/dsf-work/thirdparty-review/fsg-1.1.0/REVIEW.md, on the build PC).
 
 Manners' GitHub v1.11.0 asset digest equals the old CurseForge pin's (20dc080b...), so the source move keeps the
 same publisher.
+
+Manners v1.15.28 (2026-12-18, the next test build; was v1.15.27, held since 1.0.58 for a test build, the owner's pick 12-18;
+the newest Manners release): GitHub's size and digest from the GitHub API, recomputed from one download of the pinned zip; every
+licence file unchanged. The same six folders, 952 files and saved variables (MannersDB; MannersAchievementsDB), every name PadMap
+uses still there; no new CVar, binding or macro write (every such line the same as 1.15.27's). Its own thank-you lines, Shadow
+Protection kept for yourself, and food picked by the smallest stack, all options of its own; nothing PadMap reads. It unpacks to
+105 MB (its .tga textures, as 1.15.27 did), past DS Forever Desktop's old x1.5 + 50 MB limit ("Manners failed (the package unpacks
+too large)"); Desktop now takes the Thor's own limit (x1.5 + 50 MB, or x8, never past 4 GB), after the pinned size and SHA-256.
 
 Polestar v0.5.0.2 and Manners v1.15.27 (2026-12-15, test 1673; were v0.4.5.2 and v1.15.26; Manners 1.15.28 is out and not taken,
 the owner's pick): GitHub's sizes and digests from tools/check_addon_pins.py and the GitHub API, each recomputed from one download
