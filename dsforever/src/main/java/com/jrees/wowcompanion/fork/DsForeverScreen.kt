@@ -93,7 +93,8 @@ class DsForeverScreen(private val context: Context) {
         // the bottom screen comes straight back (F2): a display that comes back by a state / flags / mode change (no remove + add) is
         // looked at too, once its changes settle (a sleep's OFF / ON comes as several)
         // (the bottom anchor, round 3 E: the settle starts over at once if the bottom display is not ON now - not only at a look)
-        override fun onDisplayChanged(displayId: Int) { anchorSettleBreak(); openFails = 0; topFails = 0; main.removeCallbacks(displaySettle); main.postDelayed(displaySettle, DISPLAY_SETTLE_MS) }
+        // issue 717 review: a Fold folding / unfolding changes display 0's shape without a remove + add (TapBridge.displayChanged)
+        override fun onDisplayChanged(displayId: Int) { com.jrees.wowcompanion.TapBridge.displayChanged(context, displayId); anchorSettleBreak(); openFails = 0; topFails = 0; main.removeCallbacks(displaySettle); main.postDelayed(displaySettle, DISPLAY_SETTLE_MS) }
     }
     // the bottom anchor: a display's state change (the lid / the sleep turning the bottom panel OFF) disarms it here, once settled
     private val displaySettle: Runnable = Runnable { anchorDisarmCheck("a display changed"); update() }

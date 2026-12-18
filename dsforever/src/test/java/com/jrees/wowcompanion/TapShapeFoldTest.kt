@@ -48,6 +48,34 @@ class TapShapeFoldTest {
         assertNull(TapShape.sinkPoint(10.0, 10.0, 1280.0, 720.0, 2160, 1856, 2160, 1856, 0 to 720))
     }
 
+    @Test fun aFoldUnfoldingDropsTheCachedSize() {
+        // issue 717 review: cached folded (the cover screen 2376x968), now unfolded - and the other way round
+        assertTrue(TapShape.forgetOnChange(2376 to 968, 2160 to 1856, null))
+        assertTrue(TapShape.forgetOnChange(2160 to 1856, 2376 to 968, null))
+        // no change, nothing cached, unreadable, or a refused fresh read: kept
+        assertFalse(TapShape.forgetOnChange(2160 to 1856, 2160 to 1856, null))
+        assertFalse(TapShape.forgetOnChange(null, 2160 to 1856, null))
+        assertFalse(TapShape.forgetOnChange(2376 to 968, null, null))
+        assertFalse(TapShape.forgetOnChange(2376 to 968, 0 to 1856, null))
+        assertFalse(TapShape.forgetOnChange(2376 to 968, 2160 to 1856, "display 0 read back the companion screen's 2160x1856"))
+        // why: with the stale folded cache the near-square gate refuses; with the size read again it takes the tap
+        assertNull(TapShape.sinkPoint(10.0, 10.0, 1280.0, 720.0, 2376, 968, 2160, 1856, 1280 to 720))
+        assertNotNull(TapShape.sinkPoint(10.0, 10.0, 1280.0, 720.0, 2160, 1856, 2160, 1856, 1280 to 720))
+    }
+
+    @Test fun theThorAndTheDuoNeverDropTheCachedSize() {
+        // the Thor: display 0 1920x1080; a sleep / state change reads the same; a wrong read of the bottom screen (1240x1080,
+        // near-square) is panelRefusal's (the companion screen known, or another screen's size) - kept either way
+        assertFalse(TapShape.forgetOnChange(1920 to 1080, 1920 to 1080, null))
+        val thorBottom = TapShape.panelRefusal(1240, 1080, 1240 to 1080, listOf(1240 to 1080))
+        assertNotNull(thorBottom)
+        assertFalse(TapShape.forgetOnChange(1920 to 1080, 1240 to 1080, thorBottom))
+        assertFalse(TapShape.forgetOnChange(1920 to 1080, 1240 to 1080, TapShape.panelRefusal(1240, 1080, null, listOf(1240 to 1080))))
+        // the Duo / a Nova: 16:9 and 4:3 panels, never near-square, kept even if a read differs
+        assertFalse(TapShape.forgetOnChange(1920 to 1080, 1280 to 960, null))
+        assertFalse(TapShape.forgetOnChange(1280 to 960, 1920 to 1080, null))
+    }
+
     @Test fun theThorAndTheDuoAreUnchanged() {
         // the Thor (1920x1080): a matching game screen is shapeOk's, as before; a mismatch (#305's 1542x1080) is still refused,
         // even with an X screen of the pad's shape

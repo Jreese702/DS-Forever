@@ -62,6 +62,20 @@ object TapShape {
     fun nearSquare(w: Int, h: Int): Boolean = w > 0 && h > 0 && maxOf(w, h).toDouble() / minOf(w, h) < NEAR_SQUARE
 
     /**
+     * Issue 717 review: on display 0 changing ([TapBridge.displayChanged]), should TapBridge's cached display 0 ([cached], landscape)
+     * be forgotten for a [fresh] read of its physical mode (landscape; null = unreadable)? Only when a Fold folds or unfolds: the
+     * fresh read differs, one of the two is near-square ([nearSquare]), and the fresh read is not itself a refused one ([refusal]:
+     * [panelRefusal]'s answer for it, e.g. display 0 reading back the companion screen). The Thor's display 0 (1920x1080) and the
+     * Duo's never change shape and are never near-square, and a wrong near-square read on the Thor (its bottom screen's 1240x1080) is
+     * [panelRefusal]'s: the cache is never dropped there. Pure.
+     */
+    fun forgetOnChange(cached: Pair<Int, Int>?, fresh: Pair<Int, Int>?, refusal: String?): Boolean {
+        if (cached == null || fresh == null || refusal != null || fresh == cached) return false
+        if (fresh.first <= 0 || fresh.second <= 0) return false
+        return nearSquare(cached.first, cached.second) || nearSquare(fresh.first, fresh.second)
+    }
+
+    /**
      * Issue 717: the tap for game px ([gx], [gy]) of a [pw] x [ph] game screen when [shapeOk] said no, or null (refuse, as before).
      * Only on a near-square display 0 ([d0w] x [d0h], TapBridge's read) with the taps going to the launcher's X server: there a tap
      * line's display px become a fraction of the game's own X screen again (InputSink.play divides by its [tapW] x [tapH]), so the

@@ -141,6 +141,26 @@ object TapBridge {
     /** drop the cached size: a display was added or removed, so it is worth reading again */
     fun forgetPanel() { display0 = null }
 
+    /**
+     * Issue 717 review: display [displayId] changed (DsForeverScreen's listener). A Fold folding or unfolding keeps display 0 and only
+     * changes its mode, so no display is added or removed: the cached size is dropped here when display 0 now reads another shape and
+     * one of the two is near-square (TapShape.forgetOnChange). The Thor and the Duo never drop it (never near-square; a wrong read is
+     * panelRefusal's), so their taps are exactly as before.
+     */
+    fun displayChanged(ctx: Context, displayId: Int) {
+        if (displayId != Display.DEFAULT_DISPLAY) return
+        val cached = display0 ?: return
+        runCatching {
+            val dm = ctx.getSystemService(DisplayManager::class.java) ?: return
+            val mode = dm.getDisplay(Display.DEFAULT_DISPLAY)?.mode ?: return
+            val w = maxOf(mode.physicalWidth, mode.physicalHeight); val h = minOf(mode.physicalWidth, mode.physicalHeight)
+            if (TapShape.forgetOnChange(cached.x to cached.y, w to h, TapShape.panelRefusal(w, h, companionPanel(dm), otherPanels(dm)))) {
+                display0 = null
+                Log.i(TAG, "display 0 changed shape (${cached.x}x${cached.y} -> ${w}x$h): its size is read again")
+            }
+        }.onFailure { Log.w(TAG, "display 0 change unreadable: ${it.message}") }
+    }
+
     /** the companion screen's own panel, landscape, or null while it is not up or cannot be read */
     private fun companionPanel(dm: DisplayManager): Pair<Int, Int>? {
         val id = companionDisplayId

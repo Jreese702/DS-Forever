@@ -45,11 +45,20 @@ internal object PanelFit {
      * Issue 717 (a Galaxy Fold, unfolded: 2160x1856 = 1.16): a near-square panel (under [NEAR_SQUARE]) takes 16:9, letterboxed,
      * not a forced 4:3 - the game's own shape, and the one a split layout's top half will want. 4:3 (1.33) and wider are as before.
      */
-    fun defaultFor(w: Int, h: Int): String? {
+    fun defaultFor(w: Int, h: Int): String? = defaultFor(w, h, letterboxNearSquare = true)
+
+    /**
+     * Issue 717 review: the default size for a display Swap screens moved the game to (containerPanel's swapped read) - the rule as
+     * it was before issue 717 (a near-square panel 4:3), so a dual-screen device that is not a Thor (a Duo, an AYANEO Pocket DS)
+     * swapped onto a near-square second panel keeps exactly today's container. Only display 0 (a Fold, unfolded) takes the new rule.
+     */
+    fun swappedDefaultFor(w: Int, h: Int): String? = defaultFor(w, h, letterboxNearSquare = false)
+
+    private fun defaultFor(w: Int, h: Int, letterboxNearSquare: Boolean): String? {
         if (w <= 0 || h <= 0) return null
         val r = maxOf(w, h).toFloat() / minOf(w, h)
         return when {
-            r < NEAR_SQUARE -> com.winlator.container.Container.DEFAULT_SCREEN_SIZE_16_9
+            letterboxNearSquare && r < NEAR_SQUARE -> com.winlator.container.Container.DEFAULT_SCREEN_SIZE_16_9
             r < 1.5f -> com.winlator.container.Container.DEFAULT_SCREEN_SIZE_4_3
             r < 1.7f -> com.winlator.container.Container.DEFAULT_SCREEN_SIZE_16_10
             else -> com.winlator.container.Container.DEFAULT_SCREEN_SIZE_16_9
@@ -58,7 +67,7 @@ internal object PanelFit {
 
     /**
      * Issue 595: the panel the container's SHAPE follows. Display 0's ([display0]) as before, except with Swap screens moving the game
-     * to another display ([swapped]: that display's [defaultFor], null when the game is on display 0 or it can not be read) on a device
+     * to another display ([swapped]: that display's [swappedDefaultFor], null when the game is on display 0 or it can not be read) on a device
      * that is not a Thor ([thor]): there the game's own screen. Taps are unaffected (TapBridge's display-0 pixels are a fraction of the
      * game's screen either way: InputSink divides by display 0's size again). The Thors keep today's container exactly.
      */
