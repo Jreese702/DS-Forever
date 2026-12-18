@@ -2891,7 +2891,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     private fun singleSync(why: String) {
         val s = single ?: return
         if (!singleReady || shell.hostGone()) return
-        val look = SingleLook.of(singleIn(), SingleVision.on)
+        // issue 717: the split's bottom half shows Home's page while the player plays (SingleLook.forSplit); else as [SingleLook.of]
+        val look = SingleLook.forSplit(SingleLook.of(singleIn(), SingleVision.on), s.bottomHalf)
         homeView.restElsewhere = look.root == SingleLook.Root.GONE && room == Room.HOME
         if (!look.menu) menuStripHide(false)                              // the bar back before the docks lend it (the 1536 DS menu)
         // the 1535 polish (SingleFade): while the window shows, what it shows is noted (every sync and the 100 ms poll) - its picture is

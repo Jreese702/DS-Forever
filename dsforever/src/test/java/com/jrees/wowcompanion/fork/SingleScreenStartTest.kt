@@ -65,11 +65,11 @@ class SingleScreenStartTest {
 
     @Test fun updateOpensTheWindowTheModeWants() {
         val u = source().substringAfter("private fun update() {").substringBefore("/** our window is down")
-        val single = u.substringAfter("when (singleStep(").substringBefore("if (pick == null) {")
+        val single = u.substringAfter("val step = singleStep(").substringBefore("if (pick == null) {")
         assertTrue("the button shows with a second screen", single.contains("SingleScreen.offered = pick != null"))
         assertTrue("single: the top window, nothing on the other screen", single.contains("if (SingleScreen.inUse) {") &&
             single.contains("shown = openTop()") && single.contains("companionGone()") && single.contains("return"))
-        assertTrue("decided before the two-screen code", u.indexOf("when (singleStep(") in 0 until u.indexOf("if (pick == null) {"))
+        assertTrue("decided before the two-screen code", u.indexOf("val step = singleStep(") in 0 until u.indexOf("if (pick == null) {"))
         assertTrue("a fight's retry is one runnable", single.contains("main.removeCallbacks(deviceRetry); main.postDelayed(deviceRetry, SingleScreen.DEVICE_RETRY_MS)"))
         // the switch: one host at a time (the old window closes before update() opens the other), posted
         val t = source().substringAfter("internal fun toggleSingle(").substringBefore("/** one of our activities is up")
@@ -95,7 +95,7 @@ class SingleScreenStartTest {
     @Test fun aReopenFromTheBottomScreenKeepsSingleScreenMode() {
         val u = source().substringAfter("private fun update() {").substringBefore("/** our window is down")
         val wait = u.indexOf("if (singleWaitsForTop(SingleScreen.inUse, swap, game)) {")
-        assertTrue("the wait is decided before the mode's own steps", wait in 0 until u.indexOf("when (singleStep("))
+        assertTrue("the wait is decided before the mode's own steps", wait in 0 until u.indexOf("val step = singleStep("))
         assertTrue("a stale top window is made again", u.contains("if (shown !is TopWindow || (shown as TopWindow).stale()) {"))
         val e = source().substringAfter("fun end(activity: Activity) {").substringBefore("\n        }")
         assertTrue("a configuration relaunch keeps the mode", e.contains("it.relaunching = activity.isChangingConfigurations; it.stop()"))

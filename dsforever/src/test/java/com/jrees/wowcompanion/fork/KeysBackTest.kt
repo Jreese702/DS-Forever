@@ -104,7 +104,7 @@ class KeysBackTest {
         val sub = source("SingleSub.kt")
         assertTrue(sub.contains("override fun dispatchTouchEvent(ev: MotionEvent): Boolean {") &&
             sub.contains("if (ev.actionMasked == MotionEvent.ACTION_DOWN) onDown()"))
-        assertTrue("the top window's small ones carry the hook", source("TopWindow.kt").contains("SubWindow(activity, id) { screen.ourTouch() }"))
+        assertTrue("the top window's small ones carry the hook", source("TopWindow.kt").contains("SubWindow(activity, id, split?.splitY ?: 0) { screen.ourTouch() }"))
         // the plate's priorities: a timed note over the stuck words never ends them (SingleScreen.Plate)
         assertTrue(source("TopWindow.kt").contains("private val plate = SingleScreen.Plate()"))
     }

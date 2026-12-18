@@ -14,6 +14,9 @@ interface SingleShell {
     val screenH: Int
     /** the centred panel: SingleScreen.panelBox(screenW, screenH), (left, top, right, bottom) */
     val box: IntArray
+    /** issue 717 split screen: this window is the bottom half of display 0 (the game in the top half, never under it):
+     *  PLAY shows Home's page there ([SingleLook.forSplit]); false = over the game, as always */
+    val bottomHalf: Boolean get() = false
     /** the second screen's display id on a two-screen device (NPC: our activities go there), else null */
     val otherDisplay: Int?
     /** what shows now ([SingleLook.of]); main thread, applies only changes */

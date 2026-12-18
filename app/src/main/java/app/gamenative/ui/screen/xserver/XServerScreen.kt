@@ -57,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.layout
 import app.gamenative.MainActivity
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -351,6 +352,19 @@ private fun updatePortraitGameHostHeight(
 ) {
     val params = gameHost.layoutParams ?: return
     val host = gameHost.parent as? View
+    // issue 717 split screen: the game's view is its 16:9 box, centred in the top half (the AndroidView: Modifier.splitTop) - only
+    // while the halves are laid (SplitScreen.halves: the bottom half's window wanted), never over an empty half
+    if (!isPortrait && host != null && com.jrees.wowcompanion.SplitScreen.halves()) {
+        if (host.paddingTop != 0) host.setPadding(host.paddingLeft, 0, host.paddingRight, host.paddingBottom)
+        splitGameHost(gameHost, params, host.width, host.height, screenSize)
+        return
+    }
+    // (the split's end: back to the whole view, as every other start has it - untouched otherwise)
+    if (params.width != ViewGroup.LayoutParams.MATCH_PARENT || (params as? FrameLayout.LayoutParams)?.gravity == Gravity.CENTER) {
+        params.width = ViewGroup.LayoutParams.MATCH_PARENT
+        (params as? FrameLayout.LayoutParams)?.gravity = FrameLayout.LayoutParams.UNSPECIFIED_GRAVITY
+        gameHost.layoutParams = params
+    }
     val topInset = if (isPortrait && host != null) portraitCutoutTopInset(host, belowCutout) else 0
     if (host != null && host.paddingTop != topInset) {
         host.setPadding(host.paddingLeft, topInset, host.paddingRight, host.paddingBottom)
@@ -366,6 +380,57 @@ private fun updatePortraitGameHostHeight(
         gameHost.layoutParams = params
     }
 }
+
+/**
+ * issue 717 SPLIT SCREEN: the game host's size for a [hostW] x [hostH] top half - the X screen's ([screenSize], 16:9 when unreadable)
+ * box by the renderer's own rule (SplitScreen.gameBox), centred: the fixed-size surface (PR 615) is shown whole, never stretched, and
+ * the touch pad's mapping (its view is the whole top half) lands on it
+ */
+private fun splitGameHost(gameHost: View, params: ViewGroup.LayoutParams, hostW: Int, hostH: Int, screenSize: String) {
+    if (hostW <= 0 || hostH <= 0) return
+    val (xw, xh) = parseScreenSize(screenSize) ?: (com.jrees.wowcompanion.SplitScreen.GAME_W to com.jrees.wowcompanion.SplitScreen.GAME_H)
+    val b = com.jrees.wowcompanion.SplitScreen.gameBox(hostW, hostH, xw, xh)
+    val w = b[2] - b[0]
+    val h = b[3] - b[1]
+    val lp = params as? FrameLayout.LayoutParams
+    if (params.width == w && params.height == h && lp?.gravity == Gravity.CENTER) return
+    params.width = w
+    params.height = h
+    lp?.gravity = Gravity.CENTER
+    gameHost.layoutParams = params
+}
+
+/**
+ * issue 717 SPLIT SCREEN: the game's AndroidView in the TOP half of the screen ([on]; SplitScreen.plan's line, the same one DS Forever's
+ * window takes below it), so no touch in the bottom half reaches the touch pad or the X server. Off = as it always was
+ */
+private fun Modifier.splitTop(on: Boolean): Modifier = if (!on) this else this.layout { m, c ->
+    val top = if (c.hasBoundedWidth && c.hasBoundedHeight) com.jrees.wowcompanion.SplitScreen.plan(c.maxWidth, c.maxHeight)?.splitY else null
+    val p = m.measure(if (top == null) c else androidx.compose.ui.unit.Constraints.fixed(c.maxWidth, top))
+    layout(p.width, p.height) { p.place(0, 0) }
+}
+
+/**
+ * issue 717 SPLIT SCREEN at the game's start: the setting ([com.jrees.wowcompanion.SplitScreen.PREF], read as ScreenSwap reads its
+ * own), display 0's physical mode, any other screen, Swap screens and a portrait container decide it (SplitScreen.begin); a game that
+ * was running already (a configuration relaunch: PluviaApp.xEnvironment kept) keeps the choice it started with. The setting On and no
+ * split = one log line saying why (today's layout)
+ */
+private fun splitStart(context: Context, portrait: Boolean) = runCatching {
+    val saved = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        .getBoolean(com.jrees.wowcompanion.SplitScreen.PREF, false)
+    val fresh = PluviaApp.xEnvironment == null
+    val dm = context.getSystemService(android.hardware.display.DisplayManager::class.java)
+    val mode = dm?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.mode
+    val other = dm?.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION)?.any { it.isValid } == true
+    val swap = saved && com.jrees.wowcompanion.ScreenSwap.inUse(context)
+    val why = com.jrees.wowcompanion.SplitScreen.begin(saved, fresh, mode?.physicalWidth ?: 0, mode?.physicalHeight ?: 0, other, swap, portrait)
+    if (com.jrees.wowcompanion.SplitScreen.inUse) Timber.i("Split screen: the game in the top half, DS Forever in the bottom half")
+    why?.let { line ->
+        Timber.i("%s", line)
+        runCatching { com.jrees.wowcompanion.DiagLog.init(context); com.jrees.wowcompanion.DiagLog.event("app", "screens: $line") }
+    }
+}.onFailure { Timber.w(it, "split screen start") }
 
 private fun extractExecutableBasename(path: String): String {
     if (path.isBlank()) return ""
@@ -464,9 +529,35 @@ fun XServerScreen(
         PluviaApp.setActiveSuspendPolicy(suspendPolicy)
     }
 
+    // issue 717 SPLIT SCREEN (SplitScreen): decided once as this game's screen is first composed, before its view is made; a game
+    // already running (a configuration relaunch) keeps the choice it started with. Off (the default) / not near-square / a second
+    // screen = nothing changes below
+    remember(container.id) { splitStart(context, container.isPortraitMode) }
+    // splitOn = the split in use (the landscape lock, from the start: the bottom window is laid for a landscape window); splitHalves =
+    // the halves laid now (SplitScreen.halves: single screen mode on by the device too, up to its start's grace later). The game starts
+    // whole and narrows ONCE when the bottom half's window is wanted: a layout change of this AndroidView only (Modifier.splitTop and
+    // the game host's LayoutParams; key(isPortrait) keeps the view, the X server and its fixed-size surface) - never the game over an
+    // empty half, and no timer to undo a narrowing if single screen mode is refused (DsForeverScreen falls the split back then)
+    var splitOn by remember { mutableStateOf(com.jrees.wowcompanion.SplitScreen.inUse) }
+    var splitHalves by remember { mutableStateOf(com.jrees.wowcompanion.SplitScreen.halves()) }
+    DisposableEffect(Unit) {
+        val look = { splitOn = com.jrees.wowcompanion.SplitScreen.inUse; splitHalves = com.jrees.wowcompanion.SplitScreen.halves() }
+        val off = com.jrees.wowcompanion.SplitScreen.onChange(look)
+        val offSingle = com.jrees.wowcompanion.SingleScreen.onChange(look)
+        look()
+        onDispose {
+            off(); offSingle()
+            // the review: this game's screen gone for good (not a configuration relaunch) ends the split even if the game never attached
+            // to DS Forever (an early exit during the start: detachGame's own end is not reached then)
+            com.jrees.wowcompanion.SplitScreen.gameScreenGone(activity?.isChangingConfigurations == true)
+        }
+    }
+
     PluviaApp.events.emit(
         AndroidEvent.SetAllowedOrientation(
             if (container.isPortraitMode) EnumSet.of(Orientation.PORTRAIT)
+            // issue 717: landscape-locked while split (the halves are a landscape layout; no rotation flips the window's size)
+            else if (splitOn) EnumSet.of(Orientation.LANDSCAPE, Orientation.REVERSE_LANDSCAPE)
             else PrefManager.allowedOrientation,
         ),
     )
@@ -1845,9 +1936,12 @@ fun XServerScreen(
     val isPortrait = container.isPortraitMode
     // var launchedView by rememberSaveable { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxSize()) {
+        // issue 717 split screen: the bottom half is DS Forever's window; under it (and while it shows nothing) black, never the game
+        if (splitHalves) Box(modifier = Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black))
         key(isPortrait) {
         AndroidView(
         modifier = Modifier
+            .splitTop(splitHalves && !isPortrait)
             .fillMaxSize()
             .pointerHoverIcon(PointerIcon.Default)
             .pointerInteropFilter { event ->

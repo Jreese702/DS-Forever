@@ -25,6 +25,7 @@ import com.jrees.wowcompanion.SingleLook
 import com.jrees.wowcompanion.SingleScreen
 import com.jrees.wowcompanion.SingleShell
 import com.jrees.wowcompanion.SingleSub
+import com.jrees.wowcompanion.SplitScreen
 
 /**
  * SINGLE SCREEN MODE'S WINDOW ON THE TOP SCREEN (SingleScreen; the user, 2026-11-25: "We need to rebuild all of our menus and features to
@@ -84,19 +85,32 @@ internal class TopWindow(private val activity: Activity, private val screen: DsF
     private fun liveSize(): IntArray =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) activity.windowManager.currentWindowMetrics.bounds.let { intArrayOf(it.width(), it.height()) }
         else { val p = android.graphics.Point(); @Suppress("DEPRECATION") activity.windowManager.defaultDisplay.getRealSize(p); intArrayOf(p.x, p.y) }
-    private val size: IntArray = liveSize()
+    /** the activity's window size this window was made at ([stale]) */
+    private val made: IntArray = liveSize()
+    /**
+     * SPLIT SCREEN (issue 717, SplitScreen): with the split in use at the making, this window is the BOTTOM HALF of display 0 only (the
+     * game's view is the top half: XServerScreen), its rooms in the centred panel of that half; null = the whole screen over the game,
+     * as always (every Thor, the Duo, a phone, a near-square screen with the setting Off)
+     */
+    private val split: SplitScreen.Plan? = if (splitWanted()) SplitScreen.plan(made[0], made[1]) else null
+    /** the host's size: the bottom half while split, else the activity's window */
+    private val size: IntArray = split?.let { intArrayOf(it.w, it.bottomH) } ?: made
     /** the display this window was made on */
     private val madeOn: Int = activity.display?.displayId ?: Display.DEFAULT_DISPLAY
     override val screenW: Int get() = size[0]
     override val screenH: Int get() = size[1]
-    override val box: IntArray = SingleScreen.panelBox(size[0], size[1])
+    override val box: IntArray = split?.box ?: SingleScreen.panelBox(size[0], size[1])
     override val otherDisplay: Int? get() = screen.otherScreen()
+    /** the split's bottom half: PLAY is Home's page here, not an empty half (SingleLook.forSplit) */
+    override val bottomHalf: Boolean get() = split != null
 
     /** the review (2026-11-25): the real display (a window made while the activity was on the bottom screen said 0) */
     override val displayId: Int get() = activity.display?.displayId ?: Display.DEFAULT_DISPLAY
     /** the activity moved to another display or another size since this window was made: DsForeverScreen makes it again (its host's
      *  box, docks and strips are laid for the size it was made at) */
-    fun stale(): Boolean = displayId != madeOn || !liveSize().contentEquals(size)
+    /** issue 717: the split's change (it starts with a game, ends with it or by a fall-back) makes the window again too; while split
+     *  a portrait read of the landscape-locked activity is a moment of the rotation, never a rebuild ([SplitScreen.sizeStale]) */
+    fun stale(): Boolean = displayId != madeOn || (split != null) != splitWanted() || SplitScreen.sizeStale(made, liveSize(), split != null)
     override fun close() { closing = true; runCatching { dismiss() } }
     override val alive: Boolean get() = up && !closing
     override val parked: Boolean get() = parkedNow
@@ -187,7 +201,13 @@ internal class TopWindow(private val activity: Activity, private val screen: DsF
         w?.attributes = w?.attributes?.also { a ->
             a.windowAnimations = 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) a.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            // issue 717 split screen: the bottom half only, at the activity window's px (the top half's touches stay the game's)
+            split?.let { p ->
+                a.gravity = android.view.Gravity.TOP or android.view.Gravity.START
+                a.x = 0; a.y = p.splitY; a.width = p.w; a.height = p.bottomH
+            }
         }
+        if (split != null) w?.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
         // display 0 has system bars: hidden, a swipe shows them for a moment (Swap screens' activity does the same)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             w?.setDecorFitsSystemWindows(false)
@@ -209,7 +229,8 @@ internal class TopWindow(private val activity: Activity, private val screen: DsF
             context.getSystemService(android.hardware.display.DisplayManager::class.java)?.getDisplay(id)
                 ?.let { d -> activity.createDisplayContext(d).resources.displayMetrics.densityDpi }
         }
-        com.jrees.wowcompanion.DiagLog.event("app", "screens: one screen window up (${screenW} x ${screenH}, $top dpi; the other screen " +
+        com.jrees.wowcompanion.DiagLog.event("app", "screens: one screen window up (${screenW} x ${screenH}, $top dpi" +
+            (split?.let { "; split screen: $it" } ?: "") + "; the other screen " +
             (other?.let { "$it dpi" } ?: "none") + ")")
     }
 
@@ -500,7 +521,7 @@ internal class TopWindow(private val activity: Activity, private val screen: DsF
      *  made while parked starts parked (GONE until the return, as the others) */
     override fun sub(id: String): SingleSub {
         if (!up) return NoSub
-        return subs.getOrPut(id) { SubWindow(activity, id) { screen.ourTouch() }.also { if (parkedNow) it.park(true) } }
+        return subs.getOrPut(id) { SubWindow(activity, id, split?.splitY ?: 0) { screen.ourTouch() }.also { if (parkedNow) it.park(true) } }
     }
     private object NoSub : SingleSub {
         override fun put(v: View?) {}
@@ -557,6 +578,9 @@ internal class TopWindow(private val activity: Activity, private val screen: DsF
     }
 
     companion object {
+        /** issue 717: a window made now is the split's bottom half (the split in use, single screen mode on for a one-screen device) */
+        fun splitWanted(): Boolean = SplitScreen.halves()   // the same rule the game's view narrows by (XServerScreen)
+
         /** the hint plate: 640 x 72 at y 216 on a 1080-line screen (below Trail's compass, y 4..80, and Hub's target bar under it); 640
          *  x 104 for a note on two lines (UiKit.singleHintH) */
         const val HINT_W = com.jrees.wowcompanion.UiKit.SINGLE_HINT_W
