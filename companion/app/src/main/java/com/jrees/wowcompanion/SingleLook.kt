@@ -139,4 +139,19 @@ object SingleLook {
             else -> PLAY                                                                                      // 11
         }
     }
+
+    /**
+     * ISSUE 717 SPLIT SCREEN (SplitScreen; the user's pick: the game in the top half, "DS Forever in the bottom half ... like a DS"): the
+     * top window is the bottom half then, never over the game, so PLAY there is Home's page, as the Thor's bottom screen shows it
+     * while the player plays - FULL, no dim, taking the half's touches, Home's page (not the docks). Home's page asks no pad
+     * (CompanionHost.bottomWantsPad: Home alone never does), so the game keeps every key, as on the Thor. Every other look is as
+     * [of] says: a room / the pause wheel / an NPC window take the half as in the floating mode; the launch cover and the strips
+     * (the waiting page's row, the type tool, LB's party picture, the fight's rolls) are their own windows and stay as they are.
+     * [split] false (every Thor, the Duo, a wide phone, a near-square screen with the setting Off) = [l] unchanged.
+     */
+    fun forSplit(l: Look, split: Boolean): Look =
+        if (split && l.play && l.sheet == null && !l.menu) SPLIT_PLAY else l
+
+    /** PLAY in the split's bottom half: Home's page, no dim (the game is not under it), touchable, no play docks */
+    val SPLIT_PLAY = Look(Frame.FULL, 0f, true, Root.HOME, docks = false)
 }

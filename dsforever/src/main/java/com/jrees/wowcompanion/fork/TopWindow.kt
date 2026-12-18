@@ -101,6 +101,8 @@ internal class TopWindow(private val activity: Activity, private val screen: DsF
     override val screenH: Int get() = size[1]
     override val box: IntArray = split?.box ?: SingleScreen.panelBox(size[0], size[1])
     override val otherDisplay: Int? get() = screen.otherScreen()
+    /** the split's bottom half: PLAY is Home's page here, not an empty half (SingleLook.forSplit) */
+    override val bottomHalf: Boolean get() = split != null
 
     /** the review (2026-11-25): the real display (a window made while the activity was on the bottom screen said 0) */
     override val displayId: Int get() = activity.display?.displayId ?: Display.DEFAULT_DISPLAY
