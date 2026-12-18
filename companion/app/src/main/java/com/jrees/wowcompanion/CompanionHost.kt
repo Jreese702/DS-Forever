@@ -5569,7 +5569,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "chat" -> msg.optJSONObject("chat")?.let { chatView.update(it); homeView.onChat(it); PreviewStage.feedChat(it) }
             // the game's world notice (Chat chat21: the shard transfer's countdown) over Home's chat: current only (a replayed one is old)
             "notice" -> if (current) homeView.onNotice(msg)
-            "chatt", "chatq", "chatlink" -> {
+            "chatt", "chatq", "chatlink" -> if (msg.optString("type") == "chatt" && msg.optString("op") == "bounce") {
+                if (current) homeView.onBounce()          // issue 716: the player's own whisper went to nobody online (Chat.lua's own whisper's answer)
+            } else {
                 chatView.onDoc(msg)      // Chat's rework: typed / quick chat answers, link tooltips
                 if (current && ::interactView.isInitialized) interactView.onChatAnswer(msg)     // 1.0.8: an NPC window's field (chat22)
                 if (current && ::macrosView.isInitialized) macrosView.onChatAnswer(msg)           // the Macros room's field (chat22)

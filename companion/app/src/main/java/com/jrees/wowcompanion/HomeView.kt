@@ -68,7 +68,7 @@ class HomeView(
     private val auras = HomeAuras()
     private val quests = HomeQuests()
     // the checklist's hidden lines push nothing out; issue 693: what the chat tab open shows (All: the checklist)
-    private val chat = HomeChatTail(counts = { chatView.tabShows(it.ch, it.chan, it.who) })
+    private val chat = HomeChatTail(counts = { chatView.tabShows(it.ch, it.chan, it.who, it.bounce) })
     private var pad: JSONObject? = null
     /** the small map's zone band: the game minimap's text (the subzone, else the zone) and the zone's PvP type when sent */
     private var zoneText = ""
@@ -2069,6 +2069,14 @@ class HomeView(
             goAt = -1L
             if (!took) Log.i(TAG, "world refresh: refused (${msg.optString("why")})")
         }
+        chatPane.invalidate()
+        chatView.worldChanged()
+    }
+
+    /** issue 716: Chat.lua's "bounce" (the game said nobody by that name is playing, within 5 s of the player's own whisper): a note over
+     *  Home's chat pane and the Chat room's log (chatWorld), whatever the checklist; the whisper target stays for a retry */
+    fun onBounce() {
+        bnet = NoticeModel.bounce(bnet, android.os.SystemClock.uptimeMillis())
         chatPane.invalidate()
         chatView.worldChanged()
     }
@@ -6307,7 +6315,7 @@ class HomeView(
                 // the Chat room's checklist (the user, 2026-11-16: "check ... all of the message types that I care about seeing"): the
                 // pane shows the same types the room does
                 // issue 693: the chat tab open (the room's, in step): All = the checklist, a specific tab every line of its own
-                if (!chatView.tabShows(l.ch, l.chan, l.who)) continue
+                if (!chatView.tabShows(l.ch, l.chan, l.who, l.bounce)) continue
                 if (dockGround && sheetChip != 0 && !SingleRound2.chipShows(sheetChip, l.ch, l.chan)) continue      // round 2's chips
                 var lay = layoutOf(l, width)
                 if (y - lay.height < top) {

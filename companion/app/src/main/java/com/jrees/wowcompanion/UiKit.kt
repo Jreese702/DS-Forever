@@ -6625,10 +6625,10 @@ object UiKit {
         val s = scale
         val a = (alpha.coerceIn(0f, 1f) * 255f).toInt()
         val x0 = rect.left + 6f * s; val y0 = rect.top + 6f * s
-        val light = b.t == NoticeModel.T_ON || b.t == NoticeModel.T_OFF
+        val light = b.t == NoticeModel.T_ON || b.t == NoticeModel.T_OFF || b.t == NoticeModel.T_BOUNCE
         val icon = when (b.t) {
             NoticeModel.T_ON -> "status_online"
-            NoticeModel.T_OFF -> "status_offline"
+            NoticeModel.T_OFF, NoticeModel.T_BOUNCE -> "status_offline"
             NoticeModel.T_INVITE, NoticeModel.T_PENDING -> "tab_friends"
             NoticeModel.T_BCAST -> "icon_chat"
             else -> "tab_guild"
@@ -6650,6 +6650,7 @@ object UiKit {
             NoticeModel.T_PENDING -> listOf(Triple(Tr.t("Friend requests: ${b.n}"), blue, false))
             NoticeModel.T_BCAST -> if (b.text != null) listOf(Triple(friend, blue, true), Triple(": " + b.text, grey, true))
                                    else listOf(Triple(friend, blue, true), Triple(" " + Tr.t("posted a broadcast"), grey, false))
+            NoticeModel.T_BOUNCE -> listOf(Triple(Tr.t("Not delivered: that player isn't online"), Theme.warn, false))   // issue 716
             else -> if (b.name != null) listOf(Triple(Tr.t("Community invite") + ": ", grey, false), Triple(b.name, blue, true))
                     else listOf(Triple(Tr.t("Community invite"), blue, false))
         }

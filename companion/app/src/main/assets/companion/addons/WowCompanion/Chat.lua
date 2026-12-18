@@ -426,6 +426,24 @@ do
     end
 end
 function WC.notFound.key(name) return type(name) == "string" and (name:match("^[^-]+") or name):lower() or nil end
+-- issue 716: the last whisper THIS add-on sent (sendLine: the composer, a preset, /w, Reply), so the game's "No player named ..." answer
+-- to it is told to the app (op "bounce") and its row shows whatever the app's checklist says. Runtime only: nothing saved, nothing written.
+local BOUNCE_S = 5
+function WC.notFound.sent(target)
+    if type(GetTime) ~= "function" then return end
+    local k = WC.notFound.key(target)
+    WC.notFound.last = k and { k = k, at = GetTime() } or nil
+end
+function WC.notFound.bounce(text)
+    local nf = WC.notFound
+    local l = nf.last
+    text = str(text)
+    if not l or not nf.pat or not text then return false end
+    local ok, who = pcall(string.match, text, nf.pat)
+    if not ok or not who or nf.key(who) ~= l.k then return false end
+    nf.last = nil                                  -- one answer per send
+    return type(GetTime) == "function" and GetTime() - l.at <= BOUNCE_S
+end
 function WC.notFound.qt()
     -- chat37 (#400): QuestTrail loaded is enough. test61 kept this to the app's QuestTrail mode, which is retired (never on again)
     local f = type(C_AddOns) == "table" and C_AddOns.IsAddOnLoaded
@@ -456,7 +474,8 @@ do
 end
 
 local function onChatEvent(event, ...)
-    if event == "CHAT_MSG_SYSTEM" and WC.notFound.hide((...)) then return end
+    local bounced = event == "CHAT_MSG_SYSTEM" and WC.notFound.bounce((...)) or false     -- issue 716
+    if event == "CHAT_MSG_SYSTEM" and not bounced and WC.notFound.hide((...)) then return end
     if STATE_EVENTS[event] then
         if talkChanged() then dirty = true end
         return
@@ -522,7 +541,12 @@ local function onChatEvent(event, ...)
         row.cls = classFor(guid)
         if row.dir ~= "out" and isMe(guid) then row.me = true end
     end
+    if bounced then row.bounce = true end        -- issue 716: the answer to the player's own whisper shows whatever the checklist says
     add(row)
+    if bounced then
+        -- issue 716: the app's "Not delivered" note; no name on the wire (the game's own line above carries it, as every system line)
+        pcall(function() WC.send(WC.encode({ type = "chatt", v = CHATV, op = "bounce", ok = false, why = "offline" })); WC.push() end)
+    end
 end
 
 -- Core.lua still calls these two names. Neither is reached once WC.CHAT_EVENTS is empty, but an
@@ -1766,6 +1790,7 @@ local function sendLine(text, kind)
     local fn = (type(C_ChatInfo) == "table" and C_ChatInfo.SendChatMessage) or SendChatMessage
     if type(fn) ~= "function" then return false, "this build cannot send" end
     local ok = pcall(fn, out, kind, nil, target)
+    if ok and kind == "WHISPER" then WC.notFound.sent(target) end      -- issue 716: its "No player named ..." answer bounces
     return ok, (not ok) and "the game refused it" or nil
 end
 

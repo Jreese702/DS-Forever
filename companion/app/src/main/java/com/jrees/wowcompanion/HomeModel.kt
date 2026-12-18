@@ -860,6 +860,8 @@ data class HomeChatLine(
     /** b126 (the user: "the different link colors should also show in the home module"): each link's name and its game colour as
      *  hex ("rrggbb"), in order (Chat.lua chat16's `lc`, the same data the Chat room colours with) */
     val lc: List<Pair<String, String>> = emptyList(),
+    /** issue 716: the game's "No player named ..." answer to the player's own whisper (Chat.lua's `bounce`): shows whatever the checklist */
+    val bounce: Boolean = false,
 )
 
 /**
@@ -933,6 +935,7 @@ class HomeChatTail(private val keep: Int = 40, private val counts: (HomeChatLine
                 a.optJSONObject(k)?.let { l -> l.optString("c").takeIf { it.length == 6 }?.let { l.optString("n") to it } }
             }
         } ?: emptyList(),
+        bounce = o.optBoolean("bounce", false),
     )
 }
 
