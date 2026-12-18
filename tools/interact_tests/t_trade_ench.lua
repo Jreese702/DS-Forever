@@ -25,6 +25,10 @@ function UnitClass(u) return "Warrior", "WARRIOR" end
 -- the waiting spell
 TGT, ENCH = false, true
 SpellIsTargeting = function() return TGT end
+-- what the waiting spell can land on: an item (SCT / SCTI) or not (a ground-target or unit-target spell)
+SCT, SCTI = true, false
+SpellCanTargetItem = function() return SCT end
+SpellCanTargetItemID = function() return SCTI end
 C_Spell = { TargetSpellIsEnchanting = function() return ENCH end }
 local SLOT7 = { name = "the game's TradeRecipientItem7ItemButton" }
 rawset(_G, "TradeRecipientItem7ItemButton", SLOT7)
@@ -68,6 +72,24 @@ chk("(b) ... the cell has no action", CELL.a.type == nil)
 chk("(b) ... the stop count starts at 0", td.stop == 0, td.stop)
 pcall(N.build, d)
 chk("(b) ... A is no binding (petA nil), B the trade's Cancel", N.petA == nil and N.petB == "WowCompanionTradeCancel", tostring(N.petA) .. " " .. tostring(N.petB))
+
+-- (b2) a spell waits for a target that is no item (ground / unit): nothing armed, your own slots still work, B still Cancel
+TGT, SCT, SCTI = true, false, false
+d = build(); td = d.trade
+chk("(b2) a non-item pick: no tgt, no e7", td.tgt == nil and td.e7 == nil, tostring(td.tgt) .. " " .. tostring(td.e7))
+chk("(b2) ... the cell has no action", CELL.a.type == nil, CELL.a.type)
+N.cur = "tslot p 1"
+pcall(N.build, d)
+chk("(b2) ... no jump, A no binding, B the trade's Cancel", N.cur == "tslot p 1" and N.petA == nil and N.petB == "WowCompanionTradeCancel",
+    tostring(N.cur) .. " " .. tostring(N.petA) .. " " .. tostring(N.petB))
+local okb2, whyb2 = ACT.tradeout("1")
+chk("(b2) ... your own slots do not refuse with Stop the spell first", whyb2 ~= "Stop the spell first", whyb2)
+-- SpellCanTargetItemID alone is an item pick too
+SCTI = true
+chk("(b2) SpellCanTargetItemID true: tgt", build().trade.tgt == "ench")
+SCT, SCTI = true, false
+TGT = false
+build()
 
 -- (c) an enchant waits for its target
 TGT = true

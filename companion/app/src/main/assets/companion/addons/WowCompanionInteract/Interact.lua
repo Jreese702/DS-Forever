@@ -2528,7 +2528,11 @@ end
 -- Diagnostics (N.trd.log): WCINT lines in the app's log (cap probe "trade"), numbers / flags / short words only: never an item's or a
 -- player's name, never an item id. Everything hangs on N.trd (the main chunk is at Lua's 200-local limit).
 N.trd.E7_COL = 3
-function N.trd.tgtNow() return TB(function() return SpellIsTargeting() end) == true end
+-- a pick for an ITEM only (as Bags' KIT.on): a ground-target or unit-target spell also makes SpellIsTargeting true, never this
+function N.trd.tgtNow()
+    if TB(function() return SpellIsTargeting() end) ~= true then return false end
+    return TB(function() return SpellCanTargetItem() end) == true or TB(function() return SpellCanTargetItemID() end) == true
+end
 function N.trd.tgtKind() return TB(function() return C_Spell.TargetSpellIsEnchanting() end) == true and "ench" or "use" end
 function N.trd.t7()
     local r = R(function() return GetTradeTargetItemInfo(N.trd.SLOTS) end)
