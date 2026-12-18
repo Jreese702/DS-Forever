@@ -5447,6 +5447,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "aggroack" -> if (current) AggroDoc.ack(msg)?.let { a -> Log.i("WCMAP", "aggro: ack ${a.op} k ${a.k} s ${a.s} ${if (a.ok) "ok" else "refused ${a.why ?: ""}"}") }
             // the LT / RT probe's lines (PadMap, test builds only): logged so one logcat read finds "WCPROBE LTRT"
             "wcprobe" -> if (LtRtProbe.testBuild()) Log.i("WCPROBE", msg.optString("w").take(400))
+            // issue 720's log line (ActionBar nbar57): a reactive spell grey under its own sweep on the add-on's top bar, said for the report
+            "greycd" -> if (current) CoolingLook.greyCdLine(msg)?.let { Log.i("WCCAST", it); DiagLog.event("cast", it) }
             // QuestieDB's pins and spawn spots for one map (Quests' q21 pair; Map draws them)
             "qdbpins" -> { mapView.onQdbPins(msg); worldMapRoom.onQdbPins(msg) }
             "qdbnodes" -> { mapView.onQdbNodes(msg); worldMapRoom.onQdbNodes(msg) }

@@ -53,4 +53,17 @@ class CoolingLookTest {
         assertTrue("the hold badge too", cast.contains("HoldArt.stateFilter(it.u, it.m, it.r, cooling = sw > 0f)"))
         assertTrue(kt("HoldArt.kt").contains("CoolingLook.shade(HoldCast.badgeShade(u, m, r), cooling)"))
     }
+
+    /** the 12-17 run's leftover: the add-on's top bar (ActionBar nbar57) says a grey-under-its-sweep spell; the app's line for the report */
+    @Test fun theTopBarsGreyCooldownLine() {
+        val d = org.json.JSONObject().put("type", "greycd").put("v", "nbar57").put("id", 6572).put("p", 3).put("r", 1).put("fight", true).put("n", 2)
+        assertEquals("top bar: spell 6572 drawn not-usable grey under its own cooldown sweep (button 3, the game's duration, in a fight; 2 this login)",
+            CoolingLook.greyCdLine(d))
+        d.put("r", 2).put("fight", false)
+        assertTrue(CoolingLook.greyCdLine(d)!!.contains("the learned estimate, out of a fight"))
+        assertEquals(null, CoolingLook.greyCdLine(org.json.JSONObject().put("type", "greycd")))
+        // current only, never replayed; logged for the report
+        assertTrue(DocMemory.SKIP.contains("greycd"))
+        assertTrue(kt("CompanionHost.kt").contains("\"greycd\" -> if (current) CoolingLook.greyCdLine(msg)?.let { Log.i(\"WCCAST\", it); DiagLog.event(\"cast\", it) }"))
+    }
 }

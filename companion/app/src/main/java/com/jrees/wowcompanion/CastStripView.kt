@@ -804,5 +804,19 @@ object CoolingLook {
     fun usable(u: Int, ownCooling: Boolean): Boolean = u == 1 || ownCooling
     /** Cooldown numbers for an own cooldown ([ownCooling]: the GCD never has any), with the setting [on] - usable or not */
     fun numbers(ownCooling: Boolean, on: Boolean): Boolean = ownCooling && on
+
+    /**
+     * ISSUE 720'S LOG LINE (the 12-17 run's leftover): the add-on's own top-screen bar (ActionBar nbar57) still draws a reactive spell
+     * not-usable grey under its own cooldown's sweep; its "greycd" document (numbers only: the spell's id, the button, the sweep's
+     * route, in a fight, the count this login; once a spell a minute in the add-on) becomes this line for the report's log. Null = not
+     * one (no spell id).
+     */
+    fun greyCdLine(msg: org.json.JSONObject): String? {
+        val id = msg.optInt("id", 0)
+        if (id <= 0) return null
+        val route = when (msg.optInt("r", 0)) { 1 -> "the game's duration"; 2 -> "the learned estimate"; else -> "?" }
+        return "top bar: spell $id drawn not-usable grey under its own cooldown sweep (button ${msg.optInt("p", 0)}, $route, " +
+            "${if (msg.optBoolean("fight", false)) "in a fight" else "out of a fight"}; ${msg.optInt("n", 0)} this login)"
+    }
 }
 

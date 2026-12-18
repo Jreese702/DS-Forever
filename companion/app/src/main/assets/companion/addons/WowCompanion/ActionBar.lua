@@ -2,6 +2,12 @@
 -- nbar1 (issue #195 "Adaptative layout for action bars port to main screen", the user 2026-11-12: a "Nintendo" choice next to On / Off /
 -- Dynamic for the top screen's action bar, DS Forever's Nintendo-layout bar REPLACING the stock one in the same spot, the live layer
 -- only, cooldown + charge sweeps by the duration-object route with a dim fallback): WC.nbar / WC.nbarSet, at "THE NINTENDO BAR" below.
+-- nbar57 ISSUE 720'S LOG LINE (the 12-17 run's leftover; a warrior: "vengeance's cooldown doesnt show while the attack actually is on
+-- cooldown"): a reactive spell (Revenge, Overpower, Riposte...) reads not usable for its whole own cooldown, so this bar draws it in the
+-- unusable grey with its cooldown sweep on top - nearly invisible. A "greycd" document says when that happens (NB.greyCd): the spell's
+-- id, the button, the sweep's route, in a fight or not - numbers only, never a name; once a spell a minute, NB.GREY_CD_MAX a login.
+-- "Its own cooldown" is the game's plain isActive / not isOnGCD (spellCooling: never a secret read); the look itself is unchanged.
+-- Read-only: no CVar, binding or macro.
 -- nbar56 THE 1668 RECHECK OF nbar55 (fix/hold-ring-full): (1) ONE PACE - the ring's Cooldown is set from the same line as b.hcharge at
 -- its first show too (NB.holdSweep / NB.holdDraw): a clock's first look before the ring shows (always so for B) re-paced b.hcharge to
 -- the look while the first show started the sweep toward F, and the drawn ring jumped ~1/3 of a circle near its end; (2) NEVER
@@ -3132,7 +3138,7 @@ end
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar56", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar57", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -5087,6 +5093,7 @@ function NB.refresh()
         b.csid = (e.kind == "spell" and type(e.id) == "number" and e.id) or (e.kind == "slot" and e.d and (spellIdOf(e.d)
             or NB.macroSpell(e.d))) or nil                                     -- nbar39: a macro slot's spell now
         b.cicon = (e.kind ~= "empty" and type(e.icon) == "number") and e.icon or nil
+        if not ho then pcall(NB.greyCd, b, route, fight) end      -- nbar57 (issue 720): a grey face under its own sweep, said once a minute
         pcall(NB.castMark, b)
         NB.well(b, e.kind == "empty")                     -- nbar11: an empty slot wears its own art, its ring disabled
         NB.ring(b)
@@ -5097,6 +5104,28 @@ function NB.refresh()
         NB.shown[p] = { kind = e.kind, icon = e.icon, id = e.id, s = e.d and e.d.s or nil, route = route }
     end
     NB.probe(fight)
+end
+
+-- nbar57 (issue 720): the tap's face drawn not-usable grey (b.look, NB.tint's) under a running sweep of the spell's OWN cooldown (the
+-- duration object's route with the game's plain isActive and not isOnGCD, or tcd1's estimate, which is never the GCD's): one "greycd"
+-- document - numbers only - once a spell every NB.GREY_CD_EVERY seconds, at most NB.GREY_CD_MAX a login
+NB.GREY_CD_EVERY = 60
+NB.GREY_CD_MAX = 20
+NB.greyCdSaid = { n = 0, at = {} }
+function NB.greyCd(b, route, fight)
+    if b.look ~= "unusable" or (route ~= "dur" and route ~= "est") then return end
+    local sid = b.csid
+    if type(sid) ~= "number" then return end
+    local g = NB.greyCdSaid
+    if g.n >= NB.GREY_CD_MAX then return end
+    local now = SN(GetTime) or 0
+    local last = g.at[sid]
+    if last and now - last < NB.GREY_CD_EVERY then return end
+    local own = spellCooling(sid)
+    if own == false or (own == nil and route ~= "est") then return end  -- the GCD's sweep, none, or unknown on the object's route
+    g.at[sid] = now
+    g.n = g.n + 1
+    WC.emit({ type = "greycd", v = NB.V, id = sid, p = b.p, r = (route == "dur") and 1 or 2, fight = fight == true, n = g.n })
 end
 
 -- probe "nbarcd": which cooldown route is live, once out of a fight and once in one per login (plain values only)
