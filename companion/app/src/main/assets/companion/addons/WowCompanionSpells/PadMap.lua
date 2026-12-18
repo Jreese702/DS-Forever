@@ -7005,6 +7005,96 @@ WC.padMap = {
     end,
 }
 
+-- m248 THE STALE ATTACK SWITCH LETS GO (a player's report on 1.0.59, a warrior: "My bar got stuck in combat mode and I could not loot. it
+-- got unstuck after finishing another fight."; the user's pick 2026-12-17 "719 bar stuck in combat"). The switch's out-of-combat inputs
+-- (THE TRIGGER, faceWant: face.aa from PLAYER_ENTER_COMBAT, face.ar from START_AUTOREPEAT_SPELL) were cleared ONLY by their own end
+-- events (PLAYER_LEAVE_COMBAT / STOP_AUTOREPEAT_SPELL) or a loading screen; when the game never said the attack had stopped, "wc-pre"
+-- stayed on out of combat, X stayed the In combat spell instead of the game's Interact (no corpse could be looted), a quick B cast B's
+-- In combat binding, and only the NEXT fight's end let go. Now, OUT OF COMBAT ONLY (the attributes routerInputs sets cannot change in
+-- the lockdown), at PLAYER_REGEN_ENABLED (+0.5 s), PLAYER_TARGET_CHANGED, LOOT_READY and once a second while face.aa or face.ar is on
+-- (R.aaKick: no ticker otherwise; it stops in a fight and starts again at the fight's end):
+--   face.aa goes when the game says Auto Attack (6603) is not current (C_Spell.IsCurrentSpell, else the old IsCurrentSpell);
+--   face.ar goes when the game says none of the auto-repeat spells the character knows is running (Auto Shot, Shoot, Throw);
+--   BOTH go when there has been no living target the player can attack for R.AA_GONE seconds (the review: a real auto-attack left
+--   toggled on after the fight keeps Auto Attack current, so the game's word alone does not cover it).
+-- Then faceUpdate + the padmap, as PLAYER_LEAVE_COMBAT does, so "wc-pre" drops and Home's bar comes back. A GENUINE PULL stays as
+-- designed: an auto-attack (or Auto Shot) the game says is running, on a living enemy target, keeps the switch on until the fight.
+-- An answer the game cannot give (no such function, no such spell known) clears nothing. READ ONLY: no CVar, binding or macro is written
+-- (PV stays "m247" in this branch: the tools tests pin it; the test build's merge moves PV and the pins together)
+R.AA_GONE = 2
+R.AR_IDS = { 75, 5019, 3018, 2764 }                                   -- Auto Shot, Shoot (wand), Shoot (bow / gun), Throw
+-- Auto Attack current? true / false, or nil when the game cannot say
+R.aaCur = function()
+    local v = TB(function() return C_Spell.IsCurrentSpell(6603) end)
+    if v == nil then v = TB(function() return IsCurrentSpell(6603) end) end
+    return v
+end
+-- an auto-repeat spell running? true / false, or nil when no known auto-repeat spell could be asked about
+R.arCur = function()
+    local asked = false
+    for _, id in ipairs(R.AR_IDS) do
+        local known = TB(function() return IsPlayerSpell(id) end)
+        if known == nil then known = TB(function() return IsSpellKnown(id) end) end
+        if known then
+            local v = TB(function() return C_Spell.IsAutoRepeatSpell(id) end)
+            if v == nil then
+                local n = TS(function() return GetSpellInfo(id) end)
+                v = n and TB(function() return IsAutoRepeatSpell(n) end)
+            end
+            if v == true then return true end
+            if v == false then asked = true end
+        end
+    end
+    if asked then return false end
+    return nil
+end
+-- a living target the player can attack: true / false, or nil when the game cannot say (then it does not count as gone)
+R.aaFoe = function()
+    local ex = TB(function() return UnitExists("target") end)
+    if ex == false then return false end
+    if ex == nil then return nil end
+    if TB(function() return UnitIsDeadOrGhost("target") end) == true then return false end
+    return TB(function() return UnitCanAttack("player", "target") end)
+end
+R.aaCheck = function(why)
+    if not (face.aa or face.ar) or inCombat() then R.aaGone = nil; return false end
+    local now = GetTime()
+    if R.aaFoe() == false then R.aaGone = R.aaGone or now else R.aaGone = nil end
+    local stale = R.aaGone ~= nil and now - R.aaGone >= R.AA_GONE
+    local aa, ar = face.aa, face.ar
+    if aa and (stale or R.aaCur() == false) then aa = false end
+    if ar and (stale or R.arCur() == false) then ar = false end
+    if aa == face.aa and ar == face.ar then return false end
+    local trig = (face.aa and not aa) and "attack-stale" or "repeat-stale"
+    face.aa, face.ar = aa, ar
+    if not (aa or ar) then R.aaGone = nil end
+    R.aaCleared = (R.aaCleared or 0) + 1; R.aaWhy = (why or "?") .. (stale and " no-foe" or " game")
+    if not (face.aa or face.ar or face.fight) then face.given = false; face.givenSet = true end   -- all over: nothing stays given back
+    local ok, changed = pcall(faceUpdate, trig)
+    if ok and changed then pcall(emit, true); WC.push() end
+    soon()
+    return true
+end
+-- one pending check at a time (the earliest asked wins); the check asks for the next one a second later while the switch is still on
+R.aaKick = function(d, why)
+    if not (face.aa or face.ar) then return end
+    local at = GetTime() + d
+    if R.aaAt and R.aaAt <= at then return end
+    R.aaAt = at
+    C_Timer.After(d, function()
+        if R.aaAt ~= at then return end
+        R.aaAt = nil
+        pcall(R.aaCheck, why)
+        if (face.aa or face.ar) and not inCombat() then R.aaKick(1, "tick") end
+    end)
+end
+R.aaF = CreateFrame("Frame")
+for _, e in ipairs({ "PLAYER_REGEN_ENABLED", "PLAYER_TARGET_CHANGED", "LOOT_READY" }) do pcall(function() R.aaF:RegisterEvent(e) end) end
+R.aaF:SetScript("OnEvent", function(_, e)
+    if not (face.aa or face.ar) then return end
+    pcall(R.aaKick, e == "PLAYER_REGEN_ENABLED" and 0.5 or 0.2, e == "PLAYER_REGEN_ENABLED" and "fight-end" or e == "LOOT_READY" and "loot" or "target")
+end)
+
 -- ---------------------------------------------------------------- events
 
 local f = CreateFrame("Frame")
@@ -7042,9 +7132,9 @@ f:SetScript("OnEvent", function(_, e, a1, a2)
         face.fight = false; trig = "fight-end"
         pcall(routerState, "idle")
         pcall(routerBind, "fight-end")
-    elseif e == "PLAYER_ENTER_COMBAT" then if not face.aa then face.given = false; face.givenSet = true end; face.aa = true; trig = "attack"   -- a NEW start
+    elseif e == "PLAYER_ENTER_COMBAT" then if not face.aa then face.given = false; face.givenSet = true end; face.aa = true; trig = "attack"; R.aaGone = nil; pcall(R.aaKick, 1, "tick")   -- a NEW start (m248: checked out of combat)
     elseif e == "PLAYER_LEAVE_COMBAT" then face.aa = false; trig = "attack-end"
-    elseif e == "START_AUTOREPEAT_SPELL" then if not face.ar then face.given = false; face.givenSet = true end; face.ar = true; trig = "repeat"
+    elseif e == "START_AUTOREPEAT_SPELL" then if not face.ar then face.given = false; face.givenSet = true end; face.ar = true; trig = "repeat"; R.aaGone = nil; pcall(R.aaKick, 1, "tick")
     elseif e == "STOP_AUTOREPEAT_SPELL" then face.ar = false; trig = "repeat-end"
     end
     if trig and not (face.aa or face.ar or face.fight) then face.given = false; face.givenSet = true end   -- all over: nothing stays given back
