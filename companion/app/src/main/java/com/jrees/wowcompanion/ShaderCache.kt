@@ -81,7 +81,7 @@ object ShaderCache {
      * old shared folders once, clears every driver folder a game end marked ([CLEAR_NEXT]), makes this build's folder (Mesa only makes
      * the last part of the path), marks it used now and keeps the [KEEP] most recently used. Returns the folder for MESA_SHADER_CACHE_DIR.
      */
-    fun prepare(home: File, key: String, now: Long = System.currentTimeMillis()): Prepared {
+    fun prepare(home: File, key: String, now: Long = System.currentTimeMillis()): Prepared = synchronized(LOCK) {
         val cache = File(home, ".cache")
         val root = File(cache, ROOT).apply { mkdirs() }
         var oldCleared: Long? = null
@@ -112,8 +112,14 @@ object ShaderCache {
         val others = root.listFiles { f -> f.isDirectory && f.name != key }.orEmpty().sortedByDescending { it.lastModified() }
         val removed = others.drop(KEEP - 1).map { it.deleteRecursively(); it.name }
         current = dir
-        return Prepared(dir, new, oldCleared, cleared, removed)
+        Prepared(dir, new, oldCleared, cleared, removed)
     }
+
+    /**
+     * [prepare] and [clearAll] never run at once (review of the 715 follow-up): a Play pressed while the player's clear deletes waits for
+     * it and then makes its folder anew; a clear started while a Play prepares waits, then sees the launch under way and deletes nothing
+     */
+    private val LOCK = Any()
 
     /** a game end showed a Mesa disk-cache abort: [dir] (the last Play's folder) is cleared at the next Play. False = nothing to mark */
     fun markClear(dir: File? = current): Boolean =
@@ -133,20 +139,32 @@ object ShaderCache {
     /** the row is offered only inside the launcher (it runs the game's container and so its shader cache) */
     fun rowShown(): Boolean = LauncherHooks.pkg != null
 
-    /** what [clearAll] deleted: folders and bytes */
-    data class Cleared(val folders: Int, val bytes: Long) {
-        fun line(): String = "shader cache: cleared by the player ($folders folder${if (folders == 1) "" else "s"}, ${bytes / (1024 * 1024)} MB)"
+    /** what [clearAll] deleted: folders and bytes; [refused] = the game was running or on its way by then, nothing deleted */
+    data class Cleared(val folders: Int, val bytes: Long, val refused: Boolean = false) {
+        fun line(): String = if (refused) "shader cache: the player's clear refused (the game is running or starting)"
+            else "shader cache: cleared by the player ($folders folder${if (folders == 1) "" else "s"}, ${bytes / (1024 * 1024)} MB)"
     }
 
-    /** deletes every driver build's folder under [ROOT] and Mesa's old shared folders in [home]'s .cache; never makes a folder */
-    fun clearAll(home: File): Cleared {
+    /**
+     * the game uses its shader cache now or is about to (review of the 715 follow-up): its screen is up ([gameUp]), a restart's game is on
+     * its way ([restarting]) or a Play is under way ([playPressAtMs] != 0: LauncherHooks sets it at the press, before [prepare], and
+     * clears it when the launch stops or the launcher's screen is back in front)
+     */
+    fun gameBusy(gameUp: Boolean, restarting: Boolean, playPressAtMs: Long): Boolean = gameUp || restarting || playPressAtMs != 0L
+
+    /**
+     * deletes every driver build's folder under [ROOT] and Mesa's old shared folders in [home]'s .cache; never makes a folder. [busy] is
+     * asked again here, under the lock [prepare] takes too: a game that started since the press keeps its folder (refused, nothing deleted)
+     */
+    fun clearAll(home: File, busy: () -> Boolean = { false }): Cleared = synchronized(LOCK) {
+        if (busy()) return@synchronized Cleared(0, 0L, refused = true)
         val cache = File(home, ".cache")
-        if (!cache.isDirectory) return Cleared(0, 0L)
+        if (!cache.isDirectory) return@synchronized Cleared(0, 0L)
         var n = 0; var bytes = 0L
         val dirs = File(cache, ROOT).listFiles { f -> f.isDirectory }.orEmpty().toList() +
             OLD.map { File(cache, it) }.filter { it.exists() }
         for (d in dirs) { bytes += sizeOf(d); d.deleteRecursively(); n++ }
-        return Cleared(n, bytes)
+        Cleared(n, bytes)
     }
 
     /**
@@ -169,7 +187,7 @@ object ShaderCache {
         /** the clear ended: [c] what it deleted, null = it failed */
         fun done(now: Long, c: Cleared?) {
             busy = false
-            say(when { c == null -> FAILED; c.folders == 0 -> NOTHING; else -> CLEARED }, now)
+            say(when { c == null -> FAILED; c.refused -> BLOCKED; c.folders == 0 -> NOTHING; else -> CLEARED }, now)
         }
         private fun say(w: String, now: Long) { note = w; noteAt = now }
         /** the button's words now */

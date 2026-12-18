@@ -41,6 +41,48 @@ class ShaderCacheClearTest {
         assertTrue(p.new); assertNull(p.oldCleared)
     }
 
+    @Test fun aPlayUnderWayCountsAsRunning() {
+        // review of the 715 follow-up: the launch's prepare runs before the game screen is up (gameUp false); a Play under way blocks
+        assertFalse(ShaderCache.gameBusy(gameUp = false, restarting = false, playPressAtMs = 0L))
+        assertTrue("Play pressed, the container still preparing", ShaderCache.gameBusy(false, false, 123L))
+        assertTrue(ShaderCache.gameBusy(true, false, 0L)); assertTrue(ShaderCache.gameBusy(false, true, 0L))
+        val k = ShaderCache.ClearButton()
+        assertEquals(ShaderCache.ClearButton.Press.BLOCKED, k.press(1_000L, ShaderCache.gameBusy(false, false, 900L)))
+    }
+
+    @Test fun theClearAsksAgainAndNeverDeletesAFolderAPlayJustMade() {
+        // the second tap's thread starts, but a Play was pressed meanwhile: the clear asks again and deletes nothing
+        val home = tmp("home")
+        val a = ShaderCache.prepare(home, "drvA-000000000001", 1_000L)
+        File(a.dir, "mesa_shader_cache/ab").apply { mkdirs(); File(this, "e").writeBytes(ByteArray(64)) }
+        val c = ShaderCache.clearAll(home) { true }
+        assertTrue(c.refused); assertEquals(0, c.folders); assertTrue(a.dir.isDirectory)
+        assertEquals("shader cache: the player's clear refused (the game is running or starting)", c.line())
+        val k = ShaderCache.ClearButton()
+        k.press(10_000L, false); k.press(10_100L, false); k.done(10_200L, c)
+        assertEquals("Close the game first", k.note(10_300L)); assertFalse(k.busy)
+    }
+
+    @Test fun prepareWaitsForARunningClear() {
+        // a Play pressed while the clear deletes: prepare waits for it, then makes its folder anew (never half-deleted under Mesa)
+        val home = tmp("home")
+        val a = ShaderCache.prepare(home, "drvA-000000000001", 1_000L)
+        File(a.dir, "keep").writeText("x")
+        val inClear = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val clear = Thread { ShaderCache.clearAll(home) { inClear.countDown(); release.await(); false } }
+        clear.start()
+        assertTrue(inClear.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        var p: ShaderCache.Prepared? = null
+        val play = Thread { p = ShaderCache.prepare(home, "drvA-000000000001", 2_000L) }
+        play.start()
+        play.join(300L)
+        assertTrue("prepare waits while the clear runs", play.isAlive)
+        release.countDown(); clear.join(5_000L); play.join(5_000L)
+        assertFalse(play.isAlive)
+        assertTrue("made anew after the clear", p!!.new); assertTrue(p!!.dir.isDirectory); assertFalse(File(p!!.dir, "keep").exists())
+    }
+
     @Test fun noContainerHomeYetMakesNothing() {
         val home = File(tmp("files"), "imagefs/home/xuser")
         assertEquals(ShaderCache.Cleared(0, 0L), ShaderCache.clearAll(home))

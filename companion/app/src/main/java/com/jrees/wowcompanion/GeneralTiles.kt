@@ -611,15 +611,17 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
     }
 
     /** Shader cache's Clear: armed by the first press, the folders deleted off the main thread by the second; never while the game
-     *  runs (SetupBridge.restarting counts: a restart's game is on its way) */
+     *  runs or is on its way (a restart's game, or a Play under way: ShaderCache.gameBusy), asked again in the thread under
+     *  ShaderCache.prepare's lock */
     private val shaderClear = ShaderCache.ClearButton()
+    private fun shaderBusy(): Boolean = ShaderCache.gameBusy(host.gameRunning(), SetupBridge.restarting, LauncherHooks.playPressAtMs)
     private fun shaderPress() {
         val now = SystemClock.elapsedRealtime()
-        when (shaderClear.press(now, host.gameRunning() || SetupBridge.restarting)) {
+        when (shaderClear.press(now, shaderBusy())) {
             ShaderCache.ClearButton.Press.CLEAR -> {
                 val home = ShaderCache.containerHome(context.filesDir)
                 Thread({
-                    val c = runCatching { ShaderCache.clearAll(home) }.getOrNull()
+                    val c = runCatching { ShaderCache.clearAll(home) { shaderBusy() } }.getOrNull()
                     DiagLog.event("graphics", c?.line() ?: "shader cache: the player's clear failed")
                     post { shaderClear.done(SystemClock.elapsedRealtime(), c); invalidate(); postDelayed({ invalidate() }, ShaderCache.NOTE_MS + 50) }
                 }, "dsf-shader-clear").start()
