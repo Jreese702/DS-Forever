@@ -1638,7 +1638,7 @@ private fun containerPanel(context: Context): String? {
     val id = com.jrees.wowcompanion.ScreenSwap.gameDisplay
     val swapped = if (id == android.view.Display.DEFAULT_DISPLAY) null else runCatching {
         context.getSystemService(android.hardware.display.DisplayManager::class.java)?.getDisplay(id)?.mode
-            ?.let { PanelFit.defaultFor(it.physicalWidth, it.physicalHeight) }
+            ?.let { PanelFit.swappedDefaultFor(it.physicalWidth, it.physicalHeight) }
     }.getOrNull()
     val thor = GpuProfilePick.isAyn(Build.MANUFACTURER)
     val panel = PanelFit.containerPanel(d0, swapped, thor)

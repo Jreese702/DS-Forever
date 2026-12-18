@@ -141,6 +141,26 @@ object TapBridge {
     /** drop the cached size: a display was added or removed, so it is worth reading again */
     fun forgetPanel() { display0 = null }
 
+    /**
+     * Issue 717 review: display [displayId] changed (DsForeverScreen's listener). A Fold folding or unfolding keeps display 0 and only
+     * changes its mode, so no display is added or removed: the cached size is dropped here when display 0 now reads another shape and
+     * one of the two is near-square (TapShape.forgetOnChange). The Thor and the Duo never drop it (never near-square; a wrong read is
+     * panelRefusal's), so their taps are exactly as before.
+     */
+    fun displayChanged(ctx: Context, displayId: Int) {
+        if (displayId != Display.DEFAULT_DISPLAY) return
+        val cached = display0 ?: return
+        runCatching {
+            val dm = ctx.getSystemService(DisplayManager::class.java) ?: return
+            val mode = dm.getDisplay(Display.DEFAULT_DISPLAY)?.mode ?: return
+            val w = maxOf(mode.physicalWidth, mode.physicalHeight); val h = minOf(mode.physicalWidth, mode.physicalHeight)
+            if (TapShape.forgetOnChange(cached.x to cached.y, w to h, TapShape.panelRefusal(w, h, companionPanel(dm), otherPanels(dm)))) {
+                display0 = null
+                Log.i(TAG, "display 0 changed shape (${cached.x}x${cached.y} -> ${w}x$h): its size is read again")
+            }
+        }.onFailure { Log.w(TAG, "display 0 change unreadable: ${it.message}") }
+    }
+
     /** the companion screen's own panel, landscape, or null while it is not up or cannot be read */
     private fun companionPanel(dm: DisplayManager): Pair<Int, Int>? {
         val id = companionDisplayId
@@ -259,6 +279,13 @@ object TapBridge {
         // would land on the game world instead of the grid. Refuse rather than misfire.
         // issue 595: with Swap screens the game's own display's shape counts too (TapShape.shapeOk)
         if (!TapShape.shapeOk(d.x, d.y, pw, ph, swappedShape(ctx))) {
+            // issue 717: a near-square display 0 (a Fold, unfolded) with the game letterboxed on it - inside the launcher the tap is a
+            // fraction of the game's own X screen, so it is exact when the pad is that screen's shape (TapShape.sinkPoint); never while
+            // streaming (the taps go to the PC there). Every other display (the Thor's, the Duo's) never gets here: refused as before
+            if (!PlayGate.streamingNow()) InputSink.sink?.let { s ->
+                TapShape.sinkPoint(gx, gy, pw, ph, d.x, d.y, InputSink.displayW, InputSink.displayH, runCatching { s.screen() }.getOrNull())
+                    ?.let { (x, y) -> return PointF(x, y) }
+            }
             Log.w(TAG, "refused: display ${d.x}x${d.y} does not match the game's ${pw.toInt()}x${ph.toInt()}")
             // #305 (1.0.32: "controls not working on bottom screen"; its pad said pw=1542 ph=1080 on a 1920x1080 top screen): every tap
             // refused here, so no room could take the controller - and the report never said why (TapBridge's tag is not in it)

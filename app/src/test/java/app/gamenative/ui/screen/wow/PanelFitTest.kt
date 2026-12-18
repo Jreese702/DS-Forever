@@ -28,4 +28,28 @@ class PanelFitTest {
         assertNull(PanelFit.ratio("1280x720x2"))
         assertNull(PanelFit.ratio(" x 720"))
     }
+
+    /** issue 717: a near-square display 0 (a Fold, unfolded) defaults to 16:9, letterboxed; every other shape as before */
+    @Test fun aNearSquarePanelTakes16by9() {
+        assertEquals("1280x720", PanelFit.defaultFor(2160, 1856))
+        assertEquals("1280x720", PanelFit.defaultFor(1856, 2160))
+        assertEquals("1280x720", PanelFit.defaultFor(1000, 1000))
+        // the Render size keeps its 16:9 there (it was refit to 1280x960 before); a 1080 pick stays 1080
+        assertEquals("1280x720", PanelFit.fit("1280x720", PanelFit.defaultFor(2160, 1856)))
+        assertEquals("1920x1080", PanelFit.fit("1920x1080", PanelFit.defaultFor(1856, 2160)))
+        // a Fold's tall cover screen (folded) is 16:9 too: the shape does not change on unfolding
+        assertEquals("1280x720", PanelFit.defaultFor(2376, 968))
+    }
+
+    @Test fun theThorTheDuoAndTheNovaAreUnchanged() {
+        assertEquals("1280x720", PanelFit.defaultFor(1920, 1080))     // the Thor's top screen
+        assertEquals("1280x720", PanelFit.defaultFor(1080, 1920))
+        assertEquals("1280x960", PanelFit.defaultFor(1280, 960))       // the Duo's / the Nova's 4:3
+        assertEquals("1280x960", PanelFit.defaultFor(960, 1280))
+        assertEquals("1280x800", PanelFit.defaultFor(1280, 800))       // 16:10
+        assertEquals("1280x960", PanelFit.defaultFor(1250, 1000))      // 1.25 and up: 4:3 as before
+        assertEquals("1280x720", PanelFit.defaultFor(1240, 1000))     // just under: near-square
+        assertNull(PanelFit.defaultFor(0, 1080))
+        assertEquals(com.jrees.wowcompanion.TapShape.NEAR_SQUARE.toFloat(), PanelFit.NEAR_SQUARE, 0f)
+    }
 }
