@@ -127,7 +127,7 @@ ok(sentchat(L)[-1] == "WHISPER|Nobodyhere|hi", "the whisper went: %r" % sentchat
 n0 = system(L, line("Nobodyhere"))
 b = bounces(L, n0)
 ok(len(b) == 1, "one bounce: %r" % b)
-ok(b[0]["ok"] is False and b[0]["why"] == "offline" and b[0]["v"] == "chat45", "its shape: %r" % b[0])
+ok(b[0]["ok"] is False and b[0]["why"] == "offline" and b[0]["v"] == "chat46", "its shape: %r" % b[0])
 ok(all("Nobodyhere" not in s for s in raw_bounces(L, n0)), "no name in the bounce: %r" % raw_bounces(L, n0))
 r = row_for(L, line("Nobodyhere"))
 ok(r is not None and r.get("ch") == "system" and r.get("bounce") is True, "the mirrored row is system, bounce true: %r" % r)

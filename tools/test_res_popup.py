@@ -308,7 +308,7 @@ def static_checks():
                     bad.append('%s:%d' % (fn, n))
     out.append(('PASS ' if not bad else 'FAIL ') + 'no add-on code shows a game pop-up itself (StaticPopup_Show)' + (' (%s)' % ', '.join(bad) if bad else ''))
     src = open(SRC, encoding='utf-8').read()
-    ok = 'local DV = "d42"' in src and 'I just got back to my body and the pop up to accept a res is missing' in src         and 'I want it to try to be a first' in src
+    ok = 'local DV = "d43"' in src and 'I just got back to my body and the pop up to accept a res is missing' in src         and 'I want it to try to be a first' in src
     out.append(('PASS ' if ok else 'FAIL ') + 'Dialogs d37 (d36 kept), its notes quote the user')
     return "\n".join(out)
 

@@ -245,7 +245,7 @@ ok(errs[0]["addon"] == "WowCompanionInteract" and "Dialogs.lua:300" in errs[0]["
 ok(errs[1]["addon"] == "Blizzard_GroupLoot", "the game's own roll frame named: %r" % errs[1])
 ok(errs[2]["addon"] == "?", "no path: ?: %r" % errs[2])
 ok(errs[3]["addon"] == "Other_Addon" and len(errs[3]["msg"]) == 200, "backslash path named, the first 200 bytes: %r" % errs[3]["addon"])
-ok(all(e["v"] == "chat45" for e in errs), "chat45")
+ok(all(e["v"] == "chat46" for e in errs), "chat45")
 for k in range(20):
     L7.execute('raise("Interface/AddOns/WowCompanion/Chat.lua:%d: again")' % k)
 errs = [d["luaErr"] for d in docs(L7) if isinstance(d.get("luaErr"), dict)]
