@@ -1727,6 +1727,14 @@ private fun videoMemoryChoice(context: Context, gpu: GpuProfile): VideoMemoryCho
 private fun shaderCacheDir(context: Context, gpu: GpuProfile): String? = runCatching {
     val S = com.jrees.wowcompanion.ShaderCache
     val home = File(ImageFs.find(context).home_path)
+    // the container's home is a LINK (imagefs/home/xuser -> xuser-<id>) that ContainerManager.activateContainer deletes and makes again.
+    // At the first boot (no container yet) it is not there: making our folder would make home/xuser a real folder, the link could then
+    // never be made (File.delete fails on a full folder) and the game would run without its prefix. So no home = Mesa's default this
+    // once; the next Play has the link and gets its folder
+    if (!home.isDirectory) {
+        Timber.i("Container graphics: shader cache: the container's home is not there yet (first boot): Mesa's default folder this time")
+        return@runCatching null
+    }
     val driverDir = if (gpu.driver == SYSTEM_DRIVER) null else File(context.filesDir, "contents/adrenotools/${gpu.driver}")
     val p = S.prepare(home, S.key(gpu.driver, S.identity(driverDir, Build.FINGERPRINT ?: "unknown")))
     Timber.i("Container graphics: %s", p.line())

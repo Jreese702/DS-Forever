@@ -86,6 +86,21 @@ class ShaderCacheTest {
         assertFalse(ShaderCache.markClear(File(home, "no-such-folder")))
     }
 
+    @Test fun aClearedOlderFolderDoesNotOutrankTheOneUsedBefore() {
+        val home = tmp("home")
+        val a = ShaderCache.prepare(home, "drvA-000000000001", 1_000_000L)
+        File(a.dir, "mesa_shader_cache/ab").mkdirs()
+        ShaderCache.prepare(home, "drvB-000000000002", 2_000_000L)
+        assertTrue(ShaderCache.markClear(a.dir))
+        a.dir.setLastModified(1_000_000L)                                // A's last Play, as before the mark
+        // a third driver: A is cleared (its mark), and B (used before this Play) is the one kept, not A (emptied "now")
+        val p = ShaderCache.prepare(home, "drvC-000000000003", 3_000_000L)
+        assertEquals(listOf("drvA-000000000001"), p.clearedAfterAbort)
+        assertEquals(listOf("drvA-000000000001"), p.removed)
+        val left = File(home, ".cache/${ShaderCache.ROOT}").listFiles { f -> f.isDirectory }!!.map { it.name }.sorted()
+        assertEquals(listOf("drvB-000000000002", "drvC-000000000003"), left)
+    }
+
     @Test fun theEndsCause() {
         assertTrue(ShaderCache.mesaCacheAbort(mesaLine))
         assertTrue(ShaderCache.mesaCacheAbort("wine: ../src/util/disk_cache.c:120: disk_cache_put: Assertion `x' failed."))

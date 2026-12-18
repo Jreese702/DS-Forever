@@ -98,7 +98,11 @@ object ShaderCache {
         val dirs = root.listFiles { f -> f.isDirectory }.orEmpty()
         val cleared = ArrayList<String>()
         for (d in dirs) if (File(d, CLEAR_NEXT).exists()) {
+            // emptying a folder stamps it "now": keep its own last-used time, so an older driver's cleared folder never outranks the
+            // one used before this Play when the [KEEP] most recent are chosen below
+            val used = d.lastModified()
             d.listFiles().orEmpty().forEach { it.deleteRecursively() }
+            d.setLastModified(used)
             cleared += d.name
         }
         val dir = File(root, key)
