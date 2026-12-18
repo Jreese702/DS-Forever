@@ -146,6 +146,34 @@ class ChatDiag714Test {
         }
     }
 
+    /** the review: the row the game saw a letter's press on can be a NON-chat row, with the same column - hidden all the same */
+    @Test fun aLetterPressedOnAnotherRowNeverSaysItsColumn() {
+        for (c in 32..126) {
+            val cell = ChatStream.cellOf(c.toChar()) ?: continue
+            if (!ProblemReport.letterCell(cell.first, cell.second)) continue
+            val k = ProblemReport.pressNote("tap landed off: ${cell.first}:${cell.second} (rows y 1.0-3.0, aimed 2.5) pressed pnav:${cell.second}" +
+                " seen at y 4.0; ${cell.first} aim nudged +1.00, sent again")!!
+            assertFalse(k, Regex(""":\d""").containsMatchIn(k))
+            val e = ProblemReport.pressNote("tap on a row edge: ${cell.first}:${cell.second} (rows y 1.0-3.0, aimed 2.5) seen at y 2.9; x")!!
+            assertFalse(e, Regex(""":\d""").containsMatchIn(e))
+        }
+        // a column past an Int is hidden, never a throw
+        assertEquals("sent again (nudged): chq:#", ProblemReport.pressNote("sent again (nudged): chq:99999999999"))
+    }
+
+    /** a quick phrase's refusal counts only its own answers, not the last send's */
+    @Test fun aQuickRefusalCountsItsOwnAnswers() {
+        val s = ChatStream({ _, _ -> true }, { clock }, streaming = { true })
+        s.setType("PARTY"); s.setBody("abc"); s.send()
+        s.heard(ChatStream.Heard("chatt", "body", true, null, "PARTY", 3, 1, 0, ChatStream.hash(""), "body", false, n = 5))
+        for (i in 0 until 20) { if (s.lastRefusal != null) break; clock += ChatStream.STREAM_ANSWER_MS + 1; s.tick() }
+        assertTrue(s.lastRefusal!!.heard!!.answers >= 1)
+        s.setType("GUILD")
+        s.quick(0)
+        s.heard(ChatStream.Heard("chatq", "send", false, "no", "GUILD", n = 6))
+        assertEquals(0, s.lastRefusal!!.heard!!.answers)
+    }
+
     @Test fun pressLinesHeadingAndTheReCheck() {
         assertEquals(listOf("Recent press results: none this run"), ProblemReport.pressLines(emptyList()))
         val lines = ProblemReport.pressLines(listOf("00:34:01 desktop click: batch 9 refused (rate), 0 pressed",

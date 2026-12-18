@@ -385,7 +385,7 @@ class ChatStream(
     fun quick(k: Int): Boolean {
         if (k !in ChatLinks.PRESETS.indices || sending) return false
         if (heardType == type) return go(listOf("chq" to k)).also { if (it) onEvent(Event.QuickSent(k)) }
-        pendingQuick = k; quickAt = now(); lastRetypes = 0; checkAsks = 0   // a quick refusal's facts are its own, not the last send's
+        pendingQuick = k; quickAt = now(); lastRetypes = 0; checkAsks = 0; heardInSend = 0   // a quick refusal's facts are its own, not the last send's (issue 714 review: its answer count too)
         return go(listOf("chq" to (TYPES[type] ?: 16)))
     }
 

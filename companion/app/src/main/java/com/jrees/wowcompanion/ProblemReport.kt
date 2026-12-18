@@ -85,6 +85,9 @@ object ProblemReport {
         "tap on a row edge:", "tap calibration", "restore: no answer")
     /** a chat keyboard cell ("chs:13") */
     private val CHAT_CELL = Regex("""(?<![A-Za-z0-9_])(chq|chr|chs|chcmd):(\d+)(?!\d)""")
+    /** any pad cell ("pnav:13", "chs:13"): a one-press note naming a letter hides them all (the review: TapCal's "pressed" row can be
+     *  any row the game saw the press on, a non-chat one too, and it carries the same column) */
+    private val ANY_CELL = Regex("""(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9_]*):(\d+)(?!\d)""")
     /** two or more hidden letter cells in a row */
     private val HIDDEN_RUN = Regex("""(?:(?:chq|chr|chs|chcmd):# +)+(?:chq|chr|chs|chcmd):#""")
 
@@ -100,18 +103,19 @@ object ProblemReport {
     /**
      * Issue 714: [line] (a tap-log note) as the report may keep it, or null (not a press result). NEVER TYPED TEXT: a letter cell
      * keeps only its row ("chs:#"), a run of them is "<n letters>"; and a note about ONE press that names a letter cell hides every
-     * chat column in it (TapCal's "tap landed off" names the same column twice, so "pressed chq:13" would say the letter). Plain
+     * column in it, any row's (TapCal's "tap landed off" names the same column twice, so "pressed chq:13" or "pressed pnav:13" would
+     * say the letter: the row the game saw the press on can be any row). Plain
      * printable ASCII, at most 200 characters.
      */
     fun pressNote(line: String): String? {
         val l = line.trim()
         if (PRESS_KINDS.none { l.startsWith(it) }) return null
         val list = l.startsWith("sent again (")
-        val anyLetter = CHAT_CELL.findAll(l).any { m -> letterCell(m.groupValues[1], m.groupValues[2].toInt()) }
-        var out = CHAT_CELL.replace(l) { m ->
-            val op = m.groupValues[1]
-            if (letterCell(op, m.groupValues[2].toInt()) || (anyLetter && !list)) "$op:#" else m.value
-        }
+        // a column too long for an Int is no keyboard column: hidden all the same (toIntOrNull: never a throw that loses the lines)
+        fun letter(m: MatchResult) = m.groupValues[2].toIntOrNull()?.let { letterCell(m.groupValues[1], it) } ?: true
+        val anyLetter = CHAT_CELL.findAll(l).any { letter(it) }
+        var out = if (anyLetter && !list) ANY_CELL.replace(l) { m -> "${m.groupValues[1]}:#" }
+            else CHAT_CELL.replace(l) { m -> if (letter(m)) "${m.groupValues[1]}:#" else m.value }
         out = HIDDEN_RUN.replace(out) { m -> "<${m.value.count { it == '#' }} letters>" }
         return out.filter { it in ' '..'~' }.take(200)
     }
