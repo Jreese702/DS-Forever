@@ -61,7 +61,22 @@ object TapBridge {
 
     /** fix/1492-feedback: a note in the tap log beside the taps (where they landed, a restore that got no answer): the file survives a
      *  rolled logcat (test 1492's WC lines were gone by the time the log was read) */
-    fun note(line: String) = tapHistory("# $line")
+    fun note(line: String) {
+        tapHistory("# $line")
+        // issue 714: the press results among the notes (Desktop's refusals and cut batches, posted presses unseen, re-sends, landings
+        // and the stream's fit), kept in memory for the problem report - made text-free first (ProblemReport.pressNote: letter cells
+        // hidden, the add-on's ring of presses never kept)
+        runCatching {
+            val kept = ProblemReport.pressNote(line) ?: return
+            val clock = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+            synchronized(pressNotes) { pressNotes.addLast("$clock $kept"); while (pressNotes.size > PRESS_NOTES) pressNotes.removeFirst() }
+        }
+    }
+
+    /** issue 714: the newest [PRESS_NOTES] press results (text-free, oldest first), for the problem report; read-only */
+    fun recentNotes(): List<String> = synchronized(pressNotes) { pressNotes.toList() }
+    const val PRESS_NOTES = 20
+    private val pressNotes = ArrayDeque<String>()
 
     /** the L1 key channel: OFF since the Alt+F4 closes (2026-10-09), see the batch send below */
     private const val KEYS_ON = false
@@ -325,7 +340,10 @@ object TapBridge {
         // ruling 2026-11-19, "Off once quiet clicks work")
         for (line in DeskClicks.check(System.currentTimeMillis(), pad?.optJSONObject("calib") != null)) note(line)
         // fix/desk-click-switch: a batch Desktop cut short (it lost WoW's window mid-batch): its unpressed cells once more, never again
-        for ((id, cells) in DeskClicks.takePartials()) send(ctx, pad, cells, synchronized(sent) { sent[id]?.gapMs } ?: 120L, {}, retry = true)
+        for ((id, cells) in DeskClicks.takePartials()) {
+            note("sent again (partial of batch $id): ${cells.joinToString(" ") { "${it.first}:${it.second}" }}")   // issue 714: logged
+            send(ctx, pad, cells, synchronized(sent) { sent[id]?.gapMs } ?: 120L, {}, retry = true)
+        }
         for (id in TapCal.takeRetries()) {
             val b = synchronized(sent) { sent[id] } ?: continue
             val what = b.cells.joinToString(" ") { "${it.first}:${it.second}" }

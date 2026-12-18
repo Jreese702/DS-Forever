@@ -22,16 +22,33 @@ object ChatRefusals {
         return if (t in ChatStream.TYPES.keys || t == "FIELD") t else "OTHER"
     }
 
-    /** the one line for [r] on chat [type] at [atMs] (wall clock) */
-    fun line(r: ChatStream.Refusal, type: String, atMs: Long): String {
+    /**
+     * the one line for [r] on chat [type] at [atMs] (wall clock). Issue 714 (the cause unknown, so the next report has to say more):
+     * [route] = where the presses went at the time (DeskClicks.Route: "desktop" = DS Forever Desktop clicked them on the PC, "touch" =
+     * touches over the stream video; "" = not said), and [heard] = the last chatt answer before the give-up: its op, the add-on's own
+     * answer count, whether its LENGTH was the app's copy's, how long before the give-up, and the answers heard during this send. Only
+     * codes and numbers, never the text: the op is kept only when it is a short lower-case code ([code]).
+     */
+    fun line(r: ChatStream.Refusal, type: String, atMs: Long, route: String = ""): String {
         val clock = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(atMs))
         return "$clock ${kind(type)} ${r.reason} step=${r.step} checks=${r.asked} retypes=${r.retypes} ms=${r.sinceTapMs} " +
-            if (r.streaming) "stream" else "local"
+            (if (r.streaming) "stream" else "local") + (code(route)?.let { " $it" } ?: "") + (r.heard?.let { " " + heardWords(it) } ?: "")
     }
 
+    /** issue 714: the last answer as words ("heard body n=812 len=no 7012ms before, 2 this send"; "heard none, 0 this send") */
+    fun heardWords(h: ChatStream.LastHeard): String =
+        if (h.op.isEmpty()) "heard none, ${h.answers} this send"
+        else "heard ${code(h.op) ?: "other"} n=${h.n} len=${if (h.lenOk) "yes" else "no"} ${h.msBefore}ms before, ${h.answers} this send"
+
+    /** a code as logged: 1-12 lower-case letters, digits or "_", else null (anything else could be words) */
+    fun code(s: String): String? = s.lowercase(Locale.US).takeIf { Regex("[a-z0-9_]{1,12}").matches(it) }
+
+    /** issue 714: the press route as the line says it ("" on Local: "local" already says it) */
+    fun routeWord(r: DeskClicks.Route): String = when (r) { DeskClicks.Route.DESKTOP -> "desktop"; DeskClicks.Route.STREAM_TOUCH -> "touch"; else -> "" }
+
     /** one refusal: kept (the last [KEEP]), its line returned for the log */
-    @Synchronized fun note(r: ChatStream.Refusal, type: String, atMs: Long = System.currentTimeMillis()): String {
-        val l = line(r, type, atMs)
+    @Synchronized fun note(r: ChatStream.Refusal, type: String, atMs: Long = System.currentTimeMillis(), route: String = ""): String {
+        val l = line(r, type, atMs, route)
         total++
         last.addLast(l)
         while (last.size > KEEP) last.removeFirst()

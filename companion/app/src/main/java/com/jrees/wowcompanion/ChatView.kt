@@ -1422,8 +1422,11 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
 
     private fun onStream(e: ChatStream.Event) {
         // issue 708: one WCCHAT line a refusal (reason, type, step, re-types, ms, stream or local; never the text), kept for the report
+        // issue 714: under ProblemReport.CHAT_DIAG_TAG (the one chat tag the report keeps: only this line, codes and numbers), with the
+        // press route at the time (Desktop clicks or touch on the stream) and the last answer heard before the give-up
         if (e is ChatStream.Event.Refused) stream.lastRefusal?.let { r ->
-            runCatching { Log.w("WCCHAT", "not sent: " + ChatRefusals.note(r, stream.type)) }
+            val route = runCatching { ChatRefusals.routeWord(DeskClicks.route()) }.getOrDefault("")
+            runCatching { Log.w(ProblemReport.CHAT_DIAG_TAG, "not sent: " + ChatRefusals.note(r, stream.type, route = route)) }
         }
         if (talkDone != null) {
             // the hold's own send: the chat it went to (the panel's tab) becomes the last used one; the composer is not touched
@@ -1473,7 +1476,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             "chatt", "chatq" -> stream.heard(ChatStream.Heard(t, msg.optString("op"), msg.optBoolean("ok"),
                 if (msg.has("why")) msg.optString("why") else null, msg.optString("ty", "SAY"),
                 msg.optInt("len", -1), msg.optInt("h", -1), msg.optInt("tlen", -1), msg.optInt("th", -1), msg.optString("into"),
-                if (msg.has("top")) msg.optBoolean("top") else null, msg.optBoolean("cmd", false)))
+                if (msg.has("top")) msg.optBoolean("top") else null, msg.optBoolean("cmd", false), msg.optInt("n", -1)))
             "chatlink" -> {
                 val key = msg.optString("key")
                 val tip = msg.optJSONObject("tip") ?: return
