@@ -9,11 +9,21 @@ package com.jrees.wowcompanion
  *   SUMMARISED: how many, from when to when, the first and last few.
  * - The important lines (errors, crashes, exits, the setup, the sign-in, the launcher's game start and end) go LAST, after the rest,
  *   so the size trims and the receiver's newest-lines rule keep them; the ordinary lines keep their newest [MAX_ORDINARY].
+ * - THE MEMORY WATCH HAS A SHARE, NOT THE WHOLE UPLOAD (a player's report on 1.0.59, "My bar got stuck in combat mode and I could
+ *   not loot", recorded in detail; the user's pick 2026-12-17 "719 bar stuck in combat"): WCMEM was an important tag, never trimmed,
+ *   and its pss line every 5 s (with the pageout lines and Android's avc refusals of its sysfs reads, logged under its name) filled the
+ *   whole uploaded logs.txt - 159 WCMEM lines, and not one WCPAD / WCLOG / recording line of the 5 minutes the player recorded. Now
+ *   WCMEM's routine lines keep only their newest [MAX_MEM] in their own part, between the summary and the important part; its avc
+ *   refusals are summarised as noise; a WCMEM line at W / E level or with an important word (a kill, a crash, out of memory), and every
+ *   one-off WCMEM line (launch settings, trims, reliefs: not a pss / owners / pageout line), stays in the important part as before.
  */
 object LogSieve {
     const val MAX_ORDINARY = 1_500
     const val MAX_IMPORTANT = 400
     const val SAMPLES = 3
+    /** the memory watch's routine lines kept, the newest (~3 minutes of its 5 s pss line with the pageouts between) */
+    const val MAX_MEM = 36
+    const val MEM_TAG = "WCMEM"
 
     /** a `logcat -v threadtime` line: date, time, pid, tid, level, tag (possibly empty), message */
     private val LINE = Regex("""^(\S+\s+\S+)\s+(\d+)\s+(\d+)\s+([VDIWEFA])\s+(.*?)\s*:\s?(.*)$""")
@@ -26,7 +36,7 @@ object LogSieve {
     }
 
     private val CRASH_TAGS = setOf("AndroidRuntime", "libc", "DEBUG", "crash_dump64", "crash_dump32", "tombstoned")
-    private val SETUP_TAGS = setOf("WCSETUP", "WCLOGIN", "DSFORK", "WCREPORT", "WCMEM")      // WCMEM: the memory watch, never trimmed
+    private val SETUP_TAGS = setOf("WCSETUP", "WCLOGIN", "DSFORK", "WCREPORT")      // WCMEM: its own capped part (memWatch, MAX_MEM)
     /** issue 709: the game's "blocked" against our add-ons and the Lua errors the add-on saw (W level: kept, never trimmed as ordinary) */
     private val ERROR_TAGS = setOf("WCBLOCK", "WCLUAERR")
     private val IMPORTANT_WORDS = Regex("""(?i)terminated|crash|fatal|exception|\banr\b|exit(ed)?\b|killed|died|error status|out of memory|failed to launch""")
@@ -42,16 +52,27 @@ object LogSieve {
             "CascLib's expected misses (a file not on the device: it is fetched next)"
         l.tag.startsWith("WCHARVEST") && (l.msg.startsWith("cdn archives: fetched") || l.msg.startsWith("fetched ")) ->
             "game files fetched from the CDN"
+        l.tag == MEM_TAG && l.msg.contains("avc: denied") ->
+            "Android refusing the memory watch's reads (avc denied)"
         else -> null
     }
 
+    /** the memory watch's REPEATING lines (the 5 s pss sample, the owners line, the pageout lines) - the ones that filled the upload */
+    private val MEM_ROUTINE = listOf("pss ", "owners (", "pageout (")
+    /** the memory watch's routine line: kept in its own part, the newest [MAX_MEM]. Review: only the repeating lines - the one-off
+     *  WCMEM lines (the launch settings, a trim from Android, a relief, loading screens, the kill logging state) are rare and say what
+     *  a long session's memory story needs, so they stay in the important part as before and are not pushed out by the pss samples */
+    fun memWatch(l: Line): Boolean = l.tag == MEM_TAG && l.level != 'W' && l.level != 'E' && l.level != 'F' && l.level != 'A' &&
+        MEM_ROUTINE.any { l.msg.startsWith(it) } && !IMPORTANT_WORDS.containsMatchIn(l.msg)
+
     fun important(l: Line): Boolean = l.level == 'E' || l.level == 'F' || l.level == 'A' || l.tag in CRASH_TAGS ||
-        l.tag in SETUP_TAGS || l.tag in ERROR_TAGS || IMPORTANT_WORDS.containsMatchIn(l.msg)
+        l.tag in SETUP_TAGS || l.tag in ERROR_TAGS || l.tag == MEM_TAG || IMPORTANT_WORDS.containsMatchIn(l.msg)   // WCMEM: what memWatch leaves (W level, a kill)
 
     /** logs.txt's logcat part from the raw lines (oldest first); [prefix] is put before each kept line */
     fun sieve(raw: List<String>, prefix: String = "log   "): String {
         val ordinary = ArrayList<String>()
         val importantLines = ArrayList<String>()
+        val mem = ArrayList<String>()
         val noisy = LinkedHashMap<String, MutableList<Line>>()
         for (r in raw) {
             val l = parse(r) ?: continue
@@ -59,6 +80,7 @@ object LogSieve {
             val n = noise(l)
             when {
                 n != null -> noisy.getOrPut(n) { ArrayList() }.add(l)
+                memWatch(l) -> mem.add(prefix + r)
                 important(l) -> importantLines.add(prefix + r)
                 else -> ordinary.add(prefix + r)
             }
@@ -75,6 +97,11 @@ object LogSieve {
                 shown.forEach { out.append("  ").append(it.raw).append('\n') }
                 if (ls.size > SAMPLES * 2) out.append("  … ${ls.size - SAMPLES * 2} more\n")
             }
+        }
+        if (mem.isNotEmpty()) {
+            out.append("\n===== memory watch (its repeating lines), the newest $MAX_MEM =====\n")
+            if (mem.size > MAX_MEM) out.append("[${mem.size - MAX_MEM} older ones cut]\n")
+            mem.takeLast(MAX_MEM).forEach { out.append(it).append('\n') }
         }
         if (importantLines.isNotEmpty()) {
             out.append("\n===== errors, crashes, exits, setup and sign-in =====\n")

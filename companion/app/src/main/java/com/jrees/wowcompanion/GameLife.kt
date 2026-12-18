@@ -25,9 +25,13 @@ object GameLife {
      * The guest program's exit status in words: 0 = closed normally; a signal (128 + n, as a shell reports it, or a negative n)
      * names it, with what Android's memory killer looks like (SIGKILL); anything else is the program's own error status.
      */
-    fun describe(status: Int, closer: String? = null): String {
+    fun describe(status: Int, closer: String? = null, crash: ShaderCache.Crash? = null): String {
         val sig = when { status > 128 && status < 160 -> status - 128; status < 0 -> -status; else -> 0 }
         return when {
+            // issue 715: the guest said status 0, but a game process had died on a fatal line just before ([endCrash]): a crash, not a close
+            closer == null && crash != null && crash.shaderCache -> "crashed: the graphics driver stopped the game (shader cache)"
+            closer == null && crash != null && crash.signal > 0 -> "crashed (signal ${crash.signal} in a game process)"
+            closer == null && crash != null -> "crashed (a fatal error in a game process)"
             status == 0 -> "closed normally"
             closer != null -> "was closed by DS Forever ($closer${if (sig > 0) ", signal $sig" else ", status $status"}), not by Android"
             sig == 9 -> "was killed (signal 9: Android may have needed the memory)"
@@ -45,20 +49,31 @@ object GameLife {
      */
     @Volatile var closer: String? = null
 
-    /** an end the launcher should offer a report for (not one DS Forever made itself: [closer]) */
-    fun abnormal(status: Int, closer: String? = null): Boolean = status != 0 && closer == null
+    /** an end the launcher should offer a report for (not one DS Forever made itself: [closer]); issue 715: a [crash] seen near a
+     *  status-0 end counts too */
+    fun abnormal(status: Int, closer: String? = null, crash: ShaderCache.Crash? = null): Boolean = (status != 0 || crash != null) && closer == null
 
     fun minutes(ms: Long): String = if (ms < 60_000) "${ms / 1000} s" else "${ms / 60_000} min"
 
     /** the note's words */
-    fun noteText(status: Int, ranMs: Long): String =
-        "The game ${describe(status)} after ${minutes(ranMs)}. If that wasn't you, a problem report helps us find out why."
+    fun noteText(status: Int, ranMs: Long, crash: ShaderCache.Crash? = null): String =
+        "The game ${describe(status, crash = crash)} after ${minutes(ranMs)}. If that wasn't you, a problem report helps us find out why."
+
+    /**
+     * ISSUE 715 (the game died 9 s into the world on the driver's "Mesa cache keys mismatch!" abort, and the log said "closed normally
+     * (status 0)": the guest's status hides a child process's abort): the lines [ended] reads for the end's cause - logcat's fatal lines
+     * from [ShaderCache.END_WINDOW_MS] before the end. A var so the off-device tests can hand it lines
+     */
+    @Volatile internal var endLog: (Long) -> List<String> = { ShaderCache.logcatNearEnd(it) }
+    /** the last end's crash ([ShaderCache.endCrash]); null = none seen, or DS Forever closed it */
+    @Volatile var lastCrash: ShaderCache.Crash? = null
+        private set
 
     // ------------------------------------------------------------------ the events (the launcher and the bottom screen call these)
 
     fun started(now: Long = System.currentTimeMillis()) {
         startedAt = now; worldSeen = false; ended = false; note = null; closer = null; loads = 0; loadingAt = 0L; worldAt = 0L; loadEndAt = 0L
-        lastLoadAt = 0L
+        lastLoadAt = 0L; lastCrash = null
         leftAt = 0L
         runCatching { LoadHold.windowStarted() }                   // Light 8: a new game's window (nothing to clear on another Thor)
         DiagLog.event("game", "started")
@@ -194,7 +209,21 @@ object GameLife {
         val mem = memAvailableMiB()?.let { "$it MiB" } ?: "unknown"
         val by = closer
         val indoor = runCatching { IndoorSchedulerStep.status?.let { "${it.phase.name.lowercase()} ${it.ready}/${it.total}" } }.getOrNull() ?: "not running"
-        DiagLog.event("game", "ended: ${describe(status, by)} (status $status) after ${minutes(ran)}${if (worldSeen) "" else ", before reaching the world"}; " +
+        // issue 715: a fatal line near the end (the game's own output, logcat's libc / crash dumper F lines; never DS Forever's own
+        // process) makes it a crash whatever the status said; Mesa's disk-cache abort also marks this run's shader cache folder, which
+        // the next Play clears (ShaderCache). Not when DS Forever closed the game itself
+        val crash = if (by != null) null else runCatching {
+            val myPid = runCatching { android.os.Process.myPid() }.getOrDefault(-1)
+            ShaderCache.endCrash(GuestOutput.tail().first + endLog(now), myPid)
+        }.getOrNull()
+        lastCrash = crash
+        if (crash?.shaderCache == true) {
+            val marked = runCatching { ShaderCache.markClear() }.getOrDefault(false)
+            DiagLog.event("game", "shader cache: Mesa's disk cache stopped the game; " +
+                if (marked) "this driver's cache is cleared at the next Play" else "no cache folder to mark")
+        }
+        if (crash != null) DiagLog.event("game", "its fatal line: ${GuestOutput.clean(crash.line)}")
+        DiagLog.event("game", "ended: ${describe(status, by, crash)} (status $status) after ${minutes(ran)}${if (worldSeen) "" else ", before reaching the world"}; " +
             "MemAvailable $mem; indoor maps: $indoor")
         // #577: closed as it started (proot / box64 / Wine gave up before the client ran): its own output into the log and the report
         val quick = quickExit(status, ran, by, startedAt != 0L)
@@ -207,7 +236,7 @@ object GameLife {
             val at = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(now))
             GuestOutput.lastQuickExit = "status $status after $ran ms ($quickExits in a row, $at):\n" + GuestOutput.block(lines, before)
         }
-        note = if (abnormal(status, by)) (if (quick) quickNoteText(status) else noteText(status, ran)) else null
+        note = if (abnormal(status, by, crash)) (if (quick) quickNoteText(status) else noteText(status, ran, crash)) else null
         tell("ended")
     }
 

@@ -30,12 +30,107 @@ object ProblemReport {
         val preview: String get() = files.joinToString("\n\n") { (n, t) -> "===== $n =====\n$t" }
     }
 
+    /**
+     * Issue 714 (logs.txt had no WCCHAT line: every tag naming chat is dropped): the ONE chat tag the report keeps - ChatView's refusal
+     * line alone (ChatRefusals: codes and numbers, never the text), and even then only a line of exactly that shape ([chatDiagOk]);
+     * any other chat tag (WCCHAT itself) stays out.
+     */
+    const val CHAT_DIAG_TAG = "WCCHATDIAG"
+
     /** our own logcat tags only (the add-on bridge, the art, the indoor maps, the sign-in steps, the launcher's own); never chat */
     fun ourTag(tag: String): Boolean {
         val t = tag.trim()
+        if (t == CHAT_DIAG_TAG) return true                          // issue 714: text-free by construction, its lines checked in build
         if (Regex("(?i)chat|whisper|social|friend").containsMatchIn(t)) return false
         return t.startsWith("WC") || t.startsWith("DSF") || t in setOf("DSFORK", "FrameGen", "LsfgVkManager", "WoWForeverScreen",
             "CrashLogs", "WowClientDownloader", "AppUpdater", "DSForever")
+    }
+
+    /** issue 714: the only shape a [CHAT_DIAG_TAG] line may have (ChatRefusals.line after "not sent: "); anything else is dropped */
+    private val CHAT_DIAG_LINE = Regex("""not sent: \d{2}:\d{2}:\d{2} [A-Z]{2,8} [a-z_]{1,16} step=[a-z]{1,8} checks=-?\d+ retypes=-?\d+ ms=-?\d+ """ +
+        """(stream|local)( desktop| touch)?( heard (none|[a-z0-9_]{1,12} n=-?\d+ len=(yes|no) -?\d+ms before), \d+ this send)?""")
+
+    /** issue 714: a [CHAT_DIAG_TAG] line's message is exactly a refusal line (codes and numbers): kept; any other is never in a report */
+    fun chatDiagOk(msg: String): Boolean = CHAT_DIAG_LINE.matches(msg.trim())
+
+    /** the logcat lines a report may hold of [raw]: a [CHAT_DIAG_TAG] line only when [chatDiagOk] (the rest LogSieve decides) */
+    fun chatDiagGuard(raw: List<String>): List<String> = raw.filter { line ->
+        val l = LogSieve.parse(line) ?: return@filter true
+        l.tag != CHAT_DIAG_TAG || chatDiagOk(l.msg)
+    }
+
+    // ------------------------------------------------------------------ issue 714: the click route and the recent press results
+
+    /**
+     * Issue 714 (every Party send while streaming refused, and the report could not say how the presses reached the PC): the click
+     * route in use (Desktop clicks on the PC / touch on the stream / local), whether DeskClicks' link was set (and how often it came and
+     * went this run), Desktop's version and caps as its welcome said them, and whether posted presses were seen. Pure.
+     */
+    fun clickRouteLine(route: DeskClicks.Route, linked: Boolean, sets: Int, drops: Int, changedAt: Long, version: String,
+                       caps: List<String>, postSeen: Boolean, unseenSaid: Int, missesNow: Int): String {
+        val how = when (route) {
+            DeskClicks.Route.DESKTOP -> "Desktop clicks on the PC"
+            DeskClicks.Route.STREAM_TOUCH -> "touch on the stream (no Desktop clicks)"
+            DeskClicks.Route.LOCAL -> "local (the launcher)"
+        }
+        val clock = if (changedAt > 0) ", last change ${SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(changedAt))}" else ""
+        val desk = if (version.isEmpty() && caps.isEmpty()) "Desktop's version and caps not said"
+            else "Desktop ${version.ifEmpty { "?" }}, caps ${caps.joinToString(" ").ifEmpty { "none" }}"
+        return "Click route: $how; Desktop click link ${if (linked) "set" else "not set"} (set ${sets}x, dropped ${drops}x this run$clock); " +
+            "$desk; posted presses seen: ${if (postSeen) "yes" else "no"}, not landing said ${unseenSaid}x, unseen in a row now $missesNow"
+    }
+
+    /** the press-result notes a report keeps (TapBridge.note's lines that say how a press went); the rest (the ring of presses) never */
+    private val PRESS_KINDS = listOf("desktop click: batch", "desktop clicks: posted presses", "sent again (", "tap landed off:",
+        "tap on a row edge:", "tap calibration", "restore: no answer")
+    /** a chat keyboard cell ("chs:13") */
+    private val CHAT_CELL = Regex("""(?<![A-Za-z0-9_])(chq|chr|chs|chcmd):(\d+)(?!\d)""")
+    /** any pad cell ("pnav:13", "chs:13"): a one-press note naming a letter hides them all (the review: TapCal's "pressed" row can be
+     *  any row the game saw the press on, a non-chat one too, and it carries the same column) */
+    private val ANY_CELL = Regex("""(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9_]*):(\d+)(?!\d)""")
+    /** two or more hidden letter cells in a row */
+    private val HIDDEN_RUN = Regex("""(?:(?:chq|chr|chs|chcmd):# +)+(?:chq|chr|chs|chcmd):#""")
+
+    /** a chat keyboard cell that TYPES a character (Chat.lua: chq 24-39, chr all, chs but 36 / 39, chcmd 2 / 3 the UTF-8 prefixes) */
+    fun letterCell(op: String, col: Int): Boolean = when (op) {
+        "chr" -> true
+        "chs" -> col != 36 && col != 39
+        "chq" -> col >= 24
+        "chcmd" -> col == 2 || col == 3
+        else -> false
+    }
+
+    /**
+     * Issue 714: [line] (a tap-log note) as the report may keep it, or null (not a press result). NEVER TYPED TEXT: a letter cell
+     * keeps only its row ("chs:#"), a run of them is "<n letters>"; and a note about ONE press that names a letter cell hides every
+     * column in it, any row's (TapCal's "tap landed off" names the same column twice, so "pressed chq:13" or "pressed pnav:13" would
+     * say the letter: the row the game saw the press on can be any row). Plain
+     * printable ASCII, at most 200 characters.
+     */
+    fun pressNote(line: String): String? {
+        val l = line.trim()
+        if (PRESS_KINDS.none { l.startsWith(it) }) return null
+        val list = l.startsWith("sent again (")
+        // a column too long for an Int is no keyboard column: hidden all the same (toIntOrNull: never a throw that loses the lines)
+        fun letter(m: MatchResult) = m.groupValues[2].toIntOrNull()?.let { letterCell(m.groupValues[1], it) } ?: true
+        val anyLetter = CHAT_CELL.findAll(l).any { letter(it) }
+        var out = if (anyLetter && !list) ANY_CELL.replace(l) { m -> "${m.groupValues[1]}:#" }
+            else CHAT_CELL.replace(l) { m -> if (letter(m)) "${m.groupValues[1]}:#" else m.value }
+        out = HIDDEN_RUN.replace(out) { m -> "<${m.value.count { it == '#' }} letters>" }
+        return out.filter { it in ' '..'~' }.take(200)
+    }
+
+    /**
+     * issue 714: the report's lines for the recent press results ([notes] = TapBridge.recentNotes: "HH:mm:ss note", made text-free
+     * when kept); each note goes through [pressNote] once more here, so nothing but a press result can ever reach the report
+     */
+    fun pressLines(notes: List<String>): List<String> {
+        val kept = notes.mapNotNull { n ->
+            val clock = n.take(8).takeIf { Regex("""\d{2}:\d{2}:\d{2}""").matches(it) } ?: return@mapNotNull null
+            pressNote(n.drop(9))?.let { "  $clock $it" }
+        }
+        return if (kept.isEmpty()) listOf("Recent press results: none this run")
+        else listOf("Recent press results (the last ${kept.size}, oldest first; no text):") + kept
     }
 
     /** a `logcat -v threadtime` line's tag ("10-14 12:00:00.000  123  456 I WCHARVEST: text"), or null */
@@ -73,7 +168,7 @@ object ProblemReport {
             appendLine("chat text and IP addresses are replaced by <email>, <battletag>, <name>, <text>, <ip>.")
         }
         // issue #9: our lines kept, the expected CascLib / CDN noise summarised, errors / crashes / exits / setup LAST (LogSieve)
-        val logs = (diag.joinToString("\n") { "diag  $it" } + "\n" + LogSieve.sieve(logcat)).trim()
+        val logs = (diag.joinToString("\n") { "diag  $it" } + "\n" + LogSieve.sieve(chatDiagGuard(logcat))).trim()
             .lineSequence().joinToString("\n") { r(it) }
         val files = ArrayList<Pair<String, String>>()
         files += "report.txt" to head
@@ -180,6 +275,11 @@ object ProblemReport {
             SmartRangeGone.line()?.let { add(it) }               // PadMap m160: what the Smart Range clean-up removed (counts only)
             CastDiag.line()?.let { add(it) }                    // p-bars-grey (1.0.8): what Home's bars decided at their last draw
             runCatching { addAll(ChatRefusals.reportLines()) }  // issue 708: "Chat sends refused", the last 5 (never the text)
+            // issue 714: how the presses reach the PC (Desktop clicks / touch on the stream / local) and how the recent ones went
+            runCatching { add(clickRouteLine(DeskClicks.route(), DeskClicks.link != null, DeskClicks.linkSets, DeskClicks.linkDrops,
+                DeskClicks.linkChangedAt, DeskClicks.desktopVersion, DeskClicks.desktopCaps, DeskClicks.postSeen,
+                DeskClicks.unseenSaidTotal, DeskClicks.missesNow)) }
+            runCatching { addAll(pressLines(TapBridge.recentNotes())) }
             runCatching { addAll(RunErrors.reportLines()) }     // issue 709: blocked actions, Lua errors and loot rolls, the whole run
         }
         return Facts(app, addons, game, device, settings)

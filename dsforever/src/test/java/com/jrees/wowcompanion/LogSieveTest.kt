@@ -112,4 +112,50 @@ class LogSieveTest {
         assertTrue(s.indexOf("Blizzard_GroupLoot") > head)
         assertTrue(s.contains("[50 older lines cut]"))                     // the roll lines are ordinary: the newest kept
     }
+    /** a player's report on 1.0.59 (bar stuck in its In combat layout, recorded in detail): the memory watch's pss line every 5 s
+     *  filled the uploaded logs.txt and not one pad / bar / recording line was left. WCMEM keeps its newest [LogSieve.MAX_MEM] in its own
+     *  part; its avc refusals are summarised; its kill / warning lines stay important; the pad lines survive near the end */
+    @Test fun theMemoryWatchHasAShareNotTheWholeUpload() {
+        val pss = "pss 377 MB (java 47, native 182, gfx 99, code 24, stk 2, oth 12, sys 11; swp 11) heap 109/478 MB | game 2031 MB (12, rss), " +
+            "free 7018 MB, swap 2334/4096 MB | kit 25, plans 0, djportraits 0, worldroom 0, lmk fr 1239 fc 5642 sh 20 sf 2344, own rss 423 MB"
+        val lines = buildList {
+            add(l("22:58:58.000", 4000, 'I', "WCSETUP", "settings backup: kept WowCompanionSpellsDB (475 settings)"))
+            for (i in 0 until 160) {
+                val t = "%02d:%02d:%02d.%03d".format(23, i * 5 / 60 % 60, i * 5 % 60, i)
+                add(l(t, 4000, 'I', "WCMEM", "$pss #$i"))
+                if (i % 12 == 0) add(l(t, 4000, 'I', "WCMEM", "pageout (game, world-critical, $i): rss anon 1780 -> 1608 MB"))
+                if (i % 20 == 0) add(l(t, 4000, 'I', "WCMEM", "type=1400 audit(0.0:$i): avc: denied { read } for name=\"page_alloc\" dev=\"sysfs\""))
+                if (i % 4 == 0) add(l(t, 4000, 'I', "WCPAD", "faceswap attack-end $i"))
+                if (i % 4 == 2) add(l(t, 4000, 'I', "WCLOG", "dpad draw: fight=false $i"))
+            }
+            add(l("23:14:00.000", 4000, 'W', "WCMEM", "main thread stalled 2400 ms"))
+            add(l("23:14:01.000", 4000, 'I', "WCMEM", "kill logging: the game was killed by lmkd (adj 0)"))
+            // review: a one-off WCMEM line from the session's start (the launch settings) is not a repeating line: important, kept
+            add(0, l("22:58:57.000", 4000, 'I', "WCMEM", "launch: video memory cap 1536 MB (12 GB device)"))
+        }
+        val s = LogSieve.sieve(lines)
+        val pssKept = s.lines().count { it.contains("I WCMEM: pss ") }
+        val memKept = s.lines().count { it.contains(" WCMEM: ") && !it.startsWith("  ") }
+        assertTrue("WCMEM capped: $memKept", memKept <= LogSieve.MAX_MEM + 3)          // + the stall, the kill and the launch line (important)
+        assertTrue(pssKept in 1..LogSieve.MAX_MEM)
+        assertTrue(s.contains("WCMEM: $pss #159"))                                            // the newest kept
+        assertFalse(s.contains("WCMEM: $pss #0\n"))                                           // the oldest cut
+        val memHead = s.indexOf("===== memory watch (its repeating lines), the newest ${LogSieve.MAX_MEM} =====")
+        val impHead = s.indexOf("===== errors, crashes, exits, setup and sign-in =====")
+        assertTrue(memHead in 0 until impHead)
+        assertTrue(s.contains("older ones cut]"))
+        assertTrue(s.contains("8 x Android refusing the memory watch's reads (avc denied)"))
+        assertTrue(s.indexOf("main thread stalled") > impHead)                             // W level: important as before
+        assertTrue(s.indexOf("was killed by lmkd") > impHead)                              // a kill: important as before
+        assertTrue(s.indexOf("settings backup") > impHead)
+        assertTrue(s.indexOf("launch: video memory cap") > impHead)                        // a one-off WCMEM line: important, not capped
+        // every pad / bar line kept (ordinary), and with the memory part and the important part the newest of them sit within the
+        // report worker's ~65 KB comment cut, counted from the end
+        assertEquals(40, s.lines().count { it.contains("WCPAD: faceswap") })
+        assertEquals(40, s.lines().count { it.contains("WCLOG: dpad draw") })
+        val tail = s.takeLast(65_000)
+        assertTrue(tail.contains("faceswap attack-end 156")); assertTrue(tail.contains("dpad draw: fight=false 158"))
+        // under the old rule (WCMEM important, never trimmed) the pss lines alone were bigger than this whole upload
+        assertTrue(s.length < 160 * pss.length)
+    }
 }

@@ -5056,9 +5056,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
 
     /**
      * THE START SCREEN STILL UP AFTER THE SIGN-IN (the triage: Home's add-ons card never shows over it): past the login screen the plain
-     * waiting line is the existing "Waiting for the world."; once the game's memory says it is in the world (>= ~2.5 GB for 30 s) with no
-     * word from the add-ons this clock, the line's panel says what the card would - its text, with How (AddonSilence.startMode). The
-     * add-ons' first current document takes the start screen away as always. Main thread.
+     * waiting line is the existing "Waiting for the world."; once the game's memory says it is in the world (>= ~2.5 GB for 30 s and
+     * steady, issue 711) with no word from the add-ons for the SAY line's wait this clock, the line's panel says what the card would -
+     * its text, with How (AddonSilence.startMode). The add-ons' first current document takes the start screen away as always. Main
+     * thread.
      */
     private fun startAddonsStep() {
         if (!::startView.isInitialized) return
@@ -5070,9 +5071,15 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             !(::setupView.isInitialized && setupView.visibility == View.VISIBLE)
         val signedIn = NativeLogin.pastLogin || (::loginWatch.isInitialized && loginWatch.state.realm)
         // the review: the game's traffic quiet (character select after a normal logout, its memory still high) holds a new word back
+        // issue 711: a NEW word wants the memory steady too (a slow world load still climbing is not the world) and the silence as long
+        // as the SAY line's wait (2 minutes past the login screen); one already on show stays on the memory's height alone (no flicker
+        // when a busy world rises for one sample)
+        val shown = startView.addons != null
         val mode = if (!free) AddonSilence.StartMode.KEEP else AddonSilence.startMode(startView.line, startView.login != StartView.Login.NONE,
-            signedIn, NativeLogin.downloading, silence.silent, worldMem.inWorld, NativeLogin.trafficQuiet, shown = startView.addons != null,
-            downloadingAfter = NativeLogin.downloadingAfter, outOfWorld = NativeLogin.outOfWorldHold)   // issue 560: a disconnect's re-login (until the world is back)
+            signedIn, NativeLogin.downloading, silence.silent, if (shown) worldMem.high else worldMem.inWorld, NativeLogin.trafficQuiet,
+            shown = shown, downloadingAfter = NativeLogin.downloadingAfter,
+            outOfWorld = NativeLogin.outOfWorldHold,   // issue 560: a disconnect's re-login (until the world is back)
+            due = silence.due(System.currentTimeMillis()))
         when (mode) {
             AddonSilence.StartMode.ADDONS -> {
                 if (startView.addons == null) startCause = addonsCause()

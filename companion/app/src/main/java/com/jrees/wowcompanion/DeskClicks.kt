@@ -26,6 +26,30 @@ object DeskClicks {
     /** Desktop's bridge connection while it says "pad_click" on a pinned wss session; null = none (the touch path, or Local) */
     fun interface Link { fun send(text: String): Boolean }
     @Volatile var link: Link? = null
+        set(v) {
+            // issue 714 (diagnostics only): how often the link was set and dropped this run, and when it last changed, for the report
+            synchronized(linkFacts) { if (v != null) linkSets++ else if (field != null) linkDrops++; linkChangedAt = System.currentTimeMillis() }
+            field = v
+        }
+
+    // ---- issue 714: read-only facts for the problem report (the click route in use; nothing here is decided on them)
+    private val linkFacts = Any()
+    @Volatile var linkSets = 0; private set
+    @Volatile var linkDrops = 0; private set
+    /** wall clock of the last set or drop, 0 = never */
+    @Volatile var linkChangedAt = 0L; private set
+    /** Desktop's version and caps as its welcome said them ("" / empty = not said, or a Desktop that does not say them) */
+    @Volatile var desktopVersion = ""; private set
+    @Volatile var desktopCaps: List<String> = emptyList(); private set
+    /** the bridge's welcome (BridgeLog): Desktop's version and caps, kept for the report only */
+    fun welcomed(version: String, caps: List<String>) {
+        desktopVersion = version.take(24).filter { it.isLetterOrDigit() || it == '.' || it == '-' }
+        desktopCaps = caps.map { c -> c.take(24).filter { it.isLetterOrDigit() || it == '_' } }.filter { it.isNotEmpty() }.take(12)
+    }
+    /** the "posted presses not landing" line was said this run, and how many times */
+    @Volatile var unseenSaidTotal = 0; private set
+    /** the posted presses not seen in a row right now ([MISSES] = the line) */
+    val missesNow: Int @Synchronized get() = misses
 
     enum class Route { LOCAL, DESKTOP, STREAM_TOUCH }
 
@@ -202,6 +226,7 @@ object DeskClicks {
             misses++
             if (misses >= MISSES && !unseenSaid) {
                 unseenSaid = true
+                unseenSaidTotal++
                 out += "desktop clicks: posted presses not landing ($misses batches unseen); no fallback"
                 link?.let { l -> runCatching { l.send(unseenMessage(misses).toString()) } }
             }
@@ -213,5 +238,8 @@ object DeskClicks {
     @Synchronized fun takePartials(): List<Pair<Long, List<Pair<String, Int>>>> { val l = partials.toList(); partials.clear(); return l }
 
     /** tests: forget everything */
-    @Synchronized fun reset() { link = null; postSeen = false; misses = 0; unseenSaid = false; batches.clear(); partials.clear() }
+    @Synchronized fun reset() {
+        link = null; postSeen = false; misses = 0; unseenSaid = false; batches.clear(); partials.clear()
+        linkSets = 0; linkDrops = 0; linkChangedAt = 0L; desktopVersion = ""; desktopCaps = emptyList(); unseenSaidTotal = 0
+    }
 }

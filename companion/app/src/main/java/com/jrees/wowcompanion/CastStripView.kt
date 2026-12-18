@@ -379,7 +379,6 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
             val spent = itemId != null && (s?.count == 0 || ItemCd.dim(itemId))       // cb9: none left, or held till the fight ends
             val alpha = when { s?.filled != true -> 110; live && !spent -> 255; else -> DIM }
             val down = i == pressedSlot && now < pressedUntil
-            slotShade = null
             UiKit.pressed(c, r, down) {
                 pWell.color = Theme.ink; pWell.alpha = 230
                 val clipAt = if (round) c.save() else -1
@@ -396,12 +395,15 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                 // the vision's round slot: the icon MASKED to the circle - drawn large enough that its own square border (the game icon's
                 // ~8 % dark frame) lies wholly outside the circle, so no straight edge shows inside the ring
                 if (round) { val h = roundR(r) / (2f * ICON_INNER); iconBox.set(r.centerX() - h, r.centerY() - h, r.centerX() + h, r.centerY() + h) }
+                // issue 720: the slot's own cooldown (castcd, never the GCD) running now - a reactive spell's grey gives way to it
+                val ownCooling = s?.filled == true && s.kind != CastStripModel.Kind.ITEM &&
+                    cds[i]?.let { cd -> !cd.gcd && CastStripModel.sweepLeft(cd, cdAt, now) > 0f } == true
+                // cb18 THE STATES (the 1545 hunter: "there's no like low mana indicator"): the Home hold badge's one shade by the
+                // add-on's hudS.fs (the bar's spells ride it): grey not usable, red out of range, the game's blue not enough power
+                val stateShade = CastStripModel.shadeOf(s, NoMana.has(s?.stateId))
                 if (icon != null) {
                     pIcon.alpha = alpha
-                    // cb18 THE STATES (the 1545 hunter: "there's no like low mana indicator"): the Home hold badge's one shade by the
-                    // add-on's hudS.fs (the bar's spells ride it): grey not usable, red out of range, the game's blue not enough power
-                    val shade = CastStripModel.shadeOf(s, NoMana.has(s?.stateId))
-                    slotShade = shade
+                    val shade = CoolingLook.shade(stateShade, ownCooling)
                     pIcon.colorFilter = when (shade) {
                         HoldCast.Shade.UNUSABLE -> HoldArt.cfUnusable
                         HoldCast.Shade.RANGE -> HoldArt.cfRange
@@ -415,7 +417,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                 if (itemId != null) {                                   // cb9: an item's cooldown is the itemcd document's
                     val len = ItemCd.len(itemId); val l = ItemCd.left(itemId)
                     if (len > 0.0 && l > 0.0) {
-                        sweep(c, iconBox, (l / len).toFloat().coerceIn(0f, 1f), cdWords(l, len, slotShade), alpha)
+                        sweep(c, iconBox, (l / len).toFloat().coerceIn(0f, 1f), cdWords(l, len), alpha)
                         sweeping = true
                     }
                 }
@@ -426,7 +428,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                         // cb18 (the 1545 hunter: Rapid Fire "did not show the cooldown"; the old one was a faint pie inside the square):
                         // the main bar's sweep (its darkness, the whole square) and, for a cooldown of its own, its seconds - since
                         // 12-05 only with Cooldown numbers on (the user: "My preference is that it hides but others may want it")
-                        sweep(c, iconBox, left, if (cd.gcd) null else cdWords(left * cd.dur, cd.dur, slotShade), alpha)
+                        sweep(c, iconBox, left, if (cd.gcd) null else cdWords(left * cd.dur, cd.dur), alpha)
                         sweeping = true
                     }
                 }
@@ -443,8 +445,7 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                 // m230 THE SKILL ALERT (feat/ctl-skill-gear): in a fight, the slot's spell with an In-combat alert wears its look while
                 // usable and off its own cooldown (not the GCD), or a buff's check while missing (SkillAlert)
                 if (s?.filled == true && s.kind != CastStripModel.Kind.ITEM) {
-                    val cooling = cds[i]?.let { cd -> !cd.gcd && CastStripModel.sweepLeft(cd, cdAt, now) > 0f } == true
-                    SkillAlert.now(s.stateId ?: 0, slotShade != HoldCast.Shade.UNUSABLE, cooling)?.let { lk ->
+                    SkillAlert.now(s.stateId ?: 0, stateShade != HoldCast.Shade.UNUSABLE, ownCooling)?.let { lk ->
                         SkillAlert.draw(c, r.centerX(), r.centerY(), minOf(r.width(), r.height()) / 2f, round, lk, now)
                         sweeping = true
                     }
@@ -480,12 +481,11 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
     private var blurW = -1f
 
     /** COOLDOWN NUMBERS (CastSettings.cdNumbers, off by default; [CdNumbers]' words, made once each): the seconds for [leftS] of
-     *  [totalS] - none for the GCD, an unusable slot ([shade]) or with the setting off */
-    private fun cdWords(leftS: Double, totalS: Double, shade: HoldCast.Shade?): String? =
-        if (shade == HoldCast.Shade.UNUSABLE || !CastSettings.cdNumbers) null else CdNumbers.words(leftS, totalS)
+     *  [totalS] - none for the GCD (its callers pass none) or with the setting off. Issue 720: an unusable slot cooling its own
+     *  cooldown shows them too (as [CoolingLook.numbers]: the callers draw only own cooldowns - castcd's non-GCD, an item's) */
+    private fun cdWords(leftS: Double, totalS: Double): String? =
+        if (!CastSettings.cdNumbers) null else CdNumbers.words(leftS, totalS)
 
-    /** the slot being drawn: its icon's shade (a field, not a captured local: nothing made per slot) */
-    private var slotShade: HoldCast.Shade? = null
     private val pNum = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { textAlign = Paint.Align.CENTER }
 
     /** cb18: a cooldown over the icon [box]: the main bar's dark sweep ([SWEEP], what is left clockwise from 12 o'clock, the whole square)
@@ -786,3 +786,23 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
         const val FRAME_MS = 16L
     }
 }
+
+/**
+ * ISSUE 720 (a warrior: "in most cases vengeance's cooldown doesnt show while the attack actually is on cooldown"): a reactive spell
+ * (Revenge, Overpower, Riposte...) reads NOT USABLE (the add-on's u=0: its dodge / block / parry window used up) for the whole of its
+ * own cooldown, which ordinary spells never do. The bars greyed it to 40 % (HoldArt.cfUnusable) and laid the dark sweep over that, so
+ * the cooldown was close to invisible, and Cooldown numbers left an unusable slot out. Now, while a slot's OWN cooldown runs (never
+ * the GCD's), the cooldown is what it shows: the icon drawn as a cooling usable spell (no unusable grey under the sweep) and its
+ * seconds with Cooldown numbers on. Out of its cooldown a not-usable spell is grey as ever. The tap-to-cast bar ([CastStripView]),
+ * the controller's buttons and the hold badge (CastView, HoldArt.stateFilter) share it. Pure: the tests read it.
+ */
+object CoolingLook {
+    /** the icon's shade for the state's [shade] while the slot's own cooldown runs ([ownCooling]) or not */
+    fun shade(shade: HoldCast.Shade, ownCooling: Boolean): HoldCast.Shade =
+        if (ownCooling && shade == HoldCast.Shade.UNUSABLE) HoldCast.Shade.NONE else shade
+    /** the add-on's usable bit [u] as the bars draw it: a slot cooling its own cooldown is drawn usable */
+    fun usable(u: Int, ownCooling: Boolean): Boolean = u == 1 || ownCooling
+    /** Cooldown numbers for an own cooldown ([ownCooling]: the GCD never has any), with the setting [on] - usable or not */
+    fun numbers(ownCooling: Boolean, on: Boolean): Boolean = ownCooling && on
+}
+

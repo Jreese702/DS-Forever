@@ -153,7 +153,7 @@ class HoldCastUiTest {
         assertTrue("m195: the charge ring round the badge", cast.contains("if (!own) HoldArt.chargeRing(c, cbx, cby, cr, ch, charged)")
             && cast.contains("HoldArt.chargeRing(c, bx, by, r, ch, true)"))
         assertTrue("round 1533: the badge's state is ONE shade of its icon (HoldArt.stateFilter: grey, red range, blue mana), no red ring",
-            cast.contains("HoldArt.badge(c, bx, by, r, icon, sw, lit = ch >= 0f, filter = hst?.let { HoldArt.stateFilter(it.u, it.m, it.r) })"))
+            cast.contains("HoldArt.badge(c, bx, by, r, icon, sw, lit = ch >= 0f, filter = hst?.let { HoldArt.stateFilter(it.u, it.m, it.r, cooling = sw > 0f) })"))
         assertTrue("m195: the takeover before the badge", cast.contains("next = min(next, drawTakeover(c, pos, src, li, circle, now))"))
         assertTrue("the band's own pad reading drives the ring", cast.contains("holdWatch(mask, down, wheel)"))
         val home = kt("HomeView.kt")

@@ -131,13 +131,25 @@ class ChatStream(
                      val len: Int = -1, val h: Int = -1, val tlen: Int = -1, val th: Int = -1, val into: String = "",
                      val top: Boolean? = null,
                      /** chat32: the add-on armed its /command cell with this body (the check's answer) */
-                     val cmd: Boolean = false)
+                     val cmd: Boolean = false,
+                     /** issue 714: the add-on's own count of its chatt answers (Chat.lua tack's `n`), -1 = not said; diagnostics only */
+                     val n: Int = -1)
+
+    /**
+     * Issue 714 (every Party send while streaming ended "no_answer step=check checks=4 retypes=2": two checks answered with a buffer
+     * that did not match, then silence): the LAST chatt answer heard before a give-up, for the refusal's line. Never the text: the
+     * answer's op (a code: body / key / send ...), the add-on's own answer count, whether its length was the mirror's, and how long
+     * before the give-up it came. [op] "" = no chatt answer heard at all since this chat started; [answers] = heard during this send.
+     */
+    data class LastHeard(val op: String, val n: Int, val lenOk: Boolean, val msBefore: Long, val answers: Int)
 
     /**
      * Issue 708: what the last refusal was, for the WCCHAT log line and the problem report (ChatRefusals). Never the text, never the
      * game's own reason (it can name a player): a short code, the step it stopped at, the full re-types, ms since the tap, stream or not.
      */
-    data class Refusal(val reason: String, val step: String, val retypes: Int, val sinceTapMs: Long, val streaming: Boolean, val asked: Int)
+    data class Refusal(val reason: String, val step: String, val retypes: Int, val sinceTapMs: Long, val streaming: Boolean, val asked: Int,
+                       /** issue 714: the last chatt answer heard before it ([LastHeard]); null = not recorded (the line leaves it out) */
+                       val heard: LastHeard? = null)
 
     sealed class Event {
         object Sent : Event() { override fun toString() = "Sent" }
@@ -158,9 +170,19 @@ class ChatStream(
 
     /** a refusal: its facts kept ([lastRefusal]), then the event; [reason] a short code, [at] when the tap was */
     private fun refuse(why: String, reason: String, stepName: String, at: Long) {
-        lastRefusal = Refusal(reason, stepName, lastRetypes, (now() - at).coerceAtLeast(0L), isStreaming(), checkAsks)
+        val t = now()
+        val last = lastHeard?.let { h -> LastHeard(h.op, h.n, h.len == lastHeardBytes, (t - lastHeardAt).coerceAtLeast(0L), heardInSend) }
+            ?: LastHeard("", -1, false, -1L, heardInSend)
+        lastRefusal = Refusal(reason, stepName, lastRetypes, (t - at).coerceAtLeast(0L), isStreaming(), checkAsks, last)
         onEvent(Event.Refused(why))
     }
+
+    // ---- issue 714: the last chatt answer heard (logging only: nothing is decided on it), the mirror's byte length when it came, the
+    // answers heard since the send began
+    private var lastHeard: Heard? = null
+    private var lastHeardAt = 0L
+    private var lastHeardBytes = -1
+    private var heardInSend = 0
 
     // ---- what the add-on will hold once every tap so far has landed (the optimistic mirror)
     var body = ""; private set
@@ -347,7 +369,7 @@ class ChatStream(
      */
     fun send(): Boolean {
         if (sending || body.isBlank()) return false
-        tries = 0; checkAsks = 0; reasked = false
+        tries = 0; checkAsks = 0; reasked = false; heardInSend = 0
         lastCheckMs = -1L; lastSendMs = -1L; lastRetypes = 0; lastQueuedMs = copyLeftMs(); checkStart = now()
         return check()
     }
@@ -363,7 +385,7 @@ class ChatStream(
     fun quick(k: Int): Boolean {
         if (k !in ChatLinks.PRESETS.indices || sending) return false
         if (heardType == type) return go(listOf("chq" to k)).also { if (it) onEvent(Event.QuickSent(k)) }
-        pendingQuick = k; quickAt = now(); lastRetypes = 0; checkAsks = 0   // a quick refusal's facts are its own, not the last send's
+        pendingQuick = k; quickAt = now(); lastRetypes = 0; checkAsks = 0; heardInSend = 0   // a quick refusal's facts are its own, not the last send's (issue 714 review: its answer count too)
         return go(listOf("chq" to (TYPES[type] ?: 16)))
     }
 
@@ -378,6 +400,7 @@ class ChatStream(
             return
         }
         heardT = h
+        lastHeard = h; lastHeardAt = now(); lastHeardBytes = bytes(body); if (step != Step.NONE) heardInSend++   // issue 714: logging only
         if (h.op == "body") pendingBody = maxOf(0, pendingBody - 1)
         // the top screen not as asked (a lost tap, the add-on's own hide): asked again, not more often than every 2 s
         if (!field && h.top != null && h.top != top && now() - topAt > TOP_RETRY_MS) {

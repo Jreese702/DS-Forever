@@ -226,6 +226,8 @@ object AddonSilence {
         private var byeWall = 0L
         private var said = false
         private var nextAt = 0L
+        /** the clock's wait before its first SAY ([due]) */
+        private var after = 0L
 
         /** any current document of ours, the bye too ([bye] follows it); [hello] = the add-ons' hello (a login / reload done) */
         fun word(now: Long, hello: Boolean = false) {
@@ -241,6 +243,13 @@ object AddonSilence {
         /** silent since a bye with no hello after it (the Disable + ReloadUI case) */
         val silentByBye: Boolean get() = silent && clock == Clock.BYE
         fun silentMs(now: Long): Long = if (silent) (now - from).coerceAtLeast(0L) else 0L
+        /**
+         * ISSUE 711 (a slow world load: the start screen said "the add-ons aren't running" 83 s after the sign-in, the add-ons on,
+         * loaded and their documents still in the game's log buffer): the silence has lasted as long as the SAY line waits for this
+         * clock ([AFTER_MS] from the game's start or past the login screen; at once after a bye with no hello). The start screen's
+         * word waits for the same moment, never sooner than the log line
+         */
+        fun due(now: Long): Boolean = silent && now - from >= after
 
         /** [gameUp] the game runs; [runStartMs] its start (ms); [pastLoginAtMs] past its login screen (ms, 0 = not this run) */
         fun tick(now: Long, gameUp: Boolean, runStartMs: Long, pastLoginAtMs: Long): Act {
@@ -259,7 +268,7 @@ object AddonSilence {
             return a
         }
 
-        private fun restart(at: Long, c: Clock, after: Long) { from = at; clock = c; said = false; nextAt = at + after }
+        private fun restart(at: Long, c: Clock, after: Long) { from = at; clock = c; said = false; nextAt = at + after; this.after = after }
 
         /**
          * the bottom screen was kept away [awayMs] (BottomSync: a park is no silence - its reader and this clock's tick were stopped): a
@@ -286,17 +295,29 @@ object AddonSilence {
      * THE GAME LOOKS TO BE IN THE WORLD (the triage: the add-ons say nothing, so their documents cannot tell): MemWatch's samples of the
      * game's memory (every 30 s) at least [IN_WORLD_MB] from one sample to a later one [IN_WORLD_FOR_MS] on, with none below between.
      * Character select and the login screen sit well under it; in the world the Thor's game is ~4.6 GB. [sample] takes (MB, its ms).
+     * ISSUE 711: a slow Enter World load climbs past 2.5 GB long before the world is there (the player's: still climbing 2 minutes
+     * after Enter World, the add-ons' documents still in the game's log buffer), and the start screen called the add-ons off mid-load.
+     * So [inWorld] also wants the memory STEADY: the newest sample at most [GamePageOut.HOLD_STEADY_KB] (64 MB) above the lowest of
+     * the last [GamePageOut.HOLD_STEADY_MS] (with the 30 s samples: the one before it) - GamePageOut.Trend's rule, the world-load
+     * hold's. A load still climbing is never "the world"; a world's ups and downs fall back to steady at the next sample. [high] is
+     * the old rule alone (the host keeps a word already on show by it: no flicker when a busy world rises for one sample).
      */
     class WorldByMemory {
         private var highSince = -1L
         private var lastAt = -1L
+        private val trend = GamePageOut.Trend(GamePageOut.HOLD_STEADY_MS, GamePageOut.HOLD_STEADY_KB)
         fun sample(mb: Long, at: Long) {
             if (at == lastAt) return                              // the same sample read again
             lastAt = at
+            trend.add(at, mb * 1024)
             if (mb >= IN_WORLD_MB) { if (highSince < 0L) highSince = at } else highSince = -1L
         }
-        val inWorld: Boolean get() = highSince >= 0L && lastAt - highSince >= IN_WORLD_FOR_MS
-        fun reset() { highSince = -1L; lastAt = -1L }
+        /** at least [IN_WORLD_MB] for [IN_WORLD_FOR_MS] (the rule before issue 711) */
+        val high: Boolean get() = highSince >= 0L && lastAt - highSince >= IN_WORLD_FOR_MS
+        /** issue 711: no longer climbing (the newest sample within 64 MB of the lowest in the window) */
+        val steady: Boolean get() = lastAt >= 0L && trend.riseKb(lastAt) in 0L..GamePageOut.HOLD_STEADY_KB
+        val inWorld: Boolean get() = high && steady
+        fun reset() { highSince = -1L; lastAt = -1L; trend.reset() }
     }
 
     /** the start screen's plain waiting lines: the only ones the add-ons' word takes over (never a reload's, a restart's, a sign-in's) */
@@ -336,9 +357,11 @@ object AddonSilence {
      */
     fun startMode(line: String, rowUp: Boolean, signedIn: Boolean, downloading: Boolean, silent: Boolean, inWorld: Boolean,
                   trafficQuiet: Boolean = false, shown: Boolean = false, downloadingAfter: Boolean = false,
-                  outOfWorld: Boolean = false): StartMode = when {
+                  outOfWorld: Boolean = false, due: Boolean = true): StartMode = when {
         !isWaitLine(line) || rowUp -> StartMode.KEEP
-        silent && inWorld && (!(trafficQuiet || outOfWorld) || shown) -> StartMode.ADDONS
+        // issue 711: [due] = the silence has lasted as long as the SAY line waits (Watch.due: 2 minutes past the login screen); before
+        // that the add-ons' load-time documents may still sit in the game's log buffer, so no word yet
+        silent && due && inWorld && (!(trafficQuiet || outOfWorld) || shown) -> StartMode.ADDONS
         // #579: past the login screen and still downloading: "Game downloading (N MB a minute): leave it running"
         signedIn && downloadingAfter && (line == PreLoginTraffic.WAITING_LINE || line == WORLD_LINE || isDownloadAfterLine(line)) ->
             StartMode.DOWNLOAD_LINE

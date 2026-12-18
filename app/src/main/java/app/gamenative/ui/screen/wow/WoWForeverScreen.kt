@@ -1500,7 +1500,10 @@ private fun prepareLaunch(context: Context, gameRoot: File, detected: GpuProfile
     runCatching { com.jrees.wowcompanion.GameMemLog.newSession(File(gameRoot, product.flavorDir)) }.onFailure { Timber.w(it, "mem.txt: not started") }
     // #56 G1 + G3 (the user's approval 2026-11-19): our container's own video memory cap and BCn mode (GameVideoMemory), never a game CVar
     val gfx = videoMemoryChoice(context, gpu)
-    val config = containerConfig(wineRoot, gpu, "G:\\${product.flavorDir}\\${arm64Exe.name}", gfx)
+    // issue 715: this driver build's own shader cache folder (MESA_SHADER_CACHE_DIR), the old shared one cleared once, a folder a Mesa
+    // disk-cache abort marked cleared now (ShaderCache)
+    val shaderDir = shaderCacheDir(context, gpu)
+    val config = containerConfig(wineRoot, gpu, "G:\\${product.flavorDir}\\${arm64Exe.name}", gfx, shaderDir)
     val container = containerManager.getContainerById(CONTAINER_ID)
     if (container == null) {
         onStatus("Creating prefix environment (first boot)...")
@@ -1712,11 +1715,41 @@ private fun videoMemoryChoice(context: Context, gpu: GpuProfile): VideoMemoryCho
     return VideoMemoryChoice(G.joinEnv(env, G.budgetEnv(budget)), bcn, vk, quality)
 }
 
-private fun containerConfig(gameRoot: File, gpu: GpuProfile, executablePath: String, gfx: VideoMemoryChoice): JSONObject {
+/**
+ * ISSUE 715 (the user's pick 2026-12-17: "715 shader-cache crash"): the game died 9 s into the world on the default Turnip's own
+ * assertion "Mesa cache keys mismatch!" in its shader disk cache, which every driver shared (no MESA_SHADER_CACHE_DIR: the container
+ * home's .cache/mesa_shader_cache). Now each driver BUILD has its own folder under <container home>/.cache/dsforever_shader_cache: the
+ * driver's folder name plus a hash of its meta.json and library (the phone's own driver: the system's build fingerprint), so a driver
+ * change never reads another build's entries. ShaderCache.prepare also clears the old shared folder once and a folder a Mesa disk-cache
+ * abort marked at the last game end (GameLife.ended). MESA_SHADER_CACHE_MAX_SIZE (512MB) counts per folder; two folders are kept.
+ * Null = the folder could not be made: the game runs with Mesa's default folder, as before.
+ */
+private fun shaderCacheDir(context: Context, gpu: GpuProfile): String? = runCatching {
+    val S = com.jrees.wowcompanion.ShaderCache
+    val home = File(ImageFs.find(context).home_path)
+    // the container's home is a LINK (imagefs/home/xuser -> xuser-<id>) that ContainerManager.activateContainer deletes and makes again.
+    // At the first boot (no container yet) it is not there: making our folder would make home/xuser a real folder, the link could then
+    // never be made (File.delete fails on a full folder) and the game would run without its prefix. So no home = Mesa's default this
+    // once; the next Play has the link and gets its folder
+    if (!home.isDirectory) {
+        Timber.i("Container graphics: shader cache: the container's home is not there yet (first boot): Mesa's default folder this time")
+        return@runCatching null
+    }
+    val driverDir = if (gpu.driver == SYSTEM_DRIVER) null else File(context.filesDir, "contents/adrenotools/${gpu.driver}")
+    val p = S.prepare(home, S.key(gpu.driver, S.identity(driverDir, Build.FINGERPRINT ?: "unknown")))
+    Timber.i("Container graphics: %s", p.line())
+    com.jrees.wowcompanion.DiagLog.event("graphics", p.line())
+    // the env string splits on spaces: a path with one would break it (the app's own files never have one)
+    p.dir.path.takeIf { ' ' !in it }
+}.onFailure { Timber.w(it, "Shader cache folder: not made (Mesa's default folder)") }.getOrNull()
+
+private fun containerConfig(gameRoot: File, gpu: GpuProfile, executablePath: String, gfx: VideoMemoryChoice, shaderDir: String? = null): JSONObject {
     val samsungEnv = if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) " FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=1" else ""
     val envVars = "WRAPPER_MAX_IMAGE_COUNT=0 ZINK_DESCRIPTORS=lazy ZINK_DEBUG=compact,deck_emu MESA_SHADER_CACHE_DISABLE=false MESA_SHADER_CACHE_MAX_SIZE=512MB mesa_glthread=true WINEESYNC=0 MESA_VK_WSI_PRESENT_MODE=mailbox TU_DEBUG=${gpu.tuDebug} VKD3D_SHADER_MODEL=6_0 PULSE_LATENCY_MSEC=144$samsungEnv " +
         // b-dxvk-load-crash: DXVK's own warnings into a private log (the container's vars come after DXVKHelper's "none")
         com.jrees.wowcompanion.DxvkLogs.ENV +
+        // issue 715: this driver build's own shader cache folder (shaderCacheDir); none = Mesa's default, as before
+        (if (shaderDir != null) " MESA_SHADER_CACHE_DIR=$shaderDir" else "") +
         // #56 G1: DXVK's DXGI memory report capped (DXVK_CONFIG; the container's vars come after DXVKHelper's, so this one counts)
         (if (gfx.env.isNotEmpty()) " " + gfx.env else "")
     return JSONObject().apply {

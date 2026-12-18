@@ -250,10 +250,11 @@ class AddonsReenableTest {
         m.sample(1_800, 0L); assertFalse(m.inWorld)
         m.sample(2_600, 30_000L); assertFalse(m.inWorld)                  // one high sample is not 30 s
         m.sample(2_600, 30_000L); assertFalse(m.inWorld)                  // the same sample read again
-        m.sample(4_600, 60_000L); assertTrue(m.inWorld)
-        m.sample(2_400, 90_000L); assertFalse(m.inWorld)                  // a dip below: from the start again
-        m.sample(3_000, 120_000L); m.sample(3_000, 140_000L); assertFalse(m.inWorld)
-        m.sample(3_000, 150_000L); assertTrue(m.inWorld)
+        m.sample(4_600, 60_000L); assertTrue(m.high); assertFalse(m.inWorld)  // issue 711: high for 30 s, but still climbing
+        m.sample(4_620, 90_000L); assertTrue(m.inWorld)                   // steady (within 64 MB of the sample before)
+        m.sample(2_400, 120_000L); assertFalse(m.inWorld)                 // a dip below: from the start again
+        m.sample(3_000, 150_000L); m.sample(3_000, 170_000L); assertFalse(m.inWorld)
+        m.sample(3_000, 180_000L); assertTrue(m.inWorld)
         m.reset(); assertFalse(m.inWorld)
     }
 
@@ -338,8 +339,11 @@ class AddonsReenableTest {
     }
 
     @Test fun theStartScreenSaysWhatTheCardSays() {
+        // issue 711: no cause known = the softer words (the silence may still be the world loading)
         val c = ReportNotice.card(ReportNotice.State.AddonsOff(null))
-        assertEquals(ReportNotice.ADDONS_TITLE, c.title); assertEquals(ReportNotice.ADDONS_DEFAULT, c.text)
+        assertEquals(ReportNotice.ADDONS_UNSURE_TITLE, c.title); assertEquals(ReportNotice.ADDONS_UNSURE, c.text)
+        val known = ReportNotice.card(ReportNotice.State.AddonsOff("DS Forever is turned off in AddOns. Turn it on at character select."))
+        assertEquals(ReportNotice.ADDONS_TITLE, known.title); assertTrue(known.text.startsWith("DS Forever is turned off"))
         assertTrue(ReportNotice.HOW in c.buttons)
         val how = ReportNotice.card(ReportNotice.State.AddonsOff(null, how = true))
         assertEquals(ReportNotice.ADDONS_HOW, how.text); assertFalse(ReportNotice.HOW in how.buttons)
