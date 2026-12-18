@@ -10,9 +10,6 @@ package com.jrees.wowcompanion
  */
 object ChatLinkPick {
 
-    /** the add-on links at most this many tokens in one message (Chat.lua WC.chatLink.MAX) */
-    const val MAX_LINKS = 5
-
     enum class Tab { QUESTS, ITEMS }
 
     /** a game name the picker can offer: not a stand-in (a name still loading starts with a control byte), and typable as a token */
@@ -54,11 +51,12 @@ object ChatLinkPick {
 
     /**
      * "[name]" into [text] at [caret], the same rules as 712's Link in Chat ([ChatLinkToken.insert]): refused when the name cannot be
-     * typed, when the message already holds [MAX_LINKS] links, or when it would be over the add-on's limit.
+     * typed, or when it would be over the add-on's length limit. No count cap here: Chat.lua's WC.chatLinkSwap links the first 5 tokens
+     * it can RESOLVE (a hand-typed "[heal]" is not one) and sends any more as typed, so an app-side count of every [..] would refuse
+     * picks the add-on would have linked.
      */
     fun put(text: String, caret: Int, name: String): Put {
         val tok = ChatLinkToken.token(name) ?: return Put.No("This name can't be typed in chat")
-        if (ChatLinkToken.count(text) >= MAX_LINKS) return Put.No("Up to 5 links in one message")
         val (t, at) = ChatLinkToken.insert(text, caret, tok) ?: return Put.No("No room for the link in this message")
         return Put.Ok(t, at)
     }

@@ -1022,7 +1022,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
      */
     fun insertLink(name: String): Boolean {
         keyboard.caret.sync(typed)
-        // the same rules for the Chat room's own Link picker (ChatLinkPick.put: typable, at most 5 links, the add-on's limit)
+        // the same rules for the Chat room's own Link picker (ChatLinkPick.put: typable, within the add-on's length limit)
         val (t, at) = when (val r = ChatLinkPick.put(typed, keyboard.caret.at, name)) {
             is ChatLinkPick.Put.No -> { say(r.why); return false }
             is ChatLinkPick.Put.Ok -> r.text to r.caret
@@ -1037,9 +1037,20 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         return true
     }
 
-    /** the Link picker's rows now: the quest log's titles, the bags' items (null = that document has not come yet) */
-    private fun linkRows(tab: ChatLinkPick.Tab): List<String>? =
+    /** the documents' rows now: the quest log's titles, the bags' items (null = that document has not come yet) */
+    private fun linkRowsNow(tab: ChatLinkPick.Tab): List<String>? =
         if (tab == ChatLinkPick.Tab.QUESTS) ChatLinkPick.questRows(linkQuests()) else ChatLinkPick.itemRows(linkItems())
+
+    /**
+     * THE ROWS THE OPEN PICKER SHOWS, taken when it opens and kept while it is open: a press (A, a finger) picks by row from these, the
+     * same list that was drawn, so a bags / quests document arriving under the open picker (nothing redraws the room for it) can never
+     * shift the rows and link a name the player did not see. Only a tab with no rows yet is read again, as it draws (no row to mismatch).
+     */
+    private val linkSnap = HashMap<ChatLinkPick.Tab, List<String>?>()
+
+    private fun linkRows(tab: ChatLinkPick.Tab): List<String>? = linkSnap[tab]
+
+    private fun linkSnapAll() { for (t in ChatLinkPick.Tab.values()) linkSnap[t] = linkRowsNow(t) }
 
     /** the rows the open picker shows at once (its box's height: set as it draws) */
     private var linkVisible = 6
@@ -1054,6 +1065,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         linkOpen = on
         if (on) {
             menuOpen = false; viewOpen = false; pickerOpen = false
+            linkSnapAll()
             linkCursor.open(linkRows(ChatLinkPick.Tab.QUESTS)?.size ?: 0, linkRows(ChatLinkPick.Tab.ITEMS)?.size ?: 0)
         }
         barLink.invalidate()
@@ -2102,7 +2114,8 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         }
         UiKit.hints(c, inner.right - 16f, inner.top + tabH / 2f + 2f, "rev_a" to "Link", "rev_b" to "Close")
         UiKit.divider(c, inner.left + 14f, inner.top + tabH, inner.right - 14f, inner.top + tabH)
-        // the rows
+        // the rows (a tab still empty reads its document again: nothing on it to pick, so nothing can shift)
+        for (t in ChatLinkPick.Tab.values()) if (linkSnap[t].isNullOrEmpty()) linkSnap[t] = linkRowsNow(t)
         val rows = linkRows(linkCursor.tab)
         val top = inner.top + tabH + 6f
         val room = inner.bottom - 6f - top
@@ -2223,9 +2236,11 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
 
     private fun drawNotice(c: Canvas) {
         if (noticeUntil == 0L || notice.isEmpty()) return
-        val log = logRect()
+        // the Link picker open: the log is behind the bar and the picker covers the board, so a refusal (a pick that would not fit)
+        // shows at the foot of the picker's own frame, where the player is looking
+        val log = if (linkOpen) linkBox ?: logRect() else logRect()
         val p = UiKit.bodyPaint(28f, Theme.gold).apply { textAlign = Paint.Align.CENTER }
-        val tw = p.measureText(notice)
+        val tw = p.measureText(Tr.t(notice))
         val r = RectF(log.centerX() - tw / 2f - 24f, log.bottom - 64f, log.centerX() + tw / 2f + 24f, log.bottom - 14f)
         noticePaint.color = Color.argb(230, 9, 8, 8)
         c.drawRoundRect(r, 10f, 10f, noticePaint)

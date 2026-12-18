@@ -7,6 +7,7 @@ import com.jrees.wowcompanion.ChatPad.Board
 import com.jrees.wowcompanion.ChatPad.Focus
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -74,11 +75,13 @@ class ChatLinkPickTest {
         assertEquals(Put.Ok(t, at), ChatLinkPick.put("lf help", 2, "Quest A"))
     }
 
-    @Test fun fiveLinksAMessageAtMost() {
-        val four = "[A] [B] [C] [D] "
-        assertTrue(ChatLinkPick.put(four, four.length, "E") is Put.Ok)
-        val five = "[A] [B] [C] [D] [E] "
-        assertEquals(Put.No("Up to 5 links in one message"), ChatLinkPick.put(five, five.length, "F"))
+    @Test fun noCountCapTheAddOnLinksWhatItCanResolve() {
+        // review fix: Chat.lua links the first 5 tokens it can RESOLVE and sends the rest as typed; hand-typed brackets are not links,
+        // so the app never refuses a pick for the number of [..] groups (712's Quests / Bags Link in Chat included)
+        val five = "LFG [Deadmines] [heal] [A] [B] [C] "
+        assertTrue(ChatLinkPick.put(five, five.length, "F") is Put.Ok)
+        val six = "[A] [B] [C] [D] [E] [F] "
+        assertTrue(ChatLinkPick.put(six, six.length, "G") is Put.Ok)
     }
 
     @Test fun refusalsSayWhy() {
@@ -216,6 +219,26 @@ class ChatLinkPickTest {
         assertTrue(v.contains("fun bLeadsHome(): Boolean = !linkOpen && pad.leadsHome(scene())"))
     }
 
+    @Test fun aPickIsFromTheRowsDrawnNotAFreshList() {
+        // review fix: the open picker keeps the rows it opened with; a press picks by index from those, never a re-read document
+        val v = kt("ChatView.kt")
+        assertTrue(v.contains("private fun linkRows(tab: ChatLinkPick.Tab): List<String>? = linkSnap[tab]"))
+        val open = v.substring(v.indexOf("private fun setLinkPick(open: Boolean)"), v.indexOf("private fun linkPress(k: String)"))
+        assertTrue(open.contains("linkSnapAll()"))
+        // only a tab with no rows yet reads its document again, as it draws
+        assertTrue(v.contains("if (linkSnap[t].isNullOrEmpty()) linkSnap[t] = linkRowsNow(t)"))
+        val pick = v.substring(v.indexOf("private fun linkPicked("), v.indexOf("fun openFilters()"))
+        assertFalse(pick.contains("linkRowsNow"))
+    }
+
+    @Test fun aRefusalShowsInThePicker() {
+        // review fix: with the picker open the log is hidden, so the refusal's words sit at the foot of the picker's frame
+        val v = kt("ChatView.kt")
+        val n = v.substring(v.indexOf("private fun drawNotice(c: Canvas)"))
+        assertTrue(n.contains("val log = if (linkOpen) linkBox ?: logRect() else logRect()"))
+        assertTrue(v.indexOf("drawLinkPick(canvas)") < v.indexOf("drawNotice(canvas)"))
+    }
+
     @Test fun theHostFeedsTheDocumentsItHas() {
         val h = kt("CompanionHost.kt")
         assertTrue(h.contains("chatView.linkQuests = { questsView.linkTitles() }"))
@@ -223,7 +246,7 @@ class ChatLinkPickTest {
     }
 
     @Test fun newWordsAreTranslated() {
-        val words = listOf("Link", "Up to 5 links in one message", "No quests yet: open Quests once to fill this",
+        val words = listOf("Link", "No quests yet: open Quests once to fill this",
             "No items yet: open Bags once to fill this", "Your quest log is empty", "Your bags are empty", "Quests", "Items", "Close")
         for (lang in listOf("es", "fr")) {
             val j = i18n(lang)
