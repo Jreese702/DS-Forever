@@ -2043,6 +2043,10 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
     /** the hub shows this room while the addon holds the controller, and goes back after */
     var onController: ((Boolean, String?) -> Unit)? = null      // (on, why it went off: "B", "room", "closed", ...)
     var onLinkPicked: ((String) -> Unit)? = null               // issue 712: the Y menu's Link in Chat (the item's game name)
+    /** the 712 follow-up: the Chat room's Link picker: the bags' item names, then worn gear's (the game's own); null before a bags document */
+    fun linkNames(): List<String>? =
+        if (state.bags.isEmpty() && state.items.isEmpty()) null
+        else ChatLinkPick.bagNames(state.items.entries.sortedBy { it.key }.map { it.value }, state.equipped.entries.sortedBy { it.key }.map { it.value })
 
     /**
      * bags-open1: THE LOOT WINDOW OVER THIS ROOM (Home sets it from each current interact document, BagsLoot.over: capture v21, Bags

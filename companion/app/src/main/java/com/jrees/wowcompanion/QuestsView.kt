@@ -786,6 +786,8 @@ class QuestsView(
     var onTrackPicked: ((id: Int) -> Unit)? = null
     /** issue 712: More > Link in Chat: the quest's game title (raw, never translated: it must match the game's link) */
     var onLinkPicked: ((String) -> Unit)? = null
+    /** the 712 follow-up: the Chat room's Link picker: the quest log's titles (raw, the game's own); null before the first document */
+    fun linkTitles(): List<String>? = if (doc == null) null else ChatLinkPick.questTitles(quests)
 
     private fun action(act: String) {
         val q = selectedQuest() ?: return

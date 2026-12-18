@@ -127,6 +127,9 @@ private const val MAX_MESSAGE = 255
 /** the bar's Send (quick chat): its width right of the field */
 private const val SEND_W = 220
 
+/** the 712 follow-up: the bar's Link button (the input screen): its width at the bar's right end */
+private const val LINK_W = 190
+
 /**
  * THE CHAT MODULE: the game's chat on the bottom screen, read and written without covering play.
  *
@@ -253,6 +256,15 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     private val tabUnread = HashSet<String>()
     /** the chip's picker is open (the All tab) */
     private var pickerOpen = false
+    /** the 712 follow-up: the Link picker is open over the board (it has the buttons while open: [ChatLinkPick.Cursor]) */
+    private var linkOpen = false
+    private val linkCursor = ChatLinkPick.Cursor()
+    /**
+     * the 712 follow-up: the names the Link picker offers, from the documents the app already has (the host sets them): the quest log's
+     * titles and the bags' item names (then worn gear's), the game's own (never translated); null = that document has not come yet
+     */
+    var linkQuests: () -> List<String>? = { null }
+    var linkItems: () -> List<String>? = { null }
     private var replyTo = ""        // the last person who whispered the player (the add-on keeps its own for Reply)
     private var whisperName = ""    // the person the WHISPER type goes to (a selected line's sender, another room's door)
     private var canParty = true
@@ -448,6 +460,8 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     private val keyboard = ChatKeyboard(c, voice = true)
     /** the bar's Send while quick chat is up (the user, 2026-11-16: "add a send button to that menu to the right of the message bar") */
     private val barSend = BarSend(c)
+    /** the 712 follow-up: the bar's Link button on the input screen (a finger, Select, or A on it beside quick chat's Send) */
+    private val barLink = BarLink(c)
     private val logBox = FrameLayout(c)
     /** 0: the log screen; 1: the input screen (the board up, the log gone up behind the row); between: the move */
     private var inputK = 0f
@@ -576,6 +590,10 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         barSend.visibility = View.GONE
         barSend.setOnClickListener { pad.focus = Focus.Send; doSend(); afterAct() }
         composer.addView(barSend, lp(SEND_W, MATCH).apply { leftMargin = 2 })
+        // the 712 follow-up: Link at the bar's right end while a board is up (the log screen's bar stays as it was)
+        barLink.visibility = View.GONE
+        barLink.setOnClickListener { if (board == Board.QUICK) pad.focus = Focus.LinkBtn; setLinkPick(!linkOpen); afterAct() }
+        composer.addView(barLink, lp(LINK_W, MATCH).apply { leftMargin = 2 })
         addView(composer, lp(MATCH, BAR_H + HOME_CLEAR))
 
         // ---- THE BOARD under the bar: quick chat and the keyboard, two pages of one board (X turns the page)
@@ -1003,10 +1021,13 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
      * game's own (never translated). False (and a word why) when it cannot be typed or there is no room.
      */
     fun insertLink(name: String): Boolean {
-        val tok = ChatLinkToken.token(name) ?: run { say("This name can't be typed in chat"); return false }
         keyboard.caret.sync(typed)
-        val (t, at) = ChatLinkToken.insert(typed, keyboard.caret.at, tok)
-            ?: run { say("No room for the link in this message"); return false }
+        // the same rules for the Chat room's own Link picker (ChatLinkPick.put: typable, within the add-on's length limit)
+        val (t, at) = when (val r = ChatLinkPick.put(typed, keyboard.caret.at, name)) {
+            is ChatLinkPick.Put.No -> { say(r.why); return false }
+            is ChatLinkPick.Put.Ok -> r.text to r.caret
+        }
+        linkOpen = false
         viewOpen = false
         quickFill = -1
         if (sendEnabled) { setBoard(Board.KEYS); pad.focus = Focus.Field }
@@ -1014,6 +1035,63 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         setTyped(t)
         afterAct()
         return true
+    }
+
+    /** the documents' rows now: the quest log's titles, the bags' items (null = that document has not come yet) */
+    private fun linkRowsNow(tab: ChatLinkPick.Tab): List<String>? =
+        if (tab == ChatLinkPick.Tab.QUESTS) ChatLinkPick.questRows(linkQuests()) else ChatLinkPick.itemRows(linkItems())
+
+    /**
+     * THE ROWS THE OPEN PICKER SHOWS, taken when it opens and kept while it is open: a press (A, a finger) picks by row from these, the
+     * same list that was drawn, so a bags / quests document arriving under the open picker (nothing redraws the room for it) can never
+     * shift the rows and link a name the player did not see. Only a tab with no rows yet is read again, as it draws (no row to mismatch).
+     */
+    private val linkSnap = HashMap<ChatLinkPick.Tab, List<String>?>()
+
+    private fun linkRows(tab: ChatLinkPick.Tab): List<String>? = linkSnap[tab]
+
+    private fun linkSnapAll() { for (t in ChatLinkPick.Tab.values()) linkSnap[t] = linkRowsNow(t) }
+
+    /** the rows the open picker shows at once (its box's height: set as it draws) */
+    private var linkVisible = 6
+
+    /**
+     * The 712 follow-up: THE LINK PICKER opens (or closes) over the board, on the input screen only (the bar's Link button shows there).
+     * Nothing goes to the game: a pick only types "[Name]" at the caret ([insertLink]).
+     */
+    private fun setLinkPick(open: Boolean) {
+        val on = open && board != Board.NONE && !keyboard.voiceShown
+        if (on == linkOpen) return
+        linkOpen = on
+        if (on) {
+            menuOpen = false; viewOpen = false; pickerOpen = false
+            linkSnapAll()
+            linkCursor.open(linkRows(ChatLinkPick.Tab.QUESTS)?.size ?: 0, linkRows(ChatLinkPick.Tab.ITEMS)?.size ?: 0)
+        }
+        barLink.invalidate()
+        invalidate()
+        refreshBack()
+    }
+
+    /** a press while the Link picker is open: it has every button (B / Y / Select close it, nothing typed) */
+    private fun linkPress(k: String) {
+        val q = linkRows(ChatLinkPick.Tab.QUESTS); val items = linkRows(ChatLinkPick.Tab.ITEMS)
+        when (val a = linkCursor.press(k, q?.size ?: 0, items?.size ?: 0, linkVisible)) {
+            ChatLinkPick.Act.Glow -> {}
+            ChatLinkPick.Act.Close -> setLinkPick(false)
+            is ChatLinkPick.Act.Pick -> linkPicked(a.tab, a.row)
+        }
+        afterAct()
+    }
+
+    /** row [row] of [tab] picked (A, a finger): its "[Name]" at the caret; the picker closes (a refusal says why and keeps it open) */
+    private fun linkPicked(tab: ChatLinkPick.Tab, row: Int) {
+        val name = linkRows(tab)?.getOrNull(row) ?: return
+        val was = board
+        if (!insertLink(name)) return
+        setLinkPick(false)
+        // beside quick chat the cursor stood on Link: insertLink took the field (the keyboard when the game can take it)
+        if (was != board || pad.focus == Focus.LinkBtn) pad.focus = Focus.Field
     }
 
     /** MOVABLE HOME P2: Home's edit mode's chat menu, "Filters": the room opens on its checklist (on the All tab, its only home) */
@@ -1065,6 +1143,9 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
                                 keyboard.visibility = if (to == Board.KEYS) View.VISIBLE else View.GONE }
         // the bar's Send: quick chat's (the keyboard has its own Send key)
         barSend.visibility = if (to == Board.QUICK) View.VISIBLE else View.GONE
+        // the 712 follow-up: Link on the input screen (either board); the picker goes with the board
+        barLink.visibility = if (to != Board.NONE) View.VISIBLE else View.GONE
+        if (to == Board.NONE) linkOpen = false
         if ((was == Board.NONE) != (to == Board.NONE)) {
             val up = to != Board.NONE
             if (up) { menuOpen = false; viewOpen = false }
@@ -1525,7 +1606,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         val a = if (!on) 1f else if (opening) kk else 1f - kk
         head.alpha = a
         composer.alpha = a
-        if (on && !morphOn) { menuOpen = false; viewOpen = false; pickerOpen = false; noticeUntil = 0 }
+        if (on && !morphOn) { menuOpen = false; viewOpen = false; pickerOpen = false; linkOpen = false; noticeUntil = 0 }
         if (on != morphOn) { morphOn = on; adapter.notifyDataSetChanged(); if (!on) restartBlink() }
         invalidate()
     }
@@ -1571,7 +1652,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             tellType()                      // the add-on may have reloaded: it learns the type again (no game action)
         } else if (visibility != View.VISIBLE) {
             setBoard(Board.NONE)
-            menuOpen = false; viewOpen = false; pickerOpen = false
+            menuOpen = false; viewOpen = false; pickerOpen = false; linkOpen = false
             stream.setTop(false)            // the add-on also hides it by itself when the module lets the controller go
             pad.focus = null
             lastPadN = -1       // the press counter starts again after a /reload
@@ -1602,6 +1683,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             picks = targetsNow().size,
             pickNow = targetsNow().indexOfFirst { it.id == allTarget.id }.coerceAtLeast(0),
             filter = tabNow().filters,
+            linkBtn = board != Board.NONE,
         )
     }
 
@@ -1610,7 +1692,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         (pad.focus == null || pad.focus == Focus.Field || pad.focus is Focus.Line)
 
     /** true while B leads Home: nothing is open that B would close first */
-    fun bLeadsHome(): Boolean = pad.leadsHome(scene())
+    fun bLeadsHome(): Boolean = !linkOpen && pad.leadsHome(scene())
 
     private fun refreshBack() {
         val home = bLeadsHome()
@@ -1644,8 +1726,12 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     fun onPadUp(k: String) { if (board == Board.KEYS) { keyboard.release(k); invalidate() } }
 
     private fun press(k: String, holdable: Boolean = false) {
-        // the keyboard has the buttons while it is up, but X / LB / RB (the room's: the page, the type)
-        if (board == Board.KEYS && keyboard.press(k, holdable)) { refreshBack(); invalidate(); return }
+        // the 712 follow-up: the Link picker has every button while it is open
+        if (linkOpen) { linkPress(k); return }
+        // the keyboard has the buttons while it is up, but X / LB / RB (the room's: the page, the type) and Select (Link, the 712
+        // follow-up; not on the voice page, whose buttons are its own)
+        val linkKey = k == "PADBACK" && board == Board.KEYS && !keyboard.voiceShown
+        if (board == Board.KEYS && !linkKey && keyboard.press(k, holdable)) { refreshBack(); invalidate(); return }
         for (act in pad.press(k, scene())) when (act) {
             ChatPad.Act.Glow -> {}
             is ChatPad.Act.Select -> shown.getOrNull(act.i)?.let { select(it) }
@@ -1664,6 +1750,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             ChatPad.Act.NoticeGo -> world?.go()
             is ChatPad.Act.Picker -> setPicker(act.open)
             is ChatPad.Act.Target -> chooseTarget(act.i)
+            ChatPad.Act.LinkOpen -> setLinkPick(true)
         }
         afterAct()
     }
@@ -1676,6 +1763,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         if (i >= 0 && (i < list.firstVisiblePosition || i > list.lastVisiblePosition - 1)) list.smoothScrollToPosition(i)
         quick.invalidate()
         barSend.invalidate()
+        barLink.invalidate()
         chip.invalidate()
         head.invalidate()
         refreshBack()
@@ -1737,6 +1825,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         drawView(canvas)
         drawMenu(canvas)
         drawPicker(canvas)
+        drawLinkPick(canvas)
         drawNotice(canvas)
     }
 
@@ -1978,6 +2067,131 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         }
     }
 
+    // ---- the 712 follow-up: the Link picker's touch boxes (set as it draws)
+    private var linkBox: RectF? = null
+    private val linkTabs = ArrayList<Pair<RectF, ChatLinkPick.Tab>>()
+    private val linkRowBoxes = ArrayList<Pair<RectF, Int>>()
+    private var linkRowH = 58f
+    private var linkDownY = -1f
+    private var linkDownTop = 0
+    private var linkDragged = false
+    /** a gesture that started on the Link button itself: it is the button's (its click closes the picker) */
+    private var linkPassing = false
+
+    /** the board's rect in this view's coordinates (the Link picker covers it) */
+    private fun boardRect(): RectF {
+        boardBox.getDrawingRect(glowRect)
+        offsetDescendantRectToMyCoords(boardBox, glowRect)
+        return RectF(glowRect).apply { offset(0f, boardBox.translationY) }
+    }
+
+    /**
+     * The 712 follow-up: THE LINK PICKER over the board (the menu's frame, the chip picker's look): the Quests and Items tabs on top,
+     * the open tab's names below (gold box on the cursor's), the buttons' words at the foot. An empty tab says why (no document yet: open
+     * Quests / Bags once).
+     */
+    private fun drawLinkPick(c: Canvas) {
+        linkBox = null; linkTabs.clear(); linkRowBoxes.clear()
+        if (!linkOpen) return
+        val b = boardRect()
+        val box = RectF(b.left + 10f, b.top + 6f, b.right - 10f, b.bottom - HOME_CLEAR - 6f)
+        if (box.height() < 200f) return
+        linkBox = box
+        val inner = UiKit.menu(c, box, solid = true)
+        // the tabs
+        val tabH = 66f
+        var x = inner.left + 18f
+        for (t in ChatLinkPick.Tab.values()) {
+            val on = t == linkCursor.tab
+            val p = UiKit.bodyPaint(30f, if (on) Theme.gold else Theme.dim)
+            val w = Tr.t(if (t == ChatLinkPick.Tab.QUESTS) "Quests" else "Items")
+            val tw = p.measureText(w)
+            val r = RectF(x - 10f, inner.top + 4f, x + tw + 10f, inner.top + tabH)
+            c.drawText(w, x, r.centerY() - (p.ascent() + p.descent()) / 2f, p)
+            if (on) { dot.color = Theme.gold; c.drawRect(x, r.bottom - 8f, x + tw, r.bottom - 4f, dot) }
+            linkTabs.add(r to t)
+            x += tw + 44f
+        }
+        UiKit.hints(c, inner.right - 16f, inner.top + tabH / 2f + 2f, "rev_a" to "Link", "rev_b" to "Close")
+        UiKit.divider(c, inner.left + 14f, inner.top + tabH, inner.right - 14f, inner.top + tabH)
+        // the rows (a tab still empty reads its document again: nothing on it to pick, so nothing can shift)
+        for (t in ChatLinkPick.Tab.values()) if (linkSnap[t].isNullOrEmpty()) linkSnap[t] = linkRowsNow(t)
+        val rows = linkRows(linkCursor.tab)
+        val top = inner.top + tabH + 6f
+        val room = inner.bottom - 6f - top
+        linkRowH = minOf(60f, maxOf(44f, room / 6f))
+        linkVisible = maxOf(1, (room / linkRowH).toInt())
+        linkCursor.settle(linkRows(ChatLinkPick.Tab.QUESTS)?.size ?: 0, linkRows(ChatLinkPick.Tab.ITEMS)?.size ?: 0, linkVisible)
+        if (rows.isNullOrEmpty()) {
+            val p = UiKit.bodyPaint(28f, Theme.dim).apply { textAlign = Paint.Align.CENTER }
+            val words = android.text.TextUtils.ellipsize(Tr.t(ChatLinkPick.emptyWords(linkCursor.tab, rows)), android.text.TextPaint(p),
+                inner.width() - 40f, android.text.TextUtils.TruncateAt.END).toString()
+            c.drawText(words, inner.centerX(), top + room / 2f - (p.ascent() + p.descent()) / 2f, p)
+            return
+        }
+        val first = linkCursor.top
+        for (i in first until minOf(rows.size, first + linkVisible)) {
+            val y = top + (i - first) * linkRowH
+            val r = RectF(inner.left + 6f, y, inner.right - 6f, y + linkRowH)
+            if (i == linkCursor.row) UiKit.focus(c, RectF(r.left + 4f, r.top + 3f, r.right - 4f, r.bottom - 3f))
+            val p = UiKit.bodyPaint(minOf(30f, linkRowH * 0.5f), Theme.text)
+            // the name as the game has it (never translated: the add-on matches it), in the brackets it goes out in
+            val words = android.text.TextUtils.ellipsize("[" + rows[i] + "]", android.text.TextPaint(p), r.width() - 40f,
+                android.text.TextUtils.TruncateAt.END).toString()
+            c.drawText(words, r.left + 22f, r.centerY() - (p.ascent() + p.descent()) / 2f, p)
+            linkRowBoxes.add(r to i)
+        }
+        // more above / below: the small gold arrows at the right edge
+        dot.color = Theme.gold
+        if (first > 0) c.drawCircle(inner.right - 20f, top + 10f, 6f, dot)
+        if (first + linkVisible < rows.size) c.drawCircle(inner.right - 20f, inner.bottom - 14f, 6f, dot)
+    }
+
+    /** a finger on the open Link picker: a tab, a row (picked on the lift unless the finger dragged the list), outside = it closes */
+    private fun linkTouch(e: MotionEvent): Boolean {
+        val box = linkBox ?: return false
+        if (e.actionMasked != MotionEvent.ACTION_DOWN && linkPassing) {
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) linkPassing = false
+            return false
+        }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                linkPassing = false
+                if (!box.contains(e.x, e.y)) {
+                    val lb = RectF(); barLink.getDrawingRect(glowRect); offsetDescendantRectToMyCoords(barLink, glowRect); lb.set(glowRect)
+                    if (lb.contains(e.x, e.y)) { linkPassing = true; return false }      // the Link button's own click closes it
+                    setLinkPick(false); afterAct(); return true
+                }
+                linkDownY = e.y; linkDownTop = linkCursor.top; linkDragged = false
+                linkTabs.firstOrNull { it.first.contains(e.x, e.y) }?.let { linkCursor.tab(it.second); linkDownY = -1f; afterAct() }
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (linkDownY < 0f) return true
+                val dy = linkDownY - e.y
+                if (Math.abs(dy) > 18f) linkDragged = true
+                if (linkDragged) {
+                    val n = linkRows(linkCursor.tab)?.size ?: 0
+                    val want = linkDownTop + (dy / linkRowH).toInt()
+                    linkCursor.scroll(want - linkCursor.top, n, linkVisible)
+                    invalidate()
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (linkDownY >= 0f && !linkDragged) linkRowBoxes.firstOrNull { it.first.contains(e.x, e.y) }?.let { (_, i) ->
+                    linkCursor.touch(i, linkRows(linkCursor.tab)?.size ?: 0)
+                    linkPicked(linkCursor.tab, i)
+                    afterAct()
+                }
+                linkDownY = -1f
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> { linkDownY = -1f; return true }
+        }
+        return true
+    }
+
     /** one box of the checklist: the game's check box, the word in the type's colour (dimmed when unticked); [dot]: unread waits */
     private fun checkRow(c: Canvas, r: RectF, label: String, colour: Int, on: Boolean, selected: Boolean, dot: Boolean) {
         if (selected) UiKit.focus(c, RectF(r.left + 4f, r.top + 5f, r.right - 4f, r.bottom - 5f))
@@ -2022,9 +2236,11 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
 
     private fun drawNotice(c: Canvas) {
         if (noticeUntil == 0L || notice.isEmpty()) return
-        val log = logRect()
+        // the Link picker open: the log is behind the bar and the picker covers the board, so a refusal (a pick that would not fit)
+        // shows at the foot of the picker's own frame, where the player is looking
+        val log = if (linkOpen) linkBox ?: logRect() else logRect()
         val p = UiKit.bodyPaint(28f, Theme.gold).apply { textAlign = Paint.Align.CENTER }
-        val tw = p.measureText(notice)
+        val tw = p.measureText(Tr.t(notice))
         val r = RectF(log.centerX() - tw / 2f - 24f, log.bottom - 64f, log.centerX() + tw / 2f + 24f, log.bottom - 14f)
         noticePaint.color = Color.argb(230, 9, 8, 8)
         c.drawRoundRect(r, 10f, 10f, noticePaint)
@@ -2045,6 +2261,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             return true
         }
         if (e.actionMasked == MotionEvent.ACTION_DOWN && board == Board.NONE && micHit?.contains(e.x, e.y) == true) { startVoice(); return true }
+        if (linkOpen && linkTouch(e)) return true                       // the 712 follow-up: the Link picker over the board
         if (viewScroll.touch(e)) { invalidate(); return true }         // feat/tooltip-scroll: a finger drags a capped link view
         if (e.actionMasked == MotionEvent.ACTION_DOWN) {
             menuBox?.let { box ->
@@ -2258,6 +2475,19 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             UiKit.keyCap(c, r, "Send", ChatKeyboard.LOOK, mod = true, glyph = Glyphs.start(), icon = "enter")
             if (layer >= 0) c.restoreToCount(layer)
             if (pad.focus == Focus.Send && !morphOn) UiKit.focus(c, r)
+        }
+    }
+
+    /**
+     * THE 712 FOLLOW-UP'S LINK BUTTON at the bar's right end on the input screen (the user's pick 12-18: "Link button in the chat room"):
+     * the keyboard's dark key with Select's glyph (Select opens it on either board); pressed in while the picker is open, the gold box
+     * when the cursor is on it (beside quick chat's Send).
+     */
+    private inner class BarLink(context: Context) : View(context) {
+        override fun onDraw(c: Canvas) {
+            val r = RectF(10f, 10f, width - 10f, height - 10f)
+            UiKit.keyCap(c, r, "Link", ChatKeyboard.LOOK, mod = true, on = linkOpen, glyph = Glyphs.select())
+            if (pad.focus == Focus.LinkBtn && !morphOn) UiKit.focus(c, r)
         }
     }
 
