@@ -66,7 +66,7 @@ def hold(L, on):
 def main():
     it = src("WowCompanionInteract", "Interact.lua")
     bk = src("WowCompanionSpells", "Book.lua")
-    chk("0. Interact i190 and Book b107, their notes quote the user", 'local IV = "i198"' in it and 'local BV = "b111"' in bk
+    chk("0. Interact i190 and Book b107, their notes quote the user", 'local IV = "i199"' in it and 'local BV = "b111"' in bk
         and "hold the camera if the tooltip calls for it" in it and "hold the camera if the tooltip calls for it" in bk)
 
     L, errs = world()

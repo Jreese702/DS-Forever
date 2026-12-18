@@ -5390,6 +5390,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // fix/res-popup (Dialogs d36): what the game did when the corpse came in range (its event, its show / hide calls for
         // RECOVER_CORPSE, the pop-ups shown by their dialog names, ours offered): numbers and the game's dialog names only
         if (msg.optString("probe") == "corpse") Log.i("WCDLG", "corpse probe: ${msg.optJSONObject("corpse")}")
+        // issue 713 (Interact i199): the trade window's lines (shown / closed, accepts, each action, the partner's seventh slot as a spell's
+        // target), whitelisted keys only (TradeDiag): never a name
+        TradeDiag.line(msg)?.let { l -> Log.i(TradeDiag.TAG, l); if (current) runCatching { DiagLog.event("trade", l) } }
         // 1595 (the user, 2026-12-05: "We are still missing the path on the quest"): Map.lua pn5's route diag (every 10 s while Polestar
         // guides for us) logged as it came - why Polestar's route did or did not come back (gw, gm). Log only.
         if (msg.optString("probe") == "pnavt") Log.i("WCMAP", "polestar route diag: $msg")

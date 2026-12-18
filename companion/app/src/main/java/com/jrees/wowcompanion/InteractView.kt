@@ -132,6 +132,7 @@ class InteractView(context: Context) : View(context) {
 
     fun update(msg: JSONObject, current: Boolean = true) {
         lastDocAt = System.currentTimeMillis()
+        tradeStopSync(msg, current)
         if (current) spokenSync(msg)
         if (current) qtModeSync(msg)
         if (current) takeLootGone(msg, doc?.optJSONObject("loot"))
@@ -2611,6 +2612,22 @@ class InteractView(context: Context) : View(context) {
             Theme.gold, closeDown = pressed == "x", closeB = closeB())
     }
 
+    /**
+     * issue 713 (Interact i199): B while a spell waits for its target in a trade stops the pick, never the trade. The add-on counts each
+     * such B (trade.stop); a count that went up is ONE tap of Bags' secure /stopspelltarget cell (binv 19), the same cell "Choose an
+     * item" taps for its B. The first trade document is only the count's start; a replayed document never taps.
+     */
+    private var tradeStopSeen: Int? = null
+    private fun tradeStopSync(msg: JSONObject, current: Boolean) {
+        val tr = msg.optJSONObject("trade")
+        if (tr == null) { tradeStopSeen = null; return }
+        val s = tr.optInt("stop", 0)
+        val was = tradeStopSeen
+        tradeStopSeen = s
+        if (current && was != null && s > was && !dryRun)
+            TapBridge.tap(context, msg.optJSONObject("pad"), KitTarget.ROW, KitTarget.STOP_COL) { why -> post { note(why, false) } }
+    }
+
     // ---- THE TRADE WINDOW (Interact i137 / i138; the user, 2026-11-07: "We really need to make a good trade window", layout A: the
     // game's TradeFrame on the left, your bags on the right; then on test15: "Make the whole thing look more like its in the wow UI
     // instead of floating Icons all over", the Cancel button "is redundant with the X", "Make a button accept the trade like x with the
@@ -2633,6 +2650,10 @@ class InteractView(context: Context) : View(context) {
         val who = td.optString("who", "").ifEmpty { "Trade" }
         val lvl = td.optInt("lvl", 0)
         val acc = td.optBoolean("acc"); val tacc = td.optBoolean("tacc")
+        // issue 713 (Interact i199): a spell waiting for its target ("ench" / "use"); e7 = the partner's seventh slot is armed for it
+        val tgt = td.optString("tgt", "")
+        val e7 = td.optBoolean("e7")
+        val tgtWords = if (tgt == "ench") "Enchant their item" else "Use on their item"
         // ---- the trade's pane: the game's list ground, its divider between the two sides
         val pane = RectF(lx0, top, lx1, bottom)
         UiKit.pane(c, pane)
@@ -2669,14 +2690,26 @@ class InteractView(context: Context) : View(context) {
             for (k in 0 until n) {
                 val last = k == n - 1
                 val y = pane.top + headH + k * rowH + (if (last) labH + 8f else 0f)
+                val aim = side == 1 && last && tgt.isNotEmpty() && list.getOrNull(k)?.has("name") == true
                 if (last) {
                     UiKit.bankDivider(c, x0, x1, y - labH / 2f - 2f)
-                    val lp = UiKit.bodyPaint(20f, Theme.dim).apply { textAlign = Paint.Align.CENTER }
-                    c.drawText(Tr.t("Will not be traded"), (x0 + x1) / 2f, y - 6f, lp)
+                    if (aim) {
+                        // issue 713: the A glyph and what it does, where the label was ("[A] Enchant their item")
+                        val ap = UiKit.bodyPaint(21f, Theme.gold)
+                        val gl = 30f
+                        val shown = fit(ap, tgtWords, x1 - x0 - gl - 8f)
+                        val sx = (x0 + x1) / 2f - (gl + 6f + ap.measureText(shown)) / 2f
+                        UiKit.pad(c, UiKit.okGlyph(), sx + gl / 2f, y - 13f, gl)
+                        c.drawText(shown, sx + gl + 6f, y - 6f, ap)
+                    } else {
+                        val lp = UiKit.bodyPaint(20f, Theme.dim).apply { textAlign = Paint.Align.CENTER }
+                        c.drawText(Tr.t("Will not be traded"), (x0 + x1) / 2f, y - 6f, lp)
+                    }
                 }
                 val it = list.getOrNull(k)
                 val has = it != null && it.has("name")
                 val row = RectF(x0, y, x1, y + rowH - 4f)
+                if (aim) UiKit.glow(c, row, Theme.gold, 0.5f)
                 if (has) UiKit.itemPlate(c, row, itemIcon(it!!), it.optString("name"), Theme.quality(it.optInt("q", 1)), it.optInt("count", 0))
                 // i139 (the user: "Make the not to be traded box into a button that opens soul bound items"): yours, empty, says so
                 else if (side == 0 && last) UiKit.itemPlate(c, row, null, "Choose an item to enchant", Theme.dim)
@@ -2687,6 +2720,9 @@ class InteractView(context: Context) : View(context) {
                     val cmd = if (has) "tradeout ${k + 1}" else "tradepick ${k + 1}"
                     hits.add(row to (if (sl >= 0) "act:$cmd|$sl" else "why:The game gave this no tap cell"))
 
+                } else if (aim && e7) {
+                    // issue 713: a finger on it = the secure itrain cell (a click of the game's own slot button: the spell's target)
+                    hits.add(row to "sec:itrain|$TRADE_ENCH_COL")
                 } else if (has) {
                     val sl = slotOf(it!!)
                     hits.add(row to (if (sl >= 0) "act:look tslot t ${k + 1}|$sl" else "why:The game gave this no tap cell"))
@@ -2772,7 +2808,9 @@ class InteractView(context: Context) : View(context) {
         // keeps Trade on X and Cancel on B (no cursor stops), and A is the cursor's pick - on an empty slot of yours it goes into the
         // bags, on a bag item it adds it. Nothing on the screen said so: the controller's words now sit beside Trade, the game's
         // controller-bar way (UiKit.hints), in the layout Settings chose. The add-on's routing is unchanged
-        val hl = UiKit.hints(c, tradeB.left - 24f, cy, UiKit.xGlyph() to "Trade", UiKit.okGlyph() to "Add item", UiKit.backGlyph() to "Cancel")
+        // issue 713: while a spell waits, A aims it at their seventh slot and B stops it (never the trade)
+        val hl = if (tgt.isNotEmpty()) UiKit.hints(c, tradeB.left - 24f, cy, UiKit.okGlyph() to tgtWords, UiKit.backGlyph() to "Stop")
+            else UiKit.hints(c, tradeB.left - 24f, cy, UiKit.xGlyph() to "Trade", UiKit.okGlyph() to "Add item", UiKit.backGlyph() to "Cancel")
         if (!resultLine(c, inner.left + 24f, hl - 24f, cy, now)) {
             val words = when {
                 tacc && !acc -> "$who has accepted"
@@ -6269,6 +6307,8 @@ class InteractView(context: Context) : View(context) {
         private const val PET_TRAIN_MS = 300L
         /** issue 667 (Interact i192): the bank's Purchase, the add-on's itrain row's third cell (the game's own Purchase button) */
         const val BANK_BUY_COL = 2
+        /** issue 713 (Interact i199): the partner's "Will not be traded" slot as a waiting spell's target, the itrain row's fourth cell */
+        const val TRADE_ENCH_COL = KitTarget.TRADE7_COL
         /** i142: the gap between the game's row click and its Train button (the selection lands in between) */
         private const val PET_ROW_MS = 350L
         /** feat/text-input: the auction house's search bar row over the categories and the results (its 84 px and the gap under it) */

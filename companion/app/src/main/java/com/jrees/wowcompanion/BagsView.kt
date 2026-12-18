@@ -1229,7 +1229,11 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             var lastSrc = ""
             for (i in 0 until list.length()) {
                 val src = list.optJSONObject(i)?.optString("src") ?: continue
-                if (src != lastSrc) { lines += Line(if (src == "inv") "Equipped" else "In your bags", -1); lastSrc = src }
+                // bags-t7 (issue 713): the partner's "Will not be traded" slot in a trade comes first, under its own heading
+                if (src != lastSrc) {
+                    lines += Line(when (src) { "inv" -> "Equipped"; "trade" -> "Their item in the trade"; else -> "In your bags" }, -1)
+                    lastSrc = src
+                }
                 lines += Line(null, i)
             }
             val rowH = 84f; val headH = 42f

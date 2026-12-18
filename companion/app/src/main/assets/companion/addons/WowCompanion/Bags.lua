@@ -15,6 +15,12 @@
 -- exactly as they are, because every action works on one stack at a time. Sorting and a merged
 -- "clean" view may come later as toggles; the wire stays per-slot either way.
 --
+-- bags-t7 (issue 713, the owner's pick 12-17: "713 enchant the other player's slot"): while a trade is open and a spell waits for its
+-- item, "Choose an item" lists the partner's "Will not be traded" slot first ("Their item in the trade"). Interact i199 arms it
+-- (WC.tradeEnch7: the secure cell itrain col 3, a click of the game's own slot button); A on the row asks the app to tap that cell
+-- (ctl.use.t7), a finger taps it. Not for Disenchant or Feed Pet. A trade item has no ItemLocation, so the game's own fit check
+-- cannot be asked first: the game itself says no on the click. KIT.step pokes Interact when a pick starts or ends (its trade window
+-- arms / disarms the slot at once). Nothing saved; no binding, CVar or macro.
 -- bags-trash1 (feat/bags-trash, the user 2026-12-07: "the quest Items in my bags are taking up a TON of space. when looking at a quest Item I
 -- want to be able to see what quest that its for (and that quest needs to be color coded so I know if its a low level quest. When deleting
 -- Items from my bag, it opens a list for some reason even though I selected destroy on that specific Item? I want to remove the sort button in
@@ -2360,6 +2366,7 @@ end
 function KIT.key(e)
     if not e then return nil end
     if e.src == "inv" then return "i" .. tostring(e.slot) .. ":" .. tostring(e.id) end
+    if e.src == "trade" then return "t7" end                         -- bags-t7: the partner's seventh slot
     return "b" .. tostring(e.bag) .. ":" .. tostring(e.s) .. ":" .. tostring(e.id)
 end
 function KIT.find(list, key)
@@ -2649,6 +2656,13 @@ function KIT.list(ctx)
             end
         end
     end
+    -- bags-t7 (issue 713): a trade is open and Interact armed the partner's "Will not be traded" slot: it comes first
+    if ctx ~= "de" and ctx ~= "feed" and type(WC.tradeEnch7) == "function" then
+        local ok, r = pcall(WC.tradeEnch7)
+        if ok and type(r) == "table" then
+            table.insert(out, 1, { src = "trade", name = r.name, icon = r.icon, q = r.q, sec = r.sec, col = r.col, ok = true })
+        end
+    end
     return out
 end
 -- what is being applied: a named spell's own name (Disenchant, Feed Pet), else the last item used from the bags, if it was just now
@@ -2735,6 +2749,7 @@ function KIT.step()
     end
     if on ~= KIT.was then
         KIT.was = on
+        if type(WC.interactPoke) == "function" then pcall(WC.interactPoke) end      -- bags-t7: an open trade window looks again
         if on and KIT.last and GetTime() - KIT.last.t < 2 then WC._kitLearned[KIT.last.id] = true end
         -- char-more1: the kit this pick is for (used just now), asked about for every worn piece; nobody's once the pick ends
         if on then KIT.pickKit = (KIT.last and GetTime() - KIT.last.t < 2) and KIT.last.id or KIT.pickKit; kitLearnNow()
@@ -4693,6 +4708,10 @@ local function onPress(key)
             if e.ok == nil then report("pick-cannot"); return end
             ctl.applied = true
             if e.src == "inv" then ctl.use = { inv = e.slot, seq = ctl.seq + 1 }
+            elseif e.src == "trade" then
+                -- bags-t7: the app taps Interact's secure cell (a click of the game's own slot button in the trade window)
+                ctl.use = { t7 = true, seq = ctl.seq + 1 }
+                if type(WC.tradeLog) == "function" then pcall(WC.tradeLog, "act", { c = "ench7", via = "list" }) end
             elseif e.cell then ctl.use = { cell = e.cell, seq = ctl.seq + 1 }     -- bag gear: its /use cell (issue #126), never the bag cell
             else ctl.use = { bag = e.bag, slot = e.s, seq = ctl.seq + 1 } end
             report("apply")

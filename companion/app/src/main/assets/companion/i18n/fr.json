@@ -2821,7 +2821,11 @@
 "Set on a button's In melee row, In combat tab": "Sur la ligne Au corps à corps d'un bouton, onglet En combat",
 "Move is X on the button": "Déplacer se fait avec X sur le bouton",
 "In melee spells go on the In combat tab": "Les sorts au corps à corps vont dans l'onglet En combat",
-"In melee spells are off: Settings, Controller": "Sorts au corps à corps désactivés : Paramètres, Manette"
+"In melee spells are off: Settings, Controller": "Sorts au corps à corps désactivés : Paramètres, Manette",
+"Enchant their item": "Enchanter son objet",
+"Use on their item": "Utiliser sur son objet",
+"Their item in the trade": "Son objet dans l'échange",
+"Stop the spell first": "Arrêtez d'abord le sort"
 },
 "templates": {
 "You need more %s": "Il vous faut plus de %s",

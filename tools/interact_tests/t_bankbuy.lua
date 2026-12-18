@@ -35,7 +35,7 @@ CreateFrame = function(_, name) return newButton(name) end
 InCombatLockdown = function() return FIGHT == true end
 
 local SR = SECROWS.itrain
-chk("the itrain row has a third cell for the bank", SR and SR.n == 3, SR and SR.n)
+chk("the itrain row has a third cell for the bank (i199: and a fourth, the trade's seventh slot)", SR and SR.n == 4, SR and SR.n)
 local CELL = newButton()
 if SR then SR.init(CELL, 2) end
 chk("the bank cell starts with no action", CELL.a.type == nil)
