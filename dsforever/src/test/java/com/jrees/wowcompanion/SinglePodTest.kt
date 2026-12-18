@@ -202,7 +202,8 @@ class SinglePodTest {
         // the Chat room -> the chat sheet, gated on single screen mode; the whispers and Edit filters keep the room
         assertTrue(host.contains("SinglePod.chatToSheet(single != null, SingleVision.round2, chatKeepRoom)"))
         assertTrue("show keeps its signature (the lifecycle tests reach it)", host.contains("private fun show(r: Room, byB: Boolean = false, motion0: Boolean = true, adopt: Boolean = false) {"))
-        assertEquals("every whisper route and Edit filters keep the room", 6, Regex("showChatRoom\\(\\); chatView").findAll(host).count())
+        // issue 712: the Bags and Quests "Link in Chat" picks open the room as well (6 whisper / Edit routes + 2 link routes)
+        assertEquals("every whisper route, Edit filters and the link picks keep the room", 8, Regex("showChatRoom\\(\\); chatView").findAll(host).count())
         // G3 at the pick (single screen mode's vision only) and at ZL / ZR
         assertTrue(host.contains("if (podFightNo(r)) { single?.hint(SinglePod.FIGHT_NO, 2500L)"))
         assertTrue(host.contains("single != null && SingleVision.on && !SinglePod.opensInFight(r,"))
