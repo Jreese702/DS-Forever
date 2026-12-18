@@ -34,11 +34,18 @@ export const TRACKERS = [
     // last 3 memory lines, the last trims and reliefs); an older app sends none
     // 11-23: the "Low-memory graphics on / off" words sit at the end of the app's "Thor model: ...; lighter mode ...; low-memory
     // graphics on" line (StartupDiag.interiors); the old /^low-memory graphics / matched no line of any report
+    // issue 56 (12-18): the kill's own lines ("Mem stamp", "Mem exit", "Mem kill") right after the device's, ahead of the exit list
+    // and the samples, so no cut (the app's own section cut until 12-18, this comment's 24 lines) ever loses them first
     maxKeys: 24,
-    keys: (r) => [
-      ...diagLines(r.diag, [/^RAM: /, /^Thor model: /, /^Exits Android recorded/, /^ {2}\S.*: LOW_MEMORY /]),
-      ...diagLines(r.diag, [/^Mem (stamp|exit|kill|line|event|owners): /], MEM_KEY_LINES),
-    ],
+    keys: (r) => {
+      const head = diagLines(r.diag, [/^Mem (stamp|exit|kill): /], 3);
+      return [
+        ...diagLines(r.diag, [/^RAM: /, /^Thor model: /]),
+        ...head,
+        ...diagLines(r.diag, [/^Exits Android recorded/, /^ {2}\S.*: LOW_MEMORY /]),
+        ...diagLines(r.diag, [/^Mem (line|event|owners): /], MEM_KEY_LINES - head.length),
+      ];
+    },
   },
   {
     id: "anr", issue: 153,

@@ -34,6 +34,19 @@ class TradeEnchantTest {
         assertEquals("a long word is dropped", "trade act", long)
     }
 
+    @Test fun theReceiversSideIsLogged() {
+        // Interact i200 (issue 713): the receiver's slot pick, the slot-7 list's cost and size, a game dialog's name, a game event
+        val pick = TradeDiag.line(JSONObject("""{"type":"cap","probe":"trade","v":"i200","t":{"ev":"act","n":4,"c":"tradepick","k":7,"ok":true}}"""))
+        assertEquals("trade act c=tradepick ok=true n=4 k=7 v=i200", pick)
+        val coll = TradeDiag.line(JSONObject("""{"type":"cap","probe":"trade","t":{"ev":"collect","n":5,"ms":38,"len":42,"first":true,"name":"Iron Sword"}}"""))
+        assertEquals("trade collect n=5 ms=38 len=42 first=true", coll)
+        val ask = TradeDiag.line(JSONObject("""{"type":"cap","probe":"trade","t":{"ev":"ask","ask":"TRADE_POTENTIAL_BIND_ENCHANT","text":"Iron Sword will be bound"}}"""))
+        assertEquals("trade ask ask=TRADE_POTENTIAL_BIND_ENCHANT", ask)
+        val game = TradeDiag.line(JSONObject("""{"type":"cap","probe":"trade","t":{"ev":"game","c":"bind","on":true,"link":"[Iron Sword]"}}"""))
+        assertEquals("trade game c=bind on=true", game)
+        for (l in listOf(pick, coll, ask, game)) assertFalse(l!!.contains("Iron Sword"))
+    }
+
     @Test fun theTradeRowAndTheUseGoToInteractsCell() {
         assertEquals("itrain" to 3, KitTarget.ofRow(JSONObject("""{"src":"trade","col":3,"sec":"itrain"}""")))
         assertEquals("itrain" to 3, KitTarget.ofUse(JSONObject("""{"t7":true,"seq":4}""")))

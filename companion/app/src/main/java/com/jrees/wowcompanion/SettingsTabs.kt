@@ -33,7 +33,8 @@ object SettingsTabs {
      *  single button at the top of the list"); the first group that opens is then the first one WITH a heading */
     enum class Group(val tab: Tab, val heading: String, val headless: Boolean = false, val foldsAlone: Boolean = false) {
         LOOK(Tab.GENERAL, "Look"), ACCOUNT(Tab.GENERAL, "Account"),
-        // 2026-11-23 (the user's pick "Both (Recommended)": an opt-in test driver): one row, shown only where a test driver applies
+        // 2026-11-23 (the user's pick "Both (Recommended)": an opt-in test driver): one row, shown only where a test driver applies;
+        // 12-18 (issue 715's follow-up): Shader cache's Clear under it, inside the launcher
         GRAPHICS(Tab.GENERAL, "Graphics"),
         HELP(Tab.GENERAL, "Help"),
         // the user's pick, 2026-11-19 ("reset to defaults buttons, split into four"): a FOLDING group on a tab that does not fold, just
@@ -98,6 +99,8 @@ object SettingsTabs {
         // 2026-11-23: Recommended (today's driver, the default) / the test drivers this APK carries, from the next Play (GraphicsDriver);
         // the same "Restart the game" row under it while the running game started with the other one
         GRAPHICS_DRIVER(Group.GRAPHICS, GraphicsDriver.ROW_ID, listOf(GraphicsDriver.ROW_ID)),
+        // issue 715's follow-up (12-18): Clear deletes the per-driver shader cache folders (ShaderCache), inside the launcher only
+        SHADER_CACHE(Group.GRAPHICS, ShaderCache.ROW_ID, listOf(ShaderCache.ROW_ID)),
         HELP(Group.HELP, "Help", listOf("Problem report", "Reload game UI")),
         COMPANION(Group.HELP, "Companion", listOf("Status"), Drawer.GAME_UI),
         // the user, 2026-11-19 ("add a link to my Kofi to the bottom of the General tab. just a simple button at the bottom that says
@@ -242,6 +245,7 @@ object SettingsTabs {
         b == Block.ADDON_VOICE -> VoiceModels.offered()
         // only in the launcher, on a GPU profile that takes test drivers, with one in this APK
         b == Block.GRAPHICS_DRIVER -> GraphicsDriver.rowShown()
+        b == Block.SHADER_CACHE -> ShaderCache.rowShown()
         // Forever Smart Graphics (the user, 2026-12-03, for release builds: "show the card"): offered in every build with its Install;
         // installed by default only in a test build (ThirdPartyAddons.testDefault), a release player's own Install otherwise
         b == Block.ADDON_SMART_GRAPHICS -> true

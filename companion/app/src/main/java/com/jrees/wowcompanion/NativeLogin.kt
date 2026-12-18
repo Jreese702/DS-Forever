@@ -536,14 +536,61 @@ object NativeLogin {
             "past the login screen $pastLogin; heavy traffic at the read $downloadAtRead; received before the read: ${PreLoginTraffic.mb(preLogin.total)} MB " +
             "(${PreLoginTraffic.mb(preLogin.lastMinute)} MB in the last whole minute)"
 
-    /** the add-on's documents are current: the run is in the world (a re-login may follow a later logout / disconnect) */
-    fun worldSeen() {
+    /**
+     * the add-on's documents are current: the run is in the world (a re-login may follow a later logout / disconnect). [type] = the
+     * document's type: the "in the world" line waits for proof ([WorldWord], issue 711), the run's state does not (the re-login's
+     * [rearm] needs [reachedWorld] at a bye that came in the same flush).
+     */
+    fun worldSeen(type: String = "", now: Long = System.currentTimeMillis()) {
         // the HARD backstop (test10: in the world with "Sign-in didn't work" still up): the world is past the login screen, always
         markPastLogin("in the world")
-        if (!reachedWorld) { reachedWorld = true; logEvent("in the world") }
+        if (!reachedWorld) { reachedWorld = true; worldWord.reset() }
+        worldWordSay(worldWord.doc(type, now))
         // a file the client read goes at the world, at once (a re-login file's return is worldBack's)
         if (active && consumed && !outOfWorld) { logEvent("login.txt: in the world, deleting"); clear() }
         worldBack()
+    }
+
+    /**
+     * ISSUE 711 (the 12-17 run's leftover): a slow Enter World load ended in a disconnect, and the add-ons' load-time documents (the game
+     * held them in its 48 KiB log buffer) were flushed all at once by the logout's bye - the log said "signin: in the world" at that
+     * flush, two minutes after the sign-in, for a world that never finished loading. So the line waits: the add-on's hello (Core's
+     * start, at PLAYER_LOGIN / PLAYER_ENTERING_WORLD) says it at once; any other first document only once [SETTLE_MS] passed with no
+     * bye after it (a later document or [worldWordTick]); a bye before that drops it and says what happened instead. Main thread.
+     * After that NOT_LOADED it waits again (review of the 711 leftovers): the re-login [rearm] writes at that bye reaches the real world
+     * in the same client run, and its hello must still say "in the world" ([worldSeen] resets it only at the run's first document).
+     */
+    class WorldWord(private val settleMs: Long = SETTLE_MS) {
+        enum class Say { NONE, IN_WORLD, NOT_LOADED }
+        private var pendingAt = 0L
+        private var done = false
+        fun doc(type: String, now: Long): Say {
+            if (done) return Say.NONE
+            return when {
+                type == "bye" -> if (pendingAt != 0L) { pendingAt = 0L; Say.NOT_LOADED } else Say.NONE
+                type == "hello" -> say()
+                pendingAt == 0L -> { pendingAt = now; Say.NONE }
+                now - pendingAt >= settleMs -> say()
+                else -> Say.NONE
+            }
+        }
+        /** no document since: the first one stood [settleMs] with no bye after it */
+        fun tick(now: Long): Say = if (!done && pendingAt != 0L && now - pendingAt >= settleMs) say() else Say.NONE
+        /** a first document waits for its settle */
+        val pending: Boolean get() = !done && pendingAt != 0L
+        private fun say(): Say { done = true; pendingAt = 0L; return Say.IN_WORLD }
+        fun reset() { pendingAt = 0L; done = false }
+    }
+    /** how long a first document other than hello must stand with no bye after it (a flush is one burst, well under a second) */
+    const val SETTLE_MS = 3_000L
+    private val worldWord = WorldWord()
+    private val worldWordCheck = Runnable { worldWordSay(worldWord.tick(System.currentTimeMillis())) }
+    private fun worldWordSay(s: WorldWord.Say) {
+        when (s) {
+            WorldWord.Say.IN_WORLD -> logEvent("in the world")
+            WorldWord.Say.NOT_LOADED -> logEvent("the add-ons' first documents came with the logout word: the world did not finish loading")
+            WorldWord.Say.NONE -> if (worldWord.pending) { main.removeCallbacks(worldWordCheck); main.postDelayed(worldWordCheck, SETTLE_MS + 100L) }
+        }
     }
 
     /** this client run has reached the world (the start screen's region line goes then) */

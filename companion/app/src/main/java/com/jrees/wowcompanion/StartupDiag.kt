@@ -95,6 +95,10 @@ object StartupDiag {
             runCatching { ThirdPartyAddons.reportLines(LauncherHooks.flavorRoot()) }
                 .getOrElse { listOf("Third-party add-ons: (could not be read: ${it.javaClass.simpleName}: ${it.message})") } },
         sec("Device") { device(ctx) },
+        // issue 56 (12-18): the last low-memory kill's key lines and Android's exit list, a small section of their own near the top. In
+        // "Crashes and exits" they came after the crash record's 30 memory lines, and 1.0.60's longer lines filled that section's
+        // 9 000 characters first: the reports came with the Mem lines cut mid-line or gone, and never the exit list
+        sec(MEM_SECTION) { memExits(ctx, now) },
         sec("GPU and container") { container(ctx) },
         sec("Game folder") { gameFolder(ctx) },
         sec("Start-up screen") { startScreen(runCatching { HomeLoginStore.has(ctx) }.getOrNull()) },
@@ -381,13 +385,24 @@ object StartupDiag {
         return h + "---------- Memory before the end (mem.log): the last ${shown.size} of $total lines ----------" + shown
     }
 
+    /** the section of the last low-memory kill's key lines and Android's exit list ([memExits]) */
+    const val MEM_SECTION = "Low-memory exit (key lines)"
+
+    private fun crashFiles(ctx: Context): List<File> = (ProblemReport.crashDir(ctx).listFiles()?.toList().orEmpty() +
+        File(ctx.getExternalFilesDir(null), "crash_logs").listFiles()?.toList().orEmpty())
+        .filter { it.isFile && it.name.endsWith(".txt") }.sortedByDescending { it.lastModified() }
+
     private fun crashes(ctx: Context, now: Long): List<String> {
         val out = ArrayList<String>()
-        val files = (ProblemReport.crashDir(ctx).listFiles()?.toList().orEmpty() +
-            File(ctx.getExternalFilesDir(null), "crash_logs").listFiles()?.toList().orEmpty())
-            .filter { it.isFile && it.name.endsWith(".txt") }.sortedByDescending { it.lastModified() }
+        val files = crashFiles(ctx)
         out += "DS Forever crash files: ${files.size}" + (files.firstOrNull()?.let { ", the newest ${it.name} at ${ago(it.lastModified(), now)}" } ?: "")
         files.firstOrNull()?.let { f -> runCatching { f.bufferedReader().use { r -> crashExcerpt(r.lineSequence()).forEach { out += "  | $it" } } } }
+        return out
+    }
+
+    /** [MEM_SECTION]: the newest record's memory in short ([memKeyLines]), then the exits Android recorded */
+    private fun memExits(ctx: Context, now: Long): List<String> {
+        val out = ArrayList<String>()
         // memory work #56 (D5): the newest record's memory in short, the #56 comments' key lines (tools/report-worker trackers.js)
         var stamp: String? = null
         var exitWords: String? = null
@@ -395,10 +410,11 @@ object StartupDiag {
             val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             val e = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 6).firstOrNull { it.reason == 3 }
             stamp = e?.let { runCatching { it.processStateSummary }.getOrNull()?.toString(Charsets.UTF_8) }
-            // issue 56 (12-16): that exit's own description (lmkd's words: the kill's reason, its adj) into the key lines too
-            exitWords = e?.let { exitLine(it.description, it.importance, it.pss) }
+            // issue 56 (12-16): that exit's own description (lmkd's words: the kill's reason, its adj) into the key lines too. 12-18:
+            // the Thors' lmkd gives Android no description (no "Mem exit" in any report), so "-" and the exit's importance and pss
+            exitWords = e?.let { exitLine(it.description, it.importance, it.pss, dash = true) }
         }
-        runCatching { out += memKeyLines(files.firstOrNull()?.let { f -> runCatching { f.readText() }.getOrNull() }, stamp, exitWords) }
+        runCatching { out += memKeyLines(crashFiles(ctx).firstOrNull()?.let { f -> runCatching { f.readText() }.getOrNull() }, stamp, exitWords) }
         if (Build.VERSION.SDK_INT >= 30) runCatching {
             val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             val exits = am.getHistoricalProcessExitReasons(ctx.packageName, 0, 6)
@@ -421,10 +437,13 @@ object StartupDiag {
         val st = stamp?.filter { it.code in 32..126 }?.trim()?.takeIf { it.isNotEmpty() }
             ?: record?.lineSequence()?.firstOrNull { it.startsWith("State at the end: ") }?.removePrefix("State at the end: ")?.trim()
         st?.let { out += "Mem stamp: $it" }
-        // issue 56 (12-16): the exit record's own description ([exitLine]; else the crash record's "Description: " line)
-        val ex = exit?.filter { it.code in 32..126 }?.trim()?.takeIf { it.isNotEmpty() }
+        // issue 56 (12-16): the exit record's own description ([exitLine]; else the crash record's "Description: " line). 12-18: an exit
+        // with no description ([exitLine]'s "-; importance ..." form) still makes the line, after the crash record's description
+        val given = exit?.filter { it.code in 32..126 }?.trim()?.takeIf { it.isNotEmpty() }
+        val ex = given?.takeUnless { it.startsWith("-;") }
             ?: record?.lineSequence()?.firstOrNull { it.startsWith("Description: ") }?.removePrefix("Description: ")?.trim()
                 ?.takeIf { it.isNotEmpty() && it != "null" }
+            ?: given
         ex?.let { out += "Mem exit: $it" }
         val mem = record?.let { ReportUpload.splitMemory(it).second }
         // issue 56 (12-16): the newest sample's "who" and "vm" parts (MemWatch.killLine): our kill priority, focus, the reclaim counters

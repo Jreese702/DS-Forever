@@ -9,11 +9,17 @@ import org.json.JSONObject
  *
  * ONLY WHITELISTED KEYS are written, and only plain numbers, flags and short words: the add-on already leaves names out, and this list
  * makes sure a partner's or an item's name can never reach the log even if a later add-on sends one.
+ *
+ * Interact i200 (issue 713, receiver-side logging): "ask" = a game dialog shown while the trade is open (its constant name, never its
+ * text), "game" = the game's TRADE_POTENTIAL_BIND_ENCHANT / _REMOVE_TRANSMOG / TRADE_REPLACE_ENCHANT (c = bind / xmog / replace),
+ * "act c=tradepick k=7" = the receiver opened the slot-7 list, "collect ms=.. len=.." = how long that list took to build and its size.
  */
 object TradeDiag {
     const val TAG = "WCINT"
     private val KEYS = listOf("c", "a", "via", "ok", "why", "p", "t", "acc", "tacc", "mine", "theirs", "on", "t7", "armed",
-        "still", "ask", "enc", "click", "tgt", "e7", "n")
+        "still", "ask", "enc", "click", "tgt", "e7", "n",
+        // Interact i200 (issue 713, the receiver's side): tradepick's slot (k), the slot-7 list's build time in ms and its size, first line
+        "k", "ms", "len", "first")
     private const val WORD_MAX = 40
 
     /** the line for one add-on message, or null when it is not the trade probe */

@@ -48,6 +48,12 @@ namespace DsfDesktop.Wow
         public const long MaxPkg = 2_000_000_000L;
         public const long MaxQuestieDb = 64L * 1024 * 1024;
         public const int MaxEntries = 40_000;
+        /// <summary>the most a pinned package may unpack to: the Thor's own rule (ThirdPartyAddons.unpackMax: x1.5 + 50 MB, or x8 for
+        /// textures, never past 4 GB). The old x1.5 + 50 MB alone refused Manners (1.15.27: 20.7 MB unpacks to 105 MB, its .tga
+        /// textures): "Manners failed (the package unpacks too large)". The zip is checked for its pinned size and SHA-256 first.</summary>
+        public static long UnpackMax(long bytes) => Math.Min(Math.Max(bytes * 3 / 2 + 50_000_000L, bytes * UnpackRatio), MaxUnpack);
+        public const long UnpackRatio = 8L;
+        public const long MaxUnpack = 4_000_000_000L;
         /// <summary>the Thor's import caps (ImportedAddons: MAX_ENTRIES, MAX_TOTAL)</summary>
         public const int MaxImportFiles = 20_000;
         public const long MaxImportBytes = 512L * 1024 * 1024;
@@ -392,7 +398,7 @@ namespace DsfDesktop.Wow
             {
                 if (Directory.Exists(stage)) Directory.Delete(stage, true);        // our own leftover only
                 Progress("Unpacking " + p.Name, 0, p.Bytes);
-                Unpack(zip, stage, p.Bytes * 3 / 2 + 50_000_000);
+                Unpack(zip, stage, UnpackMax(p.Bytes));
                 // the zip's licence and notice files into every add-on folder (ThirdPartyAddons.keepNotices)
                 var notices = Directory.GetFiles(stage).Where(f => Notice.IsMatch(Path.GetFileName(f))).ToList();
                 var folders = Directory.GetDirectories(stage).Where(d => TocVersion(d) != null).Select(Path.GetFileName).ToList();

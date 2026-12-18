@@ -80,6 +80,8 @@ object GeneralTiles {
         PAGE_SIGN_OUT(BattleNetPageSignOut.ROW_ID),
         // 2026-11-23: Recommended / the test drivers this APK carries (GraphicsDriver), from the next Play
         GRAPHICS_DRIVER(GraphicsDriver.ROW_ID),
+        // issue 715's follow-up (12-18): Clear (Tap again) deletes the per-driver shader cache folders, never while the game runs
+        SHADER_CACHE(ShaderCache.ROW_ID),
         WINDOWS_RESTART("Restart the game"), REPORT("Problem report"), RELOAD("Reload game UI"), STATUS("Status"),
         // the user, 2026-11-19 ("reset to defaults buttons, split into four"): General > Reset, one full-width button each (ResetPlan)
         RESET_SETTINGS("Reset settings"), RESET_LAYOUTS("Reset layouts"), RESET_SKILLS("Reset skills"), RESET_ALL("Reset everything"),
@@ -89,13 +91,16 @@ object GeneralTiles {
 
     /** [g]'s compact rows now: the login row only when the host has it; Restart the game only while the running game used the other ID
      *  or signed in the other way (Browser login), and under Graphics driver while it started with the other driver ([driverRestart]);
-     *  Graphics driver only where a test driver applies ([GraphicsDriver.rowShown]) */
+     *  Graphics driver only where a test driver applies ([GraphicsDriver.rowShown]); Shader cache inside the launcher only
+     *  ([ShaderCache.rowShown]) */
     fun rows(g: SettingsTabs.Group, loginRow: Boolean, winIdRestart: Boolean, driverRestart: Boolean = false,
-             driverRow: Boolean = GraphicsDriver.rowShown(), pageSignOut: Boolean = false): List<Row> = when (g) {
+             driverRow: Boolean = GraphicsDriver.rowShown(), pageSignOut: Boolean = false,
+             shaderRow: Boolean = ShaderCache.rowShown()): List<Row> = when (g) {
         SettingsTabs.Group.LOOK -> listOf(Row.LANGUAGE)
         SettingsTabs.Group.ACCOUNT -> listOfNotNull(if (loginRow) Row.LOGIN else null, Row.GAME_ACCOUNT, Row.WINDOWS_ID,
             Row.BROWSER_LOGIN, if (pageSignOut) Row.PAGE_SIGN_OUT else null, if (winIdRestart) Row.WINDOWS_RESTART else null)
-        SettingsTabs.Group.GRAPHICS -> if (!driverRow) emptyList() else listOfNotNull(Row.GRAPHICS_DRIVER, if (driverRestart) Row.WINDOWS_RESTART else null)
+        SettingsTabs.Group.GRAPHICS -> (if (!driverRow) emptyList() else listOfNotNull(Row.GRAPHICS_DRIVER, if (driverRestart) Row.WINDOWS_RESTART else null)) +
+            (if (shaderRow) listOf(Row.SHADER_CACHE) else emptyList())
         SettingsTabs.Group.HELP -> listOf(Row.REPORT, Row.RELOAD, Row.STATUS)
         SettingsTabs.Group.RESET -> listOf(Row.RESET_SETTINGS, Row.RESET_LAYOUTS, Row.RESET_SKILLS, Row.RESET_ALL)
         SettingsTabs.Group.SUPPORT -> listOf(Row.SUPPORT)
@@ -416,6 +421,7 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
                             DiagLog.event("app", "Graphics driver set ${list[k].id} (from the next Play)")
                         }) } }
                 GeneralTiles.Row.PAGE_SIGN_OUT -> out += Control(r, GeneralTiles.button(room).rect(), { signOutPress() })
+                GeneralTiles.Row.SHADER_CACHE -> out += Control(r, GeneralTiles.button(room).rect(), { shaderPress() })
                 GeneralTiles.Row.WINDOWS_RESTART -> out += Control(r, GeneralTiles.button(room).rect(), { host.onRestart() })
                 GeneralTiles.Row.REPORT -> out += Control(r, GeneralTiles.button(room).rect(), { reportPress() })
                 GeneralTiles.Row.RELOAD -> out += Control(r, GeneralTiles.button(room).rect(), { reloadPress() }, reload = true)
@@ -604,6 +610,31 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
         invalidate()
     }
 
+    /** Shader cache's Clear: armed by the first press, the folders deleted off the main thread by the second; never while the game
+     *  runs or is on its way (a restart's game, or a Play under way: ShaderCache.gameBusy), asked again in the thread under
+     *  ShaderCache.prepare's lock */
+    private val shaderClear = ShaderCache.ClearButton()
+    private fun shaderBusy(): Boolean = ShaderCache.gameBusy(host.gameRunning(), SetupBridge.restarting, LauncherHooks.playPressAtMs)
+    private fun shaderPress() {
+        val now = SystemClock.elapsedRealtime()
+        when (shaderClear.press(now, shaderBusy())) {
+            ShaderCache.ClearButton.Press.CLEAR -> {
+                val home = ShaderCache.containerHome(context.filesDir)
+                Thread({
+                    val c = runCatching { ShaderCache.clearAll(home) { shaderBusy() } }.getOrNull()
+                    DiagLog.event("graphics", c?.line() ?: "shader cache: the player's clear failed")
+                    post { shaderClear.done(SystemClock.elapsedRealtime(), c); invalidate(); postDelayed({ invalidate() }, ShaderCache.NOTE_MS + 50) }
+                }, "dsf-shader-clear").start()
+            }
+            ShaderCache.ClearButton.Press.BLOCKED -> postDelayed({ invalidate() }, ShaderCache.NOTE_MS + 50)
+            ShaderCache.ClearButton.Press.ARMED -> postDelayed({ invalidate() }, ShaderCache.ARM_MS + 50)          // disarm visibly
+            ShaderCache.ClearButton.Press.BUSY -> {}
+        }
+        invalidate()
+    }
+    /** the Shader cache button's words and the word beside it now (the tests) */
+    fun shaderWords(): Pair<String, String?> = SystemClock.elapsedRealtime().let { shaderClear.word(it) to shaderClear.note(it) }
+
     private fun reloadPress() {
         val now = SystemClock.elapsedRealtime()
         if (reloadArmedAt != 0L && now - reloadArmedAt < ARM_MS) {
@@ -680,6 +711,11 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
                 UiKit.button(c, cs[0], if (armed) "Tap again" else BattleNetPageSignOut.BUTTON, if (armed) UiKit.Button.DOWN else UiKit.Button.UP)
             }
             GeneralTiles.Row.WINDOWS_RESTART -> UiKit.button(c, cs[0], "Restart", UiKit.Button.UP)
+            GeneralTiles.Row.SHADER_CACHE -> {
+                val now = SystemClock.elapsedRealtime()
+                shaderClear.note(now)?.let { valueWord(c, it, cs[0].left - 20f, box.cy) }
+                UiKit.button(c, cs[0], shaderClear.word(now), if (shaderClear.armed(now) || shaderClear.busy) UiKit.Button.DOWN else UiKit.Button.UP)
+            }
             GeneralTiles.Row.REPORT -> {
                 val rec = DiagLog.recording()
                 UiKit.button(c, cs[0], reportWord(), UiKit.Button.UP)

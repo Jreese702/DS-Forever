@@ -5070,7 +5070,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         val up = DependencyAddons.gameUpNow(LauncherHooks.gameUp(), LauncherHooks.gameStartSec, GameLife.endedAt)
         // the game gone: a "Waiting for the world." this step wrote goes back to the plain waiting line (a last run's past-login is no sign-in)
         if (!up && worldLineOurs) { worldLineOurs = false
-            if (startView.line == AddonSilence.WORLD_LINE || AddonSilence.isDownloadAfterLine(startView.line)) startView.line = PreLoginTraffic.WAITING_LINE }
+            if (startView.line == AddonSilence.WORLD_LINE || startView.line == AddonSilence.LOADING_LINE ||
+                AddonSilence.isDownloadAfterLine(startView.line)) startView.line = PreLoginTraffic.WAITING_LINE }
         val free = up && startView.visibility == View.VISIBLE && reloadAt == 0L && !setupLoading && restartNoticeAt == 0L &&
             !(::setupView.isInitialized && setupView.visibility == View.VISIBLE)
         val signedIn = NativeLogin.pastLogin || (::loginWatch.isInitialized && loginWatch.state.realm)
@@ -5083,7 +5084,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             signedIn, NativeLogin.downloading, silence.silent, if (shown) worldMem.high else worldMem.inWorld, NativeLogin.trafficQuiet,
             shown = shown, downloadingAfter = NativeLogin.downloadingAfter,
             outOfWorld = NativeLogin.outOfWorldHold,   // issue 560: a disconnect's re-login (until the world is back)
-            due = silence.due(System.currentTimeMillis()))
+            due = silence.due(System.currentTimeMillis()),
+            loading = worldMem.loading)                // issue 711: the memory climbing past the sign-in = "Loading the world..."
         when (mode) {
             AddonSilence.StartMode.ADDONS -> {
                 if (startView.addons == null) startCause = addonsCause()
@@ -5098,6 +5100,15 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 startView.addons = card
             }
             AddonSilence.StartMode.WORLD_LINE -> { startView.addons = null; startView.line = AddonSilence.WORLD_LINE; worldLineOurs = true }
+            // issue 711 (the leftover): a slow Enter World load says so, instead of a bare "Waiting for the world." for minutes
+            AddonSilence.StartMode.LOADING_LINE -> {
+                startView.addons = null
+                if (startView.line != AddonSilence.LOADING_LINE) {
+                    startView.line = AddonSilence.LOADING_LINE; startView.invalidate()
+                    DiagLog.event("addons", "start screen: loading the world (the game's memory climbing past the sign-in)")
+                }
+                worldLineOurs = true
+            }
             // #579: the game downloads past its login screen: the line says so, with its rate (a minute's), until it ends
             AddonSilence.StartMode.DOWNLOAD_LINE -> {
                 startView.addons = null
@@ -5302,7 +5313,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // b-face-away-grey (1588): the in-fight beat keeps the bars live (CastView.beat: a still fight sends no bar document for 20 s+)
         if (current && msg.optString("type") == "beat" && ::castView.isInitialized) castView.beat()
         // the re-login: the world is back, so a waiting login.txt goes (NativeLogin.rearm wrote it when the world closed)
-        if (current && LauncherHooks.pkg != null) NativeLogin.worldSeen()
+        if (current && LauncherHooks.pkg != null) NativeLogin.worldSeen(msg.optString("type"))
         // smoothness A: an answer document's arrival, for the latency chain (inside the launcher only)
         if (LatLog.on) msg.optString("type").let { t -> if (t.endsWith("ack") || t.endsWith("use")) LatLog.mark("doc", "$t gt=${msg.optLong("_gt", -1L)}") }
         // BottomSync: the first current document after a return / a rebuild - caught up (the problem report reads the time)
@@ -5436,6 +5447,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "aggroack" -> if (current) AggroDoc.ack(msg)?.let { a -> Log.i("WCMAP", "aggro: ack ${a.op} k ${a.k} s ${a.s} ${if (a.ok) "ok" else "refused ${a.why ?: ""}"}") }
             // the LT / RT probe's lines (PadMap, test builds only): logged so one logcat read finds "WCPROBE LTRT"
             "wcprobe" -> if (LtRtProbe.testBuild()) Log.i("WCPROBE", msg.optString("w").take(400))
+            // issue 720's log line (ActionBar nbar57): a reactive spell grey under its own sweep on the add-on's top bar, said for the report
+            "greycd" -> if (current) CoolingLook.greyCdLine(msg)?.let { Log.i("WCCAST", it); DiagLog.event("cast", it) }
             // QuestieDB's pins and spawn spots for one map (Quests' q21 pair; Map draws them)
             "qdbpins" -> { mapView.onQdbPins(msg); worldMapRoom.onQdbPins(msg) }
             "qdbnodes" -> { mapView.onQdbNodes(msg); worldMapRoom.onQdbNodes(msg) }

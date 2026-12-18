@@ -279,9 +279,14 @@ object MemWatch {
      * when there is none: "rf"), swap-ins and -outs (pswpin / pswpout, pages) and compaction stalls (compact_stall), read at each 5 s
      * line: their rise since the last line ([vmPart]): "vm as 0 pd 3400 rfa 120 pi 30 po 400 cs 2". One failed read and never again
      * this process (one logcat line). [vmOf] -> [VM_N] values, -1 = not in this kernel's file.
+     * Issue 56 (12-18, the owner's "Better kill logging"): and the reads a world load stalls on - file refaults
+     * (workingset_refault_file, "rff", only beside the anon split), major faults (pgmajfault, "mj") - and kswapd's own scans and
+     * steals (pgscan_kswapd* / pgsteal_kswapd*, summed: "ks" / "kt"): "vm as 0 pd 3400 rfa 120 rff 900 mj 40 pi 30 po 400 cs 2 ks 9000
+     * kt 8000". 1.0.60's kill line showed no direct reclaim and almost no swap in the last 5 s; these say whether file reads did it.
      */
     const val VM_AS = 0; const val VM_PD = 1; const val VM_RFA = 2; const val VM_PI = 3; const val VM_PO = 4; const val VM_CS = 5; const val VM_RF = 6
-    const val VM_N = 7
+    const val VM_RFF = 7; const val VM_MJ = 8; const val VM_KS = 9; const val VM_KT = 10
+    const val VM_N = 11
     /** /proc/vmstat's lines -> the counters ([VM_AS] ...), null = none of them there (pure) */
     fun vmOf(lines: Sequence<String>): LongArray? {
         val v = LongArray(VM_N) { -1L }
@@ -298,6 +303,10 @@ object MemWatch {
                 k == "pswpin" -> VM_PI
                 k == "pswpout" -> VM_PO
                 k == "compact_stall" -> VM_CS
+                k == "workingset_refault_file" -> VM_RFF
+                k == "pgmajfault" -> VM_MJ
+                k.startsWith("pgscan_kswapd") -> VM_KS
+                k.startsWith("pgsteal_kswapd") -> VM_KT
                 else -> continue
             }
             val n = l.substring(sp + 1).trim().toLongOrNull() ?: continue
@@ -306,13 +315,13 @@ object MemWatch {
         }
         return if (any) v else null
     }
-    /** the counters' rise from [prev] to [now] (pure): "vm as 0 pd 3400 rfa 120 pi 30 po 400 cs 2" ("?" = not in the file or gone
-     *  backwards); "" = no earlier read */
+    /** the counters' rise from [prev] to [now] (pure): "vm as 0 pd 3400 rfa 120 rff 900 mj 40 pi 30 po 400 cs 2 ks 9000 kt 8000" ("?" =
+     *  not in the file or gone backwards; "rff" only beside "rfa": the older kernels' "rf" counts both); "" = no earlier read */
     fun vmPart(prev: LongArray?, now: LongArray?): String {
         if (prev == null || now == null) return ""
         fun d(i: Int) = if (prev[i] < 0 || now[i] < 0 || now[i] < prev[i]) "?" else (now[i] - prev[i]).toString()
-        val rf = if (now[VM_RFA] >= 0) "rfa ${d(VM_RFA)}" else "rf ${d(VM_RF)}"
-        return "vm as ${d(VM_AS)} pd ${d(VM_PD)} $rf pi ${d(VM_PI)} po ${d(VM_PO)} cs ${d(VM_CS)}"
+        val rf = if (now[VM_RFA] >= 0) "rfa ${d(VM_RFA)} rff ${d(VM_RFF)}" else "rf ${d(VM_RF)}"
+        return "vm as ${d(VM_AS)} pd ${d(VM_PD)} $rf mj ${d(VM_MJ)} pi ${d(VM_PI)} po ${d(VM_PO)} cs ${d(VM_CS)} ks ${d(VM_KS)} kt ${d(VM_KT)}"
     }
     @Volatile internal var vmDead = false
     private var vmPrev: LongArray? = null

@@ -203,13 +203,54 @@ object GameVideoMemory {
     /** the Retroid Pocket Duo by its name ("<manufacturer> <model>") */
     fun isDuo(deviceName: String?): Boolean = deviceName.orEmpty().contains("Pocket Duo", ignoreCase = true)
 
+    /** an AYN Thor by its name ("<manufacturer> <model>", the manufacturer "AYN": GpuProfilePick.isAyn's rule) (pure) */
+    fun isThor(deviceName: String?): Boolean =
+        deviceName.orEmpty().trim().substringBefore(' ').equals("AYN", ignoreCase = true)
+
     /** the 8 GB class: under [DeviceTier.EIGHT_GB_MB] of RAM counted, the Thor Lite, or the Duo by name (never an unknown RAM alone) */
     fun eightGbClass(totalMb: Long, lite: Boolean, deviceName: String?): Boolean =
         totalMb in 1 until DeviceTier.EIGHT_GB_MB || lite || isDuo(deviceName)
 
-    /** the budget cap in MB for this launch, null = none: a test build, the cap setting on, the 8 GB class */
-    fun budgetCapMb(totalMb: Long, lite: Boolean, deviceName: String?, testBuild: Boolean, on: Boolean): Int? =
-        if (!(testBuild && on && eightGbClass(totalMb, lite, deviceName))) null else if (isDuo(deviceName)) BUDGET_CAP_DUO_MB else BUDGET_CAP_MB
+    /** the 12 GB class (the Thor Pro, 11265 MB counted): a known RAM from [DeviceTier.EIGHT_GB_MB] to under [DeviceTier.LOW_MB], never
+     *  the 8 GB class (pure) */
+    fun twelveGbClass(totalMb: Long, lite: Boolean, deviceName: String?): Boolean =
+        totalMb in DeviceTier.EIGHT_GB_MB until DeviceTier.LOW_MB && !eightGbClass(totalMb, lite, deviceName)
+
+    /**
+     * the budget cap in MB for this launch, null = none; always the cap setting on ([on]).
+     * ISSUE 56, THE OWNER'S PICK 2026-12-18 ("GPU budget cap in releases": 3072 MB on 12 GB units, 2560 MB on 8 GB Thors, the 16 GB
+     * left alone; it reverses the test-only ruling of 12-02). The 12 / 16 GB kills' reports: release builds handed the game the
+     * driver's whole Vulkan budget, and the 12 GB units' GPU memory (kgsl, never reclaimable) climbed to 3.0-3.8 GB in a session past
+     * the 3072 DXGI cap. So, in every build: the 8 GB class [BUDGET_CAP_MB], the 12 GB class [BUDGET_CAP_12GB_MB]. The Retroid
+     * Pocket Duo keeps its own test-build budget ([BUDGET_CAP_DUO_MB]) and nothing in a release build (not a Thor: not in the
+     * pick). The 16 GB Thors and an unknown RAM: none, as before. Review 12-18: the pick names the Thors, so a release build caps
+     * only an AYN Thor ([isThor]); a test build keeps the 8 GB class rule of 12-02 (any device), and the 12 GB class cap is the
+     * Thors' in every build (no test build capped a 12 GB device before). Another 8 / 12 GB phone's release build: none, as before.
+     */
+    fun budgetCapMb(totalMb: Long, lite: Boolean, deviceName: String?, testBuild: Boolean, on: Boolean): Int? = when {
+        !on -> null
+        isDuo(deviceName) -> if (testBuild) BUDGET_CAP_DUO_MB else null
+        eightGbClass(totalMb, lite, deviceName) -> if (testBuild || isThor(deviceName)) BUDGET_CAP_MB else null
+        twelveGbClass(totalMb, lite, deviceName) -> if (isThor(deviceName)) BUDGET_CAP_12GB_MB else null
+        else -> null
+    }
+
+    /** why [budgetCapMb] gave a cap, for the launch line: "8 GB class" / "12 GB class" / "the Duo, test build"; null = none (pure) */
+    fun budgetClass(totalMb: Long, lite: Boolean, deviceName: String?, testBuild: Boolean, on: Boolean): String? = when {
+        budgetCapMb(totalMb, lite, deviceName, testBuild, on) == null -> null
+        isDuo(deviceName) -> "the Duo, test build"
+        eightGbClass(totalMb, lite, deviceName) -> "8 GB class"
+        else -> "12 GB class"
+    }
+
+    /**
+     * LIGHT 8'S TWO DXVK OPTIONS ON THE 12 GB CLASS (issue 56, the owner's pick 2026-12-18 "12 GB: Light 8 DXVK options"): fewer shader
+     * compiles at once at a world or zone load, and pipelines not used lately let go over a long session, in every build, the cap
+     * setting on. Only the DXVK options: the companion's own Light 8 (DeviceTier.light8: caches, holds, trims) stays the 8 GB Thors'.
+     * The 16 GB Thors: as before. The 12 GB Thors only ([isThor]; review 12-18): another 12 GB phone, as before (pure)
+     */
+    fun light8Dxvk12(totalMb: Long, lite: Boolean, deviceName: String?, on: Boolean): Boolean =
+        on && isThor(deviceName) && twelveGbClass(totalMb, lite, deviceName)
 
     /** the container's extra variables for [capMb] ("" = none); no spaces inside a value (the container's env string splits on them) */
     fun budgetEnv(capMb: Int?): String = if (capMb != null && capMb > 0) "$ENV_VMEM=$capMb $ENV_BLACKLIST=$BUDGET_EXT" else ""
@@ -217,12 +258,17 @@ object GameVideoMemory {
     /** [a] and [b] as one container env string (either may be "") */
     fun joinEnv(a: String, b: String): String = listOf(a, b).filter { it.isNotEmpty() }.joinToString(" ")
 
-    /** the launch's line (logcat + mem.log + mem.txt) */
-    fun budgetLine(capMb: Int?, totalMb: Long, deviceName: String?, testBuild: Boolean): String = when {
-        capMb != null -> "video memory budget cap $capMb MB ($ENV_VMEM=$capMb, $BUDGET_EXT hidden; ${totalMb} MB RAM, $deviceName)"
-        !testBuild -> "video memory budget cap none (release build)"
+    /** the launch's line (logcat + mem.log + mem.txt); [why] = what brought the cap ("12 GB class", "tight swap", ...), "" = not said */
+    fun budgetLine(capMb: Int?, totalMb: Long, deviceName: String?, testBuild: Boolean, why: String = ""): String = when {
+        capMb != null -> "video memory budget cap $capMb MB ($ENV_VMEM=$capMb, $BUDGET_EXT hidden; ${totalMb} MB RAM, $deviceName" +
+            (if (why.isNotEmpty()) "; $why" else "") + ")"
+        !testBuild && isDuo(deviceName) -> "video memory budget cap none (release build)"
         else -> "video memory budget cap none (${totalMb} MB RAM, $deviceName)"
     }
+
+    /** the launch's budget cap reasons joined: the class's own ([budgetClass]), a tight swap, a recent low-memory kill (pure) */
+    fun budgetWhy(own: String?, tightSwap: Boolean, recentKill: Boolean): String =
+        listOfNotNull(own, if (tightSwap) "tight swap" else null, if (recentKill) "recent low-memory kill" else null).joinToString(", ")
 
     /**
      * ISSUE 687 (a 12 GB Thor Pro, 1.0.48: "Every time I enter thunderbluff the application crashes"). Its report: DS Forever itself
@@ -242,7 +288,8 @@ object GameVideoMemory {
     fun tightSwap(totalMb: Long, swapTotalMb: Long, swapFreeMb: Long): Boolean =
         totalMb in 1 until DeviceTier.LOW_MB && swapTotalMb > 0 && swapFreeMb in 0 until TIGHT_SWAP_MB
 
-    /** the budget cap a tight swap brings (pure): the Duo's own, the 8 GB class's, else the 12 GB class's */
+    /** the budget cap a tight swap (or a recent low-memory kill, [recentLowMemKill]) brings (pure): the Duo's own, the 8 GB class's,
+     *  else the 12 GB class's (the 16 GB Thors too, after a recent kill: the owner's 12-18 pick "including on 16 GB") */
     fun tightBudgetMb(totalMb: Long, lite: Boolean, deviceName: String?): Int = when {
         isDuo(deviceName) -> BUDGET_CAP_DUO_MB
         eightGbClass(totalMb, lite, deviceName) -> BUDGET_CAP_MB
@@ -269,4 +316,46 @@ object GameVideoMemory {
 
     /** the WCMEM lines' short part with the budget cap: "vcap 2048, vbud 2560" */
     fun short(capMb: Int?, on: Boolean, budgetMb: Int?): String = short(capMb, on) + if (budgetMb != null) ", vbud $budgetMb" else ""
+
+    /** the WCMEM lines' short part with the launch's choices (issue 56, 12-18: every choice in the reports): "vcap 3072, vbud 3072,
+     *  dx8, kill": [light8] = Light 8's DXVK options on ("dx8"), [tightSwap] "swap", [recentKill] "kill" (pure) */
+    fun short(capMb: Int?, on: Boolean, budgetMb: Int?, light8: Boolean, tightSwap: Boolean, recentKill: Boolean): String =
+        short(capMb, on, budgetMb) + (if (light8) ", dx8" else "") + (if (tightSwap && on) ", swap" else "") + (if (recentKill && on) ", kill" else "")
+
+    /**
+     * AFTER A MEMORY KILL: A LIGHTER NEXT LAUNCH (issue 56, the owner's pick 2026-12-18 "After a memory kill: lighter next launch"; one
+     * report held three kills in 5 minutes, the player pressing Play again at once). Read at Play: Android's record of a LOW_MEMORY
+     * exit of DS Forever in the last [RECENT_KILL_MS] that hit it in front or in a service (importance below
+     * [LastRun.IMPORTANCE_CACHED], as while the game runs) makes THIS launch a tight one, the cap setting on: the budget cap ([tightBudgetMb]) and Light 8's
+     * DXVK options, on every RAM class including the 16 GB Thors. Only reported sizes and DXVK options change; nothing of the game's.
+     */
+    const val RECENT_KILL_MS = 30L * 60_000L
+    const val REASON_LOW_MEMORY = 3          // ApplicationExitInfo.REASON_LOW_MEMORY
+
+    /** one of Android's exit records, as read (pure input) */
+    data class Exit(val reason: Int, val timestamp: Long, val importance: Int, val pssKb: Long)
+
+    /**
+     * how long ago the latest qualifying low-memory exit was at [now] (ms), null = none in [RECENT_KILL_MS] (pure). Review 12-18: the
+     * exit record never says the game ran, so a cached exit (importance [LastRun.IMPORTANCE_CACHED] and up: Android tidying the
+     * background after a normal session, however much it held) is never a game kill; only one in front or in a service counts
+     */
+    fun recentLowMemKill(exits: List<Exit>, now: Long): Long? = exits
+        .filter { it.reason == REASON_LOW_MEMORY && it.importance < LastRun.IMPORTANCE_CACHED }
+        .map { now - it.timestamp }.filter { it in 0..RECENT_KILL_MS }.minOrNull()
+
+    /** a recent kill makes the launch tight (pure): a kill found and a known RAM (or the Duo by name) */
+    fun killTight(ageMs: Long?, totalMb: Long, deviceName: String?): Boolean = ageMs != null && (totalMb > 0 || isDuo(deviceName))
+
+    /** the launch's one line after a recent kill (mem.log + mem.txt), null = no recent kill: "low-memory kill 12 min ago: tight, the
+     *  8 GB protections for this launch (budget cap, Light 8)" (pure) */
+    fun killLine(ageMs: Long?, tight: Boolean, on: Boolean): String? {
+        if (ageMs == null) return null
+        val head = "low-memory kill ${ageMs / 60_000L} min ago"
+        return when {
+            !tight -> "$head: RAM unknown (nothing changed)"
+            !on -> "$head: Video memory cap off (nothing changed)"
+            else -> "$head: tight, the 8 GB protections for this launch only (budget cap, Light 8)"
+        }
+    }
 }

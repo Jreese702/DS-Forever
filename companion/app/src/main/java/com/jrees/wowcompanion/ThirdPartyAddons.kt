@@ -272,11 +272,15 @@ object ThirdPartyAddons {
      * every name above still there, no new CVar, binding or macro writes (sources compared); hunter pets fed / revived / praised from
      * its bar macro, an in-character interval fix, the fishing-lure reminder, /manners in a fight no longer blocked, "skip passers-by
      * above my level" off by default, fight and cure button fixes; nothing PadMap reads.
+     * v1.15.28 for the test build after 1.0.60 (2026-12-18; held since 1.0.58, the owner's pick 12-18): the same six folders, 952
+     * files and saved variables, every name above still there, no new CVar, binding or macro writes (every such line the same);
+     * its own thank-you lines, Shadow Protection kept for yourself, food picked by the smallest stack; nothing PadMap reads. It
+     * unpacks to 105 MB (its .tga textures), inside [unpackMax].
      */
     val MANNERS = Addon(
         id = "manners", title = "Manners", what = "On Smart Y: buffs other players back, and those missing your buff",
-        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.15.27",
-        core = Pkg("v1.15.27", "Manners-v1.15.27.zip", 20_679_502L, "8660408bb6636adbe0ca76d732e870fdb0ff797aa590648b8752e9be73250323",
+        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.15.28",
+        core = Pkg("v1.15.28", "Manners-v1.15.28.zip", 20_683_466L, "4fea09901fbe67aaa55b316c810ed6c7edcf619229340ac9c353e518920c4dbb",
             listOf("Manners", "Manners_Achievements", "Manners_Combat", "Manners_MyBuffs", "Manners_Pets", "Manners_Services"),
             follow = follow("v", "Manners-v")),
         space = Regex("""Manners(_\w+)?"""), scan = listOf("Manners"), needs = quoted("MannersPrompt", "macrotext"))

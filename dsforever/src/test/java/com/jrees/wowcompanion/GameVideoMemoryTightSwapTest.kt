@@ -41,12 +41,13 @@ class GameVideoMemoryTightSwapTest {
     }
 
     @Test fun aReleaseBuildGetsTheCapOnlyWhenTight() {
-        // a 12 GB release build: no budget cap of its own (budgetCapMb null)
-        val own = G.budgetCapMb(11_265L, false, thor, testBuild = false, on = true)
+        // issue 56 (12-18): a 12 GB release build has its own 3072 cap now; the 16 GB Max gets one only when tight (a recent kill)
+        assertEquals(3072, G.budgetWithSwap(G.budgetCapMb(11_265L, false, thor, false, true), true, true, 11_265L, false, thor))
+        val own = G.budgetCapMb(15_255L, false, thor, testBuild = false, on = true)
         assertNull(own)
-        assertNull("roomy: as before", G.budgetWithSwap(own, false, true, 11_265L, false, thor))
-        assertEquals("tight: the 12 GB class's cap", 3072, G.budgetWithSwap(own, true, true, 11_265L, false, thor))
-        assertNull("tight but the setting off: nothing", G.budgetWithSwap(own, true, false, 11_265L, false, thor))
+        assertNull("roomy: as before", G.budgetWithSwap(own, false, true, 15_255L, false, thor))
+        assertEquals("tight: the 12 GB class's cap", 3072, G.budgetWithSwap(own, true, true, 15_255L, false, thor))
+        assertNull("tight but the setting off: nothing", G.budgetWithSwap(own, true, false, 15_255L, false, thor))
     }
 
     @Test fun theSmallerOfTwoCapsWins() {
@@ -66,8 +67,9 @@ class GameVideoMemoryTightSwapTest {
     @Test fun theLaunchWiresTheSwapIntoLight8AndTheBudget() {
         val src = File(listOf("../app", "app").map { File(it) }.first { it.exists() },
             "src/main/java/app/gamenative/ui/screen/wow/WoWForeverScreen.kt").readText()
-        assertTrue(src.contains("val tight = G.tightSwap(total, swapT, swapF)"))
-        assertTrue(src.contains("val light8 = runCatching { tier.light8() }.getOrDefault(false) || (tight && on)"))
+        assertTrue(src.contains("val swapTight = G.tightSwap(total, swapT, swapF)"))
+        assertTrue(src.contains("val tight = swapTight || killTight"))
+        assertTrue(src.contains("val light8 = runCatching { tier.light8() }.getOrDefault(false) || (tight && on) || G.light8Dxvk12(total, lite, name, on)"))
         assertTrue(src.contains("G.budgetWithSwap(G.budgetCapMb(total, lite, name, test, on), tight, on, total, lite, name)"))
     }
 }
