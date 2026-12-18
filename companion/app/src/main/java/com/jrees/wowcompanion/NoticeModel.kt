@@ -105,6 +105,15 @@ object NoticeModel {
         return (listOf(b) + cur).take(BNET_MAX)
     }
 
+    // issue 716: Chat.lua's "bounce" (the game said nobody by that name is playing, within 5 s of the player's own whisper) rides the
+    // same list: never from a `notice` document (not in KNOWN), only from HomeView.onBounce.
+    const val T_BOUNCE = "bounce"
+    const val BOUNCE_HOLD_MS = 6_000L
+
+    /** issue 716: the player's own whisper went to nobody online: one note on top (an earlier one replaced), the BN notices under it */
+    fun bounce(cur: List<Bnet>, now: Long): List<Bnet> =
+        (listOf(Bnet("bounce-$now", null, false, now, T_BOUNCE, holdMs = BOUNCE_HOLD_MS)) + cur.filter { it.t != T_BOUNCE }).take(BNET_MAX)
+
     /** the BN notices still on show at [now] */
     fun liveBnet(cur: List<Bnet>, now: Long): List<Bnet> = cur.filter { it.alpha(now) > 0f }
 

@@ -716,6 +716,8 @@ class QuestsView(
         return listOf(
             MoreItem("focus", if (focused) "Remove Focus" else "Focus", block == null && canFocus),
             MoreItem("share", if (why == null) "Share Quest" else "Share Quest: $why", block == null && canShare),
+            // issue 712: the quest's game title to the Chat composer as "[Title]" (no game action: the add-on links it at Send)
+            MoreItem("link", "Link in Chat", q.optString("title").isNotBlank()),
             MoreItem("abandon", "Abandon Quest", block == null && canAb && reachable))
     }
 
@@ -782,6 +784,8 @@ class QuestsView(
     var onFocusPicked: ((id: Int, on: Boolean) -> Unit)? = null
     /** issue 650: the player tracked quest [id] here (Track): Polestar's focus sync stops re-pushing its step */
     var onTrackPicked: ((id: Int) -> Unit)? = null
+    /** issue 712: More > Link in Chat: the quest's game title (raw, never translated: it must match the game's link) */
+    var onLinkPicked: ((String) -> Unit)? = null
 
     private fun action(act: String) {
         val q = selectedQuest() ?: return
@@ -791,6 +795,8 @@ class QuestsView(
             "cancel" -> { confirmAbandonId = -1; syncB() }
             // A / the More button: the menu opens on its first row (it only shows; its rows act)
             "more" -> if (menuSel >= 0) closeMenu() else { menuSel = 0; syncB() }
+            // issue 712: no game action, so no pad cell and no fight / busy check: the Chat room opens with "[Title]" typed
+            "link" -> { onLinkPicked?.invoke(q.optString("title")); return }
             else -> {
                 blocked(now)?.let { note(it, false); return }
                 val slot = slotOf(q)

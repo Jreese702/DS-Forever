@@ -1708,6 +1708,12 @@
 "Not saved: save it to sign in by itself.": "Non enregistré : enregistrez-le pour la connexion automatique.",
 "Not seen yet": "Pas encore vu",
 "Not sent: ": "Non envoyé : ",
+"Not delivered: that player isn't online": "Non remis : ce joueur n'est pas en ligne",
+"Link in Chat": "Lier dans le chat",
+"This name can't be typed in chat": "Ce nom ne peut pas être écrit dans le chat",
+"No room for the link in this message": "Pas de place pour le lien dans ce message",
+"Too long with the links": "Trop long avec les liens",
+"Not sent: Too long with the links": "Non envoyé : Trop long avec les liens",
 "Not shown: your ": "Non affiché : votre ",
 "Not signed in yet? Enter it on the game screen.": "Pas encore connecté ? Saisissez-le sur l'écran du jeu.",
 "Not started: it starts after Play.": "Pas démarré : démarre après Jouer.",
@@ -2821,7 +2827,11 @@
 "Set on a button's In melee row, In combat tab": "Sur la ligne Au corps à corps d'un bouton, onglet En combat",
 "Move is X on the button": "Déplacer se fait avec X sur le bouton",
 "In melee spells go on the In combat tab": "Les sorts au corps à corps vont dans l'onglet En combat",
-"In melee spells are off: Settings, Controller": "Sorts au corps à corps désactivés : Paramètres, Manette"
+"In melee spells are off: Settings, Controller": "Sorts au corps à corps désactivés : Paramètres, Manette",
+"Enchant their item": "Enchanter son objet",
+"Use on their item": "Utiliser sur son objet",
+"Their item in the trade": "Son objet dans l'échange",
+"Stop the spell first": "Arrêtez d'abord le sort"
 },
 "templates": {
 "You need more %s": "Il vous faut plus de %s",

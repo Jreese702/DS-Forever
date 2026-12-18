@@ -556,6 +556,29 @@ check(L.eval('next(WowCompanion._kit.byKey)') is None and all(L.eval('WowCompani
       "bags-de1: the pick ended: its cells let go AND cleared (no target left behind)")
 L.execute('PICKING = true'); step()                       # a pick on, so the end below is a real change
 
+# bags-t7 (issue 713, the owner's pick 12-17: "713 enchant the other player's slot"): a trade open and Interact's seventh-slot cell armed:
+# "Choose an item" lists the partner's "Will not be traded" slot FIRST, its row the secure cell itrain col 3; never for Disenchant / Feed Pet
+L.execute('''
+ENCHANTING = true; FITS = { inv5 = true }
+WowCompanion.tradeEnch7 = function() return { sec = "itrain", col = 3, name = "Their Sword", icon = 1, q = 3 } end
+''')
+lst = L.eval('WowCompanion._kit.list()')
+r1 = lst[1]
+check(r1 is not None and r1.src == 'trade' and r1.col == 3 and r1.sec == 'itrain' and r1.ok is True and r1.name == 'Their Sword',
+      "bags-t7: an enchant's pick in a trade: the partner's seventh slot is the first row (itrain col 3)", r1 and dict(r1))
+check(L.eval('WowCompanion._kit.key')(r1) == 't7', "bags-t7: the row's key is t7 (the cursor stays on it)")
+check(lst[2] is not None and lst[2].src == 'inv' and lst[2].slot == 5, "bags-t7: your own fitting items follow it", lst[2] and dict(lst[2]))
+lde = L.eval('WowCompanion._kit.list("de")')
+check(all(lde[i + 1].src != 'trade' for i in range(len(lde))), "bags-t7: never in the Disenchant list")
+L.execute('WowCompanion.tradeEnch7 = function() return nil end')
+lst = L.eval('WowCompanion._kit.list()')
+check(all(lst[i + 1].src != 'trade' for i in range(len(lst))), "bags-t7: the slot not armed (no trade, no item there): no row")
+L.execute('WowCompanion.tradeEnch7 = nil; ENCHANTING = false; FITS = {}')
+lst = L.eval('WowCompanion._kit.list()')
+check(all(lst[i + 1].src != 'trade' for i in range(len(lst))), "bags-t7: no Interact (tradeEnch7 absent): no row")
+check('elseif e.src == "trade" then' in SRC and 'ctl.use = { t7 = true, seq = ctl.seq + 1 }' in SRC,
+      "bags-t7: A on the trade row asks the app to tap Interact's cell (use.t7), never a bag cell")
+
 # the end of the pick, and the stop
 L.execute('PICKING = false')                                       # the game's /stopspelltarget ran (binv 19)
 step()

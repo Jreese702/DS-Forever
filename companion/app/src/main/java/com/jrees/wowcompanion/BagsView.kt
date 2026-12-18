@@ -373,6 +373,8 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             const val KIT_ROW = -100     // "Choose an item": row i = KIT_ROW - i (its item's secure cell)
             const val COMPARE_TAP = -7   // bags-act1: the menu's Compare row: bmvq 27, then column 8 (Bags.lua ACT.COMPARE_COL)
             const val COMPARE_COL = 8
+            const val LINK_TAP = -9      // issue 712: the menu's Link in Chat row: bmvq 27, then column 13 (Bags.lua ACT.LINK_COL)
+            const val LINK_COL = 13
             const val COMPARE_STEP = 120f // bags-act1: one D-pad press on the compare sheet (about four lines)
             const val DPICK_ROW = -1000  // bags-act1: the Destroy picker's row i = DPICK_ROW - i (36 + its bmv cell; again = A)
             const val GEAR_PICK = -5000  // bags-gear1: the target row's worn slot n = GEAR_PICK - n (bmvq 26, then column n - 1)
@@ -384,8 +386,9 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             const val WIDE_TIP_MAX = 680f  // the 16:9 layout: the tooltip's width at most in its own column
             const val WIDE_TIP_MIN = 260f  // the 16:9 layout: a column narrower than this puts the tooltip beside the cursor instead
             /** the Y menu's rows: the add-on's names -> their words, and a finger's tap (bmvq 19 / 20 / 21; Compare by its prefix) */
-            val MENU_WORDS = linkedMapOf("split" to "Split Stack", "bind" to "Bind to a Button", "compare" to "Compare", "destroy" to "Destroy")
-            val MENU_TAP = mapOf("split" to 19, "bind" to 20, "compare" to COMPARE_TAP, "destroy" to 21)
+            val MENU_WORDS = linkedMapOf("split" to "Split Stack", "bind" to "Bind to a Button", "compare" to "Compare",
+                "link" to "Link in Chat", "destroy" to "Destroy")
+            val MENU_TAP = mapOf("split" to 19, "bind" to 20, "compare" to COMPARE_TAP, "link" to LINK_TAP, "destroy" to 21)
             const val PRESS_MIN_MS = 160L                       // a press stays visibly in at least this long (Interact's recipe)
             const val HOLD_REDRAW_MS = 50L                      // bags-tip1: a held card draws again this often until its hold ends
             val PRESS_KEYS = setOf("PAD1", "PAD2", "PAD3", "PAD4")
@@ -500,6 +503,8 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 KIT_CANCEL -> GameInput.tap(context, st.pad, "binv", KIT_STOP_COL)
                 // bags-act1: the menu's Compare row (bmvq 27, then column 8: Bags.lua's prefix, no game action)
                 COMPARE_TAP -> if (GameInput.tap(context, st.pad, "bmvq", 27)) GameInput.tap(context, st.pad, "bmvq", COMPARE_COL)
+                // issue 712: the menu's Link in Chat row (bmvq 27, then column 13: Bags.lua's prefix, no game action)
+                LINK_TAP -> if (GameInput.tap(context, st.pad, "bmvq", 27)) GameInput.tap(context, st.pad, "bmvq", LINK_COL)
                 // bags-gear1: a finger on another worn slot of the target row: that slot highlighted (bmvq 26, then its column)
                 else -> if (what <= GEAR_PICK) {
                     val inv = GEAR_PICK - what
@@ -1229,7 +1234,11 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             var lastSrc = ""
             for (i in 0 until list.length()) {
                 val src = list.optJSONObject(i)?.optString("src") ?: continue
-                if (src != lastSrc) { lines += Line(if (src == "inv") "Equipped" else "In your bags", -1); lastSrc = src }
+                // bags-t7 (issue 713): the partner's "Will not be traded" slot in a trade comes first, under its own heading
+                if (src != lastSrc) {
+                    lines += Line(when (src) { "inv" -> "Equipped"; "trade" -> "Their item in the trade"; else -> "In your bags" }, -1)
+                    lastSrc = src
+                }
                 lines += Line(null, i)
             }
             val rowH = 84f; val headH = 42f
@@ -2033,6 +2042,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
 
     /** the hub shows this room while the addon holds the controller, and goes back after */
     var onController: ((Boolean, String?) -> Unit)? = null      // (on, why it went off: "B", "room", "closed", ...)
+    var onLinkPicked: ((String) -> Unit)? = null               // issue 712: the Y menu's Link in Chat (the item's game name)
 
     /**
      * bags-open1: THE LOOT WINDOW OVER THIS ROOM (Home sets it from each current interact document, BagsLoot.over: capture v21, Bags
@@ -2185,6 +2195,8 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             if (a.optString("k") == "search") openKeyboard()
             // bags-voice1: X on Search = the keyboard's voice page (Voice typing off: the keyboard, as A)
             if (a.optString("k") == "voice") { openKeyboard(); kb.startVoice(fromKeys = false) }
+            // issue 712: Link in Chat: the item's game name to the Chat composer (the add-on kept its link for Send)
+            if (a.optString("k") == "link") a.optString("name").takeIf { it.isNotBlank() }?.let { n -> onLinkPicked?.invoke(n) }
         }
         // the add-on stopped typing (the room left, its 5-minute end): the keyboard goes too
         if (kbOpen && (!on || c?.optString("mode") != "search")) closeKeyboard(false)

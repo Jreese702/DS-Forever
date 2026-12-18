@@ -1491,7 +1491,7 @@ local function offerTouch()
         if col == TRADE_COL and D.corpse.armed then D.corpseAccept("cell"); return end     -- d36: our corpse Accept on the Trade cell
         if col == TRADE_COL or col == TRADE_COL + 1 then
             if type(WC.interactPoke) == "function" then pcall(WC.interactPoke) end      -- d23: the trade window looks again
-            if col == TRADE_COL and type(WC.tradeProbe) == "function" then pcall(WC.tradeProbe) end       -- d24
+            if col == TRADE_COL and type(WC.tradeProbe) == "function" then pcall(WC.tradeProbe, "touch") end       -- d24 (Interact i199: the log says how)
             return
         end
         if col >= PET_COL and col <= PET_COL + 2 then
@@ -1568,7 +1568,7 @@ local function tradeAim()
         if b and type(t) == "table" then pcall(function() b:SetAttribute("clickbutton", t) end) end
         if b and k == 1 and not D.tHooked then
             D.tHooked = true
-            pcall(function() b:HookScript("OnClick", function() if type(WC.tradeProbe) == "function" then pcall(WC.tradeProbe) end end) end)
+            pcall(function() b:HookScript("OnClick", function(_, _, down) if type(WC.tradeProbe) == "function" then pcall(WC.tradeProbe, down ~= false and "x" or nil) end end) end)
         end
         local c = D.tCell and D.tCell[k]
         if c and type(t) == "table" then pcall(function() c:SetAttribute("clickbutton", t) end) end

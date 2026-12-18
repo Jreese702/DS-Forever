@@ -1714,6 +1714,12 @@
 "Not saved: save it to sign in by itself.": "No guardado: guárdalo para iniciar sesión solo.",
 "Not seen yet": "Aún no visto",
 "Not sent: ": "No enviado: ",
+"Not delivered: that player isn't online": "No entregado: ese jugador no está conectado",
+"Link in Chat": "Enlazar en el chat",
+"This name can't be typed in chat": "Este nombre no se puede escribir en el chat",
+"No room for the link in this message": "No hay espacio para el enlace en este mensaje",
+"Too long with the links": "Demasiado largo con los enlaces",
+"Not sent: Too long with the links": "No enviado: Demasiado largo con los enlaces",
 "Not shown: your ": "No se muestra: tu ",
 "Not signed in yet? Enter it on the game screen.": "¿Aún sin iniciar sesión? Introdúcelo en la pantalla del juego.",
 "Not started: it starts after Play.": "No iniciado: empieza después de Jugar.",
@@ -2844,7 +2850,11 @@
 "Set on a button's In melee row, In combat tab": "En la fila En cuerpo a cuerpo de un botón, pestaña En combate",
 "Move is X on the button": "Mover es X sobre el botón",
 "In melee spells go on the In combat tab": "Los hechizos cuerpo a cuerpo van en la pestaña En combate",
-"In melee spells are off: Settings, Controller": "Hechizos cuerpo a cuerpo desactivados: Ajustes, Mando"
+"In melee spells are off: Settings, Controller": "Hechizos cuerpo a cuerpo desactivados: Ajustes, Mando",
+"Enchant their item": "Encantar su objeto",
+"Use on their item": "Usar en su objeto",
+"Their item in the trade": "Su objeto en el comercio",
+"Stop the spell first": "Detén el hechizo primero"
 },
 "templates": {
 "You need more %s": "Necesitas más %s",

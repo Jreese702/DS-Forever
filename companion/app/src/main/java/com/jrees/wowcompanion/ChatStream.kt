@@ -391,6 +391,7 @@ class ChatStream(
 
     /** an answer from the add-on (the view parses the JSON) */
     fun heard(h: Heard) {
+        if (h.op == "bounce") return       // issue 716: a note, not an answer to any tap
         heardType = h.ty
         if (h.kind == "chatq") {
             if (h.op == "type" && pendingQuick >= 0 && h.ty == type) {

@@ -12,6 +12,8 @@ drives the room's controller (and its touch cells) to check:
     cheapest whites; never quest items, items a quest in the log needs, rare and better, the hearthstone, keys or a fishing pole; the
     cursor's own item last ("This item", focused); select + A = that item's confirm; B there = back to the picker; Yes = that item;
   - a finger on a picker row (bmvq 36 + its bmv cell) moves the gold row; a value still loading is re-ranked when it loads;
+  - issue 712: Link in Chat (before Destroy; a fight too): the item's game name in a one-shot act {k "link", name}, its link kept by
+    Chat (WC.chatLinkKeep); A on its row or a finger (bmvq 27 then column 13); no game action;
   - no trace: no StaticPopup, SetBinding, SaveBindings, macro or CVar call.
 Run: python -B tools/test_bags_actions.py
 """
@@ -202,13 +204,14 @@ def lst(t):
 
 # 1. the Y menu: four rows by name; Compare only on gear; Destroy greyed in a fight
 L.execute('to(1); press("PAD4")')
-check(lst(L.eval('doc().menus')) == ['split', 'bind', 'compare', 'destroy'], "the Y menu names four rows", lst(L.eval('doc().menus')))
+check(lst(L.eval('doc().menus')) == ['split', 'bind', 'compare', 'link', 'destroy'], "the Y menu names five rows (issue 712: Link)",
+      lst(L.eval('doc().menus')))
 u = L.eval('doc().usable')
-check(u[3] is False and u[4] is True, "a grey item: Compare cannot be used, Destroy can", (u[3], u[4]))
+check(u[3] is False and u[4] is True and u[5] is True, "a grey item: Compare cannot be used, Link and Destroy can", (u[3], u[4], u[5]))
 L.execute('press("PAD2"); to(3); press("PAD4")')
 check(L.eval('doc().usable[3]') is True, "gear: Compare can be used")
 L.execute('COMBAT = true')
-check(L.eval('doc().usable[4]') is False, "in a fight: Destroy greyed")
+check(L.eval('doc().usable[5]') is False and L.eval('doc().usable[4]') is True, "in a fight: Destroy greyed, Link still usable")
 L.execute('COMBAT = false; press("PAD2")')
 
 # 2. Compare by the controller: the item's tooltip rides in mode compare; the D-pad does nothing; B back to the grid
@@ -297,8 +300,10 @@ check(L.eval('deletes()') == 1 and L.eval('doc().note') == 'cursor' and L.eval('
       "a spell on the cursor (GetCursorInfo): refused, the item still there", L.eval('doc().note'))
 L.execute('press("PAD4"); COMBAT = true; WowCompanion._bagsTouch(21); run(0)')
 check(L.eval('doc().mode') == 'menu' and L.eval('deletes()') == 1, "a finger on Destroy in a fight: the greyed row does nothing")
-L.execute('SPEC.press("PAD1"); run(0)')                 # the menu's cursor is on its last usable row: never Destroy
+L.execute('SPEC.press("PAD1"); run(0)')                 # the menu's cursor is on its last usable row (Link, issue 712): never Destroy
 check(L.eval('deletes()') == 1, "in a fight: nothing deleted")
+check(L.eval('doc().mode') == 'grid' and L.eval('doc().note') == 'link-none',
+      "in a fight the cursor rested on Link (this stand-in's link has no name: link-none), not Destroy", L.eval('doc().note'))
 L.execute('COMBAT = false; if doc().mode ~= "grid" then press("PAD2") end; to(12); WowCompanion._bagsDpickOpen(); run(0)')
 check(L.eval('doc().mode') == 'dpick' and L.eval('doc().dpick.list[doc().dpick.sel].id') == 612, "a rare item: 'This item' in the picker")
 L.execute('press("PAD1")')
@@ -387,6 +392,47 @@ check(L.eval('#PICKS') == L.eval('P1') + 2 and L.eval('doc().pick') is None and 
       "36 + its bmv, then touch A: put down on the slot the finger named (0:2)", (L.eval('#PICKS'), L.eval('doc().note')))
 L.execute('press("PAD1"); WowCompanion._bagsCursorVoid(); press("PAD1")')
 check(L.eval('doc().pick') is None, "the controller's own A is never held back")
+
+# 12. issue 712: Link in Chat (the controller's A on its row, or a finger: bmvq 27 then column 13): the item's name in a one-shot act
+# {k "link", name}, the link kept by Chat (WC.chatLinkKeep), mode grid; no game action (nothing picked up or deleted)
+L.execute('''
+if doc().pick then press("PAD1") end
+if doc().mode ~= "grid" then press("PAD2") end
+COMBAT = false
+KEPT = {}
+WowCompanion.chatLinkKeep = function(l) KEPT[#KEPT + 1] = l; return true end
+REAL_LINK = C_Container.GetContainerItemLink
+C_Container.GetContainerItemLink = function(b, s) local id = itemAt(b, s)
+    if id then return "|cffffffff|Hitem:" .. id .. "|h[Thing " .. id .. "]|h|r" end end
+''')
+L.execute('to(3); P2 = #PICKS; D2 = deletes(); S0 = doc().act and doc().act.seq or -1; press("PAD4")')
+check(L.eval('menuTo("link")'), "the menu's cursor reaches Link")
+L.execute('press("PAD1"); run(0)')
+check(L.eval('doc().mode') == 'grid' and L.eval('doc().note') == 'link', "A on Link: back to the grid, noted link", L.eval('doc().note'))
+check(L.eval('doc().act.k') == 'link' and L.eval('doc().act.name') == 'Thing 603', "the act carries the item's game name",
+      L.eval('doc().act and doc().act.name'))
+check(L.eval('doc().act.seq') > L.eval('S0'), "a new act (its seq moved on)")
+check(L.eval('KEPT[#KEPT]') == '|cffffffff|Hitem:603|h[Thing 603]|h|r', "Chat keeps the item's link", L.eval('KEPT[#KEPT]'))
+check(L.eval('#PICKS') == L.eval('P2') and L.eval('deletes()') == L.eval('D2'), "no game action: nothing picked up or deleted")
+L.execute('to(2); press("PAD4"); WowCompanion._bagsTouch(27); WowCompanion._bagsShutTap(13); run(0)')
+check(L.eval('doc().mode') == 'grid' and L.eval('doc().act.name') == 'Thing 601', "a finger on Link (27, then 13): the same",
+      L.eval('doc().act and doc().act.name'))
+L.execute('COMBAT = true; S1 = doc().act.seq; press("PAD4")')
+check(L.eval('doc().usable[4]') is True, "Link can be used in a fight")
+L.execute('menuTo("link"); press("PAD1"); run(0)')
+check(L.eval('doc().act.name') == 'Thing 601' and L.eval('doc().act.seq') > L.eval('S1') and L.eval('doc().mode') == 'grid',
+      "Link in a fight works (a new act)")
+# a crafting quality item: retail puts the quality icon inside the brackets; the act's name is the plain name, the whole link is kept
+L.execute('''COMBAT = false
+C_Container.GetContainerItemLink = function(b, s) local id = itemAt(b, s)
+    if id then return "|cffffffff|Hitem:" .. id .. "|h[Ore " .. id .. " |A:Professions-ChatIcon-Quality-Tier2:17:15::1|a]|h|r" end end
+S2 = doc().act.seq; press("PAD4")''')
+L.execute('menuTo("link"); press("PAD1"); run(0)')
+check(L.eval('doc().act.name') == 'Ore 601' and L.eval('doc().act.seq') > L.eval('S2'),
+      "a quality item: the act carries the plain name (no icon markup)", L.eval('doc().act and doc().act.name'))
+check(L.eval('KEPT[#KEPT]') == '|cffffffff|Hitem:601|h[Ore 601 |A:Professions-ChatIcon-Quality-Tier2:17:15::1|a]|h|r',
+      "Chat keeps the whole quality link", L.eval('KEPT[#KEPT]'))
+L.execute('C_Container.GetContainerItemLink = REAL_LINK')
 
 check(int(L.eval('#TRACE')) == 0, "no trace: no StaticPopup / SetBinding / SaveBindings / macro / CVar / window call",
       list(L.eval('TRACE').values()))

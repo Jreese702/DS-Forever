@@ -23,10 +23,15 @@ object KitTarget {
     const val CELL_LAST = 38
     /** bags-de1: binv 39 = /stopcasting */
     const val STOPCAST_COL = 39
+    /** bags-t7 (issue 713, Interact i199): the partner's "Will not be traded" slot in a trade: Interact's secure row itrain, col 3 */
+    const val TRADE7_ROW = "itrain"
+    const val TRADE7_COL = 3
 
     /** a row of the pick's list -> (pad row, column); null = nothing to tap */
     fun ofRow(e: JSONObject): Pair<String, Int>? {
         if (e.optString("src") == "inv") return e.optInt("slot", 0).takeIf { it >= 1 }?.let { ROW to it - 1 }
+        // bags-t7: the partner's seventh slot - only Interact's own cell for it, never another column by a stray number
+        if (e.optString("src") == "trade") return if (e.optInt("col", -1) == TRADE7_COL) TRADE7_ROW to TRADE7_COL else null
         val cell = e.optInt("cell", -1)
         if (cell in CELL0..CELL_LAST) return ROW to cell
         val bag = e.optInt("bag", -1); val s = e.optInt("s", 0)
@@ -39,6 +44,7 @@ object KitTarget {
         if (inv >= 1) return ROW to inv - 1
         if (u.optBoolean("stop")) return ROW to STOP_COL
         if (u.optBoolean("stopcast")) return ROW to STOPCAST_COL          // bags-de1: the Disenchant grid's B during a cast
+        if (u.optBoolean("t7")) return TRADE7_ROW to TRADE7_COL            // bags-t7: A on the trade row (the partner's seventh slot)
         val cell = u.optInt("cell", -1)
         if (cell in CELL0..CELL_LAST) return ROW to cell                  // never the stopcasting cell by a stray number
         return null
