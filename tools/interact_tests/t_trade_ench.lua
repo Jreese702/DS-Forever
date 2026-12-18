@@ -171,6 +171,71 @@ TGT = false
 d = build()
 chk("an enchant waiting in their slot: theirs[7].enc", d.trade.theirs[7].enc == true)
 
+-- (l) i200, the receiver's side. A game dialog shown while the trade is open: its NAME only, never its text
+local nl = #probes()
+N.trd.askLog("TRADE_POTENTIAL_BIND_ENCHANT")
+local l1 = lastProbe()
+chk("(l) a dialog during the trade: an ask line with its name", #probes() == nl + 1 and l1.t.ev == "ask"
+    and l1.t.ask == "TRADE_POTENTIAL_BIND_ENCHANT" and l1.v == "i200", l1 and tostring(l1.t.ask))
+nl = #probes()
+N.trd.askLog("Are you sure you want Iron Sword?"); N.trd.askLog(nil); N.trd.askLog({})
+chk("(l) ... anything that is not a constant name is never logged", #probes() == nl, #probes() - nl)
+-- the game's trade warnings, listen-only: a flag argument only, never a link or an enchant name
+chk("(l) the three events are in ON", type(ON.TRADE_POTENTIAL_BIND_ENCHANT) == "function"
+    and type(ON.TRADE_POTENTIAL_REMOVE_TRANSMOG) == "function" and type(ON.TRADE_REPLACE_ENCHANT) == "function")
+local c0 = CLICKS
+ON.TRADE_POTENTIAL_BIND_ENCHANT(true)
+local g = lastProbe()
+chk("(l) TRADE_POTENTIAL_BIND_ENCHANT: game c=bind on=true", g.t.ev == "game" and g.t.c == "bind" and g.t.on == true, g.t.c)
+ON.TRADE_POTENTIAL_REMOVE_TRANSMOG("|cff1eff00|Hitem:1|h[Iron Sword]|h|r", 7)
+g = lastProbe()
+chk("(l) TRADE_POTENTIAL_REMOVE_TRANSMOG: c=xmog, the link left out", g.t.ev == "game" and g.t.c == "xmog" and g.t.on == nil, tostring(g.t.on))
+ON.TRADE_REPLACE_ENCHANT("Crusader", "Fiery Weapon")
+g = lastProbe()
+chk("(l) TRADE_REPLACE_ENCHANT: c=replace, the enchant names left out", g.t.ev == "game" and g.t.c == "replace" and g.t.on == nil, tostring(g.t.on))
+chk("(l) ... nothing called from the events", CLICKS == c0, CLICKS - c0)
+-- the receiver's tradepick through the dispatcher (/wci, as the pad's navRun): the act line carries the slot (k)
+local WCI = SlashCmdList and SlashCmdList.WCI
+chk("(l) the /wci dispatcher is there", type(WCI) == "function")
+nl = #probes()
+if type(WCI) == "function" then WCI("tradepick 7") end
+local pk
+for i = nl + 1, #probes() do local m = probes()[i]; if m.t.ev == "act" and m.t.c == "tradepick" then pk = m end end
+chk("(l) tradepick 7: an act line with k=7, ok", pk and pk.t.k == 7 and pk.t.ok == true, pk and tostring(pk.t.k))
+chk("(l) ... the slot-7 list is open", N.trd.pick7 == true)
+-- while the list is open: how long the room took (ms) and the list's size (len), first and then only a new worst
+CLOCK = 100
+debugprofilestop = function() CLOCK = CLOCK + 7; return CLOCK end
+local function collects(from) local r = {}; for i = from + 1, #probes() do if probes()[i].t.ev == "collect" then r[#r + 1] = probes()[i] end end; return r end
+nl = #probes()
+d = build()
+local cl = collects(nl)
+chk("(l) the list open: one collect line (ms, len, first)", #cl == 1 and cl[1].t.ms == 7 and cl[1].t.len == #d.trade.enchant and cl[1].t.first == true,
+    cl[1] and (tostring(cl[1].t.ms) .. " " .. tostring(cl[1].t.len)))
+nl = #probes()
+build()
+chk("(l) ... the next document as fast: no line", #collects(nl) == 0, #collects(nl))
+debugprofilestop = function() CLOCK = CLOCK + 60; return CLOCK end
+nl = #probes()
+build()
+cl = collects(nl)
+chk("(l) ... a new worst by 20 ms or more: one more line (not first)", #cl == 1 and cl[1].t.ms == 60 and cl[1].t.first == nil, #cl)
+nl = #probes()
+if type(WCI) == "function" then WCI("tradeench off") end
+local off
+for i = nl + 1, #probes() do local m = probes()[i]; if m.t.ev == "act" and m.t.c == "tradeench" then off = m end end
+chk("(l) tradeench off: an act line a=off", off and off.t.a == "off" and off.t.k == nil, off and tostring(off.t.a))
+nl = #probes()
+build()
+chk("(l) the list closed: no collect line", #collects(nl) == 0, #collects(nl))
+debugprofilestop = nil
+nl = #probes()
+if type(WCI) == "function" then WCI("tradepick 9") end
+pk = nil
+for i = nl + 1, #probes() do local m = probes()[i]; if m.t.ev == "act" and m.t.c == "tradepick" then pk = m end end
+chk("(l) a slot out of range: no k", pk and pk.t.k == nil, pk and tostring(pk.t.k))
+N.trd.pick7 = nil
+
 -- (i) accept and close each logged; no names anywhere in the log
 n0 = #probes()
 ON.TRADE_ACCEPT_UPDATE("1", "0")
@@ -178,12 +243,12 @@ local a = lastProbe()
 chk("(i) TRADE_ACCEPT_UPDATE: an accept line (p 1, t 0)", #probes() == n0 + 1 and a.t.ev == "accept" and a.t.p == 1 and a.t.t == 0)
 ON.TRADE_CLOSED()
 local c = lastProbe()
-chk("(i) TRADE_CLOSED: a closed line, the enchant click remembered", c.t.ev == "closed" and c.t.e7 == true and c.v == "i199")
+chk("(i) TRADE_CLOSED: a closed line, the enchant click remembered", c.t.ev == "closed" and c.t.e7 == true and c.v == "i200")
 chk("closed: the cells back to no action", CELL.a.type == nil and E.a.type == nil)
 local leak = nil
 for _, m in ipairs(probes()) do
     for k, v in pairs(m.t) do
-        if type(v) == "string" and (v:find("Brannoc") or v:find("Iron Sword") or v:find("Crusader") or v:find("Linen")) then leak = k end
+        if type(v) == "string" and (v:find("Brannoc") or v:find("Iron Sword") or v:find("Crusader") or v:find("Fiery") or v:find("Linen") or v:find("Hitem")) then leak = k end
         if type(v) == "table" then leak = k end
     end
 end
@@ -194,6 +259,7 @@ local fh = io.open("companion/app/src/main/assets/companion/addons/WowCompanionI
 local src = fh and fh:read("*a") or ""
 if fh then fh:close() end
 chk("(k) the source was read", #src > 1000)
+chk("(l) the census's StaticPopup_Show post-hook logs the name in a trade", src:find("pcall(censusAdd, \"d:\", which)\n            pcall(N.trd.askLog, which)", 1, true) ~= nil)
 chk("(k) no SetCVar / SetBinding( / CreateMacro / EditMacro", not (src:find("SetCVar", 1, true) or src:find("SetBinding(", 1, true)
     or src:find("CreateMacro", 1, true) or src:find("EditMacro", 1, true)))
 return table.concat(out, "\n")
