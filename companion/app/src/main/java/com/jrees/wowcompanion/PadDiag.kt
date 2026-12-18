@@ -305,10 +305,11 @@ object AddonSilence {
     class WorldByMemory {
         private var highSince = -1L
         private var lastAt = -1L
+        private var lastMb = -1L
         private val trend = GamePageOut.Trend(GamePageOut.HOLD_STEADY_MS, GamePageOut.HOLD_STEADY_KB)
         fun sample(mb: Long, at: Long) {
             if (at == lastAt) return                              // the same sample read again
-            lastAt = at
+            lastAt = at; lastMb = mb
             trend.add(at, mb * 1024)
             if (mb >= IN_WORLD_MB) { if (highSince < 0L) highSince = at } else highSince = -1L
         }
@@ -317,13 +318,25 @@ object AddonSilence {
         /** issue 711: no longer climbing (the newest sample within 64 MB of the lowest in the window) */
         val steady: Boolean get() = lastAt >= 0L && trend.riseKb(lastAt) in 0L..GamePageOut.HOLD_STEADY_KB
         val inWorld: Boolean get() = high && steady
-        fun reset() { highSince = -1L; lastAt = -1L; trend.reset() }
+        /**
+         * ISSUE 711, THE LINE WHILE IT LOADS (the 12-17 run's leftover): the newest sample more than [GamePageOut.HOLD_STEADY_KB] above
+         * the lowest of the window (the memory still climbing) and at least [LOADING_MB] (over character select's ~1.3-1.4 GB, so its
+         * own small ups and a page-out's memory coming back never count): an Enter World load under way. The start screen says
+         * [LOADING_LINE] then, not the plain "Waiting for the world." (nor the add-ons' word: [inWorld] wants the memory steady).
+         */
+        val loading: Boolean get() = lastAt >= 0L && lastMb >= LOADING_MB && trend.riseKb(lastAt) > GamePageOut.HOLD_STEADY_KB
+        fun reset() { highSince = -1L; lastAt = -1L; lastMb = -1L; trend.reset() }
     }
+
+    /** the game's memory (MB) from which a climb reads as the world loading ([WorldByMemory.loading]) */
+    const val LOADING_MB = 1_800L
 
     /** the start screen's plain waiting lines: the only ones the add-ons' word takes over (never a reload's, a restart's, a sign-in's) */
     const val WORLD_LINE = "Waiting for the world."
     const val SIGNED_WORLD_LINE = "Signed in. Waiting for the world."
-    val WAIT_LINES = setOf(PreLoginTraffic.WAITING_LINE, PreLoginTraffic.DOWNLOADING_LINE, WORLD_LINE, SIGNED_WORLD_LINE)
+    /** issue 711: past the sign-in, the game's memory climbing (an Enter World load under way: [WorldByMemory.loading]) */
+    const val LOADING_LINE = "Loading the world..."
+    val WAIT_LINES = setOf(PreLoginTraffic.WAITING_LINE, PreLoginTraffic.DOWNLOADING_LINE, WORLD_LINE, SIGNED_WORLD_LINE, LOADING_LINE)
 
     /**
      * #579 / #576 (1.0.37): past the login screen the game went on downloading 232-386 MB a minute under "Waiting for the world.", and
@@ -338,7 +351,7 @@ object AddonSilence {
     /** one of the plain waiting lines ([WAIT_LINES]) or the download line past the login screen ([downloadAfterLine]) */
     fun isWaitLine(line: String): Boolean = line in WAIT_LINES || isDownloadAfterLine(line)
 
-    enum class StartMode { KEEP, WORLD_LINE, ADDONS, DOWNLOAD_LINE }
+    enum class StartMode { KEEP, WORLD_LINE, ADDONS, DOWNLOAD_LINE, LOADING_LINE }
 
     /**
      * THE START SCREEN STILL UP AFTER THE SIGN-IN (the triage; Home's add-ons card never shows over it): [line] its line now; [rowUp]
@@ -354,19 +367,27 @@ object AddonSilence {
      * then left it, and their documents have not come back yet) holds a new word back the same way, until the world is back.
      * The review: "the world is back" by its traffic too ([WorldTraffic], NativeLogin.outOfWorldHold): add-ons really switched off at
      * character select send no document again, so the documents alone would hold the word for the rest of the run.
+     * ISSUE 711 (the leftover): [loading] = the game's memory climbing past the sign-in ([WorldByMemory.loading]): the plain waiting line
+     * becomes [LOADING_LINE] ("Loading the world...") while it climbs, and "Waiting for the world." again once it is steady (a download
+     * past the login screen keeps its own line: it says more).
      */
     fun startMode(line: String, rowUp: Boolean, signedIn: Boolean, downloading: Boolean, silent: Boolean, inWorld: Boolean,
                   trafficQuiet: Boolean = false, shown: Boolean = false, downloadingAfter: Boolean = false,
-                  outOfWorld: Boolean = false, due: Boolean = true): StartMode = when {
+                  outOfWorld: Boolean = false, due: Boolean = true, loading: Boolean = false): StartMode = when {
         !isWaitLine(line) || rowUp -> StartMode.KEEP
         // issue 711: [due] = the silence has lasted as long as the SAY line waits (Watch.due: 2 minutes past the login screen); before
         // that the add-ons' load-time documents may still sit in the game's log buffer, so no word yet
         silent && due && inWorld && (!(trafficQuiet || outOfWorld) || shown) -> StartMode.ADDONS
         // #579: past the login screen and still downloading: "Game downloading (N MB a minute): leave it running"
-        signedIn && downloadingAfter && (line == PreLoginTraffic.WAITING_LINE || line == WORLD_LINE || isDownloadAfterLine(line)) ->
-            StartMode.DOWNLOAD_LINE
-        // ... and back to "Waiting for the world." once that download ends
-        signedIn && !downloading && (line == PreLoginTraffic.WAITING_LINE || isDownloadAfterLine(line)) -> StartMode.WORLD_LINE
+        signedIn && downloadingAfter && (line == PreLoginTraffic.WAITING_LINE || line == WORLD_LINE || line == LOADING_LINE ||
+            isDownloadAfterLine(line)) -> StartMode.DOWNLOAD_LINE
+        // issue 711: the memory climbing past the sign-in = the world loading: "Loading the world..." (not a bare wait, nor the word)
+        signedIn && loading && !downloading && (line == PreLoginTraffic.WAITING_LINE || line == WORLD_LINE || line == SIGNED_WORLD_LINE ||
+            isDownloadAfterLine(line)) ->
+            StartMode.LOADING_LINE
+        // ... and back to "Waiting for the world." once that download ends, or the climb stops (the world's documents end it all)
+        signedIn && !downloading && (line == PreLoginTraffic.WAITING_LINE || isDownloadAfterLine(line) || (line == LOADING_LINE && !loading)) ->
+            StartMode.WORLD_LINE
         else -> StartMode.KEEP
     }
 

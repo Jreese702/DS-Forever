@@ -2854,7 +2854,8 @@
 "Enchant their item": "Encantar su objeto",
 "Use on their item": "Usar en su objeto",
 "Their item in the trade": "Su objeto en el comercio",
-"Stop the spell first": "Detén el hechizo primero"
+"Stop the spell first": "Detén el hechizo primero",
+"Loading the world...": "Cargando el mundo..."
 },
 "templates": {
 "You need more %s": "Necesitas más %s",

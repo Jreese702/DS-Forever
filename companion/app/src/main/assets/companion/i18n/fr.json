@@ -2831,7 +2831,8 @@
 "Enchant their item": "Enchanter son objet",
 "Use on their item": "Utiliser sur son objet",
 "Their item in the trade": "Son objet dans l'échange",
-"Stop the spell first": "Arrêtez d'abord le sort"
+"Stop the spell first": "Arrêtez d'abord le sort",
+"Loading the world...": "Chargement du monde..."
 },
 "templates": {
 "You need more %s": "Il vous faut plus de %s",

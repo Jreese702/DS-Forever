@@ -107,4 +107,84 @@ class AddonsSlowWorldLoadTest {
         assertEquals(AddonSilence.Watch.Clock.BYE, w.clock)
         assertTrue(w.due(bye + AddonSilence.BYE_HELLO_MS))
     }
+
+    // ---- the leftover (12-18): "Loading the world..." while the memory climbs, and NativeLogin's "in the world" line
+
+    /** the host's call with the line as it stands and the memory's loading read */
+    private fun lineMode(w: AddonSilence.Watch, m: AddonSilence.WorldByMemory, now: Long, l: String): S =
+        AddonSilence.startMode(l, rowUp = false, signedIn = true, downloading = false, silent = w.silent, inWorld = m.inWorld,
+            trafficQuiet = false, shown = false, due = w.due(now), loading = m.loading)
+
+    @Test fun theSlowLoadOf711SaysLoadingTheWorld() {
+        val w = AddonSilence.Watch(host)
+        val m = AddonSilence.WorldByMemory()
+        w.tick(past + 1_000, true, run, past)
+        var l = AddonSilence.WORLD_LINE
+        val modes = ArrayList<S>()
+        // character select (steady ~1.3 GB, a page-out's memory coming back a little), then Enter World's climb
+        val samples = listOf(1_300L, 1_380L, 1_700L, 2_200L, 2_700L, 3_150L, 3_600L, 4_000L)
+        for ((i, mb) in samples.withIndex()) {
+            val at = past + i * 30_000L + 1_000L
+            m.sample(mb, at); w.tick(at, true, run, past)
+            val s = lineMode(w, m, at, l)
+            modes += s
+            when (s) { S.LOADING_LINE -> l = AddonSilence.LOADING_LINE; S.WORLD_LINE -> l = AddonSilence.WORLD_LINE; else -> {} }
+            if (mb < AddonSilence.LOADING_MB) assertFalse("$mb MB: character select's ups are no load", m.loading)
+        }
+        assertEquals("the plain line at character select", S.KEEP, modes[1])
+        assertEquals("the climb past 1.8 GB: the line says the world loads", S.LOADING_LINE, modes[3])
+        assertEquals(AddonSilence.LOADING_LINE, l)
+        assertTrue("a wait line: the add-ons' word may still take it over later", AddonSilence.isWaitLine(AddonSilence.LOADING_LINE))
+        assertFalse("never the add-ons' word while it climbs", S.ADDONS in modes)
+        // the climb stops (steady at 4 GB): back to "Waiting for the world."
+        val at = past + samples.size * 30_000L + 1_000L
+        m.sample(4_020L, at); w.tick(at, true, run, past)
+        assertFalse(m.loading)
+        // (still no word 4 minutes on in a steady world: the add-ons' word, as before)
+        assertEquals(S.ADDONS, lineMode(w, m, at, l))
+        assertEquals(S.WORLD_LINE, AddonSilence.startMode(l, rowUp = false, signedIn = true, downloading = false, silent = false,
+            inWorld = m.inWorld, loading = m.loading))
+        // a download past the login screen keeps its own line, which says more
+        assertEquals(S.DOWNLOAD_LINE, AddonSilence.startMode(AddonSilence.LOADING_LINE, rowUp = false, signedIn = true, downloading = true,
+            silent = true, inWorld = false, downloadingAfter = true, loading = true))
+        // not signed in yet: nothing
+        assertEquals(S.KEEP, AddonSilence.startMode(PreLoginTraffic.WAITING_LINE, rowUp = false, signedIn = false, downloading = false,
+            silent = true, inWorld = false, loading = true))
+        // a new game run puts the plain waiting line back
+        assertEquals(PreLoginTraffic.WAITING_LINE, PreLoginTraffic.lineAtNewRun(AddonSilence.LOADING_LINE, false))
+    }
+
+    @Test fun theByesFlushIsNotTheWorld() {
+        // 17:53:30.459-.464: cap, hub, castbar, luaerr, then the bye, all in one flush: no "in the world", the world did not load
+        val ww = NativeLogin.WorldWord()
+        val t = past + 129_000L
+        val says = listOf("cap", "hub", "castbar", "luaerr").mapIndexed { i, ty -> ww.doc(ty, t + i) }
+        assertTrue(says.all { it == NativeLogin.WorldWord.Say.NONE })
+        assertTrue(ww.pending)
+        assertEquals(NativeLogin.WorldWord.Say.NOT_LOADED, ww.doc("bye", t + 5))
+        assertEquals(NativeLogin.WorldWord.Say.NONE, ww.tick(t + 10_000L))
+        assertEquals("said once", NativeLogin.WorldWord.Say.NONE, ww.doc("cap", t + 20_000L))
+    }
+
+    @Test fun aRealWorldIsSaidOnce() {
+        // the hello says it at once
+        val a = NativeLogin.WorldWord()
+        assertEquals(NativeLogin.WorldWord.Say.IN_WORLD, a.doc("hello", 1_000L))
+        assertEquals(NativeLogin.WorldWord.Say.NONE, a.doc("full", 1_001L))
+        assertEquals("a later logout is no news", NativeLogin.WorldWord.Say.NONE, a.doc("bye", 60_000L))
+        // the app came up with the game already in the world (no hello): the first document stands 3 s with no bye
+        val b = NativeLogin.WorldWord()
+        assertEquals(NativeLogin.WorldWord.Say.NONE, b.doc("castcd", 1_000L))
+        assertEquals(NativeLogin.WorldWord.Say.NONE, b.doc("full", 2_000L))
+        assertEquals(NativeLogin.WorldWord.Say.IN_WORLD, b.doc("aggro", 1_000L + NativeLogin.SETTLE_MS))
+        // ... or by the clock when nothing more comes
+        val c = NativeLogin.WorldWord()
+        c.doc("full", 1_000L)
+        assertEquals(NativeLogin.WorldWord.Say.NONE, c.tick(2_000L))
+        assertEquals(NativeLogin.WorldWord.Say.IN_WORLD, c.tick(1_000L + NativeLogin.SETTLE_MS))
+        assertEquals(NativeLogin.WorldWord.Say.NONE, c.tick(9_000L))
+        // a new client run starts it over
+        c.reset()
+        assertEquals(NativeLogin.WorldWord.Say.IN_WORLD, c.doc("hello", 20_000L))
+    }
 }
