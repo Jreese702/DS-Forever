@@ -10,7 +10,14 @@ package com.jrees.wowcompanion
  * near-square panel already takes (PanelFit.defaultFor), so only the game's VIEW is laid in the top half (its 16:9 box, [gameBox]) and
  * single screen mode's window ([SingleScreen], fork/TopWindow) in the bottom half, its rooms in [SingleScreen.panelBox] of that half.
  * Nothing dims the game; a touch in the bottom half is the window's (or nobody's), never the game's. A second screen that comes, or
- * display 0 no longer near-square (the Fold folded), ends it for the rest of the run ([fallBack], one log line): today's layout.
+ * display 0 no longer near-square (the Fold folded), ends it ([fallBack], one log line): today's layout. The owner's decision (12-18
+ * review): that is NOT for the rest of the run - the next activity relaunch of the same game ([begin], fresh false: the unfold, the
+ * screen removed) asks the screen again and the split comes back when it qualifies; the report keeps the fall-backs ([line]).
+ *
+ * The halves are LAID only when [halves]: the split in use AND single screen mode on by the device (its window is the bottom half,
+ * fork/TopWindow). Single screen mode comes up to SingleScreen.ONE_GRACE_MS after the start, so the game starts whole and narrows
+ * once when the bottom half's window is wanted (a layout change of the game's Android view only, never its X surface); single screen
+ * mode refused for this run = a fall-back ([SINGLE_OFF], DsForeverScreen), never the game over an empty half.
  *
  * Pure (no android.*): the tests run it. ONE writer of [inUse]: [begin] / [fallBack] / [end]; the launcher's views and windows read it
  * and hear [onChange].
@@ -95,18 +102,30 @@ object SplitScreen {
 
     // ---- this run's state
 
-    /** the split is in use now (latched at the game's start; [fallBack] ends it for the rest of the run) */
+    /** the split is in use now (decided at the game's start; [fallBack] ends it until a relaunch finds the screen qualifies again) */
     @Volatile var inUse: Boolean = false; private set
     /** the saved choice this game started with (null = no game since the last [end]) */
     @Volatile var latched: Boolean? = null; private set
     /** why the split is not in use with the setting On (the start's refusal, or the fall-back), null = none */
     @Volatile var notUsed: String? = null; private set
+    /** this game's fall-backs ([fallBack]: a fold, a second screen, single screen mode refused) and the last one's reason; a fresh start
+     *  clears them, a relaunch keeps them (the report says a split that came back was resumed) */
+    @Volatile var fallBacks: Int = 0; private set
+    @Volatile var lastFallBack: String? = null; private set
+
+    /**
+     * the halves are laid NOW: the split in use and single screen mode on by the device (its window the bottom half: TopWindow). The
+     * game's view narrows to the top half only then (XServerScreen): before single screen mode comes (its start's grace) the game is
+     * whole, as on every device
+     */
+    fun halves(): Boolean = inUse && SingleScreen.inUse && SingleScreen.why == SingleScreen.Why.DEVICE
 
     const val NOT_NEAR_SQUARE = "display 0 is not near-square"
     const val OTHER_SCREEN = "a second screen is connected"
     const val SWAP_ON = "Swap screens is on"
     const val PORTRAIT_GAME = "the game's container is in portrait mode"
     const val NO_DISPLAY = "display 0 could not be read"
+    const val SINGLE_OFF = "single screen mode is not on (the bottom half has no window)"
 
     /** why a split can not start (pure), null = it may: in this order */
     fun refusal(d0w: Int, d0h: Int, otherScreen: Boolean, swap: Boolean, portrait: Boolean): String? = when {
@@ -120,11 +139,13 @@ object SplitScreen {
 
     /**
      * the game's start (XServerScreen, before its view): [saved] = the setting; [fresh] false = the SAME game's screen made again (a
-     * configuration relaunch: the choice it started with stays, a change waits for the next start). Returns the one line to log when the
-     * setting is On and the split does not start (else null)
+     * configuration relaunch: the choice it started with stays, a change waits for the next start; a split that fell back comes back
+     * when the screen qualifies again - the owner's decision). Returns the one line to log when the setting is On and the split does
+     * not start (else null)
      */
     @Synchronized fun begin(saved: Boolean, fresh: Boolean, d0w: Int, d0h: Int, otherScreen: Boolean, swap: Boolean, portrait: Boolean): String? {
         val want = if (fresh) saved else latched ?: saved
+        if (fresh) { fallBacks = 0; lastFallBack = null }
         val why = if (want) refusal(d0w, d0h, otherScreen, swap, portrait) else null
         latched = want
         notUsed = why
@@ -132,16 +153,26 @@ object SplitScreen {
         return why?.let { "Split screen not used: $it" }
     }
 
-    /** something ended the split in the middle of the run ([why]); true = it was in use (the caller logs it once) */
+    /** something ended the split in the middle of the run ([why]); true = it was in use (the caller logs it once). Not for the rest
+     *  of the run: the next relaunch that finds the screen qualifies again resumes it ([begin]) */
     @Synchronized fun fallBack(why: String): Boolean {
         if (!inUse) return false
         notUsed = why
+        fallBacks++
+        lastFallBack = why
         set(false)
         return true
     }
 
     /** the game ended (never a configuration relaunch): no split until the next start */
     @Synchronized fun end() { latched = null; set(false) }
+
+    /**
+     * the game's screen went ([relaunch] false = for good: the game ended, or its screen was torn down before the game attached - an
+     * early exit): the split ends, so the launcher's next single screen window is the whole screen again. A configuration relaunch keeps
+     * it (the same game goes on). DsForeverScreen.detachGame and XServerScreen's own disposal both call it; a second call is nothing
+     */
+    fun gameScreenGone(relaunch: Boolean) { if (!relaunch) end() }
 
     /** the row's note: the saved choice is not the one the running game started with */
     fun pending(saved: Boolean, gameRunning: Boolean): Boolean = gameRunning && latched != null && saved != latched
@@ -157,8 +188,9 @@ object SplitScreen {
 
     /** the problem report's line */
     fun line(saved: Boolean): String = "Split screen: saved ${if (saved) "on" else "off"}, in use ${if (inUse) "yes" else "no"}, row " +
-        (if (offered) "offered" else "hidden") + (notUsed?.let { "; not used: $it" } ?: "")
+        (if (offered) "offered" else "hidden") + (notUsed?.let { "; not used: $it" } ?: "") +
+        (if (fallBacks > 0) "; fell back $fallBacks x this game, the last: $lastFallBack" + (if (inUse) " (resumed)" else "") else "")
 
     /** tests */
-    internal fun reset() { offered = false; inUse = false; latched = null; notUsed = null; listeners.clear() }
+    internal fun reset() { offered = false; inUse = false; latched = null; notUsed = null; fallBacks = 0; lastFallBack = null; listeners.clear() }
 }

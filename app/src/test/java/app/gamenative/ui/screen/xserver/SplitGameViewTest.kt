@@ -83,17 +83,25 @@ class SplitGameViewTest {
 
     @Test fun pinnedTheGamesViewIsTheTopHalfOnlyWhileSplit() {
         val s = screen
-        assertTrue(s.contains(".splitTop(splitOn && !isPortrait)\n            .fillMaxSize()"))
+        // the review: narrowed only while the halves are laid (the bottom half's window wanted), never over an empty half
+        assertTrue(s.contains(".splitTop(splitHalves && !isPortrait)\n            .fillMaxSize()"))
+        assertTrue(s.contains("var splitHalves by remember { mutableStateOf(com.jrees.wowcompanion.SplitScreen.halves()) }"))
+        assertTrue("single screen mode's coming narrows it", s.contains("com.jrees.wowcompanion.SingleScreen.onChange(look)"))
         val mod = s.substringAfter("private fun Modifier.splitTop(on: Boolean): Modifier = ").substringBefore("\n}\n")
         assertTrue("off: the modifier as it was", mod.startsWith("if (!on) this else"))
         assertTrue("the same line as DS Forever's window", mod.contains("SplitScreen.plan(c.maxWidth, c.maxHeight)?.splitY"))
         assertTrue("black under the bottom half, only while split",
-            s.contains("if (splitOn) Box(modifier = Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black))"))
+            s.contains("if (splitHalves) Box(modifier = Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black))"))
         // the game host: the split's box only while split; otherwise untouched unless a split had set it (width is always MATCH_PARENT)
         val host = s.substringAfter("private fun updatePortraitGameHostHeight(").substringBefore("\n}\n")
-        assertTrue(host.contains("if (!isPortrait && host != null && com.jrees.wowcompanion.SplitScreen.inUse) {"))
+        assertTrue(host.contains("if (!isPortrait && host != null && com.jrees.wowcompanion.SplitScreen.halves()) {"))
         assertTrue(host.contains("if (params.width != ViewGroup.LayoutParams.MATCH_PARENT || (params as? FrameLayout.LayoutParams)?.gravity == Gravity.CENTER) {"))
         // the key on the view is still only the portrait mode: the split never makes the X server's view again
         assertTrue(s.contains("key(isPortrait) {\n        AndroidView("))
+    }
+
+    /** the review: the game's screen gone for good ends the split even before the game attached to DS Forever */
+    @Test fun pinnedTheGameScreensDisposalEndsTheSplit() {
+        assertTrue(screen.contains("com.jrees.wowcompanion.SplitScreen.gameScreenGone(activity?.isChangingConfigurations == true)"))
     }
 }

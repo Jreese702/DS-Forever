@@ -579,7 +579,7 @@ internal class TopWindow(private val activity: Activity, private val screen: DsF
 
     companion object {
         /** issue 717: a window made now is the split's bottom half (the split in use, single screen mode on for a one-screen device) */
-        fun splitWanted(): Boolean = SplitScreen.inUse && SingleScreen.inUse && SingleScreen.why == SingleScreen.Why.DEVICE
+        fun splitWanted(): Boolean = SplitScreen.halves()   // the same rule the game's view narrows by (XServerScreen)
 
         /** the hint plate: 640 x 72 at y 216 on a 1080-line screen (below Trail's compass, y 4..80, and Hub's target bar under it); 640
          *  x 104 for a note on two lines (UiKit.singleHintH) */

@@ -17,8 +17,8 @@ import org.junit.Test
  * exactly today's answers.
  */
 class SplitScreenTest {
-    @Before fun clean() = SplitScreen.reset()
-    @After fun after() = SplitScreen.reset()
+    @Before fun clean() { SplitScreen.reset(); SingleScreen.reset() }
+    @After fun after() { SplitScreen.reset(); SingleScreen.reset() }
 
     // ---------------------------------------------------------------- the boxes
 
@@ -142,7 +142,7 @@ class SplitScreenTest {
         assertEquals("Split screen not used: display 0 is not near-square (2520x1080)", why(2520, 1080))
     }
 
-    @Test fun aSecondScreenOrAFoldEndsItForTheRun() {
+    @Test fun aSecondScreenOrAFoldEndsIt() {
         SplitScreen.begin(true, true, 2160, 1856, false, false, false)
         var heard = 0
         SplitScreen.onChange { heard++ }
@@ -154,6 +154,78 @@ class SplitScreenTest {
         // a configuration relaunch of the same game asks again with the choice it started with: the screen decides
         SplitScreen.begin(false, fresh = false, d0w = 2160, d0h = 1856, otherScreen = true, swap = false, portrait = false)
         assertFalse(SplitScreen.inUse)
+    }
+
+    /** the owner's decision (12-18 review): a fall-back is not for the rest of the run - the next relaunch that qualifies resumes it */
+    @Test fun foldFallBackThenUnfoldRelaunchResumes() {
+        var heard = 0
+        SplitScreen.onChange { heard++ }
+        assertNull(SplitScreen.begin(saved = true, fresh = true, d0w = 2160, d0h = 1856, otherScreen = false, swap = false, portrait = false))
+        assertTrue(SplitScreen.inUse)
+        // folded: DsForeverScreen.splitLook sees the cover screen
+        val folded = "${SplitScreen.NOT_NEAR_SQUARE} (2520x1080)"
+        assertTrue(SplitScreen.fallBack(folded))
+        assertFalse(SplitScreen.inUse)
+        assertEquals(1, SplitScreen.fallBacks)
+        // the activity is made again while folded: refused, the start's choice kept
+        assertEquals("Split screen not used: $folded",
+            SplitScreen.begin(saved = true, fresh = false, d0w = 2520, d0h = 1080, otherScreen = false, swap = false, portrait = false))
+        assertFalse(SplitScreen.inUse)
+        assertEquals(true, SplitScreen.latched)
+        SplitScreen.offered = false
+        assertEquals("Split screen: saved on, in use no, row hidden; not used: $folded; fell back 1 x this game, the last: $folded",
+            SplitScreen.line(true))
+        // unfolded again: the next relaunch resumes the split
+        assertNull(SplitScreen.begin(saved = true, fresh = false, d0w = 2160, d0h = 1856, otherScreen = false, swap = false, portrait = false))
+        assertTrue("in use again", SplitScreen.inUse)
+        assertNull(SplitScreen.notUsed)
+        SplitScreen.offered = true
+        assertEquals("Split screen: saved on, in use yes, row offered; fell back 1 x this game, the last: $folded (resumed)", SplitScreen.line(true))
+        assertEquals("start, fall-back, resume", 3, heard)
+        // a second fall-back counts on; a fresh start (the next game) clears the count
+        assertTrue(SplitScreen.fallBack(SplitScreen.OTHER_SCREEN))
+        assertEquals(2, SplitScreen.fallBacks)
+        assertEquals(SplitScreen.OTHER_SCREEN, SplitScreen.lastFallBack)
+        SplitScreen.end()
+        SplitScreen.begin(saved = true, fresh = true, d0w = 2160, d0h = 1856, otherScreen = false, swap = false, portrait = false)
+        assertEquals(0, SplitScreen.fallBacks)
+        assertEquals("Split screen: saved on, in use yes, row offered", SplitScreen.line(true))
+    }
+
+    @Test fun aSettingOffRelaunchNeverResumes() {
+        SplitScreen.begin(saved = false, fresh = true, d0w = 2520, d0h = 1080, otherScreen = false, swap = false, portrait = false)
+        SplitScreen.begin(saved = true, fresh = false, d0w = 2160, d0h = 1856, otherScreen = false, swap = false, portrait = false)
+        assertFalse("started Off: an unfold relaunch keeps it Off", SplitScreen.inUse)
+    }
+
+    /** the halves are laid only with single screen mode on by the device (the bottom half's window): never the game over an empty half */
+    @Test fun theHalvesNeedTheBottomWindow() {
+        SplitScreen.begin(true, true, 2160, 1856, false, false, false)
+        assertTrue(SplitScreen.inUse)
+        assertFalse("single screen mode not on yet (its start's grace): the game whole", SplitScreen.halves())
+        SingleScreen.set(true, SingleScreen.Why.USER, 1L)
+        assertFalse("the button's mode is never the split's", SplitScreen.halves())
+        SingleScreen.set(true, SingleScreen.Why.DEVICE, 2L)
+        assertTrue(SplitScreen.halves())
+        SplitScreen.fallBack(SplitScreen.SINGLE_OFF)
+        assertFalse(SplitScreen.halves())
+        // every other device / the setting Off: never
+        SplitScreen.reset()
+        SplitScreen.begin(false, true, 2160, 1856, false, false, false)
+        assertFalse(SplitScreen.halves())
+        SplitScreen.begin(true, true, 1920, 1080, false, false, false)
+        assertFalse(SplitScreen.halves())
+    }
+
+    @Test fun theGameScreenGoneEndsItUnlessARelaunch() {
+        SplitScreen.begin(true, true, 2160, 1856, false, false, false)
+        SplitScreen.gameScreenGone(relaunch = true)
+        assertTrue("a configuration relaunch: the same game goes on", SplitScreen.inUse)
+        SplitScreen.gameScreenGone(relaunch = false)
+        assertFalse(SplitScreen.inUse)
+        assertNull(SplitScreen.latched)
+        SplitScreen.gameScreenGone(relaunch = false)
+        assertFalse("a second call is nothing", SplitScreen.inUse)
     }
 
     @Test fun aRelaunchKeepsTheChoiceTheGameStartedWith() {

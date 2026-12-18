@@ -352,8 +352,9 @@ private fun updatePortraitGameHostHeight(
 ) {
     val params = gameHost.layoutParams ?: return
     val host = gameHost.parent as? View
-    // issue 717 split screen: the game's view is its 16:9 box, centred in the top half (the AndroidView: Modifier.splitTop)
-    if (!isPortrait && host != null && com.jrees.wowcompanion.SplitScreen.inUse) {
+    // issue 717 split screen: the game's view is its 16:9 box, centred in the top half (the AndroidView: Modifier.splitTop) - only
+    // while the halves are laid (SplitScreen.halves: the bottom half's window wanted), never over an empty half
+    if (!isPortrait && host != null && com.jrees.wowcompanion.SplitScreen.halves()) {
         if (host.paddingTop != 0) host.setPadding(host.paddingLeft, 0, host.paddingRight, host.paddingBottom)
         splitGameHost(gameHost, params, host.width, host.height, screenSize)
         return
@@ -532,11 +533,24 @@ fun XServerScreen(
     // already running (a configuration relaunch) keeps the choice it started with. Off (the default) / not near-square / a second
     // screen = nothing changes below
     remember(container.id) { splitStart(context, container.isPortraitMode) }
+    // splitOn = the split in use (the landscape lock, from the start: the bottom window is laid for a landscape window); splitHalves =
+    // the halves laid now (SplitScreen.halves: single screen mode on by the device too, up to its start's grace later). The game starts
+    // whole and narrows ONCE when the bottom half's window is wanted: a layout change of this AndroidView only (Modifier.splitTop and
+    // the game host's LayoutParams; key(isPortrait) keeps the view, the X server and its fixed-size surface) - never the game over an
+    // empty half, and no timer to undo a narrowing if single screen mode is refused (DsForeverScreen falls the split back then)
     var splitOn by remember { mutableStateOf(com.jrees.wowcompanion.SplitScreen.inUse) }
+    var splitHalves by remember { mutableStateOf(com.jrees.wowcompanion.SplitScreen.halves()) }
     DisposableEffect(Unit) {
-        val off = com.jrees.wowcompanion.SplitScreen.onChange { splitOn = com.jrees.wowcompanion.SplitScreen.inUse }
-        splitOn = com.jrees.wowcompanion.SplitScreen.inUse
-        onDispose { off() }
+        val look = { splitOn = com.jrees.wowcompanion.SplitScreen.inUse; splitHalves = com.jrees.wowcompanion.SplitScreen.halves() }
+        val off = com.jrees.wowcompanion.SplitScreen.onChange(look)
+        val offSingle = com.jrees.wowcompanion.SingleScreen.onChange(look)
+        look()
+        onDispose {
+            off(); offSingle()
+            // the review: this game's screen gone for good (not a configuration relaunch) ends the split even if the game never attached
+            // to DS Forever (an early exit during the start: detachGame's own end is not reached then)
+            com.jrees.wowcompanion.SplitScreen.gameScreenGone(activity?.isChangingConfigurations == true)
+        }
     }
 
     PluviaApp.events.emit(
@@ -1923,11 +1937,11 @@ fun XServerScreen(
     // var launchedView by rememberSaveable { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxSize()) {
         // issue 717 split screen: the bottom half is DS Forever's window; under it (and while it shows nothing) black, never the game
-        if (splitOn) Box(modifier = Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black))
+        if (splitHalves) Box(modifier = Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black))
         key(isPortrait) {
         AndroidView(
         modifier = Modifier
-            .splitTop(splitOn && !isPortrait)
+            .splitTop(splitHalves && !isPortrait)
             .fillMaxSize()
             .pointerHoverIcon(PointerIcon.Default)
             .pointerInteropFilter { event ->

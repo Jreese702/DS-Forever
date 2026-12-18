@@ -261,6 +261,10 @@ class DsForeverScreen(private val context: Context) {
 
     /** the game screen went: no input until the next one */
     fun detachGame() {
+        // issue 717 (the review): the split ends with the game screen even when it went before [attachGame] (an early exit during the
+        // start: gameOn still false) - else the launcher's next single screen window is a bottom half over no game. A configuration
+        // relaunch keeps it (the same game goes on)
+        SplitScreen.gameScreenGone(relaunching)
         if (!gameOn) return
         gameOn = false; input = null; InputSink.sink = null
         wingsSync("the game screen gone")
@@ -275,8 +279,6 @@ class DsForeverScreen(private val context: Context) {
         if (!relaunching) { com.jrees.wowcompanion.BottomSync.drop(); com.jrees.wowcompanion.DocMemory.shared.clear() }
         // issue 649: the bottom screen's waits on the game (the first-time D-pad prompt's "Loading your character") end with it
         if (!relaunching) runCatching { com.jrees.wowcompanion.GameLife.screenGone() }
-        // issue 717: the split ends with the game (a configuration relaunch keeps it: the same game goes on)
-        if (!relaunching) SplitScreen.end()
         // #568: the indoor maps may build from now on (once nobody looks at the launcher); a step that ended meanwhile starts again
         runCatching { com.jrees.wowcompanion.IndoorSchedulerStep.gameClosed(context) }
         Log.i(TAG, "game detached")
@@ -445,7 +447,8 @@ class DsForeverScreen(private val context: Context) {
         if (pick != null) sawSecond = true
         // F8: the first second BUILT-IN screen seen is saved too (an app preference: the next process start reads it)
         if (!savedTwo && pick != null && screens.any { it.id == pick.id && it.builtIn == true }) saveTwoScreens()
-        when (singleStep(pick != null, game, swap, SingleScreen.why, SingleScreen.fightNow(), sawSecond, oneForMs(pick == null, android.os.SystemClock.uptimeMillis()))) {
+        val step = singleStep(pick != null, game, swap, SingleScreen.why, SingleScreen.fightNow(), sawSecond, oneForMs(pick == null, android.os.SystemClock.uptimeMillis()))
+        when (step) {
             SingleStep.DEVICE_ON -> {
                 SingleScreen.set(true, SingleScreen.Why.DEVICE, android.os.SystemClock.uptimeMillis())
                 com.jrees.wowcompanion.DiagLog.event("app", "screens: one screen on (no other screen than the game's)")
@@ -459,7 +462,7 @@ class DsForeverScreen(private val context: Context) {
             SingleStep.NONE -> {}
         }
         SingleScreen.offered = pick != null
-        splitLook(pick != null)
+        splitLook(pick != null, step)
         if (SingleScreen.inUse) {
             anchorFinish("one screen mode")                          // the bottom screen is Android's launcher in the mode
             // (the review: a top window made at another size or on another display than the activity's now is made again)
@@ -740,10 +743,12 @@ class DsForeverScreen(private val context: Context) {
 
     /**
      * issue 717 SPLIT SCREEN, every [update]: the Look row shows on a near-square display 0 with no other screen ([SplitScreen.offeredFor];
-     * a device that showed a second built-in screen never), and a split in use ends for the run when a second screen comes or display 0
-     * is not near-square any more (the Fold folded): today's layout, one log line. Never anything on a device with the setting Off
+     * a device that showed a second built-in screen never), and a split in use falls back when a second screen comes, display 0 is not
+     * near-square any more (the Fold folded) or single screen mode will not come for this run ([splitSingleRefused]: the game would sit
+     * in the top half over an empty one): today's layout, one log line; the next relaunch that qualifies resumes it (SplitScreen.begin).
+     * Never anything on a device with the setting Off
      */
-    private fun splitLook(other: Boolean) {
+    private fun splitLook(other: Boolean, step: SingleStep) {
         val m = runCatching { dm?.getDisplay(Display.DEFAULT_DISPLAY)?.mode }.getOrNull()
         val w = m?.physicalWidth ?: 0
         val h = m?.physicalHeight ?: 0
@@ -752,6 +757,7 @@ class DsForeverScreen(private val context: Context) {
         val why = when {
             other -> SplitScreen.OTHER_SCREEN
             m != null && !com.jrees.wowcompanion.TapShape.nearSquare(w, h) -> "${SplitScreen.NOT_NEAR_SQUARE} (${w}x$h)"
+            splitSingleRefused(step, SingleScreen.inUse) -> SplitScreen.SINGLE_OFF
             else -> null
         } ?: return
         if (SplitScreen.fallBack(why)) com.jrees.wowcompanion.DiagLog.event("app", "screens: split screen ended: $why")
@@ -1863,6 +1869,14 @@ class DsForeverScreen(private val context: Context) {
                 else -> SingleStep.NONE
             }
         }
+
+        /**
+         * issue 717 (the review): the split's bottom half needs single screen mode on by the device; [step] NONE with the mode off
+         * ([singleOn] false) = it will not come for this run (a device that showed a second screen: [sawSecond]; Swap screens; the
+         * activity off display 0) - the split falls back. WAIT (the start's grace) / DEVICE_ON / RETRY are no refusal: the game stays
+         * whole meanwhile (SplitScreen.halves)
+         */
+        fun splitSingleRefused(step: SingleStep, singleOn: Boolean): Boolean = !singleOn && step == SingleStep.NONE
 
         /** single screen mode with the launcher's activity on another display than 0 (Swap screens off): its window waits for the move to
          *  the top screen (the review, 2026-11-25) */

@@ -97,6 +97,39 @@ class SplitWindowTest {
         assertTrue("fell back: the split window goes", split.stale())
     }
 
+    /** the review: a game screen torn down before attachGame (an early exit during the start) still ends the split */
+    @Test fun theGameScreenGoneBeforeItAttachedEndsTheSplit() {
+        oneScreen(); splitOn()
+        assertTrue(SplitScreen.inUse)
+        RuntimeEnvironment.setQualifiers("w2160dp-h1856dp-mdpi")
+        val a = Robolectric.buildActivity(OnDisplay0::class.java).setup().get()
+        DsForeverScreen(a).detachGame()          // never attached: gameOn false
+        assertFalse(SplitScreen.inUse)
+        assertFalse(TopWindow.splitWanted())
+        val t = window(2160, 1856)
+        assertEquals("the next single screen window is the whole screen", 1856, t.screenH)
+    }
+
+    @Test fun singleScreenRefusedFallsTheSplitBack() {
+        val s = DsForeverScreen.Companion.SingleStep.values()
+        // NONE with the mode off = it will not come for this run (a device that showed a second screen); the rest is no refusal
+        assertTrue(DsForeverScreen.splitSingleRefused(DsForeverScreen.Companion.SingleStep.NONE, singleOn = false))
+        assertFalse(DsForeverScreen.splitSingleRefused(DsForeverScreen.Companion.SingleStep.NONE, singleOn = true))
+        for (st in s.filter { it != DsForeverScreen.Companion.SingleStep.NONE }) assertFalse("$st", DsForeverScreen.splitSingleRefused(st, singleOn = false))
+        // a Fold that showed a second screen in this process: one screen, no mode by itself (NONE) - refused
+        val step = DsForeverScreen.singleStep(otherScreen = false, game = 0, swap = false, why = null, fight = false, sawSecond = true)
+        assertTrue(DsForeverScreen.splitSingleRefused(step, singleOn = false))
+        // the start's grace: WAIT - the game stays whole meanwhile, no fall-back
+        val grace = DsForeverScreen.singleStep(otherScreen = false, game = 0, swap = false, why = null, fight = false, oneForMs = 0L)
+        assertEquals(DsForeverScreen.Companion.SingleStep.WAIT, grace)
+        assertFalse(DsForeverScreen.splitSingleRefused(grace, singleOn = false))
+        val code = listOf(File("dsforever/src/main/java/com/jrees/wowcompanion/fork/DsForeverScreen.kt"),
+            File("../dsforever/src/main/java/com/jrees/wowcompanion/fork/DsForeverScreen.kt")).first { it.isFile }.readText()
+        assertTrue(code.contains("splitSingleRefused(step, SingleScreen.inUse) -> SplitScreen.SINGLE_OFF"))
+        val detach = code.substringAfter("fun detachGame() {").substringBefore("if (!gameOn) return")
+        assertTrue("before the gameOn check", detach.contains("SplitScreen.gameScreenGone(relaunching)"))
+    }
+
     @Test fun pinnedTheWindowIsTheBottomHalfAndTheSmallWindowsFollow() {
         fun code(rel: String) = listOf(File(rel), File("../$rel")).first { it.isFile }.readText()
         val top = code("dsforever/src/main/java/com/jrees/wowcompanion/fork/TopWindow.kt")
