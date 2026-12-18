@@ -175,6 +175,8 @@ class BridgeLog(
                     // feat/desktop-clicks (the user's pick 2026-11-18, "Desktop clicks on the PC"): a Desktop that clicks the pad, down a
                     // pinned wss connection, takes the stream's pad presses (DeskClicks); else (an older Desktop) the touch over the video
                     dropDeskLink()
+                    // issue 714: the problem report names Desktop's version and what it offers (text-free, cut to size in DeskClicks)
+                    com.jrees.wowcompanion.DeskClicks.welcomed(m.version, m.caps)
                     if (tls && fingerprint.isNotEmpty() && "pad_click" in m.caps) {
                         val l = com.jrees.wowcompanion.DeskClicks.Link { t -> runCatching { c.send(t) }.isSuccess }
                         deskLink = l

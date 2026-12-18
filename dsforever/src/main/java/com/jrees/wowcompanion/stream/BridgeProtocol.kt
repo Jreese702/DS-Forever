@@ -105,7 +105,10 @@ sealed class BridgeMsg {
                        val sunWait: String = "",
                        /** Desktop 0.2.42: what it does beyond v1 ("pad_click": Desktop clicks the pad; "polestar_sync": Polestar's files
                         *  follow); empty from an older Desktop (the stream's touch path stays) */
-                       val caps: List<String> = emptyList()) : BridgeMsg()
+                       val caps: List<String> = emptyList(),
+                       /** Desktop's own version ("version", from its host info); empty from a Desktop that says none (issue 714: the
+                        *  problem report names it) */
+                       val version: String = "") : BridgeMsg()
     /** Desktop starting WoW on the PC (S3): "starting" | "running" | "stopped" | "start_failed"; [pc] = all of it (0.2.1) */
     data class Wow(val state: String, val why: String, val pc: PcWow? = null) : BridgeMsg()
     data class Error(val code: String, val detail: String = "") : BridgeMsg()
@@ -261,7 +264,8 @@ object BridgeProtocol {
                 PcWow.of(o.optJSONObject("wow")),
                 strings(o.optJSONArray("lan")), strings(o.optJSONArray("tailscale")), o.optString("pad_driver"),
                 sun?.has("http_port") != true, sun?.optString("problem").orEmpty(), sun?.optString("why").orEmpty(),
-                o.optLong("gt_now", -1L), sun?.optString("wait").orEmpty(), strings(o.optJSONArray("caps")))
+                o.optLong("gt_now", -1L), sun?.optString("wait").orEmpty(), strings(o.optJSONArray("caps")),
+                o.optString("version"))
             "wow" -> BridgeMsg.Wow(o.optString("state"), o.optString("why"), PcWow.of(o))
             "error" -> BridgeMsg.Error(o.err(), o.optString("detail"))
             "doc" -> BridgeMsg.Doc(o.optInt("seq", -1), o.optLong("gt", -1L), o.optString("doc"))

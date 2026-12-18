@@ -147,7 +147,7 @@ for want in ('OV.gateLater("attack", function() pcall(attackApply); R.edgeEmit(t
              'OV.gateLater("fix181", WC.svKeep.fix181)'):                # m247: the login's (dead) attack conversion is gone
     check(want in padmap, "g3. automatic: " + want[:70])
 check('doc.pg = WC.slotGate.doc()' in padmap, "g5. the padmap document carries pg")
-check('local SV = "s22"' in spells and 'local BV = "b111"' in book and 'local PV = "m247"' in padmap, "g6. Spells s19, Book b101, PadMap m226")
+check('local SV = "s22"' in spells and 'local BV = "b111"' in book and 'local PV = "m248"' in padmap, "g6. Spells s19, Book b101, PadMap m226")
 check(not re.search(r'\b(SetCVar|SetBinding|SaveBindings|CreateMacro|EditMacro|hooksecurefunc|SetScript)\b', re.sub(r'--[^\n]*', '', m.group(0))),
       "g7. the gate writes no CVar, binding or macro and hooks nothing")
 
