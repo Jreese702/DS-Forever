@@ -259,6 +259,13 @@ object TapBridge {
         // would land on the game world instead of the grid. Refuse rather than misfire.
         // issue 595: with Swap screens the game's own display's shape counts too (TapShape.shapeOk)
         if (!TapShape.shapeOk(d.x, d.y, pw, ph, swappedShape(ctx))) {
+            // issue 717: a near-square display 0 (a Fold, unfolded) with the game letterboxed on it - inside the launcher the tap is a
+            // fraction of the game's own X screen, so it is exact when the pad is that screen's shape (TapShape.sinkPoint); never while
+            // streaming (the taps go to the PC there). Every other display (the Thor's, the Duo's) never gets here: refused as before
+            if (!PlayGate.streamingNow()) InputSink.sink?.let { s ->
+                TapShape.sinkPoint(gx, gy, pw, ph, d.x, d.y, InputSink.displayW, InputSink.displayH, runCatching { s.screen() }.getOrNull())
+                    ?.let { (x, y) -> return PointF(x, y) }
+            }
             Log.w(TAG, "refused: display ${d.x}x${d.y} does not match the game's ${pw.toInt()}x${ph.toInt()}")
             // #305 (1.0.32: "controls not working on bottom screen"; its pad said pw=1542 ph=1080 on a 1920x1080 top screen): every tap
             // refused here, so no room could take the controller - and the report never said why (TapBridge's tag is not in it)

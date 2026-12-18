@@ -58,7 +58,7 @@ class PluviaApp : Application() {
         internal var onDestinationChangedListener: NavChangedListener? = null
 
         private lateinit var instance: PluviaApp
-        private var cachedDefaultScreenSize: String? = null
+        @Volatile private var cachedDefaultScreenSize: String? = null
 
         // TODO: find a way to make this saveable, this is terrible (leak that memory baby)
         internal var xEnvironment: XEnvironment? = null
@@ -154,20 +154,11 @@ class PluviaApp : Application() {
                         height = displayMetrics.heightPixels
                     }
 
-                    // Calculate aspect ratio (always use landscape orientation for calculation)
-                    val aspectRatio = maxOf(width, height).toFloat() / minOf(width, height).toFloat()
-
-                    // Aspect ratio thresholds:
-                    // 4:3 = 1.33
-                    // 16:10 = 1.6
-                    // 16:9 = 1.77
-
-                    val result = when {
-                        aspectRatio < 1.5f -> Container.DEFAULT_SCREEN_SIZE_4_3  // 4:3 aspect ratio devices
-                        aspectRatio < 1.7f -> Container.DEFAULT_SCREEN_SIZE_16_10  // 16:10 aspect ratio devices
-                        else -> Container.DEFAULT_SCREEN_SIZE_16_9  // 16:9 and wider aspect ratio devices
-                    }
+                    // The rule (landscape ratio): PanelFit.defaultFor - 4:3 under 1.5, 16:10 under 1.7, else 16:9; issue 717: a
+                    // near-square panel (a Fold, unfolded: 2160x1856) 16:9, letterboxed, not a forced 4:3
+                    val result = app.gamenative.ui.screen.wow.PanelFit.defaultFor(width, height) ?: Container.DEFAULT_SCREEN_SIZE_16_9
                     cachedDefaultScreenSize = result
+                    forgetOnDisplayChange(displayManager)
                     result
                 } else {
                     val fallback = Container.DEFAULT_SCREEN_SIZE_16_9  // Fallback to default
@@ -180,6 +171,27 @@ class PluviaApp : Application() {
                 cachedDefaultScreenSize = fallback
                 fallback
             }
+        }
+
+        @Volatile private var defaultSizeWatch = false
+
+        /**
+         * Issue 717: the default was read ONCE a process, so a Fold started folded (the tall cover screen) kept that shape's size after
+         * unfolding. Display 0 changing forgets it, and the next ask reads the panel again (the same answer on a device whose display 0
+         * never changes shape: the Thor, the Duo). Registered once a process, on the main thread's looper.
+         */
+        private fun forgetOnDisplayChange(dm: DisplayManager) {
+            if (defaultSizeWatch) return
+            defaultSizeWatch = true
+            runCatching {
+                dm.registerDisplayListener(object : DisplayManager.DisplayListener {
+                    override fun onDisplayAdded(displayId: Int) {}
+                    override fun onDisplayRemoved(displayId: Int) {}
+                    override fun onDisplayChanged(displayId: Int) {
+                        if (displayId == Display.DEFAULT_DISPLAY) cachedDefaultScreenSize = null
+                    }
+                }, android.os.Handler(android.os.Looper.getMainLooper()))
+            }.onFailure { Timber.w(it, "default screen size: no display listener") }
         }
     }
 

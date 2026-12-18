@@ -28,6 +28,8 @@ object InputSink {
         fun showPointer(on: Boolean) {}
         /** the game's pointer now, game px ("x,y"), and how the X server takes moves; null = unknown (for the log) */
         fun pointerNote(): String? = null
+        /** issue 717: the game's X screen size (width to height) the fractions land on; null = unknown (TapShape.sinkPoint refuses) */
+        fun screen(): Pair<Int, Int>? = null
     }
 
     // ---------------------------------------------------------------- f-trackpad-keyboard: the tool's ONLY ways into the game

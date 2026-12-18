@@ -52,6 +52,31 @@ object TapShape {
         return kotlin.math.abs(dw.toDouble() / dh - game) <= 0.02 || (swapped != null && kotlin.math.abs(swapped - game) <= 0.02)
     }
 
+    /**
+     * Issue 717 (a Galaxy Fold, unfolded: display 0 is near-square, 2160x1856 = 1.16): under this landscape ratio a panel is
+     * "near-square". No 4:3 (1.33), 16:10 or 16:9 panel is: the Thor's top screen (1.78) and the Duo's panels never are.
+     */
+    const val NEAR_SQUARE = 1.25
+
+    /** is a [w] x [h] panel (either orientation) near-square ([NEAR_SQUARE])? false when it is not a size. Pure */
+    fun nearSquare(w: Int, h: Int): Boolean = w > 0 && h > 0 && maxOf(w, h).toDouble() / minOf(w, h) < NEAR_SQUARE
+
+    /**
+     * Issue 717: the tap for game px ([gx], [gy]) of a [pw] x [ph] game screen when [shapeOk] said no, or null (refuse, as before).
+     * Only on a near-square display 0 ([d0w] x [d0h], TapBridge's read) with the taps going to the launcher's X server: there a tap
+     * line's display px become a fraction of the game's own X screen again (InputSink.play divides by its [tapW] x [tapH]), so the
+     * game being letterboxed on the panel never enters and the shapes need not match. What must match is the pad against the X
+     * screen the fraction lands on ([screen], landscape; null = unknown: refused). The point is made in InputSink's own space, so
+     * the fraction is exact even when the two reads of display 0 differ (a Fold folded at one, unfolded at the other). Pure.
+     */
+    fun sinkPoint(gx: Double, gy: Double, pw: Double, ph: Double, d0w: Int, d0h: Int, tapW: Int, tapH: Int,
+                  screen: Pair<Int, Int>?): Pair<Float, Float>? {
+        if (!nearSquare(d0w, d0h) || screen == null || tapW <= 0 || tapH <= 0 || pw <= 0 || ph <= 0) return null
+        val (sw, sh) = screen
+        if (sw <= 0 || sh <= 0 || kotlin.math.abs(sw.toDouble() / sh - pw / ph) > 0.02) return null
+        return displayOf(gx, gy, pw, ph, tapW, tapH)
+    }
+
     /** tests */
     @Synchronized internal fun reset() { refused = 0; game = ""; top = "" }
 

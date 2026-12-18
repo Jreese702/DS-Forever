@@ -11,6 +11,9 @@ internal object PanelFit {
     /** TapBridge.gamePoint's own tolerance: a container within it of the panel's shape maps taps 1:1 */
     const val TOLERANCE = 0.02f
 
+    /** issue 717: under this landscape ratio a panel is near-square (TapShape.NEAR_SQUARE's): no 4:3, 16:10 or 16:9 panel is */
+    const val NEAR_SQUARE = 1.25f
+
     /** "1280x720" -> 1.78, landscape whichever way round it is written; null when it is not a size */
     fun ratio(size: String?): Float? {
         val parts = size?.lowercase(Locale.ROOT)?.split("x") ?: return null
@@ -39,11 +42,14 @@ internal object PanelFit {
      * shape followed display 0's 4:3 while the game was on the 16:9 add-on, so it rendered 4:3 into a 16:9 screen. The default
      * container size for a panel of [w] x [h] (either orientation), PluviaApp.getDefaultScreenSize's own rule: under 1.5 the 4:3 size,
      * under 1.7 the 16:10 one, else 16:9. Null = not a size.
+     * Issue 717 (a Galaxy Fold, unfolded: 2160x1856 = 1.16): a near-square panel (under [NEAR_SQUARE]) takes 16:9, letterboxed,
+     * not a forced 4:3 - the game's own shape, and the one a split layout's top half will want. 4:3 (1.33) and wider are as before.
      */
     fun defaultFor(w: Int, h: Int): String? {
         if (w <= 0 || h <= 0) return null
         val r = maxOf(w, h).toFloat() / minOf(w, h)
         return when {
+            r < NEAR_SQUARE -> com.winlator.container.Container.DEFAULT_SCREEN_SIZE_16_9
             r < 1.5f -> com.winlator.container.Container.DEFAULT_SCREEN_SIZE_4_3
             r < 1.7f -> com.winlator.container.Container.DEFAULT_SCREEN_SIZE_16_10
             else -> com.winlator.container.Container.DEFAULT_SCREEN_SIZE_16_9
