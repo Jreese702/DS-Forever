@@ -25,6 +25,8 @@ class GameVideoMemoryIssue56LaunchTest {
         assertFalse("16 GB: as before", G.light8Dxvk12(15_255L, false, thor, on = true))
         assertFalse("8 GB: already Light 8 by DeviceTier", G.light8Dxvk12(7_191L, false, thor, on = true))
         assertFalse("RAM unknown", G.light8Dxvk12(0L, false, thor, on = true))
+        // review 12-18: the 12 GB Thors only; another 12 GB phone as before
+        assertFalse("a 12 GB phone, not a Thor", G.light8Dxvk12(11_265L, false, "samsung SM-S921B", on = true))
         assertEquals("DXVK_CONFIG=dxgi.maxDeviceMemory=3072;dxgi.maxSharedMemory=3072;dxvk.trackPipelineLifetime=true;dxvk.numCompilerThreads=4",
             G.env(G.capMb(11_265L), on = true, light8 = G.light8Dxvk12(11_265L, false, thor, true), duo = false))
     }
@@ -39,8 +41,14 @@ class GameVideoMemoryIssue56LaunchTest {
         assertNull(G.recentLowMemKill(listOf(front.copy(timestamp = now - G.RECENT_KILL_MS - 1)), now))
         // a cached, tiny background clean-up is no game kill (LastRun.offer's rule)
         assertNull(G.recentLowMemKill(listOf(front.copy(importance = 400, pssKb = 10_000L)), now))
-        // big but cached: counted (the game ran)
-        assertEquals(12 * min, G.recentLowMemKill(listOf(front.copy(importance = 400)), now))
+        // big but cached (review 12-18): no game kill either - a normal session ended, then Android tidied the background
+        assertNull(G.recentLowMemKill(listOf(front.copy(importance = 400, pssKb = 400_000L)), now))
+        assertNull(G.recentLowMemKill(listOf(front.copy(importance = 1000)), now))
+        // in a service (the game running behind DS Forever's own service): counted, whatever its size
+        assertEquals(12 * min, G.recentLowMemKill(listOf(front.copy(importance = 125)), now))
+        assertEquals(12 * min, G.recentLowMemKill(listOf(front.copy(importance = 300, pssKb = 10_000L)), now))
+        // the latest COUNTED one: a newer cached exit does not hide an older game kill
+        assertEquals(12 * min, G.recentLowMemKill(listOf(front, front.copy(timestamp = now - min, importance = 400)), now))
         // other reasons (a crash 4, a signal 2, user request 10) never
         for (r in listOf(2, 4, 5, 10)) assertNull("$r", G.recentLowMemKill(listOf(front.copy(reason = r)), now))
         // a timestamp in the future (clock change) is ignored

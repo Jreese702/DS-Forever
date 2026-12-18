@@ -203,6 +203,10 @@ object GameVideoMemory {
     /** the Retroid Pocket Duo by its name ("<manufacturer> <model>") */
     fun isDuo(deviceName: String?): Boolean = deviceName.orEmpty().contains("Pocket Duo", ignoreCase = true)
 
+    /** an AYN Thor by its name ("<manufacturer> <model>", the manufacturer "AYN": GpuProfilePick.isAyn's rule) (pure) */
+    fun isThor(deviceName: String?): Boolean =
+        deviceName.orEmpty().trim().substringBefore(' ').equals("AYN", ignoreCase = true)
+
     /** the 8 GB class: under [DeviceTier.EIGHT_GB_MB] of RAM counted, the Thor Lite, or the Duo by name (never an unknown RAM alone) */
     fun eightGbClass(totalMb: Long, lite: Boolean, deviceName: String?): Boolean =
         totalMb in 1 until DeviceTier.EIGHT_GB_MB || lite || isDuo(deviceName)
@@ -219,13 +223,15 @@ object GameVideoMemory {
      * driver's whole Vulkan budget, and the 12 GB units' GPU memory (kgsl, never reclaimable) climbed to 3.0-3.8 GB in a session past
      * the 3072 DXGI cap. So, in every build: the 8 GB class [BUDGET_CAP_MB], the 12 GB class [BUDGET_CAP_12GB_MB]. The Retroid
      * Pocket Duo keeps its own test-build budget ([BUDGET_CAP_DUO_MB]) and nothing in a release build (not a Thor: not in the
-     * pick). The 16 GB Thors and an unknown RAM: none, as before.
+     * pick). The 16 GB Thors and an unknown RAM: none, as before. Review 12-18: the pick names the Thors, so a release build caps
+     * only an AYN Thor ([isThor]); a test build keeps the 8 GB class rule of 12-02 (any device), and the 12 GB class cap is the
+     * Thors' in every build (no test build capped a 12 GB device before). Another 8 / 12 GB phone's release build: none, as before.
      */
     fun budgetCapMb(totalMb: Long, lite: Boolean, deviceName: String?, testBuild: Boolean, on: Boolean): Int? = when {
         !on -> null
         isDuo(deviceName) -> if (testBuild) BUDGET_CAP_DUO_MB else null
-        eightGbClass(totalMb, lite, deviceName) -> BUDGET_CAP_MB
-        twelveGbClass(totalMb, lite, deviceName) -> BUDGET_CAP_12GB_MB
+        eightGbClass(totalMb, lite, deviceName) -> if (testBuild || isThor(deviceName)) BUDGET_CAP_MB else null
+        twelveGbClass(totalMb, lite, deviceName) -> if (isThor(deviceName)) BUDGET_CAP_12GB_MB else null
         else -> null
     }
 
@@ -241,9 +247,10 @@ object GameVideoMemory {
      * LIGHT 8'S TWO DXVK OPTIONS ON THE 12 GB CLASS (issue 56, the owner's pick 2026-12-18 "12 GB: Light 8 DXVK options"): fewer shader
      * compiles at once at a world or zone load, and pipelines not used lately let go over a long session, in every build, the cap
      * setting on. Only the DXVK options: the companion's own Light 8 (DeviceTier.light8: caches, holds, trims) stays the 8 GB Thors'.
-     * The 16 GB Thors: as before (pure)
+     * The 16 GB Thors: as before. The 12 GB Thors only ([isThor]; review 12-18): another 12 GB phone, as before (pure)
      */
-    fun light8Dxvk12(totalMb: Long, lite: Boolean, deviceName: String?, on: Boolean): Boolean = on && twelveGbClass(totalMb, lite, deviceName)
+    fun light8Dxvk12(totalMb: Long, lite: Boolean, deviceName: String?, on: Boolean): Boolean =
+        on && isThor(deviceName) && twelveGbClass(totalMb, lite, deviceName)
 
     /** the container's extra variables for [capMb] ("" = none); no spaces inside a value (the container's env string splits on them) */
     fun budgetEnv(capMb: Int?): String = if (capMb != null && capMb > 0) "$ENV_VMEM=$capMb $ENV_BLACKLIST=$BUDGET_EXT" else ""
@@ -318,8 +325,8 @@ object GameVideoMemory {
     /**
      * AFTER A MEMORY KILL: A LIGHTER NEXT LAUNCH (issue 56, the owner's pick 2026-12-18 "After a memory kill: lighter next launch"; one
      * report held three kills in 5 minutes, the player pressing Play again at once). Read at Play: Android's record of a LOW_MEMORY
-     * exit of DS Forever in the last [RECENT_KILL_MS] that hit it in front or holding real memory (never a cached, tiny background
-     * clean-up: LastRun.offer's rule) makes THIS launch a tight one, the cap setting on: the budget cap ([tightBudgetMb]) and Light 8's
+     * exit of DS Forever in the last [RECENT_KILL_MS] that hit it in front or in a service (importance below
+     * [LastRun.IMPORTANCE_CACHED], as while the game runs) makes THIS launch a tight one, the cap setting on: the budget cap ([tightBudgetMb]) and Light 8's
      * DXVK options, on every RAM class including the 16 GB Thors. Only reported sizes and DXVK options change; nothing of the game's.
      */
     const val RECENT_KILL_MS = 30L * 60_000L
@@ -328,9 +335,13 @@ object GameVideoMemory {
     /** one of Android's exit records, as read (pure input) */
     data class Exit(val reason: Int, val timestamp: Long, val importance: Int, val pssKb: Long)
 
-    /** how long ago the latest qualifying low-memory exit was at [now] (ms), null = none in [RECENT_KILL_MS] (pure) */
+    /**
+     * how long ago the latest qualifying low-memory exit was at [now] (ms), null = none in [RECENT_KILL_MS] (pure). Review 12-18: the
+     * exit record never says the game ran, so a cached exit (importance [LastRun.IMPORTANCE_CACHED] and up: Android tidying the
+     * background after a normal session, however much it held) is never a game kill; only one in front or in a service counts
+     */
     fun recentLowMemKill(exits: List<Exit>, now: Long): Long? = exits
-        .filter { it.reason == REASON_LOW_MEMORY && LastRun.offer(it.reason, it.importance, it.pssKb, gameRunning = true) }
+        .filter { it.reason == REASON_LOW_MEMORY && it.importance < LastRun.IMPORTANCE_CACHED }
         .map { now - it.timestamp }.filter { it in 0..RECENT_KILL_MS }.minOrNull()
 
     /** a recent kill makes the launch tight (pure): a kill found and a known RAM (or the Duo by name) */

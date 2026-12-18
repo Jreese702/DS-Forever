@@ -52,6 +52,21 @@ class GameVideoMemoryBudgetTest {
         assertEquals("no cap: no variables", "", G.budgetEnv(null))
     }
 
+    @Test fun releaseBuildsCapOnlyTheThors() {
+        // review 12-18: the pick was "2560 MB on 8 GB Thors" / 3072 on the 12 GB units (Thor Pros); another 8 / 12 GB phone's
+        // release build gets no budget cap, as before; its test build keeps the 8 GB class rule of 12-02
+        val phone = "samsung SM-A546B"
+        assertNull("8 GB phone, release", G.budgetCapMb(7_191L, false, phone, testBuild = false, on = true))
+        assertEquals("8 GB phone, test build (as before)", 2560, G.budgetCapMb(7_191L, false, phone, testBuild = true, on = true))
+        assertNull("12 GB phone, release", G.budgetCapMb(11_265L, false, phone, testBuild = false, on = true))
+        assertNull("12 GB phone, test build (none before either)", G.budgetCapMb(11_265L, false, phone, testBuild = true, on = true))
+        assertNull(G.budgetClass(7_191L, false, phone, false, true))
+        assertEquals("8 GB class", G.budgetClass(7_191L, false, phone, true, true))
+        assertNull("no device name", G.budgetCapMb(7_191L, false, null, testBuild = false, on = true))
+        assertTrue(G.isThor("AYN AYN Thor")); assertTrue(G.isThor("ayn Odin2")); assertTrue(G.isThor(" AYN Thor Lite"))
+        assertFalse(G.isThor("AYNX Thor")); assertFalse(G.isThor("samsung AYN")); assertFalse(G.isThor(null)); assertFalse(G.isThor(""))
+    }
+
     @Test fun theDuoByName() {
         assertTrue(G.isDuo("Retroid Retroid Pocket Duo")); assertTrue(G.isDuo("RETROID POCKET DUO"))
         assertFalse(G.isDuo("Retroid Retroid Pocket 5")); assertFalse(G.isDuo(null)); assertFalse(G.isDuo("AYN AYN Thor"))

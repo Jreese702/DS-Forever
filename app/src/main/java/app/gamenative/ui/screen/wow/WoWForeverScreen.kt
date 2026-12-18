@@ -1715,7 +1715,7 @@ private fun videoMemoryChoice(context: Context, gpu: GpuProfile): VideoMemoryCho
     }
     // fix/duo-vmem-budget (the user's pick 2026-12-02 "Cap the driver's report"): the Wrapper reports a smaller heap and hides
     // VK_EXT_memory_budget, so the game's budget is that size, not the driver's 8-11 GB. Issue 56 (the owner's pick 2026-12-18 "GPU budget
-    // cap in releases"): every build now, 2560 MB on the 8 GB Thors, 3072 MB on the 12 GB class (the Duo's 1536 stays test-only)
+    // cap in releases"): every build now, 2560 MB on the 8 GB Thors, 3072 MB on the 12 GB Thors (the Duo's 1536 stays test-only)
     val budget = G.budgetWithSwap(G.budgetCapMb(total, lite, name, test, on), tight, on, total, lite, name)
     val budgetLine = G.budgetLine(budget, total, name, test,
         G.budgetWhy(G.budgetClass(total, lite, name, test, on), swapTight && on, killTight && on))
