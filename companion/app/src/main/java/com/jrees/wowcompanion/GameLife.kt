@@ -73,9 +73,8 @@ object GameLife {
 
     fun started(now: Long = System.currentTimeMillis()) {
         startedAt = now; worldSeen = false; ended = false; note = null; closer = null; loads = 0; loadingAt = 0L; worldAt = 0L; loadEndAt = 0L
-        lastLoadAt = 0L
+        lastLoadAt = 0L; lastCrash = null
         leftAt = 0L
-        lastCrash = null
         runCatching { LoadHold.windowStarted() }                   // Light 8: a new game's window (nothing to clear on another Thor)
         DiagLog.event("game", "started")
         LastRun.gameStarted(now)                                   // 1.0.17: kept across the app's own death
