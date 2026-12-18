@@ -163,7 +163,25 @@ class AddonsSlowWorldLoadTest {
         assertTrue(ww.pending)
         assertEquals(NativeLogin.WorldWord.Say.NOT_LOADED, ww.doc("bye", t + 5))
         assertEquals(NativeLogin.WorldWord.Say.NONE, ww.tick(t + 10_000L))
-        assertEquals("said once", NativeLogin.WorldWord.Say.NONE, ww.doc("cap", t + 20_000L))
+        assertEquals("a second bye is no news", NativeLogin.WorldWord.Say.NONE, ww.doc("bye", t + 20_000L))
+    }
+
+    @Test fun theReloginAfterTheByesFlushIsStillSaid() {
+        // the 711 run as NativeLogin.worldSeen feeds it (one WorldWord per client run, reset only at the run's first document): the
+        // flush ends in the bye, rearm's re-login reaches the real world in the same run, and its hello says "in the world"
+        val ww = NativeLogin.WorldWord()
+        val t = past + 129_000L
+        assertEquals(NativeLogin.WorldWord.Say.NONE, ww.doc("cap", t))
+        assertEquals(NativeLogin.WorldWord.Say.NOT_LOADED, ww.doc("bye", t + 1))
+        assertFalse(ww.pending)
+        assertEquals(NativeLogin.WorldWord.Say.NONE, ww.tick(t + 60_000L))
+        assertEquals(NativeLogin.WorldWord.Say.IN_WORLD, ww.doc("hello", t + 90_000L))
+        assertEquals("said once for that world", NativeLogin.WorldWord.Say.NONE, ww.doc("full", t + 90_001L))
+        // no hello (the app came up later): the re-login world's first document stands 3 s with no bye
+        val w2 = NativeLogin.WorldWord()
+        w2.doc("cap", t); w2.doc("bye", t + 1)
+        assertEquals(NativeLogin.WorldWord.Say.NONE, w2.doc("full", t + 90_000L))
+        assertEquals(NativeLogin.WorldWord.Say.IN_WORLD, w2.tick(t + 90_000L + NativeLogin.SETTLE_MS))
     }
 
     @Test fun aRealWorldIsSaidOnce() {

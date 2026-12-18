@@ -557,6 +557,8 @@ object NativeLogin {
      * flush, two minutes after the sign-in, for a world that never finished loading. So the line waits: the add-on's hello (Core's
      * start, at PLAYER_LOGIN / PLAYER_ENTERING_WORLD) says it at once; any other first document only once [SETTLE_MS] passed with no
      * bye after it (a later document or [worldWordTick]); a bye before that drops it and says what happened instead. Main thread.
+     * After that NOT_LOADED it waits again (review of the 711 leftovers): the re-login [rearm] writes at that bye reaches the real world
+     * in the same client run, and its hello must still say "in the world" ([worldSeen] resets it only at the run's first document).
      */
     class WorldWord(private val settleMs: Long = SETTLE_MS) {
         enum class Say { NONE, IN_WORLD, NOT_LOADED }
@@ -565,7 +567,7 @@ object NativeLogin {
         fun doc(type: String, now: Long): Say {
             if (done) return Say.NONE
             return when {
-                type == "bye" -> if (pendingAt != 0L) { pendingAt = 0L; done = true; Say.NOT_LOADED } else Say.NONE
+                type == "bye" -> if (pendingAt != 0L) { pendingAt = 0L; Say.NOT_LOADED } else Say.NONE
                 type == "hello" -> say()
                 pendingAt == 0L -> { pendingAt = now; Say.NONE }
                 now - pendingAt >= settleMs -> say()
