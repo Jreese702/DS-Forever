@@ -75,7 +75,7 @@ class SettingsTabsTest {
             // the user, 2026-11-14 ("build it"): Windows ID under Game account
             G.ACCOUNT to listOf("Battle.net login", "Game account", "Windows ID", "Battle.net sign-in"),
             // the user's pick 2026-11-23 ("Both (Recommended)"): the opt-in test graphics driver, its own group under Account
-            G.GRAPHICS to listOf("Graphics driver"),
+            G.GRAPHICS to listOf("Graphics driver", "Shader cache"),
             G.HELP to listOf("Problem report", "Reload game UI", "Status"),
             // 2026-11-19: Reset to defaults, four buttons; Support the Project last, under them
             G.RESET to listOf("Reset settings", "Reset layouts", "Reset skills", "Reset everything"),
@@ -215,7 +215,9 @@ class SettingsTabsTest {
             // Sleep (the user's ruling 2026-12-05): Performance, after Stream settings
             listOf("Sleep", "Rested area", "Elsewhere") +
             // More bars (issue 653, the user 2026-12-15): Bottom screen > Tap-to-cast bar, after Show in combat
-            listOf("More bars")
+            listOf("More bars") +
+            // issue 715's follow-up (12-18): General > Graphics, Shader cache's Clear (inside the launcher)
+            listOf("Shader cache")
         val now = B.values().flatMap { it.rows }
         // split-hud (the user, 2026-11-17: "we need to split out the Buffs controller UI and XP bar"): one row is three
         val split = before - "Controller bars, buffs and XP" + listOf("Controller UI", "Buffs", "XP bar")

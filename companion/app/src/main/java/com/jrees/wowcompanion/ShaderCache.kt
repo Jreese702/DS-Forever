@@ -119,6 +119,81 @@ object ShaderCache {
     fun markClear(dir: File? = current): Boolean =
         dir != null && dir.isDirectory && runCatching { File(dir, CLEAR_NEXT).writeText("${System.currentTimeMillis()}\n"); true }.getOrDefault(false)
 
+    // ------------------------------------------------------------------ the player's clear (Settings > General > Graphics)
+
+    /*
+     * ISSUE 715'S FOLLOW-UP (picked 12-18, "Leftover small fixes"): Settings > General > Graphics > Shader cache, a Clear button that
+     * deletes the per-driver folders [prepare] made (and Mesa's old shared ones, should any be there again), only while the game is
+     * not running, after a second tap within [ClearButton.ARM_MS] (the app's own Tap again, as Reload game UI), with a short word
+     * after. The game compiles its shaders again at the next Play (slower loads once). [OLD_CLEARED] stays: the one-time clear is done.
+     */
+    /** the container's home as the launcher's ImageFs has it (<files>/imagefs/home/xuser, a link to the container's own folder) */
+    fun containerHome(filesDir: File): File = File(filesDir, "imagefs/home/xuser")
+
+    /** the row is offered only inside the launcher (it runs the game's container and so its shader cache) */
+    fun rowShown(): Boolean = LauncherHooks.pkg != null
+
+    /** what [clearAll] deleted: folders and bytes */
+    data class Cleared(val folders: Int, val bytes: Long) {
+        fun line(): String = "shader cache: cleared by the player ($folders folder${if (folders == 1) "" else "s"}, ${bytes / (1024 * 1024)} MB)"
+    }
+
+    /** deletes every driver build's folder under [ROOT] and Mesa's old shared folders in [home]'s .cache; never makes a folder */
+    fun clearAll(home: File): Cleared {
+        val cache = File(home, ".cache")
+        if (!cache.isDirectory) return Cleared(0, 0L)
+        var n = 0; var bytes = 0L
+        val dirs = File(cache, ROOT).listFiles { f -> f.isDirectory }.orEmpty().toList() +
+            OLD.map { File(cache, it) }.filter { it.exists() }
+        for (d in dirs) { bytes += sizeOf(d); d.deleteRecursively(); n++ }
+        return Cleared(n, bytes)
+    }
+
+    /**
+     * the Clear button's own state (pure over the clock: the tests drive it): the first press arms it ("Tap again" for [ARM_MS]), the
+     * second clears; never while the game runs ("Close the game first"); the outcome's word for [NOTE_MS]
+     */
+    class ClearButton {
+        enum class Press { ARMED, CLEAR, BLOCKED, BUSY }
+        private var armedAt = 0L
+        private var noteAt = 0L
+        private var note: String? = null
+        var busy = false; private set
+        fun press(now: Long, gameRunning: Boolean): Press {
+            if (busy) return Press.BUSY
+            if (gameRunning) { armedAt = 0L; say(BLOCKED, now); return Press.BLOCKED }
+            if (armedAt != 0L && now - armedAt < ARM_MS) { armedAt = 0L; note = null; busy = true; return Press.CLEAR }
+            armedAt = now; note = null
+            return Press.ARMED
+        }
+        /** the clear ended: [c] what it deleted, null = it failed */
+        fun done(now: Long, c: Cleared?) {
+            busy = false
+            say(when { c == null -> FAILED; c.folders == 0 -> NOTHING; else -> CLEARED }, now)
+        }
+        private fun say(w: String, now: Long) { note = w; noteAt = now }
+        /** the button's words now */
+        fun word(now: Long): String = when {
+            busy -> CLEARING
+            armedAt != 0L && now - armedAt < ARM_MS -> TAP_AGAIN
+            else -> CLEAR
+        }
+        /** the word beside the button now (null = none) */
+        fun note(now: Long): String? = note?.takeIf { now - noteAt < NOTE_MS }
+        /** the button is armed now (drawn pressed) */
+        fun armed(now: Long): Boolean = !busy && armedAt != 0L && now - armedAt < ARM_MS
+    }
+    const val ARM_MS = 3_000L
+    const val NOTE_MS = 3_000L
+    const val ROW_ID = "Shader cache"
+    const val CLEAR = "Clear"
+    const val TAP_AGAIN = "Tap again"
+    const val CLEARING = "Clearing"
+    const val CLEARED = "Cleared"
+    const val NOTHING = "Nothing to clear"
+    const val BLOCKED = "Close the game first"
+    const val FAILED = "Couldn't clear"
+
     private fun sizeOf(f: File): Long = runCatching { f.walkTopDown().filter { it.isFile }.sumOf { it.length() } }.getOrDefault(0L)
 
     // ------------------------------------------------------------------ the game's end
