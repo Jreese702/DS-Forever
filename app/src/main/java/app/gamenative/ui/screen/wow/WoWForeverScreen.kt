@@ -1680,11 +1680,28 @@ private fun videoMemoryChoice(context: Context, gpu: GpuProfile): VideoMemoryCho
         fun mb(k: String) = mem.firstOrNull { it.startsWith("$k:") }?.split(Regex("\\s+"))?.getOrNull(1)?.toLongOrNull()?.div(1024L) ?: -1L
         mb("SwapTotal") to mb("SwapFree")
     }.getOrDefault(-1L to -1L)
-    val tight = G.tightSwap(total, swapT, swapF)
-    val swapLine = G.swapLine(swapT, swapF, tight, on)
+    val swapTight = G.tightSwap(total, swapT, swapF)
+    val swapLine = G.swapLine(swapT, swapF, swapTight, on)
     Timber.i("Container graphics: %s", swapLine)
     com.jrees.wowcompanion.MemWatch.note("launch: $swapLine")
-    val light8 = runCatching { tier.light8() }.getOrDefault(false) || (tight && on)
+    val lite = runCatching { tier.isLite() }.getOrDefault(false)
+    // issue 56 (the owner's pick 2026-12-18 "After a memory kill: lighter next launch"): Android's record of a low-memory kill of DS
+    // Forever in the last 30 min makes this launch a tight one too (GameVideoMemory.recentLowMemKill), every RAM class, this launch only
+    val killAge = runCatching {
+        if (Build.VERSION.SDK_INT < 30) null else {
+            val am = context.getSystemService(android.app.ActivityManager::class.java)
+            G.recentLowMemKill(am.getHistoricalProcessExitReasons(context.packageName, 0, 10)
+                .map { com.jrees.wowcompanion.GameVideoMemory.Exit(it.reason, it.timestamp, it.importance, it.pss) }, System.currentTimeMillis())
+        }
+    }.getOrNull()
+    val killTight = G.killTight(killAge, total, name)
+    G.killLine(killAge, killTight, on)?.let { k ->
+        Timber.i("Container graphics: %s", k)
+        com.jrees.wowcompanion.MemWatch.note("launch: $k")
+    }
+    val tight = swapTight || killTight
+    // issue 56 (the owner's pick 2026-12-18 "12 GB: Light 8 DXVK options"): the 12 GB class gets Light 8's two DXVK options too
+    val light8 = runCatching { tier.light8() }.getOrDefault(false) || (tight && on) || G.light8Dxvk12(total, lite, name, on)
     // fix/duo-dxvk-gpl (the owner 2026-12-03 after the Duo's Ironforge kill: "we really need to build a fix for that. its a critical
     // stopper" / "in game settings are probably not going to be a long term fix. you need to get creative and pioneer this"; on 1562 /
     // 1563 its kgsl still climbs 1.37 -> ~2.0 GB at ~20 fps with 50 ms+ hitches): the Retroid Pocket Duo only, test builds, the cap
@@ -1696,14 +1713,16 @@ private fun videoMemoryChoice(context: Context, gpu: GpuProfile): VideoMemoryCho
         Timber.i("Container graphics: %s", l8)
         com.jrees.wowcompanion.MemWatch.note("launch: $l8")
     }
-    // fix/duo-vmem-budget (the user's pick 2026-12-02 "Cap the driver's report"): the 8 GB class (the Duo, the 8 GB Thors), test builds
-    // only - the Wrapper reports a 2560 MB heap and hides VK_EXT_memory_budget, so the game's budget is 2.5 GB, not the driver's 11 GB
-    val lite = runCatching { tier.isLite() }.getOrDefault(false)
+    // fix/duo-vmem-budget (the user's pick 2026-12-02 "Cap the driver's report"): the Wrapper reports a smaller heap and hides
+    // VK_EXT_memory_budget, so the game's budget is that size, not the driver's 8-11 GB. Issue 56 (the owner's pick 2026-12-18 "GPU budget
+    // cap in releases"): every build now, 2560 MB on the 8 GB Thors, 3072 MB on the 12 GB class (the Duo's 1536 stays test-only)
     val budget = G.budgetWithSwap(G.budgetCapMb(total, lite, name, test, on), tight, on, total, lite, name)
-    val budgetLine = G.budgetLine(budget, total, name, test)
+    val budgetLine = G.budgetLine(budget, total, name, test,
+        G.budgetWhy(G.budgetClass(total, lite, name, test, on), swapTight && on, killTight && on))
     Timber.i("Container graphics: %s", budgetLine)
     com.jrees.wowcompanion.MemWatch.note("launch: $budgetLine")
-    if (budget != null) com.jrees.wowcompanion.MemWatch.launchGfx = G.short(cap, on, budget)
+    // every choice in the WCMEM lines (issue 56, 12-18): "vcap 3072, vbud 3072, dx8, kill"
+    com.jrees.wowcompanion.MemWatch.launchGfx = G.short(cap, on, budget, light8, swapTight, killTight)
     // fix/duo-city-memory: BC emulated on the phone's own driver, 8 GB class, test builds: the emulated textures as 8x8 ASTC (quality low)
     val quality = G.wrapperQuality(system, vk, G.eightGbClass(total, runCatching { tier.isLite() }.getOrDefault(false), name), test)
     if (system) {
