@@ -409,6 +409,11 @@ def main():
                if v["hp"][2] - v["hp"][0] > col * k + 1e-6 or abs((v["mp"][2] - v["mp"][0]) - (v["hp"][2] - v["hp"][0])) > 1e-6}
         chk("hub40: %s: %d bars, each <= one column (%.1f px), under the target bar's %.1f" % (nm, len(bars), col * k, tb[2] - tb[0]),
             len(bars) == sh["n"] - 1 and not bad and all(v["hp"][2] - v["hp"][0] < tb[2] - tb[0] for v in bars.values()), bad)
+        if sh["n"] == 2:
+            # A lone member used to stretch across both columns (510 px).
+            hp_bar = bars["party1"]["hp"] if "party1" in bars else None
+            chk("hub40: %s: a lone member fills exactly one column" % nm,
+                hp_bar is not None and abs(hp_bar[2] - hp_bar[0] - col * k) < 1e-6, hp_bar)
         L0 = rig.rect(P.petL) if sh["pet"] else None
         if not sh["mode"]:
             badp = {u: v["hp"][0] for u, v in bars.items() if abs(v["hp"][0] - (PF.X + PF.BAR_X) * k) > 1e-6
@@ -631,12 +636,6 @@ def main():
                     if a[0] < n[2] and n[0] < a[2] and a[1] < n[3] and n[1] < a[3]:
                         hit.append((i, j))
             chk("hub41: %s (K %s): no row's ring over another row's name" % (nm, uih or 1080), not hit, hit)
-    # A lone member used to stretch across both columns (510 px).
-    rig = rtp.Rig()
-    rig.scene(rtp.shapes()["party2"])
-    widths = {u: v["hp"][2] - v["hp"][0] for u, v in rig.party_bars().items()}
-    chk("hub40: a lone member fills exactly one column", set(widths) == {"party1"}
-        and abs(widths["party1"] - col * rig.G.UIParent.hh / 1080) < 1e-6, widths)
     # uf15 / at8 (the user, 2026-11-12: "the target bars cast bar is too squished into it", "the aggro tint looks like its floating"):
     # the pips / cast bar start clear of the HUD rim's visible lower lip (4 texels, k = 3 px at 1080) plus a gap; the tint round the
     # health bar only, its outline on the rim's visible edge (3 texels out) on every side

@@ -8,7 +8,7 @@ A secret here is STRICT: comparing two of them, indexing one, adding, concatenat
 client refuses them. type() of a secret field says what the client's would ("number" for a duration / icon / count, "string" for a
 dispel type): the review of 71b6616d - a table-typed secret never reached num()'s compare. And a self-compare (x == x / x ~= x, the
 NaN tests) raises on a secret: Lua never calls __eq for one object against itself, so the rig rewrites those sites in the loaded
-Trail.lua / Hub.lua (both builds) into SELFCMP(x, op), plain values unchanged. Modes:
+Trail.lua / Hub.lua into SELFCMP(x, op), plain values unchanged. Modes:
   plain   out of a fight: plain AuraData
   fields  every field secret except auraInstanceID (icons straight to SetTexture, times to the setter, re-read many times)
   throw   the index loop raises; GetUnitAuraInstanceIDs + GetAuraDataByAuraInstanceID answer (the IDs route)
@@ -149,13 +149,19 @@ def main():
     rig = make()
     G, P = rig.G, rig.P
     chk("prd17 / uf19 (uf18 the target plate pass + uf19 the snapped spot, uf20 the smooth rim, uf21 its old notched corner): the version tags", int(P.V[3:]) >= 17 and int(rig.UF.V[2:]) >= 22, (P.V, rig.UF.V))      # (the layout editor: prd18 / uf23 or later)
-    trail, nt = strict(read(TRAIL_REL))
+    _, nt = strict(read(TRAIL_REL))
     chk("the rig's strict self-compare: Trail.lua's NaN tests rewritten (%d sites)" % nt, nt >= 4, nt)
     # Current aura paths can filter secrets before num() sees them. Exercise the
     # HUD's reader directly too: comparing a secret to itself used to throw.
-    hud = trail.split("local P = WC.prd", 1)[1]
-    reader = re.search(r'local function num\(v\).*', hud).group()
-    safe = rig.L.execute(reader + '''
+    safe = rig.L.execute('''
+        local num
+        local i = 1
+        while true do
+            local name, fn = debug.getupvalue(WowCompanion.prd.drawAuras, i)
+            assert(name, "drawAuras no longer captures num; update the HUD reader check")
+            if name == "num" then num = fn; break end
+            i = i + 1
+        end
         local duration = AUR.secret("number")
         local ok, value = pcall(num, duration)
         return issecretvalue(duration) and ok and value == nil and num(15) == 15 and num(0/0) == nil

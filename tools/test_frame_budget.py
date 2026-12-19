@@ -60,7 +60,6 @@ assert HOOK_AT in src, "Safety.lua's encFast moved: update the hook"
 ws.SRC[SAFETY] = src.replace(HOOK_AT, HOOK_AT + "    if t == \"table\" and ENC_SEEN then ENC_SEEN(v) end\n", 1)
 
 PRE = r'''
-C_AddOns = { GetAddOnMetadata = function() return "Local" end }
 LOG = {}
 C_Log = { LogMessage = function(s) LOG[#LOG + 1] = s; return true end }
 -- RegisterUnitEvent with its units honoured (the game delivers a unit event only for the units asked)
