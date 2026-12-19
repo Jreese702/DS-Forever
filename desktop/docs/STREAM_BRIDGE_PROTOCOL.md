@@ -308,7 +308,7 @@ sees the PC there.
   starts its tries over. It gives up after 3 failed makes (or screens its Sunshine didn't list) in a Thor session - a real screen is
   streamed, or a headless PC says "PC needs a virtual screen" (`problem` "needs_screen") - and tries again only when the Thor
   reconnects, on this message, or on a Test. No answer.
-- `{"t":"addons_status"}` / `{"t":"addons_install"}` → `{"t":"addons",...}`. On connection with WoW closed, the Thor requests an install from Desktop's bundle. If automatic installation is enabled, Desktop replaces differing files even for newer sets, skipping any running WoW flavor.
+- `{"t":"addons_status"}` / `{"t":"addons_install"}` → `{"t":"addons",...}`. When WoW is closed, the client requests an install from Desktop's bundle on connection. If automatic installation is enabled, Desktop replaces differing files even for newer sets, skipping any running WoW flavor.
 - **The Thor's add-ons on the PC** *(Desktop 0.2.40; the user 2026-11-18: "My desktop seems to be missing the required addons for the
   app like polestar and questie", "questie especially", "part of the DS forever startup should be maintaining/updating enabled addons")*.
   - Thor → `{"t":"addons_want","v":1,"acct":"<SvSync's account hash>","questiedb":{"want":true},"managed":[{"id","key","title","tag",

@@ -304,7 +304,7 @@ namespace DsfDesktop.App
             AddonLine = Addons.ToString();
         }
 
-        enum AddonInstallTrigger { Startup, ThorConnection, Manual }
+        enum AddonInstallTrigger { Startup, BridgeRequest, Manual }
 
         /// <summary>install into every WoW Forever flavor present (both folders exist around the launch)</summary>
         string InstallAll(AddonInstallTrigger trigger)
@@ -349,7 +349,7 @@ namespace DsfDesktop.App
 
         public Dictionary<string, object> AddonsInstall()
         {
-            var line = InstallAll(AddonInstallTrigger.ThorConnection);
+            var line = InstallAll(AddonInstallTrigger.BridgeRequest);
             var d = AddonsStatus();
             d["result"] = line;
             return d;

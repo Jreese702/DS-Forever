@@ -129,7 +129,7 @@ namespace DsfDesktop.Tests
                 A.False(Directory.Exists(Path.Combine(dir, "WowCompanion")), "auto-install is off");
                 var pc = new PcAddons(ctl.Paths.DataDir, null, () => false);
                 ctl.AddonsWant(new PcWant { QuestieDb = false }.ToJson(), null);
-                A.False(File.Exists(pc.WantFile), "a disabled sync must not save the Thor's list");
+                A.False(File.Exists(pc.WantFile), "a disabled sync must not save the client's list");
                 ctl.InstallAddons();
                 A.Eq(478, AddonInstaller.ReadStamp(dir).Value, "manual install works with auto-install off");
 
@@ -153,7 +153,7 @@ namespace DsfDesktop.Tests
         }
 
         [Test]
-        public static void AutomaticInstallSkipsTheRunningGame()
+        public static void AutomaticInstallSkipsOnlyTheRunningGame()
         {
             var loopback = Environment.GetEnvironmentVariable("DSF_LOOPBACK");
             try
@@ -162,16 +162,18 @@ namespace DsfDesktop.Tests
                 using var ctl = EndToEnd.Make(t, out _);
                 ctl.Paths.AddonSource = t.P("src");
                 MakeSource(t, 478, SetA);
+                var forever = Directory.CreateDirectory(Path.Combine(ctl.Settings.WowRoot, WowFlavors.Forever));
+                var exe = Path.Combine(forever.FullName, "Wow.exe");
+                File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), exe);
                 ctl.LocateWow();
                 ctl.Settings.AutoAddons = true;
-                var exe = Path.Combine(ctl.Wow.FlavorDir(ctl.Flavor), "WowB.exe");
-                File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), exe, true);
                 using var game = Process.Start(new ProcessStartInfo(exe, "-n 30 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true });
                 try
                 {
                     var result = ctl.AddonsInstall();
                     A.True(result["result"].ToString().Contains("WoW is running"));
-                    A.False(Directory.Exists(Path.Combine(ctl.Wow.AddOnsDir(ctl.Flavor), "WowCompanion")));
+                    A.False(Directory.Exists(Path.Combine(ctl.Wow.AddOnsDir(WowFlavors.Forever), "WowCompanion")));
+                    A.Eq(478, AddonInstaller.ReadStamp(ctl.Wow.AddOnsDir(WowFlavors.Beta)).Value, "the closed game still gets the bundle");
                 }
                 finally
                 {
