@@ -46,6 +46,7 @@ namespace DsfDesktop.App
 
         public void AddonsWant(Dictionary<string, object> m, BridgeSession session)
         {
+            if (!Settings.AutoAddons) return;
             var w = PcWant.Parse(m, out var why);
             if (w == null) { Log.I("pc add-ons: the Thor's list not read (" + why + ")"); return; }
             Pc().SaveWant(w);
@@ -73,7 +74,8 @@ namespace DsfDesktop.App
                 try
                 {
                     var dir = FlavorDirOrNull;
-                    if (dir == null) { PcAddonLine = "game folder not found"; Log.I("pc add-ons (" + why + "): game folder not found"); }
+                    if (!Settings.AutoAddons) PcAddonLine = "automatic installation disabled";
+                    else if (dir == null) { PcAddonLine = "game folder not found"; Log.I("pc add-ons (" + why + "): game folder not found"); }
                     else
                     {
                         // the enabled state goes into the account the Thor signs in with (its hash; WowSvSync's pick), else every account

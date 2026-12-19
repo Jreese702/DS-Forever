@@ -113,6 +113,45 @@ namespace DsfDesktop.Tests
         }
 
         [Test]
+        public static void ConnectingDoesNotForceDesktopAddonsOntoThePc()
+        {
+            var loopback = Environment.GetEnvironmentVariable("DSF_LOOPBACK");
+            try
+            {
+                using var t = new Tmp();
+                using var ctl = EndToEnd.Make(t, out _);
+                ctl.Paths.AddonSource = t.P("src");
+                MakeSource(t, 478, SetA);
+                ctl.LocateWow();
+                var dir = ctl.Wow.AddOnsDir(ctl.Flavor);
+                ctl.AddonsInstall();
+                A.False(Directory.Exists(Path.Combine(dir, "WowCompanion")), "auto-install is off");
+                ctl.Settings.AutoAddons = true;
+                ctl.AddonsInstall();
+                A.Eq(478, AddonInstaller.ReadStamp(dir).Value, "initial install");
+                var core = Path.Combine(dir, "WowCompanion", "Core.lua");
+                File.WriteAllText(core, "-- custom");
+                ctl.AddonsInstall();
+                A.Eq("-- custom", File.ReadAllText(core), "same set with local changes");
+                File.WriteAllText(Path.Combine(dir, "WowCompanion", AddonInstaller.Stamp), "531\n");
+                ctl.AddonsInstall();
+                A.Eq(531, AddonInstaller.ReadStamp(dir).Value, "no downgrade on connect");
+                Directory.Delete(Path.Combine(dir, "WowCompanionQuests"), true);
+                ctl.AddonsInstall();
+                A.Eq("-- custom", File.ReadAllText(core), "missing module does not justify a downgrade");
+                A.Eq(531, AddonInstaller.ReadStamp(dir).Value);
+                File.Delete(Path.Combine(dir, "WowCompanion", AddonInstaller.Stamp));
+                ctl.AddonsInstall();
+                A.Eq("-- custom", File.ReadAllText(core), "unknown version in a partial installation");
+                File.WriteAllText(Path.Combine(dir, "WowCompanion", AddonInstaller.Stamp), "531\n");
+                MakeSource(t, 533, SetA);
+                ctl.AddonsInstall();
+                A.Eq(533, AddonInstaller.ReadStamp(dir).Value, "a newer bundle can repair the install");
+            }
+            finally { Environment.SetEnvironmentVariable("DSF_LOOPBACK", loopback); }
+        }
+
+        [Test]
         public static void UpdateRemovesStaleFilesOnlyInsideOurFolders()
         {
             using (var t = new Tmp())

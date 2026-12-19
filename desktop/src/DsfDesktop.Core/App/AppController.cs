@@ -309,8 +309,11 @@ namespace DsfDesktop.App
         {
             var m = Manifest();
             if (m == null) return "the add-on set isn't bundled";
-            if (Wow == null) return "game folder not found";
-            var lines = Wow.Flavors.Select(f => f + ": " + AddonInstaller.Install(m, Path.Combine(Paths.AddonSource, "addons"), Wow.AddOnsDir(f), Paths.Backups, force)).ToList();
+            var game = Wow;
+            if (game == null) return "game folder not found";
+            var lines = game.Flavors.Select(f => f + ": " + (!force && WowWindow.RunningIn(game.FlavorDir(f))
+                ? "add-ons: WoW is running"
+                : AddonInstaller.Install(m, Path.Combine(Paths.AddonSource, "addons"), game.AddOnsDir(f), Paths.Backups, force))).ToList();
             var line = string.Join("; ", lines);
             Log.I(line);
             RefreshAddons();
@@ -335,7 +338,8 @@ namespace DsfDesktop.App
 
         public Dictionary<string, object> AddonsInstall()
         {
-            var line = InstallAll(true);
+            // The Thor asks automatically on connection, not as a manual reinstall.
+            var line = Settings.AutoAddons ? InstallAll(false) : "add-ons: automatic installation disabled";
             var d = AddonsStatus();
             d["result"] = line;
             return d;
