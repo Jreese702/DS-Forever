@@ -304,16 +304,27 @@ namespace DsfDesktop.App
             AddonLine = Addons.ToString();
         }
 
+        enum AddonInstallTrigger { Startup, ThorConnection, Manual }
+
         /// <summary>install into every WoW Forever flavor present (both folders exist around the launch)</summary>
-        string InstallAll(bool force)
+        string InstallAll(AddonInstallTrigger trigger)
         {
+            bool automatic = trigger != AddonInstallTrigger.Manual;
+            if (automatic && !Settings.AutoAddons) return "add-ons: automatic installation disabled";
+            bool force = trigger != AddonInstallTrigger.Startup;
             var m = Manifest();
             if (m == null) return "the add-on set isn't bundled";
             var game = Wow;
             if (game == null) return "game folder not found";
-            var lines = game.Flavors.Select(f => f + ": " + (!force && WowWindow.RunningIn(game.FlavorDir(f))
-                ? "add-ons: WoW is running"
-                : AddonInstaller.Install(m, Path.Combine(Paths.AddonSource, "addons"), game.AddOnsDir(f), Paths.Backups, force))).ToList();
+            var source = Path.Combine(Paths.AddonSource, "addons");
+            var lines = new List<string>();
+            foreach (var flavor in game.Flavors)
+            {
+                var result = automatic && WowWindow.RunningIn(game.FlavorDir(flavor))
+                    ? "add-ons: WoW is running"
+                    : AddonInstaller.Install(m, source, game.AddOnsDir(flavor), Paths.Backups, force);
+                lines.Add(flavor + ": " + result);
+            }
             var line = string.Join("; ", lines);
             Log.I(line);
             RefreshAddons();
@@ -321,9 +332,9 @@ namespace DsfDesktop.App
             return line;
         }
 
-        void AddonsAuto() { try { InstallAll(false); } catch (Exception e) { Log.I("add-ons: " + e.Message); } }
+        void AddonsAuto() { try { InstallAll(AddonInstallTrigger.Startup); } catch (Exception e) { Log.I("add-ons: " + e.Message); } }
 
-        public string InstallAddons() => InstallAll(true);
+        public string InstallAddons() => InstallAll(AddonInstallTrigger.Manual);
 
         public Dictionary<string, object> AddonsStatus()
         {
@@ -338,8 +349,7 @@ namespace DsfDesktop.App
 
         public Dictionary<string, object> AddonsInstall()
         {
-            // The Thor asks automatically on connection, not as a manual reinstall.
-            var line = Settings.AutoAddons ? InstallAll(false) : "add-ons: automatic installation disabled";
+            var line = InstallAll(AddonInstallTrigger.ThorConnection);
             var d = AddonsStatus();
             d["result"] = line;
             return d;

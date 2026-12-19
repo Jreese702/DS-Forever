@@ -148,7 +148,7 @@ sees the PC there.
 - `{"t":"focus"}` — bring the WoW window to the foreground (Sunshine streams the real desktop).
 - `{"t":"ping","id":"..."}` → `{"t":"pong","id":"..."}` (optional; WebSocket pings do the keep-alive).
 - `{"t":"unpair"}` → `{"t":"unpaired"}`, then close: the device is removed from Desktop.
-- `{"t":"addons_status"}` / `{"t":"addons_install"}` → `{"t":"addons",...}`. On connection with WoW closed, the Thor requests an automatic install from Desktop's own bundle. This respects automatic installation settings and never forces a downgrade.
+- `{"t":"addons_status"}` / `{"t":"addons_install"}` → `{"t":"addons",...}`. On connection with WoW closed, the Thor requests an install from Desktop's bundle. If automatic installation is enabled, Desktop replaces differing files even for newer sets, skipping any running WoW flavor.
 - **Settings follow** *(Desktop 0.2.37; the user's pick 2026-11-18; build 1489 ruling: ours only, WoW's own sync CVars are left to the game - on by default on both installs)* — DS Forever's OWN two saved tables
   (WowCompanionDB, WowCompanionSpellsDB) between the Thor's kept copy (SvKeep) and the PC, only down a pinned wss connection, only while
   WoW is not running on the PC. Merging is the Thor's alone (SvSync / SvMerge: per entry, the Thor's local entries win the first sync and

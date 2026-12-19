@@ -101,13 +101,9 @@ namespace DsfDesktop.Wow
             var st = new AddonStatus { AppSet = m.Set, AddOnsDir = addOnsDir, Total = m.Files.Count };
             if (addOnsDir == null) { st.State = AddonState.NoGame; return st; }
             st.GameSet = ReadStamp(addOnsDir);
-            var folders = m.Folders.ToList();
-            int present = folders.Count(f => Directory.Exists(Path.Combine(addOnsDir, f)));
+            bool missing = m.Folders.Any(f => !Directory.Exists(System.IO.Path.Combine(addOnsDir, f)));
             st.Differ = m.Files.Count(f => Md5Of(Under(addOnsDir, f.Value)) != f.Key);
-            // An older bundle may expect a module the newer set deliberately removed.
-            if (present == 0) st.State = AddonState.Missing;
-            else if (present < folders.Count) st.State = st.GameSet < st.AppSet ? AddonState.Outdated : AddonState.Differs;
-            else if (st.GameSet > st.AppSet) st.State = AddonState.Differs;
+            if (missing) st.State = AddonState.Missing;
             else if (st.Differ == 0) st.State = AddonState.Current;
             else if (m.Set != null && st.GameSet != null && st.GameSet < m.Set) st.State = AddonState.Outdated;
             else st.State = AddonState.Differs;

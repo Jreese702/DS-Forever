@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using DsfDesktop.Wow;
@@ -113,7 +114,7 @@ namespace DsfDesktop.Tests
         }
 
         [Test]
-        public static void ConnectingDoesNotForceDesktopAddonsOntoThePc()
+        public static void ConnectingRestoresDesktopAddonsOnlyWhenAutomaticInstallationIsEnabled()
         {
             var loopback = Environment.GetEnvironmentVariable("DSF_LOOPBACK");
             try
@@ -126,27 +127,57 @@ namespace DsfDesktop.Tests
                 var dir = ctl.Wow.AddOnsDir(ctl.Flavor);
                 ctl.AddonsInstall();
                 A.False(Directory.Exists(Path.Combine(dir, "WowCompanion")), "auto-install is off");
+                var pc = new PcAddons(ctl.Paths.DataDir, null, () => false);
+                ctl.AddonsWant(new PcWant { QuestieDb = false }.ToJson(), null);
+                A.False(File.Exists(pc.WantFile), "a disabled sync must not save the Thor's list");
+                ctl.InstallAddons();
+                A.Eq(478, AddonInstaller.ReadStamp(dir).Value, "manual install works with auto-install off");
+
                 ctl.Settings.AutoAddons = true;
-                ctl.AddonsInstall();
-                A.Eq(478, AddonInstaller.ReadStamp(dir).Value, "initial install");
                 var core = Path.Combine(dir, "WowCompanion", "Core.lua");
-                File.WriteAllText(core, "-- custom");
+                File.WriteAllText(core, "-- damaged");
                 ctl.AddonsInstall();
-                A.Eq("-- custom", File.ReadAllText(core), "same set with local changes");
+                A.Eq(SetA["WowCompanion/Core.lua"], File.ReadAllText(core), "repair the same set");
+
                 File.WriteAllText(Path.Combine(dir, "WowCompanion", AddonInstaller.Stamp), "531\n");
+                File.WriteAllText(core, "-- newer");
                 ctl.AddonsInstall();
-                A.Eq(531, AddonInstaller.ReadStamp(dir).Value, "no downgrade on connect");
+                A.Eq(478, AddonInstaller.ReadStamp(dir).Value, "restore Desktop's bundle on connect");
+                A.Eq(SetA["WowCompanion/Core.lua"], File.ReadAllText(core));
+
                 Directory.Delete(Path.Combine(dir, "WowCompanionQuests"), true);
                 ctl.AddonsInstall();
-                A.Eq("-- custom", File.ReadAllText(core), "missing module does not justify a downgrade");
-                A.Eq(531, AddonInstaller.ReadStamp(dir).Value);
-                File.Delete(Path.Combine(dir, "WowCompanion", AddonInstaller.Stamp));
-                ctl.AddonsInstall();
-                A.Eq("-- custom", File.ReadAllText(core), "unknown version in a partial installation");
-                File.WriteAllText(Path.Combine(dir, "WowCompanion", AddonInstaller.Stamp), "531\n");
-                MakeSource(t, 533, SetA);
-                ctl.AddonsInstall();
-                A.Eq(533, AddonInstaller.ReadStamp(dir).Value, "a newer bundle can repair the install");
+                A.True(File.Exists(Path.Combine(dir, "WowCompanionQuests", "Quests.lua")), "restore a missing module");
+            }
+            finally { Environment.SetEnvironmentVariable("DSF_LOOPBACK", loopback); }
+        }
+
+        [Test]
+        public static void AutomaticInstallSkipsTheRunningGame()
+        {
+            var loopback = Environment.GetEnvironmentVariable("DSF_LOOPBACK");
+            try
+            {
+                using var t = new Tmp();
+                using var ctl = EndToEnd.Make(t, out _);
+                ctl.Paths.AddonSource = t.P("src");
+                MakeSource(t, 478, SetA);
+                ctl.LocateWow();
+                ctl.Settings.AutoAddons = true;
+                var exe = Path.Combine(ctl.Wow.FlavorDir(ctl.Flavor), "WowB.exe");
+                File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), exe, true);
+                using var game = Process.Start(new ProcessStartInfo(exe, "-n 30 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true });
+                try
+                {
+                    var result = ctl.AddonsInstall();
+                    A.True(result["result"].ToString().Contains("WoW is running"));
+                    A.False(Directory.Exists(Path.Combine(ctl.Wow.AddOnsDir(ctl.Flavor), "WowCompanion")));
+                }
+                finally
+                {
+                    if (!game.HasExited) game.Kill();
+                    game.WaitForExit();
+                }
             }
             finally { Environment.SetEnvironmentVariable("DSF_LOOPBACK", loopback); }
         }
