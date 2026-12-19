@@ -66,20 +66,8 @@ check(hide(line) is True, '2 minutes later the same name is QuestTrail\'s again'
 L.execute('SendChatMessage("yo", "WHISPER", nil, "Bram")')
 check(hide("No player named 'Bram' is currently playing.") is False, 'the player\'s own whisper (SendChatMessage): its answer shows')
 
-# the cause, measured: 1.0.32's Chat.lua (chat36) let the same line through with the mode off
-import subprocess  # noqa: E402
-try:
-    OLD = subprocess.run(['git', '-C', os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'show',
-                          '1d1906b2:companion/app/src/main/assets/companion/addons/WowCompanion/Chat.lua'],
-                         capture_output=True, check=True).stdout.decode('utf-8')
-except Exception:
-    OLD = None
-if OLD:
-    L0 = boot(["safety", "tappad"], pre=PRE)
-    L0.eval('function(src, name) local f, e = loadstring(src, name); if not f then error(e) end; return f end')(OLD, "@Chat.lua")("WowCompanion")
-    L0.execute('fire("PLAYER_LOGIN"); runTimers(NOW + 3)')
-    h0 = L0.eval('function(t) return WowCompanion.notFound.hide(t) and true or false end')
-    check(h0(line) is False, 'chat36 (1.0.32), QuestTrail loaded and its mode off: the line came through (the report)', h0(line))
+L.execute('WowCompanion.qtMode = false')
+check(hide(line) is True and game(line) is True, 'explicitly disabled trail mode still filters offline peers in both chats')
 check(hide("You are now Away.") is False and game("You are now Away.") is False, 'any other system line shows')
 
 spy = [L.eval('SPY[%d]' % i) for i in range(1, int(L.eval('#SPY')) + 1)]

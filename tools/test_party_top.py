@@ -631,17 +631,12 @@ def main():
                     if a[0] < n[2] and n[0] < a[2] and a[1] < n[3] and n[1] < a[3]:
                         hit.append((i, j))
             chk("hub41: %s (K %s): no row's ring over another row's name" % (nm, uih or 1080), not hit, hit)
-    # the OLD code (1428, hub37) under the same rig: one member alone got the two-column bar - the user's "mile"
-    import subprocess
-    try:
-        old = subprocess.run(["git", "-C", rtp.ROOT, "show", "097503d8:" + rtp.HUB_REL], capture_output=True, check=True).stdout.decode("utf-8")
-    except Exception:
-        old = None
-    if old:
-        rig = rtp.Rig(old)
-        rig.scene(rtp.shapes()["party2"])
-        wo = {u: round(v["hp"][2] - v["hp"][0]) for u, v in rig.party_bars().items()}
-        chk("hub40: the 1428 code's lone member had the 510 px bar (the bug this fixes): %s" % wo, wo == {"party1": 510}, wo)
+    # A lone member used to stretch across both columns (510 px).
+    rig = rtp.Rig()
+    rig.scene(rtp.shapes()["party2"])
+    widths = {u: v["hp"][2] - v["hp"][0] for u, v in rig.party_bars().items()}
+    chk("hub40: a lone member fills exactly one column", set(widths) == {"party1"}
+        and abs(widths["party1"] - col * rig.G.UIParent.hh / 1080) < 1e-6, widths)
     # uf15 / at8 (the user, 2026-11-12: "the target bars cast bar is too squished into it", "the aggro tint looks like its floating"):
     # the pips / cast bar start clear of the HUD rim's visible lower lip (4 texels, k = 3 px at 1080) plus a gap; the tint round the
     # health bar only, its outline on the rim's visible edge (3 texels out) on every side

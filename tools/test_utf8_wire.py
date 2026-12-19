@@ -2,8 +2,7 @@
 empty squares instead of actual letters. Quest descriptions: Some Cyrillic characters are replaced with question marks"). Runs the REAL
 Safety.lua (k5) and Sink.lua (sink1) in Lua 5.1 (lupa), with C_Log.LogMessage captured as the log's lines, UNDER A WINDOWS CODE PAGE
 (1252, the C library's ctype: what the game's %c follows; on another system Latin-1, which is worse):
-  - the measured cause: %c calls bytes 0x81 0x8D 0x8F 0x90 0x9D 0xAD controls there, and the k4 encoder (git 1d1906b2) wrote them as
-    \\u0081 ...: "Анна" left it broken (shown only when this system's code page reproduces it)
+  - every UTF-8 continuation byte survives, including bytes classified as controls by some code pages
   - k5: Cyrillic, accented Latin and CJK names come out of WC.encode byte for byte, and parse back to the same text
   - the ASCII controls are escaped exactly as before (\\u0001 \\u001f \\u007f \\n \\" \\\\), the kernel's sentinels too
   - sink1: a long document of Cyrillic text is cut into parts of at most 900 bytes, each of them valid UTF-8, which join to the
@@ -15,7 +14,6 @@ Run: python -B tools/test_utf8_wire.py
 import json
 import locale
 import os
-import subprocess
 import sys
 
 from lupa import lua51 as lupa
@@ -76,19 +74,9 @@ print('%c matches, bytes 128-255:', high.decode() or '(none)')
 
 NAMES = ['Анна', 'Сяэ Ёлка', 'Эхо Нина', 'María Íñigo', 'Ýmir Ðóra', '李小龍', 'Ünal']
 
-# ------------------------------------------------------------------ the cause, measured (only where this system's code page shows it)
-try:
-    old = subprocess.run(['git', '-C', ROOT, 'show', '1d1906b2:companion/app/src/main/assets/companion/addons/WowCompanion/Safety.lua'],
-                         capture_output=True, check=True).stdout
-except Exception:
-    old = None
-if old and b'144' in high.split(b','):
-    Lold = boot(old)
-    got = Lold.eval(b'WowCompanion.encode')('Анна'.encode())
-    check(got != b'"' + 'Анна'.encode() + b'"' and b'\\u0090' in got,
-          'k4 (1.0.32) broke the letter under this code page: А (D0 90) went out as D0 + \\u0090', got)
-else:
-    print('(the k4 comparison needs a code page whose %c matches 0x90; this system: ' + (high.decode() or 'none') + ')')
+# D0 90 (Cyrillic А) used to go out as D0 + \u0090. Exercise the full range even on a C locale.
+letters = b''.join(bytes((0xd0, tail)) for tail in range(0x80, 0xc0))
+check(enc(letters) == b'"' + letters + b'"', 'all 64 continuation bytes stay inside their UTF-8 letters', enc(letters))
 
 # ------------------------------------------------------------------ k5: whole letters
 for n in NAMES:

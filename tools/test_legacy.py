@@ -6,7 +6,7 @@ C_Traits that keeps a staged config the way the game does.
 
     python -B tools/test_legacy.py
 
-  A THE FILES: Lua 5.1 compiles them; the versions; the old PET_TREES probe is gone; the main chunks gain no local but `legacyPage`.
+  A THE FILES: Lua 5.1 compiles them; the versions; the old PET_TREES probe is gone; main-chunk locals stay within their budgets.
   B OPEN (Book's page-4 code 6, op 0): the controller taken by touch on the "legacy" page, no game window opened; the `legacy` document
     names the three trees with the game's own strings, places the 21 visible talents on their 4 x 4 grids, the pool, the cap.
   C LOCKED (renown 0): `u` false with the game's own line; every action refused "not yet"; the controller swallows all but B.
@@ -299,21 +299,18 @@ def part_a():
     chk("A4c. page-4 codes 7-10 then op 0 do not open the Legacy room", not docs(L, 'legacyctl') and L.eval('rawget(_G, "HOLDER")') is None,
         (len(docs(L, 'legacyctl')), L.eval('rawget(_G, "HOLDER")')))
 
-    # the main chunk's locals: Book none added; Talents only `legacyPage`; TalentsCtl none (the blocks live in functions)
-    def top_locals(src):
-        return set(re.findall(r'(?m)^local (?:function )?([A-Za-z_][A-Za-z0-9_]*)', src))
-    base = {}
-    import subprocess
-    for k in ("book", "talents", "talentsctl"):
-        rel = os.path.relpath(F[k], ROOT).replace("\\", "/")
-        try:
-            old = subprocess.run(["git", "-C", ROOT, "show", "7a3618447:" + rel], capture_output=True, check=True).stdout.decode("utf-8")
-            base[k] = top_locals(SRC[k]) - top_locals(old)
-        except Exception:
-            base[k] = None
-    chk("A5. main-chunk locals added: Book none, Talents legacyPage + its block's function, TalentsCtl its block's function",
-        base["book"] in (set(), None) and base["talents"] in ({"legacyPage", "legacyMain"}, None)
-        and base["talentsctl"] in ({"legacyCtlMain"}, None), base)
+    # A1 checks Lua's hard limit. Keep headroom by counting column-zero declarations,
+    # including every name in a grouped declaration (e.g. local S, SN, CALL).
+    declaration = re.compile(r'(?m)^local (?:function )?([A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*)')
+    with open(os.path.join(HERE, "fixtures", "legacy_locals.json"), encoding="utf-8") as fh:
+        baseline = json.load(fh)
+    entries = {"book": set(), "talents": {"legacyPage", "legacyMain"}, "talentsctl": {"legacyCtlMain"}}
+    for k, required in entries.items():
+        names = [name.strip() for group in declaration.findall(SRC[k]) for name in group.split(",")]
+        added = set(names).difference(baseline[k])
+        limit = len(baseline[k]) + len(required)
+        chk("A5. %s: at most %d main-chunk locals, only Legacy entry points added" % (k, limit),
+            len(names) <= limit and added == required, (len(names), added))
 
 
 # ------------------------------------------------------------------------------------------------------------ B open
