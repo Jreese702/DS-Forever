@@ -20,6 +20,19 @@ object Settings {
     fun init(c: Context) {
         if (prefs == null) prefs = c.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
         migrate()
+        // issue 56 (12-19): the Video memory cap back on once on the 12 GB Thors ([vramCapOnce]); the RAM is read first (idempotent)
+        runCatching {
+            if (prefs?.contains(VRAM_ONCE) == false) {
+                DeviceTier.init(c)
+                vramCapOnce(DeviceTier.totalMb, DeviceTier.isLite(), "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")?.let { l ->
+                    android.util.Log.i("WCSET", l)
+                    // (review: the first Settings.init after an update is often the WoW Forever screen's, before CompanionHost opens the
+                    // diag log - opened here as AppTidy / ScreenSwap do, so the once-only line reaches the report and not logcat alone)
+                    runCatching { DiagLog.init(c); DiagLog.event("settings", l) }
+                    MemWatch.note(l)
+                }
+            }
+        }
     }
 
     /** the off-device tests' way in: their own prefs (null = none again, as before any init) */
@@ -261,6 +274,28 @@ object Settings {
     var vramCap: Boolean
         get() = prefs?.getBoolean("vramCap", true) ?: true
         set(v) { if (v != vramCap) { prefs?.edit()?.putBoolean("vramCap", v)?.apply(); changed() } }
+
+    /**
+     * THE VIDEO MEMORY CAP BACK ON, ONCE (issue 56, the owner's ruling 12-19: "Turn it on once"): two of the five 12 GB Thors killed on
+     * 1.0.61 had this setting off, so none of 1.0.61's protections (the budget cap, Light 8's DXVK options, the lighter launch after a
+     * kill) ran for them. On the 12 GB Thors only - the budget cap's own rule (GameVideoMemory.isThor + twelveGbClass) - a saved Off is
+     * switched back On a single time after this update; the mark [VRAM_ONCE] remembers it ran, so a player who turns it off again keeps
+     * it off. The 8 / 16 GB Thors and every other device: untouched (marked too, nothing to do there). An unknown RAM ([totalMb] 0):
+     * nothing, and no mark (the next start decides). The line to log when it switched the setting on, else null.
+     */
+    fun vramCapOnce(totalMb: Long, lite: Boolean, deviceName: String?): String? {
+        val p = prefs ?: return null
+        if (p.contains(VRAM_ONCE) || totalMb <= 0L) return null
+        val twelve = GameVideoMemory.isThor(deviceName) && GameVideoMemory.twelveGbClass(totalMb, lite, deviceName)
+        val off = p.contains("vramCap") && !p.getBoolean("vramCap", true)
+        val e = p.edit()
+        if (twelve && off) e.putBoolean("vramCap", true)
+        e.putBoolean(VRAM_ONCE, true).apply()
+        if (!(twelve && off)) return null
+        changed()
+        return "Video memory cap: switched back on once after the update (12 GB Thor, $totalMb MB RAM; it was off). Turned off again, it stays off"
+    }
+    private const val VRAM_ONCE = "vramCapOn1219"
 
     /**
      * SOUND PATH (the user's pick 2026-12-05, "Lighter sound path"; Settings > Performance > Memory): Standard (the PulseAudio daemon,

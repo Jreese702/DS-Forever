@@ -3,6 +3,7 @@ package com.jrees.wowcompanion
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.os.SystemClock
@@ -296,9 +297,12 @@ class SpellbookView(
     // Cast bar button beside Bind is gone; Bind's box has the Cast bar tab (SpellsOverlay) while the bar is on in Settings
     /** Bind's place: the page's foot, its right half when Cast stands beside it (issue 695) */
     private fun bindRect(w: Float, h: Float) =
-        RectF(if (castOn) (SPLIT + 40f + w - 56f) / 2f + 8f else SPLIT + 40f, h - 30f - 111f, w - 56f, h - 30f)
+        RectF(if (castOn) (SPLIT + 40f + pageRight(w)) / 2f + 8f else SPLIT + 40f, h - 30f - 111f, pageRight(w), h - 30f)
     /** issue 695: Cast's place, the foot's left half (only while [castOn]) */
-    private fun castRect(w: Float, h: Float) = RectF(SPLIT + 40f, h - 30f - 111f, (SPLIT + 40f + w - 56f) / 2f - 8f, h - 30f)
+    private fun castRect(w: Float, h: Float) = RectF(SPLIT + 40f, h - 30f - 111f, (SPLIT + 40f + pageRight(w)) / 2f - 8f, h - 30f)
+    /** the right page's inner right edge (w - 56); issue 723: never closer than [RIGHT_MIN] to its left (SPLIT + 40), so no rectangle or
+     *  text width the right page derives from it turns negative on a book narrower than the page was drawn for (the same at 1240) */
+    private fun pageRight(w: Float) = maxOf(w - 56f, SPLIT + 40f + RIGHT_MIN)
 
     /**
      * Issue 695 CAST FROM THE SPELLBOOK: a finger on Cast hands the chosen spell here (the host taps [SpellsModel.castCells]: one finger
@@ -313,7 +317,9 @@ class SpellbookView(
 
     override fun onDraw(c: Canvas) {
         UiKit.bookGlowLive = false
-        drawRoom(c)
+        // issue 723: a bottom screen narrower than the Thor's draws the whole room at the 1240 frame, scaled down ([bookScale])
+        val s = bookScale()
+        if (s < 1f) { c.save(); c.scale(s, s); drawRoom(c); c.restore() } else drawRoom(c)
         // the "not on any button" glow PULSES as the game's does (UI Art, art-kit e48fcc9d): redraw while one shows, ~20 a second
         if (UiKit.bookGlowLive) { UiKit.bookGlowLive = false; if (isShown) redrawIn(50L) }
     }
@@ -327,11 +333,24 @@ class SpellbookView(
     var wideRight: Int = 0
         set(v) { if (field != v) { field = v; invalidate() } }
 
-    /** the book's own width: the page width on the bottom screen, the left [wideRight] px in the 16:9 layout */
-    private fun bookW(): Float = width.toFloat().let { if (wideRight > 0) minOf(wideRight.toFloat(), it) else it }
+    /** the book's own width: the page width on the bottom screen, the left [wideRight] px in the 16:9 layout; on a narrower bottom
+     *  screen the 1240 frame it is drawn in ([bookScale]) */
+    private fun bookW(): Float = width.toFloat().let { if (wideRight > 0) minOf(wideRight.toFloat(), it) else it / bookScale() }
+    /** the book's own height, in the same px as [bookW] */
+    private fun bookH(): Float = height.toFloat() / bookScale()
+
+    /**
+     * ISSUE 723 (the owner's pick 12-19 "Quick bugs"; an automatic crash report from a two-screen handheld whose second screen gave the
+     * Spellbook 960 px): the room is laid out in the Thor's bottom-screen px (the left page to SPLIT 740, the chosen spell's page right of
+     * it), so under 994 px the name's width went negative and StaticLayout threw ("Layout: -34 < 0"), taking DS Forever down. Now a bottom
+     * screen narrower than [DESIGN_W] draws the whole room at the 1240 frame scaled to its width (the ChatKeyboard rule, by width: the
+     * page's height follows), and every touch is mapped back the same way. 1 on the Thor's 1240 (and wider) and in the 16:9 layout, so
+     * those are drawn exactly as before.
+     */
+    private fun bookScale(): Float = if (wideRight > 0 || width <= 0) 1f else minOf(1f, width / DESIGN_W)
 
     private fun drawRoom(c: Canvas) {
-        val w = bookW(); val h = height.toFloat()
+        val w = bookW(); val h = bookH()
         c.drawColor(Theme.ink)
         if (width - w > WIDE_MIN) thirdPage(c, RectF(w, 158f, width - 8f, h - 4f), h)
         UiKit.header(c, w, "Spellbook")
@@ -419,7 +438,7 @@ class SpellbookView(
      *  spell page's places: picture, name, sub line, the button line, the divider, the facts) */
     private fun drawTabPage(c: Canvas, b: SpellsModel.Book, tab: SpellsModel.Tab, w: Float) {
         bindLive = false; castOn = false; descMax = 0f; descBox.setEmpty()
-        val x0 = SPLIT + 40f; val x1 = w - 56f; val top = 188f
+        val x0 = SPLIT + 40f; val x1 = pageRight(w); val top = 188f
         UiKit.spell(c, tabIcon(tab), x0 + 36f, top + 16f, 96f)
         val nameLeft = x0 + 158f
         val pn = UiKit.inkPaint(42f, heading = true)
@@ -473,19 +492,23 @@ class SpellbookView(
     }
 
     private fun drawChosen(c: Canvas, b: SpellsModel.Book, e: SpellsModel.Entry, w: Float, h: Float) {
-        val x0 = SPLIT + 40f; val x1 = w - 56f; val top = 188f
+        val x0 = SPLIT + 40f; val x1 = pageRight(w); val top = 188f
         val st = SpellsModel.status(b, e)
         val onBar = SpellsModel.onBar(b, e)
         UiKit.spell(c, Icons.get(e.icon), x0 + 36f, top + 16f, 96f, kitState(st), onBar, e.passive, autoCast = SpellsModel.autoCast(e),
             noMana = NoMana.has(e.spellId), rank = rankOf(e))
 
         // the name: 42 px, smaller down to 30 to stay on one line, then two lines
-        val nameLeft = x0 + 158f; val nameW = x1 - nameLeft
+        // issue 723: the width never below 0, and under NAME_MIN_W one line cut short (a two-line layout that narrow reads as nothing;
+        // StaticLayout throws on a negative width)
+        val nameLeft = x0 + 158f; val nameW = (x1 - nameLeft).coerceAtLeast(0f)
         val pn = UiKit.inkPaint(42f, heading = true)
         while (pn.textSize > 30f && pn.measureText(e.name) > nameW) pn.textSize -= 1f
         var nameBottom: Float
-        if (pn.measureText(e.name) <= nameW) {
-            c.drawText(Tr.t(e.name), nameLeft, top + 30f - pn.ascent() - 4f, pn)
+        if (pn.measureText(e.name) <= nameW || nameW < NAME_MIN_W) {
+            val shown = if (pn.measureText(e.name) <= nameW) Tr.t(e.name)
+                else TextUtils.ellipsize(Tr.t(e.name), android.text.TextPaint(pn), nameW, TextUtils.TruncateAt.END).toString()
+            c.drawText(shown, nameLeft, top + 30f - pn.ascent() - 4f, pn)
             nameBottom = top + 30f + pn.textSize
         } else {
             val lay = StaticLayout.Builder.obtain(e.name, 0, e.name.length, android.text.TextPaint(pn), nameW.toInt())
@@ -649,7 +672,16 @@ class SpellbookView(
     private var padDown = false                 // a touch that began on the Controller tab's pages
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
-        val w = bookW(); val h = height.toFloat()
+        // issue 723: on a scaled book ([bookScale]) the finger's px are mapped into the 1240 frame the room is drawn in
+        val s = bookScale()
+        if (s >= 1f) return touch(ev)
+        val e = MotionEvent.obtain(ev)
+        e.transform(Matrix().apply { setScale(1f / s, 1f / s) })
+        try { return touch(e) } finally { e.recycle() }
+    }
+
+    private fun touch(ev: MotionEvent): Boolean {
+        val w = bookW(); val h = bookH()
         if (ev.actionMasked == MotionEvent.ACTION_UP) fingerSinceCtl = true
         // the Controller tab's pages are its own; the tab row stays the book's
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) padDown = tabOpen && ev.y > 173f
@@ -796,6 +828,11 @@ class SpellbookView(
         private const val BUSY_MS = 5000L
         const val PER_PAGE = 10
         private const val SPLIT = 740f
+        /** issue 723: the bottom screen's width the room is laid out for (the Thor's); narrower books are drawn scaled to it */
+        private const val DESIGN_W = 1240f
+        /** issue 723: the right page's least inner width ([pageRight]) and the name's least width for two lines */
+        private const val RIGHT_MIN = 120f
+        private const val NAME_MIN_W = 40f
         /** the least width beside the book worth a third page (the 16:9 layout) */
         private const val WIDE_MIN = 400f
         /** the book's tab row: the first tab's left (the L glyph's room before it) and the tabs' pitch */

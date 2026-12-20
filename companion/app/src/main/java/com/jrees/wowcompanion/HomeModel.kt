@@ -286,6 +286,51 @@ class HomeGrow(staleMs: Long = 20_000L) {
 }
 
 /**
+ * B BOUND OUT OF COMBAT, ONE RULE EVERYWHERE (a player's report on 1.0.61: "controller room allows assigning a button to B in combat mode
+ * which clashes with exiting combat mode"; the user's pick 2026-12-19 "Quick bugs: 733 + 723 + 725"). With an In combat binding on B the
+ * add-on's router KEEPS the bare B whenever its fight switch is on (PadMap m232: a tap casts the binding, a hold - or a double tap, m242 -
+ * is Back; the user's ruling, unchanged): in a fight AND out of combat with an attack armed ("wc-pre"). Home's own B only knew the fight
+ * half ([HomeFightFace.bRef] also needs the game's `combat`), so out of combat with Home grown every B key-down shrank Home and tapped the
+ * give-back cell while the same tap cast B's spell - the tap sometimes left combat mode and sometimes did not. Now Home reads the add-on's
+ * keep the same way ([kept]) and, out of a fight, follows the add-on's own give-back / re-arm ([edge]: the padmap's `fight` 1 -> 0 / 0 -> 1)
+ * instead of acting on the tap.
+ */
+object HomeBKeep {
+    /**
+     * The add-on keeps the bare B now: the router's switch on with nothing given back (the padmap's `fight`), Combat controls on, nothing
+     * aside, B carried by the router (in the game's fight always; out of it while the router holds a face - the faces it armed: PadMap's
+     * R.bbound, its `face.gbFight`, carries B on the same rule) and B has its In combat binding
+     */
+    fun kept(map: PadMapModel.Map?): Boolean = map != null && map.fight && map.faceCc != false && map.dpad?.aside == null &&
+        (map.combat || map.faceArmed.isNotEmpty()) && PadMapModel.slot(map, 1, HomeFightFace.B_POS)?.fight != null
+
+    /** what Home's grow does at a change of the add-on's switch ([was] -> [isNow]) */
+    enum class Edge { NONE, MINIMIZE, REARM }
+
+    /**
+     * OUT OF A FIGHT only (the game's `combat` false and no current fight word: in a fight Home's B shrinks as it always has), the Grow
+     * layout only (Top screen has its own sync, HomeView.topFightSync): the switch off (B's give-back, a hold or a double tap on a bound B,
+     * or the add-on letting a stale attack go - PadMap m249) brings the big controller down; the switch on again (m21's re-arm: X or a
+     * layer press on a living enemy) brings it back up, as at a new start. Nothing is sent: the app follows the add-on
+     */
+    fun edge(was: Boolean, isNow: Boolean, combat: Boolean, fighting: Boolean, topLive: Boolean): Edge = when {
+        topLive || combat || fighting || was == isNow -> Edge.NONE
+        was -> Edge.MINIMIZE
+        else -> Edge.REARM
+    }
+
+    /**
+     * B's key-down on Home: true = Home waits (the add-on keeps B: [kept], or the fight's [HomeFightFace.bRef]) - with B's Back on a hold
+     * Home's B acts at the hold's fire point, as the add-on's Back does; false = Home's B now (today's B). [dtOut]: out of a fight with
+     * B's Back on a double tap Home does nothing at all on the press - the add-on's give-back edge ([edge]) is Home's word
+     */
+    fun waits(map: PadMapModel.Map?, triggerHeld: Boolean): Boolean =
+        map != null && !triggerHeld && (HomeFightFace.bRef(map) != null || kept(map))
+
+    fun dtOut(map: PadMapModel.Map?): Boolean = map != null && !map.combat && map.bBackDt && kept(map)
+}
+
+/**
  * ONE AURA of the player's, as the character session's `auras` document (a1) sends it. A field the game hides (in combat, or
  * under the game's aura lock) arrives as the kernel's SECRET sentinel and is null here: [hidden] then says the name is not
  * known, and Home draws a "?" for it.

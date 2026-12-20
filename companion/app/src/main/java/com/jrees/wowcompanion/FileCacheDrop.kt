@@ -72,12 +72,25 @@ object FileCacheDrop {
 
     /** at least [EVERY_MS] between passes; in the world ([proactive] false) the wait doubles up to [MAX_EVERY_MS] while a pass drops
      *  under 1 MB, and a useful one brings it back (pure, uptime ms) */
+    /** Gap's back-off after passes that drop nothing (issue 56, 12-19) */
+    const val ZERO_RUN = 2
+    const val ZERO_BACKOFF_MS = 10 * 60_000L
+
     class Gap {
         var at = 0L; private set
         var every = EVERY_MS; private set
-        @Synchronized fun due(now: Long, proactive: Boolean): Boolean = at == 0L || now - at >= (if (proactive) EVERY_MS else every)
+        /** passes in a row that dropped under 1 MB. Issue 56 (12-19): reports showed a pass every minute dropping 0 MB, the
+         *  proactive and before-the-world triggers skipping the doubling; after [ZERO_RUN] such passes in a row EVERY trigger
+         *  waits [ZERO_BACKOFF_MS], and a pass that drops 1 MB or more starts the count again */
+        var zeros = 0; private set
+        @Synchronized fun due(now: Long, proactive: Boolean): Boolean {
+            if (at == 0L) return true
+            val wait = if (zeros >= ZERO_RUN) maxOf(ZERO_BACKOFF_MS, every) else if (proactive) EVERY_MS else every
+            return now - at >= wait
+        }
         @Synchronized fun done(now: Long, droppedKb: Long) {
             every = if (droppedKb < 1024) minOf(every * 2, MAX_EVERY_MS) else EVERY_MS
+            zeros = if (droppedKb < 1024) zeros + 1 else 0
             at = now
         }
     }

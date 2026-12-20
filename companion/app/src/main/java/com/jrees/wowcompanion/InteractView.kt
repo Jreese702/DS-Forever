@@ -3313,7 +3313,8 @@ class InteractView(context: Context) : View(context) {
         val rSend = RectF(mx, radioY - 26f, mx + 210f, radioY + 26f)
         val rCod = RectF(mx + 220f, radioY - 26f, x1, radioY + 26f)
         UiKit.radio(c, rSend.left + 22f, radioY, 40f, !cod)
-        c.drawText(Tr.t("Send Money"), rSend.left + 50f, radioY + 9f, UiKit.bodyPaint(25f, Theme.gold))
+        // issue 733's side note: in French ("Envoyer de l'argent", ~215 px) the label ran into the C.O.D. radio; fitted to its 160 px
+        c.drawText(fit(UiKit.bodyPaint(25f, Theme.gold), "Send Money", rSend.width() - 50f), rSend.left + 50f, radioY + 9f, UiKit.bodyPaint(25f, Theme.gold))
         UiKit.radio(c, rCod.left + 22f, radioY, 40f, cod)
         c.drawText(Tr.t("C.O.D."), rCod.left + 50f, radioY + 9f, UiKit.bodyPaint(25f, if (hasItems) Theme.gold else Theme.dim))
         col("money").takeIf { it >= 0 }?.let { hits.add(rSend to "act:mailcod off|$it") }
@@ -3360,9 +3361,13 @@ class InteractView(context: Context) : View(context) {
         hits.clear()
         UiKit.cover(c, r)
         val bags = arr(sd, "bags")
-        val per = 8; val sz = 96f; val gap = 18f
+        // issue 733 (the owner's pick 12-19 "Quick bugs"; the player: "cropped on the right"): the box was sized for a 40 px margin a side,
+        // but UiKit.dialog's own content pad is 70 * DIALOG (50.4 px) and the grid starts 30 px in from that, so the 8th column ran ~51 px
+        // past the clip and under the dialog's edge art. Now the box is sized from that real pad (pickerCols), and a screen too narrow for
+        // eight columns drops a column instead of cropping one.
+        val sz = PICK_SZ; val gap = PICK_GAP
+        val (per, w) = pickerCols(r.width())
         val rows = max(1, (bags.size + per - 1) / per)
-        val w = per * sz + (per - 1) * gap + 80f
         val h = min(r.height() - 120f, 150f + rows * (sz + gap) + 150f)
         val box = RectF(r.centerX() - w / 2f, r.top + 60f, r.centerX() + w / 2f, r.top + 60f + h)
         val inn = UiKit.dialog(c, box)
@@ -3378,7 +3383,7 @@ class InteractView(context: Context) : View(context) {
         scrollB = scrollB.coerceIn(0f, max(0f, contentB - view.height()))
         c.save(); c.clipRect(view)
         for ((k, b) in bags.withIndex()) {
-            val x = inn.left + 30f + (k % per) * (sz + gap)
+            val x = inn.left + PICK_IN + (k % per) * (sz + gap)
             val y = gridTop + (k / per) * (sz + gap) - scrollB
             if (y + sz < view.top || y > view.bottom) continue
             val cmd = "mailattach ${b.optInt("bag")} ${b.optInt("s")} ${b.optInt("id")}"
@@ -6287,6 +6292,25 @@ class InteractView(context: Context) : View(context) {
         private val PAD_FACES = setOf("PAD1", "PAD2", "PAD3", "PAD4")
         /** the room for an LB / RB glyph outside the mailbox's tab pair */
         private const val MAIL_GLYPH_W = 64f
+        /** issue 733: the mail attachment chooser's grid: a tile, the gap between tiles, the grid's own margin inside the dialog's pad */
+        const val PICK_SZ = 96f
+        const val PICK_GAP = 18f
+        const val PICK_IN = 30f
+        /** the chooser's columns: eight where they fit */
+        const val PICK_COLS = 8
+        private const val PICK_COLS_MIN = 4
+        /**
+         * issue 733: the chooser's columns and its box's width on a window [roomW] px wide. Each side holds UiKit.dialog's content pad
+         * (70 * DIALOG) and the grid's own [PICK_IN]; the box keeps 20 px off each edge of the window. Eight columns where they fit (1055 px
+         * on the Thor), else as many as the width leaves (at least four) - a column dropped, never one cropped.
+         */
+        fun pickerCols(roomW: Float): Pair<Int, Float> {
+            val pad = 70f * UiKit.DIALOG + PICK_IN
+            val room = roomW - 40f
+            val per = ((room - 2f * pad + PICK_GAP) / (PICK_SZ + PICK_GAP)).toInt().coerceIn(PICK_COLS_MIN, PICK_COLS)
+            // the grid's own width plus both sides: within [room] whenever [per] came from it (only the four-column floor goes past)
+            return per to per * PICK_SZ + (per - 1) * PICK_GAP + 2f * pad
+        }
         /** the trade window's bag grid: the add-on's N.trd.BAG_COLS */
         private const val TRADE_BAG_COLS = 5
         /** the game's INBOXITEMS_TO_DISPLAY */

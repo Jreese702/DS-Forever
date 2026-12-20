@@ -36,8 +36,8 @@ CTL = 'WowCompanion.padTabCtl'
 FACES = '{ "WowCompanionCombatFace5", "WowCompanionCombatFace6", "WowCompanionCombatFace8" }'
 
 # ---------------------------------------------------------------- (0) the tags
-check('local PV = "m248"' in pm and "m242 B'S BACK ON A DOUBLE TAP" in pm and 'm232 B BOUND' in pm, "0. PadMap m242 (m232's note kept)")
-check('local CV = "p79"' in ptc and "p78 B'S BACK, HOLD OR DOUBLE TAP" in ptc and 'p72 B BOUND' in ptc, '0. PadTabCtl p78 (p72 kept)')
+check('local PV = "m249"' in pm and "m242 B'S BACK ON A DOUBLE TAP" in pm and 'm232 B BOUND' in pm, "0. PadMap m242 (m232's note kept)")
+check('local CV = "p80"' in ptc and "p78 B'S BACK, HOLD OR DOUBLE TAP" in ptc and 'p72 B BOUND' in ptc, '0. PadTabCtl p78 (p72 kept)')
 
 L = world('WowCompanion.partyOk = true')
 L.execute('function clickName(n, down) doClick(rawget(_G, n), "LeftButton", down) end')

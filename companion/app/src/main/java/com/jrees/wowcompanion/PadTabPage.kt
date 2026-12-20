@@ -477,6 +477,8 @@ class PadTabPage(
         if (c.note == "stays-back") say("${buttonWord(7)} stays the game's Back")
         if (c.note == "fixed") say("The game keeps that button for itself out of combat")
         if (c.note == "locked") say("The game keeps that button for itself")
+        if (c.note == "b-bound-hold" || c.note == "touch-b-bound-hold") say(B_HOLD_HELP)   // issue 725 (p80): a binding put on B moves Back to the hold
+        if (c.note == "b-bound-dt" || c.note == "touch-b-bound-dt") say(B_DT_HELP)         // ... or to the double tap (B's gear)
         if (c.note == "hold-b") say(B_HOLD_LOCKED)                       // p74: A on B's locked Hold row
         if (c.note == "nothing-to-move") say("Nothing on this button to move")
         if (c.note == "move-x") say(MOVE_X)                                  // p76: X on the button moves it, never the skills

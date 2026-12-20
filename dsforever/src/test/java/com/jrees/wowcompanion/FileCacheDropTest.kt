@@ -58,6 +58,20 @@ class FileCacheDropTest {
         g.done(500_000, 20_000); assertEquals(F.EVERY_MS, g.every)
     }
 
+    /** issue 56 (12-19): two passes in a row that drop nothing make EVERY trigger (a loading screen's too) wait 10 min;
+     *  one useful pass starts the count again */
+    @Test fun zeroDropBackOff() {
+        val g = FileCacheDrop.Gap()
+        g.done(1_000, 0); assertEquals(1, g.zeros)
+        assertTrue("one empty pass: a loading screen still only waits 30 s", g.due(31_000, true))
+        g.done(31_000, 0); assertEquals(2, g.zeros)
+        assertFalse("two empty passes: a loading screen waits too", g.due(61_000, true))
+        assertFalse(g.due(31_000 + F.MAX_EVERY_MS, false))
+        assertTrue(g.due(31_000 + F.ZERO_BACKOFF_MS, true))
+        g.done(700_000, 5_000); assertEquals(0, g.zeros)
+        assertTrue("a useful pass: back to 30 s", g.due(730_000, true))
+    }
+
     @Test fun whichFiles() {
         val now = 10_000_000L; val old = now - 600_000; val big = 2L * 1024 * 1024
         fun ok(name: String, size: Long = big, mtime: Long = old, link: Boolean = false) = F.eligible(name, size, mtime, now, link)

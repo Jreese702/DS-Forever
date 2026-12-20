@@ -1100,8 +1100,13 @@ class HomeView(
             // in a fight (PadMap m232: the router keeps it - its tap casts the binding, its hold is Back) - Home's B (the shrink / the
             // close) waits for the hold's fire point, as the add-on's Back does; a tap is the binding's alone. A layer's B (ZL / ZR held)
             // is never Home's anyway (onB's own rule)
-            val bound = padMap?.let { HomeFightFace.bRef(it) } != null && !(lent(castView) && castView.triggerHeld())
+            // issue 725 (HomeBKeep): out of combat with an attack armed the add-on keeps a bound B too (its tap casts the binding), so
+            // Home waits there as well; with B's Back on a double tap out of a fight Home does nothing on the press - the add-on's
+            // give-back edge (onPadMap, HomeBKeep.edge) brings the big controller down
+            val map = padMap
+            val bound = HomeBKeep.waits(map, lent(castView) && castView.triggerHeld())
             if (!bound) { onB(); return }
+            if (HomeBKeep.dtOut(map)) { bSeq++; return }
             val seq = ++bSeq
             val ms = HoldRelease.fireMs(HoldCast.need(), HoldCast.release.ft)
             postDelayed({ if (seq == bSeq && bWasHeld) onB() }, ms)
@@ -1237,6 +1242,7 @@ class HomeView(
         fightNow = map.fight                                            // m49: A / X / Y's switch (start attack / auto-repeat / combat)
         applyDpad()                                                      // Track C: the D-pad's In-combat spells, in fights only
         topFightSync(fightWas, map.fight, map.combat)                    // the 11-23 B rule: the band follows the add-on's give-back / re-arm
+        growFightSync(fightWas, map.fight, map.combat)                   // issue 725: Grow follows them too, out of a fight
         castView.commands = HomeFightFace.commandIcons(map)             // Track C: the companion's commands (overlays: the game's slot is empty)
         castView.commandSpells = HomeFightFace.commandSpells(map)       // q9: a spell radial's command wears its picked spell (state, cooldown, rank)
         castView.overMacro = PadMapModel.overMacroKeys(map)            // PadMap m188: our overlay over the player's own macro (a corner mark)
@@ -1316,6 +1322,28 @@ class HomeView(
             }
         }
     }
+    /**
+     * issue 725 / 724 (HomeBKeep.edge): OUT OF A FIGHT, the Grow layout - the big controller follows the add-on's switch: off (a bound B's
+     * hold or double tap gave A / X / Y back in the add-on, or the add-on let an attack that never became a fight go, PadMap m249) = the
+     * controller comes down as at Home's own B; on again (m21's re-arm on a living enemy) = it grows back, as at a new start. So a tap on
+     * a bound B is the binding's alone everywhere, and the bar and Home never disagree. Nothing is sent: the app follows the add-on
+     */
+    private fun growFightSync(was: Boolean, isNow: Boolean, combat: Boolean) {
+        if (partyOnHere() || editLive()) return
+        val t = System.currentTimeMillis()
+        when (HomeBKeep.edge(was, isNow, combat, grow.fighting(t), TopCombatBar.live(HomeSettings.layout, padMap?.dpad?.ct))) {
+            HomeBKeep.Edge.MINIMIZE -> if (flow.takeover && grow.minimize(t)) {
+                Log.i("WCLOG", "home: given back by the game out of a fight (padmap fight 0): the controller comes down")
+                if (flow.combat(false)) { changed(); tick() }
+            }
+            HomeBKeep.Edge.REARM -> if (grow.rearm()) {
+                Log.i("WCLOG", "home: re-armed by the game out of a fight (padmap fight 1): the controller grows again")
+                if (flow.combat(takeoverWanted(t))) { grewAt = t; changed() }
+            }
+            HomeBKeep.Edge.NONE -> {}
+        }
+    }
+
     /** wk-dpad: the fight switch the D-pad's In-combat picture follows (the router's own `sw`): the host's early-bar gate reads it */
     fun dpadFight(): Boolean = fightNow
 

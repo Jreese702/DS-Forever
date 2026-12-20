@@ -1,4 +1,4 @@
-"""THE STALE ATTACK SWITCH LETS GO (PadMap m248), off-device: the REAL add-on files under tools/wowstub.py's game with STRICT laid over
+"""THE STALE ATTACK SWITCH LETS GO (PadMap m248; m249 the 4 s rule), off-device: the REAL add-on files under tools/wowstub.py's game with STRICT laid over
 it (the lockdown, the press model, the restricted snippets).
 
     python -B tools/test_stale_attack_switch.py
@@ -11,10 +11,14 @@ next fight's end. Now, out of combat, the switch is checked against the game and
 Proves: (1) the game says Auto Attack is not current (no PLAYER_LEAVE_COMBAT): the switch lets go within about a second, wc-pre drops on
 X and the D-pad, the D-pad press is the slot's own spell again, a faceswap says "attack-stale"; (2) a REAL but stale auto-attack (Auto
 Attack still current) on a dead target: lets go after about 2 s, not before; (3) the target cleared (PLAYER_TARGET_CHANGED): lets go after
-about 2 s; (4) a GENUINE PULL (Auto Attack current, a living enemy target) stays on for 10 s and the D-pad casts the In combat spell;
+about 2 s; (4) m249 (a player's report on 1.0.61; the user's ruling 2026-12-19 "Let go after ~4 s"): an attack started out of combat that never
+becomes a fight lets go after about 4 s (the attack itself not stopped, a faceswap "attack-nofight"); (4b) a GENUINE PULL (the fight
+starts inside the window) stays on for 10 s and the D-pad casts the In combat spell; (4c) the target out of melee range for about 2 s lets
+go sooner ("attack-far"); (4d) m21's re-arm out of combat after a give-back gets its own 4 s and cannot trap the bar again; (4e) the review: a cast of the
+player's (a caster's opener at range) holds both clocks, the switch lets go only after it when no fight came;
 (5) LOOT_READY checks at once (before the 1 s ticker); (6) in a fight nothing is changed (no lockdown breach), and after a fight with a
 lost PLAYER_LEAVE_COMBAT the fight's end (+0.5 s) lets go; (7) auto-repeat: Auto Shot said not running lets go, Auto Shot running on a
-living enemy stays; (8) the game cannot say (no IsCurrentSpell answer, a target it cannot judge): nothing is cleared; (9) the check
+living enemy stays; (8) the game cannot say (no IsCurrentSpell answer, a target it cannot judge): nothing is cleared by its word (the 4 s rule still holds); (9) the check
 stops once the switch is off (no timer left running for it); (10) nothing protected from insecure code, no spied call, no snippet error.
 Needs lupa. Exit code 1 on any failure."""
 import sys
@@ -187,18 +191,106 @@ wait(C, 2.5)
 check(off(C), "(3) no target for 2 s: the switch let go", pre(C))
 check(clean(C) == {}, "(3) clean", clean(C))
 
-# ---------------------------------------------------------------- (4) a genuine pull stays on
+# ---------------------------------------------------------------- (4) m249: an attack that never becomes a fight lets go after ~4 s
 P = world()
 P.execute('CUR[6603] = true')
 start(P)
-for _ in range(10):
-    wait(P, 1.0)
-check(on(P), "(4) a genuine pull (Auto Attack current, a living enemy): still on after 10 s", pre(P))
+wait(P, 2.5)
+check(on(P), "(4) Auto Attack current on a living enemy, no fight yet: still on at about 2.6 s", pre(P))
 r = press(P, "PADDUP")
-check(casts(r) == [FIGHT], "(4) and D-pad Up still casts the In-combat spell", (r['how'], casts(r)))
-P.execute('fire("PLAYER_TARGET_CHANGED"); fire("LOOT_READY"); advance(3)')
-check(on(P), "(4) a target change / loot window with the enemy still alive and attacked: still on", pre(P))
+check(casts(r) == [FIGHT], "(4) and D-pad Up casts the In-combat spell meanwhile", (r['how'], casts(r)))
+n0 = nsent(P)
+a0 = int(P.eval('#ACTIONS'))
+wait(P, 2.0)
+check(off(P), "(4) no fight within about 4 s (m249, the user's ruling \"Let go after ~4 s\"): the switch let go", pre(P))
+check("attack-nofight" in swaps(P, n0), "(4) a faceswap says why: attack-nofight (the WCPAD line)", swaps(P, n0))
+acts = [dict(P.eval('ACTIONS[%d]' % i)) for i in range(a0 + 1, int(P.eval('#ACTIONS')) + 1)]
+check(not any('stopattack' in str(x.get('line', '')).lower() for x in acts) and lst(P, 'SPY') == [],
+      "(4) the attack itself is not stopped (no /stopattack, no spied call)", acts)
+check(P.eval('CUR[6603]') is True, "(4) the game still says Auto Attack is current (nothing of ours stopped it)")
+settle(P)
+r = press(P, "PADDUP")
+check(FIGHT not in casts(r) and own(r, 2), "(4) after it: D-pad Up is the slot's own spell again", r)
 check(clean(P) == {}, "(4) clean", clean(P))
+
+# ---------------------------------------------------------------- (4b) a real pull: the fight comes inside the window and stays on
+G = world()
+G.execute('CUR[6603] = true')
+start(G)
+wait(G, 1.5)
+G.execute('fire("PLAYER_REGEN_DISABLED"); COMBAT = true; advance(0.2)')
+for _ in range(10):
+    wait(G, 1.0)
+check(on(G), "(4b) a genuine pull (the fight began at 1.5 s): still on 10 s later", pre(G))
+r = press(G, "PADDUP")
+check(casts(r) == [FIGHT], "(4b) and D-pad Up still casts the In-combat spell", (r['how'], casts(r)))
+check(clean(G) == {}, "(4b) clean (nothing changed in the lockdown)", clean(G))
+G.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); fire("PLAYER_LEAVE_COMBAT"); advance(1)')
+check(off(G), "(4b) its end lets go as before", pre(G))
+
+# ---------------------------------------------------------------- (4c) m249: the target out of melee range for about 2 s
+FR = world()
+FR.execute('CUR[6603] = true')
+start(FR)
+FR.execute('RANGE.target = false')        # the enemy is out of reach (the game's own range answer)
+wait(FR, 1.2)
+check(on(FR), "(4c) out of range: not yet (under 2 s)", pre(FR))
+n0 = nsent(FR)
+wait(FR, 2.0)                             # the 1 s check: about 2 s after it was first seen out of range, well before 4 s
+check(off(FR), "(4c) out of melee range for about 2 s: the switch let go before the 4 s", pre(FR))
+check("attack-far" in swaps(FR, n0), "(4c) a faceswap says why: attack-far", swaps(FR, n0))
+check(clean(FR) == {}, "(4c) clean", clean(FR))
+FR2 = world()
+FR2.execute('CUR[6603] = true; RANGE.target = true')
+start(FR2)
+wait(FR2, 3.0)
+check(on(FR2), "(4c) in range, no fight yet: still on at 3 s (only the 4 s rule applies)", pre(FR2))
+
+# ---------------------------------------------------------------- (4d) m249: m21's re-arm out of combat gets the same 4 s, no re-trap
+RA = world()
+RA.execute('CUR[6603] = true')
+start(RA)
+wait(RA, 0.5)
+RA.execute('WowCompanion.padMap.giveBack(); advance(0.3)')
+x, d = pre(RA)
+given = RA.eval('WowCompanionFaceD2.a["wc-given"]')
+check(given is True, "(4d) setup: Home's give-back (out of combat) gave A / X / Y and the D-pad back", given)
+wait(RA, 2.0)
+RA.execute('doClick(WowCompanionFaceRearm, "LeftButton", true); advance(0.2)')   # the start-attack line's re-arm click on a living enemy
+check(on(RA) and RA.eval('WowCompanionFaceD2.a["wc-given"]') is None, "(4d) the re-arm at about 2.8 s: armed again", pre(RA))
+wait(RA, 2.5)
+check(on(RA), "(4d) 2.5 s after the re-arm (about 5.3 s after the start): still on (its own 4 s)", pre(RA))
+n0 = nsent(RA)
+wait(RA, 2.0)
+check(off(RA), "(4d) about 4.5 s after the re-arm with no fight: the switch let go again", pre(RA))
+check("attack-nofight" in swaps(RA, n0), "(4d) said, though the give-back had left face.swapped off", swaps(RA, n0))
+RA.execute('doClick(WowCompanionFaceRearm, "LeftButton", true); advance(0.2)')
+check(off(RA), "(4d) another re-arm click on the same running attack: nothing to re-arm (the switch stays off)", pre(RA))
+check(clean(RA) == {}, "(4d) clean", clean(RA))
+
+# ---------------------------------------------------------------- (4e) the review: a caster's opener - a cast holds both clocks
+CA = world()
+CA.execute('CUR[6603] = true; RANGE.target = false; CASTING = true; function UnitCastingInfo(u) if CASTING and u == "player" then return "Frostbolt" end end')
+start(CA)                                 # "Start the attack when a spell is cast": the attack starts at once, 30 yards out
+wait(CA, 5.0)
+check(on(CA), "(4e) casting out of range for 5 s (a long cast): still on (no far, no 4 s while a cast runs)", pre(CA))
+CA.execute('CASTING = false')             # the bolt flies
+wait(CA, 1.2)
+check(on(CA), "(4e) the cast just ended, the bolt in the air: still on", pre(CA))
+CA.execute('fire("PLAYER_REGEN_DISABLED"); COMBAT = true; advance(0.2)')
+wait(CA, 5.0)
+check(on(CA), "(4e) the bolt landed (the fight): stays on", pre(CA))
+check(clean(CA) == {}, "(4e) clean", clean(CA))
+CB = world()
+CB.execute('CUR[6603] = true; RANGE.target = false; CASTING = true; function UnitCastingInfo(u) if CASTING and u == "player" then return "Frostbolt" end end')
+start(CB)
+wait(CB, 3.0)
+CB.execute('CASTING = false')             # the cast went nowhere (no fight comes)
+n0 = nsent(CB)
+wait(CB, 3.5)
+check(off(CB), "(4e) a cast that never made a fight: the switch lets go about 2-3 s after it", pre(CB))
+check(swaps(CB, n0) != [], "(4e) and says why", swaps(CB, n0))
+check(clean(CB) == {}, "(4e) clean", clean(CB))
 
 # ---------------------------------------------------------------- (5) LOOT_READY checks at once
 L5 = world()
@@ -255,8 +347,10 @@ N = world()
 N.execute('CANSAY = false')               # no IsCurrentSpell answer (CUR empty) and UnitCanAttack answers nothing
 start(N)
 start(N, "START_AUTOREPEAT_SPELL")        # no auto-repeat spell known: nothing to ask
-wait(N, 6)
-check(on(N), "(8) no answer from the game: nothing is cleared", pre(N))
+wait(N, 3)
+check(on(N), "(8) no answer from the game: nothing is cleared by the game's word (3 s)", pre(N))
+wait(N, 2)
+check(off(N), "(8) m249: the 4 s rule needs no answer from the game: still no fight, so it let go", pre(N))
 check(clean(N) == {}, "(8) clean", clean(N))
 
 # ---------------------------------------------------------------- (9) the check stops once the switch is off

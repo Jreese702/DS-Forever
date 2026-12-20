@@ -120,7 +120,13 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         object GuideMats : Fk(); object GuideTrain : Fk()
         /** the Guide tab's "Track guide" box ([TrackedTasks]): A turns it */
         object GuideTrack : Fk()
+        /** add-on p31 (a player's report on 1.0.60, "profession tooltips dont appear"): the made item's header and each reagent row
+         *  ([i]: its place in the recipe's reagents) - the cursor on one (or a finger on it) shows the game's tooltip in a card */
+        object Made : Fk()
+        data class Reag(val i: Int) : Fk()
     }
+    /** a stop of the detail pane that shows a tooltip card (p31) */
+    private fun isTipStop(k: Fk?) = k == Fk.Made || k is Fk.Reag
     /** a stop in the list at the right: a recipe, the guide card, or a block of the Guide tab */
     private fun isRow(k: Fk?) = k == Fk.Guide || k is Fk.Rec || k == Fk.GuideMats || k == Fk.GuideTrain || k == Fk.GuideTrack
     private var focus: Fk? = null
@@ -152,6 +158,44 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
 
     /** RC3: B leaves for Home on the press, except while a craft runs (then B is the game's /stopcasting and the room stays: bstop) */
     override fun bLeadsHome(): Boolean = ProfessionsStore.overview?.bstop != true && !kbOpen    // voice: B closes the search keyboard first
+        && !tipBOn                                                                             // p31: B closes the tooltip card first
+        // (review: what the add-on was TOLD, not whether a card shows: a card in a fight, or while the room does not hold the controller,
+        // leaves B the game's, so B still leads Home on the press as before; a card gone without its nokbd yet (a redraw dropped the stop)
+        // still has B the room's, so the press is the room's PAD2, which leaves since no card is up)
+
+    // ------------------------------------------------------------ THE TOOLTIP CARD (add-on p31)
+    // A player's report on 1.0.60: "profession tooltips dont appear" (the user's pick 2026-12-19: "732 profession tooltips"). The room
+    // had the made item's lines inline above Reagents (the 2026-09-30 ruling) and nothing else: a reagent, tapped or under the cursor,
+    // showed no tooltip, unlike Bags. Now the made item's header and every reagent row are stops of the cursor and touch targets; the
+    // one the cursor is on (or the one tapped) shows the game's own tooltip in the shared card ([TipStack], the Bags room's), over the
+    // detail pane under the row. B closes it (B the room's while it is up: the add-on's `kbd` take, the keyboard's own - no new key),
+    // and so does a tap anywhere else (that tap then does what it always did: a recipe is still picked by one tap). A or a tap on the
+    // row opens it again; moving to another stop shows that one's.
+    private val tips by lazy { TipStack(board) }
+    /** the stop whose card B or a tap elsewhere closed: not shown again until A / a tap on it, or the cursor moves */
+    private var tipShut: Fk? = null
+    /** the add-on was told `kbd` for the card (B the room's) */
+    private var tipBOn = false
+    /** the main thread's queue (a View's post waits for a window; this one runs either way) */
+    private val tipSync = android.os.Handler(android.os.Looper.getMainLooper())
+    /** the WCPROF line last logged per book (p31: one per book document that changes what the tooltips are) */
+    private val tipLogged = HashMap<Int, String>()
+    /** the card's stop shown now, or null */
+    private fun tipKey(): Fk? = focus?.takeIf { viewed != 0 && isTipStop(it) && it != tipShut && board.nav.any { n -> n.key == it } }
+    /** A or a tap on a stop: its card */
+    private fun openTip(k: Fk) { focus = k; tipShut = null; board.invalidate(); syncTipB() }
+    /** B or a tap elsewhere: the card goes, the cursor stays */
+    private fun closeTip() { tipShut = tipKey() ?: return; board.invalidate(); syncTipB() }
+    /** B the room's while a card is up (the add-on's kbd take), the game's again when it goes; only while the room holds the controller and
+     *  never in a fight (the take cannot change then: B leaves the room as before), never while the search keyboard has it */
+    private fun syncTipB() {
+        if (kbOpen) return
+        val ov = ProfessionsStore.overview
+        val want = tipKey() != null && ov?.held == true && ov?.combat != true
+        if (want == tipBOn) return
+        val t = M.kbdTap(ov, want)
+        if (t != null && send(t)) tipBOn = want else if (!want) tipBOn = false
+    }
 
     private val board = Board(c)
     private val search = EditText(c)
@@ -208,7 +252,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         if (ov?.combat == true) { message = "After the fight"; messageAt = SystemClock.uptimeMillis(); board.postInvalidateDelayed(MESSAGE_MS + 50); return }
         if (!kbOpen) {
             send(M.kbdTap(ov, true))
-            kbOpen = true
+            kbOpen = true; tipBOn = false
             search.clearFocus()
             (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(search.windowToken, 0)
             kb.open(selectAll = true); kb.visibility = VISIBLE          // feat/text-input: opened again, its words selected
@@ -224,7 +268,15 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         kb.stopVoice(restore = false)
         kb.visibility = GONE
         send(M.kbdTap(ProfessionsStore.overview, false))
+        tipBOn = false                                              // p31: that nokbd gave B back to the game for the card too
         board.invalidate(); invalidate()
+    }
+
+    /** p31: the room left or hidden: the card shut, B the game's again (a `free` resets it in the add-on as well) */
+    private fun tipGone() {
+        if (tipKey() != null) tipShut = focus
+        if (tipBOn && !kbOpen) send(M.kbdTap(ProfessionsStore.overview, false))
+        tipBOn = false
     }
 
     /** Start is the keyboard's Search while it is up (Home asks before the pause wheel takes Start) */
@@ -271,6 +323,11 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         if (ov?.busy == null && pendingTap != 0L && SystemClock.uptimeMillis() - pendingTap > 800) pendingTap = 0L
         syncSelection()
         layoutSearch()
+        ov?.open?.let { id -> ProfessionsStore.book(id)?.let { b ->
+            val line = M.tipLog(b)
+            if (tipLogged[id] != line) { tipLogged[id] = line; Log.i(TAG, line) }
+        } }
+        syncTipB()
         board.invalidate()
     }
 
@@ -481,7 +538,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         // BottomSync round 2: a park or a return flips the whole window (a minimize, the lid) - no room left: the filter list and the
         // search keyboard stay as they were (the press feedback still follows what shows)
         if (BottomSync.flipping) { padNow.setActive(isShown); return }
-        if (visibility == VISIBLE) refresh() else { filterOpen = false; search.clearFocus(); closeKb() }
+        if (visibility == VISIBLE) refresh() else { filterOpen = false; search.clearFocus(); closeKb(); tipGone() }
         padNow.setActive(isShown)
     }
 
@@ -556,6 +613,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             else if (prof != null) drawPage(c, ov, prof, book, right, ph)
             if (message != null && SystemClock.uptimeMillis() - messageAt > MESSAGE_MS) message = null
             drawGlow(c, ov)
+            drawTipCard(c)
             c.restore()
             // the row was drawn before the glow came to rest: a cursor that moved onto / off a tab is lit on the next frame
             val lit = (focus as? Fk.Tab)?.takeIf { ov?.held == true }?.let { f -> ids.indexOf(f.id).takeIf { it >= 0 } }
@@ -582,7 +640,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 is Fk.Tab -> {}                                        // LATER 19: the tab draws its own cursor (sideTab cursor)
                 is Fk.Rec, Fk.Guide, Fk.GuideMats, Fk.GuideTrain, Fk.GuideTrack -> { c.save(); c.clipRect(listBox); UiKit.focus(c, n.r); c.restore() }
                 is Fk.Cat -> { c.save(); c.clipRect(railBox); UiKit.focus(c, n.r); c.restore() }
-                is Fk.Track -> { c.save(); c.clipRect(detailBox); UiKit.focus(c, n.r); c.restore() }
+                is Fk.Track, Fk.Made, is Fk.Reag -> { c.save(); c.clipRect(detailBox); UiKit.focus(c, n.r); c.restore() }
                 Fk.Search -> {}                                        // drawn over the search box itself (dispatchDraw)
                 else -> UiKit.focus(c, n.r)
             }
@@ -1089,6 +1147,35 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             hits.add(Hit(vis, key, act))
         }
 
+        /** p31: what the cursor's tooltip stop holds this frame (set by drawDetail), drawn over the pane by [drawTipCard] */
+        inner class TipCard(val key: Fk, val id: String, val name: String, val quality: Int, val lines: List<M.Tip>, val row: RectF)
+        var tipCard: TipCard? = null
+        /** the card drawn this frame (its box: a tap on it keeps it), else null */
+        var tipDrawn: RectF? = null
+
+        /**
+         * THE TOOLTIP CARD (p31): the shared item tooltip ([TipStack]: its quarter-second fade, its height cap and right-stick / finger
+         * scroll) at the detail pane's right, under the row it belongs to, never over the foot (Create stays visible). No lines yet (the
+         * add-on is still reading them): the name alone
+         */
+        private fun drawTipCard(c: Canvas) {
+            val card = tipCard; tipCard = null; tipDrawn = null
+            val shown = tipKey()
+            // review: the stop can vanish in a draw (another recipe with fewer reagents: the focus is reset there), with no key or refresh
+            // after it to give B back: the take follows on the next turn of the loop (syncTipB does nothing when it already agrees)
+            if ((shown != null) != tipBOn && !kbOpen) tipSync.post { syncTipB() }
+            if (card == null || shown == null || card.key != shown) { tips.forget(); return }
+            val lines = org.json.JSONArray()
+            for (l in card.lines) lines.put(org.json.JSONObject().put("t", l.t).put("c", l.c ?: org.json.JSONObject.NULL)
+                .put("r", l.r ?: org.json.JSONObject.NULL).put("rc", l.rc ?: org.json.JSONObject.NULL))
+            val doc = org.json.JSONObject().put("key", card.id).put("lines", lines)
+            val w = minOf(TIP_W, detailBox.width() - 40f)
+            val x = detailBox.right - 20f - w
+            val d = tips.draw(c, x, card.row.bottom + 6f, w, card.name, card.quality, doc, detailBox.top + 6f, detailBox.bottom - 6f, x,
+                compareHeld = false, hint = false, touch = true)
+            tipDrawn = d.window ?: d.box
+        }
+
         private fun drawDetail(c: Canvas, ov: M.Overview?, book: M.Book, r: M.Recipe, right: Float, foot: Float) {
             val x0 = SPLIT + 28f; val x1 = right - 24f
             detailBox = RectF(SPLIT + 8f, 62f, right, foot)
@@ -1118,6 +1205,11 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             if (lines.size == 1) c.drawText(Tr.t(lines[0]), x0 + 136f, 120f - (pn.ascent() + pn.descent()) / 2f, pn)
             else { c.drawText(Tr.t(lines[0]), x0 + 136f, 104f - (pn.ascent() + pn.descent()) / 2f, pn)
                    c.drawText(Tr.t(lines[1]), x0 + 136f, 140f - (pn.ascent() + pn.descent()) / 2f, pn) }
+            // p31: the made item's header is a stop and a touch target (its card: the made item's own lines, the inline ones)
+            val madeRow = RectF(x0 - 8f, 76f - detailScroll, favCx - 40f, 208f - detailScroll)
+            nav(Fk.Made, madeRow, { openTip(Fk.Made) }, 76f, 132f)
+            addHit(detailBox, madeRow, Fk.Made) { openTip(Fk.Made) }
+            if (focus == Fk.Made) tipCard = TipCard(Fk.Made, "made ${r.id}", nameText, out?.quality ?: 1, r.tip, madeRow)
             val pm = UiKit.bodyPaint(24f, Theme.dim)
             val makes = out?.let { if (it.max > it.min) "Makes ${it.min}-${it.max}" else "Makes ${maxOf(it.min, 1)}" } ?: "Makes 1"
             c.drawText(Tr.t(makes), x0 + 136f, 164f - (pm.ascent() + pm.descent()) / 2f, pm)
@@ -1172,8 +1264,16 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             c.drawText(Tr.t(reagWord), x0, 252f + shift - (pr.ascent() + pr.descent()) / 2f, pr)
             y = 284f + shift
             val n = countOf(r, book)
-            for (line in M.lines(r, n, ProfessionsStore.counts)) {
+            for ((i, line) in M.lines(r, n, ProfessionsStore.counts).withIndex()) {
                 val g = line.reagent
+                // p31: an item reagent is a stop and a touch target; its card is the game's tooltip of the item (add-on `rtip`)
+                if (g.item > 0) {
+                    val key = Fk.Reag(i)
+                    val rr = RectF(x0 - 8f, y - 2f - detailScroll, x1, y + 82f - detailScroll)
+                    nav(key, rr, { openTip(key) }, y - 2f, 84f)
+                    addHit(detailBox, rr, key) { openTip(key) }
+                    if (focus == key) tipCard = TipCard(key, "reag ${g.item}", g.name ?: "…", g.quality, M.reagentTip(book, g), rr)
+                }
                 UiKit.slot(c, Icons.get(g.icon), x0 + 4f, y + 4f, 72f)
                 val p1 = UiKit.bodyPaint(27f, Color.WHITE)
                 c.drawText(Tr.t(fit(g.name ?: "…", p1, x1 - (x0 + 96f))), x0 + 96f, y + 26f - (p1.ascent() + p1.descent()) / 2f, p1)
@@ -1321,6 +1421,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         }
 
         private fun touch(e: MotionEvent): Boolean {
+            // p31: a finger on the tooltip card is the card's (it scrolls a long one; a tap on it keeps it): nothing under it is pressed
+            if (tipDrawn != null && tips.scroll.touch(e)) { invalidate(); return true }
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = e.x; downY = e.y; lastY = e.y; dragging = false
@@ -1349,7 +1451,12 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 MotionEvent.ACTION_UP -> {
                     fingerKey = null
                     removeCallbacks(longPress)
-                    if (!dragging && !longDone) hits.lastOrNull { it.r.contains(e.x, e.y) }?.let { h -> flash(h.key); h.act() }
+                    if (!dragging && !longDone) {
+                        val h = hits.lastOrNull { it.r.contains(e.x, e.y) }
+                        // p31: a tap anywhere else closes the card, and then does what it always did (a recipe is picked by one tap)
+                        if (tipKey() != null && h?.key != tipKey()) closeTip()
+                        h?.let { flash(it.key); it.act() }
+                    }
                     longDone = false
                     invalidate()
                 }
@@ -1495,6 +1602,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
      * game's own B still closes it. A game action is never repeated.
      */
     fun leave() {
+        if (tipKey() != null) tipShut = focus
+        tipBOn = false                                              // p31: the leave's `free` gives B back in the add-on too
         modeSent = null
         bookPendingAt = 0L
         val forPick = leaveForPick; leaveForPick = false
@@ -1567,7 +1676,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             "PADDUP" -> moveOpen(0, -1); "PADDDOWN" -> moveOpen(0, 1); "PADDLEFT" -> moveOpen(-1, 0); "PADDRIGHT" -> moveOpen(1, 0)
             // A / X / Y: the button they perform shows DOWN at once (board.flash, the drawing only; the user 2026-10-07)
             "PAD1" -> { val f = focus; board.nav.firstOrNull { it.key == f }?.act?.let { board.flash(f); it() } }   // A
-            "PAD2" -> onLeave()                                                     // B, with nothing open in the game: Home
+            "PAD2" -> if (tipKey() != null) closeTip() else onLeave()             // B: the tooltip card first (p31); else Home
             // X on the search box: its voice page (Voice typing off: X is Create there too, as before)
             "PAD3" -> if (focus == Fk.Search && VoiceUi.micShown(context)) openKb(voice = true)
                 else if (viewed != 0) board.nav.firstOrNull { it.key == Fk.Create }?.act?.let { board.flash(Fk.Create); it() }   // X = Create
@@ -1579,6 +1688,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 ?: (if (onDetail() && viewed != 0) ProfessionsStore.book(viewed)?.let { b -> chosen[b.id] }?.let { favorite(it) } else null)
         }
         board.invalidate()
+        syncTipB()
     }
 
     /**
@@ -1702,8 +1812,18 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             }
             Fk.Track -> when {
                 dx < 0 -> toRows()
-                dy < 0 -> toTabs()
+                dy < 0 -> nav.lastOrNull { isTipStop(it.key) }?.let { focus = it.key } ?: toTabs()      // p31: up the reagents first
                 dy > 0 -> toFoot()
+            }
+            // p31: the made item's header, then its reagents, then Track: Up / Down walks them, Left back to the list
+            Fk.Made, is Fk.Reag -> {
+                val stops = nav.filter { isTipStop(it.key) }
+                val i = stops.indexOfFirst { it.key == f }
+                when {
+                    dx < 0 -> toRows()
+                    dy < 0 -> stops.getOrNull(i - 1)?.let { focus = it.key } ?: toTabs()
+                    dy > 0 -> stops.getOrNull(i + 1)?.let { focus = it.key } ?: run { focus = if (has(Fk.Track)) Fk.Track else f }
+                }
             }
             Fk.All -> when { dx > 0 && has(Fk.Count) -> focus = Fk.Count; dy < 0 -> toRows() }
             Fk.Count -> when {                                 // left / right change the count; up leaves it (SPEC 5)
@@ -1714,6 +1834,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             Fk.Create -> when { dx < 0 && has(Fk.Count) -> focus = Fk.Count; dy < 0 -> toRows() }
         }
         if (isRow(focus)) lastRow = focus
+        if (focus != f) tipShut = null                     // p31: another stop: its card shows
         keepInView()
     }
 
@@ -1729,6 +1850,11 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             val view = board.railBox.bottom - LIST_TOP
             if (n.top < railScroll) railScroll = n.top
             else if (n.top + n.h > railScroll + view) railScroll = n.top + n.h - view
+        } else if (isTipStop(f)) {                           // p31: the header / a reagent row in the detail pane's own space
+            val view = board.detailBox.height()
+            val top = n.top - 62f
+            if (top < detailScroll) detailScroll = maxOf(0f, top)
+            else if (top + n.h > detailScroll + view) detailScroll = top + n.h - view
         } else if (f == Fk.Track) {
             val view = board.detailBox.height()
             val top = board.trackTop - 62f
@@ -1762,7 +1888,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
     }
 
     /** the cursor on the chosen recipe's side of the page (its Track box, its count, Create): Select turns the header's star */
-    private fun onDetail(): Boolean = focus.let { it == Fk.Track || it == Fk.All || it == Fk.Count || it == Fk.Create }
+    private fun onDetail(): Boolean = focus.let { it == Fk.Track || it == Fk.All || it == Fk.Count || it == Fk.Create || isTipStop(it) }
 
     private fun choose(book: M.Book, id: Int) {
         chosen[book.id] = id
@@ -1811,6 +1937,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         const val RAIL_ROW = 64f
         const val REC_ROW = 90f
         const val LIST_TOP = 156f
+        /** p31: the tooltip card's width over the detail pane */
+        const val TIP_W = 470f
         const val HINT_H = 44f
         const val LONG_PRESS_MS = 500L
         private const val TAG = "WCPROF"
