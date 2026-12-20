@@ -273,5 +273,20 @@ class ProfessionsTipCardTest {
         tapKey(v, "Reag", 0)
         assertEquals("the card shows", "Reag(i=0)", shown(v).toString())
         assertEquals("no kbd in a fight (the take cannot change)", 0, kbdSent())
+        assertTrue("B is still the game's in a fight: it leads Home on the press, as before", v.bLeadsHome())
+    }
+
+    @Test fun aStopThatVanishesGivesBBack() {
+        store()
+        val v = room()
+        tapKey(v, "Reag", 1)                                             // the vest's second reagent
+        assertEquals(1, kbdSent())
+        // another recipe with ONE reagent comes up with no tap of the room's (the add-on's selection): the stop is gone in the draw
+        @Suppress("UNCHECKED_CAST")
+        (pfield("chosen").get(v) as HashMap<Int, Int>)[165] = 2152
+        page(v); ShadowLooper.idleMainLooper(); page(v)
+        assertNull("no card", shown(v))
+        assertEquals("nokbd once the stop is gone", 1, nokbdSent())
+        assertTrue(v.bLeadsHome())
     }
 }

@@ -158,7 +158,10 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
 
     /** RC3: B leaves for Home on the press, except while a craft runs (then B is the game's /stopcasting and the room stays: bstop) */
     override fun bLeadsHome(): Boolean = ProfessionsStore.overview?.bstop != true && !kbOpen    // voice: B closes the search keyboard first
-        && tipKey() == null                                                                    // p31: B closes the tooltip card first
+        && !tipBOn                                                                             // p31: B closes the tooltip card first
+        // (review: what the add-on was TOLD, not whether a card shows: a card in a fight, or while the room does not hold the controller,
+        // leaves B the game's, so B still leads Home on the press as before; a card gone without its nokbd yet (a redraw dropped the stop)
+        // still has B the room's, so the press is the room's PAD2, which leaves since no card is up)
 
     // ------------------------------------------------------------ THE TOOLTIP CARD (add-on p31)
     // A player's report on 1.0.60: "profession tooltips dont appear" (the user's pick 2026-12-19: "732 profession tooltips"). The room
@@ -173,6 +176,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
     private var tipShut: Fk? = null
     /** the add-on was told `kbd` for the card (B the room's) */
     private var tipBOn = false
+    /** the main thread's queue (a View's post waits for a window; this one runs either way) */
+    private val tipSync = android.os.Handler(android.os.Looper.getMainLooper())
     /** the WCPROF line last logged per book (p31: one per book document that changes what the tooltips are) */
     private val tipLogged = HashMap<Int, String>()
     /** the card's stop shown now, or null */
@@ -1156,6 +1161,9 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         private fun drawTipCard(c: Canvas) {
             val card = tipCard; tipCard = null; tipDrawn = null
             val shown = tipKey()
+            // review: the stop can vanish in a draw (another recipe with fewer reagents: the focus is reset there), with no key or refresh
+            // after it to give B back: the take follows on the next turn of the loop (syncTipB does nothing when it already agrees)
+            if ((shown != null) != tipBOn && !kbOpen) tipSync.post { syncTipB() }
             if (card == null || shown == null || card.key != shown) { tips.forget(); return }
             val lines = org.json.JSONArray()
             for (l in card.lines) lines.put(org.json.JSONObject().put("t", l.t).put("c", l.c ?: org.json.JSONObject.NULL)
