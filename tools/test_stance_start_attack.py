@@ -198,6 +198,13 @@ check(hdr(G, "wc-sa-20") == lines_for("stance:2"), "(4) German tooltip and form 
 check(hdr(G, "wc-sa-17") == lines_for("stance:1"), "(4) and Charge (the table, by the forms' ids) under [stance:1]", hdr(G, "wc-sa-17"))
 check(clean(G) == {}, "(4) clean", clean(G))
 
+# ---------------------------------------------------------------- (4b) a weapon's "Requires" line before the stance's (the review)
+M = world(pre='TIPS[78] = { "Heroic Strike", "Requires Melee Weapon", "Requires Battle Stance" }\n')
+check(hdr(M, "wc-sa-18") == lines_for("stance:1"),
+      "(4b) Heroic Strike's tooltip says \"Requires Melee Weapon\" first, then \"Requires Battle Stance\": under [stance:1] (every line read)",
+      hdr(M, "wc-sa-18"))
+check(clean(M) == {}, "(4b) clean", clean(M))
+
 # ---------------------------------------------------------------- (5) not the classic stances / no forms: as before
 O = world(forms="{ 386164, 386208 }", lang=dict(EN, revreq="Instantly counterattack."))
 check(hdr(O, "wc-sa-17") == lines_for("") and hdr(O, "wc-sa-20") == lines_for(""),

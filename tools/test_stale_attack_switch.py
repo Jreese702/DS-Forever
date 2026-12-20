@@ -14,7 +14,8 @@ Attack still current) on a dead target: lets go after about 2 s, not before; (3)
 about 2 s; (4) m249 (a player's report on 1.0.61; the user's ruling 2026-12-19 "Let go after ~4 s"): an attack started out of combat that never
 becomes a fight lets go after about 4 s (the attack itself not stopped, a faceswap "attack-nofight"); (4b) a GENUINE PULL (the fight
 starts inside the window) stays on for 10 s and the D-pad casts the In combat spell; (4c) the target out of melee range for about 2 s lets
-go sooner ("attack-far"); (4d) m21's re-arm out of combat after a give-back gets its own 4 s and cannot trap the bar again;
+go sooner ("attack-far"); (4d) m21's re-arm out of combat after a give-back gets its own 4 s and cannot trap the bar again; (4e) the review: a cast of the
+player's (a caster's opener at range) holds both clocks, the switch lets go only after it when no fight came;
 (5) LOOT_READY checks at once (before the 1 s ticker); (6) in a fight nothing is changed (no lockdown breach), and after a fight with a
 lost PLAYER_LEAVE_COMBAT the fight's end (+0.5 s) lets go; (7) auto-repeat: Auto Shot said not running lets go, Auto Shot running on a
 living enemy stays; (8) the game cannot say (no IsCurrentSpell answer, a target it cannot judge): nothing is cleared by its word (the 4 s rule still holds); (9) the check
@@ -266,6 +267,30 @@ check("attack-nofight" in swaps(RA, n0), "(4d) said, though the give-back had le
 RA.execute('doClick(WowCompanionFaceRearm, "LeftButton", true); advance(0.2)')
 check(off(RA), "(4d) another re-arm click on the same running attack: nothing to re-arm (the switch stays off)", pre(RA))
 check(clean(RA) == {}, "(4d) clean", clean(RA))
+
+# ---------------------------------------------------------------- (4e) the review: a caster's opener - a cast holds both clocks
+CA = world()
+CA.execute('CUR[6603] = true; RANGE.target = false; CASTING = true; function UnitCastingInfo(u) if CASTING and u == "player" then return "Frostbolt" end end')
+start(CA)                                 # "Start the attack when a spell is cast": the attack starts at once, 30 yards out
+wait(CA, 5.0)
+check(on(CA), "(4e) casting out of range for 5 s (a long cast): still on (no far, no 4 s while a cast runs)", pre(CA))
+CA.execute('CASTING = false')             # the bolt flies
+wait(CA, 1.2)
+check(on(CA), "(4e) the cast just ended, the bolt in the air: still on", pre(CA))
+CA.execute('fire("PLAYER_REGEN_DISABLED"); COMBAT = true; advance(0.2)')
+wait(CA, 5.0)
+check(on(CA), "(4e) the bolt landed (the fight): stays on", pre(CA))
+check(clean(CA) == {}, "(4e) clean", clean(CA))
+CB = world()
+CB.execute('CUR[6603] = true; RANGE.target = false; CASTING = true; function UnitCastingInfo(u) if CASTING and u == "player" then return "Frostbolt" end end')
+start(CB)
+wait(CB, 3.0)
+CB.execute('CASTING = false')             # the cast went nowhere (no fight comes)
+n0 = nsent(CB)
+wait(CB, 3.5)
+check(off(CB), "(4e) a cast that never made a fight: the switch lets go about 2-3 s after it", pre(CB))
+check(swaps(CB, n0) != [], "(4e) and says why", swaps(CB, n0))
+check(clean(CB) == {}, "(4e) clean", clean(CB))
 
 # ---------------------------------------------------------------- (5) LOOT_READY checks at once
 L5 = world()
