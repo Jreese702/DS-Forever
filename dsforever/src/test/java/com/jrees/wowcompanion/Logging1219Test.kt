@@ -131,6 +131,8 @@ class Logging1219Test {
         val s = File(src, "Settings.kt").readText()
         assertTrue(s.contains("vramCapOnce(DeviceTier.totalMb, DeviceTier.isLite(), \"\${android.os.Build.MANUFACTURER} \${android.os.Build.MODEL}\")"))
         assertTrue(s.contains("GameVideoMemory.isThor(deviceName) && GameVideoMemory.twelveGbClass(totalMb, lite, deviceName)"))
+        // review: the diag log opened for the line (the first init after an update can come before CompanionHost opens it)
+        assertTrue(s.contains("runCatching { DiagLog.init(c); DiagLog.event(\"settings\", l) }"))
     }
 
     // ---------------------------------------------------------------- issue 722: the stall lines and the last 5 minutes

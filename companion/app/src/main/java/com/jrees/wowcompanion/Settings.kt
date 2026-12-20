@@ -26,7 +26,9 @@ object Settings {
                 DeviceTier.init(c)
                 vramCapOnce(DeviceTier.totalMb, DeviceTier.isLite(), "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")?.let { l ->
                     android.util.Log.i("WCSET", l)
-                    DiagLog.event("settings", l)
+                    // (review: the first Settings.init after an update is often the WoW Forever screen's, before CompanionHost opens the
+                    // diag log - opened here as AppTidy / ScreenSwap do, so the once-only line reaches the report and not logcat alone)
+                    runCatching { DiagLog.init(c); DiagLog.event("settings", l) }
                     MemWatch.note(l)
                 }
             }
