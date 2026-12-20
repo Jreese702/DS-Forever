@@ -147,8 +147,10 @@ class BetterReports1123Test {
         assertTrue(login.contains("NetStall.runEnds()"))
         // review 11-23: the count is per client run, and the tracker and the link read run on NetStall's own thread (never main)
         assertTrue(login.contains("NetStall.runStarts()"))
-        assertTrue(ns.contains("onWorker { tracker.feed(rx, tx, inWorld)?.let { said(it) } }"))
-        assertTrue(ns.contains("fun runEnds() = onWorker {") && ns.contains("fun runStarts() = onWorker { tracker.end(); count = 0; longest = 0 }"))
+        assertTrue(ns.contains("tracker.feed(rx, tx, inWorld)?.let { said(it) }") && ns.contains("onWorker {"))
+        // issue 722 (12-19): the run's start also writes the lines still waiting and starts the kept lines afresh
+        assertTrue(ns.contains("fun runEnds() = onWorker {") && ns.contains("fun runStarts() = onWorker { tracker.end(); flush();") &&
+            ns.contains("count = 0; longest = 0 }"))
         assertTrue(host.contains("NetStall.latency(n.optInt(\"h\", -1), n.optInt(\"w\", -1), System.currentTimeMillis())"))
     }
 

@@ -96,7 +96,13 @@ object MemWatch {
         am = runCatching { ctx?.applicationContext?.getSystemService(android.app.ActivityManager::class.java) }.getOrNull()
         val tick = object : Runnable {
             override fun run() {
+                val pss0 = lastPssMb; val native0 = lastNativeMb
                 runCatching { val l = line(); Log.i(TAG, l); keep(l) }
+                // issue 56 (12-19): a jump of our own memory between two lines walks the owners at once (593: native 907 MB, nobody named)
+                runCatching {
+                    val now = SystemClock.uptimeMillis()
+                    spikeWhy(pss0, lastPssMb, native0, lastNativeMb, spikeAt, now)?.let { spikeAt = now; ownersLine("$it, room $room") }
+                }
                 runCatching { gameMemSample() }                           // fix/duo-vmem-budget: mem.txt in the game folder (test builds)
                 runCatching { stampExit() }
                 runCatching { maybeDump(lastPssMb) }
@@ -455,6 +461,28 @@ object MemWatch {
     }
     /** an owners line ([owners]) */
     fun isOwners(l: String): Boolean = l.startsWith("owners (")
+
+    /**
+     * A JUMP OF OUR OWN MEMORY WALKS THE OWNERS AT ONCE (issue 56, the owner's pick 12-19 "Logging: 56 + 722"; 593, a 16 GB Thor 13
+     * minutes into the world: DS Forever's pss 1085 MB with native 907 MB at the kill, the owners walk 106 s before it had the allocator
+     * at 188 MB - about 700 MB in under 2 minutes, and no line named who). When the pss or the native heap grew by [SPIKE_MB] or more
+     * since the last 5 s line, the owners line ([ownersLine]) runs right after this line, "(spike: native 210 -> 907 MB, room map)", at
+     * most once per [SPIKE_EVERY_MS] (the walk reads our own memory map). In the world the split is read every 30 s (memInfoDue), so
+     * there the jump shows at the next fresh split. [prevPss] / [prevNative] <= 0 = no earlier line (the first line never says one).
+     * Pure (the tests): the words, null = no spike or too soon.
+     */
+    const val SPIKE_MB = 250L
+    const val SPIKE_EVERY_MS = 60_000L
+    @Volatile private var spikeAt = 0L
+    @Volatile private var lastNativeMb = -1L
+    fun spikeWhy(prevPss: Long, pss: Long, prevNative: Long, native: Long, lastAt: Long, now: Long): String? {
+        if (lastAt > 0L && now - lastAt < SPIKE_EVERY_MS) return null
+        val parts = buildList {
+            if (prevPss > 0 && pss - prevPss >= SPIKE_MB) add("pss $prevPss -> $pss MB")
+            if (prevNative > 0 && native - prevNative >= SPIKE_MB) add("native $prevNative -> $native MB")
+        }
+        return if (parts.isEmpty()) null else "spike: " + parts.joinToString(", ")
+    }
 
     /**
      * THE SYSTEM'S OWN WARNINGS (onTrimMemory): logged at once with the level, and handed to what registered a trim ([onTrim]: the Map
@@ -850,10 +878,13 @@ full ... total=3456" -> (some, full) in MICROSECONDS since boot (full -1 when
         val all = linesUpTo(history, whenMs, Int.MAX_VALUE)
         val tail = all.takeLast(max)
         val before = all.dropLast(max)
-        val events = before.indices.filter { before[it].length > 15 && isEvent(before[it].substring(15)) }.takeLast(EARLIER_EVENTS)
+        val events = before.indices.filter { before[it].length > 15 && isEvent(before[it].substring(15)) && !isLaunch(before[it].substring(15)) }
+            .takeLast(EARLIER_EVENTS)
+        // issue 56 (12-19): and the launch's memory choices ([isLaunch]) on their own count
+        val launches = before.indices.filter { before[it].length > 15 && isLaunch(before[it].substring(15)) }.takeLast(LAUNCH_LINES)
         // #56 (11-23): and the earlier owners lines ([EARLIER_OWNERS]), so the record shows what grew since
         val owners = before.indices.filter { before[it].length > 15 && isOwners(before[it].substring(15)) }.takeLast(EARLIER_OWNERS)
-        return (events + owners).sorted().map { before[it] } + tail
+        return (events + owners + launches).distinct().sorted().map { before[it] } + tail
     }
     /** #56 (11-23): the owners lines before the last [BEFORE_LINES] lines a record keeps, at most this many ([withEvents]) */
     const val EARLIER_OWNERS = 3
@@ -899,7 +930,10 @@ full ... total=3456" -> (some, full) in MICROSECONDS since boot (full -1 when
             num("low (\\d+) MB")?.let { append(" low ").append(it) }
             num("gpu (\\d+) MB")?.let { append(" gpu ").append(it) }
             num("psi some ([\\d.]+)")?.let { append(" psi ").append(it) }
-            num("vcap (\\d+)")?.let { append(" vcap ").append(it) }      // #56 (11-23): the launch's video memory cap
+            num("game swap (\\d+) MB")?.let { append(" gsw ").append(it) }    // issue 56 (12-19): the game's own swap ([gameSwapPart])
+            // #56 (11-23): the launch's video memory cap; issue 56 (12-19): with every choice the launch made (GameVideoMemory.short:
+            // "vcap 3072, vbud 3072, dx8, swap, kill", or "vcap off"), so a report proves what engaged
+            VCAP_RE.find(l)?.let { append(" ").append(it.value.replace(",", "")) }
             num("(lmk fr \\S+ fc \\S+ sh \\S+ sf \\S+)")?.let { append(" ").append(it.removeSuffix(",")) }   // ... and the killer's numbers
             if (caches.isNotEmpty()) append(" | ").append(caches.joinToString(" ") { "${it.first} ${it.second}" })
         }
@@ -918,23 +952,37 @@ full ... total=3456" -> (some, full) in MICROSECONDS since boot (full -1 when
         return stamped.substring(6, 14) + " " + listOfNotNull(who, vm).joinToString("; ")
     }
     private val WHO_RE = Regex("who adj [^,|]+")
+    private val VCAP_RE = Regex("vcap (?:off|\\d+)(?:, vbud \\d+)?(?:, dx8)?(?:, swap)?(?:, kill)?")
     private val VM_RE = Regex("vm as [^,|]+")
 
-    /** a trim from Android or a relief (the lines the low-memory reports need beside the samples) */
-    fun isEvent(l: String): Boolean = l.startsWith("trim from Android") || l.startsWith("relief (") || l.startsWith("pageout (")
+    /** a trim from Android or a relief (the lines the low-memory reports need beside the samples); issue 56 (12-19): and the
+     *  launch's memory choices ([isLaunch]) */
+    fun isEvent(l: String): Boolean = l.startsWith("trim from Android") || l.startsWith("relief (") || l.startsWith("pageout (") || isLaunch(l)
+
+    /**
+     * THE LAUNCH'S MEMORY CHOICES (issue 56, the owner's pick 12-19 "Logging: 56 + 722": eight 1.0.61 kill reports and none could show
+     * whether the budget cap engaged - the launch wrote its lines to mem.log, the key lines never kept them): the video memory cap,
+     * the budget cap, the swap at Play and the recent-kill line (WoWForeverScreen's videoMemoryChoice). Pure
+     */
+    fun isLaunch(l: String): Boolean = LAUNCH_HEADS.any { l.startsWith(it) }
+    private val LAUNCH_HEADS = listOf("launch: video memory", "launch: swap at Play", "launch: low-memory kill")
 
     /**
      * THE KEY LINES OF A KILLED RUN'S MEMORY (memory work #56, D5): of [lines] (mem.log's, oldest first, stamped) the last [samples]
      * samples and the last [events] trims and reliefs, each [shortLine], in time order. Pure (the tests).
      */
-    fun keyLines(lines: List<String>, samples: Int = 3, events: Int = 6, owners: Int = 2): List<String> {
+    fun keyLines(lines: List<String>, samples: Int = 3, events: Int = 6, owners: Int = 2, launches: Int = LAUNCH_LINES): List<String> {
         val idx = lines.indices.filter { shortLine(lines[it]) != null }
         val sampleIdx = idx.filter { lines[it].substring(15).startsWith("pss ") }.takeLast(samples)
-        val eventIdx = idx.filter { isEvent(lines[it].substring(15)) }.takeLast(events)
+        val eventIdx = idx.filter { lines[it].substring(15).let { l -> isEvent(l) && !isLaunch(l) } }.takeLast(events)
         // #56 (11-23): the last [owners] owners lines (an earlier one and the newest: what grew)
         val ownerIdx = idx.filter { isOwners(lines[it].substring(15)) }.takeLast(owners)
-        return (sampleIdx + eventIdx + ownerIdx).sorted().mapNotNull { shortLine(lines[it]) }
+        // issue 56 (12-19): the last launch's memory choices on their own count, so a long session's trims never push them out
+        val launchIdx = idx.filter { isLaunch(lines[it].substring(15)) }.takeLast(launches)
+        return (sampleIdx + eventIdx + ownerIdx + launchIdx).distinct().sorted().mapNotNull { shortLine(lines[it]) }
     }
+    /** a launch writes at most these four ([isLaunch]): the cap, the swap at Play, a recent kill, the budget cap */
+    const val LAUNCH_LINES = 4
 
     // ---------------------------------------------------------------- memory work #56 (D5): the exit record carries the memory
     /**
@@ -1016,6 +1064,7 @@ full ... total=3456" -> (some, full) in MICROSECONDS since boot (full -1 when
         fun stat(k: String) = mi.getMemoryStat(k)?.toLongOrNull() ?: 0L
         val pss = mi.totalPss.toLong()
         lastPssMb = mb(pss)
+        lastNativeMb = mb(stat("summary.native-heap"))                // issue 56 (12-19): the jump's other half ([spikeWhy])
         val l8 = light8()
         // #56 (11-22): the rest of the PSS split and DS Forever's own swap on EVERY Thor (counting only; Light 8's since 1517): the
         // 16 GB long-session kills grow with the session and the 12 GB ones come with swap nearly full, and neither line said where
@@ -1116,12 +1165,38 @@ full ... total=3456" -> (some, full) in MICROSECONDS since boot (full -1 when
         lastFreeMb = avail?.let { mb(it) } ?: -1L
         val free = avail?.let { "free ${mb(it)} MB" } ?: "free ?"
         val swap = if (swapT != null && swapF != null) "swap ${mb(swapF)}/${mb(swapT)} MB" else "swap ?"
-        return "$game, $free, $swap"
+        return "$game, $free, $swap" + gameSwapPart(runCatching { gameSwapKb() }.getOrNull())
+    }
+
+    /**
+     * THE GAME'S OWN SWAP (issue 56, the owner's pick 12-19 "Logging: 56 + 722"; the long-session kills 589 / 597 / 582 / 588 came with
+     * the device's 4 GB of swap all but full, and DS Forever's own swap was only 45-168 MB of it: nobody said whose the rest was). Every
+     * 5 s line: the VmSwap of the game's processes (the pids the 30 s read found, [gameNow]), summed - one small status file each, no
+     * page walk. ", game swap 1830 MB"; "" = no game process (pure)
+     */
+    fun gameSwapPart(kb: Long?): String = if (kb == null) "" else ", game swap ${mb(kb)} MB"
+    /** a status file's VmSwap (kB), null = none (pure) */
+    fun vmSwapKb(status: List<String>): Long? = status.firstOrNull { it.startsWith("VmSwap:") }
+        ?.substringAfter(':')?.trim()?.split(SPACES)?.firstOrNull()?.toLongOrNull()
+    @Volatile private var gamePids: IntArray = IntArray(0)
+    /** the game's processes' VmSwap summed (kB); null = none known or none readable (a process gone since, or its pid now another
+     *  uid's: skipped) */
+    private fun gameSwapKb(): Long? {
+        if (gamePids.isEmpty()) return null
+        val uid = android.os.Process.myUid()
+        var kb = 0L; var n = 0
+        for (pid in gamePids) {
+            val st = runCatching { java.io.File("/proc/$pid/status").readLines() }.getOrNull() ?: continue
+            if (st.firstOrNull { it.startsWith("Uid:") }?.split(SPACES)?.getOrNull(1)?.toIntOrNull() != uid) continue
+            kb += vmSwapKb(st) ?: continue; n++
+        }
+        return if (n == 0) null else kb
     }
     /** the game's memory now ([walk] = each process's smaps_rollup PSS, else the status file's counters, [statusKb]) */
     private fun gameNow(walk: Boolean) {
         val me = android.os.Process.myPid(); val uid = android.os.Process.myUid()
         var kb = 0L; var n = 0
+        val pids = ArrayList<Int>()
         val t0 = SystemClock.uptimeMillis()
         for (d in java.io.File("/proc").listFiles() ?: emptyArray()) {
             val pid = d.name.toIntOrNull() ?: continue
@@ -1132,8 +1207,10 @@ full ... total=3456" -> (some, full) in MICROSECONDS since boot (full -1 when
             val v = if (walk) runCatching { java.io.File(d, "smaps_rollup").readLines() }.getOrNull()
                 ?.firstOrNull { it.startsWith("Pss:") }?.split(Regex("\\s+"))?.getOrNull(1)?.toLongOrNull()
             else statusKb(st)
+            pids += pid                                               // issue 56 (12-19): the 5 s line's game swap ([gameSwapKb])
             kb += v ?: continue; n++
         }
+        gamePids = pids.toIntArray()
         gameMb = mb(kb); gameN = n
         gameHow = if (walk) ", pss ${SystemClock.uptimeMillis() - t0} ms" else ", rss"
     }

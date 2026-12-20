@@ -544,6 +544,7 @@ object NativeLogin {
     fun worldSeen(type: String = "", now: Long = System.currentTimeMillis()) {
         // the HARD backstop (test10: in the world with "Sign-in didn't work" still up): the world is past the login screen, always
         markPastLogin("in the world")
+        docAt = now                                     // issue 722: the documents flow ([worldTraffic] waits for them to stop too)
         if (!reachedWorld) { reachedWorld = true; worldWord.reset() }
         worldWordSay(worldWord.doc(type, now))
         // a file the client read goes at the world, at once (a re-login file's return is worldBack's)
@@ -624,14 +625,34 @@ object NativeLogin {
      */
     val trafficQuiet: Boolean get() = quiet
 
-    /** the game's traffic stopping after the world (a disconnect: in the world it never drops under ~2 KB/s) writes the re-login file */
+    /** the last add-on document's time (epoch ms, [worldSeen]; 0 = none yet); main thread */
+    private var docAt = 0L
+    /**
+     * the game's traffic stopping after the world (a disconnect: in the world it never drops under ~2 KB/s) writes the re-login file.
+     * ISSUE 722 (the owner's pick 12-19 "Logging: 56 + 722"): a world server gone silent for minutes while the client ran on - the add-ons
+     * kept sending their documents - wrote the file at 5 quiet seconds, the next document said "the world is back" and deleted it, and
+     * so on every ~5 s (45 writes in one 5-minute recording, the report's log cut short by the lines). Now the traffic writes it only
+     * once the documents have stopped as well ([TrafficRearm]: a real disconnect takes the client to its login screen and the add-ons
+     * go quiet with it); the logout word still writes it at once ([rearm] from the bye)
+     */
     private fun worldTraffic(rx: Long) {
         if (!pastLogin) return
         if (outOfWorld) worldAgain.second(rx)           // issue 560 (the review): the world back by its traffic
         if (rx < 200) {
-            if (++quietFor == 5 && !quiet) { quiet = true; rearm("the world's traffic stopped") }
+            quietFor++
+            if (TrafficRearm.due(quietFor, quiet, docAt, System.currentTimeMillis())) { quiet = true; rearm("the world's traffic stopped") }
         }
         else { quietFor = 0; if (rx >= 1_000) quiet = false }
+    }
+
+    /** issue 722's rule on its own (pure: the tests reach it without this object's main-thread start) */
+    object TrafficRearm {
+        /** how long the add-on documents must have been quiet too before the traffic's quiet writes the re-login file */
+        const val DOCS_QUIET_MS = 5_000L
+        /** the traffic's quiet writes the re-login file now: [quietS] quiet seconds, at least 5; not already done for this quiet
+         *  ([quiet]); and no add-on document for [DOCS_QUIET_MS] ([docAtMs] 0 = none this app run) */
+        fun due(quietS: Int, quiet: Boolean, docAtMs: Long, now: Long): Boolean =
+            quietS >= 5 && !quiet && (docAtMs <= 0L || now - docAtMs >= DOCS_QUIET_MS)
     }
 
     /**
