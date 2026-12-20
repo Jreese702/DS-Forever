@@ -153,7 +153,7 @@ def casts(r):
 
 # ---------------------------------------------------------------- (0) the tags
 ptc, bk, pm = SRC['padtabctl'], SRC['book'], SRC['padmap']
-check('local CV = "p79"' in ptc and "p77 B'S ALERT BY TOUCH" in ptc
+check('local CV = "p80"' in ptc and "p77 B'S ALERT BY TOUCH" in ptc
       and 'p76 THE IN MELEE ROW, ITS GEAR, MOVE ON X, IN COMBAT ONLY' in ptc and 'p75 THE MELEE / RANGE SWAP' in ptc
       and 'function PTX.meleeThere()' in ptc and 'function PTX.rows()' in ptc and 'PTX.tab(' not in ptc and 'mtab' not in ptc
       and 'meleeTab' not in ptc, "0. PadTabCtl p77 (p76: the third row again, its gear, Move on X; p75's note kept; no tabs)")

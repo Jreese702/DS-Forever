@@ -113,9 +113,10 @@ fire("ACTIONBAR_SLOT_CHANGED", %d)''' % (s, sid, spell, set_, pos, s))
 
 def attack(L, on, ev="PLAYER_ENTER_COMBAT"):
     if on:
-        L.execute('fire("%s"); advance(0.3)' % ev)
-    else:
-        L.execute('fire("%s"); advance(0.3)' % ("PLAYER_LEAVE_COMBAT" if ev == "PLAYER_ENTER_COMBAT" else "STOP_AUTOREPEAT_SPELL"))
+        # PadMap m249: an attack that is no fight lets the switch go after about 4 s, so the start is settled without settle()'s 4 s jump
+        L.execute('fire("%s"); advance(0.3); tick(0.1); advance(0.6)' % ev)
+        return
+    L.execute('fire("%s"); advance(0.3)' % ("PLAYER_LEAVE_COMBAT" if ev == "PLAYER_ENTER_COMBAT" else "STOP_AUTOREPEAT_SPELL"))
     settle(L)
 
 
