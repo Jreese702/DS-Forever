@@ -51,7 +51,7 @@ local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function" then return end
 local S, SN, CALL = WC.S, WC.SN, WC.CALL
 
-local PV = "p30"          -- bump on every change; p30 NO TOP-SCREEN FLASH (fix/professions-1610, the user on test 1609 2026-12-08: "The leather working button works but it opens it on the top screen for like 3 seconds first"): a profession the game opens that the room will show (the player's own, listed: what the app follows) asks the capture (v24 preHide) to keep the game's window dark from its first frame, at TRADE_SKILL_SHOW and in the window's OnShow, until the room's take holds it (PRE below). p29 also FAVORITES (the user, 2026-12-07, on the list's new category rail: "a but also let me mark favorites"): ctl `fav` marks / unmarks the selected recipe, kept per character (name-realm) and per profession in WowCompanionDB.profFav[who][profession] (the per-character stores' way, no new SavedVariables); the book sends `fav` (its marked recipes); Select (PADBACK) is relayed while held (spec.extra) as the room's favorite press. p29 FULL BAGS BEFORE A CRAFT (feat/professions-pass, the user 2026-12-07: "when inventory is full it breaks the menu a bit, we need to make a smare inventory management for if I go to craft and there isnt enough space ton then prompt the make inventory space screen and then go on to craft after the space it made"): Create / Create All first look for room for what the recipe makes (SPACE.room: free general slots, room on a stack of the same item, a special bag that holds it); no room = NO CraftRecipe, the ack says "bags full" and Interact's Make Space opens over the room (capture v23 space; the room suspended under it); when it ends the room is told (spec.resumed "craft") and the ack op "space" says why: "room" (the app shows the recipe with Create ready: the craft itself is the player's next A, one hardware press per protected cast), "back", "de" (Make Space's Disenchant button: the Disenchant grid, then ctl space asks again), "fight". THE BREAKAGE: CraftRecipe with full bags returns without a Lua error, so `busy` was set though the game refused ("Inventory is full.") and no cast came: the room drew its crafting bar, refused every Create "already crafting" and B was the craft's cancel for up to BUSY_GRACE + 6 s per item; now the game's refusal of a craft that never started (any red text in its first seconds) or "Inventory is full." ends `busy` at once; p28 the app shows it, so a stale build is visible; p28 GATHERING TRACKING FROM THE CARDS (issue 87's follow-up, the player 2026-11-23: "is there any to enable herb/ore tracking? Option seems greyed out in my professions tab"; the developer: "Yeah I can turn that back on"): a card button whose spell is one of the game's minimap tracking types (Find Herbs, Find Minerals, any other the character knows) is live again: two cells per tracking on the secure open row, ON and OFF, with no secure action; the tap's own click calls the game's C_Minimap.SetTracking (the call the game's minimap tracking menu makes), on the PRESS (the open row's onPress), out of a fight only; the button carries trk (1 on / 0 off) and its ton / toff columns; MINIMAP_UPDATE_TRACKING re-sends the document; p27 ENCHANTING FROM THE ROOM (#541, "cant enchant": every Enchanting recipe was refused, "needs an item to enchant"): ctl ench casts the selected enchant once (the game's own CraftRecipe, as Create) and the game asks for its item; the ack says pick = true and the app opens the Bags room's "Choose an item" (Bags.lua's pick: what the enchant can go on, worn first; its Replace question answered there); p26 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() keyed the books under "Name-?"): who() is Safety k6's WC.charKey(), nil until the realm is known; p25 (voice1 review, the user 2026-11-16: voice to text must be "intuitive and slick", "A opens the keyboard, X opens our own voice prompt"): while the app's search keyboard (or its voice page) is up, Start is held from the game too (the keyboard's Search key, as Bags' search holds it), so the game's own Start never opens its wheel over it; p24 (voice1, the user 2026-11-16: voice to text in ALL search boxes, "A opens the keyboard, X opens our own voice prompt"; the pick: "Professions search (which gets controller A and X)"): ctl kbd / nokbd - while the app's keyboard (or its voice page) types the room's search, B is the ROOM's (no back button, nothing passed to the game), so B closes the keyboard and never the game's window; refused in a fight (bindings cannot change); p23: FORGET a main profession (ctl forget:1 / forget:2)
+local PV = "p31"          -- bump on every change; p31 REAGENT TOOLTIPS (a player's report on 1.0.60, "profession tooltips dont appear"; the user's pick 2026-12-19 "732 profession tooltips"): the room shows the game's tooltip of a reagent (and of the made item) in a card when it is tapped or the cursor is on it, as Bags does; so the book now also sends `rtip`, the reagents' own tooltip lines by item id (C_TooltipInfo.GetItemByID, read once per item and kept for the session, in the same queue and per-tick budget as the made items' lines, retried the same way while the item loads), and `tipw` (how many tooltips are still being read), so the app's WCPROF line can say whether they arrived; tipTick sends the book again whenever its queue empties after ANY new tooltip was read (before: only when the last tick read one, so lines read earlier could wait for the next event); the app taps `kbd` while that card is up too, so B closes the card (B the room's, as for the keyboard) and never the game's window; p30 NO TOP-SCREEN FLASH (fix/professions-1610, the user on test 1609 2026-12-08: "The leather working button works but it opens it on the top screen for like 3 seconds first"): a profession the game opens that the room will show (the player's own, listed: what the app follows) asks the capture (v24 preHide) to keep the game's window dark from its first frame, at TRADE_SKILL_SHOW and in the window's OnShow, until the room's take holds it (PRE below). p29 also FAVORITES (the user, 2026-12-07, on the list's new category rail: "a but also let me mark favorites"): ctl `fav` marks / unmarks the selected recipe, kept per character (name-realm) and per profession in WowCompanionDB.profFav[who][profession] (the per-character stores' way, no new SavedVariables); the book sends `fav` (its marked recipes); Select (PADBACK) is relayed while held (spec.extra) as the room's favorite press. p29 FULL BAGS BEFORE A CRAFT (feat/professions-pass, the user 2026-12-07: "when inventory is full it breaks the menu a bit, we need to make a smare inventory management for if I go to craft and there isnt enough space ton then prompt the make inventory space screen and then go on to craft after the space it made"): Create / Create All first look for room for what the recipe makes (SPACE.room: free general slots, room on a stack of the same item, a special bag that holds it); no room = NO CraftRecipe, the ack says "bags full" and Interact's Make Space opens over the room (capture v23 space; the room suspended under it); when it ends the room is told (spec.resumed "craft") and the ack op "space" says why: "room" (the app shows the recipe with Create ready: the craft itself is the player's next A, one hardware press per protected cast), "back", "de" (Make Space's Disenchant button: the Disenchant grid, then ctl space asks again), "fight". THE BREAKAGE: CraftRecipe with full bags returns without a Lua error, so `busy` was set though the game refused ("Inventory is full.") and no cast came: the room drew its crafting bar, refused every Create "already crafting" and B was the craft's cancel for up to BUSY_GRACE + 6 s per item; now the game's refusal of a craft that never started (any red text in its first seconds) or "Inventory is full." ends `busy` at once; p28 the app shows it, so a stale build is visible; p28 GATHERING TRACKING FROM THE CARDS (issue 87's follow-up, the player 2026-11-23: "is there any to enable herb/ore tracking? Option seems greyed out in my professions tab"; the developer: "Yeah I can turn that back on"): a card button whose spell is one of the game's minimap tracking types (Find Herbs, Find Minerals, any other the character knows) is live again: two cells per tracking on the secure open row, ON and OFF, with no secure action; the tap's own click calls the game's C_Minimap.SetTracking (the call the game's minimap tracking menu makes), on the PRESS (the open row's onPress), out of a fight only; the button carries trk (1 on / 0 off) and its ton / toff columns; MINIMAP_UPDATE_TRACKING re-sends the document; p27 ENCHANTING FROM THE ROOM (#541, "cant enchant": every Enchanting recipe was refused, "needs an item to enchant"): ctl ench casts the selected enchant once (the game's own CraftRecipe, as Create) and the game asks for its item; the ack says pick = true and the app opens the Bags room's "Choose an item" (Bags.lua's pick: what the enchant can go on, worn first; its Replace question answered there); p26 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() keyed the books under "Name-?"): who() is Safety k6's WC.charKey(), nil until the realm is known; p25 (voice1 review, the user 2026-11-16: voice to text must be "intuitive and slick", "A opens the keyboard, X opens our own voice prompt"): while the app's search keyboard (or its voice page) is up, Start is held from the game too (the keyboard's Search key, as Bags' search holds it), so the game's own Start never opens its wheel over it; p24 (voice1, the user 2026-11-16: voice to text in ALL search boxes, "A opens the keyboard, X opens our own voice prompt"; the pick: "Professions search (which gets controller A and X)"): ctl kbd / nokbd - while the app's keyboard (or its voice page) types the room's search, B is the ROOM's (no back button, nothing passed to the game), so B closes the keyboard and never the game's window; refused in a fight (bindings cannot change); p23: FORGET a main profession (ctl forget:1 / forget:2)
 local MAKE_MAX = 26      -- make:1 .. make:26 on the control row; more than that is Create All
 local SEL_COLS = 40      -- columns of the "profsel" row (TapPad's COLS)
 local BASIC = 1          -- Enum.CraftingReagentType.Basic (profession constants documentation)
@@ -550,7 +550,14 @@ end
 -- has not loaded yet ("Retrieving item information") is asked again when the game loads it, at most TIP_TRIES times.
 local TIP_MAX, TIP_PER_TICK, TIP_TRIES = 16, 6, 5
 local tipCache = {}                 -- recipe id -> lines, or false (the game has no tooltip for it)
+-- p31 THE REAGENTS' OWN TOOLTIPS (a player's report on 1.0.60, "profession tooltips dont appear"; the user's pick 2026-12-19): the
+-- room shows a reagent's tooltip in a card when it is tapped or the cursor is on it, as Bags does. Read the same way as the made
+-- item's (the game's C_TooltipInfo.GetItemByID, the same lines, the same retries while the client loads the item), in the SAME queue
+-- and per-tick budget, once per ITEM (a reagent is shared by many recipes) and kept for the session. Their queue keys are "i" .. id
+-- (a recipe's key is its number), so the two never meet in tipQueued / tipTries.
+local itemTipCache = {}             -- reagent item id -> lines, or false
 local tipQueue, tipQueued, tipTries = {}, {}, {}
+local tipFresh = false              -- p31: a tooltip was read since the book was last sent for one (tipTick)
 local function hexOf(col)
     if type(col) ~= "table" then return nil end
     local r = TN(function() return col.r end); local g = TN(function() return col.g end); local b = TN(function() return col.b end)
@@ -589,6 +596,10 @@ local function readTip(q)
     local api = C_TooltipInfo
     if type(api) ~= "table" then return false end
     local wait = TS(function() return RETRIEVING_ITEM_INFO end)
+    if q.reag then                  -- p31: a reagent, by its item id
+        if type(api.GetItemByID) ~= "function" then return false end
+        return linesOf(function() return api.GetItemByID(q.reag) end, wait)
+    end
     local lines = false
     if type(api.GetRecipeResultItem) == "function" then
         lines = linesOf(function() return api.GetRecipeResultItem(q.id) end, wait)
@@ -603,6 +614,22 @@ local function queueTip(rid, item)
     tipQueued[rid] = true
     tipQueue[#tipQueue + 1] = { id = rid, item = item }
 end
+-- p31: a reagent's tooltip into the same queue; true while it is still to be read (queued or retrying), for the book's `tipw`
+local function queueItemTip(item)
+    local k = "i" .. item
+    if (tipTries[k] or 0) >= TIP_TRIES then return false end
+    if not tipQueued[k] then
+        tipQueued[k] = true
+        tipQueue[#tipQueue + 1] = { id = k, reag = item }
+    end
+    return true
+end
+-- p31: the map as sent: only the reagents with lines (false = none, or not read yet: left out)
+local function rtipOut(m)
+    local out = {}
+    for k, v in pairs(m) do if v then out[k] = v end end
+    return out
+end
 -- The open profession's recipe book. nil while nothing is open or the data is not ready.
 function WC.collectRecipes()
     if not st.open then return nil end
@@ -615,6 +642,7 @@ function WC.collectRecipes()
     st.itemsWaiting, st.tipsWaiting = false, false
 
     local recipes = {}
+    local rtip, rtipN, tipWait = {}, 0, 0       -- p31: the reagents' tooltips (by item id, as a string key) and what is still read
     local ok, ids = CALL(function() return C_TradeSkillUI.GetAllRecipeIDs() end)
     if ok and type(ids) == "table" then
         for _, raw in ipairs(ids) do
@@ -650,7 +678,23 @@ function WC.collectRecipes()
                 if r.ups and r.ups <= 1 then r.ups = nil end
                 schematic(rid, r)
                 local tip = tipCache[rid]
-                if tip then r.tip = tip elseif tip == nil then queueTip(rid, r.out and r.out.item) end
+                if tip then r.tip = tip
+                elseif tip == nil then
+                    queueTip(rid, r.out and r.out.item)
+                    if (tipTries[rid] or 0) < TIP_TRIES then tipWait = tipWait + 1 end
+                end
+                -- p31: each reagent's own tooltip, once per item for the whole book
+                for _, g in ipairs(r.reag or {}) do
+                    local key = g.item and tostring(g.item)
+                    if key and rtip[key] == nil then
+                        local lines = itemTipCache[g.item]
+                        if lines then rtip[key] = lines; rtipN = rtipN + 1
+                        elseif lines == nil then
+                            rtip[key] = false               -- seen in this book (left out of the document below)
+                            if queueItemTip(g.item) then tipWait = tipWait + 1 end
+                        else rtip[key] = false end
+                    end
+                end
                 recipes[#recipes + 1] = r
             end
         end
@@ -677,6 +721,8 @@ function WC.collectRecipes()
         cats = categories(recipes),
         r = recipes,
         fav = (not foreign()) and FAV.list(who(), id, st.known) or nil,      -- p29: this character's favorites here
+        rtip = rtipN > 0 and rtipOut(rtip) or nil,                           -- p31: the reagents' tooltips, item id -> lines
+        tipw = tipWait > 0 and tipWait or nil,                               -- p31: tooltips still being read (made items and reagents)
         waiting = st.itemsWaiting or nil,
         sec = { secret = tally.secret, threw = tally.threw },
     }
@@ -815,12 +861,12 @@ local function soon()
     end)
 end
 
--- the crafted items' tooltips (above): a few per tick (the 0.1 s window ticker); when the queue empties with something new,
--- the book is sent again
+-- the crafted items' and the reagents' tooltips (above): a few per tick (the 0.1 s window ticker); when the queue empties and ANY
+-- tooltip was read since the book was last sent for one, the book is sent again. p31: before, only a read in the LAST tick sent it,
+-- so a queue that ended on items still loading held back every line read in the ticks before (until the next event re-sent the book)
 local function tipTick()
     if #tipQueue == 0 then return end
-    if not st.open then tipQueue, tipQueued = {}, {} return end
-    local did = false
+    if not st.open then tipQueue, tipQueued, tipFresh = {}, {}, false return end
     for _ = 1, TIP_PER_TICK do
         local q = table.remove(tipQueue, 1)
         if not q then break end
@@ -830,11 +876,11 @@ local function tipTick()
             tipTries[q.id] = (tipTries[q.id] or 0) + 1      -- not loaded yet: GET_ITEM_INFO_RECEIVED asks again
             st.tipsWaiting = true
         else
-            tipCache[q.id] = lines
-            did = true
+            if q.reag then itemTipCache[q.reag] = lines else tipCache[q.id] = lines end
+            tipFresh = true
         end
     end
-    if did and #tipQueue == 0 then soon() end
+    if tipFresh and #tipQueue == 0 then tipFresh = false; soon() end
 end
 
 local function refreshOpen()
@@ -1567,6 +1613,8 @@ CTL.enter = function()
 end
 -- p24: the app's search keyboard (and its voice page) is up / down. Up: the re-take with B the room's; out of a fight only (the
 -- bindings cannot change in one: the app keeps its keyboard closed then). Down: B the game's close again (as the window says)
+-- p31: the app taps these too while a reagent's (or the made item's) tooltip card is up, so B closes the card, not the game's window
+-- (the control row's 40 columns are all used: the same B-the-room's take, no new key); never in a fight (the app does not ask then)
 CTL.kbd = function()
     if InCombatLockdown() then fightRefused(); return ack("kbd", nil, false, "combat") end
     if not ctlr.held then return ack("kbd", nil, false, "not held") end

@@ -136,10 +136,27 @@ object ProfessionsModel {
 
     /** the `profrec` document: one profession's recipe book */
     /** [fav] (add-on p29): the recipes this character marked as favorites in this profession */
+    /** [itemTips] (add-on p31; a player's report on 1.0.60, "profession tooltips dont appear"): the reagents' own tooltip lines by item
+     *  id, for the card a reagent shows when it is tapped or the cursor is on it; [tipWait] = how many tooltips the add-on is still
+     *  reading (made items and reagents; 0 = all in, or an older add-on) */
     class Book(val id: Int, val name: String, val rank: Int, val max: Int, val mod: Int, val foreign: Boolean,
-               val cats: List<Category>, val recipes: List<Recipe>, val waiting: Boolean, val fav: Set<Int> = emptySet()) {
+               val cats: List<Category>, val recipes: List<Recipe>, val waiting: Boolean, val fav: Set<Int> = emptySet(),
+               val itemTips: Map<Int, List<Tip>> = emptyMap(), val tipWait: Int = 0) {
         private val byId = recipes.associateBy { it.id }
         fun recipe(id: Int?): Recipe? = id?.let { byId[it] }
+        /** how many recipes have their made item's lines */
+        val withTip: Int get() = recipes.count { it.tip.isNotEmpty() }
+    }
+
+    /** the game's tooltip lines as the add-on sends them ([t] / [c], [r] / [rc]) */
+    private fun tipLines(ta: JSONArray?): List<Tip> {
+        val tip = ArrayList<Tip>()
+        if (ta == null) return tip
+        for (k in 0 until ta.length()) {
+            val l = ta.optJSONObject(k) ?: continue
+            tip.add(Tip(l.str("t") ?: continue, l.str("c"), l.str("r"), l.str("rc")))
+        }
+        return tip
     }
 
     fun parseOverview(p: JSONObject): Overview {
@@ -203,13 +220,7 @@ object ProfessionsModel {
             val out = o.optJSONObject("out")?.let { u ->
                 Output(u.optInt("item"), u.str("name"), u.optInt("icon"), u.optInt("q", 1), u.optInt("min", 1), u.optInt("max", 1))
             }
-            val tip = ArrayList<Tip>()
-            o.optJSONArray("tip")?.let { ta ->
-                for (k in 0 until ta.length()) {
-                    val l = ta.optJSONObject(k) ?: continue
-                    tip.add(Tip(l.str("t") ?: continue, l.str("c"), l.str("r"), l.str("rc")))
-                }
-            }
+            val tip = tipLines(o.optJSONArray("tip"))
             recipes.add(Recipe(o.optInt("id"), o.str("name") ?: "?", o.optInt("cat"), o.optInt("icon"),
                 o.int("diff") ?: -1, o.optInt("ups", 1), o.optBoolean("multi"), o.optBoolean("ench"),
                 o.optBoolean("dis"), o.str("why"), o.int("n"), o.optBoolean("track"), req, o.optInt("cd"),
@@ -217,8 +228,27 @@ object ProfessionsModel {
         }
         return Book(p.optInt("id"), p.str("name") ?: "", p.optInt("rank"), p.optInt("max"), p.optInt("mod"),
             p.optBoolean("foreign"), cats, recipes, p.optBoolean("waiting"),
-            p.optJSONArray("fav")?.let { a -> (0 until a.length()).map { a.optInt(it) }.filter { it > 0 }.toSet() } ?: emptySet())
+            p.optJSONArray("fav")?.let { a -> (0 until a.length()).map { a.optInt(it) }.filter { it > 0 }.toSet() } ?: emptySet(),
+            itemTips(p.optJSONObject("rtip")), p.optInt("tipw"))
     }
+
+    /** p31's `rtip`: item id (a string key) -> lines; a key that is no item id, or no lines, is left out */
+    private fun itemTips(o: JSONObject?): Map<Int, List<Tip>> {
+        if (o == null) return emptyMap()
+        val out = HashMap<Int, List<Tip>>()
+        for (k in o.keys()) {
+            val id = k.toIntOrNull()?.takeIf { it > 0 } ?: continue
+            tipLines(o.optJSONArray(k)).takeIf { it.isNotEmpty() }?.let { out[id] = it }
+        }
+        return out
+    }
+
+    /** the tooltip a reagent's card shows: its lines from the book, else none yet (the card then shows its name alone) */
+    fun reagentTip(book: Book, g: Reagent): List<Tip> = if (g.item > 0) book.itemTips[g.item] ?: emptyList() else emptyList()
+
+    /** the room's one WCPROF line per book (p31): recipes / with the made item's tooltip / reagent tooltips / still being read */
+    fun tipLog(book: Book): String =
+        "book ${book.id}: ${book.recipes.size} recipes, ${book.withTip} with tip, ${book.itemTips.size} reagent tips, ${book.tipWait} waiting"
 
     /** the tip lines the page shows: the first line left out when it is the name the page already shows above them */
     fun tipShown(r: Recipe): List<Tip> {
