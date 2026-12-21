@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using DsfDesktop.Wow;
@@ -110,6 +111,77 @@ namespace DsfDesktop.Tests
                 A.True(line.StartsWith("add-ons updated"), line);
                 A.Eq(AddonState.Current, AddonInstaller.Compare(m, addOns).State);
             }
+        }
+
+        [Test]
+        public static void ConnectingRestoresDesktopAddonsOnlyWhenAutomaticInstallationIsEnabled()
+        {
+            var loopback = Environment.GetEnvironmentVariable("DSF_LOOPBACK");
+            try
+            {
+                using var t = new Tmp();
+                using var ctl = EndToEnd.Make(t, out _);
+                ctl.Paths.AddonSource = t.P("src");
+                MakeSource(t, 478, SetA);
+                ctl.LocateWow();
+                var dir = ctl.Wow.AddOnsDir(ctl.Flavor);
+                ctl.AddonsInstall();
+                A.False(Directory.Exists(Path.Combine(dir, "WowCompanion")), "auto-install is off");
+                var pc = new PcAddons(ctl.Paths.DataDir, null, () => false);
+                ctl.AddonsWant(new PcWant { QuestieDb = false }.ToJson(), null);
+                A.False(File.Exists(pc.WantFile), "a disabled sync must not save the client's list");
+                ctl.InstallAddons();
+                A.Eq(478, AddonInstaller.ReadStamp(dir).Value, "manual install works with auto-install off");
+
+                ctl.Settings.AutoAddons = true;
+                var core = Path.Combine(dir, "WowCompanion", "Core.lua");
+                File.WriteAllText(core, "-- damaged");
+                ctl.AddonsInstall();
+                A.Eq(SetA["WowCompanion/Core.lua"], File.ReadAllText(core), "repair the same set");
+
+                File.WriteAllText(Path.Combine(dir, "WowCompanion", AddonInstaller.Stamp), "531\n");
+                File.WriteAllText(core, "-- newer");
+                ctl.AddonsInstall();
+                A.Eq(478, AddonInstaller.ReadStamp(dir).Value, "restore Desktop's bundle on connect");
+                A.Eq(SetA["WowCompanion/Core.lua"], File.ReadAllText(core));
+
+                Directory.Delete(Path.Combine(dir, "WowCompanionQuests"), true);
+                ctl.AddonsInstall();
+                A.True(File.Exists(Path.Combine(dir, "WowCompanionQuests", "Quests.lua")), "restore a missing module");
+            }
+            finally { Environment.SetEnvironmentVariable("DSF_LOOPBACK", loopback); }
+        }
+
+        [Test]
+        public static void AutomaticInstallSkipsOnlyTheRunningGame()
+        {
+            var loopback = Environment.GetEnvironmentVariable("DSF_LOOPBACK");
+            try
+            {
+                using var t = new Tmp();
+                using var ctl = EndToEnd.Make(t, out _);
+                ctl.Paths.AddonSource = t.P("src");
+                MakeSource(t, 478, SetA);
+                var forever = Directory.CreateDirectory(Path.Combine(ctl.Settings.WowRoot, WowFlavors.Forever));
+                var exe = Path.Combine(forever.FullName, "Wow.exe");
+                File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), exe);
+                ctl.LocateWow();
+                ctl.Settings.AutoAddons = true;
+                using var game = Process.Start(new ProcessStartInfo(exe, "-n 30 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true });
+                try
+                {
+                    var result = ctl.AddonsInstall();
+                    A.True(result["result"].ToString().Contains("WoW is running"));
+                    A.False(Directory.Exists(Path.Combine(ctl.Wow.AddOnsDir(WowFlavors.Forever), "WowCompanion")));
+                    A.Eq(478, AddonInstaller.ReadStamp(ctl.Wow.AddOnsDir(WowFlavors.Beta)).Value, "the closed game still gets the bundle");
+                }
+                finally
+                {
+                    if (!game.HasExited) game.Kill();
+                    game.WaitForExit();
+                }
+            }
+            finally { Environment.SetEnvironmentVariable("DSF_LOOPBACK", loopback); }
         }
 
         [Test]
