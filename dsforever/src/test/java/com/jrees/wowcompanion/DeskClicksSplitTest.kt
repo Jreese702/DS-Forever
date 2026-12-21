@@ -119,6 +119,42 @@ class DeskClicksSplitTest {
         assertEquals(40, desk.taps().size)
     }
 
+    /** Desktop's own per-second check (PadClick.Run): a press is noted after its hold; a batch is refused whole ("rate") when the presses
+     *  of the second before its start and its taps pass MaxPerSecond. Answers at once (no network time: the tightest case) */
+    private inner class RateDesk : DeskClicks.Link {
+        val recent = ArrayDeque<Long>()
+        var refused = 0; var pressed = 0
+        override fun send(text: String): Boolean {
+            val m = JSONObject(text)
+            if (m.getString("t") != "pad_click") return true
+            val taps = m.getJSONArray("taps")
+            while (recent.isNotEmpty() && clock - recent.first() >= 1000L) recent.removeFirst()
+            val r = JSONObject().put("id", m.getLong("id"))
+            if (recent.size + taps.length() > DeskClicks.MAX_PER_SECOND) {
+                refused++
+                DeskClicks.onResult(r.put("state", "refused").put("why", "rate").put("n", 0), now = clock)
+                return true
+            }
+            for (i in 0 until taps.length()) { clock += taps.getJSONObject(i).getLong("w") + 16L; recent.addLast(clock); pressed++ }
+            clock += 30L
+            DeskClicks.onResult(r.put("state", "done").put("n", taps.length()), now = clock)
+            return true
+        }
+    }
+
+    @Test fun noPartIsRefusedByDesktopsPerSecondCheckWhateverTheSpacing() {
+        // review (issue 738): the estimate of Desktop's last second must never miss a press Desktop still counts
+        for (gap in 0L..400L) {
+            DeskClicks.reset(); clock += 10_000L
+            val desk = RateDesk(); DeskClicks.link = desk
+            val cells = List(70) { "chr" to (it % 30) }
+            val fails = ArrayList<String>()
+            val r = split(cells, 70, waitsOf(cells, gap), fails)
+            assertTrue("gap $gap: ${desk.refused} refused, $fails", r.ok && desk.refused == 0 && fails.isEmpty())
+            assertEquals("gap $gap", 70, desk.pressed)
+        }
+    }
+
     @Test fun anUnansweredBatchCountsAndAFullSecondIsWaitedOut() {
         // a batch of 10 sent and not answered yet: it runs first on the PC, so the next takes at most 15
         val quiet = Desk { _, _ -> null }; DeskClicks.link = quiet

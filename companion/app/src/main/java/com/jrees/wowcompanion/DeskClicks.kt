@@ -186,11 +186,13 @@ object DeskClicks {
     /** when Desktop pressed each recent click, estimated from its answers (late rather than early: the estimate only ever holds back) */
     private val pressedAt = ArrayList<Long>()
 
-    /** batch [b]'s [n] presses, answered at [now] (under the lock): the last one a tail and a hold before the answer, each earlier one
-     *  its wait and a hold before the next */
-    private fun pressed(b: Batch, n: Int, now: Long) {
+    /** batch [b]'s [n] presses, answered "[state]" at [now] (under the lock): the last one the tail before a "done" answer (Desktop
+     *  notes a press AFTER its hold, so no hold here; a cut-short batch answers with no tail: none), each earlier one its wait and a hold
+     *  before the next. Review (issue 738): never earlier than Desktop's own note - one 16 ms early let a press drop out of the Thor's
+     *  second while Desktop still counted it, and on a quick LAN the next part was refused "rate" (DeskClicksSplitTest's sweep) */
+    private fun pressed(b: Batch, n: Int, state: String, now: Long) {
         pressedAt.removeAll { it <= now - 2_000L }
-        var t = now - TAIL_MS - HOLD_MS
+        var t = now - if (state == "done") TAIL_MS else 0L
         for (i in (minOf(n, b.taps) - 1) downTo 0) { pressedAt += t; t -= b.waits.getOrElse(i) { 0L } + HOLD_MS }
     }
 
@@ -264,7 +266,7 @@ object DeskClicks {
                 val c = it.cells
                 // issue 738: a part of a split batch: the later parts' cells go with its own unpressed ones, in order
                 if (state == "partial" && c != null && !it.retry && n in 0 until c.size) { partials += id to (c.drop(n) + it.rest); again = true }
-                pressed(it, n, now)
+                pressed(it, n, state, now)
             }
         } ?: return null
         b.answered.countDown()

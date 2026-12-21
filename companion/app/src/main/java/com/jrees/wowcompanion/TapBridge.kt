@@ -440,8 +440,9 @@ object TapBridge {
 
     /**
      * feat/desktop-clicks: batch [id] ([pts] in the pad's game px; [cells] = its pad cells, null = game points) to Desktop, in one
-     * message (issue 738: in consecutive ones when it is longer than Desktop takes at once, DeskClicks.sendSplit), after the same quiet pad and on the same worker as the shell's batches (so the order holds), with TapSpacing's lead
-     * and in-batch spacing as each tap's wait. Desktop answers on the bridge (DeskClicks.onResult: a refusal reaches [onFail]).
+     * message (issue 738: in consecutive ones when it is longer than Desktop takes at once, DeskClicks.sendSplit), after the same
+     * quiet pad and on the same worker as the shell's batches (so the order holds), with TapSpacing's lead and in-batch spacing as each
+     * tap's wait. Desktop answers on the bridge (DeskClicks.onResult: a refusal reaches [onFail]).
      */
     private fun deskClicks(id: Long, pad: JSONObject?, pts: List<Pair<Double, Double>>, cells: List<Pair<String, Int>>?, gapMs: Long,
                            what: String, retry: Boolean, onFail: (String) -> Unit): Boolean {
