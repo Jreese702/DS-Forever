@@ -9,7 +9,9 @@ The checks:
     ClearOverrideBindings: the release is pending, the app learns it at once (doc.rel), the capture says nobody holds, a press on our
     still-bound keys does nothing, and the documents that follow (N.sync asks again each time) never clear it either;
   * PLAYER_REGEN_ENABLED clears it ONCE, the keys the game's again; one "relpend" probe at the deferral and one at the clear;
-  * a take while it is pending queues (nothing bound in the lockdown) and WINS after the fight: its keys bound after the clear, intact;
+  * review of i202: the pending release leaves N.holding false at once (only N.relPend says the keys are still bound), so the rest
+    of the fight is entered as before: a take while it is pending gets its pending ENTER (refused "combat" with no router armed,
+    never queued behind a hold nobody has), the ENTER holds, and after the fight its keys are bound again after the clear, intact;
   * the lockdown over before PLAYER_REGEN_ENABLED is heard: a take clears the pending release first, then binds; the late
     PLAYER_REGEN_ENABLED clears nothing more;
   * PLAYER_REGEN_ENABLED with nothing pending does nothing; a release out of the fight is unchanged (cleared at once, no probe);
@@ -83,7 +85,7 @@ WowCompanion.capture.release("dialogs", "closed")
 d = idoc()
 chk("2. released in the lockdown: NO ClearOverrideBindings call (clears " .. CLEARS .. ", blocked " .. tostring(BLOCKED) .. ")",
     CLEARS == 0 and BLOCKED == 0)
-chk("2. pending: N.relPend set, the keys still bound, N.holding kept (" .. keys() .. ")", N.relPend ~= nil and N.holding == true and keys() == ALL)
+chk("2. pending: N.relPend set, the keys still bound, N.holding false (" .. keys() .. ")", N.relPend ~= nil and N.holding == false and keys() == ALL)
 chk("2. the app learns the release now (doc.rel by " .. tostring(d and d.rel and d.rel.by) .. ", who " .. tostring(d and d.rel and d.rel.who) .. ")",
     N.relN == relBefore + 1 and d and d.rel and d.rel.by == "closed" and d.rel.who == "dialogs")
 chk("2. the capture says nobody holds (holder " .. tostring(holder()) .. ", doc.holder " .. tostring(d and d.holder) .. ")",
@@ -116,24 +118,36 @@ chk("3. the app is not told a second time (rel n unchanged)", N.relN == relBefor
 FIRE("PLAYER_REGEN_ENABLED"); idoc()
 chk("3. a second PLAYER_REGEN_ENABLED: nothing more (clears " .. CLEARS .. ")", CLEARS == 1 and #probes("done") == 1)
 
--- 4. a take while the release is pending: queued in the fight, wins after it - its keys bound AFTER the clear, intact
+-- 4. a take while the release is pending (review of i202): the fight's ENTER route is open as before (N.holding false), never a queue
+--    behind a hold nobody has; the ENTER's hold wins after the fight - its keys bound AFTER the clear, intact
 CLEARS = 0
 WowCompanion.capture.take("dialogs", spec())
 FLUSH()
 GAME.combat = true
 WowCompanion.capture.release("dialogs", "closed")
 idoc()
-chk("4. pending again (clears " .. CLEARS .. ")", CLEARS == 0 and N.relPend ~= nil)
-local okB, whyB = WowCompanion.capture.take("bags", spec())
+chk("4. pending again (clears " .. CLEARS .. ")", CLEARS == 0 and N.relPend ~= nil and N.holding == false)
+local okA, whyA = WowCompanion.capture.take("bags", spec())
 idoc()
-chk("4. a take in the fight while pending: queued, nothing bound or cleared (" .. tostring(okB) .. " " .. tostring(whyB) .. ", holder "
-    .. tostring(holder()) .. ", clears " .. CLEARS .. ")", okB == true and whyB == "queued" and holder() == nil and CLEARS == 0)
+chk("4. no router armed: a take in the fight is refused 'combat' as before i202, not queued (" .. tostring(okA) .. " " .. tostring(whyA)
+    .. ", wait " .. tostring(N.wait) .. ")", okA == false and whyA == "combat" and N.wait == nil and CLEARS == 0)
+N.ra = { btns = {}, row = 1, col = 1, erow = 1, ecol = 2 }      -- a router armed before the fight (the stub has no secure frames)
+local okB, whyB = WowCompanion.capture.take("bags", spec())
+local d4 = idoc()
+chk("4. router armed: the take's ENTER is asked at once (" .. tostring(okB) .. " " .. tostring(whyB) .. ", doc.enter for "
+    .. tostring(d4 and d4.enter and d4.enter["for"]) .. ")", okB == true and whyB == "pending" and d4 and d4.enter and d4.enter["for"] == "bags")
+N.fightEntered()
+chk("4. the ENTER lands: bags holds in the fight (holder " .. tostring(holder()) .. ", fight " .. tostring(N.fight) .. ", clears " .. CLEARS .. ")",
+    holder() == "bags" and N.fight == "router" and N.holding == true and CLEARS == 0 and N.relPend ~= nil)
+presses = 0
+__padPress("PAD1", true, "bind"); __padPress("PAD1", false, "bind")
+chk("4. the fight's holder hears a press on the still-bound key (presses " .. presses .. ")", presses == 1)
 GAME.t = GAME.t + 2
 GAME.combat = false
 FIRE("PLAYER_REGEN_ENABLED")
 idoc(); idoc()
-chk("4. the fight over: the pending release cleared once, then the queued take holds (holder " .. tostring(holder()) .. ", clears "
-    .. CLEARS .. ")", CLEARS == 1 and holder() == "bags" and N.holding == true and N.relPend == nil)
+chk("4. the fight over: the pending release cleared once, the ENTER's hold kept (holder " .. tostring(holder()) .. ", clears "
+    .. CLEARS .. ")", CLEARS == 1 and holder() == "bags" and N.holding == true and N.relPend == nil and N.fight == nil)
 chk("4. the new hold's keys intact after the fight's end (" .. keys() .. ")", keys() == ALL)
 presses = 0
 __padPress("PAD1", true, "bind"); __padPress("PAD1", false, "bind")
@@ -143,6 +157,7 @@ chk("4. another PLAYER_REGEN_ENABLED: the new hold untouched (clears " .. CLEARS
 WowCompanion.capture.release("bags")
 idoc()
 chk("4. its release out of the fight: cleared at once as ever (clears " .. CLEARS .. ")", CLEARS == 2 and keys() == "" and holder() == nil)
+N.ra = nil
 
 -- 5. the lockdown over before PLAYER_REGEN_ENABLED is heard: a take finishes the pending release first, then binds
 CLEARS = 0
