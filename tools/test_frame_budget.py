@@ -7,7 +7,7 @@ one frame (NOW moves 1/30 s a frame); counted per frame are the heavy collects (
 sent (and their bytes), the tables the encoder walks (a hook in the in-memory copy of Safety.lua's encFast), and collectgarbage("count")
 growth (the collector stopped while measuring).
 
-  A  the encoder: WC.encode's output byte for byte what the original encoder (Safety.lua at the base, int/1576) writes, on fixtures
+  A  the encoder: WC.encode's output matches the stored pre-optimization wire bytes on fixtures
      (escapes, Cyrillic, nested, empty, big numbers); WC.encodeWith(t, pre) == WC.encode(t) for every split of the fields
   B  one 15 s heartbeat: the staged chain, then its riders ONE PER FRAME (Sink.lua WC.runRiders); at most one heavy collect or rider per
      frame; the equipment collected once (the bags take it); the bar / equipment / bags / player / map tables each encoded once
@@ -22,8 +22,8 @@ growth (the collector stopped while measuring).
 Prints the worst single frame per scenario (the numbers the report quotes). Needs lupa. Exit code 1 on any failure."""
 import json
 import os
-import subprocess
 import sys
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wowstub as ws  # noqa: E402
@@ -243,19 +243,19 @@ def per_frame_ok(fs, limit=1):
 
 
 # ================================================================ A. the encoder, byte for byte
-BASE_SAFETY = subprocess.run(["git", "show", "807640673:companion/app/src/main/assets/companion/addons/WowCompanion/Safety.lua"],
-                             cwd=ws.ROOT, capture_output=True).stdout.decode("utf-8")
 if os.environ.get("FB_ADDONS"):
     print("(FB_ADDONS: measuring another copy of the set; its checks are informational)")
-elif BASE_SAFETY:
+else:
     from lupa import lua51
     E = lua51.LuaRuntime(unpack_returned_tuples=True)
     E.execute("WowCompanion = {}; issecretvalue = function() return false end")
-    for tag, s in (("OLD", BASE_SAFETY), ("NEW", open(ws.F[SAFETY], encoding="utf-8").read())):
-        E.execute("WowCompanion = {}")
-        E.eval("function(s) local f = assert(loadstring(s, '@Safety.lua')); f('WowCompanion') end")(s)
-        E.execute("%s = WowCompanion" % tag)
+    E.execute(Path(ws.F[SAFETY]).read_text(encoding="utf-8"), "WowCompanion")
+    # One line per FIX, captured from the encoder immediately before the frame-budget change.
+    # Never re-serialize these: number formatting, escapes and key order are wire data.
+    golden = Path(__file__).with_name("fixtures") / "encoder.jsonl"
+    E.globals().EXPECTED = E.table_from(golden.read_text(encoding="utf-8").splitlines())
     E.execute(r'''
+    local NEW = WowCompanion
     FIX = {
         { type = "full", reason = "heartbeat", v = "0.1.0", n = 12, big = 99999999999, neg = -3, f = 1.5, nan = 0/0, inf = math.huge },
         { a = 'quote " back \\ nl \n tab \t ctl \1 del \127', ru = "\208\144\208\157\208\129 \208\173", mix = { 1, "two", { x = true } } },
@@ -268,9 +268,10 @@ elif BASE_SAFETY:
         for j = 1, i % 7 do t.sub[j] = { j = j, s = (j % 2 == 0) and "e\"v\"n" or "odd", f = j / 3 } end
         FIX[#FIX + 1] = t
     end
+    assert(#FIX == #EXPECTED, "encoder fixture count mismatch")
     DIFF = {}
     for i, v in ipairs(FIX) do
-        local a, b = OLD.encode(v), NEW.encode(v)
+        local a, b = EXPECTED[i], NEW.encode(v)
         if a ~= b then DIFF[#DIFF + 1] = i end
         -- twice: the key cache's second use too
         if NEW.encode(v) ~= a then DIFF[#DIFF + 1] = -i end
@@ -288,10 +289,8 @@ elif BASE_SAFETY:
     end
     ''')
     diff = list(E.eval("DIFF").values())
-    check(diff == [], "A. WC.encode / encodeWith / encodeParts write byte for byte what the base encoder writes (%d fixtures)"
+    check(diff == [], "A. WC.encode / encodeWith / encodeParts match the reference bytes (%d fixtures)"
           % int(E.eval("#FIX")), diff)
-else:
-    check(False, "A. the base Safety.lua could be read from git (807640673)")
 
 # ================================================================ B. one heartbeat
 W = L.eval("WC")
