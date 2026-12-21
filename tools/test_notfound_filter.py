@@ -7,6 +7,12 @@ Chat.lua (with Safety.lua and TapPad.lua) under tools/wowstub.py:
 - QuestTrail not loaded: the line shows (another add-on's, or the game's own answer)
 - an answer to a whisper the player sent in the last 2 minutes still shows (C_ChatInfo.SendChatMessage or SendChatMessage)
 - any other system line shows; nothing of the game is written (the stub's spies stay empty)
+chat47 (issues 739 / 734, "bgs errr": Chat.lua:458 "attempt to index local 'text' (a secret string value)" in battlegrounds):
+- a SECRET system line (type() says "string", any index throws, as the game's) makes hide() and the game's filter answer false, no error
+- the same stand-in on the chat event path (our own chat document) does not throw either
+- QuestTrail not loaded at our load: NO filter is put into the game's chat frame (none of our code runs there); QuestTrail loading later
+  (its ADDON_LOADED) puts it in, once, and the normal "No player named" hiding then works
+- the 1.0.61 Chat.lua (chat46) threw on the same stand-in (the report's error, measured)
 Run: python -B tools/test_notfound_filter.py
 """
 import os
@@ -51,7 +57,7 @@ game = L.eval('function(t) local f = FILTERS.CHAT_MSG_SYSTEM; if not f then retu
 line = "No player named 'Petra Stonewell-Realm' is currently playing."
 
 check(L.eval('WowCompanion.qtMode') is None, 'the retired mode is never set (the app no longer sends qtmode on)')
-check('local CHATV = "chat46"' in CHAT, 'Chat.lua is chat43 (chat37n merged, then chat40, chat41, chat42, chat43)')
+check('local CHATV = "chat47"' in CHAT, 'Chat.lua is chat47 (chat37n merged, then chat40, chat41, chat42, chat43)')
 check(hide(line) is True, 'QuestTrail loaded, mode off: our chat keeps the offline-peer line out', hide(line))
 check(game(line) is True, 'QuestTrail loaded, mode off: the game\'s chat filter keeps it out too', game(line))
 
@@ -81,6 +87,63 @@ if OLD:
     h0 = L0.eval('function(t) return WowCompanion.notFound.hide(t) and true or false end')
     check(h0(line) is False, 'chat36 (1.0.32), QuestTrail loaded and its mode off: the line came through (the report)', h0(line))
 check(hide("You are now Away.") is False and game("You are now Away.") is False, 'any other system line shows')
+
+# chat47: a secret string stand-in. The game's secret: type() says "string", issecretvalue() says true, and indexing it (text:match)
+# throws. The stub's SECRETV is a table, so this one also answers "string" to type().
+SECRET_PRE = r"""
+SECRETS = setmetatable({}, { __index = function() error("attempt to index local 'text' (a secret string value)") end,
+                             __tostring = function() return "(secret)" end })   -- the stub's send spy prints its target
+local rtype, rsecret = type, issecretvalue
+function type(v) if rawequal(v, SECRETS) then return "string" end return rtype(v) end
+function issecretvalue(v) if rawequal(v, SECRETS) then return true end return rsecret(v) end
+"""
+L.execute(SECRET_PRE)
+check(L.eval('type(SECRETS)') == 'string', 'the stand-in answers type() "string", as the game\'s secret does')
+check(L.eval('(pcall(function() return SECRETS:match("x") end))') is False, 'and indexing it throws, as the game\'s does')
+safe = L.eval('function() local ok, r = pcall(WowCompanion.notFound.hide, SECRETS); return ok, r end')
+ok, r = safe()
+check(ok is True and r is False, 'chat47: hide() on a secret line answers false, no error (Chat.lua:458 threw here)', (ok, r))
+gsafe = L.eval('function() local ok, r = pcall(FILTERS.CHAT_MSG_SYSTEM, nil, "CHAT_MSG_SYSTEM", SECRETS); return ok, r end')
+ok, r = gsafe()
+check(ok is True and r is False, 'chat47: the game\'s chat filter on a secret line: false, no error (the line shows, untouched)', (ok, r))
+ev = L.eval('function() return (pcall(WowCompanion.onChat, "CHAT_MSG_SYSTEM", SECRETS, "", "", "", "", "", 0, 0, "", 0, 1, "")) end')
+check(ev() is True, 'chat47: the secret line on our own chat event path: no error')
+check(hide(line) is True and game(line) is True, 'chat47: with QuestTrail loaded the normal "No player named" line is still kept out of both')
+L.execute('WowCompanion.notFound.sent("Petra Stonewell-Realm")')
+check(L.eval('(pcall(WowCompanion.notFound.key, SECRETS))') is True and L.eval('WowCompanion.notFound.key(SECRETS)') is None,
+      'chat47: key() of a secret name is nil, no error')
+own = L.eval('function() return (pcall(C_ChatInfo.SendChatMessage, "hi", "WHISPER", nil, SECRETS)) end')
+check(own() is True, 'chat47: a whisper sent to a secret target: the post-hook reads nothing, no error')
+
+# chat47: QuestTrail NOT loaded at our load: no filter in the game's chat frame at all; QuestTrail loading later puts it in, once
+L2 = boot(["safety", "tappad"], pre=PRE.replace('QT_LOADED = true', 'QT_LOADED = false'))
+L2.eval('function(src, name) local f, e = loadstring(src, name); if not f then error(e) end; return f end')(CHAT, "@Chat.lua")("WowCompanion")
+L2.execute('fire("PLAYER_LOGIN"); runTimers(NOW + 3)')
+check(L2.eval('FILTERS.CHAT_MSG_SYSTEM') is None, 'chat47: QuestTrail not loaded: no filter in the game\'s chat frame (none of our code runs there)')
+L2.execute(SECRET_PRE)
+check(L2.eval('(pcall(WowCompanion.notFound.hide, SECRETS))') is True, 'chat47: no QuestTrail, a secret line: hide() no error')
+L2.execute('ADDS = 0; local real = ChatFrame_AddMessageEventFilter; ChatFrame_AddMessageEventFilter = function(...) ADDS = ADDS + 1; return real(...) end')
+L2.execute('QT_LOADED = true; fire("ADDON_LOADED", "QuestTrail"); fire("ADDON_LOADED", "SomethingElse"); fire("PLAYER_LOGIN")')
+check(L2.eval('FILTERS.CHAT_MSG_SYSTEM') is not None and L2.eval('ADDS') == 1,
+      'chat47: QuestTrail loads later: its ADDON_LOADED puts the filter in, once', L2.eval('ADDS'))
+g2 = L2.eval('function(t) return FILTERS.CHAT_MSG_SYSTEM(nil, "CHAT_MSG_SYSTEM", t) and true or false end')
+check(g2(line) is True and g2("You are now Away.") is False, 'chat47: then the "No player named" line is kept out, any other shows')
+ok, r = L2.eval('function() return pcall(FILTERS.CHAT_MSG_SYSTEM, nil, "CHAT_MSG_SYSTEM", SECRETS) end')()
+check(ok is True and r is False, 'chat47: and a secret line there: false, no error', (ok, r))
+
+# the cause, measured: 1.0.61's Chat.lua (chat46) threw on the same stand-in
+try:
+    OLD46 = subprocess.run(['git', '-C', os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'show',
+                            '0bdfea212:companion/app/src/main/assets/companion/addons/WowCompanion/Chat.lua'],
+                           capture_output=True, check=True).stdout.decode('utf-8')
+except Exception:
+    OLD46 = None
+if OLD46:
+    L3 = boot(["safety", "tappad"], pre=PRE)
+    L3.eval('function(src, name) local f, e = loadstring(src, name); if not f then error(e) end; return f end')(OLD46, "@Chat.lua")("WowCompanion")
+    L3.execute(SECRET_PRE)
+    check(L3.eval('(pcall(FILTERS.CHAT_MSG_SYSTEM, nil, "CHAT_MSG_SYSTEM", SECRETS))') is False,
+          'chat46 (1.0.61): the game\'s filter threw on a secret line (the 739 / 734 reports)')
 
 spy = [L.eval('SPY[%d]' % i) for i in range(1, int(L.eval('#SPY')) + 1)]
 check(not spy, 'nothing of the game written (no binding, CVar, macro, Blizzard window)', spy)
