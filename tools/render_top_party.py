@@ -301,7 +301,7 @@ def shapes():
 class Rig:
     """One runtime: Trail + Hub (src), their driver frames, a step."""
 
-    def __init__(self, hub_src=None):
+    def __init__(self, hub_src=None, trail_src=None):
         L = tc.lupa.LuaRuntime()
         self.L = L
         L.execute(tc.STUB)
@@ -309,7 +309,10 @@ class Rig:
         L.execute(tp.GAMEPLUS)
         L.execute(GEO)
         L.execute(GAME2)
-        L.execute(open(tc.TRAIL, encoding="utf-8").read().replace("local ADDON = ...", "local ADDON = 'WowCompanion'", 1))
+        if trail_src is None:
+            with open(tc.TRAIL, encoding="utf-8") as fh:
+                trail_src = fh.read()
+        L.execute(trail_src.replace("local ADDON = ...", "local ADDON = 'WowCompanion'", 1))
         G = L.globals()
         self.G = G
         self.trailEv = [r for r in self._frames() if r.events and r.events.UNIT_AURA and r.scripts][0]
