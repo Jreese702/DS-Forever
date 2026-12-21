@@ -91,15 +91,22 @@ check(hide("You are now Away.") is False and game("You are now Away.") is False,
 # chat47: a secret string stand-in. The game's secret: type() says "string", issecretvalue() says true, and indexing it (text:match)
 # throws. The stub's SECRETV is a table, so this one also answers "string" to type().
 SECRET_PRE = r"""
-SECRETS = setmetatable({}, { __index = function() error("attempt to index local 'text' (a secret string value)") end,
+TOUCHED = 0   -- review: every index of the secret AND every string-library call handed it (on this client even a pcall'd index of a
+              -- secret is a blocked action logged as ours, Safety k4): the guard must stop it before, not a pcall after
+SECRETS = setmetatable({}, { __index = function() TOUCHED = TOUCHED + 1; error("attempt to index local 'text' (a secret string value)") end,
                              __tostring = function() return "(secret)" end })   -- the stub's send spy prints its target
 local rtype, rsecret = type, issecretvalue
 function type(v) if rawequal(v, SECRETS) then return "string" end return rtype(v) end
 function issecretvalue(v) if rawequal(v, SECRETS) then return true end return rsecret(v) end
+for _, k in ipairs({ "match", "find", "gmatch", "gsub", "sub", "lower", "upper", "len", "byte", "format", "rep" }) do
+    local real = string[k]
+    string[k] = function(a, ...) if rawequal(a, SECRETS) then TOUCHED = TOUCHED + 1 end return real(a, ...) end
+end
 """
 L.execute(SECRET_PRE)
 check(L.eval('type(SECRETS)') == 'string', 'the stand-in answers type() "string", as the game\'s secret does')
 check(L.eval('(pcall(function() return SECRETS:match("x") end))') is False, 'and indexing it throws, as the game\'s does')
+L.execute('TOUCHED = 0')
 safe = L.eval('function() local ok, r = pcall(WowCompanion.notFound.hide, SECRETS); return ok, r end')
 ok, r = safe()
 check(ok is True and r is False, 'chat47: hide() on a secret line answers false, no error (Chat.lua:458 threw here)', (ok, r))
@@ -114,6 +121,7 @@ check(L.eval('(pcall(WowCompanion.notFound.key, SECRETS))') is True and L.eval('
       'chat47: key() of a secret name is nil, no error')
 own = L.eval('function() return (pcall(C_ChatInfo.SendChatMessage, "hi", "WHISPER", nil, SECRETS)) end')
 check(own() is True, 'chat47: a whisper sent to a secret target: the post-hook reads nothing, no error')
+check(L.eval('TOUCHED') == 0, 'review: none of the above touched the secret (no index, no string call): str() stopped it first', L.eval('TOUCHED'))
 
 # chat47: QuestTrail NOT loaded at our load: no filter in the game's chat frame at all; QuestTrail loading later puts it in, once
 L2 = boot(["safety", "tappad"], pre=PRE.replace('QT_LOADED = true', 'QT_LOADED = false'))
@@ -128,8 +136,10 @@ check(L2.eval('FILTERS.CHAT_MSG_SYSTEM') is not None and L2.eval('ADDS') == 1,
       'chat47: QuestTrail loads later: its ADDON_LOADED puts the filter in, once', L2.eval('ADDS'))
 g2 = L2.eval('function(t) return FILTERS.CHAT_MSG_SYSTEM(nil, "CHAT_MSG_SYSTEM", t) and true or false end')
 check(g2(line) is True and g2("You are now Away.") is False, 'chat47: then the "No player named" line is kept out, any other shows')
+L2.execute('TOUCHED = 0')
 ok, r = L2.eval('function() return pcall(FILTERS.CHAT_MSG_SYSTEM, nil, "CHAT_MSG_SYSTEM", SECRETS) end')()
 check(ok is True and r is False, 'chat47: and a secret line there: false, no error', (ok, r))
+check(L2.eval('TOUCHED') == 0, 'review: the late-joined filter never touched the secret either', L2.eval('TOUCHED'))
 
 # the cause, measured: 1.0.61's Chat.lua (chat46) threw on the same stand-in
 try:
