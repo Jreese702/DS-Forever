@@ -70,11 +70,12 @@ class GameVideoMemoryIssue56LaunchTest {
     }
 
     @Test fun theKillLineSaysWhatHappened() {
-        assertEquals("low-memory kill 12 min ago: tight, the 8 GB protections for this launch only (budget cap, Light 8)",
-            G.killLine(12 * min + 59_000L, true, true))
-        assertEquals("low-memory kill 3 min ago: Video memory cap off (nothing changed)", G.killLine(3 * min, true, false))
-        assertEquals("low-memory kill 3 min ago: RAM unknown (nothing changed)", G.killLine(3 * min, false, true))
-        assertNull(G.killLine(null, false, true))
+        // 12-20 ("Kill budget for 8/12 GB"): the line says the budget really used (GameVideoMemoryKillBudgetTest has the rest)
+        assertEquals("low-memory kill 12 min ago: tight, for this launch only: video memory budget 2560 MB (3072 MB without the kill), Light 8's DXVK options",
+            G.killLine(12 * min + 59_000L, 1, true, true, 2560, 3072))
+        assertEquals("low-memory kill 3 min ago: Video memory cap off (nothing changed)", G.killLine(3 * min, 1, true, false, null, null))
+        assertEquals("low-memory kill 3 min ago: RAM unknown (nothing changed)", G.killLine(3 * min, 1, false, true, 3072, 3072))
+        assertNull(G.killLine(null, 0, false, true, 3072, 3072))
     }
 
     @Test fun theWcmemPartCarriesEveryChoice() {

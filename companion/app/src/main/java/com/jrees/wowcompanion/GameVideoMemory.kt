@@ -328,6 +328,7 @@ object GameVideoMemory {
      * exit of DS Forever in the last [RECENT_KILL_MS] that hit it in front or in a service (importance below
      * [LastRun.IMPORTANCE_CACHED], as while the game runs) makes THIS launch a tight one, the cap setting on: the budget cap ([tightBudgetMb]) and Light 8's
      * DXVK options, on every RAM class including the 16 GB Thors. Only reported sizes and DXVK options change; nothing of the game's.
+     * 12-20: that budget was the 8 / 12 GB Thors' own, so nothing changed there; a kill's budget is now [killBudgetMb] (steps down).
      */
     const val RECENT_KILL_MS = 30L * 60_000L
     const val REASON_LOW_MEMORY = 3          // ApplicationExitInfo.REASON_LOW_MEMORY
@@ -347,15 +348,65 @@ object GameVideoMemory {
     /** a recent kill makes the launch tight (pure): a kill found and a known RAM (or the Duo by name) */
     fun killTight(ageMs: Long?, totalMb: Long, deviceName: String?): Boolean = ageMs != null && (totalMb > 0 || isDuo(deviceName))
 
-    /** the launch's one line after a recent kill (mem.log + mem.txt), null = no recent kill: "low-memory kill 12 min ago: tight, the
-     *  8 GB protections for this launch (budget cap, Light 8)" (pure) */
-    fun killLine(ageMs: Long?, tight: Boolean, on: Boolean): String? {
+    /**
+     * THE AFTER-KILL LAUNCH MADE REALLY LIGHTER (issue 56, the owner's pick 2026-12-20 "Kill budget for 8/12 GB": "Lower the video
+     * memory budget after a recent kill so the lighter launch actually does something"). The 1.0.61 reports of 12-19 / 12-20 showed
+     * the 12-18 rule above changed nothing on most Thors: [tightBudgetMb] is 3072 on a 12 GB Thor, the same as its own budget
+     * ([budgetCapMb], the cap on), and 2560 on an 8 GB Thor, again its own; Light 8's DXVK options were already on for both. So a
+     * relaunch after a kill was a normal launch, and some Thors died again and again (three kills in about four minutes on one, four
+     * in 11 minutes on another). Now, the Thors only ([isThor]), the cap setting on, the budget steps down below the class's own:
+     *  - one kill in [RECENT_KILL_MS]: the 12 GB class gets the 8 GB class's budget ([BUDGET_CAP_MB], 2560: run on every 8 GB Thor
+     *    since 12-02), the 8 GB class 2048 ([KILL_BUDGET_8GB_MB], the size its DXGI cap already tells the game, [CAP_8GB]);
+     *  - two or more (Android's own records, [recentLowMemKills]: a kill loop): one step more, the 12 GB class 2048, the 8 GB class
+     *    1792 ([KILL_BUDGET_8GB_AGAIN_MB], half way from 2048 to the Duo's 1536).
+     * Never under [KILL_BUDGET_FLOOR_MB] (the Duo's 1536: the smallest budget the game has been run with, test 1563 on, and it held a
+     * city). The budget only changes the size the Wrapper REPORTS (never a refused allocation, [BUDGET_CAP_MB]'s notes): the game keeps
+     * less on the GPU, it can still load everything. The world-entry kills of 12-20 happened with the GPU already under 3072, so this
+     * mostly helps the kills minutes into a session and the loops, not every first-minute kill. The 16 GB Thors keep the 12-18 rule
+     * (3072 after a kill), the Duo its own 1536, another phone [tightBudgetMb] as before. The cap setting off: nothing, as before
+     * (the owner's 12-19 "Turn it on once" put it back on once on the 12 GB Thors; a player who turns it off again is left alone).
+     */
+    const val KILL_BUDGET_8GB_MB = 2048
+    const val KILL_BUDGET_12GB_AGAIN_MB = 2048
+    const val KILL_BUDGET_8GB_AGAIN_MB = 1792
+    const val KILL_BUDGET_FLOOR_MB = BUDGET_CAP_DUO_MB
+
+    /** how many qualifying low-memory exits ([recentLowMemKill]'s rule) Android kept in the last [RECENT_KILL_MS] at [now] (pure;
+     *  Play reads Android's last 10 exit records, plenty for two) */
+    fun recentLowMemKills(exits: List<Exit>, now: Long): Int = exits
+        .count { it.reason == REASON_LOW_MEMORY && it.importance < LastRun.IMPORTANCE_CACHED && (now - it.timestamp) in 0..RECENT_KILL_MS }
+
+    /** the budget a recent kill brings ([kills] of them in the window), null = none: no kill or an unknown RAM ([killTight]'s rule)
+     *  (pure; the notes above) */
+    fun killBudgetMb(totalMb: Long, lite: Boolean, deviceName: String?, kills: Int): Int? = when {
+        kills <= 0 || !(totalMb > 0 || isDuo(deviceName)) -> null
+        isDuo(deviceName) -> BUDGET_CAP_DUO_MB
+        !isThor(deviceName) -> tightBudgetMb(totalMb, lite, deviceName)
+        eightGbClass(totalMb, lite, deviceName) -> if (kills >= 2) KILL_BUDGET_8GB_AGAIN_MB else KILL_BUDGET_8GB_MB
+        twelveGbClass(totalMb, lite, deviceName) -> if (kills >= 2) KILL_BUDGET_12GB_AGAIN_MB else BUDGET_CAP_MB
+        else -> BUDGET_CAP_12GB_MB
+    }?.coerceAtLeast(KILL_BUDGET_FLOOR_MB)
+
+    /** this launch's budget with the recent kills (pure): the cap setting on and a kill = the smaller of [budgetMb] and [killBudgetMb] */
+    fun budgetAfterKills(budgetMb: Int?, kills: Int, on: Boolean, totalMb: Long, lite: Boolean, deviceName: String?): Int? {
+        if (!on) return budgetMb
+        val k = killBudgetMb(totalMb, lite, deviceName, kills) ?: return budgetMb
+        return if (budgetMb == null) k else minOf(budgetMb, k)
+    }
+
+    /** the launch's one line after a recent kill (mem.log + mem.txt), null = no recent kill. It says the budget really used
+     *  ([budgetMb]) and what it would have been without the kill ([withoutKillMb], null = none): "low-memory kill 12 min ago: tight,
+     *  for this launch only: video memory budget 2560 MB (3072 MB without the kill), Light 8's DXVK options" (pure) */
+    fun killLine(ageMs: Long?, kills: Int, tight: Boolean, on: Boolean, budgetMb: Int?, withoutKillMb: Int?): String? {
         if (ageMs == null) return null
-        val head = "low-memory kill ${ageMs / 60_000L} min ago"
+        val head = if (kills >= 2) "$kills low-memory kills in ${RECENT_KILL_MS / 60_000L} min, the latest ${ageMs / 60_000L} min ago"
+            else "low-memory kill ${ageMs / 60_000L} min ago"
+        val without = (if (withoutKillMb != null) "$withoutKillMb MB" else "none") + if (kills >= 2) " without the kills" else " without the kill"
         return when {
             !tight -> "$head: RAM unknown (nothing changed)"
             !on -> "$head: Video memory cap off (nothing changed)"
-            else -> "$head: tight, the 8 GB protections for this launch only (budget cap, Light 8)"
+            budgetMb == null -> "$head: tight, for this launch only: Light 8's DXVK options"
+            else -> "$head: tight, for this launch only: video memory budget $budgetMb MB ($without), Light 8's DXVK options"
         }
     }
 }

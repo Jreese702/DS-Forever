@@ -1687,18 +1687,19 @@ private fun videoMemoryChoice(context: Context, gpu: GpuProfile): VideoMemoryCho
     val lite = runCatching { tier.isLite() }.getOrDefault(false)
     // issue 56 (the owner's pick 2026-12-18 "After a memory kill: lighter next launch"): Android's record of a low-memory kill of DS
     // Forever in the last 30 min makes this launch a tight one too (GameVideoMemory.recentLowMemKill), every RAM class, this launch only
-    val killAge = runCatching {
-        if (Build.VERSION.SDK_INT < 30) null else {
+    // issue 56 (the owner's pick 2026-12-20 "Kill budget for 8/12 GB"): the same records also say how many kills in the window, so a
+    // kill loop steps the budget down once more (GameVideoMemory.killBudgetMb)
+    val exits = runCatching {
+        if (Build.VERSION.SDK_INT < 30) emptyList() else {
             val am = context.getSystemService(android.app.ActivityManager::class.java)
-            G.recentLowMemKill(am.getHistoricalProcessExitReasons(context.packageName, 0, 10)
-                .map { com.jrees.wowcompanion.GameVideoMemory.Exit(it.reason, it.timestamp, it.importance, it.pss) }, System.currentTimeMillis())
+            am.getHistoricalProcessExitReasons(context.packageName, 0, 10)
+                .map { com.jrees.wowcompanion.GameVideoMemory.Exit(it.reason, it.timestamp, it.importance, it.pss) }
         }
-    }.getOrNull()
+    }.getOrDefault(emptyList())
+    val killNow = System.currentTimeMillis()
+    val killAge = G.recentLowMemKill(exits, killNow)
     val killTight = G.killTight(killAge, total, name)
-    G.killLine(killAge, killTight, on)?.let { k ->
-        Timber.i("Container graphics: %s", k)
-        com.jrees.wowcompanion.MemWatch.note("launch: $k")
-    }
+    val kills = if (killTight) G.recentLowMemKills(exits, killNow) else 0
     val tight = swapTight || killTight
     // issue 56 (the owner's pick 2026-12-18 "12 GB: Light 8 DXVK options"): the 12 GB class gets Light 8's two DXVK options too
     val light8 = runCatching { tier.light8() }.getOrDefault(false) || (tight && on) || G.light8Dxvk12(total, lite, name, on)
@@ -1716,7 +1717,15 @@ private fun videoMemoryChoice(context: Context, gpu: GpuProfile): VideoMemoryCho
     // fix/duo-vmem-budget (the user's pick 2026-12-02 "Cap the driver's report"): the Wrapper reports a smaller heap and hides
     // VK_EXT_memory_budget, so the game's budget is that size, not the driver's 8-11 GB. Issue 56 (the owner's pick 2026-12-18 "GPU budget
     // cap in releases"): every build now, 2560 MB on the 8 GB Thors, 3072 MB on the 12 GB Thors (the Duo's 1536 stays test-only)
-    val budget = G.budgetWithSwap(G.budgetCapMb(total, lite, name, test, on), tight, on, total, lite, name)
+    // issue 56 (the owner's pick 2026-12-20 "Kill budget for 8/12 GB": "Lower the video memory budget after a recent kill so the
+    // lighter launch actually does something"): after a recent kill the 8 / 12 GB Thors' budget steps BELOW their own (one kill:
+    // 12 GB 2560, 8 GB 2048; two: 12 GB 2048, 8 GB 1792), the cap setting on; the kill line says the budget really used
+    val budget = G.budgetAfterKills(G.budgetWithSwap(G.budgetCapMb(total, lite, name, test, on), tight, on, total, lite, name),
+        kills, on, total, lite, name)
+    G.killLine(killAge, kills, killTight, on, budget, G.budgetWithSwap(G.budgetCapMb(total, lite, name, test, on), swapTight, on, total, lite, name))?.let { k ->
+        Timber.i("Container graphics: %s", k)
+        com.jrees.wowcompanion.MemWatch.note("launch: $k")
+    }
     val budgetLine = G.budgetLine(budget, total, name, test,
         G.budgetWhy(G.budgetClass(total, lite, name, test, on), swapTight && on, killTight && on))
     Timber.i("Container graphics: %s", budgetLine)
