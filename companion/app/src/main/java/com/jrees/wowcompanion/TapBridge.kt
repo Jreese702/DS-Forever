@@ -440,7 +440,7 @@ object TapBridge {
 
     /**
      * feat/desktop-clicks: batch [id] ([pts] in the pad's game px; [cells] = its pad cells, null = game points) to Desktop, in one
-     * message, after the same quiet pad and on the same worker as the shell's batches (so the order holds), with TapSpacing's lead
+     * message (issue 738: in consecutive ones when it is longer than Desktop takes at once, DeskClicks.sendSplit), after the same quiet pad and on the same worker as the shell's batches (so the order holds), with TapSpacing's lead
      * and in-batch spacing as each tap's wait. Desktop answers on the bridge (DeskClicks.onResult: a refusal reaches [onFail]).
      */
     private fun deskClicks(id: Long, pad: JSONObject?, pts: List<Pair<Double, Double>>, cells: List<Pair<String, Int>>?, gapMs: Long,
@@ -458,10 +458,17 @@ object TapBridge {
             val lead = TapSpacing.lead(spacing, start, cells, gapMs)
             val waits = pts.indices.map { i -> if (i == 0) lead else at[i] - at[i - 1] }
             tapHistory("$what (desktop ${DeskClicks.mode}${if (retry) ", again" else ""})")
-            val ok = DeskClicks.send(id, cells, pts, waits, pw, ph, retry = retry,
-                now = System.currentTimeMillis(), onFail = onFail)
-            TapSpacing.ran(spacing, start + lead + (at.lastOrNull() ?: 0L) + 80L, cells, gapMs)
-            if (!ok) onFail("The PC's connection dropped: nothing was sent")
+            // issue 738: a batch longer than Desktop takes at once (a chat resync of a long message) goes as consecutive batches, each
+            // its own id, the next only once the one before was answered (DeskClicks.sendSplit); a short batch is one, as before. A
+            // part refused, cut short or unanswered stops the rest (said through onFail, once)
+            val split = DeskClicks.sendSplit(id, { synchronized(sent) { ++batchSeq } }, cells, pts, waits, pw, ph, retry, onFail,
+                onPart = { pid, part -> if (pid != id && part != null) synchronized(sent) { sent[pid] = Sent(part, gapMs) } })
+            // the spaced cells' last taps for TapSpacing: the plan's end, or later when the parts waited for their answers
+            val planned = start + lead + (at.lastOrNull() ?: 0L) + 80L
+            TapSpacing.ran(spacing, if (split.parts > 1) maxOf(planned, SystemClock.uptimeMillis() + split.tailMs + 80L) else planned, cells, gapMs)
+            if (split.parts > 1)
+                note("desktop click: batch $id (${pts.size} taps) went as ${split.parts} batches ${split.ids.joinToString(",")}" +
+                    " (Desktop takes at most ${DeskClicks.MAX_TAPS} at once, ${DeskClicks.MAX_PER_SECOND} a second)" + if (split.ok) "" else ", stopped")
         }
         return true
     }

@@ -2,6 +2,8 @@ package com.jrees.wowcompanion
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * DESKTOP CLICKS THE PAD (the user's pick 2026-11-18, "Desktop clicks on the PC"). While streaming, the companion's presses of the
@@ -121,7 +123,11 @@ object DeskClicks {
      * [VERIFY_MS] after its press; a ring that moved by more presses than it lists ([ringGap]) leaves the older batches unknown.
      */
     private class Batch(val id: Long, val at: Long, val cells: List<Pair<String, Int>>?, val retry: Boolean,
-                        val onFail: (String) -> Unit) {
+                        val onFail: (String) -> Unit, val taps: Int = cells?.size ?: 0, val waits: List<Long> = emptyList(),
+                        /** issue 738: the cells of the later parts of the same batch, not sent yet ([sendSplit]) */
+                        var rest: List<Pair<String, Int>> = emptyList()) {
+        /** issue 738: Desktop answered it ([sendSplit] waits for this before the next part) */
+        val answered = CountDownLatch(1)
         val seen = HashSet<Int>()               // the indexes of its cells the ring showed
         val landed: Boolean get() = seen.isNotEmpty()
         var result: String? = null
@@ -140,13 +146,106 @@ object DeskClicks {
      * against the ring, never sent again), [pts] their game px, [waits] the ms before each. False = no link (nothing sent).
      */
     fun send(id: Long, cells: List<Pair<String, Int>>?, pts: List<Pair<Double, Double>>, waits: List<Long>, pw: Double, ph: Double,
-             retry: Boolean, now: Long, onFail: (String) -> Unit): Boolean {
-        val l = link ?: return false
-        synchronized(this) { batches[id] = Batch(id, now, cells, retry, onFail) }
-        val msg = message(id, pw, ph, pts.mapIndexed { i, p -> Triple(p.first, p.second, waits.getOrElse(i) { 0L }) })
+             retry: Boolean, now: Long, onFail: (String) -> Unit): Boolean = post(id, cells, pts, waits, pw, ph, retry, now, emptyList(), onFail) != null
+
+    private fun post(id: Long, cells: List<Pair<String, Int>>?, pts: List<Pair<Double, Double>>, waits: List<Long>, pw: Double, ph: Double,
+                     retry: Boolean, now: Long, rest: List<Pair<String, Int>>, onFail: (String) -> Unit): Batch? {
+        val l = link ?: return null
+        val w = pts.indices.map { waits.getOrElse(it) { 0L } }
+        val b = Batch(id, now, cells, retry, onFail, pts.size, w, rest)
+        synchronized(this) { batches[id] = b }
+        val msg = message(id, pw, ph, pts.mapIndexed { i, p -> Triple(p.first, p.second, w[i]) })
         val ok = runCatching { l.send(msg.toString()) }.getOrDefault(false)
-        if (!ok) synchronized(this) { batches.remove(id) }
-        return ok
+        if (!ok) { synchronized(this) { batches.remove(id) }; return null }
+        return b
+    }
+
+    // ---- issue 738 (the player, 1.0.61: "Cannot send message via chat"; a long Guild message, streaming with Desktop clicks): Desktop
+    // refuses a WHOLE pad_click batch, nothing pressed, when it holds more than PadClick.MaxTaps (32) taps ("too_many"), or when its taps
+    // plus the clicks of the last second pass PadClick.MaxPerSecond (25) ("rate") - so ANY batch over 25 taps was refused, and a chat
+    // resync (target, clear, every letter again) of a message near 30 letters never went: every retype refused again, the message stuck.
+    // Desktop is not changed (the fix works with every Desktop already out): the Thor sends a long batch as consecutive pad_click batches
+    // that fit both limits, each with its own id, one after the other on TapBridge's worker, each only once the one before was answered
+    // (Desktop drops a batch that waited 2.5 s in its queue, so they are never all sent at once). The first part keeps the batch's lead
+    // wait; every later part's first tap keeps the in-batch spacing, so the waits between taps are the batch's own. A part Desktop
+    // refuses (or cuts short, or never answers) stops the rest: never half a message typed and then more letters after a gap.
+
+    /** Desktop's PadClick.MaxTaps (desktop/src/DsfDesktop.Core/Wow/PadClick.cs): a batch with more taps is refused whole ("too_many") */
+    const val MAX_TAPS = 32
+    /** Desktop's PadClick.MaxPerSecond: a batch is refused whole ("rate") when its taps and the clicks of the second before it pass this */
+    const val MAX_PER_SECOND = 25
+    /** Desktop's PadClick.HoldMs and TailMs: a press is held this long, and the rest after a batch (the press times' estimate) */
+    private const val HOLD_MS = 16L
+    private const val TAIL_MS = 30L
+    /** a part not answered within its own taps' time and this: the rest is not sent */
+    const val PART_ANSWER_MS = 4_000L
+    /** how long a part waits at most for Desktop's per-second limit before it goes all the same (Desktop then decides) */
+    const val RATE_HOLD_MS = 3_000L
+    /** a batch not answered after this no longer counts toward the per-second estimate */
+    private const val PENDING_MS = 8_000L
+    /** when Desktop pressed each recent click, estimated from its answers (late rather than early: the estimate only ever holds back) */
+    private val pressedAt = ArrayList<Long>()
+
+    /** batch [b]'s [n] presses, answered at [now] (under the lock): the last one a tail and a hold before the answer, each earlier one
+     *  its wait and a hold before the next */
+    private fun pressed(b: Batch, n: Int, now: Long) {
+        pressedAt.removeAll { it <= now - 2_000L }
+        var t = now - TAIL_MS - HOLD_MS
+        for (i in (minOf(n, b.taps) - 1) downTo 0) { pressedAt += t; t -= b.waits.getOrElse(i) { 0L } + HOLD_MS }
+    }
+
+    /** the clicks Desktop's per-second check would count for a batch starting at [now]: the estimated presses of the last second and
+     *  every tap of a batch sent and not answered yet (it runs first) */
+    @Synchronized fun rateUsed(now: Long): Int {
+        pressedAt.removeAll { it <= now - 1_000L }
+        return pressedAt.size + batches.values.sumOf { if (it.result == null && now - it.at < PENDING_MS) it.taps else 0 }
+    }
+
+    /** what [sendSplit] did: [ok] = every part handed over, [parts] sent, [tailMs] = the last part's own time (its waits and presses) */
+    data class Split(val ok: Boolean, val parts: Int, val ids: List<Long>, val tailMs: Long)
+
+    /**
+     * Batch [firstId] to Desktop (TapBridge's worker, after the quiet pad), in parts that fit Desktop's limits (above): each part the
+     * most taps the per-second estimate allows ([rateUsed]; up to [MAX_TAPS]), held up to [RATE_HOLD_MS] while none fit; the next part
+     * only once Desktop answered this one "done". [nextId] gives each later part its id, [onPart] is told each part before it goes.
+     * Every stop reaches [onFail] once (a refusal through [onResult], as before). Blocks the calling thread while it waits for answers.
+     */
+    fun sendSplit(firstId: Long, nextId: () -> Long, cells: List<Pair<String, Int>>?, pts: List<Pair<Double, Double>>, waits: List<Long>,
+                  pw: Double, ph: Double, retry: Boolean, onFail: (String) -> Unit,
+                  onPart: (id: Long, cells: List<Pair<String, Int>>?) -> Unit = { _, _ -> },
+                  clock: () -> Long = { System.currentTimeMillis() }, sleep: (Long) -> Unit = { Thread.sleep(it) },
+                  answerMs: Long = PART_ANSWER_MS): Split {
+        val n = pts.size
+        val ids = ArrayList<Long>()
+        var s = 0
+        while (s < n) {
+            val heldFrom = clock()
+            var room = MAX_PER_SECOND - rateUsed(heldFrom)
+            while (room < 1 && clock() - heldFrom < RATE_HOLD_MS) { sleep(50L); room = MAX_PER_SECOND - rateUsed(clock()) }
+            if (room < 1) room = MAX_PER_SECOND
+            val e = s + minOf(MAX_TAPS, room, n - s)
+            val id = if (ids.isEmpty()) firstId else nextId()
+            val part = cells?.subList(s, e)?.toList()
+            val rest = if (cells != null && e < n) cells.subList(e, n).toList() else emptyList()
+            val w = (s until e).map { waits.getOrElse(it) { 0L } }
+            onPart(id, part)
+            val b = post(id, part, pts.subList(s, e), w, pw, ph, retry, clock(), rest, onFail)
+            if (b == null) {
+                onFail(if (ids.isEmpty()) "The PC's connection dropped: nothing was sent" else "The PC's connection dropped: the rest was not sent")
+                return Split(false, ids.size, ids, 0L)
+            }
+            ids += id
+            val own = w.sum() + (e - s) * HOLD_MS + TAIL_MS
+            if (e >= n) return Split(true, ids.size, ids, own)
+            runCatching { b.answered.await(own + answerMs, TimeUnit.MILLISECONDS) }
+            // no answer in time: the rest is forgotten here (a late "partial" never sends it either)
+            val state = synchronized(this) { b.result.also { if (it == null) b.rest = emptyList() } }
+            if (state == null) { onFail("The PC didn't answer: the rest was not sent"); return Split(false, ids.size, ids, 0L) }
+            // refused / failed: said through onResult; partial: its unpressed cells and the rest go once more, whole ([takePartials])
+            if (state != "done") return Split(false, ids.size, ids, 0L)
+            s = e
+        }
+        return Split(true, ids.size, ids, 0L)
     }
 
     /**
@@ -163,12 +262,17 @@ object DeskClicks {
             batches[id]?.also {
                 it.result = state; it.doneAt = now
                 val c = it.cells
-                if (state == "partial" && c != null && !it.retry && n in 0 until c.size) { partials += id to c.drop(n); again = true }
+                // issue 738: a part of a split batch: the later parts' cells go with its own unpressed ones, in order
+                if (state == "partial" && c != null && !it.retry && n in 0 until c.size) { partials += id to (c.drop(n) + it.rest); again = true }
+                pressed(it, n, now)
             }
         } ?: return null
+        b.answered.countDown()
         if (state == "done") return null
         if (state == "refused" || state == "failed") runCatching { b.onFail(failText(why)) }
-        return "desktop click: batch $id $state" + (if (why.isNotEmpty()) " ($why)" else "") + ", $n pressed" + if (again) ", the rest sent again" else ""
+        val dropped = if (!again && state != "done") b.rest.size else 0
+        return "desktop click: batch $id $state" + (if (why.isNotEmpty()) " ($why)" else "") + ", $n pressed" +
+            (if (again) ", the rest sent again" else "") + if (dropped > 0) ", $dropped later taps not sent" else ""
     }
 
     fun failText(why: String): String = when (why) {
@@ -239,7 +343,7 @@ object DeskClicks {
 
     /** tests: forget everything */
     @Synchronized fun reset() {
-        link = null; postSeen = false; misses = 0; unseenSaid = false; batches.clear(); partials.clear()
+        link = null; postSeen = false; misses = 0; unseenSaid = false; batches.clear(); partials.clear(); pressedAt.clear()
         linkSets = 0; linkDrops = 0; linkChangedAt = 0L; desktopVersion = ""; desktopCaps = emptyList(); unseenSaidTotal = 0
     }
 }
