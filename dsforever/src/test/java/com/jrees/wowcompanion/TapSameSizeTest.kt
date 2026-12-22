@@ -386,6 +386,11 @@ class TapSameSizeTest {
         said.clear()
         assertFalse(TapBridge.tap(app, pad(1920 to 1080), "none", 0) { said += it })
         assertEquals(emptyList<String>(), said)
+        // Home's buffs tap through GameInput, which takes no onFail: they read the reason themselves
+        val home = listOf(File("../companion/app/src/main/java/com/jrees/wowcompanion/HomeView.kt"), File("companion/app/src/main/java/com/jrees/wowcompanion/HomeView.kt"))
+            .first { it.canRead() }.readText()
+        for (row in listOf("auracancel", "aurapick")) assertTrue(row, home.substringAfter("GameInput.tap(context, auras.pad, \"$row\"").lineSequence()
+            .take(2).any { it.contains("ote(TapShape.note ?: \"The game has not published its tap pad\")") })
     }
 
     /** the problem report's own facts: both screens' sizes and the refusals by reason, and nothing but sizes and counts */
