@@ -808,8 +808,11 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     private val trigCdStart = LongArray(32)
     private val trigCdDur = LongArray(32)
     private val trigCdGcd = BooleanArray(32)
+    /** when a place's OWN cooldown left the document (its end, or the add-on's "not cooling" before it): [cdJustOver] */
+    private val trigCdOver = LongArray(32)
     /** every CURRENT `trigcd` (the whole state) on the app's clock */
     fun trigCooldowns(cds: Map<Int, PadMapModel.FaceCd>, arrivalMs: Long) {
+        for (key in 0..31) if (trigCdDur[key] > 0L && !trigCdGcd[key] && key !in cds) trigCdOver[key] = min(arrivalMs, trigCdStart[key] + trigCdDur[key])
         trigCdDur.fill(0L)
         for ((key, cd) in cds) if (key in 0..31) {
             trigCdStart[key] = PadMapModel.cdStartMs(cd, arrivalMs); trigCdDur[key] = PadMapModel.cdDurMs(cd); trigCdGcd[key] = cd.gcd
@@ -822,6 +825,16 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         if (d <= 0L) return fcNone()
         val left = trigCdStart[key] + d - now
         return if (left > 0L) fcSaid(left, d, (left.toFloat() / d).coerceIn(0f, 1f), trigCdGcd[key]) else fcNone()
+    }
+    /**
+     * issue 720 (2026-12-21): place [key]'s own cooldown is over by `trigcd` and no state document has come since ([STATE_LAG_MS]
+     * for one read just before the end). In a fight the state is paced, up to half a second behind, so it still says "cooling" with no time -
+     * the 50 % dim: the icon went half dark just as its pie ran out and the spell was ready. That old word draws nothing; a newer one does
+     * (the length was too short), and so does a cooldown whose time was never known (the GCD's own entry says nothing about it)
+     */
+    private fun cdJustOver(key: Int, now: Long): Boolean {
+        val end = if (trigCdDur[key] > 0L && !trigCdGcd[key]) trigCdStart[key] + trigCdDur[key] else trigCdOver[key]
+        return end in 1L..now && fightStatesAt < end + STATE_LAG_MS
     }
     /**
      * COOLDOWN NUMBERS ([CdNumbers]; the user, 2026-12-05): a fight cooldown is handed to [drawSlot] as a fraction ([fightCd]); each helper
@@ -1082,7 +1095,8 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         drawSlot(c, pos, 0f, 0f, circle, tb, takeSt, -1, now, false, 0f, null, sweep)
         // its masked picture is built off the UI thread on first use: until it lands, the icon straight from the cache (never a dark face)
         if (tb.shader == null) {
-            HoldArt.bigFace(c, 0f, 0f, iconHalf, Icons.get(ref.icon), circle, sweep = sweep)
+            HoldArt.bigFace(c, 0f, 0f, iconHalf, Icons.get(ref.icon), circle, sweep = sweep,
+                filter = if (takeSt.m == 1) cfMana else if (takeSt.u != 1) HoldArt.cfUnusable else null, own = !fcGcd)   // issue 720: its shade too
             drawChecked(c, circle)
             // the glyph over it, as drawSlot draws it (red out of range only)
             drawGlyphBadge(c, 11.5f * k, -(if (circle) 8.5f else 11.5f) * k, pos, null, takeSt.r == 0, false)
@@ -3166,7 +3180,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
                 }
             }
             if (sweep < 0f) {
-                dim = true        // cooling down, timing unknown (combat or secret): dim 50%
+                dim = memKey < 0 || !cdJustOver(memKey, now)     // cooling down, timing unknown (combat or secret): dim 50%
                 if (estimate && memKey >= 0) {
                     val s0 = estStart[memKey]; val d0 = estDur[memKey]
                     if (!s0.isNaN() && !d0.isNaN() && d0 > 0.0 && nowS < s0 + d0) {
@@ -3194,8 +3208,8 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
             own = !fcGcd
             cdLeftS = fcLeftMs / 1000.0; cdTotS = fcDurMs / 1000.0                    // its helper said them (and the GCD) as it answered
             // (issue 720: the bare layer's own slots come this way in a fight, on show all through it - a trinket's or a potion's minutes
-            // turn a degree a redraw like a slot's own times, not 30 redraws a second)
-            next = min(next, sweepFrameMs(cdTotS))
+            // turn a degree a redraw like a slot's own times, not 30 redraws a second; the last redraw at its very end)
+            next = min(next, if (fcLeftMs > 0L) min(sweepFrameMs(cdTotS), fcLeftMs) else sweepFrameMs(cdTotS))
         }
         // COOLDOWN NUMBERS (CastSettings.cdNumbers, off by default): the seconds over a cooling button - not the GCD's, not an empty
         // one; since issue 720 a not-usable one cooling its own cooldown too; the words kept by CdNumbers, the redraws the sweep's own
@@ -5344,6 +5358,8 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         /** fix/cast-glow: the casting glow behind the button (the hold-to-cast casting gold, soft) and how long past the cast's end */
         private val CAST_GLOW = Color.argb(150, 246, 214, 56)
         private const val CAST_GRACE_MS = 150.0
+        /** [cdJustOver]: a state document read just before a cooldown's end lands this much after it at most */
+        private const val STATE_LAG_MS = 250L
         /** bright, unsaturated pixels -> red (by their brightness); everything else as it was */
         fun redLetter(src: Bitmap): Bitmap {
             val w = src.width; val h = src.height

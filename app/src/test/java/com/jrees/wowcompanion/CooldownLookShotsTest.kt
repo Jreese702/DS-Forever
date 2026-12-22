@@ -183,15 +183,7 @@ class CooldownLookShotsTest {
         slot("Bare D-pad, its own slot, in a fight", "n", 1),
         slot("A ZR button's own slot, in a fight", "rt", 5),
         slot("A button out of a fight", "n", 2, times = true),
-        // X's In combat spell: the add-on's facecd by Home's own road (HomeView.onFaceCd)
-        homes().let { homes -> bar("In combat spell on X", make = { icon -> cast("", 0, icon).also { v ->
-            v.fightFace = mapOf(5 to icon); v.fightIds = mapOf(5 to ID); v.fightFaceOn = true
-            homes[v] = HomeView(app, MapView(app), v, ChatView(app) { }) { }
-        } }) { v, icon, s ->
-            state(v, "n", 5, s)
-            homes.getValue(v).onFaceCd(cds(5, s))
-            shot(v, icon)
-        } },
+        fightX("In combat spell on X"),
         bar("In combat spell on ZL", make = { icon -> cast("", 0, icon).also { it.trigFights = mapOf(HomeFightFace.cmdKey(2, 8) to (icon to ID)); hold(it, lt = true) } }) { v, icon, s ->
             state(v, "lt", 8, s)
             v.trigCooldowns(cds(HomeFightFace.cmdKey(2, 8), s), SystemClock.elapsedRealtime())
@@ -225,9 +217,21 @@ class CooldownLookShotsTest {
             shot(v, icon).also { HoldCast.takeover.clear(); ShadowSystemClock.advanceBy(Duration.ofSeconds(2)) }
         },
         slot("Controller room's picture", "rt", 5, layout = CastView.Layout.FULL, h = 720),
+        fightX("... an In combat spell on X", CastView.Layout.FULL, h = 720),
         slot("The Bind box's picture", "lt", 5, times = true) { v, c -> v.drawSet(c, 2, RectF(20f, 20f, 600f, 334f), RectF(640f, 20f, 1220f, 334f)) },
     )
-    private fun homes() = HashMap<CastView, HomeView>()
+    /** X's In combat spell: the add-on's facecd by Home's own road (HomeView.onFaceCd) */
+    private fun fightX(name: String, layout: CastView.Layout = CastView.Layout.DIAMONDS, h: Int = 354): Bar {
+        val homes = HashMap<CastView, HomeView>()
+        return bar(name, make = { icon -> cast("", 0, icon, layout, h = h).also { v ->
+            v.fightFace = mapOf(5 to icon); v.fightIds = mapOf(5 to ID); v.fightFaceOn = true
+            homes[v] = HomeView(app, MapView(app), v, ChatView(app) { }) { }
+        } }) { v, icon, s ->
+            state(v, "n", 5, s)
+            homes.getValue(v).onFaceCd(cds(5, s))
+            shot(v, icon)
+        }
+    }
 
     // ------------------------------------------------------------------------------------------------ the measures
     /** the icon's box in a view: where [F]'s colour stands in the usable state (a stray pixel of the art is none) */
@@ -371,6 +375,56 @@ class CooldownLookShotsTest {
         assertEquals("nothing cooling: no redraw asked for", Long.MAX_VALUE, wait(null))
         assertEquals("Revenge's 5 s: smooth", 33L, wait(PadMapModel.FaceCd(5.0, 4.0, false, true)))
         assertEquals("a trinket's three minutes: twice a second", 500L, wait(PadMapModel.FaceCd(180.0, 150.0, false, true)))
+        assertEquals("... and its last redraw at its very end, not up to half a second after it", 120L, wait(PadMapModel.FaceCd(180.0, 0.12, false, true)))
+    }
+
+    /** a fight: the state document is paced, up to half a second behind, so when a hidden cooldown's pie is done it still says "cooling" with
+     *  no time. That old word draws no dim (the icon went half dark just as the spell was ready); a newer one does - the length was too
+     *  short - and so does a cooldown whose time was never known */
+    @Test fun theEndOfAHiddenCooldownDoesNotBlink() {
+        val v = cast("n", 1, FLAT)
+        hold(v)
+        state(v, "n", 1, S("", 1, Cd.NONE))
+        val box = boxOf(shot(v, FLAT))
+        fun later(ms: Long) = ShadowSystemClock.advanceBy(Duration.ofMillis(ms))
+        fun doc(cd: PadMapModel.FaceCd?) = v.trigCooldowns(cd?.let { mapOf(0 to it) } ?: emptyMap(), SystemClock.elapsedRealtime())
+        fun cooling(u: Int = 1) = state(v, "n", 1, S("", u, Cd.OWN))
+        fun chk(what: String, want: IntArray) {
+            val b = shot(v, FLAT)
+            assertTrue("$what: ${say(open(b, box))} / ${say(covered(b, box))}, wanted ${say(want)}", close(open(b, box), want) && close(covered(b, box), want))
+        }
+        val half = IntArray(3) { F[it] / 2 }
+        cooling(); doc(PadMapModel.FaceCd(5.0, 0.6, false, true)); later(650)
+        chk("its pie ran out, the state's word is from before that: as a ready one", F)
+        later(300); cooling()
+        chk("a state read after it says it still cools (the length was too short): half bright", half)
+        doc(PadMapModel.FaceCd(5.0, 3.0, false, true)); later(400); cooling(); later(300); doc(null)
+        chk("the document says it is over before its time (a reset): as a ready one", F)
+        later(300); cooling(u = 0); doc(PadMapModel.FaceCd(5.0, 0.6, false, true)); later(650)
+        chk("not usable: its grey, not a darker one", grey)
+        // a cooldown with no length known: the document has the GCD's entry, then none
+        later(1_000); state(v, "n", 1, S("", 1, Cd.GCD)); doc(PadMapModel.FaceCd(1.5, 1.5, true, true)); later(200); doc(null); cooling()
+        chk("its time was never known: half bright, as before", half)
+    }
+
+    /** a fired hold's face in its first frames: its masked picture is not built yet and the plain icon stands in - with its layers all the same */
+    @Test fun aFiredHoldsFirstFrameHasBothLayers() {
+        val v = cast("", 0, FLAT).also { it.holdRefs = mapOf(7 to ref(FLAT)) }
+        fun fired(s: S) {
+            HoldCast.takeover.clear()
+            val t0 = SystemClock.elapsedRealtime()
+            HoldCast.takeover.start(8, 0, t0); HoldCast.takeover.cast(3_000L, t0)
+            ShadowSystemClock.advanceBy(Duration.ofMillis(600))
+            state(v, "n", 8, s)
+            v.holdCooldowns(cds(7, s, gcd = false), SystemClock.elapsedRealtime())
+        }
+        fired(five[3])
+        val first = paint(v.width, v.height) { v.draw(it) }                    // the very first draw: the picture is only asked for
+        fired(five[0])
+        val box = boxOf(shot(v, FLAT))
+        assertTrue("no colour, half bright ${say(open(first, box))}", close(open(first, box), grey))
+        assertTrue("the light line on its pie: ${light(first, box)} px", light(first, box) >= box.width() / 3)
+        assertTrue("the pie ${say(covered(first, box))}", close(covered(first, box), dark(grey, 200)))
     }
 
     /** the document is only for the time a fight hides: out of one the bare slot's own exact times are the picture as before, and a place the

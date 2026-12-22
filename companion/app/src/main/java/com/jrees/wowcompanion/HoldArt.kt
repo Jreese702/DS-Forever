@@ -178,8 +178,10 @@ object HoldArt {
         }
     }
 
-    /** the big face while the hold fires: the hold spell's [icon] over the button's own (a circle, or a rounded square) */
-    fun bigFace(c: Canvas, cx: Float, cy: Float, half: Float, icon: Bitmap?, circle: Boolean, alpha: Float = 1f, sweep: Float = -1f) {
+    /** the big face while the hold fires: the hold spell's [icon] over the button's own (a circle, or a rounded square). Issue 720: in its
+     *  state's shade ([filter]), on the grey with the light edge of its [own] cooldown (its first frames were in full colour) */
+    fun bigFace(c: Canvas, cx: Float, cy: Float, half: Float, icon: Bitmap?, circle: Boolean, alpha: Float = 1f, sweep: Float = -1f,
+                filter: ColorFilter? = null, own: Boolean = false) {
         if (icon == null) return
         val s = c.save()
         clip.reset()
@@ -188,13 +190,16 @@ object HoldArt {
         c.clipPath(clip)
         rect.set(cx - half, cy - half, cx + half, cy + half)
         pBmp.alpha = (255 * alpha.coerceIn(0f, 1f)).toInt()
+        pBmp.colorFilter = filter
         c.drawBitmap(icon, null, rect, pBmp)
+        pBmp.colorFilter = null
         pBmp.alpha = 255
         // m195: its own cooldown / the GCD after it, as the face's dark pie (clockwise from 12 o'clock)
         if (sweep > 0f) {
             pFill.color = Color.argb((200 * alpha.coerceIn(0f, 1f)).toInt(), 0, 0, 0)
             rect.set(cx - half * 1.5f, cy - half * 1.5f, cx + half * 1.5f, cy + half * 1.5f)
             c.drawArc(rect, -90f + 360f * (1f - sweep), 360f * sweep, true, pFill)
+            if (CoolingLook.edge(filter === cfUnusable, own)) cdEdge(c, cx, cy, half * 1.5f, sweep, 2f * half)
         }
         c.restoreToCount(s)
     }

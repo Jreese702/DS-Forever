@@ -9,7 +9,8 @@
 -- left a not-usable button out). nbar57's "greycd" log line went with it: it called this look a fault, on the wrong belief that a
 -- reactive spell (Revenge) reads not usable for its whole own cooldown - its usable word follows the dodge / block / parry window by itself.
 -- tcd2: `trigcd` carries the BARE layer's own slots too (the bare D-pad's, the DS toolbar off): Home had no time for them in a fight, so no
--- sweep there. Read-only: no CVar, binding or macro.
+-- sweep there; and every place's tooltip length is read before the fight (TCD.prefetch: a spell only ever cast in one had none). Read-only:
+-- no CVar, binding or macro.
 -- nbar56 THE 1668 RECHECK OF nbar55 (fix/hold-ring-full): (1) ONE PACE - the ring's Cooldown is set from the same line as b.hcharge at
 -- its first show too (NB.holdSweep / NB.holdDraw): a clock's first look before the ring shows (always so for B) re-paced b.hcharge to
 -- the look while the first show started the sweep toward F, and the drawn ring jumped ~1/3 of a circle near its end; (2) NEVER
@@ -5262,8 +5263,11 @@ end
 -- ("n1".."n8": a form / vehicle bar lying over that layer has its faces as well), read the same way - only where the game's own slot
 -- shows: a fight spell there is `facecd`'s, the toolbar's pictures and the game's fixed faces have none. Home takes them for that hidden
 -- time alone (CastView.timeHidden): out of a fight the state's own times are exact.
+-- tcd2 A SPELL ONLY EVER CAST IN A FIGHT (Revenge, Overpower: issue 720's own spells) had no length on any place: never seen running out of
+-- one, and its tooltip was first asked for in the fight, when it is not read - so no sweep at all (cb18 found the same on the tap-to-cast
+-- bar). TCD.prefetch reads every place's tooltip while it still can: PRE_N of them a look, the rest at the fight's first edge.
 do
-local TCD = { V = "tcd2", cur = {}, list = nil, at = -1e9, learned = {}, tips = {}, tipAt = {}, LIST_S = 0.5,
+local TCD = { V = "tcd2", cur = {}, list = nil, at = -1e9, learned = {}, tips = {}, tipAt = {}, tipReads = 0, LIST_S = 0.5, PRE_N = 4,
               KEY = { [1] = "n", [2] = "lt", [3] = "rt", [4] = "lr" } }
 WC.trigCd = TCD
 -- the thing a top-bar entry fires -> { k = "spell" / "slot" / "pet", s = the slot, id = its spell, lk = the learned key }; nil = none
@@ -5340,25 +5344,30 @@ function TCD.pat(g)
     local function esc(x) return (x:gsub("([%%%^%$%(%)%.%[%]%*%+%-%?])", "%%%1")) end
     return "^" .. esc(f:sub(1, a - 1)) .. "([%d%.]+)" .. esc(f:sub(b + 1)) .. "$"
 end
--- the spell tooltip's own cooldown (seconds) or nil: read out of a fight, once per spell (a failed read tried again after 30 s)
+-- the spell tooltip's own cooldown (seconds) or nil: read out of a fight, once per spell (a failed read tried again after 30 s; tcd2: read
+-- with no cooldown line = 0, it has none - not asked again until SPELLS_CHANGED, as cb18's; a name alone is not loaded yet, a secret line
+-- not readable now: both failed reads)
 function TCD.tip(id)
     if type(id) ~= "number" then return nil end
     local v, now = TCD.tips[id], SN(GetTime) or 0
-    if v ~= nil and (v ~= false or now - (TCD.tipAt[id] or 0) < 30) then return v or nil end
+    if v ~= nil and (v ~= false or now - (TCD.tipAt[id] or 0) < 30) then return (v and v > 0) and v or nil end
     if S(InCombatLockdown) ~= false then return nil end
     TCD.tips[id], TCD.tipAt[id] = false, now
     local tt = rawget(_G, "C_TooltipInfo")
     if type(tt) ~= "table" or type(tt.GetSpellByID) ~= "function" then return nil end
+    TCD.tipReads = TCD.tipReads + 1
     local ok, data = pcall(tt.GetSpellByID, id)
     local lines = ok and type(data) == "table" and field(data, "lines") or nil
     if type(lines) ~= "table" then return nil end
+    if type(field(lines, 2)) == "table" then TCD.tips[id] = 0 end
     local ps, pm = TCD.pat("SPELL_RECAST_TIME_SEC"), TCD.pat("SPELL_RECAST_TIME_MIN")
     for n = 1, 12 do
         local line = field(lines, n)
         if type(line) ~= "table" then break end
         for _, side in ipairs({ "rightText", "leftText" }) do
             local s = S(function() return line[side] end)
-            if type(s) == "string" and s ~= WC.SECRET and s ~= WC.ABSENT and s ~= WC.THREW then
+            if s == WC.SECRET then TCD.tips[id] = false
+            elseif type(s) == "string" and s ~= WC.ABSENT and s ~= WC.THREW then
                 s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
                 local x = ps and tonumber(s:match(ps) or "") or nil
                 if not x and pm then x = tonumber(s:match(pm) or ""); x = x and x * 60 or nil end
@@ -5380,6 +5389,15 @@ function TCD.length(t)
         return TCD.tip(t.id)
     end
     return nil
+end
+-- tcd2: every place's tooltip length while it can still be read (see the note above); [edge] = the fight's first edge, before the lockdown
+function TCD.prefetch(edge)
+    if S(InCombatLockdown) ~= false then return end
+    local from = TCD.tipReads
+    for _, t in pairs(TCD.places()) do
+        if t.id and not TCD.learned[t.lk] then TCD.tip(t.id) end
+        if not edge and TCD.tipReads - from >= TCD.PRE_N then return end
+    end
 end
 function TCD.send()
     if type(WC.encode) ~= "function" or type(WC.send) ~= "function" then return end
@@ -5439,15 +5457,19 @@ function TCD.landed(spellID, unit)
 end
 TCD.f = CreateFrame("Frame")
 for _, ev in ipairs({ "SPELL_UPDATE_COOLDOWN", "PET_BAR_UPDATE_COOLDOWN", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
-                      "ACTIONBAR_SLOT_CHANGED", "UPDATE_BONUS_ACTIONBAR", "PET_BAR_UPDATE", "PLAYER_ENTERING_WORLD" }) do
+                      "ACTIONBAR_SLOT_CHANGED", "UPDATE_BONUS_ACTIONBAR", "PET_BAR_UPDATE", "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED" }) do
     pcall(TCD.f.RegisterEvent, TCD.f, ev)
 end
 pcall(function() TCD.f:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "pet") end)
 TCD.f:SetScript("OnEvent", function(_, ev, a1, a2, a3)
     local ok, err = pcall(function()
-        if ev == "SPELL_UPDATE_COOLDOWN" or ev == "PET_BAR_UPDATE_COOLDOWN" then TCD.update(true)
+        if ev == "SPELL_UPDATE_COOLDOWN" or ev == "PET_BAR_UPDATE_COOLDOWN" then TCD.update(true); TCD.prefetch()
         elseif ev == "UNIT_SPELLCAST_SUCCEEDED" then TCD.landed(a3, a1 == "pet" and "pet" or "player")
-        elseif ev == "PLAYER_REGEN_ENABLED" or ev == "PLAYER_REGEN_DISABLED" or ev == "PLAYER_ENTERING_WORLD" then TCD.update(false, true)
+        elseif ev == "PLAYER_REGEN_ENABLED" or ev == "PLAYER_REGEN_DISABLED" or ev == "PLAYER_ENTERING_WORLD" then
+            TCD.update(false, true)
+            TCD.prefetch(ev == "PLAYER_REGEN_DISABLED")
+        elseif ev == "SPELLS_CHANGED" then                              -- tcd2: a talent or a new rank may change a length
+            if S(InCombatLockdown) == false then TCD.tips, TCD.tipAt = {}, {} end
         else TCD.list = nil end                                        -- the bars changed: the places read again at the next look
     end)
     if not ok then noteError(err) end

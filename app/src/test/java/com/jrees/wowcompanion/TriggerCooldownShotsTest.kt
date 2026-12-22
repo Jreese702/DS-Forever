@@ -76,9 +76,9 @@ class TriggerCooldownShotsTest {
     private val icons = listOf(136048, 136026, 135990, 136052, 135813, 136015, 135824, 136075)
 
     /** the band (Diamonds, 1:1 with the Thor's bottom screen) on [layer] ("lt" held or the bare one) in a fight; ZL's slot 1 cooling
-     *  with secret times (cd = 1), ZL's 3 an In-combat spell (Flame Shock); [cds] the add-on's trigcd, null = none sent; [off]: slots 1 and
-     *  5 of every layer can't be used now (u = 0) */
-    private fun band(lt: Boolean, cds: Map<Int, PadMapModel.FaceCd>?, room: Boolean = false, off: Boolean = false): Bitmap {
+     *  with secret times (cd = 1; [ready]: not cooling), ZL's 3 an In-combat spell (Flame Shock); [cds] the add-on's trigcd, null = none
+     *  sent; [off]: slots 1 and 5 of every layer can't be used now (u = 0) */
+    private fun band(lt: Boolean, cds: Map<Int, PadMapModel.FaceCd>?, room: Boolean = false, off: Boolean = false, ready: Boolean = false): Bitmap {
         val cast = CastView(app) { }
         cast.layout = if (room) CastView.Layout.FULL else CastView.Layout.DIAMONDS     // FULL = the Controller room's picture
         cast.measure(View.MeasureSpec.makeMeasureSpec(ww, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(hh, View.MeasureSpec.EXACTLY))
@@ -90,7 +90,7 @@ class TriggerCooldownShotsTest {
         for (i in 0 until 20) { Thread.sleep(25); ShadowLooper.idleMainLooper() }
         cast.update(hud)
         // the state in a fight: ZL's slot 1 and the bare slot 1 cooling, their times secret (no st / du: the dim alone before tcd1)
-        fun st(cd: Int) = JSONArray().apply { for (p in 1..8) put(JSONObject().put("p", p).put("cd", if (p == 1) cd else 0)
+        fun st(cd: Int) = JSONArray().apply { for (p in 1..8) put(JSONObject().put("p", p).put("cd", if (p == 1 && !ready) cd else 0)
             .put("u", if (off && (p == 1 || p == 5)) 0 else 1)) }
         cast.update(JSONObject().put("hudS", JSONObject().put("g", 500.0).put("c", true)
             .put("L", JSONObject().put("n", st(1)).put("lt", st(1)).put("rt", st(0)).put("lr", st(0)))))
@@ -133,8 +133,9 @@ class TriggerCooldownShotsTest {
             val one = band(lt = true, cds = mapOf(key to cds[key]!!))
             assertTrue("ZL: $what's own sweep", darker(none, one) > 300)
         }
-        assertEquals("an entry that ran out (1 ms left, 600 ms ago) draws nothing", 0,
-            diff(none, band(lt = true, cds = mapOf(8 to PadMapModel.FaceCd(20.0, 0.001, false, true)))))
+        // (issue 720: the state came before that end, so its "cooling" is the old word: no 50 % dim either)
+        assertEquals("an entry that ran out (1 ms left, 600 ms ago) draws nothing: the icon as a ready one", 0,
+            diff(band(lt = true, cds = null, ready = true), band(lt = true, cds = mapOf(8 to PadMapModel.FaceCd(20.0, 0.001, false, true)))))
     }
 
     /** issue 720: a slot that can't be used now stays grey under its cooldown's sweep - its own (ZL's 1) and the global one (ZL's 5) alike.
