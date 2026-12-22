@@ -203,6 +203,18 @@ for when in ("before", "after"):
         when, ", its columns pick the layers" if when == "before" else ""),
         keeps is True and switches(L) == [] and not said and got == ([1, 2] if when == "before" else []), (keeps, switches(L), said, got))
 
+# ... and one of many spells (one every 1.5 s, two pages full: over a minute) keeps its word to its end (PadTabCtl p81)
+L = world()
+row(L, "talents", 0)
+row(L, PADTAB, 14)
+for i in range(50):
+    L.execute('runTimers(NOW + 1.5)')
+    row(L, "talents", 11 + i % 2); row(L, "talents", 15 + i % 8)
+chk("5i. a restore that takes 75 s: still no spec asked", L.eval('WowCompanion.padTabCtl.keepOn()') is True and switches(L) == [], switches(L))
+L.execute('runTimers(NOW + 61)')
+row(L, "talents", 12)
+chk("5i. a minute after its last button it is over: the tab is a tab again", L.eval('WowCompanion.padTabCtl.keepOn()') is False and switches(L) == [2], switches(L))
+
 # the app taps the same columns
 KT = os.path.join(os.path.dirname(HERE), "companion", "app", "src", "main", "java", "com", "jrees", "wowcompanion", "TalentsModel.kt")
 chk("5f. the app's column for the Primary tab is 11", "const val PAD_SPEC_1 = 11 " in open(KT, encoding="utf-8").read())
