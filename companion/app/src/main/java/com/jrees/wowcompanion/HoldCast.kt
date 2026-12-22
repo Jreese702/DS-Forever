@@ -87,8 +87,9 @@ object HoldCast {
 
     /**
      * ROUND 1533 (the user: "The red outline is an eyesore we should just shade the ability like we do with the glyphs"): the hold
-     * badge's state as ONE shade of its icon (the game's own looks, actionbutton.lua: not enough power (0.5, 0.5, 1), unusable 0.4; our
-     * big buttons' red glyph for range): GREY when not usable for a reason other than power, else RED out of range (red is range only),
+     * badge's state as ONE shade of its icon (the game's own look, actionbutton.lua: not enough power (0.5, 0.5, 1); its unusable is 0.4,
+     * ours since issue 720 no colour at 0.5: HoldArt.cfUnusable; our big buttons' red glyph for range): GREY when not usable for a reason
+     * other than power, else RED out of range (red is range only),
      * else BLUE for not enough power, else none - so power + range shows red, unusable + range grey. [u] usable (0 = no), [m] not
      * enough power (1), [r] in range (0 = out; -1 unknown)
      */

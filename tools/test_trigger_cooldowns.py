@@ -15,6 +15,11 @@ A  tcd1, the `trigcd` document (the REAL Safety.lua + ActionBar.lua under tools/
       landing starts its learned length;
    a6 cost: twenty SPELL_UPDATE_COOLDOWNs in one moment resolve the 24 places ONCE (the list is cached);
    a7 no trace: no SetCVar / SetBinding / macro, nothing of Blizzard's called but reads, hudS untouched by it (no cooldown seconds in a key)
+   a8 tcd2 THE BARE LAYER'S OWN SLOTS (issue 720: the bare D-pad with the DS toolbar off had only the 50 % dim in a fight): a slot there
+      cooling -> n1 with the learned length in a fight, its GCD marked g, read the same way (nothing raised); none while the toolbar holds
+      the D-pad, none for a place a fight spell covers (facecd's) or the game's fixed faces; a form's bar over that layer: its faces too
+   a9 tcd2 A SPELL ONLY EVER CAST IN A FIGHT (Revenge, Overpower) has its length in the FIRST fight: every place's tooltip read before it -
+      a few a look, the rest at the fight's first edge, each spell once, none in the fight (before: no length, so no sweep on them)
 B  nbar34, the top screen's trigger buttons:
    b1 no duration-object API on the client: a ZR button cooling in a fight takes tcd1's estimate on its own swipe (plain numbers only,
       route "est", not the dim), never a secret handed to SetCooldown;
@@ -101,7 +106,7 @@ def part_a():
     e = kv(d, "rt1")
     chk("a1 out of a fight: `trigcd` has ZR's place 1 (Earth Shock, slot 25) with its plain length 20 s, 10 s left, not estimated",
         e is not None and abs(e["d"] - 20) < 1e-6 and abs(e["l"] - 10) < 1e-6 and not e.get("e") and not e.get("g"), d)
-    chk("a1 the document's tag tcd1, and a layer without a cooldown has no place in it", d is not None and d.get("v") == "tcd1"
+    chk("a1 the document's tag tcd2, and a layer without a cooldown has no place in it", d is not None and d.get("v") == "tcd2"
         and kv(d, "lt1") is None and kv(d, "rt2") is None, d and d.get("k"))
     # a2 a fight: the times secret
     G.COMBAT = True
@@ -168,6 +173,130 @@ def part_a():
     chk("a7 hudS carries no trigcd (its own document; no cooldown seconds in a key that drives anything secure)",
         all("trigcd" not in str(x) for x in hs))
     chk("a7 nothing raised in all of it", G.RAISED == 0 and WC.hudErrors == 0, (G.RAISED, WC.hudLastError))
+
+
+def part_bare():
+    # a8: a warrior's bare D-pad, the DS toolbar off (dpadState on = false): Revenge on Left (slot 1) cooling, an In combat spell on Up
+    pre = PRE + """
+DPAD_ON = false
+SPELLS[6572] = { n = "Revenge", i = 132353 }
+ACT[1] = { k = "spell", id = 6572, icon = 132353, cd = true, usable = false }
+"""
+    L = NBT.boot(pre=pre)
+    G = L.globals()
+    WC = G.WowCompanion
+    fire(L, "SPELL_UPDATE_COOLDOWN")
+    e = kv(trig(G), "n1")
+    chk("a8 the bare D-pad's Left (Revenge, slot 1), out of a fight: n1, its plain 20 s, 10 left", e is not None
+        and abs(e["d"] - 20) < 1e-6 and abs(e["l"] - 10) < 1e-6 and not e.get("e") and not e.get("g"), trig(G))
+    G.COMBAT, G.NOW = True, 111                                         # (the first one ran out at 110)
+    fire(L, "SPELL_UPDATE_COOLDOWN")
+    e = kv(trig(G), "n1")
+    chk("a8 in a fight, its times secret: the learned 20 s, estimated, from now", e is not None and abs(e["d"] - 20) < 1e-6
+        and e.get("e") is True and abs(e["l"] - 20) < 1e-6 and not e.get("g"), trig(G))
+    G.ACT[1].cd = False
+    G.GCD_ON, G.NOW = True, 140
+    fire(L, "SPELL_UPDATE_COOLDOWN")
+    k = (trig(G) or {}).get("k") or {}
+    chk("a8 the GCD alone: marked g", k.get("n1") is not None and k["n1"].get("g") is True, k)
+    chk("a8 Up's In combat spell (PadMap: Lightning Bolt) is `facecd`'s, the fixed faces have none: only n1, n3, n4 of the bare layer",
+        sorted(x for x in k if x.startswith("n")) == ["n1", "n3", "n4"], sorted(k))
+    chk("a8 nothing raised, no error, no trace", G.RAISED == 0 and WC.hudErrors == 0 and len(G.SPY) == 0, (G.RAISED, WC.hudLastError))
+    G.DPAD_ON = True                                                    # the toolbar holds the D-pad: its slots are neither drawn nor fired
+    G.NOW = 141
+    WC.trigCd.list = None
+    fire(L, "SPELL_UPDATE_COOLDOWN")
+    k = (trig(G) or {}).get("k") or {}
+    chk("a8 the DS toolbar on: no bare place, the trigger layers' as before", not [x for x in k if x.startswith("n")] and "lt1" in k, sorted(k))
+    # a form's bar over the bare layer (pages 2 / 3's Top): its eight buttons are real slots, the faces too
+    L2 = NBT.boot(pre=pre + "OVERRIDE.stanceBar = 'topBar'\nACT[78].cd = true\n")
+    fire(L2, "SPELL_UPDATE_COOLDOWN")
+    k = (trig(L2.globals()) or {}).get("k") or {}
+    chk("a8 a form's bar over the bare layer: its face's own slot (78 on Y) too", "n6" in k and abs(k["n6"]["d"] - 20) < 1e-6 and "n1" not in k, sorted(k))
+
+
+def part_first_fight():
+    # a9: Revenge on the bare D-pad's Left (slot 1) and on ZR's Up (slot 26), never cast out of a fight. Its tooltip says "5 sec cooldown";
+    # in a fight a tooltip is a secret (a read of one would raise)
+    pre = PRE + """
+DPAD_ON = false
+SPELLS[6572] = { n = "Revenge", i = 132353 }
+ACT[1] = { k = "spell", id = 6572, icon = 132353, usable = false }
+ACT[26] = { k = "spell", id = 6572, icon = 132353, usable = false }
+SPELL_RECAST_TIME_SEC, SPELL_RECAST_TIME_MIN = "%.3g sec cooldown", "%.3g min cooldown"
+ASKED, ASKED_N = {}, 0
+C_TooltipInfo = { GetSpellByID = function(id)
+    ASKED[id], ASKED_N = (ASKED[id] or 0) + 1, ASKED_N + 1
+    if COMBAT or TIPHID then return { lines = { { leftText = "?" }, { leftText = SECRET() } } } end
+    if TIPNEW then return { lines = { { leftText = "?" } } } end
+    return { lines = { { leftText = SPELLS[id] and SPELLS[id].n or "?" },
+                       { leftText = "Instant", rightText = id == 6572 and "5 sec cooldown" or nil } } }
+end }
+"""
+    L = NBT.boot(pre=pre)
+    G = L.globals()
+    WC = G.WowCompanion
+    most, was = 0, G.ASKED_N
+    for i in range(12):                                                 # the looks before the first fight (every cooldown event)
+        G.NOW = 100 + i
+        fire(L, "SPELL_UPDATE_COOLDOWN")
+        most, was = max(most, G.ASKED_N - was), G.ASKED_N
+    asked = dict(G.ASKED)
+    chk("a9 out of a fight: every place's tooltip read, each spell once, at most 4 a look", asked.get(6572) == 1
+        and set(asked.values()) == {1} and len(asked) >= 5 and 1 <= most <= 4, (most, asked))
+    # the first fight: the GCD first, its own cooldown a moment later (as the game says them)
+    fire(L, "PLAYER_REGEN_DISABLED")
+    n = G.ASKED_N
+    G.COMBAT, G.GCD_ON, G.NOW = True, True, 120
+    fire(L, "SPELL_UPDATE_COOLDOWN")
+    G.ACT[1].cd, G.ACT[26].cd, G.NOW = True, True, 120.2
+    fire(L, "SPELL_UPDATE_COOLDOWN")
+    d = trig(G)
+    ok = lambda e: e is not None and abs(e["d"] - 5) < 1e-6 and abs(e["l"] - 4.8) < 1e-6 and e.get("e") is True and not e.get("g")
+    chk("a9 its first cooldown, in the first fight: the tooltip's 5 s on the bare D-pad's own slot, counted from the GCD's start", ok(kv(d, "n1")),
+        kv(d, "n1"))
+    chk("a9 ... and on ZR's own slot", ok(kv(d, "rt2")), kv(d, "rt2"))
+    G.NOW = 126
+    G.ACT[1].cd, G.ACT[26].cd = False, False
+    fire(L, "SPELL_UPDATE_COOLDOWN")
+    fire(L, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", 6572)
+    chk("a9 the next cast landing starts it too", kv(trig(G), "n1") is not None and abs(kv(trig(G), "n1")["d"] - 5) < 1e-6, trig(G))
+    chk("a9 no tooltip asked for in the fight, nothing raised, no error, no trace", G.ASKED_N == n and G.RAISED == 0 and WC.hudErrors == 0
+        and len(G.SPY) == 0, (G.ASKED_N - n, G.RAISED, WC.hudLastError))
+    # straight into a fight after the login: the edge reads what is left, before the lockdown
+    L2 = NBT.boot(pre=pre)
+    G2 = L2.globals()
+    fire(L2, "PLAYER_REGEN_DISABLED")
+    G2.COMBAT, G2.NOW = True, 120
+    G2.ACT[1].cd = True
+    fire(L2, "SPELL_UPDATE_COOLDOWN")
+    chk("a9 a fight with no look before it: read at its first edge", kv(trig(G2), "n1") is not None
+        and abs(kv(trig(G2), "n1")["d"] - 5) < 1e-6, trig(G2))
+    # a talent learned: asked again (out of a fight only)
+    fire(L2, "SPELLS_CHANGED")
+    G2.COMBAT, G2.ACT[1].cd = False, False
+    for i in range(24):
+        G2.NOW = 200 + i
+        if i == 12:
+            chk("a9 the spells changed in a fight: nothing asked again", G2.ASKED[6572] == 1, G2.ASKED[6572])
+            fire(L2, "SPELLS_CHANGED")
+        fire(L2, "SPELL_UPDATE_COOLDOWN")
+    chk("a9 ... out of one: its length asked for again, once", G2.ASKED[6572] == 2, G2.ASKED[6572])
+    # a tooltip not loaded yet (its name alone) or not readable just now is no "it has none": asked again after 30 s
+    for flag in ("TIPNEW", "TIPHID"):
+        L3 = NBT.boot(pre=pre + flag + " = true\n")
+        G3 = L3.globals()
+        for i in range(12):
+            G3.NOW = 100 + i
+            fire(L3, "SPELL_UPDATE_COOLDOWN")
+        first = G3.ASKED[6572]
+        G3[flag] = None
+        for i in range(12):
+            G3.NOW = 140 + i
+            fire(L3, "SPELL_UPDATE_COOLDOWN")
+        chk("a9 a tooltip %s: asked again after 30 s, its 5 s then" % ("not loaded yet" if flag == "TIPNEW" else "not readable now"),
+            first == 1 and G3.ASKED[6572] == 2 and G3.WowCompanion.trigCd.tips[6572] == 5 and G3.RAISED == 0,
+            (first, G3.ASKED[6572], G3.WowCompanion.trigCd.tips[6572], G3.RAISED))
 
 
 def part_pet():
@@ -334,7 +463,7 @@ def render_top(out):
 def main():
     if "--shots" in sys.argv:
         render_top(sys.argv[sys.argv.index("--shots") + 1])
-    for part in (part_a, part_pet, part_top, part_c):
+    for part in (part_a, part_bare, part_first_fight, part_pet, part_top, part_c):
         try:
             part()
         except Exception as ex:                                         # (an add-on without tcd1 / cb17 has no WC.trigCd to look at)

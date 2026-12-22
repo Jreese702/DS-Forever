@@ -2,12 +2,15 @@
 -- nbar1 (issue #195 "Adaptative layout for action bars port to main screen", the user 2026-11-12: a "Nintendo" choice next to On / Off /
 -- Dynamic for the top screen's action bar, DS Forever's Nintendo-layout bar REPLACING the stock one in the same spot, the live layer
 -- only, cooldown + charge sweeps by the duration-object route with a dim fallback): WC.nbar / WC.nbarSet, at "THE NINTENDO BAR" below.
--- nbar57 ISSUE 720'S LOG LINE (the 12-17 run's leftover; a warrior: "vengeance's cooldown doesnt show while the attack actually is on
--- cooldown"): a reactive spell (Revenge, Overpower, Riposte...) reads not usable for its whole own cooldown, so this bar draws it in the
--- unusable grey with its cooldown sweep on top - nearly invisible. A "greycd" document says when that happens (NB.greyCd): the spell's
--- id, the button, the sweep's route, in a fight or not - numbers only, never a name; once a spell a minute, NB.GREY_CD_MAX a login.
--- "Its own cooldown" is the game's plain isActive / not isOnGCD (spellCooling: never a secret read); the look itself is unchanged.
--- Read-only: no CVar, binding or macro.
+-- nbar58 ISSUE 720, "CAN'T USE IT" AND THE COOLDOWN ARE TWO LAYERS (2026-12-21; the owner's pick "A: no colour, half bright"; the app's
+-- CoolingLook): this bar kept both all along - the tint from the game's usable word alone, the sweep over it. Now it wears the app's look:
+-- the grey at 0.5 (was 0.45); the light line on the sweep's moving edge while a not-usable button's OWN cooldown runs (NB.edge: a second
+-- swipe, its edge alone, fed the cooldown without the global one; the hold badge's too); its seconds with Cooldown numbers on (nbar42
+-- left a not-usable button out). nbar57's "greycd" log line went with it: it called this look a fault, on the wrong belief that a
+-- reactive spell (Revenge) reads not usable for its whole own cooldown - its usable word follows the dodge / block / parry window by itself.
+-- tcd2: `trigcd` carries the BARE layer's own slots too (the bare D-pad's, the DS toolbar off): Home had no time for them in a fight, so no
+-- sweep there; and every place's tooltip length is read before the fight (TCD.prefetch: a spell only ever cast in one had none). Read-only:
+-- no CVar, binding or macro.
 -- nbar56 THE 1668 RECHECK OF nbar55 (fix/hold-ring-full): (1) ONE PACE - the ring's Cooldown is set from the same line as b.hcharge at
 -- its first show too (NB.holdSweep / NB.holdDraw): a clock's first look before the ring shows (always so for B) re-paced b.hcharge to
 -- the look while the first show started the sweep toward F, and the drawn ring jumped ~1/3 of a circle near its end; (2) NEVER
@@ -3131,14 +3134,15 @@ end
 -- on a trigger place (our own numbers), the bar slot's plain start / length (buttonState, out of a fight), a spell's plain
 -- C_Spell.GetSpellCooldown (read inside SPELL_UPDATE_COOLDOWN, when isOnGCD is trusted, by our own small frame registered only while the
 -- setting is on), else - its NeverSecret flags saying it cools and not the GCD - the length tcd1 learned (TCD.length) counted from the
--- moment it was first seen cooling. Hidden for the GCD (1.5 s or less), an empty or unusable button, and when no length is known. No CVar
+-- moment it was first seen cooling. Hidden for the GCD (1.5 s or less), an empty button, and when no length is known (nbar58: a not-usable
+-- button cooling its own cooldown wears them too). No CVar
 -- (not the game's countdownForCooldowns), no binding, no macro; OFF = no frame registered, no read, no FontString touched.
 -- nbar6 MOVABLE HOME'S SWAP (the user's rulings 2026-11-20, SPEC.txt section 6 item 5; PadMap m178): the DS toolbar's icons on the bare
 -- D-pad are picked by the router's WORD (padmap dpad `d`: after a swap Left is "map"), never by position (NB.TOOLBAR_BY).
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar57", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar58", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -3595,6 +3599,9 @@ function NB.holdShow(b, set, page)
         okd = ok and type(obj) ~= "nil" and pcall(hb.cd.SetCooldownFromDurationObject, hb.cd, obj, true) or false
     end
     if not okd then pcall(hb.cd.Clear, hb.cd) end
+    -- nbar58: the hold spell not usable (grey) with a cooldown running: its own one's light edge
+    local own = okd and b.hlook == "unusable" and NB.cooling(e.id)
+    pcall(NB.edge, hb, true, own and get or nil, e.id)
     hb:Show()
 end
 function NB.holdIcon(e)
@@ -3603,7 +3610,7 @@ end
 -- nbar21: the badge's states (the big buttons' reads). nbar25 (the user: "The red outline is an eyesore we should just shade the
 -- ability like we do with the glyphs"): ONE shade of the badge's icon, in Home's order - GREY when not usable for a reason other than
 -- mana (usableMana's u 0, m not 1), else RED out of range (red is range only), else BLUE for not enough mana; its disc always brown
-NB.HOLD_SHADE = { unusable = { 0.45, 0.45, 0.45, true }, range = { 1, 0.32, 0.30, false }, mana = { 0.45, 0.55, 1, false },
+NB.HOLD_SHADE = { unusable = { 0.5, 0.5, 0.5, true }, range = { 1, 0.32, 0.30, false }, mana = { 0.45, 0.55, 1, false },   -- nbar58: 0.5
                   ok = { 1, 1, 1, false } }
 function NB.holdLook(b, e)
     local hb = b.hb
@@ -4707,6 +4714,58 @@ local function spellCooling(id)
     return tfield(t, "isOnGCD") ~= true
 end
 
+-- (nbar58: the hold badge above is written before spellCooling: it reads it here)
+function NB.cooling(id) return spellCooling(id) == true end
+
+-- nbar58 THE LIGHT EDGE (issue 720; the app's HoldArt.cdEdge): the dark sweep is hard to see on a not-usable (grey) picture, so its OWN
+-- cooldown also has the game's own light line on the sweep's moving edge: a second plain swipe, its edge alone (as the recharge's b.ch),
+-- made the first time it is needed and fed the same cooldown WITHOUT the global one - the duration object with ignoreGCD (the game leaves
+-- the GCD out: isOnGCD is trusted only inside SPELL_UPDATE_COOLDOWN), or tcd1's estimate [est], which says which it is. [o] = a button or
+-- its hold badge (its .icon and .cd), [round] its shape, [get] / [arg] = the getter that fed its sweep; neither = no edge now
+function NB.edge(o, round, get, arg, est)
+    local ed = o.ed
+    if get == nil and est == nil then
+        if o.edOn then o.edOn, o.edSig = nil, nil; pcall(ed.Clear, ed) end
+        return
+    end
+    if not ed then
+        ed = CreateFrame("Cooldown", nil, o, "CooldownFrameTemplate")
+        ed:SetAllPoints(o.icon)
+        pcall(ed.EnableMouse, ed, false)
+        pcall(function() ed:SetFrameLevel(o.cd:GetFrameLevel() + 1) end)            -- over the sweep's dark, under the ring and the number
+        pcall(ed.SetDrawSwipe, ed, false)
+        pcall(ed.SetDrawBling, ed, false)
+        pcall(ed.SetDrawEdge, ed, true)
+        pcall(ed.SetHideCountdownNumbers, ed, true)
+        if round then pcall(ed.SetUseCircularEdge, ed, true) end
+        o.ed = ed
+    end
+    if est then                                                         -- our own plain numbers, set once per estimate
+        if o.edSig ~= est then o.edSig, o.edOn = est, true; pcall(ed.SetCooldown, ed, est.t0, est.d) end
+        return
+    end
+    local ok, obj = pcall(get, arg, true)                               -- ignoreGCD
+    if ok and type(obj) ~= "nil" and pcall(ed.SetCooldownFromDurationObject, ed, obj, true) then o.edOn, o.edSig = true, nil
+    elseif o.edOn then o.edOn, o.edSig = nil, nil; pcall(ed.Clear, ed) end
+end
+-- the button's: grey (NB.tint's look) with its own cooldown running - a slot's sampled flag (st.cd), a spell's NeverSecret isActive;
+-- [route] = NB.cool's (nil: none, or a takeover's face over the button)
+function NB.greyEdge(b, e, st, tk, route)
+    local get, est = nil, nil
+    if b.look == "unusable" then
+        if route == "est" then
+            local tc = rawget(WC, "trigCd")
+            local c = type(tc) == "table" and tc.cur[tk] or nil
+            if c and not c.g then est = c end
+        elseif route == "dur" then
+            local own
+            if e.kind == "slot" then own = st ~= nil and st.cd == 1 else own = NB.cooling(e.id) end
+            if own then get = b.cdGet end
+        end
+    end
+    NB.edge(b, b.circle, get, b.cdArg, est)
+end
+
 -- THE SWEEPS: a duration object straight to the swipe (never read, compared or computed); else the dim. -> the route used
 -- nbar34 (issues 602 / 630): a PET action takes its spell's duration object (GetPetActionInfo's spellID; it had none at all); an action
 -- slot whose action object is missing or refused tries its spell's; then a trigger layer's place ([tk], tcd1's key) with no object
@@ -4739,6 +4798,7 @@ function NB.cool(b, e, st, tk)
         local ok, obj = pcall(getCd, arg, false)
         if ok and type(obj) ~= "nil" and pcall(cdf.SetCooldownFromDurationObject, cdf, obj, true) then
             route = "dur"
+            b.cdGet, b.cdArg = getCd, arg                               -- nbar58: what fed it (the light edge's: NB.greyEdge)
             if stats then stats.ok = stats.ok + 1 end
         elseif stats then stats.fail = stats.fail + 1 end
     end
@@ -4748,6 +4808,7 @@ function NB.cool(b, e, st, tk)
         if g2 then ok, obj = pcall(g2, sid, false) end
         if ok and type(obj) ~= "nil" and pcall(cdf.SetCooldownFromDurationObject, cdf, obj, true) then
             route = "dur"
+            b.cdGet, b.cdArg = g2, sid
             if stats then stats.ok = stats.ok + 1 end
         end
     end
@@ -4843,7 +4904,7 @@ end
 -- tcd1's place
 function NB.cdnRead(b, e, st, tk)
     local now = SN(GetTime) or 0
-    if type(e) ~= "table" or e.kind == "empty" or (st ~= nil and st.u == 0) then NB.cdnClear(b); b.cnSid = nil; return end
+    if type(e) ~= "table" or e.kind == "empty" then NB.cdnClear(b); b.cnSid = nil; return end      -- nbar58: not usable or not
     local tc = rawget(WC, "trigCd")
     local est = tk and type(tc) == "table" and type(tc.cur) == "table" and tc.cur[tk] or nil
     if est and not est.g and type(est.t0) == "number" and type(est.d) == "number" and est.d > NB.CDN_GCD and now < est.t0 + est.d then
@@ -4939,7 +5000,7 @@ function NB.shade(tx, st)
         pcall(tx.SetDesaturated, tx, false); tx:SetVertexColor(0.45, 0.55, 1)
         return "mana"
     elseif u == 0 then
-        pcall(tx.SetDesaturated, tx, true); tx:SetVertexColor(0.45, 0.45, 0.45)
+        pcall(tx.SetDesaturated, tx, true); tx:SetVertexColor(0.5, 0.5, 0.5)      -- nbar58: no colour, half bright (the app's grey)
         return "unusable"
     end
     pcall(tx.SetDesaturated, tx, false); tx:SetVertexColor(1, 1, 1)
@@ -5093,7 +5154,7 @@ function NB.refresh()
         b.csid = (e.kind == "spell" and type(e.id) == "number" and e.id) or (e.kind == "slot" and e.d and (spellIdOf(e.d)
             or NB.macroSpell(e.d))) or nil                                     -- nbar39: a macro slot's spell now
         b.cicon = (e.kind ~= "empty" and type(e.icon) == "number") and e.icon or nil
-        if not ho then pcall(NB.greyCd, b, route, fight) end      -- nbar57 (issue 720): a grey face under its own sweep, said once a minute
+        pcall(NB.greyEdge, b, e, st, tk, (not ho) and route or nil)     -- nbar58 (issue 720): the light edge of a grey button's own cooldown
         pcall(NB.castMark, b)
         NB.well(b, e.kind == "empty")                     -- nbar11: an empty slot wears its own art, its ring disabled
         NB.ring(b)
@@ -5104,28 +5165,6 @@ function NB.refresh()
         NB.shown[p] = { kind = e.kind, icon = e.icon, id = e.id, s = e.d and e.d.s or nil, route = route }
     end
     NB.probe(fight)
-end
-
--- nbar57 (issue 720): the tap's face drawn not-usable grey (b.look, NB.tint's) under a running sweep of the spell's OWN cooldown (the
--- duration object's route with the game's plain isActive and not isOnGCD, or tcd1's estimate, which is never the GCD's): one "greycd"
--- document - numbers only - once a spell every NB.GREY_CD_EVERY seconds, at most NB.GREY_CD_MAX a login
-NB.GREY_CD_EVERY = 60
-NB.GREY_CD_MAX = 20
-NB.greyCdSaid = { n = 0, at = {} }
-function NB.greyCd(b, route, fight)
-    if b.look ~= "unusable" or (route ~= "dur" and route ~= "est") then return end
-    local sid = b.csid
-    if type(sid) ~= "number" then return end
-    local g = NB.greyCdSaid
-    if g.n >= NB.GREY_CD_MAX then return end
-    local now = SN(GetTime) or 0
-    local last = g.at[sid]
-    if last and now - last < NB.GREY_CD_EVERY then return end
-    local own = spellCooling(sid)
-    if own == false or (own == nil and route ~= "est") then return end  -- the GCD's sweep, none, or unknown on the object's route
-    g.at[sid] = now
-    g.n = g.n + 1
-    WC.emit({ type = "greycd", v = NB.V, id = sid, p = b.p, r = (route == "dur") and 1 or 2, fight = fight == true, n = g.n })
 end
 
 -- probe "nbarcd": which cooldown route is live, once out of a fight and once in one per login (plain values only)
@@ -5219,9 +5258,17 @@ end
 -- CVar, and the document is no secure row's key (the 1.0.18-1.0.19 lesson: no cooldown seconds where a secure rebuild keys off).
 -- THE TOP SCREEN (NB.cool, nbar34): a trigger layer's button whose duration object is missing or refused takes this estimate on its own
 -- swipe (our plain numbers: SetCooldown with the learned start / length, as the hold ring's), the dim only when none is known.
+-- tcd2 THE BARE LAYER'S OWN SLOTS (issue 720, 2026-12-21): the bare D-pad with the DS toolbar off draws the game's own slots, and in a fight
+-- Home had nothing for them but the state's "cooling" (hudS.L cd, its times secret): the 50 % dim, no sweep. Now they are places here too
+-- ("n1".."n8": a form / vehicle bar lying over that layer has its faces as well), read the same way - only where the game's own slot
+-- shows: a fight spell there is `facecd`'s, the toolbar's pictures and the game's fixed faces have none. Home takes them for that hidden
+-- time alone (CastView.timeHidden): out of a fight the state's own times are exact.
+-- tcd2 A SPELL ONLY EVER CAST IN A FIGHT (Revenge, Overpower: issue 720's own spells) had no length on any place: never seen running out of
+-- one, and its tooltip was first asked for in the fight, when it is not read - so no sweep at all (cb18 found the same on the tap-to-cast
+-- bar). TCD.prefetch reads every place's tooltip while it still can: PRE_N of them a look, the rest at the fight's first edge.
 do
-local TCD = { V = "tcd1", cur = {}, list = nil, at = -1e9, learned = {}, tips = {}, tipAt = {}, LIST_S = 0.5,
-              KEY = { [2] = "lt", [3] = "rt", [4] = "lr" } }
+local TCD = { V = "tcd2", cur = {}, list = nil, at = -1e9, learned = {}, tips = {}, tipAt = {}, tipReads = 0, LIST_S = 0.5, PRE_N = 4,
+              KEY = { [1] = "n", [2] = "lt", [3] = "rt", [4] = "lr" } }
 WC.trigCd = TCD
 -- the thing a top-bar entry fires -> { k = "spell" / "slot" / "pet", s = the slot, id = its spell, lk = the learned key }; nil = none
 function TCD.thing(e)
@@ -5238,7 +5285,7 @@ function TCD.thing(e)
     local id = spellIdOf(d)
     return { k = "slot", s = d.s, id = id, lk = id or ((d.k == "item" and d.id) and ("i" .. d.id)) or ("s" .. d.s) }
 end
--- the 24 trigger places now (cached TCD.LIST_S): key -> thing
+-- the 24 trigger places and the bare layer's own slots now (cached TCD.LIST_S): key -> thing
 function TCD.places(fresh)
     local now = SN(GetTime) or 0
     if TCD.list and not fresh and now - TCD.at < TCD.LIST_S then return TCD.list end
@@ -5248,13 +5295,23 @@ function TCD.places(fresh)
     local pu = pageUnit()
     local layers = resolveAll(pu)
     local page = currentPage(pu) or 1
+    -- tcd2: the DS toolbar holds the bare D-pad (as NB.refresh asks): its slots are neither drawn nor fired
+    local toolbar = false
+    local pm = rawget(WC, "padMap")
+    if type(pm) == "table" and type(pm.dpadState) == "function" then
+        local okd, ds = pcall(pm.dpadState)
+        toolbar = okd and type(ds) == "table" and ds.on == true
+    end
     local list = {}
-    for set = 2, 4 do
+    for set = 1, 4 do
         local lay = layers[NB.LAYER_OF[set]]
         for p = 1, 8 do
-            local ok, e = pcall(NB.resolve, set, p, lay, page, fightSw, false, hasTarget, form)
-            local t = ok and TCD.thing(e) or nil
-            if t then list[TCD.KEY[set] .. p] = t end
+            local d = set == 1 and lay.d[p] or nil                      -- (tcd2: an empty, a fixed or a toolbar place is not looked at)
+            if set > 1 or (d.k ~= "" and d.k ~= "fixed" and not (toolbar and p <= 4)) then
+                local ok, e = pcall(NB.resolve, set, p, lay, page, fightSw, false, hasTarget, form)
+                local t = ok and (set > 1 or e.kind == "slot") and TCD.thing(e) or nil
+                if t then list[TCD.KEY[set] .. p] = t end
+            end
         end
     end
     TCD.list, TCD.at = list, now
@@ -5287,25 +5344,30 @@ function TCD.pat(g)
     local function esc(x) return (x:gsub("([%%%^%$%(%)%.%[%]%*%+%-%?])", "%%%1")) end
     return "^" .. esc(f:sub(1, a - 1)) .. "([%d%.]+)" .. esc(f:sub(b + 1)) .. "$"
 end
--- the spell tooltip's own cooldown (seconds) or nil: read out of a fight, once per spell (a failed read tried again after 30 s)
+-- the spell tooltip's own cooldown (seconds) or nil: read out of a fight, once per spell (a failed read tried again after 30 s; tcd2: read
+-- with no cooldown line = 0, it has none - not asked again until SPELLS_CHANGED, as cb18's; a name alone is not loaded yet, a secret line
+-- not readable now: both failed reads)
 function TCD.tip(id)
     if type(id) ~= "number" then return nil end
     local v, now = TCD.tips[id], SN(GetTime) or 0
-    if v ~= nil and (v ~= false or now - (TCD.tipAt[id] or 0) < 30) then return v or nil end
+    if v ~= nil and (v ~= false or now - (TCD.tipAt[id] or 0) < 30) then return (v and v > 0) and v or nil end
     if S(InCombatLockdown) ~= false then return nil end
     TCD.tips[id], TCD.tipAt[id] = false, now
     local tt = rawget(_G, "C_TooltipInfo")
     if type(tt) ~= "table" or type(tt.GetSpellByID) ~= "function" then return nil end
+    TCD.tipReads = TCD.tipReads + 1
     local ok, data = pcall(tt.GetSpellByID, id)
     local lines = ok and type(data) == "table" and field(data, "lines") or nil
     if type(lines) ~= "table" then return nil end
+    if type(field(lines, 2)) == "table" then TCD.tips[id] = 0 end
     local ps, pm = TCD.pat("SPELL_RECAST_TIME_SEC"), TCD.pat("SPELL_RECAST_TIME_MIN")
     for n = 1, 12 do
         local line = field(lines, n)
         if type(line) ~= "table" then break end
         for _, side in ipairs({ "rightText", "leftText" }) do
             local s = S(function() return line[side] end)
-            if type(s) == "string" and s ~= WC.SECRET and s ~= WC.ABSENT and s ~= WC.THREW then
+            if s == WC.SECRET then TCD.tips[id] = false
+            elseif type(s) == "string" and s ~= WC.ABSENT and s ~= WC.THREW then
                 s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
                 local x = ps and tonumber(s:match(ps) or "") or nil
                 if not x and pm then x = tonumber(s:match(pm) or ""); x = x and x * 60 or nil end
@@ -5327,6 +5389,15 @@ function TCD.length(t)
         return TCD.tip(t.id)
     end
     return nil
+end
+-- tcd2: every place's tooltip length while it can still be read (see the note above); [edge] = the fight's first edge, before the lockdown
+function TCD.prefetch(edge)
+    if S(InCombatLockdown) ~= false then return end
+    local from = TCD.tipReads
+    for _, t in pairs(TCD.places()) do
+        if t.id and not TCD.learned[t.lk] then TCD.tip(t.id) end
+        if not edge and TCD.tipReads - from >= TCD.PRE_N then return end
+    end
 end
 function TCD.send()
     if type(WC.encode) ~= "function" or type(WC.send) ~= "function" then return end
@@ -5386,15 +5457,19 @@ function TCD.landed(spellID, unit)
 end
 TCD.f = CreateFrame("Frame")
 for _, ev in ipairs({ "SPELL_UPDATE_COOLDOWN", "PET_BAR_UPDATE_COOLDOWN", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
-                      "ACTIONBAR_SLOT_CHANGED", "UPDATE_BONUS_ACTIONBAR", "PET_BAR_UPDATE", "PLAYER_ENTERING_WORLD" }) do
+                      "ACTIONBAR_SLOT_CHANGED", "UPDATE_BONUS_ACTIONBAR", "PET_BAR_UPDATE", "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED" }) do
     pcall(TCD.f.RegisterEvent, TCD.f, ev)
 end
 pcall(function() TCD.f:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "pet") end)
 TCD.f:SetScript("OnEvent", function(_, ev, a1, a2, a3)
     local ok, err = pcall(function()
-        if ev == "SPELL_UPDATE_COOLDOWN" or ev == "PET_BAR_UPDATE_COOLDOWN" then TCD.update(true)
+        if ev == "SPELL_UPDATE_COOLDOWN" or ev == "PET_BAR_UPDATE_COOLDOWN" then TCD.update(true); TCD.prefetch()
         elseif ev == "UNIT_SPELLCAST_SUCCEEDED" then TCD.landed(a3, a1 == "pet" and "pet" or "player")
-        elseif ev == "PLAYER_REGEN_ENABLED" or ev == "PLAYER_REGEN_DISABLED" or ev == "PLAYER_ENTERING_WORLD" then TCD.update(false, true)
+        elseif ev == "PLAYER_REGEN_ENABLED" or ev == "PLAYER_REGEN_DISABLED" or ev == "PLAYER_ENTERING_WORLD" then
+            TCD.update(false, true)
+            TCD.prefetch(ev == "PLAYER_REGEN_DISABLED")
+        elseif ev == "SPELLS_CHANGED" then                              -- tcd2: a talent or a new rank may change a length
+            if S(InCombatLockdown) == false then TCD.tips, TCD.tipAt = {}, {} end
         else TCD.list = nil end                                        -- the bars changed: the places read again at the next look
     end)
     if not ok then noteError(err) end

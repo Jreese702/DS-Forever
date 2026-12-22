@@ -54,7 +54,6 @@ object DocMemory {
         "padaim",                                                     // TapPad pad28: the game aims a placement (current only; TapAim)
         "gwin",                                                       // Radial r31: the pause wheel's game windows (current only; resent on change)
         "wcprobe",                                                    // the test builds' probes' log lines (LT / RT): never replayed
-        "greycd",                                                     // ActionBar nbar57 (issue 720): a log line's numbers (current only)
         "collpad", "collack",                                                    // feat/collections-room: a press while the Collections room holds (current only)
         "legacyctl", "legacyack",                                     // feat/legacy-room (the 1610 merge): its controller word and answers, as "talentsctl" / "talentsack"
         "drive",                                                      // Safety dr1: idle / driven now (a replayed one proves nothing about now; resent at each world entry)

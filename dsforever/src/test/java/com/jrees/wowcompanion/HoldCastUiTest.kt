@@ -153,7 +153,7 @@ class HoldCastUiTest {
         assertTrue("m195: the charge ring round the badge", cast.contains("if (!own) HoldArt.chargeRing(c, cbx, cby, cr, ch, charged)")
             && cast.contains("HoldArt.chargeRing(c, bx, by, r, ch, true)"))
         assertTrue("round 1533: the badge's state is ONE shade of its icon (HoldArt.stateFilter: grey, red range, blue mana), no red ring",
-            cast.contains("HoldArt.badge(c, bx, by, r, icon, sw, lit = ch >= 0f, filter = hst?.let { HoldArt.stateFilter(it.u, it.m, it.r, cooling = sw > 0f) })"))
+            cast.contains("HoldArt.badge(c, bx, by, r, icon, sw, lit = ch >= 0f, filter = hst?.let { HoldArt.stateFilter(it.u, it.m, it.r) })"))
         assertTrue("m195: the takeover before the badge", cast.contains("next = min(next, drawTakeover(c, pos, src, li, circle, now))"))
         assertTrue("the band's own pad reading drives the ring", cast.contains("holdWatch(mask, down, wheel)"))
         val home = kt("HomeView.kt")
@@ -215,9 +215,10 @@ class HoldCastUiTest {
         assertEquals(HoldCast.Shade.NONE, HoldCast.badgeShade(1, 0, 1))
         assertEquals("range unknown (-1): no red", HoldCast.Shade.NONE, HoldCast.badgeShade(1, 0, -1))
         val art = kt("HoldArt.kt")
-        assertTrue("stateFilter maps the shade to CastView's own grey / blue and the range red",
+        // issue 720 (2026-12-21): the grey = no colour, half bright, and it is the big buttons' and the tap-to-cast bar's own too
+        assertTrue("stateFilter maps the shade to the one grey, CastView's own blue and the range red",
             art.contains("HoldCast.Shade.UNUSABLE -> cfUnusable") && art.contains("HoldCast.Shade.RANGE -> cfRange") && art.contains("HoldCast.Shade.MANA -> cfMana")
-                && art.contains("val cfUnusable = android.graphics.LightingColorFilter(0x666666, 0)") && art.contains("val cfMana = android.graphics.LightingColorFilter(0x8080FF, 0)")
+                && art.contains("val cfUnusable: ColorFilter = noColour(0.5f)") && art.contains("val cfMana = android.graphics.LightingColorFilter(0x8080FF, 0)")
                 && art.contains("val cfRange = android.graphics.LightingColorFilter(0xFF524C, 0)"))
     }
 

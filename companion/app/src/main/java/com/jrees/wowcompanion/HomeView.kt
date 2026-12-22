@@ -1265,7 +1265,8 @@ class HomeView(
      *  buttons with a swap wear it on Home while it is on, as the press casts it then */
     fun onSwapWord(on: Boolean) { castView.swapLive = on }
 
-    /** every CURRENT `trigcd` (ActionBar tcd1, issues 602 / 630): the trigger layers' cooldowns and GCD onto the band's sweeps */
+    /** every CURRENT `trigcd` (ActionBar tcd1, issues 602 / 630; tcd2: the bare layer's own slots too): the layers' cooldowns and GCD
+     *  onto the band's sweeps */
     fun onTrigCd(cds: Map<Int, PadMapModel.FaceCd>) = castView.trigCooldowns(cds, android.os.SystemClock.elapsedRealtime())
 
     /** every CURRENT `holdcd` (PadMap m190): the hold spells' own cooldowns onto their badges */
@@ -1365,7 +1366,8 @@ class HomeView(
 
     /** every CURRENT `facecd` (Spells' PadMap m12, the whole state): each fight face's cooldown onto Cast's sweep, on the app's clock */
     fun onFaceCd(cds: Map<Int, PadMapModel.FaceCd>) {
-        HomeFightFace.cooldowns(cds, android.os.SystemClock.elapsedRealtime()).forEach { (pos, sd) -> castView.fightCooldown(pos, sd.first, sd.second) }
+        HomeFightFace.cooldowns(cds, android.os.SystemClock.elapsedRealtime()).forEach { (pos, sd) ->
+            castView.fightCooldown(pos, sd.first, sd.second, gcd = cds[pos]?.gcd == true) }       // issue 720: the GCD is said as such
     }
 
     private fun fightArmed(): Boolean = padMap?.let { HomeFightFace.icons(it).isNotEmpty() } == true

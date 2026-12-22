@@ -32,7 +32,8 @@ import java.time.Duration
  * measured against the same slot drawn plain:
  *   - a cooldown: the main bar's darkness (its SWEEP, the whole square covered) and its seconds; the GCD as dark, no seconds;
  *   - being cast: a gold ring round the slot;
- *   - not enough power: the game's blue; out of range: red; not usable: dark grey (the Home hold badge's one shade);
+ *   - not enough power: the game's blue; out of range: red; not usable: no colour, half bright (the Home hold badge's one shade; issue
+ *     720: under a cooldown too - CooldownLookShotsTest);
  *   - refused by the game after a tap: a red flash; gone off after a tap: a gold pulse; neither without a tap.
  * CASTBAR_SHOTS_DIR: the renders (feedback_states.png, feedback_rapid_fire_<n>.png); CLOCK_ART_ROOT: the art root (the real icons).
  */
@@ -49,9 +50,10 @@ class CastBarFeedbackShotsTest {
             val f = ArtHarvest::class.java.getDeclaredField("rootDir"); f.isAccessible = true; f.set(null, File(root))
         }
         CastStripModel.States.put(emptyMap())
+        CastSettings.init(app); CastSettings.cdNumbers = true              // (the seconds: a setting since 12-05, off by default)
     }
 
-    @After fun down() { CastStripModel.States.put(emptyMap()); CastStripModel.Live.pos = 0f; CastStripModel.Live.side = null }
+    @After fun down() { CastStripModel.States.put(emptyMap()); CastStripModel.Live.pos = 0f; CastStripModel.Live.side = null; CastSettings.cdNumbers = false }
 
     // Rapid Fire, Aimed Shot, Lightning Bolt, Healing Wave, Lightning Shield, Rockbiter, Frost Shock, Bite
     private val doc = JSONObject("""{"type":"castbar","v":"cb18","n":8,"any":1,"mac":1,"pick":8,"pp":[39,19],"e":[
@@ -162,9 +164,11 @@ class CastBarFeedbackShotsTest {
         // out of range: red
         val m4 = mean(st, r(4), ICON); val q4 = mean(plain, r(4), ICON)
         chk("out of range: the icon red (green ${m4.g} vs ${q4.g}, red ${m4.r} vs ${q4.r})", m4.g < q4.g * 0.45 && m4.r > q4.r * 0.85)
-        // not usable: dark
+        // not usable: no colour, half bright (issue 720's look A: the icon's own light at 50 %)
         val m5 = mean(st, r(5), ICON); val q5 = mean(plain, r(5), ICON)
-        chk("not usable: the icon dark (${m5.lum} vs ${q5.lum})", m5.lum < q5.lum * 0.5)
+        val g5 = 0.5 * (0.213 * q5.r + 0.715 * q5.g + 0.072 * q5.b)
+        chk("not usable: the icon without colour, half bright (${m5.r}/${m5.g}/${m5.b}, wanted $g5 of ${q5.r}/${q5.g}/${q5.b})",
+            listOf(m5.r, m5.g, m5.b).all { Math.abs(it - g5) < 4.0 })
         // refused after a tap: a red flash; gone off after a tap: a gold pulse
         val f6 = count(st, r(6), 4f, red) - count(plain, r(6), 4f, red)
         chk("refused after the tap: a red flash (+$f6 red px)", f6 > 300)

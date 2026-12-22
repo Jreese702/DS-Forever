@@ -5,6 +5,8 @@ import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -48,15 +50,21 @@ object HoldArt {
     private val CHARGE_HEAD = Color.rgb(255, 244, 176)
     private const val GLOW_R = 246; private const val GLOW_G = 214; private const val GLOW_B = 56
 
-    /** round 1533: the badge icon's shades - the game's own unusable (0.4) and not enough power (0.5, 0.5, 1) (CastView's own values),
-     *  and out of range RED (1.0, 0.32, 0.30: the icon still readable; the glyph's red on the big buttons) */
-    val cfUnusable = android.graphics.LightingColorFilter(0x666666, 0)
+    /** issue 720 (2026-12-21, the owner's pick "A: no colour, half bright"): "can't use it" on EVERY button the app draws (the big buttons,
+     *  the tap-to-cast bar, this badge; the add-on's own top bar the same: ActionBar nbar58) - it was 0.4 with its colours.
+     *  [cfUnusableDim]: the same on a big button whose cooldown runs with no time known (no pie to draw: the 50 % dim's place, 0.3) */
+    val cfUnusable: ColorFilter = noColour(0.5f)
+    val cfUnusableDim: ColorFilter = noColour(0.3f)
+    private fun noColour(bright: Float): ColorFilter = ColorMatrixColorFilter(ColorMatrix().apply {
+        setSaturation(0f); postConcat(ColorMatrix().apply { setScale(bright, bright, bright, 1f) })
+    })
+    /** round 1533: the badge icon's other shades - the game's own not enough power (0.5, 0.5, 1) (CastView's own value), and out of range
+     *  RED (1.0, 0.32, 0.30: the icon still readable; the glyph's red on the big buttons) */
     val cfRange = android.graphics.LightingColorFilter(0xFF524C, 0)
     val cfMana = android.graphics.LightingColorFilter(0x8080FF, 0)
     /** the hold spell's state ([u] usable, [m] not enough power, [r] in range: the add-on's hudS.fs) as the badge icon's one shade
-     *  (HoldCast.badgeShade's order: grey, then red, then blue), null = none. Issue 720: [cooling] (the hold spell's own cooldown
-     *  sweeping on the badge) takes the not-usable grey away, so a reactive spell's cooldown shows (CoolingLook) */
-    fun stateFilter(u: Int, m: Int, r: Int, cooling: Boolean = false): ColorFilter? = when (CoolingLook.shade(HoldCast.badgeShade(u, m, r), cooling)) {
+     *  (HoldCast.badgeShade's order: grey, then red, then blue), null = none. Issue 720: whatever cools (CoolingLook) */
+    fun stateFilter(u: Int, m: Int, r: Int): ColorFilter? = when (HoldCast.badgeShade(u, m, r)) {
         HoldCast.Shade.UNUSABLE -> cfUnusable
         HoldCast.Shade.RANGE -> cfRange
         HoldCast.Shade.MANA -> cfMana
@@ -71,6 +79,23 @@ object HoldArt {
     private val rect = RectF()
     private val glowRect = RectF()
     private val clip = Path()
+
+    /** issue 720: the light line on a cooldown's moving edge ([cdEdge]): a warm white, its width a share of the icon's side */
+    private val EDGE = Color.argb(220, 255, 242, 205)
+    private const val EDGE_W = 0.05f
+    private val pEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.BUTT }
+
+    /**
+     * ISSUE 720 THE LIGHT EDGE (2026-12-21; CoolingLook.edge says when): the thin light line on the moving edge of a cooldown's pie round
+     * ([cx], [cy]) with [left] of it to run (0..1; the pie: what is left, clockwise from 12 o'clock), from the middle out to [reach] (the
+     * caller's clip cuts it at the icon), for an icon [side] px wide. One look on every bar.
+     */
+    fun cdEdge(c: Canvas, cx: Float, cy: Float, reach: Float, left: Float, side: Float, alpha: Int = 255) {
+        val a = Math.toRadians(-90.0 + 360.0 * (1f - left))
+        pEdge.color = EDGE; pEdge.alpha = Color.alpha(EDGE) * alpha / 255
+        pEdge.strokeWidth = maxOf(2f, side * EDGE_W)
+        c.drawLine(cx, cy, cx + reach * Math.cos(a).toFloat(), cy + reach * Math.sin(a).toFloat(), pEdge)
+    }
 
     /**
      * Where the badge sits for a button DRAWN at [drawn] (0..3 the D-pad's left / up / right / down, 4..7 the face diamond's left / top /
@@ -93,7 +118,8 @@ object HoldArt {
     /**
      * The corner badge at ([cx], [cy]), radius [r]: its shadow, a dark disc, a brown ring, the hold spell's [icon] round (shaded by
      * [filter]: [stateFilter]), its cooldown ([sweep] = the remaining fraction 0..1, < 0 none) as a dark pie, and the ring lit gold
-     * while the button is held ([lit]).
+     * while the button is held ([lit]). A badge's cooldown is always the hold spell's own (the GCD is not drawn on one): on the not-usable
+     * grey its pie has the light edge (issue 720).
      */
     fun badge(c: Canvas, cx: Float, cy: Float, r: Float, icon: Bitmap?, sweep: Float, lit: Boolean, filter: ColorFilter? = null) {
         val s = c.save()
@@ -112,6 +138,7 @@ object HoldArt {
                 pFill.color = SWEEP
                 rect.set(cx - ir * 1.5f, cy - ir * 1.5f, cx + ir * 1.5f, cy + ir * 1.5f)
                 c.drawArc(rect, -90f + 360f * (1f - sweep), 360f * sweep, true, pFill)
+                if (CoolingLook.edge(filter === cfUnusable, own = true)) cdEdge(c, cx, cy, ir, sweep, 2f * ir)
             }
             c.restore()
         }
@@ -151,8 +178,10 @@ object HoldArt {
         }
     }
 
-    /** the big face while the hold fires: the hold spell's [icon] over the button's own (a circle, or a rounded square) */
-    fun bigFace(c: Canvas, cx: Float, cy: Float, half: Float, icon: Bitmap?, circle: Boolean, alpha: Float = 1f, sweep: Float = -1f) {
+    /** the big face while the hold fires: the hold spell's [icon] over the button's own (a circle, or a rounded square). Issue 720: in its
+     *  state's shade ([filter]), on the grey with the light edge of its [own] cooldown (its first frames were in full colour) */
+    fun bigFace(c: Canvas, cx: Float, cy: Float, half: Float, icon: Bitmap?, circle: Boolean, alpha: Float = 1f, sweep: Float = -1f,
+                filter: ColorFilter? = null, own: Boolean = false) {
         if (icon == null) return
         val s = c.save()
         clip.reset()
@@ -161,13 +190,16 @@ object HoldArt {
         c.clipPath(clip)
         rect.set(cx - half, cy - half, cx + half, cy + half)
         pBmp.alpha = (255 * alpha.coerceIn(0f, 1f)).toInt()
+        pBmp.colorFilter = filter
         c.drawBitmap(icon, null, rect, pBmp)
+        pBmp.colorFilter = null
         pBmp.alpha = 255
         // m195: its own cooldown / the GCD after it, as the face's dark pie (clockwise from 12 o'clock)
         if (sweep > 0f) {
             pFill.color = Color.argb((200 * alpha.coerceIn(0f, 1f)).toInt(), 0, 0, 0)
             rect.set(cx - half * 1.5f, cy - half * 1.5f, cx + half * 1.5f, cy + half * 1.5f)
             c.drawArc(rect, -90f + 360f * (1f - sweep), 360f * sweep, true, pFill)
+            if (CoolingLook.edge(filter === cfUnusable, own)) cdEdge(c, cx, cy, half * 1.5f, sweep, 2f * half)
         }
         c.restoreToCount(s)
     }

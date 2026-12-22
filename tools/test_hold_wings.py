@@ -98,7 +98,7 @@ def boot(pre=""):
 
 def main():
     ab = open(tnb.AB, encoding="utf-8").read()
-    chk("0. ActionBar nbar25 and its note (nbar21, nbar18 kept)", 'local NB = { V = "nbar57"' in ab and "nbar25 HOLD TO CAST'S VISUALS, ROUND 1533" in ab
+    chk("0. ActionBar nbar25 and its note (nbar21, nbar18 kept)", 'local NB = { V = "nbar58"' in ab and "nbar25 HOLD TO CAST'S VISUALS, ROUND 1533" in ab
         and "nbar21 THE HOLD SPELL ON THE TOP SCREEN" in ab and "nbar18 HOLD TO CAST" in ab)
     chk("0. no beads any more", "HOLD_BEADS" not in ab and "hb.beads" not in ab)
     L, G = boot()
@@ -458,7 +458,7 @@ def face_follows_the_hold():
     chk("5. the hold without the mana: the FACE blue (0.45, 0.55, 1), the glyph not red", fvc(b6) == (0.45, 0.55, 1.0) and gvc(b6) == white,
         (fvc(b6), gvc(b6)))
     L.execute('SPELLS[403].nomana = nil; SPELLS[403].usable = false; TICK(0.3)')
-    chk("5. the hold not usable: the face grey, desaturated", fvc(b6) == (0.45, 0.45, 0.45) and b6.hflash.desat is True, (fvc(b6), b6.hflash.desat))
+    chk("5. the hold not usable: the face grey, desaturated, half bright (nbar58)", fvc(b6) == (0.5, 0.5, 0.5) and b6.hflash.desat is True, (fvc(b6), b6.hflash.desat))
     L.execute('SPELLS[403].usable = nil; SPELLS[403].range = false; TICK(0.3)')
     chk("5. the hold out of range: the glyph red (the hold's range)", b6.range is False and gvc(b6) == red, (b6.range, gvc(b6)))
     L.execute('SPELLS[403].range = nil; TICK(0.3)')
