@@ -174,7 +174,8 @@ class KeepTopThorLifecycleTest {
         // so the last four lines, all a kill report has room for (MemWatch.TOP_LINES), tell the whole loss
         val four = listOf("the top went at ", "DS Forever's rank 0 -> 50 at ", "rank 50: the game's task to the front asked from the watch at ",
             "DS Forever's rank 50 -> 0 at ")
-        lines().takeLast(4).let { l -> for (i in 0..3) assertTrue("$l", l[i].startsWith("keep top: " + four[i])) }
+        // (in any order: the watch may write the rank before the main thread's look writes the loss, each with its own time)
+        lines().takeLast(4).let { l -> for (f in four) assertTrue("$f in $l", l.any { it.startsWith("keep top: $f") }) }
         // taken again while the guard is open (a storm restarts that app over and over): at once, no second word of the main thread
         val n = moves().size
         theTopGoes()
@@ -217,6 +218,7 @@ class KeepTopThorLifecycleTest {
         home()
         live(1_500)
         assertEquals("the player left: nothing moves", emptyList<Any>(), moves())
+        assertFalse("and it is no lost top in play: ${lines()}", lines().any { it.startsWith("keep top: the top went at ") })
         // back in the game, the bottom screen still the top one: won back, once the main thread has said so
         c.start().resume(); c.windowFocusChanged(true)
         live(2_500)
@@ -231,6 +233,7 @@ class KeepTopThorLifecycleTest {
         c.pause().stop()
         live(1_500)
         assertEquals("asleep: nothing moves", emptyList<Any>(), moves())
+        assertFalse("the four lines of a kill report are not for lids: ${lines()}", lines().any { it.startsWith("keep top: the top went at ") })
         c.start().resume(); theTopIsBack(); c.windowFocusChanged(true)
         live(2_000)
         assertEquals("awake with the game on top: nothing to win back", emptyList<Any>(), moves())

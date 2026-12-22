@@ -82,6 +82,27 @@ class HoldTalkTest {
         assertEquals("unsent, it fades", Out.DROP, f.tick(2600L + HoldTalk.LINE_MS))
     }
 
+    /** the 1690 review (2026-12-22): a long line on a stream is on its way for up to a minute with every button the hold's: B gives it up -
+     *  but not a B pressed right behind A, when a short line is about to go */
+    @Test fun bGivesUpALineThatTakesLongToGoOut() {
+        fun sending(now: Boolean): Pair<HoldTalk, Long> {
+            val t = HoldTalk(); pending(t, now = now); t.tick(1400L); t.up(2000L)
+            if (now) { assertEquals(Out.SEND, t.heard(2600L, "omw")); return t to 2600L }
+            t.heard(2600L, "omw"); assertEquals(Out.SEND, t.key(3000L, HoldTalk.A)); return t to 3000L
+        }
+        for (now in listOf(false, true)) {
+            val (t, at) = sending(now)
+            assertFalse(t.canGiveUp(at)); assertFalse(t.canGiveUp(at + HoldTalk.GIVE_UP_MS - 1))
+            assertEquals("the fight's own B", Out.NONE, t.key(at + 500L, HoldTalk.B))
+            assertEquals(St.SENDING, t.st)
+            assertTrue(t.canGiveUp(at + HoldTalk.GIVE_UP_MS))
+            for (k in listOf(HoldTalk.A, "PAD3", HoldTalk.LB)) assertEquals("B alone", Out.NONE, t.key(at + 9_000L, k))
+            assertEquals(Out.GIVE_UP, t.key(at + HoldTalk.GIVE_UP_MS, HoldTalk.B))
+            assertEquals(St.IDLE, t.st); assertFalse("the controller goes back", t.takesPad); assertEquals("", t.words)
+            assertEquals("its answer comes too late to say anything", Out.NONE, t.sent(at + 20_000L, true))
+        }
+    }
+
     @Test fun sendStraightAwaySendsAtOnceAndARefusalSaysWhy() {
         val t = HoldTalk(); pending(t, now = true); t.tick(1400L); t.up(2000L)
         assertEquals(Out.SEND, t.heard(2600L, "omw"))

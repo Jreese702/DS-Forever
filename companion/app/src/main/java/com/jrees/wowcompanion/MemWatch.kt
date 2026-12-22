@@ -1038,7 +1038,7 @@ full ... total=3456" -> (some, full) in MICROSECONDS since boot (full -1 when
     /**
      * THE KEY LINES OF A KILLED RUN'S MEMORY (memory work #56, D5): of [lines] (mem.log's, oldest first, stamped) the last [samples]
      * samples and the last [events] trims and reliefs, each [shortLine], in time order. Issue 56 (12-21): at most [KEY_TOTAL] in all, so
-     * the report server keeps every one: the last START's launch lines only (the last four spanned two starts), the last [tops] keep-top
+     * the report server keeps every one: the last START's launch lines only (the last four spanned two starts), its last [tops] keep-top
      * lines, and the older trims and reliefs give way for them. Pure (the tests).
      */
     fun keyLines(lines: List<String>, samples: Int = 3, events: Int = 6, owners: Int = 2, launches: Int = LAUNCH_LINES, tops: Int = TOP_LINES): List<String> {
@@ -1051,7 +1051,7 @@ full ... total=3456" -> (some, full) in MICROSECONDS since boot (full -1 when
         val launchAll = of(::isLaunch)
         val start = launchAll.lastOrNull { lines[it].startsWith(LAUNCH_FIRST, 15) } ?: 0
         val launchIdx = launchAll.filter { it >= start }.takeLast(launches)
-        val topIdx = of(::isKeepTop).takeLast(tops)
+        val topIdx = of(::isKeepTop).filter { it >= start }.takeLast(tops)
         val room = KEY_TOTAL - sampleIdx.size - ownerIdx.size - launchIdx.size - topIdx.size
         val eventIdx = of { isEvent(it) && !isLaunch(it) && !isKeepTop(it) }.takeLast(minOf(events, room.coerceAtLeast(0)))
         return (sampleIdx + eventIdx + ownerIdx + launchIdx + topIdx).sorted().mapNotNull { shortLine(lines[it]) }

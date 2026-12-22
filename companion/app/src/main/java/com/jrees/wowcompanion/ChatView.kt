@@ -326,6 +326,9 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         if (tab.id != tabId) { tabId = tab.id; if (!tab.filters) { menuOpen = false } }
         if (!tab.chipPressable) pickerOpen = false
         allTarget = ChatTabs.orSay(allTarget, can())
+        // a hold-to-talk line stands in the composer's place ([talkKept]): the tab's own target after it ([talkBack]). Before (the 1690 review,
+        // 2026-12-22) a tab opened under it moved the LINE, and its end put the old tab's chat back under the new tab
+        if (talkKept != null) { talkResync = true; head.invalidate(); chip.requestLayout(); chip.invalidate(); showTyped(); return }
         val t = ChatTabs.sendTarget(tab, allTarget)
         val key = t.key(chans) ?: "SAY"
         val changed = key != type || (key == "WHISPER" && t.name != whisperName)
@@ -1275,7 +1278,12 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     private fun setTyped(t: String) {
         typed = stream.clean(t)
         if (quickFill >= 0 && typed != ChatLinks.PRESETS.getOrNull(quickFill)) quickFill = -1     // changed: a message of its own now
-        stream.setBody(typed)
+        // the bar emptied under "Sending…" calls the message back, as it always did (the add-on had nothing to send then)
+        if (typed.isEmpty() && sentText != null && talkDone == null && stream.canCallBack) {
+            TapBridge.dropTyping(); stream.drop()
+            sentText = null; sendingTo = null
+            say(CALLED_BACK)
+        } else stream.setBody(typed)
         showTyped()
     }
 
@@ -1382,8 +1390,10 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         // asked at the moment of sending, not remembered: the text is kept if the game is not there
         if (!GameInput.live()) { sendEnabled = false; say("Waiting for the game"); return }
         if (stream.sending) return
+        if (talkDone == null) talkUnfill()                     // a spoken line waiting for A has the composer's place: this message goes to its own chat
         tellType()
         sendingTo = type to whisperName                        // hold to talk: the chat this send uses, kept once it went
+        sentText = text
         // a quick chat phrase as it was picked: the add-on's own preset cell (one tap; the answer is QuickSent)
         val k = quickFill
         if (k >= 0 && text == ChatLinks.PRESETS.getOrNull(k)) { stream.quick(k); return }
@@ -1512,6 +1522,21 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     fun talkTimes(): String = "letters_left_ms=${stream.lastQueuedMs} check_ms=${stream.lastCheckMs} send_ms=${stream.lastSendMs} " +
         "retypes=${stream.lastRetypes}"
 
+    /**
+     * B while a hold-to-talk line is still going out (a long one on a stream: up to a minute with every button the hold's), or its room went:
+     * the line is dropped. What is not typed yet stays untyped ([TapBridge.dropTyping]) and no Send goes. The composer's own type and draft
+     * are back; the add-on learns them at the next Send, which clears what had landed
+     */
+    fun talkGiveUp() {
+        if (talkDone == null) return
+        talkDone = null
+        talkTo = null
+        TapBridge.dropTyping()
+        stream.drop()
+        talkKept?.let { (t, w, _) -> type = t; whisperName = w; talkKept = null; talkBack() }
+        talkKept = null
+    }
+
     /** a hold-to-talk send's answer: the composer's type and draft back, the host told */
     private fun talkEnd(ok: Boolean, why: String) {
         val d = talkDone ?: return
@@ -1534,7 +1559,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         // press route at the time (Desktop clicks or touch on the stream) and the last answer heard before the give-up
         if (e is ChatStream.Event.Refused) stream.lastRefusal?.let { r ->
             val route = runCatching { ChatRefusals.routeWord(DeskClicks.route()) }.getOrDefault("")
-            runCatching { Log.w(ProblemReport.CHAT_DIAG_TAG, "not sent: " + ChatRefusals.note(r, stream.type, route = route)) }
+            runCatching { Log.w(ProblemReport.CHAT_DIAG_TAG, "not sent: " + ChatRefusals.note(r, r.type.ifEmpty { stream.type }, route = route)) }
         }
         if (talkDone != null) {
             // the hold's own send: the chat it went to (the panel's tab) becomes the last used one; the composer is not touched
@@ -1552,15 +1577,32 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         sendingTo = null
         when (e) {
             ChatStream.Event.Sent -> sent()
-            is ChatStream.Event.Refused -> say("Not sent: " + e.why.replaceFirstChar { it.uppercase() })
+            // the room left while it was on its way (the add-on takes nothing then): nobody would see the words here, so Home says them
+            is ChatStream.Event.Refused -> ("Not sent: " + e.why.replaceFirstChar { it.uppercase() }).let { line ->
+                sentText = null
+                if (visibility == View.VISIBLE) say(line) else onUnsent(if (e.why == NOT_OPEN) LEFT_EARLY else line)
+            }
             // a phrase sent by its preset cell: the bar empties and the input goes, as after a typed send
             is ChatStream.Event.QuickSent -> { sent(); say("“" + ChatLinks.PRESETS[e.k] + "”", 1500) }
         }
     }
 
+    /** the words of the send on its way ([doSend]) */
+    private var sentText: String? = null
+    /** a message was refused while the room was not on screen (its text is still in the bar): the host says so on Home */
+    var onUnsent: (String) -> Unit = {}
+
     /** a message went: the bar empties and the input goes, as the game's chat box does (the user, 2026-09-28: "close after") */
     private fun sent() {
         noticeUntil = 0
+        // written since Send was pressed (a long message on a stream is on its way for up to a minute): that is the next message, and it stays
+        val was = sentText; sentText = null
+        val rest = when {
+            was == null || typed == was -> null
+            typed.startsWith(was) -> typed.substring(was.length).trim().ifEmpty { null }       // added behind it: those words alone
+            else -> typed
+        }
+        if (rest != null) { if (rest != typed) setTyped(rest) else showTyped(); invalidate(); return }
         quickFill = -1; quickPick = -1; quickBase = ""
         setTyped("")
         if (board != Board.NONE) setBoard(Board.NONE)
@@ -2496,6 +2538,12 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     private companion object {
 
         const val KEEP = 500
+
+        /** Chat.lua's word for "nobody holds the chat" (notOpen), and what it means after a leave in the middle of a send */
+        const val NOT_OPEN = "the chat is not open"
+        const val LEFT_EARLY = "Not sent: open Chat to send it"
+        /** the bar emptied while the message was on its way */
+        const val CALLED_BACK = "Not sent: the text was deleted"
 
         /** issue 693's chip: its words' size and its width's bounds */
         const val CHIP_TEXT = 26f

@@ -447,7 +447,8 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                 // m230 THE SKILL ALERT (feat/ctl-skill-gear): in a fight, the slot's spell with an In-combat alert wears its look while
                 // usable and off its own cooldown (not the GCD), or a buff's check while missing (SkillAlert)
                 if (s?.filled == true && s.kind != CastStripModel.Kind.ITEM) {
-                    SkillAlert.now(s.stateId ?: 0, stateShade != HoldCast.Shade.UNUSABLE, ownCooling)?.let { lk ->
+                    // (the 1690 review: the game's usable word itself, as on every other bar - without the power for it the look stayed on)
+                    SkillAlert.now(s.stateId ?: 0, (CastStripModel.States.of(s.stateId)?.u ?: 1) == 1, ownCooling)?.let { lk ->
                         SkillAlert.draw(c, r.centerX(), r.centerY(), minOf(r.width(), r.height()) / 2f, round, lk, now)
                         sweeping = true
                     }

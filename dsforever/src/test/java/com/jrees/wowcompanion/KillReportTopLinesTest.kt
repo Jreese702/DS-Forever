@@ -47,6 +47,27 @@ class KillReportTopLinesTest {
         assertTrue(d.drop(3).all { Regex("^Mem (line|event|owners): ").containsMatchIn(it) })
     }
 
+    /** the 1690 review (2026-12-22): the run before this one (closed two minutes ago) had a lost top: its lines are not this close's, and the line
+     *  that says when the world was reached keeps its place */
+    @Test fun theKeepTopLinesOfTheRunBeforeStayOut() {
+        val world = "12-21 14:00:58 relief (world): swap 1200 of 4095 MB used, room made"
+        val before = storm.map { it.replace("14:20:4", "13:58:4") }
+        val k = MemWatch.keyLines(start("13:58:10", 3072) + before + start("14:00:00", 2560) + on + world + trims(5) + owners(10) + owners(15) + samples)
+        assertEquals("the watch's own line alone", listOf(on.substring(6)), k.filter { it.substring(9).startsWith("keep top: ") })
+        assertTrue("$k", k.contains(world.substring(6)))
+        assertEquals(15, k.size)
+        // a record that starts in the middle of a run (no launch line): its lines as they are
+        assertEquals(4, MemWatch.keyLines(samples + storm).count { it.substring(9).startsWith("keep top: ") })
+    }
+
+    /** ... and a player's report (mem.log's newest lines) keeps its memory samples through such a storm */
+    @Test fun aStormLeavesAReportsMemoryPart() {
+        val lines = (0 until 200).map { "12-21 13:%02d:%02d ".format(it / 12, it % 12 * 5) + sample } + (0 until 40).flatMap { storm }
+        val m = ReportUpload.memoryTail(lines.joinToString("\n"))
+        assertEquals("72 lines as ever, in the log's order: the newest samples and the newest of the storm",
+            lines.filter { " pss " in it }.takeLast(72 - MemWatch.RECORD_TOPS) + lines.takeLast(MemWatch.RECORD_TOPS), m.lines().filter { it.startsWith("12-21 ") })
+    }
+
     @Test fun withoutALostTopTheSixTrimsStay() {
         // an ordinary close: three samples, two owners, the start's three, the watch's own line (it was on), six trims
         val k = MemWatch.keyLines(start("13:58:10", 3072) + start("14:00:00", 2560) + on + trims(10) + owners(10) + owners(15) + samples)

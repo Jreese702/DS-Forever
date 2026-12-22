@@ -12,6 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -49,7 +50,7 @@ class ChatSendingLineTest {
         override fun drawText(text: String, x: Float, y: Float, paint: Paint) { texts += text; super.drawText(text, x, y, paint) }
     }
 
-    private fun chat(): ChatView {
+    private fun chat(onScreen: Boolean = false): ChatView {
         val now = System.currentTimeMillis()
         GameInput.gate.note(now - 11_000L); GameInput.gate.note(now)                   // the game is live
         val v = ChatView(app) { }
@@ -59,7 +60,9 @@ class ChatSendingLineTest {
             .put("can", JSONObject().put("party", false).put("guild", true).put("raid", false).put("chans", JSONArray())))
         v.measure(View.MeasureSpec.makeMeasureSpec(1240, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY))
         v.layout(0, 0, 1240, 1000)
+        if (onScreen) Robolectric.buildActivity(android.app.Activity::class.java).setup().get().setContentView(v, android.view.ViewGroup.LayoutParams(1240, 1000))
         ShadowLooper.idleMainLooper()
+        if (onScreen) { assertTrue(v.isShown); taps.clear() }
         call(v, "setTyped", "omw"); call(v, "doSend")
         return v
     }
@@ -83,11 +86,11 @@ class ChatSendingLineTest {
     }
     private fun said(v: ChatView): List<String> = Rec().also { v.draw(it) }.texts
 
-    /** the add-on's answer to a check or a send ("omw" in its buffer) */
-    private fun answer(v: ChatView, op: String, ok: Boolean = true) {
-        val m = JSONObject().put("type", "chatt").put("op", op).put("ok", ok).put("len", 3).put("h", ChatStream.hash("omw")).put("tlen", 0).put("th", 0)
-            .put("ty", field("type").get(v))
-        if (!ok) m.put("why", "you are not in a guild")
+    /** the add-on's answer to a check or a send ("omw" in its buffer; [ty] the type it holds) */
+    private fun answer(v: ChatView, op: String, ok: Boolean = true, ty: Any? = field("type").get(v), why: String = "you are not in a guild", words: String = "omw") {
+        val m = JSONObject().put("type", "chatt").put("op", op).put("ok", ok).put("len", words.length).put("h", ChatStream.hash(words)).put("tlen", 0).put("th", 0)
+            .put("ty", ty)
+        if (!ok) m.put("why", why)
         v.onDoc(m); ShadowLooper.idleMainLooper()
     }
 
@@ -123,6 +126,96 @@ class ChatSendingLineTest {
         later(v, since = 8_000L); ShadowLooper.idleMainLooper()
         assertTrue("${said(v)}", "Not sent: No answer from the game. Try Send again." in said(v))
         assertEquals(2, asked())
+    }
+
+    private val say = "chq" to ChatStream.TYPES.getValue("SAY"); private val guild = "chq" to ChatStream.TYPES.getValue("GUILD")
+    private val send = "chq" to ChatStream.SEND
+
+    /** the 1690 review (2026-12-22): "omw" is on its way in Say and the Guild tab is opened: it still goes in Say, and what is written meanwhile
+     *  stays in the bar as the next message */
+    @Test fun aTabOpenedAndWordsTypedWhileItIsSending() {
+        val v = chat(onScreen = true)
+        call(v, "openTab", "GUILD", false)
+        assertEquals("GUILD", field("type").get(v))
+        call(v, "setTyped", "on the way, two minutes")
+        assertFalse("nothing of the new tab goes out under the send: $taps", guild in taps)
+        answer(v, "body", ty = "SAY")
+        assertEquals("the one Send, its check matched at once", listOf(send), taps.takeLast(1))
+        assertEquals("never typed again", 1, asked())
+        answer(v, "send", ty = "SAY")
+        assertTrue("then the open tab's chat: $taps", taps.indexOf(guild) > taps.indexOf(send))
+        assertEquals("on the way, two minutes", field("typed").get(v))
+        assertEquals("one Send", 1, taps.count { it == send })
+        assertEquals("kept as the last used chat: where it went", "SAY", TalkKeep.used.type)
+    }
+
+    /** nothing written since: the bar empties, as before */
+    @Test fun theBarEmptiesOfTheMessageThatWent() {
+        val v = chat(onScreen = true)
+        answer(v, "body", ty = "SAY"); answer(v, "send", ty = "SAY")
+        assertEquals("", field("typed").get(v))
+    }
+
+    /** words added behind it while it went: those alone are the next message */
+    @Test fun wordsAddedBehindItStayAlone() {
+        val v = chat(onScreen = true)
+        call(v, "setTyped", "omw, two minutes")
+        answer(v, "body", ty = "SAY"); answer(v, "send", ty = "SAY")
+        assertEquals(", two minutes", field("typed").get(v))
+        assertEquals(1, taps.count { it == send })
+    }
+
+    /** the bar emptied under "Sending…" calls it back, and says so; not once its Send is on the way */
+    @Test fun theBarEmptiedCallsItBack() {
+        val v = chat(onScreen = true)
+        call(v, "setTyped", "")
+        assertTrue("${said(v)}", "Not sent: the text was deleted" in said(v))
+        answer(v, "body", ty = "SAY")
+        assertEquals("a late answer sends nothing", 0, taps.count { it == send })
+        call(v, "setTyped", "brb"); call(v, "doSend")
+        assertTrue("what had landed of it is cleared first: $taps", ("chq" to ChatStream.CLEAR) in taps)
+        // (the add-on answers the clear's own "report now" too)
+        repeat(2) { answer(v, "body", ty = "SAY", words = "brb") }; answer(v, "send", ty = "SAY", words = "brb")
+        assertEquals("the next one goes", 1, taps.count { it == send })
+        // too late to call back: the Send went
+        call(v, "setTyped", "omw"); call(v, "doSend"); answer(v, "body", ty = "SAY"); taps.clear()
+        call(v, "setTyped", "")
+        assertFalse("${said(v)}", "Not sent: the text was deleted" in said(v))
+        answer(v, "send", ty = "SAY")
+        assertEquals("", field("typed").get(v))
+    }
+
+    /** the room left while it was on its way: the add-on refuses the Send behind the leave, and Home says it, not the hidden room */
+    @Test fun aSendCutOffByLeavingIsSaidOnHome() {
+        val v = chat(onScreen = true)
+        val home = ArrayList<String>(); v.onUnsent = { home += it }
+        v.visibility = View.GONE
+        answer(v, "body", ok = false, ty = "SAY", why = "the chat is not open")
+        later(v)
+        assertEquals(listOf("Not sent: open Chat to send it"), home)
+        assertFalse("hidden: not said to nobody", (field("notice").get(v) as String).startsWith("Not sent"))
+        assertEquals("the text is kept", "omw", field("typed").get(v))
+        // any other reason in its own words; on screen the room says it itself
+        call(v, "doSend"); answer(v, "body", ok = false, ty = "SAY", why = "you are not in a guild")
+        v.visibility = View.VISIBLE
+        call(v, "doSend"); answer(v, "body", ok = false, ty = "SAY", why = "you are not in a guild")
+        assertEquals(listOf("Not sent: open Chat to send it", "Not sent: You are not in a guild"), home)
+        assertTrue("${said(v)}", "Not sent: You are not in a guild" in said(v))
+    }
+
+    /** a spoken line (hold to talk) on its way to Guild and a tab opened: the line keeps its chat, the composer has the open tab's after it */
+    @Test fun aTabOpenedUnderASpokenLine() {
+        val v = chat(onScreen = true)
+        answer(v, "body", ty = "SAY"); answer(v, "send", ty = "SAY")
+        call(v, "openTab", "SAY", false); taps.clear()
+        var done: Pair<Boolean, String>? = null
+        assertTrue(v.talkSend("hello there", "GUILD" to "") { ok, why -> done = ok to why })
+        call(v, "openTab", "ALL", false); call(v, "openTab", "SAY", false); call(v, "openTab", "ALL", false)
+        assertFalse("the line's chat is not moved: $taps", say in taps)
+        answer(v, "body", ty = "GUILD", words = "hello there"); answer(v, "send", ty = "GUILD", words = "hello there")
+        assertEquals(true to "", done)
+        assertEquals("the composer: the open tab's own target (All's is Say)", "SAY", field("type").get(v))
+        assertTrue("and the add-on knows: $taps", taps.lastIndexOf(say) > taps.indexOf(send))
     }
 
     @Test fun aRefusalReplacesItAndFades() {

@@ -438,10 +438,12 @@ class CooldownLookShotsTest {
         val look = JSONObject().put("st", 1).put("c", 3).put("i", 3).put("sp", 2)
         fun alert(set: Int, pos: Int, melee: Boolean) = JSONObject().put("type", "salert").put("f", true).put("pl", JSONArray().put(
             JSONObject().put("s", set).put("p", pos).apply { if (melee) put("idx", ID).put("xm", look) else put("id", ID).put("m", look) }))
+            .put("a", JSONArray().put(JSONObject(look.toString()).put("id", ID)))                       // (tap to cast goes by the spell)
         fun px(b: Bitmap) = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
         val places = mapOf("Bare D-pad, its own slot, in a fight" to (1 to 1), "A ZR button's own slot, in a fight" to (3 to 5),
-            "In combat spell on X" to (1 to 5), "In combat spell on ZL" to (2 to 8), "In melee spell on A" to (1 to 8))
-        val states = listOf(five[0] to true, five[1] to false, five[2] to false, five[3] to false, S("usable, after any cast", 1, Cd.GCD) to true)
+            "In combat spell on X" to (1 to 5), "In combat spell on ZL" to (2 to 8), "In melee spell on A" to (1 to 8), "Tap-to-cast bar" to (4 to 1))
+        val states = listOf(five[0] to true, five[1] to false, five[2] to false, five[3] to false, S("usable, after any cast", 1, Cd.GCD) to true,
+            S("not the power for it", 0, Cd.NONE, m = 1) to false)
         named = true
         val all = bars().associateBy { it.name }
         val bad = ArrayList<String>()
@@ -453,6 +455,16 @@ class CooldownLookShotsTest {
             if (if (lit) n < 500 else n != 0) bad += "$name, ${s.name}: $n px of the alert (${if (lit) "wanted on" else "wanted none"})"
         }
         assertTrue("${bad.size} wrong:\n" + bad.joinToString("\n"), bad.isEmpty())
+        // a cooldown over before its time (a reset, a charge left): on a slot of the game's own the state's word counts, not our countdown
+        SkillAlert.reset()
+        val v = cast("rt", 5, FLAT).also { hold(it, rt = true) }
+        fun early(): IntArray {
+            state(v, "rt", 5, S("", 1, Cd.NONE))
+            v.trigCooldowns(mapOf(20 to PadMapModel.FaceCd(20.0, 12.0, false, true)), SystemClock.elapsedRealtime())
+            return px(shot(v, FLAT))
+        }
+        val plain = early(); assertTrue(SkillAlert.onDoc(alert(3, 5, melee = false))); val worn = early()
+        assertTrue("ready again before the learned time: the alert is on", plain.indices.count { plain[it] != worn[it] } > 500)
     }
 
     /** the document is only for the time a fight hides: out of one the bare slot's own exact times are the picture as before, and a place the

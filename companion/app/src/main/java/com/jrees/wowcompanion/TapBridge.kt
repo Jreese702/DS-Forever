@@ -399,6 +399,21 @@ object TapBridge {
      */
     fun goingOut(): Boolean = undone.get() > 0 || DeskClicks.leftMs(System.currentTimeMillis()) > 0L
 
+    /**
+     * the 1690 review (2026-12-22): THE CHAT'S LETTERS GIVEN UP (hold to talk's B while a long line goes out: [ChatView.talkGiveUp]). Every
+     * chat batch handed over before this - letters, a check, its Send - that has not gone yet never goes; of the one going out to Desktop the
+     * part Desktop has is still pressed, the parts behind it are not. So the free behind them gives the controller back within seconds
+     */
+    fun dropTyping() { typingDropped.incrementAndGet() }
+    private val typingDropped = java.util.concurrent.atomic.AtomicInteger()
+    private val TYPING_ROWS = setOf("chq", "chr", "chs", "chcmd")
+    /** asked for a batch of [cells] later: was it a chat batch and given up since now? */
+    private fun droppedSince(cells: List<Pair<String, Int>>?): () -> Boolean {
+        if (cells == null || cells.any { it.first !in TYPING_ROWS }) return { false }
+        val at = typingDropped.get()
+        return { typingDropped.get() != at }
+    }
+
     /** [run] on the worker, counted in [undone] until it ends */
     private fun counted(run: () -> Unit) {
         undone.incrementAndGet()
@@ -503,7 +518,9 @@ object TapBridge {
         watchPad()
         if (Looper.myLooper() == Looper.getMainLooper()) syncPad(queuedAt)
         val heldAtQueue = heldNow
+        val dropped = droppedSince(cells)
         counted {
+            if (dropped()) { Log.i(TAG, "given up: ${pts.size} chat taps not sent"); return@counted }
             val waited = settle(queuedAt)
             Log.i(TAG, "quiet pad: $what waited $waited ms (held at queue $heldAtQueue) desktop ${DeskClicks.mode}")
             val start = SystemClock.uptimeMillis()
@@ -514,7 +531,7 @@ object TapBridge {
             // its own id, the next only once the one before was answered (DeskClicks.sendSplit); a short batch is one, as before. A
             // part refused, cut short or unanswered stops the rest (said through onFail, once)
             val split = DeskClicks.sendSplit(id, { synchronized(sent) { ++batchSeq } }, cells, pts, waits, pw, ph, retry, onFail,
-                onPart = { pid, part -> if (pid != id && part != null) synchronized(sent) { sent[pid] = Sent(part, gapMs) } })
+                onPart = { pid, part -> if (pid != id && part != null) synchronized(sent) { sent[pid] = Sent(part, gapMs) } }, stop = dropped)
             // the spaced cells' last taps for TapSpacing: the plan's end, or later: when the parts waited for their answers, or (2026-12-22, review
             // of issue 738) when Desktop still had clicks to press before this batch. Held behind them (DeskClicks' AHEAD_MS) it goes up to 3 s
             // after its start, and counted from there the same cell's next tap came right behind it, inside the pad's repeat guard, and was lost
@@ -555,8 +572,10 @@ object TapBridge {
         // "nothing held" and tapped with A down. The reader's state is current here (PadHub sets it before calling anyone)
         if (Looper.myLooper() == Looper.getMainLooper()) syncPad(queuedAt)
         val heldAtQueue = heldNow
+        val dropped = droppedSince(cells)
         undone.incrementAndGet()                                             // until the shell has played it (below)
         worker.execute {
+            if (dropped()) { Log.i(TAG, "given up: ${pts.size} chat taps not sent"); undone.decrementAndGet(); return@execute }
             val waited = settle(queuedAt)
             // one line per batch (Quests, after the 23:00 focus padstray): which cells, how long the quiet pad held them, and whether
             // a button was down when they were asked for, so a stray or a missing answer can be traced from ONE log read

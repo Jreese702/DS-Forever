@@ -884,6 +884,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         questsView.onLeave = { show(Room.HOME) }
         // B leaves the chat for Home: the disc's press (UI Art's push + gold flash; the user's Home-button feedback 2026-10-01)
         chatView.onLeave = { guestTap(GuestPad.leaveB(questsPad)); strip.homePressed(); show(Room.HOME) }
+        // a message that was still going out when its room was left is not sent: Home says so (the 1690 review)
+        chatView.onUnsent = { w -> if (!singleNote(w)) homeView.padNote(w) }
         // only while a chat guest shows (the Chat room, or Home's chat module): the ChatView's scene also changes when it is given
         // back, and a bnext then reached the addon after the free ("no guest holds", batch 12's touch test)
         // 2026-11-04 (the cursor: each is a click): sent only when the answer CHANGES (the scene changes far more often than B's place)
@@ -4575,6 +4577,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 talkSendTry = 0; talkSend()
             }
             HoldTalk.Out.DROP -> { Log.i("WCHOME", "hold to talk: the line went ($why), nothing sent"); talkFree() }
+            HoldTalk.Out.GIVE_UP -> { Log.i("WCHOME", "hold to talk: given up while it was going out ($why)"); chatView.talkGiveUp(); talkFree() }
             HoldTalk.Out.NOTE -> {
                 Log.i("WCHOME", "hold to talk: ${if (holdTalk.noteSent) "sent" else "note: ${holdTalk.note}"}")
                 if (talkSendAt != 0L) talkTiming(holdTalk.noteSent)
@@ -4677,7 +4680,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     /** the room changes, the game goes: the hold ends, nothing sent */
     private fun talkReset(why: String) {
         val o = holdTalk.reset()
-        if (o == HoldTalk.Out.CANCEL) { talkEngine.cancel(); Log.i("WCHOME", "hold to talk: ended ($why)"); talkFree() }
+        if (o == HoldTalk.Out.CANCEL) { talkEngine.cancel(); chatView.talkGiveUp(); Log.i("WCHOME", "hold to talk: ended ($why)"); talkFree() }
         talkDraw()
     }
 
@@ -4702,7 +4705,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         castView.talkPanel = if (!up) null else CastView.TalkPanel(talkTabs.tabs, talkTabs.sel,
             CastView.TalkFace(if (st == HoldTalk.St.HELD) CastView.TalkFace.Mode.LISTEN else CastView.TalkFace.Mode.WORK, colour, talkLevel),
             prefix, when (st) { HoldTalk.St.HELD -> ""; HoldTalk.St.WORKING -> talkWait(); else -> holdTalk.words },
-            ask = st == HoldTalk.St.LINE, alpha = if (st == HoldTalk.St.LINE) fade(HoldTalk.LINE_MS) else 255)
+            ask = st == HoldTalk.St.LINE, stop = holdTalk.canGiveUp(now), alpha = if (st == HoldTalk.St.LINE) fade(HoldTalk.LINE_MS) else 255)
         if (!up && st != HoldTalk.St.NOTE) talkTabs.clear()
         castView.talkLine = if (up) null else when (st) {
             HoldTalk.St.HELD, HoldTalk.St.WORKING -> CastView.TalkLine(prefix, colour, if (st == HoldTalk.St.WORKING) talkWait() else "")
@@ -8687,7 +8690,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             val p = pinTell.tick(CustomPinTell.want(CustomPin.pin, CustomPin.focused), SystemClock.elapsedRealtime())
             if (p.isNotEmpty()) {
                 Log.i("WCMAP", "custom pin: compass tap $p")
-                TapBridge.tapsSpaced(this, pad, p.map { PolestarNav.ROW to it }, 120L) { why -> pinTell.lost(); Log.i("WCMAP", "custom pin: tap failed: $why") }
+                TapBridge.tapsSpaced(this, pad, p.map { PolestarNav.ROW to it }, 120L) { why ->
+                    if (TapShape.note == null) pinTell.lost()                    // (refused by the screens: every tick would say it again)
+                    Log.i("WCMAP", "custom pin: tap failed: $why") }
             }
             return
         }
@@ -8695,7 +8700,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // spaced (the user, 2026-11-11: the Polestar path never showed): a cell swallows a second press within 0.25 s, so a target like
         // "1, 34, 1" lost its second digit, the add-on never had all seven and never asked Polestar (RouteWaypoint spaces its digits too)
         TapBridge.tapsSpaced(this, pad, cols.map { PolestarNav.ROW to it }, 120L) { why ->
-            mapView.polestar.lost(); Log.i("WCMAP", "polestar: tap failed: $why") }       // (ps4: the row's word said again)
+            // (ps4: the row's word said again; the 1690 review: not when the screens refuse every tap - ten times a second while walking then)
+            if (TapShape.note == null) mapView.polestar.lost()
+            Log.i("WCMAP", "polestar: tap failed: $why") }
     }
 
     /**

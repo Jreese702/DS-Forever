@@ -228,17 +228,20 @@ object DeskClicks {
      * most taps the per-second estimate allows ([rateUsed]; up to [MAX_TAPS]), held up to [RATE_HOLD_MS] while none fit or the batches
      * before it still need more than [AHEAD_MS]; the next part only once Desktop answered this one "done". [nextId] gives each later part
      * its id, [onPart] is told each part before it goes.
-     * Every stop reaches [onFail] once (a refusal through [onResult], as before). Blocks the calling thread while it waits for answers.
+     * Every stop reaches [onFail] once (a refusal through [onResult], as before), the player's own ([stop]) none. Blocks the calling thread
+     * while it waits for answers.
      */
     fun sendSplit(firstId: Long, nextId: () -> Long, cells: List<Pair<String, Int>>?, pts: List<Pair<Double, Double>>, waits: List<Long>,
                   pw: Double, ph: Double, retry: Boolean, onFail: (String) -> Unit,
                   onPart: (id: Long, cells: List<Pair<String, Int>>?) -> Unit = { _, _ -> },
                   clock: () -> Long = { System.currentTimeMillis() }, sleep: (Long) -> Unit = { Thread.sleep(it) },
-                  answerMs: Long = PART_ANSWER_MS): Split {
+                  answerMs: Long = PART_ANSWER_MS, stop: () -> Boolean = { false }): Split {
         val n = pts.size
         val ids = ArrayList<Long>()
         var s = 0
         while (s < n) {
+            // given up by the player (a spoken line, hold to talk's B): the parts not gone yet stay here; what Desktop has it still presses
+            if (stop()) return Split(false, ids.size, ids, 0L)
             val heldFrom = clock()
             var room = MAX_PER_SECOND - rateUsed(heldFrom)
             while ((room < 1 || leftMs(clock()) > AHEAD_MS) && clock() - heldFrom < RATE_HOLD_MS) { sleep(50L); room = MAX_PER_SECOND - rateUsed(clock()) }

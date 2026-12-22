@@ -13,7 +13,8 @@ package com.jrees.wowcompanion
  *    swallowed (the Chat room does not open). The game never sees the hold: the router took the press and the Hub held the chat guest in
  *    the same click (hub7), so the capture keeps every button from the game while this holds;
  *  - the release stops the recording; the words come back ([heard]): "Show, then A sends" shows them on a line (A sends, B or any other
- *    button drops it, [LINE_MS] unsent = gone); "Send straight away" sends at once. Every send is the existing chat path (ChatView's
+ *    button drops it, [LINE_MS] unsent = gone); "Send straight away" sends at once; B gives up a line that takes long to go out (streaming).
+ *    Every send is the existing chat path (ChatView's
  *    stream, the add-on's rules), on the player's own press or release.
  *
  * PUSH TO TALK (HOLD) ON ANY BUTTON (the user's pick, 2026-11-17: the bindable DS command "Push to talk (hold)", PadMap m170 / Hub hub58):
@@ -29,7 +30,7 @@ class HoldTalk {
     enum class St { IDLE, PENDING, HELD, WORKING, LINE, SENDING, NOTE }
 
     /** what the host does after an event */
-    enum class Out { NONE, OPEN_CHAT, LISTEN, STOP, CANCEL, SHOW, SEND, DROP, NOTE, TAB_L, TAB_R, FREE }
+    enum class Out { NONE, OPEN_CHAT, LISTEN, STOP, CANCEL, SHOW, SEND, DROP, NOTE, TAB_L, TAB_R, FREE, GIVE_UP }
 
     var st = St.IDLE; private set
     /** the words heard (the line's text, the send's body) */
@@ -39,6 +40,10 @@ class HoldTalk {
     var noteSent = false; private set
     /** "Send straight away" for this hold (the setting when it started) */
     var sendNow = false; private set
+    /** the send's start ([canGiveUp]) */
+    private var sendingAt = 0L
+    /** the words have been going out for [GIVE_UP_MS]: B gives them up now (the panel shows it) */
+    fun canGiveUp(t: Long): Boolean = st == St.SENDING && t - sendingAt >= GIVE_UP_MS
     /** the line / note's start (for its fade) */
     var shownAt = 0L; private set
 
@@ -111,7 +116,7 @@ class HoldTalk {
         val w = text.trim()
         if (w.isEmpty()) { showNote(t, NOT_HEARD, false); return Out.NOTE }
         words = w
-        if (sendNow) { st = St.SENDING; return Out.SEND }
+        if (sendNow) { st = St.SENDING; sendingAt = t; return Out.SEND }
         st = St.LINE; shownAt = t
         return Out.SHOW
     }
@@ -135,19 +140,22 @@ class HoldTalk {
             if (st == St.LINE) shownAt = t
             if (k == LB || k == UP) Out.TAB_L else Out.TAB_R
         }
-        else -> keyOther(k)
+        else -> keyOther(t, k)
     }
 
     /** a finger picked a tab on the pop-up: a waiting line's time starts again (as LB / RB) */
     fun tabTouched(t: Long) { if (st == St.LINE) shownAt = t }
 
-    private fun keyOther(k: String): Out = when (st) {
+    private fun keyOther(t: Long, k: String): Out = when (st) {
         St.LINE -> when (k) {
-            A -> { st = St.SENDING; Out.SEND }
+            A -> { st = St.SENDING; sendingAt = t; Out.SEND }
             else -> { st = St.IDLE; words = ""; Out.DROP }        // B, or any other button: the line goes, nothing sent
         }
         // B while the words are worked out: given up
         St.WORKING -> if (k == B) { st = St.IDLE; words = ""; Out.CANCEL } else Out.NONE
+        // B while they go out: given up too. A long line on a stream is on its way for up to a minute, and every button is the hold's until
+        // it is out (the 1690 review, 2026-12-22). Not in its first moment: a B pressed right behind A is the fight's, and a short line is gone by then
+        St.SENDING -> if (k == B && canGiveUp(t)) { st = St.IDLE; words = ""; Out.GIVE_UP } else Out.NONE
         else -> Out.NONE
     }
 
@@ -174,6 +182,8 @@ class HoldTalk {
         const val SWALLOW_MS = 1000L
         /** the words' line, unsent, goes after this (the task's ~6 s) */
         const val LINE_MS = 6000L
+        /** a line going out for this long can be given up with B */
+        const val GIVE_UP_MS = 2000L
         /** a note (sent, refused, no voice) stays this long */
         const val NOTE_MS = 2500L
         const val A = "PAD1"

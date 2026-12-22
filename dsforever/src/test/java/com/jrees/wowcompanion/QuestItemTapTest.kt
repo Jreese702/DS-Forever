@@ -18,6 +18,23 @@ class QuestItemTapTest {
         assertEquals(33, item.quest); assertEquals(5, item.slot)
     }
 
+    /** the 1690 review: a refusal that says why keeps its words ("Not ready" was written over them at once) */
+    @Test fun aRefusedTapSaysItsOwnReason() {
+        QuestItem.Cd.reset()
+        val ctx = android.content.ContextWrapper(null); val said = ArrayList<String>()
+        try {
+            QuestItemTap.send = { _, _, _, fail -> fail("Can't tap the game: its picture doesn't fill the screen"); false }
+            org.junit.Assert.assertFalse(QuestItemTap.use(ctx, item, pad, fight = false) { said += it })
+            assertEquals(listOf("Can't tap the game: its picture doesn't fill the screen"), said)
+            said.clear(); QuestItemTap.send = { _, _, _, _ -> false }
+            org.junit.Assert.assertFalse(QuestItemTap.use(ctx, item, pad, fight = false) { said += it })
+            assertEquals("no reason given", listOf("Not ready"), said)
+            said.clear(); QuestItemTap.send = { _, _, _, _ -> true }
+            org.junit.Assert.assertTrue(QuestItemTap.use(ctx, item, pad, fight = false) { said += it })
+            assertEquals(emptyList<String>(), said)
+        } finally { QuestItemTap.send = QuestItemTap.REAL }
+    }
+
     @Test fun outOfCombatThePairIsTapped() {
         QuestItem.Cd.reset()
         assertEquals(QuestItemTap.Out.Send(listOf("qpick" to 5, "pfocus" to 30)), QuestItemTap.decide(item, pad, fight = false, now = 0L))

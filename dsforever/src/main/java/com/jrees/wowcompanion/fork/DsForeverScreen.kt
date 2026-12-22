@@ -1375,6 +1375,10 @@ class DsForeverScreen(private val context: Context) {
     private var padWhy = ""
     private val padLook = Runnable { padFocusNow(padWhy) }
 
+    /** when the top went, for its line in the memory log: written at the look a moment later ([gameTopNow]). A lid that shuts and a Home press
+     *  take the top first too, but their pause cancels that look: their lines filled the four a kill report has (the 1690 review) */
+    private var topWentAt: String? = null
+
     /** Android's top-resumed answer (keysTop): kept; lost = a look a moment later (in the game: [PadFocus.GAME_LOOK_MS] later) */
     private fun padNote(top: Boolean) {
         padTop = top
@@ -1388,8 +1392,7 @@ class DsForeverScreen(private val context: Context) {
         if (!top) {
             padFocusSoon("another screen took the controller")
             if (!gameOn || !keepTopOn()) return
-            com.jrees.wowcompanion.MemWatch.note("keep top: the top went at ${com.jrees.wowcompanion.MemWatch.clock()} " +
-                "(gameOn 1 running ${if (running) 1 else 0} hidden ${if (hidden) 1 else 0})")
+            topWentAt = com.jrees.wowcompanion.MemWatch.clock()        // its line at the look below
             if (running && !hidden) {
                 val now = android.os.SystemClock.elapsedRealtime()
                 val open = now < guardUntil
@@ -1548,6 +1551,9 @@ class DsForeverScreen(private val context: Context) {
      *  [toFront], not [gameToFront]: its one-second gap drops a second ask, and Android's launcher can take the top twice in a row */
     private fun gameTopNow() {
         if (keepTopOff) return
+        topWentAt?.let { com.jrees.wowcompanion.MemWatch.note("keep top: the top went at $it (gameOn ${if (gameOn) 1 else 0} running " +
+            "${if (running) 1 else 0} hidden ${if (hidden) 1 else 0})") }
+        topWentAt = null
         val a = context as? Activity ?: return
         val now = android.os.SystemClock.elapsedRealtime()
         val st = keepTopState(a); val res = resumedNow(a)

@@ -9,8 +9,9 @@
 -- left a not-usable button out). nbar57's "greycd" log line went with it: it called this look a fault, on the wrong belief that a
 -- reactive spell (Revenge) reads not usable for its whole own cooldown - its usable word follows the dodge / block / parry window by itself.
 -- tcd2: `trigcd` carries the BARE layer's own slots too (the bare D-pad's, the DS toolbar off): Home had no time for them in a fight, so no
--- sweep there; and every place's tooltip length is read before the fight (TCD.prefetch: a spell only ever cast in one had none). Read-only:
--- no CVar, binding or macro.
+-- sweep there; and every place's tooltip length is read before the fight (TCD.prefetch: a spell only ever cast in one had none). The review of
+-- test 1690 (2026-12-22): a cooldown reset early ends its sweep, a spell back from another stance's bar keeps its time (TCD.was), and no tooltip
+-- is read in a fight's first frame. Read-only: no CVar, binding or macro.
 -- nbar56 THE 1668 RECHECK OF nbar55 (fix/hold-ring-full): (1) ONE PACE - the ring's Cooldown is set from the same line as b.hcharge at
 -- its first show too (NB.holdSweep / NB.holdDraw): a clock's first look before the ring shows (always so for B) re-paced b.hcharge to
 -- the look while the first show started the sweep toward F, and the drawn ring jumped ~1/3 of a circle near its end; (2) NEVER
@@ -5265,9 +5266,15 @@ end
 -- time alone (CastView.timeHidden): out of a fight the state's own times are exact.
 -- tcd2 A SPELL ONLY EVER CAST IN A FIGHT (Revenge, Overpower: issue 720's own spells) had no length on any place: never seen running out of
 -- one, and its tooltip was first asked for in the fight, when it is not read - so no sweep at all (cb18 found the same on the tap-to-cast
--- bar). TCD.prefetch reads every place's tooltip while it still can: PRE_N of them a look, the rest at the fight's first edge.
+-- bar). TCD.prefetch reads every place's tooltip while it still can, and every In combat spell's (PadMap's list: those of the other stances and
+-- forms too, and before the router's fight switch is on): PRE_N of them a look, the next look half a second later (TCD.soon) until none is left.
+-- Never all at once in a fight's first frame (issue 657: that frame builds nothing).
+-- THE LENGTH IS OUR OWN COUNT, THE GAME'S WORD ENDS IT (the 1690 review, 2026-12-22): a landed cast's entry stands against "not active" / "the
+-- global cooldown" for HOLD_S (the server's own a moment later) - after that they are the truth: it was reset, or a charge is left. "The global
+-- cooldown" in its last 1.5 s stays the longer one's: the game names only one. And a spell that left its place for another stance's bar is
+-- remembered by its key (TCD.was, from its cast wherever it was cast): back again it goes on from there, not from its full length.
 do
-local TCD = { V = "tcd2", cur = {}, list = nil, at = -1e9, learned = {}, tips = {}, tipAt = {}, tipReads = 0, LIST_S = 0.5, PRE_N = 4,
+local TCD = { V = "tcd2", cur = {}, was = {}, list = nil, at = -1e9, learned = {}, tips = {}, tipAt = {}, tipReads = 0, LIST_S = 0.5, PRE_N = 4, HOLD_S = 2,
               KEY = { [1] = "n", [2] = "lt", [3] = "rt", [4] = "lr" } }
 WC.trigCd = TCD
 -- the thing a top-bar entry fires -> { k = "spell" / "slot" / "pet", s = the slot, id = its spell, lk = the learned key }; nil = none
@@ -5390,14 +5397,25 @@ function TCD.length(t)
     end
     return nil
 end
--- tcd2: every place's tooltip length while it can still be read (see the note above); [edge] = the fight's first edge, before the lockdown
-function TCD.prefetch(edge)
+-- tcd2: every place's and every In combat spell's tooltip length while it can still be read (see the note above)
+function TCD.prefetch()
     if S(InCombatLockdown) ~= false then return end
     local from = TCD.tipReads
     for _, t in pairs(TCD.places()) do
         if t.id and not TCD.learned[t.lk] then TCD.tip(t.id) end
-        if not edge and TCD.tipReads - from >= TCD.PRE_N then return end
+        if TCD.tipReads - from >= TCD.PRE_N then return TCD.soon() end
     end
+    local ok, ids = pcall(function() return WC.padMapFightSpells() end)
+    for _, id in ipairs(ok and type(ids) == "table" and ids or {}) do
+        if not TCD.learned[id] then TCD.tip(id) end
+        if TCD.tipReads - from >= TCD.PRE_N then return TCD.soon() end
+    end
+end
+-- the next look in half a second (one waiting at a time)
+function TCD.soon()
+    if TCD.due or type(C_Timer) ~= "table" or type(C_Timer.After) ~= "function" then return end
+    TCD.due = true
+    C_Timer.After(0.5, function() TCD.due = nil; local ok, err = pcall(TCD.prefetch); if not ok then noteError(err) end end)
 end
 function TCD.send()
     if type(WC.encode) ~= "function" or type(WC.send) ~= "function" then return end
@@ -5416,7 +5434,10 @@ function TCD.update(trusted, fresh)
     local list = TCD.places(fresh)
     for key, c in pairs(TCD.cur) do
         local t = list[key]
-        if now >= c.t0 + c.d or not t or t.lk ~= c.lk then TCD.cur[key] = nil; changed = true end
+        if now >= c.t0 + c.d or not t or t.lk ~= c.lk then
+            if not c.g then TCD.was[c.lk] = c end                      -- (another stance's bar over it: it goes on when it is back)
+            TCD.cur[key] = nil; changed = true
+        end
     end
     for key, t in pairs(list) do
         local cur = TCD.cur[key]
@@ -5424,9 +5445,11 @@ function TCD.update(trusted, fresh)
         local plain = dur ~= nil and dur > 0
         if active == nil then
             -- no answer (a pet's secret read): what runs stands until it runs out
-        elseif cur and cur.cast and now < cur.t0 + cur.d - 0.2 and (not active or gcd) then
+        elseif cur and cur.cast and now < cur.t0 + cur.d - 0.2 and (not active or gcd)
+            and (now - cur.t0 < TCD.HOLD_S or (gcd and cur.t0 + cur.d - now <= 1.5)) then
             -- a cooldown started by its cast landing stands (the server's "not active" / "the GCD" a moment before its own)
         elseif not active then
+            TCD.was[t.lk] = nil
             if cur then TCD.cur[key] = nil; changed = true end
         elseif gcdKnown and (plain or trusted) then                   -- (an unknown GCD flag never claims or teaches a length)
             if plain then if gcd then TCD.learned["@gcd"] = dur else TCD.learned[t.lk] = dur end end
@@ -5434,6 +5457,8 @@ function TCD.update(trusted, fresh)
                 local d = plain and dur or (gcd and (TCD.learned["@gcd"] or WC.gcdLearn or 1.5) or TCD.length(t))
                 local t0 = (plain and st) or now
                 if not plain and not gcd and cur and cur.g and now - cur.t0 < cur.d then t0 = cur.t0 end   -- its own counted from the GCD's start
+                local w = not plain and not gcd and TCD.was[t.lk] or nil
+                if w and now < w.t0 + w.d then d, t0 = w.d, w.t0 end                                          -- back on its place: from its own start
                 if d and d > 0 then TCD.cur[key] = { lk = t.lk, d = d, t0 = t0, g = gcd or nil, e = (not plain) or nil }
                 elseif cur then TCD.cur[key] = nil end                  -- running, no length known: nothing drawn rather than a guess
                 changed = true
@@ -5447,6 +5472,10 @@ function TCD.landed(spellID, unit)
     local id = SN(function() return spellID end)
     if not id then return end
     local now, hit = SN(GetTime) or 0, false
+    if unit ~= "pet" then                                              -- cast from anywhere (a place that is away now has it when it is back)
+        local d = TCD.learned[id] or TCD.tips[id]
+        TCD.was[id] = (type(d) == "number" and d > 1.5) and { d = d, t0 = now } or nil
+    end
     for key, t in pairs(TCD.places()) do
         if t.id == id and ((unit == "pet") == (t.k == "pet")) then
             local d = TCD.length(t)
@@ -5467,10 +5496,10 @@ TCD.f:SetScript("OnEvent", function(_, ev, a1, a2, a3)
         elseif ev == "UNIT_SPELLCAST_SUCCEEDED" then TCD.landed(a3, a1 == "pet" and "pet" or "player")
         elseif ev == "PLAYER_REGEN_ENABLED" or ev == "PLAYER_REGEN_DISABLED" or ev == "PLAYER_ENTERING_WORLD" then
             TCD.update(false, true)
-            TCD.prefetch(ev == "PLAYER_REGEN_DISABLED")
+            TCD.prefetch()
         elseif ev == "SPELLS_CHANGED" then                              -- tcd2: a talent or a new rank may change a length
-            if S(InCombatLockdown) == false then TCD.tips, TCD.tipAt = {}, {} end
-        else TCD.list = nil end                                        -- the bars changed: the places read again at the next look
+            if S(InCombatLockdown) == false then TCD.tips, TCD.tipAt = {}, {}; TCD.soon() end
+        else TCD.list = nil; TCD.soon() end                            -- the bars changed: the places read again at the next look (a new spell's length too)
     end)
     if not ok then noteError(err) end
 end)

@@ -19,7 +19,8 @@ A  tcd1, the `trigcd` document (the REAL Safety.lua + ActionBar.lua under tools/
       cooling -> n1 with the learned length in a fight, its GCD marked g, read the same way (nothing raised); none while the toolbar holds
       the D-pad, none for a place a fight spell covers (facecd's) or the game's fixed faces; a form's bar over that layer: its faces too
    a9 tcd2 A SPELL ONLY EVER CAST IN A FIGHT (Revenge, Overpower) has its length in the FIRST fight: every place's tooltip read before it -
-      a few a look, the rest at the fight's first edge, each spell once, none in the fight (before: no length, so no sweep on them)
+      a few a look, by a timer of its own out of fights, each spell once, none in the fight (before: no length, so no sweep on them).
+      The rules about when a count ends, and the In combat spells of every layer and form: tools/test_fight_cooldowns.py
 B  nbar34, the top screen's trigger buttons:
    b1 no duration-object API on the client: a ZR button cooling in a fight takes tcd1's estimate on its own swipe (plain numbers only,
       route "est", not the dim), never a secret handed to SetCooldown;
@@ -263,14 +264,28 @@ end }
     chk("a9 the next cast landing starts it too", kv(trig(G), "n1") is not None and abs(kv(trig(G), "n1")["d"] - 5) < 1e-6, trig(G))
     chk("a9 no tooltip asked for in the fight, nothing raised, no error, no trace", G.ASKED_N == n and G.RAISED == 0 and WC.hudErrors == 0
         and len(G.SPY) == 0, (G.ASKED_N - n, G.RAISED, WC.hudLastError))
-    # straight into a fight after the login: the edge reads what is left, before the lockdown
+    # no cooldown event before the first fight: a timer reads them, at most 4 each time, and none is left for the fight's first frame
     L2 = NBT.boot(pre=pre)
     G2 = L2.globals()
+
+    def timers(lua, g):
+        fns = list(g.TIMERS.values())
+        lua.execute("TIMERS = {}")
+        for f in fns:
+            f()
+    fire(L2, "PLAYER_ENTERING_WORLD")
+    most, was = G2.ASKED_N, G2.ASKED_N
+    for i in range(12):
+        timers(L2, G2)
+        most, was = max(most, G2.ASKED_N - was), G2.ASKED_N
+    chk("a9 with no cooldown event at all: read by a timer, at most 4 at a time", G2.ASKED[6572] == 1 and 1 <= most <= 4, (most, dict(G2.ASKED)))
+    n2 = G2.ASKED_N
     fire(L2, "PLAYER_REGEN_DISABLED")
+    chk("a9 nothing is left for the fight's first frame", G2.ASKED_N == n2, G2.ASKED_N - n2)
     G2.COMBAT, G2.NOW = True, 120
     G2.ACT[1].cd = True
     fire(L2, "SPELL_UPDATE_COOLDOWN")
-    chk("a9 a fight with no look before it: read at its first edge", kv(trig(G2), "n1") is not None
+    chk("a9 ... and the first fight has its length", kv(trig(G2), "n1") is not None
         and abs(kv(trig(G2), "n1")["d"] - 5) < 1e-6, trig(G2))
     # a talent learned: asked again (out of a fight only)
     fire(L2, "SPELLS_CHANGED")
@@ -280,7 +295,7 @@ end }
         if i == 12:
             chk("a9 the spells changed in a fight: nothing asked again", G2.ASKED[6572] == 1, G2.ASKED[6572])
             fire(L2, "SPELLS_CHANGED")
-        fire(L2, "SPELL_UPDATE_COOLDOWN")
+        timers(L2, G2)
     chk("a9 ... out of one: its length asked for again, once", G2.ASKED[6572] == 2, G2.ASKED[6572])
     # a tooltip not loaded yet (its name alone) or not readable just now is no "it has none": asked again after 30 s
     for flag in ("TIPNEW", "TIPHID"):

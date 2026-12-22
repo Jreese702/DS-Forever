@@ -10,6 +10,7 @@ other page the two columns stay what they were (Legacy's sections, the Controlle
 
 Reuses test_legacy.py's world (its helpers only: its parts are not run). Needs lupa. Exit code 1 on any failure."""
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -45,6 +46,11 @@ mine("GetGroupDisplayInfoByTreeID", function() return { { groupID = 500, display
     { groupID = 502, displayName = "C", icon = 3 } } end)
 mine("GetGroupCurrencyInfo", function() return {} end)
 '''
+
+
+# the row Book's quiet enter is on (PadMapModel.ROW_PADTAB)
+_KT = open(os.path.join(os.path.dirname(HERE), "companion", "app", "src", "main", "java", "com", "jrees", "wowcompanion", "PadMapModel.kt"), encoding="utf-8").read()
+PADTAB = re.search(r'const val ROW_PADTAB = "(\w+)"', _KT).group(1)
 
 
 def world():
@@ -175,6 +181,27 @@ press(L, "PADDUP")
 up = (L.eval('BK.ctl.pg'), L.eval('WowCompanion.talentsCtl.state().focus'))
 press(L, "PAD1")
 chk("5g. a spec with no tree yet: the D-pad reaches the spec tabs, A goes back to Primary", up == ("talents", "specs") and switches(L) == [1], (up, switches(L)))
+
+# review of test 1690: the app puts the In combat spells back by touch after a login with an empty store (CombatKeep: Book's quiet enter, then
+# "layer 1 / 2" on these same two columns). With the Talents page open that switched the spec with no press at all, and those layers' spells
+# were not put back
+for when in ("before", "after"):
+    L = world()
+    L.execute('SETS = {}; local pt = WowCompanion.padTabCtl; local f = pt.touchSet; pt.touchSet = function(k) SETS[#SETS + 1] = k; return f(k) end')
+    if when == "before":
+        row(L, "talents", 0)
+    row(L, PADTAB, 14)                                     # the quiet enter
+    if when == "after":
+        row(L, "talents", 0)
+    start = int(L.eval('#SENT'))
+    keeps = L.eval('WowCompanion.padTabCtl.keepOn()')
+    row(L, "talents", 11); row(L, "talents", 12)
+    got = list(L.eval('SETS').values())
+    said = [d for d in docs(L, 'talentsack', start) if d.get('op') == 'spec']
+    # (opened after it, the page has closed the tab the restore opened: its taps come to nothing, as before, and its own retry puts them back)
+    chk("5h. a restore of the In combat spells runs, the Talents page opened %s it: no spec asked, no word about one%s" % (
+        when, ", its columns pick the layers" if when == "before" else ""),
+        keeps is True and switches(L) == [] and not said and got == ([1, 2] if when == "before" else []), (keeps, switches(L), said, got))
 
 # the app taps the same columns
 KT = os.path.join(os.path.dirname(HERE), "companion", "app", "src", "main", "java", "com", "jrees", "wowcompanion", "TalentsModel.kt")

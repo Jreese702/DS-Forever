@@ -77,7 +77,11 @@ object ReportUpload {
     fun memoryTail(memory: String): String = memoryBlock("the newest", memory)
 
     private fun memoryBlock(what: String, memory: String): String {
-        val ls = memory.lineSequence().filter { it.isNotBlank() }.toList().takeLast(MEM_LINES)
+        // issue 56 (the 1690 review): a storm of lost tops writes four "keep top" lines a loss - eighteen of them left not one memory sample here:
+        // on their own count, as in a killed run's record ([MemWatch.withEvents])
+        val (tops, rest) = memory.lineSequence().filter { it.isNotBlank() }.withIndex().partition { (_, l) -> l.length > 15 && MemWatch.isKeepTop(l.substring(15)) }
+        val top = tops.takeLast(MemWatch.RECORD_TOPS)
+        val ls = (rest.takeLast(MEM_LINES - top.size) + top).sortedBy { it.index }.map { it.value }
         if (ls.isEmpty()) return ""
         return "\n\n===== memory.txt ($what: ${ls.size} lines) =====\n" + ls.joinToString("\n").takeLast(MEM_MAX)
     }

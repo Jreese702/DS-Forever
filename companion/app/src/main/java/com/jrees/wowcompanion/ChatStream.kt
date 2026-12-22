@@ -154,7 +154,9 @@ class ChatStream(
      */
     data class Refusal(val reason: String, val step: String, val retypes: Int, val sinceTapMs: Long, val streaming: Boolean, val asked: Int,
                        /** issue 714: the last chatt answer heard before it ([LastHeard]); null = not recorded (the line leaves it out) */
-                       val heard: LastHeard? = null)
+                       val heard: LastHeard? = null,
+                       /** the message's own type (the open tab's may be another by the time this is read) */
+                       val type: String = "")
 
     sealed class Event {
         object Sent : Event() { override fun toString() = "Sent" }
@@ -179,7 +181,7 @@ class ChatStream(
         val t = now()
         val last = lastHeard?.let { h -> LastHeard(h.op, h.n, h.len == lastHeardBytes, (t - lastHeardAt).coerceAtLeast(0L), heardInSend) }
             ?: LastHeard("", -1, false, -1L, heardInSend)
-        lastRefusal = Refusal(reason, stepName, lastRetypes, (t - at).coerceAtLeast(0L), isStreaming(), checkAsks, last)
+        lastRefusal = Refusal(reason, stepName, lastRetypes, (t - at).coerceAtLeast(0L), isStreaming(), checkAsks, last, type)
         onEvent(Event.Refused(why))
     }
 
@@ -217,7 +219,31 @@ class ChatStream(
     // 15s handed over and not answered yet: a check's answer is the one that answers the LAST 15 (a resync taps one of its own)
     private var pendingBody = 0
     private var quickAt = 0L
-    val sending: Boolean get() = step != Step.NONE
+    /** a message (or a preset waiting for its type) is on its way */
+    val sending: Boolean get() = step != Step.NONE || pendingQuick >= 0
+
+    /**
+     * FROM SEND ON THE MESSAGE IS LOCKED (the 1690 review, 2026-12-22): its words, its chat and its person stay what they were when Send was
+     * pressed, until the answer is there. A tab opened under "Sending…" (All, to see whether it went; a change of group by itself) or the bar
+     * edited changed them under the send: the check no longer matched, everything was typed again with the NEW type, and a Guild message went
+     * out in Say, or to the person whose tab was opened. 1.0.62 could do it with a short message; a long one on a stream is on its way for up to
+     * a minute now (issue 738). What the view asks for meanwhile waits here (the last word counts) and is typed when the send is over
+     * ([settled]). A [field] has one place to go to: its text follows the player as before.
+     */
+    private val locked: Boolean get() = sending && !this.field
+    private var lateBody: String? = null
+    private var lateTarget: String? = null
+    private var lateType: String? = null
+
+    /** the send is over: what was asked for meanwhile goes to the add-on now */
+    private fun settled() {
+        if (locked) return
+        val b = lateBody; val g = lateTarget; val t = lateType
+        lateBody = null; lateTarget = null; lateType = null
+        if (g != null) setTarget(g)
+        if (t != null) setType(t)
+        if (b != null) setBody(b)
+    }
 
     // ---- ptt-speed timing of the last send (the user, 2026-11-18: "I see the message on screen and push A and there's a solid 5-6
     // seconds before it shows up in chat"): ms, never the words. [lastCheckMs] = the check (15) handed over -> its matching answer
@@ -309,13 +335,19 @@ class ChatStream(
      */
     fun setBody(want0: String): Boolean {
         val want = clean(want0, maxLen)
+        if (locked) { lateBody = want.takeIf { it != body }; return true }
+        return typeBody(want)
+    }
+
+    private fun typeBody(want: String): Boolean {
         if (want == body) return true
         val cells = ArrayList<Pair<String, Int>>()
         if (into != "body") { cells.add("chq" to BODY); into = "body" }
         val common = body.commonPrefixWith(want).length
         val deletes = body.length - common
-        // a long way back is a clear and a retype when that is fewer taps
-        if (deletes > 1 && letters(want).size < deletes) {
+        // a long way back is a clear and a retype when that is fewer taps; after a [drop] nobody knows how much of it had landed
+        if (halfTyped || deletes > 1 && letters(want).size < deletes) {
+            halfTyped = false
             cells.add("chq" to CLEAR)
             cells.addAll(letters(want))
         } else {
@@ -329,6 +361,11 @@ class ChatStream(
     /** the whisper target ("" for none): spelt into the add-on's second buffer, then back to the message */
     fun setTarget(want0: String): Boolean {
         val want = clean(want0, TARGET_MAX)
+        if (locked) { lateTarget = want.takeIf { it != target }; return true }
+        return typeTarget(want)
+    }
+
+    private fun typeTarget(want: String): Boolean {
         if (want == target) return true
         val cells = ArrayList<Pair<String, Int>>()
         cells.add("chq" to TGT)
@@ -347,9 +384,27 @@ class ChatStream(
         return go(listOf(if (on) TOP_ON else TOP_OFF))
     }
 
+    /** some of a dropped message's letters are in the add-on's buffer: the next text clears it first */
+    private var halfTyped = false
+
+    /** a message is on its way and its Send has not been handed over: it can still be called back ([drop]) */
+    val canCallBack: Boolean get() = step == Step.CHECK || pendingQuick >= 0
+
+    /** the message on its way is given up by the player (hold to talk's B, the bar emptied): nothing more is asked, typed or sent for it. The
+     *  letters still on their way are the caller's to stop ([TapBridge.dropTyping]) */
+    fun drop() {
+        if (!sending) return
+        step = Step.NONE; pendingQuick = -1; pendingBody = 0; tries = 0
+        lateBody = null; lateTarget = null; lateType = null
+        body = ""; halfTyped = true; into = ""
+        heardT = null; heardType = null
+        busyUntil = 0L; goingUntil = 0L
+    }
+
     /** the chat type (SAY .. WHISPER): one tap, no game action */
     fun setType(t: String): Boolean {
         val col = TYPES[t] ?: return false
+        if (locked) { lateType = t.takeIf { it != type }; return true }
         if (t == type && heardType == t) return true
         type = t
         return go(listOf("chq" to col))
@@ -366,7 +421,7 @@ class ChatStream(
         cells.add("chq" to TGT); cells.add("chq" to CLEAR); cells.addAll(letters(target))
         cells.add("chq" to BODY); cells.add("chq" to CLEAR); cells.addAll(letters(body))
         cells.add("chq" to (TYPES[type] ?: 16))
-        into = "body"
+        into = "body"; halfTyped = false
         return go(cells)
     }
 
@@ -382,7 +437,7 @@ class ChatStream(
         if (sending || body.isBlank()) return false
         tries = 0; checkAsks = 0; reasked = false; heardInSend = 0
         lastCheckMs = -1L; lastSendMs = -1L; lastRetypes = 0; lastQueuedMs = copyLeftMs(); checkStart = now()
-        return check()
+        return check().also { settled() }
     }
 
     private fun check(): Boolean {
@@ -401,7 +456,9 @@ class ChatStream(
     }
 
     /** an answer from the add-on (the view parses the JSON) */
-    fun heard(h: Heard) {
+    fun heard(h: Heard) { hear(h); settled() }
+
+    private fun hear(h: Heard) {
         if (h.op == "bounce") return       // issue 716: a note, not an answer to any tap
         heardType = h.ty
         if (h.kind == "chatq") {
@@ -454,7 +511,9 @@ class ChatStream(
     }
 
     /** the view's clock tick: a check or send nobody answered is given up, the text kept */
-    fun tick() {
+    fun tick() { giveUp(); settled() }
+
+    private fun giveUp() {
         val t = now()
         val wait = answerMs()
         // issue 738 (2026-12-21): the wait starts once the taps have gone out. A long message takes up to a minute on a stream; typed again after
@@ -484,14 +543,15 @@ class ChatStream(
      */
     fun startField(text: String) {
         body = clean(text, maxLen); target = ""; into = "body"
-        heardT = null; pendingBody = 0; step = Step.NONE; tries = 0
+        heardT = null; pendingBody = 0; step = Step.NONE; tries = 0; pendingQuick = -1
+        lateBody = null; lateTarget = null; lateType = null; halfTyped = false
     }
 
     fun addonRestarted() {
-        heardT = null; heardType = null; pendingBody = 0
+        heardT = null; heardType = null; pendingBody = 0; halfTyped = false
         val b = body; val t = target
         body = ""; target = ""
-        if (t.isNotEmpty()) setTarget(t)
-        setBody(b)
+        if (t.isNotEmpty()) typeTarget(t)              // (the locked message too: it is what this add-on has to hold)
+        typeBody(b)
     }
 }

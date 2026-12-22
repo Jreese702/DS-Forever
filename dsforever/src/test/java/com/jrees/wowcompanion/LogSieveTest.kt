@@ -37,6 +37,22 @@ class LogSieveTest {
         assertTrue(s.indexOf("launcher: Play pressed") > s.indexOf("===== errors"))                    // setup is important
     }
 
+    /** issue 56, the 1690 review (2026-12-22): on the Thor Android's killer can take the game's front place a hundred times in a storm, four lines each:
+     *  they have their own small part, so the setup, the errors and the memory samples stay */
+    @Test fun aStormOfLostTopsLeavesTheErrorsAndTheSamples() {
+        val storm = (0 until 100).flatMap { n -> listOf("the top went at $n.1 (gameOn 1 running 1 hidden 0)", "DS Forever's rank 0 -> 50 at $n.1",
+            "rank 50: the game's task to the front asked from the watch at $n.2 (7 in the last minute)", "DS Forever's rank 50 -> 0 at $n.3") }
+            .mapIndexed { i, m -> l("02:10:%02d.%03d".format(i / 10, i % 10 * 100), 2000, 'I', "WCMEM", "keep top: $m") }
+        val setup = (0 until 120).map { l("02:00:%02d.%03d".format(it / 10, it % 10 * 100), 2000, 'I', "WCSETUP", "step $it") }
+        val mem = (0 until 20).map { l("02:09:%02d.000".format(it), 2000, 'I', "WCMEM", "pss ${4000 + it} MB (java 60)") }
+        val s = LogSieve.sieve(setup + mem + storm + l("02:11:00.000", 2000, 'E', "WCMEM", "keep top: the watch ended by an error"))
+        assertEquals("every setup line", 120, s.lines().count { "WCSETUP: step" in it })
+        assertEquals("every memory sample", 20, s.lines().count { "WCMEM: pss " in it })
+        assertEquals("the newest of the storm", LogSieve.MAX_TOP, s.lines().count { " I WCMEM: keep top: " in it })
+        assertTrue(s.contains("rank 50 -> 0 at 99.3")); assertTrue(s.contains("[${400 - LogSieve.MAX_TOP} older ones cut]"))
+        assertTrue("an error of the watch is an error", s.indexOf("the watch ended by an error") > s.indexOf("===== errors"))
+    }
+
     @Test fun parsesAnEmptyTag() {
         val p = LogSieve.parse(l("01:10:02.000", 2000, 'E', "", "E: Guest program terminated with status: 3"))!!
         assertEquals("", p.tag); assertTrue(LogSieve.releaseTree(p)); assertTrue(LogSieve.important(p))

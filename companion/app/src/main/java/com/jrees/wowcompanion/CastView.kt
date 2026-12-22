@@ -538,7 +538,9 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
      * ([prefix]); [ask] = A sends / B drops; [alpha] the wait's fade. Drawn instead of [talkLine] while set.
      */
     data class TalkPanel(val tabs: List<TalkTabs.Tab>, val sel: Int, val face: TalkFace, val prefix: String, val words: String,
-                         val ask: Boolean = false, val alpha: Int = 255)
+                         val ask: Boolean = false, val alpha: Int = 255,
+                         /** the words are going out: B alone at the end (it gives them up), where it stood while they waited */
+                         val stop: Boolean = false)
     var talkPanel: TalkPanel? = null
         set(v) {
             if (field == v) return
@@ -606,7 +608,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         drawTalkBig(c, box.centerX(), micY, 210f, p.face, SystemClock.uptimeMillis())
         // the words under it after the chat's header; A sends / B drops at the end while they wait
         val glyph = 44f
-        val tail = if (p.ask) 2 * (glyph + 10f) + 8f else 0f
+        val tail = if (p.ask || p.stop) 2 * (glyph + 10f) + 8f else 0f
         val pre = p.prefix
         pTalkWords.color = p.face.colour
         val preW = pTalkWords.measureText(pre)
@@ -621,9 +623,9 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         var tx = box.centerX() - lineW / 2f
         c.drawText(pre, tx, base, pTalkWords); tx += preW
         c.drawText(words, tx, base, pTalkWords); tx += pTalkWords.measureText(words)
-        if (p.ask) {
+        if (p.ask || p.stop) {
             val gy = base - (pTalkWords.descent() - pTalkWords.ascent()) / 2f + pTalkWords.descent()
-            UiKit.pad(c, aGlyphName(), tx + 8f + glyph / 2f, gy, glyph)
+            if (p.ask) UiKit.pad(c, aGlyphName(), tx + 8f + glyph / 2f, gy, glyph)
             UiKit.pad(c, UiKit.backGlyph(), tx + 8f + glyph * 1.5f + 10f, gy, glyph)
         }
         if (layer >= 0) c.restoreToCount(layer)
@@ -3132,9 +3134,10 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         if (!empty && b != null) {
             val sid = if (b.rk > 0) b.rk else if (b.k == "spell") b.id else 0
             // the 1667 review: the In melee spell's face is ready by ITS state ([fightStateOf]) and its own cooldown ([swapCdLeft]), as
-            // a hold's badge is - never its Press's. Issue 720's review (2026-12-22): every fight face so - an In combat spell's state has no
-            // "cooling" either, only the document handed in as [fightCd] says it, and its look stayed on while it cooled (not the GCD's: [fcGcd])
-            val usable = st == null || st.u == 1; val cooling = (st != null && st.cd == 1) || (fightCd > 0f && !fcGcd)
+            // a hold's badge is - never its Press's. Issue 720's review (2026-12-22): every fight face so ([Btn.rk] its spell; an In melee macro has none) - an In combat
+            // spell's state has no "cooling" either, only the document handed in as [fightCd] says it, and its look stayed on while it cooled
+            // (not the GCD's: [fcGcd]). A slot of the game's own has the state's word: a cooldown reset early is over there at once
+            val usable = st == null || st.u == 1; val cooling = (st != null && st.cd == 1) || ((b.swapped || b.rk > 0) && fightCd > 0f && !fcGcd)
             // m231 each button its own: a controller place's own look (the band's layer and position). The side (test 1636): the big
             // face wears its PRESS's look only - a hold's look is its small circle's ([drawHold]); not a place (a takeover's face, a legacy
             // key): none - never by spell (another button with the same spell is not this one)

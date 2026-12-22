@@ -107,6 +107,9 @@ object QuestItemTap {
     fun use(ctx: Context, item: QuestItem, pad: JSONObject?, fight: Boolean, note: (String) -> Unit): Boolean =
         when (val o = decide(item, pad, fight)) {
             is Out.Refused -> { note(o.why); false }
-            is Out.Send -> send(ctx, pad, o.cells, note).also { if (!it) note("Not ready") }
+            is Out.Send -> {
+                var said = false                       // (a refusal that gave its reason - "Can't tap the game: ..." - keeps it)
+                send(ctx, pad, o.cells) { why -> said = true; note(why) }.also { if (!it && !said) note("Not ready") }
+            }
         }
 }

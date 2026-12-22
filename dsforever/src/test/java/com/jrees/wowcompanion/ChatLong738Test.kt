@@ -48,8 +48,13 @@ class ChatLong738Test {
         private var type = "SAY"
         private val last = HashMap<Pair<String, Int>, Long>()
         private val answers = ArrayDeque<Pair<Long, ChatStream.Heard>>()
-        /** the messages the game sent */
+        /** TapBridge.dropTyping at this time: the parts that would go after it don't */
+        var dropAt = Long.MAX_VALUE
+        /** the messages the game sent, and where each went ("GUILD", "WHISPER:Ann") */
         val said = ArrayList<String>()
+        val saidTo = ArrayList<String>()
+        /** what the add-on holds now: the type, the person, the words */
+        fun holds() = Triple(type, tgt.toString(), body.toString())
         /** the n-th letter from now never lands; the n-th "report now" (15) from now never lands; nothing is ever answered */
         var loseLetter = 0
         var loseAsk = 0
@@ -64,7 +69,7 @@ class ChatLong738Test {
             val waits = cells.indices.map { if (it == 0) 0L else off[it] - off[it - 1] }
             DeskClicks.link = this
             val r = DeskClicks.sendSplit(ids++, { ids++ }, cells, cells.map { 1.0 to 1.0 }, waits, 1920.0, 1080.0, false, {},
-                clock = { due(); w }, sleep = { w += it })
+                clock = { due(); w }, sleep = { w += it }, stop = { w >= dropAt })
             outUntil = w + r.tailMs
             return true
         }
@@ -115,7 +120,10 @@ class ChatLong738Test {
                 row == "chq" && col == ChatStream.TGT -> { into = tgt; say(t, "tgt") }
                 row == "chq" && col == ChatStream.BODY -> if (loseAsk == 0 || --loseAsk > 0) { into = body; say(t, "body") }
                 row == "chq" && col == ChatStream.CLEAR -> { into.setLength(0); say(t, "clear") }
-                row == "chq" && col == ChatStream.SEND -> { said += body.toString(); body.setLength(0); say(t, "send") }
+                row == "chq" && col == ChatStream.SEND -> {
+                    said += body.toString(); saidTo += if (type == "WHISPER") "WHISPER:$tgt" else type
+                    body.setLength(0); say(t, "send")
+                }
                 row == "chq" && col in 16..22 -> type = ChatStream.TYPES.entries.first { it.value == col }.key
                 row == "chs" && (col == 36 || col == 39) -> {}            // the spacers
                 else -> if (loseLetter == 0 || --loseLetter > 0) into.append(when (row) { "chq" -> col + 8; "chr" -> col + 48; else -> col + 88 }.toChar())
@@ -311,6 +319,154 @@ class ChatLong738Test {
         repeat(2) { clock += ChatStream.STREAM_ANSWER_MS + 1; s.tick() }
         assertEquals(listOf<ChatStream.Event>(ChatStream.Event.Refused(ChatStream.NO_ANSWER)), events)
         assertFalse(s.sending)
+    }
+
+    // ------------------------------------------------------------------------ from Send on the message is locked (the 1690 review, 2026-12-22)
+
+    /** another tab opened under "Sending…" (All, to see whether it went; a whisper): the message goes where it was sent to, and only then the
+     *  add-on learns the open tab's chat. Before, it was typed again with the new type: a Guild message in Say, or to the tab's person */
+    @Test fun aTabOpenedWhileItIsSendingDoesNotMoveIt() {
+        for (letters in listOf(30, 80, 200)) for (afterMs in listOf(500L, 5_000L)) for (whisper in listOf(false, true)) {
+            DeskClicks.reset(); events.clear()
+            val pc = Pc()
+            val s = typedWithALostLetter(pc, letters)
+            val what = "$letters letters, ${if (whisper) "a whisper's tab" else "All"} opened after $afterMs ms"
+            assertTrue(s.send())
+            run(pc, afterMs)
+            if (whisper) s.setTarget("Ann")
+            s.setType(if (whisper) "WHISPER" else "SAY")
+            assertEquals("$what: the send's own chat", "GUILD", s.type)
+            run(pc, 300_000L) { events.isNotEmpty() }
+            assertEquals(what, listOf<ChatStream.Event>(ChatStream.Event.Sent), events)
+            assertEquals(what, listOf(text(letters)) to listOf("GUILD"), pc.said to pc.saidTo)
+            run(pc, 60_000L) { pc.quiet() }
+            assertEquals("$what: after it, the open tab's", if (whisper) Triple("WHISPER", "Ann", "") else Triple("SAY", "", ""), pc.holds())
+            assertEquals(if (whisper) "WHISPER" else "SAY", s.type)
+            assertEquals("$what: one Send", 1, pc.sends())
+        }
+    }
+
+    /** a whisper keeps its person, whoever's tab is opened meanwhile */
+    @Test fun aWhisperGoesToItsOwnPerson() {
+        val pc = Pc()
+        val s = stream(pc)
+        s.setTarget("Bob"); s.setType("WHISPER")
+        pc.loseLetter = 50
+        s.setBody(text(80)); run(pc, 60_000L) { pc.quiet() }
+        assertTrue(s.send())
+        run(pc, 3_000L)
+        s.setTarget("Ann"); s.setType("WHISPER")
+        run(pc, 300_000L) { events.isNotEmpty() }
+        assertEquals(listOf(text(80)) to listOf("WHISPER:Bob"), pc.said to pc.saidTo)
+        run(pc, 60_000L) { pc.quiet() }
+        assertEquals(Triple("WHISPER", "Ann", ""), pc.holds())
+    }
+
+    /** the bar edited meanwhile, no Send pressed: the first message goes as it was, the new words wait in the add-on, never sent */
+    @Test fun whatIsTypedWhileItIsSendingIsTheNextMessage() {
+        val pc = Pc()
+        val s = typedWithALostLetter(pc, 80)
+        assertTrue(s.send())
+        run(pc, 3_000L)
+        s.setBody(""); s.setBody("b"); s.setBody("brb")
+        run(pc, 300_000L) { events.isNotEmpty() }
+        assertEquals(listOf(text(80)) to listOf("GUILD"), pc.said to pc.saidTo)
+        run(pc, 60_000L) { pc.quiet() }
+        assertEquals(Triple("GUILD", "", "brb"), pc.holds())
+        assertEquals("brb", s.body)
+        assertEquals("not sent by itself", 1, pc.sends())
+    }
+
+    /** a tab opened and left again changes nothing: not one tap more; a refused send lets the lock go too */
+    @Test fun theLockEndsWithTheSend() {
+        val pc = Pc()
+        val s = typedWithALostLetter(pc, 30)
+        assertTrue(s.send())
+        run(pc, 500L)
+        s.setType("SAY"); s.setTarget("Ann"); s.setTarget(""); s.setBody("x"); s.setBody(text(30)); s.setType("GUILD")
+        run(pc, 300_000L) { events.isNotEmpty() }
+        assertEquals(listOf("GUILD"), pc.saidTo)
+        run(pc, 10_000L)
+        assertEquals("nothing after the Send", listOf("chq" to ChatStream.SEND), pc.handed.last())
+        // nobody answers: refused, the text kept - and the tab opened meanwhile is the add-on's now
+        events.clear()
+        s.setBody(text(30)); run(pc, 60_000L) { pc.quiet() }
+        pc.mute = true
+        assertTrue(s.send())
+        s.setType("SAY")
+        run(pc, 60_000L) { events.isNotEmpty() }
+        assertTrue("$events", events.single() is ChatStream.Event.Refused)
+        assertEquals("the line about it names the message's own chat", "GUILD", s.lastRefusal!!.type)
+        run(pc, 10_000L)
+        assertEquals(Triple("SAY", "", text(30)), pc.holds())
+        assertFalse(s.sending)
+    }
+
+    /** a quick chat phrase waits for its type's answer: a tab opened in that moment does not take it along */
+    @Test fun aPresetWaitingForItsTypeIsLockedToo() {
+        val cells = ArrayList<Pair<String, Int>>()
+        val s = made({ c, _ -> cells += c; true }, { true }, { false })
+        s.onEvent = { events += it }
+        s.setType("PARTY")
+        assertTrue(s.quick(3))
+        s.setType("SAY")
+        assertTrue("on its way", s.sending)
+        cells.clear()
+        s.heard(ChatStream.Heard("chatq", "type", true, null, "PARTY"))
+        assertEquals("the phrase, then the open tab's type", listOf("chq" to 3, "chq" to ChatStream.TYPES.getValue("SAY")), cells)
+        assertEquals(listOf<ChatStream.Event>(ChatStream.Event.QuickSent(3)), events)
+        assertFalse(s.sending)
+    }
+
+    /** the add-on came back empty in the middle of a send: the message itself is typed again, never an empty one sent */
+    @Test fun aReloadInTheMiddleTypesTheSameMessageAgain() {
+        val cells = ArrayList<Pair<String, Int>>()
+        val s = made({ c, _ -> cells += c; true }, { true }, { false })
+        s.setTarget("Bob"); s.setType("WHISPER"); s.setBody("on my way")
+        assertTrue(s.send())
+        s.setBody("something else"); s.setTarget("Ann")
+        cells.clear()
+        s.addonRestarted()
+        assertEquals("on my way" to "Bob", s.body to s.target)
+        assertTrue("$cells", cells.size >= "on my way".length + 3)
+    }
+
+    /** hold to talk's B while a long line goes out: the letters stop at the part on its way, nothing is asked or sent for it any more, and the
+     *  next message is said whole - what had landed of the dropped one is cleared first */
+    @Test fun aLineGivenUpIsNotSentAndLeavesNoLetters() {
+        for (letters in listOf(100, 250)) {
+            DeskClicks.reset(); events.clear()
+            val pc = Pc()
+            val s = stream(pc)
+            s.setType("PARTY")
+            val from = clock
+            pc.dropAt = from + 6_000L                                     // (the model's worker runs ahead of the clock: said to it first)
+            s.setBody(text(letters)); assertTrue(s.send())
+            run(pc, 6_000L)
+            s.drop()
+            assertFalse(s.sending); assertEquals("", s.body)
+            s.tick(); run(pc, 20_000L) { pc.quiet() }
+            assertTrue("$letters letters: quiet ${clock - from - 6_000L} ms after B", clock - from <= 6_000L + 6_000L)
+            assertEquals("nothing said, no word of it", listOf<Any>(emptyList<String>(), emptyList<ChatStream.Event>()), listOf(pc.said.toList(), events.toList()))
+            assertTrue("some of it had landed", pc.holds().third.isNotEmpty())
+            // the composer's next message
+            pc.dropAt = Long.MAX_VALUE
+            s.setType("GUILD"); s.setBody("hello again")
+            assertTrue(s.send())
+            run(pc, 60_000L) { events.isNotEmpty() }
+            assertEquals(listOf<ChatStream.Event>(ChatStream.Event.Sent), events)
+            assertEquals(listOf("hello again") to listOf("GUILD"), pc.said to pc.saidTo)
+            assertEquals("cleared first, so not typed twice", 0, s.lastRetypes)
+        }
+    }
+
+    /** a field (a mail, a search) goes to one place: its text follows the player during a send, as before */
+    @Test fun aFieldIsNotLocked() {
+        val s = ChatStream({ _, _ -> true }, { clock }, field = true, maxLen = 48)
+        s.startField("copper"); s.setBody("copper ore")
+        assertTrue(s.send())
+        s.setBody("copper bar")
+        assertEquals("copper bar", s.body)
     }
 
     /** a preset on a stream waits for its type's answer from when the type has gone out, too */

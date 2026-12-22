@@ -703,7 +703,11 @@ if type(WC.pad) == "table" and type(WC.pad.op) == "function" then
         -- t10 (2026-12-21, issue 743: the Primary / Secondary tabs did not answer a finger): on the Talents page columns 11 / 12 are those two
         -- tabs, the very call A on them makes (TalentsCtl). Anywhere else they stay the Controller tab's first two codes: Book.lua closes
         -- that tab before this page opens, so a late tap of its never switches a spec
+        -- (review of test 1690, 2026-12-22: and never while the app puts the In combat spells back - CombatKeep: columns 11 / 12 say "layer 1 / 2"
+        -- then, also with this page open; the spec was switched with no press at all, and those layers' spells were not put back)
         local spec = (col == 11 or col == 12) and col - 10 or nil
+        local ptc = WC.padTabCtl
+        if spec and type(ptc) == "table" and type(ptc.keepOn) == "function" and ptc.keepOn() then spec = nil end
         if spec and type(WC.spellsRoom) == "table" and WC.spellsRoom.page() == "talents" then WC.talents.spec(spec) return end
         -- columns 11-39: the Spellbook's Controller tab (the pad owner's YES 2026-09-30: one owner sharing its own row)
         if type(col) == "number" and col >= 11 and col <= 39 and type(WC.padTabTouch) == "function" then

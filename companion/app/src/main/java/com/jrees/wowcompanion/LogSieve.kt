@@ -16,6 +16,8 @@ package com.jrees.wowcompanion
  *   WCMEM's routine lines keep only their newest [MAX_MEM] in their own part, between the summary and the important part; its avc
  *   refusals are summarised as noise; a WCMEM line at W / E level or with an important word (a kill, a crash, out of memory), and every
  *   one-off WCMEM line (launch settings, trims, reliefs: not a pss / owners / pageout line), stays in the important part as before.
+ * - The KEEP-TOP lines (issue 56; on the Thor since test 1690) have their own small part too: a lost top won back writes four, and in a
+ *   storm Android's killer takes it a hundred times - 400 lines, the whole important part (the 1690 review).
  */
 object LogSieve {
     const val MAX_ORDINARY = 1_500
@@ -23,6 +25,8 @@ object LogSieve {
     const val SAMPLES = 3
     /** the memory watch's routine lines kept, the newest (~3 minutes of its 5 s pss line with the pageouts between) */
     const val MAX_MEM = 36
+    /** the keep-top lines kept, the newest (the last six losses or so) */
+    const val MAX_TOP = 24
     const val MEM_TAG = "WCMEM"
 
     /** a `logcat -v threadtime` line: date, time, pid, tid, level, tag (possibly empty), message */
@@ -65,6 +69,9 @@ object LogSieve {
     fun memWatch(l: Line): Boolean = l.tag == MEM_TAG && l.level != 'W' && l.level != 'E' && l.level != 'F' && l.level != 'A' &&
         MEM_ROUTINE.any { l.msg.startsWith(it) } && !IMPORTANT_WORDS.containsMatchIn(l.msg)
 
+    /** a line about Android's top place (MemWatch.isKeepTop): its own part, the newest [MAX_TOP] */
+    fun keepTop(l: Line): Boolean = l.tag == MEM_TAG && l.level != 'W' && l.level != 'E' && l.level != 'F' && l.level != 'A' && MemWatch.isKeepTop(l.msg)
+
     fun important(l: Line): Boolean = l.level == 'E' || l.level == 'F' || l.level == 'A' || l.tag in CRASH_TAGS ||
         l.tag in SETUP_TAGS || l.tag in ERROR_TAGS || l.tag == MEM_TAG || IMPORTANT_WORDS.containsMatchIn(l.msg)   // WCMEM: what memWatch leaves (W level, a kill)
 
@@ -73,6 +80,7 @@ object LogSieve {
         val ordinary = ArrayList<String>()
         val importantLines = ArrayList<String>()
         val mem = ArrayList<String>()
+        val top = ArrayList<String>()
         val noisy = LinkedHashMap<String, MutableList<Line>>()
         for (r in raw) {
             val l = parse(r) ?: continue
@@ -81,6 +89,7 @@ object LogSieve {
             when {
                 n != null -> noisy.getOrPut(n) { ArrayList() }.add(l)
                 memWatch(l) -> mem.add(prefix + r)
+                keepTop(l) -> top.add(prefix + r)
                 important(l) -> importantLines.add(prefix + r)
                 else -> ordinary.add(prefix + r)
             }
@@ -102,6 +111,11 @@ object LogSieve {
             out.append("\n===== memory watch (its repeating lines), the newest $MAX_MEM =====\n")
             if (mem.size > MAX_MEM) out.append("[${mem.size - MAX_MEM} older ones cut]\n")
             mem.takeLast(MAX_MEM).forEach { out.append(it).append('\n') }
+        }
+        if (top.isNotEmpty()) {
+            out.append("\n===== the game as Android's front app (keep top), the newest $MAX_TOP =====\n")
+            if (top.size > MAX_TOP) out.append("[${top.size - MAX_TOP} older ones cut]\n")
+            top.takeLast(MAX_TOP).forEach { out.append(it).append('\n') }
         }
         if (importantLines.isNotEmpty()) {
             out.append("\n===== errors, crashes, exits, setup and sign-in =====\n")
