@@ -151,6 +151,6 @@ class TalkTabsTest {
         assertTrue(Regex("chat = \\{ \"PADLSHOULDER\", \"PADRSHOULDER\"").containsMatchIn(q))
         val c = File(src, "ChatView.kt").readText()
         // the hold's send keeps its chat as the last used one
-        assertTrue(c.contains("ChatStream.Event.Sent -> { talkTo?.let { (t, w) -> keepUsed(t, w) }; talkEnd(true, \"\") }"))
+        assertTrue(Regex("ChatStream\\.Event\\.Sent -> \\{[^}]*\\}\\s+talkTo\\?\\.let \\{ \\(t, w\\) -> keepUsed\\(t, w\\) \\}; talkEnd\\(true, \"\"\\)").containsMatchIn(c))
     }
 }
