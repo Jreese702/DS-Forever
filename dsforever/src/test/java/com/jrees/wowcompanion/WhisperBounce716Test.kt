@@ -153,7 +153,7 @@ class WhisperBounce716Test {
         assertTrue(hv.contains("chatView.tabShows(l.ch, l.chan, l.who, l.bounce)"))
         assertTrue(hv.contains("chatView.tabShows(it.ch, it.chan, it.who, it.bounce)"))
         assertTrue(body(hv, "fun onBounce()").contains("NoticeModel.bounce("))
-        val heard = body(read("ChatStream.kt"), "fun heard(h: Heard) {")
+        val heard = body(read("ChatStream.kt"), "private fun hear(h: Heard) {")
         assertTrue(heard.lines()[1].trim().startsWith("if (h.op == \"bounce\") return"))
         val ui = read("UiKit.kt")
         assertTrue(ui.contains("Tr.t(\"Not delivered: that player isn't online\")"))
