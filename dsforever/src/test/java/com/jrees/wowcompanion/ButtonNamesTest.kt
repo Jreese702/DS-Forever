@@ -31,6 +31,7 @@ class ButtonNamesTest {
         assertEquals("Pulsa B para volver", Tr.t("Press B to go back", "es"))
         assertEquals("Pulsa C\u00edrculo para volver", Tr.t("Press Circle to go back", "es"))
         assertEquals("Appuyez sur Rond pour revenir", Tr.t("Press Circle to go back", "fr"))
+        assertEquals("the word the preview shows alone", "Pulsa Vista en una receta,", Tr.t("Press View on a recipe,", "es"))
         assertEquals("Sin doble toque en L2 + R2", Tr.t("No double tap on L2 + R2", "es"))
         assertEquals("Press Circle to go back", Tr.t("Press Circle to go back", "en"))
     }
