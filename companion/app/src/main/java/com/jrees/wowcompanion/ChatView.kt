@@ -1522,14 +1522,14 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
 
     /**
      * After a line the add-on has the composer's own chat again. On screen: its type, person and what is in the bar NOW. Hidden (Home): the type
-     * and the person only, while the chat is still held (a room opened in a fight cannot tell them: they come before its hold, and a quick
-     * phrase went to the line's person); the draft waits for the room - typed here it stood in front of the hold's free, 5 s for 30 letters
+     * alone. The person and the draft wait for the room: typed here they stood in front of the hold's free - 2.3 s for a name, 5 s for 30 letters
      * with every button still the hold's. A dropped or refused line's letters still on their way stay here, for the same reason
      */
     private fun talkTell() {
         if (visibility == View.VISIBLE) { tellType(); stream.setBody(typed); return }
         if (stream.body.isNotEmpty()) { TapBridge.dropTyping(); stream.forget() }
-        tellType(); stream.setBody("")
+        if (!type.startsWith("CHANNEL")) stream.setType(type)
+        stream.setBody("")
     }
 
     /** the last send's timing (ms, never the words) for the host's DiagLog line */
@@ -1559,6 +1559,8 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
      * A long draft whose letters are still going out (voice, a link) the same way, without a word: the room types it again when it is opened
      */
     fun leaveSending() {
+        leftAt = android.os.SystemClock.uptimeMillis()
+        if (stream.phraseGoing) return                   // the phrase is out, behind its person's letters: stopped now, it went to a cut name
         if (!stream.sending && talkDone == null && stream.copyLeftMs() > LEAVE_MS) { TapBridge.dropTyping(); stream.forget(); return }
         if (!stream.canCallBack) return
         if (talkDone != null) { talkGiveUp(); noticeUntil = 0; onUnsent(ChatStream.LINE_DROPPED); return }
@@ -1566,6 +1568,18 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         TapBridge.dropTyping(); stream.drop()
         sentText = null; sendingTo = null; noticeUntil = 0
         onUnsent(ChatStream.LEFT_EARLY)
+    }
+
+    /** the room was left just now: its leaving motion shows this view once more, which is no opening */
+    private var leftAt = -10_000L
+
+    /**
+     * The Chat room HAS the controller (the host: its hold's answer, or the holder a document names): now the add-on learns the draft in the bar,
+     * when it does not have it (a spoken line went through the same buffer), so Send needs not wait for it. Typed at the view's own showing it
+     * was refused letter by letter in a fight, in front of the ENTER (14 s without the controller), and typed again as the room was left
+     */
+    fun held() {
+        if (visibility == View.VISIBLE && cursorOnShow && talkDone == null && !stream.sending && quickFill < 0) { tellType(); stream.setBody(typed) }
     }
 
     /** a hold-to-talk send's answer: the composer's type and draft back, the host told */
@@ -1734,10 +1748,8 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
                 refreshBack()
                 restartBlink()
             }
-            tellType()                      // the add-on may have reloaded: it learns the type again (no game action)
-            // ... and the draft in the bar, when it does not have it (a spoken line went through the same buffer): typed only at Send it made
-            // Send wait for it, 5 s for 30 letters (the 1690 review)
-            if (talkDone == null && !stream.sending && quickFill < 0) stream.setBody(typed)
+            // the add-on may have reloaded: it learns the type again (no game action); the draft once the room has the controller ([held])
+            if (cursorOnShow || android.os.SystemClock.uptimeMillis() - leftAt > 1_000L) tellType()
         } else if (visibility != View.VISIBLE) {
             setBoard(Board.NONE)
             menuOpen = false; viewOpen = false; pickerOpen = false; linkOpen = false

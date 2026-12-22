@@ -5770,7 +5770,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 val gid = msg.optString("id")
                 // the capture's own word, sooner than its next holder report: a hold that HOLDS (not "pending") starts direct presses
                 val op = msg.optString("op")
-                if (op == "hold" && msg.optBoolean("ok") && msg.optString("why") != "pending") capHolder = "pad:$gid"
+                if (op == "hold" && msg.optBoolean("ok") && msg.optString("why") != "pending") {
+                    capHolder = "pad:$gid"
+                    if (gid == "chat" && room == Room.CHAT) chatView.held()
+                }
                 // a REFUSED free / leave (Quests q37: "close first" while the game's map shows) keeps the guest holding: capHolder stays
                 if ((op == "free" || op == "leave") && msg.optBoolean("ok", true) && capHolder == "pad:$gid") capHolder = ""
                 // the facility took a guest "again" (it was still wanted) after its room left the screen: let it go (b7b)
@@ -5896,7 +5899,12 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 // mid-hold): let it go at once instead of on the user's next press (batch 8). Only Quests' "pad:" guests
                 // ONE grace for both kinds, keyed by the full holder string: a holder that let go (or changed) starts it afresh
                 val holderNow = if (current) msg.optString("holder") else ""
-                if (current) { if (holderNow != capHolder) capHolderAt = SystemClock.uptimeMillis(); capHolder = holderNow }
+                if (current) {
+                    if (holderNow != capHolder) capHolderAt = SystemClock.uptimeMillis()
+                    val newly = holderNow != capHolder
+                    capHolder = holderNow
+                    if (newly && holderNow == "pad:chat" && room == Room.CHAT) chatView.held()      // (a fight's ENTER landed)
+                }
                 if (current) singleHeal(holderNow)                    // single screen mode: a guest the old window left holding
                 // BottomSync (the user's pick Q3): a rebuilt host's room, decided ONCE at its first current interact document - the same
                 // room only while the game still holds the controller for it (its window open: adopted, no entry tap), else Home

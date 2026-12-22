@@ -437,6 +437,10 @@ class ChatLong738Test {
 
     // ---- the 1690 review's last round (2026-12-22): the quick phrase and the spoken line's rest
 
+    /** the add-on's answer to a 15: what it holds */
+    private fun holds(ty: String, to: String, ok: Boolean = true) = ChatStream.Heard("chatt", "body", ok, if (ok) null else "the chat is not open", ty,
+        0, ChatStream.hash(""), ChatStream.bytes(to), ChatStream.hash(to), "body")
+
     private fun quick(ok: Boolean, op: String, ty: String) = ChatStream.Heard("chatq", op, ok, if (ok) null else "the chat is not open", ty, -1, -1, -1, -1, "")
 
     /**
@@ -449,24 +453,45 @@ class ChatLong738Test {
             val cells = ArrayList<Pair<String, Int>>(); var out = false
             val s = made({ c, _ -> cells += c; true }, { streaming }, { out })
             s.onEvent = { events += it }
-            s.setType("WHISPER"); s.setTarget("Bobby"); s.heard(quick(true, "type", "WHISPER"))
+            s.setType("WHISPER"); s.setTarget("Bobby"); s.heard(quick(true, "type", "WHISPER")); s.heard(holds("WHISPER", "Bobby"))
             clock += 60_000L; cells.clear()
             assertTrue(s.quick(3))
             assertEquals("nothing on its way: at once, one tap", listOf("chq" to 3), cells)
             assertEquals(listOf<ChatStream.Event>(ChatStream.Event.QuickSent(3)), events)
-            s.heard(quick(true, "send", "WHISPER")); events.clear(); clock += 60_000L
-            out = true; s.setTarget("Ann"); cells.clear()
+            assertTrue("its letters are not to be stopped", s.phraseGoing)
+            s.heard(quick(true, "send", "WHISPER")); assertFalse(s.phraseGoing); events.clear(); clock += 60_000L
+            // Ann's tab, then Annabelle's: Ann's own answers, and a name half typed, let nothing go
+            out = true; s.setTarget("Ann"); s.setTarget("Annabelle"); cells.clear()
             assertTrue(s.quick(3))
-            assertEquals("her name is still going out: the type first", listOf("chq" to 22), cells)
-            assertTrue(events.isEmpty() && s.sending && s.canCallBack)
-            cells.clear(); s.heard(quick(true, "type", "WHISPER"))
-            assertEquals("the type's answer is behind her name: now", listOf("chq" to 3), cells)
+            assertFalse("not yet", "chq" to 3 in cells); assertTrue(events.isEmpty() && s.sending && s.canCallBack)
+            cells.clear()
+            for (h in listOf(quick(true, "type", "WHISPER"), holds("WHISPER", "Ann"), holds("WHISPER", "Anna"), holds("SAY", "Annabelle"))) s.heard(h)
+            assertTrue("$cells", cells.isEmpty() && events.isEmpty())
+            s.heard(holds("WHISPER", "Annabelle"))
+            assertEquals("she stands there whole: now", listOf("chq" to 3), cells)
             assertEquals(listOf<ChatStream.Event>(ChatStream.Event.QuickSent(3)), events)
             // the bar emptied in between takes it back
             s.heard(quick(true, "send", "WHISPER")); events.clear(); s.setTarget("Bobby"); s.quick(4); cells.clear()
-            s.drop(); s.heard(quick(true, "type", "WHISPER"))
+            s.drop(); s.heard(holds("WHISPER", "Bobby"))
             assertFalse("${cells}", "chq" to 4 in cells); assertTrue(events.isEmpty())
         }
+    }
+
+    /** a 15 of a line given up is answered after it: no check is judged on that answer (a text with a letter lost was sent as whole) */
+    @Test fun aGivenUpLinesAnswerIsNoChecks() {
+        val cells = ArrayList<Pair<String, Int>>()
+        val s = made({ c, _ -> cells += c; true }, { true }, { false })
+        s.setTarget("Bobby"); s.setBody("wait for me")                     // (two 15s or one: whatever was handed over)
+        val fifteens = cells.count { it == "chq" to ChatStream.BODY }
+        assertTrue(fifteens > 0)
+        s.forget(); cells.clear(); s.setBody("we need one more healer")
+        clock += 30_000L; s.forget(); s.setBody("we need one more healer")
+        // straight after: its own check waits for the old answers, or their time
+        val t = made({ c, _ -> cells += c; true }, { true }, { false })
+        t.setTarget("Bobby"); t.forget(); t.setBody("one more healer"); cells.clear()
+        assertTrue(t.send()); assertTrue("held back: $cells", cells.none { it == "chq" to ChatStream.BODY })
+        clock += 3_000L; t.tick()
+        assertTrue("asked in the end: $cells", cells.any { it == "chq" to ChatStream.BODY })
     }
 
     /** a TYPE cell pressed while nobody holds the chat is answered as a refused chatq "send": only a phrase's own refusal is one */
@@ -555,6 +580,8 @@ class ChatLong738Test {
         assertTrue("on its way", s.sending)
         cells.clear()
         s.heard(ChatStream.Heard("chatq", "type", true, null, "PARTY"))
+        assertTrue("its type alone is no word on the person", cells.isEmpty())
+        s.heard(holds("PARTY", ""))
         assertEquals("the phrase, then the open tab's type", listOf("chq" to 3, "chq" to ChatStream.TYPES.getValue("SAY")), cells)
         assertEquals(listOf<ChatStream.Event>(ChatStream.Event.QuickSent(3)), events)
         assertFalse(s.sending)

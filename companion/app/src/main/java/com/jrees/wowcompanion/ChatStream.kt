@@ -405,7 +405,7 @@ class ChatStream(
      *  letters still on their way are the caller's to stop ([TapBridge.dropTyping]) */
     fun drop() {
         if (!sending) return
-        step = Step.NONE; pendingQuick = -1; pendingBody = 0; tries = 0; quickOut = false
+        step = Step.NONE; pendingQuick = -1; strayed(); tries = 0; quickOut = false
         lateBody = null; lateTarget = null; lateType = null
         body = ""; halfTyped = true; targetUnsure = true; into = ""
         heardT = null; heardType = null
@@ -417,7 +417,7 @@ class ChatStream(
     fun forget() {
         if (sending) return
         body = ""; halfTyped = true; targetUnsure = true; into = ""
-        heardT = null; heardType = null; pendingBody = 0
+        heardT = null; heardType = null; strayed()
         busyUntil = 0L; goingUntil = 0L
     }
 
@@ -461,7 +461,16 @@ class ChatStream(
     }
 
     private fun check(): Boolean {
-        step = Step.CHECK; stepAt = now(); checkAsks++
+        step = Step.CHECK; stepAt = now()
+        if (strays > 0 && now() < strayUntil) { checkHeld = true; return true }
+        strays = 0
+        return ask()
+    }
+
+    private fun askHeld() { if (checkHeld && step == Step.CHECK) { stepAt = now(); ask() }; checkHeld = false }
+
+    private fun ask(): Boolean {
+        checkHeld = false; checkAsks++
         if (!go(listOf("chq" to BODY))) { step = Step.NONE; refuse("The game is not ready", "not_ready", "check", checkStart); return false }
         into = "body"
         return true
@@ -470,19 +479,39 @@ class ChatStream(
     /** a preset's own cell is out and not answered: only then is a refused chatq "send" that phrase's (a TYPE cell pressed while nobody holds the
      *  chat is answered the same way: Home then said "Not sent" for a message that had just gone out) */
     private var quickOut = false
+    private var quickOutAt = 0L
+    /** a phrase was handed over a moment ago: the letters in front of it (its person's name) must not be stopped any more, or it goes to a cut name */
+    val phraseGoing: Boolean get() = quickOut && now() - quickOutAt < answerMs()
+
+    /** 15s of a text given up ([drop], [forget]) that may still be answered: such an answer is no check's. The next check waits for them, not longer
+     *  than [strayUntil] (they may have been stopped with the letters): judged on one, a text with a letter lost was sent as whole */
+    private var strays = 0
+    private var strayUntil = 0L
+    private var checkHeld = false
+    private fun strayed() {
+        if (pendingBody > 0) { strays += pendingBody; strayUntil = now() + if (isStreaming()) 2_500L else 600L }
+        pendingBody = 0; checkHeld = false
+    }
 
     /**
      * a preset (0-11) on the current type; the type is confirmed by the add-on first. At once only when nothing of ours is still on its way: the
      * person just picked may still be spelt by the letters going out, or be dropped with them (the bar emptied meanwhile), and the phrase went to
-     * whoever was spelt there before. Else the type is asked again: its answer comes behind everything tapped before it (the 1690 review)
+     * whoever was spelt there before. Else the add-on is asked what it holds (15): the phrase goes only on an answer with this very type and, for a
+     * whisper, this very person - a tab opened just before has an answer of its own on the way, and on that the phrase went to "Anna" for Annabelle
      */
     fun quick(k: Int): Boolean {
         if (k !in ChatLinks.PRESETS.indices || sending) return false
-        if (heardType == type && copyLeftMs() == 0L && !goingOut())
-            return go(listOf("chq" to k)).also { if (it) { quickOut = true; onEvent(Event.QuickSent(k)) } }
+        if (heardType == type && copyLeftMs() == 0L && !goingOut() && (type != "WHISPER" || !targetUnsure && heardT?.let { named(it) } == true))
+            return phrase(k)
         pendingQuick = k; quickAt = now(); lastRetypes = 0; checkAsks = 0; heardInSend = 0   // a quick refusal's facts are its own, not the last send's (issue 714 review: its answer count too)
-        return go(listOf("chq" to (TYPES[type] ?: 16)))
+        into = "body"
+        return go(listOf("chq" to (TYPES[type] ?: 16), "chq" to BODY))
     }
+
+    private fun phrase(k: Int): Boolean = go(listOf("chq" to k)).also { if (it) { quickOut = true; quickOutAt = now(); onEvent(Event.QuickSent(k)) } }
+
+    /** the answer has this very person in the add-on's second buffer */
+    private fun named(h: Heard) = h.tlen == bytes(target) && h.th == hash(target)
 
     /** an answer from the add-on (the view parses the JSON) */
     fun heard(h: Heard) { hear(h); settled() }
@@ -491,10 +520,7 @@ class ChatStream(
         if (h.op == "bounce") return       // issue 716: a note, not an answer to any tap
         heardType = h.ty
         if (h.kind == "chatq") {
-            if (h.op == "type" && pendingQuick >= 0 && h.ty == type) {
-                val k = pendingQuick; pendingQuick = -1
-                if (go(listOf("chq" to k))) { quickOut = true; onEvent(Event.QuickSent(k)) }
-            } else if (h.op == "send") {
+            if (h.op == "send") {
                 val phrases = quickOut || pendingQuick >= 0
                 quickOut = false
                 if (!h.ok && phrases) { pendingQuick = -1; refuse(h.why ?: "The game refused it", "game_refused", "quick", quickAt) }
@@ -506,7 +532,16 @@ class ChatStream(
         if (!h.ok && h.op != "send") targetUnsure = true
         heardT = h
         lastHeard = h; lastHeardAt = now(); lastHeardBytes = bytes(body); if (step != Step.NONE) heardInSend++   // issue 714: logging only
+        if (h.op == "body" && strays > 0) {
+            if (now() < strayUntil) { if (--strays == 0) askHeld(); return }
+            strays = 0
+        }
         if (h.op == "body") pendingBody = maxOf(0, pendingBody - 1)
+        if (h.op == "body" && pendingQuick >= 0) {
+            if (h.ok && h.ty == type && (type != "WHISPER" || named(h))) { val k = pendingQuick; pendingQuick = -1; phrase(k) }
+            else if (!h.ok) { pendingQuick = -1; refuse(h.why ?: "The game refused it", "game_refused", "quick", quickAt) }
+            return
+        }
         // the top screen not as asked (a lost tap, the add-on's own hide): asked again, not more often than every 2 s
         if (!field && h.top != null && h.top != top && now() - topAt > TOP_RETRY_MS) {
             topAt = now()
@@ -555,6 +590,7 @@ class ChatStream(
 
     private fun giveUp() {
         val t = now()
+        if (checkHeld && t >= strayUntil) { strays = 0; askHeld() }
         val wait = answerMs()
         // issue 738 (2026-12-21): the wait starts once the taps have gone out. A long message takes up to a minute on a stream; typed again after
         // a lost letter it outlasted the wait, and the first Send ended in "Not sent" while its letters were still landing
@@ -585,12 +621,12 @@ class ChatStream(
      */
     fun startField(text: String) {
         body = clean(text, maxLen); target = ""; into = "body"
-        heardT = null; pendingBody = 0; step = Step.NONE; tries = 0; pendingQuick = -1; quickOut = false
+        heardT = null; pendingBody = 0; strays = 0; checkHeld = false; step = Step.NONE; tries = 0; pendingQuick = -1; quickOut = false
         lateBody = null; lateTarget = null; lateType = null; halfTyped = false; targetUnsure = false
     }
 
     fun addonRestarted() {
-        heardT = null; heardType = null; pendingBody = 0; halfTyped = false; targetUnsure = false
+        heardT = null; heardType = null; pendingBody = 0; strays = 0; halfTyped = false; targetUnsure = false
         val b = body; val t = target
         body = ""; target = ""
         if (t.isNotEmpty()) typeTarget(t)              // (the locked message too: it is what this add-on has to hold)
