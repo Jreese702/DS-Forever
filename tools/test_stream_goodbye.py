@@ -1,8 +1,8 @@
 """THE PC AFTER A STREAM (Safety dr2), the REAL add-on files under tools/wowstub.py's STRICT game.
 
 A player streamed WoW from the PC, ended the stream and played on at the PC without a /reload: vendor, mail and room windows stayed
-invisible, the buttons stayed ours. Now the add-ons hear that the handheld has gone (DS Forever Desktop's click, "pnav" 38 then 17) or
-miss Desktop's word (38 then 16, every few minutes) for WC.drive.LEASE_S, and give the game back.
+invisible, the buttons stayed ours. Now the add-ons hear that the handheld has gone (DS Forever Desktop's click, "pnav" 38, 37, 17) or
+miss Desktop's word (38, 37, 16, every few minutes) for WC.drive.LEASE_S, and give the game back.
 
   A. the goodbye: every window seen, every binding let go, the hidden game frames back, no room holds or takes again; answered on the wire;
      nothing of this character's kept set is forgotten;
@@ -63,6 +63,7 @@ def idle(L):
 
 def word(L, col, wait=0.05):
     tap(L, "pnav", 38, 0.12)
+    tap(L, "pnav", 37, 0.12)
     return tap(L, "pnav", col, wait)
 
 
@@ -213,6 +214,12 @@ tap(L, "pnav", 17, 3)
 tap(L, "pnav", 38, 5)
 tap(L, "pnav", 17, 3)
 check(not idle(L), "G: 17 alone, or long after its 38, says nothing")
+# Polestar's Load (38, 12, 17, ...) and Back (38, 12, 16, ...) with the 12 lost
+for frame in ((38, 17, 20, 5, 0, 3, 9), (38, 16, 20, 5, 5)):
+    for col in frame:
+        tap(L, "pnav", col, 0.12)
+L.execute('play(1800)')
+check(not idle(L) and L.eval('WowCompanion.drive.ticker') is None, "G: a Polestar command that lost its 12 is no goodbye and arms no lease")
 L = world(kept=KEPT, driven=False)
 L.execute(MORE)
 n0 = nsent(L)

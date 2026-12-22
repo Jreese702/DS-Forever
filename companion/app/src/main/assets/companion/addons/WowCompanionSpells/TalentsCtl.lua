@@ -253,8 +253,9 @@ WC.talentsCtl = {
     -- c7 (Book b113): right after enter(), the cursor where it was as the page lost the controller
     back = function()
         local w = tc.was
-        if not w then return end
-        tc.was, tc.focus, tc.spec, tc.foot, tc.from = nil, w.focus, w.spec, w.foot, w.from
+        tc.was = nil
+        if not w or w.focus == "specs" then return end      -- the spec row: one stray A there would switch the character's spec
+        tc.focus, tc.spec, tc.foot, tc.from = w.focus, w.spec, w.foot, w.from
         report("enter-back")
     end,
     boxOpen = function() return tc.box ~= nil end,

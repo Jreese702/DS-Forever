@@ -35,21 +35,21 @@ namespace DsfDesktop.App
         readonly PadGone padGone = new PadGone();
 
         /// <summary>the Thor's "pad_spot": where the add-ons take the word</summary>
-        public void PadSpot(Dictionary<string, object> m)
+        public void PadSpot(Dictionary<string, object> m, string deviceId)
         {
             var s = PadGone.Parse(m);
             if (s == null) { Log.I("pad word: the Thor's spot is not usable"); return; }
             Clicker();
             var h = padOs.WowWindow();
             var c = h == IntPtr.Zero ? null : padOs.Client(h);
-            padGone.Set(s, h, c?.W ?? 0, c?.H ?? 0);
+            padGone.Set(s, h, c?.W ?? 0, c?.H ?? 0, deviceId);
         }
 
         /// <summary>once a second (the slow tick)</summary>
         void PadGoneTick()
         {
             bool quiet = padClicker == null || (DateTime.UtcNow - padClicker.LastThorAt).TotalSeconds >= PadGone.QuietS;
-            var act = padGone.Step(DateTime.UtcNow, Bridge != null && Bridge.Sessions().Count > 0, quiet);
+            var act = padGone.Step(DateTime.UtcNow, Bridge == null ? new string[0] : Bridge.Sessions().Select(x => x.DeviceId), quiet);
             if (act == PadGone.Act.None) return;
             var taps = PadGoneTaps(act, out var cw, out var ch);
             if (taps != null) Clicker().Say(taps, cw, ch);

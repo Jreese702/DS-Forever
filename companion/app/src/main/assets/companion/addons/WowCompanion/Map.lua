@@ -3102,6 +3102,8 @@ if WC.pad and type(WC.pad.op) == "function" then
     WC.pad.op("pnav", "pnav", function(_, col)
         if type(col) ~= "number" then return end
         local P = WC.pnav
+        local desk = P.deskAt and GetTime() - P.deskAt <= 2
+        P.deskAt = nil
         -- pg1 (the Polestar tab): a framed command in progress takes its taps 0-35, each within 2 s of the one before it; any tap 36-39
         -- (or a late one) ends it unfinished - nothing called - and goes on below as before
         if P.fr then
@@ -3140,8 +3142,10 @@ if WC.pad and type(WC.pad.op) == "function" then
             if col == 13 then WC.cpin.start() elseif col == 14 then WC.cpin.clear() else WC.cpin.keep() end
             return
         end
-        -- DS Forever Desktop's word (Safety dr2): 16 = the handheld is here, 17 = it has gone. Two taps, so no single stray one says it
-        if P.qolAt and (col == 16 or col == 17) and GetTime() - P.qolAt <= 2 then
+        -- DS Forever Desktop's word (Safety dr2): 38, 37, then 16 = the handheld is here, 17 = it has gone. Not behind the 38 alone: 16 and
+        -- 17 are Polestar commands too (38, 12, op), and one lost 12 would say the goodbye while the player plays. No command has a 37 there
+        if P.qolAt and col == 37 and GetTime() - P.qolAt <= 2 then P.deskAt = GetTime() end
+        if desk and (col == 16 or col == 17) then
             P.qolAt = nil
             if type(WC.drive) == "table" and type(WC.drive.tap) == "function" then pcall(WC.drive.tap, col) end
             return

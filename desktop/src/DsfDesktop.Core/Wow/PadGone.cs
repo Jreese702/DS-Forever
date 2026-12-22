@@ -1,19 +1,20 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace DsfDesktop.Wow
 {
     /// <summary>
     /// THE PC AFTER A STREAM. A player ended the stream and played on at the PC: the add-ons still believed the handheld was there, so
     /// vendor, mail and room windows stayed invisible until a /reload. The handheld tells Desktop beforehand where the add-ons' pad takes
-    /// the word ("pad_spot": the cells of 38, 16 and 17 on row "pnav"; Safety.lua dr2), and Desktop - which sees the connection go
+    /// the word ("pad_spot": the cells of 38, 37, 16 and 17 on row "pnav"; Safety.lua dr2), and Desktop - which sees the connection go
     /// however it goes - clicks it there:
-    ///  - HERE (38, 16) every <see cref="HereEveryS"/> s while the handheld streams: the add-ons' lease, so they give the game back by
+    ///  - HERE (38, 37, 16) every <see cref="HereEveryS"/> s while the handheld streams: the add-ons' lease, so they give the game back by
     ///    themselves should Desktop die (20 minutes without it);
-    ///  - GONE (38, 17) once there has been no handheld, or no picture on it, for <see cref="GoneS"/> s; again until the add-ons have
+    ///  - GONE (38, 37, 17) once there has been no handheld, or no picture on it, for <see cref="GoneS"/> s; again until the add-ons have
     ///    answered in their log, at most <see cref="MaxTries"/> times. A handheld back within the time changes nothing, one back later wakes
     ///    the add-ons itself with its restore tap.
-    /// Pure: AppController asks <see cref="Step"/> once a second and posts the two clicks (PadClicker, quiet as every pad press).
+    /// Pure: AppController asks <see cref="Step"/> once a second and posts the clicks (PadClicker, quiet as every pad press).
     /// </summary>
     public sealed class PadGone
     {
@@ -34,7 +35,7 @@ namespace DsfDesktop.Wow
         {
             public long Boot;
             public bool Up;
-            public double Pw, Ph, Y, Mark, Here, Gone;
+            public double Pw, Ph, Y, Mark, Mark2, Here, Gone;
             /// <summary>WoW's window and its client size when the handheld said it</summary>
             public IntPtr Hwnd;
             public int Cw, Ch;
@@ -42,6 +43,8 @@ namespace DsfDesktop.Wow
 
         readonly object gate = new object();
         Spot spot;
+        /// <summary>the handhelds that said their picture is up (two may be paired): one without a picture never speaks for the other</summary>
+        readonly HashSet<string> ups = new HashSet<string>();
         bool armed, away;
         DateTime? goneAt;
         DateTime lastHere = DateTime.MinValue, lastTry = DateTime.MinValue;
@@ -53,22 +56,23 @@ namespace DsfDesktop.Wow
             var s = new Spot
             {
                 Pw = PadClick.Num(m, "pw"), Ph = PadClick.Num(m, "ph"), Y = PadClick.Num(m, "y"),
-                Mark = PadClick.Num(m, "mark"), Here = PadClick.Num(m, "here"), Gone = PadClick.Num(m, "gone"),
+                Mark = PadClick.Num(m, "mark"), Mark2 = PadClick.Num(m, "mark2"), Here = PadClick.Num(m, "here"), Gone = PadClick.Num(m, "gone"),
                 Up = m != null && m.TryGetValue("up", out var u) && u is bool b && b
             };
             var boot = PadClick.Num(m, "boot");
             s.Boot = double.IsNaN(boot) ? 0 : (long)boot;
             if (!(s.Pw >= 100) || !(s.Ph >= 100) || s.Pw > 16384 || s.Ph > 16384) return null;
-            foreach (var x in new[] { s.Mark, s.Here, s.Gone }) if (!(x >= 0) || !(x < s.Pw)) return null;
+            foreach (var x in new[] { s.Mark, s.Mark2, s.Here, s.Gone }) if (!(x >= 0) || !(x < s.Pw)) return null;
             return s.Y >= 0 && s.Y < s.Ph ? s : null;
         }
 
-        /// <summary>[client] = the client size of WoW's window [hwnd] now</summary>
-        public void Set(Spot s, IntPtr hwnd, int cw, int ch)
+        /// <summary>[device] says its spot; [cw] x [ch] = the client size of WoW's window [hwnd] now</summary>
+        public void Set(Spot s, IntPtr hwnd, int cw, int ch, string device)
         {
             if (s == null) return;
             lock (gate)
             {
+                if (s.Up) ups.Add(device ?? ""); else ups.Remove(device ?? "");
                 s.Hwnd = hwnd; s.Cw = cw; s.Ch = ch;
                 // a new load of the add-ons, or the picture up on the handheld that says it: a goodbye is owed again
                 if (spot == null || spot.Boot != s.Boot || s.Up) { armed = true; away = false; tries = 0; goneAt = null; }
@@ -83,13 +87,13 @@ namespace DsfDesktop.Wow
         /// <summary>the character logged out or the interface reloads: idle by itself; the handheld says the next load's spot</summary>
         public void LoggedOut() { lock (gate) { spot = null; armed = false; } }
 
-        /// <summary>once a second. [thorHere] = a handheld is connected; [quiet] = none of its presses for <see cref="QuietS"/> s</summary>
-        public Act Step(DateTime now, bool thorHere, bool quiet)
+        /// <summary>once a second. [connected] = the devices of the open connections; [quiet] = none of its presses for <see cref="QuietS"/> s</summary>
+        public Act Step(DateTime now, IEnumerable<string> connected, bool quiet)
         {
             lock (gate)
             {
                 if (spot == null || !armed) return Act.None;
-                if (thorHere && spot.Up)
+                if (connected.Any(ups.Contains))
                 {
                     goneAt = null; tries = 0;
                     if (away) return Act.None;
@@ -111,7 +115,7 @@ namespace DsfDesktop.Wow
         /// <summary>Desktop closes: the goodbye now if one is owed</summary>
         public Act Leave() { lock (gate) { if (spot == null || !armed) return Act.None; armed = false; return Act.Gone; } }
 
-        /// <summary>the two clicks for [act] in WoW's client pixels as it stands now; null + [why] = not to be clicked</summary>
+        /// <summary>the clicks for [act] in WoW's client pixels as it stands now; null + [why] = not to be clicked</summary>
         public List<PadClick.Tap> Taps(Act act, IntPtr hwnd, int cw, int ch, out string why)
         {
             why = null;
@@ -122,7 +126,7 @@ namespace DsfDesktop.Wow
             if (hwnd != s.Hwnd) { why = "another_wow"; return null; }
             if (cw <= 0 || ch <= 0) { why = "no_client"; return null; }
             var l = new List<PadClick.Tap>();
-            foreach (var gx in new[] { s.Mark, act == Act.Here ? s.Here : s.Gone })
+            foreach (var gx in new[] { s.Mark, s.Mark2, act == Act.Here ? s.Here : s.Gone })
             {
                 int x, y;
                 if (cw == s.Cw && ch == s.Ch)

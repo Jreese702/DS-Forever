@@ -6,6 +6,7 @@ import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -57,11 +58,57 @@ internal object StreamLook {
         })
     }
 
-    fun row(ctx: Context, vararg v: View) = LinearLayout(ctx).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-        for (x in v) addView(x, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            setMargins(dp(ctx, 8f), dp(ctx, 6f), dp(ctx, 8f), dp(ctx, 6f))
-        })
+    /** buttons side by side. Longer words ("Triangle", es / fr) than the panel is wide: smaller letters first, then a second line */
+    fun row(ctx: Context, vararg v: TextView): ViewGroup = FitRow(ctx).apply { for (x in v) addView(x) }
+
+    private class FitRow(ctx: Context) : ViewGroup(ctx) {
+        private val mx = dp(ctx, 8f); private val my = dp(ctx, 6f)
+        private var lines: List<List<View>> = emptyList()
+        private fun shown() = (0 until childCount).map { getChildAt(it) }.filter { it.visibility != GONE }
+        private fun wide(l: List<View>) = l.sumOf { it.measuredWidth + 2 * mx }
+        private fun high(l: List<View>) = l.maxOf { it.measuredHeight } + 2 * my
+        private fun px(sp: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics)
+        /** the row's width with letters of [sp], worked out before anything is measured */
+        private fun wants(l: List<View>, sp: Float) = l.sumOf { v ->
+            val t = v as TextView
+            val words = android.text.TextPaint(t.paint).apply { textSize = px(sp) }.measureText(t.text.toString())
+            maxOf(kotlin.math.ceil(words).toInt() + 1 + t.compoundPaddingLeft + t.compoundPaddingRight, t.minWidth, t.minimumWidth) + 2 * mx
+        }
+
+        override fun onMeasure(w: Int, h: Int) {
+            val max = if (MeasureSpec.getMode(w) == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE / 2 else MeasureSpec.getSize(w)
+            val l = shown()
+            val sp = SIZES.firstOrNull { wants(l, it) <= max }
+            val fits = sp != null
+            for (v in l) {
+                val size = px(sp ?: SIZES[0])
+                if ((v as TextView).textSize != size) v.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
+                v.measure(MeasureSpec.makeMeasureSpec((max - 2 * mx).coerceAtLeast(0), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+            }
+            val out = ArrayList<MutableList<View>>()
+            for (x in l) {
+                val line = out.lastOrNull()
+                if (line == null || (!fits && wide(line) + x.measuredWidth + 2 * mx > max)) out.add(mutableListOf(x)) else line.add(x)
+            }
+            lines = out
+            setMeasuredDimension(resolveSize(out.maxOfOrNull { wide(it) } ?: 0, w), resolveSize(out.sumOf { high(it) }, h))
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            var y = 0
+            for (line in lines) {
+                var x = (r - l - wide(line)) / 2
+                val lh = high(line)
+                for (v in line) {
+                    val top = y + (lh - v.measuredHeight) / 2
+                    v.layout(x + mx, top, x + mx + v.measuredWidth, top + v.measuredHeight)
+                    x += v.measuredWidth + 2 * mx
+                }
+                y += lh
+            }
+        }
+
+        private companion object { val SIZES = floatArrayOf(18f, 17f, 16f, 15f) }
     }
 }
 

@@ -173,7 +173,9 @@ class PartyTabPage(
         drawRight(c, ctl, cfg, s, p)
         flash?.takeIf { SystemClock.uptimeMillis() < flashUntil }?.let {
             val pw = UiKit.inkPaint(24f).apply { color = Color.rgb(150, 30, 20); textAlign = Paint.Align.CENTER }
-            c.drawText(Tr.t(it), act.centerX(), act.top - 24f, pw)
+            val n = PadTabPage.sheetNote(Tr.t(it), pw, act.width())        // (fitted: the long ones ran off the page's edge)
+            pw.textSize = n.size
+            n.lines.forEachIndexed { i, l -> c.drawText(l, act.centerX(), act.top - 24f - (n.lines.size - 1 - i) * (n.size + 4f), pw) }
         }
     }
 

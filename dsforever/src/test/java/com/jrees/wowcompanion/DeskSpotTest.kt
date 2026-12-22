@@ -21,11 +21,11 @@ class DeskSpotTest {
     @Before fun clean() { DeskClicks.reset(); DeskSpot.reset() }
     @After fun gone() { DeskClicks.link = null; DeskClicks.welcomed("", emptyList()); DeskClicks.reset(); DeskSpot.reset() }
 
-    @Test fun theThreeCellsAreTheOnesAPressWouldAimAt() {
+    @Test fun theFourCellsAreTheOnesAPressWouldAimAt() {
         val m = DeskSpot.message(pad(), 5L, true)!!
         assertEquals("pad_spot", m.getString("t"))
         assertEquals(5L, m.getLong("boot")); assertTrue(m.getBoolean("up"))
-        for ((k, col) in listOf("mark" to 38, "here" to 16, "gone" to 17)) {
+        for ((k, col) in listOf("mark" to 38, "mark2" to 37, "here" to 16, "gone" to 17)) {
             val c = DeskClicks.cellPoint(pad(), "pnav", col)!!
             assertEquals(k, c.gx, m.getDouble(k), 0.001)
             assertEquals(c.gy, m.getDouble("y"), 0.001)

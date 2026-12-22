@@ -1513,7 +1513,7 @@ WC.padTabCtl = {
     -- left tab"): the cursor ON THE TAB ROW, on the first tab (WoW Defaults), which it opens (p10: landing opens)
     -- p82 `where` = "back" (Book b113): the room stayed on screen under a loot or NPC window: the cursor where it was, if it is still there
     enter = function(where)
-        tc.on, tc.chooser, tc.box, tc.carry = true, nil, nil, nil
+        tc.on, tc.chooser, tc.box, tc.carry, tc.rdel = true, nil, nil, nil, nil     -- (rdel: a "press again to delete" is over)
         local back = where == "back"
         if back then
             local there = tc.form == 0

@@ -161,7 +161,7 @@ object SettingsPreview {
     }
 
     /** two words are too few for a template (it would match other lines): the pattern itself is the key */
-    private fun button(pattern: String, action: String): String = Tr.t(pattern).replaceFirst("%s", Glyphs.name(action))
+    private fun button(pattern: String, action: String): String = Tr.t(pattern).replaceFirst("%s", Glyphs.name(action).let { if (it in Glyphs.TRANSLATED) Tr.t(it) else it })
 
     /** one controller button: a bronze ring round a spell square */
     private fun button(c: Canvas, cx: Float, cy: Float, rad: Float, i: Int, lit: Float = 0f) {

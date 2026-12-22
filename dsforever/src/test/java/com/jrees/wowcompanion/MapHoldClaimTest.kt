@@ -259,7 +259,11 @@ class MapHoldClaimTest {
         for (f in listOf("es.json", "fr.json")) {
             val t = File(listOf("../companion/app/src/main/assets/companion/i18n/$f", "companion/app/src/main/assets/companion/i18n/$f")
                 .first { File(it).isFile }).readText()
-            for (n in listOf(WorldMapRoomView.NO_HOLD_NOTE, HomeView.KEPT_MAP_NOTE, HomeView.FIGHT_MAP_NOTE)) {
+            // the three notes' patterns (their classes need Android)
+            for (k in listOf("The game kept the controller: press %s to go Home", "The game kept the controller: press %s to close the map",
+                             "In a fight the game keeps the controller: press %s to close the map")) {
+                assertTrue(k, listOf("WorldMapRoomView.kt", "HomeView.kt").any { src(it).contains("Glyphs.say(\"$k\", \"b\")") })
+                val n = Glyphs.say(k, "b")
                 Tr.load(f.take(2), t); assertTrue("$f: $n", Tr.t(n, f.take(2)) != n)
             }
         }

@@ -16,13 +16,13 @@ namespace DsfDesktop.Tests
         static Dictionary<string, object> Msg(bool up = true, long boot = 5) => new Dictionary<string, object>
         {
             ["t"] = "pad_spot", ["boot"] = boot, ["up"] = up, ["pw"] = 1920.0, ["ph"] = 1080.0, ["y"] = 55.5,
-            ["mark"] = 1071.5, ["here"] = 939.5, ["gone"] = 945.5
+            ["mark"] = 1071.5, ["mark2"] = 1065.5, ["here"] = 939.5, ["gone"] = 945.5
         };
 
         static PadGone Ready(bool up = true)
         {
             var g = new PadGone();
-            g.Set(PadGone.Parse(Msg(up)), Wow, 1920, 1080);
+            g.Set(PadGone.Parse(Msg(up)), Wow, 1920, 1080, "thor");
             return g;
         }
 
@@ -32,7 +32,7 @@ namespace DsfDesktop.Tests
             var said = new List<string>();
             for (int i = 0; i < secs; i++)
             {
-                var a = g.Step(t, here, quiet);
+                var a = g.Step(t, here ? new[] { "thor" } : new string[0], quiet);
                 if (a != PadGone.Act.None) said.Add(i + ":" + a);
                 t = t.AddSeconds(1);
             }
@@ -91,7 +91,7 @@ namespace DsfDesktop.Tests
             Run(g, ref t, 40, here: false);
             g.Answered();
             // a new connection says the spot again with its picture up
-            g.Set(PadGone.Parse(Msg()), Wow, 1920, 1080);
+            g.Set(PadGone.Parse(Msg()), Wow, 1920, 1080, "thor");
             A.Eq("0:Here", string.Join(",", Run(g, ref t, 100, here: true)));
             A.Eq("30:Gone", string.Join(",", Run(g, ref t, 40, here: false)), "and its next goodbye");
         }
@@ -101,13 +101,27 @@ namespace DsfDesktop.Tests
         {
             var g = Ready(); var t = T0;
             Run(g, ref t, 10, here: true);
-            g.Set(PadGone.Parse(Msg(up: false)), Wow, 1920, 1080);      // Home pressed on the handheld: the bridge stays, the stream went
+            g.Set(PadGone.Parse(Msg(up: false)), Wow, 1920, 1080, "thor");      // Home pressed on the handheld: the bridge stays, the stream went
             A.Eq("30:Gone", string.Join(",", Run(g, ref t, 40, here: true)));
             g.Answered();
-            g.Set(PadGone.Parse(Msg(up: false)), Wow, 1920, 1080);
+            g.Set(PadGone.Parse(Msg(up: false)), Wow, 1920, 1080, "thor");
             A.Eq(0, Run(g, ref t, 600, here: true).Count, "said again without a picture: not owed again");
-            g.Set(PadGone.Parse(Msg()), Wow, 1920, 1080);
+            g.Set(PadGone.Parse(Msg()), Wow, 1920, 1080, "thor");
             A.Eq("0:Here", string.Join(",", Run(g, ref t, 30, here: true)));
+        }
+
+        [Test]
+        public static void ASecondHandheldWithoutAPictureSpeaksForItselfOnly()
+        {
+            var g = Ready(); var t = T0;
+            var both = new[] { "thor", "duo" };
+            g.Set(PadGone.Parse(Msg(up: false)), Wow, 1920, 1080, "duo");
+            var said = new List<string>();
+            for (int i = 0; i < 300; i++, t = t.AddSeconds(1)) { var a = g.Step(t, both, true); if (a != PadGone.Act.None) said.Add(i + ":" + a); }
+            A.Eq("0:Here", string.Join(",", said), "the first one plays on");
+            said.Clear();                                               // its battery dies; the second stays connected, still no picture
+            for (int i = 0; i < 40; i++, t = t.AddSeconds(1)) { var a = g.Step(t, new[] { "duo" }, true); if (a != PadGone.Act.None) said.Add(i + ":" + a); }
+            A.Eq("30:Gone", string.Join(",", said));
         }
 
         [Test]
@@ -116,7 +130,7 @@ namespace DsfDesktop.Tests
             var g = Ready(); var t = T0;
             g.LoggedOut();
             A.Eq(0, Run(g, ref t, 600, here: false).Count);
-            g.Set(PadGone.Parse(Msg(boot: 6)), Wow, 1920, 1080);
+            g.Set(PadGone.Parse(Msg(boot: 6)), Wow, 1920, 1080, "thor");
             A.Eq("30:Gone", string.Join(",", Run(g, ref t, 40, here: false)));
             A.Eq(PadGone.Act.Gone, g.Leave(), "Desktop closing says it at once");
             A.Eq(PadGone.Act.None, g.Leave());
@@ -129,17 +143,17 @@ namespace DsfDesktop.Tests
         public static void TheClicksFollowTheWindowOrAreNotMade()
         {
             var g = Ready();
-            A.Eq("1071.5,55.5+0 945.5,55.5+120", At(g.Taps(PadGone.Act.Gone, Wow, 1920, 1080, out var why)));
-            A.Eq("1071.5,55.5+0 939.5,55.5+120", At(g.Taps(PadGone.Act.Here, Wow, 1920, 1080, out why)));
+            A.Eq("1071.5,55.5+0 1065.5,55.5+120 945.5,55.5+120", At(g.Taps(PadGone.Act.Gone, Wow, 1920, 1080, out var why)));
+            A.Eq("1071.5,55.5+0 1065.5,55.5+120 939.5,55.5+120", At(g.Taps(PadGone.Act.Here, Wow, 1920, 1080, out why)));
             // the monitor back to its own mode: the add-on's pad is centred again, the rows keep their pixels from the top
-            A.Eq("1391.5,55.5+0 1265.5,55.5+120", At(g.Taps(PadGone.Act.Gone, Wow, 2560, 1440, out why)));
+            A.Eq("1391.5,55.5+0 1385.5,55.5+120 1265.5,55.5+120", At(g.Taps(PadGone.Act.Gone, Wow, 2560, 1440, out why)));
             A.Null(g.Taps(PadGone.Act.Gone, (IntPtr)0x88, 1920, 1080, out why)); A.Eq("another_wow", why);
             A.Null(g.Taps(PadGone.Act.Gone, IntPtr.Zero, 0, 0, out why)); A.Eq("no_wow", why);
             A.Null(g.Taps(PadGone.Act.Gone, Wow, 0, 0, out why)); A.Eq("no_client", why);
             A.Null(new PadGone().Taps(PadGone.Act.Gone, Wow, 1920, 1080, out why)); A.Eq("no_spot", why);
             // a pad whose pixels were not the client's own: only at the size it was said for
             var s = new PadGone();
-            s.Set(PadGone.Parse(Msg()), Wow, 1280, 720);
+            s.Set(PadGone.Parse(Msg()), Wow, 1280, 720, "thor");
             A.NotNull(s.Taps(PadGone.Act.Gone, Wow, 1280, 720, out why));
             A.Null(s.Taps(PadGone.Act.Gone, Wow, 1600, 900, out why)); A.Eq("moved", why);
         }
@@ -149,7 +163,7 @@ namespace DsfDesktop.Tests
         {
             A.Null(PadGone.Parse(null));
             A.Null(PadGone.Parse(new Dictionary<string, object>()));
-            foreach (var k in new[] { "pw", "y", "mark", "here", "gone" }) { var m = Msg(); m[k] = -1.0; A.Null(PadGone.Parse(m), k); }
+            foreach (var k in new[] { "pw", "y", "mark", "mark2", "here", "gone" }) { var m = Msg(); m[k] = -1.0; A.Null(PadGone.Parse(m), k); }
             var far = Msg(); far["gone"] = 1920.0; A.Null(PadGone.Parse(far));
         }
 
@@ -184,9 +198,9 @@ namespace DsfDesktop.Tests
             {
                 c.Say(g.Taps(PadGone.Act.Gone, Wow, 1920, 1080, out _), 1920, 1080);
                 var until = DateTime.UtcNow.AddSeconds(5);
-                while (os.Calls.Count < 2 && DateTime.UtcNow < until) Thread.Sleep(10);
+                while (os.Calls.Count < 3 && DateTime.UtcNow < until) Thread.Sleep(10);
             }
-            A.Eq("1071,55|945,55", string.Join("|", os.Calls));
+            A.Eq("1071,55|1065,55|945,55", string.Join("|", os.Calls));
             var theirs = new PadBatch { Pw = 1920, Ph = 1080, At = os.T, Taps = new List<PadClick.Tap> { new PadClick.Tap { X = 10.5, Y = 15.5 } } };
             A.Eq("not_streaming", new PadClicker(os) { Log = null }.Run(theirs).Str("why"));
         }

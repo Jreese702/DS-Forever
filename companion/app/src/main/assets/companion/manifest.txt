@@ -5,7 +5,7 @@ db0a9115f7945d66f345b32e70b1ee31  WowCompanion/Chat.lua
 922cc518a3522afacf7f7387a47dd4c2  WowCompanion/Coords.lua
 62238d1830cf24f71828b9b2f3cd5be7  WowCompanion/Core.lua
 128a271749b6bb50f6f0cdea183735cc  WowCompanion/Harvest.lua
-95de7fa781a8b572c9aa20c6a516cb35  WowCompanion/Map.lua
+8d77dd1d3e1ccbc65faff4013b51940c  WowCompanion/Map.lua
 4ed262b33e624e55e68fb4c82b620ac8  WowCompanion/MapArt.lua
 01d9c806fc69aa88acb743b8b02a8c87  WowCompanion/Media/compass_band.tga
 31634b7fd706e8ee203494d3eeda9e47  WowCompanion/Media/ds_forever_icon.tga
@@ -27,7 +27,7 @@ e29b915dd247c0b54b6f53835b79b8c1  WowCompanion/Media/wings_plate_held.tga
 dbe39cd0183421e3ad2932ab35223f93  WowCompanion/Media/wings_ret_hostile.tga
 022690b387bcea1b3301c24cdb136021  WowCompanion/Media/wings_ret_shortcuts.tga
 b714c4048d5fd47aec1a857c174cc433  WowCompanion/Media/wings_glow.tga
-b1b1630f0cd7e7c0fe75bf652a2bc4b4  WowCompanion/Safety.lua
+5f36ca31b81604a3bd52130c7059cced  WowCompanion/Safety.lua
 36e8f86c7771b232be9af1b49df0be0d  WowCompanion/Sink.lua
 250aa05fb714a6bf775e29abc8432528  WowCompanion/TapPad.lua
 be2764b8d9d87db1d74bdc7e9be509b9  WowCompanion/Trail.lua
@@ -55,10 +55,10 @@ bad77e2bf3a3db4882b06530f6002b7b  WowCompanionPvp/WowCompanionPvp.toc
 7ab3453a2af458d7fbc29cd6b825d113  WowCompanionSocial/WowCompanionSocial.toc
 23300de0f59f7fc1ebea5fd89748a6a2  WowCompanionSpells/Book.lua
 ed02f128a88e789e631fa245ad74c182  WowCompanionSpells/PadMap.lua
-e3855b5a6dfa9c8d2f2b15f56826806e  WowCompanionSpells/PadTabCtl.lua
+f61d6a463e9d9555e0ca8da9d347abfd  WowCompanionSpells/PadTabCtl.lua
 762b1216b8a7fa6703bc590ec1e2b681  WowCompanionSpells/Radial.lua
 8cce533ccd7d05b960ca7cb312eba355  WowCompanionSpells/Spells.lua
 bc5d5c0bf4fb2266eadf7ee81a572f65  WowCompanionSpells/Talents.lua
-a0bcba50564b40c906998b9da4b0e09f  WowCompanionSpells/TalentsCtl.lua
+69562bf597ef945fc448943871c8a1f8  WowCompanionSpells/TalentsCtl.lua
 d9636f1f5b8a6f9abaa76e66ac991cff  WowCompanionSpells/WowCompanionSpells.toc
 d97d3c1b78e577c6fdb65c17544b07ba  WowCompanion/Media/home_red_swirl.tga

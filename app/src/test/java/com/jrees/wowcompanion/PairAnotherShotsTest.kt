@@ -37,7 +37,7 @@ class PairAnotherShotsTest {
         val dp = activity.resources.displayMetrics.density
         val root = FrameLayout(activity).apply {
             setBackgroundColor(Color.BLACK)
-            addView(v, FrameLayout.LayoutParams((900 * dp).toInt(), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+            addView(v, FrameLayout.LayoutParams((760 * dp).toInt(), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         }
         activity.setContentView(root)
         return root to v
@@ -84,6 +84,33 @@ class PairAnotherShotsTest {
             else (x as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
         find(v)!!.performClick()
         assertEquals(1, pairs)
+    }
+
+    /** the panel is 760 dp: with "Triangle" and in es / fr the words are longer; every button whole, on one line of its own */
+    @Test fun longButtonNamesStayWhole() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        try {
+            for (l in listOf("en", "es", "fr")) for (g in CastSettings.ButtonLayout.values()) {
+                if (l != "en") listOf("../companion/app/src/main/assets/companion/i18n/$l.json", "companion/app/src/main/assets/companion/i18n/$l.json")
+                    .map { File(it) }.first { it.canRead() }.let { Tr.load(l, it.readText()) }
+                Tr.setChoice(app, l)
+                CastSettings.init(activity); CastSettings.buttonLayout = g
+                val (root, v) = status()
+                v.show("PC off", "It does not answer", "Trying again in 8 s")
+                render(root, "row_${l}_$g")
+                val all = ArrayList<Button>()
+                fun walk(x: View) { if (x is Button) all.add(x); if (x is android.view.ViewGroup) for (i in 0 until x.childCount) walk(x.getChildAt(i)) }
+                walk(v)
+                assertEquals(4, all.size)
+                for (b in all) {
+                    val row = b.parent as View
+                    assertEquals("$l $g ${b.text}: one line", 1, b.lineCount)
+                    org.junit.Assert.assertTrue("$l $g ${b.text}: inside", b.left >= 0 && b.right <= row.width && b.bottom <= row.height)
+                    org.junit.Assert.assertTrue("$l $g ${b.text}: whole", b.layout.getLineWidth(0) <= b.width - b.compoundPaddingLeft - b.compoundPaddingRight + 1)
+                    for (o in all) if (o !== b) org.junit.Assert.assertFalse("$l $g ${b.text} / ${o.text}", o.left < b.right && b.left < o.right && o.top < b.bottom && b.top < o.bottom)
+                }
+            }
+        } finally { Tr.setChoice(app, "en"); CastSettings.buttonLayout = CastSettings.ButtonLayout.NINTENDO }
     }
 
     @Test fun aScreenWithNoWayOutStaysBare() {

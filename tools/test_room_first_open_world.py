@@ -705,7 +705,9 @@ for what, (on, off) in OVER.items():
             if key == "croom":
                 for (row, col) in B_CROOM:
                     tap(L, row, col, 0.4)
-            check(over == "npc" and holder(L) == "spells" and at != start and place(L) == at, "19. %s over %s at %s: the same place after it" % (what, key, "/".join(walk)),
+            # (the talent page's spec row is not gone back to: a stray A there would switch the character's spec)
+            want = start if key == "topen" and at[1] == "specs" else at
+            check(over == "npc" and holder(L) == "spells" and at != start and place(L) == want, "19. %s over %s at %s: the same place after it" % (what, key, "/".join(walk)),
                   (start, at, over, holder(L), place(L)))
             # left with a tap, opened as ever: from the start
             tap(L, "spells", int(L.eval('WowCompanion.spellsWinCols').close), 0.6)

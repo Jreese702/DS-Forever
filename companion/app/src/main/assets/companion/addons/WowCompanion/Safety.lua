@@ -358,9 +358,9 @@ WC.KERNEL = "k12"
 -- WC.onBye(fn) gives back what it holds (hidden windows, override bindings, settings of ours), WC.driven is false again and WC.gone
 -- true, and the held parts of WC.onDriven are KEPT, so the next hello runs them again. Out of a fight only: in one it waits for the end
 -- (D.byeWait); a hello or a sign of life meanwhile drops it. Who says it:
---   * DS Forever Desktop's click, once the handheld's connection has been gone for a while (pad row "pnav": 38 then 17; Map.lua). It
+--   * DS Forever Desktop's click, once the handheld's connection has been gone for a while (pad row "pnav": 38, 37, 17; Map.lua). It
 --     runs on the PC, so a broken connection does not lose it;
---   * the LEASE under it, for a Desktop that died: Desktop says "the handheld is here" every few minutes (38 then 16); LEASE_S without
+--   * the LEASE under it, for a Desktop that died: Desktop says "the handheld is here" every few minutes (38, 37, 16); LEASE_S without
 --     one = the same goodbye. A player who is AWAY (AFK) stops both: Desktop's click is input to the game and would keep them from ever
 --     going away or being logged out, so the add-ons tell Desktop ({"type":"drive","on":true,"away":1 / 0}) and that time does not count.
 --     NOTHING ELSE ARMS THE LEASE: on the handheld itself nobody sends it, so there it can never run out.
@@ -468,7 +468,7 @@ function WC.drive.look()
     end
     WC.bye("lease")
 end
--- pad row "pnav", 38 then [col] (Map.lua): 16 = the handheld is here, 17 = it has gone. A goodbye is always answered: Desktop reads it
+-- pad row "pnav", 38, 37, [col] (Map.lua): 16 = the handheld is here, 17 = it has gone. A goodbye is always answered: Desktop reads it
 function WC.drive.tap(col)
     if col == 16 then return WC.drive.here() end
     if WC.driven ~= true then WC.drive.say(1); return false end

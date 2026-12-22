@@ -66,7 +66,7 @@ namespace DsfDesktop.Bridge
         /// wss session gets here); [done] gets "pad_click_result"'s body once the batch ran or was refused</summary>
         void PadClick(Dictionary<string, object> m, Action<Dictionary<string, object>> done);
         /// <summary>"pad_spot": where the add-ons are told that the Thor is here / has gone (PadGone; a pinned wss session only)</summary>
-        void PadSpot(Dictionary<string, object> m);
+        void PadSpot(Dictionary<string, object> m, string deviceId);
         /// <summary>Polestar progress follows (0.2.42): "ps_read" -> "ps_files" (PolestarSvSync; [acctHash] as SvRead's)</summary>
         Dictionary<string, object> PsRead(string acctHash);
         /// <summary>"ps_write" -> "ps_written": the Thor's merged Polestar tables written (PolestarSvSync.Write's rules)</summary>
@@ -505,7 +505,7 @@ namespace DsfDesktop.Bridge
                             if (!sc.Tls) { sc.Enqueue(new Dictionary<string, object> { ["t"] = "pad_click_result", ["id"] = m.Long("id"), ["state"] = "refused", ["why"] = "not_pinned" }); break; }
                             host.PadClick(m, r => sc.Enqueue(With("pad_click_result", r)));
                             break;
-                        case "pad_spot": if (s.Tls) host.PadSpot(m); break;
+                        case "pad_spot": if (s.Tls) host.PadSpot(m, s.DeviceId); break;
                         case "pad_click_unseen":
                             // 0.2.43 (the user's ruling 2026-11-19, "Off once quiet clicks work"): the Thor saw posted presses stop
                             // landing; one terse line, no fallback (nothing is clicked any other way)
