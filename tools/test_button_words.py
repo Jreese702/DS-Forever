@@ -181,7 +181,7 @@ ACT = ["a", "b", "x", "y", "lshoulder", "rshoulder", "ltrigger", "rtrigger", "se
 SETS = [dict(zip(ACT, w.split(","))) for w in ("A,B,X,Y,L,R,ZL,ZR,Minus,L Stick,R Stick", "A,B,X,Y,LB,RB,LT,RT,View,L Stick,R Stick",
                                                "Cross,Circle,Square,Triangle,L1,R1,L2,R2,Share,L Stick,R Stick")]
 CS = open(os.path.join(ROOT, SRC[0], "com/jrees/wowcompanion/CastSettings.kt"), encoding="utf-8").read()
-TRANSLATED = set(re.findall(r'"(\w+)"', re.search(r'val TRANSLATED = setOf\(([^)]*)\)', CS).group(1)))
+TRANSLATED = set(re.findall(r'"([^"]+)"', re.search(r'val TRANSLATED = setOf\(([^)]*)\)', CS).group(1)))
 # a name drawn alone goes through Tr (the Party mode preview's "View" = Vista): the sentences must say the same word
 alone = sorted(set(w for s in SETS for w in s.values() for l in I18N if I18N[l]["plain"].get(w, w) != w) - TRANSLATED)
 check(not alone, "2. a button's name with a translation has it in the sentences too", alone)

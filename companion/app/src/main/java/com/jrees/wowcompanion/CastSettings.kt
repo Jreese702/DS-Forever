@@ -167,7 +167,7 @@ object Glyphs {
      *  so it follows the setting; [pattern] is its key among the translations' templates, so Tr.t knows it with every set's names */
     fun say(pattern: String, vararg actions: String): String = actions.fold(pattern) { s, a -> s.replaceFirst("%s", name(a)) }
     /** the names a translation has a word of its own for (Tr puts it in the sentence); the letters stay */
-    val TRANSLATED = setOf("Minus", "View", "Share", "Cross", "Circle", "Square", "Triangle")
+    val TRANSLATED = setOf("Minus", "View", "Share", "Cross", "Circle", "Square", "Triangle", "L Stick", "R Stick")
     private val STICKS = mapOf("lstick" to "L Stick", "rstick" to "R Stick")
     private val NIN_NAMES = mapOf("a" to "A", "b" to "B", "x" to "X", "y" to "Y", "lshoulder" to "L", "rshoulder" to "R",
         "ltrigger" to "ZL", "rtrigger" to "ZR", "select" to "Minus") + STICKS
