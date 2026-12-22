@@ -80,7 +80,7 @@ class TalentsView(
 
     fun onAck(a: TalentsModel.Ack) {
         if (a.op == "applied" || (a.op == "apply" && !a.ok)) applying = false
-        // issue 694: the spec switch (A on Primary / Secondary) says what happened for a moment
+        // issue 694: the spec switch (A or a finger on Primary / Secondary) says what happened for a moment
         if (a.op == "spec") {
             specNote = TalentsModel.specNote(a.ok, a.why, a.id)
             specNoteAt = android.os.SystemClock.uptimeMillis()
@@ -132,6 +132,8 @@ class TalentsView(
         return RectF(x0 + i * (tw + 8f), 72f, x0 + i * (tw + 8f) + tw, 146f)
     }
     private val specRects = listOf(RectF(330f, 8f, 500f, 54f), RectF(512f, 8f, 762f, 54f))
+    /** a finger's reach of a spec tab (they are 46 px tall): up to the edge, a little beside and below, clear of the school tabs and the door */
+    private fun specTouch(i: Int) = specRects[i].let { RectF(it.left - 6f, 0f, it.right + 6f, it.bottom + 8f) }
     /** the Legacy door: a third tab right of the spec tabs (the controller's spec 3, TalentsCtl c5) */
     private val legacyDoor = RectF(774f, 8f, 944f, 54f)
     private fun x0() = split + 26f
@@ -201,10 +203,6 @@ class TalentsView(
         // the Legacy door (the user's pick): a finger or A on the controller's third spec place opens the Legacy room
         UiKit.specTab(c, legacyDoor, "Legacy", active = false, cursor = (held && ctl?.focus == "specs" && specAt == 2))
         UiKit.talentPool(c, w - 16f, 31f, if (low()) 0 else t?.pool?.have ?: 0)
-        specNote?.takeIf { android.os.SystemClock.uptimeMillis() - specNoteAt < SPEC_NOTE_MS }?.let { line ->
-            val p = UiKit.bodyPaint(22f, Theme.gold).apply { textAlign = Paint.Align.CENTER }
-            c.drawText(Tr.t(line), w / 2f, h - 22f, p)
-        }
 
         for (i in 0 until 3) {
             val s = t?.schools?.getOrNull(i)
@@ -251,6 +249,7 @@ class TalentsView(
         UiKit.paneDivider(c, split, 158f, h)
         if (t != null && !low()) detailPane(c)
         foot(c, focus)
+        specLine(c, g)
         if (low()) lockedCover(c, w, h)
 
         when (box()) {
@@ -321,6 +320,22 @@ class TalentsView(
         UiKit.button(c, applyRect(), "Apply", glyph(5), press.state("apply", canApply()))
         if (focus == "foot") UiKit.focus(c, listOf(undoRect(), resetRect(), applyRect())[((ctl?.foot ?: 1) - 1).coerceIn(0, 2)])
     }
+
+    /**
+     * the answer to a press on a spec tab ([onAck]), at the foot of the talents' ground [g], on a dark plate (Chat's notice). Review of issue
+     * 743 (2026-12-22): it was drawn before the two panes, and they covered it: a refused switch looked like no answer at all, A's too
+     */
+    private fun specLine(c: Canvas, g: RectF) {
+        val line = Tr.t(specNote?.takeIf { android.os.SystemClock.uptimeMillis() - specNoteAt < SPEC_NOTE_MS } ?: return)
+        val p = UiKit.bodyPaint(26f, Theme.gold).apply { textAlign = Paint.Align.CENTER }
+        while (p.measureText(line) > g.width() - 80f && p.textSize > 18f) p.textSize -= 1f
+        val half = p.measureText(line) / 2f + 24f
+        val r = RectF(g.centerX() - half, g.bottom - 60f, g.centerX() + half, g.bottom - 12f)
+        specPlate.color = Color.argb(230, 9, 8, 8)
+        c.drawRoundRect(r, 10f, 10f, specPlate)
+        c.drawText(line, r.centerX(), r.centerY() - (p.ascent() + p.descent()) / 2f, p)
+    }
+    private val specPlate = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private fun boxButtons(r: RectF): Pair<RectF, RectF> {
         val cx = width / 2f
@@ -483,6 +498,14 @@ class TalentsView(
                 touchBox = null
             }
             invalidate()
+            return
+        }
+        // 2026-12-21, issue 743 (the tabs did not answer a finger): Primary / Secondary do what A on them does, at once; the add-on switches or
+        // says why ([onAck]). It reads these columns as the tabs on its Talents page only, so a room that does not hold the controller asks
+        // for that page first (as entering the room does; never in a fight)
+        for (i in 0..1) if (specTouch(i).contains(x, y)) {
+            if (!held && !t.combat) onTap(TalentsModel.ROW_ACTIONS, TalentsModel.PAD_OPEN)
+            onTap(TalentsModel.ROW_ACTIONS, TalentsModel.PAD_SPEC_1 + i)
             return
         }
         for (i in 0 until 3) if (tabRect(i).contains(x, y) && i < t.schools.size) {

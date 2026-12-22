@@ -31,7 +31,7 @@ local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function" then return end
 local S, SN, CALL = WC.S, WC.SN, WC.CALL
 
-local TV = "t9"                 -- bump on every change; the app shows it, so a stale build is visible (t9: the Legacy block, feat/legacy-room)
+local TV = "t10"                -- bump on every change; the app shows it, so a stale build is visible (t10: a finger on Primary / Secondary, issue 743; t9: the Legacy block, feat/legacy-room)
 local MAX_NODES = 160           -- nodes read per tree (a class tree has 50-54; a margin for hidden ones)
 local MAX_DESC = 600            -- characters of a rank's description
 local MAX_GRID = 16             -- a node further than this many steps from its school's corner is odd: listed, not placed
@@ -526,7 +526,8 @@ WC.talents = {
     -- read-only views for the room's controller half (TalentsCtl.lua)
     nodes = function() if not last then WC.collectTalents() end return last and last.list or {} end,
     school = function() return school end,
-    schools = function() return last and #last.groups or 0 end,
+    -- (review of issue 743, 2026-12-22: a spec the game keeps no tree for yet has no schools; #nil threw, so the D-pad was dead on its page)
+    schools = function() return last and #(last.groups or {}) or 0 end,
     staged = function() return last and last.staged == true or false end,
     spent = function() return last and last.spent or 0 end,
     busy = function() return WC.talents.pending ~= nil end,
@@ -664,7 +665,8 @@ WC.talents = {
 -- Pad owner's YES (quests, AGENT_LOG 9f7202e): two rows of FIXED columns.
 --   `talents`  (namespace "talent"):     0 open, 1 close, 2 Add Point, 3 Remove Point, 4 Undo, 5 Apply (sent only after the room's own
 --                                         confirmation), 6-8 show school 1 / 2 / 3, 9 Reset (staged, like the game's),
---                                         10 close the controller's box (a touch on its Cancel; no game action)
+--                                         10 close the controller's box (a touch on its Cancel; no game action),
+--                                         11 / 12 the Primary / Secondary tab (t10), while the Talents page is the one open
 --   `talentn`  (namespace "talentcell"): 0-35 pick the talent at cell (column + 4 x row) of the school on screen: a no-action pick tap
 -- The namespaces are never keyed (no slotFor): the handler reads the column. A row the pad had no room for is reported in `rows`.
 local OPS = {
@@ -698,11 +700,18 @@ if type(WC.pad) == "table" and type(WC.pad.op) == "function" then
         if type(col) == "number" and col >= 2 and col <= 13 and legacyPage() then WC.legacy.op(col) return end
         local fn = type(col) == "number" and OPS[col]
         if fn then fn() return end
+        -- t10 (2026-12-21, issue 743: the Primary / Secondary tabs did not answer a finger): on the Talents page columns 11 / 12 are those two
+        -- tabs, the very call A on them makes (TalentsCtl). Anywhere else they stay the Controller tab's first two codes: Book.lua closes
+        -- that tab before this page opens, so a late tap of its never switches a spec
+        local spec = (col == 11 or col == 12) and col - 10 or nil
+        if spec and type(WC.spellsRoom) == "table" and WC.spellsRoom.page() == "talents" then WC.talents.spec(spec) return end
         -- columns 11-39: the Spellbook's Controller tab (the pad owner's YES 2026-09-30: one owner sharing its own row)
         if type(col) == "number" and col >= 11 and col <= 39 and type(WC.padTabTouch) == "function" then
             local ok, done = pcall(WC.padTabTouch, col - 11)
             if ok and done then return end
         end
+        -- (t10: neither page is open - a fight or another room keeps the controller - and a finger on the tab still hears that nothing came of it)
+        if spec then ack("spec", false, inCombat() and "combat" or "page", spec) return end
         ack("pad", false, "unknown column")
     end)
     local okB, rowB = pcall(WC.pad.op, "talentn", "talentcell", function(_, col)
@@ -1274,7 +1283,8 @@ local function legacyMain()
         if et then for k, v in pairs(et) do if type(k) == "string" and type(v) == "number" then types[#types + 1] = k .. "=" .. v end end end
         table.sort(types)
         say("configtypes " .. table.concat(types, " "))
-        say("cap " .. tostring(TN(function() return C_Traits.GetMaxAvailableTraitCurrency(CURRENCY, false) end)))
+        -- (or nil: TN may give no value at all, and tostring() throws on that)
+        say("cap " .. tostring(TN(function() return C_Traits.GetMaxAvailableTraitCurrency(CURRENCY, false) end) or nil))
     end
 
     -- ------------------------------------------------------------ the API (the controller half, the pad rows, Book.lua's page)

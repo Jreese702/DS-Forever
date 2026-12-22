@@ -15,6 +15,8 @@ heirlooms, appearances (one worn). Checks:
      controller as the guest "collections" (no game action); a press goes out as `collpad`; code 8 lets go
   f  co2, THE ACTIONS on the room's own row "coll" (the Calendar row's guest): a pick, then one call per tap; Use toy = a secure cell
   e  markup is stripped from the game's text (colours, textures, links)
+  g  co4 (2026-12-21): no companion pet out, at login or after one is put away: the pets' state comes all the same (nobody summoned, the
+     journal's lock, the reasons), and Favorite and Random favorite work
 Needs lupa. Exit code 1 on any failure."""
 import json
 import os
@@ -98,7 +100,8 @@ PET_SUMMONED = "BattlePet-0-2"
 C_PetJournal = {
   GetOwnedPetIDs = function() return { "BattlePet-0-2", "BattlePet-0-1" } end,
   GetPetInfoTableByPetID = function(g) return PETDATA[g] end,
-  GetSummonedPetGUID = function() return PET_SUMMONED end,
+  -- (no pet out: the game answers nil; in this stub an unset global would answer a stand-in)
+  GetSummonedPetGUID = function() return PET_SUMMONED or nil end,
   IsJournalUnlocked = function() return PET_LOCKED ~= true end,
   GetPetSummonInfo = function(g) if g == "BattlePet-0-1" then return false, 3, "This pet is resting." end; return true, 0, nil end,
   SummonPetByGUID = W("SummonPetByGUID"), SummonRandomPet = W("SummonRandomPet"), DismissSummonedPet = W("DismissSummonedPet"), SetFavorite = W("C_PetJournal.SetFavorite"), SetFilterChecked = W("C_PetJournal.SetFilterChecked"),
@@ -294,13 +297,40 @@ def step2(L):
     check(int(L.eval('#SPY')) == 0, "co2: still no CVar / binding / macro / Blizzard window call", list(L.eval('SPY').values()))
 
 
+def no_pet(pre):
+    """co4: with no pet out the state must still come (type() of no value is an error in Lua 5.1, and the part was lost)"""
+    alone = {'ul': True, 'x': [['BattlePet-0-1', 'This pet is resting.']]}
+    # at login
+    L, _ = boot_world(files=tuple(ALL), pre=pre + 'PET_SUMMONED = false\n', strict=True, login=LOGIN, expose=False)
+    L.execute('runTimers(NOW + 30)')
+    check(merged(coll(L)).get('ps') == alone and not [d for d in coll(L) if d.get('err')], "g: no pet out at login: the state comes, nobody summoned",
+          (merged(coll(L)).get('ps'), [d.get('err') for d in coll(L) if d.get('err')]))
+    # one is called, then put away: the game's own event each time
+    n = int(L.eval('#SENT'))
+    L.execute('PET_SUMMONED = "BattlePet-0-2"; fire("COMPANION_UPDATE", "CRITTER"); runTimers(NOW + 2)')
+    check((merged(coll(L, n)).get('ps') or {}).get('a') == 'BattlePet-0-2', "g: a pet called: summoned", merged(coll(L, n)).get('ps'))
+    n = int(L.eval('#SENT'))
+    L.execute('PET_SUMMONED = false; fire("COMPANION_UPDATE", "CRITTER"); runTimers(NOW + 2)')
+    check(merged(coll(L, n)).get('ps') == alone and not [d for d in coll(L, n) if d.get('err')], "g: put away: no longer summoned",
+          (merged(coll(L, n)).get('ps'), [d.get('err') for d in coll(L, n) if d.get('err')]))
+    # the two buttons that wait for this part
+    c = merged(coll(L))
+    door_tap(L, c['door']['open'])
+    C, w = merged(coll(L))['keys']['cols'], len(list(L.eval('WRITES').values()))
+    for col in (C['kp'], C['h0'], C['t0'], C['o0'] + 1, C['fav'], C['rp']):          # the second pet picked: its favorite, then a random one
+        L.eval('hwTap("coll", %d)' % col)
+        L.execute('runTimers(NOW + 0.3)')
+    check(writes(L, w) == ['C_PetJournal.SetFavorite:BattlePet-0-2', 'SummonRandomPet:false'], "g: Favorite and Random favorite with no pet out", writes(L, w))
+    check(int(L.eval('#SPY')) == 0 and int(L.eval('#VIOL')) == 0, "g: no trace", list(L.eval('SPY').values()))
+
+
 def main():
     # the journal must exist at load (Character.lua reads the API tables when it runs a collect): lay it in pre
     pre = 'SCREEN.uh = 1080 / (126.6 / 135)\n' + JOURNAL + WORDS
     L, errs = boot_world(files=tuple(ALL), pre=pre, strict=True, login=LOGIN, expose=False)
     check(not errs, "every add-on file loads (no red error box)", errs)
     K = L.eval('WowCompanion.collections')
-    check(K is not None and K.V == "co3", "the block is loaded: WC.collections, version co3 (co1 the pages, co2 the actions, co3 the random pet)", K and K.V)
+    check(K is not None and K.V == "co4", "the block is loaded: WC.collections, version co4 (co1 the pages, co2 the actions, co3 the random pet, co4 no pet out)", K and K.V)
     check(L.eval('#WRITES') == 0 and L.eval('#SPY') == 0, "login: nothing written, no spy", (list(L.eval('WRITES').values()), list(L.eval('SPY').values())))
 
     # ------------------------------------------------------------ a: the parts after login
@@ -396,6 +426,7 @@ def main():
     check(int(L.eval('#SPY')) == 0, "no CVar / binding / macro / Blizzard window call", list(L.eval('SPY').values()))
 
     step2(L)
+    no_pet(pre)
 
     dump = os.environ.get('COLL_DUMP')
     if dump:

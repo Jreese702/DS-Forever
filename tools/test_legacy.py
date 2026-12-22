@@ -282,8 +282,8 @@ def part_a():
     for k in ("book", "talents", "talentsctl"):
         e = comp(SRC[k], k)
         chk("A1. Lua 5.1 compiles " + os.path.basename(F[k]), e is None, e or "")
-    chk("A2. versions: Talents t9 + Legacy l2, TalentsCtl c6 + Legacy c6, Book b104",
-        'local TV = "t9"' in SRC["talents"] and 'local LV = "l2"' in SRC["talents"] and 'local CV = "c6"' in SRC["talentsctl"]
+    chk("A2. versions: Talents t10 + Legacy l2, TalentsCtl c6 + Legacy c6, Book b104",
+        'local TV = "t10"' in SRC["talents"] and 'local LV = "l2"' in SRC["talents"] and 'local CV = "c6"' in SRC["talentsctl"]
         and 'local LCV = "c6"' in SRC["talentsctl"] and 'local BV = "b111"' in SRC["book"] and "b104 THE LEGACY PAGE" in SRC["book"])
     chk("A3. the old PET_TREES probe is gone (they are the Legacy trees)", "local PET_TREES" not in SRC["talents"]
         and "petCfg" not in SRC["talents"])
@@ -655,6 +655,10 @@ def part_i():
     M = boot()
     M.execute('fire("ADDON_ACTION_BLOCKED", "x", "y")')
     chk("I12. without the probe nothing goes on the probe path", docs(M, 'wcprobe') == [])
+    # t10: a game that names no cap (the read gives no value): the last line comes all the same
+    M.execute('C_Traits.GetMaxAvailableTraitCurrency = function() end')
+    padtab(M, 39, 38, 0, 6, 14)
+    chk("I13. no cap known: said so", [d['w'] for d in docs(M, 'wcprobe')][-1:] == ["WCPROBE LEGACY cap nil"], [d['w'] for d in docs(M, 'wcprobe')][-1:])
 
 
 # ------------------------------------------------------------------------------------------------------------ J leaving

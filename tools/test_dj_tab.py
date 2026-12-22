@@ -122,11 +122,11 @@ def shown(L):
 
 
 qs = SRC['quests']
-check('local QV = "q85"' in qs and 'I want to add the dungeon journal page as a tab to the quest room' in qs, '0. Quests.lua says q84, quotes the user')
+check('local QV = "q86"' in qs and 'I want to add the dungeon journal page as a tab to the quest room' in qs, '0. Quests.lua says q84, quotes the user')
 check('pcall(WC.djt.shown)' in qs, '0. the room\'s show asks for the tab\'s documents')
 check('(id == "quests" or id == "map") and type(WC.djt) == "table" then pcall(WC.djt.shown)' in qs,
       '0. q85: the map guest asks for them too (the Map room\'s Dungeons button opens the same Dungeon Journal)')
-check('local QV = "q85"' in qs and 'which should be named dungeon journal' in qs, '0. q85 quotes the user')
+check('local QV = "q86"' in qs and 'which should be named dungeon journal' in qs, '0. q85 quotes the user')
 
 # (1) no add-on
 L = world(fix=False)
