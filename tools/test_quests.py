@@ -13,6 +13,8 @@ game, and Forever's own nodes were on no list at all. Proves:
   6  more kinds on a map than one document has bits for: 30 names, and every other spot still goes out in its group, without a name
   7  the pass keeps to its 4 ms a frame
   8  no trace: no CVar / binding / macro, no error
+  9  QuestieDB's spots are taken as they are (its Forever data is already in this game's map percentages; EraToForever, here with its real
+     Mulgore numbers, is for a consumer's own Era points): the nodes above, and a quest's objective and turn-in
 Needs lupa. Exit code 1 on any failure."""
 import re
 import sys
@@ -56,7 +58,7 @@ LibQuestieDB = {
         BuildNameIndexAsync = function() BUILT = BUILT + 1; coroutine.yield() end,
     },
     Support = { Get = function(k) if k == "ZoneDB" then return { private = { areaIdToUiMapId = { [215] = 1412, [141] = 1438 } } } end end },
-    EraToForever = function(a, x, y) return x, y end,
+    EraToForever = function(a, x, y) if a == 215 then return x * 0.8348 + 7.0075, y * 0.8349 + 13.1539 end return x, y end,
 }
 '''
 # Mulgore (215): Copper Vein, Peacebloom, the starting zone's own three, a mailbox, a forge, two anvils, a chest, a quest's object
@@ -174,6 +176,19 @@ check(4 < L.eval('WORST') <= 5 and L.eval('WORK') > 100 and L.eval('BUILT') == 1
 check(not [x for w in (L, G, M, F) for x in list(w.eval('SPY').values()) + list(w.eval('ERRS').values()) + list(w.eval('VIOL').values())], '8. no trace, no errors',
       [list(w.eval('ERRS').values()) for w in (L, G, M, F)])
 check(not re.search(r'SetCVar|SetBinding|CreateMacro', qs[qs.index('local function pinsIndexBody'):qs.index('local function pinsStart')]), '8. the pass sets nothing')
+
+# ---------------------------------------------------------------- 9 the spots as they are
+L.execute('''
+LibQuestieDB.NpcDB.name = function(id) return id == 2955 and "Plainstrider" or id == 2993 and "Baine Bloodhoof" or nil end
+LibQuestieDB.NpcDB.spawns = function(id) return id == 2955 and { [215] = { { 50.25, 70.5 } } } or id == 2993 and { [215] = { { 46.67, 63.38 } } } or nil end
+LibQuestieDB.QuestDB.objectives = function() return { { { 2955 } } } end
+LibQuestieDB.QuestDB.finishedBy = function() return { { 2993 } } end
+DOC = { mapID = 1412, list = { { id = 747, watch = 0, obj = { { t = "Plainstrider slain: 0/7" } } } } }
+WowCompanion.questieAttach(DOC); Q = DOC.list[1].qdb or { obj = { {} }, turnin = { {} } }
+''')
+spot = (L.eval('Q.obj[1].x'), L.eval('Q.obj[1].y'), L.eval('Q.turnin[1].x'), L.eval('Q.turnin[1].y'))
+check(spot == (0.5025, 0.705, 0.4667, 0.6338), "9. a quest's objective and turn-in stand where QuestieDB says", spot)
+check(not re.search(r'\.EraToForever\b', qs), '9. no read of its goes through EraToForever')
 
 print('%d passed, %d failed' % (passes, fails))
 sys.exit(1 if fails else 0)
