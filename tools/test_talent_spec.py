@@ -4,6 +4,10 @@ WC.talents.spec(g) is the game's own spec switch (C_SpecializationInfo.SetActive
 only with two spec groups learned, never the active one, never over staged changes, ONE call per press. A on the controller's Primary /
 Secondary tab calls it (TalentsCtl pressSpecs); the Legacy door (the third place) is unchanged.
 
+Issue 743 ("cannot switch tab to enable my primary spec"): a FINGER on those two tabs does the same (Talents t10): columns 11 / 12 of the
+`talents` row while the Talents page is open. Every case is run twice, once by A and once by the finger, and must end the same. On every
+other page the two columns stay what they were (Legacy's sections, the Controller tab's first codes) and never switch a spec.
+
 Reuses test_legacy.py's world (its helpers only: its parts are not run). Needs lupa. Exit code 1 on any failure."""
 import os
 import sys
@@ -14,14 +18,32 @@ CUT = SRC.index("# -------------------------------------------------------------
 NS = {"__file__": os.path.join(HERE, "test_legacy.py"), "__name__": "legacy_world"}
 sys.path.insert(0, HERE)
 exec(compile(SRC[:CUT], "test_legacy.py", "exec"), NS)
-boot, docs, press, chk = NS["boot"], NS["docs"], NS["press"], NS["chk"]
+boot, docs, press, chk, row, open_legacy = NS["boot"], NS["docs"], NS["press"], NS["chk"], NS["row"], NS["open_room"]
 
 SPEC = r'''
-NGROUPS, ACTIVE, SWITCHES = 2, 1, {}
+NGROUPS, ACTIVE, SWITCHES, STAGE, FIGHTS = 2, 1, {}, false, false
 function GetNumSpecGroups() return NGROUPS end
 C_SpecializationInfo = C_SpecializationInfo or {}
 C_SpecializationInfo.GetActiveSpecGroup = function() return ACTIVE end
 C_SpecializationInfo.SetActiveSpecGroup = function(g) SWITCHES[#SWITCHES + 1] = g end
+C_SpecializationInfo.GetCombatConfigIDForSpecGroup = function(g) return 700 + g end
+-- a small class tree for the two specs' configs (701 / 702: one talent in each of three schools); any other config is the Legacy stub's
+local T = C_Traits
+local function mine(name, fn)
+    local old = T[name]
+    T[name] = function(c, ...) if c == 701 or c == 702 or c == 1091 then return fn(c, ...) end return old and old(c, ...) end
+end
+mine("ConfigHasStagedChanges", function() return STAGE end)
+mine("GetConfigInfo", function(c) return { ID = c, type = 1, name = "", treeIDs = { 1091 } } end)
+mine("CanEditConfig", function() return true end)
+mine("GetTreeNodes", function() return { 1, 2, 3 } end)
+mine("GetTreeCurrencyInfo", function() return { { traitCurrencyID = 9, quantity = 0, maxQuantity = 51, spent = 3 } } end)
+mine("GetNodeInfo", function(c, id) return { ID = id, isVisible = true, posX = 600 + 2200 * (id - 1), posY = 600, currentRank = 1, activeRank = 1,
+    ranksPurchased = 1, maxRanks = 1, canPurchaseRank = false, canRefundRank = true, isAvailable = true, meetsEdgeRequirements = true,
+    activeEntry = { entryID = 90 + id }, entryIDs = { 90 + id }, visibleEdges = {}, groupIDs = { 499 + id }, conditionIDs = {} } end)
+mine("GetGroupDisplayInfoByTreeID", function() return { { groupID = 500, displayName = "A", icon = 1 }, { groupID = 501, displayName = "B", icon = 2 },
+    { groupID = 502, displayName = "C", icon = 3 } } end)
+mine("GetGroupCurrencyInfo", function() return {} end)
 '''
 
 
@@ -80,6 +102,73 @@ chk("4b. TalentsCtl: the Legacy door branch comes first (tc.spec == 3)",
     SRC_CTL.index('key == "PAD1" and tc.spec == 3') < SRC_CTL.index('t.spec(tc.spec)'))
 SRC_T = open(NS["F"]["talents"], encoding="utf-8").read()
 chk("4c. WC.talents exposes spec", "    spec = function(g)" in SRC_T)
+
+
+# 5. issue 743: a finger on the two tabs = A on them, whatever the state
+def ask(state, g, how):
+    """the Talents page open, [state] laid on it, then spec tab [g] by "A" or by the "finger": (game calls, answers, combat pulses)"""
+    L = world()
+    L.execute(state)
+    row(L, "talents", 0)
+    assert L.eval('BK.ctl.pg') == "talents"
+    L.execute('if FIGHTS then COMBAT = true end')          # (the page stays through a fight: the room holds the controller)
+    if how == "A":
+        press(L, "PADDUP", *(["PADDRIGHT"] * (g - 1)))
+        assert L.eval('WowCompanion.talentsCtl.state().focus') == "specs" and L.eval('WowCompanion.talentsCtl.state().spec') == g
+    start, pulses = int(L.eval('#SENT')), int(L.eval('PULSES'))
+    if how == "A":
+        press(L, "PAD1")
+    else:
+        row(L, "talents", 10 + g)
+    return switches(L), [{k: d.get(k) for k in ('op', 'ok', 'why', 'id')} for d in docs(L, 'talentsack', start)], int(L.eval('PULSES')) - pulses
+
+
+for name, state, g, want, why in (
+        ("Primary from Secondary", 'ACTIVE = 2', 1, [1], None),
+        ("Secondary from Primary", '', 2, [2], None),
+        ("the active spec", 'ACTIVE = 2', 2, [], 'already'),
+        ("one spec learned", 'NGROUPS = 1', 2, [], 'not learned'),
+        ("changes not applied", 'STAGE = true', 2, [], 'staged'),
+        ("a fight", 'FIGHTS = true', 2, [], 'combat')):
+    a, f = ask(state, g, "A"), ask(state, g, "finger")
+    chk("5a. %s: a finger ends as A does (%s)" % (name, why or "one game call, to group %d" % g),
+        f == a and f[0] == want and f[1] == [{'op': 'spec', 'ok': why is None, 'why': why, 'id': g}], (a, f))
+
+# the Spellbook's page, the room left, a fight that took the page away: never a switch, and the finger is answered all the same
+L = world()
+row(L, "talents", 0)
+for name, leave in (("the Spellbook's page", 'WowCompanion.spellsRoom.setPage("book")'), ("the room left", 'WowCompanion.spellsRoom.close()')):
+    L.execute(leave)
+    start = int(L.eval('#SENT'))
+    row(L, "talents", 11); row(L, "talents", 12)
+    chk("5b. %s: no switch, an answer each" % name, L.eval('BK.ctl.pg') == "book" and switches(L) == []
+        and [(d.get('ok'), d.get('why'), d.get('id')) for d in acks(L, start)] == [(False, 'page', 1), (False, 'page', 2)], acks(L, start))
+L.execute('COMBAT = true')
+start = int(L.eval('#SENT'))
+row(L, "talents", 12)
+chk("5c. ... and in a fight the fight is the reason", switches(L) == [] and [d.get('why') for d in acks(L, start)] == ['combat'], acks(L, start))
+
+# the Controller tab: its codes 0 / 1 (show set 1 / 2) as ever
+L = world()
+L.execute('SETS = {}; local pt = WowCompanion.padTabCtl; local f = pt.touchSet; pt.touchSet = function(k) SETS[#SETS + 1] = k; return f(k) end')
+row(L, "talents", 0)
+row(L, "talents", 38)                                      # the tab opened by touch, from the Talents page
+start = int(L.eval('#SENT'))
+row(L, "talents", 11); row(L, "talents", 12)
+chk("5d. the Controller tab open: the two columns are its sets, no spec asked", list(L.eval('SETS').values()) == [1, 2] and switches(L) == []
+    and not docs(L, 'talentsack', start), (list(L.eval('SETS').values()), switches(L), docs(L, 'talentsack', start)))
+
+# the Legacy page: its sections, as ever
+L = world()
+open_legacy(L)
+start = int(L.eval('#SENT'))
+row(L, "talents", 12)
+chk("5e. the Legacy page: column 12 is its second section, no spec asked", L.eval('WowCompanion.legacy.section()') == 2 and switches(L) == []
+    and not docs(L, 'talentsack', start), (L.eval('WowCompanion.legacy.section()'), switches(L)))
+
+# the app taps the same columns
+KT = os.path.join(os.path.dirname(HERE), "companion", "app", "src", "main", "java", "com", "jrees", "wowcompanion", "TalentsModel.kt")
+chk("5f. the app's column for the Primary tab is 11", "const val PAD_SPEC_1 = 11 " in open(KT, encoding="utf-8").read())
 
 fails = NS["fails"]
 print("\n%d passed, %d failed" % (NS["passes"], len(fails)))

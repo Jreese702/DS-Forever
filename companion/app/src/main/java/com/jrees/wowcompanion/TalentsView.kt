@@ -80,7 +80,7 @@ class TalentsView(
 
     fun onAck(a: TalentsModel.Ack) {
         if (a.op == "applied" || (a.op == "apply" && !a.ok)) applying = false
-        // issue 694: the spec switch (A on Primary / Secondary) says what happened for a moment
+        // issue 694: the spec switch (A or a finger on Primary / Secondary) says what happened for a moment
         if (a.op == "spec") {
             specNote = TalentsModel.specNote(a.ok, a.why, a.id)
             specNoteAt = android.os.SystemClock.uptimeMillis()
@@ -132,6 +132,8 @@ class TalentsView(
         return RectF(x0 + i * (tw + 8f), 72f, x0 + i * (tw + 8f) + tw, 146f)
     }
     private val specRects = listOf(RectF(330f, 8f, 500f, 54f), RectF(512f, 8f, 762f, 54f))
+    /** a finger's reach of a spec tab (they are 46 px tall): up to the edge, a little beside and below, clear of the school tabs and the door */
+    private fun specTouch(i: Int) = specRects[i].let { RectF(it.left - 6f, 0f, it.right + 6f, it.bottom + 8f) }
     /** the Legacy door: a third tab right of the spec tabs (the controller's spec 3, TalentsCtl c5) */
     private val legacyDoor = RectF(774f, 8f, 944f, 54f)
     private fun x0() = split + 26f
@@ -483,6 +485,14 @@ class TalentsView(
                 touchBox = null
             }
             invalidate()
+            return
+        }
+        // 2026-12-21, issue 743 (the tabs did not answer a finger): Primary / Secondary do what A on them does, at once; the add-on switches or
+        // says why ([onAck]). It reads these columns as the tabs on its Talents page only, so a room that does not hold the controller asks
+        // for that page first (as entering the room does; never in a fight)
+        for (i in 0..1) if (specTouch(i).contains(x, y)) {
+            if (!held && !t.combat) onTap(TalentsModel.ROW_ACTIONS, TalentsModel.PAD_OPEN)
+            onTap(TalentsModel.ROW_ACTIONS, TalentsModel.PAD_SPEC_1 + i)
             return
         }
         for (i in 0 until 3) if (tabRect(i).contains(x, y) && i < t.schools.size) {

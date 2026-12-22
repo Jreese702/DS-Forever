@@ -29,8 +29,9 @@ object TalentsModel {
     const val PAD_SCHOOL_1 = 6       // 6, 7, 8 = school 1, 2, 3
     const val PAD_RESET = 9          // staged, like the game's own Reset "All"
     const val PAD_CLOSE_BOX = 10     // a touch on Cancel in a box the CONTROLLER opened: closes it (no game action)
+    const val PAD_SPEC_1 = 11        // 11, 12 = a finger on the Primary / Secondary tab (issue 743); the add-on's Talents page only
 
-    /** issue 694: the line the room shows after A on a spec tab ([id] = the spec group asked for: 1 Primary, 2 Secondary) */
+    /** issue 694: the line the room shows after A or a finger on a spec tab ([id] = the spec group asked for: 1 Primary, 2 Secondary) */
     fun specNote(ok: Boolean, why: String?, id: Int?): String {
         val name = if (id == 2) "Secondary" else "Primary"
         if (ok) return "Switching to your $name spec"
