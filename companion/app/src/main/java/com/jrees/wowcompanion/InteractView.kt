@@ -64,7 +64,7 @@ class InteractView(context: Context) : View(context) {
 
     // CRAFT (Interact i182, capture v23): Make Space before a craft, over the Professions room (doc.craft; no game window)
     private enum class Kind { NONE, GOSSIP, QUEST, MERCHANT, TRAINER, STABLE, MAIL, AUCTION, TAXI, BANK, LOOT, PETITION, BOOK, QTSETUP, TRADE, QFULL, CRAFT }
-    private enum class Tab { BUY, SELL, BACK }
+    private enum class Tab(val id: String) { BUY("buy"), SELL("sell"), BACK("back") }     // id: the add-on's word
 
     /** one tappable or selectable thing: the command is its identity and what a tap sends */
     private class Entry(val cmd: String, val slot: Int, val o: JSONObject, val kind: Int)
@@ -83,6 +83,7 @@ class InteractView(context: Context) : View(context) {
     private var dismissedAt = 0L                        // when close() hid this window (the game's own may refuse to close)
 
     private var tab = Tab.BUY
+    private val tabTouch = VendorTabTouch()     // issue 748: a finger's tab on its way to the add-on
     private var selected: String? = null        // a command: the selected vendor row or reward
     private var qty = 1                         // how many purchases of the selected vendor item
     private var cur: String? = null             // what the controller has highlighted, or null
@@ -180,6 +181,7 @@ class InteractView(context: Context) : View(context) {
             // took them all along. The new window IS the answer: the wait ends here
             pendingCmd = null
             if (k != kind || k != Kind.MERCHANT) tab = Tab.BUY
+            tabTouch.reset()
             if (dismissedSig != null && dismissedSig != s) dismissedSig = null
         }
         // LOOTWIN 7: the compact window GROWS into Make Space; Make Space's layout is kept for the landing; a new landing starts
@@ -254,6 +256,24 @@ class InteractView(context: Context) : View(context) {
 
     private var navSel: String? = null          // the add-on's last vendor selection, as last taken
 
+    private fun tabOf(id: String): Tab = Tab.values().firstOrNull { it.id == id } ?: Tab.BUY
+
+    /** the vendor's list shows tab [t] from its top, nothing selected */
+    private fun showTab(t: Tab) {
+        if (t == tab) return
+        tab = t; selected = null; scrollA = 0f; qty = 1
+    }
+
+    /** issue 748: a finger's tab goes to the add-on, which moves the controller's cursor onto it (its own cell; nothing waits for it).
+     *  No cell (an older add-on, the row full): the app's tab alone, as before */
+    private fun tellTab(t: Tab) {
+        val d = doc ?: return
+        if (dryRun || !docCurrent || ageMs() > LIVE_MS) return
+        val col = d.optJSONObject("merchant")?.optJSONObject("act")?.optJSONObject("tabs")?.let { slotOf(it, t.id) } ?: -1
+        if (col < 0) return
+        if (TapBridge.tap(context, d.optJSONObject("pad"), rowOf("mertab ${t.id}"), col) { }) tabTouch.sent(System.currentTimeMillis())
+    }
+
     /** the addon's controller state: draw its highlight; take its picks when a press changed them */
     // i138: the trade's right stick (nav.bs: its steps, counted by the add-on) and the cursor last kept in view
     private var tradeBs = 0
@@ -279,6 +299,8 @@ class InteractView(context: Context) : View(context) {
             }
         }
         val n = nav.optInt("n", 0)
+        // issue 748: the finger and the controller have ONE vendor tab, the add-on's
+        if (k == Kind.MERCHANT) tabTouch.take(nav.optString("tab", "buy"), nav.optInt("tt", 0), n != navN, System.currentTimeMillis())?.let { showTab(tabOf(it)) }
         if (n == navN) return
         val first = navN < 0
         navN = n
@@ -296,7 +318,6 @@ class InteractView(context: Context) : View(context) {
         tipCompare = nav.optBoolean("xh")       // X held on a comparable item (addon i34)
         when (k) {
             Kind.MERCHANT -> {
-                tab = when (str("tab")) { "sell" -> Tab.SELL; "back" -> Tab.BACK; else -> Tab.BUY }
                 selected = str("sel"); navSel = selected
                 qty = nav.optInt("qty", 1)
             }
@@ -1238,7 +1259,9 @@ class InteractView(context: Context) : View(context) {
             }
             hit.startsWith("tab:") -> {
                 val t = Tab.valueOf(hit.substring(4))
-                if (t != tab) { tab = t; selected = null; scrollA = 0f; qty = 1 }
+                val moved = t != tab
+                showTab(t)
+                if (moved || tabTouch.differs(t.id)) tellTab(t)
             }
             hit.startsWith("sel:ahrow ") || hit.startsWith("sel:taxi ") -> selected = hit.substring(4)
             hit.startsWith("bk:") -> bankTap(hit.substring(3))
