@@ -7,6 +7,9 @@ PlayStation); the add-on keeps it in its own saved table and says it back as dpa
 
   A THE CHANNEL: `gs` -1 at first; 33 then 11 = Xbox (gs 1, the lettered set with a Nintendo location); 10 = Nintendo; 12 = PlayStation
     (gs 2); the app wings' 0 / 1 after 33 unchanged; a stale value (over 2 s) does nothing.
+  E THE POSITIONS the same way (the same player: "the orientation of the bars gets twisted b/a get swapped"): 33 then 13 / 14 =
+    Nintendo / Xbox (dpadState's `pl`), the glyphs and the app wings alone, the rooms' cursor walk the app's; a value whose page pick
+    was swallowed is not the quiet enter (padtab 14).
   B NO VALUE YET: the old rule (the layout's padLayout) as before.
   D PLAYSTATION (a player, 2026-12-22: "when i target a boar i see "Y" even though i made the buttons ps style and it should be a
     triangle"): the glyph over the target, the bars' faces and D-pad, the bumpers, the triggers, Select; the letter when the client has
@@ -83,6 +86,43 @@ def part_a():
     chk("A7. a stale value (over 2 s after its pick) does nothing", gs(W) == 2, gs(W))
     W.execute('WowCompanionSpellsDB.padGlyphs = nil')
     chk("A8. none saved: -1", gs(W) == -1, gs(W))
+
+
+def part_e():
+    print("\n-- E the positions")
+    W = boot()
+    pl = lambda: W.eval('WowCompanion.padMap.dpadState()').pl  # noqa: E731
+    lay = lambda: W.eval('WowCompanion.padTabCtl.layout()')  # noqa: E731
+    W.execute('WowCompanionSpellsDB.padLayout = nil')
+    chk("E1. none told: Nintendo (pl 0), nothing saved", pl() == 0 and lay() == "swap" and W.eval('WowCompanionSpellsDB.padLayout') is None, pl())
+    send(W, 12)
+    send(W, 14)
+    chk("E2. 33 then 14: the Xbox positions (pl 1), the PlayStation glyphs kept", pl() == 1 and W.eval('WowCompanionSpellsDB.padLayout') == "plain"
+        and gs(W) == 2, (pl(), gs(W)))
+    # the walk's own grid: from the plain D-pad's right (3) nearest face to the right is the left face: X with Xbox, Y with Nintendo
+    chk("E3. the Controller room's walk has the app's layout", lay() == "plain", lay())
+    chk("E3b. ... and its setter is the only thing the rooms walk by", len(re.findall(r"GRIDS\[(?!layout\(\)\])\w", src("WowCompanionSpells", "PadTabCtl.lua"))) == 0)
+    send(W, 13)
+    chk("E4. 33 then 13: the Nintendo positions (pl 0), the walk too", pl() == 0 and lay() == "swap" and W.eval('WowCompanionSpellsDB.padLayout') == "swap", pl())
+    chk("E5. the app wings untouched", W.eval('WowCompanion.padMap.appWingsOn()') is False)
+    send(W, 1)
+    chk("E6. the wings' 1 after 33 as before", W.eval('WowCompanion.padMap.appWingsOn()') is True and pl() == 0)
+    send(W, 14)
+    W.execute('NOW = NOW + 3')
+    tep.tct.padtab(W, 39, 38, 0, 33)
+    W.execute('NOW = NOW + 3')
+    tep.tct.padtab(W, 13)
+    chk("E7. a stale 13 does nothing", pl() == 1, pl())
+    # TapPad's repeat guard took the page's 0: 39, 38, 33 is the second page's, the value comes alone
+    W.execute('NOW = NOW + 3; SENT0 = 0; SEND0 = WowCompanion.send; WowCompanion.send = function(j) '
+              'if tostring(j):find("keep-enter", 1, true) then SENT0 = SENT0 + 1 end; return SEND0(j) end')
+    tep.tct.padtab(W, 39, 38, 33, 14)
+    chk("E8. a swallowed 0: the left-over 14 is no quiet enter", W.eval('SENT0') == 0 and pl() == 1, W.eval('SENT0'))
+    W.execute('NOW = NOW + 3')
+    tep.tct.padtab(W, 14)
+    chk("E9. ... the quiet enter itself as before", W.eval('SENT0') == 1, W.eval('SENT0'))
+    tep.tct.clean(W, "E10")
+    chk("E10. no spied call, no breach, no error", list(tep.fails) == [], list(tep.fails))
 
 
 def part_b():
@@ -276,7 +316,10 @@ def part_c():
     a = re.search(r"function WC\.padGlyphSet\(\).*?\nfunction NB\.glyphAtlas", ab, re.S)
     b = re.search(r"-- THE GLYPH SET \(issue 699\).*?\n            end", bk, re.S)
     body = (a.group(0) if a else "") + (b.group(0) if b else "")
-    chk("C1. the new code found", a is not None and b is not None)
+    p = re.search(r"function R\.padPosTo\(code\).*?\nend", src("WowCompanionSpells", "PadMap.lua"), re.S)
+    t = re.search(r"    setLayout = function\(swap\).*?\n    end,", src("WowCompanionSpells", "PadTabCtl.lua"), re.S)
+    body += (p.group(0) if p else "") + (t.group(0) if t else "")
+    chk("C1. the new code found", a is not None and b is not None and p is not None and t is not None)
     bad = [x for x in ("SetCVar", "SetBinding", "SetOverrideBinding", "CreateMacro", "EditMacro", "DeleteMacro", "SetAttribute",
                        "SaveBindings") if x in body]
     chk("C2. no CVar, binding, macro or secure attribute", not bad, bad)
@@ -284,6 +327,7 @@ def part_c():
 
 if __name__ == "__main__":
     part_a()
+    part_e()
     part_b()
     part_d()
     part_c()

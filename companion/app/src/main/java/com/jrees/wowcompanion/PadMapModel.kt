@@ -398,6 +398,7 @@ object PadMapModel {
                     cn = if (d.has("cn")) d.optInt("cn", 0) == 1 else null,
                     aw = if (d.has("aw")) d.optInt("aw", 0) == 1 else null,
                     gs = if (d.has("gs")) d.optInt("gs", -1) else null,
+                    pl = if (d.has("pl")) d.optInt("pl", 0).coerceIn(0, 1) else null,
                     realmSource = who?.let { textOrNull(it, "rs") },
                     realmHint = who?.let { textOrNull(it, "rh") },
                     cls = who?.let { textOrNull(it, "c") },
@@ -460,6 +461,8 @@ object PadMapModel {
                     val aw: Boolean? = null,
                     /** issue 699: the Button glyphs the add-on draws ([glyphCode]; -1 none sent yet); null = an older add-on */
                     val gs: Int? = null,
+                    /** PadMap m250: the ABXY location the add-on holds ([posCode]: 0 Nintendo, 1 Xbox); null = an older add-on */
+                    val pl: Int? = null,
                     /** PadMap m178: where the add-on's realm came from ("live" / "kept" / "none"; m180, Safety k10: "guid", "guid-id",
                      *  "sticky", "live", "hint", "picked", "new", "ask", "none"), null from an older add-on. [realm] is the STORED key's */
                     val realmSource: String? = null,
@@ -1089,6 +1092,21 @@ object PadMapModel {
         CastSettings.ButtonLayout.PLAYSTATION -> 2
     }
     fun glyphCells(code: Int): List<Pair<String, Int>> = page4(P4_APP_WINGS) + (ROW_PADTAB to 10 + code.coerceIn(0, 2))
+    /** THE ABXY LOCATION THE SAME WAY (Book b112, PadMap m250; a player on 1.0.62: "the orientation of the bars gets twisted b/a get
+     *  swapped"): it went only when the Controller or Spellbook room was opened by touch ([ROW_LAYOUT] 36 / 37, PadTabPage), so single
+     *  screen mode's bars kept the Nintendo positions. Code 33's value 13 + [posCode]; said back in dpadState's `pl`. Where the faces are
+     *  drawn and the rooms' cursor walk only, never what a button does */
+    fun posCode(location: CastSettings.AbxyLocation): Int = if (location == CastSettings.AbxyLocation.XBOX) 1 else 0
+    fun posCells(code: Int): List<Pair<String, Int>> = page4(P4_APP_WINGS) + (ROW_PADTAB to 13 + code.coerceIn(0, 1))
+
+    /** what to do about a word the add-on says it [have]s and the app [want]s: NONE (an older add-on, the same, or enough [tries]),
+     *  WAIT (the last batch went [sinceMs] ago, under [resendMs]; or [busy]: another batch under way, the game's input not live), SEND */
+    enum class Tell { NONE, WAIT, SEND }
+    fun tell(have: Int?, want: Int, tries: Int, maxTries: Int, sinceMs: Long?, resendMs: Long, busy: Boolean): Tell = when {
+        have == null || have == want || tries >= maxTries -> Tell.NONE
+        busy || (sinceMs != null && sinceMs < resendMs) -> Tell.WAIT
+        else -> Tell.SEND
+    }
     /** the int/1533 review (Book b87, PadMap m202): the app's session bump after a SHORT fire (HoldRelease.bump, 0-3 steps of 34 ms),
      *  page-4 codes - the add-on's fire point adds it, so the top screen's ring fills when the launcher lets the press go. Round 2
      *  (Book b88): codes 11-14, were 2-5 - a swallowed pick (TapPad's 0.25 s repeat guard took the batch's 0: a column-0 tab touch just
