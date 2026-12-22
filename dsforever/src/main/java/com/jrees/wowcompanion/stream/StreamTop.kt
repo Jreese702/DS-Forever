@@ -691,6 +691,7 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         show(Screen.STREAMING)
         val k = StreamKeys(MoonBridge.INPUT, w, h).also { keys = it }
         DsForeverScreen.current?.attachStream(k)
+        com.jrees.wowcompanion.DeskSpot.stream(true)
         DsForeverScreen.current?.signInClose = { boardByHand = false; boardShut = true; applyCurtain() }
         SetupBridge.openPcKeyboard = { boardByHand = true; boardShut = false; applyCurtain() }
         SetupBridge.exitStream = { main.post { stopStream("menu"); back() } }
@@ -896,6 +897,7 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
 
     private fun teardown() {
         seen = false
+        com.jrees.wowcompanion.DeskSpot.stream(false)       // the PC's add-ons give the game back when it stays gone (Safety dr2)
         if (streamFps >= 100) StreamRate.release(activity, surface.holder.surface)
         streamFps = 0
         smoothStop()

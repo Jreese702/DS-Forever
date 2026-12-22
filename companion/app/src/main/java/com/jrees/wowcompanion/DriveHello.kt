@@ -9,7 +9,8 @@ import org.json.JSONObject
  * on the Desktop stream alike. TapPad says {"type":"drive","on":false,"pad":{...}} at each world entry while idle and
  * {"on":true,"via":...} at the hello. THE FALLBACK: when a live session stays idle [WAIT_MS] after the add-ons said so (Hub not loaded,
  * the restore taps lost, an add-on loaded late), [due] says to click TapPad's keytest cell 0 - also a hello - at most [MAX_TRIES] times,
- * [GAP_MS] apart, per load. A plain PC session has no app, so nothing is ever sent there.
+ * [GAP_MS] apart, per load. A plain PC session has no app, so nothing is ever sent there. Safety dr2: idle again after it was driven (the
+ * add-ons were told goodbye and this app is there all the same) = the tries start afresh.
  */
 class DriveHello {
     /** null = not said this load; true = idle; false = driven */
@@ -30,6 +31,7 @@ class DriveHello {
         if (!current || !msg.has("on")) return
         if (msg.optBoolean("on", false)) { idle = false; return }
         msg.optJSONObject("pad")?.let { pad = it }
+        if (idle == false) { tries = 0; triedAt = 0L }
         if (idle != true) { idle = true; idleAt = now }       // a loading screen's repeat keeps the first moment
     }
 

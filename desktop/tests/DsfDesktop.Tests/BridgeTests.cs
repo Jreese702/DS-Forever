@@ -90,7 +90,8 @@ namespace DsfDesktop.Tests
         public volatile int AddonsWants, AddonFiles;
         public void AddonsWant(Dictionary<string, object> m, BridgeSession session) { AddonsWants++; }
         public void AddonFile(Dictionary<string, object> m) { AddonFiles++; }
-        public volatile int PadClicks, PsReads, PsWrites;
+        public volatile int PadClicks, PsReads, PsWrites, PadSpots;
+        public void PadSpot(Dictionary<string, object> m) { PadSpots++; }
         public void PadClick(Dictionary<string, object> m, Action<Dictionary<string, object>> done)
         { PadClicks++; done(new Dictionary<string, object> { ["id"] = m.Long("id"), ["state"] = "done", ["n"] = 1, ["mode"] = "post" }); }
         public Dictionary<string, object> PsRead(string acctHash) { PsReads++; return new Dictionary<string, object> { ["state"] = "none", ["why"] = "test" }; }

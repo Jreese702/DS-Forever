@@ -64,7 +64,7 @@ WowCompanion.heartbeatStaged = function() SNAPS2[#SNAPS2 + 1] = "heartbeat" end
 sink = open(os.path.join(ADDON, 'Sink.lua'), encoding='utf-8').read()
 core = open(os.path.join(ADDON, 'Core.lua'), encoding='utf-8').read()
 check('WC.SINKV = "sink2"' in sink, 'Sink.lua carries sink2')
-check('local COREV = "core7"' in core, 'Core.lua carries core6 (int/1577: core5 router + the fb1 rider queue; core4 kept: the heartbeat in stages, its riders in a sixth)')
+check('local COREV = "core8"' in core, 'Core.lua carries core6 (int/1577: core5 router + the fb1 rider queue; core4 kept: the heartbeat in stages, its riders in a sixth)')
 
 W = L.eval('WowCompanion')
 L.execute('COMBAT = false')
@@ -147,7 +147,7 @@ hb.fn(); L.execute('runTimers(NOW + 1)')
 hb.fn(); L.execute('runTimers(NOW + 1)')
 d = docs_since(n0)
 check(int(L.eval('#SNAPS2')) == 0, 'in a fight: no full snapshot built', list(L.eval('SNAPS2').values()))
-check(d == [{'type': 'beat', 'v': 'core7'}, {'type': 'beat', 'v': 'core7'}], 'in a fight: one tiny beat a heartbeat (the app\'s live clock)', d)
+check(d == [{'type': 'beat', 'v': 'core8'}, {'type': 'beat', 'v': 'core8'}], 'in a fight: one tiny beat a heartbeat (the app\'s live clock)', d)
 check(pad_bursts(n0) >= 1, 'the beat is flushed (it reaches the app)', pad_bursts(n0))
 
 L.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED")')

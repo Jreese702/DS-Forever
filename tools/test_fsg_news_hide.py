@@ -107,7 +107,7 @@ def main():
 
     hub_src = open(HUB, encoding="utf-8").read()
     block = hub_src.rsplit("-- hub99 SMART GRAPHICS' WHAT'S NEW STAYS SHUT", 1)[-1].split("\n-- hub93 THE ADD-ON COST READOUT", 1)[0]
-    chk("0. the tag: Hub hub99, its note, hub98's kept", re.search(r'local HV = "hub101"', hub_src) is not None
+    chk("0. the tag: Hub hub99, its note, hub98's kept", re.search(r'local HV = "hub102"', hub_src) is not None
         and "-- hub99 SMART GRAPHICS' WHAT'S NEW STAYS SHUT" in hub_src and "hub98 LEVELSMITH'S WINDOWS STAY OFF THE TOP SCREEN" in hub_src)
 
     # A SMART GRAPHICS LOADED BEFORE THE HUB

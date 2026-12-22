@@ -1646,6 +1646,12 @@ end
 
 pcall(WC.onDriven or pcall, function() if BB.helloWait then BB.helloWait = nil; pcall(BB.apply) end end)     -- bags-hello1: the hello
 
+-- bags-bye1 (Safety dr2): the goodbye gives the player's buttons back; the next hello puts ours on again
+pcall(WC.onBye or type, function()
+    BB.helloWait, BB.pending = true, nil
+    if BB.owner and pcall(ClearOverrideBindings, BB.owner) then BB.applied = {} end
+end)
+
 -- one secure item button per chord, made out of combat, off screen, never under a finger (no art: nothing to see)
 function BB.button(chord)
     local b = BB.buttons[chord]

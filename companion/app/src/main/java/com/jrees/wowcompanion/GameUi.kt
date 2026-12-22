@@ -197,13 +197,18 @@ object GameUi {
     fun onDrive(msg: JSONObject, current: Boolean) {
         val was = drive.idle
         drive.onDrive(msg, current, System.currentTimeMillis())
+        if (current && msg.has("bye")) Log.i("WCHUB", "drive: a goodbye (${msg.optString("via", "?")}${if (msg.optBoolean("wait")) ", after the fight" else ""})")
         if (current && drive.idle != was) Log.i("WCHUB", "drive: ${if (drive.idle == true) "idle (waiting for the hello)" else "on via ${msg.optString("via", "?")}"}")
     }
+
+    /** Streaming with the picture not up (connecting, or Home pressed), the PC's documents still coming: a tap has no way to the PC, it
+     *  would land on this device's own screen and its try would be spent */
+    private fun noPicture() = PlayModes.current == PlayMode.STREAM && !PlayGate.streamingNow()
 
     /** the fallback hello: keytest cell 0, once the restore tap's own window has passed with the add-ons still idle */
     private fun driveStep(now: Long) {
         val ctx = appCtx ?: return
-        if (tapsHeld(now) || now < settleAt() || !drive.due(now, GameInput.live(now))) return
+        if (tapsHeld(now) || now < settleAt() || noPicture() || !drive.due(now, GameInput.live(now))) return
         val p = pad ?: drive.pad
         val sent = GameInput.tap(ctx, p, "keytest", 0)
         Log.i("WCHUB", "drive: still idle after the restore tap; the keytest hello ${if (sent) "sent" else "not sent (${noTapWhy("keytest")})"}")
@@ -870,6 +875,7 @@ object GameUi {
         if (current) PadFit.once(pad)?.let { n -> Log.i("WCLOG", "pad: $n (not placed: ${PadFit.dropped(pad).joinToString(" ")})"); GameInput.onStatus(n) }
         // fix/stream-row-offset: the load the stream's measured fit is for, and a strip measurement whose answer this document carries
         if (h.has("boot")) TapCal.boot = h.optLong("boot", 0L)
+        if (current) DeskSpot.pad(pad, h.optLong("boot", 0L))          // Safety dr2: where Desktop says this handheld is here / has gone
         if (current) TapCal.settle(pad, System.currentTimeMillis())?.let { line -> Log.i("WCHUB", line); TapBridge.note(line) }
         landedNote(h.optJSONObject("rx"), pad?.optJSONObject("off"), current)
         // fix/stream-row-center: a stream batch that pressed another row goes once more, its row's aim nudged (TapCal.landed)
@@ -877,7 +883,14 @@ object GameUi {
         castBarHidden = h.optJSONObject("cb")?.let { if (it.has("hidden")) it.optBoolean("hidden") else null }
         hudHidden = h.optJSONObject("hud")?.let { if (it.has("hidden")) it.optBoolean("hidden") else null }
         // hub67: the one-tap memory (absent from an older add-on set: no restore tap, nothing held)
+        val rstWas = rst?.n ?: 0; val bootWas = state?.boot
         rst = h.optJSONObject("rst")?.let { o -> if (o.has("col")) HubRestore(o.optInt("col", -1), o.optInt("n", 0), o.optBoolean("q", false)) else null }
+        // hub102 (Safety dr2): the restore counted back to 0 within one load = the add-ons were told goodbye (this handheld had gone):
+        // the top screen is the game's again, so every try starts afresh as at a login; the restore tap wakes them
+        if (rstWas > 0 && rst?.n == 0 && bootWas == h.optLong("boot", 0L)) {
+            Log.i("WCHUB", "the add-ons were told goodbye: the restore tap again")
+            policy.freshLogin(); castBar.freshLogin(); restore.freshLogin(); swBack.clear(); hudBack.clear()
+        }
         // hub17: the split switches (absent from an older add-on: no rows, no taps)
         sw = h.optJSONObject("sw")?.let { o ->
             val cols = HashMap<String, Int>()
@@ -947,6 +960,7 @@ object GameUi {
         val now = System.currentTimeMillis()
         // single screen mode's switch: nothing is tapped on the top screen until the new window has settled (one reconcile after it)
         if (tapsHeld(now)) { last = UiStep.Wait(SWITCHING); return }
+        if (noPicture()) { last = UiStep.Wait("Checking the game is live"); return }
         val live = GameInput.live(now)
         // a state the game wrote before it went quiet says nothing about now
         val s = state?.let { if (live) it else it.copy(current = false) }

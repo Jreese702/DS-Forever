@@ -22,7 +22,8 @@ namespace DsfDesktop.Wow
     /// older Thor) is posted all the same. If posted presses stop landing, the Thor says so once ("pad_click_unseen") and that is one log
     /// line here - there is no fallback.
     /// SAFETY: only from a paired, pinned wss session (BridgeServer); only the _forever_ client's own window (path match); only while a
-    /// stream runs. Every point inside the client rect or the whole batch is refused before anything is posted; one batch at a time, in
+    /// stream runs - but for Desktop's own word to the add-ons that the handheld has gone (PadGone: <see cref="PadBatch.Own"/>), whose
+    /// place such a session gave. Every point inside the client rect or the whole batch is refused before anything is posted; one batch at a time, in
     /// order; at most <see cref="MaxPerSecond"/> clicks a second; a batch that waited too long in the queue is dropped (its moment has
     /// passed); every outcome is one terse log line, no names.
     /// </summary>
@@ -111,6 +112,8 @@ namespace DsfDesktop.Wow
         public List<PadClick.Tap> Taps;
         public DateTime At;
         public Action<Dictionary<string, object>> Done;
+        /// <summary>Desktop's own word (PadGone), not the Thor's press: said without a stream too, and never counted toward the Thor's rate</summary>
+        public bool Own;
     }
 
     /// <summary>the one serial worker: batches in order, each all-or-nothing up to its first click</summary>
@@ -123,8 +126,17 @@ namespace DsfDesktop.Wow
         /// <summary>how many clicks went out (the window / tests)</summary>
         public int Clicks { get; private set; }
         public Action<string> Log = DsfDesktop.Log.I;
+        /// <summary>when the Thor's last batch came</summary>
+        public DateTime LastThorAt { get; private set; } = DateTime.MinValue;
 
         public PadClicker(IPadClickOs os) { this.os = os; }
+
+        /// <summary>Desktop's own two clicks (PadGone), behind what is queued; [taps] in the client's own pixels</summary>
+        public bool Say(List<PadClick.Tap> taps, int cw, int ch)
+        {
+            Start();
+            return queue.TryAdd(new PadBatch { Pw = cw, Ph = ch, Taps = taps, At = os.Now(), Own = true });
+        }
 
         /// <summary>queue a batch from the Thor's message; false = refused at once (Done already called)</summary>
         public bool Enqueue(Dictionary<string, object> m, Action<Dictionary<string, object>> done)
@@ -136,6 +148,7 @@ namespace DsfDesktop.Wow
             // 0.2.43 (the user's ruling 2026-11-19): quiet clicks only - an older Thor's "input" / "park" is posted all the same
             const string mode = "post";
             var b = new PadBatch { Id = id, Mode = mode, Pw = pw, Ph = ph, Taps = taps, At = os.Now(), Done = done };
+            LastThorAt = b.At;
             Start();
             if (!queue.TryAdd(b)) { done?.Invoke(Result(id, "refused", "busy", mode, 0)); return false; }
             return true;
@@ -168,7 +181,7 @@ namespace DsfDesktop.Wow
         {
             var now = os.Now();
             if ((now - b.At).TotalSeconds > PadClick.StaleS) return Refuse(b, "stale");
-            if (!os.Streaming()) return Refuse(b, "not_streaming");
+            if (!b.Own && !os.Streaming()) return Refuse(b, "not_streaming");
             var h = os.WowWindow();
             if (h == IntPtr.Zero) return Refuse(b, "no_wow");
             // 0.2.43 (the user, 2026-11-19: "it just takes the cursor straight back to my game"; ruling "Off once quiet clicks work"):
@@ -186,7 +199,7 @@ namespace DsfDesktop.Wow
             }
             // the rate: at most MaxPerSecond clicks in any second
             while (recent.Count > 0 && (now - recent.Peek()).TotalSeconds >= 1) recent.Dequeue();
-            if (recent.Count + pts.Count > PadClick.MaxPerSecond) return Refuse(b, "rate");
+            if (!b.Own && recent.Count + pts.Count > PadClick.MaxPerSecond) return Refuse(b, "rate");
             int n = 0;
             for (int i = 0; i < pts.Count; i++)
             {
@@ -201,7 +214,7 @@ namespace DsfDesktop.Wow
                 }
                 if (!Posted(h, pts[i][0], pts[i][1])) return Done(b, n == 0 ? "failed" : "partial", "post_refused", n, now);
                 n++; Clicks++;
-                recent.Enqueue(os.Now());
+                if (!b.Own) recent.Enqueue(os.Now());
             }
             os.Sleep(PadClick.TailMs);
             return Done(b, "done", null, n, now);

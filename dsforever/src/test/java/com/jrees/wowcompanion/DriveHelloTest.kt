@@ -52,4 +52,17 @@ class DriveHelloTest {
         d.onDrive(idleDoc, current = true, now = 120_000L)
         assertTrue("a new load gets its own tries", d.due(120_000L + DriveHello.WAIT_MS, live = true))
     }
+
+    /** Safety dr2: the add-ons were told goodbye (the handheld had gone) and the same app is back: its tries start afresh */
+    @Test fun idleAgainAfterItWasDrivenGetsItsOwnTries() {
+        val d = DriveHello()
+        d.onDrive(idleDoc, current = true, now = 0L)
+        for (i in 0 until DriveHello.MAX_TRIES) assertTrue(d.due(DriveHello.WAIT_MS + i * DriveHello.GAP_MS, live = true))
+        d.onDrive(onDoc, current = true, now = 40_000L)
+        assertFalse(d.due(90_000L, live = true))
+        d.onDrive(JSONObject("""{"type":"drive","v":"dr2","on":false,"bye":1,"via":"desktop"}"""), current = true, now = 100_000L)
+        assertFalse("the restore tap's own window first", d.due(100_000L + DriveHello.WAIT_MS - 1, live = true))
+        assertTrue(d.due(100_000L + DriveHello.WAIT_MS, live = true))
+        assertEquals("the pad of the first idle word stays", 54, d.pad!!.optJSONObject("rows")!!.optInt("keytest"))
+    }
 }
