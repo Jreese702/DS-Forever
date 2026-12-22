@@ -8,7 +8,6 @@ import android.view.View
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -117,24 +116,57 @@ class TalentSpecTouchTest {
         assertTrue("under the Apply box", tapped().isEmpty())
     }
 
-    /** the add-on's answer to the finger is the line at the room's foot, for every answer it has */
+    private fun shot(v: View): Bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888).also { v.draw(Canvas(it)) }
+    private fun pixels(b: Bitmap) = IntArray(W * H).also { b.getPixels(it, 0, W, 0, 0, W, H) }
+
+    /**
+     * the add-on's answer to the finger is the line at the room's foot, for every answer it has, and it can be READ there: until the review the
+     * two panes were drawn over it, and all but the ten pixels between them was gone (A's answers too, since 1.0.52)
+     */
     @Test fun everyAnswerIsSaidInTheRoom() {
-        fun foot(v: View): IntArray {
-            val b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888); v.draw(Canvas(b))
-            return IntArray(480 * 34).also { b.getPixels(it, 0, 480, W / 2 - 240, H - 44, 480, 34) }
-        }
         for ((why, line) in listOf(null to "Switching to your Secondary spec", "already" to "Your Secondary spec is already active",
             "not learned" to "Learn a second spec first", "staged" to "Apply or Undo your talent changes first",
             "combat" to "Can't switch specs in combat", "page" to "The game didn't switch specs")) {
             val v = room(active = 1)
-            val before = foot(v)
+            val before = pixels(shot(v))
             finger(v, secondary.first, secondary.second)
             assertEquals(cells(TalentsModel.PAD_SPEC_1 + 1), tapped())
-            val ack = JSONObject().put("type", "talentsack").put("op", "spec").put("ok", why == null).put("id", 2)
-            if (why != null) ack.put("why", why)
-            v.onAck(TalentsModel.parseAck(ack)!!)
+            answer(v, why)
             assertEquals(line, TalentsView::class.java.getDeclaredField("specNote").apply { isAccessible = true }.get(v))
-            assertFalse("\"$line\" is drawn", before.contentEquals(foot(v)))
+            val after = pixels(shot(v))
+            val columns = (0 until W).count { x -> (0 until H).any { y -> before[y * W + x] != after[y * W + x] } }
+            val words = UiKit.bodyPaint(18f).measureText(line)
+            assertTrue("\"$line\": $columns columns of the picture changed, its words are $words wide", columns >= words)
         }
+    }
+
+    private fun answer(v: TalentsView, why: String?) {
+        val ack = JSONObject().put("type", "talentsack").put("op", "spec").put("ok", why == null).put("id", 2)
+        if (why != null) ack.put("why", why)
+        v.onAck(TalentsModel.parseAck(ack)!!)
+    }
+
+    /** the room with an answer showing, in English and French (TALENT_SHOTS_DIR; TALENT_ART_ROOT = an art root laid out like the app's) */
+    @Test fun shots() {
+        val dir = java.io.File(System.getenv("TALENT_SHOTS_DIR") ?: return).apply { mkdirs() }
+        val rootDir = ArtHarvest::class.java.getDeclaredField("rootDir").apply { isAccessible = true }
+        val was = rootDir.get(null)
+        try {
+            System.getenv("TALENT_ART_ROOT")?.let { rootDir.set(null, java.io.File(it)); UiKit.root = UiKit.root }
+            for (lang in listOf("en", "fr")) {
+                Tr.setChoice(app, lang)
+                val v = room(active = 1)
+                val nodes = JSONArray()
+                for (r in 0..5) for (col in 0..3) if ((r + col) % 2 == 0) nodes.put(JSONObject().put("id", 10 + r * 4 + col).put("g", 1).put("c", col).put("r", r)
+                    .put("rk", if (r < 3) 2 else 0).put("a", 2).put("max", 5).put("st", if (r < 3) "part" else "locked").put("n", "A talent"))
+                val groups = JSONArray()
+                for ((i, n) in listOf("Arms", "Fury", "Protection").withIndex()) groups.put(JSONObject().put("id", 500 + i).put("n", n).put("i", 0).put("spent", 0))
+                v.update(TalentsModel.parse(JSONObject().put("type", "talents").put("v", "t10").put("t", JSONObject().put("lvl", 60).put("use", true).put("g", 1)
+                    .put("ng", 2).put("cls", "WARRIOR").put("pool", JSONObject().put("have", 0).put("max", 51).put("spent", 51)).put("groups", groups).put("nodes", nodes)))!!)
+                for (pass in 0..2) { shot(v); org.robolectric.shadows.ShadowLooper.idleMainLooper(); Thread.sleep(200) }
+                answer(v, "staged")
+                java.io.File(dir, "talents_spec_$lang.png").outputStream().use { shot(v).compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+        } finally { Tr.setChoice(app, "auto"); rootDir.set(null, was); UiKit.root = UiKit.root }
     }
 }

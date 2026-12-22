@@ -526,7 +526,8 @@ WC.talents = {
     -- read-only views for the room's controller half (TalentsCtl.lua)
     nodes = function() if not last then WC.collectTalents() end return last and last.list or {} end,
     school = function() return school end,
-    schools = function() return last and #last.groups or 0 end,
+    -- (review of issue 743, 2026-12-22: a spec the game keeps no tree for yet has no schools; #nil threw, so the D-pad was dead on its page)
+    schools = function() return last and #(last.groups or {}) or 0 end,
     staged = function() return last and last.staged == true or false end,
     spent = function() return last and last.spent or 0 end,
     busy = function() return WC.talents.pending ~= nil end,

@@ -166,6 +166,16 @@ row(L, "talents", 12)
 chk("5e. the Legacy page: column 12 is its second section, no spec asked", L.eval('WowCompanion.legacy.section()') == 2 and switches(L) == []
     and not docs(L, 'talentsack', start), (L.eval('WowCompanion.legacy.section()'), switches(L)))
 
+# review: a second spec the game keeps no tree for yet: the page has no school tabs, and the way back to Primary must still be there
+L = world()
+L.execute('ACTIVE = 2; C_SpecializationInfo.GetCombatConfigIDForSpecGroup = function(g) return g == 1 and 701 or nil end; '
+          'C_ClassTalents = { GetActiveConfigID = function() return nil end }')
+row(L, "talents", 0)
+press(L, "PADDUP")
+up = (L.eval('BK.ctl.pg'), L.eval('WowCompanion.talentsCtl.state().focus'))
+press(L, "PAD1")
+chk("5g. a spec with no tree yet: the D-pad reaches the spec tabs, A goes back to Primary", up == ("talents", "specs") and switches(L) == [1], (up, switches(L)))
+
 # the app taps the same columns
 KT = os.path.join(os.path.dirname(HERE), "companion", "app", "src", "main", "java", "com", "jrees", "wowcompanion", "TalentsModel.kt")
 chk("5f. the app's column for the Primary tab is 11", "const val PAD_SPEC_1 = 11 " in open(KT, encoding="utf-8").read())
