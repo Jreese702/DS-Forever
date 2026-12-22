@@ -156,7 +156,7 @@ class LbPartyView(context: Context) : View(context) {
         fun friendlyAlone(lb: Boolean, rb: Boolean, swapped: Boolean): Boolean = if (swapped) rb && !lb else lb && !rb
 
         /** the friendly bumper's word, in the chosen glyphs */
-        fun bumperWord(swapped: Boolean): String = UiKit.shoulderWord(right = swapped)
+        fun bumperWord(swapped: Boolean): String = Glyphs.name(if (swapped) "rshoulder" else "lshoulder")
 
         private val SLOT_KEY = listOf(PadInput.SLOT_FACE_BOTTOM to "PAD1", PadInput.SLOT_DPAD_UP to "PADDUP", PadInput.SLOT_DPAD_RIGHT to "PADDRIGHT",
             PadInput.SLOT_DPAD_DOWN to "PADDDOWN", PadInput.SLOT_DPAD_LEFT to "PADDLEFT", PadInput.SLOT_FACE_RIGHT to "PAD2",
