@@ -16,4 +16,8 @@ object LootShown {
     /** the document's loot window [loot] is drawn: Make Space always, the compact window only with at least one item in it */
     fun drawn(loot: JSONObject?): Boolean =
         loot != null && (loot.has("space") || (loot.optJSONArray("items")?.length() ?: 0) > 0)
+
+    /** what the view shows is the loot window or its ending alone (InteractView.looting): the window is [open], or [none] is open and the
+     *  [last] one was a loot window, with no quest log's end still playing ([questEnd]). Any other window open = no */
+    fun alone(open: Boolean, none: Boolean, last: Boolean, questEnd: Boolean): Boolean = open || (none && last && !questEnd)
 }

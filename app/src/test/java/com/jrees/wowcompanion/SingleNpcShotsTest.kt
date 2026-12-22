@@ -198,6 +198,71 @@ class SingleNpcShotsTest {
         }
     }
 
+    private fun lootWindow() = JSONObject().put("free", 9).put("items", JSONArray()
+        .put(JSONObject().put("i", 1).put("icon", 133784).put("name", "24 Copper").put("count", 0).put("q", 0).put("coin", true))
+        .put(JSONObject().put("i", 2).put("icon", 132889).put("name", "Linen Cloth").put("count", 3).put("q", 1).put("id", 2589)))
+        .put("act", JSONObject().put("all", 9))
+    /** the next document of a view that is up */
+    private fun InteractView.next(d: JSONObject) = update(d.put("type", "interact").put("iv", "i160").put("mode", true).put("_gt", gameNow()), true)
+    /** the dim the host gives the game under [v] now; null = the view is gone, nothing over the game */
+    private fun dimUnder(v: InteractView): Float? =
+        if (v.visibility != View.VISIBLE) null else SingleLook.of(SingleLook.In(npc = true, loot = v.looting())).dim
+    private fun InteractView.set(field: String, value: Any?) =
+        InteractView::class.java.getDeclaredField(field).apply { isAccessible = true }.set(this, value)
+    private fun merchant() = JSONObject().put("npc", JSONObject().put("name", "Innkeeper Farley")).put("items", JSONArray()).put("sell", JSONArray())
+        .put("buyback", JSONArray()).put("money", 1L).put("act", JSONObject())
+
+    /** a player on 1.0.62 (2026-12-22: "when i loot something the whole screen gets dimmed"): the window is gone from the game at once, the
+     *  view stays up for its close and the taken cards' flash - undimmed to its last frame, then gone */
+    @Test fun theLootWindowsEndingLeavesTheGameUndimmedToo() {
+        single(true)
+        val v = interact(JSONObject().put("loot", lootWindow()).put("nav", JSONObject().put("on", true).put("cur", "loot 1")))
+        picture(v, BW, BH)                                                  // (the cards as drawn: where their flash starts)
+        assertEquals(0f, dimUnder(v))
+        val t0 = System.currentTimeMillis()
+        v.fxClock = { t0 }
+        v.next(JSONObject().put("lootGone", JSONObject().put("n", 1).put("slots", JSONArray().put(1).put(2))))
+        assertEquals("the close plays", View.VISIBLE, v.visibility)
+        assertEquals("the close is the loot window's own", 0f, dimUnder(v))
+        v.set("lootCloseAt", 1L)                                            // the close is over, the cards still flash
+        val c = Canvas(Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888))
+        v.draw(c)
+        assertEquals("the flash plays", View.VISIBLE, v.visibility)
+        assertEquals("the flash too", 0f, dimUnder(v))
+        v.fxClock = { t0 + LootFx.VANISH_MS + 1 }
+        assertEquals("over, not taken away yet: no dim for that moment either", 0f, dimUnder(v))
+        v.draw(c)
+        assertEquals("then nothing over the game", null, dimUnder(v))
+    }
+
+    /** a real NPC window opened while the loot window still closes dims at once, and its own close is no loot window's; B on the loot
+     *  window; Make Space's last landing */
+    @Test fun onlyTheLootWindowsOwnEndingIsUndimmed() {
+        single(true)
+        val v = interact(JSONObject().put("loot", lootWindow()))
+        v.next(JSONObject())
+        assertEquals(0f, dimUnder(v))
+        v.next(JSONObject().put("merchant", merchant()))
+        assertEquals("a vendor right after the loot", SingleLook.DIM_PANEL, dimUnder(v))
+        v.next(JSONObject())
+        assertTrue("the vendor's end is not the loot's", !v.looting())
+
+        val b = interact(JSONObject().put("loot", lootWindow()).put("bnext", "home"))
+        assertTrue("B by touch closes it", b.closeByTouch())
+        assertEquals(null, dimUnder(b))
+        b.next(JSONObject())
+        assertTrue("the game's word after B: gone or its own close, never a dim", (dimUnder(b) ?: 0f) == 0f)
+
+        val m = interact(JSONObject().put("loot", lootWindow().put("space", JSONObject().put("bags", JSONArray()))))
+        assertEquals(0f, dimUnder(m))
+        m.next(JSONObject().put("landing", JSONObject().put("n", 1).put("from", 2).put("bag", 0).put("slot", 3).put("icon", 132889)
+            .put("q", 1).put("count", 3).put("name", "Linen Cloth").put("last", true)))
+        assertEquals("the landing plays", View.VISIBLE, m.visibility)
+        assertEquals("Make Space's landing is the loot's ending", 0f, dimUnder(m))
+        m.next(JSONObject().put("merchant", merchant()))
+        assertEquals("a vendor over it dims", SingleLook.DIM_PANEL, dimUnder(m))
+    }
+
     // ---------------------------------------------------------------- the strip: the type tool, LB's picture
 
     private fun toolPicture(tab: Int, r: IntArray): Bitmap {

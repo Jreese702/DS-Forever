@@ -74,7 +74,10 @@ class InteractView(context: Context) : View(context) {
     private var docGt = -1L
     private var kind = Kind.NONE
     /** the window shown is the LOOT window (single screen mode leaves the game undimmed under it: SingleLook.DIM_LOOT) */
-    fun looting(): Boolean = kind == Kind.LOOT
+    fun looting(): Boolean = LootShown.alone(kind == Kind.LOOT, kind == Kind.NONE, lastLoot, qfOut != null)
+    /** the last window there was is a loot window: with none open now, what this view still shows is that one's ending (its close, the
+     *  taken cards' flash, the landing) - never read as an NPC window ("when i loot something the whole screen gets dimmed", 2026-12-22) */
+    private var lastLoot = false
     private var sig = ""
     private var dismissedSig: String? = null
     private var dismissedAt = 0L                        // when close() hid this window (the game's own may refuse to close)
@@ -224,6 +227,7 @@ class InteractView(context: Context) : View(context) {
         if (k != kind) wait.clear()             // another window (or none): every press-wait ends
         holdEndsOnDoc(prevQf, msg, k)
         kind = k; sig = s
+        if (k != Kind.NONE) lastLoot = k == Kind.LOOT
         if (k == Kind.NONE) { pendingCmd = null; dismissedSig = null }
         takeNav(msg.optJSONObject("nav"), k)
         takeProof(msg)
