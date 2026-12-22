@@ -14,7 +14,8 @@ import java.io.File
  * activity still resumed) brings the game's task back in front; never before the game (PadFocus.decide's job), never after a Home press,
  * never in single screen mode or Swap screens, never more than GAME_MAX_PER_MIN a minute. Since issue 56 (2026-12-21) on the Thor too:
  * 8 of 32 closes there came at the same rank 50 with the game's window still focused. The Thor's own limits: [theThorNeverFightsThePlayer],
- * [theThorsFirstMoveWaitsForTheMainThread]; on the real screen: KeepTopThorLifecycleTest.
+ * [theThorsFirstMoveWaitsForTheMainThread], [withTheGameInFrontAnOpenGuardMovesNothingOnTheThor],
+ * [aLossThatMovesDontEndIsAskedAboutNowAndThenOnTheThor]; on the real screen: KeepTopThorLifecycleTest.
  */
 class KeepTopTest {
     private val play = PadFocus.State(thor = false, single = false, swap = false, gameDisplay = 0, bottomDisplay = 2, presentation = true,
@@ -148,6 +149,24 @@ class KeepTopTest {
         assertTrue("the first move well inside the 0.26 s the killer took on the Duo", PadFocus.GAME_LOOK_MS <= 150L)
     }
 
+    @Test fun withTheGameInFrontAnOpenGuardMovesNothingOnTheThor() {
+        val until = 5_000L
+        // won back: nothing to win, and a move that met a Home press would undo it
+        assertEquals(Step.NONE, PadFocus.decideGuard(thor.copy(topResumed = true), 1_000L, until, 0L, true, 0))
+        assertEquals("lost again", Step.BRING_FRONT, PadFocus.decideGuard(thor, 1_000L, until, 0L, true, 0))
+        assertEquals("the rank says so before Android's answer is heard", Step.BRING_FRONT, PadFocus.decideRank(thor.copy(topResumed = true), 50, true, 0))
+        assertEquals("elsewhere as before", Step.BRING_FRONT, PadFocus.decideGuard(play.copy(topResumed = true), 1_000L, until, 0L, true, 0))
+    }
+
+    @Test fun aLossThatMovesDontEndIsAskedAboutNowAndThenOnTheThor() {
+        assertTrue(PadFocus.goesOn(0, 0L)); assertTrue(PadFocus.goesOn(PadFocus.LASTING_MOVES - 1, 0L))
+        assertFalse(PadFocus.goesOn(PadFocus.LASTING_MOVES, PadFocus.LASTING_EVERY_MS - 1))
+        assertTrue("never given up for good", PadFocus.goesOn(PadFocus.LASTING_MOVES, PadFocus.LASTING_EVERY_MS))
+        assertTrue("the first move after a quiet game", PadFocus.goesOn(PadFocus.LASTING_MOVES, 10_000L - Long.MIN_VALUE / 2))
+        // the Duo's losses were won back within 0.6 s, or DS Forever was gone within 0.3 s: 40 moves are far past both
+        assertTrue(PadFocus.LASTING_MOVES * PadFocus.MOVE_GAP_MS >= 6_000L)
+    }
+
     @Test fun theThorsWatchRunsInTwoScreenModeOnly() {
         assertTrue(PadFocus.watches(thor = true, single = false, swap = false, hidden = false))
         assertFalse("single screen mode", PadFocus.watches(true, true, false, false))
@@ -177,6 +196,8 @@ class KeepTopTest {
         assertTrue("stands by outside two-screen mode", start.contains("if (!keepTopOn()) {"))
         assertTrue("its turn", start.contains("if (thorDevice) PadFocus.thorTurn(now, guard, lostAt, askedAt, saidAt) else PadFocus.Turn.MOVE"))
         assertTrue("no main thread: only while Android shows the game", start.contains("(silent && HeldTasks.taskShown(a, a.taskId) == true)"))
+        assertTrue("a rank back in front ends the loss, heard or not", start.contains("if (thorDevice && adj != null && !up && (lastAdj ?: 0) > PadFocus.RANK_TOP) lostAt = 0L"))
+        assertTrue("a loss moves don't end, the Thor only", start.contains("if (go && (!thorDevice || PadFocus.goesOn(made, now - keepTopLastMove()))) keepTopClaim(now) else 0"))
         assertTrue(t.substringAfter("private fun gameTopNow() {").trimStart().startsWith("if (keepTopOff) return"))
         // ... never for a stream from a PC, and a leave ends it before anything can move
         assertFalse(t.substringAfter("fun attachStream(").substringBefore("fun signInBoard(").contains("rankWatchStart("))

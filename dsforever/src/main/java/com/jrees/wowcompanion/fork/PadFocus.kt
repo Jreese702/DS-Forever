@@ -111,6 +111,8 @@ object PadFocus {
      *  - [thorTurn]: Home, Recents or another app on the top screen takes the top first and pauses us right behind. Only the main thread
      *    hears both, so the guard opens once it has looked again ([GAME_LOOK_MS] after the loss) and found us still in front. Open, it
      *    moves at once, as on the Duo: there a storm took the top twelve times in 15 s, and each time the killer needed only 0.3 s.
+     *  - [decideGuard]: with the game in front an open guard only reads the rank, it moves nothing.
+     *  - [goesOn]: a loss that dozens of moves don't end is asked about now and then only.
      * Another app on the bottom screen is never the player's here: our window covers that screen (single screen mode frees it).
      */
     const val GAME_LOOK_MS = 120L
@@ -161,10 +163,25 @@ object PadFocus {
         if (adj == null || adj <= RANK_TOP) Step.NONE else decideInGame(s.copy(topResumed = false), resumed, movesLastMinute)
 
     /** inside a guard ([guardUntil], elapsed ms) a move is due every [GUARD_EVERY_MS] whatever the rank reads (the rank changes only
-     *  once the other app's activity is resumed - too late under pressure) (pure) */
+     *  once the other app's activity is resumed - too late under pressure). The review (2026-12-21): on the Thor only while the top is
+     *  lost. A move with the game in front changes nothing, but one that meets a Home press undoes it; and the rank, read every
+     *  [RANK_FAST_MS] here, is the very number the killer goes by ([decideRank] moves on it) (pure) */
     fun decideGuard(s: State, nowMs: Long, guardUntil: Long, lastMoveAt: Long, resumed: Boolean, movesLastMinute: Int): Step =
-        if (nowMs >= guardUntil || nowMs - lastMoveAt < GUARD_EVERY_MS) Step.NONE
+        if (nowMs >= guardUntil || nowMs - lastMoveAt < GUARD_EVERY_MS || (s.thor && s.topResumed == true)) Step.NONE
         else decideInGame(s.copy(topResumed = false), resumed, movesLastMinute)
+
+    /**
+     * A LOSS THAT MOVES DON'T END, on the Thor (the review, 2026-12-21): something there insists on the top, or Android never gives it
+     * back (issue 697: on an AYANEO no move ever did). After [LASTING_MOVES] for one loss, about ten seconds of them, one more every
+     * [LASTING_EVERY_MS] - not four a second for the rest of the game. A new loss, or a rank that was in front and rises again, counts
+     * from 0, so a storm (the Duo's twelve restarts, each won back) never gets here. [made] = the moves for this loss so far, the last
+     * one [sinceMs] ago: may the next one go out (pure)
+     */
+    fun goesOn(made: Int, sinceMs: Long): Boolean = made < LASTING_MOVES || sinceMs >= LASTING_EVERY_MS
+    const val LASTING_MOVES = 40
+    const val LASTING_EVERY_MS = 5_000L
+    /** the memory log has a loss's first move, then every this many: a kill report shows the last four keep-top lines (MemWatch.TOP_LINES) */
+    const val SAY_EVERY = 20
 
     /** the watch has something to look at: always off the Thor (as before); on the Thor in two-screen mode with the launcher in front -
      *  single screen mode and Swap screens have their own rules, and while we are away the top is the player's (pure) */
@@ -181,7 +198,8 @@ object PadFocus {
      * the Thor: may a move that is due go out now ("THE GUARD ON THE THOR")? [lostAt] the loss, [askedAt] when the main thread was last
      * asked, [saidAt] when it last looked and found us still in front (elapsed ms). MOVE = the [guard] is open, or it said so since the
      * loss; ASK = ask it; WAIT = asked; SILENT = no answer in [SILENT_MS]: only while Android still shows the game's task (a Home press
-     * has hidden it by then) (pure)
+     * has hidden it by then). That move opens the guard as the main thread's look does; each later loss in the same stall is asked about
+     * anew once it is over, so a frozen game can always be left (pure)
      */
     fun thorTurn(nowMs: Long, guard: Boolean, lostAt: Long, askedAt: Long, saidAt: Long): Turn = when {
         guard || saidAt > lostAt -> Turn.MOVE

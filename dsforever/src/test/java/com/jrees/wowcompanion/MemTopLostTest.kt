@@ -81,7 +81,7 @@ class MemTopLostTest {
         val screen = file("src/main/java/com/jrees/wowcompanion/fork/DsForeverScreen.kt", "dsforever/src/main/java/com/jrees/wowcompanion/fork/DsForeverScreen.kt")
         val watch = screen.substringAfter("private fun rankWatchStart() {").substringBefore("\n    }\n")
         assertTrue("at a lost top and at every rank read anew", watch.contains("val changed = adj != lastAdj || lost != stamped"))
-        assertTrue("after the move, never before it", watch.indexOf("toFront(a, a.taskId, ") in 0 until watch.indexOf("if (changed) com.jrees.wowcompanion.MemWatch.stampRank(adj)"))
+        assertTrue("after the move, never before it", watch.indexOf("toFront(a, a.taskId, ") in 0 until watch.indexOf("if (changed) runCatching { com.jrees.wowcompanion.MemWatch.stampRank(adj) }"))
         val main = file("../app/src/main/java/app/gamenative/MainActivity.kt", "app/src/main/java/app/gamenative/MainActivity.kt")
             .substringAfter("override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {").substringBefore("\n    }")
         assertTrue("noted before the watch wakes", main.indexOf("WinFocus.noteTop(isTopResumedActivity, ") in 0 until main.indexOf("DsForeverScreen.topResumedFor("))

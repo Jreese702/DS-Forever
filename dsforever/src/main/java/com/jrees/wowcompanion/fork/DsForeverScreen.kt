@@ -1474,7 +1474,7 @@ class DsForeverScreen(private val context: Context) {
             var lastAdj: Int? = null
             var stamped = 0L                                   // the lost top the exit stamp says already
             var shownAt = 0L                                   // the Thor: when Android was last asked whether the game's task shows
-            var fresh = false                                  // the rank rose and no move of this loss is in the log yet
+            var made = 0                                       // the moves for this loss (a new one, or a rank that rises, counts from 0)
             com.jrees.wowcompanion.MemWatch.note("keep top: rank watch on (every ${PadFocus.RANK_EVERY_MS} ms)")
             while (gameOn && rankWatch === Thread.currentThread()) {
                 if (!keepTopOn()) {
@@ -1488,13 +1488,15 @@ class DsForeverScreen(private val context: Context) {
                 val up = adj != null && adj > PadFocus.RANK_TOP
                 // the Thor: a rank that rises with no word of a lost top (typing that ended, a return) is a loss to ask about too
                 if (thorDevice && up && !guard && (lastAdj ?: 0) <= PadFocus.RANK_TOP && lostAt <= saidAt) lostAt = now
+                // the review: and a rank back in front ends one, also while a stalled main thread hears nothing of it. Without this the
+                // next rise in that stall counted as the old loss, asked about long ago: a Home press was undone at once, every time
+                if (thorDevice && adj != null && !up && (lastAdj ?: 0) > PadFocus.RANK_TOP) lostAt = 0L
                 val lost = com.jrees.wowcompanion.WinFocus.topLostAt
                 val changed = adj != lastAdj || lost != stamped
-                if (adj != lastAdj && (lastAdj != null || (adj ?: 0) != 0)) {
-                    fresh = up
+                if ((lost != stamped && lost != 0L) || (up && (lastAdj ?: 0) <= PadFocus.RANK_TOP)) made = 0
+                if (adj != lastAdj && (lastAdj != null || (adj ?: 0) != 0))
                     com.jrees.wowcompanion.MemWatch.note("keep top: DS Forever's rank ${lastAdj ?: "?"} -> ${adj ?: "?"} at " +
                         com.jrees.wowcompanion.MemWatch.clock())
-                }
                 lastAdj = adj; stamped = lost
                 var waits = false
                 if (up || guard) runCatching {
@@ -1509,15 +1511,16 @@ class DsForeverScreen(private val context: Context) {
                         val silent = turn == PadFocus.Turn.SILENT && now - shownAt >= PadFocus.GUARD_EVERY_MS
                         if (silent) shownAt = now
                         val go = turn == PadFocus.Turn.MOVE || (silent && HeldTasks.taskShown(a, a.taskId) == true)
-                        val n = if (go) keepTopClaim(now) else 0
+                        val n = if (go && (!thorDevice || PadFocus.goesOn(made, now - keepTopLastMove()))) keepTopClaim(now) else 0
                         if (n > 0 && !hidden && resumedNow(a)) {   // the review: hidden / resumed again right before the move
                             toFront(a, a.taskId, "keep top (${if (byRank) "rank" else "guard"})")
-                            if (fresh || n % 4 == 1) {
-                                fresh = false
+                            if (silent) guardUntil = now + PadFocus.GUARD_MS   // Android's word in the main thread's place opens the guard too
+                            // (a guard's move with the game in front changes nothing: not in the log)
+                            if ((up || st.topResumed == false) && made % PadFocus.SAY_EVERY == 0)
                                 com.jrees.wowcompanion.MemWatch.note("keep top: ${if (byRank) "rank $adj" else "guard, rank ${adj ?: "?"}"}" +
                                     (if (silent) ", the main thread silent" else "") + ": the game's task to the front asked from the watch at " +
                                     "${com.jrees.wowcompanion.MemWatch.clock()} ($n in the last minute)")
-                            }
+                            made++
                         }
                     } else if (!guard && !hidden && now - keepTopNoLineAt > 60_000L) {
                         keepTopNoLineAt = now
@@ -1525,7 +1528,7 @@ class DsForeverScreen(private val context: Context) {
                     }
                 }
                 // the exit record says it at once (the close can come within the second), but never before the move: a call into Android too
-                if (changed) com.jrees.wowcompanion.MemWatch.stampRank(adj)
+                if (changed) runCatching { com.jrees.wowcompanion.MemWatch.stampRank(adj) }
                 try { Thread.sleep(if (waits || now < guardUntil) PadFocus.RANK_FAST_MS else PadFocus.RANK_EVERY_MS) } catch (_: InterruptedException) {
                     if (!gameOn || rankWatch !== Thread.currentThread()) break
                 }

@@ -34,7 +34,8 @@ import java.time.Duration
  * launcher's own callbacks: the bottom screen's home app takes Android's top from the game (its activity still resumed, its window still
  * focused, the rank 50) and the game's task is asked to the front; every way the top is rightly somewhere else, nothing moves - Home (the
  * top goes, then the pause), something over the game, typing, a picker, a TV, single screen mode, the game's end. Home right behind a loss
- * the guard answered too. A stalled main thread leaves the word to Android. Off by hand for one game. Any other device: as before.
+ * the guard answered too, and the lid. With the game back in front nothing more is asked, and a loss no move ends is asked about now and
+ * then only. A stalled main thread leaves the word to Android. Off by hand for one game. Any other device: as before.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], shadows = [KeepTopThorLifecycleTest.Moves::class])
@@ -87,8 +88,10 @@ class KeepTopThorLifecycleTest {
         runCatching { DsForeverScreen.closeAll() }
         runCatching { SingleScreen::class.java.getDeclaredMethod("reset").apply { isAccessible = true }.invoke(SingleScreen) }
         rankFile?.let { adjRead().set(null, it) }
+        ScreenSwap.take(false)
         WinFocus.noteTop(true, 0L)
         GameInput.away = false
+        DiagLog.onEndedByItself = null                                   // the bottom screen's host leaves it set: ProblemReportTest saved a report by itself
         root.deleteRecursively()
     }
 
@@ -112,13 +115,13 @@ class KeepTopThorLifecycleTest {
         display(id) { it.type = type; it.flags = Display.FLAG_PRESENTATION }
     }
 
-    /** [ms] go by, for the main thread (fake time, 10 ms steps) and for the watch thread (its sleeps are real) alike */
-    private fun live(ms: Long, main: Boolean = true) {
+    /** [ms] go by, for the main thread (fake time, [step] ms at a time) and for the watch thread (its sleeps are real) alike */
+    private fun live(ms: Long, main: Boolean = true, step: Long = 10) {
         var t = 0L
         while (t < ms) {
-            ShadowSystemClock.advanceBy(Duration.ofMillis(10))
+            ShadowSystemClock.advanceBy(Duration.ofMillis(step))
             if (main) ShadowLooper.idleMainLooper()
-            Thread.sleep(10); t += 10
+            Thread.sleep(10); t += step
         }
     }
     private fun moves(): List<Pair<Int, Long>> = synchronized(Moves.asked) { Moves.asked.toList() }
@@ -164,6 +167,14 @@ class KeepTopThorLifecycleTest {
         theTopIsBack()
         live(300)
         assertTrue(lines().any { it.startsWith("keep top: DS Forever's rank 50 -> 0 at ") })
+        // the game has the top again: the open guard only reads, it asks for nothing (a move then could meet a Home press and undo it)
+        val won = moves().size
+        live(1_500)
+        assertEquals("nothing to win back", won, moves().size)
+        // so the last four lines, all a kill report has room for (MemWatch.TOP_LINES), tell the whole loss
+        val four = listOf("the top went at ", "DS Forever's rank 0 -> 50 at ", "rank 50: the game's task to the front asked from the watch at ",
+            "DS Forever's rank 50 -> 0 at ")
+        lines().takeLast(4).let { l -> for (i in 0..3) assertTrue("$l", l[i].startsWith("keep top: " + four[i])) }
         // taken again while the guard is open (a storm restarts that app over and over): at once, no second word of the main thread
         val n = moves().size
         theTopGoes()
@@ -174,6 +185,26 @@ class KeepTopThorLifecycleTest {
         live(4_600); val quiet = moves().size
         live(1_000)
         assertEquals(quiet, moves().size)
+    }
+
+    /** something insists on the top, or Android never gives it back (issue 697: on an AYANEO no move ever did) */
+    @Test fun aLossNoMoveEndsIsAskedAboutNowAndThenOnly() {
+        asTheThor(); play()
+        theTopGoes(); live(400)
+        assertTrue(moves().isNotEmpty())
+        // (the guard kept open by hand and three times the clock's speed: only to make the test short)
+        DsForeverScreen::class.java.getDeclaredField("guardUntil").apply { isAccessible = true }.setLong(screen(), Long.MAX_VALUE)
+        var n: Int; var t = 0
+        do { n = moves().size; live(3_000, step = 30) } while (moves().size > n && t++ < 8)
+        assertTrue("not several times a second for the rest of the game: $n, then ${moves().size}", n in 40..41 && moves().size == n)
+        assertTrue("and the memory log keeps its room: ${lines()}", lines().count { it.contains("asked from the watch") } <= 4)
+        live(5_500, step = 30)
+        assertTrue("still asked now and then: ${moves().size}", moves().size in n + 1..n + 2)
+        // the top came back after all: the next loss is a new one
+        theTopIsBack(); live(300)
+        val back = moves().size
+        theTopGoes(); live(1_000)
+        assertTrue("${moves().size - back}", moves().size >= back + 3)
     }
 
     // ---------------------------------------------------------------- never against the player
@@ -190,6 +221,19 @@ class KeepTopThorLifecycleTest {
         c.start().resume(); c.windowFocusChanged(true)
         live(2_500)
         assertTrue("the return: the game gets the top", moves().isNotEmpty())
+    }
+
+    @Test fun theLidShutAndOpenedAgain() {
+        asTheThor(); play()
+        // the lid, the power button, the sleep: the top goes, then the pause - no leave hint this time
+        theTopGoes()
+        live(20)
+        c.pause().stop()
+        live(1_500)
+        assertEquals("asleep: nothing moves", emptyList<Any>(), moves())
+        c.start().resume(); theTopIsBack(); c.windowFocusChanged(true)
+        live(2_000)
+        assertEquals("awake with the game on top: nothing to win back", emptyList<Any>(), moves())
     }
 
     @Test fun homeRightBehindALossOfTheBottomScreen() {
@@ -259,6 +303,17 @@ class KeepTopThorLifecycleTest {
         assertEquals("the bottom screen is Android's then: that mode's own rule alone (keysTop)", said, lines().size)
     }
 
+    @Test fun withSwapScreensTheWatchStandsBy() {
+        asTheThor(); play()
+        ScreenSwap.take(true)                                            // (a start takes the setting; here in the game, for the watch alone)
+        live(1_500)
+        val said = lines().size
+        theTopGoes()
+        live(1_500)
+        assertEquals("that mode brings the game's task forward by its own rule (gameToFront)", said, lines().size)
+        assertEquals(emptyList<Any>(), moves())
+    }
+
     @Test fun theGamesEndEndsIt() {
         asTheThor(); play()
         screen().detachGame()
@@ -298,6 +353,24 @@ class KeepTopThorLifecycleTest {
         assertEquals(emptyList<Any>(), moves())
     }
 
+    @Test fun aFrozenGameCanBeLeft() {
+        asTheThor(); play()
+        androidShowsTheGame(true)
+        // the bottom screen's home app takes the top while the main thread hangs: won back by Android's word, and it hangs on
+        theTopGoes()
+        live(1_400, main = false)
+        assertTrue(moves().isNotEmpty())
+        rank = 0
+        live(6_000, main = false, step = 30)
+        val n = moves().size
+        // now the player presses Home. Android shows the game until the home app has drawn: too early to ask, a move would undo the press
+        rank = 50
+        live(800, main = false)
+        androidShowsTheGame(false)
+        live(1_500, main = false)
+        assertEquals("the Home press stands", n, moves().size)
+    }
+
     // ---------------------------------------------------------------- the switch by hand, and every other device
 
     @Test fun offByHandForOneGame() {
@@ -322,5 +395,12 @@ class KeepTopThorLifecycleTest {
         theTopGoes()
         live(400, main = false)
         assertTrue("without the main thread's word", moves().isNotEmpty())
+        // won back: the open guard's moves go on there as before; they change nothing, so they are not in the log (they took all four of
+        // the lines a kill report has room for)
+        theTopIsBack(); live(300)
+        val n = moves().size; val said = lines().size
+        live(1_500)
+        assertTrue("${moves().size - n}", moves().size >= n + 2)
+        assertEquals(said, lines().size)
     }
 }
