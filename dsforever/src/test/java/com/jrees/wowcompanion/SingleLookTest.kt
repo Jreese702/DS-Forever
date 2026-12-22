@@ -57,6 +57,16 @@ class SingleLookTest {
         assertTrue("the host tells the loot window apart", h.contains("loot = ::interactView.isInitialized && interactView.visibility == View.VISIBLE && interactView.looting(),"))
     }
 
+    /** a player on 1.0.62 (2026-12-22: "when i loot something the whole screen gets dimmed"): the loot window's ending - the view up with
+     *  no window open - is the loot window's too; any window open after it, or a quest log's end, is not */
+    @Test fun theLootWindowsEndingIsLootToo() {
+        assertTrue("open", LootShown.alone(open = true, none = false, last = true, questEnd = false))
+        assertTrue("its ending", LootShown.alone(open = false, none = true, last = true, questEnd = false))
+        assertFalse("a vendor right after it", LootShown.alone(open = false, none = false, last = false, questEnd = false))
+        assertFalse("a vendor's own end", LootShown.alone(open = false, none = true, last = false, questEnd = false))
+        assertFalse("the quest log's burn still playing", LootShown.alone(open = false, none = true, last = true, questEnd = true))
+    }
+
     @Test fun row3ThePauseWheel() {
         val l = SingleLook.of(play.copy(pause = true))
         assertEquals(Frame.FULL, l.frame); assertEquals(SingleLook.DIM_PANEL, l.dim); assertTrue(l.touchable); assertEquals(Root.GONE, l.root)

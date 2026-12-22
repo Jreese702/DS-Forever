@@ -243,7 +243,7 @@ def part_g():
     chk("G6. it calls no SetCVar / SetBinding / macro API and reads no isOnGCD", 0 < a < b
         and not re.search(r"SetCVar|SetBinding|CreateMacro|EditMacro|DeleteMacro|SaveBindings|isOnGCD", code))
     chk("G7. the log line's code is gone", "greyCd" not in src and '"greycd", v' not in src)
-    chk("G8. its note and the version tag", 'local NB = { V = "nbar58"' in src and "nbar58 ISSUE 720" in src)
+    chk("G8. its note and the version tag", 'local NB = { V = "nbar59"' in src and "nbar58 ISSUE 720" in src)
     chk("G9. the wrong belief is written down nowhere as true", "reads not usable for its whole own cooldown, so" not in src)
 
 

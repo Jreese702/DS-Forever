@@ -103,7 +103,7 @@ def main():
 
     hub_src = open(po.HUB, encoding="utf-8").read()
     block = hub_src.rsplit("-- hub98 LEVELSMITH'S WINDOWS STAY OFF THE TOP SCREEN", 1)[-1].split("\nlocal function hmCheck()", 1)[0]
-    chk("0. the tag: Hub hub99 now (hub98 made this), its note, hub97's kept", re.search(r'local HV = "hub100"', hub_src) is not None
+    chk("0. the tag: Hub hub99 now (hub98 made this), its note, hub97's kept", re.search(r'local HV = "hub101"', hub_src) is not None
         and "-- hub98 LEVELSMITH'S WINDOWS STAY OFF THE TOP SCREEN" in hub_src and "hub97 A GUIDE ADD-ON STEPS POLESTAR ASIDE" in hub_src)
 
     # A THE PANEL (LevelSmith loaded before the Hub)

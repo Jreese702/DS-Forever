@@ -194,7 +194,7 @@ def part_b():
     import test_top_castbar as ttc
     import test_wings_match as twm
     src = open(os.path.join(ADDONS, "WowCompanion", "ActionBar.lua"), encoding="utf-8").read()
-    chk("B0. ActionBar nbar23 and its note", 'local NB = { V = "nbar58"' in src and "nbar23 EDIT HOME'S TOP-SCREEN PREVIEW" in src)
+    chk("B0. ActionBar nbar23 and its note", 'local NB = { V = "nbar59"' in src and "nbar23 EDIT HOME'S TOP-SCREEN PREVIEW" in src)
     L = ttc.boot()
     G = L.globals()
     # the saved flags all off, no fight: whatever shows is the preview's
@@ -296,7 +296,7 @@ def part_c():
     import test_party_top as tpt
     HUB = tpt.HUB
     src = open(HUB, encoding="utf-8").read()
-    chk("C0. Hub hub79 and its note", re.search(r'local HV = "hub100"', src) is not None and "hub79 EDIT HOME'S TOP-SCREEN PREVIEW" in src)
+    chk("C0. Hub hub79 and its note", re.search(r'local HV = "hub101"', src) is not None and "hub79 EDIT HOME'S TOP-SCREEN PREVIEW" in src)
     L = lupa.LuaRuntime()
     L.execute(tpt.STUB)
     L.execute('''

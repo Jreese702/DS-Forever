@@ -2,6 +2,9 @@
 -- nbar1 (issue #195 "Adaptative layout for action bars port to main screen", the user 2026-11-12: a "Nintendo" choice next to On / Off /
 -- Dynamic for the top screen's action bar, DS Forever's Nintendo-layout bar REPLACING the stock one in the same spot, the live layer
 -- only, cooldown + charge sweeps by the duration-object route with a dim fallback): WC.nbar / WC.nbarSet, at "THE NINTENDO BAR" below.
+-- nbar59 PLAYSTATION IS DRAWN AS SHAPES (a player, 2026-12-22: "i see "Y" even though i made the buttons ps style and it should be a
+-- triangle", and the bars "are nintendo buttons not ps buttons again"): the game HAS the PlayStation art (Gamepad_Shp_*, gamepad-ps-*); one
+-- word for the set (WC.padGlyphSet), the bumpers and triggers follow it too (they followed the ABXY location), a change shows at once.
 -- nbar58 ISSUE 720, "CAN'T USE IT" AND THE COOLDOWN ARE TWO LAYERS (2026-12-21; the owner's pick "A: no colour, half bright"; the app's
 -- CoolingLook): this bar kept both all along - the tint from the game's usable word alone, the sweep over it. Now it wears the app's look:
 -- the grey at 0.5 (was 0.45); the light line on the sweep's moving edge while a not-usable button's OWN cooldown runs (NB.edge: a second
@@ -3144,7 +3147,7 @@ end
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar58", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar59", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -4123,33 +4126,59 @@ end
 -- same, Back = rev_b); the layout setting picks the set: "plain" the lettered Ltr_*, else the white Nintendo Rev_* (m120). Where the
 -- letter is drawn is the ABXY location (NB.AT_SWAP), never a relabel. The D-pad: the generic arrows.
 -- THE GLYPH SET ITS OWN (issue 699: one screen mode showed Nintendo buttons with Xbox chosen - the glyphs followed the ABXY
--- location): the app's Button glyphs setting arrives as db.padGlyphs ("rev" Nintendo, "ltr" Xbox, "shp" PlayStation: the lettered set,
--- the game has no PlayStation faces here), sent after Book b99's code 33; none yet = the old rule (the layout's)
-function WC.padGlyphsPlain()
+-- location): the app's Button glyphs setting arrives as db.padGlyphs ("rev" Nintendo, "ltr" Xbox, "shp" PlayStation), sent after Book
+-- b99's code 33; none yet = the old rule (the layout's). nbar59: every glyph of ours asks WC.padGlyphSet; padGlyphsPlain only says
+-- "not Nintendo"
+function WC.padGlyphSet()
     local db = rawget(_G, "WowCompanionSpellsDB")
-    if type(db) ~= "table" then return false end
-    if db.padGlyphs == "rev" then return false end
-    if db.padGlyphs == "ltr" or db.padGlyphs == "shp" then return true end
-    return db.padLayout == "plain"
+    if type(db) ~= "table" then return "rev" end
+    local g = db.padGlyphs
+    if g == "rev" or g == "ltr" or g == "shp" then return g end
+    return db.padLayout == "plain" and "ltr" or "rev"
 end
+function WC.padGlyphsPlain() return WC.padGlyphSet() ~= "rev" end
+-- nbar59: the two bumpers' words in each set, by the word PadMap says them in ("LB" / "RB"); the app's Glyphs has the same
+WC.PAD_BUMPER = { rev = { LB = "L", RB = "R" }, ltr = { LB = "LB", RB = "RB" }, shp = { LB = "L1", RB = "R1" } }
+-- nbar59: PlayStation's faces by the button (the app's Glyphs: A = cross, B = circle, X = square, Y = triangle), the letter after it for
+-- a client without the shape
+NB.SHP_FACE = { PAD1 = "Cross", PAD2 = "Circle", PAD3 = "Square", PAD4 = "Triangle" }
 function WC.padGlyphAtlas(key)
-    local set = WC.padGlyphsPlain() and "Ltr_" or "Rev_"
+    local set = WC.padGlyphSet()
     local letter = ({ PAD1 = "A", PAD2 = "B", PAD3 = "X", PAD4 = "Y" })[key]
-    if letter then return { "Gamepad_" .. set .. letter .. "_64" } end
+    if letter and set == "shp" then return { "Gamepad_Shp_" .. NB.SHP_FACE[key] .. "_64", "Gamepad_Ltr_" .. letter .. "_64" } end
+    if letter then return { "Gamepad_" .. (set == "ltr" and "Ltr_" or "Rev_") .. letter .. "_64" } end
     local d = ({ PADDUP = "Up", PADDDOWN = "Down", PADDLEFT = "Left", PADDRIGHT = "Right" })[key]
     if d then return { "Gamepad_Gen_" .. d .. "_64", "Gamepad_Gen_DPad" .. d .. "_64", "Gamepad_Ltr_" .. d .. "_64" } end
     return {}
+end
+-- nbar59: the one name of them this client has (the glyph over the target is said by name: PadMap OV.tg.atlasOf, WC.tgPrompt); nil = no
+-- such button
+function WC.padGlyphOne(key)
+    local l = WC.padGlyphAtlas(key)
+    local CT = rawget(_G, "C_Texture")
+    if #l > 1 and type(CT) == "table" and type(CT.GetAtlasInfo) == "function" then
+        for _, a in ipairs(l) do
+            local ok, info = pcall(CT.GetAtlasInfo, a)
+            if ok and type(info) == "table" then return a end
+        end
+    end
+    return l[1]
 end
 -- nbar11 THE RING GLYPHS (the bottom band's: CastView's Nintendo preset wears the Switch face lettering and the xbox CROSS D-pad - the
 -- Thor's D-pad is a cross; the plain layout the xbox letters): first, then the one glyph rule's atlases (WC.padGlyphAtlas, Hub's too:
 -- unchanged), then the letter. [pressed] the held look (the xbox set's is "-down", the Switch set's "-pressed")
 NB.RING_FACE = { PAD1 = "a", PAD2 = "b", PAD3 = "x", PAD4 = "y" }
 NB.RING_DIR = { PADDLEFT = "left", PADDUP = "up", PADDRIGHT = "right", PADDDOWN = "down" }
+-- nbar59: PlayStation's round set, Blizzard's own names (its cross is spelt "crox"; blizzard_sharedxml's inputicontexture.lua, Shapes)
+NB.PS_FACE = { PAD1 = "crox", PAD2 = "circle", PAD3 = "square", PAD4 = "triangle" }
 function NB.RING_GLYPH(key, pressed)
-    local plain = WC.padGlyphsPlain()
+    local set = WC.padGlyphSet()
     local l = NB.RING_FACE[key]
+    if set == "shp" and (l or NB.RING_DIR[key]) then
+        return "gamepad-ps-" .. (l and "button" .. NB.PS_FACE[key] or "dpad" .. NB.RING_DIR[key]) .. (pressed and "-down" or "-normal")
+    end
     if l then
-        if plain then return "gamepad-xbox1-button" .. l .. (pressed and "-down" or "-normal") end
+        if set == "ltr" then return "gamepad-xbox1-button" .. l .. (pressed and "-down" or "-normal") end
         return "gamepad-switch-128x-face-" .. l .. (pressed and "-pressed" or "-normal")
     end
     local d = NB.RING_DIR[key]
@@ -4274,9 +4303,11 @@ NB.SLOT_DIR = { "left", "up", "right", "down" }
 function NB.ringAtlas(circle, state)
     return "gamepad-actionbar-" .. (circle and "circleslot" or "squareslot") .. "-border-" .. (state or "normal")
 end
-function NB.slotAtlas(p, pressed)
+-- nbar59: [set] the glyph set (WC.padGlyphSet): PlayStation's shape in an empty face slot, the letters for both others as before
+function NB.slotAtlas(p, pressed, set)
     local sfx = pressed and "-pressed" or "-normal"
     if p <= 4 then return "gamepad-actionbar-squareslot-generic-dpad" .. NB.SLOT_DIR[p] .. sfx end
+    if set == "shp" then return "gamepad-actionbar-circleslot-ps-" .. NB.SHP_FACE[NB.KEY_OF[p]]:lower() .. sfx end
     return "gamepad-actionbar-circleslot-xbox-" .. (NB.RING_FACE[NB.KEY_OF[p]] or "a") .. sfx
 end
 -- a mask over [t] (the round / rounded-square atlas, else the portrait mask file for a circle); nil = none (the square's crop instead)
@@ -4325,10 +4356,11 @@ end
 -- the well: the dark disc under the icon, or an empty slot's own art (the D-pad arrow / the face letter's slot); without the ring art
 -- (a client refusing the atlases) today's plain dark square
 function NB.well(b, empty)
-    local kind = (empty and b.ringOn) and ("slot" .. (b.down and "P" or "")) or "well"
+    local gs = WC.padGlyphSet()
+    local kind = (empty and b.ringOn) and ("slot" .. (b.down and "P" or "") .. gs) or "well"      -- nbar59: the set in it
     if kind == b.wellKind then return end
     b.wellKind = kind
-    if kind ~= "well" and NB.atlasOn(b.bg, NB.slotAtlas(b.p, b.down)) then
+    if kind ~= "well" and (NB.atlasOn(b.bg, NB.slotAtlas(b.p, b.down, gs)) or NB.atlasOn(b.bg, NB.slotAtlas(b.p, b.down))) then
         pcall(b.bg.SetVertexColor, b.bg, 1, 1, 1)
         return
     end
@@ -5053,8 +5085,9 @@ function NB.glyph(b)
         return
     end
     local down = b.down == true
-    if b.gkey == key and b.glay == lay and b.gdown == down then return end
-    b.gkey, b.glay, b.gdown = key, lay, down
+    local gs = WC.padGlyphSet()                          -- nbar59: another set chosen: drawn again at once
+    if b.gkey == key and b.glay == lay and b.gdown == down and b.gset == gs then return end
+    b.gkey, b.glay, b.gdown, b.gset = key, lay, down, gs
     for _, a in ipairs(NB.glyphAtlas(key, down)) do
         -- nbar2: only an atlas the client really has (a refused one falls to the next, then the letter)
         if NB.atlasOn(b.glyph, a) then b.glyph:Show(); b.word:SetText(""); b.atlas = a; if b.gdisc then b.gdisc:Hide() end; return end
@@ -5720,21 +5753,29 @@ function NB.plateTc(i)
     if i == 2 then return { t[2], t[1], t[3], t[4] } end
     return t
 end
--- nbar17: the band's bumper glyph (UiKit.shoulderGlyph / CastView padSet: Nintendo "rev_", the plain layout's xbox "gen_" then the
--- lettered "ltr_" - the game's Gamepad_*_64 family), then nbar12's atlases, in order (the first the client has wins)
-function NB.plateGlyphs(i, held, lay)
+-- nbar17: the band's bumper glyph (UiKit.shoulderGlyph / CastView padSet: Nintendo "rev_", Xbox's "gen_" then the lettered "ltr_" - the
+-- game's Gamepad_*_64 family), then nbar12's atlases, in order (the first the client has wins). nbar59: by the glyph SET ([set], else
+-- WC.padGlyphSet), never the ABXY location; PlayStation's "shp_" first, its round set, then Xbox's
+function NB.plateGlyphs(i, held, set)
     local s = (i == 1) and "LShoulder" or "RShoulder"
-    if (lay or NB.layout()) == "plain" then
-        return { "Gamepad_Gen_" .. s .. "_64", "Gamepad_Ltr_" .. s .. "_64", NB.plateGlyph(i, held, lay), held and NB.plateGlyph(i, false, lay) or nil }
+    set = set or WC.padGlyphSet()
+    if set == "shp" then
+        return { "Gamepad_Shp_" .. s .. "_64", NB.plateGlyph(i, held, set), NB.plateGlyph(i, false, set), "Gamepad_Gen_" .. s .. "_64", "Gamepad_Ltr_" .. s .. "_64" }
+    elseif set == "ltr" then
+        return { "Gamepad_Gen_" .. s .. "_64", "Gamepad_Ltr_" .. s .. "_64", NB.plateGlyph(i, held, set), held and NB.plateGlyph(i, false, set) or nil }
     end
-    return { "Gamepad_Rev_" .. s .. "_64", NB.plateGlyph(i, held, lay), held and NB.plateGlyph(i, false, lay) or nil }
+    return { "Gamepad_Rev_" .. s .. "_64", NB.plateGlyph(i, held, set), held and NB.plateGlyph(i, false, set) or nil }
 end
--- nbar17: the band's ZL / ZR glyph (UiKit.triggerChip: "rev_ltrigger", the plain layout's "gen_ltrigger" then "ltr_"), then the old
--- switch-128x art; [key] "zl" / "zr"
-function NB.chipGlyphs(key, held, lay)
+-- nbar17: the band's ZL / ZR glyph (UiKit.triggerChip: "rev_ltrigger", Xbox's "gen_ltrigger" then "ltr_"; nbar59: PlayStation's "shp_",
+-- its round L2 / R2, then Xbox's), then the old switch-128x art; [key] "zl" / "zr"
+function NB.chipGlyphs(key, held, set)
     local s = (key == "zl") and "LTrigger" or "RTrigger"
     local old = "gamepad-switch-128x-" .. key .. (held and "-pressed" or "-normal")
-    if (lay or NB.layout()) == "plain" then
+    set = set or WC.padGlyphSet()
+    if set == "shp" then
+        local ps = "gamepad-ps-trigger" .. ((key == "zl") and "l2" or "r2")
+        return { "Gamepad_Shp_" .. s .. "_64", ps .. (held and "-down" or "-normal"), ps .. "-normal", "Gamepad_Gen_" .. s .. "_64", "Gamepad_Ltr_" .. s .. "_64" }
+    elseif set == "ltr" then
         return { "Gamepad_Gen_" .. s .. "_64", "Gamepad_Ltr_" .. s .. "_64", old, "gamepad-switch-128x-" .. key .. "-normal" }
     end
     return { "Gamepad_Rev_" .. s .. "_64", old, "gamepad-switch-128x-" .. key .. "-normal" }
@@ -6718,7 +6759,8 @@ function NB.topParts(f)
         c.word = c:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         c.word:SetPoint("CENTER", c, "CENTER", 0, 0)
         c.word:SetText(w)
-        c.gatlas = NB.firstAtlas(c.g, NB.chipGlyphs(c.key, false))
+        c.gset = WC.padGlyphSet()                                       -- nbar59: the set it was drawn in
+        c.gatlas = NB.firstAtlas(c.g, NB.chipGlyphs(c.key, false, c.gset))
         c.gOn = c.gatlas ~= nil
         if c.gOn then c.bg:Hide(); c.word:Hide(); c.g:Show(); pcall(c.g.SetAlpha, c.g, 0.55) else c.g:Hide() end
         c:Hide()
@@ -6814,12 +6856,15 @@ function NB.topChips(set)
     local f = NB.f
     if not (f and f.chip) then return end
     local lit = { set == 2 or set == 4, set == 3 or set == 4 }
+    local gs = WC.padGlyphSet()
     for i = 1, 2 do
         local c = f.chip[i]
         local was = c.lit
+        local anew = c.gset ~= gs                                       -- nbar59: another glyph set chosen: drawn again at once
+        c.gset = gs
         c.lit = lit[i]
         if lit[i] then c.word:SetTextColor(1, 0.82, 0) else c.word:SetTextColor(0.75, 0.75, 0.75) end
-        if c.gOn and was ~= c.lit then
+        if c.gOn and (anew or was ~= c.lit) then
             -- nbar17: the band's glyph lit in place (full alpha over the glow; the Gamepad_*_64 set has no pressed picture), the old
             -- switch-128x art its -pressed one
             c.gatlas = NB.firstAtlas(c.g, NB.chipGlyphs(c.key, c.lit)) or c.gatlas
@@ -6846,9 +6891,11 @@ function NB.plateKinds(lb, rb, swap, trig)
     return l, r
 end
 NB.PLATE_ICON = { friendly = "gamepad-targeting-friendly", hostile = "gamepad-targeting-hostile", shortcuts = "gamepad-targeting-shortcuts" }
--- the bumper's glyph: the Switch shoulder letters (the Nintendo layout), the xbox bumpers (plain); [pressed] the held look
-function NB.plateGlyph(i, pressed, lay)
-    if (lay or NB.layout()) == "plain" then return "gamepad-xbox1-trigger-" .. ((i == 1) and "lb" or "rb") .. (pressed and "-down" or "-normal") end
+-- the bumper's glyph by the glyph set (nbar59): the Switch shoulder letters, the xbox bumpers, PlayStation's L1 / R1; [pressed] the held look
+function NB.plateGlyph(i, pressed, set)
+    set = set or WC.padGlyphSet()
+    if set == "shp" then return "gamepad-ps-trigger" .. ((i == 1) and "l1" or "r1") .. (pressed and "-down" or "-normal") end
+    if set == "ltr" then return "gamepad-xbox1-trigger-" .. ((i == 1) and "lb" or "rb") .. (pressed and "-down" or "-normal") end
     return "gamepad-switch-128x-shoulder-" .. ((i == 1) and "l" or "r") .. (pressed and "-pressed" or "-normal")
 end
 -- the plates now: [sh] the held bumpers ({ l, r }; nil = none: a window owns the pad), [trig] a trigger held. SetAtlas only on a change
@@ -6857,12 +6904,12 @@ function NB.topPlates(sh, trig)
     if not (f and f.plate) then return end
     sh = sh or {}
     local kl, kr = NB.plateKinds(sh.l == true, sh.r == true, NB.swapT == true, trig == true)
-    local lay = NB.layout()
+    local gs = WC.padGlyphSet()
     for i = 1, 2 do
         local p = f.plate[i]
         local held = (i == 1 and sh.l == true) or (i == 2 and sh.r == true)
         local kind = (i == 1) and kl or kr
-        local key = kind .. (held and "+" or "-") .. lay
+        local key = kind .. (held and "+" or "-") .. gs
         if p.key ~= key then
             p.key, p.kind, p.down = key, kind, held
             -- nbar17: the band's vector reticle (our texture), else the game's targeting picture at its own 50 x 45
@@ -6877,7 +6924,7 @@ function NB.topPlates(sh, trig)
             elseif not p.bgOn then
                 if held then pcall(p.bg.SetColorTexture, p.bg, 0.45, 0.34, 0.08, 0.9) else pcall(p.bg.SetColorTexture, p.bg, 0.08, 0.07, 0.05, 0.8) end
             end
-            local g = NB.firstAtlas(p.glyph, NB.plateGlyphs(i, held, lay))        -- nbar17: the band's glyph first
+            local g = NB.firstAtlas(p.glyph, NB.plateGlyphs(i, held, gs))        -- nbar17: the band's glyph first
             p.gatlas = g
             if g then p.glyph:Show(); p.word:SetText("") else p.glyph:Hide(); p.word:SetText((i == 1) and "L" or "R") end
             if held then p.word:SetTextColor(1, 0.82, 0) else p.word:SetTextColor(0.85, 0.85, 0.85) end
