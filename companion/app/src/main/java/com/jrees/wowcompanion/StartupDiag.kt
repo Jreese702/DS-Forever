@@ -412,7 +412,8 @@ object StartupDiag {
             stamp = e?.let { runCatching { it.processStateSummary }.getOrNull()?.toString(Charsets.UTF_8) }
             // issue 56 (12-16): that exit's own description (lmkd's words: the kill's reason, its adj) into the key lines too. 12-18:
             // the Thors' lmkd gives Android no description (no "Mem exit" in any report), so "-" and the exit's importance and pss
-            exitWords = e?.let { exitLine(it.description, it.importance, it.pss, dash = true) }
+            // 12-21: and how long before it the top was lost, for a look of one second (MemWatch.topBefore)
+            exitWords = e?.let { exitLine(it.description, it.importance, it.pss, dash = true)?.plus(MemWatch.topBefore(stamp, it.timestamp)) }
         }
         runCatching { out += memKeyLines(crashFiles(ctx).firstOrNull()?.let { f -> runCatching { f.readText() }.getOrNull() }, stamp, exitWords) }
         if (Build.VERSION.SDK_INT >= 30) runCatching {
@@ -429,8 +430,9 @@ object StartupDiag {
     /**
      * THE KILLED RUN'S MEMORY IN SHORT (memory work #56, D5, the user's yes 2026-11-19): what the #56 comments quote as key lines - the
      * newest low-memory exit's own stamp ([stamp]: MemWatch.stateSummary, carried by Android's exit record; else the record's "State at
-     * the end" line), then the record's last 3 memory lines and its last trims and reliefs (MemWatch.keyLines), each "Mem ...: " and at
-     * most 230 characters (the comments cut at 240). [record] = the newest crash record's text, null = none. Pure (the tests).
+     * the end" line), then the record's last 3 memory lines and its last trims, reliefs and keep-top lines (MemWatch.keyLines), each
+     * "Mem ...: " and at most 230 characters (the comments cut at 240). [record] = the newest crash record's text, null = none. Pure (the
+     * tests).
      */
     fun memKeyLines(record: String?, stamp: String?, exit: String? = null): List<String> {
         val out = ArrayList<String>()

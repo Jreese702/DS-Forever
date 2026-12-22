@@ -1,7 +1,9 @@
 package com.jrees.wowcompanion.fork
 
 import com.jrees.wowcompanion.fork.PadFocus.Step
+import com.jrees.wowcompanion.fork.PadFocus.Turn
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -9,8 +11,10 @@ import java.io.File
 /**
  * KEEP THE GAME IN FRONT DURING PLAY (fix/duo-keep-top, 2026-12-03): the Duo's low-memory kills took DS Forever at oom adj 50 right
  * after Android started the bottom screen's launcher again and made it the top resumed activity. In the game, that loss (the launcher's
- * activity still resumed) brings the game's task back in front; never before the game (PadFocus.decide's job), never on the Thor, never
- * after a Home press, never in single screen mode or Swap screens, never more than GAME_MAX_PER_MIN a minute.
+ * activity still resumed) brings the game's task back in front; never before the game (PadFocus.decide's job), never after a Home press,
+ * never in single screen mode or Swap screens, never more than GAME_MAX_PER_MIN a minute. Since issue 56 (2026-12-21) on the Thor too:
+ * 8 of 32 closes there came at the same rank 50 with the game's window still focused. The Thor's own limits: [theThorNeverFightsThePlayer],
+ * [theThorsFirstMoveWaitsForTheMainThread]; on the real screen: KeepTopThorLifecycleTest.
  */
 class KeepTopTest {
     private val play = PadFocus.State(thor = false, single = false, swap = false, gameDisplay = 0, bottomDisplay = 2, presentation = true,
@@ -37,7 +41,8 @@ class KeepTopTest {
     }
 
     @Test fun layoutsLeftAsTheyWere() {
-        assertEquals(Step.NONE, PadFocus.decideInGame(play.copy(thor = true), true, 0))
+        // issue 56 (2026-12-21): the Thor is no such layout any more - the guard runs there
+        assertEquals(Step.BRING_FRONT, PadFocus.decideInGame(play.copy(thor = true, bottomDisplay = 4), true, 0))
         assertEquals(Step.NONE, PadFocus.decideInGame(play.copy(single = true), true, 0))
         assertEquals(Step.NONE, PadFocus.decideInGame(play.copy(swap = true), true, 0))
         assertEquals(Step.NONE, PadFocus.decideInGame(play.copy(gameDisplay = 2), true, 0))
@@ -59,7 +64,7 @@ class KeepTopTest {
         assertEquals("in front", Step.NONE, PadFocus.decideRank(watch, 0, true, 0))
         assertEquals("unread", Step.NONE, PadFocus.decideRank(watch, null, true, 0))
         assertEquals("Home / screen off", Step.NONE, PadFocus.decideRank(watch, 50, false, 0))
-        assertEquals(Step.NONE, PadFocus.decideRank(watch.copy(thor = true), 50, true, 0))
+        assertEquals("the Thor too (issue 56)", Step.BRING_FRONT, PadFocus.decideRank(watch.copy(thor = true), 50, true, 0))
         assertEquals(Step.NONE, PadFocus.decideRank(watch.copy(gameOn = false), 50, true, 0))
         assertEquals(Step.NONE, PadFocus.decideRank(watch, 50, true, PadFocus.GAME_MAX_PER_MIN))
         assertEquals(Step.NONE, PadFocus.decideRank(watch.copy(ownActivityThere = true), 50, true, 0))
@@ -71,7 +76,7 @@ class KeepTopTest {
         assertEquals("too soon after the last move", Step.NONE, PadFocus.decideGuard(play, 7_000L, until, 6_800L, true, 0))
         assertEquals("the guard over", Step.NONE, PadFocus.decideGuard(play, 10_000L, until, 0L, true, 0))
         assertEquals("Home", Step.NONE, PadFocus.decideGuard(play, 7_000L, until, 0L, false, 0))
-        assertEquals(Step.NONE, PadFocus.decideGuard(play.copy(thor = true), 7_000L, until, 0L, true, 0))
+        assertEquals("the Thor too (issue 56)", Step.BRING_FRONT, PadFocus.decideGuard(play.copy(thor = true), 7_000L, until, 0L, true, 0))
         assertEquals(Step.NONE, PadFocus.decideGuard(play, 7_000L, until, 0L, true, PadFocus.GAME_MAX_PER_MIN))
         assertTrue(PadFocus.gapOk(1_000L, 850L)); assertEquals(false, PadFocus.gapOk(1_000L, 900L))
         assertTrue("a guard's moves fit the cap", PadFocus.GUARD_MS / PadFocus.GUARD_EVERY_MS + 1 < PadFocus.GAME_MAX_PER_MIN)
@@ -83,6 +88,74 @@ class KeepTopTest {
         assertEquals("gameOn 1 running 1 hidden 0 finishing 0 resumed 1 top 0 single 0 swap 0 display 0/2 presentation 1 shown 1 " +
             "typing 0 own 0 paused 0", PadFocus.words(play, true))
         assertTrue(PadFocus.words(play.copy(topResumed = null, bottomDisplay = null), false).contains("resumed 0 top ? single 0 swap 0 display 0/-"))
+        assertTrue("the Thor's own two", PadFocus.words(thor.copy(gameFocus = false, thirdScreen = true), true).endsWith(" paused 0 focus 0 third 1"))
+    }
+
+    // ---------------------------------------------------------------- the Thor (issue 56, 2026-12-21)
+
+    /** the Thor in play: display 4 = its bottom screen, the game's window focused on display 0 whatever the bottom screen does */
+    private val thor = play.copy(thor = true, bottomDisplay = 4)
+
+    /** every way the top is rightly somewhere else on a Thor: no route of the guard moves (the callback's look, the rank, the open guard) */
+    private fun noMove(why: String, s: PadFocus.State, resumed: Boolean = true) {
+        assertEquals("$why: the look", Step.NONE, PadFocus.decideInGame(s, resumed, 0))
+        assertEquals("$why: the rank", Step.NONE, PadFocus.decideRank(s, 50, resumed, 0))
+        assertEquals("$why: an open guard", Step.NONE, PadFocus.decideGuard(s, 1_000L, 5_000L, 0L, resumed, 0))
+    }
+
+    @Test fun theThorNeverFightsThePlayer() {
+        // the case it is for: the bottom screen's home app came back and took the top, the game's window kept its own screen's focus
+        assertEquals(Step.BRING_FRONT, PadFocus.decideInGame(thor, true, 0))
+        noMove("Home, Recents, another app on the top screen, the lid, the sleep: paused", thor, resumed = false)
+        noMove("... and hidden", thor.copy(hidden = true))
+        noMove("the shade, quick settings, a panel, a floating or split app over the game: its window has no focus", thor.copy(gameFocus = false))
+        noMove("a TV or a cast listed: an app there may be the player's", thor.copy(thirdScreen = true))
+        noMove("typing on the bottom screen, the browser sign-in page there", thor.copy(typing = true))
+        noMove("our file picker or the microphone question on the bottom screen", thor.copy(ownActivityThere = true))
+        noMove("our activity on the other screen", thor.copy(keysPaused = true))
+        noMove("single screen mode: the bottom screen is Android's", thor.copy(single = true, presentation = false))
+        noMove("Swap screens", thor.copy(swap = true, gameDisplay = 4, bottomDisplay = 0, presentation = false))
+        noMove("the Thor's own screen swap: the game on the other panel", thor.copy(gameDisplay = 4))
+        noMove("the bottom window closed or parked", thor.copy(bottomShown = false))
+        noMove("the game closed or crashed", thor.copy(gameOn = false))
+        noMove("DS Forever closing", thor.copy(finishing = true))
+        assertEquals("the limits stay: the most moves in a minute", Step.NONE, PadFocus.decideInGame(thor, true, PadFocus.GAME_MAX_PER_MIN))
+        // elsewhere the focus and a third screen change nothing (the Duo as before)
+        assertEquals(Step.BRING_FRONT, PadFocus.decideInGame(play.copy(gameFocus = false, thirdScreen = true), true, 0))
+        assertEquals(Step.BRING_FRONT, PadFocus.decideRank(play.copy(gameFocus = false, thirdScreen = true), 50, true, 0))
+    }
+
+    @Test fun beforeTheGameNothingRunsOnTheThor() {
+        assertEquals("the start pages' pad focus stays off", Step.NONE, PadFocus.decide(thor.copy(gameOn = false, topResumed = false)))
+        assertEquals("the bottom anchor stays off", "the Thor", BottomAnchor.notWanted(BottomAnchor.State(thor = true, sdk = 33, single = false, swap = false,
+            stream = false, gameDisplay = 0, bottomDisplay = 4, presentation = true, bottomShown = true, gameOn = true, running = true, hidden = false,
+            finishing = false, typing = false, ownActivityThere = false, keysPaused = false, anchorDisplay = null)))
+    }
+
+    @Test fun theThorsFirstMoveWaitsForTheMainThread() {
+        val lost = 10_000L
+        // Android takes the top first and pauses us right behind: at the loss nobody can tell Home from the bottom screen's home app
+        assertEquals("asked at the loss", Turn.WAIT, PadFocus.thorTurn(lost + 60, guard = false, lostAt = lost, askedAt = lost, saidAt = 0L))
+        assertEquals("an older word is not about this loss", Turn.WAIT, PadFocus.thorTurn(lost + 60, false, lost, lost, lost - 1))
+        assertEquals("still in front at the look: go", Turn.MOVE, PadFocus.thorTurn(lost + 130, false, lost, lost, lost + PadFocus.GAME_LOOK_MS))
+        assertEquals("the guard is open: at once, as on the Duo", Turn.MOVE, PadFocus.thorTurn(lost + 10, true, lost, lost, 0L))
+        // the rank rose with no word of a lost top: ask first
+        assertEquals(Turn.ASK, PadFocus.thorTurn(lost, false, lost, askedAt = 4_000L, saidAt = 4_100L))
+        // the main thread stalled (the pressure itself): Android's own word decides, late enough that a Home press has hidden the game
+        assertEquals(Turn.WAIT, PadFocus.thorTurn(lost + PadFocus.SILENT_MS - 1, false, lost, lost, 0L))
+        assertEquals(Turn.SILENT, PadFocus.thorTurn(lost + PadFocus.SILENT_MS, false, lost, lost, 0L))
+        assertTrue("Android gives a paused app 500 ms before it goes on without it", PadFocus.SILENT_MS >= 1_000L)
+        assertTrue("the first move well inside the 0.26 s the killer took on the Duo", PadFocus.GAME_LOOK_MS <= 150L)
+    }
+
+    @Test fun theThorsWatchRunsInTwoScreenModeOnly() {
+        assertTrue(PadFocus.watches(thor = true, single = false, swap = false, hidden = false))
+        assertFalse("single screen mode", PadFocus.watches(true, true, false, false))
+        assertFalse("Swap screens", PadFocus.watches(true, false, true, false))
+        assertFalse("the launcher away", PadFocus.watches(true, false, false, true))
+        // elsewhere always, as before
+        for (single in listOf(false, true)) for (swap in listOf(false, true)) for (hidden in listOf(false, true))
+            assertTrue(PadFocus.watches(false, single, swap, hidden))
     }
 
     @Test fun theScreenWiresIt() {
@@ -94,8 +167,21 @@ class KeepTopTest {
         assertTrue(t.contains("main.removeCallbacks(padLook); main.removeCallbacks(gameTopLook)"))
         assertTrue("the watch starts with the game", t.substringAfter("fun attachGame(").substringBefore("fun attachStream(").contains("rankWatchStart()"))
         assertTrue("and stops with it", t.substringAfter("fun detachGame()").contains("rankWatchStop()"))
-        assertTrue("the Thor: padOff first", t.substringAfter("private fun rankWatchStart() {").trimStart().startsWith("if (padOff || rankWatch != null) return"))
         assertTrue(t.contains("PadFocus.decideRank("))
-        assertTrue("the Thor: padOff first", t.substringAfter("private fun gameTopNow() {").trimStart().startsWith("if (padOff) return"))
+        // issue 56 (2026-12-21): the Thor's one "all of PadFocus off" switch is split by purpose. The guard and the watch run there ...
+        assertFalse("no switch for everything", Regex("""\bpadOff\b""").containsMatchIn(t))
+        assertTrue(t.contains("PadFocus.State(thor = thorDevice, single = SingleScreen.inUse"))
+        val start = t.substringAfter("private fun rankWatchStart() {").substringBefore("\n    }\n")
+        assertTrue("... unless switched off by hand, the Thor only, at a game's start", start.contains("keepTopOff = thorDevice && Log.isLoggable(PadFocus.OFF_TAG, Log.DEBUG)"))
+        assertTrue(start.contains("if (keepTopOff || rankWatch != null) return"))
+        assertTrue("stands by outside two-screen mode", start.contains("if (!keepTopOn()) {"))
+        assertTrue("its turn", start.contains("if (thorDevice) PadFocus.thorTurn(now, guard, lostAt, askedAt, saidAt) else PadFocus.Turn.MOVE"))
+        assertTrue("no main thread: only while Android shows the game", start.contains("(silent && HeldTasks.taskShown(a, a.taskId) == true)"))
+        assertTrue(t.substringAfter("private fun gameTopNow() {").trimStart().startsWith("if (keepTopOff) return"))
+        // ... never for a stream from a PC, and a leave ends it before anything can move
+        assertFalse(t.substringAfter("fun attachStream(").substringBefore("fun signInBoard(").contains("rankWatchStart("))
+        assertTrue(t.substringAfter("fun hide(park: Boolean = true) {").substringBefore("\n    }\n").contains("if (thorDevice) { lostAt = 0L; guardUntil = 0L }"))
+        // ... while the start pages' pad focus and the bottom anchor stay off (PadFocusTest, BottomAnchorTest pin their first lines)
+        assertTrue(t.contains("private val startPadOff: Boolean = thorDevice") && t.contains("private val anchorOff: Boolean = thorDevice"))
     }
 }

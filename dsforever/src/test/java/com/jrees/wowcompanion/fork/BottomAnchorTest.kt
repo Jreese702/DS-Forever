@@ -117,9 +117,13 @@ class BottomAnchorTest {
         assertTrue("looked at with the bottom window", t.substringAfter("private fun twoScreens(").substringBefore("if (pick?.activity == true)").contains("anchorSoon("))
         assertTrue("and at a keep-top loss", t.substringAfter("private fun padNote(top: Boolean) {").substringBefore("private fun keepTopState(").contains("anchorSoon(\"keep top: the top went\")"))
         assertTrue("our own activity's close", t.substringAfter("override fun hostHeld(").substringBefore("private fun heldUp()").contains("anchorHeld(on,"))
-        assertTrue("the Thor: padOff first", t.substringAfter("private fun anchorSoon(why: String, ms: Long = BottomAnchor.LOOK_MS) {").trimStart().startsWith("if (padOff || !gameOn || hidden) return"))
-        assertTrue("the Thor: padOff first", t.substringAfter("private fun anchorLook(why: String) {").trimStart().startsWith("if (padOff) return"))
-        assertTrue("the Thor: padOff first", t.substringAfter("private fun anchorDisarmCheck(why: String) {").trimStart().startsWith("if (padOff || !gameOn) return"))
+        // issue 56 (2026-12-21): the Thor's switch split by purpose - the anchor's own stays off there
+        assertTrue(t.contains("private val anchorOff: Boolean = thorDevice") && t.contains("BottomAnchor.State(thor = anchorOff,"))
+        for ((f, first) in listOf("private fun anchorSoon(why: String, ms: Long = BottomAnchor.LOOK_MS) {" to "if (anchorOff || !gameOn || hidden) return",
+                "private fun anchorLook(why: String) {" to "if (anchorOff) return", "private fun anchorDisarmCheck(why: String) {" to "if (anchorOff || !gameOn) return",
+                "private fun anchorSettleBreak() {" to "if (anchorOff || !gameOn) return", "internal fun anchorHeld(on: Boolean, cls: String?) {" to "if (anchorOff || !gameOn) return",
+                "private fun anchorTopLossArm(now: Long) {" to "if (anchorOff || anchorArmed) return"))
+            assertTrue("the Thor: $f", t.substringAfter(f).trimStart().startsWith(first))
         assertTrue("the decision is the pure one", t.contains("BottomAnchor.decide(st, anchorStarts, anchorAndroidCloses, now, anchorWantedSince)"))
         assertTrue("the start is on the bottom window's display",
             t.substringAfter("private fun anchorStart(").contains("ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle())"))
@@ -401,7 +405,7 @@ class BottomAnchorTest {
     @Test fun theReturnsLookIsAFullLookLater() {
         val show = body("    fun show() {", "    fun hide(park: Boolean = true) {")
         assertTrue(show.indexOf("main.removeCallbacks(anchorLookRun)") in 0 until show.indexOf("anchorSoon(\"the launcher came back\")"))
-        assertTrue(screen.contains("if (padOff || !gameOn || hidden) return             // away: nothing can start; show() looks"))
+        assertTrue(screen.contains("if (anchorOff || !gameOn || hidden) return          // away: nothing can start; show() looks"))
     }
 
     // ---- ROUND 4 (the review of 5a2c0c1e5)

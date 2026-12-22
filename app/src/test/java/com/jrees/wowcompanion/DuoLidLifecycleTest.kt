@@ -224,7 +224,7 @@ class DuoLidLifecycleTest {
     @Test fun theThorsBottomDisplayRemovedAndBackUnchanged() = lidCloseAndOpen(THOR, Lid.BOTTOM_REMOVED)
     @Test fun theThorsBottomDisplayBackWithANewIdUnchanged() = lidCloseAndOpen(THOR, Lid.BOTTOM_REMOVED_NEW_ID)
 
-    /** round 4 (item 5): an AYN Thor by its Build (PadFocus.thor: padOff) - no activity is ever started, the anchor included */
+    /** round 4 (item 5): an AYN Thor by its Build (PadFocus.thor: DsForeverScreen.anchorOff) - no activity is ever started, the anchor included */
     private fun asTheThor(lid: Lid) {
         org.robolectric.shadows.ShadowBuild.setManufacturer("AYN")
         org.robolectric.shadows.ShadowBuild.setModel("AYN Thor")

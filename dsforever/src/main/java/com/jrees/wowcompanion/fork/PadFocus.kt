@@ -18,8 +18,9 @@ package com.jrees.wowcompanion.fork
  * permission), which makes display 0 the top focused display again, so the keys reach the start pages as on the Thor. At most [MAX_TRIES]
  * moves per start or return. Only before the game runs (the start pages, Local play, the launcher's menus): in-game input is unchanged.
  *
- * The AYN Thor is left exactly as it was ([thor]: no look is ever scheduled there); a single-screen device never has a bottom
- * Presentation, so nothing runs there either. Pure: [PadFocusTest] drives it.
+ * On the AYN Thor the start pages' look never runs ([decide]: its launcher is Android's top one from the start); the in-game guard below
+ * does since issue 56 (2026-12-21: "THE GUARD ON THE THOR"). A single-screen device never has a bottom Presentation, so nothing runs
+ * there either. Pure: [PadFocusTest] and [KeepTopTest] drive it.
  */
 object PadFocus {
     enum class Step { NONE, BRING_FRONT }
@@ -31,12 +32,12 @@ object PadFocus {
     /** moves per start / return of the launcher (never a loop if Android insists) */
     const val MAX_TRIES = 3
 
-    /** DS Forever's main device, kept exactly as before (Build.MANUFACTURER "AYN", Build.MODEL "AYN Thor") */
+    /** DS Forever's main device (Build.MANUFACTURER "AYN", Build.MODEL "AYN Thor") */
     fun thor(manufacturer: String?, model: String?): Boolean =
         manufacturer.orEmpty().trim().equals("AYN", ignoreCase = true) && model.orEmpty().contains("Thor", ignoreCase = true)
 
     data class State(
-        /** [thor]: never anything */
+        /** [thor]: nothing before the game ([decide]); in the game the guard, with [gameFocus] and [thirdScreen] on top ([decideInGame]) */
         val thor: Boolean,
         val single: Boolean,
         val swap: Boolean,
@@ -61,6 +62,10 @@ object PadFocus {
         val keysPaused: Boolean,
         /** moves made since the start / return */
         val tries: Int,
+        /** the game's window has its own screen's focus (looked at on the Thor only: [decideInGame]) */
+        val gameFocus: Boolean = true,
+        /** a screen that is neither the game's nor our bottom window's is listed: a TV, a cast (looked at on the Thor only) */
+        val thirdScreen: Boolean = false,
     )
 
     fun decide(s: State): Step = when {
@@ -94,7 +99,19 @@ object PadFocus {
      * the other screen: not a Home press, not the screen off - those pause it) brings the game's task straight back to the front
      * ([GAME_LOOK_MS] later, DsForeverScreen.gameToFront: the moveTaskToFront single screen mode already uses in the game): Android
      * ranks DS Forever as the app in front again, and the controller's keys stay with the game too. At most [GAME_MAX_PER_MIN] moves
-     * a minute. Same layout rules as [decide]; the Thor is left as it was.
+     * a minute. Same layout rules as [decide].
+     *
+     * THE GUARD ON THE THOR (issue 56, 2026-12-21; kept off there on purpose until then). In 8 of 32 closes on Thors the last one-second
+     * stamp says rank 50 with the game's window still focused: another app's activity had just taken the top, most likely the bottom
+     * screen's home app, killed and started again - the Duo's chain. So the same guard with the same gap and cap, in two-screen mode
+     * only ([watches]), and never against the player:
+     *  - [State.gameFocus]: each of the Thor's screens keeps a focus of its own, so the game's window still has its screen's when the
+     *    BOTTOM one takes the top. Without it something lies over the game (the shade, a panel, a floating or split app): the player's.
+     *  - [State.thirdScreen]: with a TV or a cast listed, an app there may be the player's and looks no different from the home app.
+     *  - [thorTurn]: Home, Recents or another app on the top screen takes the top first and pauses us right behind. Only the main thread
+     *    hears both, so the guard opens once it has looked again ([GAME_LOOK_MS] after the loss) and found us still in front. Open, it
+     *    moves at once, as on the Duo: there a storm took the top twelve times in 15 s, and each time the killer needed only 0.3 s.
+     * Another app on the bottom screen is never the player's here: our window covers that screen (single screen mode frees it).
      */
     const val GAME_LOOK_MS = 120L
     /** test 1565 (Stormwind 01:51): one move at the loss was not enough - the killed launcher's restart took the top AGAIN half a
@@ -115,7 +132,7 @@ object PadFocus {
     /** the in-game move is due now ([movesLastMinute] = moves in the last [GAME_WINDOW_MS]; [resumed] = the launcher's activity is
      *  still resumed: a Home press or the screen going off pauses it, and then nothing moves) */
     fun decideInGame(s: State, resumed: Boolean, movesLastMinute: Int): Step = when {
-        s.thor -> Step.NONE
+        s.thor && (!s.gameFocus || s.thirdScreen) -> Step.NONE                // the Thor: something over the game, or a TV's app
         s.single || s.swap -> Step.NONE                                       // single screen mode: keysTop's own rule
         s.gameDisplay != DEFAULT_DISPLAY -> Step.NONE
         s.bottomDisplay == null || s.bottomDisplay == s.gameDisplay -> Step.NONE
@@ -149,17 +166,46 @@ object PadFocus {
         if (nowMs >= guardUntil || nowMs - lastMoveAt < GUARD_EVERY_MS) Step.NONE
         else decideInGame(s.copy(topResumed = false), resumed, movesLastMinute)
 
+    /** the watch has something to look at: always off the Thor (as before); on the Thor in two-screen mode with the launcher in front -
+     *  single screen mode and Swap screens have their own rules, and while we are away the top is the player's (pure) */
+    fun watches(thor: Boolean, single: Boolean, swap: Boolean, hidden: Boolean): Boolean = !thor || !(single || swap || hidden)
+    /** else it looks again this much later */
+    const val STANDBY_MS = 1_000L
+
+    /** what the Thor's watch does with a move that is due ([thorTurn]) */
+    enum class Turn { MOVE, ASK, WAIT, SILENT }
+    /** the main thread has not answered for this long: stalled by the very pressure the watch is for */
+    const val SILENT_MS = 1_000L
+
+    /**
+     * the Thor: may a move that is due go out now ("THE GUARD ON THE THOR")? [lostAt] the loss, [askedAt] when the main thread was last
+     * asked, [saidAt] when it last looked and found us still in front (elapsed ms). MOVE = the [guard] is open, or it said so since the
+     * loss; ASK = ask it; WAIT = asked; SILENT = no answer in [SILENT_MS]: only while Android still shows the game's task (a Home press
+     * has hidden it by then) (pure)
+     */
+    fun thorTurn(nowMs: Long, guard: Boolean, lostAt: Long, askedAt: Long, saidAt: Long): Turn = when {
+        guard || saidAt > lostAt -> Turn.MOVE
+        askedAt < lostAt -> Turn.ASK
+        nowMs - askedAt >= SILENT_MS -> Turn.SILENT
+        else -> Turn.WAIT
+    }
+
+    /** the guard and the watch off on the Thor for one game, by hand, to compare without a new build: `adb shell setprop log.tag.WCTOPOFF
+     *  DEBUG` (INFO, or a restart of the Thor, puts them back), read when a game starts. The app's own kind of switch (MapView's WCLAG) */
+    const val OFF_TAG = "WCTOPOFF"
+
     /** two moves at least [MOVE_GAP_MS] apart (pure) */
     fun gapOk(nowMs: Long, lastMoveAt: Long): Boolean = nowMs - lastMoveAt >= MOVE_GAP_MS
 
     /** "gameOn 1 running 1 hidden 0 finishing 0 resumed 1 top 0 single 0 swap 0 display 0/2 presentation 1 shown 1 typing 0 own 0
-     *  paused 0" - the inputs of a decision, for mem.txt (pure) */
+     *  paused 0" (on the Thor also "focus 1 third 0") - the inputs of a decision, for mem.txt (pure) */
     fun words(s: State, resumed: Boolean): String {
         fun b(v: Boolean) = if (v) "1" else "0"
         return "gameOn ${b(s.gameOn)} running ${b(s.running)} hidden ${b(s.hidden)} finishing ${b(s.finishing)} resumed ${b(resumed)} " +
             "top ${when (s.topResumed) { true -> "1"; false -> "0"; null -> "?" }} single ${b(s.single)} swap ${b(s.swap)} " +
             "display ${s.gameDisplay}/${s.bottomDisplay ?: "-"} presentation ${b(s.presentation)} shown ${b(s.bottomShown)} " +
-            "typing ${b(s.typing)} own ${b(s.ownActivityThere)} paused ${b(s.keysPaused)}"
+            "typing ${b(s.typing)} own ${b(s.ownActivityThere)} paused ${b(s.keysPaused)}" +
+            if (s.thor) " focus ${b(s.gameFocus)} third ${b(s.thirdScreen)}" else ""
     }
 
     /** android.view.Display.DEFAULT_DISPLAY (kept here so the rule stays a plain JVM function) */

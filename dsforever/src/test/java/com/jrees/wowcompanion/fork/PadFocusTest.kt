@@ -81,10 +81,12 @@ class PadFocusTest {
 
     @Test fun theWiringInTheSources() {
         val src = source("DsForeverScreen.kt")
-        // the Thor: every entry returns before anything (no look scheduled, no move)
-        assertTrue(src.contains("private val padOff: Boolean = PadFocus.thor(android.os.Build.MANUFACTURER, android.os.Build.MODEL)"))
-        for (f in listOf("private fun padNote(top: Boolean) {", "internal fun padFocusSoon(why: String) {", "internal fun padFocusNow(why: String) {"))
-            assertTrue(f, src.substringAfter(f).trimStart().startsWith("if (padOff"))
+        // the Thor: every entry returns before anything (no look scheduled, no move). Issue 56 (2026-12-21): padNote is no such entry any
+        // more - Android's answer feeds the in-game guard there too (KeepTopTest); its start pages' look returns here
+        assertTrue(src.contains("private val thorDevice: Boolean = PadFocus.thor(android.os.Build.MANUFACTURER, android.os.Build.MODEL)"))
+        assertTrue(src.contains("private val startPadOff: Boolean = thorDevice"))
+        for (f in listOf("internal fun padFocusSoon(why: String) {", "internal fun padFocusNow(why: String) {"))
+            assertTrue(f, src.substringAfter(f).trimStart().startsWith("if (startPadOff"))
         // the move is the #383 / #384 one (moveTaskToFront through gameToFront), never a startActivity (it pauses the launcher)
         val block = src.substringAfter("// ---- TWO SCREENS: THE PAD'S KEYS AT THE START").substringBefore("// ---- SINGLE SCREEN MODE")
         assertTrue(block.contains("gameToFront(\"two screens: the pad's keys were on display"))

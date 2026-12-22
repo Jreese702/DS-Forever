@@ -153,7 +153,7 @@ object MemWatch {
         // issue 56 (the user's pick 2026-12-16, "More kill logging"): who we are to the killer this second, and the GPU's last total
         val w = runCatching { whoNow() }.getOrNull()
         s.who = w; s.gpuMb = gpuLast?.let { mbB(it) } ?: -1L
-        if (w != null) { whoLast = w; if (w.adj != ADJ_UNKNOWN && (adjMax == ADJ_UNKNOWN || w.adj > adjMax)) adjMax = w.adj }
+        if (w != null) whoLast = w
         stNowKb = s.swapTotalKb
         lowKb = lowest(lowKb, s.availKb)
         handler?.let { h -> runCatching { PageOut.tick(s, h) } }      // 2026-11-23: idle memory into zram when short (PageOut)
@@ -224,17 +224,58 @@ object MemWatch {
      * Each 1 s sample: our own /proc/self/oom_score_adj ([adj]), Android's view of us (ActivityManager.getMyMemoryState: [importance],
      * [reason] = importanceReasonCode, [trim] = lastTrimLevel; not its lru: AOSP never fills it in) and which of our windows has Android's focus ([focus]:
      * WinFocus.letters). Into the exit stamp every second ([whoStamp]) and the 5 s line ([whoPart]). Reads only; one failed read of
-     * either source and it is not read again this process (one logcat line says so).
+     * either source and it is not read again this process (one logcat line says so). 12-21: and since when the top is lost ([lost]:
+     * [lostWord], "" = it is not), so the next start can say how long before the close ([topBefore]).
      */
-    class Who(val adj: Int, val importance: Int, val reason: Int, val trim: Int, val focus: String)
+    class Who(val adj: Int, val importance: Int, val reason: Int, val trim: Int, val focus: String, val lost: String = "")
     const val ADJ_UNKNOWN = Int.MIN_VALUE
     @Volatile private var whoLast: Who? = null
     @Volatile private var adjMax = ADJ_UNKNOWN
     @Volatile internal var adjDead = false
     @Volatile internal var impDead = false
     private val procInfo by lazy { android.app.ActivityManager.RunningAppProcessInfo() }
-    /** the tests' seam: our oom_score_adj file's text */
-    internal var adjRead: () -> String? = { java.io.File("/proc/self/oom_score_adj").readText() }
+    /** the tests' seam: our oom_score_adj file's text. 12-21: one small read ([java.io.File.readText] makes ~25 KB of buffers each time) -
+     *  the keep-top watch (DsForeverScreen) asks four times a second, on every Thor now */
+    internal var adjRead: () -> String? = {
+        java.io.FileInputStream("/proc/self/oom_score_adj").use { f -> val b = ByteArray(16); val n = f.read(b); if (n > 0) String(b, 0, n) else null }
+    }
+    /** since when the rank reads above Android's front one (elapsed ms), 0 = it does not */
+    @Volatile private var rankUpAt = 0L
+    /** a rank just read, by the 1 s sample or the keep-top watch: the highest since the last line, and since when it is up */
+    private fun rankSeen(adj: Int) {
+        if (adj == ADJ_UNKNOWN) return
+        if (adjMax == ADJ_UNKNOWN || adj > adjMax) adjMax = adj
+        if (adj <= 0) rankUpAt = 0L else if (rankUpAt == 0L) rankUpAt = SystemClock.elapsedRealtime()
+    }
+    /** the wall clock's second of the minute, to the tenth: "28.4" (pure) */
+    fun secondOf(epochMs: Long): String { val t = (epochMs / 100L) % 600L; return "${t / 10}.${t % 10}" }
+    /** [secondOf] now: the keep-top lines' own time (mem.log stamps a line when it is written, to the second) */
+    fun clock(): String = secondOf(System.currentTimeMillis())
+    /** a top (or rank) lost [agoMs] before [nowMs] (epoch): the second it went, "28.4"; from a minute on its age, "12m" (pure) */
+    fun lostWord(nowMs: Long, agoMs: Long): String = if (agoMs >= 60_000L) "${agoMs / 60_000L}m" else secondOf(nowMs - agoMs)
+    /** [lostWord] now: the game's activity is not Android's top one ([WinFocus.topLostAt]), or the rank is up without a word of it */
+    private fun lostNow(): String {
+        val at = WinFocus.topLostAt.let { if (it > 0L) it else rankUpAt }
+        return if (at <= 0L) "" else lostWord(System.currentTimeMillis(), (SystemClock.elapsedRealtime() - at).coerceAtLeast(0L))
+    }
+    /**
+     * THE EXIT STAMP AT THE LOSS ITSELF (issue 56, 12-21): the keep-top watch heard the top go or read another rank ([adj]). On the Duo
+     * the close came 0.3 s after a loss, and the 1 s stamp then still said "in front". The newest second's memory numbers with the rank
+     * and the lost top of now; a call into Android, once per change (the watch's thread)
+     */
+    fun stampRank(adj: Int?) {
+        val head = summaryHead
+        val a = adj ?: ADJ_UNKNOWN
+        rankSeen(a)
+        if (head.isEmpty()) return
+        val now = synchronized(ring) {
+            val s = ring.lastOrNull() ?: return
+            s.who = Who(a, s.who?.importance ?: -1, s.who?.reason ?: -1, s.who?.trim ?: -1, WinFocus.letters(), lostNow())
+            ring.toList()
+        }
+        summaryNow = ringStamp(head, summaryHeadUpS, now)
+        runCatching { stampExit() }
+    }
 
     /** this second's [Who] (this watch's thread), null = neither source readable */
     private fun whoNow(): Who? {
@@ -251,16 +292,19 @@ object MemWatch {
             imp = i.importance; rc = i.importanceReasonCode; trim = i.lastTrimLevel
         }.onFailure { impDead = true; Log.i(TAG, "kill logging: getMyMemoryState failed (${it.javaClass.simpleName}); not asked again") }
         if (adj == ADJ_UNKNOWN && imp < 0) return null
-        return Who(adj, imp, rc, trim, runCatching { WinFocus.letters() }.getOrDefault("?"))
+        rankSeen(adj)                                             // before [lostNow], which reads it
+        return Who(adj, imp, rc, trim, runCatching { WinFocus.letters() }.getOrDefault("?"), runCatching { lostNow() }.getOrDefault(""))
     }
 
     /** the exit stamp's per-second part (pure): " a50 i125 fwr g880" - adj, importance, the focus letters, the GPU total (MB); each
-     *  left out when unknown; "" = nothing known. The importance's reason code only in the 5 s line ([whoPart]): the stamp's 128 bytes */
+     *  left out when unknown; "" = nothing known. 12-21: while the top is lost " a50 l28.4 i100 fw g880" ([Who.lost]). The importance's
+     *  reason code only in the 5 s line ([whoPart]): the stamp's 128 bytes */
     fun whoStamp(w: Who?, gpuMb: Long): String = whoWords(w, gpuMb).joinToString("")
     /** [whoStamp]'s parts, each with its leading space, in the order the stamp drops them from the end (pure) */
     private fun whoWords(w: Who?, gpuMb: Long): List<String> = buildList {
         if (w != null) {
             if (w.adj != ADJ_UNKNOWN) add(" a${w.adj}")
+            if (w.lost.isNotEmpty()) add(" l${w.lost}")
             if (w.importance >= 0) add(" i${w.importance}")
             add(" f${w.focus}")
         }
@@ -268,7 +312,7 @@ object MemWatch {
     }
 
     /** the 5 s line's part (pure): "who adj 50 max 200 imp 125 rc 0 trim 0 fo wr" - the newest second, [adjMax] the highest
-     *  adj since the last line (left out when it is the newest's); "" = none read */
+     *  adj since the last line (left out when it is the newest's); 12-21: "... fo w lost 28.4" while the top is lost; "" = none read */
     fun whoPart(w: Who?, adjMax: Int): String {
         if (w == null) return ""
         val sb = StringBuilder("who adj ")
@@ -276,6 +320,7 @@ object MemWatch {
         if (adjMax != ADJ_UNKNOWN && adjMax != w.adj) sb.append(" max ").append(adjMax)
         if (w.importance >= 0) sb.append(" imp ").append(w.importance).append(" rc ").append(w.reason).append(" trim ").append(w.trim)
         sb.append(" fo ").append(w.focus)
+        if (w.lost.isNotEmpty()) sb.append(" lost ").append(w.lost)
         return sb.toString()
     }
 
@@ -283,12 +328,15 @@ object MemWatch {
      * THE KERNEL'S RECLAIM COUNTERS (issue 56, 12-16): /proc/vmstat's direct reclaim stalls (allocstall*, summed), direct scans
      * (pgscan_direct*, not the throttle count), anonymous refaults (workingset_refault_anon; the older kernels' workingset_refault
      * when there is none: "rf"), swap-ins and -outs (pswpin / pswpout, pages) and compaction stalls (compact_stall), read at each 5 s
-     * line: their rise since the last line ([vmPart]): "vm as 0 pd 3400 rfa 120 pi 30 po 400 cs 2". One failed read and never again
+     * line: their rise ([vmPart]): "vm as 0 pd 3400 rfa 120 pi 30 po 400 cs 2". One failed read and never again
      * this process (one logcat line). [vmOf] -> [VM_N] values, -1 = not in this kernel's file.
      * Issue 56 (12-18, the owner's "Better kill logging"): and the reads a world load stalls on - file refaults
      * (workingset_refault_file, "rff", only beside the anon split), major faults (pgmajfault, "mj") - and kswapd's own scans and
      * steals (pgscan_kswapd* / pgsteal_kswapd*, summed: "ks" / "kt"): "vm as 0 pd 3400 rfa 120 rff 900 mj 40 pi 30 po 400 cs 2 ks 9000
      * kt 8000". 1.0.60's kill line showed no direct reclaim and almost no swap in the last 5 s; these say whether file reads did it.
+     * Issue 56 (12-21): the rise over about [VM_WINDOW_MS], not since the last line, and the line says how long that was: "vm 10 s as 0
+     * pd ...". Every warning of Android's writes a line, so right before a close the rise covered a second or less: ten kills read as "no
+     * reclaim at all", and the six with 2 s or more held 10,000-279,000 scanned pages. One read a line, as before.
      */
     const val VM_AS = 0; const val VM_PD = 1; const val VM_RFA = 2; const val VM_PI = 3; const val VM_PO = 4; const val VM_CS = 5; const val VM_RF = 6
     const val VM_RFF = 7; const val VM_MJ = 8; const val VM_KS = 9; const val VM_KT = 10
@@ -321,17 +369,28 @@ object MemWatch {
         }
         return if (any) v else null
     }
-    /** the counters' rise from [prev] to [now] (pure): "vm as 0 pd 3400 rfa 120 rff 900 mj 40 pi 30 po 400 cs 2 ks 9000 kt 8000" ("?" =
-     *  not in the file or gone backwards; "rff" only beside "rfa": the older kernels' "rf" counts both); "" = no earlier read */
-    fun vmPart(prev: LongArray?, now: LongArray?): String {
+    /** the counters' rise from [prev] to [now], [overMs] apart (pure): "vm 10 s as 0 pd 3400 rfa 120 rff 900 mj 40 pi 30 po 400 cs 2 ks 9000
+     *  kt 8000" ("?" = not in the file or gone backwards; "rff" only beside "rfa": the older kernels' "rf" counts both); "" = no earlier read */
+    fun vmPart(prev: LongArray?, now: LongArray?, overMs: Long): String {
         if (prev == null || now == null) return ""
         fun d(i: Int) = if (prev[i] < 0 || now[i] < 0 || now[i] < prev[i]) "?" else (now[i] - prev[i]).toString()
         val rf = if (now[VM_RFA] >= 0) "rfa ${d(VM_RFA)} rff ${d(VM_RFF)}" else "rf ${d(VM_RF)}"
-        return "vm as ${d(VM_AS)} pd ${d(VM_PD)} $rf mj ${d(VM_MJ)} pi ${d(VM_PI)} po ${d(VM_PO)} cs ${d(VM_CS)} ks ${d(VM_KS)} kt ${d(VM_KT)}"
+        return "vm ${((overMs + 500L) / 1000L).coerceAtLeast(1L)} s as ${d(VM_AS)} pd ${d(VM_PD)} $rf mj ${d(VM_MJ)} pi ${d(VM_PI)} po ${d(VM_PO)} cs ${d(VM_CS)} ks ${d(VM_KS)} kt ${d(VM_KT)}"
     }
     @Volatile internal var vmDead = false
-    private var vmPrev: LongArray? = null
-    /** the 5 s line's [vmPart] (this watch's thread): the counters now against the last line's */
+    /** the window the counters' rise covers, about */
+    const val VM_WINDOW_MS = 10_000L
+    /** the counters as earlier lines read them, each with its uptime (ms), oldest first ([vmKeep]) */
+    private val vmReads = ArrayDeque<Pair<Long, LongArray>>()
+    /** the read to count from at [now]: the one whose age is nearest [VM_WINDOW_MS]; null = no earlier read (pure) */
+    fun vmFrom(reads: List<Pair<Long, LongArray>>, now: Long): Pair<Long, LongArray>? = reads.minByOrNull { kotlin.math.abs(now - it.first - VM_WINDOW_MS) }
+    /** [read] added: at most one a second (a burst of warnings), and nothing older than one read past the window (pure on [reads]) */
+    fun vmKeep(reads: ArrayDeque<Pair<Long, LongArray>>, read: Pair<Long, LongArray>) {
+        if (reads.isNotEmpty() && read.first - reads.last().first < 1_000L) return
+        reads.addLast(read)
+        while (reads.size > 2 && read.first - reads[1].first >= VM_WINDOW_MS) reads.removeFirst()
+    }
+    /** the 5 s line's [vmPart] (this watch's thread): the counters now against those of about [VM_WINDOW_MS] ago */
     private fun vmNow(): String {
         if (vmDead) return ""
         val r = runCatching { java.io.File("/proc/vmstat").useLines { vmOf(it) } }
@@ -341,8 +400,10 @@ object MemWatch {
             Log.i(TAG, "kill logging: /proc/vmstat unreadable (${r.exceptionOrNull()?.javaClass?.simpleName ?: "no counters"}); not read again")
             return ""
         }
-        val part = vmPart(vmPrev, now)
-        vmPrev = now
+        val at = SystemClock.uptimeMillis()
+        val from = vmFrom(vmReads, at)
+        val part = vmPart(from?.second, now, if (from == null) 0L else at - from.first)
+        vmKeep(vmReads, at to now)
         return part
     }
 
@@ -875,17 +936,19 @@ full ... total=3456" -> (some, full) in MICROSECONDS since boot (full -1 when
     /** the last [max] lines up to [whenMs] AND, before them, the earlier trims and reliefs of that window ([EARLIER_EVENTS]): a relief
      *  at the world's entry 10 minutes before a kill stays in the record (memory work #56, D5). Pure */
     fun withEvents(history: String, whenMs: Long, max: Int = BEFORE_LINES): List<String> {
-        val all = linesUpTo(history, whenMs, Int.MAX_VALUE)
+        // issue 56 (12-21): the keep-top lines on their own count, out of the last [max]: a storm of lost tops writes dozens within seconds
+        val (tops, all) = linesUpTo(history, whenMs, Int.MAX_VALUE).withIndex().partition { (_, l) -> l.length > 15 && isKeepTop(l.substring(15)) }
         val tail = all.takeLast(max)
-        val before = all.dropLast(max)
-        val events = before.indices.filter { before[it].length > 15 && isEvent(before[it].substring(15)) && !isLaunch(before[it].substring(15)) }
-            .takeLast(EARLIER_EVENTS)
+        val before = all.dropLast(max).filter { it.value.length > 15 }
+        val events = before.filter { isEvent(it.value.substring(15)) && !isLaunch(it.value.substring(15)) }.takeLast(EARLIER_EVENTS)
         // issue 56 (12-19): and the launch's memory choices ([isLaunch]) on their own count
-        val launches = before.indices.filter { before[it].length > 15 && isLaunch(before[it].substring(15)) }.takeLast(LAUNCH_LINES)
+        val launches = before.filter { isLaunch(it.value.substring(15)) }.takeLast(LAUNCH_LINES)
         // #56 (11-23): and the earlier owners lines ([EARLIER_OWNERS]), so the record shows what grew since
-        val owners = before.indices.filter { before[it].length > 15 && isOwners(before[it].substring(15)) }.takeLast(EARLIER_OWNERS)
-        return (events + owners + launches).distinct().sorted().map { before[it] } + tail
+        val owners = before.filter { isOwners(it.value.substring(15)) }.takeLast(EARLIER_OWNERS)
+        return (events + owners + launches + tail + tops.takeLast(RECORD_TOPS)).sortedBy { it.index }.map { it.value }
     }
+    /** issue 56 (12-21): the keep-top lines a killed run's record keeps, at most ([withEvents]) */
+    const val RECORD_TOPS = 12
     /** #56 (11-23): the owners lines before the last [BEFORE_LINES] lines a record keeps, at most this many ([withEvents]) */
     const val EARLIER_OWNERS = 3
     fun linesUpTo(history: String, whenMs: Long, max: Int = BEFORE_LINES): List<String> {
@@ -940,7 +1003,7 @@ full ... total=3456" -> (some, full) in MICROSECONDS since boot (full -1 when
     }
     /**
      * issue 56 (12-16): a sample's "who ..." and "vm ..." parts in short for the report's key lines (pure): "HH:mm:ss who adj 50 max
-     * 200 imp 125 rc 0 trim 0 fo wr; vm as 0 pd 3400 rfa 120 pi 30 po 400 cs 2"; null = not a sample, or neither part there
+     * 200 imp 125 rc 0 trim 0 fo wr; vm 10 s as 0 pd 3400 rfa 120 pi 30 po 400 cs 2"; null = not a sample, or neither part there
      */
     fun killLine(stamped: String): String? {
         if (stamped.length < 16) return null
@@ -953,11 +1016,14 @@ full ... total=3456" -> (some, full) in MICROSECONDS since boot (full -1 when
     }
     private val WHO_RE = Regex("who adj [^,|]+")
     private val VCAP_RE = Regex("vcap (?:off|\\d+)(?:, vbud \\d+)?(?:, dx8)?(?:, swap)?(?:, kill)?")
-    private val VM_RE = Regex("vm as [^,|]+")
+    private val VM_RE = Regex("vm (?:\\d+ s )?as [^,|]+")
 
     /** a trim from Android or a relief (the lines the low-memory reports need beside the samples); issue 56 (12-19): and the
-     *  launch's memory choices ([isLaunch]) */
-    fun isEvent(l: String): Boolean = l.startsWith("trim from Android") || l.startsWith("relief (") || l.startsWith("pageout (") || isLaunch(l)
+     *  launch's memory choices ([isLaunch]); 12-21: and the keep-top lines ([isKeepTop]) */
+    fun isEvent(l: String): Boolean = l.startsWith("trim from Android") || l.startsWith("relief (") || l.startsWith("pageout (") || isLaunch(l) || isKeepTop(l)
+
+    /** issue 56 (12-21): DsForeverScreen's lines about Android's top place: lost, the rank, the moves to win it back, the watch on / off */
+    fun isKeepTop(l: String): Boolean = l.startsWith("keep top: ")
 
     /**
      * THE LAUNCH'S MEMORY CHOICES (issue 56, the owner's pick 12-19 "Logging: 56 + 722": eight 1.0.61 kill reports and none could show
@@ -966,23 +1032,59 @@ full ... total=3456" -> (some, full) in MICROSECONDS since boot (full -1 when
      */
     fun isLaunch(l: String): Boolean = LAUNCH_HEADS.any { l.startsWith(it) }
     private val LAUNCH_HEADS = listOf("launch: video memory", "launch: swap at Play", "launch: low-memory kill")
+    /** the first of them a start writes (GameVideoMemory.line) */
+    private const val LAUNCH_FIRST = "launch: video memory cap"
 
     /**
      * THE KEY LINES OF A KILLED RUN'S MEMORY (memory work #56, D5): of [lines] (mem.log's, oldest first, stamped) the last [samples]
-     * samples and the last [events] trims and reliefs, each [shortLine], in time order. Pure (the tests).
+     * samples and the last [events] trims and reliefs, each [shortLine], in time order. Issue 56 (12-21): at most [KEY_TOTAL] in all, so
+     * the report server keeps every one: the last START's launch lines only (the last four spanned two starts), the last [tops] keep-top
+     * lines, and the older trims and reliefs give way for them. Pure (the tests).
      */
-    fun keyLines(lines: List<String>, samples: Int = 3, events: Int = 6, owners: Int = 2, launches: Int = LAUNCH_LINES): List<String> {
+    fun keyLines(lines: List<String>, samples: Int = 3, events: Int = 6, owners: Int = 2, launches: Int = LAUNCH_LINES, tops: Int = TOP_LINES): List<String> {
         val idx = lines.indices.filter { shortLine(lines[it]) != null }
-        val sampleIdx = idx.filter { lines[it].substring(15).startsWith("pss ") }.takeLast(samples)
-        val eventIdx = idx.filter { lines[it].substring(15).let { l -> isEvent(l) && !isLaunch(l) } }.takeLast(events)
+        fun of(what: (String) -> Boolean) = idx.filter { what(lines[it].substring(15)) }
+        val sampleIdx = of { it.startsWith("pss ") }.takeLast(samples)
         // #56 (11-23): the last [owners] owners lines (an earlier one and the newest: what grew)
-        val ownerIdx = idx.filter { isOwners(lines[it].substring(15)) }.takeLast(owners)
+        val ownerIdx = of(::isOwners).takeLast(owners)
         // issue 56 (12-19): the last launch's memory choices on their own count, so a long session's trims never push them out
-        val launchIdx = idx.filter { isLaunch(lines[it].substring(15)) }.takeLast(launches)
-        return (sampleIdx + eventIdx + ownerIdx + launchIdx).distinct().sorted().mapNotNull { shortLine(lines[it]) }
+        val launchAll = of(::isLaunch)
+        val start = launchAll.lastOrNull { lines[it].startsWith(LAUNCH_FIRST, 15) } ?: 0
+        val launchIdx = launchAll.filter { it >= start }.takeLast(launches)
+        val topIdx = of(::isKeepTop).takeLast(tops)
+        val room = KEY_TOTAL - sampleIdx.size - ownerIdx.size - launchIdx.size - topIdx.size
+        val eventIdx = of { isEvent(it) && !isLaunch(it) && !isKeepTop(it) }.takeLast(minOf(events, room.coerceAtLeast(0)))
+        return (sampleIdx + eventIdx + ownerIdx + launchIdx + topIdx).sorted().mapNotNull { shortLine(lines[it]) }
     }
     /** a launch writes at most these four ([isLaunch]): the cap, the swap at Play, a recent kill, the budget cap */
     const val LAUNCH_LINES = 4
+    /** issue 56 (12-21): the keep-top lines a kill report shows */
+    const val TOP_LINES = 4
+    /** the report server quotes 18 memory lines, the kill's own three ("Mem stamp", "Mem exit", "Mem kill") among them
+     *  (tools/report-worker trackers.js, MEM_KEY_LINES) */
+    const val KEY_TOTAL = 15
+
+    /**
+     * HOW LONG THE TOP WAS LOST BEFORE THE CLOSE (issue 56, 12-21), in words for the report's "Mem exit" line, from the exit record alone:
+     * its [stamp] ([ringStamp]: " a50 l28.4 ..." while the top is lost; made at the loss itself too, [stampRank]) and its time [exitMs]:
+     * "; the top lost 1.4 s before the close", "; the top lost 12 min before the close", "; the top held at the last look, 1 s before the
+     * close"; "" = an older version's stamp. Pure (the tests).
+     */
+    fun topBefore(stamp: String?, exitMs: Long): String {
+        val w = TOP_RE.find(stamp ?: return "") ?: return ""
+        val lost = w.groupValues[3]
+        if (lost.endsWith("m")) return "; the top lost ${lost.dropLast(1)} min before the close"
+        if (lost.isNotEmpty()) {
+            val at = lost.split('.').let { it[0].toLong() * 10 + it[1].toLong() }
+            val d = ((exitMs / 100L) % 600L - at + 600L) % 600L
+            return "; the top lost ${d / 10}.${d % 10} s before the close"
+        }
+        if (w.groupValues[2] != "0" || !w.groupValues[4].contains('r')) return ""
+        val epoch = stamp.removePrefix("dsf ").substringBefore(' ').toLongOrNull() ?: return ""
+        return "; the top held at the last look, ${(exitMs / 1000L - epoch - w.groupValues[1].toLong()).coerceAtLeast(0L)} s before the close"
+    }
+    /** the stamp's look: +its seconds after the head's time, adj, the lost top's word, the focus letters */
+    private val TOP_RE = Regex("\\| \\+(\\d+) .* a(\\d+)(?: l(\\d+(?:\\.\\d|m)))?(?: i\\d+)?(?: f([-wrb]+))?")
 
     // ---------------------------------------------------------------- memory work #56 (D5): the exit record carries the memory
     /**

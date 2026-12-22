@@ -257,16 +257,17 @@ class Issue56WorldHoldKillLogTest {
         assertEquals(15L, a[MemWatch.VM_AS])
         assertEquals("the throttle count is no scan", 3000L, a[MemWatch.VM_PD])
         // issue 56 (12-18): the file refaults, the major faults and kswapd's scans and steals too
-        assertEquals("vm as 2 pd 3400 rfa 120 rff 900 mj 40 pi 30 po 400 cs 2 ks 9000 kt 8000", MemWatch.vmPart(a, b))
-        assertEquals("no earlier read", "", MemWatch.vmPart(null, b))
+        // 12-21: and the part says how long the rise covers (MemTopLostTest has the window itself)
+        assertEquals("vm 10 s as 2 pd 3400 rfa 120 rff 900 mj 40 pi 30 po 400 cs 2 ks 9000 kt 8000", MemWatch.vmPart(a, b, 10_240L))
+        assertEquals("no earlier read", "", MemWatch.vmPart(null, b, 0L))
         // an older kernel: one allocstall, pgscan_direct / pgscan_kswapd per zone, workingset_refault with no anon split
         val o1 = MemWatch.vmOf(sequenceOf("allocstall 4", "pgscan_direct_normal 10", "pgscan_direct_movable 5", "workingset_refault 7",
             "pgscan_kswapd_normal 100", "pgscan_kswapd_movable 20"))!!
         val o2 = MemWatch.vmOf(sequenceOf("allocstall 6", "pgscan_direct_normal 20", "pgscan_direct_movable 5", "workingset_refault 9",
             "pgscan_kswapd_normal 150", "pgscan_kswapd_movable 30"))!!
         assertEquals(120L, o1[MemWatch.VM_KS])
-        assertEquals("vm as 2 pd 10 rf 2 mj ? pi ? po ? cs ? ks 60 kt ?", MemWatch.vmPart(o1, o2))
-        assertEquals("gone backwards", "vm as ? pd ? rf ? mj ? pi ? po ? cs ? ks ? kt ?", MemWatch.vmPart(o2, o1))
+        assertEquals("vm 5 s as 2 pd 10 rf 2 mj ? pi ? po ? cs ? ks 60 kt ?", MemWatch.vmPart(o1, o2, 5_000L))
+        assertEquals("gone backwards", "vm 5 s as ? pd ? rf ? mj ? pi ? po ? cs ? ks ? kt ?", MemWatch.vmPart(o2, o1, 5_000L))
         assertNull("not that file", MemWatch.vmOf(sequenceOf("some avg10=0.00", "")))
     }
 
@@ -297,8 +298,9 @@ class Issue56WorldHoldKillLogTest {
         assertEquals("Mem exit: -; importance 100, pss 404 MB", StartupDiag.memKeyLines("Description: null", "dsf 1", none)[1])
         assertEquals("Mem exit: lmk (low memory killer): min2x adj 50", StartupDiag.memKeyLines(record, null, none)[0])
         // the 12-18 kill line, whole, within the key line's 230
+        // (12-21: at its longest, with the lost top and the counters' window)
         val longSample = "12-18 06:45:47 pss 404 MB (java 1) | low 337 MB, jheap 84/512 MB, lmk fr 667 fc 6293 sh 8 sf 3613/8192, " +
-            "who adj 0 max 200 imp 100 rc 0 trim 15 fo wr, vm as 0 pd 0 rfa 173 rff 123456 mj 12345 pi 190 po 0 cs 0 ks 1234567 kt 1234567"
+            "who adj 50 max 200 imp 100 rc 0 trim 15 fo w lost 46.8, vm 10 s as 0 pd 0 rfa 173 rff 123456 mj 12345 pi 190 po 0 cs 0 ks 1234567 kt 1234567"
         val kl = StartupDiag.memKeyLines(ReportUpload.MEMORY_MARK + "\n" + longSample, null).first { it.startsWith("Mem kill: ") }
         assertTrue(kl, kl.endsWith("kt 1234567") && kl.length <= 230)
     }
