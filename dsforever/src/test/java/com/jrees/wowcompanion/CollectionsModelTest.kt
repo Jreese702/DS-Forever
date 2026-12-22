@@ -119,6 +119,18 @@ class CollectionsModelTest {
         assertEquals("Showing 2 of 300", CollectionsModel.lookCapLine(s.looks!![0].copy(count = 300)))
     }
 
+    /** co4 (2026-12-21): the pets' state as it comes with no pet out: nobody is Summoned any more, and what waited for the part is live */
+    @Test fun noPetOutIsAStateToo() {
+        fun of(s: CollectionsModel.State?) = CollectionsModel.buttons(s, CollectionsModel.Tab.PETS, false, 1, fight = false).associate { it.label to it.enabled }
+        val picked = """"sel":{"k":"p","id":"BattlePet-0-2"}"""
+        val out = CollectionsModel.merge(st(), JSONObject("""{"type":"coll","c":{$picked}}"""))
+        assertEquals(mapOf("Dismiss" to true, "Favorite" to true, "Random favorite" to true, "Game window" to true), of(out))
+        val away = CollectionsModel.merge(out, JSONObject("""{"type":"coll","v":"co4","c":{"ps":{"ul":true,"x":[]}}}"""))!!
+        assertNull(away.ps.summoned)
+        assertNull(CollectionsModel.petLine(away, away.pets!![1]))
+        assertEquals(mapOf("Summon" to true, "Favorite" to true, "Random favorite" to true, "Game window" to true), of(away))
+    }
+
     @Test fun theCursorStepsInListsAndGrids() {
         // a list (one column)
         assertEquals(1, CollectionsModel.step(0, 3, 1, "PADDDOWN"))

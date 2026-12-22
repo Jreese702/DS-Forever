@@ -1739,7 +1739,7 @@ WC.character = { version = CV, barsOnly = BARS_ONLY, emit = emit, collect = COLL
     -- ONE table for the file's state and helpers (the main chunk keeps few locals)
     local K = {
         P4_OPEN = 7, P4_CLOSE = 8,     -- Book b104's fourth-page codes for the door (open / close)
-        V = "co3",            -- bump on every change; co3 the random favorite PET (cell rp, the user's pick "Add random pet"); co2 the actions (row "coll"); co1 THE COLLECTIONS ROOM, READ-ONLY (the user, 2026-12-08)
+        V = "co4",            -- bump on every change; co4 the pets' state with no pet out; co3 the random favorite PET (cell rp, the user's pick "Add random pet"); co2 the actions (row "coll"); co1 THE COLLECTIONS ROOM, READ-ONLY (the user, 2026-12-08)
         GUEST = "collections",
         HEAVY_EVERY = 4, IDLE_EVERY = 16,
         MAX_LOOKS = 120,      -- visuals per category at most (a weapon class may hold hundreds)
@@ -1856,7 +1856,10 @@ WC.character = { version = CV, barsOnly = BARS_ONLY, emit = emit, collect = COLL
         if not petApi() then return false end
         local st = { x = {} }
         local okS, g = CALL(C_PetJournal.GetSummonedPetGUID)
-        st.a = okS and type(P(g)) == "string" and g or nil
+        -- co4 (2026-12-21): through a local. With no pet out P(g) gives NO value, and Lua 5.1's type() throws on that: the whole part never came
+        -- (Favorite and Random favorite stayed grey, a pet put away still said Summoned)
+        local cur = P(g)
+        st.a = okS and type(cur) == "string" and cur or nil
         local okU, ul = CALL(C_PetJournal.IsJournalUnlocked)
         st.ul = okU and P(ul) == true or nil
         local list = K.cache.p

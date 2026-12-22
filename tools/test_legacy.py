@@ -655,6 +655,10 @@ def part_i():
     M = boot()
     M.execute('fire("ADDON_ACTION_BLOCKED", "x", "y")')
     chk("I12. without the probe nothing goes on the probe path", docs(M, 'wcprobe') == [])
+    # t10: a game that names no cap (the read gives no value): the last line comes all the same
+    M.execute('C_Traits.GetMaxAvailableTraitCurrency = function() end')
+    padtab(M, 39, 38, 0, 6, 14)
+    chk("I13. no cap known: said so", [d['w'] for d in docs(M, 'wcprobe')][-1:] == ["WCPROBE LEGACY cap nil"], [d['w'] for d in docs(M, 'wcprobe')][-1:])
 
 
 # ------------------------------------------------------------------------------------------------------------ J leaving

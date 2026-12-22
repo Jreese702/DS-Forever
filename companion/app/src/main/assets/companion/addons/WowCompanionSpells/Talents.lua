@@ -1282,7 +1282,8 @@ local function legacyMain()
         if et then for k, v in pairs(et) do if type(k) == "string" and type(v) == "number" then types[#types + 1] = k .. "=" .. v end end end
         table.sort(types)
         say("configtypes " .. table.concat(types, " "))
-        say("cap " .. tostring(TN(function() return C_Traits.GetMaxAvailableTraitCurrency(CURRENCY, false) end)))
+        -- (or nil: TN may give no value at all, and tostring() throws on that)
+        say("cap " .. tostring(TN(function() return C_Traits.GetMaxAvailableTraitCurrency(CURRENCY, false) end) or nil))
     end
 
     -- ------------------------------------------------------------ the API (the controller half, the pad rows, Book.lua's page)
