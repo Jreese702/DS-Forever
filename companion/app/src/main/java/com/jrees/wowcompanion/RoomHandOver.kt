@@ -18,8 +18,9 @@ object RoomHandOver {
                      LEGACY_OPEN, LEGACY_CLOSE }
 
     /** who holds now: the Spellbook's guest, whether on its Talents page, and whether on the Controller room's page ([croom]: the
-     *  CONTROLLER ROOM, 2026-10-05, is the same "spells" guest on its own page, Book.lua b17 `croom`; no game window) */
-    class Held(val spells: Boolean, val talentsPage: Boolean, val croom: Boolean = false, val legacyPage: Boolean = false)
+     *  CONTROLLER ROOM, 2026-10-05, is the same "spells" guest on its own page, Book.lua b17 `croom`; no game window). [asked] = one of
+     *  its rooms was opened a moment ago and its answer is not here yet (SpellsAsk): left meanwhile, it is told to close all the same */
+    class Held(val spells: Boolean, val talentsPage: Boolean, val croom: Boolean = false, val legacyPage: Boolean = false, val asked: Boolean = false)
 
     /** the Spells guest's rooms (one guest, its pages): the Spellbook, Talents, the Controller room and (feat/legacy-room) Legacy */
     private fun spells(k: Kind) = k == Kind.SPELLBOOK || k == Kind.TALENTS || k == Kind.CONTROLLER || k == Kind.LEGACY
@@ -31,7 +32,7 @@ object RoomHandOver {
         val out = ArrayList<Tap>()
         if (was == Kind.SETTINGS) out.add(Tap.SETTINGS_LEAVE)
         if (was == Kind.BAGS) out.add(Tap.BAGS_LEAVE)
-        if (!spells(r) && h.spells) {
+        if (!spells(r) && (h.spells || h.asked)) {
             if (was == Kind.SPELLBOOK) out.add(Tap.SPELLS_CLOSE)
             else if (was == Kind.TALENTS) out.add(Tap.TALENTS_CLOSE)
             else if (was == Kind.CONTROLLER) out.add(Tap.CONTROLLER_CLOSE)

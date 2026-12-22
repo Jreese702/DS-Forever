@@ -4792,6 +4792,7 @@ local function onLost(why)
     -- the player chose that one (Bags' retake would make it the latest requester and win it back)
     if why == "taken" then ctl.left = "taken"; report("lost-taken"); return end
     ctl.left = "lost"
+    ctl.backNpc = (why == "npc" and not ctl.open) or nil      -- bags-win1: held without the game's bags (WC.roomFree, below)
     report("lost-" .. tostring(why))
 end
 
@@ -4843,10 +4844,12 @@ local function tryTake(viaWindow)
         CTXW.wait = { at = GetTime() or 0, win = win }
         -- bags-win1: the window in the way is a ROOM's, kept dark (the Character room left by a quick touch on Bags; it closes in a moment):
         -- the bags just opened for this room wait in the dark too, until the take (Interact's preHide: seen again after 4 s without it)
-        if type(cap.isDark) == "function" and type(cap.preHide) == "function" and select(2, pcall(cap.isDark, win)) == true then
+        -- (or the player's own Character window, seen, and our door opened the bags beside it)
+        if type(cap.isDark) == "function" and type(cap.preHide) == "function" and (select(2, pcall(cap.isDark, win)) == true
+            or (win == "CharacterFrame" and type(WC.ownTap) == "function" and WC.ownTap())) then
             local names = {}
             for _, n in ipairs(BAG_FRAMES) do if _G[n] then names[#names + 1] = n end end
-            pcall(cap.preHide, "bags", names, 4)
+            pcall(cap.preHide, "bags", names, 4, true)      -- (true: our own tap opened them; never taken = left, and the app closes them)
         end
         skip("take-skip-window:" .. win); return
     end
@@ -4933,7 +4936,21 @@ function WC._bagsDoorsLive()
     return doors.open ~= nil and doors.close ~= nil and not doors.stale and doors.ok ~= false and not InCombatLockdown()
 end
 WC.roomArms = type(WC.roomArms) == "table" and WC.roomArms or {}
-WC.roomArms[#WC.roomArms + 1] = function() syncDoors() end
+WC.roomArms[#WC.roomArms + 1] = function(edge)
+    local was = doors.ok
+    syncDoors()
+    -- the proof came after this session's first bags document (a login after a game update): the app hears that the doors work now. Never
+    -- while the room holds: a full document makes the bags' cells anew, in the middle of the press that brought the proof
+    if was ~= nil and doors.ok ~= was and not edge and not ctl.on then sendSoon("doors") end
+end
+-- bags-win1: the room held without the game's bags (the proof not there yet) and a loot or NPC window took the controller: taken again when
+-- that window goes, as CTXW.retry does while the bags are open; not after its B (that is the player's way Home)
+WC.roomFree = type(WC.roomFree) == "table" and WC.roomFree or {}
+WC.roomFree[#WC.roomFree + 1] = function(rel)
+    local back = ctl.backNpc
+    ctl.backNpc = nil
+    if back and not ctl.on and not ctl.open and type(rel) == "table" and rel.who == "npc" and rel.by ~= "B" then tryTake() end
+end
 -- bags-win1: the app tapped the open door by an older document (gameDoors) and it opened nothing: the room takes the controller all the same
 function WC._bagsDoorTap()
     if not ctl.on and #shownBagFrames() == 0 then tryTake() end

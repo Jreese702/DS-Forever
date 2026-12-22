@@ -1150,8 +1150,8 @@ local function faceUp(key)
 end
 local function windowShown() return faceUp("SpellBookFrame") or faceUp("TalentsFrame") end
 local function onLost(why)
-    -- b112: an NPC or loot window over the room too (it stood without its keys, and its window lit): taken again once nobody holds
-    if (why == "combat" or why == "npc") and windowShown() then wantBack = true end
+    -- (b112: after an NPC or loot window the APP enters the room on its screen again, RoomBack.kt. Done here it came back over Home, over Bags)
+    if why == "combat" and windowShown() then wantBack = true end
     extraOn, extraSent, selWant = false, nil, false
     leavePage()
     ctl.on, ctl.via, ctl.mode, ctl.bind, ctl.onTabs, ctl.back = false, nil, "book", nil, false, nil
@@ -1783,8 +1783,6 @@ do
         if take("button", pg) then return end
         if n < 2 then C_Timer.After(n == 0 and 0.5 or 1.0, function() retake(n + 1) end) end
     end
-    WC.roomFree = type(WC.roomFree) == "table" and WC.roomFree or {}
-    WC.roomFree[#WC.roomFree + 1] = function() if wantBack and not fightNow then retake(0) end end       -- b112
     hf:SetScript("OnEvent", function(_, event, name)
         if event == "PLAYER_REGEN_DISABLED" then                     -- before the lockdown: the close cell goes idle for the fight
             fightNow = true

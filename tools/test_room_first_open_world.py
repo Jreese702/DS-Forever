@@ -21,12 +21,18 @@ by the app's own taps; "drawn" = shown with an alpha above 0 at the end of the v
   7. a button held while a fight ends (its release alone reaches our binding) does not drop the trust; a press the frame misses does;
   8. Quests left for every other room, for Home, Settings and Chat, by the app's own plan: the quest log closed, the controller given on;
   9. a room touched in a fight: no window, the room holds after the ENTER; left and the fight over: nothing on the top screen;
- 10. a loot window or an NPC over a room: the room's window stays dark, and the room has the controller again right after it;
- 11. two rooms touched one right after the other, and every close tap lost: the first room's window stays dark, the document names it, its
-     cell closes it - and only it; its alpha is back for the next open;
+ 10. a loot window or an NPC over a room: the room's window stays dark, and the room has the controller again right after it - by itself, or
+     entered again by the app when it is still on screen (RoomBack.kt: Spellbook, Talents); after B on that window nothing comes back;
+ 11. two rooms touched one right after the other, and every close tap lost: the first room's window stays dark, the document names it with a
+     cell of its own; that closes it - and only it; its alpha is back for the next open; a late second tap closes nothing, five bags at once;
  12. nobody there to close it (the app gone): visible again after N.LEFT_S, never kept from a player;
  13. the world map's alpha is the game's again after the Map room and its menus (a 0 was kept and given back);
- 14. no lockdown breach, no spied call, no Lua error.
+ 14. a room picked while an NPC or loot window holds: our tap opens no window under it, and after it the room has the controller;
+ 15. the game's own key at such a window: its window is seen, as ever (no map at a vendor, no spellbook beside the trainer);
+ 16. the pause wheel: up over a room as a fight starts, its pick goes Home; Start right after the touch: nothing drawn, nobody left holding;
+ 17. a room waiting behind an NPC window, displaced there by another: what our tap opened stays dark and is named;
+ 18. the proof comes after the bags' document (a login after a game update): the app hears that the bags' doors work now;
+ 19. no lockdown breach, no spied call, no Lua error.
 
     python -B tools/test_room_first_open_world.py          (INTERACT_LUA=<i202's file>: the breakage)
 """
@@ -131,7 +137,7 @@ _guests = re.findall(r'"([a-z]+)"', re.search(r'local GUESTS = \{([^}]*)\}', SRC
 _first = int(re.search(r'G_BNEXT_BACK, G_FIRST = \d+, \d+, \d+, (\d+)', SRC["quests"]).group(1))
 
 
-def world(late=(), driven=True, mode=True, kept=None, build=None):
+def world(late=(), driven=True, mode=True, kept=None, build=None, more=""):
     pre = "LATE = {%s}\n" % ", ".join('["%s"] = true' % w for w in late)
     if not driven:
         pre += "WowCompanion.driven = false\n"                              # the game: idle until this session's hello
@@ -139,7 +145,7 @@ def world(late=(), driven=True, mode=True, kept=None, build=None):
         pre += 'WowCompanionDB = { capProof = "%s" }\n' % kept
     if build:
         pre += 'BUILD = "%s"\n' % build
-    L, errs = boot_world(files=FILES, pre=pre + PRE, login=LOGIN)
+    L, errs = boot_world(files=FILES, pre=pre + PRE + more, login=LOGIN)
     if errs:
         check(False, "the add-ons load", errs)
     if mode:
@@ -233,9 +239,9 @@ def tap(L, row, col, wait=0.05):
     return ok[0] if isinstance(ok, tuple) else ok
 
 
-def ready(room=None):
+def ready(room=None, more=""):
     """a session as the player has it: the kept proof, the app's hello; [room] opened by the app's taps"""
-    L = world(kept=KEPT, driven=False)
+    L = world(kept=KEPT, driven=False, more=more)
     L.execute(MORE)
     L.execute('WowCompanion.hello("restore"); advance(1)')
     if room:
@@ -441,11 +447,27 @@ for what, (on, off) in OVER.items():
         t += [drawn_all(L), holder(L)]
         L.execute(off + '; advance(0.05)')
         t += [drawn_all(L)]
-        L.execute('advance(1.5); tick(1.0); tick(0.25); advance(1)')
         want = HOLDS.get(room, room)
+        if want == "spells":                                                   # RoomBack.kt: only the app knows that it is still on screen
+            L.execute('advance(1.5); tick(1.0); advance(0.3)')
+            alone = (holder(L), drawn_all(L))
+            for (row, col, wait) in steps(L, room):
+                tap(L, row, col, wait or 0.05)
+                t[4] = t[4] or drawn_all(L)
+            check(alone == (None, []), "10. ... %s never takes it by itself" % room, alone)
+        L.execute('advance(1.5); tick(1.0); tick(0.25); advance(1)')
         check(t[0] == t[2] == t[4] == [] and t[3] == "npc" and look(L, room) == "dark" and holder(L) == want,
               "10. %s over %s: its window stays dark, the room holds again right after" % (what, room), (t, look(L, room), holder(L)))
         bad.update(clean(L))
+for room in ("spellbook", "talents", "groupfinder", "calendar"):                # B on the loot window: Home; the app closes what is left
+    L = ready(room)
+    L.execute(OVER["loot"][0] + '; advance(1)')
+    L.eval('hwPress')("PAD2")
+    L.execute(OVER["loot"][1] + '; advance(0.5); tick(1.0); advance(0.5)')
+    rel = last(L, 'interact').get('rel') or {}
+    t = (rel.get('by'), rel.get('who'), holder(L) if HOLDS.get(room) == "spells" else None, drawn_all(L))
+    check(t == ("B", "npc", None, []), "10. B on a loot window over %s: said as B, nothing drawn, the Spellbook does not come back" % room, t)
+    bad.update(clean(L))
 
 # ---------------------------------------------------------------- 11. a window left open: two rooms touched fast, the first one's close never sent
 for a, b in (("bags", "spellbook"), ("bags", "social"), ("spellbook", "bags"), ("talents", "calendar"), ("character", "bags"), ("social", "spellbook"),
@@ -463,23 +485,47 @@ for a, b in (("bags", "spellbook"), ("bags", "social"), ("spellbook", "bags"), (
     # (Bags waits while the Character window is open, so nobody holds there: the app closes it after LeftWindows.SETTLE_MS)
     L.execute('advance(%s); tick(1.0); advance(0.1)' % ("0.5" if a == "character" else "6"))
     left = last(L, 'interact').get('left') or {}
-    check(not any(drawn) and drawn_all(L) == [] and left.get('w') == WIN[a] and [x.get('g') for x in left.get('l', [])] == [HOLDS.get(a, a)],
+    e = (left.get('l') or [{}])[0]
+    check(not any(drawn) and drawn_all(L) == [] and len(left.get('l', [])) == 1 and (e.get('w'), e.get('g')) == (WIN[a], HOLDS.get(a, a)) and e.get('c', -1) >= 4,
           "11. %s then %s at once: %s stays dark and the document names it" % (a, b, WIN[a]), (drawn, drawn_all(L), left))
-    tap(L, left.get('sec'), left.get('col'), 0.3)
+    tap(L, left.get('sec'), e.get('c'), 0.3)
     check(look(L, a) == "closed" and look(L, b) == "dark" and holder(L) == HOLDS.get(b, b) and not last(L, 'interact').get('left'),
           "11. ... its cell closes it, and only it: %s still holds with its own window" % b, (look(L, a), look(L, b), holder(L)))
     check(L.eval('%s:GetAlpha()' % WIN[a]) == 1, "11. ... its alpha is the game's again for the next open", L.eval('%s:GetAlpha()' % WIN[a]))
-    tap(L, left.get('sec'), left.get('col'), 0.3)
-    check(look(L, b) == "dark" and holder(L) == HOLDS.get(b, b), "11. ... the cell carries nothing after it (a late tap)", (look(L, b), holder(L)))
+    # a second try that comes late: the second room's window is left now too, and it has another cell - the late one closes nothing
+    L.execute('WowCompanion.capture.release("%s", "guest"); advance(0.2)' % HOLDS.get(b, b))
+    two = (last(L, 'interact').get('left') or {}).get('l') or []
+    tap(L, left.get('sec'), e.get('c'), 0.3)
+    check([x.get('w') for x in two] == [WIN[b]] and two[0].get('c') != e.get('c') and look(L, b) == "dark",
+          "11. ... the cell carries nothing after it: a late second tap closes no other window", (two, e.get('c'), look(L, b)))
     bad.update(clean(L))
+
+SEP = r"""
+for i = 1, 6 do mkwin("ContainerFrame" .. i, false) end
+MainMenuBarBackpackButton:SetScript("OnClick", function()
+    local on = ContainerFrame1._shown == false
+    for i = 1, 5 do local f = rawget(_G, "ContainerFrame" .. i); if on then f:Show() else f:Hide() end end
+end)
+"""
+L = ready(more=SEP)
+tap(L, "bag0", 39, 1)
+five = ["ContainerFrame%d" % i for i in range(1, 6)]
+seen = [L.eval('drawn')(w) for w in five]
+L.execute('WowCompanion.capture.release("bags", "guest"); advance(0.2)')
+l = (last(L, 'interact').get('left') or {}).get('l') or []
+for x in l:
+    tap(L, "itrain", x.get('c'), 0.05)
+check(seen == ["dark"] * 5 and [x.get('w') for x in l] == five and len(set(x.get('c') for x in l)) == 5 and [L.eval('drawn')(w) for w in five] == ["closed"] * 5,
+      "11. separate bags, all five left open: each has its own cell, closed in one go", (seen, l, [L.eval('drawn')(w) for w in five]))
+bad.update(clean(L))
 
 # ---------------------------------------------------------------- 12. nobody closes it
 L = ready("character")
 L.execute('WowCompanion.capture.release("character", "closed"); advance(0.1)')
 now = (drawn_all(L), holder(L))
-L.execute('advance(2)')
+L.execute('advance(16)')
 mid = drawn_all(L)
-L.execute('advance(4)')
+L.execute('advance(6)')
 check(now == ([], None) and mid == [] and drawn_all(L) == ["CharacterFrame"], "12. a room gone, its window never closed: dark while the app may still do it, then visible",
       (now, mid, drawn_all(L)))
 bad.update(clean(L))
@@ -497,7 +543,107 @@ for room in ("map", "quests"):
           (look(L, room), L.eval('WorldMapFrame:GetAlpha()')))
     bad.update(clean(L))
 
-# ---------------------------------------------------------------- 14.
-check(bad == {}, "14. no lockdown breach, no spied call, no Lua error in any of them", bad)
+# ---------------------------------------------------------------- 14. a room picked while an NPC or loot window holds
+for what, (on, off) in OVER.items():
+    for room in WIN:
+        L = ready()
+        L.execute(on + '; advance(1)')
+        drawn = []
+        for (row, col, wait) in (steps(L, room) if room != "bags" else [("bag0", 39, 0)]):
+            tap(L, row, col, wait or 0.1)
+            drawn.append(drawn_all(L))
+        opened_under = look(L, room)
+        L.execute('advance(2); tick(1.0)'); drawn.append(drawn_all(L))
+        L.execute(off + '; advance(0.4)'); drawn.append(drawn_all(L))
+        if holder(L) != HOLDS.get(room, room):                                  # RoomBack.kt / the room's own asking (HoldAsk)
+            for (row, col, wait) in steps(L, room):
+                tap(L, row, col, wait or 0.1)
+                drawn.append(drawn_all(L))
+        L.execute('advance(1); tick(1.0); advance(0.2)')
+        check(not any(drawn) and opened_under == "closed" and drawn_all(L) == [] and holder(L) == HOLDS.get(room, room),
+              "14. %s, then %s picked: no window under it, the controller after it" % (what, room), (drawn, opened_under, drawn_all(L), holder(L)))
+        bad.update(clean(L))
+
+# ---------------------------------------------------------------- 15. the game's own key at an NPC or loot window
+for what, (on, off) in OVER.items():
+    for room in ("character", "spellbook", "talents", "map", "groupfinder", "social", "calendar"):
+        L = ready()
+        L.execute(on + '; advance(2)')
+        L.execute('doClick(%s, "LeftButton", true); advance(0.1)' % BTN[room])
+        a = look(L, room)
+        L.execute('advance(5); tick(1.0); advance(0.2)')
+        b = look(L, room)
+        check((a, b) == ("DRAWN", "DRAWN"), "15. %s, then %s by the game's own key: seen" % (what, room), (a, b))
+        bad.update(clean(L))
+
+# ---------------------------------------------------------------- 16. the pause wheel
+RAD = _first + 2 * _guests.index("radial")
+for room in WIN:
+    L = ready(room)
+    tap(L, "qact", RAD, 0.5)
+    wheel = (holder(L), look(L, room))
+    L.execute('fire("PLAYER_REGEN_DISABLED"); COMBAT = true; advance(0.5)')
+    lv = last(L, 'interact').get('fightLeave') or {}
+    drawn = [drawn_all(L)]
+    tap(L, lv.get('row'), lv.get('col'), 0.1)                                   # the wheel's pick goes Home: LEAVE, its own free only after the stick
+    drawn.append(drawn_all(L))
+    tap(L, "qact", RAD + 1, 1)
+    st = L.eval('WowCompanion.capture.state()')
+    L.execute('advance(3); COMBAT = false; fire("PLAYER_REGEN_ENABLED"); advance(1); tick(1.0); advance(0.3)')
+    drawn.append(drawn_all(L))
+    end = L.eval('WowCompanion.capture.state()')
+    left = [x.get('w') for x in (last(L, 'interact').get('left') or {}).get('l', [])]
+    still = look(L, room) != "closed"
+    check(wheel == ("pad:radial", "dark") and (st.holder, st.under) == (None, None) and (end.holder, end.under) == (None, None) and not any(drawn)
+          and left == ([WIN[room]] if still else []), "16. the wheel over %s as a fight starts, its pick goes Home: both let go, nothing drawn, what stays open is named" % room,
+          (wheel, st.holder, st.under, end.holder, end.under, drawn, left, still))
+    bad.update(clean(L))
+for room in ("character", "map", "quests", "social", "groupfinder"):
+    L = ready()
+    drawn = []
+    st = steps(L, room)
+    tap(L, *st[0][:2], wait=0.1)
+    tap(L, "qact", RAD, 0.1)
+    for (row, col, wait) in st[1:]:
+        tap(L, row, col, wait or 0.1)
+        drawn.append(drawn_all(L))
+    L.execute('advance(2)'); drawn.append(drawn_all(L))
+    tap(L, "qact", RAD + 1, 1)
+    L.execute('tick(1.0); advance(0.3)'); drawn.append(drawn_all(L))
+    check(not any(drawn) and holder(L) == HOLDS.get(room, room), "16. Start right after %s was touched: dark under the wheel, the room's again after it" % room,
+          (drawn, holder(L)))
+    bad.update(clean(L))
+
+# ---------------------------------------------------------------- 17. displaced in the queue
+for first, then in (("social", "calendar"), ("talents", "calendar"), ("character", "social")):
+    L = ready()
+    st = steps(L, first)
+    for (row, col, wait) in st[:-1]:
+        tap(L, row, col, wait)
+    tap(L, st[-1][0], st[-1][1], 0)
+    L.execute(OVER["loot"][0] + '; advance(0.3)')
+    drawn = [drawn_all(L)]
+    L.execute('WowCompanion.capture.take("%s", { press = function() end, hide = { "%s" } }); advance(0.2)' % (then, WIN[then]))
+    drawn.append(drawn_all(L))
+    L.execute('advance(12); tick(1.0); advance(0.2)'); drawn.append(drawn_all(L))
+    left = [x.get('w') for x in (last(L, 'interact').get('left') or {}).get('l', [])]
+    check(not any(drawn) and left == ([WIN[first]] if look(L, first) != "closed" else []), "17. %s opened as a loot window came, %s asks behind it: dark and named" % (first, then), (drawn, left))
+    bad.update(clean(L))
+
+# ---------------------------------------------------------------- 18. the bags' doors after the proof
+L = world(driven=False)
+L.execute('WowCompanion.hello("restore"); advance(1); fire("BAG_UPDATE_DELAYED"); advance(1)')
+a = (last(L, 'full').get('bags') or {}).get('gameDoors')
+n = len(docs(L, 0, 'full'))
+L.execute('__IN.ACT.trust(); advance(1)')
+b = (last(L, 'full').get('bags') or {}).get('gameDoors')
+m = len(docs(L, 0, 'full'))
+L.execute(MORE + OVER["loot"][0] + '; advance(1); ' + OVER["loot"][1] + '; advance(1)')
+check((a, b) == (False, True) and m == n + 1 and len(docs(L, 0, 'full')) == m, "18. the trust after the bags' document: told once that the doors work; a loot window sends none",
+      (a, b, n, m, len(docs(L, 0, 'full'))))
+bad.update(clean(L))
+
+# ---------------------------------------------------------------- 19.
+check(bad == {}, "19. no lockdown breach, no spied call, no Lua error in any of them", bad)
 print("%d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)

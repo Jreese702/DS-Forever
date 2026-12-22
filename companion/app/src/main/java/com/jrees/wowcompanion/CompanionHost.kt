@@ -1995,7 +1995,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
 
     /** every repeating ui runnable this host owns (a park stops the ones that run, the return starts them again) */
     private fun repeatingTicks(): List<Runnable> =
-        listOf(secondTick, guardTick, silenceTick, padOwnerTick, leftLook, castAskTick, castTabTick, keyAskTick, signInTick, rootCheck, recTick,
+        listOf(secondTick, guardTick, silenceTick, padOwnerTick, leftLook, backLook, castAskTick, castTabTick, keyAskTick, signInTick, rootCheck, recTick,
             psStepTick, talkTick, playTick, singlePoll)
 
     /** int/1534: this host's senders to the add-on, each tried again on the main looper until the add-on says the wish (a fight: waited
@@ -2495,10 +2495,14 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         else -> RoomHandOver.Kind.OTHER
     }
 
-    private fun handHeld() = RoomHandOver.Held(spellbookView.held, talentsView.held, croom = controllerView.held, legacyPage = legacyView.held)
+    private fun handHeld() = RoomHandOver.Held(spellbookView.held, talentsView.held, croom = controllerView.held, legacyPage = legacyView.held,
+        asked = spellsAsk.asked(SystemClock.uptimeMillis()))
+    private val spellsAsk = SpellsAsk()
 
     /** each room's own cells (the owners': Bags' game doors, the Spellbook's secure open / topen / close, Character's secure grid) */
     private fun handOver(taps: List<RoomHandOver.Tap>) {
+        for (t in taps) if (t == RoomHandOver.Tap.SPELLS_OPEN || t == RoomHandOver.Tap.TALENTS_OPEN || t == RoomHandOver.Tap.CONTROLLER_OPEN ||
+            t == RoomHandOver.Tap.LEGACY_OPEN) spellsAsk.opened(SystemClock.uptimeMillis())
         for (t in taps) when (t) {
             RoomHandOver.Tap.SETTINGS_LEAVE -> settings.pad.leave()
             RoomHandOver.Tap.BAGS_LEAVE -> bagsView.touchedOut()
@@ -4992,12 +4996,26 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     private val leftLook = Runnable { leftStep() }
     private fun leftStep() {
         ui.removeCallbacks(leftLook)
-        if (ends.ended || !leftWindows.any) return
-        leftWindows.due(room.name, SystemClock.uptimeMillis()) { it == "ProfessionsFrame" && professionsView.picking }?.let { t ->
+        if (ends.ended || parked || !leftWindows.any) return         // (parked: the next document after the return looks again)
+        for (t in leftWindows.due(room.name, SystemClock.uptimeMillis()) { it == "ProfessionsFrame" && professionsView.picking }) {
             val sent = TapBridge.tap(this, questsPad, t.row, t.col) { why -> Log.i(HomeView.TAG, "the game's ${t.win}: its close not sent: $why") }
+            if (!sent) leftWindows.notSent(t)
             Log.i(HomeView.TAG, "the game's ${t.win} was left open by its room (now $room): closed, try ${t.n}${if (sent) "" else ": not sent"}")
         }
         ui.postDelayed(leftLook, LeftWindows.GAP_MS)
+    }
+
+    /** ... and the room on screen that lost the controller to a loot or NPC window is entered again once that has gone (RoomBack) */
+    private val roomBack = RoomBack()
+    private val backLook = Runnable { backStep() }
+    private fun backStep() {
+        ui.removeCallbacks(backLook)
+        if (ends.ended || parked || !roomBack.waiting) return
+        if (roomBack.due(room.name, busy = padOwner.mode != null, now = SystemClock.uptimeMillis())) {
+            Log.i("WCHOME", "nobody holds the controller for $room after a loot or NPC window: entered again")
+            handOver(RoomHandOver.enter(RoomHandOver.Kind.OTHER, handKind(room), same = false, h = handHeld()))
+        }
+        if (roomBack.waiting) ui.postDelayed(backLook, RoomBack.LOOK_MS)
     }
 
     /** when each holder was first seen with its room NOT on screen (cleared once it shows): the grace below */
@@ -5610,6 +5628,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 // issue 622: a logout clears the chat (the next login starts empty); the app's own reload keeps it
                 if (reloadAt == 0L) { chatView.loggedOut(); homeView.chatLoggedOut() }
                 if (current) {
+                    leftWindows.clear(); roomBack.end()
                     QuestWatchKeep.cleanEnd(); byeShow(); PartyModel.live.newSession()      // a logout: the game writes its state (the watch list)
                     GameLife.worldLeft()                        // the world closed: no calm until the next hello (the world map beside the game)
                     // the triage (2026-11-14): no hello within 30 s with the game still running = silence (the game's Disable + ReloadUI)
@@ -5802,7 +5821,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "interact" -> {
                 interactView.update(msg, current)
                 // Interact i203: a room's game window left open without its room is closed (LeftWindows)
-                if (current) { ui.removeCallbacks(leftLook); if (leftWindows.note(msg)) ui.postDelayed(leftLook, LeftWindows.SETTLE_MS) }
+                if (current) {
+                    ui.removeCallbacks(leftLook)
+                    if (leftWindows.note(msg, SystemClock.uptimeMillis()) && !parked) ui.postDelayed(leftLook, LeftWindows.SETTLE_MS)
+                }
                 // bags-open1 (capture v21): the loot window a bag item opened holds over the Bags room, which waits behind it (BagsLoot)
                 if (current && ::bagsView.isInitialized) bagsView.lootOver = BagsLoot.over(msg)
                 // PARTY MODE (the user's ruling): anything that takes the controller ends it - in fights too (the app's tap is the route)
@@ -5906,6 +5928,12 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                     if (row.isNotEmpty() && col >= 0) row to col else null
                 }
                 holderNow.takeIf { it.isNotEmpty() && !it.startsWith("pad:") }?.let { freeHidden(it) }
+                // the room on screen after a loot or NPC window (RoomBack): after every room change this document made
+                if (current) {
+                    ui.removeCallbacks(backLook)
+                    if (roomBack.note(holderNow, room.name, leftWindows.ofRoom(room.name), SystemClock.uptimeMillis()) && !parked)
+                        ui.postDelayed(backLook, RoomBack.LOOK_MS)
+                }
             }
             // Select with nobody holding the controller (interact's capture v5): the bar selector (LATER item 7), never over a window
             "cappad" -> if (current && msg.optString("room") == "bar") barSelect.onSelect(msg, blocked = interactView.visibility == View.VISIBLE ||
@@ -6024,7 +6052,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 // (the Talents page flag BEFORE the jump: show()'s hand-over reads it, so a page the game moved is not moved again)
                 talentsView.held = c.on && c.talentsPage
                 legacyView.held = c.on && c.legacyPage                  // feat/legacy-room: Book b104's Legacy page
-                if (c.on) {
+                val late = spellsAsk.late(c.on, room == Room.SPELLBOOK || room == Room.TALENTS || room == Room.CONTROLLER || room == Room.LEGACY,
+                    SystemClock.uptimeMillis())
+                if (late) Log.i("WCHOME", "spellsctl: the answer to a room already left (now ${room.name}, via ${c.via}): it stays")
+                if (c.on && !late) {
                     // the page picks the room: the Controller room's own page (b17 croom), Talents, Legacy, or the book
                     val want = if (c.croom) Room.CONTROLLER else if (c.talentsPage) Room.TALENTS else if (c.legacyPage) Room.LEGACY else Room.SPELLBOOK
                     // via "trainer": Context Menus' trainer lent the controller on Y (the user: "Y opens the Spellbook room; B comes back")

@@ -2270,10 +2270,22 @@ N.mer = MERCH               -- i194: the vendor's extended costs (read by the of
 --       in it). The room works without the game's window, as it did in fights before. WC.roomArms = what re-arms them when that changes;
 --   (6) A ROOM'S WINDOW STAYS DARK AFTER ITS ROOM (N.left): the room lost the controller with its window still open - another room took
 --       it, a loot or NPC window opened over it, its close tap was lost - and every one of these lit the window up. It stays dark while
---       ours hold, and N.LEFT_S after nobody does, so the app can close it: doc.left names it, the secure cell itrain N.SWEEP_COL is
---       aimed at its own close button (only ever at such a window; nothing else arms it). Closed = its alpha back. Not closed in that
---       time (the app gone) = visible again: a window that may get the controller's presses must be seen;
+--       ours hold, and N.LEFT_S after nobody does, so the app can close it: doc.left names it with a secure cell of ITS OWN (itrain, from
+--       N.SWEEP_COL on), aimed at its own close button (only ever at such a window; nothing else arms them). Closed = its alpha back. Not
+--       closed in that time (the app gone) = visible again: a window that may get the controller's presses must be seen;
 --   (7) the shield over a window that shows after the room took (Quests, Group Finder), and the room suspended under the pause wheel.
+-- AND THE LAST OF IT (two more readers, the same day):
+--   (8) ONE CELL PER LEFT WINDOW, and a cell that carried one rests N.SWEEP_QUIET s before it carries another: with one cell for all, a
+--       second try that came late (a stream) closed the next window in line - the bags the player had just opened. Five separate bags are
+--       closed together now. N.LEFT_S 4 -> 20: a stream's answer takes longer than 4 s, and the window was given back for good;
+--   (9) no room cell opens a window while an NPC or loot window holds (WC.roomWindowOk): nothing could hide it then;
+--  (10) a window the player opens with the game's OWN key at an NPC window is seen, as ever (N.queue hid every waiting room's window: no
+--       map at a vendor, no spellbook beside the trainer): only what our own tap opened is dark (N.ownTap, preHide's [own]) - and that one
+--       is named to the app when its room never took it;
+--  (11) a room suspended under the pause wheel when a fight's LEAVE comes goes with it (its window stood on the top screen from then on,
+--       and the room believed it still held); a room touched just before Start: its window opens dark under the wheel;
+--  (12) whether a room takes the controller again after a loot or NPC window is the APP's word (RoomBack.kt): only it knows the room on
+--       screen. The Spellbook did it by itself and came back over Home, over Bags, and threw the Controller room out.
 N.PROOF = GB and (GB .. "|" .. CAPV) or nil
 function N.proofKeep(ok)
     if not N.PROOF then return end
@@ -2287,7 +2299,15 @@ end
 -- may a game window behind a room be made invisible now? The proof, and the app here (dr1's hello): in a plain PC session a press heard in
 -- the Character window hid it - and every later one - with nobody showing the room
 function N.canHide() return (WC.driven ~= false and (N.frameSeen or N.trusted)) and true or false end
-N.left, N.LEFT_S, N.SWEEP_COL = {}, 4, 4
+N.left, N.LEFT_S, N.SWEEP_COL, N.SWEEP_N, N.SWEEP_QUIET = {}, 20, 4, 6, 5
+N.swCells, N.swFor, N.swGone = {}, {}, {}       -- the closing cells by column; the window each one closes now; when it last lost one
+-- was a cell of ours touched just now (TapPad's stamp: the press, before the release that runs a secure action)? Else it is the game's key
+function N.ownTap()
+    local p = type(WC.pad) == "table" and WC.pad.pressT or nil
+    if type(p) ~= "number" then return false end
+    local t = TN(type(GetTimePreciseSec) == "function" and GetTimePreciseSec or GetTime)
+    return t ~= nil and t - p >= 0 and t - p < 0.6
+end
 
 local function navZone(name, cols) return { name = name, cols = cols, items = {} } end
 N.MS_COLS = 6               -- Make Space's tiles per row: the app draws exactly this many (InteractView.MS_COLS)
@@ -7144,9 +7164,9 @@ BANK.arm = function() return N.bkArm() end       -- collectBank sits above N's d
 -- demand), col 1 the game's own row (its click target set per press). i170: col 0 starts DISARMED (type nil) and is armed only by
 -- N.ptClicked after the row; both report their clicks to N.ptClicked. i199: col 3 the partner's "Will not be traded" slot (N.trd.e7Arm)
 if WC.pad and type(WC.pad.secureRow) == "function" then
-    pcall(WC.pad.secureRow, "itrain", 5, function(btn, col)
-        -- i203 (6): the close of a window a room left open (N.leftAim aims it; nothing else does)
-        if col == N.SWEEP_COL then N.swCell = btn; N.swFor = nil; btn:SetAttribute("type", nil); return end
+    pcall(WC.pad.secureRow, "itrain", N.SWEEP_COL + N.SWEEP_N, function(btn, col)
+        -- i203 (6) / (8): the closes of windows their rooms left open (N.leftAim aims them; nothing else does)
+        if col >= N.SWEEP_COL then N.swCells[col] = btn; N.swFor[col] = nil; btn:SetAttribute("type", nil); return end
         if col == 2 then N.bkCell = btn; btn:SetAttribute("type", nil); return end      -- i192: the bank's Purchase (N.bkArm aims it)
         if col == N.trd.E7_COL then N.trd.e7Cell = btn; btn:SetAttribute("type", nil); return end   -- i199: the partner's seventh slot (N.trd.e7Arm)
         if col == 1 then N.itSel = btn; return end         -- i142: the game's row click, its target set per select
@@ -7878,8 +7898,11 @@ end
 -- the guest's frames, by name; a name the client does not have, or a frame that is not shown, is fine
 local function guestHide()
     if not (G.holder and N.canHide()) then return end
-    -- i203 (7): the room suspended under an overlay (the pause wheel) too: the proof may come while the wheel is up
-    for _, sp in ipairs({ G.spec, G.under and G.under.spec or nil }) do
+    -- i203 (7): the room suspended under an overlay (the pause wheel) too: the proof may come while the wheel is up; (11) and the take it
+    -- made there (its window opened under the wheel: the first take had none)
+    local sps = { G.spec }
+    if G.under then sps[#sps + 1] = G.under.spec; sps[#sps + 1] = G.under.retake end
+    for _, sp in ipairs(sps) do
         for _, name in ipairs(type(sp.hide) == "table" and sp.hide or {}) do
             local f = type(name) == "string" and _G[name]
             if type(f) == "table" then
@@ -7904,14 +7927,17 @@ if type(WC.onDriven) == "function" then pcall(WC.onDriven, N.helloProof) end
 do
     local lf = CreateFrame("Frame")
     pcall(function() lf:RegisterEvent("ADDON_LOADED") end)
-    lf:SetScript("OnEvent", function() if G.holder and type(G.spec) == "table" and type(G.spec.hide) == "table" then guestHide() end end)
+    lf:SetScript("OnEvent", function()
+        if N.winsWatch then N.winsWatch() end
+        if G.holder and type(G.spec) == "table" and type(G.spec.hide) == "table" then guestHide() end
+    end)
 end
 
 -- i203 (6): THE WINDOWS A ROOM LEFT OPEN. N.left[name] = { id = the guest that had it, at = when ours last held, c = lost to a fight }
 function N.winOwned(name)
     local function has(sp) for _, n in ipairs(type(sp) == "table" and type(sp.hide) == "table" and sp.hide or {}) do if n == name then return true end end end
     if G.holder and has(G.spec) then return true end
-    if G.under and has(G.under.spec) then return true end
+    if G.under and (has(G.under.spec) or has(G.under.retake)) then return true end
     for _, n in ipairs(N.pre and N.pre.names or {}) do if n == name then return true end end
     return false
 end
@@ -7926,7 +7952,7 @@ function N.leftAdd(id, spec, why)
             any = true
         end
     end
-    if any then N.leftWatch() end
+    if any then N.leftWatch(); emitSoon() end           -- (told at once: a wait that ran out sends no document of its own)
 end
 -- [name] is left no longer: its alpha and its clicks back, unless a holder's (or a pre-hide's) own hide has it
 function N.leftGive(name)
@@ -7969,6 +7995,7 @@ function N.leftWatch()
             elseif t - e.at >= N.LEFT_S then N.leftLate = (N.leftLate or 0) + 1; N.leftGive(name)
             else any = true end
         end
+        if any and N.leftNeed then emitSoon() end          -- (8): it waits for a cell that rests
         N.leftOn = any or nil
         if any then pcall(C_Timer.After, 0.5, look) end
     end
@@ -7982,58 +8009,103 @@ function N.winWatch(name)
     if N.winHooked[name] or type(f) ~= "table" or type(f.HookScript) ~= "function" then return end
     N.winHooked[name] = true
     pcall(function()
-        f:HookScript("OnShow", function() if N.winOwned(name) then guestHide() end end)
+        f:HookScript("OnShow", function()
+            N.byUs[name] = N.ownTap()
+            if N.winOwned(name) then guestHide()
+            -- our tap opened it, but another room has the controller by now (a late tap): dark at once, whoever holds; its room takes it, or
+            -- the app closes it
+            elseif N.byUs[name] and N.WIN_GUEST[name] then N.preHide(N.WIN_GUEST[name], { name }, 3, true) end
+        end)
         f:HookScript("OnHide", function()
+            N.byUs[name] = nil
             if N.left[name] then N.leftGive(name) else shieldClear(f) end
         end)
     end)
 end
--- the document's word and the cell's aim (out of a fight; in one what was aimed stays): the first by name whose close button is there
+-- (10) who opened a room's window, our own tap or the game's key: noted as it shows. Asked at the take it was wrong for the rooms the app
+-- brings up FOR that window (Group Finder, Social, Calendar): the app's hold tap came a moment after the player's own key
+N.byUs = {}
+-- (the world map is two rooms', both hold before it opens; the bags open with a vendor's window too: Bags.lua hides its own)
+N.WIN_GUEST = { PlayerSpellsFrame = "spells", CharacterFrame = "character", LFGParentFrame = "groupfinder", FriendsFrame = "social",
+                CommunitiesFrame = "social", SocialUIFrame = "social", CalendarFrame = "calendar" }
+WC.ownTap = N.ownTap
+N.ROOM_WINS = { "PlayerSpellsFrame", "CharacterFrame", "WorldMapFrame", "LFGParentFrame", "FriendsFrame", "CommunitiesFrame", "SocialUIFrame",
+                "CalendarFrame", "ContainerFrameCombinedBags" }
+function N.winsWatch() for _, n in ipairs(N.ROOM_WINS) do N.winWatch(n) end end
+N.winsWatch()
+function N.oursOpen(names)
+    for _, n in ipairs(names) do
+        if type(n) == "string" and N.winShown(n) then
+            local by = N.byUs[n]
+            if by == nil then by = N.ownTap() end           -- (its OnShow is running right now, or it is no window of the list)
+            if by then return true end
+        end
+    end
+    return false
+end
+-- the document's word and the cells' aim (out of a fight; in one what was aimed stays): each left window { w, g = its guest, c = its cell }
 function N.leftDoc(doc)
     local l
     for name, e in pairs(N.left) do
         if N.winShown(name) then l = l or {}; l[#l + 1] = { w = name, g = e.id } end
     end
     if l then table.sort(l, function(a, b) return a.w < b.w end) end
-    local w = N.leftAim(l)
+    N.leftAim(l or {})
     if not l then return end
-    doc.left = { l = l, w = w, sec = w and "itrain" or nil, col = w and N.SWEEP_COL or nil, n = N.leftLate }
+    doc.left = { l = l, sec = "itrain", n = N.leftLate }
     if not doc.pad then doc.pad = padNow end
 end
 function N.leftAim(l)
-    if not N.swCell then return nil end
-    if InCombatLockdown() then
-        for _, e in ipairs(l or {}) do if e.w == N.swFor then return e.w end end
-        return nil
+    N.leftNeed = nil
+    local lock = InCombatLockdown()
+    local t = TN(function() return GetTime() end) or 0
+    local function set(col, cb)
+        local btn = N.swCells[col]
+        pcall(function() btn:SetAttribute("type", cb and "click" or nil); btn:SetAttribute("clickbutton", cb) end)
     end
-    local w, cb
-    for _, e in ipairs(l or {}) do
-        cb = N.closeOf and N.closeOf(e.w)
-        if cb then w = e.w; break end
+    if not lock then
+        for col = N.SWEEP_COL, N.SWEEP_COL + N.SWEEP_N - 1 do
+            local w = N.swFor[col]
+            if w and not (N.left[w] and N.winShown(w)) then N.swFor[col] = nil; N.swGone[col] = t; set(col, nil) end
+        end
     end
-    if N.swFor ~= w then
-        N.swFor = w
-        pcall(function() N.swCell:SetAttribute("type", w and "click" or nil); N.swCell:SetAttribute("clickbutton", w and cb or nil) end)
+    for _, e in ipairs(l) do
+        for col, w in pairs(N.swFor) do if w == e.w then e.c = col end end
+        local cb = not e.c and not lock and N.closeOf and N.closeOf(e.w) or nil
+        if cb then
+            for col = N.SWEEP_COL, N.SWEEP_COL + N.SWEEP_N - 1 do
+                if N.swCells[col] and not N.swFor[col] and t - (N.swGone[col] or -1e9) >= N.SWEEP_QUIET then
+                    N.swFor[col] = e.w; e.c = col; set(col, cb); break
+                end
+            end
+            if not e.c then N.leftNeed = true end
+        end
     end
-    return w
 end
 -- i203 (5): may a room's cell open the game's window behind it now? And the re-arming when the answer changes: N.capCheck, and the fight's
 -- two edges (N.fightNow: set in PLAYER_REGEN_DISABLED, still before the lockdown). Each room's entry writes its ONE open cell directly:
 -- never a rebuild of its row there (TapPad places every secure cell anew), the edge of a fight is where a stutter shows.
--- WC.roomFree: what a room that still wants the controller runs once nobody holds it (Book, Group Finder, Calendar asked again only at a
--- heartbeat or never: after a loot window the room stood without its keys and its window lit)
-WC.roomWindowOk = function() return N.canHide() and not N.fightNow and not N.fight and not InCombatLockdown() end
+-- WC.roomFree: what a room that still wants the controller runs once nobody holds it (Group Finder, Calendar asked again only at a
+-- heartbeat: after a loot window the room stood without its keys and its window lit). The Spellbook, Controller and Character rooms are
+-- entered again by the app ((12), RoomBack.kt)
+-- (9): nor while an NPC or loot window holds: the room's take only waits then, and nothing would hide what our tap opened
+WC.roomWindowOk = function()
+    return N.canHide() and not N.fightNow and not N.fight and not (N.holding and not G.holder) and not InCombatLockdown()
+end
 WC.roomArms = type(WC.roomArms) == "table" and WC.roomArms or {}
 function N.rearmRooms(edge)
     if InCombatLockdown() then return end                   -- (the fight's end runs it)
-    for _, fn in ipairs(WC.roomArms) do pcall(fn, edge) end -- [edge]: a fight's start or end (a room sends its documents there by itself)
+    N.okWas = WC.roomWindowOk()
+    -- [edge]: a fight's start or end, an NPC window's too: no document for it (at a fight's edges the rooms send theirs by themselves; at
+    -- every loot they would be three more)
+    for _, fn in ipairs(WC.roomArms) do pcall(fn, edge) end
 end
 WC.roomFree = type(WC.roomFree) == "table" and WC.roomFree or {}
 function N.freeTell()
     pcall(C_Timer.After, 0.05, function()
         if G.holder or N.holding or N.wait or N.pend or InCombatLockdown() then return end
         for _, fn in ipairs(WC.roomFree) do
-            pcall(fn)
+            pcall(fn, N.rel)                                -- (how and by whom the controller was let go: { by, who })
             if G.holder or N.holding then return end
         end
     end)
@@ -8099,7 +8171,8 @@ function N.preEnd(why)
     N.pre = nil
     N.preEnded = why
     if G.holder == p.id or (G.under and G.under.holder == p.id) then return end      -- taken: the guest's hide holds them now
-    if why == "timeout" and N.wait and N.wait.id == p.id then N.leftAdd(p.id, { hide = p.names }) end   -- i203: still waiting behind a holder
+    -- i203: still waiting behind a holder; (10) or opened by our own tap and never taken (its wait displaced, or too long): dark, and named
+    if (p.own and why ~= "cancel") or (why == "timeout" and N.wait and N.wait.id == p.id) then N.leftAdd(p.id, { hide = p.names }) end
     N.preRestore(p.names)
 end
 function N.preCheck(seq)
@@ -8116,7 +8189,8 @@ function N.preCheck(seq)
     if now >= p.til or now - p.at >= N.PRE_MAX_S then N.preEnd("timeout"); return end
     pcall(C_Timer.After, 0.5, function() N.preCheck(seq) end)
 end
-function N.preHide(id, names, secs)
+-- [own] (i203 (10)): our own tap opened them, not the game's key
+function N.preHide(id, names, secs, own)
     if type(id) ~= "string" or id == "" or id == "npc" then return false, "bad id" end
     if names == nil then
         if N.pre and N.pre.id == id then N.preEnd("cancel") end
@@ -8133,12 +8207,13 @@ function N.preHide(id, names, secs)
     local now = TN(function() return GetTime() end) or 0
     if N.pre and N.pre.id == id then
         N.pre.til = math.max(N.pre.til, now + secs)       -- the same open again (TRADE_SKILL_SHOW, then the window's OnShow): one timer
+        N.pre.own = N.pre.own or own == true or nil
         N.preApply()
         return true
     end
     if N.pre then N.preEnd("replaced") end
     N.preSeq = (N.preSeq or 0) + 1
-    N.pre = { id = id, names = list, at = now, til = now + secs, seq = N.preSeq }
+    N.pre = { id = id, names = list, at = now, til = now + secs, seq = N.preSeq, own = own == true or nil }
     N.preN = (N.preN or 0) + 1
     N.preApply()
     local seq = N.preSeq
@@ -8440,7 +8515,23 @@ function N.fightLeft()
             end
         end
     end
-    N.fightBehind = { names = names, id = id }
+    -- i203 (11): the room suspended under the pause wheel (the wheel held, a pick went Home) is left with it: G.under kept it, its window lit
+    -- up and stayed, and the room believed it still held
+    local u, list = G.under, { { id = id, hide = id and names or {} } }
+    if u then
+        G.under = nil
+        local un = {}
+        for _, sp in ipairs({ u.spec, u.retake }) do
+            for _, n in ipairs(type(sp.hide) == "table" and sp.hide or {}) do un[#un + 1] = n end
+        end
+        list[#list + 1] = { id = u.holder, hide = un }
+        local all = {}
+        for _, n in ipairs(names) do all[#all + 1] = n end
+        for _, n in ipairs(un) do all[#all + 1] = n end
+        names = all
+        if u.spec and type(u.spec.lost) == "function" then pcall(u.spec.lost, "B") end       -- as the holder's: gone Home, never taken again by itself
+    end
+    N.fightBehind = { names = names, id = id, list = list }
     N.behindCheck()
     N.holding = false
     N.npcExtra = {}
@@ -8623,8 +8714,9 @@ function N.queue(id, spec)
     if old and old.id ~= id and type(spec) == "table" and spec.yield == true then return false, "busy" end
     if old and old.id ~= id and type(old.spec.lost) == "function" then pcall(old.spec.lost, "taken") end
     N.wait = { id = id, spec = spec }
-    -- i203 (5): its window may be open already (the game's own key; a tap behind an NPC window): dark while it waits
-    if type(spec) == "table" and type(spec.hide) == "table" then N.preHide(id, spec.hide, N.PRE_MAX_S) end
+    -- i203 (10): its window may be open already. By our own tap (in the very moment an NPC window came): dark while it waits. By the game's
+    -- own key: seen, as ever - the bottom screen shows the NPC window, so the player would see it nowhere
+    if type(spec) == "table" and type(spec.hide) == "table" and N.oursOpen(spec.hide) then N.preHide(id, spec.hide, N.PRE_MAX_S, true) end
     emitSoon()
     return true, "queued"           -- v11: ok, but NOT held yet (Professions: no game window opened before the grant)
 end
@@ -8654,7 +8746,7 @@ local function guestLost(why)
     local spec = G.spec
     if N.lend == G.holder then N.lend = nil end
     N.leftAdd(G.holder, spec, why)              -- i203 (6)
-    if G.under then N.leftAdd(G.under.holder, G.under.spec, why) end
+    if G.under then N.leftAdd(G.under.holder, G.under.spec, why); N.leftAdd(G.under.holder, G.under.retake, why) end
     G.holder, G.spec, G.chord, G.eat = nil, nil, nil, nil
     N.unhide()
     -- what the guest had left to the game is ours again, for whoever holds next; its extra keys
@@ -10570,7 +10662,9 @@ do
             -- screen's, B closes it), anything else released (its alpha back) by the document this event sends
             local fb = N.fightBehind
             N.fightBehind = nil
-            if fb and fb.id then N.leftAdd(fb.id, { hide = fb.names }) end      -- i203 (6): a room's, not an NPC window's
+            for _, e in ipairs(fb and fb.list or {}) do                         -- i203 (6): a room's, not an NPC window's; (11) both rooms'
+                if e.id then N.leftAdd(e.id, { hide = e.hide }) end
+            end
             N.fc = nil
             N.pend = nil
             N.npcLeft = nil
@@ -10707,8 +10801,9 @@ end
 -- v13: the holder-change listeners (WC.capture.onChange)
 N.capListeners = {}
 function N.capCheck()
-    local can = N.canHide()                 -- i203 (5): the rooms' open cells follow it
-    if can ~= N.canWas then N.canWas = can; N.rearmRooms() end
+    local can = N.canHide()                 -- i203 (5): the rooms' open cells follow it; (9) and an NPC window's hold
+    if can ~= N.canWas then N.canWas = can; N.rearmRooms()
+    elseif N.okWas ~= nil and WC.roomWindowOk() ~= N.okWas then N.rearmRooms(true) end
     local k = tostring(G.holder or (N.holding and "npc") or "") .. "|" .. tostring(N.fight or "")
     if k == N.capKey then return end
     N.capKey = k
@@ -10848,6 +10943,7 @@ WC.capture = {
         -- an NPC window or another overlay it is queued as before; in a fight (above) as before.
         if G.under and G.under.holder == id then
             G.under.retake = spec           -- the suspended room takes again: applied when it resumes
+            guestHide()                     -- i203 (11): its window has just opened, under the wheel
             return true, "suspended"
         end
         local suspended = false
@@ -10928,6 +11024,7 @@ WC.capture = {
             -- v20: the suspended room lets go: dropped, its windows come back; the overlay carries on
             local wasLoot = G.under.loot
             N.leftAdd(id, G.under.spec, why)    -- i203 (6)
+            N.leftAdd(id, G.under.retake, why)
             G.under = nil
             N.unhide()
             guestHide()
@@ -11053,8 +11150,8 @@ WC.capture = {
         return type(f) == "table" and hidden[f] ~= nil and N.canHide() and (N.left[name] ~= nil or N.winOwned(name)) or false
     end,
     -- version 24 (i186): see N.preHide
-    preHide = function(id, names, secs)
-        return N.preHide(id, names, secs)
+    preHide = function(id, names, secs, own)
+        return N.preHide(id, names, secs, own)
     end,
     state = function()
         return { holder = G.holder or (N.holding and "npc") or nil, proven = N.frameSeen or false,

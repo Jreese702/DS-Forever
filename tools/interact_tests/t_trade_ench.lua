@@ -54,7 +54,7 @@ local function lastProbe() local p = probes(); return p[#p] end
 
 -- (a) the itrain row has the fourth cell
 local SR = SECROWS.itrain
-chk("(a) the itrain row has 5 cells (col 3: the partner's seventh slot; i203: col 4)", SR and SR.n == 5, SR and SR.n)
+chk("(a) the itrain row has 10 cells (col 3: the partner's seventh slot; i203: from col 4 on)", SR and SR.n == 10, SR and SR.n)
 local CELL = newButton()
 if SR then SR.init(CELL, 3) end
 chk("the seventh-slot cell starts with no action", CELL.a.type == nil)

@@ -90,7 +90,7 @@ check((idoc.get('pre') or {}).get('n', 0) >= 1 and (idoc.get('pre') or {}).get('
 rtap(L, "prof", slot(L, "profctl", "free"))
 # Interact i203: still open, its room gone (a pick in Bags, a lost close): dark while the app may close it, then the player's to see
 check(holder(L) is None and shown(L) and alpha(L) == 0.0, "the room lets go with its window still open: dark for a moment", (holder(L), alpha(L)))
-L.execute('advance(5)')
+L.execute('advance(22)')
 check(holder(L) is None and alpha(L) == 1.0, "... nobody closed it: the window comes back", (holder(L), alpha(L)))
 check(crafts(L) == 0, "no game action (no craft)", crafts(L))
 check(clean(L) == {}, "no lockdown breach, no spied call, no handle / snippet / Lua error", clean(L))
