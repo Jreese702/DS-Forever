@@ -361,6 +361,12 @@ sees the PC there.
   stream has gone (DisplayKeep, no 20 s grace). Desktop stays running. The Thor stops the picture right after sending (after a
   0.6 s settle for its Exit Game tap), waits for `session_ended` (5 s for `session_ending`: an older Desktop ignores the word; 90 s
   at most), disconnects the bridge, then closes DS Forever (the power button) or goes back to the chooser (Exit game).
+- **The handheld has gone** *(caps `pad_spot`; the add-ons kept hiding the game's windows for a player who went on at the PC after a
+  stream)*. Thor -> `{"t":"pad_spot","boot","up","pw","ph","y","mark","here","gone"}` on a pinned wss connection, at each connection and
+  when something of it changed: the add-ons' pad cells `pnav` 38 / 16 / 17 in the pad's own game px, the add-ons' load, and whether the
+  picture is up. Desktop clicks 38 + 16 every 4 minutes while a Thor is connected with its picture up, and 38 + 17 once there has been
+  none for 30 s (again until the add-ons' `{"type":"drive","bye":1}` is in the log, 8 times at most), then says nothing more. No answer
+  on the bridge. An older Thor sends none, an older Desktop has no cap: as before.
 - **Desktop clicks the pad** *(Desktop 0.2.42; the user's pick 2026-11-18 "Desktop clicks on the PC", and "the cursor is also visible for
   all of the clicks unlike when playing on the thor which is really distracting")*. The welcome (and `/v1/info`) carries
   `"caps":["pad_click","polestar_sync"]`; a Thor that sees `pad_click` on a pinned wss connection presses the add-on's hidden TapPad cells

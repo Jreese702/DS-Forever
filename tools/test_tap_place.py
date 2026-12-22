@@ -75,7 +75,7 @@ n0 = nsent(L)
 step()
 check(click() is False, "C. aiming: the sink is click-through in the same frame", click())
 d = aims(n0)
-check(len(d) == 1 and d[0].get("on") == 1 and d[0].get("n") == 1 and d[0].get("v") == "pad29", "C. one padaim on = 1, n = 1", d)
+check(len(d) == 1 and d[0].get("on") == 1 and d[0].get("n") == 1 and d[0].get("v") == "pad30", "C. one padaim on = 1, n = 1", d)
 check(d and abs(d[0].get("x", -1) - PARK[0]) < 0.11 and abs(d[0].get("y", -1) - PARK[1]) < 0.11,
       "C. x / y = the park point in game px %s" % (PARK,), d)
 n0 = nsent(L)

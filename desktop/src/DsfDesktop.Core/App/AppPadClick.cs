@@ -16,12 +16,69 @@ namespace DsfDesktop.App
         PadClicker padClicker;
         readonly object padGate = new object();
 
-        public void PadClick(Dictionary<string, object> m, Action<Dictionary<string, object>> done)
+        IPadClickOs padOs;
+
+        PadClicker Clicker()
         {
-            PadClicker c;
             lock (padGate)
-                c = padClicker ?? (padClicker = new PadClicker(new Win32PadClickOs(() => FlavorDirOrNull, () => Stream == StreamState.Streaming)));
-            c.Enqueue(m, done);
+            {
+                if (padClicker != null) return padClicker;
+                padOs = new Win32PadClickOs(() => FlavorDirOrNull, () => Stream == StreamState.Streaming);
+                return padClicker = new PadClicker(padOs);
+            }
+        }
+
+        public void PadClick(Dictionary<string, object> m, Action<Dictionary<string, object>> done) => Clicker().Enqueue(m, done);
+
+        // ---------------------------------------------------------------- the add-ons told that the handheld is here / has gone (PadGone)
+
+        readonly PadGone padGone = new PadGone();
+
+        /// <summary>the Thor's "pad_spot": where the add-ons take the word</summary>
+        public void PadSpot(Dictionary<string, object> m)
+        {
+            var s = PadGone.Parse(m);
+            if (s == null) { Log.I("pad word: the Thor's spot is not usable"); return; }
+            Clicker();
+            var h = padOs.WowWindow();
+            var c = h == IntPtr.Zero ? null : padOs.Client(h);
+            padGone.Set(s, h, c?.W ?? 0, c?.H ?? 0);
+        }
+
+        /// <summary>once a second (the slow tick)</summary>
+        void PadGoneTick()
+        {
+            bool quiet = padClicker == null || (DateTime.UtcNow - padClicker.LastThorAt).TotalSeconds >= PadGone.QuietS;
+            var act = padGone.Step(DateTime.UtcNow, Bridge != null && Bridge.Sessions().Count > 0, quiet);
+            if (act == PadGone.Act.None) return;
+            var taps = PadGoneTaps(act, out var cw, out var ch);
+            if (taps != null) Clicker().Say(taps, cw, ch);
+        }
+
+        List<PadClick.Tap> PadGoneTaps(PadGone.Act act, out int cw, out int ch)
+        {
+            Clicker();
+            var h = padOs.WowWindow();
+            var c = h == IntPtr.Zero ? null : padOs.Client(h);
+            cw = c?.W ?? 0; ch = c?.H ?? 0;
+            var taps = padGone.Taps(act, h, cw, ch, out var why);
+            if (act == PadGone.Act.Gone) Log.I("pad word: the handheld has gone" + (taps == null ? ", not said (" + why + ")" : ""));
+            if (why == "no_wow" || why == "another_wow") padGone.LoggedOut();       // that game is over: the next one starts idle
+            return taps;
+        }
+
+        /// <summary>Desktop closes: the add-ons told now (nothing can click for the handheld any more)</summary>
+        void PadGoneAtExit()
+        {
+            if (padGone.Leave() == PadGone.Act.None) return;
+            var taps = PadGoneTaps(PadGone.Act.Gone, out var cw, out var ch);
+            if (taps != null) Clicker().Run(new PadBatch { Pw = cw, Ph = ch, Taps = taps, At = DateTime.UtcNow, Own = true });
+        }
+
+        void PadGoneHeard(string doc)
+        {
+            var w = PadGone.Word(doc);
+            if (w == 1) padGone.Answered(); else if (w == 2) padGone.LoggedOut();
         }
 
         public Dictionary<string, object> PsRead(string acctHash)

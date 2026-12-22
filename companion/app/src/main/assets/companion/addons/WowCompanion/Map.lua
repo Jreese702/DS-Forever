@@ -2449,9 +2449,10 @@ WC.mapRoomCell = function(col) return mrOnCell(col) end   -- for tools/test_map_
 --   THE HIDDEN MINIMAP'S RE-ASSERT (WC.mmHide) on this frame's OnUpdate and its events.
 -- mp4 (a player, 2026-12-15: PC controls changed until DS Forever was disabled; the user's pick "Idle until DS Forever", Safety dr1):
 -- SPARKLES' settings are never turned on before this session's hello (WC.onDriven): an option that came first is applied at the hello.
+-- mp5 (Safety dr2): at the goodbye the sparkle settings go back to the player's own; the option is applied again at the next hello.
 -- All of it lives in WC.mmp: Map.lua's main chunk is at Lua 5.1's 200-local limit (no new top-level local).
 WC.mmp = {
-    V = "mp4",
+    V = "mp5",
     SPARKLE_BIT = 4,
     SPARKLES = { { "SoftTargetIconGameObject", "1" }, { "SoftTargetInteractArc", "2" }, { "SoftTargetInteractRange", "30" } },
     opt = 0,                  -- sparkles off until the app says otherwise
@@ -2526,6 +2527,9 @@ function WC.mmp.init()
     P.frame = f
     pcall(WC.onDriven or pcall, function()                                         -- mp4: an option the app set before its hello, applied now
         if P.helloPend then P.helloPend = nil; P.sparkles(P.opt >= P.SPARKLE_BIT) end
+    end)
+    pcall(WC.onBye or type, function()                                            -- mp5
+        if P.opt >= P.SPARKLE_BIT then P.sparkles(false); P.helloPend = true end
     end)
     pcall(WC.mmHide.hook)                                          -- mh1: the put-back hooks on the minimap's setters
     pcall(function()
@@ -3134,6 +3138,12 @@ if WC.pad and type(WC.pad.op) == "function" then
             P.qolAt = nil
             if type(WC.cpin) ~= "table" then return end
             if col == 13 then WC.cpin.start() elseif col == 14 then WC.cpin.clear() else WC.cpin.keep() end
+            return
+        end
+        -- DS Forever Desktop's word (Safety dr2): 16 = the handheld is here, 17 = it has gone. Two taps, so no single stray one says it
+        if P.qolAt and (col == 16 or col == 17) and GetTime() - P.qolAt <= 2 then
+            P.qolAt = nil
+            if type(WC.drive) == "table" and type(WC.drive.tap) == "function" then pcall(WC.drive.tap, col) end
             return
         end
         P.qolAt = nil

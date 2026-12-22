@@ -168,6 +168,7 @@ namespace DsfDesktop.App
             if (loginFileAt.HasValue && FlavorDirOrNull != null) WowLoginFile.Delete(FlavorDirOrNull);
             running = false;
             slowTimer?.Dispose();
+            try { PadGoneAtExit(); } catch (Exception) { }
             // the player's own controller settings back before Desktop goes (WoW closed; WoW open = after Desktop's next start)
             try { ConfigKeep?.PutBackAtExit(); } catch (Exception) { }
             try { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaysChanged; } catch (Exception) { }
@@ -230,6 +231,7 @@ namespace DsfDesktop.App
                                 Interlocked.Increment(ref DocsSeen);
                                 LastDocAt = DateTime.Now;
                                 clientDocAt = DateTime.UtcNow;
+                                PadGoneHeard(e.Text);
                                 Bridge?.PublishDoc(e);
                                 break;
                             case LogEventKind.Gap:
@@ -1901,6 +1903,7 @@ namespace DsfDesktop.App
             try { Starter.Tick(); } catch (Exception) { }
             try { ConfigKeep?.Tick(); } catch (Exception) { }
             try { WowTick(); } catch (Exception e) { Log.I("wow tick: " + e.Message); }
+            try { PadGoneTick(); } catch (Exception e) { Log.I("pad word: " + e.Message); }
             if (ThorWatching && DateTime.UtcNow - thorPolledAt > TimeSpan.FromSeconds(3) && !Thor.Busy)
             {
                 thorPolledAt = DateTime.UtcNow;

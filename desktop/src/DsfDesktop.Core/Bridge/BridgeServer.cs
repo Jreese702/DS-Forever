@@ -65,6 +65,8 @@ namespace DsfDesktop.Bridge
         /// <summary>Desktop clicks the pad (0.2.42, the user's pick 2026-11-18): the Thor's "pad_click" batch (PadClick: only a pinned
         /// wss session gets here); [done] gets "pad_click_result"'s body once the batch ran or was refused</summary>
         void PadClick(Dictionary<string, object> m, Action<Dictionary<string, object>> done);
+        /// <summary>"pad_spot": where the add-ons are told that the Thor is here / has gone (PadGone; a pinned wss session only)</summary>
+        void PadSpot(Dictionary<string, object> m);
         /// <summary>Polestar progress follows (0.2.42): "ps_read" -> "ps_files" (PolestarSvSync; [acctHash] as SvRead's)</summary>
         Dictionary<string, object> PsRead(string acctHash);
         /// <summary>"ps_write" -> "ps_written": the Thor's merged Polestar tables written (PolestarSvSync.Write's rules)</summary>
@@ -335,7 +337,7 @@ namespace DsfDesktop.Bridge
             m["gt_now"] = WcbAssembler.GameTimeOf(DateTime.Now);
             if (Tls) { m["tls"] = true; m["fp"] = Fingerprint; }
             // 0.2.42: what this Desktop does beyond v1 (an older Thor ignores it): Desktop clicks the pad, Polestar's files follow
-            m["caps"] = new object[] { "pad_click", "polestar_sync" };
+            m["caps"] = new object[] { "pad_click", "polestar_sync", "pad_spot" };
             foreach (var kv in host.Info() ?? new Dictionary<string, object>()) m[kv.Key] = kv.Value;
             return m;
         }
@@ -503,6 +505,7 @@ namespace DsfDesktop.Bridge
                             if (!sc.Tls) { sc.Enqueue(new Dictionary<string, object> { ["t"] = "pad_click_result", ["id"] = m.Long("id"), ["state"] = "refused", ["why"] = "not_pinned" }); break; }
                             host.PadClick(m, r => sc.Enqueue(With("pad_click_result", r)));
                             break;
+                        case "pad_spot": if (s.Tls) host.PadSpot(m); break;
                         case "pad_click_unseen":
                             // 0.2.43 (the user's ruling 2026-11-19, "Off once quiet clicks work"): the Thor saw posted presses stop
                             // landing; one terse line, no fallback (nothing is clicked any other way)

@@ -56,7 +56,7 @@ def run():
     for api in ('UpdateMouseoverAtPoint', 'SetUsingSoftCursor', 'GetMinimapMouseover', 'IsUsingSoftCursor', '"mmprobe"',
                 'WC.mmp.scan', 'WC.mmp.switch', 'WC.mmp.finders', 'WC.mmp.tracking', 'WC.mmp.step'):
         chk("a Map.lua's code no longer has %s" % api, api not in code)
-    chk("a WC.mmp is mp4 (mp3 + the hello gate)", 'V = "mp4"' in MAP)
+    chk("a WC.mmp is mp4 (mp3 + the hello gate)", 'V = "mp5"' in MAP)
     chk("a the snapshot carries mpo", 'out.mpo = WC.mmp and WC.mmp.opt or nil' in MAP)
 
     L = boot(["safety", "tappad", "maproom"], pre=HELPERS)

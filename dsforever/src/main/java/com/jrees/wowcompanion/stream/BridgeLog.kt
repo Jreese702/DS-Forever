@@ -181,6 +181,7 @@ class BridgeLog(
                         val l = com.jrees.wowcompanion.DeskClicks.Link { t -> runCatching { c.send(t) }.isSuccess }
                         deskLink = l
                         com.jrees.wowcompanion.DeskClicks.link = l
+                        com.jrees.wowcompanion.DeskSpot.linked()
                     }
                     try { Log.i(TAG, "desktop clicks: " + if (deskLink != null) "on" else "off (the touch path)") } catch (_: Throwable) {}
                     clock.welcome(m.gtNow)
