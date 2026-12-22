@@ -145,6 +145,12 @@ class SettingsView(context: Context, val onReload: () -> Unit) : View(context) {
         CastSettings.init(context)
     }
 
+    /** Settings > Add-ons opened (its Import slice came on screen): a waiting or stopped add-on download carries on, as its line says */
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (isVisible && only?.contains(SettingsTabs.Block.IMPORT) == true) ThirdPartyAddons.resume()
+    }
+
     /**
      * The controller's targets: every button as drawn, in reading order. Read-only: the cursor presses a button with a touch at its
      * centre, so this view's own logic decides.

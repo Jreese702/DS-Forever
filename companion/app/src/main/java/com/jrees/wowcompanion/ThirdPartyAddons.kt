@@ -400,7 +400,7 @@ object ThirdPartyAddons {
     internal fun start(store: Store, folder: File) {
         prefs = store
         dir = folder
-        synchronized(live) { live.clear() }
+        synchronized(live) { live.clear(); noRoom.clear() }
         loadState()
         // test40: Polestar / QuestTrail installed while Map's setting switched them in (no Install of their own then): their Install
         // stands now, so they stay until their Uninstall (once, flagged)
@@ -772,8 +772,10 @@ object ThirdPartyAddons {
     }
     /** any package of [a] that failed to go in (its row's Try again) */
     fun anyFailed(a: Addon): Boolean = a.pkgs().any { (k, _) -> wanted(a, k) && due(a, k) && failedWhy(a, k) != null }
-    /** Settings > Add-ons' Try again: every failed package of [a] goes in again at the next start */
-    fun retry(a: Addon) { for ((k, _) in a.pkgs()) clearFailed(a, k); changed() }
+    /** any package of [a] whose download stopped (no failed move): the band's own Try again */
+    fun anyStopped(a: Addon): Boolean = a.pkgs().any { (k, _) -> status(a, k).kind == Kind.FAILED && failedWhy(a, k) == null }
+    /** Settings > Add-ons' Try again: every failed package of [a] goes in again at the next start, a stopped download goes on now */
+    fun retry(a: Addon) { for ((k, _) in a.pkgs()) clearFailed(a, k); changed(); resume() }
     private fun clearFailed(a: Addon, key: String) {
         val st = state(a, key)
         if (st.has("failed")) { st.remove("failed"); st.remove("why"); putState(a, key, st) }
@@ -785,6 +787,10 @@ object ThirdPartyAddons {
     data class Status(val kind: Kind, val line: String, val pct: Int = -1, val got: Long = -1, val total: Long = -1)
 
     private val live = HashMap<String, Status>()           // "<addon>/<key>" -> what the worker is doing now
+    /** a downloaded package its unpack had no room for at the last start: the game folder and the room it needs there */
+    private val noRoom = HashMap<String, Pair<File, Long>>()
+    /** the free room in [f]'s volume (the tests set their own) */
+    @Volatile internal var freeSpace: (File) -> Long = { it.usableSpace }
     private var dir: File? = null
     private var stateJ = JSONObject()                       // "<addon>/<key>" -> { in: installed tag, folders: [...], zip: verified tag }
 
@@ -858,13 +864,18 @@ object ThirdPartyAddons {
             inst && key == "core" && a.inUse != null ->
                 if (a.inUse.invoke()) Status(Kind.INSTALLED, "Installed: in use") else Status(Kind.INSTALLED, "Installed, not in use: choose it in ${a.usedIn}")
             inst -> Status(Kind.INSTALLED, "Installed")
-            want && state(a, key).optString("zip") == p.tag && zipOf(p).length() == p.bytes ->
+            want && state(a, key).optString("zip") == p.tag && zipOf(p).length() == p.bytes -> lackingRoom(a, key)?.let { need ->
+                "Needs ${size((need / 1_000_000).toInt())} free on this device".let { Status(Kind.NO_SPACE, if (older != null) "$to: $it" else it) } } ?:
                 Status(Kind.DOWNLOADED, if (older != null) "$to downloaded: goes in when the game next starts" else "Downloaded: goes in when the game next starts")
             want && older != null -> Status(Kind.DOWNLOADING, "$to: waiting to download", -1)
             want -> Status(Kind.DOWNLOADING, "Waiting to download", -1)
             else -> Status(Kind.NONE, "${size(p.mb)} download")
         }
     }
+
+    /** the room downloaded package [key] of [a] still lacks in the game folder ([noRoom]), looked at now; null = it can go in */
+    private fun lackingRoom(a: Addon, key: String): Long? =
+        synchronized(live) { noRoom["${a.id}/$key"] }?.let { (root, need) -> need.takeIf { freeSpace(root) < it } }
 
     /**
      * THE START SCREEN'S ADD-ONS ROW WHILE A THIRD-PARTY PACKAGE IS ON ITS WAY (the user on test 1545, 2026-11-29: "Why does the screen show
@@ -926,12 +937,16 @@ object ThirdPartyAddons {
             val id = "${a.id}/$key"
             val fresh = synchronized(queued) { queued.add(id) }
             if (!fresh) continue
+            // an earlier try's word (no Wi-Fi, no room, stopped) is over: it waits its turn again
+            if (synchronized(live) { live[id]?.kind } in RETRIED) setLive(a, key, null)
             worker.execute {
                 try { if (fetchWanted(a, key)) fetch(a, key, p) }
                 finally { synchronized(queued) { queued.remove(id) } }
             }
         }
     }
+
+    private val RETRIED = setOf(Kind.WAITING_WIFI, Kind.NO_SPACE, Kind.FAILED)
 
     /** the off-device test: one package's download, on this thread */
     internal fun fetchNow(a: Addon, key: String) { pkgOf(a, key)?.let { fetch(a, key, it) } }
@@ -972,7 +987,7 @@ object ThirdPartyAddons {
         try {
             zip.parentFile?.mkdirs()
             val have = if (part.isFile) part.length() else 0L
-            val free = zip.parentFile?.usableSpace ?: Long.MAX_VALUE
+            val free = zip.parentFile?.let { freeSpace(it) } ?: Long.MAX_VALUE
             if (free < p.bytes - have + SPACE_MARGIN) {
                 setLive(a, key, Status(Kind.NO_SPACE, "Needs ${size(((p.bytes - have + SPACE_MARGIN) / 1_000_000).toInt())} free on this device"))
                 return
@@ -1295,8 +1310,12 @@ object ThirdPartyAddons {
         // #556: an unpack the app's close cut short goes on where it stopped (what it already wrote needs no room again)
         val resume = !staged && unpackCutShort(staging, p)
         val have = if (resume) runCatching { staging.walkBottomUp().filter { it.isFile }.sumOf { it.length() } }.getOrDefault(0L) else 0L
-        if (!staged && flavorRoot.usableSpace < (p.bytes - have).coerceAtLeast(0L) + SPACE_MARGIN)
-            throw Later("needs ${size((((p.bytes - have).coerceAtLeast(0L) + SPACE_MARGIN) / 1_000_000).toInt())} free for the game")
+        val need = (p.bytes - have).coerceAtLeast(0L) + SPACE_MARGIN
+        if (!staged && freeSpace(flavorRoot) < need) {
+            synchronized(live) { noRoom["${a.id}/$key"] = flavorRoot to need }          // its row says so ([lackingRoom])
+            throw Later("needs ${size((need / 1_000_000).toInt())} free for the game")
+        }
+        synchronized(live) { noRoom.remove("${a.id}/$key") }
         var keep = false
         // issue 648: the CPU stays on while a big package unpacks (the screen may go off meanwhile); never past [AWAKE_MS]
         val held = !staged && p.mb >= bigMb && awakeOn("${a.id}-$key unpacks, ${size(p.mb)}")
