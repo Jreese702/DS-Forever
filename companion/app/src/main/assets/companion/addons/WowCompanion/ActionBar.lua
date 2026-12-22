@@ -2070,6 +2070,7 @@ function CB.cooldowns()
             if not active then pa, pd, pst = CB.petCd(id) end      -- cb17: a pet's spell: the pet bar's plain read
             if pa then active, gcd = true, pd <= 1.5; t = { duration = pd, startTime = pst } end
             local held = cur and cur.cast and now < cur.t0 + cur.d - 0.2 and (not active or gcd)
+                and (now - cur.t0 < 2 or (gcd and cur.t0 + cur.d - now <= 1.5))
             if held then
             elseif not active then
                 if cur then CB.cd[i] = nil; changed = true end
@@ -5340,7 +5341,7 @@ function TCD.read(t)
     if not cd then return nil end
     local act, g = tfield(cd, "isActive"), tfield(cd, "isOnGCD")
     if act ~= true and act ~= false then return nil end
-    return act, g == true, num(tfield(cd, "duration")), num(tfield(cd, "startTime")), (g == true or g == false)
+    return act, g == true, num(tfield(cd, "duration")), num(tfield(cd, "startTime")), (g == true or g == false), tfield(cd, "isEnabled") == false
 end
 -- "%.3g sec cooldown" -> a pattern catching the number (the game's own words, split at the number and each side matched literally)
 function TCD.pat(g)
@@ -5356,10 +5357,10 @@ end
 -- not readable now: both failed reads)
 function TCD.tip(id)
     if type(id) ~= "number" then return nil end
-    local v, now = TCD.tips[id], SN(GetTime) or 0
-    if v ~= nil and (v ~= false or now - (TCD.tipAt[id] or 0) < 30) then return (v and v > 0) and v or nil end
-    if S(InCombatLockdown) ~= false then return nil end
-    TCD.tips[id], TCD.tipAt[id] = false, now
+    local v, now, at = TCD.tips[id], SN(GetTime) or 0, TCD.tipAt[id]
+    if at and (v ~= false or now - at < 30) then return (v and v > 0) and v or nil end
+    if S(InCombatLockdown) ~= false then return (v and v > 0) and v or nil end
+    TCD.tips[id], TCD.tipAt[id] = v or false, now
     local tt = rawget(_G, "C_TooltipInfo")
     if type(tt) ~= "table" or type(tt.GetSpellByID) ~= "function" then return nil end
     TCD.tipReads = TCD.tipReads + 1
@@ -5434,26 +5435,37 @@ function TCD.update(trusted, fresh)
     local list = TCD.places(fresh)
     for key, c in pairs(TCD.cur) do
         local t = list[key]
-        if now >= c.t0 + c.d or not t or t.lk ~= c.lk then
-            if not c.g then TCD.was[c.lk] = c end                      -- (another stance's bar over it: it goes on when it is back)
+        if now >= c.t0 + c.d or not t then
+            if not c.g then TCD.was[c.lk] = c end
             TCD.cur[key] = nil; changed = true
+        elseif t.lk ~= c.lk then                                       -- another stance's or form's spell on the place
+            if c.g then c.lk = t.lk                                    -- (the global cooldown is its too)
+            else TCD.was[c.lk] = c; TCD.cur[key] = nil; changed = true end      -- (it goes on when it is back)
         end
     end
     for key, t in pairs(list) do
         local cur = TCD.cur[key]
-        local active, gcd, dur, st, gcdKnown = TCD.read(t)
+        local active, gcd, dur, st, gcdKnown, hold = TCD.read(t)
         local plain = dur ~= nil and dur > 0
+        -- "only the global cooldown" while our count has more than that to go: it is over (a reset), also for the memory
+        local m = trusted and gcd and TCD.was[t.lk] or nil
+        if m and now - m.t0 >= TCD.HOLD_S and m.t0 + m.d - now > 1.5 then TCD.was[t.lk] = nil end
         if active == nil then
             -- no answer (a pet's secret read): what runs stands until it runs out
+        elseif hold and cur and cur.cast then                          -- on hold until its buff is used up: it can't be cast; its real count starts then
+            cur.wait = true; TCD.was[t.lk] = nil
         elseif cur and cur.cast and now < cur.t0 + cur.d - 0.2 and (not active or gcd)
             and (now - cur.t0 < TCD.HOLD_S or (gcd and cur.t0 + cur.d - now <= 1.5)) then
             -- a cooldown started by its cast landing stands (the server's "not active" / "the GCD" a moment before its own)
         elseif not active then
             TCD.was[t.lk] = nil
             if cur then TCD.cur[key] = nil; changed = true end
+        elseif not trusted and not plain and (not cur or cur.g) and TCD.was[t.lk] and now < TCD.was[t.lk].t0 + TCD.was[t.lk].d then
+            local w = TCD.was[t.lk]                                    -- back on its place, by our own count (no word of the global flag needed)
+            TCD.cur[key] = { lk = t.lk, d = w.d, t0 = w.t0, e = true }; changed = true
         elseif gcdKnown and (plain or trusted) then                   -- (an unknown GCD flag never claims or teaches a length)
             if plain then if gcd then TCD.learned["@gcd"] = dur else TCD.learned[t.lk] = dur end end
-            if not cur or (cur.g or false) ~= gcd or (plain and math.abs((cur.t0 + cur.d) - ((st or now) + dur)) > 0.05) then
+            if not cur or cur.wait or (cur.g or false) ~= gcd or (plain and math.abs((cur.t0 + cur.d) - ((st or now) + dur)) > 0.05) then
                 local d = plain and dur or (gcd and (TCD.learned["@gcd"] or WC.gcdLearn or 1.5) or TCD.length(t))
                 local t0 = (plain and st) or now
                 if not plain and not gcd and cur and cur.g and now - cur.t0 < cur.d then t0 = cur.t0 end   -- its own counted from the GCD's start
@@ -5486,7 +5498,8 @@ function TCD.landed(spellID, unit)
 end
 TCD.f = CreateFrame("Frame")
 for _, ev in ipairs({ "SPELL_UPDATE_COOLDOWN", "PET_BAR_UPDATE_COOLDOWN", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
-                      "ACTIONBAR_SLOT_CHANGED", "UPDATE_BONUS_ACTIONBAR", "PET_BAR_UPDATE", "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED" }) do
+                      "ACTIONBAR_SLOT_CHANGED", "UPDATE_BONUS_ACTIONBAR", "UPDATE_SHAPESHIFT_FORM", "PET_BAR_UPDATE", "PLAYER_ENTERING_WORLD",
+                      "SPELLS_CHANGED" }) do
     pcall(TCD.f.RegisterEvent, TCD.f, ev)
 end
 pcall(function() TCD.f:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "pet") end)
@@ -5498,7 +5511,16 @@ TCD.f:SetScript("OnEvent", function(_, ev, a1, a2, a3)
             TCD.update(false, true)
             TCD.prefetch()
         elseif ev == "SPELLS_CHANGED" then                              -- tcd2: a talent or a new rank may change a length
-            if S(InCombatLockdown) == false then TCD.tips, TCD.tipAt = {}, {}; TCD.soon() end
+            if S(InCombatLockdown) == false then TCD.tipAt = {}; TCD.soon() end      -- (the old lengths stand until they are read again)
+        elseif ev == "UPDATE_SHAPESHIFT_FORM" or ev == "UPDATE_BONUS_ACTIONBAR" then
+            -- another form's or stance's spells on the places: their counts change with them, not at the next cooldown event (the old form's stood
+            -- there until then); once a moment later, when the game has named the form's bar
+            TCD.list = nil
+            if not TCD.formDue and type(C_Timer) == "table" then
+                TCD.formDue = true
+                C_Timer.After(0.1, function() TCD.formDue = nil; local okf, e = pcall(TCD.update, false, true); if not okf then noteError(e) end end)
+            end
+            TCD.soon()
         else TCD.list = nil; TCD.soon() end                            -- the bars changed: the places read again at the next look (a new spell's length too)
     end)
     if not ok then noteError(err) end

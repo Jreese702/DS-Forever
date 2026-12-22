@@ -13,7 +13,11 @@ spell on ZL and a slot of the game's own on ZR (trigcd):
   4 a spell that is only on the In combat tab has its length in the FIRST fight, with no cooldown event before it and while the router's fight
     switch is still off at the fight's edge; the tooltips are read a few at a time out of fights, never at the edge, never in a fight; a talent
     asks for them again;
-  5 a form (a stance) with its own spell on the button and back: the count goes on from its own start, not from the full length.
+  5 a form (a stance) with its own spell on the button and back: the count goes on from its own start, not from the full length, and it is there
+    (and the other form's gone) at the form change itself, not at the game's next cooldown event;
+  6 a cooldown on hold until its buff is used up (Nature's Swiftness) stays shown - the spell can't be cast - and starts anew when it really starts;
+  7 the hold circle, the In melee spell and the tap-to-cast bar go by the same rules;
+  8 a talent changed a moment before a fight: the lengths known before still count.
 Nothing raised, no trace. Needs lupa. Exit code 1 on any failure."""
 import json
 import os
@@ -48,7 +52,7 @@ local function E() RAISED = RAISED + 1; error("a secret refused") end
 for _, k in ipairs({ "__eq", "__lt", "__le", "__index", "__newindex", "__concat", "__len", "__call", "__add", "__sub", "__mul", "__div", "__unm", "__tostring" }) do SMT[k] = E end
 function SECRET() return setmetatable({}, SMT) end
 function issecretvalue(v) return rawequal(v, SECRETV) or (type(v) == "table" and rawequal(getmetatable(v), SMT)) end
-CDS, GCDT, ACT = {}, nil, {}
+CDS, GCDT, ACT, HOLD = {}, nil, {}, {}
 local function rd(id)
     local c = id and CDS[id] or nil
     local own = c and NOW < c[1] + c[2] - 1e-9 and c or nil
@@ -56,8 +60,9 @@ local function rd(id)
     local pick, isg = own, false
     if g and (not own or own[1] + own[2] < g[1] + g[2]) then pick, isg = g, true end
     local s = COMBAT
-    if not pick then return { isActive = false, isOnGCD = false, isEnabled = true, startTime = s and SECRET() or 0, duration = s and SECRET() or 0 } end
-    return { isActive = true, isOnGCD = isg, isEnabled = true, startTime = s and SECRET() or pick[1], duration = s and SECRET() or pick[2] }
+    if HOLD[id] and not g then return { isActive = false, isOnGCD = false, isEnabled = false, startTime = s and SECRET() or 0, duration = s and SECRET() or 0 } end
+    if not pick then return { isActive = false, isOnGCD = false, isEnabled = not HOLD[id], startTime = s and SECRET() or 0, duration = s and SECRET() or 0 } end
+    return { isActive = true, isOnGCD = isg, isEnabled = not HOLD[id], startTime = s and SECRET() or pick[1], duration = s and SECRET() or pick[2] }
 end
 function GetActionInfo(s) local id = ACT[s]; if id then return "spell", id end; local a = ACTIONINFO[s]; if a then return a[1], a[2] end end
 function HasAction(s) return ACT[s] ~= nil end
@@ -120,7 +125,7 @@ function T_AURA() end
 AT = {}
 do
     local s = WowCompanion.send
-    WowCompanion.send = function(j) if type(j) == "string" then for _, w in ipairs({ "trigcd", "facecd" }) do if j:find('"type":"' .. w .. '"', 1, true) then AT[w] = NOW end end end; return s(j) end
+    WowCompanion.send = function(j) if type(j) == "string" then for _, w in ipairs({ "trigcd", "facecd", "holdcd", "castcd" }) do if j:find('"type":"' .. w .. '"', 1, true) then AT[w] = NOW end end end; return s(j) end
 end
 function shift(n) FORM = n; driveAll(); fire("UPDATE_SHAPESHIFT_FORM"); fire("UPDATE_BONUS_ACTIONBAR"); runTimers(NOW + 1) end
 '''
@@ -149,7 +154,7 @@ def boot(pre=''):
     return L
 
 
-def shown(L, typ, key):
+def shown(L, typ, key, part="k"):
     """what the app has now for [key] of the last [typ] document: (length, left, only the global cooldown), None = nothing"""
     last = None
     for i in range(int(L.eval('#SENT')), 0, -1):
@@ -157,7 +162,7 @@ def shown(L, typ, key):
         if isinstance(s, str) and '"type":"%s"' % typ in s:
             last = json.loads(s)
             break
-    e = ((last or {}).get("k") or {}).get(key)
+    e = ((last or {}).get(part) or {}).get(key)
     if not e:
         return None
     left = e["l"] - (L.eval("NOW") - (L.eval('AT["%s"]' % typ) or 0))
@@ -266,18 +271,54 @@ L.execute("shift(2); runTimers(NOW + 20); pull(); runTimers(NOW + 1)")
 L.execute("cast(1082, 10); runTimers(NOW + 1.6); cast(5221, 12)")
 a, b = shown(L, "facecd", "5"), shown(L, "trigcd", "rt5")
 check(a and b and a[0] == 10 and b[0] == 12, "5. Cat Form: X's Claw and ZR + X's Shred count", (a, b))
-L.execute("runTimers(NOW + 0.2); shift(1); look()")                   # about 3 s after Claw
+L.execute("runTimers(NOW + 0.2); shift(1)")                           # about 3 s after Claw; no cooldown event of the game's yet
 a, b = shown(L, "facecd", "5"), shown(L, "trigcd", "rt5")
-check((a is None or a[0] != 10) and (b is None or b[0] != 12), "5. Bear Form: its own Maul is there, not cooling", (a, b))
-L.execute("runTimers(NOW + 3); shift(2); look(); runTimers(NOW + 0.1); look()")
+check((a is None or a[0] != 10) and (b is None or b[0] != 12), "5. Bear Form: its own Maul is there, not cooling - at once, with no cooldown event", (a, b))
+L.execute("look(); runTimers(NOW + 3); shift(2)")
 want = [(L.eval("CDS[1082][1] + 10 - NOW")), (L.eval("CDS[5221][1] + 12 - NOW"))]
 a, b = shown(L, "facecd", "5"), shown(L, "trigcd", "rt5")
-check(a is not None and a[0] == 10 and abs(a[1] - want[0]) < 0.3, "5. back in Cat Form: X's Claw goes on from its own start", (a, want[0]))
+check(a is not None and a[0] == 10 and abs(a[1] - want[0]) < 0.3 and b is not None and b[0] == 12 and abs(b[1] - want[1]) < 0.3,
+      "5. back in Cat Form: both counts are there at once, with no cooldown event", (a, b, want))
+L.execute("look(); runTimers(NOW + 0.1); look()")
+want = [(L.eval("CDS[1082][1] + 10 - NOW")), (L.eval("CDS[5221][1] + 12 - NOW"))]
+a, b = shown(L, "facecd", "5"), shown(L, "trigcd", "rt5")
+check(a is not None and a[0] == 10 and abs(a[1] - want[0]) < 0.3, "5. ... and stay right at the game's next word: X's Claw", (a, want[0]))
 check(b is not None and b[0] == 12 and abs(b[1] - want[1]) < 0.3, "5. ... ZR + X's Shred too", (b, want[1]))
 L.execute("runTimers(NOW + 0.3); shift(1); CDS[1082], CDS[5221] = nil, nil; runTimers(NOW + 1); shift(2); look(); runTimers(NOW + 1); look()")
 a, b = shown(L, "facecd", "5"), shown(L, "trigcd", "rt5")
 check((a is None or a[2]) and (b is None or b[2]), "5. reset while the bear had the button: nothing when it is back", (a, b))
 clean(L, "5")
+
+# ================================================================ 6. on hold until a buff is used up (Nature's Swiftness): it can't be cast, its real count comes later
+L = fight()
+L.execute('fire("UNIT_SPELLCAST_SUCCEEDED", "player", "g", 5277); HOLD[5277] = true; gcd(); runTimers(NOW + 5); look()')
+check(own(L, 15.0)[0], "6. five seconds on hold: still shown as cooling (it can't be cast)", own(L, 15.0)[1])
+L.execute("runTimers(NOW + 3); HOLD[5277] = nil; CDS[5277] = { NOW, 20 }; look(); runTimers(NOW + 0.2); look()")
+check(own(L, 19.8)[0], "6. the buff is used: the real cooldown from its start", own(L, 19.8)[1])
+clean(L, "6")
+
+# ================================================================ 7. the hold circle, the In melee face and tap to cast go by the same rule
+L = boot(WARRIOR)
+PM = "WowCompanion.padMap"
+put = (L.eval('(' + PM + '.putHold(1, 1, 8, "spell", 2, "combat"))'), L.eval('(' + PM + '.putCombatFace(6, 3))'),
+       L.eval('(' + PM + '.putSwap(1, 1, 6, "spell", 2, "combat"))'))
+L.execute('WowCompanion.castBarPick(1); NOW = NOW + 0.3; WowCompanion.castBarSpell(5277); runTimers(NOW + 20); pull(); runTimers(NOW + 1)')
+MORE = (("holdcd", "bare:8", "k"), ("holdcd", "bare:6", "x"), ("castcd", "1", "k"))
+L.execute("cast(5277, 20); runTimers(NOW + 3.8); look()")
+got = [shown(L, *m) for m in MORE]
+check(all(g is not None and g[0] == 20 and abs(g[1] - 16) < 0.35 for g in got), "7. A's hold circle, Y's In melee spell and tap to cast count too", (put, got))
+L.execute("CDS[5277] = nil; look()")
+got = [shown(L, *m) for m in MORE]
+check(all(g is None or g[2] for g in got), "7. ... and are over at the game's word when it is reset", got)
+clean(L, "7")
+
+# ================================================================ 8. a talent changed a moment before the fight: the lengths known before still count
+L = boot(WARRIOR)
+L.execute("WowCompanion.padMap.putCombat(1, 2, 3, 1); WowCompanion.padMap.putCombatFace(6, 3); runTimers(NOW + 20)")
+L.execute('fire("SPELLS_CHANGED"); runTimers(NOW + 0.1); pull(); runTimers(NOW + 1); cast(7384, 5)')
+e = shown(L, "trigcd", "lt3")
+check(e is not None and e[0] == 5, "8. SPELLS_CHANGED, then a fight at once: Overpower still has its 5 s", e)
+clean(L, "8")
 
 print("\n%d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)

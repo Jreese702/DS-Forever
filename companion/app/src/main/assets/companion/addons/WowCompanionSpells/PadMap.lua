@@ -4144,7 +4144,11 @@ local function faceCooldowns()
             -- the longer one's (the game names only one)
             local held = cur and cur.cast and now < cur.t0 + cur.d - 0.2 and (not active or gcd)
                 and (now - cur.t0 < 2 or (gcd and cur.t0 + cur.d - now <= 1.5))
-            if held then
+            local m = gcd and OV.cdWas[c.n] or nil                       -- (... and the memory goes with it)
+            if m and now - m.t0 >= 2 and m.t0 + m.d - now > 1.5 then OV.cdWas[c.n] = nil end
+            if cur and cur.cast and ok and type(info) == "table" and TB(function() return info.isEnabled end) == false then
+                cur.wait = true; OV.cdWas[c.n] = nil
+            elseif held then
             elseif not active then
                 OV.cdWas[c.n] = nil
                 if cur then cdNow[pos] = nil; changed = true end
@@ -4155,7 +4159,7 @@ local function faceCooldowns()
                 if real then                                            -- plain (out of combat): the real one, learned
                     if gcd then learned["@gcd"] = dur else learned[c.n] = dur end
                 end
-                if not cur or (cur.g or false) ~= gcd or (real and math.abs((cur.t0 + cur.d) - ((st or now) + dur)) > 0.05) then
+                if not cur or cur.wait or (cur.g or false) ~= gcd or (real and math.abs((cur.t0 + cur.d) - ((st or now) + dur)) > 0.05) then
                     local d = real and dur or (gcd and (learned["@gcd"] or 1.5) or (learned[c.n] or c.tcd or OV.tcdOf(c.id)))
                     -- MEASURED on the Thor (08:30, m12): a cast's first SPELL_UPDATE_COOLDOWN shows the spell on the GCD, its own cooldown comes
                     -- about 0.2 s later; that own cooldown started with the cast, so it is counted from the GCD's start
@@ -4216,12 +4220,24 @@ function OV.macNames()
     if type(OV.stk.db) == "function" then for _, e in pairs(OV.stk.db()) do add(e) end end
     return out
 end
--- a face whose running cooldown is of a spell its macro no longer casts: gone (sent once)
+-- a face whose running cooldown is of a spell it no longer casts (its macro's; m250: another form's now): gone, kept for its return; and one whose
+-- spell is back and still runs by our own count has it at once - not at the next SPELL_UPDATE_COOLDOWN, which may be a while (sent once)
 function OV.cdStale()
-    local changed = false
-    for pos, cur in pairs(cdNow) do
-        local c = OV.fightAt(pos)
-        if not (type(c) == "table" and c.n == cur.n) then cdNow[pos] = nil; changed = true end
+    local now, changed = GetTime(), false
+    for _, pos in ipairs({ 1, 2, 3, 4, 5, 6, 8 }) do
+        local c, cur = OV.fightAt(pos), cdNow[pos]
+        local n = type(c) == "table" and type(c.n) == "string" and c.n or nil
+        if cur and cur.n ~= n then
+            if cur.g and n then cur.n = n                                  -- (the global cooldown is the new spell's too)
+            else
+                if not cur.g then OV.cdWas[cur.n] = cur end
+                cdNow[pos] = nil; cur = nil; changed = true
+            end
+        end
+        local w = (not cur or cur.g) and n and OV.cdWas[n] or nil
+        if w and now < w.t0 + w.d and (not cur or w.t0 + w.d > cur.t0 + cur.d) then
+            cdNow[pos] = { d = w.d, t0 = w.t0, e = true, n = n, cast = w.cast }; changed = true
+        end
     end
     if changed then cdSend() end
     return changed
@@ -7459,6 +7475,7 @@ for _, e in ipairs({ "UPDATE_SHAPESHIFT_FORM", "UPDATE_SHAPESHIFT_FORMS", "PLAYE
                      "GAME_PAD_CONFIGS_CHANGED" }) do pcall(function() R.fs:RegisterEvent(e) end) end
 R.fs:SetScript("OnEvent", function(_, e, a1)
     if R.PAD_EV[e] then pcall(R.padEvent, e); return end              -- m188: the controller came / went / changed (above)
+    if e == "UPDATE_SHAPESHIFT_FORM" or e == "UPDATE_BONUS_ACTIONBAR" then pcall(OV.cdStale) end     -- m250: the counts follow the form's spells
     -- m187: of CVAR_UPDATE only the bar settings (every other setting goes by); the game's two bar events and those: said in R.layoutWhy
     if e == "CVAR_UPDATE" and not R.layoutCv(TS(function() return a1 end)) then return end
     if e == "CVAR_UPDATE" or e == "GAMEPAD_STANCE_BAR_OVERRIDE_CHANGED" or e == "GAMEPAD_POSSESS_BAR_OVERRIDE_CHANGED" then
@@ -11798,7 +11815,9 @@ function OV.hold.cdOne(tbl, seen, place, c, cast, now, learned)
     local active = ok and type(info) == "table" and TB(function() return info.isActive end) == true
     local gcd = ok and type(info) == "table" and TB(function() return info.isOnGCD end) == true
     if not active then
-        if cur and not (cur.cast and now < cur.t0 + cur.d - 0.2) then tbl[place] = nil; changed = true end
+        if cur and not (cur.cast and now < cur.t0 + cur.d - 0.2 and now - cur.t0 < 2) then tbl[place] = nil; changed = true end
+    elseif gcd then
+        if cur and cur.cast and now - cur.t0 >= 2 and cur.t0 + cur.d - now > 1.5 then tbl[place] = nil; changed = true end
     elseif not gcd then
         local dur = SN(function() return info.duration end)
         local st = SN(function() return info.startTime end)
@@ -11808,8 +11827,10 @@ function OV.hold.cdOne(tbl, seen, place, c, cast, now, learned)
                 tbl[place] = { d = dur, t0 = st or now, n = c.n }; changed = true
             end
         elseif not cur then
-            local d = learned[c.n] or OV.tcdOf(c.id)
-            if d and d > 1.5 then tbl[place] = { d = d, t0 = now, e = true, n = c.n }; changed = true end
+            local d, t0 = learned[c.n] or OV.tcdOf(c.id), now
+            local w = OV.cdWas[c.n]                                         -- m250: from its own start (another page's or form's place meanwhile)
+            if w and now < w.t0 + w.d then d, t0 = w.d, w.t0 end
+            if d and d > 1.5 then tbl[place] = { d = d, t0 = t0, e = true, n = c.n }; changed = true end
         end
     end
     return changed
