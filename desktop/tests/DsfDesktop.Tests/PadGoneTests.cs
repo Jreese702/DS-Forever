@@ -44,12 +44,28 @@ namespace DsfDesktop.Tests
         {
             var g = Ready(); var t = T0;
             var said = Run(g, ref t, 3600, here: true);
-            A.Eq(15, said.Count, "every 4 minutes");
+            A.Eq(9, said.Count, "every 7 minutes");
             A.True(said.All(s => s.EndsWith(":Here")));
             // a player who never stops pressing: a minute later at most
             g = Ready(); t = T0;
             Run(g, ref t, 1, here: true);
-            A.Eq("299:Here", string.Join(",", Run(g, ref t, 400, here: true, quiet: false)));
+            A.Eq("479:Here", string.Join(",", Run(g, ref t, 600, here: true, quiet: false)));
+        }
+
+        [Test]
+        public static void APlayerWhoIsAwayIsLeftAwayAndStillGetsTheGoodbye()
+        {
+            A.True(PadGone.HereEveryS > 330, "the game's 5 minutes and the add-ons' half-minute look fit between two clicks");
+            A.Eq(3, PadGone.Word("{\"away\":1,\"n\":2,\"on\":true,\"type\":\"drive\"}"));
+            A.Eq(4, PadGone.Word("{\"away\":0,\"n\":2,\"on\":true,\"type\":\"drive\"}"));
+            var g = Ready(); var t = T0;
+            Run(g, ref t, 10, here: true);
+            g.Away(true);
+            A.Eq(0, Run(g, ref t, 3600, here: true).Count, "no click keeps them from the game's own log out");
+            g.Away(false);
+            A.Eq("0:Here", string.Join(",", Run(g, ref t, 100, here: true)));
+            g.Away(true);
+            A.Eq("30:Gone", string.Join(",", Run(g, ref t, 40, here: false)));
         }
 
         [Test]

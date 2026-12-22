@@ -19,7 +19,9 @@ namespace DsfDesktop.Wow
     {
         /// <summary>longer than the handheld's own reconnects (1, 2, 4, 8, 15 s) and a stream restarted for a setting</summary>
         public const double GoneS = 30;
-        public const double HereEveryS = 240;
+        /// <summary>longer than the 5 minutes after which the game calls a player away: the click is input to it, and a player who has
+        /// left must still go away (then <see cref="Away"/> stops it); two fit in the add-ons' 20 minutes, so one may be lost</summary>
+        public const double HereEveryS = 420;
         /// <summary>a due HERE waits this long at most for a moment without the player's own presses</summary>
         public const double HereWaitS = 60, QuietS = 5;
         public const int MaxTries = 8;
@@ -40,7 +42,7 @@ namespace DsfDesktop.Wow
 
         readonly object gate = new object();
         Spot spot;
-        bool armed;
+        bool armed, away;
         DateTime? goneAt;
         DateTime lastHere = DateTime.MinValue, lastTry = DateTime.MinValue;
         int tries;
@@ -69,13 +71,15 @@ namespace DsfDesktop.Wow
             {
                 s.Hwnd = hwnd; s.Cw = cw; s.Ch = ch;
                 // a new load of the add-ons, or the picture up on the handheld that says it: a goodbye is owed again
-                if (spot == null || spot.Boot != s.Boot || s.Up) { armed = true; tries = 0; goneAt = null; }
+                if (spot == null || spot.Boot != s.Boot || s.Up) { armed = true; away = false; tries = 0; goneAt = null; }
                 spot = s;
             }
         }
 
         /// <summary>the add-ons answered the goodbye (their log)</summary>
         public void Answered() { lock (gate) if (tries > 0) armed = false; }
+        /// <summary>the add-ons say the player is away (AFK) / back: no HERE meanwhile (their lease waits too)</summary>
+        public void Away(bool on) { lock (gate) away = on; }
         /// <summary>the character logged out or the interface reloads: idle by itself; the handheld says the next load's spot</summary>
         public void LoggedOut() { lock (gate) { spot = null; armed = false; } }
 
@@ -88,6 +92,7 @@ namespace DsfDesktop.Wow
                 if (thorHere && spot.Up)
                 {
                     goneAt = null; tries = 0;
+                    if (away) return Act.None;
                     var since = (now - lastHere).TotalSeconds;
                     if (since < HereEveryS || (!quiet && since < HereEveryS + HereWaitS)) return Act.None;
                     lastHere = now;
@@ -97,7 +102,7 @@ namespace DsfDesktop.Wow
                 if ((now - goneAt.Value).TotalSeconds < GoneS) return Act.None;
                 if (tries > 0 && (now - lastTry).TotalSeconds < (tries < 5 ? RetryS : SlowRetryS)) return Act.None;
                 if (tries >= MaxTries) { armed = false; return Act.None; }
-                tries++; lastTry = now;
+                tries++; lastTry = now; away = false;
                 lastHere = DateTime.MinValue;       // the handheld back: the lease at once
                 return Act.Gone;
             }
@@ -139,12 +144,15 @@ namespace DsfDesktop.Wow
             return l;
         }
 
-        /// <summary>what a document of the add-ons says here: 1 = the goodbye answered, 2 = logged out / reloading, 0 = nothing</summary>
+        /// <summary>what a document of the add-ons says here: 1 = the goodbye answered, 2 = logged out / reloading, 3 / 4 = the player
+        /// is away / back, 0 = nothing</summary>
         public static int Word(string json)
         {
             if (json == null || json.Length > 6000 || json.IndexOf("\"type\":\"", StringComparison.Ordinal) < 0) return 0;
             if (json.IndexOf("\"type\":\"bye\"", StringComparison.Ordinal) >= 0) return 2;
-            return json.IndexOf("\"type\":\"drive\"", StringComparison.Ordinal) >= 0 && json.IndexOf("\"bye\":", StringComparison.Ordinal) >= 0 ? 1 : 0;
+            if (json.IndexOf("\"type\":\"drive\"", StringComparison.Ordinal) < 0) return 0;
+            if (json.IndexOf("\"bye\":", StringComparison.Ordinal) >= 0) return 1;
+            return json.IndexOf("\"away\":1", StringComparison.Ordinal) >= 0 ? 3 : json.IndexOf("\"away\":0", StringComparison.Ordinal) >= 0 ? 4 : 0;
         }
     }
 }

@@ -364,7 +364,8 @@ sees the PC there.
 - **The handheld has gone** *(caps `pad_spot`; the add-ons kept hiding the game's windows for a player who went on at the PC after a
   stream)*. Thor -> `{"t":"pad_spot","boot","up","pw","ph","y","mark","here","gone"}` on a pinned wss connection, at each connection and
   when something of it changed: the add-ons' pad cells `pnav` 38 / 16 / 17 in the pad's own game px, the add-ons' load, and whether the
-  picture is up. Desktop clicks 38 + 16 every 4 minutes while a Thor is connected with its picture up, and 38 + 17 once there has been
+  picture is up. Desktop clicks 38 + 16 every 7 minutes while a Thor is connected with its picture up (not
+  while the add-ons say the player is away, `{"type":"drive","away":1}`), and 38 + 17 once there has been
   none for 30 s (again until the add-ons' `{"type":"drive","bye":1}` is in the log, 8 times at most), then says nothing more. No answer
   on the bridge. An older Thor sends none, an older Desktop has no cap: as before.
 - **Desktop clicks the pad** *(Desktop 0.2.42; the user's pick 2026-11-18 "Desktop clicks on the PC", and "the cursor is also visible for

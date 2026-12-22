@@ -78,7 +78,7 @@ namespace DsfDesktop.App
         void PadGoneHeard(string doc)
         {
             var w = PadGone.Word(doc);
-            if (w == 1) padGone.Answered(); else if (w == 2) padGone.LoggedOut();
+            if (w == 1) padGone.Answered(); else if (w == 2) padGone.LoggedOut(); else if (w >= 3) padGone.Away(w == 3);
         }
 
         public Dictionary<string, object> PsRead(string acctHash)

@@ -361,7 +361,9 @@ WC.KERNEL = "k12"
 --   * DS Forever Desktop's click, once the handheld's connection has been gone for a while (pad row "pnav": 38 then 17; Map.lua). It
 --     runs on the PC, so a broken connection does not lose it;
 --   * the LEASE under it, for a Desktop that died: Desktop says "the handheld is here" every few minutes (38 then 16); LEASE_S without
---     one = the same goodbye. NOTHING ELSE ARMS THE LEASE: on the handheld itself nobody sends it, so there it can never run out.
+--     one = the same goodbye. A player who is AWAY (AFK) stops both: Desktop's click is input to the game and would keep them from ever
+--     going away or being logged out, so the add-ons tell Desktop ({"type":"drive","on":true,"away":1 / 0}) and that time does not count.
+--     NOTHING ELSE ARMS THE LEASE: on the handheld itself nobody sends it, so there it can never run out.
 -- The app hears {"type":"drive","on":false,"bye":1}; the hub document's rst.n is 0 again, so an app that IS there wakes them with its
 -- restore tap as at a load: a false alarm heals itself.
 WC.drive = { V = "dr2", fns = {}, offs = {}, n = 0, via = nil, LEASE_S = 1200, TICK_S = 30 }
@@ -381,11 +383,11 @@ function WC.onBye(fn)
     l[#l + 1] = fn
     return true
 end
-function WC.drive.say(bye)
+function WC.drive.say(bye, away)
     local D = WC.drive
     pcall(function()
         local pad = (not WC.driven and type(WC.pad) == "table" and type(WC.pad.describe) == "function") and WC.pad.describe() or nil
-        WC.send(WC.encode({ type = "drive", v = D.V, on = WC.driven == true, via = D.via, n = D.n, bye = bye, wait = D.byeWait ~= nil or nil,
+        WC.send(WC.encode({ type = "drive", v = D.V, on = WC.driven == true, via = D.via, n = D.n, bye = bye, wait = D.byeWait ~= nil or nil, away = away,
                             pad = pad }))
         if type(WC.push) == "function" then WC.push() end
     end)
@@ -427,7 +429,7 @@ function WC.bye(via)
     D.byeWait = nil
     if D.f then D.f:UnregisterEvent("PLAYER_REGEN_ENABLED") end
     if D.ticker then pcall(D.ticker.Cancel, D.ticker); D.ticker = nil end
-    D.hereAt, D.tickAt = nil, nil
+    D.hereAt, D.tickAt, D.away = nil, nil, nil
     WC.driven, WC.gone, D.via = false, true, via
     for _, fn in ipairs(D.offs) do pcall(fn, via) end
     D.say(1)
@@ -449,9 +451,14 @@ function WC.drive.look()
     local D = WC.drive
     if not D.hereAt then return end
     local t = D.clock()
-    -- the game stood still (a long loading screen, the PC asleep): that time does not count, Desktop could not click either
-    if D.tickAt and t - D.tickAt > 3 * D.TICK_S then D.hereAt = D.hereAt + (t - D.tickAt - D.TICK_S) end
+    local dt = D.tickAt and t - D.tickAt or 0
     D.tickAt = t
+    local ok, away = pcall(function() return UnitIsAFK("player") == true end)
+    away = ok and away
+    if away ~= (D.away == true) then D.away = away; D.say(nil, away and 1 or 0) end
+    if away then D.hereAt = D.hereAt + dt                  -- away: Desktop keeps still, so that time does not count
+    -- the game stood still (a long loading screen, the PC asleep): that time does not count, Desktop could not click either
+    elseif dt > 3 * D.TICK_S then D.hereAt = D.hereAt + dt - D.TICK_S end
     if t - D.hereAt < D.LEASE_S or D.byeWait then return end
     -- a press on our cells in the last minute: somebody drives, whatever became of Desktop's word
     local p = type(WC.pad) == "table" and WC.pad.pressT or nil
