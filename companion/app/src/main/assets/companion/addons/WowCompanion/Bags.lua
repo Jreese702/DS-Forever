@@ -590,6 +590,7 @@ function WC.bagsPadRows(bagList)
                 if bag == 0 and (col == DOOR_OPEN or col == DOOR_CLOSE) then
                     WC.emit({ type = "cap", bagsDoor = { act = (col == DOOR_OPEN) and "open" or "close",
                         combat = InCombatLockdown() and true or false } })
+                    if col == DOOR_OPEN and WC._bagsDoorTap then pcall(WC._bagsDoorTap) end
                     return
                 end
                 -- char-more1: a kit used from its own cell (the Character room's Apply / Enchant) names the pick that follows
@@ -4840,6 +4841,13 @@ local function tryTake(viaWindow)
     local win = npcWindowOpen()
     if win then
         CTXW.wait = { at = GetTime() or 0, win = win }
+        -- bags-win1: the window in the way is a ROOM's, kept dark (the Character room left by a quick touch on Bags; it closes in a moment):
+        -- the bags just opened for this room wait in the dark too, until the take (Interact's preHide: seen again after 4 s without it)
+        if type(cap.isDark) == "function" and type(cap.preHide) == "function" and select(2, pcall(cap.isDark, win)) == true then
+            local names = {}
+            for _, n in ipairs(BAG_FRAMES) do if _G[n] then names[#names + 1] = n end end
+            pcall(cap.preHide, "bags", names, 4)
+        end
         skip("take-skip-window:" .. win); return
     end
     CTXW.wait = nil
@@ -4913,14 +4921,22 @@ syncDoors = function()
     local shown = #shownBagFrames() > 0
     pcall(doors.open.SetAttribute, doors.open, "clickbutton", backpack)
     pcall(doors.close.SetAttribute, doors.close, "clickbutton", backpack)
-    pcall(doors.open.SetAttribute, doors.open, "type", (not shown) and "click" or nil)
+    -- bags-win1: opened only while the capture can keep them dark (Interact i203: WC.roomWindowOk); else the app takes with bmvq 29
+    doors.ok = (type(WC.roomWindowOk) ~= "function" or WC.roomWindowOk())
+    pcall(doors.open.SetAttribute, doors.open, "type", (not shown and doors.ok) and "click" or nil)
     pcall(doors.close.SetAttribute, doors.close, "type", shown and "click" or nil)
     doors.stale = false
 end
 -- the doors can be tapped: built, switched to the windows' state, and not in a fight
 DE.take = function() tryTake() end            -- bags-de1: the grid's own take back after a loot window (DE.retake)
 function WC._bagsDoorsLive()
-    return doors.open ~= nil and doors.close ~= nil and not doors.stale and not InCombatLockdown()
+    return doors.open ~= nil and doors.close ~= nil and not doors.stale and doors.ok ~= false and not InCombatLockdown()
+end
+WC.roomArms = type(WC.roomArms) == "table" and WC.roomArms or {}
+WC.roomArms[#WC.roomArms + 1] = function() syncDoors() end
+-- bags-win1: the app tapped the open door by an older document (gameDoors) and it opened nothing: the room takes the controller all the same
+function WC._bagsDoorTap()
+    if not ctl.on and #shownBagFrames() == 0 then tryTake() end
 end
 
 -- bags-take2: a FRESH open (the bags were closed) is a new entry: an earlier visit's leave ("taken" by the Spellbook room, Home's

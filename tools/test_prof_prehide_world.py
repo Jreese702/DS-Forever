@@ -88,7 +88,10 @@ check(alpha(L) == 0.0, "held: dark, past the pre-hide's time (the take's own hid
 idoc = last(L, 'interact')
 check((idoc.get('pre') or {}).get('n', 0) >= 1 and (idoc.get('pre') or {}).get('e') in (None, 'taken'), "Interact's document: doc.pre (n, the end)", idoc.get('pre'))
 rtap(L, "prof", slot(L, "profctl", "free"))
-check(holder(L) is None and alpha(L) == 1.0, "the room lets go: the window comes back (as ever)", (holder(L), alpha(L)))
+# Interact i203: still open, its room gone (a pick in Bags, a lost close): dark while the app may close it, then the player's to see
+check(holder(L) is None and shown(L) and alpha(L) == 0.0, "the room lets go with its window still open: dark for a moment", (holder(L), alpha(L)))
+L.execute('advance(5)')
+check(holder(L) is None and alpha(L) == 1.0, "... nobody closed it: the window comes back", (holder(L), alpha(L)))
 check(crafts(L) == 0, "no game action (no craft)", crafts(L))
 check(clean(L) == {}, "no lockdown breach, no spied call, no handle / snippet / Lua error", clean(L))
 

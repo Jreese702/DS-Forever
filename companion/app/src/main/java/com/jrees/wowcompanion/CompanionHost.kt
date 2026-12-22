@@ -1995,7 +1995,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
 
     /** every repeating ui runnable this host owns (a park stops the ones that run, the return starts them again) */
     private fun repeatingTicks(): List<Runnable> =
-        listOf(secondTick, guardTick, silenceTick, padOwnerTick, castAskTick, castTabTick, keyAskTick, signInTick, rootCheck, recTick,
+        listOf(secondTick, guardTick, silenceTick, padOwnerTick, leftLook, castAskTick, castTabTick, keyAskTick, signInTick, rootCheck, recTick,
             psStepTick, talkTick, playTick, singlePoll)
 
     /** int/1534: this host's senders to the add-on, each tried again on the main looper until the add-on says the wish (a fight: waited
@@ -4982,6 +4982,21 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         }, GF_RELEASE_CHECK_MS)
     }
 
+    /** Interact i203 (the user, 2026-12-22: "did you fix the top menus opening when touching the bottom buttons bug?"): the add-on keeps a
+     *  game window dark that its room left open, and names it; its own close cell is tapped here while that room is not on screen.
+     *  Professions leaves its window open on purpose while an item is picked in Bags (an enchant), and comes back to it */
+    private val leftWindows = LeftWindows()
+    private val leftLook = Runnable { leftStep() }
+    private fun leftStep() {
+        ui.removeCallbacks(leftLook)
+        if (ends.ended || !leftWindows.any) return
+        leftWindows.due(room.name, SystemClock.uptimeMillis()) { it == "ProfessionsFrame" && professionsView.picking }?.let { t ->
+            val sent = TapBridge.tap(this, questsPad, t.row, t.col) { why -> Log.i(HomeView.TAG, "the game's ${t.win}: its close not sent: $why") }
+            Log.i(HomeView.TAG, "the game's ${t.win} was left open by its room (now $room): closed, try ${t.n}${if (sent) "" else ": not sent"}")
+        }
+        ui.postDelayed(leftLook, LeftWindows.GAP_MS)
+    }
+
     /** when each holder was first seen with its room NOT on screen (cleared once it shows): the grace below */
     private val hiddenSince = HashMap<String, Long>()
     /** when Interact last refused "release npc" (a game window open, or a room holding): see "npc" above */
@@ -5783,6 +5798,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "dmeter" -> homeView.onDamageMeter(msg, current)
             "interact" -> {
                 interactView.update(msg, current)
+                // Interact i203: a room's game window left open without its room is closed (LeftWindows)
+                if (current) { ui.removeCallbacks(leftLook); if (leftWindows.note(msg)) ui.postDelayed(leftLook, LeftWindows.SETTLE_MS) }
                 // bags-open1 (capture v21): the loot window a bag item opened holds over the Bags room, which waits behind it (BagsLoot)
                 if (current && ::bagsView.isInitialized) bagsView.lootOver = BagsLoot.over(msg)
                 // PARTY MODE (the user's ruling): anything that takes the controller ends it - in fights too (the app's tap is the route)

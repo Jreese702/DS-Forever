@@ -105,7 +105,7 @@ local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function" then return end
 local S, SN, CALL = WC.S, WC.SN, WC.CALL
 
-local SOV = "so17"   -- so17: Recent Allies no longer asks the game for fresh data (a protected call: the "blocked" dialog on test 1648); the 40 pick slots slide down a long list (swdn / swup on the two retired Who columns 34-35: no game action), Battle.net friends read up to 500 (a player with 207 lost 7); so16: friend requests (Accept / Decline, anonymous rows) + Recent Allies, on four retired Who columns (issues 692 + 624); so15: Leave Group - the room code "leave" (appended: column 39) runs the game's own leave-party call while in a group (a player's report on 1.0.39); so14: the guild MOTD is not read during a fight or a chat messaging lockdown (this client BLOCKS GetMOTD then: ADDON_ACTION_BLOCKED, the user on 1.0.18-test6: "a ton of lua errors"); the last one read is kept; so13: a Battle.net friend is invited by their game account (C_BattleNet.InviteFriend); bump on every change; the app shows it, so a stale build is visible
+local SOV = "so18"   -- so18: the game's social window opens only when it can be hidden (Interact i203; the user, 2026-12-22: "did you fix the top menus opening when touching the bottom buttons bug?"); so17: Recent Allies no longer asks the game for fresh data (a protected call: the "blocked" dialog on test 1648); the 40 pick slots slide down a long list (swdn / swup on the two retired Who columns 34-35: no game action), Battle.net friends read up to 500 (a player with 207 lost 7); so16: friend requests (Accept / Decline, anonymous rows) + Recent Allies, on four retired Who columns (issues 692 + 624); so15: Leave Group - the room code "leave" (appended: column 39) runs the game's own leave-party call while in a group (a player's report on 1.0.39); so14: the guild MOTD is not read during a fight or a chat messaging lockdown (this client BLOCKS GetMOTD then: ADDON_ACTION_BLOCKED, the user on 1.0.18-test6: "a ton of lua errors"); the last one read is kept; so13: a Battle.net friend is invited by their game account (C_BattleNet.InviteFriend); bump on every change; the app shows it, so a stale build is visible
 
 local MAX_GROUP = 40        -- a raid
 local MAX_FRIENDS = 100     -- the game's cap on character friends
@@ -1078,7 +1078,9 @@ local function armCells()
     local o, fc = actCells[CODE_COL.wopen], actCells[CODE_COL.free]
     local b = _G[OPEN_BUTTON]
     -- `wopen` only while Social really holds (so9); `free` while it holds OR waits (its release then gives the wait up)
-    local arm = (ctlr.held and isHolder() and type(b) == "table" and not anyWinShown()) and true or false
+    -- so18: only while the capture can keep the window dark (Interact i203: WC.roomWindowOk)
+    local arm = (ctlr.held and isHolder() and type(b) == "table" and not anyWinShown()
+                 and (type(WC.roomWindowOk) ~= "function" or WC.roomWindowOk())) and true or false
     if o then
         pcall(o.SetAttribute, o, "type", arm and "click" or nil)
         pcall(o.SetAttribute, o, "clickbutton", arm and b or nil)
@@ -1097,6 +1099,8 @@ local function armCells()
 end
 -- one frame later: never inside the click of the cell being changed
 local function armSoon() C_Timer.After(0, armCells) end
+WC.roomArms = type(WC.roomArms) == "table" and WC.roomArms or {}
+WC.roomArms[#WC.roomArms + 1] = function(edge) local was = openArmed; armCells(); if openArmed ~= was and not edge then mark("me") end end
 local function initAct(btn, col)
     actCells[col] = btn
     -- so10: a post-hook on the cell's own click (never SetScript: that would replace the secure action). It runs right after the

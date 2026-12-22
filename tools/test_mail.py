@@ -118,7 +118,7 @@ def clean(L, errs):
 # ================================================================ a the version, the notes, a clean load
 src = SRC["calendar"]
 m = re.search(r'local CV = "([a-z0-9]+)"(.*)', src)
-check(m is not None and m.group(1) == "c15", "a Calendar's tag is c15", m and m.group(1))
+check(m is not None and m.group(1) == "c16", "a Calendar's tag is c15", m and m.group(1))
 QUOTE = '"we need to add an icon somewhere to the home menu for when the player has mail"'
 check(m is not None and QUOTE in m.group(2), "a the tag's note quotes the user")
 check(src.count(QUOTE) >= 2, "a the block's own header quotes the user too")

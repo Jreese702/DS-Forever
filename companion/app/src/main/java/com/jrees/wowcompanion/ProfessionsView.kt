@@ -155,6 +155,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
      * ([enter]) keeps the enchant's page and its recipe ([M.keepsPickPage]); a pick that ended in another room closes it ([pickEndedAway])
      */
     private var pickOpen = false
+    /** the game's window is left open on purpose: an item is being picked in the Bags room (LeftWindows) */
+    val picking: Boolean get() = pickOpen
 
     /** RC3: B leaves for Home on the press, except while a craft runs (then B is the game's /stopcasting and the room stays: bstop) */
     override fun bLeadsHome(): Boolean = ProfessionsStore.overview?.bstop != true && !kbOpen    // voice: B closes the search keyboard first

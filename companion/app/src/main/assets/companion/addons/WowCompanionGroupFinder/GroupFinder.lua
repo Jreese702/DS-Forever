@@ -82,7 +82,7 @@ local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function" then return end
 local S, SN, CALL = WC.S, WC.SN, WC.CALL
 
-local GV = "g11"    -- bump on every change; the app shows it, so a stale build is visible. g11 (issue 672, "Unable to select deadmimes in LFG - Only dungeon out of the full list that is unable to select"): this game's Dungeons category has 32 activities and the Dungeons group line, 33 keys, while the Create Listing row had 30 columns left after its ten fixed keys, so with the level filter off some ticks had no column and their touch did nothing. Now 15 columns are a PICK (five pages q0-q4, ten places x0-x9): every tick carries its number (ix) and a tick with no column of its own is two taps, its page then its place (no game action either way, the page kept 3 s); the first 15 keys keep a column of their own
+local GV = "g12"    -- bump on every change; the app shows it, so a stale build is visible. g12 THE GAME'S WINDOW OPENS ONLY WHEN IT CAN BE HIDDEN, never in a fight, and the controller asked for again as soon as nobody holds it (Interact i203; the user, 2026-12-22: "did you fix the top menus opening when touching the bottom buttons bug?"); g11 (issue 672, "Unable to select deadmimes in LFG - Only dungeon out of the full list that is unable to select"): this game's Dungeons category has 32 activities and the Dungeons group line, 33 keys, while the Create Listing row had 30 columns left after its ten fixed keys, so with the level filter off some ticks had no column and their touch did nothing. Now 15 columns are a PICK (five pages q0-q4, ten places x0-x9): every tick carries its number (ix) and a tick with no column of its own is two taps, its page then its place (no game action either way, the page kept 3 s); the first 15 keys keep a column of their own
 local MAX_RES = 40  -- results sent; the pad row has 40 columns and the invite key takes one each
 local MAX_MEM = 10  -- the game lists the members of a group of up to ten, and none of a larger one (UI Art's SPEC 5)
 local SEARCH_TIMEOUT = 15
@@ -1512,8 +1512,10 @@ local function initCells(btn, col)
         btn:SetAttribute("clickbutton", _G[CLOSE_BUTTON])
         return
     end
+    OPS.openBtn = btn
     local b = _G[OPEN_BUTTON]
-    openArmed = type(b) == "table" and not windowShown()
+    -- g12: only while the capture can keep the window dark (Interact i203: WC.roomWindowOk: never in a fight, whose leave cannot close it)
+    openArmed = type(b) == "table" and not windowShown() and (type(WC.roomWindowOk) ~= "function" or WC.roomWindowOk())
     btn:SetAttribute("type", openArmed and "click" or nil)
     btn:SetAttribute("clickbutton", openArmed and b or nil)
 end
@@ -1534,6 +1536,14 @@ local function rearmOpen()
     if closeReady and WC.pad and type(WC.pad.secureRow) == "function" then WC.pad.secureRow("gfclose", 2, initCells, onCell) end
 end
 rearmOpenRef = rearmOpen
+WC.roomArms = type(WC.roomArms) == "table" and WC.roomArms or {}
+WC.roomArms[#WC.roomArms + 1] = function(edge)
+    local was = openArmed
+    if OPS.openBtn then initCells(OPS.openBtn, 1) end
+    if openArmed ~= was and not edge then soon(true) end
+end
+WC.roomFree = type(WC.roomFree) == "table" and WC.roomFree or {}
+WC.roomFree[#WC.roomFree + 1] = function() if retake then retake() end end       -- g12: asked again at once, not at the next heartbeat
 
 if WC.pad then
     for _, k in ipairs(FIXED_KEYS) do WC.pad.slotFor("gf", k) end     -- columns 0..5, before anything else

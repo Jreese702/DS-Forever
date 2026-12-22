@@ -1945,7 +1945,8 @@ local function mrInitCell(btn, col)
         local b = _G.QuestLogMicroButton
         local h = holderNow()
         local forUs = (mr.held and h == MR_ID) or h == QUESTS_HOLDER      -- the Quests room's touch route uses it too
-        if forUs and type(b) == "table" and not mapShown() then cb = b end
+        -- mr12: only while the capture can keep the map dark (Interact i203: WC.roomWindowOk); the apps wait for `armed`
+        if forUs and type(b) == "table" and not mapShown() and (type(WC.roomWindowOk) ~= "function" or WC.roomWindowOk()) then cb = b end
         mr.openArmed = cb ~= nil
     elseif col == MRC.close then
         if mapShown() then cb = mapCloseButton() end
@@ -2017,6 +2018,17 @@ local function mrRefresh()
     if mr.openArmed ~= was then mrSend() end
 end
 
+-- mr12 (Interact i203): the open cell alone follows WC.roomWindowOk (the proof, the app, a fight's two edges); the app hears `armed`
+mr.armNow = function()
+    local o = mr.cells[MRC.open]
+    if not o or (type(InCombatLockdown) == "function" and InCombatLockdown()) then return end
+    local was = mr.openArmed
+    pcall(mrInitCell, o, MRC.open)
+    if mr.openArmed ~= was then mrSend() end
+end
+WC.roomArms = type(WC.roomArms) == "table" and WC.roomArms or {}
+WC.roomArms[#WC.roomArms + 1] = function() mr.armNow() end
+
 local mrTake                                               -- below (the spec's lost asks again through it)
 local function mrPress(k)
     if mr.pend then mr.pend = false; mrNote("taken") end   -- only the holder gets presses: the queue / the fight's ENTER granted us
@@ -2073,6 +2085,7 @@ mrTake = function(via, force)
         okC, ok, why = pcall(c.take, MR_ID, spec)
     end
     if okC and ok then
+        mr.takeN = (mr.takeN or 0) + 1
         mr.held, mr.via, mr.why = true, via, nil
         mr.pend = not mrIsHolder()                         -- ok but not the holder = queued behind another (v11) or a fight's ENTER
         mr.backOn, mr.leaveOn = spec.back ~= nil, spec.leave ~= nil
@@ -2122,14 +2135,20 @@ local function onMapShown()
     if o and not (type(InCombatLockdown) == "function" and InCombatLockdown()) then pcall(o.SetAttribute, o, "type", nil) end
     mr.openArmed = false
     if own then
-        if ownFor == QUESTS_HOLDER and questsOpened(true) then mrSend(); return end    -- the Quests room's own open
+        if ownFor == QUESTS_HOLDER and questsOpened(true) then                        -- the Quests room's own open
+            -- mr12 (the user, 2026-12-18: "Why is tapping on rooms also opening it up top?"): the CLOSE cell is armed by the row's refresh
+            -- only, and nothing refreshed it on this way. The app's close on leaving Quests clicked nothing: the quest log stayed open
+            -- and stood on the top screen under the next room, or kept the controller for a room already left
+            if C_Timer and C_Timer.After then C_Timer.After(0, mrRefresh) else mrRefresh() end
+            mrSend(); return
+        end
         return mapOpen()
     end
     -- the GAME opened it: which key decides one frame later (the quest-log stamp lands after this OnShow)
     local function decide()
         if not mapShown() then return end
         local ql = tonumber(WC.questLogAt)
-        if ql and now() - ql < QUESTLOG_WINDOW and questsOpened(false) then mrSend(); return end
+        if ql and now() - ql < QUESTLOG_WINDOW and questsOpened(false) then mrRefresh(); mrSend(); return end     -- mr12: as above
         mr.openN = mr.openN + 1                            -- M, the radial's map: the app brings the Map room up
         mapOpen()
     end
@@ -2290,9 +2309,12 @@ mrOnCell = function(col)
         -- a tap that opened nothing (a fight froze the cell, or the click failed): the room keeps the controller without the window
         if not mapShown() then mrNote("open-tap-none") end
     elseif col == MRC.close then
-        if C_Timer and C_Timer.After then
+        -- mr12: only the hold this tap leaves: a room entered meanwhile (the Map again, or from Quests: its close works now) has its own, and
+        -- lost it 0.2 s after its take
+        local seq = mr.held and mr.takeN or nil
+        if seq and C_Timer and C_Timer.After then
             C_Timer.After(0.2, function()
-                if mr.held and not mapShown() then
+                if mr.held and mr.takeN == seq and not mapShown() then
                     mr.want = false
                     if mrRelease("closed") then mrNote("closed-touch") end
                 end
@@ -2357,6 +2379,12 @@ local function mrHookMap()
             if not c or type(c.state) ~= "function" then return end
             local ok, st = CALL(c.state)
             if not (ok and type(st) == "table") or not (st.proven or st.trusted) then return end
+            -- mr12: the capture's own word where it has one (Interact i203): the holder's, a suspended room's, one its room left open
+            if type(c.isDark) == "function" then
+                local okD, dark = CALL(c.isDark, "WorldMapFrame")
+                if okD and dark == true and pcall(fr.SetAlpha, fr, 0) then mr.fadeN = (mr.fadeN or 0) + 1 end
+                return
+            end
             local h, u = st.holder, st.under
             local hides = (h == MR_ID and mr.via == "window") or h == QUESTS_HOLDER
                 or (h ~= nil and ((u == MR_ID and mr.via == "window") or u == QUESTS_HOLDER))

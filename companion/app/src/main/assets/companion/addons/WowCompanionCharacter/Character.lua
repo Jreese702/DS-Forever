@@ -1441,11 +1441,14 @@ local closingAt = -1e9
 local function armOpen()
     if not openCell or InCombatLockdown() then return end
     local b = _G.CharacterMicroButton
-    local on = type(b) == "table" and not shown(_G.CharacterFrame)
+    -- co4: only while the capture can keep the window dark (Interact i203: WC.roomWindowOk) - else the room takes the controller without it
+    local on = type(b) == "table" and not shown(_G.CharacterFrame) and (type(WC.roomWindowOk) ~= "function" or WC.roomWindowOk())
     pcall(openCell.SetAttribute, openCell, "type", on and "click" or nil)
     pcall(openCell.SetAttribute, openCell, "clickbutton", on and b or nil)
 end
 local function initOpenCell(btn) openCell = btn; armOpen() end
+WC.roomArms = type(WC.roomArms) == "table" and WC.roomArms or {}
+WC.roomArms[#WC.roomArms + 1] = armOpen
 local function initCloseCell(btn)
     closeCell = btn
     local b = _G.CharacterFrameCloseButton

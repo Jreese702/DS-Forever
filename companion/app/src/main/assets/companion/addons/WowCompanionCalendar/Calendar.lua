@@ -50,7 +50,7 @@ local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function" then return end
 local S, SN, CALL = WC.S, WC.SN, WC.CALL
 
-local CV = "c15"     -- bump on every change; c15 THE MAIL ENVELOPE (the user, 2026-11-16: "we need to add an icon somewhere to the home menu for when the player has mail"): the document's `mail` carries the two values the game's own minimap mail icon shows (HasNewMail, and its tooltip's GetLatestThreeSenders), read only at load and on UPDATE_PENDING_MAIL / MAIL_INBOX_UPDATE / PLAYER_ENTERING_WORLD (no timer), plain values only, `off` under the game rule IngameMailNotificationDisabled (see THE MAIL ENVELOPE below); the app shows it, so a stale build is visible
+local CV = "c16"     -- bump on every change; c16 THE GAME'S CALENDAR OPENS ONLY WHEN IT CAN BE HIDDEN, never in a fight, and the controller asked for again as soon as nobody holds it (Interact i203; the user, 2026-12-22: "did you fix the top menus opening when touching the bottom buttons bug?"); c15 THE MAIL ENVELOPE (the user, 2026-11-16: "we need to add an icon somewhere to the home menu for when the player has mail"): the document's `mail` carries the two values the game's own minimap mail icon shows (HasNewMail, and its tooltip's GetLatestThreeSenders), read only at load and on UPDATE_PENDING_MAIL / MAIL_INBOX_UPDATE / PLAYER_ENTERING_WORLD (no timer), plain values only, `off` under the game rule IngameMailNotificationDisabled (see THE MAIL ENVELOPE below); the app shows it, so a stale build is visible
 
 -- (c7) the room's row on the shared tap pad (the pad owner's YES, AGENT_LOG "Pad owner -> calendar"): row "cal",
 -- namespace "cal". The eight fixed keys are claimed FIRST at load (columns 0..7), in this order; the answers come
@@ -972,7 +972,9 @@ local function cellTarget(col)
     local open = frameShown()
     if key == "h" then
         if open or calendarOff() == true then return nil end
-        if fighting and not fightTakes() then return nil end
+        -- (c16, Interact i203) only while the capture can keep the window dark, and never in a fight: opened there it stood on the top
+        -- screen until Home's enter tap, and again after the fight (its leave cannot close a window opened in it). The hold is the same
+        if fighting or not (type(WC.roomWindowOk) ~= "function" or WC.roomWindowOk()) then return nil end
         local d = _G[DOOR]
         return type(d) == "table" and d or nil
     elseif key == "f" or key == "fb" then
@@ -998,6 +1000,10 @@ local function syncCells()
     for col, btn in pairs(cells) do pcall(syncCell, btn, col) end
     cellsPending = false
 end
+WC.roomArms = type(WC.roomArms) == "table" and WC.roomArms or {}
+WC.roomArms[#WC.roomArms + 1] = syncCells
+WC.roomFree = type(WC.roomFree) == "table" and WC.roomFree or {}
+WC.roomFree[#WC.roomFree + 1] = function() retake() end        -- (c16) asked again at once, not at the next heartbeat
 
 -- the window's own show / hide (load-on-demand: hooked once it exists). Our hooks only look; a frame later they re-arm the
 -- cells and tell the room (never inside the game's own show / hide)

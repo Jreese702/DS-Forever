@@ -157,7 +157,7 @@ check('local CV = "p81"' in ptc and "p77 B'S ALERT BY TOUCH" in ptc
       and 'p76 THE IN MELEE ROW, ITS GEAR, MOVE ON X, IN COMBAT ONLY' in ptc and 'p75 THE MELEE / RANGE SWAP' in ptc
       and 'function PTX.meleeThere()' in ptc and 'function PTX.rows()' in ptc and 'PTX.tab(' not in ptc and 'mtab' not in ptc
       and 'meleeTab' not in ptc, "0. PadTabCtl p77 (p76: the third row again, its gear, Move on X; p75's note kept; no tabs)")
-check('local BV = "b111"' in bk and 'b110 THE IN MELEE ROW' in bk and 'b109 THE MELEE / RANGE SWAP' in bk and 'pt.swapOpen' in bk
+check('local BV = "b112"' in bk and 'b110 THE IN MELEE ROW' in bk and 'b109 THE MELEE / RANGE SWAP' in bk and 'pt.swapOpen' in bk
       and 'meleeTab' not in bk and 'if col == 27 then P2.p4al = { w = 3, at = GetTime() } return end' in bk,
       "0. Book b110: code 37 then 27 = the In melee alert (b109's 22-26 kept)")
 check('putSwap = function(page, set, pos, kind, v, tab)' in pm and 'swapAt = function(page, set, pos, tab)' in pm
