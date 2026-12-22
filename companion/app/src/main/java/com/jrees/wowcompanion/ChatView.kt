@@ -1584,6 +1584,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             // the room left while it was on its way (the add-on takes nothing then): nobody would see the words here, so Home says them
             is ChatStream.Event.Refused -> ("Not sent: " + e.why.replaceFirstChar { it.uppercase() }).let { line ->
                 sentText = null
+                noticeUntil = 0                                  // "Sending…" is over on screen or not: Chat opened on Home's word starts without it
                 // (a quick phrase's bar is empty by then: opening Chat would show nothing to send)
                 if (visibility == View.VISIBLE) say(line) else onUnsent(if (e.why == NOT_OPEN && typed.isNotEmpty()) ChatStream.LEFT_EARLY else line)
             }

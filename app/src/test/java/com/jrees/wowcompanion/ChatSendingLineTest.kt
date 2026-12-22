@@ -201,6 +201,7 @@ class ChatSendingLineTest {
         v.visibility = View.VISIBLE
         call(v, "doSend"); answer(v, "body", ok = false, ty = "SAY", why = "you are not in a guild")
         assertEquals(listOf("Not sent: open Chat to send it", "Not sent: You are not in a guild"), home)
+        assertTrue("${said(v)}", "Not sent: You are not in a guild" in said(v))
         // a quick phrase's bar is empty by then: no word about opening Chat
         call(v, "setTyped", ""); v.visibility = View.GONE
         call(v, "setTyped", "x"); call(v, "doSend"); call(v, "setTyped", "xy")
@@ -208,7 +209,7 @@ class ChatSendingLineTest {
         answer(v, "body", ok = false, ty = "SAY", why = "the chat is not open")
         assertEquals("Not sent: The chat is not open", home.last())
         v.visibility = View.VISIBLE
-        assertTrue("${said(v)}", "Not sent: You are not in a guild" in said(v))
+        assertFalse("Chat opened on that word: nothing is on its way any more: ${said(v)}", "Sending…" in said(v))
     }
 
     /** a spoken line (hold to talk) on its way to Guild and a tab opened: the line keeps its chat, the composer has the open tab's after it */
