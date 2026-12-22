@@ -465,7 +465,9 @@ object TapBridge {
             TapCal.aimed(cells.mapIndexed { i, (op, col) -> TapCal.Aim(op, col, cs[i].top, cs[i].ch, cs[i].gy, at, id, false, retry, 0.0, desk = true) })
             return deskClicks(id, pad, cs.map { it.gx to it.gy }, cells, gapMs, cells.joinToString(" ") { "${it.first}:${it.second}" }, retry, onFail)
         }
-        val aimsOf = cells.map { (op, col) -> cellAim(ctx, pad, op, col, id, retry) ?: return false }
+        // review of issue 740 (2026-12-21): refused by the screens ([TapShape.note]) = the room is told why, as for every other refusal: they
+        // said "The game has not published its tap pad" to any false, and it had. A row the pad lacks: their own words, as before
+        val aimsOf = cells.map { (op, col) -> cellAim(ctx, pad, op, col, id, retry) ?: run { TapShape.note?.let(onFail); return false } }
         synchronized(sent) { sent[id] = Sent(cells, gapMs) }
         TapCal.aimed(aimsOf.map { it.second })              // fix/stream-row-offset: what each tap meant, for where it lands
         val pts = aimsOf.map { it.first }

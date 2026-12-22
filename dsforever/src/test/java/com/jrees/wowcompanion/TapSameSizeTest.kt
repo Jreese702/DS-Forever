@@ -7,6 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -349,7 +350,7 @@ class TapSameSizeTest {
             GameUi.onHub(hub(pad(1542 to 1080)), true)
             GameUi.onVisible(true)
             for (t in 0..2) {
-                assertEquals("tick $t", "Can't tap the game: its picture isn't this screen's shape", GameUi.elementRow("minimap")!!.note)
+                assertEquals("tick $t", "Can't tap the game: its picture doesn't fill the screen", GameUi.elementRow("minimap")!!.note)
                 assertEquals("the !, never the hourglass", GameUiTiles.Badge.REFUSED, GameUiTiles.badge(GameUi.elementRow("minimap")))
                 GameUi.tick()                                   // a second later: never "Sent", nothing was
             }
@@ -369,9 +370,22 @@ class TapSameSizeTest {
         for (l in listOf("es", "fr")) {
             val plain = JSONObject(listOf(File("../companion/app/src/main/assets/companion/i18n/$l.json"), File("companion/app/src/main/assets/companion/i18n/$l.json"))
                 .first { it.canRead() }.readText()).getJSONObject("plain")
-            for (w in listOf("Can't tap the game: its picture isn't this screen's shape", "Can't tap the game: the screen size isn't known"))
+            for (w in listOf("Can't tap the game: its picture doesn't fill the screen", "Can't tap the game: the screen size isn't known"))
                 assertTrue("$l: $w", plain.optString(w).isNotEmpty())
         }
+    }
+
+    /** every other room notes what a refused batch says: the screens' refusal too, not only "The game has not published its tap pad" */
+    @Test fun aRefusedBatchTellsTheRoomWhy() {
+        assertTrue("the game is live", GameInput.note(JSONObject().put("_gt", GameInput.wallYearMs())))
+        val said = ArrayList<String>()
+        device(rp6); local(1920 to 1080)
+        assertFalse(TapBridge.taps(app, pad(1542 to 1080), listOf("r0" to 0, "r1" to 0)) { said += it })
+        assertEquals("once a batch", listOf("Can't tap the game: its picture doesn't fill the screen"), said)
+        // a row the pad does not have is not the screens' doing: the room's own words stay
+        said.clear()
+        assertFalse(TapBridge.tap(app, pad(1920 to 1080), "none", 0) { said += it })
+        assertEquals(emptyList<String>(), said)
     }
 
     /** the problem report's own facts: both screens' sizes and the refusals by reason, and nothing but sizes and counts */

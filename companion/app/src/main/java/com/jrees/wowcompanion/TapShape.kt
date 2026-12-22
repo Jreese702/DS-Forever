@@ -21,10 +21,11 @@ object TapShape {
     private var byGame = 0
     private var sizeWhy: String? = null
 
-    /** issue 740: why the last tap could not be aimed, in the player's words (GameUi's rows; es / fr in companion/i18n); null = it could
-     *  (TapBridge clears it before each batch) */
+    /** issue 740: why the last tap could not be aimed, in the player's words (GameUi's rows and the rooms' notes; es / fr in
+     *  companion/i18n); null = it could (TapBridge clears it before each batch). Never "this screen": with two screens it is read on
+     *  the other one */
     @Volatile var note: String? = null
-    const val NOTE_SHAPE = "Can't tap the game: its picture isn't this screen's shape"
+    const val NOTE_SHAPE = "Can't tap the game: its picture doesn't fill the screen"
     const val NOTE_SIZE = "Can't tap the game: the screen size isn't known"
 
     /** one refused tap: the game's [gw] x [gh] against the top screen's [dw] x [dh]; true = a pair not seen just before (log it) */

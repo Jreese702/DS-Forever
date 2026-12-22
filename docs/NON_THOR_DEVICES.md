@@ -182,7 +182,8 @@ released in 1.0.32 cannot do anything on the devices whose screen arrangement it
 2. `game display N = WxH` must appear at all. Its absence, or `refused: no trusted display size`,
    is bug 1.
 3. `refused: display WxH does not match the game's AxB` is bug 2: the container's shape is not the
-   panel's.
+   panel's. (Since 2026-12-21 only while streaming; in a local game it now means the game's window is not
+   the shape of its own X screen, as in issue 305.)
 4. `quiet pad: <cells>` at INFO is the success path.
 5. `WCLOG: taps: aimed by the game's own screen` (once a run, since 2026-12-21) with `quiet pad` after it is the success
    path too: display 0 did not settle it (step 2 or 3), the game's own screen did.
