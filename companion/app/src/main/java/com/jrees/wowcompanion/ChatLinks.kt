@@ -62,6 +62,42 @@ object ChatLinks {
         val size: Int get() = map.size
     }
 
+    /**
+     * Issue 747: the open link's tooltip when it is not here. The add-on sends each tip once, and an app started anew beside a running
+     * game (streaming from the PC) has none of the earlier ones: the add-on is asked (its cell [ASK]) at once and once more after
+     * [AGAIN_MS]; with nothing by [GIVE_UP_MS], or the game's own "none", the view says so instead of waiting forever.
+     */
+    class TipWait {
+        private var key: String? = null
+        private var since = 0L
+        private var asks = 0
+        private var none = false
+
+        /** a link opened (or closed): the next [ask] starts anew */
+        fun reset() { key = null }
+
+        /** the view shows [k] and has no tip for it: is the add-on to be asked now? */
+        fun ask(k: String, now: Long): Boolean {
+            if (k != key) { key = k; since = now; asks = 0; none = false }
+            if (none || asks >= 2 || now - since < asks * AGAIN_MS) return false
+            asks++
+            return true
+        }
+
+        /** the add-on answered that the game has no tooltip for [k] */
+        fun heardNone(k: String) { if (k == key) none = true }
+
+        fun over(now: Long): Boolean = none || now - since >= GIVE_UP_MS
+
+        companion object {
+            const val AGAIN_MS = 6_000L
+            const val GIVE_UP_MS = 15_000L
+        }
+    }
+
+    /** Chat.lua's cell that sends the links' tooltips again (chat48; an older add-on's row ends before it) */
+    val ASK = "chcmd" to 4
+
     // ---------------------------------------------------------------- quick chat
     /**
      * The presets, BY INDEX: Chat.lua's WC.CHAT_PRESETS is the same list; the pad cell is the index (row "chq", cols 0-10). The

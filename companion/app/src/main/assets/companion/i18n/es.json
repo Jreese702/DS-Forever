@@ -1722,6 +1722,7 @@
 "Link in Chat": "Enlazar en el chat",
 "This name can't be typed in chat": "Este nombre no se puede escribir en el chat",
 "No room for the link in this message": "No hay espacio para el enlace en este mensaje",
+"No tooltip from the game": "Sin descripción del juego",
 "Too long with the links": "Demasiado largo con los enlaces",
 "Not sent: Too long with the links": "No enviado: Demasiado largo con los enlaces",
 "Link": "Enlazar",

@@ -419,6 +419,9 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     // ---- the add-on's half
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val tips = ChatLinks.Tips<JSONObject>(300)
+    private val tipWait = ChatLinks.TipWait()
+    /** issue 747: the add-on asked for the links' tooltips (the host taps [ChatLinks.ASK]) */
+    var tipAsker: () -> Unit = {}
     private val stream = ChatStream({ cells, gap -> tapper(cells, gap) }, streaming = { PlayGate.streamingNow() }, goingOut = { TapBridge.goingOut() })
     private var notice = ""
     private var noticeUntil = 0L
@@ -1112,7 +1115,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         refreshBack()
     }
 
-    private fun openView() { viewOpen = true; invalidate() }
+    private fun openView() { viewOpen = true; tipWait.reset(); invalidate() }
 
     /** the open view's one action: a player's Whisper */
     private fun viewAction(k: Int) {
@@ -1684,7 +1687,10 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             "chatlink" -> {
                 val key = msg.optString("key")
                 val tip = msg.optJSONObject("tip") ?: return
-                if (key.isNotEmpty()) { tips.put(key, tip); if (viewOpen) invalidate() }
+                if (key.isEmpty()) return
+                // "none" is not kept: the next opening asks again
+                if ((tip.optJSONArray("lines")?.length() ?: 0) > 0) tips.put(key, tip) else tipWait.heardNone(key)
+                if (viewOpen) invalidate()
             }
         }
     }
@@ -2027,6 +2033,21 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             UiKit.backGlyph() to "Back")
     }
 
+    private val tipLook = Runnable { if (viewOpen) invalidate() }
+
+    /** issue 747: the open link has no tooltip here: asked for (see [ChatLinks.TipWait]); true once there is none to wait for */
+    private fun tipMissing(l: ChatLinks.Link): Boolean {
+        val key = l.tipKey ?: return true
+        val now = android.os.SystemClock.uptimeMillis()
+        if (tipWait.ask(key, now)) {
+            android.util.Log.i("WCHOME", "chat link: no tooltip for this ${l.k} yet, asked")
+            post { tipAsker() }
+        }
+        if (tipWait.over(now)) return true
+        removeCallbacks(tipLook); postDelayed(tipLook, 1_000L)      // the second ask and the end of the wait come without a touch
+        return false
+    }
+
     /** the open link's view, just above its line: the game's tooltip (items, spells, quests), or a player's card and Whisper */
     private fun drawView(c: Canvas) {
         viewBox = null; whisperCell = null; viewScroll.clear()
@@ -2053,7 +2074,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             name = p.link.n
             nameColour = first?.let { TipStack.colour(it.optString("c").takeIf { s -> s.isNotEmpty() }, Color.WHITE) }
                 ?: if (p.link.k == "quest") Theme.gold else Color.WHITE
-            lines = if (tip == null) listOf(UiKit.TipLine("…", Theme.dim))
+            lines = if (tip == null) listOf(UiKit.TipLine(if (tipMissing(p.link)) Tr.t("No tooltip from the game") else "…", Theme.dim))
                     else TipStack.lines(tl, first != null && TipStack.strip(first.optString("t")) == p.link.n)
         }
         val acts = if (p.link.k == "player") listOf<Pair<String?, String>>("rev_a" to "Whisper") else emptyList()
