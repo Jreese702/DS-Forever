@@ -1,0 +1,317 @@
+package com.jrees.wowcompanion
+
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Issue 738, long messages while streaming from a PC: 1.0.62 types a message again in parts Desktop takes, but the wait for the answer stayed
+ * 7 s, asked once more, while every letter costs the PC 166 ms and more. So the first Send of a long message ended in "Not sent" and its
+ * letters landed a little later. The wait now starts once the taps have gone out.
+ *
+ * The whole way, in one thread: [ChatStream] on the test's clock; TapBridge's worker, the real [DeskClicks.sendSplit], on a clock of its own
+ * that runs ahead; Desktop by PadClick's own rules (one batch after the other, what waited 2.5 s dropped, 25 presses a second); Chat.lua's
+ * buffers behind TapPad's repeat guard. Every press and every answer happens at its own time.
+ */
+class ChatLong738Test {
+    private var clock = 0L
+    private var streaming = true
+    private val events = ArrayList<ChatStream.Event>()
+
+    @After fun clean() = DeskClicks.reset()
+
+    /** [slow] = how much longer than asked the PC's own waits run, for each tap; [net] one way to Desktop; [lag] a press to the app's ear */
+    private inner class Pc(private val slow: Long = 0L, private val net: Long = 20L, private val lag: Long = 350L) : DeskClicks.Link {
+        lateinit var chat: ChatStream
+        // TapBridge's worker: its clock, the batch it is on, Desktop's answers on their way to it
+        private var w = 0L
+        private var batch: List<Pair<String, Int>> = emptyList()
+        private var at = 0
+        private var ids = 1L
+        private val results = ArrayDeque<Pair<Long, JSONObject>>()
+        /** what TapBridge.goingOut knows: the worker is on it until then, the last part's own time included */
+        private var outUntil = 0L
+        /** every batch handed over */
+        val handed = ArrayList<List<Pair<String, Int>>>()
+        // Desktop
+        private var free = 0L
+        private val second = ArrayDeque<Long>()
+        val refused = ArrayList<String>()
+        private val presses = ArrayDeque<Pair<Long, Pair<String, Int>>>()
+        // Chat.lua
+        private val body = StringBuilder()
+        private val tgt = StringBuilder()
+        private var into = body
+        private var type = "SAY"
+        private val last = HashMap<Pair<String, Int>, Long>()
+        private val answers = ArrayDeque<Pair<Long, ChatStream.Heard>>()
+        /** the messages the game sent */
+        val said = ArrayList<String>()
+        /** the n-th letter from now never lands; the n-th "report now" (15) from now never lands; nothing is ever answered */
+        var loseLetter = 0
+        var loseAsk = 0
+        var mute = false
+
+        fun hand(cells: List<Pair<String, Int>>, gap: Long): Boolean {
+            handed += cells
+            if (dead) return true                                         // (no link: the worker is through with it at once)
+            w = maxOf(w, clock)
+            batch = cells; at = 0
+            val off = TapSpacing.offsets(cells, gap)
+            val waits = cells.indices.map { if (it == 0) 0L else off[it] - off[it - 1] }
+            DeskClicks.link = this
+            val r = DeskClicks.sendSplit(ids++, { ids++ }, cells, cells.map { 1.0 to 1.0 }, waits, 1920.0, 1080.0, false, {},
+                clock = { due(); w }, sleep = { w += it })
+            outUntil = w + r.tailMs
+            return true
+        }
+
+        private fun due() { while (results.isNotEmpty() && results.first().first <= w) { val (t, r) = results.removeFirst(); DeskClicks.onResult(r, now = t) } }
+
+        /** Desktop takes a part (PadClicker.Run) */
+        override fun send(text: String): Boolean {
+            val m = JSONObject(text)
+            if (m.getString("t") != "pad_click") return true
+            val taps = m.getJSONArray("taps"); val n = taps.length()
+            val cells = batch.subList(at, at + n); at += n
+            val arrived = w + net
+            var t = maxOf(arrived, free)
+            while (second.isNotEmpty() && t - second.first() >= 1000L) second.removeFirst()
+            val why = if (t - arrived > 2_500L) "stale" else if (second.size + n > 25) "rate" else null
+            val r = JSONObject().put("id", m.getLong("id"))
+            if (why != null) { refused += why; r.put("state", "refused").put("why", why).put("n", 0) }
+            else {
+                for (i in 0 until n) { t += taps.getJSONObject(i).getLong("w") + slow; presses.addLast(t to cells[i]); t += 16L; second.addLast(t) }
+                t += 30L; free = t
+                r.put("state", "done").put("n", n)
+            }
+            results.addLast(t + net to r)
+            if (at < batch.size) w = t + net                              // the worker waits for this answer before the next part
+            due()
+            return true
+        }
+
+        fun goingOut() = clock < outUntil
+        fun quiet() = !goingOut() && presses.isEmpty() && answers.isEmpty()
+
+        /** the connection went: nothing more is pressed or heard; the worker gives up on the part it waits for (its time and 4 s) */
+        fun gone() { dead = true; presses.clear(); answers.clear(); outUntil = minOf(outUntil, clock + 25 * 166L + DeskClicks.PART_ANSWER_MS) }
+        private var dead = false
+
+        /** the presses and the answers whose time has come */
+        fun step() {
+            while (presses.isNotEmpty() && presses.first().first <= clock) presses.removeFirst().let { (t, c) -> press(t, c) }
+            while (answers.isNotEmpty() && answers.first().first <= clock) chat.heard(answers.removeFirst().second)
+        }
+
+        private fun press(t: Long, c: Pair<String, Int>) {
+            if (t - (last[c] ?: -1000L) < 250L) return                    // TapPad: a cell's own second press
+            last[c] = t
+            val (row, col) = c
+            when {
+                row == "chq" && col == ChatStream.TGT -> { into = tgt; say(t, "tgt") }
+                row == "chq" && col == ChatStream.BODY -> if (loseAsk == 0 || --loseAsk > 0) { into = body; say(t, "body") }
+                row == "chq" && col == ChatStream.CLEAR -> { into.setLength(0); say(t, "clear") }
+                row == "chq" && col == ChatStream.SEND -> { said += body.toString(); body.setLength(0); say(t, "send") }
+                row == "chq" && col in 16..22 -> type = ChatStream.TYPES.entries.first { it.value == col }.key
+                row == "chs" && (col == 36 || col == 39) -> {}            // the spacers
+                else -> if (loseLetter == 0 || --loseLetter > 0) into.append(when (row) { "chq" -> col + 8; "chr" -> col + 48; else -> col + 88 }.toChar())
+            }
+        }
+
+        private fun say(t: Long, op: String) {
+            if (!mute) answers.addLast(t + lag to ChatStream.Heard("chatt", op, true, null, type, body.length, ChatStream.hash(body.toString()),
+                tgt.length, ChatStream.hash(tgt.toString()), if (into === tgt) "tgt" else "body"))
+        }
+
+        /** the checks asked by themselves (a retype's own 15 not counted; one asked again goes with a spacer in front) */
+        fun checks() = handed.count { it.size <= 2 && it.last() == "chq" to ChatStream.BODY }
+        fun sends() = handed.count { it == listOf("chq" to ChatStream.SEND) }
+    }
+
+    private fun stream(pc: Pc, goingOut: () -> Boolean = { pc.goingOut() }): ChatStream {
+        val taps: (List<Pair<String, Int>>, Long) -> Boolean = { c, g -> pc.hand(c, g) }
+        val s = made(taps, { streaming }, goingOut)
+        pc.chat = s
+        s.onEvent = { events += it }
+        return s
+    }
+
+    /** by reflection, so that this file also runs - and fails - on 1.0.62, whose ChatStream has no goingOut */
+    private fun made(taps: (List<Pair<String, Int>>, Long) -> Boolean, streaming: () -> Boolean, goingOut: () -> Boolean): ChatStream {
+        val now: () -> Long = { clock }
+        val c = ChatStream::class.java.constructors.first { k -> k.parameterTypes.none { it.simpleName == "DefaultConstructorMarker" } }
+        return c.newInstance(*listOf<Any>(taps, now, false, ChatStream.MAX, streaming, goingOut).take(c.parameterCount).toTypedArray()) as ChatStream
+    }
+
+    /** the time goes on in steps of 10 ms, the view's tick every half second; until [done] or for [ms] */
+    private fun run(pc: Pc, ms: Long, done: () -> Boolean = { false }) {
+        val end = clock + ms
+        while (clock < end && !done()) { clock += 10L; pc.step(); if (clock % 500L == 0L) pc.chat.tick() }
+    }
+
+    private fun text(letters: Int): String =
+        "All hands to the bridge: we kill off the rest, then meet at the inn. ".repeat(4).take(letters - 1) + "!"
+
+    /** [letters] typed in Guild and all landed but the one in the middle, lost on the way */
+    private fun typedWithALostLetter(pc: Pc, letters: Int, goingOut: () -> Boolean = { pc.goingOut() }): ChatStream {
+        val s = stream(pc, goingOut)
+        s.setType("GUILD")
+        pc.loseLetter = letters / 2
+        assertTrue(s.setBody(text(letters)))
+        run(pc, 200_000L) { pc.quiet() }
+        assertTrue(pc.quiet()); assertEquals(letters, s.body.length)
+        return s
+    }
+
+    /** each length on a PC that keeps its time and on one whose own waits run in 15.6 ms steps (21 ms more a tap); [check] gets the first
+     *  Send's outcome: the PC, what it was, and how long it took */
+    private fun eachLength(check: (pc: Pc, letters: Int, slow: Long, what: String, tookMs: Long) -> Unit) {
+        for (slow in listOf(0L, 21L)) for (letters in listOf(10, 30, 35, 80, 150, 250)) {
+            DeskClicks.reset(); events.clear()
+            val pc = Pc(slow)
+            val s = typedWithALostLetter(pc, letters)
+            pc.handed.clear()
+            val from = clock
+            assertTrue(s.send())
+            run(pc, 300_000L) { events.isNotEmpty() }
+            check(pc, letters, slow, "$letters letters, slow $slow", clock - from)
+        }
+    }
+
+    @Test fun anyLengthWithALostLetterGoesOutOnTheFirstSend() {
+        val came = LinkedHashMap<String, String>()
+        eachLength { pc, letters, _, what, took ->
+            came[what] = if (events == listOf<ChatStream.Event>(ChatStream.Event.Sent)) "sent" else "$events after $took ms"
+            if (came[what] == "sent") assertEquals("$what: said once, every letter", listOf(text(letters)), pc.said)
+            assertTrue("$what: never two Sends", pc.sends() <= 1)
+        }
+        assertEquals(came.keys.associateWith { "sent" }, came)
+    }
+
+    /** the check right behind a retype reaches the game: Desktop takes every part, nothing is asked twice, no wait but the letters' own */
+    @Test fun theCheckBehindARetypeIsNotLost() {
+        eachLength { pc, letters, slow, what, took ->
+            assertEquals("$what: refused by Desktop", emptyList<String>(), pc.refused)
+            assertEquals("$what: typed again once; asked, and asked behind it", 1 to 2, pc.chat.lastRetypes to pc.checks())
+            assertTrue("$what: $took ms", took <= (letters + 25) * (170L + slow) + 4_000L)
+        }
+    }
+
+    /** a voice line sent straight away: its letters are still going out when Send is pressed, and none is lost */
+    @Test fun aTextStillGoingOutIsWaitedFor() {
+        val pc = Pc()
+        val s = stream(pc)
+        s.setType("GUILD"); s.setBody(text(250))
+        assertTrue(s.send())
+        run(pc, 300_000L) { events.isNotEmpty() }
+        assertEquals(listOf<ChatStream.Event>(ChatStream.Event.Sent), events)
+        assertEquals(listOf(text(250)), pc.said)
+        assertEquals("asked once, never typed again", 1 to 0, pc.checks() to s.lastRetypes)
+    }
+
+    /** as before: a check that never arrived is asked once more, now counted from when the letters had gone out */
+    @Test fun aLostCheckIsStillAskedOnceMore() {
+        val pc = Pc()
+        val s = typedWithALostLetter(pc, 150)
+        val before = pc.checks()
+        pc.loseAsk = 3                                                    // the first check, the retype's own 15, then the check behind it
+        assertTrue(s.send())
+        run(pc, 300_000L) { events.isNotEmpty() }
+        assertEquals(listOf<ChatStream.Event>(ChatStream.Event.Sent), events)
+        assertEquals(listOf(text(150)), pc.said)
+        assertEquals("asked, asked behind the retype, asked once more", 3, pc.checks() - before)
+        assertEquals(1, pc.sends())
+    }
+
+    @Test fun aPcThatNeverAnswersStillEndsInNotSent() {
+        // the letters are pressed, but no answer ever comes: as before, 7 s and once more, whatever the length
+        for (letters in listOf(30, 250)) {
+            DeskClicks.reset(); events.clear()
+            val pc = Pc()
+            val s = typedWithALostLetter(pc, letters)
+            pc.mute = true
+            val from = clock
+            assertTrue(s.send())
+            run(pc, 300_000L) { events.isNotEmpty() }
+            assertEquals(listOf<ChatStream.Event>(ChatStream.Event.Refused(ChatStream.NO_ANSWER)), events)
+            assertTrue("$letters letters: ${clock - from} ms", clock - from in 14_000L..16_000L)
+            assertEquals("the text is kept", text(letters), s.body)
+            assertEquals("never sent", 0, pc.sends())
+        }
+        // it goes away in the middle of a retype: not the minute the letters would have taken
+        DeskClicks.reset(); events.clear()
+        val pc = Pc()
+        val s = typedWithALostLetter(pc, 250)
+        assertTrue(s.send())
+        run(pc, 10_000L)
+        assertTrue(events.isEmpty() && s.sending)
+        pc.gone()
+        val from = clock
+        run(pc, 300_000L) { events.isNotEmpty() }
+        assertEquals(listOf<ChatStream.Event>(ChatStream.Event.Refused(ChatStream.NO_ANSWER)), events)
+        assertTrue("${clock - from} ms", clock - from <= 25_000L)
+        assertEquals(0, pc.sends())
+    }
+
+    /** the taps' own word never ends (it hangs): the wait still does */
+    @Test fun aWordThatNeverEndsHoldsNothingForGood() {
+        for ((letters, atMost) in listOf(30 to 30_000L, 250 to 60_000L)) {
+            DeskClicks.reset(); events.clear()
+            val pc = Pc()
+            var hangs = false
+            val s = typedWithALostLetter(pc, letters) { hangs || pc.goingOut() }
+            hangs = true; pc.mute = true
+            val from = clock
+            assertTrue(s.send())
+            run(pc, 300_000L) { events.isNotEmpty() }
+            assertEquals(listOf<ChatStream.Event>(ChatStream.Event.Refused(ChatStream.NO_ANSWER)), events)
+            assertTrue("$letters letters: ${clock - from} ms", clock - from <= atMost)
+        }
+    }
+
+    @Test fun withoutAStreamNothingChanges() {
+        streaming = false
+        val cells = ArrayList<Pair<String, Int>>()
+        val s = made({ c, _ -> cells += c; true }, { streaming }, { true })
+        s.onEvent = { events += it }
+        s.setType("GUILD"); s.setBody(text(250))
+        cells.clear()
+        assertTrue(s.send())
+        clock += ChatStream.ANSWER_MS
+        s.tick()
+        assertTrue("4 s, whatever is on its way", events.isEmpty())
+        clock += 1
+        s.tick()
+        assertEquals(listOf<ChatStream.Event>(ChatStream.Event.Refused(ChatStream.NO_ANSWER)), events)
+        assertEquals("asked once", listOf("chq" to ChatStream.BODY), cells)
+        assertFalse(s.lastRefusal!!.streaming)
+        // a preset too
+        events.clear()
+        s.setType("PARTY")
+        assertTrue(s.quick(0))
+        clock += ChatStream.ANSWER_MS + 1
+        s.tick()
+        assertEquals(listOf<ChatStream.Event>(ChatStream.Event.Refused(ChatStream.NO_ANSWER)), events)
+    }
+
+    /** a preset on a stream waits for its type's answer from when the type has gone out, too */
+    @Test fun aPresetBehindALongLineWaitsForItsTurn() {
+        var out = true
+        val s = made({ _, _ -> true }, { true }, { out })
+        s.onEvent = { events += it }
+        s.setBody(text(150))                                              // on its way when the preset is picked
+        s.setType("PARTY")
+        assertTrue(s.quick(0))
+        repeat(30) { clock += 500; s.tick() }
+        assertTrue("15 s, the letters still going out", events.isEmpty())
+        out = false
+        clock += ChatStream.STREAM_ANSWER_MS; s.tick()
+        assertTrue(events.isEmpty())
+        clock += 1; s.tick()
+        assertEquals(listOf<ChatStream.Event>(ChatStream.Event.Refused(ChatStream.NO_ANSWER)), events)
+    }
+}

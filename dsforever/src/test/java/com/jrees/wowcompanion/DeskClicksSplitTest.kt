@@ -11,7 +11,8 @@ import org.junit.Test
  * Issue 738 (the player, 1.0.61: "Cannot send message via chat"; a long Guild message, streaming with Desktop clicks): Desktop refuses a
  * whole pad_click batch over PadClick.MaxTaps (32, "too_many") and one whose taps and the last second's clicks pass PadClick.MaxPerSecond
  * (25, "rate"). The Thor now sends a long batch as consecutive batches that fit, in order, the next only once the one before was
- * answered; the waits between taps are the batch's own; a part refused, cut short or unanswered stops the rest.
+ * answered; the waits between taps are the batch's own; a part refused, cut short or unanswered stops the rest. And (2026-12-21) a batch
+ * behind a long one is held until Desktop, which drops what waited 2.5 s in its queue, still takes it.
  */
 class DeskClicksSplitTest {
     @After fun clean() = DeskClicks.reset()
@@ -171,6 +172,52 @@ class DeskClicksSplitTest {
         split(listOf("chr" to 1), 1, listOf(0L))
         assertTrue("held ${clock - before} ms", clock - before in 1..DeskClicks.RATE_HOLD_MS)
         assertEquals(2, desk.sent.size)
+    }
+
+    /** Desktop with its queue (PadClicker): one batch after the other, each in its own time; one that waited more than 2.5 s there is dropped
+     *  ("stale"). Its answers come once the clock has reached them ([due]) */
+    private inner class QueueDesk : DeskClicks.Link {
+        private var free = 0L
+        private val answers = ArrayDeque<Pair<Long, JSONObject>>()
+        val pressed = ArrayList<Long>()
+        var stale = 0
+        override fun send(text: String): Boolean {
+            val m = JSONObject(text)
+            if (m.getString("t") != "pad_click") return true
+            val taps = m.getJSONArray("taps")
+            var t = maxOf(clock, free)
+            val r = JSONObject().put("id", m.getLong("id"))
+            if (t - clock > 2_500L) { stale++; r.put("state", "refused").put("why", "stale").put("n", 0) }
+            else {
+                for (i in 0 until taps.length()) { t += taps.getJSONObject(i).getLong("w"); pressed += t; t += 16L }
+                t += 30L; free = t
+                r.put("state", "done").put("n", taps.length())
+            }
+            answers.addLast(t to r)
+            return true
+        }
+        fun due() { while (answers.isNotEmpty() && answers.first().first <= clock) { val (t, r) = answers.removeFirst(); DeskClicks.onResult(r, now = t) } }
+    }
+
+    @Test fun aBatchBehindALongOneIsNeverDroppedAsTooOld() {
+        // issue 738: the chat's check (one tap) goes right behind the last part of a retype. Behind 16 taps and more it waited over 2.5 s in
+        // Desktop's queue and was dropped, so the game was never asked
+        for (n in 1..25) {
+            DeskClicks.reset(); clock += 10_000L
+            val desk = QueueDesk(); DeskClicks.link = desk
+            fun go(cells: List<Pair<String, Int>>) = DeskClicks.sendSplit(++ids, { ++ids }, cells, List(cells.size) { 1.0 to 1.0 }, waitsOf(cells, 150L),
+                1920.0, 1080.0, false, {}, clock = { desk.due(); clock }, sleep = { clock += it })
+            assertTrue(go(List(n) { "chr" to it }).ok)
+            val from = clock
+            assertTrue(go(listOf("chq" to 15)).ok)
+            val held = clock - from
+            clock += 10_000L; desk.due()
+            assertEquals("$n taps before it", 0, desk.stale)
+            assertEquals(n + 1, desk.pressed.size)
+            // held here instead of in Desktop's queue: it is still pressed straight after the long batch, and behind a short one it goes at once
+            assertEquals("$n taps before it: the last one's hold and the batch's rest", 46L, desk.pressed.last() - desk.pressed[n - 1])
+            if (n <= 9) assertEquals("$n taps before it", 0L, held)
+        }
     }
 
     @Test fun aRefusedPartStopsTheRest() {

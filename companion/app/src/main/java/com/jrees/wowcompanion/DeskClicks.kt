@@ -128,6 +128,8 @@ object DeskClicks {
                         var rest: List<Pair<String, Int>> = emptyList()) {
         /** issue 738: Desktop answered it ([sendSplit] waits for this before the next part) */
         val answered = CountDownLatch(1)
+        /** its own time on the PC: its waits, its presses' holds and the rest after it */
+        val ownMs: Long = waits.sum() + taps * HOLD_MS + TAIL_MS
         val seen = HashSet<Int>()               // the indexes of its cells the ring showed
         val landed: Boolean get() = seen.isNotEmpty()
         var result: String? = null
@@ -183,6 +185,10 @@ object DeskClicks {
     const val RATE_HOLD_MS = 3_000L
     /** a batch not answered after this no longer counts toward the per-second estimate */
     private const val PENDING_MS = 8_000L
+    /** issue 738 (2026-12-21): a batch goes to Desktop only once the ones before it need at most this much longer. Desktop drops a batch that
+     *  waited more than 2.5 s in its queue (PadClick.StaleS), so the chat's check right behind a retype's last part of 15 taps or more was
+     *  never pressed. Held here it is pressed at the same moment, straight after them (a second to spare: the PC's own waits can run long) */
+    private const val AHEAD_MS = 1_500L
     /** when Desktop pressed each recent click, estimated from its answers (late rather than early: the estimate only ever holds back) */
     private val pressedAt = ArrayList<Long>()
 
@@ -203,13 +209,25 @@ object DeskClicks {
         return pressedAt.size + batches.values.sumOf { if (it.result == null && now - it.at < PENDING_MS) it.taps else 0 }
     }
 
+    /** issue 738 (2026-12-21): how long Desktop still presses the batches it has and has not answered, one after the other, by their own time
+     *  (0 = none; one past its time counts nothing, so a PC that never answers is not waited for) */
+    @Synchronized fun leftMs(now: Long): Long {
+        var end = 0L
+        for (b in batches.values) {
+            if (b.at > now) continue                                    // (the clock was set back)
+            end = if (b.result != null) maxOf(end, b.doneAt) else maxOf(end, b.at) + b.ownMs
+        }
+        return (end - now).coerceAtLeast(0L)
+    }
+
     /** what [sendSplit] did: [ok] = every part handed over, [parts] sent, [tailMs] = the last part's own time (its waits and presses) */
     data class Split(val ok: Boolean, val parts: Int, val ids: List<Long>, val tailMs: Long)
 
     /**
      * Batch [firstId] to Desktop (TapBridge's worker, after the quiet pad), in parts that fit Desktop's limits (above): each part the
-     * most taps the per-second estimate allows ([rateUsed]; up to [MAX_TAPS]), held up to [RATE_HOLD_MS] while none fit; the next part
-     * only once Desktop answered this one "done". [nextId] gives each later part its id, [onPart] is told each part before it goes.
+     * most taps the per-second estimate allows ([rateUsed]; up to [MAX_TAPS]), held up to [RATE_HOLD_MS] while none fit or the batches
+     * before it still need more than [AHEAD_MS]; the next part only once Desktop answered this one "done". [nextId] gives each later part
+     * its id, [onPart] is told each part before it goes.
      * Every stop reaches [onFail] once (a refusal through [onResult], as before). Blocks the calling thread while it waits for answers.
      */
     fun sendSplit(firstId: Long, nextId: () -> Long, cells: List<Pair<String, Int>>?, pts: List<Pair<Double, Double>>, waits: List<Long>,
@@ -223,7 +241,7 @@ object DeskClicks {
         while (s < n) {
             val heldFrom = clock()
             var room = MAX_PER_SECOND - rateUsed(heldFrom)
-            while (room < 1 && clock() - heldFrom < RATE_HOLD_MS) { sleep(50L); room = MAX_PER_SECOND - rateUsed(clock()) }
+            while ((room < 1 || leftMs(clock()) > AHEAD_MS) && clock() - heldFrom < RATE_HOLD_MS) { sleep(50L); room = MAX_PER_SECOND - rateUsed(clock()) }
             if (room < 1) room = MAX_PER_SECOND
             val e = s + minOf(MAX_TAPS, room, n - s)
             val id = if (ids.isEmpty()) firstId else nextId()
@@ -237,7 +255,7 @@ object DeskClicks {
                 return Split(false, ids.size, ids, 0L)
             }
             ids += id
-            val own = w.sum() + (e - s) * HOLD_MS + TAIL_MS
+            val own = b.ownMs
             if (e >= n) return Split(true, ids.size, ids, own)
             runCatching { b.answered.await(own + answerMs, TimeUnit.MILLISECONDS) }
             // no answer in time: the rest is forgotten here (a late "partial" never sends it either)
