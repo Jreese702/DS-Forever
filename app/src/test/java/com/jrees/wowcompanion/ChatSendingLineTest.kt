@@ -279,8 +279,10 @@ class ChatSendingLineTest {
             assertEquals(if (spoken) "" else "a long message of a hundred letters", field("typed").get(v))
             assertEquals("SAY", field("type").get(v))
             // the Send handed over already: it goes, nothing is stopped
-            home.clear(); call(v, "setTyped", "omw"); call(v, "doSend"); answer(v, "body", ty = "SAY")
-            v.leaveSending(); assertTrue(stream.sending && home.isEmpty())
+            home.clear(); call(v, "setTyped", "omw"); call(v, "doSend")
+            for (n in 1..4) if (stream.canCallBack) answer(v, "body", ty = "SAY")       // (the text typed anew asks once more before the check)
+            assertTrue("its Send is out: $taps", stream.sending && !stream.canCallBack && taps.last() == send)
+            v.leaveSending(); assertTrue("$home", stream.sending && home.isEmpty())
         }
     }
 
