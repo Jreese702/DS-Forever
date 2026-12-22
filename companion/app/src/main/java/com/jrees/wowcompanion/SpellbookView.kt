@@ -110,12 +110,12 @@ class SpellbookView(
      * The columns come from the spells doc (`win`); an older addon without them: the old cells (spells 0 / 1, talents 0).
      * The trainer's lend never opens the game's book over the trainer window. True when a tap went out.
      */
-    fun enterRoom(talents: Boolean): Boolean {
+    fun enterRoom(talents: Boolean, again: Boolean = false): Boolean {
         if (ctl?.via == "trainer") return false
         val w = book?.win ?: emptyMap()
         val cell = if (talents) w["topen"]?.let { "spells" to it } ?: (TalentsModel.ROW_ACTIONS to TalentsModel.PAD_OPEN)
                    else "spells" to (w["open"] ?: SPELLS_OPEN_CELL)
-        val sent = padTabCells(listOf(cell))
+        val sent = padTabCells((if (cell.first == "spells") SpellsModel.backCells(w, again) else emptyList()) + cell)     // [again]: RoomBack
         Log.i(TAG, "room enter (${if (talents) "talents" else "book"}): ${cell.first} ${cell.second} ${if (sent) "tapped" else "not sent"}")
         return sent
     }

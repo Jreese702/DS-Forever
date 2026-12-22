@@ -32,7 +32,9 @@ by the app's own taps; "drawn" = shown with an alpha above 0 at the end of the v
  16. the pause wheel: up over a room as a fight starts, its pick goes Home; Start right after the touch: nothing drawn, nobody left holding;
  17. a room waiting behind an NPC window, displaced there by another: what our tap opened stays dark and is named;
  18. the proof comes after the bags' document (a login after a game update): the app hears that the bags' doors work now;
- 19. no lockdown breach, no spied call, no Lua error.
+ 19. a room entered again after such a window (RoomBack.kt; Book b113's `back` pick) stands where the player was - the Controller room's tab, row
+     and button, the Spellbook's spell, the talent - and an ordinary opening starts as ever;
+ 20. no lockdown breach, no spied call, no Lua error.
 
     python -B tools/test_room_first_open_world.py          (INTERACT_LUA=<i202's file>: the breakage)
 """
@@ -643,7 +645,111 @@ check((a, b) == (False, True) and m == n + 1 and len(docs(L, 0, 'full')) == m, "
       (a, b, n, m, len(docs(L, 0, 'full'))))
 bad.update(clean(L))
 
-# ---------------------------------------------------------------- 19.
-check(bad == {}, "19. no lockdown breach, no spied call, no Lua error in any of them", bad)
+# ---------------------------------------------------------------- 19. entered again after a loot or NPC window: the place kept
+BOOKED = r"""
+rawset(_G, "C_SpellBook", { GetNumSpellBookSkillLines = function() return 2 end,
+    GetSpellBookSkillLineInfo = function(k) return { name = "Line " .. k, itemIndexOffset = (k - 1) * 4, numSpellBookItems = 4, shouldHide = false } end,
+    GetSpellBookItemInfo = function(slot) return { itemType = 1, spellID = 100 + slot, actionID = 100 + slot, name = "Spell " .. slot, isPassive = false } end })
+local list = { { id = 1, g = 1, c = 1, r = 1 }, { id = 2, g = 1, c = 1, r = 2 }, { id = 3, g = 1, c = 1, r = 3 } }
+local sel, school = nil, 1
+WowCompanion.talents = { setOpen = function() end, isOpen = function() return true end, nodes = function() return list end, school = function() return school end,
+    schools = function() return 1 end, selected = function() return sel end, select = function(id) sel = id end, busy = function() return false end,
+    staged = function() return false end, showSchool = function() end }
+"""
+
+
+def place(L):
+    """where the controller's cursor is: the room, and the place in it"""
+    s, p = last(L, 'spellsctl').get('ctl', {}), last(L, 'padtabctl').get('c', {})
+    if s.get('croom'):
+        return ("croom",) + tuple(p.get(k) for k in ('view', 'focus', 'set', 'pos', 'sw', 'rplate'))
+    if s.get('pg') == "talents":
+        return ("talents", last(L, 'talentsctl').get('c', {}).get('focus'), L.eval('WowCompanion.talents.selected()'))
+    return ("book", s.get('line'), s.get('page'), s.get('idx'), s.get('tabs'))
+
+
+def enter(L, key, back=False):
+    """ControllerView / SpellbookView.enterRoom: its own way in, for RoomBack the pick right before it"""
+    win = L.eval('WowCompanion.spellsWinCols')
+    for k in (["back"] if back else []) + [key]:
+        tap(L, "spells", int(win[k]), 0.05)
+
+
+def booked():
+    L = ready(more=BOOKED)
+    L.eval('function(src, name) local f, e = loadstring(src, name); if not f then error(e) end; f("WowCompanionSpells") end')(
+        open(os.path.join(ADDONS, "WowCompanionSpells", "TalentsCtl.lua"), encoding="utf-8").read(), "@TalentsCtl.lua")
+    return L
+
+
+B_CROOM = [("padtab", c) for c in (39, 30, 39, 2, 39, 38, 2)]                     # ControllerView's settings right behind the croom tap
+WALKS = {                                                                        # the room, the presses to its place
+    "croom": (["PADRSHOULDER"], ["PADDDOWN"], ["PADDDOWN", "PADDDOWN"], ["PADRSHOULDER", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDLEFT"],
+              ["PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDDOWN"]),
+    "open": (["PADDDOWN"], ["PADDDOWN", "PADDRIGHT", "PADDRIGHT"], ["PADDRIGHT"], ["PADDRIGHT", "PADDDOWN", "PADDRIGHT"]),
+    "topen": (["PADDDOWN"], ["PADDDOWN", "PADDDOWN"], ["PADDUP"]),
+}
+for what, (on, off) in OVER.items():
+    for key, walks in WALKS.items():
+        for walk in walks:
+            L = booked()
+            enter(L, key)
+            start = place(L)
+            for k in walk:
+                L.eval('hwPress')(k)
+            at = place(L)
+            L.execute(on + '; advance(1)')
+            over = holder(L)
+            L.execute(off + '; advance(0.7)')
+            enter(L, key, back=True)
+            if key == "croom":
+                for (row, col) in B_CROOM:
+                    tap(L, row, col, 0.4)
+            check(over == "npc" and holder(L) == "spells" and at != start and place(L) == at, "19. %s over %s at %s: the same place after it" % (what, key, "/".join(walk)),
+                  (start, at, over, holder(L), place(L)))
+            # left with a tap, opened as ever: from the start
+            tap(L, "spells", int(L.eval('WowCompanion.spellsWinCols').close), 0.6)
+            enter(L, key)
+            now = place(L)                                                       # (the book keeps its page, as ever: the cursor on its tab)
+            check(now[1:3] == start[1:3] if key == "croom" else now[1] == start[1] if key == "topen" else now[4] is True,
+                  "19. ... an ordinary opening of %s starts where it always does" % key, (start, place(L)))
+            bad.update(clean(L))
+L = booked()                                                                     # an open chooser: closed, the button under it kept
+enter(L, "croom")
+for k in ("PADRSHOULDER", "PADDDOWN", "PADDDOWN", "PADDDOWN", "PADDLEFT"):
+    L.eval('hwPress')(k)
+at = place(L)
+L.execute('WowCompanion.padTabCtl.chooseOpen()')
+c = last(L, 'padtabctl')['c'].get('chooser')
+L.execute(OVER["loot"][0] + '; advance(1); ' + OVER["loot"][1] + '; advance(0.7)')
+enter(L, "croom", back=True)
+now = last(L, 'padtabctl')['c']
+check(c is not None and now.get('chooser') is None and (now.get('view'), now.get('pos')) == (at[1], at[4]), "19. a chooser that was open: closed, its button kept",
+      (c, at, now.get('view'), now.get('pos'), now.get('focus')))
+bad.update(clean(L))
+L = booked()                                                                     # the room left under the loot window and touched again: a fresh one
+enter(L, "croom")
+start = place(L)
+for k in ("PADRSHOULDER", "PADDDOWN"):
+    L.eval('hwPress')(k)
+L.execute(OVER["loot"][0] + '; advance(1)')
+enter(L, "croom")
+L.execute(OVER["loot"][1] + '; advance(0.7)')
+enter(L, "croom", back=True)
+check(holder(L) == "spells" and place(L) == start, "19. the Controller room touched anew under the loot window: it starts as ever", (start, place(L), holder(L)))
+bad.update(clean(L))
+L = booked()                                                                     # refused once (another room had it): the second try still knows
+enter(L, "croom")
+L.eval('hwPress')("PADRSHOULDER")
+at = place(L)
+L.execute(OVER["loot"][0] + '; advance(1)')
+enter(L, "croom", back=True)
+L.execute(OVER["loot"][1] + '; advance(0.7)')
+enter(L, "croom", back=True)
+check(holder(L) == "spells" and place(L) == at, "19. a try that came too early: the place is still there for the next", (at, place(L), holder(L)))
+bad.update(clean(L))
+
+# ---------------------------------------------------------------- 20.
+check(bad == {}, "20. no lockdown breach, no spied call, no Lua error in any of them", bad)
 print("%d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)

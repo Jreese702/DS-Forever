@@ -103,6 +103,17 @@ class RoomBackTest {
         a.opened(9_000L); assertFalse(a.late(true, false, 9_000L + SpellsAsk.LATE_MS + 1))
     }
 
+    /** the word that the room keeps its place: only for this re-entry, only with an add-on that knows it, right before the room's way in */
+    @Test fun itsPlaceIsKept() {
+        val win = mapOf("open" to 0, "croom" to 9, "cast" to 6, "back" to 6)
+        assertEquals(listOf("spells" to 6), SpellsModel.backCells(win, back = true))
+        assertTrue(SpellsModel.backCells(win, back = false).isEmpty())
+        assertTrue(SpellsModel.backCells(win - "back", back = true).isEmpty())
+        assertTrue(SpellsModel.backCells(null, back = true).isEmpty())
+        val b = SpellsModel.parse(org.json.JSONObject("""{"type":"spells","v":"s22","s":{"lines":[],"win":{"open":0,"croom":9,"back":6}}}"""))
+        assertEquals(6, b?.win?.get("back"))
+    }
+
     @Test fun theHostWiresIt() {
         val src = listOf("../companion/app/src/main/java/com/jrees/wowcompanion", "companion/app/src/main/java/com/jrees/wowcompanion")
             .map { File(it) }.first { it.isDirectory }
@@ -113,6 +124,6 @@ class RoomBackTest {
         // after every room change the same document makes (B on the window shows Home first)
         assertTrue(h.indexOf("if (homeView.backToHome(msg, current)) {") in 0 until h.indexOf("roomBack.note(holderNow, room.name, leftWindows.ofRoom(room.name)"))
         assertTrue(h.contains("roomBack.due(room.name, busy = padOwner.mode != null, now = SystemClock.uptimeMillis())"))
-        assertTrue(h.contains("handOver(RoomHandOver.enter(RoomHandOver.Kind.OTHER, handKind(room), same = false, h = handHeld()))"))
+        assertTrue(h.contains("handOver(RoomHandOver.enter(RoomHandOver.Kind.OTHER, handKind(room), same = false, h = handHeld()), again = true)"))
     }
 }

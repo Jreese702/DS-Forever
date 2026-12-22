@@ -139,9 +139,11 @@ class ControllerView(
     // ---------------------------------------------------------------- Home's calls
 
     /** Into the room (every route: the bar, touch): the addon takes the controller and opens the page. True when the tap went out. An
-     *  older addon without the "croom" column: the Controller tab's own touch-open (the page lit, Down enters it). */
-    fun enterRoom(): Boolean {
+     *  older addon without the "croom" column: the Controller tab's own touch-open (the page lit, Down enters it).
+     *  [again] = the room stayed on screen under a loot or NPC window (RoomBack): it keeps its tab, its view and its button. */
+    fun enterRoom(again: Boolean = false): Boolean {
         val col = book?.win?.get("croom")
+        val back = if (col == null) emptyList() else SpellsModel.backCells(book?.win, again && !castBarWanted)
         // p53: the bar's setting (a no-action pick), right behind the room's hold; p55: Show in combat too (the add-on's lock of In combat > Tap to cast)
         val cbOn = barOn()
         val show = showOn()
@@ -161,16 +163,16 @@ class ControllerView(
         // cb23 the padtab row is spaced (TapSpacing.ROWS), so the settings' three 39s put a croom tap behind them ~0.8 s after the
         // touch - nobody held the controller meanwhile and the router's bare D-pad Right was the toolbar's "map" (Home's map module).
         // The croom tap goes first now (the settings' codes need no room: Book b60 / b70 / b71); the Tap to cast open stays last
-        val cells = if (col != null) listOf("spells" to col) + pre + after
+        val cells = if (col != null) back + ("spells" to col) + pre + after
                     else (if (page.needsLayout()) listOf(page.layoutCell()) else emptyList()) + (PadMapModel.ROW to PadMapModel.COL_OPENED)
         val sent = onPadCells(cells)
         if (sent && col != null) { cbSent = cbOn; showSent = show; pshowSent = pshow; if (more != null) moreSent = more }
         if (sent && col != null) castBarWanted = false                    // once: this open (on the tab when it shows)
         if (sent && col != null) { lastCbsn = null; lastCbon = null; lastCbpn = null }       // p56: the counts start again
-        if (sent && col != null) page.showTabLocal(if (toCb) castBarView else PadMapModel.TABS[0])      // p17: it opens on WoW Defaults, shown at the tap
+        if (sent && col != null && back.isEmpty()) page.showTabLocal(if (toCb) castBarView else PadMapModel.TABS[0])      // p17: it opens on WoW Defaults, shown at the tap
         if (sent && toCb && castBarChooser && xb <= 1) page.chooserOnEcho(castBarView, castBarSlot)              // cb20: Home's + : its chooser at once
         if (sent && col != null) { castBarSlot = 1; castBarChooser = false }
-        Log.i(TAG, "controller room enter: ${cells.last()} ${if (sent) "tapped" else "not sent"}")
+        Log.i(TAG, "controller room enter${if (back.isEmpty()) "" else " (again: its place kept)"}: ${cells.last()} ${if (sent) "tapped" else "not sent"}")
         page.setActive(isShown)
         return sent
     }
