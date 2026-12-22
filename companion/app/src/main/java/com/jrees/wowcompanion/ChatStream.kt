@@ -38,6 +38,8 @@ class ChatStream(
     private val maxLen: Int = MAX,
     /** issue 708: the game is streamed from a PC (PlayGate.streamingNow): answers take longer, so the wait is longer and a lost check is asked again */
     private val streaming: () -> Boolean = { false },
+    /** issue 738: the taps handed over are still going out to the PC (TapBridge.goingOut); asked only while [streaming] */
+    private val goingOut: () -> Boolean = { false },
 ) {
     companion object {
         const val BACK = 12; const val CLEAR = 13; const val TGT = 14; const val BODY = 15; const val SEND = 23
@@ -53,6 +55,9 @@ class ChatStream(
         const val ANSWER_MS = 4000L
         /** issue 708: the same wait while the game is streamed from a PC (the stream's own delay both ways) */
         const val STREAM_ANSWER_MS = 7000L
+        /** issue 738: the longest the wait stays open for taps still going out: half as long again as their least time ([busy]: a tap counted as
+         *  150 ms here takes the PC 166 and more) and this much, should [goingOut] ever hang */
+        const val GOING_SLACK_MS = 5000L
         /** issue 708: the refusals' wording (never "the add-on" alone: a player read that as "the add-on is not working") */
         const val NO_ANSWER = "No answer from the game. Try Send again."
         const val LETTERS_LOST = "Some letters were lost on the way. Try Send again."
@@ -162,7 +167,8 @@ class ChatStream(
     /** issue 708: the last refusal's facts, set just before its [Event.Refused] */
     var lastRefusal: Refusal? = null; private set
 
-    /** issue 708: how long a check or a send may go unanswered: longer while streaming, today's timing on the device */
+    /** issue 708: how long a check or a send may go unanswered: longer while streaming (and counted from when its taps have gone out: [tick]),
+     *  today's timing on the device */
     fun answerMs(): Long = if (isStreaming()) STREAM_ANSWER_MS else ANSWER_MS
     /** issue 708: the no-answer wording: Chat's own sends say "Try Send again", a [field] stream the plain words */
     private fun noAnswer() = if (field) NO_ANSWER_FIELD else NO_ANSWER
@@ -271,7 +277,12 @@ class ChatStream(
     private fun busy(n: Int, gap: Long) {
         val t = now()
         busyUntil = maxOf(busyUntil, t) + REST_MS + (n - 1).coerceAtLeast(0) * gap
+        goingUntil = maxOf(goingUntil, t + (busyUntil - t) * 3 / 2 + GOING_SLACK_MS)
     }
+
+    /** issue 738: the latest the taps handed over may count as still going out, and when they last did ([tick]) */
+    private var goingUntil = 0L
+    private var goingAt = 0L
 
     /** how long the taps handed over so far still take to land (0 = all landed, as far as the least times tell) */
     fun copyLeftMs(): Long = (busyUntil - now()).coerceAtLeast(0L)
@@ -446,7 +457,11 @@ class ChatStream(
     fun tick() {
         val t = now()
         val wait = answerMs()
-        if (step != Step.NONE && t - stepAt > wait) {
+        // issue 738 (2026-12-21): the wait starts once the taps have gone out. A long message takes up to a minute on a stream; typed again after
+        // a lost letter it outlasted the wait, and the first Send ended in "Not sent" while its letters were still landing
+        if (goingAt > t) goingAt = 0L                          // (the clock was set back: every later wait would last until it had caught up)
+        if (t < goingUntil && isStreaming() && goingOut()) goingAt = t
+        if (step != Step.NONE && t - maxOf(stepAt, goingAt) > wait) {
             val was = step
             pendingBody = 0             // whatever was lost stays lost: the next send starts counting afresh
             // issue 708: while streaming, a check nobody answered is asked ONCE more (a check is no game action; a Send never is)
@@ -456,7 +471,7 @@ class ChatStream(
                 refuse(noAnswer(), "no_answer", if (was == Step.CHECK) "check" else "send", checkStart)
             }
         }
-        if (pendingQuick >= 0 && t - quickAt > wait) {
+        if (pendingQuick >= 0 && t - maxOf(quickAt, goingAt) > wait) {
             pendingQuick = -1
             refuse(noAnswer(), "no_answer", "quick", quickAt)
         }

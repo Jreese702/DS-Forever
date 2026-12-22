@@ -338,8 +338,10 @@ class HomeRadialView(
      * answer (guestack free) confirms it; none within [FREE_CHECK_MS] = sent again, twice at most.
      */
     private fun free(attempt: Int) {
-        val mine = ++freeTry; freed = false
-        settled { sendFree(mine, attempt) }
+        val mine = ++freeTry; freed = false                      // (at once: [done] keeps the reader for a free still to come)
+        // issue 744 (2026-12-21): posted, so it runs after the close's done(). A finger's pick leaves no button to wait for, and with the sticks
+        // at rest sendFree ran inside close() itself: the wheel was still open there, it read "reopened", and the controller was never let go
+        post { settled { sendFree(mine, attempt) } }
     }
 
     private fun sendFree(mine: Int, attempt: Int) {

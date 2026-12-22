@@ -197,6 +197,8 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         override fun run() {
             sendEnabled = GameInput.live()
             stream.tick()
+            // issue 738 (2026-12-21): "Sending…" stays while it is true (a long message takes up to a minute to go out on a stream)
+            if (noticeUntil != 0L && notice == "Sending…" && stream.sending) noticeUntil = System.currentTimeMillis() + 1000L
             if (noticeUntil in 1..System.currentTimeMillis()) { noticeUntil = 0; invalidate() }
             if (isAttachedToWindow && !watchPaused) postDelayed(this, 500)
         }
@@ -414,7 +416,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     // ---- the add-on's half
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val tips = ChatLinks.Tips<JSONObject>(300)
-    private val stream = ChatStream({ cells, gap -> tapper(cells, gap) }, streaming = { PlayGate.streamingNow() })
+    private val stream = ChatStream({ cells, gap -> tapper(cells, gap) }, streaming = { PlayGate.streamingNow() }, goingOut = { TapBridge.goingOut() })
     private var notice = ""
     private var noticeUntil = 0L
 

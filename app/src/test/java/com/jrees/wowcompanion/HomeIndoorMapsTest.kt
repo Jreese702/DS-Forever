@@ -47,6 +47,8 @@ import java.util.zip.Deflater
  * player stands on neither the game's art nor a plan. The Ruins of Lordaeron (Tirisfal's map) never get the Undercity's art or dark,
  * even where the game says indoors there (its throne room).
  *
+ * Issue 741 (2026-12-21): two rooms of two floors beside the shop; a floor picked by its slab in one room never shows in the next.
+ *
  * With IA_ART_ROOT (an art folder: interiors/, wmominimap.json, wmomm/, worldmap/, minimap/, ui/, fonts/) and IA_SHOTS_DIR, [shots]
  * draws Ironforge's ring, the Great Forge, an entrance hall, a shop and a spot no art covers, the Undercity and a Stormwind building on
  * both maps from the PC's own data.
@@ -232,6 +234,12 @@ class HomeIndoorMapsTest {
         var painted = 0
         /** the width of every flat cyan tile drawn through a matrix (the review's test floors; a tile decoded at half size is half as wide) */
         val widths = ArrayList<Int>()
+        /** issue 741: every rounded box's rim (the floor slabs among them) with its colour, in drawing order */
+        val rims = ArrayList<Pair<RectF, Int>>()
+        override fun drawRoundRect(rect: RectF, rx: Float, ry: Float, paint: Paint) {
+            if (paint.style == Paint.Style.STROKE) rims += RectF(rect) to paint.color
+            super.drawRoundRect(rect, rx, ry, paint)
+        }
         override fun drawText(text: String, x: Float, y: Float, paint: Paint) { texts += text; super.drawText(text, x, y, paint) }
         override fun drawBitmap(bitmap: Bitmap, matrix: Matrix, paint: Paint?) {
             if (bitmap.width == bitmap.height && (bitmap.width == 256 || bitmap.width == 128)) tiles++
@@ -731,6 +739,151 @@ class HomeIndoorMapsTest {
         assertEquals(0, q.painted)
         assertTrue("outside the capitals: no capital's dark (${backing(q.b)})", backing(q.b) < 0.01)
         assertTrue("the note: ${q.texts}", q.texts.contains("No indoor map here yet"))
+    }
+
+    // ---------------------------------------------------------------- issue 741: a floor picked by hand, then the next room
+
+    private val INN = "7801267_d0_r11"
+    private val HOUSE = "7801267_d0_r12"
+
+    /** a house and an inn of two floors each, in a row with the one-floor shop (house | inn | shop), no open air between them */
+    private fun twoFloorRooms() {
+        val b = File(root, "interiors/buildings/$BDIR"); val snap = File(root, "interiors/snapshots/$GEN")
+        val mf = File(snap, "models_0.json"); val pf = File(snap, "places_0.json")
+        val models = JSONObject(mf.readText()); val places = JSONObject(pf.readText())
+        for ((key, r) in listOf(INN to doubleArrayOf(-340.0, -320.0, -10.0, 10.0), HOUSE to doubleArrayOf(-360.0, -340.0, -10.0, 10.0))) {
+            File(b, "$key.grid").writeBytes(grid(20, 20) { _, _ -> true })
+            png(File(b, "$key.png"), 40, 40, Color.rgb(120, 90, 60)); png(File(b, "${key}_up.png"), 40, 40, Color.rgb(60, 90, 120))
+            val (m, p) = place(key, r, "$key.grid", 20, 20)
+            val floors = m.getJSONArray("levels")
+            floors.put(JSONObject(floors.getJSONObject(0).toString()).put("z0", 6).put("z1", 13).put("zlo", 7).put("zhi", 8).put("img", "$BDIR--${key}_up.png"))
+            models.put(key, m); places.getJSONArray("0").put(p)
+        }
+        mf.writeText(models.toString()); pf.writeText(places.toString())
+    }
+
+    /** the player in the middle of the house (-350), the inn (-330) or the shop (-310) */
+    private fun at(lx: Double) = doc(wx(lx, 0.0), wy(lx, 0.0))
+
+    private fun privateOf(v: MapView, name: String): Any? = MapView::class.java.getDeclaredField(name).apply { isAccessible = true }.get(v)
+    private fun heightsRead(v: MapView, key: String) = (privateOf(v, "gridCache") as Map<*, *>).containsKey(key)
+    @Suppress("UNCHECKED_CAST")
+    private fun slabs(v: MapView) = privateOf(v, "spine") as List<RectF>
+
+    /** the open map's floor slabs in a new frame, the highest floor first: which have the gold rim (the floor shown) */
+    private fun gold(v: MapView): List<Boolean> {
+        val rims = frame(v, 1240, 1000).rims
+        return slabs(v).map { r -> rims.last { it.first == r }.second == Color.parseColor("#FFD100") }
+    }
+
+    /** a finger on slab [i] (0 = the highest floor) */
+    private fun tapSlab(v: MapView, i: Int) {
+        val r = slabs(v)[i]
+        for (a in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+            val t = android.os.SystemClock.uptimeMillis()
+            val e = android.view.MotionEvent.obtain(t, t, a, r.centerX(), r.centerY(), 0)
+            v.dispatchTouchEvent(e); e.recycle()
+        }
+    }
+
+    private fun lay(v: MapView, w: Int, h: Int) {
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+        v.layout(0, 0, w, h)
+    }
+
+    /** the open map in the inn (its height file read, the player on the ground floor), floor 2 picked by its slab */
+    private fun pickedUpstairs(): MapView {
+        twoFloorRooms()
+        val inn = at(-330.0)
+        val v = map(false, 1240, 1000, inn)
+        waitRooms(v, inn)
+        assertEquals(INN, pickedKey(v, inn))
+        settle(v, 1240, 1000) { heightsRead(v, INN) }
+        v.update(inn, 0)
+        assertEquals("the ground floor, by the tracker", listOf(false, true), gold(v))
+        tapSlab(v, 0)
+        assertEquals("floor 2, picked by hand", listOf(true, false), gold(v))
+        return v
+    }
+
+    /**
+     * the crash ("Index: 1, Size: 1"): floor 2 picked in the inn, then a step into the one-floor shop. The room is the shop at once, its
+     * height file is still being read (the looper does not run here, so it cannot have landed): the next frame drew floor 2 of the shop
+     */
+    private fun nextRoomCase(compact: Boolean, w: Int, h: Int) {
+        if (System.getenv("IA_ART_ROOT") != null) return
+        val v = pickedUpstairs()
+        if (compact) { v.compact = true; lay(v, w, h); frame(v, w, h) }          // the big map closed again: Home's small one
+        val shop = at(-310.0)
+        v.update(shop, 0)
+        assertEquals(SHOP, pickedKey(v, shop))
+        assertFalse("its height file is not read yet", heightsRead(v, SHOP))
+        frame(v, w, h)
+        frameZoom(v, shop)                                                        // the automatic zoom's framing asks for the floor too
+        val floor = MapView::class.java.declaredMethods.first { it.name == "floorBlend" }.apply { isAccessible = true }
+            .invoke(v, placeHere.invoke(v, shop)) as FloatArray
+        assertEquals("the shop's own floor", listOf(0f, 0f), floor.take(2))
+    }
+
+    @Test fun aPickedFloorDoesNotCrashTheNextRoomHome() = nextRoomCase(true, 520, 420)
+    @Test fun aPickedFloorDoesNotCrashTheNextRoomOpenMap() = nextRoomCase(false, 1240, 1000)
+
+    /** a pick left from the inn is none in the house next to it: not shown there, and the first tap on floor 2 picks it (it said "off") */
+    @Test fun aPickLeftFromTheLastRoomNeverTurnsTheNextTapIntoOff() {
+        if (System.getenv("IA_ART_ROOT") != null) return
+        val v = pickedUpstairs()
+        val house = at(-350.0)
+        v.update(house, 0)
+        assertEquals(HOUSE, pickedKey(v, house))
+        assertFalse("its height file is not read yet", heightsRead(v, HOUSE))
+        assertEquals("nobody picked a floor in this room", listOf(false, true), gold(v))
+        tapSlab(v, 0)
+        assertEquals("the first tap picks floor 2", listOf(true, false), gold(v))
+        // its height file lands and the position goes on: the pick was made in this room, so it stays
+        settle(v, 1240, 1000) { heightsRead(v, HOUSE) }
+        repeat(3) { v.update(house, 0) }
+        assertEquals("still floor 2", listOf(true, false), gold(v))
+        tapSlab(v, 0)
+        assertEquals("a second tap: automatic again", listOf(false, true), gold(v))
+    }
+
+    /** as before: a pick holds while the player walks about its room, and goes with the room; the log says each once */
+    @Test fun aPickHoldsInItsRoomAndGoesWithIt() {
+        if (System.getenv("IA_ART_ROOT") != null) return
+        fun said() = org.robolectric.shadows.ShadowLog.getLogsForTag("WCMAP").map { it.msg }.filter { it.startsWith("map: floor") }
+        org.robolectric.shadows.ShadowLog.clear()
+        val v = pickedUpstairs()
+        val inn = at(-330.0); val shop = at(-310.0); val hall = doc(wx(-150.0, 150.0), wy(-150.0, 150.0))
+        repeat(5) { v.update(inn, 0); ShadowLooper.idleMainLooper(); frame(v, 1240, 1000) }
+        assertEquals("held", listOf(true, false), gold(v))
+        assertEquals(listOf("map: floor 2 of 2 picked by hand ($INN)"), said())
+        // into the shop, its height file read: let go there, and automatic again back in the inn
+        v.update(shop, 0); settle(v, 1240, 1000) { heightsRead(v, SHOP) }; v.update(shop, 0)
+        v.update(inn, 0)
+        assertEquals("let go in the next room", listOf(false, true), gold(v))
+        assertEquals(2, said().size)
+        // out into the hall (no room of ours): the same
+        tapSlab(v, 0)
+        assertEquals(listOf(true, false), gold(v))
+        v.update(hall, 0); v.update(inn, 0)
+        assertEquals("let go outside the rooms", listOf(false, true), gold(v))
+        assertEquals("one line a change: ${said()}", 4, said().size)
+    }
+
+    /** review: a room whose height file cannot be read is never tracked: outside it its pick was kept, and floor 2 was on again at the next visit */
+    @Test fun aPickInARoomWithNoHeightFileGoesWithItToo() {
+        if (System.getenv("IA_ART_ROOT") != null) return
+        twoFloorRooms()
+        assertTrue(File(root, "interiors/buildings/$BDIR/$INN.grid").delete())
+        val inn = at(-330.0); val hall = doc(wx(-150.0, 150.0), wy(-150.0, 150.0))
+        val v = map(false, 1240, 1000, inn)
+        waitRooms(v, inn)
+        assertEquals(INN, pickedKey(v, inn))
+        assertEquals("nothing says which floor", listOf(false, false), gold(v))
+        tapSlab(v, 0)
+        assertEquals("floor 2, picked by hand", listOf(true, false), gold(v))
+        v.update(hall, 0); v.update(inn, 0)
+        assertEquals("let go outside the rooms", listOf(false, false), gold(v))
     }
 
     // ---------------------------------------------------------------- the shots (the PC's own data)

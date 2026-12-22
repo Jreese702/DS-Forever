@@ -390,6 +390,21 @@ object TapBridge {
     }
     private var batchSeq = 0L
 
+    /** issue 738 (2026-12-21): the click batches handed over and not done yet: on the worker, in the shell, being sent to Desktop in parts */
+    private val undone = java.util.concurrent.atomic.AtomicInteger()
+
+    /**
+     * Taps handed over so far are still going out: a batch is not done ([undone]), or Desktop still has taps of one to press
+     * (DeskClicks.leftMs). The chat waits for the game's answer only from then on (ChatStream.tick).
+     */
+    fun goingOut(): Boolean = undone.get() > 0 || DeskClicks.leftMs(System.currentTimeMillis()) > 0L
+
+    /** [run] on the worker, counted in [undone] until it ends */
+    private fun counted(run: () -> Unit) {
+        undone.incrementAndGet()
+        worker.execute { try { run() } finally { undone.decrementAndGet() } }
+    }
+
     /**
      * fix/stream-row-center: the stream batches whose taps pressed ANOTHER row ([TapCal.takeRetries], their row's nudge now learned)
      * go once more, whole and in order, through the same gate as any batch (a retry is never retried). GameUi calls it after each hub
@@ -488,7 +503,7 @@ object TapBridge {
         watchPad()
         if (Looper.myLooper() == Looper.getMainLooper()) syncPad(queuedAt)
         val heldAtQueue = heldNow
-        worker.execute {
+        counted {
             val waited = settle(queuedAt)
             Log.i(TAG, "quiet pad: $what waited $waited ms (held at queue $heldAtQueue) desktop ${DeskClicks.mode}")
             val start = SystemClock.uptimeMillis()
@@ -500,9 +515,13 @@ object TapBridge {
             // part refused, cut short or unanswered stops the rest (said through onFail, once)
             val split = DeskClicks.sendSplit(id, { synchronized(sent) { ++batchSeq } }, cells, pts, waits, pw, ph, retry, onFail,
                 onPart = { pid, part -> if (pid != id && part != null) synchronized(sent) { sent[pid] = Sent(part, gapMs) } })
-            // the spaced cells' last taps for TapSpacing: the plan's end, or later when the parts waited for their answers
+            // the spaced cells' last taps for TapSpacing: the plan's end, or later: when the parts waited for their answers, or (2026-12-22, review
+            // of issue 738) when Desktop still had clicks to press before this batch. Held behind them (DeskClicks' AHEAD_MS) it goes up to 3 s
+            // after its start, and counted from there the same cell's next tap came right behind it, inside the pad's repeat guard, and was lost
             val planned = start + lead + (at.lastOrNull() ?: 0L) + 80L
-            TapSpacing.ran(spacing, if (split.parts > 1) maxOf(planned, SystemClock.uptimeMillis() + split.tailMs + 80L) else planned, cells, gapMs)
+            val pressed = SystemClock.uptimeMillis() +
+                if (split.parts > 1) split.tailMs + 80L else DeskClicks.leftMs(System.currentTimeMillis()) + 50L
+            TapSpacing.ran(spacing, maxOf(planned, pressed), cells, gapMs)
             if (split.parts > 1)
                 note("desktop click: batch $id (${pts.size} taps) went as ${split.parts} batches ${split.ids.joinToString(",")}" +
                     " (Desktop takes at most ${DeskClicks.MAX_TAPS} at once, ${DeskClicks.MAX_PER_SECOND} a second)" + if (split.ok) "" else ", stopped")
@@ -536,6 +555,7 @@ object TapBridge {
         // "nothing held" and tapped with A down. The reader's state is current here (PadHub sets it before calling anyone)
         if (Looper.myLooper() == Looper.getMainLooper()) syncPad(queuedAt)
         val heldAtQueue = heldNow
+        undone.incrementAndGet()                                             // until the shell has played it (below)
         worker.execute {
             val waited = settle(queuedAt)
             // one line per batch (Quests, after the 23:00 focus padstray): which cells, how long the quiet pad held them, and whether
@@ -550,6 +570,7 @@ object TapBridge {
                 if (lead > 0L) Log.i(TAG, "spaced: $what waits $lead ms")
                 if (lead > 0L) "sleep ${"%.3f".format(java.util.Locale.ROOT, lead / 1000.0)}\n$taps" else taps
             }) { r ->
+                undone.decrementAndGet()
                 TapSpacing.ran(spacing, SystemClock.uptimeMillis(), cells, gapMs)
                 if (r.exit != 0) onFail(if (r.exit == -1) "no root shell (refused, or it died)" else "tap was refused (exit ${r.exit})")
             }
