@@ -408,9 +408,9 @@ object TapBridge {
     fun dropTyping() { typingDropped.incrementAndGet() }
     private val typingDropped = java.util.concurrent.atomic.AtomicInteger()
     private val TYPING_ROWS = setOf("chq", "chr", "chs", "chcmd")
-    /** a message's own cell: not a quick phrase (chq 0-10: told as sent at its tap) and not the world refresh's "!" (chcmd 1), which share the rows */
+    /** a message's own cell: not a quick phrase (chq 0-10: told as sent at its tap) and not the world refresh's "!" (chcmd 1) or a link's tooltip asked for (chcmd 4), which share the rows */
     private fun ofAMessage(c: Pair<String, Int>): Boolean =
-        c.first in TYPING_ROWS && !(c.first == "chcmd" && c.second == 1) && !(c.first == "chq" && c.second <= 10)
+        c.first in TYPING_ROWS && !(c.first == "chcmd" && (c.second == 1 || c.second == 4)) && !(c.first == "chq" && c.second <= 10)
     /** asked for a batch of [cells] later: was it a chat message's and given up since now? */
     private fun droppedSince(cells: List<Pair<String, Int>>?): () -> Boolean {
         if (cells == null || !cells.all(::ofAMessage)) return { false }

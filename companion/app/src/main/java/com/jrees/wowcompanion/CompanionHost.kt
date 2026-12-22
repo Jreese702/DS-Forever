@@ -732,6 +732,11 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         chatView = ChatView(this) { cmd -> GameInput.chat(cmd) }
         // Chat's rework (AGENT_LOG 2026-10-07): typed and quick chat go out through the add-on's chat rows, in ordered batches
         chatView.tapper = { cells, gap -> TapBridge.tapsSpaced(this, questsPad, cells, gap) }
+        // issue 747: an older add-on's row has no such cell; a tap there would be a click into the game
+        chatView.tipAsker = {
+            val n = questsPad?.optJSONObject("sizes")?.optInt(ChatLinks.ASK.first, 0) ?: 0
+            if (n > ChatLinks.ASK.second) TapBridge.taps(this, questsPad, listOf(ChatLinks.ASK))
+        }
         // hold to talk (HoldTalk): the toolbar's microphone follows its switch and the last used chat's colour
         chatView.onTalkChannel = { if (talkPanelUp()) talkTabs.refresh(chatView.talkTabs()); talkDraw() }
         // the 712 follow-up: the Chat room's own Link picker offers the quest log's titles and the bags' items (documents the app has)

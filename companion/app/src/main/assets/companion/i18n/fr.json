@@ -1716,6 +1716,7 @@
 "Link in Chat": "Lier dans le chat",
 "This name can't be typed in chat": "Ce nom ne peut pas être écrit dans le chat",
 "No room for the link in this message": "Pas de place pour le lien dans ce message",
+"No tooltip from the game": "Pas d'infobulle du jeu",
 "Too long with the links": "Trop long avec les liens",
 "Not sent: Too long with the links": "Non envoyé : Trop long avec les liens",
 "Link": "Lier",
