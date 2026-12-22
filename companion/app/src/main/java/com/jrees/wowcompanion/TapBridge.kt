@@ -289,6 +289,7 @@ object TapBridge {
         val pw = pad.optDouble("pw", 0.0); val ph = pad.optDouble("ph", 0.0)
         if (pw <= 0 || ph <= 0 || gx < 0 || gy < 0 || gx > pw || gy > ph) return null
         val d = gameDisplay(ctx)
+        val tw = InputSink.displayW; val th = InputSink.displayH        // the size InputSink divides a tap line by again
         // The game fills the top screen (960x540 scaled 2x), so both must have the SAME SHAPE. A mismatch
         // means the size is wrong -- the old bug gave 1240x1080 (1.15) against the game's 1.78 -- and a tap
         // would land on the game world instead of the grid. Refuse rather than misfire.
@@ -300,7 +301,6 @@ object TapBridge {
             // a tap is a fraction of the game's own X screen, exact when the pad is that screen's shape (TapShape.sinkPoint). Streaming
             // by touch has no X screen to ask: display 0's own read, only when InputSink divides by the very same size
             // (TapShape.sameSizeScreen). The Thor's and the Duo's working taps never get here: by display 0, as before
-            val tw = InputSink.displayW; val th = InputSink.displayH
             val screen = if (PlayGate.streamingNow()) TapShape.sameSizeScreen(untrusted?.let { it.w to it.h }, tw, th)
                 else runCatching { InputSink.sink?.screen() }.getOrNull()
             val why = d?.let { "display 0 is ${it.x}x${it.y}" } ?: untrusted?.why ?: "display 0's size could not be read"
@@ -324,7 +324,11 @@ object TapBridge {
         }
         // 1.0.21: not rounded to a whole display pixel (a 1080p Thor pixel is 1.33 game px on a 1440p PC: rows were lost); the tap line
         // carries 2 decimals and InputSink makes a fraction of it
-        return TapShape.displayOf(gx, gy, pw, ph, d.x, d.y).let { (x, y) -> PointF(x, y) }
+        // review of issue 740 (2026-12-21): made in InputSink's own size, so no read of display 0 can move a tap. On a Thor and a Duo that
+        // is [d]'s size, the same pixels as ever. A wide Fold opened or shut since the launcher's start has two (neither is near-square, so
+        // [displayChanged] keeps the old one), and every tap landed beside its cell. No launcher (a root shell): display 0's own pixels
+        val own = InputSink.sink != null && tw > 0 && th > 0
+        return TapShape.displayOf(gx, gy, pw, ph, if (own) tw else d.x, if (own) th else d.y).let { (x, y) -> PointF(x, y) }
     }
 
     /**

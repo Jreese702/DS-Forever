@@ -31,7 +31,8 @@ import kotlin.math.floor
  *  - local play: aimed by the game's own X screen wherever display 0's size or shape does not settle it;
  *  - streaming by touch (the real StreamKeys): two screens of one size taken, everything else as before;
  *  - the wrong read the guard was made for (2026-09-28, a Thor's display 0 answering with its bottom screen's 1240x1080) never misaims one;
- *  - the Thor's and the Duo's working taps: the very same display pixels as before, the new route not even asked.
+ *  - the Thor's and the Duo's working taps: the very same display pixels as before, the new route not even asked;
+ *  - (review) whatever size InputSink took at the launcher's start: a wide Fold opened or shut since then has another one.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -39,15 +40,20 @@ import kotlin.math.floor
 class TapSameSizeTest {
     private val app get() = RuntimeEnvironment.getApplication()
 
-    /** a device: display 0's panel, the other screens', the game's X screen there (PanelFit), and with Swap screens (null = no such) */
-    private class Dev(val name: String, val d0: Pair<Int, Int>, val others: List<Pair<Int, Int>>, val game: Pair<Int, Int>, val swapped: Pair<Int, Int>?)
+    /** a device: display 0's panel, the other screens', the game's X screen there (PanelFit), and with Swap screens (null = no such);
+     *  [was] = display 0's size before the Fold was opened or shut (null = it never changes) */
+    private class Dev(val name: String, val d0: Pair<Int, Int>, val others: List<Pair<Int, Int>>, val game: Pair<Int, Int>, val swapped: Pair<Int, Int>?,
+                      val was: Pair<Int, Int>? = null)
     private val thor = Dev("the Thor", 1920 to 1080, listOf(1240 to 1080), 1280 to 720, 1280 to 720)
     private val duo = Dev("the Duo", 1920 to 1080, listOf(1280 to 960), 1280 to 720, 1280 to 960)
     private val nova = Dev("a Nova + the add-on", 1280 to 960, listOf(1920 to 1080), 1280 to 960, 1280 to 720)
     private val rp6 = Dev("an RP6 + the add-on", 1920 to 1080, listOf(1920 to 1080), 1280 to 720, 1280 to 720)
     private val i723 = Dev("issue 723's handheld", 1200 to 720, listOf(960 to 720), 1280 to 800, 1280 to 960)
-    private val fold = Dev("a Fold, open", 2160 to 1856, emptyList(), 1280 to 720, null)
-    private val shut = Dev("a Fold, shut", 2376 to 968, emptyList(), 1280 to 720, null)
+    private val fold = Dev("a Fold, open", 2160 to 1856, emptyList(), 1280 to 720, null, 2376 to 968)
+    private val shut = Dev("a Fold, shut", 2376 to 968, emptyList(), 1280 to 720, null, 2160 to 1856)
+    /** a wide Fold: its cover's shape is the 16:10 game's, its inner screen's the 4:3 game's, and neither is near-square */
+    private val opened = Dev("a wide Fold, opened in the game", 2448 to 1848, emptyList(), 1280 to 800, null, 1972 to 1248)
+    private val closed = Dev("a wide Fold, shut in the game", 1972 to 1248, emptyList(), 1280 to 960, null, 2448 to 1848)
     private val phone = Dev("a wide phone", 2400 to 1080, emptyList(), 1280 to 720, null)
 
     private val added = ArrayList<Int>()
@@ -65,10 +71,9 @@ class TapSameSizeTest {
     // ---------------------------------------------------------------- the device
 
     /** display 0 answers [d] from now on (its physical mode; portrait, as the Thor's own is) */
-    private fun display0(d: Pair<Int, Int>) {
+    private fun answers(d: Pair<Int, Int>) =
         ShadowDisplayManager.changeDisplay(Display.DEFAULT_DISPLAY, "w${minOf(d.first, d.second)}dp-h${maxOf(d.first, d.second)}dp-mdpi")
-        TapBridge.forgetPanel()
-    }
+    private fun display0(d: Pair<Int, Int>) { answers(d); TapBridge.forgetPanel() }
 
     private fun screen(d: Pair<Int, Int>): Int = ShadowDisplayManager.addDisplay("w${d.first}dp-h${d.second}dp-mdpi").also { added += it }
 
@@ -224,14 +229,14 @@ class TapSameSizeTest {
     }
 
     /**
-     * every device x Swap screens x our window up or not x display 0 read right or as another of its screens x InputSink's own size
-     * right or read wrong the same way x here or streaming: whatever is sent lands on its own cell. (InputSink wrong and display 0
-     * right is the route before issue 740, not touched.)
+     * every device x Swap screens x our window up or not x display 0 read right, as another of its screens or as it was before a Fold
+     * was opened or shut x InputSink's own size any of those too x here or streaming: whatever is sent lands on its own cell
      */
     @Test fun whateverIsSentIsAimedByTheRightSize() {
         var sent = 0; var no = 0
-        for (v in listOf(thor, duo, nova, rp6, i723, fold, shut, phone)) for (swap in if (v.swapped == null) listOf(false) else listOf(false, true))
-            for (up in listOf(true, false)) for (read in listOf(v.d0) + v.others) for (own in listOf(v.d0, read).distinct()) {
+        for (v in listOf(thor, duo, nova, rp6, i723, fold, shut, opened, closed, phone))
+            for (swap in if (v.swapped == null) listOf(false) else listOf(false, true)) for (up in listOf(true, false))
+            for (read in sizes(v)) for (own in sizes(v)) {
                 val what = "${v.name}, swap $swap, window up $up, display 0 read as $read, InputSink's $own"
                 device(v, swap, up, read, own)
                 fun each(how: String, p: JSONObject): Int {
@@ -256,11 +261,31 @@ class TapSameSizeTest {
                 stream()
                 for (pc in listOf(1920 to 1080, 2560 to 1440, 1280 to 960, 2560 to 1600)) {
                     val n = each("streaming a $pc PC", pad(pc))
-                    if (read != v.d0 && own == v.d0) assertEquals("$what: streaming, a wrong read is never used", 0, n)
+                    if (read != v.d0 && read in v.others && own == v.d0) assertEquals("$what: streaming, a wrong read is never used", 0, n)
                     if (v.d0 == 1920 to 1080 && read == v.d0 && pc.first * 9 == pc.second * 16) assertTrue("$what: streaming, a right one is", n > 0)
                 }
             }
         assertTrue("both were met ($sent sent, $no refused)", sent > 100 && no > 100)
+    }
+
+    /** every size a read of [v]'s display 0 can have: its own, another screen's, its own before the Fold turned */
+    private fun sizes(v: Dev): List<Pair<Int, Int>> = (listOf(v.d0) + v.others + listOfNotNull(v.was)).distinct()
+
+    /**
+     * a wide Fold opened or shut while the game runs: no display comes or goes and neither size is near-square, so TapBridge keeps the
+     * one it read first; the launcher's activity is made again, or not, and InputSink takes the new size, or not. By TapBridge's own
+     * the taps landed beside their cells (the diagnosis of 2026-12-21; nobody reported it)
+     */
+    @Test fun aWideFoldOpenedOrShutInTheGameKeepsItsTaps() {
+        for (v in listOf(opened, closed)) for (remade in listOf(true, false)) {
+            val was = v.was!!
+            device(Dev("${v.name}, before", was, emptyList(), v.game, null)); local(v.game)
+            lands("${v.name}, before", pad(v.game))
+            answers(v.d0)
+            TapBridge.displayChanged(app, Display.DEFAULT_DISPLAY)                              // DsForeverScreen's listener
+            if (remade) { InputSink.displayW = v.d0.first; InputSink.displayH = v.d0.second }   // DsForeverScreen.start
+            lands("${v.name}, the activity made again: $remade", pad(v.game))
+        }
     }
 
     // ---------------------------------------------------------------- what stays as it was
@@ -284,6 +309,16 @@ class TapSameSizeTest {
             }
         }
         assertEquals("the game's X screen was never asked for", 0, asked)
+    }
+
+    /** no launcher around the app (a root shell's `input -d 0 tap`): display 0's own pixels or nothing, whatever InputSink was told */
+    @Test fun withoutTheLauncherOnlyDisplay0sOwnSizeCounts() {
+        device(thor, own = 1240 to 1080)
+        val p = pad(thor.game)
+        val at = TapBridge.cellCentre(app, p, "r0", 0)!!
+        assertEquals((gx(p, 0) * 1920 / 1280).toFloat(), at.x, 0f)
+        assertEquals((gy(0) * 1080 / 720).toFloat(), at.y, 0f)
+        device(rp6); refused("two screens of one size, no launcher", pad(rp6.game))
     }
 
     /** the log had a line a tap ("refused: ...", 49 in 1.5 s in issue 723); taps that go now say it once */
