@@ -41,6 +41,15 @@ class RoomTabsPadTest {
         assertNull("no tabs", RoomTabRow.step(0, 0, 1))
     }
 
+    @Test fun aFingersTabTakesTheCursorOnTheRowWithIt() {
+        // issue 748's fault in the Character room: Right after a touch stepped from the tab the cursor had been on
+        assertEquals("tab:3", RoomTabRow.follow("tab:0", "tab:", 3))
+        assertEquals("small:2", RoomTabRow.follow("small:0", "small:", 2))
+        assertEquals("from the page: where it was", "slot:5", RoomTabRow.follow("slot:5", "tab:", 3))
+        assertEquals("the small tabs are not the row on top", "small:1", RoomTabRow.follow("small:1", "tab:", 3))
+        assertNull("no cursor yet: the page's own start", RoomTabRow.follow(null, "tab:", 3))
+    }
+
     @Test fun theDpadBetweenTheRowAndThePage() {
         // on the row: Left / Right along it only, Up nothing, Down leaves it for the page
         assertTrue(RoomTabRow.mayLand(fromTab = true, toTab = true, dx = 1, dy = 0))

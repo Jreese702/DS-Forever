@@ -1114,7 +1114,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
             val i = t.ordinal
             val r = tabRow.pageBox(i) ?: continue
             tabCursors["tab:$i"] = { _ -> }
-            hit(RectF(r.left - 4f, r.top, r.right + 4f, r.bottom), "tab:$i") { choose(t) }
+            hit(RectF(r.left - 4f, r.top, r.right + 4f, r.bottom), "tab:$i") { choose(t); focusKey = RoomTabRow.follow(focusKey, "tab:", i) }
         }
     }
 
@@ -1307,7 +1307,10 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
             val box = RectF(r.left + i * 104f, r.top + 2f, r.left + i * 104f + 96f, r.top + 98f)
             UiKit.smallTab(c, box, pic(SMALL_TAB_ICON[t.ordinal]), t == model.side)
             tabCursors["small:$i"] = { cc -> UiKit.smallTab(cc, box, pic(SMALL_TAB_ICON[t.ordinal]), t == model.side, cursor = true) }
-            hit(RectF(r.left + i * 104f, r.top, r.left + i * 104f + 104f, r.top + 104f), "small:$i") { if (model.side != t) { model.side = t; invalidate() } }
+            hit(RectF(r.left + i * 104f, r.top, r.left + i * 104f + 104f, r.top + 104f), "small:$i") {
+                focusKey = RoomTabRow.follow(focusKey, "small:", i)
+                if (model.side != t) { model.side = t; invalidate() }
+            }
         }
         when (model.side) {
             CharSide.STATS -> sections(c, RectF(r.left, r.top + 108f, r.right, r.bottom), withXp(model.stats), "stats")

@@ -127,6 +127,10 @@ class RoomTabRow(private val host: View) {
 
         /** where L / R leave the cursor: on the new tab when it was on the row ([onRow]), else null (the new page's own start) */
         fun lands(onRow: Boolean, to: Int): Int? = if (onRow) to else null
+
+        /** a finger opened tab [to]: a cursor [key] on that row ("[row]<i>") goes with it, else the next Left / Right steps from the
+         *  tab it was on (issue 748's fault); a cursor elsewhere stays */
+        fun follow(key: String?, row: String, to: Int): String? = if (key?.startsWith(row) == true) "$row$to" else key
     }
 
     private val gaps = UiKit.TabGaps(vertical = false)
