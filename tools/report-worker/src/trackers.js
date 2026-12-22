@@ -14,8 +14,11 @@ export const TYPED_MAX = 300;
 export const KEY_LINES = 12;
 /** the memory lines a low-memory comment quotes at most (memory work #56: the stamp, 3 samples, 6 trims and reliefs; 11-23: and the
  *  last 2 "Mem owners" lines, DS Forever's memory by owner; issue 56, 12-16: and "Mem exit" (the exit record's description) and
- *  "Mem kill" (the last sample's kill priority, focus and reclaim counters)) */
-export const MEM_KEY_LINES = 14;
+ *  "Mem kill" (the last sample's kill priority, focus and reclaim counters)); 12-21: 18 = everything the app sends since 1.0.62 (those
+ *  three, 3 samples, 6 trims and reliefs, 2 owners, the launch's 4): at 14 the four NEWEST lines were cut, the ones right before the kill */
+export const MEM_KEY_LINES = 18;
+/** the exit list of a low-memory comment: its head and the newest exits, so a long list never pushes the memory lines out */
+export const EXIT_KEY_LINES = 8;
 /** at most this many key lines in a freeze comment (#153, 11-23: 12 cut the main thread before its first frame in our code) */
 export const ANR_KEY_LINES = 20;
 
@@ -36,14 +39,15 @@ export const TRACKERS = [
     // graphics on" line (StartupDiag.interiors); the old /^low-memory graphics / matched no line of any report
     // issue 56 (12-18): the kill's own lines ("Mem stamp", "Mem exit", "Mem kill") right after the device's, ahead of the exit list
     // and the samples, so no cut (the app's own section cut until 12-18, this comment's 24 lines) ever loses them first
-    maxKeys: 24,
+    // 12-21: 28 lines in all; when an app sends more memory lines than fit, the NEWEST are kept (they are in time order)
+    maxKeys: 28,
     keys: (r) => {
       const head = diagLines(r.diag, [/^Mem (stamp|exit|kill): /], 3);
       return [
         ...diagLines(r.diag, [/^RAM: /, /^Thor model: /]),
         ...head,
-        ...diagLines(r.diag, [/^Exits Android recorded/, /^ {2}\S.*: LOW_MEMORY /]),
-        ...diagLines(r.diag, [/^Mem (line|event|owners): /], MEM_KEY_LINES - head.length),
+        ...diagLines(r.diag, [/^Exits Android recorded/, /^ {2}\S.*: LOW_MEMORY /], EXIT_KEY_LINES),
+        ...diagLines(r.diag, [/^Mem (line|event|owners): /], Infinity).slice(-(MEM_KEY_LINES - head.length)),
       ];
     },
   },
@@ -134,6 +138,24 @@ export function classify(r) {
     return t;
   }
   return null;
+}
+
+/**
+ * A CLOSED TRACKER THAT IS STILL REPORTED (the user's yes, 2026-12-21: a closed issue reopens when a newer version still reports it;
+ * the freeze tracker, issue 153, was closed on 11-27 and at least 16 later reports went in there unseen). true = [version] (the
+ * report's, "1.0.62 (1689)") is the release that was the newest when the issue was closed at [closedAt], or a later one: that release
+ * is the one said to be fine. An older version's report is what the closing was about (issue 472: eight reports from 1.0.33 and 1.0.34
+ * after 1.0.35 had fixed it): only a comment, as before. [releases] = GitHub's list, the newest ones (tag_name, published_at); a
+ * version that isn't in it is an old one. Checked against every report on the four closed trackers (21 of 21 right). Pure (the tests).
+ */
+export function stillReported(version, closedAt, releases) {
+  const name = /^\d+\.\d+\.\d+/.exec(version || "")?.[0];
+  const closed = Date.parse(closedAt || "");
+  if (!name || !(closed > 0) || !Array.isArray(releases)) return false;
+  const out = releases.filter((r) => r && !r.draft && !r.prerelease)
+    .map((r) => ({ name: String(r.tag_name || "").replace(/^v/, ""), at: Date.parse(r.published_at || "") })).filter((r) => r.at > 0);
+  const mine = out.find((r) => r.name === name);
+  return !!mine && !out.some((r) => r.at > mine.at && r.at <= closed);
 }
 
 /** the device's RAM tier from the diagnostics' "RAM: ... free of N MB" (DeviceTier's bounds), "?" = no diagnostics (an older app) */

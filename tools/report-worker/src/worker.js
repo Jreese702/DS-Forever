@@ -7,12 +7,13 @@
 // A KNOWN CRASH TYPE (src/trackers.js; the user, 2026-11-18: "Comment on the tracker") opens no issue: it adds a short comment to
 // its tracker issue (#56 low-memory kills, #153 "stopped responding", #472 the libcasc art crash, #237 BLZ51914400, #165 the
 // captcha / authenticator disconnect), at most one per device per tracker a day and a few per tracker an hour; over that it is only
-// counted (the next comment says how many). The answer is then the tracker's number, plus "tracker" and "commented".
+// counted (the next comment says how many). The answer is then the tracker's number, plus "tracker" and "commented". A CLOSED tracker
+// is reopened by a comment from the version it was closed on, or a later one ([reopen], src/trackers.js stillReported).
 //
 // Abuse: the app's key (APP_KEY) ships inside the APK, so anyone can extract it; it only keeps casual traffic out. The real limits are
 // here: a size cap, a strict shape, a per-address and a global rate limit, and every issue carries the "player-report" label.
 
-import { classify, buildComment } from "./trackers.js";
+import { classify, buildComment, stillReported } from "./trackers.js";
 
 export const LIMITS = {
   maxBytes: 200_000,          // the whole request
@@ -58,12 +59,15 @@ export function validate(body) {
   return errors.length ? { errors } : { report };
 }
 
-/** a second privacy pass (the app redacts first): e-mails, BattleTags, IP addresses */
+/**
+ * a second privacy pass (the app redacts first): e-mails, BattleTags, IP addresses. Four numbers right after a "v" are a version, not an
+ * address ("v0.5.0.2", an add-on's, came out as "v<ip>" in every report until 12-21); anything else that looks like an address still goes
+ */
 export function scrub(s) {
   return s
     .replace(/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/g, "<email>")
     .replace(/(?<![\p{L}\p{N}])\p{L}[\p{L}\p{N}]{1,11}#\d{4,6}(?!\d)/gu, "<battletag>")
-    .replace(/(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])/g, "<ip>");
+    .replace(/(?<![\d.vV])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])/g, "<ip>");
 }
 
 /** text that cannot break out of a code block or ping anyone: fences softened, @mentions broken */
@@ -179,9 +183,10 @@ export async function noteCounted(kv, issue) {
 
 const pending = async (kv, issue) => (kv ? num(await kv.get(`tp:${issue}`)) : 0);
 
-async function github(env, path, payload) {
+/** one GitHub call: a POST of [payload] (or [method]); without a payload a GET */
+async function github(env, path, payload, method = payload ? "POST" : "GET") {
   const res = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}${path}`, {
-    method: "POST",
+    method,
     headers: {
       Authorization: `Bearer ${env.GITHUB_TOKEN}`,
       Accept: "application/vnd.github+json",
@@ -189,7 +194,7 @@ async function github(env, path, payload) {
       "User-Agent": "ds-forever-report-worker",
       "Content-Type": "application/json",
     },
-    body: JSON.stringify(payload),
+    ...(payload ? { body: JSON.stringify(payload) } : {}),
   });
   if (!res.ok) {
     // GitHub's own reason (e.g. "Resource not accessible by personal access token") into the Worker log and the app's message
@@ -257,10 +262,28 @@ async function toTracker(env, report, t, ip, now) {
   try {
     const made = await github(env, `/issues/${t.issue}/comments`, { body: buildComment(report, t, safe, await pending(kv, t.issue)) });
     await noteComment(kv, t.issue, dev, now);
+    await reopen(env, report, t);
     return json(201, { number: t.issue, url: made.html_url || issueUrl, tracker: t.id, commented: true });
   } catch (e) {
     console.log(`tracker #${t.issue} (${t.id}): comment failed (${e.message}); opening an issue instead`);
     return null;
+  }
+}
+
+/**
+ * THE TRACKER WAS CLOSED, AND THIS REPORT SAYS IT IS NOT OVER ([stillReported]): the issue is opened again, so it is seen. After the
+ * comment, and never in its way: whatever fails here is only logged, the report is already on the tracker.
+ * Ten releases are enough (about three weeks; a version older than that never reopens) and keep the answer small (150 KB, 15 KB each).
+ */
+async function reopen(env, report, t) {
+  try {
+    const issue = await github(env, `/issues/${t.issue}`);
+    if (issue.state !== "closed") return;
+    if (!stillReported(report.version, issue.closed_at, await github(env, "/releases?per_page=10"))) return;
+    await github(env, `/issues/${t.issue}`, { state: "open", state_reason: "reopened" }, "PATCH");
+    console.log(`tracker ${t.issue} (${t.id}): reopened, ${report.version} still reports it`);
+  } catch (e) {
+    console.log(`tracker ${t.issue} (${t.id}): could not look or reopen (${e.message})`);
   }
 }
 

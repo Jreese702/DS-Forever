@@ -48,6 +48,10 @@ test("a good report passes; the shape is strict", () => {
 
 test("the second privacy pass and safe markdown", () => {
   assert.equal(scrub("a@b.co Jaina#11234 10.0.0.1"), "<email> <battletag> <ip>");
+  // 12-21: four numbers after a "v" are a version; everything else that looks like an address still goes, whatever is around it
+  assert.equal(scrub("Third-party Polestar: in v0.5.0.2, pin v0.5.0.2; Thor_V1.2.3.4_x"), "Third-party Polestar: in v0.5.0.2, pin v0.5.0.2; Thor_V1.2.3.4_x");
+  assert.equal(scrub("(10.0.0.1) ip=192.168.1.21:5555, \"203.0.113.9\" /10.1.2.3 host_10.0.0.2 ip10.0.0.3"),
+    "(<ip>) ip=<ip>:5555, \"<ip>\" /<ip> host_<ip> ip<ip>");
   const s = safe("```html\n@someone hi");
   assert.ok(!s.includes("```"));
   assert.ok(!/@someone/.test(s));

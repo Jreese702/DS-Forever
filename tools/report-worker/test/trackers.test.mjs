@@ -1,7 +1,7 @@
 // node --test (no packages): known crash types -> a comment on their tracker issue, the limits, the comment's privacy
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classify, buildComment, ramTier, crashingFrames, TRACKERS, TYPED_MAX } from "../src/trackers.js";
+import { classify, buildComment, ramTier, crashingFrames, stillReported, TRACKERS, TYPED_MAX, MEM_KEY_LINES } from "../src/trackers.js";
 import { handle, safe, validate, deviceKey, LIMITS } from "../src/worker.js";
 
 const DIAG = ["=== App ===", "DS Forever 1.0.33 (1482), package app.dsforever.companion", "=== Device ===",
@@ -103,8 +103,20 @@ const env = (extra = {}) => ({ GITHUB_TOKEN: "t", GITHUB_REPO: "Jreese702/DS-For
 const req = (body, ip = "203.0.113.9") => new Request("https://r.example/report", {
   method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json", "X-DSF-Key": "k", "CF-Connecting-IP": ip },
 });
-function fakeGitHub(calls, { commentStatus = 201 } = {}) {
+const RELEASES = [["1.0.62", "2026-12-21T05:46:37Z"], ["1.0.61", "2026-12-18T21:25:09Z"], ["1.0.43", "2026-11-29T02:00:00Z"],
+  ["1.0.42", "2026-11-27T19:07:15Z"], ["1.0.41", "2026-11-26T19:00:00Z"], ["1.0.34", "2026-11-18T05:10:51Z"], ["1.0.33", "2026-11-17T04:56:39Z"]]
+  .map(([v, at]) => ({ tag_name: `v${v}`, published_at: at, draft: false, prerelease: false }));
+function fakeGitHub(calls, { commentStatus = 201, tracker = { state: "open", closed_at: null }, looks = [], lookStatus = 200, patchStatus = 200 } = {}) {
   globalThis.fetch = async (url, init) => {
+    if (init.method === "GET") {                       // the look at the tracker and at the releases: not one of the writes counted
+      assert.equal(init.body, undefined, "a GET carries no body");
+      looks.push(url);
+      return new Response(JSON.stringify(url.includes("/releases") ? RELEASES : tracker), { status: lookStatus });
+    }
+    if (init.method === "PATCH") {
+      calls.push({ url, method: "PATCH", body: JSON.parse(init.body) });
+      return new Response(patchStatus === 200 ? '{"state":"open"}' : '{"message":"Resource not accessible"}', { status: patchStatus });
+    }
     calls.push({ url, body: JSON.parse(init.body) });
     if (url.endsWith("/issues")) return new Response(JSON.stringify({ number: 600, html_url: "https://github.com/x/issues/600" }), { status: 201 });
     if (url.includes("/comments")) {
@@ -233,9 +245,12 @@ test("issue 56 (12-18): the kill's own lines come first and survive a long list 
   const keys = t.keys(r);
   assert.deepEqual(keys.slice(2, 5), own, "right after RAM and the Thor model");
   assert.ok(keys.length <= t.maxKeys);
-  assert.equal(keys.filter((l) => l.startsWith("Mem ")).length, 14, "14 memory lines in all");
+  assert.equal(keys.filter((l) => l.startsWith("Mem ")).length, MEM_KEY_LINES, "18 memory lines in all");
   const c = buildComment(r, t, safe, 0);
   for (const l of own) assert.ok(c.includes(l), l);
+  // 12-21: more than fit = the NEWEST stay (the lines right before the kill), the oldest go
+  for (const l of samples.slice(-15)) assert.ok(c.includes(l), l);
+  assert.ok(!c.includes(samples[4]), "the oldest are the ones cut");
   assert.ok(c.indexOf(own[2]) < c.indexOf(": LOW_MEMORY (status 0"));
 });
 test("11-23: the low-memory comment carries the Low-memory graphics line, the memory owners, and a freeze comment 20 lines", () => {
@@ -250,9 +265,9 @@ test("11-23: the low-memory comment carries the Low-memory graphics line, the me
   const r2 = validate(report(LOWMEM, { diag: DIAG + NL + mem.join(NL) })).report;
   const c2 = buildComment(r2, classify(r2), safe, 0);
   assert.ok(c2.includes(mem[0]), "the stamp");
-  // 14 memory lines at most (issue 56, 12-16: was 12): the stamp, the first 12 events and the first owners line fit; the second does not
+  // 18 memory lines (issue 56, 12-21: was 14, which cut the second owners line): all fifteen fit
   assert.ok(c2.includes(owners[0]));
-  assert.ok(!c2.includes(owners[1]));
+  assert.ok(c2.includes(owners[1]));
   // a freeze: 20 key lines, the garbage collector's thread among them
   const frames = Array.from({ length: 22 }, (_, i) => `  at java.lang.Runtime${i}.x(R.java:${i})`);
   const anr = ["log tail", "===== crashes/anr-2026-11-23.txt =====", "Reason: anr (6)", "Description: Input dispatching timed out", "---------- Trace ----------",
@@ -269,4 +284,80 @@ test("11-23: the low-memory comment carries the Low-memory graphics line, the me
   assert.ok(keys.indexOf('"WCMEM" prio=5 tid=12 Native') < keys.findIndex((l) => l.includes("Runtime5.x")));
   const c3 = buildComment(r3, t, safe, 0);
   assert.ok(c3.includes("Runtime14.x"), "past the old 12-line cut");
+});
+
+test("issue 56 (12-21): a full 1.0.62 report keeps every memory line, the last ones before the kill too", () => {
+  // what the app sends at most (MemWatch.keyLines): the kill's own three, then in time order the launch's four, six trims and reliefs,
+  // two owners and three samples - beside a full exit list
+  const own = ["Mem stamp: dsf 1 pss 404 game 2715 | +0 fr 667 | av 7228", "Mem exit: -; importance 100, pss 404 MB", "Mem kill: 06:45:47 who adj 0 imp 100"];
+  const rest = [...Array.from({ length: 4 }, (_, i) => `Mem event: 16:20:3${i} launch: video memory cap ${3072 + i} MB`),
+    ...Array.from({ length: 6 }, (_, i) => `Mem event: 16:21:0${i} relief (world): let go plans ${i} MB`),
+    ...Array.from({ length: 2 }, (_, i) => `Mem owners: 16:21:1${i} owners (pss+swap MB): scudo 9${i}`),
+    ...Array.from({ length: 3 }, (_, i) => `Mem line: 16:21:4${i} pss 33${i} game 3082 free 4157`)];
+  const exits = Array.from({ length: 12 }, (_, i) => `  2026-12-21 16:0${i % 10}:29 (${i} min ago): LOW_MEMORY (status 0, importance 100, process main, pss ${400 + i} MB)`);
+  const diag = ["RAM: 7033 MB free of 11265 MB, low at 216 MB", "Thor model: Thor Pro (12 GB); lighter mode true; low-memory graphics on",
+    ...own, "Exits Android recorded (newest first): 12", ...exits, ...rest].join(NL);
+  const r = validate(report(LOWMEM, { version: "1.0.62 (1689)", diag })).report;
+  const t = classify(r);
+  const c = buildComment(r, t, safe, 0);
+  for (const l of [...own, ...rest]) assert.ok(c.includes(l), l);
+  assert.ok(c.includes("pss 406 MB") && !c.includes("pss 407 MB"), "the seven newest exits: a long list never pushes the samples out");
+  assert.ok(t.keys(r).length <= t.maxKeys, `${t.keys(r).length}`);
+});
+
+test("12-21: which report reopens a closed tracker: the version it was closed on, or a later one", () => {
+  const closed = "2026-11-27T19:40:47Z";                                   // issue 153, half an hour after 1.0.42 came out
+  assert.equal(stillReported("1.0.62 (1689)", closed, RELEASES), true, "a later release");
+  assert.equal(stillReported("1.0.43 (1560)", closed, RELEASES), true);
+  assert.equal(stillReported("1.0.42 (1550)", closed, RELEASES), true, "the release it was closed on: its fix did not hold");
+  assert.equal(stillReported("1.0.41 (1540)", closed, RELEASES), false, "an older one is what the closing was about");
+  assert.equal(stillReported("1.0.33 (1482)", closed, RELEASES), false);
+  assert.equal(stillReported("1.0.20 (1400)", closed, RELEASES), false, "not in the list = old");
+  // a test build carries its release's name; nonsense and missing pieces never reopen
+  assert.equal(stillReported("1.0.62 (1690)", "2026-12-21T06:00:00Z", RELEASES), true);
+  assert.equal(stillReported("1.0.61 (1685)", "2026-12-21T06:00:00Z", RELEASES), false);
+  for (const [v, at, list] of [["", closed, RELEASES], ["1.0.62", null, RELEASES], ["1.0.62", closed, null], ["1.0.62", closed, []], ["1.0.62", closed, { message: "x" }]])
+    assert.equal(stillReported(v, at, list), false);
+  // a draft or a pre-release is not out
+  assert.equal(stillReported("1.0.63", closed, [{ tag_name: "v1.0.63", published_at: "2026-12-23T00:00:00Z", draft: true }, ...RELEASES]), false);
+});
+
+test("12-21: a closed tracker is reopened after the comment; an open one and an older version's report leave it alone", async () => {
+  const closed = { state: "closed", closed_at: "2026-11-27T19:40:47Z" };
+  const freeze = (v) => report(AUTO + "DS Forever stopped responding. The game was running (in the world, 2 min in).", { version: v, logs: ANR });
+  let calls = [], looks = []; fakeGitHub(calls, { tracker: closed, looks });
+  let res = await handle(req(freeze("1.0.62 (1689)")), env(), NOW);
+  assert.equal(res.status, 201);
+  assert.deepEqual({ ...(await res.json()), url: "" }, { number: 153, url: "", tracker: "anr", commented: true });
+  assert.equal(calls.length, 2);
+  assert.ok(calls[0].url.endsWith("/issues/153/comments"), "the comment first");
+  assert.equal(calls[1].method, "PATCH");
+  assert.ok(calls[1].url.endsWith("/repos/Jreese702/DS-Forever/issues/153"));
+  assert.deepEqual(calls[1].body, { state: "open", state_reason: "reopened" });
+  assert.equal(looks.length, 2, "the tracker, then the releases");
+  // an older version: its comment, no more
+  calls = []; fakeGitHub(calls, { tracker: closed });
+  assert.equal((await handle(req(freeze("1.0.41 (1540)")), env(), NOW)).status, 201);
+  assert.equal(calls.length, 1);
+  // an open tracker: one look, the releases are not asked for
+  calls = []; looks = []; fakeGitHub(calls, { looks });
+  assert.equal((await handle(req(freeze("1.0.62 (1689)")), env(), NOW)).status, 201);
+  assert.equal(calls.length, 1); assert.equal(looks.length, 1);
+  // a report that is only counted looks at nothing
+  const e = env(); calls = []; looks = []; fakeGitHub(calls, { tracker: closed, looks });
+  await handle(req(freeze("1.0.62 (1689)")), e, NOW); const n = looks.length;
+  assert.equal((await handle(req(freeze("1.0.62 (1689)")), e, NOW)).status, 200);
+  assert.equal(looks.length, n);
+});
+
+test("12-21: a look or a reopening that fails never loses the report or makes a second one", async () => {
+  const closed = { state: "closed", closed_at: "2026-11-27T19:40:47Z" };
+  const freeze = report(AUTO + "DS Forever stopped responding.", { version: "1.0.62 (1689)", logs: ANR });
+  for (const how of [{ lookStatus: 500 }, { patchStatus: 403 }]) {
+    const calls = []; fakeGitHub(calls, { tracker: closed, ...how });
+    const res = await handle(req(freeze), env(), NOW);
+    assert.equal(res.status, 201);
+    assert.equal((await res.json()).number, 153, "still the tracker's number");
+    assert.ok(!calls.some((c) => c.url.endsWith("/issues")), "no issue of its own");
+  }
 });
