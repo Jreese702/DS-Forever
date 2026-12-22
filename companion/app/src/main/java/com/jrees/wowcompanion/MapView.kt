@@ -2626,8 +2626,9 @@ class MapView(context: Context) : View(context) {
         // a capital's rooms share the root's own space: the floor known in one carries out into the hall (IndoorCityArt)
         if (here != null && !zEst.isNaN() && !floorUnsure()) cityRoomZ(here)?.let { (root, z) -> cityZRoot = root; cityZ = z; cityZAt = android.os.SystemClock.elapsedRealtime() }
         if (here == null) {
+            unpin("no room here")          // (tracked or not, 2026-12-22: a room whose height file cannot be read never is, and its pick came back)
             if (trackFor != "") {          // left the building: forget everything about it
-                trackFor = ""; zEst = Float.NaN; unpin("no room here"); zAt = 0L
+                trackFor = ""; zEst = Float.NaN; zAt = 0L
                 provisionalUsed = false
             }
             return

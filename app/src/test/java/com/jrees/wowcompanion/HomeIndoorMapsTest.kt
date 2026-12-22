@@ -870,6 +870,22 @@ class HomeIndoorMapsTest {
         assertEquals("one line a change: ${said()}", 4, said().size)
     }
 
+    /** review: a room whose height file cannot be read is never tracked: outside it its pick was kept, and floor 2 was on again at the next visit */
+    @Test fun aPickInARoomWithNoHeightFileGoesWithItToo() {
+        if (System.getenv("IA_ART_ROOT") != null) return
+        twoFloorRooms()
+        assertTrue(File(root, "interiors/buildings/$BDIR/$INN.grid").delete())
+        val inn = at(-330.0); val hall = doc(wx(-150.0, 150.0), wy(-150.0, 150.0))
+        val v = map(false, 1240, 1000, inn)
+        waitRooms(v, inn)
+        assertEquals(INN, pickedKey(v, inn))
+        assertEquals("nothing says which floor", listOf(false, false), gold(v))
+        tapSlab(v, 0)
+        assertEquals("floor 2, picked by hand", listOf(true, false), gold(v))
+        v.update(hall, 0); v.update(inn, 0)
+        assertEquals("let go outside the rooms", listOf(false, false), gold(v))
+    }
+
     // ---------------------------------------------------------------- the shots (the PC's own data)
 
     private class Spot(val name: String, val wx: Double, val wy: Double, val map: Int = 1455, val zone: String = "Ironforge",
