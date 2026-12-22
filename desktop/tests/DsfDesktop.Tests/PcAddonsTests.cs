@@ -554,6 +554,7 @@ namespace DsfDesktop.Tests
         public static void TheUnpackLimitFitsMannersNotBombs()
         {
             A.True(PcAddons.UnpackMax(20_683_466L) >= 105_257_962L, "Manners 1.15.28: 20.7 MB unpacks to 105.3 MB");
+            A.True(PcAddons.UnpackMax(21_414_226L) >= 107_500_000L, "Manners 1.16.3: 21.4 MB unpacks to 107.4 MB");
             A.True(PcAddons.UnpackMax(1_479_966_451L) >= 1_479_966_451L, "Spoken Quests' 1.48 GB audio");
             A.True(PcAddons.UnpackMax(17_465_672L) < 17_465_672L * 10, "tenfold is a bomb");
             A.Eq(PcAddons.MaxUnpack, PcAddons.UnpackMax(1_999_000_000L));

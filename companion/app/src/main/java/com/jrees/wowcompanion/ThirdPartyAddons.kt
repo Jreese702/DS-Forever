@@ -183,6 +183,8 @@ object ThirdPartyAddons {
      * where it is (the owner, 2026-12-15: "Leave it in place"; 0.5 still loads it). The same other saved variables; every name above still
      * defined (the pin guard run on the 0.5.0.2 source); no new CVar, binding or macro writes (sources compared). Its releases now
      * live at Polestar-Guides/polestar (GitHub forwards fitzforge/polestar there).
+     * v0.5.0.3 since test 1690 (2026-12-21): the same 25 folders and saved variables, every name above still defined (the pin guard run on
+     * the 0.5.0.3 source), no new CVar, binding or macro writes (both packages compared); routes through doorways, lifts and passages.
      * BASE INSTALL since 2026-11-12 (the user: "Lets start including this addon to the base install like questie and give a prompt"):
      * [Addon.base], switched by [PolestarGuide] (the launcher's prompt, Settings > Add-ons, Quest tracking). Still downloaded from the
      * project's own release (pinned tag, size and sha256), NEVER inside our APK (GPL-3.0: we do not redistribute it); its licence and
@@ -204,8 +206,8 @@ object ThirdPartyAddons {
         words("autoAccept", "autoTurnin", "sellJunk", "buyGoals", "autoRepair", "arrowPos")
     val POLESTAR = Addon(
         id = "polestar", title = "Polestar", what = "Walking routes to your quest goals (Shortest Path Forever's router)", by = "fitzforge",
-        license = "GPL-3.0-only", repo = "fitzforge/polestar", version = "0.5.0.2",
-        core = Pkg("v0.5.0.2", "Polestar-0.5.0.2.zip", 115_355_962L, "afe9f0398551767efaea38a59ecd04513e26fb17ce75cf37fc7588d026fe8606",
+        license = "GPL-3.0-only", repo = "fitzforge/polestar", version = "0.5.0.3",
+        core = Pkg("v0.5.0.3", "Polestar-0.5.0.3.zip", 117_752_571L, "3e93d21e389079b2a20cc92dd6e8c62ab5bc8fcd8a8b5f1aa7d8c4d549b52ba9",
             listOf("Polestar", "Polestar_Nav", "Polestar_Codex", "Polestar_FreeMode", "Polestar_Guides",
                 "Polestar_Guides_Alliance", "Polestar_Guides_Horde", "Polestar_ItemDB", "Polestar_Nav_EK", "Polestar_Nav_Kalimdor",
                 "Polestar_Options", "Polestar_QuestDB", "Polestar_Skins", "Polestar_GroundTrail", "Polestar_Language",
@@ -276,11 +278,15 @@ object ThirdPartyAddons {
      * files and saved variables, every name above still there, no new CVar, binding or macro writes (every such line the same);
      * its own thank-you lines, Shadow Protection kept for yourself, food picked by the smallest stack; nothing PadMap reads. It
      * unpacks to 105 MB (its .tga textures), inside [unpackMax].
+     * v1.16.3 since test 1690 (2026-12-21): the same six folders and saved variables, every name above still there (moduleWelcome1125
+     * too: no new window at login), no new CVar, binding or macro writes (both packages compared). Its Achievements module now starts
+     * switched off for a player who never chose (DefaultState). Its macro text can name a buff's lowest rank for passers-by (its own
+     * option, off): "/cast <spell>(Rank 1)", read as before. It unpacks to 107 MB.
      */
     val MANNERS = Addon(
         id = "manners", title = "Manners", what = "On Smart Y: buffs other players back, and those missing your buff",
-        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.15.28",
-        core = Pkg("v1.15.28", "Manners-v1.15.28.zip", 20_683_466L, "4fea09901fbe67aaa55b316c810ed6c7edcf619229340ac9c353e518920c4dbb",
+        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.16.3",
+        core = Pkg("v1.16.3", "Manners-v1.16.3.zip", 21_414_226L, "51dc20d7f2935973bb06010c6711f43cb0e865e52b1209cbce550302305a0a5b",
             listOf("Manners", "Manners_Achievements", "Manners_Combat", "Manners_MyBuffs", "Manners_Pets", "Manners_Services"),
             follow = follow("v", "Manners-v")),
         space = Regex("""Manners(_\w+)?"""), scan = listOf("Manners"), needs = quoted("MannersPrompt", "macrotext"))
@@ -346,12 +352,14 @@ object ThirdPartyAddons {
     val LEVELSMITH = Addon(
         id = "levelsmith", title = "LevelSmith",
         what = "Step-by-step profession leveling, 1 to 300, in the Professions room's Guide tab; track it on Home",
-        by = "Pythagorean", license = "All rights reserved", repo = "tsnider92/LevelSmith", version = "1.17.0",
+        by = "Pythagorean", license = "All rights reserved", repo = "tsnider92/LevelSmith", version = "1.17.2",
         // 1.13.0 (2026-12-09, ours: the PR pinned 1.4.0): GitHub's size and digest; a TEST build first (the owner's rule).
         // 1.17.0 (2026-12-13, test 1665): the same two folders and LevelSmithDB; every name the Hub's hide uses still there
         // (LevelSmithFrame / Arrow / Welcome, LevelSmithAPI WindowOpen / RegisterCallback / Refresh, LevelSmith_Binding, the
         // LEVELSMITH command, welcomed / newsSeen); no CVar, binding or macro writes
-        core = Pkg("1.17.0", "LevelSmith-DSForever-1.17.0.zip", 167_648L, "451851d9780f13ade174b7e700202ba48c32388c681c768f121d068e362a4a20",
+        // 1.17.2 (2026-12-21, test 1690): read in full against 1.17.0: the bridge is the same, no new writes; it stops hooking the game's
+        // item tooltip, which had the game refuse a click on a bag item ("LevelSmith has been blocked from an action", eating, drinking)
+        core = Pkg("1.17.2", "LevelSmith-DSForever-1.17.2.zip", 167_978L, "053ae092924b554ce082c7d282959e1c3f83ef5c7dea1f722c3d5ae9a32d6e27",
             listOf("LevelSmith", "LevelSmith_DSForever"), follow = follow("", "LevelSmith-DSForever-")),
         space = Regex("""LevelSmith(_DSForever)?"""), scan = listOf("LevelSmith_DSForever"), needs = quoted("lsguide"))
 

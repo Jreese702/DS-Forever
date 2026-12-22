@@ -22,8 +22,8 @@ text = open(cap.SRC, encoding="utf-8").read()
 pins = {a["id"]: a for a in cap.parse_pins(text)}
 check(set(pins) >= {"spoken", "polestar", "questtrail", "manners"}, "the registry's add-ons are read: %s" % sorted(pins))
 pole = pins["polestar"]
-check(pole["repo"] == "fitzforge/polestar" and pole["version"] == "0.5.0.2", "Polestar's repo and version")
-check(len(pole["pkgs"]) == 1 and pole["pkgs"][0]["tag"] == "v0.5.0.2" and pole["pkgs"][0]["bytes"] == 115355962
+check(pole["repo"] == "fitzforge/polestar" and pole["version"] == "0.5.0.3", "Polestar's repo and version")
+check(len(pole["pkgs"]) == 1 and pole["pkgs"][0]["tag"] == "v0.5.0.3" and pole["pkgs"][0]["bytes"] == 117752571
       and pole["pkgs"][0]["follow"] == ("v", "Polestar-"), "Polestar's pin and track: %s" % pole["pkgs"])
 sp = pins["spoken"]
 check([p["key"] for p in sp["pkgs"]] == ["core", "quests", "places", "readables", "bosses"], "Spoken's core and packs, each its key: %s"
@@ -44,11 +44,11 @@ check(fsg["repo"] == "racha/forever-smart-graphics" and fsg["version"] == "1.1.1
       and fsg["pkgs"][0].get("asset") == "ForeverSmartGraphics-v1.1.1.zip" and fsg["pkgs"][0].get("bytes") == 223284
       and fsg["pkgs"][0].get("sha256") == FSG_SHA and fsg["pkgs"][0].get("follow") == ("v", "ForeverSmartGraphics-v")
       and fsg["pkgs"][0].get("suffix") == ".zip", "Forever Smart Graphics' pin and track: %s" % fsg["pkgs"])
-# LevelSmith (feat/levelsmith, PR 668 rebased by us; 1.13.0 since 2026-12-09, 1.17.0 since 2026-12-13): bare tags, its DS Forever zip
+# LevelSmith (feat/levelsmith, PR 668 rebased by us; 1.13.0 since 2026-12-09, 1.17.2 since 2026-12-21): bare tags, its DS Forever zip
 ls = pins.get("levelsmith") or {"repo": None, "pkgs": [{}]}
-LS_SHA = "451851d9780f13ade174b7e700202ba48c32388c681c768f121d068e362a4a20"
-check(ls["repo"] == "tsnider92/LevelSmith" and ls["pkgs"][0].get("tag") == "1.17.0"
-      and ls["pkgs"][0].get("asset") == "LevelSmith-DSForever-1.17.0.zip" and ls["pkgs"][0].get("bytes") == 167648
+LS_SHA = "053ae092924b554ce082c7d282959e1c3f83ef5c7dea1f722c3d5ae9a32d6e27"
+check(ls["repo"] == "tsnider92/LevelSmith" and ls["pkgs"][0].get("tag") == "1.17.2"
+      and ls["pkgs"][0].get("asset") == "LevelSmith-DSForever-1.17.2.zip" and ls["pkgs"][0].get("bytes") == 167978
       and ls["pkgs"][0].get("sha256") == LS_SHA, "LevelSmith's pin: %s" % ls["pkgs"])
 # a prerelease orders below its plain version; numbers padded (1.0 = 1.0.0)
 check(cap.vkey("1.1.0") > cap.vkey("1.1.0-beta.3") > cap.vkey("1.0.9") and cap.vkey("1.1.0-beta.4") > cap.vkey("1.1.0-beta.3")
@@ -74,7 +74,7 @@ RELS = {
         rel("client-v9.0", "Polestar-9.0.zip"),
         rel("v0.5.0.10", "Polestar-0.5.0.10.zip", size=96000000, sha="c" * 64),
         rel("v0.4.5.2", "Polestar-0.4.5.2.zip"),
-        rel("v0.5.0.2", "Polestar-0.5.0.2.zip", size=pin["bytes"], sha=pin["sha256"]),
+        rel("v0.5.0.3", "Polestar-0.5.0.3.zip", size=pin["bytes"], sha=pin["sha256"]),
     ],
     "/repos/fitzforge/polestar/license?ref=v0.5.0.10": {"license": {"spdx_id": "NOASSERTION"}, "path": "LICENSE"},
     # Spoken: nothing newer; its core's pinned asset edited on GitHub (another digest)
@@ -101,7 +101,7 @@ RELS = {
     ],
     # LevelSmith (feat/levelsmith, PR 668): bare version tags, its DS Forever zip beside its plain one in each release
     "/repos/tsnider92/LevelSmith/releases?per_page=100": [
-        rel("1.17.0", "LevelSmith-DSForever-1.17.0.zip", size=167648, sha=LS_SHA, by="github-actions[bot]"),
+        rel("1.17.2", "LevelSmith-DSForever-1.17.2.zip", size=167978, sha=LS_SHA, by="github-actions[bot]"),
         rel("1.12.0", "LevelSmith-DSForever-1.12.0.zip", by="github-actions[bot]"),
     ],
 }
@@ -147,7 +147,7 @@ check(lsr.get("pin_check") == "ok" and lsr.get("state") == "up to date", "LevelS
 check(sum(1 for c in calls if c.endswith("releases?per_page=100")) == 6, "one releases call per repo (LevelSmith the 6th): %s" % calls)
 check(all(c.startswith("/repos/") for c in calls), "only GitHub's read API paths")
 out = cap.report(rows)
-check("2 package(s) with a newer release" in out and "Polestar  pin v0.5.0.2" in out, "the report's lines")
+check("2 package(s) with a newer release" in out and "Polestar  pin v0.5.0.3" in out, "the report's lines")
 # a newer plain 1.2.0 out: said as NEWER with its pin lines
 RELS["/repos/racha/forever-smart-graphics/releases?per_page=100"] = [
     rel("v1.2.0", "ForeverSmartGraphics-v1.2.0.zip", size=222000, sha="a" * 64, by="racha"),

@@ -596,7 +596,7 @@ Ported from DS Forever PR 628 ("Add-ons kept up to date from GitHub") by divines
 our own changes where noted:
 - `ThirdPartyAddons.kt`: the newer pins (Polestar 0.4.3.1, Spoken 3.13.2 and its Quests / Places / Readables /
   Bosses packs, Manners 1.12.6 from its own GitHub releases; Manners since 1.15.6, ours, 2026-11-30; Polestar 0.4.4.2 and
-  Manners 1.15.14, ours, 2026-12-03; Manners 1.15.21, ours, 2026-12-06; Manners 1.15.23, ours, 2026-12-07; Manners 1.15.25, ours, 2026-12-08; Polestar 0.4.5.2 and Manners 1.15.26, ours, 2026-12-13; Polestar 0.5.0.2 and Manners 1.15.27, ours, 2026-12-15; Manners 1.15.28, ours, 2026-12-18); from PR by divinesitcom.
+  Manners 1.15.14, ours, 2026-12-03; Manners 1.15.21, ours, 2026-12-06; Manners 1.15.23, ours, 2026-12-07; Manners 1.15.25, ours, 2026-12-08; Polestar 0.4.5.2 and Manners 1.15.26, ours, 2026-12-13; Polestar 0.5.0.2 and Manners 1.15.27, ours, 2026-12-15; Manners 1.15.28, ours, 2026-12-18; Polestar 0.5.0.3 and Manners 1.16.3, ours, 2026-12-21); from PR by divinesitcom.
 - `ThirdPartyAddons.kt`: the checks before an add-on goes in (only the add-on's own folders, made for WoW Forever,
   every name DS Forever's add-ons call in it still there), an older version's leftover folders to the backup,
   Spoken's renamed packs carrying the player's choice over, the larger unpack limit, the post-move check; from PR
@@ -618,13 +618,26 @@ and its LICENSE goes into the game's AddOns with it. DS Forever Desktop takes th
 
 Forever Smart Graphics v1.1.1 (github.com/racha/forever-smart-graphics; by HouseLegend, CurseForge project
 1812448; MIT) is installed for everyone only in DS Forever test builds, to measure it; a release build never installs
-it by itself. It is not part of DS Forever and is not in the APK: the app downloads ForeverSmartGraphics-v1.1.0.zip
-(220,654 bytes, SHA-256 c92a8a374c94d78d7aec61e018351fe27a5bfc626b2bb37bbd55984c1a8d7d7e) from the project's own
+it by itself. It is not part of DS Forever and is not in the APK: the app downloads ForeverSmartGraphics-v1.1.1.zip
+(223,284 bytes, SHA-256 bf4394cf607390c0fb35afa887c43a269f90572488d501c4242026346801d505) from the project's own
 release, and its LICENSE goes into the game's AddOns with it.
+
+## LevelSmith (optional add-on; PR 668 by its author, 2026-12-06)
+
+LevelSmith 1.17.2 (github.com/tsnider92/LevelSmith; by Pythagorean, tsnider92 on GitHub; "All rights reserved": its
+LICENSE lets a player download it and use it for their own play, and forbids redistribution) is offered in Settings >
+Add-ons, off until the player presses Install. It is NOT part of DS Forever, is NOT in the APK and is NOT redistributed by
+us: the app downloads LevelSmith-DSForever-1.17.2.zip (167,978 bytes, SHA-256
+053ae092924b554ce082c7d282959e1c3f83ef5c7dea1f722c3d5ae9a32d6e27) from the author's own GitHub release when the player
+presses Install, and its LICENSE goes into the game's AddOns with it. The zip holds LevelSmith and its LevelSmith_DSForever
+bridge, which feeds the Professions room's guide card.
+DS Forever's side (the Professions room's guide card, the Install card, `ProfessionsGuideTest`) is ported from DS Forever
+PR 668 by tsnider92 (GPL-3.0, as DS Forever), rebased by us onto 1.0.49's Professions room, with our own changes: the card's
+words in Spanish and French, a shorter heading, the 1.13.0 pin (1.17.0 since 2026-12-13, 1.17.2 since 2026-12-21), and the Hub's public `WC.guideStepAside` hook (hub97).
 
 The add-ons themselves (Polestar: GPL-3.0, fitzforge; Spoken: MIT, Rusty Key; Manners: MIT, Sacha, with the
 libraries and fonts its THIRD-PARTY-NOTICES.md lists, LibSharedMedia under LGPL-2.1, its fonts under the SIL OFL 1.1;
-QuestTrail: MIT, Krom; Forever Loot Sparkles: GPL-3.0-or-later, Sven; Forever Smart Graphics: MIT, HouseLegend) are not
+QuestTrail: MIT, Krom; Forever Loot Sparkles: GPL-3.0-or-later, Sven; Forever Smart Graphics: MIT, HouseLegend; LevelSmith: all rights reserved, Pythagorean) are not
 part of DS Forever and are not in the APK: the app downloads each from its publisher's own release when the player
 installs it, and its licence files go into the game's AddOns with it. Versions, sources and SHA-256 values are
 listed in RELEASE_NOTICES.md.
@@ -753,3 +766,29 @@ ONLY when the player picks Sound path: Direct. The default, Standard (PulseAudio
   the release that carries this component; until then it is GameNative's, at the repository above. Before a public release the
   binary must be matched to that revision (rebuild and `pack-alsa-asset.sh --check`), or GameNative's exact revision obtained.
 - No permission is used: AAudio output needs none, the plugin opens output streams only (no microphone, no RECORD_AUDIO).
+
+---
+
+## Atlas de Azeroth: Forever — dungeon maps by Santiago Reyes
+
+**Component:** four illustrated dungeon maps (Ruins of Lordaeron, City of Dalaran,
+Hall of Thanes, Excavation Site: Wetlands)
+**Location:** `companion/app/src/main/assets/thirdparty/sreyes/*.jpg`
+**Author:** Santiago Reyes — https://sreyesmaps.com/
+**Source:** the author's own map pages ("Descargar"), e.g.
+https://sreyesmaps.com/mapas/las-ruinas-de-lordaeron ; shipped byte for byte as
+published (3000 x 2000 JPEG, sha256 pinned in SreyesMaps.kt).
+**Terms:** https://sreyesmaps.com/post/proyecto-atlas-de-azeroth-forever
+(section "PROCLAMA PARA ADDONS Y/O PROYECTOS INFORMATIVOS"). In summary: all
+projects and add-ons are authorised to use the maps, free of charge, at the
+published resolution; the watermarks and credits must not be modified; the
+author must be credited; a project that profits from selling the maps, or from
+services the game's EULA prohibits, loses that permission. The maps are the
+author's own reinterpretations, not official World of Warcraft art, and the
+author is not affiliated with Blizzard.
+
+DS Forever shows each map whole (scaled only), watermark and credits untouched,
+with the line "Map by Santiago Reyes — Atlas de Azeroth: Forever" under it. The
+maps are not sold and are not used for any EULA-banned service. All other
+Forever dungeon maps in the app are drawn by the app itself and carry no credit
+to him.
