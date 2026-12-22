@@ -2714,7 +2714,7 @@ fun XServerScreen(
                     xs.injectPointerMove((fx * xs.screenInfo.width).toInt(), (fy * xs.screenInfo.height).toInt())
                 }
                 override fun showPointer(on: Boolean) { xServerView.getRenderer()?.setForceCursor(on) }
-                // issue 717: the X screen the tap fractions land on (TapShape.sinkPoint on a near-square display 0)
+                // issues 717 / 740: the X screen the tap fractions land on (TapShape.sinkPoint, where display 0 does not settle a tap)
                 override fun screen(): Pair<Int, Int> = xServerView.getxServer().screenInfo.let { it.width.toInt() to it.height.toInt() }
                 override fun pointerNote(): String {
                     val xs = xServerView.getxServer()

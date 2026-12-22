@@ -23,7 +23,7 @@ class RenderSizeLaunchTest {
         assertEquals("1600x900", PanelFit.renderScreen(900, "1920x1080"))
         assertEquals("1920x1080", PanelFit.renderScreen(1080, "1920x1080"))
         assertEquals("1280x720", PanelFit.renderScreen(RenderSize.DEFAULT, "1920x1080"))
-        // another shape (a Retroid Pocket Nova, 4:3): the panel's own size wins, as before (TapBridge refuses another shape)
+        // another shape (a Retroid Pocket Nova, 4:3): the panel's own size wins, as before (the picture fills the panel)
         assertEquals("1280x960", PanelFit.renderScreen(720, "1280x960"))
         // the panel unread: the setting's size
         assertEquals("1280x720", PanelFit.renderScreen(720, null))

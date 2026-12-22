@@ -111,6 +111,7 @@ object GameUiTiles {
         r == null || !r.known || r.note == "The game does not offer this yet" -> Badge.WAITING
         r.note.startsWith("The game refused") -> Badge.REFUSED
         r.note == PadFit.NO_ROW_NOTE -> Badge.REFUSED            // #550: its pad row is not on the game's screen: "!", never the hourglass
+        r.note == TapShape.NOTE_SHAPE || r.note == TapShape.NOTE_SIZE -> Badge.REFUSED      // issue 740: no tap can be aimed here: the same
         r.note == GameUi.GAME_OFF_NOTE -> Badge.GAME_OFF
         r.note in PENDING -> Badge.SENT
         r.id in ELEMENTS && r.note !in STEADY -> Badge.SENT

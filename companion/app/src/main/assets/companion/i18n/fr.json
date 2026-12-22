@@ -2233,6 +2233,8 @@
 "The game gave this no tap cell": "Le jeu ne lui a donné aucune cellule tactile",
 "The game has gone quiet": "Le jeu ne répond plus",
 "The game has not published its tap pad": "Le jeu n'a pas publié son pavé tactile",
+"Can't tap the game: its picture isn't this screen's shape": "Impossible de toucher le jeu : son image n'a pas la forme de cet écran",
+"Can't tap the game: the screen size isn't known": "Impossible de toucher le jeu : la taille de l'écran n'est pas connue",
 "The game has not published its tap pad yet": "Le jeu n'a pas encore publié son pavé tactile",
 "The game hides the calendar during a fight in an instance. This is ": "Le jeu masque le calendrier pendant un combat en instance. C'est ",
 "The game hides the list during a fight in an instance. It comes back after it.": "Le jeu masque la liste pendant un combat en instance. Elle revient ensuite.",

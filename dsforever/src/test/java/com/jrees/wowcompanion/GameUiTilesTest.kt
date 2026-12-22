@@ -91,6 +91,8 @@ class GameUiTilesTest {
         assertEquals("loading", TB.SENT, GameUiTiles.badge(row("tracker", UiMode.OFF, "Waiting for the game")))
         assertEquals(TB.SENT, GameUiTiles.badge(row("dialogs", UiMode.OFF, "Sent")))
         assertEquals(TB.REFUSED, GameUiTiles.badge(row("minimap", UiMode.OFF, "The game refused: protected")))
+        // issue 740: a tap that can not be aimed on these screens is no wait: the "!", never the hourglass
+        for (n in listOf(TapShape.NOTE_SHAPE, TapShape.NOTE_SIZE)) assertEquals(n, TB.REFUSED, GameUiTiles.badge(row("minimap", UiMode.OFF, n)))
         // a switch: its own words, "Sent" while the game has not caught up
         assertEquals(TB.ON, GameUiTiles.badge(row(GameUi.UFT_ID, UiMode.ON, "On: under the compass")))
         assertEquals(TB.OFF, GameUiTiles.badge(row(GameUi.WM_ID, UiMode.OFF, "Off: no markers in the world")))
