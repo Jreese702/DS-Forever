@@ -11,6 +11,7 @@ tools/wowstub.py's STRICT game, the world of tools/test_prof_space_world.py (its
   - another holder letting go before the room's take (its N.unhide) never shows it (re-applied in the same call);
   - a fight: dark too (alpha only); not dark when the capture is not proven / trusted, for someone else's (linked) profession, or for a
     line the game does not list (the app does not follow those);
+  - the room holding already while the game makes its window at this first open: dark at once too;
   - Interact's document says so (doc.pre), the capture's version is 24;
   - no game action (no CraftRecipe), no lockdown breach, no spied call, no Lua error.
 
@@ -142,6 +143,24 @@ L = boot(extra='function GetProfessions() return nil end\n')
 game_opens(L)
 check(alpha(L) == 1.0, "a line the game does not list: not darkened", alpha(L))
 check(clean(L) == {}, "no Lua error (6)", clean(L))
+
+# ---------------------------------------------------------------- 7. the room holds, and the game makes its window only now: the first
+# profession of a session, opened from the room (the pre-hide steps aside for a room that holds). Dark as well - it was before Interact
+# i203 too (the room takes again on TRADE_SKILL_SHOW); here so that it stays so (tools/test_room_first_open_world.py has the other rooms)
+LATE = CLOSED.replace('mkwin("ProfessionsFrame", false)', 'rawset(_G, "ProfessionsFrame", false); rawset(_G, "ProfessionsFrameCloseButton", false)')
+assert LATE != CLOSED
+L, errs = boot_world(files=FILES, pre=LATE, login=LOGIN)
+L.execute('LOADERRS = {}; __IN.ACT.trust(); advance(2)')
+rtap(L, "prof", slot(L, "profctl", "hold"))
+if holder(L) != 'professions':
+    rtap(L, "prof", slot(L, "profctl", "page"))
+check(holder(L) == 'professions' and not errs, "(7) the room holds before the game has made its window", (holder(L), errs))
+L.execute('rawset(_G, "ProfessionsFrame", nil); rawset(_G, "ProfessionsFrameCloseButton", nil); mkwin("ProfessionsFrame", false); '
+          'fire("ADDON_LOADED", "Blizzard_Professions"); ProfessionsFrame:Show(); fire("TRADE_SKILL_SHOW")')
+check(shown(L) and alpha(L) == 0.0, "(7) the game makes and shows it at this first open: dark at once", (shown(L), alpha(L)))
+L.execute('advance(10)')
+check(alpha(L) == 0.0, "(7) ... and it stays dark while the room holds", alpha(L))
+check(clean(L) == {}, "no Lua error (7)", clean(L))
 
 print("\n%d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)

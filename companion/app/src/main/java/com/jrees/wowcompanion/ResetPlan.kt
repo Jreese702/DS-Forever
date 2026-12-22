@@ -34,7 +34,7 @@ package com.jrees.wowcompanion
  *                        NEVER   pqol, pskip, psOwnHide (Polestar; psOwnHide = Hub hub92: the add-on hands back the hide it made
  *                                 itself, at Off / logout / its reset hook, so the record must outlive a store reset);
  *                                 npEnemies, npFriends, npFriendsOff, npFriendsSet (the player's OWN nameplate values the add-on put
- *                                 aside: it gives them back itself when its plate switches go off); routeWp, chatTop,
+ *                                 aside: it gives them back itself when its plate switches go off); routeWp, chatTop, capProof (measured),
  *                                 compassCal, compassCam (an experiment), layV, prdYv, prdCurve, camProbe, calProbe, qtDefaults,
  *                                 chatStyleSet2, cursorSoftSet (one-time moves, probes, calibrations: a reset would run them again)
  *
@@ -130,6 +130,7 @@ object ResetPlan {
                                                   // k10: each character's GUID record (which key its settings live under)
             "fsgCity",                            // Hub hub90: test builds' saved Smart Graphics city profiles (collected for a pack)
             "fsgMeasure",                         // Hub hub91: a measurement's before-state, put back after a reload (never reset mid-way)
+            "capProof",                           // Interact i203: "the controller is heard on this game build" (measured, never a setting)
             "psOwnHide"),                         // Hub hub92: Polestar's own hide WE made (true) / the player's "no"; the add-on hands it back itself
     )
 

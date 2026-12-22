@@ -60,7 +60,7 @@ end
 local presses = 0
 local function spec() return { press = function() presses = presses + 1 end } end
 
-chk("i202: Interact is i202", WowCompanion.capture and __IV == "i202")
+chk("i202: Interact is i202 or later (i203)", WowCompanion.capture and __IV == "i203")
 
 -- 1. out of a fight: unchanged (cleared at once, no probe)
 local ok = WowCompanion.capture.take("dialogs", spec())
@@ -94,7 +94,7 @@ chk("2. doc.relp says one waiting (n " .. tostring(d and d.relp and d.relp.n) ..
     d and d.relp and d.relp.n == 1 and d.relp.done == 0 and d.relp.on == true)
 local pd = probes("defer")
 chk("2. one relpend probe for the deferral (" .. #pd .. ", by " .. tostring(pd[1] and pd[1].by) .. ", who " .. tostring(pd[1] and pd[1].who) .. ")",
-    #pd == 1 and pd[1].v == "i202" and pd[1].by == "closed" and pd[1].who == "dialogs" and #probes("done") == 0)
+    #pd == 1 and pd[1].v == "i203" and pd[1].by == "closed" and pd[1].who == "dialogs" and #probes("done") == 0)
 presses = 0
 __padPress("PAD1", true, "bind"); __padPress("PAD1", false, "bind")
 chk("2. a press on our still-bound key does nothing (presses " .. presses .. ")", presses == 0)

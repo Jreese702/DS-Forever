@@ -621,15 +621,33 @@ class InteractView(context: Context) : View(context) {
     }
 
     // ---- the remembered proof (user, 2026-09-28: "Remember the proof")
-    // The addon cannot keep anything between loads on this client, so the app does: "on this game
+    // The addon could not keep anything between loads on this client then, so the app does: "on this game
     // build, with this capture code, the addon's frame heard the controller". After every load the
     // app says so with ONE tap on the addon's `trust` cell, and the game's own windows are hidden
-    // from the first visit on. The addon's watchdog takes it back (`bad`), and then it is forgotten.
+    // from then on. The addon's watchdog takes it back (`bad`), and then it is forgotten.
+    // Interact i203 (the user, 2026-12-18: "Why is tapping on rooms also opening it up top?" ... "on the first tap?"): this tap came
+    // 15 - 30 s after a login, so the addon keeps the proof in its own saved table too and uses it from the session's hello on.
 
     private val prefs by lazy { context.getSharedPreferences("interact", Context.MODE_PRIVATE) }
     private var trustBoot = -1L
     private var trustTries = 0
     private var trustAt = 0L
+
+    /** one log line per load and state: since when the game's own windows stay hidden behind the rooms, or why they do not (i203) */
+    private var proofSaid = ""
+    private fun sayProof(p: JSONObject, kept: Boolean, mode: Boolean) {
+        val state = when {
+            p.optBoolean("seen") -> "hidden, a press was heard" + if (p.has("bad")) " again after the watchdog's ${p.optString("bad").take(20)}" else ""
+            p.has("bad") -> "NOT hidden, the add-on's watchdog: ${p.optString("bad").take(20)}"
+            p.optBoolean("trusted") -> "hidden, remembered"
+            else -> "not hidden yet"
+        }
+        val said = "${p.optLong("boot", 0L)} $state"
+        if (said == proofSaid) return
+        proofSaid = said
+        android.util.Log.i("WCHOME", "the game's windows behind the rooms: $state (${System.currentTimeMillis() / 1000L - p.optLong("boot", 0L)} s after the " +
+            "add-ons' start; kept in the app: $kept; NPC windows on this screen: $mode)")
+    }
 
     /** {"proof":{"gb":..,"cv":..,"boot":..,"col":..,"seen"?,"trusted"?,"bad"?}} */
     private fun takeProof(msg: JSONObject) {
@@ -638,6 +656,7 @@ class InteractView(context: Context) : View(context) {
         if (gb.isEmpty() || dryRun) return
         val key = gb + "|" + p.optInt("cv", 0)
         val stored = prefs.getString("proof", null)
+        if (docCurrent) sayProof(p, stored == key, msg.optBoolean("mode"))
         if (p.has("bad")) { if (stored != null) prefs.edit().remove("proof").apply(); return }
         if (p.optBoolean("seen")) { if (stored != key) prefs.edit().putString("proof", key).apply(); return }
         if (p.optBoolean("trusted") || stored != key) return
