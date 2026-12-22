@@ -93,6 +93,7 @@ class ThirdPartyAddonsTest {
         ThirdPartyAddons.renameDir = realRename; ThirdPartyAddons.fileRename = realFileRename; ThirdPartyAddons.settleMs = 5_000L
         ThirdPartyAddons.baseChoice = realBaseChoice; ThirdPartyAddons.setBaseChoice = realSetBaseChoice
         ThirdPartyAddons.noFetch = false
+        ThirdPartyAddons.freeSpace = { it.usableSpace }
         ThirdPartyAddons.awake = null; ThirdPartyAddons.bigMb = ThirdPartyAddons.BIG_MB
     }
     private val realBaseChoice = ThirdPartyAddons.baseChoice
@@ -502,6 +503,66 @@ class ThirdPartyAddonsTest {
         assertEquals(ThirdPartyAddons.Kind.DOWNLOADED, ThirdPartyAddons.status(a, "core").kind)
         val third = ThirdPartyAddons.applyAtStart(game)
         assertTrue(third, third.contains("Test 1.0 installed"))
+    }
+
+    /** room for the download but not for its unpack: "No space", never "Next start" for good; in at a later start with room */
+    @Test fun aPackageWithNoRoomToUnpackSaysSoAndGoesInLater() {
+        val a = downloaded()
+        ThirdPartyAddons.freeSpace = { 1000L }
+        val first = ThirdPartyAddons.applyAtStart(game)
+        assertTrue(first, first.contains("Test skipped ("))
+        val st = ThirdPartyAddons.status(a, "core")
+        assertEquals(ThirdPartyAddons.Kind.NO_SPACE, st.kind)
+        assertEquals("Needs 200 MB free on this device", st.line)
+        assertFalse("no failure: nothing to press", ThirdPartyAddons.anyFailed(a) || ThirdPartyAddons.anyStopped(a))
+        assertEquals(SetupFlow.AddonsGet.Kind.SPACE, ThirdPartyAddons.getting()!!.kind)
+        assertTrue("the download is kept", File(tmp, "private/dl/Test-1.0.zip").isFile)
+        // still none at the next start: the same word
+        ThirdPartyAddons.applyAtStart(game)
+        assertEquals(ThirdPartyAddons.Kind.NO_SPACE, ThirdPartyAddons.status(a, "core").kind)
+        // room made: it waits for the start again, and goes in without another download
+        ThirdPartyAddons.freeSpace = { Long.MAX_VALUE }
+        assertEquals(ThirdPartyAddons.Kind.DOWNLOADED, ThirdPartyAddons.status(a, "core").kind)
+        val got = served
+        val line = ThirdPartyAddons.applyAtStart(game)
+        assertTrue(line, line.contains("Test 1.0 installed"))
+        assertEquals(ThirdPartyAddons.Kind.INSTALLED, ThirdPartyAddons.status(a, "core").kind)
+        assertEquals(got, served)
+    }
+
+    private fun awaitDownloaded(a: ThirdPartyAddons.Addon) {
+        val until = System.currentTimeMillis() + 10_000
+        while (ThirdPartyAddons.status(a, "core").kind != ThirdPartyAddons.Kind.DOWNLOADED && System.currentTimeMillis() < until) Thread.sleep(20)
+        assertEquals(ThirdPartyAddons.Kind.DOWNLOADED, ThirdPartyAddons.status(a, "core").kind)
+    }
+
+    /** a download that stopped is tried again from the card (Try again), not only by a new start of the app */
+    @Test fun aStoppedDownloadIsTriedAgainFromTheCard() {
+        val a = addon(zipBytes); ThirdPartyAddons.ALL = listOf(a)
+        choices["t.core"] = true
+        routes["/repos/o/r/releases/tags/"] = { "{}".toByteArray() }                     // no such file there now
+        ThirdPartyAddons.fetchNow(a, "core")
+        val st = ThirdPartyAddons.status(a, "core")
+        assertEquals(ThirdPartyAddons.Kind.FAILED, st.kind)
+        assertTrue(st.line, st.line.startsWith("Download stopped: "))
+        assertTrue(ThirdPartyAddons.anyStopped(a)); assertFalse("no failed move", ThirdPartyAddons.anyFailed(a))
+        routes.clear()
+        ThirdPartyAddons.retry(a)
+        awaitDownloaded(a)
+        assertFalse(ThirdPartyAddons.anyStopped(a))
+    }
+
+    /** what opening Settings > Add-ons does ([ThirdPartyAddons.resume]): a download that waited (here for room) carries on */
+    @Test fun aWaitingDownloadCarriesOnWhenResumed() {
+        val a = addon(zipBytes); ThirdPartyAddons.ALL = listOf(a)
+        choices["t.core"] = true
+        ThirdPartyAddons.freeSpace = { 0L }
+        ThirdPartyAddons.fetchNow(a, "core")
+        assertEquals(ThirdPartyAddons.Kind.NO_SPACE, ThirdPartyAddons.status(a, "core").kind)
+        assertFalse("waiting is not stopped", ThirdPartyAddons.anyStopped(a))
+        ThirdPartyAddons.freeSpace = { Long.MAX_VALUE }
+        ThirdPartyAddons.resume()
+        awaitDownloaded(a)
     }
 
     @Test fun aNewPinOrSwitchingOnTriesAFailedMoveAgain() {

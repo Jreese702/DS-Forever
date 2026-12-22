@@ -275,6 +275,89 @@ class AddonTilesRoomTest {
         assertEquals(listOf("core"), cards(r).bandKeys())
     }
 
+    /** Spoken with no voice pack on, or one waiting for the restart, says so on the status line (player reports, 2026-12-22) */
+    @Test fun spokenSaysItNeedsAVoicePack() {
+        val a = ThirdPartyAddons.SPOKEN
+        val up = AddonCards.Env(gameRunning = true)
+        val downloaded = ThirdPartyAddons.Status(ThirdPartyAddons.Kind.DOWNLOADED, "Downloaded")
+        ThirdPartyAddons.setCore(a, true)
+        // the core alone downloaded: ready, no word of a pack
+        live(a, "core", downloaded)
+        assertEquals("", AddonCards.status(a, AddonCards.Env()))
+        assertEquals("Ready: restart the game", AddonCards.status(a, up))
+        assertTrue(AddonCards.lines(a, up).any { it.key == "restart" })
+        // in, no pack on
+        live(a, "core", null); installed("spoken")
+        for (e in listOf(AddonCards.Env(), up)) assertEquals("No voice pack on: nothing is read", AddonCards.status(a, e))
+        val r = room(); open(r, "spoken"); shot(r, "add_19_band_spoken_no_pack")
+        // a pack on: nothing while it is on its way, then the restart while the game runs
+        ThirdPartyAddons.setModule(a, a.modules[0], true)
+        assertEquals("", AddonCards.status(a, up))
+        live(a, "quests", downloaded)
+        assertEquals("Voice pack ready: restart the game", AddonCards.status(a, up))
+        assertTrue(AddonCards.lines(a, up).any { it.key == "restart" })
+        assertEquals("", AddonCards.status(a, AddonCards.Env()))
+        assertEquals("Restarting...", AddonCards.status(a, AddonCards.Env(gameRunning = true, restarting = true)))
+        // the pack in: nothing to say; switched off, it is still read until it moves out
+        live(a, "quests", null); installed("spoken", "spoken/quests")
+        assertEquals("", AddonCards.status(a, up))
+        ThirdPartyAddons.setModule(a, a.modules[0], false)
+        assertEquals("", AddonCards.status(a, up))
+        // no other card
+        installed("manners"); ThirdPartyAddons.setCore(ThirdPartyAddons.MANNERS, true)
+        assertEquals("", AddonCards.status(ThirdPartyAddons.MANNERS, up))
+    }
+
+    /** a pack that waits says for what; a stopped download has its Try again, Uninstall kept */
+    @Test fun aWaitingPackSaysWhyAndAStoppedOneIsTriedAgain() {
+        val a = ThirdPartyAddons.SPOKEN
+        installed("spoken"); ThirdPartyAddons.setCore(a, true); ThirdPartyAddons.setModule(a, a.modules[0], true)
+        fun quests() = AddonCards.lines(a, AddonCards.Env()).first { it.key == "m.quests" }.value
+        assertEquals("Waiting", quests())
+        live(a, "quests", ThirdPartyAddons.Status(ThirdPartyAddons.Kind.WAITING_WIFI, "Waiting for Wi-Fi"))
+        assertEquals("No Wi-Fi", quests())
+        live(a, "quests", ThirdPartyAddons.Status(ThirdPartyAddons.Kind.NO_SPACE, "Needs room"))
+        assertEquals("No space", quests())
+        assertFalse(AddonCards.lines(a, AddonCards.Env()).any { it.key == "retry" })
+        live(a, "quests", ThirdPartyAddons.Status(ThirdPartyAddons.Kind.FAILED, "Download stopped"))
+        assertEquals("Failed", quests())
+        val l = AddonCards.lines(a, AddonCards.Env())
+        assertEquals(listOf("core", "retry"), l.take(2).map { it.key })
+        assertEquals("Uninstall", l[0].words.single()); assertEquals("Try again", l[1].words.single())
+        val r = room(); open(r, "spoken"); shot(r, "add_20_band_spoken_stopped")
+        // the core's own download stopped: Cancel and Try again
+        installed(); live(a, "core", ThirdPartyAddons.Status(ThirdPartyAddons.Kind.FAILED, "Download stopped"))
+        assertEquals(listOf("Cancel", "Try again"), AddonCards.lines(a, AddonCards.Env()).map { it.words.single() })
+    }
+
+    /** opening Settings > Add-ons (its Import slice on screen) takes a stopped download up again; another slice, or leaving, does not */
+    @Test fun openingTheTabCarriesOnAWaitingDownload() {
+        val a = ThirdPartyAddons.MANNERS
+        val apiF = DependencyAddons::class.java.getDeclaredField("api").apply { isAccessible = true }
+        val savedApi = apiF.get(null)
+        val tmp = java.nio.file.Files.createTempDirectory("addontiles").toFile()
+        Settings.polestarGuide = PolestarGuide.OFF                      // nothing fetched ahead
+        ThirdPartyAddons.setCore(a, true)
+        val r = room()
+        fun slice(g: SettingsTabs.Group) = r.groupBoxes.first { it.group == g }.parts.filterIsInstance<SettingsView>().single()
+        fun st() = ThirdPartyAddons.status(a, "core")
+        try {
+            apiF.set(null, "http://127.0.0.1:9")                        // nobody answers: no network here
+            live(a, "core", ThirdPartyAddons.Status(ThirdPartyAddons.Kind.FAILED, "before"))
+            dirF.set(ThirdPartyAddons, tmp); installed(); noFetchF.setBoolean(null, false)
+            slice(SettingsTabs.Group.IMPORT).onVisibilityAggregated(false)
+            slice(SettingsTabs.Group.IMPORTED).onVisibilityAggregated(true)
+            assertEquals("before", st().line)
+            slice(SettingsTabs.Group.IMPORT).onVisibilityAggregated(true)
+            assertTrue("taken up again", st().line != "before")
+            // its try ends here (stopped again, or no Wi-Fi)
+            val until = System.currentTimeMillis() + 20_000
+            while (st().kind == ThirdPartyAddons.Kind.DOWNLOADING && System.currentTimeMillis() < until) Thread.sleep(20)
+        } finally {
+            noFetchF.setBoolean(null, true); apiF.set(null, savedApi); tmp.deleteRecursively()
+        }
+    }
+
     /** Polestar: its first line is the quest guide's own On / Off (the user, 2026-11-12: "add a toggle in settings to turn it on and
      *  off"; for a base add-on Install / Uninstall IS that choice), one tap each way; when installed and on, the design's Quest tracking
      *  Vanilla / Polestar (the line ThirdPartyAddons.POLESTAR.usedIn names), then the QoL switches only with a character; Restart only
@@ -546,7 +629,8 @@ class AddonTilesRoomTest {
     }
 
     private fun newerVersionFlow(a: ThirdPartyAddons.Addon) {
-        installed("spoken"); ThirdPartyAddons.setCore(a, true)
+        // a voice pack in: without one the status line says that first
+        installed("spoken", "spoken/quests"); ThirdPartyAddons.setCore(a, true); ThirdPartyAddons.setModule(a, a.modules[0], true)
         val st = stateF.get(ThirdPartyAddons) as JSONObject
         st.put("spoken/core/latest", JSONObject().put("tag", "spoken/v3.14.0").put("asset", "Spoken-3.14.0.zip").put("bytes", 73_000_000L)
             .put("sha256", "b".repeat(64)))

@@ -258,6 +258,20 @@ object ImportedAddons {
         return managed.any { m -> m.lowercase().let { n == it || n.startsWith("$it-") } }
     }
 
+    /** the third-party card (Settings > Add-ons) that brings [folder] itself, while that card is shown; null = none */
+    private fun cardOf(folder: String): ThirdPartyAddons.Addon? = ThirdPartyAddons.ALL.firstOrNull { a ->
+        a.pkgs().any { (_, p) -> p.folders.any { folder.equals(it, true) || folder.startsWith("$it-", true) } } && cardShown(a) }
+    private fun cardShown(a: ThirdPartyAddons.Addon): Boolean =
+        SettingsTabs.Block.values().any { SettingsTabs.addonOf(it)?.id == a.id && SettingsTabs.shown(it) }
+
+    /** a refused pick's word: a voice pack too big for Import ("SpokenQuestsAudioAll-2.5.0.zip") names the card that has its switch */
+    internal fun badWord(name: String, why: String): String {
+        if (why != "Too big") return why
+        val stem = name.takeWhile { it.isLetterOrDigit() || it == '_' }
+        val a = ThirdPartyAddons.ALL.firstOrNull { it.modules.isNotEmpty() && it.space?.matches(stem) == true && cardShown(it) } ?: return why
+        return "Too big: switch it on in the ${a.title} card"
+    }
+
     /** the folder names in a manifest.txt text ("<md5>  <Folder>/<file>" lines) */
     internal fun manifestFolders(text: String): Set<String> = text.lines().filter { it.length > 34 && !it.startsWith("set ") }
         .map { it.substring(34).trim().substringBefore('/') }.filter { it.isNotEmpty() }.toSet()
@@ -292,7 +306,8 @@ object ImportedAddons {
                 val tocName = preferredToc(s.folder, s.tocs) ?: throw Refused("No add-on in this zip")
                 val toc = byName[tocName]?.let { e -> z.getInputStream(e).use { readCapped(it, TOC_MAX) } }?.let { parseToc(it) }
                     ?: Toc(null, null, emptyList())
-                val refused = if (protectedName(s.folder)) "Kept: DS Forever's own" else null
+                val refused = if (!protectedName(s.folder)) null
+                    else cardOf(s.folder)?.let { "Get it from the ${it.title} card" } ?: "Kept: DS Forever's own"
                 Found(zip, s.src, s.folder, toc.title ?: s.folder, toc.version, files.sumOf { it.usize }, files.size,
                     tocName.substringAfterLast('/'), toc.ifaceOk, addons != null && addonDir(addons, s.folder).exists(), refused)
             }
@@ -674,7 +689,7 @@ object ImportedAddons {
                     lists.add(plan(zip, addons))
                 } catch (t: Throwable) {
                     zip.delete()
-                    bad.add(Bad(p.name, (t as? Refused)?.message ?: "Not a zip"))
+                    bad.add(Bad(p.name, badWord(p.name, (t as? Refused)?.message ?: "Not a zip")))
                 }
             }
             pending = Pending(merge(lists), bad)

@@ -30,7 +30,7 @@ import kotlin.math.abs
  *    game while a change waits, then, only while installed and staying, the add-on's own lines (Polestar's Quest tracking Vanilla /
  *    Polestar and QoL switches - the design's section 5; Spoken's modules and stop rules). A line that cannot act now is not drawn (C10).
  *  - The labels are fitted one by one from Top's 25 px, as Top's band does (one short word per option, so none shrinks in English).
- *  - The status line says only state the value word does not (Restarting..., No Wi-Fi, No space), never what a setting does. No
+ *  - The status line says only state the value word does not (Restarting..., No Wi-Fi, No space, no voice pack on), never what a setting does. No
  *    by-line (design section 5). NEWER VERSIONS (the user, 2026-11-29: "new version notices that can be updated from the apps addons"):
  *    the status line carries ThirdPartyAddons.updateLine ("A newer version is out: Polestar 0.4.4 (you have 0.4.3.1)", "Polestar 0.4.4
  *    is not tested by DS Forever", ...), and the band two lines of its own: "Not tested / by DS Forever" with Update (its size) while a
@@ -111,7 +111,8 @@ object AddonCards {
      * The open card's band now, the SAME shape on every card:
      *  1. the label column ("Version", the version under it; Polestar: "Quest guide") + the ONE action: Install / Uninstall (twice) /
      *     Cancel / Keep it / Try again; a running download's bar in its place. Polestar: its quest guide On / Off (one tap each way:
-     *     for a base add-on Install / Uninstall IS that choice), and Try again on its own line when a move failed
+     *     for a base add-on Install / Uninstall IS that choice), and Try again on its own line when a move failed (every card: when a
+     *     download stopped)
      *  2. Restart game, only while the game runs and a change waits for its next start (C10)
      *  3. installed and staying: the add-on's own lines (Polestar's Quest tracking and per-character QoL, Spoken's modules and stop
      *     rules; a registry settings page while the game is up - none has one today)
@@ -123,13 +124,14 @@ object AddonCards {
         val wanted = ThirdPartyAddons.coreWanted(a)
         val armedOut = env.armed == "${a.id}.uninstall"
         val failed = wanted && ThirdPartyAddons.anyFailed(a)
+        val stopped = wanted && ThirdPartyAddons.anyStopped(a)
         val pct = if (state(a) == State.DOWNLOADING) ThirdPartyAddons.status(a, "core").pct.coerceIn(0, 100) else -1
         if (a.base) {
             // the quest guide's own On / Off (PolestarGuide; none lit while not asked yet); its download's % under the label
             val g = Settings.polestarGuide
             out += Line("core", "Quest guide", if (pct >= 0) "$pct%" else ThirdPartyAddons.versionNow(a), listOf("On", "Off"),
                 when (g) { PolestarGuide.ON -> 0; PolestarGuide.OFF -> 1; else -> -1 })
-            if (failed) out += Line("retry", "", null, listOf("Try again"), action = true)
+            if (failed || stopped) out += Line("retry", "", null, listOf("Try again"), action = true)
         } else {
             val act: String? = when {
                 failed -> "Try again"
@@ -142,6 +144,8 @@ object AddonCards {
             val ver = ThirdPartyAddons.versionNow(a)
             out += if (act != null) Line("core", "Version", ver, listOf(act), action = true, armed = armedOut && installed && wanted)
                    else Line("core", "Version", ver, listOf(""), bar = pct)
+            // a stopped download's Try again: a line of its own, so Uninstall / Cancel stay
+            if (stopped && !failed) out += Line("retry", "", null, listOf("Try again"), action = true)
         }
         // its own tab of ours (AddonOpen, 2026-11-30: "any time that we make a custom tab for it we need to add a button there to open
         // it"): installed and staying, and the tab can show now; Open leaves Settings for that room on that tab
@@ -168,6 +172,8 @@ object AddonCards {
                 st.kind == ThirdPartyAddons.Kind.INSTALLED -> null
                 st.kind == ThirdPartyAddons.Kind.FAILED -> "Failed"
                 st.kind == ThirdPartyAddons.Kind.DOWNLOADED -> "Next start"
+                st.kind == ThirdPartyAddons.Kind.WAITING_WIFI -> "No Wi-Fi"
+                st.kind == ThirdPartyAddons.Kind.NO_SPACE -> "No space"
                 else -> "Waiting"
             }
             out += Line("m.${m.id}", m.title, v, listOf("On", "Off"), if (on) 0 else 1)
@@ -194,15 +200,29 @@ object AddonCards {
         return out
     }
 
-    /** the band's one status line: state the card's value word does not already say, in two words at most (the terse rule, design
-     *  0.2: "used only for state, never for explanations"): Restarting..., No Wi-Fi, No space; otherwise empty (a download's % is the
-     *  card's value, its bar the first line's action place) */
+    /** the band's one status line: state the card's value word does not already say, in few words (the terse rule, design
+     *  0.2: "used only for state, never for explanations"): Restarting..., No Wi-Fi, No space, Spoken's voice packs ([packs]);
+     *  otherwise empty (a download's % is the card's value, its bar the first line's action place) */
     fun status(a: ThirdPartyAddons.Addon, env: Env, tr: (String) -> String = { it }): String {
         if (env.restarting) return tr("Restarting...")
         return when (ThirdPartyAddons.status(a, "core").kind) {
             ThirdPartyAddons.Kind.WAITING_WIFI -> tr("No Wi-Fi")
             ThirdPartyAddons.Kind.NO_SPACE -> tr("No space")
-            else -> ThirdPartyAddons.updateLine(a)?.let(tr) ?: ""
+            else -> (packs(a, env) ?: ThirdPartyAddons.updateLine(a))?.let(tr) ?: ""
+        }
+    }
+
+    /** Spoken's voice packs (player reports, 2026-12-22: "Installed", and silent): one is downloaded and waits for the game's restart
+     *  (the core alone: no word of a pack), or the core is in and no pack is on (one still moving out is still read) */
+    private fun packs(a: ThirdPartyAddons.Addon, env: Env): String? {
+        if (a.id != ThirdPartyAddons.SPOKEN.id || !ThirdPartyAddons.coreWanted(a)) return null
+        fun ready(key: String) = ThirdPartyAddons.status(a, key).kind == ThirdPartyAddons.Kind.DOWNLOADED
+        return when {
+            env.gameRunning && a.modules.any { ready(it.id) } -> "Voice pack ready: restart the game"
+            env.gameRunning && ready("core") -> "Ready: restart the game"
+            ThirdPartyAddons.coreInstalled(a) && a.modules.none { ThirdPartyAddons.moduleOn(a, it) || ThirdPartyAddons.present(a, it.id) } ->
+                "No voice pack on: nothing is read"
+            else -> null
         }
     }
 }

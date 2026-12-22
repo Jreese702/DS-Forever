@@ -569,6 +569,29 @@ class ImportedAddonsTest {
         val plan = ImportedAddons.plan(zip("QuestieDB-Extra/QuestieDB-Extra.toc" to toc()), addons)
         assertEquals("Kept: DS Forever's own", plan.single().refused)
     }
+    /** a zip of a card's own add-on: refused as before, its word names the card */
+    @Test fun aCardsOwnAddonPointsToItsCard() {
+        val plan = ImportedAddons.plan(zip("Spoken/Spoken.toc" to toc(), "SpokenBossesAudio/SpokenBossesAudio.toc" to toc(),
+            "Manners/Manners.toc" to toc(), "WowCompanion/WowCompanion.toc" to toc(), "Bagnon/Bagnon.toc" to toc()), addons)
+        fun word(f: String) = plan.first { it.folder == f }.refused
+        assertEquals("Get it from the Spoken card", word("Spoken"))
+        assertEquals("Get it from the Spoken card", word("SpokenBossesAudio"))
+        assertEquals("Get it from the Manners card", word("Manners"))
+        assertEquals("Kept: DS Forever's own", word("WowCompanion"))
+        assertNull(word("Bagnon"))
+        ImportedAddons.installNow(plan, game)
+        assertFalse("still refused", File(addons, "Spoken").exists() || File(addons, "SpokenBossesAudio").exists())
+        assertTrue(File(addons, "Bagnon/Bagnon.toc").isFile)
+    }
+    @Test fun aVoicePackTooBigPointsToItsCard() {
+        val pick = listOf("SpokenQuestsAudioAll-2.5.0.zip", "SpokenPlacesAudio-2.1.0 (1).zip", "Bagnon.zip", "Manners-1.16.3.zip")
+        ImportedAddons.receive(pick.map { ImportedAddons.Picked(it, ImportedAddons.MAX_ZIP + 1) { "x".byteInputStream() } })
+        val until = System.currentTimeMillis() + 10_000
+        while ((ImportedAddons.busy || ImportedAddons.pending?.bad?.size != pick.size) && System.currentTimeMillis() < until) Thread.sleep(20)
+        val card = "Too big: switch it on in the Spoken card"
+        assertEquals(pick.zip(listOf(card, card, "Too big", "Too big")).map { (n, w) -> ImportedAddons.Bad(n, w) }, ImportedAddons.pending!!.bad)
+        assertEquals("only that refusal", "Not a zip", ImportedAddons.badWord(pick[0], "Not a zip"))
+    }
     @Test fun aPickNeedsRoom() {
         ImportedAddons.freeSpace = { 1000L }
         refused("Needs 201 MB free") { ImportedAddons.copyCapped("x".byteInputStream(), File(tmp, "p.zip"), 1_000_000L) }
