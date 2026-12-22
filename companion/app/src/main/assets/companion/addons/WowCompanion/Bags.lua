@@ -4941,7 +4941,11 @@ WC.roomArms[#WC.roomArms + 1] = function(edge)
     syncDoors()
     -- the proof came after this session's first bags document (a login after a game update): the app hears that the doors work now. Never
     -- while the room holds: a full document makes the bags' cells anew, in the middle of the press that brought the proof
-    if was ~= nil and doors.ok ~= was and not edge and not ctl.on then sendSoon("doors") end
+    -- (at a loot or NPC window's end too, when the bags changed under it and the document said they do not)
+    local told = lastDoc and lastDoc.gameDoors
+    if not ctl.on and ((was ~= nil and doors.ok ~= was and not edge) or (edge == "npc" and told == false and WC._bagsDoorsLive())) then
+        sendSoon("doors")
+    end
 end
 -- bags-win1: the room held without the game's bags (the proof not there yet) and a loot or NPC window took the controller: taken again when
 -- that window goes, as CTXW.retry does while the bags are open; not after its B (that is the player's way Home)

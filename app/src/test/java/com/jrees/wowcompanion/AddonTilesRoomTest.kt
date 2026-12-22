@@ -193,7 +193,7 @@ class AddonTilesRoomTest {
         assertEquals(listOf("polestar", "spoken", "manners", "foreverlootsparkles", "foreversmartgraphics", "levelsmith"), cards(r).cardIds())
         val boxes = cardBoxes(r).values.toList()
         for (b in boxes) { assertEquals(GameUiTiles.TILE_W, b.width(), 0.5f); assertEquals(GameUiTiles.TILE_H, b.height(), 0.01f) }
-        assertEquals("one row", 1, boxes.map { it.top }.distinct().size)
+        assertEquals("LevelSmith, the sixth, starts a second row", 2, boxes.map { it.top }.distinct().size)
         assertEquals(16f, boxes[0].left, 0.5f)
         // under the Import button
         val imp = r.groupBoxes.first { it.group == SettingsTabs.Group.IMPORT }.box
@@ -288,7 +288,7 @@ class AddonTilesRoomTest {
         assertTrue(AddonCards.lines(a, up).any { it.key == "restart" })
         // in, no pack on
         live(a, "core", null); installed("spoken")
-        for (e in listOf(AddonCards.Env(), up)) assertEquals("No voice pack on: nothing is read", AddonCards.status(a, e))
+        for (e in listOf(AddonCards.Env(), up)) assertEquals("No voice pack switched on here", AddonCards.status(a, e))
         val r = room(); open(r, "spoken"); shot(r, "add_19_band_spoken_no_pack")
         // a pack on: nothing while it is on its way, then the restart while the game runs
         ThirdPartyAddons.setModule(a, a.modules[0], true)

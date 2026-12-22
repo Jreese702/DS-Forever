@@ -246,6 +246,7 @@ class ChatShotsTest {
         // A on Send (the cursor is there): the preset cell, after the add-on confirms the type
         press(v, "PAD1")
         v.onDoc(JSONObject().put("type", "chatq").put("op", "type").put("ok", true).put("ty", "SAY"))
+        v.onDoc(JSONObject().put("type", "chatt").put("op", "body").put("ok", true).put("ty", "SAY").put("into", "body"))
         idle(); lay(v)
         assertTrue("the preset cell after Send: $taps", taps.contains("chq" to 0))
         assertEquals("the bar is empty and the input gone after the send", "Say: Message", fieldText(v).first)

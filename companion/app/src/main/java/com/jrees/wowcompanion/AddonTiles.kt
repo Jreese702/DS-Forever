@@ -221,7 +221,7 @@ object AddonCards {
             env.gameRunning && a.modules.any { ready(it.id) } -> "Voice pack ready: restart the game"
             env.gameRunning && ready("core") -> "Ready: restart the game"
             ThirdPartyAddons.coreInstalled(a) && a.modules.none { ThirdPartyAddons.moduleOn(a, it) || ThirdPartyAddons.present(a, it.id) } ->
-                "No voice pack on: nothing is read"
+                "No voice pack switched on here"
             else -> null
         }
     }

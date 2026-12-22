@@ -477,6 +477,39 @@ class ChatLong738Test {
         }
     }
 
+    /** a letter of the person's name was lost: spelt again by itself, and the phrase goes to the right one (it never went, whatever was pressed) */
+    @Test fun aNameWithALostLetterIsSpeltAgainForAPhrase() {
+        events.clear(); clock = 1_000L
+        val cells = ArrayList<Pair<String, Int>>()
+        val s = made({ c, _ -> cells += c; true }, { true }, { false })
+        s.onEvent = { events += it }
+        s.setType("WHISPER"); s.setTarget("Annabelle"); clock += 60_000L
+        assertTrue(s.quick(3)); clock += 5_000L; cells.clear()
+        s.heard(holds("WHISPER", "Annbelle")); s.heard(holds("WHISPER", "Annbelle"))
+        assertTrue("spelt again: $cells", "chq" to ChatStream.TGT in cells && "chq" to 3 !in cells)
+        clock += 5_000L; s.heard(holds("WHISPER", "Annabelle"))
+        assertTrue("$cells", cells.last() == "chq" to 3)
+        assertEquals(listOf<ChatStream.Event>(ChatStream.Event.QuickSent(3)), events)
+    }
+
+    /** the check of a message called back was stopped with its letters: the next message's own answer is not thrown away for it */
+    @Test fun aStoppedCheckOwesNothing() {
+        events.clear(); clock = 1_000L
+        val cells = ArrayList<Pair<String, Int>>()
+        val s = made({ c, _ -> cells += c; true }, { true }, { false })
+        s.onEvent = { events += it }
+        s.setBody("a long message that is called back"); assertTrue(s.send()); s.drop()
+        s.setBody("omw"); clock += 1_500L
+        assertTrue(s.send()); clock += 3_000L; s.tick()
+        val whole = ChatStream.Heard("chatt", "body", true, null, "SAY", 3, ChatStream.hash("omw"), 0, ChatStream.hash(""), "body")
+        clock += 1_000L; s.heard(whole)
+        assertEquals("$cells", "chq" to ChatStream.SEND, cells.last())
+        // ... and a phrase the same way
+        s.drop(); events.clear(); s.setBody("x"); s.send(); s.drop(); clock += 1_500L
+        assertTrue(s.quick(4)); clock += 2_000L; s.heard(holds("SAY", ""))
+        assertEquals(listOf<ChatStream.Event>(ChatStream.Event.QuickSent(4)), events)
+    }
+
     /** a 15 of a line given up is answered after it: no check is judged on that answer (a text with a letter lost was sent as whole) */
     @Test fun aGivenUpLinesAnswerIsNoChecks() {
         val cells = ArrayList<Pair<String, Int>>()

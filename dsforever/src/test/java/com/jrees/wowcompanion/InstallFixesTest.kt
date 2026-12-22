@@ -207,7 +207,7 @@ class InstallFixesTest {
             GameRepair.couldNotRun(java.io.IOException("disk gone")), GameRepair.NO_MEMORY_LINE,
             SetupFlow.updateGateLine(SetupFlow.UpdateGate.WAIT_REPAIR, -1),
             // the Spoken card's voice packs, and Import's way to a card (2026-12-22)
-            "No voice pack on: nothing is read", "Voice pack ready: restart the game", "Ready: restart the game", "No Wi-Fi", "No space",
+            "No voice pack switched on here", "Voice pack ready: restart the game", "Ready: restart the game", "No Wi-Fi", "No space",
             "Get it from the Spoken card", "Too big: switch it on in the Spoken card")
         for (l in listOf("es", "fr")) for (w in words) assertTrue("$l: $w", Tr.t(w, l) != w)
         assertEquals("Juego descargando (345 MB por minuto): déjalo en marcha", Tr.t(AddonSilence.downloadAfterLine(345), "es"))

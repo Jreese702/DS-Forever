@@ -503,10 +503,18 @@ class ChatStream(
         if (k !in ChatLinks.PRESETS.indices || sending) return false
         if (heardType == type && copyLeftMs() == 0L && !goingOut() && (type != "WHISPER" || !targetUnsure && heardT?.let { named(it) } == true))
             return phrase(k)
-        pendingQuick = k; quickAt = now(); lastRetypes = 0; checkAsks = 0; heardInSend = 0   // a quick refusal's facts are its own, not the last send's (issue 714 review: its answer count too)
+        pendingQuick = k; quickAt = now(); quickTries = 0; lastRetypes = 0; checkAsks = 0; heardInSend = 0   // a quick refusal's facts are its own, not the last send's (issue 714 review: its answer count too)
+        return askQuick()
+    }
+
+    private var quickTries = 0
+    private fun askQuick(): Boolean {
+        if (targetUnsure) typeTarget(target)
         into = "body"
         return go(listOf("chq" to (TYPES[type] ?: 16), "chq" to BODY))
     }
+    /** the add-on stands on this very type and, for a whisper, this very person */
+    private fun fits(h: Heard) = h.ty == type && (type != "WHISPER" || named(h))
 
     private fun phrase(k: Int): Boolean = go(listOf("chq" to k)).also { if (it) { quickOut = true; quickOutAt = now(); onEvent(Event.QuickSent(k)) } }
 
@@ -532,14 +540,21 @@ class ChatStream(
         if (!h.ok && h.op != "send") targetUnsure = true
         heardT = h
         lastHeard = h; lastHeardAt = now(); lastHeardBytes = bytes(body); if (step != Step.NONE) heardInSend++   // issue 714: logging only
+        // everything handed over has gone out and the add-on holds exactly this: that is the answer, whatever 15 it belongs to (a 15 stopped with
+        // its letters never comes back: counted as still owed, the real answer was thrown away for it)
+        val out = copyLeftMs() == 0L && !goingOut()
+        if (h.op == "body" && h.ok && out && (step == Step.CHECK && !checkHeld && matches(h) || pendingQuick >= 0 && fits(h))) { strays = 0; pendingBody = 1 }
         if (h.op == "body" && strays > 0) {
             if (now() < strayUntil) { if (--strays == 0) askHeld(); return }
             strays = 0
         }
         if (h.op == "body") pendingBody = maxOf(0, pendingBody - 1)
         if (h.op == "body" && pendingQuick >= 0) {
-            if (h.ok && h.ty == type && (type != "WHISPER" || named(h))) { val k = pendingQuick; pendingQuick = -1; phrase(k) }
-            else if (!h.ok) { pendingQuick = -1; refuse(h.why ?: "The game refused it", "game_refused", "quick", quickAt) }
+            if (h.ok && fits(h)) { val k = pendingQuick; pendingQuick = -1; phrase(k) }
+            else if (h.ok) {
+                // a letter of the name was lost: spelt again, twice at most (it never went, however often Send was pressed)
+                if (out && pendingBody == 0 && quickTries < 2) { quickTries++; quickAt = now(); targetUnsure = type == "WHISPER"; askQuick() }
+            } else { pendingQuick = -1; refuse(h.why ?: "The game refused it", "game_refused", "quick", quickAt) }
             return
         }
         // the top screen not as asked (a lost tap, the add-on's own hide): asked again, not more often than every 2 s
@@ -609,7 +624,7 @@ class ChatStream(
             }
         }
         if (pendingQuick >= 0 && t - maxOf(quickAt, goingAt) > wait) {
-            pendingQuick = -1
+            pendingQuick = -1; targetUnsure = true
             refuse(noAnswer(), "no_answer", "quick", quickAt)
         }
     }

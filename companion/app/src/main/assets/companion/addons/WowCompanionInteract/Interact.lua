@@ -10803,7 +10803,7 @@ N.capListeners = {}
 function N.capCheck()
     local can = N.canHide()                 -- i203 (5): the rooms' open cells follow it; (9) and an NPC window's hold
     if can ~= N.canWas then N.canWas = can; N.rearmRooms()
-    elseif N.okWas ~= nil and WC.roomWindowOk() ~= N.okWas then N.rearmRooms(true) end
+    elseif N.okWas ~= nil and WC.roomWindowOk() ~= N.okWas then N.rearmRooms("npc") end
     local k = tostring(G.holder or (N.holding and "npc") or "") .. "|" .. tostring(N.fight or "")
     if k == N.capKey then return end
     N.capKey = k
