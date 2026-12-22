@@ -10,11 +10,20 @@ package com.jrees.wowcompanion
  *  - r: that activity is Android's TOP RESUMED activity (onTopResumedActivityChanged: the system-wide focused app);
  *  - b: Swap screens' bottom activity (CompanionScreenActivity) is the top resumed one (the game's activity is then not).
  * "-" = none of them: another app (the other screen's launcher, an overlay) holds Android's focus.
+ * Issue 56 (2026-12-21): and since when the top is lost ([topLostAt]), so a kill's stamp says for how long.
  */
 object WinFocus {
     @Volatile var gameWindow = false
-    @Volatile var gameTop = false
+    @Volatile var gameTop = false; private set
+    /** the game's activity has not been Android's top one since then (elapsed ms); 0 = it is, or it never was */
+    @Volatile var topLostAt = 0L; private set
     @Volatile var bottomTop = false
+
+    /** Android's answer for the game's activity, at [atMs] (elapsed ms); a second "not top" keeps the first one's time */
+    fun noteTop(top: Boolean, atMs: Long) {
+        if (top) topLostAt = 0L else if (gameTop) topLostAt = atMs
+        gameTop = top
+    }
 
     /** the letters for these three (pure; constant strings, no allocation on the 1 s sample) */
     fun letters(window: Boolean, top: Boolean, bottom: Boolean): String = WORDS[(if (window) 1 else 0) or (if (top) 2 else 0) or (if (bottom) 4 else 0)]

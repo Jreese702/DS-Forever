@@ -345,7 +345,8 @@ class DsForeverScreen(private val context: Context) {
         keysCancel("the launcher went to the background")
         stopGiveBack()
         main.removeCallbacks(reopenLook); main.removeCallbacks(verifyRun); main.removeCallbacks(displaySettle)
-        main.removeCallbacks(padLook); main.removeCallbacks(gameTopLook)
+        main.removeCallbacks(padLook); main.removeCallbacks(gameTopLook); main.removeCallbacks(leaveLook)
+        if (thorDevice) { lostAt = 0L; guardUntil = 0L }       // the top went with us: nothing to win back
         val w = shown ?: return
         if (!w.alive) { shown = null; companionGone(); return }                // Android closed it already ([lost] is on its way)
         if (park) when (bottomStep(true, null, gameDisplay(), Win(w.displayId, w.alive, w.parked))) {
@@ -422,6 +423,7 @@ class DsForeverScreen(private val context: Context) {
         ScreenSwap.gameDisplay = if (swap) game else Display.DEFAULT_DISPLAY
         val pick = bottomScreen(screens, game, swap, shown?.displayId)
         val pickId = pick?.id
+        thirdScreen = screens.any { it.id != game && it.id != pickId }       // issue 56 (2026-12-21): PadFocus, "THE GUARD ON THE THOR"
         // issue #196: every screen seen, so a docked report shows what Android offered and what was picked
         val seen = screens.joinToString { "${it.id}:${if (it.builtIn == null) "?" else if (it.builtIn) "in" else "ext"}:${it.name}" }
         Log.i(TAG, "screens $seen game $game -> $pickId" + if (swap) " (Swap screens)" else "")
@@ -1057,7 +1059,7 @@ class DsForeverScreen(private val context: Context) {
      * is never wanted. Every look is the same decision ([BottomAnchor.decide]): whatever asked, a START needs its hard conditions
      */
     private fun anchorSoon(why: String, ms: Long = BottomAnchor.LOOK_MS) {
-        if (padOff || !gameOn || hidden) return             // away: nothing can start; show() looks (round 3 G)
+        if (anchorOff || !gameOn || hidden) return          // away: nothing can start; show() looks (round 3 G)
         anchorWhy = why
         // the first ask sets the time (a stream of display events never pushes the attach's look back), the last one its reason; round 3
         // E: a later ask that wants it SOONER (an event during a settle's long look-again) brings it forward
@@ -1074,7 +1076,7 @@ class DsForeverScreen(private val context: Context) {
     /** round 3 E: the settle ([BottomAnchor.RETURN_SETTLE_MS]) starts over at the event itself when the screen is off or the bottom
      *  window's display is not ON - a short OFF between two looks is never counted as settled */
     private fun anchorSettleBreak() {
-        if (padOff || !gameOn) return
+        if (anchorOff || !gameOn) return
         val id = anchorAwayBottom ?: shown?.displayId
         if (!awakeNow() || !bottomOnNow(id)) anchorWantedSince = 0L
     }
@@ -1082,7 +1084,7 @@ class DsForeverScreen(private val context: Context) {
     /** the lid / the sleep ([BottomAnchor.disarms]): the screen off, or the bottom window's display OFF / gone while the launcher is away
      *  (its display at the hide: [anchorAwayBottom]; none known = the screen alone decides) */
     private fun anchorDisarmCheck(why: String) {
-        if (padOff || !gameOn) return
+        if (anchorOff || !gameOn) return
         anchorSettleBreak()
         if (!anchorArmed) return
         val away = anchorAwayBottom
@@ -1094,7 +1096,7 @@ class DsForeverScreen(private val context: Context) {
     /** the state [BottomAnchor.decide] looks at, read now (main thread) */
     private fun anchorState(a: Activity): BottomAnchor.State {
         val w = shown
-        return BottomAnchor.State(thor = padOff, sdk = android.os.Build.VERSION.SDK_INT, duo = duoDevice, single = SingleScreen.inUse,
+        return BottomAnchor.State(thor = anchorOff, sdk = android.os.Build.VERSION.SDK_INT, duo = duoDevice, single = SingleScreen.inUse,
             swap = ScreenSwap.inUse(context),
             stream = streamOwned || com.jrees.wowcompanion.PlayModes.current == com.jrees.wowcompanion.PlayMode.STREAM,
             gameDisplay = gameDisplay(), bottomDisplay = w?.displayId, presentation = w is HostPresentation,
@@ -1106,7 +1108,7 @@ class DsForeverScreen(private val context: Context) {
 
     /** [BottomAnchor.decide] now: a start, a finish or nothing (a refusal logged once per reason) */
     private fun anchorLook(why: String) {
-        if (padOff) return
+        if (anchorOff) return
         val a = context as? Activity ?: return
         val now = android.os.SystemClock.elapsedRealtime()
         anchorStarts.removeAll { now - it >= BottomAnchor.START_GUARD_MS }
@@ -1317,7 +1319,7 @@ class DsForeverScreen(private val context: Context) {
     /** one of our activities opened over the bottom window ([on]) or closed (HostPresentation.hostHeld): above the anchor by its start;
      *  at its close the anchor is looked at again (one that went meanwhile comes back, under the start guard) */
     internal fun anchorHeld(on: Boolean, cls: String?) {
-        if (padOff || !gameOn) return
+        if (anchorOff || !gameOn) return
         if (anchor != null) com.jrees.wowcompanion.MemWatch.note("bottom anchor: our ${cls ?: "activity"} ${if (on) "opened over it" else "closed"}")
         if (!on) {
             anchorSoon("our activity on the bottom screen closed")
@@ -1353,8 +1355,19 @@ class DsForeverScreen(private val context: Context) {
 
     // ---- TWO SCREENS: THE PAD'S KEYS AT THE START (PadFocus; the owner on the Retroid Pocket Duo, 2026-12-01)
 
-    /** the AYN Thor: nothing of PadFocus ever runs (its behaviour stays exactly as before) */
-    private val padOff: Boolean = PadFocus.thor(android.os.Build.MANUFACTURER, android.os.Build.MODEL)
+    /** the AYN Thor. What stays off there is said by purpose since issue 56 (2026-12-21; one switch kept all of PadFocus off before): */
+    private val thorDevice: Boolean = PadFocus.thor(android.os.Build.MANUFACTURER, android.os.Build.MODEL)
+    /** the start pages' look at the pad's keys ([PadFocus.decide]): never on the Thor */
+    private val startPadOff: Boolean = thorDevice
+    /** the bottom anchor ([BottomAnchor]): never on the Thor */
+    private val anchorOff: Boolean = thorDevice
+    /** the in-game guard and the rank watch run on the Thor too ("THE GUARD ON THE THOR" in [PadFocus]); true = off for this game, by
+     *  hand on the Thor only ([PadFocus.OFF_TAG], read at each game start) */
+    @Volatile private var keepTopOff = false
+    /** the guard and the watch may run now: not off by hand, and on the Thor in two-screen mode with the launcher in front only */
+    private fun keepTopOn(): Boolean = !keepTopOff && PadFocus.watches(thorDevice, SingleScreen.inUse, ScreenSwap.inUse(context), hidden)
+    /** the screens listed beside the game's and the bottom window's ([update]): a TV, a cast ([PadFocus.State.thirdScreen]) */
+    @Volatile private var thirdScreen = false
     /** the launcher activity's last top-resumed answer since its start / resume (null = none yet) */
     @Volatile private var padTop: Boolean? = null
     /** PadFocus moves since the start / return */
@@ -1364,16 +1377,31 @@ class DsForeverScreen(private val context: Context) {
 
     /** Android's top-resumed answer (keysTop): kept; lost = a look a moment later (in the game: [PadFocus.GAME_LOOK_MS] later) */
     private fun padNote(top: Boolean) {
-        if (padOff) return
         padTop = top
         main.removeCallbacks(gameTopLook)
+        if (top && thorDevice) {
+            lostAt = 0L                                        // over: nothing left to ask about
+            // won back in an open guard: it goes on from here (elsewhere every loss renews it)
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now < guardUntil) guardUntil = now + PadFocus.GUARD_MS
+        }
         if (!top) {
             padFocusSoon("another screen took the controller")
-            if (gameOn) com.jrees.wowcompanion.MemWatch.note("keep top: the top went (gameOn 1 running ${if (running) 1 else 0} hidden ${if (hidden) 1 else 0})")
-            if (gameOn && running && !hidden) {
+            if (!gameOn || !keepTopOn()) return
+            com.jrees.wowcompanion.MemWatch.note("keep top: the top went at ${com.jrees.wowcompanion.MemWatch.clock()} " +
+                "(gameOn 1 running ${if (running) 1 else 0} hidden ${if (hidden) 1 else 0})")
+            if (running && !hidden) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                val open = now < guardUntil
                 main.postDelayed(gameTopLook, PadFocus.GAME_LOOK_MS)
-                guardUntil = android.os.SystemClock.elapsedRealtime() + PadFocus.GUARD_MS
-                rankWatch?.interrupt()                         // the watch wakes for the guard's fast reads
+                if (thorDevice) {
+                    // the guard opens at that look (PadFocus.thorTurn: a Home press takes the top, then pauses us); an open one goes on
+                    main.removeCallbacks(leaveLook)            // the look answers for this loss
+                    lostAt = now; askedAt = now
+                } else guardUntil = now + PadFocus.GUARD_MS
+                // the watch wakes for the guard's fast reads and the exit stamp. Not in the Thor's open guard: it reads every 50 ms already,
+                // and that moment lets the pause of a Home press reach us first
+                if (!thorDevice || !open) rankWatch?.interrupt()
                 // an anchor Android closed comes back here (the start guard holds); the game is up and Android took its top: armed again
                 // (the look still needs the screen on and the bottom display listed and ON). Round 4 (item 4): never inside the settle
                 // after the lid / the sleep - then the settle finishes first and its own look starts it
@@ -1385,7 +1413,7 @@ class DsForeverScreen(private val context: Context) {
 
     /** a top loss in play re-arms a disarmed anchor only once the settle is over ([BottomAnchor.topLossArms]); inside it, one mem.txt line */
     private fun anchorTopLossArm(now: Long) {
-        if (anchorArmed) return
+        if (anchorOff || anchorArmed) return
         if (BottomAnchor.topLossArms(awakeNow(), anchorWantedSince, now)) { anchorArmed = true; return }
         if (!awakeNow() || anchorTopArmNoted) return
         anchorTopArmNoted = true
@@ -1396,11 +1424,11 @@ class DsForeverScreen(private val context: Context) {
     /** the state [PadFocus.decideInGame] / [PadFocus.decideRank] look at, read now (any thread: plain reads of this screen's fields) */
     private fun keepTopState(a: Activity): PadFocus.State {
         val w = shown
-        return PadFocus.State(thor = false, single = SingleScreen.inUse, swap = ScreenSwap.inUse(context),
+        return PadFocus.State(thor = thorDevice, single = SingleScreen.inUse, swap = ScreenSwap.inUse(context),
             gameDisplay = gameDisplay(), bottomDisplay = w?.displayId, presentation = w is HostPresentation,
             bottomShown = w != null && w.alive && !w.parked, gameOn = gameOn, running = running, hidden = hidden, finishing = a.isFinishing,
             topResumed = padTop, typing = w?.typing == true, ownActivityThere = w?.ownActivityUp == true, keysPaused = keysPaused,
-            tries = 0)
+            tries = 0, gameFocus = !thorDevice || a.window?.peekDecorView()?.hasWindowFocus() == true, thirdScreen = thirdScreen)
     }
     private fun resumedNow(a: Activity): Boolean =
         (a as? androidx.lifecycle.LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) == true
@@ -1420,41 +1448,88 @@ class DsForeverScreen(private val context: Context) {
     @Volatile private var keepTopNoLineAt = 0L
     /** the guard after a top loss in the game (elapsedRealtime; [PadFocus.GUARD_MS]) */
     @Volatile private var guardUntil = 0L
+    /** [PadFocus.thorTurn]'s times (elapsedRealtime): the loss (0 = none now), the main thread asked, its word that we are still in front */
+    @Volatile private var lostAt = 0L
+    @Volatile private var askedAt = 0L
+    @Volatile private var saidAt = 0L
+    /** the main thread's word for the watch: a leave (Home, Recents, another app on the top screen) has hidden or paused us by now */
+    private fun stillInFront() {
+        val a = context as? Activity ?: return
+        if (!running || hidden || !resumedNow(a)) return
+        saidAt = android.os.SystemClock.elapsedRealtime()
+        rankWatch?.interrupt()
+    }
+    private val leaveLook = Runnable { stillInFront() }
 
-    /** THE RANK WATCH ([PadFocus.decideRank]): its own thread while the game runs, from [attachGame] to [detachGame] */
+    /** THE RANK WATCH ([PadFocus.decideRank]): its own thread while the game runs, from [attachGame] to [detachGame]. On the Thor
+     *  (issue 56, 2026-12-21) it stands by outside two-screen mode, and moves only at its turn ([PadFocus.thorTurn]) */
     @Volatile private var rankWatch: Thread? = null
     private fun rankWatchStart() {
-        if (padOff || rankWatch != null) return
+        // (a ROM that logs everything says yes to every tag, the second one too: then it is nobody's switch)
+        keepTopOff = thorDevice && Log.isLoggable(PadFocus.OFF_TAG, Log.DEBUG) && !Log.isLoggable(PadFocus.OFF_TAG + "0", Log.DEBUG)
+        if (keepTopOff) com.jrees.wowcompanion.MemWatch.note("keep top: off by hand for this game (log.tag.${PadFocus.OFF_TAG})")
+        if (keepTopOff || rankWatch != null) return
         val a = context as? Activity ?: return
         val t = Thread({
             var lastAdj: Int? = null
+            var stamped = 0L                                   // the lost top the exit stamp says already
+            var shownAt = 0L                                   // the Thor: when Android was last asked whether the game's task shows
+            var made = 0                                       // the moves for this loss (a new one, or a rank that rises, counts from 0)
             com.jrees.wowcompanion.MemWatch.note("keep top: rank watch on (every ${PadFocus.RANK_EVERY_MS} ms)")
             while (gameOn && rankWatch === Thread.currentThread()) {
-                val adj = runCatching { java.io.File("/proc/self/oom_score_adj").readText().trim().toInt() }.getOrNull()
-                if (adj != lastAdj) {
-                    if (lastAdj != null || (adj ?: 0) != 0) com.jrees.wowcompanion.MemWatch.note("keep top: DS Forever's rank ${lastAdj ?: "?"} -> ${adj ?: "?"}")
-                    lastAdj = adj
+                if (!keepTopOn()) {
+                    lastAdj = null
+                    try { Thread.sleep(PadFocus.STANDBY_MS) } catch (_: InterruptedException) {}
+                    continue
                 }
+                val adj = runCatching { com.jrees.wowcompanion.MemWatch.adjRead()?.trim()?.toInt() }.getOrNull()
                 val now = android.os.SystemClock.elapsedRealtime()
                 val guard = now < guardUntil
-                if ((adj != null && adj > PadFocus.RANK_TOP) || guard) runCatching {
+                val up = adj != null && adj > PadFocus.RANK_TOP
+                // the Thor: a rank that rises with no word of a lost top (typing that ended, a return) is a loss to ask about too
+                if (thorDevice && up && !guard && (lastAdj ?: 0) <= PadFocus.RANK_TOP && lostAt <= saidAt) lostAt = now
+                // the review: and a rank back in front ends one, also while a stalled main thread hears nothing of it. Without this the
+                // next rise in that stall counted as the old loss, asked about long ago: a Home press was undone at once, every time
+                if (thorDevice && adj != null && !up && (lastAdj ?: 0) > PadFocus.RANK_TOP) lostAt = 0L
+                val lost = com.jrees.wowcompanion.WinFocus.topLostAt
+                val changed = adj != lastAdj || lost != stamped
+                if ((lost != stamped && lost != 0L) || (up && (lastAdj ?: 0) <= PadFocus.RANK_TOP)) made = 0
+                if (adj != lastAdj && (lastAdj != null || (adj ?: 0) != 0))
+                    com.jrees.wowcompanion.MemWatch.note("keep top: DS Forever's rank ${lastAdj ?: "?"} -> ${adj ?: "?"} at " +
+                        com.jrees.wowcompanion.MemWatch.clock())
+                lastAdj = adj; stamped = lost
+                var waits = false
+                if (up || guard) runCatching {
                     val st = keepTopState(a); val res = resumedNow(a)
                     val n0 = keepTopTake(now)
                     val byRank = PadFocus.decideRank(st, adj, res, n0) == PadFocus.Step.BRING_FRONT
                     val byGuard = !byRank && PadFocus.decideGuard(st, now, guardUntil, keepTopLastMove(), res, n0) == PadFocus.Step.BRING_FRONT
                     if (byRank || byGuard) {
-                        val n = keepTopClaim(now)
+                        val turn = if (thorDevice) PadFocus.thorTurn(now, guard, lostAt, askedAt, saidAt) else PadFocus.Turn.MOVE
+                        waits = turn != PadFocus.Turn.MOVE
+                        if (turn == PadFocus.Turn.ASK) { askedAt = now; main.postDelayed(leaveLook, PadFocus.GAME_LOOK_MS) }
+                        val silent = turn == PadFocus.Turn.SILENT && now - shownAt >= PadFocus.GUARD_EVERY_MS
+                        if (silent) shownAt = now
+                        val go = turn == PadFocus.Turn.MOVE || (silent && HeldTasks.taskShown(a, a.taskId) == true)
+                        val n = if (go && (!thorDevice || PadFocus.goesOn(made, now - keepTopLastMove()))) keepTopClaim(now) else 0
                         if (n > 0 && !hidden && resumedNow(a)) {   // the review: hidden / resumed again right before the move
                             toFront(a, a.taskId, "keep top (${if (byRank) "rank" else "guard"})")
-                            if (byRank || n % 4 == 1) com.jrees.wowcompanion.MemWatch.note(
-                                "keep top: ${if (byRank) "rank $adj" else "guard, rank ${adj ?: "?"}"}: the game's task to the front asked from the watch ($n in the last minute)")
+                            if (silent) guardUntil = now + PadFocus.GUARD_MS   // Android's word in the main thread's place opens the guard too
+                            // (a guard's move with the game in front changes nothing: not in the log)
+                            if ((up || st.topResumed == false) && made % PadFocus.SAY_EVERY == 0)
+                                com.jrees.wowcompanion.MemWatch.note("keep top: ${if (byRank) "rank $adj" else "guard, rank ${adj ?: "?"}"}" +
+                                    (if (silent) ", the main thread silent" else "") + ": the game's task to the front asked from the watch at " +
+                                    "${com.jrees.wowcompanion.MemWatch.clock()} ($n in the last minute)")
+                            made++
                         }
                     } else if (!guard && !hidden && now - keepTopNoLineAt > 60_000L) {
                         keepTopNoLineAt = now
                         com.jrees.wowcompanion.MemWatch.note("keep top: rank $adj, no move (${PadFocus.words(st, res)})")
                     }
                 }
-                try { Thread.sleep(if (now < guardUntil) PadFocus.RANK_FAST_MS else PadFocus.RANK_EVERY_MS) } catch (_: InterruptedException) {
+                // the exit record says it at once (the close can come within the second), but never before the move: a call into Android too
+                if (changed) runCatching { com.jrees.wowcompanion.MemWatch.stampRank(adj) }
+                try { Thread.sleep(if (waits || now < guardUntil) PadFocus.RANK_FAST_MS else PadFocus.RANK_EVERY_MS) } catch (_: InterruptedException) {
                     if (!gameOn || rankWatch !== Thread.currentThread()) break
                 }
             }
@@ -1472,33 +1547,36 @@ class DsForeverScreen(private val context: Context) {
     /** the game's task back in front when another app's activity took the top during play ([PadFocus.decideInGame]). Straight to
      *  [toFront], not [gameToFront]: its one-second gap drops a second ask, and Android's launcher can take the top twice in a row */
     private fun gameTopNow() {
-        if (padOff) return
+        if (keepTopOff) return
         val a = context as? Activity ?: return
         val now = android.os.SystemClock.elapsedRealtime()
         val st = keepTopState(a); val res = resumedNow(a)
         val step = PadFocus.decideInGame(st, res, keepTopTake(now))
         if (step != PadFocus.Step.BRING_FRONT) {
+            if (thorDevice) stillInFront()
             com.jrees.wowcompanion.MemWatch.note("keep top: the top went, no move (${PadFocus.words(st, res)})")
             return
         }
+        // the Thor: not the player's leave, so the guard opens and the watch moves (no call into Android on this thread)
+        if (thorDevice) { guardUntil = now + PadFocus.GUARD_MS; stillInFront(); return }
         val n = keepTopClaim(now)
         if (n == 0) return                                     // the watch moved just now
         toFront(a, a.taskId, "keep top")
         Log.i(TAG, "keep top: the game's task to the front asked ($n in the last minute)")
         com.jrees.wowcompanion.MemWatch.note("keep top: another app took the top during play (display ${st.bottomDisplay}): " +
-            "the game's task to the front asked ($n in the last minute)")
+            "the game's task to the front asked at ${com.jrees.wowcompanion.MemWatch.clock()} ($n in the last minute)")
     }
 
     /** a look [PadFocus.GRACE_MS] from now (the last ask wins) */
     internal fun padFocusSoon(why: String) {
-        if (padOff || !running || hidden) return
+        if (startPadOff || !running || hidden) return
         padWhy = why
         main.removeCallbacks(padLook); main.postDelayed(padLook, PadFocus.GRACE_MS)
     }
 
     /** [PadFocus.decide] now; a move is looked at again [PadFocus.RECHECK_MS] later (Android's answer came, or one more try) */
     internal fun padFocusNow(why: String) {
-        if (padOff) return
+        if (startPadOff) return
         val a = context as? Activity ?: return
         val w = shown
         val step = PadFocus.decide(PadFocus.State(thor = false, single = SingleScreen.inUse, swap = ScreenSwap.inUse(context),

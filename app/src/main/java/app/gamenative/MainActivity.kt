@@ -312,8 +312,10 @@ class MainActivity : ComponentActivity() {
     // there; this activity stays resumed (multi-resume) but is no more the TOP resumed one - the game's task is brought back (keysTop)
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
         super.onTopResumedActivityChanged(isTopResumedActivity)
+        // issue 56: the kill logging's focus (MemWatch's 1 s sample). 2026-12-21: with its time, and first - the keep-top watch that the
+        // next call wakes stamps the loss at once
+        com.jrees.wowcompanion.WinFocus.noteTop(isTopResumedActivity, android.os.SystemClock.elapsedRealtime())
         com.jrees.wowcompanion.fork.DsForeverScreen.topResumedFor(this, isTopResumedActivity)
-        com.jrees.wowcompanion.WinFocus.gameTop = isTopResumedActivity      // issue 56: the kill logging's focus (MemWatch's 1 s sample)
     }
 
     override fun onStop() {

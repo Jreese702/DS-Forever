@@ -45,6 +45,16 @@ internal object HeldTasks : Application.ActivityLifecycleCallbacks {
         }.getOrDefault(true)
     }
 
+    /**
+     * issue 56 (2026-12-21): Android's own word whether our task [taskId] shows on a screen now; null = unknown (before Android 12, a
+     * refused query). Any thread. Calls into Android: only for the keep-top watch when the main thread does not answer it
+     */
+    fun taskShown(ctx: Context, taskId: Int): Boolean? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        val tasks = runCatching { ctx.getSystemService(android.app.ActivityManager::class.java)?.appTasks }.getOrNull() ?: return null
+        return tasks.firstNotNullOfOrNull { t -> runCatching { t.taskInfo.let { i -> if (i.taskId == taskId) i.isVisible else null } }.getOrNull() }
+    }
+
     override fun onActivityCreated(a: Activity, b: Bundle?) { synchronized(live) { live[System.identityHashCode(a)] = a.javaClass.name to a.taskId } }
     override fun onActivityDestroyed(a: Activity) { synchronized(live) { live.remove(System.identityHashCode(a)) } }
     override fun onActivityStarted(a: Activity) {}
