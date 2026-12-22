@@ -459,6 +459,7 @@ class ChatStream(
         val wait = answerMs()
         // issue 738 (2026-12-21): the wait starts once the taps have gone out. A long message takes up to a minute on a stream; typed again after
         // a lost letter it outlasted the wait, and the first Send ended in "Not sent" while its letters were still landing
+        if (goingAt > t) goingAt = 0L                          // (the clock was set back: every later wait would last until it had caught up)
         if (t < goingUntil && isStreaming() && goingOut()) goingAt = t
         if (step != Step.NONE && t - maxOf(stepAt, goingAt) > wait) {
             val was = step

@@ -479,9 +479,13 @@ object TapBridge {
             // part refused, cut short or unanswered stops the rest (said through onFail, once)
             val split = DeskClicks.sendSplit(id, { synchronized(sent) { ++batchSeq } }, cells, pts, waits, pw, ph, retry, onFail,
                 onPart = { pid, part -> if (pid != id && part != null) synchronized(sent) { sent[pid] = Sent(part, gapMs) } })
-            // the spaced cells' last taps for TapSpacing: the plan's end, or later when the parts waited for their answers
+            // the spaced cells' last taps for TapSpacing: the plan's end, or later: when the parts waited for their answers, or (2026-12-22, review
+            // of issue 738) when Desktop still had clicks to press before this batch. Held behind them (DeskClicks' AHEAD_MS) it goes up to 3 s
+            // after its start, and counted from there the same cell's next tap came right behind it, inside the pad's repeat guard, and was lost
             val planned = start + lead + (at.lastOrNull() ?: 0L) + 80L
-            TapSpacing.ran(spacing, if (split.parts > 1) maxOf(planned, SystemClock.uptimeMillis() + split.tailMs + 80L) else planned, cells, gapMs)
+            val pressed = SystemClock.uptimeMillis() +
+                if (split.parts > 1) split.tailMs + 80L else DeskClicks.leftMs(System.currentTimeMillis()) + 50L
+            TapSpacing.ran(spacing, maxOf(planned, pressed), cells, gapMs)
             if (split.parts > 1)
                 note("desktop click: batch $id (${pts.size} taps) went as ${split.parts} batches ${split.ids.joinToString(",")}" +
                     " (Desktop takes at most ${DeskClicks.MAX_TAPS} at once, ${DeskClicks.MAX_PER_SECOND} a second)" + if (split.ok) "" else ", stopped")

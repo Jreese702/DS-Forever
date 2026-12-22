@@ -298,6 +298,21 @@ class ChatLong738Test {
         assertEquals(listOf<ChatStream.Event>(ChatStream.Event.Refused(ChatStream.NO_ANSWER)), events)
     }
 
+    /** review: the wall clock set back an hour after some letters went out: the next Send nobody answers still ends after its own two waits */
+    @Test fun aClockSetBackDoesNotHoldTheNextSend() {
+        var out = true
+        clock = 7_200_000L
+        val s = made({ _, _ -> true }, { true }, { out })
+        s.onEvent = { events += it }
+        s.setType("GUILD"); s.setBody(text(30)); s.tick()                 // going out
+        out = false
+        clock -= 3_600_000L
+        assertTrue(s.send())
+        repeat(2) { clock += ChatStream.STREAM_ANSWER_MS + 1; s.tick() }
+        assertEquals(listOf<ChatStream.Event>(ChatStream.Event.Refused(ChatStream.NO_ANSWER)), events)
+        assertFalse(s.sending)
+    }
+
     /** a preset on a stream waits for its type's answer from when the type has gone out, too */
     @Test fun aPresetBehindALongLineWaitsForItsTurn() {
         var out = true

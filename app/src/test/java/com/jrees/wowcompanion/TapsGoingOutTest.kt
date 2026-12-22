@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 @LooperMode(LooperMode.Mode.PAUSED)
 class TapsGoingOutTest {
     private val app get() = RuntimeEnvironment.getApplication()
-    private val pad = JSONObject("""{"x":0,"y":100,"cw":10,"ch":2,"cols":40,"pw":1920,"ph":1080,"rows":{"chq":0,"chr":1}}""")
+    private val pad = JSONObject("""{"x":0,"y":100,"cw":10,"ch":2,"cols":40,"pw":1920,"ph":1080,"rows":{"chq":0,"chr":1,"pnav":2}}""")
     private val sinkWas = InputSink.sink
     private val sizeWas = InputSink.displayW to InputSink.displayH
     private val stream = object : TapSink {
@@ -53,6 +53,7 @@ class TapsGoingOutTest {
         GameInput.gate.note(now - 11_000L); GameInput.gate.note(now)
         InputSink.sink = stream
         bridge("lastChangeAt").set(null, 0L); bridge("heldNow").set(null, false)       // no button pressed by a test before
+        (bridge("spacing").get(null) as TapSpacing.Clock).lastAt.clear()               // no tap of a test before
         logOff(true)
     }
     @After fun down() {
@@ -61,9 +62,13 @@ class TapsGoingOutTest {
     }
 
     private fun wait(what: String, ok: () -> Boolean) {
-        val until = System.currentTimeMillis() + 10_000L
-        // (the bridge's quiet pad reads Android's clock, which stands still here unless it is moved)
-        while (!ok()) { assertTrue(what, System.currentTimeMillis() < until); Thread.sleep(5); ShadowSystemClock.advanceBy(Duration.ofMillis(5)) }
+        var last = System.currentTimeMillis()
+        val until = last + 10_000L
+        // (the bridge's quiet pad and TapSpacing read Android's clock, which stands still here unless it is moved: with the real one)
+        while (!ok()) {
+            assertTrue(what, last < until); Thread.sleep(5)
+            val now = System.currentTimeMillis(); ShadowSystemClock.advanceBy(Duration.ofMillis(maxOf(0L, now - last))); last = now
+        }
     }
     private fun hand(n: Int) = assertTrue(TapBridge.tapsSpaced(app, pad, List(n) { "chr" to it }, 150L))
 
@@ -85,6 +90,33 @@ class TapsGoingOutTest {
         wait("its own time is over") { !TapBridge.goingOut() }
         assertEquals(2, got.size)
         assertTrue(System.currentTimeMillis() - from < 6_000L)
+    }
+
+    /**
+     * review: a batch held behind a long one (DeskClicks' AHEAD_MS) was tapped when it went, not when it was asked for, and TapSpacing spaces the
+     * same cell's next tap from there. Two quick Skips (38, 10) behind 2.2 s of clicks: the second 38 came inside the pad's 0.25 s guard
+     */
+    @Test fun aHeldBatchIsSpacedFromWhenItReallyWent() {
+        val got = CopyOnWriteArrayList<Pair<Long, List<Long>>>()                        // when each batch came, its taps' waits
+        DeskClicks.link = DeskClicks.Link { m ->
+            val taps = JSONObject(m).getJSONArray("taps")
+            got += System.currentTimeMillis() to List(taps.length()) { taps.getJSONObject(it).getLong("w") }; true
+        }
+        hand(14)
+        val skip = listOf(PolestarNav.ROW to 38, PolestarNav.ROW to 10)
+        repeat(2) { assertTrue(TapBridge.tapsSpaced(app, pad, skip, 120L)) }
+        wait("all three went") { got.size == 3 }
+        assertEquals(listOf(14, 2, 2), got.map { it.second.size })
+        assertEquals("the first Skip waits for nothing of its own", 0L, got[1].second[0])
+        // Desktop presses them one batch after the other: each tap after its wait, held 16 ms, 30 ms behind a batch (PadClicker)
+        var free = 0L
+        val first = got.map { (came, waits) ->
+            var t = maxOf(came, free)
+            val at = waits.map { w -> t += w; t.also { t += 16L } }
+            free = t + 30L
+            at[0]
+        }
+        assertTrue("${first[2] - first[1]} ms between the two 38s: $got", first[2] - first[1] >= 250L)
     }
 
     @Test fun touchesOnTheStreamAreGoingOutUntilTheyArePlayed() {
