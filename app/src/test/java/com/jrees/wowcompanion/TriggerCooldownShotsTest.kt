@@ -26,8 +26,9 @@ import java.time.Duration
  * COOLDOWNS ON THE TRIGGER LAYERS AND THE TAP-TO-CAST BAR (GitHub issues 602 "Please make the ZL/ZR actions show cooldowns" and 630
  * "Please add the cooldown timers on L2/R2 bars and tactile bar!"; ActionBar tcd1 / cb17): the real [CastView] band held on ZL in a
  * fight - its bar slot cooling (the state says cd = 1, the times secret), its In-combat spell (HomeFightFace.trigFights) cooling and a
- * place on the GCD - draws the dark sweep from the add-on's `trigcd` (before: the dim alone, or nothing on the In-combat spell); the bare
- * layer keeps its own; the Controller room's picture of the layer too. The real [CastStripView] draws `castcd` on a macro, a mount and
+ * place on the GCD - draws the dark sweep from the add-on's `trigcd` (before: the dim alone, or nothing on the In-combat spell); a trigger
+ * layer's places never show on the bare layer, whose own slots have places of their own (issue 720, tcd2: the bare D-pad with the toolbar
+ * off); the Controller room's picture of the layer too. The real [CastStripView] draws `castcd` on a macro, a mount and
  * a pet's spell (before: spells only). The new calls are made by reflection so this test compiles against an app without them (and
  * fails there). TRIGCD_SHOTS_DIR: the renders (CLOCK_ART_ROOT: the art root, laid out like the app's).
  */
@@ -62,10 +63,10 @@ class TriggerCooldownShotsTest {
     }
 
     @Test fun theDocumentMapsToTheBandsKeys() {
-        val m = parse(JSONObject("""{"type":"trigcd","v":"tcd1","k":{"lt3":{"d":10,"l":4,"e":true},"rt1":{"d":1.5,"l":1.2,"g":true},
+        val m = parse(JSONObject("""{"type":"trigcd","v":"tcd2","k":{"lt3":{"d":10,"l":4,"e":true},"rt1":{"d":1.5,"l":1.2,"g":true},
             "lr8":{"d":30,"l":30},"n2":{"d":5,"l":2},"lt9":{"d":5,"l":2},"lt4":{"d":5,"l":0},"xx1":{"d":5,"l":2}}}"""))!!
-        assertEquals("lt3 -> ZL (1) x 8 + 2; rt1 -> ZR (2) x 8 + 0; lr8 -> ZL+ZR (3) x 8 + 7; the bare layer, a bad place or none left: out",
-            setOf(10, 16, 31), m.keys)
+        assertEquals("lt3 -> ZL (1) x 8 + 2; rt1 -> ZR (2) x 8 + 0; lr8 -> ZL+ZR (3) x 8 + 7; n2 -> the bare layer (0) x 8 + 1; a bad place " +
+            "or none left: out", setOf(1, 10, 16, 31), m.keys)
         assertEquals(PadMapModel.FaceCd(10.0, 4.0, false, true), m[10])
         assertTrue("the GCD word", m[16]!!.gcd)
         assertEquals("no k: nothing runs", emptyMap<Int, PadMapModel.FaceCd>(), parse(JSONObject("""{"type":"trigcd","v":"tcd1"}""")))
@@ -75,8 +76,9 @@ class TriggerCooldownShotsTest {
     private val icons = listOf(136048, 136026, 135990, 136052, 135813, 136015, 135824, 136075)
 
     /** the band (Diamonds, 1:1 with the Thor's bottom screen) on [layer] ("lt" held or the bare one) in a fight; ZL's slot 1 cooling
-     *  with secret times (cd = 1), ZL's 3 an In-combat spell (Flame Shock); [cds] the add-on's trigcd, null = none sent */
-    private fun band(lt: Boolean, cds: Map<Int, PadMapModel.FaceCd>?, room: Boolean = false): Bitmap {
+     *  with secret times (cd = 1), ZL's 3 an In-combat spell (Flame Shock); [cds] the add-on's trigcd, null = none sent; [off]: slots 1 and
+     *  5 of every layer can't be used now (u = 0) */
+    private fun band(lt: Boolean, cds: Map<Int, PadMapModel.FaceCd>?, room: Boolean = false, off: Boolean = false): Bitmap {
         val cast = CastView(app) { }
         cast.layout = if (room) CastView.Layout.FULL else CastView.Layout.DIAMONDS     // FULL = the Controller room's picture
         cast.measure(View.MeasureSpec.makeMeasureSpec(ww, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(hh, View.MeasureSpec.EXACTLY))
@@ -88,7 +90,8 @@ class TriggerCooldownShotsTest {
         for (i in 0 until 20) { Thread.sleep(25); ShadowLooper.idleMainLooper() }
         cast.update(hud)
         // the state in a fight: ZL's slot 1 and the bare slot 1 cooling, their times secret (no st / du: the dim alone before tcd1)
-        fun st(cd: Int) = JSONArray().apply { for (p in 1..8) put(JSONObject().put("p", p).put("cd", if (p == 1) cd else 0)) }
+        fun st(cd: Int) = JSONArray().apply { for (p in 1..8) put(JSONObject().put("p", p).put("cd", if (p == 1) cd else 0)
+            .put("u", if (off && (p == 1 || p == 5)) 0 else 1)) }
         cast.update(JSONObject().put("hudS", JSONObject().put("g", 500.0).put("c", true)
             .put("L", JSONObject().put("n", st(1)).put("lt", st(1)).put("rt", st(0)).put("lr", st(0)))))
         cast.trigFights = mapOf(HomeFightFace.cmdKey(2, 3) to (135813 to 8050))      // ZL's 3: Flame Shock, In combat
@@ -134,11 +137,43 @@ class TriggerCooldownShotsTest {
             diff(none, band(lt = true, cds = mapOf(8 to PadMapModel.FaceCd(20.0, 0.001, false, true)))))
     }
 
-    @Test fun theBareLayerKeepsItsOwn() {
+    /** issue 720: a slot that can't be used now stays grey under its cooldown's sweep - its own (ZL's 1) and the global one (ZL's 5) alike.
+     *  1.0.60 took the grey off both, so a spell lit up as "ready" through its cooldown and after every cast */
+    @Test fun notUsableStaysGreyUnderEitherCooldown() {
+        val usable = band(lt = true, cds = cds)
+        val off = band(lt = true, cds = cds, off = true)
+        val offNone = band(lt = true, cds = emptyMap(), off = true)
+        save(off, "zl_fight_not_usable")
+        val cast = CastView(app) { }; cast.layout = CastView.Layout.DIAMONDS
+        cast.measure(View.MeasureSpec.makeMeasureSpec(ww, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(hh, View.MeasureSpec.EXACTLY))
+        cast.layout(0, 0, ww, hh)
+        fun colour(b: Bitmap, r: android.graphics.RectF): Int {          // the strongest colour right of the slot's middle (not under either pie)
+            var m = 0
+            for (x in (r.centerX() + r.width() * 0.12f).toInt()..(r.centerX() + r.width() * 0.3f).toInt()) for (y in (r.centerY() - 2f).toInt()..(r.centerY() + 6f).toInt()) {
+                val c = b.getPixel(x, y); m = maxOf(m, maxOf(Color.red(c), Color.green(c), Color.blue(c)) - minOf(Color.red(c), Color.green(c), Color.blue(c)))
+            }
+            return m
+        }
+        // ZL's 1 = the D-pad's left (drawn 0); ZL's 5 = X, on top of the faces (drawn 5)
+        for ((drawn, what) in listOf(0 to "its own cooldown (ZL's 1)", 5 to "the global cooldown (ZL's 5)")) {
+            val r = android.graphics.RectF(); cast.slotRect(drawn, r)
+            assertTrue("$what, usable: its colour (${colour(usable, r)})", colour(usable, r) > 40)
+            assertTrue("$what, not usable: no colour (${colour(off, r)})", colour(off, r) <= 8)
+            assertTrue("... as with no cooldown at all (${colour(offNone, r)})", colour(offNone, r) <= 8)
+        }
+    }
+
+    @Test fun theBareLayerHasItsOwnPlaces() {
         val none = band(lt = false, cds = null)
         val with = band(lt = false, cds = cds)
-        save(with, "bare_fight_unchanged")
-        assertEquals("the bare layer: trigcd's places are the trigger layers' only", 0, diff(none, with))
+        assertEquals("the bare layer: a trigger layer's places never show on it", 0, diff(none, with))
+        // issue 720 (tcd2): its own slot cooling in a fight (its times secret: the dim alone before) - place n1, key 0
+        val own = band(lt = false, cds = mapOf(0 to PadMapModel.FaceCd(20.0, 12.0, false, true)))
+        save(none, "bare_fight_before_no_place"); save(own, "bare_fight_its_own_sweep")
+        assertTrue("the bare D-pad's own slot: the sweep's dark", darker(none, own) > 300)
+        assertTrue("... and what it has not covered in full light again (no dim)", darker(own, none) > 300)
+        assertEquals("a trigger layer held: the bare layer's places are not shown on it", 0,
+            diff(band(lt = true, cds = null), band(lt = true, cds = mapOf(0 to PadMapModel.FaceCd(20.0, 12.0, false, true)))))
     }
 
     @Test fun theRoomsPictureOfZl() {

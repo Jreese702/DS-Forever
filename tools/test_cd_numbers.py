@@ -10,7 +10,8 @@ default) is sent as the fourth page's code 35 (off) / 36 (on).
   B THE BAR, OFF (test_nintendo_bar.py's scene, the ZR layer: Earth Shock cooling): no number read, no tick work, no FontString made,
     no event frame.
   C THE BAR, ON: the cooling button wears its seconds, centred on the icon, white with a thick outline; its text set again only when
-    the shown whole number changes; "4m" past a minute; hidden for the GCD (1.5 s), for an unusable button and when it stops cooling;
+    the shown whole number changes; "4m" past a minute; hidden for the GCD (1.5 s) and when it stops cooling; a not-usable (grey) button
+    cooling its own cooldown wears it too (issue 720, nbar58: the condition and the cooldown are two layers; nbar42 left it out);
     in a fight (the times secret) the learned length counted from the moment it was first seen cooling, never a secret touched; OFF
     again: every number hidden, no more work.
   D NO TRACE (the source): the new code calls no SetCVar / SetBinding / macro API and never names the countdown CVar.
@@ -113,7 +114,7 @@ function ACD(slot, st, du) C_ActionBar.GetActionCooldown = function(s)
 def part_b_c():
     print("\n-- B the bar, off (ActionBar nbar42)")
     ab = src("WowCompanion", "ActionBar.lua")
-    chk("B0. ActionBar nbar42 and its note", 'local NB = { V = "nbar57"' in ab and "nbar42 COOLDOWN NUMBERS" in ab)
+    chk("B0. ActionBar nbar42 and its note", 'local NB = { V = "nbar58"' in ab and "nbar42 COOLDOWN NUMBERS" in ab)
     L = tnb.boot(with_hub=False)
     G = L.globals()
     WC = G.WowCompanion
@@ -169,12 +170,19 @@ def part_b_c():
     NB.refresh()
     L.execute("TICK(1, 0.06)")
     chk("C11. the GCD (1.5 s): no number", b.cn.shown is False, b.cn.text)
-    # unusable
+    # not usable, in its own cooldown (nbar58)
     L.execute("ACD(25, NOW, 30); ACT[25].usable = false")
     L.execute("TICK(3, 0.06)")
     NB.refresh()
     L.execute("TICK(1, 0.06)")
-    chk("C12. unusable for another reason: no number", b.cn.shown is False, b.cn.text)
+    chk("C12. not usable while its own cooldown runs: its number all the same (\"30\")", b.look == "unusable" and b.cn.shown is True
+        and b.cn.text == "30", (b.look, b.cn.shown, b.cn.text))
+    L.execute("ACD(25, NOW, 1.5)")
+    L.execute("TICK(3, 0.06)")
+    NB.refresh()
+    L.execute("TICK(1, 0.06)")
+    chk("C12b. not usable in the GCD alone: no number", b.look == "unusable" and b.cn.shown is False, b.cn.text)
+    L.execute("ACD(25, NOW, 30)")
     L.execute("ACT[25].usable = nil")
     L.execute("TICK(3, 0.06)")
     NB.refresh()

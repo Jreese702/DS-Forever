@@ -15,6 +15,9 @@ A  tcd1, the `trigcd` document (the REAL Safety.lua + ActionBar.lua under tools/
       landing starts its learned length;
    a6 cost: twenty SPELL_UPDATE_COOLDOWNs in one moment resolve the 24 places ONCE (the list is cached);
    a7 no trace: no SetCVar / SetBinding / macro, nothing of Blizzard's called but reads, hudS untouched by it (no cooldown seconds in a key)
+   a8 tcd2 THE BARE LAYER'S OWN SLOTS (issue 720: the bare D-pad with the DS toolbar off had only the 50 % dim in a fight): a slot there
+      cooling -> n1 with the learned length in a fight, its GCD marked g, read the same way (nothing raised); none while the toolbar holds
+      the D-pad, none for a place a fight spell covers (facecd's) or the game's fixed faces; a form's bar over that layer: its faces too
 B  nbar34, the top screen's trigger buttons:
    b1 no duration-object API on the client: a ZR button cooling in a fight takes tcd1's estimate on its own swipe (plain numbers only,
       route "est", not the dim), never a secret handed to SetCooldown;
@@ -101,7 +104,7 @@ def part_a():
     e = kv(d, "rt1")
     chk("a1 out of a fight: `trigcd` has ZR's place 1 (Earth Shock, slot 25) with its plain length 20 s, 10 s left, not estimated",
         e is not None and abs(e["d"] - 20) < 1e-6 and abs(e["l"] - 10) < 1e-6 and not e.get("e") and not e.get("g"), d)
-    chk("a1 the document's tag tcd1, and a layer without a cooldown has no place in it", d is not None and d.get("v") == "tcd1"
+    chk("a1 the document's tag tcd2, and a layer without a cooldown has no place in it", d is not None and d.get("v") == "tcd2"
         and kv(d, "lt1") is None and kv(d, "rt2") is None, d and d.get("k"))
     # a2 a fight: the times secret
     G.COMBAT = True
@@ -168,6 +171,46 @@ def part_a():
     chk("a7 hudS carries no trigcd (its own document; no cooldown seconds in a key that drives anything secure)",
         all("trigcd" not in str(x) for x in hs))
     chk("a7 nothing raised in all of it", G.RAISED == 0 and WC.hudErrors == 0, (G.RAISED, WC.hudLastError))
+
+
+def part_bare():
+    # a8: a warrior's bare D-pad, the DS toolbar off (dpadState on = false): Revenge on Left (slot 1) cooling, an In combat spell on Up
+    pre = PRE + """
+DPAD_ON = false
+SPELLS[6572] = { n = "Revenge", i = 132353 }
+ACT[1] = { k = "spell", id = 6572, icon = 132353, cd = true, usable = false }
+"""
+    L = NBT.boot(pre=pre)
+    G = L.globals()
+    WC = G.WowCompanion
+    fire(L, "SPELL_UPDATE_COOLDOWN")
+    e = kv(trig(G), "n1")
+    chk("a8 the bare D-pad's Left (Revenge, slot 1), out of a fight: n1, its plain 20 s, 10 left", e is not None
+        and abs(e["d"] - 20) < 1e-6 and abs(e["l"] - 10) < 1e-6 and not e.get("e") and not e.get("g"), trig(G))
+    G.COMBAT, G.NOW = True, 111                                         # (the first one ran out at 110)
+    fire(L, "SPELL_UPDATE_COOLDOWN")
+    e = kv(trig(G), "n1")
+    chk("a8 in a fight, its times secret: the learned 20 s, estimated, from now", e is not None and abs(e["d"] - 20) < 1e-6
+        and e.get("e") is True and abs(e["l"] - 20) < 1e-6 and not e.get("g"), trig(G))
+    G.ACT[1].cd = False
+    G.GCD_ON, G.NOW = True, 140
+    fire(L, "SPELL_UPDATE_COOLDOWN")
+    k = (trig(G) or {}).get("k") or {}
+    chk("a8 the GCD alone: marked g", k.get("n1") is not None and k["n1"].get("g") is True, k)
+    chk("a8 Up's In combat spell (PadMap: Lightning Bolt) is `facecd`'s, the fixed faces have none: only n1, n3, n4 of the bare layer",
+        sorted(x for x in k if x.startswith("n")) == ["n1", "n3", "n4"], sorted(k))
+    chk("a8 nothing raised, no error, no trace", G.RAISED == 0 and WC.hudErrors == 0 and len(G.SPY) == 0, (G.RAISED, WC.hudLastError))
+    G.DPAD_ON = True                                                    # the toolbar holds the D-pad: its slots are neither drawn nor fired
+    G.NOW = 141
+    WC.trigCd.list = None
+    fire(L, "SPELL_UPDATE_COOLDOWN")
+    k = (trig(G) or {}).get("k") or {}
+    chk("a8 the DS toolbar on: no bare place, the trigger layers' as before", not [x for x in k if x.startswith("n")] and "lt1" in k, sorted(k))
+    # a form's bar over the bare layer (pages 2 / 3's Top): its eight buttons are real slots, the faces too
+    L2 = NBT.boot(pre=pre + "OVERRIDE.stanceBar = 'topBar'\nACT[78].cd = true\n")
+    fire(L2, "SPELL_UPDATE_COOLDOWN")
+    k = (trig(L2.globals()) or {}).get("k") or {}
+    chk("a8 a form's bar over the bare layer: its face's own slot (78 on Y) too", "n6" in k and abs(k["n6"]["d"] - 20) < 1e-6 and "n1" not in k, sorted(k))
 
 
 def part_pet():
@@ -334,7 +377,7 @@ def render_top(out):
 def main():
     if "--shots" in sys.argv:
         render_top(sys.argv[sys.argv.index("--shots") + 1])
-    for part in (part_a, part_pet, part_top, part_c):
+    for part in (part_a, part_bare, part_pet, part_top, part_c):
         try:
             part()
         except Exception as ex:                                         # (an add-on without tcd1 / cb17 has no WC.trigCd to look at)

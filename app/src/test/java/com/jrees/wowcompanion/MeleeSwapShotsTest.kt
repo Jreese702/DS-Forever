@@ -579,6 +579,14 @@ class MeleeSwapShotsTest {
         cast.swapLive = true
         cast.swapCooldowns(PadMapModel.parseSwapCd(doc)!!, SystemClock.elapsedRealtime() - 40_000L)
         assertEquals("run out: ready again", 0, differ(ready, bandShot(cast), 0, 0, bandW, bandH))
+        // issue 720: not usable while its own cooldown runs - its grey stays under the sweep (1.0.60 drew it as a ready one cooling)
+        fun fs(u: Int) = cast.update(JSONObject().put("hudS", JSONObject().put("fs", JSONArray().put(JSONObject().put("i", 2973).put("u", u)))))
+        fs(0); val off = bandShot(cast)
+        cast.swapCooldowns(PadMapModel.parseSwapCd(doc)!!, SystemClock.elapsedRealtime())
+        fs(0); val offCooling = bandShot(cast); save(offCooling, "ms41_home_in_melee_face_not_usable_cooling")
+        fs(1); val onCooling = bandShot(cast)
+        assertTrue("the sweep on the grey", differ(off, offCooling, 0, 0, bandW, bandH) > 400)
+        assertTrue("not the usable one's picture", differ(onCooling, offCooling, 0, 0, bandW, bandH) > 400)
     }
 
     /** the 1667 review (PadTabCtl p76 carryStart): X on a chosen form's own In combat entry moves it - the pane's Move (X) and X's press

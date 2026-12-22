@@ -755,7 +755,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
      * The host (Spellbook's data: the real cooldown when readable, else the tooltip's cooldown, and the GCD after a
      * successful cast) calls this with the start on SystemClock.elapsedRealtime() and the length; the face then draws a
      * cooldown over its icon until it runs out. A new call replaces the old one (a longer cooldown after a GCD, a reset).
-     * [pos] = game position 5 / 6 / 8. durMs <= 0 clears it.
+     * [pos] = game position 5 / 6 / 8. durMs <= 0 clears it. [gcd]: it is only the global cooldown (issue 720).
      */
     // ================================================================ p75 THE MELEE / RANGE SWAP (PadMap m240; the user, 2026-12-13: "I
     // want you to really think about how to integrate this for all classes and build it into our settings and controller menus in an
@@ -801,39 +801,55 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
      * ActionBar tcd1 (GitHub issues 602 / 630: "Please make the ZL/ZR actions show cooldowns"; "Please add the cooldown timers on L2/R2
      * bars"): the trigger layers' places (key layer * 8 + position - 1, layers 1-3) - their In-combat spells and bar slots - with a
      * cooldown or GCD running, as the add-on reads them in a fight (the learned length; the bar slots' own times are secret there).
-     * Drawn as the bare layer's fight faces are ([fightCd] in [drawSlot]: the same dark sweep, the GCD the same way)
+     * Drawn as the bare layer's fight faces are ([fightCd] in [drawSlot]: the same dark sweep, the GCD the same way). Issue 720 (tcd2):
+     * the bare layer's (0) own slots too, for the time their state hides in a fight ([timeHidden]: the bare D-pad's with the toolbar off
+     * had the 50 % dim alone), and each place's GCD word ([trigCdGcd])
      */
     private val trigCdStart = LongArray(32)
     private val trigCdDur = LongArray(32)
+    private val trigCdGcd = BooleanArray(32)
     /** every CURRENT `trigcd` (the whole state) on the app's clock */
     fun trigCooldowns(cds: Map<Int, PadMapModel.FaceCd>, arrivalMs: Long) {
         trigCdDur.fill(0L)
-        for ((key, cd) in cds) if (key in 8..31) { trigCdStart[key] = PadMapModel.cdStartMs(cd, arrivalMs); trigCdDur[key] = PadMapModel.cdDurMs(cd) }
+        for ((key, cd) in cds) if (key in 0..31) {
+            trigCdStart[key] = PadMapModel.cdStartMs(cd, arrivalMs); trigCdDur[key] = PadMapModel.cdDurMs(cd); trigCdGcd[key] = cd.gcd
+        }
         invalidate()
     }
-    /** remaining fraction of trigger place [key]'s cooldown, or -1 (none, or not a trigger layer's) */
+    /** remaining fraction of place [key]'s cooldown (`trigcd`), or -1 (none) */
     private fun trigCdLeft(key: Int, now: Long): Float {
         val d = trigCdDur.getOrNull(key) ?: return fcNone()
         if (d <= 0L) return fcNone()
         val left = trigCdStart[key] + d - now
-        return if (left > 0L) fcSaid(left, d, (left.toFloat() / d).coerceIn(0f, 1f)) else fcNone()
+        return if (left > 0L) fcSaid(left, d, (left.toFloat() / d).coerceIn(0f, 1f), trigCdGcd[key]) else fcNone()
     }
     /**
      * COOLDOWN NUMBERS ([CdNumbers]; the user, 2026-12-05): a fight cooldown is handed to [drawSlot] as a fraction ([fightCd]); each helper
      * that answers one ([trigCdLeft], [radialCmdCd], [holdCdLeft], [fightCdLeft]) also says its milliseconds left and in all here, so the
-     * slot can write its seconds. Plain fields (nothing made per frame); read by [drawSlot] only when its fightCd came from one of them
+     * slot can write its seconds, and (issue 720) whether it is only the GLOBAL cooldown ([fcGcd]: the documents' `g` - it was parsed and
+     * dropped, so every cast lit a spell that can't be used). Plain fields (nothing made per frame); read by [drawSlot] only when its
+     * fightCd came from one of them
      */
     private var fcLeftMs = -1L
     private var fcDurMs = -1L
-    private fun fcSaid(leftMs: Long, durMs: Long, frac: Float): Float { fcLeftMs = leftMs; fcDurMs = durMs; return frac }
+    private var fcGcd = false
+    private fun fcSaid(leftMs: Long, durMs: Long, frac: Float, gcd: Boolean = false): Float { fcLeftMs = leftMs; fcDurMs = durMs; fcGcd = gcd; return frac }
     private fun fcSaidS(leftS: Double, lenS: Double, frac: Float): Float = fcSaid((leftS * 1000.0).toLong(), (lenS * 1000.0).toLong(), frac)
-    private fun fcNone(): Float { fcLeftMs = -1L; fcDurMs = -1L; return -1f }
+    private fun fcNone(): Float { fcLeftMs = -1L; fcDurMs = -1L; fcGcd = false; return -1f }
+    /** tcd2 (issue 720): the bare layer's own slot at [src] cools and its state has no time for it (a fight: secret). Out of one the
+     *  state's own times are exact and stay the picture, and the GCD is the state's too (its `g`) */
+    private fun timeHidden(src: Int, now: Long): Boolean {
+        val h = hud ?: return false
+        return hasState && state[N][h.indexOfPos[N][src]].cd == 1 && !(now / 1000.0 < exStart[src] + exDur[src])      // (none kept: NaN)
+    }
     /** tcd1: the fight-cooldown fraction for the slot drawn at layer [li], position [src] with override [fb]: the bare layer's fight
-     *  faces (facecd), else a trigger layer's own slot or In-combat spell (trigcd); nothing for a command / Party mode / toolbar picture */
+     *  faces (facecd), else a trigger layer's own slot or In-combat spell (trigcd; tcd2: the bare layer's own slot where its time is
+     *  hidden); nothing for a command / Party mode / toolbar picture */
     private fun slotFightCd(li: Int, src: Int, fb: Btn?, now: Long): Float = when {
         fb != null && fb.swapped -> swapCdLeft(li * 8 + src, now)              // the 1667 review: the In melee spell's own, never its Press's
         fb != null && isRadialCmd(fb) -> radialCmdCd(fb.id, li, src, now)
         fb != null && fb.k == "spell" && !isTrigFight(fb) -> fightCdLeft(src, now)
+        li == N && fb == null -> if (timeHidden(src, now)) trigCdLeft(src, now) else -1f
         li in 1 until STATE_LAYERS && (fb == null || isTrigFight(fb)) -> trigCdLeft(li * 8 + src, now)
         else -> -1f
     }
@@ -943,14 +959,14 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         // (HoldCast.Watch.flashAlpha) - the morph below runs from the fire as ever, out of it (the casting look never waits)
         val fl = if (heldHere) w.flashAlpha(pos, up) else 0f
         if (fl > 0f) {
-            holdBeat(c, cbx, cby, cr, icon, fl, hst?.let { HoldArt.stateFilter(it.u, it.m, it.r, cooling = sw > 0f) })
+            holdBeat(c, cbx, cby, cr, icon, fl, hst?.let { HoldArt.stateFilter(it.u, it.m, it.r) })
             next = min(next, 16L)
         }
         if (ba > 0.004f) {
             val lr = if (alk != null) SkillAlert.SMALL_GLOW * r else 2f * r
             val bs = if (ba < 1f) c.saveLayerAlpha(bx - lr, by - lr, bx + lr, by + lr, (255 * ba).toInt()) else -1
             alk?.let { SkillAlert.draw(c, bx, by, r, true, it, now, small = true) }
-            HoldArt.badge(c, bx, by, r, icon, sw, lit = ch >= 0f, filter = hst?.let { HoldArt.stateFilter(it.u, it.m, it.r, cooling = sw > 0f) })
+            HoldArt.badge(c, bx, by, r, icon, sw, lit = ch >= 0f, filter = hst?.let { HoldArt.stateFilter(it.u, it.m, it.r) })
             if (bs >= 0) c.restoreToCount(bs)
         }
         // fix/charge-ring (the user on test 1540: "So for some reason with the new hold to cast animation we removed the charge up
@@ -1040,7 +1056,9 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         val ref = takeRefOf(if (ghost) t.ghostStarted else t.startedAt, key) ?: return Long.MAX_VALUE
         val tb = takeoverBtn(key, src, ref)
         val gl = if (ghost || gcdDurS.isNaN()) -1f else t.gcdLeft(now, (gcdDurS * 1000.0).toLong())
-        val sweep = maxOf(gl, holdCdLeft(key, now))
+        val own = holdCdLeft(key, now)
+        val sweep = maxOf(gl, own)
+        if (gl > own) fcGcd = true                                          // issue 720: the pie is the GCD's, not the hold spell's own
         val half = (if (circle) 38f else 40f) * k / 2f
         val iconHalf = half - 3f * k
         // round 1533: the hold spell's own state, CHECKED (the game's gold ring); its read of "checked" goes to the takeover - only a
@@ -1134,9 +1152,9 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         }
     }
 
-    fun fightCooldown(pos: Int, startMs: Long, durMs: Long) {
+    fun fightCooldown(pos: Int, startMs: Long, durMs: Long, gcd: Boolean = false) {
         if (pos !in 1..8) return
-        fightCdStart[pos - 1] = startMs; fightCdDur[pos - 1] = durMs
+        fightCdStart[pos - 1] = startMs; fightCdDur[pos - 1] = durMs; fightCdGcd[pos - 1] = gcd
         invalidate()
     }
     /** the fight cooldown's look: false = the game's dark sweep (as a real cooldown), true = the dashed estimate arc */
@@ -1147,6 +1165,8 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     private var gcdStartS = Double.NaN
     private var gcdDurS = Double.NaN
     private val fightCdDur = LongArray(8)
+    /** issue 720: ... it is only the global cooldown (facecd's `g`) */
+    private val fightCdGcd = BooleanArray(8)
 
     /** remaining fraction of fight face [src]'s cooldown, or -1. PadMap m165: a macro using an ITEM there ([fightItems]) has the
      *  item's cooldown from the `itemcd` document ([ItemCd]: the same sweep the bags and the item wheel draw) */
@@ -1158,7 +1178,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
             return if (len > 0.0 && l > 0.0) fcSaidS(l, len, (l / len).toFloat().coerceIn(0f, 1f)) else fcNone()
         }
         val left = fightCdStart[src] + d - now
-        return if (left > 0L) fcSaid(left, d, (left.toFloat() / d).coerceIn(0f, 1f)) else fcNone()
+        return if (left > 0L) fcSaid(left, d, (left.toFloat() / d).coerceIn(0f, 1f), fightCdGcd[src]) else fcNone()
     }
 
     /**
@@ -1596,11 +1616,10 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         alpha = 150
     }
 
-    // icon tints (Blizzard's vertex colours), with and without the 50% combat-cooldown dim
-    private val cfUnusable = LightingColorFilter(0x666666, 0)        // 0.4
+    // icon tints (Blizzard's vertex colours), with and without the 50% combat-cooldown dim; not usable: HoldArt.cfUnusable / cfUnusableDim
+    // (issue 720: one grey on every bar)
     private val cfMana = LightingColorFilter(0x8080FF, 0)            // 0.5, 0.5, 1.0
     private val cfDim = LightingColorFilter(0x808080, 0)             // 0.5
-    private val cfUnusableDim = LightingColorFilter(0x333333, 0)
     private val cfManaDim = LightingColorFilter(0x404080, 0)
     /** Border:SetVertexColor(0, 1, 0, 0.35) for an equipped item (alpha set on the paint) */
     private val cfEquipped = LightingColorFilter(0x00FF00, 0)
@@ -2913,7 +2932,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
             alertSet = if (li < STATE_LAYERS) li + 1 else 0; pos0 = src          // m231: the place drawn (its own alert)
             next = min(next, drawSlot(c, pos, ox + px * k, oy - py * k, pos >= 4,
                 b, st, if (li < STATE_LAYERS) li * 8 + src else -1, now, pressed, flash, null,
-                if (li in 1 until STATE_LAYERS || (fb != null && (isRadialCmd(fb) || fb.swapped))) slotFightCd(li, src, fb, now) else -1f))      // tcd1: the trigger layers' cooldowns; q9 a radial's; the 1667 review: an In melee spell's own
+                slotFightCd(li, src, fb, now)))                           // tcd1 / issue 720: every place's cooldown, as Home's band ([drawBandSlot])
             alertSet = 0
         }
         if (trig) drawTriggers(c, li, now, false)
@@ -3132,9 +3151,11 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         var sweep = -1f           // remaining fraction of a REAL sweep
         var est = -1f             // remaining fraction of the ESTIMATE
         var dim = false
+        var own = false           // issue 720: what runs is the button's OWN cooldown (the add-on's cd bit, a document without `g`), not the GCD
         var cdLeftS = -1.0        // cooldown numbers: the seconds left and in all of what the sweep shows (the GCD's: none)
         var cdTotS = 0.0
         if (st != null && st.cd == 1 && !empty) {
+            own = true
             val nowS = now / 1000.0
             if (memKey >= 0) {
                 val es = exStart[memKey]; val ed = exDur[memKey]
@@ -3170,16 +3191,15 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         if (fightCd > 0f) {
             if (fightCdDashed) est = fightCd else sweep = fightCd
             dim = fightCdDashed
-            next = min(next, 33L)
-            cdLeftS = fcLeftMs / 1000.0; cdTotS = fcDurMs / 1000.0                    // its helper said them as it answered
+            own = !fcGcd
+            cdLeftS = fcLeftMs / 1000.0; cdTotS = fcDurMs / 1000.0                    // its helper said them (and the GCD) as it answered
+            // (issue 720: the bare layer's own slots come this way in a fight, on show all through it - a trinket's or a potion's minutes
+            // turn a degree a redraw like a slot's own times, not 30 redraws a second)
+            next = min(next, sweepFrameMs(cdTotS))
         }
-        // issue 720: the button's OWN cooldown runs (the add-on's cd bit - never the GCD - or a fight face's): a reactive spell (Revenge)
-        // reads not usable all through it, and the grey under the sweep hid the cooldown - while it runs the icon is drawn as a cooling
-        // usable spell (CoolingLook)
-        val ownCooling = !empty && ((st != null && st.cd == 1) || fightCd > 0f)
         // COOLDOWN NUMBERS (CastSettings.cdNumbers, off by default): the seconds over a cooling button - not the GCD's, not an empty
-        // one; since issue 720 an unusable one cooling its own cooldown too; the words kept by CdNumbers, the redraws the sweep's own
-        val cdWords = if (cdLeftS > 0.0 && CoolingLook.numbers(ownCooling, CastSettings.cdNumbers)) CdNumbers.words(cdLeftS, cdTotS) else null
+        // one; since issue 720 a not-usable one cooling its own cooldown too; the words kept by CdNumbers, the redraws the sweep's own
+        val cdWords = if (cdLeftS > 0.0 && CoolingLook.numbers(own, CastSettings.cdNumbers)) CdNumbers.words(cdLeftS, cdTotS) else null
 
         // ---- content
         if (empty) {
@@ -3189,13 +3209,15 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
                 shape(c, cx, cy, half * 0.36f, corner * 0.5f, circle, pStroke)
             }
         } else if (b != null) {
-            val usable = st == null || CoolingLook.usable(st.u, ownCooling)     // issue 720: cooling its own cooldown = drawn usable
+            // issue 720 (2026-12-21) LAYER 1, THE CONDITION: the game's own answer alone - no cooldown, its own or the global one, changes it
+            // (CoolingLook); not enough power is its own word and wins as before (blue: the game says not usable for that too)
+            val usable = st == null || st.u == 1
             val mana = st != null && st.m == 1
             val filter: ColorFilter? = when {
                 mana -> if (dim) cfManaDim else cfMana
                 // p-bars-grey: IsEnabled says nothing about an ACTION (IsUsableAction does: `u`); a form / stance bar's buttons can read
                 // disabled while they work. Only a fixed (scripted) or empty button is darkened for it
-                !usable || (!enabled && (b.k.isEmpty() || b.k == "fixed")) -> if (dim) cfUnusableDim else cfUnusable
+                !usable || (!enabled && (b.k.isEmpty() || b.k == "fixed")) -> if (dim) HoldArt.cfUnusableDim else HoldArt.cfUnusable
                 dim -> cfDim
                 else -> null
             }
@@ -3230,19 +3252,23 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
                 next = min(next, FLASH_MS - phase % FLASH_MS)
             }
 
-            // real sweep: a dark pie over the remaining time, clockwise from 12 o'clock
+            // real sweep: a dark pie over the remaining time, clockwise from 12 o'clock (issue 720 LAYER 2, over whatever layer 1 is); the
+            // light line on its moving edge on a not-usable (grey) icon whose OWN cooldown it is
             if (sweep > 0f) {
                 pFill.color = SWEEP
                 val start = -90f + 360f * (1f - sweep)
+                val edge = CoolingLook.edge(!usable && !mana, own)
                 if (circle) {
                     rect.set(cx - iconHalf, cy - iconHalf, cx + iconHalf, cy + iconHalf)
                     c.drawArc(rect, start, 360f * sweep, true, pFill)
+                    if (edge) HoldArt.cdEdge(c, cx, cy, iconHalf, sweep, 2f * iconHalf)
                 } else {
                     c.save()
                     c.clipRect(cx - iconHalf, cy - iconHalf, cx + iconHalf, cy + iconHalf)
                     val r = iconHalf * 1.45f
                     rect.set(cx - r, cy - r, cx + r, cy + r)
                     c.drawArc(rect, start, 360f * sweep, true, pFill)
+                    if (edge) HoldArt.cdEdge(c, cx, cy, r, sweep, 2f * iconHalf)
                     c.restore()
                 }
             }

@@ -395,16 +395,16 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                 // the vision's round slot: the icon MASKED to the circle - drawn large enough that its own square border (the game icon's
                 // ~8 % dark frame) lies wholly outside the circle, so no straight edge shows inside the ring
                 if (round) { val h = roundR(r) / (2f * ICON_INNER); iconBox.set(r.centerX() - h, r.centerY() - h, r.centerX() + h, r.centerY() + h) }
-                // issue 720: the slot's own cooldown (castcd, never the GCD) running now - a reactive spell's grey gives way to it
+                // the slot's own cooldown (castcd, never the GCD) running now (the skill alert's "cooling", below)
                 val ownCooling = s?.filled == true && s.kind != CastStripModel.Kind.ITEM &&
                     cds[i]?.let { cd -> !cd.gcd && CastStripModel.sweepLeft(cd, cdAt, now) > 0f } == true
                 // cb18 THE STATES (the 1545 hunter: "there's no like low mana indicator"): the Home hold badge's one shade by the
-                // add-on's hudS.fs (the bar's spells ride it): grey not usable, red out of range, the game's blue not enough power
+                // add-on's hudS.fs (the bar's spells ride it): grey not usable, red out of range, the game's blue not enough power -
+                // issue 720 (2026-12-21): that word alone, whatever cools (CoolingLook)
                 val stateShade = CastStripModel.shadeOf(s, NoMana.has(s?.stateId))
                 if (icon != null) {
                     pIcon.alpha = alpha
-                    val shade = CoolingLook.shade(stateShade, ownCooling)
-                    pIcon.colorFilter = when (shade) {
+                    pIcon.colorFilter = when (stateShade) {
                         HoldCast.Shade.UNUSABLE -> HoldArt.cfUnusable
                         HoldCast.Shade.RANGE -> HoldArt.cfRange
                         HoldCast.Shade.MANA -> HoldArt.cfMana
@@ -427,8 +427,10 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
                     if (left > 0f) {
                         // cb18 (the 1545 hunter: Rapid Fire "did not show the cooldown"; the old one was a faint pie inside the square):
                         // the main bar's sweep (its darkness, the whole square) and, for a cooldown of its own, its seconds - since
-                        // 12-05 only with Cooldown numbers on (the user: "My preference is that it hides but others may want it")
-                        sweep(c, iconBox, left, if (cd.gcd) null else cdWords(left * cd.dur, cd.dur), alpha)
+                        // 12-05 only with Cooldown numbers on (the user: "My preference is that it hides but others may want it");
+                        // issue 720: its own cooldown over the not-usable grey: the pie's light edge too
+                        sweep(c, iconBox, left, if (cd.gcd) null else cdWords(left * cd.dur, cd.dur), alpha,
+                            CoolingLook.edge(stateShade == HoldCast.Shade.UNUSABLE, !cd.gcd))
                         sweeping = true
                     }
                 }
@@ -481,16 +483,17 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
     private var blurW = -1f
 
     /** COOLDOWN NUMBERS (CastSettings.cdNumbers, off by default; [CdNumbers]' words, made once each): the seconds for [leftS] of
-     *  [totalS] - none for the GCD (its callers pass none) or with the setting off. Issue 720: an unusable slot cooling its own
+     *  [totalS] - none for the GCD (its callers pass none) or with the setting off. Issue 720: a not-usable slot cooling its own
      *  cooldown shows them too (as [CoolingLook.numbers]: the callers draw only own cooldowns - castcd's non-GCD, an item's) */
     private fun cdWords(leftS: Double, totalS: Double): String? =
         if (!CastSettings.cdNumbers) null else CdNumbers.words(leftS, totalS)
 
     private val pNum = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { textAlign = Paint.Align.CENTER }
 
-    /** cb18: a cooldown over the icon [box]: the main bar's dark sweep ([SWEEP], what is left clockwise from 12 o'clock, the whole square)
-     *  and, [words] given (Cooldown numbers on), the seconds left in the middle ("Nm" past a minute), black-edged white as the game's */
-    private fun sweep(c: Canvas, box: RectF, left: Float, words: String?, alpha: Int) {
+    /** cb18: a cooldown over the icon [box]: the main bar's dark sweep ([SWEEP], what is left clockwise from 12 o'clock, the whole square),
+     *  issue 720: on a not-usable icon the light line on its moving [edge] (HoldArt.cdEdge, as every bar's), and, [words] given (Cooldown
+     *  numbers on), the seconds left in the middle ("Nm" past a minute), black-edged white as the game's */
+    private fun sweep(c: Canvas, box: RectF, left: Float, words: String?, alpha: Int, edge: Boolean = false) {
         val s = c.save()
         if (round) { roundClip.reset(); roundClip.addCircle(box.centerX(), box.centerY(), minOf(box.width(), box.height()) * ICON_INNER, Path.Direction.CW); c.clipPath(roundClip) }
         else c.clipRect(box)                                                            // the vision: the round slot's whole disc
@@ -498,9 +501,10 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
         sweepBox.set(box.centerX() - big, box.centerY() - big, box.centerX() + big, box.centerY() + big)
         pSweep.color = SWEEP; pSweep.alpha = Color.alpha(SWEEP) * alpha / 255
         c.drawArc(sweepBox, -90f + 360f * (1f - left), 360f * left, true, pSweep)
+        val th = if (round) minOf(box.width(), box.height()) * ICON_INNER * 2f else box.height()      // the vision: the circle's size
+        if (edge) HoldArt.cdEdge(c, box.centerX(), box.centerY(), big, left, th, alpha)
         c.restoreToCount(s)
         val t = words ?: return
-        val th = if (round) minOf(box.width(), box.height()) * ICON_INNER * 2f else box.height()      // the vision: the circle's size
         val p = pNum                                                    // kept: no paint made per frame (the stutter rule)
         p.typeface = UiKit.number; p.textSize = th * 0.46f; p.clearShadowLayer()
         val y = box.centerY() - (p.ascent() + p.descent()) / 2f
@@ -788,35 +792,23 @@ class CastStripView(context: Context, private val onTap: (Int) -> Unit) : View(c
 }
 
 /**
- * ISSUE 720 (a warrior: "in most cases vengeance's cooldown doesnt show while the attack actually is on cooldown"): a reactive spell
- * (Revenge, Overpower, Riposte...) reads NOT USABLE (the add-on's u=0: its dodge / block / parry window used up) for the whole of its
- * own cooldown, which ordinary spells never do. The bars greyed it to 40 % (HoldArt.cfUnusable) and laid the dark sweep over that, so
- * the cooldown was close to invisible, and Cooldown numbers left an unusable slot out. Now, while a slot's OWN cooldown runs (never
- * the GCD's), the cooldown is what it shows: the icon drawn as a cooling usable spell (no unusable grey under the sweep) and its
- * seconds with Cooldown numbers on. Out of its cooldown a not-usable spell is grey as ever. The tap-to-cast bar ([CastStripView]),
- * the controller's buttons and the hold badge (CastView, HoldArt.stateFilter) share it. Pure: the tests read it.
+ * ISSUE 720, "CAN'T USE IT" AND THE COOLDOWN ARE TWO LAYERS (2026-12-21; a warrior on 1.0.60: "Whenever Revenge/Overpower/Victory rush is on
+ * cooldown, it is highlighted (as "conditions met"), with the cooldown running down - even if the conditions aren't actually met"; the
+ * owner's pick: "A: no colour, half bright"). The two are separate facts and the add-on sends them apart: a reactive spell's usable word
+ * follows its dodge / block / parry window whatever its cooldown does (the logs: not usable, then usable again inside Revenge's own 5 s).
+ * 1.0.60 took the not-usable grey off while a cooldown ran, on the wrong belief that such a spell can never be used while it cools.
+ *   LAYER 1, THE CONDITION: the game's usable answer ALONE - not usable = no colour, half bright (HoldArt.cfUnusable), never changed by a
+ *     cooldown or the global one; not enough power (blue) and out of range (red) as ever (HoldCast.badgeShade's order).
+ *   LAYER 2, THE COOLDOWN: the same dark pie as ever, over whatever layer 1 is. So that it reads on the grey too (the first report:
+ *     "in most cases vengeance's cooldown doesnt show"), a not-usable icon whose OWN cooldown runs also has a thin light line on the pie's
+ *     moving edge ([edge], HoldArt.cdEdge) and its seconds with Cooldown numbers on ([numbers]). The global cooldown is the pie alone: the
+ *     documents say which one it is (`g`, PadMapModel.FaceCd.gcd).
+ * The tap-to-cast bar ([CastStripView]), the controller's buttons on both screens (CastView) and the hold badge (HoldArt.badge) share it;
+ * the add-on's own top bar has the same (ActionBar nbar58). Pure: the tests read it.
  */
 object CoolingLook {
-    /** the icon's shade for the state's [shade] while the slot's own cooldown runs ([ownCooling]) or not */
-    fun shade(shade: HoldCast.Shade, ownCooling: Boolean): HoldCast.Shade =
-        if (ownCooling && shade == HoldCast.Shade.UNUSABLE) HoldCast.Shade.NONE else shade
-    /** the add-on's usable bit [u] as the bars draw it: a slot cooling its own cooldown is drawn usable */
-    fun usable(u: Int, ownCooling: Boolean): Boolean = u == 1 || ownCooling
+    /** the light line on the pie's moving edge: a not-usable icon ([grey]) whose [own] cooldown runs (never the global one) */
+    fun edge(grey: Boolean, own: Boolean): Boolean = grey && own
     /** Cooldown numbers for an own cooldown ([ownCooling]: the GCD never has any), with the setting [on] - usable or not */
     fun numbers(ownCooling: Boolean, on: Boolean): Boolean = ownCooling && on
-
-    /**
-     * ISSUE 720'S LOG LINE (the 12-17 run's leftover): the add-on's own top-screen bar (ActionBar nbar57) still draws a reactive spell
-     * not-usable grey under its own cooldown's sweep; its "greycd" document (numbers only: the spell's id, the button, the sweep's
-     * route, in a fight, the count this login; once a spell a minute in the add-on) becomes this line for the report's log. Null = not
-     * one (no spell id).
-     */
-    fun greyCdLine(msg: org.json.JSONObject): String? {
-        val id = msg.optInt("id", 0)
-        if (id <= 0) return null
-        val route = when (msg.optInt("r", 0)) { 1 -> "the game's duration"; 2 -> "the learned estimate"; else -> "?" }
-        return "top bar: spell $id drawn not-usable grey under its own cooldown sweep (button ${msg.optInt("p", 0)}, $route, " +
-            "${if (msg.optBoolean("fight", false)) "in a fight" else "out of a fight"}; ${msg.optInt("n", 0)} this login)"
-    }
 }
-
