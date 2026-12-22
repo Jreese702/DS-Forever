@@ -68,6 +68,8 @@ class CooldownLookShotsTest {
     /** what is left of each cooldown when it is drawn (the pie starts at 0.38 / 0.4 of the way round: down to the right) */
     private val ownLeft = 3.1 / 5.0
     private var gcdLeft = 0.9 / 1.5
+    /** the In combat buttons know their spell, as Home tells them (it brings the rank badge too, so only where the spell matters) */
+    private var named = false
 
     @Before fun up() {
         System.getenv("CLOCK_ART_ROOT")?.let { root ->
@@ -184,7 +186,9 @@ class CooldownLookShotsTest {
         slot("A ZR button's own slot, in a fight", "rt", 5),
         slot("A button out of a fight", "n", 2, times = true),
         fightX("In combat spell on X"),
-        bar("In combat spell on ZL", make = { icon -> cast("", 0, icon).also { it.trigFights = mapOf(HomeFightFace.cmdKey(2, 8) to (icon to ID)); hold(it, lt = true) } }) { v, icon, s ->
+        bar("In combat spell on ZL", make = { icon -> cast("", 0, icon).also {
+            it.trigFights = mapOf(HomeFightFace.cmdKey(2, 8) to (icon to ID)); if (named) it.trigRanks = mapOf(HomeFightFace.cmdKey(2, 8) to ID)
+            hold(it, lt = true) } }) { v, icon, s ->
             state(v, "lt", 8, s)
             v.trigCooldowns(cds(HomeFightFace.cmdKey(2, 8), s), SystemClock.elapsedRealtime())
             shot(v, icon)
@@ -224,7 +228,7 @@ class CooldownLookShotsTest {
     private fun fightX(name: String, layout: CastView.Layout = CastView.Layout.DIAMONDS, h: Int = 354): Bar {
         val homes = HashMap<CastView, HomeView>()
         return bar(name, make = { icon -> cast("", 0, icon, layout, h = h).also { v ->
-            v.fightFace = mapOf(5 to icon); v.fightIds = mapOf(5 to ID); v.fightFaceOn = true
+            v.fightFace = mapOf(5 to icon); v.fightIds = mapOf(5 to ID); v.fightFaceOn = true; if (named) v.fightRanks = mapOf(5 to ID)
             homes[v] = HomeView(app, MapView(app), v, ChatView(app) { }) { }
         } }) { v, icon, s ->
             state(v, "n", 5, s)
@@ -438,6 +442,7 @@ class CooldownLookShotsTest {
         val places = mapOf("Bare D-pad, its own slot, in a fight" to (1 to 1), "A ZR button's own slot, in a fight" to (3 to 5),
             "In combat spell on X" to (1 to 5), "In combat spell on ZL" to (2 to 8), "In melee spell on A" to (1 to 8))
         val states = listOf(five[0] to true, five[1] to false, five[2] to false, five[3] to false, S("usable, after any cast", 1, Cd.GCD) to true)
+        named = true
         val all = bars().associateBy { it.name }
         val bad = ArrayList<String>()
         for ((name, at) in places) for ((s, lit) in states) {
