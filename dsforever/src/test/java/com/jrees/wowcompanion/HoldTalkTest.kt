@@ -201,6 +201,9 @@ class HoldTalkTest {
         // same guest again right behind the free); any other room and B give it up
         assertTrue(h.contains("talkReset(\"room \$r\", toChat = r == Room.CHAT)"))
         assertTrue(h.contains("if (!toChat) chatView.talkGiveUp()"))
+        // ... and left before it is out, its letters do not stand in front of the controller's release (16 s for 100 letters)
+        val left = h.substring(h.indexOf("if (room == Room.CHAT && r != Room.CHAT) {"))
+        assertTrue(left.indexOf("chatView.leaveSending()") in 0 until left.indexOf("GuestPad.cells(questsPad, \"chat\", hold = false)"))
         assertTrue(h.contains("HoldTalk.Out.GIVE_UP -> { Log.i(\"WCHOME\", \"hold to talk: given up while it was going out (\$why)\"); chatView.talkGiveUp(); talkFree() }"))
     }
 

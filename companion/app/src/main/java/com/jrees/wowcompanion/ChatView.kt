@@ -1389,7 +1389,9 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         if (text.isBlank()) return
         // asked at the moment of sending, not remembered: the text is kept if the game is not there
         if (!GameInput.live()) { sendEnabled = false; say("Waiting for the game"); return }
-        if (stream.sending) return
+        // a spoken line still goes out (the 1690 review: Send did nothing, and nothing said why)
+        // (its answer heard but not yet worked off here: the bar still has the line's chat, and this message would have gone there)
+        if (stream.sending || talkDone != null) { if (talkDone != null) say("Sending…", 4000); return }
         if (talkDone == null) talkUnfill()                     // a spoken line waiting for A has the composer's place: this message goes to its own chat
         tellType()
         sendingTo = type to whisperName                        // hold to talk: the chat this send uses, kept once it went
@@ -1514,13 +1516,21 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     fun talkUnfill() {
         if (!talkFilled || talkDone != null) return
         talkFilled = false
-        talkKept?.let { (t, w, draft) -> type = t; whisperName = w; talkKept = null; talkBack(); talkTell(draft) }
+        talkKept?.let { (t, w, _) -> type = t; whisperName = w; talkKept = null; talkBack(); talkTell() }
         talkKept = null
     }
 
-    /** the composer's own type and [draft] to the add-on again after a line - while the room is on screen. Hidden, its next landing and Send tell them
-     *  anyway: typed now they stood in front of the hold's free, 5 s for a 30-letter draft, with every button still the hold's (the 1690 review) */
-    private fun talkTell(draft: String) { if (visibility == View.VISIBLE) { tellType(); stream.setBody(draft) } }
+    /**
+     * After a line the add-on has the composer's own chat again. On screen: its type, person and what is in the bar NOW. Hidden (Home): the type
+     * and the person only, while the chat is still held (a room opened in a fight cannot tell them: they come before its hold, and a quick
+     * phrase went to the line's person); the draft waits for the room - typed here it stood in front of the hold's free, 5 s for 30 letters
+     * with every button still the hold's. A dropped or refused line's letters still on their way stay here, for the same reason
+     */
+    private fun talkTell() {
+        if (visibility == View.VISIBLE) { tellType(); stream.setBody(typed); return }
+        if (stream.body.isNotEmpty()) { TapBridge.dropTyping(); stream.forget() }
+        tellType(); stream.setBody("")
+    }
 
     /** the last send's timing (ms, never the words) for the host's DiagLog line */
     fun talkTimes(): String = "letters_left_ms=${stream.lastQueuedMs} check_ms=${stream.lastCheckMs} send_ms=${stream.lastSendMs} " +
@@ -1532,7 +1542,8 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
      * are back; the add-on learns them at the next Send, which clears what had landed
      */
     fun talkGiveUp() {
-        if (talkDone == null) return
+        // (nothing on its way: its answer is in, and the event it posted finishes the line - given up here, that event emptied the player's own bar)
+        if (talkDone == null || !stream.sending) return
         talkDone = null
         talkTo = null
         TapBridge.dropTyping()
@@ -1541,12 +1552,28 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         talkKept = null
     }
 
+    /**
+     * The Chat room is left (the host, before it lets the controller go) while a message or a spoken line is still being typed: the letters not
+     * typed yet stay here, and Home says so. They stood in front of the controller's release - 16 s for 100 letters, 34 s for 200 - and the
+     * message was refused after them all the same. A message's words are still in the bar. Its Send out already: it goes, nothing is stopped.
+     * A long draft whose letters are still going out (voice, a link) the same way, without a word: the room types it again when it is opened
+     */
+    fun leaveSending() {
+        if (!stream.sending && talkDone == null && stream.copyLeftMs() > LEAVE_MS) { TapBridge.dropTyping(); stream.forget(); return }
+        if (!stream.canCallBack) return
+        if (talkDone != null) { talkGiveUp(); noticeUntil = 0; onUnsent(ChatStream.LINE_DROPPED); return }
+        if (sentText == null) return
+        TapBridge.dropTyping(); stream.drop()
+        sentText = null; sendingTo = null; noticeUntil = 0
+        onUnsent(ChatStream.LEFT_EARLY)
+    }
+
     /** a hold-to-talk send's answer: the composer's type and draft back, the host told */
     private fun talkEnd(ok: Boolean, why: String) {
         val d = talkDone ?: return
         talkDone = null
         talkTo = null
-        talkKept?.let { (t, w, draft) -> type = t; whisperName = w; talkKept = null; talkBack(); talkTell(draft) }
+        talkKept?.let { (t, w, _) -> type = t; whisperName = w; talkKept = null; talkBack(); talkTell() }
         talkKept = null
         d(ok, why)
     }
@@ -1568,8 +1595,15 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         if (talkDone != null) {
             // the hold's own send: the chat it went to (the panel's tab) becomes the last used one; the composer is not touched
             when (e) {
-                ChatStream.Event.Sent -> { talkTo?.let { (t, w) -> keepUsed(t, w) }; talkEnd(true, "") }
-                is ChatStream.Event.Refused -> talkEnd(false, e.why.replaceFirstChar { it.uppercase() })
+                ChatStream.Event.Sent -> {
+                    if (notice == "Sending…") { noticeUntil = 0; invalidate() }
+                    talkTo?.let { (t, w) -> keepUsed(t, w) }; talkEnd(true, "")
+                }
+                // (the Chat room opened meanwhile: the hold on Home is over and says nothing any more, so the room does)
+                is ChatStream.Event.Refused -> e.why.replaceFirstChar { it.uppercase() }.let { w ->
+                    talkEnd(false, w)
+                    if (visibility == View.VISIBLE) say("Not sent: $w")
+                }
                 is ChatStream.Event.QuickSent -> {}
             }
             return
@@ -1681,6 +1715,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             return
         }
         if (visibility == View.VISIBLE && isShown) {
+            if (talkDone != null && stream.sending) say("Sending…", 4000)       // opened to see whether the spoken line went: it is still going
             unread.removeAll { ChatFilter.ticked(it) }
             tabUnread.remove(tabId)         // the tab open is looked at now
             head.invalidate()
@@ -1700,6 +1735,9 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
                 restartBlink()
             }
             tellType()                      // the add-on may have reloaded: it learns the type again (no game action)
+            // ... and the draft in the bar, when it does not have it (a spoken line went through the same buffer): typed only at Send it made
+            // Send wait for it, 5 s for 30 letters (the 1690 review)
+            if (talkDone == null && !stream.sending && quickFill < 0) stream.setBody(typed)
         } else if (visibility != View.VISIBLE) {
             setBoard(Board.NONE)
             menuOpen = false; viewOpen = false; pickerOpen = false; linkOpen = false
@@ -2545,6 +2583,8 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
 
         const val KEEP = 500
 
+        /** letters still on their way when the room is left: less than this lands in front of the controller's release, more stays here */
+        const val LEAVE_MS = 700L
         /** Chat.lua's word for "nobody holds the chat" (notOpen) */
         const val NOT_OPEN = "the chat is not open"
         /** the bar emptied while the message was on its way */

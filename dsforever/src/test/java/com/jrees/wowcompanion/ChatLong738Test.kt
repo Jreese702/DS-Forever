@@ -435,6 +435,90 @@ class ChatLong738Test {
         assertEquals("once", emptyList<Pair<String, Int>>(), cells)
     }
 
+    // ---- the 1690 review's last round (2026-12-22): the quick phrase and the spoken line's rest
+
+    private fun quick(ok: Boolean, op: String, ty: String) = ChatStream.Heard("chatq", op, ok, if (ok) null else "the chat is not open", ty, -1, -1, -1, -1, "")
+
+    /**
+     * A quick phrase right behind a person's name that is still being typed: at once it went to whoever was spelt there before (Bobby for Ann) when
+     * the letters were then stopped (the bar emptied: they are dropped, the phrase is not). It waits for the type's answer, which comes behind them
+     */
+    @Test fun aQuickPhraseWaitsForTheNameInFrontOfIt() {
+        for (streaming in listOf(true, false)) {
+            events.clear(); clock = 1_000L
+            val cells = ArrayList<Pair<String, Int>>(); var out = false
+            val s = made({ c, _ -> cells += c; true }, { streaming }, { out })
+            s.onEvent = { events += it }
+            s.setType("WHISPER"); s.setTarget("Bobby"); s.heard(quick(true, "type", "WHISPER"))
+            clock += 60_000L; cells.clear()
+            assertTrue(s.quick(3))
+            assertEquals("nothing on its way: at once, one tap", listOf("chq" to 3), cells)
+            assertEquals(listOf<ChatStream.Event>(ChatStream.Event.QuickSent(3)), events)
+            s.heard(quick(true, "send", "WHISPER")); events.clear(); clock += 60_000L
+            out = true; s.setTarget("Ann"); cells.clear()
+            assertTrue(s.quick(3))
+            assertEquals("her name is still going out: the type first", listOf("chq" to 22), cells)
+            assertTrue(events.isEmpty() && s.sending && s.canCallBack)
+            cells.clear(); s.heard(quick(true, "type", "WHISPER"))
+            assertEquals("the type's answer is behind her name: now", listOf("chq" to 3), cells)
+            assertEquals(listOf<ChatStream.Event>(ChatStream.Event.QuickSent(3)), events)
+            // the bar emptied in between takes it back
+            s.heard(quick(true, "send", "WHISPER")); events.clear(); s.setTarget("Bobby"); s.quick(4); cells.clear()
+            s.drop(); s.heard(quick(true, "type", "WHISPER"))
+            assertFalse("${cells}", "chq" to 4 in cells); assertTrue(events.isEmpty())
+        }
+    }
+
+    /** a TYPE cell pressed while nobody holds the chat is answered as a refused chatq "send": only a phrase's own refusal is one */
+    @Test fun aRefusedTypeTapIsNoRefusedMessage() {
+        val s = made({ _, _ -> true }, { false }, { false })
+        s.onEvent = { events += it }
+        s.setType("GUILD"); s.heard(quick(false, "send", "SAY"))
+        assertTrue("$events", events.isEmpty())
+        // a phrase out: refused once; its type refused: the phrase is over, once
+        s.setType("GUILD"); s.heard(quick(true, "type", "GUILD")); clock += 60_000L
+        assertTrue(s.quick(1)); events.clear()
+        s.heard(quick(false, "send", "GUILD")); s.heard(quick(false, "send", "GUILD"))
+        assertEquals(listOf<ChatStream.Event>(ChatStream.Event.Refused("the chat is not open")), events)
+        events.clear(); s.setType("PARTY"); assertTrue(s.quick(1))
+        s.heard(quick(false, "send", "GUILD"))
+        assertEquals(listOf<ChatStream.Event>(ChatStream.Event.Refused("the chat is not open")), events)
+        assertFalse(s.sending)
+        clock += 60_000L; s.tick()
+        assertEquals("never a second time", 1, events.size)
+    }
+
+    /** a line dropped, the next one said differently: one clear and its letters, never the old one's letters deleted singly (18.7 s for 6.7 s) */
+    @Test fun aNewLineClearsTheOldOne() {
+        val cells = ArrayList<Pair<String, Int>>()
+        for (forgot in listOf(true, false)) {
+            val s = made({ c, _ -> cells += c; true }, { true }, { false })
+            s.setBody("need help with the quest at the mill")
+            if (forgot) s.forget()
+            cells.clear(); clock += 60_000L
+            val line = "I need help with the quest on the hill please"
+            s.setBody(line)
+            assertEquals("one clear", 1, cells.count { it == "chq" to ChatStream.CLEAR })
+            assertTrue("no single deletes: ${cells.size} cells for ${line.length} letters", cells.size <= line.length * 3 / 2)
+            assertEquals(line, s.body)
+        }
+        // a few letters changed at the end: still those alone
+        val s = made({ c, _ -> cells += c; true }, { true }, { false })
+        s.setBody("see you at the inn"); cells.clear(); clock += 60_000L; s.setBody("see you at the bank")
+        assertEquals(0, cells.count { it == "chq" to ChatStream.CLEAR }); assertTrue("$cells", cells.size <= 12)
+    }
+
+    /** a person's name refused by the add-on (a fight's room before its ENTER) is spelt again before the next whisper */
+    @Test fun aRefusedNameIsSpeltAgain() {
+        val cells = ArrayList<Pair<String, Int>>()
+        val s = made({ c, _ -> cells += c; true }, { false }, { false })
+        s.setType("WHISPER"); s.setTarget("Bob")
+        cells.clear(); s.setTarget("Bob"); assertTrue(cells.isEmpty())
+        s.heard(ChatStream.Heard("chatt", "body", false, "the chat is not open", "WHISPER", -1, -1, -1, -1, ""))
+        s.setTarget("Bob")
+        assertEquals("chq" to ChatStream.TGT, cells.first())
+    }
+
     /** a tab opened and left again changes nothing: not one tap more; a refused send lets the lock go too */
     @Test fun theLockEndsWithTheSend() {
         val pc = Pc()

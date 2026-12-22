@@ -235,14 +235,53 @@ class ChatSendingLineTest {
         call(v, "setTyped", "a draft of thirty letters here"); v.visibility = View.GONE; taps.clear()
         assertTrue(v.talkSend("hello", "GUILD" to "") { _, _ -> })
         repeat(2) { answer(v, "body", ty = "GUILD", words = "hello") }; answer(v, "send", ty = "GUILD", words = "hello")
-        assertEquals("nothing behind the Send: $taps", send, taps.last())
+        assertTrue("behind the Send the composer's own type at most, never its draft: $taps", taps.size - 1 - taps.lastIndexOf(send) <= 1)
         assertEquals("a draft of thirty letters here", field("typed").get(v))
         assertEquals("the composer is its own again", "SAY", field("type").get(v))
-        // opened and sent: the draft whole, in its own chat
-        v.visibility = View.VISIBLE; ShadowLooper.idleMainLooper(); taps.clear()
-        call(v, "doSend")
-        assertTrue("$taps", say in taps || field("type").get(v) == "SAY")
-        assertTrue(taps.size >= 25)
+        // opened: the draft is typed there and then, whole, in its own chat - Send has only to check it
+        taps.clear(); v.visibility = View.VISIBLE; ShadowLooper.idleMainLooper()
+        assertTrue("${taps.size} taps at the landing", taps.size >= 25)
+        taps.clear(); call(v, "doSend")
+        assertTrue("$taps", taps.size <= 3)
+        assertEquals("SAY", field("type").get(v))
+    }
+
+    /** Home's chat pane touched to see whether the spoken line went: the room says it is going, Send says why it waits, a refusal is said there */
+    @Test fun theRoomTellsOfASpokenLineOnItsWay() {
+        val v = chat(onScreen = true)
+        answer(v, "body", ty = "SAY"); answer(v, "send", ty = "SAY")
+        v.visibility = View.GONE
+        assertTrue(v.talkSend("hello", "PARTY" to "") { _, _ -> })
+        v.visibility = View.VISIBLE; ShadowLooper.idleMainLooper()
+        assertTrue("${said(v)}", "Sending…" in said(v))
+        call(v, "setTyped", "next one"); taps.clear()
+        field("noticeUntil").setLong(v, 0L); call(v, "doSend")
+        assertTrue("the first line has to go first: $taps, ${said(v)}", send !in taps && "Sending…" in said(v))
+        answer(v, "body", ok = false, ty = "PARTY", why = "you are not in a group", words = "hello")
+        assertTrue("${said(v)}", "Not sent: You are not in a group" in said(v))
+        assertEquals("what was written meanwhile stays", "next one", field("typed").get(v))
+    }
+
+    /** the room left while something is still being typed: its letters do not stand in front of the controller's release, and Home says so */
+    @Test fun leavingTheRoomLetsGoOfWhatIsStillTyped() {
+        for (spoken in listOf(true, false)) {
+            val v = chat(onScreen = true)
+            answer(v, "body", ty = "SAY"); answer(v, "send", ty = "SAY")
+            val home = ArrayList<String>(); v.onUnsent = { home += it }
+            v.leaveSending(); assertEquals("nothing on its way: nothing said", emptyList<String>(), home)
+            val stream = field("stream").get(v) as ChatStream
+            if (spoken) { assertTrue(v.talkSend("a long line of a hundred letters", "GUILD" to "") { _, _ -> }) }
+            else { call(v, "setTyped", "a long message of a hundred letters"); call(v, "doSend") }
+            assertTrue(stream.sending)
+            v.leaveSending()
+            assertFalse("its Send never goes", stream.sending)
+            assertEquals(listOf(if (spoken) "Not sent: Chat was left too soon" else "Not sent: open Chat to send it"), home)
+            assertEquals(if (spoken) "" else "a long message of a hundred letters", field("typed").get(v))
+            assertEquals("SAY", field("type").get(v))
+            // the Send handed over already: it goes, nothing is stopped
+            home.clear(); call(v, "setTyped", "omw"); call(v, "doSend"); answer(v, "body", ty = "SAY")
+            v.leaveSending(); assertTrue(stream.sending && home.isEmpty())
+        }
     }
 
     @Test fun aRefusalReplacesItAndFades() {

@@ -2315,7 +2315,10 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         val questsIn = r == Room.QUESTS && room != Room.QUESTS
         if (room == Room.QUESTS && r != Room.QUESTS) questsView.onHidden()
         val chatIn = r == Room.CHAT && room != Room.CHAT
-        if (room == Room.CHAT && r != Room.CHAT) { chatHoldTry++; chatAsk.hidden(); guestTap(GuestPad.cells(questsPad, "chat", hold = false)) }
+        if (room == Room.CHAT && r != Room.CHAT) {
+            chatView.leaveSending()          // (a long message still being typed stood in front of the free: seconds without the controller)
+            chatHoldTry++; chatAsk.hidden(); guestTap(GuestPad.cells(questsPad, "chat", hold = false))
+        }
         // the Map room the same (the guest "map", map session's MapView); Home's own full-screen map does not hold it
         val mapIn = r == Room.MAP && room != Room.MAP
         if (room == Room.MAP && r != Room.MAP) worldMapRoom.onHidden()

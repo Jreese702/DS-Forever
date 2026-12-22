@@ -50,7 +50,9 @@ class ChatStream(
         const val REPEAT_GAP_MS = 300L
         const val BATCH_GAP_MS = 150L
         /** TapBridge's rest after every batch: the least time between two batches' taps (S3: the launcher's taps take no time) */
-        const val REST_MS = 80L
+        // (80 until the 1690 review: behind a backlog two single letters are only 16 + 30 ms apart on Desktop, 20 + 30 in the launcher, and a letter
+        // that came again four places later fell into the pad's repeat guard: the check failed and the whole message was typed a second time)
+        const val REST_MS = 46L
         /** how long a check (15) or a send (23) may go unanswered before the send is given up, the text kept */
         const val ANSWER_MS = 4000L
         /** issue 708: the same wait while the game is streamed from a PC (the stream's own delay both ways) */
@@ -63,6 +65,8 @@ class ChatStream(
         const val LETTERS_LOST = "Some letters were lost on the way. Try Send again."
         /** the Chat room was left while a message was going out (Home says it) */
         const val LEFT_EARLY = "Not sent: open Chat to send it"
+        /** ... and it was a spoken line (hold to talk), whose words are not in the bar */
+        const val LINE_DROPPED = "Not sent: Chat was left too soon"
         /** the same for a [field] stream (a rename, the mail field): those rooms have no Send button, so no "Try Send again" */
         const val NO_ANSWER_FIELD = "No answer from the game"
         const val LETTERS_LOST_FIELD = "Some letters were lost on the way"
@@ -348,7 +352,9 @@ class ChatStream(
         val common = body.commonPrefixWith(want).length
         val deletes = body.length - common
         // a long way back is a clear and a retype when that is fewer taps; after a [drop] nobody knows how much of it had landed
-        if (halfTyped || deletes > 1 && letters(want).size < deletes) {
+        // (the 1690 review: a delete costs about two and a half letters - its own spacer against the pad's repeat guard: a spoken line said again was
+        // typed as 36 single deletes and 45 letters, 18.7 s, where one clear and 45 letters take 6.7 s)
+        if (halfTyped || deletes > 1 && letters(want).size * 2 < deletes * 5) {
             halfTyped = false
             cells.add("chq" to CLEAR)
             cells.addAll(letters(want))
@@ -399,10 +405,19 @@ class ChatStream(
      *  letters still on their way are the caller's to stop ([TapBridge.dropTyping]) */
     fun drop() {
         if (!sending) return
-        step = Step.NONE; pendingQuick = -1; pendingBody = 0; tries = 0
+        step = Step.NONE; pendingQuick = -1; pendingBody = 0; tries = 0; quickOut = false
         lateBody = null; lateTarget = null; lateType = null
         body = ""; halfTyped = true; targetUnsure = true; into = ""
         heardT = null; heardType = null
+        busyUntil = 0L; goingUntil = 0L
+    }
+
+    /** nothing is on its way, but what the add-on's buffers hold is nobody's any more, or unsure (a spoken line dropped or refused away from the
+     *  room, a draft whose letters were stopped): the next text clears them first, the next whisper spells its person again */
+    fun forget() {
+        if (sending) return
+        body = ""; halfTyped = true; targetUnsure = true; into = ""
+        heardT = null; heardType = null; pendingBody = 0
         busyUntil = 0L; goingUntil = 0L
     }
 
@@ -452,10 +467,19 @@ class ChatStream(
         return true
     }
 
-    /** a preset (0-11) on the current type; the type is confirmed by the add-on first */
+    /** a preset's own cell is out and not answered: only then is a refused chatq "send" that phrase's (a TYPE cell pressed while nobody holds the
+     *  chat is answered the same way: Home then said "Not sent" for a message that had just gone out) */
+    private var quickOut = false
+
+    /**
+     * a preset (0-11) on the current type; the type is confirmed by the add-on first. At once only when nothing of ours is still on its way: the
+     * person just picked may still be spelt by the letters going out, or be dropped with them (the bar emptied meanwhile), and the phrase went to
+     * whoever was spelt there before. Else the type is asked again: its answer comes behind everything tapped before it (the 1690 review)
+     */
     fun quick(k: Int): Boolean {
         if (k !in ChatLinks.PRESETS.indices || sending) return false
-        if (heardType == type) return go(listOf("chq" to k)).also { if (it) onEvent(Event.QuickSent(k)) }
+        if (heardType == type && copyLeftMs() == 0L && !goingOut())
+            return go(listOf("chq" to k)).also { if (it) { quickOut = true; onEvent(Event.QuickSent(k)) } }
         pendingQuick = k; quickAt = now(); lastRetypes = 0; checkAsks = 0; heardInSend = 0   // a quick refusal's facts are its own, not the last send's (issue 714 review: its answer count too)
         return go(listOf("chq" to (TYPES[type] ?: 16)))
     }
@@ -469,10 +493,17 @@ class ChatStream(
         if (h.kind == "chatq") {
             if (h.op == "type" && pendingQuick >= 0 && h.ty == type) {
                 val k = pendingQuick; pendingQuick = -1
-                if (go(listOf("chq" to k))) onEvent(Event.QuickSent(k))
-            } else if (h.op == "send" && !h.ok) refuse(h.why ?: "The game refused it", "game_refused", "quick", quickAt)
+                if (go(listOf("chq" to k))) { quickOut = true; onEvent(Event.QuickSent(k)) }
+            } else if (h.op == "send") {
+                val phrases = quickOut || pendingQuick >= 0
+                quickOut = false
+                if (!h.ok && phrases) { pendingQuick = -1; refuse(h.why ?: "The game refused it", "game_refused", "quick", quickAt) }
+            }
             return
         }
+        // refused (nobody held the chat: a fight's room before its ENTER): the person's name may have been among it - spelt again before the next
+        // whisper; a quick phrase went to whoever stood there from the spoken line before
+        if (!h.ok && h.op != "send") targetUnsure = true
         heardT = h
         lastHeard = h; lastHeardAt = now(); lastHeardBytes = bytes(body); if (step != Step.NONE) heardInSend++   // issue 714: logging only
         if (h.op == "body") pendingBody = maxOf(0, pendingBody - 1)
@@ -554,7 +585,7 @@ class ChatStream(
      */
     fun startField(text: String) {
         body = clean(text, maxLen); target = ""; into = "body"
-        heardT = null; pendingBody = 0; step = Step.NONE; tries = 0; pendingQuick = -1
+        heardT = null; pendingBody = 0; step = Step.NONE; tries = 0; pendingQuick = -1; quickOut = false
         lateBody = null; lateTarget = null; lateType = null; halfTyped = false; targetUnsure = false
     }
 
