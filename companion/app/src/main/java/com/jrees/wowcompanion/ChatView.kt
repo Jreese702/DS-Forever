@@ -2033,6 +2033,8 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             UiKit.backGlyph() to "Back")
     }
 
+    private val tipLook = Runnable { if (viewOpen) invalidate() }
+
     /** issue 747: the open link has no tooltip here: asked for (see [ChatLinks.TipWait]); true once there is none to wait for */
     private fun tipMissing(l: ChatLinks.Link): Boolean {
         val key = l.tipKey ?: return true
@@ -2042,7 +2044,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             post { tipAsker() }
         }
         if (tipWait.over(now)) return true
-        postInvalidateDelayed(1_000L)                    // the second ask and the end of the wait come without a touch
+        removeCallbacks(tipLook); postDelayed(tipLook, 1_000L)      // the second ask and the end of the wait come without a touch
         return false
     }
 

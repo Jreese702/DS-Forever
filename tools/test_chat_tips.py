@@ -109,7 +109,7 @@ t = tips(L, n, "item:103")
 ok(len(t) == 1 and t[0].get("none") is True and not t[0].get("lines"), "no data ever: none, once", t)
 reads = L.eval("ASKED[103]")
 L.execute("SEC(60)")
-ok(L.eval("ASKED[103]") == reads and reads <= 8, "and it is left alone", reads)
+ok(L.eval("ASKED[103]") == reads and reads <= 2, "and it is left alone", reads)
 
 # ---- 3. the app started anew beside this game: it asks, and gets them
 ok(L.eval("WowCompanion.pad.rows.chcmd.n") == 5, "chcmd has the ask's cell")
@@ -124,6 +124,23 @@ ok(all(len(tips(L, n, k)) == 1 and whole(tips(L, n, k)[0]) for k in ("item:102",
    docs(L, n, "chatlink"))
 L.execute("SEC(60)")
 ok(len(docs(L, n, "chatlink")) == 2, "nothing more by itself")
+
+# a full ring: the app gives up after 15 s, so the oldest line's tooltip is there well before
+L.execute("for i = 201, 260 do HAVE[i] = true; NAMES[i] = 'Thing' .. i end")
+for i in range(201, 261):
+    say(L, "item:%d" % i, "Thing%d" % i)
+L.execute("SEC(40)")
+n = nsent(L)
+L.execute('NP = FL; doClick(%s, "LeftButton", true); doClick(%s, "LeftButton", false); SEC(8)' % (CELL, CELL))
+ok(all(len(tips(L, n, "item:%d" % i)) == 1 for i in range(201, 261)), "a full ring within 8 s, once each", len(docs(L, n, "chatlink")))
+ok(L.eval("FL - NP") <= 20, "and no push for each", L.eval("FL - NP"))
+# loaded, and its name is all the game shows: not held back for 23 s
+L.execute("C_Item.IsItemDataCachedByID = function(id) return id == 106 or HAVE[id] == true end; NAMES[106] = 'Plain Rag'; FIRST[106] = 'name'")
+n = nsent(L)
+say(L, "item:106", "Plain Rag")
+L.execute("SEC(4)")
+ok(len(tips(L, n, "item:106")) == 1 and len(tips(L, n, "item:106")[0].get("lines") or []) == 1, "a loaded item's name alone is its tooltip",
+   tips(L, n, "item:106"))
 
 # ---- 4. a crafted item (its maker in the link), a quality item (its icon in the name)
 n = nsent(L)

@@ -1370,18 +1370,19 @@ wantTips = function(links)
     end
 end
 
--- the game's data for [l] asked for; false = it says it has none yet (nil: it cannot say)
-function TIP.load(l)
+-- false = the game says it has no data for [l] yet (nil: it cannot say); [ask]: it is asked for it too. Not at every look: each answer is
+-- an event every item list listens to
+function TIP.load(l, ask)
     local has
     if l.k == "item" then
         if type(C_Item) ~= "table" then return nil end
         has = S(function() return C_Item.IsItemDataCachedByID(l.id) end)
-        if has ~= true then pcall(function() C_Item.RequestLoadItemDataByID(l.id) end) end
+        if ask and has ~= true then pcall(function() C_Item.RequestLoadItemDataByID(l.id) end) end
     elseif l.k == "spell" then
         if type(C_Spell) ~= "table" then return nil end
         has = S(function() return C_Spell.IsSpellDataCached(l.id) end)
-        if has ~= true then pcall(function() C_Spell.RequestLoadSpellData(l.id) end) end
-    elseif l.k == "quest" and type(C_QuestLog) == "table" then
+        if ask and has ~= true then pcall(function() C_Spell.RequestLoadSpellData(l.id) end) end
+    elseif ask and l.k == "quest" and type(C_QuestLog) == "table" then
         pcall(function() C_QuestLog.RequestLoadQuestByID(l.id) end)
     end
     if type(has) ~= "boolean" then return nil end
@@ -1401,20 +1402,22 @@ function TIP.read(l)
     return lines, l.k ~= "item" or #lines > 1
 end
 
-linkTips = function()
+-- [one]: one link, of those the player waits for (TIP.drain)
+linkTips = function(one)
     if #TIP.want == 0 or type(WC.tipOf) ~= "function" then return end
     local fight, now, left, k, sent = yes(InCombatLockdown), GetTime(), TIP.PER_TICK, 1, false
-    if fight then left = 1 end
+    if fight or one then left = 1 end
     while left > 0 and TIP.want[k] do
         local w = TIP.want[k]
-        if w.at > now or (fight and not w.asked) then             -- in a fight only what the player opened
+        if w.at > now or ((fight or one) and not w.asked) then             -- in a fight only what the player opened
             k = k + 1
         else
             left = left - 1
-            local l, has, lines, whole = w.l, TIP.load(w.l), nil, false
+            local l, has, lines, whole = w.l, TIP.load(w.l, w.tries % 4 == 0), nil, false
             if w.tries >= 3 then has = nil end                 -- a build whose "cached" never turns true: the tooltip itself decides
             if has ~= false then lines, whole = TIP.read(l) end
             w.tries = w.tries + 1
+            if lines and has and w.tries > 1 then whole = true end      -- loaded, and still its name alone: that is all of it
             local wait = TIP.WAIT[w.tries]
             if (whole and has ~= false) or not wait then
                 table.remove(TIP.want, k)
@@ -1429,7 +1432,26 @@ linkTips = function()
             end
         end
     end
-    if sent then WC.push() end                                     -- the player waits for it; the others ride the next flush
+    if sent then                                                   -- the player waits for it; the others ride the next flush
+        TIP.due = true
+        if not one or now - (TIP.pushed or 0) >= 1 then TIP.due, TIP.pushed = false, now; WC.push() end
+    end
+end
+
+-- what the player waits for goes one link at a time, ten a second (four in a fight): at the ticker's pace a full ring took half a
+-- minute, longer than the app waits. What still loads is the ticker's
+function TIP.drain()
+    TIP.draining = false
+    linkTips(true)
+    local now = GetTime()
+    for _, w in ipairs(TIP.want) do
+        if w.asked and w.at <= now then
+            TIP.draining = true
+            C_Timer.After(yes(InCombatLockdown) and 0.25 or 0.1, TIP.drain)
+            return
+        end
+    end
+    if TIP.due then TIP.due, TIP.pushed = false, now; WC.push() end
 end
 
 -- the app misses the tooltip of a link the player opened: what still waits comes first and at once, then every link of the ring,
@@ -1453,7 +1475,7 @@ function TIP.ask()
             end
         end
     end
-    linkTips()
+    if not TIP.draining then TIP.drain() end
 end
 
 -- ---------------------------------------------------------------- THE CHAT ON THE TOP SCREEN (chat13)
