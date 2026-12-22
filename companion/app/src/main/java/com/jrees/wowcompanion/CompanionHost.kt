@@ -2230,7 +2230,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         if (r != room) menuRecord()
         val motion = motion0 && !(menu != null && single != null)
         if (r != Room.HOME) glanceHub = false                             // single screen mode: a room ends Home's glance (B -> the game)
-        if (r != Room.HOME) talkReset("room $r")                          // hold to talk: a room change ends a hold, nothing sent
+        if (r != Room.HOME) talkReset("room $r", toChat = r == Room.CHAT)  // hold to talk: a room change ends a hold, nothing sent
         flushBLeave(entering = r)
         // PARTY MODE (1.1, 4.2): Home shown again re-asks the add-on's documents; leaving Home turns Party mode off only by the switch
         if (r == Room.HOME && room != Room.HOME) { partyAsk(PartyModel.Ask.HOME_SHOWN); homeView.partyHomeOpened() }
@@ -2330,7 +2330,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         if (enterProfessions && !adopt) { enterProfessions = false; professionsView.post { professionsView.enter() } } else if (adopt) enterProfessions = false
         if (questsIn) questsView.onShown()
         if (mapIn) worldMapRoom.onShown()
-        if (chatIn) { chatHold(0); chatView.post { chatView.onBackChanged(chatView.bLeadsHome()) } }
+        if (chatIn) { homeView.padNoteGone(ChatStream.LEFT_EARLY); chatHold(0); chatView.post { chatView.onBackChanged(chatView.bLeadsHome()) } }
         strip.active = r
         trackSync()                                                       // P4: the XP track's place (hidden on Home only)
         // ONE EXIT FEEDBACK for every room (the user 2026-10-09: "the B return animation is inconsistent across the rooms"): any room -> Home
@@ -4677,10 +4677,14 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         guestTap(GuestPad.cells(questsPad, "chat", hold = false))
     }
 
-    /** the room changes, the game goes: the hold ends, nothing sent */
-    private fun talkReset(why: String) {
+    /** the room changes, the game goes: the hold ends, nothing sent. [toChat]: the Chat room opened to see whether the line went - it holds the same
+     *  guest again right behind the free, so a line that is going out goes on (the chat's own send: no other can start meanwhile) */
+    private fun talkReset(why: String, toChat: Boolean = false) {
         val o = holdTalk.reset()
-        if (o == HoldTalk.Out.CANCEL) { talkEngine.cancel(); chatView.talkGiveUp(); Log.i("WCHOME", "hold to talk: ended ($why)"); talkFree() }
+        if (o == HoldTalk.Out.CANCEL) {
+            talkEngine.cancel(); if (!toChat) chatView.talkGiveUp()
+            Log.i("WCHOME", "hold to talk: ended ($why)"); talkFree()
+        }
         talkDraw()
     }
 

@@ -38,7 +38,7 @@ class ChatStream(
     private val maxLen: Int = MAX,
     /** issue 708: the game is streamed from a PC (PlayGate.streamingNow): answers take longer, so the wait is longer and a lost check is asked again */
     private val streaming: () -> Boolean = { false },
-    /** issue 738: the taps handed over are still going out to the PC (TapBridge.goingOut); asked only while [streaming] */
+    /** issue 738: the taps handed over are still going out (TapBridge.goingOut), to the PC or, on the device, one by one from the shell */
     private val goingOut: () -> Boolean = { false },
 ) {
     companion object {
@@ -61,6 +61,8 @@ class ChatStream(
         /** issue 708: the refusals' wording (never "the add-on" alone: a player read that as "the add-on is not working") */
         const val NO_ANSWER = "No answer from the game. Try Send again."
         const val LETTERS_LOST = "Some letters were lost on the way. Try Send again."
+        /** the Chat room was left while a message was going out (Home says it) */
+        const val LEFT_EARLY = "Not sent: open Chat to send it"
         /** the same for a [field] stream (a rename, the mail field): those rooms have no Send button, so no "Try Send again" */
         const val NO_ANSWER_FIELD = "No answer from the game"
         const val LETTERS_LOST_FIELD = "Some letters were lost on the way"
@@ -366,7 +368,8 @@ class ChatStream(
     }
 
     private fun typeTarget(want: String): Boolean {
-        if (want == target) return true
+        if (want == target && !targetUnsure) return true
+        targetUnsure = false
         val cells = ArrayList<Pair<String, Int>>()
         cells.add("chq" to TGT)
         cells.add("chq" to CLEAR)
@@ -386,6 +389,8 @@ class ChatStream(
 
     /** some of a dropped message's letters are in the add-on's buffer: the next text clears it first */
     private var halfTyped = false
+    /** the person's name may have been among the letters dropped: spelt again before the next whisper (a quick phrase goes to whatever name is there) */
+    private var targetUnsure = false
 
     /** a message is on its way and its Send has not been handed over: it can still be called back ([drop]) */
     val canCallBack: Boolean get() = step == Step.CHECK || pendingQuick >= 0
@@ -396,7 +401,7 @@ class ChatStream(
         if (!sending) return
         step = Step.NONE; pendingQuick = -1; pendingBody = 0; tries = 0
         lateBody = null; lateTarget = null; lateType = null
-        body = ""; halfTyped = true; into = ""
+        body = ""; halfTyped = true; targetUnsure = true; into = ""
         heardT = null; heardType = null
         busyUntil = 0L; goingUntil = 0L
     }
@@ -421,7 +426,7 @@ class ChatStream(
         cells.add("chq" to TGT); cells.add("chq" to CLEAR); cells.addAll(letters(target))
         cells.add("chq" to BODY); cells.add("chq" to CLEAR); cells.addAll(letters(body))
         cells.add("chq" to (TYPES[type] ?: 16))
-        into = "body"; halfTyped = false
+        into = "body"; halfTyped = false; targetUnsure = false
         return go(cells)
     }
 
@@ -503,6 +508,10 @@ class ChatStream(
                 step = Step.NONE
                 lastSendMs = now() - stepAt
                 if (h.ok) {
+                    // words written behind it while it went: those alone are the next message (ChatView.sent makes the same cut). The whole bar was
+                    // typed here first, the message a second time: 37 s for 200 letters on a stream, the controller held as long
+                    val was = body
+                    lateBody = lateBody?.let { if (it.startsWith(was)) it.substring(was.length).trim() else it }
                     body = ""
                     onEvent(Event.Sent)
                 } else refuse(h.why ?: "The game refused it", "game_refused", "send", checkStart)
@@ -519,7 +528,9 @@ class ChatStream(
         // issue 738 (2026-12-21): the wait starts once the taps have gone out. A long message takes up to a minute on a stream; typed again after
         // a lost letter it outlasted the wait, and the first Send ended in "Not sent" while its letters were still landing
         if (goingAt > t) goingAt = 0L                          // (the clock was set back: every later wait would last until it had caught up)
-        if (t < goingUntil && isStreaming() && goingOut()) goingAt = t
+        // (the 1690 review: on the device too. A spoken line sent straight away is typed at 0.17 s a letter, so from about 30 letters on the 4 s were over
+        // before its check had even been tapped: "No answer from the game", and pressed again it could be said twice)
+        if (t < goingUntil && goingOut()) goingAt = t
         if (step != Step.NONE && t - maxOf(stepAt, goingAt) > wait) {
             val was = step
             pendingBody = 0             // whatever was lost stays lost: the next send starts counting afresh
@@ -544,11 +555,11 @@ class ChatStream(
     fun startField(text: String) {
         body = clean(text, maxLen); target = ""; into = "body"
         heardT = null; pendingBody = 0; step = Step.NONE; tries = 0; pendingQuick = -1
-        lateBody = null; lateTarget = null; lateType = null; halfTyped = false
+        lateBody = null; lateTarget = null; lateType = null; halfTyped = false; targetUnsure = false
     }
 
     fun addonRestarted() {
-        heardT = null; heardType = null; pendingBody = 0; halfTyped = false
+        heardT = null; heardType = null; pendingBody = 0; halfTyped = false; targetUnsure = false
         val b = body; val t = target
         body = ""; target = ""
         if (t.isNotEmpty()) typeTarget(t)              // (the locked message too: it is what this add-on has to hold)

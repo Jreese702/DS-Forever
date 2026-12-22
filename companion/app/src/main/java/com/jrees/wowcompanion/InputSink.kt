@@ -236,10 +236,11 @@ object InputSink {
     }
 
     /** one RootShell batch, played on the launcher's X server; the same answer shape as a shell's */
-    fun play(script: String): RootShell.Result {
+    fun play(script: String, stop: () -> Boolean = { false }): RootShell.Result {
         val s = sink ?: return RootShell.Result(-1, emptyList())
         val lines = script.lines().map { it.trim() }.filter { it.isNotEmpty() }
         for ((i, line) in lines.withIndex()) {
+            if (stop()) break                                           // (given up by the player: between two lines, never inside a press)
             val f = line.split(Regex("\\s+"))
             when {
                 f[0] == "sleep" -> {

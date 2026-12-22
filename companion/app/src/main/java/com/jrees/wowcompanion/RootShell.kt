@@ -39,9 +39,9 @@ object RootShell {
     }
 
     /** [run] with the script built on the shell's thread right as it starts ([build]; pk3 TapSpacing: a wait measured from the
-     *  shell's own start) */
-    fun runBuilt(build: () -> String, timeoutMs: Long = 10_000L, done: (Result) -> Unit = {}) {
-        handler.post { done(runNow(build(), timeoutMs)) }
+     *  shell's own start); [stop] true = the lines not played yet are left out (inside the launcher: a spoken line given up while it is typed) */
+    fun runBuilt(build: () -> String, timeoutMs: Long = 10_000L, stop: () -> Boolean = { false }, done: (Result) -> Unit = {}) {
+        handler.post { done(runNow(build(), timeoutMs, stop)) }
     }
 
     /** the same, BLOCKING: only for callers already on a worker thread of their own */
@@ -54,9 +54,9 @@ object RootShell {
         return res!!
     }
 
-    private fun runNow(script: String, timeoutMs: Long): Result {
+    private fun runNow(script: String, timeoutMs: Long, stop: () -> Boolean = { false }): Result {
         // inside the launcher (the private fork, phase 3b): taps and keys go to its X server, never to a shell
-        if (InputSink.sink != null) return InputSink.play(script)
+        if (InputSink.sink != null) return InputSink.play(script, stop)
         val o = out ?: open() ?: return Result(-1, emptyList())
         val r = reader ?: return Result(-1, emptyList())
         val marker = "__WCEND_${++seq}_"

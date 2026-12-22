@@ -402,14 +402,18 @@ object TapBridge {
     /**
      * the 1690 review (2026-12-22): THE CHAT'S LETTERS GIVEN UP (hold to talk's B while a long line goes out: [ChatView.talkGiveUp]). Every
      * chat batch handed over before this - letters, a check, its Send - that has not gone yet never goes; of the one going out to Desktop the
-     * part Desktop has is still pressed, the parts behind it are not. So the free behind them gives the controller back within seconds
+     * part Desktop has is still pressed, the parts behind it are not; on the device the line stops at the next letter. So the free behind them
+     * gives the controller back within seconds
      */
     fun dropTyping() { typingDropped.incrementAndGet() }
     private val typingDropped = java.util.concurrent.atomic.AtomicInteger()
     private val TYPING_ROWS = setOf("chq", "chr", "chs", "chcmd")
-    /** asked for a batch of [cells] later: was it a chat batch and given up since now? */
+    /** a message's own cell: not a quick phrase (chq 0-10: told as sent at its tap) and not the world refresh's "!" (chcmd 1), which share the rows */
+    private fun ofAMessage(c: Pair<String, Int>): Boolean =
+        c.first in TYPING_ROWS && !(c.first == "chcmd" && c.second == 1) && !(c.first == "chq" && c.second <= 10)
+    /** asked for a batch of [cells] later: was it a chat message's and given up since now? */
     private fun droppedSince(cells: List<Pair<String, Int>>?): () -> Boolean {
-        if (cells == null || cells.any { it.first !in TYPING_ROWS }) return { false }
+        if (cells == null || !cells.all(::ofAMessage)) return { false }
         val at = typingDropped.get()
         return { typingDropped.get() != at }
     }
@@ -588,7 +592,7 @@ object TapBridge {
                 val lead = TapSpacing.lead(spacing, SystemClock.uptimeMillis(), cells, gapMs)
                 if (lead > 0L) Log.i(TAG, "spaced: $what waits $lead ms")
                 if (lead > 0L) "sleep ${"%.3f".format(java.util.Locale.ROOT, lead / 1000.0)}\n$taps" else taps
-            }) { r ->
+            }, stop = dropped) { r ->
                 undone.decrementAndGet()
                 TapSpacing.ran(spacing, SystemClock.uptimeMillis(), cells, gapMs)
                 if (r.exit != 0) onFail(if (r.exit == -1) "no root shell (refused, or it died)" else "tap was refused (exit ${r.exit})")

@@ -197,6 +197,29 @@ class HoldTalkTest {
         // every send through ChatView's path
         assertTrue(h.contains("chatView.talkSend(holdTalk.words, talkTabs.now()"))
         assertFalse("no game key from the hold", Regex("GameInput\\.key\\([^)]*talk").containsMatchIn(h))
+        // the 1690 review (2026-12-22): Home's chat pane touched to see whether the line went: the line that is going out goes on (the Chat room holds the
+        // same guest again right behind the free); any other room and B give it up
+        assertTrue(h.contains("talkReset(\"room \$r\", toChat = r == Room.CHAT)"))
+        assertTrue(h.contains("if (!toChat) chatView.talkGiveUp()"))
+        assertTrue(h.contains("HoldTalk.Out.GIVE_UP -> { Log.i(\"WCHOME\", \"hold to talk: given up while it was going out (\$why)\"); chatView.talkGiveUp(); talkFree() }"))
+    }
+
+    /** ... on the device the letters are one script of the shell's: given up, it stops between two of them, never inside a press */
+    @Test fun aLineGivenUpOnTheDeviceStopsAtTheNextLetter() {
+        val was = InputSink.sink; val w = InputSink.displayW; val hgt = InputSink.displayH
+        try {
+            var taps = 0
+            InputSink.displayW = 1920; InputSink.displayH = 1080
+            InputSink.sink = object : InputSink.Sink { override fun key(xKeycode: Int, down: Boolean) {}; override fun tap(fx: Float, fy: Float) { taps++ } }
+            val script = (1..40).joinToString("\n") { "input -d 0 tap 100.00 $it.00\nsleep 0.01" }
+            val t0 = System.currentTimeMillis()
+            assertEquals(0, InputSink.play(script) { taps >= 3 }.exit)
+            assertEquals("the letters after it stay here", 3, taps)
+            assertTrue("${System.currentTimeMillis() - t0} ms", System.currentTimeMillis() - t0 < 1_500L)
+            taps = 0
+            assertEquals(0, InputSink.play("input -d 0 tap 1.00 1.00\ninput -d 0 tap 2.00 2.00").exit)
+            assertEquals("every other script plays to its end", 2, taps)
+        } finally { InputSink.sink = was; InputSink.displayW = w; InputSink.displayH = hgt }
     }
 
     /** fix round 2: hold to talk arms D-pad Right ONLY when the toolbar's own `dirs` put the chat there (the mirrored layout, the

@@ -5885,6 +5885,11 @@ class HomeView(
         padNotes.addLast(words); while (padNotes.size > PAD_NOTES_MAX) padNotes.removeFirst()
         invalidate()
     }
+    /** what a note says is no longer so (the 1690 review: "open Chat to send it", and Chat is open) */
+    fun padNoteGone(words: String) {
+        if (padNotes.firstOrNull() == words) padNoteAt = 0L
+        if (padNotes.remove(words)) invalidate()
+    }
     /** B (the host's pad reader on Home): the note on show goes; true = there was one */
     fun padNoteB(): Boolean {
         if (padNotes.isEmpty() || padNoteAt == 0L) return false

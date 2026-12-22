@@ -281,17 +281,44 @@ class ChatLong738Test {
         }
     }
 
+    /** the 1690 review (2026-12-22): on the device a spoken line sent straight away is typed at 0.17 s a letter, and from about 30 letters on the
+     *  4 s were over before its check was tapped: "Not sent". The wait counts from when the letters have gone out there too; asked once, as ever */
+    @Test fun onTheDeviceTheWaitStartsWhenTheLettersHaveGoneOut() {
+        streaming = false
+        for (letters in listOf(35, 60, 120)) {
+            events.clear(); clock = 1_000L
+            var out = true
+            val s = made({ _, _ -> true }, { streaming }, { out })
+            s.onEvent = { events += it }
+            s.setType("PARTY"); s.setBody(text(letters))
+            assertTrue(s.send())
+            val typing = letters * 170L
+            while (clock < 1_000L + typing) { clock += 500L; s.tick() }
+            assertTrue("$letters letters, still being typed: ${events}", events.isEmpty() && s.sending)
+            out = false
+            clock += ChatStream.ANSWER_MS; s.tick()
+            assertTrue(events.isEmpty())
+            clock += 501L; s.tick()
+            assertEquals("then 4 s", listOf<ChatStream.Event>(ChatStream.Event.Refused(ChatStream.NO_ANSWER)), events)
+            // a word of the taps that never ends holds nothing for good
+            events.clear(); out = true
+            assertTrue(s.send())
+            repeat(200) { clock += 500L; s.tick() }
+            assertEquals(1, events.size)
+        }
+    }
+
     @Test fun withoutAStreamNothingChanges() {
         streaming = false
         val cells = ArrayList<Pair<String, Int>>()
-        val s = made({ c, _ -> cells += c; true }, { streaming }, { true })
+        val s = made({ c, _ -> cells += c; true }, { streaming }, { false })
         s.onEvent = { events += it }
         s.setType("GUILD"); s.setBody(text(250))
         cells.clear()
         assertTrue(s.send())
         clock += ChatStream.ANSWER_MS
         s.tick()
-        assertTrue("4 s, whatever is on its way", events.isEmpty())
+        assertTrue("4 s", events.isEmpty())
         clock += 1
         s.tick()
         assertEquals(listOf<ChatStream.Event>(ChatStream.Event.Refused(ChatStream.NO_ANSWER)), events)
@@ -375,6 +402,37 @@ class ChatLong738Test {
         assertEquals(Triple("GUILD", "", "brb"), pc.holds())
         assertEquals("brb", s.body)
         assertEquals("not sent by itself", 1, pc.sends())
+    }
+
+    /** words written BEHIND the message while it goes: those alone are typed after it, never the message a second time (37 s for 200 letters) */
+    @Test fun wordsAddedBehindItAreTypedAlone() {
+        for (letters in listOf(30, 200)) {
+            DeskClicks.reset(); events.clear()
+            val pc = Pc()
+            val s = typedWithALostLetter(pc, letters)
+            assertTrue(s.send())
+            run(pc, 1_000L)
+            s.setBody(text(letters) + " brb")
+            run(pc, 300_000L) { events.isNotEmpty() }
+            val before = pc.handed.sumOf { it.size }; val from = clock
+            run(pc, 60_000L) { pc.quiet() }
+            assertEquals(listOf(text(letters)) to listOf("GUILD"), pc.said to pc.saidTo)
+            assertEquals(Triple("GUILD", "", "brb"), pc.holds())
+            assertTrue("$letters letters: ${pc.handed.sumOf { it.size } - before} taps, ${clock - from} ms", pc.handed.sumOf { it.size } - before <= 6 && clock - from <= 3_000L)
+        }
+    }
+
+    /** dropped while the person's name was being spelt: the name is spelt again before the next whisper - a quick phrase goes to whatever name is there */
+    @Test fun aDroppedNameIsSpeltAgain() {
+        val cells = ArrayList<Pair<String, Int>>()
+        val s = made({ c, _ -> cells += c; true }, { true }, { true })
+        s.setTarget("Bob"); s.setType("WHISPER"); s.setBody("on my way"); assertTrue(s.send())
+        s.drop(); cells.clear()
+        s.setTarget("Bob")
+        assertEquals("the name again", listOf("chq" to ChatStream.TGT, "chq" to ChatStream.CLEAR), cells.take(2))
+        assertTrue(cells.size >= 6)
+        cells.clear(); s.setTarget("Bob")
+        assertEquals("once", emptyList<Pair<String, Int>>(), cells)
     }
 
     /** a tab opened and left again changes nothing: not one tap more; a refused send lets the lock go too */

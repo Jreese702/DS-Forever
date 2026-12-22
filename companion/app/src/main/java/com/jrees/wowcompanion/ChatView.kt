@@ -1514,9 +1514,13 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     fun talkUnfill() {
         if (!talkFilled || talkDone != null) return
         talkFilled = false
-        talkKept?.let { (t, w, draft) -> type = t; whisperName = w; talkKept = null; talkBack(); tellType(); stream.setBody(draft) }
+        talkKept?.let { (t, w, draft) -> type = t; whisperName = w; talkKept = null; talkBack(); talkTell(draft) }
         talkKept = null
     }
+
+    /** the composer's own type and [draft] to the add-on again after a line - while the room is on screen. Hidden, its next landing and Send tell them
+     *  anyway: typed now they stood in front of the hold's free, 5 s for a 30-letter draft, with every button still the hold's (the 1690 review) */
+    private fun talkTell(draft: String) { if (visibility == View.VISIBLE) { tellType(); stream.setBody(draft) } }
 
     /** the last send's timing (ms, never the words) for the host's DiagLog line */
     fun talkTimes(): String = "letters_left_ms=${stream.lastQueuedMs} check_ms=${stream.lastCheckMs} send_ms=${stream.lastSendMs} " +
@@ -1542,7 +1546,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         val d = talkDone ?: return
         talkDone = null
         talkTo = null
-        talkKept?.let { (t, w, draft) -> type = t; whisperName = w; talkKept = null; talkBack(); tellType(); stream.setBody(draft) }
+        talkKept?.let { (t, w, draft) -> type = t; whisperName = w; talkKept = null; talkBack(); talkTell(draft) }
         talkKept = null
         d(ok, why)
     }
@@ -1580,7 +1584,8 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             // the room left while it was on its way (the add-on takes nothing then): nobody would see the words here, so Home says them
             is ChatStream.Event.Refused -> ("Not sent: " + e.why.replaceFirstChar { it.uppercase() }).let { line ->
                 sentText = null
-                if (visibility == View.VISIBLE) say(line) else onUnsent(if (e.why == NOT_OPEN) LEFT_EARLY else line)
+                // (a quick phrase's bar is empty by then: opening Chat would show nothing to send)
+                if (visibility == View.VISIBLE) say(line) else onUnsent(if (e.why == NOT_OPEN && typed.isNotEmpty()) ChatStream.LEFT_EARLY else line)
             }
             // a phrase sent by its preset cell: the bar empties and the input goes, as after a typed send
             is ChatStream.Event.QuickSent -> { sent(); say("“" + ChatLinks.PRESETS[e.k] + "”", 1500) }
@@ -2539,9 +2544,8 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
 
         const val KEEP = 500
 
-        /** Chat.lua's word for "nobody holds the chat" (notOpen), and what it means after a leave in the middle of a send */
+        /** Chat.lua's word for "nobody holds the chat" (notOpen) */
         const val NOT_OPEN = "the chat is not open"
-        const val LEFT_EARLY = "Not sent: open Chat to send it"
         /** the bar emptied while the message was on its way */
         const val CALLED_BACK = "Not sent: the text was deleted"
 

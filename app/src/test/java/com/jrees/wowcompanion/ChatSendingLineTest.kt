@@ -163,6 +163,7 @@ class ChatSendingLineTest {
         answer(v, "body", ty = "SAY"); answer(v, "send", ty = "SAY")
         assertEquals(", two minutes", field("typed").get(v))
         assertEquals(1, taps.count { it == send })
+        assertTrue("the message is not typed a second time: ${taps.size - taps.indexOf(send)} taps after its Send", taps.size - taps.indexOf(send) <= ", two minutes".length + 4)
     }
 
     /** the bar emptied under "Sending…" calls it back, and says so; not once its Send is on the way */
@@ -200,6 +201,13 @@ class ChatSendingLineTest {
         v.visibility = View.VISIBLE
         call(v, "doSend"); answer(v, "body", ok = false, ty = "SAY", why = "you are not in a guild")
         assertEquals(listOf("Not sent: open Chat to send it", "Not sent: You are not in a guild"), home)
+        // a quick phrase's bar is empty by then: no word about opening Chat
+        call(v, "setTyped", ""); v.visibility = View.GONE
+        call(v, "setTyped", "x"); call(v, "doSend"); call(v, "setTyped", "xy")
+        field("typed").set(v, "")
+        answer(v, "body", ok = false, ty = "SAY", why = "the chat is not open")
+        assertEquals("Not sent: The chat is not open", home.last())
+        v.visibility = View.VISIBLE
         assertTrue("${said(v)}", "Not sent: You are not in a guild" in said(v))
     }
 
@@ -216,6 +224,24 @@ class ChatSendingLineTest {
         assertEquals(true to "", done)
         assertEquals("the composer: the open tab's own target (All's is Say)", "SAY", field("type").get(v))
         assertTrue("and the add-on knows: $taps", taps.lastIndexOf(say) > taps.indexOf(send))
+    }
+
+    /** a line spoken while the room is not on screen: its end leaves the composer's old draft alone until the room is opened - typed at once it stood in
+     *  front of the hold's free, seconds with every button still the hold's */
+    @Test fun aSpokenLinesEndTypesNoOldDraftInAHiddenRoom() {
+        val v = chat(onScreen = true)
+        answer(v, "body", ty = "SAY"); answer(v, "send", ty = "SAY")
+        call(v, "setTyped", "a draft of thirty letters here"); v.visibility = View.GONE; taps.clear()
+        assertTrue(v.talkSend("hello", "GUILD" to "") { _, _ -> })
+        repeat(2) { answer(v, "body", ty = "GUILD", words = "hello") }; answer(v, "send", ty = "GUILD", words = "hello")
+        assertEquals("nothing behind the Send: $taps", send, taps.last())
+        assertEquals("a draft of thirty letters here", field("typed").get(v))
+        assertEquals("the composer is its own again", "SAY", field("type").get(v))
+        // opened and sent: the draft whole, in its own chat
+        v.visibility = View.VISIBLE; ShadowLooper.idleMainLooper(); taps.clear()
+        call(v, "doSend")
+        assertTrue("$taps", say in taps || field("type").get(v) == "SAY")
+        assertTrue(taps.size >= 25)
     }
 
     @Test fun aRefusalReplacesItAndFades() {

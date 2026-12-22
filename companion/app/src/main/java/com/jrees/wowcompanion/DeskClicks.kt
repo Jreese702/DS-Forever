@@ -61,7 +61,8 @@ object DeskClicks {
 
     const val VERIFY_MS = 3_500L
     const val MISSES = 2
-    const val KEEP = 16
+    /** (the 1690 review: 16 forgot a long batch once 16 single letters waited behind it, and the taps after them went too early: "stale") */
+    const val KEEP = 64
     /** always "post": quiet clicks only (the user's ruling 2026-11-19, "Off once quiet clicks work") */
     const val mode = "post"
     @Volatile var postSeen = false
