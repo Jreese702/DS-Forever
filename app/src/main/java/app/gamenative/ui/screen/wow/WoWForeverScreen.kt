@@ -1314,9 +1314,8 @@ private data class GpuProfile(val driver: String, val tuDebug: String, val scree
          * match the game's 1280x720").
          *
          * Every profile below names a 16:9 size, because every Thor is 16:9. On a 4:3 panel the container is then the wrong
-         * SHAPE, and TapBridge.gamePoint refuses every tap -- correctly: a tap arrives in the game's own pixels, and those
-         * cannot be mapped onto a differently shaped panel, so it would land somewhere else entirely. The guard is right and
-         * the container was wrong.
+         * SHAPE: letterboxed, and TapBridge.gamePoint refused every tap for it. (Since issue 740, 2026-12-21, a tap here is
+         * aimed by the game's own screen, so it goes on any panel; streaming by touch still needs the shapes to match.)
          *
          * So the profile keeps its size whenever that already matches the panel's shape (every Thor, and the add-on in
          * swapped mode), and otherwise takes PluviaApp.getDefaultScreenSize(): the default size for display 0's (DEFAULT_DISPLAY's)

@@ -125,6 +125,9 @@ object TapBridge {
     private const val TAG = "TapBridge"
     private val worker = Executors.newSingleThreadExecutor()
     private var display0: Point? = null      // only ever holds a VALIDATED size
+    /** issue 740: display 0's last read (landscape) when TapShape.panelRefusal refused it, and why; null = the last one was trusted */
+    private class Untrusted(val w: Int, val h: Int, val why: String)
+    @Volatile private var untrusted: Untrusted? = null
 
     /**
      * The display DS Forever's own window is on, written by DsForeverScreen when its Presentation
@@ -201,7 +204,11 @@ object TapBridge {
             // activity on display 0) a read that equals ANY other screen's panel is refused instead - the Thor's old protection
             // during startup, and still a pass on the Nova (1280x960 against 1920x1080). The rule itself: TapShape.panelRefusal
             val why = TapShape.panelRefusal(w, h, companionPanel(dm), otherPanels(dm))
-            if (why != null) { Log.w(TAG, "refused: $why"); null } else Point(w, h)
+            // issue 740: on two screens of one size (a Retroid Pocket 6 + the add-on) EVERY read is refused here and the tap still goes
+            // ([gamePoint] aims without it), so it is said once per reason, not per tap
+            if (why != null && why != untrusted?.why) Log.w(TAG, "display 0 not trusted: $why")
+            untrusted = if (why != null && w > 0 && h > 0) Untrusted(w, h, why) else null
+            if (why == null) Point(w, h) else null
         } catch (t: Throwable) {
             Log.w(TAG, "display 0 size unreadable: ${t.message}")
             null
@@ -211,6 +218,14 @@ object TapBridge {
             Log.i(TAG, "display 0 = ${p.x}x${p.y} (physical mode, landscape)")
         }
         return p
+    }
+
+    /** issue 740: the problem report's line, every screen's size as it is now (landscape) and the taps refused for them, by reason */
+    fun sizesLine(ctx: Context): String {
+        val dm = ctx.getSystemService(DisplayManager::class.java)
+        val m = dm?.getDisplay(Display.DEFAULT_DISPLAY)?.mode
+        return TapShape.sizesLine(m?.let { maxOf(it.physicalWidth, it.physicalHeight) to minOf(it.physicalWidth, it.physicalHeight) },
+            dm?.let { otherPanels(it) }.orEmpty())
     }
 
     /** issue 595: the landscape shape of the display Swap screens moved the game to, null when the game is on display 0 (or unreadable) */
@@ -273,29 +288,47 @@ object TapBridge {
         if (pad == null) return null
         val pw = pad.optDouble("pw", 0.0); val ph = pad.optDouble("ph", 0.0)
         if (pw <= 0 || ph <= 0 || gx < 0 || gy < 0 || gx > pw || gy > ph) return null
-        val d = gameDisplay(ctx) ?: run { Log.w(TAG, "refused: no trusted display size"); return null }
+        val d = gameDisplay(ctx)
+        val tw = InputSink.displayW; val th = InputSink.displayH        // the size InputSink divides a tap line by again
         // The game fills the top screen (960x540 scaled 2x), so both must have the SAME SHAPE. A mismatch
         // means the size is wrong -- the old bug gave 1240x1080 (1.15) against the game's 1.78 -- and a tap
         // would land on the game world instead of the grid. Refuse rather than misfire.
         // issue 595: with Swap screens the game's own display's shape counts too (TapShape.shapeOk)
-        if (!TapShape.shapeOk(d.x, d.y, pw, ph, swappedShape(ctx))) {
-            // issue 717: a near-square display 0 (a Fold, unfolded) with the game letterboxed on it - inside the launcher the tap is a
-            // fraction of the game's own X screen, so it is exact when the pad is that screen's shape (TapShape.sinkPoint); never while
-            // streaming (the taps go to the PC there). Every other display (the Thor's, the Duo's) never gets here: refused as before
-            if (!PlayGate.streamingNow()) InputSink.sink?.let { s ->
-                TapShape.sinkPoint(gx, gy, pw, ph, d.x, d.y, InputSink.displayW, InputSink.displayH, runCatching { s.screen() }.getOrNull())
-                    ?.let { (x, y) -> return PointF(x, y) }
+        if (d == null || !TapShape.shapeOk(d.x, d.y, pw, ph, swappedShape(ctx))) {
+            // DISPLAY 0 DOES NOT SETTLE IT: its size is another screen's as well (issue 740: a Retroid Pocket 6 + the Dual Screen Add-on,
+            // both 1920x1080: from 1.0.35 on no tap went there), or the game is not its shape (issue 723: 1200x720 against the game's
+            // 1280x800; issue 717: a Fold, unfolded; a wide phone in single screen mode). Inside the launcher that size is not needed:
+            // a tap is a fraction of the game's own X screen, exact when the pad is that screen's shape (TapShape.sinkPoint). Streaming
+            // by touch has no X screen to ask: display 0's own read, only when InputSink divides by the very same size
+            // (TapShape.sameSizeScreen). The Thor's and the Duo's working taps never get here: by display 0, as before
+            val screen = if (PlayGate.streamingNow()) TapShape.sameSizeScreen(untrusted?.let { it.w to it.h }, tw, th)
+                else runCatching { InputSink.sink?.screen() }.getOrNull()
+            val why = d?.let { "display 0 is ${it.x}x${it.y}" } ?: untrusted?.why ?: "display 0's size could not be read"
+            TapShape.sinkPoint(gx, gy, pw, ph, tw, th, screen)?.let { (x, y) ->
+                if (TapShape.aimedByGame()) Log.i("WCLOG", "taps: aimed by the game's own screen, ${pw.toInt()}x${ph.toInt()} ($why)")
+                return PointF(x, y)
             }
-            Log.w(TAG, "refused: display ${d.x}x${d.y} does not match the game's ${pw.toInt()}x${ph.toInt()}")
+            val read = d?.let { it.x to it.y } ?: untrusted?.takeIf { screen != null }?.let { it.w to it.h }
+            if (read == null) {
+                // nothing to check the pad against
+                Log.w(TAG, "refused: no trusted display size")
+                if (TapShape.refuseSize(untrusted != null, why)) Log.i("WCLOG", "taps: refused: $why")
+                return null
+            }
+            Log.w(TAG, "refused: display ${read.first}x${read.second} does not match the game's ${pw.toInt()}x${ph.toInt()}")
             // #305 (1.0.32: "controls not working on bottom screen"; its pad said pw=1542 ph=1080 on a 1920x1080 top screen): every tap
             // refused here, so no room could take the controller - and the report never said why (TapBridge's tag is not in it)
-            if (TapShape.refuse(pw.toInt(), ph.toInt(), d.x, d.y))
-                Log.i("WCLOG", "taps: refused: the game's screen ${pw.toInt()}x${ph.toInt()} is not the top screen's shape (${d.x}x${d.y})")
+            if (TapShape.refuse(pw.toInt(), ph.toInt(), read.first, read.second))
+                Log.i("WCLOG", "taps: refused: the game's screen ${pw.toInt()}x${ph.toInt()} is not the top screen's shape (${read.first}x${read.second})")
             return null
         }
         // 1.0.21: not rounded to a whole display pixel (a 1080p Thor pixel is 1.33 game px on a 1440p PC: rows were lost); the tap line
         // carries 2 decimals and InputSink makes a fraction of it
-        return TapShape.displayOf(gx, gy, pw, ph, d.x, d.y).let { (x, y) -> PointF(x, y) }
+        // review of issue 740 (2026-12-21): made in InputSink's own size, so no read of display 0 can move a tap. On a Thor and a Duo that
+        // is [d]'s size, the same pixels as ever. A wide Fold opened or shut since the launcher's start has two (neither is near-square, so
+        // [displayChanged] keeps the old one), and every tap landed beside its cell. No launcher (a root shell): display 0's own pixels
+        val own = InputSink.sink != null && tw > 0 && th > 0
+        return TapShape.displayOf(gx, gy, pw, ph, if (own) tw else d.x, if (own) th else d.y).let { (x, y) -> PointF(x, y) }
     }
 
     /**
@@ -381,6 +414,7 @@ object TapBridge {
 
     private fun send(ctx: Context, pad: JSONObject?, cells: List<Pair<String, Int>>, gapMs: Long, onFail: (String) -> Unit,
                      retry: Boolean = false): Boolean {
+        TapShape.note = null                    // issue 740: what THIS batch is refused for, if the screens refuse it ([gamePoint])
         if (cells.isEmpty()) return false
         val now = System.currentTimeMillis()
         if (!GameInput.live(now)) {
@@ -431,7 +465,9 @@ object TapBridge {
             TapCal.aimed(cells.mapIndexed { i, (op, col) -> TapCal.Aim(op, col, cs[i].top, cs[i].ch, cs[i].gy, at, id, false, retry, 0.0, desk = true) })
             return deskClicks(id, pad, cs.map { it.gx to it.gy }, cells, gapMs, cells.joinToString(" ") { "${it.first}:${it.second}" }, retry, onFail)
         }
-        val aimsOf = cells.map { (op, col) -> cellAim(ctx, pad, op, col, id, retry) ?: return false }
+        // review of issue 740 (2026-12-21): refused by the screens ([TapShape.note]) = the room is told why, as for every other refusal: they
+        // said "The game has not published its tap pad" to any false, and it had. A row the pad lacks: their own words, as before
+        val aimsOf = cells.map { (op, col) -> cellAim(ctx, pad, op, col, id, retry) ?: run { TapShape.note?.let(onFail); return false } }
         synchronized(sent) { sent[id] = Sent(cells, gapMs) }
         TapCal.aimed(aimsOf.map { it.second })              // fix/stream-row-offset: what each tap meant, for where it lands
         val pts = aimsOf.map { it.first }

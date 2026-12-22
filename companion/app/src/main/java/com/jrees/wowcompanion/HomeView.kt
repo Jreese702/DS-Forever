@@ -2375,7 +2375,7 @@ class HomeView(
     fun auraAck(msg: JSONObject) {
         when (val a = auras.ack(msg, System.currentTimeMillis())) {
             AuraAck.Cancel -> if (!GameInput.tap(context, auras.pad, "auracancel", 0)) {
-                auras.sendFailed(); auraPane.note("The game has not published its tap pad")
+                auras.sendFailed(); auraPane.note(TapShape.note ?: "The game has not published its tap pad")       // (issue 740)
             }
             is AuraAck.Note -> auraPane.note(a.text)
             AuraAck.Idle -> {}
@@ -7349,7 +7349,9 @@ class HomeView(
                 is AuraTap.Send -> {
                     // ONE touch: the no-action pick (it arms the cancel cell with this buff); the one action, the cancel tap,
                     // follows on the pick's ok ([auraAck])
-                    if (!GameInput.tap(context, auras.pad, "aurapick", t.slot)) { auras.sendFailed(); note("The game has not published its tap pad") }
+                    if (!GameInput.tap(context, auras.pad, "aurapick", t.slot)) {
+                        auras.sendFailed(); note(TapShape.note ?: "The game has not published its tap pad")            // (issue 740)
+                    }
                 }
                 is AuraTap.Refused -> note(t.why)
             }

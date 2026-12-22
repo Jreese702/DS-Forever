@@ -4,6 +4,14 @@
 `TapShape.panelRefusal` and also refuses a read equal to any other screen's panel while the companion screen is not known;
 the container fit lives in `PanelFit` with a JVM test. The text below is the PR's own write-up.*
 
+*Since 2026-12-21 (issues 740 and 723) neither rule is the last word while the game runs on the device itself. Two screens of exactly
+one size (a Retroid Pocket 5 or 6 with the add-on: both 1920x1080, so display 0's size is always "another screen's") and a game that is
+not display 0's shape (1200x720 against 1280x800, a wide phone, a Fold) had every tap refused; there the tap is now aimed by the game's
+own X screen, which needs no display size (`TapShape.sinkPoint`). Streaming by touch takes two screens of one size as well, but still
+needs the PC's game to have display 0's shape. A Thor's and a Duo's taps go the old way, unchanged. Either way the tap is made in the
+size `InputSink` divides by again, so a display 0 that changed since the launcher started (a wide Fold opened or shut) does not move
+it. The problem report's "Screen sizes" line has every screen's size, the taps refused by reason, and how many went the new way.*
+
 Measured on a **Retroid Pocket Nova** (QCS8550 / Adreno 740, Android 13, 12 GB) with the
 **Retroid Dual Screen Add-on**, 2026-11-13. The companion now drives the game there end to end,
 tap bridge included.
@@ -174,5 +182,8 @@ released in 1.0.32 cannot do anything on the devices whose screen arrangement it
 2. `game display N = WxH` must appear at all. Its absence, or `refused: no trusted display size`,
    is bug 1.
 3. `refused: display WxH does not match the game's AxB` is bug 2: the container's shape is not the
-   panel's.
+   panel's. (Since 2026-12-21 only while streaming; in a local game it now means the game's window is not
+   the shape of its own X screen, as in issue 305.)
 4. `quiet pad: <cells>` at INFO is the success path.
+5. `WCLOG: taps: aimed by the game's own screen` (once a run, since 2026-12-21) with `quiet pad` after it is the success
+   path too: display 0 did not settle it (step 2 or 3), the game's own screen did.

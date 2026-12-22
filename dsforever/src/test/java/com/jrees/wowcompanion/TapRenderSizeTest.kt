@@ -76,7 +76,7 @@ class TapRenderSizeTest {
     @Test fun andAt1080pAsBefore() = walk(fixture("pad_1920x1080"))
 
     @Test fun theShapeCheckPassesForEveryRenderSize() {
-        // TapBridge.gamePoint refuses a game screen of another shape than the top screen (2 %): every render size is 16:9
+        // TapBridge.gamePoint's first route takes a game screen of the top screen's shape (2 %), and every render size is 16:9
         for (lines in RenderSize.CHOICES) {
             val (w, h) = RenderSize.size(lines).split("x").map { it.toDouble() }
             assertTrue(RenderSize.size(lines), kotlin.math.abs(1920.0 / 1080.0 - w / h) <= 0.02)

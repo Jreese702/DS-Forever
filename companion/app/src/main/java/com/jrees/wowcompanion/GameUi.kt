@@ -68,6 +68,10 @@ object GameUi {
     private var room: Room = Room.MAP
     private var visible = false
     private var last: UiStep = UiStep.Wait("Waiting for the game")
+    /** issue 740: the words of the last layout tap when it was refused, null once one went. [policy] counts a refused tap as sent, so the
+     *  rows said "Sent" from the next second on with nothing sent: these stay instead ([COUNTED_SENT] = what the policy says then) */
+    private var refusedWhy: String? = null
+    private val COUNTED_SENT = setOf("Sent", "The game did not change it")
 
     fun init(c: Context) {
         appCtx = c.applicationContext
@@ -486,8 +490,10 @@ object GameUi {
     }
     /** #550: the switches' row is registered but this layout cannot place it (TapPad pad26 `drop`): no tap can land, none waits */
     private fun swNoRow(): Boolean = PadFit.missing(pad, sw?.row ?: "uisw")
-    /** #550: why a tap on [row] did not go: a row the layout cannot place, else no pad yet */
-    private fun noTapWhy(row: String): String = if (PadFit.missing(pad, row)) PadFit.NO_ROW_NOTE else "The game has not published its tap pad"
+    /** issue 550: why a tap on [row] did not go: a row the layout cannot place; issue 740: a tap the screens refused (TapShape.note:
+     *  their size, or the game's shape - the pad was there); else no pad yet */
+    private fun noTapWhy(row: String): String = if (PadFit.missing(pad, row)) PadFit.NO_ROW_NOTE
+        else TapShape.note ?: "The game has not published its tap pad"
     fun playerRow(): Row? = swRow(PLAYER_ID, SW_PLAYER, "Player frame", "Shown on the top screen", "Hidden: the resource bar and the HUD instead")
     // hub26: while DS Forever's own frames are on, the game's of that group stay hidden whatever their own switch says
     fun targetRow(): Row? = swRow(TARGET_ID, SW_TARGET, "Target frame", "Shown on the top screen", "Hidden: the bars over the mobs instead")
@@ -970,11 +976,11 @@ object GameUi {
             TapBridge.note("restore: no answer to ui:${r?.col} (${RestorePolicy.MAX_TRIES} taps); the switches go as one batch")
         }
         val step = policy.step(s, room.name, visible, live, now, settleAt())
-        if (step is UiStep.Tap && !GameInput.tap(ctx, pad, ROW, step.mask)) {
-            last = UiStep.Wait(noTapWhy(ROW))
-            return
+        if (step is UiStep.Tap) {
+            refusedWhy = if (GameInput.tap(ctx, pad, ROW, step.mask)) null else noTapWhy(ROW)
+            refusedWhy?.let { last = UiStep.Wait(it); return }
         }
-        last = step
+        last = refusedWhy?.takeIf { step is UiStep.Wait && step.why in COUNTED_SENT }?.let { UiStep.Wait(it) } ?: step
         // hub11: the cast bar's own tap, never in the same moment as a layout tap (one tap at a time)
         if (step !is UiStep.Tap) {
             val col = castBar.step(castBarHidden, castBarHideNow(), visible, s, live, now, settleAt())
