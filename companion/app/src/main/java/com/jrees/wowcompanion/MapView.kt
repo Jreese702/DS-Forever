@@ -520,7 +520,7 @@ class MapView(context: Context) : View(context) {
                 zEst = Float.NaN
                 zAt = 0L
                 zEvidenceAt = 0L
-                pinnedLevel = -1
+                unpin("new indoor maps")
             }
         }
         if (placesFor == cont || placesLoading == cont) return
@@ -689,6 +689,7 @@ class MapView(context: Context) : View(context) {
     private var dropHold = 0
     private var provisionalUsed = false
     private var pinnedLevel = -1
+    private var pinnedIn = ""            // the room (Place.fid) it was picked in
     private var trackFor = ""
     private val layerBuf = FloatArray(IndoorGrid.MAX_SLOTS)
     private val EVIDENCE_MS = 12_000L    // after this long with no proof, say so
@@ -738,10 +739,10 @@ class MapView(context: Context) : View(context) {
 
     private fun track(p: Place, wx: Double, wy: Double) {
         val g = gridFor(p) ?: return
+        if (pinnedIn != p.fid) unpin("another room")         // (one picked in this room before its height file was read stays)
         if (trackFor != p.fid) {             // entered a different building: start over
             trackFor = p.fid
             zEst = Float.NaN
-            pinnedLevel = -1
             dropHold = 0
             provisionalUsed = false
         }
@@ -809,9 +810,22 @@ class MapView(context: Context) : View(context) {
      * camera so the map travels up the building instead of popping. -1 means "unknown".
      */
     private fun floorBlend(p: Place): FloatArray {
-        if (pinnedLevel >= 0) return floatArrayOf(pinnedLevel.toFloat(), pinnedLevel.toFloat(), 0f)
+        val pick = pinnedHere(p)
+        if (pick >= 0) return floatArrayOf(pick.toFloat(), pick.toFloat(), 0f)
         val L = p.levels
         return IndoorFloorBlend.atHeight(zEst, L.size, { L[it].zlo }, { L[it].zhi })
+    }
+
+    /**
+     * The storey picked by hand in [p], -1 = none here. Issue 741 (2026-12-21, "Index: 1, Size: 1"): the player is in the next room before
+     * its height file is read, and [track] lets the old pick go only after that; so nothing reads [pinnedLevel] without asking here
+     */
+    private fun pinnedHere(p: Place): Int = IndoorFloorBlend.pinned(pinnedLevel, pinnedIn, p.fid, p.levels.size)
+
+    /** the pick let go, [why] in the log (nothing without a pick) */
+    private fun unpin(why: String) {
+        if (pinnedLevel >= 0) android.util.Log.i("WCMAP", "map: floor ${pinnedLevel + 1} picked by hand let go ($why)")
+        pinnedLevel = -1
     }
 
     // A CACHE BUDGETED IN BYTES, NOT IN ENTRIES. A city district's plan is 1400x1047 ARGB,
@@ -1998,9 +2012,17 @@ class MapView(context: Context) : View(context) {
                     // back to the tracker. For a view control the selection is the action, so
                     // a second confirming step would be ceremony.
                     val i = spine.indexOfFirst { it.contains(e.x, e.y) }
-                    val n = map?.let { placeHere(it) }?.levels?.size ?: 0
-                    val lvl = n - 1 - i                     // the spine is drawn top-down
-                    pinnedLevel = if (pinnedLevel == lvl) -1 else lvl
+                    val here = map?.let { placeHere(it) }
+                    val lvl = (here?.levels?.size ?: 0) - 1 - i     // the spine is drawn top-down
+                    // (issue 741: a pick left from the last room is none here, so it never turns this tap into "off"; no such floor: a slab
+                    // of the room just left, still on screen)
+                    if (here != null && lvl >= 0) {
+                        if (pinnedHere(here) == lvl) unpin("its slab again")
+                        else {
+                            pinnedLevel = lvl; pinnedIn = here.fid
+                            android.util.Log.i("WCMAP", "map: floor ${lvl + 1} of ${here.levels.size} picked by hand (${here.fid})")
+                        }
+                    }
                     lastTouchAt = System.currentTimeMillis()
                     touchOwner = OWN_CONTROL
                     postInvalidate(); return true
@@ -2342,6 +2364,7 @@ class MapView(context: Context) : View(context) {
         val gap = SPINE_GAP
         val bl = floorBlend(p)
         val lo = bl[0].toInt(); val hi = bl[1].toInt(); val u = bl[2]
+        val pick = pinnedHere(p)
         val unsure = floorUnsure()
 
         for (i in 0 until n) {
@@ -2355,7 +2378,7 @@ class MapView(context: Context) : View(context) {
             val st = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
                 strokeWidth = if (on) 3f else 2f
-                color = fade(if (lvl == pinnedLevel) cGold
+                color = fade(if (lvl == pick) cGold
                              else if (on) cGold else Color.parseColor("#6A5428"), a)
             }
             c.drawRoundRect(r, 8f, 8f, st)
@@ -2604,7 +2627,7 @@ class MapView(context: Context) : View(context) {
         if (here != null && !zEst.isNaN() && !floorUnsure()) cityRoomZ(here)?.let { (root, z) -> cityZRoot = root; cityZ = z; cityZAt = android.os.SystemClock.elapsedRealtime() }
         if (here == null) {
             if (trackFor != "") {          // left the building: forget everything about it
-                trackFor = ""; zEst = Float.NaN; pinnedLevel = -1; zAt = 0L
+                trackFor = ""; zEst = Float.NaN; unpin("no room here"); zAt = 0L
                 provisionalUsed = false
             }
             return
