@@ -97,7 +97,7 @@ object AddonCards {
     }
 
     /** a band line's short label for an add-on option (the option's own title is the old row's; the band's label column is narrow) */
-    val OPTION_LABELS = mapOf("stopClose" to "Stop on B", "stopAccept" to "On Accept")
+    val OPTION_LABELS: Map<String, String> get() = mapOf("stopClose" to Glyphs.say("Stop on %s", "b"), "stopAccept" to "On Accept")
 
     /** Polestar's QoL switches (per character: PolestarQol), in the old rows' order */
     val PQ = listOf(PolestarQol.QUEST to "Auto quest", PolestarQol.VENDOR to "Auto vendor", PolestarQol.REPAIR to "Auto repair")

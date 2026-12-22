@@ -3434,7 +3434,7 @@ class WorldMapRoomView(context: Context) : View(context) {
         val m = psMenu
         if (m == null || !m.shows()) { closePsMenu(); return }
         // the button carrying this key's glyph pushes in at once (the Quests room's press feedback)
-        psPane.glyphHits[when (k) { "PAD1" -> "rev_a"; "PAD2" -> UiKit.backGlyph(); "PAD3" -> "rev_x"; "PAD4" -> "rev_y"; else -> "" }]?.let { psLinger(it) }
+        psPane.glyphHits[Glyphs.keyOfPad(k)]?.let { psLinger(it) }
         when (m.press(k)) {
             PolestarMenu.Out.LEAVE -> closePsMenu()
             PolestarMenu.Out.UP_TOP, PolestarMenu.Out.NONE -> {}          // (no tab row here: Up from the first row stays)
@@ -3666,7 +3666,7 @@ class WorldMapRoomView(context: Context) : View(context) {
         const val QUEST_GAP_MS = 150L     // track + focus = two pick + act pairs: the pick cell twice, 0.3 s apart (the pad's guard)
         const val CURSOR_PX_S = 900f      // the cursor at full tilt (the game's SoftCursor max speed at our scale: the map in ~1.3 s)
         /** #584: a round of hold asks went unanswered (once a show; es / fr in i18n) */
-        const val NO_HOLD_NOTE = "The game kept the controller: press B to go Home"
+        val NO_HOLD_NOTE: String get() = Glyphs.say("The game kept the controller: press %s to go Home", "b")
         const val RETICLE_PX = 54f        // the game's 30 px reticle at our scale (UI Art: x1.8)
         const val LINE_PX = 4f            // the golden lines (the game's 2 px)
         const val INTRO_MS = 250L         // the reticle's fade-in as the map opens

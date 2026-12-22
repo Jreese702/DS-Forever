@@ -899,7 +899,7 @@ class InteractView(context: Context) : View(context) {
         // comes back so the player can see it and close it again
         if (dismissedSig != null && dismissedSig == sig && kind != Kind.NONE && now0 - dismissedAt > DISMISS_BACK_MS && lastDocAt > dismissedAt) {
             dismissedSig = null
-            note("The game kept this window open: B closes it", false)
+            note(Glyphs.say("The game kept this window open: %s closes it", "b"), false)
         }
         val want = (kind != Kind.NONE && sig != dismissedSig && ageMs() < STALE_MS && !silent) || lootClosing() || landing != null ||
             qfOut != null
@@ -1392,7 +1392,7 @@ class InteractView(context: Context) : View(context) {
     private fun padFlash(key: String, startWait: Boolean = true) {
         val c0 = cur
         // the button that carries the pressed key's glyph in the strip is the one the press does (Buy, Sell, Repair, Take, ...)
-        val byGlyph = glyphHits[when (key) { "PAD1" -> "rev_a"; "PAD2" -> UiKit.backGlyph(); "PAD3" -> "rev_x"; "PAD4" -> "rev_y"; else -> "" }]
+        val byGlyph = glyphHits[Glyphs.keyOfPad(key)]
         val curHit = if (c0 == null) null else hits.lastOrNull { h -> h.second == c0 || h.second == "do:$c0" || h.second == "lt:$c0" ||
             h.second.endsWith(" $c0") || h.second.endsWith(":$c0") }?.second
         val set = when (key) {
@@ -1470,7 +1470,7 @@ class InteractView(context: Context) : View(context) {
         val down = pressed.startsWith(prefix) || (now < flashUntil && flashHits.any { it.startsWith(prefix) })
         return if (down) UiKit.Button.DOWN else base
     }
-    private val glyphHits = HashMap<String, String>()   // glyph -> the strip button drawn with it this frame
+    private val glyphHits = HashMap<String, String>()   // glyph (Glyphs.key: whatever set named it) -> the strip button drawn with it this frame
 
     private fun state(enabled: Boolean, hit: String, busy: Boolean) = when {
         !enabled -> UiKit.Button.DISABLED
@@ -1487,7 +1487,7 @@ class InteractView(context: Context) : View(context) {
         val w = wait.isWaiting(hit)
         if (glyph != null && (always || cur != null)) UiKit.button(c, r, label, glyph, st, waiting = w)
         else UiKit.button(c, r, label, st, waiting = w)
-        if (glyph != null && enabled) glyphHits[glyph] = hit
+        if (glyph != null && enabled) glyphHits[Glyphs.key(glyph)] = hit
         ownPress.add(hit)
         hits.add(r to hit)
         if (id != null && cur == id) UiKit.focus(c, r)
@@ -1690,7 +1690,7 @@ class InteractView(context: Context) : View(context) {
     private fun fightLine(c: Canvas, r: RectF, d: JSONObject) {
         val f = d.optJSONObject("nav")?.optJSONObject("fight") ?: return
         val a = f.optString("a", "")
-        val text = if (a.isNotEmpty()) "A: $a" else "A acts on the game's selection"
+        val text = if (a.isNotEmpty()) "${Glyphs.name("a")}: $a" else Glyphs.say("%s acts on the game's selection", "a")
         val lp = UiKit.bodyPaint(26f, Theme.gold)
         val tp = UiKit.bodyPaint(26f, Color.WHITE)
         val lab = "In combat"
@@ -3239,7 +3239,7 @@ class InteractView(context: Context) : View(context) {
         } else c.drawText(Tr.t(fit(p, words, maxW)), x, by, p)
         if (col >= 0) hits.add(box to "act:$cmd|$col")
         if (own != null) UiKit.pad(c, own, box.right - 14f - gs / 2f, box.centerY(), gs)
-        if (glyph != null && col >= 0 && !typing) glyphHits[glyph] = "act:$cmd|$col"
+        if (glyph != null && col >= 0 && !typing) glyphHits[Glyphs.key(glyph)] = "act:$cmd|$col"
         if (cur == cmd || typing) UiKit.focus(c, box)
         // the words field under the cursor: A with the keyboard, X with the microphone (the voice design); a finger on it = X
         if (glyphs) {

@@ -149,7 +149,7 @@ object BottomTiles {
         TALK -> {
             val on = HomeSettings.holdTalk(env.who)
             val out = arrayListOf(onOff(TALK, on, enabled = env.who != null))
-            if (on && env.who != null) out += Line("release", "On release", listOf("Show, A sends", "Send now"),
+            if (on && env.who != null) out += Line("release", "On release", listOf(HoldTalk.SHOW_SENDS, "Send now"),
                 if (HomeSettings.talkSendNow(env.who)) 1 else 0)
             out
         }

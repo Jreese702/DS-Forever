@@ -240,6 +240,9 @@ class HoldTalk {
             if (!isChat(map, toolbar, dirs, fight, pos)) return null
             return if (pos == RIGHT) RIGHT_KEY else LEFT_KEY
         }
+        /** the On release choice that keeps the words up until A (every settings row and Edit Home's bubble) */
+        val SHOW_SENDS: String get() = Glyphs.say("Show, %s sends", "a")
+
         /** the hold's arrow for the Settings row ("Hold [arrow] to talk"): the chat key's side, Left when unknown */
         fun chatArrowRight(dirs: Map<Int, String>?): Boolean = dirs?.get(RIGHT) == "chat" && dirs[LEFT] != "chat"
 

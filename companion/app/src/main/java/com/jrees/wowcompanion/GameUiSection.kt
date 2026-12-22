@@ -846,12 +846,12 @@ class GameUiSection(context: Context, val part: Part = Part.ALL) : View(context)
             else "The game's player frame (and its pet frame) is hidden. For this character."
         if (r.id == GameUi.SRES_ID) return if (r.mode == UiMode.ON) "A tap on a dead party member casts your res. Rebirth and Revive Pet in combat too. For this character."
             else "A tap on a dead member works as on any member. For this character."
-        if (r.id == GameUi.ATK_ID) return if (r.mode == UiMode.ON) "Targeting an enemy (RB) starts your auto attack. For this character."
+        if (r.id == GameUi.ATK_ID) return if (r.mode == UiMode.ON) Glyphs.say("Targeting an enemy (%s) starts your auto attack. For this character.", "rshoulder")
             else "Targeting an enemy only targets it. For this character."
         if (r.id == GameUi.SHOT_ID && GameUi.shotMode() == 2) return "The game's own option, Smart: on by default; a plain attack you start out of a fight turns it off, your next ability (not Hunter's Mark) turns it back on. For this character."
         if (r.id == GameUi.SHOT_ID) return if (r.mode == UiMode.ON) "The game's own option: Auto Shot (bows, guns, wands) at range, auto attack up close."
             else "The game's own option, off: no switching between Auto Shot and auto attack."
-        if (r.id == GameUi.UFP_ID) return if (r.mode == UiMode.ON) "DS Forever's party frames: real health, Party mode's pick and LB buttons. The game's are hidden. For this character."
+        if (r.id == GameUi.UFP_ID) return if (r.mode == UiMode.ON) Glyphs.say("DS Forever's party frames: real health, Party mode's pick and %s buttons. The game's are hidden. For this character.", "lshoulder")
             else "The game's own party frames, by their switch below. For this character."
         if (r.id == GameUi.UFT_ID) return if (r.mode == UiMode.ON) "A target bar under the compass, in the nameplates' look: health, cast, auras, combo points, its target. The game's target frame is hidden. For this character."
             else "The game's own target frame, by its switch below. For this character."

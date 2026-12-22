@@ -236,7 +236,7 @@ class SafePathReview(context: Context) : View(context) {
             hn != null && sel != null && hn != sel -> { e.join(sel, hn); selNode = hn; save(); say("Joined") }
             hn != null -> { selNode = hn; selEdge = null }
             he != null -> { selEdge = he; selNode = null }
-            sel != null -> { selNode = e.draw(sel, wxOf(curY), wyOf(curX)); save(); say("A new way: A on, or B to stop") }
+            sel != null -> { selNode = e.draw(sel, wxOf(curY), wyOf(curX)); save(); say(Glyphs.say("A new way: %s on, or %s to stop", "a", "b")) }
             else -> { selNode = null; selEdge = null }
         }
     }
@@ -261,7 +261,7 @@ class SafePathReview(context: Context) : View(context) {
             val ex = e.exits.firstOrNull { it.node == ni }
             menuTitle = n.name ?: ex?.let { "Exit to ${it.name}" } ?: kindWord(n.kind)
             items += Item("Approve its ways") { e.setNodeEdges(ni, SafePath.OK); done("Approved") }
-            items += Item("Move") { moving = ni; say("Move it, then A") }
+            items += Item("Move") { moving = ni; say(Glyphs.say("Move it, then %s", "a")) }
             items += Item("Remove its ways") { e.setNodeEdges(ni, SafePath.REMOVED); done("Removed") }
             items += Item(if (ex == null) "Make it an exit to..." else "Change its exit...") { exitMenu(ni) }
             if (ex != null) items += Item("Not an exit") { e.exit(ni, 0, ""); done("No longer an exit") }

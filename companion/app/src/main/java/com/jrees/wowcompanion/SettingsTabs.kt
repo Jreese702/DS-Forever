@@ -76,8 +76,8 @@ object SettingsTabs {
     enum class Drawer { VIEW, HOME, GAME_UI, ADDONS, TILES }
 
     /** the order within a group is this enum's order; [subHead] = the block keeps its own sub-heading inside its group (the wheels) */
-    enum class Block(val group: Group, val heading: String, val rows: List<String>, val drawer: Drawer = Drawer.VIEW,
-                     val subHead: Boolean = false) {
+    enum class Block(val group: Group, private val words: String, val rows: List<String>, val drawer: Drawer = Drawer.VIEW,
+                     val subHead: Boolean = false, private vararg val buttons: String) {
         // ---- General
         // 2026-11-12 (the user: "an oled theme, but different color variations for menus"): the theme picker, the language under it
         THEME(Group.LOOK, "Theme", listOf("Theme")),
@@ -159,8 +159,8 @@ object SettingsTabs {
         PAUSE_WHEEL(Group.WHEELS, "Pause menu (Start)", listOf("Pause menu: open", "Pause menu: pick", PauseOver.ROW_ID), subHead = true),
         ITEM_WHEEL(Group.WHEELS, "Item wheel (D-pad Up)", listOf("Item wheel: open", "Item wheel: pick"), subHead = true),
         SPELL_WHEEL(Group.WHEELS, "Spell wheel (its button in Controller)", listOf("Spell wheel: open", "Spell wheel: pick"), subHead = true),
-        CLASS_LEFT(Group.WHEELS, "Left class radial (LB + LT)", listOf("Left class radial: open", "Left class radial: pick"), subHead = true),
-        CLASS_RIGHT(Group.WHEELS, "Right class radial (RB + RT)", listOf("Right class radial: open", "Right class radial: pick"), subHead = true),
+        CLASS_LEFT(Group.WHEELS, "Left class radial (%s + %s)", listOf("Left class radial: open", "Left class radial: pick"), Drawer.VIEW, true, "lshoulder", "ltrigger"),
+        CLASS_RIGHT(Group.WHEELS, "Right class radial (%s + %s)", listOf("Right class radial: open", "Right class radial: pick"), Drawer.VIEW, true, "rshoulder", "rtrigger"),
         // m62 SMART BUFFS (the user: "this setting will need its own section in the settings"): Y out of combat, per character
         SMART_Y(Group.SMART_Y, "Smart Y (out of combat, nothing targeted)", listOf("Smart Y")),
         // Combat helpers: Party mode, Start attack on hostile target, Start the attack when a spell is cast (Home's section's row),
@@ -203,6 +203,8 @@ object SettingsTabs {
         SLEEP(Group.FRAMES, "Sleep", listOf("Sleep", "Rested area", "Elsewhere"), Drawer.TILES);
 
         val tab: Tab get() = group.tab
+        /** (a wheel names the buttons that open it, in the chosen glyphs) */
+        val heading: String get() = Glyphs.say(words, *buttons)
     }
 
     /** the blocks SettingsView draws itself (the others are Home's section and the GameUiSection parts) */

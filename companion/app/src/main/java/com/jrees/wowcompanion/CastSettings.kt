@@ -163,6 +163,11 @@ object Glyphs {
             CastSettings.ButtonLayout.XBOX -> XBOX_NAMES
             CastSettings.ButtonLayout.PLAYSTATION -> PS_NAMES
         })[action] ?: action
+    /** a sentence with a button's name at each %s, in the chosen set: say("Press %s to go back", "b"). Read where it is drawn (never kept),
+     *  so it follows the setting; [pattern] is its key among the translations' templates, so Tr.t knows it with every set's names */
+    fun say(pattern: String, vararg actions: String): String = actions.fold(pattern) { s, a -> s.replaceFirst("%s", name(a)) }
+    /** the names a translation has a word of its own for (Tr puts it in the sentence); the letters stay */
+    val TRANSLATED = setOf("Minus", "Cross", "Circle", "Square", "Triangle")
     private val STICKS = mapOf("lstick" to "L Stick", "rstick" to "R Stick")
     private val NIN_NAMES = mapOf("a" to "A", "b" to "B", "x" to "X", "y" to "Y", "lshoulder" to "L", "rshoulder" to "R",
         "ltrigger" to "ZL", "rtrigger" to "ZR", "select" to "Minus") + STICKS
@@ -190,6 +195,11 @@ object Glyphs {
     /** Start's glyph in the chosen set: Nintendo's Plus; the generic Start ("gen_forward") for the others, as ControllerPictures has it */
     fun start(layout: CastSettings.ButtonLayout = CastSettings.buttonLayout): String =
         if (layout == CastSettings.ButtonLayout.NINTENDO) "rev_plus" else "gen_forward"
+
+    /** one key for a button whatever set its glyph was named in ("shp_circle", "ltr_b", "rev_b": "rev_b"): the rooms' pressed looks */
+    fun key(name: String): String = if (name.startsWith("rev_")) name else translate(name, CastSettings.ButtonLayout.NINTENDO)
+    /** a pad key's ("PAD1" - "PAD4"), else "" */
+    fun keyOfPad(k: String): String = when (k) { "PAD1" -> "rev_a"; "PAD2" -> "rev_b"; "PAD3" -> "rev_x"; "PAD4" -> "rev_y"; else -> "" }
 
     fun translate(name: String, layout: CastSettings.ButtonLayout): String {
         val us = name.indexOf('_')

@@ -19,7 +19,9 @@ package com.jrees.wowcompanion
  * no attack half to arm.
  */
 object PetRecall {
-    const val ROW_ID = "B: pet recall"
+    /** the row (its id, never shown); [title] is what the player reads */
+    const val ROW_ID = "pet recall"
+    val title: String get() = Glyphs.say("%s: pet recall", "b")
     val SEGMENTS = listOf("Off", "On")
     const val PADTAB = "padtab"
     const val PICK = 39
@@ -34,7 +36,7 @@ object PetRecall {
     const val ON = 2               // on, Home free: B's rest-layout recall too
 
     /** the row's one line under its name (terse) */
-    fun line(on: Boolean): String = if (on) "B calls your pet back." else "B does nothing to your pet."
+    fun line(on: Boolean): String = Glyphs.say(if (on) "%s calls your pet back." else "%s does nothing to your pet.", "b")
 
     /** the row is offered: an add-on with the switch says this character is a pet class */
     fun shown(pf: PadMapModel.PetB?): Boolean = pf?.cls == true

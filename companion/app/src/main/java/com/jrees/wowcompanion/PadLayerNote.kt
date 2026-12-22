@@ -27,8 +27,9 @@ object PadLayerNote {
         fun put(who: String, memo: String)
     }
 
-    /** the layer a setting's value puts the bar on, as the controller says it; null = not a trigger layer (none, the special page, pages 2-3) */
-    fun layer(v: Int?): String? = when (v) { 2 -> "LT"; 3 -> "RT"; 4 -> "LT + RT"; else -> null }
+    /** the layer a setting's value puts the bar on, in the chosen glyphs' names ("ZL", "LT", "L2"); null = not a trigger layer (none, the special page, pages 2-3) */
+    fun layer(v: Int?): String? = when (v) {
+        2 -> Glyphs.name("ltrigger"); 3 -> Glyphs.name("rtrigger"); 4 -> Glyphs.say("%s + %s", "ltrigger", "rtrigger"); else -> null }
 
     fun memo(st: Int?, ps: Int?): String = "st=${st ?: "-"};ps=${ps ?: "-"}"
 
@@ -47,8 +48,8 @@ object PadLayerNote {
     /** the note's words for the Possess Bar on [layer] */
     fun possessWords(layer: String): String = "WoW's Possess Bar is on $layer: with a pet, $layer + buttons cast your pet bar"
 
-    /** every note's words (the translations' keys; a test proves es / fr have each) */
-    val ALL: List<String> = listOf("LT", "RT", "LT + RT").flatMap { listOf(stanceWords(it), possessWords(it)) }
+    /** every note's words now (a test proves es / fr have each; "%s" as the layer = the translations' keys) */
+    val ALL: List<String> get() = listOf(2, 3, 4).mapNotNull { layer(it) }.flatMap { listOf(stanceWords(it), possessWords(it)) }
 
     /**
      * the notes for this character's values now ([st], [ps]) against its last seen ones ([prev] memo; null = never seen); the memo to

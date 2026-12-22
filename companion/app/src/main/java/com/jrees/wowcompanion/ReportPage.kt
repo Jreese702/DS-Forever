@@ -361,7 +361,7 @@ class ReportPage(c: Context) : FrameLayout(c) {
         if (boxTop > 80f) c.drawText(Tr.t("Send a problem report"), PAD, 70f, UiKit.titlePaint(44f))
         drawBack(c)
         if (preview.visibility == View.VISIBLE) {
-            UiKit.bodyPaint(24f, Theme.textDim).let { c.drawText(Tr.t("Everything the report holds. B goes back."), PAD, 100f, it) }
+            UiKit.bodyPaint(24f, Theme.textDim).let { c.drawText(Tr.t(Glyphs.say("Everything the report holds. %s goes back.", "b")), PAD, 100f, it) }
             drawBack(c)
             return
         }
@@ -399,7 +399,7 @@ class ReportPage(c: Context) : FrameLayout(c) {
             // not while the voice page shows: its LB / RB move nothing (the words go in where the caret stood when X was pressed)
             if (k > 0f && !kb.voiceShown) UiKit.bodyPaint(18f, Theme.textDim).let { hint ->
                 hint.textAlign = Paint.Align.RIGHT
-                c.drawText(Tr.t("LB / RB move the cursor, or tap"), box.right - 14f, box.bottom - 10f, hint)
+                c.drawText(Tr.t(Glyphs.say("%s / %s move the cursor, or tap", "lshoulder", "rshoulder")), box.right - 14f, box.bottom - 10f, hint)
             }
         }
         // Record and Send: above the keyboard while it is up (the user: "push up a bit above the keyboard")

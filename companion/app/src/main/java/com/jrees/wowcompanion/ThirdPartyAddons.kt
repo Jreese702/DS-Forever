@@ -66,7 +66,10 @@ object ThirdPartyAddons {
     /** a GitHub package's newer releases: their tags and their zip's name, each with ONE group, the version */
     data class Follow(val tag: Regex, val asset: Regex)
     data class Module(val id: String, val title: String, val what: String, val pkg: Pkg)
-    data class Option(val id: String, val title: String, val on: String, val off: String, val default: Boolean)
+    data class Option(val id: String, private val words: String, val on: String, val off: String, val default: Boolean) {
+        /** (a button it names is Back, in the chosen glyphs) */
+        val title: String get() = Glyphs.say(words, "b")
+    }
     /** a name DS Forever's own add-ons call in an add-on (Map.lua, Hub.lua, Interact.lua, PadMap.lua), found in its Lua before a
      *  version of it goes in ([verify]); [what] names it in the log and the row */
     data class Need(val what: String, val rx: Regex)
@@ -149,7 +152,7 @@ object ThirdPartyAddons {
                     "9d023d923bbf7894d0f92fec025ff99bbfb64cba42b86d1659874f422e1e71d6", listOf("SpokenBossesAudio"),
                     follow = follow("bosses-audio/v", "SpokenBossesAudio-")))),
         options = listOf(
-            Option("stopClose", "Stop speech on B, Decline or close", "A line stops when you leave the NPC.",
+            Option("stopClose", "Stop speech on %s, Decline or close", "A line stops when you leave the NPC.",
                 "A line keeps reading after you leave the NPC.", default = true),
             Option("stopAccept", "Stop speech on Accept", "Accepting a quest stops its line.",
                 "Accepting a quest lets its line finish.", default = false)),

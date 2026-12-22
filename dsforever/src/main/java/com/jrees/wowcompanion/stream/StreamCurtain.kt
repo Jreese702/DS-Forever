@@ -1,5 +1,6 @@
 package com.jrees.wowcompanion.stream
 
+import com.jrees.wowcompanion.Glyphs
 import com.jrees.wowcompanion.SetupFlow
 
 /**
@@ -93,9 +94,9 @@ object StreamCurtain {
      *  started. Never "on the PC" */
     const val PC_GAME_REPAIR = "PC game needs a repair"
     /** the line under a stop: the player's one action */
-    const val RETRY = "Retry (A)"
+    val RETRY: String get() = Glyphs.say("Retry (%s)", "a")
     /** the line under Desktop's update of the PC game (Desktop 0.2.36): the player's one action */
-    const val CANCEL = "Cancel (B)"
+    val CANCEL: String get() = Glyphs.say("Cancel (%s)", "b")
 
     /** DESKTOP 0.2.36 UPDATES THE PC GAME ITSELF (the user's ruling 2026-11-18): its rows. Never "on the PC" */
     const val PATCH = "Updating the game"

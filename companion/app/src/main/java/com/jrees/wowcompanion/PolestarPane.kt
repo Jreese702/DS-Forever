@@ -429,7 +429,7 @@ class PolestarPane(private val invalidate: () -> Unit) {
     private fun button(c: Canvas, r: RectF, label: String, key: String, enabled: Boolean, glyph: String?, f: Frame) {
         val state = when { !enabled -> UiKit.Button.DISABLED; f.pressed == key -> UiKit.Button.DOWN; else -> UiKit.Button.UP }
         if (glyph != null) UiKit.button(c, r, label, glyph, state) else UiKit.button(c, r, label, state)
-        if (glyph != null && enabled) glyphHits[glyph] = key
+        if (glyph != null && enabled) glyphHits[Glyphs.key(glyph)] = key
         btnHits.add(r to key)
     }
 

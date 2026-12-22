@@ -5403,8 +5403,6 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         private const val FR = 4; private const val HO = 5; private const val SC = 6
         private const val LAYERS = 7
         private const val STATE_LAYERS = 4
-        /** m232: B's cue under its binding, and how far below the slot's middle it sits (dp before k) */
-        const val HOLD_B_BACK = "Hold B Back"
         /** PadMap m242: B's cue when its Back is a double tap (two taps: Back) */
         const val DT_B_BACK = "2x"
         private val LAYER_KEYS = arrayOf("n", "lt", "rt", "lr", "fr", "ho", "sc")

@@ -941,7 +941,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                     // no favorites yet: the hint (the user's ask: "with no favorites, the Favorites entry shows a short hint")
                     c.drawText(Tr.t("No favorites yet"), cx, 300f, p)
                     val ph = UiKit.bodyPaint(21f, Theme.textDim).apply { textAlign = Paint.Align.CENTER }
-                    c.drawText(Tr.t("Press Select on a recipe,"), cx, 340f, ph)
+                    c.drawText(Tr.t(Glyphs.say("Press %s on a recipe,", "select")), cx, 340f, ph)
                     c.drawText(Tr.t("or hold it, to add it here"), cx, 368f, ph)
                 } else c.drawText(Tr.t(if (book.recipes.isEmpty()) "No recipes" else "Nothing matches"), cx, 300f, p)
             }

@@ -479,9 +479,9 @@ class PartyTabPage(
 
     companion object {
         /** m232: a finger on B - its binding is chosen with the controller (A on B on this tab); its hold is always Back */
-        const val B_BY_PAD = "Choose B's spell with the controller: hold B is Back"
+        val B_BY_PAD: String get() = Glyphs.say("Choose %s's spell with the controller: hold %s is Back", "b", "b")
         /** PadMap m242: B's Back on a double tap (set on B's page in the Controller room's In combat tab) */
-        const val B_BY_PAD_DT = "Choose B's spell with the controller: double-tap B is Back"
+        val B_BY_PAD_DT: String get() = Glyphs.say("Choose %s's spell with the controller: double-tap %s is Back", "b", "b")
         const val LIST_TOP = 410f
         const val ROW_H = 111f
         const val CHOOSE_TOP = 280f

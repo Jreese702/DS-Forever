@@ -271,7 +271,7 @@ class SetupPanel(context: Context) : View(context) {
         /** the swirl's square (back to the chooser): 48 dp on the Thor's bottom screen (the touch minimum, as BUTTON_H) */
         const val SPEAKER = 111f
         /** the report's accessibility label (the button itself is on the top screen's checks since 2026-10-28) */
-        const val SPEAKER_LABEL = "Report a problem: send DS Forever a problem report (the button under the top screen's checks, or Select)"
+        val SPEAKER_LABEL: String get() = Glyphs.say("Report a problem: send DS Forever a problem report (the button under the top screen's checks, or %s)", "select")
         const val LINE_H = 52f
         private val KEYS = setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_SELECT)

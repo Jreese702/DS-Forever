@@ -182,7 +182,7 @@ class BBackDtShotsTest {
             val j = listOf(File("../companion/app/src/main/assets/companion/i18n/$l.json"), File("companion/app/src/main/assets/companion/i18n/$l.json"))
                 .first { it.canRead() }.readText()
             assertFalse("$l: the old lock's words", j.contains("\"B's hold is always Back\"") || j.contains("\"Can't be changed\""))
-            assertTrue("$l: the old add-ons' word", j.contains("\"${PadTabPage.B_DT_OLD}\""))
+            Tr.load(l, j); assertTrue("$l: the old add-ons' word", Tr.t(PadTabPage.B_DT_OLD, l) != PadTabPage.B_DT_OLD)
         }
     }
 
