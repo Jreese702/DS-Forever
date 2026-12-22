@@ -427,6 +427,29 @@ class CooldownLookShotsTest {
         assertTrue("the pie ${say(covered(first, box))}", close(covered(first, box), dark(grey, 200)))
     }
 
+    /** THE SKILL ALERT (the owner's words, 2026-12-09: "visually alerts the player when the skill is ready, and usable"): a big button's look is
+     *  out while its spell cools its OWN cooldown, also where only a document says so - an In combat spell's state has no "cooling", and it
+     *  stayed lit (found by issue 720's review). After any cast (the global cooldown) it stays, as on the add-on's own top bar */
+    @Test fun theSkillAlertIsOutWhileItsSpellCools() {
+        val look = JSONObject().put("st", 1).put("c", 3).put("i", 3).put("sp", 2)
+        fun alert(set: Int, pos: Int, melee: Boolean) = JSONObject().put("type", "salert").put("f", true).put("pl", JSONArray().put(
+            JSONObject().put("s", set).put("p", pos).apply { if (melee) put("idx", ID).put("xm", look) else put("id", ID).put("m", look) }))
+        fun px(b: Bitmap) = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+        val places = mapOf("Bare D-pad, its own slot, in a fight" to (1 to 1), "A ZR button's own slot, in a fight" to (3 to 5),
+            "In combat spell on X" to (1 to 5), "In combat spell on ZL" to (2 to 8), "In melee spell on A" to (1 to 8))
+        val states = listOf(five[0] to true, five[1] to false, five[2] to false, five[3] to false, S("usable, after any cast", 1, Cd.GCD) to true)
+        val all = bars().associateBy { it.name }
+        val bad = ArrayList<String>()
+        for ((name, at) in places) for ((s, lit) in states) {
+            SkillAlert.reset(); val plain = px(all.getValue(name).draw(FLAT, s))
+            assertTrue(SkillAlert.onDoc(alert(at.first, at.second, melee = name.startsWith("In melee"))))
+            val worn = px(all.getValue(name).draw(FLAT, s))
+            val n = plain.indices.count { plain[it] != worn[it] }
+            if (if (lit) n < 500 else n != 0) bad += "$name, ${s.name}: $n px of the alert (${if (lit) "wanted on" else "wanted none"})"
+        }
+        assertTrue("${bad.size} wrong:\n" + bad.joinToString("\n"), bad.isEmpty())
+    }
+
     /** the document is only for the time a fight hides: out of one the bare slot's own exact times are the picture as before, and a place the
      *  state does not call cooling (another character's, a moment late) draws nothing */
     @Test fun theBareSlotsOwnTimesStayThePicture() {

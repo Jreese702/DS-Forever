@@ -3132,8 +3132,9 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         if (!empty && b != null) {
             val sid = if (b.rk > 0) b.rk else if (b.k == "spell") b.id else 0
             // the 1667 review: the In melee spell's face is ready by ITS state ([fightStateOf]) and its own cooldown ([swapCdLeft]), as
-            // a hold's badge is - never its Press's
-            val usable = st == null || st.u == 1; val cooling = (st != null && st.cd == 1) || (b.swapped && fightCd > 0f)
+            // a hold's badge is - never its Press's. Issue 720's review (2026-12-22): every fight face so - an In combat spell's state has no
+            // "cooling" either, only the document handed in as [fightCd] says it, and its look stayed on while it cooled (not the GCD's: [fcGcd])
+            val usable = st == null || st.u == 1; val cooling = (st != null && st.cd == 1) || (fightCd > 0f && !fcGcd)
             // m231 each button its own: a controller place's own look (the band's layer and position). The side (test 1636): the big
             // face wears its PRESS's look only - a hold's look is its small circle's ([drawHold]); not a place (a takeover's face, a legacy
             // key): none - never by spell (another button with the same spell is not this one)
