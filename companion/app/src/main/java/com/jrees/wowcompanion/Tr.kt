@@ -109,20 +109,21 @@ object Tr {
         for ((re, keys) in compiled) {
             val m = re.matchEntire(s) ?: continue
             val out = keys[lang] ?: continue
-            return fill(out, m.groupValues.drop(1))
+            return fill(out, m.groupValues.drop(1), lang)
         }
         fileTemplates[lang]?.let { list ->
             for ((re, out) in list) {
                 val m = re.matchEntire(s) ?: continue
-                return fill(out, m.groupValues.drop(1))
+                return fill(out, m.groupValues.drop(1), lang)
             }
         }
         return s
     }
 
-    private fun fill(out: String, values: List<String>): String {
+    private fun fill(out: String, values: List<String>, lang: String): String {
         var r = out
-        for (g in values) r = r.replaceFirst("%s", g)        // (Kotlin: a literal replace)
+        // (Kotlin: a literal replace; a button's name in the language too: "Pulsa Círculo para volver")
+        for (g in values) r = r.replaceFirst("%s", if (g in Glyphs.TRANSLATED) filePlain[lang]?.get(g) ?: g else g)
         return r
     }
 

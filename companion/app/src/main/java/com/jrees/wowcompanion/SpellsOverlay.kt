@@ -341,7 +341,7 @@ class SpellsOverlay(
             val p = UiKit.bodyPaint(30f, Theme.warn).apply { textAlign = Paint.Align.CENTER }
             c.drawText(Tr.t("Put back what was there. Press another button"), w / 2f, ly - (p.ascent() + p.descent()) / 2f, p)
         } else when (ctl?.note) {                                       // b71: Party mode's refusals, said once on the line
-            "bind-party-locked" -> "Party mode: A, X or Y" to Theme.warn
+            "bind-party-locked" -> Glyphs.say("Party mode: %s, %s or %s", "a", "x", "y") to Theme.warn
             "bind-party-spells" -> "Party mode takes spells" to Theme.warn
             "bind-cb-phidden" -> PadTabPage.PARTY_OFF_LINE to Theme.unusable
             else -> null

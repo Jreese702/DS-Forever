@@ -98,7 +98,7 @@ class SettingsTabsTest {
                 "Player frame", "Target frame", "Controller UI", "Buffs", "XP bar",
                 // hub61: the damage meter, the Cooldown Manager and its four parts
                 "Damage meter", "Cooldown Manager", "Essential", "Utility", "Buff icons", "Buff bars"),
-            G.BUTTONS to listOf("ABXY location", "Button glyphs", "Hold time", "Cooldown numbers", "Tooltip at the reticle", "B: pet recall"),   // 2026-12-05: Cooldown numbers   // 2026-11-24: hold to cast's hold time       // 2026-11-18: B: pet recall (was Smart pet / B: pet follow), a pet class only
+            G.BUTTONS to listOf("ABXY location", "Button glyphs", "Hold time", "Cooldown numbers", "Tooltip at the reticle", PetRecall.ROW_ID),   // 2026-12-05: Cooldown numbers   // 2026-11-24: hold to cast's hold time       // 2026-11-18: B: pet recall (was Smart pet / B: pet follow), a pet class only
             G.WHEELS to listOf("Pause menu: open", "Pause menu: pick", "Start over game windows", "Item wheel: open", "Item wheel: pick", "Spell wheel: open",
                 "Spell wheel: pick", "Left class radial: open", "Left class radial: pick", "Right class radial: open", "Right class radial: pick"),
             G.SMART_Y to listOf("Smart Y"),
@@ -176,7 +176,7 @@ class SettingsTabsTest {
             listOf("Windows ID") +
             // the user, 2026-11-16 ("a pet class specific option where pressing B in the out of combat home menu basically stops the pet
             // attacking"): Controller > Buttons
-            listOf("B: pet recall") +                   // 2026-11-18: B: pet recall (was Smart pet, its attack half gone)
+            listOf(PetRecall.ROW_ID) +                   // 2026-11-18: B: pet recall (was Smart pet, its attack half gone)
             // the user's pick 2026-11-24 (hold to cast, "At the hold time, Settings: 0.3/0.4/0.55 s"): Controller > Buttons
             listOf("Hold time") +
             // the user, 2026-12-05 ("We need to add a setting to show cooldown numbers on both the tap to cast bar and action bar"):
@@ -381,7 +381,7 @@ class SettingsTabsTest {
 
     /** f-radial-settings: each wheel its own heading, naming the button that opens it, and its own open / pick pair */
     @Test fun eachWheelHasItsOwnCategory() {
-        for ((b, button) in listOf(B.PAUSE_WHEEL to "Start", B.ITEM_WHEEL to "D-pad Up", B.CLASS_LEFT to "LB + LT", B.CLASS_RIGHT to "RB + RT"))
+        for ((b, button) in listOf(B.PAUSE_WHEEL to "Start", B.ITEM_WHEEL to "D-pad Up", B.CLASS_LEFT to "L + ZL", B.CLASS_RIGHT to "R + ZR"))
             assertTrue(b.heading, button in b.heading)
         for (b in listOf(B.PAUSE_WHEEL, B.ITEM_WHEEL, B.SPELL_WHEEL, B.CLASS_LEFT, B.CLASS_RIGHT)) {
             assertEquals(T.CONTROLLER, b.tab)

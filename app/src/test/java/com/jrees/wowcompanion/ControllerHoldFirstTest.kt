@@ -83,6 +83,30 @@ class ControllerHoldFirstTest {
             listOf(croom(r)) + pre + CastStripModel.ctlTabCells() + (PadMapModel.ROW to PadMapModel.colPos(5)), batch)
     }
 
+    /** entered again after a loot window (RoomBack): the add-on's word first, right behind it the hold, and the page stays on its tab */
+    @Test fun aLootWindowKeepsItsPlace() {
+        val r = rig()
+        val o = JSONObject(ChooserGridShotsTest.BOOK)
+        o.getJSONObject("s").getJSONObject("win").put("back", 6)
+        r.v.update(SpellsModel.parse(o)!!)
+        assertTrue(r.v.enterRoom())
+        assertEquals("an ordinary opening says nothing of it", croom(r), r.cells.single().first())
+        r.v.onPadTabCtl(PadMapModel.parseCtl(JSONObject("""{"type":"padtabctl","v":"p82","c":{"on":true,"focus":"buttons","view":"combat","set":1,"pos":3}}"""))!!)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(5))
+        r.v.onPadTabCtl(PadMapModel.parseCtl(JSONObject("""{"type":"padtabctl","v":"p82","c":{"focus":"buttons","view":"combat","set":1,"pos":3}}"""))!!)
+        val was = r.v.page().currentView()
+        r.cells.clear()
+        assertTrue(r.v.enterRoom(again = true))
+        val batch = r.cells.single()
+        assertEquals(listOf("spells" to 6, croom(r)), batch.take(2))
+        assertTrue(holdAt(batch, croom(r)) <= MAX_GAP_MS)
+        assertEquals("combat", was); assertEquals("the page on its tab at once", was, r.v.page().currentView())
+        // Home's + is still owed: that opening leads
+        r.v.openOnCastBar("castbar", 5, chooser = true); r.cells.clear()
+        assertTrue(r.v.enterRoom(again = true))
+        assertEquals(croom(r), r.cells.single().first())
+    }
+
     companion object {
         /** InputSink's rest after each click */
         const val REST_MS = 20L

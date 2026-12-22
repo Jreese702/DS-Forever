@@ -14,6 +14,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.widget.FrameLayout
+import com.jrees.wowcompanion.Glyphs
 import com.jrees.wowcompanion.PadFeed
 import com.jrees.wowcompanion.PlayMode
 import com.jrees.wowcompanion.PlayModes
@@ -177,6 +178,7 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         overlay = FrameLayout(activity)
         view.addView(overlay, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         pairing = PairingView(activity, onPair = { pair(it) }, onBack = { back() }, onQuality = { openQuality() }, onPcStep = { stepPc(it) })
+        StreamLook.followGlyphs(pairing) { if (screen == Screen.PAIRING) showPc() }
         status = StatusView(activity, onRetry = { retryNow(byHand = true) }, onPairAgain = { pairAnother("a tap") }, onQuality = { openQuality() }, onBack = { back() })
         overlay.centered(pairing, 640f)
         overlay.centered(status, 760f)
@@ -989,8 +991,8 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
         val pc = selectedPc()
         pairing.setPc(when {
             pc == null -> "Looking for your PC on this Wi-Fi… (DS Forever Desktop must be running)"
-            !pc.hasBridge -> "PC: ${pc.name} (${pc.address}) - Sunshine only, no DS Forever Desktop${if (found.size > 1) "   ·   LB / RB: ${found.size} PCs" else ""}"
-            else -> "PC: ${pc.name} (${pc.address})${if (found.size > 1) "   ·   LB / RB: ${found.size} PCs" else ""}"
+            !pc.hasBridge -> "PC: ${pc.name} (${pc.address}) - Sunshine only, no DS Forever Desktop${if (found.size > 1) "   ·   ${Glyphs.name("lshoulder")} / ${Glyphs.name("rshoulder")}: ${found.size} PCs" else ""}"
+            else -> "PC: ${pc.name} (${pc.address})${if (found.size > 1) "   ·   ${Glyphs.name("lshoulder")} / ${Glyphs.name("rshoulder")}: ${found.size} PCs" else ""}"
         })
     }
 

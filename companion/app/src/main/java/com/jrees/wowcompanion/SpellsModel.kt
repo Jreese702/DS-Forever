@@ -309,7 +309,8 @@ object SpellsModel {
                 // b37: "bfon" / "bfoff" the Bind box's Normal / In combat by touch
                 // b38: "vb0".."vb12" / "vo0".."vo12" a spell's two taps (bindCells)
                 // issue 695: "cast" the Cast pick on `spells`, "tc" the cast cell on `tcast` (castCells)
-                (listOf("open", "close", "topen", "croom", "bfon", "bfoff", "cast", "tc") + (0 until PV_GROUPS).map { "vb$it" } +
+                // b113: "back" right before a room's own way in: entered again after a loot or NPC window (backCells)
+                (listOf("open", "close", "topen", "croom", "bfon", "bfoff", "cast", "tc", "back") + (0 until PV_GROUPS).map { "vb$it" } +
                     (0 until PV_PER).map { "vo$it" }).mapNotNull { k -> if (w.has(k)) w.optInt(k, -1).takeIf { it in 0..39 }?.let { k to it } else null }.toMap()
             } ?: emptyMap(),
             rankUps = objects(s.optJSONArray("rk")).mapNotNull { o ->
@@ -453,6 +454,11 @@ object SpellsModel {
         val spell = bindCells(book, e) ?: return null
         return listOf("spells" to pick) + spell + listOf("tcast" to cell)
     }
+
+    /** Book b113: the word before a room's own way in - the room stayed on screen under a loot or NPC window (RoomBack), so its cursor comes
+     *  back to its place. Empty for an ordinary opening and with an older add-on: the room starts as ever */
+    fun backCells(win: Map<String, Int>?, back: Boolean): List<Pair<String, Int>> =
+        win?.get("back")?.takeIf { back }?.let { listOf("spells" to it) } ?: emptyList()
 
     /** Book b38: thirteen groups of thirteen numbers (the row's 26 free columns) */
     private const val PV_GROUPS = 13

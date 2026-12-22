@@ -1859,7 +1859,7 @@ object HomeWidgetMenus {
             add(MenuRow(BottomTiles.INPUT, "Message input", listOf("Quick chat", "Keyboard"), if (v.quickInput) 0 else 1))
             v.talk?.let { on ->
                 add(onOff(BottomTiles.TALK, "Hold to talk", on))
-                if (on) add(MenuRow("release", "On release", listOf("Show, A sends", "Send now"), if (v.talkSendNow) 1 else 0))
+                if (on) add(MenuRow("release", "On release", listOf(HoldTalk.SHOW_SENDS, "Send now"), if (v.talkSendNow) 1 else 0))
             }
             add(MenuRow(HomeEditModel.K_FILTERS, "Filters", listOf("Filters"), -1, MenuRow.Kind.BUTTON))
         }
@@ -1942,7 +1942,7 @@ object HomeWidgetMenus {
             // hold to talk only while the toolbar is on (its D-pad holds it), On release only while it is on
             v.talk?.let { on ->
                 add(onOff(BottomTiles.TALK, "Hold to talk", on))
-                if (on) add(MenuRow("release", "On release", listOf("Show, A sends", "Send now"), if (v.talkSendNow) 1 else 0))
+                if (on) add(MenuRow("release", "On release", listOf(HoldTalk.SHOW_SENDS, "Send now"), if (v.talkSendNow) 1 else 0))
             }
         }
         EditStop.FACE_PEN -> listOf(

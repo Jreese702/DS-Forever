@@ -355,9 +355,9 @@ class SingleEditView(ctx: Context) : View(ctx) {
         const val STEPS_H = 64f
         const val HANDLE_R = 12f
         const val HANDLE_HIT = 34f
-        const val CONTROLS = "D-pad: pick   A: lift   Left stick: move   Right stick: width / height   LT / RT: size   L3 / R3: text   X: hide   Y: snap   Select: buttons   Start: save   B: cancel"
+        val CONTROLS: String get() = Glyphs.say("D-pad: pick   %s: lift   Left stick: move   Right stick: width / height   %s / %s: size   L3 / R3: text   %s: hide   %s: snap   %s: buttons   Start: save   %s: cancel", "a", "ltrigger", "rtrigger", "x", "y", "select", "b")
         /** the vision's controls (L3 / R3 step the text; no free size) */
-        const val CONTROLS_VISION = "D-pad: pick   A: lift   Left stick: move   Right stick: size   L3 / R3: text step   X: hide   Y: snap   Select: buttons   Start: save   B: cancel"
+        val CONTROLS_VISION: String get() = Glyphs.say("D-pad: pick   %s: lift   Left stick: move   Right stick: size   L3 / R3: text step   %s: hide   %s: snap   %s: buttons   Start: save   %s: cancel", "a", "x", "y", "select", "b")
         /** a stand-in's sample words (a piece not on the screen now) */
         val SAMPLE = mapOf(Part.CHAT to "[Guild] Mirelle: grats on 12!", Part.PARTY to "Brannoc 21", Part.QUEST to "Wax Candles: 3/8",
             Part.HINT to "Tap the game for the controller", Part.BREATH to "Breath  0:42", Part.MENU to "Spellbook")

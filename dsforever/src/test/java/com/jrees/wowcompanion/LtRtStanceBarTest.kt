@@ -75,8 +75,8 @@ class LtRtStanceBarTest {
     }
 
     @Test fun theLayersOfTheGamesValues() {
-        assertNull(PadLayerNote.layer(1)); assertEquals("LT", PadLayerNote.layer(2)); assertEquals("RT", PadLayerNote.layer(3))
-        assertEquals("LT + RT", PadLayerNote.layer(4)); assertNull(PadLayerNote.layer(5)); assertNull(PadLayerNote.layer(12)); assertNull(PadLayerNote.layer(null))
+        assertNull(PadLayerNote.layer(1)); assertEquals("ZL", PadLayerNote.layer(2)); assertEquals("ZR", PadLayerNote.layer(3))
+        assertEquals("ZL + ZR", PadLayerNote.layer(4)); assertNull(PadLayerNote.layer(5)); assertNull(PadLayerNote.layer(12)); assertNull(PadLayerNote.layer(null))
     }
 
     @Test fun firstSightIsSilentAChangeOntoATriggerIsOneNote() {
@@ -84,12 +84,12 @@ class LtRtStanceBarTest {
         assertTrue("the first sight: kept, nothing said", PadLayerNote.onBars(s, "c:a", bars(3, 1)).isEmpty())
         assertEquals("st=3;ps=1", s.m["c:a"])
         assertTrue("the same again: nothing", PadLayerNote.onBars(s, "c:a", bars(3, 1)).isEmpty())
-        assertEquals(listOf("WoW's Stance Bar is on LT: in a form, LT + buttons cast your form bar"), PadLayerNote.onBars(s, "c:a", bars(2, 1)))
+        assertEquals(listOf("WoW's Stance Bar is on ZL: in a form, ZL + buttons cast your form bar"), PadLayerNote.onBars(s, "c:a", bars(2, 1)))
         assertTrue("once per change: the same value again says nothing", PadLayerNote.onBars(s, "c:a", bars(2, 1)).isEmpty())
         assertTrue("moved off the triggers (None): nothing to say", PadLayerNote.onBars(s, "c:a", bars(1, 1)).isEmpty())
         assertTrue("pages 2-3: not LT / RT on the player's page", PadLayerNote.onBars(s, "c:a", bars(6, 1)).isEmpty())
-        assertEquals(listOf("WoW's Stance Bar is on LT + RT: in a form, LT + RT + buttons cast your form bar",
-            "WoW's Possess Bar is on RT: with a pet, RT + buttons cast your pet bar"), PadLayerNote.onBars(s, "c:a", bars(4, 3)))
+        assertEquals(listOf("WoW's Stance Bar is on ZL + ZR: in a form, ZL + ZR + buttons cast your form bar",
+            "WoW's Possess Bar is on ZR: with a pet, ZR + buttons cast your pet bar"), PadLayerNote.onBars(s, "c:a", bars(4, 3)))
         assertEquals("st=4;ps=3", s.m["c:a"])
     }
 
@@ -101,7 +101,7 @@ class LtRtStanceBarTest {
         assertEquals(2, s.m.size)
         assertTrue("no values (an older add-on): nothing", PadLayerNote.onBars(s, "c:a", JSONObject()).isEmpty())
         // one value missing keeps the last seen one
-        assertEquals(listOf("WoW's Possess Bar is on LT + RT: with a pet, LT + RT + buttons cast your pet bar"), PadLayerNote.onBars(s, "c:a", bars(null, 4)))
+        assertEquals(listOf("WoW's Possess Bar is on ZL + ZR: with a pet, ZL + ZR + buttons cast your pet bar"), PadLayerNote.onBars(s, "c:a", bars(null, 4)))
         assertEquals("st=3;ps=4", s.m["c:a"])
     }
 
@@ -137,7 +137,7 @@ class LtRtStanceBarTest {
         for (w in PadLayerNote.ALL) for (lang in listOf("es", "fr")) {
             val t = Tr.t(w, lang)
             assertFalse("$lang: $w", t == w)
-            assertTrue("$lang keeps the layer: $t", listOf("LT + RT", "LT", "RT").first { w.contains("on $it:") }.let { t.contains(it) })
+            assertTrue("$lang keeps the layer: $t", listOf("ZL + ZR", "ZL", "ZR").first { w.contains("on $it:") }.let { t.contains(it) })
         }
         assertEquals("La Barra de actitudes de WoW está en LT: en una forma, LT + botones lanzan tu barra de forma",
             Tr.t("WoW's Stance Bar is on LT: in a form, LT + buttons cast your form bar", "es"))

@@ -347,7 +347,7 @@ class PadTabPage(
         for ((i, row) in rows.withIndex()) {
             val (id, r) = row
             val label = if (id == DOWN_TALK) "${Tr.t(HomeSettingsSection.TALK_ROW)}: ${Tr.t(if (HomeSettings.holdTalk(who)) "On" else "Off")}"
-                else "${Tr.t(HomeSettingsSection.RELEASE_ROW)}: ${Tr.t(if (HomeSettings.talkSendNow(who)) "Send now" else "Show, A sends")}"
+                else "${Tr.t(HomeSettingsSection.RELEASE_ROW)}: ${Tr.t(if (HomeSettings.talkSendNow(who)) "Send now" else HoldTalk.SHOW_SENDS)}"
             val st = when { who == null -> UiKit.Button.DISABLED; isDown(id) -> UiKit.Button.DOWN; else -> UiKit.Button.UP }
             // Y on the first row (it steps the whole choice)
             if (i == 0) UiKit.button(c, r, label, glyph(6), st) else UiKit.button(c, r, label, st)
@@ -3703,7 +3703,7 @@ class PadTabPage(
             is Thing.Header, is Thing.Cat -> {}
             Thing.Clear -> tap(pre + listOf(PadMapModel.ROW to PadMapModel.COL_CLEAR))
             Thing.Uncombat, Thing.Unface -> tap(pre + listOf(combatPick, PadMapModel.ROW to PadMapModel.COL_CLEAR))
-                ?: say("Use the controller: X on A, then the first row")
+                ?: say(Glyphs.say("Use the controller: %s on %s, then the first row", "x", "a"))
             Thing.Unhold -> tap(pre + listOf(PadMapModel.ROW to PadMapModel.COL_CLEAR))     // p59: the add-on's hold chooser's Clear
             Thing.Unswap -> tap(pre + listOf(PadMapModel.ROW to PadMapModel.COL_CLEAR))     // p75: the add-on's swap chooser's Clear
         }
@@ -3789,7 +3789,7 @@ class PadTabPage(
         /** p55 (D5): the one terse line of a locked In combat > Tap to cast */
         const val HIDDEN_LINE = "Hidden in fights"
         /** MORE BARS: the bar section's hint while More bars are on (Y steps the bars: the add-on's walk) */
-        const val NEXT_BAR_HINT = "(Y) Next bar"
+        val NEXT_BAR_HINT: String get() = Glyphs.say("(%s) Next bar", "y")
         private const val DOWN_MOVE = 4; private const val DOWN_PLACE = 5; private const val DOWN_CANCEL = 6
         private const val FLY_MS = 280L
         /** the base set's fixed face buttons (positions 5-8: the game's PAD3 / PAD4 / PAD2 / PAD1), the game's own pictures */
@@ -3915,7 +3915,7 @@ class PadTabPage(
         const val SWAP_NONE = "Same as Press"
         const val UNSWAP_NEAR = "Clear in melee spell"
         /** p76: the add-on's notes - Move is X on the button (the skills' X / Y), the In melee row on the Out of combat tab, the row Off */
-        const val MOVE_X = "Move is X on the button"
+        val MOVE_X: String get() = Glyphs.say("Move is %s on the button", "x")
         const val SWAP_COMBAT_TAB = "In melee spells go on the In combat tab"
         const val SWAP_OFF_LINE = "In melee spells are off: Settings, Controller"
         private const val SWAP_BELOW_HINT = 36f
@@ -3925,7 +3925,7 @@ class PadTabPage(
         private const val DOWN_MODE_SECOND = 972
         private const val DOWN_MODE_TIME = 973
         /** the greyed Double tap's note on LT + RT */
-        const val MODE_LTRT = "No double tap on ZL + ZR"
+        val MODE_LTRT: String get() = Glyphs.say("No double tap on %s + %s", "ltrigger", "rtrigger")
         // ---- feat/ctl-skill-gear: the gears (press ids), the page's rows (+ index), its Back, the colour swatches (+ colour 1-6)
         private const val DOWN_GEAR_PRESS = 974
         private const val DOWN_GEAR_HOLD = 975
@@ -3957,7 +3957,7 @@ class PadTabPage(
         const val PREVIEW_HALF = 26f
         const val SHEET_ALERT_NOTE = "In fights, on this skill's buttons"
         const val SHEET_COMBAT_TAB = "Skill alerts are on the In combat tab"
-        const val SHEET_B = "Press B to go back"
+        val SHEET_B: String get() = Glyphs.say("Press %s to go back", "b")
         const val ROW_MAIN = "main"
         /** m232: B's page's first row - its Back (PadTabCtl p72's "bhold"); PadMap m242 / p78 (the user, 2026-12-14: "I want to be able
          *  to change the B buttons back from hold to double tap as an option"): Hold | Double tap, the window ([ROW_BTIME]) under it on a
@@ -3966,15 +3966,15 @@ class PadTabPage(
         /** p78: B's double tap's window (PadTabCtl's "btime") */
         const val ROW_BTIME = "btime"
         /** p74 / p78: A on B's Hold skill row (its Back is set on its gear's page) */
-        const val B_HOLD_LOCKED = "B's Back: Hold or Double tap, on its gear's page"
+        val B_HOLD_LOCKED: String get() = Glyphs.say("%s's Back: Hold or Double tap, on its gear's page", "b")
         /** p78: B's Back's help lines (its page) and its pane row's hint */
-        const val B_HOLD_HELP = "Hold B to go Back. A tap casts it."
+        val B_HOLD_HELP: String get() = Glyphs.say("Hold %s to go Back. A tap casts it.", "b")
         /** issue 705: the red line over an unlearned stance's grey Bind (Out of combat); "%s" the stance / form's name */
         const val UNLEARNED_BIND = "Switch to %s once first"
-        const val B_DT_HELP = "Double-tap B to go Back. A press casts it at once."
+        val B_DT_HELP: String get() = Glyphs.say("Double-tap %s to go Back. A press casts it at once.", "b")
         const val B_BACK_GEAR = "Hold or Double tap: its gear"
         /** the review of 1668: B's Double tap picked while the add-ons are older than this app's (PadTabCtl before p78) */
-        const val B_DT_OLD = "B's double tap needs the new add-ons: /reload"
+        val B_DT_OLD: String get() = Glyphs.say("%s's double tap needs the new add-ons: /reload", "b")
         /** p74: B bound - its Hold row */
         const val B_BACK_HOME = "Back to Home"
         /** p74b: the pad's pane buttons */

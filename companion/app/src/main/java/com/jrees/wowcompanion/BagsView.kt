@@ -908,7 +908,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 m == "equipping" -> lines.add(UiKit.TipLine("Equipping\u2026", Theme.dim))
                 m == "bindask" -> {
                     lines.add(UiKit.TipLine("The game asks: bind it to you?"))
-                    lines.add(UiKit.TipLine("A yes, B no (the game's own question)", Theme.dim))
+                    lines.add(UiKit.TipLine(Glyphs.say("%s yes, %s no (the game's own question)", "a", "b"), Theme.dim))
                 }
                 tg != null -> {
                     // SHORT (the user after b84: "listing the items currently in the bags is too much, remove that"): the slot as
@@ -1015,7 +1015,7 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             if (shown.held) redrawIn(HOLD_REDRAW_MS)
             val extra: List<UiKit.TipLine> = when (m) {
                 "equipping" -> listOf(UiKit.TipLine("Equipping\u2026", Theme.dim))
-                "bindask" -> listOf(UiKit.TipLine("The game asks: bind it to you?"), UiKit.TipLine("A yes, B no (the game's own question)", Theme.dim))
+                "bindask" -> listOf(UiKit.TipLine("The game asks: bind it to you?"), UiKit.TipLine(Glyphs.say("%s yes, %s no (the game's own question)", "a", "b"), Theme.dim))
                 else -> {
                     val cards = BagsCompare.cards(shown.tip, item, st.equipped, st.dualWield,
                         BagsCompare.Words(empty = Tr.t("Empty"), changes = Tr.t("Stat changes")))

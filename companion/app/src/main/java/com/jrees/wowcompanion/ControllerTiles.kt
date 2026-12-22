@@ -67,7 +67,7 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
     }
 
     /** the tile's name (display: Tr.t'd where drawn) */
-    fun name(id: String): String = NAMES[id] ?: id
+    fun name(id: String): String = if (id == ControllerPictures.PET_B) PetRecall.title else NAMES[id] ?: id
 
     /** the choice's word (Tr.t'd where drawn; "..." while the game has not said) */
     fun value(id: String): String = when (id) {
@@ -654,7 +654,7 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
         const val RETICLE_TIP_LINE = "Unit tooltip follows the camera stick"
 
         val NAMES: Map<String, String> = mapOf(
-            ControllerPictures.ABXY to "ABXY location", ControllerPictures.GLYPHS to "Button glyphs", ControllerPictures.PET_B to PetRecall.ROW_ID,
+            ControllerPictures.ABXY to "ABXY location", ControllerPictures.GLYPHS to "Button glyphs",     // (the pet recall's names a button: [name])
             ControllerPictures.HOLD_TIME to "Hold time", ControllerPictures.CD_NUMBERS to "Cooldown numbers",
             ControllerPictures.MELEE_SWAP to "In melee spells",
             ControllerPictures.RETICLE_TIP to "Tooltip at the reticle",

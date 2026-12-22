@@ -167,7 +167,7 @@ class QuestsView(
     private val padNow = PressFeedback(this).apply {
         padTarget = { k ->
             if (!isShown || !held) null
-            else glyphHits[when (k) { "PAD1" -> "rev_a"; "PAD2" -> UiKit.backGlyph(); "PAD3" -> "rev_x"; "PAD4" -> "rev_y"; else -> "" }]
+            else glyphHits[Glyphs.keyOfPad(k)]
         }
     }
     private var splitX = 0f
@@ -1000,7 +1000,7 @@ class QuestsView(
         held = true
         cursor.show()
         // the button carrying this key's glyph pushes in AT ONCE (it was drawn last frame: the glyphs show while the room holds)
-        glyphHits[when (k) { "PAD1" -> "rev_a"; "PAD2" -> UiKit.backGlyph(); "PAD3" -> "rev_x"; "PAD4" -> "rev_y"; else -> "" }]
+        glyphHits[Glyphs.keyOfPad(k)]
             ?.let { lingerPress(it) }
         if (psOnShow != null) psApplyOnShow()
         // pg1: the tab row and LB / RB (the Polestar or the Questie tab shows); the Polestar / Questie tab's own presses
@@ -1653,7 +1653,7 @@ class QuestsView(
         val state = when { !enabled -> UiKit.Button.DISABLED; down || isPressed -> UiKit.Button.DOWN; else -> UiKit.Button.UP }
         // DOWN pushes it in: the kit's own press since art-kit efa4a089 (every room dropped its PressLook calls in that batch)
         if (glyph != null) UiKit.button(c, r, label, glyph, state) else UiKit.button(c, r, label, state)
-        if (glyph != null && enabled) glyphHits[glyph] = act
+        if (glyph != null && enabled) glyphHits[Glyphs.key(glyph)] = act
         // disabled buttons still take the tap, so the header can say why nothing happened
         btnHits.add(r to act)
     }

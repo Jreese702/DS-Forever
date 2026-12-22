@@ -10,6 +10,9 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.jrees.wowcompanion.CastSettings
+import com.jrees.wowcompanion.Glyphs
+import com.jrees.wowcompanion.Tr
 
 /** the look of Streaming's own screens on the top display (plain views: they show before any game art exists) */
 internal object StreamLook {
@@ -36,6 +39,22 @@ internal object StreamLook {
         background = rounded(BOX, dp(ctx, 10f).toFloat(), dp(ctx, 2f))
         setPadding(dp(ctx, 18f), dp(ctx, 8f), dp(ctx, 18f), dp(ctx, 8f))
         setOnClickListener { onClick() }
+    }
+
+    /** a button that names its controller button: [pattern] ("Back (%s)") in the chosen glyphs, also when they change while it stands here */
+    fun padButton(ctx: Context, pattern: String, action: String, onClick: () -> Unit) = button(ctx, "", onClick).apply {
+        followGlyphs(this) { text = Tr.t(Glyphs.say(pattern, action)) }
+    }
+
+    /** [words] now, at each showing of [v] and at each change of the setting while it is on the screen */
+    fun followGlyphs(v: View, words: () -> Unit) {
+        CastSettings.init(v.context)                 // (these screens can stand before any room has read the settings)
+        words()
+        v.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            private var off: (() -> Unit)? = null
+            override fun onViewAttachedToWindow(x: View) { words(); off?.invoke(); off = CastSettings.onChange { v.post(words) } }
+            override fun onViewDetachedFromWindow(x: View) { off?.invoke(); off = null }
+        })
     }
 
     fun row(ctx: Context, vararg v: View) = LinearLayout(ctx).apply {
@@ -97,13 +116,13 @@ class PairingView(ctx: Context, private val onPair: (String) -> Unit, private va
         val pad = LinearLayout(ctx).apply { orientation = VERTICAL; gravity = Gravity.CENTER }
         for (r in 0 until 3) pad.addView(keyRow(ctx, *Array(3) { c -> digitKey(ctx, r * 3 + c + 1) }))
         pad.addView(keyRow(ctx, StreamLook.button(ctx, "Delete") { if (!busy) { entry.backspace(); refresh() } }, digitKey(ctx, 0),
-            StreamLook.button(ctx, "Pair  (A)") { submit() }))
+            StreamLook.padButton(ctx, "Pair  (%s)", "a") { submit() }))
         otherButton = StreamLook.button(ctx, com.jrees.wowcompanion.Tr.t(PairCode.OTHER_NETWORK)) { if (!busy) { entry.openOther(); message.text = ""; refresh() } }.apply {
             setCompoundDrawablesRelativeWithIntrinsicBounds(Globe(StreamLook.INK, glyph, StreamLook.dp(ctx, 1.6f).toFloat()), null, null, null)
             compoundDrawablePadding = StreamLook.dp(ctx, 10f)
         }
         val side = LinearLayout(ctx).apply { orientation = VERTICAL; gravity = Gravity.CENTER }
-        for (b in listOf(otherButton, StreamLook.button(ctx, "Stream quality (Y)") { onQuality() }, StreamLook.button(ctx, "Back (B)") { onBack() }))
+        for (b in listOf(otherButton, StreamLook.padButton(ctx, "Stream quality (%s)", "y") { onQuality() }, StreamLook.padButton(ctx, "Back (%s)", "b") { onBack() }))
             side.addView(b, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 setMargins(StreamLook.dp(ctx, 8f), StreamLook.dp(ctx, 6f), StreamLook.dp(ctx, 8f), StreamLook.dp(ctx, 6f)) })
         val body = LinearLayout(ctx).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER }
@@ -244,10 +263,10 @@ class StatusView(ctx: Context, onRetry: () -> Unit, onPairAgain: () -> Unit, onQ
     private val title = StreamLook.text(ctx, 26f, StreamLook.GOLD, bold = true)
     private val detail = StreamLook.text(ctx, 17f)
     private val note = StreamLook.text(ctx, 14f, StreamLook.DIM)
-    private val retry = StreamLook.button(ctx, "Retry (A)", onRetry)
-    private val quality = StreamLook.button(ctx, "Stream quality (Y)", onQuality)
-    private val buttons = StreamLook.row(ctx, retry, StreamLook.button(ctx, "Pair another PC (X)", onPairAgain), quality,
-        StreamLook.button(ctx, "Back (B)", onBack))
+    private val retry = StreamLook.padButton(ctx, "Retry (%s)", "a", onRetry)
+    private val quality = StreamLook.padButton(ctx, "Stream quality (%s)", "y", onQuality)
+    private val buttons = StreamLook.row(ctx, retry, StreamLook.padButton(ctx, "Pair another PC (%s)", "x", onPairAgain), quality,
+        StreamLook.padButton(ctx, "Back (%s)", "b", onBack))
 
     init {
         orientation = VERTICAL; gravity = Gravity.CENTER
@@ -293,8 +312,8 @@ internal class QualityView(ctx: Context, private var q: StreamQuality, private v
         addView(note120)
         addView(StreamLook.text(ctx, 14f, StreamLook.DIM).apply { text = "Defaults: HEVC, 1080p 60, 20 Mbps." })
         addView(StreamLook.row(ctx, *listOfNotNull(StreamLook.button(ctx, "Defaults") { q = StreamQuality(); onChange(q); refresh() },
-            onTest?.let { t -> StreamLook.button(ctx, com.jrees.wowcompanion.Tr.t(TestView.TITLE) + " (X)") { t() } },
-            StreamLook.button(ctx, "Done (B)") { onClose() }).toTypedArray()))
+            onTest?.let { t -> StreamLook.padButton(ctx, TestView.TITLE + " (%s)", "x") { t() } },
+            StreamLook.padButton(ctx, "Done (%s)", "b") { onClose() }).toTypedArray()))
         refresh()
     }
 
@@ -342,7 +361,7 @@ internal class TestView(ctx: Context, private val onRun: () -> Unit, private val
     private val rows = ConnTest.Step.values().associateWith { StreamLook.text(ctx, 17f).apply { gravity = Gravity.START } }
     private val reason = StreamLook.text(ctx, 17f, StreamLook.BAD)
     private val fix = StreamLook.text(ctx, 16f)
-    private val runBtn = StreamLook.button(ctx, com.jrees.wowcompanion.Tr.t("Run again") + " (A)") { onRun() }
+    private val runBtn = StreamLook.padButton(ctx, "Run again (%s)", "a") { onRun() }
     @Volatile var running = false
         private set
 
@@ -354,7 +373,7 @@ internal class TestView(ctx: Context, private val onRun: () -> Unit, private val
         addView(title)
         for (t in rows.values) addView(t, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = StreamLook.dp(ctx, 4f) })
         addView(reason); addView(fix)
-        addView(StreamLook.row(ctx, runBtn, StreamLook.button(ctx, com.jrees.wowcompanion.Tr.t("Done") + " (B)") { onClose() }))
+        addView(StreamLook.row(ctx, runBtn, StreamLook.padButton(ctx, "Done (%s)", "b") { onClose() }))
         clear()
     }
 

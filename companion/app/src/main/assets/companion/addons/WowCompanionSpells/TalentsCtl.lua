@@ -28,7 +28,7 @@ local ADDON = ...
 local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.send) ~= "function" or type(WC.encode) ~= "function" then return end
 
-local CV = "c6"                 -- bump on every change (c6: the Legacy page stages in a fight, Apply refused; c5: the Legacy block at the end, feat/legacy-room)
+local CV = "c7"                 -- bump on every change (c7: back(), the page entered again after a loot or NPC window keeps its place; c6: the Legacy page stages in a fight, Apply refused; c5: the Legacy block at the end, feat/legacy-room)
 local PX, PY = 160, 116         -- the room's pitch (SPEC 2): the nearest talent is measured in the room's own pixels
 local FOOT = { "undo", "reset", "apply" }
 
@@ -246,8 +246,16 @@ WC.talentsCtl = {
     leave = function()
         local t = T()
         tc.box = nil
+        tc.was = { focus = tc.focus, spec = tc.spec, foot = tc.foot, from = tc.from }
         if t then t.setOpen(false) end
         report("leave")
+    end,
+    -- c7 (Book b113): right after enter(), the cursor where it was as the page lost the controller
+    back = function()
+        local w = tc.was
+        if not w then return end
+        tc.was, tc.focus, tc.spec, tc.foot, tc.from = nil, w.focus, w.spec, w.foot, w.from
+        report("enter-back")
     end,
     boxOpen = function() return tc.box ~= nil end,
     state = function() return tc end,

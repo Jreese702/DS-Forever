@@ -160,6 +160,9 @@ object SettingsPreview {
         c.drawText(Tr.t(s), x, y, pText)
     }
 
+    /** two words are too few for a template (it would match other lines): the pattern itself is the key */
+    private fun button(pattern: String, action: String): String = Tr.t(pattern).replaceFirst("%s", Glyphs.name(action))
+
     /** one controller button: a bronze ring round a spell square */
     private fun button(c: Canvas, cx: Float, cy: Float, rad: Float, i: Int, lit: Float = 0f) {
         pFill.color = GROUND; c.drawCircle(cx, cy, rad, pFill)
@@ -449,7 +452,7 @@ object SettingsPreview {
         c.restore()
         // the press line: the opening button / the stick, and B or A
         val y = dst.bottom + 40f
-        val opener = when (kind) { "pause" -> "Start"; "item" -> "D-pad Up"; "spell" -> "its button"; "classL" -> "LB + LT"; else -> "RB + RT" }
+        val opener = when (kind) { "pause" -> "Start"; "item" -> "D-pad Up"; "spell" -> "its button"; "classL" -> Glyphs.say("%s + %s", "lshoulder", "ltrigger"); else -> Glyphs.say("%s + %s", "rshoulder", "rtrigger") }
         if (isOpen) {
             text(c, opener, r.left + 20f, y + 6f, 19f, if (f.down) GOLD else DIMC, Paint.Align.LEFT)
             val x0 = r.left + 140f; val x1 = r.right - 30f
@@ -672,7 +675,7 @@ object SettingsPreview {
         c.drawRect(x0, y - 8f, x0 + (x1 - x0) * (pressEnd / period), y + 8f, pFill)
         pFill.color = TEXT; c.drawCircle(nowX, y, 6f, pFill)
         text(c, (if (pause) "Start" else "button") + if (tap) ": a press" else ": held", x0, y + 30f, 18f, DIMC, Paint.Align.LEFT)
-        if (tap) text(c, "B closes", x1, y + 30f, 18f, if (k >= 3.2f) GOLD else DIMC, Paint.Align.RIGHT)
+        if (tap) text(c, button("%s closes", "b"), x1, y + 30f, 18f, if (k >= 3.2f) GOLD else DIMC, Paint.Align.RIGHT)
     }
 
     private fun wheelPick(c: Canvas, r: RectF, pickA: Boolean, t: Float, glyph: Glyph, set: Int) {
@@ -688,7 +691,7 @@ object SettingsPreview {
         if (pickA) {
             val pressed = k in 1.6f..1.8f
             glyph.draw(c, "a", set, r.right - 60f, r.bottom - 70f, if (pressed) 56f else 48f)
-            text(c, "A picks", r.right - 60f, r.bottom - 26f, 18f, if (pressed) GOLD else DIMC)
+            text(c, button("%s picks", "a"), r.right - 60f, r.bottom - 26f, 18f, if (pressed) GOLD else DIMC)
         } else text(c, if (k >= 1.6f) "let go: picked" else "aim with the stick", cx, r.bottom - 30f, 20f, if (k >= 1.6f) GOLD else DIMC)
     }
 
@@ -1204,7 +1207,7 @@ object SettingsPreview {
             pFill.color = SPELLS[(i + 3) % SPELLS.size]; c.drawRect(row.left + 8f, row.top + 8f, row.left + 8f + row.height() - 16f, row.bottom - 8f, pFill)
             text(c, n, row.left + row.height() + 6f, row.centerY() + 7f, 18f, if (done) GOLD else DIMC, Paint.Align.LEFT)
         }
-        text(c, if (on) "each press: the next one you lack" else if (s.smartY == false) "Y: its own action" else "needs the game running",
+        text(c, if (on) "each press: the next one you lack" else if (s.smartY == false) Glyphs.say("%s: its own action", "y") else "needs the game running",
             r.centerX(), cy + 190f, 19f, if (on) GOLD else DIMC)
     }
 
@@ -1242,7 +1245,7 @@ object SettingsPreview {
         }
         val y = h.bottom + 50f
         glyph.draw(c, "select", set, r.left + 60f, y, if (press) 58f else 48f)
-        text(c, "Select", r.left + 100f, y + 7f, 19f, if (press) GOLD else DIMC, Paint.Align.LEFT)
+        text(c, Glyphs.name("select"), r.left + 100f, y + 7f, 19f, if (press) GOLD else DIMC, Paint.Align.LEFT)
         text(c, if (!on) "nothing" else if (shown) "Party mode on" else "Party mode off", r.right - 20f, y + 7f, 19f,
             if (shown) GOLD else DIMC, Paint.Align.RIGHT)
     }
@@ -1312,7 +1315,7 @@ object SettingsPreview {
         text(c, if (back > 0f) "your pet follows" else "your pet attacks", r.centerX(), cy + 96f, 19f, if (back > 0f) GOLD else DIMC)
         val gy = r.bottom - 60f
         glyph.draw(c, "b", set, r.left + 60f, gy, if (pressed) 58f else 48f)
-        text(c, if (on) "Pet Follow" else "B's own action", r.left + 100f, gy + 7f, 19f, if (pressed) GOLD else DIMC, Paint.Align.LEFT)
+        text(c, if (on) "Pet Follow" else Glyphs.say("%s's own action", "b"), r.left + 100f, gy + 7f, 19f, if (pressed) GOLD else DIMC, Paint.Align.LEFT)
     }
 
     /** Smart Res: a tap on a dead member's plate casts the res (On: its soft green edge while armed); a tap only (Off) */

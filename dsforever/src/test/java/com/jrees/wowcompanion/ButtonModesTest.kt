@@ -264,8 +264,8 @@ class ButtonModesTest {
     @Test fun ltRtsNoteIsTranslated() {
         val src = listOf("../companion/app/src/main/assets/companion/i18n", "companion/app/src/main/assets/companion/i18n").map { java.io.File(it) }.first { it.isDirectory }
         for ((l, want) in listOf("es" to "Sin doble toque en ZL + ZR", "fr" to "Pas de 2 appuis sur ZL + ZR")) {
-            val o = JSONObject(java.io.File(src, "$l.json").readText(Charsets.UTF_8)).getJSONObject("plain")
-            assertEquals(l, want, o.optString(PadTabPage.MODE_LTRT))
+            Tr.load(l, java.io.File(src, "$l.json").readText(Charsets.UTF_8))
+            assertEquals(l, want, Tr.t(PadTabPage.MODE_LTRT, l))
         }
     }
 

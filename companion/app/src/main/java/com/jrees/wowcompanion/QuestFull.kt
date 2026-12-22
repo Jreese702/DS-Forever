@@ -14,7 +14,7 @@ object QuestFull {
     const val TITLE = "Quest log full"
     /** the strip's button (Make Space's "Hold to delete") and the hint a short press shows */
     const val HOLD = "Hold to abandon"
-    const val HINT = "Hold A to abandon"
+    val HINT: String get() = Glyphs.say("Hold %s to abandon", "a")
     /** Make Space's hold: a finger or A held this long abandons */
     const val HOLD_MS = 1000L
     /** the hint stays this long after a short press */

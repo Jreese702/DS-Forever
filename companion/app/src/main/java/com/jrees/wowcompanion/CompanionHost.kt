@@ -2505,7 +2505,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
     private val spellsAsk = SpellsAsk()
 
     /** each room's own cells (the owners': Bags' game doors, the Spellbook's secure open / topen / close, Character's secure grid) */
-    private fun handOver(taps: List<RoomHandOver.Tap>) {
+    private fun handOver(taps: List<RoomHandOver.Tap>, again: Boolean = false) {      // [again]: RoomBack, the room keeps its place
         for (t in taps) if (t == RoomHandOver.Tap.SPELLS_OPEN || t == RoomHandOver.Tap.TALENTS_OPEN || t == RoomHandOver.Tap.CONTROLLER_OPEN ||
             t == RoomHandOver.Tap.LEGACY_OPEN) spellsAsk.opened(SystemClock.uptimeMillis())
         for (t in taps) when (t) {
@@ -2517,9 +2517,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             RoomHandOver.Tap.MAP_LEAVE -> worldMapRoom.touchedOut()
             RoomHandOver.Tap.SETTINGS_ENTER -> settings.pad.enter()
             RoomHandOver.Tap.BAGS_ENTER -> bagsView.touchedIn()
-            RoomHandOver.Tap.SPELLS_OPEN -> spellbookView.enterRoom(talents = false)
-            RoomHandOver.Tap.TALENTS_OPEN -> spellbookView.enterRoom(talents = true)
-            RoomHandOver.Tap.CONTROLLER_OPEN -> controllerView.enterRoom()
+            RoomHandOver.Tap.SPELLS_OPEN -> spellbookView.enterRoom(talents = false, again = again)
+            RoomHandOver.Tap.TALENTS_OPEN -> spellbookView.enterRoom(talents = true, again = again)
+            RoomHandOver.Tap.CONTROLLER_OPEN -> controllerView.enterRoom(again)
             RoomHandOver.Tap.CHARACTER_OPEN -> characterView.touchedIn()
             RoomHandOver.Tap.MAP_ENTER -> worldMapRoom.touchedIn()
             // feat/legacy-room: the Legacy page by Book's page-4 code 6 (no game window); its leave is the Spells room's close
@@ -5045,7 +5045,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         if (ends.ended || parked || !roomBack.waiting) return
         if (roomBack.due(room.name, busy = padOwner.mode != null, now = SystemClock.uptimeMillis())) {
             Log.i("WCHOME", "nobody holds the controller for $room after a loot or NPC window: entered again")
-            handOver(RoomHandOver.enter(RoomHandOver.Kind.OTHER, handKind(room), same = false, h = handHeld()))
+            handOver(RoomHandOver.enter(RoomHandOver.Kind.OTHER, handKind(room), same = false, h = handHeld()), again = true)
         }
         if (roomBack.waiting) ui.postDelayed(backLook, RoomBack.LOOK_MS)
     }

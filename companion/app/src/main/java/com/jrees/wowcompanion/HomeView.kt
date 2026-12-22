@@ -7949,8 +7949,8 @@ class HomeView(
         /** #584: how long the map controls wait for the game's stick catch before asking again, and how many asks before the keep-alive */
         const val STICKS_ANSWER_MS = 1_200L
         /** the map module without the controller (Home's B reader): in a fight, and out of one (es / fr in i18n) */
-        const val FIGHT_MAP_NOTE = "In a fight the game keeps the controller: press B to close the map"
-        const val KEPT_MAP_NOTE = "The game kept the controller: press B to close the map"
+        val FIGHT_MAP_NOTE: String get() = Glyphs.say("In a fight the game keeps the controller: press %s to close the map", "b")
+        val KEPT_MAP_NOTE: String get() = Glyphs.say("The game kept the controller: press %s to close the map", "b")
         const val STICKS_ASKS = 3
         /** f-trackpad-keyboard: the tool's lift, above the quest card (2) and the class wheel's cover */
         private const val TYPE_Z = 50f

@@ -1136,7 +1136,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
         c.drawRoundRect(panel, UiKit.MODULE_R, UiKit.MODULE_R, pFill)
         UiKit.module(c, panel)
         c.drawText(Tr.t("Add a module"), panel.left + 24f, panel.top + 50f, titleP(38f, Theme.gold))
-        c.drawText(Tr.t("A Add   B Back"), panel.right - 24f, panel.top + 46f, bodyP(24f, Theme.textDim, align = Paint.Align.RIGHT))
+        c.drawText(Tr.t(Glyphs.say("%s Add   %s Back", "a", "b")), panel.right - 24f, panel.top + 46f, bodyP(24f, Theme.textDim, align = Paint.Align.RIGHT))
         val page = m.page
         for ((i, e) in m.picker.withIndex()) {
             val b = boxes[i]
@@ -1159,7 +1159,7 @@ class HomeEditView(context: Context, private val host: Host) : View(context) {
                     x += 48f
                 }
             } else {
-                c.drawText(Tr.t(if (on) "A: go to it" else "Back where it was"), pic.right + 16f, b.bottom - 18f, bodyP(20f, Theme.textDim))
+                c.drawText(Tr.t(if (on) Glyphs.say("%s: go to it", "a") else "Back where it was"), pic.right + 16f, b.bottom - 18f, bodyP(20f, Theme.textDim))
             }
             if (i == m.sheetSel) goldBox(c, b)
         }

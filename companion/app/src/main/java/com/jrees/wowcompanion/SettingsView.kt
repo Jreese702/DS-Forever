@@ -521,7 +521,7 @@ class SettingsView(context: Context, val onReload: () -> Unit) : View(context) {
             when {
                 line == "none" -> row(c, y, "Smart Y", "Needs the game running", enabled = false) { RectF(it.right - 16f, it.top, it.right - 16f, it.bottom) }
                 line == "toggle" && d != null -> {
-                    row(c, y, "Smart Y", if (d.on) "Y: your list, top first" else "Off", enabled = true) { b ->
+                    row(c, y, "Smart Y", if (d.on) Glyphs.say("%s: your list, top first", "y") else "Off", enabled = true) { b ->
                         val bw = 300f
                         val bb = RectF(b.right - 16f - bw, b.centerY() - 30f, b.right - 16f, b.centerY() + 30f)
                         val hw = bw / 2f

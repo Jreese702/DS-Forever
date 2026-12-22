@@ -876,7 +876,7 @@ class HomeSettingsSection(context: Context,
                 y = row(c, y + GAP, TALK_ROW, listOf(if (HoldTalk.chatArrowRight(d.dirs)) "Hold D-pad Right to talk." else "Hold D-pad Left to talk."), listOf("Off", "On"), if (HomeSettings.holdTalk(who)) 1 else 0,
                     if (who == null) null else listOf({ HomeSettings.setHoldTalk(who, false) }, { HomeSettings.setHoldTalk(who, true) }))
                 if (HomeSettings.holdTalk(who)) y = row(c, y + GAP, RELEASE_ROW, listOf("To the last chat you used."),
-                    listOf("Show, A sends", "Send now"), if (HomeSettings.talkSendNow(who)) 1 else 0,
+                    listOf(HoldTalk.SHOW_SENDS, "Send now"), if (HomeSettings.talkSendNow(who)) 1 else 0,
                     listOf({ HomeSettings.setTalkSendNow(who, false) }, { HomeSettings.setTalkSendNow(who, true) }))
             }
             // the radial's way moved to Settings' Controller section: TWO settings for every wheel (Wheels: open / Wheels: pick)

@@ -148,13 +148,13 @@ class PetRecallTest {
     }
 
     @Test fun theOneRowSitsUnderButtons() {
-        assertEquals("B: pet recall", PetRecall.ROW_ID)
+        assertEquals("B: pet recall", PetRecall.title)
         assertEquals(SettingsTabs.Group.BUTTONS, SettingsTabs.Block.PET_RECALL.group)
         assertEquals(listOf(PetRecall.ROW_ID), SettingsTabs.Block.PET_RECALL.rows)
         assertEquals(SettingsTabs.Tab.CONTROLLER, SettingsTabs.Block.PET_RECALL.tab)
         assertTrue("no B: pet follow / Smart pet row any more",
             SettingsTabs.Block.values().none { b -> b.rows.any { it == "B: pet follow" || it == "Smart pet" } })
-        assertEquals(PetRecall.ROW_ID, ControllerTiles.NAMES[ControllerPictures.PET_B])
+        assertNull("the tile's name is a button's: PetRecall.title, never a kept word", ControllerTiles.NAMES[ControllerPictures.PET_B])
         assertEquals("B calls your pet back.", PetRecall.line(true))
         assertEquals("B does nothing to your pet.", PetRecall.line(false))
     }
@@ -163,7 +163,7 @@ class PetRecallTest {
         val dir = listOf("../companion/app/src/main/assets/companion/i18n", "companion/app/src/main/assets/companion/i18n")
             .map { java.io.File(it) }.first { it.isDirectory }
         for (l in listOf("es", "fr")) Tr.load(l, java.io.File(dir, "$l.json").readText(Charsets.UTF_8))
-        val words = listOf(PetRecall.ROW_ID, SettingsTabs.Block.PET_RECALL.heading, PetRecall.line(true), PetRecall.line(false),
+        val words = listOf(PetRecall.title, SettingsTabs.Block.PET_RECALL.heading, PetRecall.line(true), PetRecall.line(false),
             "B: pet recall: On", "B: pet recall: Off") +
             listOf("you", "your pet follows", "your pet attacks", "Pet Follow", "B's own action")
         for (l in listOf("es", "fr")) for (w in words) assertTrue("$l: $w", Tr.t(w, l) != w)

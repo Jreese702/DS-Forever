@@ -259,7 +259,9 @@ class MapHoldClaimTest {
         for (f in listOf("es.json", "fr.json")) {
             val t = File(listOf("../companion/app/src/main/assets/companion/i18n/$f", "companion/app/src/main/assets/companion/i18n/$f")
                 .first { File(it).isFile }).readText()
-            for (n in listOf(WorldMapRoomView.NO_HOLD_NOTE, HomeView.KEPT_MAP_NOTE, HomeView.FIGHT_MAP_NOTE)) assertTrue("$f: $n", t.contains("\"$n\": "))
+            for (n in listOf(WorldMapRoomView.NO_HOLD_NOTE, HomeView.KEPT_MAP_NOTE, HomeView.FIGHT_MAP_NOTE)) {
+                Tr.load(f.take(2), t); assertTrue("$f: $n", Tr.t(n, f.take(2)) != n)
+            }
         }
     }
 }

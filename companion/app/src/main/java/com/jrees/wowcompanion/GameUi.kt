@@ -540,7 +540,7 @@ object GameUi {
     fun attackRow(): Row? = swRow(ATK_ID, SW_ATK, "Start attack on hostile target", "On: targeting an enemy starts your attack", "Off")
     const val ATK_ID = "startattack"
     /** QOL > Party (hub25): Party mode, on by default since 1.0.26 */
-    fun partyModeRow(): Row? = swRow(PMODE_ID, SW_PMODE, "Party mode", "On: Select turns Party mode on", "Off")
+    fun partyModeRow(): Row? = swRow(PMODE_ID, SW_PMODE, "Party mode", Glyphs.say("On: %s turns Party mode on", "select"), "Off")
     const val PMODE_ID = "partymode"
     /** hub47: Controller > Combat helpers, under Party mode: Smart Res (per character, on by default since 2026-11-13); hidden for a
      *  class with neither a res nor Revive Pet */

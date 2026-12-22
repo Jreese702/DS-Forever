@@ -357,7 +357,7 @@ object MacrosModel {
         w.why == "window" -> "Not saved: game window open"
         w.why != null -> "Not saved"
         view == "build" -> "Not saved: press Done"
-        else -> "Not saved: A, then Done"
+        else -> Glyphs.say("Not saved: %s, then Done", "a")
     }
 
     /** s20: the WCMACROS log line for a `macack` (null = nothing worth a line: an answer with no write, nothing refused, nothing

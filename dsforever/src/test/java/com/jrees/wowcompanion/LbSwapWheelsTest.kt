@@ -32,8 +32,8 @@ class LbSwapWheelsTest {
         assertFalse("the tester's case: LB held with the swap on", LbPartyView.friendlyAlone(lb = true, rb = false, swapped = true))
         assertFalse(LbPartyView.friendlyAlone(lb = true, rb = true, swapped = true))
         assertFalse(LbPartyView.friendlyAlone(lb = false, rb = false, swapped = true))
-        assertEquals("LB", LbPartyView.bumperWord(false))
-        assertEquals("RB", LbPartyView.bumperWord(true))
+        assertEquals("L", LbPartyView.bumperWord(false))
+        assertEquals("R", LbPartyView.bumperWord(true))
     }
 
     @Test fun bothBumpersAreGatedOnTheTriggersAndAnOpenClassWheel() {
