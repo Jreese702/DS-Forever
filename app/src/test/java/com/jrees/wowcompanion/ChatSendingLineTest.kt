@@ -238,8 +238,10 @@ class ChatSendingLineTest {
         assertTrue("behind the Send the composer's own type at most, never its draft: $taps", taps.size - 1 - taps.lastIndexOf(send) <= 1)
         assertEquals("a draft of thirty letters here", field("typed").get(v))
         assertEquals("the composer is its own again", "SAY", field("type").get(v))
-        // opened: the draft is typed there and then, whole, in its own chat - Send has only to check it
+        // opened: nothing before the room has the controller; then the draft is typed whole, in its own chat - Send has only to check it
         taps.clear(); v.visibility = View.VISIBLE; ShadowLooper.idleMainLooper()
+        assertTrue("${taps.size} taps before the hold", taps.size <= 2)
+        v.held()
         assertTrue("${taps.size} taps at the landing", taps.size >= 25)
         taps.clear(); call(v, "doSend")
         assertTrue("$taps", taps.size <= 3)

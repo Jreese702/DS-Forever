@@ -202,6 +202,7 @@ class HoldTalkTest {
         assertTrue(h.contains("talkReset(\"room \$r\", toChat = r == Room.CHAT)"))
         assertTrue(h.contains("if (!toChat) chatView.talkGiveUp()"))
         // ... and left before it is out, its letters do not stand in front of the controller's release (16 s for 100 letters)
+        assertEquals("the draft once the room has the controller, out of a fight and in one", 2, Regex("chatView\\.held\\(\\)").findAll(h).count())
         val left = h.substring(h.indexOf("if (room == Room.CHAT && r != Room.CHAT) {"))
         assertTrue(left.indexOf("chatView.leaveSending()") in 0 until left.indexOf("GuestPad.cells(questsPad, \"chat\", hold = false)"))
         assertTrue(h.contains("HoldTalk.Out.GIVE_UP -> { Log.i(\"WCHOME\", \"hold to talk: given up while it was going out (\$why)\"); chatView.talkGiveUp(); talkFree() }"))
