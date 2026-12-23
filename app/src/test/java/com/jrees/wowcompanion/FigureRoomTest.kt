@@ -13,6 +13,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,16 +64,30 @@ class FigureRoomTest {
     private fun make() { val j = store.due("").single(); store.made(j) { f -> FigureStep.save(FigureMaker.Made(IntArray(FigureMaker.W * FigureMaker.H) {
         if (it % FigureMaker.W in 100..320) 0xFFD01010.toInt() else 0 }, 1, emptyList()), f) } }
 
+    /** the room's own art and icons come from another thread: drawn until nothing new arrives for a while */
+    private fun settled(v: CharacterView): Bitmap {
+        var last = draw(v); var still = 0
+        for (i in 0 until 40) { later(20); val now = draw(v); if (now.sameAs(last)) { if (++still == 3) break } else still = 0; last = now }
+        return last
+    }
+    /** to the pixel; where not, the message says which part of the room */
+    private fun same(a: Bitmap, b: Bitmap) {
+        if (a.sameAs(b)) return
+        val r = android.graphics.Rect(a.width, a.height, 0, 0)
+        for (y in 0 until a.height) for (x in 0 until a.width) if (a.getPixel(x, y) != b.getPixel(x, y)) { r.left = minOf(r.left, x); r.top = minOf(r.top, y); r.right = maxOf(r.right, x); r.bottom = maxOf(r.bottom, y) }
+        fail("differs in $r")
+    }
+
     @Test fun offIsTheRoomAsItWas() {
         val v = room(); later(30_000); draw(v)
         assertNull(figureOf(v)); assertTrue("nothing kept, nothing written", dir.list()!!.isEmpty())
-        val off = draw(v)
+        val off = settled(v)
         // on, with no picture yet: the same emblem to the pixel
         Settings.characterPicture = true; later(4_000)
         assertNotNull(figureOf(v)); assertNotNull(store.wish("Sample-Realm"))
-        assertTrue(off.sameAs(draw(v))); later(20); assertTrue(off.sameAs(draw(v)))
+        same(off, settled(v)); later(20); same(off, draw(v))
         Settings.characterPicture = false; later(20)
-        assertNull(figureOf(v)); assertTrue(off.sameAs(draw(v)))
+        assertNull(figureOf(v)); same(off, draw(v))
     }
 
     @Test fun theFigureInTheMiddle() {
