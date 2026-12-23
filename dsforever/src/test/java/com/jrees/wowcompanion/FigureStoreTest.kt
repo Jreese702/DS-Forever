@@ -110,18 +110,22 @@ class FigureStoreTest {
         val s = store(); s.wish("A", a); val hour = 3_600_000L
         val need = listOf(FigureNeed(7, FigureKind.TEXTURE), FigureNeed(8, FigureKind.MODEL))
         s.failed(s.due("1").single(), "2 files", need, again = true)
-        assertEquals(need, store().missing("1")); assertTrue("another build's list is not this one's", s.missing("2").isEmpty())
         assertTrue(s.due("1").isEmpty())
         now += hour; s.failed(s.due("1").single(), "2 files", need, again = true)
         now += hour; assertTrue("a day now", s.due("1").isEmpty())
         now += 24 * hour; assertEquals(1, s.due("1").size)
         for (i in 0 until 3) { s.failed(FigureStore.Job("x", s.due("1").first().key, a, emptyList()), "2 files", need, again = true); now += 200 * hour }
         assertTrue("given up", s.due("1").isEmpty())
-        s.arrived(); assertEquals("the files came", 1, s.due("1").size); assertTrue(s.missing("1").isEmpty())
+        // downloads were switched on since: once more, then the waits are back
+        assertEquals(1, s.due("1", since = now).size); assertTrue("a clock set back", s.due("1", since = now + 1).isEmpty())
+        val on = now; now++; s.failed(s.due("1", on).single(), "2 files", need, again = true); assertTrue(s.due("1", on, wifi = true).isEmpty())
+        // it only waits for a network: tried when there is one, as often as that takes, and nothing is counted
+        for (i in 0..9) { s.failed(FigureStore.Job("x", FigureStore.key("1", a, emptyList()), a, emptyList()), "2 files", need, again = true, wifi = true); assertTrue(s.due("1", on).isEmpty()); assertEquals(1, s.due("1", on, wifi = true).size) }
+        assertTrue("downloads off again", s.due("1").isEmpty())
         // a drawing that takes the app down twice is left alone; one that was only stopped is not
-        val k = s.due("1").single().key
+        s.wish("A", b); val k = s.due("1").single().key
         s.begin(k); s.end(k); s.begin(k); assertEquals(1, store().due("1").size)
-        store().begin(k); assertTrue(store().due("1").isEmpty()); assertNull(store().view("A", "1").file)
+        store().begin(k); assertTrue(store().due("1", now, wifi = true).isEmpty()); assertNull(store().view("A", "1").file)
     }
 
     @Test fun aFullDiskAndACutPicture() {

@@ -192,8 +192,10 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
         part("shown").put(h, JSONObject().put("at", clock()).put("key", k).put("race", o.race).put("sex", o.sex)); keep("shown", WISHES)
     }
 
-    /** the pictures to make now, the last seen character first */
-    @Synchronized fun due(build: String): List<Job> = wishes(build).filter { !file(it.key).isFile && mayTry(it.key) }.take(PER_RUN)
+    /** the pictures to make now, the last seen character first. With downloads on: [since] = from when (what lacked files before that is worth
+     *  another try), [wifi] = they may come now (so is what only waited for that) */
+    @Synchronized fun due(build: String, since: Long = 0L, wifi: Boolean = false): List<Job> =
+        wishes(build).filter { !file(it.key).isFile && mayTry(it.key, since, wifi) }.take(PER_RUN)
 
     private fun wishes(build: String): List<Job> {
         val p = part("wish")
@@ -201,11 +203,12 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
             wishOf(h)?.let { o -> faceOf(h).let { Job(h, key(build, o, it), o, it) } } }
     }
 
-    private fun mayTry(k: String): Boolean {
+    private fun mayTry(k: String, since: Long, wifi: Boolean): Boolean {
         if (part("trying").optInt(k) >= CRASHES) return false                       // it took the app down each time
         val e = part("failed").optJSONObject(k) ?: return true
+        if ((e.optJSONArray("miss")?.length() ?: 0) > 0 && (since <= clock() && e.optLong("at") < since || wifi && e.optBoolean("wifi"))) return true
         // the game brings the art of worn gear itself while it runs, so a missing file is worth another look, but not at every close
-        val wait = RETRY_MS.getOrNull(e.optInt("n") - 1) ?: return false
+        val wait = RETRY_MS.getOrNull(e.optInt("n").coerceAtLeast(1) - 1) ?: return false
         return e.optBoolean("again") && (clock() - e.optLong("at")).let { it < 0 || it >= wait }
     }
 
@@ -235,29 +238,17 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
     /** the saved picture of [key] cannot be read (cut by a power loss): it is made again */
     @Synchronized fun broken(key: String) { file(key).delete() }
 
-    /** remembered, so it is not tried at every close: [again] = it may work another day ([missing] files, no answer), else never for this key */
-    fun failed(job: Job, why: String, missing: List<FigureNeed>, again: Boolean) {
+    /** remembered, so it is not tried at every close: [again] = it may work another day ([missing] files, no answer), else never for this key;
+     *  [wifi] = it only waits for a network */
+    fun failed(job: Job, why: String, missing: List<FigureNeed>, again: Boolean, wifi: Boolean = false) {
         synchronized(this) {
             val p = part("failed")
-            p.put(job.key, JSONObject().put("at", clock()).put("n", (p.optJSONObject(job.key)?.optInt("n") ?: 0) + 1).put("why", why).put("again", again)
+            p.put(job.key, JSONObject().put("at", clock()).put("n", (p.optJSONObject(job.key)?.optInt("n") ?: 0) + if (wifi) 0 else 1).put("why", why)
+                .put("again", again).put("wifi", wifi)
                 .put("miss", JSONArray().also { a -> missing.forEach { a.put(JSONArray().put(it.file).put(it.kind.name)) } }))
             keep("failed", 40); save()
         }
         tell()
-    }
-
-    // ---- the files to bring (the download step's side)
-
-    /** the game files the wished outfits lack, the last seen character's first. Models come before what they name: after a round, ask again */
-    @Synchronized fun missing(build: String): List<FigureNeed> = wishes(build).filter { !file(it.key).isFile }.flatMap { j ->
-        val a = part("failed").optJSONObject(j.key)?.optJSONArray("miss") ?: return@flatMap emptyList()
-        List(a.length()) { i -> a.getJSONArray(i).let { FigureNeed(it.getInt(0), FigureKind.valueOf(it.getString(1))) } } }.distinct()
-
-    /** new files are on the device: every outfit that lacked some is tried again at the next run */
-    @Synchronized fun arrived() {
-        val p = part("failed")
-        val l = p.keys().asSequence().toList().filter { (p.getJSONObject(it).optJSONArray("miss")?.length() ?: 0) > 0 }
-        if (l.isNotEmpty()) { l.forEach { p.remove(it) }; save() }
     }
 
     companion object {

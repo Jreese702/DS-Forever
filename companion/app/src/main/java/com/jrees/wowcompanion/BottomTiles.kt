@@ -55,6 +55,9 @@ object BottomTiles {
     const val INPUT = "input"
     /** the character's own picture in the Character room (Settings.characterPicture, [FigureStep]) */
     const val FIGURE = "figure"
+    /** its band's second line, while it is On (Settings.characterArt, [FigureNet]) */
+    const val FIGURE_ART = "figureart"
+    const val FIGURE_SAYS = "Updates after you close the game. Missing art: Wi-Fi only, about 2 MB per outfit"
 
     /** what the tiles read besides the settings: Spells' D-pad state (the DS WoW toolbar; null = an older add-on), the character */
     data class Env(val dpad: PadMapModel.Dpad?, val who: String?)
@@ -179,7 +182,8 @@ object BottomTiles {
             Line("in", "Indoors", listOf("−", "+"), -1, value = "${Settings.minimapIndoorYd} yd", stepper = true))
         WORLD -> listOf(Line(WORLD, null, listOf("Show all", "Explored only"), if (Settings.worldMapFog == "all") 0 else 1))
         INPUT -> listOf(Line(INPUT, null, listOf("Quick chat", "Keyboard"), if (Settings.chatDefaultInput == "quick") 0 else 1))
-        FIGURE -> listOf(onOff(FIGURE, Settings.characterPicture))
+        FIGURE -> listOfNotNull(onOff(FIGURE, Settings.characterPicture),
+            if (Settings.characterPicture) onOff(FIGURE_ART, Settings.characterArt, "Get missing art") else null)
         else -> emptyList()
     }
 
@@ -187,7 +191,7 @@ object BottomTiles {
     fun status(id: String, env: Env): String? = when {
         id == TOOLBAR && env.dpad?.colOn == null -> "Needs the newer Spells add-on"
         id == TALK && env.who == null -> "Waiting for the game"
-        id == FIGURE && Settings.characterPicture -> FigurePane.UPDATES
+        id == FIGURE && Settings.characterPicture -> FIGURE_SAYS
         id == COMBAT -> TopCombatBar.status(HomeSettings.layout, env.dpad?.ct,
             env.dpad?.let { CharKey.of(it.name, it.realm) != null } == true)     // the 1514 merge: no key = PadMap m181 sends no `ct` (not an older add-on)
         else -> null
@@ -311,6 +315,7 @@ object BottomTiles {
             "out" -> Settings.minimapYd = Settings.stepYd(Settings.minimapYd, if (k == 0) -1 else 1)
             "in" -> Settings.minimapIndoorYd = Settings.stepYd(Settings.minimapIndoorYd, if (k == 0) -1 else 1)
             FIGURE -> Settings.characterPicture = k == 0
+            FIGURE_ART -> Settings.characterArt = k == 0
             WORLD -> Settings.worldMapFog = if (k == 0) "all" else "explored"
             INPUT -> { val v = if (k == 0) "quick" else "keys"; if (Settings.chatDefaultInput != v) Settings.chatDefaultInput = v }
         }
