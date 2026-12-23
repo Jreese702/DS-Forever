@@ -373,7 +373,7 @@ class SettingsTabsTest {
         // #232: Swap screens under the language (SettingsView draws it, only with a second screen); Windows ID under Game account
         // 11-16: Voice typing under the language (the user's pick: app-wide, like Language)
         assertEquals(listOf(B.THEME, B.LANGUAGE, B.VOICE, B.SCREENS, B.ACCOUNT, B.GAME_ACCOUNT, B.WINDOWS_ID, B.BROWSER_LOGIN, B.HELP, B.RESET, B.SUPPORT), SettingsTabs.viewBlocks(T.GENERAL))   // + the status (GameUiSection); 11-19: Support the Project last
-        assertEquals(listOf(B.MAP, B.CHAT), SettingsTabs.viewBlocks(T.BOTTOM))                            // under Home's section
+        assertEquals(listOf(B.MAP, B.CHAT, B.CHARACTER), SettingsTabs.viewBlocks(T.BOTTOM))                            // under Home's section
         // hub61: every Top screen block is GameUiSection's tiles now (Edit layout too; Polestar's included)
         assertEquals(emptyList<B>(), SettingsTabs.viewBlocks(T.TOP))
         assertEquals(listOf(B.CONTROLLER, B.PET_RECALL, B.PAUSE_WHEEL, B.ITEM_WHEEL, B.SPELL_WHEEL, B.CLASS_LEFT, B.CLASS_RIGHT, B.SMART_Y),

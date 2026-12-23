@@ -271,6 +271,6 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
 
         @Volatile private var one: FigureStore? = null
         fun of(ctx: Context): FigureStore = one ?: synchronized(this) { one ?: FigureStore(File(ctx.applicationContext.noBackupFilesDir, "figure")).also { one = it } }
-        internal fun useForTest(s: FigureStore?) { one = s }
+        fun useForTest(s: FigureStore?) { one = s }
     }
 }

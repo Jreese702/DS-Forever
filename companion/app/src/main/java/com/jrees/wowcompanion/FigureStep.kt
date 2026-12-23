@@ -133,7 +133,7 @@ object FigureStep {
 
     /** the heads' failures. No memory or a full disk is not their fault; any other leaves the mark of a crash behind ([FigureStore.begin]):
      *  one more try, not again at every close, and the heads of the face before stay */
-    internal fun tried(store: FigureStore, key: String, work: () -> Unit) {
+    fun tried(store: FigureStore, key: String, work: () -> Unit) {
         var fault = false
         try { work() } catch (e: InterruptedException) { throw e
         } catch (e: FigureMaker.Low) { openFailed("heads: ${e.message}")
@@ -146,8 +146,8 @@ object FigureStep {
     private fun say(l: String) { Log.i(TAG, l); runCatching { DiagLog.event("figure", l) } }
 
     /** premultiplied ARGB ints -> a WebP with a clear ground */
-    internal fun save(m: FigureMaker.Made, f: File) = save(m.argb, FigureMaker.W, FigureMaker.H, f)
-    internal fun save(p: IntArray, w: Int, h: Int, f: File) {
+    fun save(m: FigureMaker.Made, f: File) = save(m.argb, FigureMaker.W, FigureMaker.H, f)
+    fun save(p: IntArray, w: Int, h: Int, f: File) {
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         // a Bitmap's memory is R, G, B, A on a device, but B, G, R, A off it (the tests): asked, not assumed
         val red = IntArray(1); Bitmap.createBitmap(intArrayOf(0xFFFF0000.toInt()), 1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(IntBuffer.wrap(red))
