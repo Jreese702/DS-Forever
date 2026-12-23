@@ -319,6 +319,7 @@ object IndoorSchedulerStep : ArtHarvest.Step {
     fun appExit() {
         exiting = true
         appCtx?.let { c -> runCatching { File(dataDir(c), IndoorDeferrals.ATTEMPT_FILE).delete() } }
+        runCatching { FigureStep.appExit() }                        // the same for a character picture being drawn
         handle(Event.APP_EXIT, null)
     }
 
@@ -378,8 +379,18 @@ object IndoorSchedulerStep : ArtHarvest.Step {
     internal fun holdsFiles(): Boolean = filesOpen || filesOpening
 
     /** the 1528 audit: right after the open, [why] the pause reason now and [stopping]: Play pressed during the open (or a stop) lets the
-     *  files go at once, before any building (they went on into one beside the booting game); any other pause is the scheduler's own */
-    internal fun letGoAfterOpen(why: String?, stopping: Boolean): Boolean = stopping || why == PlayGate.GAME_RUNNING
+     *  files go at once, before any building (they went on into one beside the booting game); so for a character [picture] that waits for
+     *  them; any other pause is the scheduler's own */
+    internal fun letGoAfterOpen(why: String?, stopping: Boolean, picture: Boolean = false): Boolean = stopping || picture || why == PlayGate.GAME_RUNNING
+
+    /** the builder is about to open the game files: said first, then [why] it may not is asked once more. A picture asks the other way round
+     *  (due first, then [holdsFiles]), so of two that start together at most one opens. True = open them */
+    internal fun claimFiles(why: () -> String?): Boolean {
+        filesOpening = true
+        if (runCatching { why() }.getOrNull() == null) return true
+        filesOpening = false
+        return false
+    }
     /** when it last let them go (epoch ms) */
     @Volatile private var closedAt = 0L
 
@@ -507,7 +518,8 @@ object IndoorSchedulerStep : ArtHarvest.Step {
     private fun runOnce(ctx: Context, factory: IndoorGenerator.Factory, signals: AndroidSignals): IndoorScheduler.Outcome? {
         try {
             // the 1528 audit: the open itself counts for Play's wait (it saw "not open" and the builder went on into a building)
-            filesOpening = true
+            // (unless a wait came up since it was last asked)
+            if (!claimFiles { IndoorScheduler.pauseReason(signals) }) return IndoorScheduler.Outcome.RELEASED
             val game = try { GameFiles.open(ctx) } catch (e: Throwable) { filesOpening = false; throw e } ?: run {
                 filesOpening = false
                 // fix 2: a failure keeps the count on the row (never 0/0)
@@ -520,8 +532,8 @@ object IndoorSchedulerStep : ArtHarvest.Step {
             game.besideGame = { LauncherHooks.gameUp() && !PlayGate.streamingNow() }
             return try { game.use { g ->
                 // the 1528 audit: Play (or a stop) came while the files opened: they go now, before any building
-                if (letGoAfterOpen(runCatching { IndoorScheduler.pauseReason(signals) }.getOrNull(), stopping)) {
-                    Log.i(TAG, "interiors: Play or a stop came during the game files' open: let go at once")
+                if (letGoAfterOpen(runCatching { IndoorScheduler.pauseReason(signals) }.getOrNull(), stopping, ArtHarvest.pictureNow)) {
+                    Log.i(TAG, "interiors: Play, a stop or a character picture came during the game files' open: let go at once")
                     return@use IndoorScheduler.Outcome.RELEASED
                 }
                 factory.open(g).use { gen ->
@@ -700,6 +712,8 @@ object IndoorSchedulerStep : ArtHarvest.Step {
 
         /** 2026-11-24: Build now, with this device's game up (not streaming, not a launch still under way) */
         override fun beside(): Boolean = armed && LauncherHooks.gameUp() && !streaming()
+
+        override fun picture(): Boolean = ArtHarvest.pictureNow
 
         private var memAt = Long.MIN_VALUE
         private var memValue: Long? = null

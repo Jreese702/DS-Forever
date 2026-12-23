@@ -42,6 +42,15 @@ class IndoorReleaseTest {
         assertTrue(logs.any { it.contains("let go") })
     }
 
+    /** two open copies of the game files are over 1 GB: a picture that is due does not wait a minute for the builder's */
+    @Test fun aCharacterPictureGetsThemAtOnce() {
+        val root = Files.createTempDirectory("indoor3").toFile()
+        val sig = Sig(busyNow = true)
+        val s = IndoorScheduler(IndoorBakeStore(root), root, "build", Gen(), object : IndoorScheduler.Signals by sig { override fun picture() = true }, File(root, "data"))
+        assertEquals(IndoorScheduler.Outcome.RELEASED, s.run())
+        assertEquals("not one nap", 0L, sig.t)
+    }
+
     @Test fun noPauseRunsToTheEnd() {
         val root = Files.createTempDirectory("indoor2").toFile()
         val s = IndoorScheduler(IndoorBakeStore(root), root, "0123456789abcdef0123456789abcdef", Gen(), Sig(busyNow = false), File(root, "data"))
