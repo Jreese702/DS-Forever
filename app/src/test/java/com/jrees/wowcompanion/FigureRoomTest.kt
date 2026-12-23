@@ -87,7 +87,7 @@ class FigureRoomTest {
         store.failed(store.due("").single(), "no", emptyList(), again = false); later(20)
         assertEquals(before, reds(draw(v)))
         // switched off: the emblem at once, and the pictures stay for the next time
-        gear(v, 1); later(4_000); assertTrue(reds(draw(v)) > before + 300)
+        gear(v, 1); later(4_000); draw(v); later(400); reds(draw(v)).let { assertTrue("back again, faded in: $it", it > before + 300) }
         Settings.characterPicture = false; later(20)
         assertEquals(before, reds(draw(v))); assertFalse(dir.list()!!.none { it.endsWith(".webp") })
     }
