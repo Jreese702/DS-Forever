@@ -176,7 +176,7 @@ local nl = #probes()
 N.trd.askLog("TRADE_POTENTIAL_BIND_ENCHANT")
 local l1 = lastProbe()
 chk("(l) a dialog during the trade: an ask line with its name", #probes() == nl + 1 and l1.t.ev == "ask"
-    and l1.t.ask == "TRADE_POTENTIAL_BIND_ENCHANT" and l1.v == "i205", l1 and tostring(l1.t.ask))
+    and l1.t.ask == "TRADE_POTENTIAL_BIND_ENCHANT" and l1.v == "i206", l1 and tostring(l1.t.ask))
 nl = #probes()
 N.trd.askLog("Are you sure you want Iron Sword?"); N.trd.askLog(nil); N.trd.askLog({})
 chk("(l) ... anything that is not a constant name is never logged", #probes() == nl, #probes() - nl)
@@ -243,7 +243,7 @@ local a = lastProbe()
 chk("(i) TRADE_ACCEPT_UPDATE: an accept line (p 1, t 0)", #probes() == n0 + 1 and a.t.ev == "accept" and a.t.p == 1 and a.t.t == 0)
 ON.TRADE_CLOSED()
 local c = lastProbe()
-chk("(i) TRADE_CLOSED: a closed line, the enchant click remembered", c.t.ev == "closed" and c.t.e7 == true and c.v == "i205")
+chk("(i) TRADE_CLOSED: a closed line, the enchant click remembered", c.t.ev == "closed" and c.t.e7 == true and c.v == "i206")
 chk("closed: the cells back to no action", CELL.a.type == nil and E.a.type == nil)
 local leak = nil
 for _, m in ipairs(probes()) do
