@@ -5482,6 +5482,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         kernelProbeLine(msg)?.let { line ->
             if (line != kernelLineLast) { kernelLineLast = line; Log.i("WCSETUP", line); DiagLog.event("addons", line) }
         }
+        // the character picture's first step (Character.lua c22): which of the game's calls answered, once a login
+        figureProbeLine(msg)?.let { line -> Log.i("WCSETUP", line); DiagLog.event("addons", line) }
         // hub21: the frames standing where the bottom-left bar is (one probe per login)
         if (msg.optString("probe") == "barprobe") Log.i("WCHUB", "bar probe (${msg.optInt("scanned")} frames): ${msg.optJSONArray("frames")}")
         // pad14: WoW's hardware cursor setting before / after DS Forever's one switch to the software cursor

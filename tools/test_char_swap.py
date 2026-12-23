@@ -16,7 +16,7 @@ PART 1 (WowCompanion/Bags.lua, tools/test_equip_slideout.py's stand-in game plus
   - the doubled presses of both columns swallowed (never a pick of a worn piece), a late TO column said late, a column 19+ disarms;
   - every answer goes to WC.character.swapAck (by "swap") and is confirmed 0.6 s later.
 PART 2 (the REAL Character.lua beside Bags.lua, tools/wowstub.py's world, as tools/test_equip_slideout.py PART 2):
-  - Character's version is c21; the eqs part carries `ws` (the swap's arm) on its own cell, kept by the sets' retain;
+  - Character's version is c22; the eqs part carries `ws` (the swap's arm) on its own cell, kept by the sets' retain;
   - wswap, then two columns: the swap happens and the eqs ack is op "swap", ok; the rings in a fight: the ack says combat and nothing
     moves; the two hands in a fight: they change hands, ack ok, no lockdown breach;
   - no trace: no spied call, no lockdown breach, no Lua error.
@@ -329,7 +329,7 @@ except Exception as e:  # noqa: BLE001
     booted = False; print(e)
 check(booted, "part 2: Bags and Character files load in the stub world")
 if W is not None:
-    check(W.eval('CH.version') == 'c21', "Character's version is c21", W.eval('CH.version'))
+    check(W.eval('CH.version') == 'c22', "Character's version is c22", W.eval('CH.version'))
     W.execute('NOW = NOW + 1; CH.touchOpen()')
     e = W.eval('eqs()')
     check(e.ws is not None and len({e.ws, e.wb, e.ba, e.bb, e.uq, e.mon, e.moff, e.msb}) == 8,
