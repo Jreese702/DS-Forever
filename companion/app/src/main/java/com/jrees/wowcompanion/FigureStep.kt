@@ -88,18 +88,24 @@ object FigureStep {
     private fun heads(store: FigureStore, g: GameFiles, j: FigureStore.Job, checkpoint: () -> Unit, letGoAsked: () -> Boolean) {
         val t0 = System.currentTimeMillis()
         runCatching { store.begin(j.key) }.onFailure { openFailed("nothing can be saved (${it.message})"); return }
-        try {
+        tried(store, j.key) {
             val options = store.options(j.outfit.race, j.outfit.sex, j.outfit.cls)
             val s = FigureMaker(g::readLocalTable, g::readLocal, Drawing(letGoAsked), { GameLife.memAvailableMiB() }, checkpoint).heads(j.outfit, j.choices, options)
             store.headsMade(j, s?.choices.orEmpty()) { f -> save(s!!.argb, s.w, s.h, f) }
             say("race ${j.outfit.race} sex ${j.outfit.sex}: ${s?.choices?.size ?: 0} heads, ${System.currentTimeMillis() - t0} ms")
-        } catch (e: InterruptedException) { throw e
+        }
+    }
+
+    /** the heads' failures. No memory or a full disk is not their fault; any other leaves the mark of a crash behind ([FigureStore.begin]):
+     *  one more try, not again at every close, and the heads of the face before stay */
+    internal fun tried(store: FigureStore, key: String, work: () -> Unit) {
+        var fault = false
+        try { work() } catch (e: InterruptedException) { throw e
         } catch (e: FigureMaker.Low) { openFailed("heads: ${e.message}")
         } catch (e: java.io.IOException) { openFailed("the heads cannot be saved (${e.message})")
         } catch (e: Throwable) {
-            Log.w(TAG, "heads", e); say("no heads: ${e.toString().take(160)}")
-            runCatching { store.headsMade(j, emptyList()) { } }                    // not again at every close
-        } finally { runCatching { store.end(j.key) } }
+            fault = true; Log.w(TAG, "heads", e); say("no heads: ${e.toString().take(160)}")
+        } finally { if (!fault) runCatching { store.end(key) } }
     }
 
     private fun say(l: String) { Log.i(TAG, l); runCatching { DiagLog.event("figure", l) } }
@@ -114,7 +120,7 @@ object FigureStep {
         b.copyPixelsFromBuffer(IntBuffer.wrap(p))
         @Suppress("DEPRECATION")
         val fmt = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
-        try { FileOutputStream(f).use { check(b.compress(fmt, 90, it)) { "the picture could not be packed" } } } finally { b.recycle() }
+        try { FileOutputStream(f).use { if (!b.compress(fmt, 90, it)) throw java.io.IOException("the picture could not be written") } } finally { b.recycle() }
     }
 
     /** the library, given up as soon as the run is asked to let go */

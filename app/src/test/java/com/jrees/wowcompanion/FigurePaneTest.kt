@@ -10,6 +10,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -118,6 +119,27 @@ class FigurePaneTest {
         store.choose(me, emptyList()); later(20); assertTrue("reset: the first picture again", store.view(me, "").let { it.unchosen && !it.old && it.file != null })
         // another character: the page goes
         pane.onChooseLook!!(); later(20); pane.note("Third-Realm", who("Third"), gear(1), false); assertNull(pane.pick)
+    }
+
+    /** the room is left while the page is still being read: it does not come up behind the player's back */
+    @Test fun aPageAskedForAndLeftStaysAway() {
+        pane.note(me, who(), gear(1), false); later(4_000)
+        store.options(store.wish(me)!!, listOf(FigureRules.Option(31, listOf(1, 2), 1)))
+        pane.openPick { throw AssertionError("opened") }; pane.closePick(); later(20); assertNull(pane.pick)
+        var n = 0; pane.openPick { n++ }; later(20); assertNotNull(pane.pick); assertEquals(1, n)
+    }
+
+    /** a full disk is not the heads' fault; anything else is tried twice; the heads of the face before stay */
+    @Test fun headsThatFail() {
+        pane.note(me, who(), gear(1), false); later(4_000); make()
+        val first = store.headsDue("").single(); store.headsMade(first, listOf(5)) { it.writeText("x") }
+        store.choose(me, listOf(2)); make(); val k = store.headsDue("").single().key
+        fun tryIt(e: Throwable) { store.begin(k); FigureStep.tried(store, k) { throw e } }
+        repeat(3) { tryIt(java.io.IOException("full")); tryIt(FigureMaker.Low("low")); assertEquals(k, store.headsDue("").single().key) }
+        tryIt(IllegalStateException("odd")); assertEquals(1, store.headsDue("").size)
+        tryIt(IllegalStateException("odd")); assertTrue("not at every close", store.headsDue("").isEmpty())
+        assertEquals(listOf(5), store.heads(me)!!.second)
+        try { FigureStep.save(IntArray(4), 2, 2, File(dir, "none/x.webp")); throw AssertionError("written") } catch (_: java.io.IOException) { }
     }
 
     @Test fun aFightAndAnotherCharacterWishNothing() {

@@ -939,7 +939,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
         // bags-gear1 (C11): the game's window switched its tab or side pane (LB / RB never reach the room): the slide-out and the menu
         // close, never left open over another tab
         if ((drawnTab != null && drawnTab != model.tab) || (drawnSide != null && drawnSide != model.side))
-            if (railFor != null || moreFor != null || kitFor != null || figure?.pick != null) post { closeMore() }
+            if (railFor != null || moreFor != null || kitFor != null || figure?.pick != null) post { closeMore() } else figure?.closePick()
         drawnTab = model.tab; drawnSide = model.side
         c.restore()
         if (full - w > WIDE_MIN) beside(c, RectF(w + 18f, 10f, full - 18f, h0 - 8f))

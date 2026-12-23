@@ -76,7 +76,7 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
             val v = runCatching { store.view(w, GameFiles.activeBuild(GameFiles.gameRoot(context))?.second ?: "") }.getOrNull()
             val b = if (v?.file == null || v.key == had) null else runCatching {
                 BitmapFactory.decodeFile(v.file.path).also { if (it == null && v.key != null) store.broken(v.key) } }.getOrNull()
-            val known = runCatching { store.wish(w)?.let { store.options(it.race, it.sex, it.cls).isNotEmpty() } }.getOrNull() == true
+            val known = runCatching { store.wish(w)?.let { store.options(it.race, it.sex, it.cls).any { o -> o.choices.size > 1 } } }.getOrNull() == true
             ui.post {
                 if (ended || w != who) return@post
                 can = known
@@ -90,19 +90,21 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
     fun openPick(open: () -> Unit) {
         val w = who ?: return
         if (ended || pick != null) return
+        val ask = ++asks
         io.execute {
-            val o = store.wish(w) ?: return@execute
-            val options = store.options(o.race, o.sex, o.cls); val face = store.choices(w)
+            val (options, face) = runCatching { store.wish(w)?.let { store.options(it.race, it.sex, it.cls) to store.choices(w) } }.getOrNull() ?: return@execute
             val heads = runCatching { store.heads(w) }.getOrNull()
             val sheet = heads?.let { runCatching { BitmapFactory.decodeFile(it.first.path) }.getOrNull() }
             ui.post {
-                if (ended || w != who || pick != null || options.none { it.choices.size > 1 }) return@post
+                if (ended || w != who || ask != asks || pick != null || options.none { it.choices.size > 1 }) return@post
                 pick = FigurePick(options, face, sheet, if (sheet == null) emptyList() else heads!!.second) { l -> io.execute { runCatching { store.choose(w, l) } } }
                 open(); redraw()
             }
         }
     }
-    fun closePick() { if (pick != null) { pick = null; redraw() } }
+    private var asks = 0
+    /** also one still being read: it must not come up in a room that was left */
+    fun closePick() { asks++; if (pick != null) { pick = null; redraw() } }
     /** the picker over the room's page ([w] x [h], the view [above] px higher) */
     fun drawPick(c: Canvas, w: Float, h: Float, above: Float, cursor: Boolean) { pick?.draw(c, w, h, above, picture, view?.old != false, cursor) }
 
