@@ -479,6 +479,7 @@ class IndoorBuildAnywhereTest {
         try { assertTrue(IndoorSchedulerStep.claimFiles { null }); assertTrue(IndoorSchedulerStep.holdsFiles()) } finally { f.setBoolean(IndoorSchedulerStep, false) }
         val run = src("companion/app/src/main/java/com/jrees/wowcompanion/IndoorSchedulerStep.kt")
             .substringAfter("private fun runOnce(").substringBefore("factory.open(g)")
+        assertTrue("no gap between opening and open", src("companion/app/src/main/java/com/jrees/wowcompanion/IndoorSchedulerStep.kt").contains("holdsFiles(): Boolean = filesOpening || filesOpen "))
         assertTrue("the open is marked before it starts", run.indexOf("if (!claimFiles {") in 0 until run.indexOf("GameFiles.open(ctx)"))
         assertTrue("and checked right after it", run.indexOf("letGoAfterOpen(") > run.indexOf("GameFiles.open(ctx)"))
     }

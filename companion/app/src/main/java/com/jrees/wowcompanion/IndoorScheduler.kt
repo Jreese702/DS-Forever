@@ -265,8 +265,8 @@ internal class IndoorScheduler(
     fun run(): Outcome {
         dataDir.mkdirs()
         runCatching { generator.memory(memo) }
-        // 2026-11-24: the input fetches before a building ask too (Play, the game, a stop: no further download)
-        runCatching { generator.letGo { runCatching { signals.stop() || signals.gameRunning() }.getOrDefault(true) } }
+        // 2026-11-24: the input fetches before a building ask too (Play, the game, a stop, a picture due: no further download)
+        runCatching { generator.letGo { runCatching { signals.stop() || signals.gameRunning() || signals.picture() }.getOrDefault(true) } }
         var outcome: Outcome? = null
         try {
             return runInner().also { outcome = it }
