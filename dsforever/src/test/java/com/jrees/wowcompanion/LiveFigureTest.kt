@@ -276,12 +276,27 @@ class LiveFigureTest {
         waits(null, { run.who = null }, { run.who = me }); waits(null, { env.world = false }, { env.world = true })
         waits(LiveRun.State.FIGHT, { env.fight = true }, { env.fight = false })
         waits(LiveRun.State.LOADED, { env.loading = true }, { env.loading = false }); waits(LiveRun.State.LOADED, { env.calmMs = 59_999 }, { env.calmMs = 60_000 })
-        waits(LiveRun.State.WARNED, { env.warned = true }, { env.warned = false }); waits(LiveRun.State.SOON, { env.busy = true }, { env.busy = false })
+        waits(LiveRun.State.MEMORY, { env.warned = true }, { env.warned = false }); waits(LiveRun.State.WARNED, { env.warned = true; env.small = true }, { env.warned = false; env.small = false }); waits(LiveRun.State.SOON, { env.busy = true }, { env.busy = false })
         waits(LiveRun.State.MEMORY, { env.freeMb = 1_023 }, { env.freeMb = 2_000 }); waits(LiveRun.State.MEMORY, { env.freeMb = null }, { env.freeMb = 2_000 })
         waits(LiveRun.State.MEMORY, { env.small = true; env.freeMb = 767 }, { env.freeMb = 768 })
         waits(LiveRun.State.SOON, { run.notBefore = env.at + 1_200 }, { run.notBefore = 0 })
         assertTrue("waiting is not told in the log", env.said.isEmpty()); assertTrue(env.fetched.isEmpty())
         run.step(); assertTrue(file(5).isFile)
+    }
+
+    /** Android warns after a loading screen with 4 GB free: that is no reason to keep the old gear for the whole game */
+    @Test fun aWarningLapses() {
+        val start = 1_000_000L; val at = start + 90_000L; val min = 60_000L
+        fun counts(small: Boolean, free: Long?, after: Long, warned: Long = at) = LiveRun.warnedNow(small, warned, start, free, at + after)
+        assertFalse("none", counts(false, 100, 0, warned = 0)); assertFalse("none", counts(true, 100, 0, warned = 0))
+        assertTrue(counts(false, 4_865, 0)); assertTrue(counts(false, 4_865, min - 1)); assertFalse("plenty free", counts(false, 4_865, min))
+        assertTrue(counts(false, 2_047, 5 * min - 1)); assertTrue(counts(false, null, 5 * min - 1)); assertFalse(counts(false, 2_047, 5 * min))
+        assertTrue("8 GB: this whole game", counts(true, 4_865, 600 * min)); assertFalse("the game before", counts(true, 100, 0, warned = start - 1))
+        // the picture comes then without a new question
+        kit(); wear(5); env.warned = true
+        assertEquals(15_000L, run.step()); assertEquals(LiveRun.State.MEMORY, run.state)
+        env.warned = false; env.at += 15_000; run.step(); assertTrue(file(5).isFile)
+        wear(7); env.warned = true; env.small = true; assertNull(run.step()); assertEquals(LiveRun.State.WARNED, run.state)
     }
 
     @Test fun aStopHoldsNothingAgainstTheOutfit() {

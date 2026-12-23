@@ -118,9 +118,10 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
     private fun tellWhy(w: FigureSays.Why) {
         why = w
         whyPiece = w.piece?.let { FigureSays.piece(it, ::nameOf) }
-        val live = if (w.code == FigureSays.Code.FINE || w.code == FigureSays.Code.GAME) null else FigureSays.live(LiveFigure.state)
+        val live = if (w.code == FigureSays.Code.FINE || w.code == FigureSays.Code.GAME) null else FigureSays.live(if (w.code == FigureSays.Code.NOTED) LiveFigure.oldState else LiveFigure.state)
         val l = live ?: FigureSays.words(w.copy(piece = whyPiece))
-        FigureSays.setting = live ?: FigureSays.settingWords(w, l)
+        // (its usual words promise a picture during play: not when this one comes at the next start)
+        FigureSays.setting = live ?: FigureSays.settingWords(w, l) ?: BottomTiles.FIGURE_SAYS.takeIf { LiveFigure.state.let { it == LiveRun.State.KIT || it == LiveRun.State.WARNED } }
         if (l == FigureSays.line) return
         FigureSays.line = l; redraw()
         if (live == null) io.execute { runCatching { DiagLog.event("figure", "the room says: ${w.code.name.lowercase()}") } }      // the code: a piece's name stays out of the log

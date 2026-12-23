@@ -30,7 +30,7 @@ internal class LiveRun(private val store: FigureStore, private val env: Env) {
         /** since the last loading screen or the world's entry */
         val calmMs: Long
         val fight: Boolean
-        /** Android warned of low memory in this game */
+        /** Android warned of low memory, and that still counts ([warnedNow]) */
         val warned: Boolean
         /** something else has the game's files open, or writes them */
         val busy: Boolean
@@ -97,7 +97,8 @@ internal class LiveRun(private val store: FigureStore, private val env: Env) {
         if (job == null) { say(null); return null }
         val rest = rests[job.key]
         if (rest != null && rest.until == null) { say(rest.state); return null }
-        if (env.warned) { say(State.WARNED); return null }
+        // an 8 GB device: no more in this game. Any other: once it has lapsed, by itself
+        if (env.warned) { say(if (env.small) State.WARNED else State.MEMORY); return if (env.small) null else LONG_MS }
         if (env.fight) { say(State.FIGHT); return POLL_MS }                 // its end asks at once
         if (env.loading || env.calmMs < CALM_MS) { say(State.LOADED); return if (env.loading) SHORT_MS else (CALM_MS - env.calmMs).coerceIn(SHORT_MS, CALM_MS) }
         val now = env.now()
@@ -214,6 +215,12 @@ internal class LiveRun(private val store: FigureStore, private val env: Env) {
         const val CALM_MS = 60_000L
         const val APART_MS = 5_000L
         const val WARM_MS = 5 * 60_000L
+        /** a warning lapses after this where [PLENTY_MB] are free: devices with 12 / 16 GB warn after a loading screen with 4 GB and more free */
+        const val WARNED_MS = 60_000L
+        const val PLENTY_MB = 2_048L
+        /** does Android's warning ([at]) still count? For the rest of the game on an 8 GB device ([small]); elsewhere for a while, longer with little free */
+        fun warnedNow(small: Boolean, at: Long, gameStartedAt: Long, freeMb: Long?, now: Long): Boolean =
+            IndoorIdle.Beside.pressure(small, at, gameStartedAt, now) && (small || (freeMb ?: 0L) < PLENTY_MB || now - at < WARNED_MS)
         private const val SHORT_MS = 1_000L
         private const val POLL_MS = 5_000L
         private const val LONG_MS = 15_000L
@@ -314,7 +321,7 @@ object LiveFigure {
         override val loading get() = GameLife.loadingNow
         override val calmMs get() = GameLife.calmMs()
         override val fight get() = LiveFigure.fight
-        override val warned get() = MemWatch.pressureSince(GameLife.startedAtMs)
+        override val warned get() = LiveRun.warnedNow(small, MemWatch.pressureAt, GameLife.startedAtMs, freeMb, now())
         override val busy get() = LauncherHooks.filesBusy() || IndoorSchedulerStep.holdsFiles() || ArtHarvest.workingNow()
         override val freeMb get() = GameLife.memAvailableMiB()
         override val small get() = DeviceTier.eightGb()

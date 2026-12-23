@@ -133,7 +133,7 @@ class FigurePaneTest {
             assertTrue(LiveFigure.able(RuntimeEnvironment.getApplication()))
             pane.note(me, who(), gear(3), false); later(2_000); assertEquals("no game: the next start is true", "Updates at the next start", FigurePane.UPDATES)
             GameLife.started()
-            pane.note(me, who(), gear(4), false); later(2_000); assertEquals("New picture on its way", FigurePane.UPDATES); assertTrue(draw("figure_coming"))
+            pane.note(me, who(), gear(4), false); later(2_000); assertEquals("New picture on its way", FigurePane.UPDATES); assertEquals("New picture on its way", FigureSays.setting); assertTrue(draw("figure_coming"))
             // its room goes: nothing is left running
             pane.end(); for (i in 0 until 50) if (Thread.getAllStackTraces().keys.any { it.name == "figure-live" }) Thread.sleep(20)
             assertTrue(Thread.getAllStackTraces().keys.none { it.name == "figure-live" }); assertEquals("Updates at the next start", FigurePane.UPDATES)
